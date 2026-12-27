@@ -36,6 +36,28 @@ components:
 
 A head that is not found is said in a warning, and =ku100= hears. If that is missing too, the ball of =headphones= does. A microphone (=microphone=) and a head under water hear without it: a recorder has no ears, and water passes a head at once.
 
+** What the player listens with
+:PROPERTIES:
+:CUSTOM_ID: binaural-listening
+:END:
+Only the player knows whether there are headphones. What they say counts more than what a level says, for every level and every sound with a place:
+
+#+begin_src c
+LrgAudioManager *manager = lrg_audio_manager_get_default ();
+
+lrg_audio_manager_set_listening (manager, LRG_AUDIO_LISTENING_HEADPHONES, "ku100");
+lrg_audio_manager_set_mono (manager, FALSE);
+#+end_src
+
+| =LrgAudioListening= | =air-sound3d= | a source in the mixer, wholly spatial |
+|---------------------+---------------+--------------------------------------|
+| =game= (at first) | its =ears= | as the game set the mixer; else balance |
+| =speakers= | =speakers= | balance |
+| =headphones= | =binaural=, with the player's head, else the level's | the head |
+| any, and mono | =point= | balance, and both sides play the sum |
+
+A game sets these through its [[file:../settings/index.org::#lrgaudiosettings][audio settings]], which keep them in the file of the settings. A source that plays on the device by itself, without a =bus=, has a balance only. A film that is rendered hears as the level says, since nobody is listening. With a headset, the =vr-head= component turns the ears ([[file:../vr/index.org::#vr-head][The head in a level]]).
+
 ** In code
 :PROPERTIES:
 :CUSTOM_ID: binaural-code

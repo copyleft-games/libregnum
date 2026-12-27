@@ -75,6 +75,8 @@ audio:
   sfx_volume: 1
   muted: false
   audio_backend: auto
+  listening: headphones
+  head: ku100
 #+end_src
 
 *** How a file is read and written
@@ -251,6 +253,21 @@ lrg_settings_add_group (settings, LRG_SETTINGS_GROUP (gameplay));
 | =sfx-volume=    | float | 1.0     | Sound effects volume    |
 | =voice-volume=  | float | 1.0     | Voice/dialog volume     |
 | =mute=          | bool  | FALSE   | Mute all audio          |
+| =mono-audio=    | bool  | FALSE   | Both sides play the same, for who hears with one ear (applied since 0.41) |
+| =audio-device=  | string | NULL   | The output, a name of =grl_audio_device_list_outputs()=; NULL is the system's default (applied since 0.41) |
+| =listening=     | #LrgAudioListening | game | =speakers=, =headphones=, or =game=: as the game has it (0.41) |
+| =head=          | string | NULL   | Whose ears hear with headphones: a name of =lrg_hrtf_list_names()= or the path of an =.rhrtf= file; NULL is =ku100= (0.41) |
 | =audio-backend= | string | ="auto"= | Backend the audio device opens through: =auto=, =alsa= (or =pipewire=), =pulseaudio=, =none= |
 
 =audio-backend= is handed to graylib (=grl_audio_device_set_preferred_backend()=) when the group is applied and takes effect the next time the audio device opens, so apply the settings before the first sound, music or synth stream (or close and reopen the device).  An unknown or missing name means =auto=.  The environment variables =LRG_AUDIO_BACKEND= (read by the engine at startup and by =apply()=) and graylib's =GRL_AUDIO_BACKEND= override it, in that order of strength: =GRL_AUDIO_BACKEND= wins.  =auto= opens through ALSA (PipeWire through pipewire-alsa) and falls back to PulseAudio; why: [[file:../audio/index.org::#audio-backend][the audio backend]].
+
+=audio-device= counts at once: an open device closes and opens again on the other output. One that is not there leaves the default, and a message says so. =listening=, =head= and =mono-audio= go to =lrg_audio_manager_set_listening()= and =lrg_audio_manager_set_mono()=; what they change is in [[file:../audio/binaural.org::#binaural-listening][What the player listens with]]. A word in the file that nobody knows reads as =game=.
+
+#+begin_src c
+g_autoptr(LrgAudioSettings) audio = lrg_audio_settings_new ();
+
+lrg_audio_settings_set_listening (audio, LRG_AUDIO_LISTENING_HEADPHONES);
+lrg_audio_settings_set_head (audio, "ku100");
+lrg_settings_group_apply (LRG_SETTINGS_GROUP (audio));
+g_print ("%d %s\n", (gint) lrg_audio_settings_get_listening (audio), lrg_audio_settings_get_head (audio));
+#+end_src

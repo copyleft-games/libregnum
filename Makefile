@@ -564,6 +564,7 @@ PUBLIC_HEADERS := \
 	src/world3d/components/lrg-camera-component.h \
 	src/world3d/components/lrg-audio-source-component.h \
 	src/world3d/components/lrg-audio-listener-component.h \
+	src/world3d/components/lrg-vr-head-component.h \
 	src/world3d/components/lrg-billboard-component.h \
 	src/world3d/components/lrg-tilemap-component.h \
 	src/world3d/components/lrg-spawn-component.h \
@@ -1761,6 +1762,7 @@ SOURCES := \
 	src/world3d/components/lrg-camera-component.c \
 	src/world3d/components/lrg-audio-source-component.c \
 	src/world3d/components/lrg-audio-listener-component.c \
+	src/world3d/components/lrg-vr-head-component.c \
 	src/world3d/components/lrg-billboard-component.c \
 	src/world3d/components/lrg-tilemap-component.c \
 	src/world3d/components/lrg-spawn-component.c \

@@ -151,6 +151,26 @@ lrg_vr_stub_set_controller_buttons (hmd, LRG_VR_HAND_RIGHT, LRG_VR_CONTROLLER_BU
 /* ... run the game's VR frame: it sees a standing player pulling the trigger */
 #+end_src
 
+*** The head in a level
+:PROPERTIES:
+:CUSTOM_ID: vr-head
+:END:
+=vr-head= (#LrgVRHeadComponent, 0.41) keeps an entity where the player's head is. Its parent stands for the floor of the player's room. With an =audio-listener= beside it the player hears from there: turning the head leaves the sounds where they are.
+
+#+begin_src yaml
+- name: Room
+  children:
+    - name: Head
+      components: [{type: vr-head}, {type: audio-listener}]
+#+end_src
+
+| Property | Type | Default | |
+|----------+------+---------+-|
+| =service= | #LrgVRService | NULL | the headset; NULL is =lrg_vr_service_get_default()= |
+| =scale= | float | 1 | units of the level in a metre of the room |
+
+Tell the engine which headset there is, once: =lrg_vr_service_set_default (service)=. Without one, or before its session runs, the entity stays as the level has it. In code: =lrg_vr_head_component_new()=, =lrg_vr_head_component_set_service()=, =lrg_vr_head_component_get_service()=. Turn on [[file:../audio/mixer.org::#mixer-thread][the mixer's thread]] too, or a turn is heard 85 ms late.
+
 *** LrgOpenXRService
 :PROPERTIES:
 :CUSTOM_ID: lrgopenxrservice

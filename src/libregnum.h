@@ -574,6 +574,7 @@
 #include "world3d/components/lrg-camera-component.h"
 #include "world3d/components/lrg-audio-source-component.h"
 #include "world3d/components/lrg-audio-listener-component.h"
+#include "world3d/components/lrg-vr-head-component.h"
 #include "world3d/components/lrg-billboard-component.h"
 #include "world3d/components/lrg-tilemap-component.h"
 #include "world3d/components/lrg-spawn-component.h"

@@ -228,6 +228,17 @@ void lrg_air_sound_set_ears (LrgAirSound *self,
                              LrgAirEars   ears);
 
 /**
+ * lrg_air_sound_get_ears:
+ * @self: an #LrgAirSound
+ *
+ * Returns: what hears
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+LrgAirEars lrg_air_sound_get_ears (LrgAirSound *self);
+
+/**
  * lrg_air_sound_set_head:
  * @self: an #LrgAirSound
  * @head: (nullable): the head that hears with %LRG_AIR_EARS_BINAURAL, or %NULL for

@@ -3483,6 +3483,18 @@ lrg_air_sound_set_ears (LrgAirSound *self,
 	g_mutex_unlock (&self->lock);
 }
 
+LrgAirEars
+lrg_air_sound_get_ears (LrgAirSound *self)
+{
+	LrgAirEars ears;
+
+	g_return_val_if_fail (LRG_IS_AIR_SOUND (self), LRG_AIR_EARS_HEADPHONES);
+	g_mutex_lock (&self->lock);
+	ears = self->ears;
+	g_mutex_unlock (&self->lock);
+	return ears;
+}
+
 void
 lrg_air_sound_set_head (LrgAirSound *self,
                         LrgHrtf     *head)

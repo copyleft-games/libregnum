@@ -129,6 +129,13 @@ struct _LrgAudioManager
     GrlAudioStream *mixer_stream;
     LrgMixerThread *mixer_thread;    /* while it plays with one */
     gboolean        threaded;        /* asked for */
+
+    /* What the player listens with */
+    LrgAudioListening listening;
+    gboolean        mono;
+    gchar          *head;            /* asked for, or NULL */
+    LrgBinaural    *binaural;        /* of @hears and the mixer's rate, or NULL */
+    gchar          *hears;
 };
 
 G_DEFINE_FINAL_TYPE (LrgAudioManager, lrg_audio_manager, G_TYPE_OBJECT)
@@ -179,6 +186,9 @@ lrg_audio_manager_finalize (GObject *object)
     g_clear_object (&self->next_music);
     g_clear_object (&self->mixer_stream);
     g_clear_pointer (&self->mixer_thread, _lrg_mixer_thread_free);
+    g_clear_object (&self->binaural);
+    g_clear_pointer (&self->head, g_free);
+    g_clear_pointer (&self->hears, g_free);
     g_clear_object (&self->mixer);
 
     if (default_manager == self)
@@ -593,6 +603,78 @@ lookup_voice (LrgAudioManager *self,
     if (voice == 0)
         return NULL;
     return g_hash_table_lookup (self->voices, GUINT_TO_POINTER (voice));
+}
+
+GType
+lrg_audio_listening_get_type (void)
+{
+    static gsize type = 0;
+
+    if (g_once_init_enter (&type))
+    {
+        static const GEnumValue values[] = {
+            { LRG_AUDIO_LISTENING_GAME, "LRG_AUDIO_LISTENING_GAME", "game" },
+            { LRG_AUDIO_LISTENING_SPEAKERS, "LRG_AUDIO_LISTENING_SPEAKERS", "speakers" },
+            { LRG_AUDIO_LISTENING_HEADPHONES, "LRG_AUDIO_LISTENING_HEADPHONES", "headphones" },
+            { 0, NULL, NULL }
+        };
+
+        g_once_init_leave (&type, g_enum_register_static ("LrgAudioListening", values));
+    }
+    return (GType) type;
+}
+
+/* A head by its name or its file; "ku100" when there is none such, NULL when that is
+ * missing too. */
+static LrgBinaural *
+hear_with_head (const gchar *name,
+                guint        rate)
+{
+    g_autoptr(GError)    error = NULL;
+    g_autoptr(LrgHrtf)   head = NULL;
+    LrgBinaural         *binaural;
+
+    if (name != NULL)
+    {
+        head = g_file_test (name, G_FILE_TEST_IS_REGULAR) ? lrg_hrtf_new_from_file (name, &error)
+                                                          : lrg_hrtf_new_named (name, &error);
+        if (head == NULL)
+        {
+            lrg_log_warning ("Audio manager: %s; \"ku100\" hears instead", error->message);
+            g_clear_error (&error);
+        }
+    }
+    binaural = lrg_binaural_new (head, rate, 1, &error);
+    if (binaural == NULL)
+        lrg_log_warning ("Audio manager: %s; headphones play by balance", error->message);
+    return binaural;
+}
+
+/* The mixer hears as the player listens. */
+static void
+follow_listening (LrgAudioManager *self)
+{
+    guint rate;
+
+    if (self->mixer == NULL)
+        return;
+    if (self->listening != LRG_AUDIO_LISTENING_HEADPHONES || self->mono
+        || lrg_audio_mixer_get_channels (self->mixer) != 2)
+    {
+        lrg_audio_mixer_set_binaural (self->mixer, NULL);
+        return;
+    }
+    rate = lrg_audio_mixer_get_sample_rate (self->mixer);
+    if (self->binaural == NULL || lrg_binaural_get_rate (self->binaural) != rate
+        || g_strcmp0 (self->hears, self->head) != 0)
+    {
+        g_clear_object (&self->binaural);
+        self->binaural = hear_with_head (self->head, rate);
+        g_free (self->hears);
+        self->hears = g_strdup (self->head);
+    }
+    lrg_audio_mixer_set_listener (self->mixer, self->listener_position, self->listener_forward, self->listener_up);
+    lrg_audio_mixer_set_binaural (self->mixer, self->binaural);
 }
 
 /* The mixer stops to play: first the device lets go, then the thread ends. */
@@ -1182,6 +1264,8 @@ lrg_audio_manager_set_listener (LrgAudioManager *self,
         self->listener_up[1] = 1.0f;
         self->listener_up[2] = 0.0f;
     }
+    if (self->mixer != NULL)
+        lrg_audio_mixer_set_listener (self->mixer, self->listener_position, self->listener_forward, self->listener_up);
 }
 
 /* lrg_audio_manager_get_listener: copies out what was set */
@@ -2221,7 +2305,68 @@ lrg_audio_manager_set_mixer (LrgAudioManager *self,
         return;
     /* a new graph may have another format: the stream is rebuilt */
     stop_mixer (self);
+    /* the old one keeps no head of ours, and one that brought its own keeps it */
+    if (self->mixer != NULL && self->binaural != NULL && lrg_audio_mixer_get_binaural (self->mixer) == self->binaural)
+        lrg_audio_mixer_set_binaural (self->mixer, NULL);
     g_set_object (&self->mixer, mixer);
+    if (self->listening != LRG_AUDIO_LISTENING_GAME || self->mono)
+        follow_listening (self);
+}
+
+void
+lrg_audio_manager_set_listening (LrgAudioManager   *self,
+                                 LrgAudioListening  listening,
+                                 const gchar       *head)
+{
+    g_return_if_fail (LRG_IS_AUDIO_MANAGER (self));
+    g_return_if_fail (listening <= LRG_AUDIO_LISTENING_HEADPHONES);
+
+    if (head != NULL && *head == '\0')
+        head = NULL;
+    if (self->listening == listening && g_strcmp0 (self->head, head) == 0)
+        return;
+    self->listening = listening;
+    if (g_strcmp0 (self->head, head) != 0)
+    {
+        g_free (self->head);
+        self->head = g_strdup (head);
+    }
+    follow_listening (self);
+}
+
+LrgAudioListening
+lrg_audio_manager_get_listening (LrgAudioManager  *self,
+                                 const gchar     **out_head)
+{
+    if (out_head != NULL)
+        *out_head = NULL;
+    g_return_val_if_fail (LRG_IS_AUDIO_MANAGER (self), LRG_AUDIO_LISTENING_GAME);
+
+    if (out_head != NULL)
+        *out_head = self->head;
+    return self->listening;
+}
+
+void
+lrg_audio_manager_set_mono (LrgAudioManager *self,
+                            gboolean         mono)
+{
+    g_return_if_fail (LRG_IS_AUDIO_MANAGER (self));
+
+    mono = mono ? TRUE : FALSE;
+    if (self->mono == mono)
+        return;
+    self->mono = mono;
+    grl_audio_device_set_mono (mono);
+    follow_listening (self);
+}
+
+gboolean
+lrg_audio_manager_get_mono (LrgAudioManager *self)
+{
+    g_return_val_if_fail (LRG_IS_AUDIO_MANAGER (self), FALSE);
+
+    return self->mono;
 }
 
 void

@@ -589,6 +589,14 @@ lrg_procedural_audio_play (synth);
  * lrg_procedural_audio_update () each frame stays harmless */
 ```
 
+### Listening (0.41)
+
+`LrgBinaural` filters by a measured head (`LrgHrtf`, `data/hrtf/`); docs: `docs/modules/audio/{binaural,hrtf-profiles,mixer}.org`.
+
+- The player's choice (`lrg_audio_manager_set_listening()`, `set_mono()`, kept by `LrgAudioSettings`) outranks a level's `ears`; `LrgAirSoundComponent` polls it (`follow_player()`), except when it renders offline.
+- With the default `game`, every output stays byte for byte that of 0.40 (`tests/test-binaural-off.c`).
+- Nothing in `lrg_binaural_add*()` or `render()` may allocate, lock or wait. The mixer does both, so it renders on its own thread (`src/audio/lrg-mixer-thread.c`), never in the device's callback.
+
 ### Wave Data (Audio Samples)
 
 ```c

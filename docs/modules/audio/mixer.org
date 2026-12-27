@@ -98,6 +98,40 @@ A voice can be steered while it plays, which is what spatial sources do every fr
 | =lrg_audio_mixer_set_voice_lowpass()= | a one-pole low-pass on the voice (occlusion); 0 turns it off |
 | =lrg_audio_mixer_get_voice_bus()= / =lrg_audio_mixer_has_voice()= | where it plays; whether it still exists |
 
+*** Voices with a place (0.41)
+:PROPERTIES:
+:CUSTOM_ID: voice-places
+:END:
+A voice can have a place in the world in place of a balance. With a head in the mixer it is heard from there, with headphones also from above and behind ([[file:binaural.org][Binaural sound]]); without one its place becomes a balance.
+
+#+begin_src c
+const gfloat           here[3] = { 0.0f, 1.6f, 0.0f };
+const gfloat           forward[3] = { 0.0f, 0.0f, -1.0f };
+const gfloat           up[3] = { 0.0f, 1.0f, 0.0f };
+const gfloat           above[3] = { 0.0f, 5.0f, -1.0f };
+g_autoptr(LrgAudioMixer) mixer = lrg_audio_mixer_new (48000, 2);
+g_autoptr(LrgWaveData) wave = lrg_wave_data_new_procedural (48000, 1, 1.0f);
+g_autoptr(LrgBinaural) head = lrg_binaural_new (NULL, 48000, 1, NULL);
+guint                  voice = lrg_audio_mixer_play (mixer, wave, "master", 1.0, TRUE);
+
+lrg_audio_mixer_set_binaural (mixer, head);
+lrg_audio_mixer_set_listener (mixer, here, forward, up);
+lrg_audio_mixer_set_voice_place (mixer, voice, above);
+#+end_src
+
+- The place gives the direction only. How loud a voice is by its distance stays yours (=lrg_audio_mixer_set_voice_gain()=); an =audio-source= component does both.
+- On each bus 16 voices have a filter of their own, and the rest share a field. A voice with a place is 256 samples later than one without.
+- A bus with effects works on the two channels after the head: a reverb on it sounds as wide as before.
+- =NULL= takes the place away, and the balance counts again. Every change is faded.
+
+*** A thread of its own (0.41)
+:PROPERTIES:
+:CUSTOM_ID: mixer-thread
+:END:
+=lrg_audio_manager_update()= renders the mixer 43 to 85 ms before it is heard, and a frame that takes longer leaves a gap. With =lrg_audio_manager_set_mixer_thread (manager, TRUE)= a thread renders it in blocks of 256 frames, 16 ms ahead at first. Each time the device finds too little it goes 5 ms further ahead, to 85 ms at most. =lrg_audio_manager_get_mixer_latency()= says how far it is and how many frames were missed. It is off at first; turn it on for a headset, where a turn of the head has to be heard at once.
+
+What changes for you: =LrgAudioSource= objects are asked for samples on that thread, effects are edited between =lrg_audio_mixer_lock()= and =lrg_audio_mixer_unlock()=, and nobody else renders or pumps the mixer. The other calls of the mixer lock by themselves.
+
 ** API reference
 :PROPERTIES:
 :CUSTOM_ID: api
@@ -119,6 +153,9 @@ A voice can be steered while it plays, which is what spatial sources do every fr
 | =lrg_audio_mixer_play()= | a voice of a wave on a bus (copied and converted to the mixer format) |
 | =lrg_audio_mixer_stop_voice()= / =lrg_audio_mixer_pause_voice()= / =lrg_audio_mixer_get_voice_count()= / =lrg_audio_mixer_has_voice()= | voices |
 | =lrg_audio_mixer_set_voice_gain()= / =lrg_audio_mixer_set_voice_pan()= / =lrg_audio_mixer_set_voice_pitch()= / =lrg_audio_mixer_set_voice_lowpass()= / =lrg_audio_mixer_get_voice_bus()= | spatial voice controls |
+| =lrg_audio_mixer_set_voice_place()= / =lrg_audio_mixer_set_listener()= / =lrg_audio_mixer_set_binaural()= / =lrg_audio_mixer_get_binaural()= | voices with a place |
+| =lrg_audio_mixer_lock()= / =lrg_audio_mixer_unlock()= | no rendering in between |
+| =lrg_audio_manager_set_mixer_thread()= / =lrg_audio_manager_get_mixer_thread()= / =lrg_audio_manager_get_mixer_latency()= | the thread |
 | =lrg_audio_mixer_render()= | offline: advance by N frames and return master |
 | =lrg_audio_mixer_pump()= | refill a =GrlAudioStream= when it asks for data |
 | =lrg_audio_db_to_gain()= / =lrg_audio_gain_to_db()= | decibel helpers |
@@ -132,7 +169,7 @@ A voice can be steered while it plays, which is what spatial sources do every fr
 :PROPERTIES:
 :CUSTOM_ID: example-routing
 :END:
-#+begin_src c
+#+begin_src c :snippet no
 g_autoptr(LrgAudioMixer) mixer = lrg_audio_mixer_new (48000, 2);
 g_autoptr(LrgReverb)     verb = lrg_reverb_new ();
 
@@ -152,7 +189,7 @@ lrg_audio_mixer_play (mixer, wave, "weapons", 1.0, FALSE);
 :PROPERTIES:
 :CUSTOM_ID: example-ducking
 :END:
-#+begin_src c
+#+begin_src c :snippet no
 gdouble peak = 0.0, rms = 0.0;
 
 lrg_audio_mixer_add_bus (mixer, "music", "master");
@@ -169,7 +206,7 @@ g_print ("music %.1f dB peak, %.1f dB RMS, ducked %.1f dB\n", lrg_audio_gain_to_
 :PROPERTIES:
 :CUSTOM_ID: example-fade
 :END:
-#+begin_src c
+#+begin_src c :snippet no
 lrg_audio_mixer_ramp_bus_gain (mixer, "music", 0.0, 2.0);
 #+end_src
 
@@ -177,7 +214,7 @@ lrg_audio_mixer_ramp_bus_gain (mixer, "music", 0.0, 2.0);
 :PROPERTIES:
 :CUSTOM_ID: example-offline
 :END:
-#+begin_src c
+#+begin_src c :snippet no
 gsize                  n_samples = 0;
 g_autofree gfloat     *pcm = lrg_audio_mixer_render (mixer, 1024, &n_samples);
 g_autoptr(LrgWaveData) output = NULL;
@@ -194,7 +231,7 @@ Each render accepts 1 to 65,536 frames and advances the graph by exactly those f
 :END:
 =lrg_audio_manager_set_mixer()= does this for you (a 32-bit stream of =LRG_AUDIO_MANAGER_MIXER_BLOCK= frames, refilled from =lrg_audio_manager_update()= once a device is open). By hand:
 
-#+begin_src c
+#+begin_src c :snippet no
 g_autoptr(GrlAudioStream) stream = NULL;
 
 grl_audio_stream_set_default_buffer_size (2048);
@@ -219,7 +256,7 @@ Rendering 2048 frames at 48 kHz stereo through 4 buses with 32 looping voices, a
 :PROPERTIES:
 :CUSTOM_ID: pitfalls
 :END:
-- One thread: graph edits, voice operations, rendering and pumping must all happen on the same thread; the mixer is meant for main-thread stream refills and offline export, not an audio-device callback.
+- Rendering and pumping belong to one thread: yours, or the mixer's own ([[#mixer-thread][A thread of its own]]) and then not yours. Never render in a callback of the audio device: rendering can allocate and wait for a lock.
 - Parents are fixed; a changed tree needs a new mixer (=lrg_mixer_asset_create_mixer()=).
 - A ramped send that reaches 0 stays in the graph (silent); =lrg_audio_mixer_set_send()= with 0 removes it.
 - Ducking reads the trigger after its fader: a muted or solo-silenced trigger does not duck.
@@ -229,7 +266,7 @@ Rendering 2048 frames at 48 kHz stereo through 4 buses with 32 looping voices, a
 :PROPERTIES:
 :CUSTOM_ID: tests
 :END:
-=tests/test-audio-mixer.c= covers nested routing, parallel sends, cycle rejection, sample ownership, pause/loop/stop, mute advancement, channel isolation, delay tails, low-pass continuity, conversion, clipping and invalid edits. =tests/test-mixer-asset.c= covers the 0.9.0 additions: routing math in dB, chains, solo, ramps per frame and per block, ducking against the analytic envelope, meters, voice pitch, pan, gain ramps and low-pass. Both are headless. =make test-followups-gi= exercises sample ownership through Python GI (=GI_PYTHON= selects the interpreter).
+=tests/test-audio-mixer.c= covers nested routing, parallel sends, cycle rejection, sample ownership, pause/loop/stop, mute advancement, channel isolation, delay tails, low-pass continuity, conversion, clipping and invalid edits. =tests/test-mixer-asset.c= covers the 0.9.0 additions: routing math in dB, chains, solo, ramps per frame and per block, ducking against the analytic envelope, meters, voice pitch, pan, gain ramps and low-pass. =tests/test-binaural-mixer.c= holds voices with a place against =LrgBinaural= sample by sample at five block sizes, =tests/test-mixer-thread.c= the thread against the mixer without one, and =tests/test-listening.c= a level's source from the settings to the ears. All are headless. =make test-followups-gi= exercises sample ownership through Python GI (=GI_PYTHON= selects the interpreter).
 
 ** See also
 :PROPERTIES:
