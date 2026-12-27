@@ -94,6 +94,7 @@ typedef struct
 	gboolean      sent;
 	gdouble       sent_to[3];
 	gdouble       sent_pace;
+	gdouble       held;        /* s that it waits at a door */
 	gdouble       waited;      /* s since it thought last */
 	gdouble       lived;       /* s of the game since then */
 	guint32       thoughts;
@@ -110,6 +111,7 @@ typedef struct
 	guint32 id;
 	guint32 kind;
 	guint32 owner;             /* kind of its owner's name, 0 for none */
+	guint32 name;              /* the same of its own */
 	guint32 seats;
 	gdouble at[3];
 	gdouble radius;
@@ -226,6 +228,16 @@ G_GNUC_INTERNAL
 void _lrg_life_set_guided (LrgLife  *self,
                            guint     id,
                            gboolean  guided);
+/* how many are at a place and about it */
+G_GNUC_INTERNAL
+guint _lrg_life_count_busy (LrgLife *self,
+                            guint    place);
+/* it waits: for a door to open, or because it does not */
+G_GNUC_INTERNAL
+void _lrg_life_hold (LrgLife  *self,
+                     guint     id,
+                     gdouble   seconds,
+                     gboolean  locked);
 /* how much this one fears a kind, 0 to 1 */
 G_GNUC_INTERNAL
 gdouble _lrg_life_get_dread (LrgLife        *self,

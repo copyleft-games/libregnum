@@ -216,6 +216,7 @@ typedef struct _LrgLifePlace LrgLifePlace;
  * @most: how much there can be, kg
  * @grows: how much comes back in a day, kg
  * @owner: (nullable): the only creature or species that may use it, by name
+ * @name: (nullable): what it is called, as "Tom's oven"; a routine may ask for it by that
  *
  * A place that is good for something.
  *
@@ -231,6 +232,7 @@ struct _LrgLifePlace
 	gdouble      most;
 	gdouble      grows;
 	const gchar *owner;
+	const gchar *name;
 };
 
 typedef struct _LrgLifeReading LrgLifeReading;
@@ -770,6 +772,34 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_life_get_place (LrgLife      *self,
                              guint         id,
                              LrgLifePlace *out);
+
+/**
+ * lrg_life_find_place:
+ * @self: an #LrgLife
+ * @name: what a place is called
+ *
+ * Returns: the number of the first of that name, or 0
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_life_find_place (LrgLife     *self,
+                           const gchar *name);
+
+/**
+ * lrg_life_move_place:
+ * @self: an #LrgLife
+ * @id: a place
+ * @position: (array fixed-size=3): where its middle is now
+ *
+ * Returns: %FALSE for no such place or position
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_life_move_place (LrgLife       *self,
+                              guint          id,
+                              const gdouble *position);
 
 /**
  * lrg_life_list_places:

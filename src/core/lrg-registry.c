@@ -102,6 +102,8 @@
 #include "../machine/lrg-motor-component.h"
 #include "../electric/lrg-electric-component.h"
 #include "../life/lrg-creature-component.h"
+#include "../life/lrg-door-component.h"
+#include "../life/lrg-place-component.h"
 #include "../life/lrg-life-component.h"
 #include "../depth/lrg-hull-component.h"
 #include "../depth/lrg-hull-mount-component.h"
@@ -646,6 +648,8 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "electric3d",                lrg_electric_component_get_type },
     { "life3d",                    lrg_life_component_get_type },
     { "creature3d",                lrg_creature_component_get_type },
+    { "place3d",                   lrg_place_component_get_type },
+    { "door3d",                    lrg_door_component_get_type },
     { "power-source3d",            lrg_power_source_component_get_type },
     { "battery3d",                 lrg_battery_component_get_type },
     { "switch3d",                  lrg_switch_component_get_type },

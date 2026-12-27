@@ -18,6 +18,11 @@ G_GNUC_INTERNAL
 void _lrg_creature_component_join (LrgCreatureComponent *self,
                                    LrgLife              *life,
                                    guint                 id);
+/* The same for one that is new there: it gets its routine. */
+G_GNUC_INTERNAL
+void _lrg_creature_component_enter (LrgCreatureComponent *self,
+                                    LrgLife              *life,
+                                    guint                 id);
 /* The name it has in the life, or NULL. */
 G_GNUC_INTERNAL
 const gchar * _lrg_creature_component_get_name (LrgCreatureComponent *self);

@@ -1041,7 +1041,7 @@ lrg_life_add_place (LrgLife             *self,
 
 	if (place->kind == NULL || *place->kind == '\0' || !is_place (place->position) || !(place->radius > 0.0 && place->radius <= 1e6) ||
 	    !(place->amount <= 1e12) || (place->amount >= 0.0 && !(place->most >= place->amount && place->most <= 1e12)) || !(fabs (place->grows) <= 1e12) ||
-	    (place->owner != NULL && *place->owner == '\0'))
+	    (place->owner != NULL && *place->owner == '\0') || (place->name != NULL && *place->name == '\0'))
 	{
 		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_VALUE, "there can be no such place");
 		return 0;
@@ -1055,6 +1055,7 @@ lrg_life_add_place (LrgLife             *self,
 	now.id = self->next_id++;
 	now.kind = lrg_life_find_kind (self, place->kind);
 	now.owner = place->owner != NULL ? lrg_life_find_kind (self, place->owner) : 0;
+	now.name = place->name != NULL ? lrg_life_find_kind (self, place->name) : 0;
 	now.seats = place->seats;
 	memcpy (now.at, place->position, sizeof now.at);
 	now.radius = place->radius;
@@ -1094,6 +1095,72 @@ lrg_life_remove_place (LrgLife *self,
 		return FALSE;
 	drop_place (self, (guint) (place - LIFE_PLACE (self, 0)));
 	return TRUE;
+}
+
+guint
+lrg_life_find_place (LrgLife     *self,
+                     const gchar *name)
+{
+	guint kind;
+	guint i;
+
+	g_return_val_if_fail (LRG_IS_LIFE (self), 0);
+	g_return_val_if_fail (name != NULL, 0);
+
+	kind = GPOINTER_TO_UINT (g_hash_table_lookup (self->kind_ids, name));
+	for (i = 0; kind != 0 && i < self->places->len; i++)
+		if (LIFE_PLACE (self, i)->name == kind)
+			return LIFE_PLACE (self, i)->id;
+	return 0;
+}
+
+gboolean
+lrg_life_move_place (LrgLife       *self,
+                     guint          id,
+                     const gdouble *position)
+{
+	Place *place;
+
+	g_return_val_if_fail (LRG_IS_LIFE (self), FALSE);
+	g_return_val_if_fail (position != NULL, FALSE);
+
+	place = _lrg_life_find_place (self, id);
+	if (place == NULL || !is_place (position))
+		return FALSE;
+	memcpy (place->at, position, sizeof place->at);
+	return TRUE;
+}
+
+guint
+_lrg_life_count_busy (LrgLife *self,
+                      guint    place)
+{
+	guint n = 0;
+	guint i;
+
+	for (i = 0; place != 0 && i < self->creatures->len; i++)
+		n += LIFE_CREATURE (self, i)->place == place && LIFE_CREATURE (self, i)->busy && LIFE_CREATURE (self, i)->alive ? 1 : 0;
+	return n;
+}
+
+void
+_lrg_life_hold (LrgLife  *self,
+                guint     id,
+                gdouble   seconds,
+                gboolean  locked)
+{
+	Creature *c = _lrg_life_find_creature (self, id);
+
+	if (c == NULL)
+		return;
+	c->held = seconds;
+	if (!locked)
+		return;
+	/* it tries again in an hour, or goes elsewhere */
+	if (c->place != 0)
+		(void) lrg_life_refuse_place (self, id, c->place, 1.0);
+	else if (c->action == LRG_LIFE_ACTION_WANDER)
+		memcpy (c->goal, c->at, sizeof c->goal);
 }
 
 gboolean
@@ -1196,6 +1263,7 @@ lrg_life_get_place (LrgLife      *self,
 	out->amount = place->amount;
 	out->most = place->most;
 	out->grows = place->grows;
+	out->name = place->name != 0 ? g_ptr_array_index (self->kinds, place->name - 1) : NULL;
 	out->owner = place->owner != 0 ? g_ptr_array_index (self->kinds, place->owner - 1) : NULL;
 	return TRUE;
 }
@@ -1426,6 +1494,7 @@ list_numbers (Creature  *c,
 	ONE (c->bit);
 	for (k = 0; k < LIFE_SHUT; k++)
 		ONE (c->shut_for[k]);
+	ONE (c->held);
 	ONE (c->aside[0]);
 	ONE (c->aside[1]);
 	for (k = 0; k < LRG_LIFE_N_NEEDS; k++)
@@ -1529,6 +1598,7 @@ lrg_life_save_state (LrgSimStateful *stateful,
 		lrg_state_buffer_write_uint32 (buffer, p->id);
 		lrg_state_buffer_write_uint32 (buffer, p->kind);
 		lrg_state_buffer_write_uint32 (buffer, p->owner);
+		lrg_state_buffer_write_uint32 (buffer, p->name);
 		lrg_state_buffer_write_uint32 (buffer, p->seats);
 		write_three (buffer, p->at);
 		lrg_state_buffer_write_double (buffer, p->radius);
@@ -1641,7 +1711,7 @@ read_creature (LrgStateBuffer *buffer,
 	for (k = 0; k < n; k++)
 		*numbers[k] = read_number (buffer, sane);
 	for (k = 0; k < LIFE_SHUT; k++)
-		if (!(c->shut_for[k] >= 0.0))
+		if (!(c->shut_for[k] >= 0.0) || !(c->held >= 0.0))
 			*sane = FALSE;
 	if (flags > 63 || c->routine > n_routines || c->task > n_kinds || (c->on_duty && (c->task == 0 || c->routine == 0)) || c->id == 0 || c->herd == 0 || !(c->aside[0] * c->aside[0] + c->aside[1] * c->aside[1] < 1.0 + 1e-6) || c->species >= n_species || c->need >= LRG_LIFE_N_NEEDS || c->action > LRG_LIFE_ACTION_GO || !is_place (c->at) ||
 	    !is_place (c->velocity) || !is_place (c->goal) || !is_place (c->home) || !is_place (c->sent_to) || !(c->health >= 0.0 && c->health <= 1.0) ||
@@ -1755,7 +1825,7 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 		last = c->id;
 		g_hash_table_insert (by_id, GUINT_TO_POINTER (c->id), c);
 	}
-	n = read_count (buffer, LRG_LIFE_MOST, 73, &sane);
+	n = read_count (buffer, LRG_LIFE_MOST, 77, &sane);
 	for (i = 0, last = 0; i < n && sane; i++)
 	{
 		Place p;
@@ -1764,6 +1834,7 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 		p.id = lrg_state_buffer_read_uint32 (buffer);
 		p.kind = lrg_state_buffer_read_uint32 (buffer);
 		p.owner = lrg_state_buffer_read_uint32 (buffer);
+		p.name = lrg_state_buffer_read_uint32 (buffer);
 		p.seats = lrg_state_buffer_read_uint32 (buffer);
 		read_three (buffer, p.at, &sane);
 		p.radius = read_number (buffer, &sane);
@@ -1771,7 +1842,7 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 		p.most = read_number (buffer, &sane);
 		p.grows = read_number (buffer, &sane);
 		p.carcass = lrg_state_buffer_read_uint8 (buffer) != 0;
-		if (p.id <= last || p.id >= next_id || p.kind == 0 || p.kind > kinds->len || p.owner > kinds->len || !(p.radius > 0.0) || (p.amount >= 0.0 ? !(p.most >= p.amount) : p.amount != -1.0 || p.grows != 0.0))
+		if (p.id <= last || p.id >= next_id || p.kind == 0 || p.kind > kinds->len || p.owner > kinds->len || p.name > kinds->len || !(p.radius > 0.0) || (p.amount >= 0.0 ? !(p.most >= p.amount) : p.amount != -1.0 || p.grows != 0.0))
 			sane = FALSE;
 		last = p.id;
 		g_array_append_val (places, p);

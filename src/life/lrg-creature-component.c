@@ -37,6 +37,7 @@ struct _LrgCreatureComponent
 	gfloat      lift;
 	gfloat      facing;
 	gboolean    turns;
+	gchar      *routine;
 
 	LrgSpecies *is;
 	gchar      *said;             /* the file or name that could not be had */
@@ -60,6 +61,7 @@ enum
 	PROP_LIFT,
 	PROP_FACING,
 	PROP_TURNS,
+	PROP_ROUTINE,
 	N_PROPS
 };
 
@@ -78,6 +80,39 @@ static guint signals[N_SIGNALS];
 /* ==========================================================================
  * For life3d
  * ========================================================================== */
+
+/* Reads its routine; all who have the same file have the same one. */
+static void
+set_routine (LrgCreatureComponent *self)
+{
+	g_autoptr(LrgRoutine) routine = NULL;
+	g_autoptr(GError)     error = NULL;
+
+	if (self->routine == NULL || *self->routine == '\0')
+	{
+		(void) lrg_life_set_routine (self->life, self->id, NULL);
+		return;
+	}
+	routine = lrg_routine_new_from_file (self->routine, &error);
+	if (routine == NULL)
+	{
+		g_warning ("LrgCreatureComponent: %s", error->message);
+		return;
+	}
+	/* one of that name is there already: it is taken for the same */
+	(void) lrg_life_add_routine (self->life, routine, NULL);
+	(void) lrg_life_set_routine (self->life, self->id, lrg_routine_get_name (routine));
+}
+
+void
+_lrg_creature_component_enter (LrgCreatureComponent *self,
+                               LrgLife              *life,
+                               guint                 id)
+{
+	_lrg_creature_component_join (self, life, id);
+	if (self->routine != NULL)
+		set_routine (self);
+}
 
 void
 _lrg_creature_component_join (LrgCreatureComponent *self,
@@ -263,7 +298,7 @@ _lrg_creature_component_follow (LrgCreatureComponent *self,
 			self->has_asked = FALSE;
 			return;
 		}
-		lrg_nav_agent_set_max_speed (lrg_nav_agent_component_get_agent (agent), (gfloat) c->pace);
+		lrg_nav_agent_set_max_speed (lrg_nav_agent_component_get_agent (agent), c->held > 0.0 ? 0.0f : (gfloat) c->pace);
 		/* a goal that moved a little is no new one: finding a way costs */
 		if (self->has_asked && life_far (self->asked, c->goal) < 0.5)
 			return;
@@ -494,6 +529,9 @@ lrg_creature_component_get_property (GObject    *object,
 	case PROP_TURNS:
 		g_value_set_boolean (value, self->turns);
 		break;
+	case PROP_ROUTINE:
+		g_value_set_string (value, self->routine);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -535,6 +573,10 @@ lrg_creature_component_set_property (GObject      *object,
 	case PROP_TURNS:
 		self->turns = g_value_get_boolean (value);
 		break;
+	case PROP_ROUTINE:
+		if (g_set_str (&self->routine, g_value_get_string (value)) && self->life != NULL)
+			set_routine (self);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -555,6 +597,7 @@ lrg_creature_component_finalize (GObject *object)
 	g_clear_object (&self->is);
 	g_free (self->species);
 	g_free (self->path);
+	g_free (self->routine);
 	g_free (self->said);
 	g_free (self->name);
 	G_OBJECT_CLASS (lrg_creature_component_parent_class)->finalize (object);
@@ -624,6 +667,14 @@ lrg_creature_component_class_init (LrgCreatureComponentClass *klass)
 	 * Since: 0.43
 	 */
 	props[PROP_TURNS] = g_param_spec_boolean ("turns", NULL, "Whether it is turned to where it looks", TRUE, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgCreatureComponent:routine-path:
+	 *
+	 * What it does all day: a `.routine.yaml` file.
+	 *
+	 * Since: 0.43
+	 */
+	props[PROP_ROUTINE] = g_param_spec_string ("routine-path", NULL, "What it does all day (.routine.yaml)", NULL, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, props);
 
 	/**

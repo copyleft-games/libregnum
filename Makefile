@@ -696,6 +696,8 @@ PUBLIC_HEADERS := \
 	src/life/lrg-species.h \
 	src/life/lrg-life.h \
 	src/life/lrg-creature-component.h \
+	src/life/lrg-place-component.h \
+	src/life/lrg-door-component.h \
 	src/life/lrg-life-component.h \
 	src/life/lrg-life-brain.h \
 	src/electric/lrg-circuit.h \
@@ -1965,6 +1967,8 @@ SOURCES := \
 	src/life/lrg-life-senses.c \
 	src/life/lrg-life-mind.c \
 	src/life/lrg-creature-component.c \
+	src/life/lrg-place-component.c \
+	src/life/lrg-door-component.c \
 	src/life/lrg-life-watch.c \
 	src/life/lrg-life-component.c \
 	src/life/lrg-life-brain.c \

@@ -407,7 +407,7 @@ find_place (LrgLife  *self,
 		gdouble      far;
 		guint        k;
 
-		if (kind != 0 ? place->kind != kind : !_lrg_life_get_bond (self, c->species, place->kind)->eats)
+		if (kind != 0 ? place->kind != kind && place->name != kind : !_lrg_life_get_bond (self, c->species, place->kind)->eats)
 			continue;
 		far = MAX (find_flat (place->at, c->at) - place->radius, 0.0);
 		if (place->carcass && far > FOLLOWS)
@@ -1005,7 +1005,13 @@ _lrg_life_go (LrgLife  *self,
 	guint          k;
 
 	c->bit = MIN (c->bit + dt, 1e6);
-	if (!c->guided)
+	if (c->held > 0.0)
+	{
+		c->held = MAX (c->held - dt, 0.0);
+		if (!c->guided)
+			memset (c->velocity, 0, sizeof c->velocity);
+	}
+	else if (!c->guided)
 	{
 		const gdouble far = find_flat (c->goal, c->at);
 		/* as fast as it can still stop there, unless what it is after runs on */

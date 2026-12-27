@@ -25,6 +25,8 @@
 #include "lrg-life-component.h"
 #include "lrg-life-private.h"
 #include "lrg-life-watch-private.h"
+#include "lrg-door-component.h"
+#include "lrg-place-component-private.h"
 
 #define CELLS     16u        /* of the weather, along each side */
 #define CELL      2000.0     /* m of each */
@@ -314,6 +316,73 @@ read_species (LrgLifeComponent *self)
 	}
 }
 
+/* Those of a life, in the order of the level. */
+static GPtrArray *
+list_places (LrgLifeComponent *self)
+{
+	GPtrArray *all = self->home != NULL ? lrg_world3d_get_components_of_type (self->home, LRG_TYPE_PLACE_COMPONENT) : g_ptr_array_new ();
+	guint      i = 0;
+
+	while (i < all->len)
+		if (_lrg_place_component_get_life (g_ptr_array_index (all, i)) != self->life)
+			g_ptr_array_remove_index (all, i);
+		else
+			i++;
+	return all;
+}
+
+/* Two of the same name are told apart by a number, as creatures are; one that is used up
+ * keeps its name. */
+static gchar *
+name_place (LrgLifeComponent  *self,
+            LrgPlaceComponent *place)
+{
+	g_autoptr(GPtrArray) all = list_places (self);
+	const gchar         *entity = lrg_entity3d_get_name (lrg_component_get_entity (LRG_COMPONENT (place)));
+	const gchar         *want = entity != NULL && *entity != '\0' ? entity : "place";
+	gchar               *name = g_strdup (want);
+	guint                n = 1;
+	guint                i = 0;
+
+	while (i < all->len || lrg_life_find_place (self->life, name) != 0)
+		if (i == all->len || g_strcmp0 (_lrg_place_component_get_name (g_ptr_array_index (all, i)), name) == 0)
+		{
+			g_free (name);
+			name = g_strdup_printf ("%s#%u", want, ++n);
+			i = 0;
+		}
+		else
+			i++;
+	return name;
+}
+
+static void
+gather_places (LrgLifeComponent *self,
+               LrgWorld3D       *world)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_PLACE_COMPONENT);
+	guint                i;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgPlaceComponent *place = g_ptr_array_index (all, i);
+		g_autofree gchar  *name = NULL;
+		g_autoptr(GError)  error = NULL;
+
+		if (!is_on (LRG_COMPONENT (place)))
+		{
+			if (_lrg_place_component_get_life (place) == self->life)
+				_lrg_place_component_leave (place);
+			continue;
+		}
+		if (_lrg_place_component_get_life (place) != NULL)
+			continue;
+		name = name_place (self, place);
+		if (!_lrg_place_component_enter (place, self->life, name, &error))
+			g_warning ("LrgLifeComponent: %s: %s", name, error->message);
+	}
+}
+
 static void
 gather (LrgLifeComponent *self,
         LrgWorld3D       *world)
@@ -323,6 +392,7 @@ gather (LrgLifeComponent *self,
 
 	g_set_weak_pointer (&self->home, world);
 	read_species (self);
+	gather_places (self, world);
 	for (i = 0; i < all->len; i++)
 	{
 		LrgCreatureComponent *creature = g_ptr_array_index (all, i);
@@ -346,7 +416,7 @@ gather (LrgLifeComponent *self,
 			continue;
 		}
 		_lrg_creature_component_set_name (creature, name);
-		_lrg_creature_component_join (creature, self->life, id);
+		_lrg_creature_component_enter (creature, self->life, id);
 	}
 }
 
@@ -355,8 +425,11 @@ static void
 let_go (LrgLifeComponent *self)
 {
 	g_autoptr(GPtrArray) all = list_creatures (self);
+	g_autoptr(GPtrArray) places = list_places (self);
 	guint                i;
 
+	for (i = 0; i < places->len; i++)
+		_lrg_place_component_leave (g_ptr_array_index (places, i));
 	for (i = 0; i < all->len; i++)
 	{
 		(void) lrg_life_remove (self->life, lrg_creature_component_get_id (g_ptr_array_index (all, i)));
@@ -491,6 +564,7 @@ lrg_life_component_fixed_update (LrgComponent *component,
 	LrgLifeComponent    *self = LRG_LIFE_COMPONENT (component);
 	LrgWorld3D          *world = lrg_component_get_world3d (component);
 	g_autoptr(GPtrArray) all = NULL;
+	g_autoptr(GPtrArray) places = NULL;
 	gint64               before;
 	guint                i;
 
@@ -516,6 +590,10 @@ lrg_life_component_fixed_update (LrgComponent *component,
 	g_ptr_array_set_free_func (all, g_object_unref);
 	for (i = 0; i < all->len; i++)
 		_lrg_creature_component_report (g_object_ref (g_ptr_array_index (all, i)), (gdouble) step);
+	places = list_places (self);
+	g_ptr_array_set_free_func (places, g_object_unref);
+	for (i = 0; i < places->len; i++)
+		_lrg_place_component_report (g_object_ref (g_ptr_array_index (places, i)));
 	set_eyes (self, world);
 	_lrg_life_watch_step (self->watch, world, all, (gdouble) step, self->deterministic);
 	before = lrg_world_clock_get_ticks (lrg_life_component_get_clock (self));
@@ -526,6 +604,8 @@ lrg_life_component_fixed_update (LrgComponent *component,
 		(void) lrg_weather_field_advance (self->weather, (gfloat) ((gdouble) (lrg_world_clock_get_ticks (lrg_life_component_get_clock (self)) - before) * 1e-6));
 	for (i = 0; self->home != NULL && i < all->len; i++)
 		_lrg_creature_component_follow (g_ptr_array_index (all, i), lrg_world3d_get_physics (world));
+	for (i = 0; self->home != NULL && i < places->len; i++)
+		_lrg_place_component_tell (g_ptr_array_index (places, i));
 	g_object_unref (self);
 }
 
@@ -656,6 +736,96 @@ save_level (LrgLifeComponent *self,
 	}
 }
 
+static GPtrArray *
+list_doors (LrgLifeComponent *self)
+{
+	return self->home != NULL ? lrg_world3d_get_components_of_type (self->home, LRG_TYPE_DOOR_COMPONENT) : g_ptr_array_new ();
+}
+
+static void
+save_places (LrgLifeComponent *self,
+             LrgStateBuffer   *buffer)
+{
+	g_autoptr(GPtrArray) all = list_places (self);
+	g_autoptr(GPtrArray) doors = list_doors (self);
+	guint                i;
+
+	lrg_state_buffer_write_uint32 (buffer, all->len);
+	for (i = 0; i < all->len; i++)
+	{
+		LrgPlaceComponent *place = g_ptr_array_index (all, i);
+
+		lrg_state_buffer_write_string (buffer, _lrg_place_component_get_name (place));
+		lrg_state_buffer_write_uint32 (buffer, _lrg_place_component_get_users (place));
+	}
+	lrg_state_buffer_write_uint32 (buffer, doors->len);
+	for (i = 0; i < doors->len; i++)
+		lrg_sim_stateful_save_state (g_ptr_array_index (doors, i), buffer);
+}
+
+/* Each place finds itself by its name.  One that the state does not know came later, and
+ * is added at the next step; one that the level has no more goes. */
+static gboolean
+load_places (LrgLifeComponent  *self,
+             LrgStateBuffer    *buffer,
+             GError           **error)
+{
+	g_autoptr(GPtrArray)  all = list_places (self);
+	g_autoptr(GPtrArray)  doors = list_doors (self);
+	g_autoptr(GHashTable) known = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	const guint32         n = lrg_state_buffer_read_uint32 (buffer);
+	guint32               n_doors;
+	guint                 i;
+
+	for (i = 0; i < n && lrg_state_buffer_check (buffer, NULL); i++)
+	{
+		gchar      *name = lrg_state_buffer_read_string (buffer);
+		const guint users = lrg_state_buffer_read_uint32 (buffer);
+
+		if (name != NULL)
+			g_hash_table_replace (known, name, GUINT_TO_POINTER (users));
+	}
+	n_doors = lrg_state_buffer_read_uint32 (buffer);
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	for (i = 0; i < all->len; i++)
+	{
+		LrgPlaceComponent *place = g_ptr_array_index (all, i);
+		const gchar       *name = _lrg_place_component_get_name (place);
+		gpointer           users = NULL;
+
+		if (name != NULL && g_hash_table_lookup_extended (known, name, NULL, &users))
+		{
+			_lrg_place_component_join (place, self->life, lrg_life_find_place (self->life, name));
+			_lrg_place_component_set_users (place, GPOINTER_TO_UINT (users));
+			(void) g_hash_table_remove (known, name);
+		}
+		else
+			_lrg_place_component_join (place, NULL, 0);
+	}
+	{
+		g_autoptr(GList) rest = g_list_sort (g_hash_table_get_keys (known), (GCompareFunc) strcmp);
+		GList           *one;
+
+		for (one = rest; one != NULL; one = one->next)
+			(void) lrg_life_remove_place (self->life, lrg_life_find_place (self->life, one->data));
+	}
+	if (n_doors != doors->len && !self->from_save)
+	{
+		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "it is of another number of doors");
+		return FALSE;
+	}
+	for (i = 0; i < n_doors; i++)
+	{
+		/* those of a game that was saved before its level changed stay as they are */
+		g_autoptr(LrgDoorComponent) nobody = n_doors != doors->len ? lrg_door_component_new () : NULL;
+
+		if (!lrg_sim_stateful_load_state (nobody != NULL ? LRG_SIM_STATEFUL (nobody) : g_ptr_array_index (doors, i), buffer, error))
+			return FALSE;
+	}
+	return TRUE;
+}
+
 static gboolean
 load_level (LrgLifeComponent  *self,
             LrgStateBuffer    *buffer,
@@ -736,6 +906,7 @@ lrg_life_component_save_state (LrgSimStateful *stateful,
 	}
 	_lrg_life_watch_save (self->watch, buffer);
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->life), buffer);
+	save_places (self, buffer);
 	save_level (self, buffer);
 }
 
@@ -785,7 +956,7 @@ read_all (LrgLifeComponent  *self,
 	}
 	_lrg_life_watch_take (self->watch, fires, waited);
 	find_again (self);
-	return load_level (self, buffer, error);
+	return load_places (self, buffer, error) && load_level (self, buffer, error);
 }
 
 static gboolean
