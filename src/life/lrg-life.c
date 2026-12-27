@@ -912,6 +912,17 @@ _lrg_life_set_level (LrgLife *self,
 }
 
 void
+_lrg_life_set_heading (LrgLife       *self,
+                       guint          id,
+                       const gdouble *heading)
+{
+	Creature *c = _lrg_life_find_creature (self, id);
+
+	if (c != NULL)
+		memcpy (c->heading, heading, sizeof c->heading);
+}
+
+void
 _lrg_life_set_guided (LrgLife  *self,
                       guint     id,
                       gboolean  guided)
@@ -1695,7 +1706,7 @@ write_creature (LrgStateBuffer *buffer,
 	lrg_state_buffer_write_uint32 (buffer, c->id);
 	lrg_state_buffer_write_uint32 (buffer, c->species);
 	lrg_state_buffer_write_string (buffer, c->name != NULL ? c->name : "");
-	lrg_state_buffer_write_uint8 (buffer, (guint8) ((c->guided ? 1 : 0) | (c->alive ? 2 : 0) | (c->winded ? 4 : 0) | (c->busy ? 8 : 0) | (c->sent ? 16 : 0) | (c->on_duty ? 32 : 0)));
+	lrg_state_buffer_write_uint8 (buffer, (guint8) ((c->guided ? 1 : 0) | (c->alive ? 2 : 0) | (c->winded ? 4 : 0) | (c->busy ? 8 : 0) | (c->sent ? 16 : 0) | (c->on_duty ? 32 : 0) | (c->due ? 64 : 0)));
 	lrg_state_buffer_write_uint32 (buffer, c->need);
 	lrg_state_buffer_write_uint32 (buffer, c->action);
 	lrg_state_buffer_write_uint32 (buffer, c->target);
@@ -1886,6 +1897,7 @@ read_creature (LrgStateBuffer *buffer,
 	c->busy = (flags & 8) != 0;
 	c->sent = (flags & 16) != 0;
 	c->on_duty = (flags & 32) != 0;
+	c->due = (flags & 64) != 0;
 	c->need = lrg_state_buffer_read_uint32 (buffer);
 	c->action = lrg_state_buffer_read_uint32 (buffer);
 	c->target = lrg_state_buffer_read_uint32 (buffer);
@@ -1901,7 +1913,7 @@ read_creature (LrgStateBuffer *buffer,
 	for (k = 0; k < LIFE_SHUT; k++)
 		if (!(c->shut_for[k] >= 0.0) || !(c->held >= 0.0))
 			*sane = FALSE;
-	if (flags > 63 || c->routine > n_routines || c->task > n_kinds || (c->on_duty && (c->task == 0 || c->routine == 0)) || c->id == 0 || c->herd == 0 || !(c->aside[0] * c->aside[0] + c->aside[1] * c->aside[1] < 1.0 + 1e-6) || c->species >= n_species || c->need >= LRG_LIFE_N_NEEDS || c->action > LRG_LIFE_ACTION_GO || !is_place (c->at) ||
+	if (flags > 127 || c->routine > n_routines || c->task > n_kinds || (c->on_duty && (c->task == 0 || c->routine == 0)) || c->id == 0 || c->herd == 0 || !(c->aside[0] * c->aside[0] + c->aside[1] * c->aside[1] < 1.0 + 1e-6) || c->species >= n_species || c->need >= LRG_LIFE_N_NEEDS || c->action > LRG_LIFE_ACTION_GO || !is_place (c->at) ||
 	    !is_place (c->velocity) || !is_place (c->goal) || !is_place (c->home) || !is_place (c->sent_to) || !(c->health >= 0.0 && c->health <= 1.0) ||
 	    !(c->breath >= 0.0 && c->breath <= 1.0) || !(c->unfed >= 0.0) || !(c->undrunk >= 0.0) || !(c->sleepless >= 0.0) || !(c->warmth.core > 0.0) ||
 	    !(c->warmth.wet >= 0.0 && c->warmth.wet <= 1.0) || !(c->there.temperature > 0.0) || !(c->water >= 0.0 && c->water <= 1.0) || !(c->waited >= 0.0) ||

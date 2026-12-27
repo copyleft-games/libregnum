@@ -22,6 +22,7 @@
 #include <rlgl.h>
 
 #include "lrg-environment.h"
+#include "lrg-environment-private.h"
 #include "lrg-backdrop-private.h"
 #include "lrg-environment-glsl-private.h"
 #include "../world3d/lrg-render-quality-private.h"
@@ -123,6 +124,7 @@ struct _LrgEnvironment
 	guint        baked_size;
 	guint        specular_mips;
 	gboolean     dirty;
+	gboolean     has_light;   /* sh is that of the sky as it is now */
 	Shader       sky_shader;
 	gboolean     sky_shader_ok;
 	gint         sky_loc_eye;
@@ -292,7 +294,10 @@ emit_changed (LrgEnvironment *self,
               gboolean        maps)
 {
 	if (maps)
+	{
 		self->dirty = TRUE;
+		self->has_light = FALSE;
+	}
 	g_signal_emit (self, signals[SIGNAL_CHANGED], 0);
 }
 
@@ -1758,8 +1763,17 @@ lrg_environment_compute_sh (LrgEnvironment *self,
 	face_size = CLAMP (face_size, 4u, 256u);
 	faces = render_faces_cpu (self, face_size);
 	lrg_environment_sh_project_cubemap (faces, face_size, self->sh);
+	self->has_light = TRUE;
 	if (out_sh != NULL)
 		memcpy (out_sh, self->sh, sizeof (self->sh));
+}
+
+void
+_lrg_environment_refresh_light (LrgEnvironment *self)
+{
+	/* a rough look will do for what is not drawn */
+	if (!self->has_light)
+		lrg_environment_compute_sh (self, 8, NULL);
 }
 
 void
@@ -2618,6 +2632,7 @@ lrg_environment_bake (LrgEnvironment  *self,
 	self->baked_size = size;
 	self->specular_mips = mips;
 	self->dirty = FALSE;
+	self->has_light = TRUE;
 	return TRUE;
 }
 

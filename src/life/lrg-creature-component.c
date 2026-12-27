@@ -25,6 +25,7 @@
 #include "lrg-life-private.h"
 #include "lrg-life-land-private.h"
 
+#define TURNS     6.0        /* radians a second at most, where an agent takes it: a guess */
 #define STEP_UP   0.6f        /* m that it steps up or down in one go */
 #define FAR_DOWN  4.0f        /* m that it looks for ground below that */
 
@@ -251,6 +252,15 @@ _lrg_creature_component_report (LrgCreatureComponent *self,
 		memset (velocity, 0, sizeof velocity);
 	memcpy (self->was, feet, sizeof self->was);
 	self->has_been = TRUE;
+	/* where its agent takes it, it turns by itself */
+	if (!self->guided && self->turns)
+	{
+		const Creature *c = _lrg_life_find_creature (self->life, self->id);
+
+		if (!lrg_life_put (self->life, self->id, feet, velocity, c != NULL ? c->heading : NULL))
+			_lrg_creature_component_join (self, NULL, 0);
+		return;
+	}
 	/* forward is -Z, turned by what the model has askew */
 	lrg_entity3d_get_world_rotation (lrg_component_get_entity (LRG_COMPONENT (self)), rotation);
 	ahead[0] = -2.0f * (rotation[0] * rotation[2] + rotation[3] * rotation[1]);
@@ -300,8 +310,61 @@ find_ground (LrgCreatureComponent *self,
 	return has_land && self->life->steps > 2u ? (gdouble) land : at[1];
 }
 
+/* Turns the entity to where the creature looks. */
+static void
+show_heading (LrgCreatureComponent *self,
+              LrgEntity3D          *entity,
+              const gdouble        *heading)
+{
+	/* forward is -Z */
+	const gdouble half = 0.5 * (lrg_det_atan2 (-heading[0], -heading[2]) + (gdouble) self->facing * LRG_DET_PI / 180.0);
+	const gfloat  rotation[4] = { 0.0f, (gfloat) lrg_det_sin (half), 0.0f, (gfloat) lrg_det_cos (half) };
+
+	lrg_entity3d_set_world_rotation (entity, rotation);
+}
+
+/* An agent has its entity look along +Z where it goes, a creature along -Z and with a model
+ * that may be askew: so the creature turns itself to where its agent takes it. */
+static void
+turn_with (LrgCreatureComponent *self,
+           LrgEntity3D          *entity,
+           LrgNavAgentComponent *agent,
+           const Creature       *c,
+           gdouble               step)
+{
+	gboolean by_agent = FALSE;
+	gfloat   velocity[3];
+	gdouble  heading[3] = { c->heading[0], 0.0, c->heading[2] };
+	gdouble  speed;
+
+	g_object_get (agent, "update-rotation", &by_agent, NULL);
+	if (by_agent)
+		g_object_set (agent, "update-rotation", FALSE, NULL);
+	lrg_nav_agent_get_velocity (lrg_nav_agent_component_get_agent (agent), velocity);
+	speed = sqrt ((gdouble) velocity[0] * (gdouble) velocity[0] + (gdouble) velocity[2] * (gdouble) velocity[2]);
+	if (speed > 0.1)
+	{
+		const gdouble way[2] = { (gdouble) velocity[0] / speed, (gdouble) velocity[2] / speed };
+		const gdouble off = lrg_det_atan2 (heading[0] * way[1] - heading[2] * way[0], heading[0] * way[0] + heading[2] * way[1]);
+		const gdouble by = CLAMP (off, -TURNS * step, TURNS * step);
+		const gdouble x = heading[0];
+		const gdouble is = lrg_det_cos (by);
+		const gdouble over = lrg_det_sin (by);
+		gdouble       length;
+
+		heading[0] = x * is - heading[2] * over;
+		heading[2] = x * over + heading[2] * is;
+		length = sqrt (heading[0] * heading[0] + heading[2] * heading[2]);
+		heading[0] /= length;
+		heading[2] /= length;
+		_lrg_life_set_heading (self->life, self->id, heading);
+	}
+	show_heading (self, entity, heading);
+}
+
 void
 _lrg_creature_component_follow (LrgCreatureComponent *self,
+                                gdouble               step,
                                 LrgDynamicsWorld     *physics)
 {
 	LrgEntity3D          *entity = lrg_component_get_entity (LRG_COMPONENT (self));
@@ -319,6 +382,11 @@ _lrg_creature_component_follow (LrgCreatureComponent *self,
 	{
 		gfloat goal[3];
 
+		/* those who live together do not block a door for good */
+		if (!lrg_nav_agent_get_right_of_way (lrg_nav_agent_component_get_agent (agent)))
+			lrg_nav_agent_set_right_of_way (lrg_nav_agent_component_get_agent (agent), TRUE);
+		if (self->turns && c->alive)
+			turn_with (self, entity, agent, c, step);
 		if (!(c->pace > 0.0))
 		{
 			if (self->has_asked)
@@ -351,13 +419,7 @@ _lrg_creature_component_follow (LrgCreatureComponent *self,
 		place[2] = (gfloat) at[2];
 		lrg_entity3d_set_world_position (entity, place);
 		if (self->turns && c->alive)
-		{
-			/* forward is -Z */
-			const gdouble half = 0.5 * (lrg_det_atan2 (-c->heading[0], -c->heading[2]) + (gdouble) self->facing * LRG_DET_PI / 180.0);
-			const gfloat  rotation[4] = { 0.0f, (gfloat) lrg_det_sin (half), 0.0f, (gfloat) lrg_det_cos (half) };
-
-			lrg_entity3d_set_world_rotation (entity, rotation);
-		}
+			show_heading (self, entity, c->heading);
 	}
 }
 

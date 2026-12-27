@@ -480,7 +480,8 @@ wants (LrgLife        *self,
        LrgLifeNeed     need,
        LrgLifeAction   action)
 {
-	const gboolean at_it = c->action == (guint32) action && c->busy && !c->on_duty;
+	/* a nap in its free time ends when it has something to do */
+	const gboolean at_it = c->action == (guint32) action && c->busy && !c->on_duty && !c->begins;
 	const gdouble  above = at_it ? SATED : ACTS;
 
 	/* whoever has something to do drops it only for what cannot wait */
@@ -927,7 +928,9 @@ _lrg_life_decide (LrgLife  *self,
 
 	(void) aged;
 	c->busy = is_there (self, c);
+	c->begins = !c->due;
 	c->due = find_duty (self, c, &hour);
+	c->begins = c->begins && c->due;
 	weigh_needs (self, c, numbers, &company);
 	like = company.leader != NULL ? company.leader : company.nearest;
 	memset (&best, 0, sizeof best);

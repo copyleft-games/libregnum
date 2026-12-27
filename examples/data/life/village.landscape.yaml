@@ -1,0 +1,38 @@
+# village.landscape.yaml - examples/village-day.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Hills and woods around a flat place for a village.
+type: landscape
+name: village
+seed: 33
+cells: 640
+cell-size: 2.5
+hills: 40
+hill-size: 380
+rim: 70
+calm: 60
+calm-border: 220
+clearing: 36
+field-size: 130
+woods: 0.28
+wood-size: 200
+grass: 0.3
+wetness: 0.2
+grounds:
+  - {kind: grass, texture: ../photoreal-game/turf.texture.yaml, size: 2.6}
+  - {kind: hay, texture: ../photoreal-game/hay.texture.yaml, size: 3.0}
+  - {kind: earth, texture: ../photoreal-game/earth.texture.yaml, size: 2.8}
+  - {kind: gravel, texture: ../photoreal-game/gravel.texture.yaml, size: 3.2}
+  - {kind: rock, texture: ../photoreal-game/rock.texture.yaml, size: 6.0}
+  - {kind: asphalt, texture: ../photoreal-game/asphalt.texture.yaml, size: 2.2}
+lines:
+  - {kind: road, width: 5.5, shoulder: 0.5, ditch: 0.12, blend: 16, points: "-790 160, -420 60, -180 12, -60 0, 0 0, 60 0, 170 -14, 420 -90, 790 -60"}
+  - {kind: yard, points: "-21 -8, 21 -8, 21 -1, -21 -1"}
+plants:
+  - {name: oak, points: "-26 -13, 33 -14, -34 16, 40 18, -7.5 -17, 8 -19", tree: ../photoreal-game/oak.tree.yaml, place: woods, share: 4, spacing: 8.5, scale-min: 0.75, scale-max: 1.3}
+  - {name: birch, points: "-29 -9, 24 -17, 22 19, -20 20", tree: ../photoreal-game/birch.tree.yaml, place: woods, share: 3, spacing: 7.5, scale-min: 0.7, scale-max: 1.15}
+  - {name: spruce, points: "-12 -24, 2 -25, 16 -27", tree: ../photoreal-game/spruce.tree.yaml, place: woods, share: 3, spacing: 7.5, scale-min: 0.7, scale-max: 1.3}
+  - {name: hawthorn, points: "-8 -13, 7.6 -12.5, 22.5 -8", tree: ../photoreal-game/hawthorn.tree.yaml, place: fields, share: 3, spacing: 70, scale-min: 0.6, scale-max: 1.2}
+  - {name: rock, mesh: ../photoreal-game/rock.mesh.yaml, material: ../photoreal-game/rock.texture.yaml, material-size: 3.0, place: fields, share: 6, spacing: 45, scale-min: 0.25, scale-max: 1.1}

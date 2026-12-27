@@ -67,14 +67,14 @@ main (void)
 :PROPERTIES:
 :CUSTOM_ID: herds-level
 :END:
-Give each a =nav-agent3d= beside the =creature3d= and the herd goes round walls. The agents then keep them from running into each other; without agents the creatures do that by themselves.
+Give each a =nav-agent= beside the =creature3d= and the herd goes round walls. The agents then keep them from running into each other; without agents the creatures do that by themselves.
 
 #+begin_src yaml
 - name: Doe
   transform: {location: [0, 0, 0]}
   components:
     - {type: creature3d, props: {species: cow}}
-    - {type: nav-agent3d, props: {max-speed: 4}}
+    - {type: nav-agent, props: {max-speed: 4}}
 #+end_src
 
 ** Limits and guesses

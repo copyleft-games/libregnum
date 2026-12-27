@@ -108,6 +108,7 @@ typedef struct
 	guint32       place;
 	guint32       routine;     /* its place in the list of routines from 1 on, 0 for none */
 	gboolean      due;         /* has something to do at this hour; found anew at each thought */
+	gboolean      begins;      /* and had not at the thought before: of this thought only */
 	gboolean      on_duty;     /* does what its routine says, not what it needs */
 	guint32       task;        /* the kind that is the word for that */
 	guint32       shut[LIFE_SHUT];        /* places it could not get to */
@@ -257,6 +258,10 @@ G_GNUC_INTERNAL
 void _lrg_life_set_level (LrgLife *self,
                           guint    id,
                           gdouble  y);
+/* Where it looks, 1 long */
+void _lrg_life_set_heading (LrgLife       *self,
+                            guint          id,
+                            const gdouble *heading);
 /* somebody guides it now, or nobody */
 G_GNUC_INTERNAL
 void _lrg_life_set_guided (LrgLife  *self,

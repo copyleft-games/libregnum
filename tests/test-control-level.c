@@ -457,6 +457,32 @@ test_light (void)
 	g_assert_cmpfloat (measure (world, "Near"), ==, 0.0);
 }
 
+/* The sky as it is now, though nothing draws it: before, the eye went on with the first one. */
+static void
+test_sky (void)
+{
+	static const gfloat   bright[3] = { 0.4f, 0.4f, 0.4f };
+	static const gfloat   dark[3] = { 0.01f, 0.01f, 0.01f };
+	g_autoptr(LrgWorld3D) world = load (HEAD NODE ("Eye", 0, 2, 0) COMPONENT ("sensor3d", "value: 0.1, below: true"));
+	g_autoptr(LrgEnvironment) sky = lrg_environment_new ();
+	gdouble               day;
+
+	lrg_world3d_set_environment (world, sky);
+	lrg_environment_set_gradient (sky, bright, bright, bright);
+	play (world, 3);
+	day = measure (world, "Eye");
+	g_assert_cmpfloat (day, >, 0.13);
+	g_assert_false (lrg_control_part_component_is_on (BLOCK (world, "Eye")));
+	lrg_environment_set_gradient (sky, dark, dark, dark);
+	play (world, 3);
+	/* colours are to the power of 2.2 in linear light */
+	g_assert_cmpfloat_with_epsilon (measure (world, "Eye"), day * pow (1.0 / 40.0, 2.2), 1e-4);
+	g_assert_true (lrg_control_part_component_is_on (BLOCK (world, "Eye")));
+	lrg_environment_set_gradient (sky, bright, bright, bright);
+	play (world, 3);
+	g_assert_cmpfloat_with_epsilon (measure (world, "Eye"), day, 1e-4);
+}
+
 #define GROUND \
 	NODE ("Ground", 0, -0.5, 0) \
 	COMPONENT ("collider3d", "kind: box, half-extent-x: 50, half-extent-y: 0.5, half-extent-z: 50") \
@@ -805,6 +831,7 @@ main (int   argc,
 	g_test_add_func ("/control-level/file", test_file);
 	g_test_add_func ("/control-level/float-switch", test_float_switch);
 	g_test_add_func ("/control-level/light", test_light);
+	g_test_add_func ("/control-level/sky", test_sky);
 	g_test_add_func ("/control-level/motion", test_motion);
 	g_test_add_func ("/control-level/weight", test_weight);
 	g_test_add_func ("/control-level/heat", test_heat);

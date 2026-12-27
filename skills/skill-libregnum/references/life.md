@@ -33,7 +33,7 @@ In a level file:
 - Each needs food of its diet and water in reach, or it dies after days of the game: `no-food`, `no-water`.
 - The bodies look along +X, a creature along -Z: `facing: 90` on `creature3d` with the bodies that come with the engine.
 - Times and dates in quotes: `at: "04:00"`, `date: "2026-06-15"`.
-- Creatures walk straight without a `nav-agent3d` and a navmesh.
+- Creatures walk straight without a `nav-agent` and a navmesh.
 - `region3d` animals are numbers until an eye (`eyes` of `life3d`, else the camera) comes near; `bodies: "deer; wolf"` gives them something to see. Keep the number or name of an animal, never its entity.
 - Deciding is not at once: four times a second near, more seldom far away. A test steps the world some seconds before it looks.
 - `lrg_life_put()` and `guided: true` are for what the game moves (a player). `lrg_life_send()` for a cutscene; send with NULL gives it back.

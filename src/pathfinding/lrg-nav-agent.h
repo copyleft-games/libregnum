@@ -418,6 +418,29 @@ void lrg_nav_agent_set_avoidance_enabled (LrgNavAgent *self,
                                           gboolean     enabled);
 
 /**
+ * lrg_nav_agent_get_right_of_way:
+ * @self: an #LrgNavAgent
+ *
+ * Returns: #LrgNavAgent:right-of-way
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_nav_agent_get_right_of_way (LrgNavAgent *self);
+
+/**
+ * lrg_nav_agent_set_right_of_way:
+ * @self: an #LrgNavAgent
+ * @takes_turns: whether it lets those go first who are nearer to a corner,
+ *   and goes first where it is the nearest (of those who do the same)
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_nav_agent_set_right_of_way (LrgNavAgent *self,
+                                     gboolean     takes_turns);
+
+/**
  * lrg_nav_agent_update:
  * @self: an #LrgNavAgent
  * @delta: seconds to advance (> 0)

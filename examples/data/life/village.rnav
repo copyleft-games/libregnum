@@ -1,0 +1,11 @@
+# village.rnav - examples/village-day.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: village
+agent: {radius: 0.3, height: 1.8, max_step: 0.3}
+voxel: {cell_size: 0.12, cell_height: 0.08}
+regions: {min_area: 20}
+sources: {meshes: false, colliders: true, bounds: {min: [-40, -0.6, -24], max: [40, 2.6, 24]}}

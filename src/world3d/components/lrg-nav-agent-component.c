@@ -60,6 +60,7 @@ enum
 	PROP_HEIGHT,
 	PROP_AVOIDANCE_PRIORITY,
 	PROP_AVOIDANCE_ENABLED,
+	PROP_RIGHT_OF_WAY,
 	PROP_STOPPING_DISTANCE,
 	PROP_BASE_OFFSET,
 	PROP_UPDATE_ROTATION,
@@ -94,6 +95,7 @@ agent_property (guint prop_id)
 	case PROP_HEIGHT:             return "height";
 	case PROP_AVOIDANCE_PRIORITY: return "avoidance-priority";
 	case PROP_AVOIDANCE_ENABLED:  return "avoidance-enabled";
+	case PROP_RIGHT_OF_WAY:       return "right-of-way";
 	case PROP_STOPPING_DISTANCE:  return "stopping-distance";
 	default:                      return NULL;
 	}
@@ -580,6 +582,17 @@ lrg_nav_agent_component_class_init (LrgNavAgentComponentClass *klass)
 	 */
 	properties[PROP_AVOIDANCE_ENABLED] =
 		g_param_spec_boolean ("avoidance-enabled", NULL, "Avoid others", TRUE,
+		                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
+	/**
+	 * LrgNavAgentComponent:right-of-way:
+	 *
+	 * Whether it takes turns at doors (#LrgNavAgent:right-of-way).
+	 *
+	 * Since: 0.43
+	 */
+	properties[PROP_RIGHT_OF_WAY] =
+		g_param_spec_boolean ("right-of-way", NULL, "Take turns at doors", FALSE,
 		                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
 
 	/**

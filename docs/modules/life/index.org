@@ -97,13 +97,13 @@ In a level the same takes two components: see [[file:creature.org::#creature-lev
 :PROPERTIES:
 :CUSTOM_ID: life-saving
 :END:
-=LrgLife= is an =LrgSaveable= for saved games and an =LrgSimStateful= for rollback, with its clock and its scent in it. A state loads whole or not at all (=LRG_LIFE_ERROR_STATE=), and only where the same species and routines were added in the same order. Playing on from a loaded state gives the same bytes as never having stopped. The state of =life3d= holds more: the =ai= trees of its creatures (in a match those with =use-fixed-update=) and all =nav-agent3d= of the level. A rollback needs a level with the same trees and as many agents (=LRG_LIFE_ERROR_STATE= otherwise). A saved game is content with less: a tree that was changed since begins anew, and where the number of agents differs each creature is put where it was and asks for its way again. In a match set =deterministic= on =life3d=, or the same eyes for all peers.
+=LrgLife= is an =LrgSaveable= for saved games and an =LrgSimStateful= for rollback, with its clock and its scent in it. A state loads whole or not at all (=LRG_LIFE_ERROR_STATE=), and only where the same species and routines were added in the same order. Playing on from a loaded state gives the same bytes as never having stopped. The state of =life3d= holds more: the =ai= trees of its creatures (in a match those with =use-fixed-update=) and all =nav-agent= of the level. A rollback needs a level with the same trees and as many agents (=LRG_LIFE_ERROR_STATE= otherwise). A saved game is content with less: a tree that was changed since begins anew, and where the number of agents differs each creature is put where it was and asks for its way again. In a match set =deterministic= on =life3d=, or the same eyes for all peers.
 
 ** Limits and guesses
 :PROPERTIES:
 :CUSTOM_ID: life-limits
 :END:
-- Without a =nav-agent3d= a creature walks in straight lines, also into walls. It does not climb or jump.
+- Without a =nav-agent= a creature walks in straight lines, also into walls. It does not climb or jump.
 - Nothing flies or swims, and there is no breeding yet.
 - At most =LRG_LIFE_MOST= (16384) creatures and as many places.
 - These numbers have no source and were chosen by eye: a carcass is gone after 10 days and 60 % of it is food; a creature gains speed by 5 m/s², brakes by 8 m/s² and turns by 5 rad/s; it bites once a second, and 10 J for each kg of prey kill; a cry of alarm carries 150 m; a wound near death takes 14 days to heal. Those of the senses, the scent and the weather are on their pages.

@@ -52,6 +52,10 @@
 
 #define RVO_EPSILON      (0.00001f)
 #define MAX_PATH_NODES   (8192u)
+/* corners nearer to each other than so many radii of both are one doorway */
+#define SAME_CORNER      (2.0f)
+#define AT_CORNER        (0.02f)    /* m: this near nothing is left of the corner to go round */
+#define STALLED          (0.1f)     /* of the speed it wants: a wall holds it up */
 #define LINK_REACH       (0.35f)    /* how close to a link's start counts as there */
 #define BLOCK_CHECK_TIME (0.5f)     /* seconds between "is my corner still visible" checks */
 #define SKIP_CHECK_TIME  (0.1f)     /* seconds between "can I see the corner after it" checks */
@@ -105,6 +109,7 @@ struct _LrgNavAgent
 	gfloat   max_accel;
 	gfloat   priority;
 	gboolean avoidance;
+	gboolean right_of_way;
 	gfloat   neighbour_dist;
 	guint    max_neighbours;
 	gfloat   time_horizon;
@@ -185,6 +190,7 @@ enum
 	PROP_MAX_ACCELERATION,
 	PROP_AVOIDANCE_PRIORITY,
 	PROP_AVOIDANCE_ENABLED,
+	PROP_RIGHT_OF_WAY,
 	PROP_NEIGHBOUR_DISTANCE,
 	PROP_MAX_NEIGHBOURS,
 	PROP_TIME_HORIZON,
@@ -365,6 +371,7 @@ lrg_nav_agent_get_property (GObject    *object,
 	switch (prop_id)
 	{
 	case PROP_AVOIDANCE_ENABLED: g_value_set_boolean (value, self->avoidance); break;
+	case PROP_RIGHT_OF_WAY:      g_value_set_boolean (value, self->right_of_way); break;
 	case PROP_MAX_NEIGHBOURS:    g_value_set_uint (value, self->max_neighbours); break;
 	case PROP_STATE:             g_value_set_enum (value, (gint) self->state); break;
 	default:
@@ -396,6 +403,13 @@ lrg_nav_agent_set_property (GObject      *object,
 		if (self->avoidance != g_value_get_boolean (value))
 		{
 			self->avoidance = g_value_get_boolean (value);
+			g_object_notify_by_pspec (object, pspec);
+		}
+		break;
+	case PROP_RIGHT_OF_WAY:
+		if (self->right_of_way != g_value_get_boolean (value))
+		{
+			self->right_of_way = g_value_get_boolean (value);
 			g_object_notify_by_pspec (object, pspec);
 		}
 		break;
@@ -493,6 +507,20 @@ lrg_nav_agent_class_init (LrgNavAgentClass *klass)
 	 */
 	properties[PROP_AVOIDANCE_ENABLED] =
 		g_param_spec_boolean ("avoidance-enabled", NULL, "Avoid others", TRUE,
+		                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
+	/**
+	 * LrgNavAgent:right-of-way:
+	 *
+	 * Whether it takes turns in narrow places: of two agents that both do
+	 * and are about to round the same corner, the one nearer to it goes as
+	 * if it were alone, and the other does all of the avoiding.  Without,
+	 * agents that want through one door may hold each other up for good.
+	 *
+	 * Since: 0.43
+	 */
+	properties[PROP_RIGHT_OF_WAY] =
+		g_param_spec_boolean ("right-of-way", NULL, "Take turns at doors", FALSE,
 		                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
 
 	/**
@@ -795,6 +823,20 @@ start_link (LrgNavAgent *self)
  * Replans when needed, advances the corner, starts links and arrives;
  * leaves the preferred velocity in self->desired.
  */
+/* Whether it can walk straight to a point of its way. */
+static gboolean
+sees_corner (LrgNavAgent *self,
+             guint        corner)
+{
+	gfloat ext[3];
+	gfloat f = 0.0f;
+
+	if (!mesh_ready (self))
+		return TRUE;
+	query_extents (self, ext);
+	return !lrg_nav_poly_mesh_raycast (self->mesh, self->position, point_at (self, corner), ext, self->filter, self->filter_data, &f, NULL);
+}
+
 static void
 prepare (LrgNavAgent *self,
          gfloat       delta)
@@ -842,6 +884,9 @@ prepare (LrgNavAgent *self,
 			break;
 		}
 		if (dist2_xz (self->position, c) > reach)
+			break;
+		/* the last bit of the way to it may be what gets it past the post */
+		if (self->right_of_way && dist2_xz (self->position, c) > AT_CORNER && !sees_corner (self, self->corner + 1))
 			break;
 		self->corner++;
 		self->block_timer = 0.0f;
@@ -1324,6 +1369,21 @@ lrg_nav_agent_set_avoidance_enabled (LrgNavAgent *self,
 {
 	g_return_if_fail (LRG_IS_NAV_AGENT (self));
 	g_object_set (self, "avoidance-enabled", enabled ? TRUE : FALSE, NULL);
+}
+
+gboolean
+lrg_nav_agent_get_right_of_way (LrgNavAgent *self)
+{
+	g_return_val_if_fail (LRG_IS_NAV_AGENT (self), FALSE);
+	return self->right_of_way;
+}
+
+void
+lrg_nav_agent_set_right_of_way (LrgNavAgent *self,
+                                gboolean     takes_turns)
+{
+	g_return_if_fail (LRG_IS_NAV_AGENT (self));
+	g_object_set (self, "right-of-way", takes_turns ? TRUE : FALSE, NULL);
 }
 
 LrgNavCrowd *
@@ -2408,13 +2468,45 @@ find_neighbours (LrgNavCrowd *self,
 	}
 }
 
+/* Which of the two goes first round the corner they are both about to round: 1 this one, -1
+ * the other, 0 when it is not the same corner or they do not take turns. */
+static gint
+goes_first (LrgNavAgent *a,
+            LrgNavAgent *b)
+{
+	const gfloat *own;
+	const gfloat *its;
+	gfloat        far;
+	gfloat        ahead;
+
+	if (!a->right_of_way || !b->right_of_way || a->state != LRG_NAV_AGENT_STATE_MOVING || b->state != LRG_NAV_AGENT_STATE_MOVING ||
+	    a->corner >= n_points (a) || b->corner >= n_points (b))
+		return 0;
+	own = point_at (a, a->corner);
+	its = point_at (b, b->corner);
+	/* the two posts of a door are one corner */
+	if (dist2_xz (own, its) > SAME_CORNER * (a->radius + b->radius) || fabsf (own[1] - its[1]) > MIN (a->height, b->height))
+		return 0;
+	/* both are measured to one point, else each could think itself behind */
+	far = dist2_xz (b->position, own) + dist2_xz (b->position, its);
+	ahead = far - (dist2_xz (a->position, own) + dist2_xz (a->position, its));
+	if (ahead == 0.0f)
+		return a < b ? 1 : -1;
+	return ahead > 0.0f ? 1 : -1;
+}
+
 /* this agent's share of avoiding @b */
 static gfloat
 avoid_share (LrgNavAgent *a,
              LrgNavAgent *b)
 {
+	gint first;
+
 	if (!b->avoidance || b->state == LRG_NAV_AGENT_STATE_ON_LINK)
 		return 1.0f;
+	first = goes_first (a, b);
+	if (first != 0)
+		return first > 0 ? 0.0f : 1.0f;
 	return CLAMP (0.5f + (b->priority - a->priority) * 0.5f, 0.0f, 1.0f);
 }
 
@@ -2568,6 +2660,9 @@ solve_agent (LrgNavCrowd *self,
 		gfloat           bpos[2];
 		gfloat           bvel[2];
 
+		/* who waits keeps out of the way */
+		if (b->avoidance && goes_first (a, b) > 0)
+			continue;
 		bpos[0] = b->position[0];
 		bpos[1] = b->position[2];
 		bvel[0] = b->velocity[0];
@@ -2583,6 +2678,18 @@ solve_agent (LrgNavCrowd *self,
 	if (fail < self->lines->len)
 		linear_program3 ((const OrcaLine *) (gpointer) self->lines->data, self->lines->len, n_obst_lines, fail,
 		                 a->max_speed, self->proj, result);
+	/* A way hugs its corners, and the strip along the walls that is kept free here can lie
+	 * right across it: head on to a post an agent would stand for good.  The mesh holds it
+	 * in anyway, so then only the others count. */
+	if (a->right_of_way && n_obst_lines > 0 && abs_sq2 (result) < STALLED * STALLED * abs_sq2 (pref))
+	{
+		const OrcaLine *others = (const OrcaLine *) (gpointer) self->lines->data + n_obst_lines;
+		const guint     n = self->lines->len - n_obst_lines;
+
+		fail = linear_program2 (others, n, a->max_speed, pref, FALSE, result);
+		if (fail < n)
+			linear_program3 (others, n, 0, fail, a->max_speed, self->proj, result);
+	}
 	a->new_velocity[0] = result[0];
 	a->new_velocity[1] = result[1];
 	g_array_set_size (a->debug_lines, 0);
@@ -2764,6 +2871,7 @@ typedef struct
 	gboolean has_destination;
 	gboolean repath;
 	gboolean knows_mesh;
+	gboolean right_of_way;
 	guint32  region;
 	guint32  max_neighbours;
 	guint32  state;
@@ -2807,7 +2915,7 @@ lrg_nav_crowd_save_state (LrgSimStateful *stateful,
 #define X(field) lrg_state_buffer_write_float (buffer, a->field);
 		AGENT_FLOATS (X)
 #undef X
-		lrg_state_buffer_write_uint8 (buffer, (guint8) ((a->avoidance ? 1 : 0) | (a->has_destination ? 2 : 0) | (a->repath ? 4 : 0) | (knows ? 8 : 0)));
+		lrg_state_buffer_write_uint8 (buffer, (guint8) ((a->avoidance ? 1 : 0) | (a->has_destination ? 2 : 0) | (a->repath ? 4 : 0) | (knows ? 8 : 0) | (a->right_of_way ? 16 : 0)));
 		lrg_state_buffer_write_uint32 (buffer, a->region);
 		lrg_state_buffer_write_uint32 (buffer, a->max_neighbours);
 		lrg_state_buffer_write_uint32 (buffer, (guint32) a->state);
@@ -2854,6 +2962,7 @@ read_agent (LrgStateBuffer *buffer,
 	saved->has_destination = (flags & 2) != 0;
 	saved->repath = (flags & 4) != 0;
 	saved->knows_mesh = (flags & 8) != 0;
+	saved->right_of_way = (flags & 16) != 0;
 	saved->region = lrg_state_buffer_read_uint32 (buffer);
 	saved->max_neighbours = lrg_state_buffer_read_uint32 (buffer);
 	saved->state = lrg_state_buffer_read_uint32 (buffer);
@@ -2875,7 +2984,7 @@ read_agent (LrgStateBuffer *buffer,
 		ok = ok && one < saved->path->len / 3 && one + 1 < saved->path->len / 3;
 		g_array_append_val (saved->link_starts, one);
 	}
-	ok = ok && flags < 16 && saved->path->len % 3 == 0 && saved->state <= LRG_NAV_AGENT_STATE_FAILED;
+	ok = ok && flags < 32 && saved->path->len % 3 == 0 && saved->state <= LRG_NAV_AGENT_STATE_FAILED;
 	/* who walks has a corner to walk to, and who crosses a link one at its end */
 	if (ok && (saved->state == LRG_NAV_AGENT_STATE_MOVING || saved->state == LRG_NAV_AGENT_STATE_ON_LINK))
 		ok = saved->corner >= 1 && saved->corner < saved->path->len / 3 - (saved->state == LRG_NAV_AGENT_STATE_ON_LINK ? 1 : 0);
@@ -2925,6 +3034,7 @@ lrg_nav_crowd_load_state (LrgSimStateful  *stateful,
 		AGENT_FLOATS (X)
 #undef X
 		a->avoidance = saved->avoidance;
+		a->right_of_way = saved->right_of_way;
 		a->has_destination = saved->has_destination;
 		a->repath = saved->repath;
 		a->region = saved->region;

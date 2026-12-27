@@ -1146,7 +1146,7 @@ lrg_life_component_fixed_update (LrgComponent *component,
 	if (self->weather != NULL)
 		(void) lrg_weather_field_advance (self->weather, (gfloat) ((gdouble) (lrg_world_clock_get_ticks (lrg_life_component_get_clock (self)) - before) * 1e-6));
 	for (i = 0; self->home != NULL && i < all->len; i++)
-		_lrg_creature_component_follow (g_ptr_array_index (all, i), lrg_world3d_get_physics (world));
+		_lrg_creature_component_follow (g_ptr_array_index (all, i), (gdouble) step, lrg_world3d_get_physics (world));
 	for (i = 0; self->home != NULL && i < places->len; i++)
 		_lrg_place_component_tell (g_ptr_array_index (places, i));
 	g_object_unref (self);

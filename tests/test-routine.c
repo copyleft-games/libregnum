@@ -348,6 +348,31 @@ go_on (LrgLife *life,
 		lrg_life_step (life, 1.0 / 30.0);
 }
 
+/* A nap in the free hours before work ends when work begins, though it is not slept out. */
+static void
+test_nap (Village       *v,
+          gconstpointer  data)
+{
+	g_autoptr(LrgRoutine) late = make_routine ("type: routine\nname: late\nplans:\n- hours:\n  - {at: 6, do: free}\n  - {at: 8, do: work, place: stall}\n");
+	LrgLifeReading        now;
+	guint                 ann;
+
+	(void) data;
+	g_assert_true (lrg_life_add_routine (v->life, late, NULL));
+	ann = add_person (v->life, "Ann", -18.0);
+	g_assert_true (lrg_life_set_routine (v->life, ann, "late"));
+	g_assert_true (lrg_life_set_need (v->life, ann, LRG_LIFE_NEED_SLEEP, 6.0));
+	go_on (v->life, 8.0);
+	now = look_at (v->life, ann);
+	g_assert_cmpint (now.action, ==, LRG_LIFE_ACTION_SLEEP);
+	g_assert_true (now.busy);
+	g_assert_null (now.task);
+	go_on (v->life, 4.0);
+	now = look_at (v->life, ann);
+	g_assert_cmpfloat (now.needs[LRG_LIFE_NEED_SLEEP], >, 0.1);
+	g_assert_cmpstr (now.task, ==, "work");
+}
+
 /* A whole day, and the clock put forward in the middle of it. */
 static void
 test_day (Village       *v,
@@ -586,6 +611,7 @@ main (int   argc,
 	ADD ("one-bed", test_one_bed);
 	ADD ("place-gone", test_place_gone);
 	ADD ("rain", test_rain);
+	ADD ("nap", test_nap);
 	ADD ("saved", test_saved);
 #undef ADD
 	return g_test_run ();

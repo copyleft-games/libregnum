@@ -180,7 +180,7 @@ What is set shows in the next step. All of a =control3d= can be changed while it
 :END:
 | =senses= | Unit | What it is |
 |----------+------+------------|
-| =light= | 1 is a white light of intensity 1 beside it | the lights of the level that nothing hides, as the shader has them, from all sides; and the sky, when nothing is over it |
+| =light= | 1 is a white light of intensity 1 beside it | the lights of the level that nothing hides, as the shader has them, from all sides; and the sky as it is now, when nothing is over it. An eye that sees the lamps it switches turns them off again: put it round a corner |
 | =heat= | K | of the fire or of the air there, or =ambient= of the =electric3d= |
 | =water= | m | of liquid over it, of a =liquid3d= or an ocean |
 | =motion= | m/s | the fastest body or =nav-agent= in its cone that nothing hides |

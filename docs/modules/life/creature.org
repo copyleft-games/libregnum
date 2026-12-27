@@ -25,7 +25,7 @@ nodes:
       - {type: creature3d, props: {species: deer}}
 #+end_src
 
-The entity follows its creature: over the ground of the level's physics or of a [[file:../world3d/landscape.org][landscape]], turned to where it looks. Where a level has both, the higher one within reach counts, so that bridges and cellars work; a creature that has neither under it is put on the land. With a =nav-agent3d= beside it that has a navmesh, the agent finds the way and the creature only says where to and how fast.
+The entity follows its creature: over the ground of the level's physics or of a [[file:../world3d/landscape.org][landscape]], turned to where it looks. Where a level has both, the higher one within reach counts, so that bridges and cellars work; a creature that has neither under it is put on the land. With a =nav-agent= beside it that has a navmesh, the agent finds the way and the creature only says where to and how fast. It still turns itself, so the =update-rotation= of the agent is switched off, and its =right-of-way= on, so that several get through one door.
 
 ** life3d
 :PROPERTIES:
@@ -136,6 +136,6 @@ What is not in the file has the default, which is about a roe deer. =food= lists
 :CUSTOM_ID: creature-trouble
 :END:
 - *It stands still*: there is no enabled =life3d=, or =guided= is on. =lrg_creature_component_get_id()= is 0 for one that does not live.
-- *It walks through a wall*: give it a =nav-agent3d=.
+- *It walks through a wall*: give it a =nav-agent=.
 - *It sees through walls, or stays at one height on a slope*: the level has no physics, or the wall has no collider.
 - *It walks backwards*: its model looks along +Z; set =facing= to 180.

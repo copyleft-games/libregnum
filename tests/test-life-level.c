@@ -468,6 +468,8 @@ test_herd (Fixture       *f,
 	g_autoptr(LrgWorld3D)     other = make_herd (f, mesh);
 	LrgLife                  *life = lrg_life_component_get_life (lrg_life_component_find (world));
 	const gdouble             there[3] = { -42.0, 0.0, 0.0 };
+	guint                     seen = 0;
+	guint                     ahead = 0;
 	guint                     leader;
 	guint                     i;
 	guint                     k;
@@ -503,10 +505,18 @@ test_herd (Fixture       *f,
 			const LrgLifeReading one = look_at (world, i);
 
 			g_assert_false (fabs (one.position[0] + 20.0) < 0.2 && fabs (one.position[2]) < 20.0);
+			/* it looks to where it walks, though its agent would have it backwards */
+			if (k > 5 && hypot (one.velocity[0], one.velocity[2]) > 1.5)
+			{
+				seen++;
+				ahead += one.velocity[0] * one.heading[0] + one.velocity[2] * one.heading[2] > 0.0 ? 1 : 0;
+			}
 		}
 	}
 	for (i = 0; i < 8; i++)
 		g_assert_cmpfloat (find_x (world, i), <, -20.0);
+	g_assert_cmpuint (seen, >, 50);
+	g_assert_cmpuint (ahead * 20, >=, seen * 19);
 }
 
 /* A game saved after one of them was gone, loaded into the level with all of its agents,

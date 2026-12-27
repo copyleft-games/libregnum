@@ -175,7 +175,7 @@ On one core of a desktop with 12, other programs running: 5 to 6 µs a step for 
 - The order and time of the feet at a gallop, how the back bends, the 0.7 s of falling and which leg limps when nobody knows were chosen by eye.
 - There is one gallop, no canter, pace or bound, and no jump: it does not leave the ground on purpose.
 - Feet are points with a direction. Toes and hooves do not spread, and nothing sinks into mud.
-- Two animals can stand in each other; only a =nav-agent3d= keeps them apart.
+- Two animals can stand in each other; only a =nav-agent= keeps them apart.
 - Their looks were made from shapes by eye. They are not models of a breed.
 
 ** Troubleshooting

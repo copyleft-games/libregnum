@@ -24,7 +24,7 @@ G_BEGIN_DECLS
  * LrgCreatureComponent:
  *
  * `creature3d` in levels: the entity it is on is an animal or a person.  Where there is a
- * `life3d` it gets hungry and afraid, and goes where that takes it: by the `nav-agent3d`
+ * `life3d` it gets hungry and afraid, and goes where that takes it: by the `nav-agent`
  * beside it, or straight over the ground when there is none.
  *
  * Since: 0.43

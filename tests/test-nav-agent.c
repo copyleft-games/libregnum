@@ -929,6 +929,86 @@ test_state_component (void)
 	g_object_unref (e);
 }
 
+/* the triangles of a wall along X from @from to @to, 0.24 m thick */
+static void
+add_wall (GArray *tris,
+          gfloat  from,
+          gfloat  to)
+{
+	const gfloat all[] = {
+		from, 2, -0.12f,  from, 2, 0.12f,  to, 2, 0.12f,   from, 2, -0.12f,  to, 2, 0.12f,  to, 2, -0.12f,
+		from, 0, 0.12f,   to, 0, 0.12f,    to, 2, 0.12f,   from, 0, 0.12f,   to, 2, 0.12f,  from, 2, 0.12f,
+		from, 0, -0.12f,  to, 2, -0.12f,   to, 0, -0.12f,  from, 0, -0.12f,  from, 2, -0.12f, to, 2, -0.12f
+	};
+
+	g_array_append_vals (tris, all, G_N_ELEMENTS (all));
+}
+
+/* Whoever takes turns gets through a door for one: alone, and with five others who want
+ * through it too, from wherever they come.  And the setting is in the state. */
+static void
+test_door (void)
+{
+	const gfloat              floor[] = { -10, 0, -10,  -10, 0, 10,  10, 0, 10,   -10, 0, -10,  10, 0, 10,  10, 0, -10 };
+	g_autoptr(GArray)         tris = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(LrgNavBake)     bake = lrg_nav_bake_new ();
+	g_autoptr(LrgNavPolyMesh) mesh = NULL;
+	g_autoptr(GError)         error = NULL;
+	guint                     round;
+
+	g_array_append_vals (tris, floor, G_N_ELEMENTS (floor));
+	add_wall (tris, -10.0f, -0.54f);
+	add_wall (tris, 0.54f, 10.0f);
+	g_object_set (bake, "cell-size", 0.12f, "agent-radius", 0.3f, NULL);
+	lrg_nav_bake_add_triangles (bake, (const gfloat *) (gpointer) tris->data, tris->len, TRUE);
+	mesh = lrg_nav_bake_bake (bake, NULL, NULL, &error);
+	g_assert_no_error (error);
+	for (round = 0; round < 40; round++)
+	{
+		g_autoptr(LrgNavCrowd) crowd = lrg_nav_crowd_new (mesh);
+		g_autoptr(GRand)       rand = g_rand_new_with_seed (round);
+		g_autoptr(GPtrArray)   agents = g_ptr_array_new_with_free_func (g_object_unref);
+		g_autoptr(GBytes)      state = NULL;
+		const guint            n = round % 6 + 1;
+		guint                  left = n;
+		guint                  i;
+		guint                  k;
+
+		for (i = 0; i < n; i++)
+		{
+			const gfloat from[3] = { (gfloat) g_rand_double_range (rand, -4.0, 4.0), 0.0f, 3.0f + 0.8f * (gfloat) i };
+			const gfloat to[3] = { -2.5f + (gfloat) i, 0.0f, -5.0f };
+			LrgNavAgent *agent = lrg_nav_agent_new ();
+
+			g_ptr_array_add (agents, agent);
+			lrg_nav_agent_set_max_speed (agent, 1.4f);
+			g_assert_false (lrg_nav_agent_get_right_of_way (agent));
+			lrg_nav_agent_set_right_of_way (agent, TRUE);
+			g_assert_true (lrg_nav_crowd_add_agent (crowd, agent));
+			g_assert_true (lrg_nav_agent_warp (agent, from));
+			g_assert_true (lrg_nav_agent_set_destination (agent, to));
+		}
+		for (k = 0; k < 40 * 60 && left > 0; k++)
+		{
+			lrg_nav_crowd_step (crowd, 1.0f / 60.0f);
+			for (i = 0, left = 0; i < n; i++)
+			{
+				gfloat at[3];
+
+				lrg_nav_agent_get_position (g_ptr_array_index (agents, i), at);
+				left += at[2] > -1.0f ? 1 : 0;
+			}
+		}
+		if (left > 0)
+			g_test_message ("round %u: %u of %u did not get through", round, left, n);
+		g_assert_cmpuint (left, ==, 0);
+		state = save (crowd);
+		lrg_nav_agent_set_right_of_way (g_ptr_array_index (agents, 0), FALSE);
+		g_assert_true (load (crowd, state, NULL));
+		g_assert_true (lrg_nav_agent_get_right_of_way (g_ptr_array_index (agents, 0)));
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -941,6 +1021,7 @@ main (int   argc,
 	g_test_add_func ("/nav-agent/orca/two-cross", test_two_cross);
 	g_test_add_func ("/nav-agent/orca/priority", test_priority);
 	g_test_add_func ("/nav-agent/orca/walls", test_walls);
+	g_test_add_func ("/nav-agent/door", test_door);
 	g_test_add_func ("/nav-agent/crowd/100-reach-goals", test_crowd_100);
 	g_test_add_func ("/nav-agent/crowd/determinism", test_determinism);
 	g_test_add_func ("/nav-agent/crowd/perf", test_perf);

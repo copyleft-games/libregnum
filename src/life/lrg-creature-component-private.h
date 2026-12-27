@@ -49,6 +49,7 @@ void _lrg_creature_component_report (LrgCreatureComponent *self,
 /* After the step: goes where it wants. */
 G_GNUC_INTERNAL
 void _lrg_creature_component_follow (LrgCreatureComponent *self,
+                                     gdouble               step,
                                      LrgDynamicsWorld     *physics);
 /* Puts it, and its agent, where its life says it is. */
 G_GNUC_INTERNAL
