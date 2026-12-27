@@ -156,7 +156,7 @@ find_head (void)
 
 The reader is libmysofa 1.3.5 by Christian Hoene, Symonics GmbH (BSD-3-Clause, https://github.com/hoene/libmysofa, archive of the tag with SHA-256 =f29508c335c83d8703f943ffc9ca783ac39aca84e851357f13a55af0f8143137=). Its files that read lie in =src/audio/vendor/libmysofa/= with the license; =libregnum.patch= there holds every line that was changed: chunks are inflated by GIO instead of zlib, and sizes that overflow are refused, which our fuzzing had found.
 
-Such a file can come from anywhere. The reader works on memory of its own that is dropped as a whole, at most 1 GiB, and is stopped when it reads too much. =tests/test-hrtf-sofa.c= gives it damaged files, 100 in each run and as many as =LRG_TEST_FUZZ_ROUNDS= says.
+Such a file can come from anywhere. The reader works on memory of its own that is dropped as a whole, at most 1 GiB, and is stopped when it reads too much, goes round without reading, or is too deep in things made of things. =tests/test-hrtf-sofa.c= gives it damaged files, 100 in each run and as many as =LRG_TEST_FUZZ_ROUNDS= says.
 
 ** From a measurement to a head
 :PROPERTIES:

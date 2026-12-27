@@ -1062,6 +1062,18 @@ fake_export (FakeFfmpeg           *f,
     do { if (strstr ((argv), "\n" seq "\n") != NULL) \
         g_error ("unexpected \"%s\" in ffmpeg argv:%s", seq, (argv)); } while (0)
 
+/* The stand-in for ffmpeg is a shell script: Windows runs none. */
+#ifdef G_OS_WIN32
+static void
+test_no_fake (void)
+{
+    g_test_skip ("a shell script stands in for ffmpeg");
+}
+#define WITH_FAKE(func) (FALSE ? (func) : test_no_fake)
+#else
+#define WITH_FAKE(func) (func)
+#endif
+
 /* libx264 present: chosen first, with the x264 preset and CRF. */
 static void
 test_video_encoder_x264 (void)
@@ -4026,21 +4038,21 @@ main (int   argc,
     g_test_add_func ("/reel/exporter/gif", test_exporter_gif);
     g_test_add_func ("/reel/exporter/video", test_exporter_video_ffmpeg);
     g_test_add_func ("/reel/exporter/video-missing-ffmpeg", test_exporter_video_missing_ffmpeg);
-    g_test_add_func ("/reel/video-encoder/x264", test_video_encoder_x264);
-    g_test_add_func ("/reel/video-encoder/openh264", test_video_encoder_openh264);
-    g_test_add_func ("/reel/video-encoder/openh264-rate", test_video_encoder_openh264_rate);
-    g_test_add_func ("/reel/video-encoder/hardware", test_video_encoder_hardware);
-    g_test_add_func ("/reel/video-encoder/nvenc", test_video_encoder_nvenc);
-    g_test_add_func ("/reel/video-encoder/none", test_video_encoder_none);
-    g_test_add_func ("/reel/video-encoder/vp9-missing", test_video_encoder_vp9_missing);
-    g_test_add_func ("/reel/video-encoder/override", test_video_encoder_override);
-    g_test_add_func ("/reel/video-encoder/probe-fails", test_video_encoder_probe_fails);
-    g_test_add_func ("/reel/video-encoder/probe-cache", test_video_encoder_probe_cache);
+    g_test_add_func ("/reel/video-encoder/x264", WITH_FAKE (test_video_encoder_x264));
+    g_test_add_func ("/reel/video-encoder/openh264", WITH_FAKE (test_video_encoder_openh264));
+    g_test_add_func ("/reel/video-encoder/openh264-rate", WITH_FAKE (test_video_encoder_openh264_rate));
+    g_test_add_func ("/reel/video-encoder/hardware", WITH_FAKE (test_video_encoder_hardware));
+    g_test_add_func ("/reel/video-encoder/nvenc", WITH_FAKE (test_video_encoder_nvenc));
+    g_test_add_func ("/reel/video-encoder/none", WITH_FAKE (test_video_encoder_none));
+    g_test_add_func ("/reel/video-encoder/vp9-missing", WITH_FAKE (test_video_encoder_vp9_missing));
+    g_test_add_func ("/reel/video-encoder/override", WITH_FAKE (test_video_encoder_override));
+    g_test_add_func ("/reel/video-encoder/probe-fails", WITH_FAKE (test_video_encoder_probe_fails));
+    g_test_add_func ("/reel/video-encoder/probe-cache", WITH_FAKE (test_video_encoder_probe_cache));
     g_test_add_func ("/reel/video-encoder/h264-real", test_video_encoder_h264_real);
-    g_test_add_func ("/reel/video-export/raw-input", test_video_raw_input);
-    g_test_add_func ("/reel/video-export/raw-size-mismatch", test_video_raw_size_mismatch);
-    g_test_add_func ("/reel/video-export/vp9-speed", test_video_vp9_speed);
-    g_test_add_func ("/reel/video-export/preset-speeds", test_video_preset_speeds);
+    g_test_add_func ("/reel/video-export/raw-input", WITH_FAKE (test_video_raw_input));
+    g_test_add_func ("/reel/video-export/raw-size-mismatch", WITH_FAKE (test_video_raw_size_mismatch));
+    g_test_add_func ("/reel/video-export/vp9-speed", WITH_FAKE (test_video_vp9_speed));
+    g_test_add_func ("/reel/video-export/preset-speeds", WITH_FAKE (test_video_preset_speeds));
     g_test_add_func ("/reel/video-export/raw-roundtrip", test_video_raw_roundtrip);
 
     g_test_add_func ("/reel/transition/fade", test_transition_fade);

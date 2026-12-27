@@ -354,6 +354,11 @@ lrg_node_visual_set_asset (LrgNodeVisual *self,
 
 	g_clear_pointer (&self->asset, g_free);
 	self->asset = g_strdup (asset);
+#ifdef G_OS_WIN32
+	/* a level that is saved here is opened elsewhere, too */
+	if (self->asset != NULL)
+		g_strdelimit (self->asset, "\\", '/');
+#endif
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ASSET]);
 }
 
