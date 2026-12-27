@@ -238,6 +238,7 @@ TEST_SOURCES := \
 	test-life-watch.c \
 	test-life-brain.c \
 	test-herd.c \
+	test-routine.c \
 	test-drive-train.c \
 	test-machine-level.c \
 	test-circuit-random.c \

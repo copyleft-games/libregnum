@@ -22,6 +22,10 @@
 #include "lrg-warm-body.h"
 
 G_BEGIN_DECLS
+typedef struct _LrgRoutine LrgRoutine;
+G_END_DECLS
+
+G_BEGIN_DECLS
 
 /**
  * LRG_LIFE_ERROR:
@@ -247,6 +251,8 @@ typedef struct _LrgLifeReading LrgLifeReading;
  * @target: the creature it is after or runs from, or 0
  * @place: the place it wants to use, or 0
  * @herd: whom it follows; its own number when it leads a herd or is alone
+ * @routine: (nullable): the name of its #LrgRoutine
+ * @task: (nullable): what its routine has it do now; %NULL while it does what it needs
  * @alive: whether it lives
  * @health: 1 when it is well, 0 when it is dead
  * @breath: 1 when it is rested, 0 when it cannot run any further
@@ -275,6 +281,8 @@ struct _LrgLifeReading
 	guint          target;
 	guint          place;
 	guint          herd;
+	const gchar   *routine;
+	const gchar   *task;
 	gboolean       alive;
 	gdouble        health;
 	gdouble        breath;
@@ -773,6 +781,61 @@ gboolean lrg_life_get_place (LrgLife      *self,
  */
 LRG_AVAILABLE_IN_ALL
 GArray * lrg_life_list_places (LrgLife *self);
+
+/**
+ * lrg_life_refuse_place:
+ * @self: an #LrgLife
+ * @id: a creature
+ * @place: a place
+ * @hours: for how long
+ *
+ * It could not get there, as the door is locked: it leaves that place alone for a while and
+ * looks for another.  It keeps four such places in mind.
+ *
+ * Returns: %FALSE for no such creature or place, or a bad number
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_life_refuse_place (LrgLife *self,
+                                guint    id,
+                                guint    place,
+                                gdouble  hours);
+
+/**
+ * lrg_life_add_routine:
+ * @self: an #LrgLife
+ * @routine: what somebody does all day
+ * @error: (nullable): return location for a #GError
+ *
+ * Adding the same one again does nothing.  A state of this life can only be loaded where
+ * the same routines were added in the same order.
+ *
+ * Returns: %FALSE with %LRG_LIFE_ERROR_NAME when there is another one of that name
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_life_add_routine (LrgLife     *self,
+                               LrgRoutine  *routine,
+                               GError     **error);
+
+/**
+ * lrg_life_set_routine:
+ * @self: an #LrgLife
+ * @id: a creature
+ * @routine: (nullable): the name of a routine that was added, or %NULL for none
+ *
+ * Who has a routine follows no herd.
+ *
+ * Returns: %FALSE for no such creature or routine
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_life_set_routine (LrgLife     *self,
+                               guint        id,
+                               const gchar *routine);
 
 /**
  * lrg_life_count_users:

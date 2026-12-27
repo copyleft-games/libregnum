@@ -303,6 +303,7 @@ _lrg_life_lose_health (LrgLife       *self,
 	c->pace = 0.0;
 	c->place = 0;
 	c->target = 0;
+	c->on_duty = FALSE;
 	c->herd = c->id;
 	memset (c->aside, 0, sizeof c->aside);
 	c->busy = FALSE;
@@ -702,6 +703,8 @@ lrg_life_read (LrgLife        *self,
 	out->target = c->target;
 	out->place = c->place;
 	out->herd = c->herd;
+	out->routine = c->routine != 0 ? lrg_routine_get_name (g_ptr_array_index (self->routines, c->routine - 1)) : NULL;
+	out->task = c->on_duty ? g_ptr_array_index (self->kinds, c->task - 1) : NULL;
 	out->alive = c->alive;
 	out->health = c->health;
 	out->breath = c->breath;
@@ -1094,6 +1097,85 @@ lrg_life_remove_place (LrgLife *self,
 }
 
 gboolean
+lrg_life_refuse_place (LrgLife *self,
+                       guint    id,
+                       guint    place,
+                       gdouble  hours)
+{
+	Creature *c;
+	guint     at = 0;
+	guint     k;
+
+	g_return_val_if_fail (LRG_IS_LIFE (self), FALSE);
+
+	c = _lrg_life_find_creature (self, id);
+	if (c == NULL || _lrg_life_find_place (self, place) == NULL || !(hours > 0.0 && hours < 1e6))
+		return FALSE;
+	/* the one it has already, or the one that is over first */
+	for (k = 1; k < LIFE_SHUT; k++)
+		if (c->shut[at] != place && (c->shut[k] == place || c->shut_for[k] < c->shut_for[at]))
+			at = k;
+	c->shut[at] = place;
+	c->shut_for[at] = hours;
+	if (c->place == place)
+	{
+		c->place = 0;
+		c->busy = FALSE;
+		c->pace = 0.0;
+	}
+	return TRUE;
+}
+
+gboolean
+lrg_life_add_routine (LrgLife     *self,
+                      LrgRoutine  *routine,
+                      GError     **error)
+{
+	guint i;
+
+	g_return_val_if_fail (LRG_IS_LIFE (self), FALSE);
+	g_return_val_if_fail (LRG_IS_ROUTINE (routine), FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	for (i = 0; i < self->routines->len; i++)
+	{
+		if (g_ptr_array_index (self->routines, i) == (gpointer) routine)
+			return TRUE;
+		if (strcmp (lrg_routine_get_name (g_ptr_array_index (self->routines, i)), lrg_routine_get_name (routine)) == 0)
+		{
+			g_set_error (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_NAME, "there is another routine \"%s\"", lrg_routine_get_name (routine));
+			return FALSE;
+		}
+	}
+	g_ptr_array_add (self->routines, g_object_ref (routine));
+	return TRUE;
+}
+
+gboolean
+lrg_life_set_routine (LrgLife     *self,
+                      guint        id,
+                      const gchar *routine)
+{
+	Creature *c;
+	guint     i;
+
+	g_return_val_if_fail (LRG_IS_LIFE (self), FALSE);
+
+	c = _lrg_life_find_creature (self, id);
+	if (c == NULL)
+		return FALSE;
+	for (i = 0; routine != NULL && i < self->routines->len; i++)
+		if (strcmp (lrg_routine_get_name (g_ptr_array_index (self->routines, i)), routine) == 0)
+			break;
+	if (routine != NULL && i == self->routines->len)
+		return FALSE;
+	c->routine = routine != NULL ? i + 1 : 0;
+	c->on_duty = FALSE;
+	c->task = 0;
+	return TRUE;
+}
+
+gboolean
 lrg_life_get_place (LrgLife      *self,
                     guint         id,
                     LrgLifePlace *out)
@@ -1342,6 +1424,8 @@ list_numbers (Creature  *c,
 	ONE (c->lived);
 	ONE (c->walked);
 	ONE (c->bit);
+	for (k = 0; k < LIFE_SHUT; k++)
+		ONE (c->shut_for[k]);
 	ONE (c->aside[0]);
 	ONE (c->aside[1]);
 	for (k = 0; k < LRG_LIFE_N_NEEDS; k++)
@@ -1387,6 +1471,9 @@ lrg_life_save_state (LrgSimStateful *stateful,
 	lrg_state_buffer_write_uint32 (buffer, self->species->len);
 	for (i = 0; i < self->species->len; i++)
 		lrg_state_buffer_write_uint32 (buffer, g_array_index (self->species, Kind, i).kind);
+	lrg_state_buffer_write_uint32 (buffer, self->routines->len);
+	for (i = 0; i < self->routines->len; i++)
+		lrg_state_buffer_write_string (buffer, lrg_routine_get_name (g_ptr_array_index (self->routines, i)));
 	lrg_state_buffer_write_uint32 (buffer, self->kinds->len);
 	for (i = 0; i < self->kinds->len; i++)
 		lrg_state_buffer_write_string (buffer, g_ptr_array_index (self->kinds, i));
@@ -1400,12 +1487,16 @@ lrg_life_save_state (LrgSimStateful *stateful,
 		lrg_state_buffer_write_uint32 (buffer, c->id);
 		lrg_state_buffer_write_uint32 (buffer, c->species);
 		lrg_state_buffer_write_string (buffer, c->name != NULL ? c->name : "");
-		lrg_state_buffer_write_uint8 (buffer, (guint8) ((c->guided ? 1 : 0) | (c->alive ? 2 : 0) | (c->winded ? 4 : 0) | (c->busy ? 8 : 0) | (c->sent ? 16 : 0)));
+		lrg_state_buffer_write_uint8 (buffer, (guint8) ((c->guided ? 1 : 0) | (c->alive ? 2 : 0) | (c->winded ? 4 : 0) | (c->busy ? 8 : 0) | (c->sent ? 16 : 0) | (c->on_duty ? 32 : 0)));
 		lrg_state_buffer_write_uint32 (buffer, c->need);
 		lrg_state_buffer_write_uint32 (buffer, c->action);
 		lrg_state_buffer_write_uint32 (buffer, c->target);
 		lrg_state_buffer_write_uint32 (buffer, c->place);
 		lrg_state_buffer_write_uint32 (buffer, c->herd);
+		lrg_state_buffer_write_uint32 (buffer, c->routine);
+		lrg_state_buffer_write_uint32 (buffer, c->task);
+		for (k = 0; k < LIFE_SHUT; k++)
+			lrg_state_buffer_write_uint32 (buffer, c->shut[k]);
 		lrg_state_buffer_write_uint32 (buffer, c->thoughts);
 		for (k = 0; k < n; k++)
 			lrg_state_buffer_write_double (buffer, *numbers[k]);
@@ -1516,6 +1607,7 @@ static Creature *
 read_creature (LrgStateBuffer *buffer,
                guint           n_species,
                guint           n_kinds,
+               guint           n_routines,
                gboolean       *sane)
 {
 	Creature *c = g_new0 (Creature, 1);
@@ -1535,15 +1627,23 @@ read_creature (LrgStateBuffer *buffer,
 	c->winded = (flags & 4) != 0;
 	c->busy = (flags & 8) != 0;
 	c->sent = (flags & 16) != 0;
+	c->on_duty = (flags & 32) != 0;
 	c->need = lrg_state_buffer_read_uint32 (buffer);
 	c->action = lrg_state_buffer_read_uint32 (buffer);
 	c->target = lrg_state_buffer_read_uint32 (buffer);
 	c->place = lrg_state_buffer_read_uint32 (buffer);
 	c->herd = lrg_state_buffer_read_uint32 (buffer);
+	c->routine = lrg_state_buffer_read_uint32 (buffer);
+	c->task = lrg_state_buffer_read_uint32 (buffer);
+	for (k = 0; k < LIFE_SHUT; k++)
+		c->shut[k] = lrg_state_buffer_read_uint32 (buffer);
 	c->thoughts = lrg_state_buffer_read_uint32 (buffer);
 	for (k = 0; k < n; k++)
 		*numbers[k] = read_number (buffer, sane);
-	if (flags > 31 || c->id == 0 || c->herd == 0 || !(c->aside[0] * c->aside[0] + c->aside[1] * c->aside[1] < 1.0 + 1e-6) || c->species >= n_species || c->need >= LRG_LIFE_N_NEEDS || c->action > LRG_LIFE_ACTION_GO || !is_place (c->at) ||
+	for (k = 0; k < LIFE_SHUT; k++)
+		if (!(c->shut_for[k] >= 0.0))
+			*sane = FALSE;
+	if (flags > 63 || c->routine > n_routines || c->task > n_kinds || (c->on_duty && (c->task == 0 || c->routine == 0)) || c->id == 0 || c->herd == 0 || !(c->aside[0] * c->aside[0] + c->aside[1] * c->aside[1] < 1.0 + 1e-6) || c->species >= n_species || c->need >= LRG_LIFE_N_NEEDS || c->action > LRG_LIFE_ACTION_GO || !is_place (c->at) ||
 	    !is_place (c->velocity) || !is_place (c->goal) || !is_place (c->home) || !is_place (c->sent_to) || !(c->health >= 0.0 && c->health <= 1.0) ||
 	    !(c->breath >= 0.0 && c->breath <= 1.0) || !(c->unfed >= 0.0) || !(c->undrunk >= 0.0) || !(c->sleepless >= 0.0) || !(c->warmth.core > 0.0) ||
 	    !(c->warmth.wet >= 0.0 && c->warmth.wet <= 1.0) || !(c->there.temperature > 0.0) || !(c->water >= 0.0 && c->water <= 1.0) || !(c->waited >= 0.0) ||
@@ -1611,6 +1711,14 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 
 		g_array_append_val (order, kind);
 	}
+	n = read_count (buffer, 1u << 16, 4, &sane);
+	sane = sane && n == self->routines->len;
+	for (i = 0; i < n && sane; i++)
+	{
+		g_autofree gchar *text = lrg_state_buffer_read_string (buffer);
+
+		sane = g_strcmp0 (text, lrg_routine_get_name (g_ptr_array_index (self->routines, i))) == 0;
+	}
 	n = read_count (buffer, 1u << 20, 4, &sane);
 	for (i = 0; i < n && sane; i++)
 	{
@@ -1639,7 +1747,7 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 	n = read_count (buffer, LRG_LIFE_MOST, 100, &sane);
 	for (i = 0; i < n && sane; i++)
 	{
-		Creature *c = read_creature (buffer, self->species->len, kinds->len, &sane);
+		Creature *c = read_creature (buffer, self->species->len, kinds->len, self->routines->len, &sane);
 
 		g_ptr_array_add (creatures, c);
 		if (c->id <= last || c->id >= next_id)
@@ -1701,7 +1809,7 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 	}
 	if (!sane || !lrg_state_buffer_check (buffer, NULL))
 	{
-		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "this is no state of a life with these species");
+		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "this is no state of a life with these species and routines");
 		return FALSE;
 	}
 	/* the clock and the scent take theirs whole or not at all; should the second refuse,
@@ -1833,6 +1941,7 @@ lrg_life_finalize (GObject *object)
 	g_hash_table_unref (self->by_id);
 	g_ptr_array_unref (self->creatures);
 	g_array_unref (self->species);
+	g_ptr_array_unref (self->routines);
 	g_hash_table_unref (self->kind_ids);
 	g_ptr_array_unref (self->kinds);
 	g_array_unref (self->places);
@@ -1901,6 +2010,7 @@ lrg_life_init (LrgLife *self)
 	lrg_scent_field_set_wind_func (self->scent, sample_wind, self, NULL);
 	self->kinds = g_ptr_array_new_with_free_func (g_free);
 	self->kind_ids = g_hash_table_new (g_str_hash, g_str_equal);
+	self->routines = g_ptr_array_new_with_free_func (g_object_unref);
 	self->species = g_array_new (FALSE, FALSE, sizeof (Kind));
 	g_array_set_clear_func (self->species, clear_kind);
 	self->creatures = g_ptr_array_new_with_free_func (free_creature);

@@ -14,6 +14,7 @@
 
 #include "../core/lrg-detmath-private.h"
 #include "../substance/lrg-ageing-private.h"
+#include "lrg-life-private.h"
 #include "lrg-outdoors.h"
 
 #define ICE        273.15
@@ -184,6 +185,16 @@ lrg_outdoors_sample_wind (LrgOutdoors   *self,
 /* ==========================================================================
  * The question
  * ========================================================================== */
+
+gdouble
+_lrg_outdoors_find_open_rain (LrgOutdoors   *self,
+                              const gdouble *point)
+{
+	gdouble       moist;
+	const gdouble storm = find_storm (self, point, &moist);
+
+	return self->heaviest * storm * storm;
+}
 
 void
 lrg_outdoors_sample (LrgOutdoors   *self,

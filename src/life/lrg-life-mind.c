@@ -18,6 +18,7 @@
 #include "lrg-life-private.h"
 
 #define ACTS      0.2      /* a need below that is none */
+#define DRIZZLE   1.4e-7   /* m/s, half a millimetre an hour: less does not send anybody in */
 #define SATED     0.03     /* so far a need is stilled once it is about it */
 #define STAYS     0.15     /* the start of what it does already */
 #define ALARMED   0.4      /* fear from which on it runs */
@@ -106,7 +107,8 @@ count_herd (LrgLife *self,
 static gboolean
 leads (const Creature *c)
 {
-	return c != NULL && c->alive && c->herd == c->id;
+	/* who has a routine goes alone */
+	return c != NULL && c->alive && c->herd == c->id && c->routine == 0;
 }
 
 static void
@@ -182,7 +184,7 @@ keep_company (LrgLife       *self,
 		c->herd = leader->herd;
 		leader = _lrg_life_find_creature (self, c->herd);
 	}
-	if (!leads (leader) || leader->species != c->species || !(numbers[SPECIES_COMPANY] > 0.0) ||
+	if (c->routine != 0 || !leads (leader) || leader->species != c->species || !(numbers[SPECIES_COMPANY] > 0.0) ||
 	    find_flat (leader->at, c->at) > LOSES * numbers[SPECIES_SPACING])
 	{
 		leader = NULL;
@@ -192,7 +194,7 @@ keep_company (LrgLife       *self,
 			out->size = count_herd (self, c->id);
 		}
 	}
-	if (leader == NULL && out->stranger != NULL && numbers[SPECIES_COMPANY] > 0.0 && out->stranger_near < JOINS * numbers[SPECIES_SPACING])
+	if (leader == NULL && c->routine == 0 && out->stranger != NULL && numbers[SPECIES_COMPANY] > 0.0 && out->stranger_near < JOINS * numbers[SPECIES_SPACING])
 	{
 		const Creature *other = _lrg_life_find_creature (self, out->stranger->herd);
 
@@ -267,7 +269,7 @@ weigh_needs (LrgLife         *self,
 	else
 		far = company->nearest != NULL && company->size == 1 ? company->near - 3.0 * numbers[SPECIES_SPACING] : 0.0;
 	c->needs[LRG_LIFE_NEED_COMPANY] = numbers[SPECIES_COMPANY] * CLAMP (far / (20.0 * numbers[SPECIES_SPACING] + 1.0), 0.0, 1.0);
-	c->needs[LRG_LIFE_NEED_DUTY] = c->sent ? 0.95 : 0.0;
+	c->needs[LRG_LIFE_NEED_DUTY] = c->sent ? 0.95 : c->due ? 0.5 : 0.0;
 }
 
 /* ==========================================================================
@@ -286,6 +288,7 @@ _lrg_life_live (LrgLife  *self,
 	const gdouble  speed = find_flat (c->velocity, (const gdouble[3]) { 0.0, 0.0, 0.0 });
 	const gdouble  height = 0.7 * numbers[SPECIES_HEIGHT];
 	LrgWarmBody    body;
+	guint          k;
 
 	if (c->thoughts % 4 == 0)
 	{
@@ -297,6 +300,12 @@ _lrg_life_live (LrgLife  *self,
 	if (!(aged > 0.0))
 		return;
 
+	for (k = 0; k < LIFE_SHUT; k++)
+	{
+		c->shut_for[k] = MAX (c->shut_for[k] - h, 0.0);
+		if (!(c->shut_for[k] > 0.0))
+			c->shut[k] = 0;
+	}
 	c->unfed += h;
 	c->undrunk += h;
 	if (asleep)
@@ -367,6 +376,9 @@ may_use (LrgLife        *self,
 
 	if (place->amount == 0.0)
 		return FALSE;
+	for (i = 0; i < LIFE_SHUT; i++)
+		if (c->shut[i] == place->id)
+			return FALSE;
 	if (place->owner != 0 && place->owner != g_array_index (self->species, Kind, c->species).kind &&
 	    (c->name == NULL || strcmp (c->name, g_ptr_array_index (self->kinds, place->owner - 1)) != 0))
 		return FALSE;
@@ -402,6 +414,9 @@ find_place (LrgLife  *self,
 			continue;
 		if (place->id == c->place)
 			far *= 0.5;
+		/* rather its own than one that is for all */
+		if (place->owner != 0)
+			far *= 0.1;
 		for (k = 0; k < c->n_percepts; k++)
 			if (c->percepts[k].fear > CALM && find_flat (place->at, c->percepts[k].at) < 60.0)
 				far += 1000.0 * c->percepts[k].fear;
@@ -444,11 +459,18 @@ offer (const Creature *c,
 
 /* Once it is about it, it goes on until the need is stilled. */
 static gboolean
-wants (const Creature *c,
+wants (LrgLife        *self,
+       const Creature *c,
        LrgLifeNeed     need,
        LrgLifeAction   action)
 {
-	return c->needs[need] > (c->action == (guint32) action && c->busy ? SATED : ACTS);
+	const gboolean at_it = c->action == (guint32) action && c->busy && !c->on_duty;
+	const gdouble  above = at_it ? SATED : ACTS;
+
+	/* whoever has something to do drops it only for what cannot wait */
+	if (c->due && !at_it)
+		return c->needs[need] > MAX (lrg_routine_get_break (g_ptr_array_index (self->routines, c->routine - 1), need), above);
+	return c->needs[need] > above;
 }
 
 static void
@@ -463,7 +485,7 @@ offer_place (LrgLife       *self,
 	const Place   *place;
 	Choice         now;
 
-	if (!wants (c, need, action))
+	if (!wants (self, c, need, action))
 		return;
 	memset (&now, 0, sizeof now);
 	now.need = need;
@@ -506,7 +528,7 @@ offer_hunt (LrgLife       *self,
 	gdouble        nearest = G_MAXDOUBLE;
 	guint          i;
 
-	if (!(numbers[SPECIES_BITE] > 0.0) || !wants (c, LRG_LIFE_NEED_FOOD, LRG_LIFE_ACTION_HUNT))
+	if (!(numbers[SPECIES_BITE] > 0.0) || !wants (self, c, LRG_LIFE_NEED_FOOD, LRG_LIFE_ACTION_HUNT))
 		return;
 	memset (&now, 0, sizeof now);
 	for (i = 0; i < c->n_percepts; i++)
@@ -765,6 +787,72 @@ cry (LrgLife  *self,
 	}
 }
 
+/* What its routine says for now; nothing in its free time. */
+static gboolean
+find_duty (LrgLife        *self,
+           const Creature *c,
+           LrgRoutineHour *out)
+{
+	return c->routine != 0 && lrg_routine_look_up (g_ptr_array_index (self->routines, c->routine - 1), lrg_outdoors_get_clock (self->outdoors), out) &&
+	       strcmp (out->task, "free") != 0;
+}
+
+/* Goes where the task is done.  FALSE when there is no place for it: then it has its time to
+ * itself, and looks again at the next thought. */
+static gboolean
+choose_duty (LrgLife              *self,
+             Creature             *c,
+             const LrgRoutineHour *hour,
+             Choice               *out)
+{
+	static const struct
+	{
+		const gchar   *task;
+		LrgLifeAction  action;
+		guint          kind;
+	} usual[] = {
+		{ "sleep", LRG_LIFE_ACTION_SLEEP, KIND_BED },
+		{ "eat", LRG_LIFE_ACTION_EAT, 0 },
+		{ "drink", LRG_LIFE_ACTION_DRINK, KIND_WATER },
+		{ "shelter", LRG_LIFE_ACTION_SHELTER, KIND_SHELTER },
+	};
+	LrgLifeAction action = LRG_LIFE_ACTION_WORK;
+	guint         kind = KIND_WORK;
+	const Place  *place;
+	guint         i;
+
+	for (i = 0; i < G_N_ELEMENTS (usual); i++)
+		if (strcmp (usual[i].task, hour->task) == 0)
+		{
+			action = usual[i].action;
+			kind = usual[i].kind;
+		}
+	if (hour->place != NULL)
+		kind = lrg_life_find_kind (self, hour->place);
+	/* the rain where it is under a roof is that of outside, or it would go in and out */
+	if (hour->dry && _lrg_outdoors_find_open_rain (self->outdoors, c->at) > DRIZZLE)
+	{
+		action = LRG_LIFE_ACTION_SHELTER;
+		kind = KIND_SHELTER;
+	}
+	place = find_place (self, c, kind);
+	if (place == NULL && action != LRG_LIFE_ACTION_SLEEP)
+		return FALSE;
+	memset (out, 0, sizeof *out);
+	out->action = action;
+	out->need = LRG_LIFE_NEED_DUTY;
+	out->score = 0.5;
+	out->pace = LIFE_NUMBERS (self, c)[SPECIES_WALK];
+	if (place != NULL)
+	{
+		out->place = place->id;
+		find_spot (self, c, place, out->goal);
+	}
+	else
+		memcpy (out->goal, c->at, sizeof out->goal);
+	return TRUE;
+}
+
 void
 _lrg_life_decide (LrgLife  *self,
                   Creature *c,
@@ -776,9 +864,13 @@ _lrg_life_decide (LrgLife  *self,
 	const Creature *like;
 	Company         company;
 	Choice          best;
+	LrgRoutineHour  hour;
+	gboolean        on_duty = FALSE;
+	guint           task = 0;
 
 	(void) aged;
 	c->busy = is_there (self, c);
+	c->due = find_duty (self, c, &hour);
 	weigh_needs (self, c, numbers, &company);
 	like = company.leader != NULL ? company.leader : company.nearest;
 	memset (&best, 0, sizeof best);
@@ -799,7 +891,7 @@ _lrg_life_decide (LrgLife  *self,
 		offer_place (self, c, &best, LRG_LIFE_NEED_WATER, LRG_LIFE_ACTION_DRINK, KIND_WATER);
 		offer_place (self, c, &best, LRG_LIFE_NEED_SLEEP, LRG_LIFE_ACTION_SLEEP, KIND_BED);
 		offer_place (self, c, &best, LRG_LIFE_NEED_WARMTH, LRG_LIFE_ACTION_SHELTER, KIND_SHELTER);
-		if (like != NULL && wants (c, LRG_LIFE_NEED_COMPANY, LRG_LIFE_ACTION_JOIN))
+		if (like != NULL && wants (self, c, LRG_LIFE_NEED_COMPANY, LRG_LIFE_ACTION_JOIN))
 		{
 			Choice now;
 
@@ -836,11 +928,17 @@ _lrg_life_decide (LrgLife  *self,
 				}
 			offer (c, &best, &now);
 		}
+		if (c->due && best.score < 0.0)
+		{
+			on_duty = choose_duty (self, c, &hour, &best);
+			task = on_duty ? lrg_life_find_kind (self, hour.task) : 0;
+		}
 		if (best.score < 0.0 || best.action == LRG_LIFE_ACTION_WANDER)
 			choose_idle (self, c, &company, &best, best.score >= 0.0);
 	}
 
-	if (c->action != (guint32) best.action)
+	/* another task is news too, though both are work */
+	if (c->action != (guint32) best.action || c->on_duty != on_duty || (on_duty && c->task != task))
 	{
 		const gboolean runs = best.action == LRG_LIFE_ACTION_FLEE && c->action != LRG_LIFE_ACTION_HIDE;
 
@@ -852,6 +950,8 @@ _lrg_life_decide (LrgLife  *self,
 	}
 	else
 		c->doing += dt;
+	c->on_duty = on_duty;
+	c->task = on_duty ? task : 0;
 	c->need = best.need;
 	c->place = best.place;
 	c->target = best.target;

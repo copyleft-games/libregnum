@@ -705,6 +705,7 @@
 #include "life/lrg-outdoors.h"
 #include "life/lrg-warm-body.h"
 #include "life/lrg-scent-field.h"
+#include "life/lrg-routine.h"
 #include "life/lrg-species.h"
 #include "life/lrg-life.h"
 #include "life/lrg-creature-component.h"

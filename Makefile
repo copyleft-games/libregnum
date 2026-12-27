@@ -692,6 +692,7 @@ PUBLIC_HEADERS := \
 	src/life/lrg-outdoors.h \
 	src/life/lrg-warm-body.h \
 	src/life/lrg-scent-field.h \
+	src/life/lrg-routine.h \
 	src/life/lrg-species.h \
 	src/life/lrg-life.h \
 	src/life/lrg-creature-component.h \
@@ -1958,6 +1959,7 @@ SOURCES := \
 	src/life/lrg-outdoors.c \
 	src/life/lrg-warm-body.c \
 	src/life/lrg-scent-field.c \
+	src/life/lrg-routine.c \
 	src/life/lrg-species.c \
 	src/life/lrg-life.c \
 	src/life/lrg-life-senses.c \

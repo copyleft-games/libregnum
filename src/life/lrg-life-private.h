@@ -12,12 +12,14 @@
 #pragma once
 
 #include "lrg-life.h"
+#include "lrg-routine.h"
 #include "lrg-species-private.h"
 
 G_BEGIN_DECLS
 
 #define LIFE_PERCEPTS 16u
 #define LIFE_DREADS   8u
+#define LIFE_SHUT     4u
 
 /* Kinds that every life knows, in this order. */
 enum
@@ -81,6 +83,12 @@ typedef struct
 	gdouble       pace;
 	guint32       target;
 	guint32       place;
+	guint32       routine;     /* its place in the list of routines from 1 on, 0 for none */
+	gboolean      due;         /* has something to do at this hour; found anew at each thought */
+	gboolean      on_duty;     /* does what its routine says, not what it needs */
+	guint32       task;        /* the kind that is the word for that */
+	guint32       shut[LIFE_SHUT];        /* places it could not get to */
+	gdouble       shut_for[LIFE_SHUT];    /* h that it leaves them alone */
 	guint32       herd;        /* whom it follows; its own number when it leads */
 	gdouble       aside[2];    /* x and z: out of the way of its like, at most 1 long */
 	gboolean      sent;
@@ -175,6 +183,7 @@ struct _LrgLife
 	GPtrArray      *kinds;     /* texts; the number of the first is 1 */
 	GHashTable     *kind_ids;
 	GArray         *species;   /* Kind */
+	GPtrArray      *routines;
 	GPtrArray      *creatures;
 	GHashTable     *by_id;     /* id to Creature */
 	GArray         *places;
@@ -247,6 +256,11 @@ void _lrg_life_lose_health (LrgLife       *self,
                             guint          kind,
                             guint          who,
                             const gdouble *from);
+
+/* the rain where nothing keeps it off, m/s */
+G_GNUC_INTERNAL
+gdouble _lrg_outdoors_find_open_rain (LrgOutdoors   *self,
+                                      const gdouble *point);
 
 /* lrg-life-senses.c */
 G_GNUC_INTERNAL
