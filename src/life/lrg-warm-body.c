@@ -168,6 +168,14 @@ lrg_warm_body_get_critical (const LrgWarmBody   *self,
 
 	at = *there;
 	burns = lrg_warm_body_get_resting (self) * (1.0 - BREATH);
+	/* nothing dries: what it loses goes straight with the degrees */
+	if (!(wet > 0.0))
+	{
+		gdouble in, h, blown;
+
+		find_way_out (self, there, wet, &in, &h, &blown);
+		return CLAMP (self->normal - DARK * FACING * MAX (there->sun, 0.0) / h - burns / lrg_warm_body_get_surface (self) * (in + 1.0 / h), low, self->normal + 50.0);
+	}
 	high = self->normal + 50.0;
 	for (i = 0; i < 40; i++)
 	{

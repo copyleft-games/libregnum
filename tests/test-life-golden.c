@@ -124,10 +124,10 @@ static void
 test_days (void)
 {
 	static const gchar *was[4] = {
-		"9a9b85f16a067a570b0c82acf052d2827f3c9e250f1bd24b84b90868fed44d10",
-		"1f0ef2f62f489bc628e1207f362fc92df8aaa5f48c076db95d411d3a514a996a",
-		"1ae06989f4fae0c63cf504e02179727b2d0aee1338a8b1874f90eb273ada0d7c",
-		"b31d221f164de31011efa02d11a7a3343a1811c8ae4e9c754781f26da0cadf18"
+		"d016a901bbc2914c868c1bcd4e3dcd84ad1a07e115028ff611d7adc9e39a938d",
+		"bcdde3b937c29ddb4f4d047021ca44e0308fdeacf27cc68269a139ef721089f0",
+		"f774b8d73024af76547d99c608942930b6e0616bc13bc26b59a5a40e282e01c4",
+		"eada8792cdce5242b08c0809c3f09870435d17993ae4ca878050da410acbfd5f"
 	};
 	g_autoptr(LrgLife)  life = make_valley ();
 	guint               half;

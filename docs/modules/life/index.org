@@ -99,6 +99,20 @@ In a level the same takes two components: see [[file:creature.org::#creature-lev
 :END:
 =LrgLife= is an =LrgSaveable= for saved games and an =LrgSimStateful= for rollback, with its clock and its scent in it. A state loads whole or not at all (=LRG_LIFE_ERROR_STATE=), and only where the same species and routines were added in the same order. Playing on from a loaded state gives the same bytes as never having stopped. The state of =life3d= holds more: the =ai= trees of its creatures (in a match those with =use-fixed-update=) and all =nav-agent= of the level. A rollback needs a level with the same trees and as many agents (=LRG_LIFE_ERROR_STATE= otherwise). A saved game is content with less: a tree that was changed since begins anew, and where the number of agents differs each creature is put where it was and asks for its way again. In a match set =deterministic= on =life3d=, or the same eyes for all peers.
 
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: life-cost
+:END:
+A step of 1/60 s without a picture, median on a Core i7-1280P (=lrg-bench -s life-near=, =life-mid=, =life-regions=):
+
+| What | Cost |
+|------+------|
+| 200 deer, wolves and people within 100 m of a player | 0.18 ms |
+| 2000 deer 100 to 400 m from one | 1.0 ms |
+| 100 regions with 6300 animals, all far away | 0.002 ms |
+
+Each thinker looks at all others, so twice as many near ones cost more than twice as much. A =gait3d= takes 5 to 9 µs for each body that is drawn ([[file:bodies.org::#bodies-cost][bodies]]).
+
 ** Limits and guesses
 :PROPERTIES:
 :CUSTOM_ID: life-limits

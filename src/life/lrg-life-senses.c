@@ -306,16 +306,23 @@ _lrg_life_notice (LrgLife  *self,
 	const gdouble *numbers = LIFE_NUMBERS (self, c);
 	/* a hundred times as loud as a walk is still heard no further */
 	const gdouble  most = MAX (numbers[SPECIES_SIGHT] * 10.0, 100.0);
+	gboolean      *minds = g_newa (gboolean, self->species->len);
 	guint          i;
 
 	forget (self, c, dt);
+	/* which species it cares for at all; of most of those around it does not */
+	for (i = 0; i < self->species->len; i++)
+	{
+		const guint kind = g_array_index (self->species, Kind, i).kind;
+
+		minds[i] = _lrg_life_get_dread (self, c, kind, 0) > 0.0 || _lrg_life_get_bond (self, c->species, kind)->eats;
+	}
 	for (i = 0; i < self->creatures->len; i++)
 	{
 		const Creature *other = LIFE_CREATURE (self, i);
 		const gdouble   x = other->at[0] - c->at[0];
 		const gdouble   z = other->at[2] - c->at[2];
 		const gdouble  *is;
-		const Bond     *bond;
 		guint           kind;
 		gdouble         speed;
 		gdouble         sure;
@@ -323,11 +330,10 @@ _lrg_life_notice (LrgLife  *self,
 
 		if (other == c || !other->alive || x * x + z * z > most * most)
 			continue;
-		kind = g_array_index (self->species, Kind, other->species).kind;
-		bond = _lrg_life_get_bond (self, c->species, kind);
 		/* who is nothing to it is not looked at, but for its like */
-		if (!(_lrg_life_get_dread (self, c, kind, other->id) > 0.0) && !bond->eats && _lrg_life_get_opinion (c, other->id) == 0.0 && (other->species != c->species || x * x + z * z > 60.0 * 60.0))
+		if (!minds[other->species] && (other->species != c->species || x * x + z * z > 60.0 * 60.0) && _lrg_life_get_opinion (c, other->id) == 0.0)
 			continue;
+		kind = g_array_index (self->species, Kind, other->species).kind;
 		is = LIFE_NUMBERS (self, other);
 		speed = sqrt (other->velocity[0] * other->velocity[0] + other->velocity[2] * other->velocity[2]);
 		mid[0] = other->at[0];
