@@ -1,0 +1,143 @@
+* Motors and generators
+:PROPERTIES:
+:CUSTOM_ID: machine-motors
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Machine]]* > Motors and generators
+#+end_quote
+
+A motor turns a shaft with the current it draws, and the shaft tells how much that is: next to nothing when it runs free, many times its usual current when it starts or is held. Turned faster than its volts would, it feeds them: a motor and a generator are one thing. Since 0.42.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: machine-motors-quick
+:END:
+A water wheel lights a house:
+
+#+begin_src yaml :load level
+- name: Machine
+  components:
+    - {type: electric3d}
+    - {type: machine3d}
+- name: Wheel
+  components:
+    - {type: shaft3d, props: {inertia: 500, drive: 9000, drive-rpm: 24, friction: 50, axis-x: 1, axis-y: 0}}
+- name: Gear
+  components:
+    - {type: gearbox3d, props: {from: Wheel, to: Dynamo, ratio: 80, efficiency: 0.9}}
+- name: Dynamo
+  components:
+    - {type: generator3d}
+- name: Lamp
+  transform: {location: [0, 3, 0]}
+  components:
+    - {type: appliance3d, props: {kind: lamp, watts: 60, from: Dynamo}}
+    - {type: light}
+    - {type: lamp3d}
+#+end_src
+
+And a saw on the mains. Hard wood is more =load= on its shaft:
+
+#+begin_src yaml :load level
+- name: Machine
+  components:
+    - {type: electric3d}
+    - {type: machine3d}
+- name: Mains
+  components:
+    - {type: power-source3d, props: {volts: 230}}
+- name: Fuse
+  components:
+    - {type: breaker3d, props: {amps: 16, curve: c, from: Mains}}
+- name: Saw
+  components:
+    - {type: motor3d, props: {from: Fuse, watts: 1500, rpm: 2900}}
+    - {type: shaft3d, props: {inertia: 0.02, load: 4, load-rpm: 2900, axis-x: 1, axis-y: 0}}
+#+end_src
+
+** Properties
+:PROPERTIES:
+:CUSTOM_ID: machine-motors-properties
+:END:
+=motor3d= is =LrgMotorComponent= (=lrg_motor_component_new()=), =generator3d= is =LrgGeneratorComponent= (=lrg_generator_component_new()=), a subclass of it. Both are [[file:../electric/components.org][electric parts]] with =from=, =to= and =closed=, and need an =electric3d= as well as a =machine3d=.
+
+| Property | Unit | =motor3d= | =generator3d= | |
+|----------+------+-----------+---------------+-|
+| =volts= | V | 230 | 230 | on its plate |
+| =watts= | W | 1500 | 5000 | on its plate: what it *gives*, at the shaft or at its clamps |
+| =rpm= | turns/min | 2900 | 1500 | on its plate, at full load |
+| =efficiency= | | 0.85 | 0.88 | at full load. It says as well how much it draws when it starts: volts by the ohms of its winding |
+| =inertia= | kg m^{2} | 0.005 | 0.05 | of its rotor, on top of that of the shaft |
+| =friction= | N m | 0 | 0 | of its bearings |
+| =shaft= | | its own | its own | path, name or GUID of the entity whose shaft it turns. Without a =shaft3d= there it has one of its own |
+| =loudness= | | 1 | 1 | by which its sound is multiplied; 0 for none |
+| =hertz= | 1/s | | 50 | of what it makes; 0 for direct current |
+| =earthed= | | | true | whether one of its poles is earthed, as that of a source |
+| =earth-ohms= | Ω | | 10 | of its electrode in the ground |
+| =regulated= | | | true | keeps its volts at any load and at any speed from about four fifths of =rpm= on. Else they go with the speed |
+
+=lrg_motor_component_read_drive()= has its speed, torque, watts and amperes, =lrg_electric_part_component_read()= the side of the wires.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: machine-motors-laws
+:END:
+With /k/ the volts it makes for each rad/s, and /R/ the ohms of its winding:
+
+| What | Rule |
+|------+------|
+| Current | /I/ = (/U/ - /k ω/) / /R/ |
+| Torque | /k I/ |
+| Current when it starts or is held | /U/ / /R/ |
+| From the plate of a motor | /R/ = (1 - /η/) /η U/^{2} / /P/, /k/ = /η U/ / /ω/ |
+| From that of a generator | /R/ = (1/η - 1) /U/^{2} / /P/, /k/ = (/U/ + /I R/) / /ω/ |
+
+=lrg_drive_motor_init()= does the third for a motor in C. In =make physics= the data sheet of a real one (maxon RE 40, 148867) is played: its speed without load, its gradient, its currents, its time constant and what it does when held come out within 1 %. The speed that is printed for its nominal torque is 1 % below the sheet's own gradient, and so below what is reckoned here.
+
+How the two halves meet: before a step the motor is told what the installation has for it, as volts and ohms (=lrg_wiring_get_supply()=); after it the installation is told what it makes against that (=lrg_wiring_set_volts()=).
+
+** Sound
+:PROPERTIES:
+:CUSTOM_ID: machine-motors-sound
+:END:
+Where the level has an [[file:../air/sound.org][=air-sound3d=]], a motor is heard: the rush of its fan and the whine of its slots by its speed, and the hum of the mains by its current, also when it is held. =LrgMotorSound= is that sound alone, an =LrgAudioSource= in pascal at 1 m:
+
+#+begin_src c
+static LrgMotorSound *
+hear_motor (void)
+{
+	LrgMotorSound *sound = lrg_motor_sound_new (48000, 1);
+
+	/* 1.5 kW at 2900 turns with half its current from 50 Hz */
+	lrg_motor_sound_set (sound, 1500.0f, 2900.0f, 0.5f, 50.0f);
+	return sound;
+}
+#+end_src
+
+=lrg_motor_sound_get_level()= is how loud it is: 17 + 17 log kW + 15 log rpm in dB at 1 m, and 28 + 10 log kW from 40 kW on (Bies and Hansen, /Engineering Noise Control/, for closed motors with a fan). How that is shared between rush, whine and hum is a guess.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: machine-motors-limits
+:END:
+- These are motors with a commutator or permanent magnets, on direct or alternating current. *Induction motors*, whose speed hangs on the hertz and not on the volts, are not there. One with the same plate runs at the same speed at full load, but free it is faster here: a motor of 85 % by a sixth.
+- All of its loss is in the winding, so its efficiency at half load is better than that of a real one. Put what bearings and fan take into =friction=.
+- Alternating current has no phase, so a motor on it does not know which way it turned: one that is driven *backward* by its load draws as much as when it is held, and more.
+- A regulated generator answers a new load one step later.
+- Its winding does not warm: one that is held draws its current until a breaker ends it.
+- Two motors on one weak generator see each other's volts one step late.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: machine-motors-trouble
+:END:
+| The breaker trips when it starts | it draws many times its amperes for a moment: take curve =c= or =d=, or less inertia on its shaft. More =efficiency= is less ohms, and so more of it |
+|----------------------------------+-|
+| It does not turn | no =machine3d=, no =electric3d=, or =shaft= names nothing. With =lrg_electric_part_component_read()= at 0 V look at [[file:../electric/components.org::#electric-components-trouble][what feeds it]] |
+| It draws no current at all | it has no shaft, and is off as long |
+| A generator gives too few volts | it turns below four fifths of its =rpm=: change the =ratio= before it |
+| A battery empties into the generator | it runs as a motor. Put a part of kind =rectifier= between them ([[file:../electric/wiring.org::#wiring-file][.rcircuit]]), or a freewheel before it |
+
+** See also
+- [[file:drive-train.org][Drive trains]]
+- [[file:../electric/index.org][Electric module]]

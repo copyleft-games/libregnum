@@ -155,7 +155,7 @@ The =electric3d= [[file:components.org::#electric-components-saving][saves]] the
 :PROPERTIES:
 :CUSTOM_ID: electric-appliances-limits
 :END:
-- A motor is a =device= here: a fan keeps its speed down to half the volts. It draws no more when it starts or stands still, and a =joint3d= takes the watts of its appliance whatever it lifts. Motors with a load are for =motor3d= of the machine module, which is not there yet.
+- A motor is a =device= here: a fan keeps its speed down to half the volts. It draws no more when it starts or stands still, and a =joint3d= takes the watts of its appliance whatever it lifts. Motors that feel their load are [[file:../machine/motors.org][=motor3d=]].
 - What a lamp, a fan or a pump takes and does not turn into heat by itself is not put into the air: a room does not warm by its lamps. Put an =air-source3d= beside a lamp for that; it gets the watts.
 - A device below its volts slows down; none here refuses to start or breaks.
 - That the light of lamps without a filament goes by their watts is a guess. As a =device= they hold it down to half the volts, as LED lamps with a good supply do; cheap ones dim before.

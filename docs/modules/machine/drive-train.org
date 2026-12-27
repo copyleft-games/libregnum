@@ -1,0 +1,227 @@
+* Drive trains: shafts, gears, belts, clutches, winches
+:PROPERTIES:
+:CUSTOM_ID: machine-train
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Machine]]* > Drive trains
+#+end_quote
+
+A drive train is made of *shafts*, which have a mass that turns, *links*, which join two of them, and *motors*. In a level each is a component, and one =machine3d= makes a train of all of them. Since 0.42.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: machine-train-quick
+:END:
+An engine that drives a mill stone by a belt. The belt slips when too much is asked of it.
+
+#+begin_src yaml :load level
+- name: Machine
+  components:
+    - {type: machine3d}
+- name: Engine
+  components:
+    - {type: shaft3d, props: {inertia: 0.4, drive: 60, drive-rpm: 1800, axis-x: 1, axis-y: 0}}
+- name: Belt
+  components:
+    - {type: gearbox3d, props: {kind: belt, from: Engine, to: Mill Stone, ratio: 0.1, efficiency: 0.95, most: 80}}
+- name: Mill Stone
+  transform: {location: [2, 0.5, 0]}
+  components:
+    - {type: shaft3d, props: {inertia: 90, load: 250, load-rpm: 120, friction: 5}}
+#+end_src
+
+** Shafts
+:PROPERTIES:
+:CUSTOM_ID: machine-train-shafts
+:END:
+=shaft3d= is =LrgShaftComponent=, made with =lrg_shaft_component_new()=. It turns its entity, and the children of that with it.
+
+| Property | Unit | Default | |
+|----------+------+---------+-|
+| =inertia= | kg m^{2} | 0.1 | of all that turns with it: half its mass by the square of its radius for a disc |
+| =rpm= | turns/min | 0 | what it begins with; read, how fast it is; set, how fast it is from now on |
+| =friction= | N m | 0 | of its bearings, at any speed; it can hold a shaft still |
+| =drag= | N m s | 0 | N m for each rad/s |
+| =load=, =load-rpm= | N m, turns/min | 0, 1500 | what its work takes, and at which speed |
+| =law= | | =constant= | how that goes by the speed: =constant= for a saw, a hoist, a mill; =linear=; =fan= by the square, for fans, pumps and propellers |
+| =drive=, =drive-rpm= | N m, turns/min | 0, 0 | an engine, a water wheel, a crank: the torque while it stands, and the speed at which nothing is left of it and above which it brakes. 0 turns: the same torque at any speed |
+| =throttle= | 0 to 1 | 1 | how much of =drive= there is |
+| =torque= | N m | 0 | from outside, whichever way it turns |
+| =axis-x=, =axis-y=, =axis-z= | | 0, 1, 0 | the axis its entity turns about, in its own space; all 0: it does not turn to the eye |
+| =powers= | | false | its speed runs what is on the same entity, as the current of an [[file:../electric/appliances.org::#electric-appliances-drives][appliance]] would: a fan, a pump, a =joint3d=. =load-rpm= is full speed |
+
+- The entity is turned from the rotation it had when it began. While it turns, a rotation set by the game does not last; turn its parent.
+- Friction and loads only ever slow a shaft; =drive= and =torque= can turn it backward.
+
+** What joins them
+:PROPERTIES:
+:CUSTOM_ID: machine-train-links
+:END:
+=gearbox3d= is =LrgGearboxComponent=, made with =lrg_gearbox_component_new()=.
+
+| Property | Default | |
+|----------+---------+-|
+| =kind= | =gear= | see below |
+| =from= | its own entity | path, name or GUID of the entity whose shaft drives |
+| =to= | the housing | that of the one that is driven |
+| =second= | | that of the other one a differential drives |
+| =ratio= | 1 | turns behind it for each before it; less than 0: the other way round |
+| =efficiency= | 1 | how much of what goes in comes out |
+| =most= | 0 | N m on its first shaft that it bears before it slips; 0: any |
+| =engaged= | 1 | how much of =most= a clutch or a brake has, 0 to 1 |
+| =breaks= | false | more than =most= breaks it, and does not only make it slip |
+| =broken= | false | it joins nothing; set it false to repair it |
+
+| =kind= | |
+|--------+-|
+| =gear= | teeth, a chain, a worm. Without =most= it never slips |
+| =belt= | slips above =most= |
+| =clutch= | slips above =most= by =engaged=. Without =to= it is a brake |
+| =freewheel= | takes the second along and lets it run ahead. Without =to= and with =ratio: -1= it is a pawl: its shaft turns forward only |
+| =differential= | shares the torque of =from= equally between =to= and =second=, whatever their speeds |
+
+A =from= or =to= that names nothing, or something without a shaft, joins nothing, and says so in the log at level info. It does not become the housing.
+
+The signal =broken= tells of a broken one. A handler may remove it, or the whole machine.
+
+** Winches
+:PROPERTIES:
+:CUSTOM_ID: machine-train-winch
+:END:
+=winch3d= is =LrgWinchComponent=, made with =lrg_winch_component_new()=: a drum that winds in the [[file:../world3d/components.org][=joint3d=]] of kind =distance= on the same entity.
+
+#+begin_src yaml :load level
+- name: Machine
+  components:
+    - {type: electric3d}
+    - {type: machine3d}
+- name: Mains
+  components:
+    - {type: power-source3d, props: {volts: 230}}
+- name: Up
+  components:
+    - {type: switch3d, props: {from: Mains, closed: false}}
+- name: Motor
+  components:
+    - {type: motor3d, props: {from: Up, watts: 2200, rpm: 1400}}
+    - {type: gearbox3d, props: {to: Drum, ratio: 0.025, efficiency: 0.8}}
+- name: Drum
+  transform: {location: [0, 6, 0]}
+  components:
+    - {type: rigid-body3d, props: {body-kind: static}}
+    - {type: collider3d, props: {kind: box, half-extent-x: 0.1, half-extent-y: 0.1, half-extent-z: 0.1}}
+    - {type: joint3d, props: {kind: distance, target-guid: 5d000000-0000-4000-8000-000000000001}}
+    - {type: winch3d, props: {radius: 0.1, least: 1}}
+- name: Brake
+  components:
+    - {type: gearbox3d, props: {kind: clutch, from: Drum, most: 1000}}
+- name: Crate
+  guid: 5d000000-0000-4000-8000-000000000001
+  transform: {location: [0, 1, 0]}
+  components:
+    - {type: rigid-body3d, props: {body-kind: dynamic, mass: 200}}
+    - {type: collider3d, props: {kind: box, half-extent-x: 0.3, half-extent-y: 0.3, half-extent-z: 0.3}}
+#+end_src
+
+To lift: set =engaged= of the brake to 0 and close the switch. When the current fails with the brake open, the crate comes down and turns the motor.
+
+| Property | Unit | Default | |
+|----------+------+---------+-|
+| =radius= | m | 0.1 | of its drum. A shaft that turns forward winds in |
+| =least= | m | 0.5 | of rope that stays out; there the drum stops |
+| =inertia= | kg m^{2} | 0.1 | of the drum |
+| =shaft= | | its own entity | whose shaft has the drum; without a shaft3d there it has one of its own |
+
+- =lrg_winch_component_get_length()= is how much rope is out, =lrg_winch_component_get_tension()= the newtons in it.
+- The entity of the winch needs a body, as any =joint3d= does: a static one with a collider, or that of a vehicle. A winch on a car pulls the car to a tree.
+- =break-force= of the =joint3d= is that of the rope.
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: machine-train-c
+:END:
+=lrg_machine_component_find()= gives the =LrgMachineComponent= of a level (=lrg_machine_component_new()= makes one), =lrg_machine_component_get_train()= its train and =lrg_machine_component_find_shaft()= the number of an entity's shaft in it.
+
+#+begin_src c
+/* How fast something turns, in turns a minute. */
+static gdouble
+get_rpm (LrgWorld3D  *world,
+         const gchar *name)
+{
+	LrgMachineComponent *machine = lrg_machine_component_find (world);
+	LrgEntity3D         *entity = lrg_world3d_find_by_name (world, name);
+	LrgDriveReading      now;
+
+	if (machine == NULL || entity == NULL ||
+	    !lrg_drive_train_read (lrg_machine_component_get_train (machine), lrg_machine_component_find_shaft (machine, entity), &now))
+		return 0.0;
+	return now.speed * 60.0 / (2.0 * G_PI);
+}
+#+end_src
+
+| To | |
+|----+-|
+| make a train without a level | =lrg_drive_train_new()= |
+| add a shaft, a link, a motor | =lrg_drive_train_add_shaft()=, =lrg_drive_train_add_link()=, =lrg_drive_train_add_motor()=: a number, or 0 and an =LRG_DRIVE_TRAIN_ERROR= |
+| take one away | =lrg_drive_train_remove()=; with a shaft go its links and motors |
+| change one | =lrg_drive_train_get_shaft()= and =lrg_drive_train_set_shaft()=; =lrg_drive_train_get_link()=, =lrg_drive_train_set_engaged()=, =lrg_drive_train_set_ratio()=; =lrg_drive_train_set_motor()= |
+| say what a motor is connected with | =lrg_drive_train_set_supply()= |
+| let time pass | =lrg_drive_train_step()= |
+| know what one does | =lrg_drive_train_read()=, or in a level =lrg_shaft_component_read()= and =lrg_gearbox_component_read()= |
+| see where the energy went | =lrg_drive_train_get_ledger()=: =given= = =stored= + =used= + =heat= |
+
+In a level the components say what the train is: what is set in the train by hand lasts until the next step.
+
+| Error | When |
+|-------+------|
+| =LRG_DRIVE_TRAIN_ERROR_VALUE= | a number that cannot be: no inertia, a ratio of 0, an efficiency above 1 |
+| =LRG_DRIVE_TRAIN_ERROR_SHAFT= | a link or a motor names a shaft that is not there |
+| =LRG_DRIVE_TRAIN_ERROR_FULL= | more than =LRG_DRIVE_TRAIN_MOST= parts |
+| =LRG_DRIVE_TRAIN_ERROR_STATE= | a state that is damaged or of another version |
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: machine-train-laws
+:END:
+| What | Rule |
+|------+------|
+| A shaft | inertia by change of speed = the sum of all torques |
+| A gear | speeds by its ratio, torques by one over it, less what its efficiency takes |
+| A belt, a clutch | as a gear up to =most=; above that it passes =most= and warms by the slip |
+| A fan, a pump | torque by the square of the speed, watts by the cube (affinity laws) |
+| A rope on a drum | tension by radius; the load counts as mass by radius squared on the drum while the rope is taut |
+
+All speeds after a step are found together, so any step is stable, stiff gears do not creep, and the order of the parts does not matter. The tests compare 1000 random trains with a slow solver of another kind, and hold the energy ledger to 10^{-8}.
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: machine-train-saving
+:END:
+=machine3d= is an =LrgSaveable= and an =LrgSimStateful=. A saved game has the speed and angle of each shaft, =engaged=, =ratio= and =broken= of each gearbox and the rope of each winch, by the names of their entities; what is in only one of save and level is left as it is, with a warning. A rollback state has all of it to the last bit. What hangs on a rope is a body, and is saved where bodies are.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: machine-train-limits
+:END:
+- Shafts are stiff: they do not twist, whip or break. Gears have no play.
+- A clutch holds as much as it slips: there is no higher friction at rest.
+- What becomes warm in a clutch, a brake or a gear is in =heat= of its reading, and warms nothing by itself.
+- A winch sees the pull of its rope one step late. While the load moves with the drum that is made up for; a jerk is shared over two steps.
+- The drum keeps its radius however much rope is on it.
+- With two components of the same kind and name in a level the second is called =Name#2= in the machine, in the order of the level.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: machine-train-trouble
+:END:
+| Nothing turns | there is no =machine3d= in the level, or it is disabled |
+|---------------+-|
+| A shaft is held fast | a =gearbox3d= without =to= is a brake; a =freewheel= without =to= lets it turn one way only |
+| It turns, and is not seen to | =axis-x=, =axis-y= and =axis-z= are all 0, or the mesh is round |
+| It turns about the wrong axis | the axis is in the space of the entity, after its rotation: +Y of a cylinder that lies |
+| The winch does nothing | its =joint3d= is not of kind =distance=, has no target, or its entity has no body |
+| It lifts, stops and trips the breaker | the rope is at =least=: open the switch before |
+
+** See also
+- [[file:motors.org][Motors and generators]]
+- [[file:../electric/appliances.org][Appliances]]: fans and pumps that only need current

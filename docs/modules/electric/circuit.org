@@ -49,6 +49,7 @@ Fill an =LrgCircuitPart= with zeros, then with what its kind needs, and give it 
 | open or close anything | =lrg_circuit_set_closed()=; =FALSE= for a melted fuse or a burnt lamp |
 | put a new fuse or bulb in, fill a battery | =lrg_circuit_renew()= |
 | change a generator's voltage, a load's watts, a wire's ohms | =lrg_circuit_set_volts()=, =lrg_circuit_set_watts()=, =lrg_circuit_set_ohms()= |
+| know what a source or a motor sees of the rest | =lrg_circuit_get_supply()=: volts and ohms of all that is behind its poles, without itself. One pair of numbers stands for any circuit (Thévenin) |
 | let time pass | =lrg_circuit_step()=: lamps heat, batteries empty, fuses melt |
 | know what a part does | =lrg_circuit_read()= fills an =LrgCircuitReading= |
 | know the voltage and frequency at a node | =lrg_circuit_get_volts()=, =lrg_circuit_get_hertz()= |

@@ -12,6 +12,7 @@ Something has to power what a level shows. Here a lamp is bright because current
 - [[file:wiring.org][Wiring]]: =LrgWiring=, an installation by names: cables that warm, earth conductors, =.rcircuit= files
 - [[file:components.org][Levels]]: =electric3d= and the parts of a level, cables that are drawn, switches in games
 - [[file:appliances.org][Appliances]]: =appliance3d= and what it drives: lamps, heaters, fans, pumps, motors of joints
+- [[file:../machine/motors.org][Motors and generators]]: =motor3d=, =generator3d=, in the machine module
 - [[file:protection.org][Protection]]: fuses, breakers, residual-current devices, and which to take
 
 *Headers* - =electric/*.h= (through =<libregnum.h>=)

@@ -1,0 +1,73 @@
+* Machine Module: shafts, gears, motors and generators
+:PROPERTIES:
+:CUSTOM_ID: machine-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Machine
+#+end_quote
+
+Things that turn because something turns them: a saw that slows in hard wood and draws more current for it, a water wheel that lights a house, a winch that lifts what its motor can lift. All that is joined by shafts, gears, belts and clutches is worked out together, and motors and generators are one thing, run in either direction. Since 0.42. Nothing turns unless a level has a =machine3d= or a game makes a train.
+
+- [[file:drive-train.org][Drive trains]]: =LrgDriveTrain= in C; =machine3d=, =shaft3d=, =gearbox3d= and =winch3d= in levels
+- [[file:motors.org][Motors and generators]]: =motor3d=, =generator3d=, what is on a plate, what they sound like
+
+*Headers* - =machine/*.h= (through =<libregnum.h>=)
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: machine-quick
+:END:
+A motor of 24 V turns a small shaft that turns a big one:
+
+#+begin_src c :snippet run
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+
+int
+main (void)
+{
+	g_autoptr(LrgDriveTrain) train = lrg_drive_train_new ();
+	LrgDriveShaft            shaft;
+	LrgDriveLink             gear;
+	LrgDriveMotor            motor;
+	LrgDriveReading          now;
+	guint                    fast;
+	guint                    slow;
+	guint                    i;
+
+	memset (&shaft, 0, sizeof shaft);
+	shaft.inertia = 0.001;                  /* kg m2 */
+	fast = lrg_drive_train_add_shaft (train, &shaft, NULL);
+	shaft.inertia = 0.05;
+	shaft.load = 2.0;                       /* N m of work at 30 rad/s, as a fan */
+	shaft.load_speed = 30.0;
+	shaft.law = LRG_DRIVE_LAW_FAN;
+	slow = lrg_drive_train_add_shaft (train, &shaft, NULL);
+
+	memset (&gear, 0, sizeof gear);
+	gear.kind = LRG_DRIVE_LINK_GEAR;
+	gear.a = fast;
+	gear.b = slow;
+	gear.ratio = 0.1;                       /* ten turns before it, one behind */
+	gear.efficiency = 0.95;
+	gear.engaged = 1.0;
+	(void) lrg_drive_train_add_link (train, &gear, NULL);
+
+	/* 100 W at 3000 rpm from 24 V */
+	(void) lrg_drive_motor_init (&motor, fast, 24.0, 100.0, 3000.0, 0.85);
+	i = lrg_drive_train_add_motor (train, &motor, NULL);
+	(void) lrg_drive_train_set_supply (train, i, 24.0, 0.0);
+
+	for (i = 0; i < 600; i++)
+		(void) lrg_drive_train_step (train, 1.0 / 60.0);
+	(void) lrg_drive_train_read (train, slow, &now);
+	g_assert_cmpfloat (now.speed, >, 29.0);
+	g_assert_cmpfloat (now.speed, <, 36.0);
+	return 0;
+}
+#+end_src
+
+** See also
+- [[file:../electric/index.org][Electric module]]: what the motors run on
+- [[file:../../epics/living-world.org][The Living World epic]]: what is planned and what is there
