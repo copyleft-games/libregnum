@@ -53,6 +53,7 @@ Unlike =liblibregnum.so=, which embeds graylib, raylib and yaml-glib, =libregnum
 | Area | Windows behaviour |
 |------+-------------------|
 | Paths | =lrg_realpath()= (=src/lrg-portable-private.h=) is =_fullpath()= plus an existence check: absolute and normalised, but junctions and symbolic links are not followed. =LrgVfsDirSource='s "stays inside its root" check therefore cannot see through a junction. =S_ISLNK= is always false. |
+| Numbers in threads | =pow()=, =exp()= and others of MinGW's C library work on the x87 unit, which has 64 bits of precision in the first thread and 53 in all others. The DLL sets it round each of its own calls, so that a worker gets the same digits as the main thread (=src/core/lrg-numbers-windows.c=). A game that calls them in threads of its own and needs the same digits does the same, or uses functions without a C library. |
 | Control and editor sockets | AF_UNIX sockets (Windows 10 1803+, =<afunix.h>=). There are no peer credentials: the socket file lives in the user's own runtime directory, whose ACL keeps other users out. |
 | Signals | No SIGPIPE (a write to a closed pipe just fails), no SIGINT/SIGTERM handler for =lrgeditor --headless= (Ctrl+C ends it), "Stop" in the editor's play mode terminates the game process. |
 | Native scripting | Units load with GModule; =GetProcAddress()= only sees the DLL's own exports, so no ownership check is needed. |

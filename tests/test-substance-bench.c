@@ -1060,7 +1060,7 @@ test_files (void)
 	lrg_substance_library_add_folder (library, folder, LRG_SUBSTANCE_PLACE_PROJECT);
 	path = lrg_substance_library_make_new (library, "  Sea glass ", "window-glass", folder, &error);
 	g_assert_no_error (error);
-	g_assert_true (g_str_has_suffix (path, "/sea-glass.material.yaml"));
+	g_assert_true (g_str_has_suffix (path, G_DIR_SEPARATOR_S "sea-glass.material.yaml"));
 	g_assert_true (g_file_get_contents (path, &text, NULL, NULL));
 	g_assert_cmpstr (text, ==, "type: material\ntitle: Sea glass\nbased-on: window-glass\n");
 	glass = get ("sea-glass");

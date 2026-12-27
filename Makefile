@@ -2989,6 +2989,10 @@ SOURCES += \
 endif
 
 # Object files
+ifeq ($(TARGET_PLATFORM),windows)
+SOURCES += src/core/lrg-numbers-windows.c
+endif
+
 OBJECTS := $(patsubst %.c,$(OBJDIR)/%.o,$(SOURCES))
 DEPENDS := $(patsubst %.c,$(OBJDIR)/%.d,$(SOURCES))
 
