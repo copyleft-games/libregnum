@@ -1,0 +1,294 @@
+#+title: Electricity from code
+#+description: Switches, readings, signals and circuits from C, Python, JavaScript and Lua
+#+authors: Zach Podbielniak
+#+categories: libregnum electric
+#+created: 2026-12-27T15:30:00-05:00
+#+updated: 2026-12-27T15:30:00-05:00
+#+version: 0.42
+
+* Electricity from code
+:PROPERTIES:
+:CUSTOM_ID: electric-scripting
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Electricity]]* > From code
+#+end_quote
+
+What a game does with the electricity of a level, in C, Python, JavaScript and Lua. All code on this page is run by the tests: C by =make -C tests check-doc-snippets=, the scripts by =tests/test-scripting-electric.c=. The whole scripts are =tests/fixtures/electric.py=, =electric.js= and =electric.lua=, and they use =examples/data/electric/house.rlevel=, the house of the [[file:../../examples/power-house.org][power-house example]].
+
+** A whole program in C
+:PROPERTIES:
+:CUSTOM_ID: electric-scripting-c
+:END:
+It opens the house without a window, turns the light of the hall off, and floods the cellar until the pump runs.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+static LrgElectricPartComponent *
+part (LrgWorld3D *world, const gchar *name)
+{
+	LrgEntity3D *entity = lrg_world3d_find_by_name (world, name);
+
+	return LRG_ELECTRIC_PART_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_ELECTRIC_PART_COMPONENT));
+}
+
+static void
+run (LrgWorld3D *world, gfloat seconds)
+{
+	guint i;
+
+	for (i = 0; i < (guint) (seconds * 60.0f); i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+}
+
+int
+main (int argc, char *argv[])
+{
+	const gchar          *path = argc > 1 ? argv[1] : "../examples/data/electric/house.rlevel";
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(LrgLevel)   level = NULL;
+	g_autoptr(GError)     error = NULL;
+	LrgWiringReading      now;
+
+	lrg_engine_startup (lrg_engine_get_default (), NULL);
+	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
+	level = lrg_level_load_world3d (path, world, &error);
+	g_assert_no_error (error);
+
+	run (world, 2.0f);
+	g_assert_true (lrg_electric_part_component_read (part (world, "Hall Lamp"), &now));
+	g_print ("the lamp: %.0f V, %.2f A, %.0f W\n", now.volts, now.amps, now.watts);
+
+	(void) lrg_electric_part_component_set_closed (part (world, "Hall Switch"), FALSE);
+	run (world, 1.0f);
+	(void) lrg_electric_part_component_read (part (world, "Hall Lamp"), &now);
+	g_assert_cmpfloat (now.watts, <, 0.01);
+
+	g_object_set (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Burst"), LRG_TYPE_LIQUID_SOURCE_COMPONENT),
+	              "rate", 0.2, NULL);
+	run (world, 12.0f);
+	(void) lrg_electric_part_component_read (part (world, "Pump"), &now);
+	g_print ("the pump: %.0f W\n", now.watts);
+	g_assert_cmpfloat (now.watts, >, 2000.0);
+	return 0;
+}
+#+end_src
+
+Electricity is reckoned in the fixed step of the world, so a reading is that of the last step. After =set_closed()= the world has to go on before the lamp knows.
+
+** Python
+:PROPERTIES:
+:CUSTOM_ID: electric-scripting-python
+:END:
+Everything in the C API is there through GObject introspection. =level_path= is a global that the game sets.
+
+#+begin_src python
+import gi
+gi.require_version("Libregnum", "1")
+from gi.repository import GLib, Libregnum as Lrg
+
+STEP = 1.0 / 60.0
+
+
+def part(world, name, kind):
+    return world.find_by_name(name).get_component(kind.__gtype__)
+
+
+def run(world, seconds):
+    for _ in range(round(seconds / STEP)):
+        world.step(STEP)
+
+
+world = Lrg.World3D.new()
+level = Lrg.Level.load_world3d(level_path, world)
+run(world, 2.0)
+#+end_src
+
+Each part of the wiring is a component, and =ElectricPartComponent= is the class of all of them. =read()= gives whether there is a reading, and the [[file:wiring.org][reading]].
+
+#+begin_src python
+# -- what a part is doing
+lamp = part(world, "Hall Lamp", Lrg.ElectricPartComponent)
+found, now = lamp.read()
+assert found and abs(now.watts - 75.0) < 2.0 and abs(now.volts - 230.0) < 5.0
+#+end_src
+
+Parts that are in a =circuit3d= have no entity of their own. The wiring knows them as =ENTITY/PART=.
+
+#+begin_src python
+# -- a switch, and all of the house at once
+hall = part(world, "Hall Switch", Lrg.ElectricPartComponent)
+hall.set_closed(False)
+run(world, 1.0)
+assert lamp.read()[1].watts < 0.01
+hall.set_closed(True)
+electric = Lrg.ElectricComponent.find(world)
+wiring = electric.get_wiring()
+found, main = wiring.read(wiring.find("Box/main"))
+assert found and main.closed and main.amps > 5.0
+#+end_src
+
+A generator or motor has a shaft as well:
+
+#+begin_src python
+# -- the engine of the generator
+engine = part(world, "Generator", Lrg.MotorComponent)
+found, drive = engine.read_drive()
+assert found and drive.watts < -2000.0         # it takes from the shaft what the house takes, and more
+#+end_src
+
+Signals tell what happens by itself. =opened= comes from a fuse, a breaker, or a box, with the name of what opened. =harmed= comes from a cable, and =spark= from both.
+
+#+begin_src python
+# -- told, and not asked: what opens by itself, and a cable that is cut
+opened = []
+part(world, "Box", Lrg.ElectricPartComponent).connect("opened", lambda box, name: opened.append(name))
+harmed = []
+line = part(world, "Kitchen Line", Lrg.WireComponent)
+line.connect("harmed", lambda cable, harm: harmed.append(harm))
+assert line.cut([4.0, 0.2, -3.8])
+run(world, 0.5)
+assert harmed and harmed[0] & Lrg.WiringHarm.CUT
+assert part(world, "Heater", Lrg.ElectricPartComponent).read()[1].watts < 0.01
+assert opened == []                            # no current goes astray in a dry kitchen
+#+end_src
+
+Sensors and logic are =ControlPartComponent=:
+
+#+begin_src python
+# -- the logic: what the float switch in the cellar says
+water = part(world, "Float Switch", Lrg.ControlPartComponent)
+changes = []
+water.connect("changed", lambda eye, value: changes.append(value))
+part(world, "Burst", Lrg.LiquidSourceComponent).props.rate = 0.2
+run(world, 12.0)
+assert water.is_on() and changes == [1.0]
+assert part(world, "Pump", Lrg.ElectricPartComponent).read()[1].watts > 2000.0
+#+end_src
+
+The [[file:circuit.org][solver]] works without a level, for a puzzle on a circuit board:
+
+#+begin_src python
+# -- a circuit without a level
+own = Lrg.Circuit.new()
+feed, end = own.add_node(), own.add_node()
+battery = own.add_source(feed, Lrg.CIRCUIT_EARTH, 12.0, 0.1, 0.0)
+wire = own.add_resistor(feed, end, 1.0)
+load = own.add_resistor(end, Lrg.CIRCUIT_EARTH, 4.9)
+own.step(STEP)
+assert abs(own.get_volts(end, Lrg.CIRCUIT_EARTH) - 12.0 * 4.9 / 6.0) < 1e-6
+#+end_src
+
+The =electric3d= has the state of all parts, so it is the one thing to save:
+
+#+begin_src python
+# -- saved and loaded
+save = Lrg.SaveContext.new_for_save()
+assert electric.save(save)
+world2 = Lrg.World3D.new()
+level2 = Lrg.Level.load_world3d(level_path, world2)
+run(world2, STEP)
+assert Lrg.ElectricComponent.find(world2).load(Lrg.SaveContext.new_for_load(save.to_string()))
+run(world2, 0.1)
+assert part(world2, "Heater", Lrg.ElectricPartComponent).read()[1].watts < 0.01
+#+end_src
+
+** JavaScript
+:PROPERTIES:
+:CUSTOM_ID: electric-scripting-js
+:END:
+The same names, with arrays for what C gives back through pointers.
+
+#+begin_src js
+// -- a switch and its lamp
+const lamp = part(world, 'Hall Lamp', Lrg.ElectricPartComponent);
+let [found, now] = lamp.read();
+check(found && Math.abs(now.watts - 75) < 2, `lamp ${now.watts} W`);
+part(world, 'Hall Switch', Lrg.ElectricPartComponent).set_closed(false);
+run(world, 1);
+[found, now] = lamp.read();
+check(now.watts < 0.01, `dark ${now.watts} W`);
+#+end_src
+
+#+begin_src js
+// -- the breaker of the kitchen, by its name in the box
+const wiring = Lrg.ElectricComponent.find(world).get_wiring();
+wiring.set_closed(wiring.find('Box/kitchen'), false);
+run(world, 0.5);
+check(part(world, 'Heater', Lrg.ElectricPartComponent).read()[1].watts < 0.01, 'the heater is on');
+wiring.set_closed(wiring.find('Box/kitchen'), true);
+#+end_src
+
+Here the cellar is flooded and the cable of the pump cut, and the residual-current device in the box opens:
+
+#+begin_src js
+// -- a flooded cellar, a cut cable, and what opens
+const opened = [];
+part(world, 'Box', Lrg.ElectricPartComponent).connect('opened', (_box, name) => opened.push(name));
+part(world, 'Burst', Lrg.LiquidSourceComponent).rate = 0.2;
+run(world, 12);
+check(part(world, 'Pump', Lrg.ElectricPartComponent).read()[1].watts > 2000, 'the pump rests');
+check(part(world, 'Pump Line', Lrg.WireComponent).cut([2.85, -0.5, -2.44]), 'nothing to cut');
+run(world, 1);
+check(opened.join() === 'Box/main', `opened ${opened}`);
+#+end_src
+
+** Lua
+:PROPERTIES:
+:CUSTOM_ID: electric-scripting-lua
+:END:
+Lua has objects and their properties, and no methods. That is enough to work switches: =closed= can be read and set on every part that has it, and =value= on a =control3d=. The volts and amperes are not properties. Take the intensity of the light below a =lamp3d=, or give Lua a function of the game that reads them.
+
+#+begin_src lua
+local time = 0
+seen = { lit = 0, dark = 0 }
+
+function update(delta)
+  local before = time
+  time = time + delta
+  local function at(when) return before < when and time >= when end
+
+  if at(0.5) then seen.lit = lamp.intensity end
+  if at(0.6) then hall.closed = false end        -- somebody goes out of the hall
+  if at(1.5) then seen.dark = lamp.intensity end
+  if at(1.6) then hall.closed = true end
+  if at(1.7) then heater.closed = false end      -- and the heater is not needed
+  if at(3.0) then
+    assert(seen.lit > 1.0 and seen.dark < 0.01)
+    electric_done = true
+  end
+end
+#+end_src
+
+The game hands the objects over, and calls =update()= once a frame:
+
+#+begin_src c
+g_autoptr(LrgScriptingLua) lua = lrg_scripting_lua_new ();
+g_autoptr(LrgComponent)    hall = g_object_new (LRG_TYPE_SWITCH_COMPONENT, NULL);   /* or that of a level */
+g_auto(GValue)             value = G_VALUE_INIT;
+
+g_value_init (&value, G_TYPE_OBJECT);
+g_value_set_object (&value, hall);
+(void) lrg_scripting_set_global (LRG_SCRIPTING (lua), "hall", &value, NULL);
+lrg_scripting_lua_register_update_hook (lua, "update");
+#+end_src
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: electric-scripting-trouble
+:END:
+| What is seen | Why |
+|--------------+-----|
+| =read()= gives false | the world has not taken a step yet, or there is no =electric3d= in the level |
+| =set_closed()= gives false | a socket cannot be switched, and what is broken has to be renewed first: =lrg_electric_part_component_renew()= |
+| a breaker opens again at once | what opened it is still there: =harm= of the cables tells which |
+| a switch with a =control= does not stay as it was set | its logic sets it in every step; change the logic's input |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: electric-scripting-see
+:END:
+- [[file:components.org][Levels]], [[file:wiring.org][Wiring]], [[file:control.org][Logic and sensors]]
+- [[file:../scripting/index.org][Scripting]]
+- [[file:../../editor/power.org][The Power panel]] and =lrgeditorctl power=
