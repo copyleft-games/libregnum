@@ -438,7 +438,7 @@ _lrg_soft_body_get_fine_skin (LrgSoftBody *self,
                               gdouble      radius)
 {
 	/* between four of them something round is in by a tenth of its radius at the most */
-	const guint        level = radius >= 2.5 * self->size ? 0u : radius >= 0.75 * self->size ? 1u : 2u;
+	const guint        level = radius >= 2.5 * self->size ? 0u : radius >= 0.45 * self->size ? 1u : 2u;
 	g_autofree gfloat *points = NULL;
 	g_autofree guint  *cell = NULL;
 	g_autofree gfloat *shares = NULL;
