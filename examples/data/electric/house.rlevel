@@ -11,7 +11,7 @@ name: power-house
 default_view: 3d
 environment:
   sky: {source: gradient, zenith: [0.012, 0.02, 0.05], horizon: [0.05, 0.07, 0.12], ground: [0.02, 0.02, 0.02]}
-  ambient: {color: [0.30, 0.36, 0.52], intensity: 0.35}
+  ambient: {color: [0.42, 0.48, 0.62], intensity: 0.7}
 nodes:
   # What makes electricity and shafts work
   - name: Electric
@@ -29,10 +29,10 @@ nodes:
   - name: Moon
     guid: e1000000-0000-4000-8000-000000000004
     transform: {rotation: [-0.7, 0.6, 0]}
-    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.35}}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.9}}
   - name: Camera
     guid: e1000000-0000-4000-8000-000000000005
-    transform: {location: [2.4, 1.5, 8.9], rotation: [-0.13, 0, 0]}
+    transform: {location: [1.7, 0.75, 8], rotation: [-0.06, 0, 0]}
     visual: {kind: camera, params: {fov: 50}}
   # The house, cut open: its front is not drawn
   - name: Floor
@@ -123,7 +123,7 @@ nodes:
     visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.42, 0.08, 1], roughness: 0.45}, params: {size_x: 1, size_y: 0.62, size_z: 0.6}}
     components:
       - {type: generator3d, props: {volts: 230, watts: 5000, rpm: 1500}}
-      - {type: shaft3d, props: {inertia: 0.6, drive: 120, drive-rpm: 1800, axis-x: 0, axis-y: 0, axis-z: 0}}
+      - {type: shaft3d, props: {inertia: 0.6, drive: 220, drive-rpm: 1800, axis-x: 0, axis-y: 0, axis-z: 0}}
   # The fuse box: house.rcircuit has what is in it
   - name: Box
     guid: e1000000-0000-4000-8000-000000000023
@@ -224,11 +224,11 @@ nodes:
       - name: Bulb
         guid: e1000000-0000-4000-8000-000000000045
         transform: {location: [0, -0.1, 0]}
-        visual: {kind: primitive, primitive: sphere, material: {color: [0.9, 0.88, 0.8, 1.0], emission: [1.0, 1.0, 1.0], emission_strength: 6.0}, params: {radius: 0.07}}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.9, 0.88, 0.8, 1.0]}, params: {radius: 0.07, emission_r: 1.0, emission_g: 0.86, emission_b: 0.66, emission_strength: 4.0}}
       - name: Light
         guid: e1000000-0000-4000-8000-000000000046
         transform: {location: [0, -0.22, 0]}
-        visual: {kind: light, params: {light_type: point, intensity: 1.5, range: 5.5}}
+        visual: {kind: light, params: {light_type: point, intensity: 2.6, range: 7}}
   - name: Kitchen Lamp
     guid: e1000000-0000-4000-8000-000000000047
     transform: {location: [5.3, 2.3, -2]}
@@ -240,11 +240,11 @@ nodes:
       - name: Bulb
         guid: e1000000-0000-4000-8000-000000000048
         transform: {location: [0, -0.1, 0]}
-        visual: {kind: primitive, primitive: sphere, material: {color: [0.9, 0.88, 0.8, 1.0], emission: [1.0, 1.0, 1.0], emission_strength: 6.0}, params: {radius: 0.07}}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.9, 0.88, 0.8, 1.0]}, params: {radius: 0.07, emission_r: 1.0, emission_g: 0.86, emission_b: 0.66, emission_strength: 4.0}}
       - name: Light
         guid: e1000000-0000-4000-8000-000000000049
         transform: {location: [0, -0.22, 0]}
-        visual: {kind: light, params: {light_type: point, intensity: 1.5, range: 5.5}}
+        visual: {kind: light, params: {light_type: point, intensity: 2.6, range: 7}}
   # The kitchen: a heater at a socket
   - name: Kitchen Socket
     guid: e1000000-0000-4000-8000-000000000050
@@ -338,11 +338,11 @@ nodes:
       - name: Bulb
         guid: e1000000-0000-4000-8000-000000000070
         transform: {location: [0, -0.1, 0]}
-        visual: {kind: primitive, primitive: sphere, material: {color: [0.9, 0.88, 0.8, 1.0], emission: [1.0, 1.0, 1.0], emission_strength: 6.0}, params: {radius: 0.07}}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.9, 0.88, 0.8, 1.0]}, params: {radius: 0.07, emission_r: 1.0, emission_g: 0.86, emission_b: 0.66, emission_strength: 4.0}}
       - name: Light
         guid: e1000000-0000-4000-8000-000000000071
         transform: {location: [0, -0.22, 0]}
-        visual: {kind: light, params: {light_type: point, intensity: 1.0, range: 4}}
+        visual: {kind: light, params: {light_type: point, intensity: 1.8, range: 5}}
   - name: Float Switch
     guid: e1000000-0000-4000-8000-000000000072
     transform: {location: [2.4, -2.38, -1.2]}
