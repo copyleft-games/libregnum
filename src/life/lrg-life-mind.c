@@ -59,16 +59,72 @@ find_flat (const gdouble *a,
 	return sqrt (x * x + z * z);
 }
 
-/* The nearest living one of its kind; G_MAXDOUBLE when there is none. */
-static gdouble
-find_like (LrgLife         *self,
-           const Creature  *c,
-           const Creature **out)
-{
-	gdouble nearest = G_MAXDOUBLE;
-	guint   i;
+/* ==========================================================================
+ * Herds
+ *
+ * There is no list of herds.  Each creature follows one of its kind, or itself: those who
+ * follow the same are a herd.  Who leads joins a herd that is larger, or as large and led
+ * by an older number, when it comes near one and there is room; who has lost whom it
+ * follows leads itself until it finds the next.  So herds part, meet and outlive their
+ * leaders without anybody keeping books.
+ * ========================================================================== */
 
-	*out = NULL;
+#define JOINS  20.0        /* spacings from which on two herds become one, a guess */
+#define LOSES  60.0        /* spacings from its leader at which it is lost, a guess */
+
+/* What a creature sees of its like in one look round. */
+typedef struct
+{
+	const Creature *leader;      /* whom it follows, NULL when it leads */
+	const Creature *nearest;     /* of its kind */
+	const Creature *stranger;    /* the nearest of another herd */
+	gdouble         near;
+	gdouble         stranger_near;
+	guint           size;        /* of its herd, with itself */
+} Company;
+
+/* How far a herd of so many spreads. */
+static gdouble
+find_spread (const gdouble *numbers,
+             guint          size)
+{
+	return numbers[SPECIES_SPACING] * (1.0 + sqrt ((gdouble) size));
+}
+
+static guint
+count_herd (LrgLife *self,
+            guint    leader)
+{
+	guint n = 0;
+	guint i;
+
+	for (i = 0; i < self->creatures->len; i++)
+		n += LIFE_CREATURE (self, i)->herd == leader && LIFE_CREATURE (self, i)->alive ? 1 : 0;
+	return n;
+}
+
+static gboolean
+leads (const Creature *c)
+{
+	return c != NULL && c->alive && c->herd == c->id;
+}
+
+static void
+look_round (LrgLife       *self,
+            Creature      *c,
+            const gdouble *numbers,
+            Company       *out)
+{
+	/* one that goes keeps its distance, one that stands only does not stand in another */
+	const gdouble room = c->pace > 0.0 ? MAX (numbers[SPECIES_SPACING], 0.7 * numbers[SPECIES_LENGTH]) : 0.7 * numbers[SPECIES_LENGTH];
+	guint         i;
+
+	memset (out, 0, sizeof *out);
+	out->near = G_MAXDOUBLE;
+	out->stranger_near = G_MAXDOUBLE;
+	out->size = 1;
+	c->aside[0] = 0.0;
+	c->aside[1] = 0.0;
 	for (i = 0; i < self->creatures->len; i++)
 	{
 		const Creature *other = LIFE_CREATURE (self, i);
@@ -77,20 +133,110 @@ find_like (LrgLife         *self,
 		if (other->species != c->species || other == c || !other->alive)
 			continue;
 		far = find_flat (other->at, c->at);
-		if (far < nearest)
+		if (far < out->near)
 		{
-			nearest = far;
-			*out = other;
+			out->near = far;
+			out->nearest = other;
+		}
+		if (other->herd == c->herd)
+			out->size++;
+		else if (far < out->stranger_near)
+		{
+			out->stranger_near = far;
+			out->stranger = other;
+		}
+		if (far < room)
+		{
+			const gdouble push = MIN (room / MAX (far, 1e-3) - 1.0, 3.0);
+
+			/* two in one spot part by their numbers */
+			c->aside[0] += far > 1e-6 ? (c->at[0] - other->at[0]) / far * push : (c->id < other->id ? -1.0 : 1.0);
+			c->aside[1] += far > 1e-6 ? (c->at[2] - other->at[2]) / far * push : 0.0;
 		}
 	}
-	return nearest;
+	/* never faster than one who goes */
+	{
+		const gdouble long_ = sqrt (c->aside[0] * c->aside[0] + c->aside[1] * c->aside[1]);
+
+		if (long_ > 1.0)
+		{
+			c->aside[0] /= long_;
+			c->aside[1] /= long_;
+		}
+	}
 }
+
+static void
+keep_company (LrgLife       *self,
+              Creature      *c,
+              const gdouble *numbers,
+              Company       *out)
+{
+	const Creature *leader;
+
+	look_round (self, c, numbers, out);
+	leader = c->herd != c->id ? _lrg_life_find_creature (self, c->herd) : NULL;
+	/* whom it follows may follow somebody by now */
+	if (leader != NULL && leader->alive && leader->herd != leader->id)
+	{
+		c->herd = leader->herd;
+		leader = _lrg_life_find_creature (self, c->herd);
+	}
+	if (!leads (leader) || leader->species != c->species || !(numbers[SPECIES_COMPANY] > 0.0) ||
+	    find_flat (leader->at, c->at) > LOSES * numbers[SPECIES_SPACING])
+	{
+		leader = NULL;
+		if (c->herd != c->id)
+		{
+			c->herd = c->id;
+			out->size = count_herd (self, c->id);
+		}
+	}
+	if (leader == NULL && out->stranger != NULL && numbers[SPECIES_COMPANY] > 0.0 && out->stranger_near < JOINS * numbers[SPECIES_SPACING])
+	{
+		const Creature *other = _lrg_life_find_creature (self, out->stranger->herd);
+
+		if (other != c && leads (other) && other->species == c->species && find_flat (other->at, c->at) <= LOSES * numbers[SPECIES_SPACING])
+		{
+			const guint theirs = count_herd (self, other->id);
+
+			if ((gdouble) (theirs + out->size) <= numbers[SPECIES_GROUP] && (theirs > out->size || (theirs == out->size && other->id < c->id)))
+			{
+				c->herd = other->id;
+				leader = other;
+				out->size += theirs;
+			}
+		}
+	}
+	out->leader = leader;
+}
+
+/* Where it goes in a herd that is about @middle: always the same way from it. */
+static void
+find_stand (LrgLife        *self,
+            const Creature *c,
+            const Company  *company,
+            const gdouble  *middle,
+            gdouble        *out)
+{
+	const gdouble spread = find_spread (LIFE_NUMBERS (self, c), company->size);
+	const gdouble around = 2.0 * LRG_DET_PI * _lrg_life_chance (self, c->id, c->herd, 6);
+	const gdouble out_by = spread * sqrt (0.1 + 0.9 * _lrg_life_chance (self, c->id, c->herd, 7));
+
+	out[0] = middle[0] + out_by * lrg_det_cos (around);
+	out[1] = middle[1];
+	out[2] = middle[2] + out_by * lrg_det_sin (around);
+}
+
+/* ==========================================================================
+ * Needs, weighed
+ * ========================================================================== */
 
 static void
 weigh_needs (LrgLife         *self,
              Creature        *c,
              const gdouble   *numbers,
-             const Creature **out_like)
+             Company         *company)
 {
 	LrgWarmBody   body;
 	const gdouble hours = lrg_world_clock_get_hours (lrg_outdoors_get_clock (self->outdoors));
@@ -113,8 +259,14 @@ weigh_needs (LrgLife         *self,
 	c->needs[LRG_LIFE_NEED_WARMTH] = MIN (MAX (cold, hot), 0.95);
 
 	c->needs[LRG_LIFE_NEED_SAFETY] = MAX (_lrg_life_get_fear (c), 0.3 * (1.0 - c->health));
-	far = find_like (self, c, out_like);
-	c->needs[LRG_LIFE_NEED_COMPANY] = *out_like != NULL ? numbers[SPECIES_COMPANY] * CLAMP ((far - 3.0 * numbers[SPECIES_SPACING]) / (20.0 * numbers[SPECIES_SPACING] + 1.0), 0.0, 1.0) : 0.0;
+	keep_company (self, c, numbers, company);
+	/* in a herd it wants to its place in there; alone it wants to whoever is nearest, and
+	 * a leader waits for nobody */
+	if (company->leader != NULL)
+		far = find_flat (company->leader->at, c->at) - 2.0 * find_spread (numbers, company->size);
+	else
+		far = company->nearest != NULL && company->size == 1 ? company->near - 3.0 * numbers[SPECIES_SPACING] : 0.0;
+	c->needs[LRG_LIFE_NEED_COMPANY] = numbers[SPECIES_COMPANY] * CLAMP (far / (20.0 * numbers[SPECIES_SPACING] + 1.0), 0.0, 1.0);
 	c->needs[LRG_LIFE_NEED_DUTY] = c->sent ? 0.95 : 0.0;
 }
 
@@ -342,11 +494,14 @@ offer_place (LrgLife       *self,
 }
 
 static void
-offer_hunt (LrgLife  *self,
-            Creature *c,
-            Choice   *best)
+offer_hunt (LrgLife       *self,
+            Creature      *c,
+            const Company *company,
+            Choice        *best)
 {
 	const gdouble *numbers = LIFE_NUMBERS (self, c);
+	/* a pack goes after one */
+	const guint    theirs = company->leader != NULL && company->leader->action == LRG_LIFE_ACTION_HUNT ? company->leader->target : 0;
 	Choice         now;
 	gdouble        nearest = G_MAXDOUBLE;
 	guint          i;
@@ -363,7 +518,7 @@ offer_hunt (LrgLife  *self,
 		if (prey == NULL || !prey->alive || !_lrg_life_get_bond (self, c->species, p->kind)->eats || p->fear > ALARMED)
 			continue;
 		/* the one it is after already, and the weak one */
-		far *= (p->who == c->target ? 0.5 : 1.0) * (0.4 + 0.6 * prey->health) / MAX (p->certainty, 0.05);
+		far *= (p->who == c->target ? 0.5 : 1.0) * (p->who == theirs ? 0.4 : 1.0) * (0.4 + 0.6 * prey->health) / MAX (p->certainty, 0.05);
 		if (far >= nearest)
 			continue;
 		nearest = far;
@@ -374,6 +529,14 @@ offer_hunt (LrgLife  *self,
 		far = find_flat (p->at, c->at);
 		now.pace = far > 40.0 && prey->action != LRG_LIFE_ACTION_FLEE ? numbers[SPECIES_WALK] : numbers[SPECIES_RUN];
 		now.pace = MIN (now.pace, find_flat (prey->velocity, (const gdouble[3]) { 0.0, 0.0, 0.0 }) + sqrt (2.0 * BRAKES * far));
+		/* and from two sides */
+		if (p->who == theirs && far > 15.0)
+		{
+			const gdouble side = (_lrg_life_chance (self, c->id, c->herd, 8) < 0.5 ? -1.0 : 1.0) * MIN (0.4 * far, 40.0);
+
+			now.goal[0] += side * (p->at[2] - c->at[2]) / far;
+			now.goal[2] -= side * (p->at[0] - c->at[0]) / far;
+		}
 	}
 	if (now.target == 0 || (c->winded && nearest > 15.0))
 		return;
@@ -382,6 +545,45 @@ offer_hunt (LrgLife  *self,
 	/* rather what it need not run after */
 	now.score = c->needs[LRG_LIFE_NEED_FOOD] - 0.02;
 	offer (c, best, &now);
+}
+
+/* A herd that runs stays one: @way, of length 1, turns towards where its mates run and
+ * where they are, but never back to what it runs from. */
+static void
+flee_together (LrgLife        *self,
+               const Creature *c,
+               gdouble        *way)
+{
+	gdouble run[2] = { 0.0, 0.0 };
+	gdouble middle[2] = { 0.0, 0.0 };
+	gdouble long_;
+	guint   n = 0;
+	guint   i;
+
+	for (i = 0; i < self->creatures->len; i++)
+	{
+		const Creature *other = LIFE_CREATURE (self, i);
+
+		if (other == c || other->herd != c->herd || !other->alive || other->action != LRG_LIFE_ACTION_FLEE)
+			continue;
+		run[0] += other->velocity[0];
+		run[1] += other->velocity[2];
+		middle[0] += other->at[0] - c->at[0];
+		middle[1] += other->at[2] - c->at[2];
+		n++;
+	}
+	if (n == 0)
+		return;
+	long_ = sqrt (run[0] * run[0] + run[1] * run[1]);
+	for (i = 0; i < 2 && long_ > 0.1; i++)
+		way[i] += 0.5 * run[i] / long_;
+	long_ = sqrt (middle[0] * middle[0] + middle[1] * middle[1]);
+	/* those close by need not come closer */
+	for (i = 0; i < 2 && long_ > find_spread (LIFE_NUMBERS (self, c), n + 1) * (gdouble) n; i++)
+		way[i] += 0.4 * middle[i] / long_;
+	long_ = sqrt (way[0] * way[0] + way[1] * way[1]);
+	way[0] /= long_;
+	way[1] /= long_;
 }
 
 /* Away from all it fears, the nearest most. */
@@ -420,6 +622,9 @@ choose_flight (LrgLife  *self,
 		way[1] = c->heading[2];
 		long_ = 1.0;
 	}
+	way[0] /= long_;
+	way[1] /= long_;
+	flee_together (self, c, way);
 	memset (out, 0, sizeof *out);
 	out->need = LRG_LIFE_NEED_SAFETY;
 	out->score = 1.0 + fear;
@@ -430,26 +635,37 @@ choose_flight (LrgLife  *self,
 		return TRUE;
 	}
 	out->action = LRG_LIFE_ACTION_FLEE;
-	out->goal[0] = c->at[0] + way[0] / long_ * 60.0;
+	out->goal[0] = c->at[0] + way[0] * 60.0;
 	out->goal[1] = c->at[1];
-	out->goal[2] = c->at[2] + way[1] / long_ * 60.0;
+	out->goal[2] = c->at[2] + way[1] * 60.0;
 	out->pace = numbers[SPECIES_RUN];
 	return TRUE;
 }
 
+#define ALONE 0.85        /* how urgent a need is that one leaves its herd for, a guess */
+
 /* Goes about: a goal by chance, and when it is there it stands for a while. */
 static void
-choose_idle (LrgLife  *self,
-             Creature *c,
-             Choice   *out,
-             gboolean  looks_for)
+choose_idle (LrgLife       *self,
+             Creature      *c,
+             const Company *company,
+             Choice        *out,
+             gboolean       looks_for)
 {
+	const Creature *leader = company->leader;
 	const gdouble *numbers = LIFE_NUMBERS (self, c);
 	const gdouble  chance = _lrg_life_chance (self, c->id, self->steps, 3);
 	const gboolean on_its_way = c->action == LRG_LIFE_ACTION_WANDER && !c->busy && c->doing < 300.0;
 
 	out->pace = looks_for && c->needs[out->need] > 0.7 ? numbers[SPECIES_TROT] : numbers[SPECIES_WALK];
-	if (on_its_way)
+	/* all of them move on, and look for grass or water together: a creature that lacks
+	 * something goes its own way only when it cannot wait any longer */
+	if (leader != NULL && leader->action == LRG_LIFE_ACTION_WANDER && !leader->busy && (!looks_for || c->needs[out->need] < ALONE))
+	{
+		out->action = LRG_LIFE_ACTION_WANDER;
+		find_stand (self, c, company, leader->goal, out->goal);
+	}
+	else if (on_its_way)
 	{
 		out->action = LRG_LIFE_ACTION_WANDER;
 		memcpy (out->goal, c->goal, sizeof out->goal);
@@ -463,8 +679,11 @@ choose_idle (LrgLife  *self,
 	else
 	{
 		const gdouble  around = 2.0 * LRG_DET_PI * chance;
-		const gdouble  far = (looks_for ? 150.0 : 25.0) * (0.3 + 0.7 * _lrg_life_chance (self, c->id, self->steps, 5));
-		const gdouble *from = looks_for ? c->at : c->home;
+		/* one of a herd goes about in the herd */
+		const gdouble  wide = leader != NULL ? find_spread (numbers, company->size) : 25.0;
+		const gboolean own_way = looks_for && (leader == NULL || c->needs[out->need] >= ALONE);
+		const gdouble  far = (own_way ? 150.0 : wide) * (0.3 + 0.7 * _lrg_life_chance (self, c->id, self->steps, 5));
+		const gdouble *from = own_way ? c->at : leader != NULL ? leader->at : c->home;
 
 		out->action = LRG_LIFE_ACTION_WANDER;
 		out->goal[0] = from[0] + far * lrg_det_cos (around);
@@ -532,13 +751,15 @@ _lrg_life_decide (LrgLife  *self,
                   gdouble   aged)
 {
 	const gdouble  *numbers = LIFE_NUMBERS (self, c);
-	const Creature *like = NULL;
 	const gdouble   fear = _lrg_life_get_fear (c);
+	const Creature *like;
+	Company         company;
 	Choice          best;
 
 	(void) aged;
 	c->busy = is_there (self, c);
-	weigh_needs (self, c, numbers, &like);
+	weigh_needs (self, c, numbers, &company);
+	like = company.leader != NULL ? company.leader : company.nearest;
 	memset (&best, 0, sizeof best);
 	best.score = -1.0;
 	if (choose_flight (self, c, &best))
@@ -553,7 +774,7 @@ _lrg_life_decide (LrgLife  *self,
 	else
 	{
 		offer_place (self, c, &best, LRG_LIFE_NEED_FOOD, LRG_LIFE_ACTION_EAT, 0);
-		offer_hunt (self, c, &best);
+		offer_hunt (self, c, &company, &best);
 		offer_place (self, c, &best, LRG_LIFE_NEED_WATER, LRG_LIFE_ACTION_DRINK, KIND_WATER);
 		offer_place (self, c, &best, LRG_LIFE_NEED_SLEEP, LRG_LIFE_ACTION_SLEEP, KIND_BED);
 		offer_place (self, c, &best, LRG_LIFE_NEED_WARMTH, LRG_LIFE_ACTION_SHELTER, KIND_SHELTER);
@@ -568,6 +789,12 @@ _lrg_life_decide (LrgLife  *self,
 			now.target = like->id;
 			now.pace = find_flat (like->at, c->at) > 50.0 ? numbers[SPECIES_TROT] : numbers[SPECIES_WALK];
 			memcpy (now.goal, like->at, sizeof now.goal);
+			if (company.leader != NULL)
+			{
+				find_stand (self, c, &company, like->at, now.goal);
+				/* a herd that runs is not caught up with at a trot */
+				now.pace = MIN (MAX (now.pace, 1.2 * find_flat (like->velocity, (const gdouble[3]) { 0.0, 0.0, 0.0 })), numbers[SPECIES_RUN]);
+			}
 			offer (c, &best, &now);
 		}
 		/* it looks for a while; what stays there and does nothing is no news */
@@ -589,7 +816,7 @@ _lrg_life_decide (LrgLife  *self,
 			offer (c, &best, &now);
 		}
 		if (best.score < 0.0 || best.action == LRG_LIFE_ACTION_WANDER)
-			choose_idle (self, c, &best, best.score >= 0.0);
+			choose_idle (self, c, &company, &best, best.score >= 0.0);
 	}
 
 	if (c->action != (guint32) best.action)
@@ -629,6 +856,24 @@ _lrg_life_decide (LrgLife  *self,
  * Going
  * ========================================================================== */
 
+/* What of its way out of the others' is left for one that goes @want, 1 long or 0: that
+ * straight back becomes a step to the side on which there is more room, or to its right. */
+static void
+swerve (const Creature *c,
+        const gdouble  *want,
+        gdouble        *out)
+{
+	const gdouble back = -(c->aside[0] * want[0] + c->aside[1] * want[2]);
+	const gdouble right = -c->aside[0] * want[2] + c->aside[1] * want[0];
+
+	out[0] = c->aside[0];
+	out[1] = c->aside[1];
+	if (!(back > 0.0))
+		return;
+	out[0] += back * (0.8 * want[0] - (right >= 0.0 ? 1.0 : -1.0) * want[2]);
+	out[1] += back * (0.8 * want[2] + (right >= 0.0 ? 1.0 : -1.0) * want[0]);
+}
+
 void
 _lrg_life_go (LrgLife  *self,
               Creature *c,
@@ -648,6 +893,8 @@ _lrg_life_go (LrgLife  *self,
 		const gdouble had = c->velocity[0] * c->velocity[0] + c->velocity[2] * c->velocity[2];
 		const gdouble grip = (pace * pace < had ? BRAKES : SPEEDS_UP) * dt;
 		gdouble       want[3] = { 0.0, 0.0, 0.0 };
+		gdouble       to[3] = { 0.0, 0.0, 0.0 };
+		gdouble       by[2];
 		gdouble       turn;
 		gdouble       off;
 
@@ -656,14 +903,20 @@ _lrg_life_go (LrgLife  *self,
 			want[0] = (c->goal[0] - c->at[0]) / far;
 			want[2] = (c->goal[2] - c->at[2]) / far;
 		}
+		/* and out of the way of the next of its herd: round one that stands before it, not
+		 * back from it, or it would never get by */
+		swerve (c, want, by);
 		off = 0.0;
 		for (k = 0; k < 3; k += 2)
-			off += (want[k] * pace - c->velocity[k]) * (want[k] * pace - c->velocity[k]);
+		{
+			to[k] = want[k] * pace + by[k / 2] * MAX (pace, c->alive ? 0.4 * numbers[SPECIES_WALK] : 0.0);
+			off += (to[k] - c->velocity[k]) * (to[k] - c->velocity[k]);
+		}
 		off = sqrt (off);
 		turn = off > grip ? grip / off : 1.0;
 		for (k = 0; k < 3; k += 2)
 		{
-			c->velocity[k] += (want[k] * pace - c->velocity[k]) * turn;
+			c->velocity[k] += (to[k] - c->velocity[k]) * turn;
 			c->at[k] += c->velocity[k] * dt;
 		}
 		c->velocity[1] = 0.0;

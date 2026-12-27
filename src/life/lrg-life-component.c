@@ -610,6 +610,72 @@ lrg_life_component_get_state_id (LrgSimStateful *stateful)
 	return "life3d";
 }
 
+static gint
+compare_ids (gconstpointer a,
+             gconstpointer b)
+{
+	const guint one = lrg_creature_component_get_id (*(LrgCreatureComponent *const *) a);
+	const guint other = lrg_creature_component_get_id (*(LrgCreatureComponent *const *) b);
+
+	return one < other ? -1 : one > other;
+}
+
+/* What the creatures have in the level besides their life: where their agents go, and what
+ * their trees are about. */
+static void
+save_level (LrgLifeComponent *self,
+            LrgStateBuffer   *buffer)
+{
+	g_autoptr(GPtrArray) all = list_creatures (self);
+	LrgNavCrowd         *crowd = self->home != NULL ? lrg_world3d_get_nav_crowd (self->home) : NULL;
+	guint                i;
+
+	g_ptr_array_sort (all, compare_ids);
+	lrg_state_buffer_write_uint32 (buffer, all->len);
+	for (i = 0; i < all->len; i++)
+	{
+		lrg_state_buffer_write_uint32 (buffer, lrg_creature_component_get_id (g_ptr_array_index (all, i)));
+		_lrg_creature_component_save (g_ptr_array_index (all, i), buffer, !self->deterministic);
+	}
+	lrg_state_buffer_write_boolean (buffer, crowd != NULL && lrg_nav_crowd_get_n_agents (crowd) > 0);
+	if (crowd != NULL && lrg_nav_crowd_get_n_agents (crowd) > 0)
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (crowd), buffer);
+}
+
+static gboolean
+load_level (LrgLifeComponent  *self,
+            LrgStateBuffer    *buffer,
+            GError           **error)
+{
+	LrgNavCrowd       *crowd = self->home != NULL ? lrg_world3d_get_nav_crowd (self->home) : NULL;
+	const guint32      n = lrg_state_buffer_read_uint32 (buffer);
+	g_autoptr(GError)  why = NULL;
+	guint              i;
+
+	for (i = 0; i < n && lrg_state_buffer_check (buffer, NULL); i++)
+	{
+		const guint id = lrg_state_buffer_read_uint32 (buffer);
+
+		if (!_lrg_creature_component_load (find_component (self, id), buffer, error))
+			return FALSE;
+	}
+	if (lrg_state_buffer_read_boolean (buffer))
+	{
+		if (crowd == NULL)
+			g_set_error_literal (&why, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "there is no level");
+		else
+			(void) lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (crowd), buffer, &why);
+	}
+	if (why == NULL)
+		(void) lrg_state_buffer_check (buffer, &why);
+	if (why != NULL)
+	{
+		g_set_error (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "the state of the creatures in the level: %s", why->message);
+		return FALSE;
+	}
+	return TRUE;
+}
+
 static void
 lrg_life_component_save_state (LrgSimStateful *stateful,
                                LrgStateBuffer *buffer)
@@ -631,14 +697,14 @@ lrg_life_component_save_state (LrgSimStateful *stateful,
 	}
 	_lrg_life_watch_save (self->watch, buffer);
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->life), buffer);
+	save_level (self, buffer);
 }
 
 static gboolean
-lrg_life_component_load_state (LrgSimStateful  *stateful,
-                               LrgStateBuffer  *buffer,
-                               GError         **error)
+read_all (LrgLifeComponent  *self,
+          LrgStateBuffer    *buffer,
+          GError           **error)
 {
-	LrgLifeComponent  *self = LRG_LIFE_COMPONENT (stateful);
 	LrgWorld3D        *world = lrg_component_get_world3d (LRG_COMPONENT (self));
 	g_autoptr(GVariant) before = NULL;
 	g_autoptr(GVariant) sky = NULL;
@@ -680,7 +746,24 @@ lrg_life_component_load_state (LrgSimStateful  *stateful,
 	}
 	_lrg_life_watch_take (self->watch, fires, waited);
 	find_again (self);
-	return TRUE;
+	return load_level (self, buffer, error);
+}
+
+static gboolean
+lrg_life_component_load_state (LrgSimStateful  *stateful,
+                               LrgStateBuffer  *buffer,
+                               GError         **error)
+{
+	LrgLifeComponent          *self = LRG_LIFE_COMPONENT (stateful);
+	g_autoptr(LrgStateBuffer)  before = lrg_state_buffer_new ();
+
+	/* the life loads whole or not at all, but what comes after it can still be wrong */
+	lrg_life_component_save_state (stateful, before);
+	if (read_all (self, buffer, error))
+		return TRUE;
+	lrg_state_buffer_rewind (before);
+	(void) read_all (self, before, NULL);
+	return FALSE;
 }
 
 static void

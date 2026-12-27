@@ -15,6 +15,8 @@
 #include "../core/lrg-detmath-private.h"
 #include "../lrg-log.h"
 #include "../world3d/components/lrg-audio-source-component.h"
+#include "../replay/lrg-sim-stateful.h"
+#include "../world3d/components/lrg-ai-component.h"
 #include "../world3d/components/lrg-nav-agent-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
@@ -294,6 +296,78 @@ _lrg_creature_component_follow (LrgCreatureComponent *self,
 			lrg_entity3d_set_world_rotation (entity, rotation);
 		}
 	}
+}
+
+void
+_lrg_creature_component_save (LrgCreatureComponent *self,
+                              LrgStateBuffer       *buffer,
+                              gboolean              frames)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent *tree = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_AI_COMPONENT) : NULL;
+	guint         k;
+
+	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->has_been ? 1 : 0) | (self->has_asked ? 2 : 0)));
+	for (k = 0; k < 3; k++)
+		lrg_state_buffer_write_double (buffer, self->has_been ? self->was[k] : 0.0);
+	for (k = 0; k < 3; k++)
+		lrg_state_buffer_write_double (buffer, self->has_asked ? self->asked[k] : 0.0);
+	if (tree != NULL && (frames || lrg_ai_component_get_use_fixed_update (LRG_AI_COMPONENT (tree))))
+	{
+		g_autoptr(LrgStateBuffer) own = lrg_state_buffer_new ();
+		const guint8             *data;
+		gsize                     size;
+
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (tree), own);
+		data = lrg_state_buffer_get_data (own, &size);
+		lrg_state_buffer_write_data (buffer, data, size);
+	}
+	else
+		lrg_state_buffer_write_data (buffer, NULL, 0);
+}
+
+gboolean
+_lrg_creature_component_load (LrgCreatureComponent  *self,
+                              LrgStateBuffer        *buffer,
+                              GError               **error)
+{
+	const guint8       flags = lrg_state_buffer_read_uint8 (buffer);
+	g_autoptr(GBytes)  thinks = NULL;
+	LrgEntity3D       *entity = self != NULL ? lrg_component_get_entity (LRG_COMPONENT (self)) : NULL;
+	LrgComponent      *tree = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_AI_COMPONENT) : NULL;
+	gdouble            places[6];
+	gboolean           ok = flags < 4;
+	guint              k;
+
+	for (k = 0; k < 6; k++)
+	{
+		places[k] = lrg_state_buffer_read_double (buffer);
+		ok = ok && isfinite (places[k]);
+	}
+	thinks = lrg_state_buffer_read_data (buffer);
+	if (!ok || thinks == NULL)
+	{
+		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "the state of a creature in the level is damaged");
+		return FALSE;
+	}
+	if (self == NULL)
+		return TRUE;
+	self->has_been = (flags & 1) != 0;
+	self->has_asked = (flags & 2) != 0;
+	memcpy (self->was, places, sizeof self->was);
+	memcpy (self->asked, places + 3, sizeof self->asked);
+	if (tree != NULL && g_bytes_get_size (thinks) > 0)
+	{
+		g_autoptr(LrgStateBuffer) own = lrg_state_buffer_new_from_bytes (thinks);
+		g_autoptr(GError)         why = NULL;
+
+		if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (tree), own, &why))
+		{
+			g_set_error (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "the tree of %s: %s", self->name != NULL ? self->name : "a creature", why->message);
+			return FALSE;
+		}
+	}
+	return TRUE;
 }
 
 void

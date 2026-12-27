@@ -303,6 +303,8 @@ _lrg_life_lose_health (LrgLife       *self,
 	c->pace = 0.0;
 	c->place = 0;
 	c->target = 0;
+	c->herd = c->id;
+	memset (c->aside, 0, sizeof c->aside);
 	c->busy = FALSE;
 	c->n_percepts = 0;
 	memset (c->velocity, 0, sizeof c->velocity);
@@ -548,6 +550,7 @@ lrg_life_add (LrgLife        *self,
 	}
 	c = g_new0 (Creature, 1);
 	c->id = self->next_id++;
+	c->herd = c->id;
 	c->species = (guint32) is;
 	c->name = g_strdup (name);
 	c->alive = TRUE;
@@ -653,6 +656,24 @@ lrg_life_count (LrgLife     *self,
 	return n;
 }
 
+GArray *
+lrg_life_list_herd (LrgLife *self,
+                    guint    id)
+{
+	GArray         *out;
+	const Creature *c;
+	guint           i;
+
+	g_return_val_if_fail (LRG_IS_LIFE (self), NULL);
+
+	out = g_array_new (FALSE, FALSE, sizeof (guint));
+	c = _lrg_life_find_creature (self, id);
+	for (i = 0; c != NULL && c->alive && i < self->creatures->len; i++)
+		if (LIFE_CREATURE (self, i)->alive && LIFE_CREATURE (self, i)->herd == c->herd)
+			g_array_append_val (out, LIFE_CREATURE (self, i)->id);
+	return out;
+}
+
 gboolean
 lrg_life_read (LrgLife        *self,
                guint           id,
@@ -680,6 +701,7 @@ lrg_life_read (LrgLife        *self,
 	out->pace = c->pace;
 	out->target = c->target;
 	out->place = c->place;
+	out->herd = c->herd;
 	out->alive = c->alive;
 	out->health = c->health;
 	out->breath = c->breath;
@@ -1320,6 +1342,8 @@ list_numbers (Creature  *c,
 	ONE (c->lived);
 	ONE (c->walked);
 	ONE (c->bit);
+	ONE (c->aside[0]);
+	ONE (c->aside[1]);
 	for (k = 0; k < LRG_LIFE_N_NEEDS; k++)
 		ONE (c->needs[k]);
 #undef ONE
@@ -1381,6 +1405,7 @@ lrg_life_save_state (LrgSimStateful *stateful,
 		lrg_state_buffer_write_uint32 (buffer, c->action);
 		lrg_state_buffer_write_uint32 (buffer, c->target);
 		lrg_state_buffer_write_uint32 (buffer, c->place);
+		lrg_state_buffer_write_uint32 (buffer, c->herd);
 		lrg_state_buffer_write_uint32 (buffer, c->thoughts);
 		for (k = 0; k < n; k++)
 			lrg_state_buffer_write_double (buffer, *numbers[k]);
@@ -1514,10 +1539,11 @@ read_creature (LrgStateBuffer *buffer,
 	c->action = lrg_state_buffer_read_uint32 (buffer);
 	c->target = lrg_state_buffer_read_uint32 (buffer);
 	c->place = lrg_state_buffer_read_uint32 (buffer);
+	c->herd = lrg_state_buffer_read_uint32 (buffer);
 	c->thoughts = lrg_state_buffer_read_uint32 (buffer);
 	for (k = 0; k < n; k++)
 		*numbers[k] = read_number (buffer, sane);
-	if (flags > 31 || c->id == 0 || c->species >= n_species || c->need >= LRG_LIFE_N_NEEDS || c->action > LRG_LIFE_ACTION_GO || !is_place (c->at) ||
+	if (flags > 31 || c->id == 0 || c->herd == 0 || !(c->aside[0] * c->aside[0] + c->aside[1] * c->aside[1] < 1.0 + 1e-6) || c->species >= n_species || c->need >= LRG_LIFE_N_NEEDS || c->action > LRG_LIFE_ACTION_GO || !is_place (c->at) ||
 	    !is_place (c->velocity) || !is_place (c->goal) || !is_place (c->home) || !is_place (c->sent_to) || !(c->health >= 0.0 && c->health <= 1.0) ||
 	    !(c->breath >= 0.0 && c->breath <= 1.0) || !(c->unfed >= 0.0) || !(c->undrunk >= 0.0) || !(c->sleepless >= 0.0) || !(c->warmth.core > 0.0) ||
 	    !(c->warmth.wet >= 0.0 && c->warmth.wet <= 1.0) || !(c->there.temperature > 0.0) || !(c->water >= 0.0 && c->water <= 1.0) || !(c->waited >= 0.0) ||

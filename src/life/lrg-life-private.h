@@ -81,6 +81,8 @@ typedef struct
 	gdouble       pace;
 	guint32       target;
 	guint32       place;
+	guint32       herd;        /* whom it follows; its own number when it leads */
+	gdouble       aside[2];    /* x and z: out of the way of its like, at most 1 long */
 	gboolean      sent;
 	gdouble       sent_to[3];
 	gdouble       sent_pace;

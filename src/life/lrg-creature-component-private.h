@@ -9,6 +9,7 @@
 
 #include "lrg-creature-component.h"
 #include "../physics/lrg-dynamics.h"
+#include "../replay/lrg-state-buffer.h"
 
 G_BEGIN_DECLS
 
@@ -39,6 +40,17 @@ void _lrg_creature_component_report (LrgCreatureComponent *self,
 G_GNUC_INTERNAL
 void _lrg_creature_component_follow (LrgCreatureComponent *self,
                                      LrgDynamicsWorld     *physics);
+/* What it keeps of its own between two steps, and what the tree beside it does; with
+ * @frames also of a tree that thinks once a frame. */
+G_GNUC_INTERNAL
+void _lrg_creature_component_save (LrgCreatureComponent *self,
+                                   LrgStateBuffer       *buffer,
+                                   gboolean              frames);
+/* @self may be NULL: it is read and left. */
+G_GNUC_INTERNAL
+gboolean _lrg_creature_component_load (LrgCreatureComponent  *self,
+                                       LrgStateBuffer        *buffer,
+                                       GError               **error);
 /* Tells what the life said of it. */
 G_GNUC_INTERNAL
 void _lrg_creature_component_tell (LrgCreatureComponent *self,

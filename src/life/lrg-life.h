@@ -246,6 +246,7 @@ typedef struct _LrgLifeReading LrgLifeReading;
  * @pace: how fast it wants to go there, m/s; 0 when it wants to stay
  * @target: the creature it is after or runs from, or 0
  * @place: the place it wants to use, or 0
+ * @herd: whom it follows; its own number when it leads a herd or is alone
  * @alive: whether it lives
  * @health: 1 when it is well, 0 when it is dead
  * @breath: 1 when it is rested, 0 when it cannot run any further
@@ -273,6 +274,7 @@ struct _LrgLifeReading
 	gdouble        pace;
 	guint          target;
 	guint          place;
+	guint          herd;
 	gboolean       alive;
 	gdouble        health;
 	gdouble        breath;
@@ -469,6 +471,21 @@ guint lrg_life_find (LrgLife     *self,
  */
 LRG_AVAILABLE_IN_ALL
 GArray * lrg_life_list (LrgLife *self);
+
+/**
+ * lrg_life_list_herd:
+ * @self: an #LrgLife
+ * @id: a creature
+ *
+ * Those who go together with @id, itself among them.  Nobody goes with the dead.
+ *
+ * Returns: (transfer full) (element-type guint): their numbers, in the order they came
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+GArray * lrg_life_list_herd (LrgLife *self,
+                             guint    id);
 
 /**
  * lrg_life_count:
