@@ -78,6 +78,7 @@ In a level the same takes two components: see [[file:creature.org::#creature-lev
 | have a fire or a player noticed for as long as it is there | =lrg_life_set_thing()=, =lrg_life_remove_thing()= |
 | give it water, food, a bed, shelter | =lrg_life_place_init()=, =lrg_life_add_place()= |
 | walls that hide and shelter | =lrg_life_set_look()=; =life3d= does it with the bodies of the level |
+| have a script decide | [[file:trees.org][behaviour trees]] |
 | hear of changes | the signals =action-changed=, =died=, =bit=, =called=, after all of the step is done |
 
 ** Saving and matches
@@ -99,5 +100,5 @@ In a level the same takes two components: see [[file:creature.org::#creature-lev
 :PROPERTIES:
 :CUSTOM_ID: life-see
 :END:
-- [[file:../ai/index.org][AI]]: behaviour trees, for what a creature does by script
+- [[file:trees.org][Behaviour trees for creatures]], [[file:../ai/index.org][AI]]
 - [[file:../weather/index.org][Weather]], [[file:../substance/index.org][Substance]]: the climate and what rain does to things

@@ -236,6 +236,7 @@ TEST_SOURCES := \
 	test-life.c \
 	test-life-level.c \
 	test-life-watch.c \
+	test-life-brain.c \
 	test-drive-train.c \
 	test-machine-level.c \
 	test-circuit-random.c \
@@ -899,7 +900,6 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.38 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.40 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.41 $(CURDIR)/..
-	@bash $(CURDIR)/test-api-coverage.sh --since 0.42 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.42 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.43 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.44 $(CURDIR)/..

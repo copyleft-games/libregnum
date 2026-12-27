@@ -19,6 +19,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-creature-component-private.h"
+#include "lrg-life-brain.h"
 #include "lrg-life-private.h"
 
 #define STEP_UP   0.6f        /* m that it steps up or down in one go */
@@ -466,6 +467,8 @@ lrg_creature_component_class_init (LrgCreatureComponentClass *klass)
 	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
 	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
 
+	/* a level with creatures may have trees for them */
+	lrg_life_brain_register_node_types ();
 	object_class->get_property = lrg_creature_component_get_property;
 	object_class->set_property = lrg_creature_component_set_property;
 	object_class->dispose = lrg_creature_component_dispose;

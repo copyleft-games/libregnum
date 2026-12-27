@@ -709,6 +709,7 @@
 #include "life/lrg-life.h"
 #include "life/lrg-creature-component.h"
 #include "life/lrg-life-component.h"
+#include "life/lrg-life-brain.h"
 #include "machine/lrg-drive-train.h"
 #include "machine/lrg-motor-sound.h"
 #include "machine/lrg-machine-parts.h"
