@@ -47,10 +47,13 @@
 #define PAST_IT     (0.1181f)     /* a foot goes only so far past the weight, m */
 #define CROSS_OVER  (0.6737f)     /* m past the other foot that a leg may cross to */
 #define CROSS_MORE  (0.1226f)     /* m further than the weight goes */
+#define AHEAD_FROM  (9.0f)     /* m ahead of the other foot, from which on it can be in line with it */
+#define AHEAD_ASIDE (0.03f)     /* m beside the weight, on its own side, that it lands there */
 #define CROSS_FROM  (0.1499f)     /* m that it has to be past it, to cross and not to stay beside */
 #define CROSS_ROUND (0.2727f)     /* m ahead of that foot, or behind it, that it goes round it */
 #define CROSS_LANDS (0.5114f)     /* the same where it comes down */
 #define CROSS_AHEAD (0.05521f)     /* m that the weight has to go ahead for it to be in front */
+#define SAME_AGAIN  (0.0f)      /* of cost for the foot that has just come down */
 #define LOADED      (0.1606f)     /* of cost that a leg that bears everything has to be freed first */
 #define SOLE_STIFF (0.2411f)   /* N m/rad that keep a sole flat */
 #define SWING_LEAD  (0.03311f)  /* s the foot is ahead of its path */
@@ -449,6 +452,13 @@ aim_step (LrgLivingBody *self,
 		x = v3_dot (off, self->ahead);
 		x = fabsf (x) < (self->size * CLOSE_NEAR) ? 0.0f : x - (x < 0.0f ? -self->size * CLOSE_NEAR : (self->size * CLOSE_NEAR));
 	}
+	else if (!self->again && !self->backwards && x > self->size * AHEAD_FROM && past < self->size * STEP_APART)
+	{
+		/* It lands ahead of the other foot, so that nothing keeps it from being in one line with it. */
+		const gfloat aside = CLAMP (past / (self->size * STEP_APART), 0.0f, 1.0f);
+
+		z = past + self->size * (AHEAD_ASIDE + (STEP_ASIDE - AHEAD_ASIDE) * aside);
+	}
 	else if (past < -(self->size * CROSS_FROM))
 	{
 		/* Past it: pushed aside, people do that with the leg that is free, in front or, more often
@@ -544,6 +554,9 @@ begin_step (LrgLivingBody *self,
 		out = aim_step (self, i, capture, omega, lift + time, to);
 		v3_sub (to, leg->sole, off);
 		cost = 4.0f * out + 0.3f * v3_length (off) + lift + LOADED * CLAMP (2.0f * leg->force / weight - 1.0f, 0.0f, 1.0f);
+		/* people go left, right, left */
+		if (again && self->follow == (gint) (1u - i))
+			cost += SAME_AGAIN;
 		/* nobody stands on a leg that does not bear */
 		if (can < 0.45f)
 			cost += 4.0f * (0.45f - can);
