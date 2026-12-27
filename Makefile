@@ -719,6 +719,7 @@ PUBLIC_HEADERS := \
 	src/machine/lrg-machine-parts.h \
 	src/machine/lrg-motor-component.h \
 	src/electric/lrg-wiring.h \
+	src/electric/lrg-electric-net.h \
 	src/electric/lrg-control-net.h \
 	src/electric/lrg-control-component.h \
 	src/electric/lrg-electrode.h \
@@ -2009,6 +2010,7 @@ SOURCES := \
 	src/electric/lrg-circuit-laws.c \
 	src/electric/lrg-circuit.c \
 	src/electric/lrg-wiring.c \
+	src/electric/lrg-electric-net.c \
 	src/electric/lrg-control-net.c \
 	src/electric/lrg-control-component.c \
 	src/electric/lrg-sensor.c \

@@ -733,6 +733,7 @@
 #include "electric/lrg-control-net.h"
 #include "electric/lrg-control-component.h"
 #include "electric/lrg-wiring.h"
+#include "electric/lrg-electric-net.h"
 #include "electric/lrg-electrode.h"
 #include "electric/lrg-shock.h"
 #include "electric/lrg-electric-part.h"

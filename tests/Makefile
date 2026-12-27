@@ -88,6 +88,7 @@ TEST_SOURCES := \
 	test-secure-link.c \
 	test-relay.c \
 	test-fan-out.c \
+	test-electric-net.c \
 	test-nat-traversal.c \
 	test-lrgrelay.c \
 	test-lag-compensator.c \

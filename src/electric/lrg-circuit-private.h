@@ -70,4 +70,8 @@ G_GNUC_INTERNAL gboolean _lrg_circuit_put (LrgCircuit              *self,
                                            guint                    part,
                                            const LrgCircuitReading *state);
 
+/* While @told nothing in it opens or breaks by itself: LrgElectricNet says when. */
+G_GNUC_INTERNAL void     _lrg_circuit_set_told (LrgCircuit *self,
+                                                gboolean    told);
+
 G_END_DECLS

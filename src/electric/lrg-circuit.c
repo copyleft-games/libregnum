@@ -84,6 +84,7 @@ struct _LrgCircuit
 	gboolean    loose;      /* there are nodes without an island */
 	gboolean    dirty;
 	gboolean    settled;
+	gboolean    told;       /* somebody else says what opens */
 	LrgCircuitLedger ledger;
 	guint64     orders;
 	guint64     factorisations;
@@ -1228,6 +1229,13 @@ _lrg_circuit_put (LrgCircuit              *self,
 	return TRUE;
 }
 
+void
+_lrg_circuit_set_told (LrgCircuit *self,
+                       gboolean    told)
+{
+	self->told = told;
+}
+
 /* ==========================================================================
  * Time
  * ========================================================================== */
@@ -1304,7 +1312,7 @@ step_part (LrgCircuit *self,
 			part->worn = part->broken ? part->worn : 0.0;
 			return FALSE;
 		}
-		if (part->worn == 0.0 && fabs (amps) <= 1.13 * part->is.amps)
+		if (self->told || (part->worn == 0.0 && fabs (amps) <= 1.13 * part->is.amps))
 			return FALSE;
 		if (!wear (part, lrg_circuit_get_trip_time (part->is.curve, part->is.amps, amps), seconds))
 			return FALSE;
@@ -1314,7 +1322,7 @@ step_part (LrgCircuit *self,
 		return TRUE;
 	case LRG_CIRCUIT_KIND_RESIDUAL:
 		self->ledger.heat += heat + (part->g2 > 0.0 ? part->amps2 * part->amps2 / part->g2 * seconds : 0.0);
-		if (!part->closed || (part->worn == 0.0 && fabs (amps + part->amps2) < 0.75 * part->is.amps))
+		if (!part->closed || self->told || (part->worn == 0.0 && fabs (amps + part->amps2) < 0.75 * part->is.amps))
 			return FALSE;
 		if (!wear (part, lrg_circuit_get_residual_time (part->is.amps, amps + part->amps2), seconds))
 			return FALSE;
@@ -1353,7 +1361,7 @@ step_part (LrgCircuit *self,
 			}
 			/* 1000 hours at its own volts, and V^-13 (the usual rule of makers): at one
 			 * and a half times them five hours, at twice them seven minutes */
-			if (part->broken || fabs (share) < 0.5)
+			if (part->broken || self->told || fabs (share) < 0.5)
 				return FALSE;
 			{
 				const gdouble s2 = share * share;
