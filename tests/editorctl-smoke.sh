@@ -118,6 +118,10 @@ check 'sessions lists the editor' "$(ctl sessions)" "${work}/game"
 check 'get nodes (table)' "$(ctl get nodes)" 'Ground   primitive'
 check 'get nodes -o name' "$(ctl get nodes -o name)" 'node/Camera'
 check 'get info -o json' "$(ctl get info -o json)" '"nodes" : 3'
+# One that is busy for longer than a probe waits is still an editor that runs.
+kill -STOP "${editor_pid}"
+( sleep 3; kill -CONT "${editor_pid}" ) &
+check 'a busy editor is found' "$(ctl get info -o json)" '"nodes" : 3'
 check 'session by project substring' "$(ctl -s game get project)" 'name: Smoke'
 
 # Writes.
@@ -940,6 +944,22 @@ check 'air heads' "$(ctl air heads -o json)" '"ear_to_ear_us"'
 check 'air show' "$(ctl air show rooms -o json)" '"page" : "rooms"'
 check 'air bake' "$(ctl air bake air/smoke.rair level=0 seconds=0.1 -o json)" '"kind" : "air.bake"'
 
+# Electricity and machines.
+check 'power items' "$(ctl power items -o json)" '"power-mains"'
+check 'power create' "$(ctl power create power-mains 'location=[-3,1.5,0]')" 'name: Mains'
+ctl power create power-breaker 'location=[-2,1.5,0]' >/dev/null
+ctl power create power-lamp 'location=[2,2,0]' >/dev/null
+check 'power create brings electric3d' "$(ctl get nodes -o name)" 'node/Electricity'
+ctl power connect Mains Breaker >/dev/null
+check 'power connect' "$(ctl power connect Breaker Lamp area=1.5 name=Line)" 'name: Line'
+check 'power info' "$(ctl power info 2 -o json)" '"taken_watts"'
+check 'power read' "$(ctl power read Line)" 'bears_amps: '
+check 'power switch' "$(ctl power switch Breaker off)" 'closed: false'
+check 'power switch is an edit' "$(ctl power read Line)" 'watts: 0'
+check 'power cable' "$(ctl power cable 16 15)" 'area: 1.5'
+check 'power presets' "$(ctl power presets wire3d -o json)" 'wire3d'
+check 'power show' "$(ctl power show check overlay=volts)" 'overlay: volts'
+
 # Logs and events.
 check 'logs' "$(ctl logs --tail 50)" 'editor'
 ( "${ctl}" events changed >"${work}/events.out" 2>&1 & echo $! >"${work}/events.pid" )
@@ -966,6 +986,7 @@ else
 	out="$({ printf '%s\n' "${mcp_in}"; sleep 2; } | timeout 20 "${ctl}" mcp 2>&1)"
 	check 'mcp initialize' "${out}" '"name":"libregnum-editor"'
 	check 'mcp tools/list' "${out}" '"name":"create_node"'
+	check 'mcp power tools' "${out}" '"name":"power_connect"'
 	check 'mcp tilemap tools' "${out}" '"name":"paint_tiles"'
 	check 'mcp 0.8.1 tools' "${out}" '"name":"set_asset_meta"'
 	check 'mcp code tools' "${out}" '"name":"code_open"'

@@ -335,6 +335,22 @@ gray (void)
 	return c;
 }
 
+/* There is current, and nothing says how much would be too much. */
+static GrlColor
+white (void)
+{
+	GrlColor c = { 225, 225, 235, 255 };
+
+	return c;
+}
+
+/* What is left of a reckoning is nothing to anybody who reads it. */
+static gdouble
+tidy (gdouble v)
+{
+	return fabs (v) < 0.0005 ? 0.0 : v;
+}
+
 static gdouble
 most_volts (EditorPowerLook *look)
 {
@@ -356,7 +372,7 @@ color_of (LrgEditorPowerPanel   *self,
 	case LRG_EDITOR_POWER_OVERLAY_VOLTS:
 		return part->now.volts < 0.5 ? gray () : ramp (part->now.volts / highest);
 	case LRG_EDITOR_POWER_OVERLAY_AMPS:
-		return part->now.amps < 0.001 ? gray () : ramp (part->now.amps / (part->most > 0.0 ? part->most : USUAL));
+		return part->now.amps < 0.001 ? gray () : part->most > 0.0 ? ramp (part->now.amps / part->most) : white ();
 	case LRG_EDITOR_POWER_OVERLAY_HEAT:
 		return part->now.kelvin <= 0.0 ? gray () : ramp ((part->now.kelvin - 293.15) / (PVC_HOT - 293.15));
 	default:
@@ -374,11 +390,11 @@ reading_text (LrgEditorPowerPanel   *self,
 	switch (self->overlay)
 	{
 	case LRG_EDITOR_POWER_OVERLAY_VOLTS:
-		g_snprintf (out, size, "%.3g V", part->now.volts);
-		return TRUE;
+		g_snprintf (out, size, "%.3g V", tidy (part->now.volts));
+		return part->now.volts >= 0.5;
 	case LRG_EDITOR_POWER_OVERLAY_AMPS:
-		g_snprintf (out, size, "%.3g A", part->now.amps);
-		return TRUE;
+		g_snprintf (out, size, "%.3g A", tidy (part->now.amps));
+		return part->now.amps >= 0.001;
 	case LRG_EDITOR_POWER_OVERLAY_HEAT:
 		g_snprintf (out, size, "%.0f °C", part->now.kelvin - 273.15);
 		return part->now.kelvin > 0.0;
@@ -409,11 +425,11 @@ fill_meter (LrgEditorPowerPanel *self)
 		                                  part->now.broken ? ", broken" : part->now.closed ? "" : ", open");
 
 		row->dot = color_of (self, part, most_volts (self->look));
-		(void) editor_rows_add (self->meter, "Voltage", NULL, "%.4g V", part->now.volts);
-		row = editor_rows_add (self->meter, "Current", NULL, part->most > 0.0 ? "%.3g A of %.3g A" : "%.3g A", part->now.amps, part->most);
+		(void) editor_rows_add (self->meter, "Voltage", NULL, "%.4g V", tidy (part->now.volts));
+		row = editor_rows_add (self->meter, "Current", NULL, part->most > 0.0 ? "%.3g A of %.3g A" : "%.3g A", tidy (part->now.amps), part->most);
 		if (part->most > 0.0)
 			row->bar = (gfloat) (part->now.amps / part->most);
-		(void) editor_rows_add (self->meter, "Power", NULL, "%.4g W", part->now.watts);
+		(void) editor_rows_add (self->meter, "Power", NULL, "%.4g W", tidy (part->now.watts));
 		if (part->now.kelvin > 0.0)
 			(void) editor_rows_add (self->meter, "Temperature", NULL, "%.0f °C", part->now.kelvin - 273.15);
 		if (part->is.kind == LRG_WIRING_KIND_BATTERY)
@@ -465,7 +481,7 @@ fill_lists (LrgEditorPowerPanel *self)
 	for (i = 0; known && i < look->parts->len; i++)
 	{
 		EditorPowerPart *part = &g_array_index (look->parts, EditorPowerPart, i);
-		EditorRow       *row = editor_rows_add (self->parts, part->name, part->guid, "%.3g V  %.3g A", part->now.volts, part->now.amps);
+		EditorRow       *row = editor_rows_add (self->parts, part->name, part->guid, "%.3g V  %.3g A", tidy (part->now.volts), tidy (part->now.amps));
 
 		row->dot = color_of (self, part, highest);
 		if (part->most > 0.0)
@@ -533,7 +549,7 @@ sync_widgets (LrgEditorPowerPanel *self)
 {
 	static const gchar *const legends[N_COLORS] = {
 		"", "From blue, no volts, to red, the most in this level. Gray has none.",
-		"From blue, no current, to red, all that the cable bears.", "From blue, 20 °C, to red, 70 °C, which is all that PVC bears."
+		"From blue, no current, to red, all that it bears. White has current and no limit is known, gray has none.", "From blue, 20 °C, to red, 70 °C, which is all that PVC bears."
 	};
 	gboolean behind;
 	guint    i;
@@ -678,25 +694,49 @@ on_runtime_draw_overlay (GObject  *runtime,
 	lrg_debug_draw_end_frame (self->draw);
 }
 
-static void
+/* @taken: the places of those before, 4 numbers each; one that would cover them is left
+ * out.  Returns whether it was painted. */
+static gboolean
 paint_reading (LrgPaintList        *list,
                LrgTheme            *theme,
                const gchar         *text,
-               const GrlColor      *ink,
+               const GrlColor      *color,
                gfloat               x,
-               gfloat               y)
+               gfloat               y,
+               GArray              *taken)
 {
 	GrlFont     *font = lrg_theme_get_ui_font (theme);
 	const gfloat fs = lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE_SMALL);
-	GrlColor     back = { 0, 0, 0, 160 };
+	GrlColor     back = { 0, 0, 0, 190 };
+	GrlColor     ink = *color;
 	gfloat       w = 0.0f;
 	gfloat       h = 0.0f;
+	gfloat       place[4];
+	guint        i;
 
 	lrg_paint_measure_text (font, text, fs, 0.0f, &w, &h);
 	x = roundf (x - 0.5f * w);
 	y = roundf (y - fs - 12.0f);
-	lrg_paint_list_rect (list, x - 5.0f, y - 2.0f, w + 10.0f, fs + 6.0f, 4.0f, &back);
-	lrg_paint_list_text (list, font, text, x, y, fs, 0.0f, ink);
+	place[0] = x - 5.0f;
+	place[1] = y - 2.0f;
+	place[2] = w + 10.0f;
+	place[3] = fs + 6.0f;
+	for (i = 0; taken != NULL && i < taken->len; i += 4)
+	{
+		const gfloat *other = &g_array_index (taken, gfloat, i);
+
+		if (place[0] < other[0] + other[2] && other[0] < place[0] + place[2] && place[1] < other[1] + other[3] && other[1] < place[1] + place[3])
+			return FALSE;
+	}
+	if (taken != NULL)
+		g_array_append_vals (taken, place, 4);
+	/* pure blue is hard to read on black */
+	ink.r = (guint8) ((ink.r + 255) / 2);
+	ink.g = (guint8) ((ink.g + 255) / 2);
+	ink.b = (guint8) ((ink.b + 255) / 2);
+	lrg_paint_list_rect (list, place[0], place[1], place[2], place[3], 4.0f, &back);
+	lrg_paint_list_text (list, font, text, x, y, fs, 0.0f, &ink);
+	return TRUE;
 }
 
 /* The points of the cable that is laid: where it begins, goes by, and the pointer. */
@@ -742,6 +782,8 @@ lrg_editor_power_panel_paint (LrgEditorPowerPanel *self,
 {
 	const EditorPowerPart *chosen;
 	g_autoptr(GArray)      points = NULL;
+	g_autoptr(GArray)      taken = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	guint                  count;
 	guint                  n = 0;
 	guint                  i;
 
@@ -749,21 +791,24 @@ lrg_editor_power_panel_paint (LrgEditorPowerPanel *self,
 	g_return_val_if_fail (list != NULL && theme != NULL && view != NULL, 0);
 
 	chosen = selected_part (self);
-	for (i = 0; self->overlay != LRG_EDITOR_POWER_OVERLAY_NONE && self->look != NULL && i < self->look->parts->len; i++)
+	count = self->overlay != LRG_EDITOR_POWER_OVERLAY_NONE && self->look != NULL ? self->look->parts->len : 0;
+	/* what is selected first, for it is always to be read */
+	for (i = 0; i <= count; i++)
 	{
-		const EditorPowerPart *part = &g_array_index (self->look->parts, EditorPowerPart, i);
-		GrlColor               ink = color_of (self, part, most_volts (self->look));
+		const EditorPowerPart *part = i == 0 ? chosen : &g_array_index (self->look->parts, EditorPowerPart, i - 1u);
+		GrlColor               ink;
 		gchar                  text[48];
 		gfloat                 x;
 		gfloat                 y;
 
-		/* what is selected always, the rest as long as there is room; what is in a
-		 * box from a file is told by the box */
-		if ((part != chosen && self->look->parts->len > LABELS) || *part->guid == '\0' || !reading_text (self, part, text, sizeof text)
+		/* what is in a box from a file is told by the box */
+		if (count == 0 || part == NULL || (i > 0 && (part == chosen || count > LABELS)) || *part->guid == '\0'
+		    || !reading_text (self, part, text, sizeof text)
 		    || !lrg_editor_view_project (view, part->n_way > 1u ? part->way[part->n_way / 2u] : part->at, &x, &y, NULL))
 			continue;
-		paint_reading (list, theme, text, &ink, ox + x * scale, oy + y * scale);
-		n++;
+		ink = color_of (self, part, most_volts (self->look));
+		if (paint_reading (list, theme, text, &ink, ox + x * scale, oy + y * scale, taken))
+			n++;
 	}
 
 	points = g_array_new (FALSE, FALSE, sizeof (gfloat));
@@ -793,7 +838,7 @@ lrg_editor_power_panel_paint (LrgEditorPowerPanel *self,
 		{
 			g_autofree gchar *text = g_strdup_printf ("%.1f m", length_of (points));
 
-			paint_reading (list, theme, text, accent, last[0], last[1]);
+			(void) paint_reading (list, theme, text, accent, last[0], last[1], NULL);
 		}
 	}
 	return n;

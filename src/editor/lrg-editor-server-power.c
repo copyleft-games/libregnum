@@ -23,10 +23,11 @@
 static gdouble
 rounded (gdouble v)
 {
-	/* four digits are plenty, and JSON has no other numbers */
+	/* four digits are plenty, less than a millionth is what is left of the reckoning,
+	 * and JSON has no other numbers */
 	gdouble scale;
 
-	if (!isfinite (v) || v == 0.0)
+	if (!isfinite (v) || fabs (v) < 1e-6)
 		return 0.0;
 	scale = pow (10.0, 3.0 - floor (log10 (fabs (v))));
 	return floor (v * scale + 0.5) / scale;

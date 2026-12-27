@@ -220,7 +220,18 @@ member_string (JsonObject  *o,
 	       ? json_node_get_string (n) : NULL;
 }
 
-/* Probes one socket: a live editor answers "editor.info" quickly. */
+/* The number in ".../editor-1234.sock", 0 for none. */
+static gint
+pid_of_path (const gchar *path)
+{
+	g_autofree gchar *name = g_path_get_basename (path);
+
+	return g_str_has_prefix (name, "editor-") ? (gint) g_ascii_strtoll (name + 7, NULL, 10) : 0;
+}
+
+/* Probes one socket. A live editor answers "editor.info" quickly; one that is busy, with
+ * the first frame of a large level say, takes the connection and answers later: it is
+ * a session too, whose project is not known. A stale socket refuses the connection. */
 static LrgCtlSession *
 probe (const gchar *path)
 {
@@ -231,6 +242,14 @@ probe (const gchar *path)
 	JsonObject         *o;
 
 	info = lrg_ctl_call (path, "editor.info", NULL, 1500, &error);
+	if (info == NULL && g_error_matches (error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT))
+	{
+		s = g_new0 (LrgCtlSession, 1);
+		s->socket = g_strdup (path);
+		s->pid = pid_of_path (path);
+		s->mtime = (g_stat (path, &st) == 0) ? (gint64) st.st_mtime : 0;
+		return s;
+	}
 	if (info == NULL || !JSON_NODE_HOLDS_OBJECT (info))
 		return NULL;
 	o = json_node_get_object (info);

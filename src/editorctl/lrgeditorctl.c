@@ -259,6 +259,10 @@ static const gchar *description =
 	"  air info|materials|breathe [QUALITY]|create KIND [location=[x,y,z]]|material M --node N|preset NAME --node N|\n"
 	"      sounds [listener=[x,y,z]] [forward=[x,y,z]]|heads|\n"
 	"      bake* [OUT.rair] [level=0..2]|show [PAGE] [overlay=[...]]|slice QUANTITY [axis=y] [at=1.2]\n"
+	"  power info [SECONDS]|items|create KIND [location=[x,y,z]]|connect FROM TO [area=2.5] [cores=3] [via=[[x,y,z],...]]|\n"
+	"      cable AMPS LENGTH [volts=230]|presets [TYPE]|preset NAME --node N|read N|switch N on|off|\n"
+	"      show [PAGE] [overlay=none|volts|amps|heat] [draw_cable=on]\n"
+	"                                   electricity and machines: what each part gets, faults, cables\n"
 	"  substance list [SEARCH]|get M|make TITLE LIKE|set M PROPERTY VALUE [SOURCE]|tests|test TEST M[,M...] [thickness=\"4 mm\"] [wav=F]|\n"
 	"      report M [OUT.org]|guesses M [TEST]|users M|give M [--node N]|compare X Y|parts [--node N]|switch PART on|off|unsaid [whose=project]\n"
 	"      [factor=F] [--node N]|show [tests|values|chart|switches] [M[,M...]] [test=T]\n"
@@ -4084,6 +4088,21 @@ static const M67Verb m67_render_verbs[] = {
 	{ "show", "render.show", { "mode", NULL }, NULL, { NULL }, FALSE },
 };
 
+/* power info|items|create|connect|cable|presets|preset|read|switch|show (0.42; the power.*
+ * methods of lrg-editor-server-power.c and the Power panel) */
+static const M67Verb m67_power_verbs[] = {
+	{ "info", "power.info", { "~seconds", NULL }, NULL, { NULL }, FALSE },
+	{ "items", "power.items", { NULL }, NULL, { NULL }, FALSE },
+	{ "create", "power.create", { "kind", NULL }, NULL, { NULL }, FALSE },
+	{ "connect", "power.connect", { "from", "to", NULL }, NULL, { NULL }, FALSE },
+	{ "cable", "power.cable", { "~amps", "~length", NULL }, NULL, { NULL }, FALSE },
+	{ "presets", "power.presets", { "type", NULL }, NULL, { NULL }, FALSE },
+	{ "preset", "air.preset", { "name", NULL }, NULL, { NULL }, TRUE },
+	{ "read", "power.read", { "node", NULL }, NULL, { NULL }, FALSE },
+	{ "switch", "power.switch", { "node", "~closed", NULL }, NULL, { NULL }, FALSE },
+	{ "show", "power.show", { "page", NULL }, NULL, { NULL }, FALSE },
+};
+
 /* air info|materials|material|breathe|items|create|presets|preset|sounds|heads|bake|show|slice (0.36; the air.* methods
  * of lrg-editor-server-air.c and the Air panel) */
 static const M67Verb m67_air_verbs[] = {
@@ -4204,6 +4223,7 @@ static const struct
 	{ "groom", m67_groom_verbs, G_N_ELEMENTS (m67_groom_verbs) },
 	{ "render", m67_render_verbs, G_N_ELEMENTS (m67_render_verbs) },
 	{ "air", m67_air_verbs, G_N_ELEMENTS (m67_air_verbs) },
+	{ "power", m67_power_verbs, G_N_ELEMENTS (m67_power_verbs) },
 	{ "substance", m67_substance_verbs, G_N_ELEMENTS (m67_substance_verbs) },
 	{ "texture", m67_texture_verbs, G_N_ELEMENTS (m67_texture_verbs) },
 	{ "backdrop", m67_backdrop_verbs, G_N_ELEMENTS (m67_backdrop_verbs) },
