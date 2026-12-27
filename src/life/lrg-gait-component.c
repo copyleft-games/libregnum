@@ -20,7 +20,9 @@
 #include "../world3d/lrg-world3d.h"
 #include "lrg-creature-component.h"
 #include "lrg-gait-component.h"
+#include "lrg-life-land-private.h"
 
+#define SLOPE       0.25f    /* m over which the land is taken to be flat */
 #define UP          1.0f     /* of its own height: from there it looks for the ground */
 #define DOWN        2.0f
 #define SMALLEST    0.3f     /* m, of both */
@@ -85,6 +87,8 @@ find_ground (const gfloat *at,
 	const gfloat      down[3] = { 0.0f, -1.0f, 0.0f };
 	guint             own = G_MAXUINT;
 	guint             round;
+	gfloat            land = 0.0f;
+	const gboolean    has_land = world != NULL && _lrg_life_land_height (world, at[0], at[2], &land) && land <= from[1] && land >= from[1] - far;
 
 	for (round = 0; round < 4 && physics != NULL; round++)
 	{
@@ -92,7 +96,7 @@ find_ground (const gfloat *at,
 		LrgRayHit    hit;
 
 		if (!lrg_dynamics_world_raycast (physics, from, down, far, self->mask, own, &hit))
-			return FALSE;
+			break;
 		what = lrg_world3d_find_body_entity (world, hit.body);
 		if (what == NULL || (what != lrg_component_get_entity (LRG_COMPONENT (self)) && lrg_entity3d_get_component (what, LRG_TYPE_CREATURE_COMPONENT) == NULL))
 		{
@@ -100,6 +104,8 @@ find_ground (const gfloat *at,
 			out_normal[0] = hit.normal[0];
 			out_normal[1] = hit.normal[1];
 			out_normal[2] = hit.normal[2];
+			if (has_land && land > *out_height)
+				break;
 			return hit.normal[1] > 0.0f;
 		}
 		/* through its back, and on */
@@ -107,7 +113,26 @@ find_ground (const gfloat *at,
 		from[1] -= hit.fraction;
 		far -= hit.fraction;
 	}
-	return FALSE;
+	if (!has_land)
+		return FALSE;
+	*out_height = land;
+	/* its slope over the breadth of a hoof print or two */
+	{
+		gfloat east = land;
+		gfloat south = land;
+		gfloat length;
+
+		(void) _lrg_life_land_height (world, at[0] + SLOPE, at[2], &east);
+		(void) _lrg_life_land_height (world, at[0], at[2] + SLOPE, &south);
+		out_normal[0] = (land - east) / SLOPE;
+		out_normal[1] = 1.0f;
+		out_normal[2] = (land - south) / SLOPE;
+		length = sqrtf (out_normal[0] * out_normal[0] + 1.0f + out_normal[2] * out_normal[2]);
+		out_normal[0] /= length;
+		out_normal[1] /= length;
+		out_normal[2] /= length;
+	}
+	return TRUE;
 }
 
 /* ==========================================================================

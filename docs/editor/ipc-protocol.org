@@ -1421,8 +1421,8 @@ Creatures, places and the time of day of the open level ([[file:life.org][Life]]
 | =life.presets= | =type?= | ={TYPE: [NAME]}=; =air.preset= gives one to a node |
 | =life.read= | =creature= (name, GUID of its node, or =#ID=) | CREATURE and =goal=, =home=, =speed=, =breath=, =unfed_hours=, =undrunk_hours=, =air_celsius=, =senses: [{what, kind, by: [SENSE], location, certainty, fear, age}]=, =memories: [{kind, who, place, location, strength, age_hours, told}]=, =ties: [{who, opinion}]= |
 | =life.time= | =hour?= (0 to 24), =skip?= (hours, while it plays), =paused?= (while it plays), =day_length?= (s) | ={hour, day_length, playing}=; while editing one undo step, while playing time only goes on |
-| =life.send= | =creature=, =location?=, =pace?= (m/s; its walk) | CREATURE; without =location= it does what it wants again |
-| =life.need= | =creature=, =need= (=food=, =water=, =sleep=), =hours= | CREATURE; as if so many hours had passed since it had enough |
+| =life.send= | =creature=, =location?=, =pace?= (m/s; its walk) | ={id, sent}=; without =location= it does what it wants again |
+| =life.need= | =creature=, =need= (=food=, =water=, =sleep=), =hours= | ={id, need, hours}=; as if so many hours had passed since it had enough |
 | =life.show= | =page?= (=level=, =creatures=, =places=, =land=, =check=), =overlay?= (=none=, =wants=, =senses=, =scent=, =land=), =creature?=, =hour?= (not while it plays) | ={page, overlay, creature}= |
 
 CREATURE is ={id, name, species, node?, location, action, need, why, busy, alive, health, place?, follows?, routine?, task?, needs: {food, water, sleep, warmth, safety, company, duty}}=, each need 0 to 1. =why= is a sentence for people and may change.

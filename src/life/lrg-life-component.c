@@ -33,10 +33,13 @@
 #include "lrg-life-watch-private.h"
 #include "lrg-door-component.h"
 #include "lrg-place-component-private.h"
+#include "lrg-life-land-private.h"
+#include "../landscape/lrg-landscape-component.h"
 
 #define CELLS     16u        /* of the weather, along each side */
 #define CELL      2000.0     /* m of each */
 #define SKY_STEP  600.0f     /* s of the game between two steps of the weather */
+#define LAND_LOOKS 64.0      /* places at which a look over land asks how high it is */
 #define HIGHEST   2000.0f    /* m over and under a region where its ground can be */
 #define LOOKS     8u         /* how many bodies of creatures it looks past */
 
@@ -193,6 +196,63 @@ lrg_life_component_find_creature (LrgLifeComponent *self,
  * What it is made of
  * ========================================================================== */
 
+/* The ground of the lands there; of several the highest. */
+static gboolean
+height_in (GPtrArray *lands,
+           gfloat     x,
+           gfloat     z,
+           gfloat    *out_y)
+{
+	gboolean found = FALSE;
+	guint    i;
+
+	for (i = 0; i < lands->len; i++)
+	{
+		LrgLandscapeComponent *land = g_ptr_array_index (lands, i);
+		gfloat                 y;
+
+		if (!lrg_component_get_enabled (LRG_COMPONENT (land)) || !lrg_landscape_component_height_at (land, x, z, &y))
+			continue;
+		if (!found || y > *out_y)
+			*out_y = y;
+		found = TRUE;
+	}
+	return found;
+}
+
+gboolean
+_lrg_life_land_height (LrgWorld3D *world,
+                       gfloat      x,
+                       gfloat      z,
+                       gfloat     *out_y)
+{
+	g_autoptr(GPtrArray) lands = lrg_world3d_get_components_of_type (world, LRG_TYPE_LANDSCAPE_COMPONENT);
+
+	return height_in (lands, x, z, out_y);
+}
+
+/* How far one sees before a hill is in the way: asked at some places on the way, so a
+ * ridge that is narrower than the steps between them may be missed. */
+static gdouble
+look_over_land (LrgWorld3D    *world,
+                const gdouble *from,
+                const gdouble *way,
+                gdouble        far)
+{
+	g_autoptr(GPtrArray) lands = lrg_world3d_get_components_of_type (world, LRG_TYPE_LANDSCAPE_COMPONENT);
+	const gdouble        step = MAX (far / LAND_LOOKS, 1.0);
+	gdouble              gone;
+	gfloat               y;
+
+	/* who is under the land already is in a cellar */
+	if (lands->len == 0 || !height_in (lands, (gfloat) from[0], (gfloat) from[2], &y) || from[1] < (gdouble) y)
+		return far;
+	for (gone = step; gone < far; gone += step)
+		if (height_in (lands, (gfloat) (from[0] + way[0] * gone), (gfloat) (from[2] + way[2] * gone), &y) && (gdouble) y > from[1] + way[1] * gone)
+			return gone;
+	return far;
+}
+
 /* What is in the way between two places.  Creatures are not: a herd would hide the wolf
  * from itself, and each would stand in its own light. */
 static gdouble
@@ -207,6 +267,8 @@ look (const gdouble *from,
 	guint             own = G_MAXUINT;
 	guint             round;
 
+	if (self->seen != NULL)
+		far = look_over_land (self->seen, from, way, far);
 	for (round = 0; physics != NULL && round < LOOKS && gone < far; round++)
 	{
 		const gfloat origin[3] = { (gfloat) (from[0] + way[0] * gone), (gfloat) (from[1] + way[1] * gone), (gfloat) (from[2] + way[2] * gone) };
@@ -542,17 +604,25 @@ set_on_ground (LrgLifeComponent *self,
 	const gfloat      down[3] = { 0.0f, -1.0f, 0.0f };
 	gfloat            from[3];
 	gdouble           at[3];
+	gfloat            ground = 0.0f;
+	gboolean          land;
 	LrgRayHit         hit;
 
-	if (c == NULL || physics == NULL)
+	if (c == NULL || self->home == NULL)
 		return;
+	land = _lrg_life_land_height (self->home, (gfloat) c->at[0], (gfloat) c->at[2], &ground);
 	from[0] = (gfloat) c->at[0];
 	from[1] = (gfloat) c->at[1] + HIGHEST;
 	from[2] = (gfloat) c->at[2];
-	if (!lrg_dynamics_world_raycast (physics, from, down, 2.0f * HIGHEST, G_MAXUINT32, G_MAXUINT, &hit))
+	if (physics != NULL && lrg_dynamics_world_raycast (physics, from, down, 2.0f * HIGHEST, G_MAXUINT32, G_MAXUINT, &hit))
+	{
+		ground = land ? MAX (ground, from[1] - hit.fraction) : from[1] - hit.fraction;
+		land = TRUE;
+	}
+	if (!land)
 		return;
 	memcpy (at, c->at, sizeof at);
-	at[1] = (gdouble) (from[1] - hit.fraction);
+	at[1] = (gdouble) ground;
 	(void) lrg_life_put (self->life, id, at, NULL, NULL);
 	_lrg_life_set_guided (self->life, id, FALSE);
 }

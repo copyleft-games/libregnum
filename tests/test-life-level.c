@@ -648,6 +648,153 @@ test_beside (Fixture       *f,
 	(void) g_unlink (prefab);
 }
 
+/* The hills of a landscape are no bodies: a deer stands on them all the same, wherever its
+ * level puts it, a wolf behind one is not seen, and a cellar stays a cellar. */
+static void
+test_land (Fixture       *f,
+           gconstpointer  data)
+{
+	static const gchar land_text[] =
+		"type: landscape\nseed: 5\ncells: 256\ncell-size: 4\nhills: 40\nhill-size: 160\nrim: 0\ncalm: 0\ncalm-border: 1\nclearing: 0\nwoods: 0\nfield-size: 0\ngrass: 0\n";
+	g_autofree gchar      *file = g_build_filename (f->dir, "hills.landscape.yaml", NULL);
+	g_autofree gchar      *text = g_strdup_printf (
+		"type: level\n"
+		"name: hills\n"
+		"nodes:\n"
+		"  - name: Life\n"
+		"    components:\n"
+		"      - {type: life3d, props: {hour: 12, species: '%s;%s', seed: 7, wind: '0 0'}}\n"
+		"  - name: Land\n"
+		"    components:\n"
+		"      - {type: landscape3d, props: {landscape-path: '%s'}}\n"
+		"  - name: Doe\n"
+		"    transform: {location: [0, 500, 0]}\n"
+		"    components:\n"
+		"      - {type: creature3d, props: {species: deer}}\n",
+		f->deer, f->wolf, file);
+	g_autoptr(LrgWorld3D)  world = NULL;
+	g_autoptr(LrgWorld3D)  second = NULL;
+	LrgLandscapeComponent *land;
+	LrgLife               *life;
+	LrgLifePercept         seen[8];
+	gdouble                hidden[2][3] = { { 0.0 } };
+	gdouble                open[2][3] = { { 0.0 } };
+	gboolean               has_hidden = FALSE;
+	gboolean               has_open = FALSE;
+	gfloat                 lowest = G_MAXFLOAT;
+	gfloat                 highest = -G_MAXFLOAT;
+	guint                  i;
+
+	(void) data;
+	g_assert_true (g_file_set_contents (file, land_text, -1, NULL));
+	world = load_level (text);
+	land = LRG_LANDSCAPE_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Land"), LRG_TYPE_LANDSCAPE_COMPONENT));
+	life = lrg_life_component_get_life (lrg_life_component_find (world));
+
+	/* it was half a kilometre up; then it walks over the hills */
+	go_on (world, 0.1);
+	{
+		static const gdouble far_off[3] = { 180.0, 0.0, 60.0 };
+
+		g_assert_true (lrg_life_send (life, lrg_life_find (life, "Doe"), far_off, 6.0));
+	}
+	for (i = 0; i < 60 * 20; i++)
+	{
+		const LrgLifeReading doe = look_at (world, 0);
+		gfloat               y = -1000.0f;
+
+		g_assert_true (lrg_landscape_component_height_at (land, (gfloat) doe.position[0], (gfloat) doe.position[2], &y));
+		g_assert_cmpfloat_with_epsilon (doe.position[1], (gdouble) y, 1e-3);
+		lowest = MIN (lowest, y);
+		highest = MAX (highest, y);
+		lrg_world3d_step (world, STEP);
+	}
+	g_test_message ("from %.1f m to %.1f m", (gdouble) lowest, (gdouble) highest);
+	g_assert_cmpfloat (highest - lowest, >, 3.0f);
+
+	/* two places with a hill between them, and two without one */
+	for (i = 0; i < 4000 && !(has_hidden && has_open); i++)
+	{
+		const gfloat x = (gfloat) (i % 63) * 6.0f - 190.0f;
+		const gfloat z = (gfloat) (i / 63) * 6.0f - 190.0f;
+		gfloat       a;
+		gfloat       b;
+		gfloat       between = -G_MAXFLOAT;
+		gfloat       under = -G_MAXFLOAT;
+		guint        k;
+
+		g_assert_true (lrg_landscape_component_height_at (land, x, z, &a));
+		g_assert_true (lrg_landscape_component_height_at (land, x + 80.0f, z, &b));
+		for (k = 1; k < 20; k++)
+		{
+			gfloat y;
+
+			g_assert_true (lrg_landscape_component_height_at (land, x + 4.0f * (gfloat) k, z, &y));
+			between = MAX (between, y - MAX (a, b));
+			under = MAX (under, y - (a + (b - a) * (gfloat) k / 20.0f));
+		}
+		if (!has_hidden && between > 5.0f)
+		{
+			has_hidden = TRUE;
+			hidden[0][0] = (gdouble) x;
+			hidden[1][0] = (gdouble) x + 80.0;
+			hidden[0][2] = hidden[1][2] = (gdouble) z;
+			hidden[0][1] = (gdouble) a;
+			hidden[1][1] = (gdouble) b;
+		}
+		if (!has_open && under < 0.2f)
+		{
+			has_open = TRUE;
+			open[0][0] = (gdouble) x;
+			open[1][0] = (gdouble) x + 80.0;
+			open[0][2] = open[1][2] = (gdouble) z;
+			open[0][1] = (gdouble) a;
+			open[1][1] = (gdouble) b;
+		}
+	}
+	g_assert_true (has_hidden && has_open);
+	g_assert_true (lrg_species_set_number (lrg_life_get_species (life, "deer"), "field", 360.0, NULL));
+	(void) add_creature (world, "Wolf", "wolf", 0.0f, 0.0f);
+	g_object_set (find_creature (world, 0), "guided", TRUE, NULL);
+	g_object_set (find_creature (world, 1), "guided", TRUE, NULL);
+	go_on (world, 0.1);
+	{
+		const guint doe = lrg_life_find (life, "Doe");
+		const guint wolf = lrg_life_find (life, "Wolf");
+
+		for (i = 0; i < 2; i++)
+		{
+			gdouble (*at)[3] = i == 0 ? hidden : open;
+			gfloat   place[2][3];
+			guint    k;
+
+			for (k = 0; k < 6; k++)
+				place[k / 3][k % 3] = (gfloat) at[k / 3][k % 3];
+			lrg_entity3d_set_world_position (lrg_life_component_find_creature (lrg_life_component_find (world), doe), place[0]);
+			lrg_entity3d_set_world_position (lrg_life_component_find_creature (lrg_life_component_find (world), wolf), place[1]);
+			go_on (world, 40.0);
+			g_test_message ("%u: %u noticed", i, lrg_life_get_percepts (life, doe, seen, 8));
+			g_assert_cmpuint (lrg_life_get_percepts (life, doe, seen, 8) > 0 && seen[0].age < 1.0, ==, i);
+		}
+	}
+
+	/* a floor under the land is stood on by whoever is at it */
+	{
+		g_auto(GStrv)     parts = g_strsplit (text, "[0, 500, 0]", 2);
+		g_autofree gchar *under = g_strconcat (parts[0], "[0, -99.5, 0]", parts[1],
+			"  - name: Cellar\n"
+			"    transform: {location: [0, -100, 0]}\n"
+			"    components:\n"
+			"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+			"      - {type: collider3d, props: {kind: box, half-extent-x: 5, half-extent-y: 0.5, half-extent-z: 5}}\n", NULL);
+
+		second = load_level (under);
+	}
+	go_on (second, 0.5);
+	g_assert_cmpfloat_with_epsilon (look_at (second, 0).position[1], -99.5, 1e-3);
+	(void) g_unlink (file);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -665,6 +812,7 @@ main (int   argc,
 	ADD ("two", test_two);
 	ADD ("wrong", test_wrong);
 	ADD ("beside", test_beside);
+	ADD ("land", test_land);
 #undef ADD
 	return g_test_run ();
 }

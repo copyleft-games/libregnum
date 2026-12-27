@@ -11,6 +11,7 @@
 
 #include <math.h>
 #include <string.h>
+#include <glib/gstdio.h>
 #include <libregnum.h>
 
 #define STEP (1.0f / 60.0f)
@@ -745,6 +746,72 @@ test_level_bodies (void)
 	}
 }
 
+/* On the hills of a landscape, which are no bodies, each foot has its own height. */
+static void
+test_level_land (void)
+{
+	g_autofree gchar      *dir = g_dir_make_tmp ("lrg-body-XXXXXX", NULL);
+	g_autofree gchar      *file = g_build_filename (dir, "hills.landscape.yaml", NULL);
+	g_autofree gchar      *nodes = g_strdup_printf (
+		"  - name: Land\n"
+		"    components:\n"
+		"      - {type: landscape3d, props: {landscape-path: '%s'}}\n"
+		"  - name: Stag\n"
+		"    components:\n"
+		"      - {type: gait3d}\n"
+		"      - {type: person3d, props: {person-path: deer}}\n", file);
+	g_autoptr(LrgWorld3D)  world = NULL;
+	LrgLandscapeComponent *land;
+	LrgEntity3D           *stag;
+	gfloat                 apart = 0.0f;
+	guint                  i;
+	guint                  k;
+
+	g_assert_true (g_file_set_contents (file, "type: landscape\nseed: 5\ncells: 256\ncell-size: 4\nhills: 40\nhill-size: 160\nrim: 0\ncalm: 0\n"
+	                                          "calm-border: 1\nclearing: 0\nwoods: 0\nfield-size: 0\ngrass: 0\n", -1, NULL));
+	world = make_level (nodes);
+	g_assert_true (lrg_world3d_remove_entity (world, lrg_world3d_find_by_name (world, "Ground")));
+	land = get_part (world, "Land", LRG_TYPE_LANDSCAPE_COMPONENT);
+	stag = lrg_world3d_find_by_name (world, "Stag");
+	for (i = 0; i < 20; i++)
+	{
+		const gfloat x = 17.0f * (gfloat) i - 170.0f;
+		gfloat       lowest = G_MAXFLOAT;
+		gfloat       highest = -G_MAXFLOAT;
+		gfloat       steepest = 0.0f;
+		gfloat       off = 0.0f;
+		gfloat       y;
+
+		g_assert_true (lrg_landscape_component_height_at (land, x, 40.0f, &y));
+		lrg_entity3d_set_position_xyz (stag, x, y, 40.0f);
+		go_on (world, 60);
+		for (k = 0; k < 4; k++)
+		{
+			gfloat foot[3];
+			gfloat east;
+			gfloat south;
+
+			g_assert_true (lrg_gait_get_foot (lrg_gait_component_get_gait (get_part (world, "Stag", LRG_TYPE_GAIT_COMPONENT)), k, foot));
+			g_assert_true (lrg_landscape_component_height_at (land, foot[0], foot[2], &y));
+			/* its legs give up where the land is steeper than 40 degrees */
+			g_assert_true (lrg_landscape_component_height_at (land, foot[0] + 0.1f, foot[2], &east));
+			g_assert_true (lrg_landscape_component_height_at (land, foot[0], foot[2] + 0.1f, &south));
+			steepest = MAX (steepest, hypotf (east - y, south - y) / 0.1f);
+			off = MAX (off, fabsf (foot[1] - y));
+			lowest = MIN (lowest, y);
+			highest = MAX (highest, y);
+		}
+		if (steepest > 0.84f)
+			continue;
+		g_assert_cmpfloat (off, <, 0.002f);
+		apart = MAX (apart, highest - lowest);
+	}
+	g_test_message ("feet up to %.2f m apart in height", (gdouble) apart);
+	g_assert_cmpfloat (apart, >, 0.1f);
+	(void) g_unlink (file);
+	(void) g_rmdir (dir);
+}
+
 /* Comes and goes with the person beside it. */
 static void
 test_level_beside (void)
@@ -1008,6 +1075,7 @@ main (int    argc,
 	g_test_add_func ("/creature-body/random", test_random);
 	g_test_add_func ("/creature-body/level/bodies", test_level_bodies);
 	g_test_add_func ("/creature-body/level/beside", test_level_beside);
+	g_test_add_func ("/creature-body/level/land", test_level_land);
 	g_test_add_func ("/creature-body/level/two-legs", test_level_two_legs);
 	g_test_add_func ("/creature-body/level/facing", test_level_facing);
 	g_test_add_func ("/creature-body/level/falls", test_level_falls);

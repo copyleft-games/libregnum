@@ -23,6 +23,7 @@
 #include "lrg-creature-component-private.h"
 #include "lrg-life-brain.h"
 #include "lrg-life-private.h"
+#include "lrg-life-land-private.h"
 
 #define STEP_UP   0.6f        /* m that it steps up or down in one go */
 #define FAR_DOWN  4.0f        /* m that it looks for ground below that */
@@ -274,20 +275,29 @@ find_ground (LrgCreatureComponent *self,
 	guint        own = G_MAXUINT;
 	guint        round;
 	LrgRayHit    hit;
+	gfloat       land;
+	const gboolean has_land = world != NULL && _lrg_life_land_height (world, (gfloat) at[0], (gfloat) at[2], &land);
 
 	for (round = 0; round < 3 && physics != NULL; round++)
 	{
 		LrgEntity3D *what;
 
 		if (!lrg_dynamics_world_raycast (physics, from, down, STEP_UP + FAR_DOWN, G_MAXUINT32, own, &hit))
-			return at[1];
+			break;
 		what = lrg_world3d_find_body_entity (world, hit.body);
 		if (what == NULL || lrg_entity3d_get_component (what, LRG_TYPE_CREATURE_COMPONENT) == NULL)
-			return (gdouble) (from[1] - hit.fraction);
+		{
+			const gfloat y = from[1] - hit.fraction;
+
+			/* a bridge is over the land, a cellar under it */
+			return (gdouble) (has_land && land > y && land <= from[1] ? land : y);
+		}
 		/* not onto its own back */
 		own = hit.body;
 	}
-	return at[1];
+	/* with nothing else to stand on the land has it, however wrong its height was; but in
+	 * the first steps of a level the floors are not there yet */
+	return has_land && self->life->steps > 2u ? (gdouble) land : at[1];
 }
 
 void
