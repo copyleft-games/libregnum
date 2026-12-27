@@ -484,6 +484,7 @@ test_middle_heights (Fixture       *f,
 		}
 }
 
+#ifdef G_OS_UNIX       /* a pipe stands in for the file */
 typedef struct
 {
 	gchar       *path;
@@ -558,6 +559,7 @@ test_file_changes (Fixture       *f,
 	g_assert_true (is_kept ("landscape", 5, hilly));
 	g_assert_false (is_kept ("landscape", 5, flat));
 }
+#endif
 
 /* A stone is made again when meshes are to be finer. */
 static void
@@ -1654,7 +1656,9 @@ main (int   argc,
 	g_test_add ("/landscape/component", Fixture, NULL, set_up, test_component, tear_down);
 	g_test_add ("/landscape/nowhere", Fixture, NULL, set_up, test_nowhere, tear_down);
 	g_test_add ("/landscape/middle-heights", Fixture, NULL, set_up, test_middle_heights, tear_down);
+#ifdef G_OS_UNIX
 	g_test_add ("/landscape/file-changes", Fixture, NULL, set_up, test_file_changes, tear_down);
+#endif
 	g_test_add ("/landscape/quality", Fixture, NULL, set_up, test_quality, tear_down);
 	g_test_add ("/landscape/road-end", Fixture, NULL, set_up, test_road_end, tear_down);
 	g_test_add ("/landscape/gpu/large", Fixture, NULL, set_up, test_large, tear_down);

@@ -1803,7 +1803,7 @@ test_keep_terrain_changes (void)
 	pixel (pt, LRG_PATH_TRACER_OUTPUT_ALBEDO, 3, 12, px);
 	g_assert_cmpfloat (px[2], >, 0.9f);
 	g_assert_cmpfloat (px[0], <, 0.1f);
-#if defined (__GLIBC__) && __GLIBC_PREREQ (2, 33)
+#ifdef __GLIBC__
 	if (!memcheck ())
 	{
 		gsize before = 0;

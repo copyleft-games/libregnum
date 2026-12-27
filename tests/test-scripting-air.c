@@ -22,6 +22,7 @@ start_engine (void)
 	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
 }
 
+#if defined (LRG_HAS_GJS) || (defined (LRG_HAS_PYTHON) && defined (LRG_HAS_GI))
 static void
 set_string (LrgScripting *scripting,
             const gchar  *name,
@@ -35,6 +36,7 @@ set_string (LrgScripting *scripting,
 	g_assert_true (lrg_scripting_set_global (scripting, name, &value, &error));
 	g_assert_no_error (error);
 }
+#endif
 
 /* What the page shows are parts of the scripts that run here. */
 static void

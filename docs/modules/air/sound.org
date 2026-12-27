@@ -295,4 +295,4 @@ On 16 cores and an Intel Arc B390:
 - Sounds that share a response share its directivity: what goes to the sides counts as one number for all octaves.
 - The ears are a ball. Above and below, and front and back, sound the same.
 - A response is 3 s at most, a way 230 m at 48 kHz; what is further off is heard too early in sight, and not at all out of sight.
-- Speed of sound and air are those of 20 degrees; wind does not carry sound yet.
+- Without an =air-flow3d= (or =lrg_air_sound_set_state()=) the speed of sound and the air are those of 20 degrees, and no wind carries the sound.

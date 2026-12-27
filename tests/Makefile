@@ -567,6 +567,7 @@ TEST_SOURCES := \
 	test-procedural-texture.c \
 	test-backdrop.c \
 	test-asset-cache.c \
+	test-doc-reference.c \
 	test-landscape.c \
 	test-destruction-material.c \
 	test-damage-event.c \
@@ -859,6 +860,10 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.36 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.38 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.40 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.41 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.42 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.43 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.44 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \

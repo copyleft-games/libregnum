@@ -194,10 +194,10 @@ test_save (void)
 
 /* What the host tells gives another player the same wound. */
 static void
-tell (LrgWoundComponent   *who,
-      const LrgWoundTrack *track,
-      guint                seed,
-      LrgWoundComponent   *there)
+tell_other (LrgWoundComponent   *who,
+            const LrgWoundTrack *track,
+            guint                seed,
+            LrgWoundComponent   *there)
 {
 	lrg_wound_component_add_track (there, track, seed);
 }
@@ -212,7 +212,7 @@ test_players (void)
 
 	open_street (&host, 1, TRUE);
 	open_street (&guest, 1, TRUE);
-	g_signal_connect (host.who[0], "hit", G_CALLBACK (tell), guest.who[0]);
+	g_signal_connect (host.who[0], "hit", G_CALLBACK (tell_other), guest.who[0]);
 	(void) shoot (&host, 0);
 	let_go_on (&host, 20.0, 0.1);
 	let_go_on (&guest, 20.0, 0.1);

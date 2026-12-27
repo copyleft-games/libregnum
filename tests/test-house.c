@@ -18,9 +18,11 @@
 
 #define near(a, b, room) g_assert_cmpfloat (fabs ((gdouble) (a) - (gdouble) (b)), <=, (room))
 
+#if defined (__x86_64__) && defined (__GLIBC__)
 /* what the library of 2ed9bd6c, before any module asked a material, gives for the level
  * without its weight3d, built with the same compiler */
 static const gchar before[] = "3632834e0e71c868594d156a42adc85a4366f76a91a2a9952de928fda332322d";
+#endif
 
 /* @drop: lines with this in them are left out */
 static LrgWorld3D *
