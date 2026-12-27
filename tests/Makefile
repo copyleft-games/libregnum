@@ -88,6 +88,7 @@ TEST_SOURCES := \
 	test-secure-link.c \
 	test-relay.c \
 	test-nat-traversal.c \
+	test-lrgrelay.c \
 	test-lag-compensator.c \
 	test-audio-mixer.c \
 	test-nav-mesh.c \
@@ -763,12 +764,14 @@ endif
 #   GI runtime without HAS_GI:     test-static-batch
 #   load .so fixture modules:      test-lrgldr test-editor-sources
 #                                  test-scripting-native
+#   signals to a program:          test-lrgrelay
 ifeq ($(TARGET_PLATFORM),windows)
 LRG_WINDOWS_UNPORTED_TESTS := \
 	test-control.c test-dap-server.c test-frame-export.c test-screenshot-frames.c \
 	test-vfs.c test-pack-writer.c test-editor-settings-migrate.c test-ui-file-browser.c \
 	test-profiler-capture.c test-sandbox.c test-gltf-animation-roots.c test-net-tls.c \
-	test-static-batch.c test-lrgldr.c test-editor-sources.c test-scripting-native.c
+	test-static-batch.c test-lrgldr.c test-editor-sources.c test-scripting-native.c \
+	test-lrgrelay.c
 TEST_SOURCES := $(filter-out $(LRG_WINDOWS_UNPORTED_TESTS),$(TEST_SOURCES))
 endif
 
@@ -1163,6 +1166,18 @@ $(TEST_BUILDDIR)/test-lrgldr: test-lrgldr.c $(GENERATED_HEADERS) $(LRGLDR_BIN) $
 		-DLRGLDR_BIN_PATH='"$(LRGLDR_BIN)"' \
 		-DTEST_ARGS_MODULE_PATH='"$(FIXTURE_SO_ABS)"' \
 		-o $@ $< $(TEST_LDFLAGS) $(TEST_LIBS)
+
+# So has test-lrgrelay that of the relay, which is built after the loader: the
+# two recursions must not compile the same objects at once.
+LRGRELAY_BIN := $(abspath ../$(BUILDDIR)/lrgrelay$(EXE_EXT))
+
+.PHONY: $(LRGRELAY_BIN)
+$(LRGRELAY_BIN): | $(LRGLDR_BIN)
+	@$(MAKE) -C .. lrgrelay
+
+$(TEST_BUILDDIR)/test-lrgrelay: test-lrgrelay.c $(GENERATED_HEADERS) $(LRGRELAY_BIN) | $(TEST_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(TEST_CFLAGS) -DLRGRELAY_BIN_PATH='"$(LRGRELAY_BIN)"' -o $@ $< $(TEST_LDFLAGS) $(TEST_LIBS)
 
 # Fixture game module with an editor hook (LRG_DEFINE_GAME_MODULE_EDITOR),
 # loaded in-process by test-editor-sources together with the plain fixture.

@@ -3140,6 +3140,7 @@ ifeq ($(BUILD_EDITOR_UI),1)
 	@$(MAKE) --no-print-directory lrgeditor
 endif
 endif
+	@$(MAKE) --no-print-directory lrgrelay
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 endif
@@ -3897,6 +3898,22 @@ $(LRGHRTF_BIN): src/launcher/lrghrtf.c $(LIBOUTDIR)/$(LIB_SHARED)
 	@$(MKDIR_P) $(dir $@)
 	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
 
+# lrgrelay: where the players of a match meet. A server program: it is linked
+# with the few objects it needs and not with the engine, so that a container
+# of it holds GLib, libyaml and OpenSSL and no graphics. `make lrgrelay` builds
+# it alone, without raylib.
+LRGRELAY_BIN := $(BUILDDIR)/lrgrelay$(EXE_EXT)
+LRGRELAY_OBJECTS := $(patsubst %,$(OBJDIR)/src/net/%.o,lrg-datagram-socket lrg-secure-link lrg-relay-ticket lrg-relay-server)
+
+.PHONY: lrgrelay
+lrgrelay: generate
+	@$(MAKE) --no-print-directory $(YAMLGLIB_STATIC) $(LRGRELAY_BIN)
+
+$(LRGRELAY_BIN): src/launcher/lrgrelay.c $(LRGRELAY_OBJECTS) $(YAMLGLIB_STATIC)
+	$(call print_link,lrgrelay)
+	@$(MKDIR_P) $(dir $@)
+	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGRELAY_OBJECTS) $(YAMLGLIB_STATIC) $(GLIB_LIBS) $(JSON_LIBS) $(YAML_LIBS) $(OPENSSL_LIBS) $(LRGRELAY_LIBS)
+
 # =============================================================================
 # lrgeditor (the level / scene / world editor application)
 # =============================================================================
@@ -4206,6 +4223,9 @@ endif
 	$(INSTALL_DATA) data/creatures/*.creature.yaml data/creatures/README.org $(DESTDIR)$(DATADIR)/libregnum/creatures/
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies
 	$(INSTALL_DATA) data/creatures/bodies/* $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies/
+	@$(MAKE) --no-print-directory lrgrelay
+	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
+	$(INSTALL_PROGRAM) $(LRGRELAY_BIN) $(DESTDIR)$(BINDIR)/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
@@ -4252,6 +4272,7 @@ uninstall:
 	$(RM) $(DESTDIR)$(BINDIR)/lrgpack$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgmaterial$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrghrtf$(EXE_EXT)
+	$(RM) $(DESTDIR)$(BINDIR)/lrgrelay$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditor$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/emacs/site-lisp/libregnum.el
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes

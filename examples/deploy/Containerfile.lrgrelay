@@ -1,0 +1,32 @@
+# Containerfile.lrgrelay - the relay (docs/guides/hosting-a-relay.org)
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+#   podman build -t localhost/lrgrelay -f examples/deploy/Containerfile.lrgrelay .
+#
+# Run it from the top of the source tree, with deps/yaml-glib checked out. The
+# result holds one program, GLib, libyaml and OpenSSL, and runs as nobody.
+
+ARG BASE_IMAGE=registry.fedoraproject.org/fedora-minimal:45
+
+FROM ${BASE_IMAGE} AS build
+RUN microdnf install -y --setopt=install_weak_deps=0 --nodocs \
+        gcc make pkgconf-pkg-config glib2-devel json-glib-devel libyaml-devel openssl-devel findutils diffutils \
+    && microdnf clean all
+COPY Makefile config.mk rules.mk libregnum.pc.in /source/
+COPY build-aux /source/build-aux
+COPY src /source/src
+COPY deps/yaml-glib /source/deps/yaml-glib
+WORKDIR /source
+RUN make lrgrelay && install -D -m 0755 build/release/lrgrelay /out/lrgrelay
+
+FROM ${BASE_IMAGE}
+RUN microdnf install -y --setopt=install_weak_deps=0 --nodocs glib2 json-glib libyaml openssl-libs \
+    && microdnf clean all
+COPY --from=build /out/lrgrelay /usr/bin/lrgrelay
+COPY examples/deploy/lrgrelay.yaml /etc/lrgrelay/relay.yaml
+USER 65534:65534
+EXPOSE 7790/udp
+ENTRYPOINT ["/usr/bin/lrgrelay"]
+CMD ["--config", "/etc/lrgrelay/relay.yaml"]

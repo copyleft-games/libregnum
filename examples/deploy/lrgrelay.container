@@ -1,0 +1,28 @@
+# lrgrelay.container - quadlet of the relay (docs/guides/hosting-a-relay.org)
+#
+#   ~/.config/containers/systemd/lrgrelay.container, then
+#   systemctl --user daemon-reload && systemctl --user start lrgrelay
+
+[Unit]
+Description=Relay for matches between players
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=localhost/lrgrelay:latest
+# With the host's network the relay sees the players' real addresses, which it
+# has to tell the others. A rootless port forward would show it one address for
+# all of them, and no direct way would ever open.
+Network=host
+Secret=lrgrelay,uid=65534,gid=65534,mode=0400
+Volume=%h/.config/lrgrelay/relay.yaml:/etc/lrgrelay/relay.yaml:ro,Z
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+
+[Service]
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
