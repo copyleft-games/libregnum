@@ -2778,6 +2778,8 @@ SOURCES += \
 	src/editor/lrg-editor-destruction.c \
 	src/editor/lrg-editor-air.c \
 	src/editor/lrg-editor-server-air.c \
+	src/editor/lrg-editor-power.c \
+	src/editor/lrg-editor-server-power.c \
 	src/editor/lrg-editor-bench.c \
 	src/editor/lrg-editor-bench-work.c \
 	src/editor/lrg-editor-server-bench.c \
