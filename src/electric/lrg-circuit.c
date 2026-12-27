@@ -1454,6 +1454,34 @@ lrg_circuit_get_hertz (LrgCircuit *self,
 	return find_node (self, node) != NULL ? find_node (self, node)->hertz : 0.0;
 }
 
+/* Whether a current out of one end of @part finds a way to the other, but through it. */
+static gboolean
+has_way_round (LrgCircuit *self,
+               Island     *island,
+               const Part *around)
+{
+	g_autofree guint *up = g_new (guint, self->nodes->len);
+	guint             ends[4];
+	guint             i;
+
+	up[0] = 0;
+	for (i = 0; i < island->n; i++)
+		up[island->nodes[i]] = island->nodes[i];
+	for (i = 0; i < island->n_parts; i++)
+	{
+		const Part *part = PART (self, island->parts[i]);
+
+		if (part == around || !part->closed || part->off || !(part->g > 0.0 || part->is.kind == LRG_CIRCUIT_KIND_TRANSFORMER))
+			continue;
+		get_ends (part, ends);
+		join (up, ends[0], ends[1]);
+		if (count_ends (part->is.kind) == 4)
+			join (up, ends[2], ends[3]);
+	}
+	get_ends (around, ends);
+	return find_root (up, ends[0]) == find_root (up, ends[1]);
+}
+
 gboolean
 lrg_circuit_get_supply (LrgCircuit *self,
                         guint       part,
@@ -1489,6 +1517,9 @@ lrg_circuit_get_supply (LrgCircuit *self,
 	all = (ends[0] != 0 ? island->out[NODE (self, ends[0])->place] : 0.0) - (ends[1] != 0 ? island->out[NODE (self, ends[1])->place] : 0.0);
 	rest = 1.0 / all - it->g;
 	if (!isfinite (rest) || rest <= 1e-7 * it->g)
+		return TRUE;
+	/* where parts of 1e-5 and 1e8 ohms meet, rounding leaves more than that of nothing */
+	if (rest <= 1e-3 * it->g && !has_way_round (self, island, it))
 		return TRUE;
 	*ohms = 1.0 / rest;
 	*volts = volts_across (self, it) + *ohms * it->amps;

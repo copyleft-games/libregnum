@@ -532,7 +532,8 @@ void lrg_circuit_step (LrgCircuit *self,
  *   that is more than ten million times its own
  *
  * What a source sees of the rest of the circuit, as if that were one source. With
- * batteries, lamps and loads there it holds for small changes.
+ * batteries, lamps and loads there it holds for small changes. Megohms are good to four
+ * digits only when there are parts of milliohms beside them.
  *
  * Returns: %FALSE when there is no such source
  *
