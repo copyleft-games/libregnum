@@ -697,6 +697,7 @@ test_stateful_other (void)
 	g_object_set (stone, "rpm", 60.0f, NULL);
 	lrg_entity3d_add_component (more, LRG_COMPONENT (stone));
 	lrg_world3d_add_entity (world, more);
+	g_object_unref (stone);
 	g_object_unref (more);
 	play (world, 60);
 	(void) lrg_world3d_remove_entity (world, entity (world, "Fan"));

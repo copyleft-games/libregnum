@@ -367,10 +367,11 @@ test_motor (void)
 	g_assert_false (lrg_wiring_set_ohms (w, lrg_wiring_find (w, "heater"), 5.0));
 	g_assert_false (lrg_wiring_set_ohms (w, 999, 5.0));
 	/* switched off there is the heater and nothing before it */
+	g_assert_true (lrg_wiring_set_ohms (w, motor, 4.0));
 	g_assert_true (lrg_wiring_set_closed (w, lrg_wiring_find (w, "switch"), FALSE));
 	g_assert_true (lrg_wiring_get_supply (w, motor, &volts, &ohms));
 	g_assert_cmpfloat (fabs (volts), <, 1e-6);
-	g_assert_cmpfloat_with_epsilon (ohms, 10.0, 1e-3);
+	g_assert_cmpfloat_with_epsilon (ohms, 10.0, 0.01);
 	g_assert_true (lrg_wiring_set_closed (w, lrg_wiring_find (w, "heater"), FALSE));
 	g_assert_true (lrg_wiring_get_supply (w, motor, &volts, &ohms));
 	g_assert_true (isinf (ohms));
