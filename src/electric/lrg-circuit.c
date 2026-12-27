@@ -1455,6 +1455,47 @@ lrg_circuit_get_hertz (LrgCircuit *self,
 }
 
 gboolean
+lrg_circuit_get_supply (LrgCircuit *self,
+                        guint       part,
+                        gdouble    *volts,
+                        gdouble    *ohms)
+{
+	const Part *it;
+	Island     *island;
+	guint       ends[4];
+	gdouble     all;
+	gdouble     rest;
+
+	g_return_val_if_fail (LRG_IS_CIRCUIT (self), FALSE);
+	g_return_val_if_fail (volts != NULL && ohms != NULL, FALSE);
+
+	*volts = 0.0;
+	*ohms = INFINITY;
+	(void) lrg_circuit_solve (self);
+	it = find_part (self, part);
+	if (it == NULL || it->is.kind != LRG_CIRCUIT_KIND_SOURCE)
+		return FALSE;
+	island = island_of (self, it);
+	if (island == NULL || !it->closed || !(it->g > 0.0))
+		return TRUE;
+	/* one ampere through all of it, the part included; then the part is taken off */
+	get_ends (it, ends);
+	memset (island->right, 0, sizeof (gdouble) * island->n);
+	if (ends[0] != 0)
+		island->right[NODE (self, ends[0])->place] = 1.0;
+	if (ends[1] != 0)
+		island->right[NODE (self, ends[1])->place] = -1.0;
+	_lrg_sparse_solve (island->sparse, island->right, island->out);
+	all = (ends[0] != 0 ? island->out[NODE (self, ends[0])->place] : 0.0) - (ends[1] != 0 ? island->out[NODE (self, ends[1])->place] : 0.0);
+	rest = 1.0 / all - it->g;
+	if (!isfinite (rest) || rest <= 1e-7 * it->g)
+		return TRUE;
+	*ohms = 1.0 / rest;
+	*volts = volts_across (self, it) + *ohms * it->amps;
+	return TRUE;
+}
+
+gboolean
 lrg_circuit_read (LrgCircuit        *self,
                   guint              part,
                   LrgCircuitReading *reading)

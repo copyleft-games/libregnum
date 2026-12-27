@@ -72,6 +72,8 @@ GQuark lrg_wiring_error_quark (void);
  * @LRG_WIRING_KIND_LOAD: takes its watts at any voltage
  * @LRG_WIRING_KIND_HEATER: a resistance that takes its watts at its volts
  * @LRG_WIRING_KIND_CABLE: up to three conductors of some length
+ * @LRG_WIRING_KIND_MOTOR: a winding that makes volts of its own by turning: a motor, or
+ *   a generator when these are more than its supply has
  *
  * What a part of an installation is.
  *
@@ -91,7 +93,8 @@ typedef enum
 	LRG_WIRING_KIND_LAMP,
 	LRG_WIRING_KIND_LOAD,
 	LRG_WIRING_KIND_HEATER,
-	LRG_WIRING_KIND_CABLE
+	LRG_WIRING_KIND_CABLE,
+	LRG_WIRING_KIND_MOTOR
 } LrgWiringKind;
 
 #define LRG_TYPE_WIRING_KIND (lrg_wiring_kind_get_type ())
@@ -109,9 +112,10 @@ typedef struct _LrgWiringReading LrgWiringReading;
  * @to: (nullable): the name of what it leads to: its outlet is joined to the inlet of
  *   that.  `name.out` is the other's outlet
  * @volts: of a source, a battery, what a lamp, load or heater is made for, the
- *   first winding of a transformer, what a rectifier takes for itself
- * @ohms: inside a source, a battery and a transformer; of the contacts of others
- * @hertz: of a source, 0 for direct current
+ *   first winding of a transformer, what a rectifier takes for itself, what
+ *   the turning of a motor makes
+ * @ohms: inside a source, a battery, a motor and a transformer; of the contacts of others
+ * @hertz: of a source and of what a motor feeds, 0 for direct current
  * @amps: what a fuse, breaker or residual-current device is made for
  * @curve: of a fuse and a breaker
  * @watts: of a lamp, load or heater; what a transformer takes for itself
@@ -378,7 +382,7 @@ gboolean lrg_wiring_set_closed (LrgWiring *self,
 /**
  * lrg_wiring_set_volts:
  * @self: an #LrgWiring
- * @id: a source
+ * @id: a source or a motor
  * @volts: with nothing connected
  *
  * Returns: %FALSE when that cannot be
@@ -389,6 +393,40 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_wiring_set_volts (LrgWiring *self,
                                guint      id,
                                gdouble    volts);
+
+/**
+ * lrg_wiring_set_ohms:
+ * @self: an #LrgWiring
+ * @id: a source or a motor
+ * @ohms: inside it; 1e12 lets as good as nothing through
+ *
+ * Returns: %FALSE when that cannot be
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_wiring_set_ohms (LrgWiring *self,
+                              guint      id,
+                              gdouble    ohms);
+
+/**
+ * lrg_wiring_get_supply:
+ * @self: an #LrgWiring
+ * @id: a motor or a source
+ * @volts: (out): between live and neutral there if it were not connected
+ * @ohms: (out): of all that is behind them, infinite when nothing is or it is switched off
+ *
+ * What a motor sees of the installation; see lrg_circuit_get_supply().
+ *
+ * Returns: %FALSE when there is no such part
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_wiring_get_supply (LrgWiring *self,
+                                guint      id,
+                                gdouble   *volts,
+                                gdouble   *ohms);
 
 /**
  * lrg_wiring_set_watts:

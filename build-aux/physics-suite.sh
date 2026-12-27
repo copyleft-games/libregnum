@@ -197,6 +197,7 @@ test-wiring /wiring/ampacity
 test-wiring /wiring/short-heat
 test-appliance /appliance/filament-light
 test-appliance /appliance/heat
+test-drive-train /drive-train/data-sheet
 test-bond /bond/vapour
 test-bond /bond/drying
 test-bond /bond/torricelli

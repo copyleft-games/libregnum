@@ -95,6 +95,9 @@
 #include "../substance/lrg-surface-drops-component.h"
 #include "../bond/lrg-bond-component.h"
 #include "../electric/lrg-appliance-component.h"
+#include "../machine/lrg-machine-component.h"
+#include "../machine/lrg-machine-parts.h"
+#include "../machine/lrg-motor-component.h"
 #include "../electric/lrg-electric-component.h"
 #include "../depth/lrg-hull-component.h"
 #include "../depth/lrg-hull-mount-component.h"
@@ -646,6 +649,12 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "circuit3d",                 lrg_circuit_component_get_type },
     { "wire3d",                    lrg_wire_component_get_type },
     { "appliance3d",               lrg_appliance_component_get_type },
+    { "machine3d",                 lrg_machine_component_get_type },
+    { "shaft3d",                   lrg_shaft_component_get_type },
+    { "gearbox3d",                 lrg_gearbox_component_get_type },
+    { "winch3d",                   lrg_winch_component_get_type },
+    { "motor3d",                   lrg_motor_component_get_type },
+    { "generator3d",               lrg_generator_component_get_type },
     { "sea-column3d",              lrg_sea_column_component_get_type },
     { "ageing3d",                  lrg_ageing_component_get_type },
     { "fire3d",                    lrg_fire_component_get_type },

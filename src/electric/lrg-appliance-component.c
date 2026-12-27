@@ -9,6 +9,7 @@
 #include <string.h>
 #include "lrg-appliance-component.h"
 #include "lrg-electric-part-private.h"
+#include "lrg-powered-private.h"
 #include "../world3d/lrg-entity3d.h"
 
 struct _LrgApplianceComponent
@@ -47,32 +48,10 @@ lrg_appliance_kind_get_type (void)
 	return (GType) type;
 }
 
-/* Tells everything on the entity that wants to know; who has left it runs by itself. */
 static void
 give (LrgApplianceComponent *self)
 {
-	LrgEntity3D         *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	g_autoptr(GPtrArray) before = g_steal_pointer (&self->takers);
-	LrgPower             left = self->power;
-	g_autoptr(GPtrArray) now = g_ptr_array_new_with_free_func (g_object_unref);
-	guint                i;
-
-	self->takers = g_ptr_array_ref (now);
-	if (entity != NULL && self->fed)
-	{
-		g_autoptr(GPtrArray) all = lrg_entity3d_get_components (entity);
-
-		for (i = 0; i < all->len; i++)
-			if (LRG_IS_POWERED (g_ptr_array_index (all, i)))
-				g_ptr_array_add (now, g_object_ref (g_ptr_array_index (all, i)));
-	}
-	for (i = 0; before != NULL && i < before->len; i++)
-		if (!g_ptr_array_find (now, g_ptr_array_index (before, i), NULL))
-			(void) lrg_powered_set_power (g_ptr_array_index (before, i), NULL);
-	/* a joule warms one thing only.  One of them may have taken this away: then all
-	 * have been told that it is over */
-	for (i = 0; i < now->len && self->takers == now; i++)
-		left.watts -= lrg_powered_set_power (g_ptr_array_index (now, i), &left);
+	_lrg_powered_give (lrg_component_get_entity (LRG_COMPONENT (self)), self->fed ? &self->power : NULL, &self->takers);
 }
 
 void

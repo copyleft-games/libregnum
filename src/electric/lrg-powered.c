@@ -7,7 +7,7 @@
 
 #include <math.h>
 #include <string.h>
-#include "lrg-powered.h"
+#include "lrg-powered-private.h"
 #include "lrg-circuit-private.h"
 #include "../core/lrg-detmath-private.h"
 
@@ -84,4 +84,36 @@ lrg_powered_set_power (LrgPowered     *self,
 		return 0.0;
 	heat = iface->set_power (self, power);
 	return power != NULL && heat > 0.0 ? MIN (heat, power->watts) : 0.0;
+}
+
+void
+_lrg_powered_give (LrgEntity3D     *entity,
+                   const LrgPower  *power,
+                   GPtrArray      **takers)
+{
+	g_autoptr(GPtrArray) before = g_steal_pointer (takers);
+	g_autoptr(GPtrArray) now = g_ptr_array_new_with_free_func (g_object_unref);
+	guint                i;
+
+	*takers = g_ptr_array_ref (now);
+	if (entity != NULL && power != NULL)
+	{
+		g_autoptr(GPtrArray) all = lrg_entity3d_get_components (entity);
+
+		for (i = 0; i < all->len; i++)
+			if (LRG_IS_POWERED (g_ptr_array_index (all, i)))
+				g_ptr_array_add (now, g_object_ref (g_ptr_array_index (all, i)));
+	}
+	for (i = 0; before != NULL && i < before->len; i++)
+		if (!g_ptr_array_find (now, g_ptr_array_index (before, i), NULL))
+			(void) lrg_powered_set_power (g_ptr_array_index (before, i), NULL);
+	if (now->len > 0)
+	{
+		LrgPower left = *power;
+
+		/* a joule warms one thing only.  One of them may have taken the giver away:
+		 * then all have been told that it is over */
+		for (i = 0; i < now->len && *takers == now; i++)
+			left.watts -= lrg_powered_set_power (g_ptr_array_index (now, i), &left);
+	}
 }

@@ -313,6 +313,83 @@ test_names (void)
 	g_assert_cmpuint (ids[0], ==, lamp);
 }
 
+/* A motor is volts of its own behind its winding: it takes what the two leave, and
+ * gives when its own are more. */
+static void
+test_motor (void)
+{
+	g_autoptr(LrgWiring) w = lrg_wiring_new ();
+	g_autoptr(LrgWiring) other = lrg_wiring_new ();
+	g_autoptr(GError)    error = NULL;
+	g_autofree gchar    *text = NULL;
+	LrgWiringPart        part = usual (LRG_WIRING_KIND_SOURCE);
+	guint                motor;
+	gdouble              volts;
+	gdouble              ohms;
+
+	part.volts = 100.0;
+	part.ohms = 1.0;
+	(void) put (w, "grid", NULL, part);
+	(void) put (w, "switch", "grid", usual (LRG_WIRING_KIND_SWITCH));
+	part = usual (LRG_WIRING_KIND_HEATER);
+	part.volts = 100.0;
+	part.watts = 1000.0;
+	(void) put (w, "heater", "switch", part);
+	part = usual (LRG_WIRING_KIND_MOTOR);
+	part.ohms = 4.0;
+	motor = put (w, "motor", "switch", part);
+	/* 100 V behind 1 ohm, the switch's 2 mohm and some of contacts; 10 ohms beside it */
+	g_assert_true (lrg_wiring_get_supply (w, motor, &volts, &ohms));
+	g_assert_cmpfloat_with_epsilon (volts, 100.0 * 10.0 / 11.002, 0.05);
+	g_assert_cmpfloat_with_epsilon (ohms, 1.002 * 10.0 / 11.002, 0.005);
+	/* held, at 50 V, and driven on by what turns it */
+	lrg_wiring_step (w, 0.01);
+	g_assert_cmpfloat_with_epsilon (look (w, "motor").amps, volts / (ohms + 4.0), 1e-4);
+	g_assert_cmpfloat (look (w, "motor").watts, >, 0.0);
+	g_assert_true (lrg_wiring_set_volts (w, motor, 50.0));
+	lrg_wiring_step (w, 0.01);
+	g_assert_cmpfloat_with_epsilon (look (w, "motor").amps, (volts - 50.0) / (ohms + 4.0), 1e-4);
+	g_assert_true (lrg_wiring_set_volts (w, motor, 150.0));
+	lrg_wiring_step (w, 0.01);
+	g_assert_cmpfloat (look (w, "motor").watts, <, 0.0);
+	/* what it sees does not go by what it makes */
+	{
+		gdouble now;
+
+		g_assert_true (lrg_wiring_get_supply (w, motor, &now, &ohms));
+		g_assert_cmpfloat_with_epsilon (now, volts, 1e-6);
+	}
+	g_assert_true (lrg_wiring_set_ohms (w, motor, 1e12));
+	lrg_wiring_step (w, 0.01);
+	g_assert_cmpfloat (fabs (look (w, "motor").amps), <, 1e-6);
+	g_assert_false (lrg_wiring_set_ohms (w, motor, -1.0));
+	g_assert_false (lrg_wiring_set_ohms (w, motor, NAN));
+	g_assert_false (lrg_wiring_set_ohms (w, lrg_wiring_find (w, "heater"), 5.0));
+	g_assert_false (lrg_wiring_set_ohms (w, 999, 5.0));
+	/* switched off there is the heater and nothing before it */
+	g_assert_true (lrg_wiring_set_closed (w, lrg_wiring_find (w, "switch"), FALSE));
+	g_assert_true (lrg_wiring_get_supply (w, motor, &volts, &ohms));
+	g_assert_cmpfloat (fabs (volts), <, 1e-6);
+	g_assert_cmpfloat_with_epsilon (ohms, 10.0, 1e-3);
+	g_assert_true (lrg_wiring_set_closed (w, lrg_wiring_find (w, "heater"), FALSE));
+	g_assert_true (lrg_wiring_get_supply (w, motor, &volts, &ohms));
+	g_assert_true (isinf (ohms));
+	g_assert_false (lrg_wiring_get_supply (w, 999, &volts, &ohms));
+	/* as text, and what it makes is saved */
+	g_assert_true (lrg_wiring_load_data (other, "type: circuit\nparts:\n  motor: {kind: motor, ohms: 2}\n", NULL, NULL, &error));
+	g_assert_no_error (error);
+	text = lrg_wiring_save (w);
+	g_assert_true (lrg_wiring_load (other, text, NULL, &error));
+	g_assert_no_error (error);
+	{
+		LrgWiringPart now;
+
+		g_assert_true (lrg_wiring_get (other, lrg_wiring_find (other, "motor"), &now));
+		g_assert_true (now.kind == LRG_WIRING_KIND_MOTOR);
+		g_assert_cmpfloat (now.volts, ==, 150.0);
+	}
+}
+
 static void
 test_setters (void)
 {
@@ -920,6 +997,7 @@ main (int   argc,
 	g_test_add_func ("/wiring/casing", test_casing);
 	g_test_add_func ("/wiring/charger", test_charger);
 	g_test_add_func ("/wiring/names", test_names);
+	g_test_add_func ("/wiring/motor", test_motor);
 	g_test_add_func ("/wiring/setters", test_setters);
 	g_test_add_func ("/wiring/errors", test_errors);
 	g_test_add_func ("/wiring/full", test_full);

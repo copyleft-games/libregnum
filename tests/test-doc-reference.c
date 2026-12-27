@@ -40,6 +40,12 @@ static const ComponentPage component_pages[] =
 	{ "circuit3d", "modules/electric/components.org" },
 	{ "wire3d", "modules/electric/components.org" },
 	{ "appliance3d", "modules/electric/appliances.org" },
+	{ "machine3d", "modules/machine/drive-train.org" },
+	{ "shaft3d", "modules/machine/drive-train.org" },
+	{ "gearbox3d", "modules/machine/drive-train.org" },
+	{ "winch3d", "modules/machine/drive-train.org" },
+	{ "motor3d", "modules/machine/motors.org" },
+	{ "generator3d", "modules/machine/motors.org" },
 	{ "air-sound3d", "modules/air/sound.org" }
 };
 

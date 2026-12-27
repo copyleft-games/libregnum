@@ -104,6 +104,7 @@ lrg_wiring_kind_get_type (void)
 			{ LRG_WIRING_KIND_LOAD, "LRG_WIRING_KIND_LOAD", "load" },
 			{ LRG_WIRING_KIND_HEATER, "LRG_WIRING_KIND_HEATER", "heater" },
 			{ LRG_WIRING_KIND_CABLE, "LRG_WIRING_KIND_CABLE", "cable" },
+			{ LRG_WIRING_KIND_MOTOR, "LRG_WIRING_KIND_MOTOR", "motor" },
 			{ 0, NULL, NULL }
 		};
 
@@ -121,7 +122,7 @@ static guint
 count_ports (LrgWiringKind kind)
 {
 	return kind == LRG_WIRING_KIND_JUNCTION || kind == LRG_WIRING_KIND_SOURCE || kind == LRG_WIRING_KIND_BATTERY || kind == LRG_WIRING_KIND_LAMP ||
-	       kind == LRG_WIRING_KIND_LOAD || kind == LRG_WIRING_KIND_HEATER ? 1 : 2;
+	       kind == LRG_WIRING_KIND_LOAD || kind == LRG_WIRING_KIND_HEATER || kind == LRG_WIRING_KIND_MOTOR ? 1 : 2;
 }
 
 void
@@ -132,9 +133,9 @@ lrg_wiring_part_init (LrgWiringPart *part,
 
 	memset (part, 0, sizeof *part);
 	part->kind = kind;
-	part->volts = kind == LRG_WIRING_KIND_BATTERY ? 12.0 : kind == LRG_WIRING_KIND_RECTIFIER ? 1.4 : 230.0;
-	part->ohms = kind == LRG_WIRING_KIND_SOURCE ? 0.25 : kind == LRG_WIRING_KIND_BATTERY ? 0.02 : kind == LRG_WIRING_KIND_TRANSFORMER ? 0.1 : 0.002;
-	part->hertz = 50.0;
+	part->volts = kind == LRG_WIRING_KIND_MOTOR ? 0.0 : kind == LRG_WIRING_KIND_BATTERY ? 12.0 : kind == LRG_WIRING_KIND_RECTIFIER ? 1.4 : 230.0;
+	part->ohms = kind == LRG_WIRING_KIND_SOURCE ? 0.25 : kind == LRG_WIRING_KIND_BATTERY ? 0.02 : kind == LRG_WIRING_KIND_TRANSFORMER ? 0.1 : kind == LRG_WIRING_KIND_MOTOR ? 1.0 : 0.002;
+	part->hertz = kind == LRG_WIRING_KIND_MOTOR ? 0.0 : 50.0;
 	part->amps = kind == LRG_WIRING_KIND_RESIDUAL ? 0.03 : 16.0;
 	part->curve = kind == LRG_WIRING_KIND_BREAKER ? LRG_CIRCUIT_CURVE_B : LRG_CIRCUIT_CURVE_GG;
 	part->watts = kind == LRG_WIRING_KIND_LAMP ? 60.0 : kind == LRG_WIRING_KIND_HEATER ? 1000.0 : kind == LRG_WIRING_KIND_TRANSFORMER ? 2.0 : 100.0;
@@ -170,9 +171,9 @@ typedef struct
 static const Field fields[] = {
 	{ "from", AT (from), TEXT, ALL },
 	{ "to", AT (to), TEXT, ALL },
-	{ "volts", AT (volts), DOUBLE, K (SOURCE) | K (BATTERY) | K (TRANSFORMER) | K (RECTIFIER) | K (LAMP) | K (LOAD) | K (HEATER) },
+	{ "volts", AT (volts), DOUBLE, K (SOURCE) | K (MOTOR) | K (BATTERY) | K (TRANSFORMER) | K (RECTIFIER) | K (LAMP) | K (LOAD) | K (HEATER) },
 	{ "ohms", AT (ohms), DOUBLE, ALL & ~(K (JUNCTION) | K (LAMP) | K (LOAD) | K (HEATER) | K (CABLE)) },
-	{ "hertz", AT (hertz), DOUBLE, K (SOURCE) },
+	{ "hertz", AT (hertz), DOUBLE, K (SOURCE) | K (MOTOR) },
 	{ "amps", AT (amps), DOUBLE, K (FUSE) | K (BREAKER) | K (RESIDUAL) },
 	{ "curve", AT (curve), CURVE, K (FUSE) | K (BREAKER) },
 	{ "watts", AT (watts), DOUBLE, K (TRANSFORMER) | K (LAMP) | K (LOAD) | K (HEATER) },
@@ -501,6 +502,7 @@ make (LrgWiring  *self,
 	switch (is->kind)
 	{
 	case LRG_WIRING_KIND_SOURCE:
+	case LRG_WIRING_KIND_MOTOR:
 		part.kind = LRG_CIRCUIT_KIND_SOURCE;
 		break;
 	case LRG_WIRING_KIND_BATTERY:
@@ -582,7 +584,7 @@ check (const LrgWiringPart  *part,
 	if ((part->from != NULL && !g_utf8_validate (part->from, -1, NULL)) || (part->to != NULL && !g_utf8_validate (part->to, -1, NULL)) ||
 	    (part->conductor != NULL && !g_utf8_validate (part->conductor, -1, NULL)) || (part->insulation != NULL && !g_utf8_validate (part->insulation, -1, NULL)))
 		fault = "a name in it is no UTF-8";
-	else if ((guint) part->kind > LRG_WIRING_KIND_CABLE)
+	else if ((guint) part->kind > LRG_WIRING_KIND_MOTOR)
 		fault = "there is no such kind of part";
 	else if (part->kind == LRG_WIRING_KIND_CABLE && !is_from (part->length, 1e-3, 1e7))
 		fault = "a cable has from 1 mm to 10000 km";
@@ -858,9 +860,47 @@ lrg_wiring_set_volts (LrgWiring *self,
 	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
 
 	item = find_item (self, id);
-	if (item == NULL || item->is.kind != LRG_WIRING_KIND_SOURCE || !lrg_circuit_set_volts (self->circuit, item->main, volts))
+	if (item == NULL || (item->is.kind != LRG_WIRING_KIND_SOURCE && item->is.kind != LRG_WIRING_KIND_MOTOR) ||
+	    !lrg_circuit_set_volts (self->circuit, item->main, volts))
 		return FALSE;
 	item->is.volts = volts;
+	return TRUE;
+}
+
+gboolean
+lrg_wiring_get_supply (LrgWiring *self,
+                       guint      id,
+                       gdouble   *volts,
+                       gdouble   *ohms)
+{
+	const Item *item;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+	g_return_val_if_fail (volts != NULL && ohms != NULL, FALSE);
+
+	*volts = 0.0;
+	*ohms = INFINITY;
+	item = find_item (self, id);
+	if (item == NULL || (item->is.kind != LRG_WIRING_KIND_SOURCE && item->is.kind != LRG_WIRING_KIND_MOTOR))
+		return FALSE;
+	join_all (self);
+	return lrg_circuit_get_supply (self->circuit, item->main, volts, ohms);
+}
+
+gboolean
+lrg_wiring_set_ohms (LrgWiring *self,
+                     guint      id,
+                     gdouble    ohms)
+{
+	Item *item;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+
+	item = find_item (self, id);
+	if (item == NULL || (item->is.kind != LRG_WIRING_KIND_SOURCE && item->is.kind != LRG_WIRING_KIND_MOTOR) || !is_from (ohms, 0.0, 1e12) ||
+	    !lrg_circuit_set_ohms (self->circuit, item->main, ohms))
+		return FALSE;
+	item->is.ohms = ohms;
 	return TRUE;
 }
 
@@ -1436,7 +1476,7 @@ lrg_wiring_save (LrgWiring *self)
 		look_at (self, item, &now);
 		g_variant_builder_add (&builder, "{s(usssbbdddddd)}", item->name, (guint32) item->is.kind, item->is.from != NULL ? item->is.from : "",
 		                       item->is.to != NULL ? item->is.to : "", "", now.closed, now.broken, now.worn, now.level, now.kelvin, item->kelvin[0],
-		                       item->kelvin[1], item->is.kind == LRG_WIRING_KIND_SOURCE ? item->is.volts : item->is.watts);
+		                       item->kelvin[1], item->is.kind == LRG_WIRING_KIND_SOURCE || item->is.kind == LRG_WIRING_KIND_MOTOR ? item->is.volts : item->is.watts);
 	}
 	all = g_variant_ref_sink (g_variant_builder_end (&builder));
 	return g_variant_print (all, TRUE);
@@ -1460,7 +1500,7 @@ typedef struct
 static gboolean
 is_saved_sane (const Saved *s)
 {
-	return s->kind <= LRG_WIRING_KIND_CABLE && is_from (s->worn, 0.0, 1.0) && is_from (s->level, 0.0, 1.0) && is_from (s->kelvin, 0.0, 1e4) &&
+	return s->kind <= LRG_WIRING_KIND_MOTOR && is_from (s->worn, 0.0, 1.0) && is_from (s->level, 0.0, 1.0) && is_from (s->kelvin, 0.0, 1e4) &&
 	       is_from (s->cable[0], 1.0, 1e4) && is_from (s->cable[1], 1.0, 1e4) && is_from (s->given, -1e12, 1e12) && !(s->closed && s->broken);
 }
 
@@ -1514,7 +1554,7 @@ lrg_wiring_load (LrgWiring     *self,
 			continue;
 		}
 		(void) lrg_wiring_join (self, id, *s.from != '\0' ? s.from : NULL, *s.to != '\0' ? s.to : NULL);
-		if (item->is.kind == LRG_WIRING_KIND_SOURCE)
+		if (item->is.kind == LRG_WIRING_KIND_SOURCE || item->is.kind == LRG_WIRING_KIND_MOTOR)
 			(void) lrg_wiring_set_volts (self, id, s.given);
 		else
 			(void) lrg_wiring_set_watts (self, id, s.given);

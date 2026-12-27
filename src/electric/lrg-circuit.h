@@ -524,6 +524,27 @@ void lrg_circuit_step (LrgCircuit *self,
  * ========================================================================== */
 
 /**
+ * lrg_circuit_get_supply:
+ * @self: an #LrgCircuit
+ * @part: a source
+ * @volts: (out): what there would be between its ends if it were not there
+ * @ohms: (out): inside all that is behind these; infinite when it is open, or when
+ *   that is more than ten million times its own
+ *
+ * What a source sees of the rest of the circuit, as if that were one source. With
+ * batteries, lamps and loads there it holds for small changes.
+ *
+ * Returns: %FALSE when there is no such source
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_circuit_get_supply (LrgCircuit *self,
+                                 guint       part,
+                                 gdouble    *volts,
+                                 gdouble    *ohms);
+
+/**
  * lrg_circuit_get_volts:
  * @self: an #LrgCircuit
  * @node: a node

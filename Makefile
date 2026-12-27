@@ -690,6 +690,10 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-ageing-map.h \
 	src/electric/lrg-circuit.h \
 	src/machine/lrg-drive-train.h \
+	src/machine/lrg-motor-sound.h \
+	src/machine/lrg-machine-component.h \
+	src/machine/lrg-machine-parts.h \
+	src/machine/lrg-motor-component.h \
 	src/electric/lrg-wiring.h \
 	src/electric/lrg-electric-part.h \
 	src/electric/lrg-powered.h \
@@ -1937,6 +1941,10 @@ SOURCES := \
 	src/substance/lrg-ageing-map.c \
 	src/electric/lrg-sparse.c \
 	src/machine/lrg-drive-train.c \
+	src/machine/lrg-motor-sound.c \
+	src/machine/lrg-machine-component.c \
+	src/machine/lrg-machine-parts.c \
+	src/machine/lrg-motor-component.c \
 	src/electric/lrg-circuit-laws.c \
 	src/electric/lrg-circuit.c \
 	src/electric/lrg-wiring.c \

@@ -390,6 +390,77 @@ test_pace (void)
 	g_test_message ("at rest: %.2f us a step", (gdouble) (g_get_monotonic_time () - began) / 2000.0);
 }
 
+/* What a source is told of the rest: what comes of it when its volts change, and what
+ * there is when it is taken out. */
+static void
+test_supply (void)
+{
+	const guint32    seed = (guint32) g_test_rand_int ();
+	g_autoptr(GRand) rand = g_rand_new_with_seed (seed);
+	guint            round;
+	guint            asked = 0;
+
+	g_test_message ("seed %u", seed);
+	for (round = 0; round < 1000; round++)
+	{
+		Net                   net;
+		guint                 nodes[41];
+		guint                 ids[160];
+		g_autoptr(LrgCircuit) c = NULL;
+		guint                 i;
+
+		make_net (&net, rand);
+		c = build (&net, NULL, nodes, ids);
+		for (i = 0; i < net.n_parts; i++)
+		{
+			const LrgCircuitPart *p = &net.parts[i];
+			LrgCircuitReading     now;
+			gdouble               volts = 1.0;
+			gdouble               ohms = 1.0;
+			gdouble               again;
+			gdouble               most;
+
+			if (p->kind != LRG_CIRCUIT_KIND_SOURCE)
+			{
+				g_assert_false (lrg_circuit_get_supply (c, ids[i], &volts, &ohms));
+				continue;
+			}
+			asked++;
+			g_assert_true (lrg_circuit_get_supply (c, ids[i], &volts, &ohms));
+			g_assert_cmpfloat (ohms, >, 0.0);
+			most = 1000.0 + fabs (volts);
+			if (isfinite (ohms))
+			{
+				const gdouble all = ohms + MAX (p->ohms, LRG_CIRCUIT_LEAST_OHMS);
+
+				g_assert_true (lrg_circuit_set_volts (c, ids[i], p->volts + 100.0));
+				g_assert_true (lrg_circuit_read (c, ids[i], &now));
+				if (fabs (now.amps * all - (volts - p->volts - 100.0)) > 1e-6 * most)
+					g_error ("seed %u round %u part %u: %g A and not %g", seed, round, i, now.amps, (volts - p->volts - 100.0) / all);
+				/* the rest is as it was to it */
+				g_assert_true (lrg_circuit_get_supply (c, ids[i], &volts, &again));
+				g_assert_cmpfloat_with_epsilon (again, ohms, 1e-6 * ohms);
+				g_assert_true (lrg_circuit_set_volts (c, ids[i], p->volts));
+			}
+			else
+			{
+				g_assert_true (lrg_circuit_read (c, ids[i], &now));
+				g_assert_cmpfloat (fabs (now.amps) * p->ohms, <=, 1e-6 * most);
+			}
+			if (is_plain (&net) && isfinite (ohms) && ohms < 1e7)
+			{
+				g_assert_true (lrg_circuit_set_closed (c, ids[i], FALSE));
+				if (fabs (lrg_circuit_get_volts (c, nodes[p->a], nodes[p->b]) - volts) > 1e-5 * most)
+					g_error ("seed %u round %u part %u: %g V are left and not %g", seed, round, i, lrg_circuit_get_volts (c, nodes[p->a], nodes[p->b]), volts);
+				g_assert_true (lrg_circuit_get_supply (c, ids[i], &volts, &again));
+				g_assert_true (isinf (again));
+				g_assert_true (lrg_circuit_set_closed (c, ids[i], TRUE));
+			}
+		}
+	}
+	g_assert_cmpuint (asked, >, 1000);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -399,5 +470,6 @@ main (int   argc,
 	g_test_add_func ("/circuit-random/switching", test_switching);
 	g_test_add_func ("/circuit-random/scales", test_scales);
 	g_test_add_func ("/circuit-random/pace", test_pace);
+	g_test_add_func ("/circuit-random/supply", test_supply);
 	return g_test_run ();
 }

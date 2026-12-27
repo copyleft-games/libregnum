@@ -24,7 +24,7 @@
 #include "../electric/lrg-circuit-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
-#include "lrg-drive-train.h"
+#include "lrg-machine-private.h"
 
 #define STATE_VERSION 1
 #define ROUNDS        60
@@ -948,6 +948,11 @@ lrg_drive_train_step (LrgDriveTrain *self,
 		good = settle (self, seconds, size);
 	}
 
+	/* what is left of something that was stopped is no speed, and slow to reckon with */
+	for (i = 0; i < self->n_shafts; i++)
+		if (fabs (THING (self, self->shafts[i])->next) < 1e-30)
+			THING (self, self->shafts[i])->next = 0.0;
+
 	/* what each has done, and with it the books */
 	for (i = 0; i < self->n_shafts; i++)
 	{
@@ -1050,6 +1055,21 @@ lrg_drive_train_get_ledger (LrgDriveTrain  *self,
 	g_return_if_fail (out != NULL);
 
 	*out = self->ledger;
+}
+
+gboolean
+_lrg_drive_train_put (LrgDriveTrain *self,
+                      guint          shaft,
+                      gdouble        speed,
+                      gdouble        turned)
+{
+	Thing *thing = find (self, shaft, SHAFT);
+
+	if (thing == NULL || !is_from (speed, -1e6, 1e6) || !isfinite (turned))
+		return FALSE;
+	thing->shaft.speed = thing->now.speed = speed;
+	thing->turned = thing->now.turned = turned;
+	return TRUE;
 }
 
 /* ==========================================================================
