@@ -618,6 +618,25 @@ Sound, wind, gas, smoke and liquids of a level ([[file:air.org][Air]]; parameter
 | =air show [PAGE] [overlay=["rooms"]]= | =air.show= |
 | =air slice [QUANTITY] [axis=y] [at=1.2]= | =air.slice= |
 
+**** Power
+:PROPERTIES:
+:CUSTOM_ID: verbs-power
+:END:
+Electricity and machines of a level ([[file:power.org][Power]]; parameters in the [[file:ipc-protocol.org::#ipc-power][IPC protocol]]). Since 0.42.
+
+| Command | Method |
+|---------+--------|
+| =power info [SECONDS]= | =power.info= |
+| =power items= | =power.items= |
+| =power create KIND [location=[x,y,z]]= | =power.create= |
+| =power connect FROM TO [area=2.5] [cores=3] [via=[[x,y,z]]]= | =power.connect= |
+| =power cable AMPS LENGTH [volts=230] [loss=0.05]= | =power.cable= |
+| =power presets [TYPE]= | =power.presets= |
+| =power preset NAME --node N= | =air.preset= |
+| =power read NODE= | =power.read= |
+| =power switch NODE on\vert{}off= | =power.switch= |
+| =power show [PAGE] [overlay=amps] [draw_cable=on]= | =power.show= |
+
 **** Substance
 :PROPERTIES:
 :CUSTOM_ID: verbs-substance

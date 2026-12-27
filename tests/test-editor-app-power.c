@@ -568,6 +568,22 @@ test_draw_cable (EditorAppFixture *f,
 	efx_ipc_ok (f, "{'id':6,'method':'node.delete','params':{'node':'Main'}}");
 	click_at (f, 3.0f, 0.5f, 2.0f);
 	g_assert_null (lrg_editor_find_node (f->editor, "Cable"));
+
+	/* what a viewport of one's own asks: without the tool nothing is for the panel, and
+	 * with it only the left button */
+	{
+		const LrgEditorView *view = &lrg_editor_view_state_get_camera (lrg_editor_app_get_view_state (f->app), 0)->view;
+
+		lrg_editor_power_panel_set_drawing (panel, TRUE);
+		g_assert_false (lrg_editor_power_panel_handle_motion (panel, view, 10.0f, 10.0f));
+		g_assert_false (lrg_editor_power_panel_handle_press (panel, view, GRL_MOUSE_BUTTON_RIGHT, 10.0f, 10.0f));
+		g_assert_true (lrg_editor_power_panel_handle_press (panel, view, GRL_MOUSE_BUTTON_LEFT, 10.0f, 10.0f));
+		g_assert_false (lrg_editor_power_panel_handle_key (panel, GRL_KEY_A));
+		g_assert_true (lrg_editor_power_panel_handle_key (panel, GRL_KEY_ESCAPE));
+		g_assert_false (lrg_editor_power_panel_get_drawing (panel));
+		g_assert_false (lrg_editor_power_panel_handle_press (panel, view, GRL_MOUSE_BUTTON_LEFT, 10.0f, 10.0f));
+		g_assert_false (lrg_editor_power_panel_handle_key (panel, GRL_KEY_ESCAPE));
+	}
 	lrg_editor_power_panel_set_drawing (panel, FALSE);
 	efx_frames (f, 2);
 }
