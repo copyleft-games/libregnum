@@ -62,6 +62,7 @@ CASES=(
 	'village-day|--self-test|'
 	'hrtf-fitting|--self-test|'
 	'netcode-demo||'
+	'relay-demo|--self-test|'
 	'lag-compensation-demo||'
 	'liquids|--license|'
 	'liquid-mix|--license|'
