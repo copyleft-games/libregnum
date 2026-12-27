@@ -646,12 +646,13 @@ test_short_heat (void)
 	/* bare, it glows and finds an end */
 	part.insulation = "";
 	{
-		g_autoptr(LrgWiring) w = make_loop (&part, 120.0, 293.15);
+		g_autoptr(LrgWiring) w = make_loop (&part, 70.0, 293.15);
 
 		for (k = 0; k < 3600; k++)
 			lrg_wiring_step (w, 1.0);
-		g_assert_cmpfloat (look (w, "cable").kelvin, >, 800.0);
-		g_assert_cmpfloat (look (w, "cable").kelvin, <, 6000.0);
+		g_assert_cmpfloat (look (w, "cable").kelvin, >, 600.0);
+		g_assert_cmpfloat (look (w, "cable").kelvin, <, 1357.0);
+		g_assert_false (look (w, "cable").broken);
 	}
 }
 

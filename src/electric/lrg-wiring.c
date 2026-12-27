@@ -23,7 +23,21 @@
 #define ROOM          293.15
 #define STALE         0.004       /* share by which a cable's ohms change until the circuit is told */
 #define SIGMA         5.670374e-8
+#define OXIDE         0.7         /* emissivity of oxidised copper: 0.65 to 0.78 by the tables */
 #define STATE_VERSION 1u
+
+/* What goes wrong.  A year has 8766 hours. */
+#define LIFE          (20.0 * 8766.0 * 3600.0) /* s that insulation lasts at its working temperature, */
+#define LIFE_HALVES   8.0         /* and K by which it lasts half as long: commentary on IEC 943 */
+#define SHORT_LIFE    500.0       /* s at the most that is allowed in a short: a guess, by which the */
+#define SHORT_HALVES  3.0         /* 5 s of the standard cost a hundredth; and K for half of that */
+#define FAULT         0.1         /* ohm of the arc between two bare conductors: a guess */
+#define BURNS_FOR     60.0        /* s until insulation that burns is gone: a guess */
+#define ARC_VOLTS     20.0        /* across contacts that part, for */
+#define ARC_SECONDS   0.01        /* a half wave of the mains */
+#define ARC_LEAST     10.0        /* V below which nothing jumps */
+#define MOST_KELVIN   6000.0
+#define CLOSEST       1e-3        /* share of a cable nearest to its end at which it can break */
 #define MAX_PARTS     65535u
 
 enum { LIVE, NEUTRAL, EARTH, N_CORES };
@@ -50,7 +64,31 @@ typedef struct
 	gdouble       through;            /* W/(m K) from them into the insulation */
 	gdouble       off;                /* and to what is around */
 	gdouble       shines;             /* W/(m K^4) */
+	gdouble       lasts[2];           /* K at which its insulation can work, and in a short */
+	gdouble       melts;              /* K of its metal */
+	gdouble       lights;             /* K of its insulation, 0: it does not burn */
+	gdouble       fuel;               /* J/m */
+	/* what has happened to it */
+	guint         harm;               /* LrgWiringHarm */
+	gdouble       where;              /* share of its length from its inlet */
+	gdouble       worn;               /* 0 to 1 of its insulation */
+	gdouble       burnt;
+	gdouble       start;              /* K when it was new, from where its heat is counted */
+	gdouble       spark;              /* J that have jumped since the last step */
+	gdouble       fault_watts;
+	gdouble       burn_watts;
+	guint         end[N_PORTS][N_CORES];  /* nodes at the broken place: towards inlet and outlet */
+	guint         far[N_CORES];       /* the conductors behind it; core[] is before it */
+	guint         across[N_CORES];    /* where it is not parted */
+	guint         fault[2];           /* live to neutral, live to earth */
 } Item;
+
+typedef struct
+{
+	guint   id;
+	guint   harm;                     /* 0: a spark */
+	gdouble joules;
+} Event;
 
 struct _LrgWiring
 {
@@ -62,11 +100,15 @@ struct _LrgWiring
 	guint       lowest;
 	gboolean    loose;                /* ends may find what they are to be joined with */
 	gdouble     ambient;
+	LrgWiringHeat heat;               /* held is not kept, but reckoned */
+	GArray     *events;               /* Event, only within a step */
 };
 
 enum
 {
 	SIGNAL_OPENED,
+	SIGNAL_HARMED,
+	SIGNAL_SPARK,
 	N_SIGNALS
 };
 
@@ -118,6 +160,25 @@ lrg_wiring_kind_get_type (void)
  * ========================================================================== */
 
 /* What feeds nothing has one side only. */
+GType
+lrg_wiring_harm_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GFlagsValue values[] = {
+			{ LRG_WIRING_HARM_CUT, "LRG_WIRING_HARM_CUT", "cut" },
+			{ LRG_WIRING_HARM_SHORT, "LRG_WIRING_HARM_SHORT", "short" },
+			{ LRG_WIRING_HARM_BURNT, "LRG_WIRING_HARM_BURNT", "burnt" },
+			{ 0, NULL, NULL },
+		};
+
+		g_once_init_leave (&type, g_flags_register_static (g_intern_static_string ("LrgWiringHarm"), values));
+	}
+	return type;
+}
+
 static guint
 count_ports (LrgWiringKind kind)
 {
@@ -263,6 +324,23 @@ know_cable (Item    *item,
 		/* 0.7 mm round 1.5 mm2, 1 round 16, 1.4 round 50: near to IEC 60227 */
 		thick = 0.6 + 0.11 * sqrt (is->area);
 	}
+	item->melts = usual (lrg_substance_get (metal, lrg_substance_property_find ("melting-point")), 1300.0);
+	item->lights = 0.0;
+	item->fuel = 0.0;
+	if (around != NULL)
+	{
+		/* what is not made for wires: a little less than where it softens or burns */
+		const gdouble soft = usual (lrg_substance_get (around, lrg_substance_property_find ("softening-point")), 433.15);
+		const gdouble fire = lrg_substance_get (around, lrg_substance_property_find ("ignition-point"));
+
+		item->lasts[1] = usual (lrg_substance_get (around, lrg_substance_property_find ("short-circuit-temperature")), MIN (soft, usual (fire, soft)));
+		item->lasts[0] = usual (lrg_substance_get (around, lrg_substance_property_find ("working-temperature")), item->lasts[1] - 60.0);
+		item->lights = usual (fire, 0.0);
+		item->fuel = is->cores * G_PI * (across + thick) * thick * 1e-6 *
+		             usual (lrg_substance_get (around, lrg_substance_property_find ("density")), 1400.0) *
+		             usual (lrg_substance_get (around, lrg_substance_property_find ("burning-heat")), 0.0) *
+		             (1.0 - CLAMP (lrg_substance_get (around, lrg_substance_property_find ("char-share")), 0.0, 1.0));
+	}
 	item->capacity[0] = loaded * is->area * 1e-6 * usual (lrg_substance_get (metal, lrg_substance_property_find ("density")), 8000.0) *
 	                    usual (lrg_substance_get (metal, lrg_substance_property_find ("heat-capacity")), 400.0);
 	item->capacity[1] = 0.0;
@@ -277,7 +355,8 @@ know_cable (Item    *item,
 	item->through = into > 0.0 ? loaded / into : 0.0;
 	/* what the insulation holds back is in the number of the standard */
 	item->off = loaded * usual (is->cooling, 1.0) / MAX (1.0 / each - into, 0.1 / each);
-	item->shines = loaded * usual (lrg_substance_get (around != NULL ? around : metal, lrg_substance_property_find ("emissivity")), 0.5) * SIGMA * G_PI *
+	/* a bare wire that has been hot is black with oxide */
+	item->shines = loaded * (around != NULL ? usual (lrg_substance_get (around, lrg_substance_property_find ("emissivity")), 0.9) : OXIDE) * SIGMA * G_PI *
 	               (across + 2.0 * thick) * 1e-3;
 	g_set_object (&item->metal, metal);
 	return TRUE;
@@ -458,6 +537,100 @@ unmake (LrgWiring *self,
 		for (k = 0; k < N_CORES; k++)
 			if (item->port[p][k] != 0)
 				(void) lrg_circuit_remove_node (self->circuit, item->port[p][k]);
+}
+
+/* Tells the circuit what the conductors of a cable have, by their temperature. */
+static void
+tell_ohms (LrgWiring *self,
+           Item      *item)
+{
+	const gdouble ohms = item->is.length * ohms_by_metre (item->metal, item->is.area, item->told);
+	guint         k;
+
+	for (k = 0; k < N_CORES; k++)
+	{
+		if (item->core[k] != 0)
+			(void) lrg_circuit_set_ohms (self->circuit, item->core[k], item->far[k] != 0 ? ohms * item->where : ohms);
+		if (item->far[k] != 0)
+			(void) lrg_circuit_set_ohms (self->circuit, item->far[k], ohms * (1.0 - item->where));
+	}
+}
+
+/* Makes the broken place of a cable what its harm says.  FALSE when there is no room for
+ * it, and then it is whole. */
+static gboolean
+make_break (LrgWiring *self,
+            Item      *item)
+{
+	const guint       cores = MIN (item->is.cores, N_CORES);
+	const gboolean    broken = (item->harm & (LRG_WIRING_HARM_CUT | LRG_WIRING_HARM_SHORT)) != 0;
+	LrgCircuitReading now;
+	gboolean          closed;
+	gboolean          room = TRUE;
+	guint             p;
+	guint             k;
+
+	closed = item->core[LIVE] == 0 || !lrg_circuit_read (self->circuit, item->core[LIVE], &now) || now.closed;
+	/* its conductors are made anew, in one piece or in two */
+	for (k = 0; k < N_CORES; k++)
+	{
+		if (item->core[k] != 0)
+			(void) lrg_circuit_remove (self->circuit, item->core[k]);
+		for (p = 0; p < N_PORTS; p++)
+		{
+			if (item->end[p][k] != 0)
+				(void) lrg_circuit_remove_node (self->circuit, item->end[p][k]);
+			item->end[p][k] = 0;
+		}
+		item->core[k] = item->far[k] = item->across[k] = 0;
+	}
+	item->fault[0] = item->fault[1] = 0;
+	for (k = 0; k < cores && broken; k++)
+	{
+		item->end[IN][k] = lrg_circuit_add_node (self->circuit);
+		item->end[OUT][k] = lrg_circuit_add_node (self->circuit);
+		room = room && item->end[IN][k] != 0 && item->end[OUT][k] != 0;
+	}
+	for (k = 0; k < cores && broken && room; k++)
+	{
+		item->core[k] = put_resistor (self, item->port[IN][k], item->end[IN][k], 1.0, NULL);
+		item->far[k] = put_resistor (self, item->end[OUT][k], item->port[OUT][k], 1.0, NULL);
+		if ((item->harm & LRG_WIRING_HARM_CUT) == 0)
+			item->across[k] = put_resistor (self, item->end[IN][k], item->end[OUT][k], CONTACT, NULL);
+		room = item->core[k] != 0 && item->far[k] != 0 && (item->across[k] != 0 || (item->harm & LRG_WIRING_HARM_CUT) != 0);
+	}
+	/* ends that hang apart touch nothing of each other */
+	if ((item->harm & (LRG_WIRING_HARM_CUT | LRG_WIRING_HARM_SHORT)) == LRG_WIRING_HARM_SHORT && room)
+		for (k = NEUTRAL; k < cores && room; k++)
+		{
+			item->fault[k - 1] = put_resistor (self, item->end[IN][LIVE], item->end[IN][k], FAULT, NULL);
+			room = item->fault[k - 1] != 0;
+		}
+	if (!room)
+	{
+		item->harm &= ~(guint) (LRG_WIRING_HARM_CUT | LRG_WIRING_HARM_SHORT);
+		(void) make_break (self, item);
+		return FALSE;
+	}
+	for (k = 0; k < cores && !broken; k++)
+		item->core[k] = put_resistor (self, item->port[IN][k], item->port[OUT][k], 1.0, NULL);
+	tell_ohms (self, item);
+	if (!closed)
+		(void) lrg_circuit_set_closed (self->circuit, item->core[LIVE], FALSE);
+	return TRUE;
+}
+
+/* What jumps where contacts part that carried something. */
+static void
+strike (LrgWiring  *self,
+        Item       *item,
+        guint       part)
+{
+	LrgCircuitReading now;
+
+	if (part != 0 && lrg_circuit_read (self->circuit, part, &now) && now.closed && fabs (now.amps) > 0.0 &&
+	    fabs (lrg_circuit_get_volts (self->circuit, item->port[IN][LIVE], item->port[IN][NEUTRAL])) >= ARC_LEAST)
+		item->spark += ARC_VOLTS * ARC_SECONDS * fabs (now.amps);
 }
 
 /* Makes the nodes and parts of @item in the circuit. */
@@ -641,7 +814,7 @@ lrg_wiring_add (LrgWiring            *self,
 	item = g_new0 (Item, 1);
 	item->is = *part;
 	own_texts (&item->is);
-	item->kelvin[0] = item->kelvin[1] = item->told = self->ambient;
+	item->kelvin[0] = item->kelvin[1] = item->told = item->start = self->ambient;
 	if ((part->kind == LRG_WIRING_KIND_CABLE && !know_cable (item, error)) || !make (self, item, &local))
 	{
 		if (local != NULL)
@@ -667,6 +840,14 @@ lrg_wiring_add (LrgWiring            *self,
 	return ID (serial, slot);
 }
 
+/* J in a cable since it was new. */
+static gdouble
+holds (const Item *item)
+{
+	return item->metal == NULL ? 0.0 :
+	       item->is.length * (item->capacity[0] * (item->kelvin[0] - item->start) + item->capacity[1] * (item->kelvin[1] - item->start));
+}
+
 gboolean
 lrg_wiring_remove (LrgWiring *self,
                    guint      id)
@@ -680,6 +861,8 @@ lrg_wiring_remove (LrgWiring *self,
 	if (item == NULL)
 		return FALSE;
 	(void) g_hash_table_remove (self->names, item->name);
+	/* what is in it goes with it */
+	self->heat.given += holds (item);
 	/* the contacts of others go with its nodes, and they find that out in join_all() */
 	unmake (self, item);
 	place = g_new0 (Item, 1);
@@ -738,7 +921,11 @@ look_at (LrgWiring         *self,
 	if (item->main != 0)
 		(void) lrg_circuit_read (self->circuit, item->main, now);
 	else if (item->core[LIVE] != 0)
+	{
 		(void) lrg_circuit_read (self->circuit, item->core[LIVE], now);
+		now->worn = item->worn;
+		now->broken = item->harm != 0;
+	}
 }
 
 gboolean
@@ -801,6 +988,9 @@ lrg_wiring_join (LrgWiring   *self,
 		return FALSE;
 	if (g_strcmp0 (item->is.from, from) == 0 && g_strcmp0 (item->is.to, to) == 0)
 		return TRUE;
+	/* pulled out while it was in use */
+	if (item->joined[IN] != 0 && g_strcmp0 (item->is.from, from) != 0)
+		strike (self, item, item->contact[IN][LIVE]);
 	/* they may be the ones it has */
 	texts[0] = g_strdup (from);
 	texts[1] = g_strdup (to);
@@ -840,14 +1030,73 @@ lrg_wiring_set_closed (LrgWiring *self,
                        guint      id,
                        gboolean   closed)
 {
-	const Item *item;
+	Item *item;
 
 	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
 
 	item = find_item (self, id);
 	if (item == NULL || item->is.kind == LRG_WIRING_KIND_JUNCTION)
 		return FALSE;
+	/* breakers and fuses put out their arc inside */
+	if (!closed && (item->is.kind == LRG_WIRING_KIND_SWITCH || item->is.kind == LRG_WIRING_KIND_CABLE))
+		strike (self, item, item->main != 0 ? item->main : item->core[LIVE]);
 	return lrg_circuit_set_closed (self->circuit, item->main != 0 ? item->main : item->core[LIVE], closed);
+}
+
+gboolean
+lrg_wiring_harm (LrgWiring     *self,
+                 guint          id,
+                 LrgWiringHarm  harm,
+                 gdouble        where)
+{
+	Item *item;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+
+	item = find_item (self, id);
+	if (item == NULL || item->metal == NULL || harm == 0 || (harm & ~(LRG_WIRING_HARM_CUT | LRG_WIRING_HARM_SHORT)) != 0 || !is_from (where, 0.0, 1.0))
+		return FALSE;
+	if ((harm & ~item->harm) == 0)
+		return TRUE;
+	/* one that hangs in two pieces is not cut again */
+	if ((item->harm & LRG_WIRING_HARM_CUT) == 0)
+	{
+		if ((harm & LRG_WIRING_HARM_CUT) != 0)
+			strike (self, item, item->core[LIVE]);
+		if ((item->harm & LRG_WIRING_HARM_SHORT) == 0)
+			item->where = CLAMP (where, CLOSEST, 1.0 - CLOSEST);
+	}
+	item->harm |= harm;
+	return make_break (self, item);
+}
+
+guint
+lrg_wiring_get_end (LrgWiring *self,
+                    guint      id,
+                    gboolean   outlet,
+                    guint      conductor)
+{
+	const Item *item;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), 0);
+
+	item = find_item (self, id);
+	return item != NULL && conductor < N_CORES ? item->end[outlet ? OUT : IN][conductor] : 0;
+}
+
+void
+lrg_wiring_get_heat (LrgWiring     *self,
+                     LrgWiringHeat *out)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_WIRING (self));
+	g_return_if_fail (out != NULL);
+
+	*out = self->heat;
+	for (i = 1; i < self->items->len; i++)
+		if (ITEM (self, i)->name != NULL)
+			out->held += holds (ITEM (self, i));
 }
 
 gboolean
@@ -928,12 +1177,19 @@ gboolean
 lrg_wiring_renew (LrgWiring *self,
                   guint      id)
 {
-	const Item *item;
+	Item *item;
 
 	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
 
 	item = find_item (self, id);
-	return item != NULL && item->main != 0 && lrg_circuit_renew (self->circuit, item->main);
+	if (item == NULL || item->metal == NULL)
+		return item != NULL && item->main != 0 && lrg_circuit_renew (self->circuit, item->main);
+	/* a new cable, as warm as what is around it */
+	self->heat.given += holds (item);
+	item->start = item->kelvin[0] = item->kelvin[1] = item->told = item->ambient > 0.0 ? item->ambient : self->ambient;
+	item->harm = 0;
+	item->where = item->worn = item->burnt = item->fault_watts = item->burn_watts = 0.0;
+	return make_break (self, item);
 }
 
 gboolean
@@ -1024,9 +1280,17 @@ lrg_wiring_read (LrgWiring        *self,
 		break;
 	case LRG_WIRING_KIND_CABLE:
 		reading->kelvin = item->kelvin[0];
-		for (k = NEUTRAL; k < N_CORES; k++)
-			if (item->core[k] != 0 && lrg_circuit_read (self->circuit, item->core[k], &core))
+		for (k = 0; k < N_CORES; k++)
+		{
+			if (k != LIVE && item->core[k] != 0 && lrg_circuit_read (self->circuit, item->core[k], &core))
 				reading->watts += core.watts;
+			if (item->far[k] != 0 && lrg_circuit_read (self->circuit, item->far[k], &core))
+				reading->watts += core.watts;
+		}
+		reading->harm = (LrgWiringHarm) item->harm;
+		reading->where = item->where;
+		reading->arc = item->fault_watts;
+		reading->fire = item->burn_watts;
 		break;
 	case LRG_WIRING_KIND_JUNCTION:
 		/* what goes in comes out: half of what is in all contacts here */
@@ -1047,70 +1311,197 @@ lrg_wiring_read (LrgWiring        *self,
  * ========================================================================== */
 
 static void
+note (LrgWiring *self,
+      guint      slot,
+      guint      harm,
+      gdouble    joules)
+{
+	const Event event = { ID (ITEM (self, slot)->serial, slot), harm, joules };
+
+	g_array_append_val (self->events, event);
+}
+
+/* What the temperature of a cable does to its insulation: it ages and burns. */
+static void
+wear_cable (LrgWiring *self,
+            Item      *item,
+            gdouble    seconds)
+{
+	item->burn_watts = 0.0;
+	if (item->through > 0.0)
+	{
+		/* its inner face is as hot as the conductor */
+		const gdouble hot = item->kelvin[0];
+
+		if (item->worn < 1.0)
+			item->worn += seconds * (lrg_det_exp (G_LN2 * MIN ((hot - item->lasts[0]) / LIFE_HALVES, 200.0)) / LIFE +
+			                         lrg_det_exp (G_LN2 * MIN ((hot - item->lasts[1]) / SHORT_HALVES, 200.0)) / SHORT_LIFE);
+		if (item->lights > 0.0 && item->kelvin[1] >= item->lights && item->burnt < 1.0)
+		{
+			const gdouble more = MIN (seconds / BURNS_FOR, 1.0 - item->burnt);
+
+			item->burnt += more;
+			item->worn = 1.0;
+			if (seconds > 0.0)
+				item->burn_watts = more * item->fuel * item->is.length / seconds;
+			self->heat.burnt += more * item->fuel * item->is.length;
+		}
+		item->worn = MIN (item->worn, 1.0);
+	}
+}
+
+/* And what follows from that: it fails, or its metal melts. */
+static void
+break_cable (LrgWiring *self,
+             guint      slot)
+{
+	Item       *item = ITEM (self, slot);
+	guint       harm = item->harm;
+	gdouble     told;
+
+	if (item->burnt > 0.0)
+		harm |= LRG_WIRING_HARM_BURNT;
+	if (item->worn >= 1.0 && item->is.cores > 1)
+		harm |= LRG_WIRING_HARM_SHORT;
+	if (item->kelvin[0] >= item->melts)
+		harm |= LRG_WIRING_HARM_CUT;
+	told = ohms_by_metre (item->metal, item->is.area, item->told);
+	if (fabs (ohms_by_metre (item->metal, item->is.area, item->kelvin[0]) - told) > STALE * told)
+	{
+		item->told = item->kelvin[0];
+		if (harm == item->harm)
+			tell_ohms (self, item);
+	}
+	if (harm == item->harm)
+		return;
+	/* it is hottest in its middle, where nothing leads its heat away */
+	if ((item->harm & (LRG_WIRING_HARM_CUT | LRG_WIRING_HARM_SHORT)) == 0)
+		item->where = 0.5;
+	if ((harm & ~item->harm & LRG_WIRING_HARM_CUT) != 0)
+		strike (self, item, item->core[LIVE]);
+	note (self, slot, harm & ~item->harm, 0.0);
+	item->harm = harm;
+	(void) make_break (self, item);
+}
+
+static void
 warm_cable (LrgWiring *self,
             Item      *item,
             gdouble    seconds)
 {
 	const gdouble     ambient = item->ambient > 0.0 ? item->ambient : self->ambient;
-	const gdouble     ohms = ohms_by_metre (item->metal, item->is.area, item->kelvin[0]);
 	LrgCircuitReading now;
-	gdouble           watts = 0.0;
-	gdouble           told;
+	gdouble           watts = 0.0;    /* by the metre */
+	gdouble           off;
 	guint             k;
 
+	/* what the circuit lost in it, so that each joule is there once */
 	for (k = 0; k < N_CORES; k++)
+	{
 		if (item->core[k] != 0 && lrg_circuit_read (self->circuit, item->core[k], &now))
-			watts += now.amps * now.amps * ohms;
-	if (watts < 1e-9 && fabs (item->kelvin[0] - ambient) < 1e-3 && fabs (item->kelvin[1] - ambient) < 1e-3)
-		return;
-	/* Both temperatures at the end of the step, which holds for steps of any length. */
-	if (item->through > 0.0)
-	{
-		const gdouble off = gives_off (item, item->kelvin[1], ambient);
-		const gdouble a = item->capacity[0] + seconds * item->through;
-		const gdouble b = item->capacity[1] + seconds * (item->through + off);
-		const gdouble c = seconds * item->through;
-		const gdouble p = item->capacity[0] * item->kelvin[0] + seconds * watts;
-		const gdouble q = item->capacity[1] * item->kelvin[1] + seconds * off * ambient;
-		const gdouble d = a * b - c * c;
-
-		item->kelvin[0] = (p * b + q * c) / d;
-		item->kelvin[1] = (q * a + p * c) / d;
+			watts += now.watts;
+		if (item->far[k] != 0 && lrg_circuit_read (self->circuit, item->far[k], &now))
+			watts += now.watts;
 	}
-	else
+	item->fault_watts = 0.0;
+	for (k = 0; k < G_N_ELEMENTS (item->fault); k++)
+		if (item->fault[k] != 0 && lrg_circuit_read (self->circuit, item->fault[k], &now))
+			item->fault_watts += now.watts;
+	/* nothing burns on what creeps through open contacts */
+	if (item->fault_watts < 1e-3)
+		item->fault_watts = 0.0;
+	item->spark += item->fault_watts * seconds;
+	watts /= item->is.length;
+	if (watts >= 1e-9 || fabs (item->kelvin[0] - ambient) >= 1e-3 || fabs (item->kelvin[1] - ambient) >= 1e-3)
 	{
-		const gdouble off = gives_off (item, item->kelvin[0], ambient);
+		/* Both temperatures at the end of the step, which holds for steps of any length. */
+		if (item->through > 0.0)
+		{
+			gdouble a;
+			gdouble b;
+			gdouble p;
+			gdouble q;
+			gdouble d;
+			const gdouble c = seconds * item->through;
 
-		item->kelvin[0] = (item->capacity[0] * item->kelvin[0] + seconds * (watts + off * ambient)) / (item->capacity[0] + seconds * off);
-		item->kelvin[1] = item->kelvin[0];
+			off = gives_off (item, item->kelvin[1], ambient);
+			a = item->capacity[0] + c;
+			b = item->capacity[1] + c + seconds * off;
+			p = item->capacity[0] * item->kelvin[0] + seconds * watts;
+			q = item->capacity[1] * item->kelvin[1] + seconds * off * ambient;
+			d = a * b - c * c;
+			item->kelvin[0] = (p * b + q * c) / d;
+			item->kelvin[1] = (q * a + p * c) / d;
+		}
+		else
+		{
+			off = gives_off (item, item->kelvin[0], ambient);
+			item->kelvin[0] = (item->capacity[0] * item->kelvin[0] + seconds * (watts + off * ambient)) / (item->capacity[0] + seconds * off);
+			item->kelvin[1] = item->kelvin[0];
+		}
+		self->heat.made += watts * item->is.length * seconds;
+		self->heat.given += off * (item->kelvin[1] - ambient) * item->is.length * seconds;
+		/* what would be hotter than a flash of metal vapour has gone with it */
+		for (k = 0; k < 2; k++)
+			if (item->kelvin[k] > MOST_KELVIN)
+			{
+				self->heat.given += item->is.length * item->capacity[k] * (item->kelvin[k] - MOST_KELVIN);
+				item->kelvin[k] = MOST_KELVIN;
+			}
 	}
-	item->kelvin[0] = MIN (item->kelvin[0], 6000.0);
-	item->kelvin[1] = MIN (item->kelvin[1], 6000.0);
-	told = ohms_by_metre (item->metal, item->is.area, item->told);
-	if (fabs (ohms_by_metre (item->metal, item->is.area, item->kelvin[0]) - told) <= STALE * told)
-		return;
-	item->told = item->kelvin[0];
-	for (k = 0; k < N_CORES; k++)
-		if (item->core[k] != 0)
-			(void) lrg_circuit_set_ohms (self->circuit, item->core[k], item->is.length * ohms_by_metre (item->metal, item->is.area, item->told));
+	wear_cable (self, item, seconds);
 }
 
 void
 lrg_wiring_step (LrgWiring *self,
                  gdouble    seconds)
 {
-	guint i;
+	g_autoptr(GArray) events = NULL;
+	guint             i;
 
 	g_return_if_fail (LRG_IS_WIRING (self));
 	g_return_if_fail (isfinite (seconds) && seconds >= 0.0);
+	/* a handler may not let time pass within a step */
+	g_return_if_fail (self->events == NULL);
 
 	join_all (self);
 	(void) lrg_circuit_solve (self->circuit);
+	events = self->events = g_array_new (FALSE, FALSE, sizeof (Event));
+	for (i = 1; i < self->items->len; i++)
+	{
+		Item *item = ITEM (self, i);
+
+		if (item->metal != NULL)
+			warm_cable (self, item, seconds);
+		if (item->spark > 0.0)
+		{
+			note (self, i, 0, item->spark);
+			self->heat.sparks += item->spark;
+			item->spark = 0.0;
+		}
+	}
+	/* last, as whoever hears its signals may change anything */
+	g_object_ref (self);
+	lrg_circuit_step (self->circuit, seconds);
+	/* the circuit counts the step by what it was, so only now it becomes another */
 	for (i = 1; i < self->items->len; i++)
 		if (ITEM (self, i)->metal != NULL)
-			warm_cable (self, ITEM (self, i), seconds);
-	/* last, as whoever hears its signal may change anything */
-	lrg_circuit_step (self->circuit, seconds);
+			break_cable (self, i);
+	for (i = 0; i < events->len; i++)
+	{
+		const Event      *event = &g_array_index (events, Event, i);
+		const Item       *item = find_item (self, event->id);
+		g_autofree gchar *name = item != NULL ? g_strdup (item->name) : NULL;
+
+		if (name == NULL)
+			continue;
+		if (event->harm != 0)
+			g_signal_emit (self, signals[SIGNAL_HARMED], 0, event->id, name, event->harm);
+		else
+			g_signal_emit (self, signals[SIGNAL_SPARK], 0, event->id, name, item->metal != NULL && item->harm != 0 ? item->where : 0.0, event->joules);
+	}
+	self->events = NULL;
+	g_object_unref (self);
 }
 
 static void
@@ -1453,7 +1844,7 @@ lrg_wiring_to_data (LrgWiring *self)
  * Saved games
  * ========================================================================== */
 
-#define SAVE_TYPE "a{s(usssbbdddddd)}"
+#define SAVE_TYPE "a{s(usssbbddddddudd)}"
 
 gchar *
 lrg_wiring_save (LrgWiring *self)
@@ -1474,9 +1865,10 @@ lrg_wiring_save (LrgWiring *self)
 		if (item->name == NULL)
 			continue;
 		look_at (self, item, &now);
-		g_variant_builder_add (&builder, "{s(usssbbdddddd)}", item->name, (guint32) item->is.kind, item->is.from != NULL ? item->is.from : "",
+		g_variant_builder_add (&builder, "{s(usssbbddddddudd)}", item->name, (guint32) item->is.kind, item->is.from != NULL ? item->is.from : "",
 		                       item->is.to != NULL ? item->is.to : "", "", now.closed, now.broken, now.worn, now.level, now.kelvin, item->kelvin[0],
-		                       item->kelvin[1], item->is.kind == LRG_WIRING_KIND_SOURCE || item->is.kind == LRG_WIRING_KIND_MOTOR ? item->is.volts : item->is.watts);
+		                       item->kelvin[1], item->is.kind == LRG_WIRING_KIND_SOURCE || item->is.kind == LRG_WIRING_KIND_MOTOR ? item->is.volts : item->is.watts,
+		                       (guint32) item->harm, item->where, item->burnt);
 	}
 	all = g_variant_ref_sink (g_variant_builder_end (&builder));
 	return g_variant_print (all, TRUE);
@@ -1495,16 +1887,22 @@ typedef struct
 	gdouble      kelvin;
 	gdouble      cable[2];
 	gdouble      given;
+	guint32      harm;
+	gdouble      where;
+	gdouble      burnt;
 } Saved;
+
+#define ALL_HARM ((guint) (LRG_WIRING_HARM_CUT | LRG_WIRING_HARM_SHORT | LRG_WIRING_HARM_BURNT))
 
 static gboolean
 is_saved_sane (const Saved *s)
 {
 	return s->kind <= LRG_WIRING_KIND_MOTOR && is_from (s->worn, 0.0, 1.0) && is_from (s->level, 0.0, 1.0) && is_from (s->kelvin, 0.0, 1e4) &&
-	       is_from (s->cable[0], 1.0, 1e4) && is_from (s->cable[1], 1.0, 1e4) && is_from (s->given, -1e12, 1e12) && !(s->closed && s->broken);
+	       is_from (s->cable[0], 1.0, 1e4) && is_from (s->cable[1], 1.0, 1e4) && is_from (s->given, -1e12, 1e12) && s->harm <= ALL_HARM &&
+	       is_from (s->where, 0.0, 1.0) && is_from (s->burnt, 0.0, 1.0) && !(s->closed && s->broken && s->kind != LRG_WIRING_KIND_CABLE);
 }
 
-#define UNPACK(s) &(s).kind, &(s).from, &(s).to, &(s).rest, &(s).closed, &(s).broken, &(s).worn, &(s).level, &(s).kelvin, &(s).cable[0], &(s).cable[1], &(s).given
+#define UNPACK(s) &(s).kind, &(s).from, &(s).to, &(s).rest, &(s).closed, &(s).broken, &(s).worn, &(s).level, &(s).kelvin, &(s).cable[0], &(s).cable[1], &(s).given, &(s).harm, &(s).where, &(s).burnt
 
 gboolean
 lrg_wiring_load (LrgWiring     *self,
@@ -1532,7 +1930,7 @@ lrg_wiring_load (LrgWiring     *self,
 	if (all != NULL)
 	{
 		g_variant_iter_init (&iter, all);
-		while (sane && g_variant_iter_next (&iter, "{&s(u&s&s&sbbdddddd)}", &name, UNPACK (s)))
+		while (sane && g_variant_iter_next (&iter, "{&s(u&s&s&sbbddddddudd)}", &name, UNPACK (s)))
 			sane = is_saved_sane (&s) && g_hash_table_add (seen, (gpointer) name);
 	}
 	if (all == NULL || !sane)
@@ -1542,7 +1940,7 @@ lrg_wiring_load (LrgWiring     *self,
 		return FALSE;
 	}
 	g_variant_iter_init (&iter, all);
-	while (g_variant_iter_next (&iter, "{&s(u&s&s&sbbdddddd)}", &name, UNPACK (s)))
+	while (g_variant_iter_next (&iter, "{&s(u&s&s&sbbddddddudd)}", &name, UNPACK (s)))
 	{
 		const guint   id = lrg_wiring_find (self, name);
 		const Item   *item = find_item (self, id);
@@ -1566,6 +1964,9 @@ lrg_wiring_load (LrgWiring     *self,
 		kept.now.kelvin = s.kelvin;
 		kept.kelvin[0] = s.cable[0];
 		kept.kelvin[1] = s.cable[1];
+		kept.harm = s.harm;
+		kept.where = s.where;
+		kept.burnt = s.burnt;
 		_lrg_wiring_put_back (self, id, &kept);
 	}
 	for (i = 1; i < self->items->len; i++)
@@ -1592,6 +1993,9 @@ _lrg_wiring_keep (LrgWiring     *self,
 	look_at (self, item, &out->now);
 	out->kelvin[0] = item->kelvin[0];
 	out->kelvin[1] = item->kelvin[1];
+	out->harm = item->harm;
+	out->where = item->where;
+	out->burnt = item->burnt;
 	return TRUE;
 }
 
@@ -1606,10 +2010,21 @@ _lrg_wiring_put_back (LrgWiring           *self,
 		return;
 	if (item->main != 0)
 		(void) _lrg_circuit_put (self->circuit, item->main, &kept->now);
-	else
-		(void) lrg_wiring_set_closed (self, id, kept->now.closed);
+	else if (item->core[LIVE] != 0)
+		(void) lrg_circuit_set_closed (self->circuit, item->core[LIVE], kept->now.closed);
+	/* what it holds from here on is counted from here on */
+	self->heat.given += holds (item);
 	item->kelvin[0] = kept->kelvin[0];
 	item->kelvin[1] = kept->kelvin[1];
+	self->heat.given -= holds (item);
+	if (item->metal == NULL)
+		return;
+	item->told = item->kelvin[0];
+	item->worn = kept->now.worn;
+	item->burnt = kept->burnt;
+	item->harm = kept->harm;
+	item->where = item->harm != 0 ? CLAMP (kept->where, CLOSEST, 1.0 - CLOSEST) : 0.0;
+	(void) make_break (self, item);
 }
 
 /* ==========================================================================
@@ -1634,9 +2049,18 @@ list_numbers (Item  *item,
 	for (p = 0; p < N_PORTS; p++)
 		for (k = 0; k < N_CORES; k++)
 			out[n++] = &item->port[p][k];
+	for (p = 0; p < N_PORTS; p++)
+		for (k = 0; k < N_CORES; k++)
+			out[n++] = &item->end[p][k];
 	out[n++] = &item->main;
 	for (k = 0; k < N_CORES; k++)
+	{
 		out[n++] = &item->core[k];
+		out[n++] = &item->far[k];
+		out[n++] = &item->across[k];
+	}
+	out[n++] = &item->fault[0];
+	out[n++] = &item->fault[1];
 	out[n++] = &item->bond[0];
 	out[n++] = &item->bond[1];
 	for (p = 0; p < N_PORTS; p++)
@@ -1646,7 +2070,7 @@ list_numbers (Item  *item,
 }
 
 #define N_NODES   (N_PORTS * N_CORES)
-#define N_NUMBERS (2 * N_NODES + 1 + N_CORES + 2)
+#define N_NUMBERS (3 * N_NODES + 1 + 3 * N_CORES + 2 + 2)
 
 static void
 lrg_wiring_save_state (LrgSimStateful *stateful,
@@ -1659,6 +2083,10 @@ lrg_wiring_save_state (LrgSimStateful *stateful,
 	join_all (self);
 	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
 	lrg_state_buffer_write_double (buffer, self->ambient);
+	lrg_state_buffer_write_double (buffer, self->heat.made);
+	lrg_state_buffer_write_double (buffer, self->heat.sparks);
+	lrg_state_buffer_write_double (buffer, self->heat.burnt);
+	lrg_state_buffer_write_double (buffer, self->heat.given);
 	lrg_state_buffer_write_uint32 (buffer, self->items->len);
 	for (i = 1; i < self->items->len; i++)
 	{
@@ -1695,6 +2123,14 @@ lrg_wiring_save_state (LrgSimStateful *stateful,
 		lrg_state_buffer_write_double (buffer, item->kelvin[0]);
 		lrg_state_buffer_write_double (buffer, item->kelvin[1]);
 		lrg_state_buffer_write_double (buffer, item->told);
+		lrg_state_buffer_write_uint32 (buffer, item->harm);
+		lrg_state_buffer_write_double (buffer, item->where);
+		lrg_state_buffer_write_double (buffer, item->worn);
+		lrg_state_buffer_write_double (buffer, item->burnt);
+		lrg_state_buffer_write_double (buffer, item->start);
+		lrg_state_buffer_write_double (buffer, item->spark);
+		lrg_state_buffer_write_double (buffer, item->fault_watts);
+		lrg_state_buffer_write_double (buffer, item->burn_watts);
 	}
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->circuit), buffer);
 }
@@ -1733,10 +2169,20 @@ read_item (LrgStateBuffer *buffer,
 	item->kelvin[0] = lrg_state_buffer_read_double (buffer);
 	item->kelvin[1] = lrg_state_buffer_read_double (buffer);
 	item->told = lrg_state_buffer_read_double (buffer);
+	item->harm = lrg_state_buffer_read_uint32 (buffer);
+	item->where = lrg_state_buffer_read_double (buffer);
+	item->worn = lrg_state_buffer_read_double (buffer);
+	item->burnt = lrg_state_buffer_read_double (buffer);
+	item->start = lrg_state_buffer_read_double (buffer);
+	item->spark = lrg_state_buffer_read_double (buffer);
+	item->fault_watts = lrg_state_buffer_read_double (buffer);
+	item->burn_watts = lrg_state_buffer_read_double (buffer);
 	return item->name != NULL && *item->name != '\0' && g_utf8_validate (item->name, -1, NULL) && check (&item->is, NULL) &&
 	       (guint) item->is.curve <= LRG_CIRCUIT_CURVE_D && item->at[IN] < N_PORTS && item->at[OUT] < N_PORTS &&
 	       is_from (item->ambient, 0.0, 5000.0) && is_from (item->kelvin[0], 1.0, 6000.0) && is_from (item->kelvin[1], 1.0, 6000.0) &&
-	       is_from (item->told, 1.0, 6000.0);
+	       is_from (item->told, 1.0, 6000.0) && item->harm <= ALL_HARM && (item->harm == 0 || item->is.kind == LRG_WIRING_KIND_CABLE) &&
+	       is_from (item->where, 0.0, 1.0) && is_from (item->worn, 0.0, 1.0) && is_from (item->burnt, 0.0, 1.0) && is_from (item->start, 1.0, 6000.0) &&
+	       is_from (item->spark, 0.0, 1e15) && is_from (item->fault_watts, 0.0, 1e15) && is_from (item->burn_watts, 0.0, 1e15);
 }
 
 /* Whether all numbers of @item are those of something in @circuit. */
@@ -1752,10 +2198,26 @@ is_in (LrgCircuit *circuit,
 	for (k = 0; k < N_NODES; k++)
 		if (k < count_ports (item->is.kind) * N_CORES ? *numbers[k] == 0 || !lrg_circuit_has_node (circuit, *numbers[k]) : *numbers[k] != 0)
 			return FALSE;
+	for (; k < 2 * N_NODES; k++)
+		if ((item->harm & (LRG_WIRING_HARM_CUT | LRG_WIRING_HARM_SHORT)) != 0 && (k - N_NODES) % N_CORES < item->is.cores ?
+		    *numbers[k] == 0 || !lrg_circuit_has_node (circuit, *numbers[k]) : *numbers[k] != 0)
+			return FALSE;
 	for (; k < N_NUMBERS; k++)
 		if (*numbers[k] != 0 && !lrg_circuit_get (circuit, *numbers[k], &part))
 			return FALSE;
 	return (item->main != 0) == (item->is.kind != LRG_WIRING_KIND_JUNCTION && item->is.kind != LRG_WIRING_KIND_CABLE);
+}
+
+static LrgWiringHeat
+read_heat (LrgStateBuffer *buffer)
+{
+	LrgWiringHeat heat = { 0 };
+
+	heat.made = lrg_state_buffer_read_double (buffer);
+	heat.sparks = lrg_state_buffer_read_double (buffer);
+	heat.burnt = lrg_state_buffer_read_double (buffer);
+	heat.given = lrg_state_buffer_read_double (buffer);
+	return heat;
 }
 
 static gboolean
@@ -1766,6 +2228,7 @@ lrg_wiring_load_state (LrgSimStateful  *stateful,
 	LrgWiring            *self = LRG_WIRING (stateful);
 	const guint32         version = lrg_state_buffer_read_uint32 (buffer);
 	const gdouble         ambient = lrg_state_buffer_read_double (buffer);
+	const LrgWiringHeat   heat = read_heat (buffer);
 	const guint32         n = lrg_state_buffer_read_uint32 (buffer);
 	g_autoptr(GPtrArray)  items = g_ptr_array_new_with_free_func (item_free);
 	g_autoptr(GHashTable) names = g_hash_table_new (g_str_hash, g_str_equal);
@@ -1775,7 +2238,8 @@ lrg_wiring_load_state (LrgSimStateful  *stateful,
 
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	sane = version == STATE_VERSION && is_from (ambient, 1.0, 5000.0) && n >= 1 && n <= MAX_PARTS + 1 && 4 * ((gsize) n - 1) <= lrg_state_buffer_get_remaining (buffer);
+	sane = version == STATE_VERSION && is_from (ambient, 1.0, 5000.0) && isfinite (heat.made) && isfinite (heat.sparks) &&
+	       isfinite (heat.burnt) && isfinite (heat.given) && n >= 1 && n <= MAX_PARTS + 1 && 4 * ((gsize) n - 1) <= lrg_state_buffer_get_remaining (buffer);
 	if (sane)
 		g_ptr_array_add (items, g_new0 (Item, 1));
 	for (i = 1; sane && i < n; i++)
@@ -1821,6 +2285,7 @@ lrg_wiring_load_state (LrgSimStateful  *stateful,
 	self->names = g_steal_pointer (&names);
 	self->items = g_steal_pointer (&items);
 	self->ambient = ambient;
+	self->heat = heat;
 	self->lowest = 1;
 	self->loose = FALSE;
 	return TRUE;
@@ -1869,6 +2334,39 @@ lrg_wiring_class_init (LrgWiringClass *klass)
 	 */
 	signals[SIGNAL_OPENED] = g_signal_new ("opened", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_UINT,
 	                                       G_TYPE_STRING);
+
+	/**
+	 * LrgWiring::harmed:
+	 * @self: the installation
+	 * @id: the number of the cable
+	 * @name: what it is called
+	 * @harm: what is new of it
+	 *
+	 * Its own current was too much for a cable: its insulation has failed or
+	 * begun to burn, or its conductors have melted. Not emitted for what
+	 * lrg_wiring_harm() does. Emitted after all of a step is done.
+	 *
+	 * Since: 0.42
+	 */
+	signals[SIGNAL_HARMED] = g_signal_new ("harmed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_UINT,
+	                                       G_TYPE_STRING, LRG_TYPE_WIRING_HARM);
+
+	/**
+	 * LrgWiring::spark:
+	 * @self: the installation
+	 * @id: the number of the part
+	 * @name: what it is called
+	 * @where: of a broken cable how far from its inlet, 0 to 1
+	 * @joules: what was in it
+	 *
+	 * It has sparked: a switch opened or a plug was pulled while current went
+	 * through, a cable was cut, or an arc burns between two conductors, which is
+	 * told each step. Emitted after all of a step is done.
+	 *
+	 * Since: 0.42
+	 */
+	signals[SIGNAL_SPARK] = g_signal_new ("spark", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 4, G_TYPE_UINT,
+	                                      G_TYPE_STRING, G_TYPE_DOUBLE, G_TYPE_DOUBLE);
 }
 
 static void

@@ -517,7 +517,7 @@ static void
 test_saveable_unfit (Fixture       *f,
                      gconstpointer  data)
 {
-	static const gchar *const texts[] = { "{'Grid': (1, '', '')}", "@a{s(usssbbdddddd)} {'Gone': (1, '', '', '', true, false, 0.0, 0.0, 0.0, 300.0, 300.0, 230.0)}" };
+	static const gchar *const texts[] = { "{'Grid': (1, '', '')}", "@a{s(usssbbddddddudd)} {'Gone': (1, '', '', '', true, false, 0.0, 0.0, 0.0, 300.0, 300.0, 230.0, 0, 0.0, 0.0)}" };
 	static const gchar *const says[] = { "*damaged*", "*not in both*Gone*Grid*" };
 	guint                     i;
 

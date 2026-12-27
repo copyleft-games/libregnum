@@ -17,6 +17,9 @@ typedef struct
 	LrgWiringKind     kind;
 	LrgCircuitReading now;
 	gdouble           kelvin[2];
+	guint             harm;
+	gdouble           where;
+	gdouble           burnt;
 } LrgWiringKept;
 
 G_GNUC_INTERNAL gboolean _lrg_wiring_keep     (LrgWiring           *self,

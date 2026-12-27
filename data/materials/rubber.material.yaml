@@ -17,12 +17,15 @@ conductivity: 0.17 W/(m K)
 heat-capacity: 1880 J/(kg K)
 expansion: 220e-6 1/K
 softening-point: 200 C
+working-temperature: 60 C
+short-circuit-temperature: 200 C
 ignition-point: 297 C
 burning-heat: 30.2 MJ/kg
 emissivity: 0.94
 water-angle: 100 degrees
 color: "#262626"
 sources:
+  "IEC 60364-4-43, table 43A, as insulation of wires": working-temperature, short-circuit-temperature
   hypertextbook.com/facts/2006/restitution.shtml, a ball of rubber bands from 92 cm on concrete, and what a loss factor leaves of a swing: bounce, damping
   engineeringtoolbox.com/density-solids-d_1265.html, soft commercial: density
   engineeringtoolbox.com/poissons-ratio-d_1224.html, 0.48 to 0.5: poisson-ratio

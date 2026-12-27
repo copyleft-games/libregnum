@@ -101,6 +101,30 @@ typedef enum
 LRG_AVAILABLE_IN_ALL
 GType lrg_wiring_kind_get_type (void) G_GNUC_CONST;
 
+/**
+ * LrgWiringHarm:
+ * @LRG_WIRING_HARM_CUT: its conductors are parted at one place: cut through, torn or
+ *   melted. Both ends are bare
+ * @LRG_WIRING_HARM_SHORT: its insulation is gone at one place, and its conductors touch
+ *   there; when it is cut as well they do not
+ * @LRG_WIRING_HARM_BURNT: its insulation burns or has burnt
+ *
+ * What has happened to a cable.
+ *
+ * Since: 0.42
+ */
+typedef enum
+{
+	LRG_WIRING_HARM_CUT   = 1 << 0,
+	LRG_WIRING_HARM_SHORT = 1 << 1,
+	LRG_WIRING_HARM_BURNT = 1 << 2
+} LrgWiringHarm;
+
+#define LRG_TYPE_WIRING_HARM (lrg_wiring_harm_get_type ())
+LRG_AVAILABLE_IN_ALL
+GType lrg_wiring_harm_get_type (void) G_GNUC_CONST;
+
+typedef struct _LrgWiringHeat    LrgWiringHeat;
 typedef struct _LrgWiringPart    LrgWiringPart;
 typedef struct _LrgWiringReading LrgWiringReading;
 
@@ -180,10 +204,14 @@ struct _LrgWiringPart
  * @astray: amperes of a residual-current device that do not come back
  * @casing: volts of its earth conductor against the ground
  * @kelvin: of a lamp's filament, of a cable's conductors
- * @worn: of a fuse, breaker, lamp: 0 new .. 1 opens now
+ * @worn: of a fuse, breaker, lamp: 0 new .. 1 opens now; of a cable its insulation
  * @level: of a battery
  * @closed: whether current could go through
  * @broken: whether it has to be renewed
+ * @harm: what has happened to a cable
+ * @where: at which share of its length from its inlet
+ * @arc: watts of the arc between its conductors there
+ * @fire: watts its insulation gives by burning
  *
  * What a part is doing.
  *
@@ -203,6 +231,32 @@ struct _LrgWiringReading
 	gdouble  level;
 	gboolean closed;
 	gboolean broken;
+	LrgWiringHarm harm;
+	gdouble  where;
+	gdouble  arc;
+	gdouble  fire;
+};
+
+/**
+ * LrgWiringHeat:
+ * @made: joules that current has made in cables
+ * @sparks: joules of all sparks and arcs
+ * @burnt: joules insulation has given by burning
+ * @held: joules that are in the cables now, since each was new
+ * @given: joules the cables gave to what is around them
+ *
+ * Where the heat of an installation went: @made is @held and @given. That of sparks
+ * and of fire is not in these, and goes to whoever hears of it.
+ *
+ * Since: 0.42
+ */
+struct _LrgWiringHeat
+{
+	gdouble made;
+	gdouble sparks;
+	gdouble burnt;
+	gdouble held;
+	gdouble given;
 };
 
 /**
@@ -444,9 +498,60 @@ gboolean lrg_wiring_set_watts (LrgWiring *self,
                                gdouble    watts);
 
 /**
+ * lrg_wiring_harm:
+ * @self: an #LrgWiring
+ * @id: a cable
+ * @harm: %LRG_WIRING_HARM_CUT, %LRG_WIRING_HARM_SHORT or both
+ * @where: at which share of its length from its inlet, 0 to 1
+ *
+ * Breaks a cable: an axe, a bullet, a nail. It has one broken place; what comes later
+ * happens there too. lrg_wiring_renew() mends it.
+ *
+ * Returns: %FALSE when it is no cable, or @harm or @where cannot be
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_wiring_harm (LrgWiring     *self,
+                          guint          id,
+                          LrgWiringHarm  harm,
+                          gdouble        where);
+
+/**
+ * lrg_wiring_get_end:
+ * @self: an #LrgWiring
+ * @id: a cable
+ * @outlet: %FALSE for the piece at its inlet, %TRUE for the other
+ * @conductor: 0 live, 1 neutral, 2 earth
+ *
+ * A bare end at its broken place: somebody who touches it is a resistor between this
+ * node and %LRG_CIRCUIT_EARTH.
+ *
+ * Returns: the node in the circuit, 0 for none
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_wiring_get_end (LrgWiring *self,
+                          guint      id,
+                          gboolean   outlet,
+                          guint      conductor);
+
+/**
+ * lrg_wiring_get_heat:
+ * @self: an #LrgWiring
+ * @out: (out caller-allocates): the sums since it was made
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_wiring_get_heat (LrgWiring     *self,
+                          LrgWiringHeat *out);
+
+/**
  * lrg_wiring_renew:
  * @self: an #LrgWiring
- * @id: a fuse, a lamp, a battery
+ * @id: a fuse, a lamp, a battery, a cable that broke or wore
  *
  * Returns: %FALSE for anything else
  *

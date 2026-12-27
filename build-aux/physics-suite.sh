@@ -195,6 +195,8 @@ test-circuit /circuit/lamp
 test-circuit /circuit/battery
 test-wiring /wiring/ampacity
 test-wiring /wiring/short-heat
+test-electric-heat /electric-heat/life
+test-electric-heat /electric-heat/preece
 test-appliance /appliance/filament-light
 test-appliance /appliance/heat
 test-drive-train /drive-train/data-sheet
