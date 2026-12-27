@@ -1669,8 +1669,8 @@ test_too_late (EditorAppFixture *f,
 }
 
 /* The level of the project before stays open until another is.  Who looks at it then, for
- * its air, its power or its creatures, does not bring back the materials of that project;
- * what lies beside the level itself still counts. */
+ * its air, its power or its creatures, does not bring back the materials of that project,
+ * nor those beside the level.  In its own project the latter count after a look. */
 static void
 test_looked_at (EditorAppFixture *f,
                 gconstpointer     data)
@@ -1696,6 +1696,8 @@ test_looked_at (EditorAppFixture *f,
 		g_assert_no_error (answer.error);
 		answer_clear (&answer);
 		g_assert_true (is_there ("slab"));
+		if (strstr (requests[i], "power") == NULL)
+			g_assert_true (is_there ("beside"));
 
 		g_assert_true (lrg_editor_app_open_project (f->app, other, &error));
 		g_assert_no_error (error);
@@ -1708,8 +1710,7 @@ test_looked_at (EditorAppFixture *f,
 		answer_clear (&answer);
 		g_test_message ("%s", requests[i]);
 		g_assert_false (is_there ("slab"));
-		if (strstr (requests[i], "power") == NULL)
-			g_assert_true (is_there ("beside"));
+		g_assert_false (is_there ("beside"));
 
 		/* asked for before the other project was opened, and answered after it */
 		efx_ipc_ok (f, "{'id':4,'method':'level.new','params':{'force':true}}");

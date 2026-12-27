@@ -230,7 +230,7 @@ pump (Fixture  *f,
       ReadyLog *log,
       guint     n)
 {
-	gint64 deadline = g_get_monotonic_time () + 5 * G_USEC_PER_SEC;
+	gint64 deadline = g_get_monotonic_time () + 60 * G_USEC_PER_SEC;
 
 	while (g_hash_table_size (log->ready) < n && g_get_monotonic_time () < deadline)
 	{

@@ -998,7 +998,6 @@ test_things_meanwhile (EditorAppFixture *f,
 	open_workshop (f);
 	ask_late (f, "{'id':2,'method':'air.breathe'}", &breathe);
 	ask_late (f, "{'id':3,'method':'air.materials'}", &things);
-	efx_frame (f);
 	efx_ipc_ok (f, "{'id':4,'method':'air.material','params':{'node':'Brick wall W','material':'carpet'}}");
 	efx_ipc_ok (f, "{'id':5,'method':'node.delete','params':{'node':'Brick wall E'}}");
 	g_assert_cmpuint (breathe.n + things.n, ==, 0);
@@ -1023,7 +1022,6 @@ test_things_meanwhile (EditorAppFixture *f,
 	open_workshop (f);
 	ask_late (f, "{'id':6,'method':'air.breathe'}", &breathe);
 	ask_late (f, "{'id':7,'method':'air.materials'}", &things);
-	efx_frame (f);
 	efx_ipc_ok (f, "{'id':8,'method':'level.new','params':{'force':true}}");
 	empty = lrg_editor_serialize (f->editor);
 	g_assert_cmpuint (breathe.n + things.n, ==, 0);

@@ -2124,7 +2124,20 @@ void
 _lrg_substance_library_return_project (SubstanceNotes *notes)
 {
 	if (notes->project_noted && notes->project != NULL)
+	{
+		g_autoptr(GFile) root = g_file_new_for_path (notes->project);
+		g_autoptr(GFile) level = NULL;
+
+		g_rec_mutex_lock (&notes_lock);
+		level = noted_level != NULL ? g_file_new_for_path (noted_level) : NULL;
+		g_rec_mutex_unlock (&notes_lock);
+		if (level == NULL || (!g_file_equal (level, root) && !g_file_has_prefix (level, root)))
+		{
+			_lrg_substance_library_return_notes (notes);
+			return;
+		}
 		_lrg_substance_library_note_project (notes->project);
+	}
 	g_clear_pointer (&notes->level, g_free);
 	g_clear_pointer (&notes->project, g_free);
 }
