@@ -3268,10 +3268,10 @@ on_selection_changed (LrgEditorSelection *selection,
 }
 
 static void
-on_play_changed (LrgEditorPlaySession *play,
-                 gpointer              user_data)
+on_play_changed (LrgEditorViewportPanel *self)
 {
-	mark_dirty (LRG_EDITOR_VIEWPORT_PANEL (user_data));
+	/* swapped: "paused" carries whether it is, the others carry nothing */
+	mark_dirty (self);
 }
 
 /* ==========================================================================
@@ -4032,9 +4032,9 @@ lrg_editor_viewport_panel_new_for_index (LrgEditorApp *app,
 	g_signal_connect (app->editor, "changed", G_CALLBACK (on_editor_changed), self);
 	g_signal_connect (app->editor, "level-replaced", G_CALLBACK (on_level_replaced), self);
 	g_signal_connect (lrg_editor_get_selection (app->editor), "changed", G_CALLBACK (on_selection_changed), self);
-	g_signal_connect (app->play, "started", G_CALLBACK (on_play_changed), self);
-	g_signal_connect (app->play, "stopped", G_CALLBACK (on_play_changed), self);
-	g_signal_connect (app->play, "paused", G_CALLBACK (on_play_changed), self);
+	g_signal_connect_swapped (app->play, "started", G_CALLBACK (on_play_changed), self);
+	g_signal_connect_swapped (app->play, "stopped", G_CALLBACK (on_play_changed), self);
+	g_signal_connect_swapped (app->play, "paused", G_CALLBACK (on_play_changed), self);
 	watch_level (self);
 
 	/* The scene renderer: overlays are painted here, not into the image */

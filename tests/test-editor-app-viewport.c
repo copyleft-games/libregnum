@@ -1165,6 +1165,24 @@ test_ed2_material_drop (EditorAppFixture *f,
 	g_assert_cmpint (undo_count (f), ==, undo);
 }
 
+/* Play, pause, go on, stop: the viewport hears of each, and draws after it. */
+static void
+test_play_pause (EditorAppFixture *f,
+                 gconstpointer     data)
+{
+	static const gchar *const steps[] = { "play.start", "play.pause", "play.pause", "play.stop" };
+	guint                     i;
+
+	for (i = 0; i < G_N_ELEMENTS (steps); i++)
+	{
+		g_autofree gchar *request = g_strdup_printf ("{'id':1,'method':'action.run','params':{'id':'%s'}}", steps[i]);
+
+		efx_ipc_ok (f, request);
+		efx_frames (f, 2);
+	}
+	g_assert_false (lrg_editor_play_session_is_playing (lrg_editor_app_get_play_session (f->app)));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1191,6 +1209,7 @@ main (int   argc,
 	g_test_add ("/editor-app/viewport/light-set", EditorAppFixture, NULL, efx_setup, test_light_set, efx_teardown);
 	g_test_add ("/editor-app/viewport/missing-asset", EditorAppFixture, NULL, efx_setup, test_missing_asset,
 	            efx_teardown);
+	g_test_add ("/editor-app/viewport/play-pause", EditorAppFixture, NULL, efx_setup, test_play_pause, efx_teardown);
 	g_test_add_func ("/editor-app/viewport/gizmo-paint", test_gizmo_paint);
 	g_test_add_func ("/editor-app/viewport/shader-sources", test_shader_sources);
 	g_test_add ("/editor-app/viewport/gpu-render", EditorAppFixture, NULL, efx_setup, test_gpu_render, efx_teardown);

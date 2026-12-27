@@ -788,7 +788,7 @@ LRG_TEST_ARGS := $(foreach path,$(LRG_TEST_SKIP_PATHS) $(LRG_TEST_KNOWN_FAILURES
 # Targets
 # =============================================================================
 
-.PHONY: all run physics physics-write physics-check run-sanitize run-valgrind check-build-config check-build-system check-glsl-script check-version-lockstep check-api-coverage check-doc-snippets check-sanitize-exit clean
+.PHONY: all run physics physics-write physics-check run-sanitize run-valgrind check-build-config check-build-system check-glsl-script check-version-lockstep check-api-coverage check-signal-handlers check-doc-snippets check-sanitize-exit clean
 
 all: $(TEST_BINARIES)
 
@@ -849,6 +849,10 @@ check-glsl-script:
 DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/guides/multiplayer.org ../docs/modules/audio/mixer.org ../docs/modules/audio/binaural.org ../docs/modules/audio/hrtf-profiles.org)
 # `:snippet run` blocks (whole programs) are linked with these and run
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
+# a handler takes what its signal carries; the compiler cannot say, for the cast hides it
+check-signal-handlers:
+	@python3 $(CURDIR)/test-signal-handlers.py $(CURDIR)/..
+
 check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.17 $(CURDIR)/..
@@ -920,7 +924,7 @@ physics physics-write physics-check: $(PHYSICS_BINARIES)
 # check the source tree (it needs perl, which cross containers lack), not
 # the target, so a cross test run (in its container) leaves them to the
 # native one
-run: check-build-config check-version-lockstep check-doc-snippets check-glsl-script $(if $(filter 1,$(LRG_IS_CROSS)),,check-build-system check-api-coverage) all
+run: check-build-config check-version-lockstep check-doc-snippets check-glsl-script $(if $(filter 1,$(LRG_IS_CROSS)),,check-build-system check-api-coverage check-signal-handlers) all
 	$(call print_status,"Running tests...")
 	@failed=0; \
 	$(if $(LRG_TEST_SETUP),$(LRG_TEST_SETUP) || exit 1;) \
