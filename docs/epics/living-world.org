@@ -56,7 +56,7 @@ Each is released for itself, as a minor version, in this order.
 :END:
 | Track | State | Missing |
 |-------+-------+---------|
-| 0 Preparation | in work | On Windows (Wine) two cases of the editor still fail: =test-editor-server= (a client waits 0.2 s while another one's =air.info= is worked out) and =test-editor-app-data-1= (something lies over the theme editor's Save button). arm64 is compiled, not run |
+| 0 Preparation | in work | arm64 is compiled, not run |
 | 1 Ears | in work | the pinna by listening: only a person can tell |
 | 2 Power | planned | |
 | 3 Life | planned | |

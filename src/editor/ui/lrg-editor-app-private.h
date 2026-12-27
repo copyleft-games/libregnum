@@ -224,6 +224,8 @@ G_GNUC_INTERNAL LrgNode * editor_app_place_asset    (LrgEditorApp *self, const g
 G_GNUC_INTERNAL gchar *  editor_app_create_script   (LrgEditorApp *self, const gchar *name, LrgScriptLanguage lang,
                                                      GError **error);
 G_GNUC_INTERNAL void     editor_app_apply_settings  (LrgEditorApp *self);
+/* reads the theme's file again, also when the setting is the same */
+G_GNUC_INTERNAL void     editor_app_reload_theme    (LrgEditorApp *self);
 G_GNUC_INTERNAL void     editor_app_reset_layout    (LrgEditorApp *self);
 G_GNUC_INTERNAL void     editor_app_own_panel       (LrgEditorApp *self, const gchar *id, const gchar *title,
                                                      const gchar *icon, LrgWidget *content);

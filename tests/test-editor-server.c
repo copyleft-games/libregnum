@@ -670,7 +670,8 @@ test_socket_late_answers (Fixture       *f,
 	static const gchar change[] = "{\"id\":7,\"method\":\"node.create\",\"params\":{\"name\":\"E\"}}";
 	g_autofree gchar   *path = g_build_filename (f->dir, "late.sock", NULL);
 	g_autofree gchar   *level = g_build_filename (f->dir, "field.rlevel", NULL);
-	g_autofree gchar   *open = g_strdup_printf ("{\"id\":1,\"method\":\"level.open\",\"params\":{\"path\":\"%s\"}}", level);
+	g_autofree gchar   *open = g_strdup_printf ("{\"id\":1,\"method\":\"level.open\",\"params\":{\"path\":\"%s\"}}",
+	                                            g_strdelimit (level, "\\", '/'));
 	g_autoptr(GError)   error = NULL;
 	TestClient         *a;
 	TestClient         *b;
@@ -683,6 +684,9 @@ test_socket_late_answers (Fixture       *f,
 	g_assert_no_error (error);
 	a = test_client_connect (path);
 	b = test_client_connect (path);
+	/* once in a program, and not what is measured */
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), &error));
+	g_assert_no_error (error);
 	json_node_unref (test_client_call (a, open, NULL));
 	json_node_unref (test_client_call (a, "{\"id\":2,\"method\":\"hello\",\"params\":{\"subscribe\":[]}}", NULL));
 	json_node_unref (test_client_call (b, "{\"id\":3,\"method\":\"hello\",\"params\":{\"subscribe\":[]}}", NULL));

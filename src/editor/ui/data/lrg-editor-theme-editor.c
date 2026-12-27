@@ -317,11 +317,9 @@ reapply_editor_theme (LrgEditorThemeEditor *self)
 {
 	LrgEditorApp *app = lrg_editor_data_editor_get_app (LRG_EDITOR_DATA_EDITOR (self));
 
-	if (app == NULL)
-		return;
-	/* the same setting value: drop the cache so the file is read again */
-	g_clear_pointer (&app->applied_theme, g_free);
-	editor_app_apply_settings (app);
+	/* the theme alone: the panels stay as they are */
+	if (app != NULL)
+		editor_app_reload_theme (app);
 }
 
 static void

@@ -932,6 +932,13 @@ apply_theme (LrgEditorApp *self)
 }
 
 void
+editor_app_reload_theme (LrgEditorApp *self)
+{
+	g_clear_pointer (&self->applied_theme, g_free);
+	apply_theme (self);
+}
+
+void
 editor_app_apply_settings (LrgEditorApp *self)
 {
 	g_autofree gchar *layout = NULL;

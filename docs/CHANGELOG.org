@@ -33,6 +33,7 @@ The first track of the [[file:epics/living-world.org][Living World epic]]. What 
 - *Fix, materials that change*: a frame after a jump in time no longer bursts a brick, and what melts and boils gets no hotter than what heats it.
 - *Fix*: a material's file that is saved while the last change of it is read is read, too; on Windows also a second save in the same second.
 - *Fix*: a sculpted mesh is the same to the bit after undo and redo on every machine; a mixer no longer leaks its lock; on Windows every thread comes to the same digits as the main thread.
+- *Fix*: saving the theme that the editor uses no longer puts the panels back to the saved layout, which could bring another tab to the front.
 - *Fix, Windows*: levels keep the paths of their assets with slashes, so that they open elsewhere; the asset cache no longer deletes what it has just made, nor gives up on a file that somebody reads at that moment.
 - =make test RUN_JOBS=N= runs the suites side by side. All suites compile for Windows and arm64 again.
 - Examples: =binaural-demo=, =hrtf-fitting=.
