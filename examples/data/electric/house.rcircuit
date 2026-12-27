@@ -1,0 +1,14 @@
+# house.rcircuit - the fuse box of house.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# One residual-current device guards everybody who touches something, and one breaker each
+# line.  What opens the first makes the whole house dark: give the cellar one of its own
+# (from: feed) and the light stays on.
+type: circuit
+parts:
+  main:    { kind: residual, from: feed, amps: 0.03 }
+  light:   { kind: breaker, from: main, amps: 10 }
+  kitchen: { kind: breaker, from: main, amps: 16 }
+  cellar:  { kind: breaker, from: main, amps: 16, curve: c }

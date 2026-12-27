@@ -310,6 +310,9 @@ G_GNUC_INTERNAL void     editor_sources_init        (LrgEditorApp *self);
 G_GNUC_INTERNAL void     editor_sources_dispose     (LrgEditorApp *self);
 G_GNUC_INTERNAL const gchar * editor_entry_type_name (LrgAssetType type, gboolean is_folder);
 
+/* --- lrg-editor-power-panel.c --- */
+G_GNUC_INTERNAL void     editor_power_panel_tick    (LrgEditorApp *app);
+
 /* --- lrg-editor-air-panel.c --- */
 G_GNUC_INTERNAL void     editor_air_panel_tick      (LrgEditorApp *app);
 G_GNUC_INTERNAL gchar *  editor_air_panel_warnings  (LrgEditorApp *app, LrgNode *node, gboolean *out_new);

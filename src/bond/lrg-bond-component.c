@@ -36,6 +36,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-bond-component-private.h"
 #include "lrg-bond-private.h"
+#include "../electric/lrg-powered.h"
 
 #define VOICES     4u
 #define APART      1.5f
@@ -85,9 +86,14 @@ struct _LrgVesselComponent
 	gboolean     solid;           /* and is not hollow */
 	guint        round;           /* sides of the liquid that is drawn, 0 for none */
 	gchar       *shows;
+	gfloat               share;             /* by its current, 1 when it runs by itself */
+	gfloat               heat;              /* W it gets, below 0 when it runs by itself */
 };
 
-G_DEFINE_FINAL_TYPE (LrgVesselComponent, lrg_vessel_component, LRG_TYPE_COMPONENT)
+static void lrg_vessel_component_powered_init (LrgPoweredInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgVesselComponent, lrg_vessel_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_POWERED, lrg_vessel_component_powered_init))
 
 enum
 {
@@ -120,6 +126,24 @@ vessel_leave (LrgVesselComponent *self)
 	g_clear_weak_pointer (&self->bond);
 	self->id = self->ways[0] = self->ways[1] = 0;
 	self->weighed = self->solid = FALSE;
+}
+
+/* What an appliance on the same entity gives it; NULL: it runs by itself. */
+static gdouble
+lrg_vessel_component_set_power (LrgPowered     *powered,
+                                const LrgPower *power)
+{
+	LrgVesselComponent *self = LRG_VESSEL_COMPONENT (powered);
+	/* it warms with what there is, and cools by its share of what it can */
+	self->share = power != NULL ? (gfloat) power->share : 1.0f;
+	self->heat = power == NULL ? -1.0f : self->watts > 0.0f ? (gfloat) power->watts : 0.0f;
+	return power != NULL ? (gdouble) self->heat : 0.0;
+}
+
+static void
+lrg_vessel_component_powered_init (LrgPoweredInterface *iface)
+{
+	iface->set_power = lrg_vessel_component_set_power;
 }
 
 static void
@@ -384,6 +408,8 @@ lrg_vessel_component_class_init (LrgVesselComponentClass *klass)
 static void
 lrg_vessel_component_init (LrgVesselComponent *self)
 {
+	self->share = 1.0f;
+	self->heat = -1.0f;
 	self->area = self->height = 1.0f;
 	self->liquid = g_strdup ("water");
 	self->gas = g_strdup ("air");
@@ -442,9 +468,13 @@ struct _LrgPipeComponent
 	gfloat       pump_flow;
 	LrgAirDraught *hiss;          /* gas that rushes through it, */
 	guint        plays;           /* and its number in the LrgAirSound */
+	gfloat       speed;                     /* of its pump by the current, 1 when it runs by itself */
 };
 
-G_DEFINE_FINAL_TYPE (LrgPipeComponent, lrg_pipe_component, LRG_TYPE_COMPONENT)
+static void lrg_pipe_component_powered_init (LrgPoweredInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgPipeComponent, lrg_pipe_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_POWERED, lrg_pipe_component_powered_init))
 
 enum
 {
@@ -500,6 +530,26 @@ pipe_leave (LrgPipeComponent *self)
 	g_clear_weak_pointer (&self->bond);
 	self->id = 0;
 	self->stale = TRUE;
+}
+
+/* What an appliance on the same entity gives it; NULL: it runs by itself. */
+static gdouble
+lrg_pipe_component_set_power (LrgPowered     *powered,
+                              const LrgPower *power)
+{
+	LrgPipeComponent *self = LRG_PIPE_COMPONENT (powered);
+	const gfloat speed = power != NULL ? (gfloat) MIN (power->speed, 10.0) : 1.0f;
+
+	if (speed != self->speed && (self->pump_pressure > 0.0f || self->pump_flow > 0.0f))
+		self->stale = TRUE;
+	self->speed = speed;
+	return 0.0;
+}
+
+static void
+lrg_pipe_component_powered_init (LrgPoweredInterface *iface)
+{
+	iface->set_power = lrg_pipe_component_set_power;
 }
 
 static void
@@ -738,6 +788,7 @@ lrg_pipe_component_class_init (LrgPipeComponentClass *klass)
 static void
 lrg_pipe_component_init (LrgPipeComponent *self)
 {
+	self->speed = 1.0f;
 	self->diameter = 0.05f;
 	self->roughness = 1.5e-6f;
 	self->open = 1.0f;
@@ -1635,7 +1686,7 @@ tell_parts (LrgBondComponent *self,
 			if (now->w.pump_flow != p->pump_flow)
 				g_object_set (p, "pump-flow", MIN (now->w.pump_flow, 1e6f), NULL);
 			/* the bond knows it already */
-			p->stale = stale;
+			p->stale = stale || p->speed != 1.0f;
 			break;
 		}
 	}
@@ -1731,7 +1782,7 @@ follow_vessel (LrgBondComponent   *self,
 	}
 	else
 		lrg_bond_move_vessel (self->bond, v->id, at);
-	lrg_bond_set_heat (self->bond, v->id, v->watts, v->wall);
+	lrg_bond_set_heat (self->bond, v->id, v->watts > 0.0f && v->heat >= 0.0f ? v->heat : v->watts * v->share, v->wall);
 	weigh_vessel (self, v, entity);
 	open_vessel (v, self->bond, 0, v->open_top);
 	open_vessel (v, self->bond, 1, v->open_bottom);
@@ -1870,8 +1921,9 @@ follow_pipe (LrgBondComponent *self,
 	way.crest = p->crest;
 	way.open = p->open;
 	way.check = p->check;
-	way.pump_pressure = p->pump_pressure;
-	way.pump_flow = p->pump_flow;
+	/* a pump moves liquid by its speed, and presses by the square of it */
+	way.pump_pressure = p->pump_pressure * p->speed * p->speed;
+	way.pump_flow = p->pump_flow * p->speed;
 	for (k = 0; k < 3 && far > 1e-4f; k++)
 		way.direction[k] = (at[1][k] - at[0][k]) / far;
 	if (p->id == 0)
@@ -2707,7 +2759,9 @@ lrg_bond_component_new (void)
 
 /* ----- Saving ----- */
 
-/* What was set since the last step would only get to the bond in the next. */
+/* What was set since the last step would only get to the bond in the next.  Pumps and
+ * heaters are saved as they are at full power: what they get says the circuit, and the
+ * next step puts that in again. */
 static void
 catch_up (LrgBondComponent *self,
           GPtrArray        *vessels,
@@ -2728,7 +2782,7 @@ catch_up (LrgBondComponent *self,
 	}
 	for (i = 0; i < pipes->len; i++)
 	{
-		const LrgPipeComponent *p = g_ptr_array_index (pipes, i);
+		LrgPipeComponent *p = g_ptr_array_index (pipes, i);
 
 		for (k = 0; k < self->bond->pipes->len && p->bond == self->bond; k++)
 		{
@@ -2739,6 +2793,8 @@ catch_up (LrgBondComponent *self,
 			now->w.open = p->open;
 			now->w.pump_pressure = p->pump_pressure;
 			now->w.pump_flow = p->pump_flow;
+			if (p->speed != 1.0f)
+				p->stale = TRUE;
 			break;
 		}
 	}

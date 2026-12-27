@@ -20,6 +20,7 @@
 #include "../world3d/components/lrg-collider-component3d.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "lrg-hull-component-private.h"
+#include "../electric/lrg-powered.h"
 
 GType
 lrg_hull_room_kind_get_type (void)
@@ -65,9 +66,13 @@ struct _LrgHullRoomComponent
 	gfloat            pump;
 	LrgHullComponent *hull;             /* weak */
 	guint             number;
+	gfloat            speed;            /* of its pump by the current, 1 when it runs by itself */
 };
 
-G_DEFINE_FINAL_TYPE (LrgHullRoomComponent, lrg_hull_room_component, LRG_TYPE_COMPONENT)
+static void lrg_hull_room_component_powered_init (LrgPoweredInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgHullRoomComponent, lrg_hull_room_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_POWERED, lrg_hull_room_component_powered_init))
 
 enum
 {
@@ -125,7 +130,7 @@ _lrg_hull_room_component_plan (LrgHullRoomComponent *self,
 	out->pump_pressure = self->pump_pressure;
 	out->flood = self->flood;
 	out->blow = self->blow;
-	out->pump = self->pump;
+	out->pump = self->pump * self->speed;
 	if (self->kind == LRG_HULL_ROOM_BOTTLE)
 		return TRUE;
 	switch (self->shape)
@@ -186,11 +191,34 @@ room_changed (LrgHullRoomComponent *self,
 		memset (&plan, 0, sizeof plan);
 		plan.flood = self->flood;
 		plan.blow = self->blow;
-		plan.pump = self->pump;
+		plan.pump = self->pump * self->speed;
 		_lrg_hull_component_steer_room (self->hull, self->number, &plan);
 	}
 	else
 		lrg_hull_component_rebuild (self->hull);
+}
+
+/* What an appliance on the same entity gives it; NULL: it runs by itself. */
+static gdouble
+lrg_hull_room_component_set_power (LrgPowered     *powered,
+                                   const LrgPower *power)
+{
+	LrgHullRoomComponent *self = LRG_HULL_ROOM_COMPONENT (powered);
+	const gfloat speed = power != NULL ? (gfloat) MIN (power->speed, 1.0) : 1.0f;
+
+	if (speed != self->speed)
+	{
+		self->speed = speed;
+		if (self->pump != 0.0f)
+			room_changed (self, ROOM_PUMP);
+	}
+	return 0.0;
+}
+
+static void
+lrg_hull_room_component_powered_init (LrgPoweredInterface *iface)
+{
+	iface->set_power = lrg_hull_room_component_set_power;
 }
 
 static void
@@ -453,6 +481,7 @@ lrg_hull_room_component_class_init (LrgHullRoomComponentClass *klass)
 static void
 lrg_hull_room_component_init (LrgHullRoomComponent *self)
 {
+	self->speed = 1.0f;
 	self->shape = LRG_COLLIDER3D_BOX;
 	self->size[0] = 2.0f;
 	self->size[1] = 2.0f;

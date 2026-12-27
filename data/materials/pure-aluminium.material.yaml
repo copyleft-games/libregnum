@@ -22,7 +22,7 @@ friction-at-rest: 0.61
 corrosion-rate: 0.13 um/year
 corrosion-rate-sea: 36 um/year
 electrode-potential: -0.88 V
-resistivity: 2.82e-8 ohm m
+resistivity: { value: 2.82e-8 ohm m, temperature: { 200 K: 0.598, 273 K: 0.912, 293 K: 1, 400 K: 1.462, 600 K: 2.31, 800 K: 3.251, 900 K: 3.775, 933 K: 3.987 } }
 color: "#d0d2d4"
 corrosion-slowing: 0.728
 corrosion-salt-share: 0.310449
@@ -48,7 +48,7 @@ sources:
   "ISO 9223:2012 equation 4 at 10 C, 75 %, 5 mg/m2 of SO2 and 3 of salt a day; 53 years in the open lost as much as it says, one by one between a third and three times (Panchenko and others 2018, AIMS Materials Science 5, 624, tables 2 and 3)": corrosion-rate
   "Reinhart 1969, NCEL N-1023 (archive.org) table 3, 1100-H14 at 1.5 m deep, 1.4 mil/year in the first half year": corrosion-rate-sea
   "corrosion.com.au, corrosion potentials in flowing sea water against calomel, aluminium alloys, middle of -0.76 to -1.00": electrode-potential
-  azom.com/article.aspx?ArticleID=2798, 1050 H14, printed there ten times as large: resistivity
+  "azom.com/article.aspx?ArticleID=2798, 1050 H14, printed there ten times as large, by heat Desai and others 1984, J. Phys. Chem. Ref. Data 13, 1131, table 1": resistivity
   "guess: upper end of the 22 to 35 that Ashby and Ansys 2021 give for aluminium alloys": toughness
   "guess: some tenths of a millimetre in a first year, of the size Aziz and Godard found": pitting-rate
   "guess: with its skin of oxide": melt-tension

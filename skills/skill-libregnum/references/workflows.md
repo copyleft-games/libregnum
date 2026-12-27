@@ -132,6 +132,13 @@ Gameplay, effect and sound assets (.rbt .rfsm .rparticles .rweather .rmixer .rti
 4. Without a device: `mixer.preview {playing, snapshot}` then `mixer.meters`; `mixer.save`. Without `path` every mixer.* method uses the project's default mixer.
 5. Emitters: `audio.set {node, params:{min_distance, max_distance, rolloff_mode, rolloff_curve_keys, cone_outer_angle, cone_inner_angle, bus, occlusion}}` (max_distance is stored as the node's `radius`); `audio.curve {node}`, `audio.buses`. The viewport shows min/max spheres and the cone with drag handles.
 
+## Wire a building (0.42)
+1. `power create power-mains` (or `power-generator`, which brings its engine and `machine3d`), `power-breaker` for each line, then switches and lamps where they belong; `power items` has the kinds.
+2. `power cable AMPS METRES` says which copper; `power connect FROM TO area=...` lays it. By hand: Tools > Draw Cable.
+3. `power info 2` plays a copy for 2 s and lists findings; mend with copper or a smaller breaker, not by taking a breaker out.
+4. Logic: paste a recipe from `docs/guides/power-recipes.org` instead of writing a script.
+5. Look at it: `power show overlay=amps`, then `screenshot`.
+
 ## 2D tools (0.9.0)
 - Tiles panel: drop an .rtileset on the tileset zone; pick a rule tile chip to paint with autotiling (one undo step per gesture); "Refresh all" = `tiles.refresh`. Brush transforms: X mirror, Shift+X vertical flip, Z rotate (Y stays snap). Grid layout (orthogonal / isometric / staggered / hexagonal) = `tiles.grid`. Script: `tiles.paint '{"cells":[3,3,4,3],"rule_tile":"plateau"}'`, `tiles.brush`, `tiles.cell_at`.
 - .rtileset editor: Tile page (flags, collision polygons, custom data, animation) and Rule tiles page (3x3 masks, outputs + weights, 16/47 presets, preview). `tileset.*` uses 0-based tile indices; map cells and `tiles.*` use 1-based ids.

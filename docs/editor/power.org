@@ -1,0 +1,150 @@
+#+title: Power in the Editor
+#+description: The Power panel (a meter, colours on cables, logic, machines, checks), the tool that lays cables, things to add, presets
+#+authors: Zach Podbielniak
+#+categories: libregnum editor electricity machines
+
+* Power in the Editor
+:PROPERTIES:
+:CUSTOM_ID: editor-power
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:overview.org][Editor Module]]* > Power
+#+end_quote
+
+Cables, breakers, lamps, motors and what switches them, put into a level, joined and measured. What the parts are is in [[file:../modules/electric/index.org][Electric]] and [[file:../modules/machine/index.org][Machine]]; a house from nothing in [[file:../guides/wiring-a-building.org][Wiring a building]]. Since 0.42.
+
+[[file:images/power-circuit.png]]
+
+/A workshop while it plays. The cable to the heater is red: 18.2 A go through copper that bears 14.1 A./
+
+** A lamp that burns
+:PROPERTIES:
+:CUSTOM_ID: editor-power-start
+:END:
+1. *Create > Electricity and Machines > Mains*. The =electric3d= the level needs comes with it.
+2. The same for a *Breaker*, a *Light Switch* and a *Lamp*; put them where they belong.
+3. *Tools > Draw Cable*. Click the mains, then points along the wall, then the breaker. Then from the breaker to the switch, and from the switch to the lamp.
+4. Select the switch and press its button in the Power panel, or tick =closed= in the inspector.
+5. *Level > Check the Electricity* says what is still wrong.
+
+** The panel
+:PROPERTIES:
+:CUSTOM_ID: editor-power-panel
+:END:
+On the right, a tab beside Air. *View > Panels > Power*, or =lrgeditorctl power show PAGE=.
+
+| Page | |
+|------+-|
+| Level | how much is taken and lost, what takes the most, the choice of what the viewport shows, *Draw Cable* |
+| Circuit | a meter at the selected part: volts, amperes and how many it bears, watts, temperature, what feeds it; its switch; its power over the last half minute while the level plays; and all parts, each with a bar of how much of what it bears goes through |
+| Logic | [[file:../modules/electric/control.org][control blocks and sensors]], and which are on |
+| Machines | motors, generators, shafts and what joins them: turns a minute, N m, watts, slipping |
+| Check | [[#editor-power-check][what is wrong]], and *Look Again*. A click goes there |
+
+[[file:images/power-level-latte.png]]
+
+/The Level page, and volts on the parts. The heater, behind the thinnest cable, has the fewest./
+
+While the level plays, the numbers are of that moment. Else they are of a copy of the level a second after it begins, made again when the level has changed and been still for a moment. The copy has no scripts.
+
+** Colours in the viewport
+:PROPERTIES:
+:CUSTOM_ID: editor-power-overlay
+:END:
+| Overlay | Colour |
+|---------+--------|
+| =none= | |
+| =volts= | grey without any, then from blue to red, which is the most there is in this level |
+| =amps= | by how much of what a cable or breaker bears goes through: blue little, green half, red all of it and more. White: current, but nothing says how much it bears |
+| =heat= | temperature of the copper, from blue at 20 °C to red at 70 °C, where PVC begins to age. Of a lamp it is the filament, which is meant to be red |
+
+Numbers that would cover each other are left out, never that of the selected part. The commands /Show Volts/, /Show Amperes/ and /Show Heat of Cables/ switch them too (command palette, keys of your own), and =lrgeditorctl power show overlay=amps=.
+
+** The cable tool
+:PROPERTIES:
+:CUSTOM_ID: editor-power-cable
+:END:
+*Tools > Draw Cable*, or the button of the Level page. The first click is what feeds, the next ones are points on walls and floors the cable goes by, the last one is what is fed. *Backspace* takes back a point, *Escape* gives up the cable, and once more the tool.
+
+The cable is a node with a =wire3d= and a child for each point, so it can be moved like anything else, and one undo step. /Size/ on the Level page is the copper it gets: one you choose, or /By what it leads to/, the thinnest usual size from 1.5 mm^{2} up that bears what its end takes and loses no more than a twentieth of the volts. /Cores/ says whether it has a neutral and an earth. Other loads at the same end come later: *Check* finds a cable that has become too thin.
+
+** Add things
+:PROPERTIES:
+:CUSTOM_ID: editor-power-create
+:END:
+*Create > Electricity and Machines*, or =lrgeditorctl power create KIND=. =lrgeditorctl power items= has the kinds.
+
+| Things | Component | |
+|--------+-----------+-|
+| Mains, Battery, Generator with its Engine | =power-source3d=, =battery3d=, =generator3d= | 230 V; a car's 12 V; 5 kW |
+| Transformer | =transformer3d= | 230 V to 12 V |
+| Breaker, Residual-Current Device, Fuse | =breaker3d= | 16 A; 30 mA; 16 A |
+| Fuse Box (from a file) | =circuit3d= | whatever its [[file:../modules/electric/wiring.org::#wiring-file][=.rcircuit=]] file has |
+| Light Switch, Socket | =switch3d=, =socket3d= | off at first; also a box where cables meet |
+| Lamp, Electric Heater, Electric Fan, Device | =appliance3d= | 60 W; 2 kW; 50 W; 100 W |
+| Somebody Who Can Be Shocked | =shock3d= | [[file:../modules/electric/water-and-shock.org][what it touches harms it]] |
+| Button, Start and Stop, Time Switch, Blinker | =control3d= | name their inputs, and them in the =control= of what they switch |
+| Motion Sensor, Dusk Sensor, Float Switch, Thermostat, Pressure Plate | =sensor3d= | |
+| Motor, Shaft, Flywheel, Gearbox, Belt, Clutch, Winch | =motor3d=, =shaft3d=, =gearbox3d=, =winch3d= | name the shafts they join |
+
+Each component has presets in the inspector; =lrgeditorctl power presets= lists them.
+
+** Check
+:PROPERTIES:
+:CUSTOM_ID: editor-power-check
+:END:
+[[file:images/power-check-latte.png]]
+
+/What is wrong with the workshop: the cable that is too thin, and the breaker that would not save it./
+
+| Finding | What to do |
+|---------+------------|
+| =too-thin= | more goes through a cable than it bears: thicker copper, or less behind it |
+| =unguarded= | nothing opens when this cable has a short: put a breaker before it |
+| =guard-too-large= | the breaker lets through more than the cable bears: a smaller one, or thicker copper |
+| =opened= | a breaker or fuse opened by itself while it was looked at |
+| =burnt= | a cable did not last that long |
+| =broken= | a lamp or device had more volts than it is made for |
+| =many-volts=, =few-volts= | it has more or fewer volts than it is made for. Fewer: a shorter or thicker cable |
+| =unfed= | nothing leads to it |
+| =loose= | a =from=, =to=, =control= or an input names what is not there |
+| =no-electric=, =no-machine= | the level lacks the component that makes the rest work, or it is switched off |
+| =no-source= | no mains, battery or generator |
+| =no-inputs= | a control block that needs inputs has none |
+| =always-on= | a sensor whose value is one that it always reaches |
+
+** From the shell
+:PROPERTIES:
+:CUSTOM_ID: editor-power-shell
+:END:
+#+begin_src sh
+lrgeditorctl power create power-mains 'location=[-3,1.5,0]'
+lrgeditorctl power create power-breaker 'location=[-2,1.5,0]'
+lrgeditorctl power create power-lamp 'location=[2,2,0]'
+lrgeditorctl power connect Mains Breaker area=6
+lrgeditorctl power cable 16 15                # which copper for 16 A over 15 m
+lrgeditorctl power connect Breaker Lamp area=1.5 name="Lamp Line"
+lrgeditorctl power info 5                     # five seconds after the level begins
+lrgeditorctl power read "Lamp Line"
+#+end_src
+
+All verbs: [[file:lrgeditorctl.org::#verbs-power][lrgeditorctl]]; methods: [[file:ipc-protocol.org::#ipc-power][IPC]]; agents have them as =power_*=. All of them work without a window.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: editor-power-limits
+:END:
+- Scripts do not run in the copy that is looked at, so what a script switches counts as it stands in the level.
+- A breaker that opens after a minute is not found by a look of one second. =power info 60= waits that long; a fuse that melts after an hour is what =guard-too-large= and =too-thin= are for.
+- What is in a =.rcircuit= file is shown and measured, and changed in the file.
+- The cable tool sees surfaces that can be clicked. A point in the air is a child of the cable that is moved there afterwards.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: editor-power-api
+:END:
+=LrgEditorPowerPanel= (=lrg_editor_power_panel_new()=); the editor's own is =lrg_editor_power_panel_find()=.
+
+- =lrg_editor_power_panel_get_page()=, =lrg_editor_power_panel_set_page()= (=LrgEditorPowerPage=, =lrg_editor_power_page_get_type()=), =lrg_editor_power_panel_get_overlay()=, =lrg_editor_power_panel_set_overlay()= (=LrgEditorPowerOverlay=, =lrg_editor_power_overlay_get_type()=)
+- The cable tool: =lrg_editor_power_panel_get_drawing()=, =lrg_editor_power_panel_set_drawing()=
+- For a viewport: =lrg_editor_power_panel_record_overlay()=, =lrg_editor_power_panel_paint()=, =lrg_editor_power_panel_handle_press()=, =lrg_editor_power_panel_handle_motion()=, =lrg_editor_power_panel_handle_key()=

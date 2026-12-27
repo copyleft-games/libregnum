@@ -35,6 +35,7 @@
 #include "../lrg-world3d-physics-private.h"
 #include "../../core/lrg-math3d.h"
 #include "../../lrg-log.h"
+#include "../../electric/lrg-powered.h"
 
 struct _LrgJointComponent
 {
@@ -62,9 +63,14 @@ struct _LrgJointComponent
 	guint             body_a;
 	guint             body_b;
 	gboolean          broken;
+	gfloat            speed;          /* of its motor by the current, 1 when it runs by itself */
+	gfloat            pull;
 };
 
-G_DEFINE_FINAL_TYPE (LrgJointComponent, lrg_joint_component, LRG_TYPE_COMPONENT)
+static void lrg_joint_component_powered_init (LrgPoweredInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgJointComponent, lrg_joint_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_POWERED, lrg_joint_component_powered_init))
 
 enum
 {
@@ -182,6 +188,23 @@ world_frame (LrgJointComponent *self,
 }
 
 /* Builds the LrgJoint for the current kind and settings. */
+static gboolean
+has_motor (LrgJointComponent *self)
+{
+	return self->kind == LRG_JOINT_HINGE || self->kind == LRG_JOINT_SLIDER;
+}
+
+static void
+run_motor (LrgJointComponent *self,
+           LrgJoint          *joint)
+{
+	const LrgJointAxis axis = self->kind == LRG_JOINT_HINGE ? LRG_JOINT_AXIS_ROTATION_X : LRG_JOINT_AXIS_TRANSLATION_X;
+	const gfloat       force = self->motor_max_force * self->pull;
+
+	lrg_joint_set_motor (joint, axis, force > 0.0f ? LRG_JOINT_MOTOR_VELOCITY : LRG_JOINT_MOTOR_OFF, force);
+	lrg_joint_set_motor_target_velocity (joint, axis, self->motor_velocity * self->speed);
+}
+
 static LrgJoint *
 create_joint (LrgJointComponent *self,
               LrgEntity3D       *entity,
@@ -256,15 +279,8 @@ create_joint (LrgJointComponent *self,
 	    (self->kind == LRG_JOINT_SLIDER || self->kind == LRG_JOINT_DISTANCE))
 		lrg_joint_set_limit_spring (joint, LRG_JOINT_AXIS_TRANSLATION_X, self->spring_frequency,
 		                            self->spring_damping);
-	if (self->motor_max_force > 0.0f &&
-	    (self->kind == LRG_JOINT_HINGE || self->kind == LRG_JOINT_SLIDER))
-	{
-		LrgJointAxis motor_axis = self->kind == LRG_JOINT_HINGE ? LRG_JOINT_AXIS_ROTATION_X
-		                                                        : LRG_JOINT_AXIS_TRANSLATION_X;
-
-		lrg_joint_set_motor (joint, motor_axis, LRG_JOINT_MOTOR_VELOCITY, self->motor_max_force);
-		lrg_joint_set_motor_target_velocity (joint, motor_axis, self->motor_velocity);
-	}
+	if (self->motor_max_force > 0.0f && has_motor (self))
+		run_motor (self, joint);
 	if (self->break_force > 0.0f)
 		lrg_joint_set_break_force (joint, self->break_force);
 	return joint;
@@ -373,6 +389,39 @@ static const LrgPhysicsClientClass joint_client = {
 /* ==========================================================================
  * LrgComponent hooks
  * ========================================================================== */
+
+/* What an appliance on the same entity gives it; NULL: it runs by itself. */
+static gdouble
+lrg_joint_component_set_power (LrgPowered     *powered,
+                               const LrgPower *power)
+{
+	LrgJointComponent *self = LRG_JOINT_COMPONENT (powered);
+	const gfloat speed = power != NULL ? (gfloat) MIN (power->speed, 10.0) : 1.0f;
+	/* the force of a motor goes with the square of the volts */
+	const gfloat pull = power == NULL ? 1.0f : power->share > 0.0 ? (gfloat) MIN (power->volts * power->volts, 100.0) : 0.0f;
+
+	if (speed == self->speed && pull == self->pull)
+		return 0.0;
+	self->speed = speed;
+	self->pull = pull;
+	if (self->joint == NULL || self->motor_max_force <= 0.0f || !has_motor (self))
+		return 0.0;
+	run_motor (self, self->joint);
+	/* something that came to rest does not notice by itself */
+	if (self->physics != NULL)
+	{
+		(void) lrg_dynamics_world_wake_body (self->physics, self->body_a, NULL);
+		if (self->body_b != LRG_DYNAMICS_WORLD_BODY)
+			(void) lrg_dynamics_world_wake_body (self->physics, self->body_b, NULL);
+	}
+	return 0.0;
+}
+
+static void
+lrg_joint_component_powered_init (LrgPoweredInterface *iface)
+{
+	iface->set_power = lrg_joint_component_set_power;
+}
 
 static void
 lrg_joint_component_world_entered (LrgComponent *component,
@@ -689,6 +738,7 @@ lrg_joint_component_class_init (LrgJointComponentClass *klass)
 static void
 lrg_joint_component_init (LrgJointComponent *self)
 {
+	self->speed = self->pull = 1.0f;
 	self->kind = LRG_JOINT_POINT;
 	self->axis[1] = 1.0f;
 	self->spring_damping = 1.0f;

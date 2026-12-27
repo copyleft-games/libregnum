@@ -1,0 +1,75 @@
+#+title: A house with its own electricity
+#+description: examples/power-house.c: a generator, a fuse box, lamps, a cellar that floods, and what a cut cable does in the water
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-27T14:00:00-05:00
+#+updated: 2026-12-27T14:00:00-05:00
+#+version: 0.42
+
+* A house with its own electricity
+:PROPERTIES:
+:CUSTOM_ID: power-house
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > A house with its own electricity
+#+end_quote
+
+=examples/power-house.c= opens =examples/data/electric/house.rlevel=, a house that is cut open, and lets two things go wrong. An engine turns a generator, a cable leads to a fuse box, and from there to lamps, a heater, a socket and a pump in the cellar. The program does not say what happens: it bursts a water main and later cuts a cable, and the level does the rest.
+
+[[file:images/power-house.png]]
+
+| Seconds | What happens | Why |
+|---------+--------------+-----|
+| 3 | the main bursts, 50 l/s | the program gives a =liquid-source3d= its rate |
+| about 28 | the pump starts | the water has reached 12 cm, and the float switch (a =sensor3d=) is the =control= of the pump |
+| 8 s later | the cable of the pump is cut | =lrg_wire_component_cut()= |
+| within 0.1 s | the whole house is dark | the live end lies in the water, some current goes to the ground through it, and the residual-current device opens at 30 mA |
+
+[[file:images/power-house-dark.png]]
+
+After that the water rises. Close the breakers with R: they open again at once, for the end still lies there. The way out is the one in a real house: switch the cellar off with 4, close the others with R, and there is light again.
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: power-house-build
+:END:
+#+begin_src sh
+make examples
+examples/build/release/examples/power-house
+examples/build/release/examples/power-house --free
+examples/build/release/examples/power-house --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--free= | nothing happens unless a key is pressed |
+| =--level FILE= | another level in which the things have the same names |
+| =--screenshot FILE=, =--frames N= | a PNG after N frames; the pump runs at 2060 and it is dark at 2300 |
+| =--self-test= | plays the story without a window and checks it (in =tests/test-examples-smoke.sh=) |
+
+Keys: 1 and 2 are the light switches, 3 the heater, 4 the breaker of the cellar, B bursts the main, S shuts it off, C cuts the cable of the pump, R closes the breakers, Backspace starts again.
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: power-house-how
+:END:
+- The *level* has all of the electricity in it: one =electric3d=, a =generator3d= on a =shaft3d= that an engine drives, a =circuit3d= with the fuse box from =house.rcircuit=, and =wire3d= cables between them. [[file:../modules/electric/components.org][Levels]] explains the parts.
+- The *lamps* are an =appliance3d= beside a =lamp3d=. The bulb and the light below them go dim with the volts and go out with the current.
+- =meter()= reads any part by its name, also those in the box (=Box/main=). The panel is made of nothing else.
+- =on_opened()= and =on_spark()= are handlers of signals. They only write lines, and could play a sound or start a quest.
+- =cut_pump_line()= cuts at a place in the world. An axe, a falling beam or a bullet does the same without any code, see [[file:../modules/electric/faults.org][What goes wrong]].
+
+** Things to try
+:PROPERTIES:
+:CUSTOM_ID: power-house-try
+:END:
+- Take the residual-current device out: in =house.rcircuit= make =main= a ={ kind: breaker, from: feed, amps: 40 }=. The light stays on, and the water in the cellar is dangerous to step into ([[file:../modules/electric/water-and-shock.org][Water and people]]).
+- Press 3 a few times and watch the engine: the governor lets it go a little slower under load.
+- Set =earthed: false= at the generator. The first fault then opens nothing, since no current finds its way back.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: power-house-see
+:END:
+- [[file:../modules/electric/index.org][Electricity]] and [[file:../modules/machine/index.org][Machines]]
+- [[file:../editor/power.org][The Power panel]] of the editor

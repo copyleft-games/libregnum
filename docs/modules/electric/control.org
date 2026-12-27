@@ -1,0 +1,260 @@
+* Control logic and sensors
+:PROPERTIES:
+:CUSTOM_ID: control
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Electric]]* > Control logic
+#+end_quote
+
+A float switch starts a pump, a lamp comes on when somebody walks by and goes off a minute later, a press runs until somebody hits the stop button. That is a handful of blocks that ask each other: relays, timers, latches, comparators and sensors. They live in a level as =control3d= and =sensor3d=, in an =.rcircuit= file under =controls:=, or alone in an =LrgControlNet=. Since 0.42. Nothing is switched unless a part says what switches it.
+
+*Headers* - =electric/lrg-control-net.h=, =electric/lrg-control-component.h= (through =<libregnum.h>=)
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: control-quick
+:END:
+A light in a yard, when it is dark and something moves, and for 30 s after:
+
+#+begin_src yaml :load level
+type: level
+name: yard
+nodes:
+  - {name: Electric, components: [{type: electric3d}]}
+  - name: Grid
+    transform: {location: [0, 3, 0]}
+    components: [{type: power-source3d, props: {volts: 230}}]
+  - name: Dusk
+    transform: {location: [0, 4, 0]}
+    components:
+      - {type: sensor3d, props: {senses: light, value: 0.02, band: 0.02, below: true}}
+  - name: Eye
+    transform: {location: [0, 2.5, 0.2], rotation: [-0.26, 0, 0]}
+    components:
+      - {type: sensor3d, props: {senses: motion, value: 0.3, range: 12}}
+  - name: Hold
+    components:
+      - {type: control3d, props: {kind: delay, inputs: Eye, seconds: 0, seconds-off: 30}}
+  - name: Both
+    components:
+      - {type: control3d, props: {kind: and, inputs: "Dusk, Hold"}}
+  - name: Lamp
+    transform: {location: [0, 3, 0.3]}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 60, from: Grid, control: Both}}
+      - {type: light, props: {range: 12}}
+      - {type: lamp3d}
+#+end_src
+
+The same without a level: a motor that starts and stops by buttons, and not twice in 2 s.
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgControlNet) net = lrg_control_net_new ();
+	LrgControlPart           part;
+	guint                    i;
+
+	lrg_control_part_init (&part, LRG_CONTROL_KIND_INPUT);
+	g_assert_true (lrg_control_net_add (net, "Start", &part, NULL));
+	g_assert_true (lrg_control_net_add (net, "Stop", &part, NULL));
+
+	lrg_control_part_init (&part, LRG_CONTROL_KIND_LATCH);
+	part.inputs = "Start, Stop";
+	g_assert_true (lrg_control_net_add (net, "Run", &part, NULL));
+
+	lrg_control_part_init (&part, LRG_CONTROL_KIND_DELAY);
+	part.inputs = "Run";
+	part.seconds = 2.0;
+	g_assert_true (lrg_control_net_add (net, "Motor", &part, NULL));
+
+	(void) lrg_control_net_set (net, "Start", 1.0);
+	for (i = 0; i < 130; i++)
+		lrg_control_net_step (net, 1.0 / 60.0);
+	g_assert_true (lrg_control_net_is_on (net, "Motor"));
+
+	/* what stops it does so at once, for the time off is 0 */
+	(void) lrg_control_net_set (net, "Stop", 1.0);
+	lrg_control_net_step (net, 1.0 / 60.0);
+	g_assert_false (lrg_control_net_is_on (net, "Motor"));
+	return 0;
+}
+#+end_src
+
+** Blocks
+:PROPERTIES:
+:CUSTOM_ID: control-blocks
+:END:
+Each block has one number. *From 0.5 on it is on*; all but an input and a counter are 0 or 1.
+
+| =kind= | Inputs | What it does |
+|--------+--------+--------------|
+| =input= | none | is what =value= says: a button, a lever, whatever a game sets |
+| =and=, =or=, =xor= | 1 to 64 | all of them, one of them, an odd number of them |
+| =latch= | on, off | the first switches it on, the second off; when both are on it is off |
+| =toggle= | changes, off | changes each time the first comes on; the second switches it off |
+| =delay= | 1 | follows it, on after =seconds=, off after =seconds-off=. What does not last that long does not show |
+| =pulse= | 1 | on for =seconds= each time it comes on. While it runs it is not prolonged: that is a =delay= with =seconds-off= |
+| =blink= | none or 1 | =seconds= on, =seconds-off= off, while that is on |
+| =above= | what, with what | on from =value= up, off again when it is less by more than =band=. A second input takes the place of =value= |
+| =below= | what, with what | the same downwards |
+| =counter= | counts, to zero | how often the first came on; the second sets it to 0 |
+
+- *Inputs* are names with commas between: =Float, !Stop=. A =!= turns one over. A name that nothing has counts as 0; =lrg_control_net_get_loose()= lists those.
+- *=needs= and =least=*: a block works only while the one that it =needs= has at least =least= (0.5). Without it the block is off and forgets what it remembered. =needs: Grid.volts, least: 200= is a clock on the mains.
+- *Order*: in each step a block is reckoned after those it asks, however the level lists them, so a chain of twenty relays takes one step. In a ring somebody has to be first: that is the block that was added first, and the others see it as it was in the step before.
+- *Comes on* means: was off in the last step, and is on now. What is on already when it is first looked at has not come on.
+
+** Meters
+:PROPERTIES:
+:CUSTOM_ID: control-meters
+:END:
+An input can also be a meter of a [[file:wiring.org][part]]: its name, a dot, and what is measured, as in =Battery.level= or =Pump.amps=.
+
+| Meter | |
+|-------+-|
+| =volts=, =amps=, =watts=, =hertz= | as [[file:wiring.org::#wiring-tasks][=lrg_wiring_read()=]] has it |
+| =share= | of the watts or volts it is made for, 1 being all of it |
+| =astray= | A that go out and do not come back |
+| =casing= | V on its casing |
+| =kelvin= | of a lamp's filament or a cable's copper |
+| =worn= | how much of the life of its insulation is gone, 0 to 1 |
+| =level= | how full a battery is, 0 to 1 |
+| =closed=, =broken= | 0 or 1 |
+| =harm= | the number of [[file:faults.org][what is wrong with a cable]], 0 for nothing |
+
+The logic comes first in a step, so it sees what the meters showed at the end of the one before.
+
+** What it switches
+:PROPERTIES:
+:CUSTOM_ID: control-switches
+:END:
+=control= of a part names the block that closes it: =control: Run=, or =control: "!Run"= for a contact that opens. A part that is controlled is set in every step, so =closed= has no say while its block is there. Sources, batteries, switches, transformers, appliances, motors and generators have it. *Breakers, fuses and residual-current devices do not*: what protects must be able to stay open. Put a =switch3d= behind one.
+
+=lrg_wiring_set_control()= gives a part another block while it runs.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: control-level
+:END:
+Both need an =electric3d= in the level, which does not need any wires. A block is called as its entity, a second one of that name =Name#2=. As in [[file:components.org::#electric-components-names][=from= and =to=]], a path or a GUID will do for a name: =Kitchen/Button=, =Hall/Lamp.watts=, and =Box/timer= for the block of the file of a =circuit3d=.
+
+=control3d= (=LrgControlComponent=, =lrg_control_component_new()=):
+
+| Property | Default | |
+|----------+---------+-|
+| =kind= | =input= | see [[#control-blocks][Blocks]] |
+| =inputs= | nothing | names with commas between |
+| =value= | 0 | what an input is, or what a comparator compares with |
+| =band= | 0 | how far back a comparator has to go |
+| =seconds= | -1 | s; less than 0 is the usual 1 s |
+| =seconds-off= | -1 | s; less than 0 is the usual: 0 for a delay, 1 s for a blink |
+| =needs= | nothing | what it does not work without |
+| =least= | 0.5 | how much of that |
+
+=sensor3d= (=LrgSensorComponent=, =lrg_sensor_component_new()=) has =value=, =band=, =needs= and =least= too, and
+
+| Property | Default | |
+|----------+---------+-|
+| =senses= | =light= | see [[#control-sensors][Sensors]] |
+| =below= | FALSE | on from =value= down and not up |
+| =range= | 12 | m in which =motion= sees |
+| =angle= | 110 | degrees of its whole cone, around where the entity faces (-z) |
+
+Its =value= is 0 unless you say otherwise, and most things are 0 or more: give it one, or it is always on. What it measures is a block too, =Name.raw=.
+
+| To | |
+|----+-|
+| press a button | =lrg_control_component_set (button, 1.0)=, or set =value= from a script or a timeline |
+| ask a block | =lrg_control_part_component_is_on()=, =lrg_control_part_component_get_value()= |
+| hear of it | the signal =changed (value)= |
+| ask a sensor | =lrg_sensor_component_measure()= |
+| reach the net | =lrg_wiring_get_controls()= of =lrg_electric_component_get_wiring()= |
+
+What is set shows in the next step. All of a =control3d= can be changed while it runs; while its =kind= stays the same it remembers what it did.
+
+** Sensors
+:PROPERTIES:
+:CUSTOM_ID: control-sensors
+:END:
+| =senses= | Unit | What it is |
+|----------+------+------------|
+| =light= | 1 is a white light of intensity 1 beside it | the lights of the level that nothing hides, as the shader has them, from all sides; and the sky, when nothing is over it |
+| =heat= | K | of the fire or of the air there, or =ambient= of the =electric3d= |
+| =water= | m | of liquid over it, of a =liquid3d= or an ocean |
+| =motion= | m/s | the fastest body or =nav-agent= in its cone that nothing hides |
+| =weight= | kg | what presses down on the body of its entity, with all that stands on that. It needs a collider, and shows more while something lands |
+| =pressure= | Pa | more than outside: of the air of a room, and of liquid over it |
+
+They look in each step, and cost one ray for each light in reach, or for each thing that moves.
+
+** In a file
+:PROPERTIES:
+:CUSTOM_ID: control-file
+:END:
+A box with its own logic, in the [[file:wiring.org::#wiring-file][=.rcircuit= file]] of a =circuit3d=:
+
+#+begin_src yaml
+type: circuit
+parts:
+  relay: { kind: switch, from: feed, control: run }
+  pump:  { kind: load, watts: 750, from: relay }
+controls:
+  run:   { kind: latch, inputs: [high, low] }
+  high:  { kind: above, inputs: Tank Sensor.raw, value: 0.8 }
+  low:   { kind: below, inputs: Tank Sensor.raw, value: 0.1 }
+#+end_src
+
+The keys are =kind=, =inputs= (a text, or a list), =value=, =band=, =seconds=, =seconds-off=, =needs= and =least=. Unlike in a level, =seconds= has no -1: leave it out. A name means a block or a part of the file first, =feed.= the meters of what feeds it, and anything else what is there already. =lrg_wiring_to_data()= writes them.
+
+** Without a level
+:PROPERTIES:
+:CUSTOM_ID: control-code
+:END:
+| To | Call |
+|----+------|
+| begin | =lrg_control_net_new()=, =lrg_control_part_init()=, =lrg_control_net_add()= |
+| describe one anew, take one away | =lrg_control_net_change()=, =lrg_control_net_remove()= |
+| see what there is | =lrg_control_net_list()=, =lrg_control_net_get_part()=, =lrg_control_net_get_loose()= |
+| give it numbers from elsewhere | =lrg_control_net_set()= for inputs, or a function for all names it does not know: =lrg_control_net_set_meter_func()= |
+| let time pass | =lrg_control_net_step()=; the net of a wiring is stepped by that |
+| ask | =lrg_control_net_get()=, =lrg_control_net_is_on()=, the signal =changed (name, value)= |
+
+Errors are of =LRG_CONTROL_ERROR=: =NAME= (none, one that is taken, one that cannot be asked for), =VALUE= (what cannot be), =FULL= (more than 65535 blocks), =STATE= (what was saved is damaged). Nothing is changed by a call that fails.
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: control-saving
+:END:
+- *Saved games*: the =electric3d= saves what blocks remember along with the wiring. Without a level that is =lrg_control_net_save()= and =lrg_control_net_load()=; =lrg_wiring_save()= does not have it. A block that is not in both, or is of another kind, is left as it is.
+- *Rollback*: =LrgControlNet= is an =LrgSimStateful=, and part of the state of a wiring and of an =electric3d=.
+- With =deterministic= of the =electric3d= sensors take nothing from the picture or from air that is reckoned by threads: =light= is 0, and =heat= and =pressure= leave the air out. Give such a match an =input= that the game sets.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: control-limits
+:END:
+- Blocks have no wires and need no current, unless =needs= says so.
+- Nothing is faster than a step: a pulse of 1 ms lasts one step.
+- 0.5 as the border between off and on, 12 m and 110 degrees of a motion sensor, and the 0.3 m around a light in which its own shade does not hide it are choices, not measured.
+- The sky is seen by one ray straight up. Light that comes back from walls is not counted, so a room lit through a window is darker to a sensor than to the eye.
+- A motion sensor looks at the middle of a body, and 1 m over the feet of a =nav-agent=. A real one sees warmth that crosses its field; this one sees speed in any direction, also of cold things.
+- What a scale shows is reckoned with 9.81 m/s^2, whatever the gravity of the level.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: control-trouble
+:END:
+| What you see | Why |
+|--------------+-----|
+| nothing happens at all | is there an =electric3d=, and is it enabled? |
+| a part is not switched | =lrg_wiring_get_loose()= lists a =control= that nothing has; a breaker cannot be switched |
+| a sensor is always on | its =value= is 0 |
+| a sensor for motion sees nothing | it sits inside a wall, or faces the wrong way: -z of its entity |
+| a latch does not come on | its second input is on, and that wins |
+| a lamp flickers at dusk | the sensor sees the lamp itself: put it where it does not, or give it more =band= |
+
+** See also
+- [[file:components.org][Levels]], [[file:wiring.org][Wiring]], [[file:appliances.org][Appliances]]
+- [[file:../liquid/index.org][Liquid]], for a float switch; [[file:../physics/dynamics.org][Bodies]], for what moves

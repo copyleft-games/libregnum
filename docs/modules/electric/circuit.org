@@ -1,0 +1,164 @@
+* Circuits
+:PROPERTIES:
+:CUSTOM_ID: circuit
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Electric]]* > Circuits
+#+end_quote
+
+=LrgCircuit= holds nodes and parts and finds the voltages and currents that belong to them. It has no place, no picture and no clock of its own: a level, a server or a test steps it. The quick start is on the [[file:index.org::#electric-quick][module's page]].
+
+** Ideas
+:PROPERTIES:
+:CUSTOM_ID: circuit-ideas
+:END:
+- A *node* is metal at one voltage: a terminal, a busbar, the place where three wires meet. =LRG_CIRCUIT_EARTH= (0) is the ground everybody stands on.
+- A *part* joins two nodes, or two pairs of them. =a= to =b= is its direction: a current that goes this way counts above 0. A source that feeds something therefore shows amperes and watts below 0.
+- Numbers of nodes and parts are never those of something that was removed: an old number is refused, not mistaken for a new part, until its place was used 65536 times.
+- A voltage is between two nodes. A battery on a bench has 12 V between its poles and none against the ground: =lrg_circuit_are_joined()= says whether a voltage between two nodes means anything, and =lrg_circuit_get_volts()= is 0 where it does not. Who touches one pole is not shocked until something earths the other.
+- *Alternating current is reckoned in RMS values*, with a power factor and without phase.
+
+** Parts
+:PROPERTIES:
+:CUSTOM_ID: circuit-parts
+:END:
+Fill an =LrgCircuitPart= with zeros, then with what its kind needs, and give it to =lrg_circuit_add()=. What is not in the row is not looked at. A number that cannot be is refused with =LRG_CIRCUIT_ERROR_VALUE=, a node that is not there with =LRG_CIRCUIT_ERROR_NODE=, one part or node too many (=LRG_CIRCUIT_MAX_NODES=, 65535) with =LRG_CIRCUIT_ERROR_FULL=.
+
+| =LrgCircuitKind= | Takes | What it does |
+|------------------+-------+--------------|
+| =RESISTOR= | =ohms= | a wire, a heater; =lrg_circuit_add_resistor()= in short |
+| =SOURCE= | =volts=, =ohms= inside, =hertz= (0 is direct) | grid, generator, solar panel; =lrg_circuit_add_source()= in short |
+| =BATTERY= | =volts=, =ohms= inside, =watt_hours= (Wh), =level= (0 to 1) | feeds and is charged; empty it only takes, full it only gives |
+| =SWITCH= | =ohms= when closed | a switch, a relay's contact, a plug |
+| =FUSE= | =ohms=, =amps=, =curve= | [[file:protection.org][melts]] |
+| =BREAKER= | =ohms=, =amps=, =curve= | [[file:protection.org][opens, can be closed again]] |
+| =RESIDUAL= | =ohms= of each pole, =amps= of difference, four nodes | [[file:protection.org::#protection-residual][saves people]] |
+| =TRANSFORMER= | =ratio=, =ohms= seen from =c= and =d=, =watts= with nothing behind it at =volts=, four nodes | =c= to =d= has =ratio= times the voltage of =a= to =b=, and no joint with it |
+| =LAMP= | =volts=, =watts= | a filament: heats, glows, burns out |
+| =LOAD= | =watts=, =volts=, =power_factor= (0 counts as 1) | electronics, anything that takes its watts at any voltage |
+| =ONE_WAY= | =volts= it takes, =ohms= | a diode, the charger of a battery |
+
+=open= lets any of them start open. No part has less than =LRG_CIRCUIT_LEAST_OHMS= (10^{-5}), and one with more than =LRG_CIRCUIT_MOST_OHMS= (10^8) lets nothing through at all, so =INFINITY= is a fair resistance for a cut cable.
+
+** By task
+:PROPERTIES:
+:CUSTOM_ID: circuit-tasks
+:END:
+| To | Call |
+|----+------|
+| open or close anything | =lrg_circuit_set_closed()=; =FALSE= for a melted fuse or a burnt lamp |
+| put a new fuse or bulb in, fill a battery | =lrg_circuit_renew()= |
+| change a generator's voltage, a load's watts, a wire's ohms | =lrg_circuit_set_volts()=, =lrg_circuit_set_watts()=, =lrg_circuit_set_ohms()= |
+| know what a source or a motor sees of the rest | =lrg_circuit_get_supply()=: volts and ohms of all that is behind its poles, without itself. One pair of numbers stands for any circuit (Thévenin) |
+| let time pass | =lrg_circuit_step()=: lamps heat, batteries empty, fuses melt |
+| know what a part does | =lrg_circuit_read()= fills an =LrgCircuitReading= |
+| know the voltage and frequency at a node | =lrg_circuit_get_volts()=, =lrg_circuit_get_hertz()= |
+| hear that something opened by itself | the signal =opened=, after all of the step is done: handlers may change anything |
+| take away | =lrg_circuit_remove()=; =lrg_circuit_remove_node()= takes the parts at a node too |
+| ask what is there | =lrg_circuit_list_parts()=, =lrg_circuit_get()=, =lrg_circuit_has_node()= |
+
+Reading solves what is out of date, so what is read always belongs to what was last set. =lrg_circuit_solve()= does that alone, and is =FALSE= when parts that depend on their own voltage did not settle.
+
+A device that charges a battery from the mains:
+
+#+begin_src c
+/* @live is 230 V at 50 Hz, @plus the battery's; returns the transformer */
+static guint
+add_charger (LrgCircuit  *circuit,
+             guint        live,
+             guint        plus,
+             GError     **error)
+{
+	const guint    inside = lrg_circuit_add_node (circuit);
+	LrgCircuitPart part = { 0 };
+	guint          transformer;
+
+	part.kind = LRG_CIRCUIT_KIND_TRANSFORMER;
+	part.a = live;
+	part.b = LRG_CIRCUIT_EARTH;
+	part.c = inside;
+	part.d = LRG_CIRCUIT_EARTH;
+	part.volts = 230.0;
+	part.ratio = 15.5 / 230.0;
+	part.ohms = 0.2;
+	part.watts = 1.5;
+	transformer = lrg_circuit_add (circuit, &part, error);
+	if (transformer == 0)
+		return 0;
+
+	memset (&part, 0, sizeof part);
+	part.kind = LRG_CIRCUIT_KIND_ONE_WAY;
+	part.a = inside;
+	part.b = plus;
+	part.volts = 1.4;
+	part.ohms = 0.02;
+	return lrg_circuit_add (circuit, &part, error) != 0 ? transformer : 0;
+}
+#+end_src
+
+** The equations
+:PROPERTIES:
+:CUSTOM_ID: circuit-laws
+:END:
+- *Voltages*: what flows out of each node adds up to nothing (Kirchhoff), with g (V_a - V_b - E) through each part: nodal analysis. The matrix is symmetric and positive definite and is factorised as L D L^T, in an order that keeps it sparse. Nothing is iterated to a tolerance, and nothing of the last answer goes into the next: the same circuit has the same currents whatever happened before, which is what replays need.
+- *A piece that is not earthed* has its lowest node at 0 V. No current flows by that, as there is no way back.
+- *Parts that depend on their own voltage* (loads, one-way parts, batteries at their ends) are gone through at most eight times. A load needs two answers to know how its supply gives way, and then solves E V - V^2 = P R for itself. If the supply cannot give so much, it ends as the resistor it is at half its volts; so do its neighbours' lamps dim.
+- *Transformer*: V_2 = r V_1 and I_1 = r I_2, with the copper of both windings together seen from the second, and the losses of its iron as a resistor over the first. Fed with direct current it is two pieces of wire.
+- *Lamp*: tungsten resists as T^{1.2}; the light it gives off goes as T^{4.6}. That makes the current go as V^{0.59} (makers say 0.55 to 0.6), and 14 times as much current when it is cold. A life of 1000 h at its volts goes as V^{-13}, the makers' rule.
+- *Battery*: of 12 V it has 11.8 V empty and 12.7 V full, a line between, and others by their volts: a lead battery at rest.
+
+** Energy
+:PROPERTIES:
+:CUSTOM_ID: circuit-energy
+:END:
+=lrg_circuit_get_ledger()= fills an =LrgCircuitLedger= since the circuit was made: =given= is always =stored= + =heat= + =used=. The tests hold it to 10^{-6} over a house with every kind of part.
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: circuit-saving
+:END:
+It is an =LrgSimStateful= (id "circuit"): register it with an =LrgSimulation= and it is in replays, rollback and checksums. One that is loaded goes on as the one that never stopped, to the last bit. A state that is damaged is refused with =LRG_CIRCUIT_ERROR_STATE= and changes nothing. Numbers of nodes and parts stay the same.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: circuit-cost
+:END:
+Parts that hang together, not counting through the earth, are an *island*. Only islands where something changed are worked on, and only as much as needed; =lrg_circuit_get_work()= counts it:
+
+| Changed | Work |
+|---------+------|
+| nothing | none |
+| a source's volts | one solution with the factors that are there |
+| a switch, a resistance, a load | factors and solution, up to eight times with parts that depend on their voltage |
+| a part added or removed | the order of that island too |
+
+A house of 482 parts in one island, in the release build on one core: 69 us for a step with a switch thrown, 2.4 us for one without (=/circuit-random/pace= prints it).
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: circuit-limits
+:END:
+- No phase: no resonance, no three-phase imbalance, no phase shift between a motor and a heater. Volt-amperes of loads with different power factors add up as if all were alike, which is a little too much.
+- Two alternating sources at one node are taken to be in step. One of 50 Hz beside one of 60 Hz gives 60.
+- No inductance, capacitance or arcs: a switch opens at once.
+- The filament heats in 0.06 s; a battery gives back 0.9 of what goes in; a fuse forgets what it bore in 60 s. These three are guesses.
+- A battery's voltage does not depend on its temperature or age.
+- Beyond transformers of some thousand to one and resistances of 10^{-5} beside 10^8 ohm the last digits go: a node is right to 10^{-9} of what its parts could carry.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: circuit-trouble
+:END:
+| What | Why |
+|------+-----|
+| everything reads 0 V | nothing earths the piece, or the way back is missing: ask =lrg_circuit_are_joined()= |
+| a transformer gives nothing | its source has =hertz= 0 |
+| watts are below 0 | it gives: a source, or a battery that is not being charged |
+| a load has too few watts | the voltage is under half of its =volts=: the cable is too thin or the source too weak |
+| =lrg_circuit_set_closed()= is =FALSE= | the fuse has melted or the lamp has burnt out: =lrg_circuit_renew()= |
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: circuit-checks
+:END:
+=tests/test-circuit.c= (by hand, energy, state, damage), =tests/test-circuit-random.c= (2000 networks against a dense solver and Kirchhoff, in two orders; 1000 switchings against a circuit built like that from the start). Numbers of others are in =make physics=.

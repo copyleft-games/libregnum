@@ -99,6 +99,12 @@ See [[file:mixing.org][mixing]] for what they do in a box.
 | =lrg_liquid_boil_rate()= | heat capacity and latent heat; the boiling point by Clausius and Clapeyron |
 | =lrg_liquid_critical_heat_flux()= | Zuber 1959 |
 
+** Electricity
+:PROPERTIES:
+:CUSTOM_ID: liquid-electric
+:END:
+=electric_conductivity= (0.42) says how well a liquid carries current, in S/m: 0.05 for =water=, 4.8 for =sea-water=, next to nothing for oils. 0, the default of a liquid of one's own, does not conduct. =lrg_liquid_blend()= mixes it by volume. [[file:../electric/water-and-shock.org][Water and people]] has the values, where they are from, and what is done with them.
+
 ** Hearing under water
 :PROPERTIES:
 :CUSTOM_ID: liquid-hearing

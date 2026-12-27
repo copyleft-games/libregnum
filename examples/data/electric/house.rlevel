@@ -1,0 +1,389 @@
+# house.rlevel - examples/power-house.c, docs/guides/wiring-a-building.org,
+# tests/test-scripting-electric.c, tests/test-examples-smoke.sh
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A house with a generator, a fuse box, lamps with switches, a heater, and a cellar with a
+# pump that a float switch starts.  Rotations are in radians.
+type: level
+name: power-house
+default_view: 3d
+environment:
+  sky: {source: gradient, zenith: [0.012, 0.02, 0.05], horizon: [0.05, 0.07, 0.12], ground: [0.02, 0.02, 0.02]}
+  ambient: {color: [0.42, 0.48, 0.62], intensity: 0.7}
+nodes:
+  # What makes electricity and shafts work
+  - name: Electric
+    guid: e1000000-0000-4000-8000-000000000001
+    components:
+      - {type: electric3d}
+  - name: Machine
+    guid: e1000000-0000-4000-8000-000000000002
+    components:
+      - {type: machine3d}
+  - name: Bond
+    guid: e1000000-0000-4000-8000-000000000003
+    components:
+      - {type: bond3d}
+  - name: Moon
+    guid: e1000000-0000-4000-8000-000000000004
+    transform: {rotation: [-0.7, 0.6, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.9}}
+  - name: Camera
+    guid: e1000000-0000-4000-8000-000000000005
+    transform: {location: [1.7, 0.75, 8], rotation: [-0.06, 0, 0]}
+    visual: {kind: camera, params: {fov: 50}}
+  # The house, cut open: its front is not drawn
+  - name: Floor
+    guid: e1000000-0000-4000-8000-000000000006
+    transform: {location: [3.5, -0.1, -2.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.36, 0.24, 0.15, 1], roughness: 0.8}, params: {size_x: 7.4, size_y: 0.2, size_z: 4.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [3.7, 0.1, 2.1]}]}
+  - name: Ceiling
+    guid: e1000000-0000-4000-8000-000000000007
+    transform: {location: [3.5, 2.7, -2.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.69, 0.62, 1], roughness: 0.8}, params: {size_x: 7.4, size_y: 0.2, size_z: 4.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [3.7, 0.1, 2.1]}]}
+  - name: Back Wall
+    guid: e1000000-0000-4000-8000-000000000008
+    transform: {location: [3.5, 1.3, -4.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.69, 0.62, 1], roughness: 0.8}, params: {size_x: 7.4, size_y: 2.6, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [3.7, 1.3, 0.1]}]}
+  - name: Left Wall
+    guid: e1000000-0000-4000-8000-000000000009
+    transform: {location: [-0.1, 1.3, -2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.69, 0.62, 1], roughness: 0.8}, params: {size_x: 0.2, size_y: 2.6, size_z: 4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.3, 2]}]}
+  - name: Right Wall
+    guid: e1000000-0000-4000-8000-000000000010
+    transform: {location: [7.1, 1.3, -2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.69, 0.62, 1], roughness: 0.8}, params: {size_x: 0.2, size_y: 2.6, size_z: 4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.3, 2]}]}
+  - name: Middle Wall
+    guid: e1000000-0000-4000-8000-000000000011
+    transform: {location: [3.475, 1.3, -2.8]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.69, 0.62, 1], roughness: 0.8}, params: {size_x: 0.15, size_y: 2.6, size_z: 2.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.075, 1.3, 1.2]}]}
+  - name: Lintel
+    guid: e1000000-0000-4000-8000-000000000012
+    transform: {location: [3.475, 2.35, -0.8]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.69, 0.62, 1], roughness: 0.8}, params: {size_x: 0.15, size_y: 0.5, size_z: 1.6}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.075, 0.25, 0.8]}]}
+  # The cellar
+  - name: Cellar Floor
+    guid: e1000000-0000-4000-8000-000000000013
+    transform: {location: [1.75, -2.5, -1.25]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.46, 0.45, 1], roughness: 0.8}, params: {size_x: 3.9, size_y: 0.2, size_z: 2.9}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [1.95, 0.1, 1.45]}]}
+  - name: Cellar Back
+    guid: e1000000-0000-4000-8000-000000000014
+    transform: {location: [1.75, -1.3, -2.6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.25, 0.19, 1], roughness: 0.8}, params: {size_x: 3.9, size_y: 2.2, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [1.95, 1.1, 0.1]}]}
+  - name: Cellar Left
+    guid: e1000000-0000-4000-8000-000000000015
+    transform: {location: [-0.1, -1.3, -1.25]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.25, 0.19, 1], roughness: 0.8}, params: {size_x: 0.2, size_y: 2.2, size_z: 2.5}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.1, 1.25]}]}
+  - name: Cellar Right
+    guid: e1000000-0000-4000-8000-000000000016
+    transform: {location: [3.6, -1.3, -1.25]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.25, 0.19, 1], roughness: 0.8}, params: {size_x: 0.2, size_y: 2.2, size_z: 2.5}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.1, 1.25]}]}
+  - name: Cellar Front
+    guid: e1000000-0000-4000-8000-000000000017
+    transform: {location: [1.75, -1.3, 0.1]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [1.95, 1.1, 0.1]}]}
+  # The ground around it
+  - name: Yard
+    guid: e1000000-0000-4000-8000-000000000018
+    transform: {location: [-2.6, -0.1, -2.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.17, 0.24, 0.13, 1], roughness: 0.8}, params: {size_x: 4.8, size_y: 0.2, size_z: 4.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.4, 0.1, 2.1]}]}
+  - name: Earth Left
+    guid: e1000000-0000-4000-8000-000000000019
+    transform: {location: [-2.6, -1.4, -2.11]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.2, 0.15, 0.11, 1], roughness: 0.8}, params: {size_x: 4.8, size_y: 2.4, size_z: 4.18}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.4, 1.2, 2.09]}]}
+  - name: Earth Right
+    guid: e1000000-0000-4000-8000-000000000020
+    transform: {location: [5.45, -1.4, -2.11]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.2, 0.15, 0.11, 1], roughness: 0.8}, params: {size_x: 3.5, size_y: 2.4, size_z: 4.18}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [1.75, 1.2, 2.09]}]}
+  # The generator: an engine on its shaft, 5 kW
+  - name: Pad
+    guid: e1000000-0000-4000-8000-000000000021
+    transform: {location: [-2.5, 0.06, -2.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.46, 0.45, 1], roughness: 0.8}, params: {size_x: 1.8, size_y: 0.12, size_z: 1.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.9, 0.06, 0.7]}]}
+  - name: Generator
+    guid: e1000000-0000-4000-8000-000000000022
+    transform: {location: [-2.6, 0.5, -2.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.42, 0.08, 1], roughness: 0.45}, params: {size_x: 1, size_y: 0.62, size_z: 0.6}}
+    components:
+      - {type: generator3d, props: {volts: 230, watts: 5000, rpm: 1500}}
+      - {type: shaft3d, props: {inertia: 0.6, drive: 220, drive-rpm: 1800, axis-x: 0, axis-y: 0, axis-z: 0}}
+  # The fuse box: house.rcircuit has what is in it
+  - name: Box
+    guid: e1000000-0000-4000-8000-000000000023
+    transform: {location: [0.06, 1.5, -3]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.76, 0.78, 1], roughness: 0.4}, params: {size_x: 0.12, size_y: 0.5, size_z: 0.36}}
+    components:
+      - {type: circuit3d, props: {circuit-path: house.rcircuit}}
+  - name: Feed
+    guid: e1000000-0000-4000-8000-000000000024
+    components:
+      - {type: wire3d, props: {from: Generator, to: Box, area: 4, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - name: By 1
+        guid: e1000000-0000-4000-8000-000000000025
+        transform: {location: [-1.4, 0.2, -2.6]}
+      - name: By 2
+        guid: e1000000-0000-4000-8000-000000000026
+        transform: {location: [-0.3, 0.2, -3]}
+      - name: By 3
+        guid: e1000000-0000-4000-8000-000000000027
+        transform: {location: [-0.3, 1.5, -3]}
+  # Light
+  - name: Hall Switch
+    guid: e1000000-0000-4000-8000-000000000028
+    transform: {location: [2.9, 1.1, -3.98]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.92, 0.92, 0.9, 1], roughness: 0.8}, params: {size_x: 0.09, size_y: 0.09, size_z: 0.03}}
+    components:
+      - {type: switch3d, props: {from: Hall Line, closed: true}}
+  - name: Kitchen Switch
+    guid: e1000000-0000-4000-8000-000000000029
+    transform: {location: [3.9, 1.1, -3.98]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.92, 0.92, 0.9, 1], roughness: 0.8}, params: {size_x: 0.09, size_y: 0.09, size_z: 0.03}}
+    components:
+      - {type: switch3d, props: {from: Kitchen Light Line, closed: true}}
+  - name: Hall Line
+    guid: e1000000-0000-4000-8000-000000000030
+    components:
+      - {type: wire3d, props: {from: Box/light, to: Hall Switch, area: 1.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - name: By 1
+        guid: e1000000-0000-4000-8000-000000000031
+        transform: {location: [0.05, 2.5, -3]}
+      - name: By 2
+        guid: e1000000-0000-4000-8000-000000000032
+        transform: {location: [0.05, 2.5, -3.97]}
+      - name: By 3
+        guid: e1000000-0000-4000-8000-000000000033
+        transform: {location: [2.9, 2.5, -3.97]}
+  - name: Kitchen Light Line
+    guid: e1000000-0000-4000-8000-000000000034
+    components:
+      - {type: wire3d, props: {from: Box/light, to: Kitchen Switch, area: 1.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - name: By 1
+        guid: e1000000-0000-4000-8000-000000000035
+        transform: {location: [0.05, 2.55, -3]}
+      - name: By 2
+        guid: e1000000-0000-4000-8000-000000000036
+        transform: {location: [0.05, 2.55, -3.95]}
+      - name: By 3
+        guid: e1000000-0000-4000-8000-000000000037
+        transform: {location: [3.9, 2.55, -3.95]}
+  - name: Hall Lamp Line
+    guid: e1000000-0000-4000-8000-000000000038
+    components:
+      - {type: wire3d, props: {from: Hall Switch, to: Hall Lamp, area: 1.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - name: By 1
+        guid: e1000000-0000-4000-8000-000000000039
+        transform: {location: [2.86, 2.57, -3.96]}
+      - name: By 2
+        guid: e1000000-0000-4000-8000-000000000040
+        transform: {location: [1.7, 2.57, -2]}
+  - name: Kitchen Lamp Line
+    guid: e1000000-0000-4000-8000-000000000041
+    components:
+      - {type: wire3d, props: {from: Kitchen Switch, to: Kitchen Lamp, area: 1.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - name: By 1
+        guid: e1000000-0000-4000-8000-000000000042
+        transform: {location: [3.94, 2.57, -3.96]}
+      - name: By 2
+        guid: e1000000-0000-4000-8000-000000000043
+        transform: {location: [5.3, 2.57, -2]}
+  - name: Hall Lamp
+    guid: e1000000-0000-4000-8000-000000000044
+    transform: {location: [1.7, 2.3, -2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.25, 0.27, 1], roughness: 0.8}, params: {size_x: 0.16, size_y: 0.05, size_z: 0.16}}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 75, from: Hall Lamp Line}}
+      - {type: lamp3d, props: {color-g: 0.86, color-b: 0.66}}
+    children:
+      - name: Bulb
+        guid: e1000000-0000-4000-8000-000000000045
+        transform: {location: [0, -0.1, 0]}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.9, 0.88, 0.8, 1.0]}, params: {radius: 0.07, emission_r: 1.0, emission_g: 0.86, emission_b: 0.66, emission_strength: 4.0}}
+      - name: Light
+        guid: e1000000-0000-4000-8000-000000000046
+        transform: {location: [0, -0.22, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 2.6, range: 7}}
+  - name: Kitchen Lamp
+    guid: e1000000-0000-4000-8000-000000000047
+    transform: {location: [5.3, 2.3, -2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.25, 0.27, 1], roughness: 0.8}, params: {size_x: 0.16, size_y: 0.05, size_z: 0.16}}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 75, from: Kitchen Lamp Line}}
+      - {type: lamp3d, props: {color-g: 0.86, color-b: 0.66}}
+    children:
+      - name: Bulb
+        guid: e1000000-0000-4000-8000-000000000048
+        transform: {location: [0, -0.1, 0]}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.9, 0.88, 0.8, 1.0]}, params: {radius: 0.07, emission_r: 1.0, emission_g: 0.86, emission_b: 0.66, emission_strength: 4.0}}
+      - name: Light
+        guid: e1000000-0000-4000-8000-000000000049
+        transform: {location: [0, -0.22, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 2.6, range: 7}}
+  # The kitchen: a heater at a socket
+  - name: Kitchen Socket
+    guid: e1000000-0000-4000-8000-000000000050
+    transform: {location: [6.2, 0.3, -3.98]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.92, 0.92, 0.9, 1], roughness: 0.8}, params: {size_x: 0.09, size_y: 0.09, size_z: 0.03}}
+    components:
+      - {type: socket3d}
+  - name: Kitchen Line
+    guid: e1000000-0000-4000-8000-000000000051
+    components:
+      - {type: wire3d, props: {from: Box/kitchen, to: Kitchen Socket, area: 2.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - name: By 1
+        guid: e1000000-0000-4000-8000-000000000052
+        transform: {location: [0.04, 0.15, -3]}
+      - name: By 2
+        guid: e1000000-0000-4000-8000-000000000053
+        transform: {location: [0.04, 0.15, -3.96]}
+      - name: By 3
+        guid: e1000000-0000-4000-8000-000000000054
+        transform: {location: [6.2, 0.15, -3.96]}
+  - name: Heater
+    guid: e1000000-0000-4000-8000-000000000055
+    transform: {location: [6, 0.35, -3.3]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.8, 0.78, 1], roughness: 0.35}, params: {size_x: 0.9, size_y: 0.6, size_z: 0.14}}
+    components:
+      - {type: appliance3d, props: {kind: heater, watts: 2000, from: Kitchen Socket}}
+  - name: Table
+    guid: e1000000-0000-4000-8000-000000000056
+    transform: {location: [5, 0.72, -1.6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.4, 0.26, 0.15, 1], roughness: 0.8}, params: {size_x: 1.3, size_y: 0.06, size_z: 0.8}}
+  - name: Table Leg 1
+    guid: e1000000-0000-4000-8000-000000000057
+    transform: {location: [4.45, 0.345, -1.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.4, 0.26, 0.15, 1], roughness: 0.8}, params: {size_x: 0.06, size_y: 0.69, size_z: 0.06}}
+  - name: Table Leg 2
+    guid: e1000000-0000-4000-8000-000000000058
+    transform: {location: [5.55, 0.345, -1.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.4, 0.26, 0.15, 1], roughness: 0.8}, params: {size_x: 0.06, size_y: 0.69, size_z: 0.06}}
+  - name: Table Leg 3
+    guid: e1000000-0000-4000-8000-000000000059
+    transform: {location: [4.45, 0.345, -1.3]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.4, 0.26, 0.15, 1], roughness: 0.8}, params: {size_x: 0.06, size_y: 0.69, size_z: 0.06}}
+  - name: Table Leg 4
+    guid: e1000000-0000-4000-8000-000000000060
+    transform: {location: [5.55, 0.345, -1.3]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.4, 0.26, 0.15, 1], roughness: 0.8}, params: {size_x: 0.06, size_y: 0.69, size_z: 0.06}}
+  # The cellar: a socket 45 cm over the floor, a lamp, a pump and its float switch
+  - name: Cellar Socket
+    guid: e1000000-0000-4000-8000-000000000061
+    transform: {location: [0.6, -1.95, -2.48]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.82, 1], roughness: 0.8}, params: {size_x: 0.12, size_y: 0.12, size_z: 0.05}}
+    components:
+      - {type: socket3d}
+  - name: Cellar Line
+    guid: e1000000-0000-4000-8000-000000000062
+    components:
+      - {type: wire3d, props: {from: Box/cellar, to: Cellar Socket, area: 2.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - name: By 1
+        guid: e1000000-0000-4000-8000-000000000063
+        transform: {location: [0.03, 0.1, -2.9]}
+      - name: By 2
+        guid: e1000000-0000-4000-8000-000000000064
+        transform: {location: [0.03, -0.3, -2.45]}
+      - name: By 3
+        guid: e1000000-0000-4000-8000-000000000065
+        transform: {location: [0.6, -0.3, -2.45]}
+  - name: Cellar Lamp Line
+    guid: e1000000-0000-4000-8000-000000000066
+    components:
+      - {type: wire3d, props: {from: Cellar Socket, to: Cellar Lamp, area: 1.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - name: By 1
+        guid: e1000000-0000-4000-8000-000000000067
+        transform: {location: [0.7, -0.27, -2.46]}
+      - name: By 2
+        guid: e1000000-0000-4000-8000-000000000068
+        transform: {location: [1.7, -0.27, -1.3]}
+  - name: Cellar Lamp
+    guid: e1000000-0000-4000-8000-000000000069
+    transform: {location: [1.7, -0.45, -1.3]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.25, 0.27, 1], roughness: 0.8}, params: {size_x: 0.16, size_y: 0.05, size_z: 0.16}}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 60, from: Cellar Lamp Line}}
+      - {type: lamp3d, props: {color-g: 0.86, color-b: 0.66}}
+    children:
+      - name: Bulb
+        guid: e1000000-0000-4000-8000-000000000070
+        transform: {location: [0, -0.1, 0]}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.9, 0.88, 0.8, 1.0]}, params: {radius: 0.07, emission_r: 1.0, emission_g: 0.86, emission_b: 0.66, emission_strength: 4.0}}
+      - name: Light
+        guid: e1000000-0000-4000-8000-000000000071
+        transform: {location: [0, -0.22, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 1.8, range: 5}}
+  - name: Float Switch
+    guid: e1000000-0000-4000-8000-000000000072
+    transform: {location: [2.4, -2.38, -1.2]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.8, 0.2, 0.1, 1], roughness: 0.5}, params: {radius: 0.05, height: 0.05}}
+    components:
+      - {type: sensor3d, props: {senses: water, value: 0.12, band: 0.06}}
+  - name: Pump
+    guid: e1000000-0000-4000-8000-000000000073
+    transform: {location: [2.9, -2.2, -1.6]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.1, 0.3, 0.5, 1], roughness: 0.4}, params: {radius: 0.17, height: 0.4}}
+    components:
+      - {type: appliance3d, props: {kind: device, watts: 2200, power-factor: 0.85, from: Pump Line, control: Float Switch, watertight: true}}
+      - {type: pipe3d, props: {to-x: -4.4, to-y: 2.9, diameter: 0.15, pump-flow: 0.09, pump-pressure: 60000}}
+  - name: Riser
+    guid: e1000000-0000-4000-8000-000000000074
+    transform: {location: [2.9, -1.05, -1.6]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.45, 0.47, 0.5, 1], roughness: 0.4}, params: {radius: 0.05, height: 1.9}}
+  - name: Pump Line
+    guid: e1000000-0000-4000-8000-000000000075
+    components:
+      - {type: wire3d, props: {from: Cellar Socket, to: Pump, area: 1.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - name: By 1
+        guid: e1000000-0000-4000-8000-000000000076
+        transform: {location: [0.75, -0.5, -2.44]}
+      - name: By 2
+        guid: e1000000-0000-4000-8000-000000000077
+        transform: {location: [2.9, -0.5, -2.44]}
+  # The main that bursts, and where the water goes
+  - name: Main
+    guid: e1000000-0000-4000-8000-000000000078
+    transform: {location: [3.3, -1.4, -2.35]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.35, 0.22, 0.15, 1], roughness: 0.7}, params: {radius: 0.06, height: 2}}
+  - name: Burst
+    guid: e1000000-0000-4000-8000-000000000079
+    transform: {location: [3.2, -1.2, -2.2]}
+    components:
+      - {type: liquid-source3d, props: {rate: 0, radius: 0.1}}
+  - name: Water
+    guid: e1000000-0000-4000-8000-000000000080
+    transform: {location: [1.75, -1.4, -1.25]}
+    components:
+      - {type: liquid3d, props: {size-x: 3.9, size-y: 2.4, size-z: 2.9, cell: 0.1}}

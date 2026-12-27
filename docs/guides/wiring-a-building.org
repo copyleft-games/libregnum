@@ -1,0 +1,291 @@
+#+title: Wiring a building
+#+description: From an empty level to a house with a generator, a fuse box, lights, a heater and a cellar pump that a float switch starts, and what happens when it breaks
+#+authors: Zach Podbielniak
+#+categories: libregnum guides electricity
+#+created: 2026-12-27T18:00:00-05:00
+#+updated: 2026-12-27T18:00:00-05:00
+#+version: 0.42
+
+* Wiring a building
+:PROPERTIES:
+:CUSTOM_ID: wiring-guide
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > Wiring a building
+#+end_quote
+
+This guide wires a house as an electrician would: a source, a box with breakers, a cable to each room, and at the end of it something that needs current. Then it breaks the house in three ways. The finished level is =examples/data/electric/house.rlevel=, and [[file:../examples/power-house.org][power-house]] shows it. The reference is under [[file:../modules/electric/index.org][Electricity]]; the same by mouse is in [[file:../editor/power.org][Power in the editor]].
+
+[[file:../examples/images/power-house.png]]
+
+** 1. One lamp
+:PROPERTIES:
+:CUSTOM_ID: wiring-guide-lamp
+:END:
+Every part says with =from= what feeds it. An =electric3d= anywhere in the level makes them one installation; without it nothing flows.
+
+#+begin_src yaml :load level
+type: level
+name: one-lamp
+nodes:
+  - {name: Electric, components: [{type: electric3d}]}
+  - name: Grid
+    transform: {location: [0, 1.5, 0]}
+    components: [{type: power-source3d, props: {volts: 230}}]
+  - name: Breaker
+    transform: {location: [0.3, 1.5, 0]}
+    components: [{type: breaker3d, props: {from: Grid, amps: 10}}]
+  - name: Switch
+    transform: {location: [3, 1.1, 0]}
+    components: [{type: switch3d, props: {from: Line}}]
+  - name: Line                              # from the breaker by way of the ceiling
+    components:
+      - {type: wire3d, props: {from: Breaker, to: Switch, area: 1.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - {name: Up, transform: {location: [0.3, 2.6, 0]}}
+      - {name: Along, transform: {location: [3, 2.6, 0]}}
+  - name: Lamp
+    transform: {location: [1.5, 2.4, 1]}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 60, from: Switch}}
+      - {type: light, props: {intensity: 2}}
+      - {type: lamp3d}
+#+end_src
+
+- The =appliance3d= takes the current, the =lamp3d= beside it makes light of it. Without the first the lamp shines by itself.
+- The children of =Line= are the points it goes by. Its length follows from them, and so do its resistance and its heat.
+- The lamp has =from: Switch= and no cable: short pieces that nobody will cut need none.
+
+** 2. A box
+:PROPERTIES:
+:CUSTOM_ID: wiring-guide-box
+:END:
+One breaker for a whole house makes it dark for each kettle that is too much. A box has one for each line, and in front of them a residual-current device, which opens when current goes through somebody. What is in it is a file of its own, for every house of the village can use it:
+
+#+begin_src yaml
+# house.rcircuit
+type: circuit
+parts:
+  main:    { kind: residual, from: feed, amps: 0.03 }
+  light:   { kind: breaker, from: main, amps: 10 }
+  kitchen: { kind: breaker, from: main, amps: 16 }
+  cellar:  { kind: breaker, from: main, amps: 16, curve: c }
+#+end_src
+
+In the level the box is one entity, and =Box/light= is a part in it:
+
+#+begin_src yaml
+- name: Box
+  components: [{type: circuit3d, props: {circuit-path: house.rcircuit}}]
+- name: Feed
+  components: [{type: wire3d, props: {from: Generator, to: Box, area: 4, cores: 3}}]
+- name: Hall Line
+  components: [{type: wire3d, props: {from: Box/light, to: Hall Switch, area: 1.5, cores: 3}}]
+#+end_src
+
+=feed= in the file is the entity itself, so the cable leads to =Box=. The cellar has curve C, since a pump takes much for a moment when it starts.
+
+*** Which breaker and which cable
+The breaker protects the cable, not the kettle. It must open before the copper is too hot, so it is never larger than what the cable bears:
+
+| Line | Copper | On a wall | In a wall that insulates |
+|------+--------+-----------+--------------------------|
+| light | 1.5 mm^{2} | 16 A | 10 A |
+| sockets | 2.5 mm^{2} | 20 A | 16 A |
+| a stove, the way to the box | 6 mm^{2} | 40 A | 25 A |
+
+These are round numbers below what =lrg_wiring_get_ampacity()= says for PVC. A cable that is long needs to be thicker for another reason: it loses volts. *Level > Check the Electricity* in the editor finds both.
+
+** 3. A generator
+:PROPERTIES:
+:CUSTOM_ID: wiring-guide-generator
+:END:
+=power-source3d= is the grid: it is always there. A =generator3d= has to be turned, and that takes a =machine3d= in the level and a =shaft3d= with an engine:
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Machine, components: [{type: machine3d}]}
+- name: Generator
+  components:
+    - {type: generator3d, props: {volts: 230, watts: 5000, rpm: 1500}}
+    - {type: shaft3d, props: {inertia: 0.6, drive: 220, drive-rpm: 1800}}
+#+end_src
+
+=drive= is the torque of the engine in N m, =drive-rpm= the speed at which it gives none any more. At 5 kW it turns 1505 times a minute instead of 1800 and still gives 230 V. With 10 kW of heaters on it there are 199 V left, with 20 kW 133: no breaker says anything, the lamps just get darker.
+
+** 4. A cellar that keeps itself dry
+:PROPERTIES:
+:CUSTOM_ID: wiring-guide-cellar
+:END:
+A float switch is a =sensor3d= for water. It carries no current: it is the =control= of the pump.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Bond, components: [{type: bond3d}]}
+- name: Grid
+  transform: {location: [0, 3, 0]}
+  components: [{type: power-source3d, props: {volts: 230}}]
+- name: Float Switch
+  transform: {location: [1, 0.02, 0]}
+  components:
+    - {type: sensor3d, props: {senses: water, value: 0.12, band: 0.06}}
+- name: Pump
+  transform: {location: [0, 0.2, 0]}
+  components:
+    - {type: appliance3d, props: {kind: device, watts: 2200, power-factor: 0.85, from: Grid, control: Float Switch, watertight: true}}
+    - {type: pipe3d, props: {to-x: 4, to-y: 2.9, diameter: 0.15, pump-flow: 0.09, pump-pressure: 60000}}
+- name: Water
+  transform: {location: [0, 1, 0]}
+  components: [{type: liquid3d, props: {size-x: 4, size-y: 2, size-z: 4, cell: 0.1}}]
+#+end_src
+
+- On at 12 cm, off again at 6: without =band= it would switch many times a second.
+- =watertight= keeps the water off the metal of the pump. The socket in the cellar has no such thing, and hangs 45 cm over the floor for that reason.
+- The =pipe3d= does the pumping, the =appliance3d= says with how much of its strength.
+
+** 5. Breaking it
+:PROPERTIES:
+:CUSTOM_ID: wiring-guide-break
+:END:
+A house is wired well when little goes dark if something breaks. The way to know is to break it. This program opens the house without a window, with a box in which *the cellar has a residual-current device of its own*, and does three things to it:
+
+| | What | What opens | Why |
+|-+------+------------+-----|
+| 1 | a nail through the cable of the kitchen | =kitchen= and =main= | a short opens the breaker, and the nail touches the earth conductor too, so that current does not come back. The cellar has light |
+| 2 | 7 kW at a socket for 3.5 | =kitchen=, after nearly three minutes | 30 A are not quite twice its 16: a breaker is patient with little too much, and the cable is only at 55 °C |
+| 3 | the cable of the pump falls into the flooded cellar | =damp= | current goes through the water into the ground. The hall has light |
+
+#+begin_src c :snippet run
+/* The box of house.rcircuit, with a device of its own for the cellar. */
+static const gchar box[] =
+	"type: circuit\n"
+	"parts:\n"
+	"  main:    { kind: residual, from: feed, amps: 0.03 }\n"
+	"  light:   { kind: breaker, from: main, amps: 10 }\n"
+	"  kitchen: { kind: breaker, from: main, amps: 16 }\n"
+	"  damp:    { kind: residual, from: feed, amps: 0.03 }\n"
+	"  cellar:  { kind: breaker, from: damp, amps: 16, curve: c }\n";
+
+static void
+on_opened (LrgElectricPartComponent *part,
+           const gchar              *name,
+           gpointer                  data)
+{
+	(void) part;
+	g_print ("%s opens\n", name);
+	g_string_append_printf (data, "%s ", name);
+}
+
+/* What a meter shows at a part of the level or of the box. */
+static LrgWiringReading
+meter (LrgWiring   *wiring,
+       const gchar *name)
+{
+	LrgWiringReading now;
+
+	if (!lrg_wiring_read (wiring, lrg_wiring_find (wiring, name), &now))
+		g_error ("there is no %s", name);
+	return now;
+}
+
+static void
+play (LrgWorld3D *world,
+      gdouble     seconds)
+{
+	guint i;
+
+	for (i = 0; i < (guint) (seconds * 60.0 + 0.5); i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+}
+
+int
+main (int    argc,
+      char **argv)
+{
+	const gchar          *from = argc > 1 ? argv[1] : "../examples/data/electric/house.rlevel";
+	const gfloat          here[3] = { 2.85f, -0.5f, -2.44f };          /* on the cable of the pump */
+	g_autofree gchar     *folder = g_dir_make_tmp ("house-XXXXXX", NULL);
+	g_autofree gchar     *path = g_build_filename (folder, "house.rlevel", NULL);
+	g_autofree gchar     *box_path = g_build_filename (folder, "house.rcircuit", NULL);
+	g_autofree gchar     *text = NULL;
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(LrgLevel)   level = NULL;
+	g_autoptr(GString)    opened = g_string_new (NULL);
+	g_autoptr(GError)     error = NULL;
+	LrgWiring            *wiring;
+	LrgComponent         *cable;
+	LrgComponent         *burst;
+	guint                 i;
+
+	/* a copy of the level beside the new box */
+	if (!lrg_engine_startup (lrg_engine_get_default (), &error) || !g_file_get_contents (from, &text, NULL, &error) ||
+	    !g_file_set_contents (path, text, -1, &error) || !g_file_set_contents (box_path, box, -1, &error) ||
+	    (level = lrg_level_load_world3d (path, world, &error)) == NULL)
+		g_error ("%s", error->message);
+	wiring = lrg_electric_component_get_wiring (lrg_electric_component_find (world));
+	g_signal_connect (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Box"), LRG_TYPE_CIRCUIT_COMPONENT),
+	                  "opened", G_CALLBACK (on_opened), opened);
+	play (world, 2.0);
+	g_print ("hall lamp %.0f W, kitchen %.1f A\n", meter (wiring, "Hall Lamp").watts, meter (wiring, "Box/kitchen").amps);
+
+	/* 1. a nail through the cable of the kitchen */
+	g_assert_true (lrg_wiring_harm (wiring, lrg_wiring_find (wiring, "Kitchen Line"), LRG_WIRING_HARM_SHORT, 0.5));
+	play (world, 1.0);
+	g_assert_cmpstr (opened->str, ==, "Box/kitchen Box/main ");       /* the nail touches the earth as well */
+	g_assert_cmpfloat (meter (wiring, "Cellar Lamp").watts, >, 55.0);
+	(void) lrg_wiring_renew (wiring, lrg_wiring_find (wiring, "Kitchen Line"));
+	(void) lrg_wiring_set_closed (wiring, lrg_wiring_find (wiring, "Box/kitchen"), TRUE);
+	(void) lrg_wiring_set_closed (wiring, lrg_wiring_find (wiring, "Box/main"), TRUE);
+	g_string_truncate (opened, 0);
+
+	/* 2. more at the socket than it is made for */
+	(void) lrg_wiring_set_watts (wiring, lrg_wiring_find (wiring, "Heater"), 7000.0);
+	for (i = 0; i < 1200 && opened->len == 0; i++)
+		play (world, 1.0);
+	g_print ("%u s with ", i);
+	g_assert_cmpstr (opened->str, ==, "Box/kitchen ");
+	g_print ("the cable at %.0f K\n", meter (wiring, "Kitchen Line").kelvin);
+	g_string_truncate (opened, 0);
+
+	/* 3. a flooded cellar, and a live end in the water */
+	burst = lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Burst"), LRG_TYPE_LIQUID_SOURCE_COMPONENT);
+	g_object_set (burst, "rate", 0.05, NULL);
+	for (i = 0; i < 60 && meter (wiring, "Pump").watts < 1000.0; i++)
+		play (world, 1.0);
+	g_print ("the pump starts after %u s\n", i);
+	play (world, 5.0);
+	cable = lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Pump Line"), LRG_TYPE_WIRE_COMPONENT);
+	g_assert_true (lrg_wire_component_cut (LRG_WIRE_COMPONENT (cable), here));
+	play (world, 1.0);
+	g_assert_cmpstr (opened->str, ==, "Box/damp ");
+	g_assert_cmpfloat (meter (wiring, "Hall Lamp").watts, >, 70.0);
+	lrg_engine_shutdown (lrg_engine_get_default ());
+	return 0;
+}
+#+end_src
+
+With the box of step 2 the third fault makes the whole house dark, as =power-house= shows. That is the use of a second device for one more line in a file.
+
+*** Out of the dark
+What opened stays open, and closing it does not help while the fault is there. As in a real house: open all breakers, close the residual-current device, then close one breaker after the other. The one with which it goes dark again has the fault. For a player that is a good search, and nobody has to write it.
+
+*** What else breaks it
+Without a line of code an axe, a bullet, a blast or a falling beam cuts a =wire3d=, a flood reaches a socket, and a cable without a breaker burns. [[file:../modules/electric/faults.org][What goes wrong]] has all of it, and [[file:../modules/electric/water-and-shock.org][Water and people]] what it does to somebody who stands in the water: give the player a =shock3d=.
+
+** 6. When it stays dark
+:PROPERTIES:
+:CUSTOM_ID: wiring-guide-dark
+:END:
+1. Is there an =electric3d=, and with a generator or motors a =machine3d=?
+2. =lrg_wiring_get_loose()= names every end that finds nothing. A misspelt name is not an error, for a plug may lie on the floor.
+3. Read the volts along the way, from the source on: =lrg_wiring_read()=, or the *Circuit* page of the editor. The part after the last that has volts is open.
+4. A second entity of the same name is called =Name#2=. Give parts names of their own; belts, points of cables and decoration too, for a search by name takes the first.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: wiring-guide-see
+:END:
+- [[file:power-recipes.org][Power recipes]]: pieces that are ready to be put into a level
+- [[file:../modules/electric/components.org][Electricity in a level]], [[file:../modules/electric/protection.org][Protection]], [[file:../modules/electric/control.org][Control logic and sensors]]
+- [[file:../examples/workshop-machines.org][One motor for a whole workshop]], for belts and shafts

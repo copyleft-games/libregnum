@@ -363,6 +363,44 @@ test_let_go (void)
 	g_assert_true (lrg_mesh_renderer_component_get_material (mesh) == G_OBJECT (other));
 }
 
+/* What a lamp rules stays out of the batch of what never moves, also while it is dark:
+ * the batch would be built anew each time it goes on or off. */
+static void
+test_not_batched (void)
+{
+	g_autoptr(LrgWorld3D)               world = lrg_world3d_new ();
+	g_autoptr(LrgWorld3DRenderer)       r = lrg_world3d_renderer_new ();
+	g_autoptr(LrgEntity3D)              wall = lrg_entity3d_new_with_name ("Wall");
+	g_autoptr(LrgEntity3D)              bulb = lrg_entity3d_new_with_name ("Bulb");
+	g_autoptr(LrgLampComponent)         lamp = lrg_lamp_component_new ();
+	g_autoptr(LrgMeshRendererComponent) a = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	g_autoptr(LrgMeshRendererComponent) b = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	g_autoptr(LrgCamera3D)              cam = lrg_camera3d_new ();
+	guint                               i;
+
+	lrg_mesh_renderer_component_set_emission (b, 1.0f, 1.0f, 1.0f, 2.0f);
+	lrg_entity3d_add_component (wall, LRG_COMPONENT (a));
+	lrg_entity3d_add_component (bulb, LRG_COMPONENT (b));
+	lrg_entity3d_add_component (bulb, LRG_COMPONENT (lamp));
+	lrg_entity3d_set_static (wall, TRUE);
+	lrg_entity3d_set_static (bulb, TRUE);
+	lrg_world3d_add_entity (world, wall);
+	lrg_world3d_add_entity (world, bulb);
+	lrg_world3d_renderer_set_flags (r, LRG_WORLD3D_RENDER_FLAGS_DEFAULT | LRG_WORLD3D_RENDER_FLAG_BATCH_STATIC);
+	for (i = 0; i < 4; i++)
+	{
+		lrg_lamp_component_set_on (lamp, i % 2 == 0);
+		lrg_world3d_step (world, 0.1f);
+		lrg_world3d_renderer_render (r, world, cam, NULL, 128, 96);
+		g_assert_cmpuint (lrg_world3d_renderer_get_batched_count (r), ==, 1);
+	}
+	/* without its lamp, and without a glow, it is as any other */
+	lrg_entity3d_remove_component (bulb, LRG_COMPONENT (lamp));
+	lrg_mesh_renderer_component_set_emission (b, 0.0f, 0.0f, 0.0f, 0.0f);
+	lrg_world3d_renderer_render (r, world, cam, NULL, 128, 96);
+	g_assert_cmpuint (lrg_world3d_renderer_get_batched_count (r), ==, 2);
+}
+
 /* A night without any light is dark, too, once its sky was drawn; an
  * environment nobody has drawn yet says nothing. */
 static void
@@ -561,6 +599,7 @@ main (int   argc,
 	g_test_add_func ("/lamps/beam", test_beam);
 	g_test_add_func ("/lamps/component", test_component);
 	g_test_add_func ("/lamps/let-go", test_let_go);
+	g_test_add_func ("/lamps/not-batched", test_not_batched);
 	g_test_add_func ("/lamps/black-night", test_black_night);
 	g_test_add_func ("/lamps/base", test_base);
 	g_test_add_func ("/lamps/base-hostile", test_base_hostile);

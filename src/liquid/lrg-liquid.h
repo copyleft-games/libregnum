@@ -81,6 +81,7 @@ GType lrg_liquid_family_get_type (void) G_GNUC_CONST;
  * @freezing_range: over how many kelvin below that it does
  * @fusion_heat: of melting, J/kg
  * @emissivity: what it sends out as heat radiation, 0 to 1
+ * @electric_conductivity: how well it conducts current, S/m; 0: not at all. Since 0.42
  *
  * The properties of a liquid.  All of them can be written; @density,
  * @viscosity and @surface_tension are those at @temperature, and
@@ -117,6 +118,7 @@ struct _LrgLiquid
 	gfloat freezing_range;
 	gfloat fusion_heat;
 	gfloat emissivity;
+	gfloat electric_conductivity;
 };
 
 LRG_AVAILABLE_IN_ALL

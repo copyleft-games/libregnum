@@ -688,6 +688,22 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-heating-join.h \
 	src/substance/lrg-ageing-join.h \
 	src/substance/lrg-ageing-map.h \
+	src/electric/lrg-circuit.h \
+	src/machine/lrg-drive-train.h \
+	src/machine/lrg-motor-sound.h \
+	src/machine/lrg-machine-component.h \
+	src/machine/lrg-machine-parts.h \
+	src/machine/lrg-motor-component.h \
+	src/electric/lrg-wiring.h \
+	src/electric/lrg-control-net.h \
+	src/electric/lrg-control-component.h \
+	src/electric/lrg-electrode.h \
+	src/electric/lrg-shock.h \
+	src/electric/lrg-electric-part.h \
+	src/electric/lrg-shock-component.h \
+	src/electric/lrg-powered.h \
+	src/electric/lrg-appliance-component.h \
+	src/electric/lrg-electric-component.h \
 	src/bond/lrg-volatility.h \
 	src/bond/lrg-bond.h \
 	src/bond/lrg-bond-component.h \
@@ -1928,6 +1944,27 @@ SOURCES := \
 	src/substance/lrg-heating-join.c \
 	src/substance/lrg-ageing-join.c \
 	src/substance/lrg-ageing-map.c \
+	src/electric/lrg-sparse.c \
+	src/machine/lrg-drive-train.c \
+	src/machine/lrg-motor-sound.c \
+	src/machine/lrg-machine-component.c \
+	src/machine/lrg-machine-parts.c \
+	src/machine/lrg-motor-component.c \
+	src/electric/lrg-circuit-laws.c \
+	src/electric/lrg-circuit.c \
+	src/electric/lrg-wiring.c \
+	src/electric/lrg-control-net.c \
+	src/electric/lrg-control-component.c \
+	src/electric/lrg-sensor.c \
+	src/electric/lrg-electrode.c \
+	src/electric/lrg-shock.c \
+	src/electric/lrg-electric-part.c \
+	src/electric/lrg-wire-component.c \
+	src/electric/lrg-powered.c \
+	src/electric/lrg-appliance-component.c \
+	src/electric/lrg-electric-component.c \
+	src/electric/lrg-electric-leaks.c \
+	src/electric/lrg-shock-component.c \
 	src/bond/lrg-volatility.c \
 	src/bond/lrg-bond.c \
 	src/bond/lrg-bond-life.c \
@@ -2741,6 +2778,8 @@ SOURCES += \
 	src/editor/lrg-editor-destruction.c \
 	src/editor/lrg-editor-air.c \
 	src/editor/lrg-editor-server-air.c \
+	src/editor/lrg-editor-power.c \
+	src/editor/lrg-editor-server-power.c \
 	src/editor/lrg-editor-bench.c \
 	src/editor/lrg-editor-bench-work.c \
 	src/editor/lrg-editor-server-bench.c \
@@ -2827,6 +2866,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-sculpt-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
 	src/editor/ui/lrg-editor-air-panel.h \
+	src/editor/ui/lrg-editor-power-panel.h \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
 	src/editor/ui/lrg-editor-bench-panel.h \
@@ -2897,6 +2937,8 @@ SOURCES += \
 	src/editor/ui/lrg-editor-sculpt-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
 	src/editor/ui/lrg-editor-air-panel.c \
+	src/editor/ui/lrg-editor-rows.c \
+	src/editor/ui/lrg-editor-power-panel.c \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-bench-panel.c \
@@ -4012,6 +4054,8 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(filter-out %-glsl.h,$(wildcard src/liquid/*.h))) \
 	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/electric/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/machine/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \

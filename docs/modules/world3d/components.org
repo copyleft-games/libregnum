@@ -1114,6 +1114,8 @@ Registry name =joint3d=. A joint between the entity's body (its rigid body, or t
 | =swing-twist= | max = swing half angle (both axes), twist = ±abs(min) | -               | -                   |
 | =six-dof=     | configure the #LrgJoint itself (=lrg_joint_component_get_joint()=, =lrg_joint_set_axis_mode()=) | | |
 
+Limits and motors count how the /target/ moves, seen from the entity. For a door, a lift or a gate that is joined to the world that is the other way round than one thinks: to raise the entity by 2 m along +Y take =limit-min: -2=, =limit-max: 0= and a negative =motor-velocity=, or turn the axis over.
+
 *Signal:* =broken (LrgJointComponent *self)= once, after the step in which the joint passed its break force. A broken joint stays broken (=get_joint()= returns NULL) until =lrg_joint_component_rebuild()=.
 
 | Function                                                           | Notes                                           |
@@ -1310,7 +1312,7 @@ Registry name =air-contacts3d=, since 0.36. One anywhere in a level, and things 
 :PROPERTIES:
 :CUSTOM_ID: lamp-component
 :END:
-Registry name =lamp3d=, since 0.34. What glows and what it lights are two things in a renderer: a material with an emission, and a light. This component on an entity keeps them together: it gives its colour and brightness to every =LrgLightComponent= and every glowing material on the entity and below it, down to the next lamp. Materials are replaced by instances of their own, so other things that share them stay dark.
+Registry name =lamp3d=, since 0.34. An [[file:../electric/appliances.org][=appliance3d=]] beside it makes it need current (0.42), as it does for the motor of a =joint3d=. What glows and what it lights are two things in a renderer: a material with an emission, and a light. This component on an entity keeps them together: it gives its colour and brightness to every =LrgLightComponent= and every glowing material on the entity and below it, down to the next lamp. Materials are replaced by instances of their own, so other things that share them stay dark. A glow from the =material:= block of a level (=emission:=, =emission_strength:=) is ruled too (0.42).
 
 #+begin_src yaml
 - name: Headlights

@@ -152,6 +152,8 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 | /electricity/ | | | | |
 | =resistivity= | ohm m | 1e-09 ohm m | 1e+24 ohm m | electric resistance of a metre cube |
 | =magnetic-permeability= |  | 0.99 | 100000 | relative; far above 1: a magnet holds it |
+| =working-temperature= | K | 26.85 C | 1226.85 C | round a wire: it lasts 20 years at it |
+| =short-circuit-temperature= | K | 76.85 C | 1726.85 C | round a wire: the most that is allowed for 5 seconds |
 |--+--+--+--+--|
 | /loose/ | | | | |
 | =rest-angle= | degrees | 5 degrees | 60 degrees | slope of a heap of it |

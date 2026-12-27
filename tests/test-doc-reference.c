@@ -30,6 +30,25 @@ static const ComponentPage component_pages[] =
 	{ "vessel3d", "modules/bond/level.org" },
 	{ "pipe3d",   "modules/bond/level.org" },
 	{ "hatch3d",  "modules/bond/level.org" },
+	{ "electric3d", "modules/electric/components.org" },
+	{ "power-source3d", "modules/electric/components.org" },
+	{ "battery3d", "modules/electric/components.org" },
+	{ "switch3d", "modules/electric/components.org" },
+	{ "breaker3d", "modules/electric/components.org" },
+	{ "socket3d", "modules/electric/components.org" },
+	{ "transformer3d", "modules/electric/components.org" },
+	{ "circuit3d", "modules/electric/components.org" },
+	{ "wire3d", "modules/electric/components.org" },
+	{ "shock3d", "modules/electric/water-and-shock.org" },
+	{ "control3d", "modules/electric/control.org" },
+	{ "sensor3d", "modules/electric/control.org" },
+	{ "appliance3d", "modules/electric/appliances.org" },
+	{ "machine3d", "modules/machine/drive-train.org" },
+	{ "shaft3d", "modules/machine/drive-train.org" },
+	{ "gearbox3d", "modules/machine/drive-train.org" },
+	{ "winch3d", "modules/machine/drive-train.org" },
+	{ "motor3d", "modules/machine/motors.org" },
+	{ "generator3d", "modules/machine/motors.org" },
 	{ "air-sound3d", "modules/air/sound.org" }
 };
 
@@ -49,7 +68,7 @@ static const MethodPage method_pages[] =
 /* Pages whose links and levels are checked; folders count for all in them */
 static const gchar *const checked_pages[] =
 {
-	"modules/audio/binaural.org", "modules/audio/hrtf-profiles.org", "guides/headphones-and-vr.org", "examples/binaural-demo.org", "examples/hrtf-fitting.org", "modules/bond", "modules/net", "modules/replay", "guides/multiplayer.org", "epics/living-world.org"
+	"modules/audio/binaural.org", "modules/audio/hrtf-profiles.org", "guides/headphones-and-vr.org", "examples/binaural-demo.org", "examples/hrtf-fitting.org", "modules/bond", "modules/electric", "modules/machine", "guides/wiring-a-building.org", "guides/power-recipes.org", "examples/power-house.org", "examples/workshop-machines.org", "editor/power.org", "modules/net", "modules/replay", "guides/multiplayer.org", "epics/living-world.org"
 };
 
 static gchar *

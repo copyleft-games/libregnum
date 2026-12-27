@@ -97,6 +97,8 @@ libregnum/
 │   ├── liquid/               # Liquid (data), LiquidField, Buoyancy, LiquidFlow (floods), LiquidParticles (3D), LiquidRenderer, LiquidSound, LiquidBubbles
 │   ├── bond/                 # Bond (all exchange between air and liquid, with a ledger), Volatility, bond3d, vessel3d, pipe3d, hatch3d, dew3d, bond-source3d
 │   ├── depth/                # SeaColumn (pressure by depth), HullWall (what plates and shells hold), Hull (rooms, leaks, floods), Implosion, Ship, DepthEars
+│   ├── electric/             # Circuit (nodal, sparse), Wiring (parts by name, cables, heat, harm, .rcircuit), ControlNet, Shock; electric3d, wire3d, breaker3d, appliance3d, control3d, sensor3d, shock3d, ...
+│   ├── machine/              # DriveTrain; machine3d, shaft3d, gearbox3d, winch3d, motor3d, generator3d
 │   ├── ocean/                # Sea (spectra), SeaPatch (wakes), Surf, Ocean (a LiquidField), OceanComponent, RaftComponent + DeckWater, Swimmer(Component), Decompression, OceanSound
 │   ├── groom/                # Groom (.rgroom), GroomLayer, Feather, GroomCoat, GroomComponent, Scatter, InstanceSet
 │   ├── generate/             # AssetGenerator interface (mock, HTTP, ai-glib), AssetRequest, AssetCleanup, validation
@@ -588,6 +590,17 @@ lrg_procedural_audio_play (synth);
  * lrg_procedural_audio_queue_command () (or atomics), never directly;
  * lrg_procedural_audio_update () each frame stays harmless */
 ```
+
+### Electricity and Machines (0.42)
+
+`src/electric/`, `src/machine/`; docs: `docs/modules/{electric,machine}/`, `docs/guides/{wiring-a-building,power-recipes}.org`.
+
+- One `electric3d` (and `machine3d`) a level owns the state (`LrgWiring` on an `LrgCircuit`, `LrgDriveTrain`); parts only register. Register the owner with an `LrgSimulation`, never a part.
+- Order in `lrg_wiring_step()`: control logic (sees the meters of the step before), the cables' heat, the circuit (emits `opened`), what broke, then `harmed` and `spark`. `machine3d` steps in its own `fixed_update`. Handlers may remove the part, its entity or the owner: loops snapshot ids and look them up again.
+- `LrgCircuit` works only on islands where something changed; `lrg_circuit_get_work()` counts it and tests assert the counts. Do not touch a part each step with a value it already has.
+- `watts` of a transformer is what it takes for itself. `joint3d` limits and motors count how the target moves.
+- What a winch hangs on is a `reeled` distance joint (`src/physics/lrg-joint-private.h`): the rope's speed is its bias, so the load has a velocity.
+- The recipes page is a test: `tests/test-power-recipes.c` reads its levels by `CUSTOM_ID`. A changed recipe needs its case changed too.
 
 ### Listening (0.41)
 

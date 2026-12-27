@@ -1387,6 +1387,26 @@ The air of the open level ([[file:air.org][Air]]). Registered by the server itse
 | =air.show= | =page?= (=level=, =rooms=, =materials=, =sounds=, =slice=, =bake=, =check=), =overlay?= (list of =parts=, =rooms=, =openings=, =walls=, =ways=, =slice=) | ={page, overlay}= |
 | =air.slice= | =quantity?= (=pressure=, =wind=, =temperature=, =smoke=, =gas=), =gas?=, =axis?= (=x=, =y=, =z=), =at?=, =low?=, =high?=, =arrows?= | ={quantity, playing, low?, high?, unit?}= |
 
+** Power methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-power
+:END:
+Electricity and machines of the open level ([[file:power.org][Power]]). =power.show=, =power.read= and =power.switch= belong to the application (also headless), the others to the server itself. =power.info= plays a copy of the level without its scripts for =seconds= and says how it is then. Changes are one undo step each; =power.switch= in a level that plays is no change of the level. A number less than a millionth is given as 0. Since 0.42.
+
+| Method | Params | Result |
+|--------+--------+--------|
+| =power.info= | =seconds?= (1; 0 to 60) | ={has_electric, has_machine, seconds, taken_watts, lost_watts, parts: [PART], logic: [{name, kind, node?, value, on}], machines: [{name, kind, node, rpm, torque, watts, slips}], findings: [{severity, kind, text, node?}]}=; =severity= is =error=, =warning= or =info=, worst first; the kinds are in [[file:power.org::#editor-power-check][Check]] |
+| =power.items= |  | ={items: [{kind, label, what}]}= |
+| =power.create= | =kind=, =location?=, =parent?= | ={node, name}=, selected; adds the =electric3d= or =machine3d= it needs |
+| =power.connect= | =from=, =to= (nodes), =area?= (mm^{2}, 2.5), =cores?= (1 to 3; 3), =via?= (up to 256 points =[x, y, z]= in the level), =name?= | ={node, name}= of the cable, selected |
+| =power.cable= | =amps=, =length= (m, one way), =volts?= (230), =loss?= (share of the volts, 0.05), =cooling?= (1) | ={area, bears_amps, loses_volts}= |
+| =power.presets= | =type?= | ={TYPE: [NAME]}=; =air.preset= gives one to a node |
+| =power.read= | =node= | PART and =playing= |
+| =power.switch= | =node=, =closed= | ={node, closed, playing}= |
+| =power.show= | =page?= (=level=, =circuit=, =logic=, =machines=, =check=), =overlay?= (=none=, =volts=, =amps=, =heat=), =draw_cable?= | ={page, overlay, draw_cable}= |
+
+PART is ={name, kind, node?, from?, to?, control?, volts, amps, watts, closed}=, and where it applies =bears_amps= and =kelvin= (cables), =astray= (amperes that do not come back), =level= (batteries, 0 to 1), =broken= and =harm=.
+
 ** Substance methods
 :PROPERTIES:
 :CUSTOM_ID: ipc-substance

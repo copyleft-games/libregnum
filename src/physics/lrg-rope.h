@@ -73,6 +73,20 @@ void lrg_rope_set_anchors (LrgRope      *self,
                            const gfloat *end);
 
 /**
+ * lrg_rope_set_loose:
+ * @self: an #LrgRope
+ * @loose: whether its last point is held by nothing
+ *
+ * Lets go of the far end: a rope that was cut. Its second anchor then only says where
+ * the end was to begin with.
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_rope_set_loose (LrgRope  *self,
+                         gboolean  loose);
+
+/**
  * lrg_rope_set_gravity:
  * @self: an #LrgRope
  * @gravity: acceleration along Y in units per second squared (negative

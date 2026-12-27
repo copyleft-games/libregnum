@@ -795,6 +795,59 @@ test_gpu (void)
 	lrg_world3d_renderer_release (r);
 }
 
+/* What a level's =material: {emission: ...}= makes: it is seen in the dark, and the thing
+ * beside it stays dark */
+static void
+test_glow (void)
+{
+	g_autoptr(LrgWorld3DRenderer) r = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgCamera3D)        cam = NULL;
+	LrgComponent                 *mesh;
+	LrgEntity3D                  *glows;
+	Image                         img;
+	const gfloat                  at[2][3] = { { -1.5f, 1.0f, 0.0f }, { 1.5f, 1.0f, 0.0f } };
+	gint                          x[2], y[2], i;
+	const guint8                 *seen;
+
+	if (!gpu_ready)
+	{
+		g_test_skip ("needs the isolated X display (xrun.sh)");
+		return;
+	}
+	r = lrg_world3d_renderer_new ();
+	world = lrg_world3d_new ();
+	cam = new_camera ();
+	glows = add_shape (world, "Glows", LRG_PRIMITIVE_CUBE, at[0][0], at[0][1], at[0][2]);
+	add_shape (world, "Does not", LRG_PRIMITIVE_CUBE, at[1][0], at[1][1], at[1][2]);
+	mesh = lrg_entity3d_get_component (glows, LRG_TYPE_MESH_RENDERER_COMPONENT);
+	for (i = 0; i < 2; i++)
+		project (cam, at[i], &x[i], &y[i]);
+	img = gpu_render (r, world, cam, LRG_WORLD3D_RENDER_FLAG_CLEAR);
+	seen = (const guint8 *) img.data + ((gsize) y[0] * GPU_W + (gsize) x[0]) * 4;
+	i = seen[1];
+	UnloadImage (img);
+
+	lrg_mesh_renderer_component_set_emission (LRG_MESH_RENDERER_COMPONENT (mesh), 0.0f, 1.0f, 0.0f, 4.0f);
+	img = gpu_render (r, world, cam, LRG_WORLD3D_RENDER_FLAG_CLEAR);
+	seen = (const guint8 *) img.data + ((gsize) y[0] * GPU_W + (gsize) x[0]) * 4;
+	g_test_message ("green %d, then %d (red %d); beside it %.0f", i, seen[1], seen[0], luma_at (img, x[1], y[1]));
+	g_assert_cmpint (seen[1], >, 230);
+	g_assert_cmpint (seen[1], >, i + 20);
+	seen = (const guint8 *) img.data + ((gsize) y[1] * GPU_W + (gsize) x[1]) * 4;
+	g_assert_cmpint (ABS ((gint) seen[1] - (gint) seen[0]), <, 20);
+	UnloadImage (img);
+
+	/* the same when what never moves is drawn in one go */
+	lrg_entity3d_set_static (glows, TRUE);
+	img = gpu_render (r, world, cam, LRG_WORLD3D_RENDER_FLAG_CLEAR | LRG_WORLD3D_RENDER_FLAG_BATCH_STATIC);
+	seen = (const guint8 *) img.data + ((gsize) y[0] * GPU_W + (gsize) x[0]) * 4;
+	g_test_message ("static: green %d (red %d), %u in the batch", seen[1], seen[0], lrg_world3d_renderer_get_batched_count (r));
+	g_assert_cmpint (seen[1], >, 230);
+	UnloadImage (img);
+	lrg_world3d_renderer_release (r);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -813,6 +866,7 @@ main (int   argc,
 	g_test_add_func ("/world3d-renderer/world", test_world);
 	g_test_add_func ("/world3d-renderer/assets", test_assets);
 	g_test_add_func ("/world3d-renderer/gpu", test_gpu);
+	g_test_add_func ("/world3d-renderer/glow", test_glow);
 
 	result = g_test_run ();
 	if (gpu_ready)

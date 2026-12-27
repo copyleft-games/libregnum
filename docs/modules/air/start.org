@@ -170,6 +170,7 @@ Half a gram of soot a second, which is a smoke machine (a bin that smoulders giv
 - =air-vent3d=: =fan= stirs one room, =supply= and =exhaust= join it to the outside, =through= joins the rooms before and behind it.
 - =air-tank3d=: gas under pressure that leaves through its =hole= while it is =open=.
 - =air-source3d=: a leak, a breath or a heater: grams a second of one gas, and watts.
+- Fans and heaters run by themselves, or by current with an [[file:../electric/appliances.org][=appliance3d=]] beside them (0.42).
 
 What is in the air somewhere is one question, for a gas alarm, a character who has to breathe, or a flame that needs oxygen:
 

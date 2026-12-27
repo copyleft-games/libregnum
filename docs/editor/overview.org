@@ -111,6 +111,7 @@ The window is an =LrgEditorWindow=: an =LrgMenuBar= (File, Edit, Create, Node, V
 | Sculpt | right (tab beside Terrain) | Brushes, settings, mirror planes and masks for the selected mesh; the viewport's left button sculpts while it is on | [[file:studio-tools.org::#studio-sculpt][studio-tools.org]] |
 | Voxels | right (tab beside Terrain) | The selected voxel world's tools (add, remove, paint, replace, raise, lower, box, line, fill, extrude, pick), brush size, mirror planes, blocks, statistics, Save (0.15.0) | [[file:voxel-tools.org::#editor-voxel-panel][Voxels panel]] |
 | Air | right (tab beside Terrain) | Rooms, materials, ways of sounds, slices of pressure, wind, gas and smoke, bake, checks, cost of each part (0.36) | [[file:air.org::#editor-air-panel][Air panel]] |
+| Power | right (tab beside Air) | A meter on every cable and lamp, control logic, shafts, what is wrong, a tool that lays cables (0.42) | [[file:power.org::#editor-power-panel][Power panel]] |
 | Materials | bottom (tab next to Assets) | What things are made of: all materials with a search, each value with unit, source and a mark for guesses, "Make one like this"; files are read again when they change (0.38) | [[file:../modules/substance/index.org::#substance-start][Substance]] |
 | Weight | bottom (tab next to Assets) | What the selected thing weighs and why, line by line, what it is made of and filled with, and the switches of the level and the project (0.38) | [[file:../modules/substance/weight.org::#weight-editor][Weight in the editor]] |
 | Test Bench | centre (tab of the Viewport) | One piece of any material pulled, bent, shot at, heated and wetted, with picture, sound, curves and measured values beside; comparing, editing and the search for guesses (0.38) | [[file:../modules/substance/bench.org::#bench-start][Test bench]] |
@@ -297,6 +298,7 @@ The Fedora packages the application needs beyond the base build are listed in [[
 - [[file:../modules/substance/weight.org::#weight-editor][Weight in the Editor]]: the Weight panel: what the selected thing weighs and why, and the switches of the level and the project
 - [[file:../modules/substance/bench.org][Test Bench]]: make a material, test it, change it, and switch the parts of the material system on, =substance.*= IPC
 - [[file:air.org][Air in the Editor]]: Make This Level Breathe, the Air panel and its overlays, Create > Air and Liquids, presets, handles and warnings, =air.*= IPC
+- [[file:power.org][Power in the Editor]]: the Power panel, its overlays and its cable tool, Create > Electricity and Machines, presets, =power.*= IPC
 - [[file:voxel-tools.org][Voxel Worlds in the Editor]]: Create > Voxel World / Voxel Model, the Voxels panel and viewport tools, saving to region files, import / export, =voxel.*= IPC (0.15.0)
 - [[file:terrain.org][Terrain and Water in the Editor]]: Create > Terrain / Water, the Terrain panel and viewport brushes, foliage layers, water handles, the =.rwater= editor, =terrain.*= / =water.*= IPC
 - [[file:physics-asset-editor.org][Physics Asset Editor and Layers]]: =.rphysasset= ragdolls, Project Settings > Physics, =physasset.*= and =physics.layers.*= IPC

@@ -2097,6 +2097,30 @@ _lrg_substance_library_note_project (const gchar *root)
 }
 
 void
+_lrg_substance_library_keep_notes (SubstanceNotes *out)
+{
+	g_rec_mutex_lock (&notes_lock);
+	out->level = g_strdup (noted_level);
+	out->project = g_strdup (noted_project);
+	out->project_noted = project_noted;
+	g_rec_mutex_unlock (&notes_lock);
+}
+
+void
+_lrg_substance_library_return_notes (SubstanceNotes *notes)
+{
+	g_rec_mutex_lock (&notes_lock);
+	g_free (noted_level);
+	noted_level = g_steal_pointer (&notes->level);
+	g_free (noted_project);
+	noted_project = g_steal_pointer (&notes->project);
+	project_noted = notes->project_noted;
+	if (the_default != NULL)
+		follow_notes (the_default);
+	g_rec_mutex_unlock (&notes_lock);
+}
+
+void
 _lrg_substance_library_note_mod (const gchar *folder,
                                  gboolean     there)
 {

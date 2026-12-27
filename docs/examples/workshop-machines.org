@@ -1,0 +1,84 @@
+#+title: One motor for a whole workshop
+#+description: examples/workshop-machines.c: a line shaft, belts, a saw, a grindstone, a hoist, and the logic that starts and stops them
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-27T17:00:00-05:00
+#+updated: 2026-12-27T17:00:00-05:00
+#+version: 0.42
+
+* One motor for a whole workshop
+:PROPERTIES:
+:CUSTOM_ID: workshop-machines
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > One motor for a whole workshop
+#+end_quote
+
+=examples/workshop-machines.c= opens =examples/data/electric/shop.rlevel=: a motor turns a shaft under the ceiling, and belts lead from there to a grindstone and a saw. A hoist has a motor of its own. The program presses buttons, puts wood into the saw and leans on the stone. All else follows from the level.
+
+[[file:images/workshop-machines.png]]
+
+| Seconds | What happens | Why |
+|---------+--------------+-----|
+| 1 | the motor starts | Start sets a =latch=, and that is the =control= of the =motor3d= |
+| 5 | the saw is slower and the motor takes more current | a log is =load= on the shaft of the saw |
+| 9 | the blade stands, the shaft goes on | a knot is more than the belt pulls: it slips, and that saves the motor |
+| 13 to 18 | 200 kg go up, and stop | the hoist holds itself on until a =sensor3d= for motion sees the crate pass |
+| after | the crate hangs there without current | a =freewheel= without =to= is a pawl |
+| 22 | too much current | somebody leans on the grindstone |
+| about 26 | the motor is switched off | a =delay= of 3 s on =Motor.amps= above 14 A |
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: workshop-machines-build
+:END:
+#+begin_src sh
+make examples
+examples/build/release/examples/workshop-machines
+examples/build/release/examples/workshop-machines --free
+examples/build/release/examples/workshop-machines --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--free= | nothing happens unless a key is pressed |
+| =--level FILE= | another level in which the things have the same names |
+| =--screenshot FILE=, =--frames N= | a PNG after N frames; the belt slips at 640, the picture above is 1500 |
+| =--self-test= | plays it without a window and checks it (in =tests/test-examples-smoke.sh=) |
+
+Keys: 1 start, 2 stop, 3 hoist up, L lifts the pawl so that the crate comes down, W wood, K a knot, G the grindstone, Space takes the hands off, Backspace starts again.
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: workshop-machines-how
+:END:
+- *Shafts and belts*: each thing that turns is a =shaft3d=, each belt a =gearbox3d= of kind =belt= with a =ratio= and the =most= it pulls. 1450 turns a minute at the motor are 360 at the ceiling and 1450 again at the saw. The strands of leather are only there to be seen.
+- *Pulleys* are children of their shaft and turn with it. A light mark on each shows how fast.
+- *The logic* is five =control3d= without a picture:
+
+#+begin_src yaml
+- {name: Much,     components: [{type: control3d, props: {kind: above, inputs: Motor.amps, value: 14, band: 1}}]}
+- {name: Overload, components: [{type: control3d, props: {kind: delay, inputs: Much, seconds: 3, seconds-off: 0}}]}
+- {name: Halt,     components: [{type: control3d, props: {kind: or, inputs: "Stop, Overload"}}]}
+- {name: Run,      components: [{type: control3d, props: {kind: latch, inputs: "Start, Halt"}}]}
+- {name: Up,       components: [{type: control3d, props: {kind: latch, inputs: "Up Button, Top"}}]}
+#+end_src
+
+- The 3 s matter: a motor that starts takes much more than 14 A for a moment, and a relay without patience would never let it.
+- =press()= holds an =input= at 1 for a tenth of a second. It is the latch that remembers.
+- =put_on()= sets =load= of a shaft. In a game that would be the hand of the player, or how hard the log is.
+
+** Things to try
+:PROPERTIES:
+:CUSTOM_ID: workshop-machines-try
+:END:
+- Give the belt of the saw =most: 200=. Now the motor feels the knot: with =--free=, press 1 and then K, and after 3 s the relay switches it off.
+- Take the pawl out of the level and press 3: the crate goes up, and comes down again when the eye has switched the motor off.
+- Switch the motor off while the stone turns, and see how long 4 kg m^{2} last.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: workshop-machines-see
+:END:
+- [[file:../modules/machine/drive-train.org][Drive trains]], [[file:../modules/machine/motors.org][Motors and generators]], [[file:../modules/electric/control.org][Control logic and sensors]]
+- [[file:power-house.org][A house with its own electricity]]

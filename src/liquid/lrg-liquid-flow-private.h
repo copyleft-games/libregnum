@@ -57,6 +57,15 @@ G_GNUC_INTERNAL void _lrg_liquid_flow_find_pools   (LrgLiquidFlow      *self,
                                                     gdouble             step,
                                                     GArray             *out);
 
+/* The pool at @point: all that hangs together there and is at least @least metres deep.
+ * @mark is its lowest number, as long as nothing flows; its area in m2, its volume in m3. */
+G_GNUC_INTERNAL gboolean _lrg_liquid_flow_get_pool (LrgLiquidFlow *self,
+                                                    const gfloat  *point,
+                                                    gdouble        least,
+                                                    guint32       *mark,
+                                                    gdouble       *area,
+                                                    gdouble       *volume);
+
 /* Air over the liquid that cannot get out as it likes: a room, a bell.  For
  * LrgBond.  Its pressure is found together with what flows, for the end of each step:
  * the less air there is the stiffer it is, and without any the liquid is held by the

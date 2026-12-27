@@ -29,6 +29,7 @@ G_GNUC_INTERNAL void editor_server_register_sculpt (LrgEditorServer *self);
 G_GNUC_INTERNAL void editor_server_register_render (LrgEditorServer *self);
 /* lrg-editor-server-air.c: air.*. */
 G_GNUC_INTERNAL void editor_server_register_air (LrgEditorServer *self);
+G_GNUC_INTERNAL void editor_server_register_power (LrgEditorServer *self);
 /* lrg-editor-server-bench.c: substance.*. */
 G_GNUC_INTERNAL void editor_server_register_bench (LrgEditorServer *self);
 /* lrg-editor-server-pixel.c: pixel.*. */

@@ -83,7 +83,7 @@ A =deformable= material dents before it breaks: stress past =yield-strength= mov
 | =dirt= | 1600 | 0.05 | 0.5 | 0.05 | 30 | 5 | 0.25 | voronoi | 0.30 | 0 | dirt | 10 |
 | =plaster= | 1100 | 0.5 | 5 | 0.8 | 30 | 15 | 0.15 | voronoi | 0.20 | 1 | stone | 15 |
 
-Damage multipliers (blunt, pierce, blast, cut, thermal, crush):
+Damage multipliers (blunt, pierce, blast, cut, thermal, crush). The seventh, =electric= (0.42), is 1 for all of them and is written to a file only when it is not:
 
 | Preset | Multipliers | Notes |
 |--------+-------------+-------|
@@ -226,9 +226,9 @@ Every scalar is a read-write GObject property (notifies on set), so the editor i
 | Symbol | Meaning |
 |--------+---------|
 | =LRG_DESTRUCTION_FORMAT_VERSION= | 1: =.rdmat= and the event record |
-| =LRG_DAMAGE_TYPE_COUNT= | 6 |
+| =LRG_DAMAGE_TYPE_COUNT= | 7 (6 before 0.42) |
 | =LRG_DESTRUCTION_ERROR=, =lrg_destruction_error_quark()=, =LrgDestructionError= (=lrg_destruction_error_get_type()=) | =FAILED=, =INVALID_ARGUMENT=, =PARSE=, =CORRUPT=, =VERSION=, =IO=, =NOT_FOUND=, =DUPLICATE= |
-| =LrgDamageType= (=lrg_damage_type_get_type()=) | blunt, pierce, blast, cut, thermal, crush |
+| =LrgDamageType= (=lrg_damage_type_get_type()=) | blunt, pierce, blast, cut, thermal, crush, electric (0.42) |
 | =LrgDestructionSound= (=lrg_destruction_sound_get_type()=) | none, stone, wood, glass, metal, dirt |
 | =LrgFracturePattern= (=lrg_fracture_pattern_get_type()=, in =lrg-fracture.h=) | voronoi, brick, radial, splinter, slice |
 

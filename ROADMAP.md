@@ -8,6 +8,15 @@ Last updated: 2026-12-27
 
 ## Recently Shipped
 
+### v0.42.0: power
+
+The second track of the Living World epic.
+
+- **Electricity** (`src/electric/`): `LrgCircuit` (exact, factorised only on change), `LrgWiring` (parts by name, cables that heat, `.rcircuit`), protection by its standards, faults, water that conducts, people who are shocked, control logic and sensors.
+- **Machines** (`src/machine/`): `LrgDriveTrain` with shafts, gears, belts, clutches and winches; motors and generators as one equation.
+- **Tools**: the Power panel, the cable tool, `lrgeditorctl power`, two guides, two examples, and `make physics` for ampacities, melting wires, electrodes and drives.
+- **Remaining**: alternating current has no phase (no resonance, no three phases); an `appliance3d` motor does not feel its load (`motor3d` does); devices never refuse to start or break below their volts; no network rule yet (0.44); curve c2 of the shock zones is unconfirmed from 2 s on.
+
 ### v0.41.0: ears
 
 The first track of the Living World epic.

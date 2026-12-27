@@ -179,6 +179,8 @@ EXAMPLES += wound-street
 EXAMPLES += materials
 EXAMPLES += house
 EXAMPLES += air-storm
+EXAMPLES += power-house
+EXAMPLES += workshop-machines
 EXAMPLES += air-layers
 EXAMPLES += air-showcase
 EXAMPLES += liquids liquid-mix surface-drops
@@ -355,6 +357,14 @@ $(EXAMPLES_BUILDDIR)/wound-street$(EXE_EXT): wound-street.c | $(EXAMPLES_BUILDDI
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/materials$(EXE_EXT): materials.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/power-house$(EXE_EXT): power-house.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/workshop-machines$(EXE_EXT): workshop-machines.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

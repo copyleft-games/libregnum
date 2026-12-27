@@ -186,6 +186,8 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:examples/game-destruction.org][Destructible Town]]* - A building, fence, ruin and terrain that break as structures (stress solver, clusters, craters), a car that dents; rocket, hammer, cannonball, cutter (0.16)
 - *[[file:examples/binaural-demo.org][A Drone Around Your Head]]* - Binaural sound for headphones, in a window or as a WAV file, against the ears of before (0.41)
 - *[[file:examples/hrtf-fitting.org][Which Head Hears Like You]]* - A listening test that finds the measured head for your ears (0.41)
+- *[[file:examples/power-house.org][A House with Its Own Electricity]]* - A generator, a fuse box, lamps, and a cellar that floods: a float switch starts the pump, its cable is cut, and the residual-current device opens (0.42)
+- *[[file:examples/workshop-machines.org][One Motor for a Whole Workshop]]* - A line shaft with belts, a saw that jams in a knot, a hoist that an eye stops, and a relay that switches the motor off when it has too much to do (0.42)
 - *[[file:examples/destruction-2d.org][2D Destruction]]* - Pixel terrain artillery with falling islands, a tile fortress that collapses, shattering windows, on the 2D contact solver (0.16)
 - *[[file:examples/destruction-fire.org][Fire and Heat]]* - A timber cabin beside a stone wall, lit at one corner: the fire climbs, spreads, burns the wood until the roof comes down and dies for lack of fuel; torch, water, wind (0.17)
 - *[[file:examples/destruction-builder.org][Build, Destroy, Repair]]* - A hut and a watchtower placed piece by piece on build grids as members of one destructible structure; a cannon shot, what lost its support falls, repair and rebuild (0.17)
@@ -293,6 +295,8 @@ User shaders are =.rshader= assets ([[file:modules/graphics/shader-asset.org][Lr
 - [[file:guides/terrain.org][Terrain]] - .rterrain sculpt/paint/holes, foliage scattering, .rwater lakes and rivers (0.9.0)
 - [[file:guides/destruction.org][Destructible environments]] - A breakable crate, an anchored wall, a collapsing building, craters, dents, a 2D fortress, voxel demolition, destruction over the network, budgets (0.16.0); [[file:guides/destruction-recipes.org][recipes]]
 - [[file:guides/headphones-and-vr.org][Headphones and VR]] - From a silent level to a drone that is heard overhead: binaural ears, sounds that can be placed, the player's settings, the head of a headset (0.41)
+- [[file:guides/wiring-a-building.org][Wiring a building]] - A generator, a fuse box, lights, a cellar pump with a float switch, which cable and which breaker, and then three ways to break it (0.42)
+- [[file:guides/power-recipes.org][Power recipes]] - Thirteen pieces ready to paste: stair lights, emergency light, a generator that starts by itself, portcullis, alarm, levers, electric fence, a cable that burns (0.42)
 - [[file:guides/voxel-game.org][Making a voxel game]] - Blocks, streamed worlds, light, a player that digs and builds, rigged voxel characters, saves, explosions, the editor (0.15.0)
 - [[file:guides/multiplayer.org][Shipping a multiplayer game]] - Which netcode a game needs; rollback matches with keys, drops, reconnecting and spectators; judging shots on a server (0.40.0)
 - [[file:guides/cutscenes.org][Cutscenes in a running game]] - Playing sequences live: camera blends, roles, handing actors back, skipping, choices, subtitles, triggers, save games, networked games (0.34)

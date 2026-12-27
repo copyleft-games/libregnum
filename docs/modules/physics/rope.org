@@ -22,6 +22,7 @@ A Gauss-Seidel chain is only as stiff as its iterations: an exactly taut rope of
 | =new (segments, length)= | the rope hanging from the origin |
 | =set_anchors (start, end)= | pin the ends |
 | =set_gravity()=, =set_damping()=, =set_iterations()=, =set_floor()= | the parameters |
+| =set_loose()= | lets go of the far end (since 0.42): a rope that was cut. The second anchor then only says where that end began |
 | =step (delta)= | advance |
 | =reset()= | forget the shape; the next =set_anchors()= lays it out |
 | =get_points (&count)= | 3 floats a point, the first at the start anchor |

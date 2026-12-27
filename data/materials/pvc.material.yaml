@@ -15,6 +15,8 @@ conductivity: 0.19 W/(m K)
 heat-capacity: 980 J/(kg K)
 expansion: 75e-6 1/K
 softening-point: 75 C
+working-temperature: 70 C
+short-circuit-temperature: 160 C
 ignition-point: 395 C
 burning-heat: 9.3 MJ/kg
 char-share: 0.09
@@ -25,6 +27,7 @@ water-capacity: 0.002
 color: "#8c9196"
 soot-share: 0.065
 sources:
+  "IEC 60364-4-43, table 43A, as insulation of wires": working-temperature, short-circuit-temperature
   Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, PVC (rigid): density, conductivity, heat-capacity
   roechling.com data sheet Trovidur PN, PVC-U: stiffness, compressive-strength, bending-strength, strain-at-break, expansion, water-capacity
   amesweb.info/Materials/Poissons_Ratio_of_Polymers.aspx: poisson-ratio
