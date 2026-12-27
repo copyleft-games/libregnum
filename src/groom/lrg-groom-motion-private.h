@@ -79,4 +79,17 @@ gfloat _lrg_groom_motion_get_apart (LrgGroomMotion *self);
 const gfloat * _lrg_groom_motion_get_carry (LrgGroomMotion *self,
                                             gboolean       *touches);
 
+/* Something worn on the head whose hair this is (_lrg_groom_worn_to_solid ()): hair stays out of
+ * it, and what lies in it at rest is held.  After lrg_groom_motion_set_skin (). */
+void _lrg_groom_motion_set_worn (LrgGroomMotion    *self,
+                                 const LrgMeshData *solid);
+/* Hair that lay under something and does not know yet that it is gone: @pressed is the same coat
+ * as it was pressed, @amount how much of that is left, 1 .. 0. */
+void _lrg_groom_motion_set_pressed (LrgGroomMotion *self,
+                                    LrgGroomCoat   *pressed,
+                                    gfloat          amount);
+gboolean _lrg_groom_motion_is_worn (LrgGroomMotion *self);
+/* how far each place is from that, the fourth number, on the grid of the field of the skin */
+const GroomField3 * _lrg_groom_motion_get_worn (LrgGroomMotion *self);
+
 G_END_DECLS

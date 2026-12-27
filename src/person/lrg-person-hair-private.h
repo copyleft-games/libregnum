@@ -29,6 +29,19 @@ void     _lrg_person_hair_follow (PersonHair  **hair,
                                   guint         n_joints,
                                   const gfloat *head,
                                   const gfloat *wind);
+/* What is worn over it has gone, or is back.  @flat: s until hair that lay under it is up again,
+ * to a third. */
+G_GNUC_INTERNAL
+void     _lrg_person_hair_set_bare (PersonHair **hair,
+                                    gboolean     bare,
+                                    gfloat       flat);
+/* @delta s have gone by */
+G_GNUC_INTERNAL
+void     _lrg_person_hair_rise    (PersonHair   *hair,
+                                   gfloat        delta);
+/* how much of being pressed is left in it, 1 .. 0 */
+G_GNUC_INTERNAL
+gfloat   _lrg_person_hair_get_flat (PersonHair  *hair);
 /* Before a picture: strands in the finest level, else cards.  Whether the cards of part
  * @part are left out now. */
 G_GNUC_INTERNAL
@@ -44,7 +57,7 @@ gfloat * _lrg_person_hair_get_points (PersonHair   *hair,
                                       guint        *out_n);
 /* a material that draws nothing, for those */
 G_GNUC_INTERNAL
-LrgMaterial * _lrg_person_hair_get_nothing (PersonHair *hair);
+LrgMaterial * _lrg_person_hair_get_nothing (void);
 G_GNUC_INTERNAL
 void     _lrg_person_hair_free   (PersonHair   *hair);
 

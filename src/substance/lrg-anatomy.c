@@ -327,6 +327,7 @@ typedef struct
 	gchar     *part;
 	gchar    **covers;
 	LrgLayers *layers;
+	gboolean   off;          /* it lies somewhere, and covers nothing */
 } Garment;
 
 struct _LrgOutfit
@@ -484,6 +485,15 @@ lrg_outfit_get_layers (LrgOutfit *self,
 	return it != NULL ? it->layers : NULL;
 }
 
+void
+_lrg_outfit_set_worn (LrgOutfit *self,
+                      guint      garment,
+                      gboolean   worn)
+{
+	if (garment < self->garments->len)
+		((Garment *) g_ptr_array_index (self->garments, garment))->off = !worn;
+}
+
 gboolean
 lrg_outfit_covers (LrgOutfit   *self,
                    guint        garment,
@@ -492,7 +502,7 @@ lrg_outfit_covers (LrgOutfit   *self,
 	const Garment *it = garment_at (self, garment);
 	guint          i;
 
-	for (i = 0; it != NULL && region != NULL && it->covers[i] != NULL; i++)
+	for (i = 0; it != NULL && !it->off && region != NULL && it->covers[i] != NULL; i++)
 		if (*it->covers[i] != '\0' && g_pattern_match_simple (it->covers[i], region))
 			return TRUE;
 	return FALSE;

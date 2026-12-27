@@ -231,6 +231,9 @@ owns_body (LrgWorld3D *world,
 	LrgEntity3D *of = lrg_world3d_find_body_entity (world, body);
 	guint        i, k;
 
+	/* a hat that is just leaving a head is round it still */
+	if (of != NULL && g_object_get_data (G_OBJECT (of), LRG_PERSON_LEAVES_KEY) != NULL)
+		return TRUE;
 	for (i = 0; i < people->len; i++)
 	{
 		LrgPersonComponent *person = g_ptr_array_index (people, i);

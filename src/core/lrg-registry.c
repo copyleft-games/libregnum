@@ -71,6 +71,7 @@
 #include "../world3d/components/lrg-deformable-component.h"
 #include "../person/lrg-living-component.h"
 #include "../person/lrg-flesh-component.h"
+#include "../person/lrg-headwear-component.h"
 #include "../person/lrg-person-component.h"
 #include "../world3d/components/lrg-sculpt-component.h"
 #include "../air/lrg-air-surface-component.h"
@@ -677,6 +678,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "person3d",                  lrg_person_component_get_type },
     { "living3d",                  lrg_living_component_get_type },
     { "flesh3d",                   lrg_flesh_component_get_type },
+    { "headwear3d",                lrg_headwear_component_get_type },
     { "landscape3d",               lrg_landscape_component_get_type },
     { "destructible-terrain3d",    lrg_destructible_terrain_component_get_type },
     { "ai",                        lrg_ai_component_get_type },

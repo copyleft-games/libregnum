@@ -17,4 +17,7 @@ G_BEGIN_DECLS
 G_GNUC_INTERNAL
 void _lrg_person_near_tell (void);
 
+/* Data of an entity whose body hair does not touch for now, for it still surrounds a head. */
+#define LRG_PERSON_LEAVES_KEY "lrg-person-leaves"
+
 G_END_DECLS

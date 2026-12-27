@@ -1,0 +1,7 @@
+# bust.mesh.yaml - shoulders for head.mesh.yaml
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+shape: bust.shape.yaml
+cell-size: 0.003
+simplify: 0.0004

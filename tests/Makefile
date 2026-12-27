@@ -221,6 +221,8 @@ TEST_SOURCES := \
 	test-groom-motion.c \
 	test-hair-contact.c \
 	test-hair-style.c \
+	test-headwear.c \
+	test-headwear-level.c \
 	test-liquid-sound.c \
 	test-liquid-look.c \
 	test-liquid-extreme.c \
@@ -550,6 +552,7 @@ TEST_SOURCES := \
 	test-editor-app-studio.c \
 	test-editor-app-air.c \
 	test-editor-app-bench.c \
+	test-editor-app-hair.c \
 	test-editor-app-audio.c \
 	test-editor-app-music.c \
 	test-editor-app-2d.c \

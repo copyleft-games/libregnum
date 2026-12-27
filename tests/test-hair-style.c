@@ -376,6 +376,279 @@ test_groups (void)
 	g_assert_cmpuint (group, ==, 2);
 }
 
+/* the lengths of the hair that grows in a place, m: the mean, and the longest */
+static gdouble
+length_at (LrgGroomCoat *coat,
+           gfloat        round_from,     /* degrees from the front, to the right above 0 */
+           gfloat        round_to,
+           gfloat        high_from,      /* degrees above the middle of the skull */
+           gfloat        high_to,
+           guint        *out_n,
+           gdouble      *out_most)
+{
+	const guint n = lrg_groom_coat_get_n_strands (coat, 0);
+	gdouble     sum = 0.0;
+	guint       i, many = 0;
+	gsize       j, floats;
+
+	*out_most = 0.0;
+	for (i = 0; i < n; i++)
+	{
+		const gfloat *p = lrg_groom_coat_get_strand (coat, 0, i, &floats);
+		const gfloat  y = p[1] - (1.75f - 0.095f), l = sqrtf (p[0] * p[0] + y * y + p[2] * p[2]);
+		const gfloat  high = asinf (y / l) * 57.29578f, round = atan2f (p[2], p[0]) * 57.29578f;
+		gdouble       length = 0.0;
+
+		if (round < round_from || round > round_to || high < high_from || high > high_to)
+			continue;
+		for (j = 3; j < floats; j += 3)
+			length += sqrt ((gdouble) (p[j] - p[j - 3]) * (p[j] - p[j - 3]) + (gdouble) (p[j + 1] - p[j - 2]) * (p[j + 1] - p[j - 2]) + (gdouble) (p[j + 2] - p[j - 1]) * (p[j + 2] - p[j - 1]));
+		sum += length;
+		*out_most = MAX (*out_most, length);
+		many++;
+	}
+	if (out_n != NULL)
+		*out_n = many;
+	return sum / MAX (many, 1u);
+}
+
+/* regions: shorn sides are shorn, one side alone can be, and the top stays as it was */
+static void
+test_regions (void)
+{
+	g_autoptr(LrgHairStyle) style = lrg_hair_style_new ();
+	g_autoptr(LrgGroomCoat) plain = NULL, sides = NULL, left = NULL;
+	gdouble                 was, top, a, b, most;
+	guint                   n;
+
+	g_object_set (style, "stray", 0.0f, "tips", 0.0f, NULL);
+	plain = grow (style);
+	was = length_at (plain, -30.0f, 30.0f, 55.0f, 80.0f, &n, &most);
+	g_assert_cmpuint (n, >, 20);
+	{
+		g_autoptr(LrgHairRegion) region = lrg_hair_region_new (LRG_HAIR_PLACE_SIDES);
+
+		g_object_set (region, "length", 0.004f, "soft", 8.0f, NULL);
+		lrg_hair_style_add_region (style, region);
+		g_assert_cmpuint (g_list_model_get_n_items (lrg_hair_style_get_regions (style)), ==, 1);
+	}
+	sides = grow (style);
+	a = length_at (sides, 75.0f, 105.0f, 10.0f, 32.0f, &n, &most);
+	g_test_message ("%u hairs of a shorn side are %.1f mm long, at most %.1f", n, 1000.0 * a, 1000.0 * most);
+	g_assert_cmpuint (n, >, 10);
+	g_assert_cmpfloat (a, <, 0.006);
+	g_assert_cmpfloat (most, <, 0.015);
+	top = length_at (sides, -30.0f, 30.0f, 62.0f, 80.0f, NULL, &most);
+	g_test_message ("the top is %.0f mm long, and was %.0f", 1000.0 * top, 1000.0 * was);
+	g_assert_cmpfloat (fabs (top - was), <, 0.15 * was);
+
+	/* the left side alone */
+	{
+		g_autoptr(LrgHairRegion) region = lrg_hair_region_new (LRG_HAIR_PLACE_LEFT);
+
+		lrg_hair_style_clear (style, TRUE, FALSE);
+		g_object_set (region, "length", 0.004f, "soft", 8.0f, NULL);
+		lrg_hair_style_add_region (style, region);
+	}
+	left = grow (style);
+	a = length_at (left, -105.0f, -75.0f, 10.0f, 32.0f, NULL, &most);
+	b = length_at (left, 75.0f, 105.0f, 10.0f, 32.0f, NULL, &most);
+	g_test_message ("shorn on the left: %.1f mm there, %.0f mm on the right", 1000.0 * a, 1000.0 * b);
+	g_assert_cmpfloat (a, <, 0.006);
+	g_assert_cmpfloat (b, >, 0.1);
+}
+
+/* colours: a region has its own, and some locks have another one */
+static void
+test_colors (void)
+{
+	g_autoptr(LrgHairStyle)  style = lrg_hair_style_new ();
+	g_autoptr(LrgHairRegion) region = lrg_hair_region_new (LRG_HAIR_PLACE_FRONT);
+	guint                    k;
+
+	g_object_set (style, "body", 0.0f, "color-random", 0.0f, "root-color", "0.02 0.02 0.02", "tip-color", "0.02 0.02 0.02", "streak-color", "0.4 0.02 0.02", NULL);
+	g_object_set (region, "color", "0.02 0.02 0.5", "color-amount", 1.0f, "soft", 4.0f, NULL);
+	for (k = 0; k < 3; k++)
+	{
+		g_autoptr(LrgGroomCoat) coat = NULL;
+		g_autoptr(LrgMeshData)  mesh = NULL;
+		const gfloat           *c;
+		guint                   n, i, red = 0, blue = 0;
+
+		if (k == 1)
+			g_object_set (style, "streaks", 0.3f, NULL);
+		if (k == 2)
+		{
+			g_object_set (style, "streaks", 0.0f, NULL);
+			lrg_hair_style_add_region (style, region);
+		}
+		coat = grow (style);
+		mesh = lrg_groom_coat_layer_to_mesh (coat, 0, LRG_GROOM_DETAIL_FULL);
+		c = lrg_mesh_data_get_colors (mesh, NULL);
+		n = lrg_mesh_data_get_n_vertices (mesh);
+		for (i = 0; i < n; i++)
+		{
+			red += c[4 * i] > 0.2f;
+			blue += c[4 * i + 2] > 0.2f;
+		}
+		g_test_message ("%.0f %% red, %.0f %% blue", 100.0 * red / n, 100.0 * blue / n);
+		if (k == 1)
+		{
+			g_assert_cmpfloat ((gdouble) red / n, >, 0.15);
+			g_assert_cmpfloat ((gdouble) red / n, <, 0.45);
+		}
+		else
+			g_assert_cmpuint (red, ==, 0);
+		if (k == 2)
+		{
+			g_assert_cmpfloat ((gdouble) blue / n, >, 0.03);
+			g_assert_cmpfloat ((gdouble) blue / n, <, 0.40);
+		}
+		else
+			g_assert_cmpuint (blue, ==, 0);
+	}
+}
+
+/* two braids: each half of the hair goes to its own side, and they stay two when shaken */
+static void
+test_ties (void)
+{
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgHairStyle)   style = lrg_hair_style_new_preset ("two-braids", &error);
+	g_autoptr(LrgGroomCoat)   coat = NULL;
+	g_autoptr(LrgGroomMotion) motion = NULL;
+	g_autoptr(LrgMeshData)    head = new_head ();
+	guint                     i, n, wrong = 0, k, guides, nodes;
+	const gfloat             *shifts;
+	gfloat                    m[16];
+
+	g_assert_no_error (error);
+	g_assert_cmpuint (g_list_model_get_n_items (lrg_hair_style_get_ties (style)), ==, 2);
+	g_object_set (style, "stray", 0.0f, NULL);
+	coat = grow (style);
+	n = lrg_groom_coat_get_n_strands (coat, 0);
+	for (i = 0; i < n; i++)
+	{
+		gsize         floats;
+		const gfloat *p = lrg_groom_coat_get_strand (coat, 0, i, &floats);
+
+		wrong += p[floats - 1] * p[2] < 0.0f;
+	}
+	g_test_message ("%u of %u hairs end on the other side", wrong, n);
+	g_assert_cmpfloat ((gdouble) wrong / n, <, 0.03);
+	motion = lrg_groom_motion_new (coat, 0, 100, "human-hair", &error);
+	g_assert_no_error (error);
+	lrg_groom_motion_set_skin (motion, head);
+	for (k = 0; k < 90; k++)
+	{
+		lrg_math3d_identity (m);
+		m[14] = 0.05f * sinf ((gfloat) k * 0.35f);
+		lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+	}
+	shifts = lrg_groom_motion_get_shifts (motion, &guides, &nodes);
+	/* still one on each side */
+	wrong = 0;
+	for (i = 0; i < guides; i++)
+	{
+		gsize         floats;
+		const gfloat *p = lrg_groom_coat_get_strand (coat, 0, i, &floats);
+
+		wrong += (p[floats - 1] + shifts[4 * ((gsize) i * nodes + nodes - 1u) + 2]) * p[2] < 0.0f;
+	}
+	g_test_message ("%u of %u swung to the other side", wrong, guides);
+	g_assert_cmpuint (wrong, <=, 3);
+	/* one tie in code */
+	{
+		g_autoptr(LrgHairTie)  tie = lrg_hair_tie_new (LRG_HAIR_PLACE_UPPER, LRG_GROOM_TIED_TAIL);
+		g_autoptr(LrgGroomTie) place = lrg_groom_tie_new (LRG_GROOM_TIED_BUN, 1.0f, 2.0f, 3.0f);
+		g_autoptr(LrgGroomLayer) layer = lrg_groom_layer_new ("x", LRG_GROOM_KIND_HAIR);
+		g_autoptr(GListModel)  ties = NULL;
+
+		lrg_hair_style_clear (style, FALSE, TRUE);
+		lrg_hair_style_add_tie (style, tie);
+		g_assert_cmpuint (g_list_model_get_n_items (lrg_hair_style_get_ties (style)), ==, 1);
+		lrg_groom_layer_add_tie (layer, place);
+		g_object_get (layer, "ties", &ties, NULL);
+		g_assert_cmpuint (g_list_model_get_n_items (ties), ==, 1);
+	}
+}
+
+/* a style that is built on another says only what differs, in a file and when it is read again */
+static void
+test_from (void)
+{
+	g_autoptr(GError)       error = NULL;
+	g_autofree gchar       *folder = g_dir_make_tmp ("hair-XXXXXX", &error), *path = g_build_filename (folder, "my.hair.yaml", NULL);
+	g_autofree gchar       *text = NULL, *from = NULL;
+	g_autoptr(LrgHairStyle) bob = lrg_hair_style_new_preset ("bob", &error), mine = lrg_hair_style_new (), again = NULL, copy = NULL, third = NULL, bad = NULL;
+	gfloat                  ends = 0.0f, fringe = 0.0f, wave = 0.0f;
+	const gchar            *kept = "# my styles\ntype: hair-styles\nstyles:\n  # the first\n  - name: first\n    from: long     # as it is\n    ends: 0.3\n\n  - name: other\n    from: first\n    wave: 0.01\n";
+
+	g_assert_no_error (error);
+	g_object_set (mine, "name", "mine", "ends", 0.28f, NULL);
+	lrg_hair_style_set_base (mine, "bob", bob);
+	g_object_get (mine, "fringe", &fringe, "ends", &ends, NULL);
+	g_assert_cmpfloat (fringe, >, 0.5f);
+	g_assert_cmpfloat_with_epsilon (ends, 0.28f, 1e-6f);
+	{
+		g_autoptr(LrgHairRegion) region = lrg_hair_region_new (LRG_HAIR_PLACE_NAPE);
+
+		g_object_set (region, "length", 0.005f, NULL);
+		lrg_hair_style_add_region (mine, region);
+	}
+	text = lrg_hair_style_save_to_data (mine, &error);
+	g_assert_no_error (error);
+	g_test_message ("%s", text);
+	g_assert_nonnull (strstr (text, "from: \"bob\""));
+	g_assert_nonnull (strstr (text, "ends: 0.28"));
+	g_assert_null (strstr (text, "fringe"));
+	g_assert_null (strstr (text, "root-color"));
+
+	/* into a file that somebody wrote: the rest of it stays */
+	g_assert_true (g_file_set_contents (path, kept, -1, NULL));
+	g_assert_true (lrg_hair_style_save_to_file (mine, path, &error));
+	g_assert_no_error (error);
+	g_object_set (mine, "ends", 0.26f, NULL);
+	g_assert_true (lrg_hair_style_save_to_file (mine, path, &error));
+	{
+		g_autofree gchar *now = NULL;
+
+		g_assert_true (g_file_get_contents (path, &now, NULL, NULL));
+		g_assert_true (g_str_has_prefix (now, kept));
+		g_assert_nonnull (strstr (now, "ends: 0.26"));
+		g_assert_null (strstr (now, "ends: 0.28"));
+	}
+	again = lrg_hair_style_new_from_file (path, "mine", &error);
+	g_assert_no_error (error);
+	g_object_get (again, "fringe", &fringe, "ends", &ends, "from", &from, NULL);
+	g_assert_cmpfloat (fringe, >, 0.5f);
+	g_assert_cmpfloat_with_epsilon (ends, 0.26f, 1e-6f);
+	g_assert_cmpstr (from, ==, "bob");
+	g_assert_cmpuint (g_list_model_get_n_items (lrg_hair_style_get_regions (again)), ==, 1);
+	/* one built on one built on a preset */
+	third = lrg_hair_style_new_from_file (path, "other", &error);
+	g_assert_no_error (error);
+	g_object_get (third, "ends", &ends, "wave", &wave, NULL);
+	g_assert_cmpfloat_with_epsilon (ends, 0.3f, 1e-6f);
+	g_assert_cmpfloat_with_epsilon (wave, 0.01f, 1e-6f);
+	copy = lrg_hair_style_copy (again);
+	{
+		g_autofree gchar *a = lrg_hair_style_save_to_data (copy, NULL), *b = lrg_hair_style_save_to_data (again, NULL);
+
+		g_assert_cmpstr (a, ==, b);
+	}
+	/* in a circle, and on nothing */
+	bad = lrg_hair_style_new_from_data ("type: hair-styles\nstyles:\n  - {name: a, from: b}\n  - {name: b, from: a}\n", -1, "a", &error);
+	g_assert_null (bad);
+	g_test_message ("%s", error->message);
+	g_clear_error (&error);
+	bad = lrg_hair_style_new_from_data ("type: hair-styles\nstyles:\n  - {name: a, from: nobody}\n", -1, "a", &error);
+	g_assert_null (bad);
+	g_assert_nonnull (strstr (error->message, "nobody"));
+	(void) g_remove (path);
+	(void) g_rmdir (folder);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -386,6 +659,10 @@ main (int    argc,
 	g_test_add_func ("/hair-style/files", test_files);
 	g_test_add_func ("/hair-style/locks", test_locks);
 	g_test_add_func ("/hair-style/groups", test_groups);
+	g_test_add_func ("/hair-style/regions", test_regions);
+	g_test_add_func ("/hair-style/colors", test_colors);
+	g_test_add_func ("/hair-style/ties", test_ties);
+	g_test_add_func ("/hair-style/from", test_from);
 	g_test_add_func ("/hair-style/shaken", test_shaken);
 	return g_test_run ();
 }

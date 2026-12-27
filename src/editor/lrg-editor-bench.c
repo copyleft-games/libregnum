@@ -300,6 +300,17 @@ step (LrgEditor    *editor,
 	return TRUE;
 }
 
+gboolean
+editor_bench_write (LrgEditor    *editor,
+                    const gchar  *path,
+                    const gchar  *before,
+                    const gchar  *after,
+                    const gchar  *label,
+                    GError      **error)
+{
+	return step (editor, path, before, before, after, label, error);
+}
+
 LrgSubstanceLibrary *
 editor_bench_library (const gchar *project)
 {

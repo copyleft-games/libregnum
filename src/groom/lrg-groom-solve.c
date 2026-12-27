@@ -136,6 +136,32 @@ _lrg_groom_frame_from (const gfloat *m)
 	return f;
 }
 
+/* the way of each piece at rest, and how it is bent from one to the next */
+static void
+find_ways (GroomSolve *self)
+{
+	const gsize all = (gsize) self->n * self->m;
+	const guint m = self->m;
+	gsize       i;
+
+	for (i = 0; i < all; i++)
+		if (i % m + 1 < m)
+		{
+			const GroomV3 way = gv_sub (self->rest[i + 1], self->rest[i]);
+
+			self->ways[i] = gv_unit_or (way, i % m > 0 ? self->ways[i - 1] : gv (0.0f, 1.0f, 0.0f));
+		}
+		else
+			self->ways[i] = self->ways[i - 1];
+	for (i = 0; i < all; i++)
+	{
+		const gfloat cosine = i % m > 0 ? CLAMP (gv_dot (self->ways[i - 1], self->ways[i]), -1.0f, 1.0f) : 1.0f;
+
+		self->kink[2 * i] = cosine;
+		self->kink[2 * i + 1] = sqrtf (MAX (1.0f - cosine * cosine, 0.0f));
+	}
+}
+
 GroomSolve *
 _lrg_groom_solve_new (guint         n,
                       guint         m,
@@ -186,22 +212,7 @@ _lrg_groom_solve_new (guint         n,
 		self->rest[i] = gv_load (rest + i * 3);
 		self->of[i] = (guint) (i / m);
 	}
-	for (i = 0; i < all; i++)
-		if (i % m + 1 < m)
-		{
-			const GroomV3 way = gv_sub (self->rest[i + 1], self->rest[i]);
-
-			self->ways[i] = gv_unit_or (way, i % m > 0 ? self->ways[i - 1] : gv (0.0f, 1.0f, 0.0f));
-		}
-		else
-			self->ways[i] = self->ways[i - 1];
-	for (i = 0; i < all; i++)
-	{
-		const gfloat cosine = i % m > 0 ? CLAMP (gv_dot (self->ways[i - 1], self->ways[i]), -1.0f, 1.0f) : 1.0f;
-
-		self->kink[2 * i] = cosine;
-		self->kink[2 * i + 1] = sqrtf (MAX (1.0f - cosine * cosine, 0.0f));
-	}
+	find_ways (self);
 	return self;
 }
 
@@ -322,6 +333,33 @@ find_carried (GroomSolve *self,
 
 		pull = gv_scale (u, MAX (gv_dot (all, u), 0.0f));
 		self->carried[first + j] = gv_scale (gv_sub (pull, all), 1.0f / mass);
+	}
+}
+
+void
+_lrg_groom_solve_comb (GroomSolve        *self,
+                       const gfloat      *rest,
+                       const GroomField3 *field)
+{
+	guint i, j;
+
+	for (i = 0; i < self->n * self->m; i++)
+		self->rest[i] = gv_load (rest + (gsize) i * 3);
+	find_ways (self);
+	self->quiet = 0;
+	for (i = 0; i < self->n; i++)
+	{
+		for (j = 0; j < self->m; j++)
+		{
+			const gsize at = (gsize) i * self->m + j;
+			gfloat      skin[4];
+
+			self->length[at] = j + 1 < self->m ? gv_len (gv_sub (self->rest[at + 1], self->rest[at])) * self->frame.scale : 0.0f;
+			self->clear[2 * at] = _lrg_groom_field_at (field, self->rest[at], skin) ? skin[3] * self->frame.scale : G_MAXFLOAT;
+			self->clear[2 * at + 1] = j + 1 < self->m && _lrg_groom_field_at (field, gv_mix (self->rest[at], self->rest[at + 1], 0.5f), skin) ?
+			                          skin[3] * self->frame.scale : G_MAXFLOAT;
+		}
+		find_carried (self, i);
 	}
 }
 
@@ -1110,7 +1148,8 @@ touch_all (GroomSolve        *self,
  * and open towards the ends.  What it does to one hair the others do back. */
 static void
 keep_slices (GroomSolve *self,
-             const Part *part)
+             const Part *part,
+             guint32     tail)
 {
 	const guint slices = self->m;
 	guint       j, i;
@@ -1125,7 +1164,7 @@ keep_slices (GroomSolve *self,
 		{
 			const gsize at = (gsize) i * self->m + j;
 
-			if (self->tail[at] == 0 || j >= self->many[i])
+			if (self->tail[at] != tail || j >= self->many[i])
 				continue;
 			middle = gv_add (middle, self->x[at]);
 			combed = gv_add (combed, self->rest[at]);
@@ -1145,7 +1184,7 @@ keep_slices (GroomSolve *self,
 			const gsize at = (gsize) i * self->m + j;
 			GroomV3     to;
 
-			if (self->tail[at] == 0 || j >= self->many[i])
+			if (self->tail[at] != tail || j >= self->many[i])
 				continue;
 			to = gv_add (middle, gv_scale (gq_turn (turn, gv_sub (self->rest[at], combed)), part->frame.scale));
 			to = gv_sub (to, self->x[at]);
@@ -1245,7 +1284,7 @@ _lrg_groom_solve_step (GroomSolve        *self,
 	Part               part;
 	GroomQ             back;
 	guint              s, i, j;
-	gboolean           tied = FALSE;
+	guint32            tails = 0, tail;
 	gsize              a;
 
 	/* all of it from where the skin will be: far from the middle of the world numbers are coarse */
@@ -1274,8 +1313,8 @@ _lrg_groom_solve_step (GroomSolve        *self,
 	if (self->paired == 0 || self->pairs->len == 0)
 		find_pairs (self, laws);
 	self->paired = (self->paired + 1u) % PAIRED;
-	for (a = 0; a < some && !tied; a++)
-		tied = self->tail[a] != 0;
+	for (a = 0; a < some; a++)
+		tails = MAX (tails, self->tail[a]);
 	/* places that are far from the skin need no look at it in each part */
 	back = gq_back (from.turn);
 	for (i = 0; field->data != NULL && i < self->some; i++)
@@ -1318,8 +1357,8 @@ _lrg_groom_solve_step (GroomSolve        *self,
 			bend (self, laws, &part, i);
 		}
 		rub_and_push (self, laws, &part);
-		if (tied)
-			keep_slices (self, &part);
+		for (tail = 1; tail <= tails; tail++)
+			keep_slices (self, &part, tail);
 		for (i = 0; i < self->some; i++)
 		{
 			keep_lengths (self, i, 1);

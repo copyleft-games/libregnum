@@ -34,6 +34,7 @@
 #include "lrg-editor-materials-panel.h"
 #include "lrg-editor-weight-panel.h"
 #include "lrg-editor-bench-panel.h"
+#include "lrg-editor-hair-panel-private.h"
 #include "../../substance/lrg-substance-private.h"
 #include "../../ui/lrg-dock-area-private.h"
 #include "lrg-editor-bake-panel.h"
@@ -279,6 +280,7 @@ create_panels (LrgEditorApp *self)
 	make_panel (self, LRG_EDITOR_MATERIALS_PANEL_ID, "Materials", "list", LRG_WIDGET (lrg_editor_materials_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_WEIGHT_PANEL_ID, "Weight", "download", LRG_WIDGET (lrg_editor_weight_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_BENCH_PANEL_ID, "Test Bench", "chart", LRG_WIDGET (lrg_editor_bench_panel_new (self)), TRUE);
+	make_panel (self, LRG_EDITOR_HAIR_PANEL_ID, "Hair", "user", LRG_WIDGET (lrg_editor_hair_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_BAKE_PANEL_ID, "Lighting", "refresh", LRG_WIDGET (lrg_editor_bake_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_NAV_PANEL_ID, "Navigation", "arrow-right", LRG_WIDGET (lrg_editor_nav_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_PHYSICS_PANEL_ID, "Physics", "download", LRG_WIDGET (lrg_editor_physics_panel_new (self)), TRUE);
@@ -357,6 +359,7 @@ dock_default (LrgEditorApp *self,
 		{ "materials", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "weight", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "bench", "viewport", LRG_DOCK_POSITION_CENTER, 0.0f },
+		{ "hair", "viewport", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "sources", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "inspector-2", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "vcs", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
@@ -396,7 +399,7 @@ editor_app_reset_layout (LrgEditorApp *self)
 		"viewport", "hierarchy", "inspector", "assets", "console", "problems", "history",
 		"timeline", "sequencer", "profiler", "frame", "code", "debug", "memory", "network",
 		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "voxels", "sculpt", "destruction", "render",
-		"air", "materials", "weight", "bench", "sources",
+		"air", "materials", "weight", "bench", "hair", "sources",
 		"inspector-2", "vcs", "game-view", "scenes", NULL
 	};
 	LrgDockArea   *dock = lrg_editor_window_get_dock (self->window);
@@ -2807,6 +2810,7 @@ release_gpu (LrgEditorApp *self)
 
 	editor_dialog_close_all (self);
 	editor_render_abort (self->editor);
+	editor_hair_panel_release_gpu (self);
 	editor_thumbnails_window_closing (self);
 	lrg_editor_scene_renderer_release (self->renderer);
 	/* the destruction preview's chunk meshes */
@@ -2859,7 +2863,7 @@ lrg_editor_app_needs_frame (LrgEditorApp *self)
 
 	if (self->frames == 0 || editor_play_is_playing (self) ||
 	    lrg_editor_view_state_get_timeline_playing (self->view) || lrg_canvas_is_animating (self->canvas) ||
-	    lrg_editor_job_find_running (self->editor, "") != NULL || editor_bench_panel_wants_frame (self) ||
+	    lrg_editor_job_find_running (self->editor, "") != NULL || editor_bench_panel_wants_frame (self) || editor_hair_panel_wants_frame (self) ||
 	    (self->thumbs != NULL && lrg_thumbnail_cache_get_n_pending (self->thumbs) > 0))
 		return TRUE;
 	d = g_object_get_data (G_OBJECT (self->editor), "lrg-editor-destruction");

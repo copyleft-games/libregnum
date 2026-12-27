@@ -615,6 +615,8 @@ PUBLIC_HEADERS := \
 	src/animation/lrg-rig.h \
 	src/animation/lrg-motion.h \
 	src/person/lrg-person.h \
+	src/person/lrg-headwear.h \
+	src/person/lrg-headwear-component.h \
 	src/person/lrg-person-component.h \
 	src/person/lrg-living-component.h \
 	src/person/lrg-flesh-component.h \
@@ -798,6 +800,7 @@ PUBLIC_HEADERS := \
 	src/groom/lrg-groom-coat.h \
 	src/groom/lrg-groom.h \
 	src/groom/lrg-groom-motion.h \
+	src/groom/lrg-hair-region.h \
 	src/groom/lrg-hair-style.h \
 	src/groom/lrg-groom-component.h \
 	src/groom/lrg-coat-water-component.h \
@@ -1860,6 +1863,8 @@ SOURCES := \
 	src/animation/lrg-rig.c \
 	src/animation/lrg-motion.c \
 	src/person/lrg-person.c \
+	src/person/lrg-headwear.c \
+	src/person/lrg-headwear-component.c \
 	src/person/lrg-person-component.c \
 	src/person/lrg-person-hair.c \
 	src/person/lrg-person-near.c \
@@ -2115,11 +2120,13 @@ SOURCES := \
 	src/groom/lrg-groom-layer.c \
 	src/groom/lrg-groom-grow.c \
 	src/groom/lrg-groom-coat.c \
+	src/groom/lrg-groom-wear.c \
 	src/groom/lrg-groom-live.c \
 	src/groom/lrg-groom-motion.c \
 	src/groom/lrg-groom-near.c \
 	src/groom/lrg-groom-solve.c \
 	src/groom/lrg-groom-body.c \
+	src/groom/lrg-hair-region.c \
 	src/groom/lrg-hair-style.c \
 	src/groom/lrg-groom.c \
 	src/groom/lrg-groom-component.c \
@@ -2813,6 +2820,9 @@ SOURCES += \
 	src/editor/lrg-editor-server-air.c \
 	src/editor/lrg-editor-bench.c \
 	src/editor/lrg-editor-bench-work.c \
+	src/editor/lrg-editor-hair.c \
+	src/editor/lrg-editor-hair-head.c \
+	src/editor/lrg-editor-server-hair.c \
 	src/editor/lrg-editor-server-bench.c \
 	src/editor/lrg-editor-server-destruction.c \
 	src/editor/lrg-editor-job.c \
@@ -2900,6 +2910,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
 	src/editor/ui/lrg-editor-bench-panel.h \
+	src/editor/ui/lrg-editor-hair-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
 	src/editor/ui/data/lrg-editor-pixel-editor.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
@@ -2970,6 +2981,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-bench-panel.c \
+	src/editor/ui/lrg-editor-hair-panel.c \
 	src/editor/ui/lrg-editor-bench-plot.c \
 	src/editor/ui/lrg-editor-render-panel.c \
 	src/editor/ui/data/lrg-editor-pixel-editor.c \
@@ -4145,6 +4157,8 @@ endif
 	$(INSTALL_DATA) data/materials/*.yaml $(DESTDIR)$(DATADIR)/libregnum/materials/
 	$(INSTALL_DATA) data/changes/*.yaml $(DESTDIR)$(DATADIR)/libregnum/changes/
 	$(INSTALL_DATA) data/hair/*.yaml $(DESTDIR)$(DATADIR)/libregnum/hair/
+	$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/headwear
+	$(INSTALL_DATA) data/headwear/*.yaml $(DESTDIR)$(DATADIR)/libregnum/headwear/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)

@@ -119,6 +119,7 @@ struct _LrgGroomComponent
 	guint64         without;          /* layers that are left out, as bits */
 	GrlTexture     *shifts;
 	GrlTexture     *field;
+	GrlTexture     *worn;
 	guint           shown_stamp;
 	LrgShaderAsset *cast_shader;
 	gboolean        cast_shader_tried;
@@ -191,7 +192,7 @@ static const gchar sway_vertex[] =
 	"    int y = row * int(groomGuides + 0.5) + g;\n" \
 	"    return mix(texelFetch(groomShifts, ivec2(at, y), 0), texelFetch(groomShifts, ivec2(at + 1, y), 0), q);\n" \
 	"}\n" \
-	"vec4 groomField(vec3 p) {\n" \
+	"vec4 groomField(sampler2D of, vec3 p) {\n" \
 	"    vec3 q = (p - groomFieldLow) / groomFieldCell;\n" \
 	"    if (any(lessThan(q, vec3(0.0))) || any(greaterThanEqual(q, groomFieldSize - 1.0))) return vec4(0.0, 0.0, 0.0, 1.0);\n" \
 	"    ivec3 i = ivec3(q);\n" \
@@ -201,7 +202,7 @@ static const gchar sway_vertex[] =
 	"    for (int c = 0; c < 8; c++) {\n" \
 	"        ivec3 o = ivec3(c & 1, (c >> 1) & 1, c >> 2);\n" \
 	"        vec3 w = mix(1.0 - t, t, vec3(o));\n" \
-	"        s += w.x * w.y * w.z * texelFetch(groomSkin, ivec2(i.x + o.x, (i.z + o.z) * ny + i.y + o.y), 0);\n" \
+	"        s += w.x * w.y * w.z * texelFetch(of, ivec2(i.x + o.x, (i.z + o.z) * ny + i.y + o.y), 0);\n" \
 	"    }\n" \
 	"    return s;\n" \
 	"}\n" \
@@ -228,7 +229,7 @@ static const gchar sway_vertex[] =
 	"    }\n" \
 	"    turn /= max(length(turn), 1e-6);\n" \
 	"    turn.xyz *= groomMotion;\n" \
-	"    vec3 off = p - rest;\n" \
+	"    vec3 off = p - rest, faced = n;\n" \
 	"    p += 2.0 * cross(turn.xyz, cross(turn.xyz, off) + off * turn.w) + d * groomMotion;\n" \
 	"    n += 2.0 * cross(turn.xyz, cross(turn.xyz, n) + n * turn.w);\n" \
 	"    if (groomTouches > 0.5 && vertexTexCoord.x > 0.0) {\n" \
@@ -247,10 +248,15 @@ static const gchar sway_vertex[] =
 	"            }\n" \
 	"    }\n" \
 	"    if (groomFieldCell > 0.0) {\n" \
-	"        vec4 skin = groomField(p);\n" \
+	"        vec4 skin = groomField(groomSkin, p);\n" \
 	"        if (skin.w < 0.003) {\n" \
-	"            float keep = min(groomField(was).w, 0.003);\n" \
+	"            float keep = min(groomField(groomSkin, was).w, 0.003);\n" \
 	"            if (skin.w < keep) p += skin.xyz / max(length(skin.xyz), 1e-6) * (keep - skin.w);\n" \
+	"        }\n" \
+	"        if (groomWorn > 0.5) {\n" \
+	"            float held = 1.0 - smoothstep(0.018, 0.055, groomField(groomHat, was).w);\n" \
+	"            p = mix(p, was, held);\n" \
+	"            n = mix(n, faced, held);\n" \
 	"        }\n" \
 	"    }\n" \
 	"}\n"
@@ -494,6 +500,7 @@ static const Wanted wanted[] = {
 	{ "groomMotion", LRG_SHADER_UNIFORM_FLOAT }, { "groomNodes", LRG_SHADER_UNIFORM_FLOAT }, { "groomGuides", LRG_SHADER_UNIFORM_FLOAT }, { "groomTouches", LRG_SHADER_UNIFORM_FLOAT },
 	{ "groomFieldLow", LRG_SHADER_UNIFORM_VEC3 }, { "groomFieldCell", LRG_SHADER_UNIFORM_FLOAT }, { "groomFieldSize", LRG_SHADER_UNIFORM_VEC3 },
 	{ "groomShifts", LRG_SHADER_UNIFORM_SAMPLER2D }, { "groomSkin", LRG_SHADER_UNIFORM_SAMPLER2D },
+	{ "groomWorn", LRG_SHADER_UNIFORM_FLOAT }, { "groomHat", LRG_SHADER_UNIFORM_SAMPLER2D },
 	/* those that cast shadows */
 	{ "casterMode", LRG_SHADER_UNIFORM_INT }, { "casterLight", LRG_SHADER_UNIFORM_VEC4 }
 };
@@ -591,6 +598,8 @@ send_motion (LrgGroomComponent *self)
 	}
 	if (self->field == NULL && field->data != NULL)
 		self->field = new_numbers (field->data, (gint) field->n[0], (gint) (field->n[1] * field->n[2]));
+	if (self->worn == NULL && _lrg_groom_motion_is_worn (self->swing))
+		self->worn = new_numbers (_lrg_groom_motion_get_worn (self->swing)->data, (gint) field->n[0], (gint) (field->n[1] * field->n[2]));
 }
 
 /* What the vertex stage has to know of the motion of a layer. */
@@ -620,6 +629,9 @@ set_motion (LrgGroomComponent *self,
 	lrg_shader_asset_set_uniform_vec3 (asset, "groomFieldLow", field->low[0], field->low[1], field->low[2]);
 	lrg_shader_asset_set_uniform_float (asset, "groomFieldCell", self->field != NULL ? field->cell : 0.0f);
 	lrg_shader_asset_set_uniform_vec3 (asset, "groomFieldSize", (gfloat) field->n[0], (gfloat) field->n[1], (gfloat) field->n[2]);
+	lrg_shader_asset_set_uniform_float (asset, "groomWorn", self->worn != NULL ? 1.0f : 0.0f);
+	if (self->worn != NULL)
+		lrg_shader_asset_set_uniform_texture (asset, "groomHat", self->worn);
 	lrg_shader_asset_set_uniform_texture (asset, "groomShifts", self->shifts);
 	if (self->field != NULL)
 		lrg_shader_asset_set_uniform_texture (asset, "groomSkin", self->field);
@@ -1474,6 +1486,7 @@ lrg_groom_component_dispose (GObject *object)
 	g_clear_object (&self->swing);
 	drop_numbers (&self->shifts);
 	drop_numbers (&self->field);
+	drop_numbers (&self->worn);
 	if (self->own_materials != NULL)
 		g_ptr_array_set_size (self->own_materials, 0);
 	G_OBJECT_CLASS (lrg_groom_component_parent_class)->dispose (object);
@@ -1864,6 +1877,7 @@ lrg_groom_component_set_motion (LrgGroomComponent *self,
 		return;
 	drop_numbers (&self->shifts);
 	drop_numbers (&self->field);
+	drop_numbers (&self->worn);
 	self->moves = 1.0f;
 	drop_models (self);
 	if (motion != NULL && self->water != NULL)

@@ -1,0 +1,7 @@
+# brimmed-hat.mesh.yaml - a hat with a brim, for the head of data/hair
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+shape: brimmed-hat.shape.yaml
+cell-size: 0.0017
+simplify: 0.00006

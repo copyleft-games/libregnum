@@ -140,4 +140,10 @@ gfloat    _lrg_anatomy_get_way_to_bone  (LrgAnatomy          *self,
                                          const gfloat        *way,
                                          gfloat               most);
 
+/* A garment that was taken off covers nothing until it is put on again. */
+G_GNUC_INTERNAL
+void      _lrg_outfit_set_worn (LrgOutfit *self,
+                                guint      garment,
+                                gboolean   worn);
+
 G_END_DECLS

@@ -262,6 +262,8 @@ static const gchar *description =
 	"      report M [OUT.org]|guesses M [TEST]|users M|give M [--node N]|compare X Y|parts [--node N]|switch PART on|off|unsaid [whose=project]\n"
 	"      [factor=F] [--node N]|show [tests|soft|values|chart|switches] [M[,M...]] [test=T] [preset=P]\n"
 	"                                   what things are made of: test, change and switch on (Test Bench panel)\n"
+	"  hair list|get STYLE|make TITLE FROM|set STYLE PROPERTY VALUE|use STYLE [--node N]|show [STYLE] [turn=true] [wind=true] [wet=true]\n"
+	"                                   hair styles of the project, and who wears them (Hair panel)\n"
 	"  render still* OUT.png [camera=NODE] [samples=N] | render sequence* FILE.rseq OUT [path_traced=N] | render show\n"
 	"                                   path traced pictures of the level, films (.mp4 .webm .mov .gif or a directory)\n"
 	"  texture presets | texture bake* PRESET|FILE DIR [size=N] [mesh=MODEL]   procedural textures and their .rmat\n"
@@ -4119,6 +4121,16 @@ static const M67Verb m67_substance_verbs[] = {
 	{ "show", "substance.show", { "page", "material", NULL }, NULL, { NULL }, FALSE },
 };
 
+/* hair list|get|make|set|use|show (0.40; the hair.* methods of lrg-editor-server-hair.c and the Hair panel) */
+static const M67Verb m67_hair_verbs[] = {
+	{ "list", "hair.list", { NULL }, NULL, { NULL }, FALSE },
+	{ "get", "hair.get", { "style", NULL }, NULL, { NULL }, FALSE },
+	{ "make", "hair.make", { "title", "from", NULL }, NULL, { NULL }, FALSE },
+	{ "set", "hair.set", { "style", "property", "value", NULL }, NULL, { NULL }, FALSE },
+	{ "use", "hair.use", { "style", NULL }, NULL, { NULL }, TRUE },
+	{ "show", "hair.show", { "style", NULL }, NULL, { NULL }, FALSE },
+};
+
 /* texture presets|bake (procedural textures) */
 static const M67Verb m67_texture_verbs[] = {
 	{ "presets", "texture.presets", { NULL }, NULL, { NULL }, FALSE },
@@ -4203,6 +4215,7 @@ static const struct
 	{ "render", m67_render_verbs, G_N_ELEMENTS (m67_render_verbs) },
 	{ "air", m67_air_verbs, G_N_ELEMENTS (m67_air_verbs) },
 	{ "substance", m67_substance_verbs, G_N_ELEMENTS (m67_substance_verbs) },
+	{ "hair", m67_hair_verbs, G_N_ELEMENTS (m67_hair_verbs) },
 	{ "texture", m67_texture_verbs, G_N_ELEMENTS (m67_texture_verbs) },
 	{ "backdrop", m67_backdrop_verbs, G_N_ELEMENTS (m67_backdrop_verbs) },
 	{ "pixel", m67_pixel_verbs, G_N_ELEMENTS (m67_pixel_verbs) },

@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What the engine has to wear on a head: "wear: hat:cap" in a .person.yaml, "wears: hat:cap" of a
+# headwear3d, lrg_headwear_new_for_name ("hat:cap", ...) in code. Copy one into a file of your
+# own, with its mesh, and ask for "my.headwear.yaml#cap" (docs/modules/person/headwear.org).
+# Masses follow from made-of. How firmly each sits and what wind gets hold of are guesses.
+type: headwear-list
+headwear:
+  - name: cap
+    title: A cap with a visor
+    mesh: cap.mesh.yaml
+    made-of: cotton 0.9 mm, polyethylene 0.3 mm
+    roughness: 0.9
+    grip: 2.2
+    sits: 0.03
+    sail: 0.022
+
+  - name: brimmed-hat
+    title: A felt hat with a brim
+    mesh: brimmed-hat.mesh.yaml
+    made-of: felt 4 mm
+    roughness: 0.95
+    grip: 2.0
+    sits: 0.035
+    sail: 0.055
+
+  - name: beanie
+    title: A knitted cap
+    mesh: beanie.mesh.yaml
+    texture: beanie.texture.yaml
+    texture-size: 1024
+    made-of: wool 3 mm
+    roughness: 0.95
+    grip: 6
+    sits: 0.06
+    sail: 0.012
+
+  - name: bicycle-helmet
+    title: A bicycle helmet with a strap
+    mesh: bicycle-helmet.mesh.yaml
+    strap-mesh: bicycle-helmet-strap.mesh.yaml
+    made-of: polycarbonate 0.8 mm, helmet-foam 25 mm
+    roughness: 0.35
+    grip: 4
+    sits: 0.04
+    strap: 500
+    sail: 0.02
+
+  - name: motorcycle-helmet
+    title: A motorcycle helmet, closed
+    mesh: motorcycle-helmet.mesh.yaml
+    made-of: abs 4 mm, helmet-foam 35 mm
+    mass: 1.4
+    roughness: 0.25
+    grip: 30
+    sits: 0.12
+    strap: 3000
+    sail: 0.03
+
+  - name: combat-helmet
+    title: A helmet of aramid with a strap
+    mesh: combat-helmet.mesh.yaml
+    strap-mesh: combat-helmet-strap.mesh.yaml
+    made-of: aramid-cloth 9 mm, helmet-foam 19 mm
+    mass: 1.4
+    roughness: 0.8
+    grip: 4
+    sits: 0.05
+    strap: 1000
+    sail: 0.03
+
+  - name: crown
+    title: A crown
+    mesh: crown.mesh.yaml
+    made-of: gold 1.5 mm
+    roughness: 0.25
+    metallic: 0.9
+    grip: 0.5
+    sits: 0.025
+    sail: 0.008
+
+  - name: headband
+    title: A band round the head
+    mesh: headband.mesh.yaml
+    made-of: cotton 2 mm
+    roughness: 0.95
+    grip: 8
+    sits: 0.05
+    sail: 0.002
+
+  - name: hood
+    title: A hood that lies on the shoulders
+    mesh: hood.mesh.yaml
+    made-of: wool 2 mm
+    roughness: 0.95
+    tucks: true
+    grip: 1.5
+    sits: 0.12
+    sail: 0.03
+
+  - name: glasses
+    title: Round glasses
+    mesh: glasses.mesh.yaml
+    made-of: abs 2 mm
+    mass: 0.025
+    roughness: 0.3
+    presses: false
+    grip: 0.8
+    sits: 0.03
+    sail: 0.002
+
+  - name: headphones
+    title: Headphones
+    mesh: headphones.mesh.yaml
+    made-of: abs 3 mm, soft-foam 10 mm
+    mass: 0.25
+    roughness: 0.4
+    grip: 5
+    sits: 0.04
+    sail: 0.01

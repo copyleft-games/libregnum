@@ -1,0 +1,16 @@
+# combat-helmet-strap.shape.yaml - the strap of combat-helmet.shape.yaml
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: union
+  location: [0, 1.62, 0]
+  children:
+    - type: mirror
+      axis: z
+      color: [0.10, 0.11, 0.07]
+      name: strap
+      children:
+        - {type: capsule, from: [0.018, 0.036, 0.1050], to: [0.032, -0.060, 0.0680], radius: 0.0040}
+        - {type: capsule, from: [0.032, -0.060, 0.0680], to: [0.040, -0.122, 0], radius: 0.0040}

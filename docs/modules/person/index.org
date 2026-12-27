@@ -16,7 +16,7 @@ A person is a file that names the parts of a body and of its clothes, a skeleton
 
 - *Types* - =LrgPerson= (=LRG_TYPE_PERSON=), =LrgPersonComponent= (=LRG_TYPE_PERSON_COMPONENT=, in levels =person3d=), =LrgPersonExpression= (=LRG_TYPE_PERSON_EXPRESSION=, =lrg_person_expression_get_type()=)
 - *Headers* - =person/lrg-person.h=, =person/lrg-person-component.h=
-- *Beside it* - [[file:../animation/rig.org][rigs]], [[file:../animation/motion.org][motion files]], [[file:../animation/anim-graph.org][animation graphs]], [[file:../modelling/recipe.org][mesh files]], [[file:../groom/index.org][grooms]]
+- *Beside it* - [[file:../animation/rig.org][rigs]], [[file:../animation/motion.org][motion files]], [[file:../animation/anim-graph.org][animation graphs]], [[file:../modelling/recipe.org][mesh files]], [[file:../groom/index.org][grooms]], [[file:headwear.org][hats, helmets and hoods]]
 
 ** In a level
 :PROPERTIES:
@@ -128,6 +128,8 @@ Whoever has the name of a subtitle's speaker moves the mouth to it. =cutscene.pe
 :CUSTOM_ID: person-living
 :END:
 A =living3d= beside the person, and =living= switched on in =materials:=, gives the body to physics shortly before something touches it and back to the animation when they stand again: they brace, step, fall and get up by muscles of limited strength. [[file:../physics/living.org][The page]] has what is worked out and what is not. Somebody who sits is left alone.
+
+A part with =wear: "hat:cap"= in place of a mesh is worn on the head: fitted to it, with hair pressed under it; with =headwear3d= beside the person wind and blows take it off ([[file:headwear.org][headwear]]).
 
 A =flesh3d= beside the person, and =flesh= switched on, has belly, thighs, arms and cheeks come after the bones and be pressed by what touches them ([[file:../soft/flesh.org][flesh]]); =body-mass= says how fat they are.
 
