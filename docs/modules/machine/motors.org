@@ -59,7 +59,7 @@ And a saw on the mains. Hard wood is more =load= on its shaft:
 :PROPERTIES:
 :CUSTOM_ID: machine-motors-properties
 :END:
-=motor3d= is =LrgMotorComponent= (=lrg_motor_component_new()=), =generator3d= is =LrgGeneratorComponent= (=lrg_generator_component_new()=), a subclass of it. Both are [[file:../electric/components.org][electric parts]] with =from=, =to= and =closed=, and need an =electric3d= as well as a =machine3d=.
+=motor3d= is =LrgMotorComponent= (=lrg_motor_component_new()=), =generator3d= is =LrgGeneratorComponent= (=lrg_generator_component_new()=), a subclass of it. Both are [[file:../electric/components.org][electric parts]] with =from=, =to= and =closed=, and need an =electric3d= as well as a =machine3d=. =control= names the [[file:../electric/control.org][block of control logic]] that switches one.
 
 | Property | Unit | =motor3d= | =generator3d= | |
 |----------+------+-----------+---------------+-|

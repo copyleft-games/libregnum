@@ -16,6 +16,7 @@ Something has to power what a level shows. Here a lamp is bright because current
 - [[file:protection.org][Protection]]: fuses, breakers, residual-current devices, and which to take
 - [[file:faults.org][What goes wrong]]: cables that age, burn, melt, are cut or torn; sparks, fire and gas
 - [[file:water-and-shock.org][Water and people]]: pools with current in them, wet things, =shock3d= and what a shock does
+- [[file:control.org][Control logic and sensors]]: =control3d= and =sensor3d=: relays, timers, float switches, lamps that come on at dusk
 
 *Headers* - =electric/*.h= (through =<libregnum.h>=)
 

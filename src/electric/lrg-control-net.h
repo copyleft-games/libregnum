@@ -89,8 +89,8 @@ GType lrg_control_kind_get_type (void) G_GNUC_CONST;
  * @kind: what it does
  * @inputs: (nullable): names of other blocks or of meters, with commas between them;
  *   a `!` before one turns it over
- * @value: of an input what it is at first; what a comparator compares with, unless it
- *   has a second input for that
+ * @value: of an input what it is, at first and as it was set last; what a comparator
+ *   compares with, unless it has a second input for that
  * @band: how far back it has to go before a comparator changes again
  * @seconds: how long, see #LrgControlKind
  * @seconds_off: the same for off
@@ -204,6 +204,26 @@ gboolean lrg_control_net_add (LrgControlNet         *self,
                               const gchar           *name,
                               const LrgControlPart  *part,
                               GError               **error);
+
+/**
+ * lrg_control_net_change:
+ * @self: an #LrgControlNet
+ * @name: a block that is there
+ * @part: what it is from now on; texts are copied
+ * @error: (nullable): return location for a #GError
+ *
+ * Describes a block anew. It keeps its place in the order, and while its kind stays
+ * the same also what it remembers.
+ *
+ * Returns: %FALSE with an #LrgControlError when it cannot be so; it stays as it was
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_control_net_change (LrgControlNet         *self,
+                                 const gchar           *name,
+                                 const LrgControlPart  *part,
+                                 GError               **error);
 
 /**
  * lrg_control_net_remove:

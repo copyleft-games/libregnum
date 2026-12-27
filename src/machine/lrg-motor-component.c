@@ -395,7 +395,7 @@ lrg_motor_component_class_init (LrgMotorComponentClass *klass)
 {
 	GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
-	_lrg_electric_part_install (object_class, LRG_WIRING_KIND_MOTOR, ELECTRIC_CLOSED);
+	_lrg_electric_part_install (object_class, LRG_WIRING_KIND_MOTOR, ELECTRIC_CLOSED | ELECTRIC_CONTROL);
 	object_class->get_property = lrg_motor_component_get_property;
 	object_class->set_property = lrg_motor_component_set_property;
 	object_class->dispose = lrg_motor_component_dispose;
@@ -429,7 +429,7 @@ lrg_generator_component_class_init (LrgGeneratorComponentClass *klass)
 {
 	GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
-	_lrg_electric_part_install (object_class, LRG_WIRING_KIND_SOURCE, ELECTRIC_CLOSED | ELECTRIC_HERTZ | ELECTRIC_EARTHED);
+	_lrg_electric_part_install (object_class, LRG_WIRING_KIND_SOURCE, ELECTRIC_CLOSED | ELECTRIC_CONTROL | ELECTRIC_HERTZ | ELECTRIC_EARTHED);
 	object_class->get_property = lrg_motor_component_get_property;
 	object_class->set_property = lrg_motor_component_set_property;
 	install_plate (object_class, 5000.0f, 1500.0f, 0.88f, 0.05f);

@@ -38,7 +38,8 @@ typedef enum
 	ELECTRIC_STUFF = 1 << 14,           /* conductor and insulation */
 	ELECTRIC_COOLING = 1 << 15,
 	ELECTRIC_CURVE = 1 << 16,
-	ELECTRIC_TIGHT = 1 << 17            /* all have it */
+	ELECTRIC_TIGHT = 1 << 17,           /* all have it */
+	ELECTRIC_CONTROL = 1 << 18
 } ElectricProps;
 
 /* Properties of its own that a class adds begin with this number. */

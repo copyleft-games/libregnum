@@ -52,6 +52,7 @@ Switch the kettle on with =lrg_electric_part_component_set_closed()=, and the la
 | =power-factor= | of its current: 1 for heaters and lamps, about 0.8 for a motor |
 | =from=, =to= | what feeds it, [[file:components.org::#electric-components-names][by name]]. =to= is left empty for the return |
 | =closed= | its own switch |
+| =control= | nothing; the [[file:control.org][block of control logic]] that switches it instead |
 
 ** What it drives
 :PROPERTIES:

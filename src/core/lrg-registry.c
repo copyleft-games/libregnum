@@ -95,6 +95,7 @@
 #include "../substance/lrg-surface-drops-component.h"
 #include "../bond/lrg-bond-component.h"
 #include "../electric/lrg-shock-component.h"
+#include "../electric/lrg-control-component.h"
 #include "../electric/lrg-appliance-component.h"
 #include "../machine/lrg-machine-component.h"
 #include "../machine/lrg-machine-parts.h"
@@ -650,6 +651,8 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "circuit3d",                 lrg_circuit_component_get_type },
     { "wire3d",                    lrg_wire_component_get_type },
     { "shock3d",                   lrg_shock_component_get_type },
+    { "control3d",                 lrg_control_component_get_type },
+    { "sensor3d",                  lrg_sensor_component_get_type },
     { "appliance3d",               lrg_appliance_component_get_type },
     { "machine3d",                 lrg_machine_component_get_type },
     { "shaft3d",                   lrg_shaft_component_get_type },

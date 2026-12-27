@@ -303,6 +303,25 @@ LRG_AVAILABLE_IN_ALL
 LrgCircuit * lrg_wiring_get_circuit (LrgWiring *self);
 
 /**
+ * lrg_wiring_set_control:
+ * @self: an #LrgWiring
+ * @id: a part
+ * @control: (nullable): what switches it from now on, as #LrgWiringPart.control;
+ *   %NULL or empty: nothing but lrg_wiring_set_closed()
+ *
+ * Has another block switch a part. It stays as it is until the next step.
+ *
+ * Returns: %FALSE when there is no such part, when control logic does not switch its
+ *   kind, or when @control is not one name
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_wiring_set_control (LrgWiring   *self,
+                                 guint        id,
+                                 const gchar *control);
+
+/**
  * lrg_wiring_get_controls:
  * @self: an #LrgWiring
  *

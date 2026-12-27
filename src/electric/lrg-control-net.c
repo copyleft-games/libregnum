@@ -282,6 +282,46 @@ lrg_control_net_add (LrgControlNet         *self,
 }
 
 gboolean
+lrg_control_net_change (LrgControlNet         *self,
+                        const gchar           *name,
+                        const LrgControlPart  *part,
+                        GError               **error)
+{
+	Block *old;
+	Block *block;
+	guint  at;
+
+	g_return_val_if_fail (LRG_IS_CONTROL_NET (self), FALSE);
+	g_return_val_if_fail (part != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+	g_return_val_if_fail (!self->stepping, FALSE);
+
+	old = name != NULL ? g_hash_table_lookup (self->names, name) : NULL;
+	if (old == NULL)
+	{
+		g_set_error (error, LRG_CONTROL_ERROR, LRG_CONTROL_ERROR_NAME, "There is no \"%s\"", name != NULL ? name : "");
+		return FALSE;
+	}
+	block = make_block (name, part, error);
+	if (block == NULL)
+		return FALSE;
+	if (block->is.kind == old->is.kind)
+	{
+		block->value = old->value;
+		block->time = old->time;
+		block->was = old->was;
+		block->known = old->known;
+	}
+	(void) g_ptr_array_find (self->blocks, old, &at);
+	(void) g_hash_table_remove (self->names, name);
+	g_clear_pointer (&self->order, g_ptr_array_unref);
+	block_free (old);
+	g_ptr_array_index (self->blocks, at) = block;
+	g_hash_table_insert (self->names, block->name, block);
+	return TRUE;
+}
+
+gboolean
 lrg_control_net_remove (LrgControlNet *self,
                         const gchar   *name)
 {
@@ -641,7 +681,7 @@ lrg_control_net_set (LrgControlNet *self,
 	block = name != NULL ? g_hash_table_lookup (self->names, name) : NULL;
 	if (block == NULL || block->is.kind != LRG_CONTROL_KIND_INPUT || !is_from (value, -MOST, MOST))
 		return FALSE;
-	block->set = value;
+	block->set = block->is.value = value;
 	return TRUE;
 }
 
@@ -726,6 +766,8 @@ put_back (Block       *block,
 {
 	block->value = s->value;
 	block->set = s->set;
+	if (block->is.kind == LRG_CONTROL_KIND_INPUT)
+		block->is.value = s->set;
 	block->time = s->time;
 	block->was = s->was;
 	block->known = s->known;

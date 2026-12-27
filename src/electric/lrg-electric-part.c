@@ -87,6 +87,7 @@ static const Row rows[] = {
 	{ ELECTRIC_COOLING, "cooling", "By that on a wall; 0.55 inside one", AS_FLOAT, AT (cooling), 1e-3f, 1e3f },
 	{ ELECTRIC_EARTHED, "earthed", "There is an electrode in the ground here", AS_BOOL, AT (earthed), 0, 0 },
 	{ ELECTRIC_EARTHED, "earth-ohms", "Of that", AS_FLOAT, AT (earth_ohms), 0.0f, 1e9f },
+	{ ELECTRIC_CONTROL, "control", "Block of control logic that switches it", AS_TEXT, AT (control), 0, 0 },
 	{ ELECTRIC_TIGHT, "watertight", "Water does not get at its metal", AS_TIGHT, 0, 0, 0 }
 };
 
@@ -107,6 +108,7 @@ _lrg_electric_part_get_now (LrgElectricPartComponent *self,
 		return;
 	out->from = there.from;
 	out->to = there.to;
+	out->control = there.control;
 	out->open = there.open;
 	out->level = there.level;
 	if (there.kind == LRG_WIRING_KIND_SOURCE)
@@ -183,6 +185,20 @@ _lrg_electric_part_set_property (GObject      *object,
 		if (priv->wiring != NULL && priv->id != 0)
 			(void) lrg_wiring_join (priv->wiring, priv->id, prop_id == 1 ? g_value_get_string (value) : now.from,
 			                        prop_id == 2 ? g_value_get_string (value) : now.to);
+	}
+	if (row->bit == ELECTRIC_CONTROL)
+	{
+		(void) g_set_str ((gchar **) at, g_value_get_string (value));
+		priv->failed = FALSE;
+		priv->plugged = TRUE;
+		/* what the wiring refuses it says when the part joins it anew */
+		if (priv->wiring != NULL && priv->id != 0 && !lrg_wiring_set_control (priv->wiring, priv->id, priv->is.control))
+		{
+			/* leaving takes what the wiring has, and that is the old one */
+			_lrg_electric_part_changed (self);
+			(void) g_set_str ((gchar **) at, g_value_get_string (value));
+		}
+		return;
 	}
 	switch (row->as)
 	{
@@ -338,6 +354,8 @@ _lrg_electric_part_leave (LrgElectricPartComponent *self)
 			g_set_str ((gchar **) &priv->is.from, now.from);
 		if (now.to != priv->is.to)
 			g_set_str ((gchar **) &priv->is.to, now.to);
+		if (now.control != priv->is.control)
+			g_set_str ((gchar **) &priv->is.control, now.control);
 		priv->is.volts = now.volts;
 		priv->is.watts = now.watts;
 		if (klass->leaves != NULL)
@@ -533,6 +551,7 @@ lrg_electric_part_component_finalize (GObject *object)
 	g_free (priv->name);
 	g_free ((gchar *) priv->is.from);
 	g_free ((gchar *) priv->is.to);
+	g_free ((gchar *) priv->is.control);
 	g_free ((gchar *) priv->is.conductor);
 	g_free ((gchar *) priv->is.insulation);
 	G_OBJECT_CLASS (lrg_electric_part_component_parent_class)->finalize (object);
@@ -658,7 +677,7 @@ G_DEFINE_FINAL_TYPE (LrgPowerSourceComponent, lrg_power_source_component, LRG_TY
 static void
 lrg_power_source_component_class_init (LrgPowerSourceComponentClass *klass)
 {
-	_lrg_electric_part_install (G_OBJECT_CLASS (klass), LRG_WIRING_KIND_SOURCE, ELECTRIC_CLOSED | ELECTRIC_VOLTS | ELECTRIC_OHMS | ELECTRIC_HERTZ | ELECTRIC_EARTHED);
+	_lrg_electric_part_install (G_OBJECT_CLASS (klass), LRG_WIRING_KIND_SOURCE, ELECTRIC_CLOSED | ELECTRIC_CONTROL | ELECTRIC_VOLTS | ELECTRIC_OHMS | ELECTRIC_HERTZ | ELECTRIC_EARTHED);
 }
 
 static void
@@ -686,7 +705,7 @@ static void
 lrg_battery_component_class_init (LrgBatteryComponentClass *klass)
 {
 	_lrg_electric_part_install (G_OBJECT_CLASS (klass), LRG_WIRING_KIND_BATTERY,
-	                            ELECTRIC_CLOSED | ELECTRIC_VOLTS | ELECTRIC_OHMS | ELECTRIC_WATT_HOURS | ELECTRIC_LEVEL | ELECTRIC_EARTHED);
+	                            ELECTRIC_CLOSED | ELECTRIC_CONTROL | ELECTRIC_VOLTS | ELECTRIC_OHMS | ELECTRIC_WATT_HOURS | ELECTRIC_LEVEL | ELECTRIC_EARTHED);
 }
 
 static void
@@ -713,7 +732,7 @@ G_DEFINE_FINAL_TYPE (LrgSwitchComponent, lrg_switch_component, LRG_TYPE_ELECTRIC
 static void
 lrg_switch_component_class_init (LrgSwitchComponentClass *klass)
 {
-	_lrg_electric_part_install (G_OBJECT_CLASS (klass), LRG_WIRING_KIND_SWITCH, ELECTRIC_CLOSED | ELECTRIC_OHMS);
+	_lrg_electric_part_install (G_OBJECT_CLASS (klass), LRG_WIRING_KIND_SWITCH, ELECTRIC_CLOSED | ELECTRIC_CONTROL | ELECTRIC_OHMS);
 }
 
 static void
@@ -911,7 +930,7 @@ static void
 lrg_transformer_component_class_init (LrgTransformerComponentClass *klass)
 {
 	_lrg_electric_part_install (G_OBJECT_CLASS (klass), LRG_WIRING_KIND_TRANSFORMER,
-	                            ELECTRIC_CLOSED | ELECTRIC_VOLTS | ELECTRIC_OHMS | ELECTRIC_WATTS | ELECTRIC_RATIO | ELECTRIC_EARTHED);
+	                            ELECTRIC_CLOSED | ELECTRIC_CONTROL | ELECTRIC_VOLTS | ELECTRIC_OHMS | ELECTRIC_WATTS | ELECTRIC_RATIO | ELECTRIC_EARTHED);
 }
 
 static void
@@ -936,6 +955,7 @@ struct _LrgCircuitComponent
 
 	gchar                   *path;
 	GPtrArray               *names;        /* of the parts it has put there */
+	GPtrArray               *blocks;       /* and of the control logic */
 };
 
 G_DEFINE_FINAL_TYPE (LrgCircuitComponent, lrg_circuit_component, LRG_TYPE_ELECTRIC_PART_COMPONENT)
@@ -955,6 +975,8 @@ lrg_circuit_component_joined (LrgElectricPartComponent *part,
 	g_autofree guint    *before = NULL;
 	g_autofree guint    *after = NULL;
 	g_autoptr(GHashTable) old = g_hash_table_new (NULL, NULL);
+	g_auto(GStrv)        had = NULL;
+	g_auto(GStrv)        has = NULL;
 	guint                n = 0;
 	guint                i;
 
@@ -963,6 +985,7 @@ lrg_circuit_component_joined (LrgElectricPartComponent *part,
 	before = lrg_wiring_list (wiring, &n);
 	for (i = 0; i < n; i++)
 		(void) g_hash_table_add (old, GUINT_TO_POINTER (before[i]));
+	had = lrg_control_net_list (lrg_wiring_get_controls (wiring));
 	if (!lrg_wiring_load_file (wiring, self->path, name, name, &error))
 	{
 		g_warning ("LrgCircuitComponent: %s", error->message);
@@ -972,6 +995,10 @@ lrg_circuit_component_joined (LrgElectricPartComponent *part,
 	for (i = 0; i < n; i++)
 		if (!g_hash_table_contains (old, GUINT_TO_POINTER (after[i])))
 			g_ptr_array_add (self->names, g_strdup (lrg_wiring_get_name (wiring, after[i])));
+	/* new blocks stand after those there were */
+	has = lrg_control_net_list (lrg_wiring_get_controls (wiring));
+	for (i = g_strv_length (had); has[i] != NULL; i++)
+		g_ptr_array_add (self->blocks, g_strdup (has[i]));
 }
 
 static void
@@ -984,6 +1011,9 @@ lrg_circuit_component_leaves (LrgElectricPartComponent *part,
 	for (i = 0; i < self->names->len; i++)
 		(void) lrg_wiring_remove (wiring, lrg_wiring_find (wiring, g_ptr_array_index (self->names, i)));
 	g_ptr_array_set_size (self->names, 0);
+	for (i = 0; i < self->blocks->len; i++)
+		(void) lrg_control_net_remove (lrg_wiring_get_controls (wiring), g_ptr_array_index (self->blocks, i));
+	g_ptr_array_set_size (self->blocks, 0);
 }
 
 static void
@@ -1020,6 +1050,7 @@ lrg_circuit_component_finalize (GObject *object)
 	_lrg_electric_part_leave (LRG_ELECTRIC_PART_COMPONENT (self));
 	g_free (self->path);
 	g_ptr_array_unref (self->names);
+	g_ptr_array_unref (self->blocks);
 	G_OBJECT_CLASS (lrg_circuit_component_parent_class)->finalize (object);
 }
 
@@ -1051,6 +1082,7 @@ lrg_circuit_component_init (LrgCircuitComponent *self)
 {
 	_lrg_electric_part_begin (LRG_ELECTRIC_PART_COMPONENT (self), LRG_WIRING_KIND_JUNCTION);
 	self->names = g_ptr_array_new_with_free_func (g_free);
+	self->blocks = g_ptr_array_new_with_free_func (g_free);
 }
 
 LrgCircuitComponent *

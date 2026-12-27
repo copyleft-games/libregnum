@@ -1188,6 +1188,27 @@ lrg_wiring_set_watts (LrgWiring *self,
 }
 
 gboolean
+lrg_wiring_set_control (LrgWiring   *self,
+                        guint        id,
+                        const gchar *control)
+{
+	Item *item;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+
+	item = find_item (self, id);
+	if (item == NULL)
+		return FALSE;
+	if (control != NULL && *control == '\0')
+		control = NULL;
+	if (control != NULL && ((SWITCHED & 1u << item->is.kind) == 0 || strchr (control, ',') != NULL || strcmp (control, "!") == 0 ||
+	                        !g_utf8_validate (control, -1, NULL)))
+		return FALSE;
+	(void) g_set_str ((gchar **) &item->is.control, control);
+	return TRUE;
+}
+
+gboolean
 lrg_wiring_renew (LrgWiring *self,
                   guint      id)
 {

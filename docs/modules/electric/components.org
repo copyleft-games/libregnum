@@ -82,7 +82,7 @@ An entity has one electric part. The =from= and =to= are read back as names, not
 :PROPERTIES:
 :CUSTOM_ID: electric-components-list
 :END:
-All parts have =from=, =to= and =watertight= (FALSE), [[file:water-and-shock.org::#water-pools][whether water gets at its metal]]. All but the socket and the =circuit3d= have =closed= (TRUE), whether current may go through.
+All parts have =from=, =to= and =watertight= (FALSE), [[file:water-and-shock.org::#water-pools][whether water gets at its metal]]. All but the socket and the =circuit3d= have =closed= (TRUE), whether current may go through; all of these but the breaker and the cable have =control= too, [[file:control.org::#control-switches][what switches them]].
 
 | Component | Properties, with their defaults in the unit |
 |-----------+---------------------------------------------|
@@ -95,6 +95,7 @@ All parts have =from=, =to= and =watertight= (FALSE), [[file:water-and-shock.org
 | =transformer3d= (=LrgTransformerComponent=, =lrg_transformer_component_new()=) | =ratio=, the volts behind it for each before it; =volts= and =watts= it is made for; =ohms= |
 | =circuit3d= (=LrgCircuitComponent=, =lrg_circuit_component_new()=) | =circuit-path=, an [[file:wiring.org::#wiring-file][=.rcircuit= file]]. The entity itself is what the file calls =feed=, its parts are =Entity/part= |
 | =wire3d= (=LrgWireComponent=, =lrg_wire_component_new()=) | see [[#electric-components-wire][Cables]] |
+| =control3d=, =sensor3d= | see [[file:control.org][Control logic and sensors]] |
 
 =power-source3d=, =battery3d=, =socket3d=, =transformer3d= and =circuit3d= can have an electrode in the ground: =earthed= and its =earth-ohms= ([[file:wiring.org::#wiring-earth][why that matters]]).
 

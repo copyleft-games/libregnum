@@ -140,7 +140,7 @@ lrg_appliance_component_class_init (LrgApplianceComponentClass *klass)
 	GObjectClass                  *object_class = G_OBJECT_CLASS (klass);
 	LrgElectricPartComponentClass *part_class = LRG_ELECTRIC_PART_COMPONENT_CLASS (klass);
 
-	_lrg_electric_part_install (object_class, LRG_WIRING_KIND_LOAD, ELECTRIC_CLOSED | ELECTRIC_VOLTS | ELECTRIC_WATTS | ELECTRIC_POWER_FACTOR);
+	_lrg_electric_part_install (object_class, LRG_WIRING_KIND_LOAD, ELECTRIC_CLOSED | ELECTRIC_CONTROL | ELECTRIC_VOLTS | ELECTRIC_WATTS | ELECTRIC_POWER_FACTOR);
 	object_class->get_property = lrg_appliance_component_get_property;
 	object_class->set_property = lrg_appliance_component_set_property;
 	object_class->finalize = lrg_appliance_component_finalize;

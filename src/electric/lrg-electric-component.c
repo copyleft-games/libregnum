@@ -28,6 +28,7 @@
 #include "lrg-electric-leaks-private.h"
 #include "lrg-electric-part-private.h"
 #include "lrg-shock-component-private.h"
+#include "lrg-control-component-private.h"
 
 #define LEAST_SPARK 3e-4        /* J that light gas: 0.28 mJ for methane, 0.25 for propane */
 
@@ -46,6 +47,7 @@ struct _LrgElectricComponent
 	gboolean     deterministic;
 	gchar       *save_id;
 	gchar       *saved;           /* waits for the parts to be there */
+	gchar       *saved_controls;
 };
 
 static void lrg_electric_component_saveable_init (LrgSaveableInterface *iface);
@@ -173,6 +175,182 @@ find_name (LrgElectricComponent *self,
 	return NULL;
 }
 
+/* What the net calls what @entity and @rest of a name mean, or NULL. */
+static gchar *
+name_signal (LrgEntity3D *entity,
+             const gchar *rest)
+{
+	LrgComponent *control = lrg_entity3d_get_component (entity, LRG_TYPE_CONTROL_PART_COMPONENT);
+	LrgComponent *part = lrg_entity3d_get_component (entity, LRG_TYPE_ELECTRIC_PART_COMPONENT);
+	const gchar  *name = NULL;
+
+	if (control != NULL && (*rest == '\0' || strcmp (rest, ".raw") == 0))
+		name = _lrg_control_part_get_name (LRG_CONTROL_PART_COMPONENT (control));
+	else if (part != NULL && *rest != '\0')
+		name = _lrg_electric_part_get_name (LRG_ELECTRIC_PART_COMPONENT (part));
+	return name != NULL ? g_strconcat (name, rest, NULL) : NULL;
+}
+
+/* One name of control logic, where the net does not know it: a path or a GUID, with a
+ * meter behind it, or with a part of the file of a circuit3d. */
+static gchar *
+find_signal (LrgElectricComponent *self,
+             LrgWorld3D           *world,
+             const gchar          *text)
+{
+	LrgControlNet *net = lrg_wiring_get_controls (self->wiring);
+	gchar         *cut;
+	gchar         *base;
+	gchar         *out = NULL;
+	guint          round;
+
+	if (*text == '\0' || lrg_control_net_get (net, text, NULL))
+		return NULL;
+	base = g_strdup (text);
+	/* as it is, without a meter, without the part of a file */
+	for (round = 0; out == NULL && round < 3; round++)
+	{
+		LrgEntity3D *entity;
+
+		if (round > 0)
+		{
+			cut = strrchr (base, round == 1 ? '.' : '/');
+			if (cut == NULL)
+				continue;
+			*cut = '\0';
+		}
+		entity = lrg_world3d_find_by_path (world, base);
+		if (entity == NULL)
+			entity = lrg_world3d_find_by_guid (world, base);
+		if (entity != NULL)
+			out = name_signal (entity, text + strlen (base));
+	}
+	g_free (base);
+	return out;
+}
+
+/* The same for names with commas between; NULL when they are right as they are. */
+static gchar *
+find_signals (LrgElectricComponent *self,
+              LrgWorld3D           *world,
+              const gchar          *text)
+{
+	g_auto(GStrv) names = text != NULL ? g_strsplit (text, ",", -1) : NULL;
+	GString      *out;
+	gboolean      changed = FALSE;
+	guint         i;
+
+	if (names == NULL)
+		return NULL;
+	out = g_string_new (NULL);
+	for (i = 0; names[i] != NULL; i++)
+	{
+		const gchar      *name = g_strstrip (names[i]);
+		g_autofree gchar *found = NULL;
+
+		if (i > 0)
+			g_string_append (out, ", ");
+		if (*name == '!')
+		{
+			g_string_append_c (out, '!');
+			for (name++; g_ascii_isspace (*name); name++)
+				;
+		}
+		found = find_signal (self, world, name);
+		changed = changed || found != NULL;
+		g_string_append (out, found != NULL ? found : name);
+	}
+	return g_string_free (out, !changed);
+}
+
+/* A name for a block that is not taken, as name_part() does it. */
+static gchar *
+name_control (LrgControlNet           *net,
+              LrgControlPartComponent *part)
+{
+	const gchar   *entity = lrg_entity3d_get_name (lrg_component_get_entity (LRG_COMPONENT (part)));
+	const gchar   *want = entity != NULL && *entity != '\0' ? entity : "control";
+	const gchar   *had = _lrg_control_part_get_name (part);
+	const gsize    size = strlen (want);
+	LrgControlPart there;
+	gchar         *name;
+	guint          i;
+
+	if (had != NULL && strncmp (had, want, size) == 0 && (had[size] == '\0' || had[size] == '#') && !lrg_control_net_get_part (net, had, &there))
+		return g_strdup (had);
+	name = g_strdup (want);
+	for (i = 2; lrg_control_net_get_part (net, name, &there); i++)
+	{
+		g_free (name);
+		name = g_strdup_printf ("%s#%u", want, i);
+	}
+	return name;
+}
+
+/* Takes up control logic, and what names of it mean when anything is new. */
+static void
+gather_controls (LrgElectricComponent *self,
+                 LrgWorld3D           *world,
+                 GPtrArray            *parts,
+                 gboolean              changed)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_CONTROL_PART_COMPONENT);
+	LrgControlNet       *net = lrg_wiring_get_controls (self->wiring);
+	guint                i;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgControlPartComponent *part = g_ptr_array_index (all, i);
+
+		if (!is_on (LRG_COMPONENT (part)))
+			_lrg_control_part_leave (part);
+		else if (!_lrg_control_part_is_in (part, net))
+		{
+			g_autofree gchar *name = NULL;
+
+			_lrg_control_part_leave (part);
+			name = name_control (net, part);
+			_lrg_control_part_join (part, net, name);
+			changed = TRUE;
+		}
+		else if (_lrg_control_part_take_changed (part))
+			changed = TRUE;
+	}
+	if (!changed)
+		return;
+	for (i = 0; i < all->len; i++)
+	{
+		const gchar      *name = _lrg_control_part_get_name (g_ptr_array_index (all, i));
+		g_autofree gchar *inputs = NULL;
+		g_autofree gchar *needs = NULL;
+		LrgControlPart    now;
+
+		if (!is_on (g_ptr_array_index (all, i)) || !lrg_control_net_get_part (net, name, &now))
+			continue;
+		inputs = find_signals (self, world, now.inputs);
+		needs = find_signals (self, world, now.needs);
+		if (inputs == NULL && needs == NULL)
+			continue;
+		if (inputs != NULL)
+			now.inputs = inputs;
+		if (needs != NULL)
+			now.needs = needs;
+		(void) lrg_control_net_change (net, name, &now, NULL);
+	}
+	for (i = 0; i < parts->len; i++)
+	{
+		const guint       id = lrg_electric_part_component_get_id (g_ptr_array_index (parts, i));
+		g_autofree gchar *found = NULL;
+		LrgWiringPart     now;
+
+		if (!lrg_wiring_get (self->wiring, id, &now))
+			continue;
+		found = find_signals (self, world, now.control);
+		if (found != NULL)
+			(void) lrg_wiring_set_control (self->wiring, id, found);
+	}
+}
+
 /* Takes up what is new or has changed, and lets go of what is off. */
 static void
 gather (LrgElectricComponent *self,
@@ -226,6 +404,7 @@ gather (LrgElectricComponent *self,
 		if (from != NULL || to != NULL)
 			(void) lrg_wiring_join (self->wiring, id, from != NULL ? from : now.from, to != NULL ? to : now.to);
 	}
+	gather_controls (self, world, parts, changed);
 }
 
 /* The air of the level, or NULL. */
@@ -262,6 +441,11 @@ let_go (LrgElectricComponent *self)
 	for (i = 0; i < parts->len; i++)
 		if (lrg_electric_part_component_get_wiring (g_ptr_array_index (parts, i)) == self->wiring)
 			_lrg_electric_part_release (g_ptr_array_index (parts, i));
+	g_clear_pointer (&parts, g_ptr_array_unref);
+	parts = lrg_world3d_get_components_of_type (self->home, LRG_TYPE_CONTROL_PART_COMPONENT);
+	for (i = 0; i < parts->len; i++)
+		if (_lrg_control_part_is_in (g_ptr_array_index (parts, i), lrg_wiring_get_controls (self->wiring)))
+			_lrg_control_part_leave (g_ptr_array_index (parts, i));
 	g_clear_weak_pointer (&self->home);
 }
 
@@ -389,6 +573,44 @@ on_harmed (LrgWiring    *wiring,
 	g_object_ref (part);
 	_lrg_electric_part_harmed (part, harm);
 	g_object_unref (part);
+}
+
+/* A block of the net went on or off: the part of the level it is may tell that. */
+static void
+on_changed (LrgControlNet *net,
+            const gchar   *name,
+            gdouble        value,
+            gpointer       data)
+{
+	LrgElectricComponent *self = data;
+	g_autoptr(GPtrArray)  all = self->home != NULL ? lrg_world3d_get_components_of_type (self->home, LRG_TYPE_CONTROL_PART_COMPONENT) : NULL;
+	guint                 i;
+
+	for (i = 0; all != NULL && i < all->len; i++)
+	{
+		LrgControlPartComponent *part = g_ptr_array_index (all, i);
+
+		if (g_strcmp0 (_lrg_control_part_get_name (part), name) != 0 || !_lrg_control_part_is_in (part, net))
+			continue;
+		g_object_ref (part);
+		_lrg_control_part_emit (part, value);
+		g_object_unref (part);
+		return;
+	}
+}
+
+/* Sensors look at the level as it is now. */
+static void
+look_around (LrgElectricComponent *self,
+             LrgWorld3D           *world)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_SENSOR_COMPONENT);
+	LrgAirFlow          *flow = all->len > 0 && !self->deterministic ? find_air (self) : NULL;
+	guint                i;
+
+	for (i = 0; i < all->len; i++)
+		if (is_on (g_ptr_array_index (all, i)))
+			_lrg_sensor_look (g_ptr_array_index (all, i), world, flow, self->deterministic, (gdouble) self->ambient);
 }
 
 static void
@@ -643,10 +865,20 @@ lrg_electric_component_fixed_update (LrgComponent *component,
 		}
 		g_clear_pointer (&self->saved, g_free);
 	}
+	if (self->saved_controls != NULL)
+	{
+		g_autoptr(GError) error = NULL;
+
+		if (!lrg_control_net_load (lrg_wiring_get_controls (self->wiring), self->saved_controls, &error))
+			g_warning ("LrgElectricComponent: %s; it stays as it is", error->message);
+		g_clear_pointer (&self->saved_controls, g_free);
+	}
 	/* a handler of what opens may take this away, and the wiring with it */
 	g_object_ref (self);
 	look_at_wires (self);
 	wet (self, world, (gdouble) step);
+	if (self->home == world)
+		look_around (self, world);
 	lrg_wiring_step (self->wiring, (gdouble) step);
 	if (self->home != NULL)
 		shock (self, world, (gdouble) step);
@@ -710,6 +942,9 @@ lrg_electric_component_save (LrgSaveable     *saveable,
 		text = lrg_wiring_save (self->wiring);
 	}
 	lrg_save_context_write_string (context, "wiring", text);
+	g_free (text);
+	text = self->saved_controls != NULL ? g_strdup (self->saved_controls) : lrg_control_net_save (lrg_wiring_get_controls (self->wiring));
+	lrg_save_context_write_string (context, "controls", text);
 	return TRUE;
 }
 
@@ -723,6 +958,10 @@ lrg_electric_component_load (LrgSaveable     *saveable,
 	(void) error;
 	if (text != NULL)
 		(void) g_set_str (&LRG_ELECTRIC_COMPONENT (saveable)->saved, text);
+	/* one from before there was control logic has none */
+	text = lrg_save_context_read_string (context, "controls", NULL);
+	if (text != NULL)
+		(void) g_set_str (&LRG_ELECTRIC_COMPONENT (saveable)->saved_controls, text);
 	return TRUE;
 }
 
@@ -925,6 +1164,12 @@ lrg_electric_component_load_state (LrgSimStateful  *stateful,
 			if (LRG_IS_WIRE_COMPONENT (part))
 				_lrg_wire_set_laid (LRG_WIRE_COMPONENT (part), laid != NULL ? laid : &none);
 		}
+	{
+		g_autoptr(GPtrArray) controls = world != NULL ? lrg_world3d_get_components_of_type (world, LRG_TYPE_CONTROL_PART_COMPONENT) : g_ptr_array_new ();
+
+		for (i = 0; i < controls->len; i++)
+			_lrg_control_part_forget_changed (g_ptr_array_index (controls, i));
+	}
 	for (k = 0; k < powers->len; k++)
 		for (i = 0; parts != NULL && i < parts->len; i++)
 			if (LRG_IS_APPLIANCE_COMPONENT (g_ptr_array_index (parts, i)) &&
@@ -988,10 +1233,12 @@ lrg_electric_component_finalize (GObject *object)
 	g_clear_weak_pointer (&self->home);
 	forget_struck (self);
 	(void) g_signal_handlers_disconnect_by_data (self->wiring, self);
+	(void) g_signal_handlers_disconnect_by_data (lrg_wiring_get_controls (self->wiring), self);
 	_lrg_electric_leaks_free (self->leaks);
 	g_object_unref (self->wiring);
 	g_free (self->save_id);
 	g_free (self->saved);
+	g_free (self->saved_controls);
 	G_OBJECT_CLASS (lrg_electric_component_parent_class)->finalize (object);
 }
 
@@ -1047,6 +1294,7 @@ lrg_electric_component_init (LrgElectricComponent *self)
 	g_signal_connect (self->wiring, "opened", G_CALLBACK (on_opened), self);
 	g_signal_connect (self->wiring, "harmed", G_CALLBACK (on_harmed), self);
 	g_signal_connect (self->wiring, "spark", G_CALLBACK (on_spark), self);
+	g_signal_connect (lrg_wiring_get_controls (self->wiring), "changed", G_CALLBACK (on_changed), self);
 	g_signal_connect (self, "notify::enabled", G_CALLBACK (on_enabled), NULL);
 }
 
