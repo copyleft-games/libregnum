@@ -29,7 +29,7 @@ nodes:
     components:
       - {type: sensor3d, props: {senses: light, value: 0.02, band: 0.02, below: true}}
   - name: Eye
-    transform: {location: [0, 2.5, 0.2], rotation: [-15, 0, 0]}
+    transform: {location: [0, 2.5, 0.2], rotation: [-0.26, 0, 0]}
     components:
       - {type: sensor3d, props: {senses: motion, value: 0.3, range: 12}}
   - name: Hold

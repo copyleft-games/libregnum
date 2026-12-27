@@ -135,6 +135,7 @@ To lift: set =engaged= of the brake to 0 and close the switch. When the current 
 - =lrg_winch_component_get_length()= is how much rope is out, =lrg_winch_component_get_tension()= the newtons in it.
 - The entity of the winch needs a body, as any =joint3d= does: a static one with a collider, or that of a vehicle. A winch on a car pulls the car to a tree.
 - =break-force= of the =joint3d= is that of the rope.
+- What hangs on it has the speed of the rope: a =sensor3d= for motion sees it rise, and it flies on when the rope goes.
 
 ** From C
 :PROPERTIES:

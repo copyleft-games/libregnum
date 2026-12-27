@@ -32,5 +32,9 @@ G_GNUC_INTERNAL gfloat   _lrg_joint_get_yielding (LrgJoint     *self,
 G_GNUC_INTERNAL void     _lrg_joint_set_frame_a  (LrgJoint     *self,
                                                   const gfloat *position,
                                                   const gfloat *rotation);
+/* A distance joint whose upper end changes from step to step, as a rope on a drum: what
+ * hangs on it is given the speed of the rope, and not only put where that allows. */
+G_GNUC_INTERNAL void     _lrg_joint_set_reeled   (LrgJoint *self,
+                                                  gboolean  reeled);
 
 G_END_DECLS

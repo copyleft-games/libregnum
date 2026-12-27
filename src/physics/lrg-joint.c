@@ -47,6 +47,7 @@
 #include "../lrg-log.h"
 
 #define J_PI (3.14159265358979323846f)
+#define J_REEL_MOST (20.0f)     /* m/s with which a rope takes up what it is too long by */
 #define J_LOCKED_ANGLE (0.5f * J_PI / 180.0f)
 #define J_FREE_ANGLE (179.5f * J_PI / 180.0f)
 #define J_DEFAULT_MOTOR_FREQUENCY (2.0f)
@@ -1611,6 +1612,7 @@ struct _LrgJoint
 	/* distance joint */
 	gfloat distance_min;
 	gfloat distance_max;
+	gboolean reeled;             /* _lrg_joint_set_reeled() */
 
 	/* breaking */
 	gfloat break_force;
@@ -2482,6 +2484,7 @@ distance_properties (LrgJoint *self, LrgSolverBody *b1, LrgSolverBody *b2, gfloa
 	gfloat r2[3];
 	gfloat len;
 	gfloat c;
+	gfloat bias = 0.0f;
 
 	body_point (b1, self->local_pos1, p1);
 	body_point (b2, self->local_pos2, self->distance_point);
@@ -2507,9 +2510,13 @@ distance_properties (LrgJoint *self, LrgSolverBody *b1, LrgSolverBody *b2, gfloa
 		self->distance_min_lambda = 0.0f;
 		self->distance_max_lambda = FLT_MAX;
 	}
-	else if (len >= self->distance_max)
+	else if (len >= self->distance_max || (self->reeled && self->spring_frequency[0] <= 0.0f))
 	{
 		c = len - self->distance_max;
+		/* a rope that is wound: what is too long has to be gone at the end of the
+		 * step, and what is still loose may be taken up in it, but no more */
+		if (self->reeled)
+			bias = MIN (c / dt, J_REEL_MOST);
 		self->distance_min_lambda = -FLT_MAX;
 		self->distance_max_lambda = 0.0f;
 	}
@@ -2519,7 +2526,7 @@ distance_properties (LrgJoint *self, LrgSolverBody *b1, LrgSolverBody *b2, gfloa
 		return;
 	}
 	axis_setup_spring (&self->distance_part, dt, b1, r1_plus_u, b2, r2, self->distance_normal,
-	                   0.0f, c, self->spring_frequency[0], self->spring_damping[0]);
+	                   bias, c, self->spring_frequency[0], self->spring_damping[0]);
 }
 
 /* ------------------------------------------------------------------
@@ -3750,6 +3757,14 @@ _lrg_joint_set_most (LrgJoint *self,
 	g_return_if_fail (LRG_IS_JOINT (self));
 	memcpy (self->most, most, sizeof self->most);
 	self->capped = isfinite (pull) || isfinite (shear) || isfinite (twist) || isfinite (pry);
+}
+
+void
+_lrg_joint_set_reeled (LrgJoint *self,
+                       gboolean  reeled)
+{
+	g_return_if_fail (LRG_IS_JOINT (self));
+	self->reeled = reeled;
 }
 
 gboolean

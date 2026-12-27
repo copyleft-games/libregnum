@@ -19,6 +19,7 @@
 
 #include "../electric/lrg-electric-part-private.h"
 #include "../lrg-log.h"
+#include "../physics/lrg-joint-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
 #include "../save/lrg-save-context.h"
@@ -636,7 +637,10 @@ wind (LrgMachineComponent *self,
 	{
 		winch->length = MAX (winch->length - (now.turned - winch->turned) * (gdouble) winch->radius, 0.0);
 		if (joint != NULL && lrg_joint_get_kind (joint) == LRG_JOINT_DISTANCE)
+		{
 			lrg_joint_set_distance_range (joint, 0.0f, (gfloat) MIN (winch->length, 1e9));
+			_lrg_joint_set_reeled (joint, TRUE);
+		}
 	}
 	winch->turned = now.turned;
 }

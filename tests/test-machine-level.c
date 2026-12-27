@@ -36,7 +36,7 @@ static const gchar workshop[] =
 	"  - name: Shop\n"
 	"    children:\n"
 	"      - name: Saw\n"
-	"        transform: {rotation: [0, 0, 90]}\n"
+	"        transform: {rotation: [0, 0, 1.5708]}\n"
 	"        components:\n"
 	"          - {type: shaft3d, props: {inertia: 0.02, load: 4, load-rpm: 2900, friction: 0.05}}\n"
 	"      - name: Fan\n"
@@ -352,6 +352,15 @@ test_winch (void)
 	g_assert_cmpfloat_with_epsilon (lrg_winch_component_get_tension (winch), 200.0 * 9.81, 30.0);
 	g_assert_true (lrg_motor_component_read_drive (get (world, "Motor", LRG_TYPE_MOTOR_COMPONENT), &now));
 	g_assert_cmpfloat_with_epsilon (0.8 * now.watts, 200.0 * 9.81 * (height (world) - from) / 3.0, 15.0);
+	{
+		/* and it moves as it seems to: what is lifted has a speed, which a sensor sees and
+		 * which it keeps when the rope goes */
+		LrgRigidBodyComponent *crate = get (world, "Crate", LRG_TYPE_RIGID_BODY_COMPONENT);
+		gfloat                 v[3];
+
+		lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (world), lrg_rigid_body_component_get_body_id (crate), v, NULL);
+		g_assert_cmpfloat_with_epsilon ((gdouble) v[1], (height (world) - from) / 3.0, 0.01);
+	}
 	/* the current fails while the brake is open: down it goes, and turns the motor */
 	turn_switch (world, FALSE);
 	from = height (world);
