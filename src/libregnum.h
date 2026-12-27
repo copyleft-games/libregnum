@@ -706,6 +706,7 @@
 #include "machine/lrg-machine-parts.h"
 #include "machine/lrg-motor-component.h"
 #include "machine/lrg-machine-component.h"
+#include "electric/lrg-control-net.h"
 #include "electric/lrg-wiring.h"
 #include "electric/lrg-electrode.h"
 #include "electric/lrg-shock.h"

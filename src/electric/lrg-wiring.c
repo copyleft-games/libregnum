@@ -24,7 +24,7 @@
 #define STALE         0.004       /* share by which a cable's ohms change until the circuit is told */
 #define SIGMA         5.670374e-8
 #define OXIDE         0.7         /* emissivity of oxidised copper: 0.65 to 0.78 by the tables */
-#define STATE_VERSION 1u
+#define STATE_VERSION 2u          /* 2: control logic */
 
 /* What goes wrong.  A year has 8766 hours. */
 #define LIFE          (20.0 * 8766.0 * 3600.0) /* s that insulation lasts at its working temperature, */
@@ -102,6 +102,7 @@ struct _LrgWiring
 	gdouble     ambient;
 	LrgWiringHeat heat;               /* held is not kept, but reckoned */
 	GArray     *events;               /* Event, only within a step */
+	LrgControlNet *controls;
 };
 
 enum
@@ -228,6 +229,8 @@ typedef struct
 #define K(kind)  (1u << LRG_WIRING_KIND_##kind)
 #define ALL      0xffffffffu
 #define AT(name) G_STRUCT_OFFSET (LrgWiringPart, name)
+/* what control logic may switch: not what protects, for that is to stay open */
+#define SWITCHED (ALL & ~(K (JUNCTION) | K (CABLE) | K (FUSE) | K (BREAKER) | K (RESIDUAL)))
 
 static const Field fields[] = {
 	{ "from", AT (from), TEXT, ALL },
@@ -250,7 +253,8 @@ static const Field fields[] = {
 	{ "cooling", AT (cooling), DOUBLE, K (CABLE) },
 	{ "earthed", AT (earthed), BOOL, ALL },
 	{ "earth-ohms", AT (earth_ohms), DOUBLE, ALL },
-	{ "open", AT (open), BOOL, ALL & ~K (JUNCTION) }
+	{ "open", AT (open), BOOL, ALL & ~K (JUNCTION) },
+	{ "control", AT (control), TEXT, SWITCHED }
 };
 
 #undef AT
@@ -417,6 +421,7 @@ item_free (gpointer data)
 	g_free ((gchar *) item->is.to);
 	g_free ((gchar *) item->is.conductor);
 	g_free ((gchar *) item->is.insulation);
+	g_free ((gchar *) item->is.control);
 	g_clear_object (&item->metal);
 	g_free (item);
 }
@@ -428,6 +433,7 @@ own_texts (LrgWiringPart *part)
 	part->to = g_strdup (part->to);
 	part->conductor = g_strdup (part->conductor);
 	part->insulation = g_strdup (part->insulation);
+	part->control = g_strdup (part->control);
 }
 
 static Item *
@@ -755,10 +761,15 @@ check (const LrgWiringPart  *part,
 	const gchar *fault = NULL;
 
 	if ((part->from != NULL && !g_utf8_validate (part->from, -1, NULL)) || (part->to != NULL && !g_utf8_validate (part->to, -1, NULL)) ||
+	    (part->control != NULL && !g_utf8_validate (part->control, -1, NULL)) ||
 	    (part->conductor != NULL && !g_utf8_validate (part->conductor, -1, NULL)) || (part->insulation != NULL && !g_utf8_validate (part->insulation, -1, NULL)))
 		fault = "a name in it is no UTF-8";
 	else if ((guint) part->kind > LRG_WIRING_KIND_MOTOR)
 		fault = "there is no such kind of part";
+	else if (part->control != NULL && *part->control != '\0' && (SWITCHED & 1u << part->kind) == 0)
+		fault = "control logic does not switch this kind";
+	else if (part->control != NULL && (strchr (part->control, ',') != NULL || strcmp (part->control, "!") == 0))
+		fault = "one name controls it";
 	else if (part->kind == LRG_WIRING_KIND_CABLE && !is_from (part->length, 1e-3, 1e7))
 		fault = "a cable has from 1 mm to 10000 km";
 	else if (part->kind == LRG_WIRING_KIND_CABLE && !is_from (part->area, 1e-3, 1e5))
@@ -1020,6 +1031,9 @@ lrg_wiring_get_loose (LrgWiring *self)
 
 			if (item->name != NULL && item->joined[end] == 0 && want != NULL && *want != '\0')
 				g_ptr_array_add (out, g_strdup_printf ("%s: %s", item->name, want));
+			if (end == OUT && item->name != NULL && item->is.control != NULL && *item->is.control != '\0' &&
+			    !lrg_control_net_get (self->controls, item->is.control, NULL))
+				g_ptr_array_add (out, g_strdup_printf ("%s: %s", item->name, item->is.control));
 		}
 	g_ptr_array_add (out, NULL);
 	return (gchar **) g_ptr_array_free (g_steal_pointer (&out), FALSE);
@@ -1307,6 +1321,76 @@ lrg_wiring_read (LrgWiring        *self,
 }
 
 /* ==========================================================================
+ * Control logic
+ * ========================================================================== */
+
+LrgControlNet *
+lrg_wiring_get_controls (LrgWiring *self)
+{
+	g_return_val_if_fail (LRG_IS_WIRING (self), NULL);
+	return self->controls;
+}
+
+/* What control logic can ask of a part: "Tank.level". */
+static gboolean
+read_meter (const gchar *name,
+            gdouble     *value,
+            gpointer     data)
+{
+#define AT(field) G_STRUCT_OFFSET (LrgWiringReading, field)
+	static const struct { const gchar *name; gsize offset; gboolean whole; } meters[] = {
+		{ "volts", AT (volts), FALSE }, { "amps", AT (amps), FALSE }, { "watts", AT (watts), FALSE }, { "share", AT (share), FALSE },
+		{ "hertz", AT (hertz), FALSE }, { "astray", AT (astray), FALSE }, { "casing", AT (casing), FALSE }, { "kelvin", AT (kelvin), FALSE },
+		{ "worn", AT (worn), FALSE }, { "level", AT (level), FALSE }, { "closed", AT (closed), TRUE }, { "broken", AT (broken), TRUE },
+		{ "harm", AT (harm), TRUE }
+	};
+#undef AT
+	LrgWiring        *self = data;
+	const gchar      *dot = strrchr (name, '.');
+	g_autofree gchar *part = NULL;
+	LrgWiringReading  reading;
+	guint             i;
+
+	G_STATIC_ASSERT (sizeof (LrgWiringHarm) == sizeof (gint) && sizeof (gboolean) == sizeof (gint));
+
+	if (dot == NULL)
+		return FALSE;
+	for (i = 0; i < G_N_ELEMENTS (meters) && strcmp (meters[i].name, dot + 1) != 0; i++)
+		;
+	if (i == G_N_ELEMENTS (meters))
+		return FALSE;
+	part = g_strndup (name, (gsize) (dot - name));
+	if (!lrg_wiring_read (self, lrg_wiring_find (self, part), &reading))
+		return FALSE;
+	*value = meters[i].whole ? (gdouble) *(const gint *) G_STRUCT_MEMBER_P (&reading, meters[i].offset) :
+	         *(const gdouble *) G_STRUCT_MEMBER_P (&reading, meters[i].offset);
+	return TRUE;
+}
+
+/* The logic, by what the meters show, and then all that it switches. */
+static void
+control (LrgWiring *self,
+         gdouble    seconds)
+{
+	guint i;
+
+	lrg_control_net_step (self->controls, seconds);
+	for (i = 1; i < self->items->len; i++)
+	{
+		const Item       *item = ITEM (self, i);
+		LrgCircuitReading now;
+		gdouble           value;
+
+		if (item->name == NULL || item->is.control == NULL || *item->is.control == '\0' ||
+		    !lrg_control_net_get (self->controls, item->is.control, &value))
+			continue;
+		look_at (self, item, &now);
+		if (now.closed != (value >= 0.5) && !now.broken)
+			(void) lrg_wiring_set_closed (self, ID (item->serial, i), value >= 0.5);
+	}
+}
+
+/* ==========================================================================
  * Time
  * ========================================================================== */
 
@@ -1464,6 +1548,10 @@ lrg_wiring_step (LrgWiring *self,
 	/* a handler may not let time pass within a step */
 	g_return_if_fail (self->events == NULL);
 
+	/* who hears that logic changed may take this away */
+	g_object_ref (self);
+	join_all (self);
+	control (self, seconds);
 	join_all (self);
 	(void) lrg_circuit_solve (self->circuit);
 	events = self->events = g_array_new (FALSE, FALSE, sizeof (Event));
@@ -1481,7 +1569,6 @@ lrg_wiring_step (LrgWiring *self,
 		}
 	}
 	/* last, as whoever hears its signals may change anything */
-	g_object_ref (self);
 	lrg_circuit_step (self->circuit, seconds);
 	/* the circuit counts the step by what it was, so only now it becomes another */
 	for (i = 1; i < self->items->len; i++)
@@ -1614,9 +1701,171 @@ name_from_file (YamlMapping *parts,
 	return prefix != NULL && *prefix != '\0' ? g_strconcat (prefix, "/", name, NULL) : g_strdup (name);
 }
 
+/* The same for one or more names in control logic: "Float, !Stop, Tank.level". */
+static gchar *
+signals_from_file (YamlMapping *parts,
+                   YamlMapping *blocks,
+                   const gchar *text,
+                   const gchar *prefix,
+                   const gchar *feed)
+{
+	GString      *out;
+	g_auto(GStrv) names = NULL;
+	guint         i;
+
+	if (text == NULL)
+		return NULL;
+	out = g_string_new (NULL);
+	names = g_strsplit (text, ",", -1);
+	for (i = 0; names[i] != NULL; i++)
+	{
+		const gchar      *name = g_strstrip (names[i]);
+		g_autofree gchar *base = NULL;
+		gchar            *dot;
+
+		if (i > 0)
+			g_string_append (out, ", ");
+		if (*name == '!')
+		{
+			g_string_append_c (out, '!');
+			for (name++; g_ascii_isspace (*name); name++)
+				;
+		}
+		base = g_strdup (name);
+		dot = strrchr (base, '.');
+		if (blocks == NULL || !yaml_mapping_has_member (blocks, name))
+		{
+			if (dot != NULL)
+				*dot = '\0';
+			if (dot != NULL && parts != NULL && yaml_mapping_has_member (parts, base))
+				dot = NULL;
+			else if (dot != NULL && feed != NULL && strcmp (base, "feed") == 0)
+			{
+				g_string_append_printf (out, "%s.%s", feed, dot + 1);
+				continue;
+			}
+			else
+			{
+				g_string_append (out, name);
+				continue;
+			}
+		}
+		if (prefix != NULL && *prefix != '\0')
+			g_string_append_printf (out, "%s/", prefix);
+		g_string_append (out, name);
+	}
+	return g_string_free (out, FALSE);
+}
+
+/* What a scalar or a list of them says, with commas between. */
+static gchar *
+read_names (YamlNode *node)
+{
+	if (yaml_node_get_node_type (node) == YAML_NODE_SCALAR)
+		return g_strdup (yaml_node_get_scalar (node));
+	if (yaml_node_get_node_type (node) == YAML_NODE_SEQUENCE)
+	{
+		YamlSequence *list = yaml_node_get_sequence (node);
+		GString      *out = g_string_new (NULL);
+		guint         i;
+
+		for (i = 0; i < yaml_sequence_get_length (list); i++)
+		{
+			YamlNode *one = yaml_sequence_get_element (list, i);
+
+			if (one == NULL || yaml_node_get_node_type (one) != YAML_NODE_SCALAR)
+			{
+				g_string_free (out, TRUE);
+				return NULL;
+			}
+			g_string_append_printf (out, "%s%s", i > 0 ? ", " : "", yaml_node_get_scalar (one));
+		}
+		return g_string_free (out, FALSE);
+	}
+	return NULL;
+}
+
+/* The numbers of a block by their names in files. */
+#define AT(name) G_STRUCT_OFFSET (LrgControlPart, name)
+static const struct { const gchar *key; gsize offset; } block_numbers[] = {
+	{ "value", AT (value) }, { "band", AT (band) }, { "seconds", AT (seconds) }, { "seconds-off", AT (seconds_off) }, { "least", AT (least) }
+};
+#undef AT
+
+static gboolean
+load_block (LrgWiring    *self,
+            YamlMapping  *parts,
+            YamlMapping  *blocks,
+            const gchar  *name,
+            const gchar  *prefix,
+            const gchar  *feed,
+            GPtrArray    *added,
+            GError      **error)
+{
+	YamlNode         *node = yaml_mapping_get_member (blocks, name);
+	YamlMapping      *map = node != NULL && yaml_node_get_node_type (node) == YAML_NODE_MAPPING ? yaml_node_get_mapping (node) : NULL;
+	g_autoptr(GList)  keys = NULL;
+	g_autofree gchar *whole = prefix != NULL && *prefix != '\0' ? g_strconcat (prefix, "/", name, NULL) : g_strdup (name);
+	g_autofree gchar *inputs = NULL;
+	g_autofree gchar *needs = NULL;
+	g_autoptr(GError) local = NULL;
+	LrgControlPart    part;
+	GList            *l;
+	gint              kind = 0;
+	guint             i;
+
+	if (map == NULL || !yaml_mapping_has_member (map, "kind") ||
+	    !value_of (LRG_TYPE_CONTROL_KIND, yaml_node_get_scalar (yaml_mapping_get_member (map, "kind")), &kind))
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FILE, "\"%s\" has no kind of control, or one that is not known", name);
+		return FALSE;
+	}
+	lrg_control_part_init (&part, (LrgControlKind) kind);
+	keys = yaml_mapping_get_members (map);
+	for (l = keys; l != NULL; l = l->next)
+	{
+		const gchar      *key = l->data;
+		YamlNode         *what = yaml_mapping_get_member (map, key);
+		g_autofree gchar *text = read_names (what);
+		gchar            *end = NULL;
+
+		if (strcmp (key, "kind") == 0)
+			continue;
+		if (text != NULL && strcmp (key, "inputs") == 0)
+		{
+			g_free (inputs);
+			part.inputs = inputs = signals_from_file (parts, blocks, text, prefix, feed);
+			continue;
+		}
+		if (text != NULL && strcmp (key, "needs") == 0)
+		{
+			g_free (needs);
+			part.needs = needs = signals_from_file (parts, blocks, text, prefix, feed);
+			continue;
+		}
+		for (i = 0; i < G_N_ELEMENTS (block_numbers) && strcmp (block_numbers[i].key, key) != 0; i++)
+			;
+		if (i < G_N_ELEMENTS (block_numbers) && text != NULL)
+			*(gdouble *) G_STRUCT_MEMBER_P (&part, block_numbers[i].offset) = g_ascii_strtod (text, &end);
+		if (end == NULL || end == text || *end != '\0')
+		{
+			g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FILE, "\"%s\": what is \"%s\" to be?", name, key);
+			return FALSE;
+		}
+	}
+	if (!lrg_control_net_add (self->controls, whole, &part, &local))
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FILE, "%s", local->message);
+		return FALSE;
+	}
+	g_ptr_array_add (added, g_steal_pointer (&whole));
+	return TRUE;
+}
+
 static gboolean
 load_part (LrgWiring    *self,
            YamlMapping  *parts,
+           YamlMapping  *blocks,
            const gchar  *name,
            const gchar  *prefix,
            const gchar  *feed,
@@ -1629,6 +1878,7 @@ load_part (LrgWiring    *self,
 	g_autofree gchar   *whole = name_from_file (parts, name, prefix, NULL);
 	g_autofree gchar   *from = NULL;
 	g_autofree gchar   *to = NULL;
+	g_autofree gchar   *by = NULL;
 	g_autoptr(GError)   local = NULL;
 	LrgWiringPart       part;
 	GList              *l;
@@ -1668,6 +1918,7 @@ load_part (LrgWiring    *self,
 	part.curve = (LrgCircuitCurve) curve;
 	part.from = from = name_from_file (parts, part.from, prefix, feed);
 	part.to = to = name_from_file (parts, part.to, prefix, feed);
+	part.control = by = signals_from_file (parts, blocks, part.control, prefix, feed);
 	id = lrg_wiring_add (self, whole, &part, &local);
 	if (id == 0)
 	{
@@ -1688,11 +1939,17 @@ lrg_wiring_load_data (LrgWiring    *self,
 	g_autoptr(YamlParser) parser = yaml_parser_new ();
 	g_autoptr(GError)     local = NULL;
 	g_autoptr(GArray)     added = g_array_new (FALSE, FALSE, sizeof (guint));
+	g_autoptr(GPtrArray)  added_blocks = g_ptr_array_new_with_free_func (g_free);
 	g_autoptr(GList)      names = NULL;
+	g_autoptr(GList)      block_names = NULL;
 	YamlNode             *root;
 	YamlNode             *node;
 	YamlMapping          *top;
+	YamlMapping          *parts;
+	YamlMapping          *blocks;
 	GList                *l;
+	gboolean              good = TRUE;
+	guint                 i;
 
 	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
 	g_return_val_if_fail (data != NULL, FALSE);
@@ -1711,24 +1968,32 @@ lrg_wiring_load_data (LrgWiring    *self,
 		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FILE, "This is no circuit: it has no \"type: circuit\"");
 		return FALSE;
 	}
+	node = yaml_mapping_get_member (top, "controls");
+	if (node != NULL && yaml_node_get_node_type (node) != YAML_NODE_MAPPING)
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FILE, "\"controls\" is no list of names");
+		return FALSE;
+	}
+	blocks = node != NULL ? yaml_node_get_mapping (node) : NULL;
 	node = yaml_mapping_get_member (top, "parts");
-	if (node == NULL || yaml_node_get_node_type (node) != YAML_NODE_MAPPING)
+	if (node == NULL ? blocks == NULL : yaml_node_get_node_type (node) != YAML_NODE_MAPPING)
 	{
 		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FILE, "There are no \"parts\"");
 		return FALSE;
 	}
-	names = yaml_mapping_get_members (yaml_node_get_mapping (node));
-	for (l = names; l != NULL; l = l->next)
-		if (!load_part (self, yaml_node_get_mapping (node), l->data, prefix, feed, added, error))
-		{
-			while (added->len > 0)
-			{
-				(void) lrg_wiring_remove (self, g_array_index (added, guint, added->len - 1));
-				g_array_set_size (added, added->len - 1);
-			}
-			return FALSE;
-		}
-	return TRUE;
+	parts = node != NULL ? yaml_node_get_mapping (node) : NULL;
+	names = parts != NULL ? yaml_mapping_get_members (parts) : NULL;
+	for (l = names; good && l != NULL; l = l->next)
+		good = load_part (self, parts, blocks, l->data, prefix, feed, added, error);
+	block_names = blocks != NULL ? yaml_mapping_get_members (blocks) : NULL;
+	for (l = block_names; good && l != NULL; l = l->next)
+		good = load_block (self, parts, blocks, l->data, prefix, feed, added_blocks, error);
+	/* all or nothing */
+	for (i = added->len; !good && i > 0; i--)
+		(void) lrg_wiring_remove (self, g_array_index (added, guint, i - 1));
+	for (i = 0; !good && i < added_blocks->len; i++)
+		(void) lrg_control_net_remove (self->controls, g_ptr_array_index (added_blocks, i));
+	return good;
 }
 
 gboolean
@@ -1774,6 +2039,48 @@ write_text (GString     *out,
 		else
 			g_string_append_c (out, *c);
 	g_string_append_c (out, '"');
+}
+
+static void
+write_blocks (LrgWiring *self,
+              GString   *out)
+{
+	g_auto(GStrv) names = lrg_control_net_list (self->controls);
+	guint         i;
+	guint         k;
+
+	if (names[0] != NULL)
+		g_string_append (out, "controls:\n");
+	for (i = 0; names[i] != NULL; i++)
+	{
+		LrgControlPart is;
+		LrgControlPart plain;
+
+		(void) lrg_control_net_get_part (self->controls, names[i], &is);
+		lrg_control_part_init (&plain, is.kind);
+		g_string_append (out, "  ");
+		write_text (out, names[i]);
+		g_string_append_printf (out, ": { kind: %s", nick_of (LRG_TYPE_CONTROL_KIND, is.kind));
+		if (is.inputs != NULL && *is.inputs != '\0')
+		{
+			g_string_append (out, ", inputs: ");
+			write_text (out, is.inputs);
+		}
+		if (is.needs != NULL && *is.needs != '\0')
+		{
+			g_string_append (out, ", needs: ");
+			write_text (out, is.needs);
+		}
+		for (k = 0; k < G_N_ELEMENTS (block_numbers); k++)
+		{
+			const gdouble number = *(const gdouble *) G_STRUCT_MEMBER_P (&is, block_numbers[k].offset);
+			gchar         text[G_ASCII_DTOSTR_BUF_SIZE];
+
+			if (number != *(const gdouble *) G_STRUCT_MEMBER_P (&plain, block_numbers[k].offset))
+				g_string_append_printf (out, ", %s: %s", block_numbers[k].key, g_ascii_dtostr (text, sizeof text, number));
+		}
+		g_string_append (out, " }\n");
+	}
 }
 
 gchar *
@@ -1837,6 +2144,7 @@ lrg_wiring_to_data (LrgWiring *self)
 		g_string_append (out, " }");
 	}
 	g_string_append (out, any ? "\n" : " {}\n");
+	write_blocks (self, out);
 	return g_string_free (out, FALSE);
 }
 
@@ -2133,6 +2441,7 @@ lrg_wiring_save_state (LrgSimStateful *stateful,
 		lrg_state_buffer_write_double (buffer, item->burn_watts);
 	}
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->circuit), buffer);
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->controls), buffer);
 }
 
 static gboolean
@@ -2233,6 +2542,7 @@ lrg_wiring_load_state (LrgSimStateful  *stateful,
 	g_autoptr(GPtrArray)  items = g_ptr_array_new_with_free_func (item_free);
 	g_autoptr(GHashTable) names = g_hash_table_new (g_str_hash, g_str_equal);
 	g_autoptr(LrgCircuit) circuit = lrg_circuit_new ();
+	g_autoptr(LrgControlNet) controls = lrg_control_net_new ();
 	gboolean              sane;
 	guint                 i;
 
@@ -2260,6 +2570,9 @@ lrg_wiring_load_state (LrgSimStateful  *stateful,
 	}
 	if (sane && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (circuit), buffer, error))
 		return FALSE;
+	/* read apart first, as all or nothing is taken */
+	if (sane && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (controls), buffer, error))
+		return FALSE;
 	for (i = 1; sane && i < n; i++)
 		sane = ((Item *) g_ptr_array_index (items, i))->name == NULL || is_in (circuit, g_ptr_array_index (items, i));
 	if (!sane)
@@ -2267,17 +2580,19 @@ lrg_wiring_load_state (LrgSimStateful  *stateful,
 		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_STATE, "The state of a wiring is damaged, or of version %u and not %u", version, STATE_VERSION);
 		return FALSE;
 	}
-	/* the circuit stays the same object: others hold it.  What was read once is read
-	 * again without fail. */
+	/* the circuit and the net stay the same objects: others hold them.  What was read
+	 * once is read again without fail. */
 	{
 		g_autoptr(LrgStateBuffer) again = lrg_state_buffer_new ();
 		g_autoptr(LrgStateBuffer) read = NULL;
 		g_autoptr(GBytes)         bytes = NULL;
 
 		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (circuit), again);
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (controls), again);
 		bytes = lrg_state_buffer_to_bytes (again);
 		read = lrg_state_buffer_new_from_bytes (bytes);
-		if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->circuit), read, error))
+		if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->circuit), read, error) ||
+		    !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->controls), read, error))
 			return FALSE;
 	}
 	g_hash_table_unref (self->names);
@@ -2310,6 +2625,9 @@ lrg_wiring_finalize (GObject *object)
 
 	(void) g_signal_handlers_disconnect_by_data (self->circuit, self);
 	g_object_unref (self->circuit);
+	/* others may hold it longer than this */
+	lrg_control_net_set_meter_func (self->controls, NULL, NULL, NULL);
+	g_object_unref (self->controls);
 	g_hash_table_unref (self->names);
 	g_ptr_array_unref (self->items);
 	G_OBJECT_CLASS (lrg_wiring_parent_class)->finalize (object);
@@ -2373,6 +2691,8 @@ static void
 lrg_wiring_init (LrgWiring *self)
 {
 	self->circuit = lrg_circuit_new ();
+	self->controls = lrg_control_net_new ();
+	lrg_control_net_set_meter_func (self->controls, read_meter, self, NULL);
 	self->items = g_ptr_array_new_with_free_func (item_free);
 	g_ptr_array_add (self->items, g_new0 (Item, 1));
 	self->names = g_hash_table_new (g_str_hash, g_str_equal);

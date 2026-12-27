@@ -20,6 +20,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "lrg-circuit.h"
+#include "lrg-control-net.h"
 
 G_BEGIN_DECLS
 
@@ -159,6 +160,9 @@ typedef struct _LrgWiringReading LrgWiringReading;
  *   transformer with the neutral too
  * @earth_ohms: of that electrode
  * @open: whether it starts switched off
+ * @control: (nullable): what switches it: a name as in the inputs of a block of
+ *   lrg_wiring_get_controls(). While there is such a thing it is closed when that is
+ *   on. Not for a junction, a cable, and what protects
  *
  * A part of an installation. Begin with lrg_wiring_part_init(), then set what is
  * different.
@@ -189,6 +193,7 @@ struct _LrgWiringPart
 	gboolean        earthed;
 	gdouble         earth_ohms;
 	gboolean        open;
+	const gchar    *control;
 };
 
 /**
@@ -296,6 +301,26 @@ LrgWiring * lrg_wiring_new (void);
  */
 LRG_AVAILABLE_IN_ALL
 LrgCircuit * lrg_wiring_get_circuit (LrgWiring *self);
+
+/**
+ * lrg_wiring_get_controls:
+ * @self: an #LrgWiring
+ *
+ * The control logic of the installation. It is reckoned at the beginning of each
+ * lrg_wiring_step(), by what the meters showed after the last. Its names are apart from
+ * those of the parts. What it can ask of a part is `name.` and one of `volts`, `amps`,
+ * `watts`, `share`, `hertz`, `astray`, `casing`, `kelvin`, `worn`, `level`, `closed`,
+ * `broken` and `harm`, see #LrgWiringReading.
+ *
+ * What it remembers is in the state for rollback, but not in lrg_wiring_save(): use
+ * lrg_control_net_save() for that.
+ *
+ * Returns: (transfer none): its net
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+LrgControlNet * lrg_wiring_get_controls (LrgWiring *self);
 
 /**
  * lrg_wiring_add:

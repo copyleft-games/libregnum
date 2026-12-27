@@ -233,6 +233,7 @@ TEST_SOURCES := \
 	test-circuit-random.c \
 	test-circuit-protect.c \
 	test-wiring.c \
+	test-control-net.c \
 	test-electric-heat.c \
 	test-electric-water.c \
 	test-shock.c \
