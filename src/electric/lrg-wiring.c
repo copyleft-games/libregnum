@@ -1290,6 +1290,26 @@ lrg_wiring_get_node (LrgWiring *self,
 }
 
 gboolean
+_lrg_wiring_get_harm (LrgWiring *self,
+                      guint      id,
+                      guint     *harm,
+                      gdouble   *fire)
+{
+	const Item *item = find_item (self, id);
+
+	if (item == NULL)
+		return FALSE;
+	/* as reading does: when things are joined and solved is part of what comes out */
+	join_all (self);
+	(void) lrg_circuit_solve (self->circuit);
+	if (harm != NULL)
+		*harm = item->harm;
+	if (fire != NULL)
+		*fire = item->burn_watts;
+	return TRUE;
+}
+
+gboolean
 lrg_wiring_read (LrgWiring        *self,
                  guint             id,
                  LrgWiringReading *reading)

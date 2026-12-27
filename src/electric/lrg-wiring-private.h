@@ -56,4 +56,10 @@ G_GNUC_INTERNAL void     _lrg_control_net_tell     (LrgControlNet *self,
                                                     const gchar   *name,
                                                     gdouble        value);
 
+/* What lrg_wiring_read() says of the harm and the fire of a part, without the rest. */
+G_GNUC_INTERNAL gboolean _lrg_wiring_get_harm (LrgWiring     *self,
+                                               guint          id,
+                                               guint         *harm,
+                                               gdouble       *fire);
+
 G_END_DECLS

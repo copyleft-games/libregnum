@@ -275,6 +275,8 @@ find_holds (LrgWireComponent *self,
 	return held;
 }
 
+#define LEAST_GIVE 0.02
+
 /* How much longer its conductors get before they tear. */
 static gdouble
 find_give (LrgWireComponent *self)
@@ -284,7 +286,7 @@ find_give (LrgWireComponent *self)
 	                                                        is->conductor != NULL && *is->conductor != '\0' ? is->conductor : "copper", NULL);
 	const gdouble        give = metal != NULL ? lrg_substance_get (metal, lrg_substance_property_find ("strain-at-break")) : 0.2;
 
-	return isfinite (give) ? CLAMP (give, 0.02, 1.0) : 0.2;
+	return isfinite (give) ? CLAMP (give, LEAST_GIVE, 1.0) : 0.2;
 }
 
 guint
@@ -293,15 +295,17 @@ _lrg_wire_look (LrgWireComponent *self,
                 gboolean          more)
 {
 	g_autoptr(GArray) way = NULL;
+	LrgWiring        *wiring = lrg_electric_part_component_get_wiring (LRG_ELECTRIC_PART_COMPONENT (self));
 	LrgWiringPart     now;
-	LrgWiringReading  is;
+	guint             harm = 0;
 	gdouble           length;
 	guint             i;
 
-	if (lrg_component_get_world3d (LRG_COMPONENT (self)) == NULL || !read_it (self, &is))
+	if (lrg_component_get_world3d (LRG_COMPONENT (self)) == NULL || wiring == NULL ||
+	    !_lrg_wiring_get_harm (wiring, lrg_electric_part_component_get_id (LRG_ELECTRIC_PART_COMPONENT (self)), &harm, NULL))
 		return 0;
 	/* mended, it is laid anew, the way that it goes then */
-	if (!self->breaks || (is.harm & LRG_WIRING_HARM_CUT) != 0)
+	if (!self->breaks || (harm & LRG_WIRING_HARM_CUT) != 0)
 	{
 		self->laid.known = FALSE;
 		return 0;
@@ -319,7 +323,9 @@ _lrg_wire_look (LrgWireComponent *self,
 	}
 	/* what it is fastened to went too far away: it tears in its longest piece */
 	_lrg_electric_part_get_now (LRG_ELECTRIC_PART_COMPONENT (self), &now);
-	if (length > MAX (now.length, self->laid.laid) * (1.0 + find_give (self)))
+	/* no metal gives less than LEAST_GIVE: only then is it worth a look at which it is */
+	if (length > MAX (now.length, self->laid.laid) * (1.0 + LEAST_GIVE) &&
+	    length > MAX (now.length, self->laid.laid) * (1.0 + find_give (self)))
 	{
 		guint longest = 1;
 

@@ -6,6 +6,11 @@ Last updated: 2026-12-27
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
 
+### v0.44.1: a level with electricity costs less
+
+- A building of 561 parts takes 0.4 ms a step at rest (was 0.6) and 0.95 ms while a lamp is switched in each (was 1.1), with the same results to the bit.
+- `tests/test-electric-golden.c`: the states of a house and a workshop by their check sums.
+
 ### v0.44.0: reaching each other
 
 The fourth and last track of the Living World epic.

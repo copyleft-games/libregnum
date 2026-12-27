@@ -297,6 +297,15 @@ _lrg_electric_part_get_part (LrgElectricPartComponent *self)
  * ========================================================================== */
 
 gboolean
+_lrg_electric_part_has_id_in (LrgElectricPartComponent *self,
+                              LrgWiring                *wiring)
+{
+	const LrgElectricPartComponentPrivate *priv = PRIV (self);
+
+	return priv->wiring == wiring && priv->id != 0;
+}
+
+gboolean
 _lrg_electric_part_is_in (LrgElectricPartComponent *self,
                           LrgWiring                *wiring)
 {
