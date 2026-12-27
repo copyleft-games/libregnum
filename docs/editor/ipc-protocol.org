@@ -1407,6 +1407,26 @@ Electricity and machines of the open level ([[file:power.org][Power]]). =power.s
 
 PART is ={name, kind, node?, from?, to?, control?, volts, amps, watts, closed}=, and where it applies =bears_amps= and =kelvin= (cables), =astray= (amperes that do not come back), =level= (batteries, 0 to 1), =broken= and =harm=.
 
+** Life methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-life
+:END:
+Creatures, places and the time of day of the open level ([[file:life.org][Life]]). =life.show=, =life.read=, =life.time=, =life.send= and =life.need= belong to the application (also headless), the others to the server itself. =life.info= plays a copy of the level without its scripts for =seconds= and says how it is then. =life.send= and =life.need= need a level that plays. Since 0.43.
+
+| Method | Params | Result |
+|--------+--------+--------|
+| =life.info= | =hour?= (0 to 24, instead of the level's own), =seconds?= (2; 0 to 60) | ={has_life, seconds, date, hour, day_length, weather: {celsius, humidity, wind, rain_mm_an_hour, sun}, creatures: [CREATURE], places: [PLACE], regions: [REGION], findings: [{severity, kind, text, node?}]}=; the kinds are in [[file:life.org::#editor-life-check][Check]] |
+| =life.items= |  | ={items: [{kind, label, what}]}= |
+| =life.create= | =kind=, =location?=, =parent?= | ={node, name}=, selected; adds the =life3d= when there is none |
+| =life.presets= | =type?= | ={TYPE: [NAME]}=; =air.preset= gives one to a node |
+| =life.read= | =creature= (name, GUID of its node, or =#ID=) | CREATURE and =goal=, =home=, =speed=, =breath=, =unfed_hours=, =undrunk_hours=, =air_celsius=, =senses: [{what, kind, by: [SENSE], location, certainty, fear, age}]=, =memories: [{kind, who, place, location, strength, age_hours, told}]=, =ties: [{who, opinion}]= |
+| =life.time= | =hour?= (0 to 24), =skip?= (hours, while it plays), =paused?= (while it plays), =day_length?= (s) | ={hour, day_length, playing}=; while editing one undo step, while playing time only goes on |
+| =life.send= | =creature=, =location?=, =pace?= (m/s; its walk) | CREATURE; without =location= it does what it wants again |
+| =life.need= | =creature=, =need= (=food=, =water=, =sleep=), =hours= | CREATURE; as if so many hours had passed since it had enough |
+| =life.show= | =page?= (=level=, =creatures=, =places=, =land=, =check=), =overlay?= (=none=, =wants=, =senses=, =scent=, =land=), =creature?=, =hour?= (not while it plays) | ={page, overlay, creature}= |
+
+CREATURE is ={id, name, species, node?, location, action, need, why, busy, alive, health, place?, follows?, routine?, task?, needs: {food, water, sleep, warmth, safety, company, duty}}=, each need 0 to 1. =why= is a sentence for people and may change.
+
 ** Substance methods
 :PROPERTIES:
 :CUSTOM_ID: ipc-substance

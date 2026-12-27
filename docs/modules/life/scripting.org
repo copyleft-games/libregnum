@@ -1,0 +1,225 @@
+#+title: Life from code
+#+description: Creatures, days, doors and whole lands from C, Python, JavaScript and Lua
+#+authors: Zach Podbielniak
+#+categories: libregnum life
+#+created: 2026-12-27T21:00:00-05:00
+#+updated: 2026-12-27T21:00:00-05:00
+#+version: 0.43
+
+* Life from code
+:PROPERTIES:
+:CUSTOM_ID: life-scripting
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Life]]* > From code
+#+end_quote
+
+What a game does with the creatures of a level, in C, Python, JavaScript and Lua. All code on this page is run by the tests: C by =make -C tests check-doc-snippets=, the scripts by =tests/test-scripting-life.c=. The whole scripts are =tests/fixtures/life.py=, =life.js= and =life.lua=. They use =examples/data/life/hamlet.rlevel=: a baker with an oven behind a door, two deer on a meadow, and a wood that is far away.
+
+** A whole program in C
+:PROPERTIES:
+:CUSTOM_ID: life-scripting-c
+:END:
+It opens the hamlet without a window, fires a shot and prints what Bella does about it.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+int
+main (void)
+{
+	static const gdouble  there[3] = { -160.0, 1.0, -130.0 };
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(LrgLevel)   level = NULL;
+	g_autoptr(GError)     error = NULL;
+	g_autofree gchar     *why = NULL;
+	LrgLife              *life;
+	guint                 bella;
+	guint                 i;
+
+	lrg_engine_startup (lrg_engine_get_default (), NULL);
+	level = lrg_level_load_world3d ("../examples/data/life/hamlet.rlevel", world, &error);
+	g_assert_no_error (error);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+
+	life = lrg_life_component_get_life (lrg_life_component_find (world));
+	bella = lrg_life_find (life, "Bella");
+	lrg_life_make_noise (life, "shot", 0, there, 160.0);
+	for (i = 0; i < 60; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+
+	why = lrg_life_explain (life, bella);
+	g_print ("Bella %s\n", why);
+	g_assert_nonnull (strstr (why, "runs away"));
+	return 0;
+}
+#+end_src
+
+** Python
+:PROPERTIES:
+:CUSTOM_ID: life-scripting-python
+:END:
+Through GObject introspection, with everything C has.
+
+#+begin_src python
+import gi
+gi.require_version("Libregnum", "1")
+from gi.repository import GLib, Libregnum as Lrg
+#+end_src
+
+The level's =life3d= has the creatures, the clock and the regions:
+
+#+begin_src python
+# -- all of them, and how it is with one
+whole = Lrg.LifeComponent.find(world)
+life = whole.get_life()
+assert life.count(None) == 3 and life.count("deer") == 2
+bella = life.find("Bella")
+found, now = life.read(bella)
+assert found and now.alive and now.species == "deer" and 0.0 <= now.health <= 1.0
+assert life.explain(bella)                     # "stands about, for nothing is urgent"
+
+# -- told, and not asked: somebody does something else
+did = []
+part(world, "Bella", Lrg.CreatureComponent).connect("action-changed", lambda deer, action: did.append(action))
+
+# -- a shot that all of them hear
+life.make_noise("shot", 0, [-160.0, 1.0, -130.0], 160.0)
+run(world, 2.0)
+found, now = life.read(bella)
+assert now.action == Lrg.LifeAction.FLEE and Lrg.LifeAction.FLEE in did
+assert now.velocity[0] > 1.0                   # away from it
+#+end_src
+
+Time is put forward, not back. Everybody then does what is due at that hour:
+
+#+begin_src python
+# -- a day for somebody: at nine Tom sells, at four in the morning he bakes
+tom = life.find("Tom")
+run(world, 10.0)
+assert life.read(tom)[1].task == "sell"
+clock = whole.get_clock()
+clock.skip(19.0 * 3600.0)
+run(world, 30.0)
+found, now = life.read(tom)
+assert now.task == "bake" and now.busy
+assert part(world, "Oven", Lrg.PlaceComponent).get_n_users() == 1
+
+# -- sent somewhere, as a cutscene does, and left to itself again
+life.send(tom, [6.0, 0.0, 0.0], 1.4)
+run(world, 15.0)
+assert abs(life.read(tom)[1].position[0] - 6.0) < 1.0
+life.send(tom, None, 0.0)
+#+end_src
+
+What they think of each other, what is far away, and a saved game:
+
+#+begin_src python
+# -- friends and grudges
+life.change_opinion(tom, bella, 0.4)
+assert abs(life.get_opinion(tom, bella) - 0.4) < 0.01
+
+# -- the wood is numbers until somebody comes
+land = whole.get_ecology()
+assert land.count("Wood", "deer") == 40 and not land.is_near("Wood")
+assert life.count("wolf") == 0
+
+# -- saved and loaded
+save = Lrg.SaveContext.new_for_save()
+assert whole.save(save)
+world2 = Lrg.World3D.new()
+level2 = Lrg.Level.load_world3d(level_path, world2)
+again = Lrg.LifeComponent.find(world2)
+assert again.load(Lrg.SaveContext.new_for_load(save.to_string()))
+run(world2, 0.1)
+assert abs(again.get_clock().get_hours() - clock.get_hours()) < 0.01
+life_done = True
+#+end_src
+
+** JavaScript
+:PROPERTIES:
+:CUSTOM_ID: life-scripting-js
+:END:
+#+begin_src js
+// -- a deer that is thirsty goes to the pond
+const life = Lrg.LifeComponent.find(world).get_life();
+const bella = life.find('Bella');
+life.set_need(bella, Lrg.LifeNeed.WATER, 40);
+run(world, 8);
+let [found, now] = life.read(bella);
+check(found && now.action === Lrg.LifeAction.DRINK, `Bella ${life.explain(bella)}`);
+
+// -- a locked door
+const door = part(world, 'Door', Lrg.DoorComponent);
+let refused = 0;
+door.connect('refused', () => refused++);
+door.locked = true;
+check(!door.open(), 'it opened');
+door.locked = false;
+check(door.open(), 'it stayed shut');
+run(world, 2);
+check(door.get_openness() > 0.9, `only ${door.get_openness()} open`);
+
+// -- one of them dies, and says of what
+let cause = null;
+part(world, 'Fern', Lrg.CreatureComponent).connect('died', (_deer, why) => { cause = why; });
+check(!life.hurt(life.find('Fern'), 1, 'shot', 0, null), 'Fern lives');
+run(world, 0.1);
+check(cause === 'shot', `died of ${cause}`);
+globalThis.life_done = true;
+#+end_src
+
+** Lua
+:PROPERTIES:
+:CUSTOM_ID: life-scripting-lua
+:END:
+Lua sees objects and their properties: it locks doors, takes places away, gives somebody another day. The game hands the components over with =lrg_scripting_set_global()=.
+
+#+begin_src lua
+local time = 0
+
+function update(delta)
+  local before = time
+  time = time + delta
+  local function at(when) return before < when and time >= when end
+
+  if at(0.5) then door.locked = true end          -- nobody comes in before ten
+  if at(1.0) then table_.enabled = false end       -- and the food is cleared away
+  if at(2.0) then door.locked = false end
+  if at(2.5) then tom.routine = "night-guard" end -- Tom has another job from now on
+  if at(3.0) then
+    assert(not door.locked and tom.routine == "night-guard")
+    life_done = true
+  end
+end
+#+end_src
+
+** Which to ask
+:PROPERTIES:
+:CUSTOM_ID: life-scripting-which
+:END:
+| To know | C, Python, JavaScript | Lua |
+|---------+-----------------------+-----|
+| what one does and needs | =lrg_life_read()=, =lrg_creature_component_read()= | |
+| why, in words | =lrg_life_explain()= | |
+| when it does something else | the signal =action-changed= | |
+| that it died, and of what | the signal =died= | |
+| what time it is | =lrg_life_component_get_clock()= | |
+| whether a door is locked | the property =locked= | =door.locked= |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: life-scripting-limits
+:END:
+- =lrg_life_get_percepts()=, =lrg_life_get_memories()= and =lrg_life_get_ties()= fill an array that the caller brings. That is for C; scripts ask =lrg_life_explain()= and =lrg_life_get_opinion()=.
+- The names in an =LrgLifeReading= belong to the life. Read again instead of keeping one.
+- A creature decides four times a second when it is near: what a script does to it shows a moment later.
+- A script that decides for creatures in a match has to do the same on every machine ([[file:../replay/determinism.org][Determinism]]).
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: life-scripting-see
+:END:
+- [[file:creature.org][Creatures in levels]], [[file:routines.org][Routines]], [[file:ecology.org][Animals of a whole land]]
+- [[file:trees.org][Behaviour trees]]: when a creature should choose in a way of its own
+- [[file:../scripting/index.org][Scripting]]

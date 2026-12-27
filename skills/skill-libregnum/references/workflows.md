@@ -139,6 +139,14 @@ Gameplay, effect and sound assets (.rbt .rfsm .rparticles .rweather .rmixer .rti
 4. Logic: paste a recipe from `docs/guides/power-recipes.org` instead of writing a script.
 5. Look at it: `power show overlay=amps`, then `screenshot`.
 
+## Animals and people that live (0.43)
+
+1. `life create life-deer location=[4,0,4]` (brings `life3d`), then `life-water` and `life-grass` within reach; `life items` has the kinds.
+2. People: `life create life-person`, a `routine` on its `creature3d` (`worker`, `baker`, `farmer`, `night-guard`, or a `.routine.yaml` beside the level), and a `place3d` for each kind the routine names.
+3. `life info` lists findings (`no-water`, `no-place`, ...); mend them. `life info 4` looks at four in the morning.
+4. Play and read a mind: `play`, `life need Deer water 40`, `life read Deer`: `why` is a sentence.
+5. Look at it: `life show creatures overlay=wants creature=Deer`, then `screenshot`.
+
 ## 2D tools (0.9.0)
 - Tiles panel: drop an .rtileset on the tileset zone; pick a rule tile chip to paint with autotiling (one undo step per gesture); "Refresh all" = `tiles.refresh`. Brush transforms: X mirror, Shift+X vertical flip, Z rotate (Y stays snap). Grid layout (orthogonal / isometric / staggered / hexagonal) = `tiles.grid`. Script: `tiles.paint '{"cells":[3,3,4,3],"rule_tile":"plateau"}'`, `tiles.brush`, `tiles.cell_at`.
 - .rtileset editor: Tile page (flags, collision polygons, custom data, animation) and Rule tiles page (3x3 masks, outputs + weights, 16/47 presets, preview). `tileset.*` uses 0-based tile indices; map cells and `tiles.*` use 1-based ids.

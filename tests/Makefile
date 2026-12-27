@@ -683,6 +683,7 @@ TEST_SOURCES := \
 # Each of its scripts runs where its language is built in
 TEST_SOURCES += test-scripting-air.c
 TEST_SOURCES += test-scripting-electric.c
+TEST_SOURCES += test-scripting-life.c
 TEST_SOURCES += test-scripting-substance.c
 TEST_SOURCES += test-scripting-drops.c
 TEST_SOURCES += test-scripting-wound.c
