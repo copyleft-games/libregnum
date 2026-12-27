@@ -1,6 +1,6 @@
 # Life: animals and people (0.43)
 
-`life3d` (one a level) holds time, weather, scent and all creatures. Reference: `docs/modules/life/index.org` and the pages beside it; the editor: `docs/editor/life.org`; from Python, JavaScript, Lua: `docs/modules/life/scripting.org`.
+`life3d` (one a level) holds time, weather, scent and all creatures. Reference: `docs/modules/life/index.org` and the pages beside it; guides: `docs/guides/{living-world,npc-day,life-recipes}.org` (recipes are ready to paste, and tested); the editor: `docs/editor/life.org`; from Python, JavaScript, Lua: `docs/modules/life/scripting.org`.
 
 ## Fill a level
 
@@ -33,11 +33,15 @@ In a level file:
 - Each needs food of its diet and water in reach, or it dies after days of the game: `no-food`, `no-water`.
 - The bodies look along +X, a creature along -Z: `facing: 90` on `creature3d` with the bodies that come with the engine.
 - Times and dates in quotes: `at: "04:00"`, `date: "2026-06-15"`.
-- Creatures walk straight without a `nav-agent` and a navmesh.
+- Creatures walk straight without a `nav-agent` and a navmesh. The component is `nav-agent`, not `nav-agent3d`; an unknown type is only a debug message. `right-of-way: true` on the agents lets them take turns at narrow doors, where plain crowds jam.
+- On a `landscape3d` creatures stand on its ground and hills hide them. It has no physics body.
+- At night whoever stands in the light of a point or spot light is seen as by day. A lamp that goes out in the dark is a percept `lamp-out` for who looks there. Without a level: `lrg_life_set_light()`.
+- An animal feels an electric fence through a `shock3d` beside its `creature3d`; set `radius` to half its length (a cow: 1.2), for the nose touches first.
+- In the first step of a level nobody thinks yet: its bodies are not there before the second.
 - `region3d` animals are numbers until an eye (`eyes` of `life3d`, else the camera) comes near; `bodies: "deer; wolf"` gives them something to see. Keep the number or name of an animal, never its entity.
 - Deciding is not at once: four times a second near, more seldom far away. A test steps the world some seconds before it looks.
 - `lrg_life_put()` and `guided: true` are for what the game moves (a player). `lrg_life_send()` for a cutscene; send with NULL gives it back.
-- Time only goes forward: `lrg_world_clock_skip()`, `life time skip=8`.
+- Time only goes forward: `lrg_world_clock_skip()`, `life time skip=8`. Skipped hours grow grass, fade memories and leave everybody at most half hungry; nobody walks meanwhile.
 - Rollback or replays: `deterministic: true` on `life3d`, or the same `eyes` for all peers.
 - Animals are shown by the editor's viewport only while the level plays; before that the overlays draw boxes.
 - Scripts cannot fill C arrays: use `lrg_life_explain()` instead of `lrg_life_get_percepts()`.

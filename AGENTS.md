@@ -99,6 +99,7 @@ libregnum/
 │   ├── depth/                # SeaColumn (pressure by depth), HullWall (what plates and shells hold), Hull (rooms, leaks, floods), Implosion, Ship, DepthEars
 │   ├── electric/             # Circuit (nodal, sparse), Wiring (parts by name, cables, heat, harm, .rcircuit), ControlNet, Shock; electric3d, wire3d, breaker3d, appliance3d, control3d, sensor3d, shock3d, ...
 │   ├── machine/              # DriveTrain; machine3d, shaft3d, gearbox3d, winch3d, motor3d, generator3d
+│   ├── life/                 # LrgLife (species, needs, senses, herds, routines, memory), WorldClock, Outdoors, ScentField, Ecology; life3d, creature3d, place3d, door3d, region3d
 │   ├── ocean/                # Sea (spectra), SeaPatch (wakes), Surf, Ocean (a LiquidField), OceanComponent, RaftComponent + DeckWater, Swimmer(Component), Decompression, OceanSound
 │   ├── groom/                # Groom (.rgroom), GroomLayer, Feather, GroomCoat, GroomComponent, Scatter, InstanceSet
 │   ├── generate/             # AssetGenerator interface (mock, HTTP, ai-glib), AssetRequest, AssetCleanup, validation
@@ -590,6 +591,18 @@ lrg_procedural_audio_play (synth);
  * lrg_procedural_audio_queue_command () (or atomics), never directly;
  * lrg_procedural_audio_update () each frame stays harmless */
 ```
+
+### Life (0.43)
+
+`src/life/`, `src/animation/lrg-gait.*`; docs: `docs/modules/life/`, `docs/guides/{living-world,npc-day,life-recipes}.org`.
+
+- One `life3d` a level owns the state (`LrgLife`, `LrgEcology`, clock, outdoors, scent); register it with an `LrgSimulation`, never a creature. It also saves the level's `nav-agent`s and trees.
+- `lrg_life_step()` is simulation: `lrg_det_*` only, creatures in id order, signals after the whole step (`tell_all`). `tests/test-life-golden.c` holds the sums of two days and ten years; renew them with `LRG_UPDATE_GOLDEN=1` only when a change means it, and say so. Its `crowd-off` sum is 0.42's and must not change.
+- `tests/test-senses.c` has the laws of sight and hearing a second time: change `docs/modules/life/senses.org`, the code and the test together.
+- The life begins with a level's second step (`ready`): bodies exist only then, and creatures saw through walls before.
+- Noticing is quadratic in creatures; `_lrg_life_notice()` leaves out species nobody minds before it measures. Benches: `lrg-bench -s life-near|life-mid|life-regions`.
+- The recipes and guides are tests: `tests/test-life-recipes.c` reads their levels by `CUSTOM_ID`.
+- `LrgGait` only draws (floats, libm allowed); nothing in the simulation may read it.
 
 ### Electricity and Machines (0.42)
 

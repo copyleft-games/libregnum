@@ -16,6 +16,27 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.43.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-43-0
+:END:
+The third track of the [[file:epics/living-world.org][Living World epic]]. Without a =life3d= in a level nothing of it runs.
+
+- *Animals and people* ([[file:guides/living-world.org][guide]], [[file:guides/life-recipes.org][recipes]], [[file:modules/life/index.org][reference]]): a =creature3d= gets hungry, thirsty, tired, cold and afraid, and does something about it. Species are =.creature.yaml= files; =deer=, =wolf=, =dog=, =cow= and =person= come with it. =lrg_life_explain()= says in words why one does what it does.
+- *One clock and one weather* ([[file:modules/life/outdoors.org][page]]): =LrgWorldClock= and =LrgOutdoors= answer what date it is and how warm, wet, windy and bright it is at a place, under a roof or not.
+- *Senses* ([[file:modules/life/senses.org][page]]): sight by light, size and cover, hearing against wind and rain, and scent that the wind carries (=LrgScentField=). Fires, shots, blasts, gas, live wires and lamps that go out are noticed by themselves.
+- *Herds and packs* ([[file:modules/life/herds.org][page]]), *behaviour trees for creatures* ([[file:modules/life/trees.org][page]]).
+- *People who keep hours* ([[file:guides/npc-day.org][guide]], [[file:modules/life/routines.org][page]]): =.routine.yaml=, places with owners and seats (=place3d=), doors that open for some (=door3d=), lights that are on while somebody works.
+- *Memory* ([[file:modules/life/memory.org][page]]): places, frights, friends and grudges, which fade, and news that is told on where two meet.
+- *Animals of a whole land* ([[file:modules/life/ecology.org][page]]): =region3d= counts them, lets them be born, hunt and move, and makes creatures of them near a player.
+- *Four legs* ([[file:modules/life/bodies.org][page]]): =gait3d= and =LrgGait= walk, trot and gallop with feet that stay where they stand; three animals with coats.
+- *Editor* ([[file:editor/life.org][page]]): the Life panel with needs, senses, scents, the time of the day and a check of what is missing; =lrgeditorctl life=, =life.*= over IPC, =life_*= for MCP.
+- *Crowds, behaviour trees, logic machines and blackboards can be saved* and rolled back. Alone they were not before; =life3d= saves those of its level.
+- *Agents take turns at doors* ([[file:modules/pathfinding/nav-agent.org::#concepts-right-of-way][page]]): =right-of-way= of a =nav-agent=, off by default. Without it six that go through a narrow door one way jammed in 150 of 200 runs.
+- *Files beside the level*: a level that is loaded finds the files its components name beside it before it looks in the project.
+- *Changed*: a coat (=person3d=) takes the colours of the shape below it also where its material has a texture; a light sensor sees the sky as it is now and not as the level began; weather and climate are worked out the same on every processor, so their last digits can differ from 0.42.
+- Benches =life-near=, =life-mid=, =life-regions=. Examples: =wild-valley=, =village-day=.
+
 ** 0.42.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-42-0

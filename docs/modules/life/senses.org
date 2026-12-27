@@ -66,6 +66,8 @@ In a level with =life3d= nothing has to be connected. Each creature knows a kind
 :END:
 - Fires, lamps, wounds and air are looked at four times a second. No more than 64 fires are told apart.
 - That a jolt costs 2 % of health is a guess, and so is the sound of a crash: a ten-thousandth of what a blast of the same energy has.
+- *Hills hide*, as walls do. A =landscape3d= is asked for its height at 64 places along each look, so a ridge narrower than a 64th of the way can be looked through. Its heights come from =sin()= and the like of the C library, whose last digits differ between processors: a match between unlike machines should not have one in its level.
+- How bright a lamp has to shine on somebody to be seen as by day is a guess: 0.02 of the light of a lamp of intensity 1 at 1 m.
 - One ray decides what is hidden: a creature is seen whole or not at all. Bodies of other creatures hide nothing.
 - Guesses: the 0.4 for who stands still, the 25 dB of a wall, the din of wind and rain, scent in the air that is down to a third after 30 min and a trail after 6 h, and the 2 mm of rain that do the same.
 - The oldest puffs and marks go when there are too many: =lrg_scent_field_set_most()=.
