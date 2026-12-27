@@ -30,6 +30,7 @@ lives: 8
 young: 2.5
 birth: 0.32
 ration: 3
+room: 10
 bite: 240
 remembers: 90
 food: [deer, cow]

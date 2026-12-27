@@ -500,11 +500,59 @@ gboolean lrg_life_remove (LrgLife *self,
                           guint    id);
 
 /**
+ * lrg_life_send_away:
+ * @self: an #LrgLife
+ * @id: a creature
+ *
+ * It is somewhere else from now on: in another town, or far off with its herd.  It takes no
+ * time and nobody meets it, but it keeps its number, its name, its wounds, and what it
+ * remembers, and others remember it.
+ *
+ * Returns: %FALSE for no such creature or a dead one
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_life_send_away (LrgLife *self,
+                             guint    id);
+
+/**
+ * lrg_life_call_back:
+ * @self: an #LrgLife
+ * @id: a creature that is away
+ * @position: (array fixed-size=3): where it turns up
+ *
+ * It has eaten and slept where it was, and has forgotten as much as in the time that went by.
+ *
+ * Returns: %FALSE when no such creature is away, for a place that is none, or when there are
+ *   %LRG_LIFE_MOST already
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_life_call_back (LrgLife       *self,
+                             guint          id,
+                             const gdouble *position);
+
+/**
+ * lrg_life_is_away:
+ * @self: an #LrgLife
+ * @id: a creature
+ *
+ * Returns: whether lrg_life_send_away() has sent it off and it is not back
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_life_is_away (LrgLife *self,
+                           guint    id);
+
+/**
  * lrg_life_find:
  * @self: an #LrgLife
  * @name: what it is called
  *
- * Returns: its number, 0 when there is none
+ * Returns: its number, also when it is away; 0 when there is none
  *
  * Since: 0.43
  */

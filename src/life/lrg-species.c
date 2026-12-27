@@ -65,6 +65,7 @@ static const Number table[N_SPECIES_NUMBERS] =
 	[SPECIES_YOUNG] = { "young", 1.4, 0.0, 1000000.0, "", "how many young a grown female has in a year" },
 	[SPECIES_BIRTH] = { "birth", 0.42, 0.0, 1.0, "", "when in the year they are born: 0 is the new year, 0.42 the first of June" },
 	[SPECIES_RATION] = { "ration", 4.0, 0.0, 100000.0, "kg", "what it eats in a day, as it finds it" },
+	[SPECIES_ROOM] = { "room", 0.04, 0.0, 1000000.0, "km2", "how much land it wants for itself before it has young, 0 for no matter" },
 	[SPECIES_BITE] = { "bite", 0.0, 0.0, 1000000.0, "J", "how hard it bites, 0 for never" },
 	[SPECIES_REMEMBERS] = { "remembers", 30.0, 0.0, 36500.0, "days", "until half of what it remembers is gone" },
 	[SPECIES_KNOWS] = { "knows", 1.0, 0.0, 1.0, "", "1: it knows all places around; 0: only those it has seen or was told of" },

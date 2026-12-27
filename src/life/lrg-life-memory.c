@@ -237,10 +237,10 @@ _lrg_life_forget_place (Creature *c,
  * Each thought
  * ========================================================================== */
 
-static void
-fade (LrgLife  *self,
-      Creature *c,
-      gdouble   hours)
+void
+_lrg_life_fade (LrgLife  *self,
+                Creature *c,
+                gdouble   hours)
 {
 	const gdouble days = LIFE_NUMBERS (self, c)[SPECIES_REMEMBERS];
 	const gdouble by = days > 0.0 ? lrg_det_exp (-0.6931471805599453 * hours / (24.0 * days)) : 0.0;
@@ -365,7 +365,7 @@ _lrg_life_recall (LrgLife  *self,
 	const LifePercept *most = NULL;
 	guint              i;
 
-	fade (self, c, hours);
+	_lrg_life_fade (self, c, hours);
 	for (i = 0; i < c->n_percepts; i++)
 		if (most == NULL || c->percepts[i].fear > most->fear)
 			most = &c->percepts[i];

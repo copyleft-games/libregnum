@@ -18,6 +18,7 @@
 #include "../save/lrg-save-context.h"
 #include "../save/lrg-saveable.h"
 #include "lrg-world-clock.h"
+#include "lrg-life-private.h"
 
 #define SECOND        G_GINT64_CONSTANT (1000000)
 #define HOUR          (3600 * SECOND)
@@ -264,15 +265,25 @@ lrg_world_clock_get_weekday (LrgWorldClock *self)
 }
 
 gdouble
+_lrg_world_clock_find_year_share (LrgWorldClock *self,
+                                  gint64         ticks,
+                                  guint         *out_days)
+{
+	guint        day;
+	const gint64 year = find_year (self, ticks / DAY, &day);
+
+	*out_days = lrg_world_clock_get_days_in_year (self, (guint) year);
+	return ((gdouble) day + (gdouble) (ticks % DAY) / (gdouble) DAY) / (gdouble) *out_days;
+}
+
+gdouble
 lrg_world_clock_get_year_share (LrgWorldClock *self)
 {
-	guint  day;
-	gint64 year;
+	guint days;
 
 	g_return_val_if_fail (LRG_IS_WORLD_CLOCK (self), 0.0);
 
-	year = find_year (self, self->ticks / DAY, &day);
-	return ((gdouble) day + (gdouble) (self->ticks % DAY) / (gdouble) DAY) / (gdouble) lrg_world_clock_get_days_in_year (self, (guint) year);
+	return _lrg_world_clock_find_year_share (self, self->ticks, &days);
 }
 
 gint64

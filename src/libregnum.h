@@ -708,6 +708,7 @@
 #include "life/lrg-routine.h"
 #include "life/lrg-species.h"
 #include "life/lrg-life.h"
+#include "life/lrg-ecology.h"
 #include "life/lrg-creature-component.h"
 #include "life/lrg-place-component.h"
 #include "life/lrg-door-component.h"

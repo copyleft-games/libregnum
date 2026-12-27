@@ -695,6 +695,7 @@ PUBLIC_HEADERS := \
 	src/life/lrg-routine.h \
 	src/life/lrg-species.h \
 	src/life/lrg-life.h \
+	src/life/lrg-ecology.h \
 	src/life/lrg-creature-component.h \
 	src/life/lrg-place-component.h \
 	src/life/lrg-door-component.h \
@@ -1967,6 +1968,7 @@ SOURCES := \
 	src/life/lrg-life-senses.c \
 	src/life/lrg-life-mind.c \
 	src/life/lrg-life-memory.c \
+	src/life/lrg-ecology.c \
 	src/life/lrg-creature-component.c \
 	src/life/lrg-place-component.c \
 	src/life/lrg-door-component.c \

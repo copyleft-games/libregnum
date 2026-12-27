@@ -22,6 +22,7 @@ G_BEGIN_DECLS
 #define LIFE_SHUT     4u
 #define LIFE_MEMORIES 16u
 #define LIFE_TIES     8u
+#define LIFE_EDIBLE   0.6  /* share of a body, a guess */
 #define LIFE_ALARMED  0.4  /* so much fear and it runs */
 
 /* Kinds that every life knows, in this order. */
@@ -130,6 +131,7 @@ typedef struct
 	LifeMemory    memories[LIFE_MEMORIES];
 	guint32       n_ties;
 	LifeTie       ties[LIFE_TIES];
+	gint64        left;        /* the clock when it went away */
 } Creature;
 
 typedef struct
@@ -214,6 +216,7 @@ struct _LrgLife
 	GArray         *species;   /* Kind */
 	GPtrArray      *routines;
 	GPtrArray      *creatures;
+	GPtrArray      *away;      /* those that are somewhere else, also by their numbers */
 	GHashTable     *by_id;     /* id to Creature */
 	GArray         *places;
 	GArray         *things;
@@ -231,6 +234,7 @@ struct _LrgLife
 };
 
 #define LIFE_CREATURE(self, i) ((Creature *) g_ptr_array_index ((self)->creatures, (i)))
+#define LIFE_AWAY(self, i)     ((Creature *) g_ptr_array_index ((self)->away, (i)))
 #define LIFE_PLACE(self, i)    (&g_array_index ((self)->places, Place, (i)))
 #define LIFE_THING(self, i)    (&g_array_index ((self)->things, Thing, (i)))
 #define LIFE_NUMBERS(self, c)  (_lrg_species_get_numbers (g_array_index ((self)->species, Kind, (c)->species).species))
@@ -302,6 +306,12 @@ G_GNUC_INTERNAL
 gdouble _lrg_outdoors_find_open_rain (LrgOutdoors   *self,
                                       const gdouble *point);
 
+/* how much of its year is over at a time, and how many days that year has */
+G_GNUC_INTERNAL
+gdouble _lrg_world_clock_find_year_share (LrgWorldClock *self,
+                                          gint64         ticks,
+                                          guint         *out_days);
+
 /* lrg-life-senses.c */
 G_GNUC_INTERNAL
 void _lrg_life_notice (LrgLife  *self,
@@ -329,6 +339,10 @@ G_GNUC_INTERNAL
 gdouble _lrg_life_get_fear (Creature *c);
 
 /* lrg-life-memory.c */
+G_GNUC_INTERNAL
+void _lrg_life_fade (LrgLife  *self,
+                     Creature *c,
+                     gdouble   hours);
 G_GNUC_INTERNAL
 void _lrg_life_recall (LrgLife  *self,
                        Creature *c,

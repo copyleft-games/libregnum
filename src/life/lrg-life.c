@@ -25,7 +25,6 @@
 #define MOST_EYES     64u
 #define BREATHES_OUT  2.0          /* s between two puffs of scent */
 #define ROTS          10.0         /* days until a carcass is gone, a guess */
-#define EDIBLE        0.6          /* share of a body, a guess */
 
 static const gchar *const known_kinds[N_KNOWN_KINDS] = {
 	"water", "bed", "shelter", "work", "hunger", "thirst", "cold", "heat"
@@ -324,7 +323,7 @@ _lrg_life_lose_health (LrgLife       *self,
 		place.kind = g_array_index (self->species, Kind, c->species).kind;
 		memcpy (place.at, c->at, sizeof place.at);
 		place.radius = 0.5 * numbers[SPECIES_LENGTH] + 0.5;
-		place.amount = EDIBLE * numbers[SPECIES_MASS];
+		place.amount = LIFE_EDIBLE * numbers[SPECIES_MASS];
 		place.most = place.amount;
 		place.grows = -place.amount / ROTS;
 		place.carcass = TRUE;
@@ -580,22 +579,30 @@ lrg_life_add (LrgLife        *self,
 	return c->id;
 }
 
-gboolean
-lrg_life_remove (LrgLife *self,
-                 guint    id)
+/* Its place among those that are away, or -1. */
+static gint
+find_away (LrgLife *self,
+           guint    id)
 {
-	Creature *c;
-	guint     i;
+	guint i;
 
-	g_return_val_if_fail (LRG_IS_LIFE (self), FALSE);
+	for (i = 0; i < self->away->len; i++)
+		if (LIFE_AWAY (self, i)->id == id)
+			return (gint) i;
+	return -1;
+}
 
-	c = _lrg_life_find_creature (self, id);
-	if (c == NULL)
-		return FALSE;
+/* Takes one out of the sight of the others; @for_ever: and out of their minds.  The
+ * list still holds it. */
+static void
+leave (LrgLife *self,
+       guint    id,
+       gboolean for_ever)
+{
+	guint i;
+
 	lrg_scent_field_forget (self->scent, id);
 	g_hash_table_remove (self->by_id, GUINT_TO_POINTER (id));
-	g_ptr_array_remove (self->creatures, c);
-	/* and nobody thinks of it any more */
 	for (i = 0; i < self->creatures->len; i++)
 	{
 		Creature *other = LIFE_CREATURE (self, i);
@@ -608,9 +615,127 @@ lrg_life_remove (LrgLife *self,
 			if (other->percepts[k].who != id)
 				other->percepts[n++] = other->percepts[k];
 		other->n_percepts = n;
-		_lrg_life_forget_who (other, id);
+		if (for_ever)
+			_lrg_life_forget_who (other, id);
 	}
+	for (i = 0; for_ever && i < self->away->len; i++)
+		_lrg_life_forget_who (LIFE_AWAY (self, i), id);
+}
+
+gboolean
+lrg_life_remove (LrgLife *self,
+                 guint    id)
+{
+	Creature *c;
+	gint      away;
+
+	g_return_val_if_fail (LRG_IS_LIFE (self), FALSE);
+
+	c = _lrg_life_find_creature (self, id);
+	away = c == NULL ? find_away (self, id) : -1;
+	if (c == NULL && away < 0)
+		return FALSE;
+	if (c != NULL)
+		g_ptr_array_remove (self->creatures, c);
+	else
+		g_ptr_array_remove_index (self->away, (guint) away);
+	leave (self, id, TRUE);
 	return TRUE;
+}
+
+/* Puts one into a list that is in the order of the numbers. */
+static void
+file (GPtrArray *list,
+      Creature  *c)
+{
+	guint at = list->len;
+
+	while (at > 0 && ((Creature *) g_ptr_array_index (list, at - 1))->id > c->id)
+		at--;
+	g_ptr_array_insert (list, (gint) at, c);
+}
+
+gboolean
+lrg_life_send_away (LrgLife *self,
+                    guint    id)
+{
+	Creature *c;
+	guint     at;
+
+	g_return_val_if_fail (LRG_IS_LIFE (self), FALSE);
+
+	c = _lrg_life_find_creature (self, id);
+	if (c == NULL || !c->alive || self->away->len >= G_MAXUINT16)
+		return FALSE;
+	if (!g_ptr_array_find (self->creatures, c, &at))
+		return FALSE;
+	file (self->away, g_ptr_array_steal_index (self->creatures, at));
+	leave (self, id, FALSE);
+	c->left = lrg_world_clock_get_ticks (lrg_outdoors_get_clock (self->outdoors));
+	c->n_percepts = 0;
+	c->target = 0;
+	c->place = 0;
+	c->busy = FALSE;
+	c->on_duty = FALSE;
+	c->sent = FALSE;
+	c->guided = FALSE;
+	c->pace = 0.0;
+	c->herd = c->id;
+	c->action = LRG_LIFE_ACTION_STAND;
+	memset (c->velocity, 0, sizeof c->velocity);
+	memset (c->aside, 0, sizeof c->aside);
+	return TRUE;
+}
+
+gboolean
+lrg_life_call_back (LrgLife       *self,
+                    guint          id,
+                    const gdouble *position)
+{
+	const gdouble *numbers;
+	LrgWarmBody    body;
+	Creature      *c;
+	gdouble        hours;
+	gint           at;
+
+	g_return_val_if_fail (LRG_IS_LIFE (self), FALSE);
+	g_return_val_if_fail (position != NULL, FALSE);
+
+	at = find_away (self, id);
+	if (at < 0 || !is_place (position) || self->creatures->len >= LRG_LIFE_MOST)
+		return FALSE;
+	c = g_ptr_array_steal_index (self->away, (guint) at);
+	file (self->creatures, c);
+	g_hash_table_insert (self->by_id, GUINT_TO_POINTER (id), c);
+	hours = MAX ((gdouble) (lrg_world_clock_get_ticks (lrg_outdoors_get_clock (self->outdoors)) - c->left) / 3.6e9, 0.0);
+	c->left = 0;
+	_lrg_life_fade (self, c, hours);
+	/* it has looked after itself; its wounds have not healed for that */
+	numbers = LIFE_NUMBERS (self, c);
+	c->unfed = MIN (c->unfed + hours, 0.5 * numbers[SPECIES_HUNGRY]);
+	c->undrunk = MIN (c->undrunk + hours, 0.5 * numbers[SPECIES_THIRSTY]);
+	c->sleepless = MIN (c->sleepless + hours, 0.3 * numbers[SPECIES_SLEEPS]);
+	c->breath = 1.0;
+	c->winded = FALSE;
+	c->waited = 0.0;
+	c->lived = 0.0;
+	c->thoughts = 0;
+	_lrg_species_get_warm_body (g_array_index (self->species, Kind, c->species).species, &body);
+	lrg_warmth_init (&c->warmth, &body);
+	lrg_conditions_init (&c->there);
+	memcpy (c->at, position, sizeof c->at);
+	memcpy (c->home, position, sizeof c->home);
+	memcpy (c->goal, position, sizeof c->goal);
+	return TRUE;
+}
+
+gboolean
+lrg_life_is_away (LrgLife *self,
+                  guint    id)
+{
+	g_return_val_if_fail (LRG_IS_LIFE (self), FALSE);
+
+	return find_away (self, id) >= 0;
 }
 
 guint
@@ -625,6 +750,9 @@ lrg_life_find (LrgLife     *self,
 	for (i = 0; i < self->creatures->len; i++)
 		if (g_strcmp0 (LIFE_CREATURE (self, i)->name, name) == 0)
 			return LIFE_CREATURE (self, i)->id;
+	for (i = 0; i < self->away->len; i++)
+		if (g_strcmp0 (LIFE_AWAY (self, i)->name, name) == 0)
+			return LIFE_AWAY (self, i)->id;
 	return 0;
 }
 
@@ -1537,12 +1665,77 @@ write_three (LrgStateBuffer *buffer,
 }
 
 static void
+write_creature (LrgStateBuffer *buffer,
+                Creature       *c)
+{
+	gdouble  *numbers[MOST_NUMBERS];
+	guint     n = list_numbers (c, numbers);
+	guint     k;
+
+	lrg_state_buffer_write_uint32 (buffer, c->id);
+	lrg_state_buffer_write_uint32 (buffer, c->species);
+	lrg_state_buffer_write_string (buffer, c->name != NULL ? c->name : "");
+	lrg_state_buffer_write_uint8 (buffer, (guint8) ((c->guided ? 1 : 0) | (c->alive ? 2 : 0) | (c->winded ? 4 : 0) | (c->busy ? 8 : 0) | (c->sent ? 16 : 0) | (c->on_duty ? 32 : 0)));
+	lrg_state_buffer_write_uint32 (buffer, c->need);
+	lrg_state_buffer_write_uint32 (buffer, c->action);
+	lrg_state_buffer_write_uint32 (buffer, c->target);
+	lrg_state_buffer_write_uint32 (buffer, c->place);
+	lrg_state_buffer_write_uint32 (buffer, c->herd);
+	lrg_state_buffer_write_uint32 (buffer, c->routine);
+	lrg_state_buffer_write_uint32 (buffer, c->task);
+	for (k = 0; k < LIFE_SHUT; k++)
+		lrg_state_buffer_write_uint32 (buffer, c->shut[k]);
+	lrg_state_buffer_write_uint32 (buffer, c->thoughts);
+	for (k = 0; k < n; k++)
+		lrg_state_buffer_write_double (buffer, *numbers[k]);
+	lrg_state_buffer_write_uint32 (buffer, c->n_percepts);
+	for (k = 0; k < c->n_percepts; k++)
+	{
+		const LifePercept *p = &c->percepts[k];
+
+		lrg_state_buffer_write_uint32 (buffer, p->kind);
+		lrg_state_buffer_write_uint32 (buffer, p->who);
+		lrg_state_buffer_write_uint32 (buffer, p->how);
+		lrg_state_buffer_write_uint32 (buffer, p->fresh);
+		write_three (buffer, p->at);
+		lrg_state_buffer_write_double (buffer, p->certainty);
+		lrg_state_buffer_write_double (buffer, p->fear);
+		lrg_state_buffer_write_double (buffer, p->age);
+	}
+	lrg_state_buffer_write_uint32 (buffer, c->n_dreads);
+	for (k = 0; k < c->n_dreads; k++)
+	{
+		lrg_state_buffer_write_uint32 (buffer, c->dreads[k].kind);
+		lrg_state_buffer_write_double (buffer, c->dreads[k].fear);
+	}
+	lrg_state_buffer_write_uint32 (buffer, c->n_memories);
+	for (k = 0; k < c->n_memories; k++)
+	{
+		const LifeMemory *m = &c->memories[k];
+
+		lrg_state_buffer_write_uint32 (buffer, m->kind);
+		lrg_state_buffer_write_uint32 (buffer, m->who);
+		lrg_state_buffer_write_uint32 (buffer, m->place);
+		lrg_state_buffer_write_uint8 (buffer, m->told ? 1 : 0);
+		write_three (buffer, m->at);
+		lrg_state_buffer_write_double (buffer, m->strength);
+		lrg_state_buffer_write_double (buffer, m->age);
+	}
+	lrg_state_buffer_write_uint32 (buffer, c->n_ties);
+	for (k = 0; k < c->n_ties; k++)
+	{
+		lrg_state_buffer_write_uint32 (buffer, c->ties[k].who);
+		lrg_state_buffer_write_double (buffer, c->ties[k].opinion);
+	}
+	lrg_state_buffer_write_uint64 (buffer, (guint64) c->left);
+}
+
+static void
 lrg_life_save_state (LrgSimStateful *stateful,
                      LrgStateBuffer *buffer)
 {
 	LrgLife *self = LRG_LIFE (stateful);
 	guint    i;
-	guint    k;
 
 	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
 	lrg_state_buffer_write_uint32 (buffer, self->seed);
@@ -1561,67 +1754,10 @@ lrg_life_save_state (LrgSimStateful *stateful,
 		lrg_state_buffer_write_string (buffer, g_ptr_array_index (self->kinds, i));
 	lrg_state_buffer_write_uint32 (buffer, self->creatures->len);
 	for (i = 0; i < self->creatures->len; i++)
-	{
-		Creature *c = LIFE_CREATURE (self, i);
-		gdouble  *numbers[MOST_NUMBERS];
-		guint     n = list_numbers (c, numbers);
-
-		lrg_state_buffer_write_uint32 (buffer, c->id);
-		lrg_state_buffer_write_uint32 (buffer, c->species);
-		lrg_state_buffer_write_string (buffer, c->name != NULL ? c->name : "");
-		lrg_state_buffer_write_uint8 (buffer, (guint8) ((c->guided ? 1 : 0) | (c->alive ? 2 : 0) | (c->winded ? 4 : 0) | (c->busy ? 8 : 0) | (c->sent ? 16 : 0) | (c->on_duty ? 32 : 0)));
-		lrg_state_buffer_write_uint32 (buffer, c->need);
-		lrg_state_buffer_write_uint32 (buffer, c->action);
-		lrg_state_buffer_write_uint32 (buffer, c->target);
-		lrg_state_buffer_write_uint32 (buffer, c->place);
-		lrg_state_buffer_write_uint32 (buffer, c->herd);
-		lrg_state_buffer_write_uint32 (buffer, c->routine);
-		lrg_state_buffer_write_uint32 (buffer, c->task);
-		for (k = 0; k < LIFE_SHUT; k++)
-			lrg_state_buffer_write_uint32 (buffer, c->shut[k]);
-		lrg_state_buffer_write_uint32 (buffer, c->thoughts);
-		for (k = 0; k < n; k++)
-			lrg_state_buffer_write_double (buffer, *numbers[k]);
-		lrg_state_buffer_write_uint32 (buffer, c->n_percepts);
-		for (k = 0; k < c->n_percepts; k++)
-		{
-			const LifePercept *p = &c->percepts[k];
-
-			lrg_state_buffer_write_uint32 (buffer, p->kind);
-			lrg_state_buffer_write_uint32 (buffer, p->who);
-			lrg_state_buffer_write_uint32 (buffer, p->how);
-			lrg_state_buffer_write_uint32 (buffer, p->fresh);
-			write_three (buffer, p->at);
-			lrg_state_buffer_write_double (buffer, p->certainty);
-			lrg_state_buffer_write_double (buffer, p->fear);
-			lrg_state_buffer_write_double (buffer, p->age);
-		}
-		lrg_state_buffer_write_uint32 (buffer, c->n_dreads);
-		for (k = 0; k < c->n_dreads; k++)
-		{
-			lrg_state_buffer_write_uint32 (buffer, c->dreads[k].kind);
-			lrg_state_buffer_write_double (buffer, c->dreads[k].fear);
-		}
-		lrg_state_buffer_write_uint32 (buffer, c->n_memories);
-		for (k = 0; k < c->n_memories; k++)
-		{
-			const LifeMemory *m = &c->memories[k];
-
-			lrg_state_buffer_write_uint32 (buffer, m->kind);
-			lrg_state_buffer_write_uint32 (buffer, m->who);
-			lrg_state_buffer_write_uint32 (buffer, m->place);
-			lrg_state_buffer_write_uint8 (buffer, m->told ? 1 : 0);
-			write_three (buffer, m->at);
-			lrg_state_buffer_write_double (buffer, m->strength);
-			lrg_state_buffer_write_double (buffer, m->age);
-		}
-		lrg_state_buffer_write_uint32 (buffer, c->n_ties);
-		for (k = 0; k < c->n_ties; k++)
-		{
-			lrg_state_buffer_write_uint32 (buffer, c->ties[k].who);
-			lrg_state_buffer_write_double (buffer, c->ties[k].opinion);
-		}
-	}
+		write_creature (buffer, LIFE_CREATURE (self, i));
+	lrg_state_buffer_write_uint32 (buffer, self->away->len);
+	for (i = 0; i < self->away->len; i++)
+		write_creature (buffer, LIFE_AWAY (self, i));
 	lrg_state_buffer_write_uint32 (buffer, self->places->len);
 	for (i = 0; i < self->places->len; i++)
 	{
@@ -1800,6 +1936,7 @@ read_creature (LrgStateBuffer *buffer,
 		if (c->ties[k].who == 0 || !(fabs (c->ties[k].opinion) <= 1.0))
 			*sane = FALSE;
 	}
+	c->left = (gint64) lrg_state_buffer_read_uint64 (buffer);
 	return c;
 }
 
@@ -1812,6 +1949,7 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 	LrgSimStateful           *clock = LRG_SIM_STATEFUL (lrg_outdoors_get_clock (self->outdoors));
 	g_autoptr(GPtrArray)      kinds = g_ptr_array_new_with_free_func (g_free);
 	g_autoptr(GPtrArray)      creatures = g_ptr_array_new_with_free_func (free_creature);
+	g_autoptr(GPtrArray)      away = g_ptr_array_new_with_free_func (free_creature);
 	g_autoptr(GHashTable)     by_id = g_hash_table_new (NULL, NULL);
 	g_autoptr(GHashTable)     kind_ids = g_hash_table_new (g_str_hash, g_str_equal);
 	g_autoptr(GArray)         places = g_array_new (FALSE, FALSE, sizeof (Place));
@@ -1881,6 +2019,16 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 			sane = FALSE;
 		last = c->id;
 		g_hash_table_insert (by_id, GUINT_TO_POINTER (c->id), c);
+	}
+	n = read_count (buffer, G_MAXUINT16, 100, &sane);
+	for (i = 0, last = 0; i < n && sane; i++)
+	{
+		Creature *c = read_creature (buffer, self->species->len, kinds->len, self->routines->len, &sane);
+
+		g_ptr_array_add (away, c);
+		if (c->id <= last || c->id >= next_id || !c->alive || g_hash_table_contains (by_id, GUINT_TO_POINTER (c->id)))
+			sane = FALSE;
+		last = c->id;
 	}
 	n = read_count (buffer, LRG_LIFE_MOST, 77, &sane);
 	for (i = 0, last = 0; i < n && sane; i++)
@@ -1961,6 +2109,7 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 	g_ptr_array_unref (self->kinds);
 	g_hash_table_unref (self->by_id);
 	g_ptr_array_unref (self->creatures);
+	g_ptr_array_unref (self->away);
 	g_array_unref (self->places);
 	g_array_unref (self->things);
 	g_array_unref (self->moments);
@@ -1968,6 +2117,7 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 	self->kinds = g_steal_pointer (&kinds);
 	self->kind_ids = g_steal_pointer (&kind_ids);
 	self->creatures = g_steal_pointer (&creatures);
+	self->away = g_steal_pointer (&away);
 	self->by_id = g_steal_pointer (&by_id);
 	self->places = g_steal_pointer (&places);
 	self->things = g_steal_pointer (&things);
@@ -2067,6 +2217,7 @@ lrg_life_finalize (GObject *object)
 	if (self->look_destroy != NULL)
 		self->look_destroy (self->look_data);
 	g_hash_table_unref (self->by_id);
+	g_ptr_array_unref (self->away);
 	g_ptr_array_unref (self->creatures);
 	g_array_unref (self->species);
 	g_ptr_array_unref (self->routines);
@@ -2155,6 +2306,7 @@ lrg_life_init (LrgLife *self)
 	self->species = g_array_new (FALSE, FALSE, sizeof (Kind));
 	g_array_set_clear_func (self->species, clear_kind);
 	self->creatures = g_ptr_array_new_with_free_func (free_creature);
+	self->away = g_ptr_array_new_with_free_func (free_creature);
 	self->by_id = g_hash_table_new (NULL, NULL);
 	self->places = g_array_new (FALSE, FALSE, sizeof (Place));
 	self->things = g_array_new (FALSE, FALSE, sizeof (Thing));

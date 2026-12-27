@@ -22,6 +22,7 @@
 #define SATED     0.03     /* so far a need is stilled once it is about it */
 #define STAYS     0.15     /* the start of what it does already */
 #define ALARMED   0.4      /* fear from which on it runs */
+#define PASTURE   25.0     /* m: a place that large is all the same */
 #define CALM      0.12     /* fear below which it stops running */
 #define SPEEDS_UP 5.0      /* m/s2, a guess */
 #define BRAKES    8.0      /* m/s2, a guess: about what grip gives */
@@ -443,6 +444,18 @@ find_spot (LrgLife        *self,
 	const gdouble around = 2.0 * LRG_DET_PI * _lrg_life_chance (self, c->id, place->id, 1);
 	const gdouble out_by = 0.8 * place->radius * sqrt (_lrg_life_chance (self, c->id, place->id, 2));
 
+	/* in a pasture it is good wherever it is */
+	if (place->radius > PASTURE)
+	{
+		const gdouble *from = c->place == place->id ? c->goal : c->at;
+		const gdouble  far = find_flat (from, place->at);
+		const gdouble  by = far > 0.9 * place->radius ? 0.9 * place->radius / far : 1.0;
+
+		out[0] = place->at[0] + by * (from[0] - place->at[0]);
+		out[1] = by < 1.0 ? place->at[1] : from[1];
+		out[2] = place->at[2] + by * (from[2] - place->at[2]);
+		return;
+	}
 	out[0] = place->at[0] + out_by * lrg_det_cos (around);
 	out[1] = place->at[1];
 	out[2] = place->at[2] + out_by * lrg_det_sin (around);
