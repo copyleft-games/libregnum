@@ -103,8 +103,7 @@ main (void)
 
 			/* the server, ten times a second: who changed, then a page for each player */
 			g_assert_true (lrg_life_replicator_update (server, 0.1, &error));
-			page = g_variant_ref_sink (lrg_mmo_replicator_build_page (pages, PLAYER, "valley", 0.0, 0.0, 0.0,
-			                                                          200.0, 1200, &more, &error));
+			page = lrg_mmo_replicator_build_page (pages, PLAYER, "valley", 0.0, 0.0, 0.0, 200.0, 1200, &more, &error);
 			g_assert_no_error (error);
 			/* the player's machine, and its answer */
 			g_assert_true (lrg_life_replica_apply (player, page, &error));
@@ -122,6 +121,8 @@ main (void)
 - In a level: =lrg_life_component_get_life()= of the =life3d= on both sides, and both sides load the same level. A creature of the level that has the name and species of one of the server is that one; the others are away until the server tells of them. Animals that the level does not have get their bodies from =bodies= of the =life3d=, as in the [[file:ecology.org][ecology]].
 - On a player's machine =lrg_life_send()= and =lrg_life_set_need()= return =FALSE=, and =lrg_life_hurt()= does nothing. A wish, as to pet it or to shoot, goes to the server with a message of your own; =lrg_life_replica_get_entity()= has the number to name it by.
 - The players themselves: on the server put them with =lrg_life_put()=, so that animals see and smell them, and hide them from the pages if your game sends them by itself. What the game puts on a player's machine, or whose =creature3d= is =guided=, stays the game's there.
+- A creature of the level that is switched off and on again on a player's machine, or taken in hand by the game (=guided=) and let go, is at once what the server told of it last.
+- =lrg_life_replicator_update()= returns =FALSE= when a creature did not fit into the pages (=max_entities= of the replicator). The others are published all the same, and that one is tried again with the next call.
 - When a player leaves: =lrg_mmo_replicator_forget()=.
 - A species that a player's machine does not know is left out, with one warning.
 
@@ -154,6 +155,7 @@ u8 how well (0 to 100)  u8 what it does (LrgLifeAction)  u8 flags: 1 alive, 2 bu
 - A player's machine knows who is within the radius of its pages, also behind a hill or a wall. Somebody with a changed program can show them. Use a radius no larger than what is drawn, and =set_hidden= for ambushes.
 - Scent, food that was eaten, blood on the ground and doors are not sent. Doors and food are things of your game: send them with it.
 - Creatures are seen as late as the page takes, about 0.1 s and the way. Judge a shot at one with [[file:../net/lag-compensation.org][lag compensation]] on the server.
+- A player's machine saves nothing of its creatures, and a saved game that is loaded there leaves them as the server has them: save on the server. =lrg_sim_stateful_load_state()= fails there with =LRG_LIFE_ERROR_STATE=.
 - Only one server thinks for a creature. Zones on several servers hand it over with your game's own means.
 
 ** See also

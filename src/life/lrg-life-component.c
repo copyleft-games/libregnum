@@ -902,6 +902,7 @@ gather (LrgLifeComponent *self,
 	g_autoptr(GPtrArray) lives = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIFE_COMPONENT);
 	g_autoptr(GPtrArray) left = g_ptr_array_new_with_free_func (g_object_unref);
 	g_autoptr(GPtrArray) all = NULL;
+	const gboolean       anew = self->home == NULL;
 	guint                i;
 
 	/* one whose entity went to sleep has no step in which it could let go */
@@ -935,6 +936,9 @@ gather (LrgLifeComponent *self,
 		/* off because the server has not told of it: it comes back */
 		if (_lrg_creature_component_is_hidden (creature) && lrg_creature_component_get_life (creature) == self->life)
 			continue;
+		/* it has left meanwhile, and nobody else would show it again */
+		if (_lrg_creature_component_is_hidden (creature))
+			_lrg_creature_component_obey (creature, FALSE);
 		if (!is_on (LRG_COMPONENT (creature)))
 		{
 			/* nobody sees or hunts one that is switched off */
@@ -953,6 +957,9 @@ gather (LrgLifeComponent *self,
 		species = _lrg_creature_component_ensure_species (creature, self->life);
 		if (species == NULL)
 			continue;
+		/* a guest may have made one of the same name while this one was off */
+		_lrg_life_replica_make_room (self->life, lrg_entity3d_get_name (lrg_component_get_entity (LRG_COMPONENT (creature))));
+		_lrg_life_replica_make_room (self->life, _lrg_creature_component_get_name (creature));
 		name = name_creature (self, creature);
 		_lrg_creature_component_get_feet (creature, at);
 		id = lrg_life_add (self->life, lrg_species_get_name (species), name, at, &error);
@@ -964,10 +971,16 @@ gather (LrgLifeComponent *self,
 		_lrg_creature_component_set_name (creature, name);
 		_lrg_creature_component_enter (creature, self->life, id);
 		if (_lrg_life_is_told (self->life))
+		{
 			_lrg_life_hide (self->life, id);
+			_lrg_life_replica_put_back (self->life, name);
+		}
 	}
 	for (i = 0; i < left->len; i++)
 		take_body (g_ptr_array_index (left, i));
+	/* all were let go when it was off: the server does not tell of them again for that */
+	if (anew && _lrg_life_is_told (self->life))
+		_lrg_life_replica_put_back (self->life, NULL);
 }
 
 /* On a guest the server says which animals there are, each with a body here. */
@@ -981,15 +994,19 @@ obey_all (LrgLifeComponent *self)
 
 	if (!_lrg_life_is_told (self->life))
 		return;
+	/* a body that is switched on or off is heard of, and who hears it may do anything */
+	g_object_ref (self);
 	self->was_told = TRUE;
 	all = list_creatures (self);
 	hold_all (all);
 	have = g_hash_table_new (NULL, NULL);
-	for (i = 0; i < all->len; i++)
+	for (i = 0; self->home != NULL && i < all->len; i++)
 	{
 		LrgCreatureComponent *creature = g_ptr_array_index (all, i);
 		const guint           id = lrg_creature_component_get_id (creature);
 
+		if (lrg_creature_component_get_life (creature) != self->life)
+			continue;
 		if (_lrg_creature_component_is_bred (creature) && _lrg_life_find_creature (self->life, id) == NULL)
 		{
 			take_body (creature);
@@ -1002,6 +1019,7 @@ obey_all (LrgLifeComponent *self)
 	for (i = 0; i < ids->len; i++)
 		if (!g_hash_table_contains (have, GUINT_TO_POINTER (g_array_index (ids, guint, i))))
 			give_body (self, g_array_index (ids, guint, i));
+	g_object_unref (self);
 }
 
 /* No server says anything any more: the level goes on by itself, with animals of its own. */
@@ -1013,13 +1031,16 @@ obey_nobody (LrgLifeComponent *self)
 
 	if (!self->was_told || _lrg_life_is_told (self->life))
 		return;
+	g_object_ref (self);
 	self->was_told = FALSE;
 	all = list_creatures (self);
 	hold_all (all);
-	for (i = 0; i < all->len; i++)
+	for (i = 0; self->home != NULL && i < all->len; i++)
 	{
 		LrgCreatureComponent *creature = g_ptr_array_index (all, i);
 
+		if (lrg_creature_component_get_life (creature) != self->life)
+			continue;
 		if (_lrg_creature_component_is_bred (creature))
 		{
 			(void) lrg_life_remove (self->life, lrg_creature_component_get_id (creature));
@@ -1028,6 +1049,7 @@ obey_nobody (LrgLifeComponent *self)
 		else
 			_lrg_creature_component_obey (creature, FALSE);
 	}
+	g_object_unref (self);
 }
 
 static void
@@ -1119,8 +1141,8 @@ let_go (LrgLifeComponent *self,
 				take_body (g_ptr_array_index (all, i));
 			continue;
 		}
-		if (!leaving)
-			_lrg_creature_component_obey (g_ptr_array_index (all, i), FALSE);
+		/* no server hides it any more, wherever it goes from here */
+		_lrg_creature_component_obey (g_ptr_array_index (all, i), FALSE);
 		(void) lrg_life_remove (self->life, lrg_creature_component_get_id (g_ptr_array_index (all, i)));
 		_lrg_creature_component_join (g_ptr_array_index (all, i), NULL, 0);
 	}
@@ -1300,6 +1322,9 @@ lrg_life_component_fixed_update (LrgComponent *component,
 	obey_nobody (self);
 	gather (self, world);
 	obey_all (self);
+	/* a saved game does not outdo the server */
+	if (_lrg_life_is_told (self->life))
+		g_clear_pointer (&self->saved, g_free);
 	if (self->saved != NULL)
 	{
 		g_autoptr(GError) error = NULL;
@@ -1383,6 +1408,9 @@ lrg_life_component_save (LrgSaveable     *saveable,
 	g_autofree gchar *text = NULL;
 
 	(void) error;
+	/* a server has all of it: nothing here is worth being kept */
+	if (_lrg_life_is_told (self->life))
+		return TRUE;
 	if (self->saved != NULL)
 		text = g_strdup (self->saved);
 	else
@@ -1719,6 +1747,11 @@ lrg_life_component_load_state (LrgSimStateful  *stateful,
 	LrgLifeComponent          *self = LRG_LIFE_COMPONENT (stateful);
 	g_autoptr(LrgStateBuffer)  before = lrg_state_buffer_new ();
 
+	if (_lrg_life_is_told (self->life))
+	{
+		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "a server says who lives here");
+		return FALSE;
+	}
 	/* the life loads whole or not at all, but what comes after it can still be wrong */
 	lrg_life_component_save_state (stateful, before);
 	if (read_all (self, buffer, error))

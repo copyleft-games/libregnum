@@ -366,6 +366,16 @@ void _lrg_life_be_told (LrgLife        *self,
                         const LifeTold *is,
                         gboolean        fresh);
 
+/* lrg-life-replicator.c: for one that comes into a told life.  The first takes away the
+ * stand-in that has its @name; the second puts those there again that the server has told of
+ * and that are not there, or only the one of that @name.  Nothing without an LrgLifeReplica. */
+G_GNUC_INTERNAL
+void _lrg_life_replica_make_room (LrgLife     *life,
+                                  const gchar *name);
+G_GNUC_INTERNAL
+void _lrg_life_replica_put_back (LrgLife     *life,
+                                 const gchar *name);
+
 /* lrg-life-senses.c */
 G_GNUC_INTERNAL
 void _lrg_life_notice (LrgLife  *self,

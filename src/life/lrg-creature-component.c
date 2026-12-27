@@ -240,20 +240,24 @@ void
 _lrg_creature_component_obey (LrgCreatureComponent *self,
                               gboolean              told)
 {
-	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	LrgComponent *agent;
-	gboolean      hide;
+	g_autoptr(LrgEntity3D)  entity = NULL;
+	g_autoptr(LrgComponent) agent = NULL;
+	gboolean                hide;
 
-	if (entity == NULL || (!told && !self->hidden && !self->stilled))
+	/* who hears that something is switched off may take all of it away */
+	if (lrg_component_get_entity (LRG_COMPONENT (self)) == NULL || (!told && !self->hidden && !self->stilled))
 		return;
-	told = told && !self->guided;
-	hide = told && _lrg_life_find_creature (self->life, self->id) == NULL;
+	entity = g_object_ref (lrg_component_get_entity (LRG_COMPONENT (self)));
 	agent = lrg_entity3d_get_component (entity, LRG_TYPE_NAV_AGENT_COMPONENT);
+	if (agent != NULL)
+		(void) g_object_ref (agent);
+	told = told && !self->guided && self->life != NULL;
 	if (told && agent != NULL && lrg_component_get_enabled (agent))
 	{
 		self->stilled = TRUE;
 		lrg_component_set_enabled (agent, FALSE);
 	}
+	hide = told && self->life != NULL && _lrg_life_find_creature (self->life, self->id) == NULL;
 	if (hide != self->hidden)
 	{
 		/* before it is off: the level lets those go that somebody else switched off */
@@ -282,7 +286,13 @@ _lrg_creature_component_report (LrgCreatureComponent *self,
 	gdouble  around;
 	guint    k;
 
-	if (!self->guided && (_lrg_life_is_told (self->life) || find_agent (self) == NULL))
+	/* what another one did may have taken it out of the life */
+	if (self->life == NULL)
+		return;
+	/* the server moves it, unless the game has put it somewhere itself */
+	if (!self->guided && _lrg_life_is_told (self->life))
+		return;
+	if (!self->guided && find_agent (self) == NULL)
 	{
 		/* its agent may have been taken from it */
 		_lrg_life_set_guided (self->life, self->id, FALSE);

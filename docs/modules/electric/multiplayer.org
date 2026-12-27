@@ -30,15 +30,16 @@ Volts need not be sent: whoever knows which switches are closed and what is brok
 | Switches, breakers that are put in again | decides, sends | waits to be told |
 | Fuses, breakers, residual-current devices that trip | decides by its own currents, sends | nothing trips by itself |
 | Cables that melt, break, are cut or torn, lamps that burn out | decides, sends with the place | is told |
-| Controls: relays, timers, sensors | steps them, sends the values | shows them; no block changes by itself |
+| Controls: relays, timers, sensors | steps them; sends a value when it goes on or off, counts, or has changed by more than 1 % (0.01 below 1) | shows them; no block changes by itself |
 | Volts set by the game, resistances, watts | sends them when they change | takes them |
+| What a part is plugged into (=from=, =to=) | sends it when it changes | takes it |
 | Volts, amperes, what each part draws | works them out | works them out too |
 | Heat, wear, charge of batteries | sends it with each event of a part and with each state | works it out, and is put right |
 | Volts of motors and generators | by its own shafts | by its own shafts: a little apart |
 | Sparks, arcs, light and hum | shows them | shows them, from the same events |
 | Who is shocked, and what that does | your game's, on the host | |
 
-On a guest =lrg_wiring_set_closed()=, =lrg_wiring_harm()=, =lrg_wiring_renew()= and =lrg_control_net_set()= do nothing and return =FALSE=. When a player there flips a switch, send that wish to the host with a message of your own. The host asks what it always asks (is he near enough, is the door locked), flips it, and the guest hears of it with everybody else.
+On a guest =lrg_wiring_set_closed()=, =lrg_wiring_join()=, =lrg_wiring_harm()=, =lrg_wiring_renew()= and =lrg_control_net_set()= do nothing and return =FALSE=. When a player there flips a switch, send that wish to the host with a message of your own. The host asks what it always asks (is he near enough, is the door locked), flips it, and the guest hears of it with everybody else.
 
 ** In a program
 :PROPERTIES:
@@ -122,7 +123,8 @@ main (void)
 
 - In a level the wiring is =lrg_electric_component_get_wiring()=, once the level has been prepared. The level steps it; call =lrg_electric_net_take_events()= after =lrg_world3d_step()=.
 - Send a state to somebody new, and to all every few seconds: it puts heat and batteries right. A state may get lost, events may not.
-- =lrg_electric_net_apply()= emits =opened=, =harmed= and =changed= for what happened, so sparks and sounds come by themselves. A state emits them too for what a guest had missed.
+- =lrg_electric_net_apply()= emits =opened=, =harmed= and =changed= for what happened, so sparks and sounds come by themselves. A state emits them too for what a guest had missed; somebody who joins late hears of all that is open or broken by then.
+- On a guest =harmed= also comes for what the game or the level of the host has cut or torn, which the host does not emit it for: nobody else would tell the guest. It names what is new, not all the harm that the cable has.
 - Parts are found by name. One that is not on this machine is passed over: that is no error, and both sides need the same level.
 - For as long as the object lives the wiring belongs to the net; without it the installation is one of its own again.
 
@@ -135,8 +137,8 @@ Little-endian, as =LrgStateBuffer= writes. Another version is refused with =G_IO
 #+begin_example
 u32 "LPWR"  u8 version 1  u8 kind (1 events, 2 state)  u64 number
 u32 how many parts, each:
-              string name  u8 kind of part
-              u8 flags: closed, broken, 3 bits of harm, opened just now, harmed just now
+              string name, from, to  u8 kind of part
+              u8 flags: closed, broken, 3 bits of harm, opened just now
               f64 where, volts, ohms, watts, wear, burnt, level, 2 temperatures
 u32 how many blocks, each:
               string name  f64 value
@@ -150,6 +152,11 @@ The number grows by one with each message. One that is not newer than the last i
 :END:
 - Between two messages heat and charge are worked out on each machine with what it knows; a guest is a step or so behind. A state puts them right.
 - A short circuit is worked out by both, but only the host's breaker trips. For the time a message takes, a guest sees the short.
+- Parts that are added or taken away while the match runs are not sent, nor are changed settings of blocks (=lrg_control_net_change()=): do it on every machine, as with everything else that comes into a level.
+- Values of blocks that go up and down slowly, as a temperature, are up to 1 % off on a guest until the next state.
+- =lrg_wiring_set_volts()=, =_ohms()= and =_watts()= still work on a guest, until the host changes that part or sends a state. Do not call them there.
+- A cable that burns gives no fire and no heat on a guest while it does so: only that it is harmed comes over, and how much of it has burnt with the next state.
+- The numbers of the messages begin at 1 with each =LrgElectricNet=. When the host makes a new one, the guests need a new one too, or they take its messages for old ones.
 - There is no prediction: a player's switch clicks after the way to the host and back. Play the sound of the lever at once and leave the lamp to the host.
 - The current in water ([[file:water-and-shock.org][pools]]) is worked out by each machine from its own water. Harm to players should be decided on the host.
 - Everybody is told of every part, also of those behind a locked door. Do not name a trap =trap=.

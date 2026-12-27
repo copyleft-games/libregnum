@@ -80,6 +80,7 @@ struct _LrgLifeReplica
 	GHashTable *there;         /* and back */
 	GHashTable *made;          /* numbers here of those that it has put there itself */
 	GHashTable *unknown;       /* species */
+	GHashTable *last;          /* number there -> Seen, as it was told last */
 };
 
 G_DEFINE_FINAL_TYPE (LrgLifeReplica, lrg_life_replica, G_TYPE_OBJECT)
@@ -185,6 +186,7 @@ lrg_life_replicator_update (LrgLifeReplicator  *self,
 	GHashTableIter iter;
 	gpointer       id;
 	gpointer       value;
+	gboolean       ok = TRUE;
 	guint          i;
 
 	g_return_val_if_fail (LRG_IS_LIFE_REPLICATOR (self), FALSE);
@@ -224,12 +226,16 @@ lrg_life_replicator_update (LrgLifeReplicator  *self,
 		if (before != NULL && is_right (before, &now))
 			continue;
 		state = write_creature (self, c, &now);
-		if (!lrg_mmo_replicator_upsert (self->pages, self->first + c->id, self->zone, now.at[0], now.at[1], now.at[2], state, error))
-			return FALSE;
+		if (!lrg_mmo_replicator_upsert (self->pages, self->first + c->id, self->zone, now.at[0], now.at[1], now.at[2], state, ok ? error : NULL))
+		{
+			/* the others are told of all the same, and this one is tried again */
+			ok = FALSE;
+			continue;
+		}
 		now.pass = self->pass;
 		g_hash_table_insert (self->sent, GUINT_TO_POINTER (c->id), g_memdup2 (&now, sizeof now));
 	}
-	return TRUE;
+	return ok;
 }
 
 void
@@ -403,6 +409,16 @@ read_creature (GVariant  *state,
 	return news;
 }
 
+static gint
+compare_numbers (gconstpointer a,
+                 gconstpointer b)
+{
+	const guint32 x = *(const guint32 *) a;
+	const guint32 y = *(const guint32 *) b;
+
+	return x < y ? -1 : x > y;
+}
+
 /* The number here of one that is there from now on; 0 when it cannot be */
 static guint
 take_in (LrgLifeReplica *self,
@@ -446,11 +462,82 @@ take_in (LrgLifeReplica *self,
 }
 
 static void
+unbind (LrgLifeReplica *self,
+        guint32         number,
+        guint           id)
+{
+	(void) g_hash_table_remove (self->here, GUINT_TO_POINTER (number));
+	(void) g_hash_table_remove (self->there, GUINT_TO_POINTER (id));
+	(void) g_hash_table_remove (self->made, GUINT_TO_POINTER (id));
+}
+
+/* The number here of one of the server, 0 for none: the game or its level may have taken
+ * it away here. */
+static guint
+find_bound (LrgLifeReplica *self,
+            guint32         number)
+{
+	const guint id = GPOINTER_TO_UINT (g_hash_table_lookup (self->here, GUINT_TO_POINTER (number)));
+
+	if (id == 0 || _lrg_life_find_creature (self->life, id) != NULL)
+		return id;
+	unbind (self, number, id);
+	return 0;
+}
+
+void
+_lrg_life_replica_make_room (LrgLife     *life,
+                             const gchar *name)
+{
+	LrgLifeReplica *self = g_object_get_data (G_OBJECT (life), REPLICA_KEY);
+	const guint     id = self != NULL && name != NULL ? lrg_life_find (life, name) : 0;
+
+	if (id == 0 || !g_hash_table_contains (self->made, GUINT_TO_POINTER (id)))
+		return;
+	unbind (self, GPOINTER_TO_UINT (g_hash_table_lookup (self->there, GUINT_TO_POINTER (id))), id);
+	(void) lrg_life_remove (life, id);
+}
+
+void
+_lrg_life_replica_put_back (LrgLife     *life,
+                            const gchar *name)
+{
+	LrgLifeReplica    *self = g_object_get_data (G_OBJECT (life), REPLICA_KEY);
+	g_autoptr(GArray)  numbers = NULL;
+	GHashTableIter     iter;
+	gpointer           value;
+	guint              i;
+
+	if (self == NULL)
+		return;
+	numbers = g_array_new (FALSE, FALSE, sizeof (guint32));
+	g_hash_table_iter_init (&iter, self->last);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+		if (name == NULL || g_strcmp0 (((const Seen *) value)->name, name) == 0)
+			g_array_append_val (numbers, ((const Seen *) value)->number);
+	/* each gets the number that it would have had when they were told of in their order */
+	g_array_sort (numbers, compare_numbers);
+	for (i = 0; i < numbers->len; i++)
+	{
+		const guint32 number = g_array_index (numbers, guint32, i);
+		const Seen   *news = g_hash_table_lookup (self->last, GUINT_TO_POINTER (number));
+		guint         id;
+
+		if (find_bound (self, number) != 0)
+			continue;
+		id = take_in (self, news);
+		if (id != 0)
+			_lrg_life_be_told (life, id, &news->is, TRUE);
+	}
+}
+
+static void
 take_out (LrgLifeReplica *self,
           guint32         number)
 {
 	const guint id = GPOINTER_TO_UINT (g_hash_table_lookup (self->here, GUINT_TO_POINTER (number)));
 
+	(void) g_hash_table_remove (self->last, GUINT_TO_POINTER (number));
 	if (id == 0)
 		return;
 	(void) g_hash_table_remove (self->here, GUINT_TO_POINTER (number));
@@ -515,18 +602,10 @@ lrg_life_replica_apply (LrgLifeReplica  *self,
 			take_out (self, number);
 	for (i = 0; i < all->len; i++)
 	{
-		const Seen *news = g_ptr_array_index (all, i);
-		guint        id = GPOINTER_TO_UINT (g_hash_table_lookup (self->here, GUINT_TO_POINTER (news->number)));
-		gboolean     fresh = FALSE;
+		Seen     *news = g_ptr_array_index (all, i);
+		guint     id = find_bound (self, news->number);
+		gboolean  fresh = FALSE;
 
-		/* the game or its level may have taken it away here */
-		if (id != 0 && _lrg_life_find_creature (self->life, id) == NULL)
-		{
-			(void) g_hash_table_remove (self->here, GUINT_TO_POINTER (news->number));
-			(void) g_hash_table_remove (self->there, GUINT_TO_POINTER (id));
-			(void) g_hash_table_remove (self->made, GUINT_TO_POINTER (id));
-			id = 0;
-		}
 		if (id == 0)
 		{
 			id = take_in (self, news);
@@ -534,6 +613,14 @@ lrg_life_replica_apply (LrgLifeReplica  *self,
 		}
 		if (id != 0)
 			_lrg_life_be_told (self->life, id, &news->is, fresh);
+	}
+	/* kept for a body that comes into the level later */
+	g_ptr_array_set_free_func (all, NULL);
+	for (i = 0; i < all->len; i++)
+	{
+		Seen *news = g_ptr_array_index (all, i);
+
+		g_hash_table_replace (self->last, GUINT_TO_POINTER (news->number), news);
 	}
 	return TRUE;
 }
@@ -595,6 +682,7 @@ lrg_life_replica_finalize (GObject *object)
 	g_hash_table_unref (self->there);
 	g_hash_table_unref (self->made);
 	g_hash_table_unref (self->unknown);
+	g_hash_table_unref (self->last);
 	G_OBJECT_CLASS (lrg_life_replica_parent_class)->finalize (object);
 }
 
@@ -612,6 +700,7 @@ lrg_life_replica_init (LrgLifeReplica *self)
 	self->there = g_hash_table_new (NULL, NULL);
 	self->made = g_hash_table_new (NULL, NULL);
 	self->unknown = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->last = g_hash_table_new_full (NULL, NULL, NULL, news_free);
 }
 
 LrgLifeReplica *

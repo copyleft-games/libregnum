@@ -140,7 +140,6 @@ send (Pair *self)
 		g_autoptr(GVariant) removed = NULL;
 
 		g_assert_no_error (error);
-		g_variant_ref_sink (page);
 		g_variant_get (page, "(t@a(ttddday)@at)", &sequence, &updates, &removed);
 		if (g_variant_n_children (updates) + g_variant_n_children (removed) > 0)
 		{
@@ -286,7 +285,7 @@ test_hidden (void)
 		}
 		lrg_life_replicator_update (host, 0.1, &error);
 		g_assert_no_error (error);
-		pages[i] = g_variant_ref_sink (lrg_mmo_replicator_build_page (built, 1, "z", 0.0, 0.0, 0.0, 100.0, 4096, &more, &error));
+		pages[i] = lrg_mmo_replicator_build_page (built, 1, "z", 0.0, 0.0, 0.0, 100.0, 4096, &more, &error);
 		g_assert_no_error (error);
 	}
 	g_assert_true (g_variant_equal (pages[0], pages[1]));
@@ -565,7 +564,7 @@ test_bad (void)
 	(void) add (pair.here, "deer", "Doe", 0.0, 0.0);
 	lrg_life_replicator_update (pair.host, 0.1, &error);
 	g_assert_no_error (error);
-	page = g_variant_ref_sink (lrg_mmo_replicator_build_page (pair.pages, 1, "valley", 0.0, 0.0, 0.0, 100.0, 4096, &more, &error));
+	page = lrg_mmo_replicator_build_page (pair.pages, 1, "valley", 0.0, 0.0, 0.0, 100.0, 4096, &more, &error);
 	g_variant_get_child (page, 1, "@a(ttddday)", &state);
 	{
 		g_autoptr(GVariant) one = g_variant_get_child_value (state, 0);
@@ -732,7 +731,7 @@ test_level (void)
 
 			lrg_life_replicator_update (host, 0.1, &error);
 			g_assert_no_error (error);
-			page = g_variant_ref_sink (lrg_mmo_replicator_build_page (pages, 1, "z", 0.0, 0.0, 0.0, 50.0, 4096, &more, &error));
+			page = lrg_mmo_replicator_build_page (pages, 1, "z", 0.0, 0.0, 0.0, 50.0, 4096, &more, &error);
 			g_assert_no_error (error);
 			g_assert_true (lrg_life_replica_apply (guest, page, &error));
 			g_variant_get_child (page, 0, "t", &sequence);
@@ -762,7 +761,7 @@ test_level (void)
 		gboolean            more;
 
 		lrg_life_replicator_update (host, 0.1, &error);
-		page = g_variant_ref_sink (lrg_mmo_replicator_build_page (pages, 1, "z", 0.0, 0.0, 0.0, 50.0, 4096, &more, &error));
+		page = lrg_mmo_replicator_build_page (pages, 1, "z", 0.0, 0.0, 0.0, 50.0, 4096, &more, &error);
 		g_assert_true (lrg_life_replica_apply (guest, page, &error));
 		lrg_world3d_fixed_update (client, (gfloat) STEP);
 	}
@@ -775,6 +774,361 @@ test_level (void)
 	g_assert_cmpuint (lrg_life_count (lrg_life_component_get_life (lives[1]), NULL), ==, 3);
 	(void) g_remove (deer);
 	(void) g_rmdir (dir);
+}
+
+/* A level on a server and with a player */
+typedef struct
+{
+	gchar             *dir;
+	gchar             *deer;
+	LrgWorld3D        *server;
+	LrgWorld3D        *client;
+	LrgMmoReplicator  *pages;
+	LrgLifeReplicator *host;
+	LrgLifeReplica    *guest;
+	LrgLife           *here;
+	LrgLife           *there;
+} Scene;
+
+static void
+scene_init (Scene *self)
+{
+	memset (self, 0, sizeof *self);
+	self->dir = g_dir_make_tmp ("lrg-life-net-XXXXXX", NULL);
+	self->deer = g_build_filename (self->dir, "deer.creature.yaml", NULL);
+	g_assert_true (g_file_set_contents (self->deer, deer_text, -1, NULL));
+	self->server = load_level (self->deer);
+	self->client = load_level (self->deer);
+	lrg_world3d_fixed_update (self->server, (gfloat) STEP);
+	lrg_world3d_fixed_update (self->client, (gfloat) STEP);
+	self->here = g_object_ref (lrg_life_component_get_life (lrg_life_component_find (self->server)));
+	self->there = g_object_ref (lrg_life_component_get_life (lrg_life_component_find (self->client)));
+	self->pages = lrg_mmo_replicator_new (100, 2, 100.0);
+	self->host = lrg_life_replicator_new (self->here, self->pages, "z", FIRST);
+	self->guest = lrg_life_replica_new (self->there, FIRST);
+	lrg_life_replicator_set_hidden (self->host, lrg_life_find (self->here, "Me"), TRUE);
+}
+
+static void
+scene_send (Scene *self)
+{
+	g_autoptr(GVariant) page = NULL;
+	g_autoptr(GError)   error = NULL;
+	guint64             sequence = 0;
+	gboolean            more;
+
+	lrg_life_replicator_update (self->host, 0.1, &error);
+	g_assert_no_error (error);
+	page = lrg_mmo_replicator_build_page (self->pages, 1, "z", 0.0, 0.0, 0.0, 50.0, 4096, &more, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_life_replica_apply (self->guest, page, &error));
+	g_variant_get_child (page, 0, "t", &sequence);
+	g_assert_true (lrg_mmo_replicator_acknowledge (self->pages, 1, sequence, &error));
+}
+
+/* What the player's level does by itself: the server has nothing new */
+static void
+client_steps (Scene *self,
+              guint  n)
+{
+	while (n-- > 0)
+		lrg_world3d_fixed_update (self->client, (gfloat) STEP);
+}
+
+static gboolean
+is_seen (Scene       *self,
+         const gchar *name)
+{
+	LrgEntity3D *entity = lrg_world3d_find_by_name (self->client, name);
+
+	return entity != NULL && lrg_entity3d_is_active_in_hierarchy (entity);
+}
+
+static LrgComponent *
+creature_of (Scene       *self,
+             const gchar *name)
+{
+	return lrg_entity3d_get_component (lrg_world3d_find_by_name (self->client, name), LRG_TYPE_CREATURE_COMPONENT);
+}
+
+static void
+scene_clear (Scene *self)
+{
+	g_clear_object (&self->host);
+	g_clear_object (&self->guest);
+	g_clear_object (&self->here);
+	g_clear_object (&self->there);
+	g_clear_object (&self->pages);
+	g_clear_object (&self->server);
+	g_clear_object (&self->client);
+	(void) g_remove (self->deer);
+	(void) g_rmdir (self->dir);
+	g_free (self->deer);
+	g_free (self->dir);
+}
+
+/* One that comes in again is seen at once: the server says nothing of one that stands */
+static void
+test_rejoin (void)
+{
+	const gdouble     at[3] = { 3.0, 0.0, -4.0 };
+	g_autoptr(GError) error = NULL;
+	Scene             scene;
+	LrgComponent     *doe;
+	LrgComponent     *buck;
+	LrgComponent     *life;
+
+	scene_init (&scene);
+	(void) lrg_life_add (scene.here, "deer", "Fawn", at, &error);
+	g_assert_no_error (error);
+	scene_send (&scene);
+	client_steps (&scene, 2);
+	doe = creature_of (&scene, "Doe");
+	buck = creature_of (&scene, "Buck");
+	g_assert_true (is_seen (&scene, "Doe") && is_seen (&scene, "Fawn"));
+	g_assert_false (is_seen (&scene, "Buck"));
+	/* taken in hand by the game and let go again */
+	g_object_set (doe, "guided", TRUE, NULL);
+	client_steps (&scene, 2);
+	g_assert_true (is_seen (&scene, "Doe"));
+	g_object_set (doe, "guided", FALSE, NULL);
+	client_steps (&scene, 2);
+	g_assert_true (is_seen (&scene, "Doe"));
+	g_assert_cmpuint (lrg_life_replica_find (scene.guest, FIRST + lrg_life_find (scene.here, "Doe")), ==, lrg_life_find (scene.there, "Doe"));
+	/* the same with one that is out of sight: seen while the game has it, and no longer */
+	g_object_set (buck, "guided", TRUE, NULL);
+	client_steps (&scene, 2);
+	g_assert_true (is_seen (&scene, "Buck"));
+	g_object_set (buck, "guided", FALSE, NULL);
+	client_steps (&scene, 2);
+	g_assert_false (is_seen (&scene, "Buck"));
+	/* switched off, and news of it meanwhile has a stand-in made */
+	lrg_component_set_enabled (doe, FALSE);
+	client_steps (&scene, 2);
+	{
+		const gdouble goal[3] = { 6.0, 0.0, 0.0 };
+		guint         i;
+
+		(void) lrg_life_send (scene.here, lrg_life_find (scene.here, "Doe"), goal, 2.0);
+		for (i = 0; i < 60; i++)
+		{
+			lrg_world3d_fixed_update (scene.server, (gfloat) STEP);
+			if (i % 6 == 0)
+				scene_send (&scene);
+			client_steps (&scene, 1);
+		}
+	}
+	lrg_component_set_enabled (doe, TRUE);
+	client_steps (&scene, 2);
+	g_assert_true (is_seen (&scene, "Doe"));
+	g_assert_cmpuint (lrg_creature_component_get_id (LRG_CREATURE_COMPONENT (doe)), ==, lrg_life_find (scene.there, "Doe"));
+	g_assert_cmpuint (lrg_life_count (scene.there, NULL), ==, 3);
+	/* all of it off and on: those that only the server has come back too */
+	life = LRG_COMPONENT (lrg_life_component_find (scene.client));
+	lrg_component_set_enabled (life, FALSE);
+	client_steps (&scene, 2);
+	lrg_component_set_enabled (life, TRUE);
+	client_steps (&scene, 3);
+	g_assert_true (is_seen (&scene, "Doe"));
+	g_assert_true (is_seen (&scene, "Fawn"));
+	g_assert_false (is_seen (&scene, "Buck"));
+	scene_clear (&scene);
+}
+
+/* What the game puts somewhere stays there, also one of the level that is not guided */
+static void
+test_put (void)
+{
+	const gdouble at[3] = { 20.0, 0.0, 9.0 };
+	Pair          pair;
+	Scene         scene;
+	gfloat        b[3];
+	guint         id;
+	guint         i;
+
+	/* one that the game adds does not glide to the origin */
+	pair_init (&pair);
+	id = add (pair.there, "deer", "Mine", 20.0, 9.0);
+	for (i = 0; i < 120; i++)
+		lrg_life_step (pair.there, STEP);
+	g_assert_cmpfloat (reading_of (pair.there, id).position[0], ==, 20.0);
+	g_assert_true (lrg_life_send_away (pair.there, id));
+	g_assert_true (lrg_life_call_back (pair.there, id, at));
+	for (i = 0; i < 120; i++)
+		lrg_life_step (pair.there, STEP);
+	g_assert_cmpfloat (reading_of (pair.there, id).position[2], ==, 9.0);
+	pair_clear (&pair);
+
+	scene_init (&scene);
+	scene_send (&scene);
+	client_steps (&scene, 2);
+	g_assert_false (is_seen (&scene, "Buck"));
+	g_assert_true (lrg_life_put (scene.there, lrg_life_find (scene.there, "Buck"), at, NULL, NULL));
+	client_steps (&scene, 120);
+	g_assert_true (is_seen (&scene, "Buck"));
+	get_at (scene.client, "Buck", b);
+	g_assert_cmpfloat (fabsf (b[0] - 20.0f), <, 0.1f);
+	g_assert_cmpfloat (fabsf (b[2] - 9.0f), <, 0.1f);
+	scene_clear (&scene);
+}
+
+/* There is no room for all in the pages: the others are told of all the same */
+static void
+test_full (void)
+{
+	g_autoptr(LrgLife)           life = make_life (1);
+	g_autoptr(LrgMmoReplicator)  pages = lrg_mmo_replicator_new (3, 2, 100.0);
+	g_autoptr(LrgLifeReplicator) host = lrg_life_replicator_new (life, pages, "z", FIRST);
+	g_autoptr(GVariant)          page = NULL;
+	g_autoptr(GVariant)          updates = NULL;
+	g_autoptr(GError)            error = NULL;
+	const gdouble                goal[3] = { 90.0, 0.0, 0.0 };
+	guint                        ids[5];
+	gboolean                     more;
+	guint                        i;
+
+	for (i = 0; i < 5; i++)
+		ids[i] = add (life, "deer", NULL, (gdouble) i, 0.0);
+	g_assert_false (lrg_life_replicator_update (host, 0.1, &error));
+	g_assert_nonnull (error);
+	g_clear_error (&error);
+	/* the first ones go; those without room do not hold them up */
+	g_assert_true (lrg_life_send (life, ids[0], goal, 5.0));
+	for (i = 0; i < 60; i++)
+		lrg_life_step (life, STEP);
+	g_assert_false (lrg_life_replicator_update (host, 1.0, NULL));
+	page = lrg_mmo_replicator_build_page (pages, 1, "z", 0.0, 0.0, 0.0, 50.0, 4096, &more, &error);
+	g_assert_no_error (error);
+	updates = g_variant_get_child_value (page, 1);
+	g_assert_cmpuint (g_variant_n_children (updates), ==, 3);
+	/* somebody goes, and there is room for one more */
+	g_assert_true (lrg_life_remove (life, ids[0]));
+	g_assert_true (lrg_life_remove (life, ids[1]));
+	g_assert_true (lrg_life_replicator_update (host, 0.1, &error));
+	g_assert_no_error (error);
+}
+
+/* What @object writes into a save, ready to be read */
+static LrgSaveContext *
+save_it (gpointer object)
+{
+	g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save ();
+	g_autoptr(GError)         error = NULL;
+	g_autofree gchar         *text = NULL;
+	LrgSaveContext           *in;
+
+	/* so that there is something in it in any case */
+	lrg_save_context_begin_section (out, "it");
+	lrg_save_context_write_string (out, "own", "x");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (object), out, &error));
+	g_assert_no_error (error);
+	lrg_save_context_end_section (out);
+	text = lrg_save_context_to_string (out, &error);
+	g_assert_no_error (error);
+	in = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_save_context_enter_section (in, "it"));
+	return in;
+}
+
+/* A guest's own save has no creatures of the server in it, and spoils none */
+static void
+test_save (void)
+{
+	Pair                      pair;
+	Scene                     scene;
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgSaveContext) context = NULL;
+	g_autoptr(LrgStateBuffer) state = lrg_state_buffer_new ();
+	guint                     doe;
+
+	pair_init (&pair);
+	doe = add (pair.here, "deer", "Doe", 1.0, 0.0);
+	(void) add (pair.there, "deer", "Doe", 9.0, 9.0);
+	send (&pair);
+	(void) lrg_life_hurt (pair.here, doe, 2.0, NULL, 0, NULL);
+	send (&pair);
+	pair.eye[0] = 5000.0;
+	send (&pair);
+	/* a dead one out of sight, which no state can have */
+	context = save_it (pair.there);
+	g_assert_null (lrg_save_context_read_string (context, "life", NULL));
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (pair.here), state);
+	lrg_state_buffer_rewind (state);
+	g_assert_false (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (pair.there), state, &error));
+	g_assert_error (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE);
+	g_clear_error (&error);
+	pair_clear (&pair);
+
+	scene_init (&scene);
+	scene_send (&scene);
+	client_steps (&scene, 2);
+	{
+		LrgLifeComponent         *lives[2] = { lrg_life_component_find (scene.server), lrg_life_component_find (scene.client) };
+		g_autoptr(LrgSaveContext) mine = save_it (lives[1]);
+		g_autoptr(LrgSaveContext) other_one = save_it (lives[0]);
+
+		g_assert_null (lrg_save_context_read_string (mine, "life", NULL));
+		g_assert_nonnull (lrg_save_context_read_string (other_one, "life", NULL));
+		g_assert_true (lrg_saveable_load (LRG_SAVEABLE (lives[1]), other_one, &error));
+		client_steps (&scene, 2);
+		g_assert_true (is_seen (&scene, "Doe"));
+		g_assert_false (is_seen (&scene, "Buck"));
+	}
+	scene_clear (&scene);
+}
+
+static void
+on_active_remove (GObject    *entity,
+                  GParamSpec *pspec,
+                  gpointer    data)
+{
+	Scene       *scene = data;
+	LrgEntity3D *other_one = scene->client != NULL ? lrg_world3d_find_by_name (scene->client, "Doe") : NULL;
+
+	(void) entity;
+	(void) pspec;
+	if (other_one != NULL)
+		(void) lrg_world3d_remove_entity (scene->client, other_one);
+}
+
+static void
+on_active_leave (GObject    *entity,
+                 GParamSpec *pspec,
+                 gpointer    data)
+{
+	Scene       *scene = data;
+	LrgEntity3D *life = scene->client != NULL ? lrg_world3d_find_by_name (scene->client, "Life") : NULL;
+
+	(void) entity;
+	(void) pspec;
+	if (life != NULL)
+		(void) lrg_world3d_remove_entity (scene->client, life);
+}
+
+/* Who hears that a body goes out of sight takes another one away, or the life */
+static void
+test_handlers (void)
+{
+	guint i;
+
+	for (i = 0; i < 2; i++)
+	{
+		Scene scene;
+
+		scene_init (&scene);
+		g_clear_object (&scene.guest);
+		client_steps (&scene, 2);
+		g_signal_connect (lrg_world3d_find_by_name (scene.client, i == 0 ? "Buck" : "Doe"), "notify::active",
+		                  i == 0 ? G_CALLBACK (on_active_remove) : G_CALLBACK (on_active_leave), &scene);
+		scene.guest = lrg_life_replica_new (scene.there, FIRST);
+		client_steps (&scene, 3);
+		g_assert_null (lrg_world3d_find_by_name (scene.client, i == 0 ? "Doe" : "Life"));
+		/* and without the life nobody stays hidden */
+		if (i == 1)
+			g_assert_true (is_seen (&scene, "Buck"));
+		scene_clear (&scene);
+	}
 }
 
 /* ==========================================================================
@@ -853,6 +1207,11 @@ main (int   argc,
 	g_test_add_func ("/life-net/bad", test_bad);
 	g_test_add_func ("/life-net/unknown", test_unknown);
 	g_test_add_func ("/life-net/level", test_level);
+	g_test_add_func ("/life-net/rejoin", test_rejoin);
+	g_test_add_func ("/life-net/put", test_put);
+	g_test_add_func ("/life-net/full", test_full);
+	g_test_add_func ("/life-net/save", test_save);
+	g_test_add_func ("/life-net/handlers", test_handlers);
 	g_test_add_func ("/life-net/rollback", test_rollback);
 
 	return g_test_run ();

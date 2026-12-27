@@ -588,6 +588,7 @@ lrg_life_add (LrgLife        *self,
 	c->name = g_strdup (name);
 	c->alive = TRUE;
 	memcpy (c->at, position, sizeof c->at);
+	memcpy (c->told_at, position, sizeof c->told_at);
 	memcpy (c->home, position, sizeof c->home);
 	memcpy (c->goal, position, sizeof c->goal);
 	around = 2.0 * LRG_DET_PI * _lrg_life_chance (self, c->id, 0, 6);
@@ -770,6 +771,7 @@ lrg_life_call_back (LrgLife       *self,
 	lrg_warmth_init (&c->warmth, &body);
 	lrg_conditions_init (&c->there);
 	memcpy (c->at, position, sizeof c->at);
+	memcpy (c->told_at, position, sizeof c->told_at);
 	memcpy (c->home, position, sizeof c->home);
 	memcpy (c->goal, position, sizeof c->goal);
 	return TRUE;
@@ -915,6 +917,7 @@ lrg_life_put (LrgLife       *self,
 		return FALSE;
 	c->guided = TRUE;
 	memcpy (c->at, position, sizeof c->at);
+	memcpy (c->told_at, position, sizeof c->told_at);
 	if (velocity != NULL)
 		memcpy (c->velocity, velocity, sizeof c->velocity);
 	else
@@ -2237,6 +2240,11 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 	guint                     i;
 	guint                     k;
 
+	if (self->told)
+	{
+		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "a server says who lives here");
+		return FALSE;
+	}
 	if (!(scent_waited >= 0.0 && scent_waited < 3600.0 && scent_aged >= 0.0))
 		sane = FALSE;
 	n = read_count (buffer, 1u << 16, 4, &sane);
@@ -2448,6 +2456,9 @@ lrg_life_save (LrgSaveable     *saveable,
 	gsize                     size;
 
 	(void) error;
+	/* a server has all of it: nothing here is worth being kept */
+	if (LRG_LIFE (saveable)->told)
+		return TRUE;
 	lrg_life_save_state (LRG_SIM_STATEFUL (saveable), buffer);
 	data = lrg_state_buffer_get_data (buffer, &size);
 	text = g_base64_encode (data, size);
@@ -2465,8 +2476,8 @@ lrg_life_load (LrgSaveable     *saveable,
 	g_autoptr(LrgStateBuffer) buffer = NULL;
 	gsize                     size = 0;
 
-	/* an older save: what the level has stays */
-	if (text == NULL)
+	/* an older save, or that of a guest: what the level has stays; so it does on a guest */
+	if (text == NULL || LRG_LIFE (saveable)->told)
 		return TRUE;
 	data = g_base64_decode (text, &size);
 	buffer = lrg_state_buffer_new_from_data (data, size);
