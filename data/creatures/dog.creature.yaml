@@ -1,0 +1,36 @@
+# A dog of 25 kg that belongs to somebody.  It barks and does not hunt.
+type: creature
+name: dog
+mass: 25
+height: 0.55
+length: 1.1
+coat: 20
+walk: 1.4
+trot: 3
+run: 13
+endurance: 120
+sight: 250
+field: 250
+night-sight: 0.5
+hearing: -5
+nose: 0.000003
+loud: 28
+hungry-after: 12
+starves-after: 700
+meal: 0.05
+thirsty-after: 10
+sleep: 12
+bedtime: 1
+shy: 0.4
+company: 0.4
+spacing: 2
+group: 2
+adult-after: 1.5
+lives: 12
+young: 5
+birth: 0.4
+ration: 0.5
+remembers: 120
+food: [dog-food, meat]
+fears: {wolf: 0.9, fire: 0.8, shot: 0.6}
+call: bark

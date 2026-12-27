@@ -7,6 +7,8 @@
  * Leaf nodes implementation.
  */
 
+#include <math.h>
+
 #include "lrg-bt-leaf.h"
 
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_AI
@@ -259,12 +261,34 @@ lrg_bt_wait_real_reset (LrgBTNode *node)
 }
 
 static void
+lrg_bt_wait_save_state (LrgBTNode      *node,
+                        LrgStateBuffer *buffer)
+{
+    lrg_state_buffer_write_float (buffer, LRG_BT_WAIT (node)->elapsed);
+}
+
+static gboolean
+lrg_bt_wait_load_state (LrgBTNode      *node,
+                        LrgBlackboard  *blackboard,
+                        LrgStateBuffer *buffer)
+{
+    gfloat value = lrg_state_buffer_read_float (buffer);
+
+    if (!isfinite (value))
+        return FALSE;
+    LRG_BT_WAIT (node)->elapsed = value;
+    return TRUE;
+}
+
+static void
 lrg_bt_wait_class_init (LrgBTWaitClass *klass)
 {
     LrgBTNodeClass *node_class = LRG_BT_NODE_CLASS (klass);
 
     node_class->tick = lrg_bt_wait_tick;
     node_class->reset = lrg_bt_wait_real_reset;
+    node_class->save_state = lrg_bt_wait_save_state;
+    node_class->load_state = lrg_bt_wait_load_state;
 }
 
 static void

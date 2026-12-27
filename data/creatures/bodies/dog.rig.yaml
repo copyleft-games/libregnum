@@ -1,0 +1,39 @@
+# dog.rig.yaml
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bones of a farm dog, 0.56 m at the shoulder, looking along +X with the feet at the origin.
+# It stands on its toes: the "cannon" is the middle of the hand and of the foot, the "hoof"
+# the paw.
+version: 1
+name: dog
+mirror: true
+bones:
+  - {name: hips, at: [-0.288, 0.4788, 0], to: [-0.1944, 0.486, 0], radius: 0.0648}
+  - {name: spine, parent: hips, at: [-0.1728, 0.4824, 0], to: [-0.0144, 0.468, 0], radius: 0.0792}
+  - {name: chest, parent: spine, at: [0.0072, 0.4644, 0], to: [0.1728, 0.4608, 0], radius: 0.09}
+  - {name: neck, parent: chest, at: [0.1836, 0.4896, 0], to: [0.2808, 0.5688, 0], radius: 0.0612}
+  - {name: neck2, parent: neck, at: [0.2808, 0.5688, 0], to: [0.3312, 0.612, 0], radius: 0.054}
+  - {name: head, parent: neck2, at: [0.3456, 0.63, 0], to: [0.5148, 0.5904, 0], radius: 0.0432}
+  - {name: jaw, parent: head, at: [0.396, 0.594, 0], to: [0.4968, 0.57456, 0]}
+  - {name: ear.L, parent: head, at: [0.3492, 0.6768, -0.04176], to: [0.36, 0.612, -0.0684], radius: 0.01584}
+  - {name: tail1, parent: hips, at: [-0.3456, 0.5004, 0], to: [-0.4176, 0.5292, 0], radius: 0.01872}
+  - {name: tail2, parent: tail1, at: [-0.4176, 0.5292, 0], to: [-0.4716, 0.5976, 0], radius: 0.01728}
+  - {name: tail3, parent: tail2, at: [-0.4716, 0.5976, 0], to: [-0.4824, 0.6768, 0], radius: 0.01296}
+  # --- front legs
+  - {name: front_shoulder.L, parent: chest, at: [0.1188, 0.54, -0.0396], to: [0.18, 0.414, -0.0612], radius: 0.036}
+  - {name: front_upper.L, parent: front_shoulder.L, at: [0.1836, 0.4032, -0.06336], to: [0.1152, 0.306, -0.06336], radius: 0.0324}
+  - {name: front_lower.L, parent: front_upper.L, at: [0.108, 0.2988, -0.06336], to: [0.13104, 0.1332, -0.0612], radius: 0.02016}
+  - {name: front_cannon.L, parent: front_lower.L, at: [0.13248, 0.126, -0.0612], to: [0.14184, 0.0468, -0.0612], radius: 0.01584}
+  - {name: front_paw.L, parent: front_cannon.L, at: [0.144, 0.036, -0.0612], to: [0.1872, 0.0144, -0.0612], radius: 0.01872}
+  # --- back legs
+  - {name: back_upper.L, parent: hips, at: [-0.27, 0.4608, -0.0504], to: [-0.1908, 0.3132, -0.0648], radius: 0.0468}
+  - {name: back_lower.L, parent: back_upper.L, at: [-0.1836, 0.306, -0.0648], to: [-0.3132, 0.1692, -0.0612], radius: 0.02448}
+  - {name: back_cannon.L, parent: back_lower.L, at: [-0.324, 0.162, -0.0612], to: [-0.306, 0.0504, -0.0612], radius: 0.0144}
+  - {name: back_paw.L, parent: back_cannon.L, at: [-0.3024, 0.036, -0.0612], to: [-0.2592, 0.0144, -0.0612], radius: 0.018}
+limbs:
+  - {name: front_foot.L, bones: [front_upper.L, front_lower.L, front_cannon.L], pole: [-1, 0, 0], heel: [0.1404, 0, -0.0612], ball: [0.1908, 0, -0.0612], toes: front_paw.L}
+  - {name: back_foot.L, bones: [back_upper.L, back_lower.L, back_cannon.L], pole: [1, 0, 0], heel: [-0.306, 0, -0.0612], ball: [-0.2556, 0, -0.0612], toes: back_paw.L}
+chains:
+  - {name: tail, bones: [tail1, tail2, tail3], stiffness: 90, damping: 6, gravity: 2, radius: 0.0144, limit: 45}

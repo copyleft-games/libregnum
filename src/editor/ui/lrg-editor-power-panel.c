@@ -310,23 +310,6 @@ editor_power_panel_tick (LrgEditorApp *app)
  * Colours
  * ========================================================================== */
 
-/* Blue, green, yellow, red. */
-static GrlColor
-ramp (gdouble t)
-{
-	static const guint8 stops[4][3] = { { 70, 130, 255 }, { 70, 210, 130 }, { 250, 200, 60 }, { 245, 65, 55 } };
-	const gdouble       at = CLAMP (t, 0.0, 1.0) * 3.0;
-	const guint         i = MIN ((guint) at, 2u);
-	const gdouble       f = at - (gdouble) i;
-	GrlColor            c;
-
-	c.r = (guint8) (stops[i][0] + f * (stops[i + 1u][0] - stops[i][0]));
-	c.g = (guint8) (stops[i][1] + f * (stops[i + 1u][1] - stops[i][1]));
-	c.b = (guint8) (stops[i][2] + f * (stops[i + 1u][2] - stops[i][2]));
-	c.a = 255;
-	return c;
-}
-
 static GrlColor
 gray (void)
 {
@@ -370,13 +353,13 @@ color_of (LrgEditorPowerPanel   *self,
 	switch (self->overlay)
 	{
 	case LRG_EDITOR_POWER_OVERLAY_VOLTS:
-		return part->now.volts < 0.5 ? gray () : ramp (part->now.volts / highest);
+		return part->now.volts < 0.5 ? gray () : editor_ramp (part->now.volts / highest);
 	case LRG_EDITOR_POWER_OVERLAY_AMPS:
-		return part->now.amps < 0.001 ? gray () : part->most > 0.0 ? ramp (part->now.amps / part->most) : white ();
+		return part->now.amps < 0.001 ? gray () : part->most > 0.0 ? editor_ramp (part->now.amps / part->most) : white ();
 	case LRG_EDITOR_POWER_OVERLAY_HEAT:
-		return part->now.kelvin <= 0.0 ? gray () : ramp ((part->now.kelvin - 293.15) / (PVC_HOT - 293.15));
+		return part->now.kelvin <= 0.0 ? gray () : editor_ramp ((part->now.kelvin - 293.15) / (PVC_HOT - 293.15));
 	default:
-		return part->now.volts < 0.5 ? gray () : ramp (part->now.closed ? 0.33 : 0.66);
+		return part->now.volts < 0.5 ? gray () : editor_ramp (part->now.closed ? 0.33 : 0.66);
 	}
 }
 
@@ -509,7 +492,7 @@ fill_lists (LrgEditorPowerPanel *self)
 		const EditorPowerBlock *block = &g_array_index (look->blocks, EditorPowerBlock, i);
 		EditorRow              *row = editor_rows_add (self->blocks, block->name, block->guid, "%s  %.4g", block->kind, block->value);
 
-		row->dot = block->value >= 0.5 ? ramp (0.33) : gray ();
+		row->dot = block->value >= 0.5 ? editor_ramp (0.33) : gray ();
 	}
 	editor_rows_end (self->blocks);
 
@@ -520,7 +503,7 @@ fill_lists (LrgEditorPowerPanel *self)
 		EditorRow              *row = editor_rows_add (self->shafts, shaft->name, shaft->guid, "%.0f rpm  %.3g Nm%s", shaft->now.speed * 30.0 / G_PI,
 		                                               shaft->now.torque, shaft->now.slips ? "  slips" : "");
 
-		row->dot = fabs (shaft->now.speed) > 0.01 ? ramp (shaft->now.slips ? 0.66 : 0.33) : gray ();
+		row->dot = fabs (shaft->now.speed) > 0.01 ? editor_ramp (shaft->now.slips ? 0.66 : 0.33) : gray ();
 	}
 	editor_rows_end (self->shafts);
 
@@ -530,7 +513,7 @@ fill_lists (LrgEditorPowerPanel *self)
 		static const gdouble      hues[] = { 0.0, 0.66, 1.0 };
 		const EditorPowerFinding *finding = &g_array_index (look->findings, EditorPowerFinding, i);
 
-		editor_rows_add (self->findings, finding->text, finding->guid, "%s", "")->dot = ramp (hues[finding->weight]);
+		editor_rows_add (self->findings, finding->text, finding->guid, "%s", "")->dot = editor_ramp (hues[finding->weight]);
 	}
 	editor_rows_end (self->findings);
 
@@ -694,51 +677,6 @@ on_runtime_draw_overlay (GObject  *runtime,
 	lrg_debug_draw_end_frame (self->draw);
 }
 
-/* @taken: the places of those before, 4 numbers each; one that would cover them is left
- * out.  Returns whether it was painted. */
-static gboolean
-paint_reading (LrgPaintList        *list,
-               LrgTheme            *theme,
-               const gchar         *text,
-               const GrlColor      *color,
-               gfloat               x,
-               gfloat               y,
-               GArray              *taken)
-{
-	GrlFont     *font = lrg_theme_get_ui_font (theme);
-	const gfloat fs = lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE_SMALL);
-	GrlColor     back = { 0, 0, 0, 190 };
-	GrlColor     ink = *color;
-	gfloat       w = 0.0f;
-	gfloat       h = 0.0f;
-	gfloat       place[4];
-	guint        i;
-
-	lrg_paint_measure_text (font, text, fs, 0.0f, &w, &h);
-	x = roundf (x - 0.5f * w);
-	y = roundf (y - fs - 12.0f);
-	place[0] = x - 5.0f;
-	place[1] = y - 2.0f;
-	place[2] = w + 10.0f;
-	place[3] = fs + 6.0f;
-	for (i = 0; taken != NULL && i < taken->len; i += 4)
-	{
-		const gfloat *other = &g_array_index (taken, gfloat, i);
-
-		if (place[0] < other[0] + other[2] && other[0] < place[0] + place[2] && place[1] < other[1] + other[3] && other[1] < place[1] + place[3])
-			return FALSE;
-	}
-	if (taken != NULL)
-		g_array_append_vals (taken, place, 4);
-	/* pure blue is hard to read on black */
-	ink.r = (guint8) ((ink.r + 255) / 2);
-	ink.g = (guint8) ((ink.g + 255) / 2);
-	ink.b = (guint8) ((ink.b + 255) / 2);
-	lrg_paint_list_rect (list, place[0], place[1], place[2], place[3], 4.0f, &back);
-	lrg_paint_list_text (list, font, text, x, y, fs, 0.0f, &ink);
-	return TRUE;
-}
-
 /* The points of the cable that is laid: where it begins, goes by, and the pointer. */
 static guint
 cable_points (LrgEditorPowerPanel *self,
@@ -807,7 +745,7 @@ lrg_editor_power_panel_paint (LrgEditorPowerPanel *self,
 		    || !lrg_editor_view_project (view, part->n_way > 1u ? part->way[part->n_way / 2u] : part->at, &x, &y, NULL))
 			continue;
 		ink = color_of (self, part, most_volts (self->look));
-		if (paint_reading (list, theme, text, &ink, ox + x * scale, oy + y * scale, taken))
+		if (editor_paint_reading (list, theme, text, &ink, ox + x * scale, oy + y * scale, taken))
 			n++;
 	}
 
@@ -838,7 +776,7 @@ lrg_editor_power_panel_paint (LrgEditorPowerPanel *self,
 		{
 			g_autofree gchar *text = g_strdup_printf ("%.1f m", length_of (points));
 
-			(void) paint_reading (list, theme, text, accent, last[0], last[1], NULL);
+			(void) editor_paint_reading (list, theme, text, accent, last[0], last[1], NULL);
 		}
 	}
 	return n;

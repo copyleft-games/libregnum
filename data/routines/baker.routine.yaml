@@ -1,0 +1,13 @@
+# Bakes before the others are up, sells until noon.  Places: oven, stall, bed.
+type: routine
+name: baker
+plans:
+- days: [sun]
+  hours:
+  - {at: "07:00", do: free}
+  - {at: "20:00", do: sleep}
+- hours:
+  - {at: "03:30", do: bake, place: oven}
+  - {at: "07:00", do: sell, place: stall, dry: true}
+  - {at: "12:30", do: free}
+  - {at: "20:00", do: sleep}

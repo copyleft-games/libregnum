@@ -1972,6 +1972,42 @@ static const ToolSpec tools[] = {
 	  "Raise the Power panel at a page, choose what colours cables and parts in the viewport (amps: red is all a cable bears), and turn the cable tool on or off.",
 	  "\"page\":{\"type\":\"string\",\"enum\":[\"level\",\"circuit\",\"logic\",\"machines\",\"check\"]}"
 	  ",\"overlay\":{\"type\":\"string\",\"enum\":[\"none\",\"volts\",\"amps\",\"heat\"]},\"draw_cable\":{\"type\":\"boolean\"}", NULL },
+	{ "life_info", "life.info", TOOL_PASS, TRUE, FALSE,
+	  "What lives in the open level some seconds after it begins, worked out in a copy: the date and weather, every creature with its needs from 0 to 1, what it does and why in words, places with who uses them, regions with their counted animals, and findings: what is wrong, worst first (no life3d, unknown species or routines, nothing to eat or drink, places a routine names and nobody has). Call it after changing anything that lives.",
+	  "\"hour\":{\"type\":\"number\",\"minimum\":0,\"maximum\":24,\"description\":\"Look at this hour instead of the level's own\"}"
+	  ",\"seconds\":{\"type\":\"number\",\"minimum\":0,\"maximum\":60,\"description\":\"How long to wait before reading, 2\"}", NULL },
+	{ "life_items", "life.items", TOOL_PASS, TRUE, FALSE,
+	  "The things life_create can add: the life3d of the level, people, deer, wolves, dogs, regions, grass, water, food, beds, workplaces, shelters, doors.", "", NULL },
+	{ "life_create", "life.create", TOOL_PASS, FALSE, FALSE,
+	  "Add a creature or a place with defaults that work, as a new node, and select it. Adds the life3d of the level when it is missing. Undoable.",
+	  "\"kind\":{\"type\":\"string\",\"description\":\"From life_items, such as life-deer\"},\"location\":" VEC3 ("metres; the ground, for a creature")
+	  ",\"parent\":{\"type\":\"string\"}", "[\"kind\"]" },
+	{ "life_presets", "life.presets", TOOL_PASS, TRUE, FALSE,
+	  "Names of presets by component type, for parts of the living world.",
+	  "\"type\":{\"type\":\"string\"}", NULL },
+	{ "life_preset", "air.preset", TOOL_PASS, FALSE, FALSE,
+	  "Apply a preset of life_presets to a node's component. Undoable.",
+	  NODE_ARG ",\"name\":{\"type\":\"string\"},\"component\":{\"type\":\"integer\",\"description\":\"Index, when several have it\"}",
+	  "[\"node\",\"name\"]" },
+	{ "life_read", "life.read", TOOL_PASS, TRUE, FALSE,
+	  "Read the mind of one creature (windowed or headless editor): its needs, what it does and why, what it has noticed and by which sense, what it remembers, whom it likes; in the level that plays, or two seconds after its beginning.",
+	  "\"creature\":{\"type\":\"string\",\"description\":\"Name, node GUID, or #ID from life_info\"}", "[\"creature\"]" },
+	{ "life_time", "life.time", TOOL_PASS, FALSE, FALSE,
+	  "The time of day. While the level plays: go on to an hour (time only runs forward), skip hours, stop the clock, change how long a day takes. Else hour and day_length are an edit of the level that can be undone.",
+	  "\"hour\":{\"type\":\"number\",\"minimum\":0,\"maximum\":23.99},\"skip\":{\"type\":\"number\",\"minimum\":0,\"description\":\"Hours\"}"
+	  ",\"paused\":{\"type\":\"boolean\"},\"day_length\":{\"type\":\"number\",\"minimum\":1,\"description\":\"Seconds that a day takes\"}", NULL },
+	{ "life_send", "life.send", TOOL_PASS, FALSE, FALSE,
+	  "In the level that plays, send a creature somewhere whatever it wants; without a location it does what it wants again.",
+	  "\"creature\":{\"type\":\"string\"},\"location\":" VEC3 ("metres") ",\"pace\":{\"type\":\"number\",\"description\":\"m/s; walks when not given\"}", "[\"creature\"]" },
+	{ "life_need", "life.need", TOOL_PASS, FALSE, FALSE,
+	  "In the level that plays, make a creature need something as if that many hours had passed since it had enough: hours 48 of food makes it starve, 0 fills it.",
+	  "\"creature\":{\"type\":\"string\"},\"need\":{\"type\":\"string\",\"enum\":[\"food\",\"water\",\"sleep\"]},\"hours\":{\"type\":\"number\",\"minimum\":0}",
+	  "[\"creature\",\"need\",\"hours\"]" },
+	{ "life_show", "life.show", TOOL_PASS, FALSE, FALSE,
+	  "Raise the Life panel at a page, choose the creature it is about, and what the viewport shows: wants (what each does and where it goes), senses, scent, or land (places, herds, homes, regions). Take a screenshot afterwards.",
+	  "\"page\":{\"type\":\"string\",\"enum\":[\"level\",\"creatures\",\"places\",\"land\",\"check\"]}"
+	  ",\"overlay\":{\"type\":\"string\",\"enum\":[\"none\",\"wants\",\"senses\",\"scent\",\"land\"]},\"creature\":{\"type\":\"string\"}"
+	  ",\"hour\":{\"type\":\"number\",\"minimum\":0,\"maximum\":24,\"description\":\"Look at this hour; not while it plays\"}", NULL },
 	{ "render_still", "render.still", TOOL_PASS, FALSE, FALSE,
 	  "Path trace a photoreal picture of the open level (or of level) to a .png or .hdr, from a camera node, \"viewport\" (windowed editor), or position and target. Default: the level's active camera. Starts a job: ask job_status with the returned job until state is done, then read result.",
 	  "\"output\":{\"type\":\"string\"},\"camera\":{\"type\":\"string\"}"

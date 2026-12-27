@@ -181,6 +181,8 @@ EXAMPLES += house
 EXAMPLES += air-storm
 EXAMPLES += power-house
 EXAMPLES += workshop-machines
+EXAMPLES += wild-valley
+EXAMPLES += village-day
 EXAMPLES += air-layers
 EXAMPLES += air-showcase
 EXAMPLES += liquids liquid-mix surface-drops
@@ -361,6 +363,14 @@ $(EXAMPLES_BUILDDIR)/materials$(EXE_EXT): materials.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/power-house$(EXE_EXT): power-house.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/wild-valley$(EXE_EXT): wild-valley.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/village-day$(EXE_EXT): village-day.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

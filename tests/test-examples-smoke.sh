@@ -58,6 +58,8 @@ CASES=(
 	'binaural-demo|--self-test|'
 	'power-house|--self-test|'
 	'workshop-machines|--self-test|'
+	'wild-valley|--self-test|'
+	'village-day|--self-test|'
 	'hrtf-fitting|--self-test|'
 	'netcode-demo||'
 	'lag-compensation-demo||'

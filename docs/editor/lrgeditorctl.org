@@ -637,6 +637,25 @@ Electricity and machines of a level ([[file:power.org][Power]]; parameters in th
 | =power switch NODE on\vert{}off= | =power.switch= |
 | =power show [PAGE] [overlay=amps] [draw_cable=on]= | =power.show= |
 
+** Life verbs
+:PROPERTIES:
+:CUSTOM_ID: verbs-life
+:END:
+Creatures, places and the time of day ([[file:life.org][Life]]; parameters in the [[file:ipc-protocol.org::#ipc-life][IPC protocol]]). Since 0.43.
+
+| Verb | Method |
+|------+--------|
+| =life info [HOUR] [seconds=2]= | =life.info= |
+| =life items= | =life.items= |
+| =life create KIND [location=[x,y,z]]= | =life.create= |
+| =life presets [TYPE]= | =life.presets= |
+| =life preset NAME --node N= | =air.preset= |
+| =life read CREATURE= | =life.read= |
+| =life time [HOUR] [skip=H] [paused=on] [day_length=S]= | =life.time= |
+| =life send CREATURE [location=[x,y,z]] [pace=M/S]= | =life.send= |
+| =life need CREATURE NEED HOURS= | =life.need= |
+| =life show [PAGE] [overlay=wants] [creature=C] [hour=H]= | =life.show= |
+
 **** Substance
 :PROPERTIES:
 :CUSTOM_ID: verbs-substance

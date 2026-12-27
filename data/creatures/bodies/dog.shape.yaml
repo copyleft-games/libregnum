@@ -1,0 +1,93 @@
+# dog.shape.yaml
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A farm dog that stands with its feet at the origin and looks along +X.
+version: 1
+shape:
+  type: union
+  smooth: 0.00864
+  color: [0.50, 0.35, 0.21]
+  children:
+    # --- trunk: deep in front, drawn in behind the ribs
+    - type: union
+      smooth: 0.0432
+      children:
+        - {type: ellipsoid, name: croup, radii: [0.0936, 0.0792, 0.06336], location: [-0.27, 0.4644, 0]}
+        - {type: ellipsoid, name: loin, radii: [0.1656, 0.07056, 0.05904], location: [-0.144, 0.468, 0]}
+        - {type: ellipsoid, name: ribs, radii: [0.1656, 0.108, 0.07776], location: [0.0432, 0.4392, 0]}
+        - {type: ellipsoid, name: back, radii: [0.2376, 0.0432, 0.04464], location: [-0.0576, 0.51984, 0], color: [0.30, 0.19, 0.11]}
+        - {type: ellipsoid, name: withers, radii: [0.0864, 0.0504, 0.0396], location: [0.1224, 0.53136, 0], color: [0.34, 0.21, 0.12]}
+        - {type: ellipsoid, name: breast, radii: [0.0756, 0.09, 0.05904], location: [0.1692, 0.4356, 0]}
+        - {type: ellipsoid, name: bib, radii: [0.036, 0.0792, 0.0396], location: [0.2196, 0.4608, 0], rotation: [0, 0, -0.35], color: [0.82, 0.78, 0.71]}
+        - {type: ellipsoid, name: belly, radii: [0.1656, 0.0324, 0.0396], location: [-0.0288, 0.36, 0], color: [0.82, 0.78, 0.71]}
+        # neck and its ruff
+        - {type: round-cone, name: neck, from: [0.1548, 0.4968, 0], to: [0.324, 0.6156, 0], radius: 0.06624, radius2: 0.0504}
+        - {type: ellipsoid, name: ruff, radii: [0.05616, 0.0576, 0.04752], location: [0.2592, 0.5292, 0], color: [0.60, 0.40, 0.22]}
+        - type: mirror
+          axis: z
+          smooth: 0.0288
+          children:
+            - {type: ellipsoid, name: haunch, radii: [0.0756, 0.0972, 0.03456], location: [-0.2484, 0.414, 0.04752], rotation: [0, 0, 0.40]}
+            - {type: ellipsoid, name: shoulder, radii: [0.04896, 0.1008, 0.0288], location: [0.1404, 0.468, 0.054], rotation: [0, 0, -0.45]}
+    # tail, carried high
+    - type: union
+      smooth: 0.0144
+      children:
+        - {type: round-cone, name: tail root, from: [-0.342, 0.4968, 0], to: [-0.4176, 0.5292, 0], radius: 0.0216, radius2: 0.01728}
+        - {type: round-cone, name: tail middle, from: [-0.4176, 0.5292, 0], to: [-0.4716, 0.5976, 0], radius: 0.01728, radius2: 0.01512}
+        - {type: round-cone, name: tail end, from: [-0.4716, 0.5976, 0], to: [-0.4824, 0.6768, 0], radius: 0.01512, radius2: 0.00792, color: [0.80, 0.76, 0.69]}
+    # --- head
+    - type: union
+      smooth: 0.01728
+      children:
+        - {type: ellipsoid, name: skull, radii: [0.05904, 0.04464, 0.04608], location: [0.36, 0.63936, 0], rotation: [0, 0, -0.25], color: [0.50, 0.32, 0.17]}
+        - {type: round-cone, name: bridge, from: [0.4032, 0.63072, 0], to: [0.4968, 0.60768, 0], radius: 0.02592, radius2: 0.01584, color: [0.76, 0.70, 0.62]}
+        - {type: round-cone, name: muzzle, from: [0.4248, 0.61056, 0], to: [0.4968, 0.59616, 0], radius: 0.02736, radius2: 0.01728, color: [0.80, 0.76, 0.69]}
+        - {type: round-cone, name: lower jaw, from: [0.3996, 0.59472, 0], to: [0.48528, 0.57816, 0], radius: 0.02592, radius2: 0.0108, color: [0.80, 0.76, 0.69]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: ellipsoid, name: cheek, radii: [0.03456, 0.036, 0.01872], location: [0.3708, 0.61056, 0.036], rotation: [0, -0.35, 0], color: [0.51, 0.36, 0.22]}
+            - {type: round-cone, name: lip, from: [0.4392, 0.58896, 0.02232], to: [0.49536, 0.58644, 0.01152], radius: 0.00324, radius2: 0.00288, color: [0.12, 0.10, 0.10]}
+            - {type: ellipsoid, name: brow, radii: [0.018, 0.00864, 0.01008], location: [0.4032, 0.65808, 0.02448], rotation: [0, -0.35, -0.55], color: [0.62, 0.43, 0.25]}
+    - {type: ellipsoid, name: nose, radii: [0.00936, 0.01008, 0.01224], location: [0.51192, 0.60912, 0], color: [0.05, 0.045, 0.045]}
+    # ears that hang
+    - type: mirror
+      axis: z
+      smooth: 0.00288
+      children:
+        - {type: ellipsoid, name: ear, radii: [0.02448, 0.04464, 0.0072], location: [0.35064, 0.64656, 0.0576], rotation: [-0.30, 0.20, 0.12], color: [0.27, 0.17, 0.10]}
+        - {type: ellipsoid, name: ear root, radii: [0.01872, 0.01296, 0.0144], location: [0.34704, 0.6768, 0.04032], color: [0.30, 0.19, 0.11]}
+    # --- legs
+    - type: mirror
+      axis: z
+      children:
+        - type: union
+          smooth: 0.01584
+          children:
+            - {type: round-cone, name: front upper, from: [0.1764, 0.4104, 0.05472], to: [0.11664, 0.3096, 0.06192], radius: 0.0432, radius2: 0.03168}
+            - {type: round-cone, name: front lower, from: [0.11088, 0.30096, 0.06336], to: [0.1296, 0.1404, 0.0612], radius: 0.0288, radius2: 0.01944, color: [0.51, 0.36, 0.22]}
+            - {type: round-cone, name: front pastern, from: [0.13248, 0.1296, 0.0612], to: [0.144, 0.0432, 0.0612], radius: 0.01764, radius2: 0.01692, color: [0.80, 0.76, 0.69]}
+        - type: union
+          smooth: 0.01872
+          children:
+            - {type: round-cone, name: back upper, from: [-0.252, 0.4248, 0.0504], to: [-0.19296, 0.3204, 0.06192], radius: 0.06048, radius2: 0.03744}
+            - {type: round-cone, name: back lower, from: [-0.19152, 0.31392, 0.06336], to: [-0.3096, 0.1764, 0.0612], radius: 0.03456, radius2: 0.01584, color: [0.51, 0.36, 0.22]}
+            - {type: round-cone, name: back pastern, from: [-0.32256, 0.15984, 0.0612], to: [-0.30528, 0.0432, 0.0612], radius: 0.01764, radius2: 0.01548, color: [0.80, 0.76, 0.69]}
+        # paws: four toes and a pad
+        - type: union
+          smooth: 0.0072
+          color: [0.80, 0.76, 0.69]
+          children:
+            - {type: ellipsoid, name: pad, radii: [0.02448, 0.01584, 0.02232], location: [0.15552, 0.0216, 0.0612]}
+            - {type: capsule, name: toe, from: [0.16704, 0.01584, 0.05184], to: [0.18432, 0.0108, 0.04896], radius: 0.009}
+            - {type: capsule, name: toe, from: [0.17136, 0.01584, 0.05832], to: [0.19296, 0.0108, 0.05688], radius: 0.009}
+            - {type: capsule, name: toe, from: [0.17136, 0.01584, 0.06552], to: [0.19296, 0.0108, 0.06696], radius: 0.009}
+            - {type: capsule, name: toe, from: [0.16704, 0.01584, 0.07128], to: [0.18432, 0.0108, 0.07488], radius: 0.009}
+            - {type: ellipsoid, name: pad, radii: [0.02376, 0.01512, 0.02016], location: [-0.29088, 0.02088, 0.0612]}
+            - {type: capsule, name: toe, from: [-0.27936, 0.01512, 0.05256], to: [-0.26208, 0.01008, 0.04968], radius: 0.008496}
+            - {type: capsule, name: toe, from: [-0.27504, 0.01512, 0.05832], to: [-0.25344, 0.01008, 0.05688], radius: 0.008496}
+            - {type: capsule, name: toe, from: [-0.27504, 0.01512, 0.0648], to: [-0.25344, 0.01008, 0.06624], radius: 0.008496}
+            - {type: capsule, name: toe, from: [-0.27936, 0.01512, 0.07056], to: [-0.26208, 0.01008, 0.07344], radius: 0.008496}

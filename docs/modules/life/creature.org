@@ -1,0 +1,141 @@
+* Creatures in Levels
+:PROPERTIES:
+:CUSTOM_ID: creature
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Life]]* > Creatures in levels
+#+end_quote
+
+A level needs one =life3d=, and a =creature3d= on each entity that lives.
+
+** Level file
+:PROPERTIES:
+:CUSTOM_ID: creature-level
+:END:
+#+begin_src yaml :load level
+type: level
+name: meadow
+nodes:
+  - name: Life
+    components:
+      - {type: life3d, props: {date: "2026-06-15", hour: 6, day-length: 1200, climate: country, wind: "3 0"}}
+  - name: Bella
+    transform: {location: [4, 0, 0]}
+    components:
+      - {type: creature3d, props: {species: deer}}
+#+end_src
+
+The entity follows its creature: over the ground of the level's physics or of a [[file:../world3d/landscape.org][landscape]], turned to where it looks. Where a level has both, the higher one within reach counts, so that bridges and cellars work; a creature that has neither under it is put on the land. With a =nav-agent= beside it that has a navmesh, the agent finds the way and the creature only says where to and how fast. It still turns itself, so the =update-rotation= of the agent is switched off, and its =right-of-way= on, so that several get through one door.
+
+** life3d
+:PROPERTIES:
+:CUSTOM_ID: creature-life3d
+:END:
+Only the first one of a level counts that is enabled and whose entity is active. A =creature3d= that is switched off, or whose entity is not active, does not live meanwhile: nobody sees or hunts it, and it begins anew.
+
+| Property | Unit | Default | |
+|----------+------+---------+-|
+| =date= | | 2026-06-15 | the day on which the level begins; setting it sets the clock |
+| =hour= | h | 8 | the hour at which it begins, 13.5 for half past one |
+| =day-length= | s | 1200 | how long a day takes; 86400 is a real one |
+| =climate= | | country | how warm, wet and sunny the year is; a name of =lrg_climate_new()= |
+| =wind= | m/s | "2 0" | 10 m over open land, along x and z |
+| =species= | | | =.creature.yaml= files, a semicolon between two; looked for beside the level, then in the project |
+| =changing= | | false | weather that changes from hour to hour, by =seed= |
+| =seed= | | 1 | what chance goes by |
+| =deterministic= | | false | takes nothing from the camera: for rollback and replays |
+| =eyes= | | | names of the entities that players are, a semicolon between two; empty for the camera |
+
+And for the animals of a whole land =bodies=, =animals-near=, =animals-far=, =animals-most= and =hunted-share=: [[file:ecology.org::#ecology-region3d][Animals of a whole land]].
+
+** creature3d
+:PROPERTIES:
+:CUSTOM_ID: creature-creature3d
+:END:
+| Property | Unit | Default | |
+|----------+------+---------+-|
+| =species= | | | a species by name: one that the level has already, or that comes with the library or the game |
+| =species-path= | | | a =.creature.yaml= file, looked for beside the level, then in the project; goes before =species= |
+| =guided= | | false | the game moves it: a player, a cow on a cart |
+| =lift= | m | 0 | how high the origin of the entity is over its feet |
+| =facing= | deg | 0 | how its model is turned: 0 when it looks along -Z |
+| =turns= | | true | whether the entity is turned to where it looks |
+| =routine= | | | what it does all day: a [[file:routines.org][routine]] by name, one that comes with the library or the game |
+| =routine-path= | | | a [[file:routines.org::#routines-file][.routine.yaml]] file; goes before =routine= |
+
+Its name is that of its entity. A second "Doe" is called "Doe#2", in the order of the level. Signals: =action-changed=, =died= (with the cause), =called=.
+
+From code: =lrg_life_component_find()= finds the =life3d= of a level, =lrg_life_component_get_life()= and =lrg_life_component_get_clock()= what is in it, =lrg_life_component_find_creature()= the entity of a number; =lrg_creature_component_read()= says how one creature is.
+
+** Species files
+:PROPERTIES:
+:CUSTOM_ID: creature-species
+:END:
+#+begin_src yaml
+type: creature
+name: deer
+mass: 60
+food: [grass]
+fears: {wolf: 1, person: 0.7, fire: 0.9}
+call: sounds/bark.wav
+#+end_src
+
+With the library come =deer=, =wolf=, =dog=, =cow= and =person= (=data/creatures/=, sources in its =README.org=). =lrg_species_new_named()= looks in the folders of =LRG_CREATURE_PATH=, in =creatures= or =data/creatures= beside the program, and in the installed one.
+
+What is not in the file has the default, which is about a roe deer. =food= lists kinds that it eats, =fears= how much it fears a kind, 0 to 1. =mind=, =anatomy= and =call= are texts for the game: files of a behaviour tree, of a body and of a sound. Only a species with a =call= warns its like. A wrong number is refused with its name (=LRG_SPECIES_ERROR_VALUE=), and so is an unknown one (=LRG_SPECIES_ERROR_NAME=).
+
+| Number | Default | Unit | |
+|--------+---------+------+-|
+| =mass= | 60 | kg | of a grown one |
+| =height= | 1.2 | m | of its eyes over the ground |
+| =length= | 1.6 | m | from nose to tail: how large it is to see, and how near others come |
+| =normal= | 38.5 | degC | how warm it is inside when it is well |
+| =coat= | 20 | mm | how thick its fur, feathers or clothes are |
+| =coat-conductivity= | 0.05 | W/(m K) | of the dry coat |
+| =burns= | 1.2 |  | what it burns at rest, by that of a mammal of its mass |
+| =shivers= | 5 |  | the most it burns against the cold, by the same measure |
+| =pants= | 2.5 |  | the most water it evaporates against the heat, by what it burns at rest |
+| =walk= | 1.2 | m/s | how fast it goes when nothing is the matter |
+| =trot= | 4 | m/s | how fast it goes when it wants to be somewhere |
+| =run= | 13 | m/s | how fast it goes for its life |
+| =endurance= | 90 | s | how long it can run |
+| =sight= | 400 | m | how far away it sees a deer that moves, by day and in the open |
+| =field= | 300 | deg | how much around it it sees |
+| =night-sight= | 0.4 |  | how much of that is left on a moonless night |
+| =hearing= | 5 | dB | the faintest sound it hears; 0 for a young person, below for better ears |
+| =nose= | 0.0001 | 1/m3 | the faintest scent it notices, 0 for none; 1e-4 is a deer some 500 m upwind, 3e-6 a hound |
+| =loud= | 30 | dB | how loud its steps are 1 m away when it walks |
+| =scent= | 1 |  | how much it smells, by a deer |
+| =hungry-after= | 8 | h | how long after a full meal it wants to eat again |
+| =starves-after= | 500 | h | how long it lives without food |
+| =meal= | 0.75 | h | how long it eats until it is full |
+| =thirsty-after= | 14 | h | how long after it drank it wants to drink again |
+| =dies-of-thirst-after= | 120 | h | how long it lives without water |
+| =drink= | 0.05 | h | how long it drinks until it has enough |
+| =sleep= | 5 | h | how long it sleeps in a day |
+| =bedtime= | 11 | h | the hour at which it likes best to be asleep half through |
+| =shy= | 0.7 |  | how much it cares for its safety: 0 for a bull, 1 for a hare |
+| =company= | 0.6 |  | how much it wants to be with its like |
+| =spacing= | 3 | m | how far it keeps from the next of its herd |
+| =group= | 8 |  | how many go together |
+| =adult-after= | 1.5 | years | when it is grown |
+| =lives= | 12 | years | how old it gets if nothing happens to it |
+| =young= | 1.4 |  | how many young a grown female has in a year |
+| =birth= | 0.42 |  | when in the year they are born: 0 is the new year, 0.42 the first of June |
+| =ration= | 4 | kg | what it eats in a day, as it finds it |
+| =room= | 0.04 | km^2 | how much land one of them wants for itself, in an [[file:ecology.org][ecology]] |
+| =bite= | 0 | J | how hard it bites, 0 for never |
+| =remembers= | 30 | days | until half of what it [[file:memory.org][remembers]] is gone |
+| =knows= | 1 | | 1: it knows all places around; 0: only those it has seen or was told of |
+| =talks= | 0 | m | how near it tells its like what it remembers, 0 for never |
+
+=lrg_species_set_number()= changes one while the game runs, for all of the species.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: creature-trouble
+:END:
+- *It stands still*: there is no enabled =life3d=, or =guided= is on. =lrg_creature_component_get_id()= is 0 for one that does not live.
+- *It walks through a wall*: give it a =nav-agent=.
+- *It sees through walls, or stays at one height on a slope*: the level has no physics, or the wall has no collider.
+- *It walks backwards*: its model looks along +Z; set =facing= to 180.

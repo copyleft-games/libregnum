@@ -1,0 +1,78 @@
+#+title: A herd, two wolves and the wind
+#+description: examples/wild-valley.c: eight deer in a valley, two wolves that come for them, and the wind that decides who notices whom
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-27T21:00:00-05:00
+#+updated: 2026-12-27T21:00:00-05:00
+#+version: 0.43
+
+* A herd, two wolves and the wind
+:PROPERTIES:
+:CUSTOM_ID: wild-valley
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > A herd, two wolves and the wind
+#+end_quote
+
+=examples/wild-valley.c= opens =examples/data/life/valley.rlevel=: a pond, hills, eight deer that are thirsty, hungry and afraid by turns, and two wolves that come after a while. No line of the program says what an animal does. It turns the wind, makes a noise, and writes down what the animals say of themselves.
+
+[[file:images/wild-valley.png]]
+
+| When | What happens | Why |
+|------+--------------+-----|
+| at first | the herd grazes, walks to the pond, rests | [[file:../modules/life/needs.org][needs]] grow with the hours, and who leads takes the others along |
+| after 100 s | the wolves come from behind the hills | the program holds them back until then, for scent to spread |
+| soon after | a deer lifts its head and runs, the others with it | the wind has brought it the scent, or it has seen a wolf |
+| then | the wolves creep up, run, get out of breath, or get one | =endurance=, =run= and =bite= in the files of the species |
+
+[[file:images/wild-valley-hunt.png]]
+
+*The wind decides.* With the wind from the wolves the first deer runs when they are 143 m away: smelled, not seen. With the wind the other way it is 114 m, and it saw them. =--self-test= measures both.
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: wild-valley-build
+:END:
+#+begin_src sh
+make examples
+examples/build/release/examples/wild-valley
+examples/build/release/examples/wild-valley --wind -3 --follow Akela
+examples/build/release/examples/wild-valley --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--follow NAME= | whom the camera follows, =Bella= if nobody is named; the wolves are =Akela= and =Grey= |
+| =--wind M/S= | 3 by default, below 0 toward the wolves |
+| =--level FILE= | another level with a =life3d= |
+| =--turn DEGREES=, =--distance M= | where the camera stands |
+| =--screenshot FILE=, =--frames N= | a PNG after N frames |
+| =--self-test= | lets the wolves come without a window, with either wind, and checks it (in =tests/test-examples-smoke.sh=) |
+
+Keys: Tab follows the next one, W turns the wind, G is a shot, H lets the wolves come at once, X shows the scent, left and right and the wheel move the camera, Backspace starts again.
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: wild-valley-how
+:END:
+- The *level* has a =life3d=, a =creature3d= for each animal and =place3d= for the water and the grass. The ground is a [[file:../modules/world3d/landscape.org][landscape]], which has no body: creatures stand on it and hills hide them all the same.
+- The *animals* are the bodies that come with the engine, walked by =gait3d=: [[file:../modules/life/bodies.org][Bodies of animals]].
+- What is written over a deer is =lrg_life_explain()=. It is the sentence a designer reads to find out why it does that.
+- The *scent* that X shows is what =lrg_scent_field_get_puff()= tells of each puff.
+- Beyond the hills are woods with more animals, which are only [[file:../modules/life/ecology.org][counted]].
+
+** Things to try
+:PROPERTIES:
+:CUSTOM_ID: wild-valley-try
+:END:
+- Start with =--wind -3 --follow Akela= and see how near they get.
+- Press G. All run from the shot, the wolves too.
+- Copy =data/creatures/deer.creature.yaml= to a folder, set =nose: 0=, and run with =LRG_CREATURE_PATH= set to it: a herd that cannot smell.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: wild-valley-see
+:END:
+- [[file:../guides/living-world.org][A living world]], from one deer to a valley
+- [[file:../modules/life/index.org][Life]], [[file:../modules/life/senses.org][Senses and scent]]
+- [[file:village-day.org][A day in a village]]

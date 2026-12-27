@@ -8,6 +8,7 @@
  */
 
 #include "lrg-blackboard.h"
+#include "../replay/lrg-sim-stateful.h"
 #include <gio/gio.h>
 
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_AI
@@ -51,8 +52,11 @@ struct _LrgBlackboard
     guint64      serial;   /* bumped by every change (inspectors poll it) */
 };
 
+static void lrg_blackboard_stateful_init (LrgSimStatefulInterface *iface);
+
 #pragma GCC visibility push(default)
-G_DEFINE_FINAL_TYPE (LrgBlackboard, lrg_blackboard, G_TYPE_OBJECT)
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgBlackboard, lrg_blackboard, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, lrg_blackboard_stateful_init))
 #pragma GCC visibility pop
 
 /*
@@ -563,6 +567,138 @@ lrg_blackboard_dup_string (LrgBlackboard *self,
     g_return_val_if_fail (LRG_IS_BLACKBOARD (self), NULL);
     g_return_val_if_fail (key != NULL, NULL);
     return g_strdup (lrg_blackboard_get_string (self, key));
+}
+
+/* ==========================================================================
+ * The state of a blackboard
+ *
+ * Numbers, truths and texts by the order of their names.  Objects and pointers belong to
+ * whoever is there: they are not written, and stay as they are when a state is loaded.
+ * ========================================================================== */
+
+static const gchar *
+lrg_blackboard_get_state_id (LrgSimStateful *stateful)
+{
+    return "blackboard";
+}
+
+static gboolean
+entry_is_plain (const BlackboardEntry *entry)
+{
+    return entry->type != ENTRY_TYPE_OBJECT && entry->type != ENTRY_TYPE_POINTER;
+}
+
+static void
+lrg_blackboard_save_state (LrgSimStateful *stateful,
+                           LrgStateBuffer *buffer)
+{
+    LrgBlackboard *self = LRG_BLACKBOARD (stateful);
+    g_auto(GStrv) keys = lrg_blackboard_dup_keys (self);
+    guint32 n = 0;
+    guint i;
+
+    for (i = 0; keys[i] != NULL; i++)
+        n += entry_is_plain (g_hash_table_lookup (self->entries, keys[i])) ? 1 : 0;
+    lrg_state_buffer_write_uint32 (buffer, n);
+    for (i = 0; keys[i] != NULL; i++)
+    {
+        const BlackboardEntry *entry = g_hash_table_lookup (self->entries, keys[i]);
+
+        if (!entry_is_plain (entry))
+            continue;
+        lrg_state_buffer_write_string (buffer, keys[i]);
+        lrg_state_buffer_write_uint8 (buffer, (guint8) entry->type);
+        switch (entry->type)
+        {
+        case ENTRY_TYPE_INT:
+            lrg_state_buffer_write_int32 (buffer, entry->value.int_val);
+            break;
+        case ENTRY_TYPE_FLOAT:
+            lrg_state_buffer_write_float (buffer, entry->value.float_val);
+            break;
+        case ENTRY_TYPE_BOOL:
+            lrg_state_buffer_write_boolean (buffer, entry->value.bool_val);
+            break;
+        case ENTRY_TYPE_STRING:
+        default:
+            lrg_state_buffer_write_string (buffer, entry->value.string_val);
+            break;
+        }
+    }
+}
+
+static gboolean
+lrg_blackboard_load_state (LrgSimStateful  *stateful,
+                           LrgStateBuffer  *buffer,
+                           GError         **error)
+{
+    LrgBlackboard *self = LRG_BLACKBOARD (stateful);
+    g_autoptr(LrgBlackboard) read = lrg_blackboard_new ();
+    g_auto(GStrv) keys = NULL;
+    guint32 n = lrg_state_buffer_read_uint32 (buffer);
+    gboolean ok = lrg_state_buffer_check (buffer, NULL);
+    guint32 k;
+    guint i;
+
+    /* all of it is read before anything changes */
+    for (k = 0; k < n && ok; k++)
+    {
+        g_autofree gchar *key = lrg_state_buffer_read_string (buffer);
+        guint8 type = lrg_state_buffer_read_uint8 (buffer);
+
+        if (key == NULL)
+            ok = FALSE;
+        else if (type == ENTRY_TYPE_INT)
+            lrg_blackboard_set_int (read, key, lrg_state_buffer_read_int32 (buffer));
+        else if (type == ENTRY_TYPE_FLOAT)
+            lrg_blackboard_set_float (read, key, lrg_state_buffer_read_float (buffer));
+        else if (type == ENTRY_TYPE_BOOL)
+            lrg_blackboard_set_bool (read, key, lrg_state_buffer_read_boolean (buffer));
+        else if (type == ENTRY_TYPE_STRING)
+        {
+            g_autofree gchar *text = lrg_state_buffer_read_string (buffer);
+
+            lrg_blackboard_set_string (read, key, text);
+        }
+        else
+            ok = FALSE;
+        ok = ok && lrg_state_buffer_check (buffer, NULL);
+    }
+    if (!ok || lrg_blackboard_get_size (read) != n)
+    {
+        g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "The state of the blackboard is damaged");
+        return FALSE;
+    }
+
+    keys = lrg_blackboard_dup_keys (self);
+    for (i = 0; keys[i] != NULL; i++)
+        if (entry_is_plain (g_hash_table_lookup (self->entries, keys[i])))
+            g_hash_table_remove (self->entries, keys[i]);
+    g_clear_pointer (&keys, g_strfreev);
+    keys = lrg_blackboard_dup_keys (read);
+    for (i = 0; keys[i] != NULL; i++)
+    {
+        const BlackboardEntry *entry = g_hash_table_lookup (read->entries, keys[i]);
+
+        if (entry->type == ENTRY_TYPE_INT)
+            lrg_blackboard_set_int (self, keys[i], entry->value.int_val);
+        else if (entry->type == ENTRY_TYPE_FLOAT)
+            lrg_blackboard_set_float (self, keys[i], entry->value.float_val);
+        else if (entry->type == ENTRY_TYPE_BOOL)
+            lrg_blackboard_set_bool (self, keys[i], entry->value.bool_val);
+        else
+            lrg_blackboard_set_string (self, keys[i], entry->value.string_val);
+    }
+    self->serial++;
+    return TRUE;
+}
+
+static void
+lrg_blackboard_stateful_init (LrgSimStatefulInterface *iface)
+{
+    iface->get_state_id = lrg_blackboard_get_state_id;
+    iface->save_state = lrg_blackboard_save_state;
+    iface->load_state = lrg_blackboard_load_state;
 }
 
 /* ==========================================================================

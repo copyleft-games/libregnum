@@ -356,7 +356,7 @@ test_lamp (void)
 	g_assert_true (lrg_circuit_set_volts (c, source, 460.0));
 	for (i = 0; i < 1000 && !now (c, lamp).broken; i++)
 		lrg_circuit_step (c, 1.0);
-	physics_check ("electric", "Life of a lamp of 1000 h at twice its volts", "= makers' rule, V^-13", "s", 3.6e6 / 8192.0, i, 8.0);
+	physics_check ("electric", "Life of a lamp of 1000 h at twice its volts", "makers' rule, V^-13", "s", 3.6e6 / 8192.0, i, 8.0);
 	g_assert_cmpfloat (now (c, lamp).amps, ==, 0.0);
 	g_assert_false (lrg_circuit_set_closed (c, lamp, TRUE));
 	g_assert_true (lrg_circuit_renew (c, lamp));
@@ -380,7 +380,7 @@ test_battery (void)
 	for (minutes = 0; minutes < 600 && now (c, battery).level > 0.0; minutes++)
 		lrg_circuit_step (c, 60.0);
 	/* 25 W from 24 Wh */
-	physics_check ("electric", "Minutes that 24 Wh feed 6 ohms from a battery of 12 V", "= 24 Wh by the mean of E^2 / R", "", 24.0 * 60.0 / (150.13 / 6.0), minutes, 1.0);
+	physics_check ("electric", "Minutes that 24 Wh feed 6 ohms from a battery of 12 V", "24 Wh by the mean of E^2 / R", "", 24.0 * 60.0 / (150.13 / 6.0), minutes, 1.0);
 	lrg_circuit_get_ledger (c, &ledger);
 	near (ledger.given, 24.0 * 3600.0, 0.02);
 	near (ledger.heat, ledger.given, 1e-9);

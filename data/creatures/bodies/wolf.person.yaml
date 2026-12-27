@@ -1,0 +1,14 @@
+# wolf.person.yaml
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A grey wolf of 40 kg, for a creature3d with "facing: 90".
+version: 1
+name: wolf
+rig: wolf.rig.yaml
+parts:
+  - {name: body, mesh: wolf.mesh.yaml, material: hide.rmat, texture: hide.texture.yaml, texture_size: 1024}
+  - {name: eye left, mesh: wolf-eye.mesh.yaml, material: eye.rmat, at: [0.579, 0.893, -0.0325], turn: [0, 32, 0], bones: head, levels: [1, 0.3, 0]}
+  - {name: eye right, mesh: wolf-eye.mesh.yaml, material: eye.rmat, at: [0.579, 0.893, 0.0325], turn: [0, -32, 0], bones: head, levels: [1, 0.3, 0]}
+  - {name: coat, groom: wolf.rgroom, on: body, material: fur.rmat, levels: [1, 0.3, 0]}

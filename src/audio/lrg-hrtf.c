@@ -25,6 +25,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-data-folders-private.h"
 #include "lrg-hrtf.h"
 #include "lrg-sofa-private.h"
 #include "../air/lrg-air-convolver-private.h"
@@ -1102,43 +1103,7 @@ lrg_hrtf_save (LrgHrtf      *self,
 static GPtrArray *
 find_folders (void)
 {
-	GPtrArray           *folders = g_ptr_array_new_with_free_func (g_free);
-	const gchar * const *system = g_get_system_data_dirs ();
-	const gchar         *wanted = g_getenv ("LRG_HRTF_PATH");
-	g_autofree gchar    *exe = lrg_portable_exe_path ();
-	guint                i;
-
-	if (wanted != NULL)
-	{
-		g_auto(GStrv) parts = g_strsplit (wanted, G_SEARCHPATH_SEPARATOR_S, -1);
-
-		for (i = 0; parts[i] != NULL; i++)
-			if (parts[i][0] != '\0')
-				g_ptr_array_add (folders, g_strdup (parts[i]));
-	}
-	g_ptr_array_add (folders, g_build_filename (g_get_user_data_dir (), "libregnum", "hrtf", NULL));
-	if (exe != NULL)
-	{
-		g_autofree gchar *here = g_path_get_dirname (exe);
-
-		/* beside a game that was handed out, or in the tree it was built in */
-		g_ptr_array_add (folders, g_build_filename (here, "hrtf", NULL));
-		for (i = 0; i < 5u; i++)
-		{
-			gchar *up = g_path_get_dirname (here);
-
-			g_ptr_array_add (folders, g_build_filename (here, "data", "hrtf", NULL));
-			g_ptr_array_add (folders, g_build_filename (here, "share", "libregnum", "hrtf", NULL));
-			g_free (here);
-			here = up;
-		}
-	}
-#ifdef LRG_DATADIR
-	g_ptr_array_add (folders, g_build_filename (LRG_DATADIR, "libregnum", "hrtf", NULL));
-#endif
-	for (i = 0; system != NULL && system[i] != NULL; i++)
-		g_ptr_array_add (folders, g_build_filename (system[i], "libregnum", "hrtf", NULL));
-	return folders;
+	return _lrg_data_folders ("LRG_HRTF_PATH", "hrtf");
 }
 
 LrgHrtf *

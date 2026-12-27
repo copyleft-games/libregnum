@@ -578,6 +578,12 @@ lrg_blackboard_schema_add_key (schema, "target", G_TYPE_OBJECT, NULL);
 lrg_blackboard_schema_apply_defaults (schema, bb, FALSE);
 #+end_src
 
+** Saving (0.43)
+:PROPERTIES:
+:CUSTOM_ID: saving
+:END:
+=LrgBlackboard= is an =LrgSimStateful=: integers, floats, booleans and strings are saved in the order of their names. Objects and pointers belong to whoever is there: they are not saved, and stay as they are when a state is loaded.
+
 ** Related Types
 :PROPERTIES:
 :CUSTOM_ID: related-types

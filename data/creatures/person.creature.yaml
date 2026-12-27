@@ -1,0 +1,45 @@
+# A grown person in ordinary clothes, who eats three times a day and sleeps at night.
+type: creature
+name: person
+mass: 70
+height: 1.6
+length: 1.7
+normal: 37
+coat: 6
+coat-conductivity: 0.04
+burns: 1.2
+shivers: 5
+pants: 12
+walk: 1.4
+trot: 3
+run: 6.5
+endurance: 60
+sight: 500
+field: 200
+night-sight: 0.15
+hearing: 0
+nose: 0.01
+loud: 40
+scent: 0.5
+hungry-after: 5
+starves-after: 1000
+meal: 0.5
+thirsty-after: 5
+dies-of-thirst-after: 72
+drink: 0.02
+sleep: 8
+bedtime: 3
+shy: 0.5
+company: 0.3
+spacing: 1.5
+group: 4
+adult-after: 18
+lives: 80
+young: 0.05
+birth: 0.5
+ration: 2
+remembers: 365
+talks: 3
+food: [food, meat]
+fears: {wolf: 0.9, fire: 0.7, shot: 1}
+call: shout

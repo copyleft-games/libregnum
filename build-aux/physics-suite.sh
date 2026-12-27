@@ -205,6 +205,12 @@ test-shock /shock/chance
 test-appliance /appliance/filament-light
 test-appliance /appliance/heat
 test-drive-train /drive-train/data-sheet
+test-outdoors /outdoors/wind
+test-outdoors /outdoors/clouds
+test-scent /scent/plume
+test-warm-body /warm-body/rest
+test-warm-body /warm-body/critical
+test-warm-body /warm-body/colder
 test-bond /bond/vapour
 test-bond /bond/drying
 test-bond /bond/torricelli

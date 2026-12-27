@@ -1,0 +1,39 @@
+# A beef cow.  It is not afraid of people and grazes for hours.
+type: creature
+name: cow
+mass: 600
+height: 1.5
+length: 2.4
+coat: 8
+burns: 1.7
+walk: 1
+trot: 3
+run: 9
+endurance: 60
+sight: 250
+field: 330
+night-sight: 0.4
+hearing: 0
+nose: 0.0003
+loud: 45
+scent: 6
+hungry-after: 4
+starves-after: 1000
+meal: 1.5
+thirsty-after: 10
+dies-of-thirst-after: 120
+drink: 0.08
+sleep: 4
+bedtime: 1
+shy: 0.2
+company: 0.8
+spacing: 5
+group: 30
+adult-after: 2
+lives: 18
+young: 0.9
+birth: 0.27
+ration: 50
+remembers: 60
+food: [grass, hay]
+fears: {wolf: 0.9, dog: 0.3, fire: 0.9, shot: 0.6}

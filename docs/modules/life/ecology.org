@@ -1,0 +1,181 @@
+* Animals of a whole land
+:PROPERTIES:
+:CUSTOM_ID: life-ecology
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Life]]* > Animals of a whole land
+#+end_quote
+
+A valley has four hundred deer, but nobody needs four hundred of them thinking on the far side of a mountain. Far away =LrgEcology= only counts: so many deer, so much grass, so many wolves, and once a day some are born, some are eaten, some starve and some move on. When a player comes near, the counted become creatures with a body, a hunger and a herd, and when the player goes they are counted again. None is made from nothing and none is lost: who shoots the valley empty finds it empty. Since 0.43.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: ecology-quick
+:END:
+In a level, a =region3d= on an entity in the middle of each part of the land:
+
+#+begin_src yaml :load level
+type: level
+name: valley
+nodes:
+  - name: Life
+    components:
+      - {type: life3d, props: {day-length: 1200, eyes: Player}}
+  - name: Player
+  - name: Meadow
+    components:
+      - {type: region3d, props: {radius: 1500, animals: "deer: 60; wolf: 1", named: "Bambi: deer"}}
+  - name: Pond
+    transform: {location: [120, 0, 80]}
+    components:
+      - {type: place3d, props: {kind: water, radius: 15, seats: 20}}
+  - name: Wood
+    transform: {location: [3000, 0, 0]}
+    components:
+      - {type: region3d, props: {radius: 1500, most: 90000, grows: 2500, animals: "deer: 80; wolf: 3"}}
+#+end_src
+
+To be seen the animals need bodies. =bodies: "deer; wolf"= in the =life3d= takes [[file:bodies.org][those that come with the engine]]; your own are named with a file: =bodies: "deer=prefabs/deer.rprefab; wolf=prefabs/wolf.rprefab"= in the =life3d=.
+
+From code, without a level:
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	static const gdouble  middle[3] = { 0.0, 0.0, 0.0 };
+	static const gdouble  player[3] = { 300.0, 0.0, 0.0 };
+	g_autoptr(LrgLife)    life = lrg_life_new (NULL);
+	g_autoptr(LrgEcology) land = lrg_ecology_new (life);
+	g_autoptr(LrgSpecies) deer = lrg_species_new_named ("deer", NULL);
+	LrgEcologyRegion      meadow;
+
+	g_assert_true (lrg_life_add_species (life, deer, NULL));
+	lrg_ecology_region_init (&meadow, "Meadow", middle, 1000.0);
+	g_assert_true (lrg_ecology_add_region (land, &meadow, NULL));
+	g_assert_true (lrg_ecology_set_animals (land, "Meadow", "deer", 40, NULL));
+
+	/* nobody is there: forty deer, and not one creature */
+	lrg_life_step (life, 1.0 / 60.0);
+	lrg_ecology_step (land);
+	g_assert_cmpuint (lrg_life_count (life, NULL), ==, 0);
+
+	/* somebody comes */
+	lrg_life_set_eyes (life, player, 3);
+	lrg_life_step (life, 1.0 / 60.0);
+	lrg_ecology_step (land);
+	g_assert_cmpuint (lrg_life_count (life, NULL), ==, 40);
+	g_assert_cmpuint (lrg_ecology_count (land, "Meadow", "deer"), ==, 40);
+	return 0;
+}
+#+end_src
+
+** region3d
+:PROPERTIES:
+:CUSTOM_ID: ecology-region3d
+:END:
+| Property | Unit | Default | |
+|----------+------+---------+-|
+| =radius= | m | 1000 | how large it is, around its entity |
+| =food= | | grass | what grows there; who eats it is in the =diet= of a species |
+| =amount= | kg | -1 | how much there is at the start; below 0 for as much as there can be |
+| =most= | kg | 0 | how much there can be; 0 for 30 t a square kilometre |
+| =grows= | kg/day | -1 | how much grows in a day; below 0 for 700 kg a square kilometre |
+| =animals= | | | what lives there at the start: "deer: 40; wolf: 4" |
+| =named= | | | those that are somebody, besides the others: "Bambi: deer; Akela: wolf" |
+
+In the ecology it has the name of its entity; a second "Wood" is called "Wood#2". A property that is changed while the level runs begins the region anew, with the animals that it says. When its entity goes, all that lives there goes with it.
+
+What =life3d= has for it:
+
+| Property | Unit | Default | |
+|----------+------+---------+-|
+| =bodies= | | | a prefab for each species: "deer=deer.rprefab; wolf=wolf.rprefab" |
+| =eyes= | | | names of the entities that players are, a semicolon between two; empty for the camera |
+| =animals-near= | m | 600 | nearer than that to its edge a region has creatures |
+| =animals-far= | m | 800 | farther than that it is counted again; more than =animals-near= |
+| =animals-most= | | 200 | how many animals of regions are there at once |
+| =hunted-share= | | 0.5 | how much of their food hunters take from counted animals; the rest is small game |
+
+An animal that appears is an instance of its prefab, set on the ground, with a =creature3d= that is added if the prefab has none. Its entity is called "deer-17" by its number, or by its own name. A species without a prefab gets an entity with nothing to see. When it is counted again its entity leaves the level: keep no pointer to it, but its number or its name.
+
+** A day
+:PROPERTIES:
+:CUSTOM_ID: ecology-day
+:END:
+At the end of each day of the clock, for all regions, near or far:
+
+1. /Growth./ =grows= is added, up to =most=.
+2. /Food./ Grazers find a share =g / (g + 0.1)= of what they need, where =g= is how full the region is. Hunters find =1 - h + h n^2 / (n^2 + 16)=, where =h= is =hunted-share= and =n= the prey on a square kilometre in the region. What was found is eaten: grass by the kilogram, prey by the whole animal.
+3. /Hunger./ Below 0.6 of what they need the hours without food add up, above they go down again. From half of =starves-after= the weak die, at all of it everybody.
+4. /Age./ One in =lives= years.
+5. /Young./ In the 60 days around =birth=, for half of the grown ones =young= in a year, less the worse they are fed and none below half. Two are needed.
+6. /Room./ Animals of a kind want =room=, km^2 for each. The fuller the land around them, the fewer young, down to none.
+7. /Moving on./ Up to 2 % in a day go to a region within 1 km where there is more food for each, or others of their kind.
+
+A third of a death is a death on one day of three, drawn by lot from =seed= and the day, so there are only whole animals and the same ones in each run. Those with a name die last and are never "one of them": =lrg_ecology_name_animal()= gives a name, =lrg_ecology_find_region_of()= says where somebody is now.
+
+** Near a player
+:PROPERTIES:
+:CUSTOM_ID: ecology-near
+:END:
+- Creatures appear 150 m or more from every player where the region has such a spot, herd by herd.
+- They live by [[file:needs.org][their needs]] and eat the same grass as the counted. They are not counted as hungry or hunted on top of that: near a player wolves have to catch their deer. Old age takes them there too: now and then one lies dead in the morning.
+- Hunger goes along both ways: a starving herd is starving when it appears, and a creature that has eaten is counted as fed.
+- One that walks into another region belongs there. Whoever dies lies there for ten days, or until nobody is near.
+- A creature that is sent away is not gone but asleep in the =LrgLife=: it comes back with its wounds, memories and opinions (=lrg_life_send_away()=, =lrg_life_call_back()=). Those that were never near have none. One that the game itself sent off or took out of the life is not brought back by its region: sent off it stays counted there, taken out it is one less, and its body goes from the level.
+- They need [[file:creature.org][water]]. Counted animals do not drink; creatures without a =place3d= of kind =water= in reach die of thirst after some days.
+
+** C API by task
+:PROPERTIES:
+:CUSTOM_ID: ecology-api
+:END:
+| To | Call |
+|----+------|
+| have the one of a level | =lrg_life_component_get_ecology()= |
+| add or take away a region | =lrg_ecology_region_init()=, =lrg_ecology_add_region()=, =lrg_ecology_remove_region()= |
+| say or ask how many there are | =lrg_ecology_set_animals()=, =lrg_ecology_count()= |
+| know how they fare | =lrg_ecology_get_fed()=; =lrg_ecology_read_region()= for the grass |
+| have somebody in it | =lrg_ecology_name_animal()=, =lrg_ecology_find_region_of()= |
+| say how near is near | =lrg_ecology_set_reach()=, =lrg_ecology_set_most_near()= |
+| go on | =lrg_ecology_step()=, after =lrg_life_step()=; =life3d= does it |
+
+Signals of =LrgEcology=: =appeared= and =vanished= with the number of a creature; =changed= with the region, the species, by how many and why: =born=, =age=, =hunger=, =hunted=, =moved=, =killed= (near a player) or =taken= (by the game). It is what a rumour, a hunter's quest or a newspaper can be made from.
+
+** Saving and matches
+:PROPERTIES:
+:CUSTOM_ID: ecology-saving
+:END:
+=life3d= saves it with everything else, and gives those that are near their bodies again after a load. With an =LrgEcology= of your own, register the =LrgLife= before it: its state names creatures of the life. In a match name the players in =eyes=; the camera of each peer is another one. Loading needs the same regions (=LRG_LIFE_ERROR_STATE= otherwise).
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: ecology-cost
+:END:
+Nothing to speak of: a day of nine regions with two species takes about 2.5 microseconds, of a hundred about 80, and all steps between two midnights next to nothing. What costs is who is near, as any [[file:index.org][creature]] does; =animals-most= bounds it.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: ecology-limits
+:END:
+- *All numbers of a day are guesses* that keep a valley alive, not a model for a forester. With the species of the library a full land holds about 20 deer and 0.1 wolves on a square kilometre. On nine regions of 2 km, 113 km^2 in all, five runs of a century ended with 1,862 to 1,960 deer and 9 to 11 wolves (=tests/test-ecology.c= runs them again).
+- *Small lands lose their wolves.* Below some 100 km^2 there is room for so few that chance ends them within decades. Give their species a smaller =room=, or bring in new ones with =lrg_ecology_set_animals()=.
+- Counted animals do not drink, freeze, catch a disease or have a sex, and there are no years with little grass.
+- Hunters near a player catch what they catch: with somebody always near a small wood its deer live longer or shorter than counted ones.
+- Regions are circles. Where two overlap, a creature belongs to the one that it is in already.
+- Only what grows in the region is food for the counted; =place3d= with food in it is for creatures.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: ecology-trouble
+:END:
+- /Nobody appears/: =eyes= names nobody, or the level has no camera; the region is farther than =animals-near=; =animals-most= are there already. =lrg_ecology_is_near()= tells.
+- /They are there but not to be seen/: =bodies= has no prefab for that species.
+- /They stand in the air or under the ground/: the ground has no body to stand on within 2 km above or below the entity of the region.
+- /The herd dies near the player/: it has no water.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: ecology-see
+:END:
+- [[file:creature.org][Creatures in levels]], [[file:herds.org][Herds and packs]], [[file:needs.org][Needs and choice]]

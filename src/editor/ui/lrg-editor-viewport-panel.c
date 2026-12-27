@@ -102,6 +102,7 @@
 #include "lrg-editor-destruction-panel.h"
 #include "../lrg-editor-destruction.h"
 #include "lrg-editor-air-panel.h"
+#include "lrg-editor-life-panel.h"
 #include "lrg-editor-power-panel.h"
 #include "lrg-editor-nav-panel.h"
 #include <math.h>
@@ -871,6 +872,10 @@ overlay_paint (LrgCustomWidget *widget,
 	/* What parts of the electricity get, and the cable that is being laid */
 	if (lrg_editor_power_panel_find (app) != NULL)
 		(void) lrg_editor_power_panel_paint (lrg_editor_power_panel_find (app), list, theme, &view, ox, oy, scale);
+
+	/* What creatures do, notice and own */
+	if (lrg_editor_life_panel_find (app) != NULL)
+		(void) lrg_editor_life_panel_paint (lrg_editor_life_panel_find (app), list, theme, &view, ox, oy, scale);
 
 	/* Skeletons and IK targets of the selected animated nodes */
 	paint_anim_overlay (self, list, theme, &view, ox, oy, scale);

@@ -1,0 +1,80 @@
+#+title: A day in a village
+#+description: examples/village-day.c: five people who keep their hours, doors, lamps, and a power cut at dusk that one of them mends
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-27T21:00:00-05:00
+#+updated: 2026-12-27T21:00:00-05:00
+#+version: 0.43
+
+* A day in a village
+:PROPERTIES:
+:CUSTOM_ID: village-day
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > A day in a village
+#+end_quote
+
+=examples/village-day.c= opens =examples/data/life/village.rlevel=: a street with a bakery, a workshop and homes, five people and a dog. An hour is a minute. They get up, go to work through doors that they open, switch on the light where they work, go home, and sleep. At dusk somebody forgets the kiln, the main breaker of the village opens, and all is dark until one of them goes and closes it.
+
+[[file:images/village-day.png]]
+
+| Hour | What happens | Why |
+|------+--------------+-----|
+| 7:45 | it begins; the baker has been up for hours | =baker= has bread in the oven from 3:30 |
+| 8:00 | three go to work, by the door | =worker= in their routine, =work= at the workshop |
+| about 18:00 | the lamps of the street go on | an eye behind the workshop, a =sensor3d= for light, sees the sky get dark |
+| 19:45 | the kiln stays on | the only thing the program does by itself |
+| 19:51 | the main breaker opens, and it is dark | the kiln takes 13 kW and the main has 20 A |
+| soon after | somebody who is awake and has nothing to do goes to the box | the program asks for one and sends that one with =lrg_life_send()= |
+| about 20:02 | there is light again | whoever got there switches the kiln off and closes the breaker |
+| 23:00 | four are in bed, the fifth is at the gate | =night-guard= |
+| 3:30 | the bakery is lit | =turns-on= of the oven's =place3d= |
+
+[[file:images/village-day-dark.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: village-day-build
+:END:
+#+begin_src sh
+make examples
+examples/build/release/examples/village-day
+examples/build/release/examples/village-day --hour 19.5
+examples/build/release/examples/village-day --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--hour HOUR= | what time it is at the start, 7.75 by default |
+| =--level FILE= | another level in which the things have the same names |
+| =--turn DEGREES=, =--distance M=, =--x M= | where the camera stands, and where along the street it looks |
+| =--screenshot FILE=, =--frames N= | a PNG after N frames; =--hour 19.7 --frames 900= is in the dark |
+| =--self-test= | lives through a day and a night without a window and checks it (in =tests/test-examples-smoke.sh=) |
+
+Keys: T is an hour later, E goes to the evening, K switches the kiln, F makes the time go faster, Space stops it, the arrows and the wheel move the camera, Backspace starts again.
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: village-day-how
+:END:
+- *People* are a =person3d= for the looks, a =creature3d= with a =routine=, and a =nav-agent=. The five prefabs are in =examples/data/life/people/=.
+- *Places* are =place3d=: beds with an =owner=, benches, the oven, the stall, the gate. Their =turns-on= names the switch of the lamp there, so light is on where somebody works and off when the last one has gone.
+- *Doors* are =door3d= with a body. The navmesh goes through the doorways, and since the agents give each other the [[file:../modules/pathfinding/nav-agent.org::#concepts-right-of-way][right of way]], three get through one door.
+- *Electricity* is =village.rcircuit=: a main of 20 A, and behind it a breaker for the kiln, one for the lamps and one for the houses. Why the main opens before the breaker of the kiln is in [[file:../modules/electric/protection.org][Protection]].
+- =find_helper()= picks who goes: awake, off duty, and nearest. In a game a [[file:../modules/life/trees.org][behaviour tree]] does it, which sees =lamp-out= among what its creature [[file:../modules/life/senses.org::#senses-level][noticed]].
+
+** Things to try
+:PROPERTIES:
+:CUSTOM_ID: village-day-try
+:END:
+- Press K at noon: the breaker opens by day, and nobody minds before the evening.
+- Change the hours in =data/routines/worker.routine.yaml= to a late shift.
+- Put =locked: true= at the door of the workshop. They come, find it shut, and have the day off.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: village-day-see
+:END:
+- [[file:../guides/npc-day.org][A baker's day]], how to build such a person step by step
+- [[file:../modules/life/routines.org][Routines, places and doors]]
+- [[file:power-house.org][A house with its own electricity]], [[file:wild-valley.org][A herd, two wolves and the wind]]

@@ -1,0 +1,114 @@
+#+title: Files of Life
+#+description: The text files that Life reads: where each is looked for, what a mistake in it does, how to write one from code, and what the saved states hold
+#+authors: Zach Podbielniak
+#+categories: libregnum life formats
+#+created: 2026-12-27T23:30:00-05:00
+#+updated: 2026-12-27T23:30:00-05:00
+#+version: 0.43
+
+* Files of Life
+#+begin_quote
+*[[file:../../index.org][Home]]* > [[file:../index.org][Modules]] > [[file:index.org][Life]] > Files
+#+end_quote
+
+Animals and people are made of plain YAML files, which can be written by hand, kept in git and shipped in a mod. Each has its keys on the page of what it is for; here is what they have in common. Since 0.43.
+
+** Which there are
+:PROPERTIES:
+:CUSTOM_ID: life-files-list
+:END:
+| File | What it says | Named in | Keys |
+|------+--------------+----------+------|
+| =.creature.yaml= | a species: size, senses, needs, food, fears | =species=, =species-path= | [[file:creature.org::#creature-species][species]] |
+| =.routine.yaml= | what somebody does at which hour | =routine=, =routine-path= | [[file:routines.org::#routines-file][routines]] |
+| =.rbt= | a behaviour tree with the leaves of Life | =tree-path= of =ai= | [[file:trees.org][trees]] |
+| =.rig.yaml=, =.person.yaml= | bones, and the body on them | =person-path= of =person3d= | [[file:bodies.org][bodies]] |
+| =.rprefab= | the animal as a whole, for a =region3d= | =bodies= of =life3d= | [[file:bodies.org][bodies]] |
+
+A minimal one of the first two:
+
+#+begin_src yaml
+# goat.creature.yaml: what is not here is as for a roe deer
+type: creature
+name: goat
+mass: 45
+food: [grass]
+fears: {wolf: 1}
+#+end_src
+
+#+begin_src yaml
+# clerk.routine.yaml
+type: routine
+name: clerk
+plans:
+- hours:
+  - {at: "09:00", do: work}
+  - {at: "17:00", do: free}
+  - {at: "22:30", do: sleep}
+#+end_src
+
+** Where they are looked for
+:PROPERTIES:
+:CUSTOM_ID: life-files-where
+:END:
+- A *path* (=species-path=, =routine-path=, =species= of =life3d=): beside the level first, then in the project.
+- A *name* (=species: deer=): what the level has already; then the folders of =LRG_CREATURE_PATH= or =LRG_ROUTINE_PATH=, colons between them; then =creatures= or =routines= in =libregnum= of the user's data, beside the program, in =data= beside the program, and where the library is installed.
+- So a file of the same name in a folder of =LRG_CREATURE_PATH= replaces the one that comes with the library, for a mod as for a test.
+
+** Mistakes
+:PROPERTIES:
+:CUSTOM_ID: life-files-mistakes
+:END:
+A file is taken whole or not at all.
+
+| Error | When |
+|-------+------|
+| =LRG_SPECIES_ERROR_FILE=, =LRG_ROUTINE_ERROR_FILE= | it is not there, is no YAML, or has another =type= |
+| =LRG_SPECIES_ERROR_NAME= | a key that a species does not have: mostly a slip of the pen |
+| =LRG_SPECIES_ERROR_VALUE=, =LRG_ROUTINE_ERROR_VALUE= | a number out of its range, an hour that is none, two things at one time |
+
+In a level the reason is logged and the entity stays without a life. The Check page of the [[file:../../editor/life.org][Life panel]] shows the same words, with the node.
+
+Dates and times want quotes: ="07:00"= is a time, and 07:00 is whatever the YAML reader makes of it.
+
+** Writing them
+:PROPERTIES:
+:CUSTOM_ID: life-files-write
+:END:
+=lrg_species_to_data()= and =lrg_routine_to_data()= give the text of a file with all of its keys, and it reads back as the same.
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgSpecies) goat = lrg_species_new ("goat");
+	g_autoptr(LrgSpecies) again = NULL;
+	g_autofree gchar     *text = NULL;
+
+	g_assert_true (lrg_species_set_number (goat, "mass", 45.0, &error));
+	/* it says what is wrong with a number */
+	g_assert_false (lrg_species_set_number (goat, "mass", -1.0, &error));
+	g_assert_error (error, LRG_SPECIES_ERROR, LRG_SPECIES_ERROR_VALUE);
+	g_clear_error (&error);
+
+	text = lrg_species_to_data (goat);
+	again = lrg_species_new_from_data (text, &error);
+	g_assert_no_error (error);
+	g_assert_cmpfloat (lrg_species_get_number (again, "mass"), ==, 45.0);
+	return 0;
+}
+#+end_src
+
+** Saved states
+:PROPERTIES:
+:CUSTOM_ID: life-files-states
+:END:
+They are not files of their own but part of a saved game or of the state of a match, and binary: numbers of who is where and knows what, no names of files. A species or a routine is not in them, so a save goes with the files it was made with. After a change of a number in a species an old save still loads. After one was added, taken away or put elsewhere in the order it is refused (=LRG_LIFE_ERROR_STATE=) and nothing is changed. More in [[file:index.org::#life-saving][Saving and matches]].
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: life-files-see
+:END:
+- [[file:../../guides/living-world.org][A living world]], [[file:../../guides/npc-day.org][A baker's day]]: such files in use
+- [[file:../../guides/writing-a-data-format.org][Writing a data format]]: for formats of your own

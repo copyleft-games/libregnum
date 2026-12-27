@@ -220,6 +220,12 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :END:
 =LrgBuoyancy= lets bodies float, sink and slam by their real shape ([[file:liquid/bodies.org][bodies.org]]). =LrgLiquidFlow= floods buildings through whatever is open ([[file:liquid/flow.org][flow.org]]). =LrgLiquidParticles= splashes, pours and fills glasses in three dimensions, drawn by =LrgLiquidRenderer= ([[file:liquid/particles.org][particles.org]]). =LrgLiquidSound= and =LrgLiquidBubbles= make it heard ([[file:liquid/sound.org][sound.org]]).
 
+*** [[file:life/index.org][Life Module]] - Animals and people with needs, senses and fears
+:PROPERTIES:
+:CUSTOM_ID: life-module
+:END:
+=LrgLife= lets creatures get hungry, smell, listen, flee and hunt ([[file:life/needs.org][needs.org]], [[file:life/senses.org][senses.org]]); they keep together as [[file:life/herds.org][herds]], or keep hours ([[file:life/routines.org][routines.org]]), remember and gossip ([[file:life/memory.org][memory.org]]), and fill a land as numbers that become creatures near a player ([[file:life/ecology.org][ecology.org]]); =gait3d= walks a deer, a wolf and a dog on four legs ([[file:life/bodies.org][bodies.org]]); =life3d= and =creature3d= bring them into levels ([[file:life/creature.org][creature.org]]), with one clock and one weather for all ([[file:life/outdoors.org][outdoors.org]]).
+
 *** [[file:electric/index.org][Electric Module]] - Circuits, fuses, batteries, lamps
 :PROPERTIES:
 :CUSTOM_ID: electric-module

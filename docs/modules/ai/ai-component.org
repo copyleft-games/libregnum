@@ -117,6 +117,16 @@ components:
     tick-interval: 0.1
 #+end_src
 
+** Saving (0.43)
+:PROPERTIES:
+:CUSTOM_ID: saving
+:END:
+=LrgAiComponent= is an =LrgSimStateful=: one state holds the blackboard, the machine and the tree. Loaded, all of it goes on as if it had never stopped, also in a component that has not begun yet. =life3d= saves the =ai= components of its creatures by itself; any other is registered with the =LrgSimulation= by the game.
+
+- Loading does not do again what a machine does when it enters or leaves a state, and emits no signals.
+- What script functions and C actions keep for themselves is not in it: keep it on the blackboard.
+- Set =use-fixed-update= in matches: the frame update is not the same for all peers.
+
 ** Performance
 :PROPERTIES:
 :CUSTOM_ID: performance

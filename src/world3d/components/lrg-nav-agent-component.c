@@ -35,11 +35,11 @@ struct _LrgNavAgentComponent
 	LrgNavAgent  *agent;          /* owned */
 	LrgNavCrowd  *crowd;          /* owned ref while in a world */
 	gulong        stepped_id;
+	gulong        restored_id;
 
 	gfloat        base_offset;
 	gboolean      update_rotation;
 	gfloat        angular_speed;  /* degrees per second */
-	gfloat        yaw;            /* radians, about +Y, 0 faces +Z */
 
 	gboolean      has_pending;
 	gfloat        pending[3];
@@ -51,6 +51,17 @@ struct _LrgNavAgentComponent
 
 G_DEFINE_FINAL_TYPE (LrgNavAgentComponent, lrg_nav_agent_component, LRG_TYPE_COMPONENT)
 
+/* Where to go once there is a mesh, or NULL; the agent saves it. */
+static void
+set_pending (LrgNavAgentComponent *self,
+             const gfloat         *destination)
+{
+	self->has_pending = destination != NULL;
+	if (destination != NULL)
+		memcpy (self->pending, destination, sizeof (self->pending));
+	_lrg_nav_agent_set_wish (self->agent, destination);
+}
+
 enum
 {
 	PROP_0,
@@ -60,6 +71,7 @@ enum
 	PROP_HEIGHT,
 	PROP_AVOIDANCE_PRIORITY,
 	PROP_AVOIDANCE_ENABLED,
+	PROP_RIGHT_OF_WAY,
 	PROP_STOPPING_DISTANCE,
 	PROP_BASE_OFFSET,
 	PROP_UPDATE_ROTATION,
@@ -94,6 +106,7 @@ agent_property (guint prop_id)
 	case PROP_HEIGHT:             return "height";
 	case PROP_AVOIDANCE_PRIORITY: return "avoidance-priority";
 	case PROP_AVOIDANCE_ENABLED:  return "avoidance-enabled";
+	case PROP_RIGHT_OF_WAY:       return "right-of-way";
 	case PROP_STOPPING_DISTANCE:  return "stopping-distance";
 	default:                      return NULL;
 	}
@@ -140,7 +153,7 @@ read_yaw (LrgNavAgentComponent *self,
 	/* the rotated +Z axis */
 	fx = 2.0f * (q[0] * q[2] + q[3] * q[1]);
 	fz = 1.0f - 2.0f * (q[0] * q[0] + q[1] * q[1]);
-	self->yaw = atan2f (fx, fz);
+	_lrg_nav_agent_set_facing (self->agent, atan2f (fx, fz));
 }
 
 static void resolve_target (LrgNavAgentComponent *self);
@@ -165,7 +178,7 @@ lrg_nav_agent_component_fixed_update (LrgComponent *component,
 		resolve_target (self);
 	else if (self->has_pending && lrg_nav_agent_get_mesh (self->agent) != NULL)
 	{
-		self->has_pending = FALSE;
+		set_pending (self, NULL);
 		if (!lrg_nav_agent_set_destination (self->agent, self->pending))
 			return;
 	}
@@ -194,6 +207,49 @@ lrg_nav_agent_component_fixed_update (LrgComponent *component,
 	}
 }
 
+static void
+turn_to (LrgEntity3D *entity,
+         gfloat       yaw)
+{
+	static const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	gfloat              q[4];
+
+	lrg_math3d_quat_from_axis_angle (up, yaw, q);
+	lrg_entity3d_set_rotation (entity, q);
+}
+
+static void
+put_entity (LrgNavAgentComponent *self,
+            LrgEntity3D          *entity)
+{
+	gfloat pos[3];
+
+	lrg_nav_agent_get_position (self->agent, pos);
+	pos[1] += self->base_offset;
+	lrg_entity3d_set_world_position (entity, pos);
+	lrg_entity3d_get_world_position (entity, self->written);
+	self->has_written = TRUE;
+}
+
+/* agent -> entity: a saved state was loaded.  A dynamic body has its place from the state
+ * of the physics. */
+static void
+on_crowd_restored (LrgNavCrowd *crowd,
+                   gpointer     user_data)
+{
+	LrgNavAgentComponent *self = LRG_NAV_AGENT_COMPONENT (user_data);
+	LrgEntity3D          *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+
+	(void) crowd;
+	/* where it goes is in the state, also when it could not set out yet */
+	self->has_pending = _lrg_nav_agent_get_wish (self->agent, self->pending);
+	if (entity == NULL || dynamic_body (self) != NULL)
+		return;
+	put_entity (self, entity);
+	if (self->update_rotation)
+		turn_to (entity, _lrg_nav_agent_get_facing (self->agent));
+}
+
 /* agent -> entity: after every crowd step */
 static void
 on_crowd_stepped (LrgNavCrowd *crowd,
@@ -203,7 +259,6 @@ on_crowd_stepped (LrgNavCrowd *crowd,
 	LrgNavAgentComponent  *self = LRG_NAV_AGENT_COMPONENT (user_data);
 	LrgEntity3D           *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	LrgRigidBodyComponent *body;
-	gfloat                 pos[3];
 	gfloat                 vel[3];
 
 	(void) crowd;
@@ -223,22 +278,15 @@ on_crowd_stepped (LrgNavCrowd *crowd,
 		lrg_rigid_body_component_set_linear_velocity (body, bv);
 	}
 	else
-	{
-		lrg_nav_agent_get_position (self->agent, pos);
-		pos[1] += self->base_offset;
-		lrg_entity3d_set_world_position (entity, pos);
-		lrg_entity3d_get_world_position (entity, self->written);
-		self->has_written = TRUE;
-	}
+		put_entity (self, entity);
 
 	/* face the velocity, turning at most angular-speed */
 	if (self->update_rotation && vel[0] * vel[0] + vel[2] * vel[2] > 0.01f)
 	{
-		static const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
-		gfloat              target = atan2f (vel[0], vel[2]);
-		gfloat              diff = target - self->yaw;
-		gfloat              max_turn = self->angular_speed * (gfloat) G_PI / 180.0f * delta;
-		gfloat              q[4];
+		const gfloat yaw = _lrg_nav_agent_get_facing (self->agent);
+		gfloat       target = atan2f (vel[0], vel[2]);
+		gfloat       diff = target - yaw;
+		gfloat       max_turn = self->angular_speed * (gfloat) G_PI / 180.0f * delta;
 
 		while (diff > (gfloat) G_PI)
 			diff -= 2.0f * (gfloat) G_PI;
@@ -246,9 +294,8 @@ on_crowd_stepped (LrgNavCrowd *crowd,
 			diff += 2.0f * (gfloat) G_PI;
 		if (self->angular_speed > 0.0f)
 			diff = CLAMP (diff, -max_turn, max_turn);
-		self->yaw += diff;
-		lrg_math3d_quat_from_axis_angle (up, self->yaw, q);
-		lrg_entity3d_set_rotation (entity, q);
+		_lrg_nav_agent_set_facing (self->agent, yaw + diff);
+		turn_to (entity, yaw + diff);
 	}
 }
 
@@ -269,6 +316,7 @@ lrg_nav_agent_component_world_entered (LrgComponent *component,
 	self->crowd = g_object_ref (lrg_world3d_get_nav_crowd (world));
 	lrg_nav_crowd_add_agent (self->crowd, self->agent);
 	self->stepped_id = g_signal_connect (self->crowd, "stepped", G_CALLBACK (on_crowd_stepped), self);
+	self->restored_id = g_signal_connect (self->crowd, "restored", G_CALLBACK (on_crowd_restored), self);
 	if (entity != NULL)
 	{
 		entity_feet (self, entity, feet);
@@ -280,7 +328,7 @@ lrg_nav_agent_component_world_entered (LrgComponent *component,
 		resolve_target (self);
 	else if (self->has_pending && lrg_nav_agent_get_mesh (self->agent) != NULL)
 	{
-		self->has_pending = FALSE;
+		set_pending (self, NULL);
 		lrg_nav_agent_set_destination (self->agent, self->pending);
 	}
 }
@@ -295,6 +343,7 @@ lrg_nav_agent_component_world_exited (LrgComponent *component,
 	if (self->crowd == NULL)
 		return;
 	g_clear_signal_handler (&self->stepped_id, self->crowd);
+	g_clear_signal_handler (&self->restored_id, self->crowd);
 	lrg_nav_crowd_remove_agent (self->crowd, self->agent);
 	g_clear_object (&self->crowd);
 	lrg_nav_agent_set_mesh (self->agent, NULL);
@@ -328,6 +377,7 @@ lrg_nav_agent_component_dispose (GObject *object)
 	if (self->crowd != NULL)
 	{
 		g_clear_signal_handler (&self->stepped_id, self->crowd);
+		g_clear_signal_handler (&self->restored_id, self->crowd);
 		lrg_nav_crowd_remove_agent (self->crowd, self->agent);
 		g_clear_object (&self->crowd);
 	}
@@ -546,6 +596,17 @@ lrg_nav_agent_component_class_init (LrgNavAgentComponentClass *klass)
 		                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
 
 	/**
+	 * LrgNavAgentComponent:right-of-way:
+	 *
+	 * Whether it takes turns at doors (#LrgNavAgent:right-of-way).
+	 *
+	 * Since: 0.43
+	 */
+	properties[PROP_RIGHT_OF_WAY] =
+		g_param_spec_boolean ("right-of-way", NULL, "Take turns at doors", FALSE,
+		                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
+	/**
 	 * LrgNavAgentComponent:stopping-distance:
 	 *
 	 * How close counts as arrived (#LrgNavAgent:stopping-distance).
@@ -688,11 +749,10 @@ lrg_nav_agent_component_set_destination (LrgNavAgentComponent *self,
 	if (self->crowd == NULL || lrg_nav_agent_get_mesh (self->agent) == NULL)
 	{
 		/* planned when the entity is in a world with a mesh */
-		memcpy (self->pending, destination, sizeof (self->pending));
-		self->has_pending = TRUE;
+		set_pending (self, destination);
 		return TRUE;
 	}
-	self->has_pending = FALSE;
+	set_pending (self, NULL);
 	return lrg_nav_agent_set_destination (self->agent, destination);
 }
 
@@ -749,7 +809,7 @@ lrg_nav_agent_component_stop (LrgNavAgentComponent *self)
 {
 	g_return_if_fail (LRG_IS_NAV_AGENT_COMPONENT (self));
 
-	self->has_pending = FALSE;
+	set_pending (self, NULL);
 	lrg_nav_agent_stop (self->agent);
 }
 

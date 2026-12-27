@@ -49,6 +49,12 @@ static const ComponentPage component_pages[] =
 	{ "winch3d", "modules/machine/drive-train.org" },
 	{ "motor3d", "modules/machine/motors.org" },
 	{ "generator3d", "modules/machine/motors.org" },
+	{ "life3d", "modules/life/creature.org" },
+	{ "creature3d", "modules/life/creature.org" },
+	{ "place3d", "modules/life/routines.org" },
+	{ "region3d", "modules/life/ecology.org" },
+	{ "gait3d", "modules/life/bodies.org" },
+	{ "door3d", "modules/life/routines.org" },
 	{ "air-sound3d", "modules/air/sound.org" }
 };
 
@@ -62,13 +68,15 @@ typedef struct
 
 static const MethodPage method_pages[] =
 {
-	{ "editor/lrg-editor-server-air.c", "air", "editor/ipc-protocol.org" }
+	{ "editor/lrg-editor-server-air.c", "air", "editor/ipc-protocol.org" },
+	{ "editor/lrg-editor-server-life.c", "life", "editor/ipc-protocol.org" },
+	{ "editor/ui/lrg-editor-life-panel.c", "life", "editor/ipc-protocol.org" }
 };
 
 /* Pages whose links and levels are checked; folders count for all in them */
 static const gchar *const checked_pages[] =
 {
-	"modules/audio/binaural.org", "modules/audio/hrtf-profiles.org", "guides/headphones-and-vr.org", "examples/binaural-demo.org", "examples/hrtf-fitting.org", "modules/bond", "modules/electric", "modules/machine", "guides/wiring-a-building.org", "guides/power-recipes.org", "examples/power-house.org", "examples/workshop-machines.org", "editor/power.org", "modules/net", "modules/replay", "guides/multiplayer.org", "epics/living-world.org"
+	"modules/audio/binaural.org", "modules/audio/hrtf-profiles.org", "guides/headphones-and-vr.org", "examples/binaural-demo.org", "examples/hrtf-fitting.org", "modules/bond", "modules/electric", "modules/machine", "modules/life", "guides/wiring-a-building.org", "guides/power-recipes.org", "examples/power-house.org", "examples/workshop-machines.org", "editor/power.org", "editor/life.org", "modules/net", "modules/replay", "guides/multiplayer.org", "epics/living-world.org"
 };
 
 static gchar *

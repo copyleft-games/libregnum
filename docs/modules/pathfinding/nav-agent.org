@@ -73,6 +73,28 @@ Inside a crowd every agent with =avoidance-enabled= solves the optimal reciproca
 
 All agents solve from the state before the step (the order does not matter), then integrate. The acceleration limit can still let two agents touch, so an overlap pass pushes overlapping pairs apart (four iterations, shares as above, kept on the mesh): agents never overlap after a step (tested within 1 mm).
 
+*** Doors: the right of way
+:PROPERTIES:
+:CUSTOM_ID: concepts-right-of-way
+:END:
+Avoidance that is shared evenly has no answer to a door: each gives way to the other, and those who want through hold each other up, often for good. A single agent can stand still too, when it comes head on to a door post and the strip that is kept free along the walls lies across its way. With =right-of-way= (since 0.43, off by default) agents take turns:
+
+- Of two that both have it and are about to round the same corner (or the two posts of one door), the one nearer to it walks as if it were alone, and the other does all of the avoiding.
+- One that the walls alone would stop relies on the mesh to keep it in.
+- A corner is only done with when the next one can be seen from there.
+
+How many of 200 seeded runs were not through a door after 60 s. It is 1.08 m wide, of which the bake leaves 0.24 m to walk on, for agents of 0.3 m radius at 1.4 m/s:
+
+| agents | one way, without | one way, with | both ways, without | both ways, with |
+|--------+------------------+---------------+--------------------+-----------------|
+|      1 |                6 |             0 |                  6 |               0 |
+|      2 |               37 |             0 |                 46 |               0 |
+|      4 |              116 |             0 |                126 |               7 |
+|      6 |              150 |             0 |                168 |              17 |
+|      8 |              156 |             0 |                190 |               1 |
+
+So a door that many use both ways at once should be wider than one person. Agents of a =creature3d= have it switched on by themselves.
+
 *** The crowd step
 :PROPERTIES:
 :CUSTOM_ID: concepts-step
@@ -98,7 +120,7 @@ Agents queue their signals during a step, so handlers may add, remove and redire
 3. on =LrgNavCrowd::stepped= the component writes back: the entity's world position becomes the agent's feet plus =base-offset= and, with =update-rotation=, it turns about +Y (+Z forward) towards the velocity at =angular-speed= degrees per second; with a dynamic body it sets the body's horizontal velocity instead (gravity and collisions stay physical);
 4. physics runs; a kinematic body on the entity follows the entity, so the agent pushes dynamic bodies.
 
-The component's =speed=, =acceleration=, =radius=, =height=, =avoidance-priority=, =avoidance-enabled= and =stopping-distance= properties are the agent's; set them in a level's component params like any other component property.
+The component's =speed=, =acceleration=, =radius=, =height=, =avoidance-priority=, =avoidance-enabled=, =right-of-way= and =stopping-distance= properties are the agent's; set them in a level's component params like any other component property.
 
 ** API reference
 :PROPERTIES:
@@ -130,6 +152,7 @@ The component's =speed=, =acceleration=, =radius=, =height=, =avoidance-priority
 | =lrg_nav_agent_get_max_acceleration()= / =lrg_nav_agent_set_max_acceleration()= | =max-acceleration= |
 | =lrg_nav_agent_get_avoidance_priority()= / =lrg_nav_agent_set_avoidance_priority()= | =avoidance-priority= (clamped to 0 .. 1) |
 | =lrg_nav_agent_get_avoidance_enabled()= / =lrg_nav_agent_set_avoidance_enabled()= | =avoidance-enabled= |
+| =lrg_nav_agent_get_right_of_way()= / =lrg_nav_agent_set_right_of_way()= | =right-of-way=: whether it takes turns at doors (since 0.43) |
 | =lrg_nav_agent_update (agent, dt)= | step an agent that is in no crowd (no avoidance) |
 | =lrg_nav_agent_get_crowd()= | its crowd |
 
@@ -326,6 +349,28 @@ Measured on an i7-1280P pinned with =taskset -c 0=, while parallel builds kept t
 
 The step is O(n) in agents for the neighbour grid and O(n x k) for ORCA (k = =max-neighbours= plus the walls in range); dense jams cost more (=linearProgram3=). Path planning is per agent and only on demand. Lower =max-neighbours=, =neighbour-distance= and =obstacle-time-horizon= for very large crowds; give far-away agents =avoidance-enabled= =FALSE=.
 
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: saving
+:END:
+Since 0.43 =LrgNavCrowd= is an =LrgSimStateful=: its state holds every agent's place, settings, path, link and destination. Loaded into a crowd with as many agents, added in the same order, on the same mesh, it goes on as if it had never stopped.
+
+- The mesh and the filter functions are not in the state. An agent that had not yet planned on the mesh as it is plans again.
+- After loading the crowd emits =restored=. =LrgNavAgentComponent= then puts its entity where the agent is, looking where it looked; one with a dynamic body gets its place from the state of the physics.
+- A state that is cut short, damaged or of another number of agents fails with =G_IO_ERROR_INVALID_DATA= and changes nothing.
+
+#+begin_src c
+static gboolean
+go_back (LrgNavCrowd  *crowd,
+         GBytes       *state,
+         GError      **error)
+{
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (state);
+
+	return lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (crowd), buffer, error);
+}
+#+end_src
+
 ** Pitfalls
 :PROPERTIES:
 :CUSTOM_ID: pitfalls
@@ -365,7 +410,7 @@ components:
 :PROPERTIES:
 :CUSTOM_ID: tests
 :END:
-=tests/test-nav-agent.c=: following a path around a wall and arriving (never off the mesh, one =arrived=), failures (another region, no mesh, then planning once a mesh arrives), crossing a ladder link (=link-entered= / =link-exited=, arriving on the upper floor), ORCA (two agents head-on never overlap and side-step; priority 1 against 0 does not yield; six agents through a corridor with a pillar stay on the mesh and never overlap), a crowd of 100 walking head-on through each other all arriving, bit-identical determinism of two crowds, step timing, crowd membership and debug draw, and the component in a world (a destination set before the mesh, arriving, base offset, facing, teleports, accessors, leaving the crowd).
+=tests/test-nav-agent.c=: following a path around a wall and arriving (never off the mesh, one =arrived=), failures (another region, no mesh, then planning once a mesh arrives), crossing a ladder link (=link-entered= / =link-exited=, arriving on the upper floor), ORCA (two agents head-on never overlap and side-step; priority 1 against 0 does not yield; six agents through a corridor with a pillar stay on the mesh and never overlap), a crowd of 100 walking head-on through each other all arriving, bit-identical determinism of two crowds, step timing, crowd membership and debug draw, and the component in a world (a destination set before the mesh, arriving, base offset, facing, teleports, accessors, leaving the crowd), a door that six want through (=right-of-way=), and saved states (loaded at every step and gone on from, every cut and 2000 altered bits, the entity of a component).
 
 ** See also
 :PROPERTIES:

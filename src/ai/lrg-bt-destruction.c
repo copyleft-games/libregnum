@@ -765,6 +765,19 @@ lrg_bt_breach_set_property (GObject      *object,
 	}
 }
 
+/* A plan holds on to the world as it was: whoever loads in the middle of a breach plans it
+ * again from where it stands, with the walls as they are then. */
+static gboolean
+lrg_bt_breach_load_state (LrgBTNode      *node,
+                          LrgBlackboard  *blackboard,
+                          LrgStateBuffer *buffer)
+{
+	(void) blackboard;
+	(void) buffer;
+	breach_stop (LRG_BT_BREACH (node));
+	return TRUE;
+}
+
 static void
 lrg_bt_breach_class_init (LrgBTBreachClass *klass)
 {
@@ -778,6 +791,7 @@ lrg_bt_breach_class_init (LrgBTBreachClass *klass)
 	node_class->tick = lrg_bt_breach_tick;
 	node_class->reset = lrg_bt_breach_reset;
 	node_class->abort = lrg_bt_breach_abort;
+	node_class->load_state = lrg_bt_breach_load_state;
 
 	/**
 	 * LrgBTBreach:max-hits-factor:

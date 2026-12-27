@@ -15,7 +15,7 @@
 #include "../air/lrg-air-flow-private.h"
 #include "../core/lrg-detmath-private.h"
 #include "../destruction/lrg-fire-component.h"
-#include "../lighting/lrg-environment.h"
+#include "../lighting/lrg-environment-private.h"
 #include "../liquid/lrg-liquid-component.h"
 #include "../liquid/lrg-liquid-field.h"
 #include "../ocean/lrg-ocean-component.h"
@@ -132,13 +132,8 @@ measure_light (LrgWorld3D       *world,
 	{
 		gfloat sky[3] = { 0.0f, 0.0f, 0.0f };
 
+		_lrg_environment_refresh_light (env);
 		lrg_environment_sample_diffuse (env, up, sky);
-		if (sky[0] + sky[1] + sky[2] <= 0.0f && !lrg_environment_is_baked (env))
-		{
-			/* before the first picture: a rough look at the sky will do */
-			lrg_environment_compute_sh (env, 8, NULL);
-			lrg_environment_sample_diffuse (env, up, sky);
-		}
 		sum += MAX (luma (sky), 0.0);
 	}
 	return sum;

@@ -264,6 +264,10 @@ Docs: `docs/guides/headphones-and-vr.org` (step by step), `docs/modules/audio/{b
 
 ### Electricity and machines (0.42.0)
 Docs: `docs/guides/wiring-a-building.org` (step by step), `docs/guides/power-recipes.org` (13 pieces to paste), `docs/modules/electric/`, `docs/modules/machine/`; demos `examples/power-house.c`, `examples/workshop-machines.c`. Rules and traps: `electric.md`.
+
+### Life (0.43, `src/life/`)
+
+`life3d` (one a level) + `creature3d` (species), `place3d`, `region3d`, `door3d`, `gait3d`. Core: `LrgLife` on `LrgOutdoors` and `LrgWorldClock`, `LrgEcology` for counted animals, `LrgRoutine` for days, `LrgScentField`. Docs: `docs/modules/life/index.org`; from code: `docs/modules/life/scripting.org`. Rules and traps: `life.md`.
 - **Read and switch.** `lrg_electric_part_component_read (part, &reading)`, `_set_closed()`, `_renew()`; the whole installation is `lrg_electric_component_get_wiring (lrg_electric_component_find (world))`, where parts of a box are `lrg_wiring_find (wiring, "Box/light")`. Signals: `opened` (part or box, with the name), `spark`, `harmed`.
 - **Your own thing needs current.** Implement `LrgPowered` on the component; `appliance3d` on the same entity tells it in each fixed step.
 - **Cut.** `lrg_wire_component_cut (wire, point)`; axes, bullets, blasts and beams do it without code while `breaks` is TRUE.

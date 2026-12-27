@@ -504,6 +504,9 @@ add_normals (GrlImage *onto,
 	}
 }
 
+/* Where the colours of a shape are kept when a picture has them. */
+#define PAINT_LAYER "paint"
+
 /* The colour, relief and roughness of the texture for the uvs of @mesh.
  * The colours of the shape are in the vertices, and are painted over. */
 static gboolean
@@ -529,7 +532,14 @@ bake_texture (Part         *part,
 		if (part->images[i] == NULL)
 			return FALSE;
 	}
-	/* the picture has them now */
+	/* the picture has them now; what grows there asks for them */
+	if (lrg_mesh_data_has_attribute (mesh, LRG_MESH_ATTRIBUTE_COLOR))
+	{
+		gsize         n = 0;
+		const gfloat *colors = lrg_mesh_data_get_colors (mesh, &n);
+
+		(void) lrg_mesh_data_set_layer (mesh, PAINT_LAYER, 4, colors, n);
+	}
 	lrg_mesh_data_remove_attribute (mesh, LRG_MESH_ATTRIBUTE_COLOR);
 	return TRUE;
 }
@@ -587,7 +597,7 @@ make_level (const LrgMeshData  *mesh,
 }
 
 /* another number whenever a part comes out differently */
-#define PART_VERSION (2)
+#define PART_VERSION (3)
 
 static const gchar *const image_lists[3][2] = {
 	{ "color size", "color" }, { "normal size", "normal" }, { "orm size", "orm" }
@@ -877,6 +887,9 @@ build_groom_part (Making  *self,
 {
 	Part                   *part = (Part *) g_ptr_array_index (self->parts, index);
 	g_autoptr(LrgGroomCoat) coat = NULL;
+	g_autoptr(LrgMeshData)  painted = NULL;
+	const gfloat           *paint_of;
+	gsize                   n_paint = 0;
 	Part                   *skin = NULL;
 	guint                   i, k, l, n;
 
@@ -895,7 +908,15 @@ build_groom_part (Making  *self,
 		             part->name, part->on);
 		return FALSE;
 	}
-	coat = _lrg_groom_grow_file (part->groom, skin->shape[0], error);
+	paint_of = lrg_mesh_data_get_layer (skin->shape[0], PAINT_LAYER, NULL, &n_paint);
+	if (paint_of != NULL)
+	{
+		/* a coat takes the colours of the shape, which are in a picture now */
+		painted = lrg_mesh_data_copy (skin->shape[0]);
+		lrg_mesh_data_fill_color (painted, 1.0f, 1.0f, 1.0f, 1.0f);
+		memcpy (lrg_mesh_data_edit_colors (painted), paint_of, n_paint * sizeof (gfloat));
+	}
+	coat = _lrg_groom_grow_file (part->groom, painted != NULL ? painted : skin->shape[0], error);
 	if (coat == NULL)
 		return FALSE;
 	if (part->tint_skin && !tint_skin (skin, coat, error))

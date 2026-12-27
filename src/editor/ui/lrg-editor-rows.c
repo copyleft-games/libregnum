@@ -25,6 +25,8 @@ typedef struct
 	gchar        *empty;
 	gboolean      wraps;
 	guint         before;        /* rows when it was begun */
+	EditorRowClicked clicked;
+	gpointer         clicked_data;
 } Rows;
 
 static void
@@ -239,6 +241,9 @@ rows_event (LrgCustomWidget  *widget,
 		node = *ROW (self, i)->guid != '\0' && self->app != NULL ? lrg_editor_find_node (self->app->editor, ROW (self, i)->guid) : NULL;
 		if (node != NULL)
 			lrg_editor_select (self->app->editor, node, FALSE);
+		/* the last, for it may make the rows anew */
+		if (self->clicked != NULL)
+			self->clicked (ROW (self, i)->id, self->clicked_data);
 		return TRUE;
 	}
 	return FALSE;
@@ -316,6 +321,17 @@ editor_rows_add (LrgWidget   *widget,
 	return ROW (self, self->rows->len - 1u);
 }
 
+void
+editor_rows_set_clicked (LrgWidget        *widget,
+                         EditorRowClicked  clicked,
+                         gpointer          user_data)
+{
+	Rows *self = rows_of (widget);
+
+	self->clicked = clicked;
+	self->clicked_data = user_data;
+}
+
 guint
 editor_rows_count (LrgWidget *widget)
 {
@@ -387,4 +403,70 @@ editor_note_set (LrgWidget   *widget,
 		return;
 	g_object_set_data_full (G_OBJECT (widget), KEY, g_strdup (text), g_free);
 	lrg_widget_queue_layout (widget);
+}
+
+/* ==========================================================================
+ * Readings over a picture
+ * ========================================================================== */
+
+/* Blue, green, yellow, red. */
+GrlColor
+editor_ramp (gdouble t)
+{
+	static const guint8 stops[4][3] = { { 70, 130, 255 }, { 70, 210, 130 }, { 250, 200, 60 }, { 245, 65, 55 } };
+	const gdouble       at = CLAMP (t, 0.0, 1.0) * 3.0;
+	const guint         i = MIN ((guint) at, 2u);
+	const gdouble       f = at - (gdouble) i;
+	GrlColor            c;
+
+	c.r = (guint8) (stops[i][0] + f * (stops[i + 1u][0] - stops[i][0]));
+	c.g = (guint8) (stops[i][1] + f * (stops[i + 1u][1] - stops[i][1]));
+	c.b = (guint8) (stops[i][2] + f * (stops[i + 1u][2] - stops[i][2]));
+	c.a = 255;
+	return c;
+}
+
+/* @taken: the places of those before, 4 numbers each; one that would cover them is left
+ * out.  Returns whether it was painted. */
+gboolean
+editor_paint_reading (LrgPaintList   *list,
+                      LrgTheme       *theme,
+                      const gchar    *text,
+                      const GrlColor *color,
+                      gfloat          x,
+                      gfloat          y,
+                      GArray         *taken)
+{
+	GrlFont     *font = lrg_theme_get_ui_font (theme);
+	const gfloat fs = lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE_SMALL);
+	GrlColor     back = { 0, 0, 0, 190 };
+	GrlColor     ink = *color;
+	gfloat       w = 0.0f;
+	gfloat       h = 0.0f;
+	gfloat       place[4];
+	guint        i;
+
+	lrg_paint_measure_text (font, text, fs, 0.0f, &w, &h);
+	x = roundf (x - 0.5f * w);
+	y = roundf (y - fs - 12.0f);
+	place[0] = x - 5.0f;
+	place[1] = y - 2.0f;
+	place[2] = w + 10.0f;
+	place[3] = fs + 6.0f;
+	for (i = 0; taken != NULL && i < taken->len; i += 4)
+	{
+		const gfloat *other = &g_array_index (taken, gfloat, i);
+
+		if (place[0] < other[0] + other[2] && other[0] < place[0] + place[2] && place[1] < other[1] + other[3] && other[1] < place[1] + place[3])
+			return FALSE;
+	}
+	if (taken != NULL)
+		g_array_append_vals (taken, place, 4);
+	/* pure blue is hard to read on black */
+	ink.r = (guint8) ((ink.r + 255) / 2);
+	ink.g = (guint8) ((ink.g + 255) / 2);
+	ink.b = (guint8) ((ink.b + 255) / 2);
+	lrg_paint_list_rect (list, place[0], place[1], place[2], place[3], 4.0f, &back);
+	lrg_paint_list_text (list, font, text, x, y, fs, 0.0f, &ink);
+	return TRUE;
 }

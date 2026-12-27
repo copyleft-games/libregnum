@@ -1,0 +1,37 @@
+# valley.landscape.yaml - examples/wild-valley.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A valley with a brook, open where the herd grazes, and woods around it.
+type: landscape
+name: valley
+seed: 21
+cells: 768
+cell-size: 2.5
+hills: 42
+hill-size: 420
+rim: 70
+calm: 70
+calm-border: 260
+clearing: 26
+field-size: 0
+woods: 0.34
+wood-size: 190
+grass: 0.3
+wetness: 0.2
+grounds:
+  - {kind: grass, texture: ../photoreal-game/turf.texture.yaml, size: 2.6}
+  - {kind: hay, texture: ../photoreal-game/hay.texture.yaml, size: 3.0}
+  - {kind: earth, texture: ../photoreal-game/earth.texture.yaml, size: 2.8}
+  - {kind: gravel, texture: ../photoreal-game/gravel.texture.yaml, size: 3.2}
+  - {kind: rock, texture: ../photoreal-game/rock.texture.yaml, size: 6.0}
+  - {kind: asphalt, texture: ../photoreal-game/asphalt.texture.yaml, size: 2.2}
+lines:
+  - {kind: stream, width: 2.4, depth: 0.7, points: "-420 -700, -250 -420, -120 -210, -46 -90, -26 -30, -30 24, -52 90, -70 190, -40 380, 60 640"}
+plants:
+  - {name: oak, tree: ../photoreal-game/oak.tree.yaml, place: woods, share: 4, spacing: 8.5, scale-min: 0.75, scale-max: 1.3, points: "-34 -48, 44 -62, 62 -40"}
+  - {name: birch, tree: ../photoreal-game/birch.tree.yaml, place: woods, share: 3, spacing: 7.5, scale-min: 0.7, scale-max: 1.15, points: "-36 -26, -41 -20, 38 -70"}
+  - {name: spruce, tree: ../photoreal-game/spruce.tree.yaml, place: woods, share: 3, spacing: 7.5, scale-min: 0.7, scale-max: 1.3, points: "70 -58, 76 -52, 73 -66"}
+  - {name: hawthorn, tree: ../photoreal-game/hawthorn.tree.yaml, place: fields, share: 3, spacing: 70, scale-min: 0.6, scale-max: 1.2, points: "-33 -8, 30 -44"}
+  - {name: rock, mesh: ../photoreal-game/rock.mesh.yaml, material: ../photoreal-game/rock.texture.yaml, material-size: 3.0, place: fields, share: 6, spacing: 45, scale-min: 0.25, scale-max: 1.1, points: "-22 -14, -23.4 -12.6, -34 6"}

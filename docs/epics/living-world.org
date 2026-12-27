@@ -59,7 +59,7 @@ Each is released for itself, as a minor version, in this order.
 | 0 Preparation | released with 0.41.0 | arm64 is compiled, not run |
 | 1 Ears | released as 0.41.0 | the pinna by listening: only a person can tell |
 | 2 Power | released as 0.42.0 | arm64 is compiled, not run; a whole level of 500 parts costs 0.6 ms a step at rest and 1.1 ms while it switches, where 0.05 and 0.3 were planned (the circuit alone keeps to that) |
-| 3 Life | in work (=feat/life=) | |
+| 3 Life | released as 0.43.0 | arm64 is compiled, not run; the numbers of the stride are unconfirmed; bodies that balance wait for =epic/soft= |
 | 4 Net | planned | |
 
 * Not in this epic

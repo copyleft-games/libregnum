@@ -1,0 +1,15 @@
+# deer.rprefab
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A deer that lives and is seen: bodies: "deer" in a life3d, or placed by hand.
+type: prefab
+name: deer
+nodes:
+  - name: Deer
+    guid: 1f0c0000-0000-4000-8000-000000000001
+    components:
+      - {type: creature3d, props: {species: deer, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: deer, wait: false, body-mass: 60}}

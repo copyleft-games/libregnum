@@ -1,0 +1,13 @@
+# village.rcircuit - examples/village-day.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The box at the workshop.  All of the village hangs on one breaker, which is why it is dark
+# everywhere when somebody forgets the kiln.
+type: circuit
+parts:
+  main:   { kind: breaker, from: feed, amps: 20 }
+  houses: { kind: breaker, from: main, amps: 10 }
+  street: { kind: breaker, from: main, amps: 10 }
+  kiln:   { kind: breaker, from: main, amps: 63 }

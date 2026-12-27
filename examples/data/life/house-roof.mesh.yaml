@@ -1,0 +1,10 @@
+# house-roof.mesh.yaml - examples/village-day.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+shape: house-roof.shape.yaml
+cell-size: 0.05
+sharp: true
+simplify: 0.004
+uv-size: 1.9

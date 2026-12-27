@@ -693,6 +693,31 @@ runs the tests that have some.  Do not edit between the two marks.
 | Current of a motor that is held | = maxon data sheet RE 40, 148867 | 80.2 | 80.27 | +0.068 | 0.1 | A |
 | Torque of a motor that is held | maxon data sheet RE 40, 148867 | 2.42 | 2.424 | +0.0041 | 0.01 | N m |
 
+** Life
+:PROPERTIES:
+:CUSTOM_ID: checks-life
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| wind 2 m over a field, of 10 m/s at 10 m | = the logarithmic wind profile, 3 cm rough (European Wind Atlas, class 1) | 7.23 | 7.229 | -0.00053 | 0.05 | m/s |
+| wind behind a dense windbreak, at 2.5 times its height | Heisler and DeWalle 1988: 30 to 40 % is left | 35 | 35 | +0 | 5 | % |
+| sunlight through a covered sky | = Kasten and Czeplak 1980 | 25 | 25 | +0 | 0.1 | % |
+| scent 100 m downwind and 0 m aside | Gaussian plume, widths of Briggs in Gifford 1976 | 1787 | 1565 | -2.2e+02 | 3.6e+02 | 1e-6/m3 |
+| scent 100 m downwind and 8 m aside | Gaussian plume, widths of Briggs in Gifford 1976 | 1078 | 984.3 | -94 | 2.2e+02 | 1e-6/m3 |
+| scent 300 m downwind and 0 m aside | Gaussian plume, widths of Briggs in Gifford 1976 | 225.1 | 206.7 | -18 | 45 | 1e-6/m3 |
+| scent 300 m downwind and 25 m aside | Gaussian plume, widths of Briggs in Gifford 1976 | 128.7 | 119.7 | -9.1 | 26 | 1e-6/m3 |
+| scent 800 m downwind and 0 m aside | Gaussian plume, widths of Briggs in Gifford 1976 | 39.93 | 35.03 | -4.9 | 8 | 1e-6/m3 |
+| what a man of 70 kg burns asleep | Kleiber 1961: 70 kcal/kg^0.75 a day | 82 | 82.04 | +0.04 | 2 | W |
+| the skin of a man of 70 kg | Du Bois 1916, 1.75 m tall | 1.85 | 1.698 | -0.15 | 0.2 | m2 |
+| critical cold of a cow in its summer coat, 4 mm | cattle by coat (Ames; Penn State Extension, Cold stress and beef cattle) | 15 | 14.03 | -0.97 | 3 | degC |
+| critical cold of a cow in its autumn coat, 8 mm | cattle by coat (Ames; Penn State Extension, Cold stress and beef cattle) | 7.222 | 7.45 | +0.23 | 3 | degC |
+| critical cold of a cow in its winter coat, 12 mm | cattle by coat (Ames; Penn State Extension, Cold stress and beef cattle) | 0 | 0.8719 | +0.87 | 3 | degC |
+| critical cold of a cow in a heavy winter coat, 16 mm | cattle by coat (Ames; Penn State Extension, Cold stress and beef cattle) | -7.778 | -5.706 | +2.1 | 3 | degC |
+| critical cold of a naked man | Scholander 1950, Heat regulation in some arctic and tropical mammals and birds | 27 | 28.06 | +1.1 | 3 | degC |
+| a degree Fahrenheit colder, dry coat | 1 % more feed dry, 2 % wet (Penn State Extension, Cold stress and beef cattle) | 1 | 1.068 | +0.068 | 0.4 | % |
+| a degree Fahrenheit colder, wet coat | 1 % more feed dry, 2 % wet (Penn State Extension, Cold stress and beef cattle) | 2 | 1.952 | -0.048 | 0.8 | % |
+
 ** Bond
 :PROPERTIES:
 :CUSTOM_ID: checks-bond

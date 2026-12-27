@@ -1,0 +1,20 @@
+# hide.texture.yaml
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The skin under a coat: the colour of the shape, with the grain of short hair.
+version: 1
+name: hide
+seed: 4
+height_scale: 0.0015
+nodes:
+  - {id: here, type: position}
+  - {id: tone, type: vertex_color}
+  - {id: blotch, type: fbm, params: {octaves: 4, seed: 3}, inputs: {position: here.position, scale: 18}}
+  - {id: fine, type: fbm, params: {octaves: 3, seed: 7}, inputs: {position: here.position, scale: 420}}
+  - {id: shade, type: remap, inputs: {in: blotch.out, in_min: 0.3, in_max: 0.7, out_min: 0.94, out_max: 1.05}}
+  - {id: grain, type: remap, inputs: {in: fine.out, in_min: 0.25, in_max: 0.75, out_min: 0.80, out_max: 1.12}}
+  - {id: a, type: mul, inputs: {a: tone.rgb, b: shade.out}}
+  - {id: colour, type: mul, inputs: {a: a.out, b: grain.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: 0.82, height: fine.out}}

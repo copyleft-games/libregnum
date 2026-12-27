@@ -1,0 +1,35 @@
+# house-roof.shape.yaml - examples/village-day.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Their roofs: courses of tiles that lie on each other.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 5.340, 0.130], rotation: [0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 5.109, 0.405], rotation: [0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 4.877, 0.681], rotation: [0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 4.645, 0.956], rotation: [0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 4.413, 1.231], rotation: [0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 4.181, 1.507], rotation: [0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 3.949, 1.782], rotation: [0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 3.717, 2.057], rotation: [0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 3.485, 2.333], rotation: [0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 3.253, 2.608], rotation: [0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 3.021, 2.883], rotation: [0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 2.789, 3.159], rotation: [0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 5.340, -0.130], rotation: [-0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 5.109, -0.405], rotation: [-0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 4.877, -0.681], rotation: [-0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 4.645, -0.956], rotation: [-0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 4.413, -1.231], rotation: [-0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 4.181, -1.507], rotation: [-0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 3.949, -1.782], rotation: [-0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 3.717, -2.057], rotation: [-0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 3.485, -2.333], rotation: [-0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 3.253, -2.608], rotation: [-0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 3.021, -2.883], rotation: [-0.640, 0, 0]}
+    - {type: box, size: [8.7, 0.045, 0.44], location: [0, 2.789, -3.159], rotation: [-0.640, 0, 0]}
+    - {type: capsule, from: [-4.33, 5.46, 0], to: [4.33, 5.46, 0], radius: 0.1}

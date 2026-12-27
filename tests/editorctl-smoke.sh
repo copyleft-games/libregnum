@@ -960,6 +960,25 @@ check 'power cable' "$(ctl power cable 16 15)" 'area: 1.5'
 check 'power presets' "$(ctl power presets wire3d -o json)" 'wire3d'
 check 'power show' "$(ctl power show check overlay=volts)" 'overlay: volts'
 
+# What lives.
+check 'life items' "$(ctl life items -o json)" '"life-deer"'
+check 'life create' "$(ctl life create life-deer 'location=[4,0,4]')" 'name: Deer'
+check 'life create brings life3d' "$(ctl get nodes -o name)" 'node/Life'
+check 'life info finds what is missing' "$(ctl life info -o json)" '"no-water"'
+ctl life create life-water 'location=[12,0,4]' >/dev/null
+ctl life create life-grass 'location=[4,0,16]' >/dev/null
+check 'life info' "$(ctl life info 9 -o json)" '"species" : "deer"'
+check 'life info finds nothing more' "$(ctl life info 9 -o json | tr -d ' \n')" '"findings":[]'
+check 'life read' "$(ctl life read Deer -o json)" '"memories"'
+check 'life time' "$(ctl life time 6.5 day_length=600)" 'hour: 6.5'
+check 'life presets' "$(ctl life presets place3d -o json)" 'Meadow'
+check 'life show' "$(ctl life show creatures overlay=wants creature=Deer)" 'overlay: wants'
+# a meadow makes the level so wide that air.info takes seconds below
+for node in Meadow Grass Pond Deer Life
+do
+	ctl delete node "${node}" >/dev/null 2>&1 || true
+done
+
 # Logs and events.
 check 'logs' "$(ctl logs --tail 50)" 'editor'
 ( "${ctl}" events changed >"${work}/events.out" 2>&1 & echo $! >"${work}/events.pid" )
@@ -987,6 +1006,7 @@ else
 	check 'mcp initialize' "${out}" '"name":"libregnum-editor"'
 	check 'mcp tools/list' "${out}" '"name":"create_node"'
 	check 'mcp power tools' "${out}" '"name":"power_connect"'
+	check 'mcp life tools' "${out}" '"name":"life_read"'
 	check 'mcp tilemap tools' "${out}" '"name":"paint_tiles"'
 	check 'mcp 0.8.1 tools' "${out}" '"name":"set_asset_meta"'
 	check 'mcp code tools' "${out}" '"name":"code_open"'

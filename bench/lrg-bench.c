@@ -3634,6 +3634,124 @@ power_teardown (gpointer state)
 	g_free (st);
 }
 
+/* --------------------------------------------------------------------------
+ * life: creatures without a picture (0.43), one step of 1/60 s a frame
+ *   life-near      200 deer, wolves and people within 100 m of a player
+ *   life-mid       2000 deer 100 to 400 m from one
+ *   life-regions   100 regions of 60 deer and 3 wolves each, all far away
+ * -------------------------------------------------------------------------- */
+
+typedef struct
+{
+	LrgLife    *life;
+	LrgEcology *ecology;
+} LifeBenchState;
+
+/* @n creatures in a ring around a player, with grass and water for all of them */
+static LifeBenchState *
+life_bench_make (guint   n,
+                 gdouble inner,
+                 gdouble outer,
+                 gboolean mixed)
+{
+	static const gchar      *kinds[] = { "deer", "wolf", "person" };
+	const gdouble            player[3] = { 0.0, 0.0, 0.0 };
+	g_autoptr(GRand)         rand = g_rand_new_with_seed (43);
+	g_autoptr(LrgWorldClock) clock = lrg_world_clock_new ();
+	g_autoptr(LrgOutdoors)   outdoors = lrg_outdoors_new (clock);
+	LifeBenchState          *st = g_new0 (LifeBenchState, 1);
+	guint                    i;
+
+	lrg_outdoors_set_wind (outdoors, 2.0, 1.0);
+	st->life = lrg_life_new (outdoors);
+	for (i = 0; i < G_N_ELEMENTS (kinds); i++)
+	{
+		g_autoptr(GError)     error = NULL;
+		g_autoptr(LrgSpecies) species = lrg_species_new_named (kinds[i], &error);
+
+		if (species == NULL || !lrg_life_add_species (st->life, species, &error))
+			g_error ("life: %s (set LRG_CREATURE_PATH)", error->message);
+	}
+	for (i = 0; i < 40; i++)
+	{
+		const gdouble a = 2.0 * G_PI * i / 40.0;
+		const gdouble at[3] = { 0.5 * (inner + outer) * cos (a), 0.0, 0.5 * (inner + outer) * sin (a) };
+		LrgLifePlace  place;
+
+		lrg_life_place_init (&place, i % 2 == 0 ? "grass" : "water", at);
+		place.radius = 15.0;
+		place.seats = 0;
+		(void) lrg_life_add_place (st->life, &place, NULL);
+	}
+	for (i = 0; i < n; i++)
+	{
+		const gdouble a = g_rand_double_range (rand, 0.0, 2.0 * G_PI);
+		const gdouble r = sqrt (g_rand_double_range (rand, inner * inner, outer * outer));
+		const gdouble at[3] = { r * cos (a), 0.0, r * sin (a) };
+
+		(void) lrg_life_add (st->life, !mixed || i % 20 > 2 ? "deer" : i % 20 == 0 ? "wolf" : "person", NULL, at, NULL);
+	}
+	lrg_life_set_eyes (st->life, player, G_N_ELEMENTS (player));
+	for (i = 0; i < 300; i++)
+		lrg_life_step (st->life, 1.0 / 60.0);
+	return st;
+}
+
+static gpointer
+life_near_setup (void)
+{
+	return life_bench_make (200, 0.0, 100.0, TRUE);
+}
+
+static gpointer
+life_mid_setup (void)
+{
+	return life_bench_make (2000, 100.0, 400.0, FALSE);
+}
+
+static gpointer
+life_regions_setup (void)
+{
+	LifeBenchState *st = life_bench_make (0, 0.0, 100.0, FALSE);
+	guint           i;
+
+	st->ecology = lrg_ecology_new (st->life);
+	for (i = 0; i < 100; i++)
+	{
+		const gdouble     at[3] = { 20000.0 + 2500.0 * (i % 10), 0.0, 2500.0 * (gdouble) (i / 10) };
+		g_autofree gchar *name = g_strdup_printf ("Land %u", i);
+		LrgEcologyRegion  region;
+
+		lrg_ecology_region_init (&region, name, at, 1200.0);
+		if (lrg_ecology_add_region (st->ecology, &region, NULL) == 0 || !lrg_ecology_set_animals (st->ecology, name, "deer", 60, NULL) ||
+		    !lrg_ecology_set_animals (st->ecology, name, "wolf", 3, NULL))
+			g_error ("life: a region was refused");
+	}
+	return st;
+}
+
+static void
+life_frame (gpointer state,
+            guint    frame_index)
+{
+	LifeBenchState *st = state;
+
+	(void) frame_index;
+	lrg_life_step (st->life, 1.0 / 60.0);
+	if (st->ecology != NULL)
+		lrg_ecology_step (st->ecology);
+}
+
+static void
+life_teardown (gpointer state)
+{
+	LifeBenchState *st = state;
+
+	g_clear_object (&st->ecology);
+	g_object_unref (st->life);
+	g_free (st);
+}
+
 /* ==========================================================================
  * Driver
  * ========================================================================== */
@@ -4155,6 +4273,12 @@ static const BenchScenario scenarios[] = {
 	  power_setup, power_idle_frame, power_teardown },
 	{ "power-switch", "power-idle with a lamp switched each frame",
 	  power_setup, power_switch_frame, power_teardown },
+	{ "life-near", "200 creatures near a player, one step a frame",
+	  life_near_setup, life_frame, life_teardown },
+	{ "life-mid", "2000 deer 100 to 400 m from a player, one step a frame",
+	  life_mid_setup, life_frame, life_teardown },
+	{ "life-regions", "100 regions with 6300 animals, none of them near",
+	  life_regions_setup, life_frame, life_teardown },
 	{ "machines", "a level of 40 motors that drive 80 shafts over 80 belts, one step a frame",
 	  machines_setup, power_idle_frame, power_teardown },
 	{ "music-ogg", "3 ms frames, a streamed Vorbis track (LrgMusicTrack)",

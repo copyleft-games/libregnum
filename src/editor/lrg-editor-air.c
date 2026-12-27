@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "lrg-editor-air-private.h"
+#include "lrg-editor-life-private.h"
 #include "lrg-editor-power-private.h"
 #include "lrg-editor-math.h"
 #include "../air/lrg-air-devices.h"
@@ -959,7 +960,7 @@ editor_air_field (const gchar *type,
 	for (i = 0; i < G_N_ELEMENTS (fields); i++)
 		if (g_strcmp0 (fields[i].type, type) == 0 && g_strcmp0 (fields[i].property, property) == 0)
 			return &fields[i];
-	return editor_power_field (type, property);
+	return editor_life_is_type (type) ? editor_life_field (type, property) : editor_power_field (type, property);
 }
 
 gchar *
@@ -1159,7 +1160,7 @@ editor_air_presets (const gchar *type,
 				first = &presets[i];
 			(*out_n)++;
 		}
-	return first != NULL ? first : editor_power_presets (type, out_n);
+	return first != NULL ? first : editor_life_is_type (type) ? editor_life_presets (type, out_n) : editor_power_presets (type, out_n);
 }
 
 typedef struct

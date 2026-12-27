@@ -56,6 +56,13 @@ G_GNUC_INTERNAL
 const LrgSurroundings * _lrg_climate_get_month (LrgClimate *self,
                                                 gint64      month,
                                                 guint      *out_n);
+/* for simulations: no libm, and so the same on every machine */
+G_GNUC_INTERNAL
+void _lrg_climate_sample_exactly (LrgClimate      *self,
+                                  gdouble          share,
+                                  gdouble          clock,
+                                  gdouble          clouds,
+                                  LrgSurroundings *out);
 /* the same each year */
 G_GNUC_INTERNAL
 gboolean _lrg_climate_is_yearly (LrgClimate *self);

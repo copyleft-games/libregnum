@@ -1668,6 +1668,64 @@ test_too_late (EditorAppFixture *f,
 	same_tests (lrg_editor_bench_panel_get_result (bench, 0), mine);
 }
 
+/* The level of the project before stays open until another is.  Who looks at it then, for
+ * its air, its power or its creatures, does not bring back the materials of that project,
+ * nor those beside the level.  In its own project the latter count after a look. */
+static void
+test_looked_at (EditorAppFixture *f,
+                gconstpointer     data)
+{
+	static const gchar *const requests[] = {
+		"{'id':2,'method':'air.info'}", "{'id':2,'method':'air.materials'}", "{'id':2,'method':'power.info'}", "{'id':2,'method':'life.info'}"
+	};
+	g_autofree gchar *other = g_build_filename (f->dir, "other", NULL);
+	guint             i;
+
+	g_assert_cmpint (g_mkdir_with_parents (other, 0755), ==, 0);
+	put (f, "materials/slab.material.yaml", "type: material\nbased-on: oak\n");
+	put (f, "levels/beside.material.yaml", "type: material\nbased-on: oak\n");
+	for (i = 0; i < G_N_ELEMENTS (requests); i++)
+	{
+		g_autoptr(GError) error = NULL;
+		Answer            answer;
+
+		open_room (f);
+		efx_ipc_ok (f, "{'id':1,'method':'substance.list'}");
+		ask_beside (f, requests[i], &answer);
+		await_answer (f, &answer);
+		g_assert_no_error (answer.error);
+		answer_clear (&answer);
+		g_assert_true (is_there ("slab"));
+		if (strstr (requests[i], "power") == NULL)
+			g_assert_true (is_there ("beside"));
+
+		g_assert_true (lrg_editor_app_open_project (f->app, other, &error));
+		g_assert_no_error (error);
+		g_assert_false (is_there ("slab"));
+		/* what was seen before does not do any more */
+		efx_ipc_ok (f, "{'id':3,'method':'node.create','params':{'name':'Later'}}");
+		ask_beside (f, requests[i], &answer);
+		await_answer (f, &answer);
+		g_assert_no_error (answer.error);
+		answer_clear (&answer);
+		g_test_message ("%s", requests[i]);
+		g_assert_false (is_there ("slab"));
+		g_assert_false (is_there ("beside"));
+
+		/* asked for before the other project was opened, and answered after it */
+		efx_ipc_ok (f, "{'id':4,'method':'level.new','params':{'force':true}}");
+		open_room (f);
+		efx_ipc_ok (f, "{'id':1,'method':'substance.list'}");
+		g_assert_true (is_there ("slab"));
+		ask_beside (f, requests[i], &answer);
+		g_assert_true (lrg_editor_app_open_project (f->app, other, &error));
+		g_assert_no_error (error);
+		await_answer (f, &answer);
+		answer_clear (&answer);
+		g_assert_false (is_there ("slab"));
+	}
+}
+
 /* Another project, the window and the editor go while a test and a search are under way. */
 static void
 test_closed (EditorAppFixture *f,
@@ -2020,6 +2078,7 @@ main (int   argc,
 	ADD ("unwritable", test_unwritable);
 	ADD ("misspelt", test_misspelt);
 	ADD ("places", test_places);
+	ADD ("looked-at", test_looked_at);
 	ADD ("moved-on", test_moved_on);
 	ADD ("outlives", test_outlives);
 	ADD ("readable", test_readable);
