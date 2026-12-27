@@ -23,6 +23,7 @@
 #include <string.h>
 
 #include "lrg-binaural.h"
+#include "lrg-binaural-private.h"
 #include "../air/lrg-air-convolver-private.h"
 
 #define BLOCK      ((guint) LRG_BINAURAL_BLOCK)
@@ -43,6 +44,7 @@ G_STATIC_ASSERT (LRG_BINAURAL_BLOCK == AIR_BLOCK);
 /* A head as the audio thread needs it. */
 typedef struct
 {
+	gint     refs;            /* atomic: several LrgBinaural can have it */
 	LrgHrtf *head;
 	guint    n_taps;
 	guint    n_parts;
@@ -76,6 +78,7 @@ struct _LrgBinaural
 	/* the caller's side */
 	GMutex   lock;
 	LrgHrtf *head;
+	Ears    *latest;              /* its filters */
 
 	/* from there to here: the audio thread never waits */
 	Ears    *waiting;
@@ -248,6 +251,7 @@ ears_new (LrgBinaural *self,
 	gdouble             a[N_FIELD][N_FIELD];
 	AirFft             *fft = _lrg_air_fft_new (FIT);
 
+	ears->refs = 1;
 	ears->head = lrg_hrtf_resampled (head, self->rate);
 	ears->n_taps = lrg_hrtf_get_n_taps (ears->head);
 	length = MIN (ears->n_taps + self->delay + (guint) ceilf (self->most), MOST_PARTS * BLOCK);
@@ -389,10 +393,18 @@ ears_new (LrgBinaural *self,
 	return ears;
 }
 
+static Ears *
+ears_ref (Ears *ears)
+{
+	g_atomic_int_inc (&ears->refs);
+	return ears;
+}
+
+/* Lets go of it; the last one frees it. */
 static void
 ears_free (Ears *ears)
 {
-	if (ears == NULL)
+	if (ears == NULL || !g_atomic_int_dec_and_test (&ears->refs))
 		return;
 	g_object_unref (ears->head);
 	g_aligned_free (ears->field);
@@ -411,6 +423,7 @@ lrg_binaural_finalize (GObject *object)
 	ears_free (self->ears);
 	ears_free (self->waiting);
 	ears_free (self->gone);
+	ears_free (self->latest);
 	g_clear_object (&self->head);
 	g_clear_pointer (&self->fft, _lrg_air_fft_free);
 	g_aligned_free (self->sources);
@@ -437,31 +450,19 @@ lrg_binaural_init (LrgBinaural *self)
 	turn_of (ahead, self->turn);
 }
 
-LrgBinaural *
-lrg_binaural_new (LrgHrtf  *head,
-                  guint     rate,
-                  guint     n_sources,
-                  GError  **error)
+/* All but the head. */
+static LrgBinaural *
+new_deaf (guint rate,
+          guint n_sources)
 {
-	g_autoptr(LrgHrtf) own = NULL;
-	LrgBinaural       *self;
-	guint              p, k;
+	LrgBinaural *self = g_object_new (LRG_TYPE_BINAURAL, NULL);
+	guint        p, k;
 
-	g_return_val_if_fail (head == NULL || LRG_IS_HRTF (head), NULL);
-	g_return_val_if_fail (rate >= 8000u && rate <= 192000u, NULL);
-	g_return_val_if_fail (n_sources <= 256u, NULL);
-	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
-
-	own = head != NULL ? g_object_ref (head) : lrg_hrtf_new_named ("ku100", error);
-	if (own == NULL)
-		return NULL;
-	self = g_object_new (LRG_TYPE_BINAURAL, NULL);
 	self->rate = rate;
 	self->n_sources = n_sources;
 	self->least = (gfloat) (-EARLIEST * rate);
 	self->most = (gfloat) (LATEST * rate);
 	self->delay = (guint) ceil (EARLIEST * rate) + KERNEL / 2u;
-	self->head = g_steal_pointer (&own);
 	self->fft = _lrg_air_fft_new (2u * AIR_BLOCK);
 	self->sources = g_aligned_alloc0 (MAX (n_sources, 1u), sizeof (Source), 64);
 	self->past = g_aligned_alloc0 (MOST_PARTS, sizeof *self->past, 64);
@@ -491,7 +492,44 @@ lrg_binaural_new (LrgHrtf  *head,
 		for (k = 0; k < KERNEL; k++)
 			self->kernel[p][k] = (gfloat) (self->kernel[p][k] / sum);
 	}
+	return self;
+}
+
+LrgBinaural *
+lrg_binaural_new (LrgHrtf  *head,
+                  guint     rate,
+                  guint     n_sources,
+                  GError  **error)
+{
+	g_autoptr(LrgHrtf) own = NULL;
+	LrgBinaural       *self;
+
+	g_return_val_if_fail (head == NULL || LRG_IS_HRTF (head), NULL);
+	g_return_val_if_fail (rate >= 8000u && rate <= 192000u, NULL);
+	g_return_val_if_fail (n_sources <= 256u, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	own = head != NULL ? g_object_ref (head) : lrg_hrtf_new_named ("ku100", error);
+	if (own == NULL)
+		return NULL;
+	self = new_deaf (rate, n_sources);
+	self->head = g_steal_pointer (&own);
 	self->ears = ears_new (self, self->head);
+	self->latest = ears_ref (self->ears);
+	return self;
+}
+
+LrgBinaural *
+_lrg_binaural_new_like (LrgBinaural *other,
+                        guint        n_sources)
+{
+	LrgBinaural *self = new_deaf (other->rate, n_sources);
+
+	g_mutex_lock (&other->lock);
+	self->head = g_object_ref (other->head);
+	self->ears = ears_ref (other->latest);
+	self->latest = ears_ref (other->latest);
+	g_mutex_unlock (&other->lock);
 	return self;
 }
 
@@ -516,21 +554,42 @@ lrg_binaural_get_delay (LrgBinaural *self)
 	return self->delay;
 }
 
-void
-lrg_binaural_set_head (LrgBinaural *self,
-                       LrgHrtf     *head)
+/* @next is given away. */
+static void
+hear_with (LrgBinaural *self,
+           Ears        *next)
 {
-	Ears *next;
-
-	g_return_if_fail (LRG_IS_BINAURAL (self) && LRG_IS_HRTF (head));
-
-	next = ears_new (self, head);
 	g_mutex_lock (&self->lock);
-	g_set_object (&self->head, head);
+	g_set_object (&self->head, next->head);
+	ears_free (self->latest);
+	self->latest = ears_ref (next);
 	/* one that never came to sound can go at once */
 	ears_free (g_atomic_pointer_exchange (&self->waiting, next));
 	ears_free (g_atomic_pointer_exchange (&self->gone, NULL));
 	g_mutex_unlock (&self->lock);
+}
+
+void
+lrg_binaural_set_head (LrgBinaural *self,
+                       LrgHrtf     *head)
+{
+	g_return_if_fail (LRG_IS_BINAURAL (self) && LRG_IS_HRTF (head));
+
+	hear_with (self, ears_new (self, head));
+}
+
+void
+_lrg_binaural_take_head (LrgBinaural *self,
+                         LrgBinaural *other)
+{
+	Ears *next;
+
+	g_return_if_fail (self->rate == other->rate);
+
+	g_mutex_lock (&other->lock);
+	next = ears_ref (other->latest);
+	g_mutex_unlock (&other->lock);
+	hear_with (self, next);
 }
 
 LrgHrtf *

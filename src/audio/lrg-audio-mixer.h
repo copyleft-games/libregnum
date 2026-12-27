@@ -6,6 +6,7 @@
 #include "lrg-wave-data.h"
 #include "lrg-audio-effect.h"
 #include "lrg-audio-source.h"
+#include "lrg-binaural.h"
 G_BEGIN_DECLS
 #define LRG_TYPE_AUDIO_MIXER (lrg_audio_mixer_get_type ())
 LRG_AVAILABLE_IN_ALL
@@ -740,6 +741,87 @@ lrg_audio_mixer_play_source (LrgAudioMixer  *self,
                              LrgAudioSource *source,
                              const gchar    *bus,
                              gdouble         gain);
+
+/* ==========================================================================
+ * 0.41.0: voices that have a place
+ * ========================================================================== */
+
+/**
+ * lrg_audio_mixer_set_binaural:
+ * @self: a mixer with two channels
+ * @binaural: (nullable): a head at the rate of the mixer, or %NULL for speakers
+ *
+ * What hears the voices that lrg_audio_mixer_set_voice_place() gave a place: a
+ * measured head, for headphones.  With %NULL, as at first, they go to the left and
+ * to the right with the balance alone.  It can be changed while they play.
+ *
+ * The mixer takes the head of @binaural and gives nothing to it: one can be used
+ * for several mixers.  It is asked for its head now; call this again after
+ * lrg_binaural_set_head().
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_audio_mixer_set_binaural (LrgAudioMixer *self,
+                              LrgBinaural   *binaural);
+
+/**
+ * lrg_audio_mixer_get_binaural:
+ * @self: a mixer
+ *
+ * Returns: (transfer none) (nullable): what was set
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+LrgBinaural *
+lrg_audio_mixer_get_binaural (LrgAudioMixer *self);
+
+/**
+ * lrg_audio_mixer_set_listener:
+ * @self: a mixer
+ * @place: (array fixed-size=3): where the head is, in the world
+ * @forward: (array fixed-size=3): where its nose points
+ * @up: (array fixed-size=3): where its top points
+ *
+ * Who hears the voices with a place.  At first it is at the origin and looks along
+ * -z.  What is no number, and directions of no length, are ignored.
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_audio_mixer_set_listener (LrgAudioMixer *self,
+                              const gfloat  *place,
+                              const gfloat  *forward,
+                              const gfloat  *up);
+
+/**
+ * lrg_audio_mixer_set_voice_place:
+ * @self: a mixer with two channels
+ * @id: voice ID
+ * @place: (array fixed-size=3) (nullable): where it is in the world, or %NULL for
+ *   nowhere, as at first
+ *
+ * Gives a voice a place, and moves it.  It is heard from there with
+ * lrg_audio_mixer_set_binaural(), else by balance.  Only the direction counts: how
+ * loud it is that far away is lrg_audio_mixer_set_voice_gain().  Both channels of
+ * the voice become one.  It stays on its bus, with its effects, fader and sends.
+ *
+ * On each bus the first 16 voices with a place have filters of their own; more
+ * share one sound field and are less sharp in place.
+ *
+ * Returns: %TRUE when the voice exists, the mixer has two channels and @place is
+ *   made of numbers
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_audio_mixer_set_voice_place (LrgAudioMixer *self,
+                                 guint64        id,
+                                 const gfloat  *place);
 
 /**
  * lrg_audio_mixer_set_clip:

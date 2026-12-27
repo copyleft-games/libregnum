@@ -28,6 +28,7 @@
 #include "config.h"
 
 #include "lrg-audio-mixer.h"
+#include "lrg-binaural-private.h"
 #include <gio/gio.h>
 #include <string.h>
 #include <math.h>
@@ -36,6 +37,8 @@
 #define MIN_PITCH      (0.125)
 #define MAX_PITCH      (8.0)
 #define MAX_DUCK_TIME  (10.0)
+#define N_FILTERS      (16u)     /* of voices with a place, on each bus */
+#define BALANCE_TIME   (0.02)    /* s it goes to a new side in, without a head */
 
 /* ==========================================================================
  * Data model
@@ -61,10 +64,25 @@ typedef struct
 	Ramp    ramp;
 } Send;
 
+/*
+ * Around:
+ * What hears the voices of a bus that have a place.  A head hears
+ * LRG_BINAURAL_BLOCK frames at a time, a render may ask for any number: what is
+ * left waits in @left.  Voices in it are read ahead by as much.
+ */
+typedef struct
+{
+	LrgBinaural *binaural;
+	gfloat       ready[2 * LRG_BINAURAL_BLOCK];
+	guint        left;                      /* frames, the last of @ready */
+	gboolean     rings;
+} Around;
+
 typedef struct
 {
 	gchar               *name;
 	guint                parent;
+	Around              *around;     /* nullable, created on demand */
 	gdouble              gain;
 	Ramp                 gain_ramp;
 	gboolean             muted;
@@ -130,6 +148,13 @@ typedef struct
 	gdouble  lp_alpha;   /* 0: off */
 	gdouble  lp[2];
 	gboolean loop, paused;
+	gboolean placed;
+	gfloat   place[3];
+	gboolean heard;          /* something of it was rendered */
+	gboolean around;         /* its bus's Around reads it, from then on to its end */
+	gdouble  share;          /* 0 .. 1 of it that the head hears */
+	guint    filter;         /* of the Around, from 1 on; 0 for the shared field */
+	gfloat   way[3];         /* from the listener at the end of the last block */
 	LrgAudioSource *source;  /* a pull-source voice (no samples), owned ref */
 } Voice;
 
@@ -155,6 +180,10 @@ struct _LrgAudioMixer
 	gsize      out_len;
 	gfloat    *src;          /* a source voice's block */
 	gsize      src_len;
+	LrgBinaural *binaural;   /* what the Arounds are made like, or NULL */
+	gfloat     listener[3];
+	gfloat     forward[3];
+	gfloat     up[3];
 	gboolean   clip;         /* clamp master to [-1, 1] */
 };
 G_DEFINE_TYPE (LrgAudioMixer, lrg_audio_mixer, G_TYPE_OBJECT)
@@ -168,6 +197,9 @@ bus_free (gpointer data)
 	g_array_unref (bus->sends);
 	g_free (bus->delay);
 	g_clear_object (&bus->chain);
+	if (bus->around != NULL)
+		g_object_unref (bus->around->binaural);
+	g_free (bus->around);
 	g_free (bus);
 }
 
@@ -198,6 +230,7 @@ lrg_audio_mixer_finalize (GObject *object)
 
 	g_ptr_array_unref (self->buses);
 	g_ptr_array_unref (self->voices);
+	g_clear_object (&self->binaural);
 	g_array_unref (self->ducks);
 	g_ptr_array_unref (self->param_ramps);
 	g_free (self->mix);
@@ -238,6 +271,8 @@ lrg_audio_mixer_init (LrgAudioMixer *self)
 	self->ducks = g_array_new (FALSE, FALSE, sizeof (Duck));
 	self->param_ramps = g_ptr_array_new_with_free_func (param_ramp_free);
 	g_ptr_array_add (self->buses, new_bus ("master", G_MAXUINT));
+	self->forward[2] = -1.0f;
+	self->up[1] = 1.0f;
 }
 
 /* ==========================================================================
@@ -1404,6 +1439,149 @@ lrg_audio_mixer_get_voice_bus (LrgAudioMixer *self,
 }
 
 /* ==========================================================================
+ * Voices with a place
+ * ========================================================================== */
+
+static gboolean
+is_vector (const gfloat *v)
+{
+	return isfinite (v[0]) && isfinite (v[1]) && isfinite (v[2]);
+}
+
+/* Without a head: to the right or to the left, as far as it is. */
+static void
+balance_voice (LrgAudioMixer *self,
+               Voice         *voice)
+{
+	const gfloat *f = self->forward;
+	const gfloat *u = self->up;
+	const gdouble right[3] = { f[1] * u[2] - f[2] * u[1], f[2] * u[0] - f[0] * u[2], f[0] * u[1] - f[1] * u[0] };
+	gdouble       to = 0.0;
+	gdouble       pan = 0.0;
+
+	if (self->binaural == NULL && voice->placed)
+	{
+		const gdouble d[3] = { voice->place[0] - self->listener[0], voice->place[1] - self->listener[1], voice->place[2] - self->listener[2] };
+		const gdouble size = sqrt ((d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+		                           * (right[0] * right[0] + right[1] * right[1] + right[2] * right[2]));
+
+		to = d[0] * right[0] + d[1] * right[1] + d[2] * right[2];
+		if (size > 1e-12)
+			pan = CLAMP (to / size, -1.0, 1.0);
+	}
+	ramp_start (&voice->pan_ramp, ramp_value (&voice->pan_ramp, voice->pan), pan,
+	            voice->heard ? seconds_to_frames (self, BALANCE_TIME) : 0);
+	if (voice->pan_ramp.total == 0)
+		voice->pan = pan;
+}
+
+static void
+balance_all (LrgAudioMixer *self)
+{
+	guint i;
+
+	for (i = 0; i < self->voices->len; i++)
+	{
+		Voice *voice = g_ptr_array_index (self->voices, i);
+
+		if (voice->placed)
+			balance_voice (self, voice);
+	}
+}
+
+/* The bus of a voice that is to be heard by the head gets what it takes. */
+static void
+need_around (LrgAudioMixer *self,
+             Voice         *voice)
+{
+	Bus *bus = bus_at (self, voice->bus);
+
+	if (self->binaural == NULL || !voice->placed || bus->around != NULL)
+		return;
+	bus->around = g_new0 (Around, 1);
+	bus->around->binaural = _lrg_binaural_new_like (self->binaural, N_FILTERS);
+	lrg_binaural_turn (bus->around->binaural, self->forward, self->up);
+}
+
+void
+lrg_audio_mixer_set_binaural (LrgAudioMixer *self,
+                              LrgBinaural   *binaural)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_AUDIO_MIXER (self));
+	g_return_if_fail (binaural == NULL || LRG_IS_BINAURAL (binaural));
+	g_return_if_fail (binaural == NULL || (self->channels == 2 && lrg_binaural_get_rate (binaural) == self->rate));
+
+	g_set_object (&self->binaural, binaural);
+	for (i = 0; i < self->buses->len && binaural != NULL; i++)
+		if (bus_at (self, i)->around != NULL)
+			_lrg_binaural_take_head (bus_at (self, i)->around->binaural, binaural);
+	for (i = 0; i < self->voices->len; i++)
+		need_around (self, g_ptr_array_index (self->voices, i));
+	balance_all (self);
+}
+
+LrgBinaural *
+lrg_audio_mixer_get_binaural (LrgAudioMixer *self)
+{
+	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), NULL);
+	return self->binaural;
+}
+
+void
+lrg_audio_mixer_set_listener (LrgAudioMixer *self,
+                              const gfloat  *place,
+                              const gfloat  *forward,
+                              const gfloat  *up)
+{
+	gdouble across[3];
+	guint   i;
+
+	g_return_if_fail (LRG_IS_AUDIO_MIXER (self));
+	g_return_if_fail (place != NULL && forward != NULL && up != NULL);
+
+	if (!is_vector (place) || !is_vector (forward) || !is_vector (up))
+		return;
+	across[0] = (gdouble) forward[1] * up[2] - (gdouble) forward[2] * up[1];
+	across[1] = (gdouble) forward[2] * up[0] - (gdouble) forward[0] * up[2];
+	across[2] = (gdouble) forward[0] * up[1] - (gdouble) forward[1] * up[0];
+	memcpy (self->listener, place, sizeof self->listener);
+	/* no direction, or both the same: as it was held before */
+	if (across[0] * across[0] + across[1] * across[1] + across[2] * across[2] > 1e-12)
+	{
+		memcpy (self->forward, forward, sizeof self->forward);
+		memcpy (self->up, up, sizeof self->up);
+		for (i = 0; i < self->buses->len; i++)
+			if (bus_at (self, i)->around != NULL)
+				lrg_binaural_turn (bus_at (self, i)->around->binaural, forward, up);
+	}
+	if (self->binaural == NULL)
+		balance_all (self);
+}
+
+gboolean
+lrg_audio_mixer_set_voice_place (LrgAudioMixer *self,
+                                 guint64        id,
+                                 const gfloat  *place)
+{
+	Voice *voice;
+
+	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
+	voice = find_voice (self, id);
+	if (voice == NULL || self->channels != 2 || (place != NULL && !is_vector (place)))
+		return FALSE;
+	if (place == NULL && !voice->placed)
+		return TRUE;
+	if (place != NULL)
+		memcpy (voice->place, place, sizeof voice->place);
+	voice->placed = place != NULL;
+	need_around (self, voice);
+	balance_voice (self, voice);
+	return TRUE;
+}
+
+/* ==========================================================================
  * Rendering
  * ========================================================================== */
 
@@ -1568,6 +1746,145 @@ mix_voice (LrgAudioMixer *self,
 	return TRUE;
 }
 
+/* A filter of @around that no voice has and nothing rings in; 0 when there is none. */
+static guint
+free_filter (LrgAudioMixer *self,
+             guint          bus,
+             Around        *around)
+{
+	guint k, i;
+
+	for (k = 0; k < N_FILTERS; k++)
+	{
+		if (!lrg_binaural_is_idle (around->binaural, k))
+			continue;
+		for (i = 0; i < self->voices->len; i++)
+		{
+			const Voice *voice = g_ptr_array_index (self->voices, i);
+
+			if (voice->bus == bus && voice->filter == k + 1u)
+				break;
+		}
+		if (i == self->voices->len)
+			return k + 1u;
+	}
+	return 0;
+}
+
+/* The next block of all voices that @around reads, into its @ready. */
+static void
+fill_around (LrgAudioMixer *self,
+             guint          bus,
+             Around        *around)
+{
+	guint i, f;
+
+	memset (around->ready, 0, sizeof around->ready);
+	for (i = 0; i < self->voices->len;)
+	{
+		Voice        *voice = g_ptr_array_index (self->voices, i);
+		const gdouble goal = voice->placed && self->binaural != NULL ? 1.0 : 0.0;
+		gdouble       both[2 * LRG_BINAURAL_BLOCK] = { 0.0 };
+		gfloat        mono[LRG_BINAURAL_BLOCK];
+		gfloat        from[3];
+		gboolean      alive;
+
+		if (voice->bus != bus || voice->paused || !(voice->around || goal > 0.0))
+		{
+			i++;
+			continue;
+		}
+		if (!voice->around)
+		{
+			/* one that begins is there at once, others are faded over */
+			voice->around = TRUE;
+			voice->share = voice->heard ? 0.0 : 1.0;
+			voice->filter = free_filter (self, bus, around);
+			for (f = 0; f < 3; f++)
+				voice->way[f] = voice->place[f] - self->listener[f];
+		}
+		memcpy (from, voice->way, sizeof from);
+		if (voice->placed)
+			for (f = 0; f < 3; f++)
+				voice->way[f] = voice->place[f] - self->listener[f];
+		alive = mix_voice (self, voice, both, LRG_BINAURAL_BLOCK);
+		voice->heard = TRUE;
+		for (f = 0; f < LRG_BINAURAL_BLOCK; f++)
+		{
+			const gdouble share = voice->share + (goal - voice->share) * f / LRG_BINAURAL_BLOCK;
+
+			mono[f] = (gfloat) (0.5 * (both[2 * f] + both[2 * f + 1]) * share);
+			around->ready[2 * f] += (gfloat) (both[2 * f] * (1.0 - share));
+			around->ready[2 * f + 1] += (gfloat) (both[2 * f + 1] * (1.0 - share));
+		}
+		if (voice->share > 0.0 || goal > 0.0)
+		{
+			if (voice->filter > 0)
+				lrg_binaural_add (around->binaural, voice->filter - 1u, mono, voice->way);
+			else
+				lrg_binaural_add_around (around->binaural, mono, from, voice->way);
+		}
+		voice->share = goal;
+		if (alive)
+			i++;
+		else
+			g_ptr_array_remove_index (self->voices, i);
+	}
+	around->rings = lrg_binaural_render (around->binaural, around->ready);
+	around->left = LRG_BINAURAL_BLOCK;
+}
+
+/*
+ * mix_around:
+ * Adds the voices of @bus that have a place to @dest, and those that are about to
+ * get one: these play as before until the next block of the head begins, so that
+ * nothing is left out or heard twice.
+ */
+static void
+mix_around (LrgAudioMixer *self,
+            guint          bus,
+            gdouble       *dest,
+            guint          frames)
+{
+	Around *around = bus_at (self, bus)->around;
+	guint   done = 0;
+	guint   i, f;
+
+	while (done < frames)
+	{
+		gboolean waited = FALSE;
+		guint    now;
+
+		if (around->left == 0)
+		{
+			for (i = 0; i < self->voices->len && !waited; i++)
+			{
+				const Voice *voice = g_ptr_array_index (self->voices, i);
+
+				waited = voice->bus == bus && !voice->paused && (voice->around || (voice->placed && self->binaural != NULL));
+			}
+			if (!waited && !around->rings)
+				return;
+			fill_around (self, bus, around);
+		}
+		now = MIN (frames - done, around->left);
+		for (f = 0; f < 2u * now; f++)
+			dest[2u * done + f] += around->ready[2u * (LRG_BINAURAL_BLOCK - around->left) + f];
+		for (i = 0; i < self->voices->len;)
+		{
+			Voice *voice = g_ptr_array_index (self->voices, i);
+
+			if (voice->bus == bus && !voice->paused && !voice->around && voice->placed && self->binaural != NULL && voice->heard
+			    && !mix_voice (self, voice, dest + 2u * done, now))
+				g_ptr_array_remove_index (self->voices, i);
+			else
+				i++;
+		}
+		around->left -= now;
+		done += now;
+	}
+}
+
 /*
  * render_block:
  * Mixes one block of @frames (<= LRG_AUDIO_MIXER_BLOCK_FRAMES) into
@@ -1597,11 +1914,20 @@ render_block (LrgAudioMixer  *self,
 	{
 		Voice *voice = g_ptr_array_index (self->voices, i);
 
-		if (!voice->paused && !mix_voice (self, voice, buffers + count * voice->bus, frames))
+		if (voice->paused || voice->around || (voice->placed && self->binaural != NULL))
+		{
+			i++;
+			continue;
+		}
+		voice->heard = TRUE;
+		if (!mix_voice (self, voice, buffers + count * voice->bus, frames))
 			g_ptr_array_remove_index (self->voices, i);
 		else
 			i++;
 	}
+	for (i = 0; i < self->buses->len; i++)
+		if (bus_at (self, i)->around != NULL)
+			mix_around (self, i, buffers + count * i, frames);
 
 	/* 2. the render order's in-degrees: parents, sends, duck rules */
 	for (i = 1; i < self->buses->len; i++)

@@ -571,6 +571,7 @@ TEST_SOURCES := \
 	test-hrtf.c \
 	test-hrtf-sofa.c \
 	test-binaural.c \
+	test-binaural-mixer.c \
 	test-binaural-off.c \
 	test-binaural-place.c \
 	test-landscape.c \
