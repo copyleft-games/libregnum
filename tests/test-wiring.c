@@ -777,6 +777,50 @@ test_file_errors (void)
 /* ----- Saving ----- */
 
 static void
+count_spark (LrgWiring   *w,
+             guint        id,
+             const gchar *name,
+             gdouble      where,
+             gdouble      joules,
+             gpointer     data)
+{
+	(void) w;
+	(void) id;
+	(void) name;
+	(void) where;
+	(void) joules;
+	(*(guint *) data)++;
+}
+
+/* Loading puts a plug back where it was: nobody pulled it, so nothing sparks. */
+static void
+test_save_quiet (void)
+{
+	g_autoptr(LrgWiring) w = make_house ();
+	g_autoptr(GError)    error = NULL;
+	g_autofree gchar    *text = NULL;
+	guint                kettle = lrg_wiring_find (w, "kettle");
+	guint                sparks = 0;
+
+	g_signal_connect (w, "spark", G_CALLBACK (count_spark), &sparks);
+	lrg_wiring_step (w, 1.0);
+	text = lrg_wiring_save (w);
+	/* pulled by hand it does */
+	g_assert_true (lrg_wiring_join (w, kettle, "switch", NULL));
+	lrg_wiring_step (w, 1.0);
+	g_assert_cmpuint (sparks, ==, 1);
+	g_assert_true (lrg_wiring_load (w, text, NULL, &error));
+	g_assert_no_error (error);
+	lrg_wiring_step (w, 1.0);
+	g_assert_cmpuint (sparks, ==, 1);
+	/* nor what jumped before */
+	g_assert_true (lrg_wiring_join (w, kettle, "switch", NULL));
+	g_assert_true (lrg_wiring_load (w, text, NULL, &error));
+	lrg_wiring_step (w, 1.0);
+	g_assert_cmpuint (sparks, ==, 1);
+}
+
+static void
 test_save (void)
 {
 	g_autoptr(LrgWiring) w = make_house ();
@@ -979,6 +1023,14 @@ test_state_damaged (void)
 			g_autofree gchar *text = NULL;
 
 			lrg_wiring_step (other, 0.1);
+			{
+				/* what was let in stays something that can be saved */
+				g_autoptr(GBytes)    again = state_of (other);
+				g_autoptr(LrgWiring) next = lrg_wiring_new ();
+
+				g_assert_true (take_state (next, again, &error));
+				g_assert_no_error (error);
+			}
 			text = lrg_wiring_save (other);
 			(void) lrg_wiring_remove (other, lrg_wiring_find (other, "main"));
 			lrg_wiring_step (other, 0.1);
@@ -1008,6 +1060,7 @@ main (int   argc,
 	g_test_add_func ("/wiring/file", test_file);
 	g_test_add_func ("/wiring/file/errors", test_file_errors);
 	g_test_add_func ("/wiring/save", test_save);
+	g_test_add_func ("/wiring/save-quiet", test_save_quiet);
 	g_test_add_func ("/wiring/save/damaged", test_save_damaged);
 	g_test_add_func ("/wiring/state", test_state);
 	g_test_add_func ("/wiring/state/damaged", test_state_damaged);

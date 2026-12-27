@@ -135,12 +135,13 @@ typedef struct _LrgDriveLedger  LrgDriveLedger;
  * @friction: N m of its bearings at any speed
  * @drag: N m for each rad/s
  * @load: N m that its work takes at @load_speed
- * @load_speed: rad/s
+ * @load_speed: rad/s, 0 or at least 1e-9
  * @law: how @load goes by the speed
  * @drive: N m that something turns it with while it stands: a crank, a water wheel, an
  *   engine. Less than nothing turns it backwards
  * @drive_speed: rad/s at which that gives nothing any more, and above which it brakes;
- *   0: it gives the same at any speed
+ *   0: it gives the same at any speed, up to the 1e6 that no shaft goes beyond. Else at
+ *   least 1e-9
  * @torque: N m from outside, whichever way it turns: a weight on a drum
  *
  * A mass that turns. Fill it with zeros first; it needs @inertia only.

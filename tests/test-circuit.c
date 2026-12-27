@@ -554,6 +554,14 @@ test_damage (void)
 		}
 		lrg_circuit_step (d, 0.02);
 		g_assert_true (isfinite (lrg_circuit_get_volts (d, 1, 0)));
+		{
+			/* what was let in stays something that can be saved */
+			g_autoptr(GBytes)     again = state_of (d);
+			g_autoptr(LrgCircuit) next = lrg_circuit_new ();
+
+			g_assert_true (load (next, again, &error));
+			g_assert_no_error (error);
+		}
 	}
 	g_test_message ("%u of %" G_GSIZE_FORMAT " refused", refused, length * 8);
 	{

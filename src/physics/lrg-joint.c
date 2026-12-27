@@ -2515,7 +2515,7 @@ distance_properties (LrgJoint *self, LrgSolverBody *b1, LrgSolverBody *b2, gfloa
 		c = len - self->distance_max;
 		/* a rope that is wound: what is too long has to be gone at the end of the
 		 * step, and what is still loose may be taken up in it, but no more */
-		if (self->reeled)
+		if (self->reeled && self->spring_frequency[0] <= 0.0f)
 			bias = MIN (c / dt, J_REEL_MOST);
 		self->distance_min_lambda = -FLT_MAX;
 		self->distance_max_lambda = 0.0f;

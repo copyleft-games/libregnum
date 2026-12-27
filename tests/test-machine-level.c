@@ -385,6 +385,25 @@ test_winch (void)
 	g_assert_cmpfloat (height (world), <, 2.0);
 }
 
+/* A rope that gives like a spring gives as much on a winch as without one: by g over the
+ * square of its frequency. */
+static void
+test_winch_spring (void)
+{
+	guint k;
+
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgWorld3D) world = load_level (crane);
+
+		g_object_set (get (world, "Winch", LRG_TYPE_JOINT_COMPONENT), "spring-frequency", 1.0f, "spring-damping", 1.0f, NULL);
+		if (k == 1)
+			lrg_component_set_enabled (get (world, "Winch", LRG_TYPE_WINCH_COMPONENT), FALSE);
+		play (world, 900);
+		g_assert_cmpfloat_with_epsilon (1.0 - height (world), 9.81 / (4.0 * G_PI * G_PI), 0.01);
+	}
+}
+
 static void
 on_broken (LrgGearboxComponent *box,
            gpointer             data)
@@ -659,6 +678,36 @@ compare (GBytes *now,
 		g_error ("back at %u it is another in step %u: byte %" G_GSIZE_FORMAT " of %" G_GSIZE_FORMAT " and %" G_GSIZE_FORMAT, from, step, i, a, b);
 }
 
+/* A state holds the pull that the next step will feel, not that of the step before. */
+static void
+test_winch_state (void)
+{
+	g_autoptr(LrgWorld3D) world = load_level (crane);
+	g_autoptr(LrgWorld3D) other = load_level (crane);
+	g_autoptr(GBytes)     bytes = NULL;
+	LrgJoint             *rope;
+	gfloat                force[3];
+	gdouble               pull;
+
+	play (other, 1);
+	g_object_set (get (world, "Brake", LRG_TYPE_GEARBOX_COMPONENT), "engaged", 0.0f, NULL);
+	turn_switch (world, TRUE);
+	play (world, 55);
+	rope = lrg_joint_component_get_joint (get (world, "Winch", LRG_TYPE_JOINT_COMPONENT));
+	lrg_joint_get_applied_force (rope, force);
+	pull = sqrt ((gdouble) force[0] * (gdouble) force[0] + (gdouble) force[1] * (gdouble) force[1] + (gdouble) force[2] * (gdouble) force[2]);
+	g_assert_cmpfloat (pull, >, 100.0);
+	bytes = keep (world);
+	bring (other, bytes);
+	g_assert_cmpfloat (lrg_winch_component_get_tension (get (other, "Winch", LRG_TYPE_WINCH_COMPONENT)), ==, pull);
+	/* and handing it on changes nothing */
+	{
+		g_autoptr(GBytes) again = keep (other);
+
+		compare (again, bytes, 0, 0);
+	}
+}
+
 /* Back at any step and on from there it is the same to the bit; also in another copy of
  * the level that has not run. */
 static void
@@ -897,6 +946,8 @@ main (int   argc,
 	g_test_add_func ("/machine-level/seen", test_seen);
 	g_test_add_func ("/machine-level/generator", test_generator);
 	g_test_add_func ("/machine-level/winch", test_winch);
+	g_test_add_func ("/machine-level/winch-spring", test_winch_spring);
+	g_test_add_func ("/machine-level/winch-state", test_winch_state);
 	g_test_add_data_func ("/machine-level/broken", GUINT_TO_POINTER (0), test_broken);
 	g_test_add_data_func ("/machine-level/broken/removes-itself", GUINT_TO_POINTER (1), test_broken);
 	g_test_add_data_func ("/machine-level/broken/removes-all", GUINT_TO_POINTER (2), test_broken);

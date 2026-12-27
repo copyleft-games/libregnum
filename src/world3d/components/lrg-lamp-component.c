@@ -22,6 +22,7 @@
 #include "lrg-lamp-component.h"
 #include "lrg-light-component.h"
 #include "lrg-mesh-renderer-component.h"
+#include "lrg-mesh-renderer-component-private.h"
 #include "../lrg-entity3d.h"
 #include "../lrg-world3d.h"
 #include "../../graphics/lrg-material.h"
@@ -148,6 +149,7 @@ find_in (LrgLampComponent *self,
 			if (r.own > 0.0f)
 			{
 				r.mesh = (LrgMeshRendererComponent *) g_object_ref (mesh);
+				_lrg_mesh_renderer_component_set_ruled (r.mesh, TRUE);
 				g_array_append_val (self->ruled, r);
 			}
 		}
@@ -173,7 +175,10 @@ let_go (LrgLampComponent *self)
 			lrg_component_set_enabled (LRG_COMPONENT (r->light), r->enabled);
 		}
 		else if (r->material == NULL)
+		{
 			lrg_mesh_renderer_component_set_emission (r->mesh, r->color[0], r->color[1], r->color[2], r->own);
+			_lrg_mesh_renderer_component_set_ruled (r->mesh, FALSE);
+		}
 		/* unless somebody gave it another one since */
 		else if (lrg_mesh_renderer_component_get_material (r->mesh) == G_OBJECT (r->material))
 			lrg_mesh_renderer_component_set_material (r->mesh, r->before);

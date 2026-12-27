@@ -131,6 +131,8 @@ lrg_drive_link_kind_get_type (void)
  * What can be
  * ========================================================================== */
 
+#define MOST_SPEED 1e6            /* rad/s: no shaft turns faster, whatever drives it */
+
 static gboolean
 is_from (gdouble value,
          gdouble least,
@@ -139,12 +141,20 @@ is_from (gdouble value,
 	return isfinite (value) && value >= least && value <= most;
 }
 
+/* Whether @speed is one that something is given by, or 0 for none: what is divided by it
+ * must stay a number. */
+static gboolean
+is_end (gdouble speed)
+{
+	return speed == 0.0 || is_from (speed, 1e-9, MOST_SPEED);
+}
+
 static gboolean
 is_shaft_sane (const LrgDriveShaft *shaft)
 {
-	return is_from (shaft->inertia, 1e-9, 1e12) && is_from (shaft->speed, -1e6, 1e6) && is_from (shaft->friction, 0.0, 1e12) &&
-	       is_from (shaft->drag, 0.0, 1e12) && is_from (shaft->load, 0.0, 1e12) && is_from (shaft->load_speed, 0.0, 1e6) &&
-	       (guint) shaft->law <= LRG_DRIVE_LAW_FAN && is_from (shaft->drive, -1e12, 1e12) && is_from (shaft->drive_speed, 0.0, 1e6) &&
+	return is_from (shaft->inertia, 1e-9, 1e12) && is_from (shaft->speed, -MOST_SPEED, MOST_SPEED) && is_from (shaft->friction, 0.0, 1e12) &&
+	       is_from (shaft->drag, 0.0, 1e12) && is_from (shaft->load, 0.0, 1e12) && is_end (shaft->load_speed) &&
+	       (guint) shaft->law <= LRG_DRIVE_LAW_FAN && is_from (shaft->drive, -1e12, 1e12) && is_end (shaft->drive_speed) &&
 	       is_from (shaft->torque, -1e12, 1e12);
 }
 
@@ -900,9 +910,11 @@ gboolean
 lrg_drive_train_step (LrgDriveTrain *self,
                       gdouble        seconds)
 {
-	gboolean good;
-	gdouble  gave = INFINITY;
-	gdouble  size;
+	const LrgDriveLedger before = self != NULL ? self->ledger : (LrgDriveLedger) { 0 };
+	gboolean             good;
+	gboolean             held = FALSE;
+	gdouble              gave = INFINITY;
+	gdouble              size;
 	guint    i;
 	guint    j;
 
@@ -948,10 +960,36 @@ lrg_drive_train_step (LrgDriveTrain *self,
 		good = settle (self, seconds, size);
 	}
 
+	/* numbers so far apart that none came out: then nothing changes its speed */
+	for (i = 0; i < self->n_shafts && isfinite (THING (self, self->shafts[i])->next); i++)
+		;
+	if (i < self->n_shafts)
+	{
+		good = FALSE;
+		for (i = 1; i < self->things->len; i++)
+		{
+			Thing *thing = THING (self, i);
+
+			memset (thing->hold, 0, sizeof thing->hold);
+			if (thing->which == SHAFT)
+				thing->next = thing->shaft.speed;
+		}
+	}
+
 	/* what is left of something that was stopped is no speed, and slow to reckon with */
 	for (i = 0; i < self->n_shafts; i++)
-		if (fabs (THING (self, self->shafts[i])->next) < 1e-30)
-			THING (self, self->shafts[i])->next = 0.0;
+	{
+		Thing *thing = THING (self, self->shafts[i]);
+
+		if (fabs (thing->next) < 1e-30)
+			thing->next = 0.0;
+		/* nothing turns faster than can be said of a shaft */
+		if (fabs (thing->next) > MOST_SPEED)
+		{
+			thing->next = CLAMP (thing->next, -MOST_SPEED, MOST_SPEED);
+			held = TRUE;
+		}
+	}
 
 	/* what each has done, and with it the books */
 	for (i = 0; i < self->n_shafts; i++)
@@ -1027,6 +1065,10 @@ lrg_drive_train_step (LrgDriveTrain *self,
 		thing->now.turned = thing->turned;
 		thing->shaft.speed = thing->next;
 	}
+	/* what would have made it faster still is heat */
+	if (held)
+		self->ledger.heat += (self->ledger.given - before.given) - (self->ledger.stored - before.stored) - (self->ledger.used - before.used) -
+		                     (self->ledger.heat - before.heat);
 	return good;
 }
 
@@ -1065,7 +1107,7 @@ _lrg_drive_train_put (LrgDriveTrain *self,
 {
 	Thing *thing = find (self, shaft, SHAFT);
 
-	if (thing == NULL || !is_from (speed, -1e6, 1e6) || !isfinite (turned))
+	if (thing == NULL || !is_from (speed, -MOST_SPEED, MOST_SPEED) || !isfinite (turned))
 		return FALSE;
 	thing->shaft.speed = thing->now.speed = speed;
 	thing->turned = thing->now.turned = turned;
@@ -1201,12 +1243,13 @@ read_thing (LrgStateBuffer *buffer,
 	for (k = 0; k < n; k++)
 	{
 		*numbers[k] = lrg_state_buffer_read_double (buffer);
-		if (!isfinite (*numbers[k]) && numbers[k] != &thing->supply_ohms)
+		/* what runs over in the next step was never reckoned */
+		if (!(fabs (*numbers[k]) <= 1e60) && numbers[k] != &thing->supply_ohms)
 			return FALSE;
 	}
 	thing->now.turned = thing->turned;
 	return thing->which == NOTHING || (thing->which == SHAFT && is_shaft_sane (&thing->shaft)) ||
-	       (thing->which == LINK && is_link_sane (&thing->link) && thing->link.ratio != 0.0 && thing->link.efficiency > 0.0) ||
+	       (thing->which == LINK && is_link_sane (&thing->link) && thing->link.ratio != 0.0 && thing->link.efficiency > 0.0 && fabs (thing->torque) <= 1e24) ||
 	       (thing->which == MOTOR && is_motor_sane (&thing->motor) && is_supply_sane (thing->supply, thing->supply_ohms));
 }
 
@@ -1247,7 +1290,7 @@ lrg_drive_train_load_state (LrgSimStateful  *stateful,
 
 		sane = thing->which == LINK ? has_ends (read, &thing->link) : thing->which != MOTOR || find (read, thing->motor.shaft, SHAFT) != NULL;
 	}
-	if (!sane || !isfinite (ledger.given) || !isfinite (ledger.stored) || !isfinite (ledger.used) || !isfinite (ledger.heat))
+	if (!sane || !(fabs (ledger.given) <= 1e60) || !(fabs (ledger.stored) <= 1e60) || !(fabs (ledger.used) <= 1e60) || !(fabs (ledger.heat) <= 1e60))
 	{
 		g_set_error (error, LRG_DRIVE_TRAIN_ERROR, LRG_DRIVE_TRAIN_ERROR_STATE, "The state of a drive train is damaged, or of version %u and not %u",
 		             version, STATE_VERSION);

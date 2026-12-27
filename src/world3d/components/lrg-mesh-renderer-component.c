@@ -57,6 +57,7 @@ struct _LrgMeshRendererComponent
 	GPtrArray        *slots;           /* LrgMaterial* or NULL per material slot */
 
 	/* Render state */
+	guint             n_rulers;        /* lamps that change how it looks */
 	gboolean          cast_shadows;
 	gboolean          receive_shadows;
 	gboolean          transparent;
@@ -319,7 +320,19 @@ item_set_material (LrgMeshRendererComponent *self,
 		if (self->unlit)
 			flags |= LRG_RENDER_ITEM_FLAG_UNLIT;
 	}
+	if (self->n_rulers > 0)
+		flags |= LRG_RENDER_ITEM_FLAG_CHANGES;
 	item->flags = (LrgRenderItemFlags) flags;
+}
+
+void
+_lrg_mesh_renderer_component_set_ruled (LrgMeshRendererComponent *self,
+                                        gboolean                  ruled)
+{
+	if (ruled)
+		self->n_rulers++;
+	else if (self->n_rulers > 0)
+		self->n_rulers--;
 }
 
 /* ==========================================================================

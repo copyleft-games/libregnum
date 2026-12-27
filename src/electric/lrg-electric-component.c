@@ -696,16 +696,34 @@ forget_struck (LrgElectricComponent *self)
 	g_clear_weak_pointer (&self->destruction);
 }
 
+/* From now on what strikes something in the level is told to the cables. */
+static void
+hear_blows (LrgElectricComponent *self)
+{
+	if (self->destruction != NULL || self->home == NULL)
+		return;
+	g_set_weak_pointer (&self->destruction, lrg_world3d_get_destruction (self->home));
+	g_signal_connect (self->destruction, "event-applied", G_CALLBACK (on_struck), self);
+	g_signal_connect_swapped (self->destruction, "state-changed", G_CALLBACK (on_shaken), self);
+	g_signal_connect_swapped (self->destruction, "debris-spawned", G_CALLBACK (on_shaken), self);
+}
+
 /* What the level does to cables before the current is reckoned. */
 static void
 look_at_wires (LrgElectricComponent *self)
 {
-	g_autoptr(GPtrArray) parts = list_parts (self);
-	LrgFireSystem       *fire = lrg_fire_component_find (self->home);
-	LrgAirFlow          *air = self->deterministic ? NULL : find_air (self);
-	gboolean             shaken = self->shaken;
-	gboolean             more = FALSE;
-	guint                i;
+	g_autoptr(GPtrArray)     parts = list_parts (self);
+	g_autoptr(LrgFireSystem) fire = lrg_fire_component_find (self->home);
+	g_autoptr(LrgAirFlow)    air = self->deterministic ? NULL : find_air (self);
+	gboolean                 shaken = self->shaken;
+	gboolean                 more = FALSE;
+	guint                    i;
+
+	/* who hears of a torn cable may take the fire and the air away */
+	if (fire != NULL)
+		g_object_ref (fire);
+	if (air != NULL)
+		g_object_ref (air);
 
 	if (self->destruction != NULL && lrg_destruction_world_get_count (self->destruction) != self->things)
 	{
@@ -721,13 +739,7 @@ look_at_wires (LrgElectricComponent *self)
 
 		if (!LRG_IS_WIRE_COMPONENT (part) || lrg_electric_part_component_get_wiring (part) != self->wiring || self->home == NULL)
 			continue;
-		if (self->destruction == NULL)
-		{
-			g_set_weak_pointer (&self->destruction, lrg_world3d_get_destruction (self->home));
-			g_signal_connect (self->destruction, "event-applied", G_CALLBACK (on_struck), self);
-			g_signal_connect_swapped (self->destruction, "state-changed", G_CALLBACK (on_shaken), self);
-			g_signal_connect_swapped (self->destruction, "debris-spawned", G_CALLBACK (on_shaken), self);
-		}
+		hear_blows (self);
 		(void) lrg_wiring_set_ambient (self->wiring, lrg_electric_part_component_get_id (part),
 		                               fire != NULL || air != NULL ? _lrg_wire_get_warmth (LRG_WIRE_COMPONENT (part), fire, air, (gdouble) self->ambient)
 		                                                           : (gdouble) self->ambient);
@@ -1162,7 +1174,11 @@ lrg_electric_component_load_state (LrgSimStateful  *stateful,
 
 			_lrg_electric_part_refind (part);
 			if (LRG_IS_WIRE_COMPONENT (part))
+			{
 				_lrg_wire_set_laid (LRG_WIRE_COMPONENT (part), laid != NULL ? laid : &none);
+				/* what strikes them before the next step counts, too */
+				hear_blows (self);
+			}
 		}
 	{
 		g_autoptr(GPtrArray) controls = world != NULL ? lrg_world3d_get_components_of_type (world, LRG_TYPE_CONTROL_PART_COMPONENT) : g_ptr_array_new ();
@@ -1170,12 +1186,15 @@ lrg_electric_component_load_state (LrgSimStateful  *stateful,
 		for (i = 0; i < controls->len; i++)
 			_lrg_control_part_forget_changed (g_ptr_array_index (controls, i));
 	}
-	for (k = 0; k < powers->len; k++)
-		for (i = 0; parts != NULL && i < parts->len; i++)
-			if (LRG_IS_APPLIANCE_COMPONENT (g_ptr_array_index (parts, i)) &&
-			    lrg_electric_part_component_get_wiring (g_ptr_array_index (parts, i)) == self->wiring &&
-			    g_strcmp0 (_lrg_electric_part_get_name (g_ptr_array_index (parts, i)), g_ptr_array_index (names, k)) == 0)
-				_lrg_appliance_put_power (g_ptr_array_index (parts, i), &g_array_index (powers, LrgPower, k));
+	/* an appliance that is not in the state had no power yet */
+	for (i = 0; parts != NULL && i < parts->len; i++)
+		if (LRG_IS_APPLIANCE_COMPONENT (g_ptr_array_index (parts, i)) &&
+		    lrg_electric_part_component_get_wiring (g_ptr_array_index (parts, i)) == self->wiring)
+		{
+			for (k = 0; k < powers->len && g_strcmp0 (_lrg_electric_part_get_name (g_ptr_array_index (parts, i)), g_ptr_array_index (names, k)) != 0; k++)
+				;
+			_lrg_appliance_put_power (g_ptr_array_index (parts, i), k < powers->len ? &g_array_index (powers, LrgPower, k) : NULL);
+		}
 	return TRUE;
 }
 

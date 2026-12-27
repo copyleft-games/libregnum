@@ -545,6 +545,29 @@ get_mass (LrgDynamicsWorld *physics,
 	return isfinite (mass) && mass > 0.0f ? (gdouble) mass : 0.0;
 }
 
+/* What the rope of a winch pulls with since the last step of the physics. */
+static gdouble
+get_pull (LrgJoint *joint)
+{
+	gfloat  force[3];
+	gdouble pull;
+
+	lrg_joint_get_applied_force (joint, force);
+	pull = sqrt ((gdouble) force[0] * (gdouble) force[0] + (gdouble) force[1] * (gdouble) force[1] + (gdouble) force[2] * (gdouble) force[2]);
+	return isfinite (pull) ? pull : 0.0;
+}
+
+/* The rope of a winch, or NULL when it has none that holds. */
+static LrgJoint *
+get_rope (LrgComponent *winch)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (winch);
+	LrgComponent *rope = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_JOINT_COMPONENT) : NULL;
+	LrgJoint     *joint = rope != NULL ? lrg_joint_component_get_joint (LRG_JOINT_COMPONENT (rope)) : NULL;
+
+	return joint != NULL && lrg_joint_get_kind (joint) == LRG_JOINT_DISTANCE && !lrg_joint_component_get_broken (LRG_JOINT_COMPONENT (rope)) ? joint : NULL;
+}
+
 /* Before a step: what its rope does to the drum.  While that is taut the load moves as
  * the drum does: it is so much more to turn, and what is left of the pull is a torque.
  * A pull alone would be late by a step, and a heavy load would hop. */
@@ -558,14 +581,14 @@ load_winch (LrgMachineComponent *self,
 	LrgWinchComponent *winch = LRG_WINCH_COMPONENT (part->component);
 	LrgEntity3D       *entity = lrg_component_get_entity (part->component);
 	LrgComponent      *rope = lrg_entity3d_get_component (entity, LRG_TYPE_JOINT_COMPONENT);
-	LrgJoint          *joint = rope != NULL ? lrg_joint_component_get_joint (LRG_JOINT_COMPONENT (rope)) : NULL;
+	LrgJoint          *joint = get_rope (part->component);
 	const gdouble      radius = (gdouble) winch->radius;
 	gdouble            speed;
 	gdouble            mass = 0.0;
 	gboolean           at_end;
 
 	shaft->inertia += (gdouble) winch->inertia;
-	if (joint == NULL || lrg_joint_get_kind (joint) != LRG_JOINT_DISTANCE || lrg_joint_component_get_broken (LRG_JOINT_COMPONENT (rope)))
+	if (joint == NULL)
 	{
 		winch->tension = winch->mass = 0.0;
 		(void) lrg_drive_train_set_engaged (self->train, part->place->id, 0.0);
@@ -580,14 +603,7 @@ load_winch (LrgMachineComponent *self,
 		winch->length = (gdouble) most;
 	}
 	if (!winch->loaded)
-	{
-		gfloat force[3];
-
-		lrg_joint_get_applied_force (joint, force);
-		winch->tension = sqrt ((gdouble) force[0] * (gdouble) force[0] + (gdouble) force[1] * (gdouble) force[1] + (gdouble) force[2] * (gdouble) force[2]);
-		if (!isfinite (winch->tension))
-			winch->tension = 0.0;
-	}
+		winch->tension = get_pull (joint);
 	winch->loaded = FALSE;
 	{
 		LrgDynamicsWorld *physics = lrg_world3d_get_physics (world);
@@ -883,9 +899,11 @@ get_numbers (LrgMachineComponent *self,
 	else
 	{
 		const LrgWinchComponent *is = LRG_WINCH_COMPONENT (part->component);
+		LrgJoint                *rope = get_rope (part->component);
 
 		out[2] = is->length;
-		out[3] = is->tension;
+		/* what the next step would read of the physics, unless it was loaded itself */
+		out[3] = is->loaded || is->length < 0.0 || rope == NULL ? is->tension : get_pull (rope);
 		out[4] = is->turned;
 		out[5] = is->speed;
 		out[6] = is->faster;

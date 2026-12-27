@@ -92,6 +92,9 @@ GType lrg_render_item_kind_get_type (void) G_GNUC_CONST;
  *   depth of field reads the depth of the frame (water)
  * @LRG_RENDER_ITEM_FLAG_SHADOW_ONLY: only a shadow caster, never seen itself:
  *   the simpler stand-in of something drawn by another item. Since: 0.34
+ * @LRG_RENDER_ITEM_FLAG_CHANGES: looks different now and then, as what a lamp
+ *   rules: never merged into the static batch, which would be built anew each
+ *   time. Since: 0.42
  *
  * Render state flags of a render item.  TRANSPARENT wins over CUTOUT when
  * both are set.
@@ -107,7 +110,8 @@ typedef enum /*< flags >*/
 	LRG_RENDER_ITEM_FLAG_UNLIT          = 1 << 5,
 	LRG_RENDER_ITEM_FLAG_NO_CULL        = 1 << 6,
 	LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH    = 1 << 7,
-	LRG_RENDER_ITEM_FLAG_SHADOW_ONLY    = 1 << 8
+	LRG_RENDER_ITEM_FLAG_SHADOW_ONLY    = 1 << 8,
+	LRG_RENDER_ITEM_FLAG_CHANGES        = 1 << 9
 } LrgRenderItemFlags;
 
 LRG_AVAILABLE_IN_ALL

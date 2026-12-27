@@ -2299,8 +2299,12 @@ lrg_wiring_load (LrgWiring     *self,
 		_lrg_wiring_put_back (self, id, &kept);
 	}
 	for (i = 1; i < self->items->len; i++)
+	{
+		/* a plug that was put back was not pulled */
+		ITEM (self, i)->spark = 0.0;
 		if (ITEM (self, i)->name != NULL && !g_hash_table_contains (seen, ITEM (self, i)->name))
 			g_ptr_array_add (not, g_strdup (ITEM (self, i)->name));
+	}
 	if (unfit != NULL && not->len > 0)
 	{
 		g_ptr_array_add (not, NULL);

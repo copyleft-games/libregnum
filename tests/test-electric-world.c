@@ -430,6 +430,41 @@ take_away (LrgElectricPartComponent *is,
 	(void) lrg_world3d_remove_entity (data, lrg_world3d_find_by_name (data, "Electric"));
 }
 
+static void
+douse (LrgElectricPartComponent *is,
+       LrgWiringHarm             harm,
+       gpointer                  data)
+{
+	LrgEntity3D *hearth = lrg_world3d_find_by_name (data, "Hearth");
+
+	(void) is;
+	(void) harm;
+	if (hearth != NULL)
+		(void) lrg_world3d_remove_entity (data, hearth);
+}
+
+/* Two cables tear in one step, and who hears of the first puts the fire out by which the
+ * second is warmed. */
+static void
+test_doused (void)
+{
+	static const gchar second[] =
+		"  - {name: Hearth, components: [{type: fire3d, props: {lit: false}}]}\n"
+		"  - {name: Other, components: [{type: wire3d, props: {from: Grid, to: Lamp, slack: 0}}]}\n";
+	g_autofree gchar     *text = g_strconcat (line_text, second, NULL);
+	g_autoptr(LrgWorld3D) world = load (text);
+
+	play (world, 3);
+	g_assert_nonnull (lrg_fire_component_find (world));
+	g_signal_connect (part (world, "Cable"), "harmed", G_CALLBACK (douse), world);
+	g_signal_connect (part (world, "Other"), "harmed", G_CALLBACK (douse), world);
+	lrg_entity3d_set_position_xyz (lrg_world3d_find_by_name (world, "Lamp"), 50.0f, 3.0f, 0.0f);
+	play (world, 2);
+	g_assert_null (lrg_fire_component_find (world));
+	g_assert_cmpuint (look (world, "Cable").harm, ==, LRG_WIRING_HARM_CUT);
+	g_assert_cmpuint (look (world, "Other").harm, ==, LRG_WIRING_HARM_CUT);
+}
+
 /* Everything goes away in the handler that hears of it. */
 static void
 test_handlers (void)
@@ -608,6 +643,37 @@ test_state (void)
 	g_assert_cmpuint (look (b, "Cable").harm, ==, LRG_WIRING_HARM_CUT);
 }
 
+/* A level that was just made takes up a state and is shot at before its first step: its
+ * cable is cut as in the level that ran all along. */
+static void
+test_struck_early (void)
+{
+	g_autoptr(LrgWorld3D) a = load (line_text);
+	g_autoptr(LrgWorld3D) b = load (line_text);
+	const gdouble         at[3] = { 2.0, 3.0, -4.0 };
+	const gdouble         to[3] = { 0.0, 0.0, 1.0 };
+	LrgWorld3D           *both[2];
+	guint                 k;
+
+	play (a, 5);
+	{
+		g_autoptr(GBytes)         now = state_of (a);
+		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (now);
+		g_autoptr(GError)         error = NULL;
+
+		g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (lrg_electric_component_find (b)), buffer, &error));
+		g_assert_no_error (error);
+	}
+	both[0] = a;
+	both[1] = b;
+	for (k = 0; k < 2; k++)
+	{
+		strike (both[k], lrg_damage_event_new_projectile (at, to, 0.008, 400.0, 0.0045, 50.0));
+		play (both[k], 2);
+		g_assert_cmpuint (look (both[k], "Cable").harm, ==, LRG_WIRING_HARM_CUT);
+	}
+}
+
 /* Every piece of a state is refused. */
 static void
 test_damaged (void)
@@ -675,6 +741,8 @@ main (int    argc,
 	g_test_add_func ("/electric-world/torn", test_torn);
 	g_test_add_func ("/electric-world/wall", test_wall);
 	g_test_add_func ("/electric-world/handlers", test_handlers);
+	g_test_add_func ("/electric-world/doused", test_doused);
+	g_test_add_func ("/electric-world/struck-early", test_struck_early);
 	g_test_add_func ("/electric-world/gas", test_gas);
 	g_test_add_func ("/electric-world/fire", test_fire);
 	g_test_add_func ("/electric-world/warmth", test_warmth);

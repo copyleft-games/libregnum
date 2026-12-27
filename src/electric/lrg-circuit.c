@@ -1624,7 +1624,7 @@ is_part_sane (GArray     *nodes,
 	guint       k;
 
 	if (find_fault (&part->is) != NULL || !(part->worn >= 0.0 && part->worn <= 1.0) || !is_least (part->kelvin, 0.0) || !(part->ohms >= 0.0) ||
-	    !isfinite (part->emf))
+	    !(fabs (part->emf) <= 1e12))
 		return FALSE;
 	for (k = 0; k < count_ends (part->is.kind); k++)
 	{
@@ -1713,7 +1713,8 @@ lrg_circuit_load_state (LrgSimStateful  *stateful,
 	ledger.used = lrg_state_buffer_read_double (buffer);
 	if (sane && !lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	if (!sane || !isfinite (ledger.given) || !isfinite (ledger.stored) || !isfinite (ledger.heat) || !isfinite (ledger.used))
+	/* so much that the next step adds nothing to it, or runs over, was never reckoned */
+	if (!sane || !(fabs (ledger.given) <= 1e60) || !(fabs (ledger.stored) <= 1e60) || !(fabs (ledger.heat) <= 1e60) || !(fabs (ledger.used) <= 1e60))
 	{
 		g_set_error (error, LRG_CIRCUIT_ERROR, LRG_CIRCUIT_ERROR_STATE, "The state of a circuit is damaged, or of version %u and not %u",
 		             version, STATE_VERSION);

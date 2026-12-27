@@ -82,7 +82,7 @@ G_GNUC_INTERNAL void _lrg_electric_part_set_property (GObject      *object,
                                                       guint         prop_id,
                                                       const GValue *value,
                                                       GParamSpec   *pspec);
-/* Gives an appliance what it had when a state was saved. */
+/* Gives an appliance what it had when a state was saved; NULL: none. */
 G_GNUC_INTERNAL void _lrg_appliance_put_power (LrgApplianceComponent *self,
                                                const LrgPower        *power);
 /* Whether from or to was set since this was last asked. */

@@ -153,7 +153,7 @@ The renderer caches =GrlModel=, =GrlTexture= and =LrgMaterial= (=.rmat=, =lrg_wo
 :PROPERTIES:
 :CUSTOM_ID: concepts-static-batching
 :END:
-With =LRG_WORLD3D_RENDER_FLAG_BATCH_STATIC= in the lit mode, the opaque items of entities marked static (=lrg_entity3d_set_static()=) that are solid primitives or =GrlMesh= meshes, untextured, single-sided, lit and without an emission, are merged into one =LrgStaticBatch= (colours baked into vertex colours, one chunk per 65535 vertices and layer) and drawn in a few calls with the light-set shader. The batch is rebuilt only when the set changes (entity, world version, shape, parameters, colour, matrix or layer); everything else draws item by item. Shadow passes replay the items individually. =lrg_world3d_renderer_get_batched_count()= reports how many items went through the batch.
+With =LRG_WORLD3D_RENDER_FLAG_BATCH_STATIC= in the lit mode, the opaque items of entities marked static (=lrg_entity3d_set_static()=) that are solid primitives or =GrlMesh= meshes, untextured, single-sided, lit, without an emission and not ruled by a =lamp3d= (=LRG_RENDER_ITEM_FLAG_CHANGES=), are merged into one =LrgStaticBatch= (colours baked into vertex colours, one chunk per 65535 vertices and layer) and drawn in a few calls with the light-set shader. The batch is rebuilt only when the set changes (entity, world version, shape, parameters, colour, matrix or layer); everything else draws item by item. Shadow passes replay the items individually. =lrg_world3d_renderer_get_batched_count()= reports how many items went through the batch.
 
 *** Headless recording
 :PROPERTIES:

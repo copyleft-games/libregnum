@@ -58,8 +58,12 @@ void
 _lrg_appliance_put_power (LrgApplianceComponent *self,
                           const LrgPower        *power)
 {
-	self->fed = TRUE;
-	self->power = *power;
+	if (power == NULL && !self->fed)
+		return;
+	self->fed = power != NULL;
+	memset (&self->power, 0, sizeof self->power);
+	if (power != NULL)
+		self->power = *power;
 	give (self);
 }
 
@@ -80,13 +84,7 @@ lrg_appliance_component_stepped (LrgElectricPartComponent *part,
 static void
 lrg_appliance_component_released (LrgElectricPartComponent *part)
 {
-	LrgApplianceComponent *self = LRG_APPLIANCE_COMPONENT (part);
-
-	if (!self->fed)
-		return;
-	self->fed = FALSE;
-	memset (&self->power, 0, sizeof self->power);
-	give (self);
+	_lrg_appliance_put_power (LRG_APPLIANCE_COMPONENT (part), NULL);
 }
 
 static void

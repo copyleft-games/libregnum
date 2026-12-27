@@ -204,6 +204,7 @@ All speeds after a step are found together, so any step is stable, stiff gears d
 :PROPERTIES:
 :CUSTOM_ID: machine-train-limits
 :END:
+- No shaft turns faster than 1e6 rad/s. What would drive it on is heat, in the ledger as well.
 - Shafts are stiff: they do not twist, whip or break. Gears have no play.
 - A clutch holds as much as it slips: there is no higher friction at rest.
 - What becomes warm in a clutch, a brake or a gear is in =heat= of its reading, and warms nothing by itself.

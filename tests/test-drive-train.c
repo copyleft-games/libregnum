@@ -986,6 +986,44 @@ test_state (void)
 	}
 }
 
+/* Something light that nothing holds: it comes to an end, can be ruled and saved there,
+ * and what would have made it faster is heat. */
+static void
+test_fastest (void)
+{
+	g_autoptr(LrgDriveTrain) train = lrg_drive_train_new ();
+	g_autoptr(LrgDriveTrain) other = lrg_drive_train_new ();
+	g_autoptr(GBytes)        bytes = NULL;
+	g_autoptr(GError)        error = NULL;
+	LrgDriveShaft            is = { 0 };
+	LrgDriveLedger           books;
+	guint                    id;
+	guint                    i;
+
+	is.inertia = 0.001;
+	is.drive = 100.0;
+	id = lrg_drive_train_add_shaft (train, &is, &error);
+	g_assert_no_error (error);
+	for (i = 0; i < 900; i++)
+		g_assert_true (lrg_drive_train_step (train, 1.0 / 60.0));
+	g_assert_true (lrg_drive_train_get_shaft (train, id, &is));
+	g_assert_cmpfloat (is.speed, ==, 1e6);
+	lrg_drive_train_get_ledger (train, &books);
+	g_assert_cmpfloat (books.heat, >, 0.0);
+	g_assert_cmpfloat_with_epsilon (books.stored, 0.5 * 0.001 * 1e12, 1.0);
+	g_assert_cmpfloat_with_epsilon (books.given, books.stored + books.used + books.heat, 1e-9 * books.given);
+	bytes = save (train);
+	g_assert_true (load (other, bytes, &error));
+	g_assert_no_error (error);
+	is.drive = 0.0;
+	is.friction = 1000.0;
+	g_assert_true (lrg_drive_train_set_shaft (train, id, &is));
+	for (i = 0; i < 120; i++)
+		(void) lrg_drive_train_step (train, 1.0 / 60.0);
+	g_assert_true (lrg_drive_train_get_shaft (train, id, &is));
+	g_assert_cmpfloat (is.speed, ==, 0.0);
+}
+
 static void
 test_damaged (void)
 {
@@ -1020,7 +1058,7 @@ test_damaged (void)
 		after = save (other);
 		g_assert_true (g_bytes_equal (before, after));
 	}
-	for (i = 0; i < 20000; i++)
+	for (i = 0; i < 60000; i++)
 	{
 		g_autofree guint8       *copy = g_memdup2 (g_bytes_get_data (bytes, NULL), size);
 		g_autoptr(GBytes)        bad = NULL;
@@ -1030,7 +1068,16 @@ test_damaged (void)
 		copy[g_rand_int_range (rand, 0, (gint) size)] ^= (guint8) (1 << g_rand_int_range (rand, 0, 8));
 		bad = g_bytes_new_take (g_steal_pointer (&copy), size);
 		if (load (third, bad, &error))
+		{
+			g_autoptr(GBytes)        again = NULL;
+			g_autoptr(LrgDriveTrain) fourth = lrg_drive_train_new ();
+
+			/* what was let in stays something that can be saved */
 			(void) lrg_drive_train_step (third, DT);
+			again = save (third);
+			g_assert_true (load (fourth, again, &error));
+			g_assert_no_error (error);
+		}
 		else
 			g_assert_nonnull (error);
 	}
@@ -1176,6 +1223,7 @@ main (int   argc,
 	g_test_add_func ("/drive-train/generator", test_generator);
 	g_test_add_func ("/drive-train/random", test_random);
 	g_test_add_func ("/drive-train/state", test_state);
+	g_test_add_func ("/drive-train/fastest", test_fastest);
 	g_test_add_func ("/drive-train/damaged", test_damaged);
 	g_test_add_func ("/drive-train/refused", test_refused);
 	return g_test_run ();

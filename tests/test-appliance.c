@@ -779,6 +779,29 @@ test_own (void)
 /* What a lamp and a fan were given is part of the state: they work with that until the
  * next step, whatever is switched in between. */
 static void
+test_back_before (void)
+{
+	g_autoptr(LrgWorld3D)     world = load (lamp_text);
+	g_autoptr(LrgStateBuffer) out = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer) in = NULL;
+	g_autoptr(GBytes)         bytes = NULL;
+	g_autoptr(GError)         error = NULL;
+	LrgSimStateful           *electric = LRG_SIM_STATEFUL (part (world, "Electric", LRG_TYPE_ELECTRIC_COMPONENT));
+
+	/* from before its first step: nothing had current yet, and nothing keeps it */
+	lrg_sim_stateful_save_state (electric, out);
+	bytes = lrg_state_buffer_to_bytes (out);
+	run (world, 0.5);
+	g_assert_cmpfloat (power_of (world, "Bulb").watts, >, 50.0);
+	in = lrg_state_buffer_new_from_bytes (bytes);
+	g_assert_true (lrg_sim_stateful_load_state (electric, in, &error));
+	g_assert_no_error (error);
+	g_assert_false (lrg_appliance_component_get_power (part (world, "Bulb", LRG_TYPE_APPLIANCE_COMPONENT), &(LrgPower) { 0 }));
+	run (world, 0.5);
+	g_assert_cmpfloat (power_of (world, "Bulb").watts, >, 50.0);
+}
+
+static void
 test_stateful (void)
 {
 	g_autoptr(LrgWorld3D)     a = load (lamp_text);
@@ -862,5 +885,6 @@ main (int   argc,
 	g_test_add_func ("/appliance/motor", test_motor);
 	g_test_add_func ("/appliance/own", test_own);
 	g_test_add_func ("/appliance/stateful", test_stateful);
+	g_test_add_func ("/appliance/back-before", test_back_before);
 	return g_test_run ();
 }

@@ -2521,7 +2521,7 @@ item_is_batchable (const LrgRenderItem *item)
 		return FALSE;
 	if (lrg_render_item_get_category (item) != LRG_RENDER_CATEGORY_OPAQUE)
 		return FALSE;
-	if ((item->flags & (LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED | LRG_RENDER_ITEM_FLAG_UNLIT)) != 0 || item->texture != NULL)
+	if ((item->flags & (LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED | LRG_RENDER_ITEM_FLAG_UNLIT | LRG_RENDER_ITEM_FLAG_CHANGES)) != 0 || item->texture != NULL)
 		return FALSE;
 	/* An LrgMaterial binds maps and parameters per draw: not mergeable */
 	if (item->material != NULL && LRG_IS_MATERIAL (item->material))
