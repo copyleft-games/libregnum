@@ -552,6 +552,7 @@ TEST_SOURCES := \
 	test-editor-app-studio.c \
 	test-editor-app-air.c \
 	test-editor-app-power.c \
+	test-editor-app-life.c \
 	test-editor-app-bench.c \
 	test-editor-app-audio.c \
 	test-editor-app-music.c \

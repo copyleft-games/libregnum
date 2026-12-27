@@ -984,6 +984,7 @@
 #include "editor/ui/lrg-editor-render-panel.h"
 #include "editor/ui/lrg-editor-air-panel.h"
 #include "editor/ui/lrg-editor-power-panel.h"
+#include "editor/ui/lrg-editor-life-panel.h"
 #include "editor/ui/lrg-editor-materials-panel.h"
 #include "editor/ui/lrg-editor-weight-panel.h"
 #include "editor/ui/lrg-editor-bench-panel.h"
