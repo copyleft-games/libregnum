@@ -8,3 +8,6 @@ Files of =LrgSpecies= (=docs/modules/life/creature.org=). They are part of libre
 - *Speeds* are what the animals are said to reach, not what was timed on a course.
 - *=coat=* of the cow is that of autumn: with it =test-warm-body= holds the cold at which it begins to burn more against published numbers.
 - *=shy=, =company=, =fears=, =bite=, =remembers=, =talks=, =loud=, =scent=, =nose= and =room=* are guesses that look right in play.
+
+* bodies/
+Skin, bones, coat and prefab of a deer, a wolf and a dog, made from shapes by eye; no scan, model or picture of anybody else is in them. =docs/modules/life/bodies.org= says how to use them and how to make another.

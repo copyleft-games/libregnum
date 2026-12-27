@@ -15,6 +15,7 @@ Something has to live in a level. Here a deer drinks because it is thirsty, stop
 - [[file:routines.org][Routines, places and doors]]: people who keep hours, beds, workplaces, doors
 - [[file:memory.org][Memory, friends and news]]: what stays, grudges, and who tells whom
 - [[file:ecology.org][Animals of a whole land]]: counted far away, creatures near a player
+- [[file:bodies.org][Bodies of animals]]: a deer, a wolf and a dog, and =gait3d= that walks them
 - [[file:outdoors.org][Time, weather and warmth]]: one clock and one weather for a level, and what cold does to a body
 
 *Headers* - =life/*.h= (through =<libregnum.h>=)
@@ -84,6 +85,7 @@ In a level the same takes two components: see [[file:creature.org::#creature-lev
 | give it water, food, a bed, shelter | =lrg_life_place_init()=, =lrg_life_add_place()= |
 | have it remember, like or hate somebody | =lrg_life_remember()=, =lrg_life_change_opinion()=: [[file:memory.org][memory]] |
 | have it keep hours | =lrg_life_add_routine()=, =lrg_life_set_routine()=: [[file:routines.org][routines]] |
+| give it legs and a coat | =gait3d=, =LrgGait=: [[file:bodies.org][bodies]] |
 | fill a whole valley with animals | =LrgEcology=, =region3d=: [[file:ecology.org][ecology]] |
 | put one to sleep and wake it | =lrg_life_send_away()=, =lrg_life_call_back()=, =lrg_life_is_away()= |
 | walls that hide and shelter | =lrg_life_set_look()=; =life3d= does it with the bodies of the level |

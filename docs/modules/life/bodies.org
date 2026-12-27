@@ -1,0 +1,203 @@
+* Bodies of animals
+:PROPERTIES:
+:CUSTOM_ID: life-bodies
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Life]]* > Bodies
+#+end_quote
+
+A creature is a point that wants something. This page gives it legs. A deer, a wolf and a dog come with the engine, each with bones, a skin and a coat, and =gait3d= walks them: no animation was made for them, each foot is put where the ground is. They walk, trot and gallop as fast as they go, graze, lie down, limp when they are hurt and fall when they die. Since 0.43.
+
+[[file:images/bodies-gallop.png]]
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: bodies-quick
+:END:
+A deer that lives and is seen:
+
+#+begin_src yaml :load level
+type: level
+name: meadow
+nodes:
+  - name: Life
+    components:
+      - {type: life3d, props: {hour: 8, day-length: 1200}}
+  - name: Ground
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 200, half-extent-y: 1, half-extent-z: 200, offset-y: -1}}
+  - name: Doe
+    components:
+      - {type: creature3d, props: {species: deer, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: deer, body-mass: 60}}
+#+end_src
+
+The same three components are in the prefabs =deer.rprefab=, =wolf.rprefab= and =dog.rprefab= under =data/creatures/bodies/=. The animals of a =region3d= take them by name: =bodies: "deer; wolf"= in the =life3d=.
+
+The gait alone, without a level, a picture or a creature:
+
+#+begin_src c :snippet run
+int
+main (int    argc,
+      char **argv)
+{
+	const gfloat       rotation[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	gfloat             at[3] = { 0.0f, 0.0f, 0.0f };
+	const gchar       *path = argc > 1 ? argv[1] : "../data/creatures/bodies/deer.rig.yaml";
+	g_autoptr(GError)  error = NULL;
+	g_autoptr(LrgRig)  rig = lrg_rig_new_from_file (path, &error);
+	g_autoptr(LrgGait) gait = NULL;
+	guint              i;
+
+	g_assert_no_error (error);
+	gait = lrg_gait_new (rig, &error);
+	g_assert_no_error (error);
+	for (i = 0; i < 240; i++)
+	{
+		at[0] += 1.2f / 60.0f;
+		lrg_gait_step (gait, at, rotation, 1.0f / 60.0f);
+	}
+	g_assert_cmpint (lrg_gait_get_kind (gait), ==, LRG_GAIT_KIND_WALK);
+	return 0;
+}
+#+end_src
+
+** gait3d
+:PROPERTIES:
+:CUSTOM_ID: bodies-gait3d
+:END:
+Stands beside a =person3d= whose bones have four legs, and moves it. With a =creature3d= on the same entity it does what the creature does; without one it goes with the entity, however that is moved.
+
+| Property | Default | Unit, range | What it does |
+|----------+---------+-------------+--------------|
+| =posture= | up | up, graze, watch, lie, sleep, dead | what it does while it stands; a =creature3d= beside it sets this by what the creature does |
+| =limp-front-left= | 0 | 0 to 1 | how much it spares this leg |
+| =limp-front-right= | 0 | 0 to 1 | the same |
+| =limp-back-left= | 0 | 0 to 1 | the same |
+| =limp-back-right= | 0 | 0 to 1 | the same |
+| =falls= | true | | when it dies, physics has the body; false: it lies down on its side by itself |
+| =ground-mask= | all | layers | which bodies of the level it stands on; never on creatures |
+
+- *Facing*: a creature looks along -Z, these bodies along +X. That is what =facing: 90= of the =creature3d= is for.
+- *Limping*: a creature with less than 70 % of its health limps, on the leg nearest to its last wound. When nobody knows where it was hit, its number decides.
+- *Falling* needs a level with physics and a body that is not scaled. The muscles let go over 0.7 s, then it is a ragdoll of =body-mass= kilograms. In a match between computers set =falls: false=: how a ragdoll comes to lie is not part of the saved state.
+
+*** person-path by name
+:PROPERTIES:
+:CUSTOM_ID: bodies-path
+:END:
+A =person-path= without a dot and a slash, such as =deer=, is looked for as =bodies/deer.person.yaml= in the folders of =LRG_CREATURE_PATH=, then in the =creatures= folder of the installed data. The prefabs of =bodies= are found in the same way.
+
+** The three animals
+:PROPERTIES:
+:CUSTOM_ID: bodies-three
+:END:
+| Name | Height of the back | Mass | Looks |
+|------+--------------------+------+-------|
+| =deer= | 0.95 m | 60 kg | a doe, brown with a white rump |
+| =wolf= | 0.75 m | 40 kg | grey, a bushy tail with a dark tip |
+| =dog= | 0.55 m | 25 kg | a farm dog, brown with white paws, hanging ears |
+
+[[file:images/bodies-graze.png]]
+
+Each is a handful of text files in =data/creatures/bodies/=: =.rig.yaml= (bones), =.shape.yaml= and =.mesh.yaml= (skin with its colours), =.rgroom= (coat) and =.person.yaml=, which ties them together.
+
+*** One of your own
+:PROPERTIES:
+:CUSTOM_ID: bodies-own
+:END:
+1. Copy the files of the nearest one and change the numbers. The body looks along +X and stands on y = 0.
+2. The rig needs four limbs with a heel and a ball: =front_foot.L=, =front_foot.R=, =back_foot.L=, =back_foot.R=. The chain of spine and neck is taken from the parents of =head=. Bones whose names begin with =tail= swing behind.
+3. Colours are painted in the shape. The coat takes them where =skin-color= is above 0, also when the skin has a texture; =root-color= and =tip-color= then make it darker and lighter.
+4. Look at it with =person3d= and =gait3d= on an entity, before it gets a life.
+
+Another size of the same animal is a =scale= of its entity: strides and speeds follow by themselves, a fawn at half the size trots where the doe still walks.
+
+** From code
+:PROPERTIES:
+:CUSTOM_ID: bodies-code
+:END:
+| To | Call |
+|----+------|
+| have the gait of a =gait3d= | =lrg_gait_component_new()=, =lrg_gait_component_get_gait()=: NULL until the body is there |
+| make one | =lrg_gait_new()=; =LRG_MESH_DATA_ERROR_MISSING= names the leg that the rig lacks |
+| move it | =lrg_gait_step()= with where it is and how it is turned, once a step |
+| give it ground | =lrg_gait_set_ground()=: a function that says how high the ground is and how it leans; without one it is flat |
+| have it graze, lie, sleep | =lrg_gait_set_posture()= |
+| have it limp | =lrg_gait_set_limp()= |
+| make it larger | =lrg_gait_set_scale()=, =lrg_gait_get_scale()= |
+| know how it goes | =lrg_gait_get_kind()=, =lrg_gait_get_stride()= |
+| know where a foot is, for a print or a sound | =lrg_gait_get_foot()=: TRUE while it stands |
+| know where a bone is, for a collar | =lrg_gait_get_bone()= |
+
+From a script the properties of =gait3d= are set as those of any component.
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: bodies-how
+:END:
+- *Speed decides*. The number of Froude, F = v²/(g·l) with the length l of the legs, says which gait it is: a walk below 0.5, a gallop above 2.5, a trot between. It changes back at 0.8 of that, so it does not flutter.
+- *The stride* is 2.4 · F^0.34 legs long, and at least 0.55. A foot is on the ground for as much of it as the leg can reach.
+- *The order of the feet*: at a walk one after the other, the front foot of a side after its back one, a quarter of the stride apart. At a trot two and two across. At a gallop the back pair, then the front pair.
+- *A foot that stands does not move* until it is lifted. One in the air flies to where the hip will be when it lands, over what lies between.
+- *The body* stands as high as its feet allow, leans with a slope, and goes down when a leg is too short: up to 24 % of a leg at a walk, 13 % when it is faster.
+- *The mouth reaches the ground*: the neck bends as far as it needs to, and where it is too short the front legs give way.
+
+** What is held by tests
+:PROPERTIES:
+:CUSTOM_ID: bodies-tests
+:END:
+=tests/test-creature-body.c= checks all three animals.
+
+| What | Bound | Measured |
+|------+-------+----------|
+| a standing foot off the ground, or slipping in a step; 0.3 to 4 m/s, slopes of -30, 0, 10 and 30 in 100 | 1 mm | 0.5 mm |
+| the same at full gallop | 20 mm | 13 mm, the deer uphill at 15 m/s |
+| stairs of 12 cm at 0.8 m/s, off a tread | 10 mm | 7 mm, the dog going down |
+| one at 0.05, 0.25, 4 and 30 times the size at the speed of the same F | the same gait and stride | |
+
+Faster than a walk on stairs, feet go through the edges: up to 82 mm at a trot over steps of 10 cm.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: bodies-cost
+:END:
+On one core of a desktop with 12, other programs running: 5 to 6 µs a step for =LrgGait= alone, 9 µs for each of 50 deer in a level, with the four rays that look for the ground. Building the body the first time takes seconds, so the prefabs have =wait: false= and an animal appears when it is ready. Drawing coats costs more than all of this; =levels= in the =.person.yaml= thin them out far away.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: bodies-limits
+:END:
+- *The stride*: that animals of any size go alike at the same F is from Alexander and Jayes. The numbers 2.4 and 0.34 are given as theirs from memory; the paper could not be opened to check them. Another study found about 1.8 · F^0.39 over all its species, a quarter shorter at F = 1.
+- *The borders* 0.5 and 2.5 are rounded, and the 0.8 for changing back is a guess.
+- The order and time of the feet at a gallop, how the back bends, the 0.7 s of falling and which leg limps when nobody knows were chosen by eye.
+- There is one gallop, no canter, pace or bound, and no jump: it does not leave the ground on purpose.
+- Feet are points with a direction. Toes and hooves do not spread, and nothing sinks into mud.
+- Two animals can stand in each other; only a =nav-agent3d= keeps them apart.
+- Their looks were made from shapes by eye. They are not models of a breed.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: bodies-trouble
+:END:
+| What is seen | Why |
+|--------------+-----|
+| it goes sideways | =facing: 90= is missing on the =creature3d= |
+| it hangs in the air or stands in the ground | the ground has no body: =rigid-body3d= and =collider3d=, or =ground-mask= leaves it out |
+| "front_foot.L" in a warning, and it stands stiff | the body beside it has no four legs |
+| it dies and lies down stiffly | no physics in the level, a scaled entity, or =falls: false= |
+| its coat is one colour | =skin-color= in the =.rgroom= is 0 |
+
+** Sources
+:PROPERTIES:
+:CUSTOM_ID: bodies-sources
+:END:
+- R. McN. Alexander, A. S. Jayes: A dynamic similarity hypothesis for the gaits of quadrupedal mammals. Journal of Zoology 201 (1983), 135-152. [[https://zslpublications.onlinelibrary.wiley.com/doi/10.1111/j.1469-7998.1983.tb04266.x][doi:10.1111/j.1469-7998.1983.tb04266.x]]
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: bodies-see
+:END:
+- [[file:creature.org][Creatures in levels]], [[file:ecology.org][Animals of a whole land]], [[file:../person/index.org][Persons]], [[file:../animation/rig.org][Rigs]]

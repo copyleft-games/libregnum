@@ -35,7 +35,7 @@ nodes:
       - {type: region3d, props: {radius: 1500, most: 90000, grows: 2500, animals: "deer: 80; wolf: 3"}}
 #+end_src
 
-To be seen the animals need bodies: =bodies: "deer=prefabs/deer.rprefab; wolf=prefabs/wolf.rprefab"= in the =life3d=.
+To be seen the animals need bodies. =bodies: "deer; wolf"= in the =life3d= takes [[file:bodies.org][those that come with the engine]]; your own are named with a file: =bodies: "deer=prefabs/deer.rprefab; wolf=prefabs/wolf.rprefab"= in the =life3d=.
 
 From code, without a level:
 
