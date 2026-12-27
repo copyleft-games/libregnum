@@ -45,6 +45,13 @@ LrgSpecies * _lrg_creature_component_ensure_species (LrgCreatureComponent *self,
 G_GNUC_INTERNAL
 void _lrg_creature_component_get_feet (LrgCreatureComponent *self,
                                        gdouble              *out);
+/* Of a guest: switched off, for the server has not told of it. */
+G_GNUC_INTERNAL
+gboolean _lrg_creature_component_is_hidden (LrgCreatureComponent *self);
+/* Each step, whether the server says what its life does or not. */
+G_GNUC_INTERNAL
+void _lrg_creature_component_obey (LrgCreatureComponent *self,
+                                   gboolean              told);
 /* Before the step: where somebody else has moved it. */
 G_GNUC_INTERNAL
 void _lrg_creature_component_report (LrgCreatureComponent *self,

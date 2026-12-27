@@ -133,6 +133,10 @@ typedef struct
 	guint32       n_ties;
 	LifeTie       ties[LIFE_TIES];
 	gint64        left;        /* the clock when it went away */
+	/* of a guest; not in a state */
+	gboolean      untold;      /* away because the server has not told of it */
+	gdouble       told_at[3];  /* where it is by what the server said */
+	gdouble       told_for;    /* s since then */
 } Creature;
 
 typedef struct
@@ -224,6 +228,7 @@ struct _LrgLife
 	GArray         *moments;
 	GArray         *news;
 	guint           loads;           /* how many states it took */
+	gboolean        told;            /* a guest: LrgLifeReplica says what they do */
 	guint32         next_id;
 	guint64         steps;
 	gdouble         scent_waited;
@@ -320,6 +325,46 @@ G_GNUC_INTERNAL
 gdouble _lrg_world_clock_find_year_share (LrgWorldClock *self,
                                           gint64         ticks,
                                           guint         *out_days);
+
+/* --- LrgLifeReplica --- */
+
+/* s that a guest has one go on as it was told */
+#define LIFE_UNTOLD 2.0
+
+/* What a server says of one */
+typedef struct
+{
+	gdouble  at[3];
+	gdouble  velocity[3];
+	gdouble  heading[3];
+	gdouble  health;
+	guint    action;
+	gboolean busy;
+	gboolean alive;
+} LifeTold;
+
+/* While it is told nobody in it does anything by himself; all are away to begin with */
+G_GNUC_INTERNAL
+void _lrg_life_set_told (LrgLife  *self,
+                         gboolean  told);
+G_GNUC_INTERNAL
+gboolean _lrg_life_is_told (LrgLife *self);
+/* Sends one away that is out of sight, dead or alive; not one that somebody here guides */
+G_GNUC_INTERNAL
+void _lrg_life_hide (LrgLife *self,
+                     guint    id);
+G_GNUC_INTERNAL
+void _lrg_life_show (LrgLife *self,
+                     guint    id);
+G_GNUC_INTERNAL
+const gchar * _lrg_life_get_species_of (LrgLife *self,
+                                        guint    id);
+/* @fresh: it is put there, and does not have to go */
+G_GNUC_INTERNAL
+void _lrg_life_be_told (LrgLife        *self,
+                        guint           id,
+                        const LifeTold *is,
+                        gboolean        fresh);
 
 /* lrg-life-senses.c */
 G_GNUC_INTERNAL

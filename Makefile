@@ -712,6 +712,7 @@ PUBLIC_HEADERS := \
 	src/life/lrg-door-component.h \
 	src/life/lrg-life-component.h \
 	src/life/lrg-life-brain.h \
+	src/life/lrg-life-replicator.h \
 	src/electric/lrg-circuit.h \
 	src/machine/lrg-drive-train.h \
 	src/machine/lrg-motor-sound.h \
@@ -2001,6 +2002,7 @@ SOURCES := \
 	src/life/lrg-life-watch.c \
 	src/life/lrg-life-component.c \
 	src/life/lrg-life-brain.c \
+	src/life/lrg-life-replicator.c \
 	src/electric/lrg-sparse.c \
 	src/machine/lrg-drive-train.c \
 	src/machine/lrg-motor-sound.c \
