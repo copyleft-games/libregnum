@@ -49,7 +49,7 @@ static const MethodPage method_pages[] =
 /* Pages whose links and levels are checked; folders count for all in them */
 static const gchar *const checked_pages[] =
 {
-	"modules/audio/binaural.org", "modules/audio/hrtf-profiles.org", "examples/binaural-demo.org", "examples/hrtf-fitting.org", "modules/bond", "modules/net", "modules/replay", "guides/multiplayer.org", "epics/living-world.org"
+	"modules/audio/binaural.org", "modules/audio/hrtf-profiles.org", "guides/headphones-and-vr.org", "examples/binaural-demo.org", "examples/hrtf-fitting.org", "modules/bond", "modules/net", "modules/replay", "guides/multiplayer.org", "epics/living-world.org"
 };
 
 static gchar *

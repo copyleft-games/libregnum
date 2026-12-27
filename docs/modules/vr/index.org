@@ -169,7 +169,7 @@ lrg_vr_stub_set_controller_buttons (hmd, LRG_VR_HAND_RIGHT, LRG_VR_CONTROLLER_BU
 | =service= | #LrgVRService | NULL | the headset; NULL is =lrg_vr_service_get_default()= |
 | =scale= | float | 1 | units of the level in a metre of the room |
 
-Tell the engine which headset there is, once: =lrg_vr_service_set_default (service)=. Without one, or before its session runs, the entity stays as the level has it. In code: =lrg_vr_head_component_new()=, =lrg_vr_head_component_set_service()=, =lrg_vr_head_component_get_service()=. Turn on [[file:../audio/mixer.org::#mixer-thread][the mixer's thread]] too, or a turn is heard 85 ms late.
+Tell the engine which headset there is, once: =lrg_vr_service_set_default (service)=. Without one, or before its session runs, the entity stays as the level has it. In code: =lrg_vr_head_component_new()=, =lrg_vr_head_component_set_service()=, =lrg_vr_head_component_get_service()=. The guide is [[file:../../guides/headphones-and-vr.org][Headphones and VR]]. Turn on [[file:../audio/mixer.org::#mixer-thread][the mixer's thread]] too, or a turn is heard 85 ms late.
 
 *** LrgOpenXRService
 :PROPERTIES:

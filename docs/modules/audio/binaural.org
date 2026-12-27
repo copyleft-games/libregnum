@@ -14,7 +14,7 @@
 *[[file:../../index.org][Home]]* > [[file:index.org][Audio]] > Binaural sound
 #+end_quote
 
-With headphones a sound can be above, below, in front or behind, and not only left or right. An ear tells these apart by what the outer ear and the shoulders do to high notes, which was measured on heads ([[file:hrtf-profiles.org][Measured heads]]). =LrgBinaural= filters sounds with such a head; the sound of a level, =air-sound3d= and =LrgAirSound=, uses it when its ears are =binaural=. It is for headphones only: over speakers it colours everything and places nothing.
+With headphones a sound can be above, below, in front or behind, and not only left or right. An ear tells these apart by what the outer ear and the shoulders do to high notes, which was measured on heads ([[file:hrtf-profiles.org][Measured heads]]). =LrgBinaural= filters sounds with such a head; the sound of a level, =air-sound3d= and =LrgAirSound=, uses it when its ears are =binaural=. It is for headphones only: over speakers it colours everything and places nothing. [[file:../../guides/headphones-and-vr.org][Headphones and VR]] is the way there step by step.
 
 [[file:../../examples/images/binaural-demo.png]]
 
