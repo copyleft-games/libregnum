@@ -16,6 +16,7 @@ The third track of the Living World epic.
 - **Bodies** (`src/animation/lrg-gait.*`): four legs with feet on slopes and steps; deer, wolf and dog with coats.
 - **Saved now**: navigation crowds, behaviour trees, logic machines, blackboards.
 - **Tools**: the Life panel, `lrgeditorctl life`, two guides and ten recipes, two examples.
+- **Fixed**: the Air panel brought back the materials of a project that was closed while its level stayed open.
 - **Remaining**: nothing flies or swims, no breeding with genetics, no canter or jump; feet hang on slopes above 40°; the numbers of the stride are unconfirmed; ordinary crowds still jam at narrow doors unless `right-of-way` is on; levels with a `landscape3d` are not the same to the bit between processors; no network rule yet (0.44).
 
 ### v0.42.0: power
