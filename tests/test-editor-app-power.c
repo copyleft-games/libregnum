@@ -367,6 +367,298 @@ test_connect (EditorAppFixture *f,
 	g_assert_cmpstr (before, ==, after);
 }
 
+/* ----- The panel ----- */
+
+/* An editor without a window has no viewport of its own. */
+static void
+show_viewport (EditorAppFixture *f)
+{
+	LrgDockPanel           *dock;
+	LrgEditorViewportSplit *split;
+
+	if (efx_find (f, "viewport-split") != NULL)
+		return;
+	dock = lrg_dock_area_get_panel (lrg_editor_app_get_dock (f->app), "viewport");
+	g_assert_nonnull (dock);
+	split = lrg_editor_viewport_split_new (f->app);
+	lrg_dock_panel_set_child (dock, LRG_WIDGET (split));
+	g_object_unref (split);
+	efx_frames (f, 3);
+}
+
+/* Clicks in the viewport on a place of the level. */
+static void
+click_at (EditorAppFixture *f,
+          gfloat            x,
+          gfloat            y,
+          gfloat            z)
+{
+	const LrgEditorView *view = &lrg_editor_view_state_get_camera (lrg_editor_app_get_view_state (f->app), 0)->view;
+	const gfloat         at[3] = { x, y, z };
+	gfloat               rx;
+	gfloat               ry;
+	gfloat               rw;
+	gfloat               rh;
+	gfloat               u;
+	gfloat               v;
+
+	efx_viewport_rect (f, &rx, &ry, &rw, &rh);
+	g_assert_true (lrg_editor_view_project (view, at, &u, &v, NULL));
+	g_assert_cmpfloat (u, >, 0.0f);
+	g_assert_cmpfloat (u, <, view->width);
+	g_assert_cmpfloat (v, >, 0.0f);
+	g_assert_cmpfloat (v, <, view->height);
+	efx_click (f, rx + u * rw / view->width, ry + v * rw / view->width);
+	efx_frame (f);
+}
+
+static void
+test_panel (EditorAppFixture *f,
+            gconstpointer     data)
+{
+	g_autoptr(LrgDebugDraw) draw = lrg_debug_draw_new ();
+	g_autoptr(LrgPaintList) list = lrg_paint_list_new ();
+	g_autoptr(JsonNode)     keep = NULL;
+	LrgEditorPowerPanel    *panel;
+	LrgEditorView           view;
+	JsonObject             *o;
+	guint                   i;
+
+	open_level (f, HOUSE);
+	panel = lrg_editor_power_panel_find (f->app);
+	g_assert_nonnull (panel);
+	lrg_editor_view_init_default (&view, 1280.0f, 720.0f);
+	/* nothing is drawn before somebody asks */
+	g_assert_cmpint (lrg_editor_power_panel_get_overlay (panel), ==, LRG_EDITOR_POWER_OVERLAY_NONE);
+	g_assert_cmpuint (lrg_editor_power_panel_record_overlay (panel, draw), ==, 0);
+	g_assert_cmpuint (lrg_editor_power_panel_paint (panel, list, lrg_theme_get_default (), &view, 0.0f, 0.0f, 1.0f), ==, 0);
+	for (i = LRG_EDITOR_POWER_PAGE_LEVEL; i <= LRG_EDITOR_POWER_PAGE_CHECK; i++)
+	{
+		lrg_editor_power_panel_set_page (panel, (LrgEditorPowerPage) i);
+		g_assert_cmpint (lrg_editor_power_panel_get_page (panel), ==, (gint) i);
+		efx_frames (f, 2);
+	}
+	o = ask (f, "{'id':2,'method':'power.show','params':{'page':'circuit','overlay':'amps'}}", &keep);
+	g_assert_cmpstr (json_object_get_string_member (o, "page"), ==, "circuit");
+	g_assert_cmpstr (json_object_get_string_member (o, "overlay"), ==, "amps");
+	efx_frames (f, 3);
+	/* six parts, one of them a cable of one line, and the control block is none */
+	g_assert_cmpuint (lrg_editor_power_panel_record_overlay (panel, draw), >=, 6);
+	g_assert_cmpuint (lrg_editor_power_panel_paint (panel, list, lrg_theme_get_default (), &view, 0.0f, 0.0f, 1.0f), >, 0);
+	/* the actions turn it on and off */
+	g_assert_true (lrg_editor_app_activate_action (f->app, "power.overlay-volts"));
+	g_assert_cmpint (lrg_editor_power_panel_get_overlay (panel), ==, LRG_EDITOR_POWER_OVERLAY_VOLTS);
+	efx_frames (f, 2);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "power.overlay-heat"));
+	efx_frames (f, 2);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "power.overlay-heat"));
+	g_assert_cmpint (lrg_editor_power_panel_get_overlay (panel), ==, LRG_EDITOR_POWER_OVERLAY_NONE);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "power.check"));
+	g_assert_cmpint (lrg_editor_power_panel_get_page (panel), ==, LRG_EDITOR_POWER_PAGE_CHECK);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "power.show"));
+	efx_frames (f, 3);
+	{
+		g_autofree gchar *bad = efx_ipc (f, "{'id':3,'method':'power.show','params':{'page':'kitchen'}}");
+		g_autofree gchar *worse = efx_ipc (f, "{'id':4,'method':'power.show','params':{'overlay':7}}");
+
+		g_assert_nonnull (strstr (bad, "circuit"));
+		g_assert_nonnull (strstr (worse, "overlay"));
+	}
+	/* a level with nothing of it, and none at all */
+	open_level (f, "type: level\nname: house\ndefault_view: 3d\nnodes:\n  - {name: Room}\n");
+	lrg_editor_power_panel_set_overlay (panel, LRG_EDITOR_POWER_OVERLAY_VOLTS);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "power.check"));
+	efx_frames (f, 3);
+	g_assert_cmpuint (lrg_editor_power_panel_record_overlay (panel, draw), ==, 0);
+	{
+		/* a second one of its own, which goes alone */
+		g_autoptr(LrgEditorPowerPanel) other = lrg_editor_power_panel_new (f->app);
+
+		g_assert_true (other != panel);
+	}
+}
+
+/* A cable by clicks: a breaker, two points, a socket. */
+static void
+test_draw_cable (EditorAppFixture *f,
+                 gconstpointer     data)
+{
+	g_autoptr(JsonNode)  keep = NULL;
+	g_autofree gchar    *before = NULL;
+	g_autofree gchar    *after = NULL;
+	LrgEditorPowerPanel *panel;
+	LrgNode             *cable;
+	JsonObject          *part;
+
+	open_level (f, HOUSE NODE ("Oven", 3, 0.5, 2, "{type: appliance3d, props: {kind: heater, watts: 6000}}"));
+	panel = lrg_editor_power_panel_find (f->app);
+	show_viewport (f);
+	{
+		LrgEditorViewState  *vs = lrg_editor_app_get_view_state (f->app);
+		LrgEditorViewCamera *cam = lrg_editor_view_state_get_camera (vs, 0);
+
+		cam->view.orthographic = FALSE;
+		cam->view_2d = FALSE;
+		cam->view.position[0] = 2.5f;
+		cam->view.position[1] = 7.0f;
+		cam->view.position[2] = 11.0f;
+		cam->view.target[0] = 2.5f;
+		cam->view.target[1] = 0.5f;
+		cam->view.target[2] = 1.0f;
+		lrg_editor_view_state_camera_changed (vs, 0);
+	}
+	efx_frames (f, 4);
+	lrg_editor_select (f->editor, NULL, FALSE);
+	before = lrg_editor_serialize (f->editor);
+
+	/* without the tool a click selects, as always */
+	g_assert_false (lrg_editor_power_panel_get_drawing (panel));
+	g_assert_true (lrg_editor_app_activate_action (f->app, "power.draw-cable"));
+	g_assert_true (lrg_editor_power_panel_get_drawing (panel));
+	efx_frames (f, 2);
+	/* on nothing: no cable begins */
+	click_at (f, 1.0f, 0.0f, 3.0f);
+	click_at (f, 0.3f, 1.5f, 0.0f);      /* Main */
+	click_at (f, 1.0f, 0.0f, 1.0f);
+	click_at (f, 2.0f, 0.0f, 3.0f);
+	/* one too many, taken back */
+	click_at (f, 4.0f, 0.0f, 3.0f);
+	efx_key (f, GRL_KEY_BACKSPACE, LRG_INPUT_MODIFIER_NONE);
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+	click_at (f, 3.0f, 0.5f, 2.0f);      /* Oven */
+	cable = node (f, "Cable");
+	g_assert_cmpuint (lrg_node_get_children (cable)->len, ==, 2);
+	g_assert_true (lrg_editor_selection_get_primary (lrg_editor_get_selection (f->editor)) == cable);
+	{
+		GrlVector3 *at = lrg_node_get_location (g_ptr_array_index (lrg_node_get_children (cable), 1));
+
+		/* where it was clicked, from where the cable begins */
+		g_assert_cmpfloat (fabsf (0.3f + at->x - 2.0f), <, 0.05f);
+		g_assert_cmpfloat (fabsf (1.5f + at->y), <, 0.05f);
+		g_assert_cmpfloat (fabsf (at->z - 3.0f), <, 0.05f);
+	}
+	/* 26 A: 2.5 mm2 bear 29, 1.5 do not */
+	part = one (ask (f, "{'id':3,'method':'power.info'}", &keep), "parts", "Cable");
+	g_assert_cmpstr (json_object_get_string_member (part, "from"), ==, "Main");
+	g_assert_cmpstr (json_object_get_string_member (part, "to"), ==, "Oven");
+	g_assert_cmpfloat (json_object_get_double_member (part, "amps"), >, 24.0);
+	g_assert_cmpfloat (json_object_get_double_member (part, "bears_amps"), >, json_object_get_double_member (part, "amps"));
+	g_assert_cmpuint (faults (json_node_get_object (keep), "too-thin", NULL), ==, 0);
+	/* one step */
+	efx_ipc_ok (f, "{'id':4,'method':'edit.undo'}");
+	g_clear_pointer (&after, g_free);
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+
+	/* Escape: first the cable, then the tool */
+	click_at (f, 0.3f, 1.5f, 0.0f);
+	efx_key (f, GRL_KEY_ESCAPE, LRG_INPUT_MODIFIER_NONE);
+	g_assert_true (lrg_editor_power_panel_get_drawing (panel));
+	efx_key (f, GRL_KEY_ESCAPE, LRG_INPUT_MODIFIER_NONE);
+	g_assert_false (lrg_editor_power_panel_get_drawing (panel));
+	click_at (f, 3.0f, 0.5f, 2.0f);
+	g_clear_pointer (&after, g_free);
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+
+	/* what it began at goes away meanwhile */
+	efx_ipc_ok (f, "{'id':5,'method':'power.show','params':{'draw_cable':true}}");
+	click_at (f, 0.3f, 1.5f, 0.0f);
+	efx_ipc_ok (f, "{'id':6,'method':'node.delete','params':{'node':'Main'}}");
+	click_at (f, 3.0f, 0.5f, 2.0f);
+	g_assert_null (lrg_editor_find_node (f->editor, "Cable"));
+	lrg_editor_power_panel_set_drawing (panel, FALSE);
+	efx_frames (f, 2);
+}
+
+static gdouble
+watts_of (EditorAppFixture *f,
+          const gchar      *name,
+          gboolean          playing)
+{
+	g_autoptr(JsonNode) keep = NULL;
+	g_autofree gchar   *request = g_strdup_printf ("{'id':20,'method':'power.read','params':{'node':'%s'}}", name);
+	JsonObject         *o = ask (f, request, &keep);
+
+	g_assert_cmpint (json_object_get_boolean_member (o, "playing"), ==, playing);
+	return json_object_get_double_member (o, "watts");
+}
+
+static void
+play_for (EditorAppFixture *f,
+          guint             frames)
+{
+	guint i;
+
+	for (i = 0; i < frames; i++)
+	{
+		efx_frame (f);
+		g_usleep (5000);
+	}
+}
+
+/* Switching: in the level it is an edit, while it plays it is not. */
+static void
+test_switch (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	static const gchar *const refused[] = {
+		"{'node':'Box','closed':true}", "{'node':'Nobody','closed':true}", "{'node':'Button'}", "{'closed':true}", "{'node':'Button','closed':'on'}"
+	};
+	g_autofree gchar *before = NULL;
+	g_autofree gchar *after = NULL;
+	guint             i;
+
+	open_level (f, HOUSE);
+	before = lrg_editor_serialize (f->editor);
+	for (i = 0; i < G_N_ELEMENTS (refused); i++)
+	{
+		g_autofree gchar *request = g_strdup_printf ("{'id':2,'method':'power.switch','params':%s}", refused[i]);
+		g_autofree gchar *reply = efx_ipc (f, request);
+
+		g_assert_nonnull (strstr (reply, "error"));
+	}
+	g_assert_cmpfloat (watts_of (f, "Lamp", FALSE), >, 55.0);
+	efx_ipc_ok (f, "{'id':3,'method':'power.switch','params':{'node':'Button','closed':false}}");
+	g_assert_cmpfloat (watts_of (f, "Lamp", FALSE), <, 0.01);
+	efx_ipc_ok (f, "{'id':4,'method':'edit.undo'}");
+	efx_ipc_ok (f, "{'id':5,'method':'power.switch','params':{'node':'Main','closed':false}}");
+	g_assert_cmpfloat (watts_of (f, "Lamp", FALSE), <, 0.01);
+	efx_ipc_ok (f, "{'id':6,'method':'edit.undo'}");
+	g_assert_cmpfloat (watts_of (f, "Lamp", FALSE), >, 55.0);
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+	{
+		g_autofree gchar *reply = efx_ipc (f, "{'id':7,'method':'power.read','params':{'node':'Electric'}}");
+
+		g_assert_nonnull (strstr (reply, "no part"));
+	}
+
+	/* while it plays the panel follows, and the level stays as it is */
+	efx_ipc_ok (f, "{'id':8,'method':'power.show','params':{'page':'circuit','overlay':'volts'}}");
+	lrg_editor_select (f->editor, node (f, "Lamp"), FALSE);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.start"));
+	play_for (f, 90);
+	g_assert_cmpfloat (watts_of (f, "Lamp", TRUE), >, 50.0);
+	efx_ipc_ok (f, "{'id':9,'method':'power.switch','params':{'node':'Button','closed':false}}");
+	play_for (f, 20);
+	g_assert_cmpfloat (watts_of (f, "Lamp", TRUE), <, 0.01);
+	efx_ipc_ok (f, "{'id':10,'method':'power.switch','params':{'node':'Button','closed':true}}");
+	efx_ipc_ok (f, "{'id':11,'method':'power.switch','params':{'node':'Main','closed':false}}");
+	play_for (f, 20);
+	g_assert_cmpfloat (watts_of (f, "Lamp", TRUE), <, 0.01);
+	efx_ipc_ok (f, "{'id':12,'method':'power.switch','params':{'node':'Main','closed':true}}");
+	play_for (f, 60);
+	g_assert_cmpfloat (watts_of (f, "Lamp", TRUE), >, 50.0);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.stop"));
+	efx_frames (f, 4);
+	g_clear_pointer (&after, g_free);
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+	g_assert_cmpfloat (watts_of (f, "Lamp", FALSE), >, 55.0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -379,5 +671,8 @@ main (int   argc,
 	g_test_add ("/editor-app-power/create", EditorAppFixture, NULL, efx_setup, test_create, efx_teardown);
 	g_test_add ("/editor-app-power/presets", EditorAppFixture, NULL, efx_setup, test_presets, efx_teardown);
 	g_test_add ("/editor-app-power/connect", EditorAppFixture, NULL, efx_setup, test_connect, efx_teardown);
+	g_test_add ("/editor-app-power/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
+	g_test_add ("/editor-app-power/draw-cable", EditorAppFixture, NULL, efx_setup, test_draw_cable, efx_teardown);
+	g_test_add ("/editor-app-power/switch", EditorAppFixture, NULL, efx_setup, test_switch, efx_teardown);
 	return g_test_run ();
 }

@@ -21,6 +21,7 @@
 
 #include "lrg-editor-app-private.h"
 #include "../lrg-editor-air-private.h"
+#include "../lrg-editor-power-private.h"
 #include "../lrg-editor-air-look-private.h"
 #include "../lrg-editor-bench-private.h"
 #include "../lrg-editor-export.h"
@@ -32,6 +33,7 @@
 #include "lrg-editor-tiles-panel.h"
 #include "lrg-editor-environment-panel.h"
 #include "lrg-editor-air-panel.h"
+#include "lrg-editor-power-panel.h"
 #include "lrg-editor-materials-panel.h"
 #include "lrg-editor-weight-panel.h"
 #include "lrg-editor-bench-panel.h"
@@ -284,6 +286,7 @@ create_panels (LrgEditorApp *self)
 	            LRG_WIDGET (lrg_editor_destruction_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_RENDER_PANEL_ID, "Render", "eye", LRG_WIDGET (lrg_editor_render_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_AIR_PANEL_ID, "Air", "volume", LRG_WIDGET (lrg_editor_air_panel_new (self)), TRUE);
+	make_panel (self, LRG_EDITOR_POWER_PANEL_ID, "Power", "gear", LRG_WIDGET (lrg_editor_power_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_MATERIALS_PANEL_ID, "Materials", "list", LRG_WIDGET (lrg_editor_materials_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_WEIGHT_PANEL_ID, "Weight", "download", LRG_WIDGET (lrg_editor_weight_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_BENCH_PANEL_ID, "Test Bench", "chart", LRG_WIDGET (lrg_editor_bench_panel_new (self)), TRUE);
@@ -362,6 +365,7 @@ dock_default (LrgEditorApp *self,
 		{ "destruction", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "render", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "air", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
+		{ "power", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "materials", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "weight", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "bench", "viewport", LRG_DOCK_POSITION_CENTER, 0.0f },
@@ -404,7 +408,7 @@ editor_app_reset_layout (LrgEditorApp *self)
 		"viewport", "hierarchy", "inspector", "assets", "console", "problems", "history",
 		"timeline", "sequencer", "profiler", "frame", "code", "debug", "memory", "network",
 		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "voxels", "sculpt", "destruction", "render",
-		"air", "materials", "weight", "bench", "sources",
+		"air", "power", "materials", "weight", "bench", "sources",
 		"inspector-2", "vcs", "game-view", "scenes", NULL
 	};
 	LrgDockArea   *dock = lrg_editor_window_get_dock (self->window);
@@ -2097,35 +2101,44 @@ editor_create_items (guint *n_items)
 	return items;
 }
 
-/* The parts of the air (lrg-editor-air.c) as a submenu: with the others the
- * Create menu would not fit a screen. */
+/* The parts of the air (lrg-editor-air.c) and those of electricity (lrg-editor-power.c)
+ * as submenus: with the others the Create menu would not fit a screen. */
 void
 editor_append_air_menu (GMenu       *section,
                         const gchar *action)
 {
-	g_autoptr(GMenu)     menu = g_menu_new ();
-	g_autoptr(GMenu)     group = g_menu_new ();
-	const EditorAirItem *items;
-	guint                n;
-	guint                i;
+	static const gchar *const titles[2] = { "Air and Liquids", "Electricity and Machines" };
+	guint                     n_air;
+	guint                     n_power;
+	const EditorAirItem      *air = editor_air_items (&n_air);
+	const EditorPowerItem    *power = editor_power_items (&n_power);
+	guint                     k;
+	guint                     i;
 
-	items = editor_air_items (&n);
-	for (i = 0; i <= n; i++)
+	for (k = 0; k < 2; k++)
 	{
-		g_autoptr(GMenuItem) item = NULL;
+		const guint      n = k == 0 ? n_air : n_power;
+		g_autoptr(GMenu) menu = g_menu_new ();
+		g_autoptr(GMenu) group = g_menu_new ();
 
-		if (i == n || items[i].label == NULL)
+		for (i = 0; i <= n; i++)
 		{
-			g_menu_append_section (menu, NULL, G_MENU_MODEL (group));
-			g_clear_object (&group);
-			group = g_menu_new ();
-			continue;
+			const gchar          *label = i == n ? NULL : k == 0 ? air[i].label : power[i].label;
+			g_autoptr(GMenuItem)  item = NULL;
+
+			if (label == NULL)
+			{
+				g_menu_append_section (menu, NULL, G_MENU_MODEL (group));
+				g_clear_object (&group);
+				group = g_menu_new ();
+				continue;
+			}
+			item = g_menu_item_new (label, NULL);
+			g_menu_item_set_action_and_target_value (item, action, g_variant_new_string (k == 0 ? air[i].id : power[i].id));
+			g_menu_append_item (group, item);
 		}
-		item = g_menu_item_new (items[i].label, NULL);
-		g_menu_item_set_action_and_target_value (item, action, g_variant_new_string (items[i].id));
-		g_menu_append_item (group, item);
+		g_menu_append_submenu (section, titles[k], G_MENU_MODEL (menu));
 	}
-	g_menu_append_submenu (section, "Air and Liquids", G_MENU_MODEL (menu));
 }
 
 LrgNode *
@@ -2183,14 +2196,14 @@ editor_app_create_node_kind (LrgEditorApp *self,
 	const EditorCreateItem *items;
 	guint                   n, i;
 
-	if (editor_air_has_item (kind))
+	if (editor_air_has_item (kind) || editor_power_has_item (kind))
 	{
 		/* where the camera looks, like the others */
 		const LrgEditorView *view = &lrg_editor_view_state_get_camera (self->view, -1)->view;
 		const gfloat         at[3] = { parent == NULL ? roundf (view->target[0]) : 0.0f, 0.0f,
 			                           parent == NULL ? roundf (view->target[2]) : 0.0f };
 
-		return editor_air_create (self->editor, kind, at, parent);
+		return editor_air_has_item (kind) ? editor_air_create (self->editor, kind, at, parent) : editor_power_create (self->editor, kind, at, parent);
 	}
 
 	items = editor_create_items (&n);
@@ -2645,6 +2658,7 @@ tick_timers (LrgEditorApp *self,
 	/* a film drawn on the GPU: one frame of it per frame of ours */
 	editor_render_pump (self->editor);
 	editor_air_panel_tick (self);
+	editor_power_panel_tick (self);
 	autosave_tick (self);
 	if (self->problems_dirty && self->time - self->problems_time > PROBLEMS_DEBOUNCE)
 		editor_app_validate_now (self);

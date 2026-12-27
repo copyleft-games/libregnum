@@ -547,6 +547,7 @@ new_array (gsize          size,
 void
 editor_power_look_free (EditorPowerLook *look)
 {
+	g_hash_table_unref (look->names);
 	g_array_unref (look->parts);
 	g_array_unref (look->blocks);
 	g_array_unref (look->shafts);
@@ -599,18 +600,16 @@ place_of (LrgComponent *component,
 		lrg_entity3d_get_world_position (entity, at);
 }
 
+/* @length of @name, or all of it with -1. */
 static gint
 index_of (EditorPowerLook *look,
           const gchar     *name,
           gssize           length)
 {
-	guint i;
+	g_autofree gchar *cut = length >= 0 ? g_strndup (name, (gsize) length) : NULL;
 
-	for (i = 0; i < look->parts->len; i++)
-		if (length < 0 ? strcmp (PART (look, i)->name, name) == 0
-		               : strncmp (PART (look, i)->name, name, (gsize) length) == 0 && PART (look, i)->name[length] == '\0')
-			return (gint) i;
-	return -1;
+	/* one more than the index, for 0 is nothing */
+	return GPOINTER_TO_INT (g_hash_table_lookup (look->names, cut != NULL ? cut : name)) - 1;
 }
 
 /* The part that "Main", "Main.in" or "Main.out" means. */
@@ -630,6 +629,41 @@ part_called (EditorPowerLook *look,
 	return i;
 }
 
+/* The components by the names that the wiring has for them. */
+static GHashTable *
+components_by_name (LrgWorld3D *world,
+                    LrgWiring  *wiring)
+{
+	GHashTable          *table = g_hash_table_new (g_str_hash, g_str_equal);
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_ELECTRIC_PART_COMPONENT);
+	guint                i;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgElectricPartComponent *part = g_ptr_array_index (all, i);
+
+		if (_lrg_electric_part_get_name (part) != NULL && lrg_electric_part_component_get_wiring (part) == wiring)
+			(void) g_hash_table_insert (table, (gpointer) _lrg_electric_part_get_name (part), part);
+	}
+	return table;
+}
+
+/* That of a part, or of the circuit3d whose file it is from: "Fuse Box/kitchen". */
+static gpointer
+component_of (GHashTable  *table,
+              const gchar *name)
+{
+	gpointer found = g_hash_table_lookup (table, name);
+
+	if (found == NULL && strrchr (name, '/') != NULL)
+	{
+		g_autofree gchar *box = g_strndup (name, (gsize) (strrchr (name, '/') - name));
+
+		return component_of (table, box);
+	}
+	return found;
+}
+
 static void
 read_parts (EditorPowerLook      *look,
             LrgElectricComponent *electric,
@@ -638,6 +672,7 @@ read_parts (EditorPowerLook      *look,
 	LrgWiring        *wiring = lrg_electric_component_get_wiring (electric);
 	guint             n = 0;
 	g_autofree guint *ids = lrg_wiring_list (wiring, &n);
+	g_autoptr(GHashTable) components = components_by_name (world, wiring);
 	gfloat            ambient = 293.15f;
 	guint             i;
 	guint             k;
@@ -645,7 +680,7 @@ read_parts (EditorPowerLook      *look,
 	g_object_get (electric, "ambient", &ambient, NULL);
 	for (i = 0; i < n; i++)
 	{
-		LrgElectricPartComponent *component = lrg_electric_component_find_part (electric, ids[i]);
+		LrgElectricPartComponent *component = component_of (components, lrg_wiring_get_name (wiring, ids[i]));
 		EditorPowerPart           part;
 
 		memset (&part, 0, sizeof part);
@@ -675,6 +710,7 @@ read_parts (EditorPowerLook      *look,
 		         (part.is.kind == LRG_WIRING_KIND_MOTOR && part.now.watts > 0.0))
 			look->taken += part.now.watts;
 		g_array_append_val (look->parts, part);
+		(void) g_hash_table_insert (look->names, part.name, GINT_TO_POINTER (look->parts->len));
 	}
 	/* what feeds each: its from, or what leads to it */
 	for (i = 0; i < look->parts->len; i++)
@@ -913,6 +949,7 @@ editor_power_read (LrgWorld3D *world,
 	LrgElectricComponent *electric = lrg_electric_component_find (world);
 	EditorPowerLook      *look = g_new0 (EditorPowerLook, 1);
 
+	look->names = g_hash_table_new (g_str_hash, g_str_equal);
 	look->parts = new_array (sizeof (EditorPowerPart), part_clear);
 	look->blocks = new_array (sizeof (EditorPowerBlock), block_clear);
 	look->shafts = new_array (sizeof (EditorPowerShaft), shaft_clear);

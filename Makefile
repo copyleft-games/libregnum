@@ -2866,6 +2866,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-sculpt-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
 	src/editor/ui/lrg-editor-air-panel.h \
+	src/editor/ui/lrg-editor-power-panel.h \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
 	src/editor/ui/lrg-editor-bench-panel.h \
@@ -2936,6 +2937,8 @@ SOURCES += \
 	src/editor/ui/lrg-editor-sculpt-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
 	src/editor/ui/lrg-editor-air-panel.c \
+	src/editor/ui/lrg-editor-rows.c \
+	src/editor/ui/lrg-editor-power-panel.c \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-bench-panel.c \

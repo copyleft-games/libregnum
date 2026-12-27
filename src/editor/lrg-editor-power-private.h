@@ -137,6 +137,7 @@ typedef struct
 	gboolean   has_machine;
 	gdouble    seconds;          /* that passed before it was read */
 	GArray    *parts;            /* EditorPowerPart */
+	GHashTable *names;           /* of the parts: index + 1 */
 	GArray    *blocks;           /* EditorPowerBlock */
 	GArray    *shafts;           /* EditorPowerShaft */
 	GArray    *findings;         /* EditorPowerFinding, the worst first */
