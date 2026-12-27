@@ -45,6 +45,26 @@ middle_of_gates (gdouble  rated,
 	*quick = q[0] + (q[1] - q[0]) * t;
 }
 
+GType
+lrg_circuit_curve_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_CIRCUIT_CURVE_GG, "LRG_CIRCUIT_CURVE_GG", "gg" },
+			{ LRG_CIRCUIT_CURVE_B, "LRG_CIRCUIT_CURVE_B", "b" },
+			{ LRG_CIRCUIT_CURVE_C, "LRG_CIRCUIT_CURVE_C", "c" },
+			{ LRG_CIRCUIT_CURVE_D, "LRG_CIRCUIT_CURVE_D", "d" },
+			{ 0, NULL, NULL }
+		};
+
+		g_once_init_leave (&type, g_enum_register_static ("LrgCircuitCurve", values));
+	}
+	return type;
+}
+
 /* On the line through two points of a diagram with logarithmic scales. */
 static gdouble
 between (gdouble x,

@@ -149,6 +149,10 @@ typedef enum
 	LRG_CIRCUIT_CURVE_D
 } LrgCircuitCurve;
 
+#define LRG_TYPE_CIRCUIT_CURVE (lrg_circuit_curve_get_type ())
+LRG_AVAILABLE_IN_ALL
+GType lrg_circuit_curve_get_type (void) G_GNUC_CONST;
+
 typedef struct _LrgCircuitPart    LrgCircuitPart;
 typedef struct _LrgCircuitReading LrgCircuitReading;
 typedef struct _LrgCircuitLedger  LrgCircuitLedger;

@@ -20,7 +20,7 @@ emissivity: 0.04
 corrosion-rate: 0 um/year
 corrosion-rate-sea: 7.6 um/year
 electrode-potential: -0.3 V
-resistivity: 5.6e-8 ohm m
+resistivity: { value: 5.6e-8 ohm m, temperature: { 273 K: 0.913, 293 K: 1, 400 K: 1.483, 600 K: 2.462, 1000 K: 4.642, 1500 K: 7.638, 2000 K: 10.86, 2400 K: 13.57, 2800 K: 16.38, 3200 K: 19.32, 3660 K: 22.9 } }
 color: "#7d7f82"
 sources:
   periodictable.com/Elements/074/data.html: density, poisson-ratio, heat-capacity, expansion, melting-point
@@ -30,7 +30,7 @@ sources:
   engineeringtoolbox.com/fusion-heat-metals-d_1266.html: melting-heat
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, polished: emissivity
   "Reinhart 1969, NCEL N-1023 (archive.org) table 24, 1.5 m deep, 0.3 mil/year in the first half year": corrosion-rate-sea
-  en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity: resistivity
+  "en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity, by heat Desai and others 1984, J. Phys. Chem. Ref. Data 13, 1069, table 5": resistivity
   "guess: pure tungsten is brittle at room temperature (en.wikipedia.org/wiki/Tungsten); the 120 to 150 of azom.com is not believed": toughness, strain-at-break
   "guess: near tin and lead, as in the order of en.wikipedia.org/wiki/Galvanic_series": electrode-potential
   guess: corrosion-rate, color

@@ -1203,6 +1203,31 @@ lrg_circuit_renew (LrgCircuit *self,
 	return TRUE;
 }
 
+gboolean
+_lrg_circuit_put (LrgCircuit              *self,
+                  guint                    part,
+                  const LrgCircuitReading *state)
+{
+	Part *it = find_part (self, part);
+
+	if (it == NULL || !(state->worn >= 0.0 && state->worn <= 1.0) || !(state->level >= 0.0 && state->level <= 1.0) || (state->closed && state->broken) ||
+	    (state->broken && it->is.kind != LRG_CIRCUIT_KIND_FUSE && it->is.kind != LRG_CIRCUIT_KIND_LAMP))
+		return FALSE;
+	if (it->is.kind == LRG_CIRCUIT_KIND_BATTERY)
+		it->is.level = state->level;
+	make_new (it);
+	if (it->is.kind == LRG_CIRCUIT_KIND_LAMP && state->kelvin >= 293.15 && state->kelvin < 1e4)
+	{
+		it->kelvin = state->kelvin;
+		it->ohms = it->is.volts * it->is.volts / it->is.watts * _lrg_circuit_filament_ohms (it->kelvin);
+	}
+	it->worn = state->worn;
+	it->broken = state->broken;
+	it->closed = state->closed;
+	touch (self, it, TRUE);
+	return TRUE;
+}
+
 /* ==========================================================================
  * Time
  * ========================================================================== */

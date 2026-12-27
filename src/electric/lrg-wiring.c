@@ -1,0 +1,1814 @@
+/* lrg-wiring.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Every part has an inlet and most have an outlet, each of three nodes: live, neutral
+ * and earth.  What feeds what is said by names; three contacts join the two then.
+ */
+
+#include <string.h>
+#include <yaml-glib.h>
+#include "../core/lrg-detmath-private.h"
+#include "../lrg-log.h"
+#include "../replay/lrg-sim-stateful.h"
+#include "../replay/lrg-state-buffer.h"
+#include "../substance/lrg-substance-library.h"
+#include "../substance/lrg-substance-property.h"
+#include "lrg-circuit-private.h"
+#include "lrg-wiring.h"
+
+#define CONTACT       1e-3        /* ohm between two parts: a good one has 20 mV at 16 A or less */
+#define ROOM          293.15
+#define STALE         0.004       /* share by which a cable's ohms change until the circuit is told */
+#define SIGMA         5.670374e-8
+#define STATE_VERSION 1u
+#define MAX_PARTS     65535u
+
+enum { LIVE, NEUTRAL, EARTH, N_CORES };
+enum { IN, OUT, N_PORTS };
+
+typedef struct
+{
+	guint         serial;
+	gchar        *name;               /* NULL: no part has this place */
+	LrgWiringPart is;                 /* its texts are owned */
+	guint         port[N_PORTS][N_CORES];
+	guint         main;               /* what it is in the circuit */
+	guint         core[N_CORES];      /* conductors that go through */
+	guint         bond[2];            /* neutral to earth, earth to the ground */
+	guint         contact[N_PORTS][N_CORES];
+	guint         joined[N_PORTS];    /* number of what it is joined with, */
+	guint         at[N_PORTS];        /* and at which side of that */
+	gdouble       ambient;            /* K, 0: as everywhere */
+	gdouble       kelvin[2];          /* conductors, insulation */
+	gdouble       told;               /* K at which the circuit knows its ohms */
+	/* follow from what it is */
+	LrgSubstance *metal;
+	gdouble       capacity[2];        /* J/(m K) of all loaded conductors */
+	gdouble       through;            /* W/(m K) from them into the insulation */
+	gdouble       off;                /* and to what is around */
+	gdouble       shines;             /* W/(m K^4) */
+} Item;
+
+struct _LrgWiring
+{
+	GObject     parent_instance;
+
+	LrgCircuit *circuit;
+	GPtrArray  *items;                /* Item; 0 is none */
+	GHashTable *names;                /* gchar * of an item -> its place */
+	guint       lowest;
+	gboolean    loose;                /* ends may find what they are to be joined with */
+	gdouble     ambient;
+};
+
+enum
+{
+	SIGNAL_OPENED,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
+
+static void lrg_wiring_stateful_init (LrgSimStatefulInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgWiring, lrg_wiring, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, lrg_wiring_stateful_init))
+
+G_DEFINE_QUARK (lrg-wiring-error-quark, lrg_wiring_error)
+
+#define ITEM(self, i) ((Item *) g_ptr_array_index ((self)->items, i))
+#define SLOT(id)      ((id) & 0xffffu)
+#define ID(serial, i) ((serial) << 16 | (i))
+
+GType
+lrg_wiring_kind_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_WIRING_KIND_JUNCTION, "LRG_WIRING_KIND_JUNCTION", "junction" },
+			{ LRG_WIRING_KIND_SOURCE, "LRG_WIRING_KIND_SOURCE", "source" },
+			{ LRG_WIRING_KIND_BATTERY, "LRG_WIRING_KIND_BATTERY", "battery" },
+			{ LRG_WIRING_KIND_SWITCH, "LRG_WIRING_KIND_SWITCH", "switch" },
+			{ LRG_WIRING_KIND_FUSE, "LRG_WIRING_KIND_FUSE", "fuse" },
+			{ LRG_WIRING_KIND_BREAKER, "LRG_WIRING_KIND_BREAKER", "breaker" },
+			{ LRG_WIRING_KIND_RESIDUAL, "LRG_WIRING_KIND_RESIDUAL", "residual" },
+			{ LRG_WIRING_KIND_TRANSFORMER, "LRG_WIRING_KIND_TRANSFORMER", "transformer" },
+			{ LRG_WIRING_KIND_RECTIFIER, "LRG_WIRING_KIND_RECTIFIER", "rectifier" },
+			{ LRG_WIRING_KIND_LAMP, "LRG_WIRING_KIND_LAMP", "lamp" },
+			{ LRG_WIRING_KIND_LOAD, "LRG_WIRING_KIND_LOAD", "load" },
+			{ LRG_WIRING_KIND_HEATER, "LRG_WIRING_KIND_HEATER", "heater" },
+			{ LRG_WIRING_KIND_CABLE, "LRG_WIRING_KIND_CABLE", "cable" },
+			{ 0, NULL, NULL }
+		};
+
+		g_once_init_leave (&type, g_enum_register_static ("LrgWiringKind", values));
+	}
+	return type;
+}
+
+/* ==========================================================================
+ * What a part is
+ * ========================================================================== */
+
+/* What feeds nothing has one side only. */
+static guint
+count_ports (LrgWiringKind kind)
+{
+	return kind == LRG_WIRING_KIND_JUNCTION || kind == LRG_WIRING_KIND_SOURCE || kind == LRG_WIRING_KIND_BATTERY || kind == LRG_WIRING_KIND_LAMP ||
+	       kind == LRG_WIRING_KIND_LOAD || kind == LRG_WIRING_KIND_HEATER ? 1 : 2;
+}
+
+void
+lrg_wiring_part_init (LrgWiringPart *part,
+                      LrgWiringKind  kind)
+{
+	g_return_if_fail (part != NULL);
+
+	memset (part, 0, sizeof *part);
+	part->kind = kind;
+	part->volts = kind == LRG_WIRING_KIND_BATTERY ? 12.0 : kind == LRG_WIRING_KIND_RECTIFIER ? 1.4 : 230.0;
+	part->ohms = kind == LRG_WIRING_KIND_SOURCE ? 0.25 : kind == LRG_WIRING_KIND_BATTERY ? 0.02 : kind == LRG_WIRING_KIND_TRANSFORMER ? 0.1 : 0.002;
+	part->hertz = 50.0;
+	part->amps = kind == LRG_WIRING_KIND_RESIDUAL ? 0.03 : 16.0;
+	part->curve = kind == LRG_WIRING_KIND_BREAKER ? LRG_CIRCUIT_CURVE_B : LRG_CIRCUIT_CURVE_GG;
+	part->watts = kind == LRG_WIRING_KIND_LAMP ? 60.0 : kind == LRG_WIRING_KIND_HEATER ? 1000.0 : kind == LRG_WIRING_KIND_TRANSFORMER ? 2.0 : 100.0;
+	part->power_factor = 1.0;
+	part->ratio = 12.0 / 230.0;
+	part->watt_hours = 500.0;
+	part->level = 1.0;
+	part->length = 10.0;
+	part->area = 1.5;
+	part->cores = 3;
+	part->conductor = "copper";
+	part->insulation = "pvc";
+	part->cooling = 1.0;
+	part->earthed = kind == LRG_WIRING_KIND_SOURCE;
+	part->earth_ohms = 10.0;
+}
+
+/* The numbers of a part by their names in files.  NULL ends the list. */
+typedef enum { DOUBLE, UINT, BOOL, TEXT, CURVE } FieldType;
+
+typedef struct
+{
+	const gchar *key;
+	gsize        offset;
+	FieldType    type;
+	guint        kinds;       /* a bit for each LrgWiringKind that looks at it */
+} Field;
+
+#define K(kind)  (1u << LRG_WIRING_KIND_##kind)
+#define ALL      0xffffffffu
+#define AT(name) G_STRUCT_OFFSET (LrgWiringPart, name)
+
+static const Field fields[] = {
+	{ "from", AT (from), TEXT, ALL },
+	{ "to", AT (to), TEXT, ALL },
+	{ "volts", AT (volts), DOUBLE, K (SOURCE) | K (BATTERY) | K (TRANSFORMER) | K (RECTIFIER) | K (LAMP) | K (LOAD) | K (HEATER) },
+	{ "ohms", AT (ohms), DOUBLE, ALL & ~(K (JUNCTION) | K (LAMP) | K (LOAD) | K (HEATER) | K (CABLE)) },
+	{ "hertz", AT (hertz), DOUBLE, K (SOURCE) },
+	{ "amps", AT (amps), DOUBLE, K (FUSE) | K (BREAKER) | K (RESIDUAL) },
+	{ "curve", AT (curve), CURVE, K (FUSE) | K (BREAKER) },
+	{ "watts", AT (watts), DOUBLE, K (TRANSFORMER) | K (LAMP) | K (LOAD) | K (HEATER) },
+	{ "power-factor", AT (power_factor), DOUBLE, K (LOAD) },
+	{ "ratio", AT (ratio), DOUBLE, K (TRANSFORMER) },
+	{ "watt-hours", AT (watt_hours), DOUBLE, K (BATTERY) },
+	{ "level", AT (level), DOUBLE, K (BATTERY) },
+	{ "length", AT (length), DOUBLE, K (CABLE) },
+	{ "area", AT (area), DOUBLE, K (CABLE) },
+	{ "cores", AT (cores), UINT, K (CABLE) },
+	{ "conductor", AT (conductor), TEXT, K (CABLE) },
+	{ "insulation", AT (insulation), TEXT, K (CABLE) },
+	{ "cooling", AT (cooling), DOUBLE, K (CABLE) },
+	{ "earthed", AT (earthed), BOOL, ALL },
+	{ "earth-ohms", AT (earth_ohms), DOUBLE, ALL },
+	{ "open", AT (open), BOOL, ALL & ~K (JUNCTION) }
+};
+
+#undef AT
+
+static gboolean
+is_from (gdouble value,
+         gdouble least,
+         gdouble most)
+{
+	return value >= least && value <= most;
+}
+
+/* ----- Cables ----- */
+
+/* How a cable gives off its heat.  IEC 60364-5-52 says what copper in PVC may carry
+ * on a wall in air of 30 C until it has 70: I = 15.1 A S^0.625 for S in mm2 meets its
+ * table to 2 % up to 16 mm2.  With the ohms of copper at 70 C, two loaded conductors
+ * and 40 K that is, for each of them, */
+#define GIVES 0.1176        /* W/(m K) for 1 mm2, and by the fourth root of the area */
+
+static gdouble
+ohms_by_metre (LrgSubstance *metal,
+               gdouble       area,
+               gdouble       kelvin)
+{
+	return lrg_substance_get_at (metal, lrg_substance_property_find ("resistivity"), kelvin, NAN, NAN) * 1e6 / area;
+}
+
+static gdouble
+usual (gdouble value,
+       gdouble otherwise)
+{
+	return isfinite (value) && value > 0.0 ? value : otherwise;
+}
+
+/* Fills in what follows from the metal, the insulation and the size. */
+static gboolean
+know_cable (Item    *item,
+            GError **error)
+{
+	LrgSubstanceLibrary    *library = lrg_substance_library_get_default ();
+	const LrgWiringPart    *is = &item->is;
+	const guint             loaded = MIN (is->cores, 2);
+	const gdouble           each = GIVES * sqrt (sqrt (is->area));
+	const gdouble           across = sqrt (is->area * 4.0 / G_PI);      /* mm */
+	g_autoptr(GError)       local = NULL;
+	LrgSubstance           *metal;
+	LrgSubstance           *around = NULL;
+	gdouble                 thick = 0.0;
+	gdouble                 into = 0.0;
+
+	metal = lrg_substance_library_get (library, is->conductor != NULL && *is->conductor != '\0' ? is->conductor : "copper", &local);
+	if (metal == NULL)
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_SUBSTANCE, "The conductor: %s", local->message);
+		return FALSE;
+	}
+	if (!is_from (lrg_substance_get (metal, lrg_substance_property_find ("resistivity")), 1e-10, 1.0))
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_SUBSTANCE, "%s does not conduct", lrg_substance_get_name (metal));
+		return FALSE;
+	}
+	if (is->insulation != NULL && *is->insulation != '\0')
+	{
+		around = lrg_substance_library_get (library, is->insulation, &local);
+		if (around == NULL)
+		{
+			g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_SUBSTANCE, "The insulation: %s", local->message);
+			return FALSE;
+		}
+		/* 0.7 mm round 1.5 mm2, 1 round 16, 1.4 round 50: near to IEC 60227 */
+		thick = 0.6 + 0.11 * sqrt (is->area);
+	}
+	item->capacity[0] = loaded * is->area * 1e-6 * usual (lrg_substance_get (metal, lrg_substance_property_find ("density")), 8000.0) *
+	                    usual (lrg_substance_get (metal, lrg_substance_property_find ("heat-capacity")), 400.0);
+	item->capacity[1] = 0.0;
+	if (around != NULL)
+	{
+		item->capacity[1] = loaded * G_PI * (across + thick) * thick * 1e-6 *
+		                    usual (lrg_substance_get (around, lrg_substance_property_find ("density")), 1400.0) *
+		                    usual (lrg_substance_get (around, lrg_substance_property_find ("heat-capacity")), 1000.0);
+		into = lrg_det_log ((across + 2.0 * thick) / across) /
+		       (2.0 * G_PI * usual (lrg_substance_get (around, lrg_substance_property_find ("conductivity")), 0.2));
+	}
+	item->through = into > 0.0 ? loaded / into : 0.0;
+	/* what the insulation holds back is in the number of the standard */
+	item->off = loaded * usual (is->cooling, 1.0) / MAX (1.0 / each - into, 0.1 / each);
+	item->shines = loaded * usual (lrg_substance_get (around != NULL ? around : metal, lrg_substance_property_find ("emissivity")), 0.5) * SIGMA * G_PI *
+	               (across + 2.0 * thick) * 1e-3;
+	g_set_object (&item->metal, metal);
+	return TRUE;
+}
+
+/* W/(m K) from what is @hot to what is around it: the more the hotter it glows.  Up to
+ * 343 K that is in the number of the standard. */
+static gdouble
+gives_off (const Item *item,
+           gdouble     hot,
+           gdouble     ambient)
+{
+	const gdouble a = MAX (hot, 343.15);
+
+	return item->off + item->shines * ((a * a + ambient * ambient) * (a + ambient) - (343.15 * 343.15 + ambient * ambient) * (343.15 + ambient));
+}
+
+gdouble
+lrg_wiring_get_ampacity (const LrgWiringPart *part,
+                         gdouble              ambient,
+                         gdouble              kelvin)
+{
+	Item    item;
+	gdouble hot = kelvin;
+	gdouble watts = 0.0;
+	guint   i;
+
+	g_return_val_if_fail (part != NULL, NAN);
+
+	memset (&item, 0, sizeof item);
+	item.is = *part;
+	if (part->kind != LRG_WIRING_KIND_CABLE || !is_from (part->area, 1e-3, 1e5) || part->cores < 1 || !(ambient > 0.0) || !(kelvin > ambient) ||
+	    !isfinite (kelvin) || !know_cable (&item, NULL))
+		return NAN;
+	/* its outside is a little cooler than the conductor */
+	for (i = 0; i < 40; i++)
+	{
+		watts = gives_off (&item, hot, ambient) * (hot - ambient);
+		if (item.through > 0.0)
+			hot = 0.5 * (hot + MAX (kelvin - watts / item.through, ambient));
+	}
+	watts = sqrt (watts / (MIN (part->cores, 2) * ohms_by_metre (item.metal, part->area, kelvin)));
+	g_clear_object (&item.metal);
+	return watts;
+}
+
+/* ==========================================================================
+ * Places
+ * ========================================================================== */
+
+static void
+item_free (gpointer data)
+{
+	Item *item = data;
+
+	g_free (item->name);
+	g_free ((gchar *) item->is.from);
+	g_free ((gchar *) item->is.to);
+	g_free ((gchar *) item->is.conductor);
+	g_free ((gchar *) item->is.insulation);
+	g_clear_object (&item->metal);
+	g_free (item);
+}
+
+static void
+own_texts (LrgWiringPart *part)
+{
+	part->from = g_strdup (part->from);
+	part->to = g_strdup (part->to);
+	part->conductor = g_strdup (part->conductor);
+	part->insulation = g_strdup (part->insulation);
+}
+
+static Item *
+find_item (LrgWiring *self,
+           guint      id)
+{
+	Item *item = SLOT (id) > 0 && SLOT (id) < self->items->len ? ITEM (self, SLOT (id)) : NULL;
+
+	return item != NULL && item->name != NULL && ID (item->serial, SLOT (id)) == id ? item : NULL;
+}
+
+/* The part @name means, and which side of it: "lamp", "main.in".  Without that it is
+ * @side, or the one there is. */
+static guint
+find_end (LrgWiring   *self,
+          const gchar *name,
+          guint        side,
+          guint       *out_side)
+{
+	gpointer place = NULL;
+
+	if (name == NULL || *name == '\0')
+		return 0;
+	if (!g_hash_table_lookup_extended (self->names, name, NULL, &place))
+	{
+		const gchar      *dot = strrchr (name, '.');
+		g_autofree gchar *short_name = NULL;
+
+		if (dot == NULL || (strcmp (dot, ".in") != 0 && strcmp (dot, ".out") != 0))
+			return 0;
+		short_name = g_strndup (name, (gsize) (dot - name));
+		if (!g_hash_table_lookup_extended (self->names, short_name, NULL, &place))
+			return 0;
+		side = strcmp (dot, ".in") == 0 ? IN : OUT;
+	}
+	{
+		const Item *item = ITEM (self, GPOINTER_TO_UINT (place));
+
+		*out_side = count_ports (item->is.kind) == 1 ? IN : side;
+		return ID (item->serial, GPOINTER_TO_UINT (place));
+	}
+}
+
+/* Joins all ends with what they name, and loosens those whose other end is gone. */
+static void
+join_all (LrgWiring *self)
+{
+	guint i;
+	guint end;
+	guint k;
+
+	for (i = 1; i < self->items->len && self->loose; i++)
+	{
+		Item *item = ITEM (self, i);
+
+		if (item->name == NULL)
+			continue;
+		for (end = 0; end < N_PORTS; end++)
+		{
+			const guint mine = end == OUT && count_ports (item->is.kind) == 2 ? OUT : IN;
+			guint       at = 0;
+			guint       other = find_end (self, end == IN ? item->is.from : item->is.to, end == IN ? OUT : IN, &at);
+
+			/* to itself there is nothing to join, or it would short what it opens */
+			if (other == ID (item->serial, i))
+				other = 0;
+			if (item->joined[end] == other && (other == 0 || item->at[end] == at))
+				continue;
+			for (k = 0; k < N_CORES; k++)
+			{
+				if (item->contact[end][k] != 0)
+					(void) lrg_circuit_remove (self->circuit, item->contact[end][k]);
+				item->contact[end][k] = other == 0 ? 0 : lrg_circuit_add_resistor (self->circuit, find_item (self, other)->port[at][k], item->port[mine][k], CONTACT);
+			}
+			item->joined[end] = other;
+			item->at[end] = at;
+		}
+	}
+	self->loose = FALSE;
+}
+
+/* ==========================================================================
+ * Making parts
+ * ========================================================================== */
+
+static guint
+put_resistor (LrgWiring  *self,
+              guint       a,
+              guint       b,
+              gdouble     ohms,
+              GError    **error)
+{
+	const LrgCircuitPart part = { .a = a, .b = b, .ohms = ohms };
+
+	return lrg_circuit_add (self->circuit, &part, error);
+}
+
+/* Takes away what a part is in the circuit. */
+static void
+unmake (LrgWiring *self,
+        Item      *item)
+{
+	guint p;
+	guint k;
+
+	for (p = 0; p < N_PORTS; p++)
+		for (k = 0; k < N_CORES; k++)
+			if (item->port[p][k] != 0)
+				(void) lrg_circuit_remove_node (self->circuit, item->port[p][k]);
+}
+
+/* Makes the nodes and parts of @item in the circuit. */
+static gboolean
+make (LrgWiring  *self,
+      Item       *item,
+      GError    **error)
+{
+	const LrgWiringPart *is = &item->is;
+	const guint          ports = count_ports (is->kind);
+	const guint          after = ports - 1;
+	const guint         *in = item->port[IN];
+	const guint         *out = item->port[after];
+	LrgCircuitPart       part = { 0 };
+	gboolean             through = FALSE;
+	guint                p;
+	guint                k;
+
+	for (p = 0; p < ports; p++)
+		for (k = 0; k < N_CORES; k++)
+		{
+			item->port[p][k] = lrg_circuit_add_node (self->circuit);
+			if (item->port[p][k] == 0)
+			{
+				g_set_error (error, LRG_CIRCUIT_ERROR, LRG_CIRCUIT_ERROR_FULL, "There are too many");
+				return FALSE;
+			}
+		}
+	part.a = in[LIVE];
+	part.b = in[NEUTRAL];
+	part.volts = is->volts;
+	part.ohms = is->ohms;
+	part.amps = is->amps;
+	part.watts = is->watts;
+	part.power_factor = is->power_factor;
+	part.hertz = is->hertz;
+	part.ratio = is->ratio;
+	part.watt_hours = is->watt_hours;
+	part.level = is->level;
+	part.curve = is->curve;
+	part.open = is->open;
+	switch (is->kind)
+	{
+	case LRG_WIRING_KIND_SOURCE:
+		part.kind = LRG_CIRCUIT_KIND_SOURCE;
+		break;
+	case LRG_WIRING_KIND_BATTERY:
+		part.kind = LRG_CIRCUIT_KIND_BATTERY;
+		break;
+	case LRG_WIRING_KIND_LAMP:
+		part.kind = LRG_CIRCUIT_KIND_LAMP;
+		break;
+	case LRG_WIRING_KIND_LOAD:
+		part.kind = LRG_CIRCUIT_KIND_LOAD;
+		break;
+	case LRG_WIRING_KIND_HEATER:
+		part.kind = LRG_CIRCUIT_KIND_RESISTOR;
+		part.ohms = is->watts > 0.0 ? is->volts * is->volts / is->watts : INFINITY;
+		break;
+	case LRG_WIRING_KIND_SWITCH:
+	case LRG_WIRING_KIND_FUSE:
+	case LRG_WIRING_KIND_BREAKER:
+	case LRG_WIRING_KIND_RECTIFIER:
+		part.kind = is->kind == LRG_WIRING_KIND_SWITCH ? LRG_CIRCUIT_KIND_SWITCH :
+		            is->kind == LRG_WIRING_KIND_FUSE ? LRG_CIRCUIT_KIND_FUSE :
+		            is->kind == LRG_WIRING_KIND_BREAKER ? LRG_CIRCUIT_KIND_BREAKER : LRG_CIRCUIT_KIND_ONE_WAY;
+		part.b = out[LIVE];
+		through = TRUE;
+		break;
+	case LRG_WIRING_KIND_RESIDUAL:
+	case LRG_WIRING_KIND_TRANSFORMER:
+		part.kind = is->kind == LRG_WIRING_KIND_RESIDUAL ? LRG_CIRCUIT_KIND_RESIDUAL : LRG_CIRCUIT_KIND_TRANSFORMER;
+		if (is->kind == LRG_WIRING_KIND_RESIDUAL)
+		{
+			part.b = out[LIVE];
+			part.c = in[NEUTRAL];
+		}
+		else
+			part.c = out[LIVE];
+		part.d = out[NEUTRAL];
+		break;
+	case LRG_WIRING_KIND_CABLE:
+		for (k = 0; k < MIN (is->cores, N_CORES); k++)
+		{
+			item->core[k] = put_resistor (self, in[k], out[k], is->length * ohms_by_metre (item->metal, is->area, item->told), error);
+			if (item->core[k] == 0)
+				return FALSE;
+		}
+		if (is->open)
+			(void) lrg_circuit_set_closed (self->circuit, item->core[LIVE], FALSE);
+		break;
+	case LRG_WIRING_KIND_JUNCTION:
+	default:
+		break;
+	}
+	if (is->kind != LRG_WIRING_KIND_CABLE && is->kind != LRG_WIRING_KIND_JUNCTION)
+	{
+		item->main = lrg_circuit_add (self->circuit, &part, error);
+		if (item->main == 0)
+			return FALSE;
+	}
+	if (through)
+		item->core[NEUTRAL] = put_resistor (self, in[NEUTRAL], out[NEUTRAL], CONTACT, NULL);
+	if (ports == 2 && is->kind != LRG_WIRING_KIND_CABLE)
+		item->core[EARTH] = put_resistor (self, in[EARTH], out[EARTH], CONTACT, NULL);
+	if (is->earthed)
+	{
+		if (is->kind == LRG_WIRING_KIND_SOURCE || is->kind == LRG_WIRING_KIND_BATTERY || is->kind == LRG_WIRING_KIND_TRANSFORMER)
+			item->bond[0] = put_resistor (self, out[NEUTRAL], out[EARTH], CONTACT, NULL);
+		item->bond[1] = put_resistor (self, out[EARTH], LRG_CIRCUIT_EARTH, is->earth_ohms, error);
+		if (item->bond[1] == 0)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+static gboolean
+check (const LrgWiringPart  *part,
+       GError              **error)
+{
+	const gchar *fault = NULL;
+
+	if ((part->from != NULL && !g_utf8_validate (part->from, -1, NULL)) || (part->to != NULL && !g_utf8_validate (part->to, -1, NULL)) ||
+	    (part->conductor != NULL && !g_utf8_validate (part->conductor, -1, NULL)) || (part->insulation != NULL && !g_utf8_validate (part->insulation, -1, NULL)))
+		fault = "a name in it is no UTF-8";
+	else if ((guint) part->kind > LRG_WIRING_KIND_CABLE)
+		fault = "there is no such kind of part";
+	else if (part->kind == LRG_WIRING_KIND_CABLE && !is_from (part->length, 1e-3, 1e7))
+		fault = "a cable has from 1 mm to 10000 km";
+	else if (part->kind == LRG_WIRING_KIND_CABLE && !is_from (part->area, 1e-3, 1e5))
+		fault = "a conductor has from 0.001 to 100000 mm2";
+	else if (part->kind == LRG_WIRING_KIND_CABLE && (part->cores < 1 || part->cores > N_CORES))
+		fault = "a cable has 1 to 3 conductors";
+	else if (part->kind == LRG_WIRING_KIND_CABLE && !is_from (part->cooling, 1e-3, 1e3))
+		fault = "its cooling is not from 0.001 to 1000";
+	else if (part->kind == LRG_WIRING_KIND_HEATER && (!is_from (part->watts, 0.0, 1e12) || !is_from (part->volts, 1e-6, 1e9)))
+		fault = "a heater needs volts and watts";
+	else if (part->earthed && !is_from (part->earth_ohms, 0.0, 1e12))
+		fault = "the ohms of its electrode are no number, or less than 0";
+	if (fault == NULL)
+		return TRUE;
+	g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_VALUE, "The part cannot be: %s", fault);
+	return FALSE;
+}
+
+guint
+lrg_wiring_add (LrgWiring            *self,
+                const gchar          *name,
+                const LrgWiringPart  *part,
+                GError              **error)
+{
+	g_autoptr(GError) local = NULL;
+	Item             *item;
+	guint             slot;
+	guint             serial;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), 0);
+	g_return_val_if_fail (part != NULL, 0);
+	g_return_val_if_fail (error == NULL || *error == NULL, 0);
+
+	if (name == NULL || *name == '\0' || !g_utf8_validate (name, -1, NULL))
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_NAME, "A part needs a name");
+		return 0;
+	}
+	if (g_hash_table_contains (self->names, name))
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_NAME, "There is a \"%s\" already", name);
+		return 0;
+	}
+	if (!check (part, error))
+		return 0;
+	for (slot = self->lowest; slot < self->items->len && ITEM (self, slot)->name != NULL; slot++)
+		;
+	if (slot > MAX_PARTS)
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FULL, "There are %u parts already", MAX_PARTS);
+		return 0;
+	}
+	item = g_new0 (Item, 1);
+	item->is = *part;
+	own_texts (&item->is);
+	item->kelvin[0] = item->kelvin[1] = item->told = self->ambient;
+	if ((part->kind == LRG_WIRING_KIND_CABLE && !know_cable (item, error)) || !make (self, item, &local))
+	{
+		if (local != NULL)
+			g_set_error (error, LRG_WIRING_ERROR, g_error_matches (local, LRG_CIRCUIT_ERROR, LRG_CIRCUIT_ERROR_FULL) ? LRG_WIRING_ERROR_FULL : LRG_WIRING_ERROR_VALUE,
+			             "\"%s\": %s", name, local->message);
+		unmake (self, item);
+		item_free (item);
+		return 0;
+	}
+	item->name = g_strdup (name);
+	serial = slot < self->items->len ? ITEM (self, slot)->serial : 0;
+	item->serial = serial;
+	if (slot == self->items->len)
+		g_ptr_array_add (self->items, item);
+	else
+	{
+		item_free (ITEM (self, slot));
+		g_ptr_array_index (self->items, slot) = item;
+	}
+	self->lowest = slot + 1;
+	g_hash_table_insert (self->names, item->name, GUINT_TO_POINTER (slot));
+	self->loose = TRUE;
+	return ID (serial, slot);
+}
+
+gboolean
+lrg_wiring_remove (LrgWiring *self,
+                   guint      id)
+{
+	Item *item;
+	Item *place;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+
+	item = find_item (self, id);
+	if (item == NULL)
+		return FALSE;
+	(void) g_hash_table_remove (self->names, item->name);
+	/* the contacts of others go with its nodes, and they find that out in join_all() */
+	unmake (self, item);
+	place = g_new0 (Item, 1);
+	place->serial = (item->serial + 1) & 0xffffu;
+	item_free (item);
+	g_ptr_array_index (self->items, SLOT (id)) = place;
+	self->lowest = MIN (self->lowest, SLOT (id));
+	self->loose = TRUE;
+	return TRUE;
+}
+
+/* ==========================================================================
+ * Asking and changing
+ * ========================================================================== */
+
+LrgCircuit *
+lrg_wiring_get_circuit (LrgWiring *self)
+{
+	g_return_val_if_fail (LRG_IS_WIRING (self), NULL);
+	join_all (self);
+	return self->circuit;
+}
+
+guint
+lrg_wiring_find (LrgWiring   *self,
+                 const gchar *name)
+{
+	gpointer place = NULL;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), 0);
+
+	if (name == NULL || !g_hash_table_lookup_extended (self->names, name, NULL, &place))
+		return 0;
+	return ID (ITEM (self, GPOINTER_TO_UINT (place))->serial, GPOINTER_TO_UINT (place));
+}
+
+const gchar *
+lrg_wiring_get_name (LrgWiring *self,
+                     guint      id)
+{
+	const Item *item;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), NULL);
+	item = find_item (self, id);
+	return item != NULL ? item->name : NULL;
+}
+
+/* Whether current could go through, and has not to be renewed. */
+static void
+look_at (LrgWiring         *self,
+         const Item        *item,
+         LrgCircuitReading *now)
+{
+	memset (now, 0, sizeof *now);
+	now->closed = TRUE;
+	if (item->main != 0)
+		(void) lrg_circuit_read (self->circuit, item->main, now);
+	else if (item->core[LIVE] != 0)
+		(void) lrg_circuit_read (self->circuit, item->core[LIVE], now);
+}
+
+gboolean
+lrg_wiring_get (LrgWiring     *self,
+                guint          id,
+                LrgWiringPart *out)
+{
+	const Item       *item;
+	LrgCircuitReading now;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+	g_return_val_if_fail (out != NULL, FALSE);
+
+	item = find_item (self, id);
+	if (item == NULL)
+		return FALSE;
+	join_all (self);
+	look_at (self, item, &now);
+	*out = item->is;
+	out->open = !now.closed;
+	if (item->is.kind == LRG_WIRING_KIND_BATTERY)
+		out->level = now.level;
+	return TRUE;
+}
+
+guint *
+lrg_wiring_list (LrgWiring *self,
+                 guint     *n_ids)
+{
+	g_autoptr(GArray) list = g_array_new (FALSE, FALSE, sizeof (guint));
+	guint             i;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), NULL);
+	g_return_val_if_fail (n_ids != NULL, NULL);
+
+	for (i = 1; i < self->items->len; i++)
+	{
+		const guint id = ID (ITEM (self, i)->serial, i);
+
+		if (ITEM (self, i)->name != NULL)
+			g_array_append_val (list, id);
+	}
+	*n_ids = list->len;
+	return (guint *) (gpointer) g_array_free (g_steal_pointer (&list), FALSE);
+}
+
+gboolean
+lrg_wiring_join (LrgWiring   *self,
+                 guint        id,
+                 const gchar *from,
+                 const gchar *to)
+{
+	Item  *item;
+	gchar *texts[2];
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+
+	item = find_item (self, id);
+	if (item == NULL || (from != NULL && !g_utf8_validate (from, -1, NULL)) || (to != NULL && !g_utf8_validate (to, -1, NULL)))
+		return FALSE;
+	if (g_strcmp0 (item->is.from, from) == 0 && g_strcmp0 (item->is.to, to) == 0)
+		return TRUE;
+	/* they may be the ones it has */
+	texts[0] = g_strdup (from);
+	texts[1] = g_strdup (to);
+	g_free ((gchar *) item->is.from);
+	g_free ((gchar *) item->is.to);
+	item->is.from = texts[0];
+	item->is.to = texts[1];
+	self->loose = TRUE;
+	return TRUE;
+}
+
+gchar **
+lrg_wiring_get_loose (LrgWiring *self)
+{
+	g_autoptr(GPtrArray) out = g_ptr_array_new_with_free_func (g_free);
+	guint                i;
+	guint                end;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), NULL);
+
+	join_all (self);
+	for (i = 1; i < self->items->len; i++)
+		for (end = 0; end < N_PORTS; end++)
+		{
+			const Item  *item = ITEM (self, i);
+			const gchar *want = end == IN ? item->is.from : item->is.to;
+
+			if (item->name != NULL && item->joined[end] == 0 && want != NULL && *want != '\0')
+				g_ptr_array_add (out, g_strdup_printf ("%s: %s", item->name, want));
+		}
+	g_ptr_array_add (out, NULL);
+	return (gchar **) g_ptr_array_free (g_steal_pointer (&out), FALSE);
+}
+
+gboolean
+lrg_wiring_set_closed (LrgWiring *self,
+                       guint      id,
+                       gboolean   closed)
+{
+	const Item *item;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+
+	item = find_item (self, id);
+	if (item == NULL || item->is.kind == LRG_WIRING_KIND_JUNCTION)
+		return FALSE;
+	return lrg_circuit_set_closed (self->circuit, item->main != 0 ? item->main : item->core[LIVE], closed);
+}
+
+gboolean
+lrg_wiring_set_volts (LrgWiring *self,
+                      guint      id,
+                      gdouble    volts)
+{
+	Item *item;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+
+	item = find_item (self, id);
+	if (item == NULL || item->is.kind != LRG_WIRING_KIND_SOURCE || !lrg_circuit_set_volts (self->circuit, item->main, volts))
+		return FALSE;
+	item->is.volts = volts;
+	return TRUE;
+}
+
+gboolean
+lrg_wiring_set_watts (LrgWiring *self,
+                      guint      id,
+                      gdouble    watts)
+{
+	Item *item;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+
+	item = find_item (self, id);
+	if (item == NULL || !is_from (watts, 0.0, 1e12))
+		return FALSE;
+	if (item->is.kind == LRG_WIRING_KIND_LOAD ? !lrg_circuit_set_watts (self->circuit, item->main, watts) :
+	    item->is.kind != LRG_WIRING_KIND_HEATER ||
+	    !lrg_circuit_set_ohms (self->circuit, item->main, watts > 0.0 ? item->is.volts * item->is.volts / watts : INFINITY))
+		return FALSE;
+	item->is.watts = watts;
+	return TRUE;
+}
+
+gboolean
+lrg_wiring_renew (LrgWiring *self,
+                  guint      id)
+{
+	const Item *item;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+
+	item = find_item (self, id);
+	return item != NULL && item->main != 0 && lrg_circuit_renew (self->circuit, item->main);
+}
+
+gboolean
+lrg_wiring_set_ambient (LrgWiring *self,
+                        guint      id,
+                        gdouble    kelvin)
+{
+	Item *item;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+
+	if (!is_from (kelvin, 1.0, 5000.0))
+		return FALSE;
+	if (id == 0)
+	{
+		self->ambient = kelvin;
+		return TRUE;
+	}
+	item = find_item (self, id);
+	if (item == NULL || item->is.kind != LRG_WIRING_KIND_CABLE)
+		return FALSE;
+	item->ambient = kelvin;
+	return TRUE;
+}
+
+guint
+lrg_wiring_get_node (LrgWiring *self,
+                     guint      id,
+                     gboolean   outlet,
+                     guint      conductor)
+{
+	const Item *item;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), 0);
+
+	item = find_item (self, id);
+	if (item == NULL || conductor >= N_CORES)
+		return 0;
+	return item->port[outlet ? count_ports (item->is.kind) - 1 : IN][conductor];
+}
+
+gboolean
+lrg_wiring_read (LrgWiring        *self,
+                 guint             id,
+                 LrgWiringReading *reading)
+{
+	const Item       *item;
+	LrgCircuitReading now;
+	LrgCircuitReading core;
+	const guint      *in;
+	guint             i;
+	guint             k;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+	g_return_val_if_fail (reading != NULL, FALSE);
+
+	memset (reading, 0, sizeof *reading);
+	item = find_item (self, id);
+	if (item == NULL)
+		return FALSE;
+	join_all (self);
+	look_at (self, item, &now);
+	in = item->port[IN];
+	reading->volts = lrg_circuit_get_volts (self->circuit, in[LIVE], in[NEUTRAL]);
+	reading->amps = now.amps;
+	reading->watts = now.watts;
+	reading->hertz = lrg_circuit_get_hertz (self->circuit, in[LIVE]);
+	reading->casing = lrg_circuit_get_volts (self->circuit, in[EARTH], LRG_CIRCUIT_EARTH);
+	reading->kelvin = now.kelvin;
+	reading->worn = now.worn;
+	reading->level = now.level;
+	reading->closed = now.closed;
+	reading->broken = now.broken;
+	switch (item->is.kind)
+	{
+	case LRG_WIRING_KIND_SOURCE:
+	case LRG_WIRING_KIND_BATTERY:
+		reading->amps = 0.0 - now.amps;
+		reading->watts = 0.0 - now.watts;
+		break;
+	case LRG_WIRING_KIND_LAMP:
+	case LRG_WIRING_KIND_LOAD:
+	case LRG_WIRING_KIND_HEATER:
+		reading->share = item->is.watts > 0.0 ? now.watts / item->is.watts : 0.0;
+		break;
+	case LRG_WIRING_KIND_RESIDUAL:
+		reading->astray = fabs (now.amps + now.second_amps);
+		break;
+	case LRG_WIRING_KIND_CABLE:
+		reading->kelvin = item->kelvin[0];
+		for (k = NEUTRAL; k < N_CORES; k++)
+			if (item->core[k] != 0 && lrg_circuit_read (self->circuit, item->core[k], &core))
+				reading->watts += core.watts;
+		break;
+	case LRG_WIRING_KIND_JUNCTION:
+		/* what goes in comes out: half of what is in all contacts here */
+		for (i = 1; i < self->items->len; i++)
+			for (k = 0; k < N_PORTS; k++)
+				if ((i == SLOT (id) || ITEM (self, i)->joined[k] == id) && ITEM (self, i)->contact[k][LIVE] != 0 &&
+				    lrg_circuit_read (self->circuit, ITEM (self, i)->contact[k][LIVE], &core))
+					reading->amps += 0.5 * fabs (core.amps);
+		break;
+	default:
+		break;
+	}
+	return TRUE;
+}
+
+/* ==========================================================================
+ * Time
+ * ========================================================================== */
+
+static void
+warm_cable (LrgWiring *self,
+            Item      *item,
+            gdouble    seconds)
+{
+	const gdouble     ambient = item->ambient > 0.0 ? item->ambient : self->ambient;
+	const gdouble     ohms = ohms_by_metre (item->metal, item->is.area, item->kelvin[0]);
+	LrgCircuitReading now;
+	gdouble           watts = 0.0;
+	gdouble           told;
+	guint             k;
+
+	for (k = 0; k < N_CORES; k++)
+		if (item->core[k] != 0 && lrg_circuit_read (self->circuit, item->core[k], &now))
+			watts += now.amps * now.amps * ohms;
+	if (watts < 1e-9 && fabs (item->kelvin[0] - ambient) < 1e-3 && fabs (item->kelvin[1] - ambient) < 1e-3)
+		return;
+	/* Both temperatures at the end of the step, which holds for steps of any length. */
+	if (item->through > 0.0)
+	{
+		const gdouble off = gives_off (item, item->kelvin[1], ambient);
+		const gdouble a = item->capacity[0] + seconds * item->through;
+		const gdouble b = item->capacity[1] + seconds * (item->through + off);
+		const gdouble c = seconds * item->through;
+		const gdouble p = item->capacity[0] * item->kelvin[0] + seconds * watts;
+		const gdouble q = item->capacity[1] * item->kelvin[1] + seconds * off * ambient;
+		const gdouble d = a * b - c * c;
+
+		item->kelvin[0] = (p * b + q * c) / d;
+		item->kelvin[1] = (q * a + p * c) / d;
+	}
+	else
+	{
+		const gdouble off = gives_off (item, item->kelvin[0], ambient);
+
+		item->kelvin[0] = (item->capacity[0] * item->kelvin[0] + seconds * (watts + off * ambient)) / (item->capacity[0] + seconds * off);
+		item->kelvin[1] = item->kelvin[0];
+	}
+	item->kelvin[0] = MIN (item->kelvin[0], 6000.0);
+	item->kelvin[1] = MIN (item->kelvin[1], 6000.0);
+	told = ohms_by_metre (item->metal, item->is.area, item->told);
+	if (fabs (ohms_by_metre (item->metal, item->is.area, item->kelvin[0]) - told) <= STALE * told)
+		return;
+	item->told = item->kelvin[0];
+	for (k = 0; k < N_CORES; k++)
+		if (item->core[k] != 0)
+			(void) lrg_circuit_set_ohms (self->circuit, item->core[k], item->is.length * ohms_by_metre (item->metal, item->is.area, item->told));
+}
+
+void
+lrg_wiring_step (LrgWiring *self,
+                 gdouble    seconds)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_WIRING (self));
+	g_return_if_fail (isfinite (seconds) && seconds >= 0.0);
+
+	join_all (self);
+	(void) lrg_circuit_solve (self->circuit);
+	for (i = 1; i < self->items->len; i++)
+		if (ITEM (self, i)->metal != NULL)
+			warm_cable (self, ITEM (self, i), seconds);
+	/* last, as whoever hears its signal may change anything */
+	lrg_circuit_step (self->circuit, seconds);
+}
+
+static void
+on_opened (LrgCircuit *circuit,
+           guint       part,
+           gpointer    data)
+{
+	LrgWiring *self = data;
+	guint      i;
+
+	(void) circuit;
+	for (i = 1; i < self->items->len; i++)
+		if (ITEM (self, i)->name != NULL && ITEM (self, i)->main == part)
+		{
+			g_autofree gchar *name = g_strdup (ITEM (self, i)->name);
+
+			g_signal_emit (self, signals[SIGNAL_OPENED], 0, ID (ITEM (self, i)->serial, i), name);
+			return;
+		}
+}
+
+/* ==========================================================================
+ * Files
+ * ========================================================================== */
+
+static const gchar *
+nick_of (GType type,
+         gint  value)
+{
+	g_autoptr(GEnumClass) klass = g_type_class_ref (type);
+	const GEnumValue     *it = g_enum_get_value (klass, value);
+
+	return it != NULL ? it->value_nick : "";
+}
+
+static gboolean
+value_of (GType        type,
+          const gchar *nick,
+          gint        *out)
+{
+	g_autoptr(GEnumClass) klass = g_type_class_ref (type);
+	g_autofree gchar     *low = nick != NULL ? g_ascii_strdown (nick, -1) : NULL;
+	const GEnumValue     *it = low != NULL ? g_enum_get_value_by_nick (klass, low) : NULL;
+
+	if (it != NULL)
+		*out = it->value;
+	return it != NULL;
+}
+
+static gboolean
+read_field (const Field   *field,
+            YamlNode      *node,
+            LrgWiringPart *part,
+            gint          *curve)
+{
+	const gchar *text = yaml_node_get_node_type (node) == YAML_NODE_SCALAR ? yaml_node_get_scalar (node) : NULL;
+	gpointer     at = G_STRUCT_MEMBER_P (part, field->offset);
+	gchar       *end = NULL;
+
+	if (text == NULL)
+		return FALSE;
+	switch (field->type)
+	{
+	case DOUBLE:
+		*(gdouble *) at = g_ascii_strtod (text, &end);
+		return end != text && *end == '\0';
+	case UINT:
+		{
+			guint64 value = 0;
+
+			if (!g_ascii_string_to_unsigned (text, 10, 0, G_MAXUINT, &value, NULL))
+				return FALSE;
+			*(guint *) at = (guint) value;
+			return TRUE;
+		}
+	case BOOL:
+		if (strcmp (text, "true") != 0 && strcmp (text, "false") != 0)
+			return FALSE;
+		*(gboolean *) at = *text == 't';
+		return TRUE;
+	case TEXT:
+		*(const gchar **) at = text;
+		return TRUE;
+	case CURVE:
+	default:
+		return value_of (LRG_TYPE_CIRCUIT_CURVE, text, curve);
+	}
+}
+
+/* What a file calls @name: a part of it, the @feed, or one that is there already. */
+static gchar *
+name_from_file (YamlMapping *parts,
+                const gchar *name,
+                const gchar *prefix,
+                const gchar *feed)
+{
+	g_autofree gchar *base = g_strdup (name);
+	gchar            *dot;
+
+	if (name == NULL)
+		return NULL;
+	if (!yaml_mapping_has_member (parts, name))
+	{
+		dot = strrchr (base, '.');
+		if (dot != NULL && (strcmp (dot, ".in") == 0 || strcmp (dot, ".out") == 0))
+			*dot = '\0';
+		if (!yaml_mapping_has_member (parts, base))
+			return g_strdup (feed != NULL && strcmp (name, "feed") == 0 ? feed : name);
+	}
+	return prefix != NULL && *prefix != '\0' ? g_strconcat (prefix, "/", name, NULL) : g_strdup (name);
+}
+
+static gboolean
+load_part (LrgWiring    *self,
+           YamlMapping  *parts,
+           const gchar  *name,
+           const gchar  *prefix,
+           const gchar  *feed,
+           GArray       *added,
+           GError      **error)
+{
+	YamlNode           *node = yaml_mapping_get_member (parts, name);
+	YamlMapping        *map = node != NULL && yaml_node_get_node_type (node) == YAML_NODE_MAPPING ? yaml_node_get_mapping (node) : NULL;
+	g_autoptr(GList)    keys = NULL;
+	g_autofree gchar   *whole = name_from_file (parts, name, prefix, NULL);
+	g_autofree gchar   *from = NULL;
+	g_autofree gchar   *to = NULL;
+	g_autoptr(GError)   local = NULL;
+	LrgWiringPart       part;
+	GList              *l;
+	gint                kind = 0;
+	gint                curve;
+	guint               id;
+	guint               i;
+
+	if (map == NULL || !yaml_mapping_has_member (map, "kind") ||
+	    !value_of (LRG_TYPE_WIRING_KIND, yaml_node_get_scalar (yaml_mapping_get_member (map, "kind")), &kind))
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FILE, "\"%s\" has no kind, or one that is not known", name);
+		return FALSE;
+	}
+	lrg_wiring_part_init (&part, (LrgWiringKind) kind);
+	curve = part.curve;
+	keys = yaml_mapping_get_members (map);
+	for (l = keys; l != NULL; l = l->next)
+	{
+		const gchar *key = l->data;
+
+		if (strcmp (key, "kind") == 0)
+			continue;
+		for (i = 0; i < G_N_ELEMENTS (fields) && strcmp (fields[i].key, key) != 0; i++)
+			;
+		if (i == G_N_ELEMENTS (fields) || (fields[i].kinds & 1u << kind) == 0)
+		{
+			g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FILE, "\"%s\": a %s has no \"%s\"", name, nick_of (LRG_TYPE_WIRING_KIND, kind), key);
+			return FALSE;
+		}
+		if (!read_field (&fields[i], yaml_mapping_get_member (map, key), &part, &curve))
+		{
+			g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FILE, "\"%s\": what is \"%s\" to be?", name, key);
+			return FALSE;
+		}
+	}
+	part.curve = (LrgCircuitCurve) curve;
+	part.from = from = name_from_file (parts, part.from, prefix, feed);
+	part.to = to = name_from_file (parts, part.to, prefix, feed);
+	id = lrg_wiring_add (self, whole, &part, &local);
+	if (id == 0)
+	{
+		g_propagate_prefixed_error (error, g_steal_pointer (&local), "\"%s\": ", name);
+		return FALSE;
+	}
+	g_array_append_val (added, id);
+	return TRUE;
+}
+
+gboolean
+lrg_wiring_load_data (LrgWiring    *self,
+                      const gchar  *data,
+                      const gchar  *prefix,
+                      const gchar  *feed,
+                      GError      **error)
+{
+	g_autoptr(YamlParser) parser = yaml_parser_new ();
+	g_autoptr(GError)     local = NULL;
+	g_autoptr(GArray)     added = g_array_new (FALSE, FALSE, sizeof (guint));
+	g_autoptr(GList)      names = NULL;
+	YamlNode             *root;
+	YamlNode             *node;
+	YamlMapping          *top;
+	GList                *l;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+	g_return_val_if_fail (data != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	if (!yaml_parser_load_from_data (parser, data, -1, &local))
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FILE, "%s", local->message);
+		return FALSE;
+	}
+	root = yaml_parser_get_root (parser);
+	top = root != NULL && yaml_node_get_node_type (root) == YAML_NODE_MAPPING ? yaml_node_get_mapping (root) : NULL;
+	node = top != NULL ? yaml_mapping_get_member (top, "type") : NULL;
+	if (node == NULL || g_strcmp0 (yaml_node_get_scalar (node), "circuit") != 0)
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FILE, "This is no circuit: it has no \"type: circuit\"");
+		return FALSE;
+	}
+	node = yaml_mapping_get_member (top, "parts");
+	if (node == NULL || yaml_node_get_node_type (node) != YAML_NODE_MAPPING)
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FILE, "There are no \"parts\"");
+		return FALSE;
+	}
+	names = yaml_mapping_get_members (yaml_node_get_mapping (node));
+	for (l = names; l != NULL; l = l->next)
+		if (!load_part (self, yaml_node_get_mapping (node), l->data, prefix, feed, added, error))
+		{
+			while (added->len > 0)
+			{
+				(void) lrg_wiring_remove (self, g_array_index (added, guint, added->len - 1));
+				g_array_set_size (added, added->len - 1);
+			}
+			return FALSE;
+		}
+	return TRUE;
+}
+
+gboolean
+lrg_wiring_load_file (LrgWiring    *self,
+                      const gchar  *path,
+                      const gchar  *prefix,
+                      const gchar  *feed,
+                      GError      **error)
+{
+	g_autofree gchar *data = NULL;
+	g_autoptr(GError) local = NULL;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+	g_return_val_if_fail (path != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	if (!g_file_get_contents (path, &data, NULL, &local))
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_FILE, "%s", local->message);
+		return FALSE;
+	}
+	if (!lrg_wiring_load_data (self, data, prefix, feed, &local))
+	{
+		g_propagate_prefixed_error (error, g_steal_pointer (&local), "%s: ", path);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* A text as YAML and JSON both read it. */
+static void
+write_text (GString     *out,
+            const gchar *text)
+{
+	const gchar *c;
+
+	g_string_append_c (out, '"');
+	for (c = text; *c != '\0'; c++)
+		if (*c == '"' || *c == '\\')
+			g_string_append_printf (out, "\\%c", *c);
+		else if ((guchar) *c < 0x20 || *c == 0x7f)
+			g_string_append_printf (out, "\\x%02x", (guint) (guchar) *c);
+		else
+			g_string_append_c (out, *c);
+	g_string_append_c (out, '"');
+}
+
+gchar *
+lrg_wiring_to_data (LrgWiring *self)
+{
+	GString *out = g_string_new ("type: circuit\nparts:");
+	guint    i;
+	guint    k;
+	gboolean any = FALSE;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), NULL);
+
+	for (i = 1; i < self->items->len; i++)
+	{
+		LrgWiringPart is;
+		LrgWiringPart plain;
+
+		if (ITEM (self, i)->name == NULL)
+			continue;
+		any = TRUE;
+		(void) lrg_wiring_get (self, ID (ITEM (self, i)->serial, i), &is);
+		lrg_wiring_part_init (&plain, is.kind);
+		g_string_append (out, "\n  ");
+		write_text (out, ITEM (self, i)->name);
+		g_string_append_printf (out, ": { kind: %s", nick_of (LRG_TYPE_WIRING_KIND, is.kind));
+		for (k = 0; k < G_N_ELEMENTS (fields); k++)
+		{
+			gconstpointer at = G_STRUCT_MEMBER_P (&is, fields[k].offset);
+			gconstpointer usually = G_STRUCT_MEMBER_P (&plain, fields[k].offset);
+			gchar         number[G_ASCII_DTOSTR_BUF_SIZE];
+
+			if ((fields[k].kinds & 1u << is.kind) == 0)
+				continue;
+			switch (fields[k].type)
+			{
+			case DOUBLE:
+				if (*(const gdouble *) at != *(const gdouble *) usually)
+					g_string_append_printf (out, ", %s: %s", fields[k].key, g_ascii_dtostr (number, sizeof number, *(const gdouble *) at));
+				break;
+			case UINT:
+				if (*(const guint *) at != *(const guint *) usually)
+					g_string_append_printf (out, ", %s: %u", fields[k].key, *(const guint *) at);
+				break;
+			case BOOL:
+				if (*(const gboolean *) at != *(const gboolean *) usually)
+					g_string_append_printf (out, ", %s: %s", fields[k].key, *(const gboolean *) at ? "true" : "false");
+				break;
+			case TEXT:
+				if (g_strcmp0 (*(const gchar *const *) at, *(const gchar *const *) usually) == 0)
+					break;
+				g_string_append_printf (out, ", %s: ", fields[k].key);
+				write_text (out, *(const gchar *const *) at != NULL ? *(const gchar *const *) at : "");
+				break;
+			case CURVE:
+			default:
+				if (is.curve != plain.curve)
+					g_string_append_printf (out, ", %s: %s", fields[k].key, nick_of (LRG_TYPE_CIRCUIT_CURVE, is.curve));
+				break;
+			}
+		}
+		g_string_append (out, " }");
+	}
+	g_string_append (out, any ? "\n" : " {}\n");
+	return g_string_free (out, FALSE);
+}
+
+/* ==========================================================================
+ * Saved games
+ * ========================================================================== */
+
+#define SAVE_TYPE "a{s(usssbbdddddd)}"
+
+gchar *
+lrg_wiring_save (LrgWiring *self)
+{
+	GVariantBuilder     builder;
+	g_autoptr(GVariant) all = NULL;
+	guint               i;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), NULL);
+
+	join_all (self);
+	g_variant_builder_init (&builder, G_VARIANT_TYPE (SAVE_TYPE));
+	for (i = 1; i < self->items->len; i++)
+	{
+		const Item       *item = ITEM (self, i);
+		LrgCircuitReading now;
+
+		if (item->name == NULL)
+			continue;
+		look_at (self, item, &now);
+		g_variant_builder_add (&builder, "{s(usssbbdddddd)}", item->name, (guint32) item->is.kind, item->is.from != NULL ? item->is.from : "",
+		                       item->is.to != NULL ? item->is.to : "", "", now.closed, now.broken, now.worn, now.level, now.kelvin, item->kelvin[0],
+		                       item->kelvin[1], item->is.kind == LRG_WIRING_KIND_SOURCE ? item->is.volts : item->is.watts);
+	}
+	all = g_variant_ref_sink (g_variant_builder_end (&builder));
+	return g_variant_print (all, TRUE);
+}
+
+typedef struct
+{
+	guint32      kind;
+	const gchar *from;
+	const gchar *to;
+	const gchar *rest;        /* room for what comes */
+	gboolean     closed;
+	gboolean     broken;
+	gdouble      worn;
+	gdouble      level;
+	gdouble      kelvin;
+	gdouble      cable[2];
+	gdouble      given;
+} Saved;
+
+static gboolean
+is_saved_sane (const Saved *s)
+{
+	return s->kind <= LRG_WIRING_KIND_CABLE && is_from (s->worn, 0.0, 1.0) && is_from (s->level, 0.0, 1.0) && is_from (s->kelvin, 0.0, 1e4) &&
+	       is_from (s->cable[0], 1.0, 1e4) && is_from (s->cable[1], 1.0, 1e4) && is_from (s->given, -1e12, 1e12) && !(s->closed && s->broken);
+}
+
+#define UNPACK(s) &(s).kind, &(s).from, &(s).to, &(s).rest, &(s).closed, &(s).broken, &(s).worn, &(s).level, &(s).kelvin, &(s).cable[0], &(s).cable[1], &(s).given
+
+gboolean
+lrg_wiring_load (LrgWiring     *self,
+                 const gchar   *text,
+                 gchar       ***unfit,
+                 GError       **error)
+{
+	g_autoptr(GVariant)   all = NULL;
+	g_autoptr(GError)     local = NULL;
+	g_autoptr(GPtrArray)  not = g_ptr_array_new_with_free_func (g_free);
+	g_autoptr(GHashTable) seen = g_hash_table_new (g_str_hash, g_str_equal);
+	GVariantIter          iter;
+	const gchar          *name;
+	Saved                 s;
+	guint                 i;
+	gboolean              sane = TRUE;
+
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+	g_return_val_if_fail (text != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	if (unfit != NULL)
+		*unfit = NULL;
+	all = g_variant_parse (G_VARIANT_TYPE (SAVE_TYPE), text, NULL, NULL, &local);
+	if (all != NULL)
+	{
+		g_variant_iter_init (&iter, all);
+		while (sane && g_variant_iter_next (&iter, "{&s(u&s&s&sbbdddddd)}", &name, UNPACK (s)))
+			sane = is_saved_sane (&s) && g_hash_table_add (seen, (gpointer) name);
+	}
+	if (all == NULL || !sane)
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_STATE, "What was saved of the wiring is damaged%s%s", local != NULL ? ": " : "",
+		             local != NULL ? local->message : "");
+		return FALSE;
+	}
+	g_variant_iter_init (&iter, all);
+	while (g_variant_iter_next (&iter, "{&s(u&s&s&sbbdddddd)}", &name, UNPACK (s)))
+	{
+		const guint             id = lrg_wiring_find (self, name);
+		Item                   *item = find_item (self, id);
+		const LrgCircuitReading state = { .closed = s.closed, .broken = s.broken, .worn = s.worn, .level = s.level, .kelvin = s.kelvin };
+
+		if (item == NULL || (guint32) item->is.kind != s.kind)
+		{
+			g_ptr_array_add (not, g_strdup (name));
+			continue;
+		}
+		(void) lrg_wiring_join (self, id, *s.from != '\0' ? s.from : NULL, *s.to != '\0' ? s.to : NULL);
+		if (item->is.kind == LRG_WIRING_KIND_SOURCE)
+			(void) lrg_wiring_set_volts (self, id, s.given);
+		else
+			(void) lrg_wiring_set_watts (self, id, s.given);
+		if (item->main != 0)
+			(void) _lrg_circuit_put (self->circuit, item->main, &state);
+		else
+			(void) lrg_wiring_set_closed (self, id, s.closed);
+		item->kelvin[0] = s.cable[0];
+		item->kelvin[1] = s.cable[1];
+	}
+	for (i = 1; i < self->items->len; i++)
+		if (ITEM (self, i)->name != NULL && !g_hash_table_contains (seen, ITEM (self, i)->name))
+			g_ptr_array_add (not, g_strdup (ITEM (self, i)->name));
+	if (unfit != NULL && not->len > 0)
+	{
+		g_ptr_array_add (not, NULL);
+		*unfit = (gchar **) g_ptr_array_free (g_steal_pointer (&not), FALSE);
+	}
+	return TRUE;
+}
+
+/* ==========================================================================
+ * LrgSimStateful
+ * ========================================================================== */
+
+static const gchar *
+lrg_wiring_get_state_id (LrgSimStateful *stateful)
+{
+	return "wiring";
+}
+
+/* The numbers in the circuit, in the order in which they are written. */
+static guint
+list_numbers (Item  *item,
+              guint *out[])
+{
+	guint n = 0;
+	guint p;
+	guint k;
+
+	for (p = 0; p < N_PORTS; p++)
+		for (k = 0; k < N_CORES; k++)
+			out[n++] = &item->port[p][k];
+	out[n++] = &item->main;
+	for (k = 0; k < N_CORES; k++)
+		out[n++] = &item->core[k];
+	out[n++] = &item->bond[0];
+	out[n++] = &item->bond[1];
+	for (p = 0; p < N_PORTS; p++)
+		for (k = 0; k < N_CORES; k++)
+			out[n++] = &item->contact[p][k];
+	return n;
+}
+
+#define N_NODES   (N_PORTS * N_CORES)
+#define N_NUMBERS (2 * N_NODES + 1 + N_CORES + 2)
+
+static void
+lrg_wiring_save_state (LrgSimStateful *stateful,
+                       LrgStateBuffer *buffer)
+{
+	LrgWiring *self = LRG_WIRING (stateful);
+	guint      i;
+	guint      k;
+
+	join_all (self);
+	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
+	lrg_state_buffer_write_double (buffer, self->ambient);
+	lrg_state_buffer_write_uint32 (buffer, self->items->len);
+	for (i = 1; i < self->items->len; i++)
+	{
+		Item  *item = ITEM (self, i);
+		guint *numbers[N_NUMBERS];
+
+		lrg_state_buffer_write_uint32 (buffer, item->serial << 1 | (item->name != NULL ? 1u : 0u));
+		if (item->name == NULL)
+			continue;
+		lrg_state_buffer_write_string (buffer, item->name);
+		lrg_state_buffer_write_uint8 (buffer, (guint8) item->is.kind);
+		for (k = 0; k < G_N_ELEMENTS (fields); k++)
+		{
+			gconstpointer at = G_STRUCT_MEMBER_P (&item->is, fields[k].offset);
+
+			if (fields[k].type == DOUBLE)
+				lrg_state_buffer_write_double (buffer, *(const gdouble *) at);
+			else if (fields[k].type == TEXT)
+				lrg_state_buffer_write_string (buffer, *(const gchar *const *) at);
+			else if (fields[k].type == CURVE)
+				lrg_state_buffer_write_uint32 (buffer, (guint32) item->is.curve);
+			else
+				lrg_state_buffer_write_uint32 (buffer, *(const guint *) at);
+		}
+		(void) list_numbers (item, numbers);
+		for (k = 0; k < N_NUMBERS; k++)
+			lrg_state_buffer_write_uint32 (buffer, *numbers[k]);
+		for (k = 0; k < N_PORTS; k++)
+		{
+			lrg_state_buffer_write_uint32 (buffer, item->joined[k]);
+			lrg_state_buffer_write_uint32 (buffer, item->at[k]);
+		}
+		lrg_state_buffer_write_double (buffer, item->ambient);
+		lrg_state_buffer_write_double (buffer, item->kelvin[0]);
+		lrg_state_buffer_write_double (buffer, item->kelvin[1]);
+		lrg_state_buffer_write_double (buffer, item->told);
+	}
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->circuit), buffer);
+}
+
+static gboolean
+read_item (LrgStateBuffer *buffer,
+           Item           *item)
+{
+	guint *numbers[N_NUMBERS];
+	guint  k;
+
+	item->name = lrg_state_buffer_read_string (buffer);
+	item->is.kind = (LrgWiringKind) lrg_state_buffer_read_uint8 (buffer);
+	for (k = 0; k < G_N_ELEMENTS (fields); k++)
+	{
+		gpointer at = G_STRUCT_MEMBER_P (&item->is, fields[k].offset);
+
+		if (fields[k].type == DOUBLE)
+			*(gdouble *) at = lrg_state_buffer_read_double (buffer);
+		else if (fields[k].type == TEXT)
+			*(gchar **) at = lrg_state_buffer_read_string (buffer);
+		else if (fields[k].type == CURVE)
+			item->is.curve = (LrgCircuitCurve) lrg_state_buffer_read_uint32 (buffer);
+		else
+			*(guint *) at = lrg_state_buffer_read_uint32 (buffer);
+	}
+	(void) list_numbers (item, numbers);
+	for (k = 0; k < N_NUMBERS; k++)
+		*numbers[k] = lrg_state_buffer_read_uint32 (buffer);
+	for (k = 0; k < N_PORTS; k++)
+	{
+		item->joined[k] = lrg_state_buffer_read_uint32 (buffer);
+		item->at[k] = lrg_state_buffer_read_uint32 (buffer);
+	}
+	item->ambient = lrg_state_buffer_read_double (buffer);
+	item->kelvin[0] = lrg_state_buffer_read_double (buffer);
+	item->kelvin[1] = lrg_state_buffer_read_double (buffer);
+	item->told = lrg_state_buffer_read_double (buffer);
+	return item->name != NULL && *item->name != '\0' && g_utf8_validate (item->name, -1, NULL) && check (&item->is, NULL) &&
+	       (guint) item->is.curve <= LRG_CIRCUIT_CURVE_D && item->at[IN] < N_PORTS && item->at[OUT] < N_PORTS &&
+	       is_from (item->ambient, 0.0, 5000.0) && is_from (item->kelvin[0], 1.0, 6000.0) && is_from (item->kelvin[1], 1.0, 6000.0) &&
+	       is_from (item->told, 1.0, 6000.0);
+}
+
+/* Whether all numbers of @item are those of something in @circuit. */
+static gboolean
+is_in (LrgCircuit *circuit,
+       Item       *item)
+{
+	guint         *numbers[N_NUMBERS];
+	LrgCircuitPart part;
+	guint          k;
+
+	(void) list_numbers (item, numbers);
+	for (k = 0; k < N_NODES; k++)
+		if (k < count_ports (item->is.kind) * N_CORES ? *numbers[k] == 0 || !lrg_circuit_has_node (circuit, *numbers[k]) : *numbers[k] != 0)
+			return FALSE;
+	for (; k < N_NUMBERS; k++)
+		if (*numbers[k] != 0 && !lrg_circuit_get (circuit, *numbers[k], &part))
+			return FALSE;
+	return (item->main != 0) == (item->is.kind != LRG_WIRING_KIND_JUNCTION && item->is.kind != LRG_WIRING_KIND_CABLE);
+}
+
+static gboolean
+lrg_wiring_load_state (LrgSimStateful  *stateful,
+                       LrgStateBuffer  *buffer,
+                       GError         **error)
+{
+	LrgWiring            *self = LRG_WIRING (stateful);
+	const guint32         version = lrg_state_buffer_read_uint32 (buffer);
+	const gdouble         ambient = lrg_state_buffer_read_double (buffer);
+	const guint32         n = lrg_state_buffer_read_uint32 (buffer);
+	g_autoptr(GPtrArray)  items = g_ptr_array_new_with_free_func (item_free);
+	g_autoptr(GHashTable) names = g_hash_table_new (g_str_hash, g_str_equal);
+	g_autoptr(LrgCircuit) circuit = lrg_circuit_new ();
+	gboolean              sane;
+	guint                 i;
+
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	sane = version == STATE_VERSION && is_from (ambient, 1.0, 5000.0) && n >= 1 && n <= MAX_PARTS + 1 && 4 * ((gsize) n - 1) <= lrg_state_buffer_get_remaining (buffer);
+	if (sane)
+		g_ptr_array_add (items, g_new0 (Item, 1));
+	for (i = 1; sane && i < n; i++)
+	{
+		const guint32 it = lrg_state_buffer_read_uint32 (buffer);
+		Item         *item = g_new0 (Item, 1);
+
+		g_ptr_array_add (items, item);
+		item->serial = it >> 1;
+		sane = it >> 1 <= 0xffffu;
+		if ((it & 1u) == 0)
+			continue;
+		sane = sane && read_item (buffer, item);
+		if (!lrg_state_buffer_check (buffer, error))
+			return FALSE;
+		sane = sane && g_hash_table_insert (names, item->name, GUINT_TO_POINTER (i)) &&
+		       (item->is.kind != LRG_WIRING_KIND_CABLE || know_cable (item, NULL));
+	}
+	if (sane && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (circuit), buffer, error))
+		return FALSE;
+	for (i = 1; sane && i < n; i++)
+		sane = ((Item *) g_ptr_array_index (items, i))->name == NULL || is_in (circuit, g_ptr_array_index (items, i));
+	if (!sane)
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_STATE, "The state of a wiring is damaged, or of version %u and not %u", version, STATE_VERSION);
+		return FALSE;
+	}
+	/* the circuit stays the same object: others hold it.  What was read once is read
+	 * again without fail. */
+	{
+		g_autoptr(LrgStateBuffer) again = lrg_state_buffer_new ();
+		g_autoptr(LrgStateBuffer) read = NULL;
+		g_autoptr(GBytes)         bytes = NULL;
+
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (circuit), again);
+		bytes = lrg_state_buffer_to_bytes (again);
+		read = lrg_state_buffer_new_from_bytes (bytes);
+		if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->circuit), read, error))
+			return FALSE;
+	}
+	g_hash_table_unref (self->names);
+	g_ptr_array_unref (self->items);
+	self->names = g_steal_pointer (&names);
+	self->items = g_steal_pointer (&items);
+	self->ambient = ambient;
+	self->lowest = 1;
+	self->loose = FALSE;
+	return TRUE;
+}
+
+static void
+lrg_wiring_stateful_init (LrgSimStatefulInterface *iface)
+{
+	iface->get_state_id = lrg_wiring_get_state_id;
+	iface->save_state = lrg_wiring_save_state;
+	iface->load_state = lrg_wiring_load_state;
+}
+
+/* ==========================================================================
+ * Object
+ * ========================================================================== */
+
+static void
+lrg_wiring_finalize (GObject *object)
+{
+	LrgWiring *self = LRG_WIRING (object);
+
+	(void) g_signal_handlers_disconnect_by_data (self->circuit, self);
+	g_object_unref (self->circuit);
+	g_hash_table_unref (self->names);
+	g_ptr_array_unref (self->items);
+	G_OBJECT_CLASS (lrg_wiring_parent_class)->finalize (object);
+}
+
+static void
+lrg_wiring_class_init (LrgWiringClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = lrg_wiring_finalize;
+
+	/**
+	 * LrgWiring::opened:
+	 * @self: the installation
+	 * @id: the number of the part
+	 * @name: what it is called
+	 *
+	 * A fuse has melted, a breaker or a residual-current device has opened, or a
+	 * lamp has burnt out. Emitted after all of a step is done; anything may be
+	 * changed in a handler.
+	 *
+	 * Since: 0.42
+	 */
+	signals[SIGNAL_OPENED] = g_signal_new ("opened", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_UINT,
+	                                       G_TYPE_STRING);
+}
+
+static void
+lrg_wiring_init (LrgWiring *self)
+{
+	self->circuit = lrg_circuit_new ();
+	self->items = g_ptr_array_new_with_free_func (item_free);
+	g_ptr_array_add (self->items, g_new0 (Item, 1));
+	self->names = g_hash_table_new (g_str_hash, g_str_equal);
+	self->lowest = 1;
+	self->ambient = ROOM;
+	g_signal_connect (self->circuit, "opened", G_CALLBACK (on_opened), self);
+}
+
+LrgWiring *
+lrg_wiring_new (void)
+{
+	return g_object_new (LRG_TYPE_WIRING, NULL);
+}

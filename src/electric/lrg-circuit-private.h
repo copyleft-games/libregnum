@@ -62,4 +62,9 @@ gdouble     _lrg_circuit_filament_step (gdouble kelvin,
                                         gdouble volts,
                                         gdouble seconds);
 
+/* Puts a part into a state it was saved in; FALSE when it cannot be in that. */
+G_GNUC_INTERNAL gboolean _lrg_circuit_put (LrgCircuit              *self,
+                                           guint                    part,
+                                           const LrgCircuitReading *state);
+
 G_END_DECLS

@@ -9,6 +9,7 @@
 Something has to power what a level shows. Here a lamp is bright because current goes through it, dark because a wire was cut, and dim because the cable is long. Since 0.42. Nothing runs unless a level or a game asks for it.
 
 - [[file:circuit.org][Circuits]]: =LrgCircuit=, the parts, the equations, energy, saving
+- [[file:wiring.org][Wiring]]: =LrgWiring=, an installation by names: cables that warm, earth conductors, =.rcircuit= files
 - [[file:protection.org][Protection]]: fuses, breakers, residual-current devices, and which to take
 
 *Headers* - =electric/*.h= (through =<libregnum.h>=)

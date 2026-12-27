@@ -19,7 +19,7 @@ emissivity: 0.025
 corrosion-rate: 0 um/year
 corrosion-rate-sea: 0 um/year
 electrode-potential: -0.125 V
-resistivity: 1.59e-8 ohm m
+resistivity: { value: 1.59e-8 ohm m, temperature: { 200 K: 0.648, 273 K: 0.924, 293 K: 1, 400 K: 1.412, 600 K: 2.225, 800 K: 3.095, 1000 K: 4.03, 1200 K: 5.097, 1235 K: 5.302 } }
 color: "#d8d8d4"
 sources:
   periodictable.com/Elements/047/data.html: density, conductivity, heat-capacity, expansion, melting-point
@@ -28,6 +28,6 @@ sources:
   engineeringtoolbox.com/fusion-heat-metals-d_1266.html: melting-heat
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, polished: emissivity
   "corrosion.com.au, corrosion potentials in flowing sea water against calomel, -0.10 to -0.15": electrode-potential
-  en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity: resistivity
+  "en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity, by heat Matula 1979, J. Phys. Chem. Ref. Data 8, 1147, table 11": resistivity
   "guess: it tarnishes but does not waste away": corrosion-rate, corrosion-rate-sea
   guess: color

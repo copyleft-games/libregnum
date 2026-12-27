@@ -193,6 +193,8 @@ test-liquid-cargo /liquid/cargo/warm
 test-liquid-cargo /liquid/cargo/pool
 test-circuit /circuit/lamp
 test-circuit /circuit/battery
+test-wiring /wiring/ampacity
+test-wiring /wiring/short-heat
 test-bond /bond/vapour
 test-bond /bond/drying
 test-bond /bond/torricelli
