@@ -668,6 +668,60 @@ look_at_wall (const gdouble *from,
 	return hit > 0.0 && hit < far ? hit : far;
 }
 
+static gdouble
+one_lamp (const gdouble *point,
+          gpointer       user_data)
+{
+	const gdouble *lamp = user_data;
+
+	return hypot (point[0] - lamp[0], point[2] - lamp[1]) < 6.0 ? lamp[2] : 0.0;
+}
+
+static void
+count_free (gpointer data)
+{
+	(*(guint *) data)++;
+}
+
+/* At night a wolf that stands 100 m away is not seen, unless it stands below a lamp. */
+static void
+test_lamp (void)
+{
+	static const struct { gdouble hour; gdouble x; gdouble bright; gboolean seen; } cases[] = {
+		{ 0.0, 100.0, 0.0, FALSE },
+		{ 0.0, 100.0, 1.0, TRUE },
+		{ 0.0, 80.0, 1.0, FALSE },       /* the lamp is somewhere else */
+		{ 0.0, 0.0, 1.0, FALSE },        /* to stand in the light oneself is no help */
+		{ 0.0, 100.0, G_MAXDOUBLE, TRUE },
+		{ 0.0, 100.0, -5.0, FALSE },
+		{ 12.0, 100.0, 0.0, TRUE }
+	};
+	static const gdouble here[3] = { 0.0, 0.0, 0.0 };
+	static const gdouble there[3] = { 100.0, 0.0, 0.0 };
+	guint                i;
+	guint                freed = 0;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autoptr(LrgLife) life = make_life (cases[i].hour);
+		const guint        deer = add (life, "deer", 0.0, 0.0);
+		const guint        wolf = add (life, "wolf", 100.0, 0.0);
+		gdouble            lamp[3] = { cases[i].x, 0.0, cases[i].bright };
+		LrgLifePercept     seen[4];
+
+		g_assert_true (lrg_species_set_number (lrg_life_get_species (life, "deer"), "field", 360.0, NULL));
+		g_assert_true (lrg_species_set_number (lrg_life_get_species (life, "deer"), "nose", 1000.0, NULL));
+		lrg_life_set_light (life, one_lamp, lamp, NULL);
+		(void) lrg_life_send (life, wolf, there, 0.0);
+		(void) lrg_life_send (life, deer, here, 0.0);
+		go_on (life, 2.0);
+		g_test_message ("%u", i);
+		g_assert_cmpint (lrg_life_get_percepts (life, deer, seen, 4) > 0, ==, cases[i].seen);
+		lrg_life_set_light (life, NULL, &freed, count_free);
+	}
+	g_assert_cmpuint (freed, ==, G_N_ELEMENTS (cases));
+}
+
 /* A flash is seen for a moment in the open, and not behind a wall. */
 static void
 test_shown (void)
@@ -854,6 +908,7 @@ main (int   argc,
 	g_test_add_func ("/life/removed", test_removed);
 	g_test_add_func ("/life/far", test_far);
 	g_test_add_func ("/life/shown", test_shown);
+	g_test_add_func ("/life/lamp", test_lamp);
 	g_test_add_func ("/life/water", test_water);
 	g_test_add_func ("/life/listed", test_listed);
 	g_test_add_func ("/life/told", test_told);

@@ -160,10 +160,10 @@ see (LrgLife        *self,
      gdouble         speed,
      gdouble         shows)
 {
-	const gdouble light = CLAMP (c->there.sun / DAYLIGHT, 0.0, 1.0);
+	gdouble       light = CLAMP (c->there.sun / DAYLIGHT, 0.0, 1.0);
 	gdouble       eyes[3];
 	gdouble       far;
-	gdouble       reach;
+	gdouble       reach;       /* by day */
 	gdouble       along;
 
 	if (c->action == LRG_LIFE_ACTION_SLEEP && c->busy)
@@ -171,7 +171,7 @@ see (LrgLife        *self,
 	get_eyes (c, numbers, eyes);
 	far = life_far (eyes, at);
 	/* a deer that moves, 1.6 m long, is what the number is for */
-	reach = numbers[SPECIES_SIGHT] * MIN (size / 1.6, 10.0) * (numbers[SPECIES_NIGHT] + (1.0 - numbers[SPECIES_NIGHT]) * light) * shows;
+	reach = numbers[SPECIES_SIGHT] * MIN (size / 1.6, 10.0) * shows;
 	reach *= STILL + (1.0 - STILL) * CLAMP (speed / 1.0, 0.0, 1.0);
 	/* heavy rain hides like fog */
 	reach /= 1.0 + 1.0e5 * MAX (c->there.rain, 0.0);
@@ -181,7 +181,11 @@ see (LrgLife        *self,
 	/* right beside it, it notices all the same */
 	if (numbers[SPECIES_FIELD] < 360.0 && far > 2.0 && along < lrg_det_cos (numbers[SPECIES_FIELD] * G_PI / 360.0))
 		return 0.0;
-	if (_lrg_life_is_between (self, eyes, at))
+	/* at night it is its own light that counts: a lamp shows who stands below it */
+	if (light < 1.0 && self->light != NULL)
+		light = MAX (light, CLAMP (self->light (at, self->light_data), 0.0, 1.0));
+	reach *= numbers[SPECIES_NIGHT] + (1.0 - numbers[SPECIES_NIGHT]) * light;
+	if (!(far < reach) || _lrg_life_is_between (self, eyes, at))
 		return 0.0;
 	return CLAMP (2.0 * (1.0 - far / reach), 0.05, 1.0);
 }

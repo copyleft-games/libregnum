@@ -28,6 +28,7 @@
 #include "lrg-creature-component-private.h"
 #include "lrg-region-component-private.h"
 #include "../core/lrg-data-folders-private.h"
+#include "../core/lrg-detmath-private.h"
 #include "lrg-life-component.h"
 #include "lrg-life-private.h"
 #include "lrg-life-watch-private.h"
@@ -39,6 +40,8 @@
 #define CELLS     16u        /* of the weather, along each side */
 #define CELL      2000.0     /* m of each */
 #define SKY_STEP  600.0f     /* s of the game between two steps of the weather */
+#define BULB       0.3       /* m around a lamp in which nothing hides it */
+#define BRIGHT     0.02      /* a guess: linear light of a lamp by which one is seen as by day */
 #define LAND_LOOKS 64.0      /* places at which a look over land asks how high it is */
 #define HIGHEST   2000.0f    /* m over and under a region where its ground can be */
 #define LOOKS     8u         /* how many bodies of creatures it looks past */
@@ -285,6 +288,54 @@ look (const gdouble *from,
 		own = hit.body;
 	}
 	return far;
+}
+
+/* How bright the lamps of the level make it, as its shader has them, but from all sides.
+ * The sun and the moon are the matter of the weather. */
+static gdouble
+shine (const gdouble *point,
+       gpointer       user_data)
+{
+	LrgLifeComponent    *self = user_data;
+	g_autoptr(GPtrArray) lights = self->seen != NULL ? lrg_world3d_get_lights (self->seen) : NULL;
+	gdouble              sum = 0.0;
+	guint                i;
+
+	for (i = 0; lights != NULL && i < lights->len; i++)
+	{
+		const LrgLight3DDesc *light = g_ptr_array_index (lights, i);
+		gdouble               way[3];
+		gdouble               far;
+		gdouble               share;
+		guint                 k;
+
+		if (light->kind == LRG_LIGHT3D_DIRECTIONAL || !light->enabled || !(light->intensity > 0.0f))
+			continue;
+		for (k = 0; k < 3; k++)
+			way[k] = (gdouble) light->position[k] - point[k];
+		far = sqrt (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+		if (!(far < (gdouble) light->range))
+			continue;
+		for (k = 0; k < 3; k++)
+			way[k] = far > 1e-6 ? way[k] / far : 0.0;
+		share = 1.0 - far / (gdouble) light->range;
+		share *= share;
+		if (light->kind == LRG_LIGHT3D_SPOT && far > 1e-6)
+		{
+			const gdouble along = -(way[0] * (gdouble) light->direction[0] + way[1] * (gdouble) light->direction[1] + way[2] * (gdouble) light->direction[2]);
+			const gdouble in = lrg_det_cos ((gdouble) light->inner_angle);
+			const gdouble out = lrg_det_cos ((gdouble) light->outer_angle);
+			const gdouble t = in > out ? CLAMP ((along - out) / (in - out), 0.0, 1.0) : along >= out ? 1.0 : 0.0;
+
+			share *= t * t * (3.0 - 2.0 * t);
+		}
+		/* the shade of a lamp does not hide its own light */
+		if (!(share > 0.0) || (far > BULB && look (point, way, far - BULB, self) < far - BULB))
+			continue;
+		share *= (gdouble) light->intensity * (0.2126 * (gdouble) light->color[0] + 0.7152 * (gdouble) light->color[1] + 0.0722 * (gdouble) light->color[2]);
+		sum += share * share;
+	}
+	return MIN (sum / BRIGHT, 1.0);
 }
 
 static gboolean
@@ -1649,6 +1700,7 @@ lrg_life_component_dispose (GObject *object)
 	let_go (self, TRUE);
 	(void) g_signal_handlers_disconnect_by_data (self->life, self);
 	lrg_life_set_look (self->life, NULL, NULL, NULL);
+	lrg_life_set_light (self->life, NULL, NULL, NULL);
 	G_OBJECT_CLASS (lrg_life_component_parent_class)->dispose (object);
 }
 
@@ -1844,6 +1896,7 @@ lrg_life_component_init (LrgLifeComponent *self)
 	set_clock (self);
 	set_wind (self);
 	lrg_life_set_look (self->life, look, self, NULL);
+	lrg_life_set_light (self->life, shine, self, NULL);
 	g_signal_connect (self->life, "action-changed", G_CALLBACK (on_action), self);
 	g_signal_connect (self->life, "died", G_CALLBACK (on_died), self);
 	g_signal_connect (self->life, "called", G_CALLBACK (on_called), self);

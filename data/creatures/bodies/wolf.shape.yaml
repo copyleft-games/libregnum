@@ -8,7 +8,7 @@ version: 1
 shape:
   type: union
   smooth: 0.012
-  color: [0.55, 0.50, 0.43]
+  color: [0.34, 0.31, 0.27]
   children:
     # --- trunk: deep in front, drawn in behind the ribs
     - type: union
@@ -17,13 +17,13 @@ shape:
         - {type: ellipsoid, name: croup, radii: [0.130, 0.110, 0.088], location: [-0.375, 0.645, 0]}
         - {type: ellipsoid, name: loin, radii: [0.230, 0.098, 0.082], location: [-0.200, 0.650, 0]}
         - {type: ellipsoid, name: ribs, radii: [0.230, 0.150, 0.108], location: [0.060, 0.610, 0]}
-        - {type: ellipsoid, name: back, radii: [0.330, 0.060, 0.062], location: [-0.080, 0.722, 0], color: [0.27, 0.25, 0.23]}
-        - {type: ellipsoid, name: withers, radii: [0.120, 0.070, 0.055], location: [0.170, 0.738, 0], color: [0.30, 0.27, 0.25]}
+        - {type: ellipsoid, name: back, radii: [0.330, 0.060, 0.062], location: [-0.080, 0.722, 0], color: [0.17, 0.15, 0.14]}
+        - {type: ellipsoid, name: withers, radii: [0.120, 0.070, 0.055], location: [0.170, 0.738, 0], color: [0.19, 0.17, 0.15]}
         - {type: ellipsoid, name: breast, radii: [0.105, 0.125, 0.082], location: [0.235, 0.605, 0]}
-        - {type: ellipsoid, name: belly, radii: [0.230, 0.045, 0.055], location: [-0.040, 0.500, 0], color: [0.80, 0.76, 0.68]}
+        - {type: ellipsoid, name: belly, radii: [0.230, 0.045, 0.055], location: [-0.040, 0.500, 0], color: [0.50, 0.47, 0.42]}
         # neck and its ruff
         - {type: round-cone, name: neck, from: [0.215, 0.690, 0], to: [0.450, 0.855, 0], radius: 0.112, radius2: 0.084}
-        - {type: ellipsoid, name: ruff, radii: [0.095, 0.095, 0.082], location: [0.360, 0.735, 0], color: [0.68, 0.64, 0.56]}
+        - {type: ellipsoid, name: ruff, radii: [0.095, 0.095, 0.082], location: [0.360, 0.735, 0], color: [0.42, 0.40, 0.35]}
         - type: mirror
           axis: z
           smooth: 0.04
@@ -34,23 +34,23 @@ shape:
     - type: union
       smooth: 0.03
       children:
-        - {type: round-cone, name: tail root, from: [-0.480, 0.690, 0], to: [-0.590, 0.590, 0], radius: 0.036, radius2: 0.042, color: [0.40, 0.36, 0.32]}
+        - {type: round-cone, name: tail root, from: [-0.480, 0.690, 0], to: [-0.590, 0.590, 0], radius: 0.036, radius2: 0.042, color: [0.25, 0.22, 0.20]}
         - {type: round-cone, name: tail middle, from: [-0.590, 0.590, 0], to: [-0.655, 0.465, 0], radius: 0.042, radius2: 0.040}
         - {type: round-cone, name: tail end, from: [-0.655, 0.465, 0], to: [-0.682, 0.345, 0], radius: 0.040, radius2: 0.016, color: [0.18, 0.16, 0.15]}
     # --- head
     - type: union
       smooth: 0.024
       children:
-        - {type: ellipsoid, name: skull, radii: [0.082, 0.062, 0.064], location: [0.500, 0.888, 0], rotation: [0, 0, -0.25], color: [0.47, 0.43, 0.37]}
-        - {type: round-cone, name: bridge, from: [0.560, 0.876, 0], to: [0.690, 0.844, 0], radius: 0.036, radius2: 0.022, color: [0.46, 0.41, 0.35]}
-        - {type: round-cone, name: muzzle, from: [0.590, 0.848, 0], to: [0.690, 0.828, 0], radius: 0.038, radius2: 0.024, color: [0.68, 0.63, 0.55]}
-        - {type: round-cone, name: lower jaw, from: [0.555, 0.826, 0], to: [0.674, 0.803, 0], radius: 0.036, radius2: 0.015, color: [0.80, 0.76, 0.69]}
+        - {type: ellipsoid, name: skull, radii: [0.082, 0.062, 0.064], location: [0.500, 0.888, 0], rotation: [0, 0, -0.25], color: [0.29, 0.27, 0.23]}
+        - {type: round-cone, name: bridge, from: [0.560, 0.876, 0], to: [0.690, 0.844, 0], radius: 0.036, radius2: 0.022, color: [0.29, 0.25, 0.22]}
+        - {type: round-cone, name: muzzle, from: [0.590, 0.848, 0], to: [0.690, 0.828, 0], radius: 0.038, radius2: 0.024, color: [0.42, 0.39, 0.34]}
+        - {type: round-cone, name: lower jaw, from: [0.555, 0.826, 0], to: [0.674, 0.803, 0], radius: 0.036, radius2: 0.015, color: [0.50, 0.47, 0.43]}
         - type: mirror
           axis: z
           children:
-            - {type: ellipsoid, name: cheek, radii: [0.048, 0.050, 0.026], location: [0.515, 0.848, 0.050], rotation: [0, -0.35, 0], color: [0.70, 0.65, 0.57]}
+            - {type: ellipsoid, name: cheek, radii: [0.048, 0.050, 0.026], location: [0.515, 0.848, 0.050], rotation: [0, -0.35, 0], color: [0.43, 0.40, 0.35]}
             - {type: round-cone, name: lip, from: [0.610, 0.818, 0.031], to: [0.688, 0.8145, 0.016], radius: 0.0045, radius2: 0.004, color: [0.12, 0.10, 0.10]}
-            - {type: ellipsoid, name: brow, radii: [0.025, 0.012, 0.014], location: [0.560, 0.914, 0.034], rotation: [0, -0.35, -0.55], color: [0.62, 0.57, 0.49]}
+            - {type: ellipsoid, name: brow, radii: [0.025, 0.012, 0.014], location: [0.560, 0.914, 0.034], rotation: [0, -0.35, -0.55], color: [0.38, 0.35, 0.30]}
     - {type: ellipsoid, name: nose, radii: [0.013, 0.014, 0.017], location: [0.711, 0.846, 0], color: [0.05, 0.045, 0.045]}
     # ears, pricked
     - type: mirror
@@ -61,8 +61,8 @@ shape:
           location: [0.478, 0.965, 0.052]
           rotation: [0.16, -0.35, 0.10]
           children:
-            - {type: round-cone, name: ear, from: [0, -0.035, 0], to: [0, 0.066, 0], radius: 0.037, radius2: 0.006, scale: [0.52, 1, 1], color: [0.40, 0.35, 0.30]}
-            - {type: round-cone, name: ear hollow, from: [0.016, -0.026, 0], to: [0.010, 0.046, 0], radius: 0.026, radius2: 0.004, scale: [0.62, 1, 1], color: [0.70, 0.62, 0.55]}
+            - {type: round-cone, name: ear, from: [0, -0.035, 0], to: [0, 0.066, 0], radius: 0.037, radius2: 0.006, scale: [0.52, 1, 1], color: [0.25, 0.22, 0.19]}
+            - {type: round-cone, name: ear hollow, from: [0.016, -0.026, 0], to: [0.010, 0.046, 0], radius: 0.026, radius2: 0.004, scale: [0.62, 1, 1], color: [0.43, 0.38, 0.34]}
     # --- legs
     - type: mirror
       axis: z
@@ -71,18 +71,18 @@ shape:
           smooth: 0.022
           children:
             - {type: round-cone, name: front upper, from: [0.245, 0.570, 0.076], to: [0.162, 0.430, 0.086], radius: 0.060, radius2: 0.044}
-            - {type: round-cone, name: front lower, from: [0.154, 0.418, 0.088], to: [0.180, 0.195, 0.085], radius: 0.040, radius2: 0.027, color: [0.58, 0.52, 0.44]}
-            - {type: round-cone, name: front pastern, from: [0.184, 0.180, 0.085], to: [0.200, 0.060, 0.085], radius: 0.0245, radius2: 0.0235, color: [0.62, 0.56, 0.48]}
+            - {type: round-cone, name: front lower, from: [0.154, 0.418, 0.088], to: [0.180, 0.195, 0.085], radius: 0.040, radius2: 0.027, color: [0.36, 0.32, 0.27]}
+            - {type: round-cone, name: front pastern, from: [0.184, 0.180, 0.085], to: [0.200, 0.060, 0.085], radius: 0.0245, radius2: 0.0235, color: [0.38, 0.35, 0.30]}
         - type: union
           smooth: 0.026
           children:
             - {type: round-cone, name: back upper, from: [-0.350, 0.590, 0.070], to: [-0.268, 0.445, 0.086], radius: 0.084, radius2: 0.052}
-            - {type: round-cone, name: back lower, from: [-0.266, 0.436, 0.088], to: [-0.430, 0.245, 0.085], radius: 0.048, radius2: 0.022, color: [0.56, 0.51, 0.43]}
-            - {type: round-cone, name: back pastern, from: [-0.448, 0.222, 0.085], to: [-0.424, 0.060, 0.085], radius: 0.0245, radius2: 0.0215, color: [0.62, 0.56, 0.48]}
+            - {type: round-cone, name: back lower, from: [-0.266, 0.436, 0.088], to: [-0.430, 0.245, 0.085], radius: 0.048, radius2: 0.022, color: [0.35, 0.32, 0.27]}
+            - {type: round-cone, name: back pastern, from: [-0.448, 0.222, 0.085], to: [-0.424, 0.060, 0.085], radius: 0.0245, radius2: 0.0215, color: [0.38, 0.35, 0.30]}
         # paws: four toes and a pad
         - type: union
           smooth: 0.010
-          color: [0.58, 0.53, 0.45]
+          color: [0.36, 0.33, 0.28]
           children:
             - {type: ellipsoid, name: pad, radii: [0.034, 0.022, 0.031], location: [0.216, 0.030, 0.085]}
             - {type: capsule, name: toe, from: [0.232, 0.022, 0.072], to: [0.256, 0.015, 0.068], radius: 0.0125}

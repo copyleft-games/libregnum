@@ -16,6 +16,7 @@ A creature acts on what it noticed, not on what is there. It has room for sixtee
 - something twice as large is seen twice as far away, up to ten times;
 - one that stands still at 0.4 of the distance, one that hides nearer yet;
 - at night =night-sight= of it is left, and heavy rain takes from it like fog;
+- *lamps* undo the night: who stands in the light of one is seen as far away as by day. In a level those are its point and spot lights, unless something is in between, so a power cut hides a wolf at the gate. Elsewhere give =lrg_life_set_light()= a function;
 - outside of =field= it sees nothing farther away than 2 m, asleep nothing at all, and nothing behind a wall.
 
 ** Hearing

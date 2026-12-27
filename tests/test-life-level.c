@@ -648,6 +648,61 @@ test_beside (Fixture       *f,
 	(void) g_unlink (prefab);
 }
 
+/* The lamp at the gate shows the wolf below it, until the current goes, or a roof is in
+ * between. */
+static void
+test_lamp (Fixture       *f,
+           gconstpointer  data)
+{
+	g_autofree gchar     *text = g_strdup_printf (
+		"type: level\n"
+		"name: gate\n"
+		"nodes:\n"
+		"  - name: Life\n"
+		"    components:\n"
+		"      - {type: life3d, props: {date: '2026-01-10', hour: 0, species: '%s;%s', seed: 7, wind: '0 0'}}\n"
+		"  - name: Ground\n"
+		"    transform: {location: [0, -0.5, 0]}\n"
+		"    components:\n"
+		"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+		"      - {type: collider3d, props: {kind: box, half-extent-x: 300, half-extent-y: 0.5, half-extent-z: 300}}\n"
+		"  - name: Lamp\n"
+		"    transform: {location: [100, 4, 0]}\n"
+		"    visual: {kind: light, params: {light_type: point, intensity: 2, range: 12}}\n",
+		f->deer, f->wolf);
+	g_autofree gchar     *roofed = g_strconcat (text,
+		"  - name: Roof\n"
+		"    transform: {location: [100, 2.5, 0]}\n"
+		"    components:\n"
+		"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+		"      - {type: collider3d, props: {kind: box, half-extent-x: 3, half-extent-y: 0.1, half-extent-z: 3}}\n", NULL);
+	guint                 i;
+
+	(void) data;
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgWorld3D) world = load_level (i == 2 ? roofed : text);
+		LrgLife              *life = lrg_life_component_get_life (lrg_life_component_find (world));
+		LrgComponent         *lamp = lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Lamp"), LRG_TYPE_LIGHT_COMPONENT);
+		LrgLifePercept        seen[4];
+
+		g_assert_nonnull (lamp);
+		lrg_component_set_enabled (lamp, FALSE);
+		(void) add_creature (world, "Doe", "deer", 0.0f, 0.0f);
+		(void) add_creature (world, "Wolf", "wolf", 100.0f, 0.0f);
+		g_object_set (find_creature (world, 0), "guided", TRUE, NULL);
+		g_object_set (find_creature (world, 1), "guided", TRUE, NULL);
+		go_on (world, 0.05);
+		g_assert_true (lrg_species_set_number (lrg_life_get_species (life, "deer"), "field", 360.0, NULL));
+		g_assert_true (lrg_species_set_number (lrg_life_get_species (life, "deer"), "nose", 1000.0, NULL));
+		/* by now the roof is there */
+		lrg_component_set_enabled (lamp, i != 1);
+		go_on (world, 2.0);
+		g_test_message ("%u", i);
+		g_assert_cmpint (lrg_life_get_percepts (life, lrg_life_find (life, "Doe"), seen, 4) > 0, ==, i == 0);
+	}
+}
+
 /* The hills of a landscape are no bodies: a deer stands on them all the same, wherever its
  * level puts it, a wolf behind one is not seen, and a cellar stays a cellar. */
 static void
@@ -812,6 +867,7 @@ main (int   argc,
 	ADD ("two", test_two);
 	ADD ("wrong", test_wrong);
 	ADD ("beside", test_beside);
+	ADD ("lamp", test_lamp);
 	ADD ("land", test_land);
 #undef ADD
 	return g_test_run ();

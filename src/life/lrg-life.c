@@ -418,6 +418,26 @@ lrg_life_set_look (LrgLife        *self,
 }
 
 void
+lrg_life_set_light (LrgLife          *self,
+                    LrgLifeLightFunc  light,
+                    gpointer          user_data,
+                    GDestroyNotify    destroy)
+{
+	GDestroyNotify had;
+	gpointer       had_data;
+
+	g_return_if_fail (LRG_IS_LIFE (self));
+
+	had = self->light_destroy;
+	had_data = self->light_data;
+	self->light = light;
+	self->light_data = user_data;
+	self->light_destroy = destroy;
+	if (had != NULL)
+		had (had_data);
+}
+
+void
 lrg_life_set_eyes (LrgLife       *self,
                    const gdouble *points,
                    guint          n_numbers)
@@ -2216,6 +2236,8 @@ lrg_life_finalize (GObject *object)
 	g_clear_object (&self->outdoors);
 	if (self->look_destroy != NULL)
 		self->look_destroy (self->look_data);
+	if (self->light_destroy != NULL)
+		self->light_destroy (self->light_data);
 	g_hash_table_unref (self->by_id);
 	g_ptr_array_unref (self->away);
 	g_ptr_array_unref (self->creatures);

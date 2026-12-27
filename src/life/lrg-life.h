@@ -388,6 +388,40 @@ void lrg_life_set_seed (LrgLife *self,
                         guint32  seed);
 
 /**
+ * LrgLifeLightFunc:
+ * @point: (array fixed-size=3): a place
+ * @user_data: the data given to lrg_life_set_light()
+ *
+ * How bright lamps make it there.  It must say the same for the same place while nothing
+ * has changed.
+ *
+ * Returns: 0 for not at all, 1 for as bright as day to an eye
+ *
+ * Since: 0.43
+ */
+typedef gdouble (*LrgLifeLightFunc) (const gdouble *point,
+                                     gpointer       user_data);
+
+/**
+ * lrg_life_set_light:
+ * @self: an #LrgLife
+ * @light: (nullable) (scope notified) (closure user_data) (destroy destroy): how bright
+ *   lamps make a place, or %NULL for no lamps
+ * @user_data: data for @light
+ * @destroy: (nullable): frees @user_data
+ *
+ * Who stands in the light of a lamp at night is seen as far away as by day.  It is asked
+ * only when the sun does not do.
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_life_set_light (LrgLife          *self,
+                         LrgLifeLightFunc  light,
+                         gpointer          user_data,
+                         GDestroyNotify    destroy);
+
+/**
  * lrg_life_set_look:
  * @self: an #LrgLife
  * @look: (nullable) (scope notified) (closure user_data) (destroy destroy): finds what

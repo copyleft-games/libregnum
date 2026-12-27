@@ -231,6 +231,9 @@ struct _LrgLife
 	LrgLookFunc     look;
 	gpointer        look_data;
 	GDestroyNotify  look_destroy;
+	LrgLifeLightFunc light;    /* what lamps do, or NULL */
+	gpointer        light_data;
+	GDestroyNotify  light_destroy;
 };
 
 #define LIFE_CREATURE(self, i) ((Creature *) g_ptr_array_index ((self)->creatures, (i)))
