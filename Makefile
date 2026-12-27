@@ -1972,6 +1972,7 @@ SOURCES := \
 	src/life/lrg-life-senses.c \
 	src/life/lrg-life-mind.c \
 	src/life/lrg-life-memory.c \
+	src/life/lrg-life-explain.c \
 	src/life/lrg-ecology.c \
 	src/life/lrg-creature-component.c \
 	src/life/lrg-place-component.c \

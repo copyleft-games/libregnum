@@ -76,6 +76,7 @@ In a level the same takes two components: see [[file:creature.org::#creature-lev
 | add a creature, find it, take it out | =lrg_life_add()=, =lrg_life_find()=, =lrg_life_remove()= |
 | know how it is | =lrg_life_read()= fills an =LrgLifeReading= |
 | know what it noticed | =lrg_life_get_percepts()= |
+| read in words what it does and why | =lrg_life_explain()=: "runs away from a wolf, seen 30 m away (fear 1.00)" |
 | move it oneself | =lrg_life_put()= |
 | send it somewhere | =lrg_life_send()=; it still flees |
 | know its herd | =lrg_life_list_herd()=, =herd= of the reading |

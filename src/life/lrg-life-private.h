@@ -384,6 +384,8 @@ G_GNUC_INTERNAL
 void _lrg_life_forget_place (Creature *c,
                              guint     place);
 
+#define ACTS      0.2      /* a need below that is none */
+
 /* lrg-life-mind.c */
 G_GNUC_INTERNAL
 void _lrg_life_live (LrgLife  *self,

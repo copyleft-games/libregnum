@@ -756,6 +756,85 @@ test_told (void)
 	g_assert_cmpint (look_at (life, id).action, ==, LRG_LIFE_ACTION_FLEE);
 }
 
+/* What it says must hold the word that matters; the rest of the sentence may change. */
+static void
+expect_words (LrgLife     *life,
+              guint        id,
+              const gchar *first,
+              const gchar *second)
+{
+	g_autofree gchar *said = lrg_life_explain (life, id);
+
+	g_test_message ("%u %s", id, said);
+	g_assert_nonnull (said);
+	g_assert_true (g_utf8_validate (said, -1, NULL));
+	g_assert_nonnull (strstr (said, first));
+	g_assert_nonnull (strstr (said, second));
+}
+
+/* It can say in words what it does and why. */
+static void
+test_explained (void)
+{
+	g_autoptr(LrgLife) life = make_life (12.0);
+	const guint        deer = add (life, "deer", 0.0, 0.0);
+	const gdouble      there[3] = { 0.0, 0.0, 0.0 };
+	const gdouble      east[3] = { 1.0, 0.0, 0.0 };
+	const gdouble      by[3] = { 30.0, 0.0, 0.0 };
+	const gdouble      away[3] = { 0.0, 0.0, 90.0 };
+	const gdouble      near[3] = { 12.0, 0.0, 0.0 };
+	LrgLifePlace       grass;
+	guint              place;
+	guint              wolf;
+
+	g_assert_null (lrg_life_explain (life, 999));
+	go_on (life, 0.5);
+	expect_words (life, deer, "stands about", "nothing is urgent");
+	/* hungry, and no grass anywhere */
+	g_assert_true (lrg_life_set_need (life, deer, LRG_LIFE_NEED_FOOD, 9.0));
+	go_on (life, 0.5);
+	expect_words (life, deer, "looks for food", "hungry");
+	lrg_life_place_init (&grass, "grass", near);
+	grass.radius = 2.0;
+	grass.amount = 10.0;
+	grass.most = 10.0;
+	place = lrg_life_add_place (life, &grass, NULL);
+	g_assert_cmpuint (place, !=, 0);
+	go_on (life, 0.5);
+	expect_words (life, deer, "soon eats", "on its way to grass");
+	go_on (life, 15.0);
+	expect_words (life, deer, "eats", "at grass");
+	g_assert_true (lrg_life_put (life, deer, there, NULL, east));
+	wolf = lrg_life_set_thing (life, 0, "wolf", by, 1.4, 0.0, 0.0);
+	go_on (life, 0.5);
+	expect_words (life, deer, "runs away from a wolf, seen", "(fear ");
+	g_assert_true (lrg_life_remove_thing (life, wolf));
+	g_assert_true (lrg_life_forget (life, deer));
+	g_assert_true (lrg_life_send (life, deer, away, 0.0));
+	go_on (life, 60.0);
+	/* one that was put somewhere is moved by the game: it only wants to go */
+	expect_words (life, deer, "goes where it was sent", " 90 m");
+	g_assert_false (lrg_life_hurt (life, deer, 2.0, NULL, 0, NULL));
+	expect_words (life, deer, "dead", "is");
+}
+
+/* A wolf after a deer names it, and an individual by its own name. */
+static void
+test_explained_hunt (void)
+{
+	g_autoptr(LrgLife) life = make_life (12.0);
+	const gdouble      at[3] = { 0.0, 0.0, 0.0 };
+	const guint        wolf = add (life, "wolf", 60.0, 0.0);
+	const guint        deer = lrg_life_add (life, "deer", "Bella", at, NULL);
+	guint              i;
+
+	g_assert_cmpuint (deer, !=, 0);
+	g_assert_true (lrg_life_set_need (life, wolf, LRG_LIFE_NEED_FOOD, 12.0));
+	for (i = 0; i < 60 && look_at (life, wolf).action != LRG_LIFE_ACTION_HUNT; i++)
+		go_on (life, 0.5);
+	expect_words (life, wolf, "goes after Bella", "hungry");
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -778,5 +857,7 @@ main (int   argc,
 	g_test_add_func ("/life/water", test_water);
 	g_test_add_func ("/life/listed", test_listed);
 	g_test_add_func ("/life/told", test_told);
+	g_test_add_func ("/life/explained", test_explained);
+	g_test_add_func ("/life/explained-hunt", test_explained_hunt);
 	return g_test_run ();
 }

@@ -821,6 +821,23 @@ gboolean lrg_life_forget (LrgLife *self,
                           guint    id);
 
 /**
+ * lrg_life_explain:
+ * @self: an #LrgLife
+ * @id: a creature
+ *
+ * Says in a sentence without a subject what a creature does and why, for tools and for
+ * those who make levels: "runs away from a wolf, smelled 35 m away (fear 0.62)".  The text
+ * is for people and may change; programs ask lrg_life_read().
+ *
+ * Returns: (transfer full) (nullable): the sentence, or %NULL for no such creature
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gchar * lrg_life_explain (LrgLife *self,
+                          guint    id);
+
+/**
  * lrg_life_get_percepts:
  * @self: an #LrgLife
  * @id: a creature

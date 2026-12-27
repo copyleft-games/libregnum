@@ -17,7 +17,6 @@
 #include "../core/lrg-detmath-private.h"
 #include "lrg-life-private.h"
 
-#define ACTS      0.2      /* a need below that is none */
 #define DRIZZLE   1.4e-7   /* m/s, half a millimetre an hour: less does not send anybody in */
 #define SATED     0.03     /* so far a need is stilled once it is about it */
 #define STAYS     0.15     /* the start of what it does already */
