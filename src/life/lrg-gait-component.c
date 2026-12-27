@@ -231,7 +231,8 @@ pose (LrgPersonComponent *person,
 			self->tall = MAX (low[1], 0.01f);
 		}
 	}
-	if (self->gait == NULL)
+	/* one that is shrunk to nothing has no feet to set down */
+	if (self->gait == NULL || !(scale > 0.0f) || !isfinite (scale))
 		return;
 	self->tall *= scale / MAX (lrg_gait_get_scale (self->gait), 1e-6f);
 	lrg_gait_set_scale (self->gait, scale);

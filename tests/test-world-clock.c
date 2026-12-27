@@ -225,6 +225,33 @@ test_own_calendar (void)
 	g_assert_cmpuint (lrg_world_clock_get_days_in_year (clock, 4), ==, 366);
 }
 
+/* The longest year there is still ends within what the clock can count. */
+static void
+test_long_year (void)
+{
+	g_autoptr(LrgWorldClock) clock = lrg_world_clock_new ();
+	g_autoptr(GError)        error = NULL;
+	guint                    months[11];
+	guint                    year, month, day;
+	guint                    i;
+
+	for (i = 0; i < G_N_ELEMENTS (months); i++)
+		months[i] = 100;
+	g_assert_false (lrg_world_clock_set_calendar (clock, months, 11, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+	g_clear_error (&error);
+	g_assert_true (lrg_world_clock_set_calendar (clock, months, 10, &error));
+	g_assert_no_error (error);
+	g_assert_cmpfloat (lrg_world_clock_advance (clock, 1.0), >, 0.0);
+	g_assert_true (lrg_world_clock_set_date (clock, LRG_WORLD_CLOCK_MOST_YEARS, 10, 100, 23.0));
+	g_assert_cmpint (lrg_world_clock_get_ticks (clock), >, 0);
+	lrg_world_clock_skip (clock, 10.0 * LRG_WORLD_CLOCK_DAY);
+	lrg_world_clock_get_date (clock, &year, &month, &day);
+	g_assert_cmpuint (year, ==, LRG_WORLD_CLOCK_MOST_YEARS);
+	g_assert_cmpuint (month, ==, 10);
+	g_assert_cmpuint (day, ==, 100);
+}
+
 /* At the end of all time it stands. */
 static void
 test_end (void)
@@ -311,6 +338,7 @@ main (int   argc,
 	g_test_add_func ("/world-clock/signals", test_signals);
 	g_test_add_func ("/world-clock/steps", test_steps);
 	g_test_add_func ("/world-clock/own-calendar", test_own_calendar);
+	g_test_add_func ("/world-clock/long-year", test_long_year);
 	g_test_add_func ("/world-clock/end", test_end);
 	g_test_add_func ("/world-clock/saved", test_saved);
 	return g_test_run ();

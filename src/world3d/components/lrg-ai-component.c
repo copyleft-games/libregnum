@@ -18,6 +18,7 @@
 #include "config.h"
 
 #include <gio/gio.h>
+#include <math.h>
 
 #include "../../replay/lrg-sim-stateful.h"
 #define LRG_AI_PRIVATE
@@ -262,7 +263,8 @@ lrg_ai_component_save_state (LrgSimStateful *stateful,
                              LrgStateBuffer *buffer)
 {
 	LrgAiComponent *self = LRG_AI_COMPONENT (stateful);
-	const gboolean  has_machine = self->started && self->machine != NULL && !self->machine_failed;
+	/* one that has not begun can have been told something already */
+	const gboolean  has_machine = self->machine != NULL && (self->started ? !self->machine_failed : lrg_ai_priv_logic_machine_has_events (self->machine));
 
 	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->started ? 1 : 0) | (has_machine ? 2 : 0) | (self->runner != NULL ? 4 : 0) | (self->running ? 8 : 0)));
 	lrg_state_buffer_write_uint32 (buffer, self->script_wait);
@@ -285,7 +287,7 @@ read_state (LrgAiComponent  *self,
 	const gfloat  accum = lrg_state_buffer_read_float (buffer);
 	const guint8  last_status = lrg_state_buffer_read_uint8 (buffer);
 
-	if (flags > 15 || ((flags & 6) != 0 && (flags & 1) == 0) || !(accum >= 0.0f) || last_status > LRG_BT_STATUS_RUNNING)
+	if (flags > 15 || ((flags & 4) != 0 && (flags & 1) == 0) || !(accum >= 0.0f) || !isfinite (accum) || last_status > LRG_BT_STATUS_RUNNING)
 	{
 		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "The state of the tree is damaged");
 		return FALSE;
@@ -300,7 +302,8 @@ read_state (LrgAiComponent  *self,
 	}
 	else if (!self->started)
 		(void) start (self, FALSE);
-	if (((flags & 2) != 0) != (self->started && self->machine != NULL && !self->machine_failed) || ((flags & 4) != 0) != (self->runner != NULL))
+	if (((flags & 1) == 0 ? (flags & 2) != 0 && self->machine == NULL
+	                      : ((flags & 2) != 0) != (self->started && self->machine != NULL && !self->machine_failed)) || ((flags & 4) != 0) != (self->runner != NULL))
 	{
 		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "The state is that of another tree or machine");
 		return FALSE;
@@ -323,6 +326,8 @@ lrg_ai_component_load_state (LrgSimStateful  *stateful,
 {
 	LrgAiComponent            *self = LRG_AI_COMPONENT (stateful);
 	g_autoptr(LrgStateBuffer)  before = lrg_state_buffer_new ();
+	const gboolean             tree_failed = self->tree_failed;
+	const gboolean             machine_failed = self->machine_failed;
 
 	lrg_ai_component_save_state (stateful, before);
 	if (read_state (self, buffer, error))
@@ -330,6 +335,9 @@ lrg_ai_component_load_state (LrgSimStateful  *stateful,
 	/* back to where it was */
 	lrg_state_buffer_rewind (before);
 	(void) read_state (self, before, NULL);
+	/* what could not be built for that state may well be built when its time comes */
+	self->tree_failed = tree_failed;
+	self->machine_failed = machine_failed;
 	return FALSE;
 }
 

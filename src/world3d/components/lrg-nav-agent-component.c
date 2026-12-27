@@ -51,6 +51,17 @@ struct _LrgNavAgentComponent
 
 G_DEFINE_FINAL_TYPE (LrgNavAgentComponent, lrg_nav_agent_component, LRG_TYPE_COMPONENT)
 
+/* Where to go once there is a mesh, or NULL; the agent saves it. */
+static void
+set_pending (LrgNavAgentComponent *self,
+             const gfloat         *destination)
+{
+	self->has_pending = destination != NULL;
+	if (destination != NULL)
+		memcpy (self->pending, destination, sizeof (self->pending));
+	_lrg_nav_agent_set_wish (self->agent, destination);
+}
+
 enum
 {
 	PROP_0,
@@ -167,7 +178,7 @@ lrg_nav_agent_component_fixed_update (LrgComponent *component,
 		resolve_target (self);
 	else if (self->has_pending && lrg_nav_agent_get_mesh (self->agent) != NULL)
 	{
-		self->has_pending = FALSE;
+		set_pending (self, NULL);
 		if (!lrg_nav_agent_set_destination (self->agent, self->pending))
 			return;
 	}
@@ -230,8 +241,8 @@ on_crowd_restored (LrgNavCrowd *crowd,
 	LrgEntity3D          *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 
 	(void) crowd;
-	/* where it goes is in the state */
-	self->has_pending = FALSE;
+	/* where it goes is in the state, also when it could not set out yet */
+	self->has_pending = _lrg_nav_agent_get_wish (self->agent, self->pending);
 	if (entity == NULL || dynamic_body (self) != NULL)
 		return;
 	put_entity (self, entity);
@@ -317,7 +328,7 @@ lrg_nav_agent_component_world_entered (LrgComponent *component,
 		resolve_target (self);
 	else if (self->has_pending && lrg_nav_agent_get_mesh (self->agent) != NULL)
 	{
-		self->has_pending = FALSE;
+		set_pending (self, NULL);
 		lrg_nav_agent_set_destination (self->agent, self->pending);
 	}
 }
@@ -738,11 +749,10 @@ lrg_nav_agent_component_set_destination (LrgNavAgentComponent *self,
 	if (self->crowd == NULL || lrg_nav_agent_get_mesh (self->agent) == NULL)
 	{
 		/* planned when the entity is in a world with a mesh */
-		memcpy (self->pending, destination, sizeof (self->pending));
-		self->has_pending = TRUE;
+		set_pending (self, destination);
 		return TRUE;
 	}
-	self->has_pending = FALSE;
+	set_pending (self, NULL);
 	return lrg_nav_agent_set_destination (self->agent, destination);
 }
 
@@ -799,7 +809,7 @@ lrg_nav_agent_component_stop (LrgNavAgentComponent *self)
 {
 	g_return_if_fail (LRG_IS_NAV_AGENT_COMPONENT (self));
 
-	self->has_pending = FALSE;
+	set_pending (self, NULL);
 	lrg_nav_agent_stop (self->agent);
 }
 

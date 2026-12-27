@@ -458,7 +458,7 @@ lrg_life_remember (LrgLife       *self,
 
 	c = _lrg_life_find_creature (self, id);
 	if (c == NULL || !c->alive || !(strength > FADED && strength <= 1.0) || !(LIFE_NUMBERS (self, c)[SPECIES_REMEMBERS] > 0.0) ||
-	    !isfinite (position[0]) || !isfinite (position[1]) || !isfinite (position[2]))
+	    !(fabs (position[0]) <= 1e7) || !(fabs (position[1]) <= 1e7) || !(fabs (position[2]) <= 1e7))
 		return FALSE;
 	_lrg_life_remember (self, c, lrg_life_find_kind (self, kind), who, 0, position, strength);
 	return TRUE;

@@ -223,6 +223,7 @@ struct _LrgLife
 	GArray         *things;
 	GArray         *moments;
 	GArray         *news;
+	guint           loads;           /* how many states it took */
 	guint32         next_id;
 	guint64         steps;
 	gdouble         scent_waited;

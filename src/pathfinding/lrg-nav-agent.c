@@ -101,6 +101,8 @@ struct _LrgNavAgent
 	gfloat desired[3];          /* preferred velocity of the last step */
 	gfloat new_velocity[2];     /* ORCA result (crowd scratch) */
 	gfloat facing;              /* rad about +Y: kept here for the component */
+	gfloat   wish[3];           /* where the component sends it once there is a mesh */
+	gboolean has_wish;
 
 	/* settings */
 	gfloat   radius;
@@ -1179,6 +1181,26 @@ _lrg_nav_agent_set_facing (LrgNavAgent *self,
                            gfloat       facing)
 {
 	self->facing = facing;
+}
+
+gboolean
+_lrg_nav_agent_get_wish (LrgNavAgent *self,
+                         gfloat      *out)
+{
+	if (self->has_wish)
+		memcpy (out, self->wish, sizeof self->wish);
+	return self->has_wish;
+}
+
+void
+_lrg_nav_agent_set_wish (LrgNavAgent  *self,
+                         const gfloat *place)
+{
+	self->has_wish = place != NULL;
+	if (place != NULL)
+		memcpy (self->wish, place, sizeof self->wish);
+	else
+		memset (self->wish, 0, sizeof self->wish);
 }
 
 void
@@ -2468,6 +2490,23 @@ find_neighbours (LrgNavCrowd *self,
 	}
 }
 
+/* Which was added first: addresses are not the same in the next run. */
+static gboolean
+comes_first (LrgNavAgent *a,
+             LrgNavAgent *b)
+{
+	guint i;
+
+	for (i = 0; a->crowd != NULL && i < a->crowd->agents->len; i++)
+	{
+		gconstpointer one = g_ptr_array_index (a->crowd->agents, i);
+
+		if (one == a || one == b)
+			return one == a;
+	}
+	return FALSE;
+}
+
 /* Which of the two goes first round the corner they are both about to round: 1 this one, -1
  * the other, 0 when it is not the same corner or they do not take turns. */
 static gint
@@ -2491,7 +2530,7 @@ goes_first (LrgNavAgent *a,
 	far = dist2_xz (b->position, own) + dist2_xz (b->position, its);
 	ahead = far - (dist2_xz (a->position, own) + dist2_xz (a->position, its));
 	if (ahead == 0.0f)
-		return a < b ? 1 : -1;
+		return comes_first (a, b) ? 1 : -1;
 	return ahead > 0.0f ? 1 : -1;
 }
 
@@ -2861,17 +2900,19 @@ lrg_nav_crowd_step (LrgNavCrowd *self,
 	X (destination[0]) X (destination[1]) X (destination[2])                                \
 	X (repath_timer) X (block_timer) X (skip_timer)                                         \
 	X (link_from[0]) X (link_from[1]) X (link_from[2])                                      \
-	X (link_to[0]) X (link_to[1]) X (link_to[2]) X (link_t) X (link_length)
+	X (link_to[0]) X (link_to[1]) X (link_to[2]) X (link_t) X (link_length)      \
+	X (wish[0]) X (wish[1]) X (wish[2])
 
 /* An agent as it was, until all of the state is known to be good. */
 typedef struct
 {
-	gfloat   numbers[36];
+	gfloat   numbers[39];
 	gboolean avoidance;
 	gboolean has_destination;
 	gboolean repath;
 	gboolean knows_mesh;
 	gboolean right_of_way;
+	gboolean has_wish;
 	guint32  region;
 	guint32  max_neighbours;
 	guint32  state;
@@ -2915,7 +2956,7 @@ lrg_nav_crowd_save_state (LrgSimStateful *stateful,
 #define X(field) lrg_state_buffer_write_float (buffer, a->field);
 		AGENT_FLOATS (X)
 #undef X
-		lrg_state_buffer_write_uint8 (buffer, (guint8) ((a->avoidance ? 1 : 0) | (a->has_destination ? 2 : 0) | (a->repath ? 4 : 0) | (knows ? 8 : 0) | (a->right_of_way ? 16 : 0)));
+		lrg_state_buffer_write_uint8 (buffer, (guint8) ((a->avoidance ? 1 : 0) | (a->has_destination ? 2 : 0) | (a->repath ? 4 : 0) | (knows ? 8 : 0) | (a->right_of_way ? 16 : 0) | (a->has_wish ? 32 : 0)));
 		lrg_state_buffer_write_uint32 (buffer, a->region);
 		lrg_state_buffer_write_uint32 (buffer, a->max_neighbours);
 		lrg_state_buffer_write_uint32 (buffer, (guint32) a->state);
@@ -2963,6 +3004,7 @@ read_agent (LrgStateBuffer *buffer,
 	saved->repath = (flags & 4) != 0;
 	saved->knows_mesh = (flags & 8) != 0;
 	saved->right_of_way = (flags & 16) != 0;
+	saved->has_wish = (flags & 32) != 0;
 	saved->region = lrg_state_buffer_read_uint32 (buffer);
 	saved->max_neighbours = lrg_state_buffer_read_uint32 (buffer);
 	saved->state = lrg_state_buffer_read_uint32 (buffer);
@@ -2984,10 +3026,24 @@ read_agent (LrgStateBuffer *buffer,
 		ok = ok && one < saved->path->len / 3 && one + 1 < saved->path->len / 3;
 		g_array_append_val (saved->link_starts, one);
 	}
-	ok = ok && flags < 32 && saved->path->len % 3 == 0 && saved->state <= LRG_NAV_AGENT_STATE_FAILED;
+	ok = ok && flags < 64 && saved->path->len % 3 == 0 && saved->state <= LRG_NAV_AGENT_STATE_FAILED;
 	/* who walks has a corner to walk to, and who crosses a link one at its end */
 	if (ok && (saved->state == LRG_NAV_AGENT_STATE_MOVING || saved->state == LRG_NAV_AGENT_STATE_ON_LINK))
-		ok = saved->corner >= 1 && saved->corner < saved->path->len / 3 - (saved->state == LRG_NAV_AGENT_STATE_ON_LINK ? 1 : 0);
+		ok = saved->corner >= 1 && saved->corner < saved->path->len / 3 && (saved->state != LRG_NAV_AGENT_STATE_ON_LINK || saved->corner + 1 < saved->path->len / 3);
+	/* a place beyond the world would ask for a grid that no number of cells holds, and a link
+	 * without a length is never crossed */
+	{
+		const gfloat *number = saved->numbers;
+		LrgNavAgent   is;
+
+#define X(field) is.field = *number++;
+		AGENT_FLOATS (X)
+#undef X
+		for (i = 0; i < 3; i++)
+			ok = ok && fabsf (is.position[i]) <= 1e9f && fabsf (is.velocity[i]) <= 1e9f;
+		ok = ok && is.radius >= 0.0f && is.radius <= 1e6f && is.height >= 0.0f;
+		ok = ok && (saved->state != LRG_NAV_AGENT_STATE_ON_LINK || is.link_length > 0.0f);
+	}
 	return ok && lrg_state_buffer_check (buffer, NULL);
 }
 
@@ -3035,6 +3091,7 @@ lrg_nav_crowd_load_state (LrgSimStateful  *stateful,
 #undef X
 		a->avoidance = saved->avoidance;
 		a->right_of_way = saved->right_of_way;
+		a->has_wish = saved->has_wish;
 		a->has_destination = saved->has_destination;
 		a->repath = saved->repath;
 		a->region = saved->region;

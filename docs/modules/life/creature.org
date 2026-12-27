@@ -31,7 +31,7 @@ The entity follows its creature: over the ground of the level's physics or of a 
 :PROPERTIES:
 :CUSTOM_ID: creature-life3d
 :END:
-Only the first enabled one of a level counts.
+Only the first one of a level counts that is enabled and whose entity is active. A =creature3d= that is switched off, or whose entity is not active, does not live meanwhile: nobody sees or hunts it, and it begins anew.
 
 | Property | Unit | Default | |
 |----------+------+---------+-|

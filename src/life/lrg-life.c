@@ -110,6 +110,13 @@ is_place (const gdouble *p)
 	return fabs (p[0]) <= 1e7 && fabs (p[1]) <= 1e7 && fabs (p[2]) <= 1e7;
 }
 
+/* The same for a saved one: who lives at the border may have gone over it. */
+static gboolean
+was_place (const gdouble *p)
+{
+	return fabs (p[0]) <= 2e7 && fabs (p[1]) <= 2e7 && fabs (p[2]) <= 2e7;
+}
+
 static void
 free_creature (gpointer data)
 {
@@ -710,6 +717,21 @@ lrg_life_send_away (LrgLife *self,
 	return TRUE;
 }
 
+/* What it found shut it tries again after its time, wherever it was meanwhile. */
+static void
+open_again (Creature *c,
+            gdouble   hours)
+{
+	guint k;
+
+	for (k = 0; k < LIFE_SHUT; k++)
+	{
+		c->shut_for[k] = MAX (c->shut_for[k] - hours, 0.0);
+		if (!(c->shut_for[k] > 0.0))
+			c->shut[k] = 0;
+	}
+}
+
 gboolean
 lrg_life_call_back (LrgLife       *self,
                     guint          id,
@@ -738,6 +760,7 @@ lrg_life_call_back (LrgLife       *self,
 	c->unfed = MIN (c->unfed + hours, 0.5 * numbers[SPECIES_HUNGRY]);
 	c->undrunk = MIN (c->undrunk + hours, 0.5 * numbers[SPECIES_THIRSTY]);
 	c->sleepless = MIN (c->sleepless + hours, 0.3 * numbers[SPECIES_SLEEPS]);
+	open_again (c, hours);
 	c->breath = 1.0;
 	c->winded = FALSE;
 	c->waited = 0.0;
@@ -1095,7 +1118,7 @@ lrg_life_make_noise (LrgLife       *self,
 	g_return_if_fail (LRG_IS_LIFE (self));
 	g_return_if_fail (kind != NULL && *kind != '\0');
 	g_return_if_fail (position != NULL && is_place (position));
-	g_return_if_fail (isfinite (loudness));
+	g_return_if_fail (fabs (loudness) <= 1e6);
 
 	add_moment (self, kind, who, position, loudness, 0.0);
 }
@@ -1410,6 +1433,7 @@ lrg_life_set_routine (LrgLife     *self,
 		return FALSE;
 	c->routine = routine != NULL ? i + 1 : 0;
 	c->on_duty = FALSE;
+	c->due = FALSE;
 	c->task = 0;
 	return TRUE;
 }
@@ -1567,6 +1591,10 @@ on_jumped (LrgWorldClock *clock,
 		if (!c->alive)
 			continue;
 		_lrg_life_fade (self, c, hours);
+		open_again (c, hours);
+		/* nobody runs all night from what it saw in the evening */
+		if (seconds > 600.0)
+			c->n_percepts = 0;
 		c->unfed = MAX (c->unfed, MIN (c->unfed + hours, 0.5 * numbers[SPECIES_HUNGRY]));
 		c->undrunk = MAX (c->undrunk, MIN (c->undrunk + hours, 0.5 * numbers[SPECIES_THIRSTY]));
 		if (hours >= numbers[SPECIES_SLEEPS])
@@ -1574,27 +1602,29 @@ on_jumped (LrgWorldClock *clock,
 	}
 }
 
+/* What a handler adds to the news is told after the next step.  One that loads a state has
+ * news of its own from then on, and the rest of the old ones is of another world. */
 static void
 tell_all (LrgLife *self)
 {
-	g_autoptr(GArray) news = g_steal_pointer (&self->news);
-	guint             i;
+	const guint loads = self->loads;
+	guint       left;
 
-	self->news = g_array_new (FALSE, FALSE, sizeof (News));
-	for (i = 0; i < news->len; i++)
+	for (left = self->news->len; left > 0 && self->news->len > 0 && self->loads == loads; left--)
 	{
-		const News *one = &g_array_index (news, News, i);
+		const News one = g_array_index (self->news, News, 0);
 
-		if (one->kind == NEWS_ACTION)
-			g_signal_emit (self, signals[SIGNAL_ACTION], 0, one->id, (LrgLifeAction) one->what);
-		else if (one->kind == NEWS_DIED)
-			g_signal_emit (self, signals[SIGNAL_DIED], 0, one->id, one->other, one->what != 0 ? g_ptr_array_index (self->kinds, one->what - 1) : "");
-		else if (one->kind == NEWS_BIT)
-			g_signal_emit (self, signals[SIGNAL_BIT], 0, one->id, one->other, one->number);
-		else if (one->kind == NEWS_TOLD)
-			g_signal_emit (self, signals[SIGNAL_TOLD], 0, one->id, one->other, g_ptr_array_index (self->kinds, one->what - 1));
+		g_array_remove_index (self->news, 0);
+		if (one.kind == NEWS_ACTION)
+			g_signal_emit (self, signals[SIGNAL_ACTION], 0, one.id, (LrgLifeAction) one.what);
+		else if (one.kind == NEWS_DIED)
+			g_signal_emit (self, signals[SIGNAL_DIED], 0, one.id, one.other, one.what != 0 ? g_ptr_array_index (self->kinds, one.what - 1) : "");
+		else if (one.kind == NEWS_BIT)
+			g_signal_emit (self, signals[SIGNAL_BIT], 0, one.id, one.other, one.number);
+		else if (one.kind == NEWS_TOLD)
+			g_signal_emit (self, signals[SIGNAL_TOLD], 0, one.id, one.other, g_ptr_array_index (self->kinds, one.what - 1));
 		else
-			g_signal_emit (self, signals[SIGNAL_CALLED], 0, one->id);
+			g_signal_emit (self, signals[SIGNAL_CALLED], 0, one.id);
 	}
 }
 
@@ -1864,6 +1894,18 @@ lrg_life_save_state (LrgSimStateful *stateful,
 		lrg_state_buffer_write_double (buffer, m->loudness);
 		lrg_state_buffer_write_double (buffer, m->size);
 	}
+	/* what happened between two steps, or was not told to the end */
+	lrg_state_buffer_write_uint32 (buffer, self->news->len);
+	for (i = 0; i < self->news->len; i++)
+	{
+		const News *one = &g_array_index (self->news, News, i);
+
+		lrg_state_buffer_write_uint32 (buffer, (guint32) one->kind);
+		lrg_state_buffer_write_uint32 (buffer, one->id);
+		lrg_state_buffer_write_uint32 (buffer, one->other);
+		lrg_state_buffer_write_uint32 (buffer, one->what);
+		lrg_state_buffer_write_double (buffer, one->number);
+	}
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (lrg_outdoors_get_clock (self->outdoors)), buffer);
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->scent), buffer);
 }
@@ -1889,7 +1931,7 @@ read_three (LrgStateBuffer *buffer,
 
 	for (k = 0; k < 3; k++)
 		out[k] = read_number (buffer, sane);
-	if (!is_place (out))
+	if (!was_place (out))
 		*sane = FALSE;
 }
 
@@ -1948,8 +1990,8 @@ read_creature (LrgStateBuffer *buffer,
 	for (k = 0; k < LIFE_SHUT; k++)
 		if (!(c->shut_for[k] >= 0.0) || !(c->held >= 0.0))
 			*sane = FALSE;
-	if (flags > 127 || c->routine > n_routines || c->task > n_kinds || (c->on_duty && (c->task == 0 || c->routine == 0)) || c->id == 0 || c->herd == 0 || !(c->aside[0] * c->aside[0] + c->aside[1] * c->aside[1] < 1.0 + 1e-6) || c->species >= n_species || c->need >= LRG_LIFE_N_NEEDS || c->action > LRG_LIFE_ACTION_GO || !is_place (c->at) ||
-	    !is_place (c->velocity) || !is_place (c->goal) || !is_place (c->home) || !is_place (c->sent_to) || !(c->health >= 0.0 && c->health <= 1.0) ||
+	if (flags > 127 || c->routine > n_routines || c->task > n_kinds || (c->on_duty && (c->task == 0 || c->routine == 0)) || (c->due && c->routine == 0) || c->id == 0 || c->herd == 0 || !(c->aside[0] * c->aside[0] + c->aside[1] * c->aside[1] < 1.0 + 1e-6) || c->species >= n_species || c->need >= LRG_LIFE_N_NEEDS || c->action > LRG_LIFE_ACTION_GO || !was_place (c->at) ||
+	    !was_place (c->velocity) || !was_place (c->goal) || !was_place (c->home) || !was_place (c->sent_to) || !(c->health >= 0.0 && c->health <= 1.0) ||
 	    !(c->breath >= 0.0 && c->breath <= 1.0) || !(c->unfed >= 0.0) || !(c->undrunk >= 0.0) || !(c->sleepless >= 0.0) || !(c->warmth.core > 0.0) ||
 	    !(c->warmth.wet >= 0.0 && c->warmth.wet <= 1.0) || !(c->there.temperature > 0.0) || !(c->water >= 0.0 && c->water <= 1.0) || !(c->waited >= 0.0) ||
 	    !(c->lived >= 0.0) || !(c->pace >= 0.0) || !(fabs (c->heading[0] * c->heading[0] + c->heading[2] * c->heading[2] - 1.0) < 1e-6))
@@ -2004,6 +2046,8 @@ read_creature (LrgStateBuffer *buffer,
 			*sane = FALSE;
 	}
 	c->left = (gint64) lrg_state_buffer_read_uint64 (buffer);
+	if (c->left < 0)
+		*sane = FALSE;
 	return c;
 }
 
@@ -2021,6 +2065,7 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 	g_autoptr(GHashTable)     kind_ids = g_hash_table_new (g_str_hash, g_str_equal);
 	g_autoptr(GArray)         places = g_array_new (FALSE, FALSE, sizeof (Place));
 	g_autoptr(GArray)         things = g_array_new (FALSE, FALSE, sizeof (Thing));
+	g_autoptr(GArray)         news = g_array_new (FALSE, FALSE, sizeof (News));
 	g_autoptr(GArray)         moments = g_array_new (FALSE, FALSE, sizeof (Moment));
 	g_autoptr(GArray)         order = g_array_new (FALSE, FALSE, sizeof (guint32));
 	g_autoptr(LrgStateBuffer) before = NULL;
@@ -2033,8 +2078,9 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 	guint32                   last = 0;
 	guint                     n;
 	guint                     i;
+	guint                     k;
 
-	if (!(scent_waited >= 0.0 && scent_aged >= 0.0))
+	if (!(scent_waited >= 0.0 && scent_waited < 3600.0 && scent_aged >= 0.0))
 		sane = FALSE;
 	n = read_count (buffer, 1u << 16, 4, &sane);
 	for (i = 0; i < n; i++)
@@ -2133,6 +2179,8 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 		t.scent = read_number (buffer, &sane);
 		if (t.id == 0 || t.id >= next_id || t.kind == 0 || t.kind > kinds->len || !(t.size > 0.0) || !(t.loudness >= 0.0) || !(t.scent >= 0.0))
 			sane = FALSE;
+		for (k = 0; k < i && sane; k++)
+			sane = g_array_index (things, Thing, k).id != t.id;
 		g_array_append_val (things, t);
 	}
 	n = read_count (buffer, 256, 48, &sane);
@@ -2149,6 +2197,22 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 		if (m.kind == 0 || m.kind > kinds->len || !(m.size >= 0.0))
 			sane = FALSE;
 		g_array_append_val (moments, m);
+	}
+	n = read_count (buffer, 16u * LRG_LIFE_MOST, 24, &sane);
+	for (i = 0; i < n && sane; i++)
+	{
+		const guint32 kind = lrg_state_buffer_read_uint32 (buffer);
+		News          one;
+
+		memset (&one, 0, sizeof one);
+		one.kind = (NewsKind) MIN (kind, (guint32) NEWS_TOLD);
+		one.id = lrg_state_buffer_read_uint32 (buffer);
+		one.other = lrg_state_buffer_read_uint32 (buffer);
+		one.what = lrg_state_buffer_read_uint32 (buffer);
+		one.number = read_number (buffer, &sane);
+		if (kind > NEWS_TOLD || one.id == 0 || one.what > (one.kind == NEWS_ACTION ? (guint) LRG_LIFE_ACTION_GO : kinds->len) || (one.kind == NEWS_TOLD && one.what == 0))
+			sane = FALSE;
+		g_array_append_val (news, one);
 	}
 	if (!sane || !lrg_state_buffer_check (buffer, NULL))
 	{
@@ -2180,7 +2244,9 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 	g_array_unref (self->places);
 	g_array_unref (self->things);
 	g_array_unref (self->moments);
-	g_array_set_size (self->news, 0);
+	g_array_unref (self->news);
+	self->news = g_steal_pointer (&news);
+	self->loads++;
 	self->kinds = g_steal_pointer (&kinds);
 	self->kind_ids = g_steal_pointer (&kind_ids);
 	self->creatures = g_steal_pointer (&creatures);
@@ -2276,9 +2342,11 @@ lrg_life_finalize (GObject *object)
 {
 	LrgLife *self = LRG_LIFE (object);
 
-	/* others may hold the weather */
+	/* others may hold the weather and the scent */
 	if (self->look != NULL)
 		lrg_outdoors_set_look (self->outdoors, NULL, NULL, NULL);
+	lrg_scent_field_set_wind_func (self->scent, NULL, NULL, NULL);
+	lrg_scent_field_set_look (self->scent, NULL, NULL, NULL);
 	g_object_unref (self->scent);
 	g_clear_object (&self->outdoors);
 	if (self->look_destroy != NULL)

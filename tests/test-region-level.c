@@ -397,6 +397,84 @@ test_save_game (Fixture       *f,
 	g_assert_cmpuint (count_bodies (other), ==, 12);
 }
 
+/* A game that takes one of them away beside the player: its body goes too, and the level can
+ * be saved at any time. */
+static void
+test_taken (Fixture       *f,
+            gconstpointer  data)
+{
+	LrgLife                *life = lrg_life_component_get_life (f->life);
+	guint                   had;
+	guint                   way;
+
+	(void) data;
+	put_player (f->world, 4000.0f);
+	go_on (f->world, 5);
+	had = count_bodies (f->world);
+	g_assert_cmpuint (had, ==, 12);
+	for (way = 0; way < 3; way++)
+	{
+		g_autoptr(GArray)         ids = lrg_life_list (life);
+		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+		g_autoptr(GError)         error = NULL;
+		guint                     id = 0;
+		guint                     i;
+
+		for (i = 0; i < ids->len; i++)
+		{
+			LrgLifeReading now;
+
+			g_assert_true (lrg_life_read (life, g_array_index (ids, guint, i), &now));
+			if (strcmp (now.species, "deer") == 0 && now.name == NULL)
+				id = g_array_index (ids, guint, i);
+		}
+		g_assert_cmpuint (id, !=, 0);
+		if (way == 0)
+			g_assert_true (lrg_life_remove (life, id));
+		else if (way == 1)
+		{
+			/* its component let go of it and takes hold again: it is no deer more */
+			LrgComponent *creature = lrg_entity3d_get_component (lrg_life_component_find_creature (f->life, id), LRG_TYPE_CREATURE_COMPONENT);
+
+			lrg_component_set_enabled (creature, FALSE);
+			lrg_component_set_enabled (creature, TRUE);
+		}
+		else
+			lrg_component_set_enabled (LRG_COMPONENT (find_region (f->world)), FALSE);
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (f->life), buffer);
+		if (way < 2)
+		{
+			g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (f->life), buffer, &error));
+			g_assert_no_error (error);
+		}
+		go_on (f->world, 3);
+		if (way < 2)
+			g_assert_cmpuint (count_bodies (f->world), ==, had - way - 1);
+		else
+			g_assert_cmpuint (count_bodies (f->world), ==, 1);
+	}
+}
+
+/* The entity of the life goes and comes back: the herd is there once. */
+static void
+test_life_again (Fixture       *f,
+                 gconstpointer  data)
+{
+	g_autoptr(LrgEntity3D) entity = g_object_ref (lrg_component_get_entity (LRG_COMPONENT (f->life)));
+	guint                  had;
+
+	(void) data;
+	put_player (f->world, 4000.0f);
+	go_on (f->world, 5);
+	had = count_bodies (f->world);
+	g_assert_cmpuint (had, ==, 12);
+	(void) lrg_world3d_remove_entity (f->world, entity);
+	go_on (f->world, 3);
+	lrg_world3d_add_entity (f->world, entity);
+	go_on (f->world, 5);
+	g_assert_cmpuint (count_bodies (f->world), ==, had);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -405,6 +483,8 @@ main (int    argc,
 	(void) lrg_engine_startup (lrg_engine_get_default (), NULL);
 
 #define ADD(path, func) g_test_add ("/region-level/" path, Fixture, NULL, set_up, func, tear_down)
+	ADD ("taken", test_taken);
+	ADD ("life-again", test_life_again);
 	ADD ("come-and-go", test_come_and_go);
 	ADD ("save", test_save);
 	ADD ("damaged", test_damaged);

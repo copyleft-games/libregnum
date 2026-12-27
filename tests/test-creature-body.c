@@ -648,6 +648,29 @@ test_random (void)
 	g_rand_free (dice);
 }
 
+/* Drawn four times as often as it is moved, a galloping animal gallops; set down elsewhere
+ * it stands. */
+static void
+test_gait_fixed_steps (void)
+{
+	g_autoptr(LrgGait) gait = make_gait ("deer");
+	const gfloat       rotation[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	gfloat             at[3] = { 0.0f, 0.0f, 0.0f };
+	guint              i;
+
+	for (i = 0; i < 960; i++)
+	{
+		if (i % 4 == 0)
+			at[0] += 17.0f / 60.0f;
+		lrg_gait_step (gait, at, rotation, 1.0f / 240.0f);
+		if (i > 480)
+			g_assert_cmpint (lrg_gait_get_kind (gait), ==, LRG_GAIT_KIND_GALLOP);
+	}
+	at[0] += 50.0f;
+	lrg_gait_step (gait, at, rotation, 1.0f / 240.0f);
+	g_assert_cmpint (lrg_gait_get_kind (gait), ==, LRG_GAIT_KIND_STAND);
+}
+
 /* ==========================================================================
  * In a level
  * ========================================================================== */
@@ -743,6 +766,39 @@ test_level_bodies (void)
 				g_assert_cmpfloat_with_epsilon (foot[1], 0.0f, 0.002f * sizes[i]);
 			}
 		}
+	}
+}
+
+/* Shrunk to nothing for a moment, it stands on its ground again afterwards. */
+static void
+test_level_shrunk (void)
+{
+	g_autoptr(LrgWorld3D) world = make_level (
+		"  - name: Usual\n"
+		"    components:\n"
+		"      - {type: gait3d}\n"
+		"      - {type: person3d, props: {person-path: deer}}\n");
+	LrgEntity3D          *entity = lrg_world3d_find_by_name (world, "Usual");
+	const gfloat          nothing[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat          whole[3] = { 1.0f, 1.0f, 1.0f };
+	const gfloat          up[3] = { 0.0f, 0.3f, 0.0f };
+	LrgGait              *gait;
+	gfloat                foot[3];
+	guint                 k;
+
+	go_on (world, 5);
+	lrg_entity3d_set_scale (entity, nothing);
+	go_on (world, 5);
+	lrg_entity3d_set_scale (entity, whole);
+	lrg_entity3d_set_position (entity, up);
+	go_on (world, 60);
+	gait = lrg_gait_component_get_gait (get_part (world, "Usual", LRG_TYPE_GAIT_COMPONENT));
+	g_assert_cmpfloat (lrg_gait_get_scale (gait), ==, 1.0f);
+	/* it still finds the ground that far under it */
+	for (k = 0; k < 4; k++)
+	{
+		g_assert_true (lrg_gait_get_foot (gait, k, foot));
+		g_assert_cmpfloat_with_epsilon (foot[1], 0.0f, 0.01f);
 	}
 }
 
@@ -1073,6 +1129,8 @@ main (int    argc,
 	g_test_add_func ("/creature-body/posture/first", test_posture_first);
 	g_test_add_func ("/creature-body/wrong", test_wrong);
 	g_test_add_func ("/creature-body/random", test_random);
+	g_test_add_func ("/creature-body/gait/fixed-steps", test_gait_fixed_steps);
+	g_test_add_func ("/creature-body/level/shrunk", test_level_shrunk);
 	g_test_add_func ("/creature-body/level/bodies", test_level_bodies);
 	g_test_add_func ("/creature-body/level/beside", test_level_beside);
 	g_test_add_func ("/creature-body/level/land", test_level_land);

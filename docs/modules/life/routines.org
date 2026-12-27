@@ -131,7 +131,7 @@ What an entity is good for. In the life it is called as its entity is; a second 
 | =owner= | | | the only creature or species that may use it |
 | =turns-on= | | | names of entities with a =switch3d= or =breaker3d=, a semicolon between two: on while somebody is about it here |
 
-The signals are =occupied=, when the first one is there, and =vacated=, when the last one has gone.
+The signals are =occupied=, when the first one is there, and =vacated=, when the last one has gone or the place is switched off or taken away; what it =turns-on= goes off with it.
 
 ** door3d
 :PROPERTIES:
@@ -150,7 +150,7 @@ The entity is the door leaf: its origin is the hinge, it reaches along its +X, a
 | =locked= | | false | one that is open closes first |
 | =opens-for= | | person | species and names, a semicolon between two, or =*= for all |
 
-Whoever comes near and wants to get to the other side opens it, and waits until it is four fifths open. It never closes on anybody. Who may not go through gives up that place for an hour of the game, and the door emits =refused=. =opened= and =closed= are for sounds. A player opens it with =lrg_door_component_open()=.
+Whoever comes near and wants to get to the other side opens it, and waits until it is four fifths open. It never closes on anybody. Who may not go through gives up that place for an hour of the game, and the door emits =refused= once for as long as somebody stands there. =opened= and =closed= are for sounds. A player opens it with =lrg_door_component_open()=.
 
 ** In a level
 :PROPERTIES:

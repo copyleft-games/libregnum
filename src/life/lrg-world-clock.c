@@ -25,6 +25,7 @@
 #define DAY           (24 * HOUR)
 #define LAST_YEAR     LRG_WORLD_CLOCK_MOST_YEARS
 #define MOST_MONTHS   100u
+#define MOST_DAYS     1000u                   /* in a year of one's own */
 #define STATE_VERSION 1u
 
 struct _LrgWorldClock
@@ -157,6 +158,12 @@ lrg_world_clock_set_calendar (LrgWorldClock  *self,
 				return FALSE;
 			}
 			sum += days[i];
+		}
+		/* all of them have to fit into 64 bits of microseconds */
+		if (sum > MOST_DAYS)
+		{
+			g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "a year has at most %u days, not %u", MOST_DAYS, sum);
+			return FALSE;
 		}
 	}
 	lrg_world_clock_get_date (self, &year, &month, &day);

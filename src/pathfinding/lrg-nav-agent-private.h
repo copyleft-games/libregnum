@@ -33,4 +33,15 @@ gfloat _lrg_nav_agent_get_facing (LrgNavAgent *self);
 void _lrg_nav_agent_set_facing (LrgNavAgent *self,
                                 gfloat       facing);
 
+/*
+ * _lrg_nav_agent_get_wish, _lrg_nav_agent_set_wish:
+ * Where its component is to send it as soon as there is a mesh, or %NULL.
+ * The agent only saves it with the rest.
+ */
+gboolean _lrg_nav_agent_get_wish (LrgNavAgent *self,
+                                  gfloat      *out);
+
+void _lrg_nav_agent_set_wish (LrgNavAgent  *self,
+                              const gfloat *place);
+
 G_END_DECLS

@@ -30,6 +30,7 @@ struct _LrgDoorComponent
 	gdouble   open;        /* 0 to 1 */
 	gdouble   left;        /* s until it closes by itself */
 	gboolean  wanted;      /* is to be open */
+	GArray   *refused;     /* guint: whom it kept out in the last step */
 
 	gfloat    turn;
 	gfloat    slide[3];
@@ -102,7 +103,8 @@ learn (LrgDoorComponent *self)
 {
 	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 
-	if (self->known || entity == NULL)
+	/* a closed one may be hung elsewhere, or go with a ship */
+	if (entity == NULL || (self->known && self->open > 0.0))
 		return;
 	lrg_entity3d_get_position (entity, self->at);
 	lrg_entity3d_get_rotation (entity, self->rotation);
@@ -212,6 +214,8 @@ look_round (LrgDoorComponent *self,
             gdouble           step)
 {
 	g_autoptr(GArray) ids = NULL;
+	g_autoptr(GArray) refused = g_array_new (FALSE, FALSE, sizeof (guint));
+	g_autoptr(GArray) had = NULL;
 	gdouble           middle[3];
 	gdouble           through[3];
 	gboolean          in_it = FALSE;
@@ -255,8 +259,22 @@ look_round (LrgDoorComponent *self,
 		else if (self->open < 0.8)
 		{
 			_lrg_life_hold (life, id, 2.0 * step, TRUE);
-			g_signal_emit (self, signals[SIGNAL_REFUSED], 0, id);
+			g_array_append_val (refused, id);
 		}
+	}
+	/* who stands there knocks once */
+	had = g_steal_pointer (&self->refused);
+	self->refused = g_array_ref (refused);
+	for (i = 0; i < refused->len; i++)
+	{
+		const guint id = g_array_index (refused, guint, i);
+		guint       k;
+
+		for (k = 0; had != NULL && k < had->len; k++)
+			if (g_array_index (had, guint, k) == id)
+				break;
+		if (had == NULL || k == had->len)
+			g_signal_emit (self, signals[SIGNAL_REFUSED], 0, id);
 	}
 	return in_it;
 }
@@ -478,10 +496,29 @@ lrg_door_component_set_property (GObject      *object,
 	}
 }
 
+/* What it leaves is a closed door; the next one may stand elsewhere. */
+static void
+lrg_door_component_detached_entity (LrgComponent *component,
+                                    LrgEntity3D  *entity)
+{
+	LrgDoorComponent *self = LRG_DOOR_COMPONENT (component);
+
+	if (self->known && self->open > 0.0 && entity != NULL)
+	{
+		lrg_entity3d_set_position (entity, self->at);
+		lrg_entity3d_set_rotation (entity, self->rotation);
+	}
+	self->known = FALSE;
+	self->wanted = FALSE;
+	self->open = 0.0;
+	g_clear_pointer (&self->refused, g_array_unref);
+}
+
 static void
 lrg_door_component_finalize (GObject *object)
 {
 	g_free (LRG_DOOR_COMPONENT (object)->opens_for);
+	g_clear_pointer (&LRG_DOOR_COMPONENT (object)->refused, g_array_unref);
 	G_OBJECT_CLASS (lrg_door_component_parent_class)->finalize (object);
 }
 
@@ -495,6 +532,7 @@ lrg_door_component_class_init (LrgDoorComponentClass *klass)
 	object_class->set_property = lrg_door_component_set_property;
 	object_class->finalize = lrg_door_component_finalize;
 	component_class->fixed_update = lrg_door_component_fixed_update;
+	component_class->detached_entity = lrg_door_component_detached_entity;
 
 	/**
 	 * LrgDoorComponent:turn:

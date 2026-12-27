@@ -791,9 +791,11 @@ gather_regions (LrgLifeComponent *self,
 	}
 }
 
-/* guint32: whom the bodies are of that were given, in the order of the level. */
+/* guint32: whom the bodies are of that were given, in the order of the level; @living: only
+ * of those that there are still. */
 static GArray *
-list_bodies (LrgLifeComponent *self)
+list_bodies (LrgLifeComponent *self,
+             gboolean          living)
 {
 	g_autoptr(GPtrArray) all = list_creatures (self);
 	GArray              *ids = g_array_new (FALSE, FALSE, sizeof (guint32));
@@ -803,7 +805,7 @@ list_bodies (LrgLifeComponent *self)
 	{
 		const guint32 id = lrg_creature_component_get_id (g_ptr_array_index (all, i));
 
-		if (_lrg_creature_component_is_bred (g_ptr_array_index (all, i)))
+		if (_lrg_creature_component_is_bred (g_ptr_array_index (all, i)) && (!living || _lrg_life_find_creature (self->life, id) != NULL))
 			g_array_append_val (ids, id);
 	}
 	return ids;
@@ -813,12 +815,34 @@ static void
 save_bodies (LrgLifeComponent *self,
              LrgStateBuffer   *buffer)
 {
-	g_autoptr(GArray) ids = list_bodies (self);
+	g_autoptr(GArray) ids = list_bodies (self, TRUE);
 	guint             i;
 
 	lrg_state_buffer_write_uint32 (buffer, ids->len);
 	for (i = 0; i < ids->len; i++)
 		lrg_state_buffer_write_uint32 (buffer, g_array_index (ids, guint32, i));
+}
+
+/* A number can have been a deer's here and be a wolf's in the state. */
+static gboolean
+fit_bodies (LrgLifeComponent *self)
+{
+	g_autoptr(GPtrArray) all = list_creatures (self);
+	guint                i;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgCreatureComponent *creature = g_ptr_array_index (all, i);
+		const Creature       *c = _lrg_life_find_creature (self->life, lrg_creature_component_get_id (creature));
+		LrgSpecies           *species;
+
+		if (!_lrg_creature_component_is_bred (creature) || c == NULL)
+			continue;
+		species = _lrg_creature_component_ensure_species (creature, self->life);
+		if (species == NULL || strcmp (lrg_species_get_name (species), lrg_species_get_name (g_array_index (self->life->species, Kind, c->species).species)) != 0)
+			return FALSE;
+	}
+	return TRUE;
 }
 
 /* Gives the bodies that there were, in their order: the crowd knows its agents by it. */
@@ -827,7 +851,7 @@ load_bodies (LrgLifeComponent  *self,
              LrgStateBuffer    *buffer,
              GError           **error)
 {
-	g_autoptr(GArray)     had = list_bodies (self);
+	g_autoptr(GArray)     had = list_bodies (self, FALSE);
 	g_autoptr(GArray)     ids = g_array_new (FALSE, FALSE, sizeof (guint32));
 	g_autoptr(GHashTable) seen = g_hash_table_new (NULL, NULL);
 	const guint32         n = lrg_state_buffer_read_uint32 (buffer);
@@ -848,7 +872,7 @@ load_bodies (LrgLifeComponent  *self,
 		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "a body is of nobody");
 		return FALSE;
 	}
-	if (had->len == ids->len && (ids->len == 0 || memcmp (had->data, ids->data, ids->len * sizeof (guint32)) == 0))
+	if (had->len == ids->len && (ids->len == 0 || memcmp (had->data, ids->data, ids->len * sizeof (guint32)) == 0) && fit_bodies (self))
 		return TRUE;
 	{
 		g_autoptr(GPtrArray) all = list_creatures (self);
@@ -865,13 +889,30 @@ load_bodies (LrgLifeComponent  *self,
 	return TRUE;
 }
 
+static void let_go (LrgLifeComponent *self,
+                    gboolean          leaving);
+
 static void
 gather (LrgLifeComponent *self,
         LrgWorld3D       *world)
 {
-	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_CREATURE_COMPONENT);
+	g_autoptr(GPtrArray) lives = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIFE_COMPONENT);
+	g_autoptr(GPtrArray) left = g_ptr_array_new_with_free_func (g_object_unref);
+	g_autoptr(GPtrArray) all = NULL;
 	guint                i;
 
+	/* one whose entity went to sleep has no step in which it could let go */
+	for (i = 0; i < lives->len; i++)
+		(void) g_object_ref (g_ptr_array_index (lives, i));
+	g_ptr_array_set_free_func (lives, g_object_unref);
+	for (i = 0; i < lives->len; i++)
+	{
+		LrgLifeComponent *other = g_ptr_array_index (lives, i);
+
+		if (other != self && other->home != NULL && !is_on (LRG_COMPONENT (other)))
+			let_go (other, FALSE);
+	}
+	all = lrg_world3d_get_components_of_type (world, LRG_TYPE_CREATURE_COMPONENT);
 	g_set_weak_pointer (&self->home, world);
 	read_species (self);
 	gather_places (self, world);
@@ -885,8 +926,21 @@ gather (LrgLifeComponent *self,
 		gdouble               at[3];
 		guint                 id;
 
-		if (!is_on (LRG_COMPONENT (creature)) || lrg_creature_component_get_life (creature) != NULL)
+		if (!is_on (LRG_COMPONENT (creature)))
+		{
+			/* nobody sees or hunts one that is switched off */
+			if (lrg_creature_component_get_life (creature) == self->life)
+				_lrg_creature_component_leave (creature);
 			continue;
+		}
+		if (lrg_creature_component_get_life (creature) != NULL)
+			continue;
+		if (_lrg_creature_component_is_bred (creature))
+		{
+			/* the body of one of a region that is counted elsewhere now */
+			g_ptr_array_add (left, g_object_ref (creature));
+			continue;
+		}
 		species = _lrg_creature_component_ensure_species (creature, self->life);
 		if (species == NULL)
 			continue;
@@ -901,6 +955,18 @@ gather (LrgLifeComponent *self,
 		_lrg_creature_component_set_name (creature, name);
 		_lrg_creature_component_enter (creature, self->life, id);
 	}
+	for (i = 0; i < left->len; i++)
+		take_body (g_ptr_array_index (left, i));
+}
+
+static void
+hold_all (GPtrArray *all)
+{
+	guint i;
+
+	for (i = 0; i < all->len; i++)
+		(void) g_object_ref (g_ptr_array_index (all, i));
+	g_ptr_array_set_free_func (all, g_object_unref);
 }
 
 /* Its creatures live nowhere from now on. */
@@ -913,6 +979,10 @@ let_go (LrgLifeComponent *self,
 	g_autoptr(GPtrArray) regions = list_regions (self);
 	guint                i;
 
+	/* who hears that a place or a body goes may take away others */
+	hold_all (all);
+	hold_all (places);
+	hold_all (regions);
 	for (i = 0; i < places->len; i++)
 		_lrg_place_component_leave (g_ptr_array_index (places, i));
 	for (i = 0; i < regions->len; i++)

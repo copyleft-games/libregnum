@@ -222,6 +222,23 @@ take_look (LrgEditorLifePanel *self,
            EditorLifeLook     *look,
            gboolean            of_play)
 {
+	g_autofree gchar *guid = NULL;
+	guint             i;
+
+	/* a copy of a level that was changed counts its creatures anew */
+	for (i = 0; self->look != NULL && self->chosen != 0 && i < self->look->creatures->len; i++)
+	{
+		const EditorLifeCreature *c = &g_array_index (self->look->creatures, EditorLifeCreature, i);
+
+		if (c->id == self->chosen && *c->guid != '\0')
+			guid = g_strdup (c->guid);
+	}
+	if (guid != NULL && !of_play && !self->of_play)
+	{
+		const EditorLifeCreature *c = editor_life_look_find (look, guid);
+
+		self->chosen = c != NULL ? c->id : 0;
+	}
 	g_clear_pointer (&self->look, editor_life_look_free);
 	self->look = look;
 	/* the numbers are those of another world */

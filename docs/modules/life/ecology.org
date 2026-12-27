@@ -106,7 +106,7 @@ An animal that appears is an instance of its prefab, set on the ground, with a =
 At the end of each day of the clock, for all regions, near or far:
 
 1. /Growth./ =grows= is added, up to =most=.
-2. /Food./ Grazers find a share =g / (g + 0.1)= of what they need, where =g= is how full the region is. Hunters find =1 - h + h n^2 / (n^2 + 16)=, where =h= is =hunted-share= and =n= the prey on a square kilometre in the region and those within 1 km of it. What was found is eaten: grass by the kilogram, prey by the whole animal.
+2. /Food./ Grazers find a share =g / (g + 0.1)= of what they need, where =g= is how full the region is. Hunters find =1 - h + h n^2 / (n^2 + 16)=, where =h= is =hunted-share= and =n= the prey on a square kilometre in the region. What was found is eaten: grass by the kilogram, prey by the whole animal.
 3. /Hunger./ Below 0.6 of what they need the hours without food add up, above they go down again. From half of =starves-after= the weak die, at all of it everybody.
 4. /Age./ One in =lives= years.
 5. /Young./ In the 60 days around =birth=, for half of the grown ones =young= in a year, less the worse they are fed and none below half. Two are needed.
@@ -120,10 +120,10 @@ A third of a death is a death on one day of three, drawn by lot from =seed= and 
 :CUSTOM_ID: ecology-near
 :END:
 - Creatures appear 150 m or more from every player where the region has such a spot, herd by herd.
-- They live by [[file:needs.org][their needs]] and eat the same grass as the counted. They are not counted as hungry, hunted or old on top of that: near a player wolves have to catch their deer.
+- They live by [[file:needs.org][their needs]] and eat the same grass as the counted. They are not counted as hungry or hunted on top of that: near a player wolves have to catch their deer. Old age takes them there too: now and then one lies dead in the morning.
 - Hunger goes along both ways: a starving herd is starving when it appears, and a creature that has eaten is counted as fed.
 - One that walks into another region belongs there. Whoever dies lies there for ten days, or until nobody is near.
-- A creature that is sent away is not gone but asleep in the =LrgLife=: it comes back with its wounds, memories and opinions (=lrg_life_send_away()=, =lrg_life_call_back()=). Those that were never near have none.
+- A creature that is sent away is not gone but asleep in the =LrgLife=: it comes back with its wounds, memories and opinions (=lrg_life_send_away()=, =lrg_life_call_back()=). Those that were never near have none. One that the game itself sent off or took out of the life is not brought back by its region: sent off it stays counted there, taken out it is one less, and its body goes from the level.
 - They need [[file:creature.org][water]]. Counted animals do not drink; creatures without a =place3d= of kind =water= in reach die of thirst after some days.
 
 ** C API by task

@@ -1099,6 +1099,7 @@ lrg_gait_step (LrgGait      *self,
 	gfloat       turn;
 	gfloat       speed;
 	gfloat       way[3];
+	gfloat       far = 0.0f;
 	gboolean     lies;
 	guint        k;
 
@@ -1114,8 +1115,12 @@ lrg_gait_step (LrgGait      *self,
 	quat_rotate (rotation, ahead, looks);
 	turn = isfinite (looks[0]) && isfinite (looks[2]) ? atan2f (-looks[2], looks[0]) : self->turn;
 	for (k = 0; k < 3; k++)
+	{
 		way[k] = self->has_been && delta > 1e-5f ? (position[k] - self->last[k]) / delta : 0.0f;
-	if (!self->has_been || way[0] * way[0] + way[1] * way[1] + way[2] * way[2] > JUMPED * JUMPED / (self->scale * self->scale))
+		far += (position[k] - self->last[k]) * (position[k] - self->last[k]);
+	}
+	/* what moves in fixed steps goes all of one in a single short frame: that is no jump */
+	if (!self->has_been || (far > 4.0f * self->leg * self->leg && way[0] * way[0] + way[1] * way[1] + way[2] * way[2] > JUMPED * JUMPED / (self->scale * self->scale)))
 	{
 		memcpy (self->last, position, sizeof self->last);
 		self->turn = turn;

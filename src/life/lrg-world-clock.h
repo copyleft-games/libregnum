@@ -63,7 +63,7 @@ LrgWorldClock * lrg_world_clock_new (void);
  * @self: an #LrgWorldClock
  * @days: (nullable) (array length=n_months): how many days each month has, 1 to 1000;
  *   %NULL for our own calendar
- * @n_months: how many months there are, 1 to 100
+ * @n_months: how many months there are, 1 to 100, with 1000 days or fewer together
  * @error: (nullable): return location for a #GError
  *
  * Gives the world a calendar of its own, say four months of 28 days.  Such a year has no

@@ -1390,6 +1390,9 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgLogicCondition, lrg_logic_condition_free)
 /* As if it had never been started; what it does when it leaves a state is not done. */
 G_GNUC_INTERNAL void lrg_ai_priv_logic_machine_forget (LrgLogicMachine *self);
 
+/* Whether events wait that were sent to it. */
+G_GNUC_INTERNAL gboolean lrg_ai_priv_logic_machine_has_events (LrgLogicMachine *self);
+
 /* lrg_logic_machine_start() without entering any state: a saved state is loaded next. */
 G_GNUC_INTERNAL gboolean lrg_ai_priv_logic_machine_prepare (LrgLogicMachine  *self,
                                                             LrgBlackboard    *blackboard,

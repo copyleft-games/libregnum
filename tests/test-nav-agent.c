@@ -929,6 +929,37 @@ test_state_component (void)
 	g_object_unref (e);
 }
 
+/* Sent somewhere before there is a mesh, saved and loaded: it still goes there. */
+static void
+test_state_waiting (void)
+{
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	g_autoptr(LrgNavPolyMesh) mesh = open_floor ();
+	LrgNavAgentComponent     *comp = lrg_nav_agent_component_new ();
+	LrgEntity3D              *e = lrg_entity3d_new_with_name ("walker");
+	const gfloat              goal[3] = { 6.0f, 0.0f, 5.0f };
+	g_autoptr(GBytes)         state = NULL;
+	gfloat                    is[3];
+	guint                     i;
+
+	lrg_entity3d_add_component (e, LRG_COMPONENT (comp));
+	lrg_world3d_add_entity (world, e);
+	lrg_world3d_fixed_update (world, lrg_world3d_get_fixed_step (world));
+	lrg_nav_agent_component_set_destination (comp, goal);
+	state = save (lrg_world3d_get_nav_crowd (world));
+	lrg_nav_agent_component_stop (comp);
+	g_assert_true (load (lrg_world3d_get_nav_crowd (world), state, NULL));
+	g_assert_true (lrg_nav_agent_component_get_destination (comp, is));
+	g_assert_cmpfloat (dist_xz (is, goal), ==, 0.0f);
+	lrg_world3d_set_navigation (world, mesh);
+	for (i = 0; i < 600; i++)
+		lrg_world3d_fixed_update (world, lrg_world3d_get_fixed_step (world));
+	lrg_entity3d_get_world_position (e, is);
+	g_assert_cmpfloat (dist_xz (is, goal), <, 0.5f);
+	g_object_unref (comp);
+	g_object_unref (e);
+}
+
 /* the triangles of a wall along X from @from to @to, 0.24 m thick */
 static void
 add_wall (GArray *tris,
@@ -1030,6 +1061,7 @@ main (int   argc,
 	g_test_add_func ("/nav-agent/state/go-on", test_state_go_on);
 	g_test_add_func ("/nav-agent/state/damaged", test_state_damaged);
 	g_test_add_func ("/nav-agent/state/component", test_state_component);
+	g_test_add_func ("/nav-agent/state/waiting", test_state_waiting);
 	g_test_add_func ("/nav-agent/destination-properties", test_destination_properties);
 
 	return g_test_run ();

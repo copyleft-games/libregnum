@@ -29,6 +29,9 @@ const gchar * _lrg_creature_component_get_name (LrgCreatureComponent *self);
 G_GNUC_INTERNAL
 void _lrg_creature_component_set_name (LrgCreatureComponent *self,
                                        const gchar          *name);
+/* It lives nowhere from now on. */
+G_GNUC_INTERNAL
+void _lrg_creature_component_leave (LrgCreatureComponent *self);
 /* Made for one of an ecology: it goes when that one does. */
 G_GNUC_INTERNAL
 gboolean _lrg_creature_component_is_bred (LrgCreatureComponent *self);

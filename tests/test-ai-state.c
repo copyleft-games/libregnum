@@ -389,6 +389,32 @@ test_component (void)
 	g_assert_cmpuint (try_damaged (two, end), >, 0);
 }
 
+/* What a machine was told before its first step is of the state, and damage leaves it. */
+static void
+test_told_before (void)
+{
+	g_autoptr(LrgAiComponent) one = make_ai ();
+	g_autoptr(LrgAiComponent) two = make_ai ();
+	g_autoptr(GBytes)         state = NULL;
+	g_autoptr(GBytes)         again = NULL;
+	guint                     i;
+
+	lrg_logic_machine_send_event (lrg_ai_component_get_machine (one), "die");
+	state = save (one);
+	g_assert_true (load (two, state, NULL));
+	again = save (two);
+	g_assert_true (g_bytes_equal (state, again));
+	g_assert_cmpuint (try_damaged (one, state), >, 0);
+	g_assert_true (load (one, state, NULL));
+	for (i = 0; i < 4; i++)
+	{
+		lrg_ai_component_step (one, DT);
+		lrg_ai_component_step (two, DT);
+		assert_same (one, two);
+	}
+	g_assert_true (lrg_logic_machine_is_in_state (lrg_ai_component_get_machine (two), "dead"));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -400,5 +426,6 @@ main (int   argc,
 	g_test_add_func ("/ai-state/plain-tree", test_plain_tree);
 	g_test_add_func ("/ai-state/machine", test_machine);
 	g_test_add_func ("/ai-state/component", test_component);
+	g_test_add_func ("/ai-state/told-before", test_told_before);
 	return g_test_run ();
 }

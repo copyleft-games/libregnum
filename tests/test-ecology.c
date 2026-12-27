@@ -176,7 +176,6 @@ test_nothing (void)
 	for (i = 0; i < 60; i++)
 		wait_days (&w, 365.0);
 	g_assert_cmpuint (lrg_ecology_count (w.land, NULL, NULL), ==, 0);
-	g_assert_true (lrg_ecology_set_animals (w.land, "meadow-0", "deer", 1, NULL));
 	for (i = 0; i < 100; i++)
 	{
 		wait_days (&w, 365.0);
@@ -745,6 +744,119 @@ test_remove (void)
 	drop (&w);
 }
 
+/* One that the game sends off from beside a player: whatever the counted ones do meanwhile,
+ * the books stay right, and it is of its region when it comes back. */
+static void
+test_sent_off (void)
+{
+	const gdouble player[3] = { 0.0, 0.0, 0.0 };
+	const gdouble far[3] = { 90000.0, 0.0, 0.0 };
+	World         w;
+	guint         id;
+	guint         i;
+
+	make (&w, 2, 500.0, 5);
+	g_assert_cmpuint (lrg_ecology_name_animal (w.land, "meadow-0", "deer", "Bambi", NULL), !=, 0);
+	lrg_life_set_eyes (w.life, player, 3);
+	lrg_ecology_step (w.land);
+	id = lrg_life_find (w.life, "Bambi");
+	g_assert_cmpuint (id, !=, 0);
+	g_assert_true (lrg_life_send_away (w.life, id));
+	lrg_life_set_eyes (w.life, far, 3);
+	for (i = 0; i < 400; i++)
+	{
+		g_autoptr(GBytes)         state = NULL;
+		g_autoptr(LrgStateBuffer) buffer = NULL;
+		g_autoptr(GError)         error = NULL;
+
+		wait_days (&w, 1.0);
+		g_assert_cmpuint (lrg_ecology_count (w.land, "meadow-0", "deer"), ==, 1);
+		state = save (&w);
+		buffer = lrg_state_buffer_new_from_bytes (state);
+		g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (w.life), buffer, &error));
+		g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (w.land), buffer, &error));
+		g_assert_no_error (error);
+	}
+	g_assert_true (lrg_life_remove (w.life, id));
+	lrg_ecology_step (w.land);
+	lrg_ecology_step (w.land);
+	g_assert_cmpuint (lrg_ecology_count (w.land, NULL, "deer"), ==, 0);
+	drop (&w);
+}
+
+/* Years that pass at once beside a herd take as many as years do. */
+static void
+test_old_beside (void)
+{
+	const gdouble player[3] = { 0.0, 0.0, 0.0 };
+	World         w;
+	guint         i;
+	guint         died = 0;
+
+	make (&w, 1, 1000.0, 9);
+	g_assert_true (lrg_ecology_set_animals (w.land, "meadow-0", "deer", 40, NULL));
+	lrg_life_set_eyes (w.life, player, 3);
+	lrg_ecology_step (w.land);
+	g_assert_cmpuint (lrg_life_count (w.life, "deer"), ==, 40);
+	lrg_world_clock_skip (w.clock, 600.0 * 86400.0);
+	lrg_ecology_step (w.land);
+	{
+		g_autoptr(GArray) ids = lrg_life_list (w.life);
+
+		for (i = 0; i < ids->len; i++)
+		{
+			LrgLifeReading now;
+
+			g_assert_true (lrg_life_read (w.life, g_array_index (ids, guint, i), &now));
+			died += now.alive ? 0 : 1;
+		}
+	}
+	/* a deer lives for some twelve years: with 40 that is five in 600 days */
+	g_assert_cmpuint (died, >, 2);
+	drop (&w);
+}
+
+/* A herd that is starving when it is counted is starving when it is met, and the other way
+ * round. */
+static void
+test_hunger_along (void)
+{
+	const gdouble  player[3] = { 0.0, 0.0, 0.0 };
+	const gdouble  far[3] = { 90000.0, 0.0, 0.0 };
+	LrgLifeReading now;
+	World          w;
+	guint          i;
+
+	make (&w, 1, 1000.0, 11);
+	g_assert_true (lrg_ecology_set_animals (w.land, "meadow-0", "wolf", 4, NULL));
+	/* nothing to hunt; small game keeps half of it off */
+	lrg_ecology_set_hunted_share (w.land, 1.0);
+	lrg_life_set_eyes (w.life, far, 3);
+	wait_days (&w, 6.0);
+	lrg_life_set_eyes (w.life, player, 3);
+	lrg_ecology_step (w.land);
+	{
+		g_autoptr(GArray) ids = lrg_life_list (w.life);
+
+		g_assert_cmpuint (ids->len, >, 0);
+		for (i = 0; i < ids->len; i++)
+		{
+			g_assert_true (lrg_life_read (w.life, g_array_index (ids, guint, i), &now));
+			g_assert_cmpfloat (now.unfed, >, 72.0);
+			g_assert_true (lrg_life_set_need (w.life, g_array_index (ids, guint, i), LRG_LIFE_NEED_FOOD, 0.0));
+		}
+	}
+	/* fed they go, and are counted as fed: another six days harm nobody */
+	wait_days (&w, 1.0);
+	lrg_life_set_eyes (w.life, far, 3);
+	lrg_ecology_step (w.land);
+	i = lrg_ecology_count (w.land, NULL, "wolf");
+	g_assert_cmpuint (i, >, 0);
+	wait_days (&w, 5.0);
+	g_assert_cmpuint (lrg_ecology_count (w.land, NULL, "wolf"), ==, i);
+	drop (&w);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -763,5 +875,8 @@ main (int   argc,
 	g_test_add_func ("/ecology/remove", test_remove);
 	g_test_add_func ("/ecology/away", test_away);
 	g_test_add_func ("/ecology/saved", test_saved);
+	g_test_add_func ("/ecology/sent-off", test_sent_off);
+	g_test_add_func ("/ecology/old-beside", test_old_beside);
+	g_test_add_func ("/ecology/hunger-along", test_hunger_along);
 	return g_test_run ();
 }

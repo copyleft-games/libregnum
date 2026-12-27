@@ -889,6 +889,158 @@ test_explained_hunt (void)
 	expect_words (life, wolf, "goes after Bella", "hungry");
 }
 
+/* A handler that loads an older state, as a game does when its player dies. */
+typedef struct
+{
+	GBytes *state;
+	guint   told;
+} Reload;
+
+static void
+on_died_reload (LrgLife     *life,
+                guint        id,
+                guint        who,
+                const gchar *cause,
+                gpointer     user_data)
+{
+	Reload                    *reload = user_data;
+	g_autoptr(LrgStateBuffer)  buffer = NULL;
+
+	(void) id;
+	(void) who;
+	(void) cause;
+	reload->told++;
+	if (reload->state == NULL)
+		return;
+	buffer = lrg_state_buffer_new_from_bytes (reload->state);
+	g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (life), buffer, NULL));
+}
+
+/* What was not told yet is of the state, and of no other world than that. */
+static void
+test_news (void)
+{
+	g_autoptr(LrgLife)        life = make_life (10.0);
+	const guint               one = add (life, "deer", 0.0, 0.0);
+	const guint               two = add (life, "deer", 5.0, 0.0);
+	g_autoptr(GBytes)         alive = save (life);
+	g_autoptr(GBytes)         dead = NULL;
+	g_autoptr(LrgStateBuffer) buffer = NULL;
+	Reload                    reload = { NULL, 0 };
+
+	g_signal_connect (life, "died", G_CALLBACK (on_died_reload), &reload);
+	/* saved between the shot and the step */
+	(void) lrg_life_hurt (life, one, 1.0, "a kind nobody knew", 0, NULL);
+	dead = save (life);
+	go_on (life, DT);
+	g_assert_cmpuint (reload.told, ==, 1);
+	buffer = lrg_state_buffer_new_from_bytes (dead);
+	g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (life), buffer, NULL));
+	go_on (life, DT);
+	g_assert_cmpuint (reload.told, ==, 2);
+	/* two die, the first of them takes all back */
+	reload.state = alive;
+	reload.told = 0;
+	{
+		g_autoptr(LrgStateBuffer) begin = lrg_state_buffer_new_from_bytes (alive);
+
+		g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (life), begin, NULL));
+	}
+	(void) lrg_life_hurt (life, one, 1.0, "a kind nobody knew", 0, NULL);
+	(void) lrg_life_hurt (life, two, 1.0, "another", 0, NULL);
+	go_on (life, DT);
+	g_assert_cmpuint (reload.told, ==, 1);
+	g_assert_true (look_at (life, one).alive);
+	g_assert_true (look_at (life, two).alive);
+	go_on (life, 1.0);
+	g_assert_cmpuint (reload.told, ==, 1);
+}
+
+static const gchar lost_text[] =
+	"type: routine\n"
+	"name: lost\n"
+	"plans:\n"
+	"- hours:\n"
+	"  - {at: \"00:00\", do: dig, place: Nowhere}\n";
+
+/* It has something to do and no place for it, and then nothing to do any more. */
+static void
+test_routine_taken (void)
+{
+	g_autoptr(LrgLife)    life = make_life (10.0);
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgRoutine) routine = lrg_routine_new_from_data (lost_text, &error);
+	const guint           id = add (life, "deer", 0.0, 0.0);
+	guint                 seen = 0;
+	guint                 i;
+
+	g_assert_no_error (error);
+	g_assert_true (lrg_life_add_routine (life, routine, NULL));
+	for (i = 0; i < 200; i++)
+	{
+		g_autofree gchar *text = NULL;
+
+		g_assert_true (lrg_life_set_routine (life, id, "lost"));
+		go_on (life, 0.5);
+		seen += look_at (life, id).action == LRG_LIFE_ACTION_WANDER ? 1 : 0;
+		g_assert_true (lrg_life_set_routine (life, id, NULL));
+		text = lrg_life_explain (life, id);
+		g_assert_nonnull (text);
+	}
+	g_assert_cmpuint (seen, >, 0);
+}
+
+/* What is taken in can be saved, and what is saved can be loaded. */
+static void
+test_border (void)
+{
+	g_autoptr(LrgLife)        life = make_life (10.0);
+	const guint               id = add (life, "deer", 1e7, -1e7);
+	const gdouble             beyond[3] = { 2e7, 0.0, 0.0 };
+	const gdouble             here[3] = { 0.0, 0.0, 0.0 };
+	g_autoptr(LrgScentField)  scent = g_object_ref (lrg_life_get_scent (life));
+	LrgScentTrace             trace;
+	guint                     i;
+
+	g_assert_false (lrg_life_remember (life, id, "robbery", 0, beyond, 1.0));
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*loudness*");
+	lrg_life_make_noise (life, "bang", 0, here, 1e16);
+	g_test_assert_expected_messages ();
+	for (i = 0; i < 20; i++)
+	{
+		g_autoptr(GBytes)         state = NULL;
+		g_autoptr(LrgStateBuffer) buffer = NULL;
+		g_autoptr(GError)         error = NULL;
+		const gdouble             bang[3] = { 1e7 - 5.0, 0.0, 5.0 - 1e7 };
+
+		lrg_life_make_noise (life, "shot", 0, bang, 150.0);
+		go_on (life, 2.0);
+		state = save (life);
+		buffer = lrg_state_buffer_new_from_bytes (state);
+		g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (life), buffer, &error));
+		g_assert_no_error (error);
+	}
+	/* a script may hold the scent longer than the life is there */
+	g_clear_object (&life);
+	(void) lrg_scent_field_smell (scent, 1, 0, here, 0.0, &trace);
+	lrg_scent_field_step (scent, 0.0, 1.0, 1.0);
+}
+
+/* A night slept through beside a wolf: at dawn it runs from nobody. */
+static void
+test_slept (void)
+{
+	g_autoptr(LrgLife) life = make_life (20.0);
+	const guint        deer = add (life, "deer", 0.0, 0.0);
+	LrgLifePercept     seen[8];
+
+	(void) add (life, "wolf", 12.0, 0.0);
+	go_on (life, 1.0);
+	g_assert_cmpuint (lrg_life_get_percepts (life, deer, seen, 8), >, 0);
+	lrg_world_clock_skip (lrg_outdoors_get_clock (lrg_life_get_outdoors (life)), 10.0 * 3600.0);
+	g_assert_cmpuint (lrg_life_get_percepts (life, deer, seen, 8), ==, 0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -914,5 +1066,9 @@ main (int   argc,
 	g_test_add_func ("/life/told", test_told);
 	g_test_add_func ("/life/explained", test_explained);
 	g_test_add_func ("/life/explained-hunt", test_explained_hunt);
+	g_test_add_func ("/life/news", test_news);
+	g_test_add_func ("/life/routine-taken", test_routine_taken);
+	g_test_add_func ("/life/border", test_border);
+	g_test_add_func ("/life/slept", test_slept);
 	return g_test_run ();
 }

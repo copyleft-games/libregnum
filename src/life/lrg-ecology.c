@@ -361,6 +361,18 @@ count_near (LrgEcology *self)
 }
 
 /* One of the counted becomes a creature there: those with a name first. */
+/* It is as hungry as the counted ones are. */
+static void
+starve (LrgEcology *self,
+        const Pop  *pop,
+        guint32     id)
+{
+	Creature *c = _lrg_life_find_creature (self->life, id);
+
+	if (c != NULL)
+		c->unfed = MAX (c->unfed, pop->hunger);
+}
+
 static gboolean
 appear (LrgEcology    *self,
         Pop           *pop,
@@ -382,6 +394,7 @@ appear (LrgEcology    *self,
 		if (id == 0)
 			return FALSE;
 	}
+	starve (self, pop, id);
 	g_array_append_val (pop->near, id);
 	tell_of (self, id, TRUE);
 	return TRUE;
@@ -463,6 +476,9 @@ follow_near (LrgEcology *self,
 				}
 				g_array_remove_index (pop->near, i);
 				pop->n--;
+				/* who was taken leaves no body behind */
+				if (c == NULL)
+					tell_of (self, id, FALSE);
 				tell (self, region, s, -1, c != NULL ? "killed" : "taken");
 				continue;
 			}
@@ -758,26 +774,54 @@ lose (LrgEcology *self,
       guint       s,
       Loss        why)
 {
-	Pop *pop = &REGION (self, region)->pops[s];
+	Pop  *pop = &REGION (self, region)->pops[s];
+	guint i;
 
 	if (pop->near->len + pop->away->len < pop->n)
-		pop->n--;
-	else if (pop->near->len > 0)
 	{
-		/* it dies where it is, and follow_near() counts it */
-		Creature *c = _lrg_life_find_creature (self->life, ID (pop->near, 0));
-
-		if (c != NULL && c->alive)
-			_lrg_life_lose_health (self->life, c, 2.0, lrg_life_find_kind (self->life, losses[why]), 0, NULL);
+		pop->n--;
+		tell (self, region, s, -1, losses[why]);
 		return;
 	}
-	else
+	/* it dies where it is, and follow_near() counts it; one that lies there already, or that
+	 * the game has sent off, is not the one */
+	for (i = 0; i < pop->near->len; i++)
 	{
-		lrg_life_remove (self->life, ID (pop->away, 0));
-		g_array_remove_index (pop->away, 0);
-		pop->n--;
+		Creature *c = _lrg_life_find_creature (self->life, ID (pop->near, i));
+
+		if (c == NULL || !c->alive)
+			continue;
+		_lrg_life_lose_health (self->life, c, 2.0, lrg_life_find_kind (self->life, losses[why]), 0, NULL);
+		return;
 	}
+	if (pop->away->len == 0)
+		return;
+	lrg_life_remove (self->life, ID (pop->away, 0));
+	g_array_remove_index (pop->away, 0);
+	pop->n--;
 	tell (self, region, s, -1, losses[why]);
+}
+
+/* What those near have gone without on the average, in hours. */
+static gdouble
+find_hunger (LrgEcology *self,
+             const Pop  *pop,
+             gdouble     most)
+{
+	gdouble sum = 0.0;
+	guint   n = 0;
+	guint   i;
+
+	for (i = 0; i < pop->near->len; i++)
+	{
+		const Creature *c = _lrg_life_find_creature (self->life, ID (pop->near, i));
+
+		if (c == NULL || !c->alive)
+			continue;
+		sum += MIN (c->unfed, most);
+		n++;
+	}
+	return n > 0 ? sum / n : pop->hunger;
 }
 
 static void
@@ -800,9 +844,9 @@ live (LrgEcology *self,
 		return;
 	}
 	pop->lost[LOST_AGE] += pop->n / (numbers[SPECIES_LIVES] * days_in_year);
-	/* creatures are hungry themselves */
+	/* creatures are hungry themselves, and the others of their herd as they are */
 	if (r->near)
-		pop->hunger = 0.0;
+		pop->hunger = find_hunger (self, pop, numbers[SPECIES_STARVES]);
 	else
 	{
 		const gdouble starves = numbers[SPECIES_STARVES];
@@ -889,17 +933,18 @@ move_on (LrgEcology *self,
 	if (!(most > 0.05))
 		return;
 	to = &REGION (self, best)->pops[s];
-	n = MIN (MIN (find_whole (self, region, LEAVES * most * pop->n), pop->n), LRG_ECOLOGY_MOST - to->n);
+	/* one that the game has sent off from here stays one of here */
+	n = MIN (MIN (find_whole (self, region, LEAVES * most * pop->n), pop->n - MIN (pop->near->len, pop->n)), LRG_ECOLOGY_MOST - to->n);
 	if (n == 0)
 		return;
 	/* nobody founds a herd alone */
-	if (to->n == 0 && n == 1 && pop->n >= 4)
+	if (to->n == 0 && n == 1 && pop->n >= 4 + pop->near->len)
 		n = 2;
 	to->hunger = (to->hunger * to->n + pop->hunger * n) / (to->n + n);
 	for (i = 0; i < n; i++)
 	{
 		/* here none is near, so one that is not nameless is away */
-		if (pop->away->len >= pop->n)
+		if (pop->away->len + pop->near->len >= pop->n)
 		{
 			g_array_append_val (to->away, ID (pop->away, 0));
 			g_array_remove_index (pop->away, 0);
@@ -960,6 +1005,17 @@ tell_all (LrgEcology *self)
 	}
 }
 
+static gboolean
+has_near (const Region *r)
+{
+	guint s;
+
+	for (s = 0; s < r->n_pops; s++)
+		if (r->pops[s].near->len > 0)
+			return TRUE;
+	return FALSE;
+}
+
 void
 lrg_ecology_step (LrgEcology *self)
 {
@@ -990,9 +1046,10 @@ lrg_ecology_step (LrgEcology *self)
 	{
 		Region *r = REGION (self, i);
 
-		if (r->near)
+		/* one that the game sent off and called back is followed even so */
+		if (r->near || has_near (r))
 			follow_near (self, i);
-		else if (find_eyes (self, r->at) - r->radius < self->near_by)
+		if (!r->near && find_eyes (self, r->at) - r->radius < self->near_by)
 			r->near = TRUE;
 	}
 	room = count_near (self);
@@ -1497,10 +1554,10 @@ lrg_ecology_load_state (LrgSimStateful  *stateful,
 
 		one.id = lrg_state_buffer_read_uint32 (buffer);
 		one.since = (gint64) lrg_state_buffer_read_uint64 (buffer);
-		sane = one.id != 0;
+		sane = one.id != 0 && one.since >= 0;
 		g_array_append_val (dead, one);
 	}
-	if (!sane || !lrg_state_buffer_check (buffer, NULL))
+	if (!sane || last < 0 || !lrg_state_buffer_check (buffer, NULL))
 	{
 		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "this is no state of an ecology with these regions and species");
 		return FALSE;

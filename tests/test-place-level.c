@@ -465,6 +465,75 @@ test_gone (Fixture       *f,
 	g_assert_null (look_at_tom (f->world).task);
 }
 
+/* An oven that is switched off while somebody bakes: the lamp over it goes out. */
+static void
+test_switched_off (Fixture       *f,
+                   gconstpointer  data)
+{
+	LrgPlaceComponent        *oven = find (f->world, "Oven", LRG_TYPE_PLACE_COMPONENT);
+	LrgElectricPartComponent *lamp = find (f->world, "Switch", LRG_TYPE_ELECTRIC_PART_COMPONENT);
+	guint                     came = 0;
+	guint                     went = 0;
+
+	(void) data;
+	g_signal_connect (oven, "occupied", G_CALLBACK (on_told), &came);
+	g_signal_connect (oven, "vacated", G_CALLBACK (on_told), &went);
+	go_on (f->world, 25.0);
+	g_assert_cmpuint (came, ==, 1);
+	g_assert_true (lrg_electric_part_component_get_closed (lamp));
+	lrg_component_set_enabled (LRG_COMPONENT (oven), FALSE);
+	g_assert_cmpuint (went, ==, 1);
+	g_assert_false (lrg_electric_part_component_get_closed (lamp));
+	go_on (f->world, 0.5);
+	g_assert_cmpuint (went, ==, 1);
+}
+
+/* One that is sent through a locked door knocks once, not in every step. */
+static void
+test_knocks (Fixture       *f,
+             gconstpointer  data)
+{
+	const gdouble behind[3] = { 0.0, 0.0, 11.0 };
+	guint         tom;
+	guint         refused = 0;
+	guint         i;
+
+	(void) data;
+	go_on (f->world, 0.1);
+	tom = lrg_life_find (f->life, "Tom");
+	g_object_set (f->door, "locked", TRUE, NULL);
+	g_signal_connect (f->door, "refused", G_CALLBACK (on_refused), &refused);
+	g_assert_true (lrg_life_send (f->life, tom, behind, 1.4));
+	for (i = 0; i < 1200 && refused == 0; i++)
+		go_on (f->world, (gdouble) STEP);
+	g_assert_cmpuint (refused, ==, 1);
+	go_on (f->world, 5.0);
+	g_assert_cmpfloat (look_at_tom (f->world).position[2], <, 6.0);
+	g_assert_cmpuint (refused, <, 5);
+}
+
+/* A door that is taken down in one place and hung in another opens there. */
+static void
+test_hung_elsewhere (Fixture       *f,
+                     gconstpointer  data)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (f->door));
+	const gfloat  there[3] = { 3.0f, 0.0f, 0.0f };
+	gfloat        is[3];
+	guint         i;
+
+	(void) data;
+	go_on (f->world, 0.1);
+	lrg_entity3d_set_position (entity, there);
+	g_object_set (f->door, "opens-for", "", NULL);
+	g_assert_true (lrg_door_component_open (f->door));
+	go_on (f->world, 0.3);
+	g_assert_cmpfloat (lrg_door_component_get_openness (f->door), >, 0.0);
+	lrg_entity3d_get_position (entity, is);
+	for (i = 0; i < 3; i++)
+		g_assert_cmpfloat_with_epsilon (is[i], there[i], 1e-5f);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -478,6 +547,9 @@ main (int   argc,
 	ADD ("places", test_places);
 	ADD ("saved", test_saved);
 	ADD ("gone", test_gone);
+	ADD ("switched-off", test_switched_off);
+	ADD ("knocks", test_knocks);
+	ADD ("hung-elsewhere", test_hung_elsewhere);
 #undef ADD
 	return g_test_run ();
 }

@@ -2871,6 +2871,12 @@ lrg_ai_priv_logic_machine_forget (LrgLogicMachine *self)
 	g_clear_pointer (&self->last_event, g_free);
 }
 
+gboolean
+lrg_ai_priv_logic_machine_has_events (LrgLogicMachine *self)
+{
+	return !g_queue_is_empty (self->events);
+}
+
 static void
 lrg_logic_machine_stateful_init (LrgSimStatefulInterface *iface)
 {

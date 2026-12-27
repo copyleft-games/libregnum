@@ -119,12 +119,39 @@ _lrg_place_component_enter (LrgPlaceComponent  *self,
 	return id != 0;
 }
 
+/* Switches what is named, on every entity of the list that has something to switch. */
+static void
+turn (LrgPlaceComponent *self,
+      gboolean           on)
+{
+	LrgWorld3D    *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	g_auto(GStrv)  names = g_strsplit (self->turns_on != NULL ? self->turns_on : "", ";", -1);
+	guint          i;
+
+	for (i = 0; world != NULL && names[i] != NULL; i++)
+	{
+		LrgEntity3D  *entity = *g_strstrip (names[i]) != '\0' ? lrg_world3d_find_by_name (world, names[i]) : NULL;
+		LrgComponent *part = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_ELECTRIC_PART_COMPONENT) : NULL;
+
+		if (part != NULL)
+			(void) lrg_electric_part_component_set_closed (LRG_ELECTRIC_PART_COMPONENT (part), on);
+	}
+}
+
 void
 _lrg_place_component_leave (LrgPlaceComponent *self)
 {
+	const gboolean had = self->users > 0;
+
 	if (self->life != NULL && self->id != 0)
 		(void) lrg_life_remove_place (self->life, self->id);
 	_lrg_place_component_join (self, NULL, 0);
+	/* nobody is at a place that is none any more */
+	if (had && lrg_component_get_entity (LRG_COMPONENT (self)) != NULL)
+	{
+		turn (self, FALSE);
+		g_signal_emit (self, signals[SIGNAL_VACATED], 0);
+	}
 }
 
 guint
@@ -162,25 +189,6 @@ _lrg_place_component_report (LrgPlaceComponent *self)
 	now = place.position;
 	if (at[0] != now[0] || at[1] != now[1] || at[2] != now[2])
 		(void) lrg_life_move_place (self->life, self->id, at);
-}
-
-/* Switches what is named, on every entity of the list that has something to switch. */
-static void
-turn (LrgPlaceComponent *self,
-      gboolean           on)
-{
-	LrgWorld3D    *world = lrg_component_get_world3d (LRG_COMPONENT (self));
-	g_auto(GStrv)  names = g_strsplit (self->turns_on != NULL ? self->turns_on : "", ";", -1);
-	guint          i;
-
-	for (i = 0; world != NULL && names[i] != NULL; i++)
-	{
-		LrgEntity3D  *entity = *g_strstrip (names[i]) != '\0' ? lrg_world3d_find_by_name (world, names[i]) : NULL;
-		LrgComponent *part = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_ELECTRIC_PART_COMPONENT) : NULL;
-
-		if (part != NULL)
-			(void) lrg_electric_part_component_set_closed (LRG_ELECTRIC_PART_COMPONENT (part), on);
-	}
 }
 
 void

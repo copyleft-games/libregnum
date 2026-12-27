@@ -336,7 +336,7 @@ _lrg_life_live (LrgLife  *self,
 	/* What going costs over standing: 10.7 M^0.684 v watts (Taylor, Heglund and Maloiy
 	 * 1982).  It goes for the player's seconds, though more of the day has gone by. */
 	_lrg_species_get_warm_body (g_array_index (self->species, Kind, c->species).species, &body);
-	lrg_warm_body_step (&body, &c->warmth, &c->there, speed > 0.01 ? 10.7 * lrg_det_pow (body.mass, 0.684) * speed * MIN (dt / aged, 1.0) : 0.0, aged);
+	lrg_warm_body_step (&body, &c->warmth, &c->there, speed > 0.01 ? 10.7 * lrg_det_pow (body.mass, 0.684) * speed * MIN (dt / aged, 1.0) : 0.0, MIN (aged, 10.0 * 86400.0));
 
 	if (c->unfed >= numbers[SPECIES_STARVES])
 		_lrg_life_lose_health (self, c, 2.0, KIND_HUNGER, 0, NULL);

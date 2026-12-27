@@ -65,7 +65,6 @@ do
 			exit 0
 			;;
 		--license)
-	g_autoptr(LrgRoutine) baker = lrg_routine_new_named ("baker", NULL);
 			sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 			exit 0
 			;;
@@ -125,6 +124,7 @@ main (void)
 
 	g_autoptr(LrgHrtf) head = lrg_hrtf_new_named ("ku100", NULL);
 	g_autoptr(LrgSpecies) deer = lrg_species_new_named ("deer", NULL);
+	g_autoptr(LrgRoutine) baker = lrg_routine_new_named ("baker", NULL);
 
 	g_print ("oak: %s\ntheme: %s\nhead: %s\ndeer: %s\nbaker: %s\n", oak != NULL ? "found" : "none", theme != NULL ? theme : "none", head != NULL ? "found" : "none", deer != NULL ? "found" : "none", baker != NULL ? "found" : "none");
 	return 0;

@@ -618,6 +618,39 @@ test_wrong (Fixture       *f,
 	g_assert_cmpstr (look_at (f->world, 2).species, ==, "wolf");
 }
 
+/* An entity that sleeps takes its creature out of the life, or gives up all of them when it
+ * is that of the life. */
+static void
+test_inactive (Fixture       *f,
+               gconstpointer  data)
+{
+	LrgLifeComponent            *first = lrg_life_component_find (f->world);
+	g_autoptr(LrgLifeComponent)  second = lrg_life_component_new ();
+	LrgEntity3D                 *entity = lrg_entity3d_new ();
+	LrgEntity3D                 *deer = lrg_component_get_entity (LRG_COMPONENT (find_creature (f->world, 0)));
+
+	(void) data;
+	go_on (f->world, 0.1);
+	{
+		const guint had = lrg_life_count (lrg_life_component_get_life (first), NULL);
+
+		lrg_entity3d_set_active (deer, FALSE);
+		go_on (f->world, 0.1);
+		g_assert_cmpuint (lrg_life_count (lrg_life_component_get_life (first), NULL), ==, had - 1);
+		lrg_entity3d_set_active (deer, TRUE);
+		go_on (f->world, 0.1);
+		g_assert_cmpuint (lrg_life_count (lrg_life_component_get_life (first), NULL), ==, had);
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (second));
+		lrg_world3d_add_entity (f->world, entity);
+		g_object_unref (entity);
+		lrg_entity3d_set_active (lrg_component_get_entity (LRG_COMPONENT (first)), FALSE);
+		go_on (f->world, 0.1);
+		g_assert_true (lrg_life_component_find (f->world) == second);
+		g_assert_cmpuint (lrg_life_count (lrg_life_component_get_life (first), NULL), ==, 0);
+		g_assert_cmpuint (lrg_life_count (lrg_life_component_get_life (second), "deer"), ==, 2);
+	}
+}
+
 /* Files are looked for beside the level, wherever the game runs. */
 static void
 test_beside (Fixture       *f,
@@ -875,6 +908,7 @@ main (int   argc,
 	ADD ("herd", test_herd);
 	ADD ("herd-saved", test_herd_saved);
 	ADD ("two", test_two);
+	ADD ("inactive", test_inactive);
 	ADD ("wrong", test_wrong);
 	ADD ("beside", test_beside);
 	ADD ("lamp", test_lamp);

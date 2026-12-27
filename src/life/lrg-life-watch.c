@@ -59,7 +59,7 @@ struct _LrgLifeWatch
 	LrgLife             *life;         /* not owned: it belongs to who has this */
 	LrgDestructionWorld *world;        /* weak */
 	gulong               world_handler;
-	GPtrArray           *heard;        /* GWeakRef: guns, charges, wounds and shocks */
+	GHashTable          *heard;        /* guns, charges, wounds and shocks: address to GWeakRef */
 	GArray              *fires;        /* Fire */
 	GByteArray          *lamps;        /* of each lamp of the level, in its order: 1 when it was on */
 	gdouble              waited;
@@ -252,28 +252,37 @@ listen_to (LrgLifeWatch *self,
 	(void) g_signal_connect (object, signal, handler, self);
 }
 
+static gboolean
+is_gone (gpointer key,
+         gpointer value,
+         gpointer user_data)
+{
+	g_autoptr(GObject) object = g_weak_ref_get (value);
+
+	(void) key;
+	(void) user_data;
+	return object == NULL;
+}
+
 /* Remembers it, to be let go of; says whether it is new. */
 static gboolean
 meet (LrgLifeWatch *self,
       gpointer      object)
 {
-	GWeakRef *ref;
-	guint     i = 0;
+	GWeakRef *ref = g_hash_table_lookup (self->heard, object);
 
-	while (i < self->heard->len)
+	if (ref != NULL)
 	{
-		g_autoptr(GObject) had = g_weak_ref_get (g_ptr_array_index (self->heard, i));
+		g_autoptr(GObject) had = g_weak_ref_get (ref);
 
+		/* another one can lie where one was that is gone */
 		if (had == object)
 			return FALSE;
-		if (had == NULL)
-			g_ptr_array_remove_index (self->heard, i);
-		else
-			i++;
 	}
+	(void) g_hash_table_foreach_remove (self->heard, is_gone, NULL);
 	ref = g_new0 (GWeakRef, 1);
 	g_weak_ref_init (ref, object);
-	g_ptr_array_add (self->heard, ref);
+	(void) g_hash_table_insert (self->heard, object, ref);
 	return TRUE;
 }
 
@@ -642,7 +651,7 @@ _lrg_life_watch_new (LrgLife *life)
 	LrgLifeWatch *self = g_new0 (LrgLifeWatch, 1);
 
 	self->life = life;
-	self->heard = g_ptr_array_new_with_free_func (weak_free);
+	self->heard = g_hash_table_new_full (NULL, NULL, NULL, weak_free);
 	self->fires = g_array_new (FALSE, FALSE, sizeof (Fire));
 	self->lamps = g_byte_array_new ();
 	return self;
@@ -651,20 +660,23 @@ _lrg_life_watch_new (LrgLife *life)
 void
 _lrg_life_watch_let_go (LrgLifeWatch *self)
 {
-	guint i;
+	GHashTableIter iter;
+	gpointer       ref;
+	guint          i;
 
 	if (self->world != NULL)
 		g_clear_signal_handler (&self->world_handler, self->world);
 	self->world_handler = 0;
 	g_clear_weak_pointer (&self->world);
-	for (i = 0; i < self->heard->len; i++)
+	g_hash_table_iter_init (&iter, self->heard);
+	while (g_hash_table_iter_next (&iter, NULL, &ref))
 	{
-		g_autoptr(GObject) object = g_weak_ref_get (g_ptr_array_index (self->heard, i));
+		g_autoptr(GObject) object = g_weak_ref_get (ref);
 
 		if (object != NULL)
 			(void) g_signal_handlers_disconnect_by_data (object, self);
 	}
-	g_ptr_array_set_size (self->heard, 0);
+	g_hash_table_remove_all (self->heard);
 	for (i = 0; i < self->fires->len; i++)
 		(void) lrg_life_remove_thing (self->life, g_array_index (self->fires, Fire, i).id);
 	g_array_set_size (self->fires, 0);
@@ -675,7 +687,7 @@ void
 _lrg_life_watch_free (LrgLifeWatch *self)
 {
 	_lrg_life_watch_let_go (self);
-	g_ptr_array_unref (self->heard);
+	g_hash_table_unref (self->heard);
 	g_array_unref (self->fires);
 	g_byte_array_unref (self->lamps);
 	g_free (self);

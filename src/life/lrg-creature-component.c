@@ -257,7 +257,7 @@ _lrg_creature_component_report (LrgCreatureComponent *self,
 	{
 		const Creature *c = _lrg_life_find_creature (self->life, self->id);
 
-		if (!lrg_life_put (self->life, self->id, feet, velocity, c != NULL ? c->heading : NULL))
+		if (!lrg_life_put (self->life, self->id, feet, velocity, c != NULL ? c->heading : NULL) && !lrg_life_is_away (self->life, self->id))
 			_lrg_creature_component_join (self, NULL, 0);
 		return;
 	}
@@ -269,7 +269,8 @@ _lrg_creature_component_report (LrgCreatureComponent *self,
 	heading[0] = (gdouble) ahead[0] * lrg_det_cos (around) + (gdouble) ahead[2] * lrg_det_sin (around);
 	heading[1] = 0.0;
 	heading[2] = -(gdouble) ahead[0] * lrg_det_sin (around) + (gdouble) ahead[2] * lrg_det_cos (around);
-	if (!lrg_life_put (self->life, self->id, feet, velocity, heading))
+	/* one that was sent away comes back to this body */
+	if (!lrg_life_put (self->life, self->id, feet, velocity, heading) && !lrg_life_is_away (self->life, self->id))
 		_lrg_creature_component_join (self, NULL, 0);
 }
 
@@ -568,8 +569,8 @@ lrg_creature_component_read (LrgCreatureComponent *self,
 }
 
 /* It is no more part of the level, or of another species: it leaves the life. */
-static void
-leave (LrgCreatureComponent *self)
+void
+_lrg_creature_component_leave (LrgCreatureComponent *self)
 {
 	if (self->life != NULL && self->id != 0)
 		(void) lrg_life_remove (self->life, self->id);
@@ -581,14 +582,14 @@ lrg_creature_component_world_exited (LrgComponent *component,
                                      LrgWorld3D   *world)
 {
 	(void) world;
-	leave (LRG_CREATURE_COMPONENT (component));
+	_lrg_creature_component_leave (LRG_CREATURE_COMPONENT (component));
 }
 
 static void
 on_enabled (LrgCreatureComponent *self)
 {
 	if (!lrg_component_get_enabled (LRG_COMPONENT (self)))
-		leave (self);
+		_lrg_creature_component_leave (self);
 }
 
 static void
@@ -644,7 +645,7 @@ lrg_creature_component_set_property (GObject      *object,
 	case PROP_SPECIES_PATH:
 		if (g_set_str (prop_id == PROP_SPECIES ? &self->species : &self->path, g_value_get_string (value)))
 		{
-			leave (self);
+			_lrg_creature_component_leave (self);
 			g_clear_object (&self->is);
 			g_clear_pointer (&self->said, g_free);
 		}
@@ -653,7 +654,7 @@ lrg_creature_component_set_property (GObject      *object,
 		if (self->guided != g_value_get_boolean (value))
 		{
 			/* a guided one of a life is never let go: it comes in again */
-			leave (self);
+			_lrg_creature_component_leave (self);
 			self->guided = g_value_get_boolean (value);
 		}
 		break;
@@ -679,7 +680,7 @@ lrg_creature_component_set_property (GObject      *object,
 static void
 lrg_creature_component_dispose (GObject *object)
 {
-	leave (LRG_CREATURE_COMPONENT (object));
+	_lrg_creature_component_leave (LRG_CREATURE_COMPONENT (object));
 	G_OBJECT_CLASS (lrg_creature_component_parent_class)->dispose (object);
 }
 
