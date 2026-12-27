@@ -481,6 +481,22 @@ test_post_editing (EditorAppFixture *f,
 	efx_click_widget (f, efx_find (f, "post-effect-1-remove"));
 	g_assert_cmpuint (lrg_editor_post_stack_editor_get_n_effects (ed), ==, 4);
 
+	/* off and on again with the box of the row, which used to take its state for the editor */
+	{
+		g_autofree gchar *off = NULL;
+		g_autofree gchar *on = NULL;
+
+		efx_frames (f, 2);
+		efx_click_widget (f, efx_find (f, "post-effect-1-enabled"));
+		efx_frames (f, 2);
+		off = g_strdup (lrg_editor_document_get_scalar (doc, "/effects/1/enabled"));
+		g_assert_cmpstr (off, ==, "false");
+		efx_click_widget (f, efx_find (f, "post-effect-1-enabled"));
+		efx_frames (f, 2);
+		on = g_strdup (lrg_editor_document_get_scalar (doc, "/effects/1/enabled"));
+		g_assert_cmpstr (on, !=, "false");
+	}
+
 	/* save and reload from disk */
 	g_assert_true (lrg_editor_data_editor_save (LRG_EDITOR_DATA_EDITOR (ed), &error));
 	g_assert_no_error (error);

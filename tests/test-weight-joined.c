@@ -747,7 +747,7 @@ test_person (void)
 	nodes = g_strdup_printf ("  - name: Person\n"
 	                         "    transform: {location: [0, 5, 0]}\n"
 	                         "    components:\n"
-	                         "      - {type: ragdoll3d, props: {skeleton-path: \"%s\", body-mass: 80, female: 0}}\n", path);
+	                         "      - {type: ragdoll3d, props: {skeleton-path: '%s', body-mass: 80, female: 0}}\n", path);
 	for (on = 0; on < 2; on++)
 	{
 		LrgRagdoll *ragdoll;

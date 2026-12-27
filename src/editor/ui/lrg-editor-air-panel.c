@@ -2084,7 +2084,6 @@ on_quality (LrgComboBox *box,
 
 static void
 on_budget (LrgSpinBox *box,
-           gdouble     number,
            gpointer    user_data)
 {
 	LrgEditorAirPanel *self = LRG_EDITOR_AIR_PANEL (user_data);
@@ -2136,7 +2135,6 @@ on_slice_box (LrgComboBox *box,
 
 static void
 on_slice_at (LrgSpinBox *box,
-             gdouble     number,
              gpointer    user_data)
 {
 	LrgEditorAirPanel *self = LRG_EDITOR_AIR_PANEL (user_data);
