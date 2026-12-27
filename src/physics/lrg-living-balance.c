@@ -62,7 +62,7 @@
 #define RAISES (2.225f)       /* how early in a swing they are that high: in a third of it, */
 #define SETS (2.103f)         /* and how late they come down */
 #define DORSI       (0.488f)      /* rad an ankle bends up from a right angle */
-#define LAND_BEND   (0.018f)    /* m the legs give in a landing, or as deep as they have to: fitted, the forces of people in the score */
+#define LAND_BEND   (0.25f)     /* m the legs give in a landing from 0.3 m, by the energy more from higher: fitted, the forces of people in the score */
 #define LAND_HOLD   (0.484f)    /* of the holding of a leg, while it brakes a landing: fitted with it */
 #define LAND_STEP   (0.35f)     /* m of need from which on a step is worth more than both legs braking: fitted with them */
 #define HIPS_TURN   (0.5207f)     /* rad that it is asked for; 20 degrees come of it, as in the recordings */
@@ -1293,7 +1293,7 @@ balance (LrgLivingBody *self,
 		/* evenly over the bend that is meant, or whatever of the way is left; what the
 		 * muscles cannot do makes it deeper */
 		const gfloat now = _living_height (self);
-		const gfloat end = MAX (self->landed_high - (self->size * LAND_BEND), 0.56f * self->high);
+		const gfloat end = MAX (self->landed_high, 0.56f * self->high);
 
 		up = self->mass * (self->gravity + along * along / (2.0f * MAX (now - end, now > 0.62f * self->high ? 0.06f : 0.03f)));
 	}
@@ -1458,7 +1458,8 @@ _living_decide (LrgLivingBody *self,
 		{
 			/* legs bend to take it */
 			self->crouch = 0.9f;
-			self->landed_high = high;
+			/* the deeper the higher he comes from: by the energy there is to stop */
+			self->landed_high = high - self->size * LAND_BEND * CLAMP (v3_dot (self->last_fall, self->up) * v3_dot (self->last_fall, self->up) / 5.9f, 0.3f, 3.0f);
 			g_signal_emit_by_name (self, "landed", v3_dot (self->last_fall, self->up));
 			_living_set_state (self, LRG_LIVING_STANDS);
 		}

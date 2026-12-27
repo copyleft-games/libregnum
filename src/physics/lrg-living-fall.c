@@ -34,7 +34,7 @@
  * bounce and that do not, with the published forces of landings from 0.3 and 0.6 m in the
  * score: fitted to all of that, not measured of anybody. */
 #define TOES_FIRST  (0.92f)     /* rad the toes point down in the air; the ankle ends it before */
-#define REACH_DOWN  (1.015f)    /* of the leg, hip to ankle: straight */
+#define REACH_DOWN  (0.92f)     /* of the leg, hip to ankle: bent, for a straight one is a pole when it meets the ground */
 #define REACH_AHEAD (-0.036f)   /* m the feet are ahead of the weight then */
 
 /* an arm points along @way, its elbow bent by @elbow rad, the forearm going to @toward

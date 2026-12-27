@@ -214,7 +214,7 @@ struct _LrgLivingBody
 	gboolean swing_aimed;              /* its joints have been told where to go */
 	gfloat   swing_aim[3][4];          /* where, the step before */
 	gint     shift;                    /* the leg the weight goes to before the other is lifted, -1 */
-	gfloat   landed_high;              /* m the centre of mass was over the soles when they touched */
+	gfloat   landed_high;              /* m over the soles where the landing is to have ended */
 	guint    legs_pass;                /* bits: which limbs of one leg go through which of the other */
 	gboolean crossing;                 /* the foot that swings is not past the other one yet */
 	gfloat   passing;                  /* s since they began to */
