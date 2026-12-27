@@ -1119,7 +1119,8 @@ editor_life_look (LrgEditor    *editor,
 	if (!lrg_level_instantiate_3d_with_base_dir (level, world, NULL, dir, error))
 		return NULL;
 	lrg_world3d_ensure_physics (world);
-	for (steps = (guint) MAX (ceil (seconds * 60.0), 2.0); steps > 0; steps--)
+	/* the first one is over before the level has its bodies, and nobody thinks in it */
+	for (steps = (guint) MAX (ceil (seconds * 60.0), 3.0); steps > 0; steps--)
 		lrg_world3d_step (world, 1.0f / 60.0f);
 	look = editor_life_read (world);
 	look->seconds = seconds;

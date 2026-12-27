@@ -354,6 +354,8 @@ relay_look (const gdouble *from,
 	return self->look != NULL ? self->look (from, way, far, self->look_data) : far;
 }
 
+static void on_jumped (LrgWorldClock *clock, gdouble seconds, gpointer user_data);
+
 LrgLife *
 lrg_life_new (LrgOutdoors *outdoors)
 {
@@ -370,6 +372,7 @@ lrg_life_new (LrgOutdoors *outdoors)
 
 		self->outdoors = lrg_outdoors_new (clock);
 	}
+	g_signal_connect_object (lrg_outdoors_get_clock (self->outdoors), "jumped", G_CALLBACK (on_jumped), self, G_CONNECT_DEFAULT);
 	return self;
 }
 
@@ -1536,6 +1539,38 @@ step_places (LrgLife *self,
 			drop_place (self, i);
 		else
 			i++;
+	}
+}
+
+/* The clock was put ahead: a night slept through.  Things grow and memories fade by all of
+ * it.  Creatures have looked after themselves meanwhile, as those that were away do; one that
+ * was hungry before still is. */
+static void
+on_jumped (LrgWorldClock *clock,
+           gdouble        seconds,
+           gpointer       user_data)
+{
+	LrgLife      *self = user_data;
+	const gdouble hours = seconds / 3600.0;
+	guint         i;
+
+	(void) clock;
+	if (!(seconds > 0.0))
+		return;
+	step_places (self, seconds);
+	self->scent_aged += seconds;
+	for (i = 0; i < self->creatures->len; i++)
+	{
+		Creature      *c = LIFE_CREATURE (self, i);
+		const gdouble *numbers = LIFE_NUMBERS (self, c);
+
+		if (!c->alive)
+			continue;
+		_lrg_life_fade (self, c, hours);
+		c->unfed = MAX (c->unfed, MIN (c->unfed + hours, 0.5 * numbers[SPECIES_HUNGRY]));
+		c->undrunk = MAX (c->undrunk, MIN (c->undrunk + hours, 0.5 * numbers[SPECIES_THIRSTY]));
+		if (hours >= numbers[SPECIES_SLEEPS])
+			c->sleepless = MIN (c->sleepless, 0.3 * numbers[SPECIES_SLEEPS]);
 	}
 }
 

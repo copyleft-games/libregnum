@@ -1,0 +1,245 @@
+#+title: Life recipes
+#+description: Pieces with animals and people that are ready to be put into a level: a trough, a fence that a cow learns to keep away from, a watchdog, a watchman, a lamp that is on while somebody works, a door for one, taming, driving a herd
+#+authors: Zach Podbielniak
+#+categories: libregnum guides life
+#+created: 2026-12-27T22:00:00-05:00
+#+updated: 2026-12-27T22:00:00-05:00
+#+version: 0.43
+
+* Life recipes
+:PROPERTIES:
+:CUSTOM_ID: life-recipes
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > Life recipes
+#+end_quote
+
+Each recipe is a list of nodes that works as it stands: paste it into a level and move things to where they belong. A level needs one =life3d= only, so drop that line when there is one. In a level with a navmesh give everybody a =nav-agent= too. What is said about a recipe is held by =tests/test-life-recipes.c=, which reads them from this page. From nothing to a valley is in [[file:living-world.org][A living world]], and a whole person in [[file:npc-day.org][A baker's day]].
+
+** Animals
+*** A trough that somebody fills
+:PROPERTIES:
+:CUSTOM_ID: recipe-trough
+:END:
+Hay for two at a time. A place with an =amount= is eaten empty, and =grows= is what comes back in a day: a farmer, a script or the weather. At 0 it is refilled with =amount= from code.
+
+#+begin_src yaml :load level
+- {name: Life, components: [{type: life3d, props: {hour: 12, day-length: 1200}}]}
+- {name: Berta, components: [{type: creature3d, props: {species: cow}}]}
+- name: Trough
+  transform: {location: [12, 0, 0]}
+  components: [{type: place3d, props: {kind: hay, radius: 2, seats: 2, amount: 60, most: 60, grows: 40}}]
+#+end_src
+
+*** A fence that a cow learns to keep away from
+:PROPERTIES:
+:CUSTOM_ID: recipe-pasture
+:END:
+The nearer grass is behind the wire. She walks up to it, gets a jolt, and eats on her own side from then on. The =radius= of the =shock3d= is half her length: it is the nose that touches first. The wire itself is the [[file:power-recipes.org::#recipe-fence][electric fence]] of the power recipes.
+
+#+begin_src yaml :load level
+- {name: Life, components: [{type: life3d, props: {hour: 12, day-length: 86400}}]}
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Tick, components: [{type: control3d, props: {kind: blink, seconds: 0.1, seconds-off: 1.2}}]}
+- name: Energizer
+  transform: {location: [10, 1, -40]}
+  components: [{type: power-source3d, props: {volts: 5000, ohms: 500000, earthed: true, control: Tick}}]
+- {name: Post, transform: {location: [10, 1, 40]}, components: [{type: socket3d}]}
+- name: Fence
+  components:
+    - {type: wire3d, props: {from: Energizer, to: Post, cores: 1, area: 2.5, insulation: "", slack: 0}}
+    - {type: mesh-renderer}
+- {name: Clover, transform: {location: [30, 0, 0]}, components: [{type: place3d, props: {kind: grass, radius: 3, seats: 0}}]}
+- {name: Meadow, transform: {location: [-60, 0, 0]}, components: [{type: place3d, props: {kind: grass, radius: 3, seats: 0}}]}
+- name: Berta
+  components:
+    - {type: creature3d, props: {species: cow}}
+    - {type: shock3d, props: {height: 1.5, radius: 1.2, shoes: 0}}
+#+end_src
+
+*** A watchdog
+:PROPERTIES:
+:CUSTOM_ID: recipe-watchdog
+:END:
+A dog barks when it is afraid of something, and that wakes those who hear it. The =audio-source3d= beside its =creature3d= plays then, and =called= tells a game. Here it is the wolf that it hears or sees; whatever else it is to bark at goes into the =fears= of its species.
+
+#+begin_src yaml :load level
+- {name: Life, components: [{type: life3d, props: {hour: 21, day-length: 86400}}]}
+- {name: Rex, components: [{type: creature3d, props: {species: dog}}]}
+- {name: Akela, transform: {location: [0, 0, -40]}, components: [{type: creature3d, props: {species: wolf}}]}
+#+end_src
+
+** People
+*** Light where somebody works
+:PROPERTIES:
+:CUSTOM_ID: recipe-light
+:END:
+=turns-on= of a place closes a switch while somebody is busy there. The last one out switches it off.
+
+#+begin_src yaml :load level
+- {name: Life, components: [{type: life3d, props: {hour: 7, day-length: 86400}}]}
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Grid, components: [{type: power-source3d, props: {volts: 230}}]}
+- {name: Switch, components: [{type: switch3d, props: {from: Grid, closed: false}}]}
+- name: Lamp
+  transform: {location: [10, 2.4, 0]}
+  components:
+    - {type: appliance3d, props: {kind: lamp, watts: 60, from: Switch}}
+    - {type: light, props: {intensity: 2}}
+    - {type: lamp3d}
+- {name: Bench, transform: {location: [10, 0, 0]}, components: [{type: place3d, props: {kind: work, turns-on: Switch}}]}
+- {name: Ada, components: [{type: creature3d, props: {species: person, routine: worker}}]}
+#+end_src
+
+*** A room for one
+:PROPERTIES:
+:CUSTOM_ID: recipe-own-room
+:END:
+Two people, two beds, one of them behind a door that opens for Ada only. =owner= sends each to the right bed, =opens-for= keeps the others out of the room.
+
+#+begin_src yaml :load level
+- {name: Life, components: [{type: life3d, props: {hour: 23, day-length: 86400}}]}
+- {name: Ada, components: [{type: creature3d, props: {species: person, routine: worker}}]}
+- {name: Sam, transform: {location: [2, 0, 0]}, components: [{type: creature3d, props: {species: person, routine: worker}}]}
+- name: Door
+  transform: {location: [-0.45, 0, 5]}
+  components:
+    - {type: door3d, props: {opens-for: Ada}}
+    - {type: rigid-body3d, props: {body-kind: kinematic}}
+    - {type: collider3d, props: {kind: box, half-extent-x: 0.45, half-extent-y: 1, half-extent-z: 0.03, offset-x: 0.45, offset-y: 1}}
+- {name: Bed Within, transform: {location: [0, 0, 9]}, components: [{type: place3d, props: {kind: bed, owner: Ada}}]}
+- {name: Bed Without, transform: {location: [12, 0, 0]}, components: [{type: place3d, props: {kind: bed, owner: Sam}}]}
+#+end_src
+
+*** A watchman who sees that the lamp is out
+:PROPERTIES:
+:CUSTOM_ID: recipe-watchman
+:END:
+He stands at the gate from eight in the evening. When the lamp in the yard goes out, for whatever reason, he has a =lamp-out= among what he noticed, and the game or his [[file:../modules/life/trees.org][tree]] decides what he does about it.
+
+#+begin_src yaml :load level
+- {name: Life, components: [{type: life3d, props: {date: "2026-01-10", hour: 22, day-length: 86400}}]}
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Grid, components: [{type: power-source3d, props: {volts: 230}}]}
+- {name: Fuse, components: [{type: breaker3d, props: {from: Grid, amps: 10}}]}
+- name: Yard Lamp
+  transform: {location: [0, 4, -15]}
+  components:
+    - {type: appliance3d, props: {kind: lamp, watts: 100, from: Fuse}}
+    - {type: light, props: {intensity: 2, range: 12}}
+    - {type: lamp3d}
+- {name: Gate, transform: {location: [0, 0, 2]}, components: [{type: place3d, props: {kind: gate}}]}
+- {name: Bruno, transform: {location: [0, 0, 4]}, components: [{type: creature3d, props: {species: person, routine: night-guard}}]}
+#+end_src
+
+#+begin_src c
+static gboolean
+sees_that_it_is_dark (LrgLife     *life,
+                      const gchar *name)
+{
+	LrgLifePercept what[16];
+	const guint    n = lrg_life_get_percepts (life, lrg_life_find (life, name), what, G_N_ELEMENTS (what));
+	guint          i;
+
+	for (i = 0; i < n; i++)
+		if (g_str_equal (what[i].kind, "lamp-out"))
+			return TRUE;
+	return FALSE;
+}
+#+end_src
+
+*** A shop that is open while somebody serves
+:PROPERTIES:
+:CUSTOM_ID: recipe-shop
+:END:
+=occupied= and =vacated= of the stall are the opening hours, whatever they are today: the baker may be late, or ill.
+
+#+begin_src yaml :load level
+- {name: Life, components: [{type: life3d, props: {hour: 9, day-length: 86400}}]}
+- {name: Tom, components: [{type: creature3d, props: {species: person, routine: baker}}]}
+- {name: Stall, transform: {location: [8, 0, 0]}, components: [{type: place3d, props: {kind: stall}}]}
+#+end_src
+
+#+begin_src c
+static void
+on_open (LrgPlaceComponent *stall,
+         gpointer           user_data)
+{
+	(void) stall;
+	lrg_entity3d_set_active (user_data, TRUE);       /* the sign over the door */
+}
+
+static void
+watch_the_stall (LrgWorld3D *world)
+{
+	LrgEntity3D  *stall = lrg_world3d_find_by_name (world, "Stall");
+	LrgComponent *place = lrg_entity3d_get_component (stall, LRG_TYPE_PLACE_COMPONENT);
+
+	g_signal_connect (place, "occupied", G_CALLBACK (on_open), lrg_world3d_find_by_name (world, "Sign"));
+}
+#+end_src
+
+** From code
+*** A deer that eats from the hand
+:PROPERTIES:
+:CUSTOM_ID: recipe-tame
+:END:
+Each time it is fed it thinks better of who did it. Somebody it likes as much as it can, it does not run from, though it still runs from all others of that kind. It forgets by and by: see [[file:../modules/life/memory.org][Memory]].
+
+#+begin_src c
+/* @player is the number that lrg_life_set_thing() or lrg_life_find() gave. */
+static void
+feed (LrgLife *life,
+      guint    deer,
+      guint    player)
+{
+	(void) lrg_life_set_need (life, deer, LRG_LIFE_NEED_FOOD, 0.0);
+	(void) lrg_life_change_opinion (life, deer, player, 0.35);
+}
+#+end_src
+
+*** Driving a herd home
+:PROPERTIES:
+:CUSTOM_ID: recipe-drive
+:END:
+Send the one that leads and the others go along. =NULL= lets it do what it wants again.
+
+#+begin_src c
+static void
+drive_home (LrgLife       *life,
+            guint          any_of_them,
+            const gdouble *stable)
+{
+	LrgLifeReading now;
+
+	/* who follows nobody has its own number there */
+	if (lrg_life_read (life, any_of_them, &now))
+		(void) lrg_life_send (life, now.herd, stable, 0.0);
+}
+#+end_src
+
+*** Sleeping until the morning
+:PROPERTIES:
+:CUSTOM_ID: recipe-wait
+:END:
+The clock is put forward and everybody does what is due then. Troughs have filled and everybody has eaten something meanwhile, but nobody has walked: they set out from where they stood.
+
+#+begin_src c
+static void
+sleep_until (LrgLifeComponent *whole,
+             gdouble           hour)
+{
+	LrgWorldClock *clock = lrg_life_component_get_clock (whole);
+	gdouble        hours = hour - lrg_world_clock_get_hours (clock);
+
+	lrg_world_clock_skip (clock, (hours > 0.0 ? hours : hours + 24.0) * 3600.0);
+}
+#+end_src
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: life-recipes-see
+:END:
+- [[file:../modules/life/index.org][Life]]: reference
+- [[file:power-recipes.org][Power recipes]]: what lamps and fences hang on
+- [[file:../examples/village-day.org][A day in a village]], [[file:../examples/wild-valley.org][A herd, two wolves and the wind]]

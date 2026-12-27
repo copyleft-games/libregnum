@@ -22,7 +22,7 @@ begin_on_a_winter_evening (LrgWorldClock *clock)
 }
 #+end_src
 
-It counts whole microseconds, so nothing is lost over years. Leap years are as ours; =lrg_world_clock_set_calendar()= gives a world its own months. =lrg_world_clock_skip()= is for a night slept through.
+It counts whole microseconds, so nothing is lost over years. Leap years are as ours; =lrg_world_clock_set_calendar()= gives a world its own months. =lrg_world_clock_skip()= is for a night slept through: whatever grows has grown, memories have faded, and creatures have looked after themselves: they are at most halfway to being hungry or thirsty again, unless they were worse off before.
 
 ** What it is like at a place
 :PROPERTIES:
