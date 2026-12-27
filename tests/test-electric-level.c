@@ -423,6 +423,26 @@ test_set (Fixture       *f,
 	g_test_assert_expected_messages ();
 }
 
+/* The file of a box is looked for beside the level, wherever the game runs. */
+static void
+test_beside (Fixture       *f,
+             gconstpointer  data)
+{
+	g_autofree gchar     *text = g_strdup_printf (level_text, "box.rcircuit", "box.rcircuit");
+	g_autofree gchar     *path = g_build_filename (f->dir, "level.rlevel", NULL);
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgLevel)   level = NULL;
+
+	(void) data;
+	g_assert_true (g_file_set_contents (path, text, -1, &error));
+	level = lrg_level_load_world3d (path, world, &error);
+	g_assert_no_error (error);
+	play (world, 5);
+	g_assert_cmpfloat (look (world, "Socket").volts, >, 200.0);
+	(void) g_unlink (path);
+}
+
 /* A cable is drawn from its first end by way of its bends to the last. */
 static void
 test_drawn (Fixture       *f,
@@ -663,6 +683,7 @@ main (int   argc,
 	g_test_add ("/electric-level/opened/removes-all", Fixture, GUINT_TO_POINTER (2), set_up, test_opened, tear_down);
 	g_test_add ("/electric-level/opened/fuse", Fixture, GUINT_TO_POINTER (3), set_up, test_opened, tear_down);
 	g_test_add ("/electric-level/set", Fixture, NULL, set_up, test_set, tear_down);
+	g_test_add ("/electric-level/beside", Fixture, NULL, set_up, test_beside, tear_down);
 	g_test_add ("/electric-level/drawn", Fixture, NULL, set_up, test_drawn, tear_down);
 	g_test_add ("/electric-level/saveable", Fixture, NULL, set_up, test_saveable, tear_down);
 	g_test_add ("/electric-level/saveable/unfit", Fixture, NULL, set_up, test_saveable_unfit, tear_down);

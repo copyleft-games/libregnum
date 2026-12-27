@@ -49,6 +49,7 @@
 #include "../postprocess/lrg-post-stack.h"
 #include "../air/lrg-air-sound-component.h"
 #include "../air/lrg-air-component.h"
+#include "../electric/lrg-electric-part.h"
 #include "../pathfinding/lrg-nav-bake.h"
 #include "../pathfinding/lrg-nav-poly-mesh.h"
 #include "../audio/lrg-audio-manager.h"
@@ -452,6 +453,7 @@ resolve_component_files (Instantiate3D *ctx,
 	                              LRG_IS_RAGDOLL_COMPONENT (comp) ? "asset-path" :
 	                              LRG_IS_CHANGE_COMPONENT (comp) ? "rule-path" :
 	                              LRG_IS_FASTENING_COMPONENT (comp) ? "file-path" :
+	                              LRG_IS_CIRCUIT_COMPONENT (comp) ? "circuit-path" :
 	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "profile-path" : NULL;
 	g_autofree gchar *ref = NULL;
 	g_autofree gchar *path = NULL;
