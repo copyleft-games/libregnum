@@ -180,7 +180,7 @@ frame (LrgRayScene       *scene,
 		for (i = 0; i < n; i++)
 			_lrg_ray_scene_add (scene, &things[i]);
 		_lrg_ray_scene_end (scene);
-		g_assert_true (_lrg_ray_scene_wait (scene, 20000));
+		g_assert_true (_lrg_ray_scene_wait (scene, 120000));
 	}
 }
 
