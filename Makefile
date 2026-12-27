@@ -1966,6 +1966,7 @@ SOURCES := \
 	src/life/lrg-life.c \
 	src/life/lrg-life-senses.c \
 	src/life/lrg-life-mind.c \
+	src/life/lrg-life-memory.c \
 	src/life/lrg-creature-component.c \
 	src/life/lrg-place-component.c \
 	src/life/lrg-door-component.c \

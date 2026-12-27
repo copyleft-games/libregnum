@@ -240,6 +240,7 @@ TEST_SOURCES := \
 	test-herd.c \
 	test-routine.c \
 	test-place-level.c \
+	test-memory.c \
 	test-drive-train.c \
 	test-machine-level.c \
 	test-circuit-random.c \

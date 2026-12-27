@@ -20,6 +20,9 @@ G_BEGIN_DECLS
 #define LIFE_PERCEPTS 16u
 #define LIFE_DREADS   8u
 #define LIFE_SHUT     4u
+#define LIFE_MEMORIES 16u
+#define LIFE_TIES     8u
+#define LIFE_ALARMED  0.4  /* so much fear and it runs */
 
 /* Kinds that every life knows, in this order. */
 enum
@@ -53,6 +56,25 @@ typedef struct
 	guint32 kind;
 	gdouble fear;
 } Dread;
+
+/* What was somewhere. */
+typedef struct
+{
+	guint32  kind;
+	guint32  who;
+	guint32  place;
+	gboolean told;         /* by somebody else, not seen */
+	gdouble  at[3];
+	gdouble  strength;     /* 0 to 1 */
+	gdouble  age;          /* h */
+} LifeMemory;
+
+/* What it thinks of somebody. */
+typedef struct
+{
+	guint32 who;
+	gdouble opinion;       /* -1 to 1 */
+} LifeTie;
 
 typedef struct
 {
@@ -104,6 +126,10 @@ typedef struct
 	LifePercept   percepts[LIFE_PERCEPTS];
 	guint32       n_dreads;
 	Dread         dreads[LIFE_DREADS];
+	guint32       n_memories;
+	LifeMemory    memories[LIFE_MEMORIES];
+	guint32       n_ties;
+	LifeTie       ties[LIFE_TIES];
 } Creature;
 
 typedef struct
@@ -146,7 +172,8 @@ typedef enum
 	NEWS_ACTION,
 	NEWS_DIED,
 	NEWS_BIT,
-	NEWS_CALLED
+	NEWS_CALLED,
+	NEWS_TOLD
 } NewsKind;
 
 /* What is to be told at the end of the step. */
@@ -238,11 +265,12 @@ void _lrg_life_hold (LrgLife  *self,
                      guint     id,
                      gdouble   seconds,
                      gboolean  locked);
-/* how much this one fears a kind, 0 to 1 */
+/* how much this one fears one of a kind, 0 to 1; @who may be 0 */
 G_GNUC_INTERNAL
 gdouble _lrg_life_get_dread (LrgLife        *self,
                              const Creature *c,
-                             guint           kind);
+                             guint           kind,
+                             guint           who);
 /* 0 to below 1, the same for the same four */
 G_GNUC_INTERNAL
 gdouble _lrg_life_chance (LrgLife *self,
@@ -299,6 +327,48 @@ void _lrg_life_take_fright (LrgLife        *self,
 /* fear of all it has noticed, 0 to 1 */
 G_GNUC_INTERNAL
 gdouble _lrg_life_get_fear (Creature *c);
+
+/* lrg-life-memory.c */
+G_GNUC_INTERNAL
+void _lrg_life_recall (LrgLife  *self,
+                       Creature *c,
+                       gdouble   hours);
+G_GNUC_INTERNAL
+void _lrg_life_remember (LrgLife       *self,
+                         Creature      *c,
+                         guint          kind,
+                         guint          who,
+                         guint          place,
+                         const gdouble *at,
+                         gdouble        strength);
+G_GNUC_INTERNAL
+gboolean _lrg_life_knows_place (const Creature *c,
+                                guint           place);
+/* how uneasy it is about going there, for what it remembers, 0 to 1 */
+G_GNUC_INTERNAL
+gdouble _lrg_life_get_misgiving (LrgLife        *self,
+                                 const Creature *c,
+                                 const gdouble  *at);
+G_GNUC_INTERNAL
+gdouble _lrg_life_get_opinion (const Creature *c,
+                               guint           who);
+G_GNUC_INTERNAL
+void _lrg_life_change_opinion (LrgLife  *self,
+                               Creature *c,
+                               guint     who,
+                               gdouble   by);
+/* @fear of its kind made that of @who */
+G_GNUC_INTERNAL
+gdouble _lrg_life_mix_fear (LrgLife        *self,
+                            const Creature *c,
+                            guint           who,
+                            gdouble         fear);
+G_GNUC_INTERNAL
+void _lrg_life_forget_who (Creature *c,
+                           guint     who);
+G_GNUC_INTERNAL
+void _lrg_life_forget_place (Creature *c,
+                             guint     place);
 
 /* lrg-life-mind.c */
 G_GNUC_INTERNAL

@@ -412,11 +412,15 @@ find_place (LrgLife  *self,
 		far = MAX (find_flat (place->at, c->at) - place->radius, 0.0);
 		if (place->carcass && far > FOLLOWS)
 			continue;
+		if (!place->carcass && place->owner == 0 && LIFE_NUMBERS (self, c)[SPECIES_KNOWS] < 0.5 && !_lrg_life_knows_place (c, place->id))
+			continue;
 		if (place->id == c->place)
 			far *= 0.5;
 		/* rather its own than one that is for all */
 		if (place->owner != 0)
 			far *= 0.1;
+		/* nor where something was */
+		far += 300.0 * _lrg_life_get_misgiving (self, c, place->at);
 		for (k = 0; k < c->n_percepts; k++)
 			if (c->percepts[k].fear > CALM && find_flat (place->at, c->percepts[k].at) < 60.0)
 				far += 1000.0 * c->percepts[k].fear;
@@ -566,6 +570,41 @@ offer_hunt (LrgLife       *self,
 	now.need = LRG_LIFE_NEED_FOOD;
 	/* rather what it need not run after */
 	now.score = c->needs[LRG_LIFE_NEED_FOOD] - 0.02;
+	offer (c, best, &now);
+}
+
+/* One that can bite goes for whoever it has a grudge against, as long as it is not afraid. */
+static void
+offer_revenge (LrgLife  *self,
+               Creature *c,
+               Choice   *best)
+{
+	const gdouble *numbers = LIFE_NUMBERS (self, c);
+	Choice         now;
+	gdouble        nearest = 60.0;
+	guint          i;
+
+	if (!(numbers[SPECIES_BITE] > 0.0) || c->health < 0.5 || c->winded)
+		return;
+	memset (&now, 0, sizeof now);
+	for (i = 0; i < c->n_percepts; i++)
+	{
+		const LifePercept *p = &c->percepts[i];
+		const Creature    *who = _lrg_life_find_creature (self, p->who);
+		const gdouble      far = find_flat (p->at, c->at);
+
+		if (who == NULL || !who->alive || !(far < nearest) || p->fear > ALARMED || !(_lrg_life_get_opinion (c, p->who) < -0.5))
+			continue;
+		nearest = far;
+		now.target = p->who;
+		memcpy (now.goal, p->at, sizeof now.goal);
+	}
+	if (now.target == 0)
+		return;
+	now.action = LRG_LIFE_ACTION_HUNT;
+	now.need = LRG_LIFE_NEED_SAFETY;
+	now.score = 0.8;
+	now.pace = MIN (numbers[SPECIES_RUN], sqrt (2.0 * BRAKES * nearest) + 1.0);
 	offer (c, best, &now);
 }
 
@@ -732,6 +771,12 @@ choose_idle (LrgLife       *self,
 		out->goal[0] = from[0] + far * lrg_det_cos (around);
 		out->goal[1] = c->at[1];
 		out->goal[2] = from[2] + far * lrg_det_sin (around);
+		/* rather the other way than to where it had a fright */
+		if (_lrg_life_get_misgiving (self, c, out->goal) > 0.2)
+		{
+			out->goal[0] = 2.0 * from[0] - out->goal[0];
+			out->goal[2] = 2.0 * from[2] - out->goal[2];
+		}
 	}
 }
 
@@ -888,6 +933,7 @@ _lrg_life_decide (LrgLife  *self,
 	{
 		offer_place (self, c, &best, LRG_LIFE_NEED_FOOD, LRG_LIFE_ACTION_EAT, 0);
 		offer_hunt (self, c, &company, &best);
+		offer_revenge (self, c, &best);
 		offer_place (self, c, &best, LRG_LIFE_NEED_WATER, LRG_LIFE_ACTION_DRINK, KIND_WATER);
 		offer_place (self, c, &best, LRG_LIFE_NEED_SLEEP, LRG_LIFE_ACTION_SLEEP, KIND_BED);
 		offer_place (self, c, &best, LRG_LIFE_NEED_WARMTH, LRG_LIFE_ACTION_SHELTER, KIND_SHELTER);

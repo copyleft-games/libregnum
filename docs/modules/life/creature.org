@@ -121,7 +121,9 @@ What is not in the file has the default, which is about a roe deer. =food= lists
 | =birth= | 0.42 |  | when in the year they are born: 0 is the new year, 0.42 the first of June |
 | =ration= | 4 | kg | what it eats in a day, as it finds it |
 | =bite= | 0 | J | how hard it bites, 0 for never |
-| =remembers= | 30 | days | until half of what it remembers is gone |
+| =remembers= | 30 | days | until half of what it [[file:memory.org][remembers]] is gone |
+| =knows= | 1 | | 1: it knows all places around; 0: only those it has seen or was told of |
+| =talks= | 0 | m | how near it tells its like what it remembers, 0 for never |
 
 =lrg_species_set_number()= changes one while the game runs, for all of the species.
 

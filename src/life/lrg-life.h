@@ -204,6 +204,48 @@ struct _LrgLifePercept
 	gdouble       age;
 };
 
+typedef struct _LrgLifeMemory LrgLifeMemory;
+
+/**
+ * LrgLifeMemory:
+ * @kind: what it was: a species, the kind of a place, or a game's own word as "robbery"
+ * @who: the creature or thing that it was, or 0
+ * @place: the place that it was, or 0
+ * @position: (array fixed-size=3): where that was
+ * @strength: how well it remembers, 0 to 1
+ * @age: hours of the game since then
+ * @told: whether it only heard of it
+ *
+ * Something that a creature remembers.
+ *
+ * Since: 0.43
+ */
+struct _LrgLifeMemory
+{
+	const gchar *kind;
+	guint        who;
+	guint        place;
+	gdouble      position[3];
+	gdouble      strength;
+	gdouble      age;
+	gboolean     told;
+};
+
+typedef struct _LrgLifeTie LrgLifeTie;
+
+/**
+ * LrgLifeTie:
+ * @who: a creature or a thing, as a player is
+ * @opinion: what it thinks of it: -1 a grudge, 1 a friend
+ *
+ * Since: 0.43
+ */
+struct _LrgLifeTie
+{
+	guint   who;
+	gdouble opinion;
+};
+
 typedef struct _LrgLifePlace LrgLifePlace;
 
 /**
@@ -619,6 +661,116 @@ gboolean lrg_life_send (LrgLife       *self,
                         guint          id,
                         const gdouble *goal,
                         gdouble        pace);
+
+/**
+ * lrg_life_get_memories:
+ * @self: an #LrgLife
+ * @id: a creature
+ * @out: (out caller-allocates) (array length=most): what it remembers, the best first
+ * @most: how many fit
+ *
+ * Returns: how many there are, up to 16
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_life_get_memories (LrgLife       *self,
+                             guint          id,
+                             LrgLifeMemory *out,
+                             guint          most);
+
+/**
+ * lrg_life_remember:
+ * @self: an #LrgLife
+ * @id: a creature
+ * @kind: what happened: a word of the game, or something that it fears
+ * @who: the creature or thing that did it, or 0
+ * @position: (array fixed-size=3): where
+ * @strength: how much it matters, above 0.05 and up to 1
+ *
+ * It tells it to others when its kind talks.  Where something was that it fears it does
+ * not like to go.
+ *
+ * Returns: %FALSE for no such creature, a dead one or one that remembers nothing, and bad
+ *   numbers
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_life_remember (LrgLife       *self,
+                            guint          id,
+                            const gchar   *kind,
+                            guint          who,
+                            const gdouble *position,
+                            gdouble        strength);
+
+/**
+ * lrg_life_get_ties:
+ * @self: an #LrgLife
+ * @id: a creature
+ * @out: (out caller-allocates) (array length=most): whom it knows, those that matter most
+ *   first
+ * @most: how many fit
+ *
+ * Returns: how many there are, up to 8
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_life_get_ties (LrgLife    *self,
+                         guint       id,
+                         LrgLifeTie *out,
+                         guint       most);
+
+/**
+ * lrg_life_get_opinion:
+ * @self: an #LrgLife
+ * @id: a creature
+ * @who: another one, or a thing
+ *
+ * Returns: what it thinks of that one, -1 to 1; 0 for a stranger
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_life_get_opinion (LrgLife *self,
+                              guint    id,
+                              guint    who);
+
+/**
+ * lrg_life_change_opinion:
+ * @self: an #LrgLife
+ * @id: a creature
+ * @who: another one, or a thing: the player who feeds it
+ * @by: how much better or worse it thinks of that one now, -2 to 2
+ *
+ * A friend is feared less than others of its kind, and one with whom it has a grudge more.
+ *
+ * Returns: %FALSE for no such creature, a dead one or one that remembers nothing, and bad
+ *   numbers
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_life_change_opinion (LrgLife *self,
+                                  guint    id,
+                                  guint    who,
+                                  gdouble  by);
+
+/**
+ * lrg_life_forget:
+ * @self: an #LrgLife
+ * @id: a creature
+ *
+ * It forgets all: what it remembers, whom it knows, and what it has learned to fear.
+ *
+ * Returns: %FALSE for no such creature
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_life_forget (LrgLife *self,
+                          guint    id);
 
 /**
  * lrg_life_get_percepts:

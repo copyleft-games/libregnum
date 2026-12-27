@@ -94,7 +94,7 @@ _lrg_life_perceive (LrgLife       *self,
 	now.fresh |= (guint32) how;
 	now.certainty = now.age == 0.0 ? MAX (now.certainty, certainty) : MAX (certainty, 0.5 * now.certainty);
 	now.age = 0.0;
-	now.fear = find_fear (LIFE_NUMBERS (self, c), _lrg_life_get_dread (self, c, kind), life_far (c->at, now.at), now.certainty);
+	now.fear = find_fear (LIFE_NUMBERS (self, c), _lrg_life_get_dread (self, c, kind, who), life_far (c->at, now.at), now.certainty);
 	if (p == NULL && c->n_percepts < LIFE_PERCEPTS)
 		p = &c->percepts[c->n_percepts++];
 	else if (p == NULL)
@@ -129,7 +129,7 @@ forget (LrgLife  *self,
 		if (!(p.certainty > GONE))
 			continue;
 		p.how = LRG_LIFE_SENSE_NONE;
-		p.fear = find_fear (LIFE_NUMBERS (self, c), _lrg_life_get_dread (self, c, p.kind), life_far (c->at, p.at), p.certainty);
+		p.fear = find_fear (LIFE_NUMBERS (self, c), _lrg_life_get_dread (self, c, p.kind, p.who), life_far (c->at, p.at), p.certainty);
 		c->percepts[n++] = p;
 	}
 	c->n_percepts = n;
@@ -251,7 +251,7 @@ sniff (LrgLife       *self,
 		gdouble       guess;
 		guint         k;
 
-		if (!(_lrg_life_get_dread (self, c, kind) > 0.0 || bond->eats) || !lrg_scent_field_smell (self->scent, kind, c->id, nose, 0.5 * numbers[SPECIES_HEIGHT], &trace) ||
+		if (!(_lrg_life_get_dread (self, c, kind, 0) > 0.0 || bond->eats) || !lrg_scent_field_smell (self->scent, kind, c->id, nose, 0.5 * numbers[SPECIES_HEIGHT], &trace) ||
 		    !(trace.strength > numbers[SPECIES_NOSE]))
 			continue;
 		/* ten times what it needs is as sure as a nose gets; how far off it is, it can
@@ -322,7 +322,7 @@ _lrg_life_notice (LrgLife  *self,
 		kind = g_array_index (self->species, Kind, other->species).kind;
 		bond = _lrg_life_get_bond (self, c->species, kind);
 		/* who is nothing to it is not looked at, but for its like */
-		if (!(_lrg_life_get_dread (self, c, kind) > 0.0) && !bond->eats && (other->species != c->species || x * x + z * z > 60.0 * 60.0))
+		if (!(_lrg_life_get_dread (self, c, kind, other->id) > 0.0) && !bond->eats && _lrg_life_get_opinion (c, other->id) == 0.0 && (other->species != c->species || x * x + z * z > 60.0 * 60.0))
 			continue;
 		is = LIFE_NUMBERS (self, other);
 		speed = sqrt (other->velocity[0] * other->velocity[0] + other->velocity[2] * other->velocity[2]);
@@ -348,7 +348,7 @@ _lrg_life_notice (LrgLife  *self,
 		const Thing *thing = LIFE_THING (self, i);
 		gdouble      sure;
 
-		if (!(_lrg_life_get_dread (self, c, thing->kind) > 0.0) && !_lrg_life_get_bond (self, c->species, thing->kind)->eats)
+		if (!(_lrg_life_get_dread (self, c, thing->kind, thing->id) > 0.0) && _lrg_life_get_opinion (c, thing->id) == 0.0 && !_lrg_life_get_bond (self, c->species, thing->kind)->eats)
 			continue;
 		sure = see (self, c, numbers, thing->at, thing->size, 1.0, 1.0);
 		_lrg_life_perceive (self, c, thing->kind, thing->id, LRG_LIFE_SENSE_SIGHT, thing->at, sure);

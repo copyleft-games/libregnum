@@ -159,7 +159,8 @@ mv -- "${WHERE}/share" "${WHERE}/gone"
 bs_eq 'and has them from nowhere else' 'oak: none
 theme: none
 head: none
-deer: none' "$(finds)"
+deer: none
+baker: none' "$(finds)"
 
 install_to DESTDIR="${SCRATCH}/stage"
 bs_eq 'DESTDIR gives the same library' 'same' \

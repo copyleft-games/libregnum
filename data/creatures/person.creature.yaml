@@ -39,6 +39,7 @@ young: 0.05
 birth: 0.5
 ration: 2
 remembers: 365
+talks: 3
 food: [food, meat]
 fears: {wolf: 0.9, fire: 0.7, shot: 1}
 call: shout

@@ -42,6 +42,7 @@ enum
 	SIGNAL_DIED,
 	SIGNAL_BIT,
 	SIGNAL_CALLED,
+	SIGNAL_TOLD,
 	N_SIGNALS
 };
 
@@ -191,7 +192,8 @@ _lrg_life_get_bond (LrgLife *self,
 gdouble
 _lrg_life_get_dread (LrgLife        *self,
                      const Creature *c,
-                     guint           kind)
+                     guint           kind,
+                     guint           who)
 {
 	gdouble fear = (gdouble) _lrg_life_get_bond (self, c->species, kind)->fear;
 	guint   i;
@@ -199,7 +201,7 @@ _lrg_life_get_dread (LrgLife        *self,
 	for (i = 0; i < c->n_dreads; i++)
 		if (c->dreads[i].kind == kind)
 			fear = MAX (fear, c->dreads[i].fear);
-	return fear;
+	return _lrg_life_mix_fear (self, c, who, fear);
 }
 
 gdouble
@@ -295,6 +297,7 @@ _lrg_life_lose_health (LrgLife       *self,
 	if (share > 0.0 && kind > N_KNOWN_KINDS)
 	{
 		learn (self, c, kind, CLAMP (0.5 + share, 0.0, 1.0));
+		_lrg_life_change_opinion (self, c, who, -0.3 - share);
 		_lrg_life_perceive (self, c, kind, who, LRG_LIFE_SENSE_TOUCH, from != NULL ? from : c->at, 1.0);
 	}
 	if (c->health > 0.0)
@@ -605,6 +608,7 @@ lrg_life_remove (LrgLife *self,
 			if (other->percepts[k].who != id)
 				other->percepts[n++] = other->percepts[k];
 		other->n_percepts = n;
+		_lrg_life_forget_who (other, id);
 	}
 	return TRUE;
 }
@@ -999,6 +1003,7 @@ lrg_life_remove_thing (LrgLife *self,
                        guint    id)
 {
 	Thing *thing;
+	guint  i;
 
 	g_return_val_if_fail (LRG_IS_LIFE (self), FALSE);
 
@@ -1006,6 +1011,8 @@ lrg_life_remove_thing (LrgLife *self,
 	if (thing == NULL)
 		return FALSE;
 	g_array_remove_index (self->things, (guint) (thing - LIFE_THING (self, 0)));
+	for (i = 0; i < self->creatures->len; i++)
+		_lrg_life_forget_who (LIFE_CREATURE (self, i), id);
 	return TRUE;
 }
 
@@ -1075,11 +1082,14 @@ drop_place (LrgLife *self,
 
 	g_array_remove_index (self->places, index);
 	for (i = 0; i < self->creatures->len; i++)
+	{
 		if (LIFE_CREATURE (self, i)->place == id)
 		{
 			LIFE_CREATURE (self, i)->place = 0;
 			LIFE_CREATURE (self, i)->busy = FALSE;
 		}
+		_lrg_life_forget_place (LIFE_CREATURE (self, i), id);
+	}
 }
 
 gboolean
@@ -1387,6 +1397,8 @@ tell_all (LrgLife *self)
 			g_signal_emit (self, signals[SIGNAL_DIED], 0, one->id, one->other, one->what != 0 ? g_ptr_array_index (self->kinds, one->what - 1) : "");
 		else if (one->kind == NEWS_BIT)
 			g_signal_emit (self, signals[SIGNAL_BIT], 0, one->id, one->other, one->number);
+		else if (one->kind == NEWS_TOLD)
+			g_signal_emit (self, signals[SIGNAL_TOLD], 0, one->id, one->other, g_ptr_array_index (self->kinds, one->what - 1));
 		else
 			g_signal_emit (self, signals[SIGNAL_CALLED], 0, one->id);
 	}
@@ -1431,6 +1443,7 @@ lrg_life_step (LrgLife *self,
 			if (c->alive)
 			{
 				_lrg_life_notice (self, c, waited);
+				_lrg_life_recall (self, c, lived / 3600.0);
 				_lrg_life_decide (self, c, waited, lived);
 			}
 			c->thoughts++;
@@ -1589,6 +1602,25 @@ lrg_life_save_state (LrgSimStateful *stateful,
 			lrg_state_buffer_write_uint32 (buffer, c->dreads[k].kind);
 			lrg_state_buffer_write_double (buffer, c->dreads[k].fear);
 		}
+		lrg_state_buffer_write_uint32 (buffer, c->n_memories);
+		for (k = 0; k < c->n_memories; k++)
+		{
+			const LifeMemory *m = &c->memories[k];
+
+			lrg_state_buffer_write_uint32 (buffer, m->kind);
+			lrg_state_buffer_write_uint32 (buffer, m->who);
+			lrg_state_buffer_write_uint32 (buffer, m->place);
+			lrg_state_buffer_write_uint8 (buffer, m->told ? 1 : 0);
+			write_three (buffer, m->at);
+			lrg_state_buffer_write_double (buffer, m->strength);
+			lrg_state_buffer_write_double (buffer, m->age);
+		}
+		lrg_state_buffer_write_uint32 (buffer, c->n_ties);
+		for (k = 0; k < c->n_ties; k++)
+		{
+			lrg_state_buffer_write_uint32 (buffer, c->ties[k].who);
+			lrg_state_buffer_write_double (buffer, c->ties[k].opinion);
+		}
 	}
 	lrg_state_buffer_write_uint32 (buffer, self->places->len);
 	for (i = 0; i < self->places->len; i++)
@@ -1741,6 +1773,31 @@ read_creature (LrgStateBuffer *buffer,
 		c->dreads[k].kind = lrg_state_buffer_read_uint32 (buffer);
 		c->dreads[k].fear = read_number (buffer, sane);
 		if (c->dreads[k].kind == 0 || c->dreads[k].kind > n_kinds || !(c->dreads[k].fear >= 0.0 && c->dreads[k].fear <= 1.0))
+			*sane = FALSE;
+	}
+	c->n_memories = read_count (buffer, LIFE_MEMORIES, 53, sane);
+	for (k = 0; k < c->n_memories; k++)
+	{
+		LifeMemory *m = &c->memories[k];
+		guint8      told;
+
+		m->kind = lrg_state_buffer_read_uint32 (buffer);
+		m->who = lrg_state_buffer_read_uint32 (buffer);
+		m->place = lrg_state_buffer_read_uint32 (buffer);
+		told = lrg_state_buffer_read_uint8 (buffer);
+		m->told = told != 0;
+		read_three (buffer, m->at, sane);
+		m->strength = read_number (buffer, sane);
+		m->age = read_number (buffer, sane);
+		if (m->kind == 0 || m->kind > n_kinds || told > 1 || !(m->strength >= 0.0 && m->strength <= 1.0) || !(m->age >= 0.0))
+			*sane = FALSE;
+	}
+	c->n_ties = read_count (buffer, LIFE_TIES, 12, sane);
+	for (k = 0; k < c->n_ties; k++)
+	{
+		c->ties[k].who = lrg_state_buffer_read_uint32 (buffer);
+		c->ties[k].opinion = read_number (buffer, sane);
+		if (c->ties[k].who == 0 || !(fabs (c->ties[k].opinion) <= 1.0))
 			*sane = FALSE;
 	}
 	return c;
@@ -2061,6 +2118,19 @@ lrg_life_class_init (LrgLifeClass *klass)
 	 * Since: 0.43
 	 */
 	signals[SIGNAL_BIT] = g_signal_new ("bit", LRG_TYPE_LIFE, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_DOUBLE);
+
+	/**
+	 * LrgLife::told:
+	 * @self: an #LrgLife
+	 * @id: who hears it
+	 * @from: who tells it
+	 * @kind: what it is about
+	 *
+	 * News has passed from one to the other: see lrg_life_get_memories().
+	 *
+	 * Since: 0.43
+	 */
+	signals[SIGNAL_TOLD] = g_signal_new ("told", LRG_TYPE_LIFE, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_STRING);
 
 	/**
 	 * LrgLife::called:

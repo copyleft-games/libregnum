@@ -13,6 +13,7 @@ Something has to live in a level. Here a deer drinks because it is thirsty, stop
 - [[file:senses.org][Senses and scent]]: what is seen, heard and smelled, and how a trail is followed
 - [[file:herds.org][Herds and packs]]: who goes with whom, and how to move all of them
 - [[file:routines.org][Routines, places and doors]]: people who keep hours, beds, workplaces, doors
+- [[file:memory.org][Memory, friends and news]]: what stays, grudges, and who tells whom
 - [[file:outdoors.org][Time, weather and warmth]]: one clock and one weather for a level, and what cold does to a body
 
 *Headers* - =life/*.h= (through =<libregnum.h>=)
@@ -80,10 +81,11 @@ In a level the same takes two components: see [[file:creature.org::#creature-lev
 | let a shot be heard, a flash be seen | =lrg_life_make_noise()=, =lrg_life_show()= |
 | have a fire or a player noticed for as long as it is there | =lrg_life_set_thing()=, =lrg_life_remove_thing()= |
 | give it water, food, a bed, shelter | =lrg_life_place_init()=, =lrg_life_add_place()= |
+| have it remember, like or hate somebody | =lrg_life_remember()=, =lrg_life_change_opinion()=: [[file:memory.org][memory]] |
 | have it keep hours | =lrg_life_add_routine()=, =lrg_life_set_routine()=: [[file:routines.org][routines]] |
 | walls that hide and shelter | =lrg_life_set_look()=; =life3d= does it with the bodies of the level |
 | have a script decide | [[file:trees.org][behaviour trees]] |
-| hear of changes | the signals =action-changed=, =died=, =bit=, =called=, after all of the step is done |
+| hear of changes | the signals =action-changed=, =died=, =bit=, =called=, =told=, after all of the step is done |
 
 ** Saving and matches
 :PROPERTIES:

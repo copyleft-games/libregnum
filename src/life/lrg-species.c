@@ -67,6 +67,8 @@ static const Number table[N_SPECIES_NUMBERS] =
 	[SPECIES_RATION] = { "ration", 4.0, 0.0, 100000.0, "kg", "what it eats in a day, as it finds it" },
 	[SPECIES_BITE] = { "bite", 0.0, 0.0, 1000000.0, "J", "how hard it bites, 0 for never" },
 	[SPECIES_REMEMBERS] = { "remembers", 30.0, 0.0, 36500.0, "days", "until half of what it remembers is gone" },
+	[SPECIES_KNOWS] = { "knows", 1.0, 0.0, 1.0, "", "1: it knows all places around; 0: only those it has seen or was told of" },
+	[SPECIES_TALKS] = { "talks", 0.0, 0.0, 1000.0, "m", "how near it tells its like what it remembers, 0 for never" },
 };
 
 static const gchar *const texts[] = { "mind", "anatomy", "call" };
