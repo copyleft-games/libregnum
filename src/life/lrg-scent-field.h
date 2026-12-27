@@ -111,7 +111,7 @@ void lrg_scent_field_set_wind_func (LrgScentField    *self,
  * @destroy: (nullable): frees @user_data
  *
  * Walls stop scent: a puff does not go through one, and no nose smells through one.  By an
- * open door it does.
+ * open door it does, and a cloud that has grown higher than a wall goes over it.
  *
  * Since: 0.43
  */

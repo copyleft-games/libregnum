@@ -399,6 +399,82 @@ test_saved (void)
 	}
 }
 
+/* A yard: a floor at 0, a wall across x = @at that is @high, and a roof at 3 m from @roof
+ * on. */
+typedef struct
+{
+	gdouble at;
+	gdouble high;
+	gdouble roof;
+} Yard;
+
+static gdouble
+look_in_yard (const gdouble *from,
+              const gdouble *way,
+              gdouble        far,
+              gpointer       data)
+{
+	const Yard *yard = data;
+	gdouble     found = far;
+
+	/* on the floor is in it, as for a box of the physics */
+	if (from[1] <= 0.0)
+		return 0.0;
+	if (way[1] < 0.0)
+		found = MIN (found, -from[1] / way[1]);
+	if (way[1] > 0.0 && from[1] < 3.0 && (3.0 - from[1]) / way[1] < found && from[0] + way[0] * (3.0 - from[1]) / way[1] > yard->roof)
+		found = (3.0 - from[1]) / way[1];
+	if (way[0] != 0.0)
+	{
+		const gdouble t = (yard->at - from[0]) / way[0];
+
+		if (t >= 0.0 && t < found && from[1] + way[1] * t < yard->high)
+			found = t;
+	}
+	return found;
+}
+
+/* Scent from the ground of a level: its floor is no wall.  A cloud goes over a low wall and
+ * under no roof. */
+static void
+test_yard (void)
+{
+	static const struct { const gchar *what; Yard yard; gboolean smelled; } cases[] = {
+		{ "a floor", { 1e6, 0.0, 1e6 }, TRUE },
+		{ "a wall of 1.5 m", { 40.0, 1.5, 1e6 }, TRUE },
+		{ "a wall of 100 m", { 40.0, 100.0, 1e6 }, FALSE },
+		{ "a wall under a roof", { 40.0, 3.0, -1e6 }, FALSE },
+		{ "a house behind the wall", { 40.0, 3.0, 40.0 }, FALSE }
+	};
+	const gdouble source[3] = { 0.0, 0.0, 0.0 };
+	const gdouble nose[3] = { 60.0, 0.6, 0.0 };
+	guint         i;
+	guint         s;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autoptr(LrgScentField) field = lrg_scent_field_new ();
+		gdouble                  wind[3] = { 3.0, 0.0, 0.0 };
+		Yard                     yard = cases[i].yard;
+		LrgScentTrace            trace;
+
+		lrg_scent_field_set_wind_func (field, blow, wind, NULL);
+		lrg_scent_field_set_look (field, look_in_yard, &yard, NULL);
+		for (s = 0; s < 60; s++)
+		{
+			lrg_scent_field_emit (field, 1, 7, source, 0.6, 1.0);
+			lrg_scent_field_step (field, 0.0, 1.0, 1.0);
+		}
+		g_test_message ("%s", cases[i].what);
+		g_assert_true (lrg_scent_field_smell (field, 1, 0, nose, 0.6, &trace) == cases[i].smelled);
+		if (cases[i].smelled)
+			g_assert_cmpfloat (trace.toward[0], <, -0.99);
+		/* and a trail on that floor is found with the feet on it */
+		lrg_scent_field_mark (field, 1, 7, (const gdouble[3]) { 60.0, 0.0, 1.0 }, 1.0);
+		g_assert_true (lrg_scent_field_track (field, 1, 0, 0, (const gdouble[3]) { 60.0, 0.0, 0.0 }, 3.0, &trace));
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -409,6 +485,7 @@ main (int   argc,
 	g_test_add_func ("/scent/mass", test_mass);
 	g_test_add_func ("/scent/door", test_door);
 	g_test_add_func ("/scent/trail", test_trail);
+	g_test_add_func ("/scent/yard", test_yard);
 	g_test_add_func ("/scent/most", test_most);
 	g_test_add_func ("/scent/saved", test_saved);
 	return g_test_run ();

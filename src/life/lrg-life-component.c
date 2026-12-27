@@ -74,6 +74,7 @@ struct _LrgLifeComponent
 	gboolean         changing;
 	guint            seed;
 	gboolean         deterministic;
+	gboolean         ready;        /* the bodies of the level are there: from its second step on */
 
 	gchar           *read;        /* the list of species that is in */
 	gchar           *save_id;
@@ -945,6 +946,7 @@ let_go (LrgLifeComponent *self,
 		_lrg_creature_component_join (g_ptr_array_index (all, i), NULL, 0);
 	}
 	_lrg_life_watch_let_go (self->watch);
+	self->ready = FALSE;
 	g_clear_weak_pointer (&self->home);
 }
 
@@ -1135,16 +1137,22 @@ lrg_life_component_fixed_update (LrgComponent *component,
 	g_ptr_array_set_free_func (places, g_object_unref);
 	for (i = 0; i < places->len; i++)
 		_lrg_place_component_report (g_object_ref (g_ptr_array_index (places, i)));
-	set_eyes (self, world);
 	_lrg_life_watch_step (self->watch, world, all, (gdouble) step, self->deterministic);
-	before = lrg_world_clock_get_ticks (lrg_life_component_get_clock (self));
-	self->seen = world;
-	lrg_life_step (self->life, MIN ((gdouble) step, 1.0));
-	if (self->land != NULL)
-		lrg_ecology_step (self->land);
-	self->seen = NULL;
-	if (self->weather != NULL)
-		(void) lrg_weather_field_advance (self->weather, (gfloat) ((gdouble) (lrg_world_clock_get_ticks (lrg_life_component_get_clock (self)) - before) * 1e-6));
+	/* walls and ground get their bodies at the end of the first step.  Before that all
+	 * would see each other through them, and remember it. */
+	if (self->ready)
+	{
+		set_eyes (self, world);
+		before = lrg_world_clock_get_ticks (lrg_life_component_get_clock (self));
+		self->seen = world;
+		lrg_life_step (self->life, MIN ((gdouble) step, 1.0));
+		if (self->land != NULL)
+			lrg_ecology_step (self->land);
+		self->seen = NULL;
+		if (self->weather != NULL)
+			(void) lrg_weather_field_advance (self->weather, (gfloat) ((gdouble) (lrg_world_clock_get_ticks (lrg_life_component_get_clock (self)) - before) * 1e-6));
+	}
+	self->ready = self->home != NULL;
 	for (i = 0; self->home != NULL && i < all->len; i++)
 		_lrg_creature_component_follow (g_ptr_array_index (all, i), (gdouble) step, lrg_world3d_get_physics (world));
 	for (i = 0; self->home != NULL && i < places->len; i++)
@@ -1439,6 +1447,7 @@ lrg_life_component_save_state (LrgSimStateful *stateful,
 
 	if (world != NULL && lrg_life_component_find (world) == self)
 		gather (self, world);
+	lrg_state_buffer_write_boolean (buffer, self->ready);
 	lrg_state_buffer_write_boolean (buffer, self->weather != NULL);
 	if (self->weather != NULL)
 	{
@@ -1469,10 +1478,12 @@ read_all (LrgLifeComponent  *self,
 	g_autoptr(GVariant) sky = NULL;
 	g_autoptr(GArray)  fires = NULL;
 	g_autoptr(GByteArray) lamps = NULL;
+	gboolean           ready;
 	gdouble            waited = 0.0;
 
 	if (world != NULL && lrg_life_component_find (world) == self)
 		gather (self, world);
+	ready = lrg_state_buffer_read_boolean (buffer);
 	if (lrg_state_buffer_read_boolean (buffer) != (self->weather != NULL))
 	{
 		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "this is no state of a level with such weather");
@@ -1505,6 +1516,7 @@ read_all (LrgLifeComponent  *self,
 		return FALSE;
 	}
 	_lrg_life_watch_take (self->watch, fires, lamps, waited);
+	self->ready = ready;
 	if (lrg_state_buffer_read_boolean (buffer) != (self->land != NULL))
 	{
 		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "it is of a level with other regions");

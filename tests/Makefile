@@ -236,6 +236,7 @@ TEST_SOURCES := \
 	test-life.c \
 	test-life-level.c \
 	test-life-watch.c \
+	test-epic-interplay.c \
 	test-life-brain.c \
 	test-herd.c \
 	test-routine.c \

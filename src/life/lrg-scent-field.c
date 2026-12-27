@@ -38,6 +38,7 @@
 #define WASHES        2.0e-3    /* m of rain that leave a third, a guess */
 #define LEAST         1e-4      /* of what it was: then a puff or a mark is gone */
 #define FAR           3.5       /* widths from which on a puff is not smelled */
+#define TRAIL         0.3       /* m over a trail where nothing may be in between: a floor is no wall */
 #define SMELLS        1e-9      /* by m3, what no nose has */
 
 /* All plain numbers, 8 bytes each group: they are saved one by one. */
@@ -121,6 +122,33 @@ is_between (LrgScentField *self,
 		way[k] /= far;
 	found = self->look (a, way, far, self->look_data);
 	return found >= 0.0 && found < far - 1e-6;
+}
+
+static void
+find_widths (const Puff *puff,
+             gdouble    *out_side,
+             gdouble    *out_up)
+{
+	const gdouble x = puff->gone;
+
+	*out_side = FIRST_WIDTH + 0.08 * x / sqrt (1.0 + 0.0001 * x);
+	*out_up = FIRST_WIDTH + 0.06 * x / sqrt (1.0 + 0.0015 * x);
+}
+
+/* Whether air gets from @a to @b, straight or over what is in between: a cloud that is
+ * @up high goes over a low wall, but not where a roof is over one of them. */
+static gboolean
+gets_by (LrgScentField *self,
+         const gdouble *a,
+         const gdouble *b,
+         gdouble        up)
+{
+	const gdouble over_a[3] = { a[0], a[1] + up, a[2] };
+	const gdouble over_b[3] = { b[0], b[1] + up, b[2] };
+
+	if (!is_between (self, a, b))
+		return TRUE;
+	return !is_between (self, over_a, over_b) && !is_between (self, a, over_a) && !is_between (self, b, over_b);
 }
 
 /* ==========================================================================
@@ -212,21 +240,25 @@ lrg_scent_field_forget (LrgScentField *self,
  * wall would be smelled on both sides of it. */
 static gboolean
 is_free (LrgScentField *self,
-         const gdouble *from,
+         const Puff    *puff,
          const gdouble *to)
 {
+	/* its middle: on the ground itself it would be stuck on the first floor */
+	const gdouble from[3] = { puff->at[0], puff->at[1] + puff->above, puff->at[2] };
 	gdouble beyond[3];
+	gdouble side, up;
 	gdouble far = 0.0;
 	guint   k;
 
 	for (k = 0; k < 3; k++)
-		far += (to[k] - from[k]) * (to[k] - from[k]);
+		far += (to[k] - puff->at[k]) * (to[k] - puff->at[k]);
 	far = sqrt (far);
 	if (!(far > 1e-9))
 		return TRUE;
 	for (k = 0; k < 3; k++)
-		beyond[k] = to[k] + (to[k] - from[k]) / far * BEFORE;
-	return !is_between (self, from, beyond);
+		beyond[k] = from[k] + (to[k] - puff->at[k]) * (1.0 + BEFORE / far);
+	find_widths (puff, &side, &up);
+	return gets_by (self, from, beyond, up);
 }
 
 static void
@@ -237,7 +269,7 @@ carry (LrgScentField *self,
 	gdouble next[3] = { puff->at[0] + way[0], puff->at[1] + way[1], puff->at[2] + way[2] };
 	guint   k;
 
-	if (is_free (self, puff->at, next))
+	if (is_free (self, puff, next))
 	{
 		memcpy (puff->at, next, sizeof next);
 		return;
@@ -246,7 +278,7 @@ carry (LrgScentField *self,
 	{
 		memcpy (next, puff->at, sizeof next);
 		next[k] += way[k];
-		if (is_free (self, puff->at, next))
+		if (is_free (self, puff, next))
 			memcpy (puff->at, next, sizeof next);
 	}
 }
@@ -306,17 +338,6 @@ lrg_scent_field_step (LrgScentField *self,
  * Noses
  * ========================================================================== */
 
-static void
-find_widths (const Puff *puff,
-             gdouble    *out_side,
-             gdouble    *out_up)
-{
-	const gdouble x = puff->gone;
-
-	*out_side = FIRST_WIDTH + 0.08 * x / sqrt (1.0 + 0.0001 * x);
-	*out_up = FIRST_WIDTH + 0.06 * x / sqrt (1.0 + 0.0015 * x);
-}
-
 gboolean
 lrg_scent_field_smell (LrgScentField *self,
                        guint          channel,
@@ -343,7 +364,7 @@ lrg_scent_field_smell (LrgScentField *self,
 		const Puff   *puff = PUFF (self, i);
 		const gdouble x = point[0] - puff->at[0];
 		const gdouble z = point[2] - puff->at[2];
-		gdouble       side, up, here, wind[3];
+		gdouble       side, up, here, wind[3], middle[3];
 
 		if (puff->channel != channel || (not_from != 0 && puff->source == not_from))
 			continue;
@@ -354,7 +375,12 @@ lrg_scent_field_smell (LrgScentField *self,
 		here = puff->mass / (15.749609945722419 * side * side * up) * lrg_det_exp (-(x * x + z * z) / (2.0 * side * side)) *
 		       (lrg_det_exp (-(above - puff->above) * (above - puff->above) / (2.0 * up * up)) +
 		        lrg_det_exp (-(above + puff->above) * (above + puff->above) / (2.0 * up * up)));
-		if (!(here > SMELLS) || is_between (self, point, puff->at))
+		if (!(here > SMELLS))
+			continue;
+		middle[0] = puff->at[0];
+		middle[1] = puff->at[1] + puff->above;
+		middle[2] = puff->at[2];
+		if (!gets_by (self, point, middle, up))
 			continue;
 		out->strength += here;
 		if (here > most)
@@ -397,11 +423,15 @@ lrg_scent_field_track (LrgScentField *self,
                        gdouble        reach,
                        LrgScentTrace *out)
 {
-	guint best = G_MAXUINT;
-	guint i;
+	gdouble nose[3];
+	guint   best = G_MAXUINT;
+	guint   i;
 
 	g_return_val_if_fail (LRG_IS_SCENT_FIELD (self), FALSE);
 	g_return_val_if_fail (point != NULL, FALSE);
+	nose[0] = point[0];
+	nose[1] = point[1] + TRAIL;
+	nose[2] = point[2];
 	g_return_val_if_fail (reach > 0.0 && reach <= 64.0, FALSE);
 	g_return_val_if_fail (out != NULL, FALSE);
 
@@ -413,9 +443,15 @@ lrg_scent_field_track (LrgScentField *self,
 		const gdouble x = mark->at[0] - point[0];
 		const gdouble y = mark->at[1] - point[1];
 		const gdouble z = mark->at[2] - point[2];
+		gdouble       over[3];
 
 		if (mark->channel != channel || (source != 0 && mark->source != source) || (not_from != 0 && mark->source == not_from) ||
-		    !(x * x + y * y + z * z <= reach * reach) || is_between (self, point, mark->at))
+		    !(x * x + y * y + z * z <= reach * reach))
+			continue;
+		over[0] = mark->at[0];
+		over[1] = mark->at[1] + TRAIL;
+		over[2] = mark->at[2];
+		if (is_between (self, nose, over))
 			continue;
 		best = i;
 	}

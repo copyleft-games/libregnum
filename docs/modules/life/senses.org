@@ -33,7 +33,7 @@ Loudness is in dB 1 m away. It falls by 6 dB with each doubling of the distance 
 
 - A row of puffs is the Gaussian plume of the textbooks, with Briggs' widths for open country and an ordinary day (Gifford 1976). The test holds it against that formula: see [[file:../air/physics.org][the published numbers]].
 - So a wolf upwind is smelled from far away and one downwind not at all.
-- Puffs stop at walls and go through what is open.
+- Puffs stop at walls and go through what is open. One that has grown higher than a wall, 2 m after some 30 m, goes over it, unless a roof is over it or over the nose.
 - =lrg_scent_field_track()= gives the way along a trail: from an older mark to a fresher one.
 - Rain washes both away.
 

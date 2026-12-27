@@ -150,6 +150,23 @@ find_creature (LrgLifeWatch *self,
 	return lrg_creature_component_get_id (LRG_CREATURE_COMPONENT (creature));
 }
 
+/* Where what shocked it is: it walked into that, so it is before it.  With the place of its
+ * feet it might as well flee through the fence. */
+static void
+find_before (LrgLifeWatch *self,
+             guint         id,
+             gdouble      *out)
+{
+	LrgLifeReading now;
+	LrgSpecies    *species;
+	guint          k;
+
+	g_return_if_fail (lrg_life_read (self->life, id, &now));
+	species = lrg_life_get_species (self->life, now.species);
+	for (k = 0; k < 3; k++)
+		out[k] = now.position[k] + now.heading[k] * lrg_species_get_number (species, "length");
+}
+
 static void
 on_shocked (LrgShockComponent *shock,
             guint              zone,
@@ -157,10 +174,13 @@ on_shocked (LrgShockComponent *shock,
 {
 	LrgLifeWatch *self = user_data;
 	const guint   id = find_creature (self, shock);
+	gdouble       at[3];
 
+	if (id == 0)
+		return;
 	/* it does no harm yet, but once is enough to keep away from there */
-	if (id != 0)
-		(void) lrg_life_hurt (self->life, id, zone > 2 ? CRAMPS : 0.001, "shock", 0, NULL);
+	find_before (self, id, at);
+	(void) lrg_life_hurt (self->life, id, zone > 2 ? CRAMPS : 0.001, "shock", 0, at);
 }
 
 static void
@@ -170,9 +190,13 @@ on_jolt (LrgShockComponent    *shock,
 {
 	LrgLifeWatch *self = user_data;
 	const guint   id = find_creature (self, shock);
+	gdouble       at[3];
 
-	if (id != 0)
-		(void) lrg_life_hurt (self->life, id, CRAMPS, "shock", 0, event->position);
+	(void) event;
+	if (id == 0)
+		return;
+	find_before (self, id, at);
+	(void) lrg_life_hurt (self->life, id, CRAMPS, "shock", 0, at);
 }
 
 static void
