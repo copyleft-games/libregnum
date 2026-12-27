@@ -283,7 +283,6 @@ new_bus (const gchar *name,
 static void
 lrg_audio_mixer_init (LrgAudioMixer *self)
 {
-	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	self->rate = 48000;
 	self->channels = 2;
 	self->clip = TRUE;

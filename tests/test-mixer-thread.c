@@ -80,7 +80,8 @@ test_same (void)
 	done = 1;
 	while (done < 40000)
 	{
-		const guint piece = MIN ((guint) g_rand_int_range (rand, 1, 600), 40000 - done);
+		const guint any = (guint) g_rand_int_range (rand, 1, 600);      /* MIN() would draw twice */
+		const guint piece = MIN (any, 40000 - done);
 		const guint before = _lrg_mixer_thread_get_missed (thread);
 		guint       missed;
 
