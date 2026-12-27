@@ -1,7 +1,7 @@
 #+TITLE: The physics against formulas and papers
 
-Every number of the air and of liquids that a formula or a paper knows, as the
-tests measure it.  One command makes the table and prints it:
+Every number of the air, of liquids, materials, electricity and machines that a formula or a
+paper knows, as the tests measure it.  One command makes the table and prints it:
 
 #+begin_src sh
 make physics          # print it; some minutes
@@ -15,7 +15,8 @@ make physics-write    # and write this page
   bare room or for gusts, the model is rough there, and the pages of the modules
   say why: [[file:gas.org][gases]], [[file:wind.org][wind]], [[file:forces.org][forces]],
   [[file:smoke.org][smoke]], [[file:sound.org][sound]], [[file:wave.org][waves]],
-  [[file:shots.org][shots]], [[file:blast.org][blasts]], [[file:../liquid/index.org][liquids]].
+  [[file:shots.org][shots]], [[file:blast.org][blasts]], [[file:../liquid/index.org][liquids]],
+  [[file:../electric/index.org][electricity]], [[file:../machine/index.org][machines]].
 - Everything here runs on the processor.  That a graphics card does the same is
   tested apart: =test-air-wave=, =test-air-smoke= and =test-liquid-particles=
   compare the two where there is a card.
@@ -608,6 +609,90 @@ runs the tests that have some.  Do not edit between the two marks.
 | Half a metre of stirred water with silt clears in 100 s to | exp (- speed t / depth) | 1.088 | 1.088 | -0.00059 | 0.05 | kg/m³ |
 | and cools from 60 °C to | = Newton's law of cooling | 332.9 | 332.9 | +0 | 0.05 | K |
 
+** Electric
+:PROPERTIES:
+:CUSTOM_ID: checks-electric
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Current of a cold lamp by that of a hot one | tungsten, 5.6 and 80 uohm cm; makers give 10 to 15 | 14 | 14.34 | +0.34 | 1.5 |  |
+| Exponent of a lamp's current by its voltage | makers' rule, 0.55 to 0.6 | 0.575 | 0.5863 | +0.011 | 0.03 |  |
+| Life of a lamp of 1000 h at twice its volts | = makers' rule, V^-13 | 439.5 | 440 | +0.55 | 8 | s |
+| Minutes that 24 Wh feed 6 ohms from a battery of 12 V | = 24 Wh by the mean of E^2 / R | 57.55 | 58 | +0.45 | 1 |  |
+| Amperes of copper, 1.5 mm2 in PVC on a wall | = IEC 60364-5-52, method C, 70 C in 30 C | 19.5 | 19.43 | -0.066 | 0.97 | A |
+| Amperes of copper, 2.5 mm2 in PVC on a wall | = IEC 60364-5-52, method C, 70 C in 30 C | 27 | 26.74 | -0.26 | 1.4 | A |
+| Amperes of copper, 4 mm2 in PVC on a wall | = IEC 60364-5-52, method C, 70 C in 30 C | 36 | 35.88 | -0.12 | 1.8 | A |
+| Amperes of copper, 6 mm2 in PVC on a wall | = IEC 60364-5-52, method C, 70 C in 30 C | 46 | 46.22 | +0.22 | 2.3 | A |
+| Amperes of copper, 10 mm2 in PVC on a wall | = IEC 60364-5-52, method C, 70 C in 30 C | 63 | 63.61 | +0.61 | 3.1 | A |
+| Amperes of copper, 16 mm2 in PVC on a wall | = IEC 60364-5-52, method C, 70 C in 30 C | 85 | 85.33 | +0.33 | 4.2 | A |
+| Amperes of copper, 25 mm2 in PVC on a wall | = IEC 60364-5-52, method C, 70 C in 30 C | 112 | 112.8 | +0.78 | 5.6 | A |
+| Amperes of copper, 50 mm2 in PVC on a wall | = IEC 60364-5-52, method C, 70 C in 30 C | 168 | 173.9 | +5.9 | 8.4 | A |
+| Amperes of copper, 120 mm2 in PVC on a wall | = IEC 60364-5-52, method C, 70 C in 30 C | 299 | 300.6 | +1.6 | 15 | A |
+| Amperes of aluminium, 2.5 mm2 in PVC on a wall | IEC 60364-5-52, method C, 70 C in 30 C | 21 | 20.76 | -0.24 | 1.3 | A |
+| Amperes of aluminium, 4 mm2 in PVC on a wall | IEC 60364-5-52, method C, 70 C in 30 C | 28 | 27.85 | -0.15 | 1.7 | A |
+| Amperes of aluminium, 6 mm2 in PVC on a wall | IEC 60364-5-52, method C, 70 C in 30 C | 36 | 35.88 | -0.12 | 2.2 | A |
+| Amperes of aluminium, 10 mm2 in PVC on a wall | IEC 60364-5-52, method C, 70 C in 30 C | 49 | 49.38 | +0.38 | 2.9 | A |
+| Amperes of aluminium, 16 mm2 in PVC on a wall | IEC 60364-5-52, method C, 70 C in 30 C | 66 | 66.24 | +0.24 | 4 | A |
+| Amperes of aluminium, 25 mm2 in PVC on a wall | IEC 60364-5-52, method C, 70 C in 30 C | 83 | 87.55 | +4.6 | 5 | A |
+| Amperes of aluminium, 50 mm2 in PVC on a wall | IEC 60364-5-52, method C, 70 C in 30 C | 125 | 135 | +10 | 7.5 | A (off, known) |
+| Amperes of copper, 1.5 mm2 at 90 C on a wall | IEC 60364-5-52, method C, XLPE in 30 C | 24 | 23.4 | -0.6 | 1.4 | A |
+| Amperes of copper, 2.5 mm2 at 90 C on a wall | IEC 60364-5-52, method C, XLPE in 30 C | 33 | 32.21 | -0.79 | 2 | A |
+| Amperes of copper, 4 mm2 at 90 C on a wall | IEC 60364-5-52, method C, XLPE in 30 C | 45 | 43.25 | -1.8 | 2.7 | A |
+| Amperes of copper, 6 mm2 at 90 C on a wall | IEC 60364-5-52, method C, XLPE in 30 C | 58 | 55.76 | -2.2 | 3.5 | A |
+| Amperes of copper, 10 mm2 at 90 C on a wall | IEC 60364-5-52, method C, XLPE in 30 C | 80 | 76.83 | -3.2 | 4.8 | A |
+| Amperes of copper, 16 mm2 at 90 C on a wall | IEC 60364-5-52, method C, XLPE in 30 C | 107 | 103.2 | -3.8 | 6.4 | A |
+| Amperes of copper, 25 mm2 at 90 C on a wall | IEC 60364-5-52, method C, XLPE in 30 C | 138 | 136.6 | -1.4 | 8.3 | A |
+| Amperes of copper, 1.5 mm2 inside an insulated wall | IEC 60364-5-52, method A1, with cooling 0.55 | 14.5 | 14.68 | +0.18 | 0.7 | A |
+| k of copper in PVC, from 70 to 160 C | IEC 60364-4-43, table 43A | 115 | 115.3 | +0.29 | 5.8 | A s^0.5/mm2 |
+| k of pure-aluminium in PVC, from 70 to 160 C | IEC 60364-4-43, table 43A | 76 | 75.24 | -0.76 | 3.8 | A s^0.5/mm2 |
+| Life of PVC round a wire at 70 C | IEC 943, commentary: 20 years | 20 | 19.98 | -0.023 | 0.5 | years |
+| Life of PVC round a wire at 78 C | IEC 943, commentary: half for each 8 C | 10 | 9.963 | -0.037 | 0.3 | years |
+| Life of PVC round a wire at 94 C | IEC 943, commentary: half for each 8 C | 2.5 | 2.409 | -0.091 | 0.2 | years |
+| Amperes that melt a bare copper wire of 0.5 mm | Preece 1888: 80 d^1.5 in still air | 28.28 | 24.12 | -4.2 | 7.1 | A |
+| Amperes that melt a bare copper wire of 1 mm | Preece 1888: 80 d^1.5 in still air | 80 | 64.68 | -15 | 20 | A |
+| Amperes that melt a bare copper wire of 1.5 mm | Preece 1888: 80 d^1.5 in still air | 147 | 115.9 | -31 | 37 | A |
+| Amperes that melt a bare copper wire of 2 mm | Preece 1888: 80 d^1.5 in still air | 226.3 | 175.6 | -51 | 57 | A |
+| half a ball of 10 cm in soil of 100 ohm m | = Dwight 1936: rho / (2 pi r) | 159.2 | 159.2 | +0 | 0.01 | ohm |
+| plate of 10 m2 on soil of 100 ohm m | = IEEE 80: rho / 4 (pi / A)^0.5 | 14.01 | 14.01 | +0 | 0.001 | ohm |
+| 10 A into soil of 100 ohm m, a step of 1 m at 5 m | = I rho / (2 pi) (1/d - 1/(d + 1)) | 5.305 | 5.305 | +0 | 0.001 | V |
+| sea water at 20 C conducts | PSS-78 / Kaye and Laby | 4.8 | 4.8 | +0 | 0.1 | S/m |
+| body at 25 V, 5 % of people | = IEC 479-1, table I | 1750 | 1750 | +0 | 0.5 | ohm |
+| body at 25 V, 50 % of people | = IEC 479-1, table I | 3250 | 3250 | +0 | 0.5 | ohm |
+| body at 25 V, 95 % of people | = IEC 479-1, table I | 6100 | 6100 | +0 | 0.5 | ohm |
+| body at 100 V, 5 % of people | = IEC 479-1, table I | 1200 | 1200 | +0 | 0.5 | ohm |
+| body at 100 V, 50 % of people | = IEC 479-1, table I | 1875 | 1875 | +0 | 0.5 | ohm |
+| body at 100 V, 95 % of people | = IEC 479-1, table I | 3200 | 3200 | +0 | 0.5 | ohm |
+| body at 220 V, 5 % of people | = IEC 479-1, table I | 1000 | 1000 | +0 | 0.5 | ohm |
+| body at 220 V, 50 % of people | = IEC 479-1, table I | 1350 | 1350 | +0 | 0.5 | ohm |
+| body at 220 V, 95 % of people | = IEC 479-1, table I | 2125 | 2125 | +0 | 0.5 | ohm |
+| body at 1000 V, 5 % of people | = IEC 479-1, table I | 700 | 700 | +0 | 0.5 | ohm |
+| body at 1000 V, 50 % of people | = IEC 479-1, table I | 1050 | 1050 | +0 | 0.5 | ohm |
+| body at 1000 V, 95 % of people | = IEC 479-1, table I | 1500 | 1500 | +0 | 0.5 | ohm |
+| zone of 0.3 mA for 10000 ms | = IEC 60479-1, figure 20 | 1 | 1 | +0 | 0 |  |
+| zone of 5 mA for 10000 ms | = IEC 60479-1, figure 20 | 2 | 2 | +0 | 0 |  |
+| zone of 20 mA for 10000 ms | = IEC 60479-1, figure 20 | 3 | 3 | +0 | 0 |  |
+| zone of 60 mA for 10000 ms | = IEC 60479-1, figure 20 | 4 | 4 | +0 | 0 |  |
+| zone of 100 mA for 20 ms | = IEC 60479-1, figure 20 | 2 | 2 | +0 | 0 |  |
+| zone of 300 mA for 50 ms | = IEC 60479-1, figure 20 | 3 | 3 | +0 | 0 |  |
+| zone of 30 mA for 200 ms | = IEC 60479-1, figure 20 | 2 | 2 | +0 | 0 |  |
+| zone of 1000 mA for 100 ms | = IEC 60479-1, figure 20 | 4 | 4 | +0 | 0 |  |
+| fibrillation at 500 mA for 100 ms | IEC 479-1, figure 5, note 2 | 0.14 | 0.14 | -4.7e-05 | 0.01 | % |
+| fibrillation at 600 mA for 200 ms | = EN 50522 / IEC 60479-1, curve c2 | 5 | 4.998 | -0.0015 | 0.05 | % |
+| fibrillation at 80 mA for 1 s | = EN 50522 / IEC 60479-1, curve c2 | 5 | 4.998 | -0.0015 | 0.05 | % |
+| fibrillation at 80 mA for 10 s | IEC 60479-1, curve c3 as drawn | 50 | 46.53 | -3.5 | 10 | % |
+| Light of a filament at 90 % of its volts | lamp rerating: lumens as V^3.4 | 0.6989 | 0.7011 | +0.0021 | 0.03 | of full |
+| What it takes then | lamp rerating: watts as V^1.6 | 0.8449 | 0.8461 | +0.0012 | 0.02 | of full |
+| Two litres in a kettle of 2 kW after a minute | Q = m c dT, c = 4184 J/(kg K) | 14.37 | 14.35 | -0.017 | 0.3 | K |
+| Mechanical time constant of a motor | = maxon data sheet RE 40, 148867 | 4.67 | 4.67 | +0 | 0.05 | ms |
+| Speed of a motor without load | = maxon data sheet RE 40, 148867 | 7580 | 7576 | -4.1 | 15 | rpm |
+| Current of a motor without load | = maxon data sheet RE 40, 148867 | 0.137 | 0.137 | +0 | 0.001 | A |
+| Speed of a motor at 0.177 N m by its gradient | = maxon data sheet RE 40, 148867 | 7024 | 7022 | -2.4 | 15 | rpm |
+| Speed of a motor at 0.177 N m, as printed | maxon data sheet RE 40, 148867 | 6940 | 7022 | +82 | 70 | rpm (off, known) |
+| Current of a motor at 0.177 N m | = maxon data sheet RE 40, 148867 | 6 | 5.998 | -0.0021 | 0.05 | A |
+| Current of a motor that is held | = maxon data sheet RE 40, 148867 | 80.2 | 80.27 | +0.068 | 0.1 | A |
+| Torque of a motor that is held | maxon data sheet RE 40, 148867 | 2.42 | 2.424 | +0.0041 | 0.01 | N m |
+
 ** Bond
 :PROPERTIES:
 :CUSTOM_ID: checks-bond
@@ -1061,10 +1146,10 @@ runs the tests that have some.  Do not edit between the two marks.
 | starch in dough after 2 min at 75 C | Zanoni et al. (1995): 2.8e18 / s, 138 kJ/mol | 0.485 | 0.4842 | -0.00079 | 0.005 |  |
 | a sheet of ice of 2 mm in water of 20 C melts for | its heat of melting by the heat that comes | 306.3 | 313.1 | +6.8 | 15 | s |
 | iron from ore with charcoal | Fe2O3 + 3/2 C, 85 % of it | 0.5342 | 0.53 | -0.0042 | 0.006 | kg/kg |
-| steam of a loaf in a closed kitchen of 48 m3 | what it lost | 0.4804 | 0.4803 | -6e-06 | 0.048 | kg |
-| a litre of baked bread, by its weight | white pan bread 4.0 cm3/g (Food Sci. Technol. Res. 23, 181), 3 to 4 (American Society of Baking) | 4 | 4.536 | +0.54 | 0.8 | cm3/g |
+| steam of a loaf in a closed kitchen of 48 m3 | what it lost | 0.5897 | 0.5898 | +3.9e-05 | 0.059 | kg |
+| a litre of baked bread, by its weight | white pan bread 4.0 cm3/g (Food Sci. Technol. Res. 23, 181), 3 to 4 (American Society of Baking) | 4 | 4.465 | +0.46 | 0.8 | cm3/g |
 | 10 mm of wet concrete at 0 C freeze in a wind of -20 C after | heat of freezing by what the wind takes | 751.5 | 754 | +2.5 | 23 | s |
-| concrete that froze on its first night by that which did not | PCA: up to half is lost | 0.5 | 0.4997 | -0.00032 | 0.03 |  |
+| concrete that froze on its first night by that which did not | PCA: up to half is lost | 0.5 | 0.4997 | -0.00031 | 0.03 |  |
 
 ** Loose
 :PROPERTIES:

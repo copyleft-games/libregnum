@@ -8,6 +8,7 @@
  * laws, by its energy, and against itself with the parts in another order.
  */
 
+#include <float.h>
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
@@ -392,10 +393,48 @@ test_pace (void)
 
 /* What a source is told of the rest: what comes of it when its volts change, and what
  * there is when it is taken out. */
-static void
-test_supply (void)
+/* The highest voltage across any part or winding: rounding goes by it, and transformers make
+ * more than the sources have. */
+static gdouble
+find_highest (LrgCircuit  *c,
+              const Net   *net,
+              const guint *ids)
 {
-	const guint32    seed = (guint32) g_test_rand_int ();
+	LrgCircuitReading now;
+	gdouble           most = 0.0;
+	guint             i;
+
+	for (i = 0; i < net->n_parts; i++)
+	{
+		g_assert_true (lrg_circuit_read (c, ids[i], &now));
+		most = MAX (most, fabs (now.volts) * (net->parts[i].kind == LRG_CIRCUIT_KIND_TRANSFORMER ? MAX (net->parts[i].ratio, 1.0) : 1.0));
+	}
+	return most;
+}
+
+/* What lets through most, as it stands in the equations, where a transformer has its ohms
+ * by the square of its ratio.  Beside it a double keeps no less than its last bit of it:
+ * that share of what many ohms let through is rounding. */
+static gdouble
+find_best_way (const Net *net)
+{
+	gdouble most = 0.0;
+	guint   i;
+
+	for (i = 0; i < net->n_parts; i++)
+	{
+		const LrgCircuitPart *p = &net->parts[i];
+		const gdouble         square = p->kind == LRG_CIRCUIT_KIND_TRANSFORMER ? MAX (p->ratio * p->ratio, 1.0) : 1.0;
+
+		if (!p->open)
+			most = MAX (most, square / MAX (p->ohms, LRG_CIRCUIT_LEAST_OHMS));
+	}
+	return most;
+}
+
+static void
+check_supply (guint32 seed)
+{
 	g_autoptr(GRand) rand = g_rand_new_with_seed (seed);
 	guint            round;
 	guint            asked = 0;
@@ -408,8 +447,10 @@ test_supply (void)
 		guint                 ids[160];
 		g_autoptr(LrgCircuit) c = NULL;
 		guint                 i;
+		gdouble               best;
 
 		make_net (&net, rand);
+		best = find_best_way (&net);
 		c = build (&net, NULL, nodes, ids);
 		for (i = 0; i < net.n_parts; i++)
 		{
@@ -428,18 +469,18 @@ test_supply (void)
 			asked++;
 			g_assert_true (lrg_circuit_get_supply (c, ids[i], &volts, &ohms));
 			g_assert_cmpfloat (ohms, >, 0.0);
-			most = 1000.0 + fabs (volts);
+			most = 1000.0 + MAX (fabs (volts), find_highest (c, &net, ids));
 			if (isfinite (ohms))
 			{
 				const gdouble all = ohms + MAX (p->ohms, LRG_CIRCUIT_LEAST_OHMS);
 
 				g_assert_true (lrg_circuit_set_volts (c, ids[i], p->volts + 100.0));
 				g_assert_true (lrg_circuit_read (c, ids[i], &now));
-				if (fabs (now.amps * all - (volts - p->volts - 100.0)) > 1e-6 * most)
+				if (fabs (now.amps * all - (volts - p->volts - 100.0)) > (1e-6 + DBL_EPSILON * best * all) * most)
 					g_error ("seed %u round %u part %u: %g A and not %g", seed, round, i, now.amps, (volts - p->volts - 100.0) / all);
 				/* the rest is as it was to it */
 				g_assert_true (lrg_circuit_get_supply (c, ids[i], &volts, &again));
-				g_assert_cmpfloat_with_epsilon (again, ohms, 1e-6 * ohms);
+				g_assert_cmpfloat_with_epsilon (again, ohms, (1e-6 + DBL_EPSILON * best * all) * ohms);
 				g_assert_true (lrg_circuit_set_volts (c, ids[i], p->volts));
 			}
 			else
@@ -459,6 +500,17 @@ test_supply (void)
 		}
 	}
 	g_assert_cmpuint (asked, >, 1000);
+}
+
+static void
+test_supply (void)
+{
+	/* a source with nothing behind it was told of 1.3e11 ohms, which were rounding */
+	check_supply (3218601098u);
+	/* nets in which a winding has more volts than any source */
+	check_supply (269257u);
+	check_supply (3769455u);
+	check_supply ((guint32) g_test_rand_int ());
 }
 
 int
