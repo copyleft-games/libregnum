@@ -8,7 +8,7 @@
 
 One =bond3d= anywhere joins what the level has: the rooms of its =air-flow3d= (or =air3d=), the floors of its =liquid3d=, each =water3d=. The other parts need it. Without one, water and air of a level do not know of each other: a flood in a closed room does not press its air, and nothing comes up in bubbles.
 
-#+begin_src yaml
+#+begin_src yaml :load level
 - name: Air
   components:
     - {type: air3d, props: {quality: medium}}

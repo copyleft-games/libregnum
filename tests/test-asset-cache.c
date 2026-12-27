@@ -240,11 +240,13 @@ test_damage (Fixture       *f,
 	g_assert_null (lrg_asset_cache_load (f->cache, other));
 	/* links, pipes and folders are not read */
 	g_assert_true (g_file_set_contents (aside, whole, (gssize) length, NULL));
+#ifdef G_OS_UNIX
 	g_assert_cmpint (symlink (aside, path), ==, 0);
 	g_assert_null (lrg_asset_cache_load (f->cache, key));
 	g_unlink (path);
 	g_assert_cmpint (mkfifo (path, 0600), ==, 0);
 	g_assert_null (lrg_asset_cache_load (f->cache, key));
+#endif
 	g_unlink (path);
 	g_assert_cmpint (g_mkdir (path, 0700), ==, 0);
 	g_assert_null (lrg_asset_cache_load (f->cache, key));

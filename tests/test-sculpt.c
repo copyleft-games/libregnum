@@ -164,8 +164,18 @@ assert_same (const LrgMeshData *a,
 		stride = i == LRG_MESH_ATTRIBUTE_UV || i == LRG_MESH_ATTRIBUTE_UV2 || i == LRG_MESH_ATTRIBUTE_JOINTS ? 8
 		       : i == LRG_MESH_ATTRIBUTE_POSITION || i == LRG_MESH_ATTRIBUTE_NORMAL ? 12 : 16;
 		g_assert_true ((a->attrs[i] == NULL) == (b->attrs[i] == NULL));
-		if (a->attrs[i] != NULL)
-			g_assert_true (memcmp (a->attrs[i], b->attrs[i], stride * a->n_vertices) == 0);
+		if (a->attrs[i] != NULL && memcmp (a->attrs[i], b->attrs[i], stride * a->n_vertices) != 0)
+		{
+			const guint32 *x = (const guint32 *) a->attrs[i];
+			const guint32 *y = (const guint32 *) b->attrs[i];
+			gsize          at = 0;
+
+			while (x[at] == y[at])
+				at++;
+			g_error ("attribute %u of vertex %u of %u, number %u: %08x and %08x (%.9g and %.9g)", i, (guint) (at * 4 / stride),
+			         a->n_vertices, (guint) (at % (stride / 4)), x[at], y[at],
+			         ((const gfloat *) a->attrs[i])[at], ((const gfloat *) b->attrs[i])[at]);
+		}
 	}
 	for (i = 0; i < lrg_mesh_data_get_n_layers (a); i++)
 	{

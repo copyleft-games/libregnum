@@ -1,0 +1,192 @@
+--- a/src/hdf/btree.c
++++ b/src/hdf/btree.c
+@@ -253,9 +253,24 @@
+   address_of_right_sibling =
+       readValue(reader, reader->superblock.size_of_offsets);
+ 
++  /* libregnum: what a damaged file says of its sizes must fit an int, in the
++   * chunk and in the whole array */
+   elements = 1;
+-  for (j = 0; j < data->ds.dimensionality; j++)
+-    elements *= data->datalayout_chunk[j];
++  {
++    int64_t all = data->datalayout_chunk[data->ds.dimensionality];
++
++    if (all <= 0)
++      return MYSOFA_INVALID_FORMAT;
++    for (j = 0; j < data->ds.dimensionality; j++) {
++      if (data->datalayout_chunk[j] <= 0 || data->datalayout_chunk[j] > INT_MAX / elements)
++        return MYSOFA_INVALID_FORMAT;
++      elements *= data->datalayout_chunk[j];
++      if (data->ds.dimension_size[j] > (uint64_t)(INT_MAX / all))
++        return MYSOFA_INVALID_FORMAT;
++      if (data->ds.dimension_size[j] > 0) /* an array may be empty */
++        all *= (int64_t)data->ds.dimension_size[j];
++    }
++  }
+   dy = data->datalayout_chunk[1];
+   dz = data->datalayout_chunk[2];
+   dw = data->datalayout_chunk[3];
+@@ -289,6 +304,16 @@
+         start[j] = readValue(reader, 8);
+         mylog("start %d %" PRIu64 "\n", j, start[j]);
+       }
++      for (j = 0; j < data->ds.dimensionality; j++) /* libregnum */
++        if (start[j] > (uint64_t)(INT_MAX - data->datalayout_chunk[j]))
++          break;
++      if (j < data->ds.dimensionality) {
++        /* the key after the last chunk may say anything */
++        if (e >= entries_used)
++          break;
++        free(output);
++        return MYSOFA_INVALID_FORMAT;
++      }
+ 
+       if (readValue(reader, 8)) {
+         break;
+@@ -315,7 +340,14 @@
+       }
+ 
+       olen = elements * size;
+-      err = gunzip(size_of_chunk, input, &olen, output);
++      /* libregnum: a chunk need be neither deflated nor shuffled */
++      if (data->filters & 1)
++        err = gunzip(size_of_chunk, input, &olen, output);
++      else {
++        err = size_of_chunk != (uint32_t)olen;
++        if (!err)
++          memcpy(output, input, olen);
++      }
+       free(input);
+ 
+       mylog("   gunzip %d %d %d\n", err, olen, elements * size);
+@@ -324,6 +356,18 @@
+         return MYSOFA_INVALID_FORMAT; // LCOV_EXCL_LINE
+       }
+ 
++      if (!(data->filters & 2)) { /* libregnum */
++        char *sorted = malloc(elements * size);
++        if (!sorted) {
++          free(output);
++          return MYSOFA_NO_MEMORY;
++        }
++        for (i = 0; i < olen; i++)
++          sorted[(i % size) * elements + i / size] = output[i];
++        memcpy(output, sorted, olen);
++        free(sorted);
++      }
++
+       switch (data->ds.dimensionality) {
+       case 1:
+         for (i = 0; i < olen; i++) {
+--- a/src/hdf/dataobject.c
++++ b/src/hdf/dataobject.c
+@@ -620,6 +620,7 @@
+ 000010d0  00 00 00 00 00 08 17 00  01 00 00 03 02 03 01 48  |...............H|
+ */
+ static int readOHDRHeaderMessageFilterPipelineV1(struct READER *reader,
++                                                 struct DATAOBJECT *data, /* libregnum */
+                                                  uint8_t filters) {
+   int i, j;
+   uint16_t filter_identification_value, flags, number_client_data_values,
+@@ -635,6 +636,7 @@
+     switch (filter_identification_value) {
+     case 1:
+     case 2:
++      data->filters |= filter_identification_value; /* libregnum */
+       break;
+     default:
+       // LCOV_EXCL_START
+@@ -671,6 +673,7 @@
+ }
+ 
+ static int readOHDRHeaderMessageFilterPipelineV2(struct READER *reader,
++                                                 struct DATAOBJECT *data, /* libregnum */
+                                                  uint8_t filters) {
+   int i, j;
+   uint16_t filter_identification_value, flags, number_client_data_values;
+@@ -690,6 +693,7 @@
+     switch (filter_identification_value) {
+     case 1:
+     case 2:
++      data->filters |= filter_identification_value; /* libregnum */
+       break;
+     default:
+       // LCOV_EXCL_START
+@@ -713,7 +717,8 @@
+   return MYSOFA_OK;
+ }
+ 
+-static int readOHDRHeaderMessageFilterPipeline(struct READER *reader) {
++static int readOHDRHeaderMessageFilterPipeline(struct READER *reader,
++                                               struct DATAOBJECT *data) { /* libregnum */
+   int filterversion, filters;
+ 
+   filterversion = mysofa_getc(reader);
+@@ -732,9 +737,9 @@
+ 
+   switch (filterversion) {
+   case 1:
+-    return readOHDRHeaderMessageFilterPipelineV1(reader, filters);
++    return readOHDRHeaderMessageFilterPipelineV1(reader, data, filters);
+   case 2:
+-    return readOHDRHeaderMessageFilterPipelineV2(reader, filters);
++    return readOHDRHeaderMessageFilterPipelineV2(reader, data, filters);
+   default:
+     // LCOV_EXCL_START
+     mylog(
+@@ -852,6 +857,11 @@
+   if (dim >= sizeof(ds->dimension_size) / sizeof(ds->dimension_size[0]))
+     return MYSOFA_UNSUPPORTED_FORMAT; // LCOV_EXCL_LINE
+ 
++  /* libregnum: a call that is counted; with a size of 0 further in nothing else
++   * would be, however large the others are */
++  if (mysofa_tell(reader) < 0)
++    return MYSOFA_READ_ERROR;
++
+   for (i = 0; i < ds->dimension_size[dim]; i++) {
+     if (dim + 1 < ds->dimensionality) {
+       if (!!(err = readDataDim(reader, da, dt, ds, dim + 1))) {
+@@ -1136,7 +1146,7 @@
+         return err;
+       break;
+     case 11: /* Filter Pipeline Message */
+-      if (!!(err = readOHDRHeaderMessageFilterPipeline(reader)))
++      if (!!(err = readOHDRHeaderMessageFilterPipeline(reader, dataobject)))
+         return err;
+       break;
+     case 12: /* Attribute Message */
+--- a/src/hdf/fractalhead.c
++++ b/src/hdf/fractalhead.c
+@@ -15,7 +15,8 @@
+ 
+ #define MAX_NAME_LENGTH (0x100)
+ 
+-static int log2i(int a) { return round(log2(a)); }
++/* libregnum: sizes have 64 bits; cut to 32 they could be 0 or below */
++static int log2i(uint64_t a) { return a > 0 ? (int)round(log2((double)a)) : 0; }
+ 
+ static int directblockRead(struct READER *reader, struct DATAOBJECT *dataobject,
+                            struct FRACTALHEAP *fractalheap) {
+@@ -448,6 +449,11 @@
+     return MYSOFA_UNSUPPORTED_FORMAT;
+   }
+ 
++  /* libregnum: none of them has a logarithm when it is 0 */
++  if (iblock_size == 0 || fractalheap->starting_block_size == 0 ||
++      fractalheap->maximum_direct_block_size == 0)
++    return MYSOFA_INVALID_FORMAT;
++
+   /*	 The number of rows of blocks, nrows, in an indirect block of size
+    * iblock_size is given by the following expression: */
+   nrows = (log2i(iblock_size) - log2i(fractalheap->starting_block_size)) + 1;
+--- a/src/hdf/reader.h
++++ b/src/hdf/reader.h
+@@ -128,6 +128,7 @@
+   struct FRACTALHEAP attributes_heap;
+ 
+   int datalayout_chunk[HDF_MAX_DIMENSIONALITY + 1];
++  int filters; /* libregnum: 1 deflated, 2 shuffled */
+ 
+   struct MYSOFA_ATTRIBUTE *attributes;
+   struct DIR *directory;

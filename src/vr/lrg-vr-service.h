@@ -539,4 +539,26 @@ gboolean lrg_vr_service_get_hand_state (LrgVRService   *self,
                                         LrgVRHand       hand,
                                         LrgVRHandState *state);
 
+/**
+ * lrg_vr_service_set_default:
+ * @service: (nullable): the headset of this process, or %NULL for none
+ *
+ * Names the service that parts of a level use when they are not given one, such as
+ * #LrgVRHeadComponent.  A game calls it once, with the service it draws with.
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_vr_service_set_default (LrgVRService *service);
+
+/**
+ * lrg_vr_service_get_default:
+ *
+ * Returns: (transfer none) (nullable): what was set
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVRService * lrg_vr_service_get_default (void);
+
 G_END_DECLS

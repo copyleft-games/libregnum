@@ -597,3 +597,20 @@ lrg_vr_service_get_hand_state (LrgVRService   *self,
     }
     return state->active;
 }
+
+/* the headset of this process; the main thread's */
+static LrgVRService *default_service = NULL;
+
+void
+lrg_vr_service_set_default (LrgVRService *service)
+{
+    g_return_if_fail (service == NULL || LRG_IS_VR_SERVICE (service));
+
+    g_set_object (&default_service, service);
+}
+
+LrgVRService *
+lrg_vr_service_get_default (void)
+{
+    return default_service;
+}

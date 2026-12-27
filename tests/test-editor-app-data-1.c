@@ -811,6 +811,10 @@ test_theme_preview_and_use (EditorAppFixture *f,
 	lrg_property_row_apply_value (lrg_property_grid_get_row (grid, "accent"), &v);
 	efx_frames (f, 2);
 	click_in (f, e, "data-save");
+	g_assert_false (lrg_editor_data_editor_get_dirty (e));
+	g_free (text);
+	text = read_file (path);
+	g_assert_nonnull (strstr (text, "#3355ff"));
 	c = lrg_theme_get_accent_color (lrg_widget_get_theme (LRG_WIDGET (lrg_editor_app_get_canvas (f->app))));
 	g_assert_cmpuint (c->b, ==, 0xff);
 }

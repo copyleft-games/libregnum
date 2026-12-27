@@ -428,7 +428,7 @@ gallery_add (LrgEditorThemeGallery *self,
 	card.theme = lrg_theme_new_preset (value);
 	if (card.theme == NULL)
 	{
-		file = (strchr (value, '/') != NULL) ? g_strdup (value) : lrg_editor_settings_find_theme_file (value);
+		file = (strchr (value, '/') != NULL || strchr (value, G_DIR_SEPARATOR) != NULL) ? g_strdup (value) : lrg_editor_settings_find_theme_file (value);
 		if (file != NULL)
 			card.theme = lrg_theme_new_from_file (file, NULL);
 	}
@@ -469,7 +469,7 @@ gallery_sync (LrgEditorThemeGallery *self)
 	for (i = 0; i < self->cards->len; i++)
 		if (g_strcmp0 (g_array_index (self->cards, ThemeCard, i).value, value) == 0)
 			return;
-	if (strchr (value, '/') != NULL || g_str_has_suffix (value, ".yaml") || g_str_has_suffix (value, ".yml"))
+	if (strchr (value, '/') != NULL || strchr (value, G_DIR_SEPARATOR) != NULL || g_str_has_suffix (value, ".yaml") || g_str_has_suffix (value, ".yml"))
 	{
 		g_autofree gchar *base = g_path_get_basename (value);
 

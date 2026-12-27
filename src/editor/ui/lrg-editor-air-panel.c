@@ -799,17 +799,46 @@ sounds_now (LrgEditorAirPanel *self)
 	EditorAirFound *look = fresh_look (self);
 	LrgEditorView  view;
 	gfloat         ear[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat         ahead[3] = { 0.0f, 0.0f, -1.0f };
+	gfloat         up[3] = { 0.0f, 1.0f, 0.0f };
+	guint          k;
 
 	if (look == NULL)
 		return NULL;
 	if (look->has_ear)
+	{
 		memcpy (ear, look->ear, sizeof ear);
+		memcpy (ahead, look->ahead, sizeof ahead);
+		memcpy (up, look->up, sizeof up);
+	}
 	else if (self->app->view != NULL)
 	{
 		lrg_editor_view_state_get_view (self->app->view, -1, &view);
 		memcpy (ear, view.position, sizeof ear);
+		for (k = 0; k < 3; k++)
+			ahead[k] = view.target[k] - view.position[k];
 	}
-	return editor_air_sounds (look, ear);
+	return editor_air_sounds (look, ear, ahead, up);
+}
+
+/* "in front", "35\302\260 left", "behind, 20\302\260 up" */
+static gchar *
+side_text (const EditorAirSound *s)
+{
+	const gfloat      off = fabsf (s->right);
+	g_autofree gchar *around = NULL;
+
+	if (fabsf (s->above) >= 75.0f)
+		return g_strdup (s->above > 0.0f ? "overhead" : "below");
+	if (off < 5.0f)
+		around = g_strdup ("in front");
+	else if (off > 175.0f)
+		around = g_strdup ("behind");
+	else
+		around = g_strdup_printf ("%.0f\302\260 %s", (gdouble) off, s->right > 0.0f ? "right" : "left");
+	if (fabsf (s->above) < 5.0f)
+		return g_steal_pointer (&around);
+	return g_strdup_printf ("%s, %.0f\302\260 %s", around, (gdouble) fabsf (s->above), s->above > 0.0f ? "up" : "down");
 }
 
 static void
@@ -823,6 +852,7 @@ fill_sounds (LrgEditorAirPanel *self)
 	for (i = 0; all != NULL && i < all->len; i++)
 	{
 		const EditorAirSound *s = &g_array_index (all, EditorAirSound, i);
+		g_autofree gchar     *side = side_text (s);
 		Row                  *row;
 
 		if (!s->in_air)
@@ -830,7 +860,7 @@ fill_sounds (LrgEditorAirPanel *self)
 		else if (!s->found)
 			row = list_add (&self->sounds, s->name, s->guid, "only through walls");
 		else
-			row = list_add (&self->sounds, s->name, s->guid, "%.1f m   %s   -%.0f dB, -%.0f", (gdouble) s->path.length,
+			row = list_add (&self->sounds, s->name, s->guid, "%s   %.1f m   %s   -%.0f dB, -%.0f", side, (gdouble) s->path.length,
 			                s->path.in_sight ? "in sight" : s->path.n_bends == 1 ? "1 corner" : s->path.n_bends == 2 ? "2 corners" : "3+ corners",
 			                20.0 * log10 (MAX (s->path.length, 0.1f)) + (gdouble) s->path.loss[3],
 			                20.0 * log10 (MAX (s->path.length, 0.1f)) + (gdouble) s->path.loss[6]);
@@ -1227,6 +1257,7 @@ typedef struct
 {
 	LrgDebugDraw       *draw;
 	LrgEditorSelection *selection;
+	gboolean            parts;          /* FALSE: only where the level is heard from */
 } Drawing;
 
 /* Not by lrg_node_foreach(), which can end but not leave out what is below a node
@@ -1240,7 +1271,7 @@ draw_node (LrgNode       *node,
 
 	if (!lrg_node_get_visible (node))
 		return;
-	if (editor_air_is_part (node))
+	if ((to->parts && editor_air_is_part (node)) || lrg_node_find_component (node, "audio-listener") != NULL)
 		editor_air_draw_node (node, to->draw, to->selection != NULL && lrg_editor_selection_contains (to->selection, node));
 	for (i = 0; children != NULL && i < children->len; i++)
 		draw_node (g_ptr_array_index (children, i), to);
@@ -1467,6 +1498,8 @@ guint
 lrg_editor_air_panel_record_overlay (LrgEditorAirPanel *self,
                                      LrgDebugDraw      *draw)
 {
+	gboolean parts;
+
 	g_return_val_if_fail (LRG_IS_EDITOR_AIR_PANEL (self), 0);
 	g_return_val_if_fail (LRG_IS_DEBUG_DRAW (draw), 0);
 
@@ -1476,9 +1509,10 @@ lrg_editor_air_panel_record_overlay (LrgEditorAirPanel *self,
 	lrg_debug_draw_push (draw);
 	lrg_debug_draw_set_depth_test (draw, FALSE);
 	/* while the level plays things are where the game has them */
-	if ((self->overlay & LRG_EDITOR_AIR_OVERLAY_PARTS) && playing_world (self) == NULL && has_parts (self))
+	parts = (self->overlay & LRG_EDITOR_AIR_OVERLAY_PARTS) && has_parts (self);
+	if ((parts || (self->overlay & LRG_EDITOR_AIR_OVERLAY_WAYS)) && playing_world (self) == NULL)
 	{
-		const Drawing to = { draw, lrg_editor_get_selection (editor_of (self)) };
+		const Drawing to = { draw, lrg_editor_get_selection (editor_of (self)), parts };
 
 		draw_node (lrg_level_get_root (lrg_editor_get_level (editor_of (self))), &to);
 	}
@@ -2050,7 +2084,6 @@ on_quality (LrgComboBox *box,
 
 static void
 on_budget (LrgSpinBox *box,
-           gdouble     number,
            gpointer    user_data)
 {
 	LrgEditorAirPanel *self = LRG_EDITOR_AIR_PANEL (user_data);
@@ -2102,7 +2135,6 @@ on_slice_box (LrgComboBox *box,
 
 static void
 on_slice_at (LrgSpinBox *box,
-             gdouble     number,
              gpointer    user_data)
 {
 	LrgEditorAirPanel *self = LRG_EDITOR_AIR_PANEL (user_data);

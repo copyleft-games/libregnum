@@ -15,7 +15,7 @@ make keystore                                     # host: a release key (PKCS12,
 APK_KEYSTORE_PASSWORD=... make ANDROID=1 apk APK_GAME=... APK_KEYSTORE=~/.local/share/libregnum-android/release.jks APK_KEY_ALIAS=release
 make ANDROID=1 apk-push APK_GAME=... PUSH_FILES=dir PUSH_DEST=sub   # host: adb push into the app's files dir
 make ANDROID=1 test-emulator APK_GAME=...         # APK on an Android 15 emulator (podman + /dev/kvm)
-make WINDOWS=1 test              # under Wine;  make ARM64=1 test: under qemu (slow: hours)
+make WINDOWS=1 test              # under Wine;  make ARM64=1 test RUN_JOBS=16: under qemu, side by side (in turn: hours)
 make ANDROID=1 test-apk test-shaders
 make targets                     # list; make <switch> print-target | print-container
 make test-build-system           # build-system tests + native no-regression gate

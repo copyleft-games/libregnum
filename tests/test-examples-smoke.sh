@@ -55,6 +55,8 @@ CASES=(
 	'destruction-replication|--self-test|'
 	'destruction-fire|--self-test|'
 	'destruction-ai|--self-test|'
+	'binaural-demo|--self-test|'
+	'hrtf-fitting|--self-test|'
 	'netcode-demo||'
 	'lag-compensation-demo||'
 	'liquids|--license|'

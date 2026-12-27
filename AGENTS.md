@@ -32,7 +32,7 @@ libregnum/
 │   ├── ecs/                  # World, GameObject, Component + transform/sprite/collider/animator
 │   ├── graphics/             # Window, Renderer, Camera (7 types), Drawable, GltfInfo, ModelAnimator, StaticBatch, BillboardBatch, Terrain, SkyDome, LightSet
 │   ├── input/                # Keyboard, Mouse, Gamepad, InputMap/Action/Binding
-│   ├── audio/                # AudioManager, SoundBank, MusicTrack, WaveData, ProceduralAudio
+│   ├── audio/                # AudioManager, SoundBank, MusicTrack, WaveData, ProceduralAudio, Hrtf (measured heads, .rhrtf, SOFA through src/audio/vendor/libmysofa), Binaural (headphones)
 │   │
 │   │ # Game Systems
 │   ├── ui/                   # 8 widgets, 3 layouts, Theme, Canvas
@@ -589,6 +589,14 @@ lrg_procedural_audio_play (synth);
  * lrg_procedural_audio_update () each frame stays harmless */
 ```
 
+### Listening (0.41)
+
+`LrgBinaural` filters by a measured head (`LrgHrtf`, `data/hrtf/`); docs: `docs/modules/audio/{binaural,hrtf-profiles,mixer}.org`.
+
+- The player's choice (`lrg_audio_manager_set_listening()`, `set_mono()`, kept by `LrgAudioSettings`) outranks a level's `ears`; `LrgAirSoundComponent` polls it (`follow_player()`), except when it renders offline.
+- With the default `game`, every output stays byte for byte that of 0.40 (`tests/test-binaural-off.c`).
+- Nothing in `lrg_binaural_add*()` or `render()` may allocate, lock or wait. The mixer does both, so it renders on its own thread (`src/audio/lrg-mixer-thread.c`), never in the device's callback.
+
 ### Wave Data (Audio Samples)
 
 ```c
@@ -805,7 +813,7 @@ One damage model for every environment; the module index is `docs/modules/destru
 - **Physics callbacks queue**: never apply damage inside an `LrgDynamicsWorld` signal; queue it. The world only listens to `contact-added` while bodies are bound (the dynamics world computes contact info only while someone listens).
 - **Implementations** call `lrg_destructible_emit_state_changed()` for changes outside `apply_damage` (the wrapper emits for `apply_damage` and `restore`), `lrg_destructible_emit_debris_spawned()` for each new body, keep bounds current and load all-or-nothing.
 - **Effects** never open the audio device (`IsAudioDeviceReady()`, not `grl_audio_device_get_default()`, which opens it); clips are synthesized by `lrg_destruction_effects_preload_sounds()` on a worker into a refcounted cache.
-- **Test gates** (in `make test`): `tests/test-api-coverage.sh` fails when a function documented `Since: 0.16` is not called by any test (`--since 0.15 --list` shows older gaps); `tests/test-doc-snippets.sh` compiles every C block of the destruction pages (statement lists are wrapped in a function; a column-0 `{` or `#include`/`typedef`/`G_DECLARE` makes a block a whole file; `:snippet no` skips one; `:snippet run` blocks are whole programs, linked and run, exit 0; a `for` body brace at column 0 also makes a block a whole file, so write such blocks as functions).
+- **Test gates** (in `make test`): `tests/test-signal-handlers.py` compares the parameters of every signal handler with its `g_signal_new()` (0.41; the cast hides a wrong one, which then crashes or only works on Linux); `tests/test-api-coverage.sh` fails when a function documented `Since: 0.16` is not called by any test (`--since 0.15 --list` shows older gaps); `tests/test-doc-snippets.sh` compiles every C block of the destruction pages (statement lists are wrapped in a function; a column-0 `{` or `#include`/`typedef`/`G_DECLARE` makes a block a whole file; `:snippet no` skips one; `:snippet run` blocks are whole programs, linked and run, exit 0; a `for` body brace at column 0 also makes a block a whole file, so write such blocks as functions).
 - **Fracture (0.16)**: `LrgFracture` takes any closed outward mesh; patterns, bonds (`get_bond`), hierarchies and worker jobs (`build_start`/`job_wait`, picked up at a fixed tick). Cut geometry lives in `src/physics/lrg-fracture-geometry.c`; any change there must pass `LRG_TEST_FUZZ_ROUNDS=6000 test-fracture-shapes -p /fracture/shapes/fuzz-blobs` (block solids found every bug the analytic tests missed: shared bridge corners, collinear corners on diagonals, edge-touching solids).
 - **Structures (M3)**: `LrgStressSolver` solves J M^-1 J^T x = -J v0 with preconditioned conjugate gradients (Gauss-Seidel needed ~16000 sweeps for an 8-node chain; CG converges in < 64). `LrgDestructibleMesh` keeps falling clusters' nodes and bonds in the graph, moves them with the body and anchors them at contacts (`evaluate_clusters`), so a building cut off its foundation folds instead of standing rigid; real strengths hold buildings up, games lower `strength-scale` (the example: 0.2). Bond tension is bending minus axial compression (the kern rule, 0.16 M6): walls under their own weight hold. Parts must not overlap (they bond only where faces lie on each other). `destructible-mesh3d` joins on its first fixed update; a `structure` stands from the next tick. In a level, a node's `destructible:` block (0.16.2) is parsed into that component description (`parse_destructible()` in `lrg-level-serializer.c`) and saved in component form; never give it its own node object. `LrgDestructibleStructure` (0.16.4) names a mesh's parts: a prepared mesh grows (`grow()` shares `add_part_chunks`/`bond_part`/`bond_touching`/`anchor_chunks` with `prepare()`; keep `bond_touching`'s pair order, the golden depends on it) and drops a part in place (`drop_part_chunks`); removed parts keep their indices, restore keeps them removed, and a state from another membership is refused. The component's structures are `LrgDestructibleStructure`s (object data on the world); members are named by GUID, else entity name.
 - **2D (M5)**: the 2D `LrgPhysicsWorld` resolves contacts only with `contact-solver` on (default off keeps old games unchanged; `src/physics/lrg-collide2d.c` is the narrow phase). Polygon shapes are convex and CCW; chain shapes are two-sided, static only, and never collide with each other. `LrgDestructibleTerrain2D`, `LrgDestructibleTilemap`, `LrgSpriteShatter` (`docs/modules/destruction/2d.org`) all take `units-per-meter`: materials and stress are in metres, positions in world units. The tilemap's stress graph is built over the intact picture (solver state indices depend on it); `rebuild()` adopts a hand-edited layer.

@@ -664,9 +664,11 @@ static gboolean progress_signal_received = FALSE;
 static void
 on_achievement_progress (LrgAchievementManager  *manager,
                          LrgAchievement         *achievement,
-                         LrgAchievementProgress *progress,
+                         gint64                  current,
+                         gint64                  target,
                          gpointer                user_data)
 {
+    g_assert_cmpint (current, ==, 5);
     progress_signal_received = TRUE;
 }
 

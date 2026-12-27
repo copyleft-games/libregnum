@@ -257,7 +257,8 @@ static const gchar *description =
 	"  groom apply* FILE.rgroom OUT.glb mesh=MODEL [detail=card|full|simple] [--node N] | groom info FILE\n"
 	"                                   hair, fur and feathers on a model\n"
 	"  air info|materials|breathe [QUALITY]|create KIND [location=[x,y,z]]|material M --node N|preset NAME --node N|\n"
-	"      sounds|bake* [OUT.rair] [level=0..2]|show [PAGE] [overlay=[...]]|slice QUANTITY [axis=y] [at=1.2]\n"
+	"      sounds [listener=[x,y,z]] [forward=[x,y,z]]|heads|\n"
+	"      bake* [OUT.rair] [level=0..2]|show [PAGE] [overlay=[...]]|slice QUANTITY [axis=y] [at=1.2]\n"
 	"  substance list [SEARCH]|get M|make TITLE LIKE|set M PROPERTY VALUE [SOURCE]|tests|test TEST M[,M...] [thickness=\"4 mm\"] [wav=F]|\n"
 	"      report M [OUT.org]|guesses M [TEST]|users M|give M [--node N]|compare X Y|parts [--node N]|switch PART on|off|unsaid [whose=project]\n"
 	"      [factor=F] [--node N]|show [tests|values|chart|switches] [M[,M...]] [test=T]\n"
@@ -4083,7 +4084,7 @@ static const M67Verb m67_render_verbs[] = {
 	{ "show", "render.show", { "mode", NULL }, NULL, { NULL }, FALSE },
 };
 
-/* air info|materials|material|breathe|items|create|presets|preset|sounds|bake|show|slice (0.36; the air.* methods
+/* air info|materials|material|breathe|items|create|presets|preset|sounds|heads|bake|show|slice (0.36; the air.* methods
  * of lrg-editor-server-air.c and the Air panel) */
 static const M67Verb m67_air_verbs[] = {
 	{ "info", "air.info", { NULL }, NULL, { NULL }, FALSE },
@@ -4095,6 +4096,7 @@ static const M67Verb m67_air_verbs[] = {
 	{ "presets", "air.presets", { "type", NULL }, NULL, { NULL }, FALSE },
 	{ "preset", "air.preset", { "name", NULL }, NULL, { NULL }, TRUE },
 	{ "sounds", "air.sounds", { NULL }, NULL, { NULL }, FALSE },
+	{ "heads", "air.heads", { NULL }, NULL, { NULL }, FALSE },
 	{ "bake", "air.bake", { "@output", NULL }, NULL, { NULL }, FALSE },
 	{ "show", "air.show", { "page", NULL }, NULL, { NULL }, FALSE },
 	{ "slice", "air.slice", { "quantity", NULL }, NULL, { NULL }, FALSE },

@@ -409,7 +409,11 @@ test_external_dir_desktop (void)
 
 	/* the user data dir is isolated per test (G_TEST_OPTION_ISOLATE_DIRS);
 	 * the program name is argv[0], a path here: its last component */
+#ifdef G_OS_WIN32
+	g_assert_cmpstr (name, ==, "test-platform.exe");
+#else
 	g_assert_cmpstr (name, ==, "test-platform");
+#endif
 	expected = g_build_filename (g_get_user_data_dir (), name, NULL);
 	g_assert_false (g_file_test (expected, G_FILE_TEST_IS_DIR));
 

@@ -73,6 +73,9 @@ G_DECLARE_FINAL_TYPE (LrgEditorScriptApi, lrg_editor_script_api, LRG, EDITOR_SCR
  * lrg_editor_script_api_set_actions() lrg_editor_script_api_add_menu_item()
  * keeps the tools in its own list and menu but registers no actions.
  *
+ * What runs in it holds it as its "editor", and it holds that in turn: call
+ * g_object_run_dispose() on it before the last g_object_unref(), or neither ends.
+ *
  * Returns: (transfer full): a new #LrgEditorScriptApi
  */
 LRG_AVAILABLE_IN_ALL

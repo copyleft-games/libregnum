@@ -1,0 +1,34 @@
+#+title: Measured heads
+#+description: Where the files of this folder come from, their license and how they were made
+
+What two ears make of a sound from each of 812 directions, for =LrgHrtf= (=docs/modules/audio/hrtf-profiles.org=).
+
+* Source and license
+
+SADIE II database, AudioLab, Department of Electronic Engineering, University of York (Gavin Kearney and others), version 2 of 2024-06-18, https://doi.org/10.5281/zenodo.12092466. Apache License 2.0; the text is in =LICENSE=, as it lies in the record. C. Armstrong, L. Thresh, D. Murphy and G. Kearney, "A Perceptual Evaluation of Individual and Non-Individual HRTFs: A Case Study of the SADIE II Database", Applied Sciences 8 (2018), 2029.
+
+The files were changed: each response is minimum phase and 128 samples long with its delay beside it, equalised to the average of all directions, and interpolated to 812 directions.
+
+* Files
+
+| File        | Subject                             | Ear to ear | Source                              | SHA-256 of the source                                            |
+|-------------+-------------------------------------+------------+-------------------------------------+------------------------------------------------------------------|
+| ku100.rhrtf | D1, the dummy head Neumann KU 100   | 686 us     | D1_48K_24bit_256tap_FIR_SOFA.sofa   | 9af7cb19531e52fb7ae8ec92621e6ab62b1d5fe584b3742be36699a0ddb0ccd4 |
+| h10.rhrtf   | H10, a person                       | 552 us     | H10_48K_24bit_256tap_FIR_SOFA.sofa  | b48cf93b1b3919fa61a787242c75763fad2a4b0ee3464e53e165ba12a9720fde |
+| h11.rhrtf   | H11, a person                       | 632 us     | H11_48K_24bit_256tap_FIR_SOFA.sofa  | f6c57499831ffbb9ca1e35c0342655d52d42b2182a2f34ecf1238e5eb7aa2ec0 |
+| h13.rhrtf   | H13, a person                       | 608 us     | H13_48K_24bit_256tap_FIR_SOFA.sofa  | beb0d077c7a9dac5ecba74f672c5ab88eb88f75ca1d7d72d212bccb1ff6b411e |
+| h14.rhrtf   | H14, a person                       | 531 us     | H14_48K_24bit_256tap_FIR_SOFA.sofa  | 138534b11963beeffd6383eee936e64c876084c2d9eea75e3f891dd487a61958 |
+| h19.rhrtf   | H19, a person                       | 624 us     | H19_48K_24bit_256tap_FIR_SOFA.sofa  | d28380500d40f428af702d90dbfdcef86328071796d45adf4a5822d88f49167c |
+
+The five people were chosen from the 18 of the database because they are the furthest from =ku100= and from each other: by the root mean square of the difference of their spectra from 4 to 16 kHz over 200 directions (4.5 dB and more), which also spreads the width of their heads.
+
+Each file ends with the SHA-256 of what is before it; =lrghrtf info FILE= refuses one that was damaged.
+
+* How they were made
+
+#+begin_src bash
+for pair in D1:ku100 H10:h10 H11:h11 H13:h13 H14:h14 H19:h19
+do
+	lrghrtf convert --name="${pair#*:}" --origin="SADIE II ${pair%:*}, University of York, Apache-2.0; changed: minimum phase, equalised, on 812 directions" "${pair%:*}_48K_24bit_256tap_FIR_SOFA.sofa" "${pair#*:}.rhrtf"
+done
+#+end_src

@@ -71,6 +71,7 @@ bench/build/release/bench/lrg-bench -l           # list scenarios
 | =first-use-prewarm= | =first-use-queue= plus one hidden draw of the scene in setup (the full loading-screen path) |
 | =midi-synth=    | 3 ms frames, a streamed busy MIDI song (~60 voices) through =LrgMidiSynth= |
 | =sound-bed=     | 3 ms frames, a streamed 6-layer =LrgSoundBed=, always crossfading, reverb  |
+| =ears-headphones=, =ears-binaural=, =ears-binaural-64= | 32 sounds in a room, the head turning, 16 blocks of 256 samples a frame: a sixteenth of the frame is a block; a ball for a head, a measured one with 16 filters, with 64 |
 | =procedural=    | 3 ms frames, a streamed =LrgProceduralAudio= subclass (48 sine partials)   |
 | =music-ogg=     | 3 ms frames, a streamed Vorbis track through =LrgMusicTrack=               |
 | =music-mp3=     | 3 ms frames, a streamed MP3 track through =LrgMusicTrack=                  |

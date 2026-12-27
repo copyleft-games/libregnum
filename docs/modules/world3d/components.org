@@ -530,6 +530,8 @@ The ears. On world entry its entity becomes the world's listener (=lrg_world3d_s
 | =lrg_audio_listener_component_sync()= | push the pose now |
 | =lrg_audio_listener_component_get_velocity()= | the measured velocity |
 
+With a headset, put it beside a =vr-head= ([[file:../vr/index.org::#vr-head][The head in a level]]).
+
 ** LrgBillboardComponent
 :PROPERTIES:
 :CUSTOM_ID: billboard

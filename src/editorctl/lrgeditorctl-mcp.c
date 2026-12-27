@@ -1915,8 +1915,12 @@ static const ToolSpec tools[] = {
 	  NODE_ARG ",\"name\":{\"type\":\"string\"},\"component\":{\"type\":\"integer\",\"description\":\"Index, when several have it\"}",
 	  "[\"node\",\"name\"]" },
 	{ "air_sounds", "air.sounds", TOOL_PASS, TRUE, FALSE,
-	  "How each sound, gun and charge reaches the listener: metres of its shortest way, corners, delay, and the decibels it loses at 250 Hz and 4 kHz by distance, corners and air (without echoes).",
-	  "\"listener\":" VEC3 ("Where to listen; the level's listener when not given"), NULL },
+	  "How each sound, gun and charge reaches the listener: metres of its shortest way, corners, where it comes from for the head (right: degrees from the front, below 0 to the left; above: degrees over the ears), delay, and the decibels it loses at 250 Hz and 4 kHz by distance, corners and air (without echoes).",
+	  "\"listener\":" VEC3 ("Where to listen; the level's listener when not given")
+	  ",\"forward\":" VEC3 ("Where the head looks; as the level's listener does when not given"), NULL },
+	{ "air_heads", "air.heads", TOOL_PASS, TRUE, FALSE,
+	  "The measured heads there are for sound with headphones that is also above, below and behind: names for the head property of air3d and air-sound3d (with ears binaural), whose they are, microseconds from ear to ear; and what the player listens with (game, speakers, headphones), which counts more than the level.",
+	  "", NULL },
 	{ "air_bake", "air.bake", TOOL_PASS, FALSE, FALSE,
 	  "Work out ahead what the rooms do to sound, into a .rair file beside the level (name it in air3d's responses-path). A bake that was stopped goes on. Starts a job: ask job_status with the returned job until state is done, then read result.",
 	  "\"output\":{\"type\":\"string\"},\"level\":{\"type\":\"integer\",\"description\":\"0: cells of the level, slow; 1: twice as large (default); 2: four times\"}"

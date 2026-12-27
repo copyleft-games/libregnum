@@ -887,11 +887,13 @@ make_level (const gchar *flow_props)
 	return world;
 }
 
+#ifdef __linux__
 static LrgAirPaneComponent *
 pane_of (LrgWorld3D *world)
 {
 	return LRG_AIR_PANE_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Pane"), LRG_TYPE_AIR_PANE_COMPONENT));
 }
+#endif
 
 static guint
 count_shards (LrgWorld3D *world)

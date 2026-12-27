@@ -657,6 +657,10 @@ path_of (LrgAssetCache *self,
 {
 	g_autofree gchar *file = g_strconcat (name, ending, NULL);
 
+#ifdef G_OS_WIN32
+	/* trim() compares it with what it finds: spelled as g_build_filename() does */
+	g_strdelimit (file, "/", G_DIR_SEPARATOR);
+#endif
 	return g_build_filename (self->directory, file, NULL);
 }
 
@@ -667,6 +671,22 @@ touch (const gchar    *path,
 {
 	if ((gint64) time (NULL) - (gint64) info->st_mtime > TOUCH_AGE)
 		(void) g_utime (path, NULL);
+}
+
+/* On Windows nobody can open a file in the moment it is replaced, or replace one
+ * that somebody reads: that passes.  TRUE to try again, for 0.2 s at most. */
+static gboolean
+is_held (guint *tries)
+{
+#ifdef G_OS_WIN32
+	if ((errno == EACCES || errno == EBUSY || errno == EEXIST || errno == EPERM) && (*tries)++ < 100u)
+	{
+		g_usleep (2000);
+		return TRUE;
+	}
+#endif
+	(void) tries;
+	return FALSE;
 }
 
 /* All of a regular file, without following a link; NULL when it is not one,
@@ -681,8 +701,12 @@ read_file (const gchar *path,
 	struct stat        info;
 	gsize              length;
 	gsize              done = 0;
-	gint               fd = g_open (path, O_RDONLY | O_BINARY | O_NOFOLLOW | O_NONBLOCK, 0);
+	guint              tries = 0;
+	gint               fd;
 
+	do
+		fd = g_open (path, O_RDONLY | O_BINARY | O_NOFOLLOW | O_NONBLOCK, 0);
+	while (fd < 0 && is_held (&tries));
 	if (fd < 0)
 		return NULL;
 	if (fstat (fd, &info) != 0 || !S_ISREG (info.st_mode) || info.st_size < 0 || (guint64) info.st_size > most)
@@ -894,6 +918,7 @@ lrg_asset_cache_store (LrgAssetCache     *self,
 	const guint8     *data;
 	guint8            header[HEADER_SIZE];
 	gsize             length = 0;
+	guint             tries = 0;
 	gboolean          ok;
 	gint              fd;
 
@@ -916,7 +941,9 @@ lrg_asset_cache_store (LrgAssetCache     *self,
 	ok = write_all (fd, header, sizeof header) && write_all (fd, data, length);
 	ok = close (fd) == 0 && ok;
 	path = path_of (self, name, ".bin");
-	if (!ok || g_rename (temporary, path) != 0)
+	while (ok && g_rename (temporary, path) != 0)
+		ok = is_held (&tries);
+	if (!ok)
 	{
 		lrg_debug (LRG_LOG_DOMAIN_CORE, "asset cache: %s cannot be written: %s", path, g_strerror (errno));
 		(void) g_unlink (temporary);

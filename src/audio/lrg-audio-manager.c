@@ -11,6 +11,7 @@
 #include <math.h>
 #include <string.h>
 #include "lrg-audio-manager.h"
+#include "lrg-mixer-thread-private.h"
 #include "lrg-mixer-asset.h"
 #include "../lrg-log.h"
 #include <raylib.h>
@@ -126,6 +127,17 @@ struct _LrgAudioManager
     /* the mixer graph and the stream it plays through */
     LrgAudioMixer  *mixer;
     GrlAudioStream *mixer_stream;
+    LrgMixerThread *mixer_thread;    /* while it plays with one */
+    gboolean        threaded;        /* asked for */
+
+    /* What the player listens with */
+    LrgAudioListening listening;
+    gboolean        mono;
+    gchar          *head;            /* asked for, or NULL */
+    LrgBinaural    *binaural;        /* of @hears and the mixer's rate, or NULL */
+    gchar          *hears;
+    LrgBinaural    *games;           /* what the mixer had when the player had a say */
+    gboolean        has_say;         /* the player: @games is to be given back */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAudioManager, lrg_audio_manager, G_TYPE_OBJECT)
@@ -159,6 +171,8 @@ static LrgAudioManager *default_manager = NULL;
  * GObject Implementation
  * ========================================================================== */
 
+static void give_back (LrgAudioManager *self);
+
 static void
 lrg_audio_manager_finalize (GObject *object)
 {
@@ -175,6 +189,11 @@ lrg_audio_manager_finalize (GObject *object)
     g_clear_object (&self->current_music);
     g_clear_object (&self->next_music);
     g_clear_object (&self->mixer_stream);
+    g_clear_pointer (&self->mixer_thread, _lrg_mixer_thread_free);
+    give_back (self);
+    g_clear_object (&self->binaural);
+    g_clear_pointer (&self->head, g_free);
+    g_clear_pointer (&self->hears, g_free);
     g_clear_object (&self->mixer);
 
     if (default_manager == self)
@@ -591,6 +610,125 @@ lookup_voice (LrgAudioManager *self,
     return g_hash_table_lookup (self->voices, GUINT_TO_POINTER (voice));
 }
 
+GType
+lrg_audio_listening_get_type (void)
+{
+    static gsize type = 0;
+
+    if (g_once_init_enter (&type))
+    {
+        static const GEnumValue values[] = {
+            { LRG_AUDIO_LISTENING_GAME, "LRG_AUDIO_LISTENING_GAME", "game" },
+            { LRG_AUDIO_LISTENING_SPEAKERS, "LRG_AUDIO_LISTENING_SPEAKERS", "speakers" },
+            { LRG_AUDIO_LISTENING_HEADPHONES, "LRG_AUDIO_LISTENING_HEADPHONES", "headphones" },
+            { 0, NULL, NULL }
+        };
+
+        g_once_init_leave (&type, g_enum_register_static ("LrgAudioListening", values));
+    }
+    return (GType) type;
+}
+
+/* A head by its name or its file; "ku100" when there is none such, NULL when that is
+ * missing too. */
+static LrgBinaural *
+hear_with_head (const gchar *name,
+                guint        rate)
+{
+    g_autoptr(GError)    error = NULL;
+    g_autoptr(LrgHrtf)   head = NULL;
+    LrgBinaural         *binaural;
+
+    if (name != NULL)
+    {
+        head = g_file_test (name, G_FILE_TEST_IS_REGULAR) ? lrg_hrtf_new_from_file (name, &error)
+                                                          : lrg_hrtf_new_named (name, &error);
+        if (head == NULL)
+        {
+            lrg_log_warning ("Audio manager: %s; \"ku100\" hears instead", error->message);
+            g_clear_error (&error);
+        }
+    }
+    binaural = lrg_binaural_new (head, rate, 1, &error);
+    if (binaural == NULL)
+        lrg_log_warning ("Audio manager: %s; headphones play by balance", error->message);
+    return binaural;
+}
+
+/* Remembers the mixer's head as the game set it, also one that it set after the
+ * player had a say. */
+static void
+note_games_head (LrgAudioManager *self)
+{
+    LrgBinaural *now = lrg_audio_mixer_get_binaural (self->mixer);
+
+    if (!self->has_say || (now != NULL && now != self->binaural))
+        g_set_object (&self->games, now);
+    self->has_say = TRUE;
+}
+
+/* The mixer gets back what it had before the player had a say. */
+static void
+give_back (LrgAudioManager *self)
+{
+    if (self->mixer == NULL || !self->has_say)
+        return;
+    note_games_head (self);
+    lrg_audio_mixer_set_binaural (self->mixer, self->games);
+    g_clear_object (&self->games);
+    self->has_say = FALSE;
+}
+
+/* The mixer hears as the player listens. */
+static void
+follow_listening (LrgAudioManager *self)
+{
+    guint rate;
+
+    if (self->mixer == NULL)
+        return;
+    if (self->listening == LRG_AUDIO_LISTENING_GAME && !self->mono)
+    {
+        give_back (self);
+        return;
+    }
+    note_games_head (self);
+    if (self->listening != LRG_AUDIO_LISTENING_HEADPHONES || self->mono
+        || lrg_audio_mixer_get_channels (self->mixer) != 2)
+    {
+        lrg_audio_mixer_set_binaural (self->mixer, NULL);
+        return;
+    }
+    rate = lrg_audio_mixer_get_sample_rate (self->mixer);
+    if (self->binaural == NULL || lrg_binaural_get_rate (self->binaural) != rate
+        || g_strcmp0 (self->hears, self->head) != 0)
+    {
+        g_clear_object (&self->binaural);
+        self->binaural = hear_with_head (self->head, rate);
+        g_free (self->hears);
+        self->hears = g_strdup (self->head);
+    }
+    lrg_audio_mixer_set_listener (self->mixer, self->listener_position, self->listener_forward, self->listener_up);
+    lrg_audio_mixer_set_binaural (self->mixer, self->binaural);
+}
+
+/* The mixer stops to play: first the device lets go, then the thread ends. */
+static void
+stop_mixer (LrgAudioManager *self)
+{
+    g_clear_object (&self->mixer_stream);
+    g_clear_pointer (&self->mixer_thread, _lrg_mixer_thread_free);
+}
+
+/* On the device's thread. */
+static void
+take_mixed (gpointer buffer,
+            guint    n_frames,
+            gpointer user_data)
+{
+    _lrg_mixer_thread_take ((LrgMixerThread *) user_data, (gfloat *) buffer, n_frames);
+}
+
 /*
  * pump_mixer:
  * Feeds the mixer graph to the audio device: creates the stream on first
@@ -616,7 +754,23 @@ pump_mixer (LrgAudioManager *self)
             g_clear_object (&self->mixer_stream);
             return;
         }
+        if (self->threaded)
+        {
+            self->mixer_thread = _lrg_mixer_thread_new (self->mixer);
+            grl_audio_stream_set_callback (self->mixer_stream, take_mixed, self->mixer_thread, NULL);
+            if (!grl_audio_stream_has_callback (self->mixer_stream))
+            {
+                /* every trampoline is taken: it plays as without a thread */
+                g_clear_pointer (&self->mixer_thread, _lrg_mixer_thread_free);
+                self->threaded = FALSE;
+            }
+        }
         grl_audio_stream_play (self->mixer_stream);
+    }
+    if (self->mixer_thread != NULL)
+    {
+        _lrg_audio_mixer_sweep (self->mixer);
+        return;
     }
     /* two refills at most: the stream is double-buffered */
     for (i = 0; i < 2; i++)
@@ -1145,6 +1299,8 @@ lrg_audio_manager_set_listener (LrgAudioManager *self,
         self->listener_up[1] = 1.0f;
         self->listener_up[2] = 0.0f;
     }
+    if (self->mixer != NULL)
+        lrg_audio_mixer_set_listener (self->mixer, self->listener_position, self->listener_forward, self->listener_up);
 }
 
 /* lrg_audio_manager_get_listener: copies out what was set */
@@ -2183,8 +2339,109 @@ lrg_audio_manager_set_mixer (LrgAudioManager *self,
     if (self->mixer == mixer)
         return;
     /* a new graph may have another format: the stream is rebuilt */
-    g_clear_object (&self->mixer_stream);
+    stop_mixer (self);
+    /* the old one gets its own head back */
+    give_back (self);
     g_set_object (&self->mixer, mixer);
+    follow_listening (self);
+}
+
+void
+lrg_audio_manager_set_listening (LrgAudioManager   *self,
+                                 LrgAudioListening  listening,
+                                 const gchar       *head)
+{
+    g_return_if_fail (LRG_IS_AUDIO_MANAGER (self));
+    g_return_if_fail (listening <= LRG_AUDIO_LISTENING_HEADPHONES);
+
+    if (head != NULL && *head == '\0')
+        head = NULL;
+    if (self->listening == listening && g_strcmp0 (self->head, head) == 0)
+        return;
+    self->listening = listening;
+    if (g_strcmp0 (self->head, head) != 0)
+    {
+        g_free (self->head);
+        self->head = g_strdup (head);
+    }
+    follow_listening (self);
+}
+
+LrgAudioListening
+lrg_audio_manager_get_listening (LrgAudioManager  *self,
+                                 const gchar     **out_head)
+{
+    if (out_head != NULL)
+        *out_head = NULL;
+    g_return_val_if_fail (LRG_IS_AUDIO_MANAGER (self), LRG_AUDIO_LISTENING_GAME);
+
+    if (out_head != NULL)
+        *out_head = self->head;
+    return self->listening;
+}
+
+void
+lrg_audio_manager_set_mono (LrgAudioManager *self,
+                            gboolean         mono)
+{
+    g_return_if_fail (LRG_IS_AUDIO_MANAGER (self));
+
+    mono = mono ? TRUE : FALSE;
+    if (self->mono == mono)
+        return;
+    self->mono = mono;
+    grl_audio_device_set_mono (mono);
+    follow_listening (self);
+}
+
+gboolean
+lrg_audio_manager_get_mono (LrgAudioManager *self)
+{
+    g_return_val_if_fail (LRG_IS_AUDIO_MANAGER (self), FALSE);
+
+    return self->mono;
+}
+
+void
+lrg_audio_manager_set_mixer_thread (LrgAudioManager *self,
+                                    gboolean         threaded)
+{
+    g_return_if_fail (LRG_IS_AUDIO_MANAGER (self));
+
+    threaded = threaded ? TRUE : FALSE;
+    if (self->threaded == threaded)
+        return;
+    stop_mixer (self);
+    self->threaded = threaded;
+}
+
+gboolean
+lrg_audio_manager_get_mixer_thread (LrgAudioManager *self)
+{
+    g_return_val_if_fail (LRG_IS_AUDIO_MANAGER (self), FALSE);
+
+    return self->threaded;
+}
+
+gdouble
+lrg_audio_manager_get_mixer_latency (LrgAudioManager *self,
+                                     guint           *out_missed)
+{
+    guint ahead = 2 * LRG_AUDIO_MANAGER_MIXER_BLOCK;
+
+    if (out_missed != NULL)
+        *out_missed = 0;
+    g_return_val_if_fail (LRG_IS_AUDIO_MANAGER (self), 0.0);
+
+    if (self->mixer == NULL || self->mixer_stream == NULL)
+        return 0.0;
+    if (self->mixer_thread != NULL)
+    {
+        ahead = _lrg_mixer_thread_get_ahead (self->mixer_thread);
+        if (out_missed != NULL)
+            *out_missed = _lrg_mixer_thread_get_missed (self->mixer_thread);
+    }
+    return (gdouble) ahead / lrg_audio_mixer_get_sample_rate (self->mixer);
 }
 
 LrgAudioMixer *

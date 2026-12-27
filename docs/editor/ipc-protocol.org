@@ -1381,7 +1381,8 @@ The air of the open level ([[file:air.org][Air]]). Registered by the server itse
 | =air.create= | =kind=, =location?=, =parent?= | ={node, name}=, selected |
 | =air.presets= | =type?= | ={TYPE: [NAME]}= |
 | =air.preset= | =node=, =name=, =component?= (index) | ={changed}= |
-| =air.sounds= | =listener?= (=[x, y, z]=) | ={listener, sounds: [{node, name, kind, in_air, reaches, way?, in_sight?, bends?, after?, loss_250?, loss_4000?}]}= |
+| =air.sounds= | =listener?= (=[x, y, z]=), =forward?= (=[x, y, z]=, any length; since 0.41) | ={listener, sounds: [{node, name, kind, in_air, reaches, way?, in_sight?, bends?, right?, above?, after?, loss_250?, loss_4000?}]}=; =right= is degrees from the front of the head, below 0 to the left and past 90 behind, =above= degrees over the ears (both since 0.41) |
+| =air.heads= (0.41) |  | ={heads: [{head, origin, rate, directions, ear_to_ear_us} or {head, error}], listening, player_head?, mono}=; names for =head= of =air3d= and =air-sound3d=; =listening= is =game=, =speakers= or =headphones= |
 | =air.bake= | =output?= (=.rair=, beside the level), =level?= (1; 0 to 2), =seconds?= (0.8) | JOB as in [[#ipc-studio][Studio methods]]; result ={output, places, pairs, bytes}= |
 | =air.show= | =page?= (=level=, =rooms=, =materials=, =sounds=, =slice=, =bake=, =check=), =overlay?= (list of =parts=, =rooms=, =openings=, =walls=, =ways=, =slice=) | ={page, overlay}= |
 | =air.slice= | =quantity?= (=pressure=, =wind=, =temperature=, =smoke=, =gas=), =gas?=, =axis?= (=x=, =y=, =z=), =at?=, =low?=, =high?=, =arrows?= | ={quantity, playing, low?, high?, unit?}= |

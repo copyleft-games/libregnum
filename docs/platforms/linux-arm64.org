@@ -16,6 +16,7 @@
 #+begin_src sh
 make -j16 ARM64=1                 # libraries and tools: build/release-arm64
 make -j16 ARM64=1 test            # the unit tests, under qemu-aarch64
+make -j16 ARM64=1 test RUN_JOBS=16 # the same side by side
 make ARM64=1 container-shell      # the toolchain, interactively
 #+end_src
 
@@ -46,7 +47,7 @@ Everything builds as natively: the library, graylib, raylib (GLFW with X11 and W
 :PROPERTIES:
 :CUSTOM_ID: testing
 :END:
-=make ARM64=1 test= runs every test binary as =qemu-aarch64-static -L /opt/sysroot/aarch64 <test>= (the profile's =LRG_EXEC_WRAPPER=), in the build container; no binfmt registration is needed on the host. =-L= makes absolute paths the test opens resolve inside the sysroot first, which is why the sysroot carries fonts and compiled schemas. Programs the tests start themselves (=dbus-daemon= for GTestDBus) are host programs and run natively.
+=make ARM64=1 test= runs every test binary as =qemu-aarch64-static -L /opt/sysroot/aarch64 <test>= (the profile's =LRG_EXEC_WRAPPER=), in the build container; no binfmt registration is needed on the host, except for the few tests that start themselves again: that child has no wrapper, so the host must know =qemu-aarch64= as the handler of arm64 programs, and =QEMU_LD_PREFIX= shows it the sysroot. =-L= makes absolute paths the test opens resolve inside the sysroot first, which is why the sysroot carries fonts and compiled schemas. Programs the tests start themselves (=dbus-daemon= for GTestDBus) are host programs and run natively.
 
 Emulation is many times slower than native (one music-rendering test takes over five minutes); budget an hour or more for the whole suite.
 

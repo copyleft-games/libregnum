@@ -841,12 +841,28 @@ on_too_late (gpointer data)
 	return G_SOURCE_REMOVE;
 }
 
+typedef struct
+{
+	const gchar *folder;
+	const gchar *text;      /* NULL: it is saved */
+} Save;
+
+static void
+save_steel (Save *save)
+{
+	if (save->text != NULL)
+		write_file (save->folder, "steel.material.yaml", save->text);
+	save->text = NULL;
+}
+
 static void
 test_watching (Fixture       *f,
                gconstpointer  data)
 {
 	LrgSubstance *steel = get (f, "steel");
 	const guint   guard = g_timeout_add_seconds (15, on_too_late, NULL);
+	Save          save;
+	guint         i;
 
 	lrg_substance_library_set_watching (f->library, TRUE);
 	g_assert_true (lrg_substance_library_get_watching (f->library));
@@ -857,6 +873,20 @@ test_watching (Fixture       *f,
 	write_file (f->folder, "steel.material.yaml", "type: material\nclass: metal\ndensity: 7778\n");
 	while (ask (steel, "density") != 7778.0)
 		g_main_context_iteration (NULL, TRUE);
+	/* and while it tells of a change, as somebody does who saves again and again */
+	for (i = 0; i < 6; i++)
+	{
+		g_autofree gchar *text = g_strdup_printf ("type: material\nclass: metal\ndensity: %u\n", 7100 + i);
+		const gulong      id = g_signal_connect_swapped (steel, "changed", G_CALLBACK (save_steel), &save);
+
+		save.folder = f->folder;
+		save.text = text;
+		write_file (f->folder, "steel.material.yaml", i % 2 == 0 ? "type: material\nclass: metal\ndensity: 7001\n"
+		                                                        : "type: material\nclass: metal\ndensity: 7002\n");
+		while (ask (steel, "density") != 7100.0 + i)
+			g_main_context_iteration (NULL, TRUE);
+		g_signal_handler_disconnect (steel, id);
+	}
 	lrg_substance_library_set_watching (f->library, FALSE);
 	g_source_remove (guard);
 }

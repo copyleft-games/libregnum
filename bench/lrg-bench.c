@@ -3801,6 +3801,130 @@ voxel_blast_frame (gpointer state,
 	st->sink += lrg_voxel_destructible_get_damaged_count (st->blast);
 }
 
+/* --------------------------------------------------------------------------
+ * ears-*: 32 sounds in a room with the head turning, 16 blocks of 256 samples
+ * a frame, so a sixteenth of the frame is what a block costs (5.3 ms of sound)
+ *   ears-headphones   a ball for a head
+ *   ears-binaural     a head that was measured, 16 filters
+ *   ears-binaural-64  one with a filter for the first arrivals of every sound
+ * -------------------------------------------------------------------------- */
+
+#define EARS_SOUNDS (32)
+#define EARS_FRAMES (16 * 256)
+
+typedef struct
+{
+	LrgAirSound *sound;
+	LrgAirGrid  *grid;
+	gfloat       noise[AUDIO_RATE];
+	gfloat       out[2 * EARS_FRAMES];
+	gdouble      sink;
+} EarsState;
+
+static gpointer
+ears_setup (LrgAirEars ears,
+            guint      filters)
+{
+	static const gfloat       here[3] = { 0.0f, 1.6f, 0.0f };
+	static const gfloat       ahead[3] = { 0.0f, 0.0f, -1.0f };
+	static const gfloat       up[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat              min[3] = { -5.0f, -0.5f, -5.0f };
+	const gfloat              size[3] = { 10.0f, 4.0f, 10.0f };
+	g_autoptr(LrgAirMaterial) plaster = lrg_air_material_new ("plaster");
+	g_autoptr(GRand)          rand = g_rand_new_with_seed (5);
+	EarsState                *st = g_new0 (EarsState, 1);
+	gfloat                    bands[LRG_AIR_N_BANDS];
+	guint                     wall;
+	guint                     i;
+	guint                     k;
+
+	for (i = 0; i < LRG_AIR_N_BANDS; i++)
+		bands[i] = 0.1f;
+	lrg_air_material_set_absorption (plaster, bands);
+	lrg_air_material_set_wall_mass (plaster, 100.0f);
+	st->grid = lrg_air_grid_new (min, size, 0.125f);
+	wall = lrg_air_grid_add_material (st->grid, plaster);
+	for (i = 0; i < 3; i++)
+		for (k = 0; k < 2; k++)
+		{
+			gfloat half[3] = { 4.5f, 1.6f, 4.5f };
+			gfloat at[3] = { 0.0f, 1.5f, 0.0f };
+			gfloat m[16];
+
+			at[i] += (k == 0 ? -1.0f : 1.0f) * (half[i] - 0.1f);
+			half[i] = 0.1f;
+			lrg_math3d_identity (m);
+			memcpy (m + 12, at, sizeof at);
+			(void) lrg_air_grid_add_box (st->grid, half, m, wall);
+		}
+	lrg_air_grid_update (st->grid);
+	for (i = 0; i < AUDIO_RATE; i++)
+		st->noise[i] = (gfloat) g_rand_double_range (rand, -0.1, 0.1);
+
+	st->sound = lrg_air_sound_new (AUDIO_RATE, 64);
+	lrg_air_sound_set_offline (st->sound, TRUE);
+	lrg_air_sound_set_grid (st->sound, st->grid);
+	lrg_air_sound_set_live (st->sound, 0.0f, 0.5f, 12.0f, NULL);
+	lrg_air_sound_set_ears (st->sound, ears);
+	lrg_air_sound_set_max_filters (st->sound, filters);
+	lrg_air_sound_set_listener (st->sound, here, ahead, up);
+	for (i = 0; i < EARS_SOUNDS; i++)
+	{
+		const gdouble a = i * 2.399963;
+		const gfloat  at[3] = { (gfloat) (3.0 * cos (a)), 0.4f + 0.07f * i, (gfloat) (3.0 * sin (a)) };
+
+		(void) lrg_air_sound_play (st->sound, st->noise + 1000 * i, AUDIO_RATE / 4, TRUE, at);
+	}
+	lrg_air_sound_update (st->sound);
+	lrg_air_sound_render_pressure (st->sound, st->out, EARS_FRAMES, 2);
+	return st;
+}
+
+static gpointer
+ears_headphones_setup (void)
+{
+	return ears_setup (LRG_AIR_EARS_HEADPHONES, 0);
+}
+
+static gpointer
+ears_binaural_setup (void)
+{
+	return ears_setup (LRG_AIR_EARS_BINAURAL, 16);
+}
+
+static gpointer
+ears_binaural_64_setup (void)
+{
+	return ears_setup (LRG_AIR_EARS_BINAURAL, 64);
+}
+
+static void
+ears_frame (gpointer state,
+            guint    frame_index)
+{
+	static const gfloat here[3] = { 0.0f, 1.6f, 0.0f };
+	static const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	EarsState          *st = state;
+	const gdouble       a = frame_index * 0.02;
+	const gfloat        ahead[3] = { (gfloat) sin (a), 0.0f, (gfloat) -cos (a) };
+
+	/* the head turns without a new plan: only the rendering is measured */
+	lrg_air_sound_set_listener (st->sound, here, ahead, up);
+	memset (st->out, 0, sizeof st->out);
+	lrg_air_sound_render_pressure (st->sound, st->out, EARS_FRAMES, 2);
+	st->sink += st->out[0];
+}
+
+static void
+ears_teardown (gpointer state)
+{
+	EarsState *st = state;
+
+	g_object_unref (st->sound);
+	g_object_unref (st->grid);
+	g_free (st);
+}
+
 static const BenchScenario scenarios[] = {
 	{ "ecs-sprites", "4000 game objects with sprite components (world update + draw)",
 	  ecs_setup, ecs_frame, ecs_teardown },
@@ -3904,6 +4028,12 @@ static const BenchScenario scenarios[] = {
 	  bed_setup, bed_frame, bed_teardown },
 	{ "procedural", "3 ms frames, a streamed LrgProceduralAudio (48 sine partials)",
 	  procedural_setup, procedural_frame, procedural_teardown },
+	{ "ears-headphones", "16 blocks of 256 samples a frame: 32 sounds in a room, a ball for a head",
+	  ears_headphones_setup, ears_frame, ears_teardown },
+	{ "ears-binaural", "ears-headphones with a measured head and 16 filters",
+	  ears_binaural_setup, ears_frame, ears_teardown },
+	{ "ears-binaural-64", "ears-binaural with 64 filters",
+	  ears_binaural_64_setup, ears_frame, ears_teardown },
 	{ "music-ogg", "3 ms frames, a streamed Vorbis track (LrgMusicTrack)",
 	  music_ogg_setup, music_frame, music_teardown },
 	{ "music-mp3", "3 ms frames, a streamed MP3 track (LrgMusicTrack)",

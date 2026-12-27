@@ -390,7 +390,7 @@ make test-native-unchanged EXCLUDE_ADDED=1
 :CUSTOM_ID: testing-targets
 :END:
 - *Images* end with a smoke test (=build-aux/containers/common/smoke.c=, GLib + json-glib at =-std=gnu89 -Werror=), run under Wine or qemu where the target can run, checked for AArch64 and 16 KB alignment on Android.
-- =make WINDOWS=1 test= and =make ARM64=1 test= run the unit tests through the profile's =LRG_EXEC_WRAPPER=. A profile lists test paths the target cannot run (=LRG_TEST_SKIP_PATHS=, each with its reason in the profile) and known bugs (=LRG_TEST_KNOWN_FAILURES=); both are passed to every binary as GTest =-s PATH=, so the rest of the binary still runs, and every run ends by naming them, the known bugs in yellow. Windows also leaves out the suites whose test code is POSIX-only (=LRG_WINDOWS_UNPORTED_TESTS= in =tests/Makefile=). Emulated runs set =ulimit -c 0= so an aborting test leaves no qemu core file.
+- =make WINDOWS=1 test= and =make ARM64=1 test= run the unit tests through the profile's =LRG_EXEC_WRAPPER=. A profile lists test paths the target cannot run (=LRG_TEST_SKIP_PATHS=, each with its reason in the profile) and known bugs (=LRG_TEST_KNOWN_FAILURES=); both are passed to every binary as GTest =-s PATH=, so the rest of the binary still runs, and every run ends by naming them, the known bugs in yellow. Windows also leaves out the suites whose test code is POSIX-only (=LRG_WINDOWS_UNPORTED_TESTS= in =tests/Makefile=). Emulated runs set =ulimit -c 0= so an aborting test leaves no qemu core file. =RUN_JOBS=N= runs that many suites side by side, with a log each in =tests/build/<target>/tests/logs/run/= and the failed ones named at the end; one after the other, all of them take most of a day under qemu. =make test= does not build the dependencies: after a change in graylib run =make ARM64=1 deps= first.
 - Android: =make ANDROID=1 test-apk= and =make ANDROID=1 test-shaders= ([[file:platforms/android.org::#testing][Android, Testing]]); =make ANDROID=1 test-device APK_GAME=...= on the host runs the APK on a device or emulator ([[*On a device][On a device]]).
 - =make <TARGET>=1 test-cross-artifacts= checks the binaries themselves, which the unit tests cannot see (=tests/test-cross-artifacts.sh=, in the target's container):
 
@@ -522,7 +522,7 @@ Cross builds start from the top-level directory, where =GNUmakefile= decides abo
 | =STEAM=            | 0              | Steam SDK integration                                                |
 | =DEBUG=            | 0              | debug build with symbols                                             |
 | =BUILD_GIR=        | 1              | GIR files; forced to 0 for every cross target                        |
-| =BUILD_TOOLS=      | 1              | =lrgldr=, =lrgpack=, =lrgmaterial=, =lrgeditor=, =lrgeditorctl= in =make all=; 0 on Android |
+| =BUILD_TOOLS=      | 1              | =lrgldr=, =lrgpack=, =lrgmaterial=, =lrghrtf=, =lrgeditor=, =lrgeditorctl= in =make all=; 0 on Android |
 | =SOUP=             | 1              | libsoup for the HTTP analytics backend; 0 builds it as a stub (Android) |
 | =LIBPQ=            | 1              | libpq for the MMO PostgreSQL store; 0 builds it as a stub (Android)  |
 | =NO_BUILD_CONTAINER= | 0            | =1= builds a cross target on the host                                |

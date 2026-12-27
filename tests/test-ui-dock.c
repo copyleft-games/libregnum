@@ -1082,6 +1082,39 @@ test_dock_save_load (void)
 	assert_tree (area, "[c*,a,d,e,b]");
 }
 
+/* The editor names a panel after its file, and files have all kinds of names. */
+static void
+test_dock_names (void)
+{
+	static const gchar *const ids[] = {
+		"data:C:\\Users\\new\\theme.yaml", "data:/home/a b/x: y.yaml", "it's #1", "\"quoted\"", "yes", "12", "- a", "{b}", "data:/\xc3\xa4.yaml",
+	};
+	g_autoptr(LrgCanvas) canvas = canvas_new ();
+	LrgDockArea         *area = area_new (canvas);
+	LrgDockPanel        *panels[G_N_ELEMENTS (ids)];
+	guint                i;
+
+	for (i = 0; i < G_N_ELEMENTS (ids); i++)
+		panels[i] = add (area, ids[i], NULL, i == 0 ? LRG_DOCK_POSITION_CENTER : LRG_DOCK_POSITION_RIGHT);
+	for (i = 1; i < G_N_ELEMENTS (ids); i++)
+		lrg_dock_area_move_panel (area, panels[i], panels[0], LRG_DOCK_POSITION_CENTER);
+	for (i = 0; i < G_N_ELEMENTS (ids); i++)
+	{
+		g_autofree gchar  *saved = NULL;
+		g_autofree gchar  *again = NULL;
+		g_autoptr(GError)  error = NULL;
+
+		lrg_dock_area_present_panel (area, panels[i]);
+		saved = lrg_dock_area_save_layout (area);
+		lrg_dock_area_present_panel (area, panels[(i + 1) % G_N_ELEMENTS (ids)]);
+		g_assert_true (lrg_dock_area_load_layout (area, saved, &error));
+		g_assert_no_error (error);
+		g_assert_true (lrg_dock_area_get_active_panel (area) == panels[i]);
+		again = lrg_dock_area_save_layout (area);
+		g_assert_cmpstr (again, ==, saved);
+	}
+}
+
 /* ==========================================================================
  * Looks
  * ========================================================================== */
@@ -1283,6 +1316,7 @@ main (int    argc,
 	g_test_add_func ("/ui/dock/floating", test_dock_floating);
 	g_test_add_func ("/ui/dock/floating-no-canvas", test_dock_floating_without_canvas);
 	g_test_add_func ("/ui/dock/save-load", test_dock_save_load);
+	g_test_add_func ("/ui/dock/names", test_dock_names);
 	g_test_add_func ("/ui/dock/presets", test_dock_presets);
 	g_test_add_func ("/ui/gpu/dock", test_gpu_dock);
 

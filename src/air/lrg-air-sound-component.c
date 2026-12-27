@@ -61,6 +61,12 @@ struct _LrgAirSoundComponent
 	gfloat         full_scale;
 	LrgAirEars     ears;
 
+	gchar         *head_name;      /* of a measured head, or NULL */
+	/* what the player said, as it was last looked at */
+	LrgAudioListening listening;
+	gboolean       mono;
+	gchar         *player_head;
+	gchar         *used_head;      /* the name the sound was given last */
 	gchar         *microphone;     /* nick of an LrgAirMicrophoneKind, or NULL */
 	guint          max_sources;
 
@@ -116,6 +122,7 @@ enum
 	PROP_MICROPHONE,
 	PROP_MAX_SOURCES,
 	PROP_DRAUGHTS,
+	PROP_HEAD,
 	N_PROPS
 };
 
@@ -348,14 +355,61 @@ choose_ear (LrgAirSoundComponent *self)
 	g_autoptr(GEnumClass) klass = g_type_class_ref (LRG_TYPE_AIR_MICROPHONE_KIND);
 	const GEnumValue     *kind = self->microphone != NULL ? g_enum_get_value_by_nick (klass, self->microphone) : NULL;
 	const gboolean        body = kind == NULL || kind->value == LRG_AIR_MICROPHONE_EAR;
+	LrgAirEars            ears = self->ears;
+	const gchar          *head = self->head_name;
 
+	/* what the player listens with counts more than what the level says; a film has
+	 * no player */
+	if (self->mono)
+		ears = LRG_AIR_EARS_POINT;
+	else if (self->listening == LRG_AUDIO_LISTENING_SPEAKERS)
+		ears = LRG_AIR_EARS_SPEAKERS;
+	else if (self->listening == LRG_AUDIO_LISTENING_HEADPHONES)
+	{
+		ears = LRG_AIR_EARS_BINAURAL;
+		head = self->player_head != NULL ? self->player_head : head;
+	}
 	if (kind != NULL)
 		lrg_air_microphone_set_kind (self->ear->recorder, (LrgAirMicrophoneKind) kind->value);
 	g_atomic_int_set (&self->ear->records, kind != NULL);
 	/* a recorder has no head */
 	/* and sound goes through one that is under water */
-	lrg_air_sound_set_ears (self->sound, body && self->sunk_by == NULL ? self->ears : LRG_AIR_EARS_POINT);
+	lrg_air_sound_set_ears (self->sound, body && self->sunk_by == NULL ? ears : LRG_AIR_EARS_POINT);
+	/* only what is new: a program may have given the sound a head of its own */
+	if (g_strcmp0 (head, self->used_head) != 0)
+	{
+		g_free (self->used_head);
+		self->used_head = g_strdup (head);
+		lrg_air_sound_set_head_name (self->sound, head);
+	}
 	lrg_air_wind_noise_set_diameter (self->ear->wind, body ? 0.18f : kind->value == LRG_AIR_MICROPHONE_MEASURING ? 0.09f : 0.03f);
+}
+
+/* Whether the player changed something (LrgAudioSettings). */
+static void
+follow_player (LrgAirSoundComponent *self)
+{
+	LrgAudioManager   *manager = lrg_audio_manager_get_default ();
+	const gchar       *head = NULL;
+	LrgAudioListening  listening = lrg_audio_manager_get_listening (manager, &head);
+	gboolean           mono = lrg_audio_manager_get_mono (manager);
+
+	if (_lrg_air_sound_is_offline (self->sound))
+	{
+		listening = LRG_AUDIO_LISTENING_GAME;
+		mono = FALSE;
+		head = NULL;
+	}
+	if (listening == self->listening && mono == self->mono && g_strcmp0 (head, self->player_head) == 0)
+		return;
+	self->listening = listening;
+	self->mono = mono;
+	if (g_strcmp0 (head, self->player_head) != 0)
+	{
+		g_free (self->player_head);
+		self->player_head = g_strdup (head);
+	}
+	choose_ear (self);
 }
 
 /* Plays into the mixer there is now. */
@@ -571,6 +625,7 @@ look (LrgAirSoundComponent *self,
 	if (self->grid == NULL)
 		make_grid (self);
 	_lrg_air_share_sync (self->share, now);
+	follow_player (self);
 	follow_mixer (self);
 	lrg_air_sound_update (self->sound);
 }
@@ -639,6 +694,9 @@ lrg_air_sound_component_finalize (GObject *object)
 	g_free (self->responses);
 	g_free (self->bus);
 	g_free (self->microphone);
+	g_free (self->head_name);
+	g_free (self->player_head);
+	g_free (self->used_head);
 	ear_free (self->ear);
 	g_weak_ref_clear (&self->air);
 	G_OBJECT_CLASS (lrg_air_sound_component_parent_class)->finalize (object);
@@ -668,6 +726,7 @@ lrg_air_sound_component_get_property (GObject    *object,
 	case PROP_MICROPHONE:    g_value_set_string (value, self->microphone); break;
 	case PROP_MAX_SOURCES:   g_value_set_uint (value, self->max_sources); break;
 	case PROP_DRAUGHTS:      g_value_set_uint (value, self->draughts); break;
+	case PROP_HEAD:          g_value_set_string (value, self->head_name); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -740,6 +799,11 @@ lrg_air_sound_component_set_property (GObject      *object,
 	}
 	case PROP_MAX_SOURCES:
 		self->max_sources = g_value_get_uint (value);
+		break;
+	case PROP_HEAD:
+		g_free (self->head_name);
+		self->head_name = g_value_dup_string (value);
+		choose_ear (self);
 		break;
 	case PROP_DRAUGHTS:
 		self->draughts = g_value_get_uint (value);
@@ -859,7 +923,8 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	/**
 	 * LrgAirSoundComponent:ears:
 	 *
-	 * What hears: headphones, speakers or a point.
+	 * What hears: headphones, speakers, a point, or a head that was measured
+	 * ("binaural", #LrgAirSoundComponent:head).
 	 *
 	 * Since: 0.36
 	 */
@@ -896,6 +961,16 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_DRAUGHTS] = g_param_spec_uint ("draughts", NULL, "Openings that rush", 0, MOST_DRAUGHTS, 4, rw);
+
+	/**
+	 * LrgAirSoundComponent:head:
+	 *
+	 * With "binaural" ears, whose they are: a head's name or the path of its
+	 * file, as lrg_air_sound_set_head_name() takes it.  %NULL for "ku100".
+	 *
+	 * Since: 0.41
+	 */
+	properties[PROP_HEAD] = g_param_spec_string ("head", NULL, "Whose ears", NULL, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 

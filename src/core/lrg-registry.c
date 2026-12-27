@@ -45,6 +45,7 @@
 #include "../world3d/components/lrg-camera-component.h"
 #include "../world3d/components/lrg-audio-source-component.h"
 #include "../world3d/components/lrg-audio-listener-component.h"
+#include "../world3d/components/lrg-vr-head-component.h"
 #include "../audio/lrg-low-pass.h"
 #include "../audio/lrg-high-pass.h"
 #include "../audio/lrg-echo.h"
@@ -569,6 +570,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "camera",                    lrg_camera_component_get_type },
     { "audio-source",              lrg_audio_source_component_get_type },
     { "audio-listener",            lrg_audio_listener_component_get_type },
+    { "vr-head",                   lrg_vr_head_component_get_type },
     { "low-pass",                   lrg_low_pass_get_type },
     { "high-pass",                  lrg_high_pass_get_type },
     { "echo",                       lrg_echo_get_type },

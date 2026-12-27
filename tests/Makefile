@@ -567,6 +567,16 @@ TEST_SOURCES := \
 	test-procedural-texture.c \
 	test-backdrop.c \
 	test-asset-cache.c \
+	test-doc-reference.c \
+	test-hrtf.c \
+	test-hrtf-sofa.c \
+	test-binaural.c \
+	test-binaural-mixer.c \
+	test-mixer-thread.c \
+	test-listening.c \
+	test-hrtf-fitting.c \
+	test-binaural-off.c \
+	test-binaural-place.c \
 	test-landscape.c \
 	test-destruction-material.c \
 	test-damage-event.c \
@@ -778,7 +788,7 @@ LRG_TEST_ARGS := $(foreach path,$(LRG_TEST_SKIP_PATHS) $(LRG_TEST_KNOWN_FAILURES
 # Targets
 # =============================================================================
 
-.PHONY: all run physics physics-write physics-check run-sanitize run-valgrind check-build-config check-build-system check-glsl-script check-version-lockstep check-api-coverage check-doc-snippets check-sanitize-exit clean
+.PHONY: all run physics physics-write physics-check run-sanitize run-valgrind check-build-config check-build-system check-glsl-script check-version-lockstep check-api-coverage check-signal-handlers check-doc-snippets check-sanitize-exit clean
 
 all: $(TEST_BINARIES)
 
@@ -836,9 +846,13 @@ check-glsl-script:
 # every public function new in this release is called by a test, and
 # every C example of the destruction pages compiles (docs/modules/
 # destruction, the destruction guides; 0.16 quality bar)
-DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/guides/multiplayer.org)
+DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/guides/multiplayer.org ../docs/modules/audio/mixer.org ../docs/modules/audio/binaural.org ../docs/modules/audio/hrtf-profiles.org ../docs/guides/headphones-and-vr.org)
 # `:snippet run` blocks (whole programs) are linked with these and run
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
+# a handler takes what its signal carries; the compiler cannot say, for the cast hides it
+check-signal-handlers:
+	@python3 $(CURDIR)/test-signal-handlers.py $(CURDIR)/..
+
 check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.17 $(CURDIR)/..
@@ -859,9 +873,13 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.36 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.38 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.40 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.41 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.42 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.43 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.44 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
-	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
+	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" LRG_HRTF_PATH="$(CURDIR)/../data/hrtf" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
 		--ldflags "$(DOC_SNIPPET_LDFLAGS)" --exec "$(LRG_EXEC_WRAPPER)" $(DOC_SNIPPET_PAGES),true)
 
 # libregnum and the bundled graylib share MAJOR.MINOR (AGENTS.md, Versioning)
@@ -902,20 +920,34 @@ physics physics-write physics-check: $(PHYSICS_BINARIES)
 		bash ../build-aux/physics-suite.sh "$(CURDIR)/$(patsubst %/,%,$(dir $(firstword $(PHYSICS_BINARIES))))" \
 		$(patsubst physics%,-%,$(filter-out physics,$@))
 
+# One suite after the other, or with RUN_JOBS=N that many at a time with a log
+# each (a cross target runs through an emulator: hours in turn)
+RUN_JOBS ?=
+define run_in_turn
+for test in $(RUN_BINARIES); do \
+		LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" \
+		G_TEST_SRCDIR="$(shell pwd)" \
+		$(LRG_EXEC_WRAPPER) $$test --tap $(LRG_TEST_ARGS) || failed=1; \
+	done;
+endef
+define run_side_by_side
+LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" \
+	G_TEST_SRCDIR="$(shell pwd)" \
+	RUN_TESTS_PARALLEL_ARGS="$(strip $(LRG_TEST_ARGS))" \
+	$(RUN_TESTS_PARALLEL) -j $(RUN_JOBS) -o $(TEST_BUILDDIR)/logs/run \
+		$(RUN_BINARIES) $(if $(LRG_EXEC_WRAPPER),-- $(LRG_EXEC_WRAPPER)) || failed=1;
+endef
+
 # The build-system checks describe the host's make, and the API coverage
 # check the source tree (it needs perl, which cross containers lack), not
 # the target, so a cross test run (in its container) leaves them to the
 # native one
-run: check-build-config check-version-lockstep check-doc-snippets check-glsl-script $(if $(filter 1,$(LRG_IS_CROSS)),,check-build-system check-api-coverage) all
+run: check-build-config check-version-lockstep check-doc-snippets check-glsl-script $(if $(filter 1,$(LRG_IS_CROSS)),,check-build-system check-api-coverage check-signal-handlers) all
 	$(call print_status,"Running tests...")
 	@failed=0; \
 	$(if $(LRG_TEST_SETUP),$(LRG_TEST_SETUP) || exit 1;) \
 	$(if $(LRG_EXEC_WRAPPER),ulimit -c 0;) \
-	for test in $(RUN_BINARIES); do \
-		LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" \
-		G_TEST_SRCDIR="$(shell pwd)" \
-		$(LRG_EXEC_WRAPPER) $$test --tap $(LRG_TEST_ARGS) || failed=1; \
-	done; \
+	$(if $(RUN_JOBS),$(run_side_by_side),$(run_in_turn)) \
 	$(if $(strip $(LRG_TEST_SKIP_PATHS)),printf '==> Not run on $(LRG_TARGET) (see its profile for why): %s\n' '$(strip $(LRG_TEST_SKIP_PATHS))';) \
 	$(if $(strip $(LRG_TEST_KNOWN_FAILURES)),printf '\033[33m\033[1m==> KNOWN $(LRG_TARGET) BUGS (skipped):\033[0m %s\n' '$(strip $(LRG_TEST_KNOWN_FAILURES))';) \
 	if [ $$failed -eq 0 ]; then \
@@ -1037,8 +1069,9 @@ endif
 # (lrg_dyn_save/check/load_contact_state), which the shared library hides:
 # it links the static library instead, and never the shared one, so the
 # process holds one copy of every GType.  So does the test of the ray traced
-# reflections (LrgRayScene is internal), and that of blood in cloth.
-$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
+# reflections (LrgRayScene is internal), that of blood in cloth and that of the
+# thread a mixer renders on.
+$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT) $(TEST_BUILDDIR)/test-mixer-thread$(EXE_EXT) $(TEST_BUILDDIR)/test-binaural$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(TEST_CFLAGS) -MMD -MP -MF $@.d -o $@ $< $(TEST_GUARD_OBJ) -Wl,--allow-multiple-definition $(LIBREGNUM_STATIC) $(DEP_LIBS) $(PLATFORM_LIBS) $(filter-out -l$(LIB_NAME),$(TEST_LIBS))
 

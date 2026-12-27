@@ -562,6 +562,7 @@ push_spatial (LrgAudioSourceComponent *self,
               gfloat                   ramp)
 {
 	LrgAudioManager *manager = get_manager (self);
+	LrgEntity3D     *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	gfloat           lpos[3], lfwd[3], lup[3], lvel[3];
 	gfloat           gain, pan, pitch;
 
@@ -575,7 +576,21 @@ push_spatial (LrgAudioSourceComponent *self,
 
 		lrg_audio_mixer_set_voice_gain (self->voice_mixer, self->mixer_voice,
 		                                CLAMP ((gdouble) (gain * self->volume), 0.0, 4.0), ramp);
-		lrg_audio_mixer_set_voice_pan (self->voice_mixer, self->mixer_voice, pan, ramp);
+		/* one that is wholly in the world is heard from where it is, when there is a
+		 * head to hear it; else by the balance, as before */
+		if (entity != NULL && self->spatial_blend >= 1.0f && lrg_audio_mixer_get_binaural (self->voice_mixer) != NULL)
+		{
+			gfloat at[3];
+
+			lrg_entity3d_get_world_position (entity, at);
+			lrg_audio_mixer_set_listener (self->voice_mixer, lpos, lfwd, lup);
+			(void) lrg_audio_mixer_set_voice_place (self->voice_mixer, self->mixer_voice, at);
+		}
+		else
+		{
+			(void) lrg_audio_mixer_set_voice_place (self->voice_mixer, self->mixer_voice, NULL);
+			lrg_audio_mixer_set_voice_pan (self->voice_mixer, self->mixer_voice, pan, ramp);
+		}
 		lrg_audio_mixer_set_voice_pitch (self->voice_mixer, self->mixer_voice, pitch);
 		if (self->occluders > 0 && self->occlusion_cutoff > 0.0f)
 			cutoff = MIN ((gdouble) self->occlusion_cutoff,

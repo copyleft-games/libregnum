@@ -1,14 +1,21 @@
 # Libregnum Roadmap
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
-## In Progress: v0.10.1
+## In Progress: the Living World epic
 
-- **Asset sidecars**: a folder opened without `project.ryaml` gets nothing written; nested repositories (submodules) are not scanned; documents and build files get no `.meta`.
-- **Music examples**: eight more songs in `examples/data/music/` (synthwave, chillwave, ambient, outrun, heavy metal, hard rock, doom; 2:30 to 6:00) with `00_index.org`, rendered by the new `examples/song-render`.
-- **Skill**: the libregnum agent skill brought up to date with 0.9.x and 0.10.0.
+`docs/epics/living-world.org` has the plan and its state. Four tracks, each released for itself: ears (binaural sound, 0.41), power (electricity and machines, 0.42), life (creatures and people with needs and routines, 0.43), net (relay, forward secrecy, spectators in numbers and the rules for the others, 0.44).
 
 ## Recently Shipped
+
+### v0.41.0: ears
+
+The first track of the Living World epic.
+
+- **Binaural sound** (`src/audio/lrg-binaural.*`, `lrg-hrtf.*`): measured heads for headphones, in levels (`ears: binaural`), mixer voices and alone; six heads, SOFA files, `lrghrtf`, a listening test.
+- **The player's say**: headphones or speakers, whose ears, mono, the output device.
+- **VR**: `vr-head`, and a mixer thread that keeps a turn of the head from being heard late.
+- **Remaining**: no correction for the headphones themselves, no near field, no person has tested the listening test yet, and the template's settings menu does not offer headphones.
 
 ### v0.40.0: netcode that ships
 
@@ -108,6 +115,12 @@ Everything here is opt-in: with default properties a 0.25.1 server writes, byte 
 - Models from `.vox`, `.qb`, `.rvoxel` and voxelized meshes; rigs onto `LrgSkinnedMesh` so clips, IK, retargeting and ragdolls drive voxel characters; flipbooks.
 - Collision, block-game movement, voxel A* and nav-mesh input, destruction with falling debris, save/rollback/network edits, world3d components, level kinds, a mod block provider.
 - Editor: Voxels panel and viewport brush, `voxel.*` IPC, `lrgeditorctl voxel`, MCP tools and Emacs commands; examples `game-voxel-world` (playable knight, `--tour`) and `voxel-model-viewer`; the "Making a voxel game" guide.
+
+### v0.10.1: sidecars and more songs
+
+- **Asset sidecars**: a folder opened without `project.ryaml` gets nothing written; nested repositories (submodules) are not scanned; documents and build files get no `.meta`.
+- **Music examples**: eight more songs in `examples/data/music/` (synthwave, chillwave, ambient, outrun, heavy metal, hard rock, doom; 2:30 to 6:00) with `00_index.org`, rendered by the new `examples/song-render`.
+- **Skill**: the libregnum agent skill brought up to date with 0.9.x and 0.10.0.
 
 ### v0.10.0: music and sound creation
 

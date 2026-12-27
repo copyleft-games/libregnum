@@ -10,6 +10,7 @@
 #define LRG_AUDIO_SETTINGS_H
 
 #include "lrg-settings-group.h"
+#include "../audio/lrg-audio-manager.h"
 #include "../lrg-version.h"
 
 G_BEGIN_DECLS
@@ -268,6 +269,59 @@ LRG_AVAILABLE_IN_ALL
 void
 lrg_audio_settings_set_audio_backend (LrgAudioSettings *self,
                                       const gchar      *backend);
+
+/**
+ * lrg_audio_settings_get_listening:
+ * @self: an #LrgAudioSettings
+ *
+ * Returns: what the player listens with
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+LrgAudioListening
+lrg_audio_settings_get_listening (LrgAudioSettings *self);
+
+/**
+ * lrg_audio_settings_set_listening:
+ * @self: an #LrgAudioSettings
+ * @listening: speakers, headphones, or as the game has it
+ *
+ * Applied with lrg_audio_manager_set_listening().
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_audio_settings_set_listening (LrgAudioSettings  *self,
+                                  LrgAudioListening  listening);
+
+/**
+ * lrg_audio_settings_get_head:
+ * @self: an #LrgAudioSettings
+ *
+ * Returns: (transfer none) (nullable): whose ears hear with headphones
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar *
+lrg_audio_settings_get_head (LrgAudioSettings *self);
+
+/**
+ * lrg_audio_settings_set_head:
+ * @self: an #LrgAudioSettings
+ * @head: (nullable): a name of lrg_hrtf_list_names(), the path of an `.rhrtf`
+ *   file, or %NULL for "ku100"
+ *
+ * Whose ears hear with headphones.
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_audio_settings_set_head (LrgAudioSettings *self,
+                             const gchar      *head);
 
 G_END_DECLS
 

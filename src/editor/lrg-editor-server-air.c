@@ -27,6 +27,8 @@
 #include "../air/lrg-air-responses.h"
 #include "../air/lrg-air-responses-private.h"
 #include "../core/lrg-asset-cache.h"
+#include "../audio/lrg-audio-manager.h"
+#include "../audio/lrg-hrtf.h"
 #include "../world3d/components/lrg-audio-listener-component.h"
 #include "../world3d/components/lrg-audio-source-component.h"
 #include "../world3d/lrg-entity3d.h"
@@ -39,6 +41,8 @@
 
 static GArray *list_sounds (LrgWorld3D *world);
 static gboolean find_ear   (LrgWorld3D *world,
+                            gfloat     *out_ahead,
+                            gfloat     *out_up,
                             gfloat     *out);
 
 static EditorAirFound *
@@ -234,7 +238,7 @@ editor_air_found_turn (EditorAirFound *found,
 	_lrg_air_report_end (found->coming, found->world);
 	found->report = g_steal_pointer (&found->coming);
 	found->sounds = list_sounds (found->world);
-	found->has_ear = find_ear (found->world, found->ear);
+	found->has_ear = find_ear (found->world, found->ahead, found->up, found->ear);
 	g_clear_object (&found->world);
 	found->seconds = seconds_since (found->began);
 	keep_found (editor_air_look (editor), found);
@@ -348,6 +352,8 @@ typedef struct
 	const gchar    *quality;         /* air.breathe */
 	gfloat          ear[3];          /* air.sounds */
 	gboolean        given;
+	gfloat          ahead[3];
+	gboolean        turned;
 	gchar          *output;          /* air.bake */
 	gint            level;
 	gdouble         seconds;
@@ -830,6 +836,8 @@ list_sounds (LrgWorld3D *world)
 
 static gboolean
 find_ear (LrgWorld3D *world,
+          gfloat     *out_ahead,
+          gfloat     *out_up,
           gfloat     *out)
 {
 	LrgEntity3D         *ear = lrg_world3d_get_audio_listener (world);
@@ -837,14 +845,59 @@ find_ear (LrgWorld3D *world,
 
 	if (ear == NULL && ears->len > 0)
 		ear = lrg_component_get_entity (g_ptr_array_index (ears, 0));
+	out_ahead[2] = -1.0f;
+	out_up[1] = 1.0f;
 	if (ear != NULL)
+	{
 		lrg_entity3d_get_world_position (ear, out);
+		lrg_entity3d_get_forward (ear, out_ahead);
+		lrg_entity3d_get_up (ear, out_up);
+	}
 	return ear != NULL;
+}
+
+/* Where @toward is for a head that looks along @ahead.  One that looks along @up, as
+ * the camera of the top view does, has north (-z) at its top. */
+static void
+side_of (const gfloat *toward,
+         const gfloat *ahead,
+         const gfloat *crown,
+         gfloat       *out_right,
+         gfloat       *out_above)
+{
+	const gfloat north[3] = { 0.0f, 0.0f, -1.0f };
+	const gfloat c[3] = { ahead[1] * crown[2] - ahead[2] * crown[1], ahead[2] * crown[0] - ahead[0] * crown[2],
+		                  ahead[0] * crown[1] - ahead[1] * crown[0] };
+	const gfloat a2 = ahead[0] * ahead[0] + ahead[1] * ahead[1] + ahead[2] * ahead[2];
+	const gfloat *up = c[0] * c[0] + c[1] * c[1] + c[2] * c[2] > 1e-8f * a2 ? crown : north;
+	/* the top of the head square to where it looks, as a listener has it */
+	const gfloat right[3] = { ahead[1] * up[2] - ahead[2] * up[1], ahead[2] * up[0] - ahead[0] * up[2], ahead[0] * up[1] - ahead[1] * up[0] };
+	const gfloat top[3] = { right[1] * ahead[2] - right[2] * ahead[1], right[2] * ahead[0] - right[0] * ahead[2],
+		                    right[0] * ahead[1] - right[1] * ahead[0] };
+	gdouble      along[3] = { 0.0, 0.0, 0.0 };
+	gdouble      size[3] = { 0.0, 0.0, 0.0 };
+	guint        k;
+
+	for (k = 0; k < 3; k++)
+	{
+		along[0] += (gdouble) toward[k] * right[k];
+		along[1] += (gdouble) toward[k] * top[k];
+		along[2] += (gdouble) toward[k] * ahead[k];
+		size[0] += (gdouble) right[k] * right[k];
+		size[1] += (gdouble) top[k] * top[k];
+		size[2] += (gdouble) ahead[k] * ahead[k];
+	}
+	for (k = 0; k < 3; k++)
+		along[k] /= sqrt (MAX (size[k], 1e-20));
+	*out_right = (gfloat) (atan2 (along[0], along[2]) * 180.0 / G_PI);
+	*out_above = (gfloat) (atan2 (along[1], hypot (along[0], along[2])) * 180.0 / G_PI);
 }
 
 GArray *
 editor_air_sounds (EditorAirFound *found,
-                   const gfloat   *ear)
+                   const gfloat   *ear,
+                   const gfloat   *ahead,
+                   const gfloat   *up)
 {
 	GArray *out;
 	guint   i;
@@ -864,6 +917,8 @@ editor_air_sounds (EditorAirFound *found,
 		EditorAirSound *s = &g_array_index (out, EditorAirSound, i);
 
 		s->found = lrg_air_paths_find (found->paths, s->at, &s->path);
+		if (s->found)
+			side_of (s->path.toward, ahead, up, &s->right, &s->above);
 	}
 	return out;
 }
@@ -874,6 +929,7 @@ say_sounds (LrgEditorServer  *server,
             GError          **error)
 {
 	Question         *q = data;
+	const gfloat      upward[3] = { 0.0f, 1.0f, 0.0f };
 	gfloat           *ear = q->ear;
 	g_autoptr(GArray) sounds = NULL;
 	JsonObject       *o;
@@ -882,7 +938,7 @@ say_sounds (LrgEditorServer  *server,
 
 	if (!q->given && q->found->has_ear)
 		memcpy (ear, q->found->ear, sizeof q->ear);
-	sounds = editor_air_sounds (q->found, ear);
+	sounds = editor_air_sounds (q->found, ear, q->turned ? q->ahead : q->found->ahead, q->turned ? upward : q->found->up);
 	if (sounds == NULL)
 		return nothing_solid (error);
 	o = json_object_new ();
@@ -903,6 +959,8 @@ say_sounds (LrgEditorServer  *server,
 			json_object_set_double_member (r, "way", s->path.length);
 			json_object_set_boolean_member (r, "in_sight", s->path.in_sight);
 			json_object_set_int_member (r, "bends", s->path.n_bends);
+			json_object_set_double_member (r, "right", s->right);
+			json_object_set_double_member (r, "above", s->above);
 			json_object_set_double_member (r, "after", s->path.length / 343.2);
 			json_object_set_double_member (r, "loss_250", 20.0 * log10 (MAX (s->path.length, 0.1f)) + s->path.loss[2]);
 			json_object_set_double_member (r, "loss_4000", 20.0 * log10 (MAX (s->path.length, 0.1f)) + s->path.loss[6]);
@@ -913,7 +971,7 @@ say_sounds (LrgEditorServer  *server,
 	return sp_node (o);
 }
 
-/* air.sounds {listener?: [x, y, z]} */
+/* air.sounds {listener?: [x, y, z], forward?: [x, y, z]} */
 static JsonNode *
 m_sounds (LrgEditorServer  *server,
           JsonObject       *params,
@@ -924,12 +982,67 @@ m_sounds (LrgEditorServer  *server,
 
 	q->say = say_sounds;
 	q->ear[1] = 1.7f;
-	if (!sp_vec (params, "listener", 3, q->ear, &q->given, error))
+	if (!sp_vec (params, "listener", 3, q->ear, &q->given, error)
+	    || !sp_vec (params, "forward", 3, q->ahead, &q->turned, error))
 	{
 		question_free (q);
 		return NULL;
 	}
+	if (q->turned && q->ahead[0] == 0.0f && q->ahead[1] == 0.0f && q->ahead[2] == 0.0f)
+	{
+		question_free (q);
+		sp_bad (error, "forward", "a direction, not 0, 0, 0");
+		return NULL;
+	}
 	return look_and_say (server, q, error);
+}
+
+/* air.heads: whose ears there are for "binaural", and what the player listens with */
+static JsonNode *
+m_heads (LrgEditorServer  *server,
+         JsonObject       *params,
+         gpointer          user_data,
+         GError          **error)
+{
+	static const gchar *const listening[] = { "game", "speakers", "headphones" };
+	LrgAudioManager          *manager = lrg_audio_manager_get_default ();
+	JsonObject               *o = json_object_new ();
+	JsonArray                *a = json_array_new ();
+	g_auto(GStrv)             names = lrg_hrtf_list_names ();
+	const gchar              *head = NULL;
+	guint                     i;
+
+	(void) server;
+	(void) params;
+	(void) user_data;
+	(void) error;
+	for (i = 0; names[i] != NULL; i++)
+	{
+		g_autoptr(GError)  broken = NULL;
+		g_autoptr(LrgHrtf) it = lrg_hrtf_new_named (names[i], &broken);
+		JsonObject        *r = json_object_new ();
+
+		json_object_set_string_member (r, "head", names[i]);
+		if (it == NULL)
+			json_object_set_string_member (r, "error", broken->message);
+		else
+		{
+			gfloat left, right;
+
+			lrg_hrtf_sample (it, 1.0f, 0.0f, 0.0f, NULL, NULL, &left, &right);
+			json_object_set_string_member (r, "origin", lrg_hrtf_get_origin (it));
+			json_object_set_int_member (r, "rate", lrg_hrtf_get_rate (it));
+			json_object_set_int_member (r, "directions", lrg_hrtf_get_n_directions (it));
+			json_object_set_double_member (r, "ear_to_ear_us", (left - right) * 1e6 / lrg_hrtf_get_rate (it));
+		}
+		json_array_add_object_element (a, r);
+	}
+	json_object_set_array_member (o, "heads", a);
+	json_object_set_string_member (o, "listening", listening[lrg_audio_manager_get_listening (manager, &head)]);
+	if (head != NULL)
+		json_object_set_string_member (o, "player_head", head);
+	json_object_set_boolean_member (o, "mono", lrg_audio_manager_get_mono (manager));
+	return sp_node (o);
 }
 
 /* ==========================================================================
@@ -1132,7 +1245,7 @@ editor_server_register_air (LrgEditorServer *self)
 	static const struct { const gchar *name; LrgEditorServerMethod func; } table[] = {
 		{ "air.info", m_info }, { "air.materials", m_materials }, { "air.material", m_material }, { "air.breathe", m_breathe },
 		{ "air.items", m_items }, { "air.create", m_create }, { "air.presets", m_presets }, { "air.preset", m_preset },
-		{ "air.sounds", m_sounds }, { "air.bake", m_bake }
+		{ "air.sounds", m_sounds }, { "air.heads", m_heads }, { "air.bake", m_bake }
 	};
 	guint i;
 

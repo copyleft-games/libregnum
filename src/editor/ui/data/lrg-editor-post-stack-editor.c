@@ -676,6 +676,7 @@ on_row_remove (LrgWidget *chip,
 
 static void
 on_row_toggled (LrgCheckbox *box,
+                gboolean     checked,
                 gpointer     user_data)
 {
 	LrgEditorPostStackEditor *self = LRG_EDITOR_POST_STACK_EDITOR (user_data);
@@ -686,7 +687,7 @@ on_row_toggled (LrgCheckbox *box,
 	if (self->syncing || i < 0)
 		return;
 	g_value_init (&v, G_TYPE_BOOLEAN);
-	g_value_set_boolean (&v, lrg_checkbox_get_checked (box));
+	g_value_set_boolean (&v, checked);
 	if (!lrg_editor_post_stack_editor_set_value (self, (guint) i, "enabled", &v, &error))
 		lrg_editor_data_editor_report_error (LRG_EDITOR_DATA_EDITOR (self), error);
 }

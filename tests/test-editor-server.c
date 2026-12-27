@@ -670,10 +670,13 @@ test_socket_late_answers (Fixture       *f,
 	static const gchar change[] = "{\"id\":7,\"method\":\"node.create\",\"params\":{\"name\":\"E\"}}";
 	g_autofree gchar   *path = g_build_filename (f->dir, "late.sock", NULL);
 	g_autofree gchar   *level = g_build_filename (f->dir, "field.rlevel", NULL);
-	g_autofree gchar   *open = g_strdup_printf ("{\"id\":1,\"method\":\"level.open\",\"params\":{\"path\":\"%s\"}}", level);
+	g_autofree gchar   *open = g_strdup_printf ("{\"id\":1,\"method\":\"level.open\",\"params\":{\"path\":\"%s\"}}",
+	                                            g_strdelimit (level, "\\", '/'));
 	g_autoptr(GError)   error = NULL;
 	TestClient         *a;
 	TestClient         *b;
+	gdouble             alone;
+	gint64              began;
 	guint               n = 0;
 
 	g_assert_true (g_file_set_contents (level, field, -1, NULL));
@@ -681,16 +684,26 @@ test_socket_late_answers (Fixture       *f,
 	g_assert_no_error (error);
 	a = test_client_connect (path);
 	b = test_client_connect (path);
+	/* once in a program, and not what is measured */
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), &error));
+	g_assert_no_error (error);
 	json_node_unref (test_client_call (a, open, NULL));
 	json_node_unref (test_client_call (a, "{\"id\":2,\"method\":\"hello\",\"params\":{\"subscribe\":[]}}", NULL));
 	json_node_unref (test_client_call (b, "{\"id\":3,\"method\":\"hello\",\"params\":{\"subscribe\":[]}}", NULL));
 
+	/* how long one takes when there is nothing else to do */
+	began = g_get_monotonic_time ();
+	for (n = 0; n < 20; n++)
+		json_node_unref (test_client_call (a, "{\"id\":4,\"method\":\"ping\"}", NULL));
+	alone = (gdouble) (g_get_monotonic_time () - began) / 20000.0;
+
 	test_client_write (b, "{\"id\":10,\"method\":\"air.info\"}\n{\"id\":11,\"method\":\"ping\"}");
 	b->reading = TRUE;
 	g_data_input_stream_read_line_async (b->in, G_PRIORITY_DEFAULT, NULL, on_test_line, b);
+	began = g_get_monotonic_time ();
 	for (n = 0; g_queue_is_empty (&b->lines); n++)
 		json_node_unref (test_client_call (a, "{\"id\":4,\"method\":\"ping\"}", NULL));
-	g_test_message ("%u answers meanwhile", n);
+	g_test_message ("%u answers meanwhile, %.1f ms; one alone takes %.1f ms", n, (gdouble) (g_get_monotonic_time () - began) / 1000.0, alone);
 	g_assert_cmpuint (n, >, 5);
 	{
 		g_autofree gchar *first = test_client_next (b);

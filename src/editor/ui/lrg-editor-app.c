@@ -21,6 +21,7 @@
 
 #include "lrg-editor-app-private.h"
 #include "../lrg-editor-air-private.h"
+#include "../lrg-editor-air-look-private.h"
 #include "../lrg-editor-bench-private.h"
 #include "../lrg-editor-export.h"
 #include "../lrg-editor-plugin.h"
@@ -127,6 +128,8 @@ lrg_editor_app_dispose (GObject *object)
 		editor_pixel_documents_set_opened_func (self->editor, NULL, NULL);
 		/* the editor may live on, and undo materials without us */
 		editor_bench_set_teller (self->editor, NULL, NULL);
+		/* a look at the level's air goes on only while we draw */
+		editor_air_look_stop (self->editor);
 	}
 	if (self->settings != NULL)
 		g_signal_handlers_disconnect_by_data (self->settings, self);
@@ -145,6 +148,10 @@ lrg_editor_app_dispose (GObject *object)
 		g_signal_handlers_disconnect_by_data (lrg_editor_window_get_dock (self->window), self);
 	g_clear_pointer (&self->panels, g_hash_table_unref);
 	self->viewport_panel = NULL;
+	self->viewport_split = NULL;
+	/* panels end while the canvas and what they put on it are still there */
+	if (self->window != NULL && self->canvas != NULL)
+		lrg_container_remove_child (LRG_CONTAINER (self->canvas), LRG_WIDGET (self->window));
 	g_clear_object (&self->window);
 	g_clear_object (&self->canvas);
 	g_clear_object (&self->theme);
@@ -229,7 +236,8 @@ make_panel (LrgEditorApp *self,
 	lrg_dock_panel_set_closable (panel, closable);
 	lrg_dock_panel_set_child (panel, content);
 	g_object_unref (content);
-	g_hash_table_insert (self->panels, g_strdup (id), g_object_ref_sink (panel));
+	/* the table owns it: a widget is no floating object */
+	g_hash_table_insert (self->panels, g_strdup (id), panel);
 }
 
 /* Same as make_panel, for a panel built outside this file. @content is
@@ -496,7 +504,7 @@ lrg_editor_app_add_panel (LrgEditorApp *self,
 	g_return_if_fail (id != NULL);
 	dock = lrg_editor_window_get_dock (self->window);
 
-	g_hash_table_replace (self->panels, g_strdup (id), g_object_ref_sink (panel_));
+	g_hash_table_replace (self->panels, g_strdup (id), g_object_ref (panel_));
 	if (where == NULL || g_strcmp0 (where, "center") == 0)
 		ref = lrg_dock_area_get_panel (dock, "viewport");
 	else if (g_str_has_prefix (where, "tab:"))
@@ -572,9 +580,9 @@ lrg_editor_app_new (LrgEditor *editor)
 	editor_sources_init (self);
 
 	/* The UI: canvas, window, panels, toasts */
-	self->canvas = g_object_ref_sink (lrg_canvas_new ());
+	self->canvas = lrg_canvas_new ();
 	lrg_canvas_set_paint_background (self->canvas, TRUE);
-	self->window = g_object_ref_sink (lrg_editor_window_new (self));
+	self->window = lrg_editor_window_new (self);
 	lrg_container_add_child (LRG_CONTAINER (self->canvas), LRG_WIDGET (self->window));
 	lrg_canvas_add_overlay (self->canvas, LRG_WIDGET (lrg_editor_window_get_toasts (self->window)));
 	editor_window_set_menus_enabled (self->window, TRUE);
@@ -929,6 +937,13 @@ apply_theme (LrgEditorApp *self)
 	g_free (self->applied_theme);
 	self->applied_theme = g_steal_pointer (&value);
 	self->applied_scale = scale;
+}
+
+void
+editor_app_reload_theme (LrgEditorApp *self)
+{
+	g_clear_pointer (&self->applied_theme, g_free);
+	apply_theme (self);
 }
 
 void

@@ -311,6 +311,8 @@ typedef struct _LrgSoundBank       LrgSoundBank;
 typedef struct _LrgMusicTrack      LrgMusicTrack;
 typedef struct _LrgAudioManager    LrgAudioManager;
 typedef struct _LrgWaveData        LrgWaveData;
+typedef struct _LrgHrtf            LrgHrtf;
+typedef struct _LrgBinaural        LrgBinaural;
 typedef struct _LrgAudioMixer      LrgAudioMixer;
 typedef struct _LrgMidiSynth       LrgMidiSynth;
 

@@ -20,6 +20,7 @@ lrgeditorctl air bake levels/house.rair level=1 --wait
 - Guns and vents work along the node's **-Z**.
 - One `air3d` a level. Its entity stands in the middle of the **bottom** of its box; `liquid3d` and `air-sound3d` have theirs in the middle.
 - An audio source goes through the air only with an `air-level` (dB at 1 m: speech 60 to 70 of level, 80 at its peaks; a pistol 157).
+- `ears: binaural` and `head: ku100` on `air3d` are for headphones: above, below and behind (0.41). `air heads` lists the measured heads; `air sounds forward=[0,0,-1]` says on which side and how high each source is heard. What the player set (speakers, mono) outranks it. More in `engine.md`, "Ears".
 - Hard rooms ring: a finding `bare` means carpet, curtains or furniture are missing, not that a number is wrong. Never change the physics to make a level sound better; change what is in it.
 - A pane breaks only when it parts two airs: `not-closed` means there is a gap beside it.
 - Things count for the air at rest: free bodies are no walls. Doors on a joint are.

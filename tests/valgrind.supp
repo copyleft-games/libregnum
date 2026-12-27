@@ -41,6 +41,19 @@
    ...
 }
 
+# GLib drops its first table of 2048 quarks, on purpose, when a process has
+# more than that (others may still read it without a lock). A program of GLib
+# alone with 3000 quarks shows the same 16384 bytes, with 100 none.
+{
+   glib-quark-table-grown
+   Memcheck:Leak
+   match-leak-kinds: definite
+   fun:malloc
+   fun:g_malloc
+   fun:g_quark_init
+   ...
+}
+
 # LrgCrashReporter is a process-lifetime singleton obtained via
 # lrg_crash_reporter_get_default(); it (and its init-time GHashTable) are
 # intentionally never released. test-crash exercises it directly. This mirrors
@@ -218,4 +231,31 @@
    fun:snd_seq_hw_query_next_client
    ...
    fun:snd_seq_parse_address
+}
+
+# LrgGpuCompute without a window initialises Mesa's surfaceless EGL display
+# once per process and never terminates it: a display is shared by the whole
+# process, so eglTerminate() would take it from others. The same three blocks
+# are reported for one context and for many (test-gpu-compute makes four).
+{
+   mesa-egl-display-once
+   Memcheck:Leak
+   match-leak-kinds: definite
+   ...
+   fun:eglInitialize
+   fun:lrg_gpu_compute_new_windowless
+   ...
+}
+
+# llvmpipe compiles shaders with LLVM, whose contexts keep constants that
+# point to themselves by tagged pointers valgrind cannot follow. Inside Mesa
+# and LLVM.
+{
+   llvm-constants
+   Memcheck:Leak
+   match-leak-kinds: definite
+   fun:_Znwm
+   ...
+   fun:*4llvm*
+   ...
 }

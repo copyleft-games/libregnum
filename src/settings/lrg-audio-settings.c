@@ -50,6 +50,10 @@ struct _LrgAudioSettings
     /* Device */
     gchar *audio_device;
     gchar *audio_backend;   /* a GRL_AUDIO_BACKEND name, never NULL */
+
+    /* Listening */
+    LrgAudioListening listening;
+    gchar *head;            /* whose ears, or NULL */
 };
 
 G_DEFINE_TYPE (LrgAudioSettings, lrg_audio_settings, LRG_TYPE_SETTINGS_GROUP)
@@ -66,6 +70,8 @@ enum
     PROP_SUBTITLES_ENABLED,
     PROP_AUDIO_DEVICE,
     PROP_AUDIO_BACKEND,
+    PROP_LISTENING,
+    PROP_HEAD,
     N_PROPS
 };
 
@@ -114,6 +120,9 @@ lrg_audio_settings_apply (LrgSettingsGroup *group)
 
     /* before anything below can open the device */
     apply_backend (self);
+    /* one that is open moves; one that is not there leaves the default, and
+     * graylib says so */
+    (void) grl_audio_device_set_output (self->audio_device);
 
     audio = lrg_audio_manager_get_default ();
     if (audio == NULL)
@@ -133,6 +142,9 @@ lrg_audio_settings_apply (LrgSettingsGroup *group)
     lrg_audio_manager_set_music_volume (audio, (gfloat) self->music_volume);
     lrg_audio_manager_set_sfx_volume (audio, (gfloat) self->sfx_volume);
     lrg_audio_manager_set_voice_volume (audio, (gfloat) self->voice_volume);
+
+    lrg_audio_manager_set_mono (audio, self->mono_audio);
+    lrg_audio_manager_set_listening (audio, self->listening, self->head);
 
     g_debug ("LrgAudioSettings: applied master=%.2f, music=%.2f, "
              "sfx=%.2f, voice=%.2f, muted=%s",
@@ -156,6 +168,8 @@ lrg_audio_settings_reset (LrgSettingsGroup *group)
     g_clear_pointer (&self->audio_device, g_free);
     g_free (self->audio_backend);
     self->audio_backend = g_strdup (DEFAULT_AUDIO_BACKEND);
+    self->listening = LRG_AUDIO_LISTENING_GAME;
+    g_clear_pointer (&self->head, g_free);
 
     emit_changed (self, NULL);
 }
@@ -164,6 +178,16 @@ static const gchar *
 lrg_audio_settings_get_group_name (LrgSettingsGroup *group)
 {
     return "audio";
+}
+
+/* The word a file has for it. */
+static const gchar *
+listening_nick (LrgAudioListening listening)
+{
+    g_autoptr(GEnumClass) klass = g_type_class_ref (LRG_TYPE_AUDIO_LISTENING);
+    const GEnumValue     *value = g_enum_get_value (klass, (gint) listening);
+
+    return value != NULL ? value->value_nick : "game";
 }
 
 static GVariant *
@@ -190,13 +214,15 @@ lrg_audio_settings_serialize (LrgSettingsGroup  *group,
     g_variant_builder_add (&builder, "{sv}", "subtitles_enabled",
                            g_variant_new_boolean (self->subtitles_enabled));
 
-    if (self->audio_device)
-    {
-        g_variant_builder_add (&builder, "{sv}", "audio_device",
-                               g_variant_new_string (self->audio_device));
-    }
+    /* "" is none: left out, it would leave what was there when they are loaded */
+    g_variant_builder_add (&builder, "{sv}", "audio_device",
+                           g_variant_new_string (self->audio_device != NULL ? self->audio_device : ""));
     g_variant_builder_add (&builder, "{sv}", "audio_backend",
                            g_variant_new_string (self->audio_backend));
+
+    g_variant_builder_add (&builder, "{sv}", "listening",
+                           g_variant_new_string (listening_nick (self->listening)));
+    g_variant_builder_add (&builder, "{sv}", "head", g_variant_new_string (self->head != NULL ? self->head : ""));
 
     return g_variant_builder_end (&builder);
 }
@@ -255,7 +281,8 @@ lrg_audio_settings_deserialize (LrgSettingsGroup  *group,
     if (value)
     {
         g_clear_pointer (&self->audio_device, g_free);
-        self->audio_device = g_variant_dup_string (value, NULL);
+        if (*g_variant_get_string (value, NULL) != '\0')
+            self->audio_device = g_variant_dup_string (value, NULL);
         g_variant_unref (value);
     }
 
@@ -264,6 +291,26 @@ lrg_audio_settings_deserialize (LrgSettingsGroup  *group,
     if (value)
     {
         lrg_audio_settings_set_audio_backend (self, g_variant_get_string (value, NULL));
+        g_variant_unref (value);
+    }
+
+    /* an unknown word reads as "game" */
+    value = g_variant_lookup_value (data, "listening", G_VARIANT_TYPE_STRING);
+    if (value)
+    {
+        g_autoptr(GEnumClass) klass = g_type_class_ref (LRG_TYPE_AUDIO_LISTENING);
+        const GEnumValue     *known = g_enum_get_value_by_nick (klass, g_variant_get_string (value, NULL));
+
+        self->listening = known != NULL ? (LrgAudioListening) known->value : LRG_AUDIO_LISTENING_GAME;
+        g_variant_unref (value);
+    }
+
+    value = g_variant_lookup_value (data, "head", G_VARIANT_TYPE_STRING);
+    if (value)
+    {
+        g_clear_pointer (&self->head, g_free);
+        if (*g_variant_get_string (value, NULL) != '\0')
+            self->head = g_variant_dup_string (value, NULL);
         g_variant_unref (value);
     }
 
@@ -279,6 +326,7 @@ lrg_audio_settings_finalize (GObject *object)
 
     g_clear_pointer (&self->audio_device, g_free);
     g_clear_pointer (&self->audio_backend, g_free);
+    g_clear_pointer (&self->head, g_free);
 
     G_OBJECT_CLASS (lrg_audio_settings_parent_class)->finalize (object);
 }
@@ -319,6 +367,12 @@ lrg_audio_settings_get_property (GObject    *object,
         break;
     case PROP_AUDIO_BACKEND:
         g_value_set_string (value, self->audio_backend);
+        break;
+    case PROP_LISTENING:
+        g_value_set_enum (value, (gint) self->listening);
+        break;
+    case PROP_HEAD:
+        g_value_set_string (value, self->head);
         break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -361,6 +415,12 @@ lrg_audio_settings_set_property (GObject      *object,
         break;
     case PROP_AUDIO_BACKEND:
         lrg_audio_settings_set_audio_backend (self, g_value_get_string (value));
+        break;
+    case PROP_LISTENING:
+        lrg_audio_settings_set_listening (self, (LrgAudioListening) g_value_get_enum (value));
+        break;
+    case PROP_HEAD:
+        lrg_audio_settings_set_head (self, g_value_get_string (value));
         break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -445,6 +505,30 @@ lrg_audio_settings_class_init (LrgAudioSettingsClass *klass)
         g_param_spec_string ("audio-backend", "Audio Backend",
                              "Audio backend: auto, alsa, pipewire, pulseaudio or none",
                              DEFAULT_AUDIO_BACKEND,
+                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgAudioSettings:listening:
+     *
+     * What the player listens with: speakers, headphones, or as the game has it.
+     *
+     * Since: 0.41
+     */
+    properties[PROP_LISTENING] =
+        g_param_spec_enum ("listening", "Listening", "What the player listens with",
+                           LRG_TYPE_AUDIO_LISTENING, LRG_AUDIO_LISTENING_GAME,
+                           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgAudioSettings:head:
+     *
+     * Whose ears hear with headphones: a name of lrg_hrtf_list_names() or the
+     * path of an `.rhrtf` file, %NULL for "ku100".
+     *
+     * Since: 0.41
+     */
+    properties[PROP_HEAD] =
+        g_param_spec_string ("head", "Head", "Whose ears hear with headphones", NULL,
                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
     g_object_class_install_properties (object_class, N_PROPS, properties);
@@ -687,5 +771,51 @@ lrg_audio_settings_set_audio_backend (LrgAudioSettings *self,
         self->audio_backend = g_ascii_strdown (name, -1);
         g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_AUDIO_BACKEND]);
         emit_changed (self, "audio-backend");
+    }
+}
+
+LrgAudioListening
+lrg_audio_settings_get_listening (LrgAudioSettings *self)
+{
+    g_return_val_if_fail (LRG_IS_AUDIO_SETTINGS (self), LRG_AUDIO_LISTENING_GAME);
+    return self->listening;
+}
+
+void
+lrg_audio_settings_set_listening (LrgAudioSettings  *self,
+                                  LrgAudioListening  listening)
+{
+    g_return_if_fail (LRG_IS_AUDIO_SETTINGS (self));
+    g_return_if_fail (listening <= LRG_AUDIO_LISTENING_HEADPHONES);
+
+    if (self->listening != listening)
+    {
+        self->listening = listening;
+        g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_LISTENING]);
+        emit_changed (self, "listening");
+    }
+}
+
+const gchar *
+lrg_audio_settings_get_head (LrgAudioSettings *self)
+{
+    g_return_val_if_fail (LRG_IS_AUDIO_SETTINGS (self), NULL);
+    return self->head;
+}
+
+void
+lrg_audio_settings_set_head (LrgAudioSettings *self,
+                             const gchar      *head)
+{
+    g_return_if_fail (LRG_IS_AUDIO_SETTINGS (self));
+
+    if (head != NULL && *head == '\0')
+        head = NULL;
+    if (g_strcmp0 (self->head, head) != 0)
+    {
+        g_free (self->head);
+        self->head = g_strdup (head);
+        g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_HEAD]);
+        emit_changed (self, "head");
     }
 }

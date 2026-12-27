@@ -268,7 +268,7 @@ crater (const gchar *head,
 
 	(void) lrg_terrain_asset_save_to_file (flat, file, &error);
 	g_assert_no_error (error);
-	g_string_append_printf (s, "  - name: Ground\n    transform: {location: [-16, 0, -16]}\n    components:\n      - {type: terrain3d, props: {asset-path: \"%s\"}}\n"
+	g_string_append_printf (s, "  - name: Ground\n    transform: {location: [-16, 0, -16]}\n    components:\n      - {type: terrain3d, props: {asset-path: '%s'}}\n"
 	                        "      - {type: destructible-terrain3d, props: {crater-scale: 1.0, max-depth: 8.0%s}}\n", file, more);
 	if (made_of != NULL)
 		g_string_append_printf (s, "      - {type: weight3d, props: {made-of: \"%s\"}}\n", made_of);
