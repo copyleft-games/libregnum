@@ -30,6 +30,15 @@ static const ComponentPage component_pages[] =
 	{ "vessel3d", "modules/bond/level.org" },
 	{ "pipe3d",   "modules/bond/level.org" },
 	{ "hatch3d",  "modules/bond/level.org" },
+	{ "electric3d", "modules/electric/components.org" },
+	{ "power-source3d", "modules/electric/components.org" },
+	{ "battery3d", "modules/electric/components.org" },
+	{ "switch3d", "modules/electric/components.org" },
+	{ "breaker3d", "modules/electric/components.org" },
+	{ "socket3d", "modules/electric/components.org" },
+	{ "transformer3d", "modules/electric/components.org" },
+	{ "circuit3d", "modules/electric/components.org" },
+	{ "wire3d", "modules/electric/components.org" },
 	{ "air-sound3d", "modules/air/sound.org" }
 };
 

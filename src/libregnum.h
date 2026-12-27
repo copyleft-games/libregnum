@@ -702,6 +702,8 @@
 #include "substance/lrg-surface-drops-component.h"
 #include "electric/lrg-circuit.h"
 #include "electric/lrg-wiring.h"
+#include "electric/lrg-electric-part.h"
+#include "electric/lrg-electric-component.h"
 #include "bond/lrg-volatility.h"
 #include "bond/lrg-bond.h"
 #include "bond/lrg-bond-component.h"

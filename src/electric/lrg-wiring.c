@@ -17,7 +17,7 @@
 #include "../substance/lrg-substance-library.h"
 #include "../substance/lrg-substance-property.h"
 #include "lrg-circuit-private.h"
-#include "lrg-wiring.h"
+#include "lrg-wiring-private.h"
 
 #define CONTACT       1e-3        /* ohm between two parts: a good one has 20 mV at 16 A or less */
 #define ROOM          293.15
@@ -1504,9 +1504,9 @@ lrg_wiring_load (LrgWiring     *self,
 	g_variant_iter_init (&iter, all);
 	while (g_variant_iter_next (&iter, "{&s(u&s&s&sbbdddddd)}", &name, UNPACK (s)))
 	{
-		const guint             id = lrg_wiring_find (self, name);
-		Item                   *item = find_item (self, id);
-		const LrgCircuitReading state = { .closed = s.closed, .broken = s.broken, .worn = s.worn, .level = s.level, .kelvin = s.kelvin };
+		const guint   id = lrg_wiring_find (self, name);
+		const Item   *item = find_item (self, id);
+		LrgWiringKept kept = { 0 };
 
 		if (item == NULL || (guint32) item->is.kind != s.kind)
 		{
@@ -1518,12 +1518,15 @@ lrg_wiring_load (LrgWiring     *self,
 			(void) lrg_wiring_set_volts (self, id, s.given);
 		else
 			(void) lrg_wiring_set_watts (self, id, s.given);
-		if (item->main != 0)
-			(void) _lrg_circuit_put (self->circuit, item->main, &state);
-		else
-			(void) lrg_wiring_set_closed (self, id, s.closed);
-		item->kelvin[0] = s.cable[0];
-		item->kelvin[1] = s.cable[1];
+		kept.kind = item->is.kind;
+		kept.now.closed = s.closed;
+		kept.now.broken = s.broken;
+		kept.now.worn = s.worn;
+		kept.now.level = s.level;
+		kept.now.kelvin = s.kelvin;
+		kept.kelvin[0] = s.cable[0];
+		kept.kelvin[1] = s.cable[1];
+		_lrg_wiring_put_back (self, id, &kept);
 	}
 	for (i = 1; i < self->items->len; i++)
 		if (ITEM (self, i)->name != NULL && !g_hash_table_contains (seen, ITEM (self, i)->name))
@@ -1534,6 +1537,39 @@ lrg_wiring_load (LrgWiring     *self,
 		*unfit = (gchar **) g_ptr_array_free (g_steal_pointer (&not), FALSE);
 	}
 	return TRUE;
+}
+
+gboolean
+_lrg_wiring_keep (LrgWiring     *self,
+                  guint          id,
+                  LrgWiringKept *out)
+{
+	const Item *item = find_item (self, id);
+
+	if (item == NULL)
+		return FALSE;
+	out->kind = item->is.kind;
+	look_at (self, item, &out->now);
+	out->kelvin[0] = item->kelvin[0];
+	out->kelvin[1] = item->kelvin[1];
+	return TRUE;
+}
+
+void
+_lrg_wiring_put_back (LrgWiring           *self,
+                      guint                id,
+                      const LrgWiringKept *kept)
+{
+	Item *item = find_item (self, id);
+
+	if (item == NULL || item->is.kind != kept->kind)
+		return;
+	if (item->main != 0)
+		(void) _lrg_circuit_put (self->circuit, item->main, &kept->now);
+	else
+		(void) lrg_wiring_set_closed (self, id, kept->now.closed);
+	item->kelvin[0] = kept->kelvin[0];
+	item->kelvin[1] = kept->kelvin[1];
 }
 
 /* ==========================================================================

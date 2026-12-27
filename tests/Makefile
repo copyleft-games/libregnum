@@ -231,6 +231,7 @@ TEST_SOURCES := \
 	test-circuit-random.c \
 	test-circuit-protect.c \
 	test-wiring.c \
+	test-electric-level.c \
 	test-bond.c \
 	test-bond-rooms.c \
 	test-bond-level.c \
