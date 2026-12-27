@@ -19,6 +19,18 @@
 #include "editor-app-fixture.h"
 #endif
 
+/* An API of a test's own: what ran in it holds it, so it is told to end. */
+typedef LrgEditorScriptApi OwnApi;
+
+static void
+own_api_end (OwnApi *api)
+{
+	g_object_run_dispose (G_OBJECT (api));
+	g_object_unref (api);
+}
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (OwnApi, own_api_end)
+
 static gboolean
 have_lang (LrgScriptLanguage language)
 {
@@ -64,7 +76,7 @@ static void
 test_set_run_in_editor_undo (void)
 {
 	g_autoptr(LrgEditor) editor = NULL;
-	g_autoptr(LrgEditorScriptApi) api = NULL;
+	g_autoptr(OwnApi) api = NULL;
 	g_autoptr(LrgNode) node = NULL;
 	g_autoptr(LrgScriptBinding) binding = NULL;
 	g_autoptr(GError) error = NULL;
@@ -115,7 +127,7 @@ static void
 test_lua_create_undo (void)
 {
 	g_autoptr(LrgEditor) editor = NULL;
-	g_autoptr(LrgEditorScriptApi) api = NULL;
+	g_autoptr(OwnApi) api = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *result = NULL;
 	guint before;
@@ -146,7 +158,7 @@ static void
 test_lua_menu_and_repl (void)
 {
 	g_autoptr(LrgEditor) editor = NULL;
-	g_autoptr(LrgEditorScriptApi) api = NULL;
+	g_autoptr(OwnApi) api = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *result = NULL;
 	g_auto(GStrv) tools = NULL;
@@ -209,7 +221,7 @@ test_lua_call_later (void)
 		"end\n"
 		"editor:call_later('air.info', nil, 'heard')\n";
 	g_autoptr(LrgEditor)          editor = NULL;
-	g_autoptr(LrgEditorScriptApi) api = NULL;
+	g_autoptr(OwnApi) api = NULL;
 	g_autoptr(GError)             error = NULL;
 	guint                         before;
 	guint                         i;
@@ -262,7 +274,7 @@ static void
 test_python_repl (void)
 {
 	g_autoptr(LrgEditor) editor = NULL;
-	g_autoptr(LrgEditorScriptApi) api = NULL;
+	g_autoptr(OwnApi) api = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *result = NULL;
 	g_auto(GStrv) tools = NULL;
@@ -321,7 +333,7 @@ static void
 test_editor_scripts_order (void)
 {
 	g_autoptr(LrgEditor) editor = NULL;
-	g_autoptr(LrgEditorScriptApi) api = NULL;
+	g_autoptr(OwnApi) api = NULL;
 	g_autofree gchar *dir = NULL;
 	g_autofree gchar *scripts = NULL;
 	g_autofree gchar *a = NULL;
@@ -370,7 +382,7 @@ static void
 test_run_in_editor (void)
 {
 	g_autoptr(LrgEditor) editor = NULL;
-	g_autoptr(LrgEditorScriptApi) api = NULL;
+	g_autoptr(OwnApi) api = NULL;
 	g_autoptr(LrgNode) node = NULL;
 	g_autoptr(LrgScriptBinding) binding = NULL;
 	g_autofree gchar *dir = NULL;

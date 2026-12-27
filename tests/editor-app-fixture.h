@@ -90,8 +90,24 @@ G_GNUC_UNUSED static void
 efx_teardown (EditorAppFixture *f,
               gconstpointer     data)
 {
+	gpointer app = f->app;
+	gpointer window = f->app != NULL ? lrg_editor_app_get_window (f->app) : NULL;
+	gpointer editor = f->editor;
+
+	/* nothing of an editor outlives it: its panels hold threads, monitors, memory */
+	if (app != NULL)
+		g_object_add_weak_pointer (app, &app);
+	if (window != NULL)
+		g_object_add_weak_pointer (window, &window);
+	if (editor != NULL)
+		g_object_add_weak_pointer (editor, &editor);
 	g_clear_object (&f->app);
 	g_clear_object (&f->editor);
+	while (g_main_context_iteration (NULL, FALSE))
+		;
+	g_assert_null (app);
+	g_assert_null (window);
+	g_assert_null (editor);
 	efx_rm_rf (f->dir);
 	g_free (f->dir);
 	g_free (f->project);

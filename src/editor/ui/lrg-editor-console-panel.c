@@ -1794,6 +1794,11 @@ lrg_editor_console_panel_dispose (GObject *object)
 		                             self->menu_changed_id);
 		self->menu_changed_id = 0;
 	}
+	/* scripts that ran here hold the API as their "editor", and it holds them:
+	 * without this neither ends, nor the editor */
+	if (self->scripts != NULL)
+		g_object_run_dispose (G_OBJECT (self->scripts));
+	g_clear_object (&self->scripts);
 	g_clear_weak_pointer (&self->app);
 	G_OBJECT_CLASS (lrg_editor_console_panel_parent_class)->dispose (object);
 }
