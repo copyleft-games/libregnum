@@ -114,8 +114,8 @@ get_now (LrgElectricPartComponent *self,
 		out->watts = there.watts;
 }
 
-static void
-electric_get_property (GObject    *object,
+void
+_lrg_electric_part_get_property (GObject    *object,
                        guint       prop_id,
                        GValue     *value,
                        GParamSpec *pspec)
@@ -143,8 +143,8 @@ electric_get_property (GObject    *object,
 	}
 }
 
-static void
-electric_set_property (GObject      *object,
+void
+_lrg_electric_part_set_property (GObject      *object,
                        guint         prop_id,
                        const GValue *value,
                        GParamSpec   *pspec)
@@ -243,8 +243,8 @@ _lrg_electric_part_install (GObjectClass  *klass,
 	lrg_wiring_part_init (&first, kind);
 	if (which & ELECTRIC_LENGTH)
 		first.length = 0.0;
-	klass->get_property = electric_get_property;
-	klass->set_property = electric_set_property;
+	klass->get_property = _lrg_electric_part_get_property;
+	klass->set_property = _lrg_electric_part_set_property;
 	for (i = 0; i < G_N_ELEMENTS (rows); i++)
 		if (rows[i].bit & which)
 			install_row (klass, i, &first);
@@ -487,12 +487,22 @@ lrg_electric_part_component_renew (LrgElectricPartComponent *self)
 	return PRIV (self)->wiring != NULL && lrg_wiring_renew (PRIV (self)->wiring, PRIV (self)->id);
 }
 
+void
+_lrg_electric_part_release (LrgElectricPartComponent *self)
+{
+	LrgElectricPartComponentClass *klass = LRG_ELECTRIC_PART_COMPONENT_GET_CLASS (self);
+
+	_lrg_electric_part_leave (self);
+	if (klass->released != NULL)
+		klass->released (self);
+}
+
 static void
 lrg_electric_part_component_world_exited (LrgComponent *component,
                                           LrgWorld3D   *world)
 {
 	(void) world;
-	_lrg_electric_part_leave (LRG_ELECTRIC_PART_COMPONENT (component));
+	_lrg_electric_part_release (LRG_ELECTRIC_PART_COMPONENT (component));
 }
 
 static void
@@ -517,8 +527,8 @@ lrg_electric_part_component_class_init (LrgElectricPartComponentClass *klass)
 {
 	GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
-	object_class->get_property = electric_get_property;
-	object_class->set_property = electric_set_property;
+	object_class->get_property = _lrg_electric_part_get_property;
+	object_class->set_property = _lrg_electric_part_set_property;
 	object_class->finalize = lrg_electric_part_component_finalize;
 	LRG_COMPONENT_CLASS (klass)->world_exited = lrg_electric_part_component_world_exited;
 
@@ -711,7 +721,7 @@ lrg_breaker_component_get_property (GObject    *object,
 	case BREAKER_KIND: g_value_set_enum (value, (gint) self->kind); break;
 	case BREAKER_AMPS: g_value_set_float (value, self->amps); break;
 	case BREAKER_CURVE: g_value_set_enum (value, (gint) self->curve); break;
-	default: electric_get_property (object, prop_id, value, pspec);
+	default: _lrg_electric_part_get_property (object, prop_id, value, pspec);
 	}
 }
 
@@ -729,7 +739,7 @@ lrg_breaker_component_set_property (GObject      *object,
 	case BREAKER_AMPS: self->amps = isfinite (g_value_get_float (value)) ? g_value_get_float (value) : self->amps; break;
 	case BREAKER_CURVE: self->curve = (LrgCircuitCurve) g_value_get_enum (value); break;
 	default:
-		electric_set_property (object, prop_id, value, pspec);
+		_lrg_electric_part_set_property (object, prop_id, value, pspec);
 		return;
 	}
 	_lrg_electric_part_changed (LRG_ELECTRIC_PART_COMPONENT (self));
@@ -914,7 +924,7 @@ lrg_circuit_component_get_property (GObject    *object,
 	if (prop_id == CIRCUIT_PATH)
 		g_value_set_string (value, LRG_CIRCUIT_COMPONENT (object)->path);
 	else
-		electric_get_property (object, prop_id, value, pspec);
+		_lrg_electric_part_get_property (object, prop_id, value, pspec);
 }
 
 static void
@@ -926,7 +936,7 @@ lrg_circuit_component_set_property (GObject      *object,
 	LrgCircuitComponent *self = LRG_CIRCUIT_COMPONENT (object);
 
 	if (prop_id != CIRCUIT_PATH)
-		electric_set_property (object, prop_id, value, pspec);
+		_lrg_electric_part_set_property (object, prop_id, value, pspec);
 	else if (g_set_str (&self->path, g_value_get_string (value)))
 		_lrg_electric_part_changed (LRG_ELECTRIC_PART_COMPONENT (self));
 }
@@ -1164,7 +1174,7 @@ lrg_wire_component_get_property (GObject    *object,
 	if (prop_id == WIRE_SLACK)
 		g_value_set_float (value, LRG_WIRE_COMPONENT (object)->slack);
 	else
-		electric_get_property (object, prop_id, value, pspec);
+		_lrg_electric_part_get_property (object, prop_id, value, pspec);
 }
 
 static void
@@ -1177,7 +1187,7 @@ lrg_wire_component_set_property (GObject      *object,
 
 	if (prop_id != WIRE_SLACK)
 	{
-		electric_set_property (object, prop_id, value, pspec);
+		_lrg_electric_part_set_property (object, prop_id, value, pspec);
 		return;
 	}
 	if (!isfinite (g_value_get_float (value)))

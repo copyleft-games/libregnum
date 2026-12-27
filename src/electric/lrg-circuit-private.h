@@ -55,6 +55,9 @@ void        _lrg_sparse_solve     (LrgSparse       *self,
 
 /* emf of a battery by how full it is, as a share of its volts */
 gdouble     _lrg_circuit_battery_volts (gdouble level);
+/* K of a filament at the volts it is made for */
+#define LRG_CIRCUIT_FILAMENT_KELVIN 2700.0
+
 /* resistance of a filament by its temperature, as a share of that when it glows */
 gdouble     _lrg_circuit_filament_ohms (gdouble kelvin);
 /* its temperature after @seconds at @volts, a share of those it is made for */

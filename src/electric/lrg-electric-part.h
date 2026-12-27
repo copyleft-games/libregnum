@@ -54,6 +54,9 @@ struct _LrgElectricPartComponentClass
 	                  LrgWiring                *wiring);
 	void (*leaves)   (LrgElectricPartComponent *self,
 	                  LrgWiring                *wiring);
+	void (*stepped)  (LrgElectricPartComponent *self,
+	                  LrgWiring                *wiring);
+	void (*released) (LrgElectricPartComponent *self);
 
 	gpointer _reserved[5];
 };

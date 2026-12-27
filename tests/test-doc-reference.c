@@ -39,6 +39,7 @@ static const ComponentPage component_pages[] =
 	{ "transformer3d", "modules/electric/components.org" },
 	{ "circuit3d", "modules/electric/components.org" },
 	{ "wire3d", "modules/electric/components.org" },
+	{ "appliance3d", "modules/electric/appliances.org" },
 	{ "air-sound3d", "modules/air/sound.org" }
 };
 

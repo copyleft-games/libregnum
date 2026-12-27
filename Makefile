@@ -691,6 +691,8 @@ PUBLIC_HEADERS := \
 	src/electric/lrg-circuit.h \
 	src/electric/lrg-wiring.h \
 	src/electric/lrg-electric-part.h \
+	src/electric/lrg-powered.h \
+	src/electric/lrg-appliance-component.h \
 	src/electric/lrg-electric-component.h \
 	src/bond/lrg-volatility.h \
 	src/bond/lrg-bond.h \
@@ -1937,6 +1939,8 @@ SOURCES := \
 	src/electric/lrg-circuit.c \
 	src/electric/lrg-wiring.c \
 	src/electric/lrg-electric-part.c \
+	src/electric/lrg-powered.c \
+	src/electric/lrg-appliance-component.c \
 	src/electric/lrg-electric-component.c \
 	src/bond/lrg-volatility.c \
 	src/bond/lrg-bond.c \

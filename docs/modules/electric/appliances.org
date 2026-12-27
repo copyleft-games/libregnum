@@ -1,0 +1,174 @@
+* Appliances: lamps, heaters, fans, pumps, motors
+:PROPERTIES:
+:CUSTOM_ID: electric-appliances
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Electric]]* > Appliances
+#+end_quote
+
+An =appliance3d= takes current from an [[file:components.org][installation]] and gives it to what is on the same entity: a lamp shines by it, a fan turns, a kettle warms. What has no =appliance3d= beside it runs by itself, as it always has. Since 0.42.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: electric-appliances-quick
+:END:
+A lamp and a kettle that need the generator:
+
+#+begin_src yaml :load level
+- name: Electric
+  components:
+    - {type: electric3d}
+- name: Generator
+  components:
+    - {type: power-source3d, props: {volts: 230, ohms: 0.5}}
+- name: Ceiling Lamp
+  transform: {location: [0, 2.4, 0]}
+  components:
+    - {type: appliance3d, props: {kind: lamp, watts: 60, from: Generator}}
+    - {type: light, props: {intensity: 2}}
+    - {type: lamp3d}
+- name: Kettle
+  transform: {location: [1, 0.9, 0]}
+  components:
+    - {type: appliance3d, props: {kind: heater, watts: 2000, from: Generator, closed: false}}
+    - {type: vessel3d, props: {area: 0.02, height: 0.2, fill: 0.1, watts: 2000}}
+- name: Bond
+  components:
+    - {type: bond3d}
+#+end_src
+
+Switch the kettle on with =lrg_electric_part_component_set_closed()=, and the lamp gets a little dimmer: the generator has half an ohm inside.
+
+** Properties
+:PROPERTIES:
+:CUSTOM_ID: electric-appliances-properties
+:END:
+=appliance3d= is =LrgApplianceComponent=, an [[file:components.org][electric part]], made with =lrg_appliance_component_new()=.
+
+| Property | |
+|----------+-|
+| =kind= | =LrgApplianceKind=. =device= (the default) has electronics or a motor: it takes its full watts down to half of its volts, with more current the fewer they are, and is a resistance below that. =heater= is a resistance: half the volts, a quarter of the watts. =lamp= has a filament: it draws many times its current while cold, glows after a moment, and breaks when it had too many volts |
+| =volts=, =watts= | what it is made for |
+| =power-factor= | of its current: 1 for heaters and lamps, about 0.8 for a motor |
+| =from=, =to= | what feeds it, [[file:components.org::#electric-components-names][by name]]. =to= is left empty for the return |
+| =closed= | its own switch |
+
+** What it drives
+:PROPERTIES:
+:CUSTOM_ID: electric-appliances-drives
+:END:
+Everything on its entity that is an =LrgPowered=:
+
+| Component | With less than its full power |
+|-----------+-------------------------------|
+| [[file:../world3d/components.org][=lamp3d=]] | dimmer; a filament also gets redder |
+| [[file:../air/start.org][=air-vent3d=]] | a fan turns slower: flow by speed, pressure by its square |
+| [[file:../air/start.org][=air-source3d=]] | a heater gives off the watts of the current. One that cools or leaks does so by its share |
+| [[file:../bond/level.org][=vessel3d=]] | is heated by the watts of the current |
+| [[file:../bond/level.org][=pipe3d=]] | its pump turns slower |
+| [[file:../depth/hull.org][=hull-room3d=]] | so do its pumps |
+| [[file:../world3d/components.org][=joint3d=]] | its motor aims at less speed with less force; without current it is free |
+
+- *What they say of themselves stays*: =intensity=, =pump-pressure= or =motor-velocity= are what the thing does at full power, whatever it gets now. A game that is saved during a power cut has pumps in it that are as strong as ever.
+- *The heat comes from the current*. The =watts= of an =air-source3d= or a =vessel3d= only say whether it heats (above 0) while an appliance feeds it. How much is the number of the =appliance3d=.
+- *A joule goes to one thing only*. With two heaters on one entity the first takes what it needs and the second gets the rest.
+- Its own switch, as =on= of a lamp or =running= of a source, is one more in the row.
+- When the =appliance3d= or the =electric3d= is disabled or removed, the thing runs by itself again. That is not a power cut: for one, open a switch.
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: electric-appliances-c
+:END:
+=lrg_appliance_component_get_power()= tells what an appliance has now, FALSE while nothing wires it. An =LrgPower= has shares of the full value (=volts=, =share=, =speed=, =light=), the =watts= that are left to give off, and the =kelvin= of a filament.
+
+A component of one's own is powered by implementing =LrgPowered=. It is told in each fixed step, and answers how many watts it gave off as heat:
+
+#+begin_src c
+#include <libregnum.h>
+
+G_DECLARE_FINAL_TYPE (Radio, radio, DEMO, RADIO, LrgComponent)
+
+struct _Radio
+{
+	LrgComponent parent_instance;
+
+	gboolean     plays;
+};
+
+static void radio_powered_init (LrgPoweredInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (Radio, radio, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_POWERED, radio_powered_init))
+
+static gdouble
+radio_set_power (LrgPowered     *powered,
+                 const LrgPower *power)
+{
+	/* NULL: nothing feeds it, so it runs by itself */
+	DEMO_RADIO (powered)->plays = power == NULL || power->volts > 0.7;
+	return 0.0;
+}
+
+static void
+radio_powered_init (LrgPoweredInterface *iface)
+{
+	iface->set_power = radio_set_power;
+}
+
+static void
+radio_class_init (RadioClass *klass)
+{
+	(void) klass;
+}
+
+static void
+radio_init (Radio *self)
+{
+	self->plays = TRUE;
+}
+#+end_src
+
+=lrg_powered_set_power()= tells a thing by hand, and =lrg_power_init()= works out speed and light from volts and watts. In =set_power= a component may remove itself, its entity or the appliance.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: electric-appliances-laws
+:END:
+| What | Rule | From |
+|------+------+------|
+| Watts of a heater | /U/^{2}: half the volts, a quarter of the watts | Ohm |
+| Watts of a device | all of them down to half the volts, then by /U/^{2} | a constant-power load; that it gives up at half is a guess |
+| Fans and pumps | speed is the cube root of the share of the watts; flow goes by speed, pressure by its square | affinity laws |
+| Light of a filament | that of a black body at 555 nm against one of 2700 K, by its temperature | Wien; within 3 % of the published V^{3.4} at 90 % of the volts |
+| Colour of a filament | the same at 610, 549 and 465 nm, the strongest being 1 | Wien |
+| Force of a joint's motor | square of the volts | torque of an induction motor |
+
+Measured in =make physics=: two litres in a kettle of 2 kW warm by 14.4 K in a minute, as /Q = m c ΔT/ has it.
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: electric-appliances-saving
+:END:
+The =electric3d= [[file:components.org::#electric-components-saving][saves]] the switches and temperatures of its appliances. For rollback and replays its state also has what each one got in the last step, for its lamps and pumps work with that until the next.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: electric-appliances-limits
+:END:
+- A motor is a =device= here: a fan keeps its speed down to half the volts. It draws no more when it starts or stands still, and a =joint3d= takes the watts of its appliance whatever it lifts. Motors with a load are for =motor3d= of the machine module, which is not there yet.
+- What a lamp, a fan or a pump takes and does not turn into heat by itself is not put into the air: a room does not warm by its lamps. Put an =air-source3d= beside a lamp for that; it gets the watts.
+- A device below its volts slows down; none here refuses to start or breaks.
+- That the light of lamps without a filament goes by their watts is a guess. As a =device= they hold it down to half the volts, as LED lamps with a good supply do; cheap ones dim before.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: electric-appliances-trouble
+:END:
+| The lamp shines during a power cut | there is no =appliance3d= on its entity, or no =electric3d= in the level |
+|------------------------------------+-|
+| It stays dark | =lrg_electric_part_component_read()= of the appliance: 0 V is a matter of [[file:components.org::#electric-components-trouble][what feeds it]]; =broken= is a filament for =lrg_electric_part_component_renew()= |
+| A kettle hardly warms | the =watts= of the =appliance3d= count; those of the =vessel3d= only have to be above 0 |
+| A pump turns and nothing flows | with little power it cannot press against the height: pressure goes by the square of its speed |
+
+** See also
+- [[file:components.org][Electricity in a level]], [[file:protection.org][protection]]

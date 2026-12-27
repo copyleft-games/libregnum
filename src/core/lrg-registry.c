@@ -94,6 +94,7 @@
 #include "../liquid/lrg-liquid-bubbles-component.h"
 #include "../substance/lrg-surface-drops-component.h"
 #include "../bond/lrg-bond-component.h"
+#include "../electric/lrg-appliance-component.h"
 #include "../electric/lrg-electric-component.h"
 #include "../depth/lrg-hull-component.h"
 #include "../depth/lrg-hull-mount-component.h"
@@ -644,6 +645,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "transformer3d",             lrg_transformer_component_get_type },
     { "circuit3d",                 lrg_circuit_component_get_type },
     { "wire3d",                    lrg_wire_component_get_type },
+    { "appliance3d",               lrg_appliance_component_get_type },
     { "sea-column3d",              lrg_sea_column_component_get_type },
     { "ageing3d",                  lrg_ageing_component_get_type },
     { "fire3d",                    lrg_fire_component_get_type },

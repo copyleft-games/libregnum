@@ -43,6 +43,8 @@ One =bond3d= anywhere joins what the level has: the rooms of its =air-flow3d= (o
 
 In a level with a =bond3d= the gas has a grid of its own, besides the one that sound uses: to sound deep water is something solid that reflects, to the gas it is not. That costs the memory and the updates of a second grid.
 
+Pumps and heated vessels run by themselves, or by current with an [[file:../electric/appliances.org][=appliance3d=]] beside them (0.42).
+
 A door that opens needs nothing: the grids see it, and water and air change places through it. Valves, pumps, burners and lids go over the network with the other switches ([[file:../air/multiplayer.org][several machines]]); how full a tank is does not, so each machine works that out for itself.
 
 [[file:../../editor/images/air-bond.png]]

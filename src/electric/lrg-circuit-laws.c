@@ -144,7 +144,7 @@ _lrg_circuit_battery_volts (gdouble level)
 	return (11.8 + 0.9 * level) / 12.0;
 }
 
-#define GLOWS 2700.0      /* K of a filament at the volts it is made for */
+#define GLOWS LRG_CIRCUIT_FILAMENT_KELVIN
 #define ROOM  293.15
 
 /* Tungsten resists as T^1.2: 5.6e-8 ohm m at 293 K, 8.0e-7 at 2700 K. */

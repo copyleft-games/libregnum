@@ -26,6 +26,7 @@
 #include "../lrg-world3d.h"
 #include "../../graphics/lrg-material.h"
 #include "../../lighting/lrg-environment.h"
+#include "../../electric/lrg-powered.h"
 
 typedef struct
 {
@@ -52,11 +53,16 @@ struct _LrgLampComponent
 
 	gfloat       level;
 	gfloat       shown;       /* the level last given on, below 0: none yet */
+	gfloat       light;       /* by its current: 1 is what it is made for */
+	gfloat       tint[3];
 	GArray      *ruled;       /* Ruled */
 	gboolean     found;
 };
 
-G_DEFINE_FINAL_TYPE (LrgLampComponent, lrg_lamp_component, LRG_TYPE_COMPONENT)
+static void lrg_lamp_component_powered_init (LrgPoweredInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgLampComponent, lrg_lamp_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_POWERED, lrg_lamp_component_powered_init))
 
 enum
 {
@@ -177,11 +183,15 @@ find (LrgLampComponent *self)
 static void
 give (LrgLampComponent *self)
 {
-	guint i;
+	const gfloat level = self->level * self->light;
+	gfloat       color[3];
+	guint        i;
 
 	if (self->shown == self->level)
 		return;
 	self->shown = self->level;
+	for (i = 0; i < 3; i++)
+		color[i] = self->color[i] * self->tint[i];
 	for (i = 0; i < self->ruled->len; i++)
 	{
 		Ruled *r = &g_array_index (self->ruled, Ruled, i);
@@ -190,14 +200,14 @@ give (LrgLampComponent *self)
 		{
 			/* the intensity is a display value, the light it gives its 2.2th
 			 * power: half on is half the light */
-			lrg_light_component_set_intensity (r->light, r->own * self->brightness * powf (self->level, 1.0f / 2.2f));
-			lrg_light_component_set_color (r->light, self->color[0], self->color[1], self->color[2]);
-			lrg_component_set_enabled (LRG_COMPONENT (r->light), self->level > 0.001f);
+			lrg_light_component_set_intensity (r->light, r->own * self->brightness * powf (level, 1.0f / 2.2f));
+			lrg_light_component_set_color (r->light, color[0], color[1], color[2]);
+			lrg_component_set_enabled (LRG_COMPONENT (r->light), level > 0.001f);
 		}
 		else
 		{
-			lrg_material_set_emission_color (r->material, self->color[0], self->color[1], self->color[2]);
-			lrg_material_set_emission_strength (r->material, r->own * self->glow * self->level);
+			lrg_material_set_emission_color (r->material, color[0], color[1], color[2]);
+			lrg_material_set_emission_strength (r->material, r->own * self->glow * level);
 		}
 	}
 }
@@ -246,6 +256,34 @@ lrg_lamp_component_late_update (LrgComponent *component,
                                 gfloat        delta)
 {
 	step (LRG_LAMP_COMPONENT (component), delta);
+}
+
+/* What an appliance on the same entity gives it; NULL: it runs by itself. */
+static gdouble
+lrg_lamp_component_set_power (LrgPowered     *powered,
+                              const LrgPower *power)
+{
+	LrgLampComponent *self = LRG_LAMP_COMPONENT (powered);
+	gfloat            tint[3] = { 1.0f, 1.0f, 1.0f };
+	const gfloat      light = power != NULL ? (gfloat) MIN (power->light, 100.0) : 1.0f;
+
+	if (power != NULL)
+		lrg_power_get_tint (power, tint);
+	if (light != self->light || memcmp (tint, self->tint, sizeof tint) != 0)
+	{
+		self->light = light;
+		memcpy (self->tint, tint, sizeof tint);
+		if (self->shown >= 0.0f)
+			self->shown = 2.0f;
+	}
+	/* its heat is for a heater on the same entity */
+	return 0.0;
+}
+
+static void
+lrg_lamp_component_powered_init (LrgPoweredInterface *iface)
+{
+	iface->set_power = lrg_lamp_component_set_power;
 }
 
 static void
@@ -449,6 +487,7 @@ lrg_lamp_component_class_init (LrgLampComponentClass *klass)
 static void
 lrg_lamp_component_init (LrgLampComponent *self)
 {
+	self->light = self->tint[0] = self->tint[1] = self->tint[2] = 1.0f;
 	self->on = TRUE;
 	self->color[0] = self->color[1] = self->color[2] = 1.0f;
 	self->brightness = self->glow = 1.0f;

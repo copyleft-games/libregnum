@@ -703,6 +703,8 @@
 #include "electric/lrg-circuit.h"
 #include "electric/lrg-wiring.h"
 #include "electric/lrg-electric-part.h"
+#include "electric/lrg-powered.h"
+#include "electric/lrg-appliance-component.h"
 #include "electric/lrg-electric-component.h"
 #include "bond/lrg-volatility.h"
 #include "bond/lrg-bond.h"

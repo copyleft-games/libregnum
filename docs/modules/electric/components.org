@@ -167,5 +167,6 @@ A part of one's own derives from =LrgElectricPartComponent=: =describe= fills in
 | A breaker opens at once | the reading of the part behind it: a load above its =amps=, or live joined to neutral |
 
 ** See also
+- [[file:appliances.org][Appliances]]: what the current does: =appliance3d=
 - [[file:wiring.org][Wiring]], [[file:circuit.org][circuits]], [[file:protection.org][protection]]
 - [[file:../world3d/index.org][Worlds and components]]

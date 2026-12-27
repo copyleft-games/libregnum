@@ -1310,7 +1310,7 @@ Registry name =air-contacts3d=, since 0.36. One anywhere in a level, and things 
 :PROPERTIES:
 :CUSTOM_ID: lamp-component
 :END:
-Registry name =lamp3d=, since 0.34. What glows and what it lights are two things in a renderer: a material with an emission, and a light. This component on an entity keeps them together: it gives its colour and brightness to every =LrgLightComponent= and every glowing material on the entity and below it, down to the next lamp. Materials are replaced by instances of their own, so other things that share them stay dark.
+Registry name =lamp3d=, since 0.34. An [[file:../electric/appliances.org][=appliance3d=]] beside it makes it need current (0.42), as it does for the motor of a =joint3d=. What glows and what it lights are two things in a renderer: a material with an emission, and a light. This component on an entity keeps them together: it gives its colour and brightness to every =LrgLightComponent= and every glowing material on the entity and below it, down to the next lamp. Materials are replaced by instances of their own, so other things that share them stay dark.
 
 #+begin_src yaml
 - name: Headlights

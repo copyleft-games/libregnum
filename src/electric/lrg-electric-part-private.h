@@ -10,6 +10,7 @@
 #pragma once
 
 #include "lrg-electric-component.h"
+#include "lrg-appliance-component.h"
 #include "lrg-electric-part.h"
 #include "lrg-wiring-private.h"
 
@@ -66,6 +67,19 @@ G_GNUC_INTERNAL void            _lrg_electric_part_join     (LrgElectricPartComp
 G_GNUC_INTERNAL void            _lrg_electric_part_leave    (LrgElectricPartComponent *self);
 /* After the wiring was given another state: finds its number again. */
 G_GNUC_INTERNAL void            _lrg_electric_part_refind   (LrgElectricPartComponent *self);
+/* Leaves for good and not only to be made anew. */
+G_GNUC_INTERNAL void _lrg_electric_part_release (LrgElectricPartComponent *self);
+G_GNUC_INTERNAL void _lrg_electric_part_get_property (GObject    *object,
+                                                      guint       prop_id,
+                                                      GValue     *value,
+                                                      GParamSpec *pspec);
+G_GNUC_INTERNAL void _lrg_electric_part_set_property (GObject      *object,
+                                                      guint         prop_id,
+                                                      const GValue *value,
+                                                      GParamSpec   *pspec);
+/* Gives an appliance what it had when a state was saved. */
+G_GNUC_INTERNAL void _lrg_appliance_put_power (LrgApplianceComponent *self,
+                                               const LrgPower        *power);
 /* Whether from or to was set since this was last asked. */
 G_GNUC_INTERNAL gboolean _lrg_electric_part_take_plugged (LrgElectricPartComponent *self);
 

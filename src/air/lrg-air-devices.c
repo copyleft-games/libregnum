@@ -19,6 +19,7 @@
 #include "lrg-air-devices-private.h"
 #include "lrg-air-flow-component-private.h"
 #include "lrg-air-gas-private.h"
+#include "../electric/lrg-powered.h"
 
 #define BEFORE 0.15f     /* m, from a grille to where its air is looked for: its cell is often in the wall */
 
@@ -159,9 +160,13 @@ struct _LrgAirVentComponent
 	gfloat         radius;         /* m */
 	gfloat         depth;          /* m */
 	gboolean       running;
+	gfloat         speed;          /* by its current, 1 when it runs by itself */
 };
 
-G_DEFINE_FINAL_TYPE (LrgAirVentComponent, lrg_air_vent_component, LRG_TYPE_COMPONENT)
+static void lrg_air_vent_component_powered_init (LrgPoweredInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgAirVentComponent, lrg_air_vent_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_POWERED, lrg_air_vent_component_powered_init))
 
 enum
 {
@@ -209,6 +214,8 @@ lrg_air_vent_component_fixed_update (LrgComponent *component,
 {
 	LrgAirVentComponent *self = LRG_AIR_VENT_COMPONENT (component);
 	const gfloat         area = (gfloat) G_PI * self->radius * self->radius;
+	/* a fan moves air by its speed, and presses by the square of it */
+	const gfloat         moves = self->flow * self->speed;
 	LrgAirFlow          *flow;
 	gfloat               front[3];
 	gfloat               back[3];
@@ -218,14 +225,14 @@ lrg_air_vent_component_fixed_update (LrgComponent *component,
 	guint                k;
 
 	(void) step;
-	if (!self->running)
+	if (!self->running || self->speed <= 0.0f)
 	{
 		if (self->link.gas != 0 || self->link.jet != 0)
 			link_drop (&self->link);
 		return;
 	}
 	flow = link_follow (&self->link, component, rest_vent, &anew);
-	if (flow == NULL || !anew || self->flow <= 0.0f)
+	if (flow == NULL || !anew || moves <= 0.0f)
 		return;
 	for (k = 0; k < 3; k++)
 	{
@@ -235,7 +242,7 @@ lrg_air_vent_component_fixed_update (LrgComponent *component,
 	air_beside (flow, front, self->link.ahead, front);
 	if (self->kind == LRG_AIR_VENT_FAN)
 	{
-		self->link.jet = lrg_air_flow_add_jet (flow, front, self->link.ahead, area, self->flow / area);
+		self->link.jet = lrg_air_flow_add_jet (flow, front, self->link.ahead, area, moves / area);
 		return;
 	}
 	/* a point in no room is the outside; at the same height, for the air in
@@ -244,10 +251,34 @@ lrg_air_vent_component_fixed_update (LrgComponent *component,
 	outside[0] += 1e7f;
 	self->link.gas = lrg_air_gas_add_fan (lrg_air_flow_get_gas (flow),
 	                                      self->kind == LRG_AIR_VENT_SUPPLY ? outside : self->kind == LRG_AIR_VENT_EXHAUST ? front : back,
-	                                      self->kind == LRG_AIR_VENT_EXHAUST ? outside : front, self->flow, self->pressure);
+	                                      self->kind == LRG_AIR_VENT_EXHAUST ? outside : front, moves,
+	                                      self->pressure * self->speed * self->speed);
 	for (k = 0; k < 3; k++)
 		way[k] = self->kind == LRG_AIR_VENT_EXHAUST ? -self->link.ahead[k] : self->link.ahead[k];
 	_lrg_air_gas_set_grille (lrg_air_flow_get_gas (flow), self->link.gas, front, way, area);
+}
+
+/* What an appliance on the same entity gives it; NULL: it runs by itself. */
+static gdouble
+lrg_air_vent_component_set_power (LrgPowered     *powered,
+                                  const LrgPower *power)
+{
+	LrgAirVentComponent *self = LRG_AIR_VENT_COMPONENT (powered);
+	/* each change is another jet, so small ones are left out */
+	const gfloat speed = power != NULL ? (gfloat) (floor (MIN (power->speed, 10.0) * 64.0 + 0.5) / 64.0) : 1.0f;
+
+	if (speed != self->speed)
+	{
+		self->speed = speed;
+		self->link.stale = TRUE;
+	}
+	return 0.0;
+}
+
+static void
+lrg_air_vent_component_powered_init (LrgPoweredInterface *iface)
+{
+	iface->set_power = lrg_air_vent_component_set_power;
 }
 
 static void
@@ -385,6 +416,7 @@ lrg_air_vent_component_class_init (LrgAirVentComponentClass *klass)
 static void
 lrg_air_vent_component_init (LrgAirVentComponent *self)
 {
+	self->speed = 1.0f;
 	link_init (&self->link);
 	self->flow = 0.5f;
 	self->pressure = 100.0f;
@@ -725,9 +757,14 @@ struct _LrgAirSourceComponent
 	gfloat        watts;
 	gfloat        temperature;     /* K */
 	gboolean      running;
+	gfloat        share;           /* by its current, 1 when it runs by itself */
+	gfloat        heat;            /* W it gets, below 0 when it runs by itself */
 };
 
-G_DEFINE_FINAL_TYPE (LrgAirSourceComponent, lrg_air_source_component, LRG_TYPE_COMPONENT)
+static void lrg_air_source_component_powered_init (LrgPoweredInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgAirSourceComponent, lrg_air_source_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_POWERED, lrg_air_source_component_powered_init))
 
 enum
 {
@@ -741,6 +778,32 @@ enum
 };
 
 static GParamSpec *source_props[SOURCE_N];
+
+/* What an appliance on the same entity gives it; NULL: it runs by itself. */
+static gdouble
+lrg_air_source_component_set_power (LrgPowered     *powered,
+                                    const LrgPower *power)
+{
+	LrgAirSourceComponent *self = LRG_AIR_SOURCE_COMPONENT (powered);
+	/* it warms with what there is, and cools by its share of what it can.  Each change
+	 * is another source, so small ones are left out */
+	const gfloat           share = power != NULL ? (gfloat) (floor (MIN (power->share, 10.0) * 64.0 + 0.5) / 64.0) : 1.0f;
+	const gfloat           heat = power == NULL ? -1.0f : self->running && self->watts > 0.0f ? (gfloat) power->watts : 0.0f;
+
+	if (share != self->share || (heat < 0.0f) != (self->heat < 0.0f) || fabsf (heat - self->heat) > 0.01f * MAX (heat, self->heat))
+	{
+		self->share = share;
+		self->heat = heat;
+		self->link.stale = TRUE;
+	}
+	return power != NULL ? (gdouble) heat : 0.0;
+}
+
+static void
+lrg_air_source_component_powered_init (LrgPoweredInterface *iface)
+{
+	iface->set_power = lrg_air_source_component_set_power;
+}
 
 static void
 rest_source (LrgComponent *component)
@@ -768,8 +831,8 @@ lrg_air_source_component_fixed_update (LrgComponent *component,
 	if (flow == NULL || !anew)
 		return;
 	air_beside (flow, self->link.at, self->link.ahead, at);
-	self->link.gas = lrg_air_gas_add_source (lrg_air_flow_get_gas (flow), at, self->species, 1e-3 * self->rate, self->temperature,
-	                                         self->watts);
+	self->link.gas = lrg_air_gas_add_source (lrg_air_flow_get_gas (flow), at, self->species, 1e-3 * self->rate * self->share, self->temperature,
+	                                         self->watts > 0.0f && self->heat >= 0.0f ? self->heat : self->watts * self->share);
 }
 
 static void
@@ -893,6 +956,8 @@ lrg_air_source_component_class_init (LrgAirSourceComponentClass *klass)
 static void
 lrg_air_source_component_init (LrgAirSourceComponent *self)
 {
+	self->share = 1.0f;
+	self->heat = -1.0f;
 	link_init (&self->link);
 	self->species = LRG_AIR_METHANE;
 	self->temperature = 293.15f;

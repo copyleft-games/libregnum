@@ -172,8 +172,7 @@ gather (LrgElectricComponent *self,
 
 		if (!is_on (LRG_COMPONENT (part)))
 		{
-			if (lrg_electric_part_component_get_wiring (part) != NULL)
-				_lrg_electric_part_leave (part);
+			_lrg_electric_part_release (part);
 		}
 		else if (!_lrg_electric_part_is_in (part, self->wiring))
 		{
@@ -217,7 +216,7 @@ let_go (LrgElectricComponent *self)
 	parts = lrg_world3d_get_components_of_type (self->home, LRG_TYPE_ELECTRIC_PART_COMPONENT);
 	for (i = 0; i < parts->len; i++)
 		if (lrg_electric_part_component_get_wiring (g_ptr_array_index (parts, i)) == self->wiring)
-			_lrg_electric_part_leave (g_ptr_array_index (parts, i));
+			_lrg_electric_part_release (g_ptr_array_index (parts, i));
 	g_clear_weak_pointer (&self->home);
 }
 
@@ -268,6 +267,38 @@ on_opened (LrgWiring   *wiring,
 	g_object_unref (part);
 }
 
+/* The parts of the level that are in the wiring, held on to. */
+static GPtrArray *
+list_parts (LrgElectricComponent *self)
+{
+	GPtrArray           *out = g_ptr_array_new_with_free_func (g_object_unref);
+	g_autoptr(GPtrArray) all = self->home != NULL ? lrg_world3d_get_components_of_type (self->home, LRG_TYPE_ELECTRIC_PART_COMPONENT) : NULL;
+	guint                i;
+
+	for (i = 0; all != NULL && i < all->len; i++)
+		if (lrg_electric_part_component_get_wiring (g_ptr_array_index (all, i)) == self->wiring &&
+		    lrg_electric_part_component_get_id (g_ptr_array_index (all, i)) != 0)
+			g_ptr_array_add (out, g_object_ref (g_ptr_array_index (all, i)));
+	return out;
+}
+
+/* Lets parts know what the step has brought.  What one does may take others away. */
+static void
+tell (LrgElectricComponent *self)
+{
+	g_autoptr(GPtrArray) parts = list_parts (self);
+	guint                i;
+
+	for (i = 0; i < parts->len; i++)
+	{
+		LrgElectricPartComponent      *part = g_ptr_array_index (parts, i);
+		LrgElectricPartComponentClass *klass = LRG_ELECTRIC_PART_COMPONENT_GET_CLASS (part);
+
+		if (klass->stepped != NULL && lrg_electric_part_component_get_wiring (part) == self->wiring)
+			klass->stepped (part, self->wiring);
+	}
+}
+
 static void
 lrg_electric_component_fixed_update (LrgComponent *component,
                                      gfloat        step)
@@ -301,6 +332,8 @@ lrg_electric_component_fixed_update (LrgComponent *component,
 	/* a handler of what opens may take this away, and the wiring with it */
 	g_object_ref (self);
 	lrg_wiring_step (self->wiring, (gdouble) step);
+	if (self->home != NULL)
+		tell (self);
 	g_object_unref (self);
 }
 
@@ -393,10 +426,46 @@ lrg_electric_component_save_state (LrgSimStateful *stateful,
 {
 	LrgElectricComponent *self = LRG_ELECTRIC_COMPONENT (stateful);
 	LrgWorld3D           *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	g_autoptr(GPtrArray)  parts = NULL;
+	LrgPower              power;
+	guint32               n = 0;
+	guint                 i;
 
 	if (world != NULL && lrg_electric_component_find (world) == self)
 		gather (self, world);
+	/* what appliances have given to their things: these work with that until the next
+	 * step, whatever is switched before it */
+	parts = list_parts (self);
+	for (i = 0; i < parts->len; i++)
+		if (LRG_IS_APPLIANCE_COMPONENT (g_ptr_array_index (parts, i)) &&
+		    lrg_appliance_component_get_power (g_ptr_array_index (parts, i), &power))
+			n++;
+	lrg_state_buffer_write_uint32 (buffer, n);
+	for (i = 0; i < parts->len; i++)
+		if (LRG_IS_APPLIANCE_COMPONENT (g_ptr_array_index (parts, i)) &&
+		    lrg_appliance_component_get_power (g_ptr_array_index (parts, i), &power))
+		{
+			lrg_state_buffer_write_string (buffer, _lrg_electric_part_get_name (g_ptr_array_index (parts, i)));
+			lrg_state_buffer_write_double (buffer, power.volts);
+			lrg_state_buffer_write_double (buffer, power.share);
+			lrg_state_buffer_write_double (buffer, power.watts);
+			lrg_state_buffer_write_double (buffer, power.speed);
+			lrg_state_buffer_write_double (buffer, power.light);
+			lrg_state_buffer_write_double (buffer, power.kelvin);
+		}
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->wiring), buffer);
+}
+
+static gboolean
+is_power (const LrgPower *power)
+{
+	const gdouble numbers[] = { power->volts, power->share, power->watts, power->speed, power->light, power->kelvin };
+	guint         i;
+
+	for (i = 0; i < G_N_ELEMENTS (numbers); i++)
+		if (!isfinite (numbers[i]) || numbers[i] < 0.0)
+			return FALSE;
+	return TRUE;
 }
 
 static gboolean
@@ -407,17 +476,48 @@ lrg_electric_component_load_state (LrgSimStateful  *stateful,
 	LrgElectricComponent *self = LRG_ELECTRIC_COMPONENT (stateful);
 	LrgWorld3D           *world = lrg_component_get_world3d (LRG_COMPONENT (self));
 	g_autoptr(GPtrArray)  parts = NULL;
+	g_autoptr(GPtrArray)  names = NULL;
+	g_autoptr(GArray)     powers = NULL;
+	guint32               n;
+	guint                 k;
 	guint                 i;
 
 	/* each part has to know its name, to find its number in what comes */
 	if (world != NULL && lrg_electric_component_find (world) == self)
 		gather (self, world);
+	names = g_ptr_array_new_with_free_func (g_free);
+	powers = g_array_new (FALSE, FALSE, sizeof (LrgPower));
+	n = lrg_state_buffer_read_uint32 (buffer);
+	for (i = 0; i < n && lrg_state_buffer_check (buffer, NULL); i++)
+	{
+		LrgPower power;
+
+		g_ptr_array_add (names, lrg_state_buffer_read_string (buffer));
+		power.volts = lrg_state_buffer_read_double (buffer);
+		power.share = lrg_state_buffer_read_double (buffer);
+		power.watts = lrg_state_buffer_read_double (buffer);
+		power.speed = lrg_state_buffer_read_double (buffer);
+		power.light = lrg_state_buffer_read_double (buffer);
+		power.kelvin = lrg_state_buffer_read_double (buffer);
+		if (!is_power (&power))
+		{
+			g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_STATE, "The state of an appliance is damaged");
+			return FALSE;
+		}
+		g_array_append_val (powers, power);
+	}
 	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->wiring), buffer, error))
 		return FALSE;
 	parts = world != NULL ? lrg_world3d_get_components_of_type (world, LRG_TYPE_ELECTRIC_PART_COMPONENT) : NULL;
 	for (i = 0; parts != NULL && i < parts->len; i++)
 		if (lrg_electric_part_component_get_wiring (g_ptr_array_index (parts, i)) == self->wiring)
 			_lrg_electric_part_refind (g_ptr_array_index (parts, i));
+	for (k = 0; k < powers->len; k++)
+		for (i = 0; parts != NULL && i < parts->len; i++)
+			if (LRG_IS_APPLIANCE_COMPONENT (g_ptr_array_index (parts, i)) &&
+			    lrg_electric_part_component_get_wiring (g_ptr_array_index (parts, i)) == self->wiring &&
+			    g_strcmp0 (_lrg_electric_part_get_name (g_ptr_array_index (parts, i)), g_ptr_array_index (names, k)) == 0)
+				_lrg_appliance_put_power (g_ptr_array_index (parts, i), &g_array_index (powers, LrgPower, k));
 	return TRUE;
 }
 
