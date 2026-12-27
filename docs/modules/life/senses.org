@@ -39,6 +39,9 @@ Loudness is in dB 1 m away. It falls by 6 dB with each doubling of the distance 
 It was planned as a grid. A grid of affordable cells spreads scent across the wind far more than air does, so it became puffs.
 
 ** What a level tells by itself
+:PROPERTIES:
+:CUSTOM_ID: senses-level
+:END:
 
 In a level with =life3d= nothing has to be connected. Each creature knows a kind by its word, so =fears: {shot: 0.8}= in its species says how much it minds. Kinds that did it harm it fears from then on, whatever the species says.
 
@@ -56,11 +59,11 @@ In a level with =life3d= nothing has to be connected. Each creature knows a kind
 - With =deterministic: true= gas is left out: the air is reckoned on other threads, and no two machines have it at the same step. All else is told in the same step everywhere, and is saved with the life.
 
 ** Limits and guesses
-- Fires, wounds and air are looked at four times a second. No more than 64 fires are told apart.
-- That a jolt costs 2 % of health is a guess, and so is the sound of a crash: a ten-thousandth of what a blast of the same energy has.
 :PROPERTIES:
 :CUSTOM_ID: senses-limits
 :END:
+- Fires, wounds and air are looked at four times a second. No more than 64 fires are told apart.
+- That a jolt costs 2 % of health is a guess, and so is the sound of a crash: a ten-thousandth of what a blast of the same energy has.
 - One ray decides what is hidden: a creature is seen whole or not at all. Bodies of other creatures hide nothing.
 - Guesses: the 0.4 for who stands still, the 25 dB of a wall, the din of wind and rain, scent in the air that is down to a third after 30 min and a trail after 6 h, and the 2 mm of rain that do the same.
 - The oldest puffs and marks go when there are too many: =lrg_scent_field_set_most()=.
