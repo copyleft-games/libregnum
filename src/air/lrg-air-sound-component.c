@@ -61,6 +61,7 @@ struct _LrgAirSoundComponent
 	gfloat         full_scale;
 	LrgAirEars     ears;
 
+	gchar         *head_name;      /* of a measured head, or NULL */
 	gchar         *microphone;     /* nick of an LrgAirMicrophoneKind, or NULL */
 	guint          max_sources;
 
@@ -116,6 +117,7 @@ enum
 	PROP_MICROPHONE,
 	PROP_MAX_SOURCES,
 	PROP_DRAUGHTS,
+	PROP_HEAD,
 	N_PROPS
 };
 
@@ -639,6 +641,7 @@ lrg_air_sound_component_finalize (GObject *object)
 	g_free (self->responses);
 	g_free (self->bus);
 	g_free (self->microphone);
+	g_free (self->head_name);
 	ear_free (self->ear);
 	g_weak_ref_clear (&self->air);
 	G_OBJECT_CLASS (lrg_air_sound_component_parent_class)->finalize (object);
@@ -668,6 +671,7 @@ lrg_air_sound_component_get_property (GObject    *object,
 	case PROP_MICROPHONE:    g_value_set_string (value, self->microphone); break;
 	case PROP_MAX_SOURCES:   g_value_set_uint (value, self->max_sources); break;
 	case PROP_DRAUGHTS:      g_value_set_uint (value, self->draughts); break;
+	case PROP_HEAD:          g_value_set_string (value, self->head_name); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -740,6 +744,11 @@ lrg_air_sound_component_set_property (GObject      *object,
 	}
 	case PROP_MAX_SOURCES:
 		self->max_sources = g_value_get_uint (value);
+		break;
+	case PROP_HEAD:
+		g_free (self->head_name);
+		self->head_name = g_value_dup_string (value);
+		lrg_air_sound_set_head_name (self->sound, self->head_name);
 		break;
 	case PROP_DRAUGHTS:
 		self->draughts = g_value_get_uint (value);
@@ -859,7 +868,8 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	/**
 	 * LrgAirSoundComponent:ears:
 	 *
-	 * What hears: headphones, speakers or a point.
+	 * What hears: headphones, speakers, a point, or a head that was measured
+	 * ("binaural", #LrgAirSoundComponent:head).
 	 *
 	 * Since: 0.36
 	 */
@@ -896,6 +906,16 @@ lrg_air_sound_component_class_init (LrgAirSoundComponentClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_DRAUGHTS] = g_param_spec_uint ("draughts", NULL, "Openings that rush", 0, MOST_DRAUGHTS, 4, rw);
+
+	/**
+	 * LrgAirSoundComponent:head:
+	 *
+	 * With "binaural" ears, whose they are: a head's name or the path of its
+	 * file, as lrg_air_sound_set_head_name() takes it.  %NULL for "ku100".
+	 *
+	 * Since: 0.41
+	 */
+	properties[PROP_HEAD] = g_param_spec_string ("head", NULL, "Whose ears", NULL, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 

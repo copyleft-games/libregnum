@@ -169,6 +169,7 @@ EXAMPLES += cinematic-render
 EXAMPLES += air-prototype
 EXAMPLES += air-sound
 EXAMPLES += air-range
+EXAMPLES += binaural-demo
 EXAMPLES += one-bullet
 EXAMPLES += ricochet
 EXAMPLES += hammers
@@ -317,6 +318,10 @@ $(EXAMPLES_BUILDDIR)/air-sound$(EXE_EXT): air-sound.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/air-range$(EXE_EXT): air-range.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/binaural-demo$(EXE_EXT): binaural-demo.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

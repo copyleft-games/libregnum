@@ -568,6 +568,11 @@ TEST_SOURCES := \
 	test-backdrop.c \
 	test-asset-cache.c \
 	test-doc-reference.c \
+	test-hrtf.c \
+	test-hrtf-sofa.c \
+	test-binaural.c \
+	test-binaural-off.c \
+	test-binaural-place.c \
 	test-landscape.c \
 	test-destruction-material.c \
 	test-damage-event.c \
@@ -837,7 +842,7 @@ check-glsl-script:
 # every public function new in this release is called by a test, and
 # every C example of the destruction pages compiles (docs/modules/
 # destruction, the destruction guides; 0.16 quality bar)
-DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/guides/multiplayer.org)
+DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/guides/multiplayer.org ../docs/modules/audio/binaural.org ../docs/modules/audio/hrtf-profiles.org)
 # `:snippet run` blocks (whole programs) are linked with these and run
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
 check-api-coverage:
@@ -866,7 +871,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.44 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
-	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
+	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" LRG_HRTF_PATH="$(CURDIR)/../data/hrtf" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
 		--ldflags "$(DOC_SNIPPET_LDFLAGS)" --exec "$(LRG_EXEC_WRAPPER)" $(DOC_SNIPPET_PAGES),true)
 
 # libregnum and the bundled graylib share MAJOR.MINOR (AGENTS.md, Versioning)

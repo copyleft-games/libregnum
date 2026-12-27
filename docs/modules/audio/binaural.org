@@ -1,0 +1,169 @@
+#+title: Binaural sound
+#+description: LrgBinaural and the binaural ears of LrgAirSound: above, below, in front and behind, for headphones, from heads that were measured
+#+authors: Zach Podbielniak
+#+categories: libregnum audio
+#+created: 2026-12-26T20:40:00-05:00
+#+updated: 2026-12-26T20:40:00-05:00
+#+version: 0.41
+
+* Binaural sound
+:PROPERTIES:
+:CUSTOM_ID: binaural
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > [[file:index.org][Audio]] > Binaural sound
+#+end_quote
+
+With headphones a sound can be above, below, in front or behind, and not only left or right. An ear tells these apart by what the outer ear and the shoulders do to high notes, which was measured on heads ([[file:hrtf-profiles.org][Measured heads]]). =LrgBinaural= filters sounds with such a head; the sound of a level, =air-sound3d= and =LrgAirSound=, uses it when its ears are =binaural=. It is for headphones only: over speakers it colours everything and places nothing.
+
+[[file:../../examples/images/binaural-demo.png]]
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: binaural-level
+:END:
+#+begin_src yaml
+components:
+  - type: air-sound3d
+    ears: binaural
+    head: ku100
+#+end_src
+
+| Property of =air-sound3d= | Default | |
+|---------------------------+---------+-|
+| =ears= | headphones | =binaural= for a measured head; the others are those of before, to the bit |
+| =head= | none, which is =ku100= | a head's name, or the path of a =.rhrtf= or =.sofa= file; only heard with =binaural= |
+
+A head that is not found is said in a warning, and =ku100= hears. If that is missing too, the ball of =headphones= does. A microphone (=microphone=) and a head under water hear without it: a recorder has no ears, and water passes a head at once.
+
+** In code
+:PROPERTIES:
+:CUSTOM_ID: binaural-code
+:END:
+#+begin_src c
+const gfloat           at[3] = { 0.0f, 3.0f, -1.0f };       /* above, a little in front */
+const gfloat           here[3] = { 0.0f, 1.6f, 0.0f };
+const gfloat           forward[3] = { 0.0f, 0.0f, -1.0f };
+const gfloat           up[3] = { 0.0f, 1.0f, 0.0f };
+g_autofree gfloat     *pascal = g_new0 (gfloat, 48000);
+g_autoptr(LrgAirSound) sound = lrg_air_sound_new (48000, 32);
+
+lrg_air_sound_set_ears (sound, LRG_AIR_EARS_BINAURAL);
+lrg_air_sound_set_head_name (sound, "ku100");
+lrg_air_sound_set_listener (sound, here, forward, up);
+(void) lrg_air_sound_play (sound, pascal, 48000, TRUE, at);
+lrg_air_sound_update (sound);
+#+end_src
+
+| Call | |
+|------+-|
+| =lrg_air_sound_set_ears()= | =LRG_AIR_EARS_BINAURAL=; changing it while something plays fades |
+| =lrg_air_sound_set_head()=, =lrg_air_sound_get_head()= | a head you have |
+| =lrg_air_sound_set_head_name()= | one by its name or file, read by the planning thread and not by the caller |
+| =lrg_air_sound_set_max_filters()= | how many arrivals have a filter of their own, 16 at first, up to 64 |
+| =lrg_air_sound_set_listener()= | a turn of the head counts from the next block of 256 samples on, without waiting for =lrg_air_sound_update()=; roll counts too |
+
+The first update with these ears makes the filters, which takes some hundredths of a second on the planning thread. Until then the ball is heard.
+
+** On its own
+:PROPERTIES:
+:CUSTOM_ID: binaural-own
+:END:
+=LrgBinaural= needs no level: blocks of =LRG_BINAURAL_BLOCK= (256) samples and directions go in, two channels come out.
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	const gfloat           above[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat           beside[3] = { 1.0f, 0.0f, 0.0f };
+	gfloat                 click[LRG_BINAURAL_BLOCK] = { 1.0f };
+	gfloat                 ears[2 * LRG_BINAURAL_BLOCK] = { 0.0f };
+	g_autoptr(GError)      error = NULL;
+	g_autoptr(LrgBinaural) binaural = lrg_binaural_new (NULL, 48000, 4, &error);
+
+	if (binaural == NULL)
+	{
+		/* no head is installed, and LRG_HRTF_PATH names no folder with one */
+		g_print ("%s\n", error->message);
+		return 0;
+	}
+	lrg_binaural_add (binaural, 0, click, above);                      /* a filter of its own */
+	lrg_binaural_add_around (binaural, click, beside, beside);         /* the field all share */
+	return lrg_binaural_render (binaural, ears) ? 0 : 1;
+}
+#+end_src
+
+| Call | |
+|------+-|
+| =lrg_binaural_new()=, =lrg_binaural_set_head()=, =lrg_binaural_get_head()= | a head, a rate, how many filters; not on the audio thread |
+| =lrg_binaural_turn()= | how the head is held; any thread, any time |
+| =lrg_binaural_add()= | a block of a sound into a filter of its own, once a block for each |
+| =lrg_binaural_add_around()= | a block of any sound into the shared field, as often as you like |
+| =lrg_binaural_render()= | adds what the ears hear of the block |
+| =lrg_binaural_is_idle()= | whether a filter has rung out and another sound can have it |
+| =lrg_binaural_clear()= | drops what still rings |
+| =lrg_binaural_get_delay()= | by how much all of it is late: 0.4 ms and 8 samples, 28 at 48 kHz |
+| =lrg_binaural_get_rate()=, =lrg_binaural_get_n_sources()= | what it was made with |
+
+Adding, rendering and clearing belong to one thread, the audio thread. They neither allocate nor lock nor wait.
+
+** Directions
+:PROPERTIES:
+:CUSTOM_ID: binaural-directions
+:END:
+Directions are those of the world and of any length: x right, y up, z towards you, as everywhere in the engine; a head that was not turned looks along -z. The head is turned beside them, so that a fast turn needs no new directions. In a head's own frame, x is its right, y its top and z its back.
+
+** Two ways to the ears
+:PROPERTIES:
+:CUSTOM_ID: binaural-method
+:END:
+- *A filter of its own* for the loudest: the sound is delayed for each ear by what the head says (a kernel of 16 samples between two samples) and goes through 128 samples of response, mixed from the three measured directions around it and faded within a block. =LrgAirSound= gives them to the straight way and the way through a wall of the loudest sounds. One that is quieter gives its filter up only for another twice as loud, and both are faded over four blocks (21 ms).
+- *A field that all share* for echoes and everything else: spherical harmonics up to the third order, 16 channels, in the frame of the world. It is turned as the head is, and goes through 16 filters for each ear. Up to 2 kHz those are the least squares fit to the head; above, 16 numbers cannot follow both level and phase, and only the level is fitted (Schörkhuber, Zaunschirm and Höldrich, "Binaural rendering of Ambisonic signals via magnitude least squares", DAGA 2018).
+
+The late echo of a room has no direction and stays as it is with every kind of ears. In =LrgAirSound= the first 10 ms of a room come from where its sound comes from, through the shared field.
+
+** What it is held against
+:PROPERTIES:
+:CUSTOM_ID: binaural-tests
+:END:
+Measured by =tests/test-binaural.c=, =tests/test-binaural-place.c= and =tests/test-binaural-off.c=, with =ku100=:
+
+| | against | |
+|-+---------+-|
+| A filter of its own, all of the response | the head | 0.08 % |
+| Time between the ears in a level, 12 directions around | the head | to the sample |
+| The shared field, 400 Hz, the same | the head | within 1 sample |
+| The shared field, all directions, total level | the head | within 0.52 dB |
+| 40 sounds in the shared field | 40 filters | 0.02 dB |
+| Front, back, above and below, 4 to 16 kHz in thirds of octaves | each other | 3.4 to 6.4 dB apart (a ball: none) |
+| Ears, filters and loudness changing all the time, steepest bend of a 200 Hz tone | the tone's own | 3.6 times, where a jump of 1 % would be 15 |
+| =headphones=, =speakers=, =point= | 0.40 | the same samples |
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: binaural-limits
+:END:
+- *Nobody has your ears.* With another's head many hear front as back or everything too high. Try the others that come with the engine, or have your own ([[file:hrtf-profiles.org::#hrtf-own][how]]). Turning the head helps most: with a tracked head front and back are told apart by it.
+- The shared field is blurred: above 2 kHz it has the right level at each ear but not the right time, so an echo is less sharp in place than a sound with a filter.
+- The heads were measured from 1.2 m. A sound closer than half a metre is louder at the near ear in life than here.
+- Headphones have a colour of their own, which is not taken out.
+- That a filter goes to one twice as loud, and that 16 are enough, are guesses.
+
+** When something is wrong
+:PROPERTIES:
+:CUSTOM_ID: binaural-trouble
+:END:
+| What | Why |
+|------+-----|
+| "a ball hears instead" | no head was found: =lrghrtf list= shows those there are, =LRG_HRTF_PATH= names more folders |
+| Everything sounds thin and hollow | it is played over speakers: =ears: speakers= |
+| Nothing above or below | the sound has no high notes; under 4 kHz nobody can tell |
+| Left and right are fine, but nothing seems outside of the head | without echoes sound stays close: give the level walls, or a room to the demo |
+| The sound lags behind a turn of the head | the buffers of the sound card, not this |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: binaural-see
+:END:
+[[file:hrtf-profiles.org][Measured heads]], [[file:../air/sound.org][Sound through a level]], [[file:../../examples/binaural-demo.org][the demo]].

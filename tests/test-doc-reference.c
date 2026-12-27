@@ -29,7 +29,8 @@ static const ComponentPage component_pages[] =
 {
 	{ "vessel3d", "modules/bond/level.org" },
 	{ "pipe3d",   "modules/bond/level.org" },
-	{ "hatch3d",  "modules/bond/level.org" }
+	{ "hatch3d",  "modules/bond/level.org" },
+	{ "air-sound3d", "modules/air/sound.org" }
 };
 
 /* Files whose methods ("prefix.word") the protocol's page has to name */
@@ -48,7 +49,7 @@ static const MethodPage method_pages[] =
 /* Pages whose links and levels are checked; folders count for all in them */
 static const gchar *const checked_pages[] =
 {
-	"modules/bond", "modules/net", "modules/replay", "guides/multiplayer.org", "epics/living-world.org"
+	"modules/audio/binaural.org", "modules/audio/hrtf-profiles.org", "examples/binaural-demo.org", "modules/bond", "modules/net", "modules/replay", "guides/multiplayer.org", "epics/living-world.org"
 };
 
 static gchar *

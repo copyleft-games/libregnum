@@ -365,6 +365,8 @@ PUBLIC_HEADERS := \
 	src/audio/lrg-music-track.h \
 	src/audio/lrg-audio-manager.h \
 	src/audio/lrg-wave-data.h \
+	src/audio/lrg-hrtf.h \
+	src/audio/lrg-binaural.h \
 	src/audio/lrg-audio-mixer.h \
 	src/audio/lrg-mixer-asset.h \
 	src/audio/lrg-procedural-audio.h \
@@ -1546,6 +1548,9 @@ SOURCES := \
 	src/audio/lrg-music-track.c \
 	src/audio/lrg-audio-manager.c \
 	src/audio/lrg-wave-data.c \
+	src/audio/lrg-hrtf.c \
+	src/audio/lrg-binaural.c \
+	src/audio/lrg-sofa-vendor.c \
 	src/audio/lrg-audio-mixer.c \
 	src/audio/lrg-mixer-asset.c \
 	src/audio/lrg-procedural-audio.c \
@@ -3023,6 +3028,7 @@ ifeq ($(BUILD_SHARED),1)
 	@$(MAKE) --no-print-directory lrgldr
 	@$(MAKE) --no-print-directory lrgpack
 	@$(MAKE) --no-print-directory lrgmaterial
+	@$(MAKE) --no-print-directory lrghrtf
 ifeq ($(BUILD_EDITOR_UI),1)
 	@$(MAKE) --no-print-directory lrgeditor
 endif
@@ -3315,6 +3321,7 @@ endif
 GIR_EXCLUDE := \
 	$(LRG_LEVEL_COMPAT_HEADERS) \
 	src/audio/lrg-midi-synth-vendor.c \
+	src/audio/lrg-sofa-vendor.c \
 	src/scripting/lrg-scripting-gi.h \
 	src/scripting/lrg-scripting-gi.c \
 	src/scripting/lrg-scripting-gi-private.h \
@@ -3768,6 +3775,17 @@ $(LRGMATERIAL_BIN): src/launcher/lrgmaterial.c $(LIBOUTDIR)/$(LIB_SHARED)
 	@$(MKDIR_P) $(dir $@)
 	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
 
+# lrghrtf: converts, checks and shows measured heads. Same linkage as lrgldr.
+LRGHRTF_BIN := $(BUILDDIR)/lrghrtf$(EXE_EXT)
+
+.PHONY: lrghrtf
+lrghrtf: lib-shared $(LRGHRTF_BIN)
+
+$(LRGHRTF_BIN): src/launcher/lrghrtf.c $(LIBOUTDIR)/$(LIB_SHARED)
+	$(call print_link,lrghrtf)
+	@$(MKDIR_P) $(dir $@)
+	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
+
 # =============================================================================
 # lrgeditor (the level / scene / world editor application)
 # =============================================================================
@@ -4046,10 +4064,12 @@ ifeq ($(BUILD_SHARED),1)
 	@$(MAKE) --no-print-directory lrgldr
 	@$(MAKE) --no-print-directory lrgpack
 	@$(MAKE) --no-print-directory lrgmaterial
+	@$(MAKE) --no-print-directory lrghrtf
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
 	$(INSTALL_PROGRAM) $(LRGLDR_BIN) $(DESTDIR)$(BINDIR)/
 	$(INSTALL_PROGRAM) $(LRGPACK_BIN) $(DESTDIR)$(BINDIR)/
 	$(INSTALL_PROGRAM) $(LRGMATERIAL_BIN) $(DESTDIR)$(BINDIR)/
+	$(INSTALL_PROGRAM) $(LRGHRTF_BIN) $(DESTDIR)$(BINDIR)/
 ifeq ($(BUILD_EDITOR_UI),1)
 	@$(MAKE) --no-print-directory lrgeditor
 	$(INSTALL_PROGRAM) $(LRG_EDITOR_BIN) $(DESTDIR)$(BINDIR)/
@@ -4063,6 +4083,9 @@ endif
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
 	$(INSTALL_DATA) data/materials/*.yaml $(DESTDIR)$(DATADIR)/libregnum/materials/
 	$(INSTALL_DATA) data/changes/*.yaml $(DESTDIR)$(DATADIR)/libregnum/changes/
+	# Measured heads for headphones, with their license
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/hrtf
+	$(INSTALL_DATA) data/hrtf/*.rhrtf data/hrtf/LICENSE data/hrtf/README.org $(DESTDIR)$(DATADIR)/libregnum/hrtf/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
@@ -4108,9 +4131,11 @@ uninstall:
 	$(RM) $(DESTDIR)$(BINDIR)/lrgldr$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgpack$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgmaterial$(EXE_EXT)
+	$(RM) $(DESTDIR)$(BINDIR)/lrghrtf$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditor$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/emacs/site-lisp/libregnum.el
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/hrtf
 	$(RM) $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-macchiato.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-frappe.yaml
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditorctl$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/bash-completion/completions/lrgeditorctl
@@ -4194,11 +4219,12 @@ $(CFLAGS_STAMP): | $(OBJDIR)
 	$(file > $@,$(strip $(LIB_CFLAGS)))
 $(OBJECTS): $(CFLAGS_STAMP)
 
-# The two that look for installed files know where those are (config.mk,
+# Those that look for installed files know where those are (config.mk,
 # LRG_DATADIR_CFLAGS), and are compiled again when that changes.  `private'
 # keeps the flag out of what they depend on: $(CFLAGS_STAMP) would record it.
 # The stamp is written by the shell, so `make -n PREFIX=...' leaves it alone.
 LRG_DATADIR_OBJECTS := $(OBJDIR)/src/substance/lrg-substance-library.o \
+                       $(OBJDIR)/src/audio/lrg-hrtf.o \
                        $(OBJDIR)/src/editor/lrg-editor-settings.o
 DATADIR_STAMP := $(OBJDIR)/.datadir
 ifneq ($(file < $(DATADIR_STAMP)),datadir: $(abspath $(DATADIR)))
@@ -4247,6 +4273,9 @@ $(OBJDIR)/deps/ufbx/ufbx.o: deps/ufbx/ufbx.c | $(OBJDIR)
 $(OBJDIR)/src/audio/lrg-midi-synth-vendor.o: LIB_CFLAGS += -isystem $(CURDIR)/src/audio/vendor
 $(OBJDIR)/src/audio/lrg-midi-synth-vendor.o: src/audio/vendor/tsf.h src/audio/vendor/tml.h src/audio/lrg-midi-synth-private.h
 $(OBJDIR)/src/audio/lrg-midi-synth.o: src/audio/lrg-midi-synth-private.h
+# The same for the SOFA reader of libmysofa, which is written in C99.
+$(OBJDIR)/src/audio/lrg-sofa-vendor.o: LIB_CFLAGS += -isystem $(CURDIR)/src/audio/vendor/libmysofa -std=gnu99
+$(OBJDIR)/src/audio/lrg-sofa-vendor.o: $(wildcard src/audio/vendor/libmysofa/*/*)
 $(OBJDIR)/src/audio/lrg-midi-sequencer.o: src/audio/lrg-midi-synth-private.h
 
 # The ALSA MIDI output compiles without its backend when ALSA=0 (or no

@@ -19,6 +19,8 @@ The Audio module consists of these core classes:
 - *LrgAudioMixer* - The PCM mixer graph: buses, sends, effect chains, solo, ramps, ducking, meters and spatial voice controls, offline or on a stream ([[file:mixer.org][mixer.org]])
 - *LrgMixerAsset* - The =.rmixer= layout: buses, sends, effects with parameters, snapshots and ducking, applied to a mixer; the project's default mixer ([[file:mixer-asset.org][mixer-asset.org]]); see also the [[file:../../guides/audio.org][audio guide]]
 - *LrgAudioBus* - Submix buses: effect sends and inserts for single voices or groups of voices ([[file:buses.org][buses.org]])
+- *LrgBinaural* - Above, below, in front and behind for headphones ([[file:binaural.org][binaural.org]])
+- *LrgHrtf* - A measured head, =.rhrtf= and SOFA files, the =lrghrtf= tool ([[file:hrtf-profiles.org][hrtf-profiles.org]])
 - *LrgSoundBed* - Layered ambient loops and scattered one-shots with fades ([[file:sound-bed.org][sound-bed.org]])
 - *LrgMidiOutput*, *LrgMidiOutputBuffer*, *LrgMidiOutputAlsa*, *LrgMidiSequencer* - MIDI out to external synthesizers ([[file:midi-output.org][midi-output.org]])
 - *LrgFoley* - Synthesized footsteps, armour clinks and a looping rain as WAV images ([[file:foley.org][foley.org]])

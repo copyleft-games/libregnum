@@ -19,6 +19,7 @@
 #include "../lrg-version.h"
 #include "../lrg-types.h"
 #include "../audio/lrg-audio-source.h"
+#include "../audio/lrg-hrtf.h"
 #include "../audio/lrg-wave-data.h"
 #include "../graphics/lrg-gpu-compute.h"
 #include "lrg-air-flow.h"
@@ -34,6 +35,9 @@ G_BEGIN_DECLS
  *   later and duller to the far one
  * @LRG_AIR_EARS_SPEAKERS: two loudspeakers: only louder on one side
  * @LRG_AIR_EARS_POINT: a microphone without a head: both channels the same
+ * @LRG_AIR_EARS_BINAURAL: two ears as they were measured, for headphones: also
+ *   above, below, in front and behind are told apart.  Since 0.41;
+ *   lrg_air_sound_set_head()
  *
  * What hears.
  *
@@ -43,7 +47,8 @@ typedef enum
 {
 	LRG_AIR_EARS_HEADPHONES,
 	LRG_AIR_EARS_SPEAKERS,
-	LRG_AIR_EARS_POINT
+	LRG_AIR_EARS_POINT,
+	LRG_AIR_EARS_BINAURAL
 } LrgAirEars;
 
 LRG_AVAILABLE_IN_ALL
@@ -221,6 +226,63 @@ void lrg_air_sound_set_listener (LrgAirSound  *self,
 LRG_AVAILABLE_IN_ALL
 void lrg_air_sound_set_ears (LrgAirSound *self,
                              LrgAirEars   ears);
+
+/**
+ * lrg_air_sound_set_head:
+ * @self: an #LrgAirSound
+ * @head: (nullable): the head that hears with %LRG_AIR_EARS_BINAURAL, or %NULL for
+ *   "ku100"
+ *
+ * Whose ears they are.  It is taken over with the next update, on another thread,
+ * and without a click.  When there is no head to be had a warning says so, and it
+ * sounds as with %LRG_AIR_EARS_HEADPHONES.
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_sound_set_head (LrgAirSound *self,
+                             LrgHrtf     *head);
+
+/**
+ * lrg_air_sound_set_head_name:
+ * @self: an #LrgAirSound
+ * @name: (nullable): a head as lrg_hrtf_new_named() finds it, or the path of a
+ *   `.rhrtf` or SOFA file; %NULL for "ku100"
+ *
+ * As lrg_air_sound_set_head(), but the file is read by the thread that plans, so
+ * the caller does not wait.  If there is none a warning says so and "ku100" hears.
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_sound_set_head_name (LrgAirSound *self,
+                                  const gchar *name);
+
+/**
+ * lrg_air_sound_get_head:
+ * @self: an #LrgAirSound
+ *
+ * Returns: (transfer full) (nullable): the head that was set, %NULL for "ku100"
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+LrgHrtf * lrg_air_sound_get_head (LrgAirSound *self);
+
+/**
+ * lrg_air_sound_set_max_filters:
+ * @self: an #LrgAirSound
+ * @n: how many, up to 64; 16 at first
+ *
+ * With %LRG_AIR_EARS_BINAURAL, how many arrivals get a filter of their own, the
+ * loudest first.  Echoes and all other sounds share one sound field, which is less
+ * sharp in place and costs the same however many there are.
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_sound_set_max_filters (LrgAirSound *self,
+                                    guint        n);
 
 /**
  * lrg_air_sound_set_full_scale:

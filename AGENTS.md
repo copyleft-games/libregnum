@@ -32,7 +32,7 @@ libregnum/
 │   ├── ecs/                  # World, GameObject, Component + transform/sprite/collider/animator
 │   ├── graphics/             # Window, Renderer, Camera (7 types), Drawable, GltfInfo, ModelAnimator, StaticBatch, BillboardBatch, Terrain, SkyDome, LightSet
 │   ├── input/                # Keyboard, Mouse, Gamepad, InputMap/Action/Binding
-│   ├── audio/                # AudioManager, SoundBank, MusicTrack, WaveData, ProceduralAudio
+│   ├── audio/                # AudioManager, SoundBank, MusicTrack, WaveData, ProceduralAudio, Hrtf (measured heads, .rhrtf, SOFA through src/audio/vendor/libmysofa), Binaural (headphones)
 │   │
 │   │ # Game Systems
 │   ├── ui/                   # 8 widgets, 3 layouts, Theme, Canvas

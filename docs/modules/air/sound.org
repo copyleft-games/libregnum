@@ -42,7 +42,8 @@ Sources are given in *pascal, 1 m away in open air, in front*; what comes out is
 | =reach= | 12 | how far around the listener those go |
 | =max-responses= | 8 | rooms that sound at a time |
 | =full-scale= | 120 | decibels of a sample of 1 |
-| =ears= | headphones | or =speakers=, or =point= for a microphone without a head |
+| =ears= | headphones | or =binaural= for a [[file:../audio/binaural.org][measured head]], which hears above and behind; =speakers=; =point= for a microphone without a head |
+| =head= | ku100 | with =binaural= ears, whose: a [[file:../audio/hrtf-profiles.org][head]] by name or file |
 | =bus= | master | of the mixer |
 
 It plays into the mixer of the default =LrgAudioManager=, or the one of =lrg_air_sound_component_set_mixer()=. The listener is the world's audio listener, else its active camera. The first frame makes the grid, which takes a moment: call =lrg_air_sound_component_sync()= while loading. =lrg_air_sound_component_find()= gives the component of a world, =lrg_air_sound_component_get_sound()= its =LrgAirSound= for sounds from code, =lrg_air_sound_component_get_grid()= its grid. Another size or cell makes the grid anew. Sound is worked out at 48 kHz and converted to the rate of the mixer when that is another.
@@ -115,6 +116,7 @@ and once a frame =lrg_air_sound_set_listener()=, =lrg_air_sound_move()= for what
 | =lrg_air_sound_set_max_responses()= | how many rooms sound at a time |
 | =lrg_air_sound_set_full_scale()=, =lrg_air_sound_set_ear_func()= | the built-in ear, straight to half of full scale and bent above; or another (=LrgAirEarFunc=) |
 | =lrg_air_sound_set_immersion()= | the head under water: a gain for each octave, both ears the same, before the ear |
+| =lrg_air_sound_set_ears()=, =lrg_air_sound_set_head()=, =lrg_air_sound_set_head_name()=, =lrg_air_sound_set_max_filters()= | what hears; [[file:../audio/binaural.org][binaural sound]] |
 | =lrg_air_sound_render_pressure()= | the pressure itself, for microphones and files |
 | =lrg_air_sound_get_load()= | what a block costs the audio thread |
 
@@ -293,6 +295,6 @@ On 16 cores and an Intel Arc B390:
 - Walls are single and follow the mass law: no double walls, no dip where a pane rings along, no way round through the floor, no gaps under doors.
 - A change that leaves rooms and openings as they are, such as a moved cupboard, does not make old responses invalid.
 - Sounds that share a response share its directivity: what goes to the sides counts as one number for all octaves.
-- The ears are a ball. Above and below, and front and back, sound the same.
+- The ears are a ball unless they are =binaural=: above and below, and front and back, sound the same.
 - A response is 3 s at most, a way 230 m at 48 kHz; what is further off is heard too early in sight, and not at all out of sight.
 - Without an =air-flow3d= (or =lrg_air_sound_set_state()=) the speed of sound and the air are those of 20 degrees, and no wind carries the sound.

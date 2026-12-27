@@ -1,0 +1,59 @@
+#+title: A drone around your head
+#+description: examples/binaural-demo.c: binaural sound to hear, in a window or as a WAV file, against the ears of before
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-26T20:40:00-05:00
+#+updated: 2026-12-26T20:40:00-05:00
+#+version: 0.41
+
+* A drone around your head
+:PROPERTIES:
+:CUSTOM_ID: binaural-demo
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > A drone around your head
+#+end_quote
+
+=examples/binaural-demo.c= flies a drone around a [[file:../modules/audio/hrtf-profiles.org][measured head]] in a carpeted room. Put on headphones; over speakers it is only coloured.
+
+[[file:images/binaural-demo.png]]
+
+| Seconds | The drone |
+|---------+-----------|
+| 0 to 12 | once around: front, right, back, left |
+| 12 to 20 | over the top to the back, and the same way to the front |
+| 20 to 28 | in front, 50 degrees up and as many down |
+| 28 to 34 | behind, to the right and to the left |
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: binaural-demo-build
+:END:
+#+begin_src sh
+make examples
+examples/build/release/examples/binaural-demo
+examples/build/release/examples/binaural-demo --out drone.wav
+examples/build/release/examples/binaural-demo --ears headphones --out drone-before.wav
+examples/build/release/examples/binaural-demo --self-test
+#+end_src
+
+From the source tree, =LRG_HRTF_PATH=$PWD/data/hrtf= lets it find the heads; an installed engine finds them by itself.
+
+| Option | Meaning |
+|--------+---------|
+| =--out FILE= | writes the 34 seconds to a WAV file and exits |
+| =--ears EARS= | =binaural=, or =headphones= for the ball of before |
+| =--head HEAD= | a head's name, or a =.rhrtf= or SOFA file |
+| =--open= | no room: without echoes the drone comes closer to the head |
+| =--screenshot FILE=, =--frames N= | a PNG after N frames |
+| =--self-test= | checks sides, front against back and up against down (in =tests/test-examples-smoke.sh=) |
+
+Keys: B the other ears, H the next head, left and right turn the head, Space holds the drone, R starts again.
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: binaural-demo-how
+:END:
+- =make_drone()=: four rotors, a hum near 92 Hz and air chopped by the blades. The air matters: above and below are told apart by what is over 4 kHz.
+- =make_room()=: six walls in an =LrgAirGrid=, for echoes. They make a sound seem to be outside of the head.
+- =render_flight()= works offline; in the window the same =LrgAirSound= plays through an =LrgAudioMixer=. =hear()= is its ear (=LrgAirEarFunc=) and leaves a copy of the samples for the bars.

@@ -1,0 +1,4 @@
+#+title: Small SOFA files for tests
+#+description: Where they come from
+
+Cut from =D1_48K_24bit_256tap_FIR_SOFA.sofa= of the SADIE II database (University of York, Apache License 2.0, https://doi.org/10.5281/zenodo.12092466; see =data/hrtf/README.org= and =data/hrtf/LICENSE=): 40 directions of 112 samples from sample 72 on, written with netCDF4 in the kinds of storage that such files use.

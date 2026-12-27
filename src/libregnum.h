@@ -408,6 +408,8 @@
 #include "audio/lrg-music-track.h"
 #include "audio/lrg-audio-manager.h"
 #include "audio/lrg-wave-data.h"
+#include "audio/lrg-hrtf.h"
+#include "audio/lrg-binaural.h"
 #include "audio/lrg-audio-mixer.h"
 #include "audio/lrg-mixer-asset.h"
 #include "audio/lrg-procedural-audio.h"
