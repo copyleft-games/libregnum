@@ -1,0 +1,10 @@
+# Stands at the gate from dusk to dawn, every night.  Places: gate, bed.
+type: routine
+name: night-guard
+breaks: {food: 0.8, water: 0.7}
+plans:
+- hours:
+  - {at: "06:00", do: free}
+  - {at: "08:00", do: sleep}
+  - {at: "16:00", do: free}
+  - {at: "20:00", do: guard, place: gate}

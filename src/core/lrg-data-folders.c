@@ -7,6 +7,8 @@
 
 #include "config.h"
 
+#include <string.h>
+
 #include "../lrg-portable-private.h"
 #include "lrg-data-folders-private.h"
 
@@ -51,4 +53,28 @@ _lrg_data_folders (const gchar *variable,
 	for (i = 0; system != NULL && system[i] != NULL; i++)
 		g_ptr_array_add (folders, g_build_filename (system[i], "libregnum", folder, NULL));
 	return folders;
+}
+
+gchar *
+_lrg_data_find (const gchar *variable,
+                const gchar *folder,
+                const gchar *name,
+                const gchar *ending)
+{
+	g_autoptr(GPtrArray) folders = NULL;
+	g_autofree gchar    *file = NULL;
+	guint                i;
+
+	if (name[0] == '\0' || name[0] == '.' || strpbrk (name, "/\\:") != NULL)
+		return NULL;
+	folders = _lrg_data_folders (variable, folder);
+	file = g_strconcat (name, ending, NULL);
+	for (i = 0; i < folders->len; i++)
+	{
+		g_autofree gchar *path = g_build_filename ((const gchar *) g_ptr_array_index (folders, i), file, NULL);
+
+		if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
+			return g_steal_pointer (&path);
+	}
+	return NULL;
 }

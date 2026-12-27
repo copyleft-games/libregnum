@@ -1,0 +1,225 @@
+* Routines, places and doors
+:PROPERTIES:
+:CUSTOM_ID: life-routines
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Life]]* > Routines, places and doors
+#+end_quote
+
+A baker is at the oven from four, sells until the evening and then goes to bed. =LrgRoutine= says so in a file of a dozen lines, =place3d= says where the oven and the bed are, and =door3d= is what is between. Nobody is teleported and nothing is scripted: the baker walks, opens the door, switches on the light, and drops it all when hunger or a wolf is more urgent. Since 0.43.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: routines-quick
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	static const gchar       day[] =
+		"type: routine\n"
+		"name: baker\n"
+		"plans:\n"
+		"- hours:\n"
+		"  - {at: \"04:00\", do: bake, place: oven}\n"
+		"  - {at: \"20:00\", do: sleep, place: bed}\n";
+	static const gdouble     here[3] = { 0.0, 0.0, 0.0 };
+	static const gdouble     there[3] = { 10.0, 0.0, 0.0 };
+	g_autoptr(LrgWorldClock) clock = lrg_world_clock_new ();
+	g_autoptr(LrgOutdoors)   outdoors = NULL;
+	g_autoptr(LrgLife)       life = NULL;
+	g_autoptr(LrgSpecies)    person = lrg_species_new ("person");
+	g_autoptr(LrgRoutine)    baker = lrg_routine_new_from_data (day, NULL);
+	LrgLifePlace             oven;
+	LrgLifeReading           tom;
+	guint                    id;
+	guint                    i;
+
+	g_assert_true (lrg_world_clock_set_date (clock, 2026, 6, 15, 8.0));
+	outdoors = lrg_outdoors_new (clock);
+	life = lrg_life_new (outdoors);
+	g_assert_true (lrg_life_add_species (life, person, NULL));
+	g_assert_true (lrg_life_add_routine (life, baker, NULL));
+	lrg_life_place_init (&oven, "oven", there);
+	g_assert_cmpuint (lrg_life_add_place (life, &oven, NULL), !=, 0);
+	id = lrg_life_add (life, "person", "Tom", here, NULL);
+	g_assert_true (lrg_life_set_routine (life, id, "baker"));
+
+	for (i = 0; i < 20 * 60; i++)
+		lrg_life_step (life, 1.0 / 60.0);
+
+	g_assert_true (lrg_life_read (life, id, &tom));
+	g_assert_cmpstr (tom.task, ==, "bake");
+	g_assert_true (tom.busy);
+	return 0;
+}
+#+end_src
+
+** The file
+:PROPERTIES:
+:CUSTOM_ID: routines-file
+:END:
+#+begin_src yaml
+type: routine
+name: baker
+breaks: {food: 0.6, company: 0.9}
+plans:
+- days: [sun, "12-25"]
+  hours:
+  - {at: "08:00", do: pray, place: church}
+  - {at: "10:00", do: free}
+- hours:
+  - {at: "04:00", do: bake, place: oven}
+  - {at: "12:00", do: sell, place: stall, dry: true}
+  - {at: "20:30", do: sleep}
+#+end_src
+
+| Key | Default | What it is |
+|-----+---------+------------|
+| =type= | | =routine= |
+| =name= | | what =lrg_life_set_routine()= asks for |
+| =breaks= | food 0.52, water 0.52, sleep 0.95, warmth 0.5, company 1 | how urgent a need has to be, 0 to 1, for the task to be dropped; 1: never |
+| =plans= | | the first one that fits the day counts |
+| =days= | every day | weekdays (=mon= to =sun=) and dates (="12-25"=, month and day) |
+| =hours= | | what begins when; in any order |
+| =at= | | ="HH:MM"=, or hours as a number |
+| =do= | | a word: =sleep=, =eat=, =drink= and =shelter= are done as the need is, =free= is time of its own, anything else is work |
+| =place= | bed, food, water, shelter or work | a kind of place, or the name of one |
+| =dry= | false | done under a roof when it rains |
+
+Dates and times are written in quotes, or YAML takes them for something else. A mistake is refused with =LRG_ROUTINE_ERROR_VALUE= and the file is not used; what is no routine at all gives =LRG_ROUTINE_ERROR_FILE=.
+
+** Those that come with it
+:PROPERTIES:
+:CUSTOM_ID: routines-given
+:END:
+=lrg_routine_new_named()= and the property =routine= of =creature3d= look for =NAME.routine.yaml= in the folders of =LRG_ROUTINE_PATH=, in =libregnum/routines= of the user's data, in =routines= and =data/routines= beside the program, and where the library is installed.
+
+| Name | Needs places of the kinds |
+|------+---------------------------|
+| =worker= | =work=, =bed= |
+| =baker= | =oven=, =stall=, =shelter=, =bed= |
+| =farmer= | =byre=, =field=, =shelter=, =bed= |
+| =night-guard= | =gate=, =bed= |
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: routines-how
+:END:
+- *What is due follows from the clock alone* (=lrg_routine_look_up()=). Put the clock forward and everybody does what is due then; there is nothing to catch up with. The last entry of a day holds past midnight until the first of the next.
+- *Dropped and taken up again*: when a need is above its =breaks= it is stilled, all of it, and then the task goes on. Flight from what it fears comes before everything.
+- *In its free time* a creature does what it needs, as [[file:needs.org][any other]].
+- *Nowhere to do it*: when all places are taken or gone, its time is its own, and it looks again at each thought. Only sleep needs no bed.
+- *One of its own first*: a place whose =owner= it is, is taken before one for all, even if that is nearer.
+- *Alone*: who has a routine is in no [[file:herds.org][herd]].
+- =task= in =LrgLifeReading= is the word for what it does now, =NULL= off duty.
+
+** place3d
+:PROPERTIES:
+:CUSTOM_ID: routines-place
+:END:
+What an entity is good for. In the life it is called as its entity is; a second one of the same name gets =#2=.
+
+| Property | Unit | Default | |
+|----------+------+---------+-|
+| =kind= | | bed | =bed=, =water=, =shelter=, =work=, a food, or a word that a routine asks for |
+| =radius= | m | 1 | who is that near is there |
+| =seats= | | 1 | how many at once, 0 for any number |
+| =amount= | kg | -1 | how much there is; below 0 it never ends |
+| =most= | kg | 0 | how much there can be; at least =amount= |
+| =grows= | kg a day | 0 | how much comes back |
+| =owner= | | | the only creature or species that may use it |
+| =turns-on= | | | names of entities with a =switch3d= or =breaker3d=, a semicolon between two: on while somebody is about it here |
+
+The signals are =occupied=, when the first one is there, and =vacated=, when the last one has gone.
+
+** door3d
+:PROPERTIES:
+:CUSTOM_ID: routines-door
+:END:
+The entity is the door leaf: its origin is the hinge, it reaches along its +X, and it is closed as it stands in the level. Give it a kinematic =rigid-body3d= if it is to stop things. The navmesh has to go through the doorway; kinematic bodies are left out of the bake.
+
+| Property | Unit | Default | |
+|----------+------+---------+-|
+| =turn= | deg | 90 | how far it turns about its Y |
+| =slide-x=, =slide-y=, =slide-z= | m | 0 | how far it slides along its own axes; a sliding door has =turn= 0 |
+| =width= | m | 0.9 | from the hinge to the lock |
+| =seconds= | s | 0.8 | how long it takes to open |
+| =stays= | s | 2 | how long it stays open after the last one; 0 until it is closed |
+| =reach= | m | 1.5 | how near to its middle it is opened |
+| =locked= | | false | one that is open closes first |
+| =opens-for= | | person | species and names, a semicolon between two, or =*= for all |
+
+Whoever comes near and wants to get to the other side opens it, and waits until it is four fifths open. It never closes on anybody. Who may not go through gives up that place for an hour of the game, and the door emits =refused=. =opened= and =closed= are for sounds. A player opens it with =lrg_door_component_open()=.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: routines-level
+:END:
+#+begin_src yaml :load level
+type: level
+name: bakery
+nodes:
+  - name: Life
+    components:
+      - {type: life3d, props: {hour: 7, day-length: 1200}}
+  - name: Tom
+    components:
+      - {type: creature3d, props: {species: person, routine: baker}}
+  - name: Door
+    transform: {location: [-0.45, 0, 5]}
+    components:
+      - {type: door3d}
+      - {type: rigid-body3d, props: {body-kind: kinematic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.45, half-extent-y: 1, half-extent-z: 0.03, offset-x: 0.45, offset-y: 1}}
+  - name: Oven
+    transform: {location: [0, 0, 9]}
+    components:
+      - {type: place3d, props: {kind: oven, turns-on: Bakery light}}
+#+end_src
+
+** By task
+:PROPERTIES:
+:CUSTOM_ID: routines-tasks
+:END:
+| To | Call |
+|----+------|
+| read or write a routine | =lrg_routine_new_named()=, =lrg_routine_new_from_file()=, =lrg_routine_new_from_data()=, =lrg_routine_to_data()= |
+| make one in code | =lrg_routine_new()=, =lrg_routine_add_plan()=, then =lrg_routine_add_hour()= for each entry of that plan |
+| know what is due | =lrg_routine_look_up()= |
+| change what it is dropped for | =lrg_routine_set_break()= |
+| give it to somebody | =lrg_life_add_routine()=, =lrg_life_set_routine()= |
+| keep somebody away from a place | =lrg_life_refuse_place()= |
+| find or move a place | =lrg_life_find_place()=, =lrg_life_move_place()= |
+| know who is at it | =lrg_place_component_get_n_users()=, =lrg_life_count_users()= (those on their way too) |
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: routines-saving
+:END:
+The state of =life3d= holds what everybody is doing, the places by their names, and all doors. For rollback a life needs the same routines in the same order, and a level the same number of doors (=LRG_LIFE_ERROR_STATE= otherwise). A saved game may be loaded into a level that has changed: new places are added, those that are no longer there are dropped, and with another number of doors all of them stay as they are.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: routines-limits
+:END:
+- The =breaks= and the hour for which a locked door is remembered are chosen by eye. A need of 0.5 is what a meal missed comes to.
+- A door asks whether somebody is near and wants to get to the other side of its plane. It does not know the way that was planned, so one who walks close by along the wall may open it too.
+- Without a navmesh creatures go in a straight line and meet a door only by chance.
+- Nobody plans ahead: one leaves when the hour strikes, not in time to be there.
+- Weeks have seven days. In a calendar of a game's own a date that a year does not have never comes.
+- Two routines of the same name are taken for the same one by =creature3d=.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: routines-trouble
+:END:
+- *Somebody stands about*: read =task=. =NULL= while something is due means that there is no free place of that kind, or it was refused.
+- *It never gets to a place*: =radius= is smaller than what is in the way there, as an oven with a body of its own.
+- *The door stays shut*: =opens-for= does not name the species, or the +X of the entity does not go along the wall.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: routines-see
+:END:
+- [[file:needs.org][Needs and choice]], [[file:creature.org][Creatures in levels]], [[file:outdoors.org][Time, weather and warmth]], [[file:../electric/components.org][Switches]]

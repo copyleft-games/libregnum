@@ -531,26 +531,14 @@ LrgSpecies *
 lrg_species_new_named (const gchar  *name,
                        GError      **error)
 {
-	g_autoptr(GPtrArray) folders = NULL;
-	g_autofree gchar    *file = NULL;
-	guint                i;
+	g_autofree gchar *path = NULL;
 
 	g_return_val_if_fail (name != NULL, NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
-	/* a name, not a way out of the folder */
-	if (name[0] != '\0' && name[0] != '.' && strpbrk (name, "/\\:") == NULL)
-	{
-		folders = _lrg_data_folders ("LRG_CREATURE_PATH", "creatures");
-		file = g_strconcat (name, ".creature.yaml", NULL);
-		for (i = 0; i < folders->len; i++)
-		{
-			g_autofree gchar *path = g_build_filename ((const gchar *) g_ptr_array_index (folders, i), file, NULL);
-
-			if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
-				return lrg_species_new_from_file (path, error);
-		}
-	}
+	path = _lrg_data_find ("LRG_CREATURE_PATH", "creatures", name, ".creature.yaml");
+	if (path != NULL)
+		return lrg_species_new_from_file (path, error);
 	g_set_error (error, LRG_SPECIES_ERROR, LRG_SPECIES_ERROR_FILE, "there is no species called \"%s\"", name);
 	return NULL;
 }

@@ -14,6 +14,7 @@
 #include <string.h>
 #include <yaml-glib.h>
 
+#include "../core/lrg-data-folders-private.h"
 #include "lrg-routine.h"
 
 #define DAYS_BACK 7u       /* so far back it looks for something that still holds */
@@ -601,6 +602,22 @@ write_number (GString *out,
 	if (g_ascii_strtod (text, NULL) != value)
 		(void) g_ascii_dtostr (text, sizeof text, value);
 	g_string_append (out, text);
+}
+
+LrgRoutine *
+lrg_routine_new_named (const gchar  *name,
+                       GError      **error)
+{
+	g_autofree gchar *path = NULL;
+
+	g_return_val_if_fail (name != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	path = _lrg_data_find ("LRG_ROUTINE_PATH", "routines", name, ".routine.yaml");
+	if (path != NULL)
+		return lrg_routine_new_from_file (path, error);
+	g_set_error (error, LRG_ROUTINE_ERROR, LRG_ROUTINE_ERROR_FILE, "there is no routine called \"%s\"", name);
+	return NULL;
 }
 
 gchar *

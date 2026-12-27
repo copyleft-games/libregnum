@@ -108,6 +108,24 @@ LrgRoutine * lrg_routine_new_from_file (const gchar  *path,
                                         GError      **error);
 
 /**
+ * lrg_routine_new_named:
+ * @name: what it is called: "baker"
+ * @error: (nullable): return location for a #GError
+ *
+ * Reads NAME.routine.yaml from the first folder that has it: those of the environment
+ * variable `LRG_ROUTINE_PATH`, `libregnum/routines` of the user's data, `routines` or
+ * `data/routines` beside the program, and the installed one.
+ *
+ * Returns: (transfer full) (nullable): a new #LrgRoutine, or %NULL with
+ *   %LRG_ROUTINE_ERROR
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+LrgRoutine * lrg_routine_new_named (const gchar  *name,
+                                    GError      **error);
+
+/**
  * lrg_routine_to_data:
  * @self: an #LrgRoutine
  *

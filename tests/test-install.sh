@@ -65,6 +65,7 @@ do
 			exit 0
 			;;
 		--license)
+	g_autoptr(LrgRoutine) baker = lrg_routine_new_named ("baker", NULL);
 			sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 			exit 0
 			;;
@@ -125,7 +126,7 @@ main (void)
 	g_autoptr(LrgHrtf) head = lrg_hrtf_new_named ("ku100", NULL);
 	g_autoptr(LrgSpecies) deer = lrg_species_new_named ("deer", NULL);
 
-	g_print ("oak: %s\ntheme: %s\nhead: %s\ndeer: %s\n", oak != NULL ? "found" : "none", theme != NULL ? theme : "none", head != NULL ? "found" : "none", deer != NULL ? "found" : "none");
+	g_print ("oak: %s\ntheme: %s\nhead: %s\ndeer: %s\nbaker: %s\n", oak != NULL ? "found" : "none", theme != NULL ? theme : "none", head != NULL ? "found" : "none", deer != NULL ? "found" : "none", baker != NULL ? "found" : "none");
 	return 0;
 }
 C
@@ -139,18 +140,19 @@ PROGRAM="${SCRATCH}/a/b/c/d/e/f/finds"
 finds () {
 	(
 		cd -- "${SCRATCH}/empty"
-		env -u LRG_MATERIAL_PATH -u LRG_HRTF_PATH -u LRG_CREATURE_PATH -u LRG_EDITOR_THEME_PATH -u LD_LIBRARY_PATH \
+		env -u LRG_MATERIAL_PATH -u LRG_HRTF_PATH -u LRG_CREATURE_PATH -u LRG_ROUTINE_PATH -u LRG_EDITOR_THEME_PATH -u LD_LIBRARY_PATH \
 			-u DISPLAY -u WAYLAND_DISPLAY HOME="${SCRATCH}/empty" \
 			XDG_DATA_HOME="${SCRATCH}/empty" XDG_DATA_DIRS="${SCRATCH}/empty" \
 			"${PROGRAM}" 2> /dev/null
 	)
 }
 
-bs_eq 'an installed library finds its materials, themes, heads and creatures' \
+bs_eq 'an installed library finds its materials, themes, heads, creatures and routines' \
 	"oak: found
 theme: ${WHERE}/share/libregnum/editor/themes/catppuccin-frappe.yaml
 head: found
-deer: found" "$(finds)"
+deer: found
+baker: found" "$(finds)"
 bs_eq 'the .pc file names the prefix' "prefix=${WHERE}" \
 	"$(grep '^prefix=' "${WHERE}"/lib/pkgconfig/libregnum-*.pc)"
 mv -- "${WHERE}/share" "${WHERE}/gone"

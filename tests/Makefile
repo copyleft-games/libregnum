@@ -239,6 +239,7 @@ TEST_SOURCES := \
 	test-life-brain.c \
 	test-herd.c \
 	test-routine.c \
+	test-place-level.c \
 	test-drive-train.c \
 	test-machine-level.c \
 	test-circuit-random.c \
@@ -908,7 +909,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.44 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
-	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" LRG_HRTF_PATH="$(CURDIR)/../data/hrtf" LRG_CREATURE_PATH="$(CURDIR)/../data/creatures" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
+	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" LRG_HRTF_PATH="$(CURDIR)/../data/hrtf" LRG_CREATURE_PATH="$(CURDIR)/../data/creatures" LRG_ROUTINE_PATH="$(CURDIR)/../data/routines" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
 		--ldflags "$(DOC_SNIPPET_LDFLAGS)" --exec "$(LRG_EXEC_WRAPPER)" $(DOC_SNIPPET_PAGES),true)
 
 # libregnum and the bundled graylib share MAJOR.MINOR (AGENTS.md, Versioning)

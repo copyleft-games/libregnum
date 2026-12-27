@@ -4173,7 +4173,8 @@ endif
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/hrtf
 	$(INSTALL_DATA) data/hrtf/*.rhrtf data/hrtf/LICENSE data/hrtf/README.org $(DESTDIR)$(DATADIR)/libregnum/hrtf/
 	# Animals and people
-	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures $(DESTDIR)$(DATADIR)/libregnum/routines
+	$(INSTALL_DATA) data/routines/*.routine.yaml data/routines/README.org $(DESTDIR)$(DATADIR)/libregnum/routines/
 	$(INSTALL_DATA) data/creatures/*.creature.yaml data/creatures/README.org $(DESTDIR)$(DATADIR)/libregnum/creatures/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
@@ -4225,7 +4226,7 @@ uninstall:
 	$(RM) $(DESTDIR)$(DATADIR)/emacs/site-lisp/libregnum.el
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/hrtf
-	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/creatures
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/creatures $(DESTDIR)$(DATADIR)/libregnum/routines
 	$(RM) $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-macchiato.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-frappe.yaml
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditorctl$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/bash-completion/completions/lrgeditorctl

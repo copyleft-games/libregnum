@@ -38,6 +38,7 @@ struct _LrgCreatureComponent
 	gfloat      facing;
 	gboolean    turns;
 	gchar      *routine;
+	gchar      *routine_path;
 
 	LrgSpecies *is;
 	gchar      *said;             /* the file or name that could not be had */
@@ -62,6 +63,7 @@ enum
 	PROP_FACING,
 	PROP_TURNS,
 	PROP_ROUTINE,
+	PROP_ROUTINE_PATH,
 	N_PROPS
 };
 
@@ -81,19 +83,22 @@ static guint signals[N_SIGNALS];
  * For life3d
  * ========================================================================== */
 
-/* Reads its routine; all who have the same file have the same one. */
+/* Reads its routine; all who have the same one share it. */
 static void
 set_routine (LrgCreatureComponent *self)
 {
+	const gboolean        by_path = self->routine_path != NULL && *self->routine_path != '\0';
 	g_autoptr(LrgRoutine) routine = NULL;
 	g_autoptr(GError)     error = NULL;
 
-	if (self->routine == NULL || *self->routine == '\0')
+	if (!by_path && (self->routine == NULL || *self->routine == '\0'))
 	{
 		(void) lrg_life_set_routine (self->life, self->id, NULL);
 		return;
 	}
-	routine = lrg_routine_new_from_file (self->routine, &error);
+	if (!by_path && lrg_life_set_routine (self->life, self->id, self->routine))
+		return;
+	routine = by_path ? lrg_routine_new_from_file (self->routine_path, &error) : lrg_routine_new_named (self->routine, &error);
 	if (routine == NULL)
 	{
 		g_warning ("LrgCreatureComponent: %s", error->message);
@@ -110,7 +115,7 @@ _lrg_creature_component_enter (LrgCreatureComponent *self,
                                guint                 id)
 {
 	_lrg_creature_component_join (self, life, id);
-	if (self->routine != NULL)
+	if (self->routine != NULL || self->routine_path != NULL)
 		set_routine (self);
 }
 
@@ -532,6 +537,9 @@ lrg_creature_component_get_property (GObject    *object,
 	case PROP_ROUTINE:
 		g_value_set_string (value, self->routine);
 		break;
+	case PROP_ROUTINE_PATH:
+		g_value_set_string (value, self->routine_path);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -574,7 +582,8 @@ lrg_creature_component_set_property (GObject      *object,
 		self->turns = g_value_get_boolean (value);
 		break;
 	case PROP_ROUTINE:
-		if (g_set_str (&self->routine, g_value_get_string (value)) && self->life != NULL)
+	case PROP_ROUTINE_PATH:
+		if (g_set_str (prop_id == PROP_ROUTINE ? &self->routine : &self->routine_path, g_value_get_string (value)) && self->life != NULL)
 			set_routine (self);
 		break;
 	default:
@@ -598,6 +607,7 @@ lrg_creature_component_finalize (GObject *object)
 	g_free (self->species);
 	g_free (self->path);
 	g_free (self->routine);
+	g_free (self->routine_path);
 	g_free (self->said);
 	g_free (self->name);
 	G_OBJECT_CLASS (lrg_creature_component_parent_class)->finalize (object);
@@ -668,13 +678,23 @@ lrg_creature_component_class_init (LrgCreatureComponentClass *klass)
 	 */
 	props[PROP_TURNS] = g_param_spec_boolean ("turns", NULL, "Whether it is turned to where it looks", TRUE, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 	/**
-	 * LrgCreatureComponent:routine-path:
+	 * LrgCreatureComponent:routine:
 	 *
-	 * What it does all day: a `.routine.yaml` file.
+	 * What it does all day: the name of a routine that the level has already, or that
+	 * lrg_routine_new_named() finds.
 	 *
 	 * Since: 0.43
 	 */
-	props[PROP_ROUTINE] = g_param_spec_string ("routine-path", NULL, "What it does all day (.routine.yaml)", NULL, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	props[PROP_ROUTINE] = g_param_spec_string ("routine", NULL, "What it does all day, by name", NULL, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgCreatureComponent:routine-path:
+	 *
+	 * What it does all day: a `.routine.yaml` file.  It goes before
+	 * #LrgCreatureComponent:routine.
+	 *
+	 * Since: 0.43
+	 */
+	props[PROP_ROUTINE_PATH] = g_param_spec_string ("routine-path", NULL, "What it does all day (.routine.yaml)", NULL, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, props);
 
 	/**

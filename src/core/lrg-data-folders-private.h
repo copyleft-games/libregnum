@@ -18,4 +18,12 @@ G_GNUC_INTERNAL
 GPtrArray * _lrg_data_folders (const gchar *variable,
                                const gchar *folder);
 
+/* The first file @name + @ending in them, or NULL.  @name is a name, not a way out of a
+ * folder: with a slash in it nothing is found. */
+G_GNUC_INTERNAL
+gchar * _lrg_data_find (const gchar *variable,
+                        const gchar *folder,
+                        const gchar *name,
+                        const gchar *ending);
+
 G_END_DECLS

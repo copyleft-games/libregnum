@@ -224,7 +224,7 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :PROPERTIES:
 :CUSTOM_ID: life-module
 :END:
-=LrgLife= lets creatures get hungry, smell, listen, flee and hunt ([[file:life/needs.org][needs.org]], [[file:life/senses.org][senses.org]]); they keep together as [[file:life/herds.org][herds]]; =life3d= and =creature3d= bring them into levels ([[file:life/creature.org][creature.org]]), with one clock and one weather for all ([[file:life/outdoors.org][outdoors.org]]).
+=LrgLife= lets creatures get hungry, smell, listen, flee and hunt ([[file:life/needs.org][needs.org]], [[file:life/senses.org][senses.org]]); they keep together as [[file:life/herds.org][herds]], or keep hours ([[file:life/routines.org][routines.org]]); =life3d= and =creature3d= bring them into levels ([[file:life/creature.org][creature.org]]), with one clock and one weather for all ([[file:life/outdoors.org][outdoors.org]]).
 
 *** [[file:electric/index.org][Electric Module]] - Circuits, fuses, batteries, lamps
 :PROPERTIES:

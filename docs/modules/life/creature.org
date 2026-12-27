@@ -57,6 +57,8 @@ Only the first enabled one of a level counts.
 | =lift= | m | 0 | how high the origin of the entity is over its feet |
 | =facing= | deg | 0 | how its model is turned: 0 when it looks along -Z |
 | =turns= | | true | whether the entity is turned to where it looks |
+| =routine= | | | what it does all day: a [[file:routines.org][routine]] by name, one that comes with the library or the game |
+| =routine-path= | | | a [[file:routines.org::#routines-file][.routine.yaml]] file; goes before =routine= |
 
 Its name is that of its entity. A second "Doe" is called "Doe#2", in the order of the level. Signals: =action-changed=, =died= (with the cause), =called=.
 

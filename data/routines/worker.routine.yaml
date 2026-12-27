@@ -1,0 +1,15 @@
+# Works from eight to five with an hour at noon; Sundays free.  Places: work, bed.
+type: routine
+name: worker
+plans:
+- days: [sun]
+  hours:
+  - {at: "08:00", do: free}
+  - {at: "22:00", do: sleep}
+- hours:
+  - {at: "06:30", do: free}
+  - {at: "08:00", do: work}
+  - {at: "12:00", do: free}
+  - {at: "13:00", do: work}
+  - {at: "17:00", do: free}
+  - {at: "22:00", do: sleep}

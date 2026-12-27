@@ -164,6 +164,35 @@ test_text (void)
 	}
 }
 
+/* Those that come with it are read, and need places that a level can have. */
+static void
+test_given (void)
+{
+	const gchar *const names[] = { "worker", "baker", "farmer", "night-guard" };
+	const gchar *const none[] = { "nobody", "", "..", "../routines/baker", ".hidden" };
+	guint              i;
+
+	for (i = 0; i < G_N_ELEMENTS (names); i++)
+	{
+		g_autoptr(GError)     error = NULL;
+		g_autoptr(LrgRoutine) routine = lrg_routine_new_named (names[i], &error);
+		guint                 day;
+
+		g_assert_no_error (error);
+		g_assert_cmpstr (lrg_routine_get_name (routine), ==, names[i]);
+		/* there is something to do or to rest from at every hour of the week */
+		for (day = 14; day < 21; day++)
+			g_assert_nonnull (look_up (routine, 2026, 6, day, 0.0));
+	}
+	for (i = 0; i < G_N_ELEMENTS (none); i++)
+	{
+		g_autoptr(GError) error = NULL;
+
+		g_assert_null (lrg_routine_new_named (none[i], &error));
+		g_assert_error (error, LRG_ROUTINE_ERROR, LRG_ROUTINE_ERROR_FILE);
+	}
+}
+
 /* Made in code; what is wrong is refused and changes nothing. */
 static void
 test_made (void)
@@ -549,6 +578,7 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/routine/days", test_days);
 	g_test_add_func ("/routine/text", test_text);
+	g_test_add_func ("/routine/given", test_given);
 	g_test_add_func ("/routine/made", test_made);
 #define ADD(name, func) g_test_add ("/routine/" name, Village, NULL, set_up, func, tear_down)
 	ADD ("day", test_day);
