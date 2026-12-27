@@ -354,4 +354,36 @@ LrgWireComponent * lrg_wire_component_new (const gchar *from,
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_wire_component_measure (LrgWireComponent *self);
 
+/**
+ * lrg_wire_component_cut:
+ * @self: an #LrgWireComponent
+ * @at: (array fixed-size=3): where, in the level; the place of the cable nearest to it is
+ *   cut
+ *
+ * Parts it. lrg_electric_part_component_renew() mends it.
+ *
+ * Returns: %FALSE when it is in no wiring
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_wire_component_cut (LrgWireComponent *self,
+                                 const gfloat     *at);
+
+/**
+ * lrg_wire_component_get_end:
+ * @self: an #LrgWireComponent
+ * @outlet: %FALSE for the piece that is fed, %TRUE for the other
+ * @out: (out caller-allocates) (array fixed-size=3): where its bare end has come to
+ *   rest: it hangs from the last thing that holds it, or lies on what is under that
+ *
+ * Returns: %FALSE when it is not cut
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_wire_component_get_end (LrgWireComponent *self,
+                                     gboolean          outlet,
+                                     gfloat           *out);
+
 G_END_DECLS

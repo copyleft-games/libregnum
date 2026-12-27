@@ -435,6 +435,8 @@ test_drawn (Fixture       *f,
 	gfloat                    most[3];
 
 	(void) data;
+	/* it is moved about by more than a cable stands */
+	g_object_set (part (f->world, "Cable"), "breaks", FALSE, NULL);
 	play (f->world, 1);
 	mesh = lrg_mesh_renderer_component_get_mesh_data (renderer);
 	g_assert_nonnull (mesh);

@@ -11,6 +11,9 @@
 
 #include "lrg-electric-component.h"
 #include "lrg-appliance-component.h"
+#include "../air/lrg-air-flow.h"
+#include "../destruction/lrg-damage-event.h"
+#include "../destruction/lrg-fire-system.h"
 #include "lrg-electric-part.h"
 #include "lrg-wiring-private.h"
 
@@ -86,5 +89,44 @@ G_GNUC_INTERNAL gboolean _lrg_electric_part_take_plugged (LrgElectricPartCompone
 G_GNUC_INTERNAL const gchar *   _lrg_electric_part_get_name (LrgElectricPartComponent *self);
 G_GNUC_INTERNAL void            _lrg_electric_part_opened   (LrgElectricPartComponent *self,
                                                              const gchar              *name);
+
+G_GNUC_INTERNAL void            _lrg_electric_part_harmed   (LrgElectricPartComponent *self,
+                                                             guint                     harm);
+G_GNUC_INTERNAL void            _lrg_electric_part_spark    (LrgElectricPartComponent *self,
+                                                             const gfloat             *at,
+                                                             gdouble                   joules);
+/* What it is in the wiring, or was described as. */
+G_GNUC_INTERNAL void _lrg_electric_part_get_now (LrgElectricPartComponent *self, LrgWiringPart *out);
+
+/* ----- Cables in a level ----- */
+
+/* What it knows of the way it was laid; part of a rollback state. */
+typedef struct
+{
+	gboolean known;
+	guint32  held;                /* which of its first 32 points were in or on something */
+	gdouble  laid;                /* m along its way then */
+} LrgWireLaid;
+
+G_GNUC_INTERNAL const LrgWireLaid * _lrg_wire_get_laid (LrgWireComponent  *self);
+G_GNUC_INTERNAL void                _lrg_wire_set_laid (LrgWireComponent  *self,
+                                                        const LrgWireLaid *laid);
+/* Before a step: whether it was torn, or lost its hold when @shaken.  With @more there is
+ * something new in the level that it may be fastened to.  0: nothing new. */
+G_GNUC_INTERNAL guint               _lrg_wire_look     (LrgWireComponent  *self,
+                                                        gboolean           shaken,
+                                                        gboolean           more);
+/* Something struck in the level. */
+G_GNUC_INTERNAL guint               _lrg_wire_strike   (LrgWireComponent     *self,
+                                                        const LrgDamageEvent *event);
+/* Where it is at a share of its length from its inlet, whole or in two pieces. */
+G_GNUC_INTERNAL void                _lrg_wire_get_at   (LrgWireComponent  *self,
+                                                        gdouble            share,
+                                                        gfloat            *out);
+/* How warm it is around it: the hottest of three places. */
+G_GNUC_INTERNAL gdouble             _lrg_wire_get_warmth (LrgWireComponent *self,
+                                                          LrgFireSystem    *fire,
+                                                          LrgAirFlow       *air,
+                                                          gdouble           least);
 
 G_END_DECLS

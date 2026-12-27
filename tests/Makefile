@@ -234,6 +234,7 @@ TEST_SOURCES := \
 	test-circuit-protect.c \
 	test-wiring.c \
 	test-electric-heat.c \
+	test-electric-world.c \
 	test-electric-level.c \
 	test-appliance.c \
 	test-bond.c \

@@ -15,9 +15,6 @@
 #include <string.h>
 
 #include "../lrg-log.h"
-#include "../modelling/lrg-mesh-profile.h"
-#include "../scene/lrg-mesh-data.h"
-#include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-electric-part-private.h"
@@ -41,6 +38,8 @@ G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (LrgElectricPartComponent, lrg_electric_part
 enum
 {
 	SIGNAL_OPENED,
+	SIGNAL_HARMED,
+	SIGNAL_SPARK,
 	N_SIGNALS
 };
 
@@ -94,8 +93,8 @@ static const Row rows[] = {
 G_STATIC_ASSERT (G_N_ELEMENTS (rows) < ELECTRIC_OWN_PROPS);
 
 /* How it is now: the wiring knows. */
-static void
-get_now (LrgElectricPartComponent *self,
+void
+_lrg_electric_part_get_now (LrgElectricPartComponent *self,
          LrgWiringPart            *out)
 {
 	LrgElectricPartComponentPrivate *priv = PRIV (self);
@@ -129,7 +128,7 @@ _lrg_electric_part_get_property (GObject    *object,
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		return;
 	}
-	get_now (LRG_ELECTRIC_PART_COMPONENT (object), &now);
+	_lrg_electric_part_get_now (LRG_ELECTRIC_PART_COMPONENT (object), &now);
 	at = G_STRUCT_MEMBER_P (&now, row->offset);
 	switch (row->as)
 	{
@@ -170,7 +169,7 @@ _lrg_electric_part_set_property (GObject      *object,
 		/* plugged in elsewhere; the wiring does that by itself */
 		LrgWiringPart now;
 
-		get_now (self, &now);
+		_lrg_electric_part_get_now (self, &now);
 		priv->failed = FALSE;
 		priv->plugged = TRUE;
 		if (priv->wiring != NULL && priv->id != 0)
@@ -324,7 +323,7 @@ _lrg_electric_part_leave (LrgElectricPartComponent *self)
 		LrgWiringPart        now;
 
 		/* what a loaded game or a script has made of it stays */
-		get_now (self, &now);
+		_lrg_electric_part_get_now (self, &now);
 		if (now.from != priv->is.from)
 			g_set_str ((gchar **) &priv->is.from, now.from);
 		if (now.to != priv->is.to)
@@ -476,7 +475,7 @@ lrg_electric_part_component_get_closed (LrgElectricPartComponent *self)
 
 	if (PRIV (self)->wiring == NULL && PRIV (self)->has_kept)
 		return PRIV (self)->kept.now.closed;
-	get_now (self, &now);
+	_lrg_electric_part_get_now (self, &now);
 	return !now.open;
 }
 
@@ -563,6 +562,50 @@ lrg_electric_part_component_class_init (LrgElectricPartComponentClass *klass)
 	 * Since: 0.42
 	 */
 	signals[SIGNAL_OPENED] = g_signal_new ("opened", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
+
+	/**
+	 * LrgElectricPartComponent::harmed:
+	 * @self: the part
+	 * @harm: what is new of it
+	 *
+	 * Something has happened to a cable: its own current was too much for it, it was
+	 * hit, or it was torn. Emitted after the step; anything may be changed in a
+	 * handler.
+	 *
+	 * Since: 0.42
+	 */
+	signals[SIGNAL_HARMED] = g_signal_new ("harmed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LRG_TYPE_WIRING_HARM);
+
+	/**
+	 * LrgElectricPartComponent::spark:
+	 * @self: the part
+	 * @x: where
+	 * @y: where
+	 * @z: where
+	 * @joules: what was in it
+	 *
+	 * It has sparked, see #LrgWiring::spark. What burns there, and gas, has been lit
+	 * already.
+	 *
+	 * Since: 0.42
+	 */
+	signals[SIGNAL_SPARK] = g_signal_new ("spark", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 4, G_TYPE_DOUBLE,
+	                                      G_TYPE_DOUBLE, G_TYPE_DOUBLE, G_TYPE_DOUBLE);
+}
+
+void
+_lrg_electric_part_harmed (LrgElectricPartComponent *self,
+                           guint                     harm)
+{
+	g_signal_emit (self, signals[SIGNAL_HARMED], 0, harm);
+}
+
+void
+_lrg_electric_part_spark (LrgElectricPartComponent *self,
+                          const gfloat             *at,
+                          gdouble                   joules)
+{
+	g_signal_emit (self, signals[SIGNAL_SPARK], 0, (gdouble) at[0], (gdouble) at[1], (gdouble) at[2], joules);
 }
 
 static void
@@ -986,260 +1029,4 @@ LrgCircuitComponent *
 lrg_circuit_component_new (const gchar *path)
 {
 	return g_object_new (LRG_TYPE_CIRCUIT_COMPONENT, "circuit-path", path, NULL);
-}
-
-/* ==========================================================================
- * Cables
- * ========================================================================== */
-
-#define PIECES 12u           /* of a line that hangs through */
-
-struct _LrgWireComponent
-{
-	LrgElectricPartComponent parent_instance;
-
-	gfloat                   slack;
-	GArray                  *drawn;        /* the way that is drawn now */
-	gdouble                  drawn_area;
-	gfloat    drawn_in[4][3];   /* where its entity was then: its middle and its axes */
-};
-
-G_DEFINE_FINAL_TYPE (LrgWireComponent, lrg_wire_component, LRG_TYPE_ELECTRIC_PART_COMPONENT)
-
-enum
-{
-	WIRE_SLACK = ELECTRIC_OWN_PROPS
-};
-
-typedef struct
-{
-	gfloat at[3];
-} Point;
-
-/* Where it goes in the level: from what feeds it by the children of its entity to what
- * it leads to.  An end that is not there is where its entity is. */
-static GArray *
-find_way (LrgWireComponent *self)
-{
-	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	LrgEntity3D  *end;
-	GArray       *way = g_array_new (FALSE, FALSE, sizeof (Point));
-	LrgWiringPart now;
-	Point         p;
-	guint         i;
-
-	if (entity == NULL)
-		return way;
-	get_now (LRG_ELECTRIC_PART_COMPONENT (self), &now);
-	end = _lrg_electric_part_find_end (LRG_ELECTRIC_PART_COMPONENT (self), now.from);
-	if (end != NULL || lrg_entity3d_get_n_children (entity) == 0)
-	{
-		lrg_entity3d_get_world_position (end != NULL ? end : entity, p.at);
-		g_array_append_val (way, p);
-	}
-	for (i = 0; i < lrg_entity3d_get_n_children (entity); i++)
-	{
-		lrg_entity3d_get_world_position (lrg_entity3d_get_child (entity, i), p.at);
-		g_array_append_val (way, p);
-	}
-	end = _lrg_electric_part_find_end (LRG_ELECTRIC_PART_COMPONENT (self), now.to);
-	if (end != NULL)
-	{
-		lrg_entity3d_get_world_position (end, p.at);
-		g_array_append_val (way, p);
-	}
-	return way;
-}
-
-static gdouble
-far (const Point *a,
-     const Point *b)
-{
-	const gdouble x = (gdouble) b->at[0] - (gdouble) a->at[0];
-	const gdouble y = (gdouble) b->at[1] - (gdouble) a->at[1];
-	const gdouble z = (gdouble) b->at[2] - (gdouble) a->at[2];
-
-	return sqrt (x * x + y * y + z * z);
-}
-
-gdouble
-lrg_wire_component_measure (LrgWireComponent *self)
-{
-	g_autoptr(GArray) way = NULL;
-	gdouble           length;
-	guint             i;
-
-	g_return_val_if_fail (LRG_IS_WIRE_COMPONENT (self), 0.0);
-
-	length = _lrg_electric_part_get_part (LRG_ELECTRIC_PART_COMPONENT (self))->length;
-	if (length > 0.0)
-		return length;
-	way = find_way (self);
-	for (i = 1; i < way->len; i++)
-		length += far (&g_array_index (way, Point, i - 1), &g_array_index (way, Point, i));
-	return length * (1.0 + (gdouble) self->slack);
-}
-
-static void
-lrg_wire_component_describe (LrgElectricPartComponent *part,
-                             LrgWiringPart            *out)
-{
-	out->length = MAX (lrg_wire_component_measure (LRG_WIRE_COMPONENT (part)), 0.01);
-}
-
-/* Draws it when it or what it is fastened to has moved. */
-static void
-lrg_wire_component_late_update (LrgComponent *component,
-                                gfloat        delta)
-{
-	LrgWireComponent         *self = LRG_WIRE_COMPONENT (component);
-	LrgEntity3D              *entity = lrg_component_get_entity (component);
-	LrgComponent             *renderer = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT) : NULL;
-	const LrgWiringPart      *is = _lrg_electric_part_get_part (LRG_ELECTRIC_PART_COMPONENT (self));
-	g_autoptr(GArray)         way = NULL;
-	g_autoptr(LrgMeshPath)    path = NULL;
-	g_autoptr(LrgMeshProfile) profile = NULL;
-	LrgMeshData              *mesh;
-	gdouble                   across;
-	guint                     i;
-	guint                     k;
-	gfloat                    in[4][3];
-
-	(void) delta;
-	if (renderer == NULL)
-		return;
-	way = find_way (self);
-	for (i = 0; i < 4; i++)
-	{
-		const gfloat at[3] = { i == 1 ? 1.0f : 0.0f, i == 2 ? 1.0f : 0.0f, i == 3 ? 1.0f : 0.0f };
-
-		lrg_entity3d_inverse_transform_point (entity, at, in[i]);
-	}
-	if (self->drawn != NULL && self->drawn->len == way->len && self->drawn_area == is->area && way->len > 0 &&
-	    memcmp (self->drawn->data, way->data, way->len * sizeof (Point)) == 0 && memcmp (self->drawn_in, in, sizeof in) == 0)
-		return;
-	g_clear_pointer (&self->drawn, g_array_unref);
-	self->drawn = g_steal_pointer (&way);
-	self->drawn_area = is->area;
-	memcpy (self->drawn_in, in, sizeof in);
-	if (self->drawn->len < 2)
-		return;
-	/* round all its cores with their insulation */
-	across = 1e-3 * (2.0 * sqrt (is->area / G_PI) + (is->insulation != NULL && *is->insulation != '\0' ? 1.2 + 0.22 * sqrt (is->area) : 0.0)) *
-	         (is->cores < 2 ? 1.0 : 2.15);
-	path = lrg_mesh_path_new (FALSE);
-	for (i = 1; i < self->drawn->len; i++)
-	{
-		const Point  *a = &g_array_index (self->drawn, Point, i - 1);
-		const Point  *b = &g_array_index (self->drawn, Point, i);
-		const gdouble chord = far (a, b);
-		const gdouble level = sqrt (pow ((gdouble) (b->at[0] - a->at[0]), 2.0) + pow ((gdouble) (b->at[2] - a->at[2]), 2.0));
-		/* a flat bow that is longer than its chord by the slack; none where it goes
-		 * straight up */
-		const gdouble deep = chord > 0.0 ? level * sqrt (0.375 * (gdouble) self->slack) : 0.0;
-		const guint   n = deep > 1e-3 ? PIECES : 1u;
-
-		if (chord < 1e-4)
-			continue;
-		for (k = lrg_mesh_path_get_n_points (path) == 0 ? 0 : 1; k <= n; k++)
-		{
-			const gfloat s = (gfloat) k / (gfloat) n;
-			gfloat       world[3];
-			gfloat       local[3];
-			guint        j;
-
-			for (j = 0; j < 3; j++)
-				world[j] = a->at[j] + s * (b->at[j] - a->at[j]);
-			world[1] -= (gfloat) (4.0 * deep) * s * (1.0f - s);
-			lrg_entity3d_inverse_transform_point (entity, world, local);
-			lrg_mesh_path_add_point (path, local[0], local[1], local[2], FALSE);
-		}
-	}
-	if (lrg_mesh_path_get_n_points (path) < 2)
-		return;
-	profile = lrg_mesh_profile_new_circle ((gfloat) (0.5 * across), 8);
-	mesh = lrg_mesh_data_new_sweep (profile, path, TRUE, NULL);
-	if (mesh == NULL)
-		return;
-	lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (renderer), mesh);
-	lrg_mesh_data_free (mesh);
-}
-
-static void
-lrg_wire_component_get_property (GObject    *object,
-                                 guint       prop_id,
-                                 GValue     *value,
-                                 GParamSpec *pspec)
-{
-	if (prop_id == WIRE_SLACK)
-		g_value_set_float (value, LRG_WIRE_COMPONENT (object)->slack);
-	else
-		_lrg_electric_part_get_property (object, prop_id, value, pspec);
-}
-
-static void
-lrg_wire_component_set_property (GObject      *object,
-                                 guint         prop_id,
-                                 const GValue *value,
-                                 GParamSpec   *pspec)
-{
-	LrgWireComponent *self = LRG_WIRE_COMPONENT (object);
-
-	if (prop_id != WIRE_SLACK)
-	{
-		_lrg_electric_part_set_property (object, prop_id, value, pspec);
-		return;
-	}
-	if (!isfinite (g_value_get_float (value)))
-		return;
-	self->slack = g_value_get_float (value);
-	g_clear_pointer (&self->drawn, g_array_unref);
-	_lrg_electric_part_changed (LRG_ELECTRIC_PART_COMPONENT (self));
-}
-
-static void
-lrg_wire_component_finalize (GObject *object)
-{
-	g_clear_pointer (&LRG_WIRE_COMPONENT (object)->drawn, g_array_unref);
-	G_OBJECT_CLASS (lrg_wire_component_parent_class)->finalize (object);
-}
-
-static void
-lrg_wire_component_class_init (LrgWireComponentClass *klass)
-{
-	GObjectClass *object_class = G_OBJECT_CLASS (klass);
-
-	_lrg_electric_part_install (object_class, LRG_WIRING_KIND_CABLE,
-	                            ELECTRIC_CLOSED | ELECTRIC_LENGTH | ELECTRIC_AREA | ELECTRIC_CORES | ELECTRIC_STUFF | ELECTRIC_COOLING);
-	object_class->get_property = lrg_wire_component_get_property;
-	object_class->set_property = lrg_wire_component_set_property;
-	object_class->finalize = lrg_wire_component_finalize;
-	LRG_COMPONENT_CLASS (klass)->late_update = lrg_wire_component_late_update;
-	LRG_ELECTRIC_PART_COMPONENT_CLASS (klass)->describe = lrg_wire_component_describe;
-
-	/**
-	 * LrgWireComponent:slack:
-	 *
-	 * How much longer it is than the way it goes; by that it hangs through between
-	 * two points. 0 is taut.
-	 *
-	 * Since: 0.42
-	 */
-	g_object_class_install_property (object_class, WIRE_SLACK,
-	                                 g_param_spec_float ("slack", NULL, "Longer than its way by this share", 0.0f, 1.0f, 0.01f, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
-}
-
-static void
-lrg_wire_component_init (LrgWireComponent *self)
-{
-	_lrg_electric_part_begin (LRG_ELECTRIC_PART_COMPONENT (self), LRG_WIRING_KIND_CABLE);
-	_lrg_electric_part_get_part (LRG_ELECTRIC_PART_COMPONENT (self))->length = 0.0;
-	self->slack = 0.01f;
-}
-
-LrgWireComponent *
-lrg_wire_component_new (const gchar *from,
-                        const gchar *to)
-{
-	return g_object_new (LRG_TYPE_WIRE_COMPONENT, "from", from, "to", to, NULL);
 }

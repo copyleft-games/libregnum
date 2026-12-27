@@ -1,0 +1,191 @@
+* What goes wrong
+:PROPERTIES:
+:CUSTOM_ID: faults
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Electric]]* > What goes wrong
+#+end_quote
+
+Cables age, overheat, burn, melt, are shot through and torn from their hooks. Switches spark. The heat of that goes into the fire and the air of the level, where it lights what can burn. Since 0.42. Nothing has to be switched on: a level with an =electric3d= has it.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: faults-quick
+:END:
+A cable for a lamp, with an oven on it and no breaker:
+
+#+begin_src c :snippet run
+static void
+on_harmed (LrgWiring     *wiring,
+           guint          id,
+           const gchar   *name,
+           LrgWiringHarm  harm,
+           gpointer       data)
+{
+	(void) wiring;
+	(void) id;
+	g_print ("%s:%s%s%s\n", name, harm & LRG_WIRING_HARM_BURNT ? " burns" : "",
+	         harm & LRG_WIRING_HARM_SHORT ? " shorts" : "", harm & LRG_WIRING_HARM_CUT ? " is parted" : "");
+	*(guint *) data |= (guint) harm;
+}
+
+int
+main (void)
+{
+	g_autoptr(LrgWiring) wiring = lrg_wiring_new ();
+	LrgWiringPart        part;
+	guint                harm = 0;
+	guint                i;
+
+	lrg_wiring_part_init (&part, LRG_WIRING_KIND_SOURCE);
+	(void) lrg_wiring_add (wiring, "Grid", &part, NULL);
+	lrg_wiring_part_init (&part, LRG_WIRING_KIND_CABLE);
+	part.from = (gchar *) "Grid";
+	part.area = 0.75;
+	(void) lrg_wiring_add (wiring, "Cable", &part, NULL);
+	lrg_wiring_part_init (&part, LRG_WIRING_KIND_HEATER);
+	part.from = (gchar *) "Cable";
+	part.watts = 12000.0;
+	(void) lrg_wiring_add (wiring, "Oven", &part, NULL);
+	g_signal_connect (wiring, "harmed", G_CALLBACK (on_harmed), &harm);
+	for (i = 0; i < 600 * 10 && harm == 0; i++)
+		lrg_wiring_step (wiring, 0.1);
+	g_assert_cmpuint (harm, !=, 0);
+	return 0;
+}
+#+end_src
+
+** What can be wrong with a cable
+:PROPERTIES:
+:CUSTOM_ID: faults-harm
+:END:
+=LrgWiringReading.harm= holds any of these, =where= the place from 0 at its inlet to 1. A cable has one such place.
+
+| Harm | What it is | What brings it |
+|------+------------+----------------|
+| =LRG_WIRING_HARM_CUT= | parted; both ends are bare, that on the side of the grid is live | an axe, a bullet, a blast, a pull, a lost hold; a conductor that melts |
+| =LRG_WIRING_HARM_SHORT= | its conductors touch | old age, heat; a hammer, a slab |
+| =LRG_WIRING_HARM_BURNT= | its insulation burns, or has | heat above the insulation's =ignition-point= |
+
+- =lrg_wiring_harm()= does the first two by hand, =lrg_wiring_renew()= makes the cable new.
+- =lrg_wiring_get_end()= is the node of a bare end, for a hand or a puddle that touches it.
+- A cable that is cut and shorted no longer shorts: its conductors have parted.
+
+** Heat and age
+:PROPERTIES:
+:CUSTOM_ID: faults-heat
+:END:
+=LrgWiringReading.worn= goes from 0 to 1, where the insulation gives way. What it does at a temperature is said by two numbers of the [[file:../substance/properties.org][substance]], =working-temperature= and =short-circuit-temperature=:
+
+| Law | Source |
+|-----+--------|
+| 20 years at the working temperature, half as long for each 8 K more | commentary on IEC 943 |
+| 500 s at the short-circuit temperature, half as long for each 3 K more | a guess: the 5 s that the standard allows cost one hundredth |
+| 70 and 160 °C for PVC, 60 and 200 °C for rubber | IEC 60364-4-43, table 43A |
+| it burns for 60 s above its =ignition-point=, and gives its =heat-of-combustion= | a guess |
+| a conductor parts at its =melting-point= | the substance |
+| a bare wire gives off heat by air and by radiation, with an emissivity of 0.7 for oxide | tables: 0.65 to 0.78 |
+
+=make physics= holds the amperes at which bare copper wires melt against Preece's law of 1888: here 24, 65, 116 and 176 A against 28, 80, 148 and 226 A for 0.5 to 2 mm, 15 to 22 % less. The law is for short wires in still air and itself no better than that.
+
+** Sparks and arcs
+:PROPERTIES:
+:CUSTOM_ID: faults-sparks
+:END:
+| Where | Joules |
+|-------+--------|
+| a switch or cable that opens under current, a plug that is pulled, a cut | 20 V across the gap for 10 ms: 0.2 J for each ampere. Below 10 V nothing jumps |
+| two conductors that touch | the watts of an arc of 0.1 Ω, for as long as it is fed |
+
+Fuses and breakers put their arcs out inside and throw none. =LrgWiring::spark= has the place and the joules. 0.2 J for an ampere is a guess, and near enough: gas needs a thousandth of that.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: faults-level
+:END:
+What strikes in the level's =LrgDestructionWorld= reaches every =wire3d= that it touches, as long as its =breaks= is TRUE:
+
+| Event | Has to be | Does |
+|-------+-----------+------|
+| projectile | within its own radius of the cable, 20 J or more | cuts |
+| slice | through it, within the disc | cuts |
+| impact of type =cut= | within the radius | cuts |
+| explosion | near enough for half its strength | cuts |
+| other impact | within the radius, 20 N s or more | shorts |
+| crush | within the radius, 2000 N or more | shorts |
+
+The numbers are guesses. Two more things part a cable:
+
+- *A pull.* When its way gets longer than its length by more than the =strain-at-break= of its conductor (0.14 for copper, 0.12 for aluminium) it tears in the middle of its longest piece.
+- *A lost hold.* The first 32 points of its way, its ends among them, hold on to whatever breakable thing they are in or within 5 cm of. When that is gone from there, the cable is torn there. Move the points of a cable by hand and it is laid anew only after =from= or =to= was set, or it was renewed.
+
+#+begin_src c
+static void
+cut_it (LrgWorld3D       *world,
+        LrgWireComponent *cable)
+{
+	const gfloat here[3] = { 3.0f, 2.5f, 0.0f };
+	gfloat       end[3];
+
+	/* its place nearest to there */
+	if (lrg_wire_component_cut (cable, here) && lrg_wire_component_get_end (cable, FALSE, end))
+		g_print ("the live end lies at %.1f %.1f %.1f\n", end[0], end[1], end[2]);
+	(void) world;
+}
+#+end_src
+
+*Bare ends.* =lrg_wire_component_get_end()= says where an end has come to rest: straight under the last point that holds it, or, where the rest of it is longer than the way down, along the ground in the direction the cable went. That is the same in every run. The end that is drawn swings there on an =LrgRope= that is let go of by =lrg_rope_set_loose()=, and is for the eye only.
+
+*Signals.* =LrgElectricPartComponent::harmed= has what is new of a cable, =::spark= the place in the level and the joules: put the light, the sound and the particles there. Both come after the step. Their handlers may remove the part, its entity and the =electric3d=.
+
+** Fire, gas and air
+:PROPERTIES:
+:CUSTOM_ID: faults-fire
+:END:
+Each joule goes to one place:
+
+1. The level's =LrgFireSystem=, when it has a =fire3d=, by =lrg_fire_system_add_heat()=. It takes what does not heat its cell above its =max-temperature=.
+2. The rest goes into the air of the room, when the level has any.
+3. Without both it is gone.
+
+A spark of 0.3 mJ or more lights gas in the room it is in: methane needs 0.28 mJ, propane 0.25. Insulation that burns gives its heat to eight places along the cable, one after another, and lights gas too.
+
+The other way round, a cable is as warm as what is around it: the air at its middle, and the hottest of three places in the fire. The =ambient= of the =electric3d= holds where there is neither.
+
+*Rollback and replays.* The air is reckoned on other threads and is not the same in each run. =deterministic= on the =electric3d= leaves it alone: cables are then warmed by fire and =ambient= only. Sparks still give the air their heat.
+
+** The books
+:PROPERTIES:
+:CUSTOM_ID: faults-books
+:END:
+=lrg_wiring_get_heat()= has joules since the start: =made= by current in cables, of which =held= is in them still and =given= went around them, so that =made= is the sum of the two; and beside that =sparks= and =burnt=.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: faults-limits
+:END:
+- One broken place for a cable. A second blow finds it broken.
+- What a cable gives off by its warmth is counted in =given= and heats neither room nor fire. Sparks, arcs and burning do.
+- A live end that lies on the ground does nothing by itself yet.
+- The breakable things a cable hangs on are those of the =LrgDestructionWorld=. A body that moves pulls the cable only when an entity of its way goes along.
+- A torn cable does not pull at what it was fastened to.
+- Insulation that burns does not spread along the cable by itself; the fire system does that where there is something to burn.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: faults-trouble
+:END:
+| A cable breaks at once | an end moved far in the first steps: put it in place before the level runs, or =breaks: false= |
+|------------------------+--------------------------------------------------------------------------------------------|
+| It does not fall with its wall | no point of its way is in the wall: put a child of its entity there |
+| No fire from a short | without a =fire3d= in the level there is nothing to light; with one, a breaker may have been faster |
+| Gas does not light | the mixture is too thin or too rich, or the switch is in another room |
+
+** See also
+- [[file:wiring.org][Wiring]], [[file:components.org][levels]], [[file:protection.org][protection]]
+- [[file:../destruction/fire.org][Fire]], [[file:../air/index.org][air]], [[file:../destruction/index.org][destruction]]
+
+** Sources
+- Life of PVC, commentary on IEC 943: https://engx.theiet.org/cfs-filesystemfile/__key/communityserver-discussions-components-files/4/Commentary_2D00_UpdateApr04.pdf
+- k of a short: https://nen.sulerr.com/en/guides/nen-1010/kortsluitbeveiliging-434 and https://mycableengineering.com/knowledge-base/calculation-of-k-factor
+- Preece's law: https://www.nessengr.com/technical-data/fuse-equations/

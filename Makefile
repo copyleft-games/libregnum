@@ -1949,6 +1949,7 @@ SOURCES := \
 	src/electric/lrg-circuit.c \
 	src/electric/lrg-wiring.c \
 	src/electric/lrg-electric-part.c \
+	src/electric/lrg-wire-component.c \
 	src/electric/lrg-powered.c \
 	src/electric/lrg-appliance-component.c \
 	src/electric/lrg-electric-component.c \

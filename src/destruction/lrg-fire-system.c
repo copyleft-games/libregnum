@@ -1729,6 +1729,36 @@ lrg_fire_system_ignite (LrgFireSystem *self,
 	return heat_sphere (self, position, radius, temperature, FALSE);
 }
 
+gdouble
+lrg_fire_system_add_heat (LrgFireSystem *self,
+                          const gdouble *position,
+                          gdouble        joules)
+{
+	gint64  key;
+	gdouble by_kelvin;
+	gdouble rise;
+	Cell   *c;
+
+	g_return_val_if_fail (LRG_IS_FIRE_SYSTEM (self), 0.0);
+	g_return_val_if_fail (position != NULL, 0.0);
+	g_return_val_if_fail (!self->stepping, 0.0);
+
+	/* no cell is made for a rise too small to matter */
+	by_kelvin = self->heat_capacity * self->cell_size * self->cell_size * self->cell_size;
+	if (!isfinite (joules) || !(joules > 0.0) || !position_key (self, position, &key) ||
+	    (cell_find (self, key) == NULL && joules < COLD_EPSILON * by_kelvin))
+		return 0.0;
+	c = cell_ensure (self, key);
+	if (c == NULL)
+		return 0.0;
+	/* what is not burning and solid takes longer to warm: see lrg_fire_system_step() */
+	if (!c->burning && cell_profile (self, c) != NULL)
+		by_kelvin *= self->solid_inertia;
+	rise = CLAMP (self->max_temperature - c->temperature, 0.0, joules / by_kelvin);
+	c->temperature += rise;
+	return rise * by_kelvin;
+}
+
 guint
 lrg_fire_system_extinguish (LrgFireSystem *self,
                             const gdouble *position,

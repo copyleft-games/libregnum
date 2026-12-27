@@ -146,6 +146,7 @@ flame_color: "#ffc850ff"
 | =_set_wind()=, =_get_wind()= | wind vector in m/s (=NULL=: calm) |
 | =_set_budget()=, =_get_budget()= | most cells advanced per step, round-robin |
 | =_ignite (position, radius, temperature)= | a heat source: cells in reach are raised to at least that temperature; returns the cells heated |
+| =_add_heat (position, joules)= | puts joules into one cell (since 0.42); returns those it took, the rest being above =max-temperature= or too little to matter |
 | =_extinguish (position, radius, cooling)= | water: cools cells in reach by that many K; returns the burning cells put out |
 | =_step (dt)= | one fixed step |
 | =_get_cell_count()=, =_get_burning_count()=, =_get_burnt_count()= | live cells, burning cells, remembered burnt-out cells |

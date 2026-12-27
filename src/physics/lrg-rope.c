@@ -38,6 +38,7 @@ struct _LrgRope
     guint     iterations;
     gboolean  floor_on;
     gfloat    floor_y;
+    gboolean  loose;        /* the last point is not held */
 };
 
 G_DEFINE_FINAL_TYPE (LrgRope, lrg_rope, G_TYPE_OBJECT)
@@ -151,6 +152,14 @@ lrg_rope_set_anchors (LrgRope      *self,
 }
 
 void
+lrg_rope_set_loose (LrgRope  *self,
+                    gboolean  loose)
+{
+    g_return_if_fail (LRG_IS_ROPE (self));
+    self->loose = loose;
+}
+
+void
 lrg_rope_set_gravity (LrgRope *self,
                       gfloat   gravity)
 {
@@ -225,7 +234,8 @@ substep (LrgRope *self,
     {
         /* the ends first, so the chain pulls toward them */
         memcpy (self->points, self->anchor_a, 3 * sizeof (gfloat));
-        memcpy (self->points + self->segments * 3, self->anchor_b, 3 * sizeof (gfloat));
+        if (!self->loose)
+            memcpy (self->points + self->segments * 3, self->anchor_b, 3 * sizeof (gfloat));
 
         for (i = 0; i < self->segments; i++)
         {
@@ -237,7 +247,7 @@ substep (LrgRope *self,
             gfloat d = sqrtf (dx * dx + dy * dy + dz * dz);
             gfloat diff;
             gfloat wa = i == 0 ? 0.0f : 0.5f;
-            gfloat wb = i + 1 == self->segments ? 0.0f : 0.5f;
+            gfloat wb = i + 1 == self->segments && !self->loose ? 0.0f : 0.5f;
             gfloat total;
 
             if (d < 1e-7f)
@@ -261,7 +271,8 @@ substep (LrgRope *self,
         }
     }
     memcpy (self->points, self->anchor_a, 3 * sizeof (gfloat));
-    memcpy (self->points + self->segments * 3, self->anchor_b, 3 * sizeof (gfloat));
+    if (!self->loose)
+        memcpy (self->points + self->segments * 3, self->anchor_b, 3 * sizeof (gfloat));
 }
 
 void

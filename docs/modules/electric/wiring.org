@@ -138,7 +138,10 @@ A key that a kind does not have is an error, as is a number that cannot be. =lrg
 | switch, cut, reset a breaker | =lrg_wiring_set_closed()=; cables, lamps and loads can be off too |
 | turn up a generator, a load | =lrg_wiring_set_volts()=, =lrg_wiring_set_watts()= |
 | run a motor of one's own | a part of kind =motor=: =lrg_wiring_get_supply()= is what the installation has for it, =lrg_wiring_set_volts()= says what it makes against that, =lrg_wiring_set_ohms()= its winding. [[file:../machine/motors.org][=motor3d=]] does so |
-| a new fuse, bulb or full battery | =lrg_wiring_renew()= |
+| a new fuse, bulb, cable or full battery | =lrg_wiring_renew()= |
+| cut a cable or short it | =lrg_wiring_harm()=; its bare ends are =lrg_wiring_get_end()= |
+| see where the heat went | =lrg_wiring_get_heat()= |
+| hear of cables that fail, and of sparks | the signals =harmed (id, name, harm)= and =spark (id, name, where, joules)= |
 | see what it does | =lrg_wiring_read()= |
 | hear that something opened | the signal =opened (id, name)=, after the step is done |
 | reach the circuit below | =lrg_wiring_get_circuit()= and =lrg_wiring_get_node()=: a fault is a resistor between two nodes |
@@ -163,11 +166,12 @@ A key that a kind does not have is an error, as is a number that cannot be. =lrg
 - A cable has one temperature along its whole length. One that is half inside a wall is two cables.
 - Conductors of a cable do not warm those of its neighbour: bundles need a lower =cooling= by hand.
 - The insulation's thickness is 0.6 mm plus 0.11 mm for the root of each mm^2, near to that of IEC 60227.
-- Insulation does not melt here yet, and nothing catches fire.
+- What becomes of a cable that is too hot or is cut is in [[file:faults.org][What goes wrong]].
 
 ** See also
 :PROPERTIES:
 :CUSTOM_ID: wiring-see
 :END:
+- [[file:faults.org][What goes wrong]]: age, fire, cuts and sparks
 - [[file:protection.org][Protection]] for curves and which breaker to take
 - [[file:../substance/index.org][Substances]], which know what conducts

@@ -13,6 +13,12 @@
 #include <math.h>
 #include <string.h>
 
+#include "../air/lrg-air-component.h"
+#include "../air/lrg-air-flow-component.h"
+#include "../air/lrg-air-gas.h"
+#include "../air/lrg-air-layers.h"
+#include "../destruction/lrg-destruction-world.h"
+#include "../destruction/lrg-fire-component.h"
 #include "../lrg-log.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
@@ -21,13 +27,19 @@
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-electric-part-private.h"
 
+#define LEAST_SPARK 3e-4        /* J that light gas: 0.28 mJ for methane, 0.25 for propane */
+
 struct _LrgElectricComponent
 {
 	LrgComponent parent_instance;
 
 	LrgWiring   *wiring;
 	LrgWorld3D  *home;            /* weak: whose parts it has */
+	LrgDestructionWorld *destruction;   /* weak: whom it listens to */
+	gboolean     shaken;          /* something broke or was hit since the last step */
+	guint        things;          /* how many can break: nobody tells when one is taken away */
 	gfloat       ambient;
+	gboolean     deterministic;
 	gchar       *save_id;
 	gchar       *saved;           /* waits for the parts to be there */
 };
@@ -43,6 +55,7 @@ enum
 {
 	PROP_0,
 	PROP_AMBIENT,
+	PROP_DETERMINISTIC,
 	N_PROPS
 };
 
@@ -186,7 +199,13 @@ gather (LrgElectricComponent *self,
 		}
 		/* the wiring knows names; what was set may be a path or a GUID */
 		if (_lrg_electric_part_take_plugged (part))
+		{
+			const LrgWireLaid none = { FALSE, 0, 0.0 };
+
 			changed = TRUE;
+			if (LRG_IS_WIRE_COMPONENT (part))
+				_lrg_wire_set_laid (LRG_WIRE_COMPONENT (part), &none);
+		}
 	}
 	for (i = 0; changed && i < parts->len; i++)
 	{
@@ -204,6 +223,21 @@ gather (LrgElectricComponent *self,
 	}
 }
 
+/* The air of the level, or NULL. */
+static LrgAirFlow *
+find_air (LrgElectricComponent *self)
+{
+	LrgAirComponent     *air = self->home != NULL ? lrg_air_component_find (self->home) : NULL;
+	LrgAirFlowComponent *flow = air != NULL ? lrg_air_component_get_flow_component (air) : NULL;
+
+	if (flow == NULL && self->home != NULL)
+		flow = lrg_air_flow_component_find (self->home);
+
+	return flow != NULL ? lrg_air_flow_component_get_flow (flow) : NULL;
+}
+
+static void forget_struck (LrgElectricComponent *self);
+
 /* Nothing flows any more. */
 static void
 let_go (LrgElectricComponent *self)
@@ -211,6 +245,7 @@ let_go (LrgElectricComponent *self)
 	g_autoptr(GPtrArray) parts = NULL;
 	guint                i;
 
+	forget_struck (self);
 	if (self->home == NULL)
 		return;
 	parts = lrg_world3d_get_components_of_type (self->home, LRG_TYPE_ELECTRIC_PART_COMPONENT);
@@ -267,6 +302,79 @@ on_opened (LrgWiring   *wiring,
 	g_object_unref (part);
 }
 
+/* Puts joules into what is at a place: into the fire of the level, for that is where
+ * things light, and what this does not take into the air of the room.  Gas needs next to
+ * nothing.  What neither takes is gone. */
+static void
+give_heat (LrgElectricComponent *self,
+           const gfloat         *at,
+           gdouble               joules,
+           gboolean              flame)
+{
+	const gdouble  there[3] = { at[0], at[1], at[2] };
+	LrgFireSystem *fire = self->home != NULL ? lrg_fire_component_find (self->home) : NULL;
+	LrgAirFlow    *flow = find_air (self);
+	LrgAirSample   sample;
+	gdouble        rest = joules;
+
+	if (fire != NULL)
+		rest -= lrg_fire_system_add_heat (fire, there, joules);
+	if (flow == NULL || !lrg_air_flow_sample (flow, at, &sample) || sample.outside || sample.room == 0)
+		return;
+	if (rest > 0.0)
+		lrg_air_gas_heat (lrg_air_flow_get_gas (flow), sample.room, rest);
+	if (!flame || joules < LEAST_SPARK)
+		return;
+	if (lrg_air_flow_get_layers (flow) != NULL)
+		(void) lrg_air_layers_ignite (lrg_air_flow_get_layers (flow), sample.room, there[1]);
+	else
+		(void) lrg_air_gas_ignite (lrg_air_flow_get_gas (flow), sample.room);
+}
+
+static void
+on_harmed (LrgWiring    *wiring,
+           guint         id,
+           const gchar  *name,
+           LrgWiringHarm harm,
+           gpointer      data)
+{
+	LrgElectricPartComponent *part = lrg_electric_component_find_part (data, id);
+
+	(void) wiring;
+	(void) name;
+	if (part == NULL)
+		return;
+	g_object_ref (part);
+	_lrg_electric_part_harmed (part, harm);
+	g_object_unref (part);
+}
+
+static void
+on_spark (LrgWiring   *wiring,
+          guint        id,
+          const gchar *name,
+          gdouble      where,
+          gdouble      joules,
+          gpointer     data)
+{
+	LrgElectricPartComponent *part = lrg_electric_component_find_part (data, id);
+	LrgEntity3D              *entity = part != NULL ? lrg_component_get_entity (LRG_COMPONENT (part)) : NULL;
+	gfloat                    at[3];
+
+	(void) wiring;
+	(void) name;
+	if (entity == NULL)
+		return;
+	if (LRG_IS_WIRE_COMPONENT (part))
+		_lrg_wire_get_at (LRG_WIRE_COMPONENT (part), where, at);
+	else
+		lrg_entity3d_get_world_position (entity, at);
+	g_object_ref (part);
+	give_heat (data, at, joules, TRUE);
+	_lrg_electric_part_spark (part, at, joules);
+	g_object_unref (part);
+}
+
 /* The parts of the level that are in the wiring, held on to. */
 static GPtrArray *
 list_parts (LrgElectricComponent *self)
@@ -280,6 +388,113 @@ list_parts (LrgElectricComponent *self)
 		    lrg_electric_part_component_get_id (g_ptr_array_index (all, i)) != 0)
 			g_ptr_array_add (out, g_object_ref (g_ptr_array_index (all, i)));
 	return out;
+}
+
+/* What strikes in the level breaks cables at once: what it was is not kept. */
+static void
+on_struck (LrgDestructionWorld  *destruction,
+           const LrgDamageEvent *event,
+           guint                 changed,
+           gpointer              data)
+{
+	LrgElectricComponent *self = data;
+	g_autoptr(GPtrArray)  parts = NULL;
+	guint                 i;
+
+	(void) destruction;
+	(void) changed;
+	self->shaken = TRUE;
+	/* a handler of what is told may take this away */
+	g_object_ref (self);
+	parts = list_parts (self);
+	for (i = 0; i < parts->len; i++)
+		if (LRG_IS_WIRE_COMPONENT (g_ptr_array_index (parts, i)))
+		{
+			const guint harm = _lrg_wire_strike (g_ptr_array_index (parts, i), event);
+
+			if (harm != 0)
+				_lrg_electric_part_harmed (g_ptr_array_index (parts, i), harm);
+		}
+	g_object_unref (self);
+}
+
+static void
+on_shaken (LrgElectricComponent *self)
+{
+	self->shaken = TRUE;
+}
+
+static void
+forget_struck (LrgElectricComponent *self)
+{
+	if (self->destruction != NULL)
+		(void) g_signal_handlers_disconnect_by_data (self->destruction, self);
+	g_clear_weak_pointer (&self->destruction);
+}
+
+/* What the level does to cables before the current is reckoned. */
+static void
+look_at_wires (LrgElectricComponent *self)
+{
+	g_autoptr(GPtrArray) parts = list_parts (self);
+	LrgFireSystem       *fire = lrg_fire_component_find (self->home);
+	LrgAirFlow          *air = self->deterministic ? NULL : find_air (self);
+	gboolean             shaken = self->shaken;
+	gboolean             more = FALSE;
+	guint                i;
+
+	if (self->destruction != NULL && lrg_destruction_world_get_count (self->destruction) != self->things)
+	{
+		more = lrg_destruction_world_get_count (self->destruction) > self->things;
+		self->things = lrg_destruction_world_get_count (self->destruction);
+		shaken = TRUE;
+	}
+	self->shaken = FALSE;
+	for (i = 0; i < parts->len; i++)
+	{
+		LrgElectricPartComponent *part = g_ptr_array_index (parts, i);
+		guint                     harm;
+
+		if (!LRG_IS_WIRE_COMPONENT (part) || lrg_electric_part_component_get_wiring (part) != self->wiring || self->home == NULL)
+			continue;
+		if (self->destruction == NULL)
+		{
+			g_set_weak_pointer (&self->destruction, lrg_world3d_get_destruction (self->home));
+			g_signal_connect (self->destruction, "event-applied", G_CALLBACK (on_struck), self);
+			g_signal_connect_swapped (self->destruction, "state-changed", G_CALLBACK (on_shaken), self);
+			g_signal_connect_swapped (self->destruction, "debris-spawned", G_CALLBACK (on_shaken), self);
+		}
+		(void) lrg_wiring_set_ambient (self->wiring, lrg_electric_part_component_get_id (part),
+		                               fire != NULL || air != NULL ? _lrg_wire_get_warmth (LRG_WIRE_COMPONENT (part), fire, air, (gdouble) self->ambient)
+		                                                           : (gdouble) self->ambient);
+		harm = _lrg_wire_look (LRG_WIRE_COMPONENT (part), shaken, more);
+		if (harm != 0)
+			_lrg_electric_part_harmed (part, harm);
+	}
+}
+
+/* Insulation that burns heats what is along it, one place after another: a little at all
+ * of them at once would be too little to warm any. */
+static void
+burn_wires (LrgElectricComponent *self,
+            gdouble               seconds)
+{
+	g_autoptr(GPtrArray) parts = list_parts (self);
+	guint                i;
+
+	for (i = 0; i < parts->len; i++)
+	{
+		LrgElectricPartComponent *part = g_ptr_array_index (parts, i);
+		LrgWiringReading          now;
+		LrgWiringHeat             heat;
+		gfloat                    at[3];
+
+		if (!LRG_IS_WIRE_COMPONENT (part) || !lrg_electric_part_component_read (part, &now) || !(now.fire > 0.0))
+			continue;
+		lrg_wiring_get_heat (self->wiring, &heat);
+		_lrg_wire_get_at (LRG_WIRE_COMPONENT (part), 0.125 * (0.5 + (gdouble) ((guint) fmod (heat.burnt / (now.fire * seconds), 8.0))), at);
+		give_heat (self, at, now.fire * seconds, TRUE);
+	}
 }
 
 /* Lets parts know what the step has brought.  What one does may take others away. */
@@ -331,9 +546,13 @@ lrg_electric_component_fixed_update (LrgComponent *component,
 	}
 	/* a handler of what opens may take this away, and the wiring with it */
 	g_object_ref (self);
+	look_at_wires (self);
 	lrg_wiring_step (self->wiring, (gdouble) step);
 	if (self->home != NULL)
+	{
+		burn_wires (self, (gdouble) step);
 		tell (self);
+	}
 	g_object_unref (self);
 }
 
@@ -453,6 +672,23 @@ lrg_electric_component_save_state (LrgSimStateful *stateful,
 			lrg_state_buffer_write_double (buffer, power.light);
 			lrg_state_buffer_write_double (buffer, power.kelvin);
 		}
+	/* and how cables were laid */
+	lrg_state_buffer_write_boolean (buffer, self->shaken);
+	lrg_state_buffer_write_uint32 (buffer, self->things);
+	n = 0;
+	for (i = 0; i < parts->len; i++)
+		if (LRG_IS_WIRE_COMPONENT (g_ptr_array_index (parts, i)) && _lrg_wire_get_laid (g_ptr_array_index (parts, i))->known)
+			n++;
+	lrg_state_buffer_write_uint32 (buffer, n);
+	for (i = 0; i < parts->len; i++)
+		if (LRG_IS_WIRE_COMPONENT (g_ptr_array_index (parts, i)) && _lrg_wire_get_laid (g_ptr_array_index (parts, i))->known)
+		{
+			const LrgWireLaid *laid = _lrg_wire_get_laid (g_ptr_array_index (parts, i));
+
+			lrg_state_buffer_write_string (buffer, _lrg_electric_part_get_name (g_ptr_array_index (parts, i)));
+			lrg_state_buffer_write_uint32 (buffer, laid->held);
+			lrg_state_buffer_write_double (buffer, laid->laid);
+		}
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->wiring), buffer);
 }
 
@@ -478,6 +714,9 @@ lrg_electric_component_load_state (LrgSimStateful  *stateful,
 	g_autoptr(GPtrArray)  parts = NULL;
 	g_autoptr(GPtrArray)  names = NULL;
 	g_autoptr(GArray)     powers = NULL;
+	g_autoptr(GHashTable) wires = NULL;
+	gboolean              shaken;
+	guint                 things;
 	guint32               n;
 	guint                 k;
 	guint                 i;
@@ -506,12 +745,44 @@ lrg_electric_component_load_state (LrgSimStateful  *stateful,
 		}
 		g_array_append_val (powers, power);
 	}
+	shaken = lrg_state_buffer_read_boolean (buffer);
+	things = lrg_state_buffer_read_uint32 (buffer);
+	wires = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+	n = lrg_state_buffer_read_uint32 (buffer);
+	for (i = 0; i < n && lrg_state_buffer_check (buffer, NULL); i++)
+	{
+		gchar       *name = lrg_state_buffer_read_string (buffer);
+		LrgWireLaid *laid = g_new0 (LrgWireLaid, 1);
+
+		laid->known = TRUE;
+		laid->held = lrg_state_buffer_read_uint32 (buffer);
+		laid->laid = lrg_state_buffer_read_double (buffer);
+		if (name == NULL || !isfinite (laid->laid) || laid->laid < 0.0)
+		{
+			g_free (name);
+			g_free (laid);
+			g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_STATE, "The state of a cable is damaged");
+			return FALSE;
+		}
+		g_hash_table_insert (wires, name, laid);
+	}
 	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->wiring), buffer, error))
 		return FALSE;
+	self->shaken = shaken;
+	self->things = things;
 	parts = world != NULL ? lrg_world3d_get_components_of_type (world, LRG_TYPE_ELECTRIC_PART_COMPONENT) : NULL;
 	for (i = 0; parts != NULL && i < parts->len; i++)
 		if (lrg_electric_part_component_get_wiring (g_ptr_array_index (parts, i)) == self->wiring)
-			_lrg_electric_part_refind (g_ptr_array_index (parts, i));
+		{
+			LrgElectricPartComponent *part = g_ptr_array_index (parts, i);
+			const gchar              *name = _lrg_electric_part_get_name (part);
+			const LrgWireLaid         none = { FALSE, 0, 0.0 };
+			const LrgWireLaid        *laid = name != NULL ? g_hash_table_lookup (wires, name) : NULL;
+
+			_lrg_electric_part_refind (part);
+			if (LRG_IS_WIRE_COMPONENT (part))
+				_lrg_wire_set_laid (LRG_WIRE_COMPONENT (part), laid != NULL ? laid : &none);
+		}
 	for (k = 0; k < powers->len; k++)
 		for (i = 0; parts != NULL && i < parts->len; i++)
 			if (LRG_IS_APPLIANCE_COMPONENT (g_ptr_array_index (parts, i)) &&
@@ -541,6 +812,8 @@ lrg_electric_component_get_property (GObject    *object,
 {
 	if (prop_id == PROP_AMBIENT)
 		g_value_set_float (value, LRG_ELECTRIC_COMPONENT (object)->ambient);
+	else if (prop_id == PROP_DETERMINISTIC)
+		g_value_set_boolean (value, LRG_ELECTRIC_COMPONENT (object)->deterministic);
 	else
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 }
@@ -553,7 +826,9 @@ lrg_electric_component_set_property (GObject      *object,
 {
 	LrgElectricComponent *self = LRG_ELECTRIC_COMPONENT (object);
 
-	if (prop_id != PROP_AMBIENT)
+	if (prop_id == PROP_DETERMINISTIC)
+		self->deterministic = g_value_get_boolean (value);
+	else if (prop_id != PROP_AMBIENT)
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	else if (lrg_wiring_set_ambient (self->wiring, 0, (gdouble) g_value_get_float (value)))
 		self->ambient = g_value_get_float (value);
@@ -565,6 +840,7 @@ lrg_electric_component_finalize (GObject *object)
 	LrgElectricComponent *self = LRG_ELECTRIC_COMPONENT (object);
 
 	g_clear_weak_pointer (&self->home);
+	forget_struck (self);
 	(void) g_signal_handlers_disconnect_by_data (self->wiring, self);
 	g_object_unref (self->wiring);
 	g_free (self->save_id);
@@ -592,6 +868,16 @@ lrg_electric_component_class_init (LrgElectricComponentClass *klass)
 	 * Since: 0.42
 	 */
 	props[PROP_AMBIENT] = g_param_spec_float ("ambient", NULL, "K around the cables", 1.0f, 5000.0f, 293.15f, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgElectricComponent:deterministic:
+	 *
+	 * Whether the same input gives the same bytes on every machine, for rollback and
+	 * replays: the air of a level, which is reckoned beside the game, then warms no
+	 * cables. Fire does.
+	 *
+	 * Since: 0.42
+	 */
+	props[PROP_DETERMINISTIC] = g_param_spec_boolean ("deterministic", NULL, "Whether it takes nothing from the air, for rollback", FALSE, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, props);
 }
 
@@ -601,6 +887,8 @@ lrg_electric_component_init (LrgElectricComponent *self)
 	self->wiring = lrg_wiring_new ();
 	self->ambient = 293.15f;
 	g_signal_connect (self->wiring, "opened", G_CALLBACK (on_opened), self);
+	g_signal_connect (self->wiring, "harmed", G_CALLBACK (on_harmed), self);
+	g_signal_connect (self->wiring, "spark", G_CALLBACK (on_spark), self);
 	g_signal_connect (self, "notify::enabled", G_CALLBACK (on_enabled), NULL);
 }
 

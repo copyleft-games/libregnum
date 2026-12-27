@@ -86,7 +86,7 @@ All parts have =from= and =to=. All but the socket and the =circuit3d= have =clo
 
 | Component | Properties, with their defaults in the unit |
 |-----------+---------------------------------------------|
-| =electric3d= (=LrgElectricComponent=, =lrg_electric_component_new()=) | =ambient=, the air around the cables, 293.15 K |
+| =electric3d= (=LrgElectricComponent=, =lrg_electric_component_new()=) | =ambient=, K around the cables where there is neither air nor fire, 293.15; =deterministic= (FALSE), [[file:faults.org::#faults-fire][for rollback]] |
 | =power-source3d= (=LrgPowerSourceComponent=, =lrg_power_source_component_new()=) | mains or a generator: =volts=, =ohms= of its inside, =hertz= (0: direct current) |
 | =battery3d= (=LrgBatteryComponent=, =lrg_battery_component_new()=) | =volts=, =ohms=, =watt-hours= when full, =level= from 0 to 1. It is charged by whatever has more volts |
 | =switch3d= (=LrgSwitchComponent=, =lrg_switch_component_new()=) | =ohms= of its contacts |
@@ -112,8 +112,9 @@ A =wire3d= goes from the entity of =from= by way of the children of its own enti
 | =cores= | 1 live, 2 with neutral, 3 with earth |
 | =conductor=, =insulation= | [[file:../substance/index.org][substances]]; an empty insulation is a bare wire |
 | =cooling= | against a cable on a wall in air; 0.55 for one inside a wall that insulates |
+| =breaks= | TRUE: [[file:faults.org::#faults-level][blows, bullets, pulls and lost holds]] break it. Too much current always does |
 
-=lrg_wire_component_measure()= says how long it is. With a =mesh-renderer= on the same entity it is drawn, as thick as its copper and insulation make it, and drawn anew when one of its ends moves. The mesh is that component's: give it a material there.
+=lrg_wire_component_measure()= says how long it is, =lrg_wire_component_cut()= cuts it, and =lrg_wire_component_get_end()= is where a bare end came to rest. With a =mesh-renderer= on the same entity it is drawn, as thick as its copper and insulation make it, and drawn anew when one of its ends moves. The mesh is that component's: give it a material there.
 
 ** By task
 :PROPERTIES:
@@ -125,7 +126,8 @@ A =wire3d= goes from the entity of =from= by way of the children of its own enti
 | get the whole installation | =lrg_electric_component_get_wiring()= |
 | switch | =lrg_electric_part_component_set_closed()=, =lrg_electric_part_component_get_closed()= |
 | know volts, amperes, watts, heat | =lrg_electric_part_component_read()= |
-| put a new fuse or lamp in | =lrg_electric_part_component_renew()= |
+| put a new fuse, lamp or cable in | =lrg_electric_part_component_renew()= |
+| hear of sparks, and of cables that break | the signals =spark= and =harmed= of a part |
 | hear what opened by itself | the signal =opened= of a part, with its name; of a =circuit3d= for each part of its file |
 | go from the wiring to the level | =lrg_electric_component_find_part()=; the other way =lrg_electric_part_component_get_wiring()= and =lrg_electric_part_component_get_id()= |
 
@@ -152,7 +154,7 @@ A part of one's own derives from =LrgElectricPartComponent=: =describe= fills in
 :CUSTOM_ID: electric-components-limits
 :END:
 - The wiring steps in the fixed update. A part added in a frame has current after the next fixed step.
-- The bow of a hanging cable is a flat parabola, good for a slack of up to some 10 %. It is drawn only: a cable touches nothing and weighs nothing.
+- The bow of a hanging cable is a flat parabola, good for a slack of up to some 10 %. It is drawn only: a whole cable touches nothing and weighs nothing.
 - The limits of [[file:wiring.org::#wiring-limits][wirings]] and [[file:circuit.org][circuits]] hold here as well: alternating current without phase.
 
 ** Troubleshooting
@@ -168,5 +170,6 @@ A part of one's own derives from =LrgElectricPartComponent=: =describe= fills in
 
 ** See also
 - [[file:appliances.org][Appliances]]: what the current does: =appliance3d=
+- [[file:faults.org][What goes wrong]]: fire, cuts, sparks
 - [[file:wiring.org][Wiring]], [[file:circuit.org][circuits]], [[file:protection.org][protection]]
 - [[file:../world3d/index.org][Worlds and components]]
