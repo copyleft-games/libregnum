@@ -4185,6 +4185,8 @@ endif
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures $(DESTDIR)$(DATADIR)/libregnum/routines
 	$(INSTALL_DATA) data/routines/*.routine.yaml data/routines/README.org $(DESTDIR)$(DATADIR)/libregnum/routines/
 	$(INSTALL_DATA) data/creatures/*.creature.yaml data/creatures/README.org $(DESTDIR)$(DATADIR)/libregnum/creatures/
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies
+	$(INSTALL_DATA) data/creatures/bodies/* $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)

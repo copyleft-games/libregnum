@@ -1,0 +1,15 @@
+# dog.rprefab
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A dog that lives and is seen: bodies: "dog" in a life3d, or placed by hand.
+type: prefab
+name: dog
+nodes:
+  - name: Dog
+    guid: 1f0c0000-0000-4000-8000-000000000003
+    components:
+      - {type: creature3d, props: {species: dog, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: dog, wait: false, body-mass: 25}}

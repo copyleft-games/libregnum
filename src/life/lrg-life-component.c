@@ -27,6 +27,7 @@
 #include "../level/lrg-prefab.h"
 #include "lrg-creature-component-private.h"
 #include "lrg-region-component-private.h"
+#include "../core/lrg-data-folders-private.h"
 #include "lrg-life-component.h"
 #include "lrg-life-private.h"
 #include "lrg-life-watch-private.h"
@@ -437,12 +438,27 @@ find_mould (LrgLifeComponent *self,
 
 		if (parts[0] == NULL || strcmp (g_strstrip (parts[0]), species) != 0)
 			continue;
-		if (parts[1] == NULL || *g_strstrip (parts[1]) == '\0')
+		if (parts[1] == NULL)
 		{
-			g_warning ("LrgLifeComponent: bodies: \"%s\" should be as \"deer=deer.rprefab\"", all[i]);
+			/* one of those that come with the engine */
+			g_autoptr(GPtrArray) folders = _lrg_data_folders ("LRG_CREATURE_PATH", "creatures");
+			g_autofree gchar    *file = g_strconcat (species, ".rprefab", NULL);
+			guint                k;
+
+			for (k = 0; k < folders->len && path == NULL && strchr (species, '/') == NULL; k++)
+			{
+				path = g_build_filename (g_ptr_array_index (folders, k), "bodies", file, NULL);
+				if (!g_file_test (path, G_FILE_TEST_IS_REGULAR))
+					g_clear_pointer (&path, g_free);
+			}
+		}
+		else if (*g_strstrip (parts[1]) != '\0' && assets != NULL)
+			path = lrg_asset_manager_resolve_path (assets, parts[1]);
+		if (path == NULL && (parts[1] == NULL || *parts[1] == '\0'))
+		{
+			g_warning ("LrgLifeComponent: bodies: no body of a \"%s\" comes with the engine; name one as \"deer=deer.rprefab\"", species);
 			break;
 		}
-		path = assets != NULL ? lrg_asset_manager_resolve_path (assets, parts[1]) : NULL;
 		node = lrg_prefab_load_resolved (path != NULL ? path : parts[1], NULL, &error);
 		if (node == NULL)
 			g_warning ("LrgLifeComponent: the body of \"%s\": %s", species, error->message);
@@ -1681,7 +1697,8 @@ lrg_life_component_class_init (LrgLifeComponentClass *klass)
 	 * LrgLifeComponent:bodies:
 	 *
 	 * How the animals of `region3d` look: a prefab for each species, as
-	 * "deer=prefabs/deer.rprefab; wolf=prefabs/wolf.rprefab".
+	 * "deer=prefabs/deer.rprefab; wolf=prefabs/wolf.rprefab".  "deer; wolf" takes those
+	 * that come with the engine.
 	 *
 	 * Since: 0.43
 	 */

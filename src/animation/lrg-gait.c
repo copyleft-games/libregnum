@@ -35,6 +35,7 @@
 #define STEEP      0.65f    /* rad that a body leans at the most */
 #define LONGEST    0.78f    /* of the leg: so far the body goes over a foot on the ground */
 #define GIVES      0.13f    /* of the leg: so far the body goes down for feet that are far away */
+#define CROUCHES   0.24f    /* the same at a walk */
 #define BLADE      0.55f    /* how far a shoulder blade goes with its leg */
 #define JUMPED     60.0f    /* m/s: it did not run there */
 
@@ -809,7 +810,8 @@ pose_blade (LrgGait *self,
 static void
 let_down (LrgGait *self)
 {
-	const gfloat most = GIVES * self->leg;
+	/* one that goes slowly has the time to crouch, as down a stair */
+	const gfloat most = (self->kind == LRG_GAIT_KIND_WALK ? CROUCHES : GIVES) * self->leg;
 	guint  round;
 	gfloat need = 0.0f;
 	guint  i;

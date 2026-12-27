@@ -241,6 +241,7 @@ TEST_SOURCES := \
 	test-routine.c \
 	test-place-level.c \
 	test-region-level.c \
+	test-creature-body.c \
 	test-memory.c \
 	test-ecology.c \
 	test-drive-train.c \
