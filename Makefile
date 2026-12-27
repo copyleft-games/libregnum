@@ -689,6 +689,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-ageing-join.h \
 	src/substance/lrg-ageing-map.h \
 	src/electric/lrg-circuit.h \
+	src/machine/lrg-drive-train.h \
 	src/electric/lrg-wiring.h \
 	src/electric/lrg-electric-part.h \
 	src/electric/lrg-powered.h \
@@ -1935,6 +1936,7 @@ SOURCES := \
 	src/substance/lrg-ageing-join.c \
 	src/substance/lrg-ageing-map.c \
 	src/electric/lrg-sparse.c \
+	src/machine/lrg-drive-train.c \
 	src/electric/lrg-circuit-laws.c \
 	src/electric/lrg-circuit.c \
 	src/electric/lrg-wiring.c \
@@ -4027,6 +4029,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/electric/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/machine/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \

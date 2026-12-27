@@ -701,6 +701,7 @@
 #include "substance/lrg-surface-drops-renderer.h"
 #include "substance/lrg-surface-drops-component.h"
 #include "electric/lrg-circuit.h"
+#include "machine/lrg-drive-train.h"
 #include "electric/lrg-wiring.h"
 #include "electric/lrg-electric-part.h"
 #include "electric/lrg-powered.h"
