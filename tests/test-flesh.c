@@ -758,7 +758,7 @@ test_numbers_landings (void)
 		 * a column, so what it does here is its swing, and that is little. */
 		g_assert_cmpfloat (fabs (pushes[i][1] - pushes[i][0]), <, 0.1 * pushes[i][0]);
 	}
-	physics_off ("flesh", "peak force of a landing from 0.30 m, with flesh", "Hou et al. 2005, table 1", "N/kg", FLESH_LAND_30, pushes[0][1], 0.25 * FLESH_LAND_30, 25.0);
+	physics_check ("flesh", "peak force of a landing from 0.30 m, with flesh", "Hou et al. 2005, table 1", "N/kg", FLESH_LAND_30, pushes[0][1], 0.25 * FLESH_LAND_30);
 	physics_check ("flesh", "peak force of a landing from 0.60 m, with flesh", "Hou et al. 2005, table 1", "N/kg", FLESH_LAND_60, pushes[1][1], 0.25 * FLESH_LAND_60);
 	physics_check ("flesh", "peak force of a landing from 1.28 m, with flesh", "McNitt-Gray, in Niu et al. 2014", "N/kg", FLESH_LAND_128, pushes[2][1], 0.25 * FLESH_LAND_128);
 }

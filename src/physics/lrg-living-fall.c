@@ -35,7 +35,7 @@
  * score: fitted to all of that, not measured of anybody. */
 #define TOES_FIRST  (0.92f)     /* rad the toes point down in the air; the ankle ends it before */
 #define REACH_DOWN  (0.92f)     /* of the leg, hip to ankle: bent, for a straight one is a pole when it meets the ground */
-#define REACH_AHEAD (-0.036f)   /* m the feet are ahead of the weight then */
+#define REACH_AHEAD (0.0f)      /* m the ankles are ahead of the weight then: behind it, he tips over them */
 
 /* an arm points along @way, its elbow bent by @elbow rad, the forearm going to @toward
  * (nullable: as the shoulder turns least) */
