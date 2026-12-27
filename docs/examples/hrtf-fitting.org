@@ -1,0 +1,67 @@
+#+title: Which head hears like you
+#+description: examples/hrtf-fitting.c: a listening test for headphones that finds the measured head for your ears
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-26T21:25:00-05:00
+#+updated: 2026-12-26T21:25:00-05:00
+#+version: 0.41
+
+* Which head hears like you
+:PROPERTIES:
+:CUSTOM_ID: hrtf-fitting
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Which head hears like you
+#+end_quote
+
+=examples/hrtf-fitting.c= plays noise from around you, by one [[file:../modules/audio/hrtf-profiles.org][measured head]] after the other. You click where it came from. The head with which you are wrong least is yours for [[file:../modules/audio/binaural.org][binaural sound]].
+
+[[file:images/hrtf-fitting.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: hrtf-fitting-build
+:END:
+#+begin_src sh
+make examples
+export LRG_HRTF_PATH=$PWD/data/hrtf
+examples/build/release/examples/hrtf-fitting
+examples/build/release/examples/hrtf-fitting ku100 my-ears.rhrtf
+examples/build/release/examples/hrtf-fitting --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =HEAD...= | names or =.rhrtf= files, two or more; all there are without any |
+| =--show= | shows after each answer where the sound was, in green: to practise |
+| =--seed N= | the order of the sounds |
+| =--answers N= | begins with N answers given; for pictures |
+| =--screenshot FILE=, =--frames N= | a PNG after N frames |
+| =--self-test= | goes through the test by clicks and checks what comes out (in =tests/test-examples-smoke.sh=) |
+
+Keys: Space hears it again, Enter takes what was clicked, X says that you cannot tell, Q stops and shows the result.
+
+** How to take it
+:PROPERTIES:
+:CUSTOM_ID: hrtf-fitting-how
+:END:
+- Headphones, not speakers, and nothing in between that widens the sound.
+- Hold your head still and shut your eyes. Click what you heard first, and do not think about it for long.
+- X is an answer: a sound inside of your head is a bad head.
+- Six heads take up to 90 answers, some seven minutes. You may stop earlier; it says how sure it is.
+
+[[file:images/hrtf-fitting-result.png]]
+
+At its end the program prints the lines for the [[file:../modules/settings/index.org::#lrgaudiosettings][audio settings]]:
+
+#+begin_src yaml
+audio:
+  listening: headphones
+  head: ku100
+#+end_src
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: hrtf-fitting-built
+:END:
+[[file:../modules/audio/hrtf-profiles.org::#hrtf-fitting][=LrgHrtfFitting=]] does the test: which head plays from where, the noise, and what an answer costs. The program draws two dials, plays the =LrgWaveData= of each trial as a =GrlSound=, and turns the clicks into a direction (=to_direction()=).

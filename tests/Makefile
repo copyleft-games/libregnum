@@ -574,6 +574,7 @@ TEST_SOURCES := \
 	test-binaural-mixer.c \
 	test-mixer-thread.c \
 	test-listening.c \
+	test-hrtf-fitting.c \
 	test-binaural-off.c \
 	test-binaural-place.c \
 	test-landscape.c \

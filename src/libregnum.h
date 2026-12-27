@@ -410,6 +410,7 @@
 #include "audio/lrg-wave-data.h"
 #include "audio/lrg-hrtf.h"
 #include "audio/lrg-binaural.h"
+#include "audio/lrg-hrtf-fitting.h"
 #include "audio/lrg-audio-mixer.h"
 #include "audio/lrg-mixer-asset.h"
 #include "audio/lrg-procedural-audio.h"

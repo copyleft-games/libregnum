@@ -367,6 +367,7 @@ PUBLIC_HEADERS := \
 	src/audio/lrg-wave-data.h \
 	src/audio/lrg-hrtf.h \
 	src/audio/lrg-binaural.h \
+	src/audio/lrg-hrtf-fitting.h \
 	src/audio/lrg-audio-mixer.h \
 	src/audio/lrg-mixer-asset.h \
 	src/audio/lrg-procedural-audio.h \
@@ -1551,6 +1552,7 @@ SOURCES := \
 	src/audio/lrg-wave-data.c \
 	src/audio/lrg-hrtf.c \
 	src/audio/lrg-binaural.c \
+	src/audio/lrg-hrtf-fitting.c \
 	src/audio/lrg-mixer-thread.c \
 	src/audio/lrg-sofa-vendor.c \
 	src/audio/lrg-audio-mixer.c \

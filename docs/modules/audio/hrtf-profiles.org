@@ -89,6 +89,49 @@ lrghrtf picture my-ears my-ears.png
 
 After that =head: my-ears= works in every game of the engine on that machine. =lrg_hrtf_new_from_file()= reads the SOFA file itself too, but takes seconds for it where a =.rhrtf= takes milliseconds. Mind the license of the data before you ship it.
 
+** Which head is most like yours
+:PROPERTIES:
+:CUSTOM_ID: hrtf-fitting
+:END:
+=LrgHrtfFitting= finds it with a short listening test: noise is played by one head after the other, the player says each time where it came from, and the head with which they are wrong least wins. [[file:../../examples/hrtf-fitting.org][The example]] is such a test with a window.
+
+#+begin_src c
+static void
+find_head (void)
+{
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgHrtfFitting) fitting = lrg_hrtf_fitting_new (NULL, 1, &error);
+
+	if (fitting == NULL)
+		return;
+	while (lrg_hrtf_fitting_get_trial (fitting, NULL) != NULL)
+	{
+		g_autoptr(LrgWaveData) sound = lrg_hrtf_fitting_render (fitting, 48000);
+		const gfloat           heard[3] = { 0.0f, 1.0f, -1.0f };      /* what the player points to */
+
+		/* play the sound, wait for the player, then: */
+		(void) lrg_hrtf_fitting_answer (fitting, heard);
+	}
+	lrg_audio_manager_set_listening (lrg_audio_manager_get_default (), LRG_AUDIO_LISTENING_HEADPHONES,
+	                                 lrg_hrtf_fitting_get_best (fitting, NULL));
+}
+#+end_src
+
+| Call | |
+|------+-|
+| =lrg_hrtf_fitting_new()= | the heads, or NULL for all, and a seed |
+| =lrg_hrtf_fitting_get_trial()= | which head plays, and from where: to show after the answer |
+| =lrg_hrtf_fitting_render()= | the sound, one second; the same again until there is an answer |
+| =lrg_hrtf_fitting_answer()= | where it was heard; NULL for "I cannot say" |
+| =lrg_hrtf_fitting_get_n_answers()=, =lrg_hrtf_fitting_get_n_left()= | how far it is; the second is the most there can be |
+| =lrg_hrtf_fitting_get_best()= | the best so far and how sure that is: a player may stop at any time |
+| =lrg_hrtf_fitting_get_score()= | degrees off, front for back, up for down, with one head |
+
+- In a round every head that is left plays from the same six directions. Then the worse half is out, and who is worse than the best by two standard errors. The last two play three rounds at most. Six heads take 90 answers at most, some seven minutes.
+- An answer costs 0.4 when front and back were changed, 0.3 when above and below were, and up to 0.3 for the angle. These weights are guesses.
+- =tests/test-hrtf-fitting.c= gives it reckoned listeners, who have the ears of one head and hear 3 dB and 30 us uncertainly: 299 of 300 are given their own head. People do worse, since none of the heads is theirs, and nobody has been tested yet.
+- How sure it is comes from a normal distribution, which is generous for so few answers.
+
 ** lrghrtf
 :PROPERTIES:
 :CUSTOM_ID: hrtf-tool

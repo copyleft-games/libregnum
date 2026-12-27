@@ -166,7 +166,7 @@ Measured by =tests/test-binaural.c=, =tests/test-binaural-place.c= and =tests/te
 :PROPERTIES:
 :CUSTOM_ID: binaural-limits
 :END:
-- *Nobody has your ears.* With another's head many hear front as back or everything too high. Try the others that come with the engine, or have your own ([[file:hrtf-profiles.org::#hrtf-own][how]]). Turning the head helps most: with a tracked head front and back are told apart by it.
+- *Nobody has your ears.* With another's head many hear front as back or everything too high. A [[file:hrtf-profiles.org::#hrtf-fitting][short listening test]] finds the best of those that come with the engine, or have your own ([[file:hrtf-profiles.org::#hrtf-own][how]]). Turning the head helps most: with a tracked head front and back are told apart by it.
 - The shared field is blurred: above 2 kHz it has the right level at each ear but not the right time, so an echo is less sharp in place than a sound with a filter.
 - The heads were measured from 1.2 m. A sound closer than half a metre is louder at the near ear in life than here.
 - Headphones have a colour of their own, which is not taken out.

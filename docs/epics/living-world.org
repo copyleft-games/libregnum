@@ -57,7 +57,7 @@ Each is released for itself, as a minor version, in this order.
 | Track | State | Missing |
 |-------+-------+---------|
 | 0 Preparation | in work | |
-| 1 Ears | in work | the listening test, the editor, the guide, measured cost |
+| 1 Ears | in work | the editor, the guide, measured cost |
 | 2 Power | planned | |
 | 3 Life | planned | |
 | 4 Net | planned | |

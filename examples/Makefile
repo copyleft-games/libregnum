@@ -170,6 +170,7 @@ EXAMPLES += air-prototype
 EXAMPLES += air-sound
 EXAMPLES += air-range
 EXAMPLES += binaural-demo
+EXAMPLES += hrtf-fitting
 EXAMPLES += one-bullet
 EXAMPLES += ricochet
 EXAMPLES += hammers
@@ -322,6 +323,10 @@ $(EXAMPLES_BUILDDIR)/air-range$(EXE_EXT): air-range.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/binaural-demo$(EXE_EXT): binaural-demo.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/hrtf-fitting$(EXE_EXT): hrtf-fitting.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
