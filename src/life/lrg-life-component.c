@@ -1468,6 +1468,7 @@ read_all (LrgLifeComponent  *self,
 	g_autoptr(GVariant) before = NULL;
 	g_autoptr(GVariant) sky = NULL;
 	g_autoptr(GArray)  fires = NULL;
+	g_autoptr(GByteArray) lamps = NULL;
 	gdouble            waited = 0.0;
 
 	if (world != NULL && lrg_life_component_find (world) == self)
@@ -1494,16 +1495,16 @@ read_all (LrgLifeComponent  *self,
 			return FALSE;
 		}
 	}
-	fires = _lrg_life_watch_read (buffer, &waited);
+	fires = _lrg_life_watch_read (buffer, &waited, &lamps);
 	if (fires == NULL)
-		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "the state of the fires is damaged");
+		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "the state of the fires and lamps is damaged");
 	if (fires == NULL || !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->life), buffer, error))
 	{
 		if (before != NULL)
 			(void) lrg_weather_field_restore_state (self->weather, before, NULL);
 		return FALSE;
 	}
-	_lrg_life_watch_take (self->watch, fires, waited);
+	_lrg_life_watch_take (self->watch, fires, lamps, waited);
 	if (lrg_state_buffer_read_boolean (buffer) != (self->land != NULL))
 	{
 		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "it is of a level with other regions");

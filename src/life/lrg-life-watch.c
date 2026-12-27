@@ -4,7 +4,8 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Fires, blasts, shots, shocks, wounds and bad air of a level, told to its creatures.
+ * Fires, blasts, shots, shocks, wounds, bad air and lamps that go out of a level, told
+ * to its creatures.
  * What happens is told at once, and is then part of the state of the life; what lasts is
  * looked at four times a second.
  */
@@ -26,6 +27,7 @@
 #include "../electric/lrg-shock-component.h"
 #include "../substance/lrg-bleeding.h"
 #include "../substance/lrg-wound-component.h"
+#include "../world3d/components/lrg-light-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-creature-component.h"
 #include "lrg-life-watch-private.h"
@@ -35,6 +37,8 @@
 #define MOST_FIRES 64u
 #define DEADLY    0.45      /* share of the blood whose loss kills (ATLS: class IV is above 0.4) */
 #define CRAMPS    0.02      /* a guess: health lost with each jolt of a cramp, twice a second */
+#define DUSK      40.0      /* W/m2 of sun above which nobody misses a lamp */
+#define MOST_LAMPS 65536u
 #define SMOTHERS  1e-4      /* of a Purser dose each second from which on air is fled */
 
 typedef struct
@@ -57,6 +61,7 @@ struct _LrgLifeWatch
 	gulong               world_handler;
 	GPtrArray           *heard;        /* GWeakRef: guns, charges, wounds and shocks */
 	GArray              *fires;        /* Fire */
+	GByteArray          *lamps;        /* of each lamp of the level, in its order: 1 when it was on */
 	gdouble              waited;
 };
 
@@ -372,6 +377,47 @@ look_at_fires (LrgLifeWatch *self,
 		g_array_append_vals (self->fires, now->data, now->len);
 }
 
+static gboolean
+is_lit (LrgLightComponent *lamp)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (lamp));
+
+	return entity != NULL && lrg_component_get_enabled (LRG_COMPONENT (lamp)) && lrg_entity3d_is_active_in_hierarchy (entity)
+	       && lrg_light_component_get_kind (lamp) != LRG_LIGHT3D_DIRECTIONAL
+	       && lrg_light_component_get_intensity (lamp) > 0.01f;
+}
+
+/* A lamp that goes out in the dark is seen by who looks there: "lamp-out".  When lamps
+ * were added or taken away it only learns which are on. */
+static void
+look_at_lamps (LrgLifeWatch *self,
+               LrgWorld3D   *world)
+{
+	g_autoptr(GPtrArray) lamps = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIGHT_COMPONENT);
+	const guint          n = MIN (lamps->len, MOST_LAMPS);
+	const gboolean       known = self->lamps->len == n;
+	guint                i;
+
+	g_byte_array_set_size (self->lamps, n);
+	for (i = 0; i < n; i++)
+	{
+		LrgLightComponent *lamp = g_ptr_array_index (lamps, i);
+		const guint8       now = is_lit (lamp) ? 1 : 0;
+		const gboolean     out = known && self->lamps->data[i] == 1 && now == 0;
+		LrgConditions      there;
+		gdouble            at[3];
+
+		self->lamps->data[i] = now;
+		if (!out || lrg_component_get_entity (LRG_COMPONENT (lamp)) == NULL)
+			continue;
+		get_place (lamp, at);
+		lrg_outdoors_sample (lrg_life_get_outdoors (self->life), at, 0.0, &there);
+		/* as large as what it shone on */
+		if (there.sun < DUSK)
+			lrg_life_show (self->life, "lamp-out", at, CLAMP (2.0 * (gdouble) lrg_light_component_get_range (lamp), 0.1, 100.0));
+	}
+}
+
 /* As much blood as it has lost, so ill it is. */
 static void
 look_at_wounds (LrgLifeWatch *self,
@@ -475,6 +521,7 @@ _lrg_life_watch_step (LrgLifeWatch *self,
 	waited = self->waited;
 	self->waited = 0.0;
 	look_at_fires (self, world);
+	look_at_lamps (self, world);
 	look_at_wounds (self, creatures);
 	if (!deterministic)
 		look_at_air (self, world, creatures, waited);
@@ -501,12 +548,17 @@ _lrg_life_watch_save (LrgLifeWatch   *self,
 			lrg_state_buffer_write_int32 (buffer, fire->cell[k]);
 		lrg_state_buffer_write_uint32 (buffer, fire->id);
 	}
+	lrg_state_buffer_write_uint32 (buffer, self->lamps->len);
+	for (i = 0; i < self->lamps->len; i++)
+		lrg_state_buffer_write_boolean (buffer, self->lamps->data[i] != 0);
 }
 
 GArray *
 _lrg_life_watch_read (LrgStateBuffer *buffer,
-                      gdouble        *waited)
+                      gdouble        *waited,
+                      GByteArray    **lamps)
 {
+	g_autoptr(GByteArray) lit = g_byte_array_new ();
 	g_autoptr(GArray) fires = g_array_new (FALSE, FALSE, sizeof (Fire));
 	guint32           n;
 	guint             i;
@@ -526,14 +578,30 @@ _lrg_life_watch_read (LrgStateBuffer *buffer,
 		fire.id = lrg_state_buffer_read_uint32 (buffer);
 		g_array_append_val (fires, fire);
 	}
-	return lrg_state_buffer_check (buffer, NULL) ? g_steal_pointer (&fires) : NULL;
+	n = lrg_state_buffer_read_uint32 (buffer);
+	if (n > MOST_LAMPS)
+		return NULL;
+	for (i = 0; i < n && lrg_state_buffer_check (buffer, NULL); i++)
+	{
+		const guint8 on = lrg_state_buffer_read_boolean (buffer) ? 1 : 0;
+
+		g_byte_array_append (lit, &on, 1);
+	}
+	if (!lrg_state_buffer_check (buffer, NULL))
+		return NULL;
+	*lamps = g_steal_pointer (&lit);
+	return g_steal_pointer (&fires);
 }
 
 void
 _lrg_life_watch_take (LrgLifeWatch *self,
                       GArray       *fires,
+                      GByteArray   *lamps,
                       gdouble       waited)
 {
+	g_byte_array_set_size (self->lamps, 0);
+	if (lamps->len > 0)
+		g_byte_array_append (self->lamps, lamps->data, lamps->len);
 	g_array_set_size (self->fires, 0);
 	if (fires->len > 0)
 		g_array_append_vals (self->fires, fires->data, fires->len);
@@ -552,6 +620,7 @@ _lrg_life_watch_new (LrgLife *life)
 	self->life = life;
 	self->heard = g_ptr_array_new_with_free_func (weak_free);
 	self->fires = g_array_new (FALSE, FALSE, sizeof (Fire));
+	self->lamps = g_byte_array_new ();
 	return self;
 }
 
@@ -575,6 +644,7 @@ _lrg_life_watch_let_go (LrgLifeWatch *self)
 	for (i = 0; i < self->fires->len; i++)
 		(void) lrg_life_remove_thing (self->life, g_array_index (self->fires, Fire, i).id);
 	g_array_set_size (self->fires, 0);
+	g_byte_array_set_size (self->lamps, 0);
 }
 
 void
@@ -583,5 +653,6 @@ _lrg_life_watch_free (LrgLifeWatch *self)
 	_lrg_life_watch_let_go (self);
 	g_ptr_array_unref (self->heard);
 	g_array_unref (self->fires);
+	g_byte_array_unref (self->lamps);
 	g_free (self);
 }

@@ -53,6 +53,7 @@ In a level with =life3d= nothing has to be connected. Each creature knows a kind
 | =crash= | a blow that broke something | a noise by its energy |
 | =shot= | an =air-gun3d= fires, or a =wound3d= on the creature is hit | a noise of 160 dB; a hit hurts, and it runs from where the bullet came |
 | =shock= | a =shock3d= on the creature feels current | it keeps away from there; cramps cost health, and a heart that stops kills |
+| =lamp-out= | a lamp goes out in the dark | who looks there sees it, however it went out: a switch, a fuse, a stone. A guard's [[file:trees.org][tree]] or a game finds it among the percepts. A lamp that is taken out of the level is not missed |
 | =gas= | the air where its nose is poisons it, or lacks oxygen | it loses health by [[file:../air/gas.org][Purser's dose]] and runs from where it is worst |
 
 - A =wound3d= on a creature that bleeds takes its health with the blood: none is left at a loss of 45 %.
@@ -63,7 +64,7 @@ In a level with =life3d= nothing has to be connected. Each creature knows a kind
 :PROPERTIES:
 :CUSTOM_ID: senses-limits
 :END:
-- Fires, wounds and air are looked at four times a second. No more than 64 fires are told apart.
+- Fires, lamps, wounds and air are looked at four times a second. No more than 64 fires are told apart.
 - That a jolt costs 2 % of health is a guess, and so is the sound of a crash: a ten-thousandth of what a blast of the same energy has.
 - One ray decides what is hidden: a creature is seen whole or not at all. Bodies of other creatures hide nothing.
 - Guesses: the 0.4 for who stands still, the 25 dB of a wall, the din of wind and rain, scent in the air that is down to a third after 30 min and a trail after 6 h, and the 2 mm of rain that do the same.

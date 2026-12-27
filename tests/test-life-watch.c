@@ -362,6 +362,64 @@ test_gas (void)
 	}
 }
 
+/* A lamp that goes out at night is noticed by who looks there; by day, behind a wall or
+ * when nothing was on, nobody does.  A state goes on where it was. */
+static void
+test_lamp_out (void)
+{
+#define LAMP "  - name: Lamp\n    transform: {location: [30, 4, 0]}\n    visual: {kind: light, params: {light_type: point, intensity: 2, range: 10}}\n"
+#define SCREEN "  - name: Screen\n    transform: {location: [15, 5, 0]}\n    components:\n      - {type: rigid-body3d, props: {body-kind: static}}\n" \
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 0.2, half-extent-y: 5, half-extent-z: 40}}\n"
+	static const struct
+	{
+		const gchar *what;
+		const gchar *more;
+		gdouble      hour;
+		gboolean     on;
+		gboolean     noticed;
+	} cases[] = {
+		{ "at night", LAMP, 1.0, TRUE, TRUE },
+		{ "by day", LAMP, 12.0, TRUE, FALSE },
+		{ "behind a wall", LAMP SCREEN, 1.0, TRUE, FALSE },
+		{ "it was off", LAMP, 1.0, FALSE, FALSE }
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autofree gchar     *text = g_strconcat (LEVEL ("", "0, 0, 0", ""), cases[i].more, NULL);
+		g_autoptr(LrgWorld3D) world = load_level (text);
+		LrgComponent         *lamp = part (world, "Lamp", LRG_TYPE_LIGHT_COMPONENT);
+
+		(void) lrg_world_clock_set_date (lrg_life_component_get_clock (lrg_life_component_find (world)), 2026, 1, 10, cases[i].hour);
+		lrg_component_set_enabled (lamp, cases[i].on);
+		go_on (world, 0.1);
+		g_object_set (part (world, "Doe", LRG_TYPE_CREATURE_COMPONENT), "guided", TRUE, NULL);
+		g_assert_true (lrg_species_set_number (lrg_life_get_species (life_of (world), "deer"), "field", 360.0, NULL));
+		go_on (world, 1.0);
+		g_assert_false (knows_of (world, "lamp-out"));
+		if (i == 0)
+		{
+			/* loaded after it went out, it goes out again */
+			g_autoptr(LrgStateBuffer) then = lrg_state_buffer_new ();
+			g_autoptr(GError)         error = NULL;
+
+			lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (lrg_life_component_find (world)), then);
+			lrg_component_set_enabled (lamp, FALSE);
+			go_on (world, 1.0);
+			g_assert_true (knows_of (world, "lamp-out"));
+			lrg_state_buffer_rewind (then);
+			g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (lrg_life_component_find (world)), then, &error));
+			g_assert_no_error (error);
+			g_assert_false (knows_of (world, "lamp-out"));
+		}
+		lrg_component_set_enabled (lamp, FALSE);
+		go_on (world, 1.0);
+		g_test_message ("%s", cases[i].what);
+		g_assert_true (knows_of (world, "lamp-out") == cases[i].noticed);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -375,5 +433,6 @@ main (int   argc,
 	g_test_add_func ("/life-watch/wire", test_wire);
 	g_test_add_func ("/life-watch/wound", test_wound);
 	g_test_add_func ("/life-watch/gas", test_gas);
+	g_test_add_func ("/life-watch/lamp-out", test_lamp_out);
 	return g_test_run ();
 }

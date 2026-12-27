@@ -33,13 +33,15 @@ void _lrg_life_watch_let_go (LrgLifeWatch *self);
 G_GNUC_INTERNAL
 void _lrg_life_watch_save (LrgLifeWatch   *self,
                            LrgStateBuffer *buffer);
-/* Reads it without taking it; NULL for a damaged one. */
+/* Reads it without taking it; NULL for a damaged one, and @lamps is as it was. */
 G_GNUC_INTERNAL
 GArray * _lrg_life_watch_read (LrgStateBuffer *buffer,
-                               gdouble        *waited);
+                               gdouble        *waited,
+                               GByteArray    **lamps);
 G_GNUC_INTERNAL
 void _lrg_life_watch_take (LrgLifeWatch *self,
                            GArray       *fires,
+                           GByteArray   *lamps,
                            gdouble       waited);
 
 G_END_DECLS
