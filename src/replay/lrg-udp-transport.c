@@ -521,12 +521,13 @@ handle (LrgUdpTransport    *self,
         if (result == LRG_LINK_REFUSED)
             return NULL;
         *taken = TRUE;
+        /* a recording may come with any address: not too many of them */
+        if (self->hooks.heard != NULL && !self->hooks.heard (number, from, self->hooks_data))
+            return NULL;
         if (from != NULL && self->hooks.heard != NULL)
             add_place (peer, from);
         if (result == LRG_LINK_ANSWER)
             send_hello (self, number, peer, from);
-        if (self->hooks.heard != NULL)
-            self->hooks.heard (number, from, self->hooks_data);
         return NULL;
     }
     if (magic != LRG_LINK_DATA_MAGIC && magic != LRG_LINK_PROBE_MAGIC)

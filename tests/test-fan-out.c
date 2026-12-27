@@ -760,6 +760,210 @@ test_nonsense (void)
 	}
 }
 
+static LrgRelayTicket *
+make_brief_ticket (World        *world,
+                   guint         number,
+                   LrgRelayRole  role,
+                   gint64        seconds)
+{
+	g_autoptr(GError) error = NULL;
+	LrgRelayTicket   *ticket = lrg_relay_ticket_new (world->secret, "match", number, role, UNIX_TIME + seconds, 0, &error);
+
+	g_assert_no_error (error);
+	return ticket;
+}
+
+/* A match longer than the tickets for it */
+static void
+test_new_tickets (void)
+{
+	World                     world;
+	Viewer                   *viewers[2];
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgRelayTicket) ticket = NULL;
+	guint                     i;
+
+	world_init (&world, 1.0, 0.0);
+	ticket = make_brief_ticket (&world, 0, LRG_RELAY_ROLE_BROADCAST, 5);
+	g_assert_true (lrg_match_broadcast_set_ticket (world.broadcast, ticket, &error));
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgRelayTicket) brief = make_brief_ticket (&world, i, LRG_RELAY_ROLE_VIEWER, 5);
+
+		viewers[i] = add_viewer (&world);
+		g_assert_true (lrg_match_viewer_set_ticket (viewers[i]->viewer, brief, &error));
+		/* what is for something else is refused, and changes nothing */
+		g_assert_false (lrg_match_viewer_set_ticket (viewers[i]->viewer, ticket, &error));
+		g_assert_error (error, LRG_RELAY_ERROR, LRG_RELAY_ERROR_TICKET);
+		g_clear_error (&error);
+		g_assert_false (lrg_match_broadcast_set_ticket (world.broadcast, brief, &error));
+		g_assert_error (error, LRG_RELAY_ERROR, LRG_RELAY_ERROR_TICKET);
+		g_clear_error (&error);
+	}
+	run (&world, 3.0);
+	/* in time: nobody notices */
+	{
+		g_autoptr(LrgRelayTicket) longer = make_brief_ticket (&world, 0, LRG_RELAY_ROLE_VIEWER, 3600);
+
+		g_assert_true (lrg_match_viewer_set_ticket (viewers[0]->viewer, longer, &error));
+	}
+	run (&world, 5.0);
+	/* too late: the relay had put them out */
+	g_assert_false (lrg_match_broadcast_check (world.broadcast, &error));
+	g_assert_error (error, LRG_RELAY_ERROR, LRG_RELAY_ERROR_EXPIRED);
+	g_clear_error (&error);
+	g_assert_cmpint (lrg_match_viewer_get_state (viewers[1]->viewer), ==, LRG_MATCH_VIEWER_FAILED);
+	{
+		g_autoptr(LrgRelayTicket) longer = make_brief_ticket (&world, 0, LRG_RELAY_ROLE_BROADCAST, 3600);
+		g_autoptr(LrgRelayTicket) viewers_longer = make_brief_ticket (&world, 1, LRG_RELAY_ROLE_VIEWER, 3600);
+
+		g_assert_true (lrg_match_broadcast_set_ticket (world.broadcast, longer, &error));
+		g_assert_true (lrg_match_viewer_set_ticket (viewers[1]->viewer, viewers_longer, &error));
+	}
+	run (&world, 4.0);
+	g_assert_true (lrg_match_broadcast_check (world.broadcast, &error));
+	finish (&world, 3.0);
+	for (i = 0; i < 2; i++)
+	{
+		g_assert_no_error (viewers[i]->error);
+		g_assert_cmpint (lrg_match_viewer_get_state (viewers[i]->viewer), ==, LRG_MATCH_VIEWER_ENDED);
+		g_assert_cmpint (viewers[i]->last, ==, world.end);
+		g_assert_cmpuint (viewers[i]->desyncs, ==, 0);
+	}
+	world_clear (&world);
+}
+
+/* Without a relay a match goes on, takes no more and more memory, and its
+ * end does not wait for ever */
+static void
+test_relay_gone (void)
+{
+	guint round;
+
+	for (round = 0; round < 3; round++)
+	{
+		World             world;
+		g_autoptr(GError) error = NULL;
+		guint             most = 0;
+		guint             i;
+
+		world_init (&world, 1.0, round == 1 ? 2.0 : 0.0);
+		run (&world, 5.0);
+		if (round == 2)
+		{
+			/* it is there, and puts the broadcast out */
+			g_autoptr(LrgRelayTicket) brief = make_brief_ticket (&world, 0, LRG_RELAY_ROLE_BROADCAST, 8);
+
+			g_assert_true (lrg_match_broadcast_set_ticket (world.broadcast, brief, &error));
+		}
+		else
+			g_clear_object (&world.relay);
+		for (i = 0; i < 180; i++)
+		{
+			run (&world, 1.0);
+			most = MAX (most, _lrg_match_broadcast_count_records (world.broadcast));
+		}
+		g_test_message ("%u records at most", most);
+		g_assert_cmpuint (most, <, 1100);
+		g_assert_false (lrg_match_broadcast_is_done (world.broadcast));
+		lrg_match_broadcast_finish (world.broadcast);
+		world.stopped = TRUE;
+		world.end = 0;
+		run (&world, 1.0);
+		g_assert_cmpint (lrg_match_broadcast_is_done (world.broadcast), ==, round == 2);
+		run (&world, 40.0);
+		g_assert_true (lrg_match_broadcast_is_done (world.broadcast));
+		g_assert_false (lrg_match_broadcast_check (world.broadcast, &error));
+		g_assert_error (error, LRG_RELAY_ERROR, (round == 2 ? LRG_RELAY_ERROR_EXPIRED : LRG_RELAY_ERROR_UNREACHABLE));
+		world_clear (&world);
+	}
+}
+
+static void
+on_start_at (guint32  stream,
+             guint32  sequence,
+             gpointer user_data)
+{
+	*(guint32 *) user_data = sequence;
+}
+
+/* What a host can do to the relay with the numbers and flags of its records */
+static void
+test_odd_streams (void)
+{
+	static const LrgRelayEvents events = { NULL, NULL, on_start_at, NULL, NULL };
+	static const guint8         flags[] = {
+		LRG_RELAY_RECORD_KEY_FIRST, LRG_RELAY_RECORD_KEY_LAST, LRG_RELAY_RECORD_KEY_FIRST,
+		LRG_RELAY_RECORD_KEY_LAST, LRG_RELAY_RECORD_KEY_FIRST, LRG_RELAY_RECORD_KEY_LAST
+	};
+	static const guint            order[] = { 0, 1, 2, 4, 5, 3 };
+	World                         world;
+	g_autoptr(GError)             error = NULL;
+	g_autoptr(GInetSocketAddress) relay = _lrg_relay_parse_address (RELAY_HOST, RELAY_PORT, &error);
+	LrgDatagramSocket            *sockets[2];
+	LrgRelayClient               *clients[2];
+	guint32                       starts[2] = { G_MAXUINT32, G_MAXUINT32 };
+	guint32                       next = 0;
+	guint32                       stream = 1;
+	guint                         i;
+	guint                         k;
+
+	world_init (&world, 1.0, 0.0);
+	g_clear_object (&world.broadcast);
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgRelayTicket) ticket = make_ticket (&world, 9, i == 0 ? LRG_RELAY_ROLE_BROADCAST : LRG_RELAY_ROLE_VIEWER, 0);
+
+		sockets[i] = lrg_virtual_internet_open (world.net, 0, i == 0 ? "192.0.2.77" : "192.0.2.78", 0, &error);
+		clients[i] = _lrg_relay_client_new (sockets[i], relay, ticket, &events, &starts[i]);
+	}
+	for (i = 0; i < 60; i++)
+	{
+		_lrg_relay_client_step (clients[0], clock_of (world.net) / 1000);
+		_lrg_relay_client_pump (clients[0]);
+		run (&world, 1.0 / 60.0);
+	}
+	g_assert_cmpint (clients[0]->state, ==, LRG_RELAY_STATE_IN);
+
+	/* 1. A key that is whole only after the one that follows it: a viewer
+	 * begins with the newest, and stays */
+	for (i = 0; i < G_N_ELEMENTS (order); i++)
+	{
+		_lrg_relay_client_send_record (clients[0], stream, order[i], flags[order[i]], "record", 6);
+		run (&world, 0.1);
+	}
+	for (i = 0; i < 120; i++)
+	{
+		for (k = 0; k < 2; k++)
+		{
+			_lrg_relay_client_step (clients[k], clock_of (world.net) / 1000);
+			_lrg_relay_client_pump (clients[k]);
+		}
+		run (&world, 1.0 / 60.0);
+	}
+	g_assert_cmpuint (starts[1], ==, 4);
+	g_assert_cmpint (clients[1]->state, ==, LRG_RELAY_STATE_IN);
+
+	/* 2. Ends of keys that never began, without end and nearly empty: each is
+	 * looked at once. Looked at anew each time, this takes minutes. */
+	stream++;
+	for (i = 0; i < 3000; i++)
+	{
+		for (k = 0; k < 50; k++)
+			_lrg_relay_client_send_record (clients[0], stream, next++, LRG_RELAY_RECORD_KEY_LAST, "x", 1);
+		_lrg_relay_client_step (clients[0], clock_of (world.net) / 1000);
+		_lrg_relay_client_pump (clients[0]);
+		lrg_virtual_internet_advance (world.net, 0.01);
+		lrg_relay_server_step (world.relay, (gint64) (lrg_virtual_internet_get_time (world.net) * 1000.0), UNIX_TIME);
+	}
+	for (i = 0; i < 2; i++)
+	{
+		_lrg_relay_client_free (clients[i]);
+		g_object_unref (sockets[i]);
+	}
+	world_clear (&world);
+}
+
 /* Over real sockets, with real time */
 static void
 test_sockets (void)
@@ -826,6 +1030,9 @@ main (int   argc,
 	g_test_add_func ("/fan-out/cannot-write", test_cannot_write);
 	g_test_add_func ("/fan-out/delay", test_delay);
 	g_test_add_func ("/fan-out/relay-restarts", test_relay_restarts);
+	g_test_add_func ("/fan-out/relay-gone", test_relay_gone);
+	g_test_add_func ("/fan-out/new-tickets", test_new_tickets);
+	g_test_add_func ("/fan-out/odd-streams", test_odd_streams);
 	g_test_add_func ("/fan-out/other-host", test_other_host);
 	g_test_add_func ("/fan-out/keys", test_keys);
 	g_test_add_func ("/fan-out/other-game", test_other_game);

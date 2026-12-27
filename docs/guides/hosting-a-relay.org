@@ -103,7 +103,7 @@ report-interval: 300
 | =max-viewers= | 200 | of a match |
 | =bytes-per-second= | 262144 | that a player may send through it. A ticket may say less, never more |
 | =viewer-bytes-per-second= | 1048576 | that a viewer is sent |
-| =stream-cache= | 16777216 | bytes of memory for a match that is watched |
+| =stream-cache= | 16777216 | bytes of memory for a match that is watched, 2 MiB or more |
 | =max-ticket-time= | 86400 | seconds a ticket may last |
 | =report-interval= | 300 | seconds between two lines of numbers, 0 for none |
 

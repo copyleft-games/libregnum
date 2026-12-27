@@ -75,7 +75,7 @@ Without a key =add_peer()= fails (=G_IO_ERROR_PERMISSION_DENIED=, since 0.44). =
 | Reading along | Sees who talks to whom, when and how much, not what |
 | Sending recorded datagrams again, from this match or another | Dropped |
 | Sending somebody's datagrams back to them | Dropped: each direction has its own key |
-| Using it to flood somebody else | One answer of the same size per authenticated question, only to addresses the game added |
+| Using it to flood somebody else | One answer of the same size per authenticated question, only to addresses the game added. With a [[file:../net/nat.org][traversal]] a peer may come from a new address: a recorded hello sent again from a false one draws about 220 bytes for its 90, for 16 addresses at once and then one a second |
 | A match key that leaks after the match | Does not open what was recorded: the keys came from an exchange whose secrets are gone (/forward secrecy/) |
 | A flood of datagrams at a player | Not prevented: they are refused cheaply, but the line can still fill up |
 | Somebody who has the match key | Not prevented among those who share it: they can pose as another player, and one who sits between two others during the match can read them |
@@ -95,7 +95,7 @@ data  (28 more)    u32 "LRUD"  u64 counter  ciphertext  tag 16
 probe              u32 "LRUP"  the same: which way is best, between two traversals
 #+end_example
 
-- A hello's tag is an HMAC-SHA256 cut to 16 bytes, with a secret from the key, one per sender and receiver. A new public key is accepted only from a hello that repeats ours: a recording cannot know it. A peer that starts its program again comes with a new one and is taken in the same way; its old ones are never accepted again.
+- A hello's tag is an HMAC-SHA256 cut to 16 bytes, with a secret from the key, one per sender and receiver. A new public key is accepted only from a hello that repeats ours: a recording cannot know it. A peer that starts its program again comes with a new one and is taken in the same way; its old ones are never accepted again. After 64 such restarts our own key is made anew, and the old ones are forgotten with it.
 - The secrets for data come by HKDF-SHA256 (RFC 5869) from the secret of the exchange followed by the key. The salt is both public keys, the sender's first; the info names purpose, sender and receiver. A public key that would give a known secret (a point of low order) is refused.
 - Data is sealed with ChaCha20-Poly1305 (OpenSSL). The counter is the nonce and never repeats under one key. The receiver remembers the last 1024 of them, so each datagram counts once, also when they arrive out of order.
 - A packet may be =LRG_UDP_TRANSPORT_MAX_DATAGRAM - LRG_UDP_TRANSPORT_OVERHEAD= bytes long. Sessions stay below that.

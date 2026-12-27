@@ -29,7 +29,7 @@ typedef struct
                                 gsize               size,
                                 gpointer            user_data);
     /* The peer proved to be at @from (NULL: behind the relay) */
-    void     (*heard)          (guint               peer,
+    gboolean (*heard)          (guint               peer,
                                 GInetSocketAddress *from,
                                 gpointer            user_data);
     /* A sealed probe of the peer */

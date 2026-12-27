@@ -110,7 +110,7 @@ watch_step (LrgMatchViewer *viewer)
 - What is sent are the inputs of all players for frames that are /final/: no rollback can change them. Ten times a second a record with the last few frames goes out.
 - Every =key-interval= seconds a whole state of the simulation goes with it, a /key/, in pieces between the inputs. A viewer who comes later begins at the last key and catches up unseen, at most eight frames a call.
 - The relay keeps the stream from the last whole key on, numbered. A viewer says which numbers it has; the relay sends it again what is missing. The same is done between host and relay. In the tests a fifth of all datagrams is lost on both halves of the way, and viewers with =buffer= 90 see every frame.
-- A viewer whose line is too thin skips to a newer key. After the third time it is put out (=LRG_RELAY_ERROR_TOO_SLOW=). The others notice nothing.
+- A viewer whose line is too thin skips to a newer key. After the third time within a minute it is put out (=LRG_RELAY_ERROR_TOO_SLOW=). The others notice nothing.
 - A viewer compares its own state with each key. If they differ, =::desync= names the frame: some part of the game is not in the state or [[file:../replay/determinism.org][not deterministic]]. It goes on.
 - If the relay starts again, broadcast and viewers come back by themselves.
 
@@ -131,11 +131,14 @@ Somebody who watches could tell a player what the other does. With =delay= nothi
 *** How much it takes
 A record of inputs is small: the host of the test's two players sends 115 datagrams in 14 s, keys included, whether one watches or a hundred, and the relay about 11,000 for the hundred. What costs is the size of a state: =lrg_simulation_save_bytes()= of your game, divided by =key-interval=, has to fit well into =bytes-per-second=, and the relay's =stream-cache= has to hold two states and what lies between.
 
+*** Longer than a ticket
+When the time of a ticket ends, the relay puts out who came with it. =lrg_match_broadcast_set_ticket()= and =lrg_match_viewer_set_ticket()= go on with a new one, before or after. A broadcast needs one with the same number.
+
 ** The end
 :PROPERTIES:
 :CUSTOM_ID: fan-out-end
 :END:
-=lrg_match_broadcast_finish()= takes the session's current frame as the last. The newest frames are not final yet when a match stops: what the others did in them is on its way. So keep polling the session and updating the broadcast until =lrg_match_broadcast_is_done()=; it takes about a round trip. If the others are gone, the stream ends after seven seconds with what is final by then. Viewers go to =ENDED= after the last frame.
+=lrg_match_broadcast_finish()= takes the session's current frame as the last. The newest frames are not final yet when a match stops: what the others did in them is on its way. So keep polling the session and updating the broadcast until =lrg_match_broadcast_is_done()=; it takes about a round trip. If the others are gone, the stream ends after seven seconds with what is final by then. If the /relay/ is gone, =is_done()= is =TRUE= after twenty seconds without a word from it, or at once if it has put the broadcast out; =lrg_match_broadcast_check()= says why. So a loop that waits for it always ends. Viewers go to =ENDED= after the last frame.
 
 If the sending player leaves in the middle, another one with a ticket for =broadcast= can make an =LrgMatchBroadcast= of its own; viewers go on with its first key. One at a time: the relay takes the stream that began last.
 

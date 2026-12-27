@@ -52,6 +52,76 @@ typedef struct
 	gboolean            chatter;  /* everybody sends to everybody each step */
 } World;
 
+/* A socket that keeps the first hello that wants an answer: what somebody on
+ * the way can record */
+#define TYPE_LISTENER (listener_get_type ())
+G_DECLARE_FINAL_TYPE (Listener, listener, TEST, LISTENER, GObject)
+
+struct _Listener
+{
+	GObject            parent_instance;
+	LrgDatagramSocket *inner;
+	GBytes            *hello;
+};
+
+static void
+listener_send (LrgDatagramSocket  *socket,
+               GInetSocketAddress *to,
+               gconstpointer       data,
+               gsize               size)
+{
+	Listener *self = TEST_LISTENER (socket);
+
+	if (self->hello == NULL && size == 90 && ((const guint8 *) data)[5] == 1)
+		self->hello = g_bytes_new (data, size);
+	lrg_datagram_socket_send (self->inner, to, data, size);
+}
+
+static GBytes *
+listener_receive (LrgDatagramSocket   *socket,
+                  GInetSocketAddress **from)
+{
+	return lrg_datagram_socket_receive (TEST_LISTENER (socket)->inner, from);
+}
+
+static GInetSocketAddress *
+listener_get_local_address (LrgDatagramSocket *socket)
+{
+	return lrg_datagram_socket_get_local_address (TEST_LISTENER (socket)->inner);
+}
+
+static void
+listener_iface_init (LrgDatagramSocketInterface *iface)
+{
+	iface->send = listener_send;
+	iface->receive = listener_receive;
+	iface->get_local_address = listener_get_local_address;
+}
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (Listener, listener, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_DATAGRAM_SOCKET, listener_iface_init))
+
+static void
+listener_finalize (GObject *object)
+{
+	Listener *self = TEST_LISTENER (object);
+
+	g_clear_object (&self->inner);
+	g_clear_pointer (&self->hello, g_bytes_unref);
+	G_OBJECT_CLASS (listener_parent_class)->finalize (object);
+}
+
+static void
+listener_class_init (ListenerClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = listener_finalize;
+}
+
+static void
+listener_init (Listener *self)
+{
+}
+
 static gint64
 world_clock (gpointer data)
 {
@@ -142,12 +212,13 @@ make_ticket (World        *world,
 	return ticket;
 }
 
-/* A player at @address in the network of @router */
+/* A player at @address in the network of @router; @listener hears what it sends */
 static Player *
-add_player (World       *world,
-            guint        router,
-            const gchar *address,
-            guint16      port)
+add_player_heard (World       *world,
+                  guint        router,
+                  const gchar *address,
+                  guint16      port,
+                  Listener    *listener)
 {
 	Player                      *player = &world->players[world->n];
 	guint                        number = world->n++;
@@ -157,7 +228,9 @@ add_player (World       *world,
 
 	g_assert_no_error (error);
 	player->router = router;
-	player->transport = lrg_udp_transport_new_with_socket (socket);
+	if (listener != NULL)
+		listener->inner = g_object_ref (socket);
+	player->transport = lrg_udp_transport_new_with_socket (listener != NULL ? LRG_DATAGRAM_SOCKET (listener) : socket);
 	lrg_udp_transport_set_key (player->transport, number, world->key, &error);
 	g_assert_no_error (error);
 	player->nat = lrg_nat_traversal_new (player->transport, RELAY_HOST, RELAY_PORT, ticket, &error);
@@ -165,6 +238,15 @@ add_player (World       *world,
 	lrg_nat_traversal_set_time_func (player->nat, world_clock, world, NULL);
 	g_signal_connect (player->nat, "peer-path", G_CALLBACK (on_path), player);
 	return player;
+}
+
+static Player *
+add_player (World       *world,
+            guint        router,
+            const gchar *address,
+            guint16      port)
+{
+	return add_player_heard (world, router, address, port, NULL);
 }
 
 static void
@@ -564,6 +646,45 @@ test_address_changes (void)
 	world_clear (&world);
 }
 
+/* A recorded hello, sent again in the name of many addresses, does not have
+ * a player flood them; and the match goes on */
+static void
+test_recorded_hello (void)
+{
+	World               world;
+	g_autoptr(Listener) listener = g_object_new (TYPE_LISTENER, NULL);
+	guint64             got = 0;
+	guint32             before;
+	guint               i;
+
+	world_init (&world, 21);
+	world.chatter = TRUE;
+	add_player (&world, 0, "198.51.100.1", 5000);
+	add_player_heard (&world, 0, "198.51.100.2", 5000, listener);
+	g_assert_cmpfloat (run_until (&world, 0, 1, LRG_PEER_PATH_DIRECT, 5.0), >=, 0.0);
+	run (&world, 6.0);
+	g_assert_nonnull (listener->hello);
+	before = world.players[0].got[1];
+	for (i = 0; i < 300; i++)
+	{
+		g_autoptr(GSocketAddress)    to = g_inet_socket_address_new_from_string ("198.51.100.1", 5000);
+		g_autoptr(LrgDatagramSocket) victim = lrg_virtual_internet_open (world.net, 0, "192.0.2.9", (guint16) (1000 + i), NULL);
+		gsize                        size;
+		gconstpointer                data = g_bytes_get_data (listener->hello, &size);
+
+		lrg_datagram_socket_send (victim, G_INET_SOCKET_ADDRESS (to), data, size);
+		run (&world, STEP);
+	}
+	run (&world, 3.0);
+	lrg_virtual_internet_get_traffic (world.net, "192.0.2.9", NULL, NULL, &got, NULL);
+	g_test_message ("%d datagrams for 300", (int) got);
+	g_assert_cmpuint (got, >, 0);
+	g_assert_cmpuint (got, <, 150);
+	g_assert_cmpint (lrg_nat_traversal_get_peer_path (world.players[0].nat, 1), ==, LRG_PEER_PATH_DIRECT);
+	g_assert_cmpuint (world.players[0].got[1] - before, >, 550);
+	world_clear (&world);
+}
+
 /* A direct way that opens later is taken, and one that breaks is left */
 static void
 test_changes_over (void)
@@ -918,6 +1039,7 @@ main (int   argc,
 	g_test_add_func ("/nat-traversal/same-house", test_same_house);
 	g_test_add_func ("/nat-traversal/provider-router", test_provider_router);
 	g_test_add_func ("/nat-traversal/address-changes", test_address_changes);
+	g_test_add_func ("/nat-traversal/recorded-hello", test_recorded_hello);
 	g_test_add_func ("/nat-traversal/changes-over", test_changes_over);
 	g_test_add_func ("/nat-traversal/relay-restarts", test_relay_restarts);
 	g_test_add_func ("/nat-traversal/loss", test_loss);

@@ -667,6 +667,24 @@ lrg_match_viewer_set_time_func (LrgMatchViewer      *self,
 	self->time_destroy = destroy;
 }
 
+gboolean
+lrg_match_viewer_set_ticket (LrgMatchViewer        *self,
+                             const LrgRelayTicket  *ticket,
+                             GError               **error)
+{
+	g_return_val_if_fail (LRG_IS_MATCH_VIEWER (self), FALSE);
+	g_return_val_if_fail (ticket != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	if ((lrg_relay_ticket_get_role (ticket) & LRG_RELAY_ROLE_VIEWER) == 0)
+	{
+		g_set_error_literal (error, LRG_RELAY_ERROR, LRG_RELAY_ERROR_TICKET, "The ticket is not a viewer's");
+		return FALSE;
+	}
+	_lrg_relay_client_set_ticket (self->relay, ticket);
+	return TRUE;
+}
+
 LrgMatchViewerState
 lrg_match_viewer_get_state (LrgMatchViewer *self)
 {

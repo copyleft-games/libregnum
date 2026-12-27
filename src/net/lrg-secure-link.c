@@ -273,6 +273,25 @@ _lrg_secure_link_check_key (GBytes  *key,
 	return FALSE;
 }
 
+static gboolean
+make_own_key (LrgSecureLink *self)
+{
+	EVP_PKEY *own = EVP_PKEY_Q_keygen (NULL, NULL, "X25519");
+	guint8    own_public[LRG_LINK_PUBLIC_SIZE];
+	size_t    size = sizeof own_public;
+
+	if (own == NULL || EVP_PKEY_get_raw_public_key (own, own_public, &size) != 1)
+	{
+		ERR_clear_error ();
+		g_clear_pointer (&own, EVP_PKEY_free);
+		return FALSE;
+	}
+	g_clear_pointer (&self->own, EVP_PKEY_free);
+	self->own = own;
+	memcpy (self->own_public, own_public, sizeof self->own_public);
+	return TRUE;
+}
+
 LrgSecureLink *
 _lrg_secure_link_new (guint     local,
                       guint     remote,
@@ -280,7 +299,6 @@ _lrg_secure_link_new (guint     local,
                       GError  **error)
 {
 	LrgSecureLink *self;
-	size_t         size = LRG_LINK_PUBLIC_SIZE;
 
 	if (!_lrg_secure_link_check_key (key, error))
 		return NULL;
@@ -290,9 +308,7 @@ _lrg_secure_link_new (guint     local,
 	self->key = g_bytes_ref (key);
 	self->retired = g_array_new (FALSE, FALSE, LRG_LINK_PUBLIC_SIZE);
 	self->cipher = EVP_CIPHER_CTX_new ();
-	self->own = EVP_PKEY_Q_keygen (NULL, NULL, "X25519");
-	if (self->cipher == NULL || self->own == NULL ||
-	    EVP_PKEY_get_raw_public_key (self->own, self->own_public, &size) != 1)
+	if (self->cipher == NULL || !make_own_key (self))
 	{
 		ERR_clear_error ();
 		_lrg_secure_link_free (self);
@@ -377,6 +393,26 @@ look_at_stranger (LrgSecureLink *self,
 		self->problem = LRG_LINK_PROBLEM_KEY;
 }
 
+/*
+ * The other end was started anew more often than keys are remembered. With a
+ * new key of our own no hello of before can be taken again, for each names
+ * the key it answers: so the old ones may be forgotten. The link that is
+ * there ends; both ends agree again at once if it was still in use.
+ */
+static gboolean
+start_over (LrgSecureLink *self)
+{
+	if (!make_own_key (self))
+		return FALSE;
+	g_array_set_size (self->retired, 0);
+	self->ready = FALSE;
+	self->has_offered = FALSE;
+	OPENSSL_cleanse (self->peer_public, sizeof self->peer_public);
+	OPENSSL_cleanse (self->send_key, sizeof self->send_key);
+	OPENSSL_cleanse (self->receive_key, sizeof self->receive_key);
+	return TRUE;
+}
+
 /* Takes the public key of the other end into use */
 static gboolean
 accept_peer (LrgSecureLink *self,
@@ -384,8 +420,6 @@ accept_peer (LrgSecureLink *self,
 {
 	guint8 shared[LRG_LINK_SECRET_SIZE];
 
-	if (self->ready && self->retired->len >= LRG_LINK_MAX_RETIRED)
-		return FALSE;
 	if (!_lrg_link_x25519 (self->own, peer_public, shared))
 		return FALSE;
 	if (self->ready)
@@ -437,6 +471,8 @@ _lrg_secure_link_receive_hello (LrgSecureLink *self,
 	/* 2. A key we do not know: taken once it comes with ours */
 	if (!self->ready || memcmp (self->peer_public, peer_public, LRG_LINK_PUBLIC_SIZE) != 0)
 	{
+		if (self->ready && self->retired->len >= LRG_LINK_MAX_RETIRED && !start_over (self))
+			return LRG_LINK_REFUSED;
 		if (memcmp (echo, self->own_public, LRG_LINK_PUBLIC_SIZE) == 0)
 		{
 			if (!accept_peer (self, peer_public))

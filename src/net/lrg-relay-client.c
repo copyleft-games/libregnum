@@ -497,10 +497,18 @@ _lrg_relay_client_receive (LrgRelayClient     *self,
 			                     data + LRG_RELAY_STREAM_HEADER, size - LRG_RELAY_STREAM_HEADER, self->user_data);
 		return TRUE;
 	}
-	if (magic != LRG_RELAY_CONTROL_MAGIC || data[4] != LRG_RELAY_VERSION)
+	if (magic != LRG_RELAY_CONTROL_MAGIC)
 		return TRUE;
 	_lrg_wire_init (&wire, (guint8 *) data, size);
 	wire.at = 6;
+	/* A relay of another version says so in its own words. The layout of a
+	 * refusal is therefore the same in every version: do not change it. */
+	if (data[4] != LRG_RELAY_VERSION)
+	{
+		if (data[5] == LRG_RELAY_KIND_REFUSED && size > 6 && data[6] == LRG_RELAY_ERROR_VERSION)
+			handle_refused (self, &wire);
+		return TRUE;
+	}
 	switch ((LrgRelayKind) data[5])
 	{
 	case LRG_RELAY_KIND_COOKIE:

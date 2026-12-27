@@ -44,6 +44,9 @@
 #define PROBE_ANSWER     (2u)
 #define PROBE_SIZE       (9u)       /* kind, u64 the asker's clock */
 
+#define STRANGERS_AT_ONCE  (16.0)      /* new addresses of one player that are answered ... */
+#define STRANGERS_A_SECOND (1.0)       /* ... and then so many more */
+
 typedef struct
 {
 	GInetSocketAddress *address;       /* NULL: the relay */
@@ -60,6 +63,8 @@ typedef struct
 	guint     route;                   /* which of them is in use */
 	gint64    punch_from;
 	LrgPeerPath path;                  /* as last told */
+	gdouble   strangers;               /* new addresses it may still be heard from */
+	gint64    strangers_at;
 } Mate;
 
 struct _LrgNatTraversal
@@ -257,7 +262,9 @@ on_relay_send (guint         peer,
 	_lrg_relay_client_send_data (self->relay, peer, data, size);
 }
 
-static void
+/* FALSE: it is not to be answered. A hello can be recorded and sent again
+ * from any address, so only so many new ones are looked at. */
+static gboolean
 on_heard (guint               peer,
           GInetSocketAddress *from,
           gpointer            user_data)
@@ -266,14 +273,29 @@ on_heard (guint               peer,
 	Mate            *mate = find_mate (self, peer);
 	Way             *way;
 
-	if (mate == NULL || from == NULL || !self->direct)
-		return;
+	if (from == NULL)
+		return TRUE;
+	if (mate == NULL)
+		return FALSE;
 	way = find_way (mate, from);
 	if (way == NULL)
+	{
+		mate->strangers = MIN (mate->strangers + (gdouble) (self->now - mate->strangers_at) * STRANGERS_A_SECOND / 1000.0,
+		                       STRANGERS_AT_ONCE);
+		mate->strangers_at = self->now;
+		if (mate->strangers < 1.0)
+			return FALSE;
+		mate->strangers -= 1.0;
+		if (!self->direct)
+			return TRUE;
 		way = add_way (mate, from);
+	}
+	if (!self->direct)
+		return TRUE;
 	/* its router lets this one's in now: do not wait for the next round */
 	if (way->answered == 0 && self->now - way->tried >= PUNCH_INTERVAL / 4)
 		ask (self, mate, way);
+	return TRUE;
 }
 
 static void
@@ -367,6 +389,8 @@ on_members (gpointer user_data)
 			g_array_set_clear_func (mate->ways, (GDestroyNotify) way_clear);
 			g_array_append_val (mate->ways, relay);
 			mate->punch_from = self->now;
+			mate->strangers = STRANGERS_AT_ONCE;
+			mate->strangers_at = self->now;
 			_lrg_udp_transport_set_route (self->transport, mate->number, NULL);
 			g_ptr_array_add (self->mates, mate);
 		}

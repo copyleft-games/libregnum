@@ -49,6 +49,13 @@
 #define HELD_AGAIN        (300)
 #define START_AGAIN       (300)
 #define MEMBERS_AGAIN     (300)       /* until it says that it has the list */
+#define MEMBERS_NEXT      (100)       /* between two lists that differ */
+#define JOINS_AT_ONCE     (8.0)       /* a seat may join so often in a row ... */
+#define JOINS_A_SECOND    (1.0)       /* ... and then no more than this */
+#define SEAT_KEPT         (2 * COOKIE_TIME)   /* as long as a cookie is good */
+#define SEAT_TICKETS      (4u)
+#define FORGIVEN_AFTER    (60000)     /* a viewer that kept up so long starts from nought */
+#define RECORD_COST       (128u)      /* bytes of memory a record takes beside its own */
 #define MOST_DATAGRAMS    (8192u)     /* read in one step */
 #define MOST_SOURCES      (4u)        /* who may send the stream of a match, one after the other */
 #define MOST_SKIPS        (3u)        /* a viewer may fall behind so often */
@@ -70,6 +77,7 @@ typedef struct
 	gdouble             budget;       /* bytes it may still send, or be sent as a viewer */
 	gint64              budget_at;
 	guint32             knows;        /* the version of the list it has */
+	guint32             told;         /* the one it was sent last */
 	gint64              told_at;
 
 	/* a viewer */
@@ -78,7 +86,23 @@ typedef struct
 	gboolean            confirmed;    /* it said something about this stream */
 	gint64              start_at;     /* when it was last told where it begins */
 	guint               skips;
+	gint64              skipped_at;
 } Member;
+
+/* What is remembered of a seat, also for a while after it was left: so a
+ * recorded join is worth nothing, and nobody makes work by coming and going */
+typedef struct
+{
+	struct
+	{
+		guint8  serial[8];
+		guint64 counter;
+	}       used[SEAT_TICKETS];     /* by the last tickets it was taken with */
+	guint   next;
+	gdouble joins;
+	gint64  joins_at;
+	gint64  heard;
+} Seat;
 
 typedef struct
 {
@@ -92,6 +116,7 @@ struct _Room
 	GPtrArray       *members;     /* Member, owned */
 	guint            n_viewers;
 	guint32          version;     /* of the list of players */
+	GHashTable      *seats;       /* number and role -> Seat */
 
 	gboolean         has_stream;
 	guint32          stream;
@@ -102,7 +127,9 @@ struct _Room
 	guint32          first;       /* the oldest record kept */
 	guint32          head;        /* one after the newest */
 	GArray          *keys;        /* guint32: where whole key frames begin, the oldest first */
-	GArray          *pending;     /* guint32 pairs: first and last of those not whole yet */
+	guint32          looked;      /* the first record not looked at for key frames */
+	gboolean         in_key;      /* the ones looked at ended within a key frame ... */
+	guint32          key_first;   /* ... that begins here */
 	gint64           held_at;
 	gboolean         held_due;
 };
@@ -119,6 +146,7 @@ struct _LrgRelayServer
 	gint64             now;
 	gint64             unix_time;
 	gint64             cared_at;
+	gint64             forgot_at;    /* seats that were left long ago */
 
 	guint              max_rooms;
 	guint              max_players;
@@ -192,7 +220,7 @@ room_free (Room *room)
 	g_clear_pointer (&room->members, g_ptr_array_unref);
 	g_clear_pointer (&room->records, g_hash_table_unref);
 	g_clear_pointer (&room->keys, g_array_unref);
-	g_clear_pointer (&room->pending, g_array_unref);
+	g_clear_pointer (&room->seats, g_hash_table_unref);
 	g_free (room);
 }
 
@@ -274,6 +302,7 @@ send_members (LrgRelayServer *self,
 	guint    k;
 
 	member->told_at = self->now;
+	member->told = member->room->version;
 	_lrg_wire_init (&wire, data, sizeof data);
 	for (i = 0; i <= member->room->members->len; i++)
 	{
@@ -307,20 +336,23 @@ send_members (LrgRelayServer *self,
 	}
 }
 
+/* The list is another one. look_after_all() sends it, so that many changes
+ * at once make one list and nobody can have the others flooded. */
 static void
-tell_all (LrgRelayServer *self,
-          Room           *room)
+tell_all (Room *room)
 {
-	guint i;
-
 	room->version++;
-	for (i = 0; i < room->members->len; i++)
-	{
-		Member *member = g_ptr_array_index (room->members, i);
+}
 
-		if (is_player (member))
-			send_members (self, member);
-	}
+/* Whether a player has to be sent the list now */
+static gboolean
+is_untold (LrgRelayServer *self,
+           const Member   *member)
+{
+	const guint32 version = member->room->version;
+
+	return is_player (member) && member->knows != version &&
+	       self->now - member->told_at >= (member->told != version ? MEMBERS_NEXT : MEMBERS_AGAIN);
 }
 
 static void
@@ -340,7 +372,7 @@ remove_member (LrgRelayServer *self,
 	if (room->members->len == 0)
 		g_hash_table_remove (self->rooms, room->id);
 	else if (was_player && tell)
-		tell_all (self, room);
+		tell_all (room);
 }
 
 /* Bytes that may go at @rate a second, saved up for one second at most */
@@ -455,7 +487,7 @@ find_room (LrgRelayServer *self,
 	room->members = g_ptr_array_new_with_free_func ((GDestroyNotify) member_free);
 	room->records = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, (GDestroyNotify) record_free);
 	room->keys = g_array_new (FALSE, FALSE, sizeof (guint32));
-	room->pending = g_array_new (FALSE, FALSE, 2 * sizeof (guint32));
+	room->seats = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, g_free);
 	g_hash_table_insert (self->rooms, room->id, room);
 	return room;
 }
@@ -475,6 +507,62 @@ find_member (Room         *room,
 			return member;
 	}
 	return NULL;
+}
+
+static Seat *
+find_seat (Room                *room,
+           const LrgRelayClaim *claim)
+{
+	gint64  key = ((gint64) seat_of (claim->role) << 32) | (gint64) claim->member;
+	Seat   *seat = g_hash_table_lookup (room->seats, &key);
+
+	if (seat != NULL)
+		return seat;
+	seat = g_new0 (Seat, 1);
+	seat->joins = JOINS_AT_ONCE;
+	g_hash_table_insert (room->seats, g_memdup2 (&key, sizeof key), seat);
+	return seat;
+}
+
+/* Which of the tickets a seat was taken with this one is; SEAT_TICKETS if it is new */
+static guint
+find_ticket (const Seat          *seat,
+             const LrgRelayClaim *claim)
+{
+	guint i;
+
+	for (i = 0; i < SEAT_TICKETS; i++)
+		if (seat->used[i].counter > 0 && memcmp (seat->used[i].serial, claim->serial, sizeof claim->serial) == 0)
+			break;
+	return i;
+}
+
+/* Seats that were left longer ago than any recording of a join is good for */
+static void
+forget_seats (LrgRelayServer *self,
+              Room           *room)
+{
+	GHashTableIter  iter;
+	gpointer        seat;
+
+	g_hash_table_iter_init (&iter, room->seats);
+	while (g_hash_table_iter_next (&iter, NULL, &seat))
+		if (self->now - ((const Seat *) seat)->heard > SEAT_KEPT + SILENCE)
+			g_hash_table_iter_remove (&iter);
+}
+
+static gboolean
+same_places (GPtrArray *a,
+             GPtrArray *b)
+{
+	guint i;
+
+	if (a == NULL || a->len != b->len)
+		return FALSE;
+	for (i = 0; i < a->len; i++)
+		if (!_lrg_wire_same_place (g_ptr_array_index (a, i), g_ptr_array_index (b, i)))
+			return FALSE;
+	return TRUE;
 }
 
 static void
@@ -513,6 +601,10 @@ handle_join (LrgRelayServer     *self,
 	gsize                 signed_size;
 	Member               *member;
 	Room                 *room;
+	Seat                 *seat = NULL;
+	gboolean              hidden = (flags & LRG_RELAY_FLAG_HIDDEN) != 0;
+	gboolean              changed;
+	guint                 used;
 	guint64               session = 0;
 	guint                 i;
 
@@ -554,12 +646,20 @@ handle_join (LrgRelayServer     *self,
 	/* 2. There is room, and nobody sits there, or it is the same one again */
 	room = find_room (self, claim.room);
 	member = room != NULL ? find_member (room, claim.member, seat_of (claim.role)) : NULL;
+	if (room != NULL && room->members->len > 0)
+	{
+		seat = find_seat (room, &claim);
+		seat->joins = MIN (seat->joins + (gdouble) (self->now - seat->joins_at) * JOINS_A_SECOND / 1000.0, JOINS_AT_ONCE);
+		seat->joins_at = self->now;
+		seat->heard = self->now;
+		/* a recording, or more often than anybody needs */
+		used = find_ticket (seat, &claim);
+		if ((used < SEAT_TICKETS && counter <= seat->used[used].counter) || seat->joins < 1.0)
+			return FALSE;
+		seat->joins -= 1.0;
+	}
 	if (member != NULL)
 	{
-		gboolean same_ticket = memcmp (member->claim.serial, claim.serial, sizeof claim.serial) == 0;
-
-		if (same_ticket && counter <= member->joined_with)
-			return FALSE;                    /* a recording */
 		if (before != member->seal.session && self->now - member->heard < TAKEOVER &&
 		    !_lrg_wire_same_place (from, member->place))
 		{
@@ -601,21 +701,37 @@ handle_join (LrgRelayServer     *self,
 		if (room->source == member)
 			room->source = NULL;
 	}
+	if (seat == NULL)
+	{
+		seat = find_seat (room, &claim);
+		seat->joins_at = self->now;
+	}
+	used = find_ticket (seat, &claim);
+	if (used == SEAT_TICKETS)
+		used = seat->next++ % SEAT_TICKETS;
+	seat->used[used].counter = counter;
+	memcpy (seat->used[used].serial, claim.serial, sizeof claim.serial);
+	seat->heard = self->now;
+	changed = member->place == NULL || member->hidden != hidden ||
+	          (!hidden && (!_lrg_wire_same_place (member->place, from) || !same_places (member->homes, homes)));
 	member->claim = claim;
 	g_set_object (&member->place, from);
 	g_clear_pointer (&member->homes, g_ptr_array_unref);
 	member->homes = g_steal_pointer (&homes);
-	member->hidden = (flags & LRG_RELAY_FLAG_HIDDEN) != 0;
+	member->hidden = hidden;
 	member->joined_with = counter;
 	member->heard = self->now;
 	member->budget_at = self->now;
 	member->started = FALSE;
 	member->knows = 0;
+	member->told = 0;
+	member->told_at = self->now - MEMBERS_NEXT;
 	_lrg_relay_seal_init (&member->seal, key, session, TRUE);
 	g_hash_table_insert (self->sessions, &member->seal.session, member);
 	welcome (self, member, key);
-	if (is_player (member))
-		tell_all (self, room);
+	OPENSSL_cleanse (key, sizeof key);
+	if (is_player (member) && changed)
+		tell_all (room);
 	return TRUE;
 }
 
@@ -630,7 +746,8 @@ forget_stream (Room *room)
 
 	g_hash_table_remove_all (room->records);
 	g_array_set_size (room->keys, 0);
-	g_array_set_size (room->pending, 0);
+	room->looked = 0;
+	room->in_key = FALSE;
 	room->bytes = 0;
 	room->first = 0;
 	room->head = 0;
@@ -657,12 +774,44 @@ trim (LrgRelayServer *self,
 
 		if (record != NULL)
 		{
-			room->bytes -= g_bytes_get_size (record->data);
+			room->bytes -= g_bytes_get_size (record->data) + RECORD_COST;
 			g_hash_table_remove (room->records, GUINT_TO_POINTER (room->first));
 		}
 		if (room->keys->len > 0 && g_array_index (room->keys, guint32, 0) == room->first)
 			g_array_remove_index (room->keys, 0);
 		room->first++;
+	}
+}
+
+/*
+ * look_for_keys:
+ *
+ * A key frame is whole when nothing up to its last record is missing. Each
+ * record is looked at once, in the order of their numbers, as soon as there
+ * is no gap before it: so the list is in order whatever order they came in.
+ */
+static void
+look_for_keys (Room *room)
+{
+	for (; room->looked != room->in.base; room->looked++)
+	{
+		const Record *record = g_hash_table_lookup (room->records, GUINT_TO_POINTER (room->looked));
+
+		if (record == NULL)
+		{
+			room->in_key = FALSE;       /* let go of already */
+			continue;
+		}
+		if ((record->flags & LRG_RELAY_RECORD_KEY_FIRST) != 0)
+		{
+			room->in_key = TRUE;
+			room->key_first = room->looked;
+		}
+		if ((record->flags & LRG_RELAY_RECORD_KEY_LAST) == 0)
+			continue;
+		if (room->in_key && (gint32) (room->key_first - room->first) >= 0)
+			g_array_append_val (room->keys, room->key_first);
+		room->in_key = FALSE;
 	}
 }
 
@@ -748,6 +897,9 @@ care_for_viewer (LrgRelayServer *self,
 	if (viewer->started && (gint32) (room->first - viewer->window->base) > 0)
 	{
 		/* what it needs next is gone: it goes on further ahead, but not for ever */
+		if (self->now - viewer->skipped_at >= FORGIVEN_AFTER)
+			viewer->skips = 0;
+		viewer->skipped_at = self->now;
 		if (++viewer->skips > MOST_SKIPS)
 		{
 			guint8 why = (guint8) LRG_RELAY_ERROR_TOO_SLOW;
@@ -785,7 +937,8 @@ handle_record (LrgRelayServer *self,
 	Record  *record;
 	guint    i;
 
-	if (wire->bad || wire->size > LRG_RELAY_MAX_DATAGRAM || (source->claim.role & LRG_RELAY_ROLE_BROADCAST) == 0)
+	if (wire->bad || wire->at == wire->size || wire->size > LRG_RELAY_MAX_DATAGRAM ||
+	    (source->claim.role & LRG_RELAY_ROLE_BROADCAST) == 0)
 		return FALSE;
 	if (!room->has_stream || room->stream != stream)
 	{
@@ -806,42 +959,22 @@ handle_record (LrgRelayServer *self,
 	room->held_due = TRUE;
 	if (!_lrg_stream_window_receive (&room->in, sequence))
 		return TRUE;
+	/* the cache was too small to wait for it */
+	if ((gint32) (sequence - room->first) < 0)
+	{
+		look_for_keys (room);
+		return TRUE;
+	}
 
 	record = g_new0 (Record, 1);
 	record->data = g_bytes_ref (datagram);
 	record->flags = flags;
 	g_hash_table_insert (room->records, GUINT_TO_POINTER (sequence), record);
-	room->bytes += wire->size;
+	room->bytes += wire->size + RECORD_COST;
 	if ((gint32) (sequence + 1 - room->head) > 0)
 		room->head = sequence + 1;
 
-	/* a key frame is whole when nothing up to its last record is missing */
-	if ((flags & LRG_RELAY_RECORD_KEY_LAST) != 0)
-	{
-		guint32 pair[2] = { sequence, sequence };
-
-		g_array_append_vals (room->pending, pair, 1);
-	}
-	for (i = 0; i < room->pending->len; i++)
-	{
-		guint32 last = ((const guint32 *) (gpointer) room->pending->data)[2 * i];
-		guint32 first = last;
-
-		if ((gint32) (room->in.base - last) <= 0)
-			continue;
-		for (;;)
-		{
-			const Record *part = g_hash_table_lookup (room->records, GUINT_TO_POINTER (first));
-
-			if (part == NULL || (part->flags & LRG_RELAY_RECORD_KEY_FIRST) != 0 || first == room->first)
-				break;
-			first--;
-		}
-		record = g_hash_table_lookup (room->records, GUINT_TO_POINTER (first));
-		if (record != NULL && (record->flags & LRG_RELAY_RECORD_KEY_FIRST) != 0)
-			g_array_append_val (room->keys, first);
-		g_array_remove_index (room->pending, i--);
-	}
+	look_for_keys (room);
 	trim (self, room);
 	for (i = 0; i < room->members->len; i++)
 	{
@@ -1048,7 +1181,10 @@ look_after_all (LrgRelayServer *self)
 	g_autoptr(GPtrArray) rooms = g_hash_table_get_values_as_ptr_array (self->rooms);
 	guint                i;
 	guint                k;
+	gboolean             forget = self->now - self->forgot_at >= SILENCE;
 
+	if (forget)
+		self->forgot_at = self->now;
 	/* one that is removed takes nobody else with it */
 	for (i = 0; i < rooms->len; i++)
 	{
@@ -1063,7 +1199,7 @@ look_after_all (LrgRelayServer *self)
 
 			if (!expired && self->now - member->heard < SILENCE)
 			{
-				if (is_player (member) && member->knows != room->version && self->now - member->told_at >= MEMBERS_AGAIN)
+				if (is_untold (self, member))
 					send_members (self, member);
 				continue;
 			}
@@ -1080,7 +1216,9 @@ look_after_all (LrgRelayServer *self)
 		if (gone)
 			continue;
 		if (changed)
-			tell_all (self, room);
+			tell_all (room);
+		if (forget)
+			forget_seats (self, room);
 		if (!room->has_stream)
 			continue;
 		if (room->source != NULL &&
@@ -1285,7 +1423,7 @@ lrg_relay_server_class_init (LrgRelayServerClass *klass)
 	 */
 	properties[PROP_STREAM_CACHE] =
 		g_param_spec_uint ("stream-cache", "Stream cache", "Bytes kept of a match's stream",
-		                   65536, G_MAXUINT, 16u * 1024u * 1024u, flags);
+		                   2u * 1024u * 1024u, G_MAXUINT, 16u * 1024u * 1024u, flags);
 	/**
 	 * LrgRelayServer:max-ticket-time:
 	 *
@@ -1307,6 +1445,7 @@ lrg_relay_server_init (LrgRelayServer *self)
 	self->rooms = g_hash_table_new_full (hash_id, equal_id, NULL, (GDestroyNotify) room_free);
 	self->sessions = g_hash_table_new (g_int64_hash, g_int64_equal);
 	self->cared_at = G_MININT64 / 2;
+	self->forgot_at = G_MININT64 / 2;
 }
 
 LrgRelayServer *

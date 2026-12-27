@@ -446,7 +446,7 @@ test_limits (void)
 
 	world_init (&world);
 	g_object_set (world.relay, "max-rooms", 1u, "max-players", 2u, "max-viewers", 1u,
-	              "bytes-per-second", 10000u, "viewer-bytes-per-second", 20000u, "stream-cache", 100000u,
+	              "bytes-per-second", 10000u, "viewer-bytes-per-second", 20000u, "stream-cache", 2100000u,
 	              "max-ticket-time", 7200u, NULL);
 	g_object_get (world.relay, "bytes-per-second", &value, NULL);
 	g_assert_cmpuint (value, ==, 10000);
@@ -675,6 +675,41 @@ test_recorded (void)
 	world_clear (&world);
 }
 
+/* Knocks from @socket, and writes the join that a client would send then */
+static gsize
+make_join (World                *world,
+           LrgDatagramSocket    *socket,
+           const LrgRelayTicket *ticket,
+           guint64               counter,
+           guint8               *data)
+{
+	g_autoptr(GInetSocketAddress) from = NULL;
+	g_autoptr(GBytes)             answer = NULL;
+	guint8                        digest[32];
+	const guint8                 *bytes;
+	LrgWire                       wire;
+
+	while ((answer = lrg_datagram_socket_receive (socket, NULL)) != NULL)
+		g_clear_pointer (&answer, g_bytes_unref);
+	_lrg_relay_begin (&wire, data, 256, LRG_RELAY_KIND_KNOCK);
+	_lrg_wire_put_data (&wire, ticket->bytes, sizeof ticket->bytes);
+	send_from (world, socket, data, wire.at);
+	run (world, NULL, 0, 0.1);
+	answer = lrg_datagram_socket_receive (socket, &from);
+	bytes = g_bytes_get_data (answer, NULL);
+	g_assert_cmpuint (bytes[5], ==, LRG_RELAY_KIND_COOKIE);
+
+	_lrg_relay_begin (&wire, data, 256, LRG_RELAY_KIND_JOIN);
+	_lrg_wire_put_data (&wire, ticket->bytes, sizeof ticket->bytes);
+	_lrg_wire_put_data (&wire, bytes + 6, LRG_RELAY_COOKIE_SIZE);
+	_lrg_wire_put (&wire, counter, 8);
+	_lrg_wire_put (&wire, 0, 8);
+	_lrg_wire_put (&wire, 0, 2);
+	_lrg_link_hmac (ticket->key, sizeof ticket->key, data, wire.at, NULL, 0, digest);
+	_lrg_wire_put_data (&wire, digest, LRG_LINK_TAG_SIZE);
+	return wire.at;
+}
+
 /* A join recorded on the way, sent again from the same address */
 static void
 test_recorded_join (void)
@@ -682,33 +717,14 @@ test_recorded_join (void)
 	World                        world;
 	g_autoptr(LrgRelayTicket)    ticket = NULL;
 	g_autoptr(LrgDatagramSocket) socket = NULL;
-	g_autoptr(GInetSocketAddress) from = NULL;
-	g_autoptr(GBytes)            answer = NULL;
 	guint8                       data[256];
-	guint8                       digest[32];
-	const guint8                *bytes;
-	LrgWire                      wire;
+	gsize                        size;
 	guint                        round;
 
 	world_init (&world);
 	ticket = make_ticket (&world, "a", 0, LRG_RELAY_ROLE_PLAYER);
 	socket = lrg_virtual_internet_open (world.net, 0, "198.51.100.1", 4444, NULL);
-	_lrg_relay_begin (&wire, data, sizeof data, LRG_RELAY_KIND_KNOCK);
-	_lrg_wire_put_data (&wire, ticket->bytes, sizeof ticket->bytes);
-	send_from (&world, socket, data, wire.at);
-	run (&world, NULL, 0, 0.1);
-	answer = lrg_datagram_socket_receive (socket, &from);
-	bytes = g_bytes_get_data (answer, NULL);
-	g_assert_cmpuint (bytes[5], ==, LRG_RELAY_KIND_COOKIE);
-
-	_lrg_relay_begin (&wire, data, sizeof data, LRG_RELAY_KIND_JOIN);
-	_lrg_wire_put_data (&wire, ticket->bytes, sizeof ticket->bytes);
-	_lrg_wire_put_data (&wire, bytes + 6, LRG_RELAY_COOKIE_SIZE);
-	_lrg_wire_put (&wire, 77, 8);
-	_lrg_wire_put (&wire, 0, 8);
-	_lrg_wire_put (&wire, 0, 2);
-	_lrg_link_hmac (ticket->key, sizeof ticket->key, data, wire.at, NULL, 0, digest);
-	_lrg_wire_put_data (&wire, digest, LRG_LINK_TAG_SIZE);
+	size = make_join (&world, socket, ticket, 77, data);
 	for (round = 0; round < 3; round++)
 	{
 		guint64 out = 0;
@@ -722,7 +738,7 @@ test_recorded_join (void)
 			g_assert_cmpuint (lrg_relay_server_get_n_members (world.relay), ==, 0);
 			lrg_virtual_internet_get_traffic (world.net, RELAY_HOST, &out, NULL, NULL, NULL);
 		}
-		send_from (&world, socket, data, wire.at);
+		send_from (&world, socket, data, size);
 		run (&world, NULL, 0, 0.05);
 		lrg_virtual_internet_get_traffic (world.net, RELAY_HOST, &out2, NULL, NULL, NULL);
 		if (round == 0)
@@ -968,6 +984,140 @@ test_window (void)
 	g_free (in);
 }
 
+/* The join of a ticket that was replaced, and one of somebody who left */
+static void
+test_recorded_join_later (void)
+{
+	World                        world;
+	Guest                        other;
+	g_autoptr(LrgRelayTicket)    others = NULL;
+	g_autoptr(LrgRelayTicket)    first = NULL;
+	g_autoptr(LrgRelayTicket)    second = NULL;
+	g_autoptr(LrgDatagramSocket) socket = NULL;
+	guint8                       recorded[256];
+	guint8                       data[256];
+	gsize                        size;
+	gsize                        n;
+	guint                        i;
+
+	world_init (&world);
+	others = make_ticket (&world, "a", 1, LRG_RELAY_ROLE_PLAYER);
+	guest_init (&other, &world, "198.51.100.2", others);
+	first = make_ticket (&world, "a", 0, LRG_RELAY_ROLE_PLAYER);
+	second = make_ticket (&world, "a", 0, LRG_RELAY_ROLE_PLAYER);
+	socket = lrg_virtual_internet_open (world.net, 0, "198.51.100.1", 4444, NULL);
+	run (&world, &other, 1, 0.5);
+	size = make_join (&world, socket, first, 77, recorded);
+	send_from (&world, socket, recorded, size);
+	run (&world, &other, 1, 0.5);
+	g_assert_cmpuint (other.client->members->len, ==, 2);
+	n = make_join (&world, socket, second, 78, data);
+	send_from (&world, socket, data, n);
+	run (&world, &other, 1, 0.5);
+	for (i = 0; i < 2; i++)
+	{
+		guint64 before = 0;
+		guint64 after = 0;
+
+		/* the second time the player has gone, silently */
+		if (i == 1)
+		{
+			run (&world, &other, 1, 16.0);
+			g_assert_cmpuint (lrg_relay_server_get_n_members (world.relay), ==, 1);
+		}
+		lrg_virtual_internet_get_traffic (world.net, "198.51.100.1", NULL, NULL, &before, NULL);
+		send_from (&world, socket, recorded, size);
+		run (&world, NULL, 0, 0.1);
+		lrg_virtual_internet_get_traffic (world.net, "198.51.100.1", NULL, NULL, &after, NULL);
+		g_assert_cmpuint (after, ==, before);
+		g_assert_cmpuint (lrg_relay_server_get_n_members (world.relay), ==, i == 0 ? 2 : 1);
+	}
+	guest_clear (&other);
+	world_clear (&world);
+}
+
+/* One who joins without end does not have the others flooded with lists */
+static void
+test_many_joins (void)
+{
+	World   world;
+	Guest   guests[8];
+	guint64 before = 0;
+	guint64 after = 0;
+	guint   i;
+
+	world_init (&world);
+	for (i = 0; i < 8; i++)
+	{
+		g_autofree gchar         *address = g_strdup_printf ("198.51.100.%u", i + 1);
+		g_autoptr(LrgRelayTicket) ticket = make_ticket (&world, "a", i, LRG_RELAY_ROLE_PLAYER);
+
+		guest_init (&guests[i], &world, address, ticket);
+	}
+	run (&world, guests, 8, 2.0);
+	for (i = 0; i < 8; i++)
+		g_assert_cmpuint (guests[i].client->members->len, ==, 8);
+	run (&world, guests, 8, 9.0);
+	lrg_virtual_internet_get_traffic (world.net, "198.51.100.2", NULL, NULL, &before, NULL);
+	for (i = 0; i < 1000; i++)
+	{
+		g_autoptr(LrgRelayTicket) same = lrg_relay_ticket_copy (guests[0].client->ticket);
+
+		/* every time another list: hidden, and not hidden */
+		if (guests[0].client->state == LRG_RELAY_STATE_IN)
+		{
+			guests[0].client->hidden = !guests[0].client->hidden;
+			_lrg_relay_client_set_ticket (guests[0].client, same);
+		}
+		run (&world, guests, 8, 0.01);
+	}
+	lrg_virtual_internet_get_traffic (world.net, "198.51.100.2", NULL, NULL, &after, NULL);
+	g_test_message ("%d datagrams in ten seconds", (int) (after - before));
+	/* eight at once, one a second, and the answers to its own keeping */
+	g_assert_cmpuint (after - before, <=, 45);
+	guests[0].client->hidden = FALSE;
+	run (&world, guests, 8, 12.0);
+	for (i = 0; i < 8; i++)
+	{
+		g_assert_cmpint (guests[i].client->state, ==, LRG_RELAY_STATE_IN);
+		g_assert_cmpuint (guests[i].client->members->len, ==, 8);
+		guest_clear (&guests[i]);
+	}
+	world_clear (&world);
+}
+
+/* A relay of another version refuses in its own words */
+static void
+test_other_version (void)
+{
+	World                     world;
+	Guest                     guest;
+	g_autoptr(LrgRelayTicket) ticket = NULL;
+	guint8                    data[31] = { 0 };
+	g_autoptr(GBytes)         bytes = NULL;
+	LrgWire                   wire;
+
+	world_init (&world);
+	ticket = make_ticket (&world, "a", 0, LRG_RELAY_ROLE_PLAYER);
+	guest_init (&guest, &world, "198.51.100.1", ticket);
+	_lrg_relay_client_step (guest.client, 1);
+	_lrg_relay_begin (&wire, data, sizeof data, LRG_RELAY_KIND_REFUSED);
+	_lrg_wire_put (&wire, LRG_RELAY_ERROR_VERSION, 1);
+	data[4] = LRG_RELAY_VERSION + 1;
+	bytes = g_bytes_new (data, sizeof data);
+	_lrg_relay_client_receive (guest.client, world.relay_address, bytes);
+	g_assert_error (guest.client->error, LRG_RELAY_ERROR, LRG_RELAY_ERROR_VERSION);
+	/* nothing else is taken from it */
+	g_clear_error (&guest.client->error);
+	g_clear_pointer (&bytes, g_bytes_unref);
+	data[6] = LRG_RELAY_ERROR_TICKET;
+	bytes = g_bytes_new (data, sizeof data);
+	_lrg_relay_client_receive (guest.client, world.relay_address, bytes);
+	g_assert_no_error (guest.client->error);
+	guest_clear (&guest);
+	world_clear (&world);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -985,6 +1135,9 @@ main (int   argc,
 	g_test_add_func ("/relay/no-amplification", test_no_amplification);
 	g_test_add_func ("/relay/recorded", test_recorded);
 	g_test_add_func ("/relay/recorded-join", test_recorded_join);
+	g_test_add_func ("/relay/recorded-join-later", test_recorded_join_later);
+	g_test_add_func ("/relay/many-joins", test_many_joins);
+	g_test_add_func ("/relay/other-version", test_other_version);
 	g_test_add_func ("/relay/false-relay", test_false_relay);
 	g_test_add_func ("/relay/damaged", test_damaged);
 	g_test_add_func ("/relay/sees-nothing", test_sees_nothing);

@@ -105,7 +105,7 @@ test_mistakes (void)
 		{ "port: 70000\n",          "65535" },
 		{ "max-rooms: 0\n",         "max-rooms" },
 		{ "max-rooms: 1.5\n",       "max-rooms" },
-		{ "stream-cache: 10\n",     "65536" },
+		{ "stream-cache: 10\n",     "2097152" },
 		{ "report-interval: -1\n",  "report-interval" },
 		{ "address: [ a ]\n",       "address" },
 		{ "max-room: 3\n",          "max-room" },

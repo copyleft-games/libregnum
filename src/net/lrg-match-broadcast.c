@@ -33,6 +33,7 @@
 #define MOST_FRAMES    (32u)       /* in one record */
 #define STREAM_STEP    (32u)       /* between the numbers of two streams */
 #define END_PATIENCE   (7000)      /* ms without a new final frame until the end is taken where it is */
+#define GIVE_UP        (20000)     /* ms the relay may take none of the last records */
 #define BURST          (0.25)      /* seconds of the rate that may go at once */
 
 typedef struct
@@ -85,6 +86,9 @@ struct _LrgMatchBroadcast
 	gint64               last;         /* frames the match has, once it is finished */
 	gint64               waits_from;   /* when a frame became final last */
 	gboolean             ended;        /* the end is in the stream */
+	guint32              taken;        /* what the relay had when it took something last ... */
+	gint64               taken_at;     /* ... and when, once the match is finished */
+	gboolean             gave_up;
 
 	LrgRollbackTimeFunc  time_func;
 	gpointer             time_data;
@@ -404,6 +408,37 @@ send_due (LrgMatchBroadcast *self)
 	}
 }
 
+/* Without a relay a match goes on, and so does the memory it takes: what no
+ * viewer will begin with goes. The numbers go on from there in a new stream. */
+static void
+drop_old (LrgMatchBroadcast *self)
+{
+	guint key;
+	guint has = self->out.base - self->first;
+
+	if (self->relay->state == LRG_RELAY_STATE_IN || self->records->len - has < LRG_RELAY_WINDOW / 2)
+		return;
+	key = find_last_key (self);
+	if (key != G_MAXUINT && key > has)
+		begin_again (self, after (self, self->stream));
+}
+
+/* A finished match waits for the relay, but not for ever */
+static void
+look_whether_taken (LrgMatchBroadcast *self)
+{
+	const Record *last = self->records->len > 0 ? g_ptr_array_index (self->records, self->records->len - 1) : NULL;
+
+	if (!self->finishing)
+		return;
+	if (self->taken_at == 0 || !self->ended || self->taken != self->out.base || (last != NULL && last->due > self->now))
+	{
+		self->taken = self->out.base;
+		self->taken_at = MAX (self->now, 1);
+	}
+	self->gave_up = self->now - self->taken_at >= GIVE_UP;
+}
+
 void
 lrg_match_broadcast_update (LrgMatchBroadcast *self)
 {
@@ -479,6 +514,8 @@ lrg_match_broadcast_update (LrgMatchBroadcast *self)
 			self->budget = MAX (left, 0.0);
 		send_due (self);
 	}
+	drop_old (self);
+	look_whether_taken (self);
 }
 
 /* ==========================================================================
@@ -700,7 +737,10 @@ lrg_match_broadcast_is_done (LrgMatchBroadcast *self)
 {
 	g_return_val_if_fail (LRG_IS_MATCH_BROADCAST (self), FALSE);
 
-	return self->finishing && (!self->began || (self->ended && self->out.base - self->first >= self->records->len));
+	if (!self->finishing)
+		return FALSE;
+	return !self->began || self->gave_up || self->relay->state == LRG_RELAY_STATE_OUT ||
+	       (self->ended && self->out.base - self->first >= self->records->len);
 }
 
 gboolean
@@ -709,6 +749,24 @@ lrg_match_broadcast_is_connected (LrgMatchBroadcast *self)
 	g_return_val_if_fail (LRG_IS_MATCH_BROADCAST (self), FALSE);
 
 	return self->relay->state == LRG_RELAY_STATE_IN;
+}
+
+gboolean
+lrg_match_broadcast_set_ticket (LrgMatchBroadcast     *self,
+                                const LrgRelayTicket  *ticket,
+                                GError               **error)
+{
+	g_return_val_if_fail (LRG_IS_MATCH_BROADCAST (self), FALSE);
+	g_return_val_if_fail (ticket != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	if ((lrg_relay_ticket_get_role (ticket) & LRG_RELAY_ROLE_BROADCAST) == 0 || lrg_relay_ticket_get_member (ticket) != self->member)
+	{
+		g_set_error_literal (error, LRG_RELAY_ERROR, LRG_RELAY_ERROR_TICKET, "The ticket is not one for this broadcast");
+		return FALSE;
+	}
+	_lrg_relay_client_set_ticket (self->relay, ticket);
+	return TRUE;
 }
 
 gboolean
@@ -723,6 +781,12 @@ lrg_match_broadcast_check (LrgMatchBroadcast  *self,
 	if (error != NULL)
 		*error = g_error_copy (self->relay->error);
 	return FALSE;
+}
+
+guint
+_lrg_match_broadcast_count_records (LrgMatchBroadcast *self)
+{
+	return self->records->len;
 }
 
 gint64

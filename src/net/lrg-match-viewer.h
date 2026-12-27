@@ -143,6 +143,25 @@ gboolean lrg_match_viewer_advance (LrgMatchViewer  *self,
                                    GError         **error);
 
 /**
+ * lrg_match_viewer_set_ticket:
+ * @self: an #LrgMatchViewer
+ * @ticket: another viewer's ticket
+ * @error: (nullable): return location for an error
+ *
+ * Goes on with a new ticket, before the time of the old one is over or after
+ * the relay has put this one out for it. The match goes on at the
+ * next state the relay sends.
+ *
+ * Returns: %TRUE, or %FALSE with #LRG_RELAY_ERROR_TICKET if it is a ticket for something else
+ *
+ * Since: 0.44
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_match_viewer_set_ticket (LrgMatchViewer        *self,
+                                      const LrgRelayTicket  *ticket,
+                                      GError               **error);
+
+/**
  * lrg_match_viewer_get_state:
  * @self: an #LrgMatchViewer
  *

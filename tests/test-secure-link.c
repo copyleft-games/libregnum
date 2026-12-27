@@ -319,6 +319,49 @@ make_old_hello (guint8 *out,
 }
 
 static void
+test_many_restarts (void)
+{
+	g_autoptr(GBytes) key = some_key (7);
+	LrgSecureLink    *stays = _lrg_secure_link_new (0, 1, key, NULL);
+	guint8            first[LRG_LINK_HELLO_SIZE];
+	guint             broken = 0;
+	guint             i;
+
+	for (i = 0; i < 3 * LRG_LINK_MAX_RETIRED; i++)
+	{
+		LrgSecureLink *other = _lrg_secure_link_new (1, 0, key, NULL);
+		gchar         *text;
+
+		shake (other, stays);
+		if (i == 0)
+			_lrg_secure_link_make_hello (other, first);
+		text = carry (other, stays, "there");
+		g_assert_cmpstr (text, ==, "there");
+		g_free (text);
+		text = carry (stays, other, "back");
+		g_assert_cmpstr (text, ==, "back");
+		g_free (text);
+		/* a recording of the first one never gets the place */
+		if (i > 0)
+		{
+			(void) _lrg_secure_link_receive_hello (stays, first, sizeof first);
+			/* once in 64 restarts it has both agree anew, which they do by themselves */
+			if (!stays->ready)
+			{
+				broken++;
+				shake (stays, other);
+			}
+			text = carry (other, stays, "still there");
+			g_assert_cmpstr (text, ==, "still there");
+			g_free (text);
+		}
+		_lrg_secure_link_free (other);
+	}
+	g_assert_cmpuint (broken, <=, 3);
+	_lrg_secure_link_free (stays);
+}
+
+static void
 test_versions (void)
 {
 	g_autoptr(GBytes)  key = some_key (5);
@@ -413,6 +456,7 @@ main (int   argc,
 	g_test_add_func ("/secure-link/keys-differ", test_keys_differ);
 	g_test_add_func ("/secure-link/forward-secrecy", test_forward_secrecy);
 	g_test_add_func ("/secure-link/wiped", test_wiped);
+	g_test_add_func ("/secure-link/many-restarts", test_many_restarts);
 	g_test_add_func ("/secure-link/versions", test_versions);
 	g_test_add_func ("/secure-link/damaged", test_damaged);
 	return g_test_run ();

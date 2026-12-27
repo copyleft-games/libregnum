@@ -133,12 +133,34 @@ void lrg_match_broadcast_finish (LrgMatchBroadcast *self);
  * lrg_match_broadcast_is_done:
  * @self: an #LrgMatchBroadcast
  *
- * Returns: whether the relay has all of a match that was finished
+ * A match that was finished is done when the relay has all of it. It is also
+ * done, for the game must not wait for ever, when the relay has put this one
+ * out (see lrg_match_broadcast_check()) or has taken nothing for 20 seconds.
+ *
+ * Returns: whether nothing more is to be waited for
  *
  * Since: 0.44
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_match_broadcast_is_done (LrgMatchBroadcast *self);
+
+/**
+ * lrg_match_broadcast_set_ticket:
+ * @self: an #LrgMatchBroadcast
+ * @ticket: another ticket for a broadcast, with the same number
+ * @error: (nullable): return location for an error
+ *
+ * Goes on with a new ticket, before the time of the old one is over or after
+ * the relay has put this one out for it.
+ *
+ * Returns: %TRUE, or %FALSE with #LRG_RELAY_ERROR_TICKET if it is a ticket for something else
+ *
+ * Since: 0.44
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_match_broadcast_set_ticket (LrgMatchBroadcast     *self,
+                                         const LrgRelayTicket  *ticket,
+                                         GError               **error);
 
 /**
  * lrg_match_broadcast_is_connected:

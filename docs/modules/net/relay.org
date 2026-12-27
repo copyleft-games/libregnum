@@ -105,7 +105,7 @@ serve (GBytes *secret, GError **error)
 | =max-viewers= | 200 | 0 to 100,000 | of one match |
 | =bytes-per-second= | 262144 | from 1 | what one player may send through it, whatever the ticket says |
 | =viewer-bytes-per-second= | 1048576 | from 1 | what one viewer is sent at most |
-| =stream-cache= | 16777216 | from 65536 | bytes kept of a match for viewers |
+| =stream-cache= | 16777216 | from 2097152 | bytes kept of a match for viewers, 128 more counted for each record |
 | =max-ticket-time= | 86400 | from 60 | seconds a ticket may last from now on |
 
 =lrg_relay_server_get_counters()= gives datagrams carried and copied, how many were repaired, tickets refused and datagrams dropped. In a room there may be four who send a stream, so that another player can take over from a host that left.
@@ -119,9 +119,9 @@ serve (GBytes *secret, GError **error)
 | false sender addresses, to have the relay flood somebody | it remembers and sends nothing for an address that has not returned its cookie; no answer to it is longer than the question |
 | a forged or altered ticket | a tag by the secret (HMAC-SHA256, 16 bytes) |
 | a ticket read on the way | the join is signed with the part that was not sent |
-| a recorded join or control message | a counter that has to grow; the session's number is random |
+| a recorded join or control message | a counter that has to grow, remembered for longer than a cookie lasts, also after the player left; the session's number is random |
 | speaking for another player | a session is bound to its address; the content is sealed end to end anyway |
-| one player who floods the others | bytes a second by player, the rest is dropped |
+| one player who floods the others | bytes a second by player, the rest is dropped; eight joins in a row and then one a second; many changes in a room make one list, ten a second at most |
 | a viewer who writes | a viewer's ticket allows no data and no stream |
 | a false relay | it cannot answer a join without the lobby's secret |
 

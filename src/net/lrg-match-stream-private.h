@@ -45,4 +45,8 @@ G_GNUC_INTERNAL void _lrg_match_stream_make_key (GBytes       *key,
                                                  guint32       stream,
                                                  guint8       *out);
 
+/* How many records a broadcast keeps; for its test */
+struct _LrgMatchBroadcast;
+G_GNUC_INTERNAL guint _lrg_match_broadcast_count_records (struct _LrgMatchBroadcast *self);
+
 G_END_DECLS
