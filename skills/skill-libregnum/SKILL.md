@@ -41,7 +41,7 @@ libregnum is a GObject-based game engine in C (gnu89) built on graylib (a GObjec
 - `references/air.md`: sound through rooms, wind, gas, smoke, shots, blasts and liquids (0.36): giving a level air, materials, the parts, checks, baking, multiplayer rules
 - `references/electric.md`: electricity and machines (0.42): circuits, cables, breakers, appliances, control logic and sensors, motors, shafts, gears, what goes wrong, water and people, the Power panel and `power.*`
 - `references/life.md`: animals and people (0.43): species, needs, senses, routines, places, doors, herds, memory, whole populations, bodies with a gait, the Life panel and `life.*`
-- `references/netcode.md`: multiplayer (0.40): choosing rollback, a server or the MMO module; rollback sessions with disconnects, late joiners, spectators and time sync; match keys for UDP; lag-compensated hits
+- `references/netcode.md`: multiplayer (0.40, 0.44): players behind home routers, hosting the relay `lrgrelay`, viewers in numbers, what electricity and creatures send; choosing rollback, a server or the MMO module; rollback sessions with disconnects, late joiners, spectators and time sync; match keys for UDP; lag-compensated hits
 - `references/studio.md`: making assets through the editor (jobs and `--wait`, `mesh`, `groom`, `render`, `texture`, `backdrop`, `sprite bake`, `pixel`, `generate`): recipes, how to draw and check pixel art as text, what to look at before saying it is done
 - `references/image-quality.md`: generating polished still images on the CPU (quality canvas and supersampling, HDR shading with SDFs and band-limited noise, the CPU post stack and tone maps, `LrgFrameLayout` checks), checklists and snippets; the reference scenes are `examples/cookbook/`
 
@@ -56,7 +56,7 @@ libregnum is a GObject-based game engine in C (gnu89) built on graylib (a GObjec
 - The user wants things to break (walls, props, buildings, terrain, glass, metal, 2D terrain, voxel worlds), debris, damage, explosions or `.rdmat` materials: read `references/destruction.md`.
 - The user wants a model, a sprite, pixel art, a texture, a sky, a picture or a film of a level, or an asset from a prompt: read `references/studio.md`.
 - The user wants something that builds on destruction: fire that spreads and burns buildings down, a base-building game whose pieces can be shot away and repaired, AI that hears blasts, loses cover or breaches walls, cars that dent and lose parts, destruction replicated from a server to clients, generated buildings that break, or template weapons that damage the level: read "Systems on destruction (0.17.0)" in `references/destruction.md`.
-- The user wants multiplayer: rollback netcode, reconnecting, spectators, secure UDP, hit registration or lag compensation: read `references/netcode.md`.
+- The user wants multiplayer: rollback netcode, NAT traversal or a relay, reconnecting, spectators, secure UDP, hit registration or lag compensation: read `references/netcode.md`.
 - Building, testing or changing libregnum's C code (engine, editor, GUI toolkit, music/audio, tools).
 - Building libregnum for another platform (`make WINDOWS=1`, `ARM64=1`, `ANDROID=1`, an APK), or changing the build system.
 

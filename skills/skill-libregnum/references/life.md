@@ -42,6 +42,7 @@ In a level file:
 - Deciding is not at once: four times a second near, more seldom far away. A test steps the world some seconds before it looks.
 - `lrg_life_put()` and `guided: true` are for what the game moves (a player). `lrg_life_send()` for a cutscene; send with NULL gives it back.
 - Time only goes forward: `lrg_world_clock_skip()`, `life time skip=8`. Skipped hours grow grass, fade memories and leave everybody at most half hungry; nobody walks meanwhile.
+- Multiplayer with a server: `LrgLifeReplicator` there, `LrgLifeReplica` with each player; only what can be seen is sent, names included (`references/netcode.md`).
 - Rollback or replays: `deterministic: true` on `life3d`, or the same `eyes` for all peers.
 - Animals are shown by the editor's viewport only while the level plays; before that the overlays draw boxes.
 - Scripts cannot fill C arrays: use `lrg_life_explain()` instead of `lrg_life_get_percepts()`.

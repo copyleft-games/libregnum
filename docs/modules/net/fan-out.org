@@ -1,0 +1,184 @@
+#+title: Viewers
+#+description: LrgMatchBroadcast and LrgMatchViewer: one player sends a match once, a relay copies it to everybody who watches
+#+authors: Zach Podbielniak
+#+categories: libregnum modules net
+#+created: 2026-12-27T14:00:00-05:00
+#+updated: 2026-12-27T14:00:00-05:00
+#+version: 0.44
+
+* Viewers
+:PROPERTIES:
+:CUSTOM_ID: fan-out
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Net]]* > Viewers
+#+end_quote
+
+A match with an audience: one of the players sends it once to a [[file:relay.org][relay]], and the relay copies it to each who watches. For a hundred viewers the host sends what it sends for one. A viewer runs the game's own simulation from the players' inputs, so it can look from anywhere, and it has no way to say anything to the match. Since 0.44.
+
+| | A [[file:../replay/rollback.org][spectator of a session]] | A viewer |
+|-+---------------------------+----------|
+| Fed by | a player's machine, each one anew | the relay, from one stream |
+| How many | a few friends | as many as the relay's line carries |
+| Sees | what is final, a moment later | the same, half a second later or as much as you choose |
+| Knows the match's key | yes | no, a key of its own |
+| Learns the players' addresses | the host's | no |
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: fan-out-quick
+:END:
+The player who sends, usually the host. =ticket= allows =LRG_RELAY_ROLE_BROADCAST=, =view_key= is a key for the viewers, made like the match's (=lrg_udp_transport_generate_key()=) but never the same.
+
+#+begin_src c
+typedef struct
+{
+	LrgRollbackSession *session;
+	LrgMatchBroadcast  *broadcast;
+} Match;
+
+static gboolean
+let_others_watch (Match                 *match,
+                  const gchar           *relay_host,
+                  guint16                relay_port,
+                  const LrgRelayTicket  *ticket,
+                  GBytes                *view_key,
+                  GError               **error)
+{
+	match->broadcast = lrg_match_broadcast_new (match->session, relay_host, relay_port, ticket, view_key, error);
+	return match->broadcast != NULL;
+}
+
+/* every fixed step */
+static void
+match_step (Match                  *match,
+            const LrgInputSnapshot *input)
+{
+	g_autoptr(GError) error = NULL;
+
+	lrg_rollback_session_advance_frame (match->session, input, &error);
+	if (error != NULL)
+		g_warning ("The match is over: %s", error->message);
+	lrg_match_broadcast_update (match->broadcast);
+}
+
+/* the match is won: once, and then every frame until it is TRUE */
+static gboolean
+match_finish (Match *match)
+{
+	lrg_match_broadcast_finish (match->broadcast);
+	(void) lrg_rollback_session_poll (match->session, NULL);
+	lrg_match_broadcast_update (match->broadcast);
+	return lrg_match_broadcast_is_done (match->broadcast);
+}
+#+end_src
+
+Who watches. The simulation is made as the players make theirs: the same objects in the same order, the same number of players and actions.
+
+#+begin_src c
+/* every fixed step of the match, whatever the state is */
+static void
+watch_step (LrgMatchViewer *viewer)
+{
+	g_autoptr(GError) error = NULL;
+
+	if (!lrg_match_viewer_advance (viewer, &error))
+		g_message ("%s", error->message);
+	switch (lrg_match_viewer_get_state (viewer))
+	{
+	case LRG_MATCH_VIEWER_CONNECTING:
+	case LRG_MATCH_VIEWER_WAITING:
+		/* draw a word instead of the game */
+		break;
+	case LRG_MATCH_VIEWER_PLAYING:
+	case LRG_MATCH_VIEWER_ENDED:
+		/* draw lrg_match_viewer_get_simulation() */
+		break;
+	case LRG_MATCH_VIEWER_FAILED:
+		/* back to the menu */
+		break;
+	}
+}
+#+end_src
+
+=examples/relay-demo.c= has all of it in one program ([[file:../../examples/relay-demo.org][its page]]).
+
+** How it goes
+:PROPERTIES:
+:CUSTOM_ID: fan-out-how
+:END:
+- What is sent are the inputs of all players for frames that are /final/: no rollback can change them. Ten times a second a record with the last few frames goes out.
+- Every =key-interval= seconds a whole state of the simulation goes with it, a /key/, in pieces between the inputs. A viewer who comes later begins at the last key and catches up unseen, at most eight frames a call.
+- The relay keeps the stream from the last whole key on, numbered. A viewer says which numbers it has; the relay sends it again what is missing. The same is done between host and relay. In the tests a fifth of all datagrams is lost on both halves of the way, and viewers with =buffer= 90 see every frame.
+- A viewer whose line is too thin skips to a newer key. After the third time it is put out (=LRG_RELAY_ERROR_TOO_SLOW=). The others notice nothing.
+- A viewer compares its own state with each key. If they differ, =::desync= names the frame: some part of the game is not in the state or [[file:../replay/determinism.org][not deterministic]]. It goes on.
+- If the relay starts again, broadcast and viewers come back by themselves.
+
+** Properties
+:PROPERTIES:
+:CUSTOM_ID: fan-out-properties
+:END:
+| Object | Property | Default | Range | Meaning |
+|--------+----------+---------+-------+---------|
+| =LrgMatchBroadcast= | =bytes-per-second= | 131072 | from 4096 | how much is sent to the relay |
+| | =key-interval= | 10 | 0.5 to 600 s | between two states. Shorter: viewers begin sooner, more is sent |
+| | =delay= | 0 | 0 to 600 s | viewers see the match so much later |
+| =LrgMatchViewer= | =buffer= | 18 | frames | that wait before the first is shown. More bears a worse line |
+
+*** Against helpers
+Somebody who watches could tell a player what the other does. With =delay= nothing leaves the host's machine earlier, so neither the relay nor a viewer with a changed program can have it before. Set it before the match begins.
+
+*** How much it takes
+A record of inputs is small: the host of the test's two players sends 115 datagrams in 14 s, keys included, whether one watches or a hundred, and the relay about 11,000 for the hundred. What costs is the size of a state: =lrg_simulation_save_bytes()= of your game, divided by =key-interval=, has to fit well into =bytes-per-second=, and the relay's =stream-cache= has to hold two states and what lies between.
+
+** The end
+:PROPERTIES:
+:CUSTOM_ID: fan-out-end
+:END:
+=lrg_match_broadcast_finish()= takes the session's current frame as the last. The newest frames are not final yet when a match stops: what the others did in them is on its way. So keep polling the session and updating the broadcast until =lrg_match_broadcast_is_done()=; it takes about a round trip. If the others are gone, the stream ends after seven seconds with what is final by then. Viewers go to =ENDED= after the last frame.
+
+If the sending player leaves in the middle, another one with a ticket for =broadcast= can make an =LrgMatchBroadcast= of its own; viewers go on with its first key. One at a time: the relay takes the stream that began last.
+
+** What is in the stream
+:PROPERTIES:
+:CUSTOM_ID: fan-out-wire
+:END:
+Records as the relay numbers them ([[file:relay.org::#relay-wire][its wire]]), at most 1199 bytes each:
+
+#+begin_example
+record    u64 salt   ciphertext   tag 16
+#+end_example
+
+ChaCha20-Poly1305. The key comes by HKDF-SHA256 from the viewers' key and the salt followed by the u32 number of the stream; the nonce is the record's number, and the stream's number and the flags are authenticated with it. The salt is random for each stream. The content begins with u8 kind:
+
+| Kind | Content |
+|------+---------|
+| 1 key | i64 frame, u8 players, u32 size, u32 offset, u64 hash of the whole, a piece of the state before that frame |
+| 2 inputs | i64 first frame, u8 players, u8 frames; for each frame the input of each player, as [[file:../replay/replay-format.org][replays]] have it |
+| 3 end | i64 how many frames the match had |
+
+** Who can do what
+:PROPERTIES:
+:CUSTOM_ID: fan-out-trust
+:END:
+- The relay cannot read the stream, but the viewers can: that is what their key is for. Give it to those who may watch.
+- The viewers' key opens nothing between the players.
+- All viewers share one key, and what one can open one could also seal. A viewer alone gets nothing to the others, for the relay takes a stream only from a ticket with =broadcast=. A viewer /together with/ whoever runs the relay could show the others a false match. The match itself cannot be touched that way.
+- A viewer has the whole state of the game, hidden cards and all. That is what =delay= is for.
+
+** If it does not work
+:PROPERTIES:
+:CUSTOM_ID: fan-out-trouble
+:END:
+| What you see | Look at |
+|--------------+---------|
+| =WAITING= for ever | nobody sends; the broadcast's ticket lacks the role =broadcast=, or names another room |
+| it takes long to begin | =key-interval=, and whether a state fits into the rate |
+| =FAILED=, =LRG_RELAY_ERROR_KEY= | another viewers' key |
+| =FAILED= with an =LrgReplayError= | the viewer's simulation has other objects, players or actions, or another version of the game |
+| =::desync= | see [[file:../replay/determinism.org][Determinism]] |
+| short stops | a larger =buffer= |
+
+** See also
+- [[file:relay.org][The relay]], [[file:../../guides/hosting-a-relay.org][Hosting a relay]]
+- [[file:../replay/rollback.org][Rollback sessions]] and their own spectators

@@ -16,6 +16,25 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.44.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-44-0
+:END:
+The fourth and last track of the [[file:epics/living-world.org][Living World epic]].
+
+- *Breaking: a peer over UDP needs a key.* =lrg_udp_transport_add_peer()= fails without =lrg_udp_transport_set_key()=; for a local test call =lrg_udp_transport_set_insecure (transport, TRUE)= first.
+- *Breaking: the wire version of =LrgUdpTransport= is 2.* 0.44 does not talk to 0.40 to 0.43 and says so. All players of a match need the same version, as before.
+- *Forward secrecy* ([[file:modules/replay/udp-transport.org][page]]): each link agrees on keys of its own (X25519) that are wiped with it. Who gets hold of a match's key later cannot read what was recorded.
+- *Through home routers* ([[file:modules/net/nat.org][page]]): =LrgNatTraversal= begins a match through a relay, opens a direct way and moves the match onto it, and falls back when it breaks.
+- *A relay of your own* ([[file:guides/hosting-a-relay.org][guide]], [[file:modules/net/relay.org][reference]]): =lrgrelay=, with a =Containerfile= and a quadlet. Tickets from the lobby, limits on rate and number; it never has a match's key. =LrgRelayServer= is the same in a program of your own.
+- *Viewers in numbers* ([[file:modules/net/fan-out.org][page]]): =LrgMatchBroadcast= sends a match once, the relay copies it to each =LrgMatchViewer=, mends what is lost, and can hold it back against helpers.
+- *Electricity in multiplayer* ([[file:modules/electric/multiplayer.org][page]]): =LrgElectricNet= sends what is switched, trips and breaks.
+- *Creatures in multiplayer* ([[file:modules/life/multiplayer.org][page]]): =LrgLifeReplicator= and =LrgLifeReplica=. A player's machine learns only what can be seen.
+- =LrgSealedTransport= seals any other carrier. =LrgDatagramSocket=, =LrgUdpSocket=: a transport over a socket of one's own, IPv6 and IPv4 at once.
+- =LrgVirtualInternet=: routers of every kind, delay and loss within a test, with a clock of its own.
+- =lrg_rollback_session_get_lead()=, for a game that keeps its pace itself; =lrg_loopback_network_set_endpoint_up()=.
+- Example: =relay-demo=. Fedora package of the relay's build that the engine already needed: =openssl-devel=.
+
 ** 0.43.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-43-0

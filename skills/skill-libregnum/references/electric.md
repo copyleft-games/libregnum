@@ -38,6 +38,7 @@ In a level file parts name what feeds them, with `from`; `to` only where a cable
 - `sensor3d` needs a `value`: with 0 it is always on.
 - Damp places: a `residual` breaker (0.03 A) before them, `watertight: true` on what lies in water. A breaker of 16 A does not save anybody; `shock3d` shows it.
 - Alternating current is reckoned in RMS with a power factor, without phases. This is for games, not for judging a real installation.
+- Multiplayer with a host: `LrgElectricNet` on `lrg_electric_component_get_wiring()`; guests cannot switch, they ask (`references/netcode.md`).
 - Rollback or replays: `deterministic: true` on `electric3d`.
 - A `pulse` is not prolonged by a second press: a light that stays on for a minute after the last one is a `delay` with `seconds: 0, seconds-off: 60`.
 - A `joint3d` counts how its *target* moves: to raise a gate joined to the world, `limit-min: -2, limit-max: 0, motor-velocity: -0.5`.

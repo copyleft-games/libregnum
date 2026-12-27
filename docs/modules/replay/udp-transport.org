@@ -131,8 +131,9 @@ play_over (LrgSimulation        *simulation,
 :PROPERTIES:
 :CUSTOM_ID: nat
 :END:
-The transport sends to the addresses it is given; it does not find them. The lobby sees each player's public address and port and tells the others. As both ends send from the first frame on, most home routers then let the answers in. Where they do not, a relay with a public address has to forward the datagrams. It needs no key.
+The transport sends to the addresses it is given; it does not find them. For players at home put an =LrgNatTraversal= beside it: it adds the peers as they appear, opens direct ways through the routers and falls back to a relay that cannot read the match. See [[file:../net/nat.org][Reaching each other]]. In a local network, or where the lobby knows addresses that can be reached, =lrg_udp_transport_add_peer()= is enough.
 
 ** See also
+- [[file:../net/nat.org][Reaching each other]] and [[file:../net/relay.org][the relay]]
 - [[file:rollback.org][Rollback sessions]]
 - [[file:../../guides/multiplayer.org][Shipping a multiplayer game]]

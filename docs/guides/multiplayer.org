@@ -1,5 +1,5 @@
 #+title: Shipping a multiplayer game
-#+description: Which kind of netcode a game needs, and the way from a deterministic simulation to a match over the internet: keys, waiting, drops, reconnecting, spectators; and judging shots on a server
+#+description: Which kind of netcode a game needs, and the way from a deterministic simulation to a match over the internet: keys, routers, relay, waiting, drops, reconnecting, viewers; judging shots on a server and what the engine's systems send
 #+authors: Zach Podbielniak
 #+categories: libregnum guides networking multiplayer rollback
 #+created: 2026-12-26T18:00:00-05:00
@@ -78,14 +78,58 @@ watch_session (LrgRollbackSession *session, gpointer hud)
 *** 4. Secure the links
 The lobby makes a key per match and hands it out with the addresses over TLS. See [[file:../modules/replay/udp-transport.org::#keys][Keys]]. For ranked games let it make one per pair of players.
 
-*** 5. Decide what a drop means
+*** 5. Get through the routers
+Players at home cannot be reached by their address alone. Run a relay ([[file:hosting-a-relay.org][ten minutes with Podman]]), have the lobby hand each player a ticket with the key, and put an =LrgNatTraversal= beside the transport:
+
+#+begin_src c
+typedef struct
+{
+    LrgUdpTransport    *transport;
+    LrgNatTraversal    *traversal;
+    LrgRollbackSession *session;
+} Online;
+
+/* everything but the simulation comes from the lobby */
+static gboolean
+go_online (Online *self, LrgSimulation *simulation, guint slot, GBytes *match_key,
+           const gchar *relay_host, guint16 relay_port, const gchar *ticket_text, GError **error)
+{
+    g_autoptr(LrgRelayTicket) ticket = lrg_relay_ticket_new_from_string (ticket_text, error);
+
+    if (ticket == NULL)
+        return FALSE;
+    self->transport = lrg_udp_transport_new (NULL, 0, error);
+    if (self->transport == NULL || !lrg_udp_transport_set_key (self->transport, slot, match_key, error))
+        return FALSE;
+    self->traversal = lrg_nat_traversal_new (self->transport, relay_host, relay_port, ticket, error);
+    if (self->traversal == NULL)
+        return FALSE;
+    self->session = lrg_rollback_session_new (simulation, LRG_ROLLBACK_TRANSPORT (self->transport), slot);
+    return TRUE;
+}
+
+/* each fixed step; the traversal first, in menus and pauses too */
+static void
+online_step (Online *self, const LrgInputSnapshot *input, GError **error)
+{
+    lrg_nat_traversal_update (self->traversal);
+    (void) lrg_rollback_session_advance_frame (self->session, input, error);
+}
+#+end_src
+
+The match begins through the relay at once and moves to a direct way when one opens. Show which it is (=::peer-path=), and offer players a switch to stay on the relay: a direct way shows them one another's address. All of it: [[file:../modules/net/nat.org][Reaching each other]].
+
+*** 6. Decide what a drop means
 The slot's input is empty from the frame in =player-disconnected= on, on every peer. A co-op game may go on. A duel should end: both players may each believe that the other one is gone, so let the lobby compare what they report.
 
-*** 6. Let people back in
-A program that crashed, slept or changed its network comes back as a late joiner into its old slot: the lobby asks the host to admit it and tells the others its new address (=lrg_udp_transport_add_peer()= again). Everything the match is made of has to be in the registered state; a joiner has only that. Test it with a joiner early on, because it finds state you forgot.
+*** 7. Let people back in
+A player whose router got another address is found again by the traversal within a second or two; the session only waits. A program that crashed or slept comes back as a late joiner into its old slot: the lobby asks the host to admit it and gives it a ticket again (without a traversal, tell the others its new address with =lrg_udp_transport_add_peer()=). Everything the match is made of has to be in the registered state; a joiner has only that. Test it with a joiner early on, because it finds state you forgot.
 
-*** 7. Leave properly
+*** 8. Leave properly
 Call =lrg_rollback_session_leave()= when the player quits, or the others wait for five seconds. After the last frame, =lrg_rollback_session_poll()= for a moment first so that everybody gets the end.
+
+*** 9. Let others watch
+Two or three friends can be [[file:../modules/replay/rollback.org][spectators]] of a session. For an audience one player sends the match once to the relay with an =LrgMatchBroadcast=, and everybody else runs an =LrgMatchViewer=: [[file:../modules/net/fan-out.org][Viewers]]. Viewers get a key of their own, never the match's. Give a tournament a =delay=.
 
 ** A game with a server
 :PROPERTIES:
@@ -95,6 +139,17 @@ Call =lrg_rollback_session_leave()= when the player quits, or the others wait fo
 2. Clients draw the others 50 to 100 ms in the past, between two updates they already have, and themselves at once.
 3. The server records everybody after each step in an =LrgLagCompensator=, and judges shots with it. See [[file:../modules/net/lag-compensation.org][Lag compensation]].
 4. Everything in a message is a claim: check it.
+5. What the engine's own systems send, so that it need not be worked out anew:
+
+| Of the level | Sent by | Page |
+|--------------+---------+------|
+| shots, blasts, panes, weather, gas | =LrgAirNet= | [[file:../modules/air/multiplayer.org][Air]] |
+| switches, fuses, burnt cables, controls | =LrgElectricNet= | [[file:../modules/electric/multiplayer.org][Electricity]] |
+| animals and people | =LrgLifeReplicator= | [[file:../modules/life/multiplayer.org][Creatures]] |
+| craters, broken walls, debris | =LrgMmoDestructionReplicator= | [[file:../modules/mmo/destruction-replication.org][Destruction]] |
+| everything else near a player | =LrgMmoReplicator= | [[file:../modules/mmo/index.org][MMO]] |
+
+In a rollback game none of these is needed: register each system's object with the =LrgSimulation=, and set =deterministic= where it has it.
 
 ** Before you ship
 :PROPERTIES:
@@ -105,6 +160,10 @@ Call =lrg_rollback_session_leave()= when the player quits, or the others wait fo
 - [ ] Killing a player's program at any moment leaves the others in one match.
 - [ ] A player can come back after a crash.
 - [ ] Every match has a key of its own; plain datagrams are refused.
+- [ ] Two players behind real home routers met, and two who can only meet through the relay (=LrgVirtualInternet= has both kinds; try real ones too).
+- [ ] Restarting a router and restarting the relay in a match ends nothing.
+- [ ] The relay's secret is on the lobby and the relay only, and tickets end.
+- [ ] A viewer who comes late sees the match to its last frame.
 - [ ] The rollback cost fits: =max-rollback= ticks and saves in one frame, on the slowest machine.
 
-=examples/netcode-demo.c= and =examples/lag-compensation-demo.c= run without a window and show all of it.
+=examples/netcode-demo.c= and =examples/lag-compensation-demo.c= run without a window and show sessions, keys and judged shots; [[file:../examples/relay-demo.org][relay-demo]] shows routers, the relay and viewers.

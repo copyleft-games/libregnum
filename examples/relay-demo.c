@@ -609,7 +609,7 @@ draw_world (Font   font,
 	{
 		draw_flow (homes[0], homes[1], OPEN, frame, 4.0f);
 		draw_flow ((Vector2) { homes[1].x, homes[1].y + 14.0f }, (Vector2) { homes[0].x, homes[0].y + 14.0f }, OPEN, frame, 4.0f);
-		draw_text_mid (font, ping >= 0.0 ? TextFormat ("straight, %.0f ms there and back", 1000.0 * ping) : "straight", 1130, 380, 26, OPEN);
+		draw_text_mid (font, ping >= 0.0 ? TextFormat ("straight, %.0f ms there and back", 1000.0 * ping) : "straight", 1110, 380, 26, OPEN);
 	}
 	else if (path == LRG_PEER_PATH_RELAY)
 		for (i = 0; i < 2; i++)

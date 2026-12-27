@@ -1,0 +1,59 @@
+#+title: Two players and a relay
+#+description: examples/relay-demo.c: two players behind simulated routers, a relay, a direct way through both, and viewers
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-27T14:50:00-05:00
+#+updated: 2026-12-27T14:50:00-05:00
+#+version: 0.44
+
+* Two players and a relay
+:PROPERTIES:
+:CUSTOM_ID: relay-demo
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Two players and a relay
+#+end_quote
+
+=examples/relay-demo.c= plays a match between two homes in one window. Only the internet between them is simulated, with delay, loss and routers; transport, traversal, relay, broadcast and viewers are what a game would ship.
+
+[[file:images/relay-demo.png]]
+
+| Seconds | What happens |
+|---------+--------------|
+| 0 | both knock at the relay, and the match begins through it (yellow) |
+| about 1 | a direct way is open (green), the relay's count for the players stands still |
+| 4 | four viewers come; Ada sends what she would send for one |
+| 8 | Ada's router loses its line and comes back with another address |
+| from then on | until you close it |
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: relay-demo-build
+:END:
+#+begin_src sh
+make examples
+examples/build/release/examples/relay-demo
+examples/build/release/examples/relay-demo --strict
+examples/build/release/examples/relay-demo --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--strict= | symmetric routers: no direct way opens, the relay carries all of it |
+| =--screenshot FILE=, =--frames N= | a PNG after N frames |
+| =--self-test= | plays 16 s with ordinary and with strict routers, without a window, and checks that both players and all viewers end with the same state (in =tests/test-examples-smoke.sh=) |
+
+Keys: V one more viewer, R Ada's router starts again, S ordinary or strict routers, Space holds.
+
+** How it is built
+:PROPERTIES:
+:CUSTOM_ID: relay-demo-how
+:END:
+- =world_init()= makes the internet, the relay's public address and the three keys: one of lobby and relay, one of the players, one of the viewers.
+- =player_init()= is what a player's program does: socket, transport, key, ticket, traversal, session.
+- =world_step()= has the order that matters: the traversal, the session, then the broadcast.
+- =try_match()= ends the match as a game should: both play to the same frame, then =lrg_match_broadcast_finish()=, and on until the viewers have seen the last one.
+
+** See also
+- [[file:../modules/net/nat.org][Reaching each other]], [[file:../modules/net/relay.org][The relay]], [[file:../modules/net/fan-out.org][Viewers]]
+- [[file:../guides/hosting-a-relay.org][Hosting a relay]]

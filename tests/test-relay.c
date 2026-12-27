@@ -180,6 +180,8 @@ test_ticket (void)
 	g_assert_cmpint (lrg_relay_ticket_get_valid_until (copy), ==, UNIX_TIME);
 	g_assert_cmpuint (lrg_relay_ticket_get_bytes_per_second (copy), ==, 12345);
 	g_assert_cmpmem (copy->key, sizeof copy->key, ticket->key, sizeof ticket->key);
+	lrg_relay_ticket_free (g_steal_pointer (&copy));
+	lrg_relay_ticket_free (NULL);
 
 	/* two of the same are not the same */
 	other = lrg_relay_ticket_new (secret, "match 7", 3, LRG_RELAY_ROLE_PLAYER, UNIX_TIME, 12345, &error);

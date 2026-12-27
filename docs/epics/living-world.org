@@ -35,7 +35,7 @@ Air, Liquids and Materials made the place behave. Nothing lives in it: =src/ai/=
 | Ears | =src/audio/= | =LrgHrtf= (a measured head, =.rhrtf=), =LrgBinaural= (what plays through it), =LrgHrtfFitting= |
 | Power | =src/electric/=, =src/machine/= | =LrgCircuit=, =LrgControlNet=, =LrgShock=, =LrgDriveTrain=; =electric3d=, =wire3d= and others; =.rcircuit= |
 | Life | =src/life/= | =LrgWorldClock=, =LrgSurroundings=, =LrgScentField=, =LrgSenses=, =LrgNeeds=; =life3d=, =creature3d=, =place3d=; =.creature.yaml=, =.routine.yaml= |
-| Net | =src/net/=, =src/replay/= | =LrgNatTraversal=, =lrgrelay= |
+| Net | =src/net/=, =src/replay/= | =LrgNatTraversal=, =LrgRelayServer= and =lrgrelay=, =LrgMatchBroadcast=, =LrgMatchViewer=, =LrgSealedTransport=; =LrgElectricNet=, =LrgLifeReplicator= |
 
 "Conductivity" alone means heat in this library, as in =LrgSubstance=; electricity uses =resistivity= (ohm m). "Generator" alone means something that makes worlds or assets.
 
@@ -60,7 +60,7 @@ Each is released for itself, as a minor version, in this order.
 | 1 Ears | released as 0.41.0 | the pinna by listening: only a person can tell |
 | 2 Power | released as 0.42.0 | arm64 is compiled, not run; a whole level of 500 parts costs 0.6 ms a step at rest and 1.1 ms while it switches, where 0.05 and 0.3 were planned (the circuit alone keeps to that) |
 | 3 Life | released as 0.43.0 | arm64 is compiled, not run; the numbers of the stride are unconfirmed; bodies that balance wait for =epic/soft= |
-| 4 Net | planned | |
+| 4 Net | released as 0.44.0 | arm64 is compiled, not run; no two real home networks have been tried, only simulated routers; ports are not guessed, so two symmetric routers need the relay |
 
 * Not in this epic
 :PROPERTIES:

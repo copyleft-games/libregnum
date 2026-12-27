@@ -1,0 +1,180 @@
+#+title: Hosting a relay
+#+description: lrgrelay on a server of your own with Podman and systemd: secret, configuration, firewall, tickets from the lobby, limits, what is logged, replacing the secret
+#+authors: Zach Podbielniak
+#+categories: libregnum guides networking hosting
+#+created: 2026-12-27T14:45:00-05:00
+#+updated: 2026-12-27T14:45:00-05:00
+#+version: 0.44
+
+* Hosting a relay
+:PROPERTIES:
+:CUSTOM_ID: hosting
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > Hosting a relay
+#+end_quote
+
+Players behind home routers need one machine that both can reach. =lrgrelay= is that machine's program: one UDP port, no database, no accounts, nothing on disk. What it does and cannot see is in [[file:../modules/net/relay.org][The relay]]. You need a server with a public address, and a lobby of your own that hands out tickets.
+
+** With Podman
+:PROPERTIES:
+:CUSTOM_ID: hosting-podman
+:END:
+*** 1. Build the image
+In the source tree, with =deps/yaml-glib= checked out:
+
+#+begin_src sh
+podman build -t localhost/lrgrelay -f examples/deploy/Containerfile.lrgrelay .
+#+end_src
+
+It holds the program, GLib, json-glib, libyaml and OpenSSL, about 156 MB, and runs as nobody.
+
+*** 2. Make the secret
+Lobby and relay share it, nobody else. The line as it stands is the secret; it is not decoded.
+
+#+begin_src sh
+podman run --rm localhost/lrgrelay secret | podman secret create lrgrelay -
+podman secret inspect --showsecret --format '{{.SecretData}}' lrgrelay   # once, for the lobby
+#+end_src
+
+*** 3. Configure and start it
+#+begin_src sh
+mkdir -p ~/.config/lrgrelay ~/.config/containers/systemd
+cp examples/deploy/lrgrelay.yaml ~/.config/lrgrelay/relay.yaml
+cp examples/deploy/lrgrelay.container ~/.config/containers/systemd/
+systemctl --user daemon-reload
+systemctl --user start lrgrelay
+loginctl enable-linger          # so that it runs when you are not logged in
+journalctl --user -u lrgrelay -f
+#+end_src
+
+The journal says =lrgrelay 0.44.0: serving at ::, port 7790=.
+
+*The network of the host is needed* (=Network=host= in the quadlet). A relay tells each player the address it sees the others at. Behind a forwarded port of a rootless container it would see one address for all of them, and no direct way would ever open.
+
+*** 4. Open the port
+UDP 7790, towards the machine and on it. With firewalld:
+
+#+begin_src sh
+sudo firewall-cmd --permanent --add-port=7790/udp && sudo firewall-cmd --reload
+#+end_src
+
+A cloud provider usually has a firewall of its own in front of that.
+
+** Without a container
+:PROPERTIES:
+:CUSTOM_ID: hosting-bare
+:END:
+=make lrgrelay= builds it alone, without a display or graphics libraries. Fedora packages: =gcc make pkgconf-pkg-config glib2-devel json-glib-devel libyaml-devel openssl-devel=.
+
+#+begin_src sh
+make lrgrelay
+build/release/lrgrelay secret > ~/.config/lrgrelay/secret
+chmod 600 ~/.config/lrgrelay/secret
+build/release/lrgrelay check --config ~/.config/lrgrelay/relay.yaml --secret-file ~/.config/lrgrelay/secret
+build/release/lrgrelay --config ~/.config/lrgrelay/relay.yaml --secret-file ~/.config/lrgrelay/secret
+#+end_src
+
+=check= reads the configuration, prints what it means, and ends; an unknown key or a value out of range is an error with its name.
+
+** Configuration
+:PROPERTIES:
+:CUSTOM_ID: hosting-config
+:END:
+#+begin_src yaml
+secret-file: /run/secrets/lrgrelay
+address: "::"
+port: 7790
+max-rooms: 500
+max-players: 16
+max-viewers: 100
+bytes-per-second: 262144
+viewer-bytes-per-second: 524288
+report-interval: 300
+#+end_src
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =secret-file= | needed | one secret a line, 16 characters or more. Tickets of all of them are taken |
+| =address= | ="::"= | all networks, IPv6 and IPv4; or one numeric address |
+| =port= | 7790 | 0 for a free one, which is then told |
+| =max-rooms= | 1000 | matches at one time |
+| =max-players= | 32 | in a match |
+| =max-viewers= | 200 | of a match |
+| =bytes-per-second= | 262144 | that a player may send through it. A ticket may say less, never more |
+| =viewer-bytes-per-second= | 1048576 | that a viewer is sent |
+| =stream-cache= | 16777216 | bytes of memory for a match that is watched |
+| =max-ticket-time= | 86400 | seconds a ticket may last |
+| =report-interval= | 300 | seconds between two lines of numbers, 0 for none |
+
+*** How large a machine
+Count bytes, not players. A rollback session sends some tens of bytes per frame and player to each other player; =lrg_udp_transport_get_stats()= and the relay's numbers have yours. Only matches that found no direct way go through the relay. The worst that can come is =max-rooms= times =max-players= times =bytes-per-second= in, and as much out, plus viewers times their rate: set the limits so that your line carries that, or accept that it does not in the worst case. Watched matches take =stream-cache= of memory each. It runs in one thread.
+
+** Tickets from your lobby
+:PROPERTIES:
+:CUSTOM_ID: hosting-tickets
+:END:
+With libregnum the lobby calls =lrg_relay_ticket_new()= ([[file:../modules/net/relay.org::#relay-tickets][how]]). A lobby in another language makes the same 60 bytes itself: [[file:../modules/net/relay.org::#relay-wire][the layout]] needs SHA-256, HMAC and 8 random bytes. For a first try the program makes them:
+
+#+begin_src sh
+lrgrelay ticket --config relay.yaml --room test --member 0 --minutes 30
+lrgrelay ticket --config relay.yaml --room test --member 1 --minutes 30
+lrgrelay ticket --config relay.yaml --room test --member 1 --role viewer
+#+end_src
+
+- Hand each player their own ticket, the key of the match and the relay's numeric address over HTTPS.
+- Room names should be random. Who knows the name still cannot come in without a ticket, but names in logs then say nothing.
+- Let a ticket last a little longer than a match, and hand out new ones to those who still play.
+
+** What it writes, and what it knows
+:PROPERTIES:
+:CUSTOM_ID: hosting-log
+:END:
+A line each =report-interval= seconds, and only if something happened:
+
+#+begin_example
+rooms 12, members 31, carried 80211, copied 41800, repaired 312, refused 0, dropped 4
+#+end_example
+
+| Number | If it grows |
+|--------+-------------|
+| carried | matches without a direct way. If it is all of them, see below |
+| copied, repaired | viewers; many repairs mean a bad line, the relay's if it is so for all |
+| refused | tickets not taken: a lobby with another secret or a wrong clock, or somebody trying |
+| dropped | nonsense, datagrams for somebody who left, or players above their rate |
+
+It never writes addresses, names, tickets or secrets, and keeps nothing on disk. While a match runs it has the players' addresses in memory, and their lines pass through your provider: say so in your privacy policy.
+
+** Replacing the secret
+:PROPERTIES:
+:CUSTOM_ID: hosting-rotate
+:END:
+1. Write the new secret as the first line and keep the old one as the second.
+2. Restart the relay. Matches that run come back by themselves within seconds.
+3. Have the lobby make tickets with the new one.
+4. When the last old ticket has ended, take the old line out and restart.
+
+With a Podman secret that is =podman secret create --replace lrgrelay FILE=.
+
+** Two relays
+:PROPERTIES:
+:CUSTOM_ID: hosting-two
+:END:
+Relays do not talk to one another. All of a match have to be sent to the same one; the lobby chooses, for instance by where the players are. If one goes away, matches with direct ways play on, the others end, so it is enough for the lobby to stop naming it.
+
+** If it does not work
+:PROPERTIES:
+:CUSTOM_ID: hosting-trouble
+:END:
+| What you see | Look at |
+|--------------+---------|
+| =UNREACHABLE= at the players | the firewall, twice; UDP, not TCP; =ss -ulnp= shows the port |
+| tickets are refused at once | the secret: a missing or added character, or decoded from Base64. The clock of the lobby or the relay |
+| =carried= counts every match | the container has no =Network=host=, or a load balancer hides the addresses |
+| it does not start: address in use | another =lrgrelay=; =systemctl --user status lrgrelay= |
+| permission denied for the secret | =uid=65534= in the quadlet's =Secret== line |
+
+** See also
+- [[file:../modules/net/relay.org][The relay]]: safety and protocol
+- [[file:../modules/net/nat.org][Reaching each other]], [[file:../modules/net/fan-out.org][Viewers]]
+- [[file:multiplayer.org][Shipping a multiplayer game]]
