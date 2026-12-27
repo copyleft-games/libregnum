@@ -212,7 +212,7 @@ test_clouds (void)
 	lrg_weather_field_set_cell (weather, 0, 0, 1.0f, 0.0f);
 	lrg_outdoors_set_weather (out, weather, 0.0, 0.0, 1.0);
 	lrg_outdoors_sample (out, at, 1.0, &grey);
-	physics_check ("life", "sunlight through a covered sky", "= Kasten and Czeplak 1980", "%", 25.0, 100.0 * grey.sun / clear.sun, 0.1);
+	physics_check ("life", "sunlight through a covered sky", "Kasten and Czeplak 1980", "%", 25.0, 100.0 * grey.sun / clear.sun, 0.1);
 	g_assert_cmpfloat (grey.rain, ==, 0.0);
 	g_assert_cmpfloat (grey.temperature, <, clear.temperature);
 	lrg_conditions_free (lrg_conditions_copy (&grey));

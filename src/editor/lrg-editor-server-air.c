@@ -29,6 +29,7 @@
 #include "../core/lrg-asset-cache.h"
 #include "../audio/lrg-audio-manager.h"
 #include "../audio/lrg-hrtf.h"
+#include "../substance/lrg-substance-private.h"
 #include "../world3d/components/lrg-audio-listener-component.h"
 #include "../world3d/components/lrg-audio-source-component.h"
 #include "../world3d/lrg-entity3d.h"
@@ -163,17 +164,25 @@ enter_world (EditorAirFound *found,
              EditorAirLook  *look,
              gboolean        wait)
 {
-	const gint64 start = g_get_monotonic_time ();
+	const gint64   start = g_get_monotonic_time ();
+	SubstanceNotes notes;
 
 	if (found->level == NULL)
 		return TRUE;
 	if (!wait && !_lrg_level_prepare_is_done (found->prepare))
 		return FALSE;
 	found->world = lrg_world3d_new ();
+	/* the level may be of a project that is closed by now, or be closed itself: a look
+	 * does not bring back their materials */
+	_lrg_substance_library_keep_notes (&notes);
 	if (_lrg_level_instantiate_3d_prepared (found->level, found->world, found->dir, g_steal_pointer (&found->prepare), &found->error))
 		found->coming = _lrg_air_report_begin (found->world);
 	else
 		g_clear_object (&found->world);
+	if (found->level_no == look->replaced)
+		_lrg_substance_library_return_project (&notes);
+	else
+		_lrg_substance_library_return_notes (&notes);
 	lrg_asset_cache_release (lrg_asset_cache_get_default ());
 	g_clear_object (&found->level);
 	found->blocked += seconds_since (start);

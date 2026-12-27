@@ -685,7 +685,14 @@ test_beside (Fixture       *f,
 	g_assert_cmpstr (look_at (world, 0).species, ==, "wolf");
 	g_assert_cmpstr (look_at (world, 0).routine, ==, "rounds");
 	g_object_get (life, "bodies", &found, NULL);
-	g_assert_true (g_str_has_prefix (found, "deer=/"));
+	g_assert_true (g_str_has_prefix (found, "deer="));
+	{
+		g_autofree gchar *path = g_strndup (found + strlen ("deer="), strcspn (found + strlen ("deer="), ";"));
+
+		/* "/tmp/..." here, "C:\\..." elsewhere */
+		g_assert_true (g_path_is_absolute (path));
+		g_assert_true (g_file_test (path, G_FILE_TEST_IS_REGULAR));
+	}
 	g_assert_true (g_str_has_suffix (found, "deer.rprefab; wolf"));
 	(void) g_unlink (rounds);
 	(void) g_unlink (prefab);

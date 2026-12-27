@@ -2121,6 +2121,15 @@ _lrg_substance_library_return_notes (SubstanceNotes *notes)
 }
 
 void
+_lrg_substance_library_return_project (SubstanceNotes *notes)
+{
+	if (notes->project_noted && notes->project != NULL)
+		_lrg_substance_library_note_project (notes->project);
+	g_clear_pointer (&notes->level, g_free);
+	g_clear_pointer (&notes->project, g_free);
+}
+
+void
 _lrg_substance_library_note_mod (const gchar *folder,
                                  gboolean     there)
 {

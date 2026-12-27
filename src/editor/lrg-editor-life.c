@@ -17,6 +17,7 @@
 #include "../level/lrg-level-instantiate.h"
 #include "../level/lrg-node-visual.h"
 #include "../substance/lrg-climate.h"
+#include "../substance/lrg-substance-private.h"
 #include "../life/lrg-creature-component.h"
 #include "../life/lrg-life-component.h"
 #include "../life/lrg-life-private.h"
@@ -1080,12 +1081,12 @@ judge (EditorLifeLook *look,
 	}
 }
 
-EditorLifeLook *
-editor_life_look (LrgEditor    *editor,
-                  const gchar  *project_dir,
-                  gdouble       hour,
-                  gdouble       seconds,
-                  GError      **error)
+static EditorLifeLook *
+look_at (LrgEditor    *editor,
+         const gchar  *project_dir,
+         gdouble       hour,
+         gdouble       seconds,
+         GError      **error)
 {
 	g_autofree gchar          *dir = NULL;
 	g_autoptr(LrgLevel)        level = editor_air_copy_level (editor, project_dir, &dir, error);
@@ -1132,5 +1133,22 @@ editor_life_look (LrgEditor    *editor,
 	}
 	judge (look, world, editor);
 	g_array_sort (look->findings, worst_first);
+	return look;
+}
+
+EditorLifeLook *
+editor_life_look (LrgEditor    *editor,
+                  const gchar  *project_dir,
+                  gdouble       hour,
+                  gdouble       seconds,
+                  GError      **error)
+{
+	EditorLifeLook *look;
+	SubstanceNotes  notes;
+
+	/* the level may be of a project that is closed by now, whose materials went with it */
+	_lrg_substance_library_keep_notes (&notes);
+	look = look_at (editor, project_dir, hour, seconds, error);
+	_lrg_substance_library_return_project (&notes);
 	return look;
 }
