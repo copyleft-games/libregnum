@@ -24,6 +24,7 @@
 #include "lrg-creature-component-private.h"
 #include "lrg-life-component.h"
 #include "lrg-life-private.h"
+#include "lrg-life-watch-private.h"
 
 #define CELLS     16u        /* of the weather, along each side */
 #define CELL      2000.0     /* m of each */
@@ -35,6 +36,7 @@ struct _LrgLifeComponent
 	LrgComponent parent_instance;
 
 	LrgLife         *life;
+	LrgLifeWatch    *watch;       /* what of the level its creatures get to know */
 	LrgWeatherField *weather;     /* NULL while it is always the same */
 	LrgWorld3D      *home;        /* weak: whose creatures it has */
 	LrgWorld3D      *seen;        /* the level while a step looks around in it */
@@ -359,6 +361,7 @@ let_go (LrgLifeComponent *self)
 		(void) lrg_life_remove (self->life, lrg_creature_component_get_id (g_ptr_array_index (all, i)));
 		_lrg_creature_component_join (g_ptr_array_index (all, i), NULL, 0);
 	}
+	_lrg_life_watch_let_go (self->watch);
 	g_clear_weak_pointer (&self->home);
 }
 
@@ -508,6 +511,7 @@ lrg_life_component_fixed_update (LrgComponent *component,
 	for (i = 0; i < all->len; i++)
 		_lrg_creature_component_report (g_object_ref (g_ptr_array_index (all, i)), (gdouble) step);
 	set_eyes (self, world);
+	_lrg_life_watch_step (self->watch, world, all, (gdouble) step, self->deterministic);
 	before = lrg_world_clock_get_ticks (lrg_life_component_get_clock (self));
 	self->seen = world;
 	lrg_life_step (self->life, MIN ((gdouble) step, 1.0));
@@ -625,6 +629,7 @@ lrg_life_component_save_state (LrgSimStateful *stateful,
 		plain = G_BYTE_ORDER == G_BIG_ENDIAN ? g_variant_byteswap (sky) : g_variant_get_normal_form (sky);
 		lrg_state_buffer_write_data (buffer, g_variant_get_data (plain), g_variant_get_size (plain));
 	}
+	_lrg_life_watch_save (self->watch, buffer);
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->life), buffer);
 }
 
@@ -637,6 +642,8 @@ lrg_life_component_load_state (LrgSimStateful  *stateful,
 	LrgWorld3D        *world = lrg_component_get_world3d (LRG_COMPONENT (self));
 	g_autoptr(GVariant) before = NULL;
 	g_autoptr(GVariant) sky = NULL;
+	g_autoptr(GArray)  fires = NULL;
+	gdouble            waited = 0.0;
 
 	if (world != NULL && lrg_life_component_find (world) == self)
 		gather (self, world);
@@ -662,12 +669,16 @@ lrg_life_component_load_state (LrgSimStateful  *stateful,
 			return FALSE;
 		}
 	}
-	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->life), buffer, error))
+	fires = _lrg_life_watch_read (buffer, &waited);
+	if (fires == NULL)
+		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "the state of the fires is damaged");
+	if (fires == NULL || !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->life), buffer, error))
 	{
 		if (before != NULL)
 			(void) lrg_weather_field_restore_state (self->weather, before, NULL);
 		return FALSE;
 	}
+	_lrg_life_watch_take (self->watch, fires, waited);
 	find_again (self);
 	return TRUE;
 }
@@ -806,6 +817,7 @@ lrg_life_component_finalize (GObject *object)
 	LrgLifeComponent *self = LRG_LIFE_COMPONENT (object);
 
 	g_clear_object (&self->weather);
+	_lrg_life_watch_free (self->watch);
 	g_object_unref (self->life);
 	g_free (self->date);
 	g_free (self->climate);
@@ -915,6 +927,7 @@ lrg_life_component_init (LrgLifeComponent *self)
 	g_autoptr(LrgClimate) climate = lrg_climate_new ("country");
 
 	self->life = lrg_life_new (NULL);
+	self->watch = _lrg_life_watch_new (self->life);
 	self->date = g_strdup ("2026-06-15");
 	self->hour = 8.0f;
 	self->day_length = 1200.0f;

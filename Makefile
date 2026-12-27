@@ -1962,6 +1962,7 @@ SOURCES := \
 	src/life/lrg-life-senses.c \
 	src/life/lrg-life-mind.c \
 	src/life/lrg-creature-component.c \
+	src/life/lrg-life-watch.c \
 	src/life/lrg-life-component.c \
 	src/electric/lrg-sparse.c \
 	src/machine/lrg-drive-train.c \

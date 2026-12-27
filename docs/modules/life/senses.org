@@ -38,7 +38,26 @@ Loudness is in dB 1 m away. It falls by 6 dB with each doubling of the distance 
 
 It was planned as a grid. A grid of affordable cells spreads scent across the wind far more than air does, so it became puffs.
 
+** What a level tells by itself
+
+In a level with =life3d= nothing has to be connected. Each creature knows a kind by its word, so =fears: {shot: 0.8}= in its species says how much it minds. Kinds that did it harm it fears from then on, whatever the species says.
+
+| kind | when | what happens |
+|------+------+--------------|
+| =fire= | something burns in the level's [[file:../destruction/fire.org][fire]] | all that burns in a cube of 4 m is one thing, seen, heard and smelled for as long as it burns |
+| =blast= | an explosion in the destruction world, or an =air-charge3d= | a noise by its energy: 210 dB at 1 m for a kilogram of TNT, 10 dB more for ten times that |
+| =crash= | a blow that broke something | a noise by its energy |
+| =shot= | an =air-gun3d= fires, or a =wound3d= on the creature is hit | a noise of 160 dB; a hit hurts, and it runs from where the bullet came |
+| =shock= | a =shock3d= on the creature feels current | it keeps away from there; cramps cost health, and a heart that stops kills |
+| =gas= | the air where its nose is poisons it, or lacks oxygen | it loses health by [[file:../air/gas.org][Purser's dose]] and runs from where it is worst |
+
+- A =wound3d= on a creature that bleeds takes its health with the blood: none is left at a loss of 45 %.
+- An =audio-source3d= on a creature plays when it calls.
+- With =deterministic: true= gas is left out: the air is reckoned on other threads, and no two machines have it at the same step. All else is told in the same step everywhere, and is saved with the life.
+
 ** Limits and guesses
+- Fires, wounds and air are looked at four times a second. No more than 64 fires are told apart.
+- That a jolt costs 2 % of health is a guess, and so is the sound of a crash: a ten-thousandth of what a blast of the same energy has.
 :PROPERTIES:
 :CUSTOM_ID: senses-limits
 :END:

@@ -14,6 +14,7 @@
 
 #include "../core/lrg-detmath-private.h"
 #include "../lrg-log.h"
+#include "../world3d/components/lrg-audio-source-component.h"
 #include "../world3d/components/lrg-nav-agent-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
@@ -305,7 +306,13 @@ _lrg_creature_component_tell (LrgCreatureComponent *self,
 	else if (strcmp (signal, "died") == 0)
 		g_signal_emit (self, signals[SIGNAL_DIED], 0, cause);
 	else
+	{
+		LrgComponent *voice = lrg_entity3d_get_component (lrg_component_get_entity (LRG_COMPONENT (self)), LRG_TYPE_AUDIO_SOURCE_COMPONENT);
+
+		if (voice != NULL && lrg_component_get_enabled (voice))
+			(void) lrg_audio_source_component_play (LRG_AUDIO_SOURCE_COMPONENT (voice));
 		g_signal_emit (self, signals[SIGNAL_CALLED], 0);
+	}
 }
 
 /* ==========================================================================
@@ -537,7 +544,7 @@ lrg_creature_component_class_init (LrgCreatureComponentClass *klass)
 	 * LrgCreatureComponent::called:
 	 * @self: an #LrgCreatureComponent
 	 *
-	 * It cries out.
+	 * It cries out.  An `audio-source3d` on its entity plays by itself then.
 	 *
 	 * Since: 0.43
 	 */
