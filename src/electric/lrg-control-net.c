@@ -16,6 +16,7 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
 #include "lrg-control-net.h"
+#include "lrg-wiring-private.h"
 
 #define STATE_VERSION 1u
 #define MAX_BLOCKS    65535u
@@ -61,6 +62,7 @@ struct _LrgControlNet
 	gpointer             meter_data;
 	GDestroyNotify       meter_destroy;
 	gboolean             stepping;
+	gboolean             told;        /* somebody else reckons */
 };
 
 enum
@@ -587,6 +589,8 @@ lrg_control_net_step (LrgControlNet *self,
 	/* a meter may not let time pass within a step */
 	g_return_if_fail (!self->stepping);
 
+	if (self->told)
+		return;
 	make_order (self);
 	self->stepping = TRUE;
 	for (i = 0; i < self->order->len; i++)
@@ -679,10 +683,50 @@ lrg_control_net_set (LrgControlNet *self,
 	g_return_val_if_fail (LRG_IS_CONTROL_NET (self), FALSE);
 
 	block = name != NULL ? g_hash_table_lookup (self->names, name) : NULL;
-	if (block == NULL || block->is.kind != LRG_CONTROL_KIND_INPUT || !is_from (value, -MOST, MOST))
+	if (self->told || block == NULL || block->is.kind != LRG_CONTROL_KIND_INPUT || !is_from (value, -MOST, MOST))
 		return FALSE;
 	block->set = block->is.value = value;
 	return TRUE;
+}
+
+void
+_lrg_control_net_set_told (LrgControlNet *self,
+                           gboolean       told)
+{
+	guint i;
+
+	/* what its inputs were before is not known: whatever is on has not just come on */
+	for (i = 0; self->told && !told && i < self->blocks->len; i++)
+	{
+		Block *block = g_ptr_array_index (self->blocks, i);
+
+		block->known = FALSE;
+		block->time = 0.0;
+	}
+	self->told = told;
+}
+
+/* What a block is on the host */
+void
+_lrg_control_net_tell (LrgControlNet *self,
+                       const gchar   *name,
+                       gdouble        value)
+{
+	Block   *block = g_hash_table_lookup (self->names, name);
+	gdouble  before;
+
+	if (block == NULL || !is_from (value, -MOST, MOST))
+		return;
+	before = block->value;
+	block->value = value;
+	if (block->is.kind == LRG_CONTROL_KIND_INPUT)
+		block->set = block->is.value = value;
+	if ((before >= ON) != (value >= ON) || (block->is.kind == LRG_CONTROL_KIND_COUNTER && before != value))
+	{
+		g_autofree gchar *own = g_strdup (name);
+
+		g_signal_emit (self, signals[SIGNAL_CHANGED], 0, own, value);
+	}
 }
 
 gboolean

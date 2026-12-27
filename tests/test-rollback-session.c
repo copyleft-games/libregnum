@@ -807,9 +807,11 @@ test_crashes_random (void)
  * Time synchronisation
  * ========================================================================== */
 
-/* How far peer 0 is ahead after it had a head start and a faster clock */
+/* How far peer 0 is ahead after it had a head start and a faster clock.
+ * With @by_hand the game holds the frames itself. */
 static gint64
 run_drift (gboolean  time_sync,
+           gboolean  by_hand,
            guint    *skipped,
            guint    *skipped_slow)
 {
@@ -817,6 +819,8 @@ run_drift (gboolean  time_sync,
     gint64 lead;
     guint t;
     guint i;
+    guint held = 0;
+    guint last_held = 0;
 
     match_init (&match, 2, 0, 11, 0.05, 0.0, 0.0);
     for (i = 0; i < 2; i++)
@@ -828,14 +832,26 @@ run_drift (gboolean  time_sync,
     {
         if (t >= 8)
             peer_tick (&match.peers[1]);
-        peer_tick (&match.peers[0]);
+        if (by_hand && t >= last_held + 10 && lrg_rollback_session_get_lead (match.peers[0].session) >= 1.0)
+        {
+            last_held = t;
+            held++;
+        }
+        else
+            peer_tick (&match.peers[0]);
+        /* whoever is behind has no lead */
+        if (t == 850 && !time_sync && !by_hand)
+        {
+            g_assert_cmpfloat (lrg_rollback_session_get_lead (match.peers[0].session), >, 2.0);
+            g_assert_cmpfloat (lrg_rollback_session_get_lead (match.peers[1].session), ==, 0.0);
+        }
         if (t % 50 == 0)
             peer_tick (&match.peers[0]);      /* 2 % fast */
         lrg_loopback_network_advance (match.network, SCENARIO_STEP);
     }
     lead = lrg_rollback_session_get_current_frame (match.peers[0].session) -
            lrg_rollback_session_get_current_frame (match.peers[1].session);
-    *skipped = lrg_rollback_session_get_skipped_frames (match.peers[0].session);
+    *skipped = by_hand ? held : lrg_rollback_session_get_skipped_frames (match.peers[0].session);
     *skipped_slow = lrg_rollback_session_get_skipped_frames (match.peers[1].session);
     assert_same_match (&match.peers[0], &match.peers[1], 800);
     match_clear (&match);
@@ -849,13 +865,18 @@ test_time_sync (void)
     guint skipped_slow;
 
     /* Without: ahead until the rollback window stops it, latency and all */
-    g_assert_cmpint (run_drift (FALSE, &skipped, &skipped_slow), >=, 7);
+    g_assert_cmpint (run_drift (FALSE, FALSE, &skipped, &skipped_slow), >=, 7);
     g_assert_cmpuint (skipped, ==, 0);
 
     /* With: the fast one gives way, the slow one never does */
-    g_assert_cmpint (ABS (run_drift (TRUE, &skipped, &skipped_slow)), <=, 2);
+    g_assert_cmpint (ABS (run_drift (TRUE, FALSE, &skipped, &skipped_slow)), <=, 2);
     g_assert_cmpuint (skipped, >=, 15);
     g_assert_cmpuint (skipped_slow, <=, 2);
+
+    /* The game does it itself, by the lead the session measures */
+    g_assert_cmpint (ABS (run_drift (FALSE, TRUE, &skipped, &skipped_slow)), <=, 2);
+    g_assert_cmpuint (skipped, >=, 15);
+    g_assert_cmpuint (skipped_slow, ==, 0);
 }
 
 static void

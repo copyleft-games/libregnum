@@ -103,6 +103,8 @@ struct _LrgWiring
 	LrgWiringHeat heat;               /* held is not kept, but reckoned */
 	GArray     *events;               /* Event, only within a step */
 	LrgControlNet *controls;
+	gboolean    told;                 /* a guest: the host says what happens, */
+	gboolean    telling;              /* and does so just now */
 };
 
 enum
@@ -921,6 +923,13 @@ lrg_wiring_get_name (LrgWiring *self,
 	return item != NULL ? item->name : NULL;
 }
 
+/* Whether only the host may change what happens to parts */
+static gboolean
+is_deaf (LrgWiring *self)
+{
+	return self->told && !self->telling;
+}
+
 /* Whether current could go through, and has not to be renewed. */
 static void
 look_at (LrgWiring         *self,
@@ -984,10 +993,10 @@ lrg_wiring_list (LrgWiring *self,
 }
 
 gboolean
-lrg_wiring_join (LrgWiring   *self,
-                 guint        id,
-                 const gchar *from,
-                 const gchar *to)
+_lrg_wiring_join (LrgWiring   *self,
+                  guint        id,
+                  const gchar *from,
+                  const gchar *to)
 {
 	Item  *item;
 	gchar *texts[2];
@@ -1011,6 +1020,18 @@ lrg_wiring_join (LrgWiring   *self,
 	item->is.to = texts[1];
 	self->loose = TRUE;
 	return TRUE;
+}
+
+gboolean
+lrg_wiring_join (LrgWiring   *self,
+                 guint        id,
+                 const gchar *from,
+                 const gchar *to)
+{
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+
+	/* a guest does not plug anything in by itself */
+	return !is_deaf (self) && _lrg_wiring_join (self, id, from, to);
 }
 
 gchar **
@@ -1049,7 +1070,7 @@ lrg_wiring_set_closed (LrgWiring *self,
 	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
 
 	item = find_item (self, id);
-	if (item == NULL || item->is.kind == LRG_WIRING_KIND_JUNCTION)
+	if (item == NULL || item->is.kind == LRG_WIRING_KIND_JUNCTION || is_deaf (self))
 		return FALSE;
 	/* breakers and fuses put out their arc inside */
 	if (!closed && (item->is.kind == LRG_WIRING_KIND_SWITCH || item->is.kind == LRG_WIRING_KIND_CABLE))
@@ -1068,7 +1089,7 @@ lrg_wiring_harm (LrgWiring     *self,
 	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
 
 	item = find_item (self, id);
-	if (item == NULL || item->metal == NULL || harm == 0 || (harm & ~(LRG_WIRING_HARM_CUT | LRG_WIRING_HARM_SHORT)) != 0 || !is_from (where, 0.0, 1.0))
+	if (item == NULL || is_deaf (self) || item->metal == NULL || harm == 0 || (harm & ~(LRG_WIRING_HARM_CUT | LRG_WIRING_HARM_SHORT)) != 0 || !is_from (where, 0.0, 1.0))
 		return FALSE;
 	if ((harm & ~item->harm) == 0)
 		return TRUE;
@@ -1217,6 +1238,8 @@ lrg_wiring_renew (LrgWiring *self,
 	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
 
 	item = find_item (self, id);
+	if (is_deaf (self))
+		return FALSE;
 	if (item == NULL || item->metal == NULL)
 		return item != NULL && item->main != 0 && lrg_circuit_renew (self->circuit, item->main);
 	/* a new cable, as warm as what is around it */
@@ -1396,6 +1419,8 @@ control (LrgWiring *self,
 	guint i;
 
 	lrg_control_net_step (self->controls, seconds);
+	if (self->told)
+		return;
 	for (i = 1; i < self->items->len; i++)
 	{
 		const Item       *item = ITEM (self, i);
@@ -1433,7 +1458,7 @@ wear_cable (LrgWiring *self,
             gdouble    seconds)
 {
 	item->burn_watts = 0.0;
-	if (item->through > 0.0)
+	if (item->through > 0.0 && !self->told)
 	{
 		/* its inner face is as hot as the conductor */
 		const gdouble hot = item->kelvin[0];
@@ -1470,6 +1495,8 @@ break_cable (LrgWiring *self,
 		harm |= LRG_WIRING_HARM_SHORT;
 	if (item->kelvin[0] >= item->melts)
 		harm |= LRG_WIRING_HARM_CUT;
+	if (self->told)
+		harm = item->harm;
 	told = ohms_by_metre (item->metal, item->is.area, item->told);
 	if (fabs (ohms_by_metre (item->metal, item->is.area, item->kelvin[0]) - told) > STALE * told)
 	{
@@ -2358,6 +2385,67 @@ _lrg_wiring_put_back (LrgWiring           *self,
 	item->harm = kept->harm;
 	item->where = item->harm != 0 ? CLAMP (kept->where, CLOSEST, 1.0 - CLOSEST) : 0.0;
 	(void) make_break (self, item);
+}
+
+/* ==========================================================================
+ * LrgElectricNet
+ * ========================================================================== */
+
+void
+_lrg_wiring_set_told (LrgWiring *self,
+                      gboolean   told,
+                      gboolean   telling)
+{
+	self->told = told;
+	self->telling = telling;
+	_lrg_circuit_set_told (self->circuit, told);
+	_lrg_control_net_set_told (self->controls, told);
+}
+
+void
+_lrg_wiring_tell (LrgWiring           *self,
+                  guint                id,
+                  const LrgWiringKept *is)
+{
+	Item          *item = find_item (self, id);
+	LrgWiringKept  was;
+
+	if (item == NULL || item->is.kind != is->kind || !_lrg_wiring_keep (self, id, &was))
+		return;
+	if (was.now.closed == is->now.closed && was.harm == is->harm && was.where == is->where &&
+	    (item->main == 0 || (was.now.broken == is->now.broken && was.now.level == is->now.level)))
+	{
+		self->heat.given += holds (item);
+		item->kelvin[0] = is->kelvin[0];
+		item->kelvin[1] = is->kelvin[1];
+		self->heat.given -= holds (item);
+		item->worn = is->now.worn;
+		item->burnt = is->burnt;
+		/* nothing flows otherwise for it: nothing has to be reckoned anew */
+		if (item->main != 0)
+			_lrg_circuit_set_worn (self->circuit, item->main, is->now.worn);
+		return;
+	}
+	if ((was.now.closed && !is->now.closed && (is->kind == LRG_WIRING_KIND_SWITCH || is->kind == LRG_WIRING_KIND_CABLE)) ||
+	    (is->harm & ~was.harm & LRG_WIRING_HARM_CUT) != 0)
+		strike (self, item, item->main != 0 ? item->main : item->core[LIVE]);
+	_lrg_wiring_put_back (self, id, is);
+}
+
+void
+_lrg_wiring_say (LrgWiring   *self,
+                 const gchar *name,
+                 gboolean     opened,
+                 guint        harm)
+{
+	const guint id = lrg_wiring_find (self, name);
+
+	g_object_ref (self);
+	if (id != 0 && opened)
+		g_signal_emit (self, signals[SIGNAL_OPENED], 0, id, name);
+	if (id != 0 && harm != 0 && lrg_wiring_find (self, name) == id)
+		g_signal_emit (self, signals[SIGNAL_HARMED], 0, id, name, harm);
+	g_object_unref (self);
 }
 
 /* ==========================================================================

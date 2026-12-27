@@ -82,6 +82,8 @@ Two computers never run at exactly 60 frames a second, and rarely start together
 
 It is on by default (=lrg_rollback_session_set_time_sync()=); =lrg_rollback_session_get_skipped_frames()= counts the frames held. =lrg_rollback_session_get_ping()= is the measured round trip in milliseconds.
 
+A game whose motion is so smooth that a held frame shows can do it itself: switch time synchronisation off and make the frames a little longer, say by one percent, while =lrg_rollback_session_get_lead()= is above half a frame. It is 0 for everybody but those who run ahead.
+
 ** Players that leave
 :PROPERTIES:
 :CUSTOM_ID: disconnects
@@ -229,8 +231,9 @@ extended only:              u8 epoch, i64 start, i64 cut
 
 | Transport | Use |
 |-----------+-----|
-| =LrgLoopbackNetwork= + =LrgLoopbackTransport= | In-process. A network object with its own clock (=lrg_loopback_network_advance()=), one endpoint per player; =set_latency (latency, jitter)= and =set_loss (loss, duplicate)= simulate a bad connection reproducibly from a seed. For tests, local multiplayer through the same code path, and bots. Give the sessions the network's clock with =lrg_rollback_session_set_time_func()=. |
+| =LrgLoopbackNetwork= + =LrgLoopbackTransport= | In-process. A network object with its own clock (=lrg_loopback_network_advance()=), one endpoint per player; =set_latency (latency, jitter)= and =set_loss (loss, duplicate)= simulate a bad connection reproducibly from a seed, and =set_endpoint_up()= cuts somebody off. For tests, local multiplayer through the same code path, and bots. Give the sessions the network's clock with =lrg_rollback_session_set_time_func()=. |
 | =LrgUdpTransport= | Real sockets, [[file:udp-transport.org][encrypted and authenticated]] with a key. |
+| =LrgSealedTransport= | The [[file:udp-transport.org::#sealed-transport][same encryption]] around a transport of your own. |
 
 The =net/= module's =LrgNetServer= / =LrgNetClient= are TCP and unsuitable for rollback (head-of-line blocking turns one lost packet into a stall).
 

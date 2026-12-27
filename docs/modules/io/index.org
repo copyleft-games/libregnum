@@ -16,6 +16,8 @@ Game file formats and network protocols are sequences of fixed-width integers, f
 
 Both are boxed types, so they work in collections, signals and through GObject Introspection.
 
+The replay module's =LrgStateBuffer= (simulation state, rollback datagrams) is built on these two since 0.6.2: its bytes live in a little-endian =LrgByteWriter= and its reads go through an =LrgByteReader= view, adding only the determinism layer's conventions on top (a sticky overrun flag checked once instead of per field, length-prefixed strings and blobs with a =NULL= marker, FNV-1a checksums). =lrg_state_buffer_new_reader()= returns an =LrgByteReader= over a state buffer's contents. See [[file:../replay/index.org][Replay module]].
+
 * Reading a chunked file
 Each chunk is read with its own sub-reader, so a corrupt chunk size can never make one chunk read into its neighbour:
 

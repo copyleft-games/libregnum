@@ -439,7 +439,8 @@ guint * lrg_wiring_list (LrgWiring *self,
  *
  * Unplugs it and plugs it in elsewhere.
  *
- * Returns: %FALSE when it is not there, or a name is no UTF-8
+ * Returns: %FALSE when it is not there, a name is no UTF-8, or a host decides
+ *   (#LrgElectricNet)
  *
  * Since: 0.42
  */

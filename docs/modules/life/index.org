@@ -16,6 +16,7 @@ Something has to live in a level. Here a deer drinks because it is thirsty, stop
 - [[file:memory.org][Memory, friends and news]]: what stays, grudges, and who tells whom
 - [[file:ecology.org][Animals of a whole land]]: counted far away, creatures near a player
 - [[file:bodies.org][Bodies of animals]]: a deer, a wolf and a dog, and =gait3d= that walks them
+- [[file:multiplayer.org][Multiplayer]]: =LrgLifeReplicator=, creatures of a server on the machines of its players
 - [[file:outdoors.org][Time, weather and warmth]]: one clock and one weather for a level, and what cold does to a body
 
 *Headers* - =life/*.h= (through =<libregnum.h>=)

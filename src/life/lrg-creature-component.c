@@ -52,6 +52,9 @@ struct _LrgCreatureComponent
 	gdouble     asked[3];         /* where its agent was sent */
 	gboolean    has_asked;
 	gboolean    bred;             /* made for one of an ecology */
+	/* of a guest */
+	gboolean    hidden;           /* its entity is off while the server has not told of it */
+	gboolean    stilled;          /* and its agent, for the server moves it */
 };
 
 G_DEFINE_FINAL_TYPE (LrgCreatureComponent, lrg_creature_component, LRG_TYPE_COMPONENT)
@@ -226,6 +229,51 @@ find_agent (LrgCreatureComponent *self)
 	       : NULL;
 }
 
+gboolean
+_lrg_creature_component_is_hidden (LrgCreatureComponent *self)
+{
+	return self->hidden;
+}
+
+/* What the server moves goes by no agent; who is out of sight is not there. */
+void
+_lrg_creature_component_obey (LrgCreatureComponent *self,
+                              gboolean              told)
+{
+	g_autoptr(LrgEntity3D)  entity = NULL;
+	g_autoptr(LrgComponent) agent = NULL;
+	gboolean                hide;
+
+	/* who hears that something is switched off may take all of it away */
+	if (lrg_component_get_entity (LRG_COMPONENT (self)) == NULL || (!told && !self->hidden && !self->stilled))
+		return;
+	entity = g_object_ref (lrg_component_get_entity (LRG_COMPONENT (self)));
+	agent = lrg_entity3d_get_component (entity, LRG_TYPE_NAV_AGENT_COMPONENT);
+	if (agent != NULL)
+		(void) g_object_ref (agent);
+	told = told && !self->guided && self->life != NULL;
+	if (told && agent != NULL && lrg_component_get_enabled (agent))
+	{
+		self->stilled = TRUE;
+		lrg_component_set_enabled (agent, FALSE);
+	}
+	hide = told && self->life != NULL && _lrg_life_find_creature (self->life, self->id) == NULL;
+	if (hide != self->hidden)
+	{
+		/* before it is off: the level lets those go that somebody else switched off */
+		self->hidden = hide;
+		lrg_entity3d_set_active (entity, !hide);
+	}
+	if (told || !self->stilled)
+		return;
+	self->stilled = FALSE;
+	if (agent != NULL)
+	{
+		lrg_component_set_enabled (agent, TRUE);
+		_lrg_creature_component_set_down (self);
+	}
+}
+
 void
 _lrg_creature_component_report (LrgCreatureComponent *self,
                                 gdouble               step)
@@ -238,6 +286,12 @@ _lrg_creature_component_report (LrgCreatureComponent *self,
 	gdouble  around;
 	guint    k;
 
+	/* what another one did may have taken it out of the life */
+	if (self->life == NULL)
+		return;
+	/* the server moves it, unless the game has put it somewhere itself */
+	if (!self->guided && _lrg_life_is_told (self->life))
+		return;
 	if (!self->guided && find_agent (self) == NULL)
 	{
 		/* its agent may have been taken from it */

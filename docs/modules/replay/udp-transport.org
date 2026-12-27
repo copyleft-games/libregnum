@@ -9,7 +9,7 @@
 
 =LrgUdpTransport= carries the packets of a [[file:rollback.org][rollback session]] over a non-blocking UDP socket. Addresses are numeric, IPv4 or IPv6; datagrams are at most 1200 bytes, so that none is split on the way.
 
-Without a key it checks only where a datagram claims to come from, and that is easily forged. *Set a key for every match that leaves your own network.*
+Every match has a key. Without one the transport takes no peers.
 
 ** Keys
 :PROPERTIES:
@@ -44,6 +44,26 @@ open_link (guint             me,
 
 The session needs no change: what it sends before the handshake is through is lost, and it repeats itself anyway. =lrg_udp_transport_is_peer_ready()= tells when a link is up. =lrg_udp_transport_get_n_rejected()= counts what was refused; a number that only grows while a link does not come up usually means different keys.
 
+** Why a link does not come up
+:PROPERTIES:
+:CUSTOM_ID: check-peer
+:END:
+=lrg_udp_transport_check_peer()= says it, as far as this end can tell. Show it to the player while a match waits for somebody:
+
+| Error | Meaning |
+|-------+---------|
+| =G_IO_ERROR_NOT_SUPPORTED= | The other end runs another version of the protocol: before 0.44, or newer than this one |
+| =G_IO_ERROR_PERMISSION_DENIED= | It seems to have another key, or another number than it was added with |
+| =G_IO_ERROR_NOT_FOUND= | There is no such peer |
+
+It is a hint. An older version proves that it holds the key; the other two anybody on the way can provoke. Once a link is up there is nothing to say.
+
+** In the clear
+:PROPERTIES:
+:CUSTOM_ID: insecure
+:END:
+Without a key =add_peer()= fails (=G_IO_ERROR_PERMISSION_DENIED=, since 0.44). =lrg_udp_transport_set_insecure (transport, TRUE)= allows it, for a test on one machine. There the source address alone tells who sent something, and that is easily forged.
+
 ** What it does
 :PROPERTIES:
 :CUSTOM_ID: protection
@@ -55,10 +75,10 @@ The session needs no change: what it sends before the handshake is through is lo
 | Reading along | Sees who talks to whom, when and how much, not what |
 | Sending recorded datagrams again, from this match or another | Dropped |
 | Sending somebody's datagrams back to them | Dropped: each direction has its own key |
-| Using it to flood somebody else | One answer of the same size per authenticated question, only to addresses the game added |
+| Using it to flood somebody else | One answer of the same size per authenticated question, only to addresses the game added. With a [[file:../net/nat.org][traversal]] a peer may come from a new address: a recorded hello sent again from a false one draws about 220 bytes for its 90, for 16 addresses at once and then one a second |
+| A match key that leaks after the match | Does not open what was recorded: the keys came from an exchange whose secrets are gone (/forward secrecy/) |
 | A flood of datagrams at a player | Not prevented: they are refused cheaply, but the line can still fill up |
-| Somebody who has the match key | Not prevented among those who share it |
-| A key that leaks after the match | Recorded traffic can then be read: there is no forward secrecy |
+| Somebody who has the match key | Not prevented among those who share it: they can pose as another player, and one who sits between two others during the match can read them |
 
 For a server with accounts and certificates use DTLS (=LrgMmoDatagram= in the [[file:../mmo/index.org][MMO module]]).
 
@@ -66,26 +86,54 @@ For a server with accounts and certificates use DTLS (=LrgMmoDatagram= in the [[
 :PROPERTIES:
 :CUSTOM_ID: wire
 :END:
-Little-endian. Each end of a link picks 16 random bytes, its /salt/, when it adds the other.
+Little-endian. Each end of a link makes an X25519 key pair (RFC 7748) when it adds the other, and wipes it with the link.
 
 #+begin_example
-hello (53 bytes)   u32 "LRUH"  u8 wants an answer  own salt 16  echo of the other's 16  tag 16
+hello (90 bytes)   u32 "LRUH"  u8 version 2  u8 wants an answer  u32 sender
+                   own public key 32  echo of the other's 32  tag 16
 data  (28 more)    u32 "LRUD"  u64 counter  ciphertext  tag 16
+probe              u32 "LRUP"  the same: which way is best, between two traversals
 #+end_example
 
-- Secrets come from the key by HKDF-SHA256, one per purpose, sender and receiver. The one for hellos needs no salt; the ones for data contain both.
-- A hello's tag is an HMAC-SHA256 cut to 16 bytes. A new salt is accepted only from a hello that repeats ours: a recording cannot know it. A peer that starts its program again comes with a new salt and is taken in the same way; its old salts are never accepted again.
+- A hello's tag is an HMAC-SHA256 cut to 16 bytes, with a secret from the key, one per sender and receiver. A new public key is accepted only from a hello that repeats ours: a recording cannot know it. A peer that starts its program again comes with a new one and is taken in the same way; its old ones are never accepted again. After 64 such restarts our own key is made anew, and the old ones are forgotten with it.
+- The secrets for data come by HKDF-SHA256 (RFC 5869) from the secret of the exchange followed by the key. The salt is both public keys, the sender's first; the info names purpose, sender and receiver. A public key that would give a known secret (a point of low order) is refused.
 - Data is sealed with ChaCha20-Poly1305 (OpenSSL). The counter is the nonce and never repeats under one key. The receiver remembers the last 1024 of them, so each datagram counts once, also when they arrive out of order.
 - A packet may be =LRG_UDP_TRANSPORT_MAX_DATAGRAM - LRG_UDP_TRANSPORT_OVERHEAD= bytes long. Sessions stay below that.
+- Version 1 (0.40 to 0.43) had random salts in place of public keys and hellos of 53 bytes. The two do not talk to each other.
 
-=tests/test-udp-transport.c= puts an attacker between the two ends, who changes every bit of a datagram, shortens it, holds it back, sends it twice, and replays a whole match against a peer that restarted.
+=tests/test-udp-transport.c= puts an attacker between the two ends, who changes every bit of a datagram, shortens it, holds it back, sends it twice, and replays a whole match against a peer that restarted. =tests/test-secure-link.c= checks the exchange against the numbers of its standard, and tries to open a recording with the match key.
+
+** Other ways to carry it
+:PROPERTIES:
+:CUSTOM_ID: sealed-transport
+:END:
+=LrgSealedTransport= puts the same links around any other =LrgRollbackTransport=, such as one over a platform's own peer-to-peer service:
+
+#+begin_src c
+static LrgRollbackSession *
+play_over (LrgSimulation        *simulation,
+           LrgRollbackTransport *carrier,
+           guint                 me,
+           GBytes               *match_key,
+           GError              **error)
+{
+    g_autoptr(LrgSealedTransport) sealed = lrg_sealed_transport_new (carrier, me, match_key, error);
+
+    if (sealed == NULL)
+        return NULL;
+    return lrg_rollback_session_new (simulation, LRG_ROLLBACK_TRANSPORT (sealed), me);
+}
+#+end_src
+
+=lrg_udp_transport_new_with_socket()= goes the other way: the transport over another =LrgDatagramSocket=. =lrg_udp_socket_new ("::", port, &error)= makes one that speaks IPv6 and IPv4.
 
 ** Getting through routers
 :PROPERTIES:
 :CUSTOM_ID: nat
 :END:
-The transport sends to the addresses it is given; it does not find them. The lobby sees each player's public address and port and tells the others. As both ends send from the first frame on, most home routers then let the answers in. Where they do not, a relay with a public address has to forward the datagrams. It needs no key.
+The transport sends to the addresses it is given; it does not find them. For players at home put an =LrgNatTraversal= beside it: it adds the peers as they appear, opens direct ways through the routers and falls back to a relay that cannot read the match. See [[file:../net/nat.org][Reaching each other]]. In a local network, or where the lobby knows addresses that can be reached, =lrg_udp_transport_add_peer()= is enough.
 
 ** See also
+- [[file:../net/nat.org][Reaching each other]] and [[file:../net/relay.org][the relay]]
 - [[file:rollback.org][Rollback sessions]]
 - [[file:../../guides/multiplayer.org][Shipping a multiplayer game]]

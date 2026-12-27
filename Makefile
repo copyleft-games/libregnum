@@ -540,6 +540,13 @@ PUBLIC_HEADERS := \
 	src/net/lrg-net-client.h \
 	src/net/lrg-net-stats.h \
 	src/net/lrg-lag-compensator.h \
+	src/net/lrg-datagram-socket.h \
+	src/net/lrg-virtual-internet.h \
+	src/net/lrg-relay-ticket.h \
+	src/net/lrg-relay-server.h \
+	src/net/lrg-nat-traversal.h \
+	src/net/lrg-match-broadcast.h \
+	src/net/lrg-match-viewer.h \
 	src/replay/lrg-state-buffer.h \
 	src/replay/lrg-sim-stateful.h \
 	src/replay/lrg-input-snapshot.h \
@@ -548,6 +555,7 @@ PUBLIC_HEADERS := \
 	src/replay/lrg-rollback-transport.h \
 	src/replay/lrg-loopback-transport.h \
 	src/replay/lrg-udp-transport.h \
+	src/replay/lrg-sealed-transport.h \
 	src/replay/lrg-rollback-session.h \
 	src/world3d/lrg-bounding-box3d.h \
 	src/world3d/lrg-spawn-point3d.h \
@@ -704,6 +712,7 @@ PUBLIC_HEADERS := \
 	src/life/lrg-door-component.h \
 	src/life/lrg-life-component.h \
 	src/life/lrg-life-brain.h \
+	src/life/lrg-life-replicator.h \
 	src/electric/lrg-circuit.h \
 	src/machine/lrg-drive-train.h \
 	src/machine/lrg-motor-sound.h \
@@ -711,6 +720,7 @@ PUBLIC_HEADERS := \
 	src/machine/lrg-machine-parts.h \
 	src/machine/lrg-motor-component.h \
 	src/electric/lrg-wiring.h \
+	src/electric/lrg-electric-net.h \
 	src/electric/lrg-control-net.h \
 	src/electric/lrg-control-component.h \
 	src/electric/lrg-electrode.h \
@@ -1770,6 +1780,15 @@ SOURCES := \
 	src/net/lrg-net-client.c \
 	src/net/lrg-net-stats.c \
 	src/net/lrg-lag-compensator.c \
+	src/net/lrg-secure-link.c \
+	src/net/lrg-datagram-socket.c \
+	src/net/lrg-virtual-internet.c \
+	src/net/lrg-relay-ticket.c \
+	src/net/lrg-relay-server.c \
+	src/net/lrg-relay-client.c \
+	src/net/lrg-nat-traversal.c \
+	src/net/lrg-match-broadcast.c \
+	src/net/lrg-match-viewer.c \
 	src/replay/lrg-state-buffer.c \
 	src/replay/lrg-sim-stateful.c \
 	src/replay/lrg-input-snapshot.c \
@@ -1778,6 +1797,7 @@ SOURCES := \
 	src/replay/lrg-rollback-transport.c \
 	src/replay/lrg-loopback-transport.c \
 	src/replay/lrg-udp-transport.c \
+	src/replay/lrg-sealed-transport.c \
 	src/replay/lrg-rollback-session.c \
 	src/world3d/lrg-bounding-box3d.c \
 	src/world3d/lrg-spawn-point3d.c \
@@ -1982,6 +2002,7 @@ SOURCES := \
 	src/life/lrg-life-watch.c \
 	src/life/lrg-life-component.c \
 	src/life/lrg-life-brain.c \
+	src/life/lrg-life-replicator.c \
 	src/electric/lrg-sparse.c \
 	src/machine/lrg-drive-train.c \
 	src/machine/lrg-motor-sound.c \
@@ -1991,6 +2012,7 @@ SOURCES := \
 	src/electric/lrg-circuit-laws.c \
 	src/electric/lrg-circuit.c \
 	src/electric/lrg-wiring.c \
+	src/electric/lrg-electric-net.c \
 	src/electric/lrg-control-net.c \
 	src/electric/lrg-control-component.c \
 	src/electric/lrg-sensor.c \
@@ -3126,6 +3148,7 @@ ifeq ($(BUILD_EDITOR_UI),1)
 	@$(MAKE) --no-print-directory lrgeditor
 endif
 endif
+	@$(MAKE) --no-print-directory lrgrelay
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 endif
@@ -3883,6 +3906,22 @@ $(LRGHRTF_BIN): src/launcher/lrghrtf.c $(LIBOUTDIR)/$(LIB_SHARED)
 	@$(MKDIR_P) $(dir $@)
 	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
 
+# lrgrelay: where the players of a match meet. A server program: it is linked
+# with the few objects it needs and not with the engine, so that a container
+# of it holds GLib, libyaml and OpenSSL and no graphics. `make lrgrelay` builds
+# it alone, without raylib.
+LRGRELAY_BIN := $(BUILDDIR)/lrgrelay$(EXE_EXT)
+LRGRELAY_OBJECTS := $(patsubst %,$(OBJDIR)/src/net/%.o,lrg-datagram-socket lrg-secure-link lrg-relay-ticket lrg-relay-server)
+
+.PHONY: lrgrelay
+lrgrelay: generate
+	@$(MAKE) --no-print-directory $(YAMLGLIB_STATIC) $(LRGRELAY_BIN)
+
+$(LRGRELAY_BIN): src/launcher/lrgrelay.c $(LRGRELAY_OBJECTS) $(YAMLGLIB_STATIC)
+	$(call print_link,lrgrelay)
+	@$(MKDIR_P) $(dir $@)
+	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGRELAY_OBJECTS) $(YAMLGLIB_STATIC) $(GLIB_LIBS) $(JSON_LIBS) $(YAML_LIBS) $(OPENSSL_LIBS) $(LRGRELAY_LIBS)
+
 # =============================================================================
 # lrgeditor (the level / scene / world editor application)
 # =============================================================================
@@ -4192,6 +4231,9 @@ endif
 	$(INSTALL_DATA) data/creatures/*.creature.yaml data/creatures/README.org $(DESTDIR)$(DATADIR)/libregnum/creatures/
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies
 	$(INSTALL_DATA) data/creatures/bodies/* $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies/
+	@$(MAKE) --no-print-directory lrgrelay
+	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
+	$(INSTALL_PROGRAM) $(LRGRELAY_BIN) $(DESTDIR)$(BINDIR)/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
@@ -4238,6 +4280,7 @@ uninstall:
 	$(RM) $(DESTDIR)$(BINDIR)/lrgpack$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgmaterial$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrghrtf$(EXE_EXT)
+	$(RM) $(DESTDIR)$(BINDIR)/lrgrelay$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditor$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/emacs/site-lisp/libregnum.el
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes

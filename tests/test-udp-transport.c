@@ -238,8 +238,19 @@ test_keys (void)
     g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
     g_clear_error (&error);
 
+    /* Without a key there are no peers, unless somebody says so */
+    g_assert_false (lrg_udp_transport_add_peer (transport, 1, "127.0.0.1", 9, &error));
+    g_assert_error (error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED);
+    g_clear_error (&error);
+    g_assert_false (lrg_udp_transport_get_insecure (transport));
+    lrg_udp_transport_set_insecure (transport, TRUE);
+    g_assert_true (lrg_udp_transport_get_insecure (transport));
+
     /* A peer in the clear is ready at once, and gets no key later */
     g_assert_false (lrg_udp_transport_is_peer_ready (transport, 1));
+    g_assert_false (lrg_udp_transport_check_peer (transport, 1, &error));
+    g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
+    g_clear_error (&error);
     g_assert_true (lrg_udp_transport_add_peer (transport, 1, "127.0.0.1", 9, &error));
     g_assert_true (lrg_udp_transport_is_peer_ready (transport, 1));
     g_assert_false (lrg_udp_transport_set_key (transport, 0, key, &error));
@@ -354,15 +365,184 @@ test_wrong_key (void)
     g_assert_cmpuint (shake_hands (&wire), ==, 10);
     g_assert_false (lrg_udp_transport_is_peer_ready (wire.a, 1));
     g_assert_cmpuint (lrg_udp_transport_get_n_rejected (wire.a), >, 0);
+    g_assert_false (lrg_udp_transport_check_peer (wire.a, 1, &error));
+    g_assert_error (error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED);
+    g_clear_error (&error);
 
     /* A key of their own puts that right */
     g_assert_true (lrg_udp_transport_set_peer_key (wire.b, 0, key, &error));
     g_assert_true (lrg_udp_transport_set_peer_key (wire.a, 1, key, &error));
     g_assert_cmpuint (shake_hands (&wire), <, 10);
+    g_assert_true (lrg_udp_transport_check_peer (wire.a, 1, &error));
+    g_assert_no_error (error);
     say (wire.a, 1, "hello");
     pass_on (&wire);
     assert_hears (wire.b, "hello");
     wire_clear (&wire);
+}
+
+/* One end still runs 0.43: it is refused, and the player can be told why */
+static void
+test_old_version (void)
+{
+    g_autoptr(GBytes) key = lrg_udp_transport_generate_key ();
+    g_autoptr(GError) error = NULL;
+    g_autoptr(GHmac) hmac = NULL;
+    guint8 zeros[32] = { 0 };
+    guint8 info[25] = { 0 };
+    guint8 extracted[32];
+    guint8 secret[32];
+    guint8 hello[53];
+    guint8 digest[32];
+    gsize size = 32;
+    Wire wire;
+
+    /* What 0.40 to 0.43 sent first: HKDF, "LRUH", wants an answer, a salt */
+    hmac = g_hmac_new (G_CHECKSUM_SHA256, zeros, sizeof (zeros));
+    g_hmac_update (hmac, g_bytes_get_data (key, NULL), (gssize) g_bytes_get_size (key));
+    g_hmac_get_digest (hmac, extracted, &size);
+    g_clear_pointer (&hmac, g_hmac_unref);
+    memcpy (info, "lrg-udp hello", 13);
+    info[16] = 1;                      /* from player 1 to player 0 */
+    info[24] = 1;
+    hmac = g_hmac_new (G_CHECKSUM_SHA256, extracted, sizeof (extracted));
+    g_hmac_update (hmac, info, sizeof (info));
+    g_hmac_get_digest (hmac, secret, &size);
+    g_clear_pointer (&hmac, g_hmac_unref);
+    memset (hello, 0, sizeof (hello));
+    memcpy (hello, "LRUH\1", 5);
+    memset (hello + 5, 0x33, 16);
+    hmac = g_hmac_new (G_CHECKSUM_SHA256, secret, sizeof (secret));
+    g_hmac_update (hmac, hello, 37);
+    g_hmac_get_digest (hmac, digest, &size);
+    memcpy (hello + 37, digest, 16);
+
+    wire_init (&wire, key, key);
+    inject (wire.as_b, lrg_udp_transport_get_port (wire.a), hello, sizeof (hello));
+    assert_hears (wire.a, NULL);
+    g_assert_cmpuint (lrg_udp_transport_get_n_rejected (wire.a), ==, 1);
+    g_assert_false (lrg_udp_transport_is_peer_ready (wire.a, 1));
+    g_assert_false (lrg_udp_transport_check_peer (wire.a, 1, &error));
+    g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED);
+    wire_clear (&wire);
+}
+
+/* The same links over somebody else's transport, with loss and disorder */
+static void
+test_sealed (void)
+{
+    g_autoptr(LrgLoopbackNetwork) network = lrg_loopback_network_new (77);
+    g_autoptr(GBytes) key = lrg_udp_transport_generate_key ();
+    g_autoptr(GBytes) pair = lrg_udp_transport_generate_key ();
+    g_autoptr(GBytes) weak = g_bytes_new_static ("short", 5);
+    g_autoptr(GError) error = NULL;
+    LrgSealedTransport *ends[3];
+    LrgRollbackTransport *carriers[3];
+    LrgRollbackSession *sessions[3];
+    Scenario *scenarios[3];
+    guint64 sums[3] = { 0, 0, 0 };
+    guint t;
+    guint i;
+
+    lrg_loopback_network_set_latency (network, 0.03, 0.02);
+    lrg_loopback_network_set_loss (network, 0.1, 0.05);
+    for (i = 0; i < 3; i++)
+    {
+        carriers[i] = LRG_ROLLBACK_TRANSPORT (lrg_loopback_network_create_endpoint (network, i));
+        g_assert_null (lrg_sealed_transport_new (carriers[i], i, weak, &error));
+        g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+        g_clear_error (&error);
+        ends[i] = lrg_sealed_transport_new (carriers[i], i, key, &error);
+        g_assert_no_error (error);
+        g_assert_true (lrg_sealed_transport_get_carrier (ends[i]) == carriers[i]);
+        scenarios[i] = scenario_new (6, 3);
+        sessions[i] = lrg_rollback_session_new (scenarios[i]->simulation, LRG_ROLLBACK_TRANSPORT (ends[i]), i);
+    }
+    /* two of them have a key between themselves */
+    g_assert_false (lrg_sealed_transport_set_peer_key (ends[0], 1, weak, &error));
+    g_clear_error (&error);
+    g_assert_true (lrg_sealed_transport_set_peer_key (ends[0], 1, pair, &error));
+    g_assert_true (lrg_sealed_transport_set_peer_key (ends[1], 0, pair, &error));
+
+    for (t = 0; t < 600; t++)
+    {
+        g_autoptr(GBytes) forged = g_bytes_new_static ("LRUDforged forged forged forged!", 32);
+
+        for (i = 0; i < 3; i++)
+        {
+            gint64 frame = lrg_rollback_session_get_current_frame (sessions[i]);
+            g_autoptr(LrgInputSnapshot) input = scripted_input (i, frame);
+
+            if (frame < 200)
+                lrg_rollback_session_advance_frame (sessions[i], input, &error);
+            else
+                lrg_rollback_session_poll (sessions[i], &error);
+            g_assert_no_error (error);
+        }
+        lrg_rollback_transport_send (carriers[2], 0, forged);
+        lrg_loopback_network_advance (network, SCENARIO_STEP);
+    }
+    for (i = 0; i < 3; i++)
+        g_assert_true (lrg_rollback_session_lookup_checksum (sessions[i], 180, &sums[i]));
+    g_assert_cmpuint (sums[0], ==, sums[1]);
+    g_assert_cmpuint (sums[0], ==, sums[2]);
+    g_assert_true (lrg_sealed_transport_is_peer_ready (ends[0], 1));
+    g_assert_cmpuint (lrg_sealed_transport_get_n_rejected (ends[0]), >, 100);
+    g_assert_true (lrg_sealed_transport_remove_peer (ends[0], 1));
+    g_assert_false (lrg_sealed_transport_remove_peer (ends[0], 1));
+    g_assert_false (lrg_sealed_transport_is_peer_ready (ends[0], 1));
+    for (i = 0; i < 3; i++)
+    {
+        g_object_unref (sessions[i]);
+        scenario_free (scenarios[i]);
+        g_object_unref (ends[i]);
+        g_object_unref (carriers[i]);
+    }
+}
+
+/* A socket for both kinds of addresses, and one that is not a socket at all */
+static void
+test_sockets (void)
+{
+    g_autoptr(LrgUdpSocket) both = NULL;
+    g_autoptr(LrgUdpSocket) four = NULL;
+    g_autoptr(GInetAddress) inet = g_inet_address_new_from_string ("127.0.0.1");
+    g_autoptr(GSocketAddress) to = NULL;
+    g_autoptr(GInetSocketAddress) from = NULL;
+    g_autoptr(GInetSocketAddress) back = NULL;
+    g_autoptr(GBytes) got = NULL;
+    g_autoptr(GBytes) answer = NULL;
+    g_autoptr(GError) error = NULL;
+
+    g_assert_null (lrg_udp_socket_new ("localhost", 0, &error));
+    g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+    g_clear_error (&error);
+    four = lrg_udp_socket_new ("127.0.0.1", 0, &error);
+    g_assert_no_error (error);
+    g_assert_true (G_IS_SOCKET (lrg_udp_socket_get_socket (four)));
+    g_assert_true (lrg_udp_socket_set_buffer_size (four, 65536));
+    g_assert_null (lrg_datagram_socket_receive (LRG_DATAGRAM_SOCKET (four), NULL));
+    both = lrg_udp_socket_new ("::", 0, &error);
+    if (both == NULL)
+    {
+        g_test_skip ("no IPv6 here");
+        return;
+    }
+    to = g_inet_socket_address_new (inet, g_inet_socket_address_get_port (
+        lrg_datagram_socket_get_local_address (LRG_DATAGRAM_SOCKET (both))));
+    lrg_datagram_socket_send (LRG_DATAGRAM_SOCKET (four), G_INET_SOCKET_ADDRESS (to), "to six", 6);
+    got = lrg_datagram_socket_receive (LRG_DATAGRAM_SOCKET (both), &from);
+    if (got == NULL)
+    {
+        g_test_skip ("IPv6 sockets do not speak IPv4 here");
+        return;
+    }
+    /* the sender is an ordinary IPv4 address, and can be answered as one */
+    g_assert_cmpint (g_inet_address_get_family (g_inet_socket_address_get_address (from)), ==, G_SOCKET_FAMILY_IPV4);
+    lrg_datagram_socket_send (LRG_DATAGRAM_SOCKET (both), from, "to four", 7);
+    answer = lrg_datagram_socket_receive (LRG_DATAGRAM_SOCKET (four), &back);
+    g_assert_nonnull (answer);
+    g_assert_cmpmem (g_bytes_get_data (answer, NULL), g_bytes_get_size (answer), "to four", 7);
 }
 
 static void
@@ -597,6 +777,9 @@ main (int   argc,
     g_test_add_func ("/udp-transport/link", test_link);
     g_test_add_func ("/udp-transport/handshake-loss", test_handshake_loss);
     g_test_add_func ("/udp-transport/wrong-key", test_wrong_key);
+    g_test_add_func ("/udp-transport/old-version", test_old_version);
+    g_test_add_func ("/udp-transport/sealed", test_sealed);
+    g_test_add_func ("/udp-transport/sockets", test_sockets);
     g_test_add_func ("/udp-transport/tampering", test_tampering);
     g_test_add_func ("/udp-transport/replay-window", test_replay_window);
     g_test_add_func ("/udp-transport/restart", test_restart_and_recordings);

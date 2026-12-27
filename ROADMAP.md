@@ -2,11 +2,20 @@
 
 Last updated: 2026-12-27
 
-## In Progress: the Living World epic
-
-`docs/epics/living-world.org` has the plan and its state. Four tracks, each released for itself: ears (binaural sound, 0.41), power (electricity and machines, 0.42), life (creatures and people with needs and routines, 0.43), net (relay, forward secrecy, spectators in numbers and the rules for the others, 0.44).
-
 ## Recently Shipped
+
+The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
+
+### v0.44.0: reaching each other
+
+The fourth and last track of the Living World epic.
+
+- **Forward secrecy** (`src/net/lrg-secure-link.c`): every link of `LrgUdpTransport` makes keys of its own (X25519); a key is needed unless a game says otherwise; `LrgSealedTransport` does the same for any other carrier. Wire version 2.
+- **Through home routers** (`src/net/lrg-nat-traversal.*`): matches begin through a relay and move to a direct way; `LrgVirtualInternet` simulates routers of every kind.
+- **A relay to host oneself** (`lrgrelay`, `src/net/lrg-relay-server.*`): tickets from the lobby, limits, a container and a quadlet; it cannot read what it carries.
+- **Viewers in numbers** (`src/net/lrg-match-{broadcast,viewer}.*`): a match is sent once, whoever watches.
+- **Net rules** for electricity (`LrgElectricNet`) and creatures (`LrgLifeReplicator`), which tell players nothing that cannot be seen.
+- **Remaining**: not tried between real home networks; no guessing of ports, no UPnP or PCP; one relay at a time; no prediction for switches; zones of several servers do not hand creatures over by themselves.
 
 ### v0.43.0: life
 
@@ -17,7 +26,7 @@ The third track of the Living World epic.
 - **Saved now**: navigation crowds, behaviour trees, logic machines, blackboards.
 - **Tools**: the Life panel, `lrgeditorctl life`, two guides and ten recipes, two examples.
 - **Fixed**: the Air panel brought back the materials of a project that was closed while its level stayed open.
-- **Remaining**: nothing flies or swims, no breeding with genetics, no canter or jump; feet hang on slopes above 40°; the numbers of the stride are unconfirmed; ordinary crowds still jam at narrow doors unless `right-of-way` is on; levels with a `landscape3d` are not the same to the bit between processors; no network rule yet (0.44).
+- **Remaining**: nothing flies or swims, no breeding with genetics, no canter or jump; feet hang on slopes above 40°; the numbers of the stride are unconfirmed; ordinary crowds still jam at narrow doors unless `right-of-way` is on; levels with a `landscape3d` are not the same to the bit between processors.
 
 ### v0.42.0: power
 
@@ -26,7 +35,7 @@ The second track of the Living World epic.
 - **Electricity** (`src/electric/`): `LrgCircuit` (exact, factorised only on change), `LrgWiring` (parts by name, cables that heat, `.rcircuit`), protection by its standards, faults, water that conducts, people who are shocked, control logic and sensors.
 - **Machines** (`src/machine/`): `LrgDriveTrain` with shafts, gears, belts, clutches and winches; motors and generators as one equation.
 - **Tools**: the Power panel, the cable tool, `lrgeditorctl power`, two guides, two examples, and `make physics` for ampacities, melting wires, electrodes and drives.
-- **Remaining**: alternating current has no phase (no resonance, no three phases); an `appliance3d` motor does not feel its load (`motor3d` does); devices never refuse to start or break below their volts; no network rule yet (0.44); curve c2 of the shock zones is unconfirmed from 2 s on.
+- **Remaining**: alternating current has no phase (no resonance, no three phases); an `appliance3d` motor does not feel its load (`motor3d` does); devices never refuse to start or break below their volts; curve c2 of the shock zones is unconfirmed from 2 s on.
 
 ### v0.41.0: ears
 
@@ -42,7 +51,7 @@ The first track of the Living World epic.
 - **Rollback sessions** (`src/replay/lrg-rollback-session.*`, protocol 2): disconnect detection with an agreed last frame, leaving and kicking, late join and reconnecting by state transfer, spectators, time synchronisation.
 - **Secure UDP** (`LrgUdpTransport`): match keys, a salted handshake, ChaCha20-Poly1305, a replay window.
 - **Lag compensation** (`src/net/lrg-lag-compensator.*`): a server judges shots by what the shooter saw.
-- **Remaining**: no NAT traversal or relay (the lobby supplies addresses), no forward secrecy, players of a rollback match trust each other, spectators are served one stream each.
+- **Remaining**: players of a rollback match trust each other unless they have keys by pair. (Relay, forward secrecy and viewers in numbers came with 0.44.)
 
 ### v0.38.0: the Materials epic
 
@@ -523,7 +532,6 @@ The 0.8.1 gap analysis ([`docs/editor/gap-analysis.org`](docs/editor/gap-analysi
   `calculate_shadows`.
 - `LrgParticleEmitter` uses the global `g_random`, so rain splash counts are
   seedable but droplet velocities are not deterministic.
-- `LrgStateBuffer` overlaps the io module's byte reader/writer.
 - Procgen WFC is the simple tiled model only (no NxN overlapping patterns,
   at most 64 tiles).
 - Editor: no thumbnails for tilesets or CAD (audio, fonts and scripts landed

@@ -1,0 +1,165 @@
+#+title: Creatures in multiplayer
+#+description: LrgLifeReplicator and LrgLifeReplica: creatures that live on a server and are seen by its players, who learn nothing that cannot be seen
+#+authors: Zach Podbielniak
+#+categories: libregnum modules life net
+#+created: 2026-12-27T14:30:00-05:00
+#+updated: 2026-12-27T14:30:00-05:00
+#+version: 0.44
+
+* Creatures in multiplayer
+:PROPERTIES:
+:CUSTOM_ID: life-multiplayer
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Life]]* > Multiplayer
+#+end_quote
+
+One machine thinks, the others look. What a player's machine gets is what the player could see: where an animal is, where it goes, whether it limps, that it eats. Not that it is hungry, whom it hunts, what it remembers.
+
+| Your game | Do |
+|-----------+----|
+| [[file:../replay/rollback.org][rollback]] or lockstep: everybody steps the same frames | register the =LrgLife=, or the =life3d= of the level, with the =LrgSimulation=, and set =deterministic=. Everybody then has all of it, thoughts too |
+| a server that decides | =LrgLifeReplicator= there, =LrgLifeReplica= with each player, below. Since 0.44 |
+
+** Who decides what
+:PROPERTIES:
+:CUSTOM_ID: life-multiplayer-rules
+:END:
+| | Server | Player's machine |
+|-+--------+------------------|
+| Needs, choice, senses, memory, ties, herds, routines, ways | all of it | nothing of it is worked out, or sent |
+| Regions and counted animals ([[file:ecology.org][ecology]]) | all of it | nothing; animals come into sight |
+| Where it is, how fast, which way it looks | sends it when a player would have it wrong | goes on in between |
+| How well it is | in steps of 5 %, and as sound above 70 %, where it does not limp | limps by it |
+| What it does | only what can be seen: eats, drinks, sleeps, shelters, hides, works, looks up. Anything else is /stands or goes/ | shows it |
+| Its name | sends it | has it |
+| Death | sends it | emits =died=, the body falls there |
+| Legs, coat, eyes, sounds of steps | | by itself |
+| Date and time | your game sends it (=lrg_world_clock_set_date()=) | |
+
+One that flees and one that has seen something both /look up/; one that goes to its prey is one that goes. The tests look for more than that in the bytes (=/life-net/intentions=).
+
+Names are sent. If =Alpha= or =Traitor= says too much, leave the name empty or give the creature another one. Whoever is not to be known at all is hidden:
+
+#+begin_src c
+/* the wolf in the cave: no player learns that there is one */
+static void
+lie_in_wait (LrgLifeReplicator *replicator, guint wolf, gboolean waits)
+{
+	lrg_life_replicator_set_hidden (replicator, wolf, waits);
+}
+#+end_src
+
+** In a program
+:PROPERTIES:
+:CUSTOM_ID: life-multiplayer-code
+:END:
+Both sides in one program. The pages are those of [[file:../mmo/index.org][LrgMmoReplicator]]: each player gets who is near, and each change until it was acknowledged. Other things of your game can go through the same replicator, with other numbers.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+#define FIRST  (G_GUINT64_CONSTANT (1) << 32)   /* the creatures' numbers in the pages begin here */
+#define PLAYER (7)
+
+static const gchar deer[] = "type: creature\nname: deer\nmass: 70\nwalk: 1.3\nrun: 14\nfood: [grass]\n";
+
+static LrgLife *
+make_life (void)
+{
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgSpecies) species = lrg_species_new_from_data (deer, &error);
+	LrgLife              *life = lrg_life_new (NULL);
+
+	g_assert_no_error (error);
+	g_assert_true (lrg_life_add_species (life, species, &error));
+	return life;
+}
+
+int
+main (void)
+{
+	const gdouble                at[3] = { 5.0, 0.0, 5.0 };
+	const gdouble                goal[3] = { 25.0, 0.0, 5.0 };
+	g_autoptr(LrgLife)           here = make_life ();
+	g_autoptr(LrgLife)           there = make_life ();
+	g_autoptr(LrgMmoReplicator)  pages = lrg_mmo_replicator_new (4096, 64, 100.0);
+	g_autoptr(LrgLifeReplicator) server = lrg_life_replicator_new (here, pages, "valley", FIRST);
+	g_autoptr(LrgLifeReplica)    player = lrg_life_replica_new (there, FIRST);
+	g_autoptr(GError)            error = NULL;
+	const guint                  doe = lrg_life_add (here, "deer", "Doe", at, &error);
+	LrgLifeReading               reading;
+	guint                        i;
+
+	lrg_life_send (here, doe, goal, FALSE);
+	for (i = 0; i < 600; i++)
+	{
+		lrg_life_step (here, 1.0 / 60.0);
+		if (i % 6 == 0)
+		{
+			gboolean            more;
+			guint64             sequence;
+			g_autoptr(GVariant) page = NULL;
+
+			/* the server, ten times a second: who changed, then a page for each player */
+			g_assert_true (lrg_life_replicator_update (server, 0.1, &error));
+			page = lrg_mmo_replicator_build_page (pages, PLAYER, "valley", 0.0, 0.0, 0.0, 200.0, 1200, &more, &error);
+			g_assert_no_error (error);
+			/* the player's machine, and its answer */
+			g_assert_true (lrg_life_replica_apply (player, page, &error));
+			g_variant_get_child (page, 0, "t", &sequence);
+			g_assert_true (lrg_mmo_replicator_acknowledge (pages, PLAYER, sequence, &error));
+		}
+		lrg_life_step (there, 1.0 / 60.0);
+	}
+	g_assert_true (lrg_life_read (there, lrg_life_replica_find (player, FIRST + doe), &reading));
+	g_assert_cmpfloat (reading.position[0], >, 10.0);
+	return 0;
+}
+#+end_src
+
+- In a level: =lrg_life_component_get_life()= of the =life3d= on both sides, and both sides load the same level. A creature of the level that has the name and species of one of the server is that one; the others are away until the server tells of them. Animals that the level does not have get their bodies from =bodies= of the =life3d=, as in the [[file:ecology.org][ecology]].
+- On a player's machine =lrg_life_send()= and =lrg_life_set_need()= return =FALSE=, and =lrg_life_hurt()= does nothing. A wish, as to pet it or to shoot, goes to the server with a message of your own; =lrg_life_replica_get_entity()= has the number to name it by.
+- The players themselves: on the server put them with =lrg_life_put()=, so that animals see and smell them, and hide them from the pages if your game sends them by itself. What the game puts on a player's machine, or whose =creature3d= is =guided=, stays the game's there.
+- A creature of the level that is switched off and on again on a player's machine, or taken in hand by the game (=guided=) and let go, is at once what the server told of it last.
+- =lrg_life_replicator_update()= returns =FALSE= when a creature did not fit into the pages (=max_entities= of the replicator). The others are published all the same, and that one is tried again with the next call.
+- When a player leaves: =lrg_mmo_replicator_forget()=.
+- A species that a player's machine does not know is left out, with one warning.
+
+** What is sent, and how often
+:PROPERTIES:
+:CUSTOM_ID: life-multiplayer-cost
+:END:
+A player's machine lets each creature go on as it was told last. The server knows that, and sends one again only when it would be wrong by more than 0.1 m, 0.15 m/s or 6 degrees, when something else that can be seen changes, and once a second while it moves. One that stands costs nothing. In the tests a deer that walks straight on for 20 s takes at most 25 pages where 200 would have been possible.
+
+On the player's side a creature is moved to where it should be within some tenths of a second, and set there at once when it is more than 5 m off. When nothing is heard of one for two seconds it stops: an animal should not walk through a wall because a line is dead.
+
+** The state of a creature
+:PROPERTIES:
+:CUSTOM_ID: life-multiplayer-wire
+:END:
+Where it is stands in the page, with its number and revision ([[file:../mmo/index.org][replication contract]]). Its state is little-endian, as =LrgStateBuffer= writes:
+
+#+begin_example
+u32 "LCRE"  u8 version 1  string species  string name
+f32 velocity x y z  f32 heading x z
+u8 how well (0 to 100)  u8 what it does (LrgLifeAction)  u8 flags: 1 alive, 2 busy
+#+end_example
+
+=lrg_life_replica_apply()= looks at all of a page before it changes anything. What is damaged is =G_IO_ERROR_INVALID_DATA=, another version =G_IO_ERROR_NOT_SUPPORTED=. A page that was there already changes nothing: acknowledge it again.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: life-multiplayer-limits
+:END:
+- A player's machine knows who is within the radius of its pages, also behind a hill or a wall. Somebody with a changed program can show them. Use a radius no larger than what is drawn, and =set_hidden= for ambushes.
+- Scent, food that was eaten, blood on the ground and doors are not sent. Doors and food are things of your game: send them with it.
+- Creatures are seen as late as the page takes, about 0.1 s and the way. Judge a shot at one with [[file:../net/lag-compensation.org][lag compensation]] on the server.
+- A player's machine saves nothing of its creatures, and a saved game that is loaded there leaves them as the server has them: save on the server. =lrg_sim_stateful_load_state()= fails there with =LRG_LIFE_ERROR_STATE=.
+- Only one server thinks for a creature. Zones on several servers hand it over with your game's own means.
+
+** See also
+- [[file:creature.org][Creatures in levels]], [[file:ecology.org][Animals of a whole land]]
+- [[file:../mmo/index.org][MMO foundations]]: pages, zones, budgets
+- [[file:../electric/multiplayer.org][Electricity in multiplayer]], [[file:../air/multiplayer.org][The air in multiplayer]]
+- [[file:../../guides/multiplayer.org][Shipping a multiplayer game]]

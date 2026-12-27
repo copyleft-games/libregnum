@@ -139,7 +139,7 @@ EXAMPLES += game-deckbuilder-combat game-deckbuilder-poker
 EXAMPLES += game-platformer-demo game-fps-demo
 EXAMPLES += game-third-person-demo game-top-down-demo game-twin-stick-demo game-shmup-demo game-racing-3d-demo
 EXAMPLES += game-touch-demo
-EXAMPLES += mmo-simulation replay-demo netcode-demo lag-compensation-demo
+EXAMPLES += mmo-simulation replay-demo netcode-demo lag-compensation-demo relay-demo
 ifneq ($(TARGET_PLATFORM),windows)
 EXAMPLES += mmo-server mmo-zone-worker
 endif
@@ -790,6 +790,10 @@ $(EXAMPLES_BUILDDIR)/replay-demo$(EXE_EXT): replay-demo.c $(LIBREGNUM_STATIC) ..
 
 # Headless multiplayer walkthroughs: rollback membership, secure links, judging shots.
 $(EXAMPLES_BUILDDIR)/netcode-demo$(EXE_EXT): netcode-demo.c $(LIBREGNUM_STATIC) ../src/replay/lrg-rollback-session.h ../src/replay/lrg-udp-transport.h | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/relay-demo$(EXE_EXT): relay-demo.c $(LIBREGNUM_STATIC) ../src/net/lrg-nat-traversal.h ../src/net/lrg-match-viewer.h | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

@@ -588,6 +588,7 @@ lrg_life_add (LrgLife        *self,
 	c->name = g_strdup (name);
 	c->alive = TRUE;
 	memcpy (c->at, position, sizeof c->at);
+	memcpy (c->told_at, position, sizeof c->told_at);
 	memcpy (c->home, position, sizeof c->home);
 	memcpy (c->goal, position, sizeof c->goal);
 	around = 2.0 * LRG_DET_PI * _lrg_life_chance (self, c->id, 0, 6);
@@ -770,6 +771,7 @@ lrg_life_call_back (LrgLife       *self,
 	lrg_warmth_init (&c->warmth, &body);
 	lrg_conditions_init (&c->there);
 	memcpy (c->at, position, sizeof c->at);
+	memcpy (c->told_at, position, sizeof c->told_at);
 	memcpy (c->home, position, sizeof c->home);
 	memcpy (c->goal, position, sizeof c->goal);
 	return TRUE;
@@ -907,11 +909,15 @@ lrg_life_put (LrgLife       *self,
 	g_return_val_if_fail (LRG_IS_LIFE (self), FALSE);
 	g_return_val_if_fail (position != NULL, FALSE);
 
+	/* whom somebody here moves he need not be told of */
+	if (self->told && is_place (position))
+		_lrg_life_show (self, id);
 	c = _lrg_life_find_creature (self, id);
 	if (c == NULL || !is_place (position) || (velocity != NULL && !is_place (velocity)) || (heading != NULL && !is_place (heading)))
 		return FALSE;
 	c->guided = TRUE;
 	memcpy (c->at, position, sizeof c->at);
+	memcpy (c->told_at, position, sizeof c->told_at);
 	if (velocity != NULL)
 		memcpy (c->velocity, velocity, sizeof c->velocity);
 	else
@@ -985,7 +991,7 @@ lrg_life_set_need (LrgLife     *self,
 	g_return_val_if_fail (LRG_IS_LIFE (self), FALSE);
 
 	c = _lrg_life_find_creature (self, id);
-	if (c == NULL || !(hours >= 0.0 && hours <= 1e6))
+	if (c == NULL || self->told || !(hours >= 0.0 && hours <= 1e6))
 		return FALSE;
 	if (need == LRG_LIFE_NEED_FOOD)
 		c->unfed = hours;
@@ -1015,6 +1021,9 @@ lrg_life_hurt (LrgLife       *self,
 	c = _lrg_life_find_creature (self, id);
 	if (c == NULL || !c->alive)
 		return FALSE;
+	/* a guest cannot hurt anybody */
+	if (self->told)
+		return TRUE;
 	_lrg_life_lose_health (self, c, share, kind != NULL && *kind != '\0' ? lrg_life_find_kind (self, kind) : 0, who, from);
 	return c->alive;
 }
@@ -1030,7 +1039,7 @@ lrg_life_send (LrgLife       *self,
 	g_return_val_if_fail (LRG_IS_LIFE (self), FALSE);
 
 	c = _lrg_life_find_creature (self, id);
-	if (c == NULL || !c->alive || !(pace >= 0.0 && pace <= 1000.0) || (goal != NULL && !is_place (goal)))
+	if (c == NULL || self->told || !c->alive || !(pace >= 0.0 && pace <= 1000.0) || (goal != NULL && !is_place (goal)))
 		return FALSE;
 	c->sent = goal != NULL;
 	c->sent_pace = pace > 0.0 ? pace : LIFE_NUMBERS (self, c)[SPECIES_WALK];
@@ -1628,6 +1637,148 @@ tell_all (LrgLife *self)
 	}
 }
 
+/* ==========================================================================
+ * A guest
+ * ========================================================================== */
+
+#define JUMPS   5.0          /* m: one that is farther off than that is put where it is */
+#define NEARS   6.0          /* 1/s: how fast one gets from where it is seen to where it is */
+
+void
+_lrg_life_hide (LrgLife *self,
+                guint    id)
+{
+	Creature *c = _lrg_life_find_creature (self, id);
+	guint     at;
+
+	if (c == NULL || c->guided || !g_ptr_array_find (self->creatures, c, &at))
+		return;
+	file (self->away, g_ptr_array_steal_index (self->creatures, at));
+	leave (self, id, FALSE);
+	c->left = lrg_world_clock_get_ticks (lrg_outdoors_get_clock (self->outdoors));
+	c->untold = TRUE;
+	memset (c->velocity, 0, sizeof c->velocity);
+}
+
+void
+_lrg_life_show (LrgLife *self,
+                guint    id)
+{
+	const gint at = find_away (self, id);
+	Creature  *c = at >= 0 ? LIFE_AWAY (self, at) : NULL;
+
+	/* one that the game sent away stays there */
+	if (c == NULL || !c->untold || self->creatures->len >= LRG_LIFE_MOST)
+		return;
+	(void) g_ptr_array_steal_index (self->away, (guint) at);
+	file (self->creatures, c);
+	g_hash_table_insert (self->by_id, GUINT_TO_POINTER (id), c);
+	c->untold = FALSE;
+	c->left = 0;
+}
+
+void
+_lrg_life_set_told (LrgLife  *self,
+                    gboolean  told)
+{
+	guint i;
+
+	self->told = told;
+	if (told)
+		for (i = self->creatures->len; i > 0; i--)
+		{
+			Creature *c = LIFE_CREATURE (self, i - 1);
+
+			/* who is guided by hand is shown again when that goes on */
+			c->guided = FALSE;
+			_lrg_life_hide (self, c->id);
+		}
+	else
+	{
+		for (i = self->away->len; i > 0; i--)
+			_lrg_life_show (self, LIFE_AWAY (self, i - 1)->id);
+		for (i = 0; i < self->creatures->len; i++)
+		{
+			Creature *c = LIFE_CREATURE (self, i);
+
+			/* they think anew */
+			c->thoughts = 0;
+			c->busy = FALSE;
+			c->pace = 0.0;
+			memcpy (c->goal, c->at, sizeof c->goal);
+		}
+	}
+}
+
+gboolean
+_lrg_life_is_told (LrgLife *self)
+{
+	return self->told;
+}
+
+const gchar *
+_lrg_life_get_species_of (LrgLife *self,
+                          guint    id)
+{
+	const Creature *c = _lrg_life_find_creature (self, id);
+	const gint      away = c == NULL ? find_away (self, id) : -1;
+
+	if (away >= 0)
+		c = LIFE_AWAY (self, away);
+	return c != NULL ? lrg_species_get_name (g_array_index (self->species, Kind, c->species).species) : NULL;
+}
+
+void
+_lrg_life_be_told (LrgLife        *self,
+                   guint           id,
+                   const LifeTold *is,
+                   gboolean        fresh)
+{
+	Creature *c = _lrg_life_find_creature (self, id);
+
+	if (c == NULL)
+		return;
+	if (!c->guided)
+	{
+		memcpy (c->told_at, is->at, sizeof c->told_at);
+		memcpy (c->velocity, is->velocity, sizeof c->velocity);
+		memcpy (c->heading, is->heading, sizeof c->heading);
+		c->told_for = 0.0;
+		if (fresh || life_far (c->at, c->told_at) > JUMPS)
+			memcpy (c->at, c->told_at, sizeof c->at);
+		memcpy (c->goal, c->told_at, sizeof c->goal);
+	}
+	if (c->alive && !is->alive && !fresh)
+		_lrg_life_tell (self, NEWS_DIED, id, 0, 0.0, 0);
+	else if (is->alive && c->action != is->action)
+		_lrg_life_tell (self, NEWS_ACTION, id, 0, 0.0, is->action);
+	c->alive = is->alive;
+	c->health = is->health;
+	c->action = is->action;
+	c->busy = is->busy;
+}
+
+static void
+go_as_told (Creature *c,
+            gdouble   dt)
+{
+	const gdouble share = MIN (NEARS * dt, 1.0);
+	guint         k;
+
+	if (c->guided)
+		return;
+	c->told_for += dt;
+	/* the server is silent: it would run through the next wall */
+	if (c->told_for > LIFE_UNTOLD)
+		memset (c->velocity, 0, sizeof c->velocity);
+	for (k = 0; k < 3; k++)
+	{
+		c->told_at[k] += c->velocity[k] * dt;
+		c->at[k] += c->velocity[k] * dt;
+		c->at[k] += (c->told_at[k] - c->at[k]) * share;
+	}
+}
+
 void
 lrg_life_step (LrgLife *self,
                gdouble  dt)
@@ -1642,6 +1793,15 @@ lrg_life_step (LrgLife *self,
 	g_object_ref (self);
 	aged = lrg_world_clock_advance (lrg_outdoors_get_clock (self->outdoors), dt);
 	self->steps++;
+	if (self->told)
+	{
+		for (i = 0; i < self->creatures->len; i++)
+			go_as_told (LIFE_CREATURE (self, i), dt);
+		g_array_set_size (self->moments, 0);
+		tell_all (self);
+		g_object_unref (self);
+		return;
+	}
 	step_places (self, aged);
 	for (i = 0; i < self->creatures->len; i++)
 	{
@@ -2080,6 +2240,11 @@ lrg_life_load_state (LrgSimStateful  *stateful,
 	guint                     i;
 	guint                     k;
 
+	if (self->told)
+	{
+		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "a server says who lives here");
+		return FALSE;
+	}
 	if (!(scent_waited >= 0.0 && scent_waited < 3600.0 && scent_aged >= 0.0))
 		sane = FALSE;
 	n = read_count (buffer, 1u << 16, 4, &sane);
@@ -2291,6 +2456,9 @@ lrg_life_save (LrgSaveable     *saveable,
 	gsize                     size;
 
 	(void) error;
+	/* a server has all of it: nothing here is worth being kept */
+	if (LRG_LIFE (saveable)->told)
+		return TRUE;
 	lrg_life_save_state (LRG_SIM_STATEFUL (saveable), buffer);
 	data = lrg_state_buffer_get_data (buffer, &size);
 	text = g_base64_encode (data, size);
@@ -2308,8 +2476,8 @@ lrg_life_load (LrgSaveable     *saveable,
 	g_autoptr(LrgStateBuffer) buffer = NULL;
 	gsize                     size = 0;
 
-	/* an older save: what the level has stays */
-	if (text == NULL)
+	/* an older save, or that of a guest: what the level has stays; so it does on a guest */
+	if (text == NULL || LRG_LIFE (saveable)->told)
 		return TRUE;
 	data = g_base64_decode (text, &size);
 	buffer = lrg_state_buffer_new_from_data (data, size);

@@ -546,6 +546,13 @@
 #include "net/lrg-net-client.h"
 #include "net/lrg-net-stats.h"
 #include "net/lrg-lag-compensator.h"
+#include "net/lrg-datagram-socket.h"
+#include "net/lrg-virtual-internet.h"
+#include "net/lrg-relay-ticket.h"
+#include "net/lrg-relay-server.h"
+#include "net/lrg-nat-traversal.h"
+#include "net/lrg-match-broadcast.h"
+#include "net/lrg-match-viewer.h"
 
 /* Replay module: determinism, input replays, rollback */
 #include "replay/lrg-state-buffer.h"
@@ -556,6 +563,7 @@
 #include "replay/lrg-rollback-transport.h"
 #include "replay/lrg-loopback-transport.h"
 #include "replay/lrg-udp-transport.h"
+#include "replay/lrg-sealed-transport.h"
 #include "replay/lrg-rollback-session.h"
 
 /* World3D module */
@@ -717,6 +725,7 @@
 #include "life/lrg-door-component.h"
 #include "life/lrg-life-component.h"
 #include "life/lrg-life-brain.h"
+#include "life/lrg-life-replicator.h"
 #include "machine/lrg-drive-train.h"
 #include "machine/lrg-motor-sound.h"
 #include "machine/lrg-machine-parts.h"
@@ -725,6 +734,7 @@
 #include "electric/lrg-control-net.h"
 #include "electric/lrg-control-component.h"
 #include "electric/lrg-wiring.h"
+#include "electric/lrg-electric-net.h"
 #include "electric/lrg-electrode.h"
 #include "electric/lrg-shock.h"
 #include "electric/lrg-electric-part.h"

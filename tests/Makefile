@@ -85,6 +85,13 @@ TEST_SOURCES := \
 	test-rollback.c \
 	test-rollback-session.c \
 	test-udp-transport.c \
+	test-secure-link.c \
+	test-relay.c \
+	test-fan-out.c \
+	test-electric-net.c \
+	test-life-net.c \
+	test-nat-traversal.c \
+	test-lrgrelay.c \
 	test-lag-compensator.c \
 	test-audio-mixer.c \
 	test-nav-mesh.c \
@@ -760,12 +767,14 @@ endif
 #   GI runtime without HAS_GI:     test-static-batch
 #   load .so fixture modules:      test-lrgldr test-editor-sources
 #                                  test-scripting-native
+#   signals to a program:          test-lrgrelay
 ifeq ($(TARGET_PLATFORM),windows)
 LRG_WINDOWS_UNPORTED_TESTS := \
 	test-control.c test-dap-server.c test-frame-export.c test-screenshot-frames.c \
 	test-vfs.c test-pack-writer.c test-editor-settings-migrate.c test-ui-file-browser.c \
 	test-profiler-capture.c test-sandbox.c test-gltf-animation-roots.c test-net-tls.c \
-	test-static-batch.c test-lrgldr.c test-editor-sources.c test-scripting-native.c
+	test-static-batch.c test-lrgldr.c test-editor-sources.c test-scripting-native.c \
+	test-lrgrelay.c
 TEST_SOURCES := $(filter-out $(LRG_WINDOWS_UNPORTED_TESTS),$(TEST_SOURCES))
 endif
 
@@ -886,7 +895,7 @@ check-glsl-script:
 # every public function new in this release is called by a test, and
 # every C example of the destruction pages compiles (docs/modules/
 # destruction, the destruction guides; 0.16 quality bar)
-DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/electric/*.org ../docs/modules/machine/*.org ../docs/modules/life/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/guides/multiplayer.org ../docs/modules/audio/mixer.org ../docs/modules/audio/binaural.org ../docs/modules/audio/hrtf-profiles.org ../docs/guides/headphones-and-vr.org ../docs/guides/wiring-a-building.org)
+DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/electric/*.org ../docs/modules/machine/*.org ../docs/modules/life/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/modules/net/nat.org ../docs/modules/net/relay.org ../docs/modules/net/fan-out.org ../docs/guides/multiplayer.org ../docs/guides/hosting-a-relay.org ../docs/modules/audio/mixer.org ../docs/modules/audio/binaural.org ../docs/modules/audio/hrtf-profiles.org ../docs/guides/headphones-and-vr.org ../docs/guides/wiring-a-building.org)
 # `:snippet run` blocks (whole programs) are linked with these and run
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
 # a handler takes what its signal carries; the compiler cannot say, for the cast hides it
@@ -1109,9 +1118,9 @@ endif
 # (lrg_dyn_save/check/load_contact_state), which the shared library hides:
 # it links the static library instead, and never the shared one, so the
 # process holds one copy of every GType.  So does the test of the ray traced
-# reflections (LrgRayScene is internal), that of blood in cloth and that of the
-# thread a mixer renders on.
-$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT) $(TEST_BUILDDIR)/test-mixer-thread$(EXE_EXT) $(TEST_BUILDDIR)/test-binaural$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
+# reflections (LrgRayScene is internal), that of blood in cloth, that of the
+# thread a mixer renders on and that of the secure link.
+$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT) $(TEST_BUILDDIR)/test-mixer-thread$(EXE_EXT) $(TEST_BUILDDIR)/test-binaural$(EXE_EXT) $(TEST_BUILDDIR)/test-secure-link$(EXE_EXT) $(TEST_BUILDDIR)/test-relay$(EXE_EXT) $(TEST_BUILDDIR)/test-fan-out$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(TEST_CFLAGS) -MMD -MP -MF $@.d -o $@ $< $(TEST_GUARD_OBJ) -Wl,--allow-multiple-definition $(LIBREGNUM_STATIC) $(DEP_LIBS) $(PLATFORM_LIBS) $(filter-out -l$(LIB_NAME),$(TEST_LIBS))
 
@@ -1160,6 +1169,18 @@ $(TEST_BUILDDIR)/test-lrgldr: test-lrgldr.c $(GENERATED_HEADERS) $(LRGLDR_BIN) $
 		-DLRGLDR_BIN_PATH='"$(LRGLDR_BIN)"' \
 		-DTEST_ARGS_MODULE_PATH='"$(FIXTURE_SO_ABS)"' \
 		-o $@ $< $(TEST_LDFLAGS) $(TEST_LIBS)
+
+# So has test-lrgrelay that of the relay, which is built after the loader: the
+# two recursions must not compile the same objects at once.
+LRGRELAY_BIN := $(abspath ../$(BUILDDIR)/lrgrelay$(EXE_EXT))
+
+.PHONY: $(LRGRELAY_BIN)
+$(LRGRELAY_BIN): | $(LRGLDR_BIN)
+	@$(MAKE) -C .. lrgrelay
+
+$(TEST_BUILDDIR)/test-lrgrelay: test-lrgrelay.c $(GENERATED_HEADERS) $(LRGRELAY_BIN) | $(TEST_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(TEST_CFLAGS) -DLRGRELAY_BIN_PATH='"$(LRGRELAY_BIN)"' -o $@ $< $(TEST_LDFLAGS) $(TEST_LIBS)
 
 # Fixture game module with an editor hook (LRG_DEFINE_GAME_MODULE_EDITOR),
 # loaded in-process by test-editor-sources together with the plain fixture.

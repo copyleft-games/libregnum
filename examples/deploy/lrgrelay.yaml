@@ -1,0 +1,15 @@
+# lrgrelay.yaml - the configuration of a relay; `lrgrelay --help` has every key
+
+# One secret a line. The lobby makes tickets with the first; tickets of the
+# others are taken too, so that a secret can be replaced while matches run.
+secret-file: /run/secrets/lrgrelay
+
+address: "::"                     # all networks, IPv6 and IPv4
+port: 7790
+
+max-rooms: 500
+max-players: 16                   # in a match
+max-viewers: 100                  # of a match
+bytes-per-second: 262144          # a player may send through the relay
+viewer-bytes-per-second: 524288   # a viewer is sent
+report-interval: 300              # a line of numbers in the journal, in seconds

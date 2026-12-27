@@ -83,7 +83,7 @@ libregnum/
 │   │
 │   │ # Infrastructure
 │   ├── i18n/                 # Locale, Localization
-│   ├── net/                  # NetMessage, NetPeer, NetServer, NetClient (TCP), LagCompensator
+│   ├── net/                  # NetMessage, NetPeer, NetServer, NetClient (TCP), LagCompensator, NatTraversal, RelayServer (lrgrelay), MatchBroadcast/Viewer, VirtualInternet
 │   ├── replay/               # Simulation, SimStateful, StateBuffer, InputSnapshot, Replay, RollbackSession (drops, late join, spectators), loopback/UDP (keyed) transports
 │   ├── world3d/              # Level3D, Octree, Sector, Portal, Trigger3D, SpawnPoint3D
 │   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
@@ -791,6 +791,16 @@ Pages: `docs/guides/multiplayer.org`, `docs/modules/replay/{rollback,udp-transpo
 - Changes must pass `test-rollback-session` whole: `crashes-random` and `join/host-dies` run 60 seeds each against an offline run and found what the hand-written cases missed. Give sessions the network's clock (`set_time_func`); never sleep in these tests.
 - **`LrgUdpTransport`** with a key: a new peer salt is accepted only from a hello that echoes ours; data counters never repeat under one key; the replay window is checked before and marked after decryption. Never log keys, never compare tags with `memcmp`.
 - **`LrgLagCompensator`** is pure logic: square roots only, no libm transcendentals; query numbers may come straight from a client, so anything impossible misses.
+
+### Reaching Each Other (0.44.0)
+
+Pages: `docs/modules/net/{nat,relay,fan-out}.org`, `docs/guides/hosting-a-relay.org`, `docs/modules/{electric,life}/multiplayer.org`.
+
+- **`src/net/lrg-secure-link.c`** is the only place with keys: X25519 per link, HKDF, ChaCha20-Poly1305. `LrgUdpTransport`, `LrgSealedTransport` and the traversal use it. Every secret is wiped with `OPENSSL_cleanse()`; any wire change bumps `LRG_LINK_VERSION` and `udp-transport.org#wire`.
+- **The relay** (`lrg-relay-{server,client,ticket}.c`) sees no key. It answers nothing longer than the question to an address that has not returned its cookie, and `test-relay` counts that. A change on the wire bumps `LRG_RELAY_VERSION` and `relay.org#relay-wire`. `lrgrelay` links only `LRGRELAY_OBJECTS`: no raylib, no engine; keep it so (`make lrgrelay` in the container has no graphics headers).
+- **A broadcast** sends only final frames; `finish()` waits for the last ones. `test-fan-out` runs the players on a line longer than the input delay, or the newest frames are final at once and such a bug does not show.
+- **Everything here takes a clock** (`_set_time_func()`, `lrg_relay_server_step (now, unix_time)`): tests run on `LrgVirtualInternet` and never sleep.
+- **Guests are told, they do not decide**: `_lrg_wiring_set_told()`, `_lrg_control_net_set_told()`, `_lrg_life_set_told()`. A new way to change such an object needs the same check. What `LrgLifeReplicator` sends must stay what can be seen (`/life-net/intentions`).
 
 ### Worlds Shown Elsewhere: Tiled, World UI, Actors, Remote View (0.11.0)
 

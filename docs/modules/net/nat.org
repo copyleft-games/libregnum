@@ -1,0 +1,200 @@
+#+title: Reaching each other
+#+description: LrgNatTraversal: how players behind home routers are connected, directly where it can be, through a relay where it cannot
+#+authors: Zach Podbielniak
+#+categories: libregnum modules net
+#+created: 2026-12-27T13:30:00-05:00
+#+updated: 2026-12-27T13:30:00-05:00
+#+version: 0.44
+
+* Reaching each other
+:PROPERTIES:
+:CUSTOM_ID: nat
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Net]]* > Reaching each other
+#+end_quote
+
+A player at home has no address that others can send to: the router lets in only what answers something that was sent. =LrgNatTraversal= gets two such players together. They meet at a [[file:relay.org][relay]], begin their match through it at once, and meanwhile open a direct way through both routers. When one opens, the match moves onto it without a break; when it breaks, the match falls back. Since 0.44.
+
+[[file:../../examples/images/relay-demo.png]]
+
+/Green: the match, straight from house to house. Orange: the same match on its way to four [[file:fan-out.org][viewers]]. From [[file:../../examples/relay-demo.org][relay-demo]]./
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: nat-quick
+:END:
+Three things come from your lobby, over a private connection (HTTPS): the key of the match, the player's ticket, and the relay's numeric address. This program is lobby, relay and both players in one; it uses real sockets on 127.0.0.1.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+#define N_PLAYERS (2)
+
+int
+main (void)
+{
+	/* the lobby: a secret it shares with the relay, a key for the match */
+	g_autoptr(GBytes)         secret = lrg_udp_transport_generate_key ();
+	g_autoptr(GBytes)         match_key = lrg_udp_transport_generate_key ();
+	const gint64              until = g_get_real_time () / G_USEC_PER_SEC + 3600;
+	/* the relay, which is a program of its own: lrgrelay */
+	g_autoptr(LrgUdpSocket)   public_socket = lrg_udp_socket_new ("127.0.0.1", 0, NULL);
+	g_autoptr(LrgRelayServer) relay = lrg_relay_server_new (LRG_DATAGRAM_SOCKET (public_socket), secret, NULL);
+	const guint16             port = g_inet_socket_address_get_port (
+		lrg_datagram_socket_get_local_address (LRG_DATAGRAM_SOCKET (public_socket)));
+	LrgUdpTransport          *transports[N_PLAYERS];
+	LrgNatTraversal          *traversals[N_PLAYERS];
+	guint                     i;
+	guint                     tries;
+
+	for (i = 0; i < N_PLAYERS; i++)
+	{
+		g_autoptr(GError)         error = NULL;
+		g_autoptr(LrgRelayTicket) ticket = lrg_relay_ticket_new (secret, "match-4711", i, LRG_RELAY_ROLE_PLAYER, until, 0, &error);
+
+		/* each player: the transport, its number and key, then the traversal */
+		transports[i] = lrg_udp_transport_new ("127.0.0.1", 0, &error);
+		g_assert_no_error (error);
+		lrg_udp_transport_set_key (transports[i], i, match_key, &error);
+		traversals[i] = lrg_nat_traversal_new (transports[i], "127.0.0.1", port, ticket, &error);
+		g_assert_no_error (error);
+	}
+
+	/* every frame, before lrg_rollback_session_poll() or _advance_frame() */
+	for (tries = 0; tries < 5000 && lrg_nat_traversal_get_peer_path (traversals[0], 1) != LRG_PEER_PATH_DIRECT; tries++)
+	{
+		for (i = 0; i < N_PLAYERS; i++)
+			lrg_nat_traversal_update (traversals[i]);
+		lrg_relay_server_step (relay, g_get_monotonic_time () / 1000, g_get_real_time () / G_USEC_PER_SEC);
+		g_usleep (1000);
+	}
+	g_assert_cmpint (lrg_nat_traversal_get_peer_path (traversals[0], 1), ==, LRG_PEER_PATH_DIRECT);
+
+	for (i = 0; i < N_PLAYERS; i++)
+	{
+		g_object_unref (traversals[i]);
+		g_object_unref (transports[i]);
+	}
+	return 0;
+}
+#+end_src
+
+Do not call =lrg_udp_transport_add_peer()=: the players of the room are added as they appear. The transport then goes to =lrg_rollback_session_new()= as ever ([[file:../replay/rollback.org][Rollback sessions]]).
+
+** How it goes
+:PROPERTIES:
+:CUSTOM_ID: nat-how
+:END:
+1. The traversal shows its ticket to the relay and is told its own public address and who else is in the room.
+2. The match can begin: datagrams go through the relay, which cannot read them.
+3. Each pair sends short greetings of the [[file:../replay/udp-transport.org][transport's link]] to every address the other might have: the public one, the one at home, any it was given with =lrg_nat_traversal_add_local_address()=, and any a greeting came from. The first ones open the sender's own router; the next get through.
+4. A greeting proves who sent it with the match's key, so one from an address that nobody named is good too.
+5. Ways that answer are measured every quarter of a second. A direct way is preferred unless the relay is faster by more than 30 ms.
+6. A way in use that has not answered for 1.5 s is left, and the match goes on through the relay. Greetings go on more slowly all the time, so a direct way may open again.
+
+When a router gets another address in the middle of a match, players are back together after about as long as a way takes to be missed: count on one to two seconds without news, which a rollback session bridges as any other pause.
+
+*** Which routers let it through
+:PROPERTIES:
+:CUSTOM_ID: nat-routers
+:END:
+What decides is by what a router gives a port (mapping) and whom it lets in (filtering), in the words of RFC 4787. With =any=, =address= and =port= as in =LrgRouterRule=:
+
+| One router | The other | Result |
+|------------+-----------+--------|
+| mapping =any=, filtering anything | the same | direct |
+| mapping =port= (symmetric) | filtering =any= or =address= | direct |
+| mapping =port= (symmetric) | filtering =port= | through the relay |
+| mapping =port= (symmetric) | the same | through the relay |
+| both behind the same router | | direct, by the addresses at home |
+| UDP is blocked altogether | | no match: the relay speaks UDP too |
+
+In the simulated internet of the tests each pair that can meet does so in 0.25 to 0.6 s with 20 to 40 ms one way (=tests/test-nat-traversal.c=). No numbers are given here for how common each kind is: none was measured. Real home networks were not part of the tests.
+
+** What a game shows and handles
+:PROPERTIES:
+:CUSTOM_ID: nat-api
+:END:
+| Function or signal | For |
+|--------------------+-----|
+| =lrg_nat_traversal_update()= | every frame, also in the lobby screen and while the game is paused |
+| =::peer-path (peer, path)= | an icon: =none=, =relay= or =direct= |
+| =lrg_nat_traversal_get_peer_path()=, =_get_peer_address()=, =_get_peer_ping()= | the same when asked; the ping is in seconds, -1 when not known |
+| =lrg_nat_traversal_is_connected()= | the relay has let this player in |
+| =lrg_nat_traversal_check()= | why the relay cannot be used (below) |
+| =lrg_nat_traversal_get_public_address()= | what the relay sees |
+| =lrg_nat_traversal_get_ticket_time()=, =_set_ticket()= | a match that outlasts its ticket: ask the lobby for a new one in the last minutes |
+| =lrg_nat_traversal_add_local_address()= | a second network, or a port that the player opened by hand |
+| =lrg_nat_traversal_set_direct (self, FALSE)= | always through the relay, see below |
+
+| =LrgRelayError= | Meaning | Do |
+|-----------------+---------+----|
+| =TICKET= | not made with the relay's secret, or valid for too long | a fault of the lobby |
+| =EXPIRED= | the ticket is over | get a new one, =_set_ticket()= |
+| =IN_USE= | somebody else uses it now | the player has the game open twice |
+| =FULL= | no room or place left | another relay |
+| =VERSION= | the relay speaks another protocol | update one of them |
+| =UNREACHABLE= | no answer for five seconds | it is still asked; a direct way that is open stays |
+
+** Privacy
+:PROPERTIES:
+:CUSTOM_ID: nat-privacy
+:END:
+Whoever plays directly learns the other's address, and from it roughly where they live. In a game among strangers that may be too much. =lrg_nat_traversal_set_direct (self, FALSE)= keeps it: the relay then tells nobody this player's address, public or at home, and carries everything. It costs the way over the relay and its traffic. Let the player choose, and say what it means.
+
+The relay always learns the addresses, who was in which room, when, and how much was sent. It does not learn what.
+
+** To try it
+:PROPERTIES:
+:CUSTOM_ID: nat-test
+:END:
+=LrgVirtualInternet= is an internet within the program, with a clock of its own, delay, loss and routers of every kind. Transports, relays and viewers take its sockets.
+
+#+begin_src c
+g_autoptr(LrgVirtualInternet) net = lrg_virtual_internet_new (1);
+g_autoptr(LrgDatagramSocket)  relay_line = NULL;
+g_autoptr(LrgDatagramSocket)  home = NULL;
+g_autoptr(LrgUdpTransport)    transport = NULL;
+guint                         router;
+
+lrg_virtual_internet_set_latency (net, 0.03, 0.01);
+lrg_virtual_internet_set_loss (net, 0.05);
+relay_line = lrg_virtual_internet_open (net, 0, "203.0.113.1", 7790, NULL);
+/* a symmetric router: a port of its own for each destination */
+router = lrg_virtual_internet_add_router (net, 0, "198.51.100.1", LRG_ROUTER_RULE_PORT, LRG_ROUTER_RULE_PORT);
+home = lrg_virtual_internet_open (net, router, "192.168.1.20", 0, NULL);
+transport = lrg_udp_transport_new_with_socket (home);
+/* and in the loop, instead of waiting: */
+lrg_virtual_internet_advance (net, 1.0 / 60.0);
+#+end_src
+
+Give the traversal, the session, the broadcast and the viewers its clock with their =_set_time_func()=, so that a minute passes in milliseconds. =lrg_virtual_internet_restart_router()=, =_set_router_timeout()=, =_set_router_hairpin()= and =_set_reachable()= make trouble; a router behind another router is a provider's own (=behind=).
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: nat-limits
+:END:
+- Ports are not guessed: two symmetric routers always need the relay.
+- Routers are not asked to open a port (UPnP, NAT-PMP, PCP). A port opened by hand works.
+- The relay's address has to be numeric; look a name up yourself with =GResolver=, off the main loop.
+- One relay at a time. If it goes, direct ways stay open; those who were going through it lose one another until it is back.
+- The protocol is libregnum's own, not ICE, STUN or TURN: a TURN server cannot be used in place of =lrgrelay=.
+
+** If it does not work
+:PROPERTIES:
+:CUSTOM_ID: nat-trouble
+:END:
+| What you see | Look at |
+|--------------+---------|
+| =is_connected= stays =FALSE=, =UNREACHABLE= | the relay's firewall: UDP, not TCP; the address and port the lobby gave |
+| connected, but the other player never appears | both tickets need the same room name and different numbers |
+| the path is =relay=, nothing arrives | the keys differ, or the number given to =set_key()= is not the ticket's |
+| always =relay=, everywhere | the relay is behind a container's port forward and sees one address for all ([[file:../../guides/hosting-a-relay.org][Hosting a relay]]) |
+| works in the menu, stops when the game is paused | =update()= has to be called then too |
+
+** See also
+- [[file:relay.org][The relay]], its tickets and what goes over the wire
+- [[file:fan-out.org][Viewers]]
+- [[file:../replay/udp-transport.org][The UDP transport]] and its keys
+- [[file:../../guides/multiplayer.org][Shipping a multiplayer game]]
