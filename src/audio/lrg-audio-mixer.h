@@ -492,7 +492,9 @@ lrg_audio_mixer_ramp_send (LrgAudioMixer *self,
  *
  * Moves an effect parameter linearly to @value; the property is set at
  * the start of every %LRG_AUDIO_MIXER_BLOCK_FRAMES block.  The effect's
- * own setter clamps the value.
+ * own setter clamps the value.  That happens where the mixer is rendered: with
+ * lrg_audio_manager_set_mixer_thread() the effect's "notify" comes on that
+ * thread.
  *
  * Returns: %TRUE on success
  */

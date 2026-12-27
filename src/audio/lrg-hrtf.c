@@ -40,7 +40,9 @@
 #define MOST_SAMPLES   (16384u)
 #define FEWEST_SAMPLES (16u)
 #define FEWEST         (16u)       /* directions */
-#define MOST           (1000000u)
+#define MOST           (100000u)     /* a degree apart, all round, are 65000 */
+#define MOST_NAME      (1024u)      /* bytes */
+#define MOST_ORIGIN    (65536u)
 #define DB             (0.11512925465f)   /* logarithm of one decibel */
 
 #define FILE_VERSION   (1u)
@@ -579,6 +581,18 @@ equalise (gfloat *sizes,
 	}
 }
 
+/* Text that a file can hold: UTF-8, and no longer than @most bytes. */
+static gchar *
+clean_text (const gchar *text,
+            gsize        most)
+{
+	gchar *clean = g_utf8_make_valid (text, -1);
+
+	if (strlen (clean) > most)
+		*g_utf8_find_prev_char (clean, clean + most + 1) = '\0';
+	return clean;
+}
+
 static LrgHrtf *
 new_empty (const gchar *name,
            const gchar *origin,
@@ -588,8 +602,8 @@ new_empty (const gchar *name,
 {
 	LrgHrtf *self = g_object_new (LRG_TYPE_HRTF, NULL);
 
-	self->name = g_strdup (name);
-	self->origin = g_strdup (origin);
+	self->name = clean_text (name, MOST_NAME);
+	self->origin = clean_text (origin, MOST_ORIGIN);
 	self->rate = rate;
 	self->n_taps = n_taps;
 	self->division = division;
@@ -681,7 +695,12 @@ lrg_hrtf_new_from_measurements (const gchar   *name,
 	size = g_new (gfloat, bench->bins);
 	re = g_new (gfloat, bench->bins);
 	im = g_new (gfloat, bench->bins);
-	sizes = g_new (gfloat, 2u * (gsize) n_directions * BINS);
+	sizes = g_try_new (gfloat, 2u * (gsize) n_directions * BINS);
+	if (sizes == NULL)
+	{
+		g_set_error (error, LRG_HRTF_ERROR, LRG_HRTF_ERROR_INVALID, "%u directions are more than there is memory for", n_directions);
+		return NULL;
+	}
 	late = g_new0 (gfloat, 2u * (gsize) n_directions);
 	done = g_new0 (guint8, n_directions);
 
@@ -987,8 +1006,8 @@ new_from_own (GBytes  *bytes,
 	if (rate < 8000u || rate > 192000u || n_taps < 32u || n_taps > LRG_HRTF_MOST_TAPS || division < 1u || division > MOST_DIVISION
 	    || n_directions != 10u * division * division + 2u)
 		goto damaged;
-	name = read_text (in, 1024u);
-	origin = read_text (in, 65536u);
+	name = read_text (in, MOST_NAME);
+	origin = read_text (in, MOST_ORIGIN);
 	if (name == NULL || origin == NULL
 	    || lrg_byte_reader_get_remaining (in) != 2u * (gsize) n_directions * (8u + 2u * (gsize) n_taps) + DIGEST)
 		goto damaged;
@@ -1234,7 +1253,7 @@ lrg_hrtf_set_name (LrgHrtf     *self,
 {
 	g_return_if_fail (LRG_IS_HRTF (self) && name != NULL);
 	g_free (self->name);
-	self->name = g_utf8_make_valid (name, -1);
+	self->name = clean_text (name, MOST_NAME);
 }
 
 void
@@ -1243,7 +1262,7 @@ lrg_hrtf_set_origin (LrgHrtf     *self,
 {
 	g_return_if_fail (LRG_IS_HRTF (self));
 	g_free (self->origin);
-	self->origin = g_utf8_make_valid (origin != NULL ? origin : "", -1);
+	self->origin = clean_text (origin != NULL ? origin : "", MOST_ORIGIN);
 }
 
 const gchar *

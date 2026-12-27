@@ -196,6 +196,25 @@ test_basics (void)
 	g_assert_cmpstr (lrg_hrtf_get_origin (head), ==, "reckoned, AGPL");
 	lrg_hrtf_set_origin (head, NULL);
 	g_assert_cmpstr (lrg_hrtf_get_origin (head), ==, "");
+
+	/* no text is longer than a file may hold, and it ends between two letters */
+	{
+		g_autofree gchar  *longer = g_strnfill (70000, 'n');
+		g_autoptr(GBytes)  bytes = NULL;
+		g_autoptr(LrgHrtf) again = NULL;
+		g_autoptr(GError)  error = NULL;
+
+		memcpy (longer + 1023, "\303\244", 2);
+		lrg_hrtf_set_name (head, longer);
+		lrg_hrtf_set_origin (head, longer);
+		g_assert_cmpuint (strlen (lrg_hrtf_get_name (head)), ==, 1023);
+		g_assert_cmpuint (strlen (lrg_hrtf_get_origin (head)), ==, 65536);
+		bytes = lrg_hrtf_to_bytes (head);
+		again = lrg_hrtf_new_from_bytes (bytes, &error);
+		g_assert_no_error (error);
+		g_assert_cmpstr (lrg_hrtf_get_name (again), ==, lrg_hrtf_get_name (head));
+		lrg_hrtf_set_name (head, "round one");
+	}
 	g_assert_cmpuint (lrg_hrtf_get_rate (head), ==, LRG_HRTF_RATE);
 	g_assert_cmpuint (lrg_hrtf_get_n_taps (head), ==, LRG_HRTF_TAPS);
 	g_assert_cmpuint (lrg_hrtf_get_n_directions (head), ==, 812);

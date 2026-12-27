@@ -214,18 +214,15 @@ lrg_audio_settings_serialize (LrgSettingsGroup  *group,
     g_variant_builder_add (&builder, "{sv}", "subtitles_enabled",
                            g_variant_new_boolean (self->subtitles_enabled));
 
-    if (self->audio_device)
-    {
-        g_variant_builder_add (&builder, "{sv}", "audio_device",
-                               g_variant_new_string (self->audio_device));
-    }
+    /* "" is none: left out, it would leave what was there when they are loaded */
+    g_variant_builder_add (&builder, "{sv}", "audio_device",
+                           g_variant_new_string (self->audio_device != NULL ? self->audio_device : ""));
     g_variant_builder_add (&builder, "{sv}", "audio_backend",
                            g_variant_new_string (self->audio_backend));
 
     g_variant_builder_add (&builder, "{sv}", "listening",
                            g_variant_new_string (listening_nick (self->listening)));
-    if (self->head != NULL)
-        g_variant_builder_add (&builder, "{sv}", "head", g_variant_new_string (self->head));
+    g_variant_builder_add (&builder, "{sv}", "head", g_variant_new_string (self->head != NULL ? self->head : ""));
 
     return g_variant_builder_end (&builder);
 }
@@ -284,7 +281,8 @@ lrg_audio_settings_deserialize (LrgSettingsGroup  *group,
     if (value)
     {
         g_clear_pointer (&self->audio_device, g_free);
-        self->audio_device = g_variant_dup_string (value, NULL);
+        if (*g_variant_get_string (value, NULL) != '\0')
+            self->audio_device = g_variant_dup_string (value, NULL);
         g_variant_unref (value);
     }
 
@@ -310,8 +308,9 @@ lrg_audio_settings_deserialize (LrgSettingsGroup  *group,
     value = g_variant_lookup_value (data, "head", G_VARIANT_TYPE_STRING);
     if (value)
     {
-        g_free (self->head);
-        self->head = g_variant_dup_string (value, NULL);
+        g_clear_pointer (&self->head, g_free);
+        if (*g_variant_get_string (value, NULL) != '\0')
+            self->head = g_variant_dup_string (value, NULL);
         g_variant_unref (value);
     }
 

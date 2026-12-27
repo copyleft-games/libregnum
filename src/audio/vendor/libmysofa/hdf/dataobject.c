@@ -857,6 +857,11 @@ int readDataDim(struct READER *reader, struct DATAOBJECT *da,
   if (dim >= sizeof(ds->dimension_size) / sizeof(ds->dimension_size[0]))
     return MYSOFA_UNSUPPORTED_FORMAT; // LCOV_EXCL_LINE
 
+  /* libregnum: a call that is counted; with a size of 0 further in nothing else
+   * would be, however large the others are */
+  if (mysofa_tell(reader) < 0)
+    return MYSOFA_READ_ERROR;
+
   for (i = 0; i < ds->dimension_size[dim]; i++) {
     if (dim + 1 < ds->dimensionality) {
       if (!!(err = readDataDim(reader, da, dt, ds, dim + 1))) {

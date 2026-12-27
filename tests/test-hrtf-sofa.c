@@ -149,6 +149,81 @@ survives (const guint8 *data,
 	return TRUE;
 }
 
+/* A file of one object that has one message, which is @start and then @times
+ * times @what. */
+static void
+refuse_made (guint8        type,
+             const guint8 *start,
+             gsize         start_size,
+             const guint8 *what,
+             gsize         size,
+             gsize         times,
+             const gchar  *word)
+{
+	static const guint8   magic[] = { 0x89, 'H', 'D', 'F', '\r', '\n', 0x1a, '\n', 2, 8, 8, 0 };
+	const gsize           inside = 4u + start_size + size * times;
+	g_autoptr(GByteArray) made = g_byte_array_new ();
+	g_autoptr(GBytes)     bytes = NULL;
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(LrgHrtf)    head = NULL;
+	guint64               address[4];
+	guint32               chunk = GUINT32_TO_LE ((guint32) inside + 4u);
+	guint8                message[4] = { type, 0, 0, 0 };
+	gsize                 i;
+
+	/* it begins at 0, has no more to it, ends there, and its object is the next thing */
+	address[0] = 0;
+	address[1] = G_MAXUINT64;
+	address[2] = GUINT64_TO_LE ((guint64) (48u + 10u + inside + 8u));
+	address[3] = GUINT64_TO_LE ((guint64) 48u);
+	g_byte_array_append (made, magic, sizeof magic);
+	g_byte_array_append (made, (const guint8 *) address, sizeof address);
+	g_byte_array_append (made, (const guint8 *) "sum.", 4);
+	g_byte_array_append (made, (const guint8 *) "OHDR\2\2", 6);
+	g_byte_array_append (made, (const guint8 *) &chunk, 4);
+	g_byte_array_append (made, message, 4);
+	if (start_size > 0)
+		g_byte_array_append (made, start, (guint) start_size);
+	for (i = 0; i < times; i++)
+		g_byte_array_append (made, what, (guint) size);
+	g_byte_array_append (made, (const guint8 *) "\0\0\0\0sum.", 8);
+	bytes = g_byte_array_free_to_bytes (g_steal_pointer (&made));
+
+	head = lrg_hrtf_new_from_bytes (bytes, &error);
+	g_assert_null (head);
+	g_assert_error (error, LRG_HRTF_ERROR, LRG_HRTF_ERROR_DAMAGED);
+	g_test_message ("%s", error->message);
+	g_assert_nonnull (strstr (error->message, word));
+}
+
+/* A type that is made of one that is made of one... used to take all of the stack. */
+static void
+test_deep (void)
+{
+	/* one member, "a", at 0, with no dimensions */
+	static const guint8 compound[48] = { 0x16, 1, 0, 0, 1, 0, 0, 0, 'a' };
+
+	refuse_made (3, NULL, 0, compound, sizeof compound, 300000, "made of itself");
+}
+
+/* A table of a million by a million by a million by nothing: 1e18 rounds that
+ * read not a byte. */
+static void
+test_endless (void)
+{
+	static const guint8 attribute[] = {
+		3, 0, 2, 0, 8, 0, 36, 0, 0, 'a', 0,
+		0x13, 0, 0, 0, 1, 0, 0, 0,               /* text of one byte */
+		2, 4, 0, 1                               /* a dataspace of four dimensions */
+	};
+	static const guint8 sizes[] = {
+		0x40, 0x42, 0x0f, 0, 0, 0, 0, 0, 0x40, 0x42, 0x0f, 0, 0, 0, 0, 0,
+		0x40, 0x42, 0x0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	};
+
+	refuse_made (12, attribute, sizeof attribute, sizes, sizeof sizes, 1, "would not end");
+}
+
 static void
 test_cut_off (void)
 {
@@ -228,6 +303,8 @@ main (int   argc,
 	g_test_add_func ("/hrtf-sofa/real", test_real);
 	g_test_add_func ("/hrtf-sofa/storage", test_storage);
 	g_test_add_func ("/hrtf-sofa/unsupported", test_unsupported);
+	g_test_add_func ("/hrtf-sofa/deep", test_deep);
+	g_test_add_func ("/hrtf-sofa/endless", test_endless);
 	g_test_add_func ("/hrtf-sofa/cut-off", test_cut_off);
 	g_test_add_func ("/hrtf-sofa/fuzz", test_fuzz);
 	return g_test_run ();

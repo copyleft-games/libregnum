@@ -17,6 +17,8 @@
 #endif
 #include <libregnum.h>
 
+#include "audio/lrg-binaural-private.h"
+
 #define RATE  (48000u)
 #define BLOCK (LRG_BINAURAL_BLOCK)
 #define LONG  (4 * BLOCK)
@@ -540,6 +542,71 @@ test_threads (void)
 	g_thread_join (thread);
 }
 
+typedef struct
+{
+	LrgBinaural *self;
+	gint         stop;
+	gint         rounds;
+} Player;
+
+static gpointer
+keep_playing (gpointer data)
+{
+	Player             *player = data;
+	static const gfloat d[3] = { 1.0f, 0.0f, 0.0f };
+	gfloat              x[BLOCK] = { 1.0f };
+
+	while (!g_atomic_int_get (&player->stop))
+	{
+		gfloat out[2 * BLOCK] = { 0 };
+
+		lrg_binaural_add (player->self, 0, x, d);
+		lrg_binaural_add_around (player->self, x, d, d);
+		(void) lrg_binaural_render (player->self, out);
+		g_atomic_int_inc (&player->rounds);
+	}
+	return NULL;
+}
+
+/* A head that is set while the one before it comes to sound is heard, too: it
+ * used to wait until yet another was set. */
+static void
+test_last_head (void)
+{
+	static const gfloat    d[3] = { 0.7f, 0.6f, -0.3f };
+	g_autoptr(LrgHrtf)     usual = ku100 ();
+	g_autoptr(LrgHrtf)     other = head_of ("h14.rhrtf");
+	g_autoptr(LrgBinaural) self = make (usual, 1);
+	g_autoptr(LrgBinaural) one = make (usual, 1);
+	g_autoptr(LrgBinaural) two = make (other, 1);
+	Player                 player = { self, 0, 0 };
+	GThread               *thread = g_thread_new ("player", keep_playing, &player);
+	const guint            rounds = g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 200 : 4000;
+	gfloat                 a[2 * LONG];
+	gfloat                 b[2 * LONG];
+	guint                  i;
+
+	for (i = 0; i < rounds; i++)
+	{
+		gint then;
+
+		_lrg_binaural_take_head (self, one);
+		/* just when it is taken */
+		while (!_lrg_binaural_is_settled (self))
+			;
+		_lrg_binaural_take_head (self, two);
+		then = g_atomic_int_get (&player.rounds);
+		while (g_atomic_int_get (&player.rounds) < then + 4)
+			g_thread_yield ();
+		g_assert_true (_lrg_binaural_is_settled (self));
+	}
+	g_atomic_int_set (&player.stop, 1);
+	g_thread_join (thread);
+	click (self, TRUE, d, a);
+	click (two, TRUE, d, b);
+	g_assert_cmpmem (a, sizeof a, b, sizeof b);
+}
+
 /* The audio thread neither takes memory nor gives any back. */
 static void
 test_no_memory (void)
@@ -611,6 +678,7 @@ main (int   argc,
 	g_test_add_func ("/binaural/adds", test_adds);
 	g_test_add_func ("/binaural/rates", test_rates);
 	g_test_add_func ("/binaural/threads", test_threads);
+	g_test_add_func ("/binaural/last-head", test_last_head);
 	g_test_add_func ("/binaural/no-memory", test_no_memory);
 	g_test_add_func ("/binaural/default-head", test_no_head);
 	return g_test_run ();

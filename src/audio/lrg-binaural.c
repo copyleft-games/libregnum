@@ -64,6 +64,8 @@ typedef struct
 	gfloat   response[2][LRG_HRTF_MOST_TAPS];
 } Source;
 
+#define N_GONE (2u)
+
 struct _LrgBinaural
 {
 	GObject  parent_instance;
@@ -80,9 +82,11 @@ struct _LrgBinaural
 	LrgHrtf *head;
 	Ears    *latest;              /* its filters */
 
-	/* from there to here: the audio thread never waits */
+	/* From there to here: the audio thread never waits.  With one place for the
+	 * ears that are done, one that is put there while another head is set would
+	 * keep that head from ever being taken: this side empties them only then. */
 	Ears    *waiting;
-	Ears    *gone;
+	Ears    *gone[N_GONE];
 	gint     serial;              /* odd while it is written */
 	gint     frame[9];            /* bits of floats: right, up and back in the world */
 
@@ -419,10 +423,12 @@ static void
 lrg_binaural_finalize (GObject *object)
 {
 	LrgBinaural *self = LRG_BINAURAL (object);
+	guint        i;
 
 	ears_free (self->ears);
 	ears_free (self->waiting);
-	ears_free (self->gone);
+	for (i = 0; i < N_GONE; i++)
+		ears_free (self->gone[i]);
 	ears_free (self->latest);
 	g_clear_object (&self->head);
 	g_clear_pointer (&self->fft, _lrg_air_fft_free);
@@ -559,13 +565,16 @@ static void
 hear_with (LrgBinaural *self,
            Ears        *next)
 {
+	guint i;
+
 	g_mutex_lock (&self->lock);
 	g_set_object (&self->head, next->head);
 	ears_free (self->latest);
 	self->latest = ears_ref (next);
 	/* one that never came to sound can go at once */
 	ears_free (g_atomic_pointer_exchange (&self->waiting, next));
-	ears_free (g_atomic_pointer_exchange (&self->gone, NULL));
+	for (i = 0; i < N_GONE; i++)
+		ears_free (g_atomic_pointer_exchange (&self->gone[i], NULL));
 	g_mutex_unlock (&self->lock);
 }
 
@@ -590,6 +599,12 @@ _lrg_binaural_take_head (LrgBinaural *self,
 	next = ears_ref (other->latest);
 	g_mutex_unlock (&other->lock);
 	hear_with (self, next);
+}
+
+gboolean
+_lrg_binaural_is_settled (LrgBinaural *self)
+{
+	return g_atomic_pointer_get (&self->waiting) == NULL;
 }
 
 LrgHrtf *
@@ -949,12 +964,14 @@ lrg_binaural_render (LrgBinaural *self,
 	gfloat   turn[N_FIELD][N_FIELD];
 	gboolean any = FALSE;
 	gboolean turned = FALSE;
-	guint    i, k;
+	guint    room, i, k;
 
 	g_return_val_if_fail (LRG_IS_BINAURAL (self) && out != NULL, FALSE);
 
 	/* another head, when there is room for the one it takes the place of */
-	if (g_atomic_pointer_get (&self->waiting) != NULL && g_atomic_pointer_get (&self->gone) == NULL)
+	for (room = 0; room < N_GONE && g_atomic_pointer_get (&self->gone[room]) != NULL; room++)
+		;
+	if (room < N_GONE && g_atomic_pointer_get (&self->waiting) != NULL)
 	{
 		Ears *next = g_atomic_pointer_exchange (&self->waiting, NULL);
 
@@ -1002,7 +1019,7 @@ lrg_binaural_render (LrgBinaural *self,
 	memcpy (self->held, frame, sizeof frame);
 	memcpy (self->turn, turn, sizeof turn);
 	if (old != NULL)
-		g_atomic_pointer_set (&self->gone, old);
+		g_atomic_pointer_set (&self->gone[room], old);
 	return any;
 }
 

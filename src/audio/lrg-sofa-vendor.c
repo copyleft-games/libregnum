@@ -18,8 +18,9 @@
  *
  *  - its memory comes from an arena.  free() gives nothing back before the end,
  *    so that nothing can be used after it, or freed twice, or leak;
- *  - what it takes and what it does is counted.  Past a limit it is left with
- *    longjmp(), which is safe because all it holds is in the arena;
+ *  - what it takes and what it does is counted, and how deep it is in calls of
+ *    itself.  Past a limit it is left with longjmp(), which is safe because all
+ *    it holds is in the arena;
  *  - chunks are inflated with GIO, so that zlib is no dependency of ours.
  */
 
@@ -53,6 +54,8 @@
  * read nothing */
 #define MOST_WORK   ((guint64) 1 << 32)
 #define CALL_WORK   (64u)
+/* bytes of stack: a type may be made of types.  Threads have as little as 512 KB */
+#define MOST_STACK  ((gsize) 192 * 1024)
 
 typedef union _Piece Piece;
 
@@ -72,6 +75,7 @@ typedef struct
 	Piece       *pieces;
 	gsize        memory;
 	guint64      work;
+	const gchar *stack;      /* where it was entered */
 	const gchar *problem;
 	jmp_buf      out;
 } Cage;
@@ -89,8 +93,11 @@ cage_leave (Cage        *cage,
 static void
 cage_work (guint64 amount)
 {
-	Cage *cage = (Cage *) g_private_get (&the_cage);
+	Cage        *cage = (Cage *) g_private_get (&the_cage);
+	const gchar *here = (const gchar *) __builtin_frame_address (0);
 
+	if ((gsize) ABS (cage->stack - here) > MOST_STACK)
+		cage_leave (cage, "it is damaged: something in it is made of itself");
 	cage->work += amount;
 	if (cage->work > MOST_WORK)
 		cage_leave (cage, "it is damaged: reading it would not end");
@@ -395,6 +402,7 @@ _lrg_sofa_read (const guint8  *data,
 	Cage    *cage = g_new0 (Cage, 1);
 	LrgSofa *sofa = NULL;
 
+	cage->stack = (const gchar *) __builtin_frame_address (0);
 	g_private_set (&the_cage, cage);
 	/* what is read after a jump is in @cage, or volatile by not changing */
 	if (setjmp (cage->out) == 0)

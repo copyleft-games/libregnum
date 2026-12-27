@@ -170,6 +170,7 @@ struct _LrgAudioMixer
 	GPtrArray *voices;
 	GArray    *ducks;        /* Duck */
 	GPtrArray *param_ramps;  /* ParamRamp */
+	GPtrArray *ended_ramps;  /* ParamRamp: may hold the last of an effect */
 
 	/* Render scratch kept between refills: the per-bus mix (8 bytes a
 	 * sample a bus), the float block an effect chain runs on, and
@@ -253,6 +254,7 @@ lrg_audio_mixer_finalize (GObject *object)
 	g_clear_object (&self->binaural);
 	g_array_unref (self->ducks);
 	g_ptr_array_unref (self->param_ramps);
+	g_ptr_array_unref (self->ended_ramps);
 	g_free (self->mix);
 	g_free (self->fx);
 	g_free (self->out);
@@ -290,6 +292,7 @@ lrg_audio_mixer_init (LrgAudioMixer *self)
 	self->voices = g_ptr_array_new_with_free_func (voice_free);
 	self->ducks = g_array_new (FALSE, FALSE, sizeof (Duck));
 	self->param_ramps = g_ptr_array_new_with_free_func (param_ramp_free);
+	self->ended_ramps = g_ptr_array_new_with_free_func (param_ramp_free);
 	g_ptr_array_add (self->buses, new_bus ("master", G_MAXUINT));
 	g_rec_mutex_init (&self->lock);
 	self->ended = g_ptr_array_new_with_free_func (voice_free);
@@ -1107,7 +1110,8 @@ apply_param_ramps (LrgAudioMixer *self,
 			/* the end value lands exactly when the ramp ends */
 			if (pspec != NULL)
 				set_numeric_property (G_OBJECT (ramp->effect), pspec, ramp->to);
-			g_ptr_array_remove_index (self->param_ramps, i);
+			/* freed later, perhaps on another thread, as voices are */
+			g_ptr_array_add (self->ended_ramps, g_ptr_array_steal_index (self->param_ramps, i));
 		}
 		else
 			i++;
@@ -2195,12 +2199,18 @@ void
 _lrg_audio_mixer_sweep (LrgAudioMixer *self)
 {
 	g_autoptr(GPtrArray) ended = NULL;
+	g_autoptr(GPtrArray) ended_ramps = NULL;
 
 	g_rec_mutex_lock (&self->lock);
 	if (self->ended->len > 0)
 	{
 		ended = self->ended;
 		self->ended = g_ptr_array_new_with_free_func (voice_free);
+	}
+	if (self->ended_ramps->len > 0)
+	{
+		ended_ramps = self->ended_ramps;
+		self->ended_ramps = g_ptr_array_new_with_free_func (param_ramp_free);
 	}
 	g_rec_mutex_unlock (&self->lock);
 }

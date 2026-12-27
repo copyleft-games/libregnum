@@ -53,6 +53,7 @@ test_manager (void)
 	g_autoptr(LrgAudioMixer)   slow = lrg_audio_mixer_new (22050, 2);
 	g_autoptr(LrgAudioMixer)   single = lrg_audio_mixer_new (RATE, 1);
 	g_autoptr(LrgBinaural)     own = lrg_binaural_new (NULL, RATE, 1, NULL);
+	g_autoptr(LrgBinaural)     later = lrg_binaural_new (NULL, RATE, 1, NULL);
 	g_autoptr(LrgHrtf)         hears = NULL;
 	const gchar               *head = "x";
 	GLogLevelFlags             fatal;
@@ -87,7 +88,7 @@ test_manager (void)
 	/* another mixer gets it at its own rate, the old one gives it back; one with a
 	 * single channel has no use for it */
 	lrg_audio_manager_set_mixer (manager, slow);
-	g_assert_null (lrg_audio_mixer_get_binaural (mixer));
+	g_assert_true (lrg_audio_mixer_get_binaural (mixer) == own);
 	g_assert_nonnull (lrg_audio_mixer_get_binaural (slow));
 	g_assert_cmpuint (lrg_binaural_get_rate (lrg_audio_mixer_get_binaural (slow)), ==, 22050);
 	lrg_audio_manager_set_mixer (manager, single);
@@ -106,8 +107,26 @@ test_manager (void)
 		g_assert_cmpstr (lrg_hrtf_get_name (other), ==, lrg_hrtf_get_name (usual));
 		g_assert_cmpstr (lrg_hrtf_get_name (other), !=, lrg_hrtf_get_name (hears));
 	}
+	/* what the game set is back, whichever way the player came and went */
 	lrg_audio_manager_set_listening (manager, LRG_AUDIO_LISTENING_GAME, NULL);
+	g_assert_true (lrg_audio_mixer_get_binaural (mixer) == own);
+	lrg_audio_manager_set_listening (manager, LRG_AUDIO_LISTENING_GAME, "h19");
+	g_assert_true (lrg_audio_mixer_get_binaural (mixer) == own);
+	lrg_audio_manager_set_mono (manager, TRUE);
 	g_assert_null (lrg_audio_mixer_get_binaural (mixer));
+	lrg_audio_manager_set_listening (manager, LRG_AUDIO_LISTENING_SPEAKERS, NULL);
+	lrg_audio_manager_set_mono (manager, FALSE);
+	g_assert_null (lrg_audio_mixer_get_binaural (mixer));
+	lrg_audio_manager_set_listening (manager, LRG_AUDIO_LISTENING_GAME, NULL);
+	g_assert_true (lrg_audio_mixer_get_binaural (mixer) == own);
+
+	/* also one that it set meanwhile, and when the manager goes */
+	lrg_audio_manager_set_listening (manager, LRG_AUDIO_LISTENING_HEADPHONES, NULL);
+	lrg_audio_mixer_set_binaural (mixer, later);
+	lrg_audio_manager_set_listening (manager, LRG_AUDIO_LISTENING_SPEAKERS, NULL);
+	g_assert_null (lrg_audio_mixer_get_binaural (mixer));
+	g_clear_object (&manager);
+	g_assert_true (lrg_audio_mixer_get_binaural (mixer) == later);
 }
 
 /* The settings are kept, put back, and reach the manager; the output is only
@@ -143,6 +162,17 @@ test_settings (void)
 	g_assert_true (lrg_audio_manager_get_mono (manager));
 	g_assert_true (grl_audio_device_get_mono ());
 	g_assert_null (grl_audio_device_get_output ());
+
+	/* settings without a head and an output take away those that were there */
+	{
+		g_autoptr(LrgAudioSettings) plain = lrg_audio_settings_new ();
+		g_autoptr(GVariant)         none = g_variant_ref_sink (lrg_settings_group_serialize (LRG_SETTINGS_GROUP (plain), &error));
+
+		g_assert_no_error (error);
+		g_assert_true (lrg_settings_group_deserialize (LRG_SETTINGS_GROUP (again), none, &error));
+		g_assert_null (lrg_audio_settings_get_head (again));
+		g_assert_null (lrg_audio_settings_get_audio_device (again));
+	}
 
 	/* a word nobody knows, from a newer game or by hand */
 	g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);

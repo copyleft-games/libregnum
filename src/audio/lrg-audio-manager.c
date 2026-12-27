@@ -136,6 +136,8 @@ struct _LrgAudioManager
     gchar          *head;            /* asked for, or NULL */
     LrgBinaural    *binaural;        /* of @hears and the mixer's rate, or NULL */
     gchar          *hears;
+    LrgBinaural    *games;           /* what the mixer had when the player had a say */
+    gboolean        has_say;         /* the player: @games is to be given back */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAudioManager, lrg_audio_manager, G_TYPE_OBJECT)
@@ -169,6 +171,8 @@ static LrgAudioManager *default_manager = NULL;
  * GObject Implementation
  * ========================================================================== */
 
+static void give_back (LrgAudioManager *self);
+
 static void
 lrg_audio_manager_finalize (GObject *object)
 {
@@ -186,6 +190,7 @@ lrg_audio_manager_finalize (GObject *object)
     g_clear_object (&self->next_music);
     g_clear_object (&self->mixer_stream);
     g_clear_pointer (&self->mixer_thread, _lrg_mixer_thread_free);
+    give_back (self);
     g_clear_object (&self->binaural);
     g_clear_pointer (&self->head, g_free);
     g_clear_pointer (&self->hears, g_free);
@@ -650,6 +655,30 @@ hear_with_head (const gchar *name,
     return binaural;
 }
 
+/* Remembers the mixer's head as the game set it, also one that it set after the
+ * player had a say. */
+static void
+note_games_head (LrgAudioManager *self)
+{
+    LrgBinaural *now = lrg_audio_mixer_get_binaural (self->mixer);
+
+    if (!self->has_say || (now != NULL && now != self->binaural))
+        g_set_object (&self->games, now);
+    self->has_say = TRUE;
+}
+
+/* The mixer gets back what it had before the player had a say. */
+static void
+give_back (LrgAudioManager *self)
+{
+    if (self->mixer == NULL || !self->has_say)
+        return;
+    note_games_head (self);
+    lrg_audio_mixer_set_binaural (self->mixer, self->games);
+    g_clear_object (&self->games);
+    self->has_say = FALSE;
+}
+
 /* The mixer hears as the player listens. */
 static void
 follow_listening (LrgAudioManager *self)
@@ -658,6 +687,12 @@ follow_listening (LrgAudioManager *self)
 
     if (self->mixer == NULL)
         return;
+    if (self->listening == LRG_AUDIO_LISTENING_GAME && !self->mono)
+    {
+        give_back (self);
+        return;
+    }
+    note_games_head (self);
     if (self->listening != LRG_AUDIO_LISTENING_HEADPHONES || self->mono
         || lrg_audio_mixer_get_channels (self->mixer) != 2)
     {
@@ -2305,12 +2340,10 @@ lrg_audio_manager_set_mixer (LrgAudioManager *self,
         return;
     /* a new graph may have another format: the stream is rebuilt */
     stop_mixer (self);
-    /* the old one keeps no head of ours, and one that brought its own keeps it */
-    if (self->mixer != NULL && self->binaural != NULL && lrg_audio_mixer_get_binaural (self->mixer) == self->binaural)
-        lrg_audio_mixer_set_binaural (self->mixer, NULL);
+    /* the old one gets its own head back */
+    give_back (self);
     g_set_object (&self->mixer, mixer);
-    if (self->listening != LRG_AUDIO_LISTENING_GAME || self->mono)
-        follow_listening (self);
+    follow_listening (self);
 }
 
 void

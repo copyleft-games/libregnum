@@ -215,6 +215,45 @@ test_freed_by_the_game (void)
 	g_assert_cmpint (g_atomic_int_get (&n_wrong), ==, 0);
 }
 
+static void
+note_thread (gpointer  data,
+             GObject  *gone G_GNUC_UNUSED)
+{
+	*(GThread **) data = g_thread_self ();
+}
+
+/* An effect that left its bus while one of its values still moved goes on the
+ * game's thread, too. */
+static void
+test_ramp_freed_by_the_game (void)
+{
+	g_autoptr(LrgAudioMixer) mixer = lrg_audio_mixer_new (RATE, 2);
+	LrgAudioEffectChain     *chain = lrg_audio_mixer_get_bus_chain (mixer, "master");
+	LrgAudioEffect          *effect = LRG_AUDIO_EFFECT (lrg_low_pass_new (4000.0f));
+	LrgMixerThread          *thread;
+	GThread                 *freed_on = NULL;
+	gfloat                   out[2 * 256];
+	guint                    i;
+
+	lrg_audio_effect_chain_add (chain, effect);
+	g_assert_true (lrg_audio_mixer_ramp_effect_param (mixer, "master", 0, "cutoff", 900.0, 0.05));
+	g_object_weak_ref (G_OBJECT (effect), note_thread, &freed_on);
+	lrg_audio_effect_chain_remove (chain, effect);
+	g_object_unref (effect);
+
+	thread = _lrg_mixer_thread_new (mixer);
+	for (i = 0; i < 60000u && lrg_audio_mixer_is_ramping (mixer); i++)
+	{
+		_lrg_mixer_thread_take (thread, out, 256);
+		g_usleep (1000);
+	}
+	g_assert_false (lrg_audio_mixer_is_ramping (mixer));
+	g_assert_null (freed_on);
+	_lrg_audio_mixer_sweep (mixer);
+	g_assert_true (freed_on == g_thread_self ());
+	_lrg_mixer_thread_free (thread);
+}
+
 static gpointer
 device (gpointer data)
 {
@@ -317,6 +356,7 @@ main (int   argc,
 	g_test_add_func ("/mixer-thread/same", test_same);
 	g_test_add_func ("/mixer-thread/ahead", test_ahead);
 	g_test_add_func ("/mixer-thread/freed-by-the-game", test_freed_by_the_game);
+	g_test_add_func ("/mixer-thread/ramp-freed-by-the-game", test_ramp_freed_by_the_game);
 	g_test_add_func ("/mixer-thread/all-at-once", test_all_at_once);
 	g_test_add_func ("/mixer-thread/manager", test_manager);
 	return g_test_run ();

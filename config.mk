@@ -532,8 +532,8 @@ ifeq ($(TARGET_PLATFORM),windows)
     # what src/core/lrg-numbers-windows.c stands before, so that every thread
     # comes to the same digits
     LRG_NUMBERS_WRAPPED := acos asin atan atanh cbrt cos cosh exp exp2 expm1 log log10 log1p log2 \
-        sin sinh tan tanh acosf asinf atanf cbrtf cosf expf exp2f expm1f \
-        logf log10f log1pf log2f sinf tanf tanhf atan2 hypot pow atan2f \
+        sin sinh tan tanh erfc acosf asinf atanf cbrtf cosf coshf expf exp2f expm1f \
+        logf log10f log1pf log2f sinf sinhf tanf tanhf atan2 hypot pow atan2f \
         hypotf powf sincos sincosf
     LIB_LDFLAGS_PLATFORM += $(addprefix -Wl$(comma)--wrap=,$(LRG_NUMBERS_WRAPPED))
 else

@@ -24,4 +24,8 @@ G_GNUC_INTERNAL
 void         _lrg_binaural_take_head (LrgBinaural *self,
                                       LrgBinaural *other);
 
+/* No head waits to be taken by the next render. */
+G_GNUC_INTERNAL
+gboolean     _lrg_binaural_is_settled (LrgBinaural *self);
+
 G_END_DECLS

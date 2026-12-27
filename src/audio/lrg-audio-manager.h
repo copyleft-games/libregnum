@@ -637,7 +637,8 @@ gboolean lrg_audio_manager_set_voice_pitch (LrgAudioManager *self,
 
 /**
  * LrgAudioListening:
- * @LRG_AUDIO_LISTENING_GAME: as each level and the game set it, as at first
+ * @LRG_AUDIO_LISTENING_GAME: as each level and the game set it, as at first; a
+ *   head that the game gave its mixer is back when the player returns to this
  * @LRG_AUDIO_LISTENING_SPEAKERS: in front of two speakers
  * @LRG_AUDIO_LISTENING_HEADPHONES: with headphones, by a measured head
  *
