@@ -711,6 +711,7 @@
 #include "life/lrg-ecology.h"
 #include "life/lrg-creature-component.h"
 #include "life/lrg-place-component.h"
+#include "life/lrg-region-component.h"
 #include "life/lrg-door-component.h"
 #include "life/lrg-life-component.h"
 #include "life/lrg-life-brain.h"

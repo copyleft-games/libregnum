@@ -44,6 +44,9 @@ Only the first enabled one of a level counts.
 | =changing= | | false | weather that changes from hour to hour, by =seed= |
 | =seed= | | 1 | what chance goes by |
 | =deterministic= | | false | takes nothing from the camera: for rollback and replays |
+| =eyes= | | | names of the entities that players are, a semicolon between two; empty for the camera |
+
+And for the animals of a whole land =bodies=, =animals-near=, =animals-far=, =animals-most= and =hunted-share=: [[file:ecology.org::#ecology-region3d][Animals of a whole land]].
 
 ** creature3d
 :PROPERTIES:
@@ -120,6 +123,7 @@ What is not in the file has the default, which is about a roe deer. =food= lists
 | =young= | 1.4 |  | how many young a grown female has in a year |
 | =birth= | 0.42 |  | when in the year they are born: 0 is the new year, 0.42 the first of June |
 | =ration= | 4 | kg | what it eats in a day, as it finds it |
+| =room= | 0.04 | km^2 | how much land one of them wants for itself, in an [[file:ecology.org][ecology]] |
 | =bite= | 0 | J | how hard it bites, 0 for never |
 | =remembers= | 30 | days | until half of what it [[file:memory.org][remembers]] is gone |
 | =knows= | 1 | | 1: it knows all places around; 0: only those it has seen or was told of |

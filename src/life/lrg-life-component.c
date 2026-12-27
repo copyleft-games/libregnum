@@ -21,7 +21,12 @@
 #include "../save/lrg-saveable.h"
 #include "../weather/lrg-weather-field.h"
 #include "../world3d/lrg-entity3d.h"
+#include "../core/lrg-engine.h"
+#include "../core/lrg-asset-manager.h"
+#include "../level/lrg-level-instantiate.h"
+#include "../level/lrg-prefab.h"
 #include "lrg-creature-component-private.h"
+#include "lrg-region-component-private.h"
 #include "lrg-life-component.h"
 #include "lrg-life-private.h"
 #include "lrg-life-watch-private.h"
@@ -31,6 +36,7 @@
 #define CELLS     16u        /* of the weather, along each side */
 #define CELL      2000.0     /* m of each */
 #define SKY_STEP  600.0f     /* s of the game between two steps of the weather */
+#define HIGHEST   2000.0f    /* m over and under a region where its ground can be */
 #define LOOKS     8u         /* how many bodies of creatures it looks past */
 
 struct _LrgLifeComponent
@@ -38,6 +44,9 @@ struct _LrgLifeComponent
 	LrgComponent parent_instance;
 
 	LrgLife         *life;
+	LrgEcology      *land;        /* NULL while the level has no region */
+	GHashTable      *regions;     /* names of what region3d made there */
+	GHashTable      *moulds;      /* LrgNode by species: the prefabs of bodies; NULL for one that cannot be read */
 	LrgLifeWatch    *watch;       /* what of the level its creatures get to know */
 	LrgWeatherField *weather;     /* NULL while it is always the same */
 	LrgWorld3D      *home;        /* weak: whose creatures it has */
@@ -49,6 +58,12 @@ struct _LrgLifeComponent
 	gchar           *climate;
 	gchar           *wind;
 	gchar           *species;
+	gchar           *bodies;
+	gchar           *eyes;
+	gfloat           animals_near;
+	gfloat           animals_far;
+	guint            animals_most;
+	gfloat           hunted_share;
 	gboolean         changing;
 	guint            seed;
 	gboolean         deterministic;
@@ -78,6 +93,12 @@ enum
 	PROP_CHANGING,
 	PROP_SEED,
 	PROP_DETERMINISTIC,
+	PROP_BODIES,
+	PROP_EYES,
+	PROP_ANIMALS_NEAR,
+	PROP_ANIMALS_FAR,
+	PROP_ANIMALS_MOST,
+	PROP_HUNTED_SHARE,
 	N_PROPS
 };
 
@@ -111,6 +132,13 @@ lrg_life_component_get_life (LrgLifeComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_LIFE_COMPONENT (self), NULL);
 	return self->life;
+}
+
+LrgEcology *
+lrg_life_component_get_ecology (LrgLifeComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_LIFE_COMPONENT (self), NULL);
+	return self->land;
 }
 
 LrgWorldClock *
@@ -383,6 +411,322 @@ gather_places (LrgLifeComponent *self,
 	}
 }
 
+/* ==========================================================================
+ * Its regions
+ * ========================================================================== */
+
+/* The prefab that a species is drawn by, or NULL when none is named or it cannot be read. */
+static LrgNode *
+find_mould (LrgLifeComponent *self,
+            const gchar      *species)
+{
+	g_auto(GStrv) all = NULL;
+	LrgNode      *node = NULL;
+	guint         i;
+
+	if (g_hash_table_lookup_extended (self->moulds, species, NULL, (gpointer *) &node))
+		return node;
+	all = g_strsplit (self->bodies != NULL ? self->bodies : "", ";", -1);
+	for (i = 0; all[i] != NULL && node == NULL; i++)
+	{
+		g_auto(GStrv)     parts = g_strsplit (all[i], "=", 2);
+		g_autofree gchar *path = NULL;
+		g_autoptr(GError) error = NULL;
+		LrgEngine        *engine = lrg_engine_get_default ();
+		LrgAssetManager  *assets = engine != NULL ? lrg_engine_get_asset_manager (engine) : NULL;
+
+		if (parts[0] == NULL || strcmp (g_strstrip (parts[0]), species) != 0)
+			continue;
+		if (parts[1] == NULL || *g_strstrip (parts[1]) == '\0')
+		{
+			g_warning ("LrgLifeComponent: bodies: \"%s\" should be as \"deer=deer.rprefab\"", all[i]);
+			break;
+		}
+		path = assets != NULL ? lrg_asset_manager_resolve_path (assets, parts[1]) : NULL;
+		node = lrg_prefab_load_resolved (path != NULL ? path : parts[1], NULL, &error);
+		if (node == NULL)
+			g_warning ("LrgLifeComponent: the body of \"%s\": %s", species, error->message);
+		break;
+	}
+	g_hash_table_insert (self->moulds, g_strdup (species), node);
+	return node;
+}
+
+/* Gives one of the ecology an entity: that of its prefab, or one with nothing but its life. */
+static void
+give_body (LrgLifeComponent *self,
+           guint             id)
+{
+	const Creature        *c = _lrg_life_find_creature (self->life, id);
+	const gchar           *species;
+	LrgNode               *mould;
+	g_autoptr(LrgEntity3D) entity = NULL;
+	LrgCreatureComponent  *creature;
+
+	if (c == NULL || self->home == NULL)
+		return;
+	species = lrg_species_get_name (g_array_index (self->life->species, Kind, c->species).species);
+	mould = find_mould (self, species);
+	if (mould != NULL)
+	{
+		g_autoptr(GError) error = NULL;
+		LrgEntity3D      *made = lrg_level_instantiate_node_3d (mould, NULL, self->home, NULL, &error);
+
+		if (made != NULL)
+			entity = g_object_ref (made);
+		else
+			g_warning ("LrgLifeComponent: the body of \"%s\": %s", species, error->message);
+	}
+	if (entity == NULL)
+	{
+		entity = lrg_entity3d_new ();
+		lrg_world3d_add_entity (self->home, entity);
+	}
+	if (c->name != NULL)
+		lrg_entity3d_set_name (entity, c->name);
+	else
+	{
+		g_autofree gchar *name = g_strdup_printf ("%s-%u", species, id);
+
+		lrg_entity3d_set_name (entity, name);
+	}
+	creature = LRG_CREATURE_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_CREATURE_COMPONENT));
+	if (creature == NULL)
+	{
+		g_autoptr(LrgCreatureComponent) own = lrg_creature_component_new (species);
+
+		creature = own;
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (own));
+	}
+	_lrg_creature_component_set_bred (creature);
+	_lrg_creature_component_enter (creature, self->life, id);
+	_lrg_creature_component_set_down (creature);
+}
+
+static void
+take_body (LrgCreatureComponent *creature)
+{
+	LrgEntity3D           *entity = lrg_component_get_entity (LRG_COMPONENT (creature));
+	LrgWorld3D            *world = lrg_component_get_world3d (LRG_COMPONENT (creature));
+	g_autoptr(LrgEntity3D) held = entity != NULL ? g_object_ref (entity) : NULL;
+
+	/* it is not the entity's to take it out of the life */
+	_lrg_creature_component_join (creature, NULL, 0);
+	if (held != NULL && world != NULL)
+		(void) lrg_world3d_remove_entity (world, held);
+}
+
+/* Onto the ground: a region is as high as its entity, the land is not. */
+static void
+set_on_ground (LrgLifeComponent *self,
+               guint             id)
+{
+	const Creature   *c = _lrg_life_find_creature (self->life, id);
+	LrgDynamicsWorld *physics = self->home != NULL ? lrg_world3d_get_physics (self->home) : NULL;
+	const gfloat      down[3] = { 0.0f, -1.0f, 0.0f };
+	gfloat            from[3];
+	gdouble           at[3];
+	LrgRayHit         hit;
+
+	if (c == NULL || physics == NULL)
+		return;
+	from[0] = (gfloat) c->at[0];
+	from[1] = (gfloat) c->at[1] + HIGHEST;
+	from[2] = (gfloat) c->at[2];
+	if (!lrg_dynamics_world_raycast (physics, from, down, 2.0f * HIGHEST, G_MAXUINT32, G_MAXUINT, &hit))
+		return;
+	memcpy (at, c->at, sizeof at);
+	at[1] = (gdouble) (from[1] - hit.fraction);
+	(void) lrg_life_put (self->life, id, at, NULL, NULL);
+	_lrg_life_set_guided (self->life, id, FALSE);
+}
+
+static void
+on_appeared (LrgEcology *land,
+             guint       id,
+             gpointer    user_data)
+{
+	(void) land;
+	set_on_ground (user_data, id);
+	give_body (user_data, id);
+}
+
+static void
+on_vanished (LrgEcology *land,
+             guint       id,
+             gpointer    user_data)
+{
+	LrgCreatureComponent *creature = find_component (user_data, id);
+
+	(void) land;
+	if (creature != NULL)
+		take_body (creature);
+}
+
+static void
+set_reach (LrgLifeComponent *self)
+{
+	if (self->land == NULL)
+		return;
+	lrg_ecology_set_reach (self->land, (gdouble) self->animals_near, MAX ((gdouble) self->animals_far, (gdouble) self->animals_near + 1.0));
+	lrg_ecology_set_most_near (self->land, self->animals_most);
+	lrg_ecology_set_hunted_share (self->land, (gdouble) self->hunted_share);
+}
+
+static GPtrArray *
+list_regions (LrgLifeComponent *self)
+{
+	GPtrArray *all = self->home != NULL && self->land != NULL ? lrg_world3d_get_components_of_type (self->home, LRG_TYPE_REGION_COMPONENT) : g_ptr_array_new ();
+	guint      i = 0;
+
+	while (i < all->len)
+		if (_lrg_region_component_get_land (g_ptr_array_index (all, i)) != self->land)
+			g_ptr_array_remove_index (all, i);
+		else
+			i++;
+	return all;
+}
+
+static void
+gather_regions (LrgLifeComponent *self,
+                LrgWorld3D       *world)
+{
+	g_autoptr(GPtrArray)  all = lrg_world3d_get_components_of_type (world, LRG_TYPE_REGION_COMPONENT);
+	g_autoptr(GHashTable) held = g_hash_table_new (g_str_hash, g_str_equal);
+	g_autoptr(GList)      had_been = NULL;
+	GList                *one;
+	guint                 i;
+
+	/* first those go that no component has any more; not those that a game added itself */
+	for (i = 0; i < all->len; i++)
+	{
+		LrgRegionComponent *region = g_ptr_array_index (all, i);
+
+		if (self->land == NULL || _lrg_region_component_get_land (region) != self->land)
+			continue;
+		if (is_on (LRG_COMPONENT (region)))
+			(void) g_hash_table_add (held, (gpointer) lrg_region_component_get_region (region));
+		else
+			_lrg_region_component_leave (region);
+	}
+	if (g_hash_table_size (held) < g_hash_table_size (self->regions))
+		had_been = g_list_sort (g_hash_table_get_keys (self->regions), (GCompareFunc) strcmp);
+	for (one = had_been; one != NULL; one = one->next)
+		if (!g_hash_table_contains (held, one->data))
+		{
+			g_autofree gchar *name = g_strdup (one->data);
+
+			(void) g_hash_table_remove (self->regions, name);
+			(void) lrg_ecology_remove_region (self->land, name);
+		}
+	for (i = 0; i < all->len; i++)
+	{
+		LrgRegionComponent *region = g_ptr_array_index (all, i);
+		LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (region));
+		const gchar        *want = entity != NULL ? lrg_entity3d_get_name (entity) : NULL;
+		g_autofree gchar   *name = NULL;
+		LrgEcologyRegion    had;
+		guint               n = 1;
+		guint               k;
+
+		if (!is_on (LRG_COMPONENT (region)) || _lrg_region_component_get_land (region) != NULL)
+			continue;
+		if (self->land == NULL)
+		{
+			self->land = lrg_ecology_new (self->life);
+			set_reach (self);
+			g_signal_connect (self->land, "appeared", G_CALLBACK (on_appeared), self);
+			g_signal_connect (self->land, "vanished", G_CALLBACK (on_vanished), self);
+		}
+		if (want == NULL || *want == '\0')
+			want = "region";
+		name = g_strdup (want);
+		for (k = 0; lrg_ecology_read_region (self->land, k, &had); k++)
+			if (strcmp (had.name, name) == 0)
+			{
+				g_free (name);
+				name = g_strdup_printf ("%s#%u", want, ++n);
+				k = G_MAXUINT;
+			}
+		_lrg_region_component_enter (region, self->land, name);
+		(void) g_hash_table_add (self->regions, g_steal_pointer (&name));
+	}
+}
+
+/* guint32: whom the bodies are of that were given, in the order of the level. */
+static GArray *
+list_bodies (LrgLifeComponent *self)
+{
+	g_autoptr(GPtrArray) all = list_creatures (self);
+	GArray              *ids = g_array_new (FALSE, FALSE, sizeof (guint32));
+	guint                i;
+
+	for (i = 0; i < all->len; i++)
+	{
+		const guint32 id = lrg_creature_component_get_id (g_ptr_array_index (all, i));
+
+		if (_lrg_creature_component_is_bred (g_ptr_array_index (all, i)))
+			g_array_append_val (ids, id);
+	}
+	return ids;
+}
+
+static void
+save_bodies (LrgLifeComponent *self,
+             LrgStateBuffer   *buffer)
+{
+	g_autoptr(GArray) ids = list_bodies (self);
+	guint             i;
+
+	lrg_state_buffer_write_uint32 (buffer, ids->len);
+	for (i = 0; i < ids->len; i++)
+		lrg_state_buffer_write_uint32 (buffer, g_array_index (ids, guint32, i));
+}
+
+/* Gives the bodies that there were, in their order: the crowd knows its agents by it. */
+static gboolean
+load_bodies (LrgLifeComponent  *self,
+             LrgStateBuffer    *buffer,
+             GError           **error)
+{
+	g_autoptr(GArray)     had = list_bodies (self);
+	g_autoptr(GArray)     ids = g_array_new (FALSE, FALSE, sizeof (guint32));
+	g_autoptr(GHashTable) seen = g_hash_table_new (NULL, NULL);
+	const guint32         n = lrg_state_buffer_read_uint32 (buffer);
+	gboolean              ok = TRUE;
+	guint                 i;
+
+	for (i = 0; i < n && ok && lrg_state_buffer_check (buffer, NULL); i++)
+	{
+		const guint32 id = lrg_state_buffer_read_uint32 (buffer);
+
+		ok = _lrg_life_find_creature (self->life, id) != NULL && g_hash_table_add (seen, GUINT_TO_POINTER (id));
+		g_array_append_val (ids, id);
+	}
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	if (!ok)
+	{
+		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "a body is of nobody");
+		return FALSE;
+	}
+	if (had->len == ids->len && (ids->len == 0 || memcmp (had->data, ids->data, ids->len * sizeof (guint32)) == 0))
+		return TRUE;
+	{
+		g_autoptr(GPtrArray) all = list_creatures (self);
+
+		for (i = 0; i < all->len; i++)
+			g_object_ref (g_ptr_array_index (all, i));
+		g_ptr_array_set_free_func (all, g_object_unref);
+		for (i = 0; i < all->len; i++)
+			if (_lrg_creature_component_is_bred (g_ptr_array_index (all, i)))
+				take_body (g_ptr_array_index (all, i));
+	}
+	for (i = 0; i < ids->len; i++)
+		give_body (self, g_array_index (ids, guint32, i));
+	return TRUE;
+}
+
 static void
 gather (LrgLifeComponent *self,
         LrgWorld3D       *world)
@@ -393,6 +737,7 @@ gather (LrgLifeComponent *self,
 	g_set_weak_pointer (&self->home, world);
 	read_species (self);
 	gather_places (self, world);
+	gather_regions (self, world);
 	for (i = 0; i < all->len; i++)
 	{
 		LrgCreatureComponent *creature = g_ptr_array_index (all, i);
@@ -422,16 +767,43 @@ gather (LrgLifeComponent *self,
 
 /* Its creatures live nowhere from now on. */
 static void
-let_go (LrgLifeComponent *self)
+let_go (LrgLifeComponent *self,
+        gboolean          leaving)
 {
 	g_autoptr(GPtrArray) all = list_creatures (self);
 	g_autoptr(GPtrArray) places = list_places (self);
+	g_autoptr(GPtrArray) regions = list_regions (self);
 	guint                i;
 
 	for (i = 0; i < places->len; i++)
 		_lrg_place_component_leave (g_ptr_array_index (places, i));
+	for (i = 0; i < regions->len; i++)
+		_lrg_region_component_leave (g_ptr_array_index (regions, i));
+	if (self->land != NULL)
+	{
+		GHashTableIter iter;
+		gpointer       name;
+
+		/* their bodies go below */
+		(void) g_signal_handlers_disconnect_by_data (self->land, self);
+		g_hash_table_iter_init (&iter, self->regions);
+		while (g_hash_table_iter_next (&iter, &name, NULL))
+			(void) lrg_ecology_remove_region (self->land, name);
+	}
+	g_hash_table_remove_all (self->regions);
+	g_clear_object (&self->land);
 	for (i = 0; i < all->len; i++)
 	{
+		if (_lrg_creature_component_is_bred (g_ptr_array_index (all, i)))
+		{
+			/* a level that is going takes them along */
+			(void) lrg_life_remove (self->life, lrg_creature_component_get_id (g_ptr_array_index (all, i)));
+			if (leaving)
+				_lrg_creature_component_join (g_ptr_array_index (all, i), NULL, 0);
+			else
+				take_body (g_ptr_array_index (all, i));
+			continue;
+		}
 		(void) lrg_life_remove (self->life, lrg_creature_component_get_id (g_ptr_array_index (all, i)));
 		_lrg_creature_component_join (g_ptr_array_index (all, i), NULL, 0);
 	}
@@ -453,6 +825,9 @@ find_again (LrgLifeComponent *self)
 		LrgLife              *life = lrg_creature_component_get_life (creature);
 		const guint           id = name != NULL && (life == NULL || life == self->life) ? lrg_life_find (self->life, name) : 0;
 
+		/* those of an ecology have no name there, and are matched after it */
+		if (_lrg_creature_component_is_bred (creature))
+			continue;
 		if (life == self->life || id != 0)
 			_lrg_creature_component_join (creature, id != 0 ? self->life : NULL, id);
 	}
@@ -523,7 +898,14 @@ on_called (LrgLife  *life,
  * The step
  * ========================================================================== */
 
-/* Where players look from; none in a match, where each peer has other ones. */
+static void
+unref_node (gpointer data)
+{
+	if (data != NULL)
+		g_object_unref (data);
+}
+
+/* Where players look from; the camera is none in a match, where each peer has another. */
 static void
 set_eyes (LrgLifeComponent *self,
           LrgWorld3D       *world)
@@ -532,6 +914,28 @@ set_eyes (LrgLifeComponent *self,
 	LrgEntity3D *listener = self->deterministic ? NULL : lrg_world3d_get_audio_listener (world);
 	gdouble      at[3];
 
+	if (self->eyes != NULL && *self->eyes != '\0')
+	{
+		g_auto(GStrv) names = g_strsplit (self->eyes, ";", 64);
+		gdouble       all[192];
+		guint         n = 0;
+		guint         i;
+		guint         k;
+
+		for (i = 0; names[i] != NULL; i++)
+		{
+			LrgEntity3D *entity = *g_strstrip (names[i]) != '\0' ? lrg_world3d_find_by_name (world, names[i]) : NULL;
+			gfloat       here[3];
+
+			if (entity == NULL)
+				continue;
+			lrg_entity3d_get_world_position (entity, here);
+			for (k = 0; k < 3; k++)
+				all[n++] = (gdouble) here[k];
+		}
+		lrg_life_set_eyes (self->life, n > 0 ? all : NULL, n);
+		return;
+	}
 	if (camera != NULL && LRG_IS_CAMERA3D (camera))
 	{
 		g_autoptr(GrlVector3) eye = lrg_camera3d_get_position (LRG_CAMERA3D (camera));
@@ -572,7 +976,7 @@ lrg_life_component_fixed_update (LrgComponent *component,
 		return;
 	if (!is_on (component) || lrg_life_component_find (world) != self)
 	{
-		let_go (self);
+		let_go (self, FALSE);
 		return;
 	}
 	gather (self, world);
@@ -599,6 +1003,8 @@ lrg_life_component_fixed_update (LrgComponent *component,
 	before = lrg_world_clock_get_ticks (lrg_life_component_get_clock (self));
 	self->seen = world;
 	lrg_life_step (self->life, MIN ((gdouble) step, 1.0));
+	if (self->land != NULL)
+		lrg_ecology_step (self->land);
 	self->seen = NULL;
 	if (self->weather != NULL)
 		(void) lrg_weather_field_advance (self->weather, (gfloat) ((gdouble) (lrg_world_clock_get_ticks (lrg_life_component_get_clock (self)) - before) * 1e-6));
@@ -614,7 +1020,7 @@ on_enabled (LrgLifeComponent *self)
 {
 	/* a disabled one has no steps in which it could let go */
 	if (!lrg_component_get_enabled (LRG_COMPONENT (self)))
-		let_go (self);
+		let_go (self, FALSE);
 }
 
 static void
@@ -622,7 +1028,7 @@ lrg_life_component_world_exited (LrgComponent *component,
                                  LrgWorld3D   *world)
 {
 	(void) world;
-	let_go (LRG_LIFE_COMPONENT (component));
+	let_go (LRG_LIFE_COMPONENT (component), TRUE);
 }
 
 /* ==========================================================================
@@ -906,6 +1312,12 @@ lrg_life_component_save_state (LrgSimStateful *stateful,
 	}
 	_lrg_life_watch_save (self->watch, buffer);
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->life), buffer);
+	lrg_state_buffer_write_boolean (buffer, self->land != NULL);
+	if (self->land != NULL)
+	{
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->land), buffer);
+		save_bodies (self, buffer);
+	}
 	save_places (self, buffer);
 	save_level (self, buffer);
 }
@@ -955,7 +1367,16 @@ read_all (LrgLifeComponent  *self,
 		return FALSE;
 	}
 	_lrg_life_watch_take (self->watch, fires, waited);
+	if (lrg_state_buffer_read_boolean (buffer) != (self->land != NULL))
+	{
+		g_set_error_literal (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "it is of a level with other regions");
+		return FALSE;
+	}
+	if (self->land != NULL && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->land), buffer, error))
+		return FALSE;
 	find_again (self);
+	if (self->land != NULL && !load_bodies (self, buffer, error))
+		return FALSE;
 	return load_places (self, buffer, error) && load_level (self, buffer, error);
 }
 
@@ -1025,6 +1446,24 @@ lrg_life_component_get_property (GObject    *object,
 	case PROP_DETERMINISTIC:
 		g_value_set_boolean (value, self->deterministic);
 		break;
+	case PROP_BODIES:
+		g_value_set_string (value, self->bodies);
+		break;
+	case PROP_EYES:
+		g_value_set_string (value, self->eyes);
+		break;
+	case PROP_ANIMALS_NEAR:
+		g_value_set_float (value, self->animals_near);
+		break;
+	case PROP_ANIMALS_FAR:
+		g_value_set_float (value, self->animals_far);
+		break;
+	case PROP_ANIMALS_MOST:
+		g_value_set_uint (value, self->animals_most);
+		break;
+	case PROP_HUNTED_SHARE:
+		g_value_set_float (value, self->hunted_share);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -1088,6 +1527,29 @@ lrg_life_component_set_property (GObject      *object,
 	case PROP_DETERMINISTIC:
 		self->deterministic = g_value_get_boolean (value);
 		break;
+	case PROP_BODIES:
+		(void) g_set_str (&self->bodies, g_value_get_string (value));
+		g_hash_table_remove_all (self->moulds);
+		break;
+	case PROP_EYES:
+		(void) g_set_str (&self->eyes, g_value_get_string (value));
+		break;
+	case PROP_ANIMALS_NEAR:
+		self->animals_near = g_value_get_float (value);
+		set_reach (self);
+		break;
+	case PROP_ANIMALS_FAR:
+		self->animals_far = g_value_get_float (value);
+		set_reach (self);
+		break;
+	case PROP_ANIMALS_MOST:
+		self->animals_most = g_value_get_uint (value);
+		set_reach (self);
+		break;
+	case PROP_HUNTED_SHARE:
+		self->hunted_share = g_value_get_float (value);
+		set_reach (self);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -1098,7 +1560,7 @@ lrg_life_component_dispose (GObject *object)
 {
 	LrgLifeComponent *self = LRG_LIFE_COMPONENT (object);
 
-	let_go (self);
+	let_go (self, TRUE);
 	(void) g_signal_handlers_disconnect_by_data (self->life, self);
 	lrg_life_set_look (self->life, NULL, NULL, NULL);
 	G_OBJECT_CLASS (lrg_life_component_parent_class)->dispose (object);
@@ -1119,6 +1581,10 @@ lrg_life_component_finalize (GObject *object)
 	g_free (self->read);
 	g_free (self->save_id);
 	g_free (self->saved);
+	g_free (self->bodies);
+	g_free (self->eyes);
+	g_hash_table_unref (self->moulds);
+	g_hash_table_unref (self->regions);
 	G_OBJECT_CLASS (lrg_life_component_parent_class)->finalize (object);
 }
 
@@ -1211,6 +1677,58 @@ lrg_life_component_class_init (LrgLifeComponentClass *klass)
 	 * Since: 0.43
 	 */
 	props[PROP_DETERMINISTIC] = g_param_spec_boolean ("deterministic", NULL, "Whether it takes nothing from the camera, for rollback", FALSE, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgLifeComponent:bodies:
+	 *
+	 * How the animals of `region3d` look: a prefab for each species, as
+	 * "deer=prefabs/deer.rprefab; wolf=prefabs/wolf.rprefab".
+	 *
+	 * Since: 0.43
+	 */
+	props[PROP_BODIES] = g_param_spec_string ("bodies", NULL, "Prefabs of animals (deer=deer.rprefab; wolf=...)", NULL, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgLifeComponent:eyes:
+	 *
+	 * The names of the entities around which all is near, with ; between them.  Without
+	 * any it is the camera, and in a #LrgLifeComponent:deterministic level nothing.
+	 *
+	 * Since: 0.43
+	 */
+	props[PROP_EYES] = g_param_spec_string ("eyes", NULL, "Entities that players are (names, ; between); empty for the camera", NULL, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgLifeComponent:animals-near:
+	 *
+	 * How near one has to come to a `region3d` for its animals to be creatures, m.
+	 *
+	 * Since: 0.43
+	 */
+	props[PROP_ANIMALS_NEAR] = g_param_spec_float ("animals-near", NULL, "Nearer to a region its animals are there, m", 0.0f, 1e5f, 600.0f, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgLifeComponent:animals-far:
+	 *
+	 * How far away they are only counted again, m; more than
+	 * #LrgLifeComponent:animals-near.
+	 *
+	 * Since: 0.43
+	 */
+	props[PROP_ANIMALS_FAR] = g_param_spec_float ("animals-far", NULL, "Farther away they are only counted, m", 1.0f, 1e6f, 800.0f, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgLifeComponent:animals-most:
+	 *
+	 * How many animals of regions are there at once at the most.
+	 *
+	 * Since: 0.43
+	 */
+	props[PROP_ANIMALS_MOST] = g_param_spec_uint ("animals-most", NULL, "How many animals of regions are there at once", 0, LRG_LIFE_MOST, 200, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgLifeComponent:hunted-share:
+	 *
+	 * How much of their food hunters take from the animals of regions; the rest is small
+	 * game that nobody counts.
+	 *
+	 * Since: 0.43
+	 */
+	props[PROP_HUNTED_SHARE] = g_param_spec_float ("hunted-share", NULL, "How much of their food hunters take from counted animals", 0.0f, 1.0f, 0.5f, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, props);
 }
 
@@ -1227,6 +1745,12 @@ lrg_life_component_init (LrgLifeComponent *self)
 	self->climate = g_strdup ("country");
 	self->wind = g_strdup ("2 0");
 	self->seed = 1;
+	self->regions = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->moulds = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, unref_node);
+	self->animals_near = 600.0f;
+	self->animals_far = 800.0f;
+	self->animals_most = 200;
+	self->hunted_share = 0.5f;
 	lrg_life_set_seed (self->life, self->seed);
 	lrg_outdoors_set_climate (lrg_life_get_outdoors (self->life), climate);
 	lrg_world_clock_set_day_length (lrg_life_component_get_clock (self), (gdouble) self->day_length);

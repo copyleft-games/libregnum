@@ -52,6 +52,7 @@ static const ComponentPage component_pages[] =
 	{ "life3d", "modules/life/creature.org" },
 	{ "creature3d", "modules/life/creature.org" },
 	{ "place3d", "modules/life/routines.org" },
+	{ "region3d", "modules/life/ecology.org" },
 	{ "door3d", "modules/life/routines.org" },
 	{ "air-sound3d", "modules/air/sound.org" }
 };

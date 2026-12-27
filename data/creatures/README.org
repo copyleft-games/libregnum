@@ -7,4 +7,4 @@ Files of =LrgSpecies= (=docs/modules/life/creature.org=). They are part of libre
 - *Mass, size, length of life, number of young, food in a day, sleep* are ordinary values of handbooks for grown animals, rounded. They were not taken from one paper, and a single animal may differ by half.
 - *Speeds* are what the animals are said to reach, not what was timed on a course.
 - *=coat=* of the cow is that of autumn: with it =test-warm-body= holds the cold at which it begins to burn more against published numbers.
-- *=shy=, =company=, =fears=, =bite=, =remembers=, =talks=, =loud=, =scent= and =nose=* are guesses that look right in play.
+- *=shy=, =company=, =fears=, =bite=, =remembers=, =talks=, =loud=, =scent=, =nose= and =room=* are guesses that look right in play.

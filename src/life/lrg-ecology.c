@@ -83,11 +83,29 @@ typedef struct
 {
 	guint32      id;           /* 0 for a change of the numbers */
 	gboolean     appeared;
-	guint32      region;
-	guint32      species;
+	gchar       *region;
+	gchar       *species;
 	gint         by;
 	const gchar *why;
 } Tale;
+
+static void
+clear_tale (gpointer data)
+{
+	Tale *tale = data;
+
+	g_free (tale->region);
+	g_free (tale->species);
+}
+
+static GArray *
+new_tales (void)
+{
+	GArray *tales = g_array_new (FALSE, FALSE, sizeof (Tale));
+
+	g_array_set_clear_func (tales, clear_tale);
+	return tales;
+}
 
 struct _LrgEcology
 {
@@ -249,8 +267,8 @@ tell (LrgEcology  *self,
 	Tale tale;
 
 	memset (&tale, 0, sizeof tale);
-	tale.region = region;
-	tale.species = species;
+	tale.region = g_strdup (REGION (self, region)->name);
+	tale.species = g_strdup (lrg_species_get_name (KIND (self, species)->species));
 	tale.by = by;
 	tale.why = why;
 	g_array_append_val (self->tales, tale);
@@ -930,7 +948,7 @@ tell_all (LrgEcology *self)
 	g_autoptr(GArray) tales = g_steal_pointer (&self->tales);
 	guint             i;
 
-	self->tales = g_array_new (FALSE, FALSE, sizeof (Tale));
+	self->tales = new_tales ();
 	for (i = 0; i < tales->len; i++)
 	{
 		const Tale *tale = &g_array_index (tales, Tale, i);
@@ -938,7 +956,7 @@ tell_all (LrgEcology *self)
 		if (tale->id != 0)
 			g_signal_emit (self, signals[tale->appeared ? SIGNAL_APPEARED : SIGNAL_VANISHED], 0, tale->id);
 		else
-			g_signal_emit (self, signals[SIGNAL_CHANGED], 0, REGION (self, tale->region)->name, lrg_species_get_name (KIND (self, tale->species)->species), tale->by, tale->why);
+			g_signal_emit (self, signals[SIGNAL_CHANGED], 0, tale->region, tale->species, tale->by, tale->why);
 	}
 }
 
@@ -1059,6 +1077,35 @@ lrg_ecology_add_region (LrgEcology              *self,
 	r->place = id;
 	g_ptr_array_add (self->regions, r);
 	grow_all (self);
+	return TRUE;
+}
+
+gboolean
+lrg_ecology_remove_region (LrgEcology  *self,
+                           const gchar *name)
+{
+	Region *r;
+	gint    i;
+	guint   s;
+	guint   k;
+
+	g_return_val_if_fail (LRG_IS_ECOLOGY (self), FALSE);
+
+	i = find_region (self, name);
+	if (i < 0)
+		return FALSE;
+	r = REGION (self, i);
+	for (s = 0; s < r->n_pops; s++)
+	{
+		for (k = 0; k < r->pops[s].near->len; k++)
+			if (lrg_life_remove (self->life, ID (r->pops[s].near, k)))
+				tell_of (self, ID (r->pops[s].near, k), FALSE);
+		for (k = 0; k < r->pops[s].away->len; k++)
+			(void) lrg_life_remove (self->life, ID (r->pops[s].away, k));
+	}
+	(void) lrg_life_remove_place (self->life, r->place);
+	g_ptr_array_remove_index (self->regions, (guint) i);
+	self->laid_out = 0.0;
 	return TRUE;
 }
 
@@ -1539,7 +1586,7 @@ lrg_ecology_init (LrgEcology *self)
 {
 	self->regions = g_ptr_array_new_with_free_func (free_region);
 	self->dead = g_array_new (FALSE, FALSE, sizeof (Dead));
-	self->tales = g_array_new (FALSE, FALSE, sizeof (Tale));
+	self->tales = new_tales ();
 	self->near_by = 600.0;
 	self->far_off = 800.0;
 	self->hunted_share = 0.5;

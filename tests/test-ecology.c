@@ -715,6 +715,36 @@ test_saved (void)
 	drop (&b);
 }
 
+/* A region goes with all in it, those near a player, asleep and only counted; the others
+ * go on. */
+static void
+test_remove (void)
+{
+	static const gdouble player[3] = { 0.0, 0.0, 0.0 };
+	World                w;
+
+	make (&w, 2, 1000.0, 4);
+	g_assert_true (lrg_ecology_set_animals (w.land, "meadow-0", "deer", 30, NULL));
+	g_assert_true (lrg_ecology_set_animals (w.land, "meadow-3", "deer", 20, NULL));
+	g_assert_cmpuint (lrg_ecology_name_animal (w.land, "meadow-0", "deer", "Bambi", NULL), !=, 0);
+	lrg_ecology_set_most_near (w.land, 10);
+	lrg_life_set_eyes (w.life, player, 3);
+	lrg_ecology_step (w.land);
+	g_assert_cmpuint (lrg_life_count (w.life, NULL), ==, 10);
+	g_assert_false (lrg_ecology_remove_region (w.land, "nowhere"));
+	g_assert_true (lrg_ecology_remove_region (w.land, "meadow-0"));
+	g_assert_false (lrg_ecology_remove_region (w.land, "meadow-0"));
+	lrg_ecology_step (w.land);
+	g_assert_cmpuint (lrg_ecology_get_n_regions (w.land), ==, 3);
+	g_assert_cmpuint (w.vanished, >=, 10);
+	g_assert_cmpuint (lrg_life_find (w.life, "Bambi"), ==, 0);
+	g_assert_cmpuint (lrg_life_find_place (w.life, "meadow-0"), ==, 0);
+	g_assert_cmpuint (lrg_ecology_count (w.land, NULL, NULL), ==, 20);
+	wait_days (&w, 400.0);
+	g_assert_cmpuint (lrg_ecology_count (w.land, NULL, NULL), >, 0);
+	drop (&w);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -730,6 +760,7 @@ main (int   argc,
 	g_test_add_func ("/ecology/moves", test_moves);
 	g_test_add_func ("/ecology/hunters", test_hunters);
 	g_test_add_func ("/ecology/refused", test_refused);
+	g_test_add_func ("/ecology/remove", test_remove);
 	g_test_add_func ("/ecology/away", test_away);
 	g_test_add_func ("/ecology/saved", test_saved);
 	return g_test_run ();

@@ -29,6 +29,11 @@ const gchar * _lrg_creature_component_get_name (LrgCreatureComponent *self);
 G_GNUC_INTERNAL
 void _lrg_creature_component_set_name (LrgCreatureComponent *self,
                                        const gchar          *name);
+/* Made for one of an ecology: it goes when that one does. */
+G_GNUC_INTERNAL
+gboolean _lrg_creature_component_is_bred (LrgCreatureComponent *self);
+G_GNUC_INTERNAL
+void _lrg_creature_component_set_bred (LrgCreatureComponent *self);
 /* Its species, read from its file when it has one; NULL with an error said once. */
 G_GNUC_INTERNAL
 LrgSpecies * _lrg_creature_component_ensure_species (LrgCreatureComponent *self,

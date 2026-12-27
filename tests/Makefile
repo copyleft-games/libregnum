@@ -240,6 +240,7 @@ TEST_SOURCES := \
 	test-herd.c \
 	test-routine.c \
 	test-place-level.c \
+	test-region-level.c \
 	test-memory.c \
 	test-ecology.c \
 	test-drive-train.c \

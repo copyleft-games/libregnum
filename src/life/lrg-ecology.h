@@ -118,6 +118,21 @@ gboolean lrg_ecology_add_region (LrgEcology              *self,
                                  GError                 **error);
 
 /**
+ * lrg_ecology_remove_region:
+ * @self: an #LrgEcology
+ * @name: a region
+ *
+ * It goes with all that lives there, also what is near a player.
+ *
+ * Returns: %FALSE when there is none of that name
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_ecology_remove_region (LrgEcology  *self,
+                                    const gchar *name);
+
+/**
  * lrg_ecology_get_n_regions:
  * @self: an #LrgEcology
  *

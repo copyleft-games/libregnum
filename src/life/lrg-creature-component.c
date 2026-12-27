@@ -49,6 +49,7 @@ struct _LrgCreatureComponent
 	gboolean    has_been;
 	gdouble     asked[3];         /* where its agent was sent */
 	gboolean    has_asked;
+	gboolean    bred;             /* made for one of an ecology */
 };
 
 G_DEFINE_FINAL_TYPE (LrgCreatureComponent, lrg_creature_component, LRG_TYPE_COMPONENT)
@@ -141,6 +142,18 @@ _lrg_creature_component_set_name (LrgCreatureComponent *self,
                                   const gchar          *name)
 {
 	(void) g_set_str (&self->name, name);
+}
+
+gboolean
+_lrg_creature_component_is_bred (LrgCreatureComponent *self)
+{
+	return self->bred;
+}
+
+void
+_lrg_creature_component_set_bred (LrgCreatureComponent *self)
+{
+	self->bred = TRUE;
 }
 
 LrgSpecies *

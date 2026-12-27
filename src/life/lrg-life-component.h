@@ -15,6 +15,7 @@
 #include "../lrg-version.h"
 #include "../ecs/lrg-component.h"
 #include "../world3d/lrg-world3d.h"
+#include "lrg-ecology.h"
 #include "lrg-life.h"
 
 G_BEGIN_DECLS
@@ -66,6 +67,18 @@ LrgLifeComponent * lrg_life_component_find (LrgWorld3D *world);
  */
 LRG_AVAILABLE_IN_ALL
 LrgLife * lrg_life_component_get_life (LrgLifeComponent *self);
+
+/**
+ * lrg_life_component_get_ecology:
+ * @self: an #LrgLifeComponent
+ *
+ * Returns: (transfer none) (nullable): what its `region3d` make up; %NULL without any, and
+ *   before the first step
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+LrgEcology * lrg_life_component_get_ecology (LrgLifeComponent *self);
 
 /**
  * lrg_life_component_get_clock:
