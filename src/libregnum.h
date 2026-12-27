@@ -639,6 +639,7 @@
 #include "scene/lrg-mesh-baker.h"
 #include "scene/lrg-auto-rig.h"
 #include "animation/lrg-rig.h"
+#include "animation/lrg-gait.h"
 #include "animation/lrg-motion.h"
 #include "person/lrg-person.h"
 #include "person/lrg-person-component.h"

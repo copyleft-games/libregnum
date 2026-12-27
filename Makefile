@@ -616,6 +616,7 @@ PUBLIC_HEADERS := \
 	src/scene/lrg-mesh-baker.h \
 	src/scene/lrg-auto-rig.h \
 	src/animation/lrg-rig.h \
+	src/animation/lrg-gait.h \
 	src/animation/lrg-motion.h \
 	src/person/lrg-person.h \
 	src/person/lrg-person-component.h \
@@ -1861,6 +1862,7 @@ SOURCES := \
 	src/scene/lrg-mesh-baker.c \
 	src/scene/lrg-auto-rig.c \
 	src/animation/lrg-rig.c \
+	src/animation/lrg-gait.c \
 	src/animation/lrg-motion.c \
 	src/person/lrg-person.c \
 	src/person/lrg-person-component.c \
