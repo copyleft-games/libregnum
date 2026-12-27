@@ -55,3 +55,6 @@ qemu_*.core
 
 # git worktrees for feature and bugfix work
 /trees/
+
+# core dumps valgrind writes when a test aborts
+vgcore.*
