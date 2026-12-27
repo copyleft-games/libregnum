@@ -35,11 +35,11 @@ struct _LrgNavAgentComponent
 	LrgNavAgent  *agent;          /* owned */
 	LrgNavCrowd  *crowd;          /* owned ref while in a world */
 	gulong        stepped_id;
+	gulong        restored_id;
 
 	gfloat        base_offset;
 	gboolean      update_rotation;
 	gfloat        angular_speed;  /* degrees per second */
-	gfloat        yaw;            /* radians, about +Y, 0 faces +Z */
 
 	gboolean      has_pending;
 	gfloat        pending[3];
@@ -140,7 +140,7 @@ read_yaw (LrgNavAgentComponent *self,
 	/* the rotated +Z axis */
 	fx = 2.0f * (q[0] * q[2] + q[3] * q[1]);
 	fz = 1.0f - 2.0f * (q[0] * q[0] + q[1] * q[1]);
-	self->yaw = atan2f (fx, fz);
+	_lrg_nav_agent_set_facing (self->agent, atan2f (fx, fz));
 }
 
 static void resolve_target (LrgNavAgentComponent *self);
@@ -194,6 +194,49 @@ lrg_nav_agent_component_fixed_update (LrgComponent *component,
 	}
 }
 
+static void
+turn_to (LrgEntity3D *entity,
+         gfloat       yaw)
+{
+	static const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	gfloat              q[4];
+
+	lrg_math3d_quat_from_axis_angle (up, yaw, q);
+	lrg_entity3d_set_rotation (entity, q);
+}
+
+static void
+put_entity (LrgNavAgentComponent *self,
+            LrgEntity3D          *entity)
+{
+	gfloat pos[3];
+
+	lrg_nav_agent_get_position (self->agent, pos);
+	pos[1] += self->base_offset;
+	lrg_entity3d_set_world_position (entity, pos);
+	lrg_entity3d_get_world_position (entity, self->written);
+	self->has_written = TRUE;
+}
+
+/* agent -> entity: a saved state was loaded.  A dynamic body has its place from the state
+ * of the physics. */
+static void
+on_crowd_restored (LrgNavCrowd *crowd,
+                   gpointer     user_data)
+{
+	LrgNavAgentComponent *self = LRG_NAV_AGENT_COMPONENT (user_data);
+	LrgEntity3D          *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+
+	(void) crowd;
+	/* where it goes is in the state */
+	self->has_pending = FALSE;
+	if (entity == NULL || dynamic_body (self) != NULL)
+		return;
+	put_entity (self, entity);
+	if (self->update_rotation)
+		turn_to (entity, _lrg_nav_agent_get_facing (self->agent));
+}
+
 /* agent -> entity: after every crowd step */
 static void
 on_crowd_stepped (LrgNavCrowd *crowd,
@@ -203,7 +246,6 @@ on_crowd_stepped (LrgNavCrowd *crowd,
 	LrgNavAgentComponent  *self = LRG_NAV_AGENT_COMPONENT (user_data);
 	LrgEntity3D           *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	LrgRigidBodyComponent *body;
-	gfloat                 pos[3];
 	gfloat                 vel[3];
 
 	(void) crowd;
@@ -223,22 +265,15 @@ on_crowd_stepped (LrgNavCrowd *crowd,
 		lrg_rigid_body_component_set_linear_velocity (body, bv);
 	}
 	else
-	{
-		lrg_nav_agent_get_position (self->agent, pos);
-		pos[1] += self->base_offset;
-		lrg_entity3d_set_world_position (entity, pos);
-		lrg_entity3d_get_world_position (entity, self->written);
-		self->has_written = TRUE;
-	}
+		put_entity (self, entity);
 
 	/* face the velocity, turning at most angular-speed */
 	if (self->update_rotation && vel[0] * vel[0] + vel[2] * vel[2] > 0.01f)
 	{
-		static const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
-		gfloat              target = atan2f (vel[0], vel[2]);
-		gfloat              diff = target - self->yaw;
-		gfloat              max_turn = self->angular_speed * (gfloat) G_PI / 180.0f * delta;
-		gfloat              q[4];
+		const gfloat yaw = _lrg_nav_agent_get_facing (self->agent);
+		gfloat       target = atan2f (vel[0], vel[2]);
+		gfloat       diff = target - yaw;
+		gfloat       max_turn = self->angular_speed * (gfloat) G_PI / 180.0f * delta;
 
 		while (diff > (gfloat) G_PI)
 			diff -= 2.0f * (gfloat) G_PI;
@@ -246,9 +281,8 @@ on_crowd_stepped (LrgNavCrowd *crowd,
 			diff += 2.0f * (gfloat) G_PI;
 		if (self->angular_speed > 0.0f)
 			diff = CLAMP (diff, -max_turn, max_turn);
-		self->yaw += diff;
-		lrg_math3d_quat_from_axis_angle (up, self->yaw, q);
-		lrg_entity3d_set_rotation (entity, q);
+		_lrg_nav_agent_set_facing (self->agent, yaw + diff);
+		turn_to (entity, yaw + diff);
 	}
 }
 
@@ -269,6 +303,7 @@ lrg_nav_agent_component_world_entered (LrgComponent *component,
 	self->crowd = g_object_ref (lrg_world3d_get_nav_crowd (world));
 	lrg_nav_crowd_add_agent (self->crowd, self->agent);
 	self->stepped_id = g_signal_connect (self->crowd, "stepped", G_CALLBACK (on_crowd_stepped), self);
+	self->restored_id = g_signal_connect (self->crowd, "restored", G_CALLBACK (on_crowd_restored), self);
 	if (entity != NULL)
 	{
 		entity_feet (self, entity, feet);
@@ -295,6 +330,7 @@ lrg_nav_agent_component_world_exited (LrgComponent *component,
 	if (self->crowd == NULL)
 		return;
 	g_clear_signal_handler (&self->stepped_id, self->crowd);
+	g_clear_signal_handler (&self->restored_id, self->crowd);
 	lrg_nav_crowd_remove_agent (self->crowd, self->agent);
 	g_clear_object (&self->crowd);
 	lrg_nav_agent_set_mesh (self->agent, NULL);
@@ -328,6 +364,7 @@ lrg_nav_agent_component_dispose (GObject *object)
 	if (self->crowd != NULL)
 	{
 		g_clear_signal_handler (&self->stepped_id, self->crowd);
+		g_clear_signal_handler (&self->restored_id, self->crowd);
 		lrg_nav_crowd_remove_agent (self->crowd, self->agent);
 		g_clear_object (&self->crowd);
 	}

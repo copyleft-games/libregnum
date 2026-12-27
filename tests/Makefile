@@ -620,6 +620,7 @@ TEST_SOURCES := \
 	test-destructible-structure.c \
 	test-building-destruction.c \
 	test-ai-destruction.c \
+	test-ai-state.c \
 	test-nav-rebaker.c \
 	test-destruction-terrain-deform.c \
 	test-destruction-2d.c \

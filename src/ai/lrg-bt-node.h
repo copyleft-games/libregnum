@@ -15,6 +15,7 @@
 #include "lrg-types.h"
 #include "lrg-enums.h"
 #include "lrg-blackboard.h"
+#include "../replay/lrg-state-buffer.h"
 
 G_BEGIN_DECLS
 
@@ -27,6 +28,9 @@ G_DECLARE_DERIVABLE_TYPE (LrgBTNode, lrg_bt_node, LRG, BT_NODE, GObject)
  * @tick: Execute one tick of the node
  * @reset: Reset node state
  * @abort: Abort running node
+ * @save_state: write what the node keeps between two ticks, but not its status; nothing
+ *   by default (Since: 0.43)
+ * @load_state: read back what @save_state wrote; %FALSE when it is damaged (Since: 0.43)
  *
  * The class structure for #LrgBTNode.
  */
@@ -43,8 +47,15 @@ struct _LrgBTNodeClass
 
     void         (*abort)  (LrgBTNode     *self);
 
+    void         (*save_state) (LrgBTNode      *self,
+                                LrgStateBuffer *buffer);
+
+    gboolean     (*load_state) (LrgBTNode      *self,
+                                LrgBlackboard  *blackboard,
+                                LrgStateBuffer *buffer);
+
     /* Reserved for future expansion */
-    gpointer _reserved[8];
+    gpointer _reserved[6];
 };
 
 /**
@@ -138,6 +149,39 @@ gboolean            lrg_bt_node_is_running           (LrgBTNode *self);
  */
 LRG_AVAILABLE_IN_ALL
 guint64             lrg_bt_node_get_tick_count       (LrgBTNode *self);
+
+/**
+ * lrg_bt_node_save_state:
+ * @self: an #LrgBTNode
+ * @buffer: where to
+ *
+ * Writes the node and all below it as they are between two ticks.  #LrgBehaviorTree and
+ * #LrgBtRunner do it for whole trees; a composite or a decorator of a game's own calls it
+ * for what it holds besides its children.
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+void                lrg_bt_node_save_state           (LrgBTNode      *self,
+                                                      LrgStateBuffer *buffer);
+
+/**
+ * lrg_bt_node_load_state:
+ * @self: an #LrgBTNode
+ * @blackboard: the blackboard that it is ticked with
+ * @buffer: what lrg_bt_node_save_state() wrote for the same tree
+ *
+ * Puts the node and all below it back.
+ *
+ * Returns: %FALSE when the state is damaged or that of another tree; part of the tree may
+ *   have changed then
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean            lrg_bt_node_load_state           (LrgBTNode      *self,
+                                                      LrgBlackboard  *blackboard,
+                                                      LrgStateBuffer *buffer);
 
 G_END_DECLS
 

@@ -14,6 +14,7 @@
  *   5. LrgLogicMachine: parsing and writing
  *   6. LrgLogicMachine: target resolution and validation
  *   7. LrgLogicMachine: the runtime (start, update, events, debug state)
+ *   8. LrgLogicMachine: the saved state
  *
  * The YAML, variant, script and registry helpers are shared with
  * lrg-bt-asset.c through the header's LRG_AI_PRIVATE block.
@@ -21,8 +22,10 @@
 
 #include "config.h"
 
+#include <gio/gio.h>
 #include <string.h>
 
+#include "../replay/lrg-sim-stateful.h"
 #define LRG_AI_PRIVATE
 #include "lrg-logic-machine.h"
 
@@ -897,7 +900,10 @@ enum
 
 static guint signals[N_SIGNALS];
 
-G_DEFINE_FINAL_TYPE (LrgLogicMachine, lrg_logic_machine, G_TYPE_OBJECT)
+static void lrg_logic_machine_stateful_init (LrgSimStatefulInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgLogicMachine, lrg_logic_machine, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, lrg_logic_machine_stateful_init))
 
 static void
 lrg_logic_machine_dispose (GObject *object)
@@ -2423,14 +2429,27 @@ lrg_logic_machine_start (LrgLogicMachine  *self,
                          LrgScripting     *scripting,
                          GError          **error)
 {
-	g_autoptr(GPtrArray) missing = NULL;
-
 	g_return_val_if_fail (LRG_IS_LOGIC_MACHINE (self), FALSE);
 	g_return_val_if_fail (blackboard == NULL || LRG_IS_BLACKBOARD (blackboard), FALSE);
 	g_return_val_if_fail (scripting == NULL || LRG_IS_SCRIPTING (scripting), FALSE);
 
 	lrg_logic_machine_stop (self);
-	missing = g_ptr_array_new_with_free_func (g_free);
+	if (!lrg_ai_priv_logic_machine_prepare (self, blackboard, scripting, error))
+		return FALSE;
+	enter_state (self, self->root);
+	enter_initial (self, self->root);
+	return TRUE;
+}
+
+/* All of a start but the entering of states: also what a state is loaded into. */
+gboolean
+lrg_ai_priv_logic_machine_prepare (LrgLogicMachine  *self,
+                                   LrgBlackboard    *blackboard,
+                                   LrgScripting     *scripting,
+                                   GError          **error)
+{
+	g_autoptr(GPtrArray) missing = g_ptr_array_new_with_free_func (g_free);
+
 	if (!check_machine (self, scripting, missing, error))
 		return FALSE;
 	if (missing->len > 0 && !self->allow_unbound)
@@ -2454,8 +2473,6 @@ lrg_logic_machine_start (LrgLogicMachine  *self,
 	g_clear_pointer (&self->last_to, g_free);
 	g_clear_pointer (&self->last_event, g_free);
 	g_hash_table_remove_all (self->warned);
-	enter_state (self, self->root);
-	enter_initial (self, self->root);
 	return TRUE;
 }
 
@@ -2663,4 +2680,201 @@ lrg_logic_machine_dup_debug_state (LrgLogicMachine *self)
 		g_string_append_printf (out, "%s\"%s\"", l == self->events->head ? "" : ", ", (const gchar *) l->data);
 	g_string_append (out, "]\n");
 	return g_string_free (out, FALSE);
+}
+
+/* ==========================================================================
+ * 8. The state of a machine: the way to the active state as places among the children, the
+ * times, what is waiting, and how often each transition was taken.  What a machine does
+ * when it enters or leaves a state is not done again by loading.
+ * ========================================================================== */
+
+/* All transitions, a state's own before those of its children. */
+static void
+list_transitions (LrgLogicState *state,
+                  GPtrArray     *out)
+{
+	guint i;
+
+	for (i = 0; i < state->transitions->len; i++)
+		g_ptr_array_add (out, g_ptr_array_index (state->transitions, i));
+	for (i = 0; i < state->children->len; i++)
+		list_transitions (g_ptr_array_index (state->children, i), out);
+}
+
+static const gchar *
+lrg_logic_machine_get_state_id (LrgSimStateful *stateful)
+{
+	(void) stateful;
+	return "logic-machine";
+}
+
+static void
+lrg_logic_machine_save_state (LrgSimStateful *stateful,
+                              LrgStateBuffer *buffer)
+{
+	LrgLogicMachine      *self = LRG_LOGIC_MACHINE (stateful);
+	g_autoptr(GPtrArray)  all = g_ptr_array_new ();
+	guint32               last = G_MAXUINT32;
+	GList                *l;
+	guint                 i;
+
+	list_transitions (self->root, all);
+	lrg_state_buffer_write_boolean (buffer, self->running);
+	lrg_state_buffer_write_uint64 (buffer, self->updates);
+	lrg_state_buffer_write_uint32 (buffer, self->chain->len);
+	for (i = 0; i < self->chain->len; i++)
+	{
+		LrgLogicState *state = g_ptr_array_index (self->chain, i);
+		guint          place = 0;
+
+		if (i > 0)
+			(void) g_ptr_array_find (state->parent->children, state, &place);
+		lrg_state_buffer_write_uint32 (buffer, place);
+		lrg_state_buffer_write_double (buffer, g_array_index (self->times, gdouble, i));
+	}
+	lrg_state_buffer_write_uint32 (buffer, g_queue_get_length (self->events));
+	for (l = self->events->head; l != NULL; l = l->next)
+		lrg_state_buffer_write_string (buffer, l->data);
+	lrg_state_buffer_write_uint32 (buffer, all->len);
+	for (i = 0; i < all->len; i++)
+	{
+		const LrgLogicTransition *t = g_ptr_array_index (all, i);
+
+		lrg_state_buffer_write_uint64 (buffer, t->fired);
+		if (t == self->last)
+			last = i;
+	}
+	lrg_state_buffer_write_uint32 (buffer, last);
+	lrg_state_buffer_write_string (buffer, self->last_from);
+	lrg_state_buffer_write_string (buffer, self->last_to);
+	lrg_state_buffer_write_string (buffer, self->last_event);
+}
+
+static gboolean
+lrg_logic_machine_load_state (LrgSimStateful  *stateful,
+                              LrgStateBuffer  *buffer,
+                              GError         **error)
+{
+	LrgLogicMachine      *self = LRG_LOGIC_MACHINE (stateful);
+	const gboolean        running = lrg_state_buffer_read_boolean (buffer);
+	const guint64         updates = lrg_state_buffer_read_uint64 (buffer);
+	g_autoptr(GPtrArray)  all = g_ptr_array_new ();
+	g_autoptr(GPtrArray)  chain = g_ptr_array_new_with_free_func (g_object_unref);
+	g_autoptr(GPtrArray)  paths = g_ptr_array_new_with_free_func (g_free);
+	g_autoptr(GArray)     times = g_array_new (FALSE, FALSE, sizeof (gdouble));
+	g_autoptr(GArray)     fired = g_array_new (FALSE, FALSE, sizeof (guint64));
+	g_autoptr(GPtrArray)  events = g_ptr_array_new_with_free_func (g_free);
+	g_autofree gchar     *from = NULL;
+	g_autofree gchar     *to = NULL;
+	g_autofree gchar     *event = NULL;
+	LrgLogicState        *state = NULL;
+	LrgLogicTransition   *taken;
+	gboolean              ok = TRUE;
+	guint32               last;
+	guint32               n;
+	guint                 i;
+
+	list_transitions (self->root, all);
+	n = lrg_state_buffer_read_uint32 (buffer);
+	ok = running ? n > 0 : n == 0;
+	for (i = 0; i < n && ok; i++)
+	{
+		const guint32 place = lrg_state_buffer_read_uint32 (buffer);
+		const gdouble time = lrg_state_buffer_read_double (buffer);
+
+		if (i == 0)
+			state = place == 0 ? self->root : NULL;
+		else
+			state = place < state->children->len ? g_ptr_array_index (state->children, place) : NULL;
+		ok = state != NULL && time >= 0.0 && lrg_state_buffer_check (buffer, NULL);
+		if (!ok)
+			break;
+		g_ptr_array_add (chain, g_object_ref (state));
+		g_ptr_array_add (paths, lrg_logic_state_dup_path (state));
+		g_array_append_val (times, time);
+	}
+	n = ok ? lrg_state_buffer_read_uint32 (buffer) : 0;
+	for (i = 0; i < n && ok; i++)
+	{
+		gchar *one = lrg_state_buffer_read_string (buffer);
+
+		ok = one != NULL;
+		if (ok)
+			g_ptr_array_add (events, one);
+	}
+	ok = ok && lrg_state_buffer_read_uint32 (buffer) == all->len;
+	for (i = 0; i < all->len && ok; i++)
+	{
+		const guint64 times_fired = lrg_state_buffer_read_uint64 (buffer);
+
+		g_array_append_val (fired, times_fired);
+	}
+	last = lrg_state_buffer_read_uint32 (buffer);
+	from = lrg_state_buffer_read_string (buffer);
+	to = lrg_state_buffer_read_string (buffer);
+	event = lrg_state_buffer_read_string (buffer);
+	if (!ok || !lrg_state_buffer_check (buffer, NULL) || (last != G_MAXUINT32 && last >= all->len))
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "The state is damaged or that of another machine");
+		return FALSE;
+	}
+	if (running && self->blackboard == NULL)
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_INITIALIZED, "The machine has to be started before a state of a running one is loaded");
+		return FALSE;
+	}
+
+	self->running = running;
+	self->updates = updates;
+	g_ptr_array_set_size (self->chain, 0);
+	g_ptr_array_set_size (self->paths, 0);
+	g_array_set_size (self->times, 0);
+	for (i = 0; i < chain->len; i++)
+	{
+		g_ptr_array_add (self->chain, g_object_ref (g_ptr_array_index (chain, i)));
+		g_ptr_array_add (self->paths, g_strdup (g_ptr_array_index (paths, i)));
+	}
+	g_array_append_vals (self->times, times->data, times->len);
+	while (!g_queue_is_empty (self->events))
+		g_free (g_queue_pop_head (self->events));
+	for (i = 0; i < events->len; i++)
+		g_queue_push_tail (self->events, g_strdup (g_ptr_array_index (events, i)));
+	for (i = 0; i < all->len; i++)
+		((LrgLogicTransition *) g_ptr_array_index (all, i))->fired = g_array_index (fired, guint64, i);
+	taken = last < all->len ? g_ptr_array_index (all, last) : NULL;
+	(void) g_set_object (&self->last, taken);
+	(void) g_set_str (&self->last_from, from);
+	(void) g_set_str (&self->last_to, to);
+	(void) g_set_str (&self->last_event, event);
+	return TRUE;
+}
+
+void
+lrg_ai_priv_logic_machine_forget (LrgLogicMachine *self)
+{
+	g_autoptr(GPtrArray) all = g_ptr_array_new ();
+	guint                i;
+
+	g_ptr_array_set_size (self->chain, 0);
+	g_ptr_array_set_size (self->paths, 0);
+	g_array_set_size (self->times, 0);
+	while (!g_queue_is_empty (self->events))
+		g_free (g_queue_pop_head (self->events));
+	list_transitions (self->root, all);
+	for (i = 0; i < all->len; i++)
+		((LrgLogicTransition *) g_ptr_array_index (all, i))->fired = 0;
+	self->running = FALSE;
+	self->updates = 0;
+	g_clear_object (&self->last);
+	g_clear_pointer (&self->last_from, g_free);
+	g_clear_pointer (&self->last_to, g_free);
+	g_clear_pointer (&self->last_event, g_free);
+}
+
+static void
+lrg_logic_machine_stateful_init (LrgSimStatefulInterface *iface)
+{
+	iface->get_state_id = lrg_logic_machine_get_state_id;
+	iface->save_state = lrg_logic_machine_save_state;
+	iface->load_state = lrg_logic_machine_load_state;
 }

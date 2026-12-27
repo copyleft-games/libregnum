@@ -704,6 +704,231 @@ test_destination_properties (void)
 	g_rmdir (dir);
 }
 
+/* ------------------------------------------------------------------ */
+/* Saved states                                                         */
+
+static GBytes *
+save (LrgNavCrowd *crowd)
+{
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (crowd), buffer);
+	return lrg_state_buffer_to_bytes (buffer);
+}
+
+static gboolean
+load (LrgNavCrowd  *crowd,
+      GBytes       *bytes,
+      GError      **error)
+{
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (bytes);
+
+	return lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (crowd), buffer, error);
+}
+
+/* Two floors with a gap that a link crosses, a pillar in the first, and eight agents that
+ * go over, half of them the other way. */
+static LrgNavCrowd *
+make_crowd_link (LrgNavPolyMesh *mesh,
+                 gboolean        goes)
+{
+	LrgNavCrowd *crowd = lrg_nav_crowd_new (mesh);
+	guint        i;
+
+	for (i = 0; i < 8; i++)
+	{
+		g_autoptr(LrgNavAgent) agent = lrg_nav_agent_new ();
+		const gfloat           z = 0.6f + 0.7f * (gfloat) (i / 2);
+		const gfloat           left[3] = { 1.0f, 0.0f, z };
+		const gfloat           right[3] = { 11.0f, 3.0f, z };
+
+		g_object_set (agent, "radius", 0.2f, "repath-interval", i == 3 ? 0.4f : 0.0f, NULL);
+		lrg_nav_crowd_add_agent (crowd, agent);
+		if (!goes)
+			continue;
+		lrg_nav_agent_warp (agent, i % 2 == 0 ? left : right);
+		g_assert_true (lrg_nav_agent_set_destination (agent, i % 2 == 0 ? right : left));
+	}
+	return crowd;
+}
+
+static LrgNavPolyMesh *
+link_floor (void)
+{
+	g_autoptr(GArray)     tris = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(LrgNavBake) bake = lrg_nav_bake_new ();
+	g_autoptr(GError)     error = NULL;
+	const gfloat          from[3] = { 4.5f, 0.0f, 2.0f };
+	const gfloat          to[3] = { 7.5f, 3.0f, 2.0f };
+	LrgNavPolyMesh       *mesh;
+
+	floor_rect (tris, 0.0f, 0.0f, 5.0f, 4.0f, 0.0f);
+	floor_rect (tris, 7.0f, 0.0f, 12.0f, 4.0f, 3.0f);
+	box (tris, 2.5f, 0.0f, 1.5f, 3.0f, 2.0f, 2.5f);
+	lrg_nav_bake_add_triangles (bake, (const gfloat *) (gpointer) tris->data, tris->len, TRUE);
+	lrg_nav_bake_add_link (bake, from, to, TRUE, 0.0f, NULL);
+	mesh = lrg_nav_bake_bake (bake, NULL, NULL, &error);
+	g_assert_no_error (error);
+	return mesh;
+}
+
+/* Loaded at any step and gone on from there, it is as if it had never stopped: also on a
+ * mesh that was baked again, whose serial number is another. */
+static void
+test_state_go_on (void)
+{
+	g_autoptr(LrgNavPolyMesh) mesh = link_floor ();
+	g_autoptr(LrgNavPolyMesh) again = link_floor ();
+	g_autoptr(LrgNavCrowd)    a = make_crowd_link (mesh, TRUE);
+	g_autoptr(LrgNavCrowd)    b = make_crowd_link (again, FALSE);
+	guint                     on_link = 0;
+	guint                     arrived = 0;
+	guint                     restored = 0;
+	guint                     i;
+	guint                     k;
+
+	g_signal_connect (b, "restored", G_CALLBACK (count_cb), &restored);
+	for (i = 0; i < 60 * 12; i++)
+	{
+		g_autoptr(GBytes) before = save (a);
+		g_autoptr(GBytes) went = NULL;
+		g_autoptr(GBytes) came = NULL;
+		g_autoptr(GError) error = NULL;
+
+		g_assert_true (load (b, before, &error));
+		g_assert_no_error (error);
+		came = save (b);
+		g_assert_true (g_bytes_equal (before, came));
+		g_clear_pointer (&came, g_bytes_unref);
+		for (k = 0; k < 3; k++)
+			lrg_nav_crowd_step (b, STEP);
+		came = save (b);
+		for (k = 0; k < 3; k++)
+			lrg_nav_crowd_step (a, STEP);
+		went = save (a);
+		g_assert_true (g_bytes_equal (went, came));
+		for (k = 0; k < 8; k++)
+		{
+			const LrgNavAgentState state = lrg_nav_agent_get_state (lrg_nav_crowd_get_agent (a, k));
+
+			on_link += state == LRG_NAV_AGENT_STATE_ON_LINK ? 1 : 0;
+			arrived += state == LRG_NAV_AGENT_STATE_ARRIVED ? 1 : 0;
+		}
+	}
+	g_assert_cmpuint (restored, ==, 60 * 12);
+	g_assert_cmpuint (on_link, >, 20);
+	g_assert_cmpuint (arrived, >, 20);
+}
+
+/* What is cut short, altered or of another crowd is refused, and then nothing has changed;
+ * what is let in can be gone on from. */
+static void
+test_state_damaged (void)
+{
+	g_autoptr(LrgNavPolyMesh) mesh = link_floor ();
+	g_autoptr(LrgNavCrowd)    crowd = make_crowd_link (mesh, TRUE);
+	g_autoptr(LrgNavCrowd)    empty = lrg_nav_crowd_new (mesh);
+	g_autoptr(LrgNavCrowd)    other = make_crowd_link (mesh, FALSE);
+	g_autoptr(GBytes)         good = NULL;
+	g_autoptr(GBytes)         had = NULL;
+	g_autoptr(GBytes)         none = save (empty);
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(GRand)          rand = g_rand_new_with_seed (43);
+	const guint8             *data;
+	gsize                     length;
+	guint                     let_in = 0;
+	guint                     i;
+
+	for (i = 0; i < 90; i++)
+		lrg_nav_crowd_step (crowd, STEP);
+	good = save (crowd);
+	had = save (other);
+	data = g_bytes_get_data (good, &length);
+	g_assert_false (load (other, none, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	for (i = 0; i < length; i++)
+	{
+		g_autoptr(GBytes) cut = g_bytes_new (data, i);
+		g_autoptr(GBytes) has = NULL;
+
+		g_clear_error (&error);
+		g_assert_false (load (other, cut, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+		has = save (other);
+		g_assert_true (g_bytes_equal (has, had));
+	}
+	for (i = 0; i < 2000; i++)
+	{
+		g_autofree guint8 *copy = g_memdup2 (data, length);
+		g_autoptr(GBytes)  bad = NULL;
+
+		copy[g_rand_int_range (rand, 0, (gint32) length)] ^= (guint8) (1u << g_rand_int_range (rand, 0, 8));
+		bad = g_bytes_new (copy, length);
+		g_clear_error (&error);
+		if (load (other, bad, &error))
+		{
+			lrg_nav_crowd_step (other, STEP);
+			let_in++;
+		}
+		else
+			g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	}
+	g_assert_cmpuint (let_in, >, 0);
+	g_assert_cmpuint (let_in, <, 2000);
+}
+
+/* The entity goes back with its agent, and looks where it looked. */
+static void
+test_state_component (void)
+{
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	g_autoptr(LrgNavPolyMesh) mesh = open_floor ();
+	LrgNavAgentComponent     *comp = lrg_nav_agent_component_new ();
+	LrgEntity3D              *e = lrg_entity3d_new_with_name ("walker");
+	const gfloat              goal[3] = { 6.0f, 0.0f, 5.0f };
+	g_autoptr(GBytes)         state = NULL;
+	g_autoptr(GBytes)         first = NULL;
+	g_autoptr(GBytes)         second = NULL;
+	LrgNavCrowd              *crowd;
+	gfloat                    was[3];
+	gfloat                    is[3];
+	gfloat                    looked[4];
+	gfloat                    looks[4];
+	guint                     i;
+
+	g_object_set (comp, "base-offset", 0.9f, NULL);
+	lrg_nav_agent_component_set_destination (comp, goal);
+	lrg_entity3d_add_component (e, LRG_COMPONENT (comp));
+	lrg_entity3d_set_position_xyz (e, -6.0f, 0.9f, 0.0f);
+	lrg_world3d_add_entity (world, e);
+	lrg_world3d_set_navigation (world, mesh);
+	crowd = lrg_world3d_get_nav_crowd (world);
+	for (i = 0; i < 20; i++)
+		lrg_world3d_fixed_update (world, lrg_world3d_get_fixed_step (world));
+	state = save (crowd);
+	lrg_entity3d_get_world_position (e, was);
+	lrg_entity3d_get_rotation (e, looked);
+	for (i = 0; i < 60; i++)
+		lrg_world3d_fixed_update (world, lrg_world3d_get_fixed_step (world));
+	first = save (crowd);
+	lrg_entity3d_get_world_position (e, is);
+	g_assert_cmpfloat (dist_xz (was, is), >, 1.0f);
+
+	g_assert_true (load (crowd, state, NULL));
+	lrg_entity3d_get_world_position (e, is);
+	lrg_entity3d_get_rotation (e, looks);
+	for (i = 0; i < 3; i++)
+		g_assert_cmpfloat_with_epsilon (was[i], is[i], 1e-5f);
+	for (i = 0; i < 4; i++)
+		g_assert_cmpfloat_with_epsilon (looked[i], looks[i], 1e-5f);
+	for (i = 0; i < 60; i++)
+		lrg_world3d_fixed_update (world, lrg_world3d_get_fixed_step (world));
+	second = save (crowd);
+	g_assert_true (g_bytes_equal (first, second));
+	g_object_unref (comp);
+	g_object_unref (e);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -721,6 +946,9 @@ main (int   argc,
 	g_test_add_func ("/nav-agent/crowd/perf", test_perf);
 	g_test_add_func ("/nav-agent/crowd/membership-and-debug", test_crowd_membership_and_debug);
 	g_test_add_func ("/nav-agent/component", test_component);
+	g_test_add_func ("/nav-agent/state/go-on", test_state_go_on);
+	g_test_add_func ("/nav-agent/state/damaged", test_state_damaged);
+	g_test_add_func ("/nav-agent/state/component", test_state_component);
 	g_test_add_func ("/nav-agent/destination-properties", test_destination_properties);
 
 	return g_test_run ();

@@ -326,6 +326,28 @@ Measured on an i7-1280P pinned with =taskset -c 0=, while parallel builds kept t
 
 The step is O(n) in agents for the neighbour grid and O(n x k) for ORCA (k = =max-neighbours= plus the walls in range); dense jams cost more (=linearProgram3=). Path planning is per agent and only on demand. Lower =max-neighbours=, =neighbour-distance= and =obstacle-time-horizon= for very large crowds; give far-away agents =avoidance-enabled= =FALSE=.
 
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: saving
+:END:
+Since 0.43 =LrgNavCrowd= is an =LrgSimStateful=: its state holds every agent's place, settings, path, link and destination. Loaded into a crowd with as many agents, added in the same order, on the same mesh, it goes on as if it had never stopped.
+
+- The mesh and the filter functions are not in the state. An agent that had not yet planned on the mesh as it is plans again.
+- After loading the crowd emits =restored=. =LrgNavAgentComponent= then puts its entity where the agent is, looking where it looked; one with a dynamic body gets its place from the state of the physics.
+- A state that is cut short, damaged or of another number of agents fails with =G_IO_ERROR_INVALID_DATA= and changes nothing.
+
+#+begin_src c
+static gboolean
+go_back (LrgNavCrowd  *crowd,
+         GBytes       *state,
+         GError      **error)
+{
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (state);
+
+	return lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (crowd), buffer, error);
+}
+#+end_src
+
 ** Pitfalls
 :PROPERTIES:
 :CUSTOM_ID: pitfalls
@@ -365,7 +387,7 @@ components:
 :PROPERTIES:
 :CUSTOM_ID: tests
 :END:
-=tests/test-nav-agent.c=: following a path around a wall and arriving (never off the mesh, one =arrived=), failures (another region, no mesh, then planning once a mesh arrives), crossing a ladder link (=link-entered= / =link-exited=, arriving on the upper floor), ORCA (two agents head-on never overlap and side-step; priority 1 against 0 does not yield; six agents through a corridor with a pillar stay on the mesh and never overlap), a crowd of 100 walking head-on through each other all arriving, bit-identical determinism of two crowds, step timing, crowd membership and debug draw, and the component in a world (a destination set before the mesh, arriving, base offset, facing, teleports, accessors, leaving the crowd).
+=tests/test-nav-agent.c=: following a path around a wall and arriving (never off the mesh, one =arrived=), failures (another region, no mesh, then planning once a mesh arrives), crossing a ladder link (=link-entered= / =link-exited=, arriving on the upper floor), ORCA (two agents head-on never overlap and side-step; priority 1 against 0 does not yield; six agents through a corridor with a pillar stay on the mesh and never overlap), a crowd of 100 walking head-on through each other all arriving, bit-identical determinism of two crowds, step timing, crowd membership and debug draw, and the component in a world (a destination set before the mesh, arriving, base offset, facing, teleports, accessors, leaving the crowd), and saved states (loaded at every step and gone on from, every cut and 2000 altered bits, the entity of a component).
 
 ** See also
 :PROPERTIES:

@@ -388,6 +388,12 @@ lrg_logic_state_add_action (busy, LRG_LOGIC_PHASE_ENTER, start);
 lrg_logic_machine_save_to_file (m, "logic/worker.rfsm", &error);
 #+end_src
 
+** Saving (0.43)
+:PROPERTIES:
+:CUSTOM_ID: saving
+:END:
+=LrgLogicMachine= is an =LrgSimStateful=: the active states and their times, queued events, and how often each transition was taken. The blackboard has a state of its own; load it too. =enter:= and =exit:= actions are not run by loading. A state of a running machine needs one that was started before (=G_IO_ERROR_NOT_INITIALIZED=); one of another machine is refused (=G_IO_ERROR_INVALID_DATA=) and changes nothing.
+
 ** Performance
 :PROPERTIES:
 :CUSTOM_ID: performance

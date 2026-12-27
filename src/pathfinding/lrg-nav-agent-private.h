@@ -23,4 +23,14 @@ G_BEGIN_DECLS
 void _lrg_nav_agent_follow_position (LrgNavAgent  *self,
                                      const gfloat *position);
 
+/*
+ * _lrg_nav_agent_get_facing, _lrg_nav_agent_set_facing:
+ * Where the entity of the agent looks, in radians about +Y with 0 for
+ * +Z.  The agent itself does nothing with it but to save it with the rest.
+ */
+gfloat _lrg_nav_agent_get_facing (LrgNavAgent *self);
+
+void _lrg_nav_agent_set_facing (LrgNavAgent *self,
+                                gfloat       facing);
+
 G_END_DECLS

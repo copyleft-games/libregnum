@@ -28,11 +28,10 @@ lrg_life_brain_set_creature (LrgBlackboard *blackboard,
 	lrg_blackboard_set_int (blackboard, LRG_LIFE_KEY_ID, (gint) id);
 }
 
-/* Whom the tree thinks for, and how it is with them; NULL when there is nobody alive. */
+/* Whom the tree thinks for, alive or not. */
 static LrgLife *
-find_creature (LrgBlackboard  *blackboard,
-               guint          *out_id,
-               LrgLifeReading *out)
+find_life (LrgBlackboard *blackboard,
+           guint         *out_id)
 {
 	LrgLife *life = NULL;
 
@@ -55,6 +54,17 @@ find_creature (LrgBlackboard  *blackboard,
 			*out_id = lrg_creature_component_get_id (LRG_CREATURE_COMPONENT (creature));
 		}
 	}
+	return life;
+}
+
+/* The same, and how it is with them; NULL when there is nobody alive. */
+static LrgLife *
+find_creature (LrgBlackboard  *blackboard,
+               guint          *out_id,
+               LrgLifeReading *out)
+{
+	LrgLife *life = find_life (blackboard, out_id);
+
 	return life != NULL && lrg_life_read (life, *out_id, out) && out->alive ? life : NULL;
 }
 
@@ -359,6 +369,30 @@ lrg_bt_life_go_abort (LrgBTNode *node)
 	LRG_BT_NODE_CLASS (lrg_bt_life_go_parent_class)->abort (node);
 }
 
+/* The creature has its orders from the state of its life: here is only whether they are
+ * from this node, which lets it go one day. */
+static void
+lrg_bt_life_go_save_state (LrgBTNode      *node,
+                           LrgStateBuffer *buffer)
+{
+	lrg_state_buffer_write_boolean (buffer, LRG_BT_LIFE_GO (node)->life != NULL);
+}
+
+static gboolean
+lrg_bt_life_go_load_state (LrgBTNode      *node,
+                           LrgBlackboard  *blackboard,
+                           LrgStateBuffer *buffer)
+{
+	LrgBTLifeGo    *self = LRG_BT_LIFE_GO (node);
+	const gboolean  sent = lrg_state_buffer_read_boolean (buffer);
+	guint           id = 0;
+	LrgLife        *life = sent ? find_life (blackboard, &id) : NULL;
+
+	(void) g_set_object (&self->life, life);
+	self->id = id;
+	return TRUE;
+}
+
 static LrgBTStatus
 lrg_bt_life_go_tick (LrgBTNode     *node,
                      LrgBlackboard *blackboard,
@@ -463,6 +497,8 @@ lrg_bt_life_go_class_init (LrgBTLifeGoClass *klass)
 	node_class->tick = lrg_bt_life_go_tick;
 	node_class->reset = lrg_bt_life_go_reset;
 	node_class->abort = lrg_bt_life_go_abort;
+	node_class->save_state = lrg_bt_life_go_save_state;
+	node_class->load_state = lrg_bt_life_go_load_state;
 
 	/**
 	 * LrgBTLifeGo:key:

@@ -1386,4 +1386,15 @@ gchar *              lrg_logic_machine_dup_debug_state  (LrgLogicMachine *self);
 G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgLogicAction, lrg_logic_action_free)
 G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgLogicCondition, lrg_logic_condition_free)
 
+#ifdef LRG_AI_PRIVATE
+/* As if it had never been started; what it does when it leaves a state is not done. */
+G_GNUC_INTERNAL void lrg_ai_priv_logic_machine_forget (LrgLogicMachine *self);
+
+/* lrg_logic_machine_start() without entering any state: a saved state is loaded next. */
+G_GNUC_INTERNAL gboolean lrg_ai_priv_logic_machine_prepare (LrgLogicMachine  *self,
+                                                            LrgBlackboard    *blackboard,
+                                                            LrgScripting     *scripting,
+                                                            GError          **error);
+#endif
+
 G_END_DECLS
