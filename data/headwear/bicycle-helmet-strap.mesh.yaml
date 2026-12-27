@@ -1,0 +1,7 @@
+# bicycle-helmet-strap.mesh.yaml - the strap of bicycle-helmet.mesh.yaml
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+shape: bicycle-helmet-strap.shape.yaml
+cell-size: 0.0016
+simplify: 0.0002

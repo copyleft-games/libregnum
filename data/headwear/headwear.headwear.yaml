@@ -38,6 +38,7 @@ headwear:
   - name: bicycle-helmet
     title: A bicycle helmet with a strap
     mesh: bicycle-helmet.mesh.yaml
+    strap-mesh: bicycle-helmet-strap.mesh.yaml
     made-of: polycarbonate 0.8 mm, helmet-foam 25 mm
     roughness: 0.35
     grip: 4
@@ -59,6 +60,7 @@ headwear:
   - name: combat-helmet
     title: A helmet of aramid with a strap
     mesh: combat-helmet.mesh.yaml
+    strap-mesh: combat-helmet-strap.mesh.yaml
     made-of: aramid-cloth 9 mm, helmet-foam 19 mm
     mass: 1.4
     roughness: 0.8

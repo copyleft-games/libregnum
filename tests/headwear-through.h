@@ -53,7 +53,7 @@ through_init (Through           *self,
 		/* hair goes past a strap as it likes */
 		if (lrg_mesh_data_get_n_submeshes (mesh) > 0)
 			(void) lrg_mesh_data_get_submesh (mesh, lrg_mesh_data_get_triangle_submesh (mesh, t), NULL, &slot, NULL, NULL);
-		if (slot == LRG_GROOM_STRAP_SLOT)
+		if (g_strcmp0 (lrg_mesh_data_get_material_slot_name (mesh, slot), LRG_GROOM_STRAP_SLOT) == 0)
 			continue;
 		for (k = 0; k < 3; k++)
 		{

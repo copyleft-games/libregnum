@@ -1,0 +1,17 @@
+# bicycle-helmet-strap.shape.yaml - the strap of bicycle-helmet.shape.yaml
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: union
+  location: [0, 1.62, 0]
+  children:
+    - type: mirror
+      axis: z
+      color: [0.05, 0.05, 0.06]
+      name: strap
+      children:
+        - {type: capsule, from: [0.026, 0.048, 0.0930], to: [0.030, -0.050, 0.0700], radius: 0.0032}
+        - {type: capsule, from: [-0.050, 0.030, 0.0900], to: [0.030, -0.050, 0.0700], radius: 0.0032}
+        - {type: capsule, from: [0.030, -0.050, 0.0700], to: [0.040, -0.122, 0], radius: 0.0032}

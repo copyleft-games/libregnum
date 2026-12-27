@@ -654,6 +654,10 @@ part_key (const Making *self,
 	const gchar *const     files[3] = { part->mesh, part->texture, part->sculpt };
 	guint                  i;
 
+	/* parts without one keep the keys they had */
+	if (part->headwear != NULL && part->headwear->strap_mesh != NULL && *part->headwear->strap_mesh != '\0' && !lrg_asset_key_add_file (key, part->headwear->strap_mesh))
+		return NULL;
+
 	for (i = 0; i < 3; i++)
 	{
 		lrg_asset_key_add_number (key, files[i] != NULL);
@@ -825,6 +829,8 @@ build_mesh_part (const Making  *self,
 	guint                  i;
 
 	if (mesh == NULL || is_unwanted (self))
+		return FALSE;
+	if (part->headwear != NULL && !_lrg_headwear_add_strap (part->headwear, mesh, error))
 		return FALSE;
 	paint (part, mesh);
 	if (part->texture != NULL || part->sculpt != NULL)

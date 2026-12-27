@@ -17,6 +17,7 @@ struct _LrgHeadwear
 	gchar    *name;
 	gchar    *title;
 	gchar    *mesh;          /* resolved */
+	gchar    *strap_mesh;
 	gchar    *material;
 	gchar    *texture;
 	guint     texture_size;
@@ -36,6 +37,12 @@ struct _LrgHeadwear
 	gchar    *folder;
 	gdouble   weighs;        /* kg, < 0: not known yet */
 };
+
+/* its mesh and that of its strap, which presses no hair */
+G_GNUC_INTERNAL
+gboolean _lrg_headwear_add_strap (LrgHeadwear  *self,
+                                  LrgMeshData  *mesh,
+                                  GError      **error);
 
 /* the same for an LrgPerson: where, how large and turned how (degrees) */
 G_GNUC_INTERNAL

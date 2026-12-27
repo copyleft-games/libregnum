@@ -311,11 +311,12 @@ gboolean lrg_groom_coat_tint_skin (LrgGroomCoat *self,
 /**
  * LRG_GROOM_STRAP_SLOT:
  *
- * Triangles of what is worn in this material slot press no hair: the strap of a helmet.
+ * Triangles of what is worn in the material slot of this name press no hair: the strap of a
+ * helmet.
  *
  * Since: 0.40
  */
-#define LRG_GROOM_STRAP_SLOT (1u)
+#define LRG_GROOM_STRAP_SLOT "strap"
 
 /**
  * lrg_groom_coat_new_under:

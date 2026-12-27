@@ -14,6 +14,7 @@
 #include "../core/lrg-data-loader.h"
 #include "../core/lrg-math3d.h"
 #include "../core/lrg-registry.h"
+#include "../groom/lrg-groom-coat.h"
 #include "../groom/lrg-groom-private.h"
 #include "../groom/lrg-hair-style-private.h"
 #include "../modelling/lrg-mesh-recipe.h"
@@ -48,6 +49,7 @@ static const GroomField fields[] = {
 	{ "name", GROOM_FIELD_STRING, F (name), 0, 0, 0, 0, 0, NULL, "What it is asked for by" },
 	{ "title", GROOM_FIELD_STRING, F (title), 0, 0, 0, 0, 0, NULL, "What it is called" },
 	{ "mesh", GROOM_FIELD_STRING, F (mesh), 0, 0, 0, 0, 0, NULL, "Mesh file, beside this one" },
+	{ "strap-mesh", GROOM_FIELD_STRING, F (strap_mesh), 0, 0, 0, 0, 0, NULL, "Mesh file of what hangs from it and presses no hair" },
 	{ "material", GROOM_FIELD_STRING, F (material), 0, 0, 0, 0, 0, NULL, "How it looks: an .rmat" },
 	{ "texture", GROOM_FIELD_STRING, F (texture), 0, 0, 0, 0, 0, NULL, "A .texture.yaml that is painted on it" },
 	{ "texture-size", GROOM_FIELD_UINT, F (texture_size), 16, 8192, 512, 0, 0, NULL, "Pixels of that" },
@@ -236,6 +238,7 @@ lrg_headwear_new_from_file (const gchar  *path,
 			return NULL;
 		}
 		resolve (&one->mesh, folder);
+		resolve (&one->strap_mesh, folder);
 		resolve (&one->material, folder);
 		resolve (&one->texture, folder);
 		return (LrgHeadwear *) g_steal_pointer (&one);
@@ -303,6 +306,24 @@ lrg_headwear_list_presets (void)
  * On a head
  * ========================================================================== */
 
+gboolean
+_lrg_headwear_add_strap (LrgHeadwear  *self,
+                         LrgMeshData  *mesh,
+                         GError      **error)
+{
+	g_autoptr(LrgMeshData) strap = NULL;
+
+	if (self->strap_mesh == NULL || *self->strap_mesh == '\0')
+		return TRUE;
+	strap = lrg_mesh_recipe_load_mesh (self->strap_mesh, error);
+	if (strap == NULL)
+		return FALSE;
+	lrg_mesh_data_clear_submeshes (strap);
+	lrg_mesh_data_set_material_slot_name (strap, 0, LRG_GROOM_STRAP_SLOT);
+	lrg_mesh_data_append (mesh, strap, NULL);
+	return TRUE;
+}
+
 LrgMeshData *
 lrg_headwear_build_mesh (LrgHeadwear  *self,
                          GError      **error)
@@ -314,7 +335,11 @@ lrg_headwear_build_mesh (LrgHeadwear  *self,
 		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_MISSING, "\"%s\" has no mesh", self->name != NULL ? self->name : "headwear");
 		return NULL;
 	}
-	return lrg_mesh_recipe_load_mesh (self->mesh, error);
+	{
+		g_autoptr(LrgMeshData) mesh = lrg_mesh_recipe_load_mesh (self->mesh, error);
+
+		return mesh != NULL && _lrg_headwear_add_strap (self, mesh, error) ? (LrgMeshData *) g_steal_pointer (&mesh) : NULL;
+	}
 }
 
 gboolean

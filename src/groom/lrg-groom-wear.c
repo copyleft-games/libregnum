@@ -139,7 +139,7 @@ cast (const LrgMeshData *mesh,
 		gsize first = 0, many = n_indices;
 
 		(void) lrg_mesh_data_get_submesh (mesh, t, NULL, &slot, &first, &many);
-		if (slot == LRG_GROOM_STRAP_SLOT && in != NULL)
+		if (in != NULL && g_strcmp0 (lrg_mesh_data_get_material_slot_name (mesh, slot), LRG_GROOM_STRAP_SLOT) == 0)
 			continue;
 		memcpy (pressing + 3 * (gsize) job.n, indices + first, many * sizeof *indices);
 		job.n += (guint) (many / 3);
