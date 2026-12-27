@@ -574,15 +574,19 @@ count_air_threads (void)
 	return n;
 }
 
-/* Whether they all end.  A thread that was joined is listed by the kernel for a moment
- * yet, a long one under valgrind; one that was forgotten stays. */
+/* Whether they all end.  On a slow machine the panel may have begun to look at the level
+ * once more, as it does when that was still for a moment: that is let go on until it is
+ * done.  What was forgotten would stay. */
 static gboolean
-air_threads_end (void)
+air_threads_end (EditorAppFixture *f)
 {
 	guint i;
 
-	for (i = 0; i < 1000 && count_air_threads () > 0; i++)
+	for (i = 0; i < 12000 && count_air_threads () > 0; i++)
+	{
+		efx_frame (f);
 		g_usleep (10000);
+	}
 	return count_air_threads () == 0;
 }
 
@@ -629,7 +633,7 @@ test_look (EditorAppFixture *f,
 
 		g_assert_cmpstr (a, ==, b);
 	}
-	g_assert_true (air_threads_end ());
+	g_assert_true (air_threads_end (f));
 
 	/* a bake of a level that has changed looks first */
 	efx_ipc_ok (f, "{'id':7,'method':'node.rename','params':{'node':'Wireless','name':'Radio'}}");
@@ -820,7 +824,7 @@ test_beside (EditorAppFixture *f,
 		late_clear (&other);
 	}
 	g_signal_handler_disconnect (lrg_editor_app_get_server (f->app), id);
-	g_assert_true (air_threads_end ());
+	g_assert_true (air_threads_end (f));
 }
 
 /* The answer is about the level as it was when it was asked for, whatever is done
