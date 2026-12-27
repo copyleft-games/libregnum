@@ -40,7 +40,7 @@ Only the first enabled one of a level counts.
 | =day-length= | s | 1200 | how long a day takes; 86400 is a real one |
 | =climate= | | country | how warm, wet and sunny the year is; a name of =lrg_climate_new()= |
 | =wind= | m/s | "2 0" | 10 m over open land, along x and z |
-| =species= | | | =.creature.yaml= files, a semicolon between two |
+| =species= | | | =.creature.yaml= files, a semicolon between two; looked for beside the level, then in the project |
 | =changing= | | false | weather that changes from hour to hour, by =seed= |
 | =seed= | | 1 | what chance goes by |
 | =deterministic= | | false | takes nothing from the camera: for rollback and replays |
@@ -55,7 +55,7 @@ And for the animals of a whole land =bodies=, =animals-near=, =animals-far=, =an
 | Property | Unit | Default | |
 |----------+------+---------+-|
 | =species= | | | a species by name: one that the level has already, or that comes with the library or the game |
-| =species-path= | | | a =.creature.yaml= file; goes before =species= |
+| =species-path= | | | a =.creature.yaml= file, looked for beside the level, then in the project; goes before =species= |
 | =guided= | | false | the game moves it: a player, a cow on a cart |
 | =lift= | m | 0 | how high the origin of the entity is over its feet |
 | =facing= | deg | 0 | how its model is turned: 0 when it looks along -Z |

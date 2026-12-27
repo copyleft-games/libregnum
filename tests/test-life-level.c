@@ -608,6 +608,46 @@ test_wrong (Fixture       *f,
 	g_assert_cmpstr (look_at (f->world, 2).species, ==, "wolf");
 }
 
+/* Files are looked for beside the level, wherever the game runs. */
+static void
+test_beside (Fixture       *f,
+             gconstpointer  data)
+{
+	static const gchar text[] =
+		"type: level\n"
+		"name: beside\n"
+		"nodes:\n"
+		"  - name: Life\n"
+		"    components:\n"
+		"      - {type: life3d, props: {species: ' deer.creature.yaml; ;wolf.creature.yaml', bodies: 'deer=deer.rprefab; wolf'}}\n"
+		"  - name: Own\n"
+		"    components:\n"
+		"      - {type: creature3d, props: {species-path: wolf.creature.yaml, routine-path: rounds.routine.yaml}}\n";
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(LrgLevel)           level = lrg_level_serializer_load_from_data (serializer, text, -1, NULL);
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autofree gchar             *rounds = g_build_filename (f->dir, "rounds.routine.yaml", NULL);
+	g_autofree gchar             *prefab = g_build_filename (f->dir, "deer.rprefab", NULL);
+	g_autofree gchar             *found = NULL;
+	LrgLifeComponent             *life;
+
+	(void) data;
+	g_assert_nonnull (level);
+	g_assert_true (g_file_set_contents (rounds, "type: routine\nname: rounds\nplans:\n  - {hours: [{at: \"00:00\", do: patrol}]}\n", -1, NULL));
+	g_assert_true (g_file_set_contents (prefab, "type: prefab\nname: deer\nnodes:\n  - {name: Deer}\n", -1, NULL));
+	g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, world, NULL, f->dir, NULL));
+	go_on (world, 0.1);
+	life = lrg_life_component_find (world);
+	g_assert_nonnull (lrg_life_get_species (lrg_life_component_get_life (life), "deer"));
+	g_assert_cmpstr (look_at (world, 0).species, ==, "wolf");
+	g_assert_cmpstr (look_at (world, 0).routine, ==, "rounds");
+	g_object_get (life, "bodies", &found, NULL);
+	g_assert_true (g_str_has_prefix (found, "deer=/"));
+	g_assert_true (g_str_has_suffix (found, "deer.rprefab; wolf"));
+	(void) g_unlink (rounds);
+	(void) g_unlink (prefab);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -624,6 +664,7 @@ main (int   argc,
 	ADD ("herd-saved", test_herd_saved);
 	ADD ("two", test_two);
 	ADD ("wrong", test_wrong);
+	ADD ("beside", test_beside);
 #undef ADD
 	return g_test_run ();
 }
