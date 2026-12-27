@@ -1966,6 +1966,13 @@ is_watched (void)
 #endif
 }
 
+/* Seconds to wait for what takes at most @seconds when nothing slows it. */
+static gdouble
+patience (gdouble seconds)
+{
+	return is_watched () ? 40.0 * seconds : seconds;
+}
+
 /* More sounds than responses: they share, nothing is lost, and the block is
  * done long before the next. */
 static void
@@ -2266,7 +2273,7 @@ test_live (void)
 		}
 		/* until what is played rests on waves again, or with the door shut
 		 * until nothing more can come */
-		while ((gdouble) (g_get_monotonic_time () - begin) * 1e-6 < (stage == 1 ? 1.5 : 60.0))
+		while ((gdouble) (g_get_monotonic_time () - begin) * 1e-6 < (stage == 1 ? 1.5 : 1.0) * patience (stage == 1 ? 1.0 : 60.0))
 		{
 			gfloat out[2 * 256] = { 0.0f };
 
@@ -2786,7 +2793,7 @@ test_live_card (void)
 		lrg_air_sound_set_responses (sound, NULL);
 		lrg_air_sound_set_live (sound, 0.5f, 0.1f, 6.0f, round == 0 ? compute : NULL);
 		store = lrg_air_sound_get_responses (sound);
-		while (lrg_air_responses_get_n_pairs (store) < 2 && g_get_monotonic_time () - start < 60 * G_USEC_PER_SEC)
+		while (lrg_air_responses_get_n_pairs (store) < 2 && (gdouble) (g_get_monotonic_time () - start) * 1e-6 < patience (60.0))
 		{
 			lrg_air_sound_update (sound);
 			g_usleep (2000);

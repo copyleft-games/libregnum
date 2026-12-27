@@ -56,9 +56,9 @@ Each is released for itself, as a minor version, in this order.
 :END:
 | Track | State | Missing |
 |-------+-------+---------|
-| 0 Preparation | in work | arm64 is compiled, not run |
-| 1 Ears | in work | the pinna by listening: only a person can tell |
-| 2 Power | in work: circuits, protection, wiring, the parts of a level, appliances, machines, faults, water and shock, logic and sensors | editor, examples |
+| 0 Preparation | released with 0.41.0 | arm64 is compiled, not run |
+| 1 Ears | released as 0.41.0 | the pinna by listening: only a person can tell |
+| 2 Power | in work (=feat/electric=): everything but the workshop example, scripting and the guides | those |
 | 3 Life | planned | |
 | 4 Net | planned | |
 
