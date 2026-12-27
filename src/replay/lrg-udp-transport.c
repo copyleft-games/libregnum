@@ -554,10 +554,18 @@ find_sender (LrgUdpTransport    *self,
              gsize               size,
              guint              *number)
 {
+    gboolean says_who = self->hooks.heard != NULL && size == LRG_LINK_HELLO_SIZE &&
+                        _lrg_link_get_le (data, 4) == LRG_LINK_HELLO_MAGIC;
     GHashTableIter iter;
     gpointer key;
     gpointer value;
 
+    /* a router may give one peer the port that another had */
+    if (says_who)
+    {
+        *number = (guint) _lrg_link_get_le (data + 6, 4);
+        return g_hash_table_lookup (self->peers, GUINT_TO_POINTER (*number));
+    }
     g_hash_table_iter_init (&iter, self->peers);
     while (g_hash_table_iter_next (&iter, &key, &value))
     {
@@ -567,11 +575,7 @@ find_sender (LrgUdpTransport    *self,
             return value;
         }
     }
-    if (self->hooks.heard == NULL || size != LRG_LINK_HELLO_SIZE ||
-        _lrg_link_get_le (data, 4) != LRG_LINK_HELLO_MAGIC)
-        return NULL;
-    *number = (guint) _lrg_link_get_le (data + 6, 4);
-    return g_hash_table_lookup (self->peers, GUINT_TO_POINTER (*number));
+    return NULL;
 }
 
 /* The next packet for the session out of the socket, or NULL when it is

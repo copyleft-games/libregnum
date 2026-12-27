@@ -541,6 +541,10 @@ PUBLIC_HEADERS := \
 	src/net/lrg-net-stats.h \
 	src/net/lrg-lag-compensator.h \
 	src/net/lrg-datagram-socket.h \
+	src/net/lrg-virtual-internet.h \
+	src/net/lrg-relay-ticket.h \
+	src/net/lrg-relay-server.h \
+	src/net/lrg-nat-traversal.h \
 	src/replay/lrg-state-buffer.h \
 	src/replay/lrg-sim-stateful.h \
 	src/replay/lrg-input-snapshot.h \
@@ -1774,6 +1778,11 @@ SOURCES := \
 	src/net/lrg-lag-compensator.c \
 	src/net/lrg-secure-link.c \
 	src/net/lrg-datagram-socket.c \
+	src/net/lrg-virtual-internet.c \
+	src/net/lrg-relay-ticket.c \
+	src/net/lrg-relay-server.c \
+	src/net/lrg-relay-client.c \
+	src/net/lrg-nat-traversal.c \
 	src/replay/lrg-state-buffer.c \
 	src/replay/lrg-sim-stateful.c \
 	src/replay/lrg-input-snapshot.c \

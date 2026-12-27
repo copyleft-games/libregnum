@@ -547,6 +547,10 @@
 #include "net/lrg-net-stats.h"
 #include "net/lrg-lag-compensator.h"
 #include "net/lrg-datagram-socket.h"
+#include "net/lrg-virtual-internet.h"
+#include "net/lrg-relay-ticket.h"
+#include "net/lrg-relay-server.h"
+#include "net/lrg-nat-traversal.h"
 
 /* Replay module: determinism, input replays, rollback */
 #include "replay/lrg-state-buffer.h"
