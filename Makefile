@@ -540,6 +540,7 @@ PUBLIC_HEADERS := \
 	src/net/lrg-net-client.h \
 	src/net/lrg-net-stats.h \
 	src/net/lrg-lag-compensator.h \
+	src/net/lrg-datagram-socket.h \
 	src/replay/lrg-state-buffer.h \
 	src/replay/lrg-sim-stateful.h \
 	src/replay/lrg-input-snapshot.h \
@@ -548,6 +549,7 @@ PUBLIC_HEADERS := \
 	src/replay/lrg-rollback-transport.h \
 	src/replay/lrg-loopback-transport.h \
 	src/replay/lrg-udp-transport.h \
+	src/replay/lrg-sealed-transport.h \
 	src/replay/lrg-rollback-session.h \
 	src/world3d/lrg-bounding-box3d.h \
 	src/world3d/lrg-spawn-point3d.h \
@@ -1770,6 +1772,8 @@ SOURCES := \
 	src/net/lrg-net-client.c \
 	src/net/lrg-net-stats.c \
 	src/net/lrg-lag-compensator.c \
+	src/net/lrg-secure-link.c \
+	src/net/lrg-datagram-socket.c \
 	src/replay/lrg-state-buffer.c \
 	src/replay/lrg-sim-stateful.c \
 	src/replay/lrg-input-snapshot.c \
@@ -1778,6 +1782,7 @@ SOURCES := \
 	src/replay/lrg-rollback-transport.c \
 	src/replay/lrg-loopback-transport.c \
 	src/replay/lrg-udp-transport.c \
+	src/replay/lrg-sealed-transport.c \
 	src/replay/lrg-rollback-session.c \
 	src/world3d/lrg-bounding-box3d.c \
 	src/world3d/lrg-spawn-point3d.c \

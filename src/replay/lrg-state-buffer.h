@@ -157,7 +157,7 @@ guint64 lrg_state_buffer_checksum (LrgStateBuffer *self);
  *
  * Returns: (transfer full): a new #LrgByteReader
  *
- * Since: 0.6.2
+ * Since: 0.44
  */
 LRG_AVAILABLE_IN_ALL
 LrgByteReader *lrg_state_buffer_new_reader (LrgStateBuffer *self);

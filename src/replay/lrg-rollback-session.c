@@ -2747,22 +2747,21 @@ must_wait (LrgRollbackSession *self)
 }
 
 /*
- * hold_frame:
+ * lrg_rollback_session_get_lead:
  *
- * Time synchronisation. Each end measures how far ahead it sees itself, L
- * and R; both contain the latency, so half their difference is the true
- * lead. The peer with a lead of a frame or more holds one frame back, then
- * waits for the averages to follow.
+ * Each end measures how far ahead it sees itself, L and R; both contain
+ * the latency, so half their difference is the true lead.
  */
-static gboolean
-hold_frame (LrgRollbackSession *self)
+gdouble
+lrg_rollback_session_get_lead (LrgRollbackSession *self)
 {
     gfloat lead = 0.0f;
     guint p;
 
-    if (!self->time_sync || self->state != LRG_ROLLBACK_STATE_RUNNING ||
-        self->local_player == NO_PLAYER || self->frame - self->last_skip < SYNC_COOLDOWN)
-        return FALSE;
+    g_return_val_if_fail (LRG_IS_ROLLBACK_SESSION (self), 0.0);
+
+    if (self->state != LRG_ROLLBACK_STATE_RUNNING || self->local_player == NO_PLAYER)
+        return 0.0;
     for (p = 0; p < self->n_players; p++)
     {
         const Player *peer = &self->players[p];
@@ -2770,7 +2769,20 @@ hold_frame (LrgRollbackSession *self)
         if (is_live_peer (self, p) && !peer->catching_up)
             lead = MAX (lead, (peer->local_advantage - peer->remote_advantage) / 2.0f);
     }
-    if (lead < 1.0f)
+    return lead;
+}
+
+/*
+ * hold_frame:
+ *
+ * Time synchronisation. The peer with a lead of a frame or more holds one
+ * frame back, then waits for the averages to follow.
+ */
+static gboolean
+hold_frame (LrgRollbackSession *self)
+{
+    if (!self->time_sync || self->frame - self->last_skip < SYNC_COOLDOWN ||
+        lrg_rollback_session_get_lead (self) < 1.0)
         return FALSE;
 
     self->last_skip = self->frame;

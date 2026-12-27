@@ -15,6 +15,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "lrg-rollback-transport.h"
+#include "../net/lrg-datagram-socket.h"
 
 G_BEGIN_DECLS
 
@@ -59,9 +60,9 @@ G_DECLARE_FINAL_TYPE (LrgUdpTransport, lrg_udp_transport, LRG, UDP_TRANSPORT, GO
  * @error: (nullable): return location for an error
  *
  * Opens a non-blocking UDP socket. Datagrams from addresses that are not
- * registered peers are dropped. Without a key nothing is authenticated: a
- * source address is easily forged, so call lrg_udp_transport_set_key()
- * before adding peers on any network you do not trust.
+ * registered peers are dropped. Call lrg_udp_transport_set_key() before
+ * adding peers; without a key the transport takes none, unless
+ * lrg_udp_transport_set_insecure() allows it.
  *
  * Returns: (transfer full) (nullable): a new #LrgUdpTransport, or %NULL
  *
@@ -71,6 +72,20 @@ LRG_AVAILABLE_IN_ALL
 LrgUdpTransport *lrg_udp_transport_new (const gchar  *bind_address,
                                         guint16       port,
                                         GError      **error);
+
+/**
+ * lrg_udp_transport_new_with_socket:
+ * @socket: what datagrams go through
+ *
+ * Works through a socket that exists: one for both kinds of addresses, or
+ * a simulated one of an #LrgVirtualInternet.
+ *
+ * Returns: (transfer full): a new #LrgUdpTransport
+ *
+ * Since: 0.44
+ */
+LRG_AVAILABLE_IN_ALL
+LrgUdpTransport *lrg_udp_transport_new_with_socket (LrgDatagramSocket *socket);
 
 /**
  * lrg_udp_transport_get_port:
@@ -111,6 +126,10 @@ GBytes *lrg_udp_transport_generate_key (void);
  * datagrams are dropped. Packets sent before that short handshake is
  * through are lost like any other datagram.
  *
+ * The keys of a link come from a key exchange (X25519) as well as from
+ * @key, and are wiped with the link. Whoever gets hold of @key after the
+ * match cannot read what they recorded of it.
+ *
  * Whoever has the shared key can pose as any player who shares it. Use
  * lrg_udp_transport_set_peer_key() to tell the players apart.
  *
@@ -144,6 +163,54 @@ gboolean lrg_udp_transport_set_peer_key (LrgUdpTransport  *self,
                                          guint             peer,
                                          GBytes           *key,
                                          GError          **error);
+
+/**
+ * lrg_udp_transport_set_insecure:
+ * @self: an #LrgUdpTransport
+ * @insecure: whether peers may be added without a key
+ *
+ * Allows the transport to work in the clear, where only the easily forged
+ * source address tells who sent a datagram, and everybody on the way reads
+ * along. For tests on one machine and nothing else. Off by default.
+ *
+ * Since: 0.44
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_udp_transport_set_insecure (LrgUdpTransport *self,
+                                     gboolean         insecure);
+
+/**
+ * lrg_udp_transport_get_insecure:
+ * @self: an #LrgUdpTransport
+ *
+ * Returns: whether peers may be added without a key
+ *
+ * Since: 0.44
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_udp_transport_get_insecure (LrgUdpTransport *self);
+
+/**
+ * lrg_udp_transport_check_peer:
+ * @self: an #LrgUdpTransport
+ * @peer: a peer
+ * @error: (nullable): return location for an error
+ *
+ * Says why the link to a peer does not come up, as far as this end can
+ * tell: %G_IO_ERROR_NOT_SUPPORTED if the other end runs another version of
+ * the protocol, %G_IO_ERROR_PERMISSION_DENIED if it seems to have another
+ * key or number, %G_IO_ERROR_NOT_FOUND for a peer that was never added.
+ * It is a hint for the player: anybody can provoke the ones about a newer
+ * version and another key. Once the link is up there is nothing to say.
+ *
+ * Returns: %TRUE if nothing speaks against the peer
+ *
+ * Since: 0.44
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_udp_transport_check_peer (LrgUdpTransport  *self,
+                                       guint             peer,
+                                       GError          **error);
 
 /**
  * lrg_udp_transport_is_peer_ready:
@@ -180,7 +247,9 @@ guint64 lrg_udp_transport_get_n_rejected (LrgUdpTransport *self);
  * @error: (nullable): return location for an error
  *
  * Registers where player @peer is reached. Adding a peer again replaces
- * its address and, with a key, starts the link anew.
+ * its address and, with a key, starts the link anew. Without a key it
+ * fails with %G_IO_ERROR_PERMISSION_DENIED (since 0.44), unless
+ * lrg_udp_transport_set_insecure() was called.
  *
  * Returns: %TRUE on success
  */

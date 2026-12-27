@@ -33,6 +33,7 @@ struct _LrgLoopbackNetwork
     guint            n_dropped;
     LrgRandomStream *random;     /* fault generator */
     GPtrArray       *in_flight;  /* Datagram* */
+    GHashTable      *down;       /* addresses cut off the network (set) */
 };
 
 struct _LrgLoopbackTransport
@@ -68,6 +69,7 @@ lrg_loopback_network_finalize (GObject *object)
 
     g_clear_object (&self->random);
     g_clear_pointer (&self->in_flight, g_ptr_array_unref);
+    g_clear_pointer (&self->down, g_hash_table_unref);
 
     G_OBJECT_CLASS (lrg_loopback_network_parent_class)->finalize (object);
 }
@@ -82,6 +84,7 @@ static void
 lrg_loopback_network_init (LrgLoopbackNetwork *self)
 {
     self->in_flight = g_ptr_array_new_with_free_func ((GDestroyNotify) datagram_free);
+    self->down = g_hash_table_new (g_direct_hash, g_direct_equal);
 }
 
 LrgLoopbackNetwork *
@@ -153,6 +156,44 @@ lrg_loopback_network_get_n_dropped (LrgLoopbackNetwork *self)
     return self->n_dropped;
 }
 
+void
+lrg_loopback_network_set_endpoint_up (LrgLoopbackNetwork *self,
+                                      guint               address,
+                                      gboolean            up)
+{
+    guint i;
+
+    g_return_if_fail (LRG_IS_LOOPBACK_NETWORK (self));
+
+    if (up)
+    {
+        g_hash_table_remove (self->down, GUINT_TO_POINTER (address));
+        return;
+    }
+    g_hash_table_add (self->down, GUINT_TO_POINTER (address));
+
+    /* Whatever was in flight to or from it is lost with the link */
+    for (i = self->in_flight->len; i > 0; i--)
+    {
+        const Datagram *datagram = g_ptr_array_index (self->in_flight, i - 1);
+
+        if (datagram->from == address || datagram->to == address)
+        {
+            g_ptr_array_remove_index_fast (self->in_flight, i - 1);
+            self->n_dropped++;
+        }
+    }
+}
+
+gboolean
+lrg_loopback_network_get_endpoint_up (LrgLoopbackNetwork *self,
+                                      guint               address)
+{
+    g_return_val_if_fail (LRG_IS_LOOPBACK_NETWORK (self), FALSE);
+
+    return !g_hash_table_contains (self->down, GUINT_TO_POINTER (address));
+}
+
 static void
 network_enqueue (LrgLoopbackNetwork *self,
                  guint               from,
@@ -182,7 +223,9 @@ network_send (LrgLoopbackNetwork *self,
     gdouble drop_roll = lrg_random_stream_next_double (self->random);
     gdouble dup_roll = lrg_random_stream_next_double (self->random);
 
-    if (drop_roll < self->loss)
+    if (drop_roll < self->loss ||
+        g_hash_table_contains (self->down, GUINT_TO_POINTER (from)) ||
+        g_hash_table_contains (self->down, GUINT_TO_POINTER (to)))
     {
         self->n_dropped++;
         return;

@@ -89,6 +89,49 @@ test_state_buffer_round_trip (void)
  * Input snapshots and the input layer
  * ========================================================================== */
 
+/* The bytes of every saved state and replay: they are what 0.4 wrote */
+static void
+test_state_buffer_bytes (void)
+{
+    static const guint8 expected[] = {
+        0xab,                                           /* uint8 */
+        0x01,                                           /* boolean */
+        0x04, 0x03, 0x02, 0x01,                         /* uint32 */
+        0xfe, 0xff, 0xff, 0xff,                         /* int32 -2 */
+        0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, /* uint64 */
+        0xfd, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, /* int64 -3 */
+        0x00, 0x00, 0xc0, 0x3f,                         /* float 1.5 */
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0xc0, /* double -2.5 */
+        0x02, 0x00, 0x00, 0x00, 'h', 'i',               /* string */
+        0xff, 0xff, 0xff, 0xff,                         /* string NULL */
+        0x03, 0x00, 0x00, 0x00, 1, 2, 3                 /* data */
+    };
+    static const guint8 blob[] = { 1, 2, 3 };
+    g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+    g_autoptr(LrgByteReader) reader = NULL;
+    g_autoptr(GBytes) bytes = NULL;
+    gsize size;
+
+    lrg_state_buffer_write_uint8 (buffer, 0xab);
+    lrg_state_buffer_write_boolean (buffer, 7);
+    lrg_state_buffer_write_uint32 (buffer, 0x01020304u);
+    lrg_state_buffer_write_int32 (buffer, -2);
+    lrg_state_buffer_write_uint64 (buffer, G_GUINT64_CONSTANT (0x0102030405060708));
+    lrg_state_buffer_write_int64 (buffer, -3);
+    lrg_state_buffer_write_float (buffer, 1.5f);
+    lrg_state_buffer_write_double (buffer, -2.5);
+    lrg_state_buffer_write_string (buffer, "hi");
+    lrg_state_buffer_write_string (buffer, NULL);
+    lrg_state_buffer_write_data (buffer, blob, sizeof (blob));
+    bytes = lrg_state_buffer_to_bytes (buffer);
+    g_assert_cmpmem (g_bytes_get_data (bytes, &size), g_bytes_get_size (bytes), expected, sizeof (expected));
+
+    /* The reader looks at what there is now, from the start */
+    reader = lrg_state_buffer_new_reader (buffer);
+    lrg_state_buffer_write_uint8 (buffer, 9);
+    g_assert_cmpuint (lrg_byte_reader_get_remaining (reader), ==, sizeof (expected));
+}
+
 static void
 test_input_snapshot_basics (void)
 {
@@ -799,6 +842,7 @@ main (int   argc,
     g_test_init (&argc, &argv, NULL);
 
     g_test_add_func ("/replay/state-buffer/round-trip", test_state_buffer_round_trip);
+    g_test_add_func ("/replay/state-buffer/bytes", test_state_buffer_bytes);
     g_test_add_func ("/replay/input-snapshot/basics", test_input_snapshot_basics);
     g_test_add_func ("/replay/input-snapshot/inject", test_input_snapshot_inject);
     g_test_add_func ("/replay/simulation/determinism", test_simulation_determinism);

@@ -522,7 +522,6 @@ The 0.8.1 gap analysis ([`docs/editor/gap-analysis.org`](docs/editor/gap-analysi
   `calculate_shadows`.
 - `LrgParticleEmitter` uses the global `g_random`, so rain splash counts are
   seedable but droplet velocities are not deterministic.
-- `LrgStateBuffer` overlaps the io module's byte reader/writer.
 - Procgen WFC is the simple tiled model only (no NxN overlapping patterns,
   at most 64 tiles).
 - Editor: no thumbnails for tilesets or CAD (audio, fonts and scripts landed

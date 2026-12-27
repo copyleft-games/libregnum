@@ -314,6 +314,23 @@ void lrg_rollback_session_set_time_sync (LrgRollbackSession *self,
                                          gboolean            enabled);
 
 /**
+ * lrg_rollback_session_get_lead:
+ * @self: an #LrgRollbackSession
+ *
+ * How many frames this player runs ahead of the slowest one that is there,
+ * with the latency taken out; 0 for whoever is behind. For a game that
+ * switches time synchronisation off and corrects its pace itself: it makes
+ * its frames a little longer while this is above 0.5 or so, which nobody
+ * sees, where a held frame can show in very smooth motion.
+ *
+ * Returns: the lead in frames, 0 or more
+ *
+ * Since: 0.44
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_rollback_session_get_lead (LrgRollbackSession *self);
+
+/**
  * lrg_rollback_session_get_time_sync:
  * @self: an #LrgRollbackSession
  *

@@ -546,6 +546,7 @@
 #include "net/lrg-net-client.h"
 #include "net/lrg-net-stats.h"
 #include "net/lrg-lag-compensator.h"
+#include "net/lrg-datagram-socket.h"
 
 /* Replay module: determinism, input replays, rollback */
 #include "replay/lrg-state-buffer.h"
@@ -556,6 +557,7 @@
 #include "replay/lrg-rollback-transport.h"
 #include "replay/lrg-loopback-transport.h"
 #include "replay/lrg-udp-transport.h"
+#include "replay/lrg-sealed-transport.h"
 #include "replay/lrg-rollback-session.h"
 
 /* World3D module */
