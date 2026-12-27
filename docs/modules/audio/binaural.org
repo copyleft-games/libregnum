@@ -162,6 +162,20 @@ Measured by =tests/test-binaural.c=, =tests/test-binaural-place.c= and =tests/te
 | Ears, filters and loudness changing all the time, steepest bend of a 200 Hz tone | the tone's own | 3.6 times, where a jump of 1 % would be 15 |
 | =headphones=, =speakers=, =point= | 0.40 | the same samples |
 
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: binaural-cost
+:END:
+One block of 256 samples (5.33 ms at 48 kHz) with 32 looping sounds in a room, live echoes and a head that turns in every frame, on one core of a 20-thread Alder Lake laptop; the median of three runs of =lrg-bench=:
+
+| =ears= | filters | a block |
+|--------+---------+---------|
+| =headphones= (a ball) | | 2.18 ms |
+| =binaural= | 16 | 1.54 ms |
+| =binaural= | 64 | 1.61 ms |
+
+A measured head costs less than the ball, because echoes and quiet sounds share one field instead of being rendered for each ear one by one. The same on your machine: =build-aux/xrun.sh bench/build/release/bench/lrg-bench -s ears-binaural=; its =work= is 16 blocks.
+
 ** Limits and guesses
 :PROPERTIES:
 :CUSTOM_ID: binaural-limits
