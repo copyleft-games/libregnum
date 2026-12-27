@@ -75,7 +75,7 @@ static const GOptionEntry entries[] = {
 	{ "port", 'p', 0, G_OPTION_ARG_INT, &port_option, "The port, instead of that in the configuration", "PORT" },
 	{ "room", 'r', 0, G_OPTION_ARG_STRING, &room, "ticket: the name of the match", "NAME" },
 	{ "member", 'm', 0, G_OPTION_ARG_INT, &member, "ticket: the number of the player", "NUMBER" },
-	{ "role", 0, 0, G_OPTION_ARG_STRING, &role_name, "ticket: player (at first), host or viewer", "ROLE" },
+	{ "role", 0, 0, G_OPTION_ARG_STRING, &role_name, "ticket: player (at first), broadcast or viewer", "ROLE" },
 	{ "minutes", 0, 0, G_OPTION_ARG_INT, &minutes, "ticket: how long it is valid (60)", "MINUTES" },
 	{ "license", 0, 0, G_OPTION_ARG_NONE, &show_license, "Show the license", NULL },
 	{ "version", 0, 0, G_OPTION_ARG_NONE, &show_version, "Show the version", NULL },
@@ -471,15 +471,15 @@ do_ticket (Config *config)
 
 	if (strcmp (name, "player") == 0)
 		role = LRG_RELAY_ROLE_PLAYER;
-	else if (strcmp (name, "host") == 0)
-		role = LRG_RELAY_ROLE_PLAYER | LRG_RELAY_ROLE_BROADCAST;
+	else if (strcmp (name, "broadcast") == 0)
+		role = LRG_RELAY_ROLE_BROADCAST;
 	else if (strcmp (name, "viewer") == 0)
 		role = LRG_RELAY_ROLE_VIEWER;
 	else
 		role = 0;
 	if (role == 0 || room == NULL || member < 0 || minutes < 1)
 	{
-		g_printerr ("lrgrelay: %s\n", role == 0 ? "a role is player, host or viewer" :
+		g_printerr ("lrgrelay: %s\n", role == 0 ? "a role is player, broadcast or viewer" :
 		            room == NULL ? "a ticket needs --room" : "--member is 0 or more, --minutes 1 or more");
 		return 2;
 	}

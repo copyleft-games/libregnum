@@ -50,6 +50,7 @@
 #define START_AGAIN       (300)
 #define MEMBERS_AGAIN     (300)       /* until it says that it has the list */
 #define MOST_DATAGRAMS    (8192u)     /* read in one step */
+#define MOST_SOURCES      (4u)        /* who may send the stream of a match, one after the other */
 #define MOST_SKIPS        (3u)        /* a viewer may fall behind so often */
 #define ENTRY_SIZE        (4u + 1u + LRG_RELAY_PLACE_SIZE + 1u + LRG_RELAY_MAX_PLACES * LRG_RELAY_PLACE_SIZE)
 #define PART_SIZE         (LRG_RELAY_MAX_DATAGRAM - LRG_RELAY_CONTROL_HEADER - LRG_LINK_TAG_SIZE)
@@ -207,6 +208,29 @@ is_viewer (const Member *member)
 	return (member->claim.role & LRG_RELAY_ROLE_VIEWER) != 0;
 }
 
+/* Who shares a number with whom: a player and the one who sends the match's
+ * stream (often the same program) and a viewer may each have a 0 */
+static LrgRelayRole
+seat_of (LrgRelayRole role)
+{
+	if ((role & LRG_RELAY_ROLE_VIEWER) != 0)
+		return LRG_RELAY_ROLE_VIEWER;
+	return (role & LRG_RELAY_ROLE_PLAYER) != 0 ? LRG_RELAY_ROLE_PLAYER : LRG_RELAY_ROLE_BROADCAST;
+}
+
+static guint
+count_seats (Room         *room,
+             LrgRelayRole  seat)
+{
+	guint n = 0;
+	guint i;
+
+	for (i = 0; i < room->members->len; i++)
+		if (seat_of (((Member *) g_ptr_array_index (room->members, i))->claim.role) == seat)
+			n++;
+	return n;
+}
+
 static void
 send_to (LrgRelayServer     *self,
          GInetSocketAddress *to,
@@ -241,7 +265,7 @@ send_members (LrgRelayServer *self,
 	guint8   data[PART_SIZE];
 	LrgWire  wire;
 	guint    per_part = (guint) ((PART_SIZE - 7u) / ENTRY_SIZE);
-	guint    n = member->room->members->len - member->room->n_viewers;
+	guint    n = count_seats (member->room, LRG_RELAY_ROLE_PLAYER);
 	guint    parts = MAX ((n + per_part - 1) / per_part, 1u);
 	guint    part = 0;
 	guint    in_part = 0;
@@ -262,10 +286,10 @@ send_members (LrgRelayServer *self,
 			_lrg_wire_put (&wire, parts, 1);
 			_lrg_wire_put (&wire, MIN (left, per_part), 1);
 		}
-		if (other != NULL && !is_viewer (other))
+		if (other != NULL && is_player (other))
 		{
 			_lrg_wire_put (&wire, other->claim.member, 4);
-			_lrg_wire_put (&wire, (is_player (other) ? 2u : 0u) | (other->hidden ? LRG_RELAY_FLAG_HIDDEN : 0u), 1);
+			_lrg_wire_put (&wire, other->hidden ? LRG_RELAY_FLAG_HIDDEN : 0u, 1);
 			_lrg_wire_put_place (&wire, other->hidden ? NULL : other->place);
 			_lrg_wire_put (&wire, other->hidden ? 0 : other->homes->len, 1);
 			for (k = 0; k < other->homes->len && !other->hidden; k++)
@@ -437,9 +461,9 @@ find_room (LrgRelayServer *self,
 }
 
 static Member *
-find_member (Room   *room,
-             guint   number,
-             gboolean viewer)
+find_member (Room         *room,
+             guint         number,
+             LrgRelayRole  seat)
 {
 	guint i;
 
@@ -447,7 +471,7 @@ find_member (Room   *room,
 	{
 		Member *member = g_ptr_array_index (room->members, i);
 
-		if (member->claim.member == number && is_viewer (member) == viewer)
+		if (member->claim.member == number && seat_of (member->claim.role) == seat)
 			return member;
 	}
 	return NULL;
@@ -529,7 +553,7 @@ handle_join (LrgRelayServer     *self,
 
 	/* 2. There is room, and nobody sits there, or it is the same one again */
 	room = find_room (self, claim.room);
-	member = room != NULL ? find_member (room, claim.member, claim.role == LRG_RELAY_ROLE_VIEWER) : NULL;
+	member = room != NULL ? find_member (room, claim.member, seat_of (claim.role)) : NULL;
 	if (member != NULL)
 	{
 		gboolean same_ticket = memcmp (member->claim.serial, claim.serial, sizeof claim.serial) == 0;
@@ -544,8 +568,9 @@ handle_join (LrgRelayServer     *self,
 		}
 	}
 	else if (room == NULL ||
-	         (claim.role == LRG_RELAY_ROLE_VIEWER ? room->n_viewers >= self->max_viewers :
-	          room->members->len - room->n_viewers >= self->max_players))
+	         count_seats (room, seat_of (claim.role)) >=
+	         (seat_of (claim.role) == LRG_RELAY_ROLE_VIEWER ? self->max_viewers :
+	          seat_of (claim.role) == LRG_RELAY_ROLE_PLAYER ? self->max_players : MOST_SOURCES))
 	{
 		refuse (self, from, key, counter, LRG_RELAY_ERROR_FULL);
 		if (room != NULL && room->members->len == 0)
@@ -764,8 +789,14 @@ handle_record (LrgRelayServer *self,
 		return FALSE;
 	if (!room->has_stream || room->stream != stream)
 	{
+		/* an older one: another host sends by now, or this one's clock is
+		 * behind the last one's. It is told which one is there. */
 		if (room->has_stream && (gint32) (stream - room->stream) < 0)
+		{
+			room->source = source;
+			room->held_due = TRUE;
 			return FALSE;
+		}
 		forget_stream (room);
 		room->has_stream = TRUE;
 		room->stream = stream;
@@ -943,8 +974,8 @@ handle_data (LrgRelayServer     *self,
 	if (sender == NULL || !is_player (sender))
 		return FALSE;
 	sender->heard = self->now;
-	target = find_member (sender->room, (guint) _lrg_link_get_le (data + 12, 4), FALSE);
-	if (target == NULL || !is_player (target) || target == sender ||
+	target = find_member (sender->room, (guint) _lrg_link_get_le (data + 12, 4), LRG_RELAY_ROLE_PLAYER);
+	if (target == NULL || target == sender ||
 	    !spend (self, sender,
 	            sender->claim.bytes_per_second == 0 ? self->bytes_per_second :
 	            MIN (sender->claim.bytes_per_second, self->bytes_per_second), size))

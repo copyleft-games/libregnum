@@ -49,7 +49,7 @@
 
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_REPLAY
 
-#include "lrg-rollback-session.h"
+#include "lrg-rollback-session-private.h"
 #include "lrg-replay.h"
 #include "../lrg-log.h"
 
@@ -1009,6 +1009,43 @@ static gint64
 final_frames (LrgRollbackSession *self)
 {
     return MIN (min_confirmed (self) + 1, self->frame);
+}
+
+/* For LrgMatchBroadcast */
+
+gint64
+_lrg_rollback_session_get_final_frames (LrgRollbackSession *self)
+{
+    return self->started ? final_frames (self) : 0;
+}
+
+GBytes *
+_lrg_rollback_session_get_state_at (LrgRollbackSession *self,
+                                    gint64              frame)
+{
+    const FrameRecord *record;
+
+    if (frame < 0 || frame > self->frame)
+        return NULL;
+    if (frame == self->frame)
+        return lrg_simulation_save_bytes (self->simulation);
+    record = &self->records[frame % INPUT_RING];
+    return record->frame == frame && record->state != NULL ? g_bytes_ref (record->state) : NULL;
+}
+
+gboolean
+_lrg_rollback_session_write_input (LrgRollbackSession *self,
+                                   gint64              frame,
+                                   guint               player,
+                                   LrgStateBuffer     *buffer)
+{
+    const LrgInputSnapshot *input;
+
+    if (frame <= self->frame - INPUT_RING)
+        return FALSE;
+    input = known_input (self, player, frame);
+    lrg_input_snapshot_write (input != NULL ? input : self->empty, buffer);
+    return TRUE;
 }
 
 /* ==========================================================================

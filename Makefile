@@ -545,6 +545,8 @@ PUBLIC_HEADERS := \
 	src/net/lrg-relay-ticket.h \
 	src/net/lrg-relay-server.h \
 	src/net/lrg-nat-traversal.h \
+	src/net/lrg-match-broadcast.h \
+	src/net/lrg-match-viewer.h \
 	src/replay/lrg-state-buffer.h \
 	src/replay/lrg-sim-stateful.h \
 	src/replay/lrg-input-snapshot.h \
@@ -1783,6 +1785,8 @@ SOURCES := \
 	src/net/lrg-relay-server.c \
 	src/net/lrg-relay-client.c \
 	src/net/lrg-nat-traversal.c \
+	src/net/lrg-match-broadcast.c \
+	src/net/lrg-match-viewer.c \
 	src/replay/lrg-state-buffer.c \
 	src/replay/lrg-sim-stateful.c \
 	src/replay/lrg-input-snapshot.c \

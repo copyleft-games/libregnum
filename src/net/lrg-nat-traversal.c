@@ -349,7 +349,7 @@ on_members (gpointer user_data)
 		Mate                 *mate;
 		guint                 before;
 
-		if (!member->is_player || member->number == own)
+		if (member->number == own)
 			continue;
 		mate = find_mate (self, member->number);
 		if (mate == NULL)

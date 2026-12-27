@@ -58,6 +58,7 @@ GQuark lrg_relay_error_quark (void);
  * LrgRelayRole:
  * @LRG_RELAY_ROLE_PLAYER: may find and reach the other players of the room
  * @LRG_RELAY_ROLE_BROADCAST: may send the stream that viewers get
+ *   (#LrgMatchBroadcast)
  * @LRG_RELAY_ROLE_VIEWER: gets the stream, and can send nothing to anybody
  *
  * What a ticket allows.
@@ -98,7 +99,7 @@ GType lrg_relay_ticket_get_type (void) G_GNUC_CONST;
  * @secret: what the lobby and the relay share, 16 bytes or more
  * @room: the match; every ticket with this name meets the others
  * @member: the number of this one in the room: the player's slot, or any
- *   number of its own for a viewer
+ *   number of its own among the viewers
  * @role: what it may do
  * @valid_until: when it ends, in seconds since 1970 (UTC)
  * @bytes_per_second: how much may be sent through the relay, 0 for what the

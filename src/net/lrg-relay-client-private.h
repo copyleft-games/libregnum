@@ -20,7 +20,6 @@ G_BEGIN_DECLS
 typedef struct
 {
 	guint               number;
-	gboolean            is_player;
 	gboolean            hidden;
 	GInetSocketAddress *place;     /* as the relay sees it; NULL when hidden */
 	GPtrArray          *homes;     /* GInetSocketAddress, as it says itself */

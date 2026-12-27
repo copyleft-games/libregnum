@@ -551,6 +551,8 @@
 #include "net/lrg-relay-ticket.h"
 #include "net/lrg-relay-server.h"
 #include "net/lrg-nat-traversal.h"
+#include "net/lrg-match-broadcast.h"
+#include "net/lrg-match-viewer.h"
 
 /* Replay module: determinism, input replays, rollback */
 #include "replay/lrg-state-buffer.h"

@@ -377,7 +377,6 @@ handle_members (LrgRelayClient *self,
 
 		member->number = (guint) _lrg_wire_get (wire, 4);
 		flags = (guint) _lrg_wire_get (wire, 1);
-		member->is_player = (flags & 2u) != 0;
 		member->hidden = (flags & LRG_RELAY_FLAG_HIDDEN) != 0;
 		member->place = _lrg_wire_get_place (wire);
 		member->homes = g_ptr_array_new_with_free_func (g_object_unref);
