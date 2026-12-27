@@ -219,3 +219,30 @@
    ...
    fun:snd_seq_parse_address
 }
+
+# LrgGpuCompute without a window initialises Mesa's surfaceless EGL display
+# once per process and never terminates it: a display is shared by the whole
+# process, so eglTerminate() would take it from others. The same three blocks
+# are reported for one context and for many (test-gpu-compute makes four).
+{
+   mesa-egl-display-once
+   Memcheck:Leak
+   match-leak-kinds: definite
+   ...
+   fun:eglInitialize
+   fun:lrg_gpu_compute_new_windowless
+   ...
+}
+
+# llvmpipe compiles shaders with LLVM, whose contexts keep constants that
+# point to themselves by tagged pointers valgrind cannot follow. Inside Mesa
+# and LLVM.
+{
+   llvm-constants
+   Memcheck:Leak
+   match-leak-kinds: definite
+   fun:_Znwm
+   ...
+   fun:*4llvm*
+   ...
+}

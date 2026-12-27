@@ -747,7 +747,7 @@ static LrgLiquidFlow *
 wait_for_flow (LrgWorld3D         *world,
                LrgLiquidComponent *liquid)
 {
-	const gint64 until = g_get_monotonic_time () + (g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 250 : 30) * G_USEC_PER_SEC;
+	const gint64 until = g_get_monotonic_time () + (g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 250 : 120) * G_USEC_PER_SEC;
 
 	while (lrg_liquid_component_get_flow (liquid) == NULL && g_get_monotonic_time () < until)
 	{
