@@ -574,6 +574,18 @@ count_air_threads (void)
 	return n;
 }
 
+/* Whether they all end.  A thread that was joined is listed by the kernel for a moment
+ * yet, a long one under valgrind; one that was forgotten stays. */
+static gboolean
+air_threads_end (void)
+{
+	guint i;
+
+	for (i = 0; i < 1000 && count_air_threads () > 0; i++)
+		g_usleep (10000);
+	return count_air_threads () == 0;
+}
+
 /* The panel looks at the level beside the editor and says so meanwhile, finds what
  * the methods that wait find, and keeps no air of its own running. */
 static void
@@ -617,7 +629,7 @@ test_look (EditorAppFixture *f,
 
 		g_assert_cmpstr (a, ==, b);
 	}
-	g_assert_cmpuint (count_air_threads (), ==, 0);
+	g_assert_true (air_threads_end ());
 
 	/* a bake of a level that has changed looks first */
 	efx_ipc_ok (f, "{'id':7,'method':'node.rename','params':{'node':'Wireless','name':'Radio'}}");
@@ -808,7 +820,7 @@ test_beside (EditorAppFixture *f,
 		late_clear (&other);
 	}
 	g_signal_handler_disconnect (lrg_editor_app_get_server (f->app), id);
-	g_assert_cmpuint (count_air_threads (), ==, 0);
+	g_assert_true (air_threads_end ());
 }
 
 /* The answer is about the level as it was when it was asked for, whatever is done
