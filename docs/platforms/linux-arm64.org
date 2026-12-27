@@ -16,6 +16,7 @@
 #+begin_src sh
 make -j16 ARM64=1                 # libraries and tools: build/release-arm64
 make -j16 ARM64=1 test            # the unit tests, under qemu-aarch64
+make -j16 ARM64=1 test RUN_JOBS=16 # the same side by side
 make ARM64=1 container-shell      # the toolchain, interactively
 #+end_src
 

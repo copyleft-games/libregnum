@@ -51,20 +51,24 @@ USAGE
 }
 
 # job_main: one binary.  Called by the job runner with the binary as the only
-# argument; the command and log directory come from RUN_TESTS_PARALLEL_DIR.
+# argument; the command and log directory come from RUN_TESTS_PARALLEL_DIR,
+# what each binary is told besides --tap from RUN_TESTS_PARALLEL_ARGS.
 job_main () {
 	local dir="${RUN_TESTS_PARALLEL_DIR}"
 	local bin="${1}"
 	local name
 	local cmd=()
 	local status
+	local more=()
 
 	name="$(basename -- "${bin}")"
 	if [[ -s "${dir}/.cmd" ]]
 	then
 		mapfile -d '' -t cmd < "${dir}/.cmd"
 	fi
-	"${cmd[@]}" "${bin}" --tap > "${dir}/${name}.log" 2>&1 < /dev/null
+	# more words for each binary, as "-s /path/to/skip"
+	read -r -a more <<< "${RUN_TESTS_PARALLEL_ARGS:-}"
+	"${cmd[@]}" "${bin}" --tap "${more[@]}" > "${dir}/${name}.log" 2>&1 < /dev/null
 	status=$?
 	printf '%d\n' "${status}" > "${dir}/${name}.status"
 	if [[ ${status} -eq 0 ]]

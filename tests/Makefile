@@ -920,6 +920,24 @@ physics physics-write physics-check: $(PHYSICS_BINARIES)
 		bash ../build-aux/physics-suite.sh "$(CURDIR)/$(patsubst %/,%,$(dir $(firstword $(PHYSICS_BINARIES))))" \
 		$(patsubst physics%,-%,$(filter-out physics,$@))
 
+# One suite after the other, or with RUN_JOBS=N that many at a time with a log
+# each (a cross target runs through an emulator: hours in turn)
+RUN_JOBS ?=
+define run_in_turn
+for test in $(RUN_BINARIES); do \
+		LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" \
+		G_TEST_SRCDIR="$(shell pwd)" \
+		$(LRG_EXEC_WRAPPER) $$test --tap $(LRG_TEST_ARGS) || failed=1; \
+	done;
+endef
+define run_side_by_side
+LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" \
+	G_TEST_SRCDIR="$(shell pwd)" \
+	RUN_TESTS_PARALLEL_ARGS="$(strip $(LRG_TEST_ARGS))" \
+	$(RUN_TESTS_PARALLEL) -j $(RUN_JOBS) -o $(TEST_BUILDDIR)/logs/run \
+		$(RUN_BINARIES) $(if $(LRG_EXEC_WRAPPER),-- $(LRG_EXEC_WRAPPER)) || failed=1;
+endef
+
 # The build-system checks describe the host's make, and the API coverage
 # check the source tree (it needs perl, which cross containers lack), not
 # the target, so a cross test run (in its container) leaves them to the
@@ -929,11 +947,7 @@ run: check-build-config check-version-lockstep check-doc-snippets check-glsl-scr
 	@failed=0; \
 	$(if $(LRG_TEST_SETUP),$(LRG_TEST_SETUP) || exit 1;) \
 	$(if $(LRG_EXEC_WRAPPER),ulimit -c 0;) \
-	for test in $(RUN_BINARIES); do \
-		LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" \
-		G_TEST_SRCDIR="$(shell pwd)" \
-		$(LRG_EXEC_WRAPPER) $$test --tap $(LRG_TEST_ARGS) || failed=1; \
-	done; \
+	$(if $(RUN_JOBS),$(run_side_by_side),$(run_in_turn)) \
 	$(if $(strip $(LRG_TEST_SKIP_PATHS)),printf '==> Not run on $(LRG_TARGET) (see its profile for why): %s\n' '$(strip $(LRG_TEST_SKIP_PATHS))';) \
 	$(if $(strip $(LRG_TEST_KNOWN_FAILURES)),printf '\033[33m\033[1m==> KNOWN $(LRG_TARGET) BUGS (skipped):\033[0m %s\n' '$(strip $(LRG_TEST_KNOWN_FAILURES))';) \
 	if [ $$failed -eq 0 ]; then \
