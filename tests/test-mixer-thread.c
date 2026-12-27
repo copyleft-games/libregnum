@@ -268,6 +268,43 @@ device (gpointer data)
 	return NULL;
 }
 
+/* More sound than there is time for does not stop the game: it used to wait for
+ * the mixer for as long as that was behind. */
+static void
+test_too_much (void)
+{
+	g_autoptr(LrgWaveData)   wave = noise (3000);
+	g_autoptr(LrgAudioMixer) mixer = lrg_audio_mixer_new (RATE, 2);
+	const guint              voices = g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 20 : 400;
+	LrgMixerThread          *thread;
+	GThread                 *plays;
+	gpointer                 both[2];
+	gint                     ends = 0;
+	gint64                   longest = 0;
+	guint                    i;
+
+	for (i = 0; i < voices; i++)
+		(void) lrg_audio_mixer_play (mixer, wave, "master", 0.001, TRUE);
+	thread = _lrg_mixer_thread_new (mixer);
+	both[0] = thread;
+	both[1] = &ends;
+	/* it takes fifty times as much as there is */
+	plays = g_thread_new ("device", device, both);
+	g_usleep (20000);
+	for (i = 0; i < 200; i++)
+	{
+		const gint64 began = g_get_monotonic_time ();
+
+		g_assert_cmpuint (lrg_audio_mixer_get_voice_count (mixer), ==, voices);
+		longest = MAX (longest, g_get_monotonic_time () - began);
+	}
+	g_atomic_int_set (&ends, 1);
+	g_thread_join (plays);
+	_lrg_mixer_thread_free (thread);
+	g_test_message ("%.1f ms at most for a call", (gdouble) longest / 1000.0);
+	g_assert_cmpint (longest, <, 250000);
+}
+
 /* The game does everything it can while it plays: what TSan and ASan look at. */
 static void
 test_all_at_once (void)
@@ -357,6 +394,7 @@ main (int   argc,
 	g_test_add_func ("/mixer-thread/ahead", test_ahead);
 	g_test_add_func ("/mixer-thread/freed-by-the-game", test_freed_by_the_game);
 	g_test_add_func ("/mixer-thread/ramp-freed-by-the-game", test_ramp_freed_by_the_game);
+	g_test_add_func ("/mixer-thread/too-much", test_too_much);
 	g_test_add_func ("/mixer-thread/all-at-once", test_all_at_once);
 	g_test_add_func ("/mixer-thread/manager", test_manager);
 	return g_test_run ();

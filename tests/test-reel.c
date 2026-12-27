@@ -3512,7 +3512,7 @@ test_skeleton2d_clip_yaml (void)
                             "  - type: solid-clip\n"
                             "    color: \"#000000ff\"\n"
                             "  - type: skeleton2d-clip\n"
-                            "    file: \"%s\"\n"
+                            "    file: '%s'\n"
                             "    animation-name: bend\n"
                             "    loop: false\n"
                             "    origin-x: 20\n"

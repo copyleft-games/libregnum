@@ -130,7 +130,7 @@ lrg_audio_mixer_set_voice_place (mixer, voice, above);
 :END:
 =lrg_audio_manager_update()= renders the mixer 43 to 85 ms before it is heard, and a frame that takes longer leaves a gap. With =lrg_audio_manager_set_mixer_thread (manager, TRUE)= a thread renders it in blocks of 256 frames, 16 ms ahead at first. Each time the device finds too little it goes 5 ms further ahead, to 85 ms at most. =lrg_audio_manager_get_mixer_latency()= says how far it is and how many frames were missed. It is off at first; turn it on for a headset, where a turn of the head has to be heard at once.
 
-What changes for you: =LrgAudioSource= objects are asked for samples on that thread, effects are edited between =lrg_audio_mixer_lock()= and =lrg_audio_mixer_unlock()=, and nobody else renders or pumps the mixer. The other calls of the mixer lock by themselves.
+What changes for you: =LrgAudioSource= objects are asked for samples on that thread, effects are edited between =lrg_audio_mixer_lock()= and =lrg_audio_mixer_unlock()=, and nobody else renders or pumps the mixer. The other calls of the mixer lock by themselves. A call waits for the block that is being rendered, never longer: between two blocks the thread lets the game go first, also when there is more sound than it can keep up with. The value that =lrg_audio_mixer_ramp_effect_param()= moves is set there too, so that the effect's =notify= comes on that thread.
 
 ** API reference
 :PROPERTIES:

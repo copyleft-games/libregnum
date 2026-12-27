@@ -163,6 +163,7 @@ struct _LrgAudioMixer
 {
 	GObject    parent_instance;
 	GRecMutex  lock;         /* the game changes it, another thread may render */
+	gint       waiting;      /* atomic: how many want @lock */
 	GPtrArray *ended;        /* voices that nobody freed yet */
 	guint      rate, channels;
 	guint64    last_id;
@@ -231,7 +232,14 @@ param_ramp_free (gpointer data)
 static GRecMutexLocker *
 lock_of (LrgAudioMixer *self)
 {
-	return LRG_IS_AUDIO_MIXER (self) ? g_rec_mutex_locker_new (&self->lock) : NULL;
+	GRecMutexLocker *locked;
+
+	if (!LRG_IS_AUDIO_MIXER (self))
+		return NULL;
+	g_atomic_int_inc (&self->waiting);
+	locked = g_rec_mutex_locker_new (&self->lock);
+	g_atomic_int_add (&self->waiting, -1);
+	return locked;
 }
 
 /* Voice @i came to its end.  It is freed later, perhaps on another thread. */
@@ -2219,6 +2227,13 @@ void
 _lrg_audio_mixer_render_ahead (LrgAudioMixer *self,
                                gfloat        *out)
 {
+	guint i;
+
+	/* A mutex goes to whoever comes first, and with more sound than there is time
+	 * for that is always this thread: the game would stand still.  A millisecond
+	 * at most, so that the game cannot stop the sound either. */
+	for (i = 0; i < 50u && g_atomic_int_get (&self->waiting) > 0; i++)
+		g_usleep (20);
 	g_rec_mutex_lock (&self->lock);
 	mixer_render_into (self, LRG_AUDIO_MIXER_BLOCK_FRAMES, out);
 	g_rec_mutex_unlock (&self->lock);
@@ -2228,7 +2243,9 @@ void
 lrg_audio_mixer_lock (LrgAudioMixer *self)
 {
 	g_return_if_fail (LRG_IS_AUDIO_MIXER (self));
+	g_atomic_int_inc (&self->waiting);
 	g_rec_mutex_lock (&self->lock);
+	g_atomic_int_add (&self->waiting, -1);
 }
 
 void
