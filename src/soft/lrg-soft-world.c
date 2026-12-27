@@ -49,7 +49,6 @@
 #define ENOUGH_STILL  (1e-7)
 #define NEARLY_STILL  (0.03)        /* m/s: chosen, 0.1 mm to and fro in the swings of jelly */
 #define CALM          (0.25)        /* m/s, of the fastest point: slower than that; chosen */
-#define SETTLED       (1e-5)        /* m that something soft may lift or go in without a further look: chosen */
 #define HIT_SPEED     (0.3)         /* m/s: slower ones are no blow */
 #define MOST_IN_HIT   (48u)         /* substeps of a frame with a blow */
 #define QUIET_ERROR   (2e-3)        /* m/s that a point may be off */
@@ -228,8 +227,6 @@ spread_work (LrgSoftWorld *self,
 	Job         job = { func, data, n, 0, (gint) helpers, self };
 	guint       i;
 
-	/* the first one is for this thread */
-	job.next = helpers > 0 ? 1 : 0;
 	if (helpers > 0 && self->pool_size != wanted)
 	{
 		if (self->pool != NULL)
@@ -239,8 +236,6 @@ spread_work (LrgSoftWorld *self,
 	}
 	for (i = 0; i < helpers; i++)
 		g_thread_pool_push (self->pool, &job, NULL);
-	if (helpers > 0)
-		func (data, 0);
 	do_pieces (&job);
 	if (helpers == 0)
 		return;
@@ -991,21 +986,14 @@ look_at_touch (SoftTouch      *touch,
 		add_to_block (&touch->b, arms[1], touch->h);
 }
 
-/* A block on a table lifts by less than a micrometre here and there: that is let be (SETTLED), or all of
- * it was solved up to six times over, most of all when something struck it above.  Not where all is
- * hard and jointed (@strict).
- *
- * Whether it is as it was taken for: one that was pressed and has parted would have pulled,
+/* Whether it is as it was taken for: one that was pressed and has parted would have pulled,
  * one that was apart and is in the other did not push.  @strict: and friction goes by how
  * hard it was pressed. */
 static gboolean
 is_settled (SoftTouch *touch,
             gboolean   strict)
 {
-	/* not where something may go in: a ball that got half way into jelly went twice as deep, the mean of
-	 * ten places */
-	const gdouble near_by = strict || moves (&touch->b) || touch->a.kind != SOFT_SIDE_CELL || touch->a.on.cell.body->tearing > 0.0 ? 1e-7 : SETTLED;
-	gdouble       a[3], b[3], gap = touch->ease - touch->thick, was, now;
+	gdouble a[3], b[3], gap = touch->ease - touch->thick, was, now;
 	guint   k;
 
 	if (touch->joint)
@@ -1016,11 +1004,11 @@ is_settled (SoftTouch *touch,
 	for (k = 0; k < 3; k++)
 		gap += touch->now[k] * (a[k] - b[k]);
 	if (!touch->on)
-		return gap > -near_by || (touch->covered && find_press (touch, gap, NULL) <= 1e-7 * touch->firm);
+		return gap > -1e-7 || (touch->covered && find_press (touch, gap, NULL) <= 1e-7 * touch->firm);
 	was = soft_dot (touch->force, touch->now);
 	now = find_press (touch, gap, NULL);
 	if (!strict)
-		return gap < near_by || touch->stays;
+		return gap < 1e-7 || touch->stays;
 	if (touch->went > 0.0)
 	{
 		/* and how far it slides, which its push was taken by */
@@ -2708,63 +2696,6 @@ will_meet (const Island *island,
 			return TRUE;
 	}
 	return FALSE;
-}
-
-/* How long an island may take: by how much there is in it, and how fast that is, for a blow is cut into
- * more substeps.  Only for who works on what, never for the result. */
-static gdouble
-guess_work (const Island *island,
-            const GArray *units)
-{
-	gdouble much = 1.0, fast = 0.0;
-	guint   i;
-
-	for (i = 0; i < island->units->len; i++)
-	{
-		const Unit *unit = &g_array_index (units, Unit, g_array_index (island->units, guint, i));
-
-		much += unit->body != NULL ? unit->body->n_cells : 0.2 * unit->strand->n;
-		fast = MAX (fast, unit->body != NULL ? find_speed (unit->body->v, unit->body->n) : 0.0);
-	}
-	for (i = 0; i < island->guests->len; i++)
-		fast = MAX (fast, soft_length (g_array_index (island->guests, SoftGuest *, i)->v));
-	return much * (1.0 + fast / HIT_SPEED);
-}
-
-static void
-exchange (GPtrArray *islands,
-          guint      at)
-{
-	gpointer first;
-
-	if (at == 0)
-		return;
-	first = islands->pdata[0];
-	islands->pdata[0] = islands->pdata[at];
-	islands->pdata[at] = first;
-}
-
-/* The heaviest one first: the thread of the level, which waits for all of them, begins with that.  Says
- * which was exchanged with the first. */
-static guint
-put_heavy_first (GPtrArray    *islands,
-                 const GArray *units)
-{
-	gdouble heaviest = 0.0;
-	guint   i, at = 0;
-
-	for (i = 0; islands->len > 1u && i < islands->len; i++)
-	{
-		const gdouble work = guess_work (g_ptr_array_index (islands, i), units);
-
-		if (work > heaviest)
-		{
-			heaviest = work;
-			at = i;
-		}
-	}
-	exchange (islands, at);
-	return at;
 }
 
 static void
@@ -5243,7 +5174,7 @@ do_frame (LrgSoftWorld *self,
 	gboolean             among = FALSE;
 	gdouble              longest = 0.0;
 	Run                  run = { self, units, NULL, dt };
-	guint                t, i, j, heavy;
+	guint                t, i, j;
 
 	g_array_set_clear_func (units, clear_unit);
 	self->frame++;
@@ -5470,10 +5401,7 @@ do_frame (LrgSoftWorld *self,
 	g_array_sort (cross, compare_touches);
 	gather_joints (self, units, dt);
 	islands = run.islands = make_islands (units, cross, grains, self->joints);
-	heavy = put_heavy_first (islands, units);
 	spread_work (self, run_island, &run, islands->len);
-	/* the sums that follow go in the order that they had */
-	exchange (islands, heavy);
 	for (i = 0; i < units->len; i++)
 		if (g_array_index (units, Unit, i).body != NULL)
 			_lrg_soft_body_tear (g_array_index (units, Unit, i).body, dt);

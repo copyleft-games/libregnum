@@ -62,7 +62,7 @@ nodes:
       - {type: mesh-renderer, props: {color-r: 0.8, color-g: 0.58, color-b: 0.2, color-a: 0.45, roughness: 0.15}}
       - {type: softbody3d, props: {material: gelatine, size-x: 0.14, size-y: 0.10, size-z: 0.14, cell: 0.02, tears: true}}
   - name: BallGelatine
-    transform: {location: [0.288, 0.58, 0]}
+    transform: {location: [0.288, 0.58, 0.03]}
     components:
       - {type: mesh-renderer, props: {primitive: uv-sphere, radius: 0.02, color-r: 0.16, color-g: 0.17, color-b: 0.2, roughness: 0.3}}
       - {type: collider3d, props: {kind: sphere, radius: 0.02}}

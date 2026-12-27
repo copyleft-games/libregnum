@@ -215,7 +215,7 @@ A push may take energy, never make some. It did: a rod that fell flat left the f
 :PROPERTIES:
 :CUSTOM_ID: soft-tears
 :END:
-=tears= of =softbody3d=, or =lrg_soft_body_set_tearing()=, lets balls into a solid body of one material. It is off unless it is said. =examples/data/soft/jelly.rlevel= has four of 4 cm that fall as far: one as light as water stays in its dent, one of aluminium gets stuck, one of steel lies on the table; and gelatine of twice the strength throws the one of steel back. Where a ball ends hangs on millimetres: 3 cm beside the middle of its block the last one rolled off in 3 falls of 10, so it comes down on the middle.
+=tears= of =softbody3d=, or =lrg_soft_body_set_tearing()=, lets balls into a solid body of one material. It is off unless it is said. =examples/data/soft/jelly.rlevel= has four of 4 cm that fall as far: one as light as water stays in its dent, one of aluminium gets stuck, one of steel lies on the table; and gelatine of twice the strength throws the one of steel back.
 
 What the material bears of a ball with radius /R/ and speed /v/, in Pa on its cross-section, is
 
@@ -335,7 +335,7 @@ Those were taken before the solver was made faster, and are too high now. [[file
 | =jelly.rlevel=: four blocks of 245 cubes | 474 | 225 | 20 | 14 | 6.8 | 2.3 |
 | =skin.rlevel=: a sheet over somebody | 158 | 89 | 14.1 | 9.3 | 13.0 | 9.3 |
 
-A frame in which a ball strikes a block of jelly takes some 100 ms by the clock: one block of 245 cubes, or two that it pushes into each other, is one system, solved in up to 48 substeps by one thread, and the thread of the level waits for that. Larger cubes are the cure for a game.
+A frame in which a ball strikes a block of jelly still takes over 100 ms by the clock.
 
 Making a cushion takes 7 to 12 ms once, a mattress some 45. Beds are for a few at a time: what sleeps costs nothing, and =cell= makes them coarser. All that touches is one island, and an island is worked on by one thread: a heap of cushions gains nothing by threads. The result is the same to the bit on any number of them.
 
@@ -371,7 +371,6 @@ Making a cushion takes 7 to 12 ms once, a mattress some 45. Beds are for a few a
 | how closely slow things with a cover are solved | 1e-9 in place of 1e-5 of the first error (squared), below 0.25 m/s | chosen: what was left over pushed the corners of a pillow with 0.15 m/s, for ever |
 | the same for what something stuck in | 1e-7, below 0.03 m/s | chosen |
 | two soft things may meet in a frame | within 1.5 times the way that the place goes, and a tenth of how far the fastest place does | chosen; what comes nearer all the same is found a frame later |
-| a skin on a floor has settled | within 0.01 mm, where nothing can go in | chosen: with 0.0001 mm all of a block was solved up to six times over for a corner that lifted by less |
 | something stands in jelly | slower than 1 cm/s for 0.1 s: then friction holds it | chosen; while it goes in only what it tears does |
 | substeps while something strikes or springs back | one for each 1.2 rad | fitted to the bounce of a rubber ball that no longer changes |
 | damping | the loss factor at the pace that it swings with now | by the energy in it |
