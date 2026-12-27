@@ -686,6 +686,37 @@ test_switch (EditorAppFixture *f,
 	g_assert_cmpfloat (watts_of (f, "Lamp", FALSE), >, 55.0);
 }
 
+/* Another project is opened beside a level that stays: a look at the current of that level
+ * does not bring back the materials of the old project. */
+static void
+test_materials (EditorAppFixture *f,
+                gconstpointer     data)
+{
+	LrgSubstanceLibrary *library = lrg_substance_library_get_default ();
+	g_autofree gchar    *other = g_build_filename (f->dir, "other", NULL);
+	g_autofree gchar    *folder = NULL;
+	g_autofree gchar    *path = NULL;
+	g_autoptr(JsonNode)  keep = NULL;
+	g_autoptr(GError)    error = NULL;
+
+	(void) data;
+	open_level (f, HOUSE);
+	folder = g_build_filename (f->project, "materials", NULL);
+	path = g_build_filename (folder, "power-own.material.yaml", NULL);
+	g_assert_cmpint (g_mkdir_with_parents (folder, 0755), ==, 0);
+	g_assert_true (g_file_set_contents (path, "type: material\nbased-on: copper\n", -1, NULL));
+	(void) lrg_substance_library_refresh (library);
+	g_assert_nonnull (lrg_substance_library_get (library, "power-own", NULL));
+	(void) ask (f, "{'id':2,'method':'power.info'}", &keep);
+	g_assert_nonnull (lrg_substance_library_get (library, "power-own", NULL));
+	g_assert_cmpint (g_mkdir_with_parents (other, 0755), ==, 0);
+	g_assert_true (lrg_editor_app_open_project (f->app, other, &error));
+	g_assert_no_error (error);
+	g_assert_null (lrg_substance_library_get (library, "power-own", NULL));
+	(void) ask (f, "{'id':3,'method':'power.info'}", &keep);
+	g_assert_null (lrg_substance_library_get (library, "power-own", NULL));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -700,6 +731,7 @@ main (int   argc,
 	g_test_add ("/editor-app-power/connect", EditorAppFixture, NULL, efx_setup, test_connect, efx_teardown);
 	g_test_add ("/editor-app-power/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
 	g_test_add ("/editor-app-power/draw-cable", EditorAppFixture, NULL, efx_setup, test_draw_cable, efx_teardown);
+	g_test_add ("/editor-app-power/materials", EditorAppFixture, NULL, efx_setup, test_materials, efx_teardown);
 	g_test_add ("/editor-app-power/switch", EditorAppFixture, NULL, efx_setup, test_switch, efx_teardown);
 	return g_test_run ();
 }
