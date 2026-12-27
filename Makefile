@@ -3753,6 +3753,10 @@ LRGLDR_LIBS += -Wl,--export-dynamic
 LRGLDR_LIBS += -Wl,-rpath,'$$ORIGIN/lib' -Wl,-rpath,'$$ORIGIN/../lib'
 endif
 LRGLDR_LIBS += $(GLIB_LIBS) $(PLATFORM_LIBS)
+ifneq ($(TSAN_LIBDIR),)
+# where libtsan is when the system has none
+LRGLDR_LIBS += $(SANITIZER_LIBS)
+endif
 
 .PHONY: lrgldr
 lrgldr: lib-shared $(LRGLDR_BIN)

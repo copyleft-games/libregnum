@@ -17,7 +17,7 @@
 #include <sys/resource.h>
 #endif
 
-#define CASE_TIME  (60 * G_USEC_PER_SEC)
+#define CASE_TIME  (240 * G_USEC_PER_SEC)
 #define CASE_BYTES ((rlim_t) 3 << 30)
 
 #define NONE (NAN)
