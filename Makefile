@@ -688,6 +688,14 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-heating-join.h \
 	src/substance/lrg-ageing-join.h \
 	src/substance/lrg-ageing-map.h \
+	src/life/lrg-world-clock.h \
+	src/life/lrg-outdoors.h \
+	src/life/lrg-warm-body.h \
+	src/life/lrg-scent-field.h \
+	src/life/lrg-species.h \
+	src/life/lrg-life.h \
+	src/life/lrg-creature-component.h \
+	src/life/lrg-life-component.h \
 	src/electric/lrg-circuit.h \
 	src/machine/lrg-drive-train.h \
 	src/machine/lrg-motor-sound.h \
@@ -1566,6 +1574,7 @@ SOURCES := \
 	src/audio/lrg-music-track.c \
 	src/audio/lrg-audio-manager.c \
 	src/audio/lrg-wave-data.c \
+	src/core/lrg-data-folders.c \
 	src/audio/lrg-hrtf.c \
 	src/audio/lrg-binaural.c \
 	src/audio/lrg-hrtf-fitting.c \
@@ -1944,6 +1953,16 @@ SOURCES := \
 	src/substance/lrg-heating-join.c \
 	src/substance/lrg-ageing-join.c \
 	src/substance/lrg-ageing-map.c \
+	src/life/lrg-world-clock.c \
+	src/life/lrg-outdoors.c \
+	src/life/lrg-warm-body.c \
+	src/life/lrg-scent-field.c \
+	src/life/lrg-species.c \
+	src/life/lrg-life.c \
+	src/life/lrg-life-senses.c \
+	src/life/lrg-life-mind.c \
+	src/life/lrg-creature-component.c \
+	src/life/lrg-life-component.c \
 	src/electric/lrg-sparse.c \
 	src/machine/lrg-drive-train.c \
 	src/machine/lrg-motor-sound.c \
@@ -4055,6 +4074,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/electric/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/life/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/machine/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
@@ -4143,6 +4163,9 @@ endif
 	# Measured heads for headphones, with their license
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/hrtf
 	$(INSTALL_DATA) data/hrtf/*.rhrtf data/hrtf/LICENSE data/hrtf/README.org $(DESTDIR)$(DATADIR)/libregnum/hrtf/
+	# Animals and people
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures
+	$(INSTALL_DATA) data/creatures/*.creature.yaml data/creatures/README.org $(DESTDIR)$(DATADIR)/libregnum/creatures/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
@@ -4193,6 +4216,7 @@ uninstall:
 	$(RM) $(DESTDIR)$(DATADIR)/emacs/site-lisp/libregnum.el
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/hrtf
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/creatures
 	$(RM) $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-macchiato.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-frappe.yaml
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditorctl$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/bash-completion/completions/lrgeditorctl
@@ -4282,6 +4306,7 @@ $(OBJECTS): $(CFLAGS_STAMP)
 # The stamp is written by the shell, so `make -n PREFIX=...' leaves it alone.
 LRG_DATADIR_OBJECTS := $(OBJDIR)/src/substance/lrg-substance-library.o \
                        $(OBJDIR)/src/audio/lrg-hrtf.o \
+                       $(OBJDIR)/src/core/lrg-data-folders.o \
                        $(OBJDIR)/src/editor/lrg-editor-settings.o
 DATADIR_STAMP := $(OBJDIR)/.datadir
 ifneq ($(file < $(DATADIR_STAMP)),datadir: $(abspath $(DATADIR)))

@@ -13,6 +13,7 @@
 #include "config.h"
 
 #include <math.h>
+#include "../core/lrg-detmath-private.h"
 #include <string.h>
 #include <gio/gio.h>
 
@@ -321,7 +322,7 @@ add_front (LrgWeatherField *self,
         {
             gdouble dx = x + 0.5 - cx;
             gdouble dy = y + 0.5 - cy;
-            gdouble g = exp (-(dx * dx + dy * dy) / (2.0 * r * r));
+            gdouble g = lrg_det_exp (-(dx * dx + dy * dy) / (2.0 * r * r));
             gsize   i = (gsize)y * self->width + (gsize)x;
 
             self->moisture[i] = (gfloat)MIN (1.0, self->moisture[i] + self->front_strength * g);
@@ -336,7 +337,7 @@ static void
 run_step (LrgWeatherField *self)
 {
     gdouble hours = self->step / 3600.0;
-    gdouble keep = pow (1.0 - self->relax, hours);
+    gdouble keep = self->relax < 1.0 ? lrg_det_pow (1.0 - self->relax, hours) : 0.0;
     gdouble storm_keep = keep * keep;
     gdouble chance;
     gsize   n = (gsize)self->width * self->height;

@@ -1,0 +1,302 @@
+/* lrg-life-private.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * What the parts of LrgLife share.  Everything that a step changes is in here and is
+ * saved; a creature is found by its number, and lists are in the order in which things
+ * came, which is the order in which they are served.
+ */
+
+#pragma once
+
+#include "lrg-life.h"
+#include "lrg-species-private.h"
+
+G_BEGIN_DECLS
+
+#define LIFE_PERCEPTS 16u
+#define LIFE_DREADS   8u
+
+/* Kinds that every life knows, in this order. */
+enum
+{
+	KIND_WATER = 1,
+	KIND_BED,
+	KIND_SHELTER,
+	KIND_WORK,
+	KIND_HUNGER,
+	KIND_THIRST,
+	KIND_COLD,
+	KIND_HEAT,
+	N_KNOWN_KINDS = KIND_HEAT
+};
+
+typedef struct
+{
+	guint32 kind;
+	guint32 who;           /* a creature or a thing, 0 for neither */
+	guint32 how;           /* LrgLifeSense */
+	guint32 fresh;         /* the senses of this very look */
+	gdouble at[3];
+	gdouble certainty;
+	gdouble fear;
+	gdouble age;
+} LifePercept;
+
+/* What it has learned to fear, over what its kind does. */
+typedef struct
+{
+	guint32 kind;
+	gdouble fear;
+} Dread;
+
+typedef struct
+{
+	guint32       id;
+	guint32       species;     /* place in the list of species */
+	gchar        *name;
+	gboolean      guided;      /* somebody else moves it */
+	gboolean      alive;
+	gdouble       at[3];
+	gdouble       velocity[3];
+	gdouble       heading[3];
+	gdouble       home[3];
+	LrgWarmth     warmth;
+	LrgConditions there;
+	gdouble       water;
+	gdouble       unfed;       /* h */
+	gdouble       undrunk;     /* h */
+	gdouble       sleepless;   /* h of sleep that it lacks */
+	gdouble       health;
+	gdouble       breath;
+	gboolean      winded;
+	gdouble       needs[LRG_LIFE_N_NEEDS];
+	guint32       need;
+	guint32       action;
+	gboolean      busy;
+	gdouble       doing;       /* s that it does that */
+	gdouble       goal[3];
+	gdouble       pace;
+	guint32       target;
+	guint32       place;
+	gboolean      sent;
+	gdouble       sent_to[3];
+	gdouble       sent_pace;
+	gdouble       waited;      /* s since it thought last */
+	gdouble       lived;       /* s of the game since then */
+	guint32       thoughts;
+	gdouble       walked;      /* m since its last mark on the ground */
+	gdouble       bit;         /* s since it bit */
+	guint32       n_percepts;
+	LifePercept   percepts[LIFE_PERCEPTS];
+	guint32       n_dreads;
+	Dread         dreads[LIFE_DREADS];
+} Creature;
+
+typedef struct
+{
+	guint32 id;
+	guint32 kind;
+	guint32 owner;             /* kind of its owner's name, 0 for none */
+	guint32 seats;
+	gdouble at[3];
+	gdouble radius;
+	gdouble amount;
+	gdouble most;
+	gdouble grows;
+	gboolean carcass;
+} Place;
+
+typedef struct
+{
+	guint32 id;
+	guint32 kind;
+	gdouble at[3];
+	gdouble size;
+	gdouble loudness;
+	gdouble scent;
+} Thing;
+
+/* A noise or a sight of one moment. */
+typedef struct
+{
+	guint32 kind;
+	guint32 who;
+	gdouble at[3];
+	gdouble loudness;          /* below the hearing of all when it is to be seen */
+	gdouble size;
+} Moment;
+
+typedef enum
+{
+	NEWS_ACTION,
+	NEWS_DIED,
+	NEWS_BIT,
+	NEWS_CALLED
+} NewsKind;
+
+/* What is to be told at the end of the step. */
+typedef struct
+{
+	NewsKind kind;
+	guint32  id;
+	guint32  other;
+	gdouble  number;
+	guint32  what;
+} News;
+
+/* What a species has to do with a kind, worked out once. */
+typedef struct
+{
+	gfloat   fear;
+	gboolean eats;
+} Bond;
+
+typedef struct
+{
+	LrgSpecies *species;
+	guint32     kind;
+	GArray     *bonds;         /* Bond by kind */
+	guint       revision;
+} Kind;
+
+struct _LrgLife
+{
+	GObject         parent_instance;
+
+	LrgOutdoors    *outdoors;
+	LrgScentField  *scent;
+	guint32         seed;
+
+	GPtrArray      *kinds;     /* texts; the number of the first is 1 */
+	GHashTable     *kind_ids;
+	GArray         *species;   /* Kind */
+	GPtrArray      *creatures;
+	GHashTable     *by_id;     /* id to Creature */
+	GArray         *places;
+	GArray         *things;
+	GArray         *moments;
+	GArray         *news;
+	guint32         next_id;
+	guint64         steps;
+	gdouble         scent_waited;
+	gdouble         scent_aged;
+	GArray         *eyes;      /* gdouble */
+
+	LrgLookFunc     look;
+	gpointer        look_data;
+	GDestroyNotify  look_destroy;
+};
+
+#define LIFE_CREATURE(self, i) ((Creature *) g_ptr_array_index ((self)->creatures, (i)))
+#define LIFE_PLACE(self, i)    (&g_array_index ((self)->places, Place, (i)))
+#define LIFE_THING(self, i)    (&g_array_index ((self)->things, Thing, (i)))
+#define LIFE_NUMBERS(self, c)  (_lrg_species_get_numbers (g_array_index ((self)->species, Kind, (c)->species).species))
+
+G_GNUC_INTERNAL
+Creature * _lrg_life_find_creature (LrgLife *self,
+                                    guint    id);
+G_GNUC_INTERNAL
+Place * _lrg_life_find_place (LrgLife *self,
+                              guint    id);
+G_GNUC_INTERNAL
+const Bond * _lrg_life_get_bond (LrgLife *self,
+                                 guint    species,
+                                 guint    kind);
+/* the ground is there under one that goes by itself */
+G_GNUC_INTERNAL
+void _lrg_life_set_level (LrgLife *self,
+                          guint    id,
+                          gdouble  y);
+/* somebody guides it now, or nobody */
+G_GNUC_INTERNAL
+void _lrg_life_set_guided (LrgLife  *self,
+                           guint     id,
+                           gboolean  guided);
+/* how much this one fears a kind, 0 to 1 */
+G_GNUC_INTERNAL
+gdouble _lrg_life_get_dread (LrgLife        *self,
+                             const Creature *c,
+                             guint           kind);
+/* 0 to below 1, the same for the same four */
+G_GNUC_INTERNAL
+gdouble _lrg_life_chance (LrgLife *self,
+                          guint    a,
+                          guint64  b,
+                          guint    c);
+/* what is in the way between two places */
+G_GNUC_INTERNAL
+gboolean _lrg_life_is_between (LrgLife       *self,
+                               const gdouble *a,
+                               const gdouble *b);
+G_GNUC_INTERNAL
+void _lrg_life_tell (LrgLife  *self,
+                     NewsKind  kind,
+                     guint     id,
+                     guint     other,
+                     gdouble   number,
+                     guint     what);
+G_GNUC_INTERNAL
+void _lrg_life_lose_health (LrgLife       *self,
+                            Creature      *c,
+                            gdouble        share,
+                            guint          kind,
+                            guint          who,
+                            const gdouble *from);
+
+/* lrg-life-senses.c */
+G_GNUC_INTERNAL
+void _lrg_life_notice (LrgLife  *self,
+                       Creature *c,
+                       gdouble   dt);
+G_GNUC_INTERNAL
+void _lrg_life_notice_moment (LrgLife      *self,
+                              Creature     *c,
+                              const Moment *moment);
+G_GNUC_INTERNAL
+void _lrg_life_perceive (LrgLife       *self,
+                         Creature      *c,
+                         guint          kind,
+                         guint          who,
+                         LrgLifeSense   how,
+                         const gdouble *at,
+                         gdouble        certainty);
+/* one of its own is afraid of something: now it is too */
+G_GNUC_INTERNAL
+void _lrg_life_take_fright (LrgLife        *self,
+                            Creature       *c,
+                            const Creature *other);
+/* fear of all it has noticed, 0 to 1 */
+G_GNUC_INTERNAL
+gdouble _lrg_life_get_fear (Creature *c);
+
+/* lrg-life-mind.c */
+G_GNUC_INTERNAL
+void _lrg_life_live (LrgLife  *self,
+                     Creature *c,
+                     gdouble   dt,
+                     gdouble   aged);
+G_GNUC_INTERNAL
+void _lrg_life_decide (LrgLife  *self,
+                       Creature *c,
+                       gdouble   dt,
+                       gdouble   aged);
+G_GNUC_INTERNAL
+void _lrg_life_go (LrgLife  *self,
+                   Creature *c,
+                   gdouble   dt);
+
+static inline gdouble
+life_far (const gdouble *a,
+          const gdouble *b)
+{
+	const gdouble x = a[0] - b[0];
+	const gdouble y = a[1] - b[1];
+	const gdouble z = a[2] - b[2];
+
+	return sqrt (x * x + y * y + z * z);
+}
+
+G_END_DECLS

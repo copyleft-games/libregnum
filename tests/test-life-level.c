@@ -1,0 +1,464 @@
+/* test-life-level.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Creatures in levels: written as text, played, moved by others, killed in their own
+ * signals, saved, rolled back.
+ */
+
+#include <math.h>
+#include <string.h>
+#include <glib/gstdio.h>
+#include <libregnum.h>
+
+#define STEP (1.0f / 60.0f)
+
+static const gchar deer_text[] =
+	"type: creature\n"
+	"name: deer\n"
+	"food: [grass]\n"
+	"call: bark.wav\n";
+static const gchar wolf_text[] =
+	"type: creature\n"
+	"name: wolf\n"
+	"mass: 40\n"
+	"run: 16\n"
+	"bite: 240\n"
+	"food: [deer]\n";
+
+/* Two %s are the files; a floor at 0 with a step of half a metre from x = 10 on, and a
+ * wall at x = -20. */
+static const gchar level_text[] =
+	"type: level\n"
+	"name: life-test\n"
+	"nodes:\n"
+	"  - name: Life\n"
+	"    components:\n"
+	"      - {type: life3d, props: {hour: 12, species: '%s;%s', seed: 7, wind: '0 0'}}\n"
+	"  - name: Floor\n"
+	"    transform: {location: [0, -0.5, 0]}\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 100, half-extent-y: 0.5, half-extent-z: 100}}\n"
+	"  - name: Step\n"
+	"    transform: {location: [60, 0, 0]}\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 50, half-extent-y: 0.5, half-extent-z: 100}}\n"
+	"  - name: Wall\n"
+	"    transform: {location: [-20, 2, 0]}\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 0.2, half-extent-y: 3, half-extent-z: 20}}\n"
+	"  - name: Doe\n"
+	"    transform: {location: [0, 1, 0]}\n"
+	"    components:\n"
+	"      - {type: creature3d, props: {species: deer, lift: 1}}\n"
+	"  - name: Doe\n"
+	"    transform: {location: [3, 0, 0]}\n"
+	"    components:\n"
+	"      - {type: creature3d, props: {species: deer}}\n";
+
+typedef struct
+{
+	gchar      *dir;
+	gchar      *deer;
+	gchar      *wolf;
+	LrgWorld3D *world;
+} Fixture;
+
+static LrgWorld3D *
+load_level (const gchar *text)
+{
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(GError)             error = NULL;
+	g_autoptr(LrgLevel)           level = lrg_level_serializer_load_from_data (serializer, text, -1, &error);
+	LrgWorld3D                   *world = lrg_world3d_new ();
+
+	g_assert_no_error (error);
+	g_assert_true (lrg_level_instantiate_3d (level, world, NULL, &error));
+	g_assert_no_error (error);
+	lrg_world3d_ensure_physics (world);
+	return world;
+}
+
+static LrgWorld3D *
+make_world (Fixture *f)
+{
+	g_autofree gchar *text = g_strdup_printf (level_text, f->deer, f->wolf);
+
+	return load_level (text);
+}
+
+static void
+set_up (Fixture       *f,
+        gconstpointer  data)
+{
+	(void) data;
+	f->dir = g_dir_make_tmp ("lrg-life-XXXXXX", NULL);
+	f->deer = g_build_filename (f->dir, "deer.creature.yaml", NULL);
+	f->wolf = g_build_filename (f->dir, "wolf.creature.yaml", NULL);
+	g_assert_true (g_file_set_contents (f->deer, deer_text, -1, NULL));
+	g_assert_true (g_file_set_contents (f->wolf, wolf_text, -1, NULL));
+	f->world = make_world (f);
+}
+
+static void
+tear_down (Fixture       *f,
+           gconstpointer  data)
+{
+	(void) data;
+	g_clear_object (&f->world);
+	(void) g_unlink (f->deer);
+	(void) g_unlink (f->wolf);
+	(void) g_rmdir (f->dir);
+	g_free (f->deer);
+	g_free (f->wolf);
+	g_free (f->dir);
+}
+
+static void
+go_on (LrgWorld3D *world,
+       gdouble     seconds)
+{
+	guint i;
+
+	for (i = 0; i < (guint) (seconds / (gdouble) STEP + 0.5); i++)
+		lrg_world3d_step (world, STEP);
+}
+
+static LrgCreatureComponent *
+find_creature (LrgWorld3D *world,
+               guint       index)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_CREATURE_COMPONENT);
+
+	g_assert_cmpuint (all->len, >, index);
+	return g_ptr_array_index (all, index);
+}
+
+static LrgLifeReading
+look_at (LrgWorld3D *world,
+         guint       index)
+{
+	LrgLifeReading reading;
+
+	g_assert_true (lrg_creature_component_read (find_creature (world, index), &reading));
+	return reading;
+}
+
+static LrgEntity3D *
+add_creature (LrgWorld3D  *world,
+              const gchar *name,
+              const gchar *species,
+              gfloat       x,
+              gfloat       z)
+{
+	LrgEntity3D                    *entity = lrg_entity3d_new ();
+	g_autoptr(LrgCreatureComponent) creature = lrg_creature_component_new (species);
+
+	lrg_entity3d_set_name (entity, name);
+	lrg_entity3d_set_position_xyz (entity, x, 0.0f, z);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (creature));
+	lrg_world3d_add_entity (world, entity);
+	g_object_unref (entity);
+	return entity;
+}
+
+static void
+test_level (Fixture       *f,
+            gconstpointer  data)
+{
+	LrgLifeComponent *life = lrg_life_component_find (f->world);
+	LrgLife          *is;
+	const gdouble     there[3] = { 30.0, 0.0, 0.0 };
+	LrgLifeReading    now;
+	gfloat            at[3];
+	gfloat            ahead[3];
+
+	(void) data;
+	g_assert_nonnull (life);
+	is = lrg_life_component_get_life (life);
+	g_assert_cmpuint (lrg_creature_component_get_id (find_creature (f->world, 0)), ==, 0);
+	g_assert_null (lrg_creature_component_get_life (find_creature (f->world, 0)));
+	go_on (f->world, 0.5);
+	g_assert_cmpuint (lrg_life_count (is, "deer"), ==, 2);
+	g_assert_true (lrg_creature_component_get_life (find_creature (f->world, 0)) == is);
+	g_assert_cmpstr (look_at (f->world, 0).name, ==, "Doe");
+	g_assert_cmpstr (look_at (f->world, 1).name, ==, "Doe#2");
+	g_assert_true (lrg_life_component_find_creature (life, lrg_life_find (is, "Doe#2")) ==
+	               lrg_component_get_entity (LRG_COMPONENT (find_creature (f->world, 1))));
+	g_assert_null (lrg_life_component_find_creature (life, 999));
+	g_assert_cmpfloat_with_epsilon (lrg_world_clock_get_hours (lrg_life_component_get_clock (life)), 12.0 + 0.5 * 24.0 / 1200.0, 1e-3);
+
+	/* it walks where it is sent, up the step, with its origin 1 m over its feet, and
+	 * looks where it goes */
+	g_assert_true (lrg_life_send (is, lrg_creature_component_get_id (find_creature (f->world, 0)), there, 5.0));
+	go_on (f->world, 3.0);
+	lrg_entity3d_get_forward (lrg_component_get_entity (LRG_COMPONENT (find_creature (f->world, 0))), ahead);
+	g_assert_cmpfloat (ahead[0], >, 0.9f);
+	go_on (f->world, 7.0);
+	now = look_at (f->world, 0);
+	g_assert_true (now.busy);
+	lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (find_creature (f->world, 0))), at);
+	g_assert_cmpfloat_with_epsilon (at[0], 30.0f, 1.5f);
+	g_assert_cmpfloat_with_epsilon (at[1], 1.5f, 0.01f);
+	g_assert_cmpfloat_with_epsilon (now.position[1], 0.5, 0.01);
+}
+
+/* A wolf behind a wall is not seen; one before it is. */
+static void
+on_action (LrgCreatureComponent *creature,
+           LrgLifeAction         action,
+           gpointer              user_data)
+{
+	gboolean *fled = user_data;
+
+	(void) creature;
+	if (action == LRG_LIFE_ACTION_FLEE)
+		*fled = TRUE;
+}
+
+static void
+on_called (LrgCreatureComponent *creature,
+           gpointer              user_data)
+{
+	guint *calls = user_data;
+
+	(void) creature;
+	(*calls)++;
+}
+
+static void
+test_wall (Fixture       *f,
+           gconstpointer  data)
+{
+	guint round;
+
+	(void) data;
+	for (round = 0; round < 2; round++)
+	{
+		g_autoptr(LrgWorld3D) world = make_world (f);
+		LrgLife              *life = lrg_life_component_get_life (lrg_life_component_find (world));
+		gboolean              fled = FALSE;
+		guint                 calls = 0;
+
+		g_object_set (find_creature (world, 0), "guided", TRUE, NULL);
+		g_object_set (find_creature (world, 1), "guided", TRUE, NULL);
+		g_signal_connect (find_creature (world, 0), "action-changed", G_CALLBACK (on_action), &fled);
+		g_signal_connect (find_creature (world, 0), "called", G_CALLBACK (on_called), &calls);
+		go_on (world, 0.5);
+		g_assert_true (lrg_species_set_number (lrg_life_get_species (life, "deer"), "field", 360.0, NULL));
+		g_object_set (find_creature (world, 0), "facing", 0.0f, NULL);
+		(void) add_creature (world, "Wolf", "wolf", round == 0 ? -25.0f : -15.0f, 0.0f);
+		g_object_set (find_creature (world, 2), "guided", TRUE, NULL);
+		go_on (world, 2.0);
+		g_assert_cmpint (fled, ==, round == 1);
+		g_assert_cmpuint (calls, ==, round);
+	}
+}
+
+/* Killed, taken out and thrown away in its own signal. */
+static void
+on_died (LrgCreatureComponent *creature,
+         const gchar          *cause,
+         gpointer              user_data)
+{
+	LrgWorld3D *world = user_data;
+
+	g_assert_cmpstr (cause, ==, "trap");
+	g_assert_true (lrg_world3d_remove_entity (world, lrg_component_get_entity (LRG_COMPONENT (creature))));
+}
+
+static void
+test_gone (Fixture       *f,
+           gconstpointer  data)
+{
+	LrgLifeComponent *component = lrg_life_component_find (f->world);
+	LrgLife          *life = lrg_life_component_get_life (component);
+
+	(void) data;
+	go_on (f->world, 0.1);
+	g_signal_connect (find_creature (f->world, 0), "died", G_CALLBACK (on_died), f->world);
+	g_assert_false (lrg_life_hurt (life, lrg_creature_component_get_id (find_creature (f->world, 0)), 1.0, "trap", 0, NULL));
+	go_on (f->world, 0.1);
+	g_assert_cmpuint (lrg_life_count (life, NULL), ==, 1);
+	g_assert_cmpuint (lrg_life_find (life, "Doe"), ==, 0);
+	/* one that is switched off lives no more, and comes back */
+	lrg_component_set_enabled (LRG_COMPONENT (find_creature (f->world, 0)), FALSE);
+	g_assert_cmpuint (lrg_life_count (life, NULL), ==, 0);
+	lrg_component_set_enabled (LRG_COMPONENT (find_creature (f->world, 0)), TRUE);
+	go_on (f->world, 0.1);
+	g_assert_cmpuint (lrg_life_count (life, NULL), ==, 1);
+	/* and without life3d nobody lives */
+	lrg_component_set_enabled (LRG_COMPONENT (component), FALSE);
+	g_assert_null (lrg_life_component_find (f->world));
+	g_assert_cmpuint (lrg_life_count (life, NULL), ==, 0);
+	g_assert_null (lrg_creature_component_get_life (find_creature (f->world, 0)));
+	go_on (f->world, 0.1);
+}
+
+static GBytes *
+save_state (LrgWorld3D *world)
+{
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (lrg_life_component_find (world)), buffer);
+	return lrg_state_buffer_to_bytes (buffer);
+}
+
+static void
+load_state (LrgWorld3D *world,
+            GBytes     *bytes)
+{
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (bytes);
+	g_autoptr(GError)         error = NULL;
+
+	g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (lrg_life_component_find (world)), buffer, &error));
+	g_assert_no_error (error);
+}
+
+/* Rolled back at any step and played again, all is the same; and so in another copy. */
+static void
+test_rollback (Fixture       *f,
+               gconstpointer  data)
+{
+	g_autoptr(LrgWorld3D) other = make_world (f);
+	guint                 round;
+
+	(void) data;
+	g_object_set (lrg_life_component_find (f->world), "deterministic", TRUE, "changing", TRUE, NULL);
+	g_object_set (lrg_life_component_find (other), "deterministic", TRUE, "changing", TRUE, NULL);
+	(void) add_creature (f->world, "Wolf", "wolf", 40.0f, 10.0f);
+	(void) add_creature (other, "Wolf", "wolf", 40.0f, 10.0f);
+	go_on (f->world, 1.0);
+	for (round = 0; round < 20; round++)
+	{
+		g_autoptr(GBytes) before = save_state (f->world);
+		g_autoptr(GBytes) once = NULL;
+		g_autoptr(GBytes) twice = NULL;
+		g_autoptr(GBytes) there = NULL;
+
+		go_on (f->world, 1.0);
+		once = save_state (f->world);
+		load_state (f->world, before);
+		go_on (f->world, 1.0);
+		twice = save_state (f->world);
+		load_state (other, before);
+		go_on (other, 1.0);
+		there = save_state (other);
+		g_assert_true (g_bytes_equal (once, twice));
+		g_assert_true (g_bytes_equal (once, there));
+	}
+	/* one with a weather is none for a level without */
+	{
+		g_autoptr(GBytes)         bytes = save_state (f->world);
+		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (bytes);
+		g_autoptr(GError)         error = NULL;
+
+		g_object_set (lrg_life_component_find (other), "changing", FALSE, NULL);
+		g_assert_false (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (lrg_life_component_find (other)), buffer, &error));
+		g_assert_error (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE);
+	}
+}
+
+/* A saved game, loaded into the level as its file has it. */
+static void
+test_saved (Fixture       *f,
+            gconstpointer  data)
+{
+	g_autoptr(LrgWorld3D)     other = make_world (f);
+	g_autoptr(LrgSaveContext) out = NULL;
+	g_autoptr(LrgSaveContext) in = NULL;
+	g_autofree gchar         *text = NULL;
+	g_autoptr(GError)         error = NULL;
+	LrgSaveable              *saveable = LRG_SAVEABLE (lrg_life_component_find (f->world));
+	LrgLife                  *life = lrg_life_component_get_life (lrg_life_component_find (f->world));
+
+	(void) data;
+	go_on (f->world, 5.0);
+	/* the first one dies and is taken away before the game is saved */
+	(void) lrg_life_hurt (life, lrg_life_find (life, "Doe"), 1.0, NULL, 0, NULL);
+	g_assert_true (lrg_life_remove (life, lrg_life_find (life, "Doe")));
+	g_assert_true (lrg_life_set_need (life, lrg_life_find (life, "Doe#2"), LRG_LIFE_NEED_FOOD, 5.0));
+	g_assert_true (g_str_has_prefix (lrg_saveable_get_save_id (saveable), "life-"));
+	out = lrg_save_context_new_for_save ();
+	g_assert_true (lrg_saveable_save (saveable, out, &error));
+	g_assert_no_error (error);
+	text = lrg_save_context_to_string (out, &error);
+	in = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (lrg_life_component_find (other)), in, &error));
+	go_on (other, 0.05);
+	g_assert_cmpfloat_with_epsilon (look_at (other, 1).unfed, 5.0, 0.01);
+	g_assert_cmpfloat_with_epsilon (lrg_world_clock_get_hours (lrg_life_component_get_clock (lrg_life_component_find (other))), 12.1, 0.01);
+}
+
+/* Two of them: the first counts, and the second takes over when that goes. */
+static void
+test_two (Fixture       *f,
+          gconstpointer  data)
+{
+	LrgLifeComponent            *first = lrg_life_component_find (f->world);
+	g_autoptr(LrgLifeComponent)  second = lrg_life_component_new ();
+	LrgEntity3D                 *entity = lrg_entity3d_new ();
+
+	(void) data;
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (second));
+	lrg_world3d_add_entity (f->world, entity);
+	g_object_unref (entity);
+	go_on (f->world, 0.1);
+	g_assert_true (lrg_life_component_find (f->world) == first);
+	g_assert_cmpuint (lrg_life_count (lrg_life_component_get_life (second), NULL), ==, 0);
+	lrg_component_set_enabled (LRG_COMPONENT (first), FALSE);
+	go_on (f->world, 0.1);
+	g_assert_true (lrg_life_component_find (f->world) == second);
+	g_assert_cmpuint (lrg_life_count (lrg_life_component_get_life (second), "deer"), ==, 2);
+}
+
+/* What a level says wrongly is said, once, and harms nothing. */
+static void
+test_wrong (Fixture       *f,
+            gconstpointer  data)
+{
+	LrgLifeComponent     *life = lrg_life_component_find (f->world);
+	LrgCreatureComponent *creature;
+
+	(void) data;
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*2026-02-30*is no day*");
+	g_object_set (life, "date", "2026-02-30", NULL);
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*no climate \"moon\"*");
+	g_object_set (life, "climate", "moon", NULL);
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*is no wind*");
+	g_object_set (life, "wind", "400 3", NULL);
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*no species called \"bear\"*");
+	(void) add_creature (f->world, "Bear", "bear", 0.0f, 9.0f);
+	go_on (f->world, 0.2);
+	g_test_assert_expected_messages ();
+	creature = find_creature (f->world, 2);
+	g_assert_cmpuint (lrg_creature_component_get_id (creature), ==, 0);
+	/* set right it lives */
+	g_object_set (creature, "species-path", f->wolf, NULL);
+	go_on (f->world, 0.2);
+	g_assert_cmpstr (look_at (f->world, 2).species, ==, "wolf");
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+#define ADD(name, func) g_test_add ("/life-level/" name, Fixture, NULL, set_up, func, tear_down)
+	ADD ("level", test_level);
+	ADD ("wall", test_wall);
+	ADD ("gone", test_gone);
+	ADD ("rollback", test_rollback);
+	ADD ("saved", test_saved);
+	ADD ("two", test_two);
+	ADD ("wrong", test_wrong);
+#undef ADD
+	return g_test_run ();
+}

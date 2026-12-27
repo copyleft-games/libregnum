@@ -1,0 +1,50 @@
+* Time, Weather and Warmth
+:PROPERTIES:
+:CUSTOM_ID: outdoors
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Life]]* > Time, weather and warmth
+#+end_quote
+
+=LrgWorldClock= is the time of a level, =LrgOutdoors= says what it is like at a place, and =LrgWarmBody= what that does to a body. Each works alone.
+
+** Time
+:PROPERTIES:
+:CUSTOM_ID: outdoors-clock
+:END:
+#+begin_src c
+static void
+begin_on_a_winter_evening (LrgWorldClock *clock)
+{
+	(void) lrg_world_clock_set_date (clock, 2026, 12, 21, 18.5);
+	lrg_world_clock_set_day_length (clock, 1200.0);
+	(void) lrg_world_clock_advance (clock, 1.0 / 60.0);
+}
+#+end_src
+
+It counts whole microseconds, so nothing is lost over years. Leap years are as ours; =lrg_world_clock_set_calendar()= gives a world its own months. =lrg_world_clock_skip()= is for a night slept through.
+
+** What it is like at a place
+:PROPERTIES:
+:CUSTOM_ID: outdoors-sample
+:END:
+=lrg_outdoors_sample()= fills an =LrgConditions=: temperature (K), humidity, wind (m/s), rain (m/s of water; 2.8e-7 is a millimetre an hour), sun (W/m²), clouds, =cover= and =indoors=.
+
+- Temperature, rain and clouds come from an =LrgClimate= by the day of the year and the hour, and from an =LrgWeatherField= when there is one.
+- The wind is set for 10 m over open land and is less near the ground, by the logarithmic law.
+- What is around the place is found with an =LrgLookFunc=: what shades, keeps the rain off, or stands in the wind.
+
+** Warmth of a body
+:PROPERTIES:
+:CUSTOM_ID: outdoors-warmth
+:END:
+A body burns what Kleiber's law gives for its mass times =burns=, and loses heat through its coat, which is worth less in wind and little when it is wet. Below the *critical temperature* it has to burn more; past =shivers= it cools. Above, it pants and sweats.
+
+The tests hold it against published numbers: a cow in its summer coat is at ease down to about 15 °C, in its winter coat to 0 °C and in a heavy one to -8 °C, and a wet coat costs twice as much for each degree below. Sources: [[https://extension.psu.edu/cold-stress-and-beef-cattle][Penn State Extension]], [[https://extension.sdstate.edu/how-does-cold-stress-affect-energy-needs-cattle][South Dakota State]]. Going costs 10.7 M^{0.684} v watts (Taylor, Heglund and Maloiy 1982).
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: outdoors-limits
+:END:
+- One weather for a place: no fronts between two hills, and rooms are not heated by stoves here.
+- Guesses: what a storm adds to the wind (12 m/s), the light that comes in below a roof (0.15), the draught of a closed room (0.02 of the wind), how wind gets into fur (0.06 s/m), and 1 kg of water in each m² of a wet coat.

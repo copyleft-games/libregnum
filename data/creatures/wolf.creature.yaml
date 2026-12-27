@@ -1,0 +1,37 @@
+# A grey wolf.  It hunts what it smells and hears, in a pack, and keeps away from people.
+type: creature
+name: wolf
+mass: 40
+height: 0.75
+length: 1.5
+coat: 40
+walk: 1.6
+trot: 3
+run: 16
+endurance: 180
+sight: 300
+field: 250
+night-sight: 0.6
+hearing: -5
+nose: 0.000003
+loud: 25
+hungry-after: 20
+starves-after: 700
+meal: 0.5
+thirsty-after: 18
+sleep: 9
+bedtime: 13
+shy: 0.5
+company: 0.6
+spacing: 4
+group: 6
+adult-after: 2
+lives: 8
+young: 2.5
+birth: 0.32
+ration: 3
+bite: 240
+remembers: 90
+food: [deer, cow]
+fears: {person: 0.7, fire: 0.9, shot: 1}
+call: howl

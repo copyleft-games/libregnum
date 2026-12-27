@@ -1,0 +1,49 @@
+/* lrg-creature-component-private.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#pragma once
+
+#include "lrg-creature-component.h"
+#include "../physics/lrg-dynamics.h"
+
+G_BEGIN_DECLS
+
+/* Lives in @life from now on, as @id; NULL and 0 for nowhere. */
+G_GNUC_INTERNAL
+void _lrg_creature_component_join (LrgCreatureComponent *self,
+                                   LrgLife              *life,
+                                   guint                 id);
+/* The name it has in the life, or NULL. */
+G_GNUC_INTERNAL
+const gchar * _lrg_creature_component_get_name (LrgCreatureComponent *self);
+G_GNUC_INTERNAL
+void _lrg_creature_component_set_name (LrgCreatureComponent *self,
+                                       const gchar          *name);
+/* Its species, read from its file when it has one; NULL with an error said once. */
+G_GNUC_INTERNAL
+LrgSpecies * _lrg_creature_component_ensure_species (LrgCreatureComponent *self,
+                                                     LrgLife              *life);
+/* Where its feet are. */
+G_GNUC_INTERNAL
+void _lrg_creature_component_get_feet (LrgCreatureComponent *self,
+                                       gdouble              *out);
+/* Before the step: where somebody else has moved it. */
+G_GNUC_INTERNAL
+void _lrg_creature_component_report (LrgCreatureComponent *self,
+                                     gdouble               step);
+/* After the step: goes where it wants. */
+G_GNUC_INTERNAL
+void _lrg_creature_component_follow (LrgCreatureComponent *self,
+                                     LrgDynamicsWorld     *physics);
+/* Tells what the life said of it. */
+G_GNUC_INTERNAL
+void _lrg_creature_component_tell (LrgCreatureComponent *self,
+                                   const gchar          *signal,
+                                   LrgLifeAction         action,
+                                   const gchar          *cause);
+
+G_END_DECLS

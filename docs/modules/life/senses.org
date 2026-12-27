@@ -1,0 +1,47 @@
+* Senses and Scent
+:PROPERTIES:
+:CUSTOM_ID: senses
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Life]]* > Senses and scent
+#+end_quote
+
+A creature acts on what it noticed, not on what is there. It has room for sixteen things; what matters least to it goes first, and half of what it was sure of is gone after 12 s.
+
+** Sight
+:PROPERTIES:
+:CUSTOM_ID: senses-sight
+:END:
+=sight= is how far it sees a deer (1.6 m) that moves, by day and in the open. From there:
+- something twice as large is seen twice as far away, up to ten times;
+- one that stands still at 0.4 of the distance, one that hides nearer yet;
+- at night =night-sight= of it is left, and heavy rain takes from it like fog;
+- outside of =field= it sees nothing farther away than 2 m, asleep nothing at all, and nothing behind a wall.
+
+** Hearing
+:PROPERTIES:
+:CUSTOM_ID: senses-hearing
+:END:
+Loudness is in dB 1 m away. It falls by 6 dB with each doubling of the distance and by 0.005 dB each metre in the air (ISO 9613-1, 1 kHz, 10 °C, 70 %); a wall in between takes 25 dB. It is heard when what is left is above =hearing= and no more than 10 dB below the din of wind and rain, so a storm hides steps. Who sleeps needs 20 dB more.
+
+** Smell
+:PROPERTIES:
+:CUSTOM_ID: senses-smell
+:END:
+=LrgScentField= has *puffs*, which the wind carries and which grow as they go, and *marks* on the ground, which make a trail.
+
+- A row of puffs is the Gaussian plume of the textbooks, with Briggs' widths for open country and an ordinary day (Gifford 1976). The test holds it against that formula: see [[file:../air/physics.org][the published numbers]].
+- So a wolf upwind is smelled from far away and one downwind not at all.
+- Puffs stop at walls and go through what is open.
+- =lrg_scent_field_track()= gives the way along a trail: from an older mark to a fresher one.
+- Rain washes both away.
+
+It was planned as a grid. A grid of affordable cells spreads scent across the wind far more than air does, so it became puffs.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: senses-limits
+:END:
+- One ray decides what is hidden: a creature is seen whole or not at all. Bodies of other creatures hide nothing.
+- Guesses: the 0.4 for who stands still, the 25 dB of a wall, the din of wind and rain, scent in the air that is down to a third after 30 min and a trail after 6 h, and the 2 mm of rain that do the same.
+- The oldest puffs and marks go when there are too many: =lrg_scent_field_set_most()=.

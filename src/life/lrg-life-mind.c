@@ -1,0 +1,704 @@
+/* lrg-life-mind.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * What a creature needs, what it does about it, and how it goes there.  Each need is a
+ * number from 0 to 1; what can be done about the most urgent one is done.  What it does
+ * already has a start over the others, or it would run to and fro between food and water.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "../core/lrg-detmath-private.h"
+#include "lrg-life-private.h"
+
+#define ACTS      0.2      /* a need below that is none */
+#define SATED     0.03     /* so far a need is stilled once it is about it */
+#define STAYS     0.15     /* the start of what it does already */
+#define ALARMED   0.4      /* fear from which on it runs */
+#define CALM      0.12     /* fear below which it stops running */
+#define SPEEDS_UP 5.0      /* m/s2, a guess */
+#define BRAKES    8.0      /* m/s2, a guess: about what grip gives */
+#define TURNS     5.0      /* rad/s, a guess */
+#define BITES     1.0      /* s between two bites, a guess */
+#define TOUGH     10.0     /* J of a bite for each kg that kill, a guess */
+#define CALLS     150.0    /* m that a cry of alarm carries, a guess */
+#define FOLLOWS   500.0    /* m from which it finds a carcass or its like without a trail */
+#define MENDS     (14.0 * 24.0) /* h from near death to well, a guess */
+
+/* ==========================================================================
+ * Needs
+ * ========================================================================== */
+
+/* A half when it would like to, near 1 when it is a third of the way from there to
+ * death. */
+static gdouble
+find_urgency (gdouble hours,
+              gdouble wants,
+              gdouble dies)
+{
+	const gdouble x = hours / wants;
+
+	if (x <= 1.0)
+		return 0.5 * x * x;
+	return MIN (0.5 + 0.45 * (hours - wants) / MAX (0.33 * (dies - wants), 0.01), 0.95);
+}
+
+static gdouble
+find_flat (const gdouble *a,
+           const gdouble *b)
+{
+	const gdouble x = a[0] - b[0];
+	const gdouble z = a[2] - b[2];
+
+	return sqrt (x * x + z * z);
+}
+
+/* The nearest living one of its kind; G_MAXDOUBLE when there is none. */
+static gdouble
+find_like (LrgLife         *self,
+           const Creature  *c,
+           const Creature **out)
+{
+	gdouble nearest = G_MAXDOUBLE;
+	guint   i;
+
+	*out = NULL;
+	for (i = 0; i < self->creatures->len; i++)
+	{
+		const Creature *other = LIFE_CREATURE (self, i);
+		gdouble         far;
+
+		if (other->species != c->species || other == c || !other->alive)
+			continue;
+		far = find_flat (other->at, c->at);
+		if (far < nearest)
+		{
+			nearest = far;
+			*out = other;
+		}
+	}
+	return nearest;
+}
+
+static void
+weigh_needs (LrgLife         *self,
+             Creature        *c,
+             const gdouble   *numbers,
+             const Creature **out_like)
+{
+	LrgWarmBody   body;
+	const gdouble hours = lrg_world_clock_get_hours (lrg_outdoors_get_clock (self->outdoors));
+	const gdouble round = 0.5 + 0.5 * lrg_det_cos ((hours - numbers[SPECIES_BED]) * LRG_DET_PI / 12.0);
+	gdouble       critical;
+	gdouble       cold;
+	gdouble       hot;
+	gdouble       far;
+
+	c->needs[LRG_LIFE_NEED_FOOD] = find_urgency (c->unfed, numbers[SPECIES_HUNGRY], numbers[SPECIES_STARVES]);
+	c->needs[LRG_LIFE_NEED_WATER] = find_urgency (c->undrunk, numbers[SPECIES_THIRSTY], numbers[SPECIES_PARCHES]);
+	c->needs[LRG_LIFE_NEED_SLEEP] = numbers[SPECIES_SLEEPS] > 0.0 ? CLAMP (c->sleepless / numbers[SPECIES_SLEEPS] * (0.3 + 0.6 * round), 0.0, 0.9) : 0.0;
+
+	_lrg_species_get_warm_body (g_array_index (self->species, Kind, c->species).species, &body);
+	critical = lrg_warm_body_get_critical (&body, &c->there, c->warmth.wet);
+	/* below what its coat is good for it burns more; from two degrees off its normal it is
+	 * in danger */
+	cold = CLAMP ((critical - c->there.temperature) / 30.0, 0.0, 0.6) + CLAMP ((body.normal - 0.5 - c->warmth.core) / 2.0, 0.0, 0.9);
+	hot = CLAMP ((c->warmth.core - body.normal - 0.5) / 2.0, 0.0, 0.9);
+	c->needs[LRG_LIFE_NEED_WARMTH] = MIN (MAX (cold, hot), 0.95);
+
+	c->needs[LRG_LIFE_NEED_SAFETY] = MAX (_lrg_life_get_fear (c), 0.3 * (1.0 - c->health));
+	far = find_like (self, c, out_like);
+	c->needs[LRG_LIFE_NEED_COMPANY] = *out_like != NULL ? numbers[SPECIES_COMPANY] * CLAMP ((far - 3.0 * numbers[SPECIES_SPACING]) / (20.0 * numbers[SPECIES_SPACING] + 1.0), 0.0, 1.0) : 0.0;
+	c->needs[LRG_LIFE_NEED_DUTY] = c->sent ? 0.95 : 0.0;
+}
+
+/* ==========================================================================
+ * The body
+ * ========================================================================== */
+
+void
+_lrg_life_live (LrgLife  *self,
+                Creature *c,
+                gdouble   dt,
+                gdouble   aged)
+{
+	const gdouble *numbers = LIFE_NUMBERS (self, c);
+	const gdouble  h = aged / 3600.0;
+	const gboolean asleep = c->busy && c->action == LRG_LIFE_ACTION_SLEEP;
+	const gdouble  speed = find_flat (c->velocity, (const gdouble[3]) { 0.0, 0.0, 0.0 });
+	const gdouble  height = 0.7 * numbers[SPECIES_HEIGHT];
+	LrgWarmBody    body;
+
+	if (c->thoughts % 4 == 0)
+	{
+		const gdouble point[3] = { c->at[0], c->at[1] + height, c->at[2] };
+
+		lrg_outdoors_sample (self->outdoors, point, height, &c->there);
+	}
+	c->there.water = c->water;
+	if (!(aged > 0.0))
+		return;
+
+	c->unfed += h;
+	c->undrunk += h;
+	if (asleep)
+		c->sleepless = MAX (c->sleepless - h, 0.0);
+	else if (numbers[SPECIES_SLEEPS] < 24.0)
+		c->sleepless = MIN (c->sleepless + h * numbers[SPECIES_SLEEPS] / (24.0 - numbers[SPECIES_SLEEPS]), 2.0 * numbers[SPECIES_SLEEPS]);
+	if (c->busy && c->action == LRG_LIFE_ACTION_EAT)
+	{
+		Place *place = _lrg_life_find_place (self, c->place);
+
+		if (place != NULL)
+		{
+			/* an hour without food is a twenty-fourth of what it eats in a day */
+			const gdouble each = numbers[SPECIES_RATION] / 24.0;
+			gdouble       gets = MIN (h * (numbers[SPECIES_HUNGRY] / numbers[SPECIES_EATS] + 1.0), c->unfed);
+
+			if (place->amount >= 0.0 && each > 0.0)
+			{
+				gets = MIN (gets, place->amount / each);
+				place->amount = MAX (place->amount - gets * each, 0.0);
+			}
+			c->unfed -= gets;
+		}
+	}
+	else if (c->busy && c->action == LRG_LIFE_ACTION_DRINK && _lrg_life_find_place (self, c->place) != NULL)
+		c->undrunk = MAX (c->undrunk - h * (numbers[SPECIES_THIRSTY] / numbers[SPECIES_DRINKS] + 1.0), 0.0);
+
+	/* What going costs over standing: 10.7 M^0.684 v watts (Taylor, Heglund and Maloiy
+	 * 1982).  It goes for the player's seconds, though more of the day has gone by. */
+	_lrg_species_get_warm_body (g_array_index (self->species, Kind, c->species).species, &body);
+	lrg_warm_body_step (&body, &c->warmth, &c->there, speed > 0.01 ? 10.7 * lrg_det_pow (body.mass, 0.684) * speed * MIN (dt / aged, 1.0) : 0.0, aged);
+
+	if (c->unfed >= numbers[SPECIES_STARVES])
+		_lrg_life_lose_health (self, c, 2.0, KIND_HUNGER, 0, NULL);
+	else if (c->undrunk >= numbers[SPECIES_PARCHES])
+		_lrg_life_lose_health (self, c, 2.0, KIND_THIRST, 0, NULL);
+	/* people seldom live below 24 degC inside or above 42 */
+	else if (c->warmth.core < body.normal - 13.0)
+		_lrg_life_lose_health (self, c, 2.0, KIND_COLD, 0, NULL);
+	else if (c->warmth.core > body.normal + 5.0)
+		_lrg_life_lose_health (self, c, 2.0, KIND_HEAT, 0, NULL);
+	else
+		c->health = MIN (c->health + h / MENDS, 1.0);
+}
+
+/* ==========================================================================
+ * What to do
+ * ========================================================================== */
+
+typedef struct
+{
+	LrgLifeAction action;
+	LrgLifeNeed   need;
+	gdouble       score;
+	guint         place;
+	guint         target;
+	gdouble       goal[3];
+	gdouble       pace;
+} Choice;
+
+static gboolean
+may_use (LrgLife        *self,
+         const Creature *c,
+         const Place    *place)
+{
+	guint users = 0;
+	guint i;
+
+	if (place->amount == 0.0)
+		return FALSE;
+	if (place->owner != 0 && place->owner != g_array_index (self->species, Kind, c->species).kind &&
+	    (c->name == NULL || strcmp (c->name, g_ptr_array_index (self->kinds, place->owner - 1)) != 0))
+		return FALSE;
+	if (place->seats == 0 || c->place == place->id)
+		return TRUE;
+	for (i = 0; i < self->creatures->len; i++)
+		if (LIFE_CREATURE (self, i)->place == place->id && LIFE_CREATURE (self, i)->alive)
+			users++;
+	return users < place->seats;
+}
+
+/* The nearest place of a kind, or of anything it eats; what it has already it keeps, and
+ * where something fearsome is it does not go. */
+static const Place *
+find_place (LrgLife  *self,
+            Creature *c,
+            guint     kind)
+{
+	const Place *best = NULL;
+	gdouble      least = G_MAXDOUBLE;
+	guint        i;
+
+	for (i = 0; i < self->places->len; i++)
+	{
+		const Place *place = LIFE_PLACE (self, i);
+		gdouble      far;
+		guint        k;
+
+		if (kind != 0 ? place->kind != kind : !_lrg_life_get_bond (self, c->species, place->kind)->eats)
+			continue;
+		far = MAX (find_flat (place->at, c->at) - place->radius, 0.0);
+		if (place->carcass && far > FOLLOWS)
+			continue;
+		if (place->id == c->place)
+			far *= 0.5;
+		for (k = 0; k < c->n_percepts; k++)
+			if (c->percepts[k].fear > CALM && find_flat (place->at, c->percepts[k].at) < 60.0)
+				far += 1000.0 * c->percepts[k].fear;
+		if (far < least && may_use (self, c, place))
+		{
+			least = far;
+			best = place;
+		}
+	}
+	return best;
+}
+
+/* Its own spot in a place: always the same one, so that not all stand in the middle. */
+static void
+find_spot (LrgLife        *self,
+           const Creature *c,
+           const Place    *place,
+           gdouble        *out)
+{
+	const gdouble around = 2.0 * LRG_DET_PI * _lrg_life_chance (self, c->id, place->id, 1);
+	const gdouble out_by = 0.8 * place->radius * sqrt (_lrg_life_chance (self, c->id, place->id, 2));
+
+	out[0] = place->at[0] + out_by * lrg_det_cos (around);
+	out[1] = place->at[1];
+	out[2] = place->at[2] + out_by * lrg_det_sin (around);
+}
+
+static void
+offer (const Creature *c,
+       Choice         *best,
+       const Choice   *one)
+{
+	Choice now = *one;
+
+	if (c->action == (guint32) now.action)
+		now.score += STAYS;
+	if (now.score > best->score)
+		*best = now;
+}
+
+/* Once it is about it, it goes on until the need is stilled. */
+static gboolean
+wants (const Creature *c,
+       LrgLifeNeed     need,
+       LrgLifeAction   action)
+{
+	return c->needs[need] > (c->action == (guint32) action && c->busy ? SATED : ACTS);
+}
+
+static void
+offer_place (LrgLife       *self,
+             Creature      *c,
+             Choice        *best,
+             LrgLifeNeed    need,
+             LrgLifeAction  action,
+             guint          kind)
+{
+	const gdouble *numbers = LIFE_NUMBERS (self, c);
+	const Place   *place;
+	Choice         now;
+
+	if (!wants (c, need, action))
+		return;
+	memset (&now, 0, sizeof now);
+	now.need = need;
+	now.score = c->needs[need];
+	now.pace = now.score > 0.7 ? numbers[SPECIES_TROT] : numbers[SPECIES_WALK];
+	place = find_place (self, c, kind);
+	if (place != NULL)
+	{
+		now.action = action;
+		now.place = place->id;
+		find_spot (self, c, place, now.goal);
+	}
+	else if (action == LRG_LIFE_ACTION_SLEEP)
+	{
+		/* where it is */
+		now.action = action;
+		memcpy (now.goal, c->at, sizeof now.goal);
+	}
+	else if (need == LRG_LIFE_NEED_WARMTH)
+		return;
+	else
+	{
+		/* it has to look for it */
+		now.action = LRG_LIFE_ACTION_WANDER;
+		now.score *= 0.8;
+	}
+	offer (c, best, &now);
+}
+
+static void
+offer_hunt (LrgLife  *self,
+            Creature *c,
+            Choice   *best)
+{
+	const gdouble *numbers = LIFE_NUMBERS (self, c);
+	Choice         now;
+	gdouble        nearest = G_MAXDOUBLE;
+	guint          i;
+
+	if (!(numbers[SPECIES_BITE] > 0.0) || !wants (c, LRG_LIFE_NEED_FOOD, LRG_LIFE_ACTION_HUNT))
+		return;
+	memset (&now, 0, sizeof now);
+	for (i = 0; i < c->n_percepts; i++)
+	{
+		const LifePercept *p = &c->percepts[i];
+		const Creature    *prey = p->who != 0 ? _lrg_life_find_creature (self, p->who) : NULL;
+		gdouble            far = find_flat (p->at, c->at);
+
+		if (prey == NULL || !prey->alive || !_lrg_life_get_bond (self, c->species, p->kind)->eats || p->fear > ALARMED)
+			continue;
+		/* the one it is after already, and the weak one */
+		far *= (p->who == c->target ? 0.5 : 1.0) * (0.4 + 0.6 * prey->health) / MAX (p->certainty, 0.05);
+		if (far >= nearest)
+			continue;
+		nearest = far;
+		now.target = p->who;
+		memcpy (now.goal, p->at, sizeof now.goal);
+		/* it creeps up until it is noticed, and does not run past what it has caught up
+		 * with */
+		far = find_flat (p->at, c->at);
+		now.pace = far > 40.0 && prey->action != LRG_LIFE_ACTION_FLEE ? numbers[SPECIES_WALK] : numbers[SPECIES_RUN];
+		now.pace = MIN (now.pace, find_flat (prey->velocity, (const gdouble[3]) { 0.0, 0.0, 0.0 }) + sqrt (2.0 * BRAKES * far));
+	}
+	if (now.target == 0 || (c->winded && nearest > 15.0))
+		return;
+	now.action = LRG_LIFE_ACTION_HUNT;
+	now.need = LRG_LIFE_NEED_FOOD;
+	/* rather what it need not run after */
+	now.score = c->needs[LRG_LIFE_NEED_FOOD] - 0.02;
+	offer (c, best, &now);
+}
+
+/* Away from all it fears, the nearest most. */
+static gboolean
+choose_flight (LrgLife  *self,
+               Creature *c,
+               Choice   *out)
+{
+	const gdouble *numbers = LIFE_NUMBERS (self, c);
+	const gdouble  fear = _lrg_life_get_fear (c);
+	gdouble        way[2] = { 0.0, 0.0 };
+	gdouble        long_;
+	gdouble        near = G_MAXDOUBLE;
+	gboolean       seen = FALSE;
+	guint          i;
+
+	if (!(fear >= (c->action == LRG_LIFE_ACTION_FLEE || c->action == LRG_LIFE_ACTION_HIDE ? CALM : ALARMED)))
+		return FALSE;
+	for (i = 0; i < c->n_percepts; i++)
+	{
+		const LifePercept *p = &c->percepts[i];
+		const gdouble      far = MAX (find_flat (p->at, c->at), 0.1);
+
+		if (!(p->fear > 0.0))
+			continue;
+		way[0] += (c->at[0] - p->at[0]) / (far * far) * p->fear;
+		way[1] += (c->at[2] - p->at[2]) / (far * far) * p->fear;
+		if (p->fear >= 0.5 * fear)
+			near = MIN (near, far);
+		seen = seen || (p->fresh & LRG_LIFE_SENSE_SIGHT) != 0;
+	}
+	long_ = sqrt (way[0] * way[0] + way[1] * way[1]);
+	if (!(long_ > 1e-12))
+	{
+		way[0] = c->heading[0];
+		way[1] = c->heading[2];
+		long_ = 1.0;
+	}
+	memset (out, 0, sizeof *out);
+	out->need = LRG_LIFE_NEED_SAFETY;
+	out->score = 1.0 + fear;
+	if ((c->winded || c->health < 0.5) && !seen && near > 20.0)
+	{
+		out->action = LRG_LIFE_ACTION_HIDE;
+		memcpy (out->goal, c->at, sizeof out->goal);
+		return TRUE;
+	}
+	out->action = LRG_LIFE_ACTION_FLEE;
+	out->goal[0] = c->at[0] + way[0] / long_ * 60.0;
+	out->goal[1] = c->at[1];
+	out->goal[2] = c->at[2] + way[1] / long_ * 60.0;
+	out->pace = numbers[SPECIES_RUN];
+	return TRUE;
+}
+
+/* Goes about: a goal by chance, and when it is there it stands for a while. */
+static void
+choose_idle (LrgLife  *self,
+             Creature *c,
+             Choice   *out,
+             gboolean  looks_for)
+{
+	const gdouble *numbers = LIFE_NUMBERS (self, c);
+	const gdouble  chance = _lrg_life_chance (self, c->id, self->steps, 3);
+	const gboolean on_its_way = c->action == LRG_LIFE_ACTION_WANDER && !c->busy && c->doing < 300.0;
+
+	out->pace = looks_for && c->needs[out->need] > 0.7 ? numbers[SPECIES_TROT] : numbers[SPECIES_WALK];
+	if (on_its_way)
+	{
+		out->action = LRG_LIFE_ACTION_WANDER;
+		memcpy (out->goal, c->goal, sizeof out->goal);
+	}
+	else if (!looks_for && (c->action != LRG_LIFE_ACTION_STAND || c->doing < 5.0 + 25.0 * _lrg_life_chance (self, c->id, 0, 4)))
+	{
+		out->action = LRG_LIFE_ACTION_STAND;
+		memcpy (out->goal, c->at, sizeof out->goal);
+		out->pace = 0.0;
+	}
+	else
+	{
+		const gdouble  around = 2.0 * LRG_DET_PI * chance;
+		const gdouble  far = (looks_for ? 150.0 : 25.0) * (0.3 + 0.7 * _lrg_life_chance (self, c->id, self->steps, 5));
+		const gdouble *from = looks_for ? c->at : c->home;
+
+		out->action = LRG_LIFE_ACTION_WANDER;
+		out->goal[0] = from[0] + far * lrg_det_cos (around);
+		out->goal[1] = c->at[1];
+		out->goal[2] = from[2] + far * lrg_det_sin (around);
+	}
+}
+
+/* Whether it has got to where it wanted. */
+static gboolean
+is_there (LrgLife        *self,
+          const Creature *c)
+{
+	const Place *place = c->place != 0 ? _lrg_life_find_place (self, c->place) : NULL;
+
+	if (place != NULL && find_flat (place->at, c->at) <= place->radius)
+		return TRUE;
+	return find_flat (c->goal, c->at) <= 0.5 + 0.5 * LIFE_NUMBERS (self, c)[SPECIES_LENGTH];
+}
+
+static void
+bite (LrgLife  *self,
+      Creature *c)
+{
+	const gdouble *numbers = LIFE_NUMBERS (self, c);
+	Creature      *prey = _lrg_life_find_creature (self, c->target);
+	const gdouble *its;
+	gdouble        share;
+
+	if (prey == NULL || !prey->alive || c->bit < BITES)
+		return;
+	its = LIFE_NUMBERS (self, prey);
+	if (life_far (prey->at, c->at) > 0.5 * (numbers[SPECIES_LENGTH] + its[SPECIES_LENGTH]) + 0.3)
+		return;
+	share = numbers[SPECIES_BITE] / (TOUGH * its[SPECIES_MASS]);
+	c->bit = 0.0;
+	_lrg_life_tell (self, NEWS_BIT, c->id, prey->id, share, 0);
+	_lrg_life_lose_health (self, prey, share, g_array_index (self->species, Kind, c->species).kind, c->id, c->at);
+}
+
+/* It cries out: its like know of it at once. */
+static void
+cry (LrgLife  *self,
+     Creature *c)
+{
+	const Kind *kind = &g_array_index (self->species, Kind, c->species);
+	guint       i;
+
+	if (lrg_species_get_text (kind->species, "call") == NULL)
+		return;
+	_lrg_life_tell (self, NEWS_CALLED, c->id, 0, 0.0, 0);
+	for (i = 0; i < self->creatures->len; i++)
+	{
+		Creature *other = LIFE_CREATURE (self, i);
+
+		if (other != c && other->alive && other->species == c->species && find_flat (other->at, c->at) < CALLS)
+			_lrg_life_take_fright (self, other, c);
+	}
+}
+
+void
+_lrg_life_decide (LrgLife  *self,
+                  Creature *c,
+                  gdouble   dt,
+                  gdouble   aged)
+{
+	const gdouble  *numbers = LIFE_NUMBERS (self, c);
+	const Creature *like = NULL;
+	const gdouble   fear = _lrg_life_get_fear (c);
+	Choice          best;
+
+	(void) aged;
+	c->busy = is_there (self, c);
+	weigh_needs (self, c, numbers, &like);
+	memset (&best, 0, sizeof best);
+	best.score = -1.0;
+	if (choose_flight (self, c, &best))
+		;
+	else if (c->sent)
+	{
+		best.action = LRG_LIFE_ACTION_GO;
+		best.need = LRG_LIFE_NEED_DUTY;
+		best.pace = c->sent_pace;
+		memcpy (best.goal, c->sent_to, sizeof best.goal);
+	}
+	else
+	{
+		offer_place (self, c, &best, LRG_LIFE_NEED_FOOD, LRG_LIFE_ACTION_EAT, 0);
+		offer_hunt (self, c, &best);
+		offer_place (self, c, &best, LRG_LIFE_NEED_WATER, LRG_LIFE_ACTION_DRINK, KIND_WATER);
+		offer_place (self, c, &best, LRG_LIFE_NEED_SLEEP, LRG_LIFE_ACTION_SLEEP, KIND_BED);
+		offer_place (self, c, &best, LRG_LIFE_NEED_WARMTH, LRG_LIFE_ACTION_SHELTER, KIND_SHELTER);
+		if (like != NULL && wants (c, LRG_LIFE_NEED_COMPANY, LRG_LIFE_ACTION_JOIN))
+		{
+			Choice now;
+
+			memset (&now, 0, sizeof now);
+			now.action = LRG_LIFE_ACTION_JOIN;
+			now.need = LRG_LIFE_NEED_COMPANY;
+			now.score = c->needs[LRG_LIFE_NEED_COMPANY];
+			now.target = like->id;
+			now.pace = find_flat (like->at, c->at) > 50.0 ? numbers[SPECIES_TROT] : numbers[SPECIES_WALK];
+			memcpy (now.goal, like->at, sizeof now.goal);
+			offer (c, &best, &now);
+		}
+		/* it looks for a while; what stays there and does nothing is no news */
+		if (fear > CALM && !(c->action == LRG_LIFE_ACTION_WATCH && c->doing > 20.0))
+		{
+			Choice now;
+			guint  i;
+
+			memset (&now, 0, sizeof now);
+			now.action = LRG_LIFE_ACTION_WATCH;
+			now.need = LRG_LIFE_NEED_SAFETY;
+			now.score = 0.2 + fear;
+			for (i = 0; i < c->n_percepts; i++)
+				if (c->percepts[i].fear == fear)
+				{
+					now.target = c->percepts[i].who;
+					memcpy (now.goal, c->percepts[i].at, sizeof now.goal);
+				}
+			offer (c, &best, &now);
+		}
+		if (best.score < 0.0 || best.action == LRG_LIFE_ACTION_WANDER)
+			choose_idle (self, c, &best, best.score >= 0.0);
+	}
+
+	if (c->action != (guint32) best.action)
+	{
+		const gboolean runs = best.action == LRG_LIFE_ACTION_FLEE && c->action != LRG_LIFE_ACTION_HIDE;
+
+		c->action = best.action;
+		c->doing = 0.0;
+		_lrg_life_tell (self, NEWS_ACTION, c->id, 0, 0.0, best.action);
+		if (runs)
+			cry (self, c);
+	}
+	else
+		c->doing += dt;
+	c->need = best.need;
+	c->place = best.place;
+	c->target = best.target;
+	c->pace = best.pace;
+	memcpy (c->goal, best.goal, sizeof c->goal);
+	c->busy = is_there (self, c);
+	/* its like need not be stepped on */
+	if (c->action == LRG_LIFE_ACTION_JOIN)
+		c->busy = find_flat (c->goal, c->at) <= 2.0 * numbers[SPECIES_SPACING] + numbers[SPECIES_LENGTH];
+	if (c->action == LRG_LIFE_ACTION_WATCH || c->action == LRG_LIFE_ACTION_HIDE || c->action == LRG_LIFE_ACTION_STAND)
+		c->busy = TRUE;
+	if (c->busy && c->action != LRG_LIFE_ACTION_HUNT)
+		c->pace = 0.0;
+	/* a hurt one limps, and one out of breath cannot run */
+	if (c->winded)
+		c->pace = MIN (c->pace, numbers[SPECIES_TROT]);
+	c->pace *= MAX (c->health, 0.05);
+	if (c->action == LRG_LIFE_ACTION_HUNT)
+		bite (self, c);
+}
+
+/* ==========================================================================
+ * Going
+ * ========================================================================== */
+
+void
+_lrg_life_go (LrgLife  *self,
+              Creature *c,
+              gdouble   dt)
+{
+	const gdouble *numbers = LIFE_NUMBERS (self, c);
+	gdouble        speed;
+	guint          k;
+
+	c->bit = MIN (c->bit + dt, 1e6);
+	if (!c->guided)
+	{
+		const gdouble far = find_flat (c->goal, c->at);
+		/* as fast as it can still stop there, unless what it is after runs on */
+		const gdouble stops = c->action == LRG_LIFE_ACTION_HUNT ? c->pace : sqrt (2.0 * BRAKES * far);
+		const gdouble pace = c->pace > 0.0 ? MIN (MIN (c->pace, stops), far / dt) : 0.0;
+		const gdouble had = c->velocity[0] * c->velocity[0] + c->velocity[2] * c->velocity[2];
+		const gdouble grip = (pace * pace < had ? BRAKES : SPEEDS_UP) * dt;
+		gdouble       want[3] = { 0.0, 0.0, 0.0 };
+		gdouble       turn;
+		gdouble       off;
+
+		if (far > 1e-6)
+		{
+			want[0] = (c->goal[0] - c->at[0]) / far;
+			want[2] = (c->goal[2] - c->at[2]) / far;
+		}
+		off = 0.0;
+		for (k = 0; k < 3; k += 2)
+			off += (want[k] * pace - c->velocity[k]) * (want[k] * pace - c->velocity[k]);
+		off = sqrt (off);
+		turn = off > grip ? grip / off : 1.0;
+		for (k = 0; k < 3; k += 2)
+		{
+			c->velocity[k] += (want[k] * pace - c->velocity[k]) * turn;
+			c->at[k] += c->velocity[k] * dt;
+		}
+		c->velocity[1] = 0.0;
+		/* it looks where it goes, or at what it watches */
+		if (far > 0.1 && (c->pace > 0.0 || c->action == LRG_LIFE_ACTION_WATCH))
+		{
+			const gdouble dot = CLAMP (c->heading[0] * want[0] + c->heading[2] * want[2], -1.0, 1.0);
+			const gdouble cross = c->heading[0] * want[2] - c->heading[2] * want[0];
+			const gdouble angle = CLAMP (lrg_det_atan2 (cross, dot), -TURNS * dt, TURNS * dt);
+			const gdouble x = c->heading[0] * lrg_det_cos (angle) - c->heading[2] * lrg_det_sin (angle);
+			const gdouble z = c->heading[0] * lrg_det_sin (angle) + c->heading[2] * lrg_det_cos (angle);
+			const gdouble one = sqrt (x * x + z * z);
+
+			c->heading[0] = x / one;
+			c->heading[2] = z / one;
+		}
+	}
+	speed = find_flat (c->velocity, (const gdouble[3]) { 0.0, 0.0, 0.0 });
+	/* breath: what is over a trot costs it, and it comes back in twice the time */
+	if (speed > numbers[SPECIES_TROT] * 1.05)
+		c->breath -= dt / numbers[SPECIES_ENDURANCE] * MIN ((speed - numbers[SPECIES_TROT]) / MAX (numbers[SPECIES_RUN] - numbers[SPECIES_TROT], 0.1), 2.0);
+	else
+		c->breath += 0.5 * dt / numbers[SPECIES_ENDURANCE];
+	c->breath = CLAMP (c->breath, 0.0, 1.0);
+	if (c->breath <= 0.0)
+		c->winded = TRUE;
+	else if (c->breath > 0.4)
+		c->winded = FALSE;
+	/* a mark on the ground every other metre; blood smells more */
+	c->walked += speed * dt;
+	if (c->walked >= 2.0)
+	{
+		c->walked = 0.0;
+		if (numbers[SPECIES_SCENT] > 0.0)
+			lrg_scent_field_mark (self->scent, g_array_index (self->species, Kind, c->species).kind, c->id, c->at,
+			                      numbers[SPECIES_SCENT] * (1.0 + 10.0 * (1.0 - c->health)));
+	}
+}
