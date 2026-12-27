@@ -3160,7 +3160,8 @@ add_body_touch (GArray        *touches,
                 const gdouble *p,
                 gdouble        r,
                 gdouble        depth,
-                const gdouble *normal)
+                const gdouble *normal,
+                gdouble        part)
 {
 	SoftGuest *guest = partner->guest;
 	gdouble    on[3];
@@ -3178,9 +3179,64 @@ add_body_touch (GArray        *touches,
 	touch->slide = partner->slide;
 	touch->key = ((guint64) guest->number << 32) | index;
 	if (guest->cover != NULL && touch->a.kind == SOFT_SIDE_CELL)
-		touch->covered = guest->cover (guest->place, guest->turn, p, normal, find_area (touch->a.on.cell.body), &touch->cover, guest->cover_data, guest->cover_index);
+		touch->covered = guest->cover (guest->place, guest->turn, p, normal, part * find_area (touch->a.on.cell.body), &touch->cover, guest->cover_data, guest->cover_index);
 	remember (touch, before, -depth);
 	g_array_append_val (touches, *touch);
+}
+
+/* The places of the skin against one body.  What is round and hardly larger than a cube is met by places
+ * that lie closer: between two of the usual ones a ball of 1.6 cubes was 1 to 2 cm in a block, held by
+ * one touch at its middle. */
+static void
+touch_skin (Run           *run,
+            LrgSoftBody   *body,
+            GArray        *touches,
+            const GArray  *before,
+            const Partner *partner,
+            gdouble        reach)
+{
+	LrgPhysicsShape *const shape = partner->guest->shape;
+	const gboolean         round = lrg_physics_shape_get_kind (shape) == LRG_PHYSICS_SHAPE_KIND_SPHERE;
+	const SoftSkin        *fine = round ? _lrg_soft_body_get_fine_skin (body, lrg_physics_shape_get_radius (shape)) : NULL;
+	const guint            n = fine != NULL ? fine->n : body->n_skin;
+	const guint           *cells = fine != NULL ? fine->cell : body->skin_cell;
+	const gfloat          *shares = fine != NULL ? fine->shares : body->skin_shares, *ways = fine != NULL ? fine->way : body->skin_way;
+	const guint8          *gone = fine != NULL ? fine->gone : body->skin_gone;
+	guint                  i, k;
+
+	(void) run;
+	for (i = 0; i < n; i++)
+	{
+		SoftTouch     touch = { 0 };
+		gdouble       p[3], normal[3], looks[3], depth;
+		const gfloat *m = body->matrix + 9 * cells[i], *w = ways + 3 * i;
+
+		if (fine != NULL && i == fine->first[cells[i]])
+		{
+			/* a cube that is not near */
+			const gfloat *box = body->boxes + 6 * cells[i];
+			const gdouble far = partner->guest->round + partner->guest->round_half + reach;
+
+			for (k = 0; k < 3 && partner->guest->place[k] > box[k] - far && partner->guest->place[k] < box[3 + k] + far; k++)
+				;
+			if (k < 3)
+			{
+				i = fine->first[cells[i] + 1u] - 1u;
+				continue;
+			}
+		}
+		if (gone != NULL && gone[i])
+			continue;
+		touch.a.kind = SOFT_SIDE_CELL;
+		touch.a.on.cell.body = body;
+		touch.a.on.cell.cell = cells[i];
+		touch.a.on.cell.shares = shares + 8 * i;
+		find_place (&touch.a, p);
+		for (k = 0; k < 3; k++)
+			looks[k] = m[3 * k] * w[0] + m[3 * k + 1] * w[1] + m[3 * k + 2] * w[2];
+		if (probe_shape (shape, partner->guest->place, partner->guest->turn, p, 0.0, reach, looks, body->size, &depth, normal))
+			add_body_touch (touches, before, &touch, partner, i, p, 0.0, depth, normal, fine != NULL ? fine->part : 1.0);
+	}
 }
 
 static void
@@ -3236,7 +3292,7 @@ detect (gpointer data,
 				touch.a.on.strand.strand = unit->strand;
 				touch.a.on.strand.node = node;
 				touch.a.on.strand.share = (i & 1u) != 0 ? 0.5 : 0.0;
-				add_body_touch (touches, unit->before, &touch, partner, i, p, r, depth, normal);
+				add_body_touch (touches, unit->before, &touch, partner, i, p, r, depth, normal, 1.0);
 			}
 		}
 		else
@@ -3279,27 +3335,11 @@ detect (gpointer data,
 				far = MAX (soft_length (normal), 1e-9);
 				for (k = 0; k < 3; k++)
 					normal[k] /= far;
-				add_body_touch (touches, unit->before, &touch, partner, 0x20000000u + i, p, touch.thick, touch.thick + radius - far, normal);
+				add_body_touch (touches, unit->before, &touch, partner, 0x20000000u + i, p, touch.thick, touch.thick + radius - far, normal, 1.0);
 			}
 			/* what goes in has its front, and no skin holds it */
-			for (i = 0; way == NULL && i < body->n_skin; i++)
-			{
-				SoftTouch touch = { 0 };
-				gdouble   p[3], normal[3], looks[3], depth;
-				const gfloat *m = body->matrix + 9 * body->skin_cell[i], *w = body->skin_way + 3 * i;
-
-				if (body->skin_gone != NULL && body->skin_gone[i])
-					continue;
-				touch.a.kind = SOFT_SIDE_CELL;
-				touch.a.on.cell.body = body;
-				touch.a.on.cell.cell = body->skin_cell[i];
-				touch.a.on.cell.shares = body->skin_shares + 8 * i;
-				find_place (&touch.a, p);
-				for (k = 0; k < 3; k++)
-					looks[k] = m[3 * k] * w[0] + m[3 * k + 1] * w[1] + m[3 * k + 2] * w[2];
-				if (probe_shape (partner->guest->shape, partner->guest->place, partner->guest->turn, p, 0.0, reach, looks, body->size, &depth, normal))
-					add_body_touch (touches, unit->before, &touch, partner, i, p, 0.0, depth, normal);
-			}
+			if (way == NULL)
+				touch_skin (run, body, touches, unit->before, partner, reach);
 			/* and what sticks out of the body, for it may fit between those */
 			for (i = 0; i < 27u && way == NULL && lrg_physics_shape_is_convex (partner->guest->shape); i++)
 			{

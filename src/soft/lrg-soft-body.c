@@ -345,11 +345,15 @@ static void
 spread_skin (LrgSoftBody   *self,
              const Mesh    *mesh,
              const gdouble *low,
-             const gdouble *high)
+             const gdouble *high,
+             gdouble        apart_by,
+             guint         *out_n,
+             guint        **out_cell,
+             gfloat       **out_shares)
 {
 	/* so that they lie the same from both sides, or something round would jump aside */
-	const gint          n[3] = { (gint) ceil ((high[0] - low[0]) / (0.6 * self->size) - 1e-3) + 1, (gint) ceil ((high[1] - low[1]) / (0.6 * self->size) - 1e-3) + 1,
-		                         (gint) ceil ((high[2] - low[2]) / (0.6 * self->size) - 1e-3) + 1 };
+	const gint          n[3] = { (gint) ceil ((high[0] - low[0]) / (apart_by) - 1e-3) + 1, (gint) ceil ((high[1] - low[1]) / (apart_by) - 1e-3) + 1,
+		                         (gint) ceil ((high[2] - low[2]) / (apart_by) - 1e-3) + 1 };
 	const gdouble       apart[3] = { (high[0] - low[0]) / (n[0] - 1), (high[1] - low[1]) / (n[1] - 1), (high[2] - low[2]) / (n[2] - 1) };
 	g_autofree Sample  *samples = g_new (Sample, (gsize) n[0] * n[1] * n[2]);
 	guint               i, k;
@@ -367,7 +371,7 @@ spread_skin (LrgSoftBody   *self,
 			t[k] = mesh->points + 3 * mesh->triangles[3 * i + k];
 		for (k = 0; k < 3; k++)
 			longest = MAX (longest, sqrt (pow (t[k][0] - t[(k + 1u) % 3u][0], 2.0) + pow (t[k][1] - t[(k + 1u) % 3u][1], 2.0) + pow (t[k][2] - t[(k + 1u) % 3u][2], 2.0)));
-		parts = CLAMP ((gint) ceil (longest / (0.24 * self->size)), 1, 400);
+		parts = CLAMP ((gint) ceil (longest / (0.4 * apart_by)), 1, 400);
 		for (a = 0; a <= parts; a++)
 			for (b = 0; b <= parts - a; b++)
 			{
@@ -385,7 +389,7 @@ spread_skin (LrgSoftBody   *self,
 				}
 				sample = &samples[at[0] + n[0] * (at[1] + n[1] * at[2])];
 				/* of places as far out, as on a ball, that in the middle of the square */
-				score = soft_length (off) + 0.3 * (0.6 * self->size - soft_length (beside));
+				score = soft_length (off) + 0.3 * (apart_by - soft_length (beside));
 				if (score > sample->out + 1e-6 * self->size)
 				{
 					memcpy (sample->place, p, sizeof p);
@@ -393,19 +397,92 @@ spread_skin (LrgSoftBody   *self,
 				}
 			}
 	}
-	self->n_skin = 0;
+	*out_n = 0;
 	for (i = 0; i < (guint) (n[0] * n[1] * n[2]); i++)
-		self->n_skin += samples[i].out >= 0.0;
-	self->skin_cell = g_new (guint, self->n_skin);
-	self->skin_shares = g_new (gfloat, 8 * self->n_skin);
-	self->n_skin = 0;
+		*out_n += samples[i].out >= 0.0;
+	*out_cell = g_new (guint, *out_n);
+	*out_shares = g_new (gfloat, 8 * *out_n);
+	*out_n = 0;
 	for (i = 0; i < (guint) (n[0] * n[1] * n[2]); i++)
 		if (samples[i].out >= 0.0)
 		{
-			self->skin_cell[self->n_skin] = find_cell (self, low, samples[i].place, self->skin_shares + 8 * self->n_skin);
-			self->n_skin++;
+			(*out_cell)[*out_n] = find_cell (self, low, samples[i].place, *out_shares + 8 * *out_n);
+			(*out_n)++;
 		}
 }
+
+/* which way the skin looks at its places */
+static gfloat *
+find_ways_out (LrgSoftBody  *self,
+               guint         n,
+               const guint  *cell,
+               const gfloat *shares)
+{
+	gfloat *way = g_new (gfloat, 3 * n);
+	guint   i, c, k;
+
+	for (i = 0; i < n; i++)
+	{
+		gdouble p[3] = { 0.0, 0.0, 0.0 };
+
+		for (c = 0; c < 8; c++)
+			for (k = 0; k < 3; k++)
+				p[k] += shares[8 * i + c] * self->rest[3 * self->cells[8 * cell[i] + c] + k];
+		_lrg_soft_body_find_way_out (self, p, way + 3 * i);
+	}
+	return way;
+}
+
+const SoftSkin *
+_lrg_soft_body_get_fine_skin (LrgSoftBody *self,
+                              gdouble      radius)
+{
+	/* between four of them something round is in by a tenth of its radius at the most */
+	const guint        level = radius >= 2.5 * self->size ? 0u : radius >= 0.75 * self->size ? 1u : 2u;
+	g_autofree gfloat *points = NULL;
+	g_autofree guint  *cell = NULL;
+	g_autofree gfloat *shares = NULL;
+	SoftSkin          *skin;
+	Mesh               mesh;
+	guint              i, c, k;
+
+	if (level == 0)
+		return NULL;
+	if (self->fine[level - 1u] != NULL)
+		return self->fine[level - 1u];
+	points = g_new0 (gfloat, 3 * self->n_vertices);
+	for (i = 0; i < self->n_vertices; i++)
+		for (c = 0; c < 8; c++)
+			for (k = 0; k < 3; k++)
+				points[3 * i + k] += self->shares[8 * i + c] * (gfloat) self->rest[3 * self->cells[8 * self->in_cell[i] + c] + k];
+	mesh.points = points;
+	mesh.n_points = self->n_vertices;
+	mesh.triangles = self->triangles;
+	mesh.n_triangles = self->n_triangles;
+	skin = self->fine[level - 1u] = g_new0 (SoftSkin, 1);
+	skin->part = level == 1u ? 0.25 : 0.0625;
+	spread_skin (self, &mesh, self->mesh_low, self->mesh_high, (level == 1u ? 0.3 : 0.15) * self->size, &skin->n, &cell, &shares);
+	/* those of a cube beside each other */
+	skin->first = g_new0 (guint, self->n_cells + 2u);
+	skin->cell = g_new (guint, MAX (skin->n, 1u));
+	skin->shares = g_new (gfloat, 8 * MAX (skin->n, 1u));
+	for (i = 0; i < skin->n; i++)
+		skin->first[cell[i] + 2u]++;
+	for (c = 0; c < self->n_cells; c++)
+		skin->first[c + 2u] += skin->first[c + 1u];
+	for (i = 0; i < skin->n; i++)
+	{
+		const guint at = skin->first[cell[i] + 1u]++;
+
+		skin->cell[at] = cell[i];
+		memcpy (skin->shares + 8 * at, shares + 8 * i, 8 * sizeof (gfloat));
+	}
+	skin->way = find_ways_out (self, skin->n, skin->cell, skin->shares);
+	if (self->ways != NULL)
+		_lrg_soft_body_mark_fine (self);
+	return skin;
+}
+
 
 static void
 set_error (GError      **error,
@@ -637,18 +714,11 @@ lrg_soft_body_new (const LrgStuff *stuff,
 
 		self->in_cell[i] = find_cell (self, self->low_rest, p, self->shares + 8 * i);
 	}
-	spread_skin (self, &mesh, low, high);
+	memcpy (self->mesh_low, low, sizeof self->mesh_low);
+	memcpy (self->mesh_high, high, sizeof self->mesh_high);
+	spread_skin (self, &mesh, low, high, 0.6 * self->size, &self->n_skin, &self->skin_cell, &self->skin_shares);
 	make_inside (self, &mesh, self->low_rest);
-	self->skin_way = g_new (gfloat, 3 * self->n_skin);
-	for (i = 0; i < self->n_skin; i++)
-	{
-		gdouble p[3] = { 0.0, 0.0, 0.0 };
-
-		for (c = 0; c < 8; c++)
-			for (k = 0; k < 3; k++)
-				p[k] += self->skin_shares[8 * i + c] * self->rest[3 * self->cells[8 * self->skin_cell[i] + c] + k];
-		_lrg_soft_body_find_way_out (self, p, self->skin_way + 3 * i);
-	}
+	self->skin_way = find_ways_out (self, self->n_skin, self->skin_cell, self->skin_shares);
 	self->volume = _lrg_soft_body_measure_volume (self);
 	self->gas = 1.0;
 	_lrg_soft_thing_look (LRG_SOFT_THING (self))->stuff = lrg_stuff_copy (stuff);
@@ -1689,6 +1759,7 @@ static void
 lrg_soft_body_finalize (GObject *object)
 {
 	LrgSoftBody *self = LRG_SOFT_BODY (object);
+	guint        i;
 
 	g_free (self->cells);
 	g_free (self->rest);
@@ -1723,6 +1794,16 @@ lrg_soft_body_finalize (GObject *object)
 	g_free (self->skin_shares);
 	g_free (self->skin_way);
 	g_free (self->skin_gone);
+	for (i = 0; i < SOFT_FINE_SKINS; i++)
+		if (self->fine[i] != NULL)
+		{
+			g_free (self->fine[i]->first);
+			g_free (self->fine[i]->cell);
+			g_free (self->fine[i]->shares);
+			g_free (self->fine[i]->way);
+			g_free (self->fine[i]->gone);
+			g_free (self->fine[i]);
+		}
 	g_free (self->sums);
 	g_free (self->first_beside);
 	g_clear_pointer (&self->besides, g_array_unref);

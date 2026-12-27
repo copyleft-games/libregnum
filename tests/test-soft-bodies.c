@@ -9,6 +9,7 @@
  */
 
 #include "lrg-soft-test.h"
+#include "../src/soft/lrg-soft-private.h"
 
 static void
 get_box (LrgSoftBody *body,
@@ -494,6 +495,82 @@ test_frames (void)
 	g_assert_cmpfloat (b[1], <, -0.5f);
 }
 
+/* How deep a ball is in the top of a block as that is bent now: asked at 11 by 11 places of each cube's
+ * face, not at the corners alone. */
+static gdouble
+find_sunk (const LrgSoftBody *block,
+           gdouble            radius,
+           const gfloat      *at)
+{
+	gdouble deepest = 0.0;
+	guint   c, i, k;
+
+	for (c = 0; c < block->n_cells; c++)
+	{
+		const guint *corners = block->cells + 8 * c;
+
+		if (block->rest[3 * corners[2] + 1] < 0.1 - 1e-6)
+			continue;
+		for (i = 0; i < 121; i++)
+		{
+			const gdouble u = (i % 11u) / 10.0, t = (i / 11u) / 10.0;
+			gdouble       off[3];
+
+			for (k = 0; k < 3; k++)
+				off[k] = (1.0 - u) * (1.0 - t) * block->x[3 * corners[2] + k] + u * (1.0 - t) * block->x[3 * corners[3] + k] +
+				         (1.0 - u) * t * block->x[3 * corners[6] + k] + u * t * block->x[3 * corners[7] + k] - at[k];
+			deepest = MAX (deepest, radius - soft_length (off));
+		}
+	}
+	return deepest;
+}
+
+/* A ball, from half a cube to three cubes across, stays out of the block that it falls on, wherever it
+ * comes down.  Held by places of the skin further apart than itself it was up to 36 mm in it. */
+static void
+test_sizes (void)
+{
+	static const gdouble sizes[] = { 0.025, 0.05, 0.08, 0.1, 0.12, 0.15 };
+	static const gdouble places[][2] = { { 0.0, 0.0 }, { 0.03, 0.0 }, { 0.026, 0.0 }, { 0.05, 0.05 }, { 0.07, 0.02 }, { 0.045, 0.061 } };
+	const gfloat         half[3] = { 0.2f, 0.1f, 0.2f };
+	guint                i, j, f, bad = 0;
+
+	for (i = 0; i < G_N_ELEMENTS (sizes); i++)
+	{
+		gdouble worst = 0.0;
+		guint   deep = 0;
+
+		for (j = 0; j < G_N_ELEMENTS (places); j++)
+		{
+			g_autoptr(LrgStuff)         stuff = soft_stuff (1000.0, 3e4, 0.45, 0.2);
+			g_autoptr(LrgSoftWorld)     world = soft_world (9.81, 4);
+			g_autoptr(LrgDynamicsWorld) physics = soft_bodies (world, 9.81);
+			g_autoptr(LrgSoftBody)      block = lrg_soft_body_new_box (stuff, half, 0.1);
+			g_autoptr(LrgPhysicsShape)  shape = lrg_physics_shape_new_sphere ((gfloat) sizes[i]);
+			gfloat                      at[3] = { (gfloat) places[j][0], (gfloat) (0.6 + sizes[i]), (gfloat) places[j][1] }, m[16];
+			gdouble                     sunk = 0.0;
+			guint                       id;
+
+			(void) soft_box (physics, 0.0, 2.0, 0.5, 2.0, 0.0, -0.5, 0.0);
+			soft_matrix (0.0, 0.1, 0.0, m);
+			lrg_soft_body_place (block, m);
+			lrg_soft_world_add (world, LRG_SOFT_THING (block));
+			g_assert_true (lrg_dynamics_world_add_body (physics, shape, LRG_DYNAMICS_BODY_DYNAMIC, (gfloat) (930.0 * 4.0 / 3.0 * G_PI * pow (sizes[i], 3.0)), at, NULL, &id, NULL));
+			for (f = 0; f < 90; f++)
+			{
+				soft_run (world, physics, FRAME);
+				soft_place (physics, id, at);
+				sunk = MAX (sunk, find_sunk (block, sizes[i], at));
+			}
+			worst = MAX (worst, sunk);
+			deep += sunk > 0.01;
+		}
+		g_test_message ("a ball %.1f cubes across: at most %.1f mm in, more than 10 in %u of %u places", 20.0 * sizes[i], 1e3 * worst, deep, (guint) G_N_ELEMENTS (places));
+		bad += deep;
+	}
+	g_assert_cmpuint (bad, ==, 0);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -511,5 +588,6 @@ main (int    argc,
 	g_test_add_func ("/soft-bodies/gas", test_gas);
 	g_test_add_func ("/soft-bodies/make", test_make);
 	g_test_add_func ("/soft-bodies/frames", test_frames);
+	g_test_add_func ("/soft-bodies/sizes", test_sizes);
 	return g_test_run ();
 }

@@ -239,29 +239,50 @@ place_front (LrgSoftBody *self,
 
 /* Skin that is where the hole is is skin no more. */
 static void
-mark_skin (LrgSoftBody *self)
+mark_places (LrgSoftBody  *self,
+             guint         n,
+             const guint  *cell,
+             const gfloat *shares,
+             guint8      **gone)
 {
 	guint i, w, c, k;
 
-	if (self->skin_gone == NULL)
-		self->skin_gone = g_new0 (guint8, self->n_skin);
-	for (i = 0; i < self->n_skin; i++)
+	if (*gone == NULL)
+		*gone = g_new0 (guint8, MAX (n, 1u));
+	for (i = 0; i < n; i++)
 	{
 		gdouble p[3] = { 0.0, 0.0, 0.0 }, along;
 
 		for (c = 0; c < 8; c++)
 			for (k = 0; k < 3; k++)
-				p[k] += self->skin_shares[8 * i + c] * self->rest[3 * self->cells[8 * self->skin_cell[i] + c] + k];
-		self->skin_gone[i] = 0;
+				p[k] += shares[8 * i + c] * self->rest[3 * self->cells[8 * cell[i] + c] + k];
+		(*gone)[i] = 0;
 		for (w = 0; w < self->ways->len; w++)
 		{
 			const SoftWay *way = g_ptr_array_index (self->ways, w);
 
 			/* while it is in there all of its width counts */
 			if (find_off (way, p, &along) < (way->done ? find_width (way, along) : 1.02 * way->radius))
-				self->skin_gone[i] = 1;
+				(*gone)[i] = 1;
 		}
 	}
+}
+
+void
+_lrg_soft_body_mark_fine (LrgSoftBody *self)
+{
+	guint i;
+
+	for (i = 0; i < SOFT_FINE_SKINS; i++)
+		if (self->fine[i] != NULL)
+			mark_places (self, self->fine[i]->n, self->fine[i]->cell, self->fine[i]->shares, &self->fine[i]->gone);
+}
+
+static void
+mark_skin (LrgSoftBody *self)
+{
+	mark_places (self, self->n_skin, self->skin_cell, self->skin_shares, &self->skin_gone);
+	_lrg_soft_body_mark_fine (self);
 }
 
 /* What was torn holds together less; nothing is gone, so it weighs what it did. */

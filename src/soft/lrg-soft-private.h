@@ -794,6 +794,19 @@ typedef struct
 	gfloat m[6 * 24];
 } SoftBeside;
 
+/* places of the skin that lie closer, for what is small and round: lrg-soft-body.c */
+#define SOFT_FINE_SKINS (2u)
+typedef struct
+{
+	guint   n;
+	guint  *first;           /* of each cube: they lie in that order; one more than there are cubes */
+	guint  *cell;
+	gfloat *shares;
+	gfloat *way;             /* which way it looks at rest */
+	guint8 *gone;            /* there is a hole; NULL: nowhere */
+	gdouble part;            /* of the cloth, foam or skin that one of the usual places stands for */
+} SoftSkin;
+
 struct _LrgSoftBody
 {
 	LrgSoftThing parent_instance;
@@ -855,6 +868,8 @@ struct _LrgSoftBody
 	guint    *skin_cell;
 	gfloat   *skin_shares;
 	gfloat   *skin_way;      /* which way it looks at rest */
+	SoftSkin *fine[SOFT_FINE_SKINS];     /* half and a quarter as far apart; NULL: nobody asked */
+	gdouble   mesh_low[3], mesh_high[3];
 
 	/* how far inside, in the shape at rest */
 	gint      room[3];
@@ -969,6 +984,12 @@ G_GNUC_INTERNAL void     _lrg_soft_body_end_step     (LrgSoftBody    *self,
 G_GNUC_INTERNAL void     _lrg_soft_stuffed_end       (LrgSoftBody    *self,
                                                       gdouble         dt);
 G_GNUC_INTERNAL void     _lrg_soft_stuffed_free      (SoftStuffed    *stuffed);
+/* Places close enough for something with radius @radius; NULL: the usual ones are.  Makes them at first,
+ * so not from two threads for one body. */
+G_GNUC_INTERNAL const SoftSkin * _lrg_soft_body_get_fine_skin (LrgSoftBody *self,
+                                                               gdouble      radius);
+/* lrg-soft-tear.c: which of them are where a hole is */
+G_GNUC_INTERNAL void      _lrg_soft_body_mark_fine   (LrgSoftBody    *self);
 /* lrg-soft-sum.c: puts all that acts on each cube together, after the body was assembled; then each
  * touch, with the first unknown of the body that touches or G_MAXUINT and the way from its middle; and
  * out += that times all */
