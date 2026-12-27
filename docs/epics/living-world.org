@@ -56,9 +56,9 @@ Each is released for itself, as a minor version, in this order.
 :END:
 | Track | State | Missing |
 |-------+-------+---------|
-| 0 Preparation | in work | arm64 is compiled, not run |
-| 1 Ears | in work | the pinna by listening: only a person can tell |
-| 2 Power | planned | |
+| 0 Preparation | released with 0.41.0 | arm64 is compiled, not run |
+| 1 Ears | released as 0.41.0 | the pinna by listening: only a person can tell |
+| 2 Power | in work (=feat/electric=) | |
 | 3 Life | planned | |
 | 4 Net | planned | |
 
