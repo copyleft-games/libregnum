@@ -40,6 +40,9 @@ void _lrg_creature_component_report (LrgCreatureComponent *self,
 G_GNUC_INTERNAL
 void _lrg_creature_component_follow (LrgCreatureComponent *self,
                                      LrgDynamicsWorld     *physics);
+/* Puts it, and its agent, where its life says it is. */
+G_GNUC_INTERNAL
+void _lrg_creature_component_set_down (LrgCreatureComponent *self);
 /* What it keeps of its own between two steps, and what the tree beside it does; with
  * @frames also of a tree that thinks once a frame. */
 G_GNUC_INTERNAL

@@ -1,0 +1,93 @@
+* Herds and packs
+:PROPERTIES:
+:CUSTOM_ID: life-herds
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Life]]* > Herds
+#+end_quote
+
+Put twelve deer into a meadow and they are a herd: they go to water together, keep a few metres between them, and run the same way when a wolf comes. Nothing has to be set up for it. Three numbers of a [[file:creature.org::#creature-species][.creature.yaml]] file say how a kind keeps together. Since 0.43.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: herds-quick
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgLife)    life = lrg_life_new (NULL);
+	g_autoptr(LrgSpecies) deer = lrg_species_new ("deer");
+	g_autoptr(GArray)     herd = NULL;
+	guint                 first = 0;
+	guint                 i;
+
+	g_assert_true (lrg_species_set_number (deer, "group", 20.0, NULL));
+	g_assert_true (lrg_life_add_species (life, deer, NULL));
+	for (i = 0; i < 12; i++)
+	{
+		const gdouble at[3] = { 5.0 * (gdouble) (i % 4), 0.0, 5.0 * (gdouble) (i / 4) };
+		const guint   id = lrg_life_add (life, "deer", NULL, at, NULL);
+
+		first = i == 0 ? id : first;
+	}
+	for (i = 0; i < 30 * 60; i++)
+		lrg_life_step (life, 1.0 / 60.0);
+
+	herd = lrg_life_list_herd (life, first);
+	g_assert_cmpuint (herd->len, ==, 12);
+	return 0;
+}
+#+end_src
+
+** The numbers
+:PROPERTIES:
+:CUSTOM_ID: herds-numbers
+:END:
+| Key | Default | Unit | What it does |
+|-----+---------+------+--------------|
+| =company= | 0.6 | | how much it wants to be with its like; 0: it goes alone |
+| =spacing= | 3 | m | how far it keeps from the next one while it goes; all distances of the herd are multiples of it |
+| =group= | 8 | | how many go together at most |
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: herds-how
+:END:
+- *Everybody follows somebody*. =herd= in =LrgLifeReading= is the number of whom a creature follows; one that leads or is alone has its own number there. There is no other list of herds.
+- *Meeting*: when a leader comes within 20 spacings of another herd that is larger, or as large with a leader of a lower number, it and its herd join that one, as long as there is room for all.
+- *Parting*: who is more than 60 spacings from its leader has lost it. When the leader dies, each leads itself until the next look round, and the herd forms anew.
+- *Where the leader goes the others go*: to water, to grass, out of the rain, to where it was sent. Each has its own place in the herd. To move a herd, send its leader with =lrg_life_send()=.
+- *Looking for food* they stay together. Only one whose need is above 0.85 goes its own way.
+- *Room*: who stands before one is passed on the side with more room. At rest only the length of the body is kept free.
+- *Flight*: each runs away from what it fears itself, and turns towards where its mates run.
+- *A pack* goes after the prey of its leader, and comes at it from two sides.
+
+** In levels
+:PROPERTIES:
+:CUSTOM_ID: herds-level
+:END:
+Give each a =nav-agent3d= beside the =creature3d= and the herd goes round walls. The agents then keep them from running into each other; without agents the creatures do that by themselves.
+
+#+begin_src yaml
+- name: Doe
+  transform: {location: [0, 0, 0]}
+  components:
+    - {type: creature3d, props: {species: cow}}
+    - {type: nav-agent3d, props: {max-speed: 4}}
+#+end_src
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: herds-limits
+:END:
+- The 20 and 60 spacings, the width of a herd (=spacing= x (1 + the root of its size)) and the 0.85 are chosen by eye.
+- Who leads is chance and number, not age or strength.
+- All of a kind count as the same: there are no families and no strangers.
+- Creatures of different kinds do not keep out of each other's way without agents.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: herds-see
+:END:
+- [[file:needs.org][Needs and choice]], [[file:creature.org][Creatures in levels]], [[file:../pathfinding/nav-agent.org][Nav agents]]

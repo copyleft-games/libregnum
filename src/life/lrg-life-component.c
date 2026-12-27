@@ -53,6 +53,7 @@ struct _LrgLifeComponent
 
 	gchar           *read;        /* the list of species that is in */
 	gchar           *save_id;
+	gboolean         from_save;   /* a saved game is being loaded, into a level that may differ */
 	gchar           *saved;       /* waits for the creatures to be there */
 };
 
@@ -393,7 +394,12 @@ load_text (LrgLifeComponent  *self,
 	g_autofree guchar        *data = g_base64_decode (text, &size);
 	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_data (data, size);
 
-	return lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self), buffer, error);
+	gboolean                  ok;
+
+	self->from_save = TRUE;
+	ok = lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self), buffer, error);
+	self->from_save = FALSE;
+	return ok;
 }
 
 /* ==========================================================================
@@ -637,9 +643,17 @@ save_level (LrgLifeComponent *self,
 		lrg_state_buffer_write_uint32 (buffer, lrg_creature_component_get_id (g_ptr_array_index (all, i)));
 		_lrg_creature_component_save (g_ptr_array_index (all, i), buffer, !self->deterministic);
 	}
-	lrg_state_buffer_write_boolean (buffer, crowd != NULL && lrg_nav_crowd_get_n_agents (crowd) > 0);
+	lrg_state_buffer_write_uint32 (buffer, crowd != NULL ? lrg_nav_crowd_get_n_agents (crowd) : 0);
 	if (crowd != NULL && lrg_nav_crowd_get_n_agents (crowd) > 0)
-		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (crowd), buffer);
+	{
+		g_autoptr(LrgStateBuffer) own = lrg_state_buffer_new ();
+		const guint8             *data;
+		gsize                     size;
+
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (crowd), own);
+		data = lrg_state_buffer_get_data (own, &size);
+		lrg_state_buffer_write_data (buffer, data, size);
+	}
 }
 
 static gboolean
@@ -650,21 +664,46 @@ load_level (LrgLifeComponent  *self,
 	LrgNavCrowd       *crowd = self->home != NULL ? lrg_world3d_get_nav_crowd (self->home) : NULL;
 	const guint32      n = lrg_state_buffer_read_uint32 (buffer);
 	g_autoptr(GError)  why = NULL;
+	guint32            agents;
 	guint              i;
 
 	for (i = 0; i < n && lrg_state_buffer_check (buffer, NULL); i++)
 	{
-		const guint id = lrg_state_buffer_read_uint32 (buffer);
+		const guint           id = lrg_state_buffer_read_uint32 (buffer);
+		LrgCreatureComponent *creature = find_component (self, id);
 
-		if (!_lrg_creature_component_load (find_component (self, id), buffer, error))
+		if (_lrg_creature_component_load (creature, buffer, &why))
+			continue;
+		/* a game that was saved before its trees were changed: it begins them anew */
+		if (creature == NULL || !self->from_save || !lrg_state_buffer_check (buffer, NULL))
+		{
+			g_propagate_error (error, g_steal_pointer (&why));
 			return FALSE;
+		}
+		lrg_debug (LRG_LOG_DOMAIN_CORE, "life3d: %s", why->message);
+		g_clear_error (&why);
 	}
-	if (lrg_state_buffer_read_boolean (buffer))
+	agents = lrg_state_buffer_read_uint32 (buffer);
+	if (agents > 0)
 	{
-		if (crowd == NULL)
-			g_set_error_literal (&why, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "there is no level");
+		g_autoptr(GBytes) state = lrg_state_buffer_read_data (buffer);
+
+		if (state != NULL && crowd != NULL && lrg_nav_crowd_get_n_agents (crowd) == agents)
+		{
+			g_autoptr(LrgStateBuffer) own = lrg_state_buffer_new_from_bytes (state);
+
+			(void) lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (crowd), own, &why);
+		}
+		else if (state != NULL && self->from_save)
+		{
+			/* of those there were some are gone: the others ask for their way again */
+			g_autoptr(GPtrArray) all = list_creatures (self);
+
+			for (i = 0; i < all->len; i++)
+				_lrg_creature_component_set_down (g_ptr_array_index (all, i));
+		}
 		else
-			(void) lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (crowd), buffer, &why);
+			g_set_error_literal (&why, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE, "it is of another number of agents");
 	}
 	if (why == NULL)
 		(void) lrg_state_buffer_check (buffer, &why);

@@ -18,7 +18,7 @@ Each need is a number from 0 to 1. What can be done about the most urgent one is
 | =SLEEP= | the hours of sleep that it lacks, more so near =bedtime= |
 | =WARMTH= | cold that its coat does not keep off, and a body half a degree or more from normal |
 | =SAFETY= | what it fears, by how sure it is and how near that is; and a wound |
-| =COMPANY= | the way to the nearest of its like, from three times =spacing= on |
+| =COMPANY= | the way to its [[file:herds.org][herd]], or alone to the nearest of its like, from three times =spacing= on |
 | =DUTY= | =lrg_life_send()= |
 
 ** What it does

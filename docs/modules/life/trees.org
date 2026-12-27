@@ -84,7 +84,8 @@ think (LrgBTNode     *tree,
 :PROPERTIES:
 :CUSTOM_ID: trees-limits
 :END:
-- For matches set =use-fixed-update= on the =ai= component. The state of a running tree is not part of a saved life.
+- For matches set =use-fixed-update= on the =ai= component. =life3d= then saves the running tree with its creature.
+- What an action in C or a script keeps for itself is not saved; keep it on the blackboard.
 - =life_go= takes positions as single precision, as the blackboard has them.
 
 ** See also

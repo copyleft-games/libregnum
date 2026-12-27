@@ -11,6 +11,7 @@ Something has to live in a level. Here a deer drinks because it is thirsty, stop
 - [[file:creature.org][Creatures in levels]]: =life3d=, =creature3d=, the numbers of a =.creature.yaml= file
 - [[file:needs.org][Needs and choice]]: hunger, thirst, sleep, warmth, fear, company; what is done about them
 - [[file:senses.org][Senses and scent]]: what is seen, heard and smelled, and how a trail is followed
+- [[file:herds.org][Herds and packs]]: who goes with whom, and how to move all of them
 - [[file:outdoors.org][Time, weather and warmth]]: one clock and one weather for a level, and what cold does to a body
 
 *Headers* - =life/*.h= (through =<libregnum.h>=)
@@ -73,6 +74,7 @@ In a level the same takes two components: see [[file:creature.org::#creature-lev
 | know what it noticed | =lrg_life_get_percepts()= |
 | move it oneself | =lrg_life_put()= |
 | send it somewhere | =lrg_life_send()=; it still flees |
+| know its herd | =lrg_life_list_herd()=, =herd= of the reading |
 | hurt or heal it | =lrg_life_hurt()=; it fears what did it from then on |
 | let a shot be heard, a flash be seen | =lrg_life_make_noise()=, =lrg_life_show()= |
 | have a fire or a player noticed for as long as it is there | =lrg_life_set_thing()=, =lrg_life_remove_thing()= |
@@ -85,7 +87,7 @@ In a level the same takes two components: see [[file:creature.org::#creature-lev
 :PROPERTIES:
 :CUSTOM_ID: life-saving
 :END:
-=LrgLife= is an =LrgSaveable= for saved games and an =LrgSimStateful= for rollback, with its clock and its scent in it. A state loads whole or not at all (=LRG_LIFE_ERROR_STATE=), and only where the same species were added in the same order. Playing on from a loaded state gives the same bytes as never having stopped. In a match set =deterministic= on =life3d=, or the same eyes for all peers.
+=LrgLife= is an =LrgSaveable= for saved games and an =LrgSimStateful= for rollback, with its clock and its scent in it. A state loads whole or not at all (=LRG_LIFE_ERROR_STATE=), and only where the same species were added in the same order. Playing on from a loaded state gives the same bytes as never having stopped. The state of =life3d= holds more: the =ai= trees of its creatures (in a match those with =use-fixed-update=) and all =nav-agent3d= of the level. A rollback needs a level with the same trees and as many agents (=LRG_LIFE_ERROR_STATE= otherwise). A saved game is content with less: a tree that was changed since begins anew, and where the number of agents differs each creature is put where it was and asks for its way again. In a match set =deterministic= on =life3d=, or the same eyes for all peers.
 
 ** Limits and guesses
 :PROPERTIES:

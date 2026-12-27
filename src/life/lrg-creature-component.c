@@ -299,6 +299,31 @@ _lrg_creature_component_follow (LrgCreatureComponent *self,
 }
 
 void
+_lrg_creature_component_set_down (LrgCreatureComponent *self)
+{
+	LrgEntity3D          *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	const Creature       *c = self->life != NULL ? _lrg_life_find_creature (self->life, self->id) : NULL;
+	LrgNavAgentComponent *agent;
+	gfloat                place[3];
+
+	if (entity == NULL || c == NULL)
+		return;
+	place[0] = (gfloat) c->at[0];
+	place[1] = (gfloat) c->at[1];
+	place[2] = (gfloat) c->at[2];
+	agent = find_agent (self);
+	if (agent != NULL)
+	{
+		lrg_nav_agent_component_stop (agent);
+		(void) lrg_nav_agent_warp (lrg_nav_agent_component_get_agent (agent), place);
+	}
+	place[1] += self->lift;
+	lrg_entity3d_set_world_position (entity, place);
+	self->has_been = FALSE;
+	self->has_asked = FALSE;
+}
+
+void
 _lrg_creature_component_save (LrgCreatureComponent *self,
                               LrgStateBuffer       *buffer,
                               gboolean              frames)

@@ -396,6 +396,169 @@ test_saved (Fixture       *f,
 	g_assert_cmpfloat_with_epsilon (lrg_world_clock_get_hours (lrg_life_component_get_clock (lrg_life_component_find (other))), 12.1, 0.01);
 }
 
+static gdouble
+find_x (LrgWorld3D *world,
+        guint       index)
+{
+	const LrgLifeReading one = look_at (world, index);
+
+	return one.position[0];
+}
+
+/* The ground of the level on one side of its middle, with the wall, to walk on. */
+static LrgNavPolyMesh *
+bake_ground (void)
+{
+	g_autoptr(LrgNavBake) bake = lrg_nav_bake_new ();
+	g_autoptr(GError)     error = NULL;
+	LrgNavPolyMesh       *mesh;
+	const gfloat          tris[] = {
+		-60, 0, -35,  9, 0, -35,  9, 0, 35,      -60, 0, -35,  9, 0, 35,  -60, 0, 35,
+		-20.2f, 3, -20,  -19.8f, 3, -20,  -19.8f, 3, 20,   -20.2f, 3, -20,  -19.8f, 3, 20,  -20.2f, 3, 20,
+		-20.2f, 0, -20,  -20.2f, 0, 20,  -20.2f, 3, 20,   -20.2f, 0, -20,  -20.2f, 3, 20,  -20.2f, 3, -20,
+		-19.8f, 0, -20,  -19.8f, 0, 20,  -19.8f, 3, 20,   -19.8f, 0, -20,  -19.8f, 3, 20,  -19.8f, 3, -20
+	};
+
+	lrg_nav_bake_add_triangles (bake, tris, G_N_ELEMENTS (tris), TRUE);
+	mesh = lrg_nav_bake_bake (bake, NULL, NULL, &error);
+	g_assert_no_error (error);
+	return mesh;
+}
+
+/* Eight deer with agents; the third has a tree that counts for itself. */
+static LrgWorld3D *
+make_herd (Fixture        *f,
+           LrgNavPolyMesh *mesh)
+{
+	static const gchar tree[] = "version: 1\nroot:\n  type: sequence\n  children:\n  - {type: wait, duration: 1.3}\n  - {type: set, key: waited, value: true}\n  - {type: wait, duration: 0.7}\n";
+	LrgWorld3D        *world = make_world (f);
+	guint              i;
+
+	for (i = 0; i < 6; i++)
+		(void) add_creature (world, "Deer", "deer", -8.0f + 3.0f * (gfloat) (i % 3), 4.0f + 3.0f * (gfloat) (i / 3));
+	for (i = 0; i < 8; i++)
+	{
+		LrgEntity3D                     *entity = lrg_component_get_entity (LRG_COMPONENT (find_creature (world, i)));
+		g_autoptr(LrgNavAgentComponent)  agent = lrg_nav_agent_component_new ();
+
+		g_object_set (agent, "base-offset", i == 0 ? 1.0f : 0.0f, NULL);
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (agent));
+		if (i == 2)
+		{
+			g_autoptr(LrgAiComponent) ai = lrg_ai_component_new ();
+			g_autoptr(LrgBtAsset)     asset = lrg_bt_asset_new_from_data (tree, -1, NULL);
+
+			g_object_set (ai, "tree", asset, "use-fixed-update", TRUE, NULL);
+			lrg_entity3d_add_component (entity, LRG_COMPONENT (ai));
+		}
+	}
+	lrg_world3d_set_navigation (world, mesh);
+	g_object_set (lrg_life_component_find (world), "deterministic", TRUE, NULL);
+	return world;
+}
+
+/* A herd goes round a wall after its leader, nobody through it; rolled back in the middle
+ * of it, its agents and trees too, all is the same again. */
+static void
+test_herd (Fixture       *f,
+           gconstpointer  data)
+{
+	g_autoptr(LrgNavPolyMesh) mesh = bake_ground ();
+	g_autoptr(LrgWorld3D)     world = make_herd (f, mesh);
+	g_autoptr(LrgWorld3D)     other = make_herd (f, mesh);
+	LrgLife                  *life = lrg_life_component_get_life (lrg_life_component_find (world));
+	const gdouble             there[3] = { -42.0, 0.0, 0.0 };
+	guint                     leader;
+	guint                     i;
+	guint                     k;
+
+	(void) data;
+	go_on (world, 10.0);
+	leader = look_at (world, 0).herd;
+	for (i = 0; i < 8; i++)
+		g_assert_cmpuint (look_at (world, i).herd, ==, leader);
+	g_assert_true (lrg_life_send (life, leader, there, 2.0));
+	for (k = 0; k < 60; k++)
+	{
+		g_autoptr(GBytes) before = save_state (world);
+		g_autoptr(GBytes) once = NULL;
+		g_autoptr(GBytes) twice = NULL;
+		g_autoptr(GBytes) else_ = NULL;
+
+		go_on (world, 1.0);
+		once = save_state (world);
+		if (k % 6 == 0)
+		{
+			load_state (world, before);
+			go_on (world, 1.0);
+			twice = save_state (world);
+			g_assert_true (g_bytes_equal (once, twice));
+			load_state (other, before);
+			go_on (other, 1.0);
+			else_ = save_state (other);
+			g_assert_true (g_bytes_equal (once, else_));
+		}
+		for (i = 0; i < 8; i++)
+		{
+			const LrgLifeReading one = look_at (world, i);
+
+			g_assert_false (fabs (one.position[0] + 20.0) < 0.2 && fabs (one.position[2]) < 20.0);
+		}
+	}
+	for (i = 0; i < 8; i++)
+		g_assert_cmpfloat (find_x (world, i), <, -20.0);
+}
+
+/* A game saved after one of them was gone, loaded into the level with all of its agents,
+ * and one saved with another tree: the rest is there, where it was. */
+static void
+test_herd_saved (Fixture       *f,
+                 gconstpointer  data)
+{
+	g_autoptr(LrgNavPolyMesh) mesh = bake_ground ();
+	g_autoptr(LrgWorld3D)     world = make_herd (f, mesh);
+	g_autoptr(LrgWorld3D)     other = make_herd (f, mesh);
+	g_autoptr(LrgBtAsset)     changed = lrg_bt_asset_new_from_data ("version: 1\nroot: {type: wait, duration: 9}\n", -1, NULL);
+	LrgLife                  *life = lrg_life_component_get_life (lrg_life_component_find (world));
+	g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) in = NULL;
+	g_autoptr(GBytes)         state = NULL;
+	g_autoptr(LrgStateBuffer) buffer = NULL;
+	g_autofree gchar         *text = NULL;
+	g_autoptr(GError)         error = NULL;
+	LrgEntity3D              *entity;
+	guint                     i;
+
+	(void) data;
+	go_on (world, 5.0);
+	entity = lrg_component_get_entity (LRG_COMPONENT (find_creature (world, 7)));
+	g_assert_true (lrg_world3d_remove_entity (world, entity));
+	go_on (world, 5.0);
+	g_assert_cmpuint (lrg_life_count (life, NULL), ==, 7);
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (lrg_life_component_find (world)), out, &error));
+	text = lrg_save_context_to_string (out, &error);
+	in = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	go_on (other, 0.1);
+	g_object_set (lrg_entity3d_get_component (lrg_component_get_entity (LRG_COMPONENT (find_creature (other, 2))), LRG_TYPE_AI_COMPONENT), "tree", changed, NULL);
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (lrg_life_component_find (other)), in, &error));
+	g_assert_no_error (error);
+	go_on (other, 0.05);
+	for (i = 0; i < 7; i++)
+	{
+		const LrgLifeReading one = look_at (world, i);
+		const LrgLifeReading is = look_at (other, i);
+
+		g_assert_cmpuint (is.herd, ==, one.herd);
+		g_assert_cmpfloat (hypot (one.position[0] - is.position[0], one.position[2] - is.position[2]), <, 0.5);
+	}
+	/* a state for going back is strict about it */
+	state = save_state (world);
+	buffer = lrg_state_buffer_new_from_bytes (state);
+	g_assert_false (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (lrg_life_component_find (other)), buffer, &error));
+	g_assert_error (error, LRG_LIFE_ERROR, LRG_LIFE_ERROR_STATE);
+}
+
 /* Two of them: the first counts, and the second takes over when that goes. */
 static void
 test_two (Fixture       *f,
@@ -457,6 +620,8 @@ main (int   argc,
 	ADD ("gone", test_gone);
 	ADD ("rollback", test_rollback);
 	ADD ("saved", test_saved);
+	ADD ("herd", test_herd);
+	ADD ("herd-saved", test_herd_saved);
 	ADD ("two", test_two);
 	ADD ("wrong", test_wrong);
 #undef ADD

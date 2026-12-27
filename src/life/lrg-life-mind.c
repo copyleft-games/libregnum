@@ -642,6 +642,26 @@ choose_flight (LrgLife  *self,
 	return TRUE;
 }
 
+/* Whether it goes somewhere the others go too: anywhere but after prey, away from danger
+ * or to somebody. */
+static gboolean
+leads_on (const Creature *leader)
+{
+	if (leader == NULL || leader->busy || !(leader->pace > 0.0))
+		return FALSE;
+	switch (leader->action)
+	{
+	case LRG_LIFE_ACTION_WANDER:
+	case LRG_LIFE_ACTION_EAT:
+	case LRG_LIFE_ACTION_DRINK:
+	case LRG_LIFE_ACTION_SHELTER:
+	case LRG_LIFE_ACTION_GO:
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
 #define ALONE 0.85        /* how urgent a need is that one leaves its herd for, a guess */
 
 /* Goes about: a goal by chance, and when it is there it stands for a while. */
@@ -660,9 +680,10 @@ choose_idle (LrgLife       *self,
 	out->pace = looks_for && c->needs[out->need] > 0.7 ? numbers[SPECIES_TROT] : numbers[SPECIES_WALK];
 	/* all of them move on, and look for grass or water together: a creature that lacks
 	 * something goes its own way only when it cannot wait any longer */
-	if (leader != NULL && leader->action == LRG_LIFE_ACTION_WANDER && !leader->busy && (!looks_for || c->needs[out->need] < ALONE))
+	if (leads_on (leader) && (!looks_for || c->needs[out->need] < ALONE))
 	{
 		out->action = LRG_LIFE_ACTION_WANDER;
+		out->pace = CLAMP (leader->pace, out->pace, numbers[SPECIES_RUN]);
 		find_stand (self, c, company, leader->goal, out->goal);
 	}
 	else if (on_its_way)
