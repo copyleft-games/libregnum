@@ -34,6 +34,16 @@ typedef struct
 	gdouble *work;
 	gint    *mark;
 	gint    *way;
+	gdouble *x;             /* of the solution */
+	/* what the last factorisation was made of: rows that nothing changed below are
+	 * as they were */
+	gboolean known;
+	gdouble *was_a;
+	gdouble *was_diagonal;
+	guint8  *stale;
+	guint   *way_first;     /* n + 1: the ways of all rows, in their order */
+	guint   *way_column;
+	guint   *way_at;        /* where the entry of this row is in its column of L */
 } LrgSparse;
 
 /* @pairs: 2 n_pairs unknowns that have an entry in common; one may come twice */
@@ -47,7 +57,13 @@ void        _lrg_sparse_add       (LrgSparse       *self,
                                    guint            i,
                                    guint            j,
                                    gdouble          value);
-/* FALSE when it is not positive definite */
+/* where _lrg_sparse_add() adds: a number below n is one of the diagonal, by its rank;
+ * n and more are entries of a.  It stays so for as long as the pattern lives. */
+guint       _lrg_sparse_find      (const LrgSparse *self,
+                                   guint            i,
+                                   guint            j);
+/* FALSE when it is not positive definite.  Only rows that changed since the last
+ * time, and those above them in the tree, are worked out. */
 gboolean    _lrg_sparse_factorise (LrgSparse       *self);
 void        _lrg_sparse_solve     (LrgSparse       *self,
                                    const gdouble   *right,
