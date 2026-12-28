@@ -22,6 +22,9 @@ typedef struct _LrgElectricLeaks LrgElectricLeaks;
 G_GNUC_INTERNAL LrgElectricLeaks * _lrg_electric_leaks_new  (LrgWiring *wiring);
 G_GNUC_INTERNAL void               _lrg_electric_leaks_free (LrgElectricLeaks *self);
 
+/* Whether _lrg_electric_leaks_step() will look at the parts: else it takes NULL for them. */
+G_GNUC_INTERNAL gboolean _lrg_electric_leaks_is_due (LrgElectricLeaks *self,
+                                                     gdouble           step);
 /* Before each step of the wiring: every tenth of a second looks at what is wet of @parts,
  * which are those of the wiring in the order of the level.  @soil: its ohm metres.  TRUE
  * when it has looked. */

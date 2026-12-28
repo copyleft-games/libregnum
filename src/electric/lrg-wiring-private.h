@@ -62,4 +62,24 @@ G_GNUC_INTERNAL gboolean _lrg_wiring_get_harm (LrgWiring     *self,
                                                guint         *harm,
                                                gdouble       *fire);
 
+/* Another number once a part came, went or was joined with something else. */
+G_GNUC_INTERNAL guint64  _lrg_wiring_get_changes (LrgWiring    *self);
+/* volts, watts and kelvin of lrg_wiring_read(), for one that is no cable, junction,
+ * source or battery */
+G_GNUC_INTERNAL gboolean _lrg_wiring_read_load   (LrgWiring    *self,
+                                                  guint         id,
+                                                  gdouble      *volts,
+                                                  gdouble      *watts,
+                                                  gdouble      *kelvin);
+
+/* The same of a net's blocks.  A block that is found stays there until that number is
+ * another one; NULL: none is called so, and only a meter may know. */
+G_GNUC_INTERNAL guint64       _lrg_control_net_get_changes (LrgControlNet *self);
+G_GNUC_INTERNAL gconstpointer _lrg_control_net_find        (LrgControlNet *self,
+                                                            const gchar   *name,
+                                                            gboolean      *not);
+G_GNUC_INTERNAL gboolean      _lrg_control_net_is_found_on (LrgControlNet *self,
+                                                            gconstpointer  found,
+                                                            gboolean       not);
+
 G_END_DECLS

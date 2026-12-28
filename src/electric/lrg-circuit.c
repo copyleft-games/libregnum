@@ -91,6 +91,12 @@ struct _Island
 	gboolean   rooted;      /* joined of the links holds */
 };
 
+typedef struct
+{
+	gdouble  joules;
+	gboolean plain;         /* it adds that and does nothing else; else see to it */
+} Heat;
+
 struct _LrgCircuit
 {
 	GObject     parent_instance;
@@ -104,6 +110,10 @@ struct _LrgCircuit
 	gboolean    dirty;
 	gboolean    settled;
 	gboolean    told;       /* somebody else says what opens */
+	/* what a step of heats_for adds for each part, as long as the answer is the same */
+	GArray     *heats;      /* Heat */
+	gdouble     heats_for;
+	gboolean    heats_known;
 	LrgCircuitLedger ledger;
 	guint64     orders;
 	guint64     factorisations;
@@ -924,6 +934,7 @@ lrg_circuit_solve (LrgCircuit *self)
 
 	if (!self->dirty)
 		return self->settled;
+	self->heats_known = FALSE;
 	if (self->loose)
 		make_islands (self);
 	self->settled = TRUE;
@@ -1388,6 +1399,13 @@ wear (Part    *part,
 	return part->worn >= 1.0;
 }
 
+static gdouble
+heat_of (const Part *part,
+         gdouble     seconds)
+{
+	return part->off || part->g <= 0.0 ? 0.0 : part->amps * part->amps / part->g * seconds;
+}
+
 static gboolean
 step_part (LrgCircuit *self,
            Part       *part,
@@ -1395,13 +1413,13 @@ step_part (LrgCircuit *self,
 {
 	const gdouble volts = volts_across (self, part);
 	const gdouble amps = part->amps;
-	const gdouble heat = part->off || part->g <= 0.0 ? 0.0 : amps * amps / part->g * seconds;
+	const gdouble heat = heat_of (part, seconds);
 
 	switch (part->is.kind)
 	{
 	case LRG_CIRCUIT_KIND_RESISTOR:
 	case LRG_CIRCUIT_KIND_SWITCH:
-		self->ledger.heat += heat;
+		/* find_heats() has done with them */
 		return FALSE;
 	case LRG_CIRCUIT_KIND_SOURCE:
 		self->ledger.heat += heat;
@@ -1526,6 +1544,27 @@ step_part (LrgCircuit *self,
 	}
 }
 
+/* Most parts only turn into heat what goes through them: that is reckoned once for all
+ * steps until a current changes. */
+static void
+find_heats (LrgCircuit *self,
+            gdouble     seconds)
+{
+	guint i;
+
+	g_array_set_size (self->heats, self->parts->len);
+	for (i = 1; i < self->parts->len; i++)
+	{
+		const Part *part = PART (self, i);
+		Heat       *heat = &g_array_index (self->heats, Heat, i);
+
+		heat->plain = !part->used || part->is.kind == LRG_CIRCUIT_KIND_RESISTOR || part->is.kind == LRG_CIRCUIT_KIND_SWITCH;
+		heat->joules = heat->plain && part->used ? heat_of (part, seconds) : 0.0;
+	}
+	self->heats_for = seconds;
+	self->heats_known = TRUE;
+}
+
 void
 lrg_circuit_step (LrgCircuit *self,
                   gdouble     seconds)
@@ -1537,12 +1576,22 @@ lrg_circuit_step (LrgCircuit *self,
 	g_return_if_fail (isfinite (seconds) && seconds >= 0.0);
 
 	(void) lrg_circuit_solve (self);
+	if (!self->heats_known || self->heats_for != seconds)
+		find_heats (self, seconds);
 	for (i = 1; i < self->parts->len; i++)
 	{
-		Part       *part = PART (self, i);
-		const guint id = ID (part->serial, i);
+		const Heat *heat = &g_array_index (self->heats, Heat, i);
+		Part       *part;
+		guint       id;
 
-		if (!part->used || !step_part (self, part, seconds))
+		if (heat->plain)
+		{
+			self->ledger.heat += heat->joules;
+			continue;
+		}
+		part = PART (self, i);
+		id = ID (part->serial, i);
+		if (!step_part (self, part, seconds))
 			continue;
 		if (opened == NULL)
 			opened = g_array_new (FALSE, FALSE, sizeof (guint));
@@ -1668,6 +1717,32 @@ lrg_circuit_get_supply (LrgCircuit *self,
 		return TRUE;
 	*ohms = 1.0 / rest;
 	*volts = volts_across (self, it) + *ohms * it->amps;
+	return TRUE;
+}
+
+gdouble
+_lrg_circuit_get_watts (LrgCircuit *self,
+                        guint       part)
+{
+	const Part *it;
+
+	(void) lrg_circuit_solve (self);
+	it = find_part (self, part);
+	return it != NULL ? (are_ends_joined (self, it) ? volts_across (self, it) : 0.0) * it->amps : 0.0;
+}
+
+gboolean
+_lrg_circuit_get_closed (LrgCircuit *self,
+                         guint       part,
+                         gboolean   *closed,
+                         gboolean   *broken)
+{
+	const Part *it = find_part (self, part);
+
+	if (it == NULL)
+		return FALSE;
+	*closed = it->closed;
+	*broken = it->broken;
 	return TRUE;
 }
 
@@ -1925,6 +2000,7 @@ lrg_circuit_finalize (GObject *object)
 	LrgCircuit *self = LRG_CIRCUIT (object);
 
 	g_ptr_array_unref (self->islands);
+	g_array_unref (self->heats);
 	g_array_unref (self->nodes);
 	g_array_unref (self->parts);
 	G_OBJECT_CLASS (lrg_circuit_parent_class)->finalize (object);
@@ -1955,6 +2031,7 @@ lrg_circuit_init (LrgCircuit *self)
 	self->nodes = g_array_new (FALSE, TRUE, sizeof (Node));
 	self->parts = g_array_new (FALSE, TRUE, sizeof (Part));
 	self->islands = g_ptr_array_new_with_free_func (island_free);
+	self->heats = g_array_new (FALSE, TRUE, sizeof (Heat));
 	/* the earth, and a part that nothing is */
 	g_array_set_size (self->nodes, 1);
 	g_array_set_size (self->parts, 1);

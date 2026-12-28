@@ -19,6 +19,7 @@
 #include "lrg-octree.h"
 #include "lrg-world3d-physics-private.h"
 #include "lrg-world3d-camera-private.h"
+#include "lrg-world3d-revision-private.h"
 #include "lrg-world3d-renderer-private.h"
 #include "../core/lrg-math3d.h"
 #include "../ecs/lrg-component.h"
@@ -800,6 +801,9 @@ typedef struct
 	gulong           removed_handler;
 } SpatialRec;
 
+/* one for all worlds, so that one that is made where another was is not taken for it */
+static guint64 tree_revisions = 0;
+
 struct _LrgWorld3D
 {
 	GObject      parent_instance;
@@ -809,6 +813,7 @@ struct _LrgWorld3D
 	GHashTable  *guid_map;         /* gchar* (owned) -> LrgEntity3D* */
 
 	/* What was asked for since the tree last changed */
+	guint64      tree_revision;
 	GHashTable  *by_name;          /* gchar* (owned) -> LrgEntity3D* or NULL */
 	GHashTable  *by_path;          /* the same for paths */
 	GHashTable  *by_type;          /* GType -> GPtrArray of LrgComponent* */
@@ -1430,6 +1435,7 @@ lrg_world3d_init (LrgWorld3D *self)
 	g_autoptr(LrgBoundingBox3D) bounds = NULL;
 
 	self->guid_map = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->tree_revision = ++tree_revisions;
 	self->by_name = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	self->by_path = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	self->by_type = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, (GDestroyNotify) g_ptr_array_unref);
@@ -1552,12 +1558,19 @@ remember (GHashTable  *what,
 void
 _lrg_world3d_tree_changed (LrgWorld3D *self)
 {
+	self->tree_revision = ++tree_revisions;
 	if (g_hash_table_size (self->by_name) > 0)
 		g_hash_table_remove_all (self->by_name);
 	if (g_hash_table_size (self->by_path) > 0)
 		g_hash_table_remove_all (self->by_path);
 	if (g_hash_table_size (self->by_type) > 0)
 		g_hash_table_remove_all (self->by_type);
+}
+
+guint64
+_lrg_world3d_get_tree_revision (LrgWorld3D *self)
+{
+	return self->tree_revision;
 }
 
 LrgEntity3D *

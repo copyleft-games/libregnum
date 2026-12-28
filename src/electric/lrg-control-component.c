@@ -15,6 +15,7 @@
 
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-control-component-private.h"
+#include "lrg-electric-part-private.h"
 
 /* ==========================================================================
  * What all have in common
@@ -77,6 +78,7 @@ begin_change (LrgControlPartComponent *self)
 		priv->is = now;
 	}
 	priv->dirty = TRUE;
+	_lrg_electric_part_note_change ();
 	priv->failed = FALSE;
 	return &priv->is;
 }
@@ -144,6 +146,7 @@ _lrg_control_part_join (LrgControlPartComponent *self,
 			(void) lrg_control_net_remove (net, raw);
 	}
 	priv->dirty = FALSE;
+	_lrg_electric_part_note_change ();
 	if (priv->failed)
 		g_warning ("%s: %s", G_OBJECT_TYPE_NAME (self), error->message);
 }
@@ -166,6 +169,8 @@ _lrg_control_part_leave (LrgControlPartComponent *self)
 		if (raw != NULL)
 			(void) lrg_control_net_remove (priv->net, raw);
 	}
+	if (priv->net != NULL || priv->failed)
+		_lrg_electric_part_note_change ();
 	g_clear_weak_pointer (&priv->net);
 	priv->failed = FALSE;
 }

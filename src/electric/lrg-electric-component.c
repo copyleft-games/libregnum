@@ -26,12 +26,23 @@
 #include "../save/lrg-saveable.h"
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-wiring-private.h"
+#include "../world3d/lrg-world3d-revision-private.h"
 #include "lrg-electric-leaks-private.h"
 #include "lrg-electric-part-private.h"
 #include "lrg-shock-component-private.h"
 #include "lrg-control-component-private.h"
 
 #define LEAST_SPARK 3e-4        /* J that light gas: 0.28 mJ for methane, 0.25 for propane */
+
+/* All that says which parts the level has, and what they are plugged into */
+typedef struct
+{
+	guint64 tree;
+	guint64 switches;
+	guint64 parts;
+	guint64 joins;
+	guint64 logic;
+} Basis;
 
 struct _LrgElectricComponent
 {
@@ -44,6 +55,9 @@ struct _LrgElectricComponent
 	guint        things;          /* how many can break: nobody tells when one is taken away */
 	gboolean     stepping;
 	GPtrArray   *parts;           /* nullable: what list_parts() found in this step */
+	Basis        gathered;        /* gather() has done with this; as long as it is so, */
+	GPtrArray   *wires;           /* these are its cables, and these its parts that want */
+	GPtrArray   *steppers;        /* to hear of each step.  Not held: see is_gathered() */
 	gfloat       ambient;
 	gfloat       soil;
 	LrgElectricLeaks *leaks;      /* where it is wet */
@@ -354,6 +368,32 @@ gather_controls (LrgElectricComponent *self,
 	}
 }
 
+static void
+find_basis (LrgElectricComponent *self,
+            LrgWorld3D           *world,
+            Basis                *out)
+{
+	out->tree = _lrg_world3d_get_tree_revision (world);
+	out->switches = _lrg_component_get_switch_revision ();
+	out->parts = _lrg_electric_part_get_changes ();
+	out->joins = _lrg_wiring_get_changes (self->wiring);
+	out->logic = _lrg_control_net_get_changes (lrg_wiring_get_controls (self->wiring));
+}
+
+/* Whether nothing came, went, was switched off or plugged in anew since the last look:
+ * then its lists hold, and all that is in them is there. */
+static gboolean
+is_gathered (LrgElectricComponent *self)
+{
+	Basis now;
+
+	if (self->home == NULL)
+		return FALSE;
+	find_basis (self, self->home, &now);
+	return now.tree == self->gathered.tree && now.switches == self->gathered.switches && now.parts == self->gathered.parts &&
+	       now.joins == self->gathered.joins && now.logic == self->gathered.logic;
+}
+
 /* Takes up what is new or has changed, and lets go of what is off. */
 static void
 gather (LrgElectricComponent *self,
@@ -361,8 +401,10 @@ gather (LrgElectricComponent *self,
 {
 	g_autoptr(GPtrArray) parts = lrg_world3d_get_components_of_type (world, LRG_TYPE_ELECTRIC_PART_COMPONENT);
 	gboolean             changed = FALSE;
+	Basis                basis;
 	guint                i;
 
+	find_basis (self, world, &basis);
 	if (self->home != world)
 		g_set_weak_pointer (&self->home, world);
 	for (i = 0; i < parts->len; i++)
@@ -409,6 +451,22 @@ gather (LrgElectricComponent *self,
 			(void) _lrg_wiring_join (self->wiring, id, from != NULL ? from : now.from, to != NULL ? to : now.to);
 	}
 	gather_controls (self, world, parts, changed);
+	/* what is worth a look in each step.  If this has changed anything itself, the next
+	 * step looks again. */
+	g_ptr_array_set_size (self->wires, 0);
+	g_ptr_array_set_size (self->steppers, 0);
+	for (i = 0; i < parts->len; i++)
+	{
+		LrgElectricPartComponent *part = g_ptr_array_index (parts, i);
+
+		if (!_lrg_electric_part_has_id_in (part, self->wiring))
+			continue;
+		if (LRG_IS_WIRE_COMPONENT (part))
+			g_ptr_array_add (self->wires, part);
+		if (LRG_ELECTRIC_PART_COMPONENT_GET_CLASS (part)->stepped != NULL)
+			g_ptr_array_add (self->steppers, part);
+	}
+	self->gathered = basis;
 }
 
 /* The air of the level, or NULL. */
@@ -643,6 +701,17 @@ on_spark (LrgWiring   *wiring,
 	g_object_unref (part);
 }
 
+static GPtrArray *
+hold (GPtrArray *parts)
+{
+	GPtrArray *out = g_ptr_array_new_full (parts->len, g_object_unref);
+	guint      i;
+
+	for (i = 0; i < parts->len; i++)
+		g_ptr_array_add (out, g_object_ref (g_ptr_array_index (parts, i)));
+	return out;
+}
+
 /* The parts of the level that are in the wiring, held on to. */
 static GPtrArray *
 list_parts (LrgElectricComponent *self)
@@ -730,11 +799,12 @@ hear_blows (LrgElectricComponent *self)
 static void
 look_at_wires (LrgElectricComponent *self)
 {
-	g_autoptr(GPtrArray)     parts = list_parts (self);
+	g_autoptr(GPtrArray)     parts = NULL;
 	g_autoptr(LrgFireSystem) fire = lrg_fire_component_find (self->home);
 	g_autoptr(LrgAirFlow)    air = self->deterministic ? NULL : find_air (self);
 	gboolean                 shaken = self->shaken;
 	gboolean                 more = FALSE;
+	const gboolean           known = is_gathered (self);
 	guint                    i;
 
 	/* who hears of a torn cable may take the fire and the air away */
@@ -750,6 +820,24 @@ look_at_wires (LrgElectricComponent *self)
 		shaken = TRUE;
 	}
 	self->shaken = FALSE;
+	/* most of the time nothing moves, burns or breaks.  A look tells nobody anything, so
+	 * nothing has to be held for it. */
+	if (known && !shaken && fire == NULL && air == NULL)
+	{
+		if (self->wires->len > 0)
+			hear_blows (self);
+		for (i = 0; i < self->wires->len; i++)
+		{
+			LrgElectricPartComponent *part = g_ptr_array_index (self->wires, i);
+
+			(void) lrg_wiring_set_ambient (self->wiring, lrg_electric_part_component_get_id (part), (gdouble) self->ambient);
+			if (!_lrg_wire_is_calm (LRG_WIRE_COMPONENT (part)))
+				break;
+		}
+		if (i == self->wires->len)
+			return;
+	}
+	parts = known ? hold (self->wires) : list_parts (self);
 	for (i = 0; i < parts->len; i++)
 	{
 		LrgElectricPartComponent *part = g_ptr_array_index (parts, i);
@@ -773,8 +861,19 @@ static void
 burn_wires (LrgElectricComponent *self,
             gdouble               seconds)
 {
-	g_autoptr(GPtrArray) parts = list_parts (self);
+	g_autoptr(GPtrArray) parts = NULL;
 	guint                i;
+
+	if (is_gathered (self))
+	{
+		gdouble fire = 0.0;
+
+		for (i = 0; i < self->wires->len && !(fire > 0.0); i++)
+			(void) _lrg_wiring_get_harm (self->wiring, lrg_electric_part_component_get_id (g_ptr_array_index (self->wires, i)), NULL, &fire);
+		if (!(fire > 0.0))
+			return;
+	}
+	parts = list_parts (self);
 
 	for (i = 0; i < parts->len; i++)
 	{
@@ -796,7 +895,7 @@ burn_wires (LrgElectricComponent *self,
 static void
 tell (LrgElectricComponent *self)
 {
-	g_autoptr(GPtrArray) parts = list_parts (self);
+	g_autoptr(GPtrArray) parts = is_gathered (self) ? hold (self->steppers) : list_parts (self);
 	guint                i;
 
 	for (i = 0; i < parts->len; i++)
@@ -836,7 +935,7 @@ wet (LrgElectricComponent *self,
 	/* a handler of what the look at cables told may have taken this away */
 	if (self->home != world)
 		return;
-	parts = list_parts (self);
+	parts = _lrg_electric_leaks_is_due (self->leaks, step) ? list_parts (self) : NULL;
 	people = list_people (world);
 	{
 		/* who is off lets go */
@@ -880,7 +979,8 @@ lrg_electric_component_fixed_update (LrgComponent *component,
 		let_go (self);
 		return;
 	}
-	gather (self, world);
+	if (self->home != world || !is_gathered (self))
+		gather (self, world);
 	if (self->saved != NULL)
 	{
 		g_autoptr(GError) error = NULL;
@@ -1277,6 +1377,8 @@ lrg_electric_component_finalize (GObject *object)
 	(void) g_signal_handlers_disconnect_by_data (self->wiring, self);
 	(void) g_signal_handlers_disconnect_by_data (lrg_wiring_get_controls (self->wiring), self);
 	_lrg_electric_leaks_free (self->leaks);
+	g_ptr_array_unref (self->wires);
+	g_ptr_array_unref (self->steppers);
 	g_object_unref (self->wiring);
 	g_free (self->save_id);
 	g_free (self->saved);
@@ -1329,6 +1431,8 @@ lrg_electric_component_class_init (LrgElectricComponentClass *klass)
 static void
 lrg_electric_component_init (LrgElectricComponent *self)
 {
+	self->wires = g_ptr_array_new ();
+	self->steppers = g_ptr_array_new ();
 	self->wiring = lrg_wiring_new ();
 	self->ambient = 293.15f;
 	self->soil = 100.0f;

@@ -90,6 +90,14 @@ G_GNUC_INTERNAL gboolean _lrg_circuit_put (LrgCircuit              *self,
 G_GNUC_INTERNAL void     _lrg_circuit_set_worn (LrgCircuit *self,
                                                 guint       part,
                                                 gdouble     worn);
+/* the watts of lrg_circuit_read() of a part with two ends that is no load and no source */
+G_GNUC_INTERNAL gdouble  _lrg_circuit_get_watts (LrgCircuit *self,
+                                                 guint       part);
+/* whether it is closed, and broken; both as they are, FALSE: there is none */
+G_GNUC_INTERNAL gboolean _lrg_circuit_get_closed (LrgCircuit *self,
+                                                  guint       part,
+                                                  gboolean   *closed,
+                                                  gboolean   *broken);
 /* While @told nothing in it opens or breaks by itself: LrgElectricNet says when. */
 G_GNUC_INTERNAL void     _lrg_circuit_set_told (LrgCircuit *self,
                                                 gboolean    told);

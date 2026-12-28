@@ -63,6 +63,9 @@ G_GNUC_INTERNAL LrgEntity3D *   _lrg_electric_part_find_end (LrgElectricPartComp
 
 /* ----- For LrgElectricComponent ----- */
 
+/* Another number once any part came into a wiring, left one or was plugged in anew. */
+G_GNUC_INTERNAL guint64         _lrg_electric_part_get_changes (void);
+G_GNUC_INTERNAL void            _lrg_electric_part_note_change (void);
 /* Whether it is a part of @wiring that has a number there. */
 G_GNUC_INTERNAL gboolean        _lrg_electric_part_has_id_in (LrgElectricPartComponent *self,
                                                               LrgWiring                *wiring);
@@ -116,6 +119,9 @@ typedef struct
 G_GNUC_INTERNAL const LrgWireLaid * _lrg_wire_get_laid (LrgWireComponent  *self);
 G_GNUC_INTERNAL void                _lrg_wire_set_laid (LrgWireComponent  *self,
                                                         const LrgWireLaid *laid);
+/* Whether _lrg_wire_look() would find nothing and change nothing, as long as nothing
+ * was shaken. */
+G_GNUC_INTERNAL gboolean            _lrg_wire_is_calm  (LrgWireComponent  *self);
 /* Before a step: whether it was torn, or lost its hold when @shaken.  With @more there is
  * something new in the level that it may be fastened to.  0: nothing new. */
 G_GNUC_INTERNAL guint               _lrg_wire_look     (LrgWireComponent  *self,

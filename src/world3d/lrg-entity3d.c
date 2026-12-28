@@ -40,6 +40,7 @@
 #include <string.h>
 
 #include "lrg-entity3d.h"
+#include "lrg-world3d-revision-private.h"
 #include "lrg-world3d.h"
 #include "../core/lrg-math3d.h"
 #include "../ecs/lrg-component.h"
@@ -154,6 +155,12 @@ static guint64 world_version_counter = 0;
 /* ==========================================================================
  * Small helpers
  * ========================================================================== */
+
+guint64
+_lrg_entity3d_get_move_revision (void)
+{
+	return transform_epoch;
+}
 
 static LrgEntity3DPrivate *
 get_priv (LrgEntity3D *self)
@@ -968,6 +975,7 @@ lrg_entity3d_set_active (LrgEntity3D *self,
 	if (priv->active == active)
 		return;
 	priv->active = active;
+	_lrg_component_note_switch ();
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ACTIVE]);
 }
 

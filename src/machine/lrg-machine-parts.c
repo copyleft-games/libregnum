@@ -105,7 +105,7 @@ _lrg_shaft_component_rest (LrgShaftComponent *self)
 {
 	if (self->takers != NULL)
 	{
-		_lrg_powered_give (lrg_component_get_entity (LRG_COMPONENT (self)), NULL, &self->takers);
+		_lrg_powered_give (lrg_component_get_entity (LRG_COMPONENT (self)), NULL, &self->takers, &self->takers_tree);
 		g_clear_pointer (&self->takers, g_ptr_array_unref);
 	}
 }
@@ -150,7 +150,7 @@ _lrg_shaft_component_turn (LrgShaftComponent     *self,
 		power.volts = power.speed;
 		power.share = power.speed * power.speed * power.speed;
 		power.watts = MAX (now->watts, 0.0);
-		_lrg_powered_give (entity, &power, &self->takers);
+		_lrg_powered_give (entity, &power, &self->takers, &self->takers_tree);
 	}
 	else
 		_lrg_shaft_component_rest (self);

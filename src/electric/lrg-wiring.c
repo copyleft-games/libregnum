@@ -81,6 +81,12 @@ typedef struct
 	guint         far[N_CORES];       /* the conductors behind it; core[] is before it */
 	guint         across[N_CORES];    /* where it is not parted */
 	guint         fault[2];           /* live to neutral, live to earth */
+	/* what was found last, and for what: only spares doing it again */
+	gdouble       ohms_at[2];         /* K; 0: nothing yet */
+	gdouble       ohms_are[2];        /* by the metre at that */
+	gconstpointer signal;             /* the block of is.control, */
+	gboolean      signal_not;
+	guint64       signal_of;          /* as long as this is the number of the net's changes */
 } Item;
 
 typedef struct
@@ -105,6 +111,7 @@ struct _LrgWiring
 	LrgControlNet *controls;
 	gboolean    told;                 /* a guest: the host says what happens, */
 	gboolean    telling;              /* and does so just now */
+	guint64     changes;              /* another number once a part came, went or was joined anew */
 };
 
 enum
@@ -548,6 +555,20 @@ unmake (LrgWiring *self,
 }
 
 /* Tells the circuit what the conductors of a cable have, by their temperature. */
+/* The same of a cable, which asks for the ohms at two temperatures again and again. */
+static gdouble
+ohms_now (Item   *item,
+          guint   which,
+          gdouble kelvin)
+{
+	if (item->ohms_at[which] != kelvin)
+	{
+		item->ohms_are[which] = ohms_by_metre (item->metal, item->is.area, kelvin);
+		item->ohms_at[which] = kelvin;
+	}
+	return item->ohms_are[which];
+}
+
 static void
 tell_ohms (LrgWiring *self,
            Item      *item)
@@ -850,6 +871,7 @@ lrg_wiring_add (LrgWiring            *self,
 	self->lowest = slot + 1;
 	g_hash_table_insert (self->names, item->name, GUINT_TO_POINTER (slot));
 	self->loose = TRUE;
+	self->changes++;
 	return ID (serial, slot);
 }
 
@@ -884,6 +906,7 @@ lrg_wiring_remove (LrgWiring *self,
 	g_ptr_array_index (self->items, SLOT (id)) = place;
 	self->lowest = MIN (self->lowest, SLOT (id));
 	self->loose = TRUE;
+	self->changes++;
 	return TRUE;
 }
 
@@ -1019,6 +1042,7 @@ _lrg_wiring_join (LrgWiring   *self,
 	item->is.from = texts[0];
 	item->is.to = texts[1];
 	self->loose = TRUE;
+	self->changes++;
 	return TRUE;
 }
 
@@ -1226,6 +1250,8 @@ lrg_wiring_set_control (LrgWiring   *self,
 	                        !g_utf8_validate (control, -1, NULL)))
 		return FALSE;
 	(void) g_set_str ((gchar **) &item->is.control, control);
+	item->signal = NULL;
+	item->signal_of = G_MAXUINT64;
 	return TRUE;
 }
 
@@ -1287,6 +1313,32 @@ lrg_wiring_get_node (LrgWiring *self,
 	if (item == NULL || conductor >= N_CORES)
 		return 0;
 	return item->port[outlet ? count_ports (item->is.kind) - 1 : IN][conductor];
+}
+
+guint64
+_lrg_wiring_get_changes (LrgWiring *self)
+{
+	return self->changes;
+}
+
+gboolean
+_lrg_wiring_read_load (LrgWiring *self,
+                       guint      id,
+                       gdouble   *volts,
+                       gdouble   *watts,
+                       gdouble   *kelvin)
+{
+	const Item       *item = find_item (self, id);
+	LrgCircuitReading now;
+
+	if (item == NULL)
+		return FALSE;
+	join_all (self);
+	look_at (self, item, &now);
+	*volts = lrg_circuit_get_volts (self->circuit, item->port[IN][LIVE], item->port[IN][NEUTRAL]);
+	*watts = now.watts;
+	*kelvin = now.kelvin;
+	return TRUE;
 }
 
 gboolean
@@ -1443,16 +1495,39 @@ control (LrgWiring *self,
 		return;
 	for (i = 1; i < self->items->len; i++)
 	{
-		const Item       *item = ITEM (self, i);
-		LrgCircuitReading now;
-		gdouble           value;
+		Item         *item = ITEM (self, i);
+		const guint64 changes = _lrg_control_net_get_changes (self->controls) + 1;
+		gboolean      closed = TRUE;
+		gboolean      broken = FALSE;
+		gboolean      on;
 
-		if (item->name == NULL || item->is.control == NULL || *item->is.control == '\0' ||
-		    !lrg_control_net_get (self->controls, item->is.control, &value))
+		if (item->name == NULL || item->is.control == NULL || *item->is.control == '\0')
 			continue;
-		look_at (self, item, &now);
-		if (now.closed != (value >= 0.5) && !now.broken)
-			(void) lrg_wiring_set_closed (self, ID (item->serial, i), value >= 0.5);
+		if (item->signal_of != changes)
+		{
+			item->signal = _lrg_control_net_find (self->controls, item->is.control, &item->signal_not);
+			item->signal_of = changes;
+		}
+		if (item->signal != NULL)
+			on = _lrg_control_net_is_found_on (self->controls, item->signal, item->signal_not);
+		else
+		{
+			gdouble value;
+
+			/* a meter reads the parts, and what was switched just now */
+			if (!lrg_control_net_get (self->controls, item->is.control, &value))
+				continue;
+			on = value >= 0.5;
+		}
+		if (item->main != 0)
+			(void) _lrg_circuit_get_closed (self->circuit, item->main, &closed, &broken);
+		else if (item->core[LIVE] != 0)
+		{
+			(void) _lrg_circuit_get_closed (self->circuit, item->core[LIVE], &closed, &broken);
+			broken = item->harm != 0;
+		}
+		if (closed != on && !broken)
+			(void) lrg_wiring_set_closed (self, ID (item->serial, i), on);
 	}
 }
 
@@ -1517,8 +1592,8 @@ break_cable (LrgWiring *self,
 		harm |= LRG_WIRING_HARM_CUT;
 	if (self->told)
 		harm = item->harm;
-	told = ohms_by_metre (item->metal, item->is.area, item->told);
-	if (fabs (ohms_by_metre (item->metal, item->is.area, item->kelvin[0]) - told) > STALE * told)
+	told = ohms_now (item, 0, item->told);
+	if (fabs (ohms_now (item, 1, item->kelvin[0]) - told) > STALE * told)
 	{
 		item->told = item->kelvin[0];
 		if (harm == item->harm)
@@ -1542,7 +1617,6 @@ warm_cable (LrgWiring *self,
             gdouble    seconds)
 {
 	const gdouble     ambient = item->ambient > 0.0 ? item->ambient : self->ambient;
-	LrgCircuitReading now;
 	gdouble           watts = 0.0;    /* by the metre */
 	gdouble           off;
 	guint             k;
@@ -1550,15 +1624,15 @@ warm_cable (LrgWiring *self,
 	/* what the circuit lost in it, so that each joule is there once */
 	for (k = 0; k < N_CORES; k++)
 	{
-		if (item->core[k] != 0 && lrg_circuit_read (self->circuit, item->core[k], &now))
-			watts += now.watts;
-		if (item->far[k] != 0 && lrg_circuit_read (self->circuit, item->far[k], &now))
-			watts += now.watts;
+		if (item->core[k] != 0)
+			watts += _lrg_circuit_get_watts (self->circuit, item->core[k]);
+		if (item->far[k] != 0)
+			watts += _lrg_circuit_get_watts (self->circuit, item->far[k]);
 	}
 	item->fault_watts = 0.0;
 	for (k = 0; k < G_N_ELEMENTS (item->fault); k++)
-		if (item->fault[k] != 0 && lrg_circuit_read (self->circuit, item->fault[k], &now))
-			item->fault_watts += now.watts;
+		if (item->fault[k] != 0)
+			item->fault_watts += _lrg_circuit_get_watts (self->circuit, item->fault[k]);
 	/* nothing burns on what creeps through open contacts */
 	if (item->fault_watts < 1e-3)
 		item->fault_watts = 0.0;
@@ -2736,6 +2810,7 @@ lrg_wiring_load_state (LrgSimStateful  *stateful,
 	self->heat = heat;
 	self->lowest = 1;
 	self->loose = FALSE;
+	self->changes++;
 	return TRUE;
 }
 

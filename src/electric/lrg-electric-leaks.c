@@ -383,6 +383,13 @@ adjust (LrgCircuit *circuit,
 }
 
 gboolean
+_lrg_electric_leaks_is_due (LrgElectricLeaks *self,
+                            gdouble           step)
+{
+	return !(self->wait - step > 1e-9);
+}
+
+gboolean
 _lrg_electric_leaks_step (LrgElectricLeaks *self,
                           LrgWorld3D       *world,
                           GPtrArray        *parts,
