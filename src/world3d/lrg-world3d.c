@@ -38,7 +38,6 @@
 void _lrg_entity3d_set_world_recursive    (LrgEntity3D *self,
                                            LrgWorld3D  *world);
 void _lrg_entity3d_emit_transform_changed (LrgEntity3D *self);
-const GPtrArray * _lrg_entity3d_peek_components (LrgEntity3D *self);
 
 void _lrg_world3d_entity_joined   (LrgWorld3D  *world,
                                    LrgEntity3D *entity);
@@ -2252,98 +2251,6 @@ lrg_world3d_find_body_entity (LrgWorld3D *self,
  * Frame phases
  * -------------------------------------------------------------------------- */
 
-typedef enum
-{
-	PHASE_UPDATE,
-	PHASE_FIXED,
-	PHASE_LATE
-} Phase;
-
-/* Whether a component of @entity has something to do in @phase. */
-static gboolean
-has_phase (LrgEntity3D *entity,
-           Phase        phase)
-{
-	const GPtrArray *components = _lrg_entity3d_peek_components (entity);
-	guint i;
-
-	for (i = 0; i < components->len; i++)
-	{
-		const LrgComponentClass *klass = LRG_COMPONENT_GET_CLASS (g_ptr_array_index (components, i));
-
-		if (phase == PHASE_UPDATE ? klass->update != NULL :
-		    phase == PHASE_FIXED ? klass->fixed_update != NULL : klass->late_update != NULL)
-			return TRUE;
-	}
-	return FALSE;
-}
-
-/*
- * run_phase:
- *
- * Depth-first, pre-order walk over active entities; components in attach
- * order.  Children and components are snapshotted (with refs) per entity
- * so a component may add or remove entities/components while the phase
- * runs: additions are seen next frame, removals take effect immediately
- * for not-yet-visited siblings only through their active flag.
- */
-static void
-run_phase (LrgEntity3D *entity,
-           Phase        phase,
-           gfloat       dt)
-{
-	g_autoptr(GPtrArray) components = NULL;
-	g_autoptr(GPtrArray) children = NULL;
-	guint i;
-
-	if (!lrg_entity3d_get_active (entity))
-		return;
-
-	/* most entities only draw: there is nothing to call and nothing to keep */
-	if (has_phase (entity, phase))
-		components = components_with_refs (entity);
-	for (i = 0; components != NULL && i < components->len; i++)
-	{
-		LrgComponent *c;
-
-		c = (LrgComponent *)g_ptr_array_index (components, i);
-		if (lrg_component_get_entity (c) != entity)
-			continue;   /* removed by an earlier component this phase */
-
-		switch (phase)
-		{
-		case PHASE_UPDATE:
-			lrg_component_update (c, dt);
-			break;
-		case PHASE_FIXED:
-			lrg_component_fixed_update (c, dt);
-			break;
-		case PHASE_LATE:
-			lrg_component_late_update (c, dt);
-			break;
-		default:
-			break;
-		}
-	}
-
-	if (lrg_entity3d_get_n_children (entity) == 0)
-		return;
-	children = lrg_entity3d_get_children (entity);
-	g_ptr_array_set_free_func (children, g_object_unref);
-	for (i = 0; i < children->len; i++)
-		g_object_ref (g_ptr_array_index (children, i));
-
-	for (i = 0; i < children->len; i++)
-	{
-		LrgEntity3D *child;
-
-		child = (LrgEntity3D *)g_ptr_array_index (children, i);
-		if (lrg_entity3d_get_parent (child) != entity)
-			continue;   /* moved away during this phase */
-		run_phase (child, phase, dt);
-	}
-}
-
 void
 lrg_world3d_update (LrgWorld3D *self,
                     gfloat      delta)
@@ -2352,7 +2259,7 @@ lrg_world3d_update (LrgWorld3D *self,
 
 	g_object_ref (self);
 	self->time += (gdouble)delta;
-	run_phase (self->root, PHASE_UPDATE, delta);
+	_lrg_entity3d_run_phase (self->root, LRG_PHASE_UPDATE, delta);
 	flush_transforms (self);
 	g_object_unref (self);
 }
@@ -2374,7 +2281,7 @@ lrg_world3d_fixed_update (LrgWorld3D *self,
 
 	while (self->accumulator >= self->fixed_step && steps < self->max_substeps)
 	{
-		run_phase (self->root, PHASE_FIXED, self->fixed_step);
+		_lrg_entity3d_run_phase (self->root, LRG_PHASE_FIXED, self->fixed_step);
 		/* agents move after the game logic set their destinations and
 		 * before physics, so kinematic bodies follow them this step */
 		if (self->nav_crowd != NULL)
@@ -2404,7 +2311,7 @@ lrg_world3d_late_update (LrgWorld3D *self,
 	g_return_if_fail (LRG_IS_WORLD3D (self));
 
 	g_object_ref (self);
-	run_phase (self->root, PHASE_LATE, delta);
+	_lrg_entity3d_run_phase (self->root, LRG_PHASE_LATE, delta);
 	flush_transforms (self);
 	g_signal_emit (self, signals[SIGNAL_LATE_UPDATED], 0, delta);
 	g_object_unref (self);

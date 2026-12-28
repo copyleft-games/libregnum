@@ -24,4 +24,17 @@ G_GNUC_INTERNAL guint64 _lrg_entity3d_get_move_revision  (void);
 G_GNUC_INTERNAL guint64 _lrg_component_get_switch_revision (void);
 G_GNUC_INTERNAL void    _lrg_component_note_switch         (void);
 
+typedef enum
+{
+	LRG_PHASE_UPDATE,
+	LRG_PHASE_FIXED,
+	LRG_PHASE_LATE
+} LrgPhase;
+
+/* Calls the components of @self and of all below it, parents first.  What is removed
+ * meanwhile stays until the entity it was removed from is done, and is not called. */
+G_GNUC_INTERNAL void    _lrg_entity3d_run_phase            (LrgEntity3D *self,
+                                                            LrgPhase     phase,
+                                                            gfloat       dt);
+
 G_END_DECLS
