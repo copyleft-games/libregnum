@@ -154,14 +154,15 @@ A part of one's own derives from =LrgElectricPartComponent=: =describe= fills in
 :PROPERTIES:
 :CUSTOM_ID: electric-components-cost
 :END:
-A tower of 20 floors with 561 electric parts, 180 of them cables, and 40 blocks of logic, in the release build on one core (=lrg-bench -s power-idle=, =-s power-switch=):
+A tower of 20 floors with 561 electric parts, 180 of them cables, and 40 blocks of logic, in the release build on one core (=lrg-bench -s power-idle -s power-switch -s wiring-idle -s wiring-switch=), medians:
 
-| Step of the whole level                  | median  |
-|------------------------------------------+---------|
-| nothing is switched                      | 0.4 ms  |
-| a lamp is switched in every single step  | 0.95 ms |
+| One step                                | the wiring alone | the whole level |
+|-----------------------------------------+------------------+-----------------|
+| nothing is switched                     | 0.05 ms          | 0.12 ms         |
+| a lamp is switched in every single step | 0.21 ms          | 0.42 ms         |
 
-- The [[file:circuit.org::#circuit-cost][circuit]] itself costs next to nothing while nothing changes. What is left is looking at each part: is it on, where does its cable go, how warm is it. A third of the 0.4 ms is the world going through its entities, whatever they are.
+- The [[file:circuit.org::#circuit-cost][circuit]] itself costs next to nothing while nothing changes. What is left is each cable's warmth, what each appliance is given, and the world going through its entities, whatever they are.
+- A level in which nothing came, went, moved, was switched on or off or plugged in elsewhere is not looked through again. Any such change is noticed in the step after it, and that step costs more. Something that moves in every frame, wherever it is in the level, makes the cables find their ways anew in every frame.
 - A switch costs more than one solution: a filament warms up over some steps, and each time its resistance is another.
 - All that hang on one source without a =transformer3d= between them are one island. Two buildings behind transformers of their own are solved apart.
 

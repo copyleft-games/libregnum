@@ -58,7 +58,7 @@ Each is released for itself, as a minor version, in this order.
 |-------+-------+---------|
 | 0 Preparation | released with 0.41.0 | arm64 is compiled, not run |
 | 1 Ears | released as 0.41.0 | the pinna by listening: only a person can tell |
-| 2 Power | released as 0.42.0, faster since 0.44.1 | arm64 is compiled, not run; a whole level of 500 parts costs 0.4 ms a step at rest and 0.95 ms while it switches, where 0.05 and 0.3 were planned (the circuit alone keeps to that) |
+| 2 Power | released as 0.42.0, faster since 0.44.2 | arm64 is compiled, not run; the wiring of a level with 561 parts takes 0.05 ms a step at rest and 0.21 ms while it switches, as planned (0.05 and 0.3); the whole level around it takes 0.12 and 0.42 ms |
 | 3 Life | released as 0.43.0 | arm64 is compiled, not run; the numbers of the stride are unconfirmed; bodies that balance wait for =epic/soft= |
 | 4 Net | released as 0.44.0 | arm64 is compiled, not run; no two real home networks have been tried, only simulated routers; ports are not guessed, so two symmetric routers need the relay |
 
