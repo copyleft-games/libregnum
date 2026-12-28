@@ -270,6 +270,89 @@ test_off (Fixture       *f,
 	g_assert_false (look (f->world, "Switch").closed);
 }
 
+static gdouble
+length_of (LrgWorld3D  *world,
+           const gchar *name)
+{
+	LrgWiring    *w = lrg_electric_component_get_wiring (electric (world));
+	LrgWiringPart now;
+
+	g_assert_true (lrg_wiring_get (w, lrg_wiring_find (w, name), &now));
+	return now.length;
+}
+
+/* A level that has been still for a while is not looked through in each step.  Whatever
+ * is changed then is noticed all the same, in the step after it. */
+static void
+test_stirred (Fixture       *f,
+              gconstpointer  data)
+{
+	LrgWiring    *w = lrg_electric_component_get_wiring (electric (f->world));
+	LrgEntity3D  *mast = lrg_world3d_find_by_name (f->world, "Along");
+	LrgEntity3D  *house = lrg_world3d_find_by_name (f->world, "House");
+	LrgComponent *hand = LRG_COMPONENT (part (f->world, "House/Switch"));
+
+	(void) data;
+	play (f->world, 200);
+	g_assert_cmpfloat (look (f->world, "Lamp/lamp").watts, >, 60.0);
+	/* a component, an entity, and one above it */
+	lrg_component_set_enabled (hand, FALSE);
+	play (f->world, 1);
+	g_assert_cmpuint (lrg_electric_part_component_get_id (LRG_ELECTRIC_PART_COMPONENT (hand)), ==, 0);
+	g_assert_cmpfloat (fabs (look (f->world, "Lamp/lamp").volts), <, 1e-6);
+	lrg_component_set_enabled (hand, TRUE);
+	play (f->world, 200);
+	g_assert_cmpfloat (look (f->world, "Lamp/lamp").watts, >, 60.0);
+	lrg_entity3d_set_active (house, FALSE);
+	play (f->world, 1);
+	g_assert_cmpuint (lrg_wiring_find (w, "Socket"), ==, 0);
+	g_assert_cmpfloat (fabs (look (f->world, "Lamp/lamp").volts), <, 1e-6);
+	lrg_entity3d_set_active (house, TRUE);
+	play (f->world, 200);
+	/* a point of the cable, for which it is too short: it grows while it is laid */
+	g_assert_cmpfloat_with_epsilon (length_of (f->world, "Cable"), 9.0, 1e-4);
+	lrg_entity3d_set_position_xyz (mast, 5.0f, 3.05f, 0.0f);
+	play (f->world, 1);
+	g_assert_cmpfloat (lrg_wire_component_measure (LRG_WIRE_COMPONENT (part (f->world, "Cable"))), >, 9.04);
+	play (f->world, 200);
+	/* what it is plugged into, what it takes, and who switches it */
+	g_object_set (part (f->world, "Fuse"), "from", "Switch", NULL);
+	play (f->world, 1);
+	g_assert_cmpfloat (look (f->world, "Transformer").volts, >, 235.0);
+	play (f->world, 200);
+	(void) add_entity (f->world, "Button", g_object_new (LRG_TYPE_CONTROL_COMPONENT, "kind", LRG_CONTROL_KIND_INPUT, "value", 0.0f, NULL));
+	g_object_set (hand, "control", "Button", NULL);
+	play (f->world, 2);
+	g_assert_false (look (f->world, "Switch").closed);
+	play (f->world, 200);
+	g_assert_true (lrg_control_net_set (lrg_wiring_get_controls (w), "Button", 1.0));
+	play (f->world, 1);
+	g_assert_true (look (f->world, "Switch").closed);
+	play (f->world, 200);
+	/* one more, and one less */
+	(void) add_entity (f->world, "Late", g_object_new (LRG_TYPE_SOCKET_COMPONENT, "from", "Grid", NULL));
+	play (f->world, 1);
+	g_assert_cmpfloat (look (f->world, "Late").volts, >, 235.0);
+	play (f->world, 200);
+	(void) lrg_world3d_remove_entity (f->world, lrg_world3d_find_by_name (f->world, "Late"));
+	play (f->world, 1);
+	g_assert_cmpuint (lrg_wiring_find (w, "Late"), ==, 0);
+	/* the state of another time, put in from outside */
+	{
+		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+		g_autoptr(GError)         error = NULL;
+
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (electric (f->world)), buffer);
+		g_assert_true (lrg_electric_part_component_set_closed (part (f->world, "House/Switch"), FALSE));
+		play (f->world, 200);
+		lrg_state_buffer_rewind (buffer);
+		g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (electric (f->world)), buffer, &error));
+		g_assert_no_error (error);
+		play (f->world, 1);
+		g_assert_cmpfloat (look (f->world, "Lamp/lamp").watts, >, 60.0);
+	}
+}
+
 typedef struct
 {
 	Fixture *f;
@@ -678,6 +761,7 @@ main (int   argc,
 	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
 	g_test_add ("/electric-level/level", Fixture, NULL, set_up, test_level, tear_down);
 	g_test_add ("/electric-level/off", Fixture, NULL, set_up, test_off, tear_down);
+	g_test_add ("/electric-level/stirred", Fixture, NULL, set_up, test_stirred, tear_down);
 	g_test_add ("/electric-level/opened", Fixture, GUINT_TO_POINTER (0), set_up, test_opened, tear_down);
 	g_test_add ("/electric-level/opened/removes-itself", Fixture, GUINT_TO_POINTER (1), set_up, test_opened, tear_down);
 	g_test_add ("/electric-level/opened/removes-all", Fixture, GUINT_TO_POINTER (2), set_up, test_opened, tear_down);

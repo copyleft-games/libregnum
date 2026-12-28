@@ -15,6 +15,7 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
 #include "../substance/lrg-substance-library.h"
+#include "../substance/lrg-substance-private.h"
 #include "../substance/lrg-substance-property.h"
 #include "lrg-circuit-private.h"
 #include "lrg-wiring-private.h"
@@ -84,6 +85,7 @@ typedef struct
 	/* what was found last, and for what: only spares doing it again */
 	gdouble       ohms_at[2];         /* K; 0: nothing yet */
 	gdouble       ohms_are[2];        /* by the metre at that */
+	guint         ohms_of;            /* and at this number of changes to materials */
 	gconstpointer signal;             /* the block of is.control, */
 	gboolean      signal_not;
 	guint64       signal_of;          /* as long as this is the number of the net's changes */
@@ -554,13 +556,20 @@ unmake (LrgWiring *self,
 				(void) lrg_circuit_remove_node (self->circuit, item->port[p][k]);
 }
 
-/* Tells the circuit what the conductors of a cable have, by their temperature. */
-/* The same of a cable, which asks for the ohms at two temperatures again and again. */
+/* ohms_by_metre() of a cable, which asks for two temperatures again and again. */
 static gdouble
 ohms_now (Item   *item,
           guint   which,
           gdouble kelvin)
 {
+	const guint now = _lrg_substance_get_changes ();
+
+	/* the metal may have been made another one while the level runs */
+	if (item->ohms_of != now)
+	{
+		item->ohms_at[0] = item->ohms_at[1] = 0.0;
+		item->ohms_of = now;
+	}
 	if (item->ohms_at[which] != kelvin)
 	{
 		item->ohms_are[which] = ohms_by_metre (item->metal, item->is.area, kelvin);
@@ -569,6 +578,7 @@ ohms_now (Item   *item,
 	return item->ohms_are[which];
 }
 
+/* Tells the circuit what the conductors of a cable have, by their temperature. */
 static void
 tell_ohms (LrgWiring *self,
            Item      *item)

@@ -301,14 +301,7 @@ _lrg_component_get_owner_unchecked (LrgComponent *self)
     return priv->owner;
 }
 
-/*
- * lrg_component_get_enabled:
- * @self: an #LrgComponent
- *
- * Gets whether this component is enabled.
- *
- * Returns: %TRUE if the component is enabled
- */
+/* Another number whenever a component or an entity is switched on or off. */
 static guint64 switch_revision = 1;
 
 guint64
@@ -323,6 +316,14 @@ _lrg_component_note_switch (void)
     switch_revision++;
 }
 
+/*
+ * lrg_component_get_enabled:
+ * @self: an #LrgComponent
+ *
+ * Gets whether this component is enabled.
+ *
+ * Returns: %TRUE if the component is enabled
+ */
 gboolean
 lrg_component_get_enabled (LrgComponent *self)
 {
