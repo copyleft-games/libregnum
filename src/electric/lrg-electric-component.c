@@ -42,6 +42,8 @@ struct _LrgElectricComponent
 	LrgDestructionWorld *destruction;   /* weak: whom it listens to */
 	gboolean     shaken;          /* something broke or was hit since the last step */
 	guint        things;          /* how many can break: nobody tells when one is taken away */
+	gboolean     stepping;
+	GPtrArray   *parts;           /* nullable: what list_parts() found in this step */
 	gfloat       ambient;
 	gfloat       soil;
 	LrgElectricLeaks *leaks;      /* where it is wet */
@@ -380,6 +382,7 @@ gather (LrgElectricComponent *self,
 			name = name_part (self, part);
 			_lrg_electric_part_join (part, self->wiring, name);
 			changed = TRUE;
+			g_clear_pointer (&self->parts, g_ptr_array_unref);
 		}
 		/* the wiring knows names; what was set may be a path or a GUID */
 		if (_lrg_electric_part_take_plugged (part))
@@ -644,14 +647,28 @@ on_spark (LrgWiring   *wiring,
 static GPtrArray *
 list_parts (LrgElectricComponent *self)
 {
-	GPtrArray           *out = g_ptr_array_new_with_free_func (g_object_unref);
-	g_autoptr(GPtrArray) all = self->home != NULL ? lrg_world3d_get_components_of_type (self->home, LRG_TYPE_ELECTRIC_PART_COMPONENT) : NULL;
+	GPtrArray           *out;
+	g_autoptr(GPtrArray) all = NULL;
 	guint                i;
 
+	/* A step asks several times.  What joins makes gather() forget the list, and one
+	 * that left since makes it anew here. */
+	if (self->parts != NULL && self->home != NULL)
+	{
+		for (i = 0; i < self->parts->len; i++)
+			if (!_lrg_electric_part_has_id_in (g_ptr_array_index (self->parts, i), self->wiring))
+				break;
+		if (i == self->parts->len)
+			return g_ptr_array_ref (self->parts);
+	}
+	g_clear_pointer (&self->parts, g_ptr_array_unref);
+	out = g_ptr_array_new_with_free_func (g_object_unref);
+	all = self->home != NULL ? lrg_world3d_get_components_of_type (self->home, LRG_TYPE_ELECTRIC_PART_COMPONENT) : NULL;
 	for (i = 0; all != NULL && i < all->len; i++)
-		if (lrg_electric_part_component_get_wiring (g_ptr_array_index (all, i)) == self->wiring &&
-		    lrg_electric_part_component_get_id (g_ptr_array_index (all, i)) != 0)
+		if (_lrg_electric_part_has_id_in (g_ptr_array_index (all, i), self->wiring))
 			g_ptr_array_add (out, g_object_ref (g_ptr_array_index (all, i)));
+	if (self->stepping && self->home != NULL)
+		self->parts = g_ptr_array_ref (out);
 	return out;
 }
 
@@ -762,15 +779,16 @@ burn_wires (LrgElectricComponent *self,
 	for (i = 0; i < parts->len; i++)
 	{
 		LrgElectricPartComponent *part = g_ptr_array_index (parts, i);
-		LrgWiringReading          now;
+		gdouble                   fire = 0.0;
 		LrgWiringHeat             heat;
 		gfloat                    at[3];
 
-		if (!LRG_IS_WIRE_COMPONENT (part) || !lrg_electric_part_component_read (part, &now) || !(now.fire > 0.0))
+		if (!LRG_IS_WIRE_COMPONENT (part) || lrg_electric_part_component_get_wiring (part) != self->wiring ||
+		    !_lrg_wiring_get_harm (self->wiring, lrg_electric_part_component_get_id (part), NULL, &fire) || !(fire > 0.0))
 			continue;
 		lrg_wiring_get_heat (self->wiring, &heat);
-		_lrg_wire_get_at (LRG_WIRE_COMPONENT (part), 0.125 * (0.5 + (gdouble) ((guint) fmod (heat.burnt / (now.fire * seconds), 8.0))), at);
-		give_heat (self, at, now.fire * seconds, TRUE);
+		_lrg_wire_get_at (LRG_WIRE_COMPONENT (part), 0.125 * (0.5 + (gdouble) ((guint) fmod (heat.burnt / (fire * seconds), 8.0))), at);
+		give_heat (self, at, fire * seconds, TRUE);
 	}
 }
 
@@ -888,6 +906,7 @@ lrg_electric_component_fixed_update (LrgComponent *component,
 	}
 	/* a handler of what opens may take this away, and the wiring with it */
 	g_object_ref (self);
+	self->stepping = TRUE;
 	look_at_wires (self);
 	wet (self, world, (gdouble) step);
 	if (self->home == world)
@@ -900,6 +919,8 @@ lrg_electric_component_fixed_update (LrgComponent *component,
 		burn_wires (self, (gdouble) step);
 		tell (self);
 	}
+	self->stepping = FALSE;
+	g_clear_pointer (&self->parts, g_ptr_array_unref);
 	g_object_unref (self);
 }
 
@@ -1251,6 +1272,7 @@ lrg_electric_component_finalize (GObject *object)
 	LrgElectricComponent *self = LRG_ELECTRIC_COMPONENT (object);
 
 	g_clear_weak_pointer (&self->home);
+	g_clear_pointer (&self->parts, g_ptr_array_unref);
 	forget_struck (self);
 	(void) g_signal_handlers_disconnect_by_data (self->wiring, self);
 	(void) g_signal_handlers_disconnect_by_data (lrg_wiring_get_controls (self->wiring), self);

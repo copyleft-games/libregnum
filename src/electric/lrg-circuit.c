@@ -55,6 +55,11 @@ typedef struct
 	gboolean       off;     /* it only lets through the other way */
 	gdouble        amps;
 	gdouble        amps2;
+	/* a filament that a step of calm_seconds at calm_share left at calm_kelvin; 0
+	 * seconds: none did.  Only spares reckoning it again, so it is in no state */
+	gdouble        calm_kelvin;
+	gdouble        calm_share;
+	gdouble        calm_seconds;
 } Part;
 
 struct _Island
@@ -1358,9 +1363,15 @@ step_part (LrgCircuit *self,
 			self->ledger.used += volts * amps * seconds;
 			if (part->broken && was <= 293.151)
 				return FALSE;
-			part->kelvin = _lrg_circuit_filament_step (was, share, seconds);
+			if (seconds != part->calm_seconds || share != part->calm_share || was != part->calm_kelvin || seconds == 0.0)
+				part->kelvin = _lrg_circuit_filament_step (was, share, seconds);
 			if (fabs (part->kelvin - was) < 1e-4)
+			{
 				part->kelvin = was;
+				part->calm_kelvin = was;
+				part->calm_share = share;
+				part->calm_seconds = seconds;
+			}
 			else
 			{
 				ohms = part->is.volts * part->is.volts / part->is.watts * _lrg_circuit_filament_ohms (part->kelvin);

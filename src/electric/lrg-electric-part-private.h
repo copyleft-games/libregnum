@@ -63,6 +63,9 @@ G_GNUC_INTERNAL LrgEntity3D *   _lrg_electric_part_find_end (LrgElectricPartComp
 
 /* ----- For LrgElectricComponent ----- */
 
+/* Whether it is a part of @wiring that has a number there. */
+G_GNUC_INTERNAL gboolean        _lrg_electric_part_has_id_in (LrgElectricPartComponent *self,
+                                                              LrgWiring                *wiring);
 /* Whether it is in @wiring as it should be; else it has to join it. */
 G_GNUC_INTERNAL gboolean        _lrg_electric_part_is_in    (LrgElectricPartComponent *self,
                                                              LrgWiring                *wiring);
