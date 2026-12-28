@@ -46,6 +46,9 @@ enum
 
 static guint signals[N_SIGNALS];
 
+/* of the thread of the levels, as they are */
+static guint64 part_changes = 1;
+
 /* ==========================================================================
  * Properties, by a table
  * ========================================================================== */
@@ -182,6 +185,7 @@ _lrg_electric_part_set_property (GObject      *object,
 		_lrg_electric_part_get_now (self, &now);
 		priv->failed = FALSE;
 		priv->plugged = TRUE;
+		part_changes++;
 		if (priv->wiring != NULL && priv->id != 0)
 			(void) lrg_wiring_join (priv->wiring, priv->id, prop_id == 1 ? g_value_get_string (value) : now.from,
 			                        prop_id == 2 ? g_value_get_string (value) : now.to);
@@ -191,6 +195,7 @@ _lrg_electric_part_set_property (GObject      *object,
 		(void) g_set_str ((gchar **) at, g_value_get_string (value));
 		priv->failed = FALSE;
 		priv->plugged = TRUE;
+		part_changes++;
 		/* what the wiring refuses it says when the part joins it anew */
 		if (priv->wiring != NULL && priv->id != 0 && !lrg_wiring_set_control (priv->wiring, priv->id, priv->is.control))
 		{
@@ -296,6 +301,18 @@ _lrg_electric_part_get_part (LrgElectricPartComponent *self)
  * Being in a wiring
  * ========================================================================== */
 
+guint64
+_lrg_electric_part_get_changes (void)
+{
+	return part_changes;
+}
+
+void
+_lrg_electric_part_note_change (void)
+{
+	part_changes++;
+}
+
 gboolean
 _lrg_electric_part_has_id_in (LrgElectricPartComponent *self,
                               LrgWiring                *wiring)
@@ -329,6 +346,7 @@ _lrg_electric_part_join (LrgElectricPartComponent *self,
 		klass->describe (self, &part);
 	priv->id = lrg_wiring_add (wiring, name, &part, &error);
 	priv->failed = priv->id == 0;
+	part_changes++;
 	g_set_weak_pointer (&priv->wiring, wiring);
 	if (name != priv->name)
 	{
@@ -372,6 +390,9 @@ _lrg_electric_part_leave (LrgElectricPartComponent *self)
 		priv->has_kept = _lrg_wiring_keep (wiring, priv->id, &priv->kept);
 		(void) lrg_wiring_remove (wiring, priv->id);
 	}
+	/* one that is off is told to leave again and again */
+	if (priv->wiring != NULL || priv->id != 0 || priv->failed)
+		part_changes++;
 	g_clear_weak_pointer (&priv->wiring);
 	priv->id = 0;
 	priv->failed = FALSE;
@@ -392,6 +413,7 @@ _lrg_electric_part_refind (LrgElectricPartComponent *self)
 		return;
 	priv->id = lrg_wiring_find (priv->wiring, priv->name);
 	priv->failed = FALSE;
+	part_changes++;
 }
 
 gboolean

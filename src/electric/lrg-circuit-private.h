@@ -34,6 +34,16 @@ typedef struct
 	gdouble *work;
 	gint    *mark;
 	gint    *way;
+	gdouble *x;             /* of the solution */
+	/* what the last factorisation was made of: rows that nothing changed below are
+	 * as they were */
+	gboolean known;
+	gdouble *was_a;
+	gdouble *was_diagonal;
+	guint8  *stale;
+	guint   *way_first;     /* n + 1: the ways of all rows, in their order */
+	guint   *way_column;
+	guint   *way_at;        /* where the entry of this row is in its column of L */
 } LrgSparse;
 
 /* @pairs: 2 n_pairs unknowns that have an entry in common; one may come twice */
@@ -47,11 +57,21 @@ void        _lrg_sparse_add       (LrgSparse       *self,
                                    guint            i,
                                    guint            j,
                                    gdouble          value);
-/* FALSE when it is not positive definite */
+/* where _lrg_sparse_add() adds: a number below n is one of the diagonal, by its rank;
+ * n and more are entries of a.  It stays so for as long as the pattern lives. */
+guint       _lrg_sparse_find      (const LrgSparse *self,
+                                   guint            i,
+                                   guint            j);
+/* FALSE when it is not positive definite.  Only rows that changed since the last
+ * time, and those above them in the tree, are worked out. */
 gboolean    _lrg_sparse_factorise (LrgSparse       *self);
 void        _lrg_sparse_solve     (LrgSparse       *self,
                                    const gdouble   *right,
                                    gdouble         *out);
+
+/* the same in place, of @x by the rank of the unknowns */
+void        _lrg_sparse_solve_ranked (const LrgSparse *self,
+                                      gdouble         *x);
 
 /* emf of a battery by how full it is, as a share of its volts */
 gdouble     _lrg_circuit_battery_volts (gdouble level);
@@ -74,6 +94,14 @@ G_GNUC_INTERNAL gboolean _lrg_circuit_put (LrgCircuit              *self,
 G_GNUC_INTERNAL void     _lrg_circuit_set_worn (LrgCircuit *self,
                                                 guint       part,
                                                 gdouble     worn);
+/* the watts of lrg_circuit_read() of a part with two ends that is no load and no source */
+G_GNUC_INTERNAL gdouble  _lrg_circuit_get_watts (LrgCircuit *self,
+                                                 guint       part);
+/* whether it is closed, and broken; both as they are, FALSE: there is none */
+G_GNUC_INTERNAL gboolean _lrg_circuit_get_closed (LrgCircuit *self,
+                                                  guint       part,
+                                                  gboolean   *closed,
+                                                  gboolean   *broken);
 /* While @told nothing in it opens or breaks by itself: LrgElectricNet says when. */
 G_GNUC_INTERNAL void     _lrg_circuit_set_told (LrgCircuit *self,
                                                 gboolean    told);

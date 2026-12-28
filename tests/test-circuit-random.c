@@ -283,7 +283,7 @@ test_nets (void)
 	g_assert_cmpfloat (worst[1], <, 1e-8);
 }
 
-/* Switches thrown at random: the same as one built like that from the start. */
+/* Up to five changes at a time, of switches, ohms and volts: the same as one built like that from the start. */
 static void
 test_switching (void)
 {
@@ -304,12 +304,32 @@ test_switching (void)
 		c = build (&net, NULL, nodes[0], ids[0]);
 		for (step = 0; step < 25; step++)
 		{
-			const guint           k = (guint) g_rand_int_range (rand, 0, (gint) net.n_parts);
 			g_autoptr(LrgCircuit) d = NULL;
+			gint                  changes = g_rand_int_range (rand, 1, 6);
 			guint                 i;
 
-			net.parts[k].open = !net.parts[k].open;
-			g_assert_true (lrg_circuit_set_closed (c, ids[0][k], !net.parts[k].open));
+			while (changes-- > 0)
+			{
+				const guint     k = (guint) g_rand_int_range (rand, 0, (gint) net.n_parts);
+				LrgCircuitPart *p = &net.parts[k];
+				const gint      what = g_rand_int_range (rand, 0, 3);
+
+				if (what == 0 && p->kind != LRG_CIRCUIT_KIND_TRANSFORMER)
+				{
+					p->ohms = pow (10.0, g_rand_double_range (rand, -3.0, 5.0));
+					g_assert_true (lrg_circuit_set_ohms (c, ids[0][k], p->ohms));
+				}
+				else if (what == 1 && p->kind == LRG_CIRCUIT_KIND_SOURCE)
+				{
+					p->volts = g_rand_double_range (rand, -400.0, 400.0);
+					g_assert_true (lrg_circuit_set_volts (c, ids[0][k], p->volts));
+				}
+				else
+				{
+					p->open = !p->open;
+					g_assert_true (lrg_circuit_set_closed (c, ids[0][k], !p->open));
+				}
+			}
 			d = build (&net, NULL, nodes[1], ids[1]);
 			for (i = 0; i < net.n_parts; i++)
 			{

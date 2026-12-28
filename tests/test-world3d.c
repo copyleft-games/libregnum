@@ -1844,6 +1844,129 @@ test_world3d_hooks_change_tree (void)
 	}
 }
 
+/* Removes entities in the middle of a phase. */
+typedef struct
+{
+	LrgComponent parent_instance;
+	GString     *log;
+	LrgEntity3D *victims[3];
+	LrgEntity3D *moves;            /* put under @to */
+	LrgEntity3D *to;
+} TestReaper;
+
+typedef struct
+{
+	LrgComponentClass parent_class;
+} TestReaperClass;
+
+GType test_reaper_get_type (void);
+G_DEFINE_TYPE (TestReaper, test_reaper, LRG_TYPE_COMPONENT)
+
+static void
+reaper_update (LrgComponent *c,
+               gfloat        delta)
+{
+	TestReaper  *self = (TestReaper *)c;
+	LrgEntity3D *entity = lrg_component_get_entity (c);
+	LrgWorld3D  *world = lrg_entity3d_get_world (entity);
+	guint        i;
+
+	(void)delta;
+	g_string_append_printf (self->log, "%s;", lrg_entity3d_get_name (entity));
+	for (i = 0; i < 3; i++)
+		if (self->victims[i] != NULL)
+			(void)lrg_world3d_remove_entity (world, g_steal_pointer (&self->victims[i]));
+	if (self->moves != NULL)
+		(void)lrg_entity3d_set_parent (g_steal_pointer (&self->moves), self->to, FALSE);
+}
+
+static void
+test_reaper_class_init (TestReaperClass *klass)
+{
+	LRG_COMPONENT_CLASS (klass)->update = reaper_update;
+}
+
+static void
+test_reaper_init (TestReaper *self)
+{
+}
+
+/* The world alone holds the entity. */
+static TestReaper *
+add_reaper (LrgWorld3D  *world,
+            LrgEntity3D *parent,
+            const gchar *name,
+            GString     *log)
+{
+	g_autoptr(LrgEntity3D) entity = lrg_entity3d_new_with_name (name);
+	TestReaper            *self = g_object_new (test_reaper_get_type (), NULL);
+
+	self->log = log;
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (self));
+	g_object_unref (self);
+	if (parent != NULL)
+		(void)lrg_entity3d_add_child (parent, entity);
+	else
+		lrg_world3d_add_entity (world, entity);
+	return self;
+}
+
+static LrgEntity3D *
+entity_of (TestReaper *self)
+{
+	return lrg_component_get_entity (LRG_COMPONENT (self));
+}
+
+/* Nobody but the tree holds what is removed while the tree is gone through: before,
+ * after and around who removes it, itself, and from two depths at once. */
+static void
+test_world3d_removed_in_phase (void)
+{
+	g_autoptr(GString)    log = g_string_new (NULL);
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	TestReaper           *a = add_reaper (world, NULL, "a", log);
+	TestReaper           *b = add_reaper (world, NULL, "b", log);
+	TestReaper           *b1 = add_reaper (world, entity_of (b), "b1", log);
+	TestReaper           *b2 = add_reaper (world, entity_of (b), "b2", log);
+	TestReaper           *b3 = add_reaper (world, entity_of (b), "b3", log);
+	TestReaper           *c = add_reaper (world, NULL, "c", log);
+	TestReaper           *d = add_reaper (world, NULL, "d", log);
+	gpointer              gone[4] = { entity_of (a), entity_of (b2), entity_of (c), entity_of (b) };
+	guint                 i;
+
+	(void)b3;
+	for (i = 0; i < 4; i++)
+		g_object_add_weak_pointer (gone[i], &gone[i]);
+	b1->victims[0] = entity_of (a);
+	b1->victims[1] = entity_of (b2);
+	b1->victims[2] = entity_of (c);
+	lrg_world3d_update (world, 0.1f);
+	g_assert_cmpstr (log->str, ==, "a;b;b1;b3;d;");
+	/* and nothing keeps it when the phase is over */
+	g_assert_null (gone[0]);
+	g_assert_null (gone[1]);
+	g_assert_null (gone[2]);
+	/* the parent of who calls, with all that is below it */
+	g_string_truncate (log, 0);
+	b1->victims[0] = entity_of (b);
+	lrg_world3d_update (world, 0.1f);
+	g_assert_cmpstr (log->str, ==, "b;b1;b3;d;");
+	g_assert_null (gone[3]);
+	/* what is moved on is called where it comes to, and once; itself */
+	g_string_truncate (log, 0);
+	a = add_reaper (world, NULL, "e", log);
+	b = add_reaper (world, NULL, "f", log);
+	d->moves = entity_of (a);
+	d->to = entity_of (b);
+	lrg_world3d_update (world, 0.1f);
+	g_assert_cmpstr (log->str, ==, "d;f;e;");
+	g_string_truncate (log, 0);
+	d->victims[0] = entity_of (d);
+	lrg_world3d_update (world, 0.1f);
+	lrg_world3d_update (world, 0.1f);
+	g_assert_cmpstr (log->str, ==, "d;f;e;f;e;");
+}
+
 /* A component that takes a part of itself out of the entity when it goes. */
 static void
 test_world3d_component_takes_part (void)
@@ -2055,6 +2178,7 @@ main (int   argc,
     g_test_add_func ("/world3d/world/component-world-hooks", test_world3d_component_world_hooks);
     g_test_add_func ("/world3d/world/hooks-change-tree", test_world3d_hooks_change_tree);
     g_test_add_func ("/world3d/world/component-takes-part", test_world3d_component_takes_part);
+    g_test_add_func ("/world3d/world/removed-in-phase", test_world3d_removed_in_phase);
     g_test_add_func ("/world3d/world/bad-frame-times", test_world3d_bad_frame_times);
     g_test_add_func ("/world3d/world/long-clocks", test_world3d_long_clocks);
     g_test_add_func ("/world3d/world/phase-order", test_world3d_phase_order);

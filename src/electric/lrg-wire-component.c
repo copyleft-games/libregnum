@@ -26,7 +26,9 @@
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "../world3d/lrg-world3d-revision-private.h"
 #include "lrg-electric-part-private.h"
+#include "lrg-wiring-private.h"
 
 #define PIECES    12u          /* of a line that hangs through */
 #define SEGMENTS  16u          /* of an end that swings */
@@ -37,6 +39,16 @@
 #define BLAST     0.5          /* of its strength that a blast must have there to tear it */
 #define FAR_DOWN  1000.0f
 
+/* All that the way of a cable follows from */
+typedef struct
+{
+	guint64    tree;
+	guint64    moves;
+	guint64    joins;
+	guint      id;
+	LrgWiring *wiring;       /* not held: only compared */
+} Basis;
+
 struct _LrgWireComponent
 {
 	LrgElectricPartComponent parent_instance;
@@ -44,6 +56,8 @@ struct _LrgWireComponent
 	gfloat                   slack;
 	gboolean                 breaks;
 	LrgWireLaid              laid;
+	gboolean                 calm;         /* on basis looked_on there was nothing to be done about it */
+	Basis                    looked_on;
 	/* for the eye */
 	GArray                  *drawn;        /* the way that is drawn now */
 	gdouble                  drawn_area;
@@ -51,6 +65,8 @@ struct _LrgWireComponent
 	LrgRope                 *rope[2];
 	gdouble                  drawn_cut;    /* where it was cut then, 0: it was whole */
 	guint                    still;        /* frames in which its ends did not move */
+	gboolean                 done;         /* on basis drawn_on it is drawn, whole as it is */
+	Basis                    drawn_on;
 };
 
 G_DEFINE_FINAL_TYPE (LrgWireComponent, lrg_wire_component, LRG_TYPE_ELECTRIC_PART_COMPONENT)
@@ -71,6 +87,30 @@ typedef struct
 /* ==========================================================================
  * The way it goes
  * ========================================================================== */
+
+/* FALSE: it is in no wiring, and nobody says when its ends change. */
+static gboolean
+find_basis (LrgWireComponent *self,
+            Basis            *out)
+{
+	LrgWorld3D *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+
+	out->wiring = lrg_electric_part_component_get_wiring (LRG_ELECTRIC_PART_COMPONENT (self));
+	out->id = lrg_electric_part_component_get_id (LRG_ELECTRIC_PART_COMPONENT (self));
+	if (world == NULL || out->wiring == NULL || out->id == 0)
+		return FALSE;
+	out->tree = _lrg_world3d_get_tree_revision (world);
+	out->moves = _lrg_entity3d_get_move_revision ();
+	out->joins = _lrg_wiring_get_changes (out->wiring);
+	return TRUE;
+}
+
+static gboolean
+is_same_basis (const Basis *a,
+               const Basis *b)
+{
+	return a->tree == b->tree && a->moves == b->moves && a->joins == b->joins && a->id == b->id && a->wiring == b->wiring;
+}
 
 /* Where it goes in the level: from what feeds it by the children of its entity to what
  * it leads to.  An end that is not there is where its entity is. */
@@ -217,6 +257,7 @@ _lrg_wire_set_laid (LrgWireComponent  *self,
                     const LrgWireLaid *laid)
 {
 	self->laid = *laid;
+	self->calm = FALSE;
 }
 
 static gboolean
@@ -289,6 +330,19 @@ find_give (LrgWireComponent *self)
 	return isfinite (give) ? CLAMP (give, LEAST_GIVE, 1.0) : 0.2;
 }
 
+gboolean
+_lrg_wire_is_calm (LrgWireComponent *self)
+{
+	Basis now;
+	guint harm = 0;
+
+	if (!find_basis (self, &now) || !_lrg_wiring_get_harm (now.wiring, now.id, &harm, NULL))
+		return FALSE;
+	if (!self->breaks || (harm & LRG_WIRING_HARM_CUT) != 0)
+		return !self->laid.known;
+	return self->laid.known && self->calm && is_same_basis (&now, &self->looked_on);
+}
+
 guint
 _lrg_wire_look (LrgWireComponent *self,
                 gboolean          shaken,
@@ -334,6 +388,7 @@ _lrg_wire_look (LrgWireComponent *self,
 				longest = i;
 		return harm_it (self, LRG_WIRING_HARM_CUT, share_of (way, longest, 0.5));
 	}
+	self->calm = length <= MAX (now.length, self->laid.laid) * (1.0 + LEAST_GIVE) && find_basis (self, &self->looked_on);
 	/* what held it is gone, and took it along */
 	if (more || (shaken && self->laid.held != 0))
 	{
@@ -828,18 +883,25 @@ lrg_wire_component_late_update (LrgComponent *component,
 {
 	LrgWireComponent         *self = LRG_WIRE_COMPONENT (component);
 	LrgEntity3D              *entity = lrg_component_get_entity (component);
-	LrgComponent             *renderer = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT) : NULL;
+	LrgComponent             *renderer;
 	const LrgWiringPart      *is = _lrg_electric_part_get_part (LRG_ELECTRIC_PART_COMPONENT (self));
 	g_autoptr(GArray)         way = NULL;
 	g_autoptr(LrgMeshProfile) profile = NULL;
 	LrgMeshData              *mesh = NULL;
 	LrgWiringReading          now;
+	Basis                     basis;
+	guint                     harm;
 	gdouble                   across;
 	gdouble                   cut = 0.0;
 	gboolean                  same;
 	guint                     i;
 	gfloat                    in[4][3];
 
+	if (self->done && self->drawn != NULL && self->drawn_area == is->area && find_basis (self, &basis) && is_same_basis (&basis, &self->drawn_on) &&
+	    _lrg_wiring_get_harm (basis.wiring, basis.id, &harm, NULL) && (harm & LRG_WIRING_HARM_CUT) == 0)
+		return;
+	self->done = FALSE;
+	renderer = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT) : NULL;
 	if (renderer == NULL)
 		return;
 	way = find_way (self);
@@ -853,6 +915,8 @@ lrg_wire_component_late_update (LrgComponent *component,
 		cut = now.where;
 	same = self->drawn != NULL && self->drawn->len == way->len && self->drawn_area == is->area && way->len > 0 && self->drawn_cut == cut &&
 	       memcmp (self->drawn->data, way->data, way->len * sizeof (Point)) == 0 && memcmp (self->drawn_in, in, sizeof in) == 0;
+	if (cut == 0.0)
+		self->done = find_basis (self, &self->drawn_on);
 	if (same && (cut == 0.0 || self->still > 30))
 		return;
 	if (self->drawn_cut != cut)

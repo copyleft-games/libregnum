@@ -3521,6 +3521,8 @@ voxel_stream_frame (gpointer state,
  * power: a building of 20 floors as a level (0.42), one fixed step a frame
  *   power-idle     561 electric parts and 40 blocks of logic; nothing is switched
  *   power-switch   the same, with a lamp switched each frame
+ *   wiring-idle, wiring-switch
+ *                  the same without the level: only the step of its LrgWiring
  *   machines       40 motors that drive 80 shafts over 80 belts
  * -------------------------------------------------------------------------- */
 
@@ -3622,6 +3624,26 @@ power_switch_frame (gpointer state,
 
 	(void) lrg_electric_part_component_set_closed (st->lamp, (frame_index & 1u) != 0);
 	lrg_world3d_step (st->world, 1.0f / 60.0f);
+}
+
+static void
+wiring_idle_frame (gpointer state,
+                   guint    frame_index)
+{
+	PowerBenchState *st = state;
+
+	(void) frame_index;
+	lrg_wiring_step (lrg_electric_component_get_wiring (lrg_electric_component_find (st->world)), 1.0 / 60.0);
+}
+
+static void
+wiring_switch_frame (gpointer state,
+                     guint    frame_index)
+{
+	PowerBenchState *st = state;
+
+	(void) lrg_electric_part_component_set_closed (st->lamp, (frame_index & 1u) != 0);
+	wiring_idle_frame (state, frame_index);
 }
 
 static void
@@ -4273,6 +4295,10 @@ static const BenchScenario scenarios[] = {
 	  power_setup, power_idle_frame, power_teardown },
 	{ "power-switch", "power-idle with a lamp switched each frame",
 	  power_setup, power_switch_frame, power_teardown },
+	{ "wiring-idle", "power-idle without the level: the step of its wiring alone",
+	  power_setup, wiring_idle_frame, power_teardown },
+	{ "wiring-switch", "wiring-idle with a lamp switched each frame",
+	  power_setup, wiring_switch_frame, power_teardown },
 	{ "life-near", "200 creatures near a player, one step a frame",
 	  life_near_setup, life_frame, life_teardown },
 	{ "life-mid", "2000 deer 100 to 400 m from a player, one step a frame",

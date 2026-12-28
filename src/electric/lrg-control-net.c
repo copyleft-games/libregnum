@@ -63,6 +63,7 @@ struct _LrgControlNet
 	GDestroyNotify       meter_destroy;
 	gboolean             stepping;
 	gboolean             told;        /* somebody else reckons */
+	guint64              changes;     /* another number once blocks came or went */
 };
 
 enum
@@ -280,6 +281,7 @@ lrg_control_net_add (LrgControlNet         *self,
 	g_ptr_array_add (self->blocks, block);
 	g_hash_table_insert (self->names, block->name, block);
 	g_clear_pointer (&self->order, g_ptr_array_unref);
+	self->changes++;
 	return TRUE;
 }
 
@@ -317,6 +319,7 @@ lrg_control_net_change (LrgControlNet         *self,
 	(void) g_ptr_array_find (self->blocks, old, &at);
 	(void) g_hash_table_remove (self->names, name);
 	g_clear_pointer (&self->order, g_ptr_array_unref);
+	self->changes++;
 	block_free (old);
 	g_ptr_array_index (self->blocks, at) = block;
 	g_hash_table_insert (self->names, block->name, block);
@@ -337,6 +340,7 @@ lrg_control_net_remove (LrgControlNet *self,
 		return FALSE;
 	(void) g_hash_table_remove (self->names, name);
 	g_clear_pointer (&self->order, g_ptr_array_unref);
+	self->changes++;
 	(void) g_ptr_array_remove (self->blocks, block);
 	return TRUE;
 }
@@ -729,6 +733,42 @@ _lrg_control_net_tell (LrgControlNet *self,
 	}
 }
 
+guint64
+_lrg_control_net_get_changes (LrgControlNet *self)
+{
+	return self->changes;
+}
+
+gconstpointer
+_lrg_control_net_find (LrgControlNet *self,
+                       const gchar   *name,
+                       gboolean      *not)
+{
+	gconstpointer found = NULL;
+	Ask           ask;
+
+	if (name != NULL && read_ask (name, &ask))
+	{
+		found = g_hash_table_lookup (self->names, ask.name);
+		*not = ask.not;
+		ask_clear (&ask);
+	}
+	return found;
+}
+
+gboolean
+_lrg_control_net_is_found_on (LrgControlNet *self,
+                              gconstpointer  found,
+                              gboolean       not)
+{
+	Ask     ask = { 0 };
+	gdouble value;
+
+	ask.block = (Block *) found;
+	(void) read_plain (self, &ask, &value);
+	return (value >= ON) != not;
+}
+
 gboolean
 lrg_control_net_get (LrgControlNet *self,
                      const gchar   *name,
@@ -954,6 +994,7 @@ lrg_control_net_load_state (LrgSimStateful  *stateful,
 		return FALSE;
 	}
 	g_clear_pointer (&self->order, g_ptr_array_unref);
+	self->changes++;
 	g_hash_table_unref (self->names);
 	g_ptr_array_unref (self->blocks);
 	self->names = g_steal_pointer (&names);
@@ -981,6 +1022,7 @@ lrg_control_net_finalize (GObject *object)
 	if (self->meter_destroy != NULL)
 		self->meter_destroy (self->meter_data);
 	g_clear_pointer (&self->order, g_ptr_array_unref);
+	self->changes++;
 	g_hash_table_unref (self->names);
 	g_ptr_array_unref (self->blocks);
 	G_OBJECT_CLASS (lrg_control_net_parent_class)->finalize (object);

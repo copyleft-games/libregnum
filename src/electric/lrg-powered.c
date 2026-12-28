@@ -10,6 +10,7 @@
 #include "lrg-powered-private.h"
 #include "lrg-circuit-private.h"
 #include "../core/lrg-detmath-private.h"
+#include "../world3d/lrg-world3d-revision-private.h"
 
 G_DEFINE_INTERFACE (LrgPowered, lrg_powered, G_TYPE_OBJECT)
 
@@ -89,12 +90,28 @@ lrg_powered_set_power (LrgPowered     *self,
 void
 _lrg_powered_give (LrgEntity3D     *entity,
                    const LrgPower  *power,
-                   GPtrArray      **takers)
+                   GPtrArray      **takers,
+                   guint64         *tree)
 {
-	g_autoptr(GPtrArray) before = g_steal_pointer (takers);
-	g_autoptr(GPtrArray) now = g_ptr_array_new_with_free_func (g_object_unref);
+	LrgWorld3D          *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
+	const guint64        is = world != NULL ? _lrg_world3d_get_tree_revision (world) : 0;
+	g_autoptr(GPtrArray) before = NULL;
+	g_autoptr(GPtrArray) now = NULL;
 	guint                i;
 
+	/* nothing came or went: they are who they were */
+	if (*takers != NULL && power != NULL && is != 0 && *tree == is)
+	{
+		LrgPower left = *power;
+
+		now = g_ptr_array_ref (*takers);
+		for (i = 0; i < now->len && *takers == now; i++)
+			left.watts -= lrg_powered_set_power (g_ptr_array_index (now, i), &left);
+		return;
+	}
+	*tree = power != NULL ? is : 0;
+	before = g_steal_pointer (takers);
+	now = g_ptr_array_new_with_free_func (g_object_unref);
 	*takers = g_ptr_array_ref (now);
 	if (entity != NULL && power != NULL)
 	{

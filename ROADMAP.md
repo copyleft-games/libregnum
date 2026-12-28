@@ -6,6 +6,14 @@ Last updated: 2026-12-27
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
 
+### v0.44.2: a level at rest is left at rest
+
+- A building of 561 electric parts takes 0.12 ms a step at rest (was 0.4) and 0.42 ms while a lamp is switched in each (was 0.95); its wiring alone 0.05 and 0.21 ms, which is what the epic had planned. The results are the same to the bit.
+- The equations take up only the parts that were touched, and factorise only what a change reaches.
+- Every level gains: a phase goes through the entities without holding each of them, and entities without anything to call cost next to nothing.
+- `lrg-bench -s wiring-idle` and `-s wiring-switch` measure the electricity without its level.
+- **Fixed**: `make test` could read a dependency file that was still being written (`tests/test-build-config.sh`).
+
 ### v0.44.1: a level with electricity costs less
 
 - A building of 561 parts takes 0.4 ms a step at rest (was 0.6) and 0.95 ms while a lamp is switched in each (was 1.1), with the same results to the bit.

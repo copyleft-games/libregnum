@@ -56,6 +56,7 @@ struct _LrgShaftComponent
 	gfloat       rest[4];     /* its rotation before it turned */
 	gdouble      drawn;       /* radians it has turned to */
 	GPtrArray   *takers;
+	guint64      takers_tree;
 };
 
 struct _LrgGearboxComponent

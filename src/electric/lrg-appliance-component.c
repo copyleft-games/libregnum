@@ -10,6 +10,7 @@
 #include "lrg-appliance-component.h"
 #include "lrg-electric-part-private.h"
 #include "lrg-powered-private.h"
+#include "lrg-wiring-private.h"
 #include "../world3d/lrg-entity3d.h"
 
 struct _LrgApplianceComponent
@@ -20,6 +21,10 @@ struct _LrgApplianceComponent
 	gboolean         fed;
 	LrgPower         power;
 	GPtrArray       *takers;       /* that were told, and have to be told when it ends */
+	guint64          takers_tree;
+	gdouble          made_of[5];   /* what the last reading was made of, and */
+	LrgPower         made;         /* what it came to: most steps bring the same */
+	gboolean         is_made;
 };
 
 G_DEFINE_FINAL_TYPE (LrgApplianceComponent, lrg_appliance_component, LRG_TYPE_ELECTRIC_PART_COMPONENT)
@@ -51,7 +56,7 @@ lrg_appliance_kind_get_type (void)
 static void
 give (LrgApplianceComponent *self)
 {
-	_lrg_powered_give (lrg_component_get_entity (LRG_COMPONENT (self)), self->fed ? &self->power : NULL, &self->takers);
+	_lrg_powered_give (lrg_component_get_entity (LRG_COMPONENT (self)), self->fed ? &self->power : NULL, &self->takers, &self->takers_tree);
 }
 
 void
@@ -60,6 +65,9 @@ _lrg_appliance_put_power (LrgApplianceComponent *self,
 {
 	if (power == NULL && !self->fed)
 		return;
+	/* whoever feeds one that is off is found out in the next step */
+	if (power != NULL && lrg_electric_part_component_get_id (LRG_ELECTRIC_PART_COMPONENT (self)) == 0)
+		_lrg_electric_part_note_change ();
 	self->fed = power != NULL;
 	memset (&self->power, 0, sizeof self->power);
 	if (power != NULL)
@@ -72,13 +80,26 @@ lrg_appliance_component_stepped (LrgElectricPartComponent *part,
                                  LrgWiring                *wiring)
 {
 	const LrgWiringPart *is = _lrg_electric_part_get_part (part);
-	LrgWiringReading     now;
-	LrgPower             power;
+	gdouble              volts;
+	gdouble              watts;
+	gdouble              kelvin;
+	LrgApplianceComponent *self = LRG_APPLIANCE_COMPONENT (part);
+	gdouble                of[5];
 
-	if (!lrg_wiring_read (wiring, lrg_electric_part_component_get_id (part), &now))
+	if (!_lrg_wiring_read_load (wiring, lrg_electric_part_component_get_id (part), &volts, &watts, &kelvin))
 		return;
-	lrg_power_init (&power, now.volts / is->volts, now.watts, is->watts, is->kind == LRG_WIRING_KIND_LAMP ? now.kelvin : 0.0);
-	_lrg_appliance_put_power (LRG_APPLIANCE_COMPONENT (part), &power);
+	of[0] = volts;
+	of[1] = is->volts;
+	of[2] = watts;
+	of[3] = is->watts;
+	of[4] = is->kind == LRG_WIRING_KIND_LAMP ? kelvin : 0.0;
+	if (!self->is_made || memcmp (of, self->made_of, sizeof of) != 0)
+	{
+		lrg_power_init (&self->made, volts / is->volts, watts, is->watts, of[4]);
+		memcpy (self->made_of, of, sizeof of);
+		self->is_made = TRUE;
+	}
+	_lrg_appliance_put_power (self, &self->made);
 }
 
 static void

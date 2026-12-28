@@ -232,6 +232,9 @@ look_at_metal (LrgElectricLeaks *self,
 	guint   k;
 	guint   i;
 
+	/* a level without water */
+	if (liquids->len + oceans->len == 0)
+		return;
 	for (side = 0; side < 2; side++)
 		for (k = 0; k < 3; k++)
 		{
@@ -261,12 +264,16 @@ look_at_film (LrgElectricLeaks *self,
 {
 	LrgComponent       *wet = lrg_entity3d_get_component (entity, LRG_TYPE_CONDITION_COMPONENT);
 	const LrgCondition *condition = wet != NULL ? lrg_condition_component_get_condition (LRG_CONDITION_COMPONENT (wet)) : NULL;
-	const guint         live = lrg_wiring_get_node (self->wiring, id, FALSE, 0);
-	const guint         earth = lrg_wiring_get_node (self->wiring, id, FALSE, 2);
+	guint               live;
+	guint               earth;
 	gint                channel;
 	gdouble             film;
 
-	if (condition == NULL || live == 0 || earth == 0)
+	if (condition == NULL)
+		return;
+	live = lrg_wiring_get_node (self->wiring, id, FALSE, 0);
+	earth = lrg_wiring_get_node (self->wiring, id, FALSE, 2);
+	if (live == 0 || earth == 0)
 		return;
 	channel = lrg_condition_kinds_find_channel (_lrg_condition_get_kinds (condition), LRG_CONDITION_FILM);
 	film = channel >= 0 ? MIN (lrg_condition_get (condition, (guint) channel), FILM_MOST) : 0.0;
@@ -380,6 +387,13 @@ adjust (LrgCircuit *circuit,
 {
 	if (fabs (wants - *has) > CHANGED * *has && lrg_circuit_set_ohms (circuit, resistor, wants))
 		*has = wants;
+}
+
+gboolean
+_lrg_electric_leaks_is_due (LrgElectricLeaks *self,
+                            gdouble           step)
+{
+	return !(self->wait - step > 1e-9);
 }
 
 gboolean

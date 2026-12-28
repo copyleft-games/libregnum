@@ -14,9 +14,10 @@ G_BEGIN_DECLS
 
 /* Tells everything on @entity that wants to know what there is; with a @power of NULL,
  * and to who is not there any more, that it runs by itself.  @takers is who was told,
- * NULL at first.  Whoever hears of it may take the caller away: hold on to it. */
+ * NULL at first, and @tree the state of the level for which that holds, 0 at first.  Whoever hears of it may take the caller away: hold on to it. */
 G_GNUC_INTERNAL void _lrg_powered_give (LrgEntity3D    *entity,
                                         const LrgPower *power,
-                                        GPtrArray     **takers);
+                                        GPtrArray     **takers,
+                                        guint64        *tree);
 
 G_END_DECLS
