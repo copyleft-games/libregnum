@@ -55,6 +55,7 @@ typedef struct
 	gboolean       off;     /* it only lets through the other way */
 	gdouble        amps;
 	gdouble        amps2;
+	guint          index;   /* among the parts of its island */
 	/* a filament that a step of calm_seconds at calm_share left at calm_kelvin; 0
 	 * seconds: none did.  Only spares reckoning it again, so it is in no state */
 	gdouble        calm_kelvin;
@@ -65,7 +66,7 @@ typedef struct
 /* Where a part of an island is in its equations. */
 typedef struct
 {
-	guint    at[4];         /* the places of its ends; that of the earth is n */
+	guint    at[4];         /* the ranks of its ends in the matrix; that of the earth is n */
 	guint    slot[3];       /* of a and a, b and b, a and b in the matrix */
 	gboolean plain;         /* two ends, and nothing in it but a resistance */
 	guint8   joined;        /* what find_roots() last knew of it: JOINS and CLOSED */
@@ -86,9 +87,22 @@ struct _Island
 	gdouble   *out;
 	/* the same once more in one piece, for what is gone through again and again */
 	Link      *links;       /* of each part */
-	gdouble   *g;           /* of each part that is plain, as it now is */
-	gdouble   *volts;       /* n + 1: of each node, and of the earth */
-	gboolean   rooted;      /* joined of the links holds */
+	gdouble   *g;           /* of each part between its first two ends, as it now is, */
+	gdouble   *g2;          /* and between the others */
+	gdouble   *volts;       /* n + 1, by rank: of each node, and of the earth */
+	gdouble   *rest;        /* n + 1, by rank */
+	guint     *base;        /* by rank: the rank of the node that stands for it */
+	guint8    *tied;        /* by rank: whether it is one that is tied to 0 */
+	GArray    *odd;         /* parts that are not plain */
+	GArray    *talk;        /* sources and loads */
+	gboolean   rooted;      /* joined of the links, base and tied hold */
+	/* which parts add to an entry of the matrix, in their order: 4 times the part, 2
+	 * for its other two ends, 1 for what is taken away */
+	guint     *add_first;   /* of each entry, and one more */
+	guint     *add;
+	gboolean   coils;       /* it has a transformer, which adds in ways of its own */
+	gboolean   ready;       /* but for the parts in touched all of this is as it was solved */
+	GArray    *touched;
 };
 
 typedef struct
@@ -199,7 +213,16 @@ island_free (gpointer data)
 	g_free (island->out);
 	g_free (island->links);
 	g_free (island->g);
+	g_free (island->g2);
 	g_free (island->volts);
+	g_free (island->rest);
+	g_free (island->base);
+	g_free (island->tied);
+	g_array_unref (island->odd);
+	g_array_unref (island->talk);
+	g_free (island->add_first);
+	g_free (island->add);
+	g_array_unref (island->touched);
 	g_free (island);
 }
 
@@ -245,6 +268,11 @@ touch (LrgCircuit *self,
 		return;
 	island->moved = TRUE;
 	island->stiff |= stiff;
+	/* so many that all of it is to be looked at */
+	if (island->touched->len >= island->n_parts)
+		island->ready = FALSE;
+	else if (stiff)
+		g_array_append_val (island->touched, part->index);
 }
 
 static guint
@@ -279,11 +307,12 @@ link_part (LrgCircuit *self,
            Island     *island,
            guint       index)
 {
-	const Part *part = PART (self, island->parts[index]);
-	Link       *link = &island->links[index];
-	guint       ends[4];
-	guint       k;
+	Part *part = PART (self, island->parts[index]);
+	Link *link = &island->links[index];
+	guint ends[4];
+	guint k;
 
+	part->index = index;
 	get_ends (part, ends);
 	for (k = 0; k < 4; k++)
 		link->at[k] = k < count_ends (part->is.kind) && ends[k] != 0 ? NODE (self, ends[k])->place : island->n;
@@ -292,6 +321,69 @@ link_part (LrgCircuit *self,
 	link->slot[2] = link->at[0] < island->n && link->at[1] < island->n ? _lrg_sparse_find (island->sparse, link->at[0], link->at[1]) : NO_SLOT;
 	link->plain = count_ends (part->is.kind) == 2 && part->is.ratio == 0.0 && part->is.kind != LRG_CIRCUIT_KIND_SOURCE &&
 	              part->is.kind != LRG_CIRCUIT_KIND_ONE_WAY && part->is.kind != LRG_CIRCUIT_KIND_BATTERY;
+	if (!link->plain)
+		g_array_append_val (island->odd, index);
+	if (part->is.kind == LRG_CIRCUIT_KIND_SOURCE || part->is.kind == LRG_CIRCUIT_KIND_LOAD)
+		g_array_append_val (island->talk, index);
+	island->coils |= part->is.kind == LRG_CIRCUIT_KIND_TRANSFORMER;
+	for (k = 0; k < 4; k++)
+		if (link->at[k] < island->n)
+			link->at[k] = island->sparse->rank[link->at[k]];
+}
+
+/* Which entry of the matrix the k-th of six sums of a part goes to: its two pairs of
+ * ends, and of each the first, the second and both; NO_SLOT: to none. */
+static guint
+slot_of (const Island *island,
+         guint         index,
+         guint         k)
+{
+	const Link *link = &island->links[index];
+	guint       a;
+	guint       b;
+
+	if (k < 3)
+		return link->slot[k];
+	a = link->at[2];
+	b = link->at[3];
+	if (k == 5)
+		return a < island->n && b < island->n ? _lrg_sparse_find (island->sparse, island->sparse->order[a], island->sparse->order[b]) : NO_SLOT;
+	a = k == 3 ? a : b;
+	return a < island->n ? a : NO_SLOT;
+}
+
+static void
+list_adds (LrgCircuit *self,
+           Island     *island)
+{
+	const guint       n_slots = island->n + island->sparse->a_first[island->n];
+	g_autofree guint *n = g_new0 (guint, n_slots + 1);
+	guint             pass;
+	guint             i;
+	guint             k;
+
+	(void) self;
+	island->add_first = g_new0 (guint, n_slots + 1);
+	for (pass = 0; pass < 2; pass++)
+	{
+		for (i = 0; i < island->n_parts; i++)
+			for (k = 0; k < 6; k++)
+			{
+				const guint slot = slot_of (island, i, k);
+
+				if (slot == NO_SLOT)
+					continue;
+				if (pass == 1)
+					island->add[island->add_first[slot] + n[slot]] = 4 * i + (k >= 3 ? 2 : 0) + (k % 3 == 2 ? 1 : 0);
+				n[slot]++;
+			}
+		if (pass == 1)
+			break;
+		for (i = 0; i < n_slots; i++)
+			island->add_first[i + 1] = island->add_first[i] + n[i];
+		island->add = g_new (guint, MAX (island->add_first[n_slots], 1));
+		memset (n, 0, sizeof (guint) * n_slots);
+	}
 }
 
 /* Puts the nodes without an island into new ones. */
@@ -373,7 +465,14 @@ make_islands (LrgCircuit *self)
 			island->out = g_new0 (gdouble, island->n);
 			island->links = g_new0 (Link, MAX (island->n_parts, 1));
 			island->g = g_new0 (gdouble, MAX (island->n_parts, 1));
+			island->g2 = g_new0 (gdouble, MAX (island->n_parts, 1));
 			island->volts = g_new0 (gdouble, island->n + 1);
+			island->rest = g_new0 (gdouble, island->n + 1);
+			island->base = g_new0 (guint, island->n);
+			island->tied = g_new0 (guint8, island->n);
+			island->odd = g_array_new (FALSE, FALSE, sizeof (guint));
+			island->talk = g_array_new (FALSE, FALSE, sizeof (guint));
+			island->touched = g_array_new (FALSE, FALSE, sizeof (guint));
 			island->n = island->n_parts = 0;
 		}
 	}
@@ -405,6 +504,7 @@ make_islands (LrgCircuit *self)
 		island->sparse = _lrg_sparse_new (island->n, (const guint *) (gpointer) pairs->data, pairs->len / 2);
 		for (k = 0; k < island->n_parts; k++)
 			link_part (self, island, k);
+		list_adds (self, island);
 		island->stiff = island->moved = TRUE;
 		self->orders++;
 		g_ptr_array_add (self->islands, island);
@@ -467,55 +567,33 @@ copper_of (const Part *part)
 /* The conductances as they are before anything is known of the voltages: the
  * answer must not depend on what was before. */
 static void
-begin_parts (LrgCircuit *self,
-             Island     *island)
+begin_part (Part *part)
 {
-	guint i;
-
-	for (i = 0; i < island->n_parts; i++)
-	{
-		Part *part = PART (self, island->parts[i]);
-
-		part->off = FALSE;
-		part->g2 = part->gu = 0.0;
-		if (!part->closed)
-			part->g = 0.0;
-		else if (part->is.kind == LRG_CIRCUIT_KIND_LOAD)
-			part->g = load_at (part, part->is.volts);
-		else if (part->is.kind == LRG_CIRCUIT_KIND_TRANSFORMER)
-			part->g = core_of (part);
-		else
-			part->g = conductance (part->ohms);
-		if (part->closed && part->is.kind == LRG_CIRCUIT_KIND_RESIDUAL)
-			part->g2 = part->g;
-	}
+	part->off = FALSE;
+	part->g2 = part->gu = 0.0;
+	if (!part->closed)
+		part->g = 0.0;
+	else if (part->is.kind == LRG_CIRCUIT_KIND_LOAD)
+		part->g = load_at (part, part->is.volts);
+	else if (part->is.kind == LRG_CIRCUIT_KIND_TRANSFORMER)
+		part->g = core_of (part);
+	else
+		part->g = conductance (part->ohms);
+	if (part->closed && part->is.kind == LRG_CIRCUIT_KIND_RESIDUAL)
+		part->g2 = part->g;
 }
 
 /* What is joined with what, and whether it is fed with alternating current: that
  * says whether a transformer works or is only two pieces of wire. */
 static void
-find_roots (LrgCircuit *self,
+make_roots (LrgCircuit *self,
             Island     *island,
             guint      *up)
 {
 	guint    ends[4];
 	guint    i;
 	gboolean again = TRUE;
-	gboolean same = island->rooted;
 
-	/* a lamp that warms changes what a part resists, and nothing of this */
-	for (i = 0; i < island->n_parts; i++)
-	{
-		const Part  *part = PART (self, island->parts[i]);
-		const guint8 joined = (part->closed && !part->off && (part->g > 0.0 || part->is.kind == LRG_CIRCUIT_KIND_TRANSFORMER) ? JOINS : 0) |
-		                      (part->closed ? CLOSED : 0);
-
-		same &= joined == island->links[i].joined;
-		island->links[i].joined = joined;
-	}
-	if (same)
-		return;
-	island->rooted = TRUE;
 	up[0] = 0;
 	for (i = 0; i < island->n; i++)
 		up[island->nodes[i]] = island->nodes[i];
@@ -524,7 +602,7 @@ find_roots (LrgCircuit *self,
 		const Part *part = PART (self, island->parts[i]);
 
 		get_ends (part, ends);
-		if (part->closed && !part->off && (part->g > 0.0 || part->is.kind == LRG_CIRCUIT_KIND_TRANSFORMER))
+		if ((island->links[i].joined & JOINS) != 0)
 		{
 			join (up, ends[0], ends[1]);
 			if (count_ends (part->is.kind) == 4)
@@ -586,6 +664,45 @@ find_roots (LrgCircuit *self,
 			node->hertz = node->root == 0 ? earth : NODE (self, node->root)->hertz;
 		}
 	}
+	for (i = 0; i < island->n; i++)
+	{
+		const guint rank = island->sparse->rank[i];
+		const guint root = NODE (self, island->nodes[i])->root;
+
+		island->tied[rank] = root == island->nodes[i];
+		island->base[rank] = root != 0 ? island->sparse->rank[NODE (self, root)->place] : island->n;
+	}
+	island->rooted = TRUE;
+}
+
+/* TRUE when it joins, or is closed, as it was at the last look. */
+static gboolean
+look_at_link (LrgCircuit *self,
+              Island     *island,
+              guint       index)
+{
+	const Part  *part = PART (self, island->parts[index]);
+	const guint8 joined = (part->closed && !part->off && (part->g > 0.0 || part->is.kind == LRG_CIRCUIT_KIND_TRANSFORMER) ? JOINS : 0) |
+	                      (part->closed ? CLOSED : 0);
+	const gboolean same = joined == island->links[index].joined;
+
+	island->links[index].joined = joined;
+	return same;
+}
+
+static void
+find_roots (LrgCircuit *self,
+            Island     *island,
+            guint      *up)
+{
+	gboolean same = island->rooted;
+	guint    i;
+
+	/* a lamp that warms changes what a part resists, and nothing of this */
+	for (i = 0; i < island->n_parts; i++)
+		same &= look_at_link (self, island, i);
+	if (!same)
+		make_roots (self, island, up);
 }
 
 /* How a transformer works, by what it is fed with. */
@@ -684,61 +801,63 @@ fill_matrix (LrgCircuit *self,
 			_lrg_sparse_add (island->sparse, i, i, 1.0);
 }
 
+/* The current of a part that is not plain, and what it leaves at its nodes. */
+static void
+find_odd_current (LrgCircuit *self,
+                  Island     *island,
+                  guint       index)
+{
+	const Link *link = &island->links[index];
+	Part       *part = PART (self, island->parts[index]);
+	gdouble     v[4];
+	gdouble     u;
+	guint       k;
+
+	for (k = 0; k < 4; k++)
+		v[k] = island->volts[link->at[k]];
+	u = part->gu * (part->is.ratio * (v[0] - v[1]) - (v[2] - v[3]));
+	part->amps = (part->off ? 0.0 : part->g * (v[0] - v[1] - emf_of (part))) + part->is.ratio * u;
+	part->amps2 = part->g2 * (v[2] - v[3]) - u;
+	island->rest[link->at[0]] -= part->amps;
+	island->rest[link->at[1]] += part->amps;
+	island->rest[link->at[2]] -= part->amps2;
+	island->rest[link->at[3]] += part->amps2;
+}
+
 /* What is left over at each node by the currents that the voltages make, and with
- * @keep these for the parts.  When all is at 0 only what has volts of its own, or
- * more than two ends, drives any. */
+ * @keep these for the parts.  What the earth gets is not looked at. */
 static void
 find_currents (LrgCircuit *self,
                Island     *island,
-               gboolean    at_rest,
                gboolean    keep)
 {
 	const gdouble *volts = island->volts;
-	gdouble       *rest = island->right;
+	const gdouble *g = island->g;
+	const Link    *link = island->links;
+	const Link    *end = link + island->n_parts;
+	gdouble       *rest = island->rest;
 	guint          i;
 
-	memset (rest, 0, sizeof (gdouble) * island->n);
-	for (i = 0; i < island->n_parts; i++)
+	memset (rest, 0, sizeof (gdouble) * (island->n + 1));
+	for (i = 0; link < end; link++, i++)
 	{
-		const Link *link = &island->links[i];
-		Part       *part;
-		gdouble     v[4];
-		gdouble     out[4];
-		gdouble     u;
-		guint       k;
+		gdouble amps;
 
-		if (link->plain)
+		if (!link->plain)
 		{
-			gdouble amps;
-
-			if (at_rest)
-				continue;
-			amps = island->g[i] * (volts[link->at[0]] - volts[link->at[1]]);
-			if (link->at[0] < island->n)
-				rest[link->at[0]] -= amps;
-			if (link->at[1] < island->n)
-				rest[link->at[1]] += amps;
-			if (keep)
-			{
-				part = PART (self, island->parts[i]);
-				part->amps = amps;
-				part->amps2 = 0.0;
-			}
+			find_odd_current (self, island, i);
 			continue;
 		}
-		part = PART (self, island->parts[i]);
-		for (k = 0; k < 4; k++)
-			v[k] = volts[link->at[k]];
-		u = part->gu * (part->is.ratio * (v[0] - v[1]) - (v[2] - v[3]));
-		part->amps = (part->off ? 0.0 : part->g * (v[0] - v[1] - emf_of (part))) + part->is.ratio * u;
-		part->amps2 = part->g2 * (v[2] - v[3]) - u;
-		out[0] = part->amps;
-		out[1] = -part->amps;
-		out[2] = part->amps2;
-		out[3] = -part->amps2;
-		for (k = 0; k < 4; k++)
-			if (link->at[k] < island->n)
-				rest[link->at[k]] -= out[k];
+		amps = g[i] * (volts[link->at[0]] - volts[link->at[1]]);
+		rest[link->at[0]] -= amps;
+		rest[link->at[1]] += amps;
+		if (keep)
+		{
+			Part *part = PART (self, island->parts[i]);
+
+			part->amps = amps;
+			part->amps2 = 0.0;
+		}
 	}
 }
 
@@ -746,44 +865,39 @@ static void
 find_volts (LrgCircuit *self,
             Island     *island)
 {
-	guint round;
-	guint i;
+	gdouble     *volts = island->volts;
+	gdouble     *rest = island->rest;
+	gdouble     *out = island->out;
+	const guint *base = island->base;
+	const guint  n = island->n;
+	guint        round;
+	guint        i;
 
-	memset (island->volts, 0, sizeof (gdouble) * (island->n + 1));
-	for (i = 0; i < island->n_parts; i++)
-		if (island->links[i].plain)
-		{
-			const Part *part = PART (self, island->parts[i]);
-
-			island->g[i] = part->off ? 0.0 : part->g;
-		}
-	/* The first time from nothing; then what is left over at the nodes is worked
-	 * off.  That is reckoned part by part, so small currents beside large ones get
-	 * right, which the sums in the matrix have lost. */
+	memset (volts, 0, sizeof (gdouble) * (n + 1));
+	/* The first time from nothing, where only what has volts of its own drives any
+	 * current; then what is left over at the nodes is worked off.  That is reckoned part
+	 * by part, so small currents beside large ones get right, which the sums in the
+	 * matrix have lost. */
+	memset (rest, 0, sizeof (gdouble) * (n + 1));
+	for (i = 0; i < island->odd->len; i++)
+		find_odd_current (self, island, g_array_index (island->odd, guint, i));
 	for (round = 0; round < 3; round++)
 	{
-		find_currents (self, island, round == 0, FALSE);
-		_lrg_sparse_solve (island->sparse, island->right, island->out);
-		for (i = 0; i < island->n; i++)
-			island->volts[i] += island->out[i];
+		if (round > 0)
+			find_currents (self, island, FALSE);
+		_lrg_sparse_solve_ranked (island->sparse, rest);
+		for (i = 0; i < n; i++)
+			volts[i] += rest[i];
 	}
-	for (i = 0; i < island->n; i++)
-	{
-		Node *node = NODE (self, island->nodes[i]);
-
-		/* what stands for a floating piece is at 0: exactly, and all of the piece moves
-		 * with it, or the rounding would drive a current through its parts */
-		if (node->root != 0)
-			island->out[i] = island->volts[NODE (self, node->root)->place];
-		else
-			island->out[i] = 0.0;
-	}
-	for (i = 0; i < island->n; i++)
-	{
-		island->volts[i] -= island->out[i];
-		NODE (self, island->nodes[i])->volts = island->volts[i];
-	}
-	find_currents (self, island, FALSE, TRUE);
+	/* what stands for a floating piece is at 0: exactly, and all of the piece moves
+	 * with it, or the rounding would drive a current through its parts */
+	for (i = 0; i < n; i++)
+		out[i] = volts[base[i]];
+	for (i = 0; i < n; i++)
+		volts[i] -= out[i];
+	for (i = 0; i < n; i++)
+		NODE (self, island->nodes[island->sparse->order[i]])->volts = volts[i];
+	find_currents (self, island, TRUE);
 	self->solutions++;
 }
 
@@ -872,56 +986,157 @@ bend (LrgCircuit *self,
 	return same;
 }
 
+/* What the equations take from a part, where they find it. */
+static void
+take_part (LrgCircuit *self,
+           Island     *island,
+           guint       index)
+{
+	const Part *part = PART (self, island->parts[index]);
+
+	island->g[index] = part->off ? 0.0 : part->g;
+	island->g2[index] = part->g2;
+}
+
+/* One entry of the matrix from all that adds to it, as fill_matrix() does. */
+static void
+fill_slot (Island *island,
+           guint   slot)
+{
+	gdouble sum = 0.0;
+	guint   i;
+
+	for (i = island->add_first[slot]; i < island->add_first[slot + 1]; i++)
+	{
+		const guint   add = island->add[i];
+		const gdouble g = (add & 2u) != 0 ? island->g2[add >> 2] : island->g[add >> 2];
+
+		if (g > 0.0)
+			sum += (add & 1u) != 0 ? -g : g;
+	}
+	if (slot >= island->n)
+		island->sparse->a[slot - island->n] = sum;
+	else
+		island->sparse->diagonal[slot] = island->tied[slot] ? sum + 1.0 : sum;
+}
+
+static gboolean
+factorise (LrgCircuit *self,
+           Island     *island)
+{
+	guint i;
+
+	self->factorisations++;
+	if (_lrg_sparse_factorise (island->sparse))
+		return TRUE;
+	/* nothing that is let in can bring this about */
+	lrg_warning (LRG_LOG_DOMAIN_CORE, "circuit: %u nodes cannot be solved", island->n);
+	for (i = 0; i < island->n; i++)
+		NODE (self, island->nodes[i])->volts = 0.0;
+	return FALSE;
+}
+
+/* The same as from the start, when no part depends on its voltage and all but a few are
+ * as they were. */
+static void
+solve_touched (LrgCircuit *self,
+               Island     *island,
+               guint      *up)
+{
+	gboolean same = TRUE;
+	guint    i;
+	guint    k;
+
+	for (i = 0; i < island->touched->len; i++)
+	{
+		const guint index = g_array_index (island->touched, guint, i);
+
+		begin_part (PART (self, island->parts[index]));
+		take_part (self, island, index);
+		same &= look_at_link (self, island, index);
+	}
+	if (!same)
+	{
+		g_autofree guint8 *tied = g_memdup2 (island->tied, island->n);
+
+		make_roots (self, island, up);
+		for (i = 0; i < island->n; i++)
+			if (tied[i] != island->tied[i])
+				fill_slot (island, i);
+	}
+	for (i = 0; i < island->touched->len; i++)
+		for (k = 0; k < 6; k++)
+		{
+			const guint slot = slot_of (island, g_array_index (island->touched, guint, i), k);
+
+			if (slot != NO_SLOT)
+				fill_slot (island, slot);
+		}
+	island->ready = factorise (self, island);
+	self->settled &= island->ready;
+	if (island->ready)
+		find_volts (self, island);
+}
+
+static void
+solve_whole (LrgCircuit *self,
+             Island     *island,
+             guint      *up)
+{
+	g_autofree gdouble *was = NULL;
+	guint               round;
+	guint               i;
+	gboolean            same = FALSE;
+
+	for (i = 0; i < island->n_parts; i++)
+		begin_part (PART (self, island->parts[i]));
+	if (island->bends)
+		was = g_new0 (gdouble, 2 * MAX (island->n_parts, 1));
+	island->ready = FALSE;
+	for (round = 0; round < ROUNDS && !same; round++)
+	{
+		find_roots (self, island, up);
+		set_transformers (self, island);
+		fill_matrix (self, island);
+		if (!factorise (self, island))
+			break;
+		for (i = 0; i < island->n_parts; i++)
+			take_part (self, island, i);
+		find_volts (self, island);
+		same = !island->bends || bend (self, island, was);
+		island->ready = !island->bends && !island->coils;
+	}
+	self->settled &= same;
+}
+
 static void
 solve_island (LrgCircuit *self,
               Island     *island,
               guint      *up)
 {
-	g_autofree gdouble *was = NULL;
-	gdouble             all = 0.0;
-	gdouble             lost = 0.0;
-	guint               round;
-	guint               i;
-	gboolean            same = FALSE;
+	gdouble all = 0.0;
+	gdouble lost = 0.0;
+	guint   i;
 
-	if (island->stiff || island->bends)
-	{
-		begin_parts (self, island);
-		if (island->bends)
-			was = g_new0 (gdouble, 2 * MAX (island->n_parts, 1));
-		for (round = 0; round < ROUNDS && !same; round++)
-		{
-			find_roots (self, island, up);
-			set_transformers (self, island);
-			fill_matrix (self, island);
-			self->factorisations++;
-			if (!_lrg_sparse_factorise (island->sparse))
-			{
-				/* nothing that is let in can bring this about */
-				lrg_warning (LRG_LOG_DOMAIN_CORE, "circuit: %u nodes cannot be solved", island->n);
-				for (i = 0; i < island->n; i++)
-					NODE (self, island->nodes[i])->volts = 0.0;
-				break;
-			}
-			find_volts (self, island);
-			same = !island->bends || bend (self, island, was);
-		}
-		self->settled &= same;
-	}
+	if (island->stiff && island->ready)
+		solve_touched (self, island, up);
+	else if (island->stiff || island->bends)
+		solve_whole (self, island, up);
 	else
 		find_volts (self, island);
 	/* of all that is carried, what is more than an exchange to and fro */
-	for (i = 0; i < island->n_parts; i++)
+	for (i = 0; i < island->talk->len; i++)
 	{
-		const Part   *part = PART (self, island->parts[i]);
-		const gdouble carried = part->is.kind == LRG_CIRCUIT_KIND_SOURCE ? MAX (-part->is.volts * part->amps, 0.0) : 0.0;
+		const Part *part = PART (self, island->parts[g_array_index (island->talk, guint, i)]);
 
-		all += carried;
-		if (part->is.kind == LRG_CIRCUIT_KIND_LOAD)
+		if (part->is.kind == LRG_CIRCUIT_KIND_SOURCE)
+			all += MAX (-part->is.volts * part->amps, 0.0);
+		else
 			lost += (1.0 - factor_of (part)) * volts_across (self, part) * part->amps;
 	}
 	island->real = all > 0.0 ? CLAMP (1.0 - lost / all, 0.0, 1.0) : 1.0;
 	island->stiff = island->moved = FALSE;
+	g_array_set_size (island->touched, 0);
 }
 
 gboolean

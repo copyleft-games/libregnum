@@ -69,6 +69,10 @@ void        _lrg_sparse_solve     (LrgSparse       *self,
                                    const gdouble   *right,
                                    gdouble         *out);
 
+/* the same in place, of @x by the rank of the unknowns */
+void        _lrg_sparse_solve_ranked (const LrgSparse *self,
+                                      gdouble         *x);
+
 /* emf of a battery by how full it is, as a share of its volts */
 gdouble     _lrg_circuit_battery_volts (gdouble level);
 /* K of a filament at the volts it is made for */

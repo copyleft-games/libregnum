@@ -372,25 +372,47 @@ _lrg_sparse_factorise (LrgSparse *self)
 }
 
 void
+_lrg_sparse_solve_ranked (const LrgSparse *self,
+                          gdouble         *x)
+{
+	const guint   *first = self->l_first;
+	const guint   *row = self->l_row;
+	const gdouble *l = self->l;
+	const gdouble *d = self->d;
+	const guint    n = self->n;
+	guint          k;
+	guint          p;
+
+	for (k = 0, p = 0; k < n; k++)
+	{
+		const gdouble it = x[k];
+		const guint   end = first[k + 1];
+
+		for (; p < end; p++)
+			x[row[p]] -= l[p] * it;
+	}
+	for (k = n; k-- > 0;)
+	{
+		const guint end = first[k + 1];
+		gdouble     it = x[k] / d[k];
+
+		for (p = first[k]; p < end; p++)
+			it -= l[p] * x[row[p]];
+		x[k] = it;
+	}
+}
+
+void
 _lrg_sparse_solve (LrgSparse     *self,
                    const gdouble *right,
                    gdouble       *out)
 {
 	gdouble *x = self->x;
 	guint    k;
-	guint    p;
 
 	for (k = 0; k < self->n; k++)
 		x[k] = right[self->order[k]];
-	for (k = 0; k < self->n; k++)
-		for (p = self->l_first[k]; p < self->l_first[k + 1]; p++)
-			x[self->l_row[p]] -= self->l[p] * x[k];
-	for (k = self->n; k-- > 0;)
-	{
-		x[k] /= self->d[k];
-		for (p = self->l_first[k]; p < self->l_first[k + 1]; p++)
-			x[k] -= self->l[p] * x[self->l_row[p]];
-	}
+	_lrg_sparse_solve_ranked (self, x);
 	for (k = 0; k < self->n; k++)
 		out[self->order[k]] = x[k];
 }
