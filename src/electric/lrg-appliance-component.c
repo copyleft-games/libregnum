@@ -22,6 +22,9 @@ struct _LrgApplianceComponent
 	LrgPower         power;
 	GPtrArray       *takers;       /* that were told, and have to be told when it ends */
 	guint64          takers_tree;
+	gdouble          made_of[5];   /* what the last reading was made of, and */
+	LrgPower         made;         /* what it came to: most steps bring the same */
+	gboolean         is_made;
 };
 
 G_DEFINE_FINAL_TYPE (LrgApplianceComponent, lrg_appliance_component, LRG_TYPE_ELECTRIC_PART_COMPONENT)
@@ -80,12 +83,23 @@ lrg_appliance_component_stepped (LrgElectricPartComponent *part,
 	gdouble              volts;
 	gdouble              watts;
 	gdouble              kelvin;
-	LrgPower             power;
+	LrgApplianceComponent *self = LRG_APPLIANCE_COMPONENT (part);
+	gdouble                of[5];
 
 	if (!_lrg_wiring_read_load (wiring, lrg_electric_part_component_get_id (part), &volts, &watts, &kelvin))
 		return;
-	lrg_power_init (&power, volts / is->volts, watts, is->watts, is->kind == LRG_WIRING_KIND_LAMP ? kelvin : 0.0);
-	_lrg_appliance_put_power (LRG_APPLIANCE_COMPONENT (part), &power);
+	of[0] = volts;
+	of[1] = is->volts;
+	of[2] = watts;
+	of[3] = is->watts;
+	of[4] = is->kind == LRG_WIRING_KIND_LAMP ? kelvin : 0.0;
+	if (!self->is_made || memcmp (of, self->made_of, sizeof of) != 0)
+	{
+		lrg_power_init (&self->made, volts / is->volts, watts, is->watts, of[4]);
+		memcpy (self->made_of, of, sizeof of);
+		self->is_made = TRUE;
+	}
+	_lrg_appliance_put_power (self, &self->made);
 }
 
 static void
