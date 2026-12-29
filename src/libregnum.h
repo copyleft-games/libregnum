@@ -735,6 +735,10 @@
 #include "machine/lrg-machine-parts.h"
 #include "machine/lrg-motor-component.h"
 #include "machine/lrg-machine-component.h"
+
+/* Vehicles */
+#include "automotive/lrg-suspension.h"
+
 #include "electric/lrg-control-net.h"
 #include "electric/lrg-control-component.h"
 #include "electric/lrg-wiring.h"

@@ -724,6 +724,7 @@ PUBLIC_HEADERS := \
 	src/machine/lrg-machine-component.h \
 	src/machine/lrg-machine-parts.h \
 	src/machine/lrg-motor-component.h \
+	src/automotive/lrg-suspension.h \
 	src/electric/lrg-wiring.h \
 	src/electric/lrg-electric-net.h \
 	src/electric/lrg-control-net.h \
@@ -2057,6 +2058,7 @@ SOURCES := \
 	src/machine/lrg-machine-component.c \
 	src/machine/lrg-machine-parts.c \
 	src/machine/lrg-motor-component.c \
+	src/automotive/lrg-suspension.c \
 	src/electric/lrg-circuit-laws.c \
 	src/electric/lrg-circuit.c \
 	src/electric/lrg-wiring.c \
@@ -4230,6 +4232,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/electric/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/life/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/machine/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/automotive/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/soft/*.h)) \
