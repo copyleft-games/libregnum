@@ -32,7 +32,7 @@
 #define SECOND_GAIN 0.65f        /* and farther from who listens */
 #define END         0.85f        /* that an open end throws back of a slow wave */
 #define ROUND       0.75f        /* that is left after both ends */
-#define SWALLOWED   0.45f        /* of either by the best silencer */
+#define SWALLOWED   0.80f        /* of either by the best silencer */
 #define LOUDNESS    2.4f         /* measured: brings the pulses to the rule after their pipe */
 #define SILENCER    35.0f        /* dB of the best */
 #define BONNET      12.0f        /* dB between an engine and who stands beside the car */
@@ -42,7 +42,7 @@
 /* angles as shares of the two turns of a cycle, from the firing */
 #define OPENS       (130.0f / 720.0f)        /* the exhaust valve */
 #define BREATHES    (360.0f / 720.0f)
-#define BLOWDOWN    (110.0f / 720.0f)
+#define BLOWDOWN    (180.0f / 720.0f)
 #define PUSHED_OUT  (230.0f / 720.0f)
 #define SHUTS_OUT   (375.0f / 720.0f)
 #define SHUTS_IN    (590.0f / 720.0f)
@@ -264,7 +264,7 @@ reckon (const Now *now,
 		parts[PART_RUSH] = 0.8f * turbo;
 	}
 	if (!now->running)
-		parts[PART_STARTER] = sound_pascal (76.0f) * sound_ease (now->rpm / 60.0f) * sound_ease ((450.0f - now->rpm) / 80.0f);
+		parts[PART_STARTER] = sound_pascal (82.0f) * sound_ease (now->rpm / 60.0f) * sound_ease ((450.0f - now->rpm) / 80.0f);
 }
 
 /* ========================================================================== */
@@ -289,7 +289,7 @@ blow (gfloat x,
 	{
 		const gfloat u = x / PUSHED_OUT;
 
-		all += 4.0f * u * u * (1.0f - u) * (1.0f - u);
+		all += 2.0f * u * u * (1.0f - u) * (1.0f - u);
 	}
 	return all;
 }
@@ -619,6 +619,7 @@ render_block (LrgCombustionSound *self)
 	gfloat       before;
 	gfloat       end;
 	gfloat       around;
+	gfloat       loud;
 	const gfloat end_pass = low_pass (2500.0f, rate);
 	const gfloat dc_pass = low_pass (4.0f, rate);
 	const gfloat burn = expf (-step / 0.004f);
@@ -707,7 +708,8 @@ render_block (LrgCombustionSound *self)
 	}
 	end = END * (1.0f - SWALLOWED * now.silencer);
 	around = ROUND * (1.0f - SWALLOWED * now.silencer);
-	cut = low_pass (3500.0f * powf (0.08f, now.silencer), rate);
+	loud = LOUDNESS * (1.0f - 0.25f * now.silencer);
+	cut = low_pass (3500.0f * powf (0.05f, now.silencer), rate);
 
 	for (k = 0; k < SOUND_BLOCK; k++)
 	{
@@ -766,7 +768,7 @@ render_block (LrgCombustionSound *self)
 		}
 		self->muffle[0] += (sum - self->muffle[0]) * cut;
 		self->muffle[1] += (self->muffle[0] - self->muffle[1]) * cut;
-		all = LOUDNESS * self->muffle[1];
+		all = loud * self->muffle[1];
 
 		/* the intake gulps */
 		self->breath[0] += ((from[PART_INTAKE] + slope[PART_INTAKE] * t) * self->scale[1] * in * (1.0f + 0.5f * hiss) - self->breath[0]) * in_low;

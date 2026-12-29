@@ -557,8 +557,11 @@ render_block (LrgTireSound *self)
 			for (i = 0; i < 2; i++)
 			{
 				const gfloat p = SOUND_TAU * self->phase[i];
+				const gfloat one = sinf (p);
+				const gfloat two = 2.0f * one * cosf (p);
 
-				cry += (i ? 0.5f : 1.0f) * (sinf (p) + 0.5f * sinf (2.0f * p) + 0.25f * sinf (3.0f * p) + 0.12f * sinf (4.0f * p));
+				/* and half of the second harmonic, a quarter of the third, an eighth of the fourth */
+				cry += (i ? 0.5f : 1.0f) * (one + 0.5f * two + 0.25f * one * (3.0f - 4.0f * one * one) + 0.25f * two * (1.0f - 2.0f * one * one));
 				self->phase[i] += (from_pitch[i] + (self->pitch[i] - from_pitch[i]) * u) * step;
 				self->phase[i] -= floorf (self->phase[i]);
 			}
