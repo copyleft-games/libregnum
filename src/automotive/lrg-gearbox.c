@@ -36,6 +36,7 @@
 #define LET_GO        0.2
 #define BETWEEN       0.5
 #define BETWEEN_RACE  0.4
+#define MATCHED       0.7     /* as long as two clutches wait for the engine */
 /* what clutches still hold while they change under load */
 #define EASED         0.45
 #define GEARS_EASED   0.35
@@ -44,6 +45,7 @@
 #define KEEP          6.0
 #define REST          0.7
 #define SOON          12.0
+#define LEAVE_LEAST   10.0
 #define LEAVE         20.0
 #define LEAVE_MOST    160.0
 #define KICK          0.9     /* the pedal down that far wants all there is */
@@ -68,6 +70,7 @@ typedef struct
 	gdouble since_up;   /* s since it shifted up by itself */
 	gdouble leave;      /* s that it still leaves `left` alone */
 	gdouble leave_for;  /* s that it did so the last time */
+	gdouble leave_load; /* the load that made it do so: with less it may try again */
 	gdouble output;     /* rad/s of the output shaft when it last looked */
 	gint    gear;
 	gint    coming;
@@ -399,7 +402,9 @@ get_rpm (const LrgGearbox *self,
 /* Up by itself, or down. */
 static void
 pick (LrgGearbox *self,
-      gint        gear)
+      gint        gear,
+      gdouble     load,
+      gboolean    pulls)
 {
 	Now       *now = &self->now;
 	const gint was = now->gear;
@@ -409,11 +414,15 @@ pick (LrgGearbox *self,
 		now->since_up = 0.0;
 		now->left = gear;
 	}
-	else if (now->left == was && now->since_up < SOON && now->leave <= 0.0)
+	else if (pulls)
 	{
-		/* the gear it takes back it left alone for too short a time */
-		now->leave_for = CLAMP (2.0 * now->leave_for, LEAVE, LEAVE_MOST);
-		now->leave = now->leave_for;
+		/* a gear that it could not hold it leaves alone for a while, and longer each time
+		 * when it had only just taken it */
+		if (now->left == was && now->since_up < SOON)
+			now->leave_for = CLAMP (2.0 * now->leave_for, LEAVE, LEAVE_MOST);
+		now->leave = MAX (now->leave_for, LEAVE_LEAST);
+		now->leave_load = load;
+		now->left = was;
 	}
 	now->coming = gear;
 }
@@ -461,9 +470,9 @@ look_for_gear (LrgGearbox            *self,
 		if (found == 0 && rpm > spec->up_rpm[1] && get_rpm (self, now->gear + 1) > 1.2 * spec->idle_rpm)
 			found = now->gear + 1;
 		if (found != 0)
-			pick (self, found);
+			pick (self, found, load, FALSE);
 	}
-	else if (now->gear > 1 && rpm < down && now->rest >= (kick ? 0.3 : REST))
+	else if (now->gear > 1 && rpm < down && !(now->launching && now->gear <= (gint) spec->start_gear) && now->rest >= (kick ? 0.3 : REST))
 	{
 		/* only as far as it would not shift up again at once; with the pedal down as far
 		 * as that goes */
@@ -476,7 +485,7 @@ look_for_gear (LrgGearbox            *self,
 		if (found == 0 && rpm < 1.15 * spec->idle_rpm)
 			found = now->gear - 1;
 		if (found != 0)
-			pick (self, found);
+			pick (self, found, load, see->throttle > 0.1 && see->brake < 0.05);
 	}
 }
 
@@ -514,7 +523,7 @@ put_in (LrgGearbox *self,
 	now->phase = COMES_BACK;
 	now->time = from * self->spec.shift_time;
 	now->locked = FALSE;
-	now->launching = get_rpm (self, now->gear) < 0.95 * self->spec.idle_rpm;
+	now->launching = works_clutch (&self->spec) && get_rpm (self, now->gear) < 0.95 * self->spec.idle_rpm;
 }
 
 static void
@@ -566,9 +575,11 @@ change (LrgGearbox            *self,
 		if (under_load)
 		{
 			/* two clutches bring the engine up before the lower gear is taken */
-			if (spec->kind == LRG_GEARBOX_KIND_DUAL_CLUTCH && down && see->crank_speed < 0.96 * wanted && now->time < whole)
+			if (spec->kind == LRG_GEARBOX_KIND_DUAL_CLUTCH && down && see->crank_speed < 0.96 * wanted && now->time < MATCHED * whole)
 				return;
-			put_in (self, LET_GO);
+			put_in (self, whole > 0.0 ? now->time / whole : 1.0);
+			if (spec->kind == LRG_GEARBOX_KIND_DUAL_CLUTCH)
+				now->clutch = MIN (now->clutch, EASED);
 			return;
 		}
 		now->phase = CHANGES;
@@ -661,8 +672,6 @@ work_clutch (LrgGearbox            *self,
 			now->clutch = go_to (now->clutch, target, seconds / (LET_GO * whole));
 		return;
 	}
-	if (now->phase == COMES_BACK && spec->kind == LRG_GEARBOX_KIND_DUAL_CLUTCH && !now->launching && now->time <= LET_GO * whole)
-		now->clutch = MIN (now->clutch, EASED);
 
 	if (see->input_speed < 0.85 * idle)
 	{
@@ -831,6 +840,8 @@ lrg_gearbox_step (LrgGearbox            *self,
 	now->load = see.throttle > now->load ? see.throttle : now->load + (see.throttle - now->load) * seconds / (1.0 + seconds);
 	now->keep = MAX (now->keep - seconds, 0.0);
 	now->leave = MAX (now->leave - seconds, 0.0);
+	if (see.throttle < now->leave_load - 0.15)
+		now->leave = 0.0;
 	now->since_up = MIN (now->since_up + seconds, 1e6);
 	/* after a minute without a mistake it trusts itself again */
 	if (now->leave <= 0.0 && now->since_up > 60.0)
@@ -1175,6 +1186,7 @@ list_numbers (LrgGearboxSpec    *spec,
 	out[n++] = &now->since_up;
 	out[n++] = &now->leave;
 	out[n++] = &now->leave_for;
+	out[n++] = &now->leave_load;
 	out[n++] = &now->output;
 	out[n++] = &last->ratio;
 	out[n++] = &last->efficiency;
@@ -1251,7 +1263,7 @@ is_now_sane (const LrgGearboxSpec *spec,
 	       (guint) now->phase <= COMES_BACK && (guint) now->mode <= LRG_GEARBOX_MODE_MANUAL && is_from (now->time, 0.0, 1e6) &&
 	       is_from (now->clutch, 0.0, 1.0) && is_from (now->gears, 0.0, 1.0) && is_from (now->load, 0.0, 1.0) && is_from (now->rest, 0.0, 1e12) &&
 	       is_from (now->keep, 0.0, KEEP) && is_from (now->since_up, 0.0, 1e6) && is_from (now->leave, 0.0, LEAVE_MOST) &&
-	       is_from (now->leave_for, 0.0, LEAVE_MOST) && is_from (now->output, -MOST_SPEED, MOST_SPEED);
+	       is_from (now->leave_for, 0.0, LEAVE_MOST) && is_from (now->leave_load, 0.0, 1.0) && is_from (now->output, -MOST_SPEED, MOST_SPEED);
 }
 
 static gboolean
