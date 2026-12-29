@@ -236,6 +236,10 @@ test_swings_under (void)
 			if (i > 0 && k != (i == 1 ? 1u : 0u) && g_getenv ("LRG_TEST_ALL") == NULL)
 				continue;
 
+			/* under a memory checker the code is what matters, not how often: one hat for each kind of hair */
+			if (g_getenv ("LRG_TEST_MEMCHECK") != NULL && k != (i == 1 ? 1u : 0u))
+				continue;
+
 			open_street (&s, styles[i], NULL, names[k], FALSE);
 			run (&s, 0.5);
 			g_assert_nonnull (worn_mesh (&s));
