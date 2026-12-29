@@ -164,10 +164,10 @@ drop_burden (LrgHeadwearComponent *self)
 static void
 make_burden (LrgHeadwearComponent *self)
 {
-	LrgWeightComponent       *weight = lrg_weight_component_new (LUMP);
-	LrgMeshRendererComponent *lump = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
-	LrgSubstance             *of = lrg_substance_library_get (lrg_substance_library_get_default (), LUMP, NULL);
-	const gdouble             density = of != NULL ? lrg_substance_get (of, lrg_substance_property_find ("density")) : 0.0;
+	g_autoptr(LrgWeightComponent)       weight = lrg_weight_component_new (LUMP);
+	g_autoptr(LrgMeshRendererComponent) lump = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	LrgSubstance                       *of = lrg_substance_library_get (lrg_substance_library_get_default (), LUMP, NULL);
+	const gdouble                       density = of != NULL ? lrg_substance_get (of, lrg_substance_property_find ("density")) : 0.0;
 
 	drop_burden (self);
 	self->burden = lrg_entity3d_new_with_name ("(headwear)");
@@ -364,10 +364,11 @@ let_go (LrgHeadwearComponent *self,
 
 	self->thing = lrg_entity3d_new_with_name (self->headwear->name != NULL ? self->headwear->name : "headwear");
 	{
-		LrgMeshRendererComponent *renderer = lrg_mesh_renderer_component_new_mesh_data (mesh);
-		LrgColliderComponent3D   *collider = lrg_collider_component3d_new (LRG_COLLIDER3D_CONVEX);
-		LrgRigidBodyComponent    *body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
-		LrgWeightComponent       *weight = lrg_weight_component_new (NULL);
+		/* the entity keeps them */
+		g_autoptr(LrgMeshRendererComponent) renderer = lrg_mesh_renderer_component_new_mesh_data (mesh);
+		g_autoptr(LrgColliderComponent3D)   collider = lrg_collider_component3d_new (LRG_COLLIDER3D_CONVEX);
+		g_autoptr(LrgRigidBodyComponent)    body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+		g_autoptr(LrgWeightComponent)       weight = lrg_weight_component_new (NULL);
 
 		lrg_mesh_renderer_component_set_material (renderer, G_OBJECT (lrg_person_get_part_material (self->known, (guint) self->part)));
 		lrg_entity3d_add_component (self->thing, LRG_COMPONENT (renderer));
@@ -380,7 +381,11 @@ let_go (LrgHeadwearComponent *self,
 
 			/* its outside gets wet and dirty */
 			if (layers != NULL && lrg_layers_get_n (layers) > 0)
-				lrg_entity3d_add_component (self->thing, LRG_COMPONENT (lrg_condition_component_new (lrg_layers_get_name (layers, 0), lrg_layers_get_thickness (layers, 0))));
+			{
+				g_autoptr(LrgConditionComponent) outside = lrg_condition_component_new (lrg_layers_get_name (layers, 0), lrg_layers_get_thickness (layers, 0));
+
+				lrg_entity3d_add_component (self->thing, LRG_COMPONENT (outside));
+			}
 		}
 		lrg_rigid_body_component_set_mass (body, (gfloat) mass);
 		lrg_rigid_body_component_set_friction (body, 0.6f);

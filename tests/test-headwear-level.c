@@ -47,6 +47,15 @@ on_struck (LrgHeadwearComponent *self,
 	((Street *) data)->force = force;
 }
 
+/* the entity has it from here on, and it is there as long as the entity is */
+static void
+give (LrgEntity3D *entity,
+      gpointer     component)
+{
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (component));
+	g_object_unref (component);
+}
+
 /* @wears: for the component; @file_wears: a part of the person's own file, nullable */
 static void
 open_street (Street      *s,
@@ -78,8 +87,8 @@ open_street (Street      *s,
 		LrgEntity3D            *floor = lrg_entity3d_new_with_name ("Floor");
 		LrgColliderComponent3D *box = lrg_collider_component3d_new_box (200.0f, 0.5f, 200.0f);
 
-		lrg_entity3d_add_component (floor, LRG_COMPONENT (box));
-		lrg_entity3d_add_component (floor, LRG_COMPONENT (lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_STATIC)));
+		give (floor, box);
+		give (floor, lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_STATIC));
 		lrg_entity3d_set_position_xyz (floor, 0.0f, -0.5f, 0.0f);
 		lrg_world3d_add_entity (s->world, floor);
 		g_object_unref (floor);
@@ -87,11 +96,11 @@ open_street (Street      *s,
 	s->who = lrg_entity3d_new_with_name ("Robin");
 	s->person = lrg_person_component_new (path);
 	g_object_set (s->person, "wait", TRUE, NULL);
-	lrg_entity3d_add_component (s->who, LRG_COMPONENT (s->person));
+	give (s->who, s->person);
 	if (has_component)
 	{
 		s->worn = lrg_headwear_component_new (wears);
-		lrg_entity3d_add_component (s->who, LRG_COMPONENT (s->worn));
+		give (s->who, s->worn);
 		g_signal_connect (s->worn, "came-off", G_CALLBACK (on_off), s);
 		g_signal_connect (s->worn, "struck", G_CALLBACK (on_struck), s);
 	}
@@ -395,9 +404,9 @@ throw_ball (Street *s,
 	LrgRigidBodyComponent *body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
 	const gfloat           v[3] = { 0.0f, 1.0f, -speed };
 
-	lrg_entity3d_add_component (ball, LRG_COMPONENT (lrg_collider_component3d_new_sphere (0.06f)));
+	give (ball, lrg_collider_component3d_new_sphere (0.06f));
 	lrg_rigid_body_component_set_mass (body, mass);
-	lrg_entity3d_add_component (ball, LRG_COMPONENT (body));
+	give (ball, body);
 	lrg_entity3d_set_position_xyz (ball, 0.0f, 1.66f, 1.0f);
 	lrg_world3d_add_entity (s->world, ball);
 	lrg_rigid_body_component_set_linear_velocity (body, v);
@@ -497,9 +506,9 @@ test_shots (void)
 
 		open_street (&s, "bob", round == 0 ? "none" : "hat:combat-helmet", NULL, FALSE);
 		wound = lrg_wound_component_new ();
-		lrg_entity3d_add_component (s.who, LRG_COMPONENT (wound));
+		give (s.who, wound);
 		s.worn = lrg_headwear_component_new (round == 0 ? "none" : "hat:combat-helmet");
-		lrg_entity3d_add_component (s.who, LRG_COMPONENT (s.worn));
+		give (s.who, s.worn);
 		run (&s, 0.3);
 		if (round == 2)
 			g_assert_nonnull (lrg_headwear_component_take_off (s.worn, NULL));
@@ -537,7 +546,7 @@ test_wet (void)
 	open_street (&s, "bob", "hat:beanie", NULL, TRUE);
 	lrg_substance_parts_set (lrg_substance_parts_get_default (), "soaking", LRG_SUBSTANCE_SWITCH_ON);
 	weather = g_object_new (LRG_TYPE_CONDITION_WORLD_COMPONENT, "rain", 30.0, "speed", 60.0, NULL);
-	lrg_entity3d_add_component (sky, weather);
+	give (sky, weather);
 	lrg_world3d_add_entity (s.world, sky);
 	run (&s, 0.3);
 	thing = lrg_headwear_component_take_off (s.worn, NULL);
