@@ -1,0 +1,239 @@
+* Gearboxes, clutches, converters
+:PROPERTIES:
+:CUSTOM_ID: automotive-gearbox
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Gearboxes
+#+end_quote
+
+=LrgGearbox= says which ratio is in, how far the clutch is closed and what a torque converter does. It shifts by itself or as it is told. An [[file:../machine/drive-train.org][=LrgDriveTrain=]] does the turning. Since 0.46.
+
+** What it is for
+:PROPERTIES:
+:CUSTOM_ID: automotive-gearbox-for
+:END:
+- Cars, trucks with up to 18 gears, race cars, electric cars.
+- A driver with three pedals, or one who wants to know of none of it.
+
+It is not =LrgGearboxComponent=, the =gearbox3d= of a level: that is one link between two shafts.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: automotive-gearbox-quick
+:END:
+A car of 1400 kg with an automatic drives off with half the pedal.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+static guint
+add_shaft (LrgDriveTrain *train,
+           gdouble        inertia,
+           gdouble        speed)
+{
+	LrgDriveShaft shaft = { 0 };
+
+	shaft.inertia = inertia;
+	shaft.speed = speed;
+	return lrg_drive_train_add_shaft (train, &shaft, NULL);
+}
+
+static gdouble
+get_speed (LrgDriveTrain *train,
+           guint          shaft)
+{
+	LrgDriveReading now = { 0 };
+
+	lrg_drive_train_read (train, shaft, &now);
+	return now.speed;
+}
+
+int
+main (void)
+{
+	g_autoptr(LrgDriveTrain) train = lrg_drive_train_new ();
+	g_autoptr(LrgCombustion) engine = NULL;
+	g_autoptr(LrgGearbox)    gearbox = NULL;
+	LrgCombustionSpec        engine_spec;
+	LrgGearboxSpec           spec;
+	LrgDriveLink             clutch;
+	LrgDriveLink             gears;
+	const gdouble            dt = 1.0 / 480.0;
+	const gdouble            axle = 3.2;     /* turns of the output shaft for one of a wheel */
+	const gdouble            radius = 0.316; /* m */
+	guint                    crank, input, output, clutch_link, gear_link;
+	guint                    i;
+	gdouble                  way;
+
+	lrg_combustion_spec_init (&engine_spec, LRG_COMBUSTION_KIND_PETROL);
+	lrg_gearbox_spec_init (&spec, LRG_GEARBOX_KIND_AUTOMATIC);
+	lrg_gearbox_spec_fit (&spec, &engine_spec);
+	engine = lrg_combustion_new (&engine_spec, NULL);
+	gearbox = lrg_gearbox_new (&spec, NULL);
+
+	/* the whole car as a flywheel on the output shaft */
+	crank = add_shaft (train, engine_spec.inertia, engine_spec.idle_rpm * G_PI / 30.0);
+	input = add_shaft (train, 0.02, 0.0);
+	output = add_shaft (train, 1400.0 * radius * radius / (axle * axle), 0.0);
+	lrg_gearbox_spec_get_links (&spec, crank, input, output, &clutch, &gears);
+	clutch_link = lrg_drive_train_add_link (train, &clutch, NULL);
+	gear_link = lrg_drive_train_add_link (train, &gears, NULL);
+
+	lrg_combustion_start (engine);
+	lrg_gearbox_set_mode (gearbox, LRG_GEARBOX_MODE_DRIVE);
+	for (i = 0; i < 8 * 480; i++)
+	{
+		LrgGearboxInput     see = { 0 };
+		LrgGearboxOutput    box;
+		LrgCombustionOutput does;
+
+		see.crank_speed = get_speed (train, crank);
+		see.input_speed = get_speed (train, input);
+		see.output_speed = get_speed (train, output);
+		see.throttle = 0.5;
+		lrg_gearbox_step (gearbox, &see, dt, &box);
+		lrg_combustion_set_torque_cut (engine, box.cut);
+		lrg_combustion_step (engine, box.throttle, see.crank_speed, dt, &does);
+		lrg_combustion_output_feed (&does, train, crank);
+		lrg_gearbox_output_feed (&box, train, crank, clutch_link, input, gear_link);
+		lrg_drive_train_step (train, dt);
+	}
+	way = get_speed (train, output) / axle * radius * 3.6;
+	g_print ("%.0f km/h\n", way);
+	return way > 30.0 ? 0 : 1;
+}
+#+end_src
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: automotive-gearbox-concepts
+:END:
+#+begin_example
+crank --(clutch link)-- input shaft --(gear link)-- output shaft
+#+end_example
+
+- *Ratio*: turns of the input shaft for each of the output shaft: 3.77 in a first gear, less than 0 in reverse, 0 with no gear in. The =ratio= of an =LrgDriveLink= is one over it; the feed sees to that.
+- *Neutral*: the gear link is open and keeps its last ratio, since a link cannot have 0.
+- *Shifting* has three parts: the torque goes, the other gear goes in, the torque comes back.
+- *The converter* takes torque from the crank and gives more of it to the input shaft. Its clutch link is the lock-up.
+
+| Kind | While it shifts | Whose clutch |
+|------+-----------------+--------------|
+| =LRG_GEARBOX_KIND_MANUAL= | open clutch, no torque; the engine is brought to its next speed | yours, or its own with =automatic_clutch= |
+| =LRG_GEARBOX_KIND_AUTOMATIC= | goes on pulling, the gear link slips a little | a converter |
+| =LRG_GEARBOX_KIND_DUAL_CLUTCH= | goes on pulling, the clutch slips a little | its own |
+| =LRG_GEARBOX_KIND_SEQUENTIAL= | a short cut, clutch closed | its own, or yours for driving off |
+| =LRG_GEARBOX_KIND_SINGLE= | never | none |
+
+| Mode | |
+|------+-|
+| =LRG_GEARBOX_MODE_PARK= | no gear; =park= of the output asks you to hold the output shaft, once it is slow |
+| =LRG_GEARBOX_MODE_REVERSE= | backward |
+| =LRG_GEARBOX_MODE_NEUTRAL= | no gear |
+| =LRG_GEARBOX_MODE_DRIVE= | forward; it picks the gears when it works its own clutch |
+| =LRG_GEARBOX_MODE_MANUAL= | forward, as it is told. Automatics and dual clutches still shift down before the engine stalls |
+
+A gear against the way the car rolls waits until that is slower than 15 rad/s of the output shaft, about 5 km/h.
+
+** What it is made of
+:PROPERTIES:
+:CUSTOM_ID: automotive-gearbox-spec
+:END:
+=LrgGearboxSpec=. Begin with =lrg_gearbox_spec_init()=, set the ratios, and let =lrg_gearbox_spec_fit()= do what has to do with the engine.
+
+| Field | Unit | Range | |
+|-------+------+-------+-|
+| =n_forward=, =forward= | | 1 to 18; 0.01 to 1000 | each less than the one before |
+| =n_reverse=, =reverse= | | 0 to 4 | as numbers above 0 |
+| =efficiency=, =efficiency_reverse= | share | 0.5 to 1 | of each gear |
+| =shift_time= | s | 0 to 10 | until the gear is all in |
+| =capacity= | N m | above 0 | of the clutch or the lock-up. By the fit: 1.6 of the most torque |
+| =automatic_clutch= | | | for manual and sequential |
+| =start_gear= | | from 1 | trucks start in the third or so |
+| =idle_rpm=, =limit_rpm= | turns/min | | by the fit: of the engine |
+| =launch_rpm= | turns/min | 1.1 of the idle to the limit | engine speed for driving off with the pedal down |
+| =up_rpm=, =down_rpm= | turns/min | up above down | with a light foot, and with the pedal down |
+| =converter_k= | rad/s by root of N m | above 0 | the pump takes (speed / k)^{2} while the turbine stands |
+| =n_points=, =speed_ratio=, =slip_k=, =torque_ratio= | | 2 to 12 points | how k and the torque go by turbine speed over pump speed |
+| =lockup_gear=, =lockup_rpm= | , turns/min | 0: never | from this gear and turbine speed on |
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: automotive-gearbox-c
+:END:
+| To | |
+|----+-|
+| describe one | =lrg_gearbox_spec_init()=, =lrg_gearbox_spec_fit()=, =lrg_gearbox_spec_check()=, =lrg_gearbox_spec_get_ratio()= |
+| have it | =lrg_gearbox_new()=, =lrg_gearbox_get_spec()=, =lrg_gearbox_set_spec()= |
+| get its links for a train | =lrg_gearbox_spec_get_links()=, then =lrg_drive_train_add_link()= for both |
+| move the lever | =lrg_gearbox_set_mode()=, =lrg_gearbox_get_mode()= |
+| ask for a gear | =lrg_gearbox_shift()= up or down, =lrg_gearbox_select_gear()=. =FALSE= when it cannot be. In drive it is kept for 6 s |
+| let an engine be overturned | =lrg_gearbox_set_protected()=, =lrg_gearbox_get_protected()= |
+| let time pass | =lrg_gearbox_step()= before each step of the train, and before that of the engine |
+| turn the shafts | =lrg_gearbox_output_feed()= |
+| know what it does | its =LrgGearboxOutput=, or =lrg_gearbox_read()= |
+
+The order in each small step is that of the quick start. Give the engine =throttle= and =cut= of the output instead of the driver's pedal: that is how it matches speeds.
+
+The feed sets =torque= and =drag= of the crank, and =torque=, =drag= and =friction= of the input shaft. What the gears lose is that friction.
+
+Speeds that a train cannot have and numbers that are none count as 0.
+
+| Error | When |
+|-------+------|
+| =LRG_GEARBOX_ERROR_VALUE= | a number out of its range |
+| =LRG_GEARBOX_ERROR_RATIOS= | no gears, too many, or ratios that do not fall |
+| =LRG_GEARBOX_ERROR_CONVERTER= | curves that do not begin at 0, or give more than they take |
+| =LRG_GEARBOX_ERROR_STATE= | a saved state that is damaged or of another version |
+
+It is an =LrgSimStateful= with the id =gearbox=. Its state has the spec as well, and going on from it is the same to the bit, also in the middle of a shift.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: automotive-gearbox-laws
+:END:
+| What | Rule | Source |
+|------+------+--------|
+| Converter | pump torque = (pump speed / k)^{2}; turbine torque = that by =torque_ratio= | [[https://www.mathworks.com/help/autoblks/ref/torqueconverter.html][MathWorks, Torque Converter]], whose curves are those of =lrg_gearbox_spec_init()=: 2.232 while it is held, efficiency 0.968 at best |
+| The same, driven by the car | as much the other way, without more torque | a guess |
+| Driving off | clutch by the square of engine speed between just above idle and one that rises with the pedal to =launch_rpm= | as a centrifugal clutch; the numbers are guesses |
+| Shifting up | above =up_rpm= by the pedal, and only when the next gear is 1.1 above =down_rpm= | guess |
+| Shifting down | below =down_rpm= by the pedal, and only to where it would not shift up again | guess |
+| Not hunting | a gear it could not hold is left alone for 10 s, or 20 s and twice as long each time when it had just taken it, unless the pedal comes up | guess |
+| Pedal below | above 0.9 of the way it takes the lowest gear that is good | guess |
+
+Together with an engine and a car of the numbers of a VW Golf 7 GTI (162 kW, 350 N m, 1409 kg with a driver) =tests/test-gearbox.c= gets from 0 to 100 km/h in 7.2 s with a manual that shifts in 0.5 s and in 6.2 s with two clutches; VW says 6.5 s for both. In 1000 drives over hills by lot no gear is taken, given back and taken again within 10 s.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: automotive-gearbox-cost
+:END:
+A step takes 0.10 to 0.15 us. Engine, gearbox and a train of five shafts together take about 7 us, nearly all of it the train (one core of a laptop that had other work as well).
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: automotive-gearbox-limits
+:END:
+- All shift times of =lrg_gearbox_spec_init()=, =capacity=, efficiencies and shift speeds are guesses for common cars.
+- The ratios of the automatic are those of the [[https://en.wikipedia.org/wiki/ZF_8HP_transmission][ZF 8HP45]]. Those of the manual are listed for the VW Golf GTI; its fifth and sixth have an axle of their own and are given here as if all had the same. That axle, 3.24, is from a list of its owners. The reverse of the manual is a guess.
+- Two clutches are one that slips, with the ratio changed under it.
+- It does not creep with an automatic clutch; with a converter it does.
+- Clutches do not wear or fade here. Their heat is =heat= of the clutch link's reading; that of the converter is =converter_heat=.
+- An automatic clutch does not hold a car on a hill: brake.
+- It does not look ahead: on a hill it finds out that a gear is too high by trying it once.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: automotive-gearbox-trouble
+:END:
+| The gear does not go in | =grinds=: press the clutch. Or the car rolls the other way |
+|-------------------------+------------------------------------------------------------|
+| =lrg_gearbox_shift()= gives =FALSE= | no such gear, the engine would turn too fast, neutral, or no step since the mode was set |
+| It stays in first in drive | a manual without =automatic_clutch= waits for you |
+| The engine races and the car does not move | =capacity= is too low for the engine: =lrg_gearbox_spec_fit()= |
+| Speeds are wild | the train gets =ratio= instead of one over it: use the feed |
+| It rolls away in park | =park= only asks; close a brake on the output shaft |
+
+** See also
+- [[file:engine.org][Combustion engines]]
+- [[file:../machine/drive-train.org][Drive trains]]

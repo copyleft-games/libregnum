@@ -238,10 +238,10 @@ void
 lrg_gearbox_spec_init (LrgGearboxSpec *spec,
                        LrgGearboxKind  kind)
 {
-	/* the manual of a VW Golf 7 GTI, whose last two gears have an axle of their own:
+	/* the manual of a VW Golf 7 GTI, whose last two gears have an axle of their own (2.62 for 3.24):
 	 * here as if all had the same */
 	static const gdouble by_hand[] = { 3.77, 2.09, 1.47, 1.09, 0.89, 0.74 };
-	/* ZF 8HP, by its data sheet */
+	/* ZF 8HP45, by its data sheet */
 	static const gdouble by_itself[] = { 4.714, 3.143, 2.106, 1.667, 1.285, 1.0, 0.839, 0.667 };
 	/* the converter that MathWorks' Torque Converter block begins with, its k over that at
 	 * standstill (12.29) */
