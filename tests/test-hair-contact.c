@@ -767,9 +767,6 @@ new_person (Who         *who,
 	lrg_entity3d_set_rotation (who->entity, q);
 	lrg_entity3d_set_position_xyz (who->entity, x, 0.0f, z);
 	lrg_world3d_add_entity (world, who->entity);
-	/* the world has them from here on */
-	g_object_unref (who->person);
-	g_object_unref (who->entity);
 }
 
 /* the hair of a person as a head to look at; the head itself is a child of theirs */
