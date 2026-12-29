@@ -179,7 +179,7 @@ struct _LrgTireInput
  *   faster
  * @effective_radius: m: speed by spin of a wheel that rolls freely
  * @loaded_radius: m from the hub to the ground
- * @slip_ratio: (spin by radius - vx) by |vx|: -1 is a locked wheel that goes forward.
+ * @slip_ratio: what spin by radius is more than vx, by |vx|: -1 is a locked wheel that goes forward.
  *   Below 0.5 m/s it is by 0.5 m/s, as is the next
  * @slip_angle: rad between where the wheel points and where it goes, with the sign of
  *   vy; the force has the other one. To be shown, not to reckon with
