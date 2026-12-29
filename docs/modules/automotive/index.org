@@ -18,6 +18,7 @@ A vehicle here is a body in an =LrgDynamicsWorld= that stands on tires. Its engi
 
 - [[file:vehicle.org][Vehicles]]: =LrgMotorVehicle= puts the parts together; two to eight axles, any of them driven or steered
 - [[file:aids.org][Driver aids]]: =LrgDriveAids=, each with a switch of its own
+- [[file:file-format.org][Vehicle files]]: =*.vehicle.yaml= and =LrgMotorVehicleDef=
 - [[file:suspension.org][Suspension]]: =LrgSuspension=, springs, dampers, stops and anti-roll bars of one axle
 - [[file:tires.org][Tires]]: =LrgTire=, grip by load, slip, pressure, heat and wear
 - [[file:engine.org][Engines]]: =LrgCombustion=, torque, fuel, idling and stalling
