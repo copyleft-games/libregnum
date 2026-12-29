@@ -1,0 +1,104 @@
+#+title: Wheels and Ground: real vehicles, ground that gives
+#+description: The plan of the epic after Soft: vehicles worked out from tire to exhaust, ground that ruts and can be dug, and every system of it to be taken or left
+#+authors: Zach Podbielniak
+#+categories: libregnum epics
+#+created: 2026-12-29T18:10:00-05:00
+#+updated: 2026-12-29T18:10:00-05:00
+#+version: 0.1
+
+* Goal
+:PROPERTIES:
+:CUSTOM_ID: wheels-goal
+:END:
+A truck that sinks into mud because of what it weighs and how hard its tires are, that comes through with less air in them, and whose driver sees the water boil on a gauge. And a small game with one car takes the wheels of it and leaves the rest.
+
+* Why
+:PROPERTIES:
+:CUSTOM_ID: wheels-why
+:END:
+=LrgVehicle= is an arcade car: it moves itself over a flat plane, without a body of the physics, without gears or an engine. Ground can be shaped by an editor and by craters, and nothing sinks into it. Air, liquids, materials, electricity, people and soft things are there and wait for something to drive.
+
+* Principles
+:PROPERTIES:
+:CUSTOM_ID: wheels-principles
+:END:
+- *Take what you need.* A plain vehicle drives at once. Everything beyond it is a system with a switch of its own, off until asked for, with a simple answer in its place while it is off. No system needs another one.
+- Off costs nothing: no state, no step, nothing in saves or on the net.
+- The arcade vehicle stays, the same to the bit.
+- What happens follows from causes: a wheelie from the torque of the axle, a bogged wheel from pressure and slip. Nothing of it is played back.
+- Numbers come from measurements with their source beside them. What is guessed is called a guess.
+- Same inputs, same results, on every machine.
+- Each system is a class that can be used without a vehicle.
+
+* Systems
+:PROPERTIES:
+:CUSTOM_ID: wheels-systems
+:END:
+The switches, by name. They are parts as those of the materials are (=LrgSubstanceParts=, =materials:= of a project or a level) and can be said for one vehicle too.
+
+| Switch | While it is off | On | Comes with |
+|--------+-----------------+----+------------|
+| =fuel= | never runs out | tank, consumption, empty | 0.46 |
+| =tire-wear=, =tire-heat= | grip stays | wear, temperature | 0.46 |
+| =ground= | terrain is hard, grip by surface | ruts, digging, craters | 0.47 |
+| =brake-fluid= | the pedal brakes directly | circuits, lines, leaks, air in the line | 0.48 |
+| =brake-heat= | brakes never fade | fade; the fluid boils | 0.48 |
+| =tire-air= | pressure as the file says | leaks, punctures, blowouts, pumping | 0.48 |
+| =car-electric= | lamps, horn and starter just work | battery, alternator, fuses, dim lamps | 0.48 |
+| =cooling=, =oil= | never overheats, never seizes | radiator, thermostat, pressure, seizing | 0.48 |
+| =mechanical-wear= | clutch, pads and belts last for ever | wear and repair | 0.48 |
+| =cabin= | no climate | heater, air conditioning, moisture | 0.48 |
+| =glass= | clear panes | fog, frost, rain, wipers that matter | 0.48 |
+| =crumple= | dents or nothing | a frame that yields, bent mounts, jammed doors | 0.49 |
+| =occupants= | the driver is only seen | belts, airbags, injuries | 0.49 |
+
+* Phases
+:PROPERTIES:
+:CUSTOM_ID: wheels-phases
+:END:
+| Phase | What | Release | Needs |
+|-------+------+---------+-------|
+| 0 Preparation | what stiff springs and large ground cost; films without a window | - | - |
+| 1 Drive | body, suspension, tires, driveline, engine, gearbox, aids, sound | 0.46 | 0 |
+| 2 Ground | columns of soil, ruts, snow, blade and bucket, blasts | 0.47 | 1 |
+| 3 Inside | electrics, brakes, air in tires, heat and wear, cabin and glass, gauges | 0.48 | 1 |
+| 4 Breaking and recovery | crumpling, people in a crash, towing, trailers | 0.49 | 1 |
+| 5 Drivers and net | AI that drives with pedals, tuning, multiplayer | 0.50 | all |
+
+* Films
+:PROPERTIES:
+:CUSTOM_ID: wheels-films
+:END:
+Each is an example with a page. They are made with =examples/lrg-example-film.h=, without a window on anybody's desktop.
+
+| Example | Shows | Phase |
+|---------+-------+-------|
+| =corner-drift= | one car takes tight turns with grip, a second one drifts | 1 |
+| =drag-race= | two lanes, the body twists, a wheelie | 1 |
+| =offroad-run= | gravel, mud that gets deeper, snow; the same again with less air | 2 |
+| =bulldozer=, =excavator=, =tnt-craters= | dirt that is pushed, dug and thrown | 2 |
+| =winter-start=, =brake-failure= | a weak battery and frosted glass; a cut brake line downhill | 3 |
+| =crash-lab=, =winch-out= | crashes slowed down; a truck pulls another out of the mud | 4 |
+| =convoy= | all of it | 5 |
+
+* Not in this epic
+:PROPERTIES:
+:CUSTOM_ID: wheels-not
+:END:
+Motorcycles, trains, aircraft, farming tools; overhangs and tunnels in ground that is made of columns (voxel worlds have their own digging).
+
+* What was measured first
+:PROPERTIES:
+:CUSTOM_ID: wheels-measured
+:END:
+- *Films*: the graphics chip draws and hands back 60 empty pictures of 1920x1080 in 0.47 s without a window system (Iris Xe, Mesa 26.3), by =grl_window_set_offscreen()= of graylib.
+- *Large ground*: to make the shape of a heightfield again takes 0.1 s for 257 x 257 heights, 0.4 s for 513 x 513 and 0.9 s for 1025 x 1025 (with other work on the machine). No rut can wait for that: soft ground is made of small tiles that are changed in place. A ray against any of them takes 1 to 2 us, so a wheel can feel with several.
+- *Stiff springs*: one corner of a truck (5 t on 600 kN/m, tires of 1.8 MN/m, wheels of 300 kg) flies apart when it is worked out once in 1/60 s, and is within 1 mm of the exact answer from two steps on; a car is 12 mm off with one and right with two. So a vehicle takes finer steps of its own (8) within a step of the world, and hands the world the sum of what it did to the body. The world's solver stays as it is.
+
+* Status
+:PROPERTIES:
+:CUSTOM_ID: wheels-status
+:END:
+| Phase | State |
+|-------+-------|
+| 0 | begun 2026-12-29 |

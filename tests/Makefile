@@ -961,6 +961,11 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.43 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.44 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.45 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.46 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.47 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.48 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.49 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.50 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" LRG_HRTF_PATH="$(CURDIR)/../data/hrtf" LRG_CREATURE_PATH="$(CURDIR)/../data/creatures" LRG_ROUTINE_PATH="$(CURDIR)/../data/routines" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
