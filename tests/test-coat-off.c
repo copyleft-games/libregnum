@@ -13,6 +13,7 @@
 
 /* what the library of 9e99d150 gives, built from this file with the same compiler */
 static const gchar coats_before[] = "7b928a31d66354384447ee4566d25cda7dc9be1174f6513bacf9e1988f09f3e8";
+static const gchar guided_before[] = "2bb55dfe173b2976ce3e0bb6659062167ffe524f544f9f49c377c00d38524a09";   /* of 25093912 (0.44.2) */
 static const gchar drops_before[] = "ee23b361f5ad3d80d79ca024c38b13333634f98d9446778ef0d7fd9f6458dda0";
 static const gchar condition_before[] = "9056644cb0cefd3510abb83fc4bc3961d8f0771087c131a712323f8e8839a209";
 
@@ -112,6 +113,43 @@ sum_coats (void)
 	return finish (sum);
 }
 
+/* hair along guides that somebody laid by hand, and where it is in its texture */
+static gchar *
+sum_guided (void)
+{
+	g_autoptr(LrgMeshData)   back = new_back ();
+	g_autoptr(LrgGroom)      groom = lrg_groom_new ("back");
+	g_autoptr(LrgGroomLayer) layer = lrg_groom_layer_new ("coat", LRG_GROOM_KIND_HAIR);
+	g_autoptr(LrgGroomCoat)  coat = NULL;
+	g_autoptr(GError)        error = NULL;
+	GChecksum               *sum = g_checksum_new (G_CHECKSUM_SHA256);
+	guint                    k, d;
+
+	for (k = 0; k < 6; k++)
+	{
+		const gfloat             x = -0.4f + 0.16f * (gfloat) k, high = 0.3f - 0.8f * x * x;
+		const gfloat             points[12] = { x, high, 0.0f, x + 0.02f, high + 0.05f, 0.01f, x + 0.06f, high + 0.07f, 0.04f, x + 0.09f, high + 0.05f, 0.09f };
+		g_autoptr(LrgGroomGuide) guide = lrg_groom_guide_new (points, 12);
+
+		lrg_groom_layer_add_guide (layer, guide);
+	}
+	g_object_set (layer, "count", 1500, NULL);
+	lrg_groom_add_layer (groom, layer);
+	coat = lrg_groom_grow (groom, back, &error);
+	g_assert_no_error (error);
+	for (d = 0; d < 3; d++)
+	{
+		g_autoptr(LrgMeshData) mesh = lrg_groom_coat_to_mesh (coat, (LrgGroomDetail) d);
+		const gfloat          *uvs;
+		gsize                  n;
+
+		add_mesh (sum, mesh);
+		uvs = lrg_mesh_data_get_uvs (mesh, &n);
+		g_checksum_update (sum, (const guchar *) uvs, (gssize) (n * sizeof (gfloat)));
+	}
+	return finish (sum);
+}
+
 /* rain on it for two seconds, on a duck and on wool */
 static gchar *
 sum_drops (void)
@@ -186,6 +224,14 @@ test_coats (void)
 }
 
 static void
+test_guided (void)
+{
+	g_autofree gchar *now = sum_guided ();
+
+	check_same (now, guided_before);
+}
+
+static void
 test_drops (void)
 {
 	g_autofree gchar *now = sum_drops ();
@@ -211,11 +257,15 @@ main (int    argc,
 		g_autofree gchar *drops = sum_drops ();
 		g_autofree gchar *condition = sum_condition ();
 
+		g_autofree gchar *guided = sum_guided ();
+
+		g_print ("guided %s\n", guided);
 		g_print ("coats %s\ndrops %s\ncondition %s\n", coats, drops, condition);
 		return 0;
 	}
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/coat-off/coats", test_coats);
+	g_test_add_func ("/coat-off/guided", test_guided);
 	g_test_add_func ("/coat-off/drops", test_drops);
 	g_test_add_func ("/coat-off/condition", test_condition);
 	return g_test_run ();

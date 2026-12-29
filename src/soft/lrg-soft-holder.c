@@ -93,8 +93,21 @@ gboolean
 _lrg_soft_holder_read (SoftHolder     *self,
                        LrgStateBuffer *buffer)
 {
-	if (self->body == NULL || !lrg_soft_thing_load_state (LRG_SOFT_THING (self->body), buffer, NULL) || (self->read != NULL && !self->read (self->component, buffer)))
+	g_autoptr(LrgStateBuffer) before = NULL;
+
+	if (self->body == NULL)
 		return FALSE;
+	/* the body may be good and what comes after it not: then it is again what it was */
+	before = lrg_state_buffer_new ();
+	lrg_soft_thing_save_state (LRG_SOFT_THING (self->body), before);
+	if (!lrg_soft_thing_load_state (LRG_SOFT_THING (self->body), buffer, NULL))
+		return FALSE;
+	if (self->read != NULL && !self->read (self->component, buffer))
+	{
+		lrg_state_buffer_rewind (before);
+		(void) lrg_soft_thing_load_state (LRG_SOFT_THING (self->body), before, NULL);
+		return FALSE;
+	}
 	follow (self);
 	return TRUE;
 }
