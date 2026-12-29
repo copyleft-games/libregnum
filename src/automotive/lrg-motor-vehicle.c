@@ -1586,6 +1586,8 @@ lrg_motor_vehicle_attach (LrgMotorVehicle   *self,
 	self->world = g_object_ref (world);
 	self->body = body;
 	self->before = g_signal_connect (world, "pre-substep", G_CALLBACK (before_substep), self);
+	/* it has air and tires of its own; what slows any body a little would be 1.4 m/s2 at 100 km/h */
+	(void) lrg_dynamics_world_set_damping (world, body, 0.0f, 0.0f, NULL);
 	lrg_motor_vehicle_settle (self);
 	return TRUE;
 }

@@ -450,7 +450,8 @@ void lrg_motor_vehicle_get_spec (LrgMotorVehicle     *self,
  * @error: (nullable): return location for a #GError
  *
  * Puts the body on wheels. From now on the vehicle steps with @world, before anything
- * else of a step, and in the order in which vehicles were attached.
+ * else of a step, and in the order in which vehicles were attached. The damping that the
+ * world gives to any body is taken from this one: it has air and tires of its own.
  *
  * Returns: %FALSE when there is no such body that moves
  *
