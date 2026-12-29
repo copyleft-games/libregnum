@@ -716,7 +716,7 @@ main (int    argc,
 		g_printerr ("coat-water: %s\n", error->message);
 		return 1;
 	}
-	stage.data = g_getenv ("LRG_EXAMPLE_DATA") != NULL ? g_getenv ("LRG_EXAMPLE_DATA") : "examples/data";
+	stage.data = g_getenv ("LRG_EXAMPLE_DATA") != NULL ? g_getenv ("LRG_EXAMPLE_DATA") : g_file_test ("data/coat-water", G_FILE_TEST_IS_DIR) ? "data" : "examples/data";
 	stage.to = 1e9;
 	stage.on = TRUE;
 	stage.rand = g_rand_new_with_seed (5);

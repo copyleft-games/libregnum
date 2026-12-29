@@ -4382,7 +4382,7 @@ uninstall:
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/hrtf
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/creatures $(DESTDIR)$(DATADIR)/libregnum/routines
-	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes $(DESTDIR)$(DATADIR)/libregnum/hair
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/hair $(DESTDIR)$(DATADIR)/libregnum/headwear
 	$(RM) $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-macchiato.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-frappe.yaml
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditorctl$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/bash-completion/completions/lrgeditorctl

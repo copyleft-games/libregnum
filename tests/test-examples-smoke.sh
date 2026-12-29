@@ -31,7 +31,7 @@
 set -o nounset
 set -o pipefail
 
-# name | arguments (OUT is replaced by the temp dir) | files that must exist
+# name | arguments (OUT is replaced by the temp dir) | files that must exist | folder to run in
 CASES=(
 	'reel-captions-demo|--out OUT --scale 0.25 --no-video|reel-captions-demo-day.png reel-captions-demo-dissolve.png reel-captions-demo-night.png'
 	'skeleton2d-talking-head|--out OUT --scale 0.25 --no-video|frames/frame_00000.png frames/frame_00050.png'
@@ -67,17 +67,26 @@ CASES=(
 	'liquids|--license|'
 	'liquid-mix|--license|'
 	'ocean|--license|'
+	'softspeed|--seconds 1 data/soft/first.rlevel||examples'
+	'stumble|--scene 1||examples'
+	'bedroom|--seconds 1||examples'
+	'flesh|--scene 1||examples'
+	'coat-water|--numbers|'
+	'bed|--license|'
+	'cushions|--license|'
+	'springs|--license|'
 )
 
 # the same, with a window
 WINDOW_CASES=(
+	'strands|--numbers|'
 	'cutscene-demo|--shots OUT/shots --frames 31 --every 30|shots/cutscene-0000.png shots/cutscene-0030.png'
 	'realtime-showcase|--frames 2 --size 90 --out OUT|frame-0001.png frame-0002.png'
 	'sculpt-head|--out OUT/head.png|head.png'
 	'procedural-gallery|--out OUT --size 48 --engine|engine.png'
 )
 
-XRUN="$(dirname -- "${BASH_SOURCE[0]}")/../build-aux/xrun.sh"
+XRUN="$(realpath -- "$(dirname -- "${BASH_SOURCE[0]}")/../build-aux/xrun.sh")"
 
 run_case () {
 	if [[ $# -lt 3 ]]
@@ -94,12 +103,13 @@ run_case () {
 	local name
 	local args
 	local files
+	local folder
 	local out
 	local file
 	local log
 	local -a argv
 
-	IFS='|' read -r name args files <<< "${spec}"
+	IFS='|' read -r name args files folder <<< "${spec}"
 	out="$(mktemp -d "${TMPDIR:-/tmp}/lrg-example-smoke-XXXXXX")"
 	log="${out}/run.log"
 
@@ -111,7 +121,7 @@ run_case () {
 	fi
 
 	read -r -a argv <<< "${args//OUT/${out}}"
-	if ! env -u DISPLAY -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="${out}" LRG_EXTERNAL_EDITOR=none \
+	if ! env --chdir="${folder:-.}" -u DISPLAY -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="${out}" LRG_EXTERNAL_EDITOR=none \
 		"${wrapper[@]}" "${bin_dir}/${name}" "${argv[@]}" > "${log}" 2>&1
 	then
 		echo "not ok ${index} ${name} - exited non-zero"
@@ -143,9 +153,15 @@ main () {
 		exit 1
 	fi
 
-	local bin_dir="${1}"
+	local bin_dir
 	local failed=0
 	local i
+	local logs
+	# side by side, but not on all processors: most of them use several threads
+	local jobs="${LRG_SMOKE_JOBS:-$(( ($(nproc) + 3) / 4 ))}"
+
+	bin_dir="$(realpath -- "${1}")"
+	logs="$(mktemp -d "${TMPDIR:-/tmp}/lrg-example-logs-XXXXXX")"
 
 	local n="${#CASES[@]}"
 	local display=0
@@ -157,8 +173,19 @@ main () {
 	echo "1..$((n + ${#WINDOW_CASES[@]}))"
 	for i in "${!CASES[@]}"
 	do
-		run_case "${bin_dir}" "$((i + 1))" "${CASES[${i}]}" || failed=1
+		while [[ $(jobs -rp | wc -l) -ge ${jobs} ]]
+		do
+			wait -n
+		done
+		run_case "${bin_dir}" "$((i + 1))" "${CASES[${i}]}" > "${logs}/${i}" &
 	done
+	wait
+	for i in "${!CASES[@]}"
+	do
+		cat -- "${logs}/${i}"
+		grep -q '^ok ' "${logs}/${i}" || failed=1
+	done
+	rm -r -- "${logs}"
 	for i in "${!WINDOW_CASES[@]}"
 	do
 		if [[ ${display} -eq 0 ]]
