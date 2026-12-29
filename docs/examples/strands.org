@@ -1,0 +1,49 @@
+#+title: Hair That Swings
+#+description: examples/strands.c: hair that turns, blows, gets wet, and touches a hand, a ball, a wall, a pillow and a blanket
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-29T09:00:00-05:00
+#+updated: 2026-12-29T09:00:00-05:00
+#+version: 0.45
+
+* Hair That Swings
+:PROPERTIES:
+:CUSTOM_ID: strands
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Hair That Swings
+#+end_quote
+
+=examples/strands.c=: somebody with hair to the chin turns round, stands in the wind, gets a bucket of water over it, turns again, and is under water. Other shots show eight styles, and what hair touches. 120 hairs of each head are worked out as single hairs of 70 µm that rub on each other; all others follow.
+
+[[file:images/strands.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: strands-build
+:END:
+Its data is looked for from the folder =examples=.
+
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/strands --numbers
+build/release/examples/strands --shot wall --picture wall.png 3
+build/release/examples/strands --film strands.mp4
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--shot NAME= | =swing=, =styles=, =close=, =hand=, =ball=, =wall=, =pillow= or =blanket= |
+| =--numbers= | what it says in numbers, without drawing |
+| =--picture FILE SECOND= | a PNG of that second |
+| =--film FILE= | a film; needs ffmpeg |
+| =--from S=, =--to S= | only that part |
+
+A short run of it is in =tests/test-examples-smoke.sh=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: strands-see-also
+:END:
+- [[file:../modules/groom/index.org::#groom-motion][Hair that moves]]

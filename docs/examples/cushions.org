@@ -1,0 +1,49 @@
+#+title: What Is in a Pillow
+#+description: examples/cushions.c: pillows, mattresses, a blanket, balls and an air bed, with what is measured of them
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-29T09:00:00-05:00
+#+updated: 2026-12-29T09:00:00-05:00
+#+version: 0.45
+
+* What Is in a Pillow
+:PROPERTIES:
+:CUSTOM_ID: cushions
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > What Is in a Pillow
+#+end_quote
+
+=examples/cushions.c= shows eight things one after the other: a head on pillows of down, cotton and foam; a pillow that is flattened and shaken; somebody who falls on a mattress of springs and one of foam; a blanket; a pillow that rips in the draught of a fan, on scales; a ball pumped up three times; an air bed with a hole. All of it is =cushion3d=, =inflatable3d= and =cloth3d= of a level with =soft= on.
+
+[[file:images/cushions.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: cushions-build
+:END:
+Its data is looked for from the folder =examples=.
+
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/cushions --scene rip
+build/release/examples/cushions --scene heads --pictures out
+build/release/examples/cushions --film cushions.mp4
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--scene NAME= | =heads=, =shake=, =beds=, =blanket=, =rip=, =balls=, =airbed= or =words= (all) |
+| =--film FILE=, =--mute= | a film, with or without its sound; needs ffmpeg |
+| =--sound FILE= | the sound alone |
+| =--pictures FOLDER= | a picture of each second |
+| =--from S=, =--until S= | only that part |
+
+A short run of it is in =tests/test-examples-smoke.sh= (only that it starts: all of it takes minutes).
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: cushions-see-also
+:END:
+- [[file:../modules/soft/fillings.org][Fillings, covers and gas]]

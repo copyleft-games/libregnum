@@ -1,0 +1,49 @@
+#+title: What Bends Springs Back
+#+description: examples/springs.c: bars, coil springs, blocks, a cushion, a pressed ball and a hundred curled strands
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-29T09:00:00-05:00
+#+updated: 2026-12-29T09:00:00-05:00
+#+version: 0.45
+
+* What Bends Springs Back
+:PROPERTIES:
+:CUSTOM_ID: springs
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > What Bends Springs Back
+#+end_quote
+
+=examples/springs.c= shows bars of steel, oak and rubber of one shape; coil springs of different wire, one of them overloaded; blocks of rubber, foam and jelly under an iron ball, slowed down; a crate that falls on a cushion and one that falls on oak; a ball that is pressed and let go; a hundred curled strands. The numbers in the picture are of this run.
+
+[[file:images/springs.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: springs-build
+:END:
+Its data is looked for from the folder =examples=.
+
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/springs --scene coils
+build/release/examples/springs --scene crates --pictures out
+build/release/examples/springs --film springs.mp4
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--scene NAME= | =bars=, =coils=, =blocks=, =crates=, =press=, =strands= or =words= (all) |
+| =--film FILE=, =--mute= | a film, with or without its sound; needs ffmpeg |
+| =--sound FILE= | the sound alone |
+| =--pictures FOLDER= | a picture of each second |
+| =--from S=, =--until S= | only that part |
+
+A short run of it is in =tests/test-examples-smoke.sh= (only that it starts: all of it takes minutes).
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: springs-see-also
+:END:
+- [[file:../modules/soft/index.org][Soft things]]

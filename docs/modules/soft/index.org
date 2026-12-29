@@ -300,7 +300,11 @@ Balls of 8 cm that fall 1 m come up to 69 % (soft rubber, loss factor 0.05), 57 
 
 "In a save" means that it is a [[file:../save/index.org][LrgSaveable]]: the game registers it with its save manager. A person's hair, clothes and flesh need the person first; a save that comes earlier waits for them.
 
-How a rod sways each player works out alone. What stays the host decides: =LrgSoftNet= tells what is bent, cut, snapped, dented, ripped, flattened or leaking and where a soft body came to rest, as bytes that the game sends. On a guest nothing stays bent and nothing snaps by itself.
+How a rod sways each player works out alone. What stays the host decides: =LrgSoftNet= tells what is bent, cut, snapped, dented, ripped, flattened or leaking and where a soft body came to rest, as bytes that the game sends. On a guest nothing stays bent, and nothing snaps or tears by itself.
+
+The bytes are of version 2 (0.45). They carry a number of the host's session, so a host that begins anew is noticed and the guest asks for the whole state again (=lrg_soft_net_needs_state()=); a thing that a guest does not have yet, because its level is still loading or it is switched off there, waits for it and does not make the guest ask on every look.
+
+What the solver remembers of touches (whether something holds or slides, how long it has been quiet) is not saved, nor is how warm a soft body is by places. A game that is loaded may creep a hair's breadth on, or fall asleep a moment later than one that went on.
 
 ** Costs
 :PROPERTIES:

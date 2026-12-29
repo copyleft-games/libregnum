@@ -223,7 +223,7 @@ With a [[file:../substance/wounds.org][=wound3d=]] beside it, a bullet does thre
 :PROPERTIES:
 :CUSTOM_ID: living-save
 :END:
-=lrg_living_component_save()= and =_load()= (about 2 KB, the same bytes on every machine). What the solver remembers of its contacts is not in it, so it goes on nearly as it would have, not to the last bit. In a game for several the host decides: it runs the bodies and sends these bytes, or only =LrgLivingState= and the pose; a guest does not work out falls of its own that matter.
+=lrg_living_component_save()= and =_load()= (about 2 KB, the same bytes on every machine). Bytes that are damaged are refused whole, and bytes of a version before 0.45 are too. What the solver remembers of its contacts is not in it, so it goes on nearly as it would have, not to the last bit. In a game for several the host decides: it runs the bodies and sends these bytes, or only =LrgLivingState= and the pose; a guest does not work out falls of its own that matter.
 
 ** Against people
 :PROPERTIES:
@@ -237,12 +237,12 @@ With a [[file:../substance/wounds.org][=wound3d=]] beside it, a bullet does thre
 :END:
 - Two arms and two legs of a rig whose bones =lrg_body_segment_from_bone()= knows; no animals.
 - It is no person: pushed in the same way twice it does the same twice, and near the edge a little more or less decides between a step and a fall.
-- Hands hold boxes, capsules and cylinders, and compounds of them; not a rope, a mesh, a hull or another person. What is lighter than 12 kg is no hold. A save forgets what they held.
+- Hands hold boxes, capsules and cylinders, and compounds of them; not a rope, a mesh, a hull or another person. What is lighter than 12 kg is no hold. A save keeps how tired a grip is, and forgets what it held: the hand takes hold anew.
 - Getting up is made for a floor. On a bed (=examples/bed=) they do the same on a softer one and slide off its edge onto their knees; who has something under them there may have to try again.
 - Walking and running are the animation's; a push takes over with the speed they had.
 - Fingers, toes and face are the animation's.
 - Entities with a scale have no body; use a rig of that size.
 - Builds are those of grown-ups. A rig of a child stands, but with the shares of a thin adult: heads of children are heavier.
 - Fat that hangs, and a belly that presses on the thighs, are hard shapes that got thicker.
-- What touches a living body is solved for ten rounds more than the rest of the world: a load from the ground takes about one for each joint on its way, and it begins each step with all of the load of the last one, however light the foot is. Nothing changes for a world without one.
+- What touches a living body is solved for 32 rounds more than the rest of the world: a load from the ground takes about one for each joint on its way, and it begins each step with all of the load of the last one, however light the foot is. Nothing changes for a world without one.
 - Steps of 1/60 s: peaks of a landing are means over that time.

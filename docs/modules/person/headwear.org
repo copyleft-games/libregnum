@@ -25,7 +25,7 @@ parts:
 - {name: hair, groom: "style:bob", on: head}
 #+end_src
 
-=wear= is =hat:NAME= for one of the engine or =FILE#NAME= for one of yours. =fit= is room in metres on all sides, =turn= tilts it, =at= moves it, both from where it would sit; =material=, =texture= and =color= change how it looks. Nothing more is needed: hair that grows on the same part is pressed under it.
+=wear= is =hat:NAME= for one of the engine or =FILE#NAME= for one of yours; =FILE= is looked for beside the file that names it, the person's or the level's. If it is not there, the person is there without it, and a warning says so. =fit= is room in metres on all sides (-0.02 to 0.2), =turn= tilts it, =at= moves it, both from where it would sit; =material=, =texture= and =color= change how it looks. Nothing more is needed: hair that grows on the same part is pressed under it.
 
 To have it blown off, knocked off or taken off, put =headwear3d= beside =person3d=. It takes what the file says, or =wears= something else:
 

@@ -1,0 +1,49 @@
+#+title: A Bedroom from One Level File
+#+description: examples/bedroom.c: plays a level with soft things in it, and makes a film or a picture of it
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-29T09:00:00-05:00
+#+updated: 2026-12-29T09:00:00-05:00
+#+version: 0.45
+
+* A Bedroom from One Level File
+:PROPERTIES:
+:CUSTOM_ID: bedroom
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > A Bedroom from One Level File
+#+end_quote
+
+=examples/bedroom.c= opens a level, by default =examples/data/soft/first.rlevel=, and steps it: a bed, a pillow, and somebody with long hair who is knocked onto both. The program knows nothing of beds; everything stands in the level. It is the companion of [[file:../modules/soft/start.org][Soft things from zero]].
+
+[[file:images/bedroom.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: bedroom-build
+:END:
+Its data is looked for from the folder =examples=.
+
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/bedroom
+build/release/examples/bedroom --level data/soft/skin.rlevel --picture skin.png --at 6
+build/release/examples/bedroom --film first.mp4
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--level FILE= | which level (=data/soft/first.rlevel=) |
+| =--picture FILE=, =--at SECONDS= | a PNG of that second (4) |
+| =--film FILE= | a film; needs ffmpeg |
+| =--seconds N= | how long (8) |
+| =--width=, =--height= | in pixels (1280 by 720) |
+
+A short run of it is in =tests/test-examples-smoke.sh=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: bedroom-see-also
+:END:
+- [[file:../modules/soft/start.org][Soft things from zero]]

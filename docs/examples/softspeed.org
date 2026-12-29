@@ -1,0 +1,48 @@
+#+title: How Long a Soft Level Takes
+#+description: examples/softspeed.c: measures a step of a level with soft things, by the clock, by threads and in instructions
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-29T09:00:00-05:00
+#+updated: 2026-12-29T09:00:00-05:00
+#+version: 0.45
+
+* How Long a Soft Level Takes
+:PROPERTIES:
+:CUSTOM_ID: softspeed
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > How Long a Soft Level Takes
+#+end_quote
+
+=examples/softspeed.c= steps levels without a window and tells what a step costs: by the clock, by the processor time of the level's thread and of all threads, and in instructions, which stay the same beside other work. Hair and skin that nobody sees do less; =--seen= draws them as well.
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: softspeed-build
+:END:
+Its data is looked for from the folder =examples=.
+
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/softspeed
+build/release/examples/softspeed --each data/soft/first.rlevel
+build/release/examples/softspeed --seconds 10 people:5 crate
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =LEVEL...= | a level, =people:N= (N people on N beds) or =crate= (a crate on foam) |
+| =--seconds N= | of the level (10) |
+| =--each= | every second, not only the means |
+| =--threads N= | that soft things may use; 0: as many as they like |
+| =--seen= | draw it too; that is not counted |
+| =--times FILE= | when each step began and ended, for =perf -k CLOCK_MONOTONIC= |
+
+A short run of it is in =tests/test-examples-smoke.sh=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: softspeed-see-also
+:END:
+- [[file:../modules/soft/index.org::#soft-costs][What soft things cost]]

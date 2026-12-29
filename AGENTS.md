@@ -87,7 +87,7 @@ libregnum/
 │   ├── replay/               # Simulation, SimStateful, StateBuffer, InputSnapshot, Replay, RollbackSession (drops, late join, spectators), loopback/UDP (keyed) transports
 │   ├── world3d/              # Level3D, Octree, Sector, Portal, Trigger3D, SpawnPoint3D
 │   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
-│   ├── person/               # LrgPerson (.person.yaml: body, clothes, hair), LrgPersonComponent (walk, sit, drive, look, speak)
+│   ├── person/               # LrgPerson (.person.yaml: body, clothes, hair), LrgPersonComponent (walk, sit, drive, look, speak); Headwear (headwear3d), Flesh (flesh3d)
 │   ├── air/                  # AirGrid (solid and open cells, rooms, openings), AirSnapshot, AirMaterial, AirWave (low-frequency sound), AirPaths, AirResponses (bakes), AirSound (sound through a level, an AudioSource)
 │   ├── substance/            # What things are made of; all parts are off until "materials:" of a project, level or thing says so (LrgSubstanceParts)
 │   │                         # LrgSubstance (*.material.yaml: sources, guesses, curves), library, pairs, bridge to the older material types, LrgMadeOf
@@ -101,7 +101,8 @@ libregnum/
 │   ├── machine/              # DriveTrain; machine3d, shaft3d, gearbox3d, winch3d, motor3d, generator3d
 │   ├── life/                 # LrgLife (species, needs, senses, herds, routines, memory), WorldClock, Outdoors, ScentField, Ecology; life3d, creature3d, place3d, door3d, region3d
 │   ├── ocean/                # Sea (spectra), SeaPatch (wakes), Surf, Ocean (a LiquidField), OceanComponent, RaftComponent + DeckWater, Swimmer(Component), Decompression, OceanSound
-│   ├── groom/                # Groom (.rgroom), GroomLayer, Feather, GroomCoat, GroomComponent, Scatter, InstanceSet
+│   ├── groom/                # Groom (.rgroom), GroomLayer, Feather, GroomCoat, GroomComponent, Scatter, InstanceSet; HairStyle (.hair.yaml), GroomMotion (hair that swings), coat-water3d
+│   ├── soft/                 # SoftWorld: SoftRods, SoftBody, SoftSpring, SoftFilling, SoftFluff, SoftNet; rod3d, spring3d, softbody3d, cushion3d, inflatable3d
 │   ├── generate/             # AssetGenerator interface (mock, HTTP, ai-glib), AssetRequest, AssetCleanup, validation
 │   ├── scene/                # Scene, SceneObject, SceneSerializer interface
 │   ├── mod/                  # ModManifest, Mod, ModLoader, Modable interface, Providers
@@ -591,6 +592,18 @@ lrg_procedural_audio_play (synth);
  * lrg_procedural_audio_queue_command () (or atomics), never directly;
  * lrg_procedural_audio_update () each frame stays harmless */
 ```
+
+### Soft Things, Living Bodies, Hair (0.45)
+
+`src/soft/`, `src/physics/lrg-living-*`, `src/person/lrg-{flesh,headwear}*`, `src/groom/lrg-{groom-motion,groom-solve,groom-near,hair-style}*`, `src/substance/lrg-coat-*`; docs: `docs/modules/soft/`, `docs/modules/physics/living.org`, `docs/modules/person/headwear.org`, `docs/modules/groom/`.
+
+- Each is a part of the material system and off until said: `soft`, `living`, `flesh`, `coats`, `strands`. Off means the same to the last bit as 0.44: `tests/test-{soft,living,flesh,coat}-off.c` hold the sums. Never renew them to make a change pass.
+- Simulated state uses `lrg_det_*` only (`src/core/lrg-detmath-private.h`); any number of threads gives the same bits (`/soft-world/threads`).
+- Signals (`snapped`, `changed`, ...) may remove the thing, its entity or the world: the emitter holds a reference to itself and looks things up again afterwards.
+- Loading is all or nothing: read and check everything, then apply. `LrgSoftNet` is wire version 2; a change bumps it and `docs/modules/soft/index.org` in the same commit. On a guest nothing bends, snaps or tears by itself.
+- A groom motion is worked out on a worker: what the main thread may change meanwhile is copied in `lrg_groom_motion_step()` before the work begins, and drawing asks only for what does not wait (`_lrg_groom_motion_get_combed()`).
+- Cloth stays out of two things at once only with `lrg_cloth_set_keeps_apart()`.
+- `tests/test-physics-ledger.c` keeps books of energy, momentum and depth; a row that is known to be wrong has a bound above it too. The proofs in Lean are `make -C tests proofs`, and nothing else needs them.
 
 ### Life (0.43)
 

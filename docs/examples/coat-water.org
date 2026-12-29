@@ -1,0 +1,48 @@
+#+title: Water on Feathers, Fur, Wool and Hair
+#+description: examples/coat-water.c: the same water on five coats, on scales; soap; a dog that shakes itself
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-29T09:00:00-05:00
+#+updated: 2026-12-29T09:00:00-05:00
+#+version: 0.45
+
+* Water on Feathers, Fur, Wool and Hair
+:PROPERTIES:
+:CUSTOM_ID: coat-water
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Water on Feathers, Fur, Wool and Hair
+#+end_quote
+
+=examples/coat-water.c= pours 300 g of water from a jet of 1.8 m/s on five coats, each a tenth of a square metre, and weighs them before and after. Then the feathers of the duck are washed with soap and get the same water, and the coat of the dog is shaken as fast as a dog of 30 kg shakes itself.
+
+[[file:images/coat-water.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: coat-water-build
+:END:
+Its data is looked for from the folder =examples=.
+
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/coat-water --numbers
+build/release/examples/coat-water --picture coats.png 3
+build/release/examples/coat-water --film coats.mp4
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--numbers= | no window: what it says in numbers |
+| =--picture FILE SECOND= | a PNG of that second |
+| =--film FILE= | a film; needs ffmpeg |
+| =--from S=, =--to S= | only that part |
+
+A short run of it is in =tests/test-examples-smoke.sh=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: coat-water-see-also
+:END:
+- [[file:../modules/groom/index.org::#groom-water][Water in coats]]
