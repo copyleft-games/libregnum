@@ -1231,6 +1231,51 @@ a_show (gpointer data)
 	editor_app_show_panel (LRG_EDITOR_APP (data), LRG_EDITOR_HAIR_PANEL_ID);
 }
 
+static void
+a_make (gpointer data)
+{
+	LrgEditorHairPanel *self = panel_of (LRG_EDITOR_APP (data));
+
+	if (self != NULL && self->style != NULL)
+		on_make (NULL, self);
+}
+
+static void
+a_use (gpointer data)
+{
+	LrgEditorHairPanel *self = panel_of (LRG_EDITOR_APP (data));
+
+	if (self != NULL && self->style != NULL)
+		on_use (NULL, self);
+}
+
+static void
+a_turn (gpointer data)
+{
+	LrgEditorHairPanel *self = panel_of (LRG_EDITOR_APP (data));
+
+	if (self != NULL && self->style != NULL)
+		on_turn (NULL, self);
+}
+
+static void
+a_wind (gpointer data)
+{
+	LrgEditorHairPanel *self = panel_of (LRG_EDITOR_APP (data));
+
+	if (self != NULL && self->style != NULL)
+		on_wind (NULL, self);
+}
+
+static void
+a_wet (gpointer data)
+{
+	LrgEditorHairPanel *self = panel_of (LRG_EDITOR_APP (data));
+
+	if (self != NULL && self->style != NULL)
+		on_wet (NULL, self);
+}
+
 typedef struct
 {
 	LrgEditorHairPanel *panel;       /* weak */
@@ -1295,19 +1340,27 @@ m_show (LrgEditorServer  *server,
 	gdouble             yaw = NAN, scroll = NAN;
 	g_autoptr(GError)   local = NULL;
 	Showing            *showing;
+	gboolean            turning, windy, wet;
 
 	if (self == NULL)
 	{
 		sp_bad (error, "style", "for a panel, which is not there");
 		return NULL;
 	}
-	if (!sp_str (params, "style", FALSE, &style, error) || !sp_bool (params, "turn", &self->turning, error) || !sp_bool (params, "wind", &self->windy, error) ||
-	    !sp_bool (params, "wet", &self->wet, error) || !sp_num (params, "yaw", -360.0, 360.0, &yaw, error) || !sp_enum (params, "place", LRG_TYPE_HAIR_PLACE, &place, error) ||
+	turning = self->turning;
+	windy = self->windy;
+	wet = self->wet;
+	if (!sp_str (params, "style", FALSE, &style, error) || !sp_bool (params, "turn", &turning, error) || !sp_bool (params, "wind", &windy, error) ||
+	    !sp_bool (params, "wet", &wet, error) || !sp_num (params, "yaw", -360.0, 360.0, &yaw, error) || !sp_enum (params, "place", LRG_TYPE_HAIR_PLACE, &place, error) ||
 	    !sp_num (params, "scroll", 0.0, 1e6, &scroll, error))
 		return NULL;
 	follow (self);
 	if (style != NULL && !lrg_editor_hair_panel_open_style (self, style, &local))
 		return sp_fail (error, local) ? NULL : NULL;
+	/* all of it makes sense: now it counts */
+	self->turning = turning;
+	self->windy = windy;
+	self->wet = wet;
 	if (!isnan (yaw))
 		self->yaw = (gfloat) (yaw * G_PI / 180.0);
 	if (place >= 0)
@@ -1364,6 +1417,11 @@ lrg_editor_hair_panel_new (LrgEditorApp *app)
 		return self;
 	g_object_set_data (G_OBJECT (app), PANEL_KEY, self);
 	lrg_editor_actions_add (lrg_editor_app_get_actions (app), "hair.show-panel", "Hair Styles", "Studio", NULL, a_show, NULL, NULL, app);
+	lrg_editor_actions_add (lrg_editor_app_get_actions (app), "hair.make", "Hair: Make It My Own", "Studio", NULL, a_make, NULL, NULL, app);
+	lrg_editor_actions_add (lrg_editor_app_get_actions (app), "hair.use", "Hair: Give to Person", "Studio", NULL, a_use, NULL, NULL, app);
+	lrg_editor_actions_add (lrg_editor_app_get_actions (app), "hair.turn", "Hair: Turn the Head", "Studio", NULL, a_turn, NULL, NULL, app);
+	lrg_editor_actions_add (lrg_editor_app_get_actions (app), "hair.wind", "Hair: Wind", "Studio", NULL, a_wind, NULL, NULL, app);
+	lrg_editor_actions_add (lrg_editor_app_get_actions (app), "hair.wet", "Hair: Wet", "Studio", NULL, a_wet, NULL, NULL, app);
 	lrg_editor_server_register_method (lrg_editor_app_get_server (app), "hair.show", m_show, app, NULL);
 	return self;
 }
@@ -1419,6 +1477,14 @@ lrg_editor_hair_panel_set_value (LrgEditorHairPanel  *self,
 	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 	if (self->style == NULL)
 		follow (self);
+	/* the first change since the last look: somebody else may have written the file in between */
+	if (self->own && self->unwritten < 0.0)
+	{
+		g_autofree gchar *there = read_file (self);
+
+		if (g_strcmp0 (there, self->file) != 0)
+			read_again (self);
+	}
 	if (self->style == NULL || !editor_hair_set (self->style, key, value, error))
 	{
 		if (error != NULL && *error == NULL)

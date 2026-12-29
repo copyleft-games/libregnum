@@ -287,6 +287,26 @@ test_panel (EditorAppFixture *f,
 
 	g_assert_false (lrg_editor_hair_panel_set_value (panel, "ends", "much", &error));
 	g_clear_error (&error);
+	/* what somebody else wrote a moment ago stays when it goes on */
+	efx_ipc_ok (f, "{'id':1,'method':'hair.set','params':{'style':'to-the-shoulders','property':'fringe','value':0.7}}");
+	g_assert_true (lrg_editor_hair_panel_set_value (panel, "ends", "0.31", &error));
+	efx_frames (f, 40);
+	says (f, OWN_FILE, "ends: 0.31\n", TRUE);
+	says (f, OWN_FILE, "fringe: 0.7\n", TRUE);
+	lrg_editor_undo (f->editor);
+	lrg_editor_undo (f->editor);
+	efx_frames (f, 40);
+	/* a request that is refused has changed nothing, and the buttons are actions */
+	{
+		g_autoptr(LrgWidget) chip = g_object_ref (LRG_WIDGET (efx_find (f, "hair-wind")));
+		const gboolean       was = ((lrg_widget_get_state_flags (chip) & LRG_WIDGET_STATE_CHECKED) != 0);
+
+		refused (f, was ? "{'id':1,'method':'hair.show','params':{'wind':false,'yaw':4000}}" : "{'id':1,'method':'hair.show','params':{'wind':true,'yaw':4000}}", "yaw");
+		efx_frames (f, 2);
+		g_assert_true (lrg_editor_app_activate_action (f->app, "hair.wind"));
+		g_assert_cmpint (((lrg_widget_get_state_flags (chip) & LRG_WIDGET_STATE_CHECKED) != 0), ==, !was);
+		g_assert_true (lrg_editor_app_activate_action (f->app, "hair.wind"));
+	}
 	efx_ipc_ok (f, "{'id':1,'method':'selection.set','params':{'nodes':['Robin']}}");
 	g_assert_true (lrg_editor_hair_panel_use (panel, &error));
 	g_assert_no_error (error);
