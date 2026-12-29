@@ -1500,7 +1500,9 @@ test_holds (void)
 {
 	/* 487 N of a hand, 1.26 times that on a bar */
 	const gfloat most = 487.0f * 1.26f;
-	const guint  n = 1600;
+	/* under a memory checker the code is what matters: a few, which prove nothing about the hands */
+	const gboolean few = g_getenv ("LRG_TEST_MEMCHECK") != NULL;
+	const guint    n = few ? 20 : 1600;
 	/* The same pushes with and without: only those that end differently count, and a hand that does
 	 * nothing would share them evenly.  Drawn by a seed that the search for the grip never had. */
 	g_autoptr(GRand) dice = g_rand_new_with_seed (77041);
@@ -1538,9 +1540,12 @@ test_holds (void)
 	}
 	g_test_message ("beside a rail %u of %u stay up with hands that hold (%u took hold, with at most %.0f N) and %u without: %u saved, %u spoilt; a hand of 0.15 of the strength %.0f N", up[1], n, held[1], largest, up[0], saved, spoilt, weak);
 	g_assert_cmpuint (held[0], ==, 0);
-	g_assert_cmpuint (held[1], >=, 660);
-	/* three standard deviations of a coin: chance does that once in 700 times */
-	g_assert_cmpfloat ((gdouble) saved - (gdouble) spoilt, >, 3.0 * sqrt ((gdouble) (saved + spoilt)));
+	if (!few)
+	{
+		g_assert_cmpuint (held[1], >=, 660);
+		/* three standard deviations of a coin: chance does that once in 700 times */
+		g_assert_cmpfloat ((gdouble) saved - (gdouble) spoilt, >, 3.0 * sqrt ((gdouble) (saved + spoilt)));
+	}
 	g_assert_cmpfloat (largest, <, 1.02f * most);
 	g_assert_cmpfloat (weak, <, 0.15f * 1.02f * most);
 }
