@@ -630,6 +630,8 @@ test_gpu_swing (void)
 		guint                                either = 0, one = 0;
 
 		g_object_set (s.fur, "best-detail", LRG_GROOM_DETAIL_FULL, NULL);
+		/* a picture shows the last step that is ready and waits for none: here both are to show the same one */
+		(void) lrg_groom_motion_get_shifts (motion, &i, &k);
 		card = scene_shoot (&s, "swing-card");
 		lrg_component_set_enabled (LRG_COMPONENT (s.fur), FALSE);
 		bare = scene_shoot (&s, "swing-bare");

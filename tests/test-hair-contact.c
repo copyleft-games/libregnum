@@ -767,6 +767,9 @@ new_person (Who         *who,
 	lrg_entity3d_set_rotation (who->entity, q);
 	lrg_entity3d_set_position_xyz (who->entity, x, 0.0f, z);
 	lrg_world3d_add_entity (world, who->entity);
+	/* the world has them from here on */
+	g_object_unref (who->person);
+	g_object_unref (who->entity);
 }
 
 /* the hair of a person as a head to look at; the head itself is a child of theirs */
@@ -1033,7 +1036,7 @@ test_still (void)
 {
 	g_autofree gchar     *from = g_test_build_filename (G_TEST_DIST, "..", "examples", "data", "coat-water", "kim.person.yaml", NULL);
 	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
-	LrgPersonComponent   *person = lrg_person_component_new (from);
+	g_autoptr(LrgPersonComponent) person = lrg_person_component_new (from);
 	g_autoptr(LrgEntity3D) entity = lrg_entity3d_new ();
 	g_autoptr(GPtrArray)  children = NULL;
 	Head                  h;
@@ -1112,7 +1115,7 @@ test_clothes (void)
 static void
 test_unseen (void)
 {
-	g_autofree gfloat *was[3] = { NULL };
+	gfloat            *was[3] = { NULL };
 	gdouble            took[3] = { 0.0 }, off[2] = { 0.0 };
 	guint              n = 0, i, k, f;
 
@@ -1148,6 +1151,8 @@ test_unseen (void)
 	for (i = 1; i < 3; i++)
 		for (k = 0; k < n; k++)
 			off[i - 1u] = MAX (off[i - 1u], (gdouble) fabsf (was[i][k] - was[0][k]));
+	for (i = 0; i < 3; i++)
+		g_free (was[i]);
 	g_test_message ("a step takes %.2f ms never drawn, %.2f in every picture, %.2f unseen; off by %.4f and %.4f m", took[0], took[1], took[2], off[0], off[1]);
 	g_assert_cmpfloat (off[0], ==, 0.0);
 	g_assert_cmpfloat (off[1], >, 0.0);
