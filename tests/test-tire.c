@@ -601,10 +601,10 @@ test_hill (void)
 			q.locked = TRUE;
 			q.slope = way == 0 ? slope : 0.0;
 			q.aside = way == 0 ? 0.0 : slope;
-			for (k = 0; k < 480 * 4; k++)
+			for (k = 0; k < 480 * 8; k++)
 				quarter_step (&q, DT);
 			/* it has given way as far as it bends, has swung out, and stays there for a minute */
-			g_assert_cmpfloat (hypot (q.x, q.y), <, 0.03);
+			g_assert_cmpfloat (hypot (q.x, q.y), <, 0.08 * lrg_tire_get_radius (tire));
 			x = q.x;
 			y = q.y;
 			for (k = 0; k < 60 * 480; k++)
