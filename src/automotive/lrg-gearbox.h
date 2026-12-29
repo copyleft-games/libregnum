@@ -165,7 +165,7 @@ typedef struct _LrgGearboxOutput LrgGearboxOutput;
  * @up_rpm: of the engine: where it shifts up with a light foot, and with the pedal down
  * @down_rpm: of the engine: where it shifts down with a light foot, and with the pedal
  *   down
- * @converter_k: (rad/s)/sqrt(N m) of its torque converter while what it drives stands:
+ * @converter_k: rad/s by the root of N m, of its torque converter while what it drives stands:
  *   its pump takes (speed / k)^2 N m
  * @n_points: how many of the next three are used, 2 to %LRG_GEARBOX_POINTS
  * @speed_ratio: turns of the turbine for each of the pump, from 0 rising to below 1
@@ -500,7 +500,7 @@ LrgGearboxMode lrg_gearbox_get_mode (LrgGearbox *self);
  *
  * Counts from the gear that is coming, so asking twice shifts by two; in reverse from
  * one gear for that to the next. A gearbox that picks its gears itself keeps to this one
- * for some seconds.
+ * for some seconds. After lrg_gearbox_set_mode() it needs one step first.
  *
  * Returns: %FALSE when there is no such gear, or the engine would turn too fast in it
  *
