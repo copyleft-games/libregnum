@@ -22,6 +22,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
@@ -432,7 +433,7 @@ aim_step (LrgLivingBody *self,
 	within_sole (self, other, 0.02f, 1.0f, press);
 	v3_sub (capture, press, off);
 	v3_level (off, self->up);
-	v3_add (press, off, expf (omega * time), to);
+	v3_add (press, off, (gfloat) lrg_det_exp (omega * time), to);
 	memcpy (then, to, sizeof then);
 	/* a little past it, and as wide as hips are */
 	if (v3_length (self->need) > 0.005f)
@@ -782,7 +783,7 @@ void
 _living_sway (LrgLivingBody *self,
               gfloat         dt)
 {
-	const gfloat keeps = expf (-dt / SWAY_WANDERS);
+	const gfloat keeps = (gfloat) lrg_det_exp (-dt / SWAY_WANDERS);
 	const gfloat sizes[2] = { SWAY_AHEAD, SWAY_ASIDE };
 	gfloat       side[3];
 	guint        k;
@@ -920,7 +921,7 @@ swing_leg (LrgLivingBody *self,
 	const gfloat      x[3] = { 1.0f, 0.0f, 0.0f };
 	const gfloat      y[3] = { 0.0f, 1.0f, 0.0f };
 	const gfloat      t = CLAMP ((self->swing_time + SWING_LEAD - self->swing_lift) / MAX (self->swing_all - self->swing_lift, 0.05f), 0.0f, 1.0f);
-	const gfloat      s = (1.0f - SWING_SOFT) * sinf (0.5f * (gfloat) G_PI * t) + SWING_SOFT * t * t * (3.0f - 2.0f * t);
+	const gfloat      s = (1.0f - SWING_SOFT) * (gfloat) lrg_det_sin (0.5f * (gfloat) G_PI * t) + SWING_SOFT * t * t * (3.0f - 2.0f * t);
 	const gfloat      late = MAX (self->swing_time - self->swing_all, 0.0f);
 	gfloat            to[3];
 	gfloat            normal[3];
@@ -994,10 +995,10 @@ swing_leg (LrgLivingBody *self,
 				self->passing = 0.0f;
 				_living_let_legs_pass (self, 0x1ffu);
 			}
-			v3_add (ankle, self->ahead, way_round * MAX ((self->size * CROSS_ROUND) - way_round * x_then, 0.0f) * sinf ((gfloat) G_PI * s), ankle);
+			v3_add (ankle, self->ahead, way_round * MAX ((self->size * CROSS_ROUND) - way_round * x_then, 0.0f) * (gfloat) lrg_det_sin ((gfloat) G_PI * s), ankle);
 		}
 	}
-	v3_add (ankle, self->up, (self->size * SWING_HIGH) * sinf ((gfloat) G_PI * powf (t, 0.7f)) - 0.4f * late, ankle);
+	v3_add (ankle, self->up, (self->size * SWING_HIGH) * (gfloat) lrg_det_sin ((gfloat) G_PI * (gfloat) lrg_det_pow (t, 0.7f)) - 0.4f * late, ankle);
 
 	for (i = 0; i < 3; i++)
 	{
@@ -1022,11 +1023,11 @@ swing_leg (LrgLivingBody *self,
 		out = sqrtf (MAX (leg->upper * leg->upper - along * along, 0.0f));
 		for (k = 0; k < 3; k++)
 			shank[k] = way[k] * (length - along) - bend[k] * out;
-		pitch = CLAMP (atan2f (-v3_dot (shank, toes), -v3_dot (shank, self->up)) - DORSI, 0.0f, 1.2f);
+		pitch = CLAMP ((gfloat) lrg_det_atan2 (-v3_dot (shank, toes), -v3_dot (shank, self->up)) - DORSI, 0.0f, 1.2f);
 		for (k = 0; k < 3; k++)
 		{
-			down[k] = normal[k] * cosf (pitch) + toes[k] * sinf (pitch);
-			ahead[k] = toes[k] * cosf (pitch) - normal[k] * sinf (pitch);
+			down[k] = normal[k] * (gfloat) lrg_det_cos (pitch) + toes[k] * (gfloat) lrg_det_sin (pitch);
+			ahead[k] = toes[k] * (gfloat) lrg_det_cos (pitch) - normal[k] * (gfloat) lrg_det_sin (pitch);
 		}
 		_living_quat_between (y, x, down, ahead, turn);
 		lrg_dyn_quat_rotate (turn, local, off);
@@ -1471,7 +1472,7 @@ tilt_of (LrgLivingBody *self)
 	_living_quat_conj (self->parts[self->role[ROLE_HIPS]].rest, turn);
 	lrg_dyn_quat_mul (self->parts[self->role[ROLE_HIPS]].q, turn, turn);
 	lrg_dyn_quat_rotate (turn, y, top);
-	return acosf (CLAMP (v3_dot (top, self->up), -1.0f, 1.0f));
+	return (gfloat) lrg_det_acos (CLAMP (v3_dot (top, self->up), -1.0f, 1.0f));
 }
 
 void

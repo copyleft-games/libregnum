@@ -16,7 +16,7 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
-#define MAGIC (0x32564c4cu)    /* "LLV2" */
+#define MAGIC (0x33564c4cu)    /* "LLV3" */
 
 typedef struct
 {
@@ -25,6 +25,8 @@ typedef struct
 	gsize         size;
 	gsize         at;
 	gboolean      bad;
+	guint         legs_pass;   /* read, for when all of it is good */
+	gfloat        normals[9][3];
 } Stream;
 
 static void
@@ -94,6 +96,18 @@ whole (Stream *s,
 	}
 }
 
+/* one number from @least to @most */
+static void
+share (Stream *s,
+       gfloat *value,
+       gfloat  least,
+       gfloat  most)
+{
+	number (s, value, 1);
+	if (s->out == NULL && !(*value >= least && *value <= most))
+		s->bad = TRUE;
+}
+
 #define WHOLE(member, least, most) \
 	G_STMT_START { gint value_ = (gint) (member); whole (s, &value_, (least), (most)); (member) = value_; } G_STMT_END
 
@@ -124,18 +138,27 @@ walk (LrgLivingBody *self,
 		number (s, part->wanted, 4);
 		for (a = 0; a < 3; a++)
 		{
-			number (s, &part->rests[a].active, 1);
-			number (s, &part->rests[a].tired, 1);
+			share (s, &part->rests[a].active, 0.0f, 1.0f);
+			share (s, &part->rests[a].tired, 0.0f, 1.0f);
 		}
 	}
-	number (s, &self->strength, 1);
-	number (s, &self->female, 1);
-	number (s, &self->reaction, 1);
-	number (s, &self->help, 1);
-	number (s, &self->rise_help, 1);
-	number (s, &self->tone_time, 1);
-	number (s, &self->tissue, 1);
-	number (s, &self->sway, 1);
+	/* within what their properties allow */
+	share (s, &self->strength, 0.0f, 100.0f);
+	share (s, &self->female, 0.0f, 1.0f);
+	share (s, &self->body_mass, 0.0f, 1e4f);
+	share (s, &self->reaction, 0.0f, 0.5f);
+	share (s, &self->help, 0.0f, 1e4f);
+	share (s, &self->rise_help, 0.0f, 1.0f);
+	share (s, &self->tone_time, 0.0f, 10.0f);
+	share (s, &self->tissue, 0.0f, 100.0f);
+	share (s, &self->sway, 0.0f, 10.0f);
+	share (s, &self->grip, 0.0f, 100.0f);
+	for (i = 0; i < 2; i++)
+	{
+		share (s, &self->grips[i].rest.active, 0.0f, 1.0f);
+		share (s, &self->grips[i].rest.tired, 0.0f, 1.0f);
+		number (s, &self->grips[i].wait, 1);
+	}
 	WHOLE (self->sway_seed, 0, G_MAXINT);
 	number (s, &self->sway_at[0][0], 4);
 	number (s, &self->rise_lifted, 1);
@@ -164,15 +187,15 @@ walk (LrgLivingBody *self,
 		WHOLE (pass, 0, 0x1ff);
 		WHOLE (self->crossing, 0, 1);
 		number (s, &self->passing, 1);
-		if (s->out == NULL && !s->bad)
-			_living_let_legs_pass (self, pass);
+		/* On which side of the other each is.  That is not in the copy a save is tried on, so it waits
+		 * until all of it is known to be good. */
+		for (i = 0; i < 9; i++)
 		{
-			guint i;
-
-			/* on which side of the other each is */
-			for (i = 0; i < 9; i++)
-				number (s, self->leg_touch[i]->normal, 3);
+			if (s->out != NULL)
+				memcpy (s->normals[i], self->leg_touch[i]->normal, sizeof s->normals[i]);
+			number (s, s->normals[i], 3);
 		}
+		s->legs_pass = pass;
 	}
 	number (s, &self->shifted, 1);
 	WHOLE (self->swing_calm, 0, 1);
@@ -233,7 +256,7 @@ walk (LrgLivingBody *self,
 GBytes *
 lrg_living_body_save (LrgLivingBody *self)
 {
-	Stream s = { NULL, NULL, 0, 0, FALSE };
+	Stream s = { NULL, NULL, 0, 0, FALSE, 0, { { 0.0f } } };
 	gfloat still[13 * LIVING_MAX_PARTS];
 	guint  i;
 
@@ -260,7 +283,7 @@ lrg_living_body_load (LrgLivingBody  *self,
 {
 	/* only what the bytes write to, tried on a copy */
 	g_autofree LrgLivingBody *trial = NULL;
-	Stream                    s = { NULL, NULL, 0, 0, FALSE };
+	Stream                    s = { NULL, NULL, 0, 0, FALSE, 0, { { 0.0f } } };
 	gfloat                    still[13 * LIVING_MAX_PARTS];
 	guint                     i;
 
@@ -284,7 +307,19 @@ lrg_living_body_load (LrgLivingBody  *self,
 		g_set_error (error, LRG_RAGDOLL_ERROR, LRG_RAGDOLL_ERROR_FORMAT, "this is no save of a living body with %u parts", self->n);
 		return FALSE;
 	}
+	/* A save does not say what they held: they take hold again.  Else it hung on to what it had here. */
+	for (i = 0; i < 2; i++)
+	{
+		_living_let_go (self, i);
+		trial->grips[i].hold = NULL;
+		trial->grips[i].reaches = FALSE;
+		trial->grips[i].looked = trial->grips[i].calm = 0.0f;
+	}
 	memcpy (self, trial, sizeof *self);
+	self->weighed = 0.0f;                /* its build is worked out again */
+	_living_let_legs_pass (self, s.legs_pass);
+	for (i = 0; i < 9; i++)
+		memcpy (self->leg_touch[i]->normal, s.normals[i], sizeof self->leg_touch[i]->normal);
 	for (i = 0; i < self->n; i++)
 	{
 		const gfloat *one = still + 13 * i;

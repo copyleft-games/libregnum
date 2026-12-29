@@ -14,6 +14,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
@@ -135,13 +136,13 @@ _living_put_hand (LrgLivingBody *self,
 	v3_cross (way, elbow, axis);
 	if (!v3_unit (axis))
 		return;
-	v3_add (axis, axis, acosf (CLAMP ((one * one + length * length - two * two) / (2.0f * one * length), -1.0f, 1.0f)) - 1.0f, axis);
+	v3_add (axis, axis, (gfloat) lrg_det_acos (CLAMP ((one * one + length * length - two * two) / (2.0f * one * length), -1.0f, 1.0f)) - 1.0f, axis);
 	_living_quat_from (axis, turn);
 	v3_add (self->parts[upper].pivot, way, length, fore);
 	lrg_dyn_quat_rotate (turn, way, way);
 	v3_add (fore, way, -one, fore);
 	v3_sub (fore, self->parts[upper].pivot, fore);
-	_living_point_arm (self, arm, way, fore, (gfloat) G_PI - acosf (CLAMP ((one * one + two * two - length * length) / (2.0f * one * two), -1.0f, 1.0f)), stiff);
+	_living_point_arm (self, arm, way, fore, (gfloat) G_PI - (gfloat) lrg_det_acos (CLAMP ((one * one + two * two - length * length) / (2.0f * one * two), -1.0f, 1.0f)), stiff);
 }
 
 /* head and neck turn their top to @way, as far as they go */
@@ -402,8 +403,8 @@ _living_fly (LrgLivingBody *self,
 		/* and the toes first */
 		for (k = 0; k < 3; k++)
 		{
-			down[k] = self->up[k] * cosf (TOES_FIRST) + self->ahead[k] * sinf (TOES_FIRST);
-			ahead[k] = self->ahead[k] * cosf (TOES_FIRST) - self->up[k] * sinf (TOES_FIRST);
+			down[k] = self->up[k] * (gfloat) lrg_det_cos (TOES_FIRST) + self->ahead[k] * (gfloat) lrg_det_sin (TOES_FIRST);
+			ahead[k] = self->ahead[k] * (gfloat) lrg_det_cos (TOES_FIRST) - self->up[k] * (gfloat) lrg_det_sin (TOES_FIRST);
 		}
 		off[0] = leg->ankle[0];
 		off[1] = leg->ankle[1] + leg->half[1];

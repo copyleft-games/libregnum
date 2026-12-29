@@ -18,6 +18,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-living-private.h"
 
 /* Legs: Silder, Whittington, Heiderscheit, Thelen 2007, "Identification of passive elastic joint
@@ -83,8 +84,8 @@ pull (gfloat  exponent,
       gfloat *torque,
       gfloat *stiffness)
 {
-	const gfloat most = logf (MOST_OF_ONE);
-	const gfloat size = expf (MIN (exponent, most));
+	const gfloat most = (gfloat) lrg_det_log (MOST_OF_ONE);
+	const gfloat size = (gfloat) lrg_det_exp (MIN (exponent, most));
 
 	*torque += way * size;
 	if (exponent < most)
@@ -99,7 +100,7 @@ bend (const Curve *curve,
       gfloat      *torque,
       gfloat      *stiffness)
 {
-	const gfloat grown = expf (MIN (curve->b * joints * fabsf (angle), logf (MOST_OF_ONE / curve->a)));
+	const gfloat grown = (gfloat) lrg_det_exp (MIN (curve->b * joints * fabsf (angle), (gfloat) lrg_det_log (MOST_OF_ONE / curve->a)));
 
 	*torque -= (angle < 0.0f ? -1.0f : 1.0f) * curve->a * (grown - 1.0f);
 	*stiffness += joints * curve->a * curve->b * grown;

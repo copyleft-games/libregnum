@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "../animation/lrg-bone-pose-private.h"
 #include "../substance/lrg-substance-parts.h"
 #include "../substance/lrg-touch.h"
@@ -543,7 +544,7 @@ give_back (LrgLivingComponent *self)
 	self->last_root = self->root;
 	(void) lrg_living_body_get_balance (self->body, center, NULL, capture);
 	lrg_dynamics_world_get_orientation (lrg_ragdoll_get_world (self->ragdoll), lrg_ragdoll_get_body (self->ragdoll, (guint) MAX (hips, 0)), q, NULL);
-	heading = atan2f (-(2.0f * (q[0] * q[2] - q[3] * q[1])) * x[0], (1.0f - 2.0f * (q[1] * q[1] + q[2] * q[2])) * x[0]);
+	heading = (gfloat) lrg_det_atan2 (-(2.0f * (q[0] * q[2] - q[3] * q[1])) * x[0], (1.0f - 2.0f * (q[1] * q[1] + q[2] * q[2])) * x[0]);
 	at.position_x = center[0];
 	{
 		/* the ground there, not the soles, which sink into it by a centimetre */
@@ -556,8 +557,8 @@ give_back (LrgLivingComponent *self)
 	}
 	at.position_z = center[2];
 	at.rotation_x = at.rotation_z = 0.0f;
-	at.rotation_y = sinf (0.5f * heading);
-	at.rotation_w = cosf (0.5f * heading);
+	at.rotation_y = (gfloat) lrg_det_sin (0.5f * heading);
+	at.rotation_w = (gfloat) lrg_det_cos (0.5f * heading);
 	lrg_entity3d_set_world_position (entity, &at.position_x);
 	lrg_entity3d_set_world_rotation (entity, &at.rotation_x);
 	if (self->person != NULL)
@@ -1181,6 +1182,7 @@ lrg_living_component_load (LrgLivingComponent  *self,
 	g_autoptr(GBytes)   body = NULL;
 	guint8              version;
 	gboolean            active;
+	gboolean            was_there;
 	gdouble             n[7];
 	guint               i;
 
@@ -1215,13 +1217,19 @@ lrg_living_component_load (LrgLivingComponent  *self,
 		return TRUE;
 	}
 	body = g_variant_get_data_as_bytes (inner);
+	was_there = self->body != NULL;
 	if (!take (self))
 	{
 		g_set_error (error, LRG_RAGDOLL_ERROR, LRG_RAGDOLL_ERROR_STATE, "there is nobody here who could live, or it is switched off");
 		return FALSE;
 	}
 	if (!lrg_living_body_load (self->body, body, error))
+	{
+		/* it was only taken for that */
+		if (!was_there)
+			let_go (self);
 		return FALSE;
+	}
 	self->root.position_x = (gfloat) n[0];
 	self->root.position_y = (gfloat) n[1];
 	self->root.position_z = (gfloat) n[2];

@@ -157,6 +157,8 @@ struct _LrgLivingBody
 	LrgRagdoll       *ragdoll;
 	LrgDynamicsWorld *world;
 	gulong            before;
+	gboolean          stepping;        /* before_substep () is at work: changes are told at its end */
+	LrgLivingState    told;
 	LivingPart        parts[LIVING_MAX_PARTS];
 	guint             n;
 	gint              role[N_ROLES];

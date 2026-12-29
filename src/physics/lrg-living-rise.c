@@ -24,6 +24,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
@@ -1066,7 +1067,7 @@ _living_rise (LrgLivingBody *self,
 			gfloat       to[3];
 
 			for (k = 0; k < 3; k++)
-				to[k] = cosf (aside) * (sinf (pose[11]) * axes[0][k] - cosf (pose[11]) * axes[1][k]) + out * sinf (aside) * axes[2][k];
+				to[k] = (gfloat) lrg_det_cos (aside) * ((gfloat) lrg_det_sin (pose[11]) * axes[0][k] - (gfloat) lrg_det_cos (pose[11]) * axes[1][k]) + out * (gfloat) lrg_det_sin (aside) * axes[2][k];
 			/* the one it goes over lies past the head, else it ends up under the body */
 			if (part->role == (self->rise_mirrored ? ROLE_UPPER_ARM_R : ROLE_UPPER_ARM))
 			{

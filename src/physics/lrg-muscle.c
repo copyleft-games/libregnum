@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-dynamics-private.h"
 #include "lrg-muscle-private.h"
 
@@ -55,7 +56,7 @@ muscle_setup (LrgPhysicsConstraint *constraint,
 			off[i] = -off[i];
 	length = sqrtf (off[0] * off[0] + off[1] * off[1] + off[2] * off[2]);
 	for (i = 0; i < 3; i++)
-		angle[i] = length > 1e-6f ? off[i] / length * 2.0f * atan2f (length, off[3]) : 2.0f * off[i];
+		angle[i] = length > 1e-6f ? off[i] / length * 2.0f * (gfloat) lrg_det_atan2 (length, off[3]) : 2.0f * off[i];
 	for (i = 0; i < 3; i++)
 	{
 		gfloat unit[3] = { 0.0f, 0.0f, 0.0f };
@@ -260,7 +261,7 @@ leg_strength (const gdouble *c,
               gdouble        speed)
 {
 	const gdouble reach = CLAMP (c[1] * (angle - c[2]), -1.45, 1.45);
-	const gdouble hold = cos (reach);
+	const gdouble hold = lrg_det_cos (reach);
 	/* As it is stretched they measured one speed, 60 or 75 degrees a second, and their
 	 * curve falls to nothing at 9 rad/s, which no muscle does that is pulled: beyond what
 	 * was measured it stays as it was there. An assumption, not their finding. */
@@ -360,7 +361,7 @@ _lrg_muscle_rest_advance (LrgMuscleRest *self,
                           gdouble        dt)
 {
 	const gdouble resting = MAX (1.0 - self->active - self->tired, 0.0);
-	const gdouble follow = 1.0 - exp (-10.0 * dt);     /* their L, 10 a second */
+	const gdouble follow = 1.0 - lrg_det_exp (-10.0 * dt);     /* their L, 10 a second */
 	gdouble       change;
 	gdouble       tired;
 

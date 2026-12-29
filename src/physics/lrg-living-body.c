@@ -15,6 +15,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "../substance/lrg-handling.h"
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
@@ -204,7 +205,7 @@ _living_quat_vector (const gfloat *q,
 {
 	const gfloat sign = q[3] < 0.0f ? -1.0f : 1.0f;
 	const gfloat length = v3_length (q);
-	const gfloat scale = length > 1e-6f ? 2.0f * atan2f (length, sign * q[3]) / length : 2.0f;
+	const gfloat scale = length > 1e-6f ? 2.0f * (gfloat) lrg_det_atan2 (length, sign * q[3]) / length : 2.0f;
 
 	turn[0] = sign * q[0] * scale;
 	turn[1] = sign * q[1] * scale;
@@ -216,12 +217,12 @@ _living_quat_from (const gfloat *turn,
                    gfloat       *out)
 {
 	const gfloat angle = v3_length (turn);
-	const gfloat scale = angle > 1e-6f ? sinf (0.5f * angle) / angle : 0.5f;
+	const gfloat scale = angle > 1e-6f ? (gfloat) lrg_det_sin (0.5f * angle) / angle : 0.5f;
 
 	out[0] = turn[0] * scale;
 	out[1] = turn[1] * scale;
 	out[2] = turn[2] * scale;
-	out[3] = cosf (0.5f * angle);
+	out[3] = (gfloat) lrg_det_cos (0.5f * angle);
 }
 
 /* Where every part is now, and all of them together.  Before each step, and by whoever asks
@@ -353,7 +354,7 @@ feel (LrgLivingBody *self,
 		if (now[3] < 0.0f)
 			for (k = 0; k < 4; k++)
 				now[k] = -now[k];
-		part->angle[0] = 2.0f * atan2f (now[0], now[3]);
+		part->angle[0] = 2.0f * (gfloat) lrg_det_atan2 (now[0], now[3]);
 		length = sqrtf (now[0] * now[0] + now[3] * now[3]);
 		if (length > 1e-6f)
 		{
@@ -524,7 +525,7 @@ tell (LrgLivingBody *self,
 {
 	const gboolean limp = !self->awake;
 	/* nothing steers them from now on, but what they were at runs out by and by */
-	const gfloat   left = !limp ? 1.0f : self->tone_time > 0.0f && self->since < 7.0f * self->tone_time ? expf (-self->since / self->tone_time) : 0.0f;
+	const gfloat   left = !limp ? 1.0f : self->tone_time > 0.0f && self->since < 7.0f * self->tone_time ? (gfloat) lrg_det_exp (-self->since / self->tone_time) : 0.0f;
 	guint          i;
 	guint          a;
 
@@ -576,7 +577,7 @@ tell (LrgLivingBody *self,
 			if (self->surprises == 1 && !limp)
 				step = 1.0f;
 			if (limp && left > 0.0f)
-				part->act[a] = CLAMP (part->act[a] * expf (-dt / self->tone_time), muscle->most[a][0], muscle->most[a][1]);
+				part->act[a] = CLAMP (part->act[a] * (gfloat) lrg_det_exp (-dt / self->tone_time), muscle->most[a][0], muscle->most[a][1]);
 			else
 				part->act[a] += (want - part->act[a]) * step;
 			muscle->torque[a] = part->act[a];
@@ -598,6 +599,10 @@ _living_set_state (LrgLivingBody *self,
 		return;
 	self->state = state;
 	self->since = 0.0f;
+	/* within a step it is told at the end of that: whoever hears of it may let go of all this */
+	if (self->stepping)
+		return;
+	self->told = state;
 	g_signal_emit (self, signals[SIGNAL_CHANGED], 0, state);
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_STATE]);
 }
@@ -607,10 +612,11 @@ before_substep (LrgDynamicsWorld *world,
                 gfloat            dt,
                 gpointer          data)
 {
-	LrgLivingBody     *self = data;
-	LrgPhysicsSettings settings;
-	gboolean           sleeping = FALSE;
-	gfloat             g;
+	LrgLivingBody           *self = data;
+	g_autoptr(LrgLivingBody) held = g_object_ref (self);
+	LrgPhysicsSettings       settings;
+	gboolean                 sleeping = FALSE;
+	gfloat                   g;
 
 	if (lrg_ragdoll_get_world (self->ragdoll) != world)
 		return;
@@ -636,11 +642,20 @@ before_substep (LrgDynamicsWorld *world,
 	feel (self, dt);
 	_living_feel_feet (self, dt);
 	self->since += dt;
+	self->told = self->state;
+	self->stepping = TRUE;
 	if (!self->awake)
 		_living_set_state (self, LRG_LIVING_LIMP);
 	else
 		_living_decide (self, dt);
 	tell (self, dt);
+	self->stepping = FALSE;
+	if (self->state != self->told)
+	{
+		self->told = self->state;
+		g_signal_emit (self, signals[SIGNAL_CHANGED], 0, self->state);
+		g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_STATE]);
+	}
 }
 
 /* ==========================================================================
@@ -858,9 +873,14 @@ lrg_living_body_dispose (GObject *object)
 	for (i = 0; i < 2; i++)
 		if (self->world != NULL)
 			_living_let_go (self, i);
+	/* whoever keeps the ragdoll has it as it was */
+	if (self->world != NULL && self->leg_touch[0] != NULL)
+		_living_let_legs_pass (self, 0);
 	_living_touch_end (self);
 	for (i = 0; i < self->n; i++)
 	{
+		if (self->world != NULL)
+			lrg_dyn_set_careful (self->world, self->parts[i].body, 0);
 		if (self->parts[i].muscle != NULL && self->world != NULL
 		    && lrg_physics_constraint_get_in_world (LRG_PHYSICS_CONSTRAINT (self->parts[i].muscle)))
 			lrg_dynamics_world_remove_constraint (self->world, LRG_PHYSICS_CONSTRAINT (self->parts[i].muscle));

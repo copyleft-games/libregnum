@@ -1307,6 +1307,105 @@ test_save (void)
 	man_end (&other);
 }
 
+/* A save that is cut off anywhere, or has a number that no property allows, changes nothing: not how
+ * they stand, not which leg goes through which, not what a hand holds. */
+static void
+test_save_whole (void)
+{
+	g_autoptr(GBytes) other_save = NULL;
+	g_autoptr(GBytes) own = NULL;
+	const guint8     *data;
+	gsize             size;
+	gsize             cut;
+	guint             bit;
+	Man               one;
+	Man               other;
+
+	man_begin (&one, &usual);
+	man_wait (&one, 0.3);
+	man_push (&one, "chest", 20.0, 55.0, 0.2);
+	man_wait (&one, 0.35);
+	other_save = lrg_living_body_save (one.body);
+	man_begin (&other, &usual);
+	man_wait (&other, 0.1);
+	own = lrg_living_body_save (other.body);
+	data = g_bytes_get_data (other_save, &size);
+	for (cut = 0; cut < size; cut++)
+	{
+		g_autoptr(GBytes) part = g_bytes_new (data, cut);
+		g_autoptr(GBytes) now = NULL;
+		g_autoptr(GError) error = NULL;
+
+		g_assert_false (lrg_living_body_load (other.body, part, &error));
+		g_assert_error (error, LRG_RAGDOLL_ERROR, LRG_RAGDOLL_ERROR_FORMAT);
+		now = lrg_living_body_save (other.body);
+		g_assert_true (g_bytes_equal (own, now));
+	}
+	/* whatever is flipped, it is refused and nothing is changed, or it is taken whole and goes on */
+	for (bit = 0; bit < 400; bit++)
+	{
+		g_autofree guint8 *bad = g_memdup2 (data, size);
+		g_autoptr(GBytes)  some = NULL;
+		g_autoptr(GBytes)  now = NULL;
+
+		bad[g_test_rand_int_range (0, (gint) size)] ^= (guint8) (1u << g_test_rand_int_range (0, 8));
+		some = g_bytes_new (bad, size);
+		if (!lrg_living_body_load (other.body, some, NULL))
+		{
+			now = lrg_living_body_save (other.body);
+			g_assert_true (g_bytes_equal (own, now));
+		}
+		else
+		{
+			/* turned quaternions come back a last bit off, so it is compared with itself from here */
+			g_assert_true (lrg_living_body_load (other.body, own, NULL));
+			g_clear_pointer (&own, g_bytes_unref);
+			own = lrg_living_body_save (other.body);
+		}
+	}
+	/* and back */
+	g_assert_true (lrg_living_body_load (other.body, other_save, NULL));
+	man_wait (&other, 0.2);
+	man_end (&one);
+	man_end (&other);
+}
+
+static void
+on_changed_end (LrgLivingBody  *body,
+                LrgLivingState  state,
+                Man            *man)
+{
+	(void) state;
+	if (man->body == body)
+	{
+		man->body = NULL;
+		g_object_unref (body);
+	}
+}
+
+/* A game that lets go of somebody as it hears that they fall: what is left is the ragdoll. */
+static void
+test_changed_ends (void)
+{
+	const gfloat push[3] = { 200.0f, 0.0f, 0.0f };
+	gfloat       at[3];
+	Man          man;
+	guint        i;
+
+	man_begin (&man, &usual);
+	man_wait (&man, 0.2);
+	g_signal_connect (man.body, "changed", G_CALLBACK (on_changed_end), &man);
+	g_assert_true (lrg_living_body_push (man.body, "chest", push, NULL));
+	for (i = 0; i < 120; i++)
+		man_step (&man);
+	g_assert_null (man.body);
+	lrg_dynamics_world_get_position (man.world, man_part (&man, "chest"), at, NULL);
+	g_assert_true (isfinite (at[0]) && isfinite (at[1]) && isfinite (at[2]));
+	/* nobody holds it up */
+	g_assert_cmpfloat (at[1], <, 0.6);
+	man_end (&man);
+}
+
 /* pushed over in all directions: how many stand again within 15 s, and still 3 s later */
 static guint
 get_up (gfloat   help,
@@ -1982,6 +2081,8 @@ main (int   argc,
 	g_test_add_func ("/living/weak", test_weak);
 	g_test_add_func ("/living/pose", test_pose);
 	g_test_add_func ("/living/save", test_save);
+	g_test_add_func ("/living/save-whole", test_save_whole);
+	g_test_add_func ("/living/changed-ends", test_changed_ends);
 	g_test_add_func ("/living/holds", test_holds);
 	g_test_add_func ("/living/getting-up", test_getting_up);
 	g_test_add_func ("/living/rising-knee", test_rising_knee);
