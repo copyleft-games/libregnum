@@ -19,7 +19,8 @@
  * Where the bend is too much it is taken back the way that the force points, so that what
  * slides on and on has its force against its slip, in both directions together.
  *
- * Numbers with a source have it beside them.  The others are guesses, and say so.
+ * Pacejka's book, Rhyne's paper, SAE J2452 and the tests by MIRA are cited as they are
+ * quoted elsewhere; arXiv 2305.18422 was read.  Numbers with a source have it beside them.  The others are guesses, and say so.
  */
 
 #include "config.h"
@@ -42,7 +43,7 @@
  * Pacejka's chapter 3 says that real tires have about 0.5. */
 #define TRAIL_SHARE   0.5
 /* m of rubber below the grooves that shear with the tread.  Fitted to the cornering
- * stiffness by tread depth of Singh, "Extended Pacejka Tire Model for Enhanced Vehicle
+ * stiffness by tread depth of Singh and Sivaramakrishnan, "Extended Pacejka Tire Model for Enhanced Vehicle
  * Stability Control", arXiv 2305.18422, figures 12 and 13. */
 #define UNDER_TREAD   0.004
 /* Part of the sideways stiffness of the carcass that is left without air.  Guess. */
