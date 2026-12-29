@@ -643,6 +643,13 @@ judge (const Scene *scene,
 	}
 	if (good)
 		return;
+	/* known is not forgiven whatever it is: half as much again and it is something new.  The steel ropes
+	 * are chaotic, and any of their rows may come out as bad as the worst of them. */
+	if (it != NULL && worst->amount > (g_str_has_prefix (scene->name, "steel rope") ? 6.0 : 1.5) * it->was)
+	{
+		g_test_message ("      that is much more than it was");
+		it = NULL;
+	}
 	if (it == NULL || g_getenv ("LRG_LEDGER_STRICT") != NULL)
 		g_test_fail_printf ("%s, %s: %.4g %s at step %u (%s), %.3g is allowed", scene->name, what, worst->amount, unit, worst->step, worst->what, allowed);
 }
@@ -1055,6 +1062,7 @@ test_ball_on_cloth (void)
 	g_assert_true (lrg_cloth_set_grid (scene->cloth, 25, 25, start, u, w, NULL));
 	lrg_cloth_set_gravity (scene->cloth, down);
 	lrg_cloth_set_dynamics_world (scene->cloth, scene->physics, G_MAXUINT32);
+	lrg_cloth_set_keeps_apart (scene->cloth, TRUE);
 	g_object_set (scene->cloth, "damping", 0.0f, "drag", 0.0f, NULL);
 	scene->cloth_mass = find_cloth_mass (scene->cloth);
 	(void) scene_ball (scene, 2.0, 0.1, 0.05, 1.2, 0.0, "ball");

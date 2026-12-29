@@ -22,6 +22,10 @@ check_same (const gchar *now,
 {
 #ifdef __x86_64__
 	g_assert_cmpstr (now, ==, before);
+#else
+	(void) now;
+	(void) before;
+	g_test_skip ("the sums are those of x86-64: other processors have other last digits in the oldest parts");
 #endif
 }
 

@@ -12,6 +12,7 @@
 #include "lrg-scene-checksum.h"
 
 /* what the library of 10dd5490 gives, built from this file with the same compiler */
+static const gchar between_before[] = "1aeb2bb58ce87080641d96ce9984c989ab2e793b955ec4633f652c43edf44dad";
 static const gchar cloth_before[] = "9dc4251751973dbf8412d775a040d9bda77628f0421bc6ae8390d8b616475847";
 static const gchar rope_before[] = "2fefaeae438cabd65c2d2085e3c703baa64dbf4d942c47a8b2ebbdefa5194e2f";
 static const gchar strap_before[] = "2ef38e354b092a1ffdfb97f8e8bdf0921dff081b2652e46544e2595647bf4812";
@@ -64,6 +65,47 @@ sum_cloth (void)
 			lrg_cloth_step (cloth[k], 1.0f / 60.0f);
 			scene_add (sum, lrg_cloth_get_positions (cloth[k], &n), 3 * 256);
 			scene_add (sum, lrg_cloth_get_velocities (cloth[k], &n), 3 * 256);
+		}
+	}
+	g_object_unref (cloth[0]);
+	g_object_unref (cloth[1]);
+	return finish (sum);
+}
+
+/* sheets between two things: a ball on a sheet over a box, and two balls given to the cloth */
+static gchar *
+sum_between (void)
+{
+	g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+	g_autoptr(LrgPhysicsShape)  box = lrg_physics_shape_new_box (0.3f, 0.2f, 0.3f);
+	g_autoptr(LrgPhysicsShape)  ball = lrg_physics_shape_new_sphere (0.12f);
+	const gfloat                gravity[3] = { 0, -9.81f, 0 }, below[3] = { 0, -0.2f, 0 }, above[3] = { 0.02f, 0.4f, 0.01f };
+	const gfloat                left[3] = { -0.14f, -0.2f, 0 }, right[3] = { 0.14f, -0.2f, 0 };
+	LrgCloth                   *cloth[2];
+	GChecksum                  *sum = g_checksum_new (G_CHECKSUM_SHA256);
+	guint                       id, i, k, n;
+
+	lrg_dynamics_world_set_gravity (world, gravity, NULL);
+	lrg_dynamics_world_add_body (world, box, LRG_DYNAMICS_BODY_STATIC, 0, below, NULL, &id, NULL);
+	lrg_dynamics_world_add_body (world, ball, LRG_DYNAMICS_BODY_DYNAMIC, 4, above, NULL, &id, NULL);
+	for (k = 0; k < 2; k++)
+	{
+		const gfloat origin[3] = { -0.5f, 0.05f, -0.5f }, u[3] = { 1.0f / 23.0f, 0, 0 }, v[3] = { 0, 0, 1.0f / 23.0f };
+
+		cloth[k] = lrg_cloth_new ();
+		g_assert_true (lrg_cloth_set_grid (cloth[k], 24, 24, origin, u, v, NULL));
+	}
+	lrg_cloth_set_dynamics_world (cloth[0], world, G_MAXUINT32);
+	lrg_cloth_add_sphere (cloth[1], left, 0.15f);
+	lrg_cloth_add_sphere (cloth[1], right, 0.15f);
+	for (i = 0; i < 90; i++)
+	{
+		lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+		for (k = 0; k < 2; k++)
+		{
+			lrg_cloth_step (cloth[k], 1.0f / 60.0f);
+			scene_add (sum, lrg_cloth_get_positions (cloth[k], &n), 3 * 576);
+			scene_add (sum, lrg_cloth_get_velocities (cloth[k], &n), 3 * 576);
 		}
 	}
 	g_object_unref (cloth[0]);
@@ -168,6 +210,7 @@ static const struct
 	gchar       *(*make) (void);
 } sums[] = {
 	{ "cloth", cloth_before, sum_cloth },
+	{ "between", between_before, sum_between },
 	{ "rope", rope_before, sum_rope },
 	{ "strap", strap_before, sum_strap },
 	{ "section", section_before, sum_section },
@@ -183,6 +226,8 @@ test_before (gconstpointer data)
 
 #ifdef __x86_64__
 	g_assert_cmpstr (now, ==, sums[i].before);
+#else
+	g_test_skip ("the sums are those of x86-64: other processors have other last digits in the oldest parts");
 #endif
 }
 

@@ -3147,7 +3147,8 @@ collide_and_update_velocities (LrgCloth *self,
 					v[k] -= vn * n[k];
 			}
 		}
-		if (G_UNLIKELY (met > 1u))
+		/* as before 0.45 unless somebody asked for more */
+		if (G_UNLIKELY (met > 1u && self->keeps_apart))
 			stand_between_colliders (self, p, v, h);
 		if (self->world_has != NULL && self->world_has[i])
 		{
@@ -3178,7 +3179,7 @@ collide_and_update_velocities (LrgCloth *self,
 					for (k = 0; k < 3; k++)
 						v[k] -= vn * pl[k];
 			}
-			if (self->crowd != NULL && self->crowd->len > 0 && stand_between_bodies (self, i, p, v, h))
+			if (self->keeps_apart && self->crowd != NULL && self->crowd->len > 0 && stand_between_bodies (self, i, p, v, h))
 				touched = TRUE;
 		}
 		if (touched && v3_dot (v, v) > 0.0f)
@@ -3249,13 +3250,17 @@ find_world_planes (LrgCloth *self,
 	guint             b;
 	guint             k;
 
-	if (self->crowd == NULL)
+	/* what else is there is remembered only for those that keep out of all of it */
+	if (self->crowd == NULL && self->keeps_apart)
 	{
 		self->crowd = g_array_new (FALSE, FALSE, sizeof (CrowdPlane));
 		self->crowd_bodies = g_array_new (FALSE, FALSE, sizeof (CrowdBody));
 	}
-	g_array_set_size (self->crowd, 0);
-	g_array_set_size (self->crowd_bodies, 0);
+	if (self->crowd != NULL)
+	{
+		g_array_set_size (self->crowd, 0);
+		g_array_set_size (self->crowd_bodies, 0);
+	}
 	if (self->world_planes == NULL)
 	{
 		self->world_planes = g_new0 (gfloat, 4 * (gsize) self->n_vertices);
@@ -3285,12 +3290,13 @@ find_world_planes (LrgCloth *self,
 
 	manifolds = g_array_new (FALSE, FALSE, sizeof (LrgContactManifold));
 	best = g_new (gfloat, self->n_vertices);
-	if (self->crowd_first == NULL)
+	if (self->crowd_first == NULL && self->keeps_apart)
 		self->crowd_first = g_new (guint, self->n_vertices);
 	for (i = 0; i < self->n_vertices; i++)
 	{
 		best[i] = -G_MAXFLOAT;
-		self->crowd_first[i] = NO_VERTEX;
+		if (self->keeps_apart)
+			self->crowd_first[i] = NO_VERTEX;
 	}
 
 	for (b = 0; b < bodies->len; b++)
@@ -3307,6 +3313,7 @@ find_world_planes (LrgCloth *self,
 		    || !lrg_dynamics_world_get_transform (self->world, id, xf, NULL)
 		    || !lrg_dynamics_world_get_body_aabb (self->world, id, bmin, bmax, NULL))
 			continue;
+		if (self->keeps_apart)
 		{
 			CrowdBody           body = { id, shape, { 0.0f }, 0 };
 			LrgDynamicsBodyKind kind = LRG_DYNAMICS_BODY_STATIC;
@@ -3346,6 +3353,7 @@ find_world_planes (LrgCloth *self,
 				depth = cm->depths[0];
 				for (q = 1; q < cm->n_points; q++)
 					depth = MAX (depth, cm->depths[q]);
+				if (self->keeps_apart)
 				{
 					CrowdPlane one = { { cm->normal[0], cm->normal[1], cm->normal[2], v3_dot (cm->normal, p) + depth }, depth,
 						               self->crowd_bodies->len - 1u, self->crowd_first[i], 0 };

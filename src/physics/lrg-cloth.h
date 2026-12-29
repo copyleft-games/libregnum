@@ -664,9 +664,11 @@ gboolean lrg_cloth_get_collider_kind (LrgCloth             *self,
 /**
  * lrg_cloth_set_keeps_apart:
  * @self: an #LrgCloth
- * @keeps_apart: whether bodies rest on it
+ * @keeps_apart: whether it stays out of all it lies between, and bodies rest on it
  *
- * Two bodies of its #LrgDynamicsWorld with this cloth between them come to lie half its
+ * A particle between two things that press on it from both sides stays out of the one it lies
+ * on; else the last or the deepest of them wins, and a ball pushes a blanket into the box below.
+ * And two bodies of its #LrgDynamicsWorld with this cloth between them come to lie half its
  * #LrgCloth:thickness apart, as something under a blanket does; else they touch each other as
  * if there was none.  Off at first.  An #LrgClothComponent switches it on where the part
  * "soft" is.

@@ -438,9 +438,10 @@ test_cloth_between (void)
 			}
 			g_test_message ("%s, %s: the sheet is up to %.1f mm in the box, at the end %.1f, and %.1f in the ball, which lies %.1f mm above the box", cases[i].name,
 			                apart ? "held apart" : "not", 1e3 * most, 1e3 * deep[0], 1e3 * deep[1], 1e3 * (at[1] - cases[i].radius));
-			g_assert_cmpfloat (most, <, 0.005f);
+			/* unless asked for, it is as it always was */
 			if (!apart)
 				continue;
+			g_assert_cmpfloat (most, <, 0.005f);
 			g_assert_cmpfloat (deep[1], <, 0.001f);
 			g_assert_cmpfloat (at[1] - cases[i].radius, >, 0.003f);
 			g_assert_cmpfloat (at[1] - cases[i].radius, <, 0.007f);
@@ -467,6 +468,7 @@ test_cloth_between_colliders (void)
 		const gfloat        ball[3] = { 0.0f, 0.12f, 0.0f };
 		gfloat              deep[2];
 
+		lrg_cloth_set_keeps_apart (cloth, TRUE);
 		if (order == 0)
 			(void) lrg_cloth_add_plane (cloth, up, 0.0f);
 		(void) lrg_cloth_add_sphere (cloth, ball, 0.12f);
