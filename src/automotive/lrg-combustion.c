@@ -379,8 +379,9 @@ lrg_combustion_spec_init (LrgCombustionSpec *spec,
 	memcpy (spec->curve_torque, torque, sizeof torque);
 	spec->limit_rpm = 6500.0;
 	spec->best_rpm = 2000.0;
-	/* 2.02 g/s for 150 N m at 2000 rpm, and 0.11 g/s for none at 800 */
-	spec->best_consumption = 231.0;
+	/* 0.11 g/s for no torque at 800 rpm; the best of the map is 227 to 231 g/kWh, and with
+	 * these the whole of it is met best */
+	spec->best_consumption = 226.0;
 	spec->idle_consumption = 0.41;
 	spec->speed_rise = 0.0;
 	spec->load_rise = 0.2;
