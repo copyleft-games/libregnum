@@ -365,6 +365,9 @@ PUBLIC_HEADERS := \
 	src/audio/lrg-music-track.h \
 	src/audio/lrg-audio-manager.h \
 	src/audio/lrg-wave-data.h \
+	src/audio/lrg-hrtf.h \
+	src/audio/lrg-binaural.h \
+	src/audio/lrg-hrtf-fitting.h \
 	src/audio/lrg-audio-mixer.h \
 	src/audio/lrg-mixer-asset.h \
 	src/audio/lrg-procedural-audio.h \
@@ -538,6 +541,13 @@ PUBLIC_HEADERS := \
 	src/net/lrg-net-client.h \
 	src/net/lrg-net-stats.h \
 	src/net/lrg-lag-compensator.h \
+	src/net/lrg-datagram-socket.h \
+	src/net/lrg-virtual-internet.h \
+	src/net/lrg-relay-ticket.h \
+	src/net/lrg-relay-server.h \
+	src/net/lrg-nat-traversal.h \
+	src/net/lrg-match-broadcast.h \
+	src/net/lrg-match-viewer.h \
 	src/replay/lrg-state-buffer.h \
 	src/replay/lrg-sim-stateful.h \
 	src/replay/lrg-input-snapshot.h \
@@ -546,6 +556,7 @@ PUBLIC_HEADERS := \
 	src/replay/lrg-rollback-transport.h \
 	src/replay/lrg-loopback-transport.h \
 	src/replay/lrg-udp-transport.h \
+	src/replay/lrg-sealed-transport.h \
 	src/replay/lrg-rollback-session.h \
 	src/world3d/lrg-bounding-box3d.h \
 	src/world3d/lrg-spawn-point3d.h \
@@ -563,6 +574,7 @@ PUBLIC_HEADERS := \
 	src/world3d/components/lrg-camera-component.h \
 	src/world3d/components/lrg-audio-source-component.h \
 	src/world3d/components/lrg-audio-listener-component.h \
+	src/world3d/components/lrg-vr-head-component.h \
 	src/world3d/components/lrg-billboard-component.h \
 	src/world3d/components/lrg-tilemap-component.h \
 	src/world3d/components/lrg-spawn-component.h \
@@ -613,6 +625,7 @@ PUBLIC_HEADERS := \
 	src/scene/lrg-mesh-baker.h \
 	src/scene/lrg-auto-rig.h \
 	src/animation/lrg-rig.h \
+	src/animation/lrg-gait.h \
 	src/animation/lrg-motion.h \
 	src/person/lrg-person.h \
 	src/person/lrg-headwear.h \
@@ -689,6 +702,39 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-heating-join.h \
 	src/substance/lrg-ageing-join.h \
 	src/substance/lrg-ageing-map.h \
+	src/life/lrg-world-clock.h \
+	src/life/lrg-outdoors.h \
+	src/life/lrg-warm-body.h \
+	src/life/lrg-scent-field.h \
+	src/life/lrg-routine.h \
+	src/life/lrg-species.h \
+	src/life/lrg-life.h \
+	src/life/lrg-ecology.h \
+	src/life/lrg-creature-component.h \
+	src/life/lrg-place-component.h \
+	src/life/lrg-region-component.h \
+	src/life/lrg-gait-component.h \
+	src/life/lrg-door-component.h \
+	src/life/lrg-life-component.h \
+	src/life/lrg-life-brain.h \
+	src/life/lrg-life-replicator.h \
+	src/electric/lrg-circuit.h \
+	src/machine/lrg-drive-train.h \
+	src/machine/lrg-motor-sound.h \
+	src/machine/lrg-machine-component.h \
+	src/machine/lrg-machine-parts.h \
+	src/machine/lrg-motor-component.h \
+	src/electric/lrg-wiring.h \
+	src/electric/lrg-electric-net.h \
+	src/electric/lrg-control-net.h \
+	src/electric/lrg-control-component.h \
+	src/electric/lrg-electrode.h \
+	src/electric/lrg-shock.h \
+	src/electric/lrg-electric-part.h \
+	src/electric/lrg-shock-component.h \
+	src/electric/lrg-powered.h \
+	src/electric/lrg-appliance-component.h \
+	src/electric/lrg-electric-component.h \
 	src/bond/lrg-volatility.h \
 	src/bond/lrg-bond.h \
 	src/bond/lrg-bond-component.h \
@@ -1574,6 +1620,12 @@ SOURCES := \
 	src/audio/lrg-music-track.c \
 	src/audio/lrg-audio-manager.c \
 	src/audio/lrg-wave-data.c \
+	src/core/lrg-data-folders.c \
+	src/audio/lrg-hrtf.c \
+	src/audio/lrg-binaural.c \
+	src/audio/lrg-hrtf-fitting.c \
+	src/audio/lrg-mixer-thread.c \
+	src/audio/lrg-sofa-vendor.c \
 	src/audio/lrg-audio-mixer.c \
 	src/audio/lrg-mixer-asset.c \
 	src/audio/lrg-procedural-audio.c \
@@ -1769,6 +1821,15 @@ SOURCES := \
 	src/net/lrg-net-client.c \
 	src/net/lrg-net-stats.c \
 	src/net/lrg-lag-compensator.c \
+	src/net/lrg-secure-link.c \
+	src/net/lrg-datagram-socket.c \
+	src/net/lrg-virtual-internet.c \
+	src/net/lrg-relay-ticket.c \
+	src/net/lrg-relay-server.c \
+	src/net/lrg-relay-client.c \
+	src/net/lrg-nat-traversal.c \
+	src/net/lrg-match-broadcast.c \
+	src/net/lrg-match-viewer.c \
 	src/replay/lrg-state-buffer.c \
 	src/replay/lrg-sim-stateful.c \
 	src/replay/lrg-input-snapshot.c \
@@ -1777,6 +1838,7 @@ SOURCES := \
 	src/replay/lrg-rollback-transport.c \
 	src/replay/lrg-loopback-transport.c \
 	src/replay/lrg-udp-transport.c \
+	src/replay/lrg-sealed-transport.c \
 	src/replay/lrg-rollback-session.c \
 	src/world3d/lrg-bounding-box3d.c \
 	src/world3d/lrg-spawn-point3d.c \
@@ -1796,6 +1858,7 @@ SOURCES := \
 	src/world3d/components/lrg-camera-component.c \
 	src/world3d/components/lrg-audio-source-component.c \
 	src/world3d/components/lrg-audio-listener-component.c \
+	src/world3d/components/lrg-vr-head-component.c \
 	src/world3d/components/lrg-billboard-component.c \
 	src/world3d/components/lrg-tilemap-component.c \
 	src/world3d/components/lrg-spawn-component.c \
@@ -1861,6 +1924,7 @@ SOURCES := \
 	src/scene/lrg-mesh-baker.c \
 	src/scene/lrg-auto-rig.c \
 	src/animation/lrg-rig.c \
+	src/animation/lrg-gait.c \
 	src/animation/lrg-motion.c \
 	src/person/lrg-person.c \
 	src/person/lrg-headwear.c \
@@ -1966,6 +2030,49 @@ SOURCES := \
 	src/substance/lrg-heating-join.c \
 	src/substance/lrg-ageing-join.c \
 	src/substance/lrg-ageing-map.c \
+	src/life/lrg-world-clock.c \
+	src/life/lrg-outdoors.c \
+	src/life/lrg-warm-body.c \
+	src/life/lrg-scent-field.c \
+	src/life/lrg-routine.c \
+	src/life/lrg-species.c \
+	src/life/lrg-life.c \
+	src/life/lrg-life-senses.c \
+	src/life/lrg-life-mind.c \
+	src/life/lrg-life-memory.c \
+	src/life/lrg-life-explain.c \
+	src/life/lrg-ecology.c \
+	src/life/lrg-creature-component.c \
+	src/life/lrg-place-component.c \
+	src/life/lrg-region-component.c \
+	src/life/lrg-gait-component.c \
+	src/life/lrg-door-component.c \
+	src/life/lrg-life-watch.c \
+	src/life/lrg-life-component.c \
+	src/life/lrg-life-brain.c \
+	src/life/lrg-life-replicator.c \
+	src/electric/lrg-sparse.c \
+	src/machine/lrg-drive-train.c \
+	src/machine/lrg-motor-sound.c \
+	src/machine/lrg-machine-component.c \
+	src/machine/lrg-machine-parts.c \
+	src/machine/lrg-motor-component.c \
+	src/electric/lrg-circuit-laws.c \
+	src/electric/lrg-circuit.c \
+	src/electric/lrg-wiring.c \
+	src/electric/lrg-electric-net.c \
+	src/electric/lrg-control-net.c \
+	src/electric/lrg-control-component.c \
+	src/electric/lrg-sensor.c \
+	src/electric/lrg-electrode.c \
+	src/electric/lrg-shock.c \
+	src/electric/lrg-electric-part.c \
+	src/electric/lrg-wire-component.c \
+	src/electric/lrg-powered.c \
+	src/electric/lrg-appliance-component.c \
+	src/electric/lrg-electric-component.c \
+	src/electric/lrg-electric-leaks.c \
+	src/electric/lrg-shock-component.c \
 	src/bond/lrg-volatility.c \
 	src/bond/lrg-bond.c \
 	src/bond/lrg-bond-life.c \
@@ -2818,6 +2925,10 @@ SOURCES += \
 	src/editor/lrg-editor-destruction.c \
 	src/editor/lrg-editor-air.c \
 	src/editor/lrg-editor-server-air.c \
+	src/editor/lrg-editor-power.c \
+	src/editor/lrg-editor-server-power.c \
+	src/editor/lrg-editor-life.c \
+	src/editor/lrg-editor-server-life.c \
 	src/editor/lrg-editor-bench.c \
 	src/editor/lrg-editor-bench-work.c \
 	src/editor/lrg-editor-hair.c \
@@ -2907,6 +3018,8 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-sculpt-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
 	src/editor/ui/lrg-editor-air-panel.h \
+	src/editor/ui/lrg-editor-power-panel.h \
+	src/editor/ui/lrg-editor-life-panel.h \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
 	src/editor/ui/lrg-editor-bench-panel.h \
@@ -2978,6 +3091,9 @@ SOURCES += \
 	src/editor/ui/lrg-editor-sculpt-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
 	src/editor/ui/lrg-editor-air-panel.c \
+	src/editor/ui/lrg-editor-rows.c \
+	src/editor/ui/lrg-editor-power-panel.c \
+	src/editor/ui/lrg-editor-life-panel.c \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-bench-panel.c \
@@ -3071,6 +3187,10 @@ SOURCES += \
 endif
 
 # Object files
+ifeq ($(TARGET_PLATFORM),windows)
+SOURCES += src/core/lrg-numbers-windows.c
+endif
+
 OBJECTS := $(patsubst %.c,$(OBJDIR)/%.o,$(SOURCES))
 DEPENDS := $(patsubst %.c,$(OBJDIR)/%.d,$(SOURCES))
 
@@ -3115,10 +3235,12 @@ ifeq ($(BUILD_SHARED),1)
 	@$(MAKE) --no-print-directory lrgldr
 	@$(MAKE) --no-print-directory lrgpack
 	@$(MAKE) --no-print-directory lrgmaterial
+	@$(MAKE) --no-print-directory lrghrtf
 ifeq ($(BUILD_EDITOR_UI),1)
 	@$(MAKE) --no-print-directory lrgeditor
 endif
 endif
+	@$(MAKE) --no-print-directory lrgrelay
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 endif
@@ -3407,6 +3529,7 @@ endif
 GIR_EXCLUDE := \
 	$(LRG_LEVEL_COMPAT_HEADERS) \
 	src/audio/lrg-midi-synth-vendor.c \
+	src/audio/lrg-sofa-vendor.c \
 	src/scripting/lrg-scripting-gi.h \
 	src/scripting/lrg-scripting-gi.c \
 	src/scripting/lrg-scripting-gi-private.h \
@@ -3829,6 +3952,10 @@ LRGLDR_LIBS += -Wl,--export-dynamic
 LRGLDR_LIBS += -Wl,-rpath,'$$ORIGIN/lib' -Wl,-rpath,'$$ORIGIN/../lib'
 endif
 LRGLDR_LIBS += $(GLIB_LIBS) $(PLATFORM_LIBS)
+ifneq ($(TSAN_LIBDIR),)
+# where libtsan is when the system has none
+LRGLDR_LIBS += $(SANITIZER_LIBS)
+endif
 
 .PHONY: lrgldr
 lrgldr: lib-shared $(LRGLDR_BIN)
@@ -3859,6 +3986,33 @@ $(LRGMATERIAL_BIN): src/launcher/lrgmaterial.c $(LIBOUTDIR)/$(LIB_SHARED)
 	$(call print_link,lrgmaterial)
 	@$(MKDIR_P) $(dir $@)
 	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
+
+# lrghrtf: converts, checks and shows measured heads. Same linkage as lrgldr.
+LRGHRTF_BIN := $(BUILDDIR)/lrghrtf$(EXE_EXT)
+
+.PHONY: lrghrtf
+lrghrtf: lib-shared $(LRGHRTF_BIN)
+
+$(LRGHRTF_BIN): src/launcher/lrghrtf.c $(LIBOUTDIR)/$(LIB_SHARED)
+	$(call print_link,lrghrtf)
+	@$(MKDIR_P) $(dir $@)
+	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
+
+# lrgrelay: where the players of a match meet. A server program: it is linked
+# with the few objects it needs and not with the engine, so that a container
+# of it holds GLib, libyaml and OpenSSL and no graphics. `make lrgrelay` builds
+# it alone, without raylib.
+LRGRELAY_BIN := $(BUILDDIR)/lrgrelay$(EXE_EXT)
+LRGRELAY_OBJECTS := $(patsubst %,$(OBJDIR)/src/net/%.o,lrg-datagram-socket lrg-secure-link lrg-relay-ticket lrg-relay-server)
+
+.PHONY: lrgrelay
+lrgrelay: generate
+	@$(MAKE) --no-print-directory $(YAMLGLIB_STATIC) $(LRGRELAY_BIN)
+
+$(LRGRELAY_BIN): src/launcher/lrgrelay.c $(LRGRELAY_OBJECTS) $(YAMLGLIB_STATIC)
+	$(call print_link,lrgrelay)
+	@$(MKDIR_P) $(dir $@)
+	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGRELAY_OBJECTS) $(YAMLGLIB_STATIC) $(GLIB_LIBS) $(JSON_LIBS) $(YAML_LIBS) $(OPENSSL_LIBS) $(LRGRELAY_LIBS)
 
 # =============================================================================
 # lrgeditor (the level / scene / world editor application)
@@ -4073,6 +4227,9 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(filter-out %-glsl.h,$(wildcard src/liquid/*.h))) \
 	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/electric/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/life/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/machine/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/soft/*.h)) \
@@ -4139,10 +4296,12 @@ ifeq ($(BUILD_SHARED),1)
 	@$(MAKE) --no-print-directory lrgldr
 	@$(MAKE) --no-print-directory lrgpack
 	@$(MAKE) --no-print-directory lrgmaterial
+	@$(MAKE) --no-print-directory lrghrtf
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
 	$(INSTALL_PROGRAM) $(LRGLDR_BIN) $(DESTDIR)$(BINDIR)/
 	$(INSTALL_PROGRAM) $(LRGPACK_BIN) $(DESTDIR)$(BINDIR)/
 	$(INSTALL_PROGRAM) $(LRGMATERIAL_BIN) $(DESTDIR)$(BINDIR)/
+	$(INSTALL_PROGRAM) $(LRGHRTF_BIN) $(DESTDIR)$(BINDIR)/
 ifeq ($(BUILD_EDITOR_UI),1)
 	@$(MAKE) --no-print-directory lrgeditor
 	$(INSTALL_PROGRAM) $(LRG_EDITOR_BIN) $(DESTDIR)$(BINDIR)/
@@ -4156,6 +4315,18 @@ endif
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes $(DESTDIR)$(DATADIR)/libregnum/hair
 	$(INSTALL_DATA) data/materials/*.yaml $(DESTDIR)$(DATADIR)/libregnum/materials/
 	$(INSTALL_DATA) data/changes/*.yaml $(DESTDIR)$(DATADIR)/libregnum/changes/
+	# Measured heads for headphones, with their license
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/hrtf
+	$(INSTALL_DATA) data/hrtf/*.rhrtf data/hrtf/LICENSE data/hrtf/README.org $(DESTDIR)$(DATADIR)/libregnum/hrtf/
+	# Animals and people
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures $(DESTDIR)$(DATADIR)/libregnum/routines
+	$(INSTALL_DATA) data/routines/*.routine.yaml data/routines/README.org $(DESTDIR)$(DATADIR)/libregnum/routines/
+	$(INSTALL_DATA) data/creatures/*.creature.yaml data/creatures/README.org $(DESTDIR)$(DATADIR)/libregnum/creatures/
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies
+	$(INSTALL_DATA) data/creatures/bodies/* $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies/
+	@$(MAKE) --no-print-directory lrgrelay
+	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
+	$(INSTALL_PROGRAM) $(LRGRELAY_BIN) $(DESTDIR)$(BINDIR)/
 	$(INSTALL_DATA) data/hair/*.yaml $(DESTDIR)$(DATADIR)/libregnum/hair/
 	$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/headwear
 	$(INSTALL_DATA) data/headwear/*.yaml $(DESTDIR)$(DATADIR)/libregnum/headwear/
@@ -4204,8 +4375,13 @@ uninstall:
 	$(RM) $(DESTDIR)$(BINDIR)/lrgldr$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgpack$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgmaterial$(EXE_EXT)
+	$(RM) $(DESTDIR)$(BINDIR)/lrghrtf$(EXE_EXT)
+	$(RM) $(DESTDIR)$(BINDIR)/lrgrelay$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditor$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/emacs/site-lisp/libregnum.el
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/hrtf
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/creatures $(DESTDIR)$(DATADIR)/libregnum/routines
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes $(DESTDIR)$(DATADIR)/libregnum/hair
 	$(RM) $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-macchiato.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-frappe.yaml
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditorctl$(EXE_EXT)
@@ -4290,11 +4466,13 @@ $(CFLAGS_STAMP): | $(OBJDIR)
 	$(file > $@,$(strip $(LIB_CFLAGS)))
 $(OBJECTS): $(CFLAGS_STAMP)
 
-# The two that look for installed files know where those are (config.mk,
+# Those that look for installed files know where those are (config.mk,
 # LRG_DATADIR_CFLAGS), and are compiled again when that changes.  `private'
 # keeps the flag out of what they depend on: $(CFLAGS_STAMP) would record it.
 # The stamp is written by the shell, so `make -n PREFIX=...' leaves it alone.
 LRG_DATADIR_OBJECTS := $(OBJDIR)/src/substance/lrg-substance-library.o \
+                       $(OBJDIR)/src/audio/lrg-hrtf.o \
+                       $(OBJDIR)/src/core/lrg-data-folders.o \
                        $(OBJDIR)/src/editor/lrg-editor-settings.o
 DATADIR_STAMP := $(OBJDIR)/.datadir
 ifneq ($(file < $(DATADIR_STAMP)),datadir: $(abspath $(DATADIR)))
@@ -4343,6 +4521,9 @@ $(OBJDIR)/deps/ufbx/ufbx.o: deps/ufbx/ufbx.c | $(OBJDIR)
 $(OBJDIR)/src/audio/lrg-midi-synth-vendor.o: LIB_CFLAGS += -isystem $(CURDIR)/src/audio/vendor
 $(OBJDIR)/src/audio/lrg-midi-synth-vendor.o: src/audio/vendor/tsf.h src/audio/vendor/tml.h src/audio/lrg-midi-synth-private.h
 $(OBJDIR)/src/audio/lrg-midi-synth.o: src/audio/lrg-midi-synth-private.h
+# The same for the SOFA reader of libmysofa, which is written in C99.
+$(OBJDIR)/src/audio/lrg-sofa-vendor.o: LIB_CFLAGS += -isystem $(CURDIR)/src/audio/vendor/libmysofa -std=gnu99
+$(OBJDIR)/src/audio/lrg-sofa-vendor.o: $(wildcard src/audio/vendor/libmysofa/*/*)
 $(OBJDIR)/src/audio/lrg-midi-sequencer.o: src/audio/lrg-midi-synth-private.h
 
 # The ALSA MIDI output compiles without its backend when ALSA=0 (or no

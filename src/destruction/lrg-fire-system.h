@@ -340,6 +340,27 @@ lrg_fire_system_ignite (LrgFireSystem *self,
                         gdouble        temperature);
 
 /**
+ * lrg_fire_system_add_heat:
+ * @self: an #LrgFireSystem
+ * @position: (array fixed-size=3): where
+ * @joules: how much, not less than 0
+ *
+ * Puts heat into the cell at @position: an electric arc, a hot pipe. The cell gets
+ * warmer by it, as much as #LrgFireSystem:heat-capacity and its size say, up to
+ * #LrgFireSystem:max-temperature. What burns there lights when it is hot enough, at the
+ * next lrg_fire_system_step(). Call it on the fixed step.
+ *
+ * Returns: the joules that the cell took; the rest is still the caller's
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble
+lrg_fire_system_add_heat (LrgFireSystem *self,
+                          const gdouble *position,
+                          gdouble        joules);
+
+/**
  * lrg_fire_system_extinguish:
  * @self: an #LrgFireSystem
  * @position: (array fixed-size=3): the centre (where the water lands)

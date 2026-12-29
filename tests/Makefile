@@ -85,6 +85,13 @@ TEST_SOURCES := \
 	test-rollback.c \
 	test-rollback-session.c \
 	test-udp-transport.c \
+	test-secure-link.c \
+	test-relay.c \
+	test-fan-out.c \
+	test-electric-net.c \
+	test-life-net.c \
+	test-nat-traversal.c \
+	test-lrgrelay.c \
 	test-lag-compensator.c \
 	test-audio-mixer.c \
 	test-nav-mesh.c \
@@ -239,6 +246,42 @@ TEST_SOURCES := \
 	test-substance-library.c \
 	test-substance-parts.c \
 	test-substance-use.c \
+	test-circuit.c \
+	test-world-clock.c \
+	test-outdoors.c \
+	test-warm-body.c \
+	test-scent.c \
+	test-species.c \
+	test-life.c \
+	test-life-level.c \
+	test-life-watch.c \
+	test-epic-interplay.c \
+	test-life-recipes.c \
+	test-senses.c \
+	test-life-golden.c \
+	test-electric-golden.c \
+	test-life-brain.c \
+	test-herd.c \
+	test-routine.c \
+	test-place-level.c \
+	test-region-level.c \
+	test-creature-body.c \
+	test-memory.c \
+	test-ecology.c \
+	test-drive-train.c \
+	test-machine-level.c \
+	test-circuit-random.c \
+	test-circuit-protect.c \
+	test-wiring.c \
+	test-control-net.c \
+	test-control-level.c \
+	test-power-recipes.c \
+	test-electric-heat.c \
+	test-electric-water.c \
+	test-shock.c \
+	test-electric-world.c \
+	test-electric-level.c \
+	test-appliance.c \
 	test-bond.c \
 	test-bond-rooms.c \
 	test-bond-level.c \
@@ -551,6 +594,8 @@ TEST_SOURCES := \
 	test-editor-app-destruction.c \
 	test-editor-app-studio.c \
 	test-editor-app-air.c \
+	test-editor-app-power.c \
+	test-editor-app-life.c \
 	test-editor-app-bench.c \
 	test-editor-app-hair.c \
 	test-editor-app-audio.c \
@@ -599,6 +644,16 @@ TEST_SOURCES := \
 	test-procedural-texture.c \
 	test-backdrop.c \
 	test-asset-cache.c \
+	test-doc-reference.c \
+	test-hrtf.c \
+	test-hrtf-sofa.c \
+	test-binaural.c \
+	test-binaural-mixer.c \
+	test-mixer-thread.c \
+	test-listening.c \
+	test-hrtf-fitting.c \
+	test-binaural-off.c \
+	test-binaural-place.c \
 	test-landscape.c \
 	test-destruction-material.c \
 	test-damage-event.c \
@@ -617,6 +672,7 @@ TEST_SOURCES := \
 	test-destructible-structure.c \
 	test-building-destruction.c \
 	test-ai-destruction.c \
+	test-ai-state.c \
 	test-nav-rebaker.c \
 	test-destruction-terrain-deform.c \
 	test-destruction-2d.c \
@@ -670,6 +726,8 @@ TEST_SOURCES := \
 
 # Each of its scripts runs where its language is built in
 TEST_SOURCES += test-scripting-air.c
+TEST_SOURCES += test-scripting-electric.c
+TEST_SOURCES += test-scripting-life.c
 TEST_SOURCES += test-scripting-substance.c
 TEST_SOURCES += test-scripting-drops.c
 TEST_SOURCES += test-scripting-wound.c
@@ -742,12 +800,14 @@ endif
 #   GI runtime without HAS_GI:     test-static-batch
 #   load .so fixture modules:      test-lrgldr test-editor-sources
 #                                  test-scripting-native
+#   signals to a program:          test-lrgrelay
 ifeq ($(TARGET_PLATFORM),windows)
 LRG_WINDOWS_UNPORTED_TESTS := \
 	test-control.c test-dap-server.c test-frame-export.c test-screenshot-frames.c \
 	test-vfs.c test-pack-writer.c test-editor-settings-migrate.c test-ui-file-browser.c \
 	test-profiler-capture.c test-sandbox.c test-gltf-animation-roots.c test-net-tls.c \
-	test-static-batch.c test-lrgldr.c test-editor-sources.c test-scripting-native.c
+	test-static-batch.c test-lrgldr.c test-editor-sources.c test-scripting-native.c \
+	test-lrgrelay.c
 TEST_SOURCES := $(filter-out $(LRG_WINDOWS_UNPORTED_TESTS),$(TEST_SOURCES))
 endif
 
@@ -810,7 +870,7 @@ LRG_TEST_ARGS := $(foreach path,$(LRG_TEST_SKIP_PATHS) $(LRG_TEST_KNOWN_FAILURES
 # Targets
 # =============================================================================
 
-.PHONY: all run physics physics-write physics-check run-sanitize run-valgrind check-build-config check-build-system check-glsl-script check-version-lockstep check-api-coverage check-doc-snippets check-sanitize-exit clean
+.PHONY: all run physics physics-write physics-check run-sanitize run-valgrind check-build-config check-build-system check-glsl-script check-version-lockstep check-api-coverage check-signal-handlers check-doc-snippets check-sanitize-exit clean
 
 all: $(TEST_BINARIES)
 
@@ -868,9 +928,13 @@ check-glsl-script:
 # every public function new in this release is called by a test, and
 # every C example of the destruction pages compiles (docs/modules/
 # destruction, the destruction guides; 0.16 quality bar)
-DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/person/headwear.org ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/guides/multiplayer.org ../docs/modules/physics/living.org ../docs/modules/soft/*.org)
+DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/person/headwear.org ../docs/modules/physics/living.org ../docs/modules/soft/*.org ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/electric/*.org ../docs/modules/machine/*.org ../docs/modules/life/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/modules/net/nat.org ../docs/modules/net/relay.org ../docs/modules/net/fan-out.org ../docs/guides/multiplayer.org ../docs/guides/hosting-a-relay.org ../docs/modules/audio/mixer.org ../docs/modules/audio/binaural.org ../docs/modules/audio/hrtf-profiles.org ../docs/guides/headphones-and-vr.org ../docs/guides/wiring-a-building.org)
 # `:snippet run` blocks (whole programs) are linked with these and run
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
+# a handler takes what its signal carries; the compiler cannot say, for the cast hides it
+check-signal-handlers:
+	@python3 $(CURDIR)/test-signal-handlers.py $(CURDIR)/..
+
 check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.17 $(CURDIR)/..
@@ -893,9 +957,13 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.39 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.40 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.41 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.42 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.43 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.44 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.45 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
-	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
+	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" LRG_HRTF_PATH="$(CURDIR)/../data/hrtf" LRG_CREATURE_PATH="$(CURDIR)/../data/creatures" LRG_ROUTINE_PATH="$(CURDIR)/../data/routines" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
 		--ldflags "$(DOC_SNIPPET_LDFLAGS)" --exec "$(LRG_EXEC_WRAPPER)" $(DOC_SNIPPET_PAGES),true)
 
 # libregnum and the bundled graylib share MAJOR.MINOR (AGENTS.md, Versioning)
@@ -925,7 +993,7 @@ endif
 # there.
 PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools air-wind air-forces air-pane air-smoke air-sound \
 	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles liquid-laws liquid-mix liquid-thick \
-	liquid-tension liquid-cling surface-drops surface-drops-join surface-drops-level coat-law groom-motion liquid-cargo liquid-displace bond bond-rooms bond-level bond-full depth depth-level \
+	liquid-tension liquid-cling surface-drops surface-drops-join surface-drops-level liquid-cargo liquid-displace circuit wiring electric-heat electric-water shock appliance drive-train outdoors scent warm-body bond bond-rooms bond-level bond-full depth depth-level coat-law groom-motion \
 	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound ageing ageing-library ageing-level heating heating-join heating-cases condition condition-water weight weight-bodies weight-level \
 	weight-joined weight-faults ballistics failure failure-library made-of made-of-fire wound blood wound-cloth \
 	substance-layers substance-joints substance-strap substance-level substance-change \
@@ -937,20 +1005,34 @@ physics physics-write physics-check: $(PHYSICS_BINARIES)
 		bash ../build-aux/physics-suite.sh "$(CURDIR)/$(patsubst %/,%,$(dir $(firstword $(PHYSICS_BINARIES))))" \
 		$(patsubst physics%,-%,$(filter-out physics,$@))
 
+# One suite after the other, or with RUN_JOBS=N that many at a time with a log
+# each (a cross target runs through an emulator: hours in turn)
+RUN_JOBS ?=
+define run_in_turn
+for test in $(RUN_BINARIES); do \
+		LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" \
+		G_TEST_SRCDIR="$(shell pwd)" \
+		$(LRG_EXEC_WRAPPER) $$test --tap $(LRG_TEST_ARGS) || failed=1; \
+	done;
+endef
+define run_side_by_side
+LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" \
+	G_TEST_SRCDIR="$(shell pwd)" \
+	RUN_TESTS_PARALLEL_ARGS="$(strip $(LRG_TEST_ARGS))" \
+	$(RUN_TESTS_PARALLEL) -j $(RUN_JOBS) -o $(TEST_BUILDDIR)/logs/run \
+		$(RUN_BINARIES) $(if $(LRG_EXEC_WRAPPER),-- $(LRG_EXEC_WRAPPER)) || failed=1;
+endef
+
 # The build-system checks describe the host's make, and the API coverage
 # check the source tree (it needs perl, which cross containers lack), not
 # the target, so a cross test run (in its container) leaves them to the
 # native one
-run: check-build-config check-version-lockstep check-doc-snippets check-glsl-script $(if $(filter 1,$(LRG_IS_CROSS)),,check-build-system check-api-coverage) all
+run: check-build-config check-version-lockstep check-doc-snippets check-glsl-script $(if $(filter 1,$(LRG_IS_CROSS)),,check-build-system check-api-coverage check-signal-handlers) all
 	$(call print_status,"Running tests...")
 	@failed=0; \
 	$(if $(LRG_TEST_SETUP),$(LRG_TEST_SETUP) || exit 1;) \
 	$(if $(LRG_EXEC_WRAPPER),ulimit -c 0;) \
-	for test in $(RUN_BINARIES); do \
-		LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" \
-		G_TEST_SRCDIR="$(shell pwd)" \
-		$(LRG_EXEC_WRAPPER) $$test --tap $(LRG_TEST_ARGS) || failed=1; \
-	done; \
+	$(if $(RUN_JOBS),$(run_side_by_side),$(run_in_turn)) \
 	$(if $(strip $(LRG_TEST_SKIP_PATHS)),printf '==> Not run on $(LRG_TARGET) (see its profile for why): %s\n' '$(strip $(LRG_TEST_SKIP_PATHS))';) \
 	$(if $(strip $(LRG_TEST_KNOWN_FAILURES)),printf '\033[33m\033[1m==> KNOWN $(LRG_TARGET) BUGS (skipped):\033[0m %s\n' '$(strip $(LRG_TEST_KNOWN_FAILURES))';) \
 	if [ $$failed -eq 0 ]; then \
@@ -1072,9 +1154,9 @@ endif
 # (lrg_dyn_save/check/load_contact_state), which the shared library hides:
 # it links the static library instead, and never the shared one, so the
 # process holds one copy of every GType.  So does the test of the ray traced
-# reflections (LrgRayScene is internal), that of blood in cloth, that of
-# warmth from losses, and the ledger.  They are linked anew when that library is.
-$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT) $(TEST_BUILDDIR)/test-skin-ground$(EXE_EXT) $(TEST_BUILDDIR)/test-hair-contact$(EXE_EXT) $(TEST_BUILDDIR)/test-soft-heat$(EXE_EXT) $(TEST_BUILDDIR)/test-physics-ledger$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) $(wildcard $(LIBREGNUM_STATIC)) | $(TEST_BUILDDIR)
+# reflections (LrgRayScene is internal), that of blood in cloth, that of the
+# thread a mixer renders on and that of the secure link.
+$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT) $(TEST_BUILDDIR)/test-mixer-thread$(EXE_EXT) $(TEST_BUILDDIR)/test-binaural$(EXE_EXT) $(TEST_BUILDDIR)/test-secure-link$(EXE_EXT) $(TEST_BUILDDIR)/test-relay$(EXE_EXT) $(TEST_BUILDDIR)/test-fan-out$(EXE_EXT) $(TEST_BUILDDIR)/test-skin-ground$(EXE_EXT) $(TEST_BUILDDIR)/test-hair-contact$(EXE_EXT) $(TEST_BUILDDIR)/test-soft-heat$(EXE_EXT) $(TEST_BUILDDIR)/test-physics-ledger$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(TEST_CFLAGS) -MMD -MP -MF $@.d -o $@ $< $(TEST_GUARD_OBJ) -Wl,--allow-multiple-definition $(LIBREGNUM_STATIC) $(DEP_LIBS) $(PLATFORM_LIBS) $(filter-out -l$(LIB_NAME),$(TEST_LIBS))
 
@@ -1123,6 +1205,18 @@ $(TEST_BUILDDIR)/test-lrgldr: test-lrgldr.c $(GENERATED_HEADERS) $(LRGLDR_BIN) $
 		-DLRGLDR_BIN_PATH='"$(LRGLDR_BIN)"' \
 		-DTEST_ARGS_MODULE_PATH='"$(FIXTURE_SO_ABS)"' \
 		-o $@ $< $(TEST_LDFLAGS) $(TEST_LIBS)
+
+# So has test-lrgrelay that of the relay, which is built after the loader: the
+# two recursions must not compile the same objects at once.
+LRGRELAY_BIN := $(abspath ../$(BUILDDIR)/lrgrelay$(EXE_EXT))
+
+.PHONY: $(LRGRELAY_BIN)
+$(LRGRELAY_BIN): | $(LRGLDR_BIN)
+	@$(MAKE) -C .. lrgrelay
+
+$(TEST_BUILDDIR)/test-lrgrelay: test-lrgrelay.c $(GENERATED_HEADERS) $(LRGRELAY_BIN) | $(TEST_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(TEST_CFLAGS) -DLRGRELAY_BIN_PATH='"$(LRGRELAY_BIN)"' -o $@ $< $(TEST_LDFLAGS) $(TEST_LIBS)
 
 # Fixture game module with an editor hook (LRG_DEFINE_GAME_MODULE_EDITOR),
 # loaded in-process by test-editor-sources together with the plain fixture.

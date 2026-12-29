@@ -28,6 +28,7 @@ A hemp rope of 2 kg lies still on a pillow (12 places, at most 0.5 mm in a quart
 | =new (segments, length)= | the rope hanging from the origin |
 | =set_anchors (start, end)= | pin the ends |
 | =set_gravity()=, =set_damping()=, =set_iterations()=, =set_floor()= | the parameters |
+| =set_loose()= | lets go of the far end (since 0.42): a rope that was cut. The second anchor then only says where that end began |
 | =set_keeps_speed()=, =get_keeps_speed()= | go on as fast, and not as far, when =delta= changes; off at first |
 | =set_rests()=, =get_rests()= | lie still where friction holds; off at first |
 | =step (delta)= | advance |

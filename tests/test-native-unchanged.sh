@@ -201,12 +201,17 @@ exclude_added_files () {
 			program="${stem##*/}"
 			sed_args+=(-e "\\#-o [^ ]*/${program}(\\.exe)?([[:space:]]|\$)#d")
 			sed_args+=(-e "\\#^[[:space:]]*printf .*LINK.*[[:space:]]\"?${program}\"?[[:space:]]*\$#d")
-			sed_args+=(-e "\\#^[[:space:]]*[^ ]*make +--no-print-directory +${program}[[:space:]]*\$#d")
+			# (its last word is the program, by its name or its path)
+			sed_args+=(-e "\\#^[[:space:]]*[^ ]*make +(--no-print-directory|-C +[^ ]+) +([^ ]+ +)*([^ ]*/)?${program}(\\.exe)?[[:space:]]*\$#d")
 		fi
 	done < <({
 		git -C "${root}" diff --name-only --diff-filter=A "${base}" -- '*.c' '*.h'
 		git -C "${root}" ls-files --others --exclude-standard -- '*.c' '*.h'
 	} | sed -E 's#^(tests|examples)/##')
+
+	# what make says of a file that is up to date is no command; a new
+	# program that needs an archive has it said of that
+	sed_args+=(-e "\\#^make(\\[[0-9]+\\])?: Nothing to be done for #d")
 
 	# a source directory the base does not have (a new module): its
 	# object directory's mkdir is part of adding it

@@ -1,0 +1,205 @@
+#+title: Measured heads
+#+description: LrgHrtf: heads for binaural sound, the six that come with the engine, one's own from a SOFA file, the .rhrtf format and the lrghrtf tool
+#+authors: Zach Podbielniak
+#+categories: libregnum audio
+#+created: 2026-12-26T20:40:00-05:00
+#+updated: 2026-12-26T20:40:00-05:00
+#+version: 0.41
+
+* Measured heads
+:PROPERTIES:
+:CUSTOM_ID: hrtf
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > [[file:index.org][Audio]] > Measured heads
+#+end_quote
+
+A sound that comes from above is not the same at the eardrum as one from the front: head, shoulders and the folds of the ear change its high notes, and the far ear has it later and duller. Measured with small microphones in somebody's ears, that is a head-related transfer function (HRTF). =LrgHrtf= is such a head, and [[file:binaural.org][binaural sound]] is what is done with it.
+
+[[file:images/ku100.png]]
+
+The picture is =lrghrtf picture ku100 ku100.png=. The dark notch that wanders from 6 to 10 kHz as the sound goes over the head is what tells its height.
+
+** The heads that come with the engine
+:PROPERTIES:
+:CUSTOM_ID: hrtf-heads
+:END:
+| Name | Whose | Ear to ear |
+|------+-------+------------|
+| =ku100= | the dummy head Neumann KU 100; the default | 686 us |
+| =h10= | a person | 552 us |
+| =h11= | a person | 632 us |
+| =h13= | a person | 608 us |
+| =h14= | a person | 531 us |
+| =h19= | a person | 624 us |
+
+They are from the SADIE II database of the University of York (Apache License 2.0). Source, checksums and the commands they were made with are in =data/hrtf/README.org=, the license beside it. The people were chosen as the furthest from =ku100= and from each other, so that trying all six is worth it.
+
+A game finds a head by name, =NAME.rhrtf=, in the folders of =LRG_HRTF_PATH=, then in =libregnum/hrtf= of the user's (=~/.local/share=) and the system's data folders, then where the engine was installed. A game that ships its own copy of the engine takes the files it needs along, 429 KB each, *with the =LICENSE= file*.
+
+** In code
+:PROPERTIES:
+:CUSTOM_ID: hrtf-code
+:END:
+#+begin_src c
+g_autoptr(GError)  error = NULL;
+g_autoptr(LrgHrtf) head = lrg_hrtf_new_named ("ku100", &error);
+gfloat             left;
+gfloat             right;
+
+if (head == NULL)
+	g_error ("%s", error->message);
+/* 6 kHz from the right: how loud at each ear */
+lrg_hrtf_get_gain (head, 1.0f, 0.0f, 0.0f, 6000.0f, &left, &right);
+g_print ("%s: left %.1f dB, right %.1f dB\n", lrg_hrtf_get_name (head), left, right);
+#+end_src
+
+| Call | |
+|------+-|
+| =lrg_hrtf_new_named()=, =lrg_hrtf_list_names()= | those that are installed |
+| =lrg_hrtf_new_from_file()=, =lrg_hrtf_new_from_bytes()= | a =.rhrtf= or SOFA file |
+| =lrg_hrtf_new_from_measurements()= | impulse responses and directions of any kind, also reckoned ones |
+| =lrg_hrtf_save()=, =lrg_hrtf_to_bytes()= | a =.rhrtf= file |
+| =lrg_hrtf_sample()= | response and delay for a direction; for the audio thread |
+| =lrg_hrtf_get_gain()= | decibels of a tone from a direction, 0 for the average of all |
+| =lrg_hrtf_resampled()= | the same head at another rate |
+| =lrg_hrtf_get_n_directions()=, =lrg_hrtf_get_direction()= | the grid |
+| =lrg_hrtf_get_name()=, =lrg_hrtf_set_name()=, =lrg_hrtf_get_origin()=, =lrg_hrtf_set_origin()=, =lrg_hrtf_get_rate()=, =lrg_hrtf_get_n_taps()= | what it is |
+
+Directions are x right, y up, z back, of any length. A head is not changed once it is used, so all threads may share it.
+
+| Error | When |
+|-------+------|
+| =LRG_HRTF_ERROR_NOT_FOUND= | no head has that name |
+| =LRG_HRTF_ERROR_DAMAGED= | the file is cut off, or not what was written |
+| =LRG_HRTF_ERROR_UNSUPPORTED= | another version, or a kind of measurement that is not read |
+| =LRG_HRTF_ERROR_INVALID= | the measurements make no head: too few directions, no numbers, silence |
+
+** Your own ears
+:PROPERTIES:
+:CUSTOM_ID: hrtf-own
+:END:
+Laboratories and some makers of headphones measure ears, or work them out from a scan, and give out a SOFA file (AES69).
+
+#+begin_src sh
+lrghrtf check my-ears.sofa
+lrghrtf convert my-ears.sofa ~/.local/share/libregnum/hrtf/my-ears.rhrtf
+lrghrtf picture my-ears my-ears.png
+#+end_src
+
+After that =head: my-ears= works in every game of the engine on that machine. =lrg_hrtf_new_from_file()= reads the SOFA file itself too, but takes seconds for it where a =.rhrtf= takes milliseconds. Mind the license of the data before you ship it.
+
+** Which head is most like yours
+:PROPERTIES:
+:CUSTOM_ID: hrtf-fitting
+:END:
+=LrgHrtfFitting= finds it with a short listening test: noise is played by one head after the other, the player says each time where it came from, and the head with which they are wrong least wins. [[file:../../examples/hrtf-fitting.org][The example]] is such a test with a window.
+
+#+begin_src c
+static void
+find_head (void)
+{
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgHrtfFitting) fitting = lrg_hrtf_fitting_new (NULL, 1, &error);
+
+	if (fitting == NULL)
+		return;
+	while (lrg_hrtf_fitting_get_trial (fitting, NULL) != NULL)
+	{
+		g_autoptr(LrgWaveData) sound = lrg_hrtf_fitting_render (fitting, 48000);
+		const gfloat           heard[3] = { 0.0f, 1.0f, -1.0f };      /* what the player points to */
+
+		/* play the sound, wait for the player, then: */
+		(void) lrg_hrtf_fitting_answer (fitting, heard);
+	}
+	lrg_audio_manager_set_listening (lrg_audio_manager_get_default (), LRG_AUDIO_LISTENING_HEADPHONES,
+	                                 lrg_hrtf_fitting_get_best (fitting, NULL));
+}
+#+end_src
+
+| Call | |
+|------+-|
+| =lrg_hrtf_fitting_new()= | the heads, or NULL for all, and a seed |
+| =lrg_hrtf_fitting_get_trial()= | which head plays, and from where: to show after the answer |
+| =lrg_hrtf_fitting_render()= | the sound, one second; the same again until there is an answer |
+| =lrg_hrtf_fitting_answer()= | where it was heard; NULL for "I cannot say" |
+| =lrg_hrtf_fitting_get_n_answers()=, =lrg_hrtf_fitting_get_n_left()= | how far it is; the second is the most there can be |
+| =lrg_hrtf_fitting_get_best()= | the best so far and how sure that is: a player may stop at any time |
+| =lrg_hrtf_fitting_get_score()= | degrees off, front for back, up for down, with one head |
+
+- In a round every head that is left plays from the same six directions. Then the worse half is out, and who is worse than the best by two standard errors. The last two play three rounds at most. Six heads take 90 answers at most, some seven minutes.
+- An answer costs 0.4 when front and back were changed, 0.3 when above and below were, and up to 0.3 for the angle. These weights are guesses.
+- =tests/test-hrtf-fitting.c= gives it reckoned listeners, who have the ears of one head and hear 3 dB and 30 us uncertainly: 299 of 300 are given their own head. People do worse, since none of the heads is theirs, and nobody has been tested yet.
+- How sure it is comes from a normal distribution, which is generous for so few answers.
+
+** lrghrtf
+:PROPERTIES:
+:CUSTOM_ID: hrtf-tool
+:END:
+| Command | |
+|---------+-|
+| =list= | the heads that games find by name |
+| =info HEAD= | name, origin, rate, size |
+| =check HEAD= | whether it can be a head; ends with 1 when not |
+| =convert FROM TO.rhrtf= | a SOFA file as a head for games; =--name=, =--origin= |
+| =picture HEAD TO.png= | what the ears hear from where |
+
+=HEAD= is a name or a file. =check= asks for: 450 to 850 us between the ears from the side; less than 120 us from the middle plane; left and right alike within 200 us; the near ear at least 8 dB louder at 5 kHz; no direction 6 dB louder than the rest at 100 Hz. All 20 heads of SADIE II pass. The bounds are guesses around these.
+
+** SOFA files that can be read
+:PROPERTIES:
+:CUSTOM_ID: hrtf-sofa
+:END:
+- Impulse responses (=FIR=) at two ears of one source at a time: =SimpleFreeFieldHRIR= and what is built like it. Transfer functions (=TF=), second-order sections and rooms with many loudspeakers are refused.
+- Positions spherical or Cartesian, delays for all or for each direction, any rate from 8 to 192 kHz, 16 directions and more, 16 to 16384 samples.
+- The head has to look along x, as in every file met.
+
+The reader is libmysofa 1.3.5 by Christian Hoene, Symonics GmbH (BSD-3-Clause, https://github.com/hoene/libmysofa, archive of the tag with SHA-256 =f29508c335c83d8703f943ffc9ca783ac39aca84e851357f13a55af0f8143137=). Its files that read lie in =src/audio/vendor/libmysofa/= with the license; =libregnum.patch= there holds every line that was changed: chunks are inflated by GIO instead of zlib, and sizes that overflow are refused, which our fuzzing had found.
+
+Such a file can come from anywhere. The reader works on memory of its own that is dropped as a whole, at most 1 GiB, and is stopped when it reads too much, goes round without reading, or is too deep in things made of things. =tests/test-hrtf-sofa.c= gives it damaged files, 100 in each run and as many as =LRG_TEST_FUZZ_ROUNDS= says.
+
+** From a measurement to a head
+:PROPERTIES:
+:CUSTOM_ID: hrtf-method
+:END:
+1. Of each response only the size of its spectrum is kept, as logarithm.
+2. Its delay is where it fits best to the response of that size with minimum phase (Nam, Abel and Smith, "A method for estimating interaural time difference for binaural synthesis", AES 125, 2008), below 3.5 kHz, where the ear goes by time (Andreopoulou and Katz, "Identification of perceptually relevant methods of inter-aural time difference estimation", JASA 142, 2017).
+3. For each of 812 directions, an icosahedron cut into triangles 7 degrees wide, a plane is fitted to the logarithms and delays of the nearest six measured ones around it.
+4. The average of all directions is taken out (diffuse-field equalisation): sound from everywhere keeps its colour.
+5. Below 150 Hz each direction keeps the level it has there, at most 6 dB from the average, because small loudspeakers measure nothing below.
+6. Each is made minimum phase again by its cepstrum (Oppenheim and Schafer, /Discrete-Time Signal Processing/, 13.5), 128 samples at 48 kHz.
+
+Between directions of the grid the three around are mixed, response and delay apart, so there is no jump anywhere and no comb where two would cancel.
+
+** The file .rhrtf
+:PROPERTIES:
+:CUSTOM_ID: hrtf-format
+:END:
+Little endian:
+
+| Bytes | |
+|-------+-|
+| 4 | =LRHR= |
+| u32 | version, 1 |
+| u32 | samples a second, 8000 to 192000 |
+| u32 | samples of a response, 32 to =LRG_HRTF_MOST_TAPS= |
+| u32 | cuts of an edge of the icosahedron, 1 to 24; 9 here |
+| u32 | directions: 10 cuts^{2} + 2 |
+| u32, text | name, UTF-8, at most 1024 bytes |
+| u32, text | origin, UTF-8, at most 65536 bytes |
+| for each direction, left then right | f32 delay in samples, f32 largest value, i16 for each sample as a part of that |
+| 32 | SHA-256 of all before |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: hrtf-limits
+:END:
+- One distance: the heads were measured from 1.2 m. What is closer sounds as if it were there, only louder.
+- Minimum phase and a delay is not all of a response: what is lost cannot be heard for most directions, but at the far ear it can be a little.
+- 16 bits for each response: rounding is 90 dB down.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: hrtf-see
+:END:
+[[file:binaural.org][Binaural sound]], [[file:../../examples/binaural-demo.org][the demo]], [[file:../air/sound.org][Sound through a level]].

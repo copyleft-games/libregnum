@@ -32,7 +32,7 @@ G_BEGIN_DECLS
  *
  * Returns: (transfer none): it; it lives as long as the level
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftWorld * lrg_soft_world_get_for_level (LrgWorld3D *level);

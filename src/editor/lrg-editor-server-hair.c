@@ -98,9 +98,9 @@ describe (LrgHairStyle     *style,
 }
 
 static JsonNode *
-tell (LrgHairStyle *style,
-      gboolean      own,
-      gboolean      at_length)
+describe_style (LrgHairStyle *style,
+                gboolean      own,
+                gboolean      at_length)
 {
 	JsonObject       *o = json_object_new (), *regions = json_object_new ();
 	JsonArray        *ties = json_array_new ();
@@ -159,7 +159,7 @@ m_get (LrgEditorServer  *server,
 	if (!sp_str (params, "style", TRUE, &name, error))
 		return NULL;
 	style = editor_hair_get (lrg_editor_server_get_project_dir (server), name, &own, &local);
-	return style != NULL ? tell (style, own, TRUE) : fail (error, local);
+	return style != NULL ? describe_style (style, own, TRUE) : fail (error, local);
 }
 
 /* hair.make {title, from} */
@@ -229,7 +229,7 @@ m_set (LrgEditorServer  *server,
 	label = g_strdup_printf ("%s of Hair %s", property, name);
 	if (!editor_hair_set (style, property, value, &local) || !editor_hair_save (lrg_editor_server_get_editor (server), project, style, label, &local))
 		return fail (error, local);
-	return tell (style, TRUE, FALSE);
+	return describe_style (style, TRUE, FALSE);
 }
 
 /* hair.use {style, node?} */

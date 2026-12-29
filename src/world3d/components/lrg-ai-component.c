@@ -17,6 +17,13 @@
 
 #include "config.h"
 
+#include <gio/gio.h>
+#include <math.h>
+
+#include "../../replay/lrg-sim-stateful.h"
+#define LRG_AI_PRIVATE
+#include "../../ai/lrg-logic-machine.h"
+#undef LRG_AI_PRIVATE
 #include "lrg-ai-component.h"
 #include "../lrg-entity3d.h"
 #include "../../ecs/lrg-game-object.h"
@@ -51,7 +58,10 @@ struct _LrgAiComponent
 	LrgBTStatus      last_status;
 };
 
-G_DEFINE_FINAL_TYPE (LrgAiComponent, lrg_ai_component, LRG_TYPE_COMPONENT)
+static void lrg_ai_component_stateful_init (LrgSimStatefulInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgAiComponent, lrg_ai_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, lrg_ai_component_stateful_init))
 
 enum
 {
@@ -131,9 +141,11 @@ owner_scripting (LrgAiComponent *self,
  *
  * Loads what was given by path, then builds the runner and starts the
  * machine. Returns FALSE while it is waiting for the owner's script.
+ * Without @enter the machine enters no state: a saved one is loaded next.
  */
 static gboolean
-start (LrgAiComponent *self)
+start (LrgAiComponent *self,
+       gboolean        enter)
 {
 	LrgScripting *scripting = self->scripting;
 	gboolean      has_script = FALSE;
@@ -142,7 +154,7 @@ start (LrgAiComponent *self)
 	{
 		scripting = owner_scripting (self, &has_script);
 		/* an owner script that has not loaded yet: give it a frame or two */
-		if (scripting == NULL && has_script && self->script_wait++ < SCRIPT_WAIT_UPDATES)
+		if (scripting == NULL && has_script && enter && self->script_wait++ < SCRIPT_WAIT_UPDATES)
 			return FALSE;
 	}
 
@@ -188,7 +200,8 @@ start (LrgAiComponent *self)
 		g_autoptr(GError) error = NULL;
 
 		self->transitioned_id = g_signal_connect (self->machine, "transitioned", G_CALLBACK (on_transitioned), self);
-		if (!lrg_logic_machine_start (self->machine, self->blackboard, scripting, &error))
+		if (!(enter ? lrg_logic_machine_start (self->machine, self->blackboard, scripting, &error)
+		            : lrg_ai_priv_logic_machine_prepare (self->machine, self->blackboard, scripting, &error)))
 		{
 			g_warning ("LrgAiComponent: cannot start the machine%s%s: %s", self->machine_path != NULL ? " " : "",
 			           self->machine_path != NULL ? self->machine_path : "", error->message);
@@ -210,7 +223,7 @@ lrg_ai_component_step (LrgAiComponent *self,
 
 	if (!self->running)
 		return;
-	if (!self->started && !start (self))
+	if (!self->started && !start (self, TRUE))
 		return;
 
 	/* the tick interval: step with the time accumulated since the last */
@@ -232,6 +245,108 @@ lrg_ai_component_step (LrgAiComponent *self,
 		self->last_status = status;
 	}
 	g_object_unref (self);
+}
+
+/* ==========================================================================
+ * The state: the blackboard, the machine and the tree
+ * ========================================================================== */
+
+static const gchar *
+lrg_ai_component_get_state_id (LrgSimStateful *stateful)
+{
+	(void) stateful;
+	return "ai";
+}
+
+static void
+lrg_ai_component_save_state (LrgSimStateful *stateful,
+                             LrgStateBuffer *buffer)
+{
+	LrgAiComponent *self = LRG_AI_COMPONENT (stateful);
+	/* one that has not begun can have been told something already */
+	const gboolean  has_machine = self->machine != NULL && (self->started ? !self->machine_failed : lrg_ai_priv_logic_machine_has_events (self->machine));
+
+	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->started ? 1 : 0) | (has_machine ? 2 : 0) | (self->runner != NULL ? 4 : 0) | (self->running ? 8 : 0)));
+	lrg_state_buffer_write_uint32 (buffer, self->script_wait);
+	lrg_state_buffer_write_float (buffer, self->accum);
+	lrg_state_buffer_write_uint8 (buffer, (guint8) self->last_status);
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->blackboard), buffer);
+	if (has_machine)
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->machine), buffer);
+	if (self->runner != NULL)
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->runner), buffer);
+}
+
+static gboolean
+read_state (LrgAiComponent  *self,
+            LrgStateBuffer  *buffer,
+            GError         **error)
+{
+	const guint8  flags = lrg_state_buffer_read_uint8 (buffer);
+	const guint32 script_wait = lrg_state_buffer_read_uint32 (buffer);
+	const gfloat  accum = lrg_state_buffer_read_float (buffer);
+	const guint8  last_status = lrg_state_buffer_read_uint8 (buffer);
+
+	if (flags > 15 || ((flags & 4) != 0 && (flags & 1) == 0) || !(accum >= 0.0f) || !isfinite (accum) || last_status > LRG_BT_STATUS_RUNNING)
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "The state of the tree is damaged");
+		return FALSE;
+	}
+	if ((flags & 1) == 0)
+	{
+		/* it had not begun: what a machine does on its way out is not done, that time has
+		 * not been */
+		if (self->machine != NULL)
+			lrg_ai_priv_logic_machine_forget (self->machine);
+		shut_down (self);
+	}
+	else if (!self->started)
+		(void) start (self, FALSE);
+	if (((flags & 1) == 0 ? (flags & 2) != 0 && self->machine == NULL
+	                      : ((flags & 2) != 0) != (self->started && self->machine != NULL && !self->machine_failed)) || ((flags & 4) != 0) != (self->runner != NULL))
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "The state is that of another tree or machine");
+		return FALSE;
+	}
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->blackboard), buffer, error) ||
+	    ((flags & 2) != 0 && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->machine), buffer, error)) ||
+	    ((flags & 4) != 0 && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->runner), buffer, error)))
+		return FALSE;
+	self->script_wait = script_wait;
+	self->accum = accum;
+	self->last_status = (LrgBTStatus) last_status;
+	self->running = (flags & 8) != 0;
+	return TRUE;
+}
+
+static gboolean
+lrg_ai_component_load_state (LrgSimStateful  *stateful,
+                             LrgStateBuffer  *buffer,
+                             GError         **error)
+{
+	LrgAiComponent            *self = LRG_AI_COMPONENT (stateful);
+	g_autoptr(LrgStateBuffer)  before = lrg_state_buffer_new ();
+	const gboolean             tree_failed = self->tree_failed;
+	const gboolean             machine_failed = self->machine_failed;
+
+	lrg_ai_component_save_state (stateful, before);
+	if (read_state (self, buffer, error))
+		return TRUE;
+	/* back to where it was */
+	lrg_state_buffer_rewind (before);
+	(void) read_state (self, before, NULL);
+	/* what could not be built for that state may well be built when its time comes */
+	self->tree_failed = tree_failed;
+	self->machine_failed = machine_failed;
+	return FALSE;
+}
+
+static void
+lrg_ai_component_stateful_init (LrgSimStatefulInterface *iface)
+{
+	iface->get_state_id = lrg_ai_component_get_state_id;
+	iface->save_state = lrg_ai_component_save_state;
+	iface->load_state = lrg_ai_component_load_state;
 }
 
 /* ==========================================================================

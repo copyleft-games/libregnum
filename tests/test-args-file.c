@@ -146,7 +146,12 @@ test_merge_bad_leaves_args (void)
 	/* a directory is not readable as a file */
 	dir = g_path_get_dirname (path);
 	g_assert_false (lrg_args_file_merge (dir, &argc, &argv, &error));
+#ifdef G_OS_WIN32
+	/* where opening one is simply not allowed */
+	g_assert_error (error, G_FILE_ERROR, G_FILE_ERROR_ACCES);
+#else
 	g_assert_error (error, G_FILE_ERROR, G_FILE_ERROR_ISDIR);
+#endif
 	g_assert_true (argv == original);
 	g_unlink (path);
 }

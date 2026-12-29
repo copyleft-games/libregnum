@@ -1229,10 +1229,14 @@ test_charge_gone (void)
 }
 
 /* entries of a folder of /proc/self: threads, open files; 0 where there is
- * none */
+ * none, and on Windows: Wine shows the host's, where "self" is the server that
+ * all programs share */
 static guint
 count_own (const gchar *what)
 {
+#ifdef G_OS_WIN32
+	return 0;
+#else
 	g_autofree gchar *path = g_build_filename ("/proc/self", what, NULL);
 	g_autoptr(GDir)   dir = g_dir_open (path, 0, NULL);
 	guint             n = 0;
@@ -1240,6 +1244,7 @@ count_own (const gchar *what)
 	while (dir != NULL && g_dir_read_name (dir) != NULL)
 		n++;
 	return n;
+#endif
 }
 
 static void

@@ -67,6 +67,17 @@ check_runner () {
 		fail "${impl}: passing binaries (rc=${rc}): ${out}"
 	fi
 
+	# 1b. what each binary is told besides --tap
+	RUN_TESTS_PARALLEL_IMPL="${impl}" RUN_TESTS_PARALLEL_BIN="${prog}" RUN_TESTS_PARALLEL_ARGS="-s /a/b -s /c" \
+		"${RUNNER}" -j 2 -o "${dir}/logs d" "${dir}/bin dir/t-pass" > /dev/null 2>&1
+	rc=$?
+	if [[ ${rc} -eq 0 ]] && grep -q -- 'ok 1 pass --tap -s /a/b -s /c$' "${dir}/logs d/t-pass.log"
+	then
+		pass "${impl}: more words for each binary"
+	else
+		fail "${impl}: more words for each binary (rc=${rc}): $(cat "${dir}/logs d/t-pass.log")"
+	fi
+
 	# 2. a failure is reported by name with its log tail and exit 1
 	out="$(RUN_TESTS_PARALLEL_IMPL="${impl}" RUN_TESTS_PARALLEL_BIN="${prog}" \
 		"${RUNNER}" -j 2 -o "${dir}/logs b" \

@@ -1,0 +1,71 @@
+#+title: Epic: Living World
+#+description: Plan and contract of the Living World epic: ears that tell above from behind, electricity and machines, creatures and people with needs and routines, and the net rules for all of it
+#+authors: Zach Podbielniak
+#+categories: libregnum epic
+#+created: 2026-12-26T18:00:00-05:00
+
+* Goal
+A place that somebody lives in and something powers. A deer smells the wolf upwind; a storm cuts a line, the pump stops, the cellar fills, and the baker who comes at four finds the oven cold. You hear with closed eyes where each of it is.
+
+* Why
+Air, Liquids and Materials made the place behave. Nothing lives in it: =src/ai/= has behaviour trees, state machines and deciders, but no needs, senses, routines, herds or scent. Nothing powers it: pumps, fans and lamps run because a property says so. And the ears of the sound module are a ball, so that above and below, before and behind sound the same.
+
+* Principles
+- *Off until asked for.* A game that uses none of it behaves, looks, sounds, saves and costs exactly as before.
+- *One description.* What a wire or a coat is made of comes from =LrgSubstance=. No module keeps a table of its own.
+- *Cause before rule.* A lamp goes dark because no current flows; an animal flees because it smelled, saw or heard something. Nothing knows what it could not have noticed.
+- *Honest numbers.* Every constant names its source or is marked as a guess, and every page says where its model stops being valid.
+- *The same everywhere.* The simulations run with a fixed step and a seed and give the same sums on every machine, so that they can be saved, replayed, rolled back and sent.
+- *Pay for what is near.* Far animals are numbers, sleeping circuits are free.
+
+* Rules
+- New code only adds API. No new required dependency.
+- A plain simulation comes first, its component second. One component of the level owns the state; devices register with it.
+- State is saved in both ways: =LrgSaveable= for saved games, =LrgSimStateful= for rollback. There is one registered object for a module, never one for a creature or a wire.
+- No threads, clocks or unordered tables inside a step; =lrg_det_*= instead of the mathematics of the C library.
+- The results of =air3d= arrive from threads at varying times. Each module therefore has a =deterministic= switch: with it, only seeded weather, the level's geometry and its own state are read.
+- Nothing blocks the audio thread or the main loop.
+- Every solver is held against a slow and simple one in its test, on at least a thousand random inputs. Published numbers are in =make physics=, with source and tolerance.
+- Tests, pages, example and the agent skill come in the same commit as the code they are for. =tests/test-doc-reference.c= holds the pages to that.
+- The branches do not bump the version; that happens in each merge.
+
+* Names
+| Track | Where | Names |
+|-------+-------+-------|
+| Ears | =src/audio/= | =LrgHrtf= (a measured head, =.rhrtf=), =LrgBinaural= (what plays through it), =LrgHrtfFitting= |
+| Power | =src/electric/=, =src/machine/= | =LrgCircuit=, =LrgControlNet=, =LrgShock=, =LrgDriveTrain=; =electric3d=, =wire3d= and others; =.rcircuit= |
+| Life | =src/life/= | =LrgWorldClock=, =LrgSurroundings=, =LrgScentField=, =LrgSenses=, =LrgNeeds=; =life3d=, =creature3d=, =place3d=; =.creature.yaml=, =.routine.yaml= |
+| Net | =src/net/=, =src/replay/= | =LrgNatTraversal=, =LrgRelayServer= and =lrgrelay=, =LrgMatchBroadcast=, =LrgMatchViewer=, =LrgSealedTransport=; =LrgElectricNet=, =LrgLifeReplicator= |
+
+"Conductivity" alone means heat in this library, as in =LrgSubstance=; electricity uses =resistivity= (ohm m). "Generator" alone means something that makes worlds or assets.
+
+* Tracks
+Each is released for itself, as a minor version, in this order.
+
+| Track | Delivers |
+|-------+----------|
+| 0 Preparation | All test suites build for Windows and arm64 again; pages are held against the code |
+| 1 Ears | Measured heads for headphones, for every sound with a place; the head of a VR headset; choosing the head that fits; mono and output device that work |
+| 2 Power | Circuits, batteries, fuses; wires that heat, tear and start fires; water that conducts and people who are shocked; motors, shafts and gears; relays, sensors and logic |
+| 3 Life | One clock and one weather for all; scent, sight and hearing; needs, fear and choice; herds; people's routines; memory and ties; populations far away; three animals that walk |
+| 4 Net | Forward secrecy; reaching each other through home routers, with a relay to host oneself; one stream for many spectators; rules for power and life; sealing for every transport and the state buffer of =feat/rollback-net=, whose other parts 0.40 has in another form |
+
+* Status
+:PROPERTIES:
+:CUSTOM_ID: living-status
+:END:
+| Track | State | Missing |
+|-------+-------+---------|
+| 0 Preparation | released with 0.41.0 | arm64 is compiled, not run |
+| 1 Ears | released as 0.41.0 | the pinna by listening: only a person can tell |
+| 2 Power | released as 0.42.0, faster since 0.44.2 | arm64 is compiled, not run; the wiring of a level with 561 parts takes 0.05 ms a step at rest and 0.21 ms while it switches, as planned (0.05 and 0.3); the whole level around it takes 0.12 and 0.42 ms |
+| 3 Life | released as 0.43.0 | arm64 is compiled, not run; the numbers of the stride are unconfirmed; bodies that balance wait for =epic/soft= |
+| 4 Net | released as 0.44.0 | arm64 is compiled, not run; no two real home networks have been tried, only simulated routers; ports are not guessed, so two symmetric routers need the relay |
+
+* Not in this epic
+:PROPERTIES:
+:CUSTOM_ID: living-not
+:END:
+- Animals that fly or swim, and breeding with genetics.
+- Alternating current with phase: it is reckoned in RMS values with a power factor.
+- Bodies that balance, soft flesh and coats that move, which are the =epic/soft= branch. Creatures use ragdolls as they are until it is merged.

@@ -959,7 +959,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 *
 	 * Of all muscles, of what a healthy grown up of that weight and height has.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "Share of a healthy person's strength", 0.0f, 100.0f, 1.0f, rw);
 	/**
@@ -967,7 +967,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 *
 	 * 0 for a man's strength, 1 for a woman's.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_FEMALE] = g_param_spec_float ("female", NULL, "0: a man's strength, 1: a woman's", 0.0f, 1.0f, 0.5f, rw);
 	/**
@@ -976,7 +976,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * Kilograms the muscles are made for: those of the ragdoll as it was made.  What
 	 * somebody carries weighs on them and does not make them stronger.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_BODY_MASS] = g_param_spec_float ("body-mass", NULL, "kg the muscles are made for", 0.0f, 1e4f, 75.0f, rw);
 	/**
@@ -985,7 +985,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * Seconds until something unexpected is felt.  Muscles begin 0.073 to 0.110 s after
 	 * the ground was moved (Horak and Nashner 1986).
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_REACTION_TIME] = g_param_spec_float ("reaction-time", NULL, "s until something is felt", 0.0f, 0.5f, 0.09f, rw);
 	/**
@@ -994,7 +994,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * N m that may hold the hips upright out of nowhere, for a game that wants it easier.
 	 * 0, as it is: feet and contacts do all of it.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_HELP] = g_param_spec_float ("help", NULL, "N m from nowhere at the hips", 0.0f, 1e4f, 0.0f, rw);
 	/**
@@ -1005,7 +1005,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * It is no physics; lrg_living_body_get_rise_help_used() has how much it was.  With 0
 	 * all of it goes through hands, knees and feet.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_RISE_HELP] = g_param_spec_float ("rise-help", NULL, "Share of the weight that comes from nowhere while getting up", 0.0f, 1.0f, 0.0f, rw);
 	/**
@@ -1015,7 +1015,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * stumbles or gets up, and how hard: 1 as a healthy grown up's (487 N for a man of 75 kg, 291 N for
 	 * a woman, and 1.26 times as much on a round bar).  More pulls them off.  0: they hold nothing.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_GRIP] = g_param_spec_float ("grip", NULL, "Times a person's grip that hands hold on with", 0.0f, 100.0f, 0.0f, rw);
 
@@ -1027,7 +1027,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * known: 0.2 is a guess that fits how long falls last, and a thigh whose nerves fall silent
 	 * needs 0.087 at least.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_TONE_TIME] = g_param_spec_float ("tone-time", NULL, "Seconds in which muscles let go of who is limp", 0.0f, 10.0f, 0.0f, rw);
 
@@ -1037,7 +1037,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * Times what tendons, ligaments, skin and slack muscles about the joints of a person pull back
 	 * with, more towards the ends of a joint.  Only of somebody who is not awake; 0 for none.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_TISSUE] = g_param_spec_float ("tissue", NULL, "Times what the tissue about the joints of who is limp pulls with", 0.0f, 100.0f, 0.0f, rw);
 
@@ -1049,7 +1049,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * The same body sways the same way each time.  While it is above 0 somebody who stands does
 	 * not sleep, which costs a step; at 0 they stand like a statue.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_SWAY] = g_param_spec_float ("sway", NULL, "Times how much somebody who stands sways", 0.0f, 10.0f, 0.0f, rw);
 	/**
@@ -1057,7 +1057,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 *
 	 * Without it no muscle does anything.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_AWAKE] = g_param_spec_boolean ("awake", NULL, "Muscles do something", TRUE, rw);
 	/**
@@ -1065,7 +1065,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 *
 	 * Whether muscles that work get tired, and rest.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_TIRES] = g_param_spec_boolean ("tires", NULL, "Muscles get tired", TRUE, rw);
 	/**
@@ -1074,7 +1074,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * Whether somebody who lies gets up again: over onto the belly, onto hands and knees, the
 	 * feet under the body, and up (#LrgLivingBody:rise-help).
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_RISES] = g_param_spec_boolean ("rises", NULL, "Gets up again", TRUE, rw);
 	/**
@@ -1082,7 +1082,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 *
 	 * What it is doing.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_STATE] = g_param_spec_enum ("state", NULL, "What it is doing", LRG_TYPE_LIVING_STATE, LRG_LIVING_STANDS, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
@@ -1095,7 +1095,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * It begins to step, to fall, lies, gets up, stands.  Comes from within a step of the
 	 * world: do not add or remove bodies there.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	signals[SIGNAL_CHANGED] = g_signal_new ("changed", LRG_TYPE_LIVING_BODY, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LRG_TYPE_LIVING_STATE);
 	/**
@@ -1106,7 +1106,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 *
 	 * A foot came down.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	signals[SIGNAL_STEPPED] = g_signal_new ("stepped", LRG_TYPE_LIVING_BODY, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_UINT, G_TYPE_FLOAT);
 	/**
@@ -1116,7 +1116,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 *
 	 * The feet met the ground after a jump or a drop.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	signals[SIGNAL_LANDED] = g_signal_new ("landed", LRG_TYPE_LIVING_BODY, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_FLOAT);
 }

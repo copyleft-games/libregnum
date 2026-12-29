@@ -369,7 +369,7 @@ _lrg_gpu_skin_change_rest (LrgGpuSkin *self,
 			gl.bind_buffer (GL_ARRAY_BUFFER_, part->moved);
 			gl.buffer_data (GL_ARRAY_BUFFER_, 2 * size, NULL, GL_STREAM_DRAW_);
 			for (k = 0; k < 2; k++)
-				gl.vertex_attrib_pointer (k, 3, GL_FLOAT_, 0, 0, (const guint8 *) NULL + k * normals);
+				gl.vertex_attrib_pointer (k, 3, GL_FLOAT_, 0, 0, GSIZE_TO_POINTER ((gsize) k * normals));
 			gl.bind_vertex_array (0);
 			gl.bind_buffer (GL_ARRAY_BUFFER_, 0);
 		}

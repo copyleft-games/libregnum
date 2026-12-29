@@ -46,7 +46,7 @@ typedef struct _LrgFleshPad LrgFleshPad;
  *
  * One column of flesh, from the bone to the skin.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 struct _LrgFleshPad
 {
@@ -76,7 +76,7 @@ GType lrg_flesh_pad_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): another one like it
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgFleshPad * lrg_flesh_pad_copy (const LrgFleshPad *self);
@@ -85,7 +85,7 @@ LrgFleshPad * lrg_flesh_pad_copy (const LrgFleshPad *self);
  * lrg_flesh_pad_free:
  * @self: (transfer full): an #LrgFleshPad
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flesh_pad_free (LrgFleshPad *self);
@@ -102,7 +102,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgFleshPad, lrg_flesh_pad_free)
  * pressed by whatever comes nearer to the bone than the skin is.  Its mass is a part of that
  * of the body and never added to it.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFlesh, lrg_flesh, LRG, FLESH, GObject)
@@ -120,7 +120,7 @@ G_DECLARE_FINAL_TYPE (LrgFlesh, lrg_flesh, LRG, FLESH, GObject)
  * Returns: (transfer full) (nullable): a new #LrgFlesh, or %NULL when the bones are none of
  *   a person's
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgFlesh * lrg_flesh_new (LrgRig   *rig,
@@ -137,7 +137,7 @@ LrgFlesh * lrg_flesh_new (LrgRig   *rig,
  * Returns: m of fat under the skin that people of that build have there, on average; 0 for
  *   a place it does not know
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_flesh_get_fat_thickness (const gchar *place,
@@ -149,7 +149,7 @@ gdouble lrg_flesh_get_fat_thickness (const gchar *place,
  *
  * Returns: (transfer none) (array zero-terminated=1): the names of all constants
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * const * lrg_flesh_list_settings (void);
@@ -163,7 +163,7 @@ const gchar * const * lrg_flesh_list_settings (void);
  * Returns: (transfer none) (nullable): what it means, and where it is from; %NULL when
  *   there is none of that name
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_flesh_describe_setting (const gchar  *name,
@@ -178,7 +178,7 @@ const gchar * lrg_flesh_describe_setting (const gchar  *name,
  *
  * Returns: %FALSE when there is none of that name
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_flesh_set_setting (LrgFlesh    *self,
@@ -192,7 +192,7 @@ gboolean lrg_flesh_set_setting (LrgFlesh    *self,
  *
  * Returns: its value, %NAN when there is none of that name
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_flesh_get_setting (LrgFlesh    *self,
@@ -206,7 +206,7 @@ gdouble lrg_flesh_get_setting (LrgFlesh    *self,
  *
  * A tensed muscle is stiffer; fat is not.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flesh_set_tension (LrgFlesh    *self,
@@ -219,7 +219,7 @@ void lrg_flesh_set_tension (LrgFlesh    *self,
  *
  * Returns: how many columns there are
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_flesh_get_n_pads (LrgFlesh *self);
@@ -232,7 +232,7 @@ guint lrg_flesh_get_n_pads (LrgFlesh *self);
  *
  * Returns: %FALSE when there is no such column
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_flesh_get_pad (LrgFlesh    *self,
@@ -248,7 +248,7 @@ gboolean lrg_flesh_get_pad (LrgFlesh    *self,
  *
  * Returns: %FALSE when there is no such column
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_flesh_get_pad_position (LrgFlesh *self,
@@ -262,7 +262,7 @@ gboolean lrg_flesh_get_pad_position (LrgFlesh *self,
  *
  * Returns: the nearest column
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_flesh_find_pad (LrgFlesh     *self,
@@ -274,7 +274,7 @@ guint lrg_flesh_find_pad (LrgFlesh     *self,
  *
  * Returns: kg of flesh that can swing; they are a part of the mass of the body
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_flesh_get_mass (LrgFlesh *self);
@@ -288,7 +288,7 @@ gdouble lrg_flesh_get_mass (LrgFlesh *self);
  * lies on the ground lies on its flesh.  The hard shapes of the parts become smaller for that
  * time, to what is left of a limb when its flesh is pressed as flat as it gets.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flesh_set_ragdoll (LrgFlesh   *self,
@@ -302,7 +302,7 @@ void lrg_flesh_set_ragdoll (LrgFlesh   *self,
  * Against them flesh is pressed for its looks: how deep somebody sinks in is worked out by
  * @world with the bones, whose shapes are then as large as without flesh.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flesh_set_soft_world (LrgFlesh     *self,
@@ -321,7 +321,7 @@ void lrg_flesh_set_soft_world (LrgFlesh     *self,
  * and the bodies that press it goes in there.  Without one flesh only follows and looks so:
  * nobody is pushed by it.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flesh_step (LrgFlesh         *self,
@@ -336,7 +336,7 @@ void lrg_flesh_step (LrgFlesh         *self,
  *
  * Puts all of it where it belongs, at rest: after somebody was set down elsewhere.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flesh_settle (LrgFlesh *self);
@@ -348,7 +348,7 @@ void lrg_flesh_settle (LrgFlesh *self);
  * Returns: whether nothing touches it and nothing swings by more than a tenth of a
  *   millimetre
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_flesh_is_quiet (LrgFlesh *self);
@@ -365,7 +365,7 @@ gboolean lrg_flesh_is_quiet (LrgFlesh *self);
  * then the flesh has its share of it first, the bone all of it in the end, and none of it is
  * there twice.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flesh_hit (LrgFlesh     *self,
@@ -383,7 +383,7 @@ void lrg_flesh_hit (LrgFlesh     *self,
  *
  * Returns: a number for it, never 0
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_flesh_add_presser (LrgFlesh        *self,
@@ -398,7 +398,7 @@ guint lrg_flesh_add_presser (LrgFlesh        *self,
  *
  * Returns: %FALSE when it is gone
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_flesh_move_presser (LrgFlesh     *self,
@@ -413,7 +413,7 @@ gboolean lrg_flesh_move_presser (LrgFlesh     *self,
  *
  * Returns: %FALSE when it is gone
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_flesh_get_presser_push (LrgFlesh *self,
@@ -427,7 +427,7 @@ gboolean lrg_flesh_get_presser_push (LrgFlesh *self,
  *
  * Returns: %FALSE when it was gone
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_flesh_remove_presser (LrgFlesh *self,
@@ -444,7 +444,7 @@ gboolean lrg_flesh_remove_presser (LrgFlesh *self,
  * @swell: 1: also as much fatter or thinner than the engine's own body, of 75 kg at 1.76 m, as
  *   this one is; 0: the mesh is drawn that way already
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flesh_move_points (LrgFlesh     *self,
@@ -459,7 +459,7 @@ void lrg_flesh_move_points (LrgFlesh     *self,
  *
  * Returns: (transfer full): how all of it is, as bytes
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_flesh_save (LrgFlesh *self);
@@ -472,7 +472,7 @@ GBytes * lrg_flesh_save (LrgFlesh *self);
  *
  * Returns: %FALSE with @error set when these are not its bytes; then nothing has changed
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_flesh_load (LrgFlesh  *self,

@@ -27,6 +27,7 @@
 #include "lrg-music-track.h"
 #include "lrg-procedural-audio.h"
 #include "lrg-audio-mixer.h"
+#include "lrg-hrtf.h"
 #include "../tween/lrg-keyframe-curve.h"
 
 G_BEGIN_DECLS
@@ -635,6 +636,92 @@ gboolean lrg_audio_manager_set_voice_pitch (LrgAudioManager *self,
  * ========================================================================== */
 
 /**
+ * LrgAudioListening:
+ * @LRG_AUDIO_LISTENING_GAME: as each level and the game set it, as at first; a
+ *   head that the game gave its mixer is back when the player returns to this
+ * @LRG_AUDIO_LISTENING_SPEAKERS: in front of two speakers
+ * @LRG_AUDIO_LISTENING_HEADPHONES: with headphones, by a measured head
+ *
+ * What the player listens with.  A sound that is made for headphones is wrong from
+ * speakers, and the other way round, and only the player knows which it is.
+ *
+ * Since: 0.41
+ */
+typedef enum
+{
+	LRG_AUDIO_LISTENING_GAME,
+	LRG_AUDIO_LISTENING_SPEAKERS,
+	LRG_AUDIO_LISTENING_HEADPHONES
+} LrgAudioListening;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_audio_listening_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_AUDIO_LISTENING (lrg_audio_listening_get_type ())
+
+/**
+ * lrg_audio_manager_set_listening:
+ * @self: the audio manager
+ * @listening: what the player listens with
+ * @head: (nullable): for headphones, whose ears: a name of
+ *   lrg_hrtf_list_names() or the path of an `.rhrtf` or SOFA file; %NULL for
+ *   "ku100"
+ *
+ * The player's choice, over what a level says.  It reaches the voices with a place
+ * of the manager's mixer (lrg_audio_mixer_set_binaural(); a sound source of a level
+ * that is fully spatial has a place) and, for the default manager, the ears of an
+ * #LrgAirSoundComponent, unless it renders a film.
+ *
+ * Reading a head and making its filters takes some hundredths of a second, a SOFA
+ * file seconds: convert it with `lrghrtf` first.  One that cannot be read is
+ * named in a warning, and "ku100" hears instead.
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_audio_manager_set_listening (LrgAudioManager   *self,
+                                      LrgAudioListening  listening,
+                                      const gchar       *head);
+
+/**
+ * lrg_audio_manager_get_listening:
+ * @self: the audio manager
+ * @out_head: (out) (optional) (nullable) (transfer none): whose ears
+ *
+ * Returns: what the player listens with
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+LrgAudioListening lrg_audio_manager_get_listening (LrgAudioManager  *self,
+                                                   const gchar     **out_head);
+
+/**
+ * lrg_audio_manager_set_mono:
+ * @self: the audio manager
+ * @mono: whether both sides are to play the same
+ *
+ * For who hears with one ear.  All that the device plays becomes mono
+ * (grl_audio_device_set_mono()), and nothing is made for two ears any more, since
+ * the difference between them would colour the sum.
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_audio_manager_set_mono (LrgAudioManager *self,
+                                 gboolean         mono);
+
+/**
+ * lrg_audio_manager_get_mono:
+ * @self: the audio manager
+ *
+ * Returns: whether both sides play the same
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_audio_manager_get_mono (LrgAudioManager *self);
+
+/**
  * LRG_AUDIO_MANAGER_MIXER_BLOCK:
  *
  * Frames per refill when the manager plays its mixer on the audio device
@@ -658,6 +745,55 @@ gboolean lrg_audio_manager_set_voice_pitch (LrgAudioManager *self,
 LRG_AVAILABLE_IN_ALL
 void lrg_audio_manager_set_mixer (LrgAudioManager *self,
                                   LrgAudioMixer   *mixer);
+
+/**
+ * lrg_audio_manager_set_mixer_thread:
+ * @self: the audio manager
+ * @threaded: whether the mixer renders on a thread of its own
+ *
+ * At first the mixer is rendered by lrg_audio_manager_update(), 43 to 85 ms before
+ * it is heard, and stops when a frame takes longer than that.  On a thread of its
+ * own it is some 16 ms ahead, or as much more as the device turns out to need, and
+ * goes on whatever the game does.  With a headset that is what makes a sound stay
+ * where it is when the head turns.
+ *
+ * Then a source of lrg_audio_mixer_play_source() is asked for samples on that
+ * thread, and changes to effects in the mixer need lrg_audio_mixer_lock().
+ * Rendering the mixer oneself is no longer allowed.
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_audio_manager_set_mixer_thread (LrgAudioManager *self,
+                                         gboolean         threaded);
+
+/**
+ * lrg_audio_manager_get_mixer_thread:
+ * @self: the audio manager
+ *
+ * Returns: whether the mixer renders on a thread of its own
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_audio_manager_get_mixer_thread (LrgAudioManager *self);
+
+/**
+ * lrg_audio_manager_get_mixer_latency:
+ * @self: the audio manager
+ * @out_missed: (out) (optional): frames that were not ready in time since it
+ *   began to play, 0 without a thread
+ *
+ * How long before the device the mixer renders.  What the device itself keeps
+ * comes on top.
+ *
+ * Returns: seconds; 0 while the mixer does not play
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_audio_manager_get_mixer_latency (LrgAudioManager *self,
+                                             guint           *out_missed);
 
 /**
  * lrg_audio_manager_get_mixer:

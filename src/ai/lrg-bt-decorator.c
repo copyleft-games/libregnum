@@ -7,6 +7,8 @@
  * Decorator nodes implementation.
  */
 
+#include <math.h>
+
 #include "lrg-bt-decorator.h"
 
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_AI
@@ -61,6 +63,29 @@ lrg_bt_decorator_real_abort (LrgBTNode *node)
 }
 
 static void
+lrg_bt_decorator_save_state (LrgBTNode      *node,
+                             LrgStateBuffer *buffer)
+{
+    LrgBTDecoratorPrivate *priv = lrg_bt_decorator_get_instance_private (LRG_BT_DECORATOR (node));
+
+    lrg_state_buffer_write_boolean (buffer, priv->child != NULL);
+    if (priv->child != NULL)
+        lrg_bt_node_save_state (priv->child, buffer);
+}
+
+static gboolean
+lrg_bt_decorator_load_state (LrgBTNode      *node,
+                             LrgBlackboard  *blackboard,
+                             LrgStateBuffer *buffer)
+{
+    LrgBTDecoratorPrivate *priv = lrg_bt_decorator_get_instance_private (LRG_BT_DECORATOR (node));
+
+    if (lrg_state_buffer_read_boolean (buffer) != (priv->child != NULL))
+        return FALSE;
+    return priv->child == NULL || lrg_bt_node_load_state (priv->child, blackboard, buffer);
+}
+
+static void
 lrg_bt_decorator_class_init (LrgBTDecoratorClass *klass)
 {
     GObjectClass *object_class = G_OBJECT_CLASS (klass);
@@ -70,6 +95,8 @@ lrg_bt_decorator_class_init (LrgBTDecoratorClass *klass)
 
     node_class->reset = lrg_bt_decorator_real_reset;
     node_class->abort = lrg_bt_decorator_real_abort;
+    node_class->save_state = lrg_bt_decorator_save_state;
+    node_class->load_state = lrg_bt_decorator_load_state;
 }
 
 static void
@@ -253,12 +280,33 @@ lrg_bt_repeater_real_reset (LrgBTNode *node)
 }
 
 static void
+lrg_bt_repeater_save_state (LrgBTNode      *node,
+                            LrgStateBuffer *buffer)
+{
+    lrg_state_buffer_write_uint32 (buffer, LRG_BT_REPEATER (node)->current);
+    LRG_BT_NODE_CLASS (lrg_bt_repeater_parent_class)->save_state (node, buffer);
+}
+
+static gboolean
+lrg_bt_repeater_load_state (LrgBTNode      *node,
+                            LrgBlackboard  *blackboard,
+                            LrgStateBuffer *buffer)
+{
+    guint32 value = lrg_state_buffer_read_uint32 (buffer);
+
+    LRG_BT_REPEATER (node)->current = value;
+    return LRG_BT_NODE_CLASS (lrg_bt_repeater_parent_class)->load_state (node, blackboard, buffer);
+}
+
+static void
 lrg_bt_repeater_class_init (LrgBTRepeaterClass *klass)
 {
     LrgBTNodeClass *node_class = LRG_BT_NODE_CLASS (klass);
 
     node_class->tick = lrg_bt_repeater_tick;
     node_class->reset = lrg_bt_repeater_real_reset;
+    node_class->save_state = lrg_bt_repeater_save_state;
+    node_class->load_state = lrg_bt_repeater_load_state;
 }
 
 static void
@@ -508,12 +556,35 @@ lrg_bt_cooldown_real_reset (LrgBTNode *node)
 }
 
 static void
+lrg_bt_cooldown_save_state (LrgBTNode      *node,
+                            LrgStateBuffer *buffer)
+{
+    lrg_state_buffer_write_float (buffer, LRG_BT_COOLDOWN (node)->remaining);
+    LRG_BT_NODE_CLASS (lrg_bt_cooldown_parent_class)->save_state (node, buffer);
+}
+
+static gboolean
+lrg_bt_cooldown_load_state (LrgBTNode      *node,
+                            LrgBlackboard  *blackboard,
+                            LrgStateBuffer *buffer)
+{
+    gfloat value = lrg_state_buffer_read_float (buffer);
+
+    if (!isfinite (value))
+        return FALSE;
+    LRG_BT_COOLDOWN (node)->remaining = value;
+    return LRG_BT_NODE_CLASS (lrg_bt_cooldown_parent_class)->load_state (node, blackboard, buffer);
+}
+
+static void
 lrg_bt_cooldown_class_init (LrgBTCooldownClass *klass)
 {
     LrgBTNodeClass *node_class = LRG_BT_NODE_CLASS (klass);
 
     node_class->tick = lrg_bt_cooldown_tick;
     node_class->reset = lrg_bt_cooldown_real_reset;
+    node_class->save_state = lrg_bt_cooldown_save_state;
+    node_class->load_state = lrg_bt_cooldown_load_state;
 }
 
 static void
@@ -614,12 +685,35 @@ lrg_bt_time_limit_real_reset (LrgBTNode *node)
 }
 
 static void
+lrg_bt_time_limit_save_state (LrgBTNode      *node,
+                              LrgStateBuffer *buffer)
+{
+    lrg_state_buffer_write_float (buffer, LRG_BT_TIME_LIMIT (node)->elapsed);
+    LRG_BT_NODE_CLASS (lrg_bt_time_limit_parent_class)->save_state (node, buffer);
+}
+
+static gboolean
+lrg_bt_time_limit_load_state (LrgBTNode      *node,
+                              LrgBlackboard  *blackboard,
+                              LrgStateBuffer *buffer)
+{
+    gfloat value = lrg_state_buffer_read_float (buffer);
+
+    if (!isfinite (value))
+        return FALSE;
+    LRG_BT_TIME_LIMIT (node)->elapsed = value;
+    return LRG_BT_NODE_CLASS (lrg_bt_time_limit_parent_class)->load_state (node, blackboard, buffer);
+}
+
+static void
 lrg_bt_time_limit_class_init (LrgBTTimeLimitClass *klass)
 {
     LrgBTNodeClass *node_class = LRG_BT_NODE_CLASS (klass);
 
     node_class->tick = lrg_bt_time_limit_tick;
     node_class->reset = lrg_bt_time_limit_real_reset;
+    node_class->save_state = lrg_bt_time_limit_save_state;
+    node_class->load_state = lrg_bt_time_limit_load_state;
 }
 
 static void

@@ -40,6 +40,7 @@
 #include <string.h>
 
 #include "lrg-entity3d.h"
+#include "lrg-world3d-revision-private.h"
 #include "lrg-world3d.h"
 #include "../core/lrg-math3d.h"
 #include "../ecs/lrg-component.h"
@@ -62,6 +63,7 @@ void _lrg_world3d_entity_leaving      (LrgWorld3D   *world,
 void _lrg_world3d_guid_changed        (LrgWorld3D   *world,
                                        LrgEntity3D  *entity,
                                        const gchar  *old_guid);
+void _lrg_world3d_tree_changed        (LrgWorld3D   *world);
 void _lrg_world3d_queue_transform     (LrgWorld3D   *world,
                                        LrgEntity3D  *entity,
                                        gboolean      queue_signal);
@@ -70,7 +72,6 @@ void _lrg_world3d_queue_transform     (LrgWorld3D   *world,
 void     _lrg_entity3d_set_world_recursive  (LrgEntity3D *self,
                                              LrgWorld3D  *world);
 void     _lrg_entity3d_emit_transform_changed (LrgEntity3D *self);
-const GPtrArray * _lrg_entity3d_peek_components (LrgEntity3D *self);
 
 /* ==========================================================================
  * Private data
@@ -153,6 +154,12 @@ static guint64 world_version_counter = 0;
 /* ==========================================================================
  * Small helpers
  * ========================================================================== */
+
+guint64
+_lrg_entity3d_get_move_revision (void)
+{
+	return transform_epoch;
+}
 
 static LrgEntity3DPrivate *
 get_priv (LrgEntity3D *self)
@@ -319,6 +326,142 @@ children_with_refs (LrgEntity3DPrivate *priv)
 	return out;
 }
 
+/* An entity, a name or a component came, went or moved: the world forgets what
+ * it found by them.  While a subtree leaves, what is in it has no world any more
+ * but is still found from the root, so the ones above are asked, too. */
+static void
+tree_changed (LrgEntity3DPrivate *priv)
+{
+	while (priv->world == NULL && priv->parent != NULL)
+		priv = get_priv (priv->parent);
+	if (priv->world != NULL)
+		_lrg_world3d_tree_changed (priv->world);
+}
+
+/* ==========================================================================
+ * Phases
+ * ========================================================================== */
+
+/* An entity whose children are being gone through */
+typedef struct _Walk Walk;
+struct _Walk
+{
+	Walk         *above;
+	LrgEntity3D  *entity;
+	LrgEntity3D **children;       /* as they were at the start; its own list holds them, */
+	guint         n;
+	GPtrArray    *kept;           /* and this those that were taken out since; NULL: none */
+};
+
+static GPrivate the_walk = G_PRIVATE_INIT (NULL);
+
+/* Before @child leaves the list of @parent: who goes through that still has it before him. */
+static void
+keep_for_walks (LrgEntity3D *parent,
+                LrgEntity3D *child)
+{
+	Walk *walk;
+	guint i;
+
+	for (walk = g_private_get (&the_walk); walk != NULL; walk = walk->above)
+	{
+		if (walk->entity != parent)
+			continue;
+		for (i = 0; i < walk->n && walk->children[i] != child; i++)
+			;
+		if (i == walk->n)
+			continue;
+		if (walk->kept == NULL)
+			walk->kept = g_ptr_array_new_with_free_func (g_object_unref);
+		g_ptr_array_add (walk->kept, g_object_ref (child));
+	}
+}
+
+static gboolean
+has_phase (LrgComponent *component,
+           LrgPhase      phase)
+{
+	const LrgComponentClass *klass = LRG_COMPONENT_GET_CLASS (component);
+
+	return phase == LRG_PHASE_UPDATE ? klass->update != NULL :
+	       phase == LRG_PHASE_FIXED ? klass->fixed_update != NULL : klass->late_update != NULL;
+}
+
+static void
+call_components (LrgEntity3D *self,
+                 LrgPhase     phase,
+                 gfloat       dt)
+{
+	const GPtrArray *all = get_priv (self)->components;
+	LrgComponent    *few[8];
+	LrgComponent   **called = few;
+	guint            n = 0;
+	guint            i;
+
+	/* most entities only draw: there is nothing to call and nothing to keep */
+	for (i = 0; i < all->len; i++)
+		n += has_phase (g_ptr_array_index (all, i), phase) ? 1 : 0;
+	if (n == 0)
+		return;
+	if (n > G_N_ELEMENTS (few))
+		called = g_new (LrgComponent *, n);
+	for (i = 0, n = 0; i < all->len; i++)
+		if (has_phase (g_ptr_array_index (all, i), phase))
+			called[n++] = g_object_ref (g_ptr_array_index (all, i));
+	for (i = 0; i < n; i++)
+	{
+		/* removed by an earlier component this phase */
+		if (lrg_component_get_entity (called[i]) != self)
+			continue;
+		switch (phase)
+		{
+		case LRG_PHASE_UPDATE:
+			lrg_component_update (called[i], dt);
+			break;
+		case LRG_PHASE_FIXED:
+			lrg_component_fixed_update (called[i], dt);
+			break;
+		case LRG_PHASE_LATE:
+		default:
+			lrg_component_late_update (called[i], dt);
+			break;
+		}
+	}
+	for (i = 0; i < n; i++)
+		g_object_unref (called[i]);
+	if (called != few)
+		g_free (called);
+}
+
+void
+_lrg_entity3d_run_phase (LrgEntity3D *self,
+                         LrgPhase     phase,
+                         gfloat       dt)
+{
+	LrgEntity3DPrivate *priv = get_priv (self);
+	Walk                walk;
+	guint               i;
+
+	if (!priv->active)
+		return;
+	call_components (self, phase, dt);
+	if (priv->children->len == 0)
+		return;
+	walk.above = g_private_get (&the_walk);
+	walk.entity = self;
+	walk.n = priv->children->len;
+	walk.children = g_memdup2 (priv->children->pdata, sizeof (gpointer) * walk.n);
+	walk.kept = NULL;
+	g_private_set (&the_walk, &walk);
+	for (i = 0; i < walk.n; i++)
+		/* else it was moved away during this phase */
+		if (get_priv (walk.children[i])->parent == self)
+			_lrg_entity3d_run_phase (walk.children[i], phase, dt);
+	g_private_set (&the_walk, walk.above);
+	g_free (walk.children);
+	g_clear_pointer (&walk.kept, g_ptr_array_unref);
+}
+
 /*
  * leave_world_post_order / join_world_pre_order:
  *
@@ -464,8 +607,10 @@ hierarchy_unlink (LrgEntity3D *parent,
 	if (cpriv->world != next_world)
 		_lrg_entity3d_set_world_recursive (child, NULL);
 
+	keep_for_walks (parent, child);
 	if (g_ptr_array_find (ppriv->children, child, &index))
 		(void)g_ptr_array_steal_index (ppriv->children, index);
+	tree_changed (ppriv);
 
 	cpriv->parent = NULL;
 	transform_mark_changed (child);
@@ -495,6 +640,7 @@ hierarchy_link (LrgEntity3D *parent,
 		g_ptr_array_add (ppriv->children, child);
 	else
 		g_ptr_array_insert (ppriv->children, index, child);
+	tree_changed (ppriv);
 
 	cpriv->parent = parent;
 	transform_mark_changed (child);
@@ -537,9 +683,11 @@ lrg_entity3d_dispose (GObject *object)
 
 		child = (LrgEntity3D *)g_ptr_array_steal_index (
 			priv->children, priv->children->len - 1);
+		keep_for_walks (self, child);
 		get_priv (child)->parent = NULL;
 		g_object_unref (child);
 	}
+	tree_changed (priv);
 
 	G_OBJECT_CLASS (lrg_entity3d_parent_class)->dispose (object);
 }
@@ -928,6 +1076,7 @@ lrg_entity3d_set_name (LrgEntity3D *self,
 		return;
 	g_free (priv->name);
 	priv->name = g_strdup (name);
+	tree_changed (priv);
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_NAME]);
 }
 
@@ -951,6 +1100,7 @@ lrg_entity3d_set_active (LrgEntity3D *self,
 	if (priv->active == active)
 		return;
 	priv->active = active;
+	_lrg_component_note_switch ();
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ACTIVE]);
 }
 
@@ -1783,6 +1933,7 @@ lrg_entity3d_set_sibling_index (LrgEntity3D *self,
 
 	(void)g_ptr_array_steal_index (siblings, current);
 	g_ptr_array_insert (siblings, (gint)index, self);
+	tree_changed (get_priv (priv->parent));
 }
 
 LrgEntity3D *
@@ -1937,6 +2088,7 @@ lrg_entity3d_add_component (LrgEntity3D  *self,
 
 	priv = get_priv (self);
 	g_ptr_array_add (priv->components, g_object_ref (component));
+	tree_changed (priv);
 	_lrg_component_set_entity (component, self);
 
 	klass = LRG_COMPONENT_GET_CLASS (component);
@@ -1976,6 +2128,7 @@ lrg_entity3d_remove_component (LrgEntity3D  *self,
 
 	/* The stolen reference keeps the component alive during emission. */
 	(void)g_ptr_array_steal_index (priv->components, index);
+	tree_changed (priv);
 	g_signal_emit (self, signals[SIGNAL_COMPONENT_REMOVED], 0, component);
 	g_object_unref (component);
 	g_object_unref (component);
@@ -2031,13 +2184,6 @@ lrg_entity3d_has_component (LrgEntity3D *self,
                             GType        component_type)
 {
 	return lrg_entity3d_get_component (self, component_type) != NULL;
-}
-
-/* The list itself, for lrg-world3d.c: it changes when a component is called. */
-const GPtrArray *
-_lrg_entity3d_peek_components (LrgEntity3D *self)
-{
-	return get_priv (self)->components;
 }
 
 GPtrArray *

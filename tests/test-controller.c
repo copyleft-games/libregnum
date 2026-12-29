@@ -881,6 +881,10 @@ test_rumble_paths (void)
 	g_autoptr(LrgControllerRumble) missing = NULL;
 	g_autoptr(GError) error = NULL;
 
+#ifndef __linux__
+	g_test_skip ("rumble goes through evdev, which is of Linux");
+	return;
+#endif
 	root = g_dir_make_tmp ("lrg-controller-ff-XXXXXX", NULL);
 	dev = g_build_filename (root, "dev", NULL);
 	g_assert_cmpint (g_mkdir_with_parents (dev, 0755), ==, 0);
@@ -936,6 +940,10 @@ test_rumble_valve_nodes (void)
 	g_autoptr(LrgControllerRumble) gone = NULL;
 	g_autoptr(GError) error = NULL;
 
+#ifndef __linux__
+	g_test_skip ("rumble goes through evdev, which is of Linux");
+	return;
+#endif
 	root = g_dir_make_tmp ("lrg-controller-ff-valve-XXXXXX", NULL);
 	dev = g_build_filename (root, "dev", NULL);
 	g_assert_cmpint (g_mkdir_with_parents (dev, 0755), ==, 0);

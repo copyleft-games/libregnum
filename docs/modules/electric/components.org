@@ -1,0 +1,192 @@
+* Electricity in a level
+:PROPERTIES:
+:CUSTOM_ID: electric-components
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Electric]]* > Levels
+#+end_quote
+
+One =electric3d= anywhere makes the electric parts of a level one installation, an [[file:wiring.org][=LrgWiring=]]. Each part is a component on an entity and says by name what feeds it. Without an =electric3d= nothing flows, and nothing is reckoned. Since 0.42.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: electric-components-quick
+:END:
+A generator, a breaker, a cable by way of the ceiling to a socket, and a switch behind it:
+
+#+begin_src yaml :load level
+- name: Electric
+  components:
+    - {type: electric3d}
+- name: Generator
+  components:
+    - {type: power-source3d, props: {volts: 230, ohms: 0.5}}
+- name: Breaker
+  transform: {location: [1, 1.5, 0]}
+  components:
+    - {type: breaker3d, props: {from: Generator, amps: 16}}
+- name: Cable
+  components:
+    - {type: wire3d, props: {from: Breaker, to: Socket, area: 2.5}}
+    - {type: mesh-renderer}
+  children:                                 # it goes by these, in their order
+    - {name: Up, transform: {location: [1, 3, 0]}}
+    - {name: Along, transform: {location: [5, 3, 0]}}
+- name: Socket
+  transform: {location: [5, 0.3, 0]}
+  components:
+    - {type: socket3d}
+- name: Switch
+  transform: {location: [5, 1.1, 0]}
+  components:
+    - {type: switch3d, props: {from: Socket, closed: false}}
+#+end_src
+
+A game switches it and looks at what it does:
+
+#+begin_src c
+static void
+use_switch (LrgEntity3D *entity)
+{
+	LrgComponent    *found = lrg_entity3d_get_component (entity, LRG_TYPE_ELECTRIC_PART_COMPONENT);
+	LrgWiringReading now;
+
+	if (found == NULL)
+		return;
+	(void) lrg_electric_part_component_set_closed (LRG_ELECTRIC_PART_COMPONENT (found),
+	                                               !lrg_electric_part_component_get_closed (LRG_ELECTRIC_PART_COMPONENT (found)));
+	if (lrg_electric_part_component_read (LRG_ELECTRIC_PART_COMPONENT (found), &now))
+		g_print ("%.0f V, %.1f A\n", now.volts, now.amps);
+}
+#+end_src
+
+** Names
+:PROPERTIES:
+:CUSTOM_ID: electric-components-names
+:END:
+=from= says what feeds a part, =to= what it leads to; one of the two ends is enough for a connection. Either takes:
+
+| Written | Means |
+|---------+-------|
+| =Socket= | the part of the entity of that name |
+| =House/Socket= | the entity at that path, when names are not unique |
+| a GUID | the entity with it, whatever it is called |
+| =Fuse Box/kitchen= | the part =kitchen= of the file of the =circuit3d= on =Fuse Box= |
+| =Breaker.in=, =Breaker.out= | that side of a part with two sides, in any of the forms above |
+
+In the wiring a part has the name of its entity. A second one of the same name becomes =Name#2=, a third =Name#3=, in the order of the level. =from= and =to= can be set while the level runs: something is plugged in elsewhere. A name or a path is looked up in the next step. What names nothing is not an error, for a plug may lie on the floor; =lrg_wiring_get_loose()= lists them.
+
+An entity has one electric part. The =from= and =to= are read back as names, not as the path that was written.
+
+** Components
+:PROPERTIES:
+:CUSTOM_ID: electric-components-list
+:END:
+All parts have =from=, =to= and =watertight= (FALSE), [[file:water-and-shock.org::#water-pools][whether water gets at its metal]]. All but the socket and the =circuit3d= have =closed= (TRUE), whether current may go through; all of these but the breaker and the cable have =control= too, [[file:control.org::#control-switches][what switches them]].
+
+| Component | Properties, with their defaults in the unit |
+|-----------+---------------------------------------------|
+| =electric3d= (=LrgElectricComponent=, =lrg_electric_component_new()=) | =ambient=, K around the cables where there is neither air nor fire, 293.15; =soil=, ohm metres of the ground, 100, for [[file:water-and-shock.org][water and people]]; =deterministic= (FALSE), [[file:faults.org::#faults-fire][for rollback]] |
+| =power-source3d= (=LrgPowerSourceComponent=, =lrg_power_source_component_new()=) | mains or a generator: =volts=, =ohms= of its inside, =hertz= (0: direct current) |
+| =battery3d= (=LrgBatteryComponent=, =lrg_battery_component_new()=) | =volts=, =ohms=, =watt-hours= when full, =level= from 0 to 1. It is charged by whatever has more volts |
+| =switch3d= (=LrgSwitchComponent=, =lrg_switch_component_new()=) | =ohms= of its contacts |
+| =breaker3d= (=LrgBreakerComponent=, =lrg_breaker_component_new()=) | =kind=: =breaker=, =fuse= or =residual=; =amps=, where 0 is the usual one: 16 A, or 0.03 A astray for =residual=; =curve= of a breaker (B, C, D); =ohms= |
+| =socket3d= (=LrgSocketComponent=, =lrg_socket_component_new()=) | a place to plug in, or a box where cables meet |
+| =transformer3d= (=LrgTransformerComponent=, =lrg_transformer_component_new()=) | =ratio=, the volts behind it for each before it; =volts= it is made for; =watts= it takes itself, with nothing behind it; =ohms= as seen from its outlet |
+| =circuit3d= (=LrgCircuitComponent=, =lrg_circuit_component_new()=) | =circuit-path=, an [[file:wiring.org::#wiring-file][=.rcircuit= file]]. The entity itself is what the file calls =feed=, its parts are =Entity/part= |
+| =wire3d= (=LrgWireComponent=, =lrg_wire_component_new()=) | see [[#electric-components-wire][Cables]] |
+| =control3d=, =sensor3d= | see [[file:control.org][Control logic and sensors]] |
+
+=power-source3d=, =battery3d=, =socket3d=, =transformer3d= and =circuit3d= can have an electrode in the ground: =earthed= and its =earth-ohms= ([[file:wiring.org::#wiring-earth][why that matters]]).
+
+** Cables
+:PROPERTIES:
+:CUSTOM_ID: electric-components-wire
+:END:
+A =wire3d= goes from the entity of =from= by way of the children of its own entity to that of =to=.
+
+| Property | |
+|----------+-|
+| =length= | in metres; 0, the default, takes the way it goes and its slack |
+| =slack= | how much longer it is than its way, 0.01 being 1 %; it hangs through by that |
+| =area= | of each conductor in mm^{2} |
+| =cores= | 1 live, 2 with neutral, 3 with earth |
+| =conductor=, =insulation= | [[file:../substance/index.org][substances]]; an empty insulation is a bare wire |
+| =cooling= | against a cable on a wall in air; 0.55 for one inside a wall that insulates |
+| =breaks= | TRUE: [[file:faults.org::#faults-level][blows, bullets, pulls and lost holds]] break it. Too much current always does |
+
+=lrg_wire_component_measure()= says how long it is, =lrg_wire_component_cut()= cuts it, and =lrg_wire_component_get_end()= is where a bare end came to rest. With a =mesh-renderer= on the same entity it is drawn, as thick as its copper and insulation make it, and drawn anew when one of its ends moves. The mesh is that component's: give it a material there.
+
+** By task
+:PROPERTIES:
+:CUSTOM_ID: electric-components-tasks
+:END:
+| To | |
+|----+-|
+| find the =electric3d= that works | =lrg_electric_component_find()= |
+| get the whole installation | =lrg_electric_component_get_wiring()= |
+| switch | =lrg_electric_part_component_set_closed()=, =lrg_electric_part_component_get_closed()= |
+| know volts, amperes, watts, heat | =lrg_electric_part_component_read()= |
+| put a new fuse, lamp or cable in | =lrg_electric_part_component_renew()= |
+| hear of sparks, and of cables that break | the signals =spark= and =harmed= of a part |
+| hear what opened by itself | the signal =opened= of a part, with its name; of a =circuit3d= for each part of its file |
+| go from the wiring to the level | =lrg_electric_component_find_part()=; the other way =lrg_electric_part_component_get_wiring()= and =lrg_electric_part_component_get_id()= |
+
+A handler of =opened= may remove the part, its entity or the whole =electric3d=.
+
+A part of one's own derives from =LrgElectricPartComponent=: =describe= fills in the =LrgWiringPart=, =joined= and =leaves= say when it is in a wiring.
+
+** Coming and going
+:PROPERTIES:
+:CUSTOM_ID: electric-components-going
+:END:
+- A part that is disabled, or whose entity is not active, is out of the wiring. When it comes back it is as it was: an open switch is open, a blown fuse is blown, a battery has its charge.
+- The same holds for the =electric3d=. With several in a level the first works; when it goes, the next takes over.
+- A property that changes what a part is, as the =area= of a cable, takes effect in the next step. Volts and watts change at once.
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: electric-components-saving
+:END:
+=electric3d= is an =LrgSaveable= with the switches, charges, temperatures and connections of all parts by name. A loaded game takes effect in the first step after it. What is only in the save or only in the level stays as the level has it, and a warning names it. It is an =LrgSimStateful= too: rollback and replays register the =electric3d= and none of its parts, and the levels on both sides have to have the same parts.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: electric-components-cost
+:END:
+A tower of 20 floors with 561 electric parts, 180 of them cables, and 40 blocks of logic, in the release build on one core (=lrg-bench -s power-idle -s power-switch -s wiring-idle -s wiring-switch=), medians:
+
+| One step                                | the wiring alone | the whole level |
+|-----------------------------------------+------------------+-----------------|
+| nothing is switched                     | 0.05 ms          | 0.12 ms         |
+| a lamp is switched in every single step | 0.21 ms          | 0.42 ms         |
+
+- The [[file:circuit.org::#circuit-cost][circuit]] itself costs next to nothing while nothing changes. What is left is each cable's warmth, what each appliance is given, and the world going through its entities, whatever they are.
+- A level in which nothing came, went, moved, was switched on or off or plugged in elsewhere is not looked through again. Any such change is noticed in the step after it, and that step costs more. Something that moves in every frame, wherever it is in the level, makes the cables find their ways anew in every frame.
+- A switch costs more than one solution: a filament warms up over some steps, and each time its resistance is another.
+- All that hang on one source without a =transformer3d= between them are one island. Two buildings behind transformers of their own are solved apart.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: electric-components-limits
+:END:
+- The wiring steps in the fixed update. A part added in a frame has current after the next fixed step.
+- The bow of a hanging cable is a flat parabola, good for a slack of up to some 10 %. It is drawn only: a whole cable touches nothing and weighs nothing.
+- The limits of [[file:wiring.org::#wiring-limits][wirings]] and [[file:circuit.org][circuits]] hold here as well: alternating current without phase.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: electric-components-trouble
+:END:
+| Nothing flows | is there an =electric3d=, and is it enabled? |
+|---------------+-|
+| One part has 0 V | =lrg_wiring_get_loose()= names what does not find its =from= or =to= |
+| "does not conduct" | the =conductor= of a =wire3d= is a substance without =resistivity=, or an insulator |
+| The cable is not drawn | its entity needs a =mesh-renderer=, and both ends have to be entities |
+| A breaker opens at once | the reading of the part behind it: a load above its =amps=, or live joined to neutral |
+
+** See also
+- [[file:appliances.org][Appliances]]: what the current does: =appliance3d=
+- [[file:faults.org][What goes wrong]]: fire, cuts, sparks
+- [[file:wiring.org][Wiring]], [[file:circuit.org][circuits]], [[file:protection.org][protection]]
+- [[file:../world3d/index.org][Worlds and components]]

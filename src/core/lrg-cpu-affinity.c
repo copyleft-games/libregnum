@@ -276,10 +276,13 @@ lrg_cpu_affinity_pin_to_performance_cores (GError **error)
     {
         saved_mask = previous;
         have_saved_mask = TRUE;
+        lrg_info (LRG_LOG_DOMAIN_CORE,
+                  "Main thread kept on %u performance cores", fast->len);
     }
-
-    lrg_info (LRG_LOG_DOMAIN_CORE,
-              "Main thread kept on %u performance cores", fast->len);
+    /* each load of a level lets it go for a while, which is no news */
+    else
+        lrg_debug (LRG_LOG_DOMAIN_CORE,
+                   "Main thread back on %u performance cores", fast->len);
     return TRUE;
 #else
     g_return_val_if_fail (error == NULL || *error == NULL, FALSE);

@@ -38,6 +38,13 @@ G_GNUC_INTERNAL LrgNode *  editor_air_create (LrgEditor    *editor,
                                               const gfloat *at,
                                               LrgNode      *parent);
 
+/* A node that is in no level yet.  @components: "type:a=b;c=d|type:..."; @box: a cube, or
+ * with [1] < 0 a cylinder of radius [0] and height [2]; [0] of 0 for nothing to see. */
+G_GNUC_INTERNAL LrgNode *  editor_air_make_node (const gchar  *name,
+                                                 const gchar  *components,
+                                                 const gfloat *box,
+                                                 const gfloat *color);
+
 /* ----- Properties ----- */
 
 typedef struct
@@ -75,6 +82,10 @@ G_GNUC_INTERNAL gboolean   editor_air_apply_preset (LrgEditor             *edito
 /* What a component has, or its default. */
 G_GNUC_INTERNAL gdouble    editor_air_number (LrgComponentDesc *desc,
                                               const gchar      *property);
+/* A text of a component, or the nick of an enum. */
+G_GNUC_INTERNAL const gchar * editor_air_word (LrgComponentDesc *desc,
+                                               const gchar      *property,
+                                               const gchar      *otherwise);
 
 /* ----- Looking at a level ----- */
 

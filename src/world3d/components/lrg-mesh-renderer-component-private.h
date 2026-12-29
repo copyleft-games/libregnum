@@ -30,6 +30,11 @@ G_GNUC_INTERNAL void          _lrg_mesh_renderer_component_set_mesh_file (LrgMes
                                                                           const gchar              *path);
 G_GNUC_INTERNAL const gchar * _lrg_mesh_renderer_component_get_mesh_file (LrgMeshRendererComponent *self);
 
+/* A lamp begins to rule how it looks, or ends to: each says so once.  What is
+ * ruled stays out of the static batch. */
+G_GNUC_INTERNAL void _lrg_mesh_renderer_component_set_ruled (LrgMeshRendererComponent *self,
+                                                             gboolean                  ruled);
+
 typedef struct
 {
 	const LrgMeshData * (*get_mesh)   (gpointer data);

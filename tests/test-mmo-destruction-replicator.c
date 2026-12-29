@@ -3999,9 +3999,12 @@ craft_part (guint32       version,
             const guint8 *data,
             gsize         len)
 {
-	g_autofree guint8 *payload = g_malloc (LRG_MMO_DESTRUCTION_PART_HEADER_BYTES + len);
+	g_autofree guint8 *payload = NULL;
 	guint64            field;
 
+	/* the compiler does not know that it is no more than this */
+	g_assert_cmpuint (len, <, 1u << 30);
+	payload = g_malloc (LRG_MMO_DESTRUCTION_PART_HEADER_BYTES + len);
 	magic = GUINT32_TO_LE (magic);
 	flags = GUINT32_TO_LE (flags);
 	memcpy (payload, &magic, 4);

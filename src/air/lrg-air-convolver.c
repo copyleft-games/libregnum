@@ -16,14 +16,6 @@
 
 #include "lrg-air-convolver-private.h"
 
-#if defined (__GNUC__) && !defined (__clang__) && defined (__x86_64__) && defined (__GLIBC__)
-/* twice, and the one the processor is good for is taken */
-#define AIR_HOT __attribute__ ((optimize ("O3"), target_clones ("arch=x86-64-v3", "default")))
-#elif defined (__GNUC__) && !defined (__clang__)
-#define AIR_HOT __attribute__ ((optimize ("O3")))
-#else
-#define AIR_HOT
-#endif
 #define AIR_ALONE __restrict__
 
 /* ==========================================================================

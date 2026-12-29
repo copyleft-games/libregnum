@@ -1,0 +1,124 @@
+* Memory, friends and news
+:PROPERTIES:
+:CUSTOM_ID: life-memory
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Life]]* > Memory, friends and news
+#+end_quote
+
+A deer that met a wolf at the pond drinks elsewhere for some weeks. A dog that was fed does not run from who fed it. Somebody sees a robbery, tells the baker over the counter, and by the evening half the street knows, each a little less surely. What creatures remember is bounded, it fades, and it reaches others only where two of them meet. Since 0.43.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: memory-quick
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	static const gdouble  shop[3] = { 0.0, 0.0, 40.0 };
+	static const gdouble  street[2][3] = { { 0.0, 0.0, 0.0 }, { 2.0, 0.0, 0.0 } };
+	g_autoptr(LrgLife)    life = lrg_life_new (NULL);
+	g_autoptr(LrgSpecies) person = lrg_species_new_named ("person", NULL);
+	LrgLifeMemory         what;
+	guint                 thief;
+	guint                 tom;
+	guint                 ann;
+	guint                 i;
+
+	g_assert_true (lrg_life_add_species (life, person, NULL));
+	tom = lrg_life_add (life, "person", "Tom", street[0], NULL);
+	ann = lrg_life_add (life, "person", "Ann", street[1], NULL);
+	thief = lrg_life_set_thing (life, 0, "player", shop, 1.7, 0.0, 0.0);
+
+	/* only Tom has seen it */
+	g_assert_true (lrg_life_remember (life, tom, "robbery", thief, shop, 1.0));
+	g_assert_true (lrg_life_change_opinion (life, tom, thief, -0.8));
+	for (i = 0; i < 2 * 60; i++)
+		lrg_life_step (life, 1.0 / 60.0);
+
+	g_assert_cmpuint (lrg_life_get_memories (life, ann, &what, 1), >=, 1);
+	g_assert_cmpstr (what.kind, ==, "robbery");
+	g_assert_true (what.told);
+	g_assert_cmpfloat (lrg_life_get_opinion (life, ann, thief), <, 0.0);
+	return 0;
+}
+#+end_src
+
+** What it remembers
+:PROPERTIES:
+:CUSTOM_ID: memory-what
+:END:
+Sixteen things (=LrgLifeMemory=): a kind, who it was, where, how strongly from 0 to 1, how many hours ago, and whether it was only told. When there is no room the weakest goes, and a weaker one is not taken in.
+
+- *Frights*: from the moment on at which it runs, what it runs from and where. For places within 60 m of that it goes up to 300 m further, and it does not wander there.
+- *Places* where it has eaten, drunk, slept or worked.
+- *What a game tells it* with =lrg_life_remember()=. Any word will do; two memories of one word within 30 m are one.
+
+** What it thinks of others
+:PROPERTIES:
+:CUSTOM_ID: memory-ties
+:END:
+Of eight others it has an opinion, from -1 to 1 (=LrgLifeTie=): creatures, or things as a player is.
+
+| What | Does |
+|------+------|
+| being hurt by somebody | -0.3, and as much more as it lost of its health |
+| an hour together, for a kind that talks | +0.02, up to 0.6 |
+| =lrg_life_change_opinion()= | what the game says: feeding, a gift, a theft |
+
+- A friend is feared less than others of its kind: at 1 not at all.
+- One with whom it has a grudge is feared more, even if its kind is not.
+- A kind with a =bite= is not made shy by a grudge: below -0.5 it goes for that one when it sees it within 60 m, unless it is afraid, winded or badly hurt.
+
+** News
+:PROPERTIES:
+:CUSTOM_ID: memory-news
+:END:
+A kind with =talks= tells what it remembers to its like that are that near and awake. What is told is worth 0.7 of what the teller knew, and what is below 0.2 is not told: a rumour dies out after five. Of opinions 0.3 is taken over, only by one that knows no better. Nobody is told what is about itself, and whom it cannot stand (below -0.3) it tells nothing.
+
+The signal =told= of =LrgLife= says who heard what from whom, once each. It is the moment for a line of dialogue.
+
+** The numbers
+:PROPERTIES:
+:CUSTOM_ID: memory-numbers
+:END:
+Keys of a [[file:creature.org::#creature-species][.creature.yaml]] file:
+
+| Key | Default | Unit | What it does |
+|-----+---------+------+--------------|
+| =remembers= | 30 | days | until half of a memory is gone; opinions last four times as long; 0: it remembers nothing |
+| =talks= | 0 | m | how near it tells its like what it remembers; 0: never |
+| =knows= | 1 | | 1: it knows all places around; 0: only those it has seen or was told of |
+
+With =knows= 0 somebody who comes to a strange town looks for a well until one is in sight (0.3 of =sight=, with nothing between) or somebody tells of it. Places of its own it knows always.
+
+** By task
+:PROPERTIES:
+:CUSTOM_ID: memory-tasks
+:END:
+| To | Call |
+|----+------|
+| read what it remembers, the strongest first | =lrg_life_get_memories()= |
+| have it remember something | =lrg_life_remember()= |
+| read whom it knows | =lrg_life_get_ties()=, =lrg_life_get_opinion()= |
+| make it like or hate somebody | =lrg_life_change_opinion()= |
+| make it forget everything, also what it learned to fear | =lrg_life_forget()= |
+
+Who is taken out of the life is forgotten: what it did is remembered without a name. A dead one is remembered until then.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: memory-limits
+:END:
+- All numbers on this page are guesses that look right in play.
+- Nothing is told wrongly: a rumour gets weaker, not different.
+- That a well is dry it knows at once, wherever it is.
+- What a [[file:needs.org::#needs-dread][whole kind]] did to it is another thing, and does not fade.
+- Clients of a match should not get memories and opinions: a player could read there who has seen them.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: memory-see
+:END:
+- [[file:senses.org][Senses]]: what it notices now, [[file:routines.org][Routines]]: where people meet, [[file:needs.org][Needs and choice]]

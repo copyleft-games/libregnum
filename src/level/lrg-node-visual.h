@@ -132,7 +132,8 @@ const gchar * lrg_node_visual_get_asset (LrgNodeVisual *self);
  * @self: an #LrgNodeVisual
  * @asset: (nullable): the asset reference (path or guid)
  *
- * Sets the asset reference.
+ * Sets the asset reference.  On Windows a path with backslashes is kept with
+ * slashes, so that the level opens on every system.
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_node_visual_set_asset (LrgNodeVisual *self,

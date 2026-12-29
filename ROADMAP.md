@@ -1,21 +1,70 @@
 # Libregnum Roadmap
 
-Last updated: 2026-12-26
-
-## In Progress: v0.10.1
-
-- **Asset sidecars**: a folder opened without `project.ryaml` gets nothing written; nested repositories (submodules) are not scanned; documents and build files get no `.meta`.
-- **Music examples**: eight more songs in `examples/data/music/` (synthwave, chillwave, ambient, outrun, heavy metal, hard rock, doom; 2:30 to 6:00) with `00_index.org`, rendered by the new `examples/song-render`.
-- **Skill**: the libregnum agent skill brought up to date with 0.9.x and 0.10.0.
+Last updated: 2026-12-27
 
 ## Recently Shipped
+
+The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
+
+### v0.44.2: a level at rest is left at rest
+
+- A building of 561 electric parts takes 0.12 ms a step at rest (was 0.4) and 0.42 ms while a lamp is switched in each (was 0.95); its wiring alone 0.05 and 0.21 ms, which is what the epic had planned. The results are the same to the bit.
+- The equations take up only the parts that were touched, and factorise only what a change reaches.
+- Every level gains: a phase goes through the entities without holding each of them, and entities without anything to call cost next to nothing.
+- `lrg-bench -s wiring-idle` and `-s wiring-switch` measure the electricity without its level.
+- **Fixed**: `make test` could read a dependency file that was still being written (`tests/test-build-config.sh`).
+
+### v0.44.1: a level with electricity costs less
+
+- A building of 561 parts takes 0.4 ms a step at rest (was 0.6) and 0.95 ms while a lamp is switched in each (was 1.1), with the same results to the bit.
+- `tests/test-electric-golden.c`: the states of a house and a workshop by their check sums.
+
+### v0.44.0: reaching each other
+
+The fourth and last track of the Living World epic.
+
+- **Forward secrecy** (`src/net/lrg-secure-link.c`): every link of `LrgUdpTransport` makes keys of its own (X25519); a key is needed unless a game says otherwise; `LrgSealedTransport` does the same for any other carrier. Wire version 2.
+- **Through home routers** (`src/net/lrg-nat-traversal.*`): matches begin through a relay and move to a direct way; `LrgVirtualInternet` simulates routers of every kind.
+- **A relay to host oneself** (`lrgrelay`, `src/net/lrg-relay-server.*`): tickets from the lobby, limits, a container and a quadlet; it cannot read what it carries.
+- **Viewers in numbers** (`src/net/lrg-match-{broadcast,viewer}.*`): a match is sent once, whoever watches.
+- **Net rules** for electricity (`LrgElectricNet`) and creatures (`LrgLifeReplicator`), which tell players nothing that cannot be seen.
+- **Remaining**: not tried between real home networks; no guessing of ports, no UPnP or PCP; one relay at a time; no prediction for switches; zones of several servers do not hand creatures over by themselves.
+
+### v0.43.0: life
+
+The third track of the Living World epic.
+
+- **Life** (`src/life/`): `LrgLife` with species, needs, senses, scent, herds, routines, memory and places; `LrgWorldClock` and `LrgOutdoors`, one time and one weather for all; `LrgEcology`, animals of a whole land as numbers that become creatures near a player.
+- **Bodies** (`src/animation/lrg-gait.*`): four legs with feet on slopes and steps; deer, wolf and dog with coats.
+- **Saved now**: navigation crowds, behaviour trees, logic machines, blackboards.
+- **Tools**: the Life panel, `lrgeditorctl life`, two guides and ten recipes, two examples.
+- **Fixed**: the Air panel brought back the materials of a project that was closed while its level stayed open.
+- **Remaining**: nothing flies or swims, no breeding with genetics, no canter or jump; feet hang on slopes above 40°; the numbers of the stride are unconfirmed; ordinary crowds still jam at narrow doors unless `right-of-way` is on; levels with a `landscape3d` are not the same to the bit between processors.
+
+### v0.42.0: power
+
+The second track of the Living World epic.
+
+- **Electricity** (`src/electric/`): `LrgCircuit` (exact, factorised only on change), `LrgWiring` (parts by name, cables that heat, `.rcircuit`), protection by its standards, faults, water that conducts, people who are shocked, control logic and sensors.
+- **Machines** (`src/machine/`): `LrgDriveTrain` with shafts, gears, belts, clutches and winches; motors and generators as one equation.
+- **Tools**: the Power panel, the cable tool, `lrgeditorctl power`, two guides, two examples, and `make physics` for ampacities, melting wires, electrodes and drives.
+- **Remaining**: alternating current has no phase (no resonance, no three phases); an `appliance3d` motor does not feel its load (`motor3d` does); devices never refuse to start or break below their volts; curve c2 of the shock zones is unconfirmed from 2 s on.
+
+### v0.41.0: ears
+
+The first track of the Living World epic.
+
+- **Binaural sound** (`src/audio/lrg-binaural.*`, `lrg-hrtf.*`): measured heads for headphones, in levels (`ears: binaural`), mixer voices and alone; six heads, SOFA files, `lrghrtf`, a listening test.
+- **The player's say**: headphones or speakers, whose ears, mono, the output device.
+- **VR**: `vr-head`, and a mixer thread that keeps a turn of the head from being heard late.
+- **Remaining**: no correction for the headphones themselves, no near field, no person has tested the listening test yet, and the template's settings menu does not offer headphones.
 
 ### v0.40.0: netcode that ships
 
 - **Rollback sessions** (`src/replay/lrg-rollback-session.*`, protocol 2): disconnect detection with an agreed last frame, leaving and kicking, late join and reconnecting by state transfer, spectators, time synchronisation.
 - **Secure UDP** (`LrgUdpTransport`): match keys, a salted handshake, ChaCha20-Poly1305, a replay window.
 - **Lag compensation** (`src/net/lrg-lag-compensator.*`): a server judges shots by what the shooter saw.
-- **Remaining**: no NAT traversal or relay (the lobby supplies addresses), no forward secrecy, players of a rollback match trust each other, spectators are served one stream each.
+- **Remaining**: players of a rollback match trust each other unless they have keys by pair. (Relay, forward secrecy and viewers in numbers came with 0.44.)
 
 ### v0.38.0: the Materials epic
 
@@ -108,6 +157,12 @@ Everything here is opt-in: with default properties a 0.25.1 server writes, byte 
 - Models from `.vox`, `.qb`, `.rvoxel` and voxelized meshes; rigs onto `LrgSkinnedMesh` so clips, IK, retargeting and ragdolls drive voxel characters; flipbooks.
 - Collision, block-game movement, voxel A* and nav-mesh input, destruction with falling debris, save/rollback/network edits, world3d components, level kinds, a mod block provider.
 - Editor: Voxels panel and viewport brush, `voxel.*` IPC, `lrgeditorctl voxel`, MCP tools and Emacs commands; examples `game-voxel-world` (playable knight, `--tour`) and `voxel-model-viewer`; the "Making a voxel game" guide.
+
+### v0.10.1: sidecars and more songs
+
+- **Asset sidecars**: a folder opened without `project.ryaml` gets nothing written; nested repositories (submodules) are not scanned; documents and build files get no `.meta`.
+- **Music examples**: eight more songs in `examples/data/music/` (synthwave, chillwave, ambient, outrun, heavy metal, hard rock, doom; 2:30 to 6:00) with `00_index.org`, rendered by the new `examples/song-render`.
+- **Skill**: the libregnum agent skill brought up to date with 0.9.x and 0.10.0.
 
 ### v0.10.0: music and sound creation
 
@@ -490,7 +545,6 @@ The 0.8.1 gap analysis ([`docs/editor/gap-analysis.org`](docs/editor/gap-analysi
   `calculate_shadows`.
 - `LrgParticleEmitter` uses the global `g_random`, so rain splash counts are
   seedable but droplet velocities are not deterministic.
-- `LrgStateBuffer` overlaps the io module's byte reader/writer.
 - Procgen WFC is the simple tiled model only (no NxN overlapping patterns,
   at most 64 tiles).
 - Editor: no thumbnails for tilesets or CAD (audio, fonts and scripts landed

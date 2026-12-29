@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Inspect the actual test selection without compiling optional backends.
+# TEST_BUILDDIR=none: this runs beside the compilers, and the dependency files
+# (*.d) they are writing must not be read half finished.
 set -eu
 test_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
@@ -11,7 +13,7 @@ check_config()
     sources=$(MAKEFLAGS= MFLAGS= make --no-print-directory -s -C "$test_dir" \
         -f Makefile -f - audit-test-sources \
         HAS_LUAJIT="$1" HAS_PYTHON="$2" HAS_GI="$3" HAS_GJS="$4" \
-        MCP=0 CAD=0 FFMPEG=0 <<'EOF'
+        MCP=0 CAD=0 FFMPEG=0 TEST_BUILDDIR=none <<'EOF'
 .PHONY: audit-test-sources
 audit-test-sources:
 	@printf '%s\n' $(TEST_SOURCES)

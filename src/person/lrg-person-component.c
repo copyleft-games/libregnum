@@ -19,6 +19,7 @@
 #include "lrg-person-component.h"
 #include "lrg-person-component-private.h"
 #include "lrg-person-limp-private.h"
+#include "../core/lrg-data-folders-private.h"
 #include "lrg-person-private.h"
 #include "../animation/lrg-animation-layer.h"
 #include "../animation/lrg-animation-state-machine.h"
@@ -190,6 +191,9 @@ struct _LrgPersonComponent
 	/* wounds */
 	GPtrArray                *own_materials; /* by part, nullable: instead of the shared ones */
 	GArray                   *pushes;        /* Push, nullable */
+
+	LrgPersonPoser            poser;         /* nullable */
+	gpointer                  poser_data;
 
 	/* strength that goes */
 	gfloat                    strength;
@@ -493,9 +497,10 @@ get_shared (const gchar  *file,
 /* One of their own, for nobody else wears that. */
 static LrgPerson *
 get_dressed (LrgPersonComponent  *self,
+             const gchar         *file,
              GError             **error)
 {
-	g_autoptr(LrgPerson)   person = lrg_person_new_from_file (self->file, error);
+	g_autoptr(LrgPerson)   person = lrg_person_new_from_file (file, error);
 	g_autoptr(LrgHeadwear) headwear = NULL;
 
 	if (person == NULL)
@@ -515,10 +520,28 @@ static void
 begin_body (LrgPersonComponent *self)
 {
 	g_autoptr(GError) error = NULL;
+	g_autofree gchar *file = NULL;
 
 	if (self->tried || self->person != NULL || self->coming != NULL || self->file == NULL)
 		return;
-	self->coming = self->wears != NULL ? get_dressed (self, &error) : get_shared (self->file, &error);
+	/* "deer" is one of the bodies that come with the engine */
+	if (strpbrk (self->file, "./\\") == NULL)
+	{
+		g_autoptr(GPtrArray) folders = _lrg_data_folders ("LRG_CREATURE_PATH", "creatures");
+		g_autofree gchar    *name = g_strconcat (self->file, ".person.yaml", NULL);
+		guint                i;
+
+		for (i = 0; i < folders->len && file == NULL; i++)
+		{
+			file = g_build_filename (g_ptr_array_index (folders, i), "bodies", name, NULL);
+			if (!g_file_test (file, G_FILE_TEST_IS_REGULAR))
+				g_clear_pointer (&file, g_free);
+		}
+	}
+	if (self->wears != NULL)
+		self->coming = get_dressed (self, file != NULL ? file : self->file, &error);
+	else
+		self->coming = get_shared (file != NULL ? file : self->file, &error);
 	if (self->coming != NULL)
 		_lrg_person_begin_build (self->coming);
 	else
@@ -1793,7 +1816,12 @@ lrg_person_component_update (LrgComponent *component,
 	self->time = fmodf (self->time + delta, 3600.0f);
 	first = !self->has_last;
 	update_root (self, entity, delta);
-	if (self->graph != NULL)
+	if (self->poser != NULL)
+	{
+		_lrg_rig_rest (self->rig, self->local);
+		self->poser (self, self->rig, &self->root, scale_of (entity), delta, self->local, self->poser_data);
+	}
+	else if (self->graph != NULL)
 	{
 		if (first && self->sits && self->has_seated)
 		{
@@ -1871,6 +1899,17 @@ show_cards (LrgPersonComponent *self)
 		else if (is == nothing)
 			lrg_skinned_model_component_set_submesh_material (self->model, i, part_material (self, part));
 	}
+}
+
+void
+_lrg_person_component_set_poser (LrgPersonComponent *self,
+                                 LrgPersonPoser      poser,
+                                 gpointer            user_data)
+{
+	g_return_if_fail (LRG_IS_PERSON_COMPONENT (self));
+
+	self->poser = poser;
+	self->poser_data = poser != NULL ? user_data : NULL;
 }
 
 /* Comes before the model component beside it, which draws. */
@@ -2320,7 +2359,7 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 * sits in the trunk, times what it is in people.  #LrgLivingComponent goes by this and the
 	 * next three (#LrgBodyBuild); how they are drawn does not change.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_BELLY] = g_param_spec_float ("belly", NULL, "Times what sits in the trunk of who is heavy or thin", 0.0f, 100.0f, 1.0f, rw);
 
@@ -2329,7 +2368,7 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 *
 	 * The same for thighs and shanks.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_HIPS] = g_param_spec_float ("hips", NULL, "Times what sits at the legs of who is heavy or thin", 0.0f, 100.0f, 1.0f, rw);
 
@@ -2338,7 +2377,7 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 *
 	 * The same for arms, head and the chest.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_SHOULDERS] = g_param_spec_float ("shoulders", NULL, "Times what sits at arms and chest of who is heavy or thin", 0.0f, 100.0f, 1.0f, rw);
 
@@ -2348,7 +2387,7 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 * How much of what they weigh more is muscle: 0 as much as in people of that weight, 1
 	 * all of it.  They are stronger by it.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_MUSCLE] = g_param_spec_float ("muscle", NULL, "How much of what they weigh more is muscle", 0.0f, 1.0f, 0.0f, rw);
 

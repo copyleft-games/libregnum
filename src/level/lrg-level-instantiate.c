@@ -49,6 +49,9 @@
 #include "../postprocess/lrg-post-stack.h"
 #include "../air/lrg-air-sound-component.h"
 #include "../air/lrg-air-component.h"
+#include "../electric/lrg-electric-part.h"
+#include "../life/lrg-creature-component.h"
+#include "../life/lrg-life-component.h"
 #include "../pathfinding/lrg-nav-bake.h"
 #include "../pathfinding/lrg-nav-poly-mesh.h"
 #include "../audio/lrg-audio-manager.h"
@@ -437,6 +440,45 @@ resolve_asset_ref (LrgAssetManager *manager,
                    const gchar     *base_dir,
                    const gchar     *ref);
 
+/* One property with a file; those of a life have several, a semicolon between two, and may
+ * say what each is for: "deer=deer.rprefab; wolf=wolf.rprefab". */
+static void
+resolve_component_file (Instantiate3D *ctx,
+                        GObject       *comp,
+                        const gchar   *property)
+{
+	const gboolean    several = LRG_IS_LIFE_COMPONENT (comp);
+	g_autofree gchar *refs = NULL;
+	g_autofree gchar *found = NULL;
+	g_auto(GStrv)     all = NULL;
+	gboolean          changed = FALSE;
+	guint             i;
+
+	g_object_get (comp, property, &refs, NULL);
+	if (refs == NULL)
+		return;
+	all = g_strsplit (refs, ";", several ? -1 : 1);
+	for (i = 0; all[i] != NULL; i++)
+	{
+		gchar            *equals = several ? strchr (all[i], '=') : NULL;
+		g_autofree gchar *file = g_strdup (equals != NULL ? equals + 1 : all[i]);
+		g_autofree gchar *path = several && *g_strstrip (file) == '\0' ? NULL : resolve_asset_ref (ctx->assets, ctx->base_dir, file);
+
+		if (path == NULL)
+			continue;
+		if (equals != NULL)
+			*equals = '\0';
+		found = g_strconcat (equals != NULL ? all[i] : "", equals != NULL ? "=" : "", path, NULL);
+		g_free (all[i]);
+		all[i] = g_steal_pointer (&found);
+		changed = TRUE;
+	}
+	if (!changed)
+		return;
+	found = g_strjoinv (";", all);
+	g_object_set (comp, property, found, NULL);
+}
+
 /* Makes the files a component names absolute, so that it can load them
  * wherever the game runs.  A name that is no file stays as it is: a
  * cutscene may be a registered one. */
@@ -452,26 +494,20 @@ resolve_component_files (Instantiate3D *ctx,
 	                              LRG_IS_RAGDOLL_COMPONENT (comp) ? "asset-path" :
 	                              LRG_IS_CHANGE_COMPONENT (comp) ? "rule-path" :
 	                              LRG_IS_FASTENING_COMPONENT (comp) ? "file-path" :
+	                              LRG_IS_CIRCUIT_COMPONENT (comp) ? "circuit-path" :
+	                              LRG_IS_CREATURE_COMPONENT (comp) ? "species-path" :
+	                              LRG_IS_LIFE_COMPONENT (comp) ? "species" :
 	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "profile-path" : NULL;
-	g_autofree gchar *ref = NULL;
-	g_autofree gchar *path = NULL;
 
 	if (property == NULL)
 		return;
 	if (LRG_IS_RAGDOLL_COMPONENT (comp))
-	{
-		g_autofree gchar *file = NULL;
-		g_autofree gchar *found = NULL;
-
-		g_object_get (comp, "skeleton-path", &file, NULL);
-		found = file != NULL ? resolve_asset_ref (ctx->assets, ctx->base_dir, file) : NULL;
-		if (found != NULL)
-			g_object_set (comp, "skeleton-path", found, NULL);
-	}
-	g_object_get (comp, property, &ref, NULL);
-	path = ref != NULL ? resolve_asset_ref (ctx->assets, ctx->base_dir, ref) : NULL;
-	if (path != NULL)
-		g_object_set (comp, property, path, NULL);
+		resolve_component_file (ctx, comp, "skeleton-path");
+	if (LRG_IS_CREATURE_COMPONENT (comp))
+		resolve_component_file (ctx, comp, "routine-path");
+	if (LRG_IS_LIFE_COMPONENT (comp))
+		resolve_component_file (ctx, comp, "bodies");
+	resolve_component_file (ctx, comp, property);
 }
 
 /*

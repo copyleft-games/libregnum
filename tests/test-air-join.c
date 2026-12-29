@@ -945,6 +945,29 @@ test_wind_noise (void)
 	}
 }
 
+/* The ears of a level reach its sound, also when they are changed while it runs. */
+static void
+test_ears (void)
+{
+	g_autoptr(LrgWorld3D)  world = make_level ("quality: medium, ears: binaural, head: ku100", NULL);
+	LrgAirComponent       *air = air_of (world);
+	LrgAirSoundComponent  *sound = lrg_air_component_get_sound_component (air);
+	g_autofree gchar      *head = NULL;
+	LrgAirEars             ears;
+
+	g_object_get (sound, "ears", &ears, "head", &head, NULL);
+	g_assert_cmpint (ears, ==, LRG_AIR_EARS_BINAURAL);
+	g_assert_cmpstr (head, ==, "ku100");
+	g_clear_pointer (&head, g_free);
+	g_object_set (air, "ears", LRG_AIR_EARS_SPEAKERS, "head", NULL, NULL);
+	g_object_get (sound, "ears", &ears, "head", &head, NULL);
+	g_assert_cmpint (ears, ==, LRG_AIR_EARS_SPEAKERS);
+	g_assert_null (head);
+	g_object_get (air, "ears", &ears, "head", &head, NULL);
+	g_assert_cmpint (ears, ==, LRG_AIR_EARS_SPEAKERS);
+	g_assert_null (head);
+}
+
 /* The box of smoke, the waves and the wind follow the budget, never the exact
  * mode. */
 static void
@@ -1206,5 +1229,6 @@ main (int   argc,
 	g_test_add_func ("/air/join/save", test_save);
 	g_test_add_func ("/air/join/followers", test_followers);
 	g_test_add_func ("/air/join/background", test_background);
+	g_test_add_func ("/air/join/ears", test_ears);
 	return g_test_run ();
 }

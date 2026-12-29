@@ -47,6 +47,7 @@ struct _LrgRope
     guint     iterations;
     gboolean  floor_on;
     gfloat    floor_y;
+    gboolean  loose;        /* the last point is not held */
     gboolean  keeps_speed;
     gboolean  rests;
 };
@@ -166,6 +167,14 @@ lrg_rope_set_anchors (LrgRope      *self,
 }
 
 void
+lrg_rope_set_loose (LrgRope  *self,
+                    gboolean  loose)
+{
+    g_return_if_fail (LRG_IS_ROPE (self));
+    self->loose = loose;
+}
+
+void
 lrg_rope_set_gravity (LrgRope *self,
                       gfloat   gravity)
 {
@@ -280,6 +289,13 @@ hold_off (LrgRope *self)
     }
 }
 
+/* One past the last point that is not held: an end that was let go of lies on things like the rest. */
+static guint
+get_free_end (LrgRope *self)
+{
+    return self->segments + (self->loose ? 1u : 0u);
+}
+
 static gboolean
 is_plane (const gfloat *plane)
 {
@@ -330,9 +346,9 @@ rest_on_all (LrgRope *self)
 {
     guint i;
     guint k;
+    const guint end = get_free_end (self);
 
-    /* its ends are held */
-    for (i = 1; i < self->segments; i++)
+    for (i = 1; i < end; i++)
     {
         if (self->floor_on)
         {
@@ -362,8 +378,9 @@ take_lift (LrgRope *self)
     guint i;
     guint k;
     guint one;
+    const guint end = get_free_end (self);
 
-    for (i = 1; i < self->segments; i++)
+    for (i = 1; i < end; i++)
         for (one = 0; one < 2u + GROUNDS && self->pushed[i] > 0.0f; one++)
         {
             const gfloat  floor[3] = { 0.0f, 1.0f, 0.0f };
@@ -427,7 +444,8 @@ substep (LrgRope *self,
     {
         /* the ends first, so the chain pulls toward them */
         memcpy (self->points, self->anchor_a, 3 * sizeof (gfloat));
-        memcpy (self->points + self->segments * 3, self->anchor_b, 3 * sizeof (gfloat));
+        if (!self->loose)
+            memcpy (self->points + self->segments * 3, self->anchor_b, 3 * sizeof (gfloat));
 
         for (i = 0; i < self->segments; i++)
         {
@@ -439,7 +457,7 @@ substep (LrgRope *self,
             gfloat d = sqrtf (dx * dx + dy * dy + dz * dz);
             gfloat diff;
             gfloat wa = i == 0 ? 0.0f : 0.5f;
-            gfloat wb = i + 1 == self->segments ? 0.0f : 0.5f;
+            gfloat wb = i + 1 == self->segments && !self->loose ? 0.0f : 0.5f;
             gfloat total;
 
             if (d < 1e-7f)
@@ -470,13 +488,14 @@ substep (LrgRope *self,
             hold_off (self);
     }
     memcpy (self->points, self->anchor_a, 3 * sizeof (gfloat));
-    memcpy (self->points + self->segments * 3, self->anchor_b, 3 * sizeof (gfloat));
+    if (!self->loose)
+        memcpy (self->points + self->segments * 3, self->anchor_b, 3 * sizeof (gfloat));
     if (self->rests)
     {
         take_lift (self);
         /* friction by how fast it still slides: what lies still loses nothing.  What it had when it is
          * stopped is left out, so this is never too much */
-        for (i = 1; i < self->segments; i++)
+        for (i = 1; i < get_free_end (self); i++)
             self->rubbed += (gdouble) self->braked[i] * self->braked[n + i] / ((gdouble) dt * dt) / n;
     }
     if (self->keeps_speed)

@@ -111,6 +111,35 @@ LRG_AVAILABLE_IN_ALL
 guint lrg_loopback_network_get_n_dropped (LrgLoopbackNetwork *self);
 
 /**
+ * lrg_loopback_network_set_endpoint_up:
+ * @self: an #LrgLoopbackNetwork
+ * @address: an endpoint's player index
+ * @up: %FALSE to cut the endpoint off the network
+ *
+ * Simulates an endpoint losing or regaining its connection. While it is
+ * down every datagram to or from it is dropped, those in flight included.
+ *
+ * Since: 0.44
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_loopback_network_set_endpoint_up (LrgLoopbackNetwork *self,
+                                           guint               address,
+                                           gboolean            up);
+
+/**
+ * lrg_loopback_network_get_endpoint_up:
+ * @self: an #LrgLoopbackNetwork
+ * @address: an endpoint's player index
+ *
+ * Returns: %FALSE while @address is cut off the network
+ *
+ * Since: 0.44
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_loopback_network_get_endpoint_up (LrgLoopbackNetwork *self,
+                                               guint               address);
+
+/**
  * lrg_loopback_network_create_endpoint:
  * @self: an #LrgLoopbackNetwork
  * @address: the endpoint's player index

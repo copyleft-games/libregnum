@@ -2588,7 +2588,7 @@ static gboolean
 is_springing (LrgSoftBody *body)
 {
 	const SoftKind *kind = _lrg_soft_thing_look (LRG_SOFT_THING (body))->kind;
-	gdouble         mean[3] = { 0.0, 0.0, 0.0 }, mass = 0.0, own = 0.0, moving, strained;
+	gdouble         mean[3] = { 0.0, 0.0, 0.0 }, mass = 0.0, own = 0.0, moving = 0.0, strained = 0.0;
 	guint           i, k;
 
 	kind->get_energy (LRG_SOFT_THING (body), &moving, &strained);
@@ -2790,8 +2790,10 @@ run_island (gpointer data,
 
 		if (body != NULL && body->stuffed != NULL && body->stuffed->n_links > 0)
 			sys.enough = MIN (sys.enough, ENOUGH_CALM);
-		/* and what something stuck in, just before it lies still: its cut cubes trembled the same way */
-		else if (body != NULL && body->ways != NULL && find_speed (body->v, body->n) < NEARLY_STILL)
+		/* And any other, just before it lies still.  What is long and thin bends far by a push that is next
+		 * to nothing: the end of a bar of 5 x 5 x 50 cm went to and fro by 1.2 mm for ever, as did cubes
+		 * that were cut. */
+		else if (body != NULL && find_speed (body->v, body->n) < NEARLY_STILL)
 			sys.enough = MIN (sys.enough, ENOUGH_STILL);
 	}
 	for (i = 0; i < island->units->len; i++)

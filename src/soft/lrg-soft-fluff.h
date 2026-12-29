@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  * blown up again.  Each stands for so many grams, and their sum is what was put in: gather it
  * up, and it can go back.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgSoftFluff, lrg_soft_fluff, LRG, SOFT_FLUFF, GObject)
@@ -45,7 +45,7 @@ G_DECLARE_FINAL_TYPE (LrgSoftFluff, lrg_soft_fluff, LRG, SOFT_FLUFF, GObject)
  *
  * Returns: (transfer full): none yet
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftFluff * lrg_soft_fluff_new (gdouble piece,
@@ -61,7 +61,7 @@ LrgSoftFluff * lrg_soft_fluff_new (gdouble piece,
  *
  * What is less than a piece waits for more.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_fluff_add (LrgSoftFluff *self,
@@ -78,7 +78,7 @@ void lrg_soft_fluff_add (LrgSoftFluff *self,
  * @user_data: for @air
  * @physics: (nullable): what it lies down on
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_fluff_step (LrgSoftFluff     *self,
@@ -94,7 +94,7 @@ void lrg_soft_fluff_step (LrgSoftFluff     *self,
  *
  * Returns: kg in all
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_fluff_get_mass (LrgSoftFluff *self,
@@ -108,7 +108,7 @@ gdouble lrg_soft_fluff_get_mass (LrgSoftFluff *self,
  *
  * Returns: kg that were there and are taken away
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_fluff_gather (LrgSoftFluff *self,
@@ -122,7 +122,7 @@ gdouble lrg_soft_fluff_gather (LrgSoftFluff *self,
  *
  * Returns: (transfer none) (array length=out_n_floats) (nullable): where they are, m
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_soft_fluff_get_points (LrgSoftFluff *self,
@@ -136,7 +136,7 @@ const gfloat * lrg_soft_fluff_get_points (LrgSoftFluff *self,
  *
  * Returns: %FALSE when there is no such piece
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_fluff_get_turn (LrgSoftFluff *self,
@@ -148,7 +148,7 @@ gboolean lrg_soft_fluff_get_turn (LrgSoftFluff *self,
  * @self: an #LrgSoftFluff
  * @buffer: where to
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_fluff_save_state (LrgSoftFluff   *self,
@@ -162,7 +162,7 @@ void lrg_soft_fluff_save_state (LrgSoftFluff   *self,
  *
  * Returns: %FALSE when that is none; nothing is changed then
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_fluff_load_state (LrgSoftFluff    *self,

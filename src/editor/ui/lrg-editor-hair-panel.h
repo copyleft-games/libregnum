@@ -38,7 +38,7 @@ G_DECLARE_FINAL_TYPE (LrgEditorHairPanel, lrg_editor_hair_panel, LRG, EDITOR_HAI
  *
  * Returns: (transfer full): the panel
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgEditorHairPanel * lrg_editor_hair_panel_new (LrgEditorApp *app);
@@ -54,7 +54,7 @@ LrgEditorHairPanel * lrg_editor_hair_panel_new (LrgEditorApp *app);
  *
  * Returns: %FALSE when there is none of that name
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_hair_panel_open_style (LrgEditorHairPanel  *self,
@@ -67,7 +67,7 @@ gboolean lrg_editor_hair_panel_open_style (LrgEditorHairPanel  *self,
  *
  * Returns: (transfer none) (nullable): the style as it is shown
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgHairStyle * lrg_editor_hair_panel_get_style (LrgEditorHairPanel *self);
@@ -84,7 +84,7 @@ LrgHairStyle * lrg_editor_hair_panel_get_style (LrgEditorHairPanel *self);
  *
  * Returns: whether it is so now
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_hair_panel_set_value (LrgEditorHairPanel  *self,
@@ -103,7 +103,7 @@ gboolean lrg_editor_hair_panel_set_value (LrgEditorHairPanel  *self,
  *
  * Returns: whether it was written
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_hair_panel_make (LrgEditorHairPanel  *self,
@@ -119,7 +119,7 @@ gboolean lrg_editor_hair_panel_make (LrgEditorHairPanel  *self,
  *
  * Returns: whether their file says so now
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_hair_panel_use (LrgEditorHairPanel  *self,

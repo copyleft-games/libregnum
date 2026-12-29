@@ -592,6 +592,12 @@ count_things (guint   *out_threads,
 	guint                     n[2] = { 0, 0 };
 	guint                     i;
 
+	*out_threads = *out_files = 0;
+	*out_megabytes = 0.0;
+#ifdef G_OS_WIN32
+	/* Wine shows the host's, where "self" is the server that all programs share */
+	return;
+#endif
 	for (i = 0; i < 2; i++)
 	{
 		g_autoptr(GDir) dir = g_dir_open (where[i], 0, NULL);
@@ -601,7 +607,6 @@ count_things (guint   *out_threads,
 	}
 	*out_threads = n[0];
 	*out_files = n[1];
-	*out_megabytes = 0.0;
 	if (g_file_get_contents ("/proc/self/statm", &text, NULL, NULL))
 	{
 		g_auto(GStrv) parts = g_strsplit (text, " ", 3);

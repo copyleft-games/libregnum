@@ -1734,7 +1734,7 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 * How many strands of its hair are worked out where the part `strands` is on
 	 * (#LrgGroomMotion); 0 leaves it to the sway.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_GUIDES] = g_param_spec_uint ("guides", NULL, "Strands worked out", 0, LRG_GROOM_MOTION_MAX_GUIDES, 120, rw);
 
@@ -1743,7 +1743,7 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 *
 	 * What those strands are made of.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_MOTION_MATERIAL] = g_param_spec_string ("motion-material", NULL, "What hair is made of", "human-hair", rw);
 
@@ -1752,7 +1752,7 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 *
 	 * The layer of the coat that swings, such as a mane; %NULL for the first of hair.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_MOTION_LAYER] = g_param_spec_string ("motion-layer", NULL, "The layer that swings", NULL, rw);
 
@@ -1761,7 +1761,7 @@ lrg_groom_component_class_init (LrgGroomComponentClass *klass)
 	 *
 	 * From here on it only sways; in the last quarter of the way the one becomes the other.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_MOTION_DISTANCE] = g_param_spec_float ("motion-distance", NULL, "Where it stops to swing", 0.0f, G_MAXFLOAT, 8.0f, rw);
 

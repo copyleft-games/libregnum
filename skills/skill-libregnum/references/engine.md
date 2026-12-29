@@ -253,6 +253,27 @@ Options: `DEBUG=1`, `BUILD_GIR=0` (faster), `BUILD_EDITOR=0`, `BUILD_EDITOR_UI=0
 - Debug: `lrg_world3d_debug_draw_navigation (world, dd, LRG_NAV_DEBUG_DEFAULT | LRG_NAV_DEBUG_ORCA)`; `lrg_nav_crowd_set_debug_agent` limits ORCA detail to one agent.
 
 
+### Ears: binaural sound, headphones, headset (0.41.0)
+Docs: `docs/guides/headphones-and-vr.org` (step by step), `docs/modules/audio/{binaural,hrtf-profiles}.org`, `docs/modules/vr/index.org#vr-head`; demos `examples/binaural-demo.c`, `examples/hrtf-fitting.c`.
+- **Level.** `ears: binaural` (and `head: ku100`) on `air3d`, or on `air-sound3d` without one. Sources need `air-level` (dB at 1 m), one channel, and notes over 4 kHz: a hum cannot be placed above or behind.
+- **The player outranks the level.** `lrg_audio_settings_set_listening (audio, LRG_AUDIO_LISTENING_{GAME,SPEAKERS,HEADPHONES})`, `_set_head`, `_set_mono_audio`, then `lrg_settings_group_apply()`; without settings `lrg_audio_manager_set_listening()` / `_set_mono()`. Ask whether there are headphones: binaural over speakers is thin.
+- **Headset.** `vr-head` + `audio-listener` on one entity, its parent the floor of the room; `lrg_vr_service_set_default (service)`; `lrg_audio_manager_set_mixer_thread (manager, TRUE)` (else a turn is heard 85 ms late).
+- **Heads.** `LrgHrtf` (`.rhrtf`, or SOFA read slowly): `lrg_hrtf_list_names()`, `lrg_hrtf_new_named()`; `LRG_HRTF_PATH` adds folders (the source tree needs `LRG_HRTF_PATH=$PWD/data/hrtf`). Tool: `lrghrtf list|info|check|convert|picture`. `LrgHrtfFitting` is the listening test that finds the best head for a player.
+- **Without a level.** `LrgBinaural` takes blocks of 256 samples and directions (world frame: x right, y up, -z ahead). One thread adds and renders; `lrg_binaural_turn()` may come from any.
+- **Traps.** Default `full-scale` is 120 dB: a quiet level sounds like silence until it is lowered. While the mixer's thread runs nobody else renders the mixer, and effects are edited between `lrg_audio_mixer_lock()` and `_unlock()`.
+
+### Electricity and machines (0.42.0)
+Docs: `docs/guides/wiring-a-building.org` (step by step), `docs/guides/power-recipes.org` (13 pieces to paste), `docs/modules/electric/`, `docs/modules/machine/`; demos `examples/power-house.c`, `examples/workshop-machines.c`. Rules and traps: `electric.md`.
+
+### Life (0.43, `src/life/`)
+
+`life3d` (one a level) + `creature3d` (species), `place3d`, `region3d`, `door3d`, `gait3d`. Core: `LrgLife` on `LrgOutdoors` and `LrgWorldClock`, `LrgEcology` for counted animals, `LrgRoutine` for days, `LrgScentField`. Docs: `docs/modules/life/index.org`; from code: `docs/modules/life/scripting.org`. Rules and traps: `life.md`.
+- **Read and switch.** `lrg_electric_part_component_read (part, &reading)`, `_set_closed()`, `_renew()`; the whole installation is `lrg_electric_component_get_wiring (lrg_electric_component_find (world))`, where parts of a box are `lrg_wiring_find (wiring, "Box/light")`. Signals: `opened` (part or box, with the name), `spark`, `harmed`.
+- **Your own thing needs current.** Implement `LrgPowered` on the component; `appliance3d` on the same entity tells it in each fixed step.
+- **Cut.** `lrg_wire_component_cut (wire, point)`; axes, bullets, blasts and beams do it without code while `breaks` is TRUE.
+- **Turning things.** `lrg_shaft_component_read()`; a player's hand on a wheel is `load` of the `shaft3d`.
+- **Without a level.** `LrgCircuit` (nodes and resistors), `LrgWiring` (parts by name, `.rcircuit`), `LrgControlNet` (logic), `LrgDriveTrain`, `LrgShock`: plain, savable, `LrgSimStateful`.
+
 ### Music, Foley patches and audio export (0.10.0)
 Docs: `docs/modules/music/` (song, instruments, player), `docs/modules/audio/{foley,encoder,analysis,effects}.org`, `docs/editor/music.org`; demo `examples/synthwave-song.c` ("Neon Drive", every format).
 - **Mixer.** `LrgAudioSource` is the pull interface (`lrg_audio_source_render (src, out, frames, channels, sample_rate)`, `_reset`); `lrg_audio_mixer_play_source (mixer, source, bus, gain)` plays one as a voice (returns a nonzero voice id; pitch and voice low-pass do not apply) beside WAV voices; `lrg_audio_mixer_set_clip()`. New effects (GObject properties and `.rmixer` types): `LrgCompressor`, `LrgLimiter` (lookahead brickwall), `LrgDistortion`, `LrgEqualizer`, `LrgStereoWidener`, `LrgFilter`, `LrgGate`.

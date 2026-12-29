@@ -77,6 +77,8 @@ struct _LrgAirComponent
 	gfloat                humidity;
 	guint                 seed;            /* of the gusts */
 	gchar                *microphone;
+	LrgAirEars            ears;
+	gchar                *head;            /* whose ears, or NULL */
 	gchar                *responses;
 	gchar                *save_id;
 	guint                 loading;         /* begin_load() calls */
@@ -126,6 +128,8 @@ enum
 	PROP_HUMIDITY,
 	PROP_SEED,
 	PROP_MICROPHONE,
+	PROP_EARS,
+	PROP_HEAD,
 	PROP_RESPONSES,
 	PROP_BACKGROUND,
 	N_PROPS
@@ -168,7 +172,8 @@ apply (LrgAirComponent *self)
 		g_object_set (self->flow, "wind-speed", self->wind_speed, "wind-heading", self->wind_heading, "temperature", self->temperature,
 		              "humidity", self->humidity, "seed", self->seed, "follow-all", self->follow_all, NULL);
 	if (self->own_sound)
-		g_object_set (self->sound, "microphone", self->microphone, "max-sources", s->sources, NULL);
+		g_object_set (self->sound, "microphone", self->microphone, "max-sources", s->sources, "ears", self->ears,
+		              "head", self->head, NULL);
 }
 
 static void
@@ -1211,6 +1216,7 @@ lrg_air_component_finalize (GObject *object)
 	g_clear_pointer (&self->kept, g_array_unref);
 	g_clear_pointer (&self->kept_walls, g_free);
 	g_free (self->microphone);
+	g_free (self->head);
 	g_free (self->responses);
 	g_free (self->save_id);
 	G_OBJECT_CLASS (lrg_air_component_parent_class)->finalize (object);
@@ -1242,6 +1248,8 @@ lrg_air_component_get_property (GObject    *object,
 	case PROP_HUMIDITY:     g_value_set_float (value, self->humidity); break;
 	case PROP_SEED:         g_value_set_uint (value, self->seed); break;
 	case PROP_MICROPHONE:   g_value_set_string (value, self->microphone); break;
+	case PROP_EARS:         g_value_set_enum (value, (gint) self->ears); break;
+	case PROP_HEAD:         g_value_set_string (value, self->head); break;
 	case PROP_RESPONSES:    g_value_set_string (value, self->responses); break;
 	case PROP_BACKGROUND:   g_value_set_boolean (value, self->background); break;
 	default:
@@ -1341,6 +1349,12 @@ lrg_air_component_set_property (GObject      *object,
 	case PROP_MICROPHONE:
 		g_free (self->microphone);
 		self->microphone = g_value_dup_string (value);
+		apply (self);
+		break;
+	case PROP_EARS:         self->ears = (LrgAirEars) g_value_get_enum (value); apply (self); break;
+	case PROP_HEAD:
+		g_free (self->head);
+		self->head = g_value_dup_string (value);
 		apply (self);
 		break;
 	default:
@@ -1515,6 +1529,26 @@ lrg_air_component_class_init (LrgAirComponentClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_MICROPHONE] = g_param_spec_string ("microphone", NULL, "What records", NULL, rw);
+
+	/**
+	 * LrgAirComponent:ears:
+	 *
+	 * #LrgAirSoundComponent:ears: "binaural" for a level that is meant for
+	 * headphones.  What the player chose (lrg_audio_manager_set_listening()) counts
+	 * more.
+	 *
+	 * Since: 0.41
+	 */
+	properties[PROP_EARS] = g_param_spec_enum ("ears", NULL, "What hears", LRG_TYPE_AIR_EARS, LRG_AIR_EARS_HEADPHONES, rw);
+
+	/**
+	 * LrgAirComponent:head:
+	 *
+	 * #LrgAirSoundComponent:head.
+	 *
+	 * Since: 0.41
+	 */
+	properties[PROP_HEAD] = g_param_spec_string ("head", NULL, "Whose ears", NULL, rw);
 
 	/**
 	 * LrgAirComponent:responses-path:

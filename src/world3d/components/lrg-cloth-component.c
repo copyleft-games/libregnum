@@ -1066,7 +1066,7 @@ lrg_cloth_component_class_init (LrgClothComponentClass *klass)
 	 * How rough it looks: 0 a mirror, 1 as matt as can be; -1: as everything without a
 	 * material does, and like matt yarn (0.9) where the part "soft" is on.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_ROUGHNESS] = float_spec ("roughness", "How rough it looks; -1: by itself", -1.0f, 1.0f, -1.0f);
 
@@ -1076,7 +1076,7 @@ lrg_cloth_component_class_init (LrgClothComponentClass *klass)
 	 * How much its nap shines when one looks along it; -1: none, and a little (0.12) where
 	 * the part "soft" is on.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_SHEEN] = float_spec ("sheen", "Shine of its nap; -1: by itself", -1.0f, 1.0f, -1.0f);
 
@@ -1085,7 +1085,7 @@ lrg_cloth_component_class_init (LrgClothComponentClass *klass)
 	 *
 	 * What it is drawn with in place of its colour, roughness and sheen, or %NULL.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_MATERIAL] =
 		g_param_spec_object ("material", NULL, "What it is drawn with", LRG_TYPE_MATERIAL, rw);
@@ -1148,7 +1148,7 @@ lrg_cloth_component_class_init (LrgClothComponentClass *klass)
 	 * K, warmer than the air by what it rubbed off, where the setting `from-losses` of the
 	 * part "heat" has it so.  All through it alike.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "K", 0.0f, G_MAXFLOAT, 293.15f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

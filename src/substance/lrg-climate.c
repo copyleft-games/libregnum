@@ -13,6 +13,7 @@
 
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-ageing-private.h"
 #include "lrg-climate.h"
 
@@ -311,6 +312,27 @@ lrg_climate_sample (LrgClimate      *self,
 	}
 	if (self->func != NULL)
 		self->func (time, out, self->user_data);
+	clean (out);
+}
+
+/* The hour of a day (@clock, 0 to 1) of a year that is over by @share, below @clouds: the
+ * same to the last bit on every machine, without a game's own function and the thaws. */
+void
+_lrg_climate_sample_exactly (LrgClimate      *self,
+                             gdouble          share,
+                             gdouble          clock,
+                             gdouble          clouds,
+                             LrgSurroundings *out)
+{
+	const gdouble turn = 2.0 * LRG_DET_PI;
+	/* a covered sky halves the swing between day and night (a guess) */
+	const gdouble swing = (1.0 - 0.5 * clouds) * lrg_det_cos (turn * (clock - 0.625));
+	const gdouble noon = 1.0 - ageing_within (self->season / 15.0, -0.8, 0.8) * lrg_det_cos (turn * (share + 10.0 / 365.0));
+
+	*out = self->mean;
+	out->temperature = self->mean.temperature - self->season * lrg_det_cos (turn * (share - 0.5 / 12.0)) + self->day * swing;
+	out->humidity = self->mean.humidity - self->humid_night * swing;
+	out->sun = self->mean.sun * noon * LRG_DET_PI * MAX (lrg_det_sin (turn * (clock - 0.25)), 0.0);
 	clean (out);
 }
 

@@ -331,3 +331,54 @@ lrg_bt_node_is_running (LrgBTNode *self)
     priv = lrg_bt_node_get_instance_private (self);
     return priv->status == LRG_BT_STATUS_RUNNING;
 }
+
+/* The kind of node and its status go before what the class adds: a state of another tree is
+ * noticed at the first node that differs. */
+void
+lrg_bt_node_save_state (LrgBTNode      *self,
+                        LrgStateBuffer *buffer)
+{
+    LrgBTNodePrivate *priv;
+    LrgBTNodeClass *klass;
+
+    g_return_if_fail (LRG_IS_BT_NODE (self));
+    g_return_if_fail (LRG_IS_STATE_BUFFER (buffer));
+
+    priv = lrg_bt_node_get_instance_private (self);
+    klass = LRG_BT_NODE_GET_CLASS (self);
+    lrg_state_buffer_write_uint32 (buffer, g_str_hash (G_OBJECT_TYPE_NAME (self)));
+    lrg_state_buffer_write_uint8 (buffer, (guint8) priv->status);
+    lrg_state_buffer_write_uint64 (buffer, priv->tick_count);
+    if (klass->save_state != NULL)
+        klass->save_state (self, buffer);
+}
+
+gboolean
+lrg_bt_node_load_state (LrgBTNode      *self,
+                        LrgBlackboard  *blackboard,
+                        LrgStateBuffer *buffer)
+{
+    LrgBTNodePrivate *priv;
+    LrgBTNodeClass *klass;
+    guint64 tick_count;
+    guint8 status;
+
+    g_return_val_if_fail (LRG_IS_BT_NODE (self), FALSE);
+    g_return_val_if_fail (LRG_IS_BLACKBOARD (blackboard), FALSE);
+    g_return_val_if_fail (LRG_IS_STATE_BUFFER (buffer), FALSE);
+
+    priv = lrg_bt_node_get_instance_private (self);
+    klass = LRG_BT_NODE_GET_CLASS (self);
+    if (lrg_state_buffer_read_uint32 (buffer) != g_str_hash (G_OBJECT_TYPE_NAME (self)))
+        return FALSE;
+    status = lrg_state_buffer_read_uint8 (buffer);
+    tick_count = lrg_state_buffer_read_uint64 (buffer);
+    if (status != LRG_BT_STATUS_INVALID && status != LRG_BT_STATUS_SUCCESS && status != LRG_BT_STATUS_FAILURE && status != LRG_BT_STATUS_RUNNING)
+        return FALSE;
+    if (klass->load_state != NULL && !klass->load_state (self, blackboard, buffer))
+        return FALSE;
+    /* last: a class may have let go of what it was about, which changes the status */
+    priv->status = (LrgBTStatus) status;
+    priv->tick_count = tick_count;
+    return lrg_state_buffer_check (buffer, NULL);
+}

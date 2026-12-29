@@ -139,7 +139,7 @@ EXAMPLES += game-deckbuilder-combat game-deckbuilder-poker
 EXAMPLES += game-platformer-demo game-fps-demo
 EXAMPLES += game-third-person-demo game-top-down-demo game-twin-stick-demo game-shmup-demo game-racing-3d-demo
 EXAMPLES += game-touch-demo
-EXAMPLES += mmo-simulation replay-demo netcode-demo lag-compensation-demo
+EXAMPLES += mmo-simulation replay-demo netcode-demo lag-compensation-demo relay-demo
 ifneq ($(TARGET_PLATFORM),windows)
 EXAMPLES += mmo-server mmo-zone-worker
 endif
@@ -169,6 +169,8 @@ EXAMPLES += cinematic-render
 EXAMPLES += air-prototype
 EXAMPLES += air-sound
 EXAMPLES += air-range
+EXAMPLES += binaural-demo
+EXAMPLES += hrtf-fitting
 EXAMPLES += one-bullet
 EXAMPLES += ricochet
 EXAMPLES += hammers
@@ -179,6 +181,10 @@ EXAMPLES += flesh
 EXAMPLES += materials
 EXAMPLES += house
 EXAMPLES += air-storm
+EXAMPLES += power-house
+EXAMPLES += workshop-machines
+EXAMPLES += wild-valley
+EXAMPLES += village-day
 EXAMPLES += air-layers
 EXAMPLES += air-showcase
 EXAMPLES += liquids liquid-mix surface-drops coat-water strands
@@ -327,6 +333,14 @@ $(EXAMPLES_BUILDDIR)/air-range$(EXE_EXT): air-range.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
+$(EXAMPLES_BUILDDIR)/binaural-demo$(EXE_EXT): binaural-demo.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/hrtf-fitting$(EXE_EXT): hrtf-fitting.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
 $(EXAMPLES_BUILDDIR)/ricochet$(EXE_EXT): ricochet.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
@@ -360,6 +374,22 @@ $(EXAMPLES_BUILDDIR)/flesh$(EXE_EXT): flesh.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/materials$(EXE_EXT): materials.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/power-house$(EXE_EXT): power-house.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/wild-valley$(EXE_EXT): wild-valley.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/village-day$(EXE_EXT): village-day.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/workshop-machines$(EXE_EXT): workshop-machines.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
@@ -803,6 +833,10 @@ $(EXAMPLES_BUILDDIR)/replay-demo$(EXE_EXT): replay-demo.c $(LIBREGNUM_STATIC) ..
 
 # Headless multiplayer walkthroughs: rollback membership, secure links, judging shots.
 $(EXAMPLES_BUILDDIR)/netcode-demo$(EXE_EXT): netcode-demo.c $(LIBREGNUM_STATIC) ../src/replay/lrg-rollback-session.h ../src/replay/lrg-udp-transport.h | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/relay-demo$(EXE_EXT): relay-demo.c $(LIBREGNUM_STATIC) ../src/net/lrg-nat-traversal.h ../src/net/lrg-match-viewer.h | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

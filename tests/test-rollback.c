@@ -66,6 +66,22 @@ test_loopback_network (void)
     g_assert_cmpuint (delivered, >, 650);
     g_assert_cmpuint (delivered, <, 850);
     g_assert_cmpuint (lrg_loopback_network_get_n_in_flight (network), ==, 0);
+
+    /* An endpoint that lost its connection: nothing to it or from it, not
+     * even what was under way */
+    lrg_loopback_network_set_loss (network, 0.0, 0.0);
+    lrg_loopback_network_set_latency (network, 0.05, 0.0);
+    lrg_rollback_transport_send (LRG_ROLLBACK_TRANSPORT (a), 1, hello);
+    g_assert_true (lrg_loopback_network_get_endpoint_up (network, 1));
+    lrg_loopback_network_set_endpoint_up (network, 1, FALSE);
+    g_assert_false (lrg_loopback_network_get_endpoint_up (network, 1));
+    g_assert_cmpuint (lrg_loopback_network_get_n_in_flight (network), ==, 0);
+    lrg_rollback_transport_send (LRG_ROLLBACK_TRANSPORT (a), 1, hello);
+    lrg_rollback_transport_send (LRG_ROLLBACK_TRANSPORT (b), 0, hello);
+    g_assert_cmpuint (lrg_loopback_network_get_n_in_flight (network), ==, 0);
+    lrg_loopback_network_set_endpoint_up (network, 1, TRUE);
+    lrg_rollback_transport_send (LRG_ROLLBACK_TRANSPORT (a), 1, hello);
+    g_assert_cmpuint (lrg_loopback_network_get_n_in_flight (network), ==, 1);
 }
 
 /* ==========================================================================
@@ -390,6 +406,8 @@ test_converge_udp (void)
     b = lrg_udp_transport_new ("127.0.0.1", 0, &error);
     g_assert_no_error (error);
     g_assert_cmpuint (lrg_udp_transport_get_port (a), !=, 0);
+    lrg_udp_transport_set_insecure (a, TRUE);
+    lrg_udp_transport_set_insecure (b, TRUE);
     g_assert_true (lrg_udp_transport_add_peer (a, 1, "127.0.0.1", lrg_udp_transport_get_port (b), &error));
     g_assert_true (lrg_udp_transport_add_peer (b, 0, "127.0.0.1", lrg_udp_transport_get_port (a), &error));
     g_assert_false (lrg_udp_transport_add_peer (b, 0, "not-an-ip", 1, &error));

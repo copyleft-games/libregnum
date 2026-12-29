@@ -16,6 +16,7 @@
 #include "lrg-game-object.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "../world3d/lrg-world3d-revision-private.h"
 #include "../lrg-log.h"
 
 /* ==========================================================================
@@ -300,6 +301,21 @@ _lrg_component_get_owner_unchecked (LrgComponent *self)
     return priv->owner;
 }
 
+/* Another number whenever a component or an entity is switched on or off. */
+static guint64 switch_revision = 1;
+
+guint64
+_lrg_component_get_switch_revision (void)
+{
+    return switch_revision;
+}
+
+void
+_lrg_component_note_switch (void)
+{
+    switch_revision++;
+}
+
 /*
  * lrg_component_get_enabled:
  * @self: an #LrgComponent
@@ -348,6 +364,7 @@ lrg_component_set_enabled (LrgComponent *self,
     if (priv->enabled != enabled)
     {
         priv->enabled = enabled;
+        _lrg_component_note_switch ();
         g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ENABLED]);
     }
 }

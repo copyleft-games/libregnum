@@ -1,0 +1,14 @@
+# deer.person.yaml
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A doe of 60 kg, for a creature3d with "facing: 90".
+version: 1
+name: deer
+rig: deer.rig.yaml
+parts:
+  - {name: body, mesh: deer.mesh.yaml, material: hide.rmat, texture: hide.texture.yaml, texture_size: 1024}
+  - {name: eye left, mesh: deer-eye.mesh.yaml, material: eye.rmat, at: [0.612, 1.203, -0.0375], bones: head, levels: [1, 0.3, 0]}
+  - {name: eye right, mesh: deer-eye.mesh.yaml, material: eye.rmat, at: [0.612, 1.203, 0.0375], bones: head, levels: [1, 0.3, 0]}
+  - {name: coat, groom: deer.rgroom, on: body, material: fur.rmat, levels: [1, 0.3, 0]}

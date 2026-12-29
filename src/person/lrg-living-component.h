@@ -34,7 +34,7 @@ G_DECLARE_FINAL_TYPE (LrgLivingComponent, lrg_living_component, LRG, LIVING_COMP
  *
  * Returns: (transfer full): a new #LrgLivingComponent
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgLivingComponent * lrg_living_component_new (void);
@@ -46,7 +46,7 @@ LrgLivingComponent * lrg_living_component_new (void);
  * Returns: (transfer none) (nullable): the body while physics has it, %NULL while the
  *   animation has
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgLivingBody * lrg_living_component_get_body (LrgLivingComponent *self);
@@ -61,7 +61,7 @@ LrgLivingBody * lrg_living_component_get_body (LrgLivingComponent *self);
  *
  * Returns: whether physics has it
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_living_component_wake (LrgLivingComponent *self);
@@ -77,7 +77,7 @@ gboolean lrg_living_component_wake (LrgLivingComponent *self);
  *
  * Returns: %FALSE while the part "living" is off, or when there is no such bone
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_living_component_push (LrgLivingComponent *self,
@@ -100,7 +100,7 @@ gboolean lrg_living_component_push (LrgLivingComponent *self,
  *
  * Returns: %FALSE while the part "living" is off
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_living_component_strike (LrgLivingComponent  *self,
@@ -116,7 +116,7 @@ gboolean lrg_living_component_strike (LrgLivingComponent  *self,
  * Returns: (transfer full): the body as it is, some 2 KB, or a few bytes while the
  *   animation has it
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_living_component_save (LrgLivingComponent *self);
@@ -131,7 +131,7 @@ GBytes * lrg_living_component_save (LrgLivingComponent *self);
  *
  * Returns: %FALSE with @error set and nothing changed when it is no such data
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_living_component_load (LrgLivingComponent  *self,

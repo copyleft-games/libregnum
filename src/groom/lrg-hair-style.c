@@ -250,7 +250,7 @@ lrg_hair_style_class_init (LrgHairStyleClass *klass)
 	 * What it is built on: a preset, another style of the same file or `FILE#NAME`.  Those
 	 * who load a file look for it; in code lrg_hair_style_set_base() does it.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	g_object_class_install_property (object_class, PROP_FROM, g_param_spec_string ("from", NULL, "What it is built on", NULL, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 	/**
@@ -258,7 +258,7 @@ lrg_hair_style_class_init (LrgHairStyleClass *klass)
 	 *
 	 * What is different at places of the head.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	install_list (object_class, PROP_REGIONS, "regions", LRG_TYPE_HAIR_REGION);
 	/**
@@ -266,7 +266,7 @@ lrg_hair_style_class_init (LrgHairStyleClass *klass)
 	 *
 	 * Hair that is tied up, at several places.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	install_list (object_class, PROP_TIES, "ties", LRG_TYPE_HAIR_TIE);
 }

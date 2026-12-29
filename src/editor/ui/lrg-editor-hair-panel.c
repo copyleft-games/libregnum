@@ -539,8 +539,8 @@ follow (LrgEditorHairPanel *self)
  * ========================================================================== */
 
 static void
-tell (LrgEditorHairPanel *self,
-      const GError       *error)
+complain (LrgEditorHairPanel *self,
+          const GError       *error)
 {
 	say (self, LRG_THEME_COLOR_DANGER, "%s", error->message);
 	if (self->app != NULL)
@@ -557,7 +557,7 @@ change (LrgEditorHairPanel *self,
 	if (!lrg_editor_hair_panel_set_value (self, key, value, &error))
 	{
 		show_values (self);
-		tell (self, error);
+		complain (self, error);
 	}
 }
 
@@ -723,7 +723,7 @@ on_style (LrgComboBox *box,
 	entry = g_ptr_array_index (self->entries, (guint) at);
 	name = entry->own ? g_strdup (entry->name) : g_strconcat ("style:", entry->name, NULL);
 	if (!lrg_editor_hair_panel_open_style (self, name, &error))
-		tell (self, error);
+		complain (self, error);
 }
 
 static void
@@ -734,7 +734,7 @@ on_make (LrgWidget *widget,
 	g_autoptr(GError)   error = NULL;
 
 	if (!lrg_editor_hair_panel_make (self, lrg_text_input_get_text (self->name_input), &error))
-		tell (self, error);
+		complain (self, error);
 }
 
 static void
@@ -745,7 +745,7 @@ on_use (LrgWidget *chip,
 	g_autoptr(GError)   error = NULL;
 
 	if (!lrg_editor_hair_panel_use (self, &error))
-		tell (self, error);
+		complain (self, error);
 }
 
 /* ---- the head ---- */
@@ -811,7 +811,7 @@ on_theirs (LrgWidget *chip,
 		person = editor_hair_person_of (editor_of (self), self->project, NULL, &error);
 		if (person == NULL)
 		{
-			tell (self, error);
+			complain (self, error);
 			return;
 		}
 		mesh = editor_hair_head_of (person);
@@ -918,7 +918,7 @@ lrg_editor_hair_panel_step (LrgWidget *widget,
 		if (self->unwritten >= SETTLE)
 		{
 			if (!write_now (self, &error))
-				tell (self, error);
+				complain (self, error);
 			else
 				say_state (self);
 		}

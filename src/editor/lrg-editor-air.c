@@ -11,6 +11,8 @@
 #include <string.h>
 
 #include "lrg-editor-air-private.h"
+#include "lrg-editor-life-private.h"
+#include "lrg-editor-power-private.h"
 #include "lrg-editor-math.h"
 #include "../air/lrg-air-devices.h"
 #include "../air/lrg-air-pane-component.h"
@@ -20,6 +22,7 @@
 #include "../air/lrg-air-material.h"
 #include "../air/lrg-blast.h"
 #include "../air/lrg-shot-profile.h"
+#include "../audio/lrg-hrtf.h"
 #include "../core/lrg-engine.h"
 #include "../core/lrg-registry.h"
 #include "../level/lrg-level.h"
@@ -51,6 +54,7 @@ static const EditorAirItem items[] = {
 	{ "-", NULL, NULL, NULL },
 	{ "air-sound", "Sound in the Air", "Sound", "An audio source that is heard through rooms and doors" },
 	{ "air-listener", "Listener", "Listener", "Where the level is heard from" },
+	{ "vr-head", "Head with a Headset", "Head", "Follows the headset of the player, and hears; put it below what stands for the floor of their room" },
 	{ "air-gun", "Gun", "Gun", "Muzzle blast, bullet, impact, casing and smoke along its -Z" },
 	{ "air-charge", "Charge", "Charge", "An explosive that waits to be set off" },
 	{ "air-pane", "Window Pane", "Pane", "Glass that wind, blasts and bullets break" },
@@ -92,6 +96,7 @@ static const Recipe recipes[] = {
 	{ "air", 0.0f, "air3d:quality=medium", { 0 }, { 0 } },
 	{ "air-sound", 1.0f, "audio-source:air-level=80", { 0 }, { 0 } },
 	{ "air-listener", 1.7f, "audio-listener:", { 0 }, { 0 } },
+	{ "vr-head", 1.7f, "vr-head:|audio-listener:", { 0 }, { 0 } },
 	{ "air-gun", 1.5f, "air-gun3d:profile=pistol-9mm", { 0 }, { 0 } },
 	{ "air-charge", 0.0f, "air-charge3d:mass=0.15;explosive=tnt|air-surface3d:solid=FALSE", { 0.1f, 0.05f, 0.1f }, { 0.55f, 0.5f, 0.35f, 1.0f } },
 	{ "air-pane", 1.5f, "air-surface3d:material=glass|air-pane3d:size-x=1;size-y=1;size-z=0.01;thickness=0.004", { 1.0f, 1.0f, 0.01f },
@@ -191,10 +196,12 @@ each_value (const gchar *type,
 			continue;
 		*eq = '\0';
 		spec = spec_of (type, pairs[i]);
-		if (spec == NULL)
-			continue;
-		g_value_init (&value, G_PARAM_SPEC_VALUE_TYPE (spec));
-		if (lrg_property_value_from_string (&value, eq + 1))
+		if (spec != NULL)
+			g_value_init (&value, G_PARAM_SPEC_VALUE_TYPE (spec));
+		/* these are tables of the editor: what is wrong in them is wrong for everybody */
+		if (spec == NULL || !lrg_property_value_from_string (&value, eq + 1) || g_param_value_validate (spec, &value))
+			g_warning ("%s has no %s that can be \"%s\"", type, pairs[i], eq + 1);
+		else
 			func (pairs[i], &value, data);
 	}
 }
@@ -323,6 +330,49 @@ find_air (LrgNode *node)
 }
 
 LrgNode *
+editor_air_make_node (const gchar  *name,
+                      const gchar  *components,
+                      const gfloat *box,
+                      const gfloat *color)
+{
+	LrgNode       *node = lrg_node_new (name);
+	g_auto(GStrv)  parts = g_strsplit (components, "|", -1);
+	guint          i;
+
+	for (i = 0; parts[i] != NULL; i++)
+	{
+		gchar                      *colon = strchr (parts[i], ':');
+		g_autoptr(LrgComponentDesc) desc = NULL;
+
+		*colon = '\0';
+		desc = make_desc (parts[i], colon + 1);
+		lrg_node_add_component (node, desc);
+	}
+	if (box[0] > 0.0f)
+	{
+		const gboolean           round = box[1] < 0.0f;
+		g_autoptr(LrgNodeVisual) visual = lrg_node_visual_new (LRG_NODE_VISUAL_PRIMITIVE);
+		g_autoptr(LrgMaterial3D) material = lrg_material3d_new_with_color (color[0], color[1], color[2], color[3]);
+
+		lrg_node_visual_set_primitive (visual, round ? LRG_PRIMITIVE_CYLINDER : LRG_PRIMITIVE_CUBE);
+		lrg_node_visual_set_material (visual, material);
+		if (round)
+		{
+			lrg_node_visual_set_param_double (visual, "radius", box[0]);
+			lrg_node_visual_set_param_double (visual, "height", box[2]);
+		}
+		else
+		{
+			lrg_node_visual_set_param_double (visual, "size_x", box[0]);
+			lrg_node_visual_set_param_double (visual, "size_y", box[1]);
+			lrg_node_visual_set_param_double (visual, "size_z", box[2]);
+		}
+		lrg_node_set_visual (node, visual);
+	}
+	return node;
+}
+
+LrgNode *
 editor_air_create (LrgEditor    *editor,
                    const gchar  *id,
                    const gfloat *at,
@@ -331,7 +381,6 @@ editor_air_create (LrgEditor    *editor,
 	const Recipe       *recipe = NULL;
 	const gchar        *name = NULL;
 	g_autoptr(LrgNode)  node = NULL;
-	g_auto(GStrv)       parts = NULL;
 	guint               i;
 
 	for (i = 0; i < G_N_ELEMENTS (recipes); i++)
@@ -353,40 +402,8 @@ editor_air_create (LrgEditor    *editor,
 	}
 	else
 	{
-		node = lrg_node_new (name);
-		parts = g_strsplit (recipe->parts, "|", -1);
-		for (i = 0; parts[i] != NULL; i++)
-		{
-			gchar                      *colon = strchr (parts[i], ':');
-			g_autoptr(LrgComponentDesc) desc = NULL;
-
-			*colon = '\0';
-			desc = make_desc (parts[i], colon + 1);
-			lrg_node_add_component (node, desc);
-		}
+		node = editor_air_make_node (name, recipe->parts, recipe->box, recipe->color);
 		lrg_node_set_location_xyz (node, at[0], at[1] + (parent == NULL ? recipe->height : 0.0f), at[2]);
-	}
-	if (recipe->box[0] > 0.0f)
-	{
-		const gboolean           round = recipe->box[1] < 0.0f;
-		g_autoptr(LrgNodeVisual) visual = lrg_node_visual_new (LRG_NODE_VISUAL_PRIMITIVE);
-		g_autoptr(LrgMaterial3D) material = lrg_material3d_new_with_color (recipe->color[0], recipe->color[1], recipe->color[2],
-		                                                                   recipe->color[3]);
-
-		lrg_node_visual_set_primitive (visual, round ? LRG_PRIMITIVE_CYLINDER : LRG_PRIMITIVE_CUBE);
-		lrg_node_visual_set_material (visual, material);
-		if (round)
-		{
-			lrg_node_visual_set_param_double (visual, "radius", recipe->box[0]);
-			lrg_node_visual_set_param_double (visual, "height", recipe->box[2]);
-		}
-		else
-		{
-			lrg_node_visual_set_param_double (visual, "size_x", recipe->box[0]);
-			lrg_node_visual_set_param_double (visual, "size_y", recipe->box[1]);
-			lrg_node_visual_set_param_double (visual, "size_z", recipe->box[2]);
-		}
-		lrg_node_set_visual (node, visual);
 	}
 	if (strcmp (id, "air-pane") == 0)
 	{
@@ -415,6 +432,7 @@ editor_air_create (LrgEditor    *editor,
 #define STUFFS    "@stuffs"
 #define COATS     "@coats"
 #define CLIMATES  "@climates"
+#define HEADS     "@heads"
 #define GASES     "@gases"
 #define JOINTS    "@joints"
 #define SUBSTANCES "@substances"
@@ -436,6 +454,8 @@ static const EditorAirField fields[] = {
 	{ "air3d", "humidity", "Humidity (0 to 1)", "Weather", "range:0,1,0.05" },
 	{ "air3d", "seed", "Seed of the gusts", "Weather", NULL },
 	{ "air3d", "microphone", "Heard by", "Sound", "enum-strings:ear,body-camera,phone,measuring" },
+	{ "air3d", "ears", "Ears", "Sound", NULL },
+	{ "air3d", "head", "Whose ears, if binaural", "Sound", HEADS },
 	{ "air3d", "responses-path", "Baked responses (.rair)", "Sound", NULL },
 	{ "air-sound3d", "size-x", "Width x (m)", "Box", "range:1,4096,1" },
 	{ "air-sound3d", "size-y", "Height y (m)", "Box", "range:1,1024,1" },
@@ -450,6 +470,7 @@ static const EditorAirField fields[] = {
 	{ "air-sound3d", "bus", "Mixer bus", "Ear", NULL },
 	{ "air-sound3d", "full-scale", "Loudest (dB)", "Ear", "range:40,200,1" },
 	{ "air-sound3d", "ears", "Ears", "Ear", NULL },
+	{ "air-sound3d", "head", "Whose ears, if binaural", "Ear", HEADS },
 	{ "air-sound3d", "microphone", "Heard by", "Ear", "enum-strings:ear,body-camera,phone,measuring" },
 	{ "air-flow3d", "size-x", "Width x (m)", "Box", "range:1,4096,1" },
 	{ "air-flow3d", "size-y", "Height y (m)", "Box", "range:1,1024,1" },
@@ -1061,7 +1082,7 @@ editor_air_field (const gchar *type,
 	for (i = 0; i < G_N_ELEMENTS (fields); i++)
 		if (g_strcmp0 (fields[i].type, type) == 0 && g_strcmp0 (fields[i].property, property) == 0)
 			return &fields[i];
-	return NULL;
+	return editor_life_is_type (type) ? editor_life_field (type, property) : editor_power_field (type, property);
 }
 
 gchar *
@@ -1094,6 +1115,14 @@ editor_air_field_hint (const EditorAirField *field)
 
 		list = g_strjoinv (",", known);
 		return g_strconcat ("enum-strings:", strcmp (field->hint, JOINTS) == 0 ? "" : ",", list, NULL);
+	}
+	else if (strcmp (field->hint, HEADS) == 0)
+	{
+		/* those that are installed; empty is a choice, and a path can be typed into the file */
+		g_auto(GStrv) all = lrg_hrtf_list_names ();
+
+		list = g_strjoinv (",", all);
+		return g_strconcat ("enum-strings:,", list, NULL);
 	}
 	else if (strcmp (field->hint, STUFFS) == 0)
 	{
@@ -1275,7 +1304,7 @@ editor_air_presets (const gchar *type,
 				first = &presets[i];
 			(*out_n)++;
 		}
-	return first;
+	return first != NULL ? first : editor_life_is_type (type) ? editor_life_presets (type, out_n) : editor_power_presets (type, out_n);
 }
 
 typedef struct
@@ -1340,11 +1369,10 @@ editor_air_number (LrgComponentDesc *desc,
 	return 0.0;
 }
 
-/* A word: a string, or the nick of an enum. */
-static const gchar *
-word_of (LrgComponentDesc *desc,
-         const gchar      *property,
-         const gchar      *otherwise)
+const gchar *
+editor_air_word (LrgComponentDesc *desc,
+                 const gchar      *property,
+                 const gchar      *otherwise)
 {
 	const GValue *stored = lrg_component_desc_get_value (desc, property);
 
@@ -1487,7 +1515,7 @@ editor_air_breathe (LrgEditor    *editor,
 		{
 			const gint index = surface_index (node);
 
-			if (index >= 0 && *word_of (g_ptr_array_index (lrg_node_get_components (node), index), "material", "") != '\0')
+			if (index >= 0 && *editor_air_word (g_ptr_array_index (lrg_node_get_components (node), index), "material", "") != '\0')
 				continue;
 		}
 		if (guess->kind == LRG_AIR_GUESS_NOTHING)
@@ -1524,7 +1552,7 @@ editor_air_breathe (LrgEditor    *editor,
 			GParamSpec     *spec = spec_of ("air3d", "quality");
 
 			if (g_strcmp0 (lrg_component_desc_get_type_name (g_ptr_array_index (components, i)), "air3d") != 0
-			    || strcmp (word_of (g_ptr_array_index (components, i), "quality", "off"), "off") != 0 || spec == NULL)
+			    || strcmp (editor_air_word (g_ptr_array_index (components, i), "quality", "off"), "off") != 0 || spec == NULL)
 				continue;
 			g_value_init (&value, G_PARAM_SPEC_VALUE_TYPE (spec));
 			if (lrg_property_value_from_string (&value, quality))
@@ -1759,6 +1787,26 @@ draw_part (LrgComponentDesc *desc,
 			}
 		}
 	}
+	else if (strcmp (type, "audio-listener") == 0)
+	{
+		/* a head as large as one, its nose, and its ears in the colours of the sides */
+		const GrlColor c = tint (205, 214, 244, selected);
+		const GrlColor sides[2] = { tint (137, 180, 250, selected), tint (166, 227, 161, selected) };
+		GrlVector3     middle = vec (p->at);
+		guint          i;
+
+		lrg_debug_draw_sphere (draw, &middle, 0.09f, &c, 0.0f);
+		arrow (draw, p->at, p->ahead, selected ? 0.6f : 0.3f, &c);
+		for (i = 0; i < 2; i++)
+		{
+			gfloat at[3];
+
+			along (p->at, p->right, i == 0 ? -0.1f : 0.1f, at);
+			ring (draw, at, p->right, 0.035f, &sides[i]);
+			if (selected)
+				arrow (draw, at, p->right, i == 0 ? -0.15f : 0.15f, &sides[i]);
+		}
+	}
 	else if (strcmp (type, "air-gun3d") == 0)
 	{
 		const GrlColor c = tint (255, 170, 60, selected);
@@ -1777,13 +1825,13 @@ draw_part (LrgComponentDesc *desc,
 			lrg_debug_draw_line (draw, &a, &b, &c, 0.0f);
 			if (stray > 0.0f)
 				ring (draw, end, p->ahead, stray * far, &c);
-			label (draw, p->at, &c, "%s", word_of (desc, "profile", "pistol-9mm"));
+			label (draw, p->at, &c, "%s", editor_air_word (desc, "profile", "pistol-9mm"));
 		}
 	}
 	else if (strcmp (type, "air-charge3d") == 0)
 	{
 		const GrlColor c = tint (255, 80, 60, selected);
-		const gdouble  tnt = editor_air_number (desc, "mass") * lrg_blast_get_equivalence (word_of (desc, "explosive", "tnt"));
+		const gdouble  tnt = editor_air_number (desc, "mass") * lrg_blast_get_equivalence (editor_air_word (desc, "explosive", "tnt"));
 
 		ring (draw, p->at, upward, 0.15f, &c);
 		if (selected && tnt > 0.0)
@@ -1811,7 +1859,7 @@ draw_part (LrgComponentDesc *desc,
 		const GrlColor c = tint (120, 255, 160, selected);
 		const gfloat   radius = (gfloat) editor_air_number (desc, "radius");
 		const gfloat   flow = (gfloat) editor_air_number (desc, "flow");
-		const gchar   *kind = word_of (desc, "kind", "fan");
+		const gchar   *kind = editor_air_word (desc, "kind", "fan");
 		const gfloat   back[3] = { -p->ahead[0], -p->ahead[1], -p->ahead[2] };
 		const gfloat   speed = flow / (gfloat) (G_PI * radius * radius);
 
@@ -1847,7 +1895,7 @@ draw_part (LrgComponentDesc *desc,
 
 		lrg_debug_draw_sphere (draw, &a, cbrtf ((gfloat) (editor_air_number (desc, "volume") * 0.75 / G_PI)), &c, 0.0f);
 		if (selected)
-			label (draw, p->at, &c, "%.0f bar %s, %.3g l", editor_air_number (desc, "pressure") * 1e-5, word_of (desc, "gas", "air"),
+			label (draw, p->at, &c, "%.0f bar %s, %.3g l", editor_air_number (desc, "pressure") * 1e-5, editor_air_word (desc, "gas", "air"),
 			       1000.0 * editor_air_number (desc, "volume"));
 	}
 	else if (strcmp (type, "air-source3d") == 0)
@@ -1857,7 +1905,7 @@ draw_part (LrgComponentDesc *desc,
 		ring (draw, p->at, upward, 0.12f, &c);
 		arrow (draw, p->at, upward, 0.35f, &c);
 		if (selected)
-			label (draw, p->at, &c, "%.3g g/s %s, %.3g W", editor_air_number (desc, "rate"), word_of (desc, "species", "methane"),
+			label (draw, p->at, &c, "%.3g g/s %s, %.3g W", editor_air_number (desc, "rate"), editor_air_word (desc, "species", "methane"),
 			       editor_air_number (desc, "watts"));
 	}
 	else if (strcmp (type, "air-pane3d") == 0)
@@ -1883,7 +1931,7 @@ draw_part (LrgComponentDesc *desc,
 	{
 		const gboolean room = strcmp (type, "hull-room3d") == 0;
 		const GrlColor c = room ? tint (90, 200, 190, selected) : tint (255, 170, 80, selected);
-		const gchar   *shape = word_of (desc, "shape", room ? "box" : "plate");
+		const gchar   *shape = editor_air_word (desc, "shape", room ? "box" : "plate");
 		GrlVector3     half;
 
 		half.x = 0.5f * (gfloat) editor_air_number (desc, "size-x");
@@ -1892,7 +1940,7 @@ draw_part (LrgComponentDesc *desc,
 		                          ? editor_air_number (desc, "size-z") : editor_air_number (desc, "size-x"));
 		if (strcmp (shape, "sphere") == 0)
 			half.y = half.x;
-		if (room && strcmp (word_of (desc, "kind", "cabin"), "bottle") == 0)
+		if (room && strcmp (editor_air_word (desc, "kind", "cabin"), "bottle") == 0)
 		{
 			ring (draw, p->at, p->up, 0.15f, &c);
 			if (selected)
@@ -1902,7 +1950,7 @@ draw_part (LrgComponentDesc *desc,
 		{
 			lrg_debug_draw_oriented_box (draw, p->m, &half, &c, 0.0f);
 			if (selected && room)
-				label (draw, p->at, &c, "%s, %.0f %% water", word_of (desc, "kind", "cabin"), 100.0 * editor_air_number (desc, "water"));
+				label (draw, p->at, &c, "%s, %.0f %% water", editor_air_word (desc, "kind", "cabin"), 100.0 * editor_air_number (desc, "water"));
 		}
 	}
 	else if (strcmp (type, "air-smoke3d") == 0)
@@ -1948,7 +1996,7 @@ draw_part (LrgComponentDesc *desc,
 		}
 		if (selected)
 			label (draw, p->at, &c, "%.3g l, %.3g l of %s", 1e3 * editor_air_number (desc, "area") * (gdouble) high,
-			       1e3 * editor_air_number (desc, "area") * (gdouble) fill, word_of (desc, "liquid", "water"));
+			       1e3 * editor_air_number (desc, "area") * (gdouble) fill, editor_air_word (desc, "liquid", "water"));
 	}
 	else if (strcmp (type, "pipe3d") == 0)
 	{
@@ -1992,7 +2040,7 @@ draw_part (LrgComponentDesc *desc,
 			arrow (draw, point[1], ahead, 0.3f, &c);
 		}
 		if (selected)
-			label (draw, p->at, &c, "%s \342\206\222 %s, %.3g cm", word_of (desc, "from", "here"), word_of (desc, "to", "there"),
+			label (draw, p->at, &c, "%s \342\206\222 %s, %.3g cm", editor_air_word (desc, "from", "here"), editor_air_word (desc, "to", "there"),
 			       200.0 * (gdouble) r);
 	}
 	else if (strcmp (type, "hatch3d") == 0 || strcmp (type, "dew3d") == 0)
@@ -2026,7 +2074,7 @@ draw_part (LrgComponentDesc *desc,
 		ring (draw, p->at, upward, 0.12f, &c);
 		if (selected)
 			label (draw, p->at, &c, "%.3g kg, %.3g g/s of %s", editor_air_number (desc, "mass"), editor_air_number (desc, "rate"),
-			       word_of (desc, "what", "air"));
+			       editor_air_word (desc, "what", "air"));
 	}
 	else if (strcmp (type, "liquid-source3d") == 0)
 	{
@@ -2145,7 +2193,7 @@ editor_air_handles (LrgNode *node)
 		else if (strcmp (type, "air-vent3d") == 0)
 		{
 			add_handle (out, i, "radius", p.at, p.right, (gfloat) editor_air_number (desc, "radius"), 1.0f);
-			if (strcmp (word_of (desc, "kind", "fan"), "through") == 0)
+			if (strcmp (editor_air_word (desc, "kind", "fan"), "through") == 0)
 			{
 				const gfloat back[3] = { -p.ahead[0], -p.ahead[1], -p.ahead[2] };
 

@@ -1381,10 +1381,51 @@ The air of the open level ([[file:air.org][Air]]). Registered by the server itse
 | =air.create= | =kind=, =location?=, =parent?= | ={node, name}=, selected |
 | =air.presets= | =type?= | ={TYPE: [NAME]}= |
 | =air.preset= | =node=, =name=, =component?= (index) | ={changed}= |
-| =air.sounds= | =listener?= (=[x, y, z]=) | ={listener, sounds: [{node, name, kind, in_air, reaches, way?, in_sight?, bends?, after?, loss_250?, loss_4000?}]}= |
+| =air.sounds= | =listener?= (=[x, y, z]=), =forward?= (=[x, y, z]=, any length; since 0.41) | ={listener, sounds: [{node, name, kind, in_air, reaches, way?, in_sight?, bends?, right?, above?, after?, loss_250?, loss_4000?}]}=; =right= is degrees from the front of the head, below 0 to the left and past 90 behind, =above= degrees over the ears (both since 0.41) |
+| =air.heads= (0.41) |  | ={heads: [{head, origin, rate, directions, ear_to_ear_us} or {head, error}], listening, player_head?, mono}=; names for =head= of =air3d= and =air-sound3d=; =listening= is =game=, =speakers= or =headphones= |
 | =air.bake= | =output?= (=.rair=, beside the level), =level?= (1; 0 to 2), =seconds?= (0.8) | JOB as in [[#ipc-studio][Studio methods]]; result ={output, places, pairs, bytes}= |
 | =air.show= | =page?= (=level=, =rooms=, =materials=, =sounds=, =slice=, =bake=, =check=), =overlay?= (list of =parts=, =rooms=, =openings=, =walls=, =ways=, =slice=) | ={page, overlay}= |
 | =air.slice= | =quantity?= (=pressure=, =wind=, =temperature=, =smoke=, =gas=), =gas?=, =axis?= (=x=, =y=, =z=), =at?=, =low?=, =high?=, =arrows?= | ={quantity, playing, low?, high?, unit?}= |
+
+** Power methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-power
+:END:
+Electricity and machines of the open level ([[file:power.org][Power]]). =power.show=, =power.read= and =power.switch= belong to the application (also headless), the others to the server itself. =power.info= plays a copy of the level without its scripts for =seconds= and says how it is then. Changes are one undo step each; =power.switch= in a level that plays is no change of the level. A number less than a millionth is given as 0. Since 0.42.
+
+| Method | Params | Result |
+|--------+--------+--------|
+| =power.info= | =seconds?= (1; 0 to 60) | ={has_electric, has_machine, seconds, taken_watts, lost_watts, parts: [PART], logic: [{name, kind, node?, value, on}], machines: [{name, kind, node, rpm, torque, watts, slips}], findings: [{severity, kind, text, node?}]}=; =severity= is =error=, =warning= or =info=, worst first; the kinds are in [[file:power.org::#editor-power-check][Check]] |
+| =power.items= |  | ={items: [{kind, label, what}]}= |
+| =power.create= | =kind=, =location?=, =parent?= | ={node, name}=, selected; adds the =electric3d= or =machine3d= it needs |
+| =power.connect= | =from=, =to= (nodes), =area?= (mm^{2}, 2.5), =cores?= (1 to 3; 3), =via?= (up to 256 points =[x, y, z]= in the level), =name?= | ={node, name}= of the cable, selected |
+| =power.cable= | =amps=, =length= (m, one way), =volts?= (230), =loss?= (share of the volts, 0.05), =cooling?= (1) | ={area, bears_amps, loses_volts}= |
+| =power.presets= | =type?= | ={TYPE: [NAME]}=; =air.preset= gives one to a node |
+| =power.read= | =node= | PART and =playing= |
+| =power.switch= | =node=, =closed= | ={node, closed, playing}= |
+| =power.show= | =page?= (=level=, =circuit=, =logic=, =machines=, =check=), =overlay?= (=none=, =volts=, =amps=, =heat=), =draw_cable?= | ={page, overlay, draw_cable}= |
+
+PART is ={name, kind, node?, from?, to?, control?, volts, amps, watts, closed}=, and where it applies =bears_amps= and =kelvin= (cables), =astray= (amperes that do not come back), =level= (batteries, 0 to 1), =broken= and =harm=.
+
+** Life methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-life
+:END:
+Creatures, places and the time of day of the open level ([[file:life.org][Life]]). =life.show=, =life.read=, =life.time=, =life.send= and =life.need= belong to the application (also headless), the others to the server itself. =life.info= plays a copy of the level without its scripts for =seconds= and says how it is then. =life.send= and =life.need= need a level that plays. Since 0.43.
+
+| Method | Params | Result |
+|--------+--------+--------|
+| =life.info= | =hour?= (0 to 24, instead of the level's own), =seconds?= (2; 0 to 60) | ={has_life, seconds, date, hour, day_length, weather: {celsius, humidity, wind, rain_mm_an_hour, sun}, creatures: [CREATURE], places: [PLACE], regions: [REGION], findings: [{severity, kind, text, node?}]}=; the kinds are in [[file:life.org::#editor-life-check][Check]] |
+| =life.items= |  | ={items: [{kind, label, what}]}= |
+| =life.create= | =kind=, =location?=, =parent?= | ={node, name}=, selected; adds the =life3d= when there is none |
+| =life.presets= | =type?= | ={TYPE: [NAME]}=; =air.preset= gives one to a node |
+| =life.read= | =creature= (name, GUID of its node, or =#ID=) | CREATURE and =goal=, =home=, =speed=, =breath=, =unfed_hours=, =undrunk_hours=, =air_celsius=, =senses: [{what, kind, by: [SENSE], location, certainty, fear, age}]=, =memories: [{kind, who, place, location, strength, age_hours, told}]=, =ties: [{who, opinion}]= |
+| =life.time= | =hour?= (0 to 24), =skip?= (hours, while it plays), =paused?= (while it plays), =day_length?= (s) | ={hour, day_length, playing}=; while editing one undo step, while playing time only goes on |
+| =life.send= | =creature=, =location?=, =pace?= (m/s; its walk) | ={id, sent}=; without =location= it does what it wants again |
+| =life.need= | =creature=, =need= (=food=, =water=, =sleep=), =hours= | ={id, need, hours}=; as if so many hours had passed since it had enough |
+| =life.show= | =page?= (=level=, =creatures=, =places=, =land=, =check=), =overlay?= (=none=, =wants=, =senses=, =scent=, =land=), =creature?=, =hour?= (not while it plays) | ={page, overlay, creature}= |
+
+CREATURE is ={id, name, species, node?, location, action, need, why, busy, alive, health, place?, follows?, routine?, task?, needs: {food, water, sleep, warmth, safety, company, duty}}=, each need 0 to 1. =why= is a sentence for people and may change.
 
 ** Substance methods
 :PROPERTIES:

@@ -1,0 +1,9 @@
+#+title: Routines
+#+description: What people do all day, for the property routine of creature3d
+
+- =worker=: places of the kinds =work= and =bed=
+- =baker=: =oven=, =stall=, =shelter= for rain, =bed=
+- =farmer=: =byre=, =field=, =shelter=, =bed=
+- =night-guard=: =gate=, =bed=
+
+The hours are made up. What the keys mean is in =docs/modules/life/routines.org=. A game puts its own into =data/routines/= beside it.

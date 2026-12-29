@@ -19,6 +19,7 @@
 #include "lrg-octree.h"
 #include "lrg-world3d-physics-private.h"
 #include "lrg-world3d-camera-private.h"
+#include "lrg-world3d-revision-private.h"
 #include "lrg-world3d-renderer-private.h"
 #include "../core/lrg-math3d.h"
 #include "../ecs/lrg-component.h"
@@ -39,7 +40,6 @@
 void _lrg_entity3d_set_world_recursive    (LrgEntity3D *self,
                                            LrgWorld3D  *world);
 void _lrg_entity3d_emit_transform_changed (LrgEntity3D *self);
-const GPtrArray * _lrg_entity3d_peek_components (LrgEntity3D *self);
 
 void _lrg_world3d_entity_joined   (LrgWorld3D  *world,
                                    LrgEntity3D *entity);
@@ -51,6 +51,7 @@ void _lrg_world3d_guid_changed    (LrgWorld3D  *world,
 void _lrg_world3d_queue_transform (LrgWorld3D  *world,
                                    LrgEntity3D *entity,
                                    gboolean     queue_signal);
+void _lrg_world3d_tree_changed    (LrgWorld3D  *world);
 
 /* ==========================================================================
  * Enum / flags GTypes
@@ -92,6 +93,7 @@ lrg_render_item_flags_get_type (void)
 		{ LRG_RENDER_ITEM_FLAG_NO_CULL, "LRG_RENDER_ITEM_FLAG_NO_CULL", "no-cull" },
 		{ LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH, "LRG_RENDER_ITEM_FLAG_DRAWS_DEPTH", "draws-depth" },
 		{ LRG_RENDER_ITEM_FLAG_SHADOW_ONLY, "LRG_RENDER_ITEM_FLAG_SHADOW_ONLY", "shadow-only" },
+		{ LRG_RENDER_ITEM_FLAG_CHANGES, "LRG_RENDER_ITEM_FLAG_CHANGES", "changes" },
 		{ 0, NULL, NULL }
 	};
 
@@ -800,6 +802,9 @@ typedef struct
 	gulong           removed_handler;
 } SpatialRec;
 
+/* one for all worlds, so that one that is made where another was is not taken for it */
+static guint64 tree_revisions = 0;
+
 struct _LrgWorld3D
 {
 	GObject      parent_instance;
@@ -807,6 +812,12 @@ struct _LrgWorld3D
 	LrgEntity3D *root;
 	guint        entity_count;
 	GHashTable  *guid_map;         /* gchar* (owned) -> LrgEntity3D* */
+
+	/* What was asked for since the tree last changed */
+	guint64      tree_revision;
+	GHashTable  *by_name;          /* gchar* (owned) -> LrgEntity3D* or NULL */
+	GHashTable  *by_path;          /* the same for paths */
+	GHashTable  *by_type;          /* GType -> GPtrArray of LrgComponent* */
 
 	/* Spatial index */
 	LrgOctree   *octree;
@@ -1122,6 +1133,8 @@ lrg_world3d_dispose (GObject *object)
 		g_clear_object (&self->root);
 	}
 
+	_lrg_world3d_tree_changed (self);
+
 	if (self->transform_queue != NULL)
 		g_ptr_array_set_size (self->transform_queue, 0);
 	if (self->cameras != NULL)
@@ -1152,6 +1165,9 @@ lrg_world3d_finalize (GObject *object)
 	self = LRG_WORLD3D (object);
 
 	g_clear_pointer (&self->guid_map, g_hash_table_unref);
+	g_clear_pointer (&self->by_name, g_hash_table_unref);
+	g_clear_pointer (&self->by_path, g_hash_table_unref);
+	g_clear_pointer (&self->by_type, g_hash_table_unref);
 	g_clear_pointer (&self->spatial, g_hash_table_unref);
 	g_clear_pointer (&self->spatial_dirty, g_hash_table_unref);
 	g_clear_pointer (&self->transform_queue, g_ptr_array_unref);
@@ -1424,6 +1440,10 @@ lrg_world3d_init (LrgWorld3D *self)
 	g_autoptr(LrgBoundingBox3D) bounds = NULL;
 
 	self->guid_map = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->tree_revision = ++tree_revisions;
+	self->by_name = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->by_path = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->by_type = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, (GDestroyNotify) g_ptr_array_unref);
 	self->spatial = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_free);
 	self->spatial_dirty = g_hash_table_new (g_direct_hash, g_direct_equal);
 	self->transform_queue = g_ptr_array_new_with_free_func (g_object_unref);
@@ -1519,13 +1539,58 @@ lrg_world3d_find_by_guid (LrgWorld3D  *self,
 	return (LrgEntity3D *)g_hash_table_lookup (self->guid_map, guid);
 }
 
+/* What a level asks each step it asks by the same few names; what makes new ones
+ * all the time shall not fill the memory. */
+#define MOST_REMEMBERED (4096)
+
+static LrgEntity3D *
+remember (GHashTable  *what,
+          const gchar *text,
+          LrgEntity3D *found)
+{
+	if (g_hash_table_size (what) >= MOST_REMEMBERED)
+		g_hash_table_remove_all (what);
+	g_hash_table_insert (what, g_strdup (text), found);
+	return found;
+}
+
+/*
+ * _lrg_world3d_tree_changed:
+ *
+ * Called by the entities of this world after each change of who is where, of
+ * a name or of a component: what was found before may not be there any more.
+ */
+void
+_lrg_world3d_tree_changed (LrgWorld3D *self)
+{
+	self->tree_revision = ++tree_revisions;
+	if (g_hash_table_size (self->by_name) > 0)
+		g_hash_table_remove_all (self->by_name);
+	if (g_hash_table_size (self->by_path) > 0)
+		g_hash_table_remove_all (self->by_path);
+	if (g_hash_table_size (self->by_type) > 0)
+		g_hash_table_remove_all (self->by_type);
+}
+
+guint64
+_lrg_world3d_get_tree_revision (LrgWorld3D *self)
+{
+	return self->tree_revision;
+}
+
 LrgEntity3D *
 lrg_world3d_find_by_name (LrgWorld3D  *self,
                           const gchar *name)
 {
 	g_return_val_if_fail (LRG_IS_WORLD3D (self), NULL);
 	g_return_val_if_fail (name != NULL, NULL);
-	return lrg_entity3d_find_child (self->root, name, TRUE);
+	{
+		gpointer found;
+
+		if (g_hash_table_lookup_extended (self->by_name, name, NULL, &found))
+			return found;
+		return remember (self->by_name, name, lrg_entity3d_find_child (self->root, name, TRUE));
+	}
 }
 
 LrgEntity3D *
@@ -1534,7 +1599,13 @@ lrg_world3d_find_by_path (LrgWorld3D  *self,
 {
 	g_return_val_if_fail (LRG_IS_WORLD3D (self), NULL);
 	g_return_val_if_fail (path != NULL, NULL);
-	return lrg_entity3d_find_by_path (self->root, path);
+	{
+		gpointer found;
+
+		if (g_hash_table_lookup_extended (self->by_path, path, NULL, &found))
+			return found;
+		return remember (self->by_path, path, lrg_entity3d_find_by_path (self->root, path));
+	}
 }
 
 /* Collector state for the tree walks below. */
@@ -1627,12 +1698,18 @@ lrg_world3d_get_components_of_type (LrgWorld3D *self,
 
 	g_return_val_if_fail (LRG_IS_WORLD3D (self), NULL);
 
-	c.out = g_ptr_array_new ();
-	c.tag = NULL;
-	c.type = component_type;
-	c.root = self->root;
-	lrg_entity3d_foreach (self->root, collect_components, &c);
-	return c.out;
+	c.out = g_hash_table_lookup (self->by_type, GSIZE_TO_POINTER (component_type));
+	if (c.out == NULL)
+	{
+		c.out = g_ptr_array_new ();
+		c.tag = NULL;
+		c.type = component_type;
+		c.root = self->root;
+		lrg_entity3d_foreach (self->root, collect_components, &c);
+		g_hash_table_insert (self->by_type, GSIZE_TO_POINTER (component_type), c.out);
+	}
+	/* the caller may do with its list as it likes */
+	return g_ptr_array_copy (c.out, NULL, NULL);
 }
 
 /* --------------------------------------------------------------------------
@@ -2206,98 +2283,6 @@ lrg_world3d_find_body_entity (LrgWorld3D *self,
  * Frame phases
  * -------------------------------------------------------------------------- */
 
-typedef enum
-{
-	PHASE_UPDATE,
-	PHASE_FIXED,
-	PHASE_LATE
-} Phase;
-
-/* Whether a component of @entity has something to do in @phase. */
-static gboolean
-has_phase (LrgEntity3D *entity,
-           Phase        phase)
-{
-	const GPtrArray *components = _lrg_entity3d_peek_components (entity);
-	guint i;
-
-	for (i = 0; i < components->len; i++)
-	{
-		const LrgComponentClass *klass = LRG_COMPONENT_GET_CLASS (g_ptr_array_index (components, i));
-
-		if (phase == PHASE_UPDATE ? klass->update != NULL :
-		    phase == PHASE_FIXED ? klass->fixed_update != NULL : klass->late_update != NULL)
-			return TRUE;
-	}
-	return FALSE;
-}
-
-/*
- * run_phase:
- *
- * Depth-first, pre-order walk over active entities; components in attach
- * order.  Children and components are snapshotted (with refs) per entity
- * so a component may add or remove entities/components while the phase
- * runs: additions are seen next frame, removals take effect immediately
- * for not-yet-visited siblings only through their active flag.
- */
-static void
-run_phase (LrgEntity3D *entity,
-           Phase        phase,
-           gfloat       dt)
-{
-	g_autoptr(GPtrArray) components = NULL;
-	g_autoptr(GPtrArray) children = NULL;
-	guint i;
-
-	if (!lrg_entity3d_get_active (entity))
-		return;
-
-	/* most entities only draw: there is nothing to call and nothing to keep */
-	if (has_phase (entity, phase))
-		components = components_with_refs (entity);
-	for (i = 0; components != NULL && i < components->len; i++)
-	{
-		LrgComponent *c;
-
-		c = (LrgComponent *)g_ptr_array_index (components, i);
-		if (lrg_component_get_entity (c) != entity)
-			continue;   /* removed by an earlier component this phase */
-
-		switch (phase)
-		{
-		case PHASE_UPDATE:
-			lrg_component_update (c, dt);
-			break;
-		case PHASE_FIXED:
-			lrg_component_fixed_update (c, dt);
-			break;
-		case PHASE_LATE:
-			lrg_component_late_update (c, dt);
-			break;
-		default:
-			break;
-		}
-	}
-
-	if (lrg_entity3d_get_n_children (entity) == 0)
-		return;
-	children = lrg_entity3d_get_children (entity);
-	g_ptr_array_set_free_func (children, g_object_unref);
-	for (i = 0; i < children->len; i++)
-		g_object_ref (g_ptr_array_index (children, i));
-
-	for (i = 0; i < children->len; i++)
-	{
-		LrgEntity3D *child;
-
-		child = (LrgEntity3D *)g_ptr_array_index (children, i);
-		if (lrg_entity3d_get_parent (child) != entity)
-			continue;   /* moved away during this phase */
-		run_phase (child, phase, dt);
-	}
-}
-
 void
 lrg_world3d_update (LrgWorld3D *self,
                     gfloat      delta)
@@ -2306,7 +2291,7 @@ lrg_world3d_update (LrgWorld3D *self,
 
 	g_object_ref (self);
 	self->time += (gdouble)delta;
-	run_phase (self->root, PHASE_UPDATE, delta);
+	_lrg_entity3d_run_phase (self->root, LRG_PHASE_UPDATE, delta);
 	flush_transforms (self);
 	g_object_unref (self);
 }
@@ -2328,7 +2313,7 @@ lrg_world3d_fixed_update (LrgWorld3D *self,
 
 	while (self->accumulator >= self->fixed_step && steps < self->max_substeps)
 	{
-		run_phase (self->root, PHASE_FIXED, self->fixed_step);
+		_lrg_entity3d_run_phase (self->root, LRG_PHASE_FIXED, self->fixed_step);
 		/* agents move after the game logic set their destinations and
 		 * before physics, so kinematic bodies follow them this step */
 		if (self->nav_crowd != NULL)
@@ -2358,7 +2343,7 @@ lrg_world3d_late_update (LrgWorld3D *self,
 	g_return_if_fail (LRG_IS_WORLD3D (self));
 
 	g_object_ref (self);
-	run_phase (self->root, PHASE_LATE, delta);
+	_lrg_entity3d_run_phase (self->root, LRG_PHASE_LATE, delta);
 	flush_transforms (self);
 	g_signal_emit (self, signals[SIGNAL_LATE_UPDATED], 0, delta);
 	g_object_unref (self);

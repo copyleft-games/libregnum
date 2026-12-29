@@ -32,7 +32,7 @@ libregnum/
 │   ├── ecs/                  # World, GameObject, Component + transform/sprite/collider/animator
 │   ├── graphics/             # Window, Renderer, Camera (7 types), Drawable, GltfInfo, ModelAnimator, StaticBatch, BillboardBatch, Terrain, SkyDome, LightSet
 │   ├── input/                # Keyboard, Mouse, Gamepad, InputMap/Action/Binding
-│   ├── audio/                # AudioManager, SoundBank, MusicTrack, WaveData, ProceduralAudio
+│   ├── audio/                # AudioManager, SoundBank, MusicTrack, WaveData, ProceduralAudio, Hrtf (measured heads, .rhrtf, SOFA through src/audio/vendor/libmysofa), Binaural (headphones)
 │   │
 │   │ # Game Systems
 │   ├── ui/                   # 8 widgets, 3 layouts, Theme, Canvas
@@ -83,7 +83,7 @@ libregnum/
 │   │
 │   │ # Infrastructure
 │   ├── i18n/                 # Locale, Localization
-│   ├── net/                  # NetMessage, NetPeer, NetServer, NetClient (TCP), LagCompensator
+│   ├── net/                  # NetMessage, NetPeer, NetServer, NetClient (TCP), LagCompensator, NatTraversal, RelayServer (lrgrelay), MatchBroadcast/Viewer, VirtualInternet
 │   ├── replay/               # Simulation, SimStateful, StateBuffer, InputSnapshot, Replay, RollbackSession (drops, late join, spectators), loopback/UDP (keyed) transports
 │   ├── world3d/              # Level3D, Octree, Sector, Portal, Trigger3D, SpawnPoint3D
 │   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
@@ -97,6 +97,9 @@ libregnum/
 │   ├── liquid/               # Liquid (data), LiquidField, Buoyancy, LiquidFlow (floods), LiquidParticles (3D), LiquidRenderer, LiquidSound, LiquidBubbles
 │   ├── bond/                 # Bond (all exchange between air and liquid, with a ledger), Volatility, bond3d, vessel3d, pipe3d, hatch3d, dew3d, bond-source3d
 │   ├── depth/                # SeaColumn (pressure by depth), HullWall (what plates and shells hold), Hull (rooms, leaks, floods), Implosion, Ship, DepthEars
+│   ├── electric/             # Circuit (nodal, sparse), Wiring (parts by name, cables, heat, harm, .rcircuit), ControlNet, Shock; electric3d, wire3d, breaker3d, appliance3d, control3d, sensor3d, shock3d, ...
+│   ├── machine/              # DriveTrain; machine3d, shaft3d, gearbox3d, winch3d, motor3d, generator3d
+│   ├── life/                 # LrgLife (species, needs, senses, herds, routines, memory), WorldClock, Outdoors, ScentField, Ecology; life3d, creature3d, place3d, door3d, region3d
 │   ├── ocean/                # Sea (spectra), SeaPatch (wakes), Surf, Ocean (a LiquidField), OceanComponent, RaftComponent + DeckWater, Swimmer(Component), Decompression, OceanSound
 │   ├── groom/                # Groom (.rgroom), GroomLayer, Feather, GroomCoat, GroomComponent, Scatter, InstanceSet
 │   ├── generate/             # AssetGenerator interface (mock, HTTP, ai-glib), AssetRequest, AssetCleanup, validation
@@ -589,6 +592,37 @@ lrg_procedural_audio_play (synth);
  * lrg_procedural_audio_update () each frame stays harmless */
 ```
 
+### Life (0.43)
+
+`src/life/`, `src/animation/lrg-gait.*`; docs: `docs/modules/life/`, `docs/guides/{living-world,npc-day,life-recipes}.org`.
+
+- One `life3d` a level owns the state (`LrgLife`, `LrgEcology`, clock, outdoors, scent); register it with an `LrgSimulation`, never a creature. It also saves the level's `nav-agent`s and trees.
+- `lrg_life_step()` is simulation: `lrg_det_*` only, creatures in id order, signals after the whole step (`tell_all`). `tests/test-life-golden.c` holds the sums of two days and ten years; renew them with `LRG_UPDATE_GOLDEN=1` only when a change means it, and say so. Its `crowd-off` sum is 0.42's and must not change.
+- `tests/test-senses.c` has the laws of sight and hearing a second time: change `docs/modules/life/senses.org`, the code and the test together.
+- The life begins with a level's second step (`ready`): bodies exist only then, and creatures saw through walls before.
+- Noticing is quadratic in creatures; `_lrg_life_notice()` leaves out species nobody minds before it measures. Benches: `lrg-bench -s life-near|life-mid|life-regions`.
+- The recipes and guides are tests: `tests/test-life-recipes.c` reads their levels by `CUSTOM_ID`.
+- `LrgGait` only draws (floats, libm allowed); nothing in the simulation may read it.
+
+### Electricity and Machines (0.42)
+
+`src/electric/`, `src/machine/`; docs: `docs/modules/{electric,machine}/`, `docs/guides/{wiring-a-building,power-recipes}.org`.
+
+- One `electric3d` (and `machine3d`) a level owns the state (`LrgWiring` on an `LrgCircuit`, `LrgDriveTrain`); parts only register. Register the owner with an `LrgSimulation`, never a part.
+- Order in `lrg_wiring_step()`: control logic (sees the meters of the step before), the cables' heat, the circuit (emits `opened`), what broke, then `harmed` and `spark`. `machine3d` steps in its own `fixed_update`. Handlers may remove the part, its entity or the owner: loops snapshot ids and look them up again.
+- `LrgCircuit` works only on islands where something changed; `lrg_circuit_get_work()` counts it and tests assert the counts. Do not touch a part each step with a value it already has.
+- `watts` of a transformer is what it takes for itself. `joint3d` limits and motors count how the target moves.
+- What a winch hangs on is a `reeled` distance joint (`src/physics/lrg-joint-private.h`): the rope's speed is its bias, so the load has a velocity.
+- The recipes page is a test: `tests/test-power-recipes.c` reads its levels by `CUSTOM_ID`. A changed recipe needs its case changed too.
+
+### Listening (0.41)
+
+`LrgBinaural` filters by a measured head (`LrgHrtf`, `data/hrtf/`); docs: `docs/modules/audio/{binaural,hrtf-profiles,mixer}.org`.
+
+- The player's choice (`lrg_audio_manager_set_listening()`, `set_mono()`, kept by `LrgAudioSettings`) outranks a level's `ears`; `LrgAirSoundComponent` polls it (`follow_player()`), except when it renders offline.
+- With the default `game`, every output stays byte for byte that of 0.40 (`tests/test-binaural-off.c`).
+- Nothing in `lrg_binaural_add*()` or `render()` may allocate, lock or wait. The mixer does both, so it renders on its own thread (`src/audio/lrg-mixer-thread.c`), never in the device's callback.
+
 ### Wave Data (Audio Samples)
 
 ```c
@@ -758,6 +792,16 @@ Pages: `docs/guides/multiplayer.org`, `docs/modules/replay/{rollback,udp-transpo
 - **`LrgUdpTransport`** with a key: a new peer salt is accepted only from a hello that echoes ours; data counters never repeat under one key; the replay window is checked before and marked after decryption. Never log keys, never compare tags with `memcmp`.
 - **`LrgLagCompensator`** is pure logic: square roots only, no libm transcendentals; query numbers may come straight from a client, so anything impossible misses.
 
+### Reaching Each Other (0.44.0)
+
+Pages: `docs/modules/net/{nat,relay,fan-out}.org`, `docs/guides/hosting-a-relay.org`, `docs/modules/{electric,life}/multiplayer.org`.
+
+- **`src/net/lrg-secure-link.c`** is the only place with keys: X25519 per link, HKDF, ChaCha20-Poly1305. `LrgUdpTransport`, `LrgSealedTransport` and the traversal use it. Every secret is wiped with `OPENSSL_cleanse()`; any wire change bumps `LRG_LINK_VERSION` and `udp-transport.org#wire`.
+- **The relay** (`lrg-relay-{server,client,ticket}.c`) sees no key. It answers nothing longer than the question to an address that has not returned its cookie, and `test-relay` counts that. A change on the wire bumps `LRG_RELAY_VERSION` and `relay.org#relay-wire`. `lrgrelay` links only `LRGRELAY_OBJECTS`: no raylib, no engine; keep it so (`make lrgrelay` in the container has no graphics headers).
+- **A broadcast** sends only final frames; `finish()` waits for the last ones. `test-fan-out` runs the players on a line longer than the input delay, or the newest frames are final at once and such a bug does not show.
+- **Everything here takes a clock** (`_set_time_func()`, `lrg_relay_server_step (now, unix_time)`): tests run on `LrgVirtualInternet` and never sleep.
+- **Guests are told, they do not decide**: `_lrg_wiring_set_told()`, `_lrg_control_net_set_told()`, `_lrg_life_set_told()`. A new way to change such an object needs the same check. What `LrgLifeReplicator` sends must stay what can be seen (`/life-net/intentions`).
+
 ### Worlds Shown Elsewhere: Tiled, World UI, Actors, Remote View (0.11.0)
 
 Generic pieces an application uses to put its own actors into a world and show it inside another program (clawtilla's office view is the first user):
@@ -805,7 +849,7 @@ One damage model for every environment; the module index is `docs/modules/destru
 - **Physics callbacks queue**: never apply damage inside an `LrgDynamicsWorld` signal; queue it. The world only listens to `contact-added` while bodies are bound (the dynamics world computes contact info only while someone listens).
 - **Implementations** call `lrg_destructible_emit_state_changed()` for changes outside `apply_damage` (the wrapper emits for `apply_damage` and `restore`), `lrg_destructible_emit_debris_spawned()` for each new body, keep bounds current and load all-or-nothing.
 - **Effects** never open the audio device (`IsAudioDeviceReady()`, not `grl_audio_device_get_default()`, which opens it); clips are synthesized by `lrg_destruction_effects_preload_sounds()` on a worker into a refcounted cache.
-- **Test gates** (in `make test`): `tests/test-api-coverage.sh` fails when a function documented `Since: 0.16` is not called by any test (`--since 0.15 --list` shows older gaps); `tests/test-doc-snippets.sh` compiles every C block of the destruction pages (statement lists are wrapped in a function; a column-0 `{` or `#include`/`typedef`/`G_DECLARE` makes a block a whole file; `:snippet no` skips one; `:snippet run` blocks are whole programs, linked and run, exit 0; a `for` body brace at column 0 also makes a block a whole file, so write such blocks as functions).
+- **Test gates** (in `make test`): `tests/test-signal-handlers.py` compares the parameters of every signal handler with its `g_signal_new()` (0.41; the cast hides a wrong one, which then crashes or only works on Linux); `tests/test-api-coverage.sh` fails when a function documented `Since: 0.16` is not called by any test (`--since 0.15 --list` shows older gaps); `tests/test-doc-snippets.sh` compiles every C block of the destruction pages (statement lists are wrapped in a function; a column-0 `{` or `#include`/`typedef`/`G_DECLARE` makes a block a whole file; `:snippet no` skips one; `:snippet run` blocks are whole programs, linked and run, exit 0; a `for` body brace at column 0 also makes a block a whole file, so write such blocks as functions).
 - **Fracture (0.16)**: `LrgFracture` takes any closed outward mesh; patterns, bonds (`get_bond`), hierarchies and worker jobs (`build_start`/`job_wait`, picked up at a fixed tick). Cut geometry lives in `src/physics/lrg-fracture-geometry.c`; any change there must pass `LRG_TEST_FUZZ_ROUNDS=6000 test-fracture-shapes -p /fracture/shapes/fuzz-blobs` (block solids found every bug the analytic tests missed: shared bridge corners, collinear corners on diagonals, edge-touching solids).
 - **Structures (M3)**: `LrgStressSolver` solves J M^-1 J^T x = -J v0 with preconditioned conjugate gradients (Gauss-Seidel needed ~16000 sweeps for an 8-node chain; CG converges in < 64). `LrgDestructibleMesh` keeps falling clusters' nodes and bonds in the graph, moves them with the body and anchors them at contacts (`evaluate_clusters`), so a building cut off its foundation folds instead of standing rigid; real strengths hold buildings up, games lower `strength-scale` (the example: 0.2). Bond tension is bending minus axial compression (the kern rule, 0.16 M6): walls under their own weight hold. Parts must not overlap (they bond only where faces lie on each other). `destructible-mesh3d` joins on its first fixed update; a `structure` stands from the next tick. In a level, a node's `destructible:` block (0.16.2) is parsed into that component description (`parse_destructible()` in `lrg-level-serializer.c`) and saved in component form; never give it its own node object. `LrgDestructibleStructure` (0.16.4) names a mesh's parts: a prepared mesh grows (`grow()` shares `add_part_chunks`/`bond_part`/`bond_touching`/`anchor_chunks` with `prepare()`; keep `bond_touching`'s pair order, the golden depends on it) and drops a part in place (`drop_part_chunks`); removed parts keep their indices, restore keeps them removed, and a state from another membership is refused. The component's structures are `LrgDestructibleStructure`s (object data on the world); members are named by GUID, else entity name.
 - **2D (M5)**: the 2D `LrgPhysicsWorld` resolves contacts only with `contact-solver` on (default off keeps old games unchanged; `src/physics/lrg-collide2d.c` is the narrow phase). Polygon shapes are convex and CCW; chain shapes are two-sided, static only, and never collide with each other. `LrgDestructibleTerrain2D`, `LrgDestructibleTilemap`, `LrgSpriteShatter` (`docs/modules/destruction/2d.org`) all take `units-per-meter`: materials and stress are in metres, positions in world units. The tilemap's stress graph is built over the intact picture (solver state indices depend on it); `rebuild()` adopts a hand-edited layer.

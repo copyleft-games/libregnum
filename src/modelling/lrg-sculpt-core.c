@@ -462,6 +462,29 @@ _lrg_sculpt_core_detach_triangle (LrgSculptCore *self,
  * Normals
  * ========================================================================== */
 
+/* What the parts of a normal are counted in.  Triangles get other numbers when some go,
+ * and with them another order round a point; whole numbers have the same sum in any order,
+ * so that a normal is the same to the bit whenever it is made. */
+#define NORMAL_PARTS (1099511627776.0)   /* 2^40 to one */
+
+/* Whether a face decides before another where all cancel out: the larger, and of two that
+ * are as large one of them, whichever is met first. */
+static gboolean
+is_larger (gdouble        area,
+           const gdouble *face,
+           gdouble        size,
+           const gdouble *largest)
+{
+	gint k;
+
+	if (area != size)
+		return area > size;
+	for (k = 0; k < 3; k++)
+		if (face[k] != largest[k])
+			return face[k] > largest[k];
+	return FALSE;
+}
+
 /* Computes the normals at a point again, of the point and its vertices. */
 static void
 update_point_normals (LrgSculptCore *self,
@@ -469,7 +492,8 @@ update_point_normals (LrgSculptCore *self,
 {
 	const guint32 *indices = self->mesh->indices;
 	gfloat        *normals = (gfloat *) self->mesh->attrs[LRG_MESH_ATTRIBUTE_NORMAL];
-	gdouble        total[3] = { 0.0, 0.0, 0.0 };
+	gint64         totals[3] = { 0, 0, 0 };
+	gdouble        total[3];
 	gdouble        largest[3] = { 0.0, 1.0, 0.0 };
 	gdouble        size = 0.0;
 	guint32        v;
@@ -478,7 +502,8 @@ update_point_normals (LrgSculptCore *self,
 
 	for (v = point; v != SC_NONE; v = self->next[v])
 	{
-		gdouble sum[3] = { 0.0, 0.0, 0.0 };
+		gint64  sums[3] = { 0, 0, 0 };
+		gdouble sum[3];
 
 		if (self->group[v] != v)
 			continue;
@@ -508,17 +533,20 @@ update_point_normals (LrgSculptCore *self,
 			}
 			if (!_lrg_mv_normalize (face) || !_lrg_mv_normalize (e1) || !_lrg_mv_normalize (e2))
 				continue;
-			if (area > size)
+			if (is_larger (area, face, size, largest))
 			{
 				size = area;
 				memcpy (largest, face, sizeof largest);
 			}
 			angle = acos (CLAMP (_lrg_mv_dot (e1, e2), -1.0, 1.0));
 			for (k = 0; k < 3; k++)
-				sum[k] += face[k] * angle;
+				sums[k] += llrint (face[k] * angle * NORMAL_PARTS);
 		}
 		for (k = 0; k < 3; k++)
-			total[k] += sum[k];
+		{
+			totals[k] += sums[k];
+			sum[k] = (gdouble) sums[k] / NORMAL_PARTS;
+		}
 		/* triangles that cancel out leave the largest to decide, so that the
 		 * normal never depends on what it was before */
 		if (!(_lrg_mv_dot (sum, sum) > 1e-16) || !_lrg_mv_normalize (sum))
@@ -529,6 +557,8 @@ update_point_normals (LrgSculptCore *self,
 	for (v = point; v != SC_NONE; v = self->next[v])
 		if (self->group[v] != v)
 			memcpy (normals + (gsize) v * 3, normals + (gsize) self->group[v] * 3, 3 * sizeof (gfloat));
+	for (k = 0; k < 3; k++)
+		total[k] = (gdouble) totals[k] / NORMAL_PARTS;
 	if (!(_lrg_mv_dot (total, total) > 1e-16) || !_lrg_mv_normalize (total))
 		memcpy (total, largest, sizeof total);
 	for (k = 0; k < 3; k++)

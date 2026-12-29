@@ -73,6 +73,20 @@ void lrg_rope_set_anchors (LrgRope      *self,
                            const gfloat *end);
 
 /**
+ * lrg_rope_set_loose:
+ * @self: an #LrgRope
+ * @loose: whether its last point is held by nothing
+ *
+ * Lets go of the far end: a rope that was cut. Its second anchor then only says where
+ * the end was to begin with.
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_rope_set_loose (LrgRope  *self,
+                         gboolean  loose);
+
+/**
  * lrg_rope_set_gravity:
  * @self: an #LrgRope
  * @gravity: acceleration along Y in units per second squared (negative
@@ -102,7 +116,7 @@ void lrg_rope_set_damping (LrgRope *self,
  * "soft" of #LrgSubstanceParts switches it on for ropes of a level.  Say it before the
  * first step.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_rope_set_keeps_speed (LrgRope *self,
@@ -114,7 +128,7 @@ void lrg_rope_set_keeps_speed (LrgRope *self,
  *
  * Returns: what lrg_rope_set_keeps_speed() said
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_rope_get_keeps_speed (LrgRope *self);
@@ -130,7 +144,7 @@ gboolean lrg_rope_get_keeps_speed (LrgRope *self);
  * the floor has one of 0.5.  Being moved out of a plane never makes a point faster.  The
  * part "soft" of #LrgSubstanceParts switches it on for ropes of a level.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_rope_set_rests (LrgRope *self,
@@ -142,7 +156,7 @@ void lrg_rope_set_rests (LrgRope *self,
  *
  * Returns: what lrg_rope_set_rests() said
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_rope_get_rests (LrgRope *self);
@@ -157,7 +171,7 @@ gboolean lrg_rope_get_rests (LrgRope *self);
  * Returns: what friction took from it since it was made, J for each kg of it: a rope knows no
  *   weight
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_rope_get_rubbed (LrgRope *self);
@@ -259,7 +273,7 @@ gfloat lrg_rope_get_tension (LrgRope *self);
  *
  * Returns: %FALSE when it has no such point, or that is no plane
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_rope_set_point_plane (LrgRope      *self,

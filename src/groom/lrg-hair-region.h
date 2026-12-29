@@ -39,7 +39,7 @@ G_BEGIN_DECLS
  * Places of a head where hair grows.  They lie over each other: of regions the later one
  * counts, of ties the first.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 typedef enum
 {
@@ -72,7 +72,7 @@ G_DECLARE_FINAL_TYPE (LrgHairRegion, lrg_hair_region, LRG, HAIR_REGION, GObject)
  *
  * Returns: (transfer full): a region that changes nothing yet
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgHairRegion * lrg_hair_region_new (LrgHairPlace place);
@@ -89,7 +89,7 @@ G_DECLARE_FINAL_TYPE (LrgHairTie, lrg_hair_tie, LRG, HAIR_TIE, GObject)
  *
  * Returns: (transfer full): a tie at the back of the head
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgHairTie * lrg_hair_tie_new (LrgHairPlace takes,

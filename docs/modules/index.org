@@ -56,7 +56,7 @@ loaded module.
 :CUSTOM_ID: replay-module
 :END:
 
-=LrgSimulation= runs a game as a deterministic function of seed, initial state and per-tick =LrgInputSnapshot= input, with =LrgSimStateful= objects (random streams, timers and physics worlds included) for save/load and checksums and a desync detector.  =LrgReplay= records and plays back sessions (YAML header + delta-encoded body; =--record=, =--replay=, =--replay-headless= in templates), =lrg_replay_check_golden()= turns replays into golden-file regression tests, and =LrgRollbackSession= is GGPO-style rollback netcode with time synchronisation, disconnects, late joiners and spectators over a loopback (latency/jitter/loss simulating) or an encrypted, authenticated UDP transport ([[file:replay/udp-transport.org][udp-transport.org]]).  For games with a server, =LrgLagCompensator= judges shots by what the shooter saw ([[file:net/lag-compensation.org][lag-compensation.org]]).
+=LrgSimulation= runs a game as a deterministic function of seed, initial state and per-tick =LrgInputSnapshot= input, with =LrgSimStateful= objects (random streams, timers and physics worlds included) for save/load and checksums and a desync detector.  =LrgReplay= records and plays back sessions (YAML header + delta-encoded body; =--record=, =--replay=, =--replay-headless= in templates), =lrg_replay_check_golden()= turns replays into golden-file regression tests, and =LrgRollbackSession= is GGPO-style rollback netcode with time synchronisation, disconnects, late joiners and spectators over a loopback (latency/jitter/loss simulating) or an encrypted, authenticated UDP transport ([[file:replay/udp-transport.org][udp-transport.org]]).  For games with a server, =LrgLagCompensator= judges shots by what the shooter saw ([[file:net/lag-compensation.org][lag-compensation.org]]). Players behind home routers meet with =LrgNatTraversal= ([[file:net/nat.org][nat.org]]) at a relay of your own ([[file:net/relay.org][relay.org]]), which also copies a match to hundreds of viewers ([[file:net/fan-out.org][fan-out.org]]).
 
 *** [[file:crypto/index.org][Cryptographic Primitives Module]] - big integers, SRP-6a, ARC4
 :PROPERTIES:
@@ -225,6 +225,24 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :CUSTOM_ID: liquid-module
 :END:
 =LrgBuoyancy= lets bodies float, sink and slam by their real shape ([[file:liquid/bodies.org][bodies.org]]). =LrgLiquidFlow= floods buildings through whatever is open ([[file:liquid/flow.org][flow.org]]). =LrgLiquidParticles= splashes, pours and fills glasses in three dimensions, drawn by =LrgLiquidRenderer= ([[file:liquid/particles.org][particles.org]]). =LrgLiquidSound= and =LrgLiquidBubbles= make it heard ([[file:liquid/sound.org][sound.org]]).
+
+*** [[file:life/index.org][Life Module]] - Animals and people with needs, senses and fears
+:PROPERTIES:
+:CUSTOM_ID: life-module
+:END:
+=LrgLife= lets creatures get hungry, smell, listen, flee and hunt ([[file:life/needs.org][needs.org]], [[file:life/senses.org][senses.org]]); they keep together as [[file:life/herds.org][herds]], or keep hours ([[file:life/routines.org][routines.org]]), remember and gossip ([[file:life/memory.org][memory.org]]), and fill a land as numbers that become creatures near a player ([[file:life/ecology.org][ecology.org]]); =gait3d= walks a deer, a wolf and a dog on four legs ([[file:life/bodies.org][bodies.org]]); =life3d= and =creature3d= bring them into levels ([[file:life/creature.org][creature.org]]), with one clock and one weather for all ([[file:life/outdoors.org][outdoors.org]]).
+
+*** [[file:electric/index.org][Electric Module]] - Circuits, fuses, batteries, lamps
+:PROPERTIES:
+:CUSTOM_ID: electric-module
+:END:
+=LrgCircuit= solves sources, wires, switches, transformers, loads and batteries exactly, with books of the energy ([[file:electric/circuit.org][circuit.org]]); fuses, breakers and residual-current devices open by their standards ([[file:electric/protection.org][protection.org]]).
+
+*** [[file:machine/index.org][Machine Module]] - Shafts, gears, belts, winches, motors and generators
+:PROPERTIES:
+:CUSTOM_ID: machine-module
+:END:
+=LrgDriveTrain= turns shafts that gears, belts, clutches, freewheels and differentials join ([[file:machine/drive-train.org][drive-train.org]]); motors draw by their load and feed when they are driven ([[file:machine/motors.org][motors.org]]).
 
 *** [[file:bond/index.org][Bond Module]] - Air and liquid joined: trapped air, pipes and tanks, steam, bubbles, burning oil
 :PROPERTIES:

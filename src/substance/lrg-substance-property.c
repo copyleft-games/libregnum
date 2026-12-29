@@ -656,6 +656,8 @@ static const struct
 	{ "electricity", {
 		{ "resistivity", "ohm m", 0, 1e30, 1e-9, 1e24, NAN, NULL, "electric resistance of a metre cube", "electrical-resistivity" },
 		{ "magnetic-permeability", "1", 0, 1e7, 0.99, 1e5, 1.0, NULL, "relative; far above 1: a magnet holds it", "permeability magnetic" },
+		{ "working-temperature", "K", 1, 1e5, 300, 1500, NAN, NULL, "round a wire: it lasts 20 years at it", NULL },
+		{ "short-circuit-temperature", "K", 1, 1e5, 350, 2000, NAN, NULL, "round a wire: the most that is allowed for 5 seconds", NULL },
 	} },
 	{ "loose", {
 		{ "rest-angle", "degrees", 0, 90, 5, 60, NAN, NULL, "slope of a heap of it", "angle-of-repose" },

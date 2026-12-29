@@ -8,7 +8,7 @@
 
 One =bond3d= anywhere joins what the level has: the rooms of its =air-flow3d= (or =air3d=), the floors of its =liquid3d=, each =water3d=. The other parts need it. Without one, water and air of a level do not know of each other: a flood in a closed room does not press its air, and nothing comes up in bubbles.
 
-#+begin_src yaml
+#+begin_src yaml :load level
 - name: Air
   components:
     - {type: air3d, props: {quality: medium}}
@@ -42,6 +42,8 @@ One =bond3d= anywhere joins what the level has: the rooms of its =air-flow3d= (o
 | =bond-source3d= (=LrgBondSourceComponent=, =lrg_bond_source_component_new()=) | =what=, a gas or a liquid; =mass= at once and =rate= in g/s; =bubble=; =lit= holds a flame to it. =shows= names a disc that becomes the slick, =flames= an entity that is there while it burns |
 
 In a level with a =bond3d= the gas has a grid of its own, besides the one that sound uses: to sound deep water is something solid that reflects, to the gas it is not. That costs the memory and the updates of a second grid.
+
+Pumps and heated vessels run by themselves, or by current with an [[file:../electric/appliances.org][=appliance3d=]] beside them (0.42).
 
 A door that opens needs nothing: the grids see it, and water and air change places through it. Valves, pumps, burners and lids go over the network with the other switches ([[file:../air/multiplayer.org][several machines]]); how full a tank is does not, so each machine works that out for itself.
 

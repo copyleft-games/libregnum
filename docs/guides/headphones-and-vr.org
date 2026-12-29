@@ -1,0 +1,261 @@
+#+title: Headphones and VR
+#+description: From a silent level to a drone that is heard overhead: binaural ears, a sound that can be placed, what the player listens with, the head of a VR headset, and finding the measured head for one's ears
+#+authors: Zach Podbielniak
+#+categories: libregnum guides audio vr
+#+created: 2026-12-26T22:30:00-05:00
+#+updated: 2026-12-26T22:30:00-05:00
+#+version: 0.41
+
+* Headphones and VR
+:PROPERTIES:
+:CUSTOM_ID: headphones
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > Headphones and VR
+#+end_quote
+
+Two loudspeakers can put a sound to the left and to the right. Headphones can put it above, below and behind, for each ear can be given exactly what it would hear. This guide takes a silent level to a drone that flies over the player's head, first into a file, then for a player who has headphones or a headset. The reference is under [[file:../modules/audio/binaural.org][Binaural sound]] and [[file:../modules/audio/hrtf-profiles.org][Measured heads]].
+
+[[file:../examples/images/binaural-demo.png]]
+
+** 1. A level with ears
+:PROPERTIES:
+:CUSTOM_ID: headphones-level
+:END:
+Three things make a sound heard in its place:
+
+#+begin_src yaml :load level
+type: level
+name: yard
+nodes:
+  - name: Ground
+    transform: {location: [0, -0.5, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 24, size_y: 1, size_z: 24}}
+    collider: {type: box, size: [24, 1, 24]}
+  - name: Sound                       # 1. air that carries it, and the ears
+    transform: {location: [0, 4, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 24, size-y: 10, size-z: 24, cell: 0.25, live-cell: 0, full-scale: 85, ears: binaural}}
+  - name: Player                      # 2. a head
+    transform: {location: [0, 1.7, 0]}
+    components: [{type: audio-listener}]
+  - name: Drone                       # 3. a source that goes through the air
+    transform: {location: [0, 1.7, -4]}
+    components: [{type: audio-source, props: {loop: true, autoplay: true, air-level: 80}}]
+#+end_src
+
+- =air-level= is how loud the drone is a metre away, in decibels. Without it the source does not go through the air and only has a balance.
+- =full-scale= is how loud a sound may get before it clips. The default, 120, leaves room for a shot, and a drone is hardly heard next to that; a quiet level sets it lower.
+- A level with an =air3d= sets =ears= there; it has an =air-sound3d= of its own.
+
+** 2. A drone overhead
+:PROPERTIES:
+:CUSTOM_ID: headphones-program
+:END:
+The whole program. It needs neither window nor sound card: it flies the drone from in front over the head to the back, in six seconds, and writes what the two ears hear.
+
+#+begin_src c :snippet run
+#define RATE   (48000u)
+#define FRAME  (800u)                       /* samples in a sixtieth of a second */
+
+static const gchar yard[] =
+	"type: level\n"
+	"name: yard\n"
+	"nodes:\n"
+	"  - name: Ground\n"
+	"    transform: {location: [0, -0.5, 0]}\n"
+	"    visual: {kind: primitive, primitive: cube, params: {size_x: 24, size_y: 1, size_z: 24}}\n"
+	"    collider: {type: box, size: [24, 1, 24]}\n"
+	"  - name: Sound\n"
+	"    transform: {location: [0, 4, 0]}\n"
+	"    components: [{type: air-sound3d, props: {size-x: 24, size-y: 10, size-z: 24, cell: 0.25, live-cell: 0, full-scale: 85, ears: binaural}}]\n"
+	"  - name: Player\n"
+	"    transform: {location: [0, 1.7, 0]}\n"
+	"    components: [{type: audio-listener}]\n"
+	"  - name: Drone\n"
+	"    transform: {location: [0, 1.7, -4]}\n"
+	"    components: [{type: audio-source, props: {loop: true, autoplay: true, air-level: 80}}]\n";
+
+/* Four rotors: a hum, and the air that they chop.  Without its high notes nobody could
+ * tell above from below. */
+static LrgWaveData *
+make_drone (void)
+{
+	g_autofree gfloat *samples = g_new (gfloat, RATE);
+	g_autoptr(GRand)   rand = g_rand_new_with_seed (1);
+	guint              i;
+
+	for (i = 0; i < RATE; i++)
+	{
+		const gdouble t = (gdouble) i / RATE;
+		const gdouble chop = 0.5 + 0.5 * sin (2.0 * G_PI * 92.0 * t);
+
+		samples[i] = (gfloat) (0.2 * sin (2.0 * G_PI * 184.0 * t) + 0.25 * chop * g_rand_double_range (rand, -1.0, 1.0));
+	}
+	return lrg_wave_data_new_from_samples (RATE, 32, 1, (const guint8 *) samples, RATE * sizeof (gfloat));
+}
+
+int
+main (void)
+{
+	g_autofree gchar         *path = g_build_filename (g_get_tmp_dir (), "yard.rlevel", NULL);
+	g_autofree gchar         *out = g_build_filename (g_get_tmp_dir (), "drone-overhead.wav", NULL);
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	g_autoptr(LrgAudioMixer)  mixer = lrg_audio_mixer_new (RATE, 2);
+	g_autoptr(LrgWaveData)    wave = make_drone ();
+	g_autoptr(LrgLevel)       level = NULL;
+	g_autoptr(GArray)         heard = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(LrgWaveData)    result = NULL;
+	LrgAirSoundComponent     *sound;
+	LrgEntity3D              *drone;
+	guint                     i;
+
+	if (!lrg_engine_startup (lrg_engine_get_default (), &error) ||          /* knows the components */
+	    !g_file_set_contents (path, yard, -1, &error) || (level = lrg_level_load_world3d (path, world, &error)) == NULL)
+	{
+		g_printerr ("%s\n", error->message);
+		return 1;
+	}
+	sound = lrg_air_sound_component_find (world);
+	drone = lrg_world3d_find_by_name (world, "Drone");
+	lrg_air_sound_component_set_mixer (sound, mixer);
+	lrg_audio_source_component_set_wave (LRG_AUDIO_SOURCE_COMPONENT (lrg_entity3d_get_component (drone, LRG_TYPE_AUDIO_SOURCE_COMPONENT)), wave);
+	/* a game leaves this out: here nothing is played, and every step may take its time */
+	lrg_air_sound_set_offline (lrg_air_sound_component_get_sound (sound), TRUE);
+
+	for (i = 0; i < 6 * 60; i++)
+	{
+		const gdouble      way = G_PI * i / (6 * 60);        /* from in front, over the head, to the back */
+		g_autofree gfloat *block = NULL;
+		gsize              n = 0;
+
+		lrg_entity3d_set_position_xyz (drone, 0.0f, (gfloat) (1.7 + 4.0 * sin (way)), (gfloat) (-4.0 * cos (way)));
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		block = lrg_audio_mixer_render (mixer, FRAME, &n);
+		g_array_append_vals (heard, block, (guint) n);
+	}
+	result = lrg_wave_data_new_from_samples (RATE, 32, 2, (const guint8 *) heard->data, (gsize) heard->len * sizeof (gfloat));
+	if (!lrg_wave_data_export_wav (result, out, &error))
+	{
+		g_printerr ("%s\n", error->message);
+		return 1;
+	}
+	g_print ("Listen with headphones: %s\n", out);
+	lrg_engine_shutdown (lrg_engine_get_default ());
+	return 0;
+}
+#+end_src
+
+Put on headphones, close your eyes and play the file. In front and behind are the hardest to tell apart; step 6 is about that.
+
+In a game with a sound card, leave the mixer and =lrg_air_sound_set_offline()= out: the component plays into the mixer of the =LrgAudioManager=, and =lrg_audio_manager_update()= in each frame does the rest.
+
+** 3. Sounds that can be placed
+:PROPERTIES:
+:CUSTOM_ID: headphones-sounds
+:END:
+An ear tells above from below by what its folds do to notes over 4 kHz. So the sound decides more than any setting:
+
+| Sound | |
+|-------+-|
+| Rotors, rain, steps on gravel, a voice with its s and t, keys, sparks | easy to place |
+| A hum, thunder far away, a bass, a flute | left and right only, as in life |
+| A file that was saved with a low bit rate | often cut off at 10 kHz: use better ones |
+
+- Give the source *one channel*. In stereo it has a place of its own already.
+- Take the room out of the recording. The level makes the echoes, and two rooms at once sound like none.
+- Without any echo a sound seems to be inside of the head. Ground and walls bring it out; the drone's yard has only its ground.
+
+** 4. What the player has on
+:PROPERTIES:
+:CUSTOM_ID: headphones-settings
+:END:
+Binaural sound over loudspeakers is thin and has no place. Only the player knows which it is, so ask, on the first start and in the settings. The answer counts more than what any level says:
+
+#+begin_src c
+static void
+on_headphones_chosen (LrgSettings *settings, gboolean headphones)
+{
+	LrgAudioSettings *audio = lrg_settings_get_audio (settings);
+
+	lrg_audio_settings_set_listening (audio, headphones ? LRG_AUDIO_LISTENING_HEADPHONES : LRG_AUDIO_LISTENING_SPEAKERS);
+	lrg_settings_group_apply (LRG_SETTINGS_GROUP (audio));
+}
+#+end_src
+
+The settings also have =head= (whose ears), =mono-audio= for somebody who hears with one ear, and =audio-device= for the output; see [[file:../modules/settings/index.org::#lrgaudiosettings][audio settings]]. With mono nothing is binaural.
+
+** 5. A headset
+:PROPERTIES:
+:CUSTOM_ID: headphones-vr
+:END:
+In VR the sounds must stay where they are while the head turns. =vr-head= holds an entity where the headset is, and an =audio-listener= beside it hears from there. The parent stands for the floor of the player's room: move that one to walk.
+
+#+begin_src yaml :load level
+- name: Room
+  transform: {location: [0, 0, 0]}
+  children:
+    - name: Head
+      transform: {location: [0, 1.7, 0]}
+      components: [{type: vr-head}, {type: audio-listener}]
+#+end_src
+
+#+begin_src c
+static void
+set_up_headset (LrgVRService *service)
+{
+	LrgAudioManager *manager = lrg_audio_manager_get_default ();
+
+	lrg_vr_service_set_default (service);                       /* which every vr-head follows */
+	lrg_audio_manager_set_listening (manager, LRG_AUDIO_LISTENING_HEADPHONES, NULL);
+	lrg_audio_manager_set_mixer_thread (manager, TRUE);         /* a turn is heard at once, not 85 ms late */
+}
+#+end_src
+
+- Turn the mixer's thread on. A turn that is heard late moves the sounds with the head, and that is worse than no binaural sound at all. [[file:../modules/audio/mixer.org::#mixer-thread][What it asks of you]].
+- Without a headset =lrg_vr_stub_new_simulated()= is one, and the tests of a game can turn its head.
+
+** 6. In front or behind
+:PROPERTIES:
+:CUSTOM_ID: headphones-front
+:END:
+Between the front and the back nothing changes but the colour, and the colour is that of somebody else's ears. Three things help, the best first:
+
+1. *A head that turns.* When the player turns right and the sound goes to the left ear, it is in front. With a headset this comes by itself; in a game with a mouse, looking round does the same.
+2. *Something to see* where it comes from, once, early.
+3. *Another head.* Six measured ones come with the engine. [[file:../modules/audio/hrtf-profiles.org::#hrtf-fitting][The listening test]] finds the best of them in some minutes, and [[file:../examples/hrtf-fitting.org][the example]] is one to take over. Who has a measurement of their own ears [[file:../modules/audio/hrtf-profiles.org::#hrtf-own][can use it]].
+
+** 7. Looking instead of listening
+:PROPERTIES:
+:CUSTOM_ID: headphones-check
+:END:
+#+begin_src sh
+lrgeditorctl air heads                 # the measured heads there are
+lrgeditorctl air sounds                # each source: how loud, which side, above or below
+lrghrtf picture ku100 ku100.png        # what a head does to each direction
+#+end_src
+
+The [[file:../editor/air.org][Air panel]] says the same on its page of sounds, draws the head at the listener and the ways that reach it.
+
+[[file:../editor/images/air-ears.png]]
+
+** When something is wrong
+:PROPERTIES:
+:CUSTOM_ID: headphones-trouble
+:END:
+| What | Why |
+|------+-----|
+| Nothing is heard | the source has no =air-level=, or is outside of the box of =air-sound3d= |
+| It is very quiet | =full-scale= is far above the sounds of the level |
+| It is only left and right | the player's setting is =speakers= or mono, which counts more than the level; or the sound has no high notes |
+| "a ball hears instead" | no head was found: =lrghrtf list=, and =LRG_HRTF_PATH= for a folder of your own |
+| Everything is thin | headphones were chosen and loudspeakers play |
+| Sounds move with the head | the =audio-listener= is not on the entity of =vr-head=, or the mixer's thread is off |
+| It costs too much | =lrg_air_sound_set_max_filters()= with 8 instead of 16: only the loudest have a filter of their own |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: headphones-see
+:END:
+[[file:../modules/audio/binaural.org][Binaural sound]], [[file:../modules/audio/hrtf-profiles.org][Measured heads]], [[file:../modules/air/sound.org][How sound travels]], [[file:../modules/vr/index.org::#vr-head][The head in a level]], [[file:audio.org][Audio guide]], [[file:../examples/binaural-demo.org][A drone around your head]].

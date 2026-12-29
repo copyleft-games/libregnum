@@ -395,7 +395,7 @@ lrg_coat_water_component_class_init (LrgCoatWaterComponentClass *klass)
 	 * What the coat is made of, such as `dog-coat`: a material with `fibre-radius` and
 	 * `coat-depth`.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "What the coat is made of", "dog-coat", rw);
 
@@ -404,7 +404,7 @@ lrg_coat_water_component_class_init (LrgCoatWaterComponentClass *klass)
 	 *
 	 * In how many spots the coat is kept.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_SPOTS] = g_param_spec_uint ("spots", NULL, "In how many spots", 16, 16384, 512, rw);
 
@@ -413,7 +413,7 @@ lrg_coat_water_component_class_init (LrgCoatWaterComponentClass *klass)
 	 *
 	 * Of the animal, kg: how fast it shakes itself.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_BODY_MASS] = g_param_spec_double ("body-mass", NULL, "Of the animal (kg)", 0.001, 1e5, 30.0, rw);
 
@@ -423,7 +423,7 @@ lrg_coat_water_component_class_init (LrgCoatWaterComponentClass *klass)
 	 * On all of it that faces up, mm an hour, on top of what the weather of the level
 	 * has.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_RAIN] = g_param_spec_double ("rain", NULL, "Rain (mm an hour)", 0.0, 10000.0, 0.0, rw);
 

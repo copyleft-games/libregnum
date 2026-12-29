@@ -1,0 +1,179 @@
+* Wiring: an installation by names
+:PROPERTIES:
+:CUSTOM_ID: wiring
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Electric]]* > Wiring
+#+end_quote
+
+=LrgWiring= is an electrician's view of a [[file:circuit.org][circuit]]: "the lamp hangs on the breaker for the kitchen, over 12 m of 1.5 mm^2". It gives every part a live, a neutral and an earth conductor, joins what names each other, and warms the cables. It needs no level: a server, a tool or a test can own one.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: wiring-quick
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	static const gchar   house[] =
+		"type: circuit\n"
+		"parts:\n"
+		"  grid:    { kind: source }\n"
+		"  main:    { kind: residual, from: grid }\n"
+		"  kitchen: { kind: breaker, from: main, amps: 16 }\n"
+		"  cable:   { kind: cable, from: kitchen, length: 12, area: 2.5 }\n"
+		"  switch:  { kind: switch, from: cable }\n"
+		"  lamp:    { kind: lamp, from: switch, watts: 60 }\n";
+	g_autoptr(LrgWiring) wiring = lrg_wiring_new ();
+	g_autoptr(GError)    error = NULL;
+	LrgWiringReading     now;
+	guint                i;
+
+	if (!lrg_wiring_load_data (wiring, house, NULL, NULL, &error))
+		g_error ("%s", error->message);
+	for (i = 0; i < 60; i++)
+		lrg_wiring_step (wiring, 1.0 / 60.0);
+	(void) lrg_wiring_read (wiring, lrg_wiring_find (wiring, "lamp"), &now);
+	g_assert_cmpfloat (now.share, >, 0.95);         /* nearly all of its 60 W */
+
+	(void) lrg_wiring_set_closed (wiring, lrg_wiring_find (wiring, "switch"), FALSE);
+	(void) lrg_wiring_read (wiring, lrg_wiring_find (wiring, "lamp"), &now);
+	g_assert_cmpfloat (now.volts, <, 1.0);
+	return 0;
+}
+#+end_src
+
+** How parts are joined
+:PROPERTIES:
+:CUSTOM_ID: wiring-joined
+:END:
+- Every part has an *inlet*. What passes current on (a switch, a cable, a transformer) has an *outlet* too; for all others both are the same.
+- =from: main= joins the outlet of =main= with the inlet of this part. =to: socket= joins the outlet of this one with the inlet of =socket=. =main.in= and =main.out= say which side of the other is meant.
+- What is named need not be there yet. =lrg_wiring_get_loose()= lists the ends that still look for something, which is the first thing to print when a lamp stays dark.
+- A removed part leaves the others hanging loose. When something of its name comes again, they join it.
+- Each joint is a contact of 1 mΩ in all three conductors. A switch, a fuse, a breaker and a rectifier work on the live conductor only, a residual-current device on live and neutral; the earth conductor always goes through.
+- For direct current live is plus and neutral is minus.
+
+** Earth
+:PROPERTIES:
+:CUSTOM_ID: wiring-earth
+:END:
+=earthed= sets an electrode of =earth-ohms= into the ground and joins the part's earth conductor with it. At a source, a battery and the outlet of a transformer the neutral is joined too, as the grid's is. A generator with =earthed: false= floats: one hand on its live conductor is harmless, until something earths the other pole.
+
+=LrgWiringReading.casing= is the voltage of the earth conductor against the ground, which is what somebody touches who touches the metal of a washing machine. With an earth conductor a fault to the casing opens a breaker. In a cable with =cores: 2= the casing stays at 230 V.
+
+** Cables
+:PROPERTIES:
+:CUSTOM_ID: wiring-cables
+:END:
+A cable's resistance is that of its substance at its temperature, by length and area. The current's heat goes into the conductors, from them through the insulation, and from there to what is around:
+
+- Each conductor gives off 0.1176 W/(m K) times the fourth root of its area in mm^2, less what its insulation holds back. That number is fitted to one column of IEC 60364-5-52: copper in PVC on a wall. All others follow from the substances, and =make physics= checks them:
+
+| What | Standard | Here |
+|------+----------+------|
+| copper 1.5 / 6 / 16 mm^2, PVC, on a wall (the fit) | 19.5 / 46 / 85 A | 19.4 / 46.2 / 85.3 A |
+| aluminium 2.5 / 6 / 16 mm^2, the same | 21 / 36 / 66 A | 20.8 / 35.9 / 66.2 A |
+| copper 1.5 / 6 / 16 mm^2 at 90 °C (XLPE) | 24 / 58 / 107 A | 23.4 / 55.8 / 103 A |
+| k of a short, copper in PVC | 115 | 115 |
+| k of a short, aluminium in PVC | 76 | 75 |
+
+- Aluminium above 16 mm^2 is allowed up to 8 % less by the standard than here.
+- =cooling= is 1 on a wall, 0.55 inside an insulated one, about 1.25 in free air. =lrg_wiring_set_ambient()= says how warm it is around one cable, or around all.
+- =insulation: ""= makes a bare wire.
+- =lrg_wiring_get_ampacity()= says what a cable may carry.
+
+A breaker protects its cable when its amperes are not above that: 10 A for 1.5 mm^2 in an insulated wall, 16 A on a wall, 20 A for 2.5 mm^2.
+
+** Files: =.rcircuit=
+:PROPERTIES:
+:CUSTOM_ID: wiring-file
+:END:
+#+begin_src yaml
+type: circuit
+parts:
+  main:    { kind: residual, from: feed, amps: 0.03 }
+  light:   { kind: breaker, from: main, amps: 10 }
+  kitchen: { kind: breaker, from: main, amps: 16, curve: C }
+  garage:  { kind: fuse, from: main, amps: 16 }
+#+end_src
+
+=lrg_wiring_load_file (wiring, path, "cellar", "grid", &error)= adds them as =cellar/main=, =cellar/light= and so on. Names in the file mean its own parts first; =feed= is what the call says, and anything else is a part that is there already. All of a file is added or nothing.
+
+| Key | Of | Unit | Unless given |
+|-----+----+------+--------------|
+| =kind= | all | =junction=, =source=, =battery=, =switch=, =fuse=, =breaker=, =residual=, =transformer=, =rectifier=, =lamp=, =load=, =heater=, =motor=, =cable= | must be given |
+| =from=, =to= | all | a name | nothing |
+| =earthed= | all | =true=, =false= | only a source is |
+| =earth-ohms= | all | Ω | 10 |
+| =open= | all but a junction | =true=, =false= | =false= |
+| =volts= | source, battery, transformer (first winding), rectifier (what it takes), lamp, load, heater; motor (what it makes against its supply) | V | 230; battery 12; rectifier 1.4; motor 0 |
+| =ohms= | source, battery, transformer (seen from its outlet), motor inside; contacts of a switch, fuse, breaker, residual, rectifier | Ω | 0.25; 0.02; 0.1; 1; 0.002 |
+| =hertz= | source | Hz, 0 for direct current | 50 |
+| =amps= | fuse, breaker; residual | A | 16; 0.03 |
+| =curve= | fuse, breaker | =gg=, =b=, =c=, =d= | fuse =gg=, breaker =b= |
+| =watts= | lamp, load, heater; transformer with nothing behind it | W | 60, 100, 1000; 2 |
+| =power-factor= | load | above 0, to 1 | 1 |
+| =ratio= | transformer | outlet by inlet | 0.0522 (230 to 12 V) |
+| =watt-hours= | battery | Wh | 500 |
+| =level= | battery | 0 to 1 | 1 |
+| =length= | cable | m | 10 |
+| =area= | cable, of each conductor | mm^2 | 1.5 |
+| =cores= | cable | 1 live, 2 with neutral, 3 with earth | 3 |
+| =conductor=, =insulation= | cable | names of [[file:../substance/index.org][substances]] | =copper=, =pvc= |
+| =cooling= | cable | by that on a wall | 1 |
+| =control= | source, battery, switch, transformer, rectifier, lamp, load, heater, motor | the [[file:control.org][block]] that switches it | nothing |
+
+A file can have [[file:control.org::#control-file][=controls:=]] beside its =parts:=, or instead of them. A key that a kind does not have is an error, as is a number that cannot be. =lrg_wiring_to_data()= writes such a file.
+
+** By task
+:PROPERTIES:
+:CUSTOM_ID: wiring-tasks
+:END:
+| To | Call |
+|----+------|
+| add one from C | =lrg_wiring_part_init()=, change what differs, =lrg_wiring_add()= |
+| find it, name it, ask what it is | =lrg_wiring_find()=, =lrg_wiring_get_name()=, =lrg_wiring_get()=, =lrg_wiring_list()= |
+| unplug and plug in | =lrg_wiring_join()=; take away: =lrg_wiring_remove()= |
+| switch, cut, reset a breaker | =lrg_wiring_set_closed()=; cables, lamps and loads can be off too |
+| turn up a generator, a load | =lrg_wiring_set_volts()=, =lrg_wiring_set_watts()= |
+| have something switch a part | =lrg_wiring_set_control()=, with blocks of =lrg_wiring_get_controls()= |
+| run a motor of one's own | a part of kind =motor=: =lrg_wiring_get_supply()= is what the installation has for it, =lrg_wiring_set_volts()= says what it makes against that, =lrg_wiring_set_ohms()= its winding. [[file:../machine/motors.org][=motor3d=]] does so |
+| a new fuse, bulb, cable or full battery | =lrg_wiring_renew()= |
+| cut a cable or short it | =lrg_wiring_harm()=; its bare ends are =lrg_wiring_get_end()= |
+| see where the heat went | =lrg_wiring_get_heat()= |
+| hear of cables that fail, and of sparks | the signals =harmed (id, name, harm)= and =spark (id, name, where, joules)= |
+| see what it does | =lrg_wiring_read()= |
+| hear that something opened | the signal =opened (id, name)=, after the step is done |
+| reach the circuit below | =lrg_wiring_get_circuit()= and =lrg_wiring_get_node()=: a fault is a resistor between two nodes |
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: wiring-saving
+:END:
+- *Saved games*: =lrg_wiring_save()= writes what happened to the parts by their names, =lrg_wiring_load()= puts it into an installation that was built again. A level may have changed since: names that do not fit are handed back and left as they are.
+- *Rollback and replay*: =LrgSimStateful= with everything in it, and the same bytes for the same state. The =LrgCircuit= stays the same object, so what holds it may go on holding it. Parts that others put into the circuit are in the state too, with their numbers.
+
+** Errors
+:PROPERTIES:
+:CUSTOM_ID: wiring-errors
+:END:
+=LRG_WIRING_ERROR_NAME= for a name that is missing or taken, =_VALUE= for a number that cannot be, =_SUBSTANCE= for one that is not known or does not conduct, =_FULL= above 65535 parts or nodes (some 10000 to 20000 parts), =_FILE= for a file that is no circuit, =_STATE= for a damaged save. Nothing has changed when one is reported.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: wiring-limits
+:END:
+- A cable has one temperature along its whole length. One that is half inside a wall is two cables.
+- Conductors of a cable do not warm those of its neighbour: bundles need a lower =cooling= by hand.
+- The insulation's thickness is 0.6 mm plus 0.11 mm for the root of each mm^2, near to that of IEC 60227.
+- What becomes of a cable that is too hot or is cut is in [[file:faults.org][What goes wrong]].
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: wiring-see
+:END:
+- [[file:faults.org][What goes wrong]]: age, fire, cuts and sparks
+- [[file:protection.org][Protection]] for curves and which breaker to take
+- [[file:../substance/index.org][Substances]], which know what conducts

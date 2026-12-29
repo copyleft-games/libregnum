@@ -27,8 +27,8 @@ include $(PROJECT_ROOT)/build-aux/mk/target.mk
 # .pc file and the shared library name. Bump rules and tagging: AGENTS.md,
 # "Versioning". API_VERSION and SO_VERSION below are separate.
 VERSION_MAJOR := 0
-VERSION_MINOR := 40
-VERSION_MICRO := 0
+VERSION_MINOR := 44
+VERSION_MICRO := 2
 VERSION := $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 
 # API version for parallel installability (bump on ABI breaks)
@@ -529,6 +529,13 @@ ifeq ($(TARGET_PLATFORM),windows)
     PLATFORM_LIBS := -lopengl32 -lgdi32 -lwinmm -lshell32 -lws2_32
     # Windows shared library linker flags (use = for deferred expansion of LIBOUTDIR)
     LIB_LDFLAGS_PLATFORM = -shared -Wl,--out-implib,$(LIBOUTDIR)/$(LIB_IMPORT)
+    # what src/core/lrg-numbers-windows.c stands before, so that every thread
+    # comes to the same digits
+    LRG_NUMBERS_WRAPPED := acos asin atan atanh cbrt cos cosh exp exp2 expm1 log log10 log1p log2 \
+        sin sinh tan tanh erfc acosf asinf atanf cbrtf cosf coshf expf exp2f expm1f \
+        logf log10f log1pf log2f sinf sinhf tanf tanhf atan2 hypot pow atan2f \
+        hypotf powf sincos sincosf
+    LIB_LDFLAGS_PLATFORM += $(addprefix -Wl$(comma)--wrap=,$(LRG_NUMBERS_WRAPPED))
 else
     # Unix: standard .so naming with versioning
     LIB_STATIC := lib$(LIB_NAME).a

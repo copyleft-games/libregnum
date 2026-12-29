@@ -200,6 +200,101 @@ make_asset (LrgRig *rig,
 	return asset;
 }
 
+/* What has a front and a back pair of legs falls with other joints: how far each turns about
+ * the line across, from how the rig stands, by eye. */
+static const struct
+{
+	const gchar *limb;
+	gfloat       turns[3][2];    /* the upper bone, the lower one, that to the hoof */
+} beast_legs[] = {
+	{ "front_foot.L", { { -0.7f, 0.8f }, { -0.3f, 1.3f }, { -1.7f, 0.1f } } },
+	{ "front_foot.R", { { -0.7f, 0.8f }, { -0.3f, 1.3f }, { -1.7f, 0.1f } } },
+	{ "back_foot.L", { { -0.6f, 0.8f }, { -1.1f, 0.4f }, { -0.3f, 1.2f } } },
+	{ "back_foot.R", { { -0.6f, 0.8f }, { -1.1f, 0.4f }, { -0.3f, 1.2f } } }
+};
+
+static gdouble
+volume_of (const LrgPhysicsAssetPart *part)
+{
+	const gdouble r = part->radius;
+
+	return G_PI * r * r * (2.0 * part->half_height + 4.0 / 3.0 * r);
+}
+
+/* All of it weighs the same a litre. */
+static LrgPhysicsAsset *
+make_beast (LrgRig  *rig,
+            gdouble  mass,
+            GError **error)
+{
+	g_autoptr(LrgPhysicsAsset) asset = lrg_physics_asset_new ();
+	const gfloat               across[3] = { 0.0f, 0.0f, 1.0f };
+	guint                      n;
+	const LrgRigBone          *bones = _lrg_rig_get_bones (rig, &n);
+	gdouble                    sum = 0.0;
+	guint                      i;
+	guint                      k;
+
+	for (i = 0; i < n; i++)
+	{
+		const LrgRigBone              *bone = &bones[i];
+		g_autoptr(LrgPhysicsAssetPart) part = NULL;
+		const gfloat                  *turns = NULL;
+		gfloat                         way[3];
+		gfloat                         length = 0.0f;
+		guint                          l;
+
+		for (l = 0; l < G_N_ELEMENTS (beast_legs) && turns == NULL; l++)
+		{
+			const gint limb = _lrg_rig_find_limb (rig, beast_legs[l].limb);
+
+			for (k = 0; k < 3 && limb >= 0; k++)
+				if (g_array_index (rig->limbs, LrgRigLimb, limb).bones[k] == (gint) i)
+					turns = beast_legs[l].turns[k];
+		}
+		if (turns == NULL && strcmp (bone->name, "hips") != 0 && strcmp (bone->name, "spine") != 0 && strcmp (bone->name, "chest") != 0
+		    && strcmp (bone->name, "head") != 0 && !g_str_has_prefix (bone->name, "neck"))
+			continue;
+		for (k = 0; k < 3; k++)
+		{
+			way[k] = bone->to[k] - bone->at[k];
+			length += way[k] * way[k];
+		}
+		length = sqrtf (length);
+		if (length < 1e-3f || !(bone->radius > 0.0f))
+			continue;
+		part = lrg_physics_asset_part_new (bone->name);
+		for (k = 0; k < 3; k++)
+			part->offset[k] = 0.5f * way[k];
+		part->shape = LRG_PHYSICS_ASSET_SHAPE_CAPSULE;
+		/* legs do not touch each other when they are straight */
+		part->radius = 0.9f * bone->radius;
+		part->half_height = MAX (0.5f * length - 0.5f * part->radius, 0.005f);
+		from_y (way, part->rotation);
+		part->joint = LRG_JOINT_SWING_TWIST;
+		from_x (turns != NULL ? across : way, part->joint_rotation);
+		part->twist_min = turns != NULL ? turns[0] : -0.35f;
+		part->twist_max = turns != NULL ? turns[1] : 0.35f;
+		part->swing_y = part->swing_z = turns != NULL ? 0.12f : g_str_has_prefix (bone->name, "neck") ? 0.8f : strcmp (bone->name, "head") == 0 ? 0.6f : 0.3f;
+		part->friction = (gfloat) mass * (turns != NULL ? 0.03f : 0.06f);
+		part->motor_max_torque = (gfloat) mass * 2.5f;
+		part->motor_frequency = 3.0f;
+		part->motor_damping = 3.0f;
+		sum += volume_of (part);
+		if (lrg_physics_asset_add_part (asset, part, error) < 0)
+			return NULL;
+	}
+	for (i = 0; i < lrg_physics_asset_get_part_count (asset); i++)
+	{
+		g_autoptr(LrgPhysicsAssetPart) part = lrg_physics_asset_part_copy (lrg_physics_asset_get_part (asset, i));
+
+		part->mass = (gfloat) (mass * volume_of (part) / sum);
+		if (!lrg_physics_asset_set_part (asset, i, part, error))
+			return NULL;
+	}
+	return g_steal_pointer (&asset);
+}
+
 static void
 into_skeleton (LrgSkeleton       *skeleton,
                const LrgBonePose *local,
@@ -223,6 +318,7 @@ _lrg_person_limp_new (LrgRig            *rig,
 {
 	PersonLimp                *self = g_new0 (PersonLimp, 1);
 	g_autoptr(LrgPhysicsAsset) asset = NULL;
+	gboolean                   beast;
 	guint                      i;
 
 	(void) _lrg_rig_get_bones (rig, &self->n_bones);
@@ -236,13 +332,15 @@ _lrg_person_limp_new (LrgRig            *rig,
 	self->skeleton = lrg_rig_create_skeleton (rig);
 	self->wanted = lrg_rig_create_skeleton (rig);
 	into_skeleton (self->skeleton, local, self->n_bones);
-	asset = make_asset (rig, self->kind, error);
+	beast = _lrg_rig_find_limb (rig, "front_foot.L") >= 0 && _lrg_rig_find_limb (rig, "back_foot.L") >= 0;
+	asset = beast ? make_beast (rig, mass, error) : make_asset (rig, self->kind, error);
 	if (asset == NULL)
 	{
 		_lrg_person_limp_free (self);
 		return NULL;
 	}
-	(void) lrg_physics_asset_set_person_mass (asset, mass, 0.5);
+	if (!beast)
+		(void) lrg_physics_asset_set_person_mass (asset, mass, 0.5);
 	self->ragdoll = lrg_ragdoll_new (asset, self->skeleton, error);
 	if (self->ragdoll != NULL)
 		lrg_ragdoll_set_root_transform (self->ragdoll, root);

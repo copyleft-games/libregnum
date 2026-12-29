@@ -1,0 +1,73 @@
+* Senses and Scent
+:PROPERTIES:
+:CUSTOM_ID: senses
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Life]]* > Senses and scent
+#+end_quote
+
+A creature acts on what it noticed, not on what is there. It has room for sixteen things; what matters least to it goes first, and half of what it was sure of is gone after 12 s.
+
+** Sight
+:PROPERTIES:
+:CUSTOM_ID: senses-sight
+:END:
+=sight= is how far it sees a deer (1.6 m) that moves, by day and in the open. From there:
+- something twice as large is seen twice as far away, up to ten times;
+- one that stands still at 0.4 of the distance, one that hides nearer yet;
+- at night =night-sight= of it is left, and heavy rain takes from it like fog;
+- *lamps* undo the night: who stands in the light of one is seen as far away as by day. In a level those are its point and spot lights, unless something is in between, so a power cut hides a wolf at the gate. Elsewhere give =lrg_life_set_light()= a function;
+- outside of =field= it sees nothing farther away than 2 m, asleep nothing at all, and nothing behind a wall.
+
+** Hearing
+:PROPERTIES:
+:CUSTOM_ID: senses-hearing
+:END:
+Loudness is in dB 1 m away. It falls by 6 dB with each doubling of the distance and by 0.005 dB each metre in the air (ISO 9613-1, 1 kHz, 10 °C, 70 %); a wall in between takes 25 dB. It is heard when what is left is above =hearing= and no more than 10 dB below the din of wind and rain, so a storm hides steps. Who sleeps needs 20 dB more.
+
+** Smell
+:PROPERTIES:
+:CUSTOM_ID: senses-smell
+:END:
+=LrgScentField= has *puffs*, which the wind carries and which grow as they go, and *marks* on the ground, which make a trail.
+
+- A row of puffs is the Gaussian plume of the textbooks, with Briggs' widths for open country and an ordinary day (Gifford 1976). The test holds it against that formula: see [[file:../air/physics.org][the published numbers]].
+- So a wolf upwind is smelled from far away and one downwind not at all.
+- Puffs stop at walls and go through what is open. One that has grown higher than a wall, 2 m after some 30 m, goes over it, unless a roof is over it or over the nose.
+- =lrg_scent_field_track()= gives the way along a trail: from an older mark to a fresher one.
+- Rain washes both away.
+
+It was planned as a grid. A grid of affordable cells spreads scent across the wind far more than air does, so it became puffs.
+
+** What a level tells by itself
+:PROPERTIES:
+:CUSTOM_ID: senses-level
+:END:
+
+In a level with =life3d= nothing has to be connected. Each creature knows a kind by its word, so =fears: {shot: 0.8}= in its species says how much it minds. Kinds that did it harm it fears from then on, whatever the species says.
+
+| kind | when | what happens |
+|------+------+--------------|
+| =fire= | something burns in the level's [[file:../destruction/fire.org][fire]] | all that burns in a cube of 4 m is one thing, seen, heard and smelled for as long as it burns |
+| =blast= | an explosion in the destruction world, or an =air-charge3d= | a noise by its energy: 210 dB at 1 m for a kilogram of TNT, 10 dB more for ten times that |
+| =crash= | a blow that broke something | a noise by its energy |
+| =shot= | an =air-gun3d= fires, or a =wound3d= on the creature is hit | a noise of 160 dB; a hit hurts, and it runs from where the bullet came |
+| =shock= | a =shock3d= on the creature feels current | it keeps away from there; cramps cost health, and a heart that stops kills |
+| =lamp-out= | a lamp goes out in the dark | who looks there sees it, however it went out: a switch, a fuse, a stone. A guard's [[file:trees.org][tree]] or a game finds it among the percepts. A lamp that is taken out of the level is not missed |
+| =gas= | the air where its nose is poisons it, or lacks oxygen | it loses health by [[file:../air/gas.org][Purser's dose]] and runs from where it is worst |
+
+- A =wound3d= on a creature that bleeds takes its health with the blood: none is left at a loss of 45 %.
+- An =audio-source3d= on a creature plays when it calls.
+- With =deterministic: true= gas is left out: the air is reckoned on other threads, and no two machines have it at the same step. All else is told in the same step everywhere, and is saved with the life.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: senses-limits
+:END:
+- Fires, lamps, wounds and air are looked at four times a second. No more than 64 fires are told apart.
+- That a jolt costs 2 % of health is a guess, and so is the sound of a crash: a ten-thousandth of what a blast of the same energy has.
+- *Hills hide*, as walls do. A =landscape3d= is asked for its height at 64 places along each look, so a ridge narrower than a 64th of the way can be looked through. Its heights come from =sin()= and the like of the C library, whose last digits differ between processors: a match between unlike machines should not have one in its level.
+- How bright a lamp has to shine on somebody to be seen as by day is a guess: 0.02 of the light of a lamp of intensity 1 at 1 m.
+- One ray decides what is hidden: a creature is seen whole or not at all. Bodies of other creatures hide nothing.
+- Guesses: the 0.4 for who stands still, the 25 dB of a wall, the din of wind and rain, scent in the air that is down to a third after 30 min and a trail after 6 h, and the 2 mm of rain that do the same.
+- The oldest puffs and marks go when there are too many: =lrg_scent_field_set_most()=.

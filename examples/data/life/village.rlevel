@@ -1,0 +1,572 @@
+# village.rlevel - examples/village-day.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Three houses, a street with lamps on one cable, and five people who keep their hours.
+# What they do is in data/routines and in the place3d below; who switches what on is there
+# too (turns-on).  Rotations are in radians.
+type: level
+name: village-day
+default_view: 3d
+navigation: {settings: village.rnav, bake_on_load: true}
+environment:
+  sky: {source: gradient, zenith: [0.16, 0.32, 0.62], horizon: [0.62, 0.70, 0.78], ground: [0.25, 0.24, 0.21]}
+  ambient: {color: [0.5, 0.56, 0.66], intensity: 0.9}
+  fog: {enabled: true, type: exponential, color: [0.62, 0.68, 0.74, 0.9], density: 0.0012, sky: 0.2}
+  render_quality: {level: high, dynamic_resolution: false}
+nodes:
+  - name: Sun
+    transform: {rotation: [-0.8, 0.6, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.6}}
+  - name: Land
+    components:
+      - {type: landscape3d, props: {landscape-path: village.landscape.yaml, wind: "2 0 1"}}
+  - name: Ground
+    transform: {location: [0, -0.5, 0]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [55, 0.5, 40]}]}
+  # an hour is a minute
+  - name: Life
+    components:
+      - {type: life3d, props: {date: "2026-09-15", hour: 7.75, day-length: 1440, seed: 5, wind: "2 1", eyes: Square}}
+  - {name: Square}
+
+  # --- the current: the mains, the box at the workshop, the street
+  - name: Electric
+    components:
+      - {type: electric3d}
+  - name: Mains
+    transform: {location: [20.6, 5.4, -13]}
+    components:
+      - {type: power-source3d, props: {volts: 230, ohms: 0.2}}
+  - name: Box
+    transform: {location: [10.86, 1.5, -10]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.57, 0.6, 1], roughness: 0.4}, params: {size_x: 0.16, size_y: 0.7, size_z: 0.5}}
+    components:
+      - {type: circuit3d, props: {circuit-path: village.rcircuit}}
+  - name: Feed
+    components:
+      - {type: wire3d, props: {from: Mains, to: Box, area: 16, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - {name: By 1, transform: {location: [16, 5.7, -13.2]}}
+      - {name: By 2, transform: {location: [10.8, 4.2, -13]}}
+      - {name: By 3, transform: {location: [10.8, 2, -10]}}
+  - name: Mains Pole
+    transform: {location: [20.6, 2.8, -13]}
+    visual: {kind: primitive, primitive: cylinder, material: ../photoreal-game/wood.texture.yaml, params: {radius: 0.13, height: 5.6}}
+  # nine kilowatts, which nobody should forget
+  - name: Kiln
+    transform: {location: [13.2, 0.75, -11.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.32, 0.31, 0.3, 1], roughness: 0.7}, params: {size_x: 1.1, size_y: 1.3, size_z: 1.0}}
+    components:
+      - {type: appliance3d, props: {kind: heater, watts: 13000, from: Box/kiln, closed: false}}
+
+  # --- the bakery
+  - name: Bakery
+    transform: {location: [-15, 0, -10]}
+    visual: {kind: mesh_asset, asset: house.mesh.yaml, material: ../photoreal-game/brick.texture.yaml}
+    children:
+      - name: Roof
+        visual: {kind: mesh_asset, asset: house-roof.mesh.yaml, material: ../photoreal-game/tiles.texture.yaml}
+      - name: Frames
+        visual: {kind: mesh_asset, asset: house-frames.mesh.yaml, material: ../photoreal-game/frame.rmat}
+      - name: Pane 1
+        transform: {location: [-2.3, 1.6, 2.88]}
+        visual: {kind: primitive, primitive: cube, material: pane.rmat, params: {size_x: 1.28, size_y: 1.18, size_z: 0.012}}
+      - name: Pane 2
+        transform: {location: [2.3, 1.6, 2.88]}
+        visual: {kind: primitive, primitive: cube, material: pane.rmat, params: {size_x: 1.28, size_y: 1.18, size_z: 0.012}}
+      - name: Back
+        transform: {location: [0, 1.4, -2.875]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [4, 1.4, 0.125]}]}
+      - name: Left
+        transform: {location: [-3.875, 1.4, 0]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [0.125, 1.4, 2.75]}]}
+      - name: Right
+        transform: {location: [3.875, 1.4, 0]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [0.125, 1.4, 2.75]}]}
+      - name: Front Left
+        transform: {location: [-2.275, 1.4, 2.875]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [1.725, 1.4, 0.125]}]}
+      - name: Front Right
+        transform: {location: [2.275, 1.4, 2.875]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [1.725, 1.4, 0.125]}]}
+      - name: Lintel
+        transform: {location: [0, 2.45, 2.875]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [0.55, 0.35, 0.125]}]}
+      - name: Attic
+        transform: {location: [0, 2.87, 0]}
+        visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 7.5, size_y: 0.12, size_z: 5.5}}
+        physics: {body: static, shapes: [{kind: box, half_extents: [3.75, 0.06, 2.75]}]}
+      - name: Floor
+        transform: {location: [0, 0.012, 0]}
+        visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 7.5, size_y: 0.02, size_z: 5.5}}
+      - name: Bakery Door
+        transform: {location: [-0.54, 0, 2.9]}
+        components:
+          - {type: door3d, props: {turn: -100, width: 1.08}}
+          - {type: rigid-body3d, props: {body-kind: kinematic}}
+          - {type: collider3d, props: {kind: box, half-extent-x: 0.54, half-extent-y: 1.05, half-extent-z: 0.025, offset-x: 0.54, offset-y: 1.05}}
+        children:
+          - name: Leaf
+            transform: {location: [0.54, 1.05, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.36, 0.1, 0.07, 1], roughness: 0.6}, params: {size_x: 1.08, size_y: 2.08, size_z: 0.05}}
+  - name: Bakery Switch
+    transform: {location: [-14.1, 1.2, -7.3]}
+    components:
+      - {type: switch3d, props: {from: Box/houses, closed: false}}
+  - name: Bakery Lamp
+    transform: {location: [-15, 2.6, -10]}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 100, from: Bakery Switch}}
+      - {type: lamp3d, props: {color-g: 0.8, color-b: 0.55}}
+    children:
+      - name: Bulb
+        transform: {location: [0, -0.1, 0]}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.9, 0.88, 0.8, 1.0]}, params: {radius: 0.09, emission_r: 1.0, emission_g: 0.8, emission_b: 0.55, emission_strength: 4.0}}
+      - name: Light
+        transform: {location: [0, -0.25, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 2.4, range: 8, cast_shadows: false}}
+
+  # --- the cottage
+  - name: Cottage
+    transform: {location: [0, 0, -10]}
+    visual: {kind: mesh_asset, asset: house.mesh.yaml, material: ../photoreal-game/stonewall.texture.yaml}
+    children:
+      - name: Roof
+        visual: {kind: mesh_asset, asset: house-roof.mesh.yaml, material: ../photoreal-game/tiles.texture.yaml}
+      - name: Frames
+        visual: {kind: mesh_asset, asset: house-frames.mesh.yaml, material: ../photoreal-game/frame.rmat}
+      - name: Pane 1
+        transform: {location: [-2.3, 1.6, 2.88]}
+        visual: {kind: primitive, primitive: cube, material: pane.rmat, params: {size_x: 1.28, size_y: 1.18, size_z: 0.012}}
+      - name: Pane 2
+        transform: {location: [2.3, 1.6, 2.88]}
+        visual: {kind: primitive, primitive: cube, material: pane.rmat, params: {size_x: 1.28, size_y: 1.18, size_z: 0.012}}
+      - name: Back
+        transform: {location: [0, 1.4, -2.875]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [4, 1.4, 0.125]}]}
+      - name: Left
+        transform: {location: [-3.875, 1.4, 0]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [0.125, 1.4, 2.75]}]}
+      - name: Right
+        transform: {location: [3.875, 1.4, 0]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [0.125, 1.4, 2.75]}]}
+      - name: Front Left
+        transform: {location: [-2.275, 1.4, 2.875]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [1.725, 1.4, 0.125]}]}
+      - name: Front Right
+        transform: {location: [2.275, 1.4, 2.875]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [1.725, 1.4, 0.125]}]}
+      - name: Lintel
+        transform: {location: [0, 2.45, 2.875]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [0.55, 0.35, 0.125]}]}
+      - name: Attic
+        transform: {location: [0, 2.87, 0]}
+        visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 7.5, size_y: 0.12, size_z: 5.5}}
+        physics: {body: static, shapes: [{kind: box, half_extents: [3.75, 0.06, 2.75]}]}
+      - name: Floor
+        transform: {location: [0, 0.012, 0]}
+        visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 7.5, size_y: 0.02, size_z: 5.5}}
+      - name: Cottage Door
+        transform: {location: [-0.54, 0, 2.9]}
+        components:
+          - {type: door3d, props: {turn: -100, width: 1.08}}
+          - {type: rigid-body3d, props: {body-kind: kinematic}}
+          - {type: collider3d, props: {kind: box, half-extent-x: 0.54, half-extent-y: 1.05, half-extent-z: 0.025, offset-x: 0.54, offset-y: 1.05}}
+        children:
+          - name: Leaf
+            transform: {location: [0.54, 1.05, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.12, 0.2, 0.26, 1], roughness: 0.6}, params: {size_x: 1.08, size_y: 2.08, size_z: 0.05}}
+  - name: Cottage Switch
+    transform: {location: [0.9, 1.2, -7.3]}
+    components:
+      - {type: switch3d, props: {from: Box/houses, closed: false}}
+  - name: Cottage Lamp
+    transform: {location: [0, 2.6, -10]}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 100, from: Cottage Switch}}
+      - {type: lamp3d, props: {color-g: 0.8, color-b: 0.55}}
+    children:
+      - name: Bulb
+        transform: {location: [0, -0.1, 0]}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.9, 0.88, 0.8, 1.0]}, params: {radius: 0.09, emission_r: 1.0, emission_g: 0.8, emission_b: 0.55, emission_strength: 4.0}}
+      - name: Light
+        transform: {location: [0, -0.25, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 2.4, range: 8, cast_shadows: false}}
+
+  # --- the workshop
+  - name: Workshop
+    transform: {location: [15, 0, -10]}
+    visual: {kind: mesh_asset, asset: house.mesh.yaml, material: ../photoreal-game/brick.texture.yaml}
+    children:
+      - name: Roof
+        visual: {kind: mesh_asset, asset: house-roof.mesh.yaml, material: ../photoreal-game/tiles.texture.yaml}
+      - name: Frames
+        visual: {kind: mesh_asset, asset: house-frames.mesh.yaml, material: ../photoreal-game/frame.rmat}
+      - name: Pane 1
+        transform: {location: [-2.3, 1.6, 2.88]}
+        visual: {kind: primitive, primitive: cube, material: pane.rmat, params: {size_x: 1.28, size_y: 1.18, size_z: 0.012}}
+      - name: Pane 2
+        transform: {location: [2.3, 1.6, 2.88]}
+        visual: {kind: primitive, primitive: cube, material: pane.rmat, params: {size_x: 1.28, size_y: 1.18, size_z: 0.012}}
+      - name: Back
+        transform: {location: [0, 1.4, -2.875]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [4, 1.4, 0.125]}]}
+      - name: Left
+        transform: {location: [-3.875, 1.4, 0]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [0.125, 1.4, 2.75]}]}
+      - name: Right
+        transform: {location: [3.875, 1.4, 0]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [0.125, 1.4, 2.75]}]}
+      - name: Front Left
+        transform: {location: [-2.275, 1.4, 2.875]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [1.725, 1.4, 0.125]}]}
+      - name: Front Right
+        transform: {location: [2.275, 1.4, 2.875]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [1.725, 1.4, 0.125]}]}
+      - name: Lintel
+        transform: {location: [0, 2.45, 2.875]}
+        physics: {body: static, shapes: [{kind: box, half_extents: [0.55, 0.35, 0.125]}]}
+      - name: Attic
+        transform: {location: [0, 2.87, 0]}
+        visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 7.5, size_y: 0.12, size_z: 5.5}}
+        physics: {body: static, shapes: [{kind: box, half_extents: [3.75, 0.06, 2.75]}]}
+      - name: Floor
+        transform: {location: [0, 0.012, 0]}
+        visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 7.5, size_y: 0.02, size_z: 5.5}}
+      - name: Workshop Door
+        transform: {location: [-0.54, 0, 2.9]}
+        components:
+          - {type: door3d, props: {turn: -100, width: 1.08}}
+          - {type: rigid-body3d, props: {body-kind: kinematic}}
+          - {type: collider3d, props: {kind: box, half-extent-x: 0.54, half-extent-y: 1.05, half-extent-z: 0.025, offset-x: 0.54, offset-y: 1.05}}
+        children:
+          - name: Leaf
+            transform: {location: [0.54, 1.05, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.12, 0.2, 0.26, 1], roughness: 0.6}, params: {size_x: 1.08, size_y: 2.08, size_z: 0.05}}
+  - name: Workshop Switch
+    transform: {location: [15.9, 1.2, -7.3]}
+    components:
+      - {type: switch3d, props: {from: Box/houses, closed: false}}
+  - name: Workshop Lamp
+    transform: {location: [15, 2.6, -10]}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 100, from: Workshop Switch}}
+      - {type: lamp3d, props: {color-g: 0.8, color-b: 0.55}}
+    children:
+      - name: Bulb
+        transform: {location: [0, -0.1, 0]}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.9, 0.88, 0.8, 1.0]}, params: {radius: 0.09, emission_r: 1.0, emission_g: 0.8, emission_b: 0.55, emission_strength: 4.0}}
+      - name: Light
+        transform: {location: [0, -0.25, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 2.4, range: 8, cast_shadows: false}}
+
+  # --- what the houses are for
+  - name: Oven Wall
+    transform: {location: [-17.3, 0.9, -12.1]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/brick.texture.yaml, params: {size_x: 1.7, size_y: 1.8, size_z: 1.1}}
+  - name: Oven Mouth
+    transform: {location: [-17.3, 1, -11.54]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.03, 0.02, 0.02, 1], roughness: 1}, params: {size_x: 0.8, size_y: 0.4, size_z: 0.04}}
+  - name: Oven
+    transform: {location: [-17.3, 0, -10.7]}
+    components:
+      - {type: place3d, props: {kind: oven, radius: 0.8, turns-on: Bakery Switch}}
+  - name: Bed Tom
+    transform: {location: [-12.3, 0, -11.1]}
+    components:
+      - {type: place3d, props: {kind: bed, radius: 1.1, owner: Tom}}
+  - name: Bed Tom Frame
+    transform: {location: [-12.3, 0.22, -11.72]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 0.95, size_y: 0.3, size_z: 2}}
+  - name: Bed Tom Blanket
+    transform: {location: [-12.3, 0.45, -11.6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.16, 0.12, 1], roughness: 1}, params: {size_x: 0.97, size_y: 0.2, size_z: 1.76}}
+  - name: Bed Tom Pillow
+    transform: {location: [-12.3, 0.48, -12.52]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.8, 1], roughness: 1}, params: {size_x: 0.7, size_y: 0.16, size_z: 0.34}}
+  - name: Stall
+    transform: {location: [-18.6, 0, -5.9]}
+    components:
+      - {type: place3d, props: {kind: stall, radius: 0.8}}
+  - name: Stall Table
+    transform: {location: [-18.6, 0.86, -5]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 2.4, size_y: 0.08, size_z: 0.8}}
+  - name: Stall Leg -19.7
+    transform: {location: [-19.7, 0.42, -5]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 0.09, size_y: 0.84, size_z: 0.7}}
+  - name: Stall Leg -17.5
+    transform: {location: [-17.5, 0.42, -5]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 0.09, size_y: 0.84, size_z: 0.7}}
+  - {name: Loaf 1, transform: {location: [-19.50, 0.97, -5.16], scale: [1.5, 0.8, 0.9]}, visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.50, 0.27, 0.11, 1], roughness: 0.9}, params: {radius: 0.11}}}
+  - {name: Loaf 2, transform: {location: [-19.27, 0.97, -4.84], scale: [1.5, 0.8, 0.9]}, visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.50, 0.27, 0.11, 1], roughness: 0.9}, params: {radius: 0.11}}}
+  - {name: Loaf 3, transform: {location: [-19.05, 0.97, -5.16], scale: [1.5, 0.8, 0.9]}, visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.50, 0.27, 0.11, 1], roughness: 0.9}, params: {radius: 0.11}}}
+  - {name: Loaf 4, transform: {location: [-18.82, 0.97, -4.84], scale: [1.5, 0.8, 0.9]}, visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.50, 0.27, 0.11, 1], roughness: 0.9}, params: {radius: 0.11}}}
+  - {name: Loaf 5, transform: {location: [-18.60, 0.97, -5.16], scale: [1.5, 0.8, 0.9]}, visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.50, 0.27, 0.11, 1], roughness: 0.9}, params: {radius: 0.11}}}
+  - {name: Loaf 6, transform: {location: [-18.38, 0.97, -4.84], scale: [1.5, 0.8, 0.9]}, visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.50, 0.27, 0.11, 1], roughness: 0.9}, params: {radius: 0.11}}}
+  - {name: Loaf 7, transform: {location: [-18.15, 0.97, -5.16], scale: [1.5, 0.8, 0.9]}, visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.50, 0.27, 0.11, 1], roughness: 0.9}, params: {radius: 0.11}}}
+  - {name: Loaf 8, transform: {location: [-17.93, 0.97, -4.84], scale: [1.5, 0.8, 0.9]}, visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.50, 0.27, 0.11, 1], roughness: 0.9}, params: {radius: 0.11}}}
+  - {name: Loaf 9, transform: {location: [-17.70, 0.97, -5.16], scale: [1.5, 0.8, 0.9]}, visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.50, 0.27, 0.11, 1], roughness: 0.9}, params: {radius: 0.11}}}
+  - name: Bed Ada
+    transform: {location: [-3, 0, -11.1]}
+    components:
+      - {type: place3d, props: {kind: bed, radius: 1.1, owner: Ada}}
+  - name: Bed Ada Frame
+    transform: {location: [-3, 0.22, -11.72]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 0.95, size_y: 0.3, size_z: 2}}
+  - name: Bed Ada Blanket
+    transform: {location: [-3, 0.45, -11.6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.16, 0.26, 0.4, 1], roughness: 1}, params: {size_x: 0.97, size_y: 0.2, size_z: 1.76}}
+  - name: Bed Ada Pillow
+    transform: {location: [-3, 0.48, -12.52]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.8, 1], roughness: 1}, params: {size_x: 0.7, size_y: 0.16, size_z: 0.34}}
+  - name: Bed Ida
+    transform: {location: [-1.4, 0, -11.1]}
+    components:
+      - {type: place3d, props: {kind: bed, radius: 1.1, owner: Ida}}
+  - name: Bed Ida Frame
+    transform: {location: [-1.4, 0.22, -11.72]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 0.95, size_y: 0.3, size_z: 2}}
+  - name: Bed Ida Blanket
+    transform: {location: [-1.4, 0.45, -11.6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.2, 0.36, 0.24, 1], roughness: 1}, params: {size_x: 0.97, size_y: 0.2, size_z: 1.76}}
+  - name: Bed Ida Pillow
+    transform: {location: [-1.4, 0.48, -12.52]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.8, 1], roughness: 1}, params: {size_x: 0.7, size_y: 0.16, size_z: 0.34}}
+  - name: Bed Sam
+    transform: {location: [0.2, 0, -11.1]}
+    components:
+      - {type: place3d, props: {kind: bed, radius: 1.1, owner: Sam}}
+  - name: Bed Sam Frame
+    transform: {location: [0.2, 0.22, -11.72]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 0.95, size_y: 0.3, size_z: 2}}
+  - name: Bed Sam Blanket
+    transform: {location: [0.2, 0.45, -11.6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.32, 0.12, 1], roughness: 1}, params: {size_x: 0.97, size_y: 0.2, size_z: 1.76}}
+  - name: Bed Sam Pillow
+    transform: {location: [0.2, 0.48, -12.52]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.8, 1], roughness: 1}, params: {size_x: 0.7, size_y: 0.16, size_z: 0.34}}
+  - name: Bed Bruno
+    transform: {location: [1.8, 0, -11.1]}
+    components:
+      - {type: place3d, props: {kind: bed, radius: 1.1, owner: Bruno}}
+  - name: Bed Bruno Frame
+    transform: {location: [1.8, 0.22, -11.72]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 0.95, size_y: 0.3, size_z: 2}}
+  - name: Bed Bruno Blanket
+    transform: {location: [1.8, 0.45, -11.6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.24, 0.22, 0.36, 1], roughness: 1}, params: {size_x: 0.97, size_y: 0.2, size_z: 1.76}}
+  - name: Bed Bruno Pillow
+    transform: {location: [1.8, 0.48, -12.52]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.8, 1], roughness: 1}, params: {size_x: 0.7, size_y: 0.16, size_z: 0.34}}
+  - name: Table
+    transform: {location: [2.3, 0, -8.6]}
+    components:
+      - {type: place3d, props: {kind: food, radius: 1.3, seats: 6, turns-on: Cottage Switch}}
+  - name: Table Top
+    transform: {location: [2.6, 0.74, -8.8]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 1.5, size_y: 0.05, size_z: 0.8}}
+  - name: Table Leg 1
+    transform: {location: [1.98, 0.36, -8.8]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 0.07, size_y: 0.72, size_z: 0.6}}
+  - name: Table Leg 3
+    transform: {location: [3.22, 0.36, -8.8]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 0.07, size_y: 0.72, size_z: 0.6}}
+  - name: Bench 1
+    transform: {location: [14.2, 0, -9.6]}
+    components:
+      - {type: place3d, props: {kind: work, radius: 0.8, turns-on: Workshop Switch}}
+  - name: Bench 2
+    transform: {location: [16.4, 0, -11.1]}
+    components:
+      - {type: place3d, props: {kind: work, radius: 0.8, turns-on: Workshop Switch}}
+  - name: Bench 3
+    transform: {location: [17.4, 0, -8.9]}
+    components:
+      - {type: place3d, props: {kind: work, radius: 0.8, turns-on: Workshop Switch}}
+  - name: Bench Top 1
+    transform: {location: [14.2, 0.88, -10.5]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 1.5, size_y: 0.08, size_z: 0.62}}
+  - name: Bench Foot 1
+    transform: {location: [14.2, 0.42, -10.5]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 1.3, size_y: 0.84, size_z: 0.4}}
+  - name: Bench Top 2
+    transform: {location: [16.4, 0.88, -12]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 1.5, size_y: 0.08, size_z: 0.62}}
+  - name: Bench Foot 2
+    transform: {location: [16.4, 0.42, -12]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 1.3, size_y: 0.84, size_z: 0.4}}
+  - name: Bench Top 3
+    transform: {location: [17.4, 0.88, -9.8]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 1.5, size_y: 0.08, size_z: 0.62}}
+  - name: Bench Foot 3
+    transform: {location: [17.4, 0.42, -9.8]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 1.3, size_y: 0.84, size_z: 0.4}}
+
+  # the well in the square, and the gate
+  - name: Well
+    transform: {location: [5.5, 0, 4.6]}
+    components:
+      - {type: place3d, props: {kind: water, radius: 1.6, seats: 4}}
+  - name: Well Wall
+    transform: {location: [5.5, 0.4, 4.6]}
+    visual: {kind: primitive, primitive: cylinder, material: ../photoreal-game/stonewall.texture.yaml, params: {radius: 0.85, height: 0.8}}
+  - name: Lid
+    transform: {location: [5.5, 0.82, 4.6]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/planks.texture.yaml, params: {size_x: 1.3, size_y: 0.05, size_z: 1.3}}
+  - name: Gate
+    transform: {location: [26, 0, 1.4]}
+    components:
+      - {type: place3d, props: {kind: gate, radius: 1}}
+  - name: Gate Post 1
+    transform: {location: [27.5, 1, -3.4]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/stonewall.texture.yaml, params: {size_x: 0.35, size_y: 2, size_z: 0.35}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.175, 1, 0.175]}]}
+  - name: Gate Post 3
+    transform: {location: [27.5, 1, 3.4]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/stonewall.texture.yaml, params: {size_x: 0.35, size_y: 2, size_z: 0.35}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.175, 1, 0.175]}]}
+
+  # --- the street: one cable from lamp to lamp
+
+  # behind the workshop: an eye that sees its own lamps switches them off again
+  - name: Street Eye
+    transform: {location: [15, 3.2, -14.6]}
+    components:
+      - {type: sensor3d, props: {senses: light, value: 0.12, band: 0.05, below: true}}
+  - name: Street Line 3
+    components:
+      - {type: wire3d, props: {from: Box/street, to: Street Lamp 3, area: 2.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - {name: By 1, transform: {location: [10.7, 4.6, -7]}}
+  - name: Post 3
+    transform: {location: [8, 2, -4.2]}
+    visual: {kind: primitive, primitive: cylinder, material: ../photoreal-game/iron.rmat, params: {radius: 0.055, height: 4.0}}
+  - name: Hood 3
+    transform: {location: [8, 4.05, -4.2]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/iron.rmat, params: {size_x: 0.42, size_y: 0.07, size_z: 0.42}}
+  - name: Street Lamp 3
+    transform: {location: [8, 4.0, -4.2]}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 120, from: Street Line 3, control: Street Eye}}
+      - {type: lamp3d, props: {color-g: 0.72, color-b: 0.42}}
+    children:
+      - name: Bulb
+        transform: {location: [0, -0.1, 0]}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.9, 0.88, 0.8, 1.0]}, params: {radius: 0.12, emission_r: 1.0, emission_g: 0.72, emission_b: 0.42, emission_strength: 6.0}}
+      - name: Light
+        transform: {location: [0, -0.3, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 3.2, range: 15, cast_shadows: false}}
+  - name: Street Line 2
+    components:
+      - {type: wire3d, props: {from: Street Lamp 3, to: Street Lamp 2, area: 2.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - {name: By 1, transform: {location: [0, 4.05, -0.1]}}
+  - name: Post 2
+    transform: {location: [-8, 2, 3.8]}
+    visual: {kind: primitive, primitive: cylinder, material: ../photoreal-game/iron.rmat, params: {radius: 0.055, height: 4.0}}
+  - name: Hood 2
+    transform: {location: [-8, 4.05, 3.8]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/iron.rmat, params: {size_x: 0.42, size_y: 0.07, size_z: 0.42}}
+  - name: Street Lamp 2
+    transform: {location: [-8, 4.0, 3.8]}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 120, from: Street Line 2, control: Street Eye}}
+      - {type: lamp3d, props: {color-g: 0.72, color-b: 0.42}}
+    children:
+      - name: Bulb
+        transform: {location: [0, -0.1, 0]}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.9, 0.88, 0.8, 1.0]}, params: {radius: 0.12, emission_r: 1.0, emission_g: 0.72, emission_b: 0.42, emission_strength: 6.0}}
+      - name: Light
+        transform: {location: [0, -0.3, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 3.2, range: 15, cast_shadows: false}}
+  - name: Street Line 1
+    components:
+      - {type: wire3d, props: {from: Street Lamp 2, to: Street Lamp 1, area: 2.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - {name: By 1, transform: {location: [-15, 3.8, 3.8]}}
+  - name: Post 1
+    transform: {location: [-22, 2, 3.8]}
+    visual: {kind: primitive, primitive: cylinder, material: ../photoreal-game/iron.rmat, params: {radius: 0.055, height: 4.0}}
+  - name: Hood 1
+    transform: {location: [-22, 4.05, 3.8]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/iron.rmat, params: {size_x: 0.42, size_y: 0.07, size_z: 0.42}}
+  - name: Street Lamp 1
+    transform: {location: [-22, 4.0, 3.8]}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 120, from: Street Line 1, control: Street Eye}}
+      - {type: lamp3d, props: {color-g: 0.72, color-b: 0.42}}
+    children:
+      - name: Bulb
+        transform: {location: [0, -0.1, 0]}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.9, 0.88, 0.8, 1.0]}, params: {radius: 0.12, emission_r: 1.0, emission_g: 0.72, emission_b: 0.42, emission_strength: 6.0}}
+      - name: Light
+        transform: {location: [0, -0.3, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 3.2, range: 15, cast_shadows: false}}
+  - name: Street Line 4
+    components:
+      - {type: wire3d, props: {from: Street Lamp 3, to: Street Lamp 4, area: 2.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - {name: By 1, transform: {location: [16, 3.9, -0.2]}}
+  - name: Post 4
+    transform: {location: [24, 2, 3.8]}
+    visual: {kind: primitive, primitive: cylinder, material: ../photoreal-game/iron.rmat, params: {radius: 0.055, height: 4.0}}
+  - name: Hood 4
+    transform: {location: [24, 4.05, 3.8]}
+    visual: {kind: primitive, primitive: cube, material: ../photoreal-game/iron.rmat, params: {size_x: 0.42, size_y: 0.07, size_z: 0.42}}
+  - name: Street Lamp 4
+    transform: {location: [24, 4.0, 3.8]}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 120, from: Street Line 4, control: Street Eye}}
+      - {type: lamp3d, props: {color-g: 0.72, color-b: 0.42}}
+    children:
+      - name: Bulb
+        transform: {location: [0, -0.1, 0]}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.9, 0.88, 0.8, 1.0]}, params: {radius: 0.12, emission_r: 1.0, emission_g: 0.72, emission_b: 0.42, emission_strength: 6.0}}
+      - name: Light
+        transform: {location: [0, -0.3, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 3.2, range: 15, cast_shadows: false}}
+
+  # --- who lives here
+  - name: Tom
+    transform: {location: [-18.6, 0, -6.2]}
+    components:
+      - {type: creature3d, props: {species: person, facing: 90, routine: baker}}
+      - {type: nav-agent, props: {radius: 0.3}}
+      - {type: person3d, props: {person-path: people/tom.person.yaml, wait: false}}
+  - name: Ada
+    transform: {location: [-2, 0, -3.5]}
+    components:
+      - {type: creature3d, props: {species: person, facing: 90, routine: worker}}
+      - {type: nav-agent, props: {radius: 0.3}}
+      - {type: person3d, props: {person-path: people/ada.person.yaml, wait: false}}
+  - name: Ida
+    transform: {location: [1, 0, -3.8]}
+    components:
+      - {type: creature3d, props: {species: person, facing: 90, routine: worker}}
+      - {type: nav-agent, props: {radius: 0.3}}
+      - {type: person3d, props: {person-path: people/ida.person.yaml, wait: false}}
+  - name: Sam
+    transform: {location: [4, 0, -3]}
+    components:
+      - {type: creature3d, props: {species: person, facing: 90, routine: worker}}
+      - {type: nav-agent, props: {radius: 0.3}}
+      - {type: person3d, props: {person-path: people/sam.person.yaml, wait: false}}
+  - name: Bruno
+    transform: {location: [22, 0, 0.5]}
+    components:
+      - {type: creature3d, props: {species: person, facing: 90, routine: night-guard}}
+      - {type: nav-agent, props: {radius: 0.3}}
+      - {type: person3d, props: {person-path: people/bruno.person.yaml, wait: false}}
+  - name: Rex
+    transform: {location: [24, 0, 3]}
+    components:
+      - {type: creature3d, props: {species: dog, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: dog, wait: false, body-mass: 30}}

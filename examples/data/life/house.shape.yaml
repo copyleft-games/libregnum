@@ -1,0 +1,18 @@
+# house.shape.yaml - examples/village-day.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The walls of the houses: 8 by 6 m, a doorway and two windows in the front (+z).
+version: 1
+shape:
+  type: subtract
+  children:
+    - {type: box, size: [8, 8, 6], location: [0, 3.9, 0]}
+    - {type: box, size: [7.5, 9, 5.5], location: [0, 4.5, 0]}
+    - {type: box, size: [12, 10, 30], location: [0, 9.224, 3.221], rotation: [0.700, 0, 0]}
+    - {type: box, size: [12, 10, 30], location: [0, 9.224, -3.221], rotation: [-0.700, 0, 0]}
+    - {type: box, size: [1.1, 2.15, 1.2], location: [0, 1.0, 3]}
+    - {type: box, size: [1.3, 1.2, 1.2], location: [-2.3, 1.6, 3]}
+    - {type: box, size: [1.3, 1.2, 1.2], location: [2.3, 1.6, 3]}
+    - {type: box, size: [1.2, 1.2, 1.2], location: [4, 1.6, 0]}

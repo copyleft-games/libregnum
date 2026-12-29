@@ -1,0 +1,45 @@
+* Needs and Choice
+:PROPERTIES:
+:CUSTOM_ID: needs
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Life]]* > Needs and choice
+#+end_quote
+
+Each need is a number from 0 to 1. What can be done about the most urgent one is done.
+
+** The needs
+:PROPERTIES:
+:CUSTOM_ID: needs-list
+:END:
+| =LrgLifeNeed= | Grows with |
+|---------------+------------|
+| =FOOD=, =WATER= | the hours since it was full or had drunk: 0.5 at =hungry-after=, 0.95 a third of the way from there to death |
+| =SLEEP= | the hours of sleep that it lacks, more so near =bedtime= |
+| =WARMTH= | cold that its coat does not keep off, and a body half a degree or more from normal |
+| =SAFETY= | what it fears, by how sure it is and how near that is; and a wound |
+| =COMPANY= | the way to its [[file:herds.org][herd]], or alone to the nearest of its like, from three times =spacing= on |
+| =DUTY= | =lrg_life_send()= |
+
+** What it does
+:PROPERTIES:
+:CUSTOM_ID: needs-actions
+:END:
+- Fear comes first. From 0.4 on it flees, away from all that it fears, and goes on until fear is below 0.12. Out of breath or badly hurt it hides, once nobody that it fears is seen or near.
+- Next is where it was sent.
+- Else the most urgent need above 0.2 wins. *What it does already counts 0.15 more*, and it goes on until the need is nearly stilled: else it would run to and fro between grass and water.
+- Food and water are the nearest place of that kind with a free seat, that has something left and that nothing fearsome is near. Without one it goes about and looks for some.
+- Hunters go after prey that they noticed, rather the near and the weak, creep up until 40 m and then run. A kill becomes a place of its species' name, where others eat too.
+- With nothing to do it stands, or goes about near where it was put.
+
+** What it learns
+:PROPERTIES:
+:CUSTOM_ID: needs-dread
+:END:
+What hurt it, it fears from then on, whatever its file says: up to eight kinds. A cow that got a shock from a fence keeps away from "shock". Where it had a fright and what it thinks of somebody is in [[file:memory.org][Memory]].
+
+** Dying
+:PROPERTIES:
+:CUSTOM_ID: needs-dying
+:END:
+Without food for =starves-after= hours or water for =dies-of-thirst-after=, 13 K below its normal warmth or 5 K above it, a creature loses its health within half an hour. The signal =died= names the cause: "hunger", "thirst", "cold", "heat", or the kind that hurt it. A hurt one is slower: at half its health it goes half as fast.

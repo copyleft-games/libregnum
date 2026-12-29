@@ -2,7 +2,7 @@
 import LrgProofs.Impulse
 import LrgProofs.Compliance
 
-/-! The four that are off at first (0.41).
+/-! The four that are off at first (0.45).
 
 C: `turn_freely`, `setup_at_one_place` (src/physics/lrg-dynamics.c), `substep` with `keeps_speed`
 (src/physics/lrg-rope.c), `soften` (src/physics/lrg-cloth.c). -/

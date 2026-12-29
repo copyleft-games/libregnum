@@ -22,7 +22,7 @@ friction-at-rest: 0.53
 corrosion-rate: 1.0 um/year
 corrosion-rate-sea: 41 um/year
 electrode-potential: -0.33 V
-resistivity: 1.72e-8 ohm m
+resistivity: { value: 1.72e-8 ohm m, temperature: { 200 K: 0.623, 273 K: 0.92, 293 K: 1, 400 K: 1.431, 600 K: 2.26, 800 K: 3.136, 1000 K: 4.087, 1200 K: 5.141, 1357 K: 6.06 } }
 color: "#b87350"
 corrosion-slowing: 0.667
 corrosion-salt-share: 0.332421
@@ -50,7 +50,7 @@ sources:
   "ISO 9223:2012 equation 3 at 10 C, 75 %, 5 mg/m2 of SO2 and 3 of salt a day; 74 years in the open lost 15 % more than it says (Panchenko and others 2018, AIMS Materials Science 5, 624, tables 1 and 2)": corrosion-rate
   "Reinhart 1969, NCEL N-1023 (archive.org) table 6, 1.5 m deep, 1.4 and 1.8 mil/year in the first half year": corrosion-rate-sea
   "corrosion.com.au, corrosion potentials in flowing sea water against calomel, -0.30 to -0.37": electrode-potential
-  en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity, annealed: resistivity
+  "en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity, annealed, by heat Matula 1979, J. Phys. Chem. Ref. Data 8, 1147, table 2": resistivity
   "guess: brown from the air; 0.04 polished and 0.78 with thick oxide in engineeringtoolbox.com/emissivity-coefficients-d_447.html": emissivity, rust-turns, rust-color, old-rust-color
   guess: color
   ISO 9223:2012 equations 1 to 4: corrosion-salt-share, corrosion-sulphur-power, corrosion-sulphur-damp, corrosion-salt-power, corrosion-salt-damp, corrosion-salt-warm, corrosion-cold, corrosion-hot

@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  *
  * Where hair goes from where it grows.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 typedef enum
 {
@@ -61,7 +61,7 @@ G_DECLARE_FINAL_TYPE (LrgHairStyle, lrg_hair_style, LRG, HAIR_STYLE, GObject)
  *
  * Returns: (transfer full): hair down to the shoulders, parted in the middle
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgHairStyle * lrg_hair_style_new (void);
@@ -75,7 +75,7 @@ LrgHairStyle * lrg_hair_style_new (void);
  *
  * Returns: (transfer full) (nullable): a copy of it that may be changed
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgHairStyle * lrg_hair_style_new_preset (const gchar  *name,
@@ -87,7 +87,7 @@ LrgHairStyle * lrg_hair_style_new_preset (const gchar  *name,
  * Returns: (transfer full) (array zero-terminated=1): their names, as they are in the file;
  *   none when that is not there
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_hair_style_list_presets (void);
@@ -99,7 +99,7 @@ gchar ** lrg_hair_style_list_presets (void);
  *
  * Returns: (transfer full) (nullable) (array zero-terminated=1): the names of those in it
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_hair_style_list_file (const gchar  *path,
@@ -113,7 +113,7 @@ gchar ** lrg_hair_style_list_file (const gchar  *path,
  *
  * Returns: (transfer full) (nullable): the style
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgHairStyle * lrg_hair_style_new_from_file (const gchar  *path,
@@ -129,7 +129,7 @@ LrgHairStyle * lrg_hair_style_new_from_file (const gchar  *path,
  *
  * Returns: (transfer full) (nullable): the style
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgHairStyle * lrg_hair_style_new_from_data (const gchar  *data,
@@ -144,7 +144,7 @@ LrgHairStyle * lrg_hair_style_new_from_data (const gchar  *data,
  *
  * Returns: (transfer full) (nullable): a file of styles with this one in it
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_hair_style_save_to_data (LrgHairStyle  *self,
@@ -161,7 +161,7 @@ gchar * lrg_hair_style_save_to_data (LrgHairStyle  *self,
  *
  * Returns: whether it is there now
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_hair_style_save_to_file (LrgHairStyle  *self,
@@ -174,7 +174,7 @@ gboolean lrg_hair_style_save_to_file (LrgHairStyle  *self,
  *
  * Returns: (transfer full): the same style, to be changed
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgHairStyle * lrg_hair_style_copy (LrgHairStyle *self);
@@ -189,7 +189,7 @@ LrgHairStyle * lrg_hair_style_copy (LrgHairStyle *self);
  * Builds the style on another one: whatever it does not say itself it has from there, and
  * only what differs is saved.  %NULL for both ends that, and it keeps what it has.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_hair_style_set_base (LrgHairStyle *self,
@@ -203,7 +203,7 @@ void lrg_hair_style_set_base (LrgHairStyle *self,
  *
  * One for the same place is replaced.  Of several that lie over each other the later counts.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_hair_style_add_region (LrgHairStyle  *self,
@@ -215,7 +215,7 @@ void lrg_hair_style_add_region (LrgHairStyle  *self,
  *
  * Returns: (transfer none): a list of #LrgHairRegion
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 GListModel * lrg_hair_style_get_regions (LrgHairStyle *self);
@@ -227,7 +227,7 @@ GListModel * lrg_hair_style_get_regions (LrgHairStyle *self);
  *
  * What no tie takes goes as #LrgHairStyle:fall says; the first that takes a hair has it.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_hair_style_add_tie (LrgHairStyle *self,
@@ -239,7 +239,7 @@ void lrg_hair_style_add_tie (LrgHairStyle *self,
  *
  * Returns: (transfer none): a list of #LrgHairTie
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 GListModel * lrg_hair_style_get_ties (LrgHairStyle *self);
@@ -250,7 +250,7 @@ GListModel * lrg_hair_style_get_ties (LrgHairStyle *self);
  * @regions: whether all its regions go
  * @ties: whether all its ties go
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_hair_style_clear (LrgHairStyle *self,
@@ -270,7 +270,7 @@ void lrg_hair_style_clear (LrgHairStyle *self,
  *
  * Returns: (transfer full) (nullable): the groom, %NULL when @head is none
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroom * lrg_hair_style_to_groom (LrgHairStyle       *self,
@@ -286,7 +286,7 @@ LrgGroom * lrg_hair_style_to_groom (LrgHairStyle       *self,
  *
  * Returns: (transfer full) (nullable): the hair itself
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomCoat * lrg_hair_style_grow (LrgHairStyle       *self,

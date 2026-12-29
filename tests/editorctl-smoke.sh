@@ -118,6 +118,10 @@ check 'sessions lists the editor' "$(ctl sessions)" "${work}/game"
 check 'get nodes (table)' "$(ctl get nodes)" 'Ground   primitive'
 check 'get nodes -o name' "$(ctl get nodes -o name)" 'node/Camera'
 check 'get info -o json' "$(ctl get info -o json)" '"nodes" : 3'
+# One that is busy for longer than a probe waits is still an editor that runs.
+kill -STOP "${editor_pid}"
+( sleep 3; kill -CONT "${editor_pid}" ) &
+check 'a busy editor is found' "$(ctl get info -o json)" '"nodes" : 3'
 check 'session by project substring' "$(ctl -s game get project)" 'name: Smoke'
 
 # Writes.
@@ -944,8 +948,45 @@ check 'air materials' "$(ctl air materials -o json)" '"said_by"'
 check 'air breathe' "$(ctl air breathe low -o json)" '"materials"'
 check 'air breathe is one undo step' "$(ctl undo && ctl get nodes -o name)" 'node/Ground'
 check 'air sounds' "$(ctl air sounds -o json)" '"listener"'
+check 'air sounds for a head' "$(ctl air sounds 'listener=[0,1,0]' 'forward=[1,0,0]' -o json)" '"listener"'
+check 'air heads' "$(ctl air heads -o json)" '"ear_to_ear_us"'
 check 'air show' "$(ctl air show rooms -o json)" '"page" : "rooms"'
 check 'air bake' "$(ctl air bake air/smoke.rair level=0 seconds=0.1 -o json)" '"kind" : "air.bake"'
+
+# Electricity and machines.
+check 'power items' "$(ctl power items -o json)" '"power-mains"'
+check 'power create' "$(ctl power create power-mains 'location=[-3,1.5,0]')" 'name: Mains'
+ctl power create power-breaker 'location=[-2,1.5,0]' >/dev/null
+ctl power create power-lamp 'location=[2,2,0]' >/dev/null
+check 'power create brings electric3d' "$(ctl get nodes -o name)" 'node/Electricity'
+ctl power connect Mains Breaker >/dev/null
+check 'power connect' "$(ctl power connect Breaker Lamp area=1.5 name=Line)" 'name: Line'
+check 'power info' "$(ctl power info 2 -o json)" '"taken_watts"'
+check 'power read' "$(ctl power read Line)" 'bears_amps: '
+check 'power switch' "$(ctl power switch Breaker off)" 'closed: false'
+check 'power switch is an edit' "$(ctl power read Line)" 'watts: 0'
+check 'power cable' "$(ctl power cable 16 15)" 'area: 1.5'
+check 'power presets' "$(ctl power presets wire3d -o json)" 'wire3d'
+check 'power show' "$(ctl power show check overlay=volts)" 'overlay: volts'
+
+# What lives.
+check 'life items' "$(ctl life items -o json)" '"life-deer"'
+check 'life create' "$(ctl life create life-deer 'location=[4,0,4]')" 'name: Deer'
+check 'life create brings life3d' "$(ctl get nodes -o name)" 'node/Life'
+check 'life info finds what is missing' "$(ctl life info -o json)" '"no-water"'
+ctl life create life-water 'location=[12,0,4]' >/dev/null
+ctl life create life-grass 'location=[4,0,16]' >/dev/null
+check 'life info' "$(ctl life info 9 -o json)" '"species" : "deer"'
+check 'life info finds nothing more' "$(ctl life info 9 -o json | tr -d ' \n')" '"findings":[]'
+check 'life read' "$(ctl life read Deer -o json)" '"memories"'
+check 'life time' "$(ctl life time 6.5 day_length=600)" 'hour: 6.5'
+check 'life presets' "$(ctl life presets place3d -o json)" 'Meadow'
+check 'life show' "$(ctl life show creatures overlay=wants creature=Deer)" 'overlay: wants'
+# a meadow makes the level so wide that air.info takes seconds below
+for node in Meadow Grass Pond Deer Life
+do
+	ctl delete node "${node}" >/dev/null 2>&1 || true
+done
 
 # Logs and events.
 check 'logs' "$(ctl logs --tail 50)" 'editor'
@@ -973,6 +1014,8 @@ else
 	out="$({ printf '%s\n' "${mcp_in}"; sleep 2; } | timeout 20 "${ctl}" mcp 2>&1)"
 	check 'mcp initialize' "${out}" '"name":"libregnum-editor"'
 	check 'mcp tools/list' "${out}" '"name":"create_node"'
+	check 'mcp power tools' "${out}" '"name":"power_connect"'
+	check 'mcp life tools' "${out}" '"name":"life_read"'
 	check 'mcp tilemap tools' "${out}" '"name":"paint_tiles"'
 	check 'mcp 0.8.1 tools' "${out}" '"name":"set_asset_meta"'
 	check 'mcp code tools' "${out}" '"name":"code_open"'

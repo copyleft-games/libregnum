@@ -1009,7 +1009,7 @@ test_ipc_sprite (Fixture       *f,
 	g_assert_no_error (error);
 	g_assert_cmpuint (lrg_sprite_sheet_get_frame_count (sheet), ==, 4);
 	/* the reply names the files; a picture that was there is left alone */
-	g_assert_true (g_str_has_suffix (json_object_get_string_member (o, "image"), "sprites/egg.png"));
+	g_assert_true (g_str_has_suffix (json_object_get_string_member (o, "image"), "sprites" G_DIR_SEPARATOR_S "egg.png"));
 	g_assert_false (json_object_has_member (o, "warnings"));
 	write_file (f, "sprites/own.png", "somebody's");
 	for (i = 0; i < 2; i++)
@@ -1020,7 +1020,7 @@ test_ipc_sprite (Fixture       *f,
 		g_clear_pointer (&o, json_object_unref);
 		o = run (f, "sprite.bake", "{'path':'egg.glb','output':'sprites/own.rsprite','frame_width':24,"
 		                           "'frame_height':24,'directions':1,'normal_map':true}");
-		g_assert_true (g_str_has_suffix (json_object_get_string_member (o, "image"), "sprites/own-sheet.png"));
+		g_assert_true (g_str_has_suffix (json_object_get_string_member (o, "image"), "sprites" G_DIR_SEPARATOR_S "own-sheet.png"));
 		g_assert_true (g_str_has_suffix (json_object_get_string_member (o, "normal_image"), "own-sheet-normal.png"));
 		g_assert_true (exists (f, "sprites/own-sheet-normal.png"));
 		g_assert_true (g_file_get_contents (own, &text, NULL, NULL));

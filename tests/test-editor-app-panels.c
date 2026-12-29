@@ -62,6 +62,7 @@ dock_extra (EditorAppFixture *f,
 	g_object_unref (widget);
 	lrg_editor_app_add_panel (f->app, panel, "tab:assets");
 	lrg_dock_area_present_panel (lrg_editor_app_get_dock (f->app), panel);
+	g_object_unref (panel);
 	efx_frames (f, 2);
 	return widget;
 }
@@ -736,7 +737,12 @@ test_tiles_layers (EditorAppFixture *f,
 		efx_button (f, x + w * 0.5f, y + h * 0.5f, GRL_MOUSE_BUTTON_LEFT, FALSE);
 		g_assert_false (lrg_canvas_is_dragging (canvas));
 	}
-	g_assert_cmpstr (lrg_node_visual_get_asset (lrg_node_get_visual (node)), ==, png);
+	{
+		/* a level names its files with slashes on every system */
+		g_autofree gchar *slashes = g_strdelimit (g_strdup (png), "\\", '/');
+
+		g_assert_cmpstr (lrg_node_visual_get_asset (lrg_node_get_visual (node)), ==, slashes);
+	}
 	g_assert_cmpuint (lrg_editor_get_undo_count (editor), ==, undo + 1);
 	lrg_editor_tiles_panel_get_palette_size (tiles, &cols, &rows);
 	g_assert_cmpuint (cols, ==, 64 / 16);

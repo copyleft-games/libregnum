@@ -568,6 +568,34 @@ rise (LrgChanging           *self,
 	return most;
 }
 
+/* What is hotter than its water can be gives steam.  Asked for twice in a step: for what
+ * the warmth of the step does, and for the water that its changes set free.  Left for the
+ * step after, that would come off in the time of that one, which may be a frame. */
+static void
+boil (LrgChanging           *self,
+      const LrgChangeAround *around,
+      gdouble                dt)
+{
+	guint i;
+
+	for (i = 0; i < self->n; i++)
+	{
+		Cell         *cell = &self->cells[i];
+		const gdouble over = cell->temperature - boiling_point (around->pressure);
+		gdouble       boils;
+
+		if (over <= 0.0 || cell->water <= 0.0)
+			continue;
+		boils = MIN (cell->water, over * cell->capacity / VAPOUR);
+		cell->water -= boils;
+		cell->temperature -= boils * VAPOUR / cell->capacity;
+		cell->capacity -= boils * WATER_HEAT;
+		self->heat -= cell->volume * boils * WATER_HEAT * cell->temperature;
+		cell->steam += boils * self->density / dt;
+		self->vapour += cell->volume * boils;
+	}
+}
+
 /* Water goes to where less is, and from the surface into the air. */
 static void
 dry (LrgChanging           *self,
@@ -632,22 +660,7 @@ dry (LrgChanging           *self,
 		for (i = 0; i < n; i++)
 			self->cells[i].temperature = MAX (self->cells[i].temperature - carried / all, 1.0);
 	}
-	for (i = 0; i < n; i++)
-	{
-		Cell         *cell = &self->cells[i];
-		const gdouble over = cell->temperature - boiling_point (around->pressure);
-		gdouble       boils;
-
-		if (over <= 0.0 || cell->water <= 0.0)
-			continue;
-		boils = MIN (cell->water, over * cell->capacity / VAPOUR);
-		cell->water -= boils;
-		cell->temperature -= boils * VAPOUR / cell->capacity;
-		cell->capacity -= boils * WATER_HEAT;
-		self->heat -= cell->volume * boils * WATER_HEAT * cell->temperature;
-		cell->steam = boils * self->density / dt;
-		self->vapour += cell->volume * boils;
-	}
+	boil (self, around, dt);
 }
 
 static gdouble
@@ -848,6 +861,7 @@ lrg_changing_step (LrgChanging           *self,
 	while (left > 0.0)
 	{
 		gdouble before[MOST_CELLS];
+		gdouble warmed[MOST_CELLS];
 		gdouble moved = 0.0;
 		gdouble turned;
 		gdouble wet = self->cells[0].water;
@@ -870,15 +884,25 @@ lrg_changing_step (LrgChanging           *self,
 				dt = MAX (10.0 / rate, MIN (left, seconds / MOST_STEPS));
 		}
 		warm (self, &sane, dt);
+		for (i = 0; i < self->n; i++)
+			warmed[i] = self->cells[i].temperature;
 		dry (self, &sane, dt);
 		freeze (self);
 		turned = turn (self, &sane, dt);
+		boil (self, &sane, dt);
 		turned = MAX (turned, 0.5 * rise (self, &sane));
 		/* a skin that dries is to be seen drying */
 		turned = MAX (turned, 2.0 * fabs (self->cells[0].water - wet));
 		strain (self, dt);
 		for (i = 0; i < self->n; i++)
-			moved = MAX (moved, fabs (self->cells[i].temperature - before[i]));
+		{
+			const gdouble by = fabs (self->cells[i].temperature - before[i]);
+
+			/* Heat that melts and boils is taken after the step has let in as much as
+			 * comes into something that warms up: less than comes.  Two kelvin of it are
+			 * enough at a time. */
+			moved = MAX (moved, MAX (by, 4.0 * MIN (warmed[i] - before[i], warmed[i] - self->cells[i].temperature)));
+		}
 		self->pace = dt * CLAMP (MIN (8.0 / MAX (moved, 1e-9), 0.05 / MAX (turned, 1e-9)), 0.25, 1.6);
 		self->pace = CLAMP (self->pace, 1e-5, 3600.0);
 		left -= dt;

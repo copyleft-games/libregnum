@@ -1,0 +1,151 @@
+#+title: Life in the Editor
+#+description: The Life panel (needs, senses, why, places, land, checks), its overlays, the time of day, things to add, presets
+#+authors: Zach Podbielniak
+#+categories: libregnum editor life
+
+* Life in the Editor
+:PROPERTIES:
+:CUSTOM_ID: editor-life
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:overview.org][Editor Module]]* > Life
+#+end_quote
+
+Animals and people put into a level, and a look into their heads: what they need, what they have noticed, what they do and why. What creatures are is in [[file:../modules/life/index.org][Life]]. Since 0.43.
+
+[[file:images/life-creatures.png]]
+
+/A herd while the level plays. Birch sleeps, the others have nothing urgent to do; the panel says so of Fern, whom the list has selected./
+
+** A deer that drinks
+:PROPERTIES:
+:CUSTOM_ID: editor-life-start
+:END:
+1. *Create > Living World > Deer*. The =life3d= the level needs comes with it.
+2. *Water to Drink* and *Grass to Graze* from the same menu, some 20 m away.
+3. *Level > Check What Lives* says what is still missing.
+4. Play. On the page /Creatures/ click the deer: its needs move, and one sentence says what it does and why.
+5. Put a *Wolf* on the side the wind comes from, and one on the other side. The deer smells the first one long before it sees it.
+
+** The panel
+:PROPERTIES:
+:CUSTOM_ID: editor-life-panel
+:END:
+On the right, a tab beside Power. *View > Panels > Life*, or =lrgeditorctl life show PAGE=.
+
+| Page | |
+|------+-|
+| Level | how many live here, the date and the weather, [[#editor-life-time][the time of day]], and what the viewport shows |
+| Creatures | the selected one: why it does what it does, each need as a bar, health, breath, speed, the air around it, whom it follows; then what it has noticed and by which sense, what it remembers, whom it likes. Below it all others |
+| Places | what they are for, how much is left, who is there |
+| Land | [[file:../modules/life/ecology.org][regions]]: grass, counted animals and how well fed they are |
+| Check | [[#editor-life-check][what is wrong]], worst first. A click goes there |
+
+While the level plays, all of it is of that moment. Else it is of a copy of the level two seconds after it begins, made again when the level has changed and been still for a moment. The copy has no scripts.
+
+** Colours in the viewport
+:PROPERTIES:
+:CUSTOM_ID: editor-life-overlay
+:END:
+| Overlay | What it draws |
+|---------+---------------|
+| =none= | |
+| =wants= | a box around each creature in the colour of what it does something about, its name and action, and a line to where it goes |
+| =senses= | of the selected one: how far to the sides it sees, and a line to all it has noticed, with the sense. The line ends where it /thinks/ that is |
+| =scent= | puffs in the air as circles, marks on the ground as crosses, from blue, faint, to red, the strongest here |
+| =land= | places, who may use them, herds, homes and regions |
+
+[[file:images/life-senses-latte.png]]
+
+/Bella has smelled and seen the wolf, and runs from where she remembers it./
+
+[[file:images/life-level-latte.png]]
+
+/The scent of the herd goes with the wind. Whoever stands there knows that they are here./
+
+The commands /Show What Creatures Do/, /Show What Creatures Notice/, /Show Scents/ and /Show Places, Herds and Regions/ switch them too (command palette, keys of your own). Animals have boxes because the viewport shows their bodies only while the level plays.
+
+** The time of day
+:PROPERTIES:
+:CUSTOM_ID: editor-life-time
+:END:
+The slider of the page /Level/ goes through the day.
+
+- *While editing* it shows the level at that hour: who is where, what they need, what is due by their [[file:../modules/life/routines.org][routines]]. The level itself stays as it is until /Begin the Level Here/ writes the hour into its =life3d=, as one undo step.
+- *While it plays* time goes on to that hour, tomorrow if it is past. It never goes back. /Stop the Clock/ holds it; creatures go on living.
+- /A day takes/ is =day-length=: 24 hours, 2 hours, 20 minutes, 2 minutes. While the level plays this is not kept.
+
+** Add things
+:PROPERTIES:
+:CUSTOM_ID: editor-life-create
+:END:
+*Create > Living World*, or =lrgeditorctl life create KIND=. =lrgeditorctl life items= has the kinds.
+
+| Things | Component | |
+|--------+-----------+-|
+| Life (whole level) | =life3d= | comes by itself with the others |
+| Region of Animals | =region3d= | 20 deer in 500 m around it, counted until somebody comes |
+| Person | =creature3d=, =person3d= | needs and no routine: give it one in the inspector |
+| Deer, Wolf, Dog | =creature3d=, =gait3d=, =person3d= | with the [[file:../modules/life/bodies.org][bodies]] that come with the engine |
+| Grass to Graze, Water to Drink, Food for People | =place3d= | grass grows again, water does not end |
+| Bed, Workplace, Shelter | =place3d= | for one, one and any number |
+| Door | =door3d= | opens for people who want through |
+
+=life3d=, =creature3d=, =place3d=, =region3d= and =door3d= have presets in the inspector; =lrgeditorctl life presets= lists them.
+
+** Check
+:PROPERTIES:
+:CUSTOM_ID: editor-life-check
+:END:
+| Finding | What to do |
+|---------+------------|
+| =no-life= | creatures without a =life3d= that is switched on: add one |
+| =no-species= | a creature does not say what it is, or there is no such species: its message has what is wrong with the file |
+| =no-routine= | the routine is not there or cannot be read. The creature lives without one |
+| =no-list= | =animals= or =named= of a region are written as "deer: 40; wolf: 4" and "Bambi: deer" |
+| =no-date=, =no-wind=, =no-climate= | a property of =life3d= that cannot be read; the default counts |
+| =no-place= | a routine sends somebody to a kind of place that the level has not. That hour is spent as they like |
+| =no-food=, =no-water= | it will starve, or die of thirst: there is nothing for its kind |
+| =no-owner= | a place belongs to somebody who is not there, so nobody uses it |
+| =no-switch= | =turns-on= of a place names nothing that can be switched |
+| =hungry-region= | the animals of a region eat more than grows there: fewer of them, or more grass |
+| =few-beds= | a remark: more people than beds |
+
+** From the shell
+:PROPERTIES:
+:CUSTOM_ID: editor-life-shell
+:END:
+#+begin_src sh
+lrgeditorctl life create life-deer 'location=[4,0,4]'
+lrgeditorctl life create life-water 'location=[20,0,4]'
+lrgeditorctl life create life-grass 'location=[4,0,24]'
+lrgeditorctl life info 9 seconds=20           # at nine, twenty seconds after the level begins
+lrgeditorctl life read Deer                   # one mind: needs, senses, memories, why
+lrgeditorctl life time 6.5 day_length=600     # the level begins at half past six
+
+lrgeditorctl play
+lrgeditorctl life need Deer water 40          # as if it had not drunk for 40 hours
+lrgeditorctl life send Deer 'location=[0,0,0]'
+lrgeditorctl life send Deer                   # and it does what it wants again
+lrgeditorctl life time skip=8                 # eight hours later
+#+end_src
+
+All verbs: [[file:lrgeditorctl.org::#verbs-life][lrgeditorctl]]; methods: [[file:ipc-protocol.org::#ipc-life][IPC]]; agents have them as =life_*=. All of them work without a window.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: editor-life-limits
+:END:
+- Scripts do not run in the copy that is looked at, and neither do the scents of the hours before the level begins: the overlay =scent= shows little until the level has played for a while.
+- A look at an hour shows how things stand two seconds after the level began at that hour, not what the day until then would have done.
+- =no-food= and =no-water= only ask whether there is any such place, not whether it can be reached or is enough. For regions the grass is reckoned.
+- Bodies are loaded when the level starts to play; for the first moments only boxes and names are seen.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: editor-life-api
+:END:
+=LrgEditorLifePanel= (=lrg_editor_life_panel_new()=); the editor's own is =lrg_editor_life_panel_find()=.
+
+- =lrg_editor_life_panel_get_page()=, =lrg_editor_life_panel_set_page()= (=LrgEditorLifePage=, =lrg_editor_life_page_get_type()=), =lrg_editor_life_panel_get_overlay()=, =lrg_editor_life_panel_set_overlay()= (=LrgEditorLifeOverlay=, =lrg_editor_life_overlay_get_type()=)
+- For a viewport: =lrg_editor_life_panel_record_overlay()=, =lrg_editor_life_panel_paint()=

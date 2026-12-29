@@ -49,7 +49,7 @@
 
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_REPLAY
 
-#include "lrg-rollback-session.h"
+#include "lrg-rollback-session-private.h"
 #include "lrg-replay.h"
 #include "../lrg-log.h"
 
@@ -1009,6 +1009,43 @@ static gint64
 final_frames (LrgRollbackSession *self)
 {
     return MIN (min_confirmed (self) + 1, self->frame);
+}
+
+/* For LrgMatchBroadcast */
+
+gint64
+_lrg_rollback_session_get_final_frames (LrgRollbackSession *self)
+{
+    return self->started ? final_frames (self) : 0;
+}
+
+GBytes *
+_lrg_rollback_session_get_state_at (LrgRollbackSession *self,
+                                    gint64              frame)
+{
+    const FrameRecord *record;
+
+    if (frame < 0 || frame > self->frame)
+        return NULL;
+    if (frame == self->frame)
+        return lrg_simulation_save_bytes (self->simulation);
+    record = &self->records[frame % INPUT_RING];
+    return record->frame == frame && record->state != NULL ? g_bytes_ref (record->state) : NULL;
+}
+
+gboolean
+_lrg_rollback_session_write_input (LrgRollbackSession *self,
+                                   gint64              frame,
+                                   guint               player,
+                                   LrgStateBuffer     *buffer)
+{
+    const LrgInputSnapshot *input;
+
+    if (frame <= self->frame - INPUT_RING)
+        return FALSE;
+    input = known_input (self, player, frame);
+    lrg_input_snapshot_write (input != NULL ? input : self->empty, buffer);
+    return TRUE;
 }
 
 /* ==========================================================================
@@ -2747,22 +2784,21 @@ must_wait (LrgRollbackSession *self)
 }
 
 /*
- * hold_frame:
+ * lrg_rollback_session_get_lead:
  *
- * Time synchronisation. Each end measures how far ahead it sees itself, L
- * and R; both contain the latency, so half their difference is the true
- * lead. The peer with a lead of a frame or more holds one frame back, then
- * waits for the averages to follow.
+ * Each end measures how far ahead it sees itself, L and R; both contain
+ * the latency, so half their difference is the true lead.
  */
-static gboolean
-hold_frame (LrgRollbackSession *self)
+gdouble
+lrg_rollback_session_get_lead (LrgRollbackSession *self)
 {
     gfloat lead = 0.0f;
     guint p;
 
-    if (!self->time_sync || self->state != LRG_ROLLBACK_STATE_RUNNING ||
-        self->local_player == NO_PLAYER || self->frame - self->last_skip < SYNC_COOLDOWN)
-        return FALSE;
+    g_return_val_if_fail (LRG_IS_ROLLBACK_SESSION (self), 0.0);
+
+    if (self->state != LRG_ROLLBACK_STATE_RUNNING || self->local_player == NO_PLAYER)
+        return 0.0;
     for (p = 0; p < self->n_players; p++)
     {
         const Player *peer = &self->players[p];
@@ -2770,7 +2806,20 @@ hold_frame (LrgRollbackSession *self)
         if (is_live_peer (self, p) && !peer->catching_up)
             lead = MAX (lead, (peer->local_advantage - peer->remote_advantage) / 2.0f);
     }
-    if (lead < 1.0f)
+    return lead;
+}
+
+/*
+ * hold_frame:
+ *
+ * Time synchronisation. The peer with a lead of a frame or more holds one
+ * frame back, then waits for the averages to follow.
+ */
+static gboolean
+hold_frame (LrgRollbackSession *self)
+{
+    if (!self->time_sync || self->frame - self->last_skip < SYNC_COOLDOWN ||
+        lrg_rollback_session_get_lead (self) < 1.0)
         return FALSE;
 
     self->last_skip = self->frame;

@@ -18,12 +18,32 @@
 
 #include "lrg-soft-private.h"
 
+/* clones need a loader that picks one (ifunc): GNU/Linux on x86-64, and not under the sanitizers, which
+ * are not up yet when it picks */
+#if defined (__x86_64__) && defined (__GNUC__) && !defined (__clang__) && defined (__gnu_linux__) && !defined (__SANITIZE_ADDRESS__) && !defined (__SANITIZE_THREAD__)
 #define HOT __attribute__ ((optimize ("O3"), target_clones ("avx2", "default")))
+#elif defined (__GNUC__) && !defined (__clang__)
+#define HOT __attribute__ ((optimize ("O3")))
+#else
+#define HOT
+#endif
 
+/* eight by eight of a matrix of 24, rows for columns */
+#if defined (__clang__)
+static inline void
+turn_over (const gfloat *from,
+           gfloat       *to)
+{
+	guint i, k;
+
+	for (i = 0; i < 8; i++)
+		for (k = 0; k < 8; k++)
+			to[24 * k + i] = from[24 * i + k];
+}
+#else
 typedef gfloat Eight __attribute__ ((vector_size (32)));
 typedef gint32 Which __attribute__ ((vector_size (32)));
 
-/* eight by eight of a matrix of 24, rows for columns */
 static inline __attribute__ ((always_inline)) void
 turn_over (const gfloat *from,
            gfloat       *to)
@@ -56,6 +76,7 @@ turn_over (const gfloat *from,
 	for (i = 0; i < 8; i++)
 		memcpy (to + 24 * i, &a[i], sizeof a[i]);
 }
+#endif
 
 /* R K R^T for the eight corners, times @by, and @full s s^T; all of it is symmetric */
 HOT static void

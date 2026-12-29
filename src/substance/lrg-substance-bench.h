@@ -83,7 +83,7 @@ gboolean lrg_substance_bench_set (LrgSubstanceBench  *self,
  * Returns: (transfer none) (nullable): the material it is for, %NULL with @error set when there
  *   is no such preset or material
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgSubstance * lrg_substance_bench_use_preset (LrgSubstanceBench  *self,

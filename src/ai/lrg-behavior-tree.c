@@ -8,6 +8,8 @@
  */
 
 #include "lrg-behavior-tree.h"
+#include "../replay/lrg-sim-stateful.h"
+#include <gio/gio.h>
 
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_AI
 #include "lrg-log.h"
@@ -21,8 +23,11 @@ struct _LrgBehaviorTree
     LrgBTStatus    status;
 };
 
+static void lrg_behavior_tree_stateful_init (LrgSimStatefulInterface *iface);
+
 #pragma GCC visibility push(default)
-G_DEFINE_FINAL_TYPE (LrgBehaviorTree, lrg_behavior_tree, G_TYPE_OBJECT)
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgBehaviorTree, lrg_behavior_tree, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, lrg_behavior_tree_stateful_init))
 #pragma GCC visibility pop
 
 enum
@@ -372,4 +377,70 @@ lrg_behavior_tree_is_running (LrgBehaviorTree *self)
     g_return_val_if_fail (LRG_IS_BEHAVIOR_TREE (self), FALSE);
 
     return self->status == LRG_BT_STATUS_RUNNING;
+}
+
+/* ==========================================================================
+ * The state of a tree: that of its nodes.  The blackboard has its own.
+ * ========================================================================== */
+
+static const gchar *
+lrg_behavior_tree_get_state_id (LrgSimStateful *stateful)
+{
+    return "behavior-tree";
+}
+
+static void
+lrg_behavior_tree_save_state (LrgSimStateful *stateful,
+                              LrgStateBuffer *buffer)
+{
+    LrgBehaviorTree *self = LRG_BEHAVIOR_TREE (stateful);
+
+    lrg_state_buffer_write_uint8 (buffer, (guint8) self->status);
+    lrg_state_buffer_write_boolean (buffer, self->root != NULL);
+    if (self->root != NULL)
+        lrg_bt_node_save_state (self->root, buffer);
+}
+
+static gboolean
+read_tree (LrgBehaviorTree *self,
+           LrgStateBuffer  *buffer)
+{
+    guint8 status = lrg_state_buffer_read_uint8 (buffer);
+
+    if (status != LRG_BT_STATUS_INVALID && status != LRG_BT_STATUS_SUCCESS &&
+        status != LRG_BT_STATUS_FAILURE && status != LRG_BT_STATUS_RUNNING)
+        return FALSE;
+    if (lrg_state_buffer_read_boolean (buffer) != (self->root != NULL))
+        return FALSE;
+    if (self->root != NULL && !lrg_bt_node_load_state (self->root, self->blackboard, buffer))
+        return FALSE;
+    self->status = (LrgBTStatus) status;
+    return lrg_state_buffer_check (buffer, NULL);
+}
+
+static gboolean
+lrg_behavior_tree_load_state (LrgSimStateful  *stateful,
+                              LrgStateBuffer  *buffer,
+                              GError         **error)
+{
+    LrgBehaviorTree *self = LRG_BEHAVIOR_TREE (stateful);
+    g_autoptr(LrgStateBuffer) before = lrg_state_buffer_new ();
+
+    /* the nodes take what is theirs one after the other: what is wrong further on is put
+     * right with the state of before */
+    lrg_behavior_tree_save_state (stateful, before);
+    if (read_tree (self, buffer))
+        return TRUE;
+    lrg_state_buffer_rewind (before);
+    (void) read_tree (self, before);
+    g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "The state is damaged or that of another tree");
+    return FALSE;
+}
+
+static void
+lrg_behavior_tree_stateful_init (LrgSimStatefulInterface *iface)
+{
+    iface->get_state_id = lrg_behavior_tree_get_state_id;
+    iface->save_state = lrg_behavior_tree_save_state;
+    iface->load_state = lrg_behavior_tree_load_state;
 }

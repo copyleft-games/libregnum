@@ -4,11 +4,26 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * This file is part of Libregnum.
+ *
+ * Since 0.6.2 the buffer is a thin layer over the io module's
+ * #LrgByteWriter (little-endian) and #LrgByteReader instead of carrying
+ * its own encoder: the writer owns the bytes, and reads go through a
+ * reader that views them. What the state buffer adds on top is the
+ * determinism layer's contract: a read past the end yields zero and
+ * latches an overrun flag (checked once with lrg_state_buffer_check()
+ * instead of after every field), length-prefixed strings and blobs with a
+ * NULL marker, and the FNV-1a checksum.
+ *
+ * A buffer created from existing bytes keeps a reference to them (no
+ * copy) until the first write; rollback loads a saved state every
+ * re-simulation, so this saves a copy of the whole state per rollback.
  */
 
 #include "config.h"
 
 #include "lrg-state-buffer.h"
+#include "../io/lrg-byte-reader.h"
+#include "../io/lrg-byte-writer.h"
 
 #include <gio/gio.h>
 #include <string.h>
@@ -22,11 +37,13 @@
 
 struct _LrgStateBuffer
 {
-    GObject     parent_instance;
+    GObject        parent_instance;
 
-    GByteArray *data;      /* written bytes (owned) */
-    gsize       position;  /* read cursor */
-    gboolean    overrun;   /* a read ran past the end */
+    LrgByteWriter *writer;    /* owned bytes, little-endian (owned) */
+    GBytes        *source;    /* read-only contents until the first write */
+    LrgByteReader *reader;    /* view of the contents, NULL when stale */
+    gsize          position;  /* read cursor */
+    gboolean       overrun;   /* a read ran past the end */
 };
 
 G_DEFINE_FINAL_TYPE (LrgStateBuffer, lrg_state_buffer, G_TYPE_OBJECT)
@@ -36,7 +53,9 @@ lrg_state_buffer_finalize (GObject *object)
 {
     LrgStateBuffer *self = LRG_STATE_BUFFER (object);
 
-    g_clear_pointer (&self->data, g_byte_array_unref);
+    g_clear_pointer (&self->reader, lrg_byte_reader_unref);
+    g_clear_pointer (&self->source, g_bytes_unref);
+    g_clear_pointer (&self->writer, lrg_byte_writer_unref);
 
     G_OBJECT_CLASS (lrg_state_buffer_parent_class)->finalize (object);
 }
@@ -50,9 +69,60 @@ lrg_state_buffer_class_init (LrgStateBufferClass *klass)
 static void
 lrg_state_buffer_init (LrgStateBuffer *self)
 {
-    self->data = g_byte_array_new ();
+    self->writer = lrg_byte_writer_new (LRG_BYTE_ORDER_LITTLE_ENDIAN);
+    self->source = NULL;
+    self->reader = NULL;
     self->position = 0;
     self->overrun = FALSE;
+}
+
+/*
+ * prepare_write:
+ *
+ * Called before every write: the reader view is about to go stale (the
+ * writer may reallocate), and borrowed source bytes become owned bytes
+ * the writer can append to.
+ */
+static void
+prepare_write (LrgStateBuffer *self)
+{
+    g_clear_pointer (&self->reader, lrg_byte_reader_unref);
+    if (self->source != NULL)
+    {
+        lrg_byte_writer_write_bytes (self->writer, self->source);
+        g_clear_pointer (&self->source, g_bytes_unref);
+    }
+}
+
+/*
+ * ensure_reader:
+ *
+ * Returns a reader over the current contents positioned at the cursor.
+ * Over source bytes it references them; over the writer's bytes it is a
+ * static view, valid until the next write (which drops it).
+ */
+static LrgByteReader *
+ensure_reader (LrgStateBuffer *self)
+{
+    if (self->reader == NULL)
+    {
+        g_autoptr(GBytes) view = NULL;
+
+        if (self->source != NULL)
+            view = g_bytes_ref (self->source);
+        else
+        {
+            const guint8 *data;
+            gsize size;
+
+            data = lrg_byte_writer_get_data (self->writer, &size);
+            view = g_bytes_new_static (data, size);
+        }
+        self->reader = lrg_byte_reader_new (view, LRG_BYTE_ORDER_LITTLE_ENDIAN);
+    }
+    if (!lrg_byte_reader_seek (self->reader, self->position, NULL))
+        self->overrun = TRUE;
+    return self->reader;
 }
 
 LrgStateBuffer *
@@ -71,20 +141,21 @@ lrg_state_buffer_new_from_data (const guint8 *data,
 
     self = lrg_state_buffer_new ();
     if (size > 0)
-        g_byte_array_append (self->data, data, (guint) size);
+        self->source = g_bytes_new (data, size);
     return self;
 }
 
 LrgStateBuffer *
 lrg_state_buffer_new_from_bytes (GBytes *bytes)
 {
-    gconstpointer data;
-    gsize size;
+    LrgStateBuffer *self;
 
     g_return_val_if_fail (bytes != NULL, NULL);
 
-    data = g_bytes_get_data (bytes, &size);
-    return lrg_state_buffer_new_from_data ((const guint8 *) data, size);
+    /* GBytes is immutable: a reference is as good as a copy */
+    self = lrg_state_buffer_new ();
+    self->source = g_bytes_ref (bytes);
+    return self;
 }
 
 void
@@ -92,7 +163,9 @@ lrg_state_buffer_reset (LrgStateBuffer *self)
 {
     g_return_if_fail (LRG_IS_STATE_BUFFER (self));
 
-    g_byte_array_set_size (self->data, 0);
+    g_clear_pointer (&self->reader, lrg_byte_reader_unref);
+    g_clear_pointer (&self->source, g_bytes_unref);
+    lrg_byte_writer_clear (self->writer);
     self->position = 0;
     self->overrun = FALSE;
 }
@@ -111,7 +184,9 @@ lrg_state_buffer_get_size (LrgStateBuffer *self)
 {
     g_return_val_if_fail (LRG_IS_STATE_BUFFER (self), 0);
 
-    return self->data->len;
+    if (self->source != NULL)
+        return g_bytes_get_size (self->source);
+    return lrg_byte_writer_get_size (self->writer);
 }
 
 gsize
@@ -125,9 +200,12 @@ lrg_state_buffer_get_position (LrgStateBuffer *self)
 gsize
 lrg_state_buffer_get_remaining (LrgStateBuffer *self)
 {
+    gsize size;
+
     g_return_val_if_fail (LRG_IS_STATE_BUFFER (self), 0);
 
-    return self->data->len - MIN (self->position, (gsize) self->data->len);
+    size = lrg_state_buffer_get_size (self);
+    return size - MIN (self->position, size);
 }
 
 const guint8 *
@@ -136,9 +214,17 @@ lrg_state_buffer_get_data (LrgStateBuffer *self,
 {
     g_return_val_if_fail (LRG_IS_STATE_BUFFER (self), NULL);
 
-    if (size != NULL)
-        *size = self->data->len;
-    return self->data->data;
+    if (self->source != NULL)
+    {
+        gsize length;
+        const guint8 *data;
+
+        data = g_bytes_get_data (self->source, &length);
+        if (size != NULL)
+            *size = length;
+        return data;
+    }
+    return lrg_byte_writer_get_data (self->writer, size);
 }
 
 GBytes *
@@ -146,7 +232,9 @@ lrg_state_buffer_to_bytes (LrgStateBuffer *self)
 {
     g_return_val_if_fail (LRG_IS_STATE_BUFFER (self), NULL);
 
-    return g_bytes_new (self->data->data, self->data->len);
+    if (self->source != NULL)
+        return g_bytes_ref (self->source);
+    return lrg_byte_writer_to_bytes (self->writer);
 }
 
 guint64
@@ -171,27 +259,32 @@ lrg_state_hash_data (const guint8 *data,
 guint64
 lrg_state_buffer_checksum (LrgStateBuffer *self)
 {
+    const guint8 *data;
+    gsize size;
+
     g_return_val_if_fail (LRG_IS_STATE_BUFFER (self), 0);
 
-    return lrg_state_hash_data (self->data->data, self->data->len, 0);
+    data = lrg_state_buffer_get_data (self, &size);
+    return lrg_state_hash_data (data, size, 0);
+}
+
+LrgByteReader *
+lrg_state_buffer_new_reader (LrgStateBuffer *self)
+{
+    const guint8 *data;
+    gsize size;
+
+    g_return_val_if_fail (LRG_IS_STATE_BUFFER (self), NULL);
+
+    if (self->source != NULL)
+        return lrg_byte_reader_new (self->source, LRG_BYTE_ORDER_LITTLE_ENDIAN);
+    data = lrg_byte_writer_get_data (self->writer, &size);
+    return lrg_byte_reader_new_from_data (data, size, LRG_BYTE_ORDER_LITTLE_ENDIAN);
 }
 
 /* ==========================================================================
- * Writers: everything is serialized little-endian, byte by byte
+ * Writers: little-endian through the io module's byte writer
  * ========================================================================== */
-
-static void
-append_le (LrgStateBuffer *self,
-           guint64         value,
-           guint           n_bytes)
-{
-    guint8 bytes[8];
-    guint i;
-
-    for (i = 0; i < n_bytes; i++)
-        bytes[i] = (guint8) (value >> (8 * i));
-    g_byte_array_append (self->data, bytes, n_bytes);
-}
 
 void
 lrg_state_buffer_write_uint8 (LrgStateBuffer *self,
@@ -199,7 +292,8 @@ lrg_state_buffer_write_uint8 (LrgStateBuffer *self,
 {
     g_return_if_fail (LRG_IS_STATE_BUFFER (self));
 
-    g_byte_array_append (self->data, &value, 1);
+    prepare_write (self);
+    lrg_byte_writer_write_u8 (self->writer, value);
 }
 
 void
@@ -215,7 +309,8 @@ lrg_state_buffer_write_uint32 (LrgStateBuffer *self,
 {
     g_return_if_fail (LRG_IS_STATE_BUFFER (self));
 
-    append_le (self, value, 4);
+    prepare_write (self);
+    lrg_byte_writer_write_u32 (self->writer, value);
 }
 
 void
@@ -231,7 +326,8 @@ lrg_state_buffer_write_uint64 (LrgStateBuffer *self,
 {
     g_return_if_fail (LRG_IS_STATE_BUFFER (self));
 
-    append_le (self, value, 8);
+    prepare_write (self);
+    lrg_byte_writer_write_u64 (self->writer, value);
 }
 
 void
@@ -245,21 +341,21 @@ void
 lrg_state_buffer_write_float (LrgStateBuffer *self,
                               gfloat          value)
 {
-    guint32 bits;
+    g_return_if_fail (LRG_IS_STATE_BUFFER (self));
 
-    /* memcpy is the strict-aliasing-safe way to take the bit pattern */
-    memcpy (&bits, &value, sizeof (bits));
-    lrg_state_buffer_write_uint32 (self, bits);
+    /* The writer stores the raw IEEE-754 bit pattern */
+    prepare_write (self);
+    lrg_byte_writer_write_f32 (self->writer, value);
 }
 
 void
 lrg_state_buffer_write_double (LrgStateBuffer *self,
                                gdouble         value)
 {
-    guint64 bits;
+    g_return_if_fail (LRG_IS_STATE_BUFFER (self));
 
-    memcpy (&bits, &value, sizeof (bits));
-    lrg_state_buffer_write_uint64 (self, bits);
+    prepare_write (self);
+    lrg_byte_writer_write_f64 (self->writer, value);
 }
 
 void
@@ -271,9 +367,9 @@ lrg_state_buffer_write_data (LrgStateBuffer *self,
     g_return_if_fail (data != NULL || size == 0);
     g_return_if_fail (size < LRG_STATE_NULL_STRING);
 
-    append_le (self, size, 4);
-    if (size > 0)
-        g_byte_array_append (self->data, data, (guint) size);
+    prepare_write (self);
+    lrg_byte_writer_write_u32 (self->writer, (guint32) size);
+    lrg_byte_writer_write_data (self->writer, data, size);
 }
 
 void
@@ -284,7 +380,8 @@ lrg_state_buffer_write_string (LrgStateBuffer *self,
 
     if (value == NULL)
     {
-        append_le (self, LRG_STATE_NULL_STRING, 4);
+        prepare_write (self);
+        lrg_byte_writer_write_u32 (self->writer, LRG_STATE_NULL_STRING);
         return;
     }
     lrg_state_buffer_write_data (self, (const guint8 *) value, strlen (value));
@@ -294,20 +391,35 @@ lrg_state_buffer_write_string (LrgStateBuffer *self,
  * Readers: a read past the end yields zero and latches the overrun flag
  * ========================================================================== */
 
-static gboolean
+/*
+ * take:
+ *
+ * Consumes @n_bytes through the byte reader (which bounds-checks before
+ * touching memory) and advances the cursor; on a short read latches the
+ * overrun flag and returns NULL.
+ */
+static const guint8 *
 take (LrgStateBuffer *self,
-      gsize           n_bytes,
-      const guint8  **out)
+      gsize           n_bytes)
 {
-    if (self->overrun || n_bytes > lrg_state_buffer_get_remaining (self))
+    LrgByteReader *reader;
+    const guint8 *bytes;
+
+    if (self->overrun)
+        return NULL;
+    reader = ensure_reader (self);
+    if (self->overrun)
+        return NULL;
+    if (n_bytes == 0)
+        return (const guint8 *) "";
+    bytes = lrg_byte_reader_read_data (reader, n_bytes, NULL);
+    if (bytes == NULL)
     {
         self->overrun = TRUE;
-        *out = NULL;
-        return FALSE;
+        return NULL;
     }
-    *out = self->data->data + self->position;
-    self->position += n_bytes;
-    return TRUE;
+    self->position = lrg_byte_reader_get_position (reader);
+    return bytes;
 }
 
 static guint64
@@ -318,7 +430,8 @@ read_le (LrgStateBuffer *self,
     guint64 value;
     guint i;
 
-    if (!take (self, n_bytes, &bytes))
+    bytes = take (self, n_bytes);
+    if (bytes == NULL)
         return 0;
     value = 0;
     for (i = 0; i < n_bytes; i++)
@@ -401,7 +514,8 @@ lrg_state_buffer_read_string (LrgStateBuffer *self)
     length = (guint32) read_le (self, 4);
     if (self->overrun || length == LRG_STATE_NULL_STRING)
         return NULL;
-    if (!take (self, length, &bytes))
+    bytes = take (self, length);
+    if (bytes == NULL)
         return NULL;
     return g_strndup ((const gchar *) bytes, length);
 }
@@ -417,7 +531,8 @@ lrg_state_buffer_read_data (LrgStateBuffer *self)
     length = (guint32) read_le (self, 4);
     if (self->overrun || length == LRG_STATE_NULL_STRING)
         return NULL;
-    if (!take (self, length, &bytes))
+    bytes = take (self, length);
+    if (bytes == NULL)
         return NULL;
     return g_bytes_new (bytes, length);
 }

@@ -1,0 +1,20 @@
+# With the light: the byre morning and evening, the field between when it is dry.
+# Places: byre, field, bed.
+type: routine
+name: farmer
+plans:
+- days: [sun]
+  hours:
+  - {at: "06:00", do: milk, place: byre}
+  - {at: "08:00", do: free}
+  - {at: "17:00", do: milk, place: byre}
+  - {at: "18:30", do: free}
+  - {at: "21:00", do: sleep}
+- hours:
+  - {at: "05:30", do: milk, place: byre}
+  - {at: "07:30", do: plough, place: field, dry: true}
+  - {at: "12:00", do: free}
+  - {at: "13:30", do: plough, place: field, dry: true}
+  - {at: "17:00", do: milk, place: byre}
+  - {at: "18:30", do: free}
+  - {at: "21:00", do: sleep}

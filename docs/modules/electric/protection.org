@@ -1,0 +1,96 @@
+* Protection
+:PROPERTIES:
+:CUSTOM_ID: protection
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Electric]]* > Protection
+#+end_quote
+
+A fuse protects a wire from what hangs on it, a residual-current device protects people. Both are parts of an [[file:circuit.org][LrgCircuit]] and open by themselves in =lrg_circuit_step()=, which then emits =opened=.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: protection-quick
+:END:
+#+begin_src c :snippet run
+static void
+on_opened (LrgCircuit *circuit,
+           guint       part,
+           gpointer    data)
+{
+	(void) circuit;
+	*(guint *) data = part;
+}
+
+int
+main (void)
+{
+	g_autoptr(LrgCircuit) circuit = lrg_circuit_new ();
+	const guint           feed = lrg_circuit_add_node (circuit);
+	const guint           room = lrg_circuit_add_node (circuit);
+	const LrgCircuitPart  is = { .kind = LRG_CIRCUIT_KIND_BREAKER, .a = feed, .b = room,
+		                         .ohms = 0.005, .amps = 16.0, .curve = LRG_CIRCUIT_CURVE_B };
+	guint                 opened = 0;
+	guint                 breaker;
+
+	(void) lrg_circuit_add_source (circuit, feed, LRG_CIRCUIT_EARTH, 230.0, 0.3, 50.0);
+	breaker = lrg_circuit_add (circuit, &is, NULL);
+	g_signal_connect (circuit, "opened", G_CALLBACK (on_opened), &opened);
+
+	/* somebody drills through the cable */
+	(void) lrg_circuit_add_resistor (circuit, room, LRG_CIRCUIT_EARTH, 0.05);
+	lrg_circuit_step (circuit, 1.0 / 60.0);
+	g_assert_cmpuint (opened, ==, breaker);
+	return 0;
+}
+#+end_src
+
+** How long they bear it
+:PROPERTIES:
+:CUSTOM_ID: protection-curves
+:END:
+=lrg_circuit_get_trip_time()= is the time to opening at a steady current, =INFINITY= when it holds. Standards leave a band; each of these is in the middle of it.
+
+| =LrgCircuitCurve= | Holds for ever | Opens in the long run | At once from | For |
+|-------------------+----------------+-----------------------+--------------+-----|
+| =GG= | 1.25 times its amperes | 1.6 times, in an hour | no step: I^2 t is constant below 0.1 s | wires |
+| =B= | 1.13 | 1.45 times, in half an hour | 3.9 times | sockets, light |
+| =C= | 1.13 | the same | 7.1 times | motors, many lamps at once |
+| =D= | 1.13 | the same | 14 times | transformers, welding |
+
+- Fuses go through the gates of IEC 269-1 (1986), table III, for 16 to 800 A: the tests check all of them. Smaller and larger ones behave as the nearest size.
+- Breakers keep IEC 60898-1 (2002), table 7. Beyond 2.55 times their strip of two metals goes by I^2 t; at once is 10 ms.
+- A current that changes is counted by its share: a second at a current that it bears for ten is a tenth (Miner's rule). =worn= in =LrgCircuitReading= is that sum; it opens at 1. Under its amperes it forgets, by e in 60 s. That is a guess.
+- A melted fuse is =broken= and needs =lrg_circuit_renew()=. A breaker is closed again with =lrg_circuit_set_closed()=, and opens again if nothing was mended.
+
+** Which one opens
+:PROPERTIES:
+:CUSTOM_ID: protection-selective
+:END:
+Of several in a row the one that reaches 1 first, which should be the one nearest to the fault. Two gG fuses are selective when the first is made for 1.6 times the amperes of the second or more. Breakers are not when a short makes both open at once: that is so in houses too.
+
+** Residual-current devices
+:PROPERTIES:
+:CUSTOM_ID: protection-residual
+:END:
+What goes out by the live pole (=a= to =b=) must come back by the other (=c= to =d=). What does not goes through somebody, or through wet plaster. =lrg_circuit_get_residual_time()=:
+
+| Difference | Most by IEC 61008-1, table 1 | Here |
+|------------+------------------------------+------|
+| under 0.75 of its amperes | none at 0.5 | holds |
+| 1 | 0.3 s | 0.15 s |
+| 2 | 0.15 s | 0.075 s |
+| 5 and more | 0.04 s | 0.025 s |
+
+It does not see a short between live and neutral, nor somebody who touches both: each needs a breaker as well, or a second look. It needs both ways through it: with the neutral led past it, it opens as soon as a lamp is on.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: protection-limits
+:END:
+- The place in the band is the middle; real ones differ from piece to piece.
+- Breakers do not mind the warmth around them, and any of them opens any current: there is no limit to what it can break.
+- Three quarters and half of the time for residual-current devices are what makers aim at, not what the standard says.
+
+** Checks
+=tests/test-circuit-protect.c=.

@@ -370,6 +370,23 @@ void _lrg_substance_library_note_level (const gchar *folder);
  * neither it nor the level that was played last has materials any more. */
 G_GNUC_INTERNAL
 void _lrg_substance_library_note_project (const gchar *root);
+/* For who makes a level only to look at it: the level and the project noted before it, to
+ * be given back afterwards. */
+typedef struct
+{
+	gchar    *level;
+	gchar    *project;
+	gboolean  project_noted;
+} SubstanceNotes;
+G_GNUC_INTERNAL
+void _lrg_substance_library_keep_notes (SubstanceNotes *out);
+/* takes what is in @notes */
+G_GNUC_INTERNAL
+void _lrg_substance_library_return_notes (SubstanceNotes *notes);
+/* takes what is in @notes: the project that was open then counts again, if one was, and
+ * the level noted since stays when it is of that project */
+G_GNUC_INTERNAL
+void _lrg_substance_library_return_project (SubstanceNotes *notes);
 /* The folders on disk in which files are looked for, those inside others too, as deep as
  * the library goes: a level's folder without what is in it. */
 G_GNUC_INTERNAL

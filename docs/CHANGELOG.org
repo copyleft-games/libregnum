@@ -16,6 +16,88 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.44.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-44-0
+:END:
+The fourth and last track of the [[file:epics/living-world.org][Living World epic]].
+
+- *Breaking: a peer over UDP needs a key.* =lrg_udp_transport_add_peer()= fails without =lrg_udp_transport_set_key()=; for a local test call =lrg_udp_transport_set_insecure (transport, TRUE)= first.
+- *Breaking: the wire version of =LrgUdpTransport= is 2.* 0.44 does not talk to 0.40 to 0.43 and says so. All players of a match need the same version, as before.
+- *Forward secrecy* ([[file:modules/replay/udp-transport.org][page]]): each link agrees on keys of its own (X25519) that are wiped with it. Who gets hold of a match's key later cannot read what was recorded.
+- *Through home routers* ([[file:modules/net/nat.org][page]]): =LrgNatTraversal= begins a match through a relay, opens a direct way and moves the match onto it, and falls back when it breaks.
+- *A relay of your own* ([[file:guides/hosting-a-relay.org][guide]], [[file:modules/net/relay.org][reference]]): =lrgrelay=, with a =Containerfile= and a quadlet. Tickets from the lobby, limits on rate and number; it never has a match's key. =LrgRelayServer= is the same in a program of your own.
+- *Viewers in numbers* ([[file:modules/net/fan-out.org][page]]): =LrgMatchBroadcast= sends a match once, the relay copies it to each =LrgMatchViewer=, mends what is lost, and can hold it back against helpers.
+- *Electricity in multiplayer* ([[file:modules/electric/multiplayer.org][page]]): =LrgElectricNet= sends what is switched, trips and breaks.
+- *Creatures in multiplayer* ([[file:modules/life/multiplayer.org][page]]): =LrgLifeReplicator= and =LrgLifeReplica=. A player's machine learns only what can be seen.
+- =LrgSealedTransport= seals any other carrier. =LrgDatagramSocket=, =LrgUdpSocket=: a transport over a socket of one's own, IPv6 and IPv4 at once.
+- =LrgVirtualInternet=: routers of every kind, delay and loss within a test, with a clock of its own.
+- =lrg_rollback_session_get_lead()=, for a game that keeps its pace itself; =lrg_loopback_network_set_endpoint_up()=.
+- Example: =relay-demo=. Fedora package of the relay's build that the engine already needed: =openssl-devel=.
+
+** 0.43.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-43-0
+:END:
+The third track of the [[file:epics/living-world.org][Living World epic]]. Without a =life3d= in a level nothing of it runs.
+
+- *Animals and people* ([[file:guides/living-world.org][guide]], [[file:guides/life-recipes.org][recipes]], [[file:modules/life/index.org][reference]]): a =creature3d= gets hungry, thirsty, tired, cold and afraid, and does something about it. Species are =.creature.yaml= files; =deer=, =wolf=, =dog=, =cow= and =person= come with it. =lrg_life_explain()= says in words why one does what it does.
+- *One clock and one weather* ([[file:modules/life/outdoors.org][page]]): =LrgWorldClock= and =LrgOutdoors= answer what date it is and how warm, wet, windy and bright it is at a place, under a roof or not.
+- *Senses* ([[file:modules/life/senses.org][page]]): sight by light, size and cover, hearing against wind and rain, and scent that the wind carries (=LrgScentField=). Fires, shots, blasts, gas, live wires and lamps that go out are noticed by themselves.
+- *Herds and packs* ([[file:modules/life/herds.org][page]]), *behaviour trees for creatures* ([[file:modules/life/trees.org][page]]).
+- *People who keep hours* ([[file:guides/npc-day.org][guide]], [[file:modules/life/routines.org][page]]): =.routine.yaml=, places with owners and seats (=place3d=), doors that open for some (=door3d=), lights that are on while somebody works.
+- *Memory* ([[file:modules/life/memory.org][page]]): places, frights, friends and grudges, which fade, and news that is told on where two meet.
+- *Animals of a whole land* ([[file:modules/life/ecology.org][page]]): =region3d= counts them, lets them be born, hunt and move, and makes creatures of them near a player.
+- *Four legs* ([[file:modules/life/bodies.org][page]]): =gait3d= and =LrgGait= walk, trot and gallop with feet that stay where they stand; three animals with coats.
+- *Editor* ([[file:editor/life.org][page]]): the Life panel with needs, senses, scents, the time of the day and a check of what is missing; =lrgeditorctl life=, =life.*= over IPC, =life_*= for MCP.
+- *Crowds, behaviour trees, logic machines and blackboards can be saved* and rolled back. Alone they were not before; =life3d= saves those of its level.
+- *Agents take turns at doors* ([[file:modules/pathfinding/nav-agent.org::#concepts-right-of-way][page]]): =right-of-way= of a =nav-agent=, off by default. Without it six that go through a narrow door one way jammed in 150 of 200 runs.
+- *Files beside the level*: a level that is loaded finds the files its components name beside it before it looks in the project.
+- *Changed*: a coat (=person3d=) takes the colours of the shape below it also where its material has a texture; a light sensor sees the sky as it is now and not as the level began; weather and climate are worked out the same on every processor, so their last digits can differ from 0.42.
+- Benches =life-near=, =life-mid=, =life-regions=. Examples: =wild-valley=, =village-day=.
+
+** 0.42.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-42-0
+:END:
+The second track of the [[file:epics/living-world.org][Living World epic]]. Without an =electric3d= or a =machine3d= in a level nothing of it runs.
+
+- *Electricity in a level* ([[file:guides/wiring-a-building.org][guide]], [[file:guides/power-recipes.org][recipes]], [[file:modules/electric/index.org][reference]]): sources, batteries, transformers, switches, cables, and boxes from =.rcircuit= files. A part says by name what feeds it. Volts, amperes and heat are reckoned; alternating current without its phase.
+- *Protection* ([[file:modules/electric/protection.org][page]]): fuses, breakers with curves B, C and D, and residual-current devices, by the times of their standards.
+- *Things that need current* ([[file:modules/electric/appliances.org][page]]): an =appliance3d= beside a lamp, a fan, a heater, a pump, a kettle or a motorised joint drives it by the volts it has. =LrgPowered= does it for a component of one's own.
+- *What goes wrong* ([[file:modules/electric/faults.org][page]]): cables age, melt, burn and short; axes, bullets, blasts and falling walls cut them; sparks light gas and fire.
+- *Water and people* ([[file:modules/electric/water-and-shock.org][page]]): current spreads in water by how well it conducts, wet things leak, and =shock3d= does to somebody what the zones of IEC 479 say.
+- *Control logic* ([[file:modules/electric/control.org][page]]): buttons, gates, latches, timers and counters, sensors for light, heat, water, motion, weight and pressure, and the meter of any part as an input.
+- *Machines* ([[file:modules/machine/index.org][reference]]): shafts, gears, belts that slip, clutches, freewheels, differentials and winches; motors that feel their load and are generators when they are driven; how a motor sounds.
+- *Editor* ([[file:editor/power.org][page]]): the Power panel with a meter, colours on cables, a tool that lays them, and a check that finds what is wrong; =lrgeditorctl power=, =power.*= over IPC, =power_*= for MCP.
+- *Changed: a =material:= block with an =emission:= glows*. Its colour was read and never drawn, so levels that have one look brighter there now, and a =lamp3d= rules such a glow as it does others.
+- *Fix*: an editor app that is closed frees its window, its panels and its editor.
+- *Faster*: =lrg_world3d_find_by_name()=, =find_by_path()= and =get_components_of_type()= remember what they found until the level changes; air, liquids and many others ask in every step.
+- *Fix*: a static mesh that a =lamp3d= rules no longer has the whole static batch built anew each time the lamp goes on or off.
+- *Fix*: =lrgeditorctl= finds an editor that is busy for a moment.
+- Benches =power-idle=, =power-switch= and =machines=. Examples: =power-house=, =workshop-machines=.
+
+** 0.41.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-41-0
+:END:
+The first track of the [[file:epics/living-world.org][Living World epic]]. What a game heard before, it hears as before: all of it is off until a level or the player asks.
+
+- *Above, below, in front and behind* ([[file:guides/headphones-and-vr.org][guide]], [[file:modules/audio/binaural.org][reference]]): =ears: binaural= on =air3d= or =air-sound3d= hears with a head that was measured, for headphones. =LrgBinaural= does it without a level.
+- *Measured heads* ([[file:modules/audio/hrtf-profiles.org][page]]): =LrgHrtf= with six heads of the SADIE II database, or one's own from a SOFA file. =lrghrtf= lists, checks, converts and pictures them. =LrgHrtfFitting= finds the best one for a player with a short listening test.
+- *What the player listens with*: headphones, speakers or as the game says (=lrg_audio_manager_set_listening()=, =LrgAudioSettings:listening= and =:head=). It outranks what a level says.
+- *Fix: mono and the audio device of the settings do something*. Both were stored and never used.
+- *A headset turns the ears*: the =vr-head= component ([[file:modules/vr/index.org::#vr-head][page]]) and =lrg_vr_service_set_default()=.
+- *The mixer on a thread of its own* ([[file:modules/audio/mixer.org::#mixer-thread][page]]): =lrg_audio_manager_set_mixer_thread()=, 16 ms ahead instead of 43 to 85. Voices of the mixer can have a place.
+- *Editor*: the ears of a level, a head at the listener, and on which side and how high each sound is; =lrgeditorctl air heads=, =air sounds forward==.
+- *Fix: the editor no longer crashes* when play is paused (F7), nor when the box of a post effect is ticked. =tests/test-signal-handlers.py= holds every signal handler to what its signal carries.
+- *Fix, materials that change*: a frame after a jump in time no longer bursts a brick, and what melts and boils gets no hotter than what heats it.
+- *Fix*: a material's file that is saved while the last change of it is read is read, too; on Windows also a second save in the same second.
+- *Fix*: a sculpted mesh is the same to the bit after undo and redo on every machine; a mixer no longer leaks its lock; on Windows every thread comes to the same digits as the main thread.
+- *Fix*: saving the theme that the editor uses no longer puts the panels back to the saved layout, which could bring another tab to the front.
+- *Fix, Windows*: levels keep the paths of their assets with slashes, so that they open elsewhere; the asset cache no longer deletes what it has just made, nor gives up on a file that somebody reads at that moment.
+- =make test RUN_JOBS=N= runs the suites side by side. All suites compile for Windows and arm64 again.
+- Examples: =binaural-demo=, =hrtf-fitting=.
 ** Unreleased
 :PROPERTIES:
 :CUSTOM_ID: changelog-unreleased

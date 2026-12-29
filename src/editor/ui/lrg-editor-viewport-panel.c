@@ -102,6 +102,8 @@
 #include "lrg-editor-destruction-panel.h"
 #include "../lrg-editor-destruction.h"
 #include "lrg-editor-air-panel.h"
+#include "lrg-editor-life-panel.h"
+#include "lrg-editor-power-panel.h"
 #include "lrg-editor-nav-panel.h"
 #include <math.h>
 #include <string.h>
@@ -866,6 +868,14 @@ overlay_paint (LrgCustomWidget *widget,
 	/* Sides of boxes and radii of the selected part of the air */
 	if (lrg_editor_air_panel_find (app) != NULL && (overlays & LRG_EDITOR_VIEW_OVERLAY_GIZMOS))
 		lrg_editor_air_panel_paint_handles (lrg_editor_air_panel_find (app), list, theme, &view, ox, oy, scale);
+
+	/* What parts of the electricity get, and the cable that is being laid */
+	if (lrg_editor_power_panel_find (app) != NULL)
+		(void) lrg_editor_power_panel_paint (lrg_editor_power_panel_find (app), list, theme, &view, ox, oy, scale);
+
+	/* What creatures do, notice and own */
+	if (lrg_editor_life_panel_find (app) != NULL)
+		(void) lrg_editor_life_panel_paint (lrg_editor_life_panel_find (app), list, theme, &view, ox, oy, scale);
 
 	/* Skeletons and IK targets of the selected animated nodes */
 	paint_anim_overlay (self, list, theme, &view, ox, oy, scale);
@@ -1798,6 +1808,16 @@ on_pointer_press (LrgViewport       *viewport,
 		}
 	}
 
+	/* The cable tool comes before all that a click could mean otherwise (Alt navigates) */
+	if (lrg_editor_power_panel_find (app) != NULL && !(mods & LRG_INPUT_MODIFIER_ALT))
+	{
+		current_view (self, &view);
+		if (lrg_editor_power_panel_handle_press (lrg_editor_power_panel_find (app), &view, button, u, v))
+		{
+			mark_dirty (self);
+			return;
+		}
+	}
 	if (air_handles_shown (self) && !(mods & LRG_INPUT_MODIFIER_ALT))
 	{
 		current_view (self, &view);
@@ -1971,6 +1991,12 @@ on_pointer_move (LrgViewport *viewport,
 			return;
 		}
 		if (repaint)
+			mark_dirty (self);
+	}
+	if (lrg_editor_power_panel_find (app) != NULL)
+	{
+		current_view (self, &view);
+		if (lrg_editor_power_panel_handle_motion (lrg_editor_power_panel_find (app), &view, u, v))
 			mark_dirty (self);
 	}
 	if (air_handles_shown (self))
@@ -2165,6 +2191,12 @@ on_key (LrgViewport       *viewport,
 	{
 		if (key == GRL_KEY_ESCAPE)
 			self->sculpt_drag = FALSE;
+		mark_dirty (self);
+		return TRUE;
+	}
+	/* The cable tool (Backspace takes a point back, Escape gives it up) */
+	if (lrg_editor_power_panel_find (app) != NULL && lrg_editor_power_panel_handle_key (lrg_editor_power_panel_find (app), key))
+	{
 		mark_dirty (self);
 		return TRUE;
 	}
@@ -3268,10 +3300,10 @@ on_selection_changed (LrgEditorSelection *selection,
 }
 
 static void
-on_play_changed (LrgEditorPlaySession *play,
-                 gpointer              user_data)
+on_play_changed (LrgEditorViewportPanel *self)
 {
-	mark_dirty (LRG_EDITOR_VIEWPORT_PANEL (user_data));
+	/* swapped: "paused" carries whether it is, the others carry nothing */
+	mark_dirty (self);
 }
 
 /* ==========================================================================
@@ -4032,9 +4064,9 @@ lrg_editor_viewport_panel_new_for_index (LrgEditorApp *app,
 	g_signal_connect (app->editor, "changed", G_CALLBACK (on_editor_changed), self);
 	g_signal_connect (app->editor, "level-replaced", G_CALLBACK (on_level_replaced), self);
 	g_signal_connect (lrg_editor_get_selection (app->editor), "changed", G_CALLBACK (on_selection_changed), self);
-	g_signal_connect (app->play, "started", G_CALLBACK (on_play_changed), self);
-	g_signal_connect (app->play, "stopped", G_CALLBACK (on_play_changed), self);
-	g_signal_connect (app->play, "paused", G_CALLBACK (on_play_changed), self);
+	g_signal_connect_swapped (app->play, "started", G_CALLBACK (on_play_changed), self);
+	g_signal_connect_swapped (app->play, "stopped", G_CALLBACK (on_play_changed), self);
+	g_signal_connect_swapped (app->play, "paused", G_CALLBACK (on_play_changed), self);
 	watch_level (self);
 
 	/* The scene renderer: overlays are painted here, not into the image */

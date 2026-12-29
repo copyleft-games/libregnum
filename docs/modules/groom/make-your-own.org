@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Groom]]* > Make your own hair style
 #+end_quote
 
-From nothing to somebody in a level who wears it. What each word means is on the page of [[file:styles.org][LrgHairStyle]]. Since 0.41.
+From nothing to somebody in a level who wears it. What each word means is on the page of [[file:styles.org][LrgHairStyle]]. Since 0.45.
 
 ** In the editor
 :PROPERTIES:

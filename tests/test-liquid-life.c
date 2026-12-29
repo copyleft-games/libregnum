@@ -125,6 +125,10 @@ look_up (const gchar *what)
 	g_autofree gchar *text = NULL;
 	const gchar      *at;
 
+#ifdef G_OS_WIN32
+	/* Wine shows the host's, where "self" is the server that all programs share */
+	return 0;
+#endif
 	if (g_str_equal (what, "files"))
 	{
 		g_autoptr(GDir) dir = g_dir_open ("/proc/self/fd", 0, NULL);

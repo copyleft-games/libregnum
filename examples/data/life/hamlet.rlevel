@@ -1,0 +1,75 @@
+# hamlet.rlevel - docs/modules/life/scripting.org, tests/test-scripting-life.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A baker with an oven behind a door, two deer on a meadow with a pond, and a wood that is
+# too far away to be more than numbers.
+type: level
+name: hamlet
+default_view: 3d
+nodes:
+  - name: Life
+    components:
+      - {type: life3d, props: {date: "2026-06-15", hour: 9, day-length: 1440, seed: 7, wind: "2 0", eyes: Player, deterministic: true}}
+  - name: Ground
+    transform: {location: [0, -0.5, 0], scale: [500, 1, 500]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.45, 0.22, 1], roughness: 1}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.5, half-extent-y: 0.5, half-extent-z: 0.5}}
+  - name: Player
+    transform: {location: [30, 0, 30]}
+
+  # The baker, what the baker needs, and the door in between
+  - name: Tom
+    transform: {location: [0, 0, 0]}
+    components:
+      - {type: creature3d, props: {species: person, routine: baker}}
+  - name: Oven
+    transform: {location: [0, 0, 8]}
+    components:
+      - {type: place3d, props: {kind: oven}}
+  - name: Stall
+    transform: {location: [6, 0, 0]}
+    components:
+      - {type: place3d, props: {kind: stall}}
+  - name: Bed
+    transform: {location: [3, 0, 8]}
+    components:
+      - {type: place3d, props: {kind: bed, radius: 1, owner: Tom}}
+  - name: Table
+    transform: {location: [-3, 0, 8]}
+    components:
+      - {type: place3d, props: {kind: food, radius: 1.2, seats: 4}}
+  - name: Door
+    transform: {location: [-0.45, 0, 5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.5, 0.35, 0.2, 1]}}
+    components:
+      - {type: door3d}
+      - {type: rigid-body3d, props: {body-kind: kinematic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.45, half-extent-y: 1, half-extent-z: 0.03, offset-x: 0.45, offset-y: 1}}
+
+  # The meadow
+  - name: Bella
+    transform: {location: [-140, 0, -130]}
+    components:
+      - {type: creature3d, props: {species: deer}}
+  - name: Fern
+    transform: {location: [-137, 0, -128]}
+    components:
+      - {type: creature3d, props: {species: deer}}
+  - name: Meadow
+    transform: {location: [-140, 0, -138]}
+    components:
+      - {type: place3d, props: {kind: grass, radius: 10, seats: 0, amount: 200, most: 400, grows: 10}}
+  - name: Pond
+    transform: {location: [-125, 0, -120]}
+    components:
+      - {type: place3d, props: {kind: water, radius: 3, seats: 0}}
+
+  # Far away: numbers, and no creatures
+  - name: Wood
+    transform: {location: [3000, 0, 0]}
+    components:
+      - {type: region3d, props: {radius: 1000, animals: "deer: 40; wolf: 2"}}

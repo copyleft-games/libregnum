@@ -33,7 +33,7 @@ Smoke wants a graphics card with compute. Without one it runs on the processor, 
 
 A level has one =air3d= that runs, the first that is switched on; others wait, with a warning, until it is gone or off.
 
-=sound=, =flow= and =smoke= leave parts out, =cell= sets the cells by hand, =follow-all= (on) has everything soft follow the wind, =microphone= and =responses-path= are those of [[file:sound.org][air-sound3d]]. A level that has an =air-sound3d= or =air-flow3d= of its own keeps it with its settings; =air3d= only adds what is missing.
+=sound=, =flow= and =smoke= leave parts out, =cell= sets the cells by hand, =follow-all= (on) has everything soft follow the wind, =microphone=, =ears=, =head= (both since 0.41) and =responses-path= are those of [[file:sound.org][air-sound3d]]. A level that has an =air-sound3d= or =air-flow3d= of its own keeps it with its settings; =air3d= only adds what is missing.
 
 ** In code
 :PROPERTIES:

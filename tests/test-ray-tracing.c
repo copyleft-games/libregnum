@@ -180,7 +180,7 @@ frame (LrgRayScene       *scene,
 		for (i = 0; i < n; i++)
 			_lrg_ray_scene_add (scene, &things[i]);
 		_lrg_ray_scene_end (scene);
-		g_assert_true (_lrg_ray_scene_wait (scene, 20000));
+		g_assert_true (_lrg_ray_scene_wait (scene, 120000));
 	}
 }
 
@@ -448,7 +448,7 @@ test_turns (void)
 	_lrg_ray_scene_get_stats (scene, &stats);
 	g_assert_cmpuint (stats.waiting, ==, 120);
 	/* those of one frame only */
-	g_assert_true (_lrg_ray_scene_wait (scene, 60000));
+	g_assert_true (_lrg_ray_scene_wait (scene, 240000));
 	_lrg_ray_scene_begin (scene, eye, 100.0f, 1000000, TRUE);
 	for (i = 0; i < G_N_ELEMENTS (things); i++)
 		_lrg_ray_scene_add (scene, &things[i]);
@@ -456,7 +456,7 @@ test_turns (void)
 	_lrg_ray_scene_get_stats (scene, &stats);
 	g_assert_cmpuint (stats.things, >, 0);
 	g_assert_cmpuint (stats.things, <, 60);
-	g_assert_true (_lrg_ray_scene_wait (scene, 60000));
+	g_assert_true (_lrg_ray_scene_wait (scene, 240000));
 	_lrg_ray_scene_free (scene);
 
 	/* no room for the last ones, then the first ones go */
@@ -467,7 +467,7 @@ test_turns (void)
 		for (i = 0; i < G_N_ELEMENTS (things); i++)
 			_lrg_ray_scene_add (scene, &things[i]);
 		_lrg_ray_scene_end (scene);
-		g_assert_true (_lrg_ray_scene_wait (scene, 60000));
+		g_assert_true (_lrg_ray_scene_wait (scene, 240000));
 	}
 	_lrg_ray_scene_get_stats (scene, &stats);
 	g_assert_cmpuint (stats.triangles, <=, 1100);
@@ -477,7 +477,7 @@ test_turns (void)
 		_lrg_ray_scene_begin (scene, eye, 100.0f, 1000, TRUE);
 		_lrg_ray_scene_add (scene, &things[119]);
 		_lrg_ray_scene_end (scene);
-		g_assert_true (_lrg_ray_scene_wait (scene, 60000));
+		g_assert_true (_lrg_ray_scene_wait (scene, 240000));
 	}
 	_lrg_ray_scene_get_stats (scene, &stats);
 	g_assert_cmpuint (stats.things, ==, 1);

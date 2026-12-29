@@ -224,6 +224,8 @@ G_GNUC_INTERNAL LrgNode * editor_app_place_asset    (LrgEditorApp *self, const g
 G_GNUC_INTERNAL gchar *  editor_app_create_script   (LrgEditorApp *self, const gchar *name, LrgScriptLanguage lang,
                                                      GError **error);
 G_GNUC_INTERNAL void     editor_app_apply_settings  (LrgEditorApp *self);
+/* reads the theme's file again, also when the setting is the same */
+G_GNUC_INTERNAL void     editor_app_reload_theme    (LrgEditorApp *self);
 G_GNUC_INTERNAL void     editor_app_reset_layout    (LrgEditorApp *self);
 G_GNUC_INTERNAL void     editor_app_own_panel       (LrgEditorApp *self, const gchar *id, const gchar *title,
                                                      const gchar *icon, LrgWidget *content);
@@ -307,6 +309,12 @@ G_GNUC_INTERNAL void     editor_thumbnails_clear    (LrgEditorApp *self);
 G_GNUC_INTERNAL void     editor_sources_init        (LrgEditorApp *self);
 G_GNUC_INTERNAL void     editor_sources_dispose     (LrgEditorApp *self);
 G_GNUC_INTERNAL const gchar * editor_entry_type_name (LrgAssetType type, gboolean is_folder);
+
+/* --- lrg-editor-power-panel.c --- */
+G_GNUC_INTERNAL void     editor_power_panel_tick    (LrgEditorApp *app);
+
+/* --- lrg-editor-life-panel.c --- */
+G_GNUC_INTERNAL void     editor_life_panel_tick     (LrgEditorApp *app);
 
 /* --- lrg-editor-air-panel.c --- */
 G_GNUC_INTERNAL void     editor_air_panel_tick      (LrgEditorApp *app);

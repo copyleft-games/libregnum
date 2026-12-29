@@ -662,6 +662,12 @@ test_es (void)
 {
 	if (!g_test_subprocess ())
 	{
+		/* a child that skips counts as one that failed: so it is asked here */
+		if (card == NULL)
+		{
+			g_test_skip ("no graphics card with compute");
+			return;
+		}
 		g_setenv ("MESA_GL_VERSION_OVERRIDE", "3.3", TRUE);
 		g_setenv ("MESA_GLES_VERSION_OVERRIDE", "3.1", TRUE);
 		g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_INHERIT_STDERR);
@@ -672,7 +678,7 @@ test_es (void)
 	}
 	if (card == NULL || !lrg_gpu_compute_get_version (card, NULL, NULL))
 	{
-		g_test_skip ("this driver has only desktop OpenGL");
+		g_print ("# this driver has only desktop OpenGL\n");
 		return;
 	}
 	test_gifts (GINT_TO_POINTER (1));

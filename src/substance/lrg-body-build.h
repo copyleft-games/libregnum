@@ -39,7 +39,7 @@ typedef struct _LrgBodyBuild LrgBodyBuild;
  * The mean body has a body mass index of 24.2, 75 kg at 1.76 m.  Nothing of it is for
  * medical use.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 struct _LrgBodyBuild
 {
@@ -66,7 +66,7 @@ GType lrg_body_build_get_type (void) G_GNUC_CONST;
  *
  * Returns: %FALSE when height or mass are none of a body's; @self is then the mean one
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_body_build_init (LrgBodyBuild *self,
@@ -80,7 +80,7 @@ gboolean lrg_body_build_init (LrgBodyBuild *self,
  *
  * Returns: (transfer full): a copy
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgBodyBuild * lrg_body_build_copy (const LrgBodyBuild *self);
@@ -89,7 +89,7 @@ LrgBodyBuild * lrg_body_build_copy (const LrgBodyBuild *self);
  * lrg_body_build_free:
  * @self: (transfer full): a build
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_body_build_free (LrgBodyBuild *self);
@@ -102,7 +102,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgBodyBuild, lrg_body_build_free)
  *
  * Returns: kg of a mean body of that height
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_body_build_get_mean_mass (gdouble height);
@@ -113,7 +113,7 @@ gdouble lrg_body_build_get_mean_mass (gdouble height);
  *
  * Returns: kg of all that is no fat (Janmahasatian et al. 2005), and more with muscle
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_body_build_get_fat_free_mass (const LrgBodyBuild *self);
@@ -128,7 +128,7 @@ gdouble lrg_body_build_get_fat_free_mass (const LrgBodyBuild *self);
  *
  * Returns: kg of the mean body whose muscles are as strong
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_body_build_get_muscle_mass (const LrgBodyBuild *self);
@@ -140,7 +140,7 @@ gdouble lrg_body_build_get_muscle_mass (const LrgBodyBuild *self);
  *
  * Returns: kg of one of them
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_body_build_get_segment_mass (const LrgBodyBuild *self,
@@ -153,7 +153,7 @@ gdouble lrg_body_build_get_segment_mass (const LrgBodyBuild *self,
  *
  * Returns: how thick it is, times that of the mean body of that height
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_body_build_get_thickness (const LrgBodyBuild *self,
@@ -169,7 +169,7 @@ gdouble lrg_body_build_get_thickness (const LrgBodyBuild *self,
  *
  * Returns: %FALSE, and nothing is changed, when a bone cannot be told
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_physics_asset_set_person_build (LrgPhysicsAsset    *self,

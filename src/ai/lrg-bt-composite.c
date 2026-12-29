@@ -78,6 +78,38 @@ lrg_bt_composite_real_abort (LrgBTNode *node)
 }
 
 static void
+lrg_bt_composite_save_state (LrgBTNode      *node,
+                             LrgStateBuffer *buffer)
+{
+    LrgBTCompositePrivate *priv = lrg_bt_composite_get_instance_private (LRG_BT_COMPOSITE (node));
+    guint i;
+
+    lrg_state_buffer_write_uint32 (buffer, priv->children->len);
+    lrg_state_buffer_write_uint32 (buffer, priv->current_child);
+    for (i = 0; i < priv->children->len; i++)
+        lrg_bt_node_save_state (g_ptr_array_index (priv->children, i), buffer);
+}
+
+static gboolean
+lrg_bt_composite_load_state (LrgBTNode      *node,
+                             LrgBlackboard  *blackboard,
+                             LrgStateBuffer *buffer)
+{
+    LrgBTCompositePrivate *priv = lrg_bt_composite_get_instance_private (LRG_BT_COMPOSITE (node));
+    guint32 n = lrg_state_buffer_read_uint32 (buffer);
+    guint32 current = lrg_state_buffer_read_uint32 (buffer);
+    guint i;
+
+    if (n != priv->children->len || current > n)
+        return FALSE;
+    for (i = 0; i < n; i++)
+        if (!lrg_bt_node_load_state (g_ptr_array_index (priv->children, i), blackboard, buffer))
+            return FALSE;
+    priv->current_child = current;
+    return TRUE;
+}
+
+static void
 lrg_bt_composite_class_init (LrgBTCompositeClass *klass)
 {
     GObjectClass *object_class = G_OBJECT_CLASS (klass);
@@ -87,6 +119,8 @@ lrg_bt_composite_class_init (LrgBTCompositeClass *klass)
 
     node_class->reset = lrg_bt_composite_real_reset;
     node_class->abort = lrg_bt_composite_real_abort;
+    node_class->save_state = lrg_bt_composite_save_state;
+    node_class->load_state = lrg_bt_composite_load_state;
 }
 
 static void

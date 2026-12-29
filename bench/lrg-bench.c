@@ -3517,6 +3517,263 @@ voxel_stream_frame (gpointer state,
 	st->sink += stats.loaded;
 }
 
+/* --------------------------------------------------------------------------
+ * power: a building of 20 floors as a level (0.42), one fixed step a frame
+ *   power-idle     561 electric parts and 40 blocks of logic; nothing is switched
+ *   power-switch   the same, with a lamp switched each frame
+ *   wiring-idle, wiring-switch
+ *                  the same without the level: only the step of its LrgWiring
+ *   machines       40 motors that drive 80 shafts over 80 belts
+ * -------------------------------------------------------------------------- */
+
+#define POWER_FLOORS (20u)
+#define POWER_LAMPS  (8u)
+
+typedef struct
+{
+	LrgWorld3D               *world;
+	LrgLevel                 *level;
+	LrgElectricPartComponent *lamp;
+} PowerBenchState;
+
+/* a level from its text; without one the bench cannot go on */
+static PowerBenchState *
+power_bench_load (const gchar *text)
+{
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(GError)             error = NULL;
+	PowerBenchState              *st = g_new0 (PowerBenchState, 1);
+	guint                         i;
+
+	st->world = lrg_world3d_new ();
+	if (!lrg_engine_startup (lrg_engine_get_default (), &error) ||
+	    (st->level = lrg_level_serializer_load_from_data (serializer, text, -1, &error)) == NULL ||
+	    !lrg_level_instantiate_3d (st->level, st->world, NULL, &error))
+		g_error ("power: %s", error->message);
+	/* the first steps join the parts and put them in order */
+	for (i = 0; i < 120; i++)
+		lrg_world3d_step (st->world, 1.0f / 60.0f);
+	return st;
+}
+
+/* for each floor: a residual device, a breaker and a cable, and eight times a cable, a switch and a lamp */
+static gpointer
+power_setup (void)
+{
+	g_autoptr(GString) text = g_string_new ("type: level\nname: tower\nnodes:\n"
+		"- {name: Electric, components: [{type: electric3d}]}\n"
+		"- {name: Grid, components: [{type: power-source3d, props: {volts: 230, ohms: 0.02}}]}\n");
+	PowerBenchState   *st;
+	guint              f;
+	guint              i;
+
+	for (f = 0; f < POWER_FLOORS; f++)
+	{
+		g_string_append_printf (text,
+			"- {name: Guard %u, transform: {location: [0, %u, 0]}, components: [{type: breaker3d, props: {kind: residual, from: Grid}}]}\n"
+			"- {name: Breaker %u, transform: {location: [0, %u, 1]}, components: [{type: breaker3d, props: {from: Guard %u, amps: 16}}]}\n"
+			"- {name: Riser %u, transform: {location: [1, %u, 1]}, components: [{type: wire3d, props: {from: Breaker %u, to: Socket %u, area: 2.5}}]}\n"
+			"- {name: Socket %u, transform: {location: [4, %u, 1]}, components: [{type: socket3d}]}\n"
+			"- {name: Button %u, components: [{type: control3d, props: {kind: input, value: 1}}]}\n"
+			"- {name: Hold %u, components: [{type: control3d, props: {kind: delay, inputs: Button %u, seconds: 0, seconds-off: 60}}]}\n",
+			f, 3 * f, f, 3 * f, f, f, 3 * f, f, f, f, 3 * f, f, f, f);
+		for (i = 0; i < POWER_LAMPS; i++)
+			g_string_append_printf (text,
+				"- {name: Line %u-%u, components: [{type: wire3d, props: {from: Socket %u, to: Switch %u-%u, area: 1.5}}]}\n"
+				"- {name: Switch %u-%u, transform: {location: [%u, %u, 2]}, components: [{type: switch3d, props: {control: Hold %u}}]}\n"
+				"- {name: Lamp %u-%u, transform: {location: [%u, %u, 3]}, components: [{type: appliance3d, props: {kind: lamp, watts: 60, from: Switch %u-%u}}]}\n",
+				f, i, f, f, i, f, i, 5 + i, 3 * f, f, f, i, 5 + i, 3 * f + 2, f, i);
+	}
+	st = power_bench_load (text->str);
+	st->lamp = LRG_ELECTRIC_PART_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (st->world, "Lamp 10-4"), LRG_TYPE_ELECTRIC_PART_COMPONENT));
+	return st;
+}
+
+static gpointer
+machines_setup (void)
+{
+	g_autoptr(GString) text = g_string_new ("type: level\nname: mill\nnodes:\n"
+		"- {name: Electric, components: [{type: electric3d}]}\n- {name: Machine, components: [{type: machine3d}]}\n"
+		"- {name: Grid, components: [{type: power-source3d, props: {volts: 230, ohms: 0.01}}]}\n");
+	guint              i;
+
+	for (i = 0; i < 40; i++)
+		g_string_append_printf (text,
+			"- {name: Motor %u, components: [{type: motor3d, props: {watts: 1100, rpm: 1450, from: Grid}}, {type: shaft3d, props: {inertia: 0.01}}]}\n"
+			"- {name: Line %u, components: [{type: shaft3d, props: {inertia: 0.5}}]}\n"
+			"- {name: Saw %u, components: [{type: shaft3d, props: {inertia: 0.05, load: 2}}]}\n"
+			"- {name: Belt %u, components: [{type: gearbox3d, props: {kind: belt, from: Motor %u, to: Line %u, ratio: 0.25, most: 30}}]}\n"
+			"- {name: Strap %u, components: [{type: gearbox3d, props: {kind: belt, from: Line %u, to: Saw %u, ratio: 4, most: 40}}]}\n",
+			i, i, i, i, i, i, i, i, i);
+	return power_bench_load (text->str);
+}
+
+static void
+power_idle_frame (gpointer state,
+                  guint    frame_index)
+{
+	(void) frame_index;
+	lrg_world3d_step (((PowerBenchState *) state)->world, 1.0f / 60.0f);
+}
+
+static void
+power_switch_frame (gpointer state,
+                    guint    frame_index)
+{
+	PowerBenchState *st = state;
+
+	(void) lrg_electric_part_component_set_closed (st->lamp, (frame_index & 1u) != 0);
+	lrg_world3d_step (st->world, 1.0f / 60.0f);
+}
+
+static void
+wiring_idle_frame (gpointer state,
+                   guint    frame_index)
+{
+	PowerBenchState *st = state;
+
+	(void) frame_index;
+	lrg_wiring_step (lrg_electric_component_get_wiring (lrg_electric_component_find (st->world)), 1.0 / 60.0);
+}
+
+static void
+wiring_switch_frame (gpointer state,
+                     guint    frame_index)
+{
+	PowerBenchState *st = state;
+
+	(void) lrg_electric_part_component_set_closed (st->lamp, (frame_index & 1u) != 0);
+	wiring_idle_frame (state, frame_index);
+}
+
+static void
+power_teardown (gpointer state)
+{
+	PowerBenchState *st = state;
+
+	g_object_unref (st->world);
+	g_object_unref (st->level);
+	g_free (st);
+}
+
+/* --------------------------------------------------------------------------
+ * life: creatures without a picture (0.43), one step of 1/60 s a frame
+ *   life-near      200 deer, wolves and people within 100 m of a player
+ *   life-mid       2000 deer 100 to 400 m from one
+ *   life-regions   100 regions of 60 deer and 3 wolves each, all far away
+ * -------------------------------------------------------------------------- */
+
+typedef struct
+{
+	LrgLife    *life;
+	LrgEcology *ecology;
+} LifeBenchState;
+
+/* @n creatures in a ring around a player, with grass and water for all of them */
+static LifeBenchState *
+life_bench_make (guint   n,
+                 gdouble inner,
+                 gdouble outer,
+                 gboolean mixed)
+{
+	static const gchar      *kinds[] = { "deer", "wolf", "person" };
+	const gdouble            player[3] = { 0.0, 0.0, 0.0 };
+	g_autoptr(GRand)         rand = g_rand_new_with_seed (43);
+	g_autoptr(LrgWorldClock) clock = lrg_world_clock_new ();
+	g_autoptr(LrgOutdoors)   outdoors = lrg_outdoors_new (clock);
+	LifeBenchState          *st = g_new0 (LifeBenchState, 1);
+	guint                    i;
+
+	lrg_outdoors_set_wind (outdoors, 2.0, 1.0);
+	st->life = lrg_life_new (outdoors);
+	for (i = 0; i < G_N_ELEMENTS (kinds); i++)
+	{
+		g_autoptr(GError)     error = NULL;
+		g_autoptr(LrgSpecies) species = lrg_species_new_named (kinds[i], &error);
+
+		if (species == NULL || !lrg_life_add_species (st->life, species, &error))
+			g_error ("life: %s (set LRG_CREATURE_PATH)", error->message);
+	}
+	for (i = 0; i < 40; i++)
+	{
+		const gdouble a = 2.0 * G_PI * i / 40.0;
+		const gdouble at[3] = { 0.5 * (inner + outer) * cos (a), 0.0, 0.5 * (inner + outer) * sin (a) };
+		LrgLifePlace  place;
+
+		lrg_life_place_init (&place, i % 2 == 0 ? "grass" : "water", at);
+		place.radius = 15.0;
+		place.seats = 0;
+		(void) lrg_life_add_place (st->life, &place, NULL);
+	}
+	for (i = 0; i < n; i++)
+	{
+		const gdouble a = g_rand_double_range (rand, 0.0, 2.0 * G_PI);
+		const gdouble r = sqrt (g_rand_double_range (rand, inner * inner, outer * outer));
+		const gdouble at[3] = { r * cos (a), 0.0, r * sin (a) };
+
+		(void) lrg_life_add (st->life, !mixed || i % 20 > 2 ? "deer" : i % 20 == 0 ? "wolf" : "person", NULL, at, NULL);
+	}
+	lrg_life_set_eyes (st->life, player, G_N_ELEMENTS (player));
+	for (i = 0; i < 300; i++)
+		lrg_life_step (st->life, 1.0 / 60.0);
+	return st;
+}
+
+static gpointer
+life_near_setup (void)
+{
+	return life_bench_make (200, 0.0, 100.0, TRUE);
+}
+
+static gpointer
+life_mid_setup (void)
+{
+	return life_bench_make (2000, 100.0, 400.0, FALSE);
+}
+
+static gpointer
+life_regions_setup (void)
+{
+	LifeBenchState *st = life_bench_make (0, 0.0, 100.0, FALSE);
+	guint           i;
+
+	st->ecology = lrg_ecology_new (st->life);
+	for (i = 0; i < 100; i++)
+	{
+		const gdouble     at[3] = { 20000.0 + 2500.0 * (i % 10), 0.0, 2500.0 * (gdouble) (i / 10) };
+		g_autofree gchar *name = g_strdup_printf ("Land %u", i);
+		LrgEcologyRegion  region;
+
+		lrg_ecology_region_init (&region, name, at, 1200.0);
+		if (lrg_ecology_add_region (st->ecology, &region, NULL) == 0 || !lrg_ecology_set_animals (st->ecology, name, "deer", 60, NULL) ||
+		    !lrg_ecology_set_animals (st->ecology, name, "wolf", 3, NULL))
+			g_error ("life: a region was refused");
+	}
+	return st;
+}
+
+static void
+life_frame (gpointer state,
+            guint    frame_index)
+{
+	LifeBenchState *st = state;
+
+	(void) frame_index;
+	lrg_life_step (st->life, 1.0 / 60.0);
+	if (st->ecology != NULL)
+		lrg_ecology_step (st->ecology);
+}
+
+static void
+life_teardown (gpointer state)
+{
+	LifeBenchState *st = state;
+
+	g_clear_object (&st->ecology);
+	g_object_unref (st->life);
+	g_free (st);
+}
+
 /* ==========================================================================
  * Driver
  * ========================================================================== */
@@ -3801,6 +4058,130 @@ voxel_blast_frame (gpointer state,
 	st->sink += lrg_voxel_destructible_get_damaged_count (st->blast);
 }
 
+/* --------------------------------------------------------------------------
+ * ears-*: 32 sounds in a room with the head turning, 16 blocks of 256 samples
+ * a frame, so a sixteenth of the frame is what a block costs (5.3 ms of sound)
+ *   ears-headphones   a ball for a head
+ *   ears-binaural     a head that was measured, 16 filters
+ *   ears-binaural-64  one with a filter for the first arrivals of every sound
+ * -------------------------------------------------------------------------- */
+
+#define EARS_SOUNDS (32)
+#define EARS_FRAMES (16 * 256)
+
+typedef struct
+{
+	LrgAirSound *sound;
+	LrgAirGrid  *grid;
+	gfloat       noise[AUDIO_RATE];
+	gfloat       out[2 * EARS_FRAMES];
+	gdouble      sink;
+} EarsState;
+
+static gpointer
+ears_setup (LrgAirEars ears,
+            guint      filters)
+{
+	static const gfloat       here[3] = { 0.0f, 1.6f, 0.0f };
+	static const gfloat       ahead[3] = { 0.0f, 0.0f, -1.0f };
+	static const gfloat       up[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat              min[3] = { -5.0f, -0.5f, -5.0f };
+	const gfloat              size[3] = { 10.0f, 4.0f, 10.0f };
+	g_autoptr(LrgAirMaterial) plaster = lrg_air_material_new ("plaster");
+	g_autoptr(GRand)          rand = g_rand_new_with_seed (5);
+	EarsState                *st = g_new0 (EarsState, 1);
+	gfloat                    bands[LRG_AIR_N_BANDS];
+	guint                     wall;
+	guint                     i;
+	guint                     k;
+
+	for (i = 0; i < LRG_AIR_N_BANDS; i++)
+		bands[i] = 0.1f;
+	lrg_air_material_set_absorption (plaster, bands);
+	lrg_air_material_set_wall_mass (plaster, 100.0f);
+	st->grid = lrg_air_grid_new (min, size, 0.125f);
+	wall = lrg_air_grid_add_material (st->grid, plaster);
+	for (i = 0; i < 3; i++)
+		for (k = 0; k < 2; k++)
+		{
+			gfloat half[3] = { 4.5f, 1.6f, 4.5f };
+			gfloat at[3] = { 0.0f, 1.5f, 0.0f };
+			gfloat m[16];
+
+			at[i] += (k == 0 ? -1.0f : 1.0f) * (half[i] - 0.1f);
+			half[i] = 0.1f;
+			lrg_math3d_identity (m);
+			memcpy (m + 12, at, sizeof at);
+			(void) lrg_air_grid_add_box (st->grid, half, m, wall);
+		}
+	lrg_air_grid_update (st->grid);
+	for (i = 0; i < AUDIO_RATE; i++)
+		st->noise[i] = (gfloat) g_rand_double_range (rand, -0.1, 0.1);
+
+	st->sound = lrg_air_sound_new (AUDIO_RATE, 64);
+	lrg_air_sound_set_offline (st->sound, TRUE);
+	lrg_air_sound_set_grid (st->sound, st->grid);
+	lrg_air_sound_set_live (st->sound, 0.0f, 0.5f, 12.0f, NULL);
+	lrg_air_sound_set_ears (st->sound, ears);
+	lrg_air_sound_set_max_filters (st->sound, filters);
+	lrg_air_sound_set_listener (st->sound, here, ahead, up);
+	for (i = 0; i < EARS_SOUNDS; i++)
+	{
+		const gdouble a = i * 2.399963;
+		const gfloat  at[3] = { (gfloat) (3.0 * cos (a)), 0.4f + 0.07f * i, (gfloat) (3.0 * sin (a)) };
+
+		(void) lrg_air_sound_play (st->sound, st->noise + 1000 * i, AUDIO_RATE / 4, TRUE, at);
+	}
+	lrg_air_sound_update (st->sound);
+	lrg_air_sound_render_pressure (st->sound, st->out, EARS_FRAMES, 2);
+	return st;
+}
+
+static gpointer
+ears_headphones_setup (void)
+{
+	return ears_setup (LRG_AIR_EARS_HEADPHONES, 0);
+}
+
+static gpointer
+ears_binaural_setup (void)
+{
+	return ears_setup (LRG_AIR_EARS_BINAURAL, 16);
+}
+
+static gpointer
+ears_binaural_64_setup (void)
+{
+	return ears_setup (LRG_AIR_EARS_BINAURAL, 64);
+}
+
+static void
+ears_frame (gpointer state,
+            guint    frame_index)
+{
+	static const gfloat here[3] = { 0.0f, 1.6f, 0.0f };
+	static const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	EarsState          *st = state;
+	const gdouble       a = frame_index * 0.02;
+	const gfloat        ahead[3] = { (gfloat) sin (a), 0.0f, (gfloat) -cos (a) };
+
+	/* the head turns without a new plan: only the rendering is measured */
+	lrg_air_sound_set_listener (st->sound, here, ahead, up);
+	memset (st->out, 0, sizeof st->out);
+	lrg_air_sound_render_pressure (st->sound, st->out, EARS_FRAMES, 2);
+	st->sink += st->out[0];
+}
+
+static void
+ears_teardown (gpointer state)
+{
+	EarsState *st = state;
+
+	g_object_unref (st->sound);
+	g_object_unref (st->grid);
+	g_free (st);
+}
+
 static const BenchScenario scenarios[] = {
 	{ "ecs-sprites", "4000 game objects with sprite components (world update + draw)",
 	  ecs_setup, ecs_frame, ecs_teardown },
@@ -3904,6 +4285,28 @@ static const BenchScenario scenarios[] = {
 	  bed_setup, bed_frame, bed_teardown },
 	{ "procedural", "3 ms frames, a streamed LrgProceduralAudio (48 sine partials)",
 	  procedural_setup, procedural_frame, procedural_teardown },
+	{ "ears-headphones", "16 blocks of 256 samples a frame: 32 sounds in a room, a ball for a head",
+	  ears_headphones_setup, ears_frame, ears_teardown },
+	{ "ears-binaural", "ears-headphones with a measured head and 16 filters",
+	  ears_binaural_setup, ears_frame, ears_teardown },
+	{ "ears-binaural-64", "ears-binaural with 64 filters",
+	  ears_binaural_64_setup, ears_frame, ears_teardown },
+	{ "power-idle", "a level of a tower with 561 electric parts and 40 blocks of logic, one step a frame",
+	  power_setup, power_idle_frame, power_teardown },
+	{ "power-switch", "power-idle with a lamp switched each frame",
+	  power_setup, power_switch_frame, power_teardown },
+	{ "wiring-idle", "power-idle without the level: the step of its wiring alone",
+	  power_setup, wiring_idle_frame, power_teardown },
+	{ "wiring-switch", "wiring-idle with a lamp switched each frame",
+	  power_setup, wiring_switch_frame, power_teardown },
+	{ "life-near", "200 creatures near a player, one step a frame",
+	  life_near_setup, life_frame, life_teardown },
+	{ "life-mid", "2000 deer 100 to 400 m from a player, one step a frame",
+	  life_mid_setup, life_frame, life_teardown },
+	{ "life-regions", "100 regions with 6300 animals, none of them near",
+	  life_regions_setup, life_frame, life_teardown },
+	{ "machines", "a level of 40 motors that drive 80 shafts over 80 belts, one step a frame",
+	  machines_setup, power_idle_frame, power_teardown },
 	{ "music-ogg", "3 ms frames, a streamed Vorbis track (LrgMusicTrack)",
 	  music_ogg_setup, music_frame, music_teardown },
 	{ "music-mp3", "3 ms frames, a streamed MP3 track (LrgMusicTrack)",

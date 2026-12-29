@@ -205,13 +205,13 @@ struct _LrgCloth
 	guint32    world_mask;
 	gfloat    *world_planes;   /* nx, ny, nz, d per particle */
 	guint8    *world_has;
-	GArray    *crowd;          /* 0.41: CrowdPlane: all that a vertex may run into, as lists */
+	GArray    *crowd;          /* 0.45: CrowdPlane: all that a vertex may run into, as lists */
 	GArray    *crowd_bodies;   /* CrowdBody */
 	guint     *crowd_first;    /* by vertex, NO_VERTEX: nothing */
 	gboolean   keeps_apart;    /* what presses on it is held up by its thickness */
-	gfloat    *own_planes;     /* 0.41: the same from lrg_cloth_set_vertex_plane (), for one step; no normal: none */
+	gfloat    *own_planes;     /* 0.45: the same from lrg_cloth_set_vertex_plane (), for one step; no normal: none */
 	LrgPhysicsShape *probe;
-	gfloat    *grounds;        /* 0.41: 7 a vertex: a plane and how it goes, for one step; no normal: none */
+	gfloat    *grounds;        /* 0.45: 7 a vertex: a plane and how it goes, for one step; no normal: none */
 	guint32   *marks;          /* _lrg_cloth_get_ground_marks () */
 	gconstpointer marks_owner;
 	LrgClothPassFunc passes;   /* for one step */
@@ -855,7 +855,7 @@ lrg_cloth_class_init (LrgClothClass *klass)
 	 * of a second, and with those nothing changes.  The part "soft" of
 	 * #LrgSubstanceParts switches it on for cloth of a level.
 	 *
-	 * Since: 0.41
+	 * Since: 0.45
 	 */
 	properties[PROP_STEADY_COMPLIANCE] =
 		g_param_spec_boolean ("steady-compliance", NULL, NULL, FALSE, rw);

@@ -253,6 +253,38 @@ struct _LrgBTNodeClass
 
 When subclassing, override these methods to implement custom node behavior.
 
+** Saving (0.43)
+:PROPERTIES:
+:CUSTOM_ID: saving
+:END:
+=LrgBehaviorTree= and =LrgBtRunner= are =LrgSimStateful=: they save each node's status and what it keeps between two ticks. A node class of a game's own that keeps something says so with two functions:
+
+#+begin_src c :snippet no
+static void
+patrol_save_state (LrgBTNode      *node,
+                   LrgStateBuffer *buffer)
+{
+	lrg_state_buffer_write_uint32 (buffer, PATROL (node)->next_point);
+}
+
+static gboolean
+patrol_load_state (LrgBTNode      *node,
+                   LrgBlackboard  *blackboard,
+                   LrgStateBuffer *buffer)
+{
+	PATROL (node)->next_point = lrg_state_buffer_read_uint32 (buffer);
+	return PATROL (node)->next_point < N_POINTS;
+}
+
+/* in class_init */
+node_class->save_state = patrol_save_state;
+node_class->load_state = patrol_load_state;
+#+end_src
+
+- Status and tick count are saved for every node. The children of =LrgBTComposite= and =LrgBTDecorator= follow by themselves; a subclass of these calls its parent's function too.
+- Without the two functions nothing else of a node is saved: it goes on with whatever it holds.
+- =LrgBTBreach= does not save its plan: loaded in the middle of a breach it plans again, with the walls as they are then.
+
 ** Complete Example: Using Different Node Types
 :PROPERTIES:
 :CUSTOM_ID: complete-example-using-different-node-types

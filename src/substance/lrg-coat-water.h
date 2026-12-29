@@ -38,7 +38,7 @@ G_BEGIN_DECLS
  *
  * What is known of each spot of a coat.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 typedef enum
 {
@@ -76,7 +76,7 @@ typedef struct _LrgCoatTotals LrgCoatTotals;
  * The whole coat.  @arrived is what is in it and what left: @fibre, @between,
  * @dripped, @shaken and @dried.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 struct _LrgCoatTotals
 {
@@ -108,7 +108,7 @@ typedef struct _LrgCoatLook LrgCoatLook;
  *
  * What one sees of the water, and what a strand has to know that moves.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 struct _LrgCoatLook
 {
@@ -134,7 +134,7 @@ G_DECLARE_FINAL_TYPE (LrgCoatWater, lrg_coat_water, LRG, COAT_WATER, GObject)
  *
  * Returns: (transfer full): a new #LrgCoatWater
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgCoatWater * lrg_coat_water_new (LrgConditionSurface *surface,
@@ -146,7 +146,7 @@ LrgCoatWater * lrg_coat_water_new (LrgConditionSurface *surface,
  *
  * Returns: (transfer none): the skin it grows on
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgConditionSurface * lrg_coat_water_get_surface (LrgCoatWater *self);
@@ -157,7 +157,7 @@ LrgConditionSurface * lrg_coat_water_get_surface (LrgCoatWater *self);
  *
  * Returns: (transfer none): what it is like
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 const LrgCoatTraits * lrg_coat_water_get_traits (LrgCoatWater *self);
@@ -170,7 +170,7 @@ const LrgCoatTraits * lrg_coat_water_get_traits (LrgCoatWater *self);
  * Takes the constants of the part `coats` as they are for @thing (#LrgSubstanceParts).
  * A coat made by hand works whether the part is on or not.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_coat_water_set_owner (LrgCoatWater *self,
@@ -185,7 +185,7 @@ void lrg_coat_water_set_owner (LrgCoatWater *self,
  *
  * How it is held: which way water runs, and what of it is under water.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_coat_water_set_pose (LrgCoatWater *self,
@@ -203,7 +203,7 @@ void lrg_coat_water_set_pose (LrgCoatWater *self,
  * water, its air can leave and water comes in where it is pressed harder than the coat
  * bears.  Water that moves presses more.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_coat_water_set_bath (LrgCoatWater *self,
@@ -215,7 +215,7 @@ void lrg_coat_water_set_bath (LrgCoatWater *self,
  * @self: an #LrgCoatWater
  * @weather: (nullable): the air round it, and rain; %NULL for a room
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_coat_water_set_weather (LrgCoatWater              *self,
@@ -235,7 +235,7 @@ void lrg_coat_water_set_weather (LrgCoatWater              *self,
  *
  * Returns: kg that went in
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_water_splash (LrgCoatWater *self,
@@ -254,7 +254,7 @@ gdouble lrg_coat_water_splash (LrgCoatWater *self,
  * Soap: the grease goes with it, and what soap is left lets water in until clean water
  * has rinsed it.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_coat_water_wash (LrgCoatWater *self,
@@ -271,7 +271,7 @@ void lrg_coat_water_wash (LrgCoatWater *self,
  *
  * Oil sticks to the fibres, glues them together and lets water in between.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_coat_water_add_oil (LrgCoatWater *self,
@@ -289,7 +289,7 @@ void lrg_coat_water_add_oil (LrgCoatWater *self,
  * Grease comes back, from a gland, from the skin or by a comb, and the coat is put in
  * order: dry places stand up again.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_coat_water_preen (LrgCoatWater *self,
@@ -307,7 +307,7 @@ void lrg_coat_water_preen (LrgCoatWater *self,
  *
  * Returns: kg that flew off
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_water_shake (LrgCoatWater *self,
@@ -320,7 +320,7 @@ gdouble lrg_coat_water_shake (LrgCoatWater *self,
  *
  * Lets time pass: water gets in, runs down, drips, goes into the fibres and dries.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_coat_water_advance (LrgCoatWater *self,
@@ -334,7 +334,7 @@ void lrg_coat_water_advance (LrgCoatWater *self,
  *
  * Returns: the value there
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_water_get (LrgCoatWater   *self,
@@ -347,7 +347,7 @@ gdouble lrg_coat_water_get (LrgCoatWater   *self,
  * @cell: a spot
  * @wetting: (out caller-allocates): how the coat stands to water there
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_coat_water_get_wetting (LrgCoatWater   *self,
@@ -360,7 +360,7 @@ void lrg_coat_water_get_wetting (LrgCoatWater   *self,
  * @cell: a spot
  * @look: (out caller-allocates): what one sees there
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_coat_water_get_look (LrgCoatWater *self,
@@ -372,7 +372,7 @@ void lrg_coat_water_get_look (LrgCoatWater *self,
  * @self: an #LrgCoatWater
  * @totals: (out caller-allocates): the whole coat
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_coat_water_get_totals (LrgCoatWater  *self,
@@ -388,7 +388,7 @@ void lrg_coat_water_get_totals (LrgCoatWater  *self,
  *
  * Returns: (transfer none) (array length=n_cells): valid until the coat is freed
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 const guint32 * lrg_coat_water_get_stamps (LrgCoatWater *self,
@@ -402,7 +402,7 @@ const guint32 * lrg_coat_water_get_stamps (LrgCoatWater *self,
  * Beads and coat work together: the drops stand at the angle of the coat, spot by spot,
  * and what a spot drinks goes from them into it.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_coat_water_set_drops (LrgCoatWater    *self,
@@ -419,7 +419,7 @@ void lrg_coat_water_set_drops (LrgCoatWater    *self,
  *
  * Returns: kg handed over
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_water_rest_in_condition (LrgCoatWater      *self,
@@ -436,7 +436,7 @@ gdouble lrg_coat_water_rest_in_condition (LrgCoatWater      *self,
  *
  * Returns: kg taken
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_water_wake_from_condition (LrgCoatWater      *self,
@@ -449,7 +449,7 @@ gdouble lrg_coat_water_wake_from_condition (LrgCoatWater      *self,
  *
  * Returns: (transfer full): what is known of each spot, for a save
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_coat_water_save (LrgCoatWater *self);
@@ -463,7 +463,7 @@ GBytes * lrg_coat_water_save (LrgCoatWater *self);
  * Returns: %FALSE with @error set when the data is broken or of another skin; then
  *   nothing is changed
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_coat_water_load (LrgCoatWater  *self,

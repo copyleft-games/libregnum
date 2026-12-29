@@ -1,0 +1,134 @@
+* Life Module: animals and people that want something
+:PROPERTIES:
+:CUSTOM_ID: life-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Life
+#+end_quote
+
+Something has to live in a level. Here a deer drinks because it is thirsty, stops because the wind brought it the scent of a wolf, and runs because it then sees one. Nobody scripts that: each creature has needs, senses and fears, which are numbers in a file. Since 0.43. Nothing runs unless a level has a =life3d= or a game steps an =LrgLife=.
+
+- [[file:creature.org][Creatures in levels]]: =life3d=, =creature3d=, the numbers of a =.creature.yaml= file
+- [[file:needs.org][Needs and choice]]: hunger, thirst, sleep, warmth, fear, company; what is done about them
+- [[file:senses.org][Senses and scent]]: what is seen, heard and smelled, and how a trail is followed
+- [[file:herds.org][Herds and packs]]: who goes with whom, and how to move all of them
+- [[file:routines.org][Routines, places and doors]]: people who keep hours, beds, workplaces, doors
+- [[file:memory.org][Memory, friends and news]]: what stays, grudges, and who tells whom
+- [[file:ecology.org][Animals of a whole land]]: counted far away, creatures near a player
+- [[file:bodies.org][Bodies of animals]]: a deer, a wolf and a dog, and =gait3d= that walks them
+- [[file:multiplayer.org][Multiplayer]]: =LrgLifeReplicator=, creatures of a server on the machines of its players
+- [[file:outdoors.org][Time, weather and warmth]]: one clock and one weather for a level, and what cold does to a body
+
+*Headers* - =life/*.h= (through =<libregnum.h>=)
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: life-quick
+:END:
+A thirsty deer and a pond:
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	static const gdouble    meadow[3] = { 0.0, 0.0, 0.0 };
+	static const gdouble    pond[3] = { 40.0, 0.0, 0.0 };
+	g_autoptr(LrgLife)      life = lrg_life_new (NULL);
+	g_autoptr(LrgSpecies)   deer = lrg_species_new ("deer");
+	LrgLifePlace            water;
+	LrgLifeReading          now;
+	guint                   id;
+	guint                   i;
+
+	g_assert_true (lrg_life_add_species (life, deer, NULL));
+	id = lrg_life_add (life, "deer", "Bella", meadow, NULL);
+	lrg_life_place_init (&water, "water", pond);
+	g_assert_cmpuint (lrg_life_add_place (life, &water, NULL), !=, 0);
+
+	/* it has not drunk for a day: it goes there and drinks */
+	g_assert_true (lrg_life_set_need (life, id, LRG_LIFE_NEED_WATER, 24.0));
+	for (i = 0; i < 60 * 60; i++)
+		lrg_life_step (life, 1.0 / 60.0);
+
+	g_assert_true (lrg_life_read (life, id, &now));
+	g_assert_cmpfloat (now.undrunk, <, 4.0);
+	return 0;
+}
+#+end_src
+
+In a level the same takes two components: see [[file:creature.org::#creature-level][Creatures in levels]].
+
+** Ideas
+:PROPERTIES:
+:CUSTOM_ID: life-ideas
+:END:
+- =LrgLife= holds *creatures*, *places* (water, grass, a bed) and *things* (a fire, a player). It has no picture: a level, a server or a test steps it.
+- *A creature thinks in turns*: four times a second within 100 m of a player, once a second up to 400 m, every four seconds beyond. It moves in every step. =lrg_life_set_eyes()= says where players are.
+- *Two times*: walking takes the player's seconds, hunger the hours of the level's day. With a day of 20 minutes a deer eats often, but runs no faster.
+- *A kind* is a word: a species, "fire", "shot", or whatever a game makes up. Species fear and eat kinds.
+- *Who moves it*: by itself a creature goes in a straight line. As soon as somebody calls =lrg_life_put()= it goes nowhere by itself, and =LrgLifeReading= says where it wants to go and how fast.
+
+** By task
+:PROPERTIES:
+:CUSTOM_ID: life-tasks
+:END:
+| To | Call |
+|----+------|
+| add a creature, find it, take it out | =lrg_life_add()=, =lrg_life_find()=, =lrg_life_remove()= |
+| know how it is | =lrg_life_read()= fills an =LrgLifeReading= |
+| know what it noticed | =lrg_life_get_percepts()= |
+| read in words what it does and why | =lrg_life_explain()=: "runs away from a wolf, seen 30 m away (fear 1.00)" |
+| move it oneself | =lrg_life_put()= |
+| send it somewhere | =lrg_life_send()=; it still flees |
+| know its herd | =lrg_life_list_herd()=, =herd= of the reading |
+| hurt or heal it | =lrg_life_hurt()=; it fears what did it from then on |
+| let a shot be heard, a flash be seen | =lrg_life_make_noise()=, =lrg_life_show()= |
+| have a fire or a player noticed for as long as it is there | =lrg_life_set_thing()=, =lrg_life_remove_thing()= |
+| give it water, food, a bed, shelter | =lrg_life_place_init()=, =lrg_life_add_place()= |
+| have it remember, like or hate somebody | =lrg_life_remember()=, =lrg_life_change_opinion()=: [[file:memory.org][memory]] |
+| have it keep hours | =lrg_life_add_routine()=, =lrg_life_set_routine()=: [[file:routines.org][routines]] |
+| give it legs and a coat | =gait3d=, =LrgGait=: [[file:bodies.org][bodies]] |
+| fill a whole valley with animals | =LrgEcology=, =region3d=: [[file:ecology.org][ecology]] |
+| put one to sleep and wake it | =lrg_life_send_away()=, =lrg_life_call_back()=, =lrg_life_is_away()= |
+| walls that hide and shelter | =lrg_life_set_look()=; =life3d= does it with the bodies of the level |
+| have a script decide | [[file:trees.org][behaviour trees]] |
+| hear of changes | the signals =action-changed=, =died=, =bit=, =called=, =told=, after all of the step is done |
+
+** Saving and matches
+:PROPERTIES:
+:CUSTOM_ID: life-saving
+:END:
+=LrgLife= is an =LrgSaveable= for saved games and an =LrgSimStateful= for rollback, with its clock and its scent in it. A state loads whole or not at all (=LRG_LIFE_ERROR_STATE=), and only where the same species and routines were added in the same order. Playing on from a loaded state gives the same bytes as never having stopped. The state of =life3d= holds more: the =ai= trees of its creatures (in a match those with =use-fixed-update=) and all =nav-agent= of the level. A rollback needs a level with the same trees and as many agents (=LRG_LIFE_ERROR_STATE= otherwise). A saved game is content with less: a tree that was changed since begins anew, and where the number of agents differs each creature is put where it was and asks for its way again. In a match set =deterministic= on =life3d=, or the same eyes for all peers.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: life-cost
+:END:
+A step of 1/60 s without a picture, median on a Core i7-1280P (=lrg-bench -s life-near=, =life-mid=, =life-regions=):
+
+| What | Cost |
+|------+------|
+| 200 deer, wolves and people within 100 m of a player | 0.18 ms |
+| 2000 deer 100 to 400 m from one | 1.0 ms |
+| 100 regions with 6300 animals, all far away | 0.002 ms |
+
+Each thinker looks at all others, so twice as many near ones cost more than twice as much. A =gait3d= takes 5 to 9 µs for each body that is drawn ([[file:bodies.org::#bodies-cost][bodies]]).
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: life-limits
+:END:
+- Without a =nav-agent= a creature walks in straight lines, also into walls. It does not climb or jump.
+- Nothing flies or swims, and there is no breeding yet.
+- At most =LRG_LIFE_MOST= (16384) creatures and as many places.
+- These numbers have no source and were chosen by eye: a carcass is gone after 10 days and 60 % of it is food; a creature gains speed by 5 m/s², brakes by 8 m/s² and turns by 5 rad/s; it bites once a second, and 10 J for each kg of prey kill; a cry of alarm carries 150 m; a wound near death takes 14 days to heal. Those of the senses, the scent and the weather are on their pages.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: life-see
+:END:
+- [[file:../../guides/living-world.org][A living world]], [[file:../../guides/npc-day.org][A baker's day]], [[file:../../guides/life-recipes.org][Life recipes]]: guides
+- [[file:file-formats.org][Files of Life]]: where files are looked for, and mistakes in them
+- [[file:scripting.org][Life from code]]: Python, JavaScript and Lua; [[file:../../editor/life.org][Life in the editor]]
+- [[file:trees.org][Behaviour trees for creatures]], [[file:../ai/index.org][AI]]
+- [[file:../weather/index.org][Weather]], [[file:../substance/index.org][Substance]]: the climate and what rain does to things

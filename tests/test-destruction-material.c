@@ -282,6 +282,29 @@ test_round_trip_presets (void)
 	}
 }
 
+/* The seventh kind of damage is in a file only where it says something, so that a file
+ * from before 0.42 is written back as it was. */
+static void
+test_electric (void)
+{
+	g_autoptr(LrgDestructionMaterial) m = lrg_destruction_material_new_preset ("brick", NULL);
+	g_autoptr(LrgDestructionMaterial) back = NULL;
+	g_autoptr(GError)                 error = NULL;
+	g_autofree gchar                 *plain = lrg_destruction_material_to_data (m);
+	g_autofree gchar                 *text = NULL;
+
+	g_assert_null (strstr (plain, "electric"));
+	lrg_destruction_material_set_damage_multiplier (m, LRG_DAMAGE_TYPE_ELECTRIC, 0.25);
+	round_trip (m);
+	text = lrg_destruction_material_to_data (m);
+	g_assert_nonnull (strstr (text, "electric"));
+	back = lrg_destruction_material_new_from_data (text, -1, &error);
+	g_assert_no_error (error);
+	g_assert_cmpfloat (lrg_destruction_material_get_damage_multiplier (back, LRG_DAMAGE_TYPE_ELECTRIC), ==, 0.25);
+	g_assert_cmpfloat (lrg_destruction_material_get_damage_multiplier (back, LRG_DAMAGE_TYPE_CRUSH), ==,
+	                   lrg_destruction_material_get_damage_multiplier (m, LRG_DAMAGE_TYPE_CRUSH));
+}
+
 static void
 test_round_trip_odd_values (void)
 {
@@ -472,6 +495,7 @@ main (int   argc,
 	g_test_add_func ("/destruction/material/copy-equal", test_copy_equal);
 	g_test_add_func ("/destruction/material/round-trip-presets", test_round_trip_presets);
 	g_test_add_func ("/destruction/material/round-trip-odd-values", test_round_trip_odd_values);
+	g_test_add_func ("/destruction/material/electric", test_electric);
 	g_test_add_func ("/destruction/material/preset-key", test_preset_key);
 	g_test_add_func ("/destruction/material/parse-errors", test_parse_errors);
 	g_test_add_func ("/destruction/material/files", test_files);

@@ -25,9 +25,11 @@
 
 #include "config.h"
 
+#include <gio/gio.h>
 #include <math.h>
 #include <string.h>
 
+#include "../replay/lrg-sim-stateful.h"
 #define LRG_AI_PRIVATE
 #include "lrg-bt-asset.h"
 #include "lrg-bt-composite.h"
@@ -3586,7 +3588,10 @@ enum
 
 static guint runner_signals[RUNNER_N_SIGNALS];
 
-G_DEFINE_FINAL_TYPE (LrgBtRunner, lrg_bt_runner, G_TYPE_OBJECT)
+static void lrg_bt_runner_stateful_init (LrgSimStatefulInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgBtRunner, lrg_bt_runner, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, lrg_bt_runner_stateful_init))
 
 static void
 lrg_bt_runner_finalize (GObject *object)
@@ -3874,4 +3879,80 @@ lrg_bt_runner_dup_debug_state (LrgBtRunner *self)
 	}
 	g_string_append_c (out, '\n');
 	return g_string_free (out, FALSE);
+}
+
+/* The state of a runner: what a live view shows of the last tick, then the tree. */
+
+static const gchar *
+lrg_bt_runner_get_state_id (LrgSimStateful *stateful)
+{
+	(void) stateful;
+	return "bt-runner";
+}
+
+static void
+lrg_bt_runner_save_state (LrgSimStateful *stateful,
+                          LrgStateBuffer *buffer)
+{
+	LrgBtRunner *self = LRG_BT_RUNNER (stateful);
+	guint32      current = G_MAXUINT32;
+	guint        i;
+
+	lrg_state_buffer_write_uint64 (buffer, self->ticks);
+	lrg_state_buffer_write_uint8 (buffer, (guint8) self->status);
+	lrg_state_buffer_write_uint32 (buffer, self->records->len);
+	for (i = 0; i < self->records->len; i++)
+	{
+		const Record *r = g_ptr_array_index (self->records, i);
+
+		lrg_state_buffer_write_boolean (buffer, r->visited);
+		if (r->id == self->current)
+			current = i;
+	}
+	lrg_state_buffer_write_uint32 (buffer, current);
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->tree), buffer);
+}
+
+static gboolean
+lrg_bt_runner_load_state (LrgSimStateful  *stateful,
+                          LrgStateBuffer  *buffer,
+                          GError         **error)
+{
+	LrgBtRunner           *self = LRG_BT_RUNNER (stateful);
+	const guint64          ticks = lrg_state_buffer_read_uint64 (buffer);
+	const guint8           status = lrg_state_buffer_read_uint8 (buffer);
+	g_autofree gboolean   *visited = g_new0 (gboolean, self->records->len + 1);
+	guint32                current;
+	guint                  i;
+
+	if (lrg_state_buffer_read_uint32 (buffer) != self->records->len || status > LRG_BT_STATUS_RUNNING)
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "The state is damaged or that of another tree");
+		return FALSE;
+	}
+	for (i = 0; i < self->records->len; i++)
+		visited[i] = lrg_state_buffer_read_boolean (buffer);
+	current = lrg_state_buffer_read_uint32 (buffer);
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->tree), buffer, error))
+		return FALSE;
+	self->ticks = ticks;
+	self->status = (LrgBTStatus) status;
+	self->current = current < self->records->len ? ((Record *) g_ptr_array_index (self->records, current))->id : NULL;
+	for (i = 0; i < self->records->len; i++)
+	{
+		Record *r = g_ptr_array_index (self->records, i);
+
+		r->visited = visited[i];
+		if (r->node != NULL)
+			r->ticks = lrg_bt_node_get_tick_count (r->node);
+	}
+	return TRUE;
+}
+
+static void
+lrg_bt_runner_stateful_init (LrgSimStatefulInterface *iface)
+{
+	iface->get_state_id = lrg_bt_runner_get_state_id;
+	iface->save_state = lrg_bt_runner_save_state;
+	iface->load_state = lrg_bt_runner_load_state;
 }

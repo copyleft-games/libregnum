@@ -52,6 +52,9 @@ LRG_GRAYLIB_FLAGS := RAYLIB_EXTRA_FLAGS="CC=$(CC) AR=$(AR)"
 # Test binaries run under user-mode qemu, with the sysroot as the dynamic
 # loader's root (no binfmt registration needed)
 LRG_EXEC_WRAPPER ?= qemu-aarch64-static -L $(ARM64_SYSROOT)
+# A test that starts itself again (g_test_trap_subprocess()) does it without the
+# wrapper: the kernel's binfmt handler runs that child, and finds the libraries here
+export QEMU_LD_PREFIX := $(ARM64_SYSROOT)
 
 # binutils for tests/test-cross-artifacts.sh (make test-cross-artifacts)
 LRG_READELF ?= $(LRG_TARGET_TRIPLE)-readelf

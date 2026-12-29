@@ -1,0 +1,230 @@
+* Water and people
+:PROPERTIES:
+:CUSTOM_ID: water
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Electric]]* > Water and people
+#+end_quote
+
+Water that reaches a socket carries current: into the ground, to the other conductors, and through whoever stands in it. Somebody who touches a bare wire is a part of the circuit, so a residual-current device sees them and opens. Since 0.42. Water works by itself in a level with an =electric3d= and a [[file:../liquid/index.org][liquid]]; people need a =shock3d=.
+
+*This is for games.* The numbers come from standards, but the model leaves out much. Do not judge a real installation or accident by it.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: water-quick
+:END:
+A bare wire over a meadow, and somebody in it without shoes:
+
+#+begin_src yaml :load level
+type: level
+name: meadow
+nodes:
+  - {name: Electric, components: [{type: electric3d, props: {soil: 100}}]}
+  - name: Grid
+    transform: {location: [0, 1, 0]}
+    components:
+      - {type: power-source3d, props: {volts: 230}}
+  - name: Guard
+    transform: {location: [1, 1, 0]}
+    components:
+      - {type: breaker3d, props: {from: Grid, kind: residual, amps: 0.03}}
+  - name: Fence
+    components:
+      - {type: wire3d, props: {from: Guard, to: Post, cores: 1, insulation: ""}}
+  - name: Post
+    transform: {location: [21, 1, 0]}
+    components: [{type: socket3d}]
+  - name: Walker
+    transform: {location: [10, 0, 0.2]}
+    components:
+      - {type: shock3d, props: {shoes: 0}}
+#+end_src
+
+The device opens before the heart is in danger. With =kind: breaker= it does not, for 200 mA are nothing to a breaker of 16 A.
+
+What a current does can also be asked without a level:
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgShock) body = lrg_shock_new ();
+	const gdouble       ohms = lrg_shock_get_body_ohms (230.0, 0.0, 0.5);
+	guint               i;
+
+	for (i = 0; i < 600 && !body->fibrillating; i++)
+		(void) lrg_shock_step (body, 230.0 / ohms, 230.0, LRG_SHOCK_PATH_LEFT_HAND_TO_FEET, 0.5, 1.0 / 60.0);
+	g_print ("%.0f mA, down after %.2f s, %.0f J\n", 1000.0 * body->amps, i / 60.0, body->joules);
+	g_assert_true (body->fibrillating);
+	lrg_shock_revive (body);
+	return 0;
+}
+#+end_src
+
+** Water
+:PROPERTIES:
+:CUSTOM_ID: water-pools
+:END:
+- *A pool is one node of the circuit*: all liquid that hangs together and is 5 mm deep or more, of a =liquid3d= or an ocean.
+- *What leaks*: sockets, switches, breakers, sources, appliances and machines whose entity is under the surface, all that is in a =circuit3d= there, and the bare places of cables that are cut or shorted. Whole cables do not.
+- *=watertight=* on any part (=lrg_electric_part_component_get_watertight()=) keeps water off its metal.
+- *Into the ground*: a pool stands on soil of =soil= ohm metres, the property of the =electric3d=.
+- It is looked at ten times a second. The first look at a cellar that floods is the one after the water has reached the socket.
+
+| Question | Function |
+|----------+----------|
+| How much does a part lose? | =lrg_electric_component_get_leak()=, in amperes |
+| How many volts are there in the water? | =lrg_electric_component_get_water_volts()=, against the ground |
+
+*** How well a liquid conducts
+=LrgLiquid.electric_conductivity=, in S/m. Mixing with =lrg_liquid_blend()= mixes this by volume, so salt water is water with some sea water in it. It does not change with the temperature.
+
+| Preset | S/m | From |
+|--------+-----+------|
+| =water= | 0.05 | drinking water has 0.02 to 0.08 |
+| =sea-water= | 4.8 | at 20 °C and 35 g/kg |
+| =mercury= | 1.04e6 | handbook value |
+| =lava= | 1 | basalt melts are near 0.5 at 1200 °C, more when hotter or wet |
+| =milk=, =blood= | 0.45, 0.66 | typical, not checked against a source |
+| all others | 2e-3 and less | orders of magnitude |
+
+A liquid with 0 does not conduct at all. Oil is as good as that.
+
+*** The laws
+:PROPERTIES:
+:CUSTOM_ID: water-laws
+:END:
+Current I leaves an electrode to all sides. As far as the water is deep it goes through half balls of area 2πd², from there on through pillars of 2πdh. With the conductivity σ:
+
+| What | Law | Function |
+|------+-----+----------|
+| Volts from d to e, both less than h | I/(2πσ) (1/d - 1/e) | =lrg_electrode_get_volts()= |
+| Volts from d to e, both more than h | I/(2πσh) ln(e/d) | the same |
+| Ohms from an electrode of radius r | the volts from r to the edge of the pool for 1 A | =lrg_electrode_get_ohms()= |
+| Ohms of a pool of area A on soil of ρ | ρ/4 √(π/A), a plate on the ground (IEEE 80) | =lrg_electrode_get_ground_ohms()= |
+
+So a socket loses about 0.7 A in a cellar of 24 m² full of tap water, and 47 A in one of sea water. The first opens a residual-current device and no breaker.
+
+** Wet things
+:PROPERTIES:
+:CUSTOM_ID: water-film
+:END:
+A part whose entity has a =condition3d= with [[file:../substance/condition.org][soaking]] on leaks over its surface when water lies on it: the channel =film=, in kg/m² or millimetres. It goes from the live terminal to the earth conductor, so a residual-current device sees it.
+
+| Film | At 230 V |
+|------+----------|
+| 0.05 mm | 2.9 mA |
+| 0.6 mm | 34.5 mA |
+
+** People
+:PROPERTIES:
+:CUSTOM_ID: water-shock3d
+:END:
+=shock3d= (=LrgShockComponent=, =lrg_shock_component_new()=) goes on a person or an animal whose entity is where its feet are, looking along -Z.
+
+| Property | Default | |
+|----------+---------+--|
+| =height= | 1.75 | m |
+| =radius= | 0.35 | how far from its middle it touches things, m |
+| =shoes= | 20000 | ohms of dry soles; wet a twentieth of it; 0 is barefoot or a cow |
+| =wetness= | 0 | of the skin, 0 to 1; in live water it counts as 1 |
+| =share= | 0.5 | of all people, how many have a body that resists less, 0.05 to 0.95 |
+| =resilience= | 0.5 | the heart gives in when that is likelier than this; 1: never |
+| =touches= | TRUE | whether it touches what is in reach by itself |
+
+| Signal | When |
+|--------+------|
+| =shocked (zone)= | it feels current, or it became worse: 2 felt, 3 cramps, 4 the heart is in danger |
+| =fell= | the heart fibrillates |
+| =hurt (event)= | from zone 3 on twice a second: an =LrgDamageEvent= of =LRG_DAMAGE_TYPE_ELECTRIC= with the joules since the last one |
+
+*** What it touches
+- *By itself*: cables without insulation, the ends of cables that are cut, and casings with 10 V or more on them. What is lower than 35 cm is stepped on, the rest is touched with the hand on that side.
+- *By hand*: =lrg_shock_component_touch()= holds on to any conductor of any part, with an =LrgShockLimb= (=lrg_shock_limb_get_type()=): =LEFT_HAND=, =RIGHT_HAND= or =FEET=. Each limb has one thing.
+- =lrg_shock_component_let_go()= returns =FALSE= while the current is too strong for the hand to open. A hand on something it touched by itself stays there too, also when the body is pulled away.
+- =lrg_shock_component_is_touching()= says whether a limb is on metal.
+
+One wire and good shoes are nothing: a bird sits on it. One wire and the ground, or two wires, are a shock.
+
+*** In water
+Who stands in live water has different volts at different places of the body. What counts is the worse of two: up along the body, or from foot to foot towards the electrode, 0.7 m apart. From foot to foot next to nothing reaches the heart. Who is under water for more than 70 % of the height lies in it, and gets all of that.
+
+*** What it does to the rest of a game
+#+begin_src c
+static void
+on_hurt (LrgShockComponent    *who,
+         const LrgDamageEvent *event,
+         gpointer              destruction)
+{
+	(void) who;
+	/* what is next to it feels it too */
+	(void) lrg_destruction_world_queue_damage (destruction, event, NULL);
+}
+
+static void
+watch (LrgWorld3D        *world,
+       LrgShockComponent *who)
+{
+	g_signal_connect (who, "hurt", G_CALLBACK (on_hurt), lrg_world3d_get_destruction (world));
+	if (!lrg_shock_is_awake (lrg_shock_component_get_shock (who)))
+		lrg_shock_component_revive (who);
+}
+#+end_src
+
+- With a =wound3d= beside it the heart stops for that too: =lrg_bleeding_set_beating()=. There is no pulse and no pressure then, and wounds only seep.
+- =LRG_DAMAGE_TYPE_ELECTRIC= counts as it is given for all material presets. Another factor goes in =damage_multipliers= as =electric=.
+
+** What current does to a body
+:PROPERTIES:
+:CUSTOM_ID: water-body
+:END:
+=LrgShock= is plain data (=lrg_shock_copy()=, =lrg_shock_free()=, =lrg_shock_get_type()=). =lrg_shock_step()= lets time pass, and has no chance in it: the same person falls the same way each time.
+
+| Amperes, 50 Hz | What happens | |
+|----------------+--------------+--|
+| 0.0005 | it is felt | =zone= 2 |
+| 0.010 | the hand does not open | =held= |
+| 0.020 | the chest cramps; no breath for a minute, and nobody is awake | =breathless= |
+| 0.050 for 10 s, 0.2 for 0.5 s, 0.75 for 0.1 s | the heart of one in twenty fibrillates | =fibrillating= |
+
+- *The body* (=lrg_shock_get_body_ohms()=) resists less at more volts: 3250 ohm at 25 V, 1350 at 220 V for the middle one. Wet skin halves that below 50 V, and matters less and less up to 220 V.
+- *The way* (=LrgShockPath=, =lrg_shock_path_get_type()=, =lrg_shock_path_get_factor()=): the heart gets all of what goes from the left hand to the feet, 0.8 from the right hand, 0.4 from hand to hand, 1.5 from the chest to the left hand.
+- *The zone* is =lrg_shock_get_zone()=, how likely the heart gives in =lrg_shock_get_chance()=.
+- *Awake* (=lrg_shock_is_awake()=): not from 10 s without a heartbeat on. The heart does not start again by itself: =lrg_shock_revive()=.
+
+** Saving and rollback
+- A saved game has the hurts of each =shock3d=. What it holds in its hands is not in it: the game says it again.
+- The rollback state of the =electric3d= has the pools, what leaks, and all people.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: water-limits
+:END:
+- *Direct current* is taken like alternating current. The standard says that the heart stands several times as much of it when it lasts.
+- *Two terminals side by side* in water are taken as far from each other: each has the ohms of its own electrode.
+- *The heat* in the water is in the ledger of the circuit and does not warm the liquid. Nor does current split water into gas.
+- *The electrodes* are half balls of 1 cm radius for each terminal: a guess. So is the film: a strip five times as wide as it is long, of tap water, 1 mm at most.
+- *Shoes, wet shoes, the stride, the minute without breath* and how skin loses its part between 50 and 220 V are guesses.
+- *The curves*: the points at 0.5 mA, 10 mA and 500 mA for 100 ms are in the text of the standard. Curve c2 up to 1 s was checked against two theses that print its values; from 2 s on it is not confirmed. Curves b and c1 are read off the figure. How the chance grows between and beyond them is a log-normal law through two of these points.
+- *Burns, falls from cramps and what comes days later* are not there.
+
+** Troubleshooting
+| What one sees | Why |
+|---------------+-----|
+| A socket is under water and does not leak | its entity is above the surface, it is =watertight=, or no current gets there |
+| Nobody is hurt | the =shoes= are dry, =touches= is off, or the entity is not at the feet |
+| The breaker does not open in a flood | only a residual-current device does that, and only with an earthed source |
+| Somebody is hurt a metre from a wire | =radius= is too large for the figure |
+
+** Sources
+- IEC 479-1 (1984), as IS 8437-1: body impedance (table I), heart-current factors (table III), thresholds and zones
+- EN 50522, curve c2, as printed in a [[https://www.politesi.polimi.it/retrieve/a81cb05b-bd21-616b-e053-1605fe0a889a/HV%20Substation%20Grounding%20Network%20%20Design.pdf][thesis of the Politecnico di Milano]] (0.05, 0.1, 0.5 and 1 s) and one of the [[https://www.tugraz.at/fileadmin/user_upload/tugrazExternal/83b7d5e5-91ff-43e4-aa7a-6aa30ac5c9f1/Master_abgeschlossen/Quantification_of_Personal_Safety_for_Real_Influence_Situations.pdf][TU Graz]] (0.2 s)
+- Sea water: [[https://faculty.ksu.edu.sa/sites/default/files/table.pdf][table of the King Saud University]]; drinking water: [[https://docs.smartcitizen.me/knowledge/soil-water/EC/][Smart Citizen]]
+- Basalt melt: a figure caption in [[https://www.researchgate.net/publication/313881447_Experimental_determination_of_melt_interconnectivity_and_electrical_conductivity_in_the_upper_mantle][a paper on melt in the mantle]], seen only in a search result
+- Soil: [[https://www.rd.usda.gov/files/UTP_Bulletins_1751F-802.pdf][USDA bulletin 1751F-802]]
+
+** See also
+- [[file:protection.org][Protection]]: which device sees what
+- [[file:faults.org][What goes wrong]]: how a wire comes to be bare
+- [[file:../substance/wounds.org][Wounds]]

@@ -1237,6 +1237,7 @@ test_cache (void)
  * Files that change and people who go while the body is made
  * ========================================================================== */
 
+#ifdef G_OS_UNIX       /* a pipe stands in for the file */
 typedef struct
 {
 	gchar       *path;
@@ -1346,6 +1347,7 @@ test_dropped (void)
 	close (fd);
 	remove_doll (dir);
 }
+#endif
 
 /* Without a person there is nobody. */
 static void
@@ -1826,8 +1828,10 @@ main (int   argc,
 	g_test_add_func ("/person/hair-material", test_hair_material);
 	g_test_add_func ("/person/strands", test_strands);
 	g_test_add_func ("/person/cache", test_cache);
+#ifdef G_OS_UNIX
 	g_test_add_func ("/person/rig-changes", test_rig_changes);
 	g_test_add_func ("/person/dropped", test_dropped);
+#endif
 	g_test_add_func ("/person/left", test_left);
 	g_test_add_func ("/person/tinted-levels", test_tinted_levels);
 	g_test_add_func ("/person/material-in-job", test_material_in_job);

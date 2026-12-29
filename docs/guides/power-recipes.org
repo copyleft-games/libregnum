@@ -1,0 +1,279 @@
+#+title: Power recipes
+#+description: Pieces of electricity that are ready to be put into a level: stair lights, emergency lights, a generator that starts by itself, a portcullis, a puzzle, an electric fence, a fire
+#+authors: Zach Podbielniak
+#+categories: libregnum guides electricity
+#+created: 2026-12-27T19:00:00-05:00
+#+updated: 2026-12-27T19:00:00-05:00
+#+version: 0.42
+
+* Power recipes
+:PROPERTIES:
+:CUSTOM_ID: power-recipes
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > Power recipes
+#+end_quote
+
+Each recipe is a list of nodes that works as it stands: paste it into a level and move things to where they belong. A level needs one =electric3d= only, so drop that line when there is one. What is said about a recipe is held by =tests/test-power-recipes.c=, which reads them from this page. From nothing to a whole house is in [[file:wiring-a-building.org][Wiring a building]].
+
+Buttons and levers are =control3d= of kind =input=. A game presses one with =lrg_control_component_set (button, 1.0)= and lets it go with =0.0=.
+
+** Light
+*** A stair light that goes out by itself
+:PROPERTIES:
+:CUSTOM_ID: recipe-stairs
+:END:
+Any button lights the stairs for a minute, and pressed again for another minute from then on. A =delay= that is slow to switch off does that; a =pulse= would not be prolonged.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Grid, components: [{type: power-source3d, props: {volts: 230}}]}
+- {name: Button Below, components: [{type: control3d, props: {kind: input}}]}
+- {name: Button Above, transform: {location: [0, 3, 0]}, components: [{type: control3d, props: {kind: input}}]}
+- {name: Pressed, components: [{type: control3d, props: {kind: or, inputs: "Button Below, Button Above"}}]}
+- {name: Minute, components: [{type: control3d, props: {kind: delay, inputs: Pressed, seconds: 0, seconds-off: 60}}]}
+- name: Stair Lamp
+  transform: {location: [0, 2.4, 0]}
+  components:
+    - {type: appliance3d, props: {kind: lamp, watts: 60, from: Grid, control: Minute}}
+    - {type: light, props: {intensity: 2}}
+    - {type: lamp3d}
+#+end_src
+
+*** One lamp, a switch at each door
+:PROPERTIES:
+:CUSTOM_ID: recipe-two-switches
+:END:
+Either switch changes it, whatever the other says: =xor=. More switches are more inputs.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Grid, components: [{type: power-source3d, props: {volts: 230}}]}
+- {name: Door North, components: [{type: control3d, props: {kind: input}}]}
+- {name: Door South, components: [{type: control3d, props: {kind: input}}]}
+- {name: Either, components: [{type: control3d, props: {kind: xor, inputs: "Door North, Door South"}}]}
+- name: Lamp
+  transform: {location: [0, 2.4, 0]}
+  components: [{type: appliance3d, props: {kind: lamp, watts: 60, from: Grid, control: Either}}]
+#+end_src
+
+*** An emergency light
+:PROPERTIES:
+:CUSTOM_ID: recipe-emergency
+:END:
+It burns from a battery when the grid is gone, for 84 Wh / 10 W: some eight hours. =Grid.volts= is a meter, and no wire leads there.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Grid, components: [{type: power-source3d, props: {volts: 230}}]}
+- {name: Battery, components: [{type: battery3d, props: {volts: 12, watt-hours: 84}}]}
+- {name: No Grid, components: [{type: control3d, props: {kind: below, inputs: Grid.volts, value: 180, band: 20}}]}
+- name: Exit Sign
+  transform: {location: [0, 2.2, 0]}
+  components: [{type: appliance3d, props: {kind: device, volts: 12, watts: 10, from: Battery, control: No Grid}}]
+#+end_src
+
+*** A tube that flickers
+:PROPERTIES:
+:CUSTOM_ID: recipe-flicker
+:END:
+Two blinks that do not fit together: the eye finds no rhythm in it.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Grid, components: [{type: power-source3d, props: {volts: 230}}]}
+- {name: Slow, components: [{type: control3d, props: {kind: blink, seconds: 1.3, seconds-off: 0.4}}]}
+- {name: Fast, components: [{type: control3d, props: {kind: blink, seconds: 0.23, seconds-off: 0.09}}]}
+- {name: Bad Contact, components: [{type: control3d, props: {kind: and, inputs: "Slow, Fast"}}]}
+- name: Tube
+  transform: {location: [0, 2.6, 0]}
+  components: [{type: appliance3d, props: {kind: device, watts: 36, from: Grid, control: Bad Contact}}]
+#+end_src
+
+** Supply
+*** A generator that starts when the battery runs low
+:PROPERTIES:
+:CUSTOM_ID: recipe-generator
+:END:
+On at 30 %, off at 90 %. The latch between them keeps it from starting and stopping all the time. A battery is charged by whatever has more volts.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Battery, components: [{type: battery3d, props: {volts: 12, ohms: 0.05, watt-hours: 20, level: 0.35}}]}
+- {name: Low, components: [{type: control3d, props: {kind: below, inputs: Battery.level, value: 0.3}}]}
+- {name: Full, components: [{type: control3d, props: {kind: above, inputs: Battery.level, value: 0.9}}]}
+- {name: Start, components: [{type: control3d, props: {kind: latch, inputs: "Low, Full"}}]}
+- {name: Generator, components: [{type: power-source3d, props: {volts: 15, ohms: 0.05, hertz: 0, to: Battery, control: Start}}]}
+- {name: Radio, components: [{type: appliance3d, props: {kind: device, volts: 12, watts: 60, from: Battery}}]}
+#+end_src
+
+*** What matters less goes first
+:PROPERTIES:
+:CUSTOM_ID: recipe-shed
+:END:
+When the house takes more than 20 A for 5 s the heater is let go, and stays off until somebody presses =Again=. The lamps notice nothing, and no breaker opens.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Grid, components: [{type: power-source3d, props: {volts: 230}}]}
+- {name: Main, components: [{type: breaker3d, props: {from: Grid, amps: 25}}]}
+- {name: Again, components: [{type: control3d, props: {kind: input}}]}
+- {name: Much, components: [{type: control3d, props: {kind: above, inputs: Main.amps, value: 20}}]}
+- {name: Too Long, components: [{type: control3d, props: {kind: delay, inputs: Much, seconds: 5}}]}
+- {name: Shed, components: [{type: control3d, props: {kind: latch, inputs: "Too Long, Again"}}]}
+- {name: Heater, components: [{type: appliance3d, props: {kind: heater, watts: 3000, from: Main, control: "!Shed"}}]}
+- {name: Oven, components: [{type: appliance3d, props: {kind: heater, watts: 3000, from: Main, closed: false}}]}
+- {name: Lamp, components: [{type: appliance3d, props: {kind: lamp, watts: 60, from: Main}}]}
+#+end_src
+
+*** From the high line to the village
+:PROPERTIES:
+:CUSTOM_ID: recipe-substation
+:END:
+10 kV come over 2 km of bare aluminium, and a transformer makes 230 V of them. Cut the line, and the whole village is dark.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- name: Power Station
+  components: [{type: power-source3d, props: {volts: 10000, ohms: 2}}]
+- name: High Line
+  components: [{type: wire3d, props: {from: Power Station, to: Transformer, length: 2000, area: 50, cores: 2, conductor: aluminium, insulation: ""}}]
+- name: Transformer
+  transform: {location: [200, 0, 0]}
+  components: [{type: transformer3d, props: {ratio: 0.0235, volts: 10000, watts: 300, ohms: 0.02, earthed: true}}]
+- {name: Village, components: [{type: breaker3d, props: {from: Transformer, amps: 200}}]}
+- {name: Houses, components: [{type: appliance3d, props: {kind: heater, watts: 30000, from: Village}}]}
+#+end_src
+
+** Doors, alarms, puzzles
+*** A portcullis on a plate
+:PROPERTIES:
+:CUSTOM_ID: recipe-portcullis
+:END:
+It goes up while 40 kg or more stand on the plate. Without current the motor is free, and the grate falls: so it does when the power fails. Up is negative here, for a [[file:../modules/world3d/components.org][=joint3d=]] counts how the world moves, seen from the grate.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Grid, transform: {location: [0, 6, 0]}, components: [{type: power-source3d, props: {volts: 230}}]}
+- name: Plate
+  transform: {location: [0, 0.05, 3]}
+  components:
+    - {type: collider3d, props: {kind: box, half-extent-x: 0.6, half-extent-y: 0.05, half-extent-z: 0.6}}
+    - {type: rigid-body3d, props: {body-kind: static}}
+    - {type: sensor3d, props: {senses: weight, value: 40, band: 10}}
+- name: Portcullis
+  transform: {location: [0, 1.1, 0]}
+  components:
+    - {type: collider3d, props: {kind: box, half-extent-x: 1, half-extent-y: 1, half-extent-z: 0.05}}
+    - {type: rigid-body3d, props: {mass: 100}}
+    - {type: joint3d, props: {kind: slider, axis-y: 1, limits-enabled: true, limit-min: -2, limit-max: 0, motor-velocity: -0.5, motor-max-force: 2000}}
+    - {type: appliance3d, props: {kind: device, watts: 750, from: Grid, control: Plate}}
+#+end_src
+
+*** An alarm that somebody has to switch off
+:PROPERTIES:
+:CUSTOM_ID: recipe-alarm
+:END:
+What moves in front of the eye starts it. It goes on after that is gone, until =Reset=. =needs= makes it depend on the grid: whoever cuts that first gets in unheard.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Grid, transform: {location: [0, 6, 0]}, components: [{type: power-source3d, props: {volts: 230}}]}
+- name: Eye
+  transform: {location: [0, 2, 0]}
+  components: [{type: sensor3d, props: {senses: motion, value: 0.3, range: 8, needs: Grid.volts, least: 200}}]
+- {name: Reset, components: [{type: control3d, props: {kind: input}}]}
+- {name: Alarm, components: [{type: control3d, props: {kind: latch, inputs: "Eye, Reset", needs: Grid.volts, least: 200}}]}
+- {name: Beat, components: [{type: control3d, props: {kind: blink, inputs: Alarm, seconds: 0.5, seconds-off: 0.5}}]}
+- name: Siren
+  transform: {location: [0, 3, 0]}
+  components: [{type: appliance3d, props: {kind: device, watts: 30, from: Grid, control: Beat}}]
+#+end_src
+
+*** Three levers and a door
+:PROPERTIES:
+:CUSTOM_ID: recipe-levers
+:END:
+It opens with the first and the third up and the second down, and only once that has held for a second. An =!= turns a lever over.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Grid, components: [{type: power-source3d, props: {volts: 230}}]}
+- {name: Lever 1, components: [{type: control3d, props: {kind: input}}]}
+- {name: Lever 2, components: [{type: control3d, props: {kind: input}}]}
+- {name: Lever 3, components: [{type: control3d, props: {kind: input}}]}
+- {name: Right, components: [{type: control3d, props: {kind: and, inputs: "Lever 1, !Lever 2, Lever 3"}}]}
+- {name: Held, components: [{type: control3d, props: {kind: delay, inputs: Right, seconds: 1}}]}
+- {name: Lock, components: [{type: appliance3d, props: {kind: device, watts: 20, from: Grid, control: Held}}]}
+#+end_src
+
+Listen to =changed= of =Held= to open the door, or put the =appliance3d= on a door with a =joint3d= as above. That way the player can also find out what feeds the lock.
+
+*** A room that stays warm
+:PROPERTIES:
+:CUSTOM_ID: recipe-thermostat
+:END:
+On below 19 °C, off again at 21. =heat= is that of the air or the fire there, or =ambient= of the =electric3d= in a level that has neither.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d, props: {ambient: 288}}]}
+- {name: Grid, components: [{type: power-source3d, props: {volts: 230}}]}
+- name: Thermostat
+  transform: {location: [0, 1.5, 0]}
+  components: [{type: sensor3d, props: {senses: heat, value: 292.15, band: 2, below: true}}]
+- name: Radiator
+  components:
+    - {type: appliance3d, props: {kind: heater, watts: 1500, from: Grid, control: Thermostat}}
+#+end_src
+
+** Danger
+*** An electric fence
+:PROPERTIES:
+:CUSTOM_ID: recipe-fence
+:END:
+A bare wire with a tenth of a second of 5 kV every 1.3 s. 500 kΩ in the source let no more than 10 mA through: it hurts and does not kill, however long one holds on.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Tick, components: [{type: control3d, props: {kind: blink, seconds: 0.1, seconds-off: 1.2}}]}
+- name: Energizer
+  transform: {location: [0, 1, 0]}
+  components: [{type: power-source3d, props: {volts: 5000, ohms: 500000, earthed: true, control: Tick}}]
+- {name: Post, transform: {location: [20, 1, 0]}, components: [{type: socket3d}]}
+- name: Fence
+  components:
+    - {type: wire3d, props: {from: Energizer, to: Post, cores: 1, area: 2.5, insulation: ""}}
+    - {type: mesh-renderer}
+- name: Cow
+  transform: {location: [10, 0, 0.3]}
+  components: [{type: shock3d, props: {height: 1.5, shoes: 0}}]
+#+end_src
+
+=shocked= of the =shock3d= is where a cow jumps back.
+
+*** A cable that sets the house on fire
+:PROPERTIES:
+:CUSTOM_ID: recipe-fire
+:END:
+Somebody put a fuse of 63 A where one of 10 A belongs. The cable to the heaters is much too thin: after three quarters of a minute its insulation gives way and the wires touch, with sparks. In a level with an =LrgFireSystem= or an =air3d= that goes on from there.
+
+#+begin_src yaml :load level
+- {name: Electric, components: [{type: electric3d}]}
+- {name: Grid, components: [{type: power-source3d, props: {volts: 230}}]}
+- {name: Wrong Fuse, components: [{type: breaker3d, props: {kind: fuse, from: Grid, amps: 63}}]}
+- name: Thin Cable
+  components:
+    - {type: wire3d, props: {from: Wrong Fuse, to: Heaters, length: 10, area: 0.75, cores: 3}}
+- name: Heaters
+  transform: {location: [10, 0, 0]}
+  components: [{type: appliance3d, props: {kind: heater, watts: 9000}}]
+#+end_src
+
+With =amps: 10= the fuse melts first, and nothing burns.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: power-recipes-see
+:END:
+- [[file:wiring-a-building.org][Wiring a building]], [[file:../modules/electric/control.org][Control logic and sensors]], [[file:../modules/electric/appliances.org][Appliances]]
+- [[file:../examples/workshop-machines.org][A workshop]] for belts, a hoist and a motor that protects itself; [[file:../examples/power-house.org][a house]] for a cellar pump

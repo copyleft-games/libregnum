@@ -56,7 +56,7 @@ GType lrg_groom_kind_get_type (void) G_GNUC_CONST;
  *
  * What holds the strands of a layer that swings (#LrgGroomMotion) besides their roots.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 typedef enum
 {
@@ -84,7 +84,7 @@ G_DECLARE_FINAL_TYPE (LrgGroomGuide, lrg_groom_guide, LRG, GROOM_GUIDE, GObject)
  *
  * One of several places where hair of a layer is tied up: a kind and where it is.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 #define LRG_TYPE_GROOM_TIE (lrg_groom_tie_get_type ())
 LRG_AVAILABLE_IN_ALL
@@ -102,7 +102,7 @@ G_DECLARE_FINAL_TYPE (LrgGroomTie, lrg_groom_tie, LRG, GROOM_TIE, GObject)
  *
  * Returns: (transfer full): a new tie
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomTie * lrg_groom_tie_new (LrgGroomTied kind,
@@ -395,7 +395,7 @@ void lrg_groom_layer_add_attractor (LrgGroomLayer *self,
  *
  * For one tie of all the hair #LrgGroomLayer:tied and `tie-at` do.
  *
- * Since: 0.41
+ * Since: 0.45
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_layer_add_tie (LrgGroomLayer *self,

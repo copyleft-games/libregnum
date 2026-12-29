@@ -520,10 +520,11 @@ skin_new (LrgPerson *person,
           gboolean   for_hair)
 {
 	Everything *all = get_everything (person, for_hair);
-	Sewn        in = { NULL };
+	Sewn        in;
 	PersonSkin *self = NULL;
 	guint       i, k;
 
+	memset (&in, 0, sizeof in);
 	in.rest = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	in.joints = g_array_new (FALSE, FALSE, sizeof (guint16));
 	in.weights = g_array_new (FALSE, FALSE, sizeof (gfloat));

@@ -1,0 +1,95 @@
+#+title: Behaviour Trees for Creatures
+#+description: life_needs, life_knows, life_go and life_free: leaves with which a .rbt tree asks a creature how it is and sends it somewhere
+#+authors: Zach Podbielniak
+#+categories: libregnum life ai behavior-tree
+#+created: 2026-12-27T08:30:00-05:00
+#+updated: 2026-12-27T08:30:00-05:00
+#+version: 1.0
+
+* Behaviour Trees for Creatures
+:PROPERTIES:
+:CUSTOM_ID: trees
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Life]]* > Behaviour trees
+#+end_quote
+
+A creature decides by itself: it needs no tree to eat, sleep and flee. A tree is for what this one does and others of its kind do not: a guard dog that looks after noises, a wolf that follows the story.
+
+*Header* - =life/lrg-life-brain.h= (through =<libregnum.h>=)
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: trees-quick-start
+:END:
+=guard.rbt=: the dog goes to 3 m from whatever rings, and does what it likes otherwise.
+
+#+begin_src yaml
+type: behavior-tree
+root:
+  type: selector
+  children:
+    - type: sequence
+      children:
+        - {type: life_knows, kind: bell, certainty: 0.3}
+        - {type: life_go, pace: 4, keep: 3}
+    - {type: life_free}
+#+end_src
+
+In the level the [[file:../ai/ai-component.org][ai component]] runs it, beside the =creature3d=:
+
+#+begin_src yaml
+- name: Rex
+  components:
+    - {type: creature3d, props: {species: dog}}
+    - {type: ai, props: {tree-path: guard.rbt, use-fixed-update: true}}
+#+end_src
+
+** The leaves
+:PROPERTIES:
+:CUSTOM_ID: trees-leaves
+:END:
+| =type= | Keys | What it does |
+|--------+------+--------------|
+| =life_needs= | =need= (=food=, =water=, =sleep=, =warmth=, =safety=, =company=, =duty=), =above= (0.5) | succeeds while the need is at least that urgent |
+| =life_knows= | =kind= (empty for anything), =certainty= (0.25) | succeeds while it knows of one; writes =life.where= and =life.who= of the one it fears most |
+| =life_go= | =key= (=life.where=), =pace= in m/s (0: a walk), =keep= in m (0) | sends it there and runs until it has come; with =keep= it stays that far away, and goes back when it is nearer |
+| =life_free= | | lets it do what it wants, and succeeds |
+
+- *It still flees*: a creature that is sent runs from what it fears first (=lrg_life_send()=).
+- *Let go*: when it has come, or the tree turns to something else, =life_go= lets the creature go. It then does what it wants until it is sent again.
+- *A sequence stays with its running child*: while =life_go= runs, =life_knows= is not asked again, and the goal is where the thing was noticed.
+
+** Without a level
+:PROPERTIES:
+:CUSTOM_ID: trees-plain
+:END:
+A tree that a game ticks itself has to be told for whom it thinks.
+
+#+begin_src c
+static void
+think (LrgBTNode     *tree,
+       LrgBlackboard *blackboard,
+       LrgLife       *life,
+       guint          id)
+{
+	lrg_life_brain_set_creature (blackboard, life, id);
+	(void) lrg_bt_node_tick (tree, blackboard, 1.0f / 60.0f);
+}
+#+end_src
+
+=lrg_life_brain_register_node_types()= makes the leaves known to =.rbt= files; the first =creature3d= does it by itself. In C they are made with =lrg_bt_life_needs_new()=, =lrg_bt_life_knows_new()=, =lrg_bt_life_go_new()= and =lrg_bt_life_free_new()=. A game's own goal is a vector on the blackboard: =lrg_bt_destruction_set_vector (blackboard, "post", post)=, then =key: post=.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: trees-limits
+:END:
+- For matches set =use-fixed-update= on the =ai= component. =life3d= then saves the running tree with its creature.
+- What an action in C or a script keeps for itself is not saved; keep it on the blackboard.
+- =life_go= takes positions as single precision, as the blackboard has them.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: trees-see
+:END:
+- [[file:needs.org][Needs and choice]], [[file:senses.org][Senses and scent]], [[file:../ai/bt-asset.org][.rbt files]]

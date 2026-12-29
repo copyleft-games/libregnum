@@ -424,6 +424,61 @@ test_bread (void)
 	g_assert_cmpstr (lrg_changing_get_name (loaf, 0.0), ==, "charcoal");
 }
 
+/* Hours pass and then a frame, as after a jump in time: the water that the clay set free
+ * in the hours does not come off in the frame. */
+static void
+test_after_hours (void)
+{
+	g_autoptr(LrgChanging) kiln = thing ("brick", LRG_CHANGING_PLATE, 0.06, 12);
+	LrgChangeAround        around;
+	gdouble                t;
+
+	lrg_change_around_init (&around);
+	around.film = 6.0;
+	around.vapour = 1600.0;
+	lrg_changing_step (kiln, &around, 14.0 * 86400.0);
+	around.film = 20.0;
+	for (t = 0.0; t < 1.0; t += 0.005)
+	{
+		around.temperature = 293.0 + 1000.0 * t;
+		lrg_changing_step (kiln, &around, 1000.0);
+		lrg_changing_step (kiln, &around, 1.0 / 60.0);
+		g_assert_cmpfloat (lrg_changing_get_flaw (kiln, "burst"), ==, 0.0);
+	}
+	g_assert_cmpfloat (lrg_changing_get_share (kiln, "clay", -1.0), <, 0.1);
+}
+
+/* Nothing gets hotter than what heats it, whatever boils off meanwhile and however the
+ * time is cut. */
+static void
+test_no_hotter (void)
+{
+	static const gdouble cuts[] = { 0.1, 1.0, 20.0, 240.0 };
+	guint                i;
+
+	for (i = 0; i < G_N_ELEMENTS (cuts); i++)
+	{
+		g_autoptr(LrgChanging) sugar = thing ("caramel", LRG_CHANGING_PLATE, 0.002, 1);
+		LrgChangeAround        pan;
+		gdouble                t;
+		gdouble                hottest = 0.0;
+
+		lrg_change_around_init (&pan);
+		pan.film = 200.0;
+		pan.emissivity = 0.0;
+		pan.vapour = 0.0;
+		pan.temperature = 470.0;
+		for (t = 0.0; t < 480.0 - 1e-6; t += cuts[i])
+		{
+			lrg_changing_step (sugar, &pan, cuts[i]);
+			hottest = MAX (hottest, lrg_changing_get_temperature (sugar, 0.0));
+		}
+		g_test_message ("in steps of %g s: %.1f K at most, %.3f sugar left", cuts[i], hottest, lrg_changing_get_share (sugar, "sugar", -1.0));
+		g_assert_cmpfloat (hottest, <, 470.0 + 1e-3);
+		g_assert_cmpfloat (lrg_changing_get_share (sugar, "sugar", -1.0), <, 1e-6);
+	}
+}
+
 static void
 test_brick (void)
 {
@@ -508,10 +563,12 @@ test_melts (void)
 	/* while it melts it gets no warmer: L rho d / (2 h dT) */
 	before = 334000.0 * 917.0 * 0.001 / (50.0 * 20.0);
 	physics_check ("change", "a sheet of ice of 2 mm in water of 20 C melts for", "its heat of melting by the heat that comes", "s", before, flat, 0.05 * before);
-	/* sugar in a pan: brown in some minutes, black when it is left there */
+	/* Sugar in a pan: brown in some minutes, black when it is left there.  133 W/(m2 K)
+	 * over 11 K bring in 1.5 kW/m2, and melting it, with the water that caramel gives
+	 * off, takes 363 kJ/m2 from each side: four minutes after it is hot. */
 	pan.temperature = 470.0;
 	pan.film = 200.0;
-	lrg_changing_step (sugar, &pan, 240.0);
+	lrg_changing_step (sugar, &pan, 330.0);
 	g_assert_cmpfloat (lrg_changing_get_share (sugar, "sugar", -1.0), <, 0.01);
 	g_assert_cmpfloat (lrg_changing_get_share (sugar, "caramel", -1.0), >, 0.4);
 	g_assert_cmpfloat (lrg_changing_get_share (sugar, "char", -1.0), <, 0.3);
@@ -913,6 +970,8 @@ main (int   argc,
 	g_test_add_func ("/substance/change/concrete", test_concrete);
 	g_test_add_func ("/substance/change/bread", test_bread);
 	g_test_add_func ("/substance/change/brick", test_brick);
+	g_test_add_func ("/substance/change/after-hours", test_after_hours);
+	g_test_add_func ("/substance/change/no-hotter", test_no_hotter);
 	g_test_add_func ("/substance/change/melts", test_melts);
 	g_test_add_func ("/substance/change/own", test_own);
 	g_test_add_func ("/substance/change/bad-files", test_bad_files);

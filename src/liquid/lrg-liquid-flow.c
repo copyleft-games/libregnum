@@ -5176,6 +5176,50 @@ lrg_liquid_wind_waves (LrgWaterSurface *surface,
  * What the air takes for a floor
  * ========================================================================== */
 
+gboolean
+_lrg_liquid_flow_get_pool (LrgLiquidFlow *self,
+                           const gfloat  *point,
+                           gdouble        least,
+                           guint32       *mark,
+                           gdouble       *area,
+                           gdouble       *volume)
+{
+	const gint          first = span_near (self, point);
+	g_autofree guint8  *seen = NULL;
+	g_autoptr(GArray)   queue = NULL;
+	guint               i;
+
+	*area = *volume = 0.0;
+	if (first < 0 || self->h[first] < least)
+		return FALSE;
+	seen = g_new0 (guint8, self->spans->len);
+	queue = g_array_new (FALSE, FALSE, sizeof (guint32));
+	*mark = (guint32) first;
+	g_array_append_val (queue, *mark);
+	seen[first] = 1;
+	for (i = 0; i < queue->len; i++)
+	{
+		const guint32 s = g_array_index (queue, guint32, i);
+		guint32       e;
+
+		*mark = MIN (*mark, s);
+		*area += SPAN (self, s)->area;
+		*volume += SPAN (self, s)->area * self->h[s];
+		for (e = self->first_link[s]; e < LAST_LINK (self, s); e++)
+		{
+			const Link   *l = LINK (self, LINK_OF (self, e));
+			const guint32 t = l->a == s ? l->b : l->a;
+
+			/* a step down with water over it is wet too, a waterfall is drops */
+			if (seen[t] || self->h[t] < least || fabs (SPAN (self, t)->floor + self->h[t] - SPAN (self, s)->floor - self->h[s]) > 0.5)
+				continue;
+			seen[t] = 1;
+			g_array_append_val (queue, t);
+		}
+	}
+	return *area > 0.0 && *volume > 0.0;
+}
+
 /* A span of a pool in a column, with its floor at the same height to the
  * centimetre, that is in no box yet; -1 for none. */
 static gint

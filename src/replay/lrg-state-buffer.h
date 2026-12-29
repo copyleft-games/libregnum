@@ -9,6 +9,10 @@
  * #LrgSimStateful objects write their simulation state into it (little-endian,
  * floats as raw IEEE-754 bit patterns, so a round trip is exact), the rollback
  * session keeps one per saved tick, and the desync detector hashes it.
+ *
+ * Since 0.6.2 it is built on the io module's #LrgByteWriter and
+ * #LrgByteReader (little-endian); lrg_state_buffer_new_reader() hands the
+ * contents to code written against the io reader.
  */
 
 #pragma once
@@ -19,6 +23,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "../io/lrg-byte-reader.h"
 
 G_BEGIN_DECLS
 
@@ -41,7 +46,9 @@ LrgStateBuffer *lrg_state_buffer_new (void);
  * lrg_state_buffer_new_from_bytes:
  * @bytes: serialized state
  *
- * Creates a buffer holding a copy of @bytes with its read cursor at the start.
+ * Creates a buffer over @bytes with its read cursor at the start. The
+ * buffer keeps a reference to @bytes (immutable, so no copy is needed)
+ * until its first write.
  *
  * Returns: (transfer full): a new #LrgStateBuffer
  */
@@ -139,6 +146,21 @@ GBytes *lrg_state_buffer_to_bytes (LrgStateBuffer *self);
  */
 LRG_AVAILABLE_IN_ALL
 guint64 lrg_state_buffer_checksum (LrgStateBuffer *self);
+
+/**
+ * lrg_state_buffer_new_reader:
+ * @self: an #LrgStateBuffer
+ *
+ * Creates an io-module #LrgByteReader (little-endian) over the buffer's
+ * current contents, positioned at the start, for code that parses with
+ * the general byte reader. Later writes to @self do not affect it.
+ *
+ * Returns: (transfer full): a new #LrgByteReader
+ *
+ * Since: 0.44
+ */
+LRG_AVAILABLE_IN_ALL
+LrgByteReader *lrg_state_buffer_new_reader (LrgStateBuffer *self);
 
 /**
  * lrg_state_hash_data:

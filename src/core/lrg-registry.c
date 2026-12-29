@@ -45,6 +45,7 @@
 #include "../world3d/components/lrg-camera-component.h"
 #include "../world3d/components/lrg-audio-source-component.h"
 #include "../world3d/components/lrg-audio-listener-component.h"
+#include "../world3d/components/lrg-vr-head-component.h"
 #include "../audio/lrg-low-pass.h"
 #include "../audio/lrg-high-pass.h"
 #include "../audio/lrg-echo.h"
@@ -96,6 +97,19 @@
 #include "../liquid/lrg-liquid-bubbles-component.h"
 #include "../substance/lrg-surface-drops-component.h"
 #include "../bond/lrg-bond-component.h"
+#include "../electric/lrg-shock-component.h"
+#include "../electric/lrg-control-component.h"
+#include "../electric/lrg-appliance-component.h"
+#include "../machine/lrg-machine-component.h"
+#include "../machine/lrg-machine-parts.h"
+#include "../machine/lrg-motor-component.h"
+#include "../electric/lrg-electric-component.h"
+#include "../life/lrg-creature-component.h"
+#include "../life/lrg-door-component.h"
+#include "../life/lrg-place-component.h"
+#include "../life/lrg-region-component.h"
+#include "../life/lrg-gait-component.h"
+#include "../life/lrg-life-component.h"
 #include "../depth/lrg-hull-component.h"
 #include "../depth/lrg-hull-mount-component.h"
 #include "../substance/lrg-change-component.h"
@@ -579,6 +593,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "camera",                    lrg_camera_component_get_type },
     { "audio-source",              lrg_audio_source_component_get_type },
     { "audio-listener",            lrg_audio_listener_component_get_type },
+    { "vr-head",                   lrg_vr_head_component_get_type },
     { "low-pass",                   lrg_low_pass_get_type },
     { "high-pass",                  lrg_high_pass_get_type },
     { "echo",                       lrg_echo_get_type },
@@ -643,6 +658,31 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "hatch3d",                   lrg_hatch_component_get_type },
     { "dew3d",                     lrg_dew_component_get_type },
     { "bond-source3d",             lrg_bond_source_component_get_type },
+    { "electric3d",                lrg_electric_component_get_type },
+    { "life3d",                    lrg_life_component_get_type },
+    { "creature3d",                lrg_creature_component_get_type },
+    { "place3d",                   lrg_place_component_get_type },
+    { "region3d",                  lrg_region_component_get_type },
+    { "gait3d",                    lrg_gait_component_get_type },
+    { "door3d",                    lrg_door_component_get_type },
+    { "power-source3d",            lrg_power_source_component_get_type },
+    { "battery3d",                 lrg_battery_component_get_type },
+    { "switch3d",                  lrg_switch_component_get_type },
+    { "breaker3d",                 lrg_breaker_component_get_type },
+    { "socket3d",                  lrg_socket_component_get_type },
+    { "transformer3d",             lrg_transformer_component_get_type },
+    { "circuit3d",                 lrg_circuit_component_get_type },
+    { "wire3d",                    lrg_wire_component_get_type },
+    { "shock3d",                   lrg_shock_component_get_type },
+    { "control3d",                 lrg_control_component_get_type },
+    { "sensor3d",                  lrg_sensor_component_get_type },
+    { "appliance3d",               lrg_appliance_component_get_type },
+    { "machine3d",                 lrg_machine_component_get_type },
+    { "shaft3d",                   lrg_shaft_component_get_type },
+    { "gearbox3d",                 lrg_gearbox_component_get_type },
+    { "winch3d",                   lrg_winch_component_get_type },
+    { "motor3d",                   lrg_motor_component_get_type },
+    { "generator3d",               lrg_generator_component_get_type },
     { "sea-column3d",              lrg_sea_column_component_get_type },
     { "ageing3d",                  lrg_ageing_component_get_type },
     { "fire3d",                    lrg_fire_component_get_type },

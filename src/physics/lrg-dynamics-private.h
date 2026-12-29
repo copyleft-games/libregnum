@@ -225,7 +225,7 @@ typedef struct
 	gfloat              roll_impulse[3];
 	gfloat              carried;     /* N, a mean over a few substeps */
 	gfloat              sink;        /* how far one lies in the other where that is soft, m; 0 without a pair function */
-	gfloat              apart;       /* m of cloth between the two (0.41), 0: none; for one step, not saved */
+	gfloat              apart;       /* m of cloth between the two (0.45), 0: none; for one step, not saved */
 } LrgDynManifold;
 
 /* Velocity-level setup of one manifold for a substep of @dt. */

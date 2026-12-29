@@ -1,0 +1,9 @@
+# A roe or a small white-tailed deer.  Twilight is when it is about.
+type: creature
+name: deer
+mass: 60
+height: 1.2
+length: 1.6
+food: [grass]
+fears: {wolf: 1, dog: 0.8, person: 0.7, fire: 0.9, shot: 1}
+call: bark

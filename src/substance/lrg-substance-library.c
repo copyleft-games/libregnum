@@ -76,6 +76,7 @@ struct _LrgSubstanceLibrary
 	gboolean             watching;
 	GMainContext        *context;
 	GPtrArray           *monitors;
+	GPtrArray           *watched;       /* their folders; "?" before one that is not there */
 	GSource             *settle;
 };
 
@@ -152,7 +153,7 @@ free_guest (gpointer data)
 }
 
 static void
-stop_watching (LrgSubstanceLibrary *self)
+drop_monitors (LrgSubstanceLibrary *self)
 {
 	guint i;
 
@@ -162,6 +163,13 @@ stop_watching (LrgSubstanceLibrary *self)
 		g_file_monitor_cancel (g_ptr_array_index (self->monitors, i));
 	}
 	g_ptr_array_set_size (self->monitors, 0);
+	g_ptr_array_set_size (self->watched, 0);
+}
+
+static void
+stop_watching (LrgSubstanceLibrary *self)
+{
+	drop_monitors (self);
 	if (self->settle != NULL)
 	{
 		g_source_destroy (self->settle);
@@ -182,6 +190,7 @@ lrg_substance_library_finalize (GObject *object)
 	LrgSubstanceLibrary *self = LRG_SUBSTANCE_LIBRARY (object);
 
 	g_ptr_array_unref (self->monitors);
+	g_ptr_array_unref (self->watched);
 	g_clear_pointer (&self->context, g_main_context_unref);
 	g_ptr_array_unref (self->folders);
 	g_hash_table_unref (self->found);
@@ -255,6 +264,7 @@ lrg_substance_library_init (LrgSubstanceLibrary *self)
 	self->pair_problems = g_ptr_array_new_with_free_func (g_free);
 	self->told = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	self->monitors = g_ptr_array_new_with_free_func (g_object_unref);
+	self->watched = g_ptr_array_new_with_free_func (g_free);
 }
 
 LrgSubstanceLibrary *
@@ -786,7 +796,16 @@ file_of (LrgSubstanceLibrary *self,
 #ifdef __linux__
 		when = (gint64) now.st_mtim.tv_sec * G_GINT64_CONSTANT (1000000000) + now.st_mtim.tv_nsec;
 #else
-		when = (gint64) now.st_mtime;
+	{
+		/* stat() has whole seconds here, and two of them can be saved in one */
+		g_autoptr(GFile)     asked = g_file_new_for_path (path);
+		g_autoptr(GFileInfo) info = g_file_query_info (asked, G_FILE_ATTRIBUTE_TIME_MODIFIED "," G_FILE_ATTRIBUTE_TIME_MODIFIED_USEC,
+		                                               G_FILE_QUERY_INFO_NONE, NULL, NULL);
+
+		if (info != NULL)
+			when = (gint64) g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED) * G_USEC_PER_SEC +
+			       (gint64) g_file_info_get_attribute_uint32 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED_USEC);
+	}
 #endif
 	if (file != NULL && file->time == when && file->size == (gint64) now.st_size && file->node == (guint64) now.st_ino)
 		return file;
@@ -1576,13 +1595,14 @@ on_event (GFileMonitor        *monitor,
 	g_source_attach (self->settle, self->context);
 }
 
+/* Watches the folders that there are now.  Where they are the same as before, their
+ * monitors stay: what is saved while one ends and the next begins would go unseen. */
 static void
 watch_again (LrgSubstanceLibrary *self)
 {
 	g_autoptr(GPtrArray) folders = g_ptr_array_new_with_free_func (g_free);
 	guint                i;
 
-	stop_watching (self);
 	g_rec_mutex_lock (&self->lock);
 	ensure_scanned (self);
 	for (i = 0; i < self->seen_folders->len && i < MAX_WATCHED; i++)
@@ -1593,12 +1613,16 @@ watch_again (LrgSubstanceLibrary *self)
 		const gchar *path = ((Folder *) g_ptr_array_index (self->folders, i))->path;
 
 		if (((Folder *) g_ptr_array_index (self->folders, i))->packed == NULL && !g_file_test (path, G_FILE_TEST_IS_DIR))
-			g_ptr_array_add (folders, g_strdup (path));
+			g_ptr_array_add (folders, g_strconcat ("?", path, NULL));
 	}
 	g_rec_mutex_unlock (&self->lock);
+	if (same_lists (folders, self->watched))
+		return;
+	drop_monitors (self);
 	for (i = 0; i < folders->len; i++)
 	{
-		g_autoptr(GFile) file = g_file_new_for_path (g_ptr_array_index (folders, i));
+		const gchar     *path = g_ptr_array_index (folders, i);
+		g_autoptr(GFile) file = g_file_new_for_path (path + (path[0] == '?' ? 1 : 0));
 		GFileMonitor    *monitor = g_file_monitor_directory (file, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
 
 		if (monitor == NULL)
@@ -1606,6 +1630,8 @@ watch_again (LrgSubstanceLibrary *self)
 		g_signal_connect (monitor, "changed", G_CALLBACK (on_event), self);
 		g_ptr_array_add (self->monitors, monitor);
 	}
+	g_clear_pointer (&self->watched, g_ptr_array_unref);
+	self->watched = g_steal_pointer (&folders);
 }
 
 void
@@ -2068,6 +2094,52 @@ _lrg_substance_library_note_project (const gchar *root)
 	if (the_default != NULL)
 		follow_notes (the_default);
 	g_rec_mutex_unlock (&notes_lock);
+}
+
+void
+_lrg_substance_library_keep_notes (SubstanceNotes *out)
+{
+	g_rec_mutex_lock (&notes_lock);
+	out->level = g_strdup (noted_level);
+	out->project = g_strdup (noted_project);
+	out->project_noted = project_noted;
+	g_rec_mutex_unlock (&notes_lock);
+}
+
+void
+_lrg_substance_library_return_notes (SubstanceNotes *notes)
+{
+	g_rec_mutex_lock (&notes_lock);
+	g_free (noted_level);
+	noted_level = g_steal_pointer (&notes->level);
+	g_free (noted_project);
+	noted_project = g_steal_pointer (&notes->project);
+	project_noted = notes->project_noted;
+	if (the_default != NULL)
+		follow_notes (the_default);
+	g_rec_mutex_unlock (&notes_lock);
+}
+
+void
+_lrg_substance_library_return_project (SubstanceNotes *notes)
+{
+	if (notes->project_noted && notes->project != NULL)
+	{
+		g_autoptr(GFile) root = g_file_new_for_path (notes->project);
+		g_autoptr(GFile) level = NULL;
+
+		g_rec_mutex_lock (&notes_lock);
+		level = noted_level != NULL ? g_file_new_for_path (noted_level) : NULL;
+		g_rec_mutex_unlock (&notes_lock);
+		if (level == NULL || (!g_file_equal (level, root) && !g_file_has_prefix (level, root)))
+		{
+			_lrg_substance_library_return_notes (notes);
+			return;
+		}
+		_lrg_substance_library_note_project (notes->project);
+	}
+	g_clear_pointer (&notes->level, g_free);
+	g_clear_pointer (&notes->project, g_free);
 }
 
 void

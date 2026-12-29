@@ -1,0 +1,191 @@
+#+title: The relay
+#+description: lrgrelay and LrgRelayServer: where players meet, tickets, limits, what it can and cannot see, and its protocol byte by byte
+#+authors: Zach Podbielniak
+#+categories: libregnum modules net
+#+created: 2026-12-27T13:45:00-05:00
+#+updated: 2026-12-27T13:45:00-05:00
+#+version: 0.44
+
+* The relay
+:PROPERTIES:
+:CUSTOM_ID: relay
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Net]]* > The relay
+#+end_quote
+
+One small program with a public address does three things: it tells the players of a match [[file:nat.org][one another's addresses]], carries their datagrams where no direct way opens, and copies a match's stream to those who [[file:fan-out.org][watch]]. =lrgrelay= is that program; =LrgRelayServer= is the same as an object, for a server of your own. How to run one: [[file:../../guides/hosting-a-relay.org][Hosting a relay]]. Since 0.44.
+
+It never gets a match's key. What it carries is sealed, and it could not read it if it wanted to.
+
+** Tickets
+:PROPERTIES:
+:CUSTOM_ID: relay-tickets
+:END:
+The relay knows no players and has no list of matches. It shares a secret with your lobby, and whoever shows a ticket made with that secret gets what the ticket says.
+
+#+begin_src c
+/* the lobby's part, on your server; nobody else has the secret */
+static gchar *
+ticket_for (GBytes       *secret,
+            const gchar  *match,
+            guint         slot,
+            GError      **error)
+{
+	const gint64              until = g_get_real_time () / G_USEC_PER_SEC + 2 * 3600;
+	g_autoptr(LrgRelayTicket) ticket = lrg_relay_ticket_new (secret, match, slot, LRG_RELAY_ROLE_PLAYER,
+	                                                         until, 0, error);
+
+	return ticket != NULL ? lrg_relay_ticket_to_string (ticket) : NULL;
+}
+#+end_src
+
+| Part | Meaning |
+|------+---------|
+| room | the match. Everybody with the same name meets; take a random one, not the title of the match |
+| member | the player's slot, the number given to =lrg_udp_transport_set_key()=. Among viewers: any number, but one each |
+| role | =player=, =broadcast= (sends the match for viewers), =viewer=. The first two can be joined with a bar; a viewer is nothing else |
+| valid until | seconds since 1970. The relay refuses tickets that last longer than its =max-ticket-time= |
+| bytes a second | less than the relay's own limit, or 0 for that |
+
+- A ticket travels to its player over a private connection (HTTPS). It has a part that is shown to the relay in the clear and one that is never sent, so whoever reads along on the way to the relay cannot use it.
+- One ticket has one seat. If it turns up from another address, the first holder keeps the seat until nothing was heard from it for five seconds: a player whose router changed is back at once (it proves that it is the same session), a second user gets =IN_USE=.
+- When a ticket ends, its holder is put out. Direct ways that are open are not touched. Hand out a new one before (=lrg_nat_traversal_set_ticket()=).
+- A ticket cannot be called back. Make them short-lived, or replace the secret.
+
+=lrg_relay_server_add_secret()=, or a second line in =lrgrelay='s secret file, takes the tickets of two secrets: put the new one first, let the lobby use it, and drop the old one when the last ticket has ended.
+
+** In a server of your own
+:PROPERTIES:
+:CUSTOM_ID: relay-server
+:END:
+No thread, no clock, no timer: it does everything in =lrg_relay_server_step()=. A GLib program calls it when the socket has something, and every ten milliseconds.
+
+#+begin_src c
+static gboolean
+on_step (gpointer relay)
+{
+	lrg_relay_server_step (relay, g_get_monotonic_time () / 1000, g_get_real_time () / G_USEC_PER_SEC);
+	return G_SOURCE_CONTINUE;
+}
+
+static gboolean
+on_datagram (GSocket *socket, GIOCondition condition, gpointer relay)
+{
+	return on_step (relay);
+}
+
+static LrgRelayServer *
+serve (GBytes *secret, GError **error)
+{
+	g_autoptr(LrgUdpSocket) socket = lrg_udp_socket_new ("::", 7790, error);
+	LrgRelayServer         *relay;
+	GSource                *source;
+
+	if (socket == NULL)
+		return NULL;
+	lrg_udp_socket_set_buffer_size (socket, 4 * 1024 * 1024);
+	relay = lrg_relay_server_new (LRG_DATAGRAM_SOCKET (socket), secret, error);
+	if (relay == NULL)
+		return NULL;
+	g_object_set (relay, "max-rooms", 200, "max-viewers", 50, NULL);
+	source = g_socket_create_source (lrg_udp_socket_get_socket (socket), G_IO_IN, NULL);
+	g_source_set_callback (source, G_SOURCE_FUNC (on_datagram), relay, NULL);
+	g_source_attach (source, NULL);
+	g_source_unref (source);
+	g_timeout_add (10, on_step, relay);
+	return relay;
+}
+#+end_src
+
+| Property | Default | Range | Meaning |
+|----------+---------+-------+---------|
+| =max-rooms= | 1000 | 1 to 1,000,000 | matches at one time |
+| =max-players= | 32 | 1 to 255 | in one match |
+| =max-viewers= | 200 | 0 to 100,000 | of one match |
+| =bytes-per-second= | 262144 | from 1 | what one player may send through it, whatever the ticket says |
+| =viewer-bytes-per-second= | 1048576 | from 1 | what one viewer is sent at most |
+| =stream-cache= | 16777216 | from 2097152 | bytes kept of a match for viewers, 128 more counted for each record |
+| =max-ticket-time= | 86400 | from 60 | seconds a ticket may last from now on |
+
+=lrg_relay_server_get_counters()= gives datagrams carried and copied, how many were repaired, tickets refused and datagrams dropped. In a room there may be four who send a stream, so that another player can take over from a host that left.
+
+** What it is safe against
+:PROPERTIES:
+:CUSTOM_ID: relay-safety
+:END:
+| Attack | Answer |
+|--------+--------|
+| false sender addresses, to have the relay flood somebody | it remembers and sends nothing for an address that has not returned its cookie; no answer to it is longer than the question |
+| a forged or altered ticket | a tag by the secret (HMAC-SHA256, 16 bytes) |
+| a ticket read on the way | the join is signed with the part that was not sent |
+| a recorded join or control message | a counter that has to grow, remembered for longer than a cookie lasts, also after the player left; the session's number is random |
+| speaking for another player | a session is bound to its address; the content is sealed end to end anyway |
+| one player who floods the others | bytes a second by player, the rest is dropped; eight joins in a row and then one a second; many changes in a room make one list, ten a second at most |
+| a viewer who writes | a viewer's ticket allows no data and no stream |
+| a false relay | it cannot answer a join without the lobby's secret |
+
+What it does not prevent: whoever runs the relay sees addresses, times and amounts, and can drop what it likes. Players who hold a match's key can pretend to be one another towards the others unless they have [[file:../replay/udp-transport.org][keys by pair]]. A very large flood of datagrams fills the line of the machine before any program sees it; that is for the provider.
+
+** On the wire
+:PROPERTIES:
+:CUSTOM_ID: relay-wire
+:END:
+UDP, all numbers little-endian. Nothing is longer than 1220 bytes. Protocol version 1; any change raises it, and a relay answers another version with =VERSION=.
+
+An /address/ takes 19 bytes: u8 family (4, 6, or 0 for none), 16 bytes (IPv4 in the first four, the rest zero), u16 port.
+
+*** Ticket
+#+begin_example
+60 bytes   u8 version  u8 role (1 player, 2 broadcast, 4 viewer)  u16 0  u32 member
+           u64 valid until  u32 bytes a second
+           room 16 (SHA-256 of its name, cut)  serial 8 (random)  tag 16
+key        HMAC-SHA256 (secret, "lrg-relay key" 0 | the first 44 bytes), 32 bytes: never sent
+tag        HMAC-SHA256 (secret, "lrg-relay tag" 0 | the first 44 bytes), cut to 16
+#+end_example
+As text a ticket is both, 92 bytes in Base64: that is what the lobby gives its player, and why it is a secret.
+
+*** Control
+All begin with u32 ="LRLY"=, u8 version, u8 kind.
+
+| Kind | From | Then |
+|------+------+------|
+| 1 knock | client | ticket |
+| 2 cookie | relay | cookie 16: a keyed hash of the address and the half minute |
+| 3 join | client | ticket, cookie 16, u64 counter, u64 session before (0: none), u8 flags (1: hide my addresses), u8 n (at most 4), n addresses at home, tag 16 |
+| 4 welcome | relay | u64 counter of the join, u64 session, address as seen, u32 seconds the ticket has left, tag 16 |
+| 5 refused | relay | u8 code (=LrgRelayError=), u64 counter, tag 16 (zero if the ticket is not known) |
+| 6 rejoin | relay | u64 session: not known, or not from this address |
+
+The tags are HMAC-SHA256 over everything before them, with the ticket's key, cut to 16 bytes. The counter is the time in microseconds, so it grows from one start of a program to the next.
+
+The rest is sealed: after the kind come u64 session and u64 counter, then ChaCha20-Poly1305 with the counter as nonce, the 22 bytes before as associated data and a tag of 16. The two keys come by HKDF-SHA256 from the ticket's key, with the session as salt and ="lrg-relay up"= or ="lrg-relay down"= (with the zero after it) as info.
+
+| Kind | From | Content |
+|------+------+---------|
+| 7 keep | client | u32 version of the list it has, u32 its clock in ms. Every 5 s |
+| 8 pong | relay | the clock back, u32 seconds left, address as seen |
+| 9 members | relay | u32 version, u8 part, u8 parts, u8 n; n times: u32 member, u8 flags, address, u8 k, k addresses at home. Again until a keep names the version |
+| 10 bye | either | nothing, or u8 code |
+| 11 held | receiver of a stream | u32 stream, u32 base, u32 0, 128 bytes: bit i says that record base + i is there. All before the base are |
+| 12 start | relay | u32 stream, u32 the record a viewer begins with |
+
+A client that hears nothing for 12 s knocks again; the relay forgets a member after 15 s.
+
+*** Data
+#+begin_example
+data      u32 "LRRD"  u64 session  u32 member   then a datagram of the UDP transport
+stream    u32 "LRRS"  u64 session  u32 stream  u32 sequence  u8 flags   then a record
+#+end_example
+Towards the relay =member= is whom it is for and =session= the sender's; the relay puts in the sender's number and the receiver's session. That is all it changes. Flags of a record: 1 a key begins here, 2 a key ends here. What is in a record is in [[file:fan-out.org::#fan-out-wire][Viewers]].
+
+** Tests
+:PROPERTIES:
+:CUSTOM_ID: relay-tests
+:END:
+=tests/test-relay.c= forges, alters and repeats tickets and joins, damages every kind of datagram at every length, counts bytes in and out for unproven addresses, and looks for plain text in what passes. =tests/test-lrgrelay.c= starts the program itself.
+
+** See also
+- [[file:../../guides/hosting-a-relay.org][Hosting a relay]]
+- [[file:nat.org][Reaching each other]], [[file:fan-out.org][Viewers]]
+- [[file:../../guides/multiplayer.org][Shipping a multiplayer game]]

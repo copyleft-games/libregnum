@@ -146,7 +146,10 @@ test_pinned_bytes (void)
 		legacy = lrg_foley_synthesize ((LrgFoleyKind) pinned[i].kind, pinned[i].variant, pinned[i].rate, &error);
 		g_assert_no_error (error);
 		sum = g_compute_checksum_for_bytes (G_CHECKSUM_SHA256, legacy);
+#ifdef __GLIBC__
+		/* sines and powers of another C library differ in the last bit */
 		g_assert_cmpstr (sum, ==, pinned[i].sha256);
+#endif
 
 		patch = lrg_foley_patch_new_from_kind ((LrgFoleyKind) pinned[i].kind, pinned[i].variant, pinned[i].rate,
 		                                       &error);

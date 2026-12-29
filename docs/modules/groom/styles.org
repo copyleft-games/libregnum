@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Groom]]* > Hair styles
 #+end_quote
 
-A style says in some words how the hair of a head is cut and worn: where it is parted, where it ends, layers, volume, a fringe, waves, what it is tied to. It is laid on whatever head it is given and becomes an [[file:index.org][LrgGroom]]: guides from the hairline to the ends and one layer of hair that follows them. Since 0.41.
+A style says in some words how the hair of a head is cut and worn: where it is parted, where it ends, layers, volume, a fringe, waves, what it is tied to. It is laid on whatever head it is given and becomes an [[file:index.org][LrgGroom]]: guides from the hairline to the ends and one layer of hair that follows them. Since 0.45.
 
 To make one of your own with sliders, see [[file:make-your-own.org][Make your own hair style]].
 

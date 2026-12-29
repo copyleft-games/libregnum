@@ -2418,6 +2418,10 @@ test_visual_script (void)
 	g_autoptr(GError)             error = NULL;
 	GValue                        self = G_VALUE_INIT;
 
+#ifdef G_OS_WIN32
+	g_test_skip ("the typelib names the library of Linux");
+	return;
+#endif
 	/* The typelib of this build, as the scripting tests find it */
 	if (g_getenv ("GI_TYPELIB_PATH") == NULL)
 	{

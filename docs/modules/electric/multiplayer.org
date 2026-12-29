@@ -1,0 +1,167 @@
+#+title: Electricity in multiplayer
+#+description: LrgElectricNet: one installation on several machines, in a rollback session or with a host that decides
+#+authors: Zach Podbielniak
+#+categories: libregnum modules electric net
+#+created: 2026-12-27T14:15:00-05:00
+#+updated: 2026-12-27T14:15:00-05:00
+#+version: 0.44
+
+* Electricity in multiplayer
+:PROPERTIES:
+:CUSTOM_ID: electric-multiplayer
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Electric]]* > Multiplayer
+#+end_quote
+
+Volts need not be sent: whoever knows which switches are closed and what is broken gets the same volts from the same equations. So what goes over the line is a switch, a fuse, a burnt cable, and nothing at all while nothing happens.
+
+| Your game | Do |
+|-----------+----|
+| [[file:../replay/rollback.org][rollback]] or lockstep: everybody steps the same frames | register the =LrgWiring=, or the =electric3d= of the level, with the =LrgSimulation=, and set =deterministic=. Nothing else, no =LrgElectricNet= |
+| a host or server that decides | =LrgElectricNet=, below. Since 0.44 |
+
+** Who decides what
+:PROPERTIES:
+:CUSTOM_ID: electric-multiplayer-rules
+:END:
+| | Host | Guest |
+|-+------+-------|
+| Switches, breakers that are put in again | decides, sends | waits to be told |
+| Fuses, breakers, residual-current devices that trip | decides by its own currents, sends | nothing trips by itself |
+| Cables that melt, break, are cut or torn, lamps that burn out | decides, sends with the place | is told |
+| Controls: relays, timers, sensors | steps them; sends a value when it goes on or off, counts, or has changed by more than 1 % (0.01 below 1) | shows them; no block changes by itself |
+| Volts set by the game, resistances, watts | sends them when they change | takes them |
+| What a part is plugged into (=from=, =to=) | sends it when it changes | takes it |
+| Volts, amperes, what each part draws | works them out | works them out too |
+| Heat, wear, charge of batteries | sends it with each event of a part and with each state | works it out, and is put right |
+| Volts of motors and generators | by its own shafts | by its own shafts: a little apart |
+| Sparks, arcs, light and hum | shows them | shows them, from the same events |
+| Who is shocked, and what that does | your game's, on the host | |
+
+On a guest =lrg_wiring_set_closed()=, =lrg_wiring_join()=, =lrg_wiring_harm()=, =lrg_wiring_renew()= and =lrg_control_net_set()= do nothing and return =FALSE=. When a player there flips a switch, send that wish to the host with a message of your own. The host asks what it always asks (is he near enough, is the door locked), flips it, and the guest hears of it with everybody else.
+
+** In a program
+:PROPERTIES:
+:CUSTOM_ID: electric-multiplayer-code
+:END:
+Host and guest in one program. The messages are plain =GBytes=; any transport will do that keeps the order ([[file:../net/index.org][LrgNetServer]]).
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+static const gchar house[] =
+	"type: circuit\n"
+	"parts:\n"
+	"  grid:  { kind: source, volts: 230 }\n"
+	"  light: { kind: breaker, from: grid, amps: 10 }\n"
+	"  wall:  { kind: cable, from: light, length: 12, area: 1.5 }\n"
+	"  hall:  { kind: switch, from: wall }\n"
+	"  lamp:  { kind: lamp, from: hall, watts: 60 }\n";
+
+static LrgWiring *
+make_house (void)
+{
+	g_autoptr(GError) error = NULL;
+	LrgWiring        *wiring = lrg_wiring_new ();
+
+	(void) lrg_wiring_load_data (wiring, house, NULL, NULL, &error);
+	g_assert_no_error (error);
+	return wiring;
+}
+
+static gdouble
+volts_of (LrgWiring *wiring, const gchar *name)
+{
+	LrgWiringReading reading;
+
+	g_assert_true (lrg_wiring_read (wiring, lrg_wiring_find (wiring, name), &reading));
+	return reading.volts;
+}
+
+int
+main (void)
+{
+	g_autoptr(LrgWiring)      here = make_house ();
+	g_autoptr(LrgWiring)      there = make_house ();
+	g_autoptr(LrgElectricNet) host = lrg_electric_net_new (here, TRUE);
+	g_autoptr(LrgElectricNet) guest = lrg_electric_net_new (there, FALSE);
+	g_autoptr(GBytes)         welcome = NULL;
+	g_autoptr(GError)         error = NULL;
+	const guint               hall = lrg_wiring_find (here, "hall");
+	guint                     told = 0;
+	guint                     i;
+
+	/* somebody joins: how everything is now */
+	welcome = lrg_electric_net_make_state (host);
+	g_assert_true (lrg_electric_net_apply (guest, welcome, &error));
+
+	/* a guest does not switch; it asks */
+	g_assert_false (lrg_wiring_set_closed (there, lrg_wiring_find (there, "hall"), FALSE));
+
+	for (i = 0; i < 120; i++)
+	{
+		g_autoptr(GBytes) events = NULL;
+
+		if (i == 60)
+			g_assert_true (lrg_wiring_set_closed (here, hall, FALSE));
+		lrg_wiring_step (here, 1.0 / 60.0);
+		/* has to arrive, and in order; NULL when nothing happened */
+		events = lrg_electric_net_take_events (host);
+		if (events != NULL)
+		{
+			g_assert_true (lrg_electric_net_apply (guest, events, &error));
+			told++;
+		}
+		lrg_wiring_step (there, 1.0 / 60.0);
+	}
+	g_assert_cmpfloat (volts_of (there, "lamp"), <, 1.0);
+	g_assert_cmpuint (told, <=, 2);
+	return 0;
+}
+#+end_src
+
+- In a level the wiring is =lrg_electric_component_get_wiring()=, once the level has been prepared. The level steps it; call =lrg_electric_net_take_events()= after =lrg_world3d_step()=.
+- Send a state to somebody new, and to all every few seconds: it puts heat and batteries right. A state may get lost, events may not.
+- =lrg_electric_net_apply()= emits =opened=, =harmed= and =changed= for what happened, so sparks and sounds come by themselves. A state emits them too for what a guest had missed; somebody who joins late hears of all that is open or broken by then.
+- On a guest =harmed= also comes for what the game or the level of the host has cut or torn, which the host does not emit it for: nobody else would tell the guest. It names what is new, not all the harm that the cable has.
+- Parts are found by name. One that is not on this machine is passed over: that is no error, and both sides need the same level.
+- For as long as the object lives the wiring belongs to the net; without it the installation is one of its own again.
+
+** The message
+:PROPERTIES:
+:CUSTOM_ID: electric-multiplayer-wire
+:END:
+Little-endian, as =LrgStateBuffer= writes. Another version is refused with =G_IO_ERROR_NOT_SUPPORTED=, anything damaged with =G_IO_ERROR_INVALID_DATA=; nothing has changed then.
+
+#+begin_example
+u32 "LPWR"  u8 version 1  u8 kind (1 events, 2 state)  u64 number
+u32 how many parts, each:
+              string name, from, to  u8 kind of part
+              u8 flags: closed, broken, 3 bits of harm, opened just now
+              f64 where, volts, ohms, watts, wear, burnt, level, 2 temperatures
+u32 how many blocks, each:
+              string name  f64 value
+#+end_example
+
+The number grows by one with each message. One that is not newer than the last is left alone, which is no error.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: electric-multiplayer-limits
+:END:
+- Between two messages heat and charge are worked out on each machine with what it knows; a guest is a step or so behind. A state puts them right.
+- A short circuit is worked out by both, but only the host's breaker trips. For the time a message takes, a guest sees the short.
+- Parts that are added or taken away while the match runs are not sent, nor are changed settings of blocks (=lrg_control_net_change()=): do it on every machine, as with everything else that comes into a level.
+- Values of blocks that go up and down slowly, as a temperature, are up to 1 % off on a guest until the next state.
+- =lrg_wiring_set_volts()=, =_ohms()= and =_watts()= still work on a guest, until the host changes that part or sends a state. Do not call them there.
+- A cable that burns gives no fire and no heat on a guest while it does so: only that it is harmed comes over, and how much of it has burnt with the next state.
+- The numbers of the messages begin at 1 with each =LrgElectricNet=. When the host makes a new one, the guests need a new one too, or they take its messages for old ones.
+- There is no prediction: a player's switch clicks after the way to the host and back. Play the sound of the lever at once and leave the lamp to the host.
+- The current in water ([[file:water-and-shock.org][pools]]) is worked out by each machine from its own water. Harm to players should be decided on the host.
+- Everybody is told of every part, also of those behind a locked door. Do not name a trap =trap=.
+
+** See also
+- [[file:wiring.org][Wiring]], [[file:control.org][Control logic]]
+- [[file:../air/multiplayer.org][The air in multiplayer]], [[file:../life/multiplayer.org][Creatures in multiplayer]]
+- [[file:../../guides/multiplayer.org][Shipping a multiplayer game]]

@@ -1002,10 +1002,11 @@ ensure_marker (LrgNode     *root,
 
 	if (is_marker_visual (visual))
 	{
-		if (g_strcmp0 (lrg_node_visual_get_asset (visual), path) == 0)
-			return FALSE;
+		g_autofree gchar *before = g_strdup (lrg_node_visual_get_asset (visual));
+
+		/* compared as it is kept: on Windows with other slashes than @path */
 		lrg_node_visual_set_asset (visual, path);
-		return TRUE;
+		return g_strcmp0 (lrg_node_visual_get_asset (visual), before) != 0;
 	}
 
 	v = lrg_node_visual_get_param (visual, PREFAB_MARKER_PARAM);
