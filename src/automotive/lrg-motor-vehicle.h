@@ -22,6 +22,7 @@
 #include "../physics/lrg-dynamics.h"
 #include "lrg-combustion.h"
 #include "lrg-gearbox.h"
+#include "lrg-drive-aids.h"
 #include "lrg-suspension.h"
 #include "lrg-tire.h"
 
@@ -765,6 +766,33 @@ LrgCombustion * lrg_motor_vehicle_get_engine (LrgMotorVehicle *self);
  */
 LRG_AVAILABLE_IN_ALL
 LrgGearbox * lrg_motor_vehicle_get_gearbox (LrgMotorVehicle *self);
+
+/**
+ * lrg_motor_vehicle_get_aids:
+ * @self: an #LrgMotorVehicle
+ *
+ * What helps its driver. All of it is off in a new vehicle: lrg_drive_aids_set_spec()
+ * switches it on. It is stepped by the vehicle; do not step it.
+ *
+ * Returns: (transfer none): its aids
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+LrgDriveAids * lrg_motor_vehicle_get_aids (LrgMotorVehicle *self);
+
+/**
+ * lrg_motor_vehicle_get_aided:
+ * @self: an #LrgMotorVehicle
+ * @aided: (out caller-allocates): where to put it
+ *
+ * What the aids did in the last step, for lamps and sounds.
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_get_aided (LrgMotorVehicle    *self,
+                                  LrgDriveAidsOutput *aided);
 
 /**
  * lrg_motor_vehicle_get_train:

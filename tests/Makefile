@@ -273,6 +273,7 @@ TEST_SOURCES := \
 	test-tire.c \
 	test-combustion.c \
 	test-gearbox.c \
+	test-drive-aids.c \
 	test-motor-vehicle.c \
 	test-vehicle-sound.c \
 	test-machine-level.c \

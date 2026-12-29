@@ -884,6 +884,105 @@ test_air (void)
 	end_rig (&rig);
 }
 
+static void
+switch_aids (Rig     *rig,
+             gboolean anti_lock,
+             gboolean traction,
+             gboolean stability,
+             gdouble  steer_help)
+{
+	LrgDriveAidsSpec spec;
+
+	lrg_drive_aids_spec_init (&spec, FALSE);
+	spec.anti_lock = anti_lock;
+	spec.traction = traction;
+	spec.stability = stability;
+	spec.steer_help = steer_help;
+	g_assert_true (lrg_drive_aids_set_spec (lrg_motor_vehicle_get_aids (rig->car), &spec, NULL));
+}
+
+/* The same car with and without each of them. */
+static void
+test_aids (void)
+{
+	gdouble far[2], aside[2], spins[2], fast[2], slid[2];
+	guint   on;
+
+	for (on = 0; on < 2; on++)
+	{
+		LrgMotorVehicleSpec spec;
+		LrgDriveAidsOutput  aided;
+		gfloat              place[3];
+		guint               asked = 0, i;
+		Rig                 rig;
+
+		/* a full stop from 100 km/h while it is steered */
+		lrg_motor_vehicle_spec_init (&spec);
+		spec.axles[0].driven = FALSE;
+		start_rig (&rig, &spec, 1300.0, 0.26, 0.55, NULL);
+		switch_aids (&rig, on != 0, FALSE, FALSE, 0.0);
+		go (&rig, 1.0);
+		push_off (&rig, 27.8);
+		go (&rig, 0.2);
+		hold (&rig, 0.0, 1.0, 0.15, 0.0);
+		go (&rig, 1.0);
+		lrg_motor_vehicle_get_aided (rig.car, &aided);
+		g_assert_cmpint (aided.anti_lock, ==, on != 0);
+		if (on != 0)
+			g_assert_cmpfloat (wheel (&rig, 0, 0).slip, >, -0.4);
+		go (&rig, 5.0);
+		g_assert_cmpfloat (fabs (look (&rig).speed), <, 0.05);
+		g_assert_true (lrg_dynamics_world_get_position (rig.world, rig.body, place, NULL));
+		far[on] = place[0];
+		aside[on] = place[2];
+		end_rig (&rig);
+
+		/* pulling off with one side on ice */
+		make_car (&spec);
+		start_rig (&rig, &spec, 1300.0, 0.26, 0.55, NULL);
+		switch_aids (&rig, FALSE, on != 0, FALSE, 0.0);
+		lrg_motor_vehicle_set_ground_func (rig.car, half_ice, &asked, NULL);
+		drive_off (&rig);
+		hold (&rig, 0.6, 0.0, 0.0, 0.0);
+		go (&rig, 3.0);
+		spins[on] = wheel (&rig, 0, 0).spin;
+		fast[on] = look (&rig).speed;
+		end_rig (&rig);
+
+		/* a flick of the wheel at 100 km/h, the back lighter than it should be */
+		lrg_motor_vehicle_spec_init (&spec);
+		spec.axles[0].driven = FALSE;
+		spec.axles[1].tire.friction *= 0.85;
+		start_rig (&rig, &spec, 1300.0, 0.0, 0.55, NULL);
+		switch_aids (&rig, on != 0, FALSE, on != 0, 0.0);
+		go (&rig, 0.5);
+		push_off (&rig, 27.8);
+		slid[on] = 0.0;
+		for (i = 0; i < 240; i++)
+		{
+			gfloat  goes[3], turn[4];
+			gdouble along, across;
+
+			hold (&rig, 0.0, 0.0, i < 40 ? 0.25 : i < 80 ? -0.25 : 0.0, 0.0);
+			go (&rig, 1.0 / 60.0);
+			g_assert_true (lrg_dynamics_world_get_linear_velocity (rig.world, rig.body, goes, NULL));
+			g_assert_true (lrg_dynamics_world_get_orientation (rig.world, rig.body, turn, NULL));
+			along = (1.0 - 2.0 * turn[1] * turn[1]) * goes[0] - 2.0 * turn[1] * turn[3] * goes[2];
+			across = 2.0 * turn[1] * turn[3] * goes[0] + (1.0 - 2.0 * turn[1] * turn[1]) * goes[2];
+			if (hypot (along, across) > 5.0)
+				slid[on] = MAX (slid[on], fabs (atan2 (across, along)));
+		}
+		end_rig (&rig);
+	}
+	g_test_message ("stop %.1f m and %.1f aside, without %.1f and %.1f; ice %.1f m/s at %.0f rad/s, without %.1f at %.0f; flick %.2f rad, without %.2f",
+	                far[1], aside[1], far[0], aside[0], fast[1], spins[1], fast[0], spins[0], slid[1], slid[0]);
+	g_assert_cmpfloat (far[1], <, far[0]);
+	g_assert_cmpfloat (aside[1], >, aside[0] + 1.0);
+	g_assert_cmpfloat (spins[1], <, 0.6 * spins[0]);
+	g_assert_cmpfloat (fast[1], >, 1.2 * fast[0]);
+	g_assert_cmpfloat (slid[1], <, 0.6 * slid[0]);
+}
+
 /* A brake that has nothing pulls the car to the other side. */
 static void
 test_brake_share (void)
@@ -1109,6 +1208,7 @@ main (int    argc,
 	g_test_add_func ("/motor-vehicle/fuel", test_fuel);
 	g_test_add_func ("/motor-vehicle/air", test_air);
 	g_test_add_func ("/motor-vehicle/brake-share", test_brake_share);
+	g_test_add_func ("/motor-vehicle/aids", test_aids);
 	g_test_add_func ("/motor-vehicle/state", test_state);
 	g_test_add_func ("/motor-vehicle/wild", test_wild);
 	g_test_add_func ("/motor-vehicle/detach", test_detach);

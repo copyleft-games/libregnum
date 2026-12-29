@@ -76,6 +76,7 @@ typedef struct
 	gdouble       inertia;
 	gdouble       holds;           /* N m that brake and hand brake have together */
 	gdouble       share;
+	gdouble       ahead;           /* m/s of the hub along the ground, 0 in the air */
 	gdouble       angle;           /* rad to the right, as steered */
 	gdouble       push;            /* N along the body's up */
 	gdouble       flat[2];         /* N ahead and to the right, in the plane of the body */
@@ -126,6 +127,7 @@ struct _LrgMotorVehicle
 	LrgCombustion      *engine;
 	LrgGearbox         *gearbox;
 	LrgDriveTrain      *train;
+	LrgDriveAids       *aids;
 	guint               crank, input, output;
 	guint               clutch, gear, pawl;
 	guint               range;                             /* the link of the transfer case, 0 without one */
@@ -143,6 +145,7 @@ struct _LrgMotorVehicle
 
 	LrgMotorControls    controls;
 	gdouble             steer;         /* where the rack is, -1 to 1 */
+	gdouble             helped;        /* what the aids add to where the driver steers */
 	gdouble             fuel;
 	gboolean            uses_fuel;
 	gdouble             faster[3], turns_faster[3];
@@ -156,8 +159,11 @@ struct _LrgMotorVehicle
 
 	LrgCombustionOutput engine_did;
 	LrgGearboxOutput    gearbox_did;
+	LrgDriveAidsOutput  aided;
 	LrgMotorReading     reading;
 };
+
+G_STATIC_ASSERT (LRG_DRIVE_AIDS_WHEELS >= 2 * LRG_MOTOR_VEHICLE_AXLES);
 
 static void lrg_motor_vehicle_stateful_init (LrgSimStatefulInterface *iface);
 
@@ -620,6 +626,7 @@ build_train (LrgMotorVehicle *self)
 	guint        i, k, n = 0, goes_on;
 
 	self->train = lrg_drive_train_new ();
+	self->aids = lrg_drive_aids_new ();
 	self->crank = add_shaft (self, self->spec.engine.inertia);
 	self->input = add_shaft (self, 0.01);
 	self->output = add_shaft (self, self->spec.shaft_inertia > 0.0 ? self->spec.shaft_inertia : 0.02);
@@ -680,6 +687,7 @@ lrg_motor_vehicle_dispose (GObject *object)
 	g_clear_object (&self->engine);
 	g_clear_object (&self->gearbox);
 	g_clear_object (&self->train);
+	g_clear_object (&self->aids);
 	G_OBJECT_CLASS (lrg_motor_vehicle_parent_class)->dispose (object);
 }
 
@@ -1048,10 +1056,11 @@ step_tire (LrgMotorVehicle *self,
 			load = 0.0;
 	}
 	in.load = load;
+	wheel->ahead = 0.0;
 	if (load > 0.0)
 	{
 		cross (ahead, under->normal, aside);
-		in.vx = dot (goes, ahead);
+		in.vx = wheel->ahead = dot (goes, ahead);
 		in.vy = dot (goes, aside);
 		in.camber = -dot (place->axis, under->normal);
 		in.friction = under->what.friction;
@@ -1066,6 +1075,44 @@ step_tire (LrgMotorVehicle *self,
 	add (force, under->normal, load * axle->twins);
 	add (force, ahead, wheel->did.fx * axle->twins);
 	add (force, aside, wheel->did.fy * axle->twins);
+}
+
+/* What the aids make of pedals and wheel. */
+static void
+ask_aids (LrgMotorVehicle *self,
+          const Body      *body,
+          const gdouble   *spins,
+          gdouble          seconds)
+{
+	LrgDriveAidsInput in;
+	guint             i, k;
+
+	memset (&in, 0, sizeof in);
+	in.throttle = self->controls.throttle;
+	in.brake = self->controls.brake;
+	in.steer = self->controls.steer;
+	in.speed = dot (body->speed, body->axes[0]);
+	in.aside = dot (body->speed, body->axes[2]);
+	in.turns = -dot (body->spin, body->axes[1]);
+	in.pull = dot (body->faster, body->axes[2]);
+	in.rpm = self->engine_did.rpm;
+	in.wheelbase = self->spec.axles[0].along - self->turns_about;
+	in.n_wheels = 2 * self->n_axles;
+	for (i = 0; i < self->n_axles; i++)
+	{
+		in.most_steer = MAX (in.most_steer, self->spec.axles[i].steer);
+		for (k = 0; k < SIDES; k++)
+		{
+			const Wheel *wheel = &self->axles[i].wheels[k];
+
+			in.wheels[2 * i + k].on_ground = wheel->now.on_ground;
+			in.wheels[2 * i + k].driven = self->axles[i].pinion != 0;
+			in.wheels[2 * i + k].over_ground = wheel->ahead;
+			in.wheels[2 * i + k].rolls = spins[2 * i + k] * lrg_tire_get_radius (wheel->tire);
+		}
+	}
+	lrg_drive_aids_step (self->aids, &in, seconds, &self->aided);
+	self->helped = self->aided.steer - self->controls.steer;
 }
 
 /* Engine, gearbox, brakes and all shafts. */
@@ -1093,7 +1140,7 @@ step_train (LrgMotorVehicle *self,
 	in.clutch = self->controls.clutch;
 	lrg_gearbox_step (self->gearbox, &in, seconds, &self->gearbox_did);
 
-	lrg_combustion_set_torque_cut (self->engine, self->gearbox_did.cut);
+	lrg_combustion_set_torque_cut (self->engine, MAX (self->gearbox_did.cut, self->aided.cut));
 	lrg_combustion_step (self->engine, self->gearbox_did.throttle, crank, seconds, &self->engine_did);
 	if (self->uses_fuel)
 	{
@@ -1125,7 +1172,8 @@ step_train (LrgMotorVehicle *self,
 			(void) lrg_drive_train_set_shaft (self->train, wheel->shaft, &shaft);
 			if (wheel->brake != 0)
 			{
-				const gdouble asked = self->controls.brake * wheel->share * spec->brake + self->controls.hand_brake * spec->hand_brake;
+				const gdouble pedal = MIN (self->controls.brake + self->aided.more[2 * i + k], 1.0) * self->aided.share[2 * i + k];
+				const gdouble asked = pedal * wheel->share * spec->brake + self->controls.hand_brake * spec->hand_brake;
 
 				(void) lrg_drive_train_set_engaged (self->train, wheel->brake, asked / wheel->holds);
 				wheel->now.brake = asked;
@@ -1214,6 +1262,7 @@ step_inner (LrgMotorVehicle *self,
 		(void) lrg_drive_train_read (self->train, self->lengthwise[i], &reading);
 		was[i] = reading.speed;
 	}
+	ask_aids (self, body, spins, seconds);
 	step_train (self, spins, seconds);
 	for (i = 0; i < self->n_lengthwise; i++)
 	{
@@ -1520,7 +1569,7 @@ before_substep (LrgDynamicsWorld *world,
 {
 	const guint   n = MAX ((guint) ceil (dt / INNER - 1e-6), 1u);
 	const gdouble seconds = (gdouble) dt / n;
-	gdouble       force[3] = { 0.0, 0.0, 0.0 }, torque[3] = { 0.0, 0.0, 0.0 }, moves;
+	gdouble       force[3] = { 0.0, 0.0, 0.0 }, torque[3] = { 0.0, 0.0, 0.0 }, moves, goal;
 	gfloat        push[3], turn[3];
 	gboolean      sleeps = FALSE;
 	Body          body;
@@ -1531,9 +1580,10 @@ before_substep (LrgDynamicsWorld *world,
 
 	/* the wheel is turned as fast as arms can */
 	moves = self->spec.steer_time > 0.0 ? 2.0 * dt / self->spec.steer_time : 2.0;
-	if (self->steer != self->controls.steer)
+	goal = CLAMP (self->controls.steer + self->helped, -1.0, 1.0);
+	if (self->steer != goal)
 	{
-		self->steer += CLAMP (self->controls.steer - self->steer, -moves, moves);
+		self->steer += CLAMP (goal - self->steer, -moves, moves);
 		steer_wheels (self);
 	}
 
@@ -1673,6 +1723,8 @@ lrg_motor_vehicle_settle (LrgMotorVehicle *self)
 
 	memset (self->faster, 0, sizeof self->faster);
 	memset (self->turns_faster, 0, sizeof self->turns_faster);
+	lrg_drive_aids_reset (self->aids);
+	self->helped = 0.0;
 	moves = read_body (self, &body);
 	for (i = 0; i < self->n_axles; i++)
 	{
@@ -1981,6 +2033,24 @@ lrg_motor_vehicle_get_gearbox (LrgMotorVehicle *self)
 	return self->gearbox;
 }
 
+LrgDriveAids *
+lrg_motor_vehicle_get_aids (LrgMotorVehicle *self)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), NULL);
+
+	return self->aids;
+}
+
+void
+lrg_motor_vehicle_get_aided (LrgMotorVehicle    *self,
+                             LrgDriveAidsOutput *aided)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+	g_return_if_fail (aided != NULL);
+
+	*aided = self->aided;
+}
+
 LrgDriveTrain *
 lrg_motor_vehicle_get_train (LrgMotorVehicle *self)
 {
@@ -2013,6 +2083,7 @@ list_numbers (LrgMotorVehicle *self,
 	out[n++] = &self->controls.steer;
 	out[n++] = &self->controls.hand_brake;
 	out[n++] = &self->steer;
+	out[n++] = &self->helped;
 	out[n++] = &self->fuel;
 	for (k = 0; k < 3; k++)
 	{
@@ -2037,7 +2108,7 @@ list_numbers (LrgMotorVehicle *self,
 	return n;
 }
 
-#define NUMBERS (16 + LRG_MOTOR_VEHICLE_AXLES * 11)
+#define NUMBERS (17 + LRG_MOTOR_VEHICLE_AXLES * 11)
 
 /* switches as bits */
 static guint32
@@ -2066,6 +2137,7 @@ list_parts (LrgMotorVehicle *self,
 	out[n++] = LRG_SIM_STATEFUL (self->engine);
 	out[n++] = LRG_SIM_STATEFUL (self->gearbox);
 	out[n++] = LRG_SIM_STATEFUL (self->train);
+	out[n++] = LRG_SIM_STATEFUL (self->aids);
 	for (i = 0; i < self->n_axles; i++)
 	{
 		out[n++] = LRG_SIM_STATEFUL (self->axles[i].suspension);
@@ -2075,7 +2147,7 @@ list_parts (LrgMotorVehicle *self,
 	return n;
 }
 
-#define PARTS (3 + LRG_MOTOR_VEHICLE_AXLES * 3)
+#define PARTS (4 + LRG_MOTOR_VEHICLE_AXLES * 3)
 
 static void
 lrg_motor_vehicle_save_state (LrgSimStateful *stateful,
@@ -2134,7 +2206,7 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 		return FALSE;
 	sane = sane && is_between (next->controls.throttle, 0.0, 1.0) && is_between (next->controls.brake, 0.0, 1.0) &&
 	       is_between (next->controls.clutch, 0.0, 1.0) && is_between (next->controls.steer, -1.0, 1.0) &&
-	       is_between (next->controls.hand_brake, 0.0, 1.0) && is_between (next->steer, -1.0, 1.0) && is_between (next->fuel, 0.0, self->spec.tank);
+	       is_between (next->controls.hand_brake, 0.0, 1.0) && is_between (next->steer, -1.0, 1.0) && is_between (next->helped, -2.0, 2.0) && is_between (next->fuel, 0.0, self->spec.tank);
 	for (i = 0; i < n_axles; i++)
 		for (k = 0; k < SIDES; k++)
 			sane = sane && is_between (next->axles[i].wheels[k].share, 0.0, 1.0) && fabs (next->axles[i].did.height[k]) <= 10.0;
