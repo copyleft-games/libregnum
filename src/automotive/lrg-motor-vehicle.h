@@ -1,0 +1,782 @@
+/* lrg-motor-vehicle.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgMotorVehicle: a body of the physics on wheels: suspension, tires, driveline, gearbox
+ * and engine, worked out together.
+ *
+ * docs/modules/automotive/vehicle.org
+ */
+
+#pragma once
+
+#if !defined(LIBREGNUM_INSIDE) && !defined(LIBREGNUM_COMPILATION)
+#error "Only <libregnum.h> can be included directly."
+#endif
+
+#include <glib-object.h>
+#include "../lrg-version.h"
+#include "../machine/lrg-drive-train.h"
+#include "../physics/lrg-dynamics.h"
+#include "lrg-combustion.h"
+#include "lrg-gearbox.h"
+#include "lrg-suspension.h"
+#include "lrg-tire.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LRG_MOTOR_VEHICLE_AXLES:
+ *
+ * The most axles that a vehicle can have.
+ *
+ * Since: 0.46
+ */
+#define LRG_MOTOR_VEHICLE_AXLES 8
+
+/**
+ * LRG_MOTOR_VEHICLE_CENTRE:
+ *
+ * Instead of the number of an axle: what is between the driven axles.
+ *
+ * Since: 0.46
+ */
+#define LRG_MOTOR_VEHICLE_CENTRE G_MAXUINT
+
+/**
+ * LrgMotorVehicleError:
+ * @LRG_MOTOR_VEHICLE_ERROR_VALUE: a number of it cannot be
+ * @LRG_MOTOR_VEHICLE_ERROR_BODY: there is no such body, or none that moves
+ * @LRG_MOTOR_VEHICLE_ERROR_BALANCE: it would fall over: the balance point is not
+ *   between its axles
+ * @LRG_MOTOR_VEHICLE_ERROR_STATE: a saved state is damaged or of another vehicle
+ *
+ * What can go wrong with an #LrgMotorVehicle.
+ *
+ * Since: 0.46
+ */
+typedef enum
+{
+	LRG_MOTOR_VEHICLE_ERROR_VALUE,
+	LRG_MOTOR_VEHICLE_ERROR_BODY,
+	LRG_MOTOR_VEHICLE_ERROR_BALANCE,
+	LRG_MOTOR_VEHICLE_ERROR_STATE
+} LrgMotorVehicleError;
+
+/**
+ * LRG_MOTOR_VEHICLE_ERROR:
+ *
+ * The domain of #LrgMotorVehicleError.
+ *
+ * Since: 0.46
+ */
+#define LRG_MOTOR_VEHICLE_ERROR (lrg_motor_vehicle_error_quark ())
+
+LRG_AVAILABLE_IN_ALL
+GQuark lrg_motor_vehicle_error_quark (void);
+
+/**
+ * LrgMotorSplit:
+ * @LRG_MOTOR_SPLIT_OPEN: a differential: both sides get the same torque, and so both no
+ *   more than the one with less grip can take
+ * @LRG_MOTOR_SPLIT_LIMITED: a differential whose sides rub on each other, more so the
+ *   more torque goes through
+ * @LRG_MOTOR_SPLIT_LOCKED: a differential that is locked; let it go with
+ *   lrg_motor_vehicle_set_locked()
+ * @LRG_MOTOR_SPLIT_COUPLING: only between axles: the front ones hang on a clutch that is
+ *   closed when the rear ones slip, as in most cars with four driven wheels
+ *
+ * How two sides share what drives them.
+ *
+ * Since: 0.46
+ */
+typedef enum
+{
+	LRG_MOTOR_SPLIT_OPEN,
+	LRG_MOTOR_SPLIT_LIMITED,
+	LRG_MOTOR_SPLIT_LOCKED,
+	LRG_MOTOR_SPLIT_COUPLING
+} LrgMotorSplit;
+
+#define LRG_TYPE_MOTOR_SPLIT (lrg_motor_split_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_motor_split_get_type (void) G_GNUC_CONST;
+
+typedef struct _LrgMotorVehicle     LrgMotorVehicle;
+typedef struct _LrgMotorSharing     LrgMotorSharing;
+typedef struct _LrgMotorAxleSpec    LrgMotorAxleSpec;
+typedef struct _LrgMotorVehicleSpec LrgMotorVehicleSpec;
+typedef struct _LrgMotorControls    LrgMotorControls;
+typedef struct _LrgMotorGround      LrgMotorGround;
+typedef struct _LrgMotorWheel       LrgMotorWheel;
+typedef struct _LrgMotorReading     LrgMotorReading;
+
+/**
+ * LrgMotorSharing:
+ * @kind: how
+ * @most: N m that the clutch between the sides holds at most; 0: any
+ * @preload: N m that it holds without a load
+ * @bias: how much more of the torque that comes in it holds, 0 to 1
+ *
+ * A differential. @most, @preload and @bias are of %LRG_MOTOR_SPLIT_LIMITED, and @most of
+ * %LRG_MOTOR_SPLIT_COUPLING.
+ *
+ * Since: 0.46
+ */
+struct _LrgMotorSharing
+{
+	LrgMotorSplit kind;
+	gdouble       most;
+	gdouble       preload;
+	gdouble       bias;
+};
+
+/**
+ * LrgMotorAxleSpec:
+ * @along: m that it is ahead of the origin of the body
+ * @height: m that its hubs are above the origin at rest; 0: as high as the tire is, so
+ *   that the origin is on the ground
+ * @suspension: its springs, with the way between its wheels
+ * @tire: its tires
+ * @pressure: kPa in them; 0: that of @tire
+ * @twin: m between the middles of two tires on each side; 0: one on each side
+ * @wheel_inertia: kg m2 of rim, brake disc and hub of one side; 0: by the size of the tire
+ * @steer: rad that its wheels turn with the steering wheel at its stop; less than
+ *   nothing: against it
+ * @brake: N m that the brake of one side holds with the pedal down
+ * @hand_brake: N m that the hand brake holds one side with
+ * @driven: whether the engine drives it
+ * @ratio: turns of its shaft for one of its wheels
+ * @sharing: between its wheels
+ * @roll_centre: m above the ground where its arms hold the body against leaning
+ * @paired: whether it shares its springs with the axle after it, on a walking beam
+ *
+ * An axle and its wheels.
+ *
+ * Since: 0.46
+ */
+struct _LrgMotorAxleSpec
+{
+	gdouble           along;
+	gdouble           height;
+	LrgSuspensionSpec suspension;
+	LrgTireSpec       tire;
+	gdouble           pressure;
+	gdouble           twin;
+	gdouble           wheel_inertia;
+	gdouble           steer;
+	gdouble           brake;
+	gdouble           hand_brake;
+	gboolean          driven;
+	gdouble           ratio;
+	LrgMotorSharing   sharing;
+	gdouble           roll_centre;
+	gboolean          paired;
+};
+
+/**
+ * LrgMotorVehicleSpec:
+ * @n_axles: how many of @axles there are, 1 to %LRG_MOTOR_VEHICLE_AXLES
+ * @axles: from the front to the back
+ * @engine: what drives it
+ * @gearbox: what is behind it
+ * @transverse: whether crank and shafts lie across: then the body nods and does not lean
+ *   when the engine is revved
+ * @centre: between the driven axles, when there are more than one
+ * @low_ratio: how many times slower the low range is; 0 or 1: there is none
+ * @shaft_inertia: kg m2 of each shaft between gearbox and axle; 0: 0.02
+ * @steer_time: s from one stop to the other at the fastest
+ * @ackermann: 0: both wheels turn alike; 1: each turns to where the car turns about
+ * @drag_area: m2: its front by its drag coefficient
+ * @lift_front: m2 by which air lifts its first axle; less than nothing presses it down
+ * @lift_rear: m2 for its last axle
+ * @tank: l of fuel it holds
+ *
+ * What a vehicle is. +X is ahead, +Y up and +Z to the right of the body.
+ * Begin with lrg_motor_vehicle_spec_init().
+ *
+ * Since: 0.46
+ */
+struct _LrgMotorVehicleSpec
+{
+	guint             n_axles;
+	LrgMotorAxleSpec  axles[LRG_MOTOR_VEHICLE_AXLES];
+	LrgCombustionSpec engine;
+	LrgGearboxSpec    gearbox;
+	gboolean          transverse;
+	LrgMotorSharing   centre;
+	gdouble           low_ratio;
+	gdouble           shaft_inertia;
+	gdouble           steer_time;
+	gdouble           ackermann;
+	gdouble           drag_area;
+	gdouble           lift_front;
+	gdouble           lift_rear;
+	gdouble           tank;
+};
+
+/**
+ * LrgMotorControls:
+ * @throttle: pedal, 0 to 1
+ * @brake: pedal, 0 to 1
+ * @clutch: pedal, 0 to 1: 1 parts engine and wheels. Only of a gearbox that has one
+ * @steer: -1 is to the left stop, 1 to the right
+ * @hand_brake: 0 to 1
+ * @ignition: whether the engine may run
+ * @starter: whether the starter turns it
+ *
+ * What the driver does. Gears are chosen at the #LrgGearbox.
+ *
+ * Since: 0.46
+ */
+struct _LrgMotorControls
+{
+	gdouble  throttle;
+	gdouble  brake;
+	gdouble  clutch;
+	gdouble  steer;
+	gdouble  hand_brake;
+	gboolean ignition;
+	gboolean starter;
+};
+
+/**
+ * LrgMotorGround:
+ * @friction: how it grips beside dry asphalt, which is 1
+ * @slide_friction: how much of that is left when a tire slides; 0: as the tire has it
+ * @wetness: 0 to 1, how much water stands on it
+ *
+ * What a wheel stands on.
+ *
+ * Since: 0.46
+ */
+struct _LrgMotorGround
+{
+	gdouble friction;
+	gdouble slide_friction;
+	gdouble wetness;
+};
+
+/**
+ * LrgMotorGroundFunc:
+ * @vehicle: the vehicle
+ * @hit: where a wheel touches: the point, its body and material
+ * @ground: (inout): what is there; it is dry asphalt before
+ * @user_data: what was given with it
+ *
+ * Says what a wheel stands on. Called once for each wheel and step; the same place has to
+ * get the same answer.
+ *
+ * Since: 0.46
+ */
+typedef void (*LrgMotorGroundFunc) (LrgMotorVehicle *vehicle,
+                                    const LrgRayHit *hit,
+                                    LrgMotorGround  *ground,
+                                    gpointer         user_data);
+
+/**
+ * LrgMotorWheel:
+ * @position: (array fixed-size=3): m, its hub in the world
+ * @orientation: (array fixed-size=4): of its hub, without its turning: +Z is its axis to
+ *   the right
+ * @turned: rad it has rolled forward: turn it by this about its -Z
+ * @spin: rad/s
+ * @height: m that it is above its place at rest
+ * @steer: rad that it points to the right
+ * @on_ground: whether it touches something
+ * @contact: (array fixed-size=3): m, where
+ * @normal: (array fixed-size=3): away from the ground there
+ * @ground_body: what it stands on
+ * @material: of the ground, as its shape says
+ * @load: N that the ground presses against it
+ * @force: (array fixed-size=3): N that it has from the ground, all together
+ * @slip: turning against going, see #LrgTireOutput
+ * @slip_angle: rad between where it points and where it goes
+ * @grip: how much of what it can hold is asked of it, 1: it slides
+ * @slide_speed: m/s that its tread slides with
+ * @heat: W that it makes warm
+ * @drive: N m that shafts turn it with
+ * @brake: N m that its brake holds with
+ *
+ * What a wheel was doing in the last step.
+ *
+ * Since: 0.46
+ */
+struct _LrgMotorWheel
+{
+	gfloat   position[3];
+	gfloat   orientation[4];
+	gdouble  turned;
+	gdouble  spin;
+	gdouble  height;
+	gdouble  steer;
+	gboolean on_ground;
+	gfloat   contact[3];
+	gfloat   normal[3];
+	guint    ground_body;
+	guint    material;
+	gdouble  load;
+	gfloat   force[3];
+	gdouble  slip;
+	gdouble  slip_angle;
+	gdouble  grip;
+	gdouble  slide_speed;
+	gdouble  heat;
+	gdouble  drive;
+	gdouble  brake;
+};
+
+/**
+ * LrgMotorReading:
+ * @speed: m/s ahead over the ground, less than nothing backward
+ * @dial_speed: m/s that its wheels tell a speedometer
+ * @rpm: of the engine
+ * @gear: 0 neutral, 1 up; less than nothing: reverse
+ * @running: whether the engine runs
+ * @fuel: l in the tank
+ * @fuel_flow: kg/s
+ * @engine_torque: N m of the crank
+ * @steer_torque: N m by which the front wheels turn the steering column back
+ * @forward: m/s2 that it gets faster by ahead
+ * @aside: m/s2 to the right
+ * @wheels_down: how many of its wheels touch the ground
+ *
+ * What a driver, a gauge or a sound wants to know.
+ *
+ * Since: 0.46
+ */
+struct _LrgMotorReading
+{
+	gdouble  speed;
+	gdouble  dial_speed;
+	gdouble  rpm;
+	gint     gear;
+	gboolean running;
+	gdouble  fuel;
+	gdouble  fuel_flow;
+	gdouble  engine_torque;
+	gdouble  steer_torque;
+	gdouble  forward;
+	gdouble  aside;
+	guint    wheels_down;
+};
+
+/**
+ * lrg_motor_vehicle_spec_init:
+ * @spec: (out caller-allocates): to fill
+ *
+ * A small car of 1300 kg with 2 axles 2.6 m from each other, driven at the front. Change
+ * what you like, then see lrg_motor_vehicle_spec_fit().
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_spec_init (LrgMotorVehicleSpec *spec);
+
+/**
+ * lrg_motor_vehicle_spec_fit:
+ * @spec: (inout): a vehicle
+ * @mass: kg, all together
+ * @ahead: m that its balance point is ahead of the origin
+ * @hertz: how often each axle swings in a second; 0: leaves the springs as they are
+ * @error: (nullable): return location for a #GError
+ *
+ * Gives each axle the springs that carry its share of @mass, so that the vehicle stands
+ * level.
+ *
+ * Returns: %FALSE when it would not stand; nothing is changed then
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_spec_fit (LrgMotorVehicleSpec  *spec,
+                                     gdouble               mass,
+                                     gdouble               ahead,
+                                     gdouble               hertz,
+                                     GError              **error);
+
+/**
+ * lrg_motor_vehicle_spec_check:
+ * @spec: what it is to be
+ * @error: (nullable): return location for a #GError
+ *
+ * Returns: whether there can be such a vehicle
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_spec_check (const LrgMotorVehicleSpec  *spec,
+                                       GError                    **error);
+
+#define LRG_TYPE_MOTOR_VEHICLE (lrg_motor_vehicle_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+G_DECLARE_FINAL_TYPE (LrgMotorVehicle, lrg_motor_vehicle, LRG, MOTOR_VEHICLE, GObject)
+
+/**
+ * lrg_motor_vehicle_new:
+ * @spec: what it is
+ * @error: (nullable): return location for a #GError
+ *
+ * A vehicle without a body; see lrg_motor_vehicle_attach().
+ *
+ * Returns: (transfer full) (nullable): a new #LrgMotorVehicle
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMotorVehicle * lrg_motor_vehicle_new (const LrgMotorVehicleSpec  *spec,
+                                         GError                    **error);
+
+/**
+ * lrg_motor_vehicle_get_spec:
+ * @self: an #LrgMotorVehicle
+ * @out: (out caller-allocates): what it is
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_get_spec (LrgMotorVehicle     *self,
+                                 LrgMotorVehicleSpec *out);
+
+/**
+ * lrg_motor_vehicle_attach:
+ * @self: an #LrgMotorVehicle
+ * @world: the world it drives in
+ * @body: its body there, with the mass of all of it; the wheels are not part of its shape
+ * @error: (nullable): return location for a #GError
+ *
+ * Puts the body on wheels. From now on the vehicle steps with @world, before anything
+ * else of a step, and in the order in which vehicles were attached.
+ *
+ * Returns: %FALSE when there is no such body that moves
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_attach (LrgMotorVehicle   *self,
+                                   LrgDynamicsWorld  *world,
+                                   guint              body,
+                                   GError           **error);
+
+/**
+ * lrg_motor_vehicle_detach:
+ * @self: an #LrgMotorVehicle
+ *
+ * Takes the wheels off its body, which stays in the world.
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_detach (LrgMotorVehicle *self);
+
+/**
+ * lrg_motor_vehicle_get_body:
+ * @self: an #LrgMotorVehicle
+ * @world: (out) (optional) (transfer none) (nullable): where it is
+ *
+ * Returns: its body, %G_MAXUINT without one
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_motor_vehicle_get_body (LrgMotorVehicle   *self,
+                                  LrgDynamicsWorld **world);
+
+/**
+ * lrg_motor_vehicle_settle:
+ * @self: an #LrgMotorVehicle
+ *
+ * After its body was put somewhere else: wheels to their place at rest, tires without
+ * tension, and nothing turns but the engine.
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_settle (LrgMotorVehicle *self);
+
+/**
+ * lrg_motor_vehicle_start:
+ * @self: an #LrgMotorVehicle
+ *
+ * Lets the engine run at once, warm and idling, without a starter.
+ *
+ * Returns: %FALSE when it cannot: no fuel
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_start (LrgMotorVehicle *self);
+
+/**
+ * lrg_motor_vehicle_set_controls:
+ * @self: an #LrgMotorVehicle
+ * @controls: what the driver does from now on
+ *
+ * Numbers beyond their ends count as the ends, and what is none as 0.
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_controls (LrgMotorVehicle        *self,
+                                     const LrgMotorControls *controls);
+
+/**
+ * lrg_motor_vehicle_get_controls:
+ * @self: an #LrgMotorVehicle
+ * @out: (out caller-allocates): what the driver does
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_get_controls (LrgMotorVehicle  *self,
+                                     LrgMotorControls *out);
+
+/**
+ * lrg_motor_vehicle_set_locked:
+ * @self: an #LrgMotorVehicle
+ * @axle: an axle, or %LRG_MOTOR_VEHICLE_CENTRE
+ * @locked: whether its differential is locked
+ *
+ * For one of %LRG_MOTOR_SPLIT_LOCKED, which is locked at first.
+ *
+ * Returns: %FALSE when there is none that can be locked
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_set_locked (LrgMotorVehicle *self,
+                                       guint            axle,
+                                       gboolean         locked);
+
+/**
+ * lrg_motor_vehicle_get_locked:
+ * @self: an #LrgMotorVehicle
+ * @axle: an axle, or %LRG_MOTOR_VEHICLE_CENTRE
+ *
+ * Returns: whether its differential is locked
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_get_locked (LrgMotorVehicle *self,
+                                       guint            axle);
+
+/**
+ * lrg_motor_vehicle_set_low:
+ * @self: an #LrgMotorVehicle
+ * @low: whether the low range is in
+ *
+ * Returns: %FALSE when it has none
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_set_low (LrgMotorVehicle *self,
+                                    gboolean         low);
+
+/**
+ * lrg_motor_vehicle_get_low:
+ * @self: an #LrgMotorVehicle
+ *
+ * Returns: whether the low range is in
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_get_low (LrgMotorVehicle *self);
+
+/**
+ * lrg_motor_vehicle_set_brake_share:
+ * @self: an #LrgMotorVehicle
+ * @axle: an axle
+ * @side: 0 left, 1 right
+ * @share: how much of what the pedal asks for its brake has, 0 to 1
+ *
+ * For what stands between pedal and wheel: a system that keeps wheels from locking, a
+ * line that leaks, a drum full of mud.
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_brake_share (LrgMotorVehicle *self,
+                                        guint            axle,
+                                        guint            side,
+                                        gdouble          share);
+
+/**
+ * lrg_motor_vehicle_set_uses_fuel:
+ * @self: an #LrgMotorVehicle
+ * @uses: whether the tank gets empty; it does not at first
+ *
+ * The switch `fuel`.
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_uses_fuel (LrgMotorVehicle *self,
+                                      gboolean         uses);
+
+/**
+ * lrg_motor_vehicle_get_uses_fuel:
+ * @self: an #LrgMotorVehicle
+ *
+ * Returns: whether the tank gets empty
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_get_uses_fuel (LrgMotorVehicle *self);
+
+/**
+ * lrg_motor_vehicle_set_fuel:
+ * @self: an #LrgMotorVehicle
+ * @litres: in the tank, up to what it holds
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_fuel (LrgMotorVehicle *self,
+                                 gdouble          litres);
+
+/**
+ * lrg_motor_vehicle_set_ground_func:
+ * @self: an #LrgMotorVehicle
+ * @func: (nullable) (scope notified) (closure user_data) (destroy destroy): says what its
+ *   wheels stand on; %NULL: dry asphalt everywhere
+ * @user_data: for @func
+ * @destroy: (nullable): frees @user_data
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_ground_func (LrgMotorVehicle    *self,
+                                        LrgMotorGroundFunc  func,
+                                        gpointer            user_data,
+                                        GDestroyNotify      destroy);
+
+/**
+ * lrg_motor_vehicle_set_feelers:
+ * @self: an #LrgMotorVehicle
+ * @along: at how many places along it each wheel feels the ground: 1, 3 or 5
+ * @across: at how many over its width: 1 or 2
+ * @layers: the layers of the world that are ground
+ *
+ * More of them climb kerbs and logs more smoothly, and each costs a ray for each wheel
+ * and step. 5 and 1, and all layers, at first.
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_feelers (LrgMotorVehicle *self,
+                                    guint            along,
+                                    guint            across,
+                                    guint32          layers);
+
+/**
+ * lrg_motor_vehicle_set_wind:
+ * @self: an #LrgMotorVehicle
+ * @wind: (array fixed-size=3) (nullable): m/s of the air around it, %NULL: still
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_wind (LrgMotorVehicle *self,
+                                 const gfloat    *wind);
+
+/**
+ * lrg_motor_vehicle_get_wheel:
+ * @self: an #LrgMotorVehicle
+ * @axle: an axle
+ * @side: 0 left, 1 right
+ * @out: (out caller-allocates): what it was doing
+ *
+ * Returns: %FALSE when there is no such wheel
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_get_wheel (LrgMotorVehicle *self,
+                                      guint            axle,
+                                      guint            side,
+                                      LrgMotorWheel   *out);
+
+/**
+ * lrg_motor_vehicle_read:
+ * @self: an #LrgMotorVehicle
+ * @out: (out caller-allocates): what there is to know
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_read (LrgMotorVehicle *self,
+                             LrgMotorReading *out);
+
+/**
+ * lrg_motor_vehicle_get_tire:
+ * @self: an #LrgMotorVehicle
+ * @axle: an axle
+ * @side: 0 left, 1 right
+ *
+ * Returns: (transfer none) (nullable): its tire; twins are one and the same
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+LrgTire * lrg_motor_vehicle_get_tire (LrgMotorVehicle *self,
+                                      guint            axle,
+                                      guint            side);
+
+/**
+ * lrg_motor_vehicle_get_suspension:
+ * @self: an #LrgMotorVehicle
+ * @axle: an axle
+ *
+ * Returns: (transfer none) (nullable): its suspension
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+LrgSuspension * lrg_motor_vehicle_get_suspension (LrgMotorVehicle *self,
+                                                  guint            axle);
+
+/**
+ * lrg_motor_vehicle_get_engine:
+ * @self: an #LrgMotorVehicle
+ *
+ * Returns: (transfer none): its engine
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+LrgCombustion * lrg_motor_vehicle_get_engine (LrgMotorVehicle *self);
+
+/**
+ * lrg_motor_vehicle_get_gearbox:
+ * @self: an #LrgMotorVehicle
+ *
+ * Returns: (transfer none): its gearbox, where gears are chosen
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+LrgGearbox * lrg_motor_vehicle_get_gearbox (LrgMotorVehicle *self);
+
+/**
+ * lrg_motor_vehicle_get_train:
+ * @self: an #LrgMotorVehicle
+ *
+ * Its shafts, for what else hangs on them: a winch, a pump, an alternator. Its own must
+ * not be removed.
+ *
+ * Returns: (transfer none): the shafts, gears and clutches of it
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+LrgDriveTrain * lrg_motor_vehicle_get_train (LrgMotorVehicle *self);
+
+G_END_DECLS

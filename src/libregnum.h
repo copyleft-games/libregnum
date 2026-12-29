@@ -738,6 +738,10 @@
 
 /* Vehicles */
 #include "automotive/lrg-suspension.h"
+#include "automotive/lrg-combustion.h"
+#include "automotive/lrg-gearbox.h"
+#include "automotive/lrg-tire.h"
+#include "automotive/lrg-motor-vehicle.h"
 
 #include "electric/lrg-control-net.h"
 #include "electric/lrg-control-component.h"

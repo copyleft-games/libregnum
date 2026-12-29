@@ -725,6 +725,10 @@ PUBLIC_HEADERS := \
 	src/machine/lrg-machine-parts.h \
 	src/machine/lrg-motor-component.h \
 	src/automotive/lrg-suspension.h \
+	src/automotive/lrg-combustion.h \
+	src/automotive/lrg-gearbox.h \
+	src/automotive/lrg-tire.h \
+	src/automotive/lrg-motor-vehicle.h \
 	src/electric/lrg-wiring.h \
 	src/electric/lrg-electric-net.h \
 	src/electric/lrg-control-net.h \
@@ -2059,6 +2063,10 @@ SOURCES := \
 	src/machine/lrg-machine-parts.c \
 	src/machine/lrg-motor-component.c \
 	src/automotive/lrg-suspension.c \
+	src/automotive/lrg-combustion.c \
+	src/automotive/lrg-gearbox.c \
+	src/automotive/lrg-tire.c \
+	src/automotive/lrg-motor-vehicle.c \
 	src/electric/lrg-circuit-laws.c \
 	src/electric/lrg-circuit.c \
 	src/electric/lrg-wiring.c \
