@@ -303,7 +303,7 @@ read_part (LrgPerson     *self,
 			}
 		}
 		else if (g_str_equal (key, "fit"))
-			good = _lrg_terrain_rd_numbers (rd, member, p, 1, 1, &part->spare, NULL);
+			good = _lrg_terrain_rd_number (rd, member, p, -0.02, 0.2, &part->spare);
 		else if (g_str_equal (key, "on"))
 			good = read_text (rd, member, p, &part->on);
 		else if (g_str_equal (key, "bones"))

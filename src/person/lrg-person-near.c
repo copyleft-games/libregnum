@@ -37,7 +37,7 @@ typedef struct
 typedef struct
 {
 	PersonSkin *skin;
-	LrgPerson  *person;      /* only compared */
+	LrgPerson  *person;      /* only compared, but held: another one could be made at its address */
 	LrgFlesh   *flesh;       /* the same */
 	guint8     *own;         /* corners of the head: its hair has it as a field */
 	gfloat     *palette;
@@ -60,6 +60,8 @@ near_free (gpointer data)
 	Near *near_by = data;
 
 	g_clear_pointer (&near_by->skin, _lrg_person_skin_free);
+	g_clear_object (&near_by->person);
+	g_clear_object (&near_by->flesh);
 	g_free (near_by->own);
 	g_free (near_by->palette);
 	g_free (near_by);
@@ -131,8 +133,8 @@ skin_of (LrgPersonComponent *person,
 		g_clear_pointer (&it->skin, _lrg_person_skin_free);
 		g_clear_pointer (&it->palette, g_free);
 		g_clear_pointer (&it->own, g_free);
-		it->person = who;
-		it->flesh = flesh;
+		g_set_object (&it->person, who);
+		g_set_object (&it->flesh, flesh);
 		if (component != NULL)
 			g_object_get (component, "swell", &swell, NULL);
 		if (who != NULL)

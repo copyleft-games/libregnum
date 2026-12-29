@@ -494,7 +494,9 @@ get_shared (const gchar  *file,
 	return person;
 }
 
-/* One of their own, for nobody else wears that. */
+/* One of their own, for nobody else wears that.  What cannot be put on stays off: they are there
+ * without it.  A file is looked for beside their own, then where the game runs; a level has made
+ * the names it knows whole before. */
 static LrgPerson *
 get_dressed (LrgPersonComponent  *self,
              const gchar         *file,
@@ -502,16 +504,24 @@ get_dressed (LrgPersonComponent  *self,
 {
 	g_autoptr(LrgPerson)   person = lrg_person_new_from_file (file, error);
 	g_autoptr(LrgHeadwear) headwear = NULL;
+	g_autoptr(GError)      why = NULL;
 
 	if (person == NULL)
 		return NULL;
 	if (strcmp (self->wears, "none") != 0)
 	{
-		headwear = lrg_headwear_new_for_name (self->wears, NULL, error);
-		if (headwear == NULL)
-			return NULL;
+		g_autofree gchar *folder = g_path_get_dirname (file);
+		g_autofree gchar *own = g_strndup (self->wears, strcspn (self->wears, "#"));
+		g_autofree gchar *beside = g_build_filename (folder, own, NULL);
+
+		headwear = lrg_headwear_new_for_name (self->wears, !g_path_is_absolute (own) && g_file_test (beside, G_FILE_TEST_IS_REGULAR) ? folder : NULL, &why);
 	}
-	return _lrg_person_wear (person, headwear, self->wears_spare, self->wears_tilt, self->wears_place, error) ? (LrgPerson *) g_steal_pointer (&person) : NULL;
+	if (why == NULL && _lrg_person_wear (person, headwear, self->wears_spare, self->wears_tilt, self->wears_place, &why))
+		return (LrgPerson *) g_steal_pointer (&person);
+	g_warning ("person: \"%s\" stays off: %s", self->wears, why != NULL ? why->message : "?");
+	g_clear_object (&person);
+	person = lrg_person_new_from_file (file, error);
+	return (LrgPerson *) g_steal_pointer (&person);
 }
 
 /* Reads the person and has the body made in the background, so that

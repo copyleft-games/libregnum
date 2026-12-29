@@ -487,7 +487,8 @@ test_shots (void)
 	const gfloat       from[3] = { -0.01f, 1.70f, 1.0f }, way[3] = { 0.0f, 0.0f, -1.0f };
 	guint              round;
 
-	for (round = 0; round < 3; round++)
+	/* bare, in a helmet, without it again: taken off, another person file, no component any more */
+	for (round = 0; round < 5; round++)
 	{
 		g_autoptr(LrgAnatomy) anatomy = NULL;
 		g_autoptr(GArray)     tracks = NULL;
@@ -502,13 +503,18 @@ test_shots (void)
 		run (&s, 0.3);
 		if (round == 2)
 			g_assert_nonnull (lrg_headwear_component_take_off (s.worn, NULL));
+		if (round == 3)
+			g_object_set (s.worn, "wears", "none", NULL);
+		if (round == 4)
+			g_assert_true (lrg_entity3d_remove_component (s.who, LRG_COMPONENT (s.worn)));
+		run (&s, 0.3);
 		anatomy = lrg_anatomy_new ();
 		(void) lrg_anatomy_fit (anatomy, lrg_person_get_rig (lrg_person_component_get_person (s.person)));
 		lrg_load_init_projectile (&load, LRG_LOAD_NOSE_ROUND, 0.008, 0.009, 360.0, 0.0);
 		tracks = lrg_anatomy_shoot (anatomy, lrg_wound_component_get_outfit (wound), NULL, NULL, 0, from, way, &load);
 		g_assert_cmpuint (tracks->len, >, 0);
 		first = &g_array_index (tracks, LrgWoundTrack, 0);
-		g_test_message ("%s: stopped by %d, %.0f m/s at the skin, %.0f J in the body", round == 0 ? "bare" : round == 1 ? "helmet" : "helmet taken off", first->stopped_by,
+		g_test_message ("%s: stopped by %d, %.0f m/s at the skin, %.0f J in the body", round == 0 ? "bare" : round == 1 ? "helmet" : "no helmet any more", first->stopped_by,
 		                first->speed_skin, first->energy_body);
 		if (round == 1)
 			g_assert_cmpfloat (first->energy_body, <, 50.0);
@@ -547,6 +553,51 @@ test_wet (void)
 	}
 	lrg_substance_parts_set (lrg_substance_parts_get_default (), "soaking", LRG_SUBSTANCE_SWITCH_UNSAID);
 	g_object_unref (sky);
+	close_street (&s);
+}
+
+/* A file of one's own beside the person's, with how much room it has; and what is not there, which
+ * leaves them bareheaded and not away. */
+static void
+test_own_file (void)
+{
+	g_autofree gchar *data = g_test_build_filename (G_TEST_DIST, "..", "data", "headwear", NULL);
+	g_autofree gchar *full = g_canonicalize_filename (data, NULL);
+	g_autofree gchar *text = NULL, *path = NULL;
+	Street            s;
+
+	open_street (&s, "bob", "none", NULL, TRUE);
+	path = g_build_filename (s.folder, "mine.headwear.yaml", NULL);
+	text = g_strdup_printf ("type: headwear-list\nheadwear:\n  - {name: mine, mesh: %s/cap.mesh.yaml, made-of: cotton 0.9 mm, grip: 2.2, sits: 0.03, sail: 0.022}\n", full);
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+	g_object_set (s.worn, "wears", "mine.headwear.yaml#mine", NULL);
+	run (&s, 0.3);
+	g_assert_nonnull (lrg_headwear_component_get_headwear (s.worn));
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*nowhere.headwear.yaml#cap*stays off*");
+	g_object_set (s.worn, "wears", "nowhere.headwear.yaml#cap", NULL);
+	run (&s, 0.3);
+	g_test_assert_expected_messages ();
+	g_assert_null (lrg_headwear_component_get_headwear (s.worn));
+	g_assert_nonnull (lrg_person_component_get_person (s.person));
+	g_unlink (path);
+	/* room is one number, and not any */
+	{
+		g_autoptr(GError)    error = NULL;
+		g_autofree gchar    *rig = g_test_build_filename (G_TEST_DIST, "..", "examples", "data", "photoreal-game", "people", NULL);
+		g_autofree gchar    *all = g_canonicalize_filename (rig, NULL);
+		guint                i;
+
+		for (i = 0; i < 2; i++)
+		{
+			g_autofree gchar     *person = g_strdup_printf ("version: 1\nname: P\nrig: %s/person.rig.yaml\nparts:\n  - {name: head, mesh: %s/alex-head.mesh.yaml, bones: neck head}\n"
+			                                                "  - {name: hat, wear: \"hat:cap\", on: head, fit: %s}\n", all, all, i == 0 ? "0.004" : "4");
+			g_autoptr(LrgPerson)  made = lrg_person_new_from_data (person, -1, all, &error);
+
+			if (i == 0)
+				g_assert_no_error (error);
+			g_assert_true ((made != NULL) == (i == 0));
+		}
+	}
 	close_street (&s);
 }
 
@@ -592,5 +643,6 @@ main (int    argc,
 	g_test_add_func ("/headwear-level/shots", test_shots);
 	g_test_add_func ("/headwear-level/wet", test_wet);
 	g_test_add_func ("/headwear-level/nothing", test_nothing);
+	g_test_add_func ("/headwear-level/own-file", test_own_file);
 	return g_test_run ();
 }

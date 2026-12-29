@@ -66,8 +66,9 @@ struct _LrgHeadwearComponent
 	gfloat              grip, strap;      /* < 0: as it is made */
 	gfloat              hat_hair;
 
-	LrgPersonComponent *person;           /* the entity's; only while it is there */
-	LrgPerson          *known;            /* only compared */
+	LrgPersonComponent *person;           /* the entity's; weak */
+	LrgPerson          *known;            /* whose it was as it looked last */
+	LrgOutfit          *outfit;           /* nullable: of their wounds, that it is told as a garment to */
 	gint                part;             /* of the person, -1 for nothing */
 	LrgHeadwear        *headwear;
 	gfloat              middle[3];        /* of its mesh, on the body as it was made */
@@ -146,6 +147,7 @@ tell_wound (LrgHeadwearComponent *self,
 		if (self->garment < 0)
 			g_warning ("headwear3d: %s", error->message);
 	}
+	g_set_object (&self->outfit, outfit);
 	if (self->garment >= 0)
 		_lrg_outfit_set_worn (outfit, (guint) self->garment, worn);
 }
@@ -186,8 +188,12 @@ static void
 forget (LrgHeadwearComponent *self)
 {
 	drop_burden (self);
+	/* a helmet that is no more, or that the entity has no component for, stops no bullet */
+	if (self->outfit != NULL && self->garment >= 0)
+		_lrg_outfit_set_worn (self->outfit, (guint) self->garment, FALSE);
+	g_clear_object (&self->outfit);
 	g_clear_object (&self->headwear);
-	self->known = NULL;
+	g_clear_object (&self->known);
 	self->part = -1;
 	self->garment = -1;
 	self->seen = 0;
@@ -205,20 +211,20 @@ find_worn (LrgHeadwearComponent *self)
 
 	if (beside == NULL)
 	{
-		self->person = NULL;
+		g_clear_weak_pointer (&self->person);
 		forget (self);
 		return FALSE;
 	}
 	if (self->person != LRG_PERSON_COMPONENT (beside))
 	{
-		self->person = LRG_PERSON_COMPONENT (beside);
+		g_set_weak_pointer (&self->person, LRG_PERSON_COMPONENT (beside));
 		_lrg_person_component_set_wears (self->person, self->wears != NULL && *self->wears != '\0' ? self->wears : NULL, self->fit, self->tilt, self->place);
 	}
 	person = lrg_person_component_get_person (self->person);
 	if (person == self->known)
 		return self->part >= 0;
 	forget (self);
-	self->known = person;
+	g_set_object (&self->known, person);         /* held: another one could be made at its address */
 	self->has_head = FALSE;
 	for (i = 0; person != NULL && i < lrg_person_get_n_parts (person) && !self->has_head; i++)
 	{
@@ -797,7 +803,7 @@ lrg_headwear_component_detached (LrgComponent *component,
 	LrgHeadwearComponent *self = LRG_HEADWEAR_COMPONENT (component);
 
 	(void) entity;
-	self->person = NULL;
+	g_clear_weak_pointer (&self->person);
 	forget (self);
 }
 
@@ -860,10 +866,10 @@ lrg_headwear_component_set_property (GObject      *object,
 
 	switch (prop_id)
 	{
-	case PROP_WEARS:    g_set_str (&self->wears, g_value_get_string (value)); self->person = NULL; break;
-	case PROP_FIT:      self->fit = g_value_get_float (value); self->person = NULL; break;
-	case PROP_TILT:     read_three (pspec, value, self->tilt); self->person = NULL; break;
-	case PROP_PLACE:    read_three (pspec, value, self->place); self->person = NULL; break;
+	case PROP_WEARS:    g_set_str (&self->wears, g_value_get_string (value)); g_clear_weak_pointer (&self->person); break;
+	case PROP_FIT:      self->fit = g_value_get_float (value); g_clear_weak_pointer (&self->person); break;
+	case PROP_TILT:     read_three (pspec, value, self->tilt); g_clear_weak_pointer (&self->person); break;
+	case PROP_PLACE:    read_three (pspec, value, self->place); g_clear_weak_pointer (&self->person); break;
 	case PROP_GRIP:     self->grip = g_value_get_float (value); break;
 	case PROP_STRAP:    self->strap = g_value_get_float (value); break;
 	case PROP_HAT_HAIR: self->hat_hair = g_value_get_float (value); break;
@@ -876,7 +882,7 @@ lrg_headwear_component_dispose (GObject *object)
 {
 	LrgHeadwearComponent *self = LRG_HEADWEAR_COMPONENT (object);
 
-	self->person = NULL;
+	g_clear_weak_pointer (&self->person);
 	forget (self);
 	/* it lies in the level, and stays there */
 	g_clear_object (&self->thing);
