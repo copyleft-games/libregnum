@@ -270,6 +270,11 @@ TEST_SOURCES := \
 	test-ecology.c \
 	test-drive-train.c \
 	test-suspension.c \
+	test-tire.c \
+	test-combustion.c \
+	test-gearbox.c \
+	test-motor-vehicle.c \
+	test-vehicle-sound.c \
 	test-machine-level.c \
 	test-circuit-random.c \
 	test-circuit-protect.c \

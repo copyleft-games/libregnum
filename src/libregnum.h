@@ -742,6 +742,8 @@
 #include "automotive/lrg-gearbox.h"
 #include "automotive/lrg-tire.h"
 #include "automotive/lrg-motor-vehicle.h"
+#include "automotive/lrg-combustion-sound.h"
+#include "automotive/lrg-tire-sound.h"
 
 #include "electric/lrg-control-net.h"
 #include "electric/lrg-control-component.h"
