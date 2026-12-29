@@ -3,7 +3,7 @@
 :CUSTOM_ID: automotive-tires
 :END:
 #+begin_quote
-*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Automotive > Tires
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Tires
 #+end_quote
 
 =LrgTire= is one tire: what it bears, how it grips, how it rolls, wears and warms. You tell it the load, the speed of the hub and the spin of the wheel, and it tells you the forces. It knows nothing of cars, so it can be used under anything that rolls. Since 0.46.

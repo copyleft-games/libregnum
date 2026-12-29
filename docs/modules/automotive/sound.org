@@ -11,7 +11,7 @@
 :CUSTOM_ID: automotive-sound
 :END:
 #+begin_quote
-*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Automotive > Vehicle sound
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Vehicle sound
 #+end_quote
 
 Two sounds that need no recordings. =LrgCombustionSound= is an engine with its exhaust: you say how many cylinders it has, how fast it turns and how hard it works. =LrgTireSound= is one tire on the ground: how fast it rolls, how much it slides, on what. Both work without a vehicle, a level or a window. Since 0.46.

@@ -11,7 +11,7 @@
 :CUSTOM_ID: auto-suspension
 :END:
 #+begin_quote
-*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *Automotive* > Suspension
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Suspension
 #+end_quote
 
 =LrgSuspension= is what is between a body and the two wheels of one axle. It is told what the ground pushes the wheels up with and how fast the body goes up above them, and it says what the body is pushed up with, where the wheels are, and how they lean and point. It knows nothing of tires, engines or levels, so it can be used without a vehicle. Since 0.46.
