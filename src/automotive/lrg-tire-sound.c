@@ -6,7 +6,7 @@
  *
  * Rolling is noise in eight octaves, each as loud as CNOSSOS-EU has it for the speed
  * (Directive (EU) 2015/996, appendix F, table F-1, cars).  Water adds what Rathe
- * measured and grows slower with speed (Harland, TRRL LR 601, 1974).  Squealing begins at
+ * measured (1966) and grows slower with speed (Underwood, TRRL LR 601, 1973).  Squealing begins at
  * a slide of 0.8 to 1 m/s at any speed (Nippon Gomu Kyokaishi 67-2, 1994).  How loud a
  * squeal, stones, mud and the wind are is a guess, and marked as one below.
  */
