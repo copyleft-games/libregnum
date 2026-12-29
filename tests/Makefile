@@ -275,6 +275,7 @@ TEST_SOURCES := \
 	test-gearbox.c \
 	test-drive-aids.c \
 	test-motor-vehicle.c \
+	test-motor-vehicle-def.c \
 	test-vehicle-sound.c \
 	test-machine-level.c \
 	test-circuit-random.c \

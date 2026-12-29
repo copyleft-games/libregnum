@@ -53,6 +53,7 @@ G_BEGIN_DECLS
  * @LRG_MOTOR_VEHICLE_ERROR_BALANCE: it would fall over: the balance point is not
  *   between its axles
  * @LRG_MOTOR_VEHICLE_ERROR_STATE: a saved state is damaged or of another vehicle
+ * @LRG_MOTOR_VEHICLE_ERROR_FILE: a *.vehicle.yaml says something that cannot be
  *
  * What can go wrong with an #LrgMotorVehicle.
  *
@@ -63,7 +64,8 @@ typedef enum
 	LRG_MOTOR_VEHICLE_ERROR_VALUE,
 	LRG_MOTOR_VEHICLE_ERROR_BODY,
 	LRG_MOTOR_VEHICLE_ERROR_BALANCE,
-	LRG_MOTOR_VEHICLE_ERROR_STATE
+	LRG_MOTOR_VEHICLE_ERROR_STATE,
+	LRG_MOTOR_VEHICLE_ERROR_FILE
 } LrgMotorVehicleError;
 
 /**

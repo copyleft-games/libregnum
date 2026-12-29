@@ -743,6 +743,7 @@
 #include "automotive/lrg-tire.h"
 #include "automotive/lrg-drive-aids.h"
 #include "automotive/lrg-motor-vehicle.h"
+#include "automotive/lrg-motor-vehicle-def.h"
 #include "automotive/lrg-combustion-sound.h"
 #include "automotive/lrg-tire-sound.h"
 
