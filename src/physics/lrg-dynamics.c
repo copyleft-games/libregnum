@@ -129,6 +129,7 @@ typedef struct
 	guint                proxy;
 	GArray              *debug_mesh;
 	GArray              *riders;         /* DynRider; NULL for nearly all */
+	gboolean             newcomer;       /* it came after was_v was noted */
 	gfloat               was_v[3];       /* before anybody pushed in this substep; only while losses are counted */
 	gfloat               was_w[3];
 	gfloat               then_v[3];      /* once weight, forces and damping have done theirs */
@@ -1092,6 +1093,7 @@ init_body (LrgDynamicsWorld    *self,
 	body = &self->bodies[slot];
 	body->used = TRUE;
 	body->alive = TRUE;
+	body->newcomer = TRUE;
 	body->allow_sleep = TRUE;
 	body->kind = kind;
 	body->skind = skind;
@@ -3851,7 +3853,23 @@ note_speeds (LrgDynamicsWorld *self)
 	{
 		copy3 (self->bodies[i].was_v, self->bodies[i].sb.linear_velocity);
 		copy3 (self->bodies[i].was_w, self->bodies[i].sb.angular_velocity);
+		self->bodies[i].newcomer = FALSE;
 	}
+}
+
+/* a body that somebody added just before this substep came with the speed it was given */
+static void
+note_newcomers (LrgDynamicsWorld *self)
+{
+	guint i;
+
+	for (i = 0; i < self->n_slots; i++)
+		if (self->bodies[i].newcomer)
+		{
+			copy3 (self->bodies[i].was_v, self->bodies[i].sb.linear_velocity);
+			copy3 (self->bodies[i].was_w, self->bodies[i].sb.angular_velocity);
+			self->bodies[i].newcomer = FALSE;
+		}
 }
 
 /* what contacts and joints gave each, once they are solved */
@@ -6964,6 +6982,8 @@ lrg_dynamics_world_step (LrgDynamicsWorld *self,
 		if (G_UNLIKELY (counts))
 			note_speeds (self);
 		g_signal_emit (self, world_signals[SIGNAL_PRE_SUBSTEP], 0, self->fixed_dt);
+		if (G_UNLIKELY (counts))
+			note_newcomers (self);
 		substep (self, self->fixed_dt);
 		if (G_UNLIKELY (self->between != NULL))
 			g_array_set_size (self->between, 0);
@@ -7028,9 +7048,13 @@ lrg_dyn_get_body_contacts (LrgDynamicsWorld   *self,
 	guint n = 0;
 	guint i;
 
+	/* in the order of the solver, by rank where a contact state was loaded: what was taken away since
+	 * the last step is not in that list any more */
+	if (G_UNLIKELY (self->ordered))
+		build_solve_seq (self);
 	for (i = 0; i < self->manifolds->len && n < max; i++)
 	{
-		const LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, i);
+		const LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, MANIFOLD_AT (i));
 
 		if ((body_id_of (self, m->a) != body_id && body_id_of (self, m->b) != body_id) || (m->flags & LRG_DYN_MANIFOLD_SENSOR) != 0u || m->n_points == 0)
 			continue;

@@ -607,7 +607,13 @@ test_saved (void)
 	GError                   *error = NULL;
 	guint                     i, n;
 
-	play (0, 40, NULL, keep, 20);
+	/* with a save and a load of all of it in the middle; the saved bytes say the same as those of a run
+	 * that never stopped, but for what friction forgets, so only that it is the same each time */
+	{
+		g_autoptr(LrgStateBuffer) again = lrg_state_buffer_new ();
+
+		g_assert_cmphex (play (0, 40, NULL, keep, 20), ==, play (0, 40, NULL, again, 20));
+	}
 	/* a strand that was cut goes on exactly, in another one */
 	soft_bar (a, 1.0, 0.005, 11);
 	lrg_soft_rods_hold (a, 0, LRG_SOFT_END_START, LRG_SOFT_HOLD_CLAMPED, 0);

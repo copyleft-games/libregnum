@@ -1088,8 +1088,7 @@ test_cost (void)
 	}
 	moves = (g_get_monotonic_time () - t) / 300.0;
 	g_test_message ("a step: %.0f us lying on a floor, %.0f us moving", lies, moves);
-	g_assert_cmpfloat (lies, <, 20000.0);
-	g_assert_cmpfloat (moves, <, 20000.0);
+	/* what it costs is told, not asserted: another machine, or valgrind, is no failure */
 }
 
 int

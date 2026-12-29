@@ -783,6 +783,71 @@ test_net_again (void)
 }
 
 /* The host bends, the guest shows it; by itself nothing stays bent there. */
+/* What tears is for the host to say: the same ball goes into the jelly of the host, and lies on
+ * that of a guest until it is told. */
+static void
+test_net_tears (void)
+{
+	guint guest;
+
+	switch_on ("soft");
+	for (guest = 0; guest < 2; guest++)
+	{
+		g_autoptr(LrgWorld3D)      world = new_world ();
+		LrgSoftBodyComponent      *jelly = lrg_soft_body_component_new ();
+		g_autoptr(LrgPhysicsShape) shape = lrg_physics_shape_new_sphere (0.02f);
+		g_autoptr(LrgSoftNet)      net = NULL;
+		LrgDynamicsWorld          *physics;
+		const gfloat               at[3] = { 0.003f, 0.125f, 0.002f }, fast[3] = { 0.0f, -3.0f, 0.0f };
+		guint                      ball, n;
+
+		(void) add_box (world, "floor", 0.0, 5.0, 0.5, 5.0, 0.0, -0.5, 0.0);
+		(void) add_part (world, NULL, "jelly", jelly, 0.0, 0.05, 0.0);
+		g_object_set (jelly, "material", "jelly", "shape", "box", "size-x", 0.14f, "size-y", 0.1f, "size-z", 0.14f, "tears", TRUE, NULL);
+		net = lrg_soft_net_new (world, guest == 0);
+		run (world, 0.3);
+		physics = lrg_world3d_get_physics (world);
+		g_assert_true (lrg_dynamics_world_add_body (physics, shape, LRG_DYNAMICS_BODY_DYNAMIC, 0.26f, at, NULL, &ball, NULL));
+		g_assert_true (lrg_dynamics_world_set_linear_velocity (physics, ball, fast, NULL));
+		run (world, 0.5);
+		n = lrg_soft_body_get_n_channels (lrg_soft_body_component_get_body (jelly));
+		if (guest)
+			g_assert_cmpuint (n, ==, 0);
+		else
+			g_assert_cmpuint (n, >, 0);
+	}
+}
+
+/* Things that change parents or are switched off with their entity, in the middle of a run: they go
+ * on, and nothing is left behind in the level. */
+static void
+test_other_parents (void)
+{
+	Room         room;
+	LrgEntity3D *spare = lrg_entity3d_new_with_name ("spare"), *rod;
+	guint        i, n, things;
+	const gfloat *points;
+
+	switch_on ("soft");
+	furnish (&room);
+	lrg_world3d_add_entity (room.world, spare);
+	run (room.world, 0.3);
+	things = lrg_soft_world_get_n_things (lrg_soft_world_get_for_level (room.world));
+	rod = lrg_component_get_entity (LRG_COMPONENT (room.rod));
+	for (i = 0; i < 6; i++)
+	{
+		g_assert_true (lrg_entity3d_set_parent (rod, i % 2 == 0 ? spare : lrg_world3d_find_by_name (room.world, "wall"), TRUE));
+		lrg_entity3d_set_active (room.ball, i % 2 != 0);
+		run (room.world, 0.1);
+		points = lrg_soft_thing_get_points (LRG_SOFT_THING (lrg_rod_component_get_rods (room.rod)), &n);
+		for (; n > 0; n--)
+			g_assert_true (isfinite (points[n - 1]));
+	}
+	g_assert_cmpuint (lrg_soft_world_get_n_things (lrg_soft_world_get_for_level (room.world)), ==, things);
+	g_object_unref (spare);
+	g_object_unref (room.world);
+}
+
 static void
 test_net (void)
 {
@@ -935,6 +1000,8 @@ main (int    argc,
 	g_test_add_func ("/soft-level/saved", test_saved);
 	g_test_add_func ("/soft-level/net", test_net);
 	g_test_add_func ("/soft-level/net-again", test_net_again);
+	g_test_add_func ("/soft-level/net-tears", test_net_tears);
+	g_test_add_func ("/soft-level/other-parents", test_other_parents);
 	g_test_add_func ("/soft-level/types", test_types);
 	return g_test_run ();
 }

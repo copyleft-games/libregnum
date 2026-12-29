@@ -320,10 +320,12 @@ is_one_person (LrgContactSounds *self,
 	g_autoptr(GPtrArray) people = NULL;
 	guint                i, k, n;
 
-	/* what has an entity of its own is a thing */
-	if (self->world == NULL || lrg_world3d_find_body_entity (self->world, a) != NULL || lrg_world3d_find_body_entity (self->world, b) != NULL)
+	/* mostly there is nobody; what has an entity of its own is a thing */
+	if (self->world == NULL)
 		return FALSE;
 	people = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIVING_COMPONENT);
+	if (people->len == 0 || lrg_world3d_find_body_entity (self->world, a) != NULL || lrg_world3d_find_body_entity (self->world, b) != NULL)
+		return FALSE;
 	for (i = 0; i < people->len; i++)
 	{
 		LrgLivingBody *body = lrg_living_component_get_body (g_ptr_array_index (people, i));

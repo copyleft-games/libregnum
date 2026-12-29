@@ -440,6 +440,51 @@ test_hands (void)
 	g_assert_cmpfloat (fabs (lrg_dynamics_world_get_joint_losses (world)), <, 0.01);
 }
 
+/* A block that somebody adds just before a substep, already on its way, came with that speed: what it
+ * loses is no more than what one loses that was there all along. */
+static void
+add_late (LrgDynamicsWorld *world,
+          gfloat            dt,
+          guint            *late)
+{
+	const gfloat fast[3] = { 2.0f, 0.0f, 0.0f };
+
+	if (*late != 0)
+		return;
+	*late = soft_box (world, 1.0, 0.05, 0.05, 0.05, 0.0, 0.05, 0.0);
+	g_assert_true (lrg_dynamics_world_set_linear_velocity (world, *late, fast, NULL));
+}
+
+static void
+test_late (void)
+{
+	gdouble lost[2];
+	guint   run, i;
+
+	for (run = 0; run < 2; run++)
+	{
+		g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+		const gfloat                down[3] = { 0.0f, (gfloat) -G, 0.0f };
+		guint                       block = 0;
+		gdouble                     rubbed, struck;
+
+		lrg_dynamics_world_set_gravity (world, down, NULL);
+		(void) soft_box (world, 0.0, 9.0, 0.1, 9.0, 0.0, -0.1, 0.0);
+		lrg_dynamics_world_set_counts_losses (world, TRUE);
+		if (run == 0)
+			add_late (world, 0.0f, &block);
+		else
+			g_signal_connect (world, "pre-substep", G_CALLBACK (add_late), &block);
+		for (i = 0; i < 4; i++)
+			lrg_dynamics_world_step (world, (gfloat) FRAME, NULL, NULL);
+		g_assert_true (lrg_dynamics_world_get_body_losses (world, block, &rubbed, &struck));
+		lost[run] = rubbed + struck;
+	}
+	g_test_message ("%.5f J, and %.5f J of one that came late", lost[0], lost[1]);
+	g_assert_cmpfloat (lost[0], >, 0.0);
+	g_assert_cmpfloat_with_epsilon (lost[1], lost[0], 1e-6);
+}
+
 /* steel on wood: warmth goes where it is taken up faster, 14000 to 400.  And what lies still gets none,
  * though its weight is taken from it in each step. */
 static void
@@ -664,6 +709,7 @@ main (int    argc,
 	g_test_add_func ("/soft-heat/hammer", test_hammer);
 	g_test_add_func ("/soft-heat/hands", test_hands);
 	g_test_add_func ("/soft-heat/shares", test_shares);
+	g_test_add_func ("/soft-heat/late", test_late);
 	g_test_add_func ("/soft-heat/spring", test_spring);
 	g_test_add_func ("/soft-heat/man-does-not-ignite", test_ignite);
 	g_test_add_func ("/soft-heat/level", test_level);

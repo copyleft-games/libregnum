@@ -1054,10 +1054,25 @@ lrg_flesh_component_set_property (GObject      *object,
 
 	switch (prop_id)
 	{
-	case PROP_FEMALE:     self->female = g_value_get_float (value); break;
-	case PROP_BUILD_MASS: self->build_mass = g_value_get_float (value); break;
-	case PROP_SWELL:      self->swell = g_value_get_float (value); break;
-	case PROP_TENSION:    self->tension = g_value_get_float (value); return;
+	case PROP_FEMALE:
+		if (!isfinite (g_value_get_float (value)))
+			return;
+		self->female = g_value_get_float (value);
+		break;
+	case PROP_BUILD_MASS:
+		if (!isfinite (g_value_get_float (value)))
+			return;
+		self->build_mass = g_value_get_float (value);
+		break;
+	case PROP_SWELL:
+		if (!isfinite (g_value_get_float (value)))
+			return;
+		self->swell = g_value_get_float (value);
+		break;
+	case PROP_TENSION:
+		if (isfinite (g_value_get_float (value)))
+			self->tension = g_value_get_float (value);
+		return;
 	default:              G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
 	}
 	/* somebody of another build: made with the next step */

@@ -2080,6 +2080,8 @@ lrg_world3d_set_physics (LrgWorld3D       *self,
 		return;
 
 	old = g_steal_pointer (&self->physics);
+	/* only an address, and the next world may get the same */
+	self->asked_for = NULL;
 	if (physics != NULL)
 		self->physics = g_object_ref (physics);
 	g_hash_table_remove_all (self->body_entities);

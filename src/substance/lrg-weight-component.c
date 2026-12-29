@@ -689,6 +689,13 @@ take_losses (LrgWeightComponent *self,
 		self->heat_body = self->body;
 		self->heat_share = _lrg_make_ask_losses (G_OBJECT (entity_of (self)));
 		self->heat_holds = 0.0;
+		/* switched off: what had come of it goes with it */
+		if (!(self->heat_share > 0.0) && self->heat_risen != 0.0)
+		{
+			self->temperature -= self->heat_risen;
+			self->heat_risen = 0.0;
+			self->touch_dirty = TRUE;
+		}
 		if (self->heat_share > 0.0 && physics != NULL && self->body != LRG_PHYSICS_NO_BODY)
 		{
 			g_autoptr(LrgStuff) stuff = _lrg_make_stuff_of (entity_of (self));
@@ -721,6 +728,17 @@ take_losses (LrgWeightComponent *self,
 	self->heat_risen = risen;
 }
 
+/* with the steps of the physics, so that it is as warm at any frame rate */
+static void
+lrg_weight_component_fixed_update (LrgComponent *component,
+                                   gfloat        delta)
+{
+	LrgWeightComponent *self = LRG_WEIGHT_COMPONENT (component);
+
+	if (self->world != NULL)
+		take_losses (self, delta);
+}
+
 /* once a frame: what it has been through since */
 static void
 lrg_weight_component_update (LrgComponent *component,
@@ -731,7 +749,6 @@ lrg_weight_component_update (LrgComponent *component,
 
 	if (self->world == NULL)
 		return;
-	take_losses (self, delta);
 	rules = rules_of (self);
 	if (self->asked != lrg_substance_parts_get_generation () && entity_of (self) != NULL && self->made_of != NULL && *self->made_of != '\0')
 	{
@@ -1097,6 +1114,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	object_class->get_property = lrg_weight_component_get_property;
 	object_class->set_property = lrg_weight_component_set_property;
 	component_class->update = lrg_weight_component_update;
+	component_class->fixed_update = lrg_weight_component_fixed_update;
 	component_class->world_entered = lrg_weight_component_world_entered;
 	component_class->world_exited = lrg_weight_component_world_exited;
 
