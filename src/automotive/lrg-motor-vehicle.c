@@ -780,7 +780,8 @@ static gdouble
 feel_hit (const LrgRayHit *hit,
           const gdouble   *hub,
           gdouble          radius,
-          gdouble         *way)
+          gdouble         *way,
+          gboolean        *face)
 {
 	const gdouble normal[3] = { hit->normal[0], hit->normal[1], hit->normal[2] };
 	gdouble       from[3], aside[3], far;
@@ -792,7 +793,8 @@ feel_hit (const LrgRayHit *hit,
 	aside[0] = from[0] - far * normal[0];
 	aside[1] = from[1] - far * normal[1];
 	aside[2] = from[2] - far * normal[2];
-	if (dot (aside, aside) <= 0.0625 * radius * radius)
+	*face = dot (aside, aside) <= 0.0625 * radius * radius;
+	if (*face)
 	{
 		memcpy (way, normal, sizeof normal);
 		return radius - far;
@@ -834,7 +836,10 @@ feel_ground (LrgMotorVehicle *self,
 	for (i = 0; i < self->across; i++)
 	{
 		const gdouble over = self->across == 1 ? 0.0 : (i == 0 ? -0.3 : 0.3) * width;
-		gdouble       line = -G_MAXDOUBLE;
+		gdouble       line = -G_MAXDOUBLE, flat = -G_MAXDOUBLE;
+		gdouble       ways[FEELERS_ALONG][3], depths[FEELERS_ALONG], points[FEELERS_ALONG][3];
+		gboolean      faces[FEELERS_ALONG];
+		guint         flattest = 0;
 
 		for (k = 0; k < self->along; k++)
 		{
@@ -842,6 +847,7 @@ feel_ground (LrgMotorVehicle *self,
 			gfloat    from[3];
 			LrgRayHit hit;
 
+			depths[k] = 0.0;
 			memcpy (start, hub, sizeof start);
 			add (start, ahead, places[k] * radius);
 			add (start, aside, over);
@@ -850,7 +856,7 @@ feel_ground (LrgMotorVehicle *self,
 				from[m] = (gfloat) start[m];
 			if (!lrg_dynamics_world_raycast (self->world, from, down, (gfloat) (1.8 * radius + reach), self->layers, self->body, &hit))
 				continue;
-			in = feel_hit (&hit, hub, radius, way);
+			in = feel_hit (&hit, hub, radius, way, &faces[k]);
 			/* the side of a wall is no ground */
 			if (!isfinite (in) || dot (way, up) < 0.05)
 				continue;
@@ -861,11 +867,37 @@ feel_ground (LrgMotorVehicle *self,
 				at = hit;
 				memcpy (nearest, way, sizeof way);
 			}
-			if (in > 0.0)
+			depths[k] = in;
+			memcpy (ways[k], way, sizeof way);
+			for (m = 0; m < 3; m++)
+				points[k][m] = hit.point[m];
+			if (faces[k] && in > flat)
 			{
-				add (all, way, in * in);
-				weight += in * in;
+				flat = in;
+				flattest = k;
 			}
+		}
+		for (k = 0; k < self->along; k++)
+		{
+			gdouble counts = depths[k];
+
+			if (!(depths[k] > 0.0))
+				continue;
+			/* what looks like an edge may be more of the face under the hub: it counts by as
+			 * much as it stands out of that, or a car that nods would stand on a slope */
+			if (!faces[k] && flat > -radius)
+			{
+				gdouble from[3];
+
+				memcpy (from, hub, sizeof from);
+				add (from, points[k], -1.0);
+				add (from, ways[flattest], radius - flat - dot (from, ways[flattest]));
+				counts -= MAX (radius - sqrt (dot (from, from)), 0.0);
+				if (!(counts > 0.0))
+					continue;
+			}
+			add (all, ways[k], depths[k] * counts);
+			weight += depths[k] * counts;
 		}
 		deep += line > -radius ? line : -radius;
 	}
@@ -1646,7 +1678,7 @@ lrg_motor_vehicle_settle (LrgMotorVehicle *self)
 	{
 		const LrgMotorAxleSpec *spec = &self->spec.axles[i];
 		Axle                   *axle = &self->axles[i];
-		gdouble                 up = 0.0;
+		gdouble                 up = 0.0, rolls = 0.0;
 
 		if (moves)
 		{
@@ -1655,6 +1687,8 @@ lrg_motor_vehicle_settle (LrgMotorVehicle *self)
 			find_arm (&body, spec->along, spec->height, 0.0, arm);
 			find_speed (&body, arm, speed);
 			up = dot (speed, body.axes[1]);
+			/* its wheels turn as it goes, or it would lose speed to them */
+			rolls = dot (speed, body.axes[0]) / lrg_tire_get_radius (axle->wheels[0].tire);
 		}
 		memset (&axle->did, 0, sizeof axle->did);
 		lrg_suspension_place (axle->suspension, 0.0, 0.0, up);
@@ -1665,7 +1699,7 @@ lrg_motor_vehicle_settle (LrgMotorVehicle *self)
 			memset (&axle->wheels[k].did, 0, sizeof axle->wheels[k].did);
 			axle->did.camber[k] = spec->suspension.camber;
 			axle->did.toe[k] = spec->suspension.toe;
-			set_speed (self, axle->wheels[k].shaft, 0.0);
+			set_speed (self, axle->wheels[k].shaft, rolls);
 		}
 	}
 	for (i = 0; i < self->n_lengthwise; i++)

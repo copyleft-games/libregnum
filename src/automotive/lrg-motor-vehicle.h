@@ -492,7 +492,7 @@ guint lrg_motor_vehicle_get_body (LrgMotorVehicle   *self,
  * @self: an #LrgMotorVehicle
  *
  * After its body was put somewhere else: wheels to their place at rest, tires without
- * tension, and nothing turns but the engine.
+ * tension and rolling as fast as the body goes. The engine turns on.
  *
  * Since: 0.46
  */
