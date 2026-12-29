@@ -45,6 +45,8 @@ G_GNUC_INTERNAL LrgEntity3D * _lrg_soft_level_find_holder (LrgComponent *compone
 G_GNUC_INTERNAL gboolean   _lrg_soft_level_is_there   (LrgComponent   *component);
 /* the host says what stays bent, tears and snaps, and this is none */
 G_GNUC_INTERNAL gboolean   _lrg_soft_level_is_guest   (LrgWorld3D     *level);
+/* lrg-soft-net.c: a guest gives things that came since what the host said of them */
+G_GNUC_INTERNAL void       _lrg_soft_net_catch_up     (LrgWorld3D     *level);
 /* rods as a mesh in the space of @entity */
 G_GNUC_INTERNAL LrgMeshData * _lrg_soft_level_draw    (LrgSoftRods    *rods,
                                                        LrgEntity3D    *entity,

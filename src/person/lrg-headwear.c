@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "lrg-headwear-private.h"
+#include "../core/lrg-detmath-private.h"
 #include "../core/lrg-data-loader.h"
 #include "../core/lrg-math3d.h"
 #include "../core/lrg-registry.h"
@@ -474,7 +475,7 @@ look_at_layers (LrgHeadwear *self,
 	}
 	/* a plate on a soft bed carries a load this far to all sides (Hetenyi) */
 	if (*thick > 0.0 && bends > 0.0 && soft_stiff > 0.0)
-		*spread = MIN (pow (bends / (soft_stiff / *thick), 0.25), HEAD_ROUND);
+		*spread = MIN (lrg_det_pow (bends / (soft_stiff / *thick), 0.25), HEAD_ROUND);
 }
 
 void
@@ -503,7 +504,7 @@ lrg_headwear_take_blow (LrgHeadwear *self,
 	{
 		const gdouble at = FLAT * thick * i / 400.0, share = at / thick, dx = FLAT * thick / 400.0;
 		const gdouble wide = MIN (G_PI * (2.0 * round * at + spread * spread), G_PI * HEAD_ROUND * HEAD_ROUND);
-		const gdouble hard = share > HARDENS ? 1.0 + 8.0 * pow ((share - HARDENS) / (FLAT - HARDENS), 2.0) : 1.0;
+		const gdouble hard = share > HARDENS ? 1.0 + 8.0 * lrg_det_square ((share - HARDENS) / (FLAT - HARDENS)) : 1.0;
 		const gdouble next = crush * hard * wide;
 
 		if (done + 0.5 * (force + next) * dx + next * next / (2.0 * SKULL) >= energy)
@@ -536,7 +537,7 @@ lrg_headwear_take_blow (LrgHeadwear *self,
 	blow->acceleration = force / head;
 	blow->speed = meets * speed / head;
 	blow->time = middle > 0.0 ? meets * speed / middle : 0.0;
-	blow->dazes = 1.0 / (1.0 + exp (-(blow->acceleration - FAINTS) / FAINTS_BY));
+	blow->dazes = 1.0 / (1.0 + lrg_det_exp (-(blow->acceleration - FAINTS) / FAINTS_BY));
 	/* a tap does nothing at all */
 	if (blow->acceleration < 0.3 * FAINTS)
 		blow->dazes = 0.0;

@@ -1089,6 +1089,61 @@ test_rope (void)
 	switch_on ("");
 }
 
+/* what a game may do as it hears that a cushion rips */
+static void
+on_ripped_clear (LrgCushionComponent *cushion,
+                 gdouble              length,
+                 LrgWorld3D          *world)
+{
+	(void) cushion;
+	(void) length;
+	lrg_world3d_clear (world);
+}
+
+/* The world takes its flock and its slits with everything else, and the cushion goes after them;
+ * then a level that is cleared in the very signal. */
+static void
+test_cleared (void)
+{
+	const gfloat seam[3] = { 0.3f, 0.6f, 0.0f };
+	guint        way;
+
+	switch_on ("soft");
+	for (way = 0; way < 3; way++)
+	{
+		g_autoptr(LrgWorld3D) world = new_world ();
+		LrgCushionComponent  *pillow = lrg_cushion_component_new ();
+		guint                 i;
+
+		g_object_ref (pillow);
+		(void) add (world, "pillow", pillow, lrg_mesh_renderer_component_new (), 0, 0.6, 0);
+		run (world, 0.1);
+		if (way == 2)
+			g_signal_connect (pillow, "ripped", G_CALLBACK (on_ripped_clear), world);
+		g_assert_true (lrg_cushion_component_rip (pillow, seam, 0.25));
+		for (i = 0; i < 20; i++)
+		{
+			lrg_cushion_component_shake (pillow, 1.0);
+			run (world, FRAME);
+		}
+		if (way == 1)
+		{
+			LrgEntity3D *flock = lrg_world3d_find_by_name (world, "fluff");
+			LrgEntity3D *slits = lrg_world3d_find_by_name (world, "slits");
+
+			/* somebody else takes away only what shows it */
+			g_assert_nonnull (slits);
+			lrg_world3d_remove_entity (world, slits);
+			if (flock != NULL)
+				lrg_world3d_remove_entity (world, flock);
+			run (world, 0.1);
+		}
+		lrg_world3d_clear (world);
+		run (world, 0.1);
+		g_object_unref (pillow);
+	}
+}
+
 int
 main (int    argc,
       char **argv)
@@ -1108,6 +1163,7 @@ main (int    argc,
 	g_test_add_func ("/soft-things/saved", test_saved);
 	g_test_add_func ("/soft-things/rope", test_rope);
 	g_test_add_func ("/soft-things/cloth-saved", test_cloth_saved);
+	g_test_add_func ("/soft-things/cleared", test_cleared);
 	g_test_add_func ("/soft-things/lua", test_lua);
 	g_test_add_func ("/soft-things/net", test_net);
 	return g_test_run ();

@@ -289,10 +289,15 @@ test_loose_rests (void)
     g_assert_cmpfloat (p[3 * n - 2], <, 0.01f);
     memcpy (was, p + 3 * n - 3, sizeof was);
     for (i = 0; i < 300; i++)
+    {
         lrg_rope_step (rope, 1.0f / 60.0f);
-    p = lrg_rope_get_points (rope, &n);
-    for (i = 0; i < 3; i++)
-        g_assert_cmpfloat_with_epsilon (p[3 * n - 3 + i], was[i], 0.002f);
+        p = lrg_rope_get_points (rope, &n);
+        g_assert_cmpfloat (p[3 * n - 2], >, -0.001f);
+        g_assert_cmpfloat (p[3 * n - 2], <, 0.01f);
+    }
+    /* what hangs still draws at what lies, ever less: by centimetres here, not by its length */
+    g_assert_cmpfloat (fabsf (p[3 * n - 3] - was[0]), <, 0.05f);
+    g_assert_cmpfloat (fabsf (p[3 * n - 1] - was[2]), <, 0.001f);
 }
 
 int

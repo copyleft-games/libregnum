@@ -11,6 +11,7 @@
 
 #include <gio/gio.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "../physics/lrg-contact-solver.h"
 #include "lrg-soft-private.h"
 #include "lrg-soft-spring.h"
@@ -171,7 +172,7 @@ find_angle (LrgSoftSpringPush   *self,
 
 	soft_quat_multiply (qa, qb, q);
 	soft_quat_multiply (q, back, q);
-	angle = 2.0 * atan2 (q[0] * self->at[0][0] + q[1] * self->at[0][1] + q[2] * self->at[0][2], q[3]);
+	angle = 2.0 * lrg_det_atan2 (q[0] * self->at[0][0] + q[1] * self->at[0][1] + q[2] * self->at[0][2], q[3]);
 	return angle + 2.0 * G_PI * floor ((self->turned - angle) / (2.0 * G_PI) + 0.5);
 }
 
@@ -668,8 +669,8 @@ tire (LrgSoftSpring *self,
 	alike = swing / (1.0 - mean / self->breaks);
 	if (alike < self->tired_at)
 		return;
-	steep = log10 (0.9 * self->breaks / MIN (self->tired_at, 0.89 * self->breaks)) / 4.0;
-	self->tired += self->tiring * 0.5 / MAX (1e3 * pow (0.9 * self->breaks / alike, 1.0 / steep), 0.5);
+	steep = lrg_det_log10 (0.9 * self->breaks / MIN (self->tired_at, 0.89 * self->breaks)) / 4.0;
+	self->tired += self->tiring * 0.5 / MAX (1e3 * lrg_det_pow (0.9 * self->breaks / alike, 1.0 / steep), 0.5);
 }
 
 /* one lump: wire is thin.  Off again into still air, by its skin */
@@ -685,7 +686,7 @@ take_up (LrgSoftSpring *self,
 	if (self->warms <= 0.0 || !(holds > 0.0))
 		return;
 	self->warmed += self->warms * joules / holds;
-	self->warmed *= exp (-10.0 * skin * dt / holds);
+	self->warmed *= lrg_det_exp (-10.0 * skin * dt / holds);
 }
 
 gdouble
@@ -720,7 +721,7 @@ lrg_soft_spring_step (LrgSoftSpring *self,
 	share = self->most < G_MAXDOUBLE ? fabs (pull) / self->most : 0.0;
 	if (share > 0.05 && self->sagging > 0.0)
 	{
-		const gdouble gives = self->sagging * share * share * pull / self->rate * log10 ((self->borne + dt + 1.0) / (self->borne + 1.0));
+		const gdouble gives = self->sagging * share * share * pull / self->rate * lrg_det_log10 ((self->borne + dt + 1.0) / (self->borne + 1.0));
 
 		self->set += gives;
 		lost += pull * gives;
@@ -776,7 +777,7 @@ after_bodies (LrgDynamicsWorld *physics,
 	{
 		/* what it brakes by, times how fast it went, twice */
 		if (self->was > 0.0 && dt > 0.0f)
-			take_up (self, self->push->brakes * pow (self->push->length - self->was, 2.0) / dt, 0.0);
+			take_up (self, self->push->brakes * lrg_det_square (self->push->length - self->was) / dt, 0.0);
 		self->was = self->push->length;
 		(void) lrg_soft_spring_step (self, self->push->length, dt);
 	}
@@ -906,7 +907,7 @@ lrg_soft_spring_make_rods (LrgSoftSpring *self,
 				else
 					along = length * part;
 				for (k = 0; k < 3; k++)
-					points[3 * i + k] = (gfloat) (from[k] + axis[k] * along + 0.5 * self->width * (cos (angle) * side[k] + sin (angle) * up[k]));
+					points[3 * i + k] = (gfloat) (from[k] + axis[k] * along + 0.5 * self->width * (lrg_det_cos (angle) * side[k] + lrg_det_sin (angle) * up[k]));
 			}
 		}
 		if (pass == 0)

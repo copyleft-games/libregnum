@@ -18,6 +18,7 @@
 #include "lrg-coat-private.h"
 #include "lrg-condition-private.h"
 #include "lrg-substance-parts.h"
+#include "../core/lrg-detmath-private.h"
 #include "../core/lrg-math3d.h"
 
 #define WATER_DENSITY  (998.0)
@@ -342,7 +343,7 @@ wetting_at (LrgCoatWater *self,
 {
 	if (self->stale[i])
 	{
-		const gdouble oil = 1.0 - exp (-self->oil[i] / self->k[K_OIL_FOULS]);
+		const gdouble oil = 1.0 - lrg_det_exp (-self->oil[i] / self->k[K_OIL_FOULS]);
 
 		_lrg_coat_law_get_wetting (&self->traits, self->grease[i], self->soap[i], oil, self->k[K_OIL_OPENS], &self->wetting[i]);
 		self->stale[i] = 0;
@@ -602,7 +603,7 @@ soak_in_bath (LrgCoatWater *self,
 		}
 		else if (w->returns && self->between[i] > 0.0f)
 		{
-			const gdouble out = self->between[i] * (1.0 - exp (-dt / self->k[K_LETS_GO]));
+			const gdouble out = self->between[i] * (1.0 - lrg_det_exp (-dt / self->k[K_LETS_GO]));
 
 			self->between[i] -= (gfloat) out;
 			self->dripped += out * self->level->area[i];
@@ -610,7 +611,7 @@ soak_in_bath (LrgCoatWater *self,
 		/* clean water rinses it */
 		if (self->soap[i] > 0.0f)
 		{
-			self->soap[i] *= (gfloat) exp (-dt * (0.05 + self->bath_speed) * self->k[K_RINSES]);
+			self->soap[i] *= (gfloat) lrg_det_exp (-dt * (0.05 + self->bath_speed) * self->k[K_RINSES]);
 			if (self->soap[i] < 0.01f)
 				self->soap[i] = 0.0f;
 			self->stale[i] = 1;
@@ -643,7 +644,7 @@ run_down (LrgCoatWater *self,
 		if (w->returns)
 		{
 			/* it lets go of all of it */
-			over = self->between[i] * (1.0 - exp (-dt / self->k[K_LETS_GO]));
+			over = self->between[i] * (1.0 - lrg_det_exp (-dt / self->k[K_LETS_GO]));
 			self->between[i] -= (gfloat) over;
 			self->dripped += over * l->area[i];
 			continue;
@@ -674,7 +675,7 @@ run_down (LrgCoatWater *self,
 		if (!(move[from] > 0.0f) || !(slope[from] > 0.0f))
 			continue;
 		/* by how steep it is there, and never more than there is */
-		goes = move[from] * (1.0 - exp (-dt * self->k[K_RUNS] * MIN (slope[from], 1.0f) / MAX (l->step[k], 1e-4f))) * fabs (fall) / slope[from];
+		goes = move[from] * (1.0 - lrg_det_exp (-dt * self->k[K_RUNS] * MIN (slope[from], 1.0f) / MAX (l->step[k], 1e-4f))) * fabs (fall) / slope[from];
 		goes = MIN (goes, MAX (room - self->between[to], 0.0) * l->area[to]);
 		if (self->height[to] < self->bath)
 			goes = 0.0;
@@ -690,12 +691,12 @@ run_down (LrgCoatWater *self,
 			continue;
 		/* all of it at the lowest places, elsewhere what hangs off the tips */
 		hangs = slope[i] < 0.05f || l->rim[i] ? 1.0 : 0.3;
-		goes = over * (1.0 - exp (-dt * hangs / self->k[K_DRIPS]));
+		goes = over * (1.0 - lrg_det_exp (-dt * hangs / self->k[K_DRIPS]));
 		self->between[i] -= (gfloat) goes;
 		self->dripped += goes * l->area[i];
 		if (self->soap[i] > 0.0f)
 		{
-			self->soap[i] *= (gfloat) exp (-goes / MAX (held, 1e-6) * self->k[K_RINSES]);
+			self->soap[i] *= (gfloat) lrg_det_exp (-goes / MAX (held, 1e-6) * self->k[K_RINSES]);
 			if (self->soap[i] < 0.01f)
 				self->soap[i] = 0.0f;
 			self->stale[i] = 1;
@@ -787,7 +788,7 @@ soak_and_dry (LrgCoatWater *self,
 			const gdouble to = under ? 0.0 : CLAMP (w / MAX (0.5 * held, 1e-9), 0.0, 1.0);
 			const gdouble in = to > self->flat[i] ? self->k[K_FALLS] : under ? MIN (self->k[K_OPENS], self->k[K_RISES]) : self->k[K_RISES];
 
-			self->flat[i] += (gfloat) ((to - self->flat[i]) * (1.0 - exp (-dt / in)));
+			self->flat[i] += (gfloat) ((to - self->flat[i]) * (1.0 - lrg_det_exp (-dt / in)));
 		}
 	}
 }
@@ -804,7 +805,7 @@ look_at (LrgCoatWater *self,
 	/* as it is kept, so that a dry one is dry to the bit */
 	const gdouble         room = (gfloat) lrg_coat_law_get_regain (t, 0.5);
 	const gdouble         in = CLAMP ((self->regain[i] - room) / MAX (t->soaks - room, 1e-6), 0.0, 1.0);
-	const gdouble         oil = 1.0 - exp (-self->oil[i] / self->k[K_OIL_FOULS]);
+	const gdouble         oil = 1.0 - lrg_det_exp (-self->oil[i] / self->k[K_OIL_FOULS]);
 	const gdouble         under = self->height[i] < self->bath ? 1.0 : 0.0;
 
 	/* bridges of water draw hairs together at once; when they dry the lock stays for a

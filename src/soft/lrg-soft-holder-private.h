@@ -59,6 +59,8 @@ typedef struct
 	gboolean      drawn;
 	gchar        *held;
 	gchar        *past;
+	gboolean      away;               /* that is of one that was put away, and it was there: */
+	gfloat        left[16];
 	gchar        *save_id;
 	SoftVoice     voice;
 	LrgSoftBody * (*make) (LrgComponent *component);      /* NULL: it cannot be */

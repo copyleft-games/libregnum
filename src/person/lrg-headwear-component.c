@@ -21,6 +21,7 @@
 #include "lrg-person-component.h"
 #include "lrg-person-component-private.h"
 #include "lrg-person-near-private.h"
+#include "../core/lrg-detmath-private.h"
 #include "../air/lrg-air-flow-component.h"
 #include "../core/lrg-math3d.h"
 #include "../groom/lrg-groom-private.h"
@@ -171,7 +172,7 @@ make_burden (LrgHeadwearComponent *self)
 	/* a lump of as many grams, which nobody sees: weight3d weighs what has a shape */
 	if (density > 0.0)
 	{
-		const gfloat side = (gfloat) cbrt (lrg_headwear_get_mass (self->headwear) / density);
+		const gfloat side = (gfloat) lrg_det_cbrt (lrg_headwear_get_mass (self->headwear) / density);
 
 		lrg_mesh_renderer_component_set_size (lump, side, side, side);
 	}
@@ -311,7 +312,7 @@ set_hull (LrgColliderComponent3D *collider,
 	{
 		/* evenly over all directions */
 		const gfloat y = 1.0f - 2.0f * ((gfloat) i + 0.5f) / HULL, flat = sqrtf (MAX (1.0f - y * y, 0.0f)), a = 2.39996323f * (gfloat) i;
-		const gfloat way[3] = { flat * cosf (a), y, flat * sinf (a) };
+		const gfloat way[3] = { flat * (gfloat) lrg_det_cos (a), y, flat * (gfloat) lrg_det_sin (a) };
 		gfloat       best = -G_MAXFLOAT;
 
 		for (v = 0; v < n; v++)
@@ -497,7 +498,7 @@ pull (LrgHeadwearComponent *self,
 	self->slid += self->slides * delta;
 	if (self->slides == 0.0f)
 		/* they put it straight */
-		self->slid *= expf (-delta / 1.0f);
+		self->slid *= (gfloat) lrg_det_exp (-delta / 1.0f);
 	if (self->slid > self->headwear->sits)
 	{
 		gfloat away[3];

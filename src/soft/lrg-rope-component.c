@@ -54,6 +54,9 @@ struct _LrgRopeComponent
 	LrgSubstance    *beside;         /* not owned, to compare: what it touched last, and how that holds */
 	gfloat           holds;
 	gchar           *past;
+	gfloat           ends[2][3];     /* where they were in the last step */
+	gboolean         away;           /* its past is of one that was put away, and they were there: */
+	gfloat           left[2][3];
 	gchar           *save_id;
 };
 
@@ -98,6 +101,8 @@ write_past (LrgRopeComponent *self)
 	_lrg_rope_save_state (self->rope, buffer);
 	g_free (self->past);
 	self->past = _lrg_make_to_text (buffer);
+	self->away = TRUE;
+	memcpy (self->left, self->ends, sizeof self->left);
 }
 
 static void
@@ -162,6 +167,18 @@ make_rope (LrgRopeComponent *self,
 	lrg_rope_set_iterations (self->rope, 24);
 	if (buffer != NULL && !_lrg_rope_load_state (self->rope, buffer))
 		lrg_warning (LRG_LOG_DOMAIN_WORLD3D, "a rope was saved otherwise than it is described now: it is new");
+	else if (buffer != NULL && self->away)
+	{
+		/* somebody put its ends elsewhere while it was not there: it went along */
+		gfloat by[2][3];
+		guint  i, k;
+
+		for (i = 0; i < 2; i++)
+			for (k = 0; k < 3; k++)
+				by[i][k] = ends[i][k] - self->left[i][k];
+		_lrg_rope_carry (self->rope, by[0], by[1]);
+	}
+	self->away = FALSE;
 	g_clear_pointer (&self->past, g_free);
 	self->seen = NAN;
 }
@@ -318,6 +335,7 @@ lrg_rope_component_fixed_update (LrgComponent *component,
 	lrg_rope_set_rests (self->rope, TRUE);
 	lrg_rope_set_damping (self->rope, self->damping);
 	lrg_rope_set_anchors (self->rope, ends[0], ends[1]);
+	memcpy (self->ends, ends, sizeof self->ends);
 	physics = lrg_world3d_get_physics (self->world);
 	if (self->collides && physics != NULL)
 		lie_on_bodies (self, physics, step);
@@ -420,6 +438,8 @@ lrg_rope_component_load (LrgSaveable     *saveable,
 	/* what is not made yet waits for that */
 	lrg_rope_component_reset (self);
 	self->past = g_steal_pointer (&past);
+	/* a save says where it was, wherever its entity is */
+	self->away = FALSE;
 	return TRUE;
 }
 

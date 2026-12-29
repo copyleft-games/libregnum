@@ -12,6 +12,7 @@
 
 #include <gio/gio.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-soft-private.h"
 
 #define STATE_MARK (0x314c4946u)      /* "FIL1" */
@@ -84,9 +85,9 @@ _lrg_soft_stuffing_ask (const SoftStuffing *law,
 
 		if (y > law->loose)
 		{
-			const gdouble whole = TEST_LOAD * pow (y, law->power);
+			const gdouble whole = TEST_LOAD * lrg_det_pow (y, law->power);
 
-			push = whole - TEST_LOAD * pow (law->loose, law->power);
+			push = whole - TEST_LOAD * lrg_det_pow (law->loose, law->power);
 			slope = law->power * whole / y * (1.0 - use->flat * (1.0 - u) * grip * grip) * x / (1.0 - strain);
 		}
 	}
@@ -104,7 +105,7 @@ _lrg_soft_stuffing_ask (const SoftStuffing *law,
 		else
 		{
 			const gdouble at = MIN (e, law->full - 0.02);
-			const gdouble gone = exp (-law->stiff * at / law->plateau);
+			const gdouble gone = lrg_det_exp (-law->stiff * at / law->plateau);
 			const gdouble near = law->full / (law->full - at);
 
 			push = hard * law->plateau * (1.0 - gone) * near;
@@ -186,7 +187,7 @@ _lrg_soft_stuffing_use (const SoftStuffing *law,
 		const gdouble most = law->kind == LRG_SOFT_FILLING_FOAM ? FOAM_WORN : FIBRE_WORN;
 
 		use->used += pace[1] * more / ONE_PRESS;
-		use->worn = MIN (MAX (use->worn, use->lumped + most * pow (use->used / MANY, OFTEN)), 0.6);
+		use->worn = MIN (MAX (use->worn, use->lumped + most * lrg_det_pow (use->used / MANY, OFTEN)), 0.6);
 	}
 	use->last = strain;
 }
@@ -231,7 +232,7 @@ read_law (LrgSoftFilling *self)
 		law->kind = LRG_SOFT_FILLING_FIBRES;
 		law->loft = loft;
 		law->power = CLAMP (lrg_stuff_ask_or (self->stuff, "loft-power", 3.0), 1.0, 12.0);
-		law->loose = pow (LOOSE_LOAD / TEST_LOAD, 1.0 / law->power);
+		law->loose = lrg_det_pow (LOOSE_LOAD / TEST_LOAD, 1.0 / law->power);
 		law->lost = CLAMP (lrg_stuff_ask_or (self->stuff, "loft-lost", 0.2), 0.0, 0.9);
 		law->lumps = CLAMP (lrg_stuff_ask_or (self->stuff, "lumps", 0.0), 0.0, 1.0);
 	}
@@ -366,7 +367,7 @@ find_whole (LrgSoftFilling *self)
 	if (self->law.kind == LRG_SOFT_FILLING_FOAM)
 		return self->mass / MAX (lrg_stuff_ask_or (self->stuff, "density", 30.0), 1.0);
 	/* side by side, each in a square of its width */
-	return self->law.n * self->law.length * pow (self->law.width + self->law.wire, 2.0);
+	return self->law.n * self->law.length * lrg_det_square (self->law.width + self->law.wire);
 }
 
 gdouble
@@ -426,7 +427,7 @@ lrg_soft_filling_press (LrgSoftFilling *self,
 	}
 	/* let go, it has no push: then that much slower than under a load that stays (Zener) */
 	if (self->law.time > 0.0)
-		self->use.slow += (self->law.slow * MAX (strain, 0.0) - self->use.slow) * -expm1 (-dt / (self->law.time * (1.0 - self->law.slow)));
+		self->use.slow += (self->law.slow * MAX (strain, 0.0) - self->use.slow) * -lrg_det_expm1 (-dt / (self->law.time * (1.0 - self->law.slow)));
 	self->use.way = CLAMP (self->use.way + (strain - self->use.last) / (SOFT_TURNS_IN * MAX (1.0 - strain, 0.005)), -1.0, 1.0);
 	_lrg_soft_stuffing_use (&self->law, &self->use, strain, self->pace);
 	/* what comes back late is lost by that already */

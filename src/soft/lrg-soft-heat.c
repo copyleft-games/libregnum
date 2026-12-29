@@ -16,6 +16,7 @@
 
 #include "config.h"
 
+#include "../core/lrg-detmath-private.h"
 #include "../substance/lrg-make-level-private.h"
 #include "../substance/lrg-substance-parts.h"
 #include "lrg-soft-private.h"
@@ -140,7 +141,7 @@ exchange (gdouble warmer,
 {
 	const gdouble both = holds_a * holds_b / (holds_a + holds_b);
 
-	return both > 0.0 ? warmer * both * -expm1 (-conducts * dt / both) : 0.0;
+	return both > 0.0 ? warmer * both * -lrg_det_expm1 (-conducts * dt / both) : 0.0;
 }
 
 void
@@ -182,7 +183,7 @@ _lrg_soft_heat_advance (SoftHeat *self,
 
 		if (over == 0.0 || !(self->holds[i] > 0.0))
 			continue;
-		goes = over * -expm1 (-self->airs[i] * dt / self->holds[i]);
+		goes = over * -lrg_det_expm1 (-self->airs[i] * dt / self->holds[i]);
 		self->warm[i] -= goes;
 		self->gone += goes * self->holds[i];
 	}
@@ -423,7 +424,7 @@ lay_out_rods (LrgSoftRods *rods,
 		{
 			mass += rods->mass[i];
 			if (i + 1u < strand->first + strand->n)
-				all += rods->length[i] * pow (rods->radius[i] + rods->radius[i + 1u], 2.0);
+				all += rods->length[i] * lrg_det_square (rods->radius[i] + rods->radius[i + 1u]);
 		}
 		for (i = strand->first; i + 1u < strand->first + strand->n; i++)
 		{

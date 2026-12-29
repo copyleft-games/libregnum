@@ -12,6 +12,7 @@
 
 #include <gio/gio.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-soft-private.h"
 
 #define MOST_CELLS  (32768u)
@@ -370,7 +371,7 @@ spread_skin (LrgSoftBody   *self,
 		for (k = 0; k < 3; k++)
 			t[k] = mesh->points + 3 * mesh->triangles[3 * i + k];
 		for (k = 0; k < 3; k++)
-			longest = MAX (longest, sqrt (pow (t[k][0] - t[(k + 1u) % 3u][0], 2.0) + pow (t[k][1] - t[(k + 1u) % 3u][1], 2.0) + pow (t[k][2] - t[(k + 1u) % 3u][2], 2.0)));
+			longest = MAX (longest, sqrt (lrg_det_square (t[k][0] - t[(k + 1u) % 3u][0]) + lrg_det_square (t[k][1] - t[(k + 1u) % 3u][1]) + lrg_det_square (t[k][2] - t[(k + 1u) % 3u][2])));
 		parts = CLAMP ((gint) ceil (longest / (0.4 * apart_by)), 1, 400);
 		for (a = 0; a <= parts; a++)
 			for (b = 0; b <= parts - a; b++)
@@ -531,7 +532,7 @@ spread_shell (const LrgSoftBody *self,
 				for (k = 0; k < 3; k++)
 					at[k] = points[3 * t[0] + k] + u * a[k] + v * b[k];
 				c = find_cell (self, self->low_rest, at, shares);
-				out[c] += (gfloat) (0.5 * soft_length (n) * self->shell / (parts * parts) / pow (self->size, 3.0));
+				out[c] += (gfloat) (0.5 * soft_length (n) * self->shell / (parts * parts) / lrg_det_cube (self->size));
 			}
 	}
 }
@@ -800,7 +801,7 @@ lrg_soft_body_new_ball (const LrgStuff *stuff,
 		for (j = 0; j <= parts; j++)
 			for (i = 0; i <= parts; i++)
 			{
-				const gdouble u = tan (0.25 * G_PI * (2.0 * i / parts - 1.0)), v = tan (0.25 * G_PI * (2.0 * j / parts - 1.0));
+				const gdouble u = lrg_det_tan (0.25 * G_PI * (2.0 * i / parts - 1.0)), v = lrg_det_tan (0.25 * G_PI * (2.0 * j / parts - 1.0));
 				gdouble       p[3];
 				gfloat        out[3];
 
@@ -850,8 +851,8 @@ lrg_soft_body_new_pillow (const LrgStuff *stuff,
 			for (i = 0; i <= n[0]; i++)
 			{
 				/* closer to each other near the seam, where it is round */
-				const gdouble u = -cos (G_PI * i / n[0]), v = -cos (G_PI * j / n[1]);
-				const gdouble high = pow ((1.0 - pow (fabs (u), 3.0)) * (1.0 - pow (fabs (v), 3.0)), 0.5);
+				const gdouble u = -lrg_det_cos (G_PI * i / n[0]), v = -lrg_det_cos (G_PI * j / n[1]);
+				const gdouble high = lrg_det_pow ((1.0 - lrg_det_cube (fabs (u))) * (1.0 - lrg_det_cube (fabs (v))), 0.5);
 				/* filled, its sides are drawn in between the corners */
 				const gdouble in = 0.06;
 				const gdouble x = half[0] * u * (1.0 - in * (1.0 - v * v)), z = half[2] * v * (1.0 - in * (1.0 - u * u));
@@ -945,6 +946,17 @@ lrg_soft_body_place (LrgSoftBody  *self,
 	self->fresh = TRUE;
 	self->told = FALSE;
 	wake_body (self);
+}
+
+void
+_lrg_soft_body_put (LrgSoftBody  *self,
+                    guint         frame,
+                    const gfloat *matrix)
+{
+	if (frame < self->frames->len)
+		g_array_index (self->frames, SoftFrame, frame).known = FALSE;
+	lrg_soft_body_set_frame (self, frame, matrix);
+	lrg_soft_body_place (self, matrix);
 }
 
 static void
@@ -1054,7 +1066,7 @@ lrg_soft_body_get_pressure (LrgSoftBody *self)
 	g_return_val_if_fail (LRG_IS_SOFT_BODY (self), 0.0);
 	if (self->shell <= 0.0)
 		return 0.0;
-	return (101325.0 + self->pressure) * self->gas * pow (self->volume / MAX (_lrg_soft_body_measure_volume (self), 0.05 * self->volume), 1.4) - 101325.0;
+	return (101325.0 + self->pressure) * self->gas * lrg_det_pow (self->volume / MAX (_lrg_soft_body_measure_volume (self), 0.05 * self->volume), 1.4) - 101325.0;
 }
 
 gdouble
@@ -1138,7 +1150,7 @@ find_bend (LrgSoftBody *self)
 	/* the skin is as large as what of the cubes it fills */
 	for (c = 0; c < self->n_cells; c++)
 		all += self->film[c];
-	return 1.5 * self->volume * self->shell / MAX (all * pow (self->size, 3.0), 1e-12);
+	return 1.5 * self->volume * self->shell / MAX (all * lrg_det_cube (self->size), 1e-12);
 }
 
 /* film: as firm as the pressure makes it */
@@ -1169,7 +1181,7 @@ tighten (LrgSoftBody *self,
 	{
 		/* it bursts: a slit as long as it is wide */
 		self->ripped++;
-		self->hole = MAX (self->hole, 0.1 * pow (self->volume, 2.0 / 3.0));
+		self->hole = MAX (self->hole, 0.1 * lrg_det_pow (self->volume, 2.0 / 3.0));
 	}
 }
 
@@ -1206,7 +1218,7 @@ lrg_soft_body_inflate (LrgSoftBody *self,
 	if (self->shell <= 0.0 || !(pressure > -101325.0) || !(pressure < 1e8))
 		return FALSE;
 	now = MAX (_lrg_soft_body_measure_volume (self), 0.05 * self->volume);
-	rest = (101325.0 + pressure) * pow (now / self->volume, 1.4) - 101325.0;
+	rest = (101325.0 + pressure) * lrg_det_pow (now / self->volume, 1.4) - 101325.0;
 	if (rest <= -101325.0 || rest > 1e8)
 		return FALSE;
 	self->pressure = rest;
@@ -1409,7 +1421,7 @@ blow_off (LrgSoftBody *self,
 {
 	const gdouble inner = 101325.0 + lrg_soft_body_get_pressure (self), outer = 101325.0;
 	const gdouble by = MAX (MIN (inner, outer) / MAX (inner, outer), 0.5283);
-	const gdouble flow = 0.61 * self->hole * MAX (inner, outer) * sqrt (2.0 * 3.5 / (AIR_CONSTANT * ROOM) * MAX (pow (by, 2.0 / 1.4) - pow (by, 2.4 / 1.4), 0.0));
+	const gdouble flow = 0.61 * self->hole * MAX (inner, outer) * sqrt (2.0 * 3.5 / (AIR_CONSTANT * ROOM) * MAX (lrg_det_pow (by, 2.0 / 1.4) - lrg_det_pow (by, 2.4 / 1.4), 0.0));
 	const gdouble whole = (101325.0 + self->pressure) * self->volume / (AIR_CONSTANT * ROOM);
 	const gdouble before = self->gas;
 	/* no further than to where nothing drives it any more */

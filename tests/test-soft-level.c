@@ -509,6 +509,52 @@ test_friction (void)
 	g_assert_cmpfloat (gone[1], <, 0.02);
 }
 
+/* Wet it slides where it lay dry: on a slope between what its pair says of both. */
+static void
+test_wet_friction (void)
+{
+	LrgSubstanceLibrary        *library = lrg_substance_library_get_default ();
+	LrgSubstance               *rubber = lrg_substance_library_get (library, "rubber", NULL);
+	LrgSubstance               *concrete = lrg_substance_library_get (library, "concrete", NULL);
+	g_autoptr(LrgSubstancePair) pair = lrg_substance_library_get_pair (library, rubber, concrete);
+	gdouble                     says[2], gone[2];
+	guint                       i;
+
+	g_assert_nonnull (pair);
+	switch_on ("soft");
+	for (i = 0; i < 2; i++)
+		says[i] = lrg_substance_pair_get_friction_at_rest (pair, i, 293.0);
+	g_assert_cmpfloat (says[1], <, 0.9 * says[0]);
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgWorld3D) world = new_world ();
+		LrgSoftBodyComponent *body = lrg_soft_body_component_new ();
+		LrgWeightComponent   *made = lrg_weight_component_new (NULL);
+		LrgEntity3D          *floor = add_box (world, "floor", 0.0, 9.0, 0.5, 9.0, 0.0, -0.5, 0.0);
+		LrgEntity3D          *block;
+		const gfloat          slope[3] = { -9.81f * (gfloat) (0.5 * (says[0] + says[1])), -9.81f, 0.0f };
+		gfloat                at[3], from;
+
+		g_object_set (made, "made-of", "concrete", NULL);
+		give (floor, made);
+		/* low and wide: it is not to fall over */
+		block = add_part (world, NULL, "block", body, 0.0, 0.05, 0.0);
+		g_object_set (body, "material", "rubber", "size-x", 0.4f, "size-y", 0.1f, "size-z", 0.4f, "cell", 0.05f, NULL);
+		run (world, 0.3);
+		lrg_entity3d_get_world_position (block, at);
+		from = at[0];
+		/* it has touched dry already */
+		lrg_soft_thing_set_state (LRG_SOFT_THING (lrg_soft_body_component_get_body (body)), 293.0, i);
+		(void) lrg_dynamics_world_set_gravity (lrg_world3d_get_physics (world), slope, NULL);
+		run (world, 1.0);
+		lrg_entity3d_get_world_position (block, at);
+		gone[i] = from - at[0];
+	}
+	g_test_message ("on a slope between %.2f and %.2f it goes %.3f m dry and %.3f m wet in a second", says[1], says[0], gone[0], gone[1]);
+	g_assert_cmpfloat (gone[1], >, 0.1);
+	g_assert_cmpfloat (gone[0], <, 0.3 * gone[1]);
+}
+
 typedef struct
 {
 	LrgWorld3D           *world;
@@ -624,6 +670,116 @@ test_saved (void)
 	compare (&first, &second, 1e-4);
 	g_object_unref (first.world);
 	g_object_unref (second.world);
+}
+
+/* Switched off, carried elsewhere with what they are on, and switched on again: they are there, as
+ * they were, and nothing is thrown back to where it was. */
+static void
+test_moved_away (void)
+{
+	Room          room;
+	LrgComponent *parts[3];
+	LrgEntity3D  *wall;
+	const gfloat *points;
+	const gfloat  there[3] = { -3.0f, 1.0f, 4.0f }, ball_there[3] = { 0.5f, 0.15f, 3.0f }, crate_there[3] = { 3.0f, 0.4f, 1.0f };
+	gfloat        at[3], before[3];
+	guint         i, n;
+
+	switch_on ("soft");
+	furnish (&room);
+	run (room.world, 1.5);
+	parts[0] = LRG_COMPONENT (room.rod);
+	parts[1] = LRG_COMPONENT (room.spring);
+	parts[2] = LRG_COMPONENT (room.body);
+	points = lrg_soft_thing_get_points (LRG_SOFT_THING (lrg_rod_component_get_rods (room.rod)), &n);
+	memcpy (before, points + n - 3, sizeof before);
+	for (i = 0; i < 3; i++)
+		lrg_component_set_enabled (parts[i], FALSE);
+	run (room.world, 0.1);
+	wall = lrg_entity3d_get_parent (lrg_component_get_entity (parts[0]));
+	lrg_entity3d_set_position (wall, there);
+	lrg_entity3d_set_position (room.ball, ball_there);
+	lrg_entity3d_set_position (room.crate, crate_there);
+	run (room.world, 0.1);
+	for (i = 0; i < 3; i++)
+		lrg_component_set_enabled (parts[i], TRUE);
+	run (room.world, 0.5);
+	lrg_entity3d_get_world_position (room.ball, at);
+	g_test_message ("the ball lies at %.3f %.3f %.3f", at[0], at[1], at[2]);
+	g_assert_cmpfloat_with_epsilon (at[0], ball_there[0], 0.03);
+	g_assert_cmpfloat_with_epsilon (at[2], ball_there[2], 0.03);
+	g_assert_cmpfloat_with_epsilon (at[1], 0.15, 0.05);
+	points = lrg_soft_thing_get_points (LRG_SOFT_THING (lrg_rod_component_get_rods (room.rod)), &n);
+	for (i = 0; i < n; i += 3)
+		g_assert_true (isfinite (points[i]) && points[i + 2] > 3.9f && points[i + 2] < 4.1f);
+	g_assert_cmpfloat_with_epsilon (points[n - 3], before[0], 0.01);
+	g_assert_cmpfloat_with_epsilon (points[n - 2], before[1], 0.01);
+	g_assert_cmpfloat_with_epsilon (points[n - 1], before[2] + 4.0f, 0.01);
+	g_object_unref (room.world);
+}
+
+/* A host that began anew, and things that are not there yet as the host tells of them. */
+static void
+test_net_again (void)
+{
+	Room                  host, guest;
+	g_autoptr(LrgSoftNet) here = NULL;
+	g_autoptr(LrgSoftNet) there = NULL;
+	g_autoptr(GBytes)     all = NULL;
+	g_autoptr(GBytes)     news = NULL;
+	g_autoptr(GError)     error = NULL;
+
+	switch_on ("soft");
+	furnish (&host);
+	furnish (&guest);
+	here = lrg_soft_net_new (host.world, TRUE);
+	there = lrg_soft_net_new (guest.world, FALSE);
+	run (host.world, 1.0);
+	hit_the_rod (&host, 0.2);
+	run (host.world, 2.0);
+	/* the guest has the rod switched off: it waits for that, and asks no more */
+	lrg_component_set_enabled (LRG_COMPONENT (guest.rod), FALSE);
+	run (guest.world, 0.5);
+	all = lrg_soft_net_make_state (here);
+	g_assert_true (lrg_soft_net_apply (there, all, &error));
+	g_assert_no_error (error);
+	g_assert_false (lrg_soft_net_needs_state (there));
+	run (guest.world, 0.5);
+	g_assert_false (lrg_soft_net_needs_state (there));
+	lrg_component_set_enabled (LRG_COMPONENT (guest.rod), TRUE);
+	run (guest.world, 2.0);
+	run (host.world, 2.0);
+	compare (&host, &guest, 0.004);
+	/* another host, whose numbers begin from 1 again */
+	g_clear_object (&here);
+	here = lrg_soft_net_new (host.world, TRUE);
+	g_clear_pointer (&news, g_bytes_unref);
+	news = lrg_soft_net_take_events (here);
+	hit_the_rod (&host, 0.3);
+	run (host.world, 2.0);
+	g_clear_pointer (&news, g_bytes_unref);
+	news = lrg_soft_net_take_events (here);
+	g_assert_nonnull (news);
+	g_assert_true (lrg_soft_net_apply (there, news, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_soft_net_needs_state (there));
+	g_clear_pointer (&all, g_bytes_unref);
+	all = lrg_soft_net_make_state (here);
+	g_assert_true (lrg_soft_net_apply (there, all, &error));
+	g_assert_false (lrg_soft_net_needs_state (there));
+	run (guest.world, 1.5);
+	run (host.world, 1.5);
+	compare (&host, &guest, 0.004);
+	/* and it goes on from there */
+	hit_the_rod (&host, 0.4);
+	run (host.world, 2.0);
+	g_clear_pointer (&news, g_bytes_unref);
+	news = lrg_soft_net_take_events (here);
+	g_assert_nonnull (news);
+	g_assert_true (lrg_soft_net_apply (there, news, &error));
+	g_assert_false (lrg_soft_net_needs_state (there));
+	g_object_unref (host.world);
+	g_object_unref (guest.world);
 }
 
 /* The host bends, the guest shows it; by itself nothing stays bent there. */
@@ -774,8 +930,11 @@ main (int    argc,
 	g_test_add_func ("/soft-level/shared", test_shared);
 	g_test_add_func ("/soft-level/mesh", test_mesh);
 	g_test_add_func ("/soft-level/friction", test_friction);
+	g_test_add_func ("/soft-level/wet-friction", test_wet_friction);
+	g_test_add_func ("/soft-level/moved-away", test_moved_away);
 	g_test_add_func ("/soft-level/saved", test_saved);
 	g_test_add_func ("/soft-level/net", test_net);
+	g_test_add_func ("/soft-level/net-again", test_net_again);
 	g_test_add_func ("/soft-level/types", test_types);
 	return g_test_run ();
 }

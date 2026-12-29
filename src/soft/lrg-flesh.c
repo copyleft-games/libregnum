@@ -16,6 +16,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "../animation/lrg-rig-private.h"
 #include "../physics/lrg-dynamics-private.h"
 #include "../substance/lrg-stuff.h"
@@ -221,7 +222,7 @@ apart (const gfloat *a,
 static gdouble
 round_the_belly (gfloat angle)
 {
-	return 0.75 + 0.25 * cos (angle);
+	return 0.75 + 0.25 * lrg_det_cos (angle);
 }
 
 static void
@@ -286,7 +287,7 @@ add_region (LrgFlesh    *self,
 		{
 			const gfloat angle = field->left * (gfloat) G_PI / 180.0f + step * (gfloat) column;
 			const gfloat s = field->from + (field->to - field->from) * ((gfloat) row + 0.5f) / (gfloat) field->rows;
-			const gfloat c = cosf (angle), n = sinf (angle);
+			const gfloat c = (gfloat) lrg_det_cos (angle), n = (gfloat) lrg_det_sin (angle);
 			gfloat       r = radii[0] + (radii[1] - radii[0]) * CLAMP (s, 0.0f, 1.0f);
 			gfloat       over = 0.0f, turn = 1.0f, up = 0.0f;
 			FleshPad     pad;
@@ -298,8 +299,8 @@ add_region (LrgFlesh    *self,
 			{
 				const gfloat tilt = MIN (-s * length / (0.75f * r), 1.1f);
 
-				turn = cosf (tilt);
-				up = -sinf (tilt);
+				turn = (gfloat) lrg_det_cos (tilt);
+				up = -(gfloat) lrg_det_sin (tilt);
 				over = up * r;
 			}
 			else
@@ -508,10 +509,10 @@ work_out (LrgFlesh *self)
 		pad->mass = 0.5f * pad->column;
 		pad->carried = pad->column * (gfloat) (2.0 / G_PI);
 		/* f = sqrt (G / rho) / 4 H with G = mu (f / f0)^p, solved for f */
-		power = 2.0 / G_PI * atan (pad->loss);
+		power = 2.0 / G_PI * lrg_det_atan (pad->loss);
 		f = sqrt (pad->mu / (heavy / pad->high)) / (4.0 * pad->high);
-		f = pow (f * pow (set[FLESH_RATE_FROM], -0.5 * power), 1.0 / (1.0 - 0.5 * power));
-		pad->shear = (gfloat) (pad->mu * MAX (pow (f / set[FLESH_RATE_FROM], power), 1.0));
+		f = lrg_det_pow (f * lrg_det_pow (set[FLESH_RATE_FROM], -0.5 * power), 1.0 / (1.0 - 0.5 * power));
+		pad->shear = (gfloat) (pad->mu * MAX (lrg_det_pow (f / set[FLESH_RATE_FROM], power), 1.0));
 		pad->k_along = (gfloat) (pad->shear * pad->area * pad->taper * G_PI * G_PI / (8.0 * pad->high));
 		/* pressed or drawn out, what does not change its volume is three times as stiff */
 		pad->k_across = 3.0f * pad->k_along;

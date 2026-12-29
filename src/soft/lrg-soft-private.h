@@ -19,6 +19,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-soft-body.h"
 #include "lrg-soft-filling.h"
 #include "lrg-soft-rods.h"
@@ -114,8 +115,8 @@ soft_quat_exp (const gdouble *r,
 	{
 		const gdouble half = sqrt (h);
 
-		s = 0.5 * sin (half) / half;
-		c = cos (half);
+		s = 0.5 * lrg_det_sin (half) / half;
+		c = lrg_det_cos (half);
 	}
 	out[0] = s * r[0];
 	out[1] = s * r[1];
@@ -136,7 +137,7 @@ soft_quat_log (const gdouble *q,
 		/* the series of the arc sine */
 		s = sign * 2.0 * (1.0 + h * (1.0 / 6.0 + h * (3.0 / 40.0 + h * (15.0 / 336.0 + h * (105.0 / 3456.0 + h * (945.0 / 42240.0 + h * 10395.0 / 599040.0))))));
 	else
-		s = sign * 2.0 * atan2 (sqrt (h), sign * q[3]) / sqrt (h);
+		s = sign * 2.0 * lrg_det_atan2 (sqrt (h), sign * q[3]) / sqrt (h);
 
 	out[0] = s * q[0];
 	out[1] = s * q[1];
@@ -277,6 +278,7 @@ typedef struct
 	gboolean        slept;           /* a frame ago */
 	SoftHeat       *heat;            /* NULL: what it loses is gone */
 	guint           heat_layout;
+	guint           states;          /* how often its warmth or wetness became another */
 } SoftThing;
 
 /* the largest strain that stays in rods */
@@ -525,6 +527,14 @@ struct _LrgSoftRods
 
 /* masses and stiffness, when material, thickness or water changed */
 G_GNUC_INTERNAL void     _lrg_soft_rods_refresh     (LrgSoftRods      *self);
+/* all of it from where @from is to @to, as it is; what frame 0 holds goes along with that */
+G_GNUC_INTERNAL void     _lrg_soft_rods_carry       (LrgSoftRods      *self,
+                                                     const gfloat     *from,
+                                                     const gfloat     *to);
+/* as lrg_soft_body_place(), and @frame is there at once too: it did not go there */
+G_GNUC_INTERNAL void     _lrg_soft_body_put         (LrgSoftBody      *self,
+                                                     guint             frame,
+                                                     const gfloat     *matrix);
 /* at a new substep: x*, v^, first guess, ends that are held */
 G_GNUC_INTERNAL void     _lrg_soft_strand_predict   (LrgSoftRods      *self,
                                                      SoftStrand       *strand,
@@ -1040,6 +1050,9 @@ G_GNUC_INTERNAL gdouble   _lrg_soft_body_bears       (const LrgSoftBody *self,
 G_GNUC_INTERNAL gboolean  _lrg_soft_body_breaks      (const LrgSoftBody *self,
                                                       const SoftGuest *guest);
 /* that of a guest which is in it; NULL: it is not */
+/* that of one that lay in it when a state was saved, and lies there now; NULL: none */
+G_GNUC_INTERNAL SoftWay * _lrg_soft_body_claim_way   (LrgSoftBody     *self,
+                                                      const SoftGuest *guest);
 G_GNUC_INTERNAL SoftWay * _lrg_soft_body_find_way    (const LrgSoftBody *self,
                                                       guint           number);
 /* after a frame */

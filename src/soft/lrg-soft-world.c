@@ -15,6 +15,7 @@
 
 #include "config.h"
 
+#include "../core/lrg-detmath-private.h"
 #include "../lrg-log.h"
 #include "../physics/lrg-collide.h"
 #include "../physics/lrg-dynamics-private.h"
@@ -2034,7 +2035,7 @@ move_strand (System         *sys,
 		{
 			weight += rods->mass[i] * rods->length[i + 1u < first + strand->n ? i : i - 1u];
 			for (k = 0; k < 3; k++)
-				moving += 0.5 * rods->mass[i] * pow ((rods->x[3 * i + k] - rods->xs[3 * i + k]) / step->b, 2.0);
+				moving += 0.5 * rods->mass[i] * lrg_det_square ((rods->x[3 * i + k] - rods->xs[3 * i + k]) / step->b);
 		}
 		/* what is left after it is less by about as much as this look was short */
 		if (-promised * MIN (turn / SOFT_WILD, 1.0) > LOOSE * moving + 1e-6 * weight * soft_length (step->gravity))
@@ -2648,7 +2649,7 @@ count_substeps (Island     *island,
 					pace *= mass / other->on.body.guest->mass;
 				fastest = MAX (fastest, pace);
 				/* nor may it go through much of a cube at once: what is bent there swings as fast */
-				fastest = MAX (fastest, pow (speed / (OF_A_CUBE * body->size), 2.0));
+				fastest = MAX (fastest, lrg_det_square (speed / (OF_A_CUBE * body->size)));
 			}
 	}
 	/* and what was pressed and is let go does as much by itself */
@@ -2661,7 +2662,7 @@ count_substeps (Island     *island,
 		/* While it swings on what it touches a step takes w h of a swing's energy, as a loss factor would
 		 * (somewhat less by what is taken off again).  Two times that of the material is what it may. */
 		if (body != NULL && island->touches->len > 0 && find_speed (body->v, body->n) > HIT_SPEED)
-			fastest = MAX (fastest, body->pace / pow (2.0 * MAX (body->numbers.damping, 0.03), 2.0));
+			fastest = MAX (fastest, body->pace / lrg_det_square (2.0 * MAX (body->numbers.damping, 0.03)));
 	}
 	return CLAMP ((guint) ceil (dt * sqrt (fastest)), usual, MAX (usual, MOST_IN_HIT));
 }
@@ -3312,6 +3313,8 @@ detect (gpointer data,
 			                         lrg_physics_shape_get_kind (partner->guest->shape) == LRG_PHYSICS_SHAPE_KIND_SPHERE;
 			SoftWay       *way = goes_in ? _lrg_soft_body_find_way (body, partner->guest->number) : NULL;
 
+			if (goes_in && way == NULL && body->ways != NULL)
+				way = _lrg_soft_body_claim_way (body, partner->guest);
 			if (way != NULL)
 				way->near = TRUE;
 			if (way != NULL && way->age->len > 1u && way->alone > 0.03 && !_lrg_soft_way_has (body, way, partner->guest))
@@ -3319,7 +3322,8 @@ detect (gpointer data,
 				way->done = way->moved = TRUE;
 				way = NULL;
 			}
-			if (goes_in && way == NULL && partner->guest->moves && _lrg_soft_body_breaks (body, partner->guest))
+			/* with somebody else's world nothing new goes in: the host tells what did */
+			if (goes_in && way == NULL && !body->guest && partner->guest->moves && _lrg_soft_body_breaks (body, partner->guest))
 				way = _lrg_soft_body_meet (body, partner->guest, run->dt);
 			for (i = 0; way != NULL && i < way->n_front; i++)
 			{
@@ -3448,6 +3452,7 @@ typedef struct
 {
 	gdouble hold, slide;
 	guint   seen;
+	guint   states;          /* of the two: when they get wet or warm it is another one */
 } Friction;
 
 static guint
@@ -3474,6 +3479,7 @@ find_friction (LrgSoftWorld *self,
                gdouble      *out_slide)
 {
 	const PairKey key = { thing, other != NULL ? (gpointer) other : GUINT_TO_POINTER (body) };
+	const guint   states = _lrg_soft_thing_look (thing)->states + (other != NULL ? _lrg_soft_thing_look (other)->states : 0);
 	Friction     *known;
 
 	*out_hold = self->hold;
@@ -3481,14 +3487,16 @@ find_friction (LrgSoftWorld *self,
 	if (self->friction == NULL)
 		return;
 	known = g_hash_table_lookup (self->frictions, &key);
-	if (known == NULL)
+	if (known == NULL || known->states != states)
 	{
 		known = g_new0 (Friction, 1);
+		known->states = states;
 		known->hold = self->hold;
 		known->slide = self->slide;
 		self->friction (thing, other, body, &known->hold, &known->slide, self->friction_data);
 		known->slide = isfinite (known->slide) ? CLAMP (known->slide, 0.0, 10.0) : self->slide;
 		known->hold = isfinite (known->hold) ? CLAMP (known->hold, known->slide, 10.0) : known->slide;
+		/* in the place of the old one, if there was one */
 		g_hash_table_insert (self->frictions, g_memdup2 (&key, sizeof key), known);
 	}
 	known->seen = self->frame;
@@ -3795,7 +3803,7 @@ find_partners (LrgSoftWorld *self,
 				continue;
 			partner.guest = guest;
 			partner.speed = soft_length (guest->start_v);
-			partner.speed += soft_length (guest->start_w) * 0.5 * sqrt (pow (b[0] - a[0], 2.0) + pow (b[1] - a[1], 2.0) + pow (b[2] - a[2], 2.0));
+			partner.speed += soft_length (guest->start_w) * 0.5 * sqrt (lrg_det_square (b[0] - a[0]) + lrg_det_square (b[1] - a[1]) + lrg_det_square (b[2] - a[2]));
 			for (k = 0; k < 3; k++)
 			{
 				from[k] = a[k];
@@ -3825,9 +3833,9 @@ find_partners (LrgSoftWorld *self,
 		{
 			lrg_physics_shape_get_local_bounds (collider->shape, low, high);
 			for (k = 0; k < 3; k++)
-				wide += pow (MAX (fabs (low[k]), fabs (high[k])), 2.0);
+				wide += lrg_det_square (MAX (fabs (low[k]), fabs (high[k])));
 			for (k = 0; k < 3; k++)
-				far += pow (MAX (MAX (it->low[k] - collider->x[k], collider->x[k] - it->high[k]), 0.0), 2.0);
+				far += lrg_det_square (MAX (MAX (it->low[k] - collider->x[k], collider->x[k] - it->high[k]), 0.0));
 			partner.crept = sqrt (far) < sqrt (wide) + 0.02;
 		}
 		find_friction (self, thing, NULL, LRG_DYNAMICS_WORLD_BODY, &partner.hold, &partner.slide);
@@ -4751,9 +4759,9 @@ find_drag (LrgSoftWorld *self,
 			reynolds = self->air * speed * wide / AIR_THICKNESS;
 			/* a round bar across the wind: drag by 1 + 10 / Re^(2/3) (known, not looked up);
 			 * along it only what clings counts, half as much as across (a guess) */
-			thin = 10.0 / pow (MAX (reynolds, 1e-3), 2.0 / 3.0);
+			thin = 10.0 / lrg_det_pow (MAX (reynolds, 1e-3), 2.0 / 3.0);
 			rods->drags[2 * i] = 0.5 * self->air * speed * wide * l * (1.0 + thin);
-			rods->drags[2 * i + 1] = 0.5 * self->air * speed * wide * l * 0.5 * MIN (thin, 10.0 / pow (MAX (reynolds, 1e-3), 0.5));
+			rods->drags[2 * i + 1] = 0.5 * self->air * speed * wide * l * 0.5 * MIN (thin, 10.0 / lrg_det_pow (MAX (reynolds, 1e-3), 0.5));
 			/* a breeze keeps nobody asleep */
 			if (strand->asleep && soft_length (rods->air + 3 * i) > 0.3)
 			{
@@ -5482,8 +5490,10 @@ before_bodies (LrgDynamicsWorld *physics,
                gfloat            dt,
                LrgSoftWorld     *self)
 {
-	gfloat gravity[3];
-	guint  k;
+	/* who hears that something snapped may let go of the whole level */
+	g_autoptr(LrgSoftWorld) held = g_object_ref (self);
+	gfloat                  gravity[3];
+	guint                   k;
 
 	lrg_dyn_world_get_gravity (physics, gravity);
 	for (k = 0; k < 3; k++)
@@ -5754,7 +5764,9 @@ lrg_soft_world_step (LrgSoftWorld *self,
 	g_return_if_fail (LRG_IS_SOFT_WORLD (self));
 	if (self->physics != NULL || !(dt > 0.0) || !isfinite (dt))
 		return;
+	g_object_ref (self);
 	do_frame (self, MIN (dt, 0.1));
+	g_object_unref (self);
 }
 
 void

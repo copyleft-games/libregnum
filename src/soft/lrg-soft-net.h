@@ -101,8 +101,9 @@ GBytes * lrg_soft_net_make_state (LrgSoftNet *self);
  * @bytes: what the host sent, of either kind
  * @error: return location for a #GError
  *
- * What is about a thing that is not here yet is dropped, and asked for again
- * (lrg_soft_net_needs_state()).
+ * What is about a thing that is not here, is switched off or is not made yet waits for that, the
+ * last of each: there is no need to ask again.  News of a host that began anew count for
+ * nothing until its state is here (lrg_soft_net_needs_state()).
  *
  * Returns: %FALSE with @error set for bytes that make no sense; nothing is changed then
  *
@@ -117,8 +118,8 @@ gboolean lrg_soft_net_apply (LrgSoftNet  *self,
  * lrg_soft_net_needs_state:
  * @self: an #LrgSoftNet
  *
- * Returns: %TRUE when something is missing: at first, after a message that was lost, or for a
- *   thing that was not there.  Ask the host for lrg_soft_net_make_state()
+ * Returns: %TRUE when something is missing: at first, after a message that was lost, or when
+ *   another host speaks.  Ask the host for lrg_soft_net_make_state()
  *
  * Since: 0.45
  */

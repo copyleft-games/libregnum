@@ -657,6 +657,25 @@ _lrg_rope_save_state (LrgRope        *self,
     }
 }
 
+void
+_lrg_rope_carry (LrgRope      *self,
+                 const gfloat *start,
+                 const gfloat *end)
+{
+    guint i;
+    guint k;
+
+    for (i = 0; i <= self->segments; i++)
+        for (k = 0; k < 3; k++)
+        {
+            const gfloat t = (gfloat)i / (gfloat)self->segments;
+            const gfloat by = (1.0f - t) * start[k] + t * end[k];
+
+            self->points[3 * i + k] += by;
+            self->previous[3 * i + k] += by;
+        }
+}
+
 gboolean
 _lrg_rope_load_state (LrgRope        *self,
                       LrgStateBuffer *buffer)

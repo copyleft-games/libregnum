@@ -14,6 +14,7 @@
 
 #include "config.h"
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-soft-private.h"
 
 #define FILM_ON_FILM (0.25)         /* of its volume, a guess */
@@ -338,7 +339,7 @@ find_loss (const LrgSoftBody *self)
 		return self->numbers.damping + CRUMPLES * MAX (1.0 - p / LIMP_BELOW, 0.0);
 	if (self->eats <= 0.0 || self->shell <= 0.0)
 		return self->numbers.damping;
-	return CLAMP ((-log ((p + self->keeps) / (p + self->eats)) - SOFT_BALL_FREE) / SOFT_BALL_LOSS, 0.0, 3.0);
+	return CLAMP ((-lrg_det_log ((p + self->keeps) / (p + self->eats)) - SOFT_BALL_FREE) / SOFT_BALL_LOSS, 0.0, 3.0);
 }
 
 static gdouble measure_volume (LrgSoftBody *self, gdouble *out_way);
@@ -348,7 +349,7 @@ static gdouble
 find_gas (const LrgSoftBody *self,
           gdouble            volume)
 {
-	return (101325.0 + self->pressure) * self->gas * pow (self->volume / MAX (volume, 0.05 * self->volume), 1.4);
+	return (101325.0 + self->pressure) * self->gas * lrg_det_pow (self->volume / MAX (volume, 0.05 * self->volume), 1.4);
 }
 
 /* the volume of a cube by that at rest */
@@ -389,7 +390,7 @@ _lrg_soft_body_predict (LrgSoftBody    *self,
 		self->stuffed->fresh = TRUE;
 	/* what is too hard for the steps there are is taken for softer than it is, or it would
 	 * fly apart: sound may go through SOFT_MOST_CELLS cubes in one of them */
-	self->tame = MIN (pow (SOFT_MOST_CELLS * self->size / step->h, 2.0) * self->numbers.density / self->numbers.stiffness, 1.0);
+	self->tame = MIN (lrg_det_square (SOFT_MOST_CELLS * self->size / step->h) * self->numbers.density / self->numbers.stiffness, 1.0);
 	for (i = 0; i < 3 * self->n; i++)
 	{
 		self->xs[i] = step->first ? self->x[i] : self->x[i] + (self->x[i] - self->x1[i]) * third;
@@ -614,7 +615,7 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 		/* the air it pushes away less the gas in it, and what brakes it, on all alike */
 		const gdouble volume = MAX (_lrg_soft_body_measure_volume (self), 0.0);
 		const gdouble gas = self->shell > 0.0 ? self->gas_density * (101325.0 + self->pressure) / 101325.0 * self->gas * self->volume : 0.0;
-		const gdouble wide = G_PI * pow (3.0 * volume / (4.0 * G_PI), 2.0 / 3.0);
+		const gdouble wide = G_PI * lrg_det_pow (3.0 * volume / (4.0 * G_PI), 2.0 / 3.0);
 		gdouble       all = 0.0, by_mass, v[3] = { 0.0, 0.0, 0.0 };
 
 		for (i = 0; i < self->n; i++)
@@ -736,7 +737,7 @@ let_yield (LrgSoftBody    *self,
 	{
 		/* a part of a dent comes and goes slowly; the rest follows its curve */
 		const SoftStuffed *in = self->stuffed;
-		const gdouble      now = in->time[cell] > 0.0 && step->comes_back > 0.0 ? -expm1 (-step->h / in->time[cell]) : 1.0;
+		const gdouble      now = in->time[cell] > 0.0 && step->comes_back > 0.0 ? -lrg_det_expm1 (-step->h / in->time[cell]) : 1.0;
 		const gdouble      most = step->comes_back > 0.0 ? in->slow[cell] : 0.0;
 		gdouble            whole[6];
 
@@ -763,7 +764,7 @@ let_yield (LrgSoftBody    *self,
 			const gdouble air = in->gasps > 0.0 && goes <= 0.0 ? 0.0 : in->air[cell] / step->h * goes;
 
 			_lrg_soft_heat_add (_lrg_soft_thing_look (LRG_SOFT_THING (self))->heat, cell, SOFT_LOST_DAMPED,
-			                    (pushes * (1.0 - keeps) + air) * goes * self->tame * pow (self->size, 3.0) * self->solid[cell]);
+			                    (pushes * (1.0 - keeps) + air) * goes * self->tame * lrg_det_cube (self->size) * self->solid[cell]);
 		}
 		in->way[cell] = _lrg_soft_stuffed_turn (in, cell, much);
 		in->last[cell] = much;
@@ -772,7 +773,7 @@ let_yield (LrgSoftBody    *self,
 	}
 	if (self->recovers && step->comes_back > 0.0)
 	{
-		const gdouble stays = exp (-step->h / step->comes_back);
+		const gdouble stays = lrg_det_exp (-step->h / step->comes_back);
 
 		for (k = 0; k < 6; k++)
 			set[k] *= stays;
@@ -810,7 +811,7 @@ let_yield (LrgSoftBody    *self,
 		for (k = 0; k < 6; k++)
 			all += (k < 3 ? 1.0 : 2.0) * s[k] * e[k];
 		_lrg_soft_heat_add (_lrg_soft_thing_look (LRG_SOFT_THING (self))->heat, cell, SOFT_LOST_BENT,
-		                    0.5 * all * (1.0 - (1.0 - much) * (1.0 - much)) * pow (self->size, 3.0) * self->fill[cell]);
+		                    0.5 * all * (1.0 - (1.0 - much) * (1.0 - much)) * lrg_det_cube (self->size) * self->fill[cell]);
 	}
 	/* no further than half its size at once */
 	for (k = 0; k < 6; k++)
@@ -1057,7 +1058,7 @@ _lrg_soft_body_finish (LrgSoftBody    *self,
 	self->pace = soft_find_pace (self->swing, strained, moving, self->lowest);
 	pay_back (self, step);
 	if (self->shell > 0.0 && self->leak > 0.0)
-		self->gas *= exp (-self->leak * step->h * CLAMP (self->press / MAX (self->pressure, 1.0), 0.0, 10.0));
+		self->gas *= lrg_det_exp (-self->leak * step->h * CLAMP (self->press / MAX (self->pressure, 1.0), 0.0, 10.0));
 	self->fresh = FALSE;
 	return TRUE;
 }
@@ -1092,7 +1093,7 @@ _lrg_soft_body_measure_energy (LrgSoftBody *self)
 		const gdouble volume = MAX (measure_volume (self, NULL), 0.05 * self->volume);
 		const gdouble inner = (101325.0 + self->pressure) * self->gas;
 
-		all += inner * self->volume / 0.4 * (pow (self->volume / volume, 0.4) - 1.0) + 101325.0 * (volume - self->volume);
+		all += inner * self->volume / 0.4 * (lrg_det_pow (self->volume / volume, 0.4) - 1.0) + 101325.0 * (volume - self->volume);
 	}
 	return all;
 }

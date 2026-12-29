@@ -15,6 +15,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "../animation/lrg-rig-private.h"
 #include "../physics/lrg-dynamics-private.h"
 #include "../world3d/lrg-world3d-physics-private.h"
@@ -148,8 +149,8 @@ _lrg_flesh_press (gfloat  mu,
 {
 	/* Ogden, one term, pressed from one side and free to the others */
 	const gfloat l = CLAMP (left, LEAST_LEFT, 2.0f);
-	const gfloat a = powf (l, -0.5f * alpha - 1.0f);
-	const gfloat b = powf (l, alpha - 1.0f);
+	const gfloat a = (gfloat) lrg_det_pow (l, -0.5f * alpha - 1.0f);
+	const gfloat b = (gfloat) lrg_det_pow (l, alpha - 1.0f);
 
 	if (out_slope != NULL)
 		*out_slope = 2.0f * mu / alpha * ((0.5f * alpha + 1.0f) * a + (alpha - 1.0f) * b) / l;
@@ -1366,7 +1367,7 @@ _lrg_flesh_touch (LrgFlesh         *self,
 		}
 		pad->force = touch->sum[0] / dt;
 		/* what slides takes its hold along */
-		if (hypotf (touch->sum[1], touch->sum[2]) > 0.98f * most)
+		if ((gfloat) lrg_det_hypot (touch->sum[1], touch->sum[2]) > 0.98f * most)
 		{
 			const gfloat *m = self->world + 16 * pad->bone;
 			gfloat        aside[3], along;

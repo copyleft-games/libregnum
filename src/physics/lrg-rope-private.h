@@ -32,5 +32,10 @@ void     _lrg_rope_save_state (LrgRope        *self,
 G_GNUC_INTERNAL
 gboolean _lrg_rope_load_state (LrgRope        *self,
                                LrgStateBuffer *buffer);
+/* its ends are so much further on, and it went along with them; m */
+G_GNUC_INTERNAL
+void     _lrg_rope_carry      (LrgRope        *self,
+                               const gfloat   *start,
+                               const gfloat   *end);
 
 G_END_DECLS

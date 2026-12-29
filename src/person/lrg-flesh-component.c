@@ -16,6 +16,7 @@
 
 #include <raylib.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "../animation/lrg-rig-private.h"
 #include "../physics/lrg-living-effort-private.h"
 #include "../save/lrg-save-context.h"
@@ -420,7 +421,7 @@ tell_tension (LrgFleshComponent *self,
               gboolean           limp,
               gfloat             dt)
 {
-	const gfloat share = 1.0f - expf (-dt / MAX (self->settings[SAYS_REACTS], 1e-3f));
+	const gfloat share = 1.0f - (gfloat) lrg_det_exp (-dt / MAX (self->settings[SAYS_REACTS], 1e-3f));
 	guint        i, k;
 
 	for (i = 0; i < G_N_ELEMENTS (works); i++)

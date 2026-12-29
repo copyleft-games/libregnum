@@ -12,6 +12,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "../core/lrg-math3d.h"
 #include "../air/lrg-air-flow-component-private.h"
 #include "../graphics/lrg-camera3d.h"
@@ -39,7 +40,6 @@ typedef struct
 	gboolean      guest;
 	guint         generation;
 	gdouble       near;               /* m */
-	GWeakRef      asker;              /* the entity that is asked for the settings */
 	GWeakRef      air;
 	guint         air_wait;
 	GPtrArray    *cloths;             /* LrgCloth: those that this joined, not those of others */
@@ -58,7 +58,6 @@ free_level (gpointer data)
 	g_object_unref (self->soft);
 	g_ptr_array_unref (self->cloths);
 	g_weak_ref_clear (&self->air);
-	g_weak_ref_clear (&self->asker);
 	g_free (self);
 }
 
@@ -70,6 +69,21 @@ substance_of_entity (LrgEntity3D *entity)
 	g_autoptr(LrgMadeOf) made = entity != NULL ? lrg_made_of_find (entity) : NULL;
 
 	return made != NULL ? lrg_made_of_get_outside (made) : NULL;
+}
+
+/* the wetter of the two counts for both, and the warmth of the first that knows it */
+static void
+find_touch_state (LrgSoftThing *thing,
+                  gdouble      *wet,
+                  gdouble      *temperature)
+{
+	gdouble own[2] = { NAN, NAN };
+
+	lrg_stuff_get_state (lrg_soft_thing_get_stuff (thing), &own[0], &own[1], NULL);
+	if (isfinite (own[1]))
+		*wet = MAX (*wet, CLAMP (own[1], 0.0, 1.0));
+	if (isfinite (own[0]) && !isfinite (*temperature))
+		*temperature = own[0];
 }
 
 static void
@@ -84,7 +98,7 @@ find_friction (LrgSoftThing *thing,
 	LrgSubstance                *one = g_object_get_data (G_OBJECT (thing), MADE_KEY);
 	LrgSubstance                *two;
 	g_autoptr(LrgSubstancePair)  pair = NULL;
-	gdouble                      friction;
+	gdouble                      friction, wet = 0.0, temperature = NAN;
 
 	if (other != NULL)
 		two = g_object_get_data (G_OBJECT (other), MADE_KEY);
@@ -98,10 +112,13 @@ find_friction (LrgSoftThing *thing,
 	pair = lrg_substance_library_get_pair (lrg_substance_library_get_default (), one, two);
 	if (pair == NULL)
 		return;
-	friction = lrg_substance_pair_get_friction_at_rest (pair, 0.0, NAN);
+	find_touch_state (thing, &wet, &temperature);
+	if (other != NULL)
+		find_touch_state (other, &wet, &temperature);
+	friction = lrg_substance_pair_get_friction_at_rest (pair, wet, temperature);
 	if (isfinite (friction) && friction >= 0.0)
 		*out_at_rest = friction;
-	friction = lrg_substance_pair_get_friction (pair, 0.0, NAN);
+	friction = lrg_substance_pair_get_friction (pair, wet, temperature);
 	if (isfinite (friction) && friction >= 0.0)
 		*out_sliding = friction;
 }
@@ -172,7 +189,6 @@ level_of (LrgWorld3D *level)
 	self->level = level;
 	self->soft = lrg_soft_world_new ();
 	self->near = 10.0;
-	g_weak_ref_init (&self->asker, NULL);
 	g_weak_ref_init (&self->air, NULL);
 	self->cloths = g_ptr_array_new_with_free_func (g_object_unref);
 	g_object_set_data_full (G_OBJECT (level), LEVEL_KEY, self, free_level);
@@ -207,16 +223,16 @@ client_pre_step (GObject          *client,
 {
 	Level              *self = g_object_get_data (client, LEVEL_KEY);
 	const gboolean      guest = _lrg_soft_level_is_guest (self->level);
-	g_autoptr(GObject)  thing = NULL;
+	GObject            *thing = G_OBJECT (self->level);     /* what counts for all is said by the level, not by one of its things */
 
 	(void) dt;
 	(void) physics;
 	join_cloth (self);
+	_lrg_soft_net_catch_up (self->level);
 	if (self->asked && self->generation == lrg_substance_parts_get_generation () && self->guest == guest)
 		return;
 	self->asked = TRUE;
 	self->guest = guest;
-	thing = g_weak_ref_get (&self->asker);
 	self->generation = lrg_substance_parts_get_generation ();
 	lrg_soft_world_set_laws (self->soft, MAX (lrg_substance_part_get_setting (thing, "soft", "damping"), 0.0),
 	                         guest ? 0.0 : CLAMP (lrg_substance_part_get_setting (thing, "soft", "yielding"), 0.0, 1.0),
@@ -341,17 +357,6 @@ _lrg_soft_level_add (LrgWorld3D   *level,
 	if (made != NULL)
 		g_object_set_data_full (G_OBJECT (thing), MADE_KEY, g_object_ref (made), g_object_unref);
 	lrg_soft_world_add (level_of (level)->soft, thing);
-	{
-		Level              *self = level_of (level);
-		g_autoptr(GObject)  asker = g_weak_ref_get (&self->asker);
-
-		/* a level says what counts in it at its root: any of its things knows that */
-		if (asker == NULL)
-		{
-			g_weak_ref_set (&self->asker, lrg_component_get_entity (component));
-			self->asked = FALSE;
-		}
-	}
 }
 
 void
@@ -375,7 +380,7 @@ _lrg_soft_level_refresh (LrgWorld3D   *level,
 		const gdouble         at[3] = { eye->x, eye->y, eye->z };
 
 		for (k = 0; k < 3; k++)
-			far += pow (MAX (MAX (low[k] - at[k], at[k] - high[k]), 0.0), 2.0);
+			far += lrg_det_square (MAX (MAX (low[k] - at[k], at[k] - high[k]), 0.0));
 		far = sqrt (far);
 	}
 	lrg_soft_thing_set_detail (thing, far > level_of (level)->near ? level_of (level)->near / far : 1.0);
@@ -466,10 +471,10 @@ _lrg_soft_level_draw (LrgSoftRods *rods,
 				}
 				else
 				{
-					own[0] = cosf (turn) * r * (gfloat) flat;
-					own[1] = sinf (turn) * r;
-					out[0] = cosf (turn);
-					out[1] = sinf (turn) * (gfloat) flat;
+					own[0] = (gfloat) lrg_det_cos (turn) * r * (gfloat) flat;
+					own[1] = (gfloat) lrg_det_sin (turn) * r;
+					out[0] = (gfloat) lrg_det_cos (turn);
+					out[1] = (gfloat) lrg_det_sin (turn) * (gfloat) flat;
 				}
 				lrg_math3d_quat_rotate_vector (frames + 4u * (first + i), own, turned);
 				for (k = 0; k < 3; k++)

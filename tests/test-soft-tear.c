@@ -353,6 +353,39 @@ test_stands (void)
 	clear_table (&table);
 }
 
+/* What stuck in it still sticks in it after a save was read, and is not pushed out as from whole
+ * gel: the two go on alike. */
+static void
+test_stuck_saved (void)
+{
+	gfloat ends[2][3], before[3];
+	guint  loads, i;
+
+	for (loads = 0; loads < 2; loads++)
+	{
+		Table table = { NULL };
+
+		drop_on_jelly (&table, "jelly", 0.02, 0.02, 2700.0, 3.0, 1.0, 1.5);
+		lrg_dynamics_world_get_position (table.physics, table.ball, before, NULL);
+		g_assert_cmpfloat (before[1], >, 0.025);
+		if (loads == 1)
+		{
+			g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+
+			lrg_soft_thing_save_state (LRG_SOFT_THING (table.block), buffer);
+			lrg_state_buffer_rewind (buffer);
+			g_assert_true (lrg_soft_thing_load_state (LRG_SOFT_THING (table.block), buffer, NULL));
+		}
+		for (i = 0; i < 60; i++)
+			soft_run (table.world, table.physics, FRAME);
+		lrg_dynamics_world_get_position (table.physics, table.ball, ends[loads], NULL);
+		g_assert_cmpuint (lrg_soft_body_get_n_channels (table.block), ==, 1);
+		clear_table (&table);
+	}
+	g_test_message ("it lay at %.1f mm, and lies at %.1f, or at %.1f after a save", 1e3 * before[1], 1e3 * ends[0][1], 1e3 * ends[1][1]);
+	g_assert_cmpfloat_with_epsilon (ends[1][1], ends[0][1], 0.001);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -365,5 +398,6 @@ main (int    argc,
 	g_test_add_func ("/soft-tear/beside", test_beside);
 	g_test_add_func ("/soft-tear/through", test_through);
 	g_test_add_func ("/soft-tear/stands", test_stands);
+	g_test_add_func ("/soft-tear/stuck-saved", test_stuck_saved);
 	return g_test_run ();
 }

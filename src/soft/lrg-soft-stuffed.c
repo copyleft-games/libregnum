@@ -12,6 +12,7 @@
 
 #include "config.h"
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-soft-private.h"
 
 /* ==== guesses ==== */
@@ -296,7 +297,7 @@ draw_curve (LrgSoftBody *self,
 
 		for (i = 0; i < 40 && at < SOFT_TABLE; i++)
 		{
-			const gdouble push = i == 0 ? 0.0 : 2.0 * pow (1.5, i - 1.0);
+			const gdouble push = i == 0 ? 0.0 : 2.0 * lrg_det_pow (1.5, i - 1.0);
 			gdouble       sum = 0.0;
 
 			for (j = 0; j < n; j++)
@@ -440,7 +441,7 @@ lay_out (LrgSoftBody *self)
 	g_autofree gdouble   *edges = g_new0 (gdouble, n_layers + 1u);
 	g_autofree gdouble   *rooms = g_new0 (gdouble, n_layers + 1u);
 	g_autofree guint     *across = g_new0 (guint, 3u * (n_layers + 1u));
-	const gdouble         cube = pow (self->size, 3.0);
+	const gdouble         cube = lrg_det_cube (self->size);
 	gdouble               low[3], high[3];
 	gdouble               said = 0.0;
 	guint                 open = 0, c, i, k;
@@ -760,7 +761,7 @@ cut_links (LrgSoftBody    *self,
 
 	while (left > 0.0)
 	{
-		gdouble   nearest = pow (0.6 * hole->length + self->size, 2.0);
+		gdouble   nearest = lrg_det_square (0.6 * hole->length + self->size);
 		SoftLink *best = NULL;
 		guint     i, k;
 
@@ -1063,7 +1064,7 @@ gdouble
 _lrg_soft_stuffed_measure_energy (LrgSoftBody *self)
 {
 	const SoftStuffed *in = self->stuffed;
-	const gdouble      cube = pow (self->size, 3.0);
+	const gdouble      cube = lrg_det_cube (self->size);
 	gdouble            all = 0.0;
 	guint              c, i;
 

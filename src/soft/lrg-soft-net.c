@@ -4,8 +4,8 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * A message is little endian: "LSOF", the version (u32), a kind (u32: 1 events, 2 state), its
- * number (u64), how many entries follow (u32), and those: GUID, name, which component it is
+ * A message is little endian: "LSOF", the version (u32), a kind (u32: 1 events, 2 state), which
+ * host it is from (u64: another number each time one begins), its number (u64), how many entries follow (u32), and those: GUID, name, which component it is
  * (u32) and its state.  Nothing is believed: lengths are checked against what is left, states
  * by who reads them.
  */
@@ -16,6 +16,7 @@
 
 #include <gio/gio.h>
 
+#include "../lrg-log.h"
 #include "../replay/lrg-state-buffer.h"
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-cushion-component.h"
@@ -27,8 +28,8 @@
 #include "lrg-spring-component.h"
 
 #define MAGIC   0x464f534cu            /* LSOF */
-#define VERSION 1u                     /* another one for each change of what is sent */
-#define MOST    4096u                  /* things in a message */
+#define VERSION 2u                     /* another one for each change of what is sent */
+#define MOST    (1u << 20)             /* things in a message; what of news does not fit goes with the next one */
 #define LONGEST (1u << 26)             /* bytes of one of them */
 #define NEWS    (0.005)                /* a strain that is worth telling */
 #define KINDS   5u
@@ -49,7 +50,9 @@ struct _LrgSoftNet
 	LrgWorld3D *world;           /* weak */
 	gboolean    host;
 	guint64     number;          /* of the last message of events, told or heard */
+	guint64     host_is;         /* which one that is; 0: nothing was heard yet */
 	gboolean    missing;
+	GPtrArray  *waiting;         /* Entry: of things that are not here, or not made yet; NULL: none */
 };
 
 G_DEFINE_FINAL_TYPE (LrgSoftNet, lrg_soft_net, G_TYPE_OBJECT)
@@ -73,6 +76,8 @@ entry_free (gpointer data)
 {
 	Entry *entry = data;
 
+	if (entry == NULL)
+		return;
 	g_free (entry->guid);
 	g_free (entry->name);
 	g_clear_pointer (&entry->what, g_bytes_unref);
@@ -87,6 +92,7 @@ lrg_soft_net_dispose (GObject *object)
 	if (self->world != NULL && g_object_get_data (G_OBJECT (self->world), SOFT_NET_KEY) == self)
 		g_object_set_data (G_OBJECT (self->world), SOFT_NET_KEY, NULL);
 	g_clear_weak_pointer (&self->world);
+	g_clear_pointer (&self->waiting, g_ptr_array_unref);
 	G_OBJECT_CLASS (lrg_soft_net_parent_class)->dispose (object);
 }
 
@@ -112,6 +118,9 @@ lrg_soft_net_new (LrgWorld3D *world,
 	g_set_weak_pointer (&self->world, world);
 	self->host = host;
 	self->missing = !host;
+	/* a host that begins anew counts from 0 again, and nobody is to take that for old news */
+	while (host && self->host_is == 0)
+		self->host_is = ((guint64) g_random_int () << 32) | g_random_int ();
 	g_object_set_data (G_OBJECT (world), SOFT_NET_KEY, self);
 	return self;
 }
@@ -177,6 +186,8 @@ pack (LrgSoftNet *self,
 			g_ptr_array_add (entries, entry);
 		}
 	}
+	if (entries->len >= MOST && message == MESSAGE_STATE)
+		lrg_warning (LRG_LOG_DOMAIN_NET, "a level has more than %u soft things: the others are not told of", MOST);
 	if (message == MESSAGE_EVENTS)
 	{
 		if (entries->len == 0)
@@ -186,6 +197,7 @@ pack (LrgSoftNet *self,
 	lrg_state_buffer_write_uint32 (out, MAGIC);
 	lrg_state_buffer_write_uint32 (out, VERSION);
 	lrg_state_buffer_write_uint32 (out, message);
+	lrg_state_buffer_write_uint64 (out, self->host_is);
 	lrg_state_buffer_write_uint64 (out, self->number);
 	lrg_state_buffer_write_uint32 (out, entries->len);
 	for (i = 0; i < entries->len; i++)
@@ -226,6 +238,7 @@ refuse (GError      **error,
 	return FALSE;
 }
 
+/* FALSE: it is not here, or not made yet */
 static gboolean
 play (LrgSoftNet  *self,
       const Entry *entry)
@@ -242,7 +255,53 @@ play (LrgSoftNet  *self,
 	if (component == NULL)
 		return FALSE;
 	buffer = lrg_state_buffer_new_from_bytes (entry->what);
-	return told->read (component, buffer);
+	if (!told->read (component, buffer))
+	{
+		g_autoptr(LrgStateBuffer) own = lrg_state_buffer_new ();
+
+		if (!told->write (component, own))
+			return FALSE;
+		/* it is here, and is another one than there: asking again would bring the same */
+		lrg_debug (LRG_LOG_DOMAIN_NET, "\"%s\" is made otherwise than that of the host", entry->name);
+	}
+	return TRUE;
+}
+
+/* What has nobody to go to yet is kept; only the last of each thing. */
+static void
+keep (LrgSoftNet *self,
+      Entry      *entry)
+{
+	guint i;
+
+	if (self->waiting == NULL)
+		self->waiting = g_ptr_array_new_with_free_func (entry_free);
+	for (i = 0; i < self->waiting->len; i++)
+	{
+		const Entry *old = g_ptr_array_index (self->waiting, i);
+
+		if (old->kind == entry->kind && g_str_equal (old->guid, entry->guid) && g_str_equal (old->name, entry->name))
+		{
+			g_ptr_array_remove_index (self->waiting, i);
+			break;
+		}
+	}
+	g_ptr_array_add (self->waiting, entry);
+}
+
+void
+_lrg_soft_net_catch_up (LrgWorld3D *level)
+{
+	LrgSoftNet *self = g_object_get_data (G_OBJECT (level), SOFT_NET_KEY);
+	guint       i;
+
+	if (G_LIKELY (self == NULL || self->waiting == NULL))
+		return;
+	for (i = self->waiting->len; i-- > 0;)
+		if (play (self, g_ptr_array_index (self->waiting, i)))
+			g_ptr_array_remove_index (self->waiting, i);
+	if (self->waiting->len == 0)
+		g_clear_pointer (&self->waiting, g_ptr_array_unref);
 }
 
 gboolean
@@ -253,8 +312,7 @@ lrg_soft_net_apply (LrgSoftNet  *self,
 	g_autoptr(LrgStateBuffer) in = NULL;
 	g_autoptr(GPtrArray)      entries = g_ptr_array_new_with_free_func (entry_free);
 	guint32                   message, n, i;
-	guint64                   number;
-	gboolean                  all = TRUE;
+	guint64                   number, host_is;
 
 	g_return_val_if_fail (LRG_IS_SOFT_NET (self) && !self->host && bytes != NULL, FALSE);
 	in = lrg_state_buffer_new_from_bytes (bytes);
@@ -263,9 +321,10 @@ lrg_soft_net_apply (LrgSoftNet  *self,
 	if (lrg_state_buffer_read_uint32 (in) != VERSION)
 		return refuse (error, "it is of another version");
 	message = lrg_state_buffer_read_uint32 (in);
+	host_is = lrg_state_buffer_read_uint64 (in);
 	number = lrg_state_buffer_read_uint64 (in);
 	n = lrg_state_buffer_read_uint32 (in);
-	if ((message != MESSAGE_EVENTS && message != MESSAGE_STATE) || n > MOST || !lrg_state_buffer_check (in, NULL))
+	if ((message != MESSAGE_EVENTS && message != MESSAGE_STATE) || n > MOST || host_is == 0 || !lrg_state_buffer_check (in, NULL))
 		return refuse (error, "its head makes no sense");
 	for (i = 0; i < n; i++)
 	{
@@ -280,17 +339,37 @@ lrg_soft_net_apply (LrgSoftNet  *self,
 		    g_bytes_get_size (entry->what) > LONGEST || !g_utf8_validate (entry->guid, -1, NULL) || !g_utf8_validate (entry->name, -1, NULL))
 			return refuse (error, "it breaks off");
 	}
+	if (self->host_is != 0 && host_is != self->host_is)
+	{
+		/* another host: what is known of the last one says nothing about it */
+		if (message == MESSAGE_EVENTS)
+		{
+			self->missing = TRUE;
+			return TRUE;
+		}
+		self->number = 0;
+	}
+	self->host_is = host_is;
 	/* older than what is known: it was on its way too long */
 	if (self->world == NULL || number < self->number || (message == MESSAGE_EVENTS && number == self->number))
 		return TRUE;
 	if (message == MESSAGE_EVENTS && number > self->number + 1u)
 		self->missing = TRUE;
-	for (i = 0; i < n; i++)
-		all = play (self, g_ptr_array_index (entries, i)) && all;
-	self->number = number;
 	if (message == MESSAGE_STATE)
-		self->missing = !all;
-	else if (!all)
-		self->missing = TRUE;
+	{
+		self->missing = FALSE;
+		g_clear_pointer (&self->waiting, g_ptr_array_unref);
+	}
+	for (i = 0; i < n; i++)
+	{
+		Entry *entry = g_ptr_array_index (entries, i);
+
+		if (play (self, entry))
+			continue;
+		/* it may still come, or be switched on again */
+		keep (self, entry);
+		entries->pdata[i] = NULL;
+	}
+	self->number = number;
 	return TRUE;
 }

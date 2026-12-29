@@ -26,6 +26,7 @@
 #include "lrg-weight-component-private.h"
 #include "lrg-made-of-private.h"
 #include "lrg-weight-private.h"
+#include "../core/lrg-detmath-private.h"
 #include "../air/lrg-contact-sounds-private.h"
 #include "../core/lrg-math3d.h"
 #include "../lrg-log.h"
@@ -709,7 +710,7 @@ take_losses (LrgWeightComponent *self,
 	if (!(self->heat_share > 0.0) || !(self->heat_holds > 0.0) || physics == NULL || !lrg_dynamics_world_get_body_losses (physics, self->body, &rubbed, &struck))
 		return;
 	risen = self->heat_risen + self->heat_share * MAX (rubbed + struck - self->heat_seen, 0.0) / self->heat_holds;
-	risen *= exp (-self->heat_airs * dt / self->heat_holds);
+	risen *= lrg_det_exp (-self->heat_airs * dt / self->heat_holds);
 	self->heat_seen = MAX (rubbed + struck, self->heat_seen);
 	if (risen == self->heat_risen)
 		return;

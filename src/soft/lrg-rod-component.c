@@ -12,6 +12,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "../core/lrg-math3d.h"
 #include "../lrg-log.h"
 #include "../save/lrg-save-context.h"
@@ -49,6 +50,9 @@ struct _LrgRodComponent
 	guint         tick;
 	gboolean      drawn;            /* as it is now */
 	gchar        *past;
+	gfloat        frames[2][16];    /* where its entity and the other one were in the last step */
+	gboolean      away;             /* its past is of one that was put away, and they were there: */
+	gfloat        left[2][16];
 	gchar        *save_id;
 };
 
@@ -191,11 +195,13 @@ move_frames (LrgRodComponent *self,
 
 	_lrg_soft_level_get_matrix (lrg_component_get_entity (LRG_COMPONENT (self)), frame);
 	(jump ? lrg_soft_rods_jump_frame : lrg_soft_rods_set_frame) (self->rods, 0, frame);
+	memcpy (self->frames[0], frame, sizeof frame);
 	if (self->bodies.target != NULL)
 		_lrg_soft_level_get_matrix (self->bodies.target, frame);
 	else
 		lrg_math3d_identity (frame);
 	(jump ? lrg_soft_rods_jump_frame : lrg_soft_rods_set_frame) (self->rods, 1, frame);
+	memcpy (self->frames[1], frame, sizeof frame);
 }
 
 static void
@@ -244,8 +250,8 @@ make_rods (LrgRodComponent   *self,
 	{
 		const gdouble x = side[k], y = up[k];
 
-		side[k] = cos (turn) * x + sin (turn) * y;
-		up[k] = cos (turn) * y - sin (turn) * x;
+		side[k] = lrg_det_cos (turn) * x + lrg_det_sin (turn) * y;
+		up[k] = lrg_det_cos (turn) * y - lrg_det_sin (turn) * x;
 		flat[k] = (gfloat) side[k];
 	}
 	self->rods = lrg_soft_rods_new (stuff);
@@ -271,8 +277,8 @@ make_rods (LrgRodComponent   *self,
 		{
 			const gdouble t = (gdouble) i / self->segments;
 			const gdouble wound = 2.0 * G_PI * self->curl_turns * t + own;
-			const gdouble x = out * cos (about) * (1.0 + self->fan * t) + self->curl * (cos (wound) - cos (own));
-			const gdouble y = out * sin (about) * (1.0 + self->fan * t) + self->curl * (sin (wound) - sin (own));
+			const gdouble x = out * lrg_det_cos (about) * (1.0 + self->fan * t) + self->curl * (lrg_det_cos (wound) - lrg_det_cos (own));
+			const gdouble y = out * lrg_det_sin (about) * (1.0 + self->fan * t) + self->curl * (lrg_det_sin (wound) - lrg_det_sin (own));
 
 			for (k = 0; k < 3; k++)
 				points[3u * i + k] = (gfloat) (a[k] + t * way[k] + x * side[k] + y * up[k]);
@@ -453,19 +459,35 @@ write_past (LrgRodComponent *self)
 		return;
 	g_free (self->past);
 	self->past = _lrg_make_to_text (buffer);
+	self->away = TRUE;
+	memcpy (self->left, self->frames, sizeof self->left);
 }
 
 static void
 read_past (LrgRodComponent *self)
 {
 	g_autoptr(LrgStateBuffer) buffer = NULL;
+	gfloat                    moved[2] = { 0.0f, 0.0f };
+	guint                     i, k;
 
 	if (self->past == NULL)
 		return;
+	for (i = 0; self->away && i < 2; i++)
+		for (k = 0; k < 16; k++)
+			moved[i] = MAX (moved[i], fabsf (self->frames[i][k] - self->left[i][k]));
+	if (hold_of (self->end, LRG_SOFT_HOLD_FREE) != LRG_SOFT_HOLD_FREE && MAX (moved[0], moved[1]) > 1e-3f)
+	{
+		/* what holds it is elsewhere now: bent as it was it does not fit between the two */
+		g_clear_pointer (&self->past, g_free);
+		return;
+	}
 	buffer = _lrg_make_from_text (self->past);
 	g_clear_pointer (&self->past, g_free);
 	if (!read_state (LRG_COMPONENT (self), buffer))
 		lrg_warning (LRG_LOG_DOMAIN_WORLD3D, "a rod was saved otherwise than it is described now: it is new");
+	else if (moved[0] > 1e-3f)
+		/* somebody put it elsewhere while it was not there: it went along */
+		_lrg_soft_rods_carry (self->rods, self->left[0], self->frames[0]);
 }
 
 static const gchar *
@@ -504,6 +526,8 @@ lrg_rod_component_load (LrgSaveable     *saveable,
 	/* as new, and then as it was; what is not made yet waits for that */
 	lrg_rod_component_repair (self);
 	self->past = g_steal_pointer (&past);
+	/* a save says where it was, wherever its entity is */
+	self->away = FALSE;
 	return TRUE;
 }
 

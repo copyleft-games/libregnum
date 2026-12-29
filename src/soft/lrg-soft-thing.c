@@ -252,6 +252,7 @@ lrg_soft_thing_set_state (LrgSoftThing *self,
 	if ((was[0] == temperature || (isnan (was[0]) && isnan (temperature))) && (was[1] == wetness || (isnan (was[1]) && isnan (wetness))))
 		return;
 	lrg_stuff_set_state (it->stuff, temperature, wetness, NAN);
+	it->states++;
 	it->kind->renew (self);
 	it->kind->wake (self);
 }

@@ -26,6 +26,7 @@
 
 #include "config.h"
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-soft-private.h"
 
 #define DENTS          (320.0)      /* fitted to two thresholds, see find_dent () */
@@ -137,6 +138,46 @@ _lrg_soft_body_find_way (const LrgSoftBody *self,
 	return NULL;
 }
 
+/* whether it lies where the way ends */
+static gboolean
+is_at_end (const LrgSoftBody *self,
+           const SoftWay     *way,
+           const SoftGuest   *guest)
+{
+	const gdouble *end = &g_array_index (way->at, gdouble, way->at->len - 3u);
+	gfloat         shares[8];
+	gdouble        off[3];
+	const guint    cell = _lrg_soft_body_find_cell (self, end, shares);
+	guint          c, k;
+
+	for (k = 0; k < 3; k++)
+	{
+		off[k] = -guest->place[k];
+		for (c = 0; c < 8; c++)
+			off[k] += shares[c] * self->x[3 * self->cells[8 * cell + c] + k];
+	}
+	return soft_length (off) < LEAVES * way->radius;
+}
+
+SoftWay *
+_lrg_soft_body_claim_way (LrgSoftBody     *self,
+                          const SoftGuest *guest)
+{
+	const gdouble radius = lrg_physics_shape_get_radius (guest->shape);
+	guint         i;
+
+	for (i = 0; self->ways != NULL && i < self->ways->len; i++)
+	{
+		SoftWay *way = g_ptr_array_index (self->ways, i);
+
+		if (way->done || way->who != G_MAXUINT || fabs (way->radius - radius) > 0.01 * radius || !is_at_end (self, way, guest))
+			continue;
+		way->who = guest->number;
+		return way;
+	}
+	return NULL;
+}
+
 /* how far a place is from the line of a way, and which of its places is nearest */
 static gdouble
 find_off (const SoftWay *way,
@@ -182,7 +223,7 @@ find_width (const SoftWay *way,
 	const guint   i = MIN ((guint) along, n - 1u), j = MIN (i + 1u, n - 1u);
 	const gdouble age = (1.0 - (along - i)) * g_array_index (way->age, gdouble, i) + (along - i) * g_array_index (way->age, gdouble, j);
 
-	return way->radius * (STAYS_OPEN + (1.0 - STAYS_OPEN) * exp (-age / CLOSES));
+	return way->radius * (STAYS_OPEN + (1.0 - STAYS_OPEN) * lrg_det_exp (-age / CLOSES));
 }
 
 /* The places at the front of what goes in, for touching.  A gel that is torn fast bears many
@@ -207,14 +248,14 @@ place_front (LrgSoftBody *self,
 	for (ring = 0; ring < G_N_ELEMENTS (front_rings); ring++)
 		for (i = 0; i < (guint) front_rings[ring][1]; i++, n++)
 		{
-			const gdouble turn = 2.0 * G_PI * i / front_rings[ring][1], s = sin (front_rings[ring][0]), c = cos (front_rings[ring][0]);
+			const gdouble turn = 2.0 * G_PI * i / front_rings[ring][1], s = lrg_det_sin (front_rings[ring][0]), c = lrg_det_cos (front_rings[ring][0]);
 			gdouble       p[3], off = spreads;
 			guint         looks;
 
 			for (looks = 0; looks < 5u; looks++, off = looks < 4u ? 0.6 * off : 0.0)
 			{
 				for (k = 0; k < 3; k++)
-					p[k] = end[k] + (way->radius + off) * (c * way->way[k] + s * (cos (turn) * side[k] + sin (turn) * up[k]));
+					p[k] = end[k] + (way->radius + off) * (c * way->way[k] + s * (lrg_det_cos (turn) * side[k] + lrg_det_sin (turn) * up[k]));
 				way->front_on[n] = _lrg_soft_body_get_inside (self, p) > 0.0;
 				if (way->front_on[n])
 					break;
@@ -480,19 +521,10 @@ _lrg_soft_way_has (LrgSoftBody     *self,
                    SoftWay         *way,
                    const SoftGuest *guest)
 {
-	const gdouble *end = &g_array_index (way->at, gdouble, way->at->len - 3u);
-	gfloat         shares[8];
-	gdouble        off[3];
-	const guint    cell = _lrg_soft_body_find_cell (self, end, shares);
-	guint          c, k;
+	gfloat shares[8];
+	guint  c, k;
 
-	for (k = 0; k < 3; k++)
-	{
-		off[k] = -guest->place[k];
-		for (c = 0; c < 8; c++)
-			off[k] += shares[c] * self->x[3 * self->cells[8 * cell + c] + k];
-	}
-	if (soft_length (off) < LEAVES * way->radius)
+	if (is_at_end (self, way, guest))
 	{
 		/* it lies there, on something else */
 		way->idle = 0;
@@ -939,7 +971,7 @@ line_channel (const LrgSoftBody *self,
 			gdouble       p[3];
 
 			for (k = 0; k < 3; k++)
-				p[k] = at[3 * j + k] + wide * (cos (tilt) * (cos (turn) * side[k] + sin (turn) * up[k]) + sin (tilt) * way_on[k]);
+				p[k] = at[3 * j + k] + wide * (lrg_det_cos (tilt) * (lrg_det_cos (turn) * side[k] + lrg_det_sin (turn) * up[k]) + lrg_det_sin (tilt) * way_on[k]);
 			(void) add_corner (shape, p);
 		}
 		for (r = 0; r < ROUND && i > 0; r++)
@@ -1027,7 +1059,13 @@ _lrg_soft_body_save_ways (LrgSoftBody    *self,
 		const SoftWay *way = g_ptr_array_index (self->ways, i);
 
 		lrg_state_buffer_write_uint32 (buffer, way->age->len);
+		/* something may still be in it: who, is known by where that lies */
+		lrg_state_buffer_write_boolean (buffer, !way->done);
 		_lrg_soft_write (buffer, &way->radius, 1);
+		_lrg_soft_write (buffer, &way->owes, 1);
+		_lrg_soft_write (buffer, &way->pays, 1);
+		_lrg_soft_write (buffer, &way->speed, 1);
+		_lrg_soft_write (buffer, &way->stands, 1);
 		_lrg_soft_write (buffer, way->way, 3);
 		_lrg_soft_write (buffer, (const gdouble *) (gconstpointer) way->at->data, way->at->len);
 		_lrg_soft_write (buffer, (const gdouble *) (gconstpointer) way->age->data, way->age->len);
@@ -1051,19 +1089,22 @@ _lrg_soft_body_read_ways (LrgStateBuffer *buffer)
 		way->at = g_array_new (FALSE, FALSE, sizeof (gdouble));
 		way->age = g_array_new (FALSE, FALSE, sizeof (gdouble));
 		g_ptr_array_add (ways, way);
-		if (lrg_state_buffer_get_remaining (buffer) < 4u || (places = lrg_state_buffer_read_uint32 (buffer)) < 1u || places > MOST_PLACES)
+		if (lrg_state_buffer_get_remaining (buffer) < 5u || (places = lrg_state_buffer_read_uint32 (buffer)) < 1u || places > MOST_PLACES)
 			return NULL;
+		way->done = !lrg_state_buffer_read_boolean (buffer);
 		g_array_set_size (way->at, 3 * places);
 		g_array_set_size (way->age, places);
-		if (!_lrg_soft_read (buffer, &way->radius, 1) || !(way->radius > 0.0) || way->radius > 100.0 || !_lrg_soft_read (buffer, way->way, 3) ||
+		if (!_lrg_soft_read (buffer, &way->radius, 1) || !(way->radius > 0.0) || way->radius > 100.0 || !_lrg_soft_read (buffer, &way->owes, 1) || way->owes < 0.0 ||
+		    !_lrg_soft_read (buffer, &way->pays, 1) || way->pays < 0.0 || !_lrg_soft_read (buffer, &way->speed, 1) || way->speed < 0.0 ||
+		    !_lrg_soft_read (buffer, &way->stands, 1) || way->stands < 0.0 || !_lrg_soft_read (buffer, way->way, 3) ||
 		    !_lrg_soft_read (buffer, (gdouble *) (gpointer) way->at->data, 3 * places) || !_lrg_soft_read (buffer, (gdouble *) (gpointer) way->age->data, places))
 			return NULL;
 		for (k = 0; k < places; k++)
 			if (g_array_index (way->age, gdouble, k) < 0.0)
 				return NULL;
-		/* who made it has another number now */
+		/* who made it has another number now: whoever lies at its end claims it */
 		way->who = G_MAXUINT;
-		way->done = TRUE;
+		way->n_front = way->done ? 0u : SOFT_FRONT;
 	}
 	return g_steal_pointer (&ways);
 }
@@ -1073,6 +1114,7 @@ _lrg_soft_body_take_ways (LrgSoftBody *self,
                           GPtrArray   *ways)
 {
 	const gboolean had = self->ways != NULL && self->ways->len > 0;
+	guint          i;
 
 	g_clear_pointer (&self->ways, g_ptr_array_unref);
 	g_clear_pointer (&self->tries, g_ptr_array_unref);
@@ -1081,6 +1123,9 @@ _lrg_soft_body_take_ways (LrgSoftBody *self,
 		return;
 	if (self->ways == NULL)
 		self->ways = g_ptr_array_new_with_free_func (free_way);
+	for (i = 0; i < self->ways->len; i++)
+		if (!((const SoftWay *) g_ptr_array_index (self->ways, i))->done)
+			place_front (self, g_ptr_array_index (self->ways, i));
 	mark_skin (self);
 	weaken (self);
 	_lrg_soft_body_open (self);

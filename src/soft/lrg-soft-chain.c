@@ -18,6 +18,7 @@
 
 #include "config.h"
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-soft-private.h"
 
 /* ==== blocks ==== */
@@ -626,7 +627,7 @@ _lrg_soft_strand_assemble (LrgSoftRods    *self,
 				s[3 + k] += find_fold_firmness (self, i) / l * fold[0] * p.axis[k];
 		/* forces */
 		soft_matrix_apply (p.turn, s, pull);
-		spread = p.angle < 1e-4 ? 1.0 + p.angle * p.angle / 24.0 : 0.5 * p.angle / sin (0.5 * p.angle);
+		spread = p.angle < 1e-4 ? 1.0 + p.angle * p.angle / 24.0 : 0.5 * p.angle / lrg_det_sin (0.5 * p.angle);
 		size = (1.0 - spread) * soft_dot (p.axis, s + 3);
 		for (k = 0; k < 3; k++)
 			t[k] = spread * s[3 + k] + size * p.axis[k];
@@ -634,7 +635,7 @@ _lrg_soft_strand_assemble (LrgSoftRods    *self,
 		soft_cross (pull, p.d, arm);
 		soft_matrix_apply (p.turn, p.axis, axis);
 		soft_cross (axis, arm, twist);
-		tight = 0.5 * l * tan (0.25 * p.angle);
+		tight = 0.5 * l * lrg_det_tan (0.25 * p.angle);
 		for (k = 0; k < 3; k++)
 		{
 			ga[k] -= pull[k];
@@ -662,7 +663,7 @@ _lrg_soft_strand_assemble (LrgSoftRods    *self,
 		 * thousand times as stiff along itself. */
 		for (n = 0; n < 2; n++)
 		{
-			const gdouble t0 = (n == 0 ? 0.5 : -0.5) * tan (0.25 * p.angle);
+			const gdouble t0 = (n == 0 ? 0.5 : -0.5) * lrg_det_tan (0.25 * p.angle);
 
 			for (j = 0; j < 3; j++)
 			{
@@ -1098,7 +1099,7 @@ _lrg_soft_strand_potential (const LrgSoftRods *self,
 		{
 			const gdouble way = x[k] - xs[k];
 
-			off += pow (way - step->b * self->vh[3 * i + k], 2.0);
+			off += lrg_det_square (way - step->b * self->vh[3 * i + k]);
 			all -= (self->mass[i] * step->gravity[k] + l * self->force[3 * i + k]) * way;
 			turn[k] -= step->b * self->wh[3 * i + k];
 			wind[k] = way / step->b - self->air[3 * i + k];
@@ -1121,7 +1122,7 @@ _lrg_soft_strand_potential (const LrgSoftRods *self,
 		{
 			const gdouble rest = (k >= 3 ? strand->curl : 1.0) * self->made[6 * i + k] + self->set[6 * i + k];
 
-			all += 0.5 * self->length[i] * self->stiff[6 * i + k] * (pow (p.strain[k] - rest, 2.0) + slow * pow (p.strain[k] - self->strain[6 * i + k], 2.0));
+			all += 0.5 * self->length[i] * self->stiff[6 * i + k] * (lrg_det_square (p.strain[k] - rest) + slow * lrg_det_square (p.strain[k] - self->strain[6 * i + k]));
 		}
 	}
 	return all;
@@ -1185,7 +1186,7 @@ _lrg_soft_strand_move (LrgSoftRods    *self,
 		for (k = 0; k < 3; k++)
 			other[k] = b[3 + k] - a[3 + k];
 		soft_cross (axis, other, twist);
-		tight = 0.5 * tan (0.25 * p.angle);
+		tight = 0.5 * lrg_det_tan (0.25 * p.angle);
 		for (k = 0; k < 3; k++)
 			turn[k] = 0.5 * (a[3 + k] + b[3 + k]) - tight * twist[k];
 		soft_cross (p.d, turn, arm);
@@ -1292,7 +1293,7 @@ let_yield (LrgSoftRods      *self,
 		const gdouble rest = (k >= 3 ? strand->curl : 1.0) * self->made[6 * i + k] + self->set[6 * i + k];
 
 		gone[k] = piece->strain[k] - rest;
-		much += pow (c[k] * gone[k] / (limit[k] * (k >= 3 ? strand->bending : 1.0)), 2.0);
+		much += lrg_det_square (c[k] * gone[k] / (limit[k] * (k >= 3 ? strand->bending : 1.0)));
 	}
 	if (much <= 1.0)
 		return;
@@ -1315,7 +1316,7 @@ let_yield (LrgSoftRods      *self,
 	for (k = 3; k < 6 && much > MOST_BENT; k++)
 		self->set[6 * i + k] *= MOST_BENT / much;
 	/* and tears when what stayed is more than it can bear */
-	if (hypot (self->set[6 * i + 3] , self->set[6 * i + 4] * strand->flat) * radius + fabs (self->set[6 * i + 2]) > m->strain)
+	if (lrg_det_hypot (self->set[6 * i + 3] , self->set[6 * i + 4] * strand->flat) * radius + fabs (self->set[6 * i + 2]) > m->strain)
 	{
 		strand->snaps = TRUE;
 		strand->snap_at = i - strand->first;
@@ -1341,7 +1342,7 @@ find_stress (const LrgSoftRods *self,
 	if (strand->boxed)
 		pull += fabs (stress[3]) * radius / moments[0] + fabs (stress[4]) * radius * strand->flat / moments[1];
 	else
-		pull += hypot (stress[3] * radius / moments[0], stress[4] * radius * strand->flat / moments[1]);
+		pull += lrg_det_hypot (stress[3] * radius / moments[0], stress[4] * radius * strand->flat / moments[1]);
 	shear = fabs (stress[5]) * (strand->flat > 1.0 ? 2.0 * radius : radius) / moments[2];
 	return sqrt (pull * pull + 3.0 * shear * shear);
 }

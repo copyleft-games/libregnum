@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-coat-law.h"
 #include "lrg-coat-private.h"
 #include "lrg-sessile.h"
@@ -128,7 +129,7 @@ static gdouble
 cassie (gdouble angle,
         gdouble spacing)
 {
-	return ((G_PI - angle) * cos (angle) + sin (angle)) / spacing - 1.0;
+	return ((G_PI - angle) * lrg_det_cos (angle) + lrg_det_sin (angle)) / spacing - 1.0;
 }
 
 /* What it costs to fill the coat, by 2 R g for each fibre: below 0 it stays filled.  For one
@@ -139,9 +140,9 @@ cost_of_filling (gdouble angle,
                  gdouble spacing,
                  gdouble layers)
 {
-	const gdouble c = cos (angle);
+	const gdouble c = lrg_det_cos (angle);
 
-	return -angle * c - (spacing - sin (angle)) - (layers - 1.0) * G_PI * c - spacing * c;
+	return -angle * c - (spacing - lrg_det_sin (angle)) - (layers - 1.0) * G_PI * c - spacing * c;
 }
 
 static gdouble
@@ -149,7 +150,7 @@ mix_angles (gdouble a,
             gdouble b,
             gdouble t)
 {
-	return acos (CLAMP (cos (a) + (cos (b) - cos (a)) * t, -1.0, 1.0));
+	return lrg_det_acos (CLAMP (lrg_det_cos (a) + (lrg_det_cos (b) - lrg_det_cos (a)) * t, -1.0, 1.0));
 }
 
 /* The angle of a liquid of another tension on the same thing (Girifalco and Good 1957):
@@ -158,7 +159,7 @@ static gdouble
 with_tension (gdouble angle,
               gdouble tension)
 {
-	return acos (CLAMP ((1.0 + cos (angle)) * sqrt (WATER_TENSION / tension) - 1.0, -1.0, 1.0));
+	return lrg_det_acos (CLAMP ((1.0 + lrg_det_cos (angle)) * sqrt (WATER_TENSION / tension) - 1.0, -1.0, 1.0));
 }
 
 void
@@ -189,8 +190,8 @@ _lrg_coat_law_get_wetting (const LrgCoatTraits *traits,
 
 	w->angle = angle / DEGREES;
 	w->receding = receding / DEGREES;
-	w->apparent = acos (CLAMP (cassie (angle, spacing), -1.0, 1.0)) / DEGREES;
-	w->apparent_receding = acos (CLAMP (cassie (receding, spacing), -1.0, 1.0)) / DEGREES;
+	w->apparent = lrg_det_acos (CLAMP (cassie (angle, spacing), -1.0, 1.0)) / DEGREES;
+	w->apparent_receding = lrg_det_acos (CLAMP (cassie (receding, spacing), -1.0, 1.0)) / DEGREES;
 
 	/* the line on which it costs nothing to be full */
 	low = 0.0;
@@ -214,11 +215,11 @@ _lrg_coat_law_get_wetting (const LrgCoatTraits *traits,
 	{
 		const gdouble v = angle * (gdouble) i / 200.0;
 
-		high = MAX (high, sin (MIN (angle - v, 0.5 * G_PI)) / MAX (spacing - sin (v), 1e-3));
+		high = MAX (high, lrg_det_sin (MIN (angle - v, 0.5 * G_PI)) / MAX (spacing - lrg_det_sin (v), 1e-3));
 	}
 	w->fibre_pressure = w->tension / radius * high;
 	/* and at the weak places a pore with straight walls */
-	pore = -2.0 * w->tension * cos (angle) / gap;
+	pore = -2.0 * w->tension * lrg_det_cos (angle) / gap;
 	w->pressure = pore > 0.0 ? MIN (pore, w->fibre_pressure) : pore;
 	/* full is the worse state, and the edge of the water lets go */
 	w->returns = w->angle > w->critical && w->receding >= 90.0;
@@ -246,7 +247,7 @@ lrg_coat_law_get_tilt (const LrgCoatWetting *wetting,
 	lrg_sessile_get_shape (volume, wetting->apparent, sqrt (wetting->tension / (WATER_DENSITY * GRAVITY)), &radius, &height);
 	grip = lrg_sessile_get_grip (wetting->tension, 2.0 * radius, wetting->apparent_receding, wetting->apparent);
 	weight = WATER_DENSITY * volume * GRAVITY;
-	return grip >= weight ? 90.0 : asin (grip / weight) / DEGREES;
+	return grip >= weight ? 90.0 : lrg_det_asin (grip / weight) / DEGREES;
 }
 
 LrgCoatManner
@@ -260,7 +261,7 @@ lrg_coat_law_get_manner (const LrgCoatWetting *wetting,
 	if (wetting->pressure <= 0.0)
 		return LRG_COAT_DRINKS;
 	/* what bends the skin of a drop presses under it, and its height */
-	radius = cbrt (0.75 * volume / G_PI);
+	radius = lrg_det_cbrt (0.75 * volume / G_PI);
 	pushes = 2.0 * wetting->tension / radius + WATER_DENSITY * GRAVITY * MIN (2.0 * radius, 5e-3);
 	if (pushes > wetting->pressure && !wetting->returns)
 		return LRG_COAT_HANGS;
@@ -296,7 +297,7 @@ lrg_coat_law_get_soaked (const LrgCoatTraits *traits,
 	g_return_val_if_fail (traits != NULL, 0.0);
 	if (!(seconds > 0.0))
 		return 0.0;
-	return sqrt (1.0 - exp (-SOAK_RATE * traits->diffusivity * seconds / (traits->radius * traits->radius)));
+	return sqrt (1.0 - lrg_det_exp (-SOAK_RATE * traits->diffusivity * seconds / (traits->radius * traits->radius)));
 }
 
 /* The share @soaked after @seconds more. */
@@ -306,7 +307,7 @@ _lrg_coat_law_soak_on (const LrgCoatTraits *traits,
                        gdouble              seconds)
 {
 	soaked = CLAMP (soaked, 0.0, 1.0);
-	return sqrt (1.0 - (1.0 - soaked * soaked) * exp (-SOAK_RATE * traits->diffusivity * seconds / (traits->radius * traits->radius)));
+	return sqrt (1.0 - (1.0 - soaked * soaked) * lrg_det_exp (-SOAK_RATE * traits->diffusivity * seconds / (traits->radius * traits->radius)));
 }
 
 gdouble
@@ -341,14 +342,14 @@ lrg_coat_law_get_lock (const LrgCoatTraits  *traits,
 		l4 = traits->length * traits->length * traits->length * traits->length;
 		bends = traits->wet_stiffness * 0.25 * G_PI * r * r * r * r;
 		/* what draws them: how willingly water goes between two of them */
-		saves = wetting != NULL ? wetting->tension * CLAMP (0.5 * (1.0 + cos (wetting->receding * DEGREES)), 0.0, 1.0) : WATER_TENSION;
+		saves = wetting != NULL ? wetting->tension * CLAMP (0.5 * (1.0 + lrg_det_cos (wetting->receding * DEGREES)), 0.0, 1.0) : WATER_TENSION;
 		/* research.org: two bundles of half the hairs become a round one */
 		saves *= r * 2.0 * G_PI * (G_SQRT2 - 1.0) / sqrt (traits->packing);
 		/* long hair hangs, and its weight holds it apart as well: one way or the other is
 		 * the harder, and what they cost adds up */
 		hangs = 16.0 * saves * traits->length / (traits->density * G_PI * r * r * GRAVITY * between * between);
 		bends = l4 * saves / (2.25 * bends * between * between);
-		hairs = pow (traits->density > 0.0 ? 1.0 / (1.0 / MAX (bends, 1e-30) + 1.0 / MAX (hangs, 1e-30)) : bends, 2.0 / 3.0);
+		hairs = lrg_det_pow (traits->density > 0.0 ? 1.0 / (1.0 / MAX (bends, 1e-30) + 1.0 / MAX (hangs, 1e-30)) : bends, 2.0 / 3.0);
 		hairs = CLAMP (hairs, 1.0, 1e7);
 	}
 	else
@@ -386,7 +387,7 @@ lrg_coat_law_get_insulation (const LrgCoatTraits *traits,
 	fill = MIN (traits->mass / traits->density / deep, 0.9);
 	/* the geometric mean of what is mixed without order (Woodside and Messmer 1961):
 	 * keratin 0.2, water 0.6, air 0.026 W/(m K) */
-	k = pow (0.2, fill) * pow (0.6, (1.0 - fill) * water) * pow (0.026, (1.0 - fill) * (1.0 - water));
+	k = lrg_det_pow (0.2, fill) * lrg_det_pow (0.6, (1.0 - fill) * water) * lrg_det_pow (0.026, (1.0 - fill) * (1.0 - water));
 	return deep / k;
 }
 
@@ -399,11 +400,11 @@ lrg_coat_law_get_shake (gdouble  mass,
 	mass = isfinite (mass) ? CLAMP (mass, 1e-3, 1e5) : 30.0;
 	/* M^-0.22 is theirs (R2 0.95); 11.65 Hz and the 3.46 cm of a chest that goes with
 	 * M^3/8 are fitted here to all 25 of their table */
-	f = 11.65 * pow (mass, -0.22);
+	f = 11.65 * lrg_det_pow (mass, -0.22);
 	w = 2.0 * G_PI * f;
 	/* the skin swings by a quarter of a turn to each side */
 	if (acceleration != NULL)
-		*acceleration = 0.0346 * pow (mass, 0.375) * 0.5 * G_PI * w * w;
+		*acceleration = 0.0346 * lrg_det_pow (mass, 0.375) * 0.5 * G_PI * w * w;
 	return f;
 }
 

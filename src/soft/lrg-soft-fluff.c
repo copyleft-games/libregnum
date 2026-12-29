@@ -11,6 +11,7 @@
 
 #include <gio/gio.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-soft-fluff.h"
 #include "lrg-soft-private.h"
 
@@ -163,7 +164,7 @@ lrg_soft_fluff_step (LrgSoftFluff     *self,
 				memmove (wind + 3 * i, wind + 3 * --m, 3 * sizeof (gfloat));
 	}
 	/* it takes on the speed of the air within the way it falls in g / fall */
-	by = (gfloat) -expm1 (-dt * 9.81 / self->fall);
+	by = (gfloat) -lrg_det_expm1 (-dt * 9.81 / self->fall);
 	for (i = 0; i < n; i++)
 	{
 		Piece *p = &g_array_index (self->pieces, Piece, i);
@@ -180,11 +181,11 @@ lrg_soft_fluff_step (LrgSoftFluff     *self,
 			p->phase += (gfloat) fmod (0.5 * G_PI - (0.7 * p->phase + 1.0), 2.0 * G_PI) / 0.7f;
 		}
 		p->phase += (gfloat) (dt * 5.0);
-		to[0] = wind[3 * i] + (gfloat) (FLUTTERS * self->fall) * sinf (p->phase);
+		to[0] = wind[3 * i] + (gfloat) (FLUTTERS * self->fall) * (gfloat) lrg_det_sin (p->phase);
 		/* and what is uneven in the wind, a quarter of it, lifts and drops it */
-		to[1] = wind[3 * i + 1] - (gfloat) self->fall * (1.0f + 0.4f * sinf (2.0f * p->phase)) +
-		        0.25f * sqrtf (wind[3 * i] * wind[3 * i] + wind[3 * i + 2] * wind[3 * i + 2]) * sinf (0.7f * p->phase + 1.0f);
-		to[2] = wind[3 * i + 2] + (gfloat) (FLUTTERS * self->fall) * cosf (1.3f * p->phase);
+		to[1] = wind[3 * i + 1] - (gfloat) self->fall * (1.0f + 0.4f * (gfloat) lrg_det_sin (2.0f * p->phase)) +
+		        0.25f * sqrtf (wind[3 * i] * wind[3 * i] + wind[3 * i + 2] * wind[3 * i + 2]) * (gfloat) lrg_det_sin (0.7f * p->phase + 1.0f);
+		to[2] = wind[3 * i + 2] + (gfloat) (FLUTTERS * self->fall) * (gfloat) lrg_det_cos (1.3f * p->phase);
 		for (k = 0; k < 3; k++)
 		{
 			p->v[k] += (to[k] - p->v[k]) * by;
@@ -296,9 +297,9 @@ lrg_soft_fluff_get_turn (LrgSoftFluff *self,
 		return FALSE;
 	p = &g_array_index (self->pieces, Piece, index);
 	/* flat when it lies, else it rocks as it sways */
-	turn[0] = p->lies > 0.0f ? 0.1 * sin (p->phase) : 0.8 * cos (p->phase);
+	turn[0] = p->lies > 0.0f ? 0.1 * lrg_det_sin (p->phase) : 0.8 * lrg_det_cos (p->phase);
 	turn[1] = p->phase;
-	turn[2] = p->lies > 0.0f ? 0.1 * cos (p->phase) : 0.8 * sin (1.3 * p->phase);
+	turn[2] = p->lies > 0.0f ? 0.1 * lrg_det_cos (p->phase) : 0.8 * lrg_det_sin (1.3 * p->phase);
 	soft_quat_exp (turn, q);
 	for (k = 0; k < 4; k++)
 		out_turn[k] = (gfloat) q[k];

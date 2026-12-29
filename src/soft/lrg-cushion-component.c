@@ -12,6 +12,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "../air/lrg-air-flow-component.h"
 #include "../lrg-log.h"
 #include "../save/lrg-save-context.h"
@@ -130,7 +131,7 @@ make_filling (LrgCushionComponent *self,
 	}
 	loft = lrg_stuff_ask (stuff, "loft");
 	if (mass <= 0.0)
-		mass = isfinite (loft) && loft > 0.0 ? volume * pow (FULL_PUSH / 14.8 + 0.2, 1.0 / lrg_stuff_ask_or (stuff, "loft-power", 3.0)) / loft :
+		mass = isfinite (loft) && loft > 0.0 ? volume * lrg_det_pow (FULL_PUSH / 14.8 + 0.2, 1.0 / lrg_stuff_ask_or (stuff, "loft-power", 3.0)) / loft :
 		                                       volume * lrg_stuff_ask_or (stuff, "density", 30.0);
 	return lrg_soft_filling_new (stuff, mass);
 }
@@ -208,17 +209,23 @@ find_flat (LrgCushionComponent *self,
 static void
 hide_flock (LrgCushionComponent *self)
 {
-	if (self->flock != NULL && self->holder.bodies.world != NULL)
-		(void) lrg_world3d_remove_entity (self->holder.bodies.world, self->flock);
-	self->flock = NULL;
+	LrgEntity3D *gone = self->flock;
+
+	/* a level that is cleared may have taken it already: then this is NULL */
+	g_clear_weak_pointer (&self->flock);
+	if (gone != NULL && self->holder.bodies.world != NULL)
+		(void) lrg_world3d_remove_entity (self->holder.bodies.world, gone);
 }
 
 static void
 hide_slits (LrgCushionComponent *self)
 {
-	if (self->slits != NULL && self->holder.bodies.world != NULL)
-		(void) lrg_world3d_remove_entity (self->holder.bodies.world, self->slits);
-	self->slits = NULL;
+	LrgEntity3D *gone = self->slits;
+
+	/* a level that is cleared may have taken it already: then this is NULL */
+	g_clear_weak_pointer (&self->slits);
+	if (gone != NULL && self->holder.bodies.world != NULL)
+		(void) lrg_world3d_remove_entity (self->holder.bodies.world, gone);
 	self->slits_long = 0.0;
 }
 
@@ -356,7 +363,7 @@ draw_flock (LrgCushionComponent *self)
 
 		(void) lrg_entity3d_add_component (entity, LRG_COMPONENT (renderer));
 		lrg_world3d_add_entity (self->holder.bodies.world, entity);
-		self->flock = entity;       /* the world holds it */
+		g_set_weak_pointer (&self->flock, entity);       /* the world holds it */
 	}
 	else if (flying <= 0.0 && self->holder.tick % 32u != 0)
 		return;
@@ -406,7 +413,7 @@ draw_slits (LrgCushionComponent *self)
 		g_object_set (renderer, "color-r", 0.03f, "color-g", 0.028f, "color-b", 0.026f, "roughness", 1.0f, NULL);
 		(void) lrg_entity3d_add_component (entity, LRG_COMPONENT (renderer));
 		lrg_world3d_add_entity (self->holder.bodies.world, entity);
-		self->slits = entity;
+		g_set_weak_pointer (&self->slits, entity);
 	}
 	points = lrg_soft_thing_get_points (LRG_SOFT_THING (self->holder.body), NULL);
 	ups = lrg_soft_body_get_normals (self->holder.body, NULL);

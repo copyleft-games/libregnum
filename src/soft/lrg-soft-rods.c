@@ -10,6 +10,7 @@
 
 #include "config.h"
 
+#include "../core/lrg-detmath-private.h"
 #include "lrg-soft-level-private.h"
 #include "lrg-soft-private.h"
 
@@ -579,9 +580,9 @@ lrg_soft_rods_set_flat (LrgSoftRods  *self,
 	for (k = 0; k < 3; k++)
 		way[k] = side[k];
 	soft_quat_apply_back (self->q + 4 * s->first, way, here);
-	if (hypot (here[0], here[1]) < 1e-6 * soft_length (way) || soft_length (way) <= 0.0)
+	if (lrg_det_hypot (here[0], here[1]) < 1e-6 * soft_length (way) || soft_length (way) <= 0.0)
 		return FALSE;              /* along the strand is no side */
-	angle = atan2 (here[1], here[0]);
+	angle = lrg_det_atan2 (here[1], here[0]);
 	way[0] = way[1] = 0.0;
 	way[2] = angle;
 	soft_quat_exp (way, by);
@@ -596,8 +597,8 @@ lrg_soft_rods_set_flat (LrgSoftRods  *self,
 		{
 			const gdouble x = all[k][0], y = all[k][1];
 
-			all[k][0] = cos (angle) * x + sin (angle) * y;
-			all[k][1] = cos (angle) * y - sin (angle) * x;
+			all[k][0] = lrg_det_cos (angle) * x + lrg_det_sin (angle) * y;
+			all[k][1] = lrg_det_cos (angle) * y - lrg_det_sin (angle) * x;
 		}
 	}
 	for (k = 0; k < 2; k++)
@@ -675,23 +676,77 @@ lrg_soft_rods_set_frame (LrgSoftRods  *self,
 	f->known = TRUE;
 }
 
+/* As it is, but turned by @by about @about, and that is at @to then. */
+static void
+carry_strand (LrgSoftRods   *self,
+              SoftStrand    *s,
+              const gdouble *by,
+              const gdouble *about,
+              const gdouble *to)
+{
+	guint j, k;
+
+	for (j = s->first; j < s->first + s->n; j++)
+	{
+		gdouble *places[2] = { self->x + 3 * j, self->x1 + 3 * j };
+		gdouble *turns[2] = { self->q + 4 * j, self->q1 + 4 * j };
+		gdouble *ways[4] = { self->v + 3 * j, self->v1 + 3 * j, self->w + 3 * j, self->w1 + 3 * j };
+
+		for (k = 0; k < 2; k++)
+		{
+			gdouble arm[3];
+			guint   c;
+
+			for (c = 0; c < 3; c++)
+				arm[c] = places[k][c] - about[c];
+			soft_quat_apply (by, arm, places[k]);
+			for (c = 0; c < 3; c++)
+				places[k][c] += to[c];
+			soft_quat_multiply (by, turns[k], turns[k]);
+			soft_quat_normalize (turns[k]);
+		}
+		for (k = 0; k < 4; k++)
+			soft_quat_apply (by, ways[k], ways[k]);
+	}
+	wake_strand (s);
+}
+
+static void
+find_turn (const gdouble *from,
+           const gdouble *to,
+           gdouble       *out)
+{
+	const gdouble back[4] = { -from[0], -from[1], -from[2], from[3] };
+
+	soft_quat_multiply (to, back, out);
+}
+
+static void
+put_frame (SoftFrame     *f,
+           const gdouble *x,
+           const gdouble *q)
+{
+	memcpy (f->x, x, sizeof f->x);
+	memcpy (f->q, q, sizeof f->q);
+	memcpy (f->x0, x, sizeof f->x0);
+	memcpy (f->q0, q, sizeof f->q0);
+	f->known = TRUE;
+}
+
 void
 lrg_soft_rods_jump_frame (LrgSoftRods  *self,
                           guint         frame,
                           const gfloat *matrix)
 {
 	SoftFrame *f;
-	gdouble    x[3], q[4], by[4], back[4];
-	guint      i, j, k;
+	gdouble    x[3], q[4], by[4];
+	guint      i, k;
 
 	g_return_if_fail (LRG_IS_SOFT_RODS (self));
 	g_return_if_fail (frame < MOST_FRAMES && matrix != NULL && matrix_is_good (matrix));
 	f = ensure_frame (self, frame);
 	_lrg_soft_read_matrix (matrix, x, q);
-	for (k = 0; k < 3; k++)
-		back[k] = -f->q[k];
-	back[3] = f->q[3];
-	soft_quat_multiply (q, back, by);
+	find_turn (f->q, q, by);
 	for (i = 0; i < self->strands->len; i++)
 	{
 		SoftStrand *s = &g_array_index (self->strands, SoftStrand, i);
@@ -699,37 +754,28 @@ lrg_soft_rods_jump_frame (LrgSoftRods  *self,
 
 		for (k = 0; k < 2; k++)
 			held = held || (s->hold[k].how != LRG_SOFT_HOLD_FREE && s->hold[k].body == LRG_DYNAMICS_WORLD_BODY && s->hold[k].frame == frame);
-		if (s->n == 0 || !held)
-			continue;
-		for (j = s->first; j < s->first + s->n; j++)
-		{
-			gdouble *places[2] = { self->x + 3 * j, self->x1 + 3 * j };
-			gdouble *turns[2] = { self->q + 4 * j, self->q1 + 4 * j };
-			gdouble *ways[4] = { self->v + 3 * j, self->v1 + 3 * j, self->w + 3 * j, self->w1 + 3 * j };
-
-			for (k = 0; k < 2; k++)
-			{
-				gdouble arm[3];
-				guint   c;
-
-				for (c = 0; c < 3; c++)
-					arm[c] = places[k][c] - f->x[c];
-				soft_quat_apply (by, arm, places[k]);
-				for (c = 0; c < 3; c++)
-					places[k][c] += x[c];
-				soft_quat_multiply (by, turns[k], turns[k]);
-				soft_quat_normalize (turns[k]);
-			}
-			for (k = 0; k < 4; k++)
-				soft_quat_apply (by, ways[k], ways[k]);
-		}
-		wake_strand (s);
+		if (s->n > 0 && held)
+			carry_strand (self, s, by, f->x, x);
 	}
-	memcpy (f->x, x, sizeof x);
-	memcpy (f->q, q, sizeof q);
-	memcpy (f->x0, x, sizeof x);
-	memcpy (f->q0, q, sizeof q);
-	f->known = TRUE;
+	put_frame (f, x, q);
+	self->told = FALSE;
+}
+
+void
+_lrg_soft_rods_carry (LrgSoftRods  *self,
+                      const gfloat *from,
+                      const gfloat *to)
+{
+	gdouble was[3], had[4], x[3], q[4], by[4];
+	guint   i;
+
+	_lrg_soft_read_matrix (from, was, had);
+	_lrg_soft_read_matrix (to, x, q);
+	find_turn (had, q, by);
+	for (i = 0; i < self->strands->len; i++)
+		if (g_array_index (self->strands, SoftStrand, i).n > 0)
+			carry_strand (self, &g_array_index (self->strands, SoftStrand, i), by, was, x);
+	put_frame (ensure_frame (self, 0), x, q);
 	self->told = FALSE;
 }
 
@@ -1236,7 +1282,8 @@ _lrg_soft_rods_end_step (LrgSoftRods *self,
 	self->told = FALSE;
 	if (_lrg_soft_thing_look (LRG_SOFT_THING (self))->heat != NULL)
 		_lrg_soft_thing_warm (LRG_SOFT_THING (self), dt);
-	for (i = 0; i < n; i++)
+	/* whoever hears of it may load another state, with fewer of them */
+	for (i = 0; i < MIN (n, self->strands->len); i++)
 	{
 		SoftStrand *strand = &g_array_index (self->strands, SoftStrand, i);
 		gdouble     at = 0.0;
@@ -1502,7 +1549,7 @@ _lrg_soft_rods_get_set (LrgSoftRods *self)
 		const SoftStrand *strand = &g_array_index (self->strands, SoftStrand, s);
 
 		for (i = strand->first; i + 1u < strand->first + strand->n; i++)
-			most = MAX (most, hypot (self->set[6 * i + 3], self->set[6 * i + 4]) * self->radius[i] + fabs (self->set[6 * i + 2]));
+			most = MAX (most, lrg_det_hypot (self->set[6 * i + 3], self->set[6 * i + 4]) * self->radius[i] + fabs (self->set[6 * i + 2]));
 	}
 	return most;
 }

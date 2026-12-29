@@ -108,19 +108,46 @@ write_past (SoftHolder *self)
 		return;
 	g_free (self->past);
 	self->past = _lrg_make_to_text (buffer);
+	self->away = TRUE;
+	memcpy (self->left, self->place, sizeof self->left);
 }
 
 static void
 read_past (SoftHolder *self)
 {
 	g_autoptr(LrgStateBuffer) buffer = NULL;
+	const gboolean            away = self->away;
+	gfloat                    place[16];
+	gfloat                    off = 0.0f;
+	guint                     k;
 
 	if (self->past == NULL)
 		return;
 	buffer = _lrg_make_from_text (self->past);
 	g_clear_pointer (&self->past, g_free);
+	self->away = FALSE;
+	/* where its entity is by now */
+	memcpy (place, self->place, sizeof place);
 	if (!_lrg_soft_holder_read (self, buffer))
-		lrg_warning (LRG_LOG_DOMAIN_WORLD3D, "a %s was saved otherwise than it is described now: it is new", self->tag);
+	{
+			lrg_warning (LRG_LOG_DOMAIN_WORLD3D, "a %s was saved otherwise than it is described now: it is new", self->tag);
+		return;
+	}
+	for (k = 0; away && k < 16; k++)
+		off = MAX (off, fabsf (place[k] - self->left[k]));
+	if (off <= 1e-3f)
+		return;
+	/* somebody put it elsewhere while it was not there: as if it had been */
+	if (!is_held (self))
+	{
+		gfloat at[3], turn[4], scale[3];
+
+		lrg_math3d_decompose_quat (place, at, turn, scale);
+		lrg_entity3d_set_world_position (lrg_component_get_entity (self->component), at);
+		lrg_entity3d_set_world_rotation (lrg_component_get_entity (self->component), turn);
+	}
+	memcpy (self->place, place, sizeof place);
+	_lrg_soft_body_put (self->body, HELD_BY, place);
 }
 
 void
@@ -384,4 +411,6 @@ _lrg_soft_holder_load (SoftHolder *self,
 	/* as new, and then as it was; what is not made yet waits for that */
 	_lrg_soft_holder_renew (self);
 	self->past = g_steal_pointer (&past);
+	/* a save says where it was, wherever its entity is */
+	self->away = FALSE;
 }
