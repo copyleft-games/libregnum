@@ -38,6 +38,7 @@
 #define IDLE_AGAIN       1.5  /* 1/s: how fast it makes up for what is still wrong */
 #define STALL            0.5  /* of the idle speed: below that it dies */
 #define PUSHED           0.6  /* of the idle speed: from there it catches without a starter */
+#define FIRST_BIT        0.05 /* of its way a pedal needs to make up for friction */
 #define CATCH_RPM        120.0
 #define CATCH_TIME       0.4  /* s above that until it catches */
 #define COME_UP          1.5  /* s it has to come to where it does not stall */
@@ -625,6 +626,7 @@ lrg_combustion_step (LrgCombustion       *self,
 		const gdouble full_boost = get_full_boost (spec, is.rpm);
 		gdouble       idle_slope;
 		gdouble       share;
+		gdouble       floor_share;
 		gdouble       follow;
 
 		/* air fills the pipes behind the throttle, which are about as large as the
@@ -632,6 +634,13 @@ lrg_combustion_step (LrgCombustion       *self,
 		follow = spec->kind == LRG_COMBUSTION_KIND_DIESEL ? 0.02 : 4.0 * G_PI / (0.9 * MAX (speed, STALL * known->idle));
 		now->air += (throttle - now->air) * slowly / (follow + slowly);
 		share = idle (self, throttle, speed, slowly, &idle_slope);
+		/* a pedal asks for torque at the flywheel: its first bit makes up for what resists */
+		floor_share = (resist + known->by_pressure * spec->pumping) / (all + known->by_pressure * spec->pumping) * MIN (now->air / FIRST_BIT, 1.0);
+		if (floor_share > share)
+		{
+			share = MIN (floor_share, 1.0);
+			idle_slope = 0.0;
+		}
 		idle_slope *= 1.0 - now->air;
 		share += (1.0 - share) * now->air;
 
