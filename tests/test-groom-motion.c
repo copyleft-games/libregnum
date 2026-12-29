@@ -13,6 +13,8 @@
 #include <string.h>
 #include <libregnum.h>
 
+#include "../src/groom/lrg-groom-motion-private.h"
+
 #include "lrg-physics-check.h"
 
 /* a ball of 10 cm for a head */
@@ -640,6 +642,13 @@ test_more (void)
 	a = lrg_groom_motion_get_shifts (one, &n, &k);
 	for (i = 0; i < n * k * 4; i++)
 		g_assert_true (isfinite (a[i]));
+	/* laid anew, with another skin, it does not grow back */
+	many = _lrg_groom_motion_get_solve (one)->many[3];
+	g_assert_cmpuint (many, <, k);
+	lrg_groom_motion_set_skin (one, head);
+	lrg_groom_motion_step (one, m, 1.0 / 60.0);
+	g_assert_cmpuint (_lrg_groom_motion_get_solve (one)->many[3], ==, many);
+	g_assert_cmpuint (_lrg_groom_motion_get_solve (one)->many[4], ==, k);
 	/* a component swings what it is given */
 	{
 		g_autoptr(LrgGroomComponent) fur = lrg_groom_component_new (coat);

@@ -912,12 +912,19 @@ level_of (LrgWorld3D *world)
 	return level;
 }
 
+/* the level a head of hair is in, and when it was last moved there */
+typedef struct
+{
+	GWeakRef world;
+	gdouble  at;
+} Entered;
+
 void
 _lrg_groom_near_enter (LrgGroomMotion *motion,
                        LrgWorld3D     *world)
 {
-	GWeakRef   *was = g_object_get_data (G_OBJECT (motion), WORLD_KEY);
-	LrgWorld3D *old = was != NULL ? g_weak_ref_get (was) : NULL;
+	Entered    *was = g_object_get_data (G_OBJECT (motion), WORLD_KEY);
+	LrgWorld3D *old = was != NULL ? g_weak_ref_get (&was->world) : NULL;
 
 	if (old != NULL && old != world)
 		(void) g_ptr_array_remove (level_of (old)->hair, motion);
@@ -925,17 +932,18 @@ _lrg_groom_near_enter (LrgGroomMotion *motion,
 		g_ptr_array_add (level_of (world)->hair, motion);
 	if (was == NULL)
 	{
-		was = g_new0 (GWeakRef, 1);
-		g_weak_ref_init (was, world);
+		was = g_new0 (Entered, 1);
+		g_weak_ref_init (&was->world, world);
 		g_object_set_data (G_OBJECT (motion), WORLD_KEY, was);
 	}
 	else
-		g_weak_ref_set (was, world);
+		g_weak_ref_set (&was->world, world);
+	was->at = world != NULL ? lrg_world3d_get_fixed_time (world) : 0.0;
 	g_clear_object (&old);
 	if (world == NULL)
 	{
 		g_object_set_data (G_OBJECT (motion), WORLD_KEY, NULL);
-		g_weak_ref_clear (was);
+		g_weak_ref_clear (&was->world);
 		g_free (was);
 	}
 }
@@ -1247,6 +1255,17 @@ static void hair_then_run (GroomSpots *spots,
                            gpointer    data,
                            gfloat      dt);
 
+/* Whether somebody still moves it: hair that is switched off, or too far off for that, would else
+ * stay in the air where it was last, for others to walk into. */
+static gboolean
+is_there (LrgGroomMotion *other,
+          LrgWorld3D     *world)
+{
+	const Entered *entered = g_object_get_data (G_OBJECT (other), WORLD_KEY);
+
+	return entered != NULL && lrg_world3d_get_fixed_time (world) - entered->at < 0.25;
+}
+
 /* Somebody else's hair: each of their guides is as thick as the lock it stands for. */
 static void
 near_hair (GroomSpots     *spots,
@@ -1485,7 +1504,7 @@ _lrg_groom_near_world (GroomSpots     *spots,
 			near_rope (spots, LRG_ROPE_COMPONENT (one), lrg_world3d_get_fixed_time (world));
 	}
 	for (i = 0; i < level->hair->len; i++)
-		if (g_ptr_array_index (level->hair, i) != motion)
+		if (g_ptr_array_index (level->hair, i) != motion && is_there (g_ptr_array_index (level->hair, i), world))
 			near_hair (spots, motion, g_ptr_array_index (level->hair, i));
 	if (people != NULL)
 		people->find (spots, motion, world, entity, dt);

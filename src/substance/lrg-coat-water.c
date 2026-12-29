@@ -303,9 +303,14 @@ lrg_coat_water_set_bath (LrgCoatWater *self,
                          gdouble       speed)
 {
 	g_return_if_fail (LRG_IS_COAT_WATER (self));
+	level = isnan (level) ? -G_MAXDOUBLE : level;
+	speed = isfinite (speed) ? CLAMP (fabs (speed), 0.0, 100.0) : 0.0;
+	/* told again what it is: a dry coat stays quiet */
+	if (level == self->bath && speed == self->bath_speed)
+		return;
 	self->quiet = FALSE;
-	self->bath = isnan (level) ? -G_MAXDOUBLE : level;
-	self->bath_speed = isfinite (speed) ? CLAMP (fabs (speed), 0.0, 100.0) : 0.0;
+	self->bath = level;
+	self->bath_speed = speed;
 }
 
 void

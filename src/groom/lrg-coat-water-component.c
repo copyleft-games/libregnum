@@ -39,7 +39,7 @@ struct _LrgCoatWaterComponent
 	gdouble                  rain;            /* mm an hour on top of the weather's */
 
 	LrgCoatWater            *water;
-	const LrgMeshData       *on;              /* the mesh it was made for; only compared */
+	guint                    corners, faces;  /* of the mesh it was made for */
 	gboolean                 failed;
 	guint                    generation;      /* of the parts, when they were asked */
 	gboolean                 is_on;
@@ -85,9 +85,7 @@ forget (LrgCoatWaterComponent *self,
 	LrgGroomComponent *groom = entity != NULL ? get_groom (entity) : NULL;
 	LrgComponent      *weight = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_WEIGHT_COMPONENT) : NULL;
 
-	if (self->water == NULL)
-		return;
-	if (groom != NULL && lrg_groom_component_get_water (groom) == self->water)
+	if (self->water != NULL && groom != NULL && lrg_groom_component_get_water (groom) == self->water)
 		lrg_groom_component_set_water (groom, NULL);
 	if (weight != NULL && self->weighs != 0.0)
 	{
@@ -97,9 +95,9 @@ forget (LrgCoatWaterComponent *self,
 		g_object_set (weight, "load", MAX (load - self->weighs, 0.0), NULL);
 	}
 	self->weighs = self->dried = 0.0;
-	lrg_coat_water_set_drops (self->water, NULL);
+	if (self->water != NULL)
+		lrg_coat_water_set_drops (self->water, NULL);
 	g_clear_object (&self->water);
-	self->on = NULL;
 }
 
 /* a save that came before there was a coat */
@@ -136,6 +134,10 @@ ensure_water (LrgCoatWaterComponent *self,
 	const guint32                 *indices;
 	gsize                          n_floats, n_indices;
 
+	/* another mesh has its spots elsewhere: the coat begins anew.  One that is only bent has as many corners. */
+	if (self->water != NULL && mesh != NULL && lrg_mesh_data_get_n_triangles (mesh) > 0 &&
+	    (lrg_mesh_data_get_n_vertices (mesh) != self->corners || lrg_mesh_data_get_n_triangles (mesh) != self->faces))
+		forget (self, entity);
 	if (self->water != NULL)
 	{
 		if (groom != NULL && lrg_groom_component_get_water (groom) != self->water)
@@ -163,7 +165,8 @@ ensure_water (LrgCoatWaterComponent *self,
 	}
 	self->water = lrg_coat_water_new (skin, &traits);
 	lrg_coat_water_set_owner (self->water, G_OBJECT (entity));
-	self->on = mesh;
+	self->corners = lrg_mesh_data_get_n_vertices (mesh);
+	self->faces = lrg_mesh_data_get_n_triangles (mesh);
 	if (groom != NULL)
 		lrg_groom_component_set_water (groom, self->water);
 	take_past (self);

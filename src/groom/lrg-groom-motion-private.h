@@ -21,6 +21,8 @@ G_BEGIN_DECLS
 const GroomField3 * _lrg_groom_motion_get_field (LrgGroomMotion *self);
 guint               _lrg_groom_motion_get_layer (LrgGroomMotion *self);
 guint               _lrg_groom_motion_get_stamp (LrgGroomMotion *self);
+/* counts how often its fields were made, for those who have a copy of them */
+guint               _lrg_groom_motion_get_solid (LrgGroomMotion *self);
 /* of its longest guide, m */
 gfloat              _lrg_groom_motion_get_length (LrgGroomMotion *self);
 

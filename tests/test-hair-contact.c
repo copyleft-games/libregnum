@@ -910,6 +910,47 @@ comb_through (Head        *h,
 }
 
 /* one's own hand */
+/* Somebody whose hair is switched off, or too far off to move, leaves none of it in the air: another
+ * who goes through the place moves as if nobody had been there. */
+static void
+test_ghost (void)
+{
+	guint                 with, i, n, m;
+	g_autofree gfloat    *bare = NULL;
+
+	for (with = 0; with < 2; with++)
+	{
+		Head                  h, other;
+		g_autoptr(LrgWorld3D) world = new_level (&h, 0.3f);
+		const gfloat         *shifts;
+
+		put_head (&h, 0.0f, 1.5f, -1.5f, 0.0f);
+		if (with)
+		{
+			new_head (&other, world, 0.3f);
+			put_head (&other, 0.0f, 1.5f, 0.0f, 0.0f);
+		}
+		steps (&h, 20);
+		if (with)
+			lrg_component_set_enabled (LRG_COMPONENT (other.fur), FALSE);
+		steps (&h, 20);
+		for (i = 0; i < 40; i++)
+		{
+			put_head (&h, 0.0f, 1.5f, MIN (-1.5f + 0.04f * (gfloat) i, -0.1f), 0.0f);
+			steps (&h, 1);
+		}
+		shifts = lrg_groom_motion_get_shifts (h.motion, &n, &m);
+		if (!with)
+			bare = g_memdup2 (shifts, (gsize) n * m * 4 * sizeof *shifts);
+		else
+		{
+			g_assert_cmpmem (shifts, (gsize) n * m * 4 * sizeof *shifts, bare, (gsize) n * m * 4 * sizeof *bare);
+			free_head (&other);
+		}
+		free_head (&h);
+	}
+}
+
 static void
 test_own_hand (void)
 {
@@ -1130,6 +1171,7 @@ main (int    argc,
 	g_test_add_func ("/hair-contact/other-hair", test_other_hair);
 	g_test_add_func ("/hair-contact/clothes", test_clothes);
 	g_test_add_func ("/hair-contact/still", test_still);
+	g_test_add_func ("/hair-contact/ghost", test_ghost);
 	g_test_add_func ("/hair-contact/own-hand", test_own_hand);
 	g_test_add_func ("/hair-contact/other-hand", test_other_hand);
 	g_test_add_func ("/hair-contact/unseen", test_unseen);

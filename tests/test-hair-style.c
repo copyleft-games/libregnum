@@ -637,6 +637,27 @@ test_from (void)
 
 		g_assert_cmpstr (a, ==, b);
 	}
+	/* one with words behind its name is that one; one whose name does not stand first is not found, and
+	 * is not put there twice as if it were saved */
+	g_assert_true (g_file_set_contents (path, "type: hair-styles\nstyles:\n  - name: mine   # the best\n    from: bob\n    ends: 0.4\n", -1, NULL));
+	g_assert_true (lrg_hair_style_save_to_file (mine, path, &error));
+	g_assert_no_error (error);
+	g_clear_object (&again);
+	again = lrg_hair_style_new_from_file (path, "mine", &error);
+	g_assert_no_error (error);
+	g_object_get (again, "ends", &ends, NULL);
+	g_assert_cmpfloat_with_epsilon (ends, 0.26f, 1e-6f);
+	{
+		const gchar      *odd = "type: hair-styles\nstyles:\n  - from: bob\n    name: mine\n    ends: 0.4\n";
+		g_autofree gchar *now = NULL;
+
+		g_assert_true (g_file_set_contents (path, odd, -1, NULL));
+		g_assert_false (lrg_hair_style_save_to_file (mine, path, &error));
+		g_assert_error (error, LRG_DATA_LOADER_ERROR, LRG_DATA_LOADER_ERROR_PROPERTY);
+		g_clear_error (&error);
+		g_assert_true (g_file_get_contents (path, &now, NULL, NULL));
+		g_assert_cmpstr (now, ==, odd);
+	}
 	/* in a circle, and on nothing */
 	bad = lrg_hair_style_new_from_data ("type: hair-styles\nstyles:\n  - {name: a, from: b}\n  - {name: b, from: a}\n", -1, "a", &error);
 	g_assert_null (bad);

@@ -265,6 +265,7 @@ add_light (LrgWorld3D   *world,
 	lrg_light_component_set_intensity (light, strength);
 	lrg_light_component_set_cast_shadows (light, shadows);
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (light));
+	g_object_unref (light);            /* the entity has it */
 	lrg_world3d_add_entity (world, entity);
 }
 
@@ -284,6 +285,7 @@ show (EditorHairHead *self,
 	body = lrg_mesh_renderer_component_new_mesh_data (g->skin);
 	lrg_mesh_renderer_component_set_material (body, G_OBJECT (skin));
 	lrg_entity3d_add_component (self->head, LRG_COMPONENT (body));
+	g_object_unref (body);            /* the entity has it */
 	lrg_world3d_add_entity (self->world, self->head);
 	if (g->bust != NULL)
 	{
@@ -293,6 +295,7 @@ show (EditorHairHead *self,
 		body = lrg_mesh_renderer_component_new_mesh_data (g->bust);
 		lrg_mesh_renderer_component_set_material (body, G_OBJECT (cloth));
 		lrg_entity3d_add_component (bust, LRG_COMPONENT (body));
+		g_object_unref (body);            /* the entity has it */
 		lrg_world3d_add_entity (self->world, bust);
 	}
 	if (g->eyes != NULL)
@@ -303,6 +306,7 @@ show (EditorHairHead *self,
 		body = lrg_mesh_renderer_component_new_mesh_data (g->eyes);
 		lrg_mesh_renderer_component_set_material (body, G_OBJECT (wet));
 		lrg_entity3d_add_component (eyes, LRG_COMPONENT (body));
+		g_object_unref (body);            /* the entity has it */
 		(void) lrg_entity3d_set_parent (eyes, self->head, FALSE);
 	}
 	{
@@ -319,6 +323,7 @@ show (EditorHairHead *self,
 			lrg_groom_component_set_motion (fur, g->motion);
 		}
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (fur));
+		g_object_unref (fur);
 		(void) lrg_entity3d_set_parent (entity, self->head, FALSE);
 		g_ptr_array_add (self->furs, g_object_ref (fur));
 		g_ptr_array_add (self->entities, g_steal_pointer (&entity));

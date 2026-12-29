@@ -686,7 +686,7 @@ editor_hair_use (LrgEditor    *editor,
 		g_autofree gchar *named = value_of (lines[i], "name");
 		gsize             from, length;
 
-		if (g_str_has_prefix (g_strchug (g_strdup (lines[i])), "- {") && named != NULL)
+		if (g_str_has_prefix (lines[i] + strspn (lines[i], " \t"), "- {") && named != NULL)
 			last = (gint) i;
 		if (!find_value (lines[i], "groom", &from, &length))
 			continue;
@@ -701,6 +701,19 @@ editor_hair_use (LrgEditor    *editor,
 			lines[i] = g_steal_pointer (&new_line);
 			done = TRUE;
 		}
+	}
+	/* One that is written over several lines is not found above.  A second one beside it would be two
+	 * heads of hair. */
+	if (!done)
+	{
+		person = lrg_person_new_from_data (before, -1, folder, NULL);
+		for (i = 0; person != NULL && i < lrg_person_get_n_parts (person); i++)
+			if (g_strcmp0 (lrg_person_get_part_name (person, i), part) == 0)
+			{
+				fail (error, "%s: its part \"%s\" does not stand on one line; write there yourself: groom: %s", path, part, groom);
+				return FALSE;
+			}
+		g_clear_object (&person);
 	}
 	if (!done && last < 0)
 	{

@@ -22,7 +22,6 @@
 #include "../substance/lrg-coat-private.h"
 #include "lrg-groom-component.h"
 #include "../substance/lrg-condition-look-private.h"
-#include "../substance/lrg-coat-private.h"
 #include "lrg-groom-component-private.h"
 #include "lrg-groom-motion-private.h"
 #include "lrg-groom-near-private.h"
@@ -110,6 +109,7 @@ struct _LrgGroomComponent
 	gfloat          motion_distance;
 	gfloat          away;             /* of the eye, in the last picture */
 	gboolean        was_drawn;        /* ever */
+	guint           shown_solid;      /* which fields of the motion the textures have */
 	guint           unseen;           /* steps since it was */
 	gfloat          moves;            /* how much of the motion there is, 0 .. 1 */
 	guint           asked;            /* generation of the parts */
@@ -585,7 +585,8 @@ send_motion (LrgGroomComponent *self)
 	guint              n, m;
 	const gfloat      *carry = _lrg_groom_motion_get_carry (self->swing, NULL);
 
-	(void) lrg_groom_motion_get_shifts (self->swing, &n, &m);
+	/* only how many there are: to ask for the shifts would wait for the step that is worked on */
+	(void) _lrg_groom_motion_get_combed (self->swing, &n, &m);
 	if (self->shifts == NULL)
 	{
 		self->shifts = new_numbers (carry, (gint) m, (gint) (n * GROOM_CARRY_ROWS));
@@ -595,6 +596,13 @@ send_motion (LrgGroomComponent *self)
 	{
 		UpdateTexture (*(Texture2D *) grl_texture_get_handle (self->shifts), carry);
 		self->shown_stamp = _lrg_groom_motion_get_stamp (self->swing);
+	}
+	if (self->shown_solid != _lrg_groom_motion_get_solid (self->swing))
+	{
+		/* another skin, or another hat */
+		drop_numbers (&self->field);
+		drop_numbers (&self->worn);
+		self->shown_solid = _lrg_groom_motion_get_solid (self->swing);
 	}
 	if (self->field == NULL && field->data != NULL)
 		self->field = new_numbers (field->data, (gint) field->n[0], (gint) (field->n[1] * field->n[2]));
@@ -620,7 +628,7 @@ set_motion (LrgGroomComponent *self,
 	}
 	send_motion (self);
 	field = _lrg_groom_motion_get_field (self->swing);
-	(void) lrg_groom_motion_get_shifts (self->swing, &n, &m);
+	(void) _lrg_groom_motion_get_combed (self->swing, &n, &m);
 	lrg_shader_asset_set_uniform_float (asset, "groomMotion", self->moves);
 	lrg_shader_asset_set_uniform_float (asset, "groomNodes", (gfloat) m);
 	(void) _lrg_groom_motion_get_carry (self->swing, &touches);
@@ -1317,6 +1325,20 @@ _lrg_groom_component_bend_skin (LrgGroomComponent *self,
 	_lrg_condition_skin_bend (self->damp, pose, n_joints, frame);
 }
 
+/* m from the camera of the level, 0 where there is none */
+static gfloat
+find_away (LrgEntity3D *entity)
+{
+	LrgWorld3D            *world = lrg_entity3d_get_world (entity);
+	LrgCamera             *camera = world != NULL ? lrg_world3d_get_active_camera (world) : NULL;
+	g_autoptr(GrlVector3)  eye = NULL;
+
+	if (camera == NULL || !LRG_IS_CAMERA3D (camera))
+		return 0.0f;
+	eye = lrg_camera3d_get_position (LRG_CAMERA3D (camera));
+	return gv_len (gv_sub (gv (eye->x, eye->y, eye->z), gv_load (lrg_entity3d_peek_world_matrix (entity) + 12)));
+}
+
 /* Where the part "strands" is on, hair gets guides of its own; where it is not, they go. */
 static void
 ensure_motion (LrgGroomComponent *self,
@@ -1340,8 +1362,10 @@ ensure_motion (LrgGroomComponent *self,
 			lrg_groom_component_set_motion (self, NULL);
 		return;
 	}
-	/* one whom nobody has come near gets none */
-	if (self->swing != NULL || self->motion_failed || self->coat == NULL || self->away > self->motion_distance)
+	/* One whom nobody has come near gets none.  As long as nothing has been drawn that is known by the
+	 * camera of the level alone; without one, as in a test, everybody has it. */
+	if (self->swing != NULL || self->motion_failed || self->coat == NULL ||
+	    (self->was_drawn ? self->away : find_away (entity)) > self->motion_distance)
 		return;
 	n = lrg_groom_coat_get_n_layers (self->coat);
 	for (i = 0; i < n && layer == G_MAXUINT; i++)

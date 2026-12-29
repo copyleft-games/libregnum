@@ -166,7 +166,6 @@ struct _LrgGroomMotion
 
 	LrgCoatWater   *water;
 	guint          *cell;         /* of the water, by guide */
-	gfloat         *wet_shown;    /* what of it the rods know, 3 a guide */
 	gfloat          wind[3];
 	gdouble         bath;
 	gfloat          flow[3];
@@ -177,6 +176,8 @@ struct _LrgGroomMotion
 	gdouble         took;
 	gboolean        is_far;       /* half the parts of a step do */
 	guint           thin;         /* only one guide in this many is worked out */
+	guint           thin_now;     /* the same for the step that is worked on: the other may change meanwhile */
+	guint           solid;        /* counts how often the field of the skin or of what is worn was made */
 	guint           thinned;      /* and how many the solver knows of */
 	GArray         *laters;       /* Later */
 	gboolean        moving;       /* something that is near moved beside the head, in the last look */
@@ -399,6 +400,15 @@ drop_laters (LrgGroomMotion *self)
 	g_array_set_size (self->laters, 0);
 }
 
+static gboolean
+is_old_mark (gpointer thing,
+             gpointer marks,
+             gpointer data)
+{
+	(void) thing;
+	return ((const Marks *) marks)->stamp + 1u < ((const LrgGroomMotion *) data)->looked;
+}
+
 gpointer
 _lrg_groom_motion_get_marks (LrgGroomMotion *self,
                              gpointer        thing,
@@ -408,6 +418,8 @@ _lrg_groom_motion_get_marks (LrgGroomMotion *self,
 
 	if (it == NULL || it->n != n || it->stamp + 1u < self->looked)
 	{
+		/* what has not been near for two looks goes, as this comes */
+		g_hash_table_foreach_remove (self->marks, is_old_mark, self);
 		it = (Marks *) g_malloc0 (sizeof (Marks) + n);
 		it->n = n;
 		g_hash_table_insert (self->marks, thing, it);
@@ -547,7 +559,6 @@ lrg_groom_motion_finalize (GObject *object)
 	g_free (self->guides);
 	g_free (self->weights);
 	g_free (self->cell);
-	g_free (self->wet_shown);
 	g_free (self->carry);
 	g_free (self->shown);
 	g_free (self->lay);
@@ -698,7 +709,6 @@ lrg_groom_motion_new (LrgGroomCoat  *coat,
 	self->shown = g_new0 (gfloat, (gsize) self->n * self->m * 4 * GROOM_CARRY_ROWS);
 	self->lay = g_new0 (gfloat, (gsize) self->n * (2u * self->m - 1u));
 	self->cell = g_new0 (guint, self->n);
-	self->wet_shown = g_new0 (gfloat, (gsize) self->n * 3);
 	self->guides = g_new0 (guint8, (gsize) self->n_strands * 4);
 	self->weights = g_new0 (gfloat, (gsize) self->n_strands * 4);
 	for (i = 0; i < self->n; i++)
@@ -774,6 +784,12 @@ _lrg_groom_motion_get_length (LrgGroomMotion *self)
 }
 
 guint
+_lrg_groom_motion_get_solid (LrgGroomMotion *self)
+{
+	return self->solid;
+}
+
+guint
 _lrg_groom_motion_get_stamp (LrgGroomMotion *self)
 {
 	return self->shown_stamp;
@@ -789,6 +805,7 @@ lrg_groom_motion_set_skin (LrgGroomMotion    *self,
 	finish (self);
 	field_clear (&self->field);
 	self->settled = FALSE;
+	self->solid++;
 	if (skin == NULL || lrg_mesh_data_get_n_vertices (skin) == 0)
 		return;
 	field_make (&self->field, skin, 0.0f);
@@ -827,6 +844,7 @@ _lrg_groom_motion_set_worn (LrgGroomMotion    *self,
 
 	finish (self);
 	self->settled = FALSE;
+	self->solid++;
 	field_clear (&self->worn);
 	if (solid == NULL || self->field.data == NULL)
 		return;
@@ -982,7 +1000,6 @@ lrg_groom_motion_set_water (LrgGroomMotion *self,
 
 		gv_store (root, l->strands[i].root);
 		self->cell[i] = water != NULL ? lrg_condition_surface_find_cell (lrg_coat_water_get_surface (water), root) : 0;
-		self->wet_shown[i * 3] = -1.0f;
 	}
 }
 
@@ -1550,10 +1567,10 @@ work (gpointer data)
 			for (self->lay[i] = 0.0f, t = 0; t < self->spots.many[i]; t++)
 				self->lay[i] = MIN (self->lay[i], self->spots.over[(gsize) i * GROOM_TOUCHES + t]);
 	}
-	if (self->thinned != self->thin)
+	if (self->thinned != self->thin_now)
 	{
-		_lrg_groom_solve_thin (self->solve, MAX (self->n / self->thin, MIN (self->n, 16u)), &self->laws);
-		self->thinned = self->thin;
+		_lrg_groom_solve_thin (self->solve, MAX (self->n / self->thin_now, MIN (self->n, 16u)), &self->laws);
+		self->thinned = self->thin_now;
 	}
 	_lrg_groom_solve_step (self->solve, &self->coming, &self->laws, &self->field, &self->spots, self->dt);
 	hand_on (self);
@@ -1702,6 +1719,9 @@ settle (LrgGroomMotion *self)
 	read_guides (self, self->rests);
 	_lrg_groom_solve_learn (self->solve, &laws);
 	self->settled = TRUE;
+	/* it was laid as it had grown: what was cut off is cut off again */
+	if (self->n_rods != self->n)
+		self->n_rods = 0;
 	self->asleep = FALSE;
 	self->water = water;
 	self->bath = bath;
@@ -1821,6 +1841,7 @@ lrg_groom_motion_step (LrgGroomMotion *self,
 	self->coming = frame;
 	self->laws = laws;
 	self->dt = (gfloat) dt;
+	self->thin_now = self->thin;
 	if (self->apart_from)
 		begin_work (self);
 	else

@@ -403,7 +403,7 @@ build_node (BuildCtx *ctx,
 	(void)alloc_node (ctx);
 	ctx->nodes[ni].first = (gint32)left;
 	ctx->nodes[ni].count = 0;
-	if (count > BVH_ASIDE && depth < BVH_MOST_ASIDE)
+	if (count > BVH_ASIDE && depth < MIN (BVH_MOST_ASIDE, g_bit_storage (g_get_num_processors () - 1u)))
 	{
 		/* one half on another thread; put together the tree is the same, node for node */
 		Aside    other = { *ctx, mid, end, depth + 1u };

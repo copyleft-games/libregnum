@@ -185,6 +185,23 @@ test_on_somebody (EditorAppFixture *f,
 	lrg_editor_undo (f->editor);
 	after = file_of (f, "people/robin.person.yaml");
 	g_assert_cmpstr (before, ==, after);
+	/* hair that is written over several lines gets no second head of hair beside it */
+	{
+		g_autofree gchar *path = g_build_filename (f->project, "people", "robin.person.yaml", NULL);
+		g_autofree gchar *block = g_strconcat (before, NULL);
+		gchar            *at = strstr (block, "{name: hair");
+		GString          *text = g_string_new_len (block, at - block);
+		const gchar      *end = strchr (at, '\n');
+
+		g_string_append (text, "name: hair\n    groom: \"style:bob\"\n    on: head");
+		g_string_append (text, end != NULL ? end : "\n");
+		g_assert_true (g_file_set_contents (path, text->str, -1, NULL));
+		refused (f, "{'id':1,'method':'hair.use','params':{'style':'curly-top','node':'Robin'}}", "does not stand on one line");
+		g_free (after);
+		after = file_of (f, "people/robin.person.yaml");
+		g_assert_cmpstr (text->str, ==, after);
+		g_string_free (text, TRUE);
+	}
 }
 
 static LrgEditorHairPanel *

@@ -919,6 +919,10 @@ lrg_hair_style_save_to_file (LrgHairStyle  *self,
 			if (g_str_has_prefix (line, "  - name:"))
 			{
 				g_autofree gchar *named = g_strdup (line + strlen ("  - name:"));
+				gchar            *words = strstr (named, " #");
+
+				if (words != NULL)
+					*words = '\0';
 
 				g_strstrip (named);
 				if (*named == '"' && strlen (named) > 1 && named[strlen (named) - 1] == '"')
@@ -948,18 +952,19 @@ lrg_hair_style_save_to_file (LrgHairStyle  *self,
 	{
 		g_autoptr(LrgDataLoader) loader = new_loader ();
 		g_autoptr(HairStyles)    made = (HairStyles *) lrg_data_loader_load_composite_data (loader, all->str, -1, HAIR_TYPE_STYLES, NULL, error);
-		gboolean                 found = FALSE;
+		guint                    found = 0;
 
 		for (i = 0; made != NULL && i < g_list_model_get_n_items (G_LIST_MODEL (made->styles)); i++)
 		{
 			g_autoptr(LrgHairStyle) one = g_list_model_get_item (G_LIST_MODEL (made->styles), i);
 
-			found = found || g_strcmp0 (one->name, self->name) == 0;
+			found += g_strcmp0 (one->name, self->name) == 0;
 		}
-		if (made == NULL || !found)
+		/* twice is as bad: the one that was there would count, and this one not */
+		if (made == NULL || found != 1)
 		{
 			if (error != NULL && *error == NULL)
-				g_set_error (error, LRG_DATA_LOADER_ERROR, LRG_DATA_LOADER_ERROR_PROPERTY, "\"%s\" cannot be put in there: its list is not written as two spaces, \"- name:\"", self->name);
+				g_set_error (error, LRG_DATA_LOADER_ERROR, LRG_DATA_LOADER_ERROR_PROPERTY, "\"%s\" cannot be put in there: its list is not written as two spaces, \"- name:\", with the name first", self->name);
 			g_prefix_error (error, "%s: ", path);
 			return FALSE;
 		}
