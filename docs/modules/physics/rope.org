@@ -9,9 +9,15 @@
 :PROPERTIES:
 :CUSTOM_ID: model
 :END:
-=lrg_rope_new (segments, length)= makes =segments + 1= points (2 .. =LRG_ROPE_MAX_SEGMENTS=).  =set_anchors()= pins the first and last point exactly at the given positions on every step; the first call lays the rope out along the line between them, sagged by its slack (a parabola of the right arc length), so it never starts as a tangle.  =step (delta)= (clamped to 1/20 s pieces) integrates with gravity (=set_gravity()=, default -9.8) and damping (=set_damping()=, the share of velocity kept per second, default 0.2), then runs =set_iterations()= (default 12) passes of the segment constraints, a pinned end taking none of the correction, with the floor (=set_floor()=) applied in each pass.  Anchors further apart than the rope are stretched straight between them; =get_tension()= is =chord / length= clamped to 0 .. 1.
+=lrg_rope_new (segments, length)= makes =segments + 1= points (2 .. =LRG_ROPE_MAX_SEGMENTS=).  =set_anchors()= pins the first and last point exactly at the given positions on every step; the first call lays the rope out along the line between them, sagged by its slack (a parabola of the right arc length), so it never starts as a tangle.  =step (delta)= (clamped to 1/20 s pieces) integrates with gravity (=set_gravity()=, default -9.8) and damping (=set_damping()=, the share of velocity kept per second, default 0.2), then runs =set_iterations()= (default 12) passes of the segment constraints, a pinned end taking none of the correction, with the floor (=set_floor()=) applied in each pass.  Anchors further apart than the rope are stretched straight between them; =get_tension()= is =chord / length= clamped to 0 .. 1.  =lrg_rope_get_rubbed()= has what friction took from a rope with rests, J for each kg.
 
 A Gauss-Seidel chain is only as stiff as its iterations: an exactly taut rope of five metres keeps a 0.1 m sag at 64 passes (0.3 percent stretch); raise the passes for stiffer chains.
+
+A point keeps the way of its last step, not its speed. With steps that are all alike that is the same; where =delta= changes it is not: a rope that swings in steps of 10 ms and then of 2.5 ms swings 3.1 times as far. =set_keeps_speed()= puts that right. It is off at first, and off is the same to the bit; =rope3d= switches it on, which is there with the part =soft= alone.
+
+=set_rests()= lets a rope lie. Without it a point on a plane is only braked, so it creeps for as long as anything pulls it: 27 mm in a second on a slope of 20 degrees. With it, it holds on by friction times how hard it is pressed, and lies still where nothing pulls harder; being moved out of something never makes it faster; and beside the plane of something soft it has room for three hard ones, so that a pillow pressed flat has a floor below it. The last number of =set_point_plane()= is then a coefficient of friction, and =set_floor()= has one of 0.5. Off at first, and off is the same to the bit; =rope3d= switches it on, with the friction of the two materials on bodies (0.5 where one is not known, or what its =friction= says), and on soft things that of the soft world.
+
+A hemp rope of 2 kg lies still on a pillow (12 places, at most 0.5 mm in a quarter of a second). One of steel, 17 kg, squashes the pillow to the floor and stays above that, but from three of the twelve places it still wanders by 1 to 5 cm.
 
 ** API
 :PROPERTIES:
@@ -23,6 +29,8 @@ A Gauss-Seidel chain is only as stiff as its iterations: an exactly taut rope of
 | =set_anchors (start, end)= | pin the ends |
 | =set_gravity()=, =set_damping()=, =set_iterations()=, =set_floor()= | the parameters |
 | =set_loose()= | lets go of the far end (since 0.42): a rope that was cut. The second anchor then only says where that end began |
+| =set_keeps_speed()=, =get_keeps_speed()= | go on as fast, and not as far, when =delta= changes; off at first |
+| =set_rests()=, =get_rests()= | lie still where friction holds; off at first |
 | =step (delta)= | advance |
 | =reset()= | forget the shape; the next =set_anchors()= lays it out |
 | =get_points (&count)= | 3 floats a point, the first at the start anchor |

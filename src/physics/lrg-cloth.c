@@ -45,13 +45,16 @@
 #define LIBREGNUM_COMPILATION
 #endif
 #include "physics/lrg-cloth.h"
+#include "physics/lrg-cloth-private.h"
 #include "animation/lrg-skeleton.h"
 #include "animation/lrg-bone.h"
 #include "animation/lrg-bone-pose.h"
 #include "core/lrg-math3d.h"
 #include "physics/lrg-dynamics.h"
+#include "physics/lrg-dynamics-private.h"
 #include "physics/lrg-collide.h"
 
+#define USUAL_SUBSTEP (1.0f / 480.0f)    /* s: 8 in a sixtieth, as it has them at first */
 #define CLOTH_MAX_GRID        (1024u)
 #define CLOTH_MAX_VERTICES    (1048576u)
 #define CLOTH_MESH_MAX_VERTS  (65535u)
@@ -119,6 +122,38 @@ typedef struct
 	gfloat               axes[9];     /* box axes, column-major 3x3 */
 } Collider;
 
+/* One of the bodies near the cloth in this step. */
+typedef struct
+{
+	guint            id;
+	LrgPhysicsShape *shape;       /* not owned */
+	gfloat           xf[16];
+	gint             rank;        /* who stays where it is: 2 static, 1 moved by hand, 0 free */
+} CrowdBody;
+
+typedef struct
+{
+	gfloat  plane[4];
+	gfloat  depth;                /* when the step began */
+	guint   body;                 /* in crowd_bodies */
+	guint   next;
+	gint8   real;                 /* the vertex would be in that body itself: 0 not asked yet, -1 no */
+} CrowdPlane;
+
+/* A plane that a vertex is kept off, and which of two gives way. */
+typedef struct
+{
+	gfloat plane[4];
+	gint   rank;
+	guint  from;                  /* in the crowd */
+} Wall;
+
+#define MOST_WALLS     (12u)
+#define FACING         (-0.3f)    /* of two normals: the cloth is between those two */
+#define FLATTEST       (0.1f)     /* of its thickness that stays over what lies under it */
+#define FLAT_ON_SOFT   (0.7f)     /* the same over what is soft, which is where it was a step ago */
+#define PRESSED        (0.5f)     /* of its thickness under a load: blankets and knits give in by 40 to 60 % from 0.05 to 5 kPa (a guess for all) */
+
 struct _LrgCloth
 {
 	GObject parent_instance;
@@ -170,7 +205,17 @@ struct _LrgCloth
 	guint32    world_mask;
 	gfloat    *world_planes;   /* nx, ny, nz, d per particle */
 	guint8    *world_has;
+	GArray    *crowd;          /* 0.45: CrowdPlane: all that a vertex may run into, as lists */
+	GArray    *crowd_bodies;   /* CrowdBody */
+	guint     *crowd_first;    /* by vertex, NO_VERTEX: nothing */
+	gboolean   keeps_apart;    /* what presses on it is held up by its thickness */
+	gfloat    *own_planes;     /* 0.45: the same from lrg_cloth_set_vertex_plane (), for one step; no normal: none */
 	LrgPhysicsShape *probe;
+	gfloat    *grounds;        /* 0.45: 7 a vertex: a plane and how it goes, for one step; no normal: none */
+	guint32   *marks;          /* _lrg_cloth_get_ground_marks () */
+	gconstpointer marks_owner;
+	LrgClothPassFunc passes;   /* for one step */
+	gpointer   passes_data;
 
 	/* self collision scratch */
 	guint     *hash_start;
@@ -191,12 +236,15 @@ struct _LrgCloth
 	gfloat     stretch_compliance;
 	gfloat     shear_compliance;
 	gfloat     bend_compliance;
+	gboolean   steady;          /* those are what they are with USUAL_SUBSTEP, for any other */
+	gfloat     soften;          /* what multiplies them in this step, 1 without that */
 	LrgClothBendMode bend_mode;
 	LrgClothLraMode  lra_mode;
 	gfloat     lra_multiplier;
 	gfloat     damping;
 	gfloat     drag;
 	gfloat     friction;
+	gdouble    rubbed;          /* J that contacts took of its motion, over all */
 	gfloat     thickness;
 	gfloat     density;
 	gboolean   self_collision;
@@ -227,6 +275,7 @@ enum
 	PROP_SELF_COLLISION_DISTANCE,
 	PROP_MAX_SPEED,
 	PROP_SHEAR_EDGES,
+	PROP_STEADY_COMPLIANCE,
 	PROP_VERTEX_COUNT,
 	N_PROPS
 };
@@ -423,6 +472,12 @@ free_geometry (LrgCloth *self)
 	g_clear_pointer (&self->hash_entries, g_free);
 	g_clear_pointer (&self->world_planes, g_free);
 	g_clear_pointer (&self->world_has, g_free);
+	g_clear_pointer (&self->own_planes, g_free);
+	g_clear_pointer (&self->crowd, g_array_unref);
+	g_clear_pointer (&self->crowd_bodies, g_array_unref);
+	g_clear_pointer (&self->crowd_first, g_free);
+	g_clear_pointer (&self->grounds, g_free);
+	g_clear_pointer (&self->marks, g_free);
 	self->hash_size = 0;
 	self->n_vertices = 0;
 	self->n_indices = 0;
@@ -547,6 +602,13 @@ lrg_cloth_set_property (GObject      *object,
 			g_object_notify_by_pspec (object, pspec);
 		}
 		break;
+	case PROP_STEADY_COMPLIANCE:
+		if (self->steady != g_value_get_boolean (value))
+		{
+			self->steady = g_value_get_boolean (value);
+			g_object_notify_by_pspec (object, pspec);
+		}
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -610,6 +672,9 @@ lrg_cloth_get_property (GObject    *object,
 		break;
 	case PROP_SHEAR_EDGES:
 		g_value_set_boolean (value, self->shear_edges);
+		break;
+	case PROP_STEADY_COMPLIANCE:
+		g_value_set_boolean (value, self->steady);
 		break;
 	case PROP_VERTEX_COUNT:
 		g_value_set_uint (value, self->n_vertices);
@@ -779,6 +844,21 @@ lrg_cloth_class_init (LrgClothClass *klass)
 	 */
 	properties[PROP_SHEAR_EDGES] =
 		g_param_spec_boolean ("shear-edges", NULL, NULL, FALSE, rw);
+
+	/**
+	 * LrgCloth:steady-compliance:
+	 *
+	 * Cloth gives by as much whatever #LrgCloth:substeps are and however long
+	 * a step is.  Off, as at first, it gets stiffer with the square of the
+	 * substeps of a second: each of them takes its share of what is too long.
+	 * On, the compliances mean what they mean with 8 substeps in a sixtieth
+	 * of a second, and with those nothing changes.  The part "soft" of
+	 * #LrgSubstanceParts switches it on for cloth of a level.
+	 *
+	 * Since: 0.45
+	 */
+	properties[PROP_STEADY_COMPLIANCE] =
+		g_param_spec_boolean ("steady-compliance", NULL, NULL, FALSE, rw);
 
 	/**
 	 * LrgCloth:vertex-count:
@@ -2465,7 +2545,7 @@ solve_bends (LrgCloth *self)
 		 * mesh resolution and particle masses.
 		 */
 		denom = (w0 * v3_dot (d0c, d0c) + w1 * v3_dot (d1c, d1c) + w2 * v3_dot (d2c, d2c)
-		         + w3 * v3_dot (d3c, d3c)) * (1.0f + b->compliance);
+		         + w3 * v3_dot (d3c, d3c)) * (1.0f + b->compliance * self->soften);
 		if (denom < 1.0e-12f)
 			continue;
 		lambda = c / denom;
@@ -2555,7 +2635,7 @@ solve_edges (LrgCloth *self)
 		v3_sub (x1, x0, d);
 		len = v3_len (d);
 		/* Relative compliance: 1 / (1 + c) of the violation per projection. */
-		denom = len * (w0 + w1) * (1.0f + e->compliance);
+		denom = len * (w0 + w1) * (1.0f + e->compliance * self->soften);
 		if (denom < 1.0e-12f)
 			continue;
 		s = (len - e->rest) / denom;
@@ -2702,6 +2782,303 @@ solve_self_collision (LrgCloth *self)
 	}
 }
 
+/* Whether @a lies under the cloth and @b over it: what cannot move, or what holds it up. */
+static gboolean
+lies_under (LrgCloth   *self,
+            const Wall *a,
+            const Wall *b)
+{
+	if (a->rank != b->rank)
+		return a->rank > b->rank;
+	return v3_dot (a->plane, self->gravity) <= v3_dot (b->plane, self->gravity);
+}
+
+/* Between two things there is less room than the cloth is thick: it goes half way.  Where
+ * they are nearer to each other than that, or in each other, it stays out of the one below. */
+static void
+squeeze (LrgCloth   *self,
+         const Wall *under,
+         const Wall *over,
+         gfloat      flattest,
+         gfloat     *p,
+         gfloat     *v,
+         gfloat      h)
+{
+	const gfloat *n = under->plane;
+	const gfloat  against = v3_dot (n, over->plane);
+	const gfloat  least = under->plane[3] - v3_dot (n, p);                         /* so far to be clear of the one */
+	const gfloat  most = (over->plane[3] - v3_dot (over->plane, p)) / against;     /* and no farther for the other */
+	const gfloat  by = MAX (0.5f * (least + most), least - (1.0f - flattest) * self->thickness);
+	const gfloat  pressed = MAX (least - most, 0.0f);
+	const gfloat  vn = v3_dot (v, n);
+	gfloat        vt[3], vt_len;
+	guint         k;
+
+	for (k = 0; k < 3; k++)
+	{
+		p[k] += by * n[k];
+		vt[k] = v[k] - vn * n[k];
+	}
+	vt_len = v3_len (vt);
+	for (k = 0; k < 3; k++)
+		v[k] = vt_len > 0.0f ? vt[k] * (1.0f - MIN (2.0f * self->friction * pressed / (vt_len * h), 1.0f)) : 0.0f;
+}
+
+static gboolean hold_off (LrgCloth *self, const gfloat *plane, gfloat *p, gfloat *v, gfloat h);
+
+/* Whether a vertex at @p would touch that body itself, and not only the plane that was drawn
+ * at it when the step began. */
+static gboolean
+is_real (LrgCloth     *self,
+         guint         from,
+         const gfloat *p)
+{
+	CrowdPlane        *one;
+	const CrowdBody   *body;
+	g_autoptr(GArray)  manifolds = NULL;
+	gfloat             at[16];
+	guint              m, q;
+
+	if (from == NO_VERTEX)
+		return TRUE;
+	one = &g_array_index (self->crowd, CrowdPlane, from);
+	if (one->real != 0)
+		return one->real > 0;
+	body = &g_array_index (self->crowd_bodies, CrowdBody, one->body);
+	manifolds = g_array_new (FALSE, FALSE, sizeof (LrgContactManifold));
+	lrg_math3d_identity (at);
+	at[12] = p[0];
+	at[13] = p[1];
+	at[14] = p[2];
+	one->real = -1;
+	(void) lrg_collide_shapes_all (body->shape, body->xf, self->probe, at, 0.0f, manifolds);
+	for (m = 0; m < manifolds->len; m++)
+		for (q = 0; q < g_array_index (manifolds, LrgContactManifold, m).n_points; q++)
+			if (g_array_index (manifolds, LrgContactManifold, m).depths[q] > 0.0f)
+				one->real = 1;
+	return one->real > 0;
+}
+
+/* The vertex was put off one of several things, and may be in another one by that. */
+static gboolean
+stand_between (LrgCloth   *self,
+               const Wall *walls,
+               guint       n_walls,
+               gfloat     *p,
+               gfloat     *v,
+               gfloat      h)
+{
+	gboolean moved = FALSE;
+	guint    round, i;
+
+	for (round = 0; round < 4; round++)
+	{
+		const Wall *worst = NULL, *other = NULL;
+		gfloat      deepest = 1.0e-5f, least = 0.0f;
+
+		for (i = 0; i < n_walls; i++)
+		{
+			const gfloat depth = walls[i].plane[3] - v3_dot (walls[i].plane, p);
+
+			if (depth > deepest && is_real (self, walls[i].from, p))
+			{
+				deepest = depth;
+				worst = &walls[i];
+			}
+		}
+		if (worst == NULL)
+			break;
+		moved = TRUE;
+		for (i = 0; i < n_walls; i++)
+		{
+			const gfloat against = v3_dot (walls[i].plane, worst->plane);
+			const gfloat room = v3_dot (walls[i].plane, p) - walls[i].plane[3] + against * deepest;
+
+			if (&walls[i] != worst && against < FACING && room < least)
+			{
+				least = room;
+				other = &walls[i];
+			}
+		}
+		if (other != NULL)
+		{
+			if (lies_under (self, worst, other))
+				squeeze (self, worst, other, FLATTEST, p, v, h);
+			else
+				squeeze (self, other, worst, FLATTEST, p, v, h);
+			break;
+		}
+		(void) hold_off (self, worst->plane, p, v, h);
+	}
+	return moved;
+}
+
+/* the same for the shapes that were given to the cloth itself */
+static void
+stand_between_colliders (LrgCloth *self,
+                         gfloat   *p,
+                         gfloat   *v,
+                         gfloat    h)
+{
+	Wall  walls[MOST_WALLS];
+	guint c, n = 0;
+
+	for (c = 0; c < self->colliders->len && n < MOST_WALLS; c++)
+	{
+		const gfloat depth = self->thickness - collider_distance (&g_array_index (self->colliders, Collider, c), p, walls[n].plane);
+
+		/* those it was put off lie at 0 */
+		if (depth < -self->thickness)
+			continue;
+		walls[n].plane[3] = v3_dot (walls[n].plane, p) + depth;
+		walls[n].rank = 0;
+		walls[n++].from = NO_VERTEX;
+	}
+	(void) stand_between (self, walls, n, p, v, h);
+}
+
+static gboolean
+stand_between_bodies (LrgCloth *self,
+                      guint     vertex,
+                      gfloat   *p,
+                      gfloat   *v,
+                      gfloat    h)
+{
+	Wall  walls[MOST_WALLS];
+	guint n = 0, at;
+
+	for (at = self->crowd_first[vertex]; at != NO_VERTEX && n < MOST_WALLS; at = g_array_index (self->crowd, CrowdPlane, at).next)
+	{
+		const CrowdPlane *one = &g_array_index (self->crowd, CrowdPlane, at);
+
+		memcpy (walls[n].plane, one->plane, sizeof one->plane);
+		walls[n].rank = g_array_index (self->crowd_bodies, CrowdBody, one->body).rank;
+		walls[n++].from = at;
+	}
+	return n > 1u && stand_between (self, walls, n, p, v, h);
+}
+
+/* What a plane of lrg_cloth_set_vertex_plane () does to a particle: as that of a body. */
+static gboolean
+hold_off (LrgCloth     *self,
+          const gfloat *plane,
+          gfloat       *p,
+          gfloat       *v,
+          gfloat        h)
+{
+	const gfloat depth = plane[3] - v3_dot (plane, p);
+	const gfloat vn = v3_dot (v, plane);
+	gfloat       vt[3];
+	gfloat       vt_len;
+	guint        k;
+
+	if (v3_dot (plane, plane) < 0.5f || depth <= 0.0f)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+	{
+		p[k] += plane[k] * depth;
+		vt[k] = v[k] - vn * plane[k];
+	}
+	vt_len = v3_len (vt);
+	for (k = 0; k < 3 && vt_len > 0.0f; k++)
+		v[k] -= vt[k] * MIN (self->friction * depth / (vt_len * h), 1.0f);
+	for (k = 0; k < 3 && vn < 0.0f; k++)
+		v[k] -= vn * plane[k];
+	return TRUE;
+}
+
+/* What moving ground does: the same, seen by somebody who goes with it.  @left: s until the
+ * end of the step, where the plane is. */
+static gboolean
+stay_on_ground (LrgCloth     *self,
+                const gfloat *ground,
+                gfloat       *p,
+                gfloat       *v,
+                gfloat        h,
+                gfloat        left)
+{
+	const gfloat *way = ground + 4;
+	gfloat        plane[4] = { ground[0], ground[1], ground[2], 0.0f };
+	gfloat        seen[3];
+	gboolean      touched;
+	guint         k;
+
+	if (v3_dot (ground, ground) < 0.5f)
+		return FALSE;
+	plane[3] = ground[3] - left * v3_dot (ground, way);
+	for (k = 0; k < 3; k++)
+		seen[k] = v[k] - way[k];
+	touched = hold_off (self, plane, p, seen, h);
+	for (k = 0; k < 3 && touched; k++)
+		v[k] = seen[k] + way[k];
+	return touched;
+}
+
+/* Between somebody and what they lie on there is less room than the cloth is thick: it goes
+ * half way, and slides.  Held by both, each step would draw more of it in and let none out. */
+static gboolean
+is_pinched (LrgCloth *self,
+            guint     i,
+            gfloat    left)
+{
+	const gfloat *ground = self->grounds + 7 * i;
+	const gfloat *other = self->world_has != NULL && self->world_has[i] ? self->world_planes + 4 * i : NULL;
+	gfloat       *p = self->pos + 3 * i, *v = self->vel + 3 * i;
+	gfloat        d, room, over, vn;
+	guint         k;
+
+	if (other == NULL || v3_dot (ground, ground) < 0.5f || v3_dot (ground, other) > -0.3f)
+		return FALSE;
+	d = ground[3] - left * v3_dot (ground, ground + 4);
+	/* how far it is over each of the two */
+	over = v3_dot (ground, p) - d;
+	room = over + v3_dot (other, p) - other[3];
+	if (room >= 0.0f)
+		return FALSE;
+	/* where the two are in each other it stays out of the one below */
+	d = (1.0f - FLATTEST) * self->thickness;
+	if (v3_dot (ground, self->gravity) <= v3_dot (other, self->gravity))
+		d = MAX (0.5f * room, -d);
+	else
+		d = MIN (0.5f * room, room + d);
+	for (k = 0; k < 3; k++)
+		p[k] += (d - over) * ground[k];
+	vn = v3_dot (v, ground) - v3_dot (ground + 4, ground);
+	for (k = 0; k < 3; k++)
+		v[k] -= vn * ground[k];
+	return TRUE;
+}
+
+/* What is soft and below it, and maybe something that presses it in there. */
+static gboolean
+lie_on_soft (LrgCloth *self,
+             guint     i,
+             gfloat   *p,
+             gfloat   *v,
+             gfloat    h)
+{
+	const gfloat *own = self->own_planes + 4 * i;
+	Wall          walls[2];
+
+	if (!hold_off (self, own, p, v, h))
+		return FALSE;
+	if (self->world_has != NULL && self->world_has[i] && v3_dot (self->world_planes + 4 * i, own) < FACING)
+	{
+		memcpy (walls[0].plane, own, sizeof walls[0].plane);
+		memcpy (walls[1].plane, self->world_planes + 4 * i, sizeof walls[1].plane);
+		walls[0].rank = walls[1].rank = 0;
+		walls[0].from = walls[1].from = NO_VERTEX;
+		if (v3_dot (walls[1].plane, p) < walls[1].plane[3])
+		{
+			if (lies_under (self, &walls[0], &walls[1]))
+				squeeze (self, &walls[0], &walls[1], FLAT_ON_SOFT, p, v, h);
+			else
+				squeeze (self, &walls[1], &walls[0], FLAT_ON_SOFT, p, v, h);
+		}
+	}
+	return TRUE;
+}
+
 /*
  * Jolt ApplyCollisionConstraintsAndUpdateVelocities, static-collider
  * branch: the XPBD velocity update, then every collider the particle
@@ -2710,7 +3087,8 @@ solve_self_collision (LrgCloth *self)
  */
 static void
 collide_and_update_velocities (LrgCloth *self,
-                               gfloat    h)
+                               gfloat    h,
+                               gfloat    left)
 {
 	gfloat inv_h = 1.0f / h;
 	guint  i;
@@ -2722,6 +3100,8 @@ collide_and_update_velocities (LrgCloth *self,
 		gfloat  *p = self->pos + 3 * i;
 		gfloat  *v = self->vel + 3 * i;
 		gboolean touched = FALSE;
+		guint    met = 0;
+		gfloat   brought[3];
 
 		if (self->inv_mass[i] <= 0.0f)
 		{
@@ -2731,6 +3111,7 @@ collide_and_update_velocities (LrgCloth *self,
 		}
 		for (k = 0; k < 3; k++)
 			v[k] = (p[k] - self->prev[3 * i + k]) * inv_h;
+		memcpy (brought, v, sizeof brought);
 
 		for (c = 0; c < self->colliders->len; c++)
 		{
@@ -2745,6 +3126,7 @@ collide_and_update_velocities (LrgCloth *self,
 			if (depth <= 0.0f)
 				continue;
 			touched = TRUE;
+			met++;
 			for (k = 0; k < 3; k++)
 				p[k] += n[k] * depth;
 
@@ -2765,6 +3147,9 @@ collide_and_update_velocities (LrgCloth *self,
 					v[k] -= vn * n[k];
 			}
 		}
+		/* as before 0.45 unless somebody asked for more */
+		if (G_UNLIKELY (met > 1u && self->keeps_apart))
+			stand_between_colliders (self, p, v, h);
 		if (self->world_has != NULL && self->world_has[i])
 		{
 			const gfloat *pl = self->world_planes + 4 * i;
@@ -2794,10 +3179,52 @@ collide_and_update_velocities (LrgCloth *self,
 					for (k = 0; k < 3; k++)
 						v[k] -= vn * pl[k];
 			}
+			if (self->keeps_apart && self->crowd != NULL && self->crowd->len > 0 && stand_between_bodies (self, i, p, v, h))
+				touched = TRUE;
+		}
+		if (touched && v3_dot (v, v) > 0.0f)
+		{
+			/* What it lost along the way that it still slides: friction.  Being stopped against something is
+			 * left out, for the constraints make some of that motion themselves; and what lies on soft
+			 * things rubs there by their books. */
+			const gfloat slides = v3_len (v);
+			const gfloat lost = MAX (v3_dot (brought, v) / slides - slides, 0.0f);
+
+			self->rubbed += lost * (slides + 0.5f * lost) / self->inv_mass[i];
+		}
+		if (G_UNLIKELY (self->grounds != NULL && is_pinched (self, i, left)))
+			touched = TRUE;
+		else
+		{
+			if (G_UNLIKELY (self->own_planes != NULL))
+				touched = lie_on_soft (self, i, p, v, h) || touched;
+			if (G_UNLIKELY (self->grounds != NULL))
+				touched = stay_on_ground (self, self->grounds + 7 * i, p, v, h, left) || touched;
 		}
 		if (touched)
+		{
 			self->contact_count++;
+		}
 	}
+}
+
+/* What has a corner of this cloth between it and something else rests on the cloth, and does
+ * not go through it: the world leaves so much room between the two in its next step. */
+static void
+keep_bodies_apart (LrgCloth *self)
+{
+	guint i, a, b;
+
+	for (i = 0; i < self->n_vertices; i++)
+		for (a = self->crowd_first[i]; a != NO_VERTEX; a = g_array_index (self->crowd, CrowdPlane, a).next)
+			for (b = g_array_index (self->crowd, CrowdPlane, a).next; b != NO_VERTEX; b = g_array_index (self->crowd, CrowdPlane, b).next)
+			{
+				const CrowdPlane *one = &g_array_index (self->crowd, CrowdPlane, a), *other = &g_array_index (self->crowd, CrowdPlane, b);
+
+				if (one->body != other->body && v3_dot (one->plane, other->plane) < FACING)
+					lrg_dyn_world_keep_apart (self->world, g_array_index (self->crowd_bodies, CrowdBody, one->body).id,
+					                          g_array_index (self->crowd_bodies, CrowdBody, other->body).id, PRESSED * self->thickness);
+			}
 }
 
 /*
@@ -2823,6 +3250,17 @@ find_world_planes (LrgCloth *self,
 	guint             b;
 	guint             k;
 
+	/* what else is there is remembered only for those that keep out of all of it */
+	if (self->crowd == NULL && self->keeps_apart)
+	{
+		self->crowd = g_array_new (FALSE, FALSE, sizeof (CrowdPlane));
+		self->crowd_bodies = g_array_new (FALSE, FALSE, sizeof (CrowdBody));
+	}
+	if (self->crowd != NULL)
+	{
+		g_array_set_size (self->crowd, 0);
+		g_array_set_size (self->crowd_bodies, 0);
+	}
 	if (self->world_planes == NULL)
 	{
 		self->world_planes = g_new0 (gfloat, 4 * (gsize) self->n_vertices);
@@ -2852,8 +3290,14 @@ find_world_planes (LrgCloth *self,
 
 	manifolds = g_array_new (FALSE, FALSE, sizeof (LrgContactManifold));
 	best = g_new (gfloat, self->n_vertices);
+	if (self->crowd_first == NULL && self->keeps_apart)
+		self->crowd_first = g_new (guint, self->n_vertices);
 	for (i = 0; i < self->n_vertices; i++)
+	{
 		best[i] = -G_MAXFLOAT;
+		if (self->keeps_apart)
+			self->crowd_first[i] = NO_VERTEX;
+	}
 
 	for (b = 0; b < bodies->len; b++)
 	{
@@ -2865,9 +3309,20 @@ find_world_planes (LrgCloth *self,
 
 		if (shape == NULL
 		    || lrg_dynamics_world_get_sensor (self->world, id)
+		    || (self->passes != NULL && self->passes (id, self->passes_data))
 		    || !lrg_dynamics_world_get_transform (self->world, id, xf, NULL)
 		    || !lrg_dynamics_world_get_body_aabb (self->world, id, bmin, bmax, NULL))
 			continue;
+		if (self->keeps_apart)
+		{
+			CrowdBody           body = { id, shape, { 0.0f }, 0 };
+			LrgDynamicsBodyKind kind = LRG_DYNAMICS_BODY_STATIC;
+
+			memcpy (body.xf, xf, sizeof xf);
+			(void) lrg_dynamics_world_get_body_kind (self->world, id, &kind, NULL);
+			body.rank = kind == LRG_DYNAMICS_BODY_STATIC ? 2 : kind == LRG_DYNAMICS_BODY_KINEMATIC ? 1 : 0;
+			g_array_append_val (self->crowd_bodies, body);
+		}
 
 		for (i = 0; i < self->n_vertices; i++)
 		{
@@ -2898,6 +3353,14 @@ find_world_planes (LrgCloth *self,
 				depth = cm->depths[0];
 				for (q = 1; q < cm->n_points; q++)
 					depth = MAX (depth, cm->depths[q]);
+				if (self->keeps_apart)
+				{
+					CrowdPlane one = { { cm->normal[0], cm->normal[1], cm->normal[2], v3_dot (cm->normal, p) + depth }, depth,
+						               self->crowd_bodies->len - 1u, self->crowd_first[i], 0 };
+
+					self->crowd_first[i] = self->crowd->len;
+					g_array_append_val (self->crowd, one);
+				}
 				if (depth <= best[i])
 					continue;
 				/* Moving the probe (B) along +normal separates it: n . x >= n . p + depth. */
@@ -2910,6 +3373,155 @@ find_world_planes (LrgCloth *self,
 			}
 		}
 	}
+	if (self->keeps_apart)
+		keep_bodies_apart (self);
+}
+
+gboolean
+lrg_cloth_set_vertex_plane (LrgCloth     *self,
+                            guint         index,
+                            const gfloat *plane)
+{
+	gfloat length;
+
+	g_return_val_if_fail (LRG_IS_CLOTH (self), FALSE);
+	g_return_val_if_fail (plane != NULL, FALSE);
+	if (index >= self->n_vertices || !v3_finite (plane) || !isfinite (plane[3]))
+		return FALSE;
+	length = v3_len (plane);
+	if (length < 0.99f || length > 1.01f)
+		return FALSE;
+	if (self->own_planes == NULL)
+		self->own_planes = g_new0 (gfloat, 4 * (gsize) self->n_vertices);
+	memcpy (self->own_planes + 4 * index, plane, 4 * sizeof (gfloat));
+	return TRUE;
+}
+
+void
+lrg_cloth_set_keeps_apart (LrgCloth *self,
+                           gboolean  keeps_apart)
+{
+	g_return_if_fail (LRG_IS_CLOTH (self));
+	self->keeps_apart = keeps_apart != FALSE;
+}
+
+gboolean
+lrg_cloth_get_keeps_apart (LrgCloth *self)
+{
+	g_return_val_if_fail (LRG_IS_CLOTH (self), FALSE);
+	return self->keeps_apart;
+}
+
+void
+_lrg_cloth_set_passes (LrgCloth         *self,
+                       LrgClothPassFunc  func,
+                       gpointer          data)
+{
+	self->passes = func;
+	self->passes_data = data;
+}
+
+static void
+set_ground (LrgCloth     *self,
+            guint         index,
+            const gfloat *plane,
+            const gfloat *velocity)
+{
+	if (self->grounds == NULL)
+		self->grounds = g_new0 (gfloat, 7 * (gsize) self->n_vertices);
+	memcpy (self->grounds + 7 * index, plane, 4 * sizeof (gfloat));
+	memcpy (self->grounds + 7 * index + 4, velocity, 3 * sizeof (gfloat));
+}
+
+gboolean
+_lrg_cloth_set_vertex_ground (LrgCloth     *self,
+                              guint         index,
+                              const gfloat *plane,
+                              const gfloat *velocity)
+{
+	if (index >= self->n_vertices || !v3_finite (plane) || !isfinite (plane[3]) || !v3_finite (velocity))
+		return FALSE;
+	if (self->own_planes != NULL && v3_dot (self->own_planes + 4 * index, self->own_planes + 4 * index) > 0.5f && v3_dot (self->own_planes + 4 * index, plane) < 0.2f)
+	{
+		const gfloat *under = self->own_planes + 4 * index;
+		gfloat        out[4], length;
+		guint         k;
+
+		/* on a bed beside somebody it is the bed that holds it */
+		if (under[1] > 0.3f)
+			return FALSE;
+		/* It gets no deeper between the two: what it lies on is a hollow there, and all of
+		 * the cloth would slide into it. */
+		for (k = 0; k < 3; k++)
+			out[k] = under[k] + plane[k];
+		length = v3_len (out);
+		if (length < 0.2f)
+			return FALSE;
+		for (k = 0; k < 3; k++)
+			out[k] /= length;
+		out[3] = v3_dot (out, self->pos + 3 * index);
+		set_ground (self, index, out, velocity);
+		return FALSE;
+	}
+	set_ground (self, index, plane, velocity);
+	return TRUE;
+}
+
+guint32 *
+_lrg_cloth_get_ground_marks (LrgCloth      *self,
+                             gconstpointer  owner)
+{
+	if (self->marks == NULL || self->marks_owner != owner)
+	{
+		g_free (self->marks);
+		self->marks = g_new (guint32, MAX (self->n_vertices, 1u));
+		memset (self->marks, 0xff, self->n_vertices * sizeof (guint32));
+		self->marks_owner = owner;
+	}
+	return self->marks;
+}
+
+gfloat *
+_lrg_cloth_peek_vertex_plane (LrgCloth *self,
+                              guint     index)
+{
+	return self->own_planes != NULL && index < self->n_vertices ? self->own_planes + 4 * index : NULL;
+}
+
+void
+_lrg_cloth_shift_vertex (LrgCloth     *self,
+                         guint         index,
+                         const gfloat *by)
+{
+	guint k;
+
+	if (index >= self->n_vertices || self->attach[index].kind != ATTACH_NONE || !v3_finite (by))
+		return;
+	for (k = 0; k < 3; k++)
+		self->pos[3 * index + k] += by[k];
+	self->normals_dirty = TRUE;
+}
+
+gboolean
+_lrg_cloth_put (LrgCloth     *self,
+                const gfloat *positions,
+                guint         n_floats)
+{
+	guint i;
+
+	if (n_floats != 3u * self->n_vertices)
+		return FALSE;
+	for (i = 0; i < n_floats; i++)
+		if (!isfinite (positions[i]))
+			return FALSE;
+	for (i = 0; i < self->n_vertices; i++)
+		if (self->attach[i].kind == ATTACH_NONE)
+			memcpy (self->pos + 3 * i, positions + 3 * i, 3 * sizeof (gfloat));
+	memcpy (self->prev, self->pos, 3 * (gsize) self->n_vertices * sizeof (gfloat));
+	memset (self->vel, 0, 3 * (gsize) self->n_vertices * sizeof (gfloat));
+	g_clear_pointer (&self->marks, g_free);
+	self->normals_dirty = TRUE;
+	return TRUE;
 }
 
 void
@@ -2990,6 +3602,9 @@ lrg_cloth_step (LrgCloth *self,
 
 	look_at_air (self);
 	h = dt / (gfloat) self->substeps;
+	/* a spring that takes 1 / (1 + c) of what is too long in USUAL_SUBSTEP takes less in a shorter
+	 * one, by the square of it (tests/proofs/, steady_stretch_is_the_same) */
+	self->soften = self->steady ? (USUAL_SUBSTEP / h) * (USUAL_SUBSTEP / h) : 1.0f;
 	self->contact_count = 0;
 	update_collider_cache (self);
 	if (self->world != NULL)
@@ -3021,8 +3636,14 @@ lrg_cloth_step (LrgCloth *self,
 		solve_lras (self);
 		if (self->self_collision)
 			solve_self_collision (self);
-		collide_and_update_velocities (self, h);
+		collide_and_update_velocities (self, h, dt - h * (gfloat) (s + 1));
 	}
+
+	if (G_UNLIKELY (self->own_planes != NULL))
+		memset (self->own_planes, 0, 4 * sizeof (gfloat) * self->n_vertices);
+	if (G_UNLIKELY (self->grounds != NULL))
+		memset (self->grounds, 0, 7 * sizeof (gfloat) * self->n_vertices);
+	self->passes = NULL;
 
 	/* The step consumed the motion of the frame and the bones. */
 	memcpy (self->prev_xf, self->xf, sizeof (self->xf));
@@ -3334,6 +3955,13 @@ lrg_cloth_get_kinetic_energy (LrgCloth *self)
 			e += 0.5 * (gdouble) (1.0f / self->inv_mass[i]) * (gdouble) v3_dot (self->vel + 3 * i, self->vel + 3 * i);
 	}
 	return e;
+}
+
+gdouble
+lrg_cloth_get_rubbed (LrgCloth *self)
+{
+	g_return_val_if_fail (LRG_IS_CLOTH (self), 0.0);
+	return self->rubbed;
 }
 
 gfloat

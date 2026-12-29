@@ -71,6 +71,27 @@ gboolean lrg_substance_bench_set (LrgSubstanceBench  *self,
                                   GError            **error);
 
 /**
+ * lrg_substance_bench_use_preset:
+ * @self: an #LrgSubstanceBench
+ * @kind: a test
+ * @preset: one of lrg_substance_test_list_presets()
+ * @error: (nullable): return location for a #GError
+ *
+ * Sets all options of that test as the preset has them, for that test alone; what it does not
+ * name is as usual.
+ *
+ * Returns: (transfer none) (nullable): the material it is for, %NULL with @error set when there
+ *   is no such preset or material
+ *
+ * Since: 0.45
+ */
+LRG_AVAILABLE_IN_ALL
+LrgSubstance * lrg_substance_bench_use_preset (LrgSubstanceBench  *self,
+                                               const gchar        *kind,
+                                               const gchar        *preset,
+                                               GError            **error);
+
+/**
  * lrg_substance_bench_get_number:
  * @self: an #LrgSubstanceBench
  * @kind: a test

@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# robin.person.yaml - examples/bedroom.c
+#
+# Copyright 2026 Ben Doty
+#
+# Shirt and trousers, and hair to below the shoulders.
+version: 1
+name: Robin
+rig: ../photoreal-game/people/person.rig.yaml
+motion: ../photoreal-game/people/person.ranim
+parts:
+  - {name: head, mesh: ../photoreal-game/people/alex-head.mesh.yaml, material: ../photoreal-game/people/skin.rmat, texture: ../photoreal-game/people/skin.texture.yaml, texture_size: 1536, bones: neck head chest jaw lid* brow* corner* lip* cheek*}
+  - {name: eye left, mesh: ../photoreal-game/people/eye.mesh.yaml, material: ../photoreal-game/people/eye.rmat, texture: ../photoreal-game/people/eye.texture.yaml, texture_size: 512, at: [0.0745, 1.620, -0.0315], bones: eye.L, levels: [1, 0.3, 0]}
+  - {name: eye right, mesh: ../photoreal-game/people/eye.mesh.yaml, material: ../photoreal-game/people/eye.rmat, texture: ../photoreal-game/people/eye.texture.yaml, texture_size: 512, at: [0.0745, 1.620, 0.0315], bones: eye.R, levels: [1, 0.3, 0]}
+  - {name: teeth, mesh: ../photoreal-game/people/teeth.mesh.yaml, material: ../photoreal-game/people/teeth.rmat, bones: head jaw, levels: [1, 0, 0]}
+  - {name: brows, groom: ../photoreal-game/people/brows.rgroom, on: head, material: ../photoreal-game/people/hair.rmat, levels: [1, 0.4, 0]}
+  - {name: hair, groom: robin-hair.rgroom, on: head, material: ../photoreal-game/people/hair.rmat, tint_skin: true, levels: [1, 0.4, 0.15]}
+  - {name: trousers, mesh: ../photoreal-game/people/trousers.mesh.yaml, material: ../photoreal-game/people/cloth.rmat, texture: ../photoreal-game/people/denim.texture.yaml, texture_size: 1024, bones: hips upper_leg.* lower_leg.*}
+  - {name: boots, mesh: ../photoreal-game/people/boot.mesh.yaml, material: ../photoreal-game/people/boots.rmat, texture: ../photoreal-game/people/leather.texture.yaml, texture_size: 1024, color: [0.55, 0.62, 0.70], at: [0, 0, -0.106], turn: [0, 4, 0], mirror: true, bones: lower_leg.* foot.* toes.*}
+  - {name: shirt, mesh: ../wound/shirt.mesh.yaml, material: ../photoreal-game/people/cloth.rmat, texture: ../wound/shirt.texture.yaml, texture_size: 1536, bones: hips spine chest clavicle.* upper_arm.* lower_arm*}
+  - {name: left arm, mesh: ../wound/arm.mesh.yaml, material: ../photoreal-game/people/skin.rmat, texture: ../photoreal-game/people/skin.texture.yaml, texture_size: 1024, at: [0.006, 0.985, -0.474], turn: [35, 0, 0], bones: upper_arm.L lower_arm* hand.L thumb*.L index*.L middle*.L ring*.L pinky*.L, levels: [1, 0.4, 0.1]}
+  - {name: right arm, mesh: ../wound/arm.mesh.yaml, material: ../photoreal-game/people/skin.rmat, texture: ../photoreal-game/people/skin.texture.yaml, texture_size: 1024, at: [0.006, 0.985, 0.474], turn: [-35, 0, 0], scale: [1, 1, -1], bones: upper_arm.R lower_arm* hand.R thumb*.R index*.R middle*.R ring*.R pinky*.R, levels: [1, 0.4, 0.1]}

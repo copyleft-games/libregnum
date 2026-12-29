@@ -1,0 +1,95 @@
+#+title: Fillings, covers and gas
+#+description: What was read about feathers, wadding, foams, mattresses, seams and balls, the laws that came of it, what is fitted, what is guessed and what is off
+#+categories: libregnum soft physics
+
+* Fillings, covers and gas
+:PROPERTIES:
+:CUSTOM_ID: fillings
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > [[file:index.org][Soft]] > Fillings, covers and gas
+#+end_quote
+
+A cushion is what is in it: so many grams of something, in a cover. This page says by which laws, from where, and where they fail. How to use it: [[file:index.org][Soft]].
+
+** What was read
+:PROPERTIES:
+:CUSTOM_ID: fillings-sources
+:END:
+| Source | What was taken | Used as |
+|--------+----------------+---------|
+| Fuller, thesis, Leeds 2015 | goose down under a plate, 404.6 cm3/g at 14.8 Pa, work and loss | power fitted to the push; work held against it; loss put in |
+| van Wyk 1946 (abstract only) | wool: pressure goes as the third power of density | power of wool and cotton |
+| Li et al. 2023, BioResources 18(4), 7731 | two polyurethane foams pressed to 0.7; a mattress of both | where they buckle put in; the rest held against it |
+| Polymers 18(2) 174 | memory foam from -20 to 40 C | strength at four temperatures fitted |
+| EP 0 067 684 | bulk of polyester filling under 6.9 and 1379 Pa | loft and power |
+| US 7 682 693 | pillows of 600 g of polyester, feathers and down under a disc of 202 mm | down: what a cover hands on is fitted; the others held against it |
+| US 3 772 137, table 1A | a pillow of 504 g; the row is hard to read in the scan | held against it |
+| Data sheets of two foams sold for upholstery (38 and 26 kg/m3) | force after ISO 2439 | one fitted, one held against it |
+| Allen and Allen 2022, arXiv 2202.03034 | how fast basketballs come back by their pressure | loss put in |
+| Georgallas and Landry, slides | size, mass and skin of a basketball | put in |
+| Müller and Struchtrup 2002 | how a balloon stretches | read, not used in numbers |
+| Nurunnabi 2020 | tear strength of cotton sheeting, 16.5 and 19.6 N; the figure is partly illegible | =tear-strength= of cotton |
+
+Pressures below people who lie (some 2 to 5 kPa) were seen in summaries of studies only, not in the studies.
+
+** The laws
+:PROPERTIES:
+:CUSTOM_ID: fillings-laws
+:END:
+- *Fibres* (down, feathers, wadding): =p = 14.8 Pa [(d L)^n - loose^n]=, with =d= the density where it is pressed, =L= the =loft= and =n= the =loft-power= of the material. What flattened counts as loft that is gone, less the harder it is pressed.
+- *Foam*: =p = s (1 - exp(-E e / s)) f / (f - e)=: stiff at first (=stiffness=), then its cells buckle (=compressive-strength=), then they touch (=f=, from =porosity=, Gibson and Ashby).
+- *Springs*: so many =LrgSoftSpring= on a square metre. Near by, each is pressed by itself and tires by itself; the cubes ask the sum.
+- *Layers* lie on each other: the same push, and the ways add up. Each cube has one curve of 26 points, drawn again when what is in it changed by a hundredth.
+- *Coming back* it pushes less, by =press-loss=. Of a dent, =slow-share= comes and goes within =slow-time=, which goes by temperature.
+- *Air* has to get out of a filling and in again, and pushes back as fast as it goes: hardly in open foam, a good deal in fibres. A flat pillow rises by itself only slowly; shaking draws the air in.
+- *The cover* is a net of threads that bear pull and no push, as firm as =stiffness= times thickness says, or ten times a cube where that is more than the steps can bear. A slit tears on when what pulls at its end is more than =tear-strength=; the seam goes by =N/m=. Through a slit comes what is loose, by the pressure behind it and by shaking, and never more than was there.
+- *Film* is as firm as what its gas pulls it by, down to 300 Pa when it lies in folds; film on film stops it. It slackens at once and tightens within 2 s, and eats more of a swing the slacker it is.
+- *Gas* leaves through a hole as through a sharp edge (Saint-Venant and Wantzel, 0.61 of the area). The loss of a bounce is that of Allen and Allen, by two pressures that belong to a skin.
+
+** From a script
+:PROPERTIES:
+:CUSTOM_ID: fillings-script
+:END:
+#+begin_src lua
+pillow.filling = "feathers"
+pillow.mass = 0.5
+bed.pressure = 2500
+bed["hole-area"] = 0.0002
+#+end_src
+
+** What is chosen
+:PROPERTIES:
+:CUSTOM_ID: fillings-choices
+:END:
+- The cover is not =cloth3d=. That one is solved by itself and feels a cushion without pushing it; a cover has to hold its filling in the same step.
+- Fillings have no switch of their own. Without =soft= there is no cushion, and nobody would want one that has no filling. What a game may want less of has constants of =soft=: =flattening=, =wearing=, =slowness=, =loudness=.
+- One component for pillows, seats and mattresses: they differ in =layers= and size.
+
+** What is guessed
+:PROPERTIES:
+:CUSTOM_ID: fillings-guesses
+:END:
+Each is a named constant with its unit at the top of =lrg-soft-filling.c= or =lrg-soft-stuffed.c=, or says =guess= in the file of its material.
+- The loft of cotton, feathers and wool filling; nobody was found who measured it.
+- How well a filling holds its shape sideways. For foam it is fitted to one of two data sheets.
+- How filling moves within a cover (0.3 s), how it streams out of a slit, how wide one gapes, how much a shake brings out.
+- Wear: foam loses 5 % of its height after 80000 presses, fibres 15 %, and it goes as the power 0.3 of their number.
+- What crumpled film eats, how soon it tightens, and at which share of its room film lies on film (a quarter).
+- The skin of a basketball (=ball-rubber=, 30 MPa): much of the bounce depends on it.
+- How firm air makes a filling against a quick push: 200 Pa s in fibres, 45 in foam, the order of size that Davies' law for mats of fibres gives (from memory, no source was read for it).
+- How long memory foam takes: 8 s at 20 C, within the 1 to 20 s that were found.
+
+** Not so
+:PROPERTIES:
+:CUSTOM_ID: fillings-limits
+:END:
+- Bodies of one solid material (=softbody3d=) do not tear. A cage of cubes would have to be cut open and its skin made anew; what tears is a cover, a film and a [[file:../physics/cloth.org][cloth]].
+- A seat of two foams, wadding and a cover bears a third to a half of what was measured (Li et al., table 6). Its layers add up to that; what made theirs firmer is not known here.
+- Pillows of polyester and of feathers give in too far under light loads, by 20 to 40 %; light foam pressed by 70 % is too soft.
+- A ball that bounces drifts aside, by up to a metre in four seconds: its cubes are not the same all round: what a cube is full of is sampled a little off its middle, and places that touch are chosen in one order. Smaller cubes (=cell=) help mostly.
+- A slit is a line in the net. The picture shows it as a dark lens on the cover, a quarter as wide as it is long and at most 5 cm (a guess), not as a hole through which one sees the filling; one in an =inflatable3d= is not shown. Where threads are cut the pillow draws its rim in, so a slit of 25 cm is seen some 17 cm long.
+- A cover does not crease more finely than its cubes.
+- A cloth that lies on a cushion presses it by its weight but does not hold it down at its edges.
+- A hard corner that falls on a thin filling can go through it to what is below, and is heard there.
+- What is wet is so evenly: a cushion has one wetness, that of its =condition3d=.

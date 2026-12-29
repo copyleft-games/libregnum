@@ -26,6 +26,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/components/lrg-ragdoll-component.h"
+#include "../person/lrg-headwear-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component-private.h"
 #include "../world3d/components/lrg-light-component.h"
@@ -479,6 +480,29 @@ resolve_component_file (Instantiate3D *ctx,
 	g_object_set (comp, property, found, NULL);
 }
 
+/* hat:NAME and "none" are no files, and behind a # there is a name in the file */
+static void
+resolve_headwear (Instantiate3D *ctx,
+                  GObject       *comp)
+{
+	g_autofree gchar *wears = NULL;
+	g_autofree gchar *file = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *found = NULL;
+	gsize             n;
+
+	g_object_get (comp, "wears", &wears, NULL);
+	if (wears == NULL || *wears == '\0' || strcmp (wears, "none") == 0 || g_str_has_prefix (wears, "hat:"))
+		return;
+	n = strcspn (wears, "#");
+	file = g_strndup (wears, n);
+	path = resolve_asset_ref (ctx->assets, ctx->base_dir, file);
+	if (path == NULL)
+		return;
+	found = g_strconcat (path, wears + n, NULL);
+	g_object_set (comp, "wears", found, NULL);
+}
+
 /* Makes the files a component names absolute, so that it can load them
  * wherever the game runs.  A name that is no file stays as it is: a
  * cutscene may be a registered one. */
@@ -499,6 +523,8 @@ resolve_component_files (Instantiate3D *ctx,
 	                              LRG_IS_LIFE_COMPONENT (comp) ? "species" :
 	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "profile-path" : NULL;
 
+	if (LRG_IS_HEADWEAR_COMPONENT (comp))
+		resolve_headwear (ctx, comp);
 	if (property == NULL)
 		return;
 	if (LRG_IS_RAGDOLL_COMPONENT (comp))

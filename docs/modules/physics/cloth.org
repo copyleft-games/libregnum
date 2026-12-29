@@ -45,7 +45,9 @@ Edges and bends are ordered by their distance (along the edges) to the closest p
 :PROPERTIES:
 :CUSTOM_ID: concepts-compliance
 :END:
-Compliances are *relative*: a projection removes =1 / (1 + c)= of a constraint's violation. =0= is rigid, =1= removes half per substep, =10= about a tenth. This differs from Jolt's absolute XPBD compliance (m/N divided by the substep squared) on purpose: an absolute value behaves completely differently on a coarse heavy flag and on a fine light scarf, which made defaults impossible and stiff fine meshes unstable. The relative form keeps one set of defaults working from 8x8 to 100x100 vertices. Stiffness still grows with =substeps= (more projections per second).
+Compliances are *relative*: a projection removes =1 / (1 + c)= of a constraint's violation. =0= is rigid, =1= removes half per substep, =10= about a tenth. This differs from Jolt's absolute XPBD compliance (m/N divided by the substep squared) on purpose: an absolute value behaves completely differently on a coarse heavy flag and on a fine light scarf, which made defaults impossible and stiff fine meshes unstable. The relative form keeps one set of defaults working from 8x8 to 100x100 vertices. Stiffness still grows with =substeps= (more projections per second): what is too long gets less with their square.
+
+=steady-compliance= takes that away. A compliance then means what it means with 8 substeps in a sixtieth of a second, for any other number and any other step: an edge that hangs in 4 to 32 substeps is too long by 0.84 to 0.85 %, where it was by 3.4 to 0.05. With the defaults it changes nothing but the last digits; with more substeps cloth gives more than it did, with fewer less. Where many edges hang on each other coarse steps leave them a few percent longer still. A compliance of 0 stays rigid. It is off at first, and off is the same to the bit; the part =soft= switches it on for =cloth3d=.
 
 Defaults: =stretch-compliance= 0 (inextensible), =shear-compliance= 0.5, =bend-compliance= 1 (soft fabric). Raise bend compliance for silk, lower it (or use dihedral bending) for leather or paper.
 
@@ -70,6 +72,8 @@ Particles are spheres of radius =thickness=. Two kinds of obstacles:
 
 - *Analytic colliders* owned by the cloth: =lrg_cloth_add_sphere()=, =lrg_cloth_add_capsule()=, =lrg_cloth_add_plane()=, =lrg_cloth_add_box()= (oriented). They are in world space, or relative to a bone with =lrg_cloth_set_collider_bone()=, and can be moved with =lrg_cloth_set_collider_transform()=. Tested exactly every substep.
 - *The dynamics world* (=lrg_cloth_set_dynamics_world()=): once per step the bodies whose AABB overlaps the cloth's swept bounds are found (=lrg_dynamics_world_overlap_aabb()=), every particle inside a body's AABB collides its sphere with the body's [[file:physics-shape.org][shape]] (=lrg_collide_shapes_all()=, speculative by how far the particle can move this step) and keeps its deepest contact as a plane =n . x >= d= that the substeps enforce (Jolt's collision planes). Collision is one way: bodies do not feel the cloth. Sensors and infinite plane bodies are skipped (give the cloth a plane collider for a floor).
+
+*Between two things* a particle has two of these planes and cannot keep both. The deepest wins, and a ball that falls on a blanket pushes it into the box below. With =lrg_cloth_set_keeps_apart()= what lies under it wins: up to twelve things are looked at for each particle, and where two press from opposite sides the one that holds it up has the say, and what is above rests on the cloth. It tells the dynamics world as well that there is cloth between two bodies, so that they come to lie half its thickness apart; It is off at first, and then all is as before 0.45 to the bit; =cloth3d= switches it on where =soft= is on. Between triangles nothing is asked: over the sharp edge of a box the cloth is up to 2 to 4 mm in it.
 
 A particle that penetrates is pushed out along the normal; its tangential velocity loses =friction= times the push depth over the substep (Coulomb, Müller et al. XPBD section 3.6) and its approaching normal velocity is removed (no bounce).
 
@@ -124,6 +128,7 @@ All read-write with =G_PARAM_EXPLICIT_NOTIFY= (=notify= only on real changes) ex
 | =stretch-compliance= | float >= 0 | 0 | relative compliance of structural edges |
 | =shear-compliance= | float >= 0 | 0.5 | relative compliance of quad diagonals |
 | =bend-compliance= | float >= 0 | 1 | relative compliance of bend constraints |
+| =steady-compliance= | boolean | FALSE | those three give by as much whatever the substeps are |
 | =bend-mode= | =LrgClothBendMode= | distance | bending model |
 | =shear-edges= | boolean | FALSE | also constrain the second quad diagonal (Jolt's shear edges) |
 | =lra-mode= | =LrgClothLraMode= | geodesic | long-range attachments |
@@ -207,6 +212,7 @@ All read-write with =G_PARAM_EXPLICIT_NOTIFY= (=notify= only on real changes) ex
 | =lrg_cloth_get_constraint_count (self, kind)= | constraints of a family |
 | =lrg_cloth_get_kinetic_energy()= | ½ m v² over free particles |
 | =lrg_cloth_get_total_mass()= | mass of the free particles |
+| =lrg_cloth_get_rubbed()= | J that friction took while it slid over something hard |
 | =lrg_cloth_get_contact_count()= | particles that touched a collider or body in the last step |
 
 *** State

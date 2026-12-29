@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Human hair on a head, healthy
+based-on: hair
+fibre-radius: 35 um
+fibre-count: 2e6 1/m2
+fibre-length: 0.25 m
+coat-depth: 20 mm
+coat-wet-depth: 0.35
+water-angle: 102 degrees
+water-angle-spread: 47 degrees
+water-angle-bare: 80 degrees
+water-angle-bare-spread: 55 degrees
+fibre-soaks: 0.312
+swelling: 0.32
+fibre-density: 1320 kg/m3
+fibre-stiffness: 4 GPa
+fibre-stiffness-wet: 1.6 GPa
+water-diffusivity: 4.5e-13 m2/s
+sources:
+  "J. Soc. Cosmet. Chem. 45 (1994) 191, table III, untreated: 102 and 55 degrees": water-angle, water-angle-spread
+  "guess: between 83 without its fatty layer (J. Cosmet. Sci. 63 (2012) 35) and 72 at a weathered tip (Kamath and others), rubbed 85 and 18": water-angle-bare, water-angle-bare-spread
+  "J. Soc. Cosmet. Chem. 3 (1952) 110: 31.1 and 31.18 %": fibre-soaks
+  "J. Soc. Cosmet. Chem. 38 (1987) 264, 16 % of the thickness; by the volume of the water that goes in": swelling
+  "J. Soc. Cosmet. Chem. 33 (1982) 89, table V": fibre-density
+  "J. Cosmet. Sci. 71 (2020) 313, at 40 % and 25 C": water-diffusivity
+  "guess: 4 GPa as the single thread; wet by two and a half (J. Cosmet. Sci. 72 (2021) 673: two to three times)": fibre-stiffness, fibre-stiffness-wet
+  "guess: 60 to 80 um thick, some 100000 on 500 cm2": fibre-radius, fibre-count
+  guess: fibre-length, coat-depth, coat-wet-depth

@@ -56,6 +56,14 @@ typedef struct
 	/* locks */
 	GroomGrid         *lock_grid;
 	guint              n_locks;
+
+	/* large locks */
+	GroomGrid         *big_grid;
+	guint              n_big;
+	guint             *big_of;        /* per strand: who leads it; itself for nobody */
+	GroomV3           *big_off;       /* n_big * n_points: how far each goes its own way */
+	guint             *guide_groups;
+	guint             *guide_ties;
 	GroomV3           *loose;         /* the strands before styling */
 } Grow;
 
@@ -212,6 +220,8 @@ take_guides (Grow *g)
 	g->guide_sites = g_array_new (FALSE, TRUE, sizeof (GroomSite));
 	g->guide_points = g_new0 (GroomV3, (gsize) n * g->n_points);
 	g->guide_lengths = g_new0 (gfloat, n);
+	g->guide_groups = g_new0 (guint, MAX (n, 1));
+	g->guide_ties = g_new0 (guint, MAX (n, 1));
 	for (i = 0; i < n; i++)
 	{
 		g_autoptr(LrgGroomGuide) guide = (LrgGroomGuide *) g_list_model_get_item (G_LIST_MODEL (g->layer->guides), i);
@@ -233,7 +243,10 @@ take_guides (Grow *g)
 			continue;
 		site.key = lrg_hash_mix (g->seed ^ (i + 1));
 		shift = gv_sub (gv_load (site.point.position), gv_load (raw));
-		for (j = 0; j < g->n_points; j++)
+		/* one that says where each point of a strand is keeps them */
+		for (j = 0; g->layer->guide_lengths && count == g->n_points && j < count; j++)
+			points[j] = gv_add (shift, gv_load (raw + j * 3));
+		for (; j < g->n_points; j++)
 		{
 			gfloat  want = total * (gfloat) j / (gfloat) g->segs;
 			gfloat  seg = 0.0f;
@@ -250,6 +263,8 @@ take_guides (Grow *g)
 			                                   seg > 0.0f ? CLAMP ((want - walked) / seg, 0.0f, 1.0f) : 0.0f));
 		}
 		g->guide_lengths[g->guide_sites->len] = total;
+		g->guide_groups[g->guide_sites->len] = guide->group;
+		g->guide_ties[g->guide_sites->len] = guide->tie;
 		g_array_append_val (g->guide_sites, site);
 	}
 	g->n_guides = g->guide_sites->len;
@@ -264,6 +279,7 @@ grow_children_range (guint    first,
 	Grow          *g = (Grow *) data;
 	LrgGroomLayer *l = g->layer;
 	guint          i;
+	g_autofree GroomV3 *places = l->guide_places > 0.0f ? g_new (GroomV3, g->n_points) : NULL;
 
 	for (i = first; i < end; i++)
 	{
@@ -298,11 +314,33 @@ grow_children_range (guint    first,
 			gfloat f = n > 1 ? 1.0f - dist[k] / far : 1.0f;
 
 			weight[k] = f * f / (dist[k] / far + 0.05f);
+			if (k > 0 && l->keep_parting > 0.0f)
+			{
+				/* on this side of a parting: guides that go another way are left alone */
+				const GroomV3 *first = g->guide_points + (gsize) near[0] * g->n_points, *other = g->guide_points + (gsize) near[k] * g->n_points;
+				const GroomV3  a = gv_unit_or (gv_sub (first[g->n_points / 3u], first[0]), s->normal), b = gv_unit_or (gv_sub (other[g->n_points / 3u], other[0]), s->normal);
+
+				weight[k] *= 1.0f - l->keep_parting * (1.0f - groom_smooth (0.2f, 0.75f, gv_dot (a, b)));
+			}
+			if (k > 0 && g->guide_groups != NULL && g->guide_groups[near[k]] != g->guide_groups[near[0]])
+				weight[k] = 0.0f;
 			sum += weight[k];
+		}
+		/* the tie of the nearest guide holds it */
+		if (g->guide_ties != NULL && g->coat->ties != NULL)
+			s->tie = MIN (g->guide_ties[near[0]], g->coat->ties->len);
+		if (l->guide_lengths)
+		{
+			gfloat mean = 0.0f;
+
+			for (k = 0; k < n; k++)
+				mean += weight[k] / sum * g->guide_lengths[near[k]];
+			/* shorter by as much as others of the layer are */
+			s->length *= mean / MAX (l->length, 1e-9f);
 		}
 		for (j = 0; j < g->n_points; j++)
 		{
-			GroomV3 offset = gv (0.0f, 0.0f, 0.0f);
+			GroomV3 offset = gv (0.0f, 0.0f, 0.0f), there = gv (0.0f, 0.0f, 0.0f);
 
 			for (k = 0; k < n; k++)
 			{
@@ -311,8 +349,11 @@ grow_children_range (guint    first,
 				GroomV3          d = gv_carry (gv_sub (points[j], points[0]), gv_load (site->point.normal), s->normal);
 
 				offset = gv_mad (offset, d, weight[k] / (sum * g->guide_lengths[near[k]]));
+				there = gv_mad (there, points[j], weight[k] / sum);
 			}
 			out[j] = offset;
+			if (places != NULL)
+				places[j] = there;
 		}
 		/* guides pointing apart cancel out: give the strand its length back */
 		measured = polyline_length (out, g->n_points);
@@ -323,8 +364,91 @@ grow_children_range (guint    first,
 			gfloat  turn = l->comb_random * DEG * groom_rnd2 (s->key, 22) * (gfloat) j / (gfloat) g->segs;
 
 			out[j] = gv_add (s->root, gv_rotate (d, s->normal, turn));
+			if (places != NULL)
+				out[j] = gv_mix (out[j], places[j], (g->coat->ties == NULL || s->tie > 0 ? l->guide_places : 0.0f) * groom_smooth (0.0f, 0.2f, (gfloat) j / (gfloat) g->segs));
 		}
 	}
+}
+
+/* Whether two strands go the same way at first: a lock does not reach over a parting. */
+static gboolean
+goes_along (const Grow *g,
+            guint       a,
+            guint       b)
+{
+	const GroomV3 *one = g->loose + (gsize) a * g->n_points, *other = g->loose + (gsize) b * g->n_points;
+	const guint    third = g->n_points / 3u;
+
+	return !(gv_dot (gv_unit_or (gv_sub (one[third], one[0]), g->coat->strands[a].normal),
+	                 gv_unit_or (gv_sub (other[third], other[0]), g->coat->strands[a].normal)) < 1.0f - 0.65f * g->layer->keep_parting);
+}
+
+static void
+join_big_range (guint    first,
+                guint    end,
+                gpointer data)
+{
+	Grow *g = data;
+	guint i;
+
+	for (i = first; i < end; i++)
+	{
+		const GroomStrand *s = &g->coat->strands[i];
+		gfloat             apart;
+		guint              lead = i;
+
+		(void) _lrg_groom_grid_nearest (g->big_grid, s->root, s->normal, 1, &lead, &apart);
+		g->big_of[i] = apart < 2.0f * g->layer->lock_size && goes_along (g, i, lead) ? lead : G_MAXUINT;
+	}
+}
+
+/* How far each large lock goes its own way: over or under its neighbours, and from side to
+ * side.  Its frame is carried along it, so over stays away from the head where it hangs. */
+static void
+stray_big (Grow *g)
+{
+	const LrgGroomLayer *l = g->layer;
+	guint                i, j;
+
+	g->big_off = g_new0 (GroomV3, (gsize) g->n_big * g->n_points);
+	for (i = 0; i < g->n_big; i++)
+	{
+		const GroomV3 *line = g->loose + (gsize) i * g->n_points;
+		const guint32  key = g->coat->strands[i].key;
+		GroomV3        before = gv_unit_or (gv_sub (line[1], line[0]), g->coat->strands[i].normal);
+		GroomV3        out = gv_unit_or (gv_reject (g->coat->strands[i].normal, before), gv_perp (before));
+		const gfloat   over = -0.55f + 1.55f * groom_rnd (key, 40), waves = 0.6f + 0.8f * groom_rnd (key, 41), begins = 6.2831853f * groom_rnd (key, 42);
+
+		for (j = 0; j < g->n_points; j++)
+		{
+			const gfloat  t = (gfloat) j / (gfloat) g->segs, much = l->lock_stray * groom_smooth (0.04f, 0.45f, t);
+			const GroomV3 along = gv_unit_or (gv_sub (line[MIN (j + 1, g->segs)], line[j > 0 ? j - 1 : 0]), before);
+
+			out = gv_carry (out, before, along);
+			before = along;
+			g->big_off[(gsize) i * g->n_points + j] =
+				gv_add (gv_scale (out, much * (over + 0.25f * sinf (6.2831853f * waves * 1.3f * t + 2.0f * begins))),
+				        gv_scale (gv_cross (along, out), much * sinf (6.2831853f * waves * t + begins)));
+		}
+	}
+}
+
+/* point @j of strand @i, as the large lock has it that it belongs to */
+static GroomV3
+in_big (const Grow *g,
+        guint       i,
+        guint       j)
+{
+	const GroomV3 p = g->loose[(gsize) i * g->n_points + j];
+	const guint   lead = g->big_of != NULL ? g->big_of[i] : G_MAXUINT;
+	gfloat        apart, hold, t = (gfloat) j / (gfloat) g->segs;
+
+	if (lead == G_MAXUINT)
+		return p;
+	apart = gv_len (gv_sub (g->coat->strands[i].root, g->coat->strands[lead].root));
+	hold = 1.0f - groom_smooth (1.0f, 2.0f, apart / MAX (g->layer->lock_size, 1e-9f));
+	return gv_add (gv_mix (p, g->loose[(gsize) lead * g->n_points + j], hold * g->layer->lock_pull * powf (t, g->layer->clump_shape)),
+	               gv_scale (g->big_off[(gsize) lead * g->n_points + j], hold));
 }
 
 /* Pass 2: locks, curls, frizz, trims, skin. */
@@ -350,45 +474,94 @@ style_range (guint    first,
 		gfloat         phase;
 		GroomV3        side;
 		GroomV3        before;
-		gfloat         cut = 1.0f;
+		GroomV3        out_of;
+		gfloat         cut = 1.0f, wide = 1.0f, turns = 1.0f;
+		gfloat         tiny;
+		/* those that swing are among the first: none of them strays, or a lock would go with it */
+		const gboolean alone = l->stray > 0.0f && i >= 256u && groom_rnd (s->key, 36) < l->stray_share && !(l->guide_lengths && s->length < 0.3f * l->length);
 		guint          j;
 		guint          k;
 
-		if (g->n_locks > 0)
+		/* what is braided or wound has its place already */
+		const gboolean woven = s->tie > 0 && g_array_index (g->coat->ties, GroomTie, s->tie - 1u).kind != LRG_GROOM_TIED_TAIL;
+
+		if (g->n_locks > 0 && !woven)
 			_lrg_groom_grid_nearest (g->lock_grid, s->root, s->normal, 1, &lock, &apart);
+		/* a lock does not reach over a parting */
+		if (lock != i && l->keep_parting > 0.0f)
+		{
+			if (!goes_along (g, i, lock))
+				lock = i;
+		}
 		lock_key = g->coat->strands[lock].key;
 		phase = 6.2831853f * (groom_rnd (lock_key, 30) + l->curl_random * groom_rnd2 (s->key, 31));
 
+		/* What is much shorter than the rest, as at shorn sides, is no part of a lock that is
+		 * wider than it is long. */
+		tiny = l->guide_lengths ? groom_smooth (0.08f, 0.35f, s->length / MAX (l->length, 1e-9f)) : 1.0f;
+		/* shorn hair lets the skin through */
+		if (tiny < 1.0f)
+			s->width *= 0.4f + 0.6f * tiny;
+		if (g->big_of != NULL && !woven)
+		{
+			/* no two curls are alike */
+			wide = 1.0f + 0.35f * groom_rnd2 (lock_key, 43);
+			/* and some wind the other way */
+			turns = (1.0f + 0.22f * groom_rnd2 (lock_key, 44)) * (groom_rnd (lock_key, 45) < 0.5f ? -1.0f : 1.0f);
+			/* A lock that waves is one when it moves, or its waves would come apart; straight hair
+			 * spreads and closes the gaps. */
+			s->lay.z = alone || l->curl_radius < 0.3f * l->clump_size ? 0.0f : (gfloat) (lock + 1u);
+			s->lay.y = 0.55f * groom_rnd2 (g->big_of[i] != G_MAXUINT ? g->coat->strands[g->big_of[i]].key : lock_key, 49) + 0.45f * groom_rnd2 (lock_key, 49);
+		}
+		s->streak = l->streaks > 0.0f && groom_rnd (lock_key, 55) < l->streaks;
+		if (l->tip_random > 0.0f && !woven)
+		{
+			const guint  lead = g->big_of != NULL && g->big_of[i] != G_MAXUINT ? g->big_of[i] : lock;
+			const gfloat big = groom_rnd (g->coat->strands[lead].key, 45), small = groom_rnd (lock_key, 46), own = groom_rnd (s->key, 47);
+
+			cut = MAX (1.0f - l->tip_random * (0.38f * big + 0.27f * small * small + 0.35f * own * own), 0.05f);
+			s->lay.x = cut;
+		}
 		before = gv_unit_or (gv_sub (loose[1], loose[0]), s->normal);
+		out_of = gv_unit_or (gv_reject (s->normal, before), gv_perp (before));
 		side = gv_unit_or (gv_reject (gv_perp (g->coat->strands[lock].normal), before), gv_perp (before));
 		for (j = 0; j < g->n_points; j++)
 		{
 			gfloat  t = (gfloat) j / (gfloat) g->segs;
-			GroomV3 p = loose[j];
+			GroomV3 p = alone || woven || g->big_of == NULL ? loose[j] : tiny >= 1.0f ? in_big (g, i, j) : gv_mix (loose[j], in_big (g, i, j), tiny);
 			GroomV3 tangent = gv_unit_or (gv_sub (loose[MIN (j + 1, g->segs)], loose[j > 0 ? j - 1 : 0]), before);
 			gfloat  ramp = MIN (t * 3.0f, 1.0f);
 
 			side = gv_carry (side, before, tangent);
+			out_of = gv_carry (out_of, before, tangent);
 			before = tangent;
-			if (lock != i && l->clump > 0.0f)
+			if (alone)
+			{
+				/* a long bow away from the others */
+				const gfloat w = 6.2831853f * (0.35f + 0.9f * groom_rnd (s->key, 37)) * t, much = l->stray * groom_smooth (0.02f, 0.6f, t) * (0.35f + 0.65f * groom_rnd (s->key, 38));
+
+				p = gv_mad (p, out_of, much * (0.55f + 0.45f * sinf (w + 6.28f * groom_rnd (s->key, 39))));
+				p = gv_mad (p, gv_cross (tangent, out_of), much * sinf (w * 1.3f + 6.28f * groom_rnd (s->key, 48)));
+			}
+			else if (lock != i && l->clump > 0.0f)
 			{
 				/* strands far from a lock (at a border) are let go */
-				gfloat hold = l->clump * (1.0f - groom_smooth (1.2f, 2.2f, apart / MAX (l->clump_size, 1e-9f)));
+				gfloat hold = tiny * l->clump * (1.0f - groom_smooth (1.2f, 2.2f, apart / MAX (l->clump_size, 1e-9f)));
 
-				p = gv_mix (p, g->loose[(gsize) lock * g->n_points + j], hold * powf (t, l->clump_shape));
+				p = gv_mix (p, g->big_of != NULL ? in_big (g, lock, j) : g->loose[(gsize) lock * g->n_points + j], hold * powf (t, l->clump_shape));
 			}
-			if (l->curl_radius > 0.0f)
+			if (l->curl_radius > 0.0f && !woven)
 			{
-				gfloat  a = phase + 6.2831853f * l->curl_turns * t;
+				gfloat  a = phase + 6.2831853f * l->curl_turns * turns * t;
 				GroomV3 b = gv_cross (tangent, side);
 
 				/* the circle starts on the strand, so the root stays put */
-				p = gv_mad (p, side, l->curl_radius * ramp * cosf (a));
-				p = gv_mad (p, b, l->curl_radius * ramp * sinf (a));
+				p = gv_mad (p, side, tiny * l->curl_radius * wide * ramp * cosf (a));
+				p = gv_mad (p, b, tiny * l->curl_radius * wide * ramp * sinf (a));
 			}
 			if (l->frizz > 0.0f)
 			{
-				gfloat  f = l->frizz * ramp;
+				gfloat  f = tiny * l->frizz * ramp;
 				gfloat  w = 6.2831853f * l->frizz_frequency * t;
 				GroomV3 b = gv_cross (tangent, side);
 				gfloat  x = sinf (w + 6.28f * groom_rnd (s->key, 32)) * 0.6f +
@@ -430,7 +603,7 @@ style_range (guint    first,
 		}
 		if (l->collide)
 			for (j = 1; j < g->n_points; j++)
-				keep_out (g, &out[j], l->skin_offset, g->reach + l->curl_radius + l->frizz + l->clump_size);
+				keep_out (g, &out[j], l->skin_offset, g->reach + l->curl_radius + l->frizz + l->clump_size + l->lock_stray + l->stray);
 		out[0] = gv_mad (s->root, s->normal, -l->root_depth);
 		for (j = 0; j < g->n_points; j++)
 			if (!isfinite (out[j].x) || !isfinite (out[j].y) || !isfinite (out[j].z))
@@ -899,7 +1072,7 @@ strand_color (Grow        *g,
               GroomStrand *s)
 {
 	LrgGroomLayer *l = g->layer;
-	gfloat         shade = MAX (1.0f + l->color_random * groom_rnd2 (s->key, 50), 0.0f);
+	gfloat         shade = MAX (1.0f + l->color_random * groom_rnd2 (s->key, 50), 0.0f) * (l->kind == LRG_GROOM_KIND_FEATHERS ? 1.0f : 1.0f + l->color_random * s->lay.y);
 	gfloat         skin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	guint          i;
 
@@ -912,6 +1085,9 @@ strand_color (Grow        *g,
 	}
 	for (i = 0; i < 3; i++)
 		s->color[i] = shade * (1.0f + ((isfinite (skin[i]) ? skin[i] : 1.0f) - 1.0f) * l->skin_color);
+	/* the middle of the strand has it, root and tip are as much darker and lighter as ever */
+	for (i = 0; i < 3 && s->streak != 0; i++)
+		s->color[i] = shade * l->streak_color[i] / MAX (0.5f * (l->root_color[i] + l->tip_color[i]), 1e-5f);
 }
 
 /* How covered each vertex of the skin is, for tinting it. */
@@ -972,6 +1148,11 @@ grow_clear (Grow *g)
 	g_clear_pointer (&g->guide_lengths, g_free);
 	g_clear_pointer (&g->guide_grid, _lrg_groom_grid_free);
 	g_clear_pointer (&g->lock_grid, _lrg_groom_grid_free);
+	g_clear_pointer (&g->big_grid, _lrg_groom_grid_free);
+	g_clear_pointer (&g->big_of, g_free);
+	g_clear_pointer (&g->big_off, g_free);
+	g_clear_pointer (&g->guide_groups, g_free);
+	g_clear_pointer (&g->guide_ties, g_free);
 	g_clear_pointer (&g->loose, g_free);
 }
 
@@ -991,11 +1172,13 @@ drop_empty (GroomCoatLayer *coat)
 {
 	guint i;
 	guint n = 0;
+	g_autofree guint *now = g_new0 (guint, MAX (coat->n_strands, 1));   /* 1 + the new number */
 
 	for (i = 0; i < coat->n_strands; i++)
 	{
 		if (!(coat->strands[i].length > 0.0f))
 			continue;
+		now[i] = n + 1u;
 		if (n != i)
 		{
 			coat->strands[n] = coat->strands[i];
@@ -1007,6 +1190,10 @@ drop_empty (GroomCoatLayer *coat)
 		}
 		n++;
 	}
+	/* who leads a lock has another number now */
+	for (i = 0; i < n && n < coat->n_strands && coat->kind != LRG_GROOM_KIND_FEATHERS; i++)
+		if (coat->strands[i].lay.z > 0.0f)
+			coat->strands[i].lay.z = (gfloat) now[(guint) coat->strands[i].lay.z - 1u];
 	coat->n_strands = n;
 }
 
@@ -1062,6 +1249,16 @@ grow_hair (Grow             *g,
 		g->lock_grid = _lrg_groom_grid_new (l->clump_size, g->n_locks);
 		for (i = 0; i < g->n_locks; i++)
 			_lrg_groom_grid_add (g->lock_grid, coat->strands[i].root, coat->strands[i].normal);
+	}
+	if (l->lock_size > 0.0f)
+	{
+		g->n_big = (guint) CLAMP (coat->area / ((gdouble) l->lock_size * l->lock_size), 1.0, (gdouble) n);
+		g->big_grid = _lrg_groom_grid_new (l->lock_size, g->n_big);
+		for (i = 0; i < g->n_big; i++)
+			_lrg_groom_grid_add (g->big_grid, coat->strands[i].root, coat->strands[i].normal);
+		g->big_of = g_new (guint, n);
+		grow_range (g, n, 256, join_big_range);
+		stray_big (g);
 	}
 	grow_range (g, n, 256, style_range);
 }
@@ -1143,8 +1340,13 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 	memcpy (coat->root_color, l->root_color, sizeof coat->root_color);
 	memcpy (coat->tip_color, l->tip_color, sizeof coat->tip_color);
 	coat->soften = l->soften;
+	coat->body = l->body;
 	coat->roughness = l->roughness;
 	coat->flex = l->flex;
+	coat->hold = l->hold;
+	coat->tied = l->tied;
+	coat->ties = _lrg_groom_layer_copy_ties (l);
+	memcpy (coat->tie_at, l->tie_at, sizeof coat->tie_at);
 
 	if (n_rows > 0)
 	{
@@ -1213,6 +1415,8 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 			grow_hair (&g, place);
 	}
 	drop_empty (coat);
+	if (!feathers && l->body > 0.0f)
+		_lrg_groom_look_at_body (coat, l->body_depth);
 	for (i = 0; i < coat->n_strands; i++)
 	{
 		coat->strands[i].variant = MIN ((guint) (groom_rnd (coat->strands[i].key, 53) * (gfloat) l->variants), l->variants - 1);

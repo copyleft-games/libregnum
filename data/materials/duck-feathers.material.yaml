@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Mallard, the feathers that lie outside
+based-on: down
+fibre-radius: 5 um
+fibre-spacing: 1.84
+coat-gap: 18 um
+coat-depth: 15 mm
+coat-wet-depth: 0.4
+coat-mass: 0.6 kg/m2
+water-angle: 105 degrees
+water-angle-spread: 10 degrees
+water-angle-bare: 80 degrees
+water-angle-bare-spread: 40 degrees
+fibre-soaks: 0.3
+swelling: 0.32
+fibre-density: 1310 kg/m3
+fibre-stiffness: 2.5 GPa
+water-diffusivity: 4.5e-13 m2/s
+sources:
+  "Srinivasan and others, J. R. Soc. Interface 11 (2014) 20140287, tables 1 and 2": fibre-radius, fibre-spacing, water-angle
+  "set by the 2096 Pa that wet a feather of a goose, Stephenson and Andrews 1997 (abstract)": coat-gap
+  "guess: wax lets go 10 degrees below": water-angle-spread
+  "guess: 88 on the shaft of a mallard with some wax left, 72 on that of a pigeon (both quoted there)": water-angle-bare, water-angle-bare-spread
+  "guess: as hair, which is nearly the same stuff": fibre-soaks, swelling, fibre-density, water-diffusivity
+  guess: coat-depth, coat-wet-depth, coat-mass, fibre-stiffness

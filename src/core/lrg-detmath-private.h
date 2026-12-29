@@ -101,6 +101,24 @@ lrg_det_exp (gdouble x)
 	return lrg_det_ldexp (sum, (gint) k);
 }
 
+/* e^x - 1, exact to a few ulp near 0 too, where the 1 would eat the digits */
+static inline gdouble
+lrg_det_expm1 (gdouble x)
+{
+	gdouble sum = 0.0;
+	gdouble term = 1.0;
+	gint    i;
+
+	if (!(fabs (x) < 0.35))
+		return lrg_det_exp (x) - 1.0;
+	for (i = 1; i <= 14; i++)
+	{
+		term = term * x / (gdouble) i;
+		sum += term;
+	}
+	return sum;
+}
+
 /* ln x: x = m 2^e with m in [sqrt(1/2), sqrt(2)), the atanh series */
 static inline gdouble
 lrg_det_log (gdouble x)
@@ -303,4 +321,48 @@ lrg_det_acos (gdouble x)
 	if (x <= -1.0)
 		return LRG_DET_PI;
 	return lrg_det_atan2 (sqrt ((1.0 - x) * (1.0 + x)), x);
+}
+
+/* asin on [-1, 1] through atan2 */
+static inline gdouble
+lrg_det_asin (gdouble x)
+{
+	if (x >= 1.0)
+		return LRG_DET_PIO2;
+	if (x <= -1.0)
+		return -LRG_DET_PIO2;
+	return lrg_det_atan2 (x, sqrt ((1.0 - x) * (1.0 + x)));
+}
+
+static inline gdouble
+lrg_det_tan (gdouble x)
+{
+	return lrg_det_sin (x) / lrg_det_cos (x);
+}
+
+static inline gdouble
+lrg_det_log10 (gdouble x)
+{
+	return lrg_det_log (x) * 4.34294481903251827651e-01;
+}
+
+/* for lengths and forces, whose squares are in range */
+static inline gdouble
+lrg_det_hypot (gdouble x,
+               gdouble y)
+{
+	return sqrt (x * x + y * y);
+}
+
+/* small whole powers, of negative numbers too */
+static inline gdouble
+lrg_det_square (gdouble x)
+{
+	return x * x;
+}
+
+static inline gdouble
+lrg_det_cube (gdouble x)
+{
+	return x * x * x;
 }

@@ -176,6 +176,8 @@ EXAMPLES += ricochet
 EXAMPLES += hammers
 EXAMPLES += wound
 EXAMPLES += wound-street
+EXAMPLES += stumble
+EXAMPLES += flesh
 EXAMPLES += materials
 EXAMPLES += house
 EXAMPLES += air-storm
@@ -185,12 +187,17 @@ EXAMPLES += wild-valley
 EXAMPLES += village-day
 EXAMPLES += air-layers
 EXAMPLES += air-showcase
-EXAMPLES += liquids liquid-mix surface-drops
+EXAMPLES += liquids liquid-mix surface-drops coat-water strands
 EXAMPLES += condition
 EXAMPLES += ageing
 EXAMPLES += air-water
 EXAMPLES += submarine
 EXAMPLES += making
+EXAMPLES += springs
+EXAMPLES += cushions
+EXAMPLES += bed
+EXAMPLES += bedroom
+EXAMPLES += softspeed
 EXAMPLES += ocean
 EXAMPLES += weight
 EXAMPLES += cutscene-demo photoreal-game
@@ -358,6 +365,14 @@ $(EXAMPLES_BUILDDIR)/wound-street$(EXE_EXT): wound-street.c | $(EXAMPLES_BUILDDI
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
+$(EXAMPLES_BUILDDIR)/stumble$(EXE_EXT): stumble.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/flesh$(EXE_EXT): flesh.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
 $(EXAMPLES_BUILDDIR)/materials$(EXE_EXT): materials.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
@@ -402,6 +417,14 @@ $(EXAMPLES_BUILDDIR)/liquid-mix$(EXE_EXT): liquid-mix.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
+$(EXAMPLES_BUILDDIR)/strands$(EXE_EXT): strands.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/coat-water$(EXE_EXT): coat-water.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
 $(EXAMPLES_BUILDDIR)/surface-drops$(EXE_EXT): surface-drops.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
@@ -411,6 +434,26 @@ $(EXAMPLES_BUILDDIR)/air-water$(EXE_EXT): air-water.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/submarine$(EXE_EXT): submarine.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/springs$(EXE_EXT): springs.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/cushions$(EXE_EXT): cushions.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/bed$(EXE_EXT): bed.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/softspeed$(EXE_EXT): softspeed.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/bedroom$(EXE_EXT): bedroom.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

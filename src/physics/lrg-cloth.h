@@ -662,6 +662,55 @@ gboolean lrg_cloth_get_collider_kind (LrgCloth             *self,
                                       LrgClothColliderKind *kind);
 
 /**
+ * lrg_cloth_set_keeps_apart:
+ * @self: an #LrgCloth
+ * @keeps_apart: whether it stays out of all it lies between, and bodies rest on it
+ *
+ * A particle between two things that press on it from both sides stays out of the one it lies
+ * on; else the last or the deepest of them wins, and a ball pushes a blanket into the box below.
+ * And two bodies of its #LrgDynamicsWorld with this cloth between them come to lie half its
+ * #LrgCloth:thickness apart, as something under a blanket does; else they touch each other as
+ * if there was none.  Off at first.  An #LrgClothComponent switches it on where the part
+ * "soft" is.
+ *
+ * Since: 0.45
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_cloth_set_keeps_apart (LrgCloth *self,
+                                gboolean  keeps_apart);
+
+/**
+ * lrg_cloth_get_keeps_apart:
+ * @self: an #LrgCloth
+ *
+ * Returns: whether bodies rest on it
+ *
+ * Since: 0.45
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_cloth_get_keeps_apart (LrgCloth *self);
+
+/**
+ * lrg_cloth_set_vertex_plane:
+ * @self: an #LrgCloth
+ * @index: a vertex
+ * @plane: (array fixed-size=4): the normal, of length 1, and how far along it from the
+ *   origin the plane is
+ *
+ * Keeps a vertex on the side of a plane that its normal points to, with the friction of the
+ * cloth, for the coming lrg_cloth_step() alone.  For whoever knows better what the cloth
+ * lies on: #LrgSoftWorld does it for what is soft.
+ *
+ * Returns: %FALSE when there is no such vertex, or that is no plane
+ *
+ * Since: 0.45
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_cloth_set_vertex_plane (LrgCloth     *self,
+                                     guint         index,
+                                     const gfloat *plane);
+
+/**
  * lrg_cloth_set_dynamics_world:
  * @self: an #LrgCloth
  * @world: (nullable): an #LrgDynamicsWorld to collide with, %NULL for none
@@ -999,6 +1048,19 @@ gboolean lrg_cloth_get_bounds (LrgCloth *self,
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_cloth_get_kinetic_energy (LrgCloth *self);
+
+/**
+ * lrg_cloth_get_rubbed:
+ * @self: an #LrgCloth
+ *
+ * What it rubs on soft things is not in it: that the #LrgSoftWorld counts.
+ *
+ * Returns: J that friction took since it was made while it slid over something hard
+ *
+ * Since: 0.45
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_cloth_get_rubbed (LrgCloth *self);
 
 /**
  * lrg_cloth_get_total_mass:

@@ -843,6 +843,9 @@ lrg_substance_test_to_json (LrgSubstanceTest *self,
  * The tests there are
  * ========================================================================== */
 
+/* what a test is of when nobody says otherwise */
+#define GROUP "material"
+
 /* Read by workers of the editor too, while a game may register on the main thread: the
  * lock is for the lists and for what of a kind belongs together. */
 static GRecMutex  lock;
@@ -940,6 +943,8 @@ lrg_substance_test_register (const gchar          *kind,
 		self = g_new0 (SubstanceTestKind, 1);
 		self->name = g_intern_string (kind);
 		self->options = g_ptr_array_new ();
+		self->presets = g_ptr_array_new ();
+		self->group = GROUP;
 		g_ptr_array_add (kinds, self);
 	}
 	else
@@ -1050,17 +1055,128 @@ lrg_substance_test_register_word (const gchar *kind,
 gchar **
 lrg_substance_test_list_kinds (void)
 {
+	return lrg_substance_test_list_group (GROUP);
+}
+
+void
+lrg_substance_test_set_group (const gchar *kind,
+                              const gchar *group)
+{
+	SubstanceTestKind *self;
+
+	g_return_if_fail (kind != NULL && _lrg_substance_name_is_good (group));
+	g_rec_mutex_lock (&lock);
+	self = (SubstanceTestKind *) _lrg_substance_test_find_kind (kind);
+	if (self != NULL)
+		self->group = g_intern_string (group);
+	g_rec_mutex_unlock (&lock);
+	g_return_if_fail (self != NULL);
+}
+
+const gchar *
+lrg_substance_test_get_group (const gchar *kind)
+{
+	const SubstanceTestKind *self = _lrg_substance_test_find_kind (kind);
+
+	return self != NULL ? self->group : NULL;
+}
+
+gchar **
+lrg_substance_test_list_group (const gchar *group)
+{
 	GPtrArray *all;
 	gchar    **names;
 	guint      i;
+	guint      n = 0;
 
 	g_rec_mutex_lock (&lock);
 	all = all_kinds ();
 	names = g_new0 (gchar *, all->len + 1u);
 	for (i = 0; i < all->len; i++)
-		names[i] = g_strdup (((SubstanceTestKind *) g_ptr_array_index (all, i))->name);
+	{
+		const SubstanceTestKind *self = g_ptr_array_index (all, i);
+
+		if (group == NULL || strcmp (self->group, group) == 0)
+			names[n++] = g_strdup (self->name);
+	}
 	g_rec_mutex_unlock (&lock);
 	return names;
+}
+
+/* with the lock held */
+static SubstanceTestPreset *
+find_preset (const SubstanceTestKind *self,
+             const gchar             *preset)
+{
+	guint i;
+
+	for (i = 0; self != NULL && preset != NULL && i < self->presets->len; i++)
+		if (g_ascii_strcasecmp (((SubstanceTestPreset *) g_ptr_array_index (self->presets, i))->name, preset) == 0)
+			return g_ptr_array_index (self->presets, i);
+	return NULL;
+}
+
+void
+lrg_substance_test_register_preset (const gchar *kind,
+                                    const gchar *preset,
+                                    const gchar *material,
+                                    const gchar *settings)
+{
+	const SubstanceTestKind *self;
+	SubstanceTestPreset     *one;
+
+	g_return_if_fail (kind != NULL && preset != NULL && *preset != '\0' && material != NULL && settings != NULL);
+	g_rec_mutex_lock (&lock);
+	self = _lrg_substance_test_find_kind (kind);
+	one = find_preset (self, preset);
+	if (self != NULL && one == NULL)
+	{
+		one = g_new0 (SubstanceTestPreset, 1);
+		one->name = g_intern_string (preset);
+		g_ptr_array_add (self->presets, one);
+	}
+	if (one != NULL)
+	{
+		one->material = g_intern_string (material);
+		one->settings = g_intern_string (settings);
+	}
+	g_rec_mutex_unlock (&lock);
+	g_return_if_fail (self != NULL);
+}
+
+gchar **
+lrg_substance_test_list_presets (const gchar *kind)
+{
+	const SubstanceTestKind *self;
+	gchar                  **names;
+	guint                    n;
+	guint                    i;
+
+	g_rec_mutex_lock (&lock);
+	self = _lrg_substance_test_find_kind (kind);
+	n = self != NULL ? self->presets->len : 0;
+	names = g_new0 (gchar *, n + 1u);
+	for (i = 0; i < n; i++)
+		names[i] = g_strdup (((SubstanceTestPreset *) g_ptr_array_index (self->presets, i))->name);
+	g_rec_mutex_unlock (&lock);
+	return names;
+}
+
+const gchar *
+lrg_substance_test_describe_preset (const gchar  *kind,
+                                    const gchar  *preset,
+                                    const gchar **out_material)
+{
+	const SubstanceTestPreset *one;
+	const gchar               *settings;
+
+	g_rec_mutex_lock (&lock);
+	one = find_preset (_lrg_substance_test_find_kind (kind), preset);
+	settings = one != NULL ? one->settings : NULL;
+	if (out_material != NULL)
+		*out_material = one != NULL ? one->material : NULL;
+	g_rec_mutex_unlock (&lock);
+	return settings;
 }
 
 const gchar *

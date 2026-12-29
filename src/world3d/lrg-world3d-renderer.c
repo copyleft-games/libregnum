@@ -8038,3 +8038,13 @@ _lrg_world3d_renderer_set_sampling (LrgWorld3DRenderer *self,
 	self->sampling = sampling;
 	self->plain_target = sampling && plain;
 }
+
+gboolean
+_lrg_world3d_renderer_get_item_caster (LrgWorld3DRenderer *self,
+                                       gint               *out_mode,
+                                       gfloat             *out_light)
+{
+	gfloat way[3];
+
+	return self->shadows != NULL && lrg_shadow_renderer_get_pass_state (self->shadows, out_mode, out_light, way);
+}

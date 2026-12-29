@@ -208,6 +208,12 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :END:
 [[file:air/start.org][Air from zero]] is the way in. =LrgAirComponent= (=air3d=, [[file:air/level.org][level.org]]) switches all of it on in a level. =LrgAirGrid= turns a level into cells with materials, rooms and openings that follow doors and destruction, read by any thread as =LrgAirSnapshot= ([[file:air/grid.org][grid.org]], the contract). =LrgAirSound= plays sounds through it, round corners, through doors and walls ([[file:air/sound.org][sound.org]]). =LrgAirWave= solves low-frequency sound on it, on the graphics card or the processor ([[file:air/wave.org][wave.org]]). =LrgAirMaterial= and =LrgAirSurfaceComponent= say what surfaces are ([[file:air/materials.org][materials.org]]). =LrgAirFlow= ([[file:air/flow.org][flow.org]]) is the moving air of a level: wind round buildings, gas in rooms, smoke, and forces on bodies.
 
+*** [[file:soft/index.org][Soft Module]] - What bends springs back: rods, springs, cushions, balls
+:PROPERTIES:
+:CUSTOM_ID: soft-module
+:END:
+=LrgSoftWorld= steps everything soft beside the rigid bodies, by one solver: =LrgSoftRods= are strands that stretch, bend and twist, up to a head of them, =LrgSoftBody= is a volume with or without gas in it, =LrgSoftSpring= a coil, leaf or torsion spring between two bodies, and =LrgSoftFilling= the down, wadding, foam or springs in a cover ([[file:soft/fillings.org][fillings.org]]). They touch bodies, cloth, ropes and each other, stay bent, tire and snap by what they are made of ([[file:soft/index.org][index.org]], [[file:soft/research.org][why this way]]). =rod3d=, =spring3d=, =softbody3d=, =cushion3d= and =inflatable3d= do it in a level. =LrgFlesh= and =flesh3d= are the soft parts of people ([[file:soft/flesh.org][flesh.org]], [[file:soft/flesh-research.org][what is measured]]). Off until switched on.
+
 *** [[file:ocean/index.org][Ocean Module]] - Open water, boats and swimmers
 :PROPERTIES:
 :CUSTOM_ID: ocean-module
@@ -276,7 +282,7 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :PROPERTIES:
 :CUSTOM_ID: groom-module
 :END:
-=LrgGroom= (=.rgroom=) grows layers of hair, short fur and feathers on an =LrgMeshData=; the =LrgGroomCoat= follows the body and becomes a mesh in three details, card textures, instances or materials. =LrgGroomComponent= draws it with wind. =LrgScatter= places anything over a mesh by blue noise ([[file:groom/scatter.org][scatter.org]]).
+=LrgGroom= (=.rgroom=) grows layers of hair, short fur and feathers on an =LrgMeshData=; the =LrgGroomCoat= follows the body and becomes a mesh in three details, card textures, instances or materials. =LrgGroomComponent= draws it with wind. =LrgCoatWater= makes it wet by what its fibres are, =LrgGroomMotion= lets it swing and touch what is near. =LrgHairStyle= lays hair on a head ([[file:groom/styles.org][styles.org]]). =LrgScatter= places anything over a mesh by blue noise ([[file:groom/scatter.org][scatter.org]]).
 
 *** [[file:voxel/index.org][Voxel Module]] - Voxel worlds and voxel assets (0.15)
 :PROPERTIES:

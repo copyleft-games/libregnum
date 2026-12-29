@@ -167,6 +167,9 @@ TEST_SOURCES := \
 	test-sculpt.c \
 	test-sculpt-component.c \
 	test-person.c \
+	test-living-off.c \
+	test-living.c \
+	test-living-build.c \
 	test-generated-assets.c \
 	test-mesh-boolean.c \
 	test-path-tracer.c \
@@ -218,6 +221,15 @@ TEST_SOURCES := \
 	test-surface-drops.c \
 	test-surface-drops-join.c \
 	test-surface-drops-level.c \
+	test-coat-off.c \
+	test-coat-law.c \
+	test-coat-water.c \
+	test-groom-water.c \
+	test-groom-motion.c \
+	test-hair-contact.c \
+	test-hair-style.c \
+	test-headwear.c \
+	test-headwear-level.c \
 	test-liquid-sound.c \
 	test-liquid-look.c \
 	test-liquid-extreme.c \
@@ -292,6 +304,25 @@ TEST_SOURCES := \
 	test-substance-layers.c \
 	test-substance-joints.c \
 	test-substance-strap.c \
+	test-soft-off.c \
+	test-soft-rods.c \
+	test-soft-bodies.c \
+	test-soft-springs.c \
+	test-soft-fillings.c \
+	test-soft-cushions.c \
+	test-flesh.c \
+	test-flesh-off.c \
+	test-flesh-level.c \
+	test-skin-ground.c \
+	test-soft-bench.c \
+	test-soft-start.c \
+	test-soft-tear.c \
+	test-soft-things.c \
+	test-soft-world.c \
+	test-soft-heat.c \
+	test-physics-ledger.c \
+	test-proofs-match.c \
+	test-soft-level.c \
 	test-substance-level.c \
 	test-substance-change.c \
 	test-substance-join.c \
@@ -566,6 +597,7 @@ TEST_SOURCES := \
 	test-editor-app-power.c \
 	test-editor-app-life.c \
 	test-editor-app-bench.c \
+	test-editor-app-hair.c \
 	test-editor-app-audio.c \
 	test-editor-app-music.c \
 	test-editor-app-2d.c \
@@ -896,7 +928,7 @@ check-glsl-script:
 # every public function new in this release is called by a test, and
 # every C example of the destruction pages compiles (docs/modules/
 # destruction, the destruction guides; 0.16 quality bar)
-DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/electric/*.org ../docs/modules/machine/*.org ../docs/modules/life/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/modules/net/nat.org ../docs/modules/net/relay.org ../docs/modules/net/fan-out.org ../docs/guides/multiplayer.org ../docs/guides/hosting-a-relay.org ../docs/modules/audio/mixer.org ../docs/modules/audio/binaural.org ../docs/modules/audio/hrtf-profiles.org ../docs/guides/headphones-and-vr.org ../docs/guides/wiring-a-building.org)
+DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/person/headwear.org ../docs/modules/physics/living.org ../docs/modules/soft/*.org ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/electric/*.org ../docs/modules/machine/*.org ../docs/modules/life/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/modules/net/nat.org ../docs/modules/net/relay.org ../docs/modules/net/fan-out.org ../docs/guides/multiplayer.org ../docs/guides/hosting-a-relay.org ../docs/modules/audio/mixer.org ../docs/modules/audio/binaural.org ../docs/modules/audio/hrtf-profiles.org ../docs/guides/headphones-and-vr.org ../docs/guides/wiring-a-building.org)
 # `:snippet run` blocks (whole programs) are linked with these and run
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
 # a handler takes what its signal carries; the compiler cannot say, for the cast hides it
@@ -922,11 +954,13 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.34 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.36 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.38 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.39 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.40 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.41 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.42 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.43 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.44 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.45 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" LRG_HRTF_PATH="$(CURDIR)/../data/hrtf" LRG_CREATURE_PATH="$(CURDIR)/../data/creatures" LRG_ROUTINE_PATH="$(CURDIR)/../data/routines" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
@@ -959,11 +993,12 @@ endif
 # there.
 PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools air-wind air-forces air-pane air-smoke air-sound \
 	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles liquid-laws liquid-mix liquid-thick \
-	liquid-tension liquid-cling surface-drops surface-drops-join surface-drops-level liquid-cargo liquid-displace circuit wiring electric-heat electric-water shock appliance drive-train outdoors scent warm-body bond bond-rooms bond-level bond-full depth depth-level \
+	liquid-tension liquid-cling surface-drops surface-drops-join surface-drops-level liquid-cargo liquid-displace circuit wiring electric-heat electric-water shock appliance drive-train outdoors scent warm-body bond bond-rooms bond-level bond-full depth depth-level coat-law groom-motion \
 	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound ageing ageing-library ageing-level heating heating-join heating-cases condition condition-water weight weight-bodies weight-level \
 	weight-joined weight-faults ballistics failure failure-library made-of made-of-fire wound blood wound-cloth \
 	substance-layers substance-joints substance-strap substance-level substance-change \
-	substance-join substance-heap strike),$(TEST_BINARIES))
+	substance-join substance-heap strike \
+	soft-rods soft-bodies soft-springs soft-world soft-level soft-fillings soft-cushions soft-things living flesh),$(TEST_BINARIES))
 
 physics physics-write physics-check: $(PHYSICS_BINARIES)
 	@LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" G_TEST_SRCDIR="$(CURDIR)" \
@@ -1121,7 +1156,7 @@ endif
 # process holds one copy of every GType.  So does the test of the ray traced
 # reflections (LrgRayScene is internal), that of blood in cloth, that of the
 # thread a mixer renders on and that of the secure link.
-$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT) $(TEST_BUILDDIR)/test-mixer-thread$(EXE_EXT) $(TEST_BUILDDIR)/test-binaural$(EXE_EXT) $(TEST_BUILDDIR)/test-secure-link$(EXE_EXT) $(TEST_BUILDDIR)/test-relay$(EXE_EXT) $(TEST_BUILDDIR)/test-fan-out$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
+$(TEST_BUILDDIR)/test-groom-motion$(EXE_EXT) $(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT) $(TEST_BUILDDIR)/test-mixer-thread$(EXE_EXT) $(TEST_BUILDDIR)/test-binaural$(EXE_EXT) $(TEST_BUILDDIR)/test-secure-link$(EXE_EXT) $(TEST_BUILDDIR)/test-relay$(EXE_EXT) $(TEST_BUILDDIR)/test-fan-out$(EXE_EXT) $(TEST_BUILDDIR)/test-skin-ground$(EXE_EXT) $(TEST_BUILDDIR)/test-hair-contact$(EXE_EXT) $(TEST_BUILDDIR)/test-soft-heat$(EXE_EXT) $(TEST_BUILDDIR)/test-physics-ledger$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(TEST_CFLAGS) -MMD -MP -MF $@.d -o $@ $< $(TEST_GUARD_OBJ) -Wl,--allow-multiple-definition $(LIBREGNUM_STATIC) $(DEP_LIBS) $(PLATFORM_LIBS) $(filter-out -l$(LIB_NAME),$(TEST_LIBS))
 
@@ -1227,6 +1262,12 @@ $(TEST_BUILDDIR)/test-scripting-native: test-scripting-native.c $(GENERATED_HEAD
 # Create test build directory
 $(TEST_BUILDDIR):
 	@$(MKDIR_P) $@
+
+# The proofs of the formulas of the physics, in Lean (tests/proofs/README.org).  Nothing depends
+# on them, and without lake they are skipped.
+.PHONY: proofs
+proofs:
+	@./proofs/check.sh
 
 clean:
 	$(call print_status,"Cleaning test artifacts...")

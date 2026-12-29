@@ -70,6 +70,9 @@
 #include "../world3d/components/lrg-destructible-component.h"
 #include "../world3d/components/lrg-destructible-mesh-component.h"
 #include "../world3d/components/lrg-deformable-component.h"
+#include "../person/lrg-living-component.h"
+#include "../person/lrg-flesh-component.h"
+#include "../person/lrg-headwear-component.h"
 #include "../person/lrg-person-component.h"
 #include "../world3d/components/lrg-sculpt-component.h"
 #include "../air/lrg-air-surface-component.h"
@@ -113,6 +116,12 @@
 #include "../substance/lrg-heap-component.h"
 #include "../substance/lrg-fastening-component.h"
 #include "../substance/lrg-driven-component.h"
+#include "../soft/lrg-cushion-component.h"
+#include "../soft/lrg-inflatable-component.h"
+#include "../soft/lrg-rod-component.h"
+#include "../soft/lrg-rope-component.h"
+#include "../soft/lrg-soft-body-component.h"
+#include "../soft/lrg-spring-component.h"
 #include "../substance/lrg-strap-component.h"
 #include "../depth/lrg-sea-column-component.h"
 #include "../depth/lrg-ship-component.h"
@@ -131,6 +140,7 @@
 #include "../substance/lrg-condition-component.h"
 #include "../world3d/components/lrg-lamp-component.h"
 #include "../groom/lrg-groom-component.h"
+#include "../groom/lrg-coat-water-component.h"
 #include "../landscape/lrg-landscape-component.h"
 #include "../world3d/components/lrg-destructible-terrain-component.h"
 #include "../world3d/components/lrg-ai-component.h"
@@ -617,6 +627,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "deformable3d",              lrg_deformable_component_get_type },
     { "sculpt3d",                  lrg_sculpt_component_get_type },
     { "groom3d",                   lrg_groom_component_get_type },
+    { "coat-water3d",              lrg_coat_water_component_get_type },
     { "material-parts3d",          lrg_substance_parts_component_get_type },
     { "air-surface3d",             lrg_air_surface_component_get_type },
     { "air3d",                     lrg_air_component_get_type },
@@ -683,6 +694,12 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "fastening3d",               lrg_fastening_component_get_type },
     { "driven3d",                  lrg_driven_component_get_type },
     { "strap3d",                   lrg_strap_component_get_type },
+    { "rod3d",                     lrg_rod_component_get_type },
+    { "spring3d",                  lrg_spring_component_get_type },
+    { "softbody3d",                lrg_soft_body_component_get_type },
+    { "rope3d",                    lrg_rope_component_get_type },
+    { "cushion3d",                 lrg_cushion_component_get_type },
+    { "inflatable3d",              lrg_inflatable_component_get_type },
     { "heap3d",                    lrg_heap_component_get_type },
     { "change3d",                  lrg_change_component_get_type },
     { "ocean3d",                   lrg_ocean_component_get_type },
@@ -699,6 +716,9 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "condition3d",               lrg_condition_component_get_type },
     { "lamp3d",                    lrg_lamp_component_get_type },
     { "person3d",                  lrg_person_component_get_type },
+    { "living3d",                  lrg_living_component_get_type },
+    { "flesh3d",                   lrg_flesh_component_get_type },
+    { "headwear3d",                lrg_headwear_component_get_type },
     { "landscape3d",               lrg_landscape_component_get_type },
     { "destructible-terrain3d",    lrg_destructible_terrain_component_get_type },
     { "ai",                        lrg_ai_component_get_type },

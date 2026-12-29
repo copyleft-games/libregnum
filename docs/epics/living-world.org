@@ -59,7 +59,7 @@ Each is released for itself, as a minor version, in this order.
 | 0 Preparation | released with 0.41.0 | arm64 is compiled, not run |
 | 1 Ears | released as 0.41.0 | the pinna by listening: only a person can tell |
 | 2 Power | released as 0.42.0, faster since 0.44.2 | arm64 is compiled, not run; the wiring of a level with 561 parts takes 0.05 ms a step at rest and 0.21 ms while it switches, as planned (0.05 and 0.3); the whole level around it takes 0.12 and 0.42 ms |
-| 3 Life | released as 0.43.0 | arm64 is compiled, not run; the numbers of the stride are unconfirmed; bodies that balance wait for =epic/soft= |
+| 3 Life | released as 0.43.0 | arm64 is compiled, not run; the numbers of the stride are unconfirmed; bodies that balance came for people with 0.45, not for animals |
 | 4 Net | released as 0.44.0 | arm64 is compiled, not run; no two real home networks have been tried, only simulated routers; ports are not guessed, so two symmetric routers need the relay |
 
 * Not in this epic
@@ -68,4 +68,4 @@ Each is released for itself, as a minor version, in this order.
 :END:
 - Animals that fly or swim, and breeding with genetics.
 - Alternating current with phase: it is reckoned in RMS values with a power factor.
-- Bodies that balance, soft flesh and coats that move, which are the =epic/soft= branch. Creatures use ragdolls as they are until it is merged.
+- Bodies that balance, soft flesh and coats that move, which came for people with 0.45 ([[file:../modules/physics/living.org][living bodies]]). Creatures still use ragdolls as they are.

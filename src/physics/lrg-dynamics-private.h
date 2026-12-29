@@ -96,6 +96,17 @@ G_GNUC_INTERNAL gboolean lrg_dyn_load_contact_state (LrgDynamicsWorld *self, con
                                                      const guint8 *data, gsize size, LrgDynPartnerFindFunc find,
                                                      gpointer user_data, guint *dropped, GError **error);
 
+/* What touches one body after the last substep, up to @max of them in the order the solver
+ * walks: a living body (lrg-living-body.c) feels its feet with it each substep, and would
+ * have to look through all contacts of the world twice otherwise.  @frictions gets that of
+ * each contact.  Returns how many were written. */
+G_GNUC_INTERNAL guint lrg_dyn_get_body_contacts (LrgDynamicsWorld *self, guint body_id, LrgDynamicsContact *contacts,
+                                                 gfloat *frictions, guint max);
+
+/* More rounds of the solver for whatever touches this body: for chains of joints that stand
+ * on the ground by muscles.  Nothing changes for a world in which nobody asks. */
+G_GNUC_INTERNAL void lrg_dyn_set_careful (LrgDynamicsWorld *self, guint body_id, guint rounds);
+
 /* Refresh body->inv_inertia = R * inv_inertia_local * R^T. */
 G_GNUC_INTERNAL void lrg_dyn_solver_body_update_inertia (LrgSolverBody *body);
 
@@ -214,6 +225,7 @@ typedef struct
 	gfloat              roll_impulse[3];
 	gfloat              carried;     /* N, a mean over a few substeps */
 	gfloat              sink;        /* how far one lies in the other where that is soft, m; 0 without a pair function */
+	gfloat              apart;       /* m of cloth between the two (0.45), 0: none; for one step, not saved */
 } LrgDynManifold;
 
 /* Velocity-level setup of one manifold for a substep of @dt. */
@@ -297,9 +309,19 @@ G_GNUC_INTERNAL gboolean lrg_dyn_world_bend_shape (LrgDynamicsWorld *self,
 G_GNUC_INTERNAL void     lrg_dyn_world_bear (LrgDynamicsWorld *self,
                                              gfloat            ratio);
 
+/* Leaves @distance m, 2 cm at most, between two bodies in the next substep: there is a cloth.
+ * It has to be said anew for each; of several the largest counts. */
+G_GNUC_INTERNAL void     lrg_dyn_world_keep_apart (LrgDynamicsWorld *self,
+                                                   guint             body_a,
+                                                   guint             body_b,
+                                                   gfloat            distance);
+
 /* The acceleration that everything falls with. */
 G_GNUC_INTERNAL void     lrg_dyn_world_get_gravity (LrgDynamicsWorld *self,
                                                     gfloat           *out_gravity);
+
+/* m/s: no point of a body that is awake is faster than that. */
+G_GNUC_INTERNAL gfloat   lrg_dyn_world_get_fastest (LrgDynamicsWorld *self);
 
 /* Force and torque for the next substep without waking the body or keeping it
  * awake, so that what floats at rest can go to sleep. */

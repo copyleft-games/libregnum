@@ -1,0 +1,7 @@
+# eyes.mesh.yaml - eyes for head.mesh.yaml
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+shape: eyes.shape.yaml
+cell-size: 0.0012
+simplify: 0.0001

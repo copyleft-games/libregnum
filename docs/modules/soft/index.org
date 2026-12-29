@@ -1,0 +1,392 @@
+* Soft Module
+:PROPERTIES:
+:CUSTOM_ID: soft-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Soft
+#+end_quote
+
+What bends springs back, by what it is made of: rods, strands, springs, cushions, balls. One solver for all of it. Since 0.45. [[file:research.org][What was compared, and why this]].
+
+Never used it? [[file:start.org][Soft things from zero]]: a bed, a pillow and somebody who is knocked onto them, in ten minutes.
+
+Off until =soft= is [[file:../substance/parts.org][switched on]] for a project, a level or a thing. Off, nothing is made and a level gives the same to the bit. The classes themselves are for code that calls them and need no switch.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: soft-level
+:END:
+#+begin_src yaml
+materials:
+  soft: on
+
+nodes:
+  - name: Cushion
+    components:
+    - {type: mesh-renderer, props: {}}
+    - {type: softbody3d, props: {material: soft-foam, size-x: 0.45, size-y: 0.12, size-z: 0.45}}
+#+end_src
+
+Each of the three wants an entity of its own with a =mesh-renderer= beside it, and draws itself there. =rod3d= and =spring3d= sit below the entity of the body that holds them.
+
+=rod3d= (=LrgRodComponent=): a stick, a wire, a slat, a tuft.
+
+| Property | Default | |
+|----------+---------+-|
+| =material= | | a name; empty: what its entity says it is made of, else mild steel |
+| =from-x= ..., =to-x= ... | 0, 0 1 0 | in the space of its entity; a held end in that of the target or the level |
+| =start=, =end= | =clamped=, =free= | =clamped=, =pinned= or =free= |
+| =target-guid= | | what holds its end; empty: the level |
+| =radius=, =end-radius= | 0.005, 0 | m; 0: the same |
+| =flat=, =boxed=, =turn= | 1, no, 0 | width by thickness, cut square, degrees about its line |
+| =strands=, =spread=, =fan= | 1, 0.02, 0 | how many, within how many m, how much farther apart at their ends |
+| =curl=, =curl-turns= | 0, 3 | m it winds by at rest |
+| =bending-share= | 1 | by that of a solid one: little for a rope |
+| =segments= | 16 | |
+| =collides=, =touches-itself= | yes, no | |
+| =load= | | to be read: stress by what it yields at |
+
+=spring3d= (=LrgSpringComponent=): between its body and a target, or the level.
+
+| Property | Default | |
+|----------+---------+-|
+| =kind= | =coil= | =coil=, =leaf= or =torsion= |
+| =material= | | empty: hard steel |
+| =from-x= ..., =to-x= ..., =target-guid= | | as of a strap; the start of a torsion spring is its axis |
+| =wire=, =width=, =turns= | 0.004, 0.04, 8 | m; of a leaf spring how thick and wide a leaf is |
+| =leaves=, =reach= | 1, 0.5 | of a leaf spring |
+| =length= | 0 | m without load, degrees of a torsion spring; 0: as its ends are |
+| =guided= | no | it runs on a rod and cannot go aside |
+| =force=, =rate=, =set=, =tired= | | to be read |
+
+A spring pulls and pushes along its line and does not keep a crate upright: that is for a joint, or for three springs.
+
+=softbody3d= (=LrgSoftBodyComponent=): moves its entity by itself, without collider or rigid body.
+
+| Property | Default | |
+|----------+---------+-|
+| =material= | | empty: what its entity says, else soft rubber |
+| =shape= | =box= | =box=, =ball= or =mesh=: the closed mesh of the renderer beside it, with its texture coordinates |
+| =size-x= ... | 0.4 | m |
+| =held= | =none= | =bottom=, =top= or =all= goes with its entity |
+| =skin=, =pressure=, =leak= | 0, 0, 0 | m, Pa, share in a second: gas in a skin |
+| =cell= | 0 | m, the edge of a cube; 0: a sixth of its longest side |
+| =dent=, =gas= | | to be read |
+
+=rod3d= and =spring3d= have a signal =snapped=. All three are saved, and =lrg_rod_component_repair()= and its like make a new one. Scripts see them as objects with properties:
+
+#+begin_src lua
+pole.material = "bamboo"
+pole.radius = 0.004
+pole["to-x"] = 1.0
+pole["to-y"] = 0
+coil.wire = 0.003
+pillow.material = "soft-foam"
+#+end_src
+
+=cushion3d= (=LrgCushionComponent=): a pillow, a cushion or a mattress, which is a cover with something in it.
+
+| Property | Default | |
+|----------+---------+-|
+| =shape= | =pillow= | =pillow=: two sheets sewn round their rim; =box=: with sides |
+| =size-x=, =size-y=, =size-z= | 0.6, 0.18, 0.4 | m |
+| =filling=, =mass= | =down=, 0 | what is in it, kg; 0: as much as fills it |
+| =layers= | | in place of =filling=, from below: =springs 0.15, seat-foam 0.04, wool-filling=; names with their heights in m, the one without takes what is left |
+| =spring-material=, =wire=, =coil-width=, =turns=, =springs-by-area= | =hard-steel=, 0.0019, 0.055, 5, 250 | what =springs= are |
+| =cover=, =cover-thickness=, =seam= | =cotton=, 0.0003, 0 | what it is sewn of, and N by m that its seam bears; 0: a lockstitch |
+| =held=, =cell=, =sounds= | =none=, 0, yes | as of =softbody3d=; whether it rustles, thuds and creaks |
+| =load=, =flat=, =worn=, =hole=, =weight=, =warmth=, =spilled= | | to be read: N on it, shares of its loft that are gone until it is shaken and for good, m of slits, kg, K m2/W, kg that lie about |
+
+=lrg_cushion_component_shake()=, =_rip()=, =_restuff()=, =_sew()= and =_repair()= do what they say; the signal =ripped= tells when a cover gives way by itself. What comes out of a slit is an =LrgSoftFluff=: tufts that go with the wind of [[file:../air/index.org][Air]], land, and can be gathered and put back. No gram is lost on the way.
+
+=inflatable3d= (=LrgInflatableComponent=): a ball, an air bed, a balloon.
+
+| Property | Default | |
+|----------+---------+-|
+| =shape=, =size-x= ... | =box=, 0.8, 0.18, 1.9 | =box= or =ball=, m |
+| =material=, =skin= | =soft-pvc=, 0.0004 | and its thickness in m |
+| =pressure= | 3000 | Pa above the air outside, at first |
+| =gives= | 0.1 | share by which that pressure stretches it; 0: it holds its shape, as a basketball does |
+| =skin-keeps=, =skin-eats= | 0, 0 | Pa: what a bounce loses, after Allen and Allen; 5516 and 32200 for a basketball |
+| =hole-area= | 0 | m2 |
+| =gas-density=, =drag= | 0, 0 | kg/m3 of its gas, 0: it weighs nothing; how air brakes it |
+| =gas=, =gas-mass=, =leak=, =load= | | to be read: Pa and kg in it now, m2 of all holes, N on it |
+
+=lrg_inflatable_component_inflate()=, =_puncture()=, =_patch()= and =_repair()=; the signal =burst=. How all this is worked out, from where, and what is guessed: [[file:fillings.org][fillings, covers and gas]]. =examples/cushions= shows it.
+
+A =cloth3d= joins soft things by itself: a blanket lies on the mattress below it once both say =soft=. A pillow that rips shows the slit as a dark gap, as long as it is and as wide as what trickles out goes by; =lrg_cushion_component_sew()= closes it.
+
+On a person with [[file:flesh.org][flesh]] cloth lies on the skin as it stands at the moment; elsewhere on the hard shapes of the body. Where =soft= is on, cloth is drawn as cloth: =roughness= 0.9 and a =sheen= of 0.12 where these are left at -1; a =material= of its own goes before both.
+
+=rope3d= (=LrgRopeComponent=): a rope between two things, or a thing and the level, that lies on soft things and presses them.
+
+| Property | Default | |
+|----------+---------+-|
+| =material= | | a name; empty: what its entity says it is made of |
+| =from-x= ..., =to-x= ... | | in the space of its entity; the end in that of the target |
+| =target-guid= | | what holds its end; empty: the level |
+| =length=, =radius= | | m; 0.008 thick by half; length 0: a little more than its ends are apart |
+| =segments=, =damping=, =friction=, =collides= | | as of =LrgRope= |
+| =tension= | | to be read |
+
+It pulls at nobody: it is a =LrgRope=, whose ends are taken along. What has to bear a load is a [[file:../substance/index.org][strap]]. =lrg_rope_component_get_rope()= is the rope, =lrg_rope_component_reset()= lays it anew. A rope that code makes joins by =lrg_soft_world_add_rope()=.
+
+Friction is that of the [[file:../substance/pairs.org][pair]] of both materials, where both say what they are made of; else 0.6 at rest and 0.5 sliding. From farther than =near= (10 m) of the camera a thing takes fewer steps.
+
+=flesh3d= (=LrgFleshComponent=), beside a person, is a part of its own: [[file:flesh.org][flesh]].
+
+** From code
+:PROPERTIES:
+:CUSTOM_ID: soft-code
+:END:
+#+begin_src c
+static void
+a_ball_on_a_wire (LrgDynamicsWorld *physics)
+{
+	g_autoptr(LrgSoftWorld) world = lrg_soft_world_new ();
+	g_autoptr(LrgStuff)     steel = lrg_stuff_find ("mild-steel");
+	g_autoptr(LrgStuff)     rubber = lrg_stuff_find ("soft-rubber");
+	g_autoptr(LrgSoftRods)  wire = lrg_soft_rods_new (steel);
+	g_autoptr(LrgSoftBody)  ball = lrg_soft_body_new_ball (rubber, 0.05, 0.0);
+	const gfloat            points[9] = { 0.0f, 1.0f, 0.0f, 0.2f, 1.0f, 0.0f, 0.4f, 1.0f, 0.0f };
+	const gfloat            radius = 0.002f;
+	guint                   strand, rest;
+
+	/* it steps itself with the bodies from here on */
+	lrg_soft_world_set_physics (world, physics, G_MAXUINT32);
+	lrg_soft_world_add (world, LRG_SOFT_THING (wire));
+	lrg_soft_world_add (world, LRG_SOFT_THING (ball));
+	strand = lrg_soft_rods_add (wire, points, 3, &radius, 1);
+	lrg_soft_rods_hold (wire, strand, LRG_SOFT_END_START, LRG_SOFT_HOLD_CLAMPED, 0);
+	rest = lrg_soft_rods_cut (wire, strand, 0.3);
+	g_print ("%u falls, %.2f m stay\n", rest, lrg_soft_rods_get_length (wire, strand));
+}
+#+end_src
+
+In a level, =lrg_soft_world_get_for_level()= is the world that all share: what is made in code belongs into it, so that it is touched by the rest.
+
+** The parts
+:PROPERTIES:
+:CUSTOM_ID: soft-parts
+:END:
+| Class | Is | Header |
+|-------+----+--------|
+| =LrgSoftWorld= | steps everything soft, beside an =LrgDynamicsWorld= | =lrg-soft-world.h= |
+| =LrgSoftThing= | what rods and soft bodies share: points, mass, sleep, detail, saving | =lrg-soft-thing.h= |
+| =LrgSoftRods= | many strands in flat arrays: hair guides, wires, sticks, coils | =lrg-soft-rods.h= |
+| =LrgSoftBody= | a volume with a mesh in it, with or without gas inside | =lrg-soft-body.h= |
+| =LrgSoftSpring= | a coil, leaf or torsion spring as one law between two bodies | =lrg-soft-spring.h= |
+| =LrgSoftFilling= | so many grams of down, foam or springs, how flat and how worn | =lrg-soft-filling.h= |
+| =LrgSoftFluff= | what came out of a slit, in the air and on the floor | =lrg-soft-fluff.h= |
+| =LrgSoftNet= | what the host tells its guests | =lrg-soft-net.h= |
+
+(=LrgSpring= is taken: it moves widgets.)
+
+** One step
+:PROPERTIES:
+:CUSTOM_ID: soft-step
+:END:
+1. The bodies that are near come in with place, speed, mass and inertia, and with what else pushed them in the step before.
+2. A frame is cut into substeps (4 at first). In each, all unknowns that touch are one system: 6 for a node of a rod, 3 for a corner of a cage, 6 for a rigid body. Backward differences of second order (BDF2) keep a swing going; a step of implicit Euler follows whatever jumps, and is taken as long as something touches: [[#soft-touch][why]].
+3. A strand is solved exactly, as a chain, and with it the bodies that hold it or that it touches: no rounds. Soft bodies are cages of cubes that carry their mesh, and are solved by conjugate gradients, 60 rounds at most. The turns of both are solved again until what touches is settled, up to 16 times for strands and 6 for bodies. Each step of a strand that is whipped about has to lower its energy, or it is taken shorter, and it goes on (up to 60 times, seldom) until what is left is less than a hundred thousandth of what it moves with: hair that is left half way gets faster by itself.
+4. Bodies get the impulse that takes them where the solver had them, and the rest of it after the step of the dynamics world: momentum is kept to rounding.
+5. While something strikes, or a pressed body springs back, there are more substeps, one for each 1.2 radians of its lowest swing, up to 48; and never fewer than a stiff cage needs to be safe. What has not moved for half a second sleeps until something wakes it: a touch, a push, a load that is taken off or gets heavier, another gravity, water, warmth, or cloth and rope on it. What lies on it sleeps and wakes with it.
+6. All that acts on a cube is put into one matrix of 24 by 24 for each turn of the solution, and the parts of a limp body are solved out one after the other from the ends of the limbs inwards. Two soft things are solved together only when they can meet within the frame.
+
+=examples/springs= shows bars, coils, blocks, a cushion, a pressed ball and a hundred strands, with their numbers.
+
+** What touches gives back no more than it got
+:PROPERTIES:
+:CUSTOM_ID: soft-touch
+:END:
+A push may take energy, never make some. It did: a rod that fell flat left the floor with 5/4 of its speed, for the step before was carried on into the one with the blow. The rules since then:
+
+- A step in which something touches goes from where things are, not by the step before. Such a step makes no energy, as long as the springs push by at most half from where it began: proved, for one convex potential in each step. That does not cover what turns and what is found anew in each frame; there it is measured, by the ledger of energy in the tests, and no proof.
+- The spring of a touch begins as tight as it ended. What is found deeper than that, because a cube or the way out is another now, is /let in/ and not thrown out. It comes out by as much as was lost beside it. Things that somebody places inside each other are the exception: they come out with up to 1.5 m/s, and that energy is made.
+- Such steps lose something by themselves. It is taken off the damping of the material, and what is left of it goes back into the swing. That is measured and not proved, for the turning of cubes above all. It goes back only as far as everything goes one way: a pillow fluttered for good by it.
+- Flesh over a limb goes by the same rule. It was the last that did not: its springs were tightened a little in every substep, by nobody. Somebody who lay still on a bed had 18 J in each second put into them, 100 J when awake, which became heat at once, and trembled on with 2 cm/s; now it is 1 mm/s.
+- Joints of a limp body that lies on something soft are springs in the same system. Without that an arm rocked from end to end. Their limits, muscles and friction still come a frame late.
+- A place that is inside knows the cube it is in, and one outside the nearest. What came in from above leaves above.
+- What comes fast is looked for where it will be.
+
+*Known and left:* limbs that hit a mattress are 16 to 20 mm deep in it for some hundredths of a second. Two soft balls that meet off their middles lose or win half a per cent of their spin, by some countings two; that comes from within them and not from the touch. What is round and less than five cubes across is met by places of the skin that lie closer, half or a quarter as far apart: balls of half a cube to three cubes that fell 40 cm were up to 36 mm in a block, and are 5 mm at most now. Limbs are not met by those: it made no difference to how deep they go (28.7 mm in place of 29.6, the mean of six falls) and took half as much work again. A steel rope of 17 kg on a pillow creeps, and in some placings is thrown about with up to 22 J that nobody gave it: rope and pillow learn of each other a frame late. A ball that went through jelly down to the table rattles there with 2 to 4 cm/s in some placings, for the same reason: the push of the table is worked out by others.
+
+** What goes into jelly
+:PROPERTIES:
+:CUSTOM_ID: soft-tears
+:END:
+=tears= of =softbody3d=, or =lrg_soft_body_set_tearing()=, lets balls into a solid body of one material. It is off unless it is said. =examples/data/soft/jelly.rlevel= has four of 4 cm that fall as far: one as light as water stays in its dent, one of aluminium gets stuck, one of steel lies on the table; and gelatine of twice the strength throws the one of steel back.
+
+What the material bears of a ball with radius /R/ and speed /v/, in Pa on its cross-section, is
+
+: (5 E / 6 + 2 K^2 / (E pi R)) sqrt (1 + v / (R r)) + 0.30 rho v^2 / 2
+
+from =stiffness= (/E/), =toughness= (/K/) and =tear-rate= (/r/); =tensile-strength= in place of 5 E / 6 where that is more, until it is in. What is smaller than a cube first needs the work of breaking the skin, 320 /E/ for each cubic metre of the ball. What gives way is lost, and nothing is cut out: the body keeps its weight.
+
+| Steel ball | Measured | Here |
+|------------+----------+------|
+| 7 mm into 7.5 % gelatine, from | 20 m/s (Swain et al. 2014) | 19.8 |
+| 11 mm, from | 20 | 16.1 |
+| 4.5 mm into 10 % at 50 m/s | 9 mm (DoP = 0.584 v - 20.12) | 4.5 and 7, cubes of 20 and 12.5 mm |
+| at 75 m/s | 24 | 16 and 21 |
+| at 100 m/s | 38 | 42 and 53 |
+
+Two numbers were fitted to this same table: 320 to where the balls begin to go in, =tear-rate= to the depth at 100 m/s. For balls of centimetres on jelly no measurement was found. That a channel closes to 0.35 of its width, in 0.12 s, and that torn cubes are half as stiff, are guesses. Only balls go in, not what has corners.
+
+** How long things ring
+:PROPERTIES:
+:CUSTOM_ID: soft-rings
+:END:
+Loss factors, from how fast swings get smaller, with 4 substeps and no air. What a swing loses of its energy is 2 pi times that, while it is small.
+
+| What swings | Hz | Material says | Here | Measured elsewhere |
+|-------------+----+---------------+------+--------------------|
+| steel rod, 1 m, 4 mm thick | 2.9 | 0.002 | 0.0023 | 0.0005 to 0.001, steel by itself |
+| the same, 0.3 m | above 15 | 0.002 | 0.29 | as above: too fast for the steps, dies too soon |
+| oak, 0.6 m, 10 mm | 14.8 | 0.02 | 0.045 | 0.002 to 0.01, wood |
+| rubber, 0.3 m, 20 mm | 2.1 | 0.12 | 0.12 | 0.03 to 0.05 for soft kinds |
+| soft PVC, 0.4 m | 0.9 | 0.30 | 0.30 | none looked up |
+| 1 kg on a steel coil | 2.4 | 0.002 | 0.002 | as steel; what it hangs on takes more |
+| jelly, 10 by 8 cm, sideways | 2.3 | 0.05 (guess) | 0.043 | none found |
+| the same, up and down | 7.8 | 0.05 (guess) | 0.059 | none found |
+| 10 % gelatine, 10 cm, sideways | 3.9 | 0.05 (guess) | 0.033 | none found |
+| soft rubber, 10 by 20 cm | 5.7 | 0.05 | 0.15 | 0.03 to 0.05 |
+| soft foam, 20 cm | 13 | 0.32 | 0.32 | 0.3 and more: a seat cushion passes on up to 3.5 times at 2 to 4.6 Hz (aim of a patent) |
+| 10 kg on soft foam | 6.8 | 0.32 | 0.29 | the same |
+| 40 kg on a sprung mattress | 4.1 | | 0.38 | none found |
+| 40 kg on an air bed; 10 kg on rubber foam | | | dead after two swings | none found |
+
+What still rings too long: gelatine, by a third; and a weight on a bare coil, which goes on for minutes, for what holds it takes nothing here. Rods that are too fast for the steps die too soon. A sheet pinned along an edge is braked by air with the square of its speed: large swings halve at once, the last millimetres take 20 s.
+
+Balls of 8 cm that fall 1 m come up to 69 % (soft rubber, loss factor 0.05), 57 % (0.12), 39 % (0.20) and 7 % (soft foam) of that.
+
+** For whoever builds on it
+:PROPERTIES:
+:CUSTOM_ID: soft-build
+:END:
+- /Hair/: one =LrgSoftRods= for a head, a frame for each bone, =lrg_soft_rods_hold()= with =LRG_SOFT_HOLD_CLAMPED= for each root. Points of all strands lie one after the other in =lrg_soft_thing_get_points()=. Water goes in with =lrg_soft_rods_set_extra_mass()= and =lrg_soft_rods_set_softness()=.
+- /What hair touches/: capsules and other shapes with =lrg_soft_world_add_collider()= and =lrg_soft_world_move_collider()=, bodies with =lrg_soft_world_set_physics()=. Wind with =lrg_soft_world_set_air_func()=, or by the metre with =lrg_soft_rods_set_force()=.
+- /Cushions/: =lrg_soft_body_new_pillow()= or =_new_box()=, then =lrg_soft_body_add_filling()= from below and =lrg_soft_body_set_cover()=.
+
+** Numbers
+:PROPERTIES:
+:CUSTOM_ID: soft-numbers
+:END:
+=stiffness=, =poisson-ratio=, =shear-stiffness=, =density=, =damping=, =yield-strength=, =tensile-strength=, =fatigue-strength=, =porosity= and friction by pairs, at the warmth and wetness of the thing. What no material has yet is a constant of the part =soft=, marked as a guess.
+
+** Dents, set and snapping
+:PROPERTIES:
+:CUSTOM_ID: soft-stays
+:END:
+- Beyond =yield-strength= a rod, a spring and a body keep what goes beyond it. A rod that is bent further than =strain-at-break=, or pulled by more than a brittle material bears, is in two.
+- A spring turns shorter under too much, gives in a little to a load that stays, and tires with each swing by =fatigue-strength= (Basquin and Miner); at 1 it snaps.
+- Foam crumples when it is pressed and comes back: what is left of a dent falls to a third in 1.5 s, a guess.
+- A body of one solid material does not tear: its cage would have to be cut and its skin made anew. Covers rip and films burst ([[file:fillings.org][fillings]]).
+
+** For more than one player
+:PROPERTIES:
+:CUSTOM_ID: soft-net
+:END:
+| Component | In a save | From a script | With several players |
+|-----------+-----------+---------------+----------------------|
+| =rod3d=, =spring3d=, =softbody3d= | yes | properties, signals | what stays (bent, snapped, dented) comes from the host by =LrgSoftNet= |
+| =cushion3d=, =inflatable3d= | yes, with what flew out | properties, signals | the same: rips, leaks, how flat it is |
+| =rope3d= | yes: where its points are | properties | each alone; nothing of it stays |
+| =cloth3d= | yes where =soft= is on: where it lies, at rest | properties | each alone |
+| =flesh3d= | yes | properties | looks only on a guest, after the bones of the host |
+| =living3d= | *not by itself*: the game keeps the bytes of =lrg_living_component_save()= | properties | the host works it out and sends the pose, or those bytes |
+| =coat-water3d= | yes, with what it weighs | properties | each alone; the bytes of =lrg_coat_water_save()= where it matters |
+| hair that swings (=groom3d=, a person) | no: it hangs as it was combed and comes to rest | properties of =groom3d= | each alone |
+
+"In a save" means that it is a [[file:../save/index.org][LrgSaveable]]: the game registers it with its save manager. A person's hair, clothes and flesh need the person first; a save that comes earlier waits for them.
+
+How a rod sways each player works out alone. What stays the host decides: =LrgSoftNet= tells what is bent, cut, snapped, dented, ripped, flattened or leaking and where a soft body came to rest, as bytes that the game sends. On a guest nothing stays bent, and nothing snaps or tears by itself.
+
+The bytes are of version 2 (0.45). They carry a number of the host's session, so a host that begins anew is noticed and the guest asks for the whole state again (=lrg_soft_net_needs_state()=); a thing that a guest does not have yet, because its level is still loading or it is switched off there, waits for it and does not make the guest ask on every look.
+
+What the solver remembers of touches (whether something holds or slides, how long it has been quiet) is not saved, nor is how warm a soft body is by places. A game that is loaded may creep a hair's breadth on, or fall asleep a moment later than one that went on.
+
+** Costs
+:PROPERTIES:
+:CUSTOM_ID: soft-costs
+:END:
+In frames of 1/60 s in which everything moves, by the clock, on a laptop with 16 threads /that worked on other things at the same time/: take them for how much there is to do, not for the best it can be. They have to be measured again on a quiet machine. Strands were timed before each of their steps was made sure of; since then hair that sways takes about half as long again (36 ms in place of 24 for 300 strands on one thread, both beside other work), hair that is whipped about more.
+
+| What | One thread | Eight |
+|------+------------+-------|
+| 100 strands of 16 nodes on a head that turns | 9 ms | |
+| 300 of them | 34 ms | 7.7 ms |
+| 300 with 2 substeps in place of 4 | 14 ms | |
+| 1000 | | 27 ms; 12 with 2 substeps |
+| 100 that touch each other as well | | 7.3 ms |
+| 300 that do | | 39 ms |
+| a cushion of 108 cubes that a crate lands on | 2.2 ms | 2.1 ms |
+| 8 of them | 17 ms | 4.0 ms |
+| 30 of them | 65 ms | 17 ms |
+| 8 cushions of 256 cubes | 36 ms | 8.6 ms |
+| 1000 springs between bodies | 0.3 ms | |
+| a pillow of 105 cubes, a head of 5 kg lands on it; lies on it | 5 ms; 1.6 ms | |
+| a seat cushion of 162, 40 kg | 4 ms; 4.6 ms | |
+| a mattress of 360 and 450 springs, 75 kg | 11 ms; 5 ms | |
+| one of foam, 75 kg | 8 ms; 7 ms | |
+| an air bed of 360, 75 kg | 13 ms; 6 ms | |
+
+Those were taken before the solver was made faster, and are too high now. [[file:../../../examples/softspeed.c][=softspeed=]] measures levels: by the clock, on the level's own thread, on all, and in instructions, which other work on the machine does not change. In frames of 1/60 s, drawn, beside other work (load 6 to 8); ms are those of the level's own thread:
+
+| Level | Mean, M instructions, before | now | Worst second, ms, before | now | Last second, ms, before | now |
+|-------+------------------------------+-----+--------------------------+-----+-------------------------+-----|
+| =first.rlevel=: a bed, a pillow, somebody with hair | 78 | 40 | 8.9 | 5.8 | 5.2 | 0.8 |
+| =jelly.rlevel=: four blocks of 245 cubes | 474 | 225 | 20 | 14 | 6.8 | 2.3 |
+| =skin.rlevel=: a sheet over somebody | 158 | 89 | 14.1 | 9.3 | 13.0 | 9.3 |
+
+A frame in which a ball strikes a block of jelly still takes over 100 ms by the clock.
+
+Making a cushion takes 7 to 12 ms once, a mattress some 45. Beds are for a few at a time: what sleeps costs nothing, and =cell= makes them coarser. All that touches is one island, and an island is worked on by one thread: a heap of cushions gains nothing by threads. The result is the same to the bit on any number of them.
+
+** Where it is off
+:PROPERTIES:
+:CUSTOM_ID: soft-off
+:END:
+[[file:../air/physics.org][The table of known results]] has the checks. Known and left as it is:
+
+- A ball between two plates with 10 cubes across bears 15 % more than Hertz has it, with 6 cubes 13 % less: the ring where it touches is one cube wide.
+- Poisson's ratio is at most 0.49: rubber (0.499) loses 1 % of its volume when it is pressed by a third.
+- A cage of cubes too small for a stiff material is worked out softer, or it would fly apart: at 5 cm a cube sound may go through 20 cubes in a substep of 1 ms. =stiffness= of =LrgSoftReport= says by how much. A soft body of steel is none; take a rigid one, or rods.
+- What touches is held by a contact 30 times as stiff as itself: it goes in by about 1/30 of what it gives.
+- How high a pressed ball jumps when it is let go depends on the step still: pressed by 30 %, 2.1 m at 60 Hz and 2.9 m with steps of 1 ms.
+- Two neighbouring nodes of a strand cannot be folded onto each other: from 2 rad on (or half a radian more than at rest) something keeps them apart that no material has. Thin hair in a gust gets there; use more nodes where that is seen.
+- With one substep a strand may have up to a fifth more energy for a moment after it was shaken; then it has less and less.
+- Something small and heavy presses very soft foam (24 kPa) flat until there is less of it than the contact gives, and may come out below: an iron ball of 2 kg from 35 cm on 14 cm of seat foam does with 64 substeps, not with 4.
+- Strands touch each other as round, slats too. A cloth lies on soft things and does not push them down by more than its weight.
+- Air drags at strands by their width; it does not lift a flat one.
+
+** Guessed and fitted
+:PROPERTIES:
+:CUSTOM_ID: soft-guesses
+:END:
+| What | Number | |
+|------+--------+-|
+| how long a dent takes to come back | 1.5 s | guess |
+| what a spring gives in to a load that stays | 2 % for each ten times as long, at its most | guess |
+| where foam is as dense as it gets | (1 - porosity) / 0.6 | after Ashby 2006 |
+| how wire gets harder beyond where it yields | evenly up to =tensile-strength= at =strain-at-break= | guess: real curves rise fast at first |
+| firmness of a contact | 30 times | chosen, so that it is stable at 60 Hz |
+| when something rests | slower than 12 mm/s, within 0.6 mm, for 30 steps | chosen: a pillow on a mattress rocks by 0.1 mm for ever |
+| how closely slow things with a cover are solved | 1e-9 in place of 1e-5 of the first error (squared), below 0.25 m/s | chosen: what was left over pushed the corners of a pillow with 0.15 m/s, for ever |
+| the same for what something stuck in | 1e-7, below 0.03 m/s | chosen |
+| two soft things may meet in a frame | within 1.5 times the way that the place goes, and a tenth of how far the fastest place does | chosen; what comes nearer all the same is found a frame later |
+| something stands in jelly | slower than 1 cm/s for 0.1 s: then friction holds it | chosen; while it goes in only what it tears does |
+| substeps while something strikes or springs back | one for each 1.2 rad | fitted to the bounce of a rubber ball that no longer changes |
+| damping | the loss factor at the pace that it swings with now | by the energy in it |
+| springs in a step with a touch push from its beginning by | a third, 0.45 in a blow | chosen; at most a half is safe |
+| way out of a dent, how fast it turns | a fifth of the way in a frame | chosen |
+| loss of a step goes back as far as the motion is a common one | all from two thirds on | chosen |
+| free share and loss of a thrown ball's skin | 0.22 and 1.6 | *a fit* to four basketballs: bounces of 0.56 to 0.91 against 0.58 to 0.87 measured |
+| work of breaking a jelly's skin | 320 times the stiffness for each m3 of the ball | fitted, see [[#soft-tears][jelly]] |
+| substeps of what sags under its own weight and loses little | 8 at least, until it moves by less than 0.03 m/s | measured: with 4 jelly wobbles twice as long; the cause is not known |
+
+** Whoever goes on
+:PROPERTIES:
+:CUSTOM_ID: soft-next
+:END:
+Open: tearing of solid bodies by what has corners, stiffness by direction (wood, muscle), sounds of rods and of =softbody3d=, compute shaders.

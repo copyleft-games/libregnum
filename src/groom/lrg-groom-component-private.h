@@ -45,4 +45,20 @@ G_GNUC_INTERNAL gboolean _lrg_groom_component_get_tint (LrgGroomComponent *self,
 G_GNUC_INTERNAL void _lrg_groom_coat_get_tint (LrgGroomCoat *coat,
                                                gfloat       *out);
 
+/* Draws the coat without one of its layers. */
+G_GNUC_INTERNAL void _lrg_groom_component_leave_out (LrgGroomComponent *self,
+                                                     guint              layer);
+
+/* How the joints of the skin stand under the coat, in the frame in which @frame is its
+ * entity, once a step: without it wet skin between the locks of a skin with joints keeps
+ * its colour. */
+G_GNUC_INTERNAL void _lrg_groom_component_bend_skin (LrgGroomComponent *self,
+                                                     const gfloat      *pose,
+                                                     guint              n_joints,
+                                                     const gfloat      *frame);
+
+/* Hair on an entity of its own belongs to @whose: their bodies are no obstacles to it. */
+G_GNUC_INTERNAL void _lrg_groom_component_set_whose (LrgGroomComponent *self,
+                                                     LrgEntity3D       *whose);
+
 G_END_DECLS

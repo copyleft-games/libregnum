@@ -239,6 +239,67 @@ test_loose (void)
     g_assert_cmpfloat_with_epsilon (points[3 * n - 3], 2.9f, 1e-6f);
 }
 
+/* a rope over something that somebody else knows */
+static void
+test_rope_plane (void)
+{
+    g_autoptr(LrgRope) rope = lrg_rope_new (16, 1.2f);
+    const gfloat a[3] = { -0.4f, 1.0f, 0.0f }, b[3] = { 0.4f, 1.0f, 0.0f };
+    const gfloat plane[4] = { 0.0f, 1.0f, 0.0f, 0.9f }, none[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+    const gfloat *p;
+    guint i;
+
+    lrg_rope_set_anchors (rope, a, b);
+    g_assert_false (lrg_rope_set_point_plane (rope, 17, plane, 0.5f));
+    g_assert_false (lrg_rope_set_point_plane (rope, 8, none, 0.5f));
+    for (i = 0; i < 300; i++)
+    {
+        g_assert_true (lrg_rope_set_point_plane (rope, 8, plane, 0.5f));
+        lrg_rope_step (rope, 1.0f / 60.0f);
+    }
+    p = lrg_rope_get_points (rope, NULL);
+    g_assert_cmpfloat (p[8 * 3 + 1], >, 0.895f);
+    g_assert_cmpfloat (p[4 * 3 + 1], <, 0.9f);
+    /* it counts for one step */
+    for (i = 0; i < 300; i++)
+        lrg_rope_step (rope, 1.0f / 60.0f);
+    g_assert_cmpfloat (lrg_rope_get_points (rope, NULL)[8 * 3 + 1], <, 0.8f);
+}
+
+/* Cut, and lying still where friction holds: the end that nobody holds lies on the floor too. */
+static void
+test_loose_rests (void)
+{
+    g_autoptr(LrgRope) rope = lrg_rope_new (12, 2.0f);
+    const gfloat a[3] = { 0.0f, 1.0f, 0.0f }, b[3] = { 1.5f, 1.0f, 0.0f };
+    const gfloat *p;
+    gfloat was[3];
+    guint n;
+    guint i;
+
+    lrg_rope_set_rests (rope, TRUE);
+    lrg_rope_set_loose (rope, TRUE);
+    lrg_rope_set_floor (rope, TRUE, 0.0f);
+    lrg_rope_set_anchors (rope, a, b);
+    for (i = 0; i < 1200; i++)
+        lrg_rope_step (rope, 1.0f / 60.0f);
+    p = lrg_rope_get_points (rope, &n);
+    for (i = 0; i < n; i++)
+        g_assert_cmpfloat (p[3 * i + 1], >, -0.001f);
+    g_assert_cmpfloat (p[3 * n - 2], <, 0.01f);
+    memcpy (was, p + 3 * n - 3, sizeof was);
+    for (i = 0; i < 300; i++)
+    {
+        lrg_rope_step (rope, 1.0f / 60.0f);
+        p = lrg_rope_get_points (rope, &n);
+        g_assert_cmpfloat (p[3 * n - 2], >, -0.001f);
+        g_assert_cmpfloat (p[3 * n - 2], <, 0.01f);
+    }
+    /* what hangs still draws at what lies, ever less: by centimetres here, not by its length */
+    g_assert_cmpfloat (fabsf (p[3 * n - 3] - was[0]), <, 0.05f);
+    g_assert_cmpfloat (fabsf (p[3 * n - 1] - was[2]), <, 0.001f);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -250,7 +311,9 @@ main (int    argc,
     g_test_add_func ("/rope/segment-lengths", test_segment_lengths);
     g_test_add_func ("/rope/floor", test_floor);
     g_test_add_func ("/rope/loose", test_loose);
+    g_test_add_func ("/rope/loose-rests", test_loose_rests);
     g_test_add_func ("/rope/follows-the-anchor", test_follows_the_anchor);
     g_test_add_func ("/rope/reset-and-limits", test_reset_and_limits);
+    g_test_add_func ("/rope/point-plane", test_rope_plane);
     return g_test_run ();
 }

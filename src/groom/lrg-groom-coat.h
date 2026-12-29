@@ -17,6 +17,7 @@
 
 #include <glib-object.h>
 #include <graylib.h>
+#include "../substance/lrg-coat-water.h"
 #include "../lrg-version.h"
 #include "../lrg-types.h"
 #include "../graphics/lrg-material.h"
@@ -207,6 +208,27 @@ LrgMeshData * lrg_groom_coat_layer_to_mesh (LrgGroomCoat   *self,
                                             LrgGroomDetail  detail);
 
 /**
+ * lrg_groom_coat_layer_to_wet_mesh:
+ * @self: an #LrgGroomCoat
+ * @layer: a layer of the coat
+ * @detail: how finely
+ * @water: where it is wet; its surface is the skin the coat grew on
+ *
+ * lrg_groom_coat_layer_to_mesh() as water makes it look: hairs gathered into locks,
+ * lying down, darker.  The alpha of the colours is 1 where it is dry and 0.6 where it
+ * shines most, for the shader of #LrgGroomComponent.
+ *
+ * Returns: (transfer full) (nullable): the mesh
+ *
+ * Since: 0.45
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshData * lrg_groom_coat_layer_to_wet_mesh (LrgGroomCoat   *self,
+                                                guint           layer,
+                                                LrgGroomDetail  detail,
+                                                LrgCoatWater   *water);
+
+/**
  * lrg_groom_coat_layer_to_instances:
  * @self: an #LrgGroomCoat
  * @layer: a feather layer of the coat
@@ -285,6 +307,37 @@ LrgMaterial * lrg_groom_coat_create_material (LrgGroomCoat   *self,
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_groom_coat_tint_skin (LrgGroomCoat *self,
                                    LrgMeshData  *skin);
+
+/**
+ * LRG_GROOM_STRAP_SLOT:
+ *
+ * Triangles of what is worn in the material slot of this name press no hair: the strap of a
+ * helmet.
+ *
+ * Since: 0.45
+ */
+#define LRG_GROOM_STRAP_SLOT "strap"
+
+/**
+ * lrg_groom_coat_new_under:
+ * @self: an #LrgGroomCoat of a head
+ * @worn: a hat, a helmet or a band, where it sits on that head
+ * @middle: (array fixed-size=3): the middle of the skull
+ * @tucks: keep what would come out below, as a hood does
+ *
+ * Presses hair under what is worn.  It lies on the head as it was combed, comes out below the
+ * rim and through holes, and falls from there; hair that begins below the rim goes round it.
+ * Strands keep their length.  Its material slot %LRG_GROOM_STRAP_SLOT presses nothing.  An #LrgHeadwear does this for a person by itself.
+ *
+ * Returns: (transfer full): a new coat of the same strands
+ *
+ * Since: 0.45
+ */
+LRG_AVAILABLE_IN_ALL
+LrgGroomCoat * lrg_groom_coat_new_under (LrgGroomCoat      *self,
+                                         const LrgMeshData *worn,
+                                         const gfloat      *middle,
+                                         gboolean           tucks);
 
 /**
  * lrg_groom_sway_mesh:

@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Polystyrene foam of helmets, 64 kg/m3
+based-on: polystyrene-foam
+density: 64 kg/m3
+porosity: 0.94
+compressive-strength: 0.55 MPa
+yield-strength: 0.55 MPa
+hardness: 0.6 MPa
+stiffness: 20 MPa
+sources:
+  "guess: 10 kPa for each kg/m3, less 0.08 MPa, as light foams of this kind go on": compressive-strength, yield-strength
+  guess: density, porosity, hardness, stiffness, color
+color: "#dcdcdc"

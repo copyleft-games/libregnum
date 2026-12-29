@@ -23,6 +23,7 @@
 #include "../animation/lrg-rig.h"
 #include "../graphics/lrg-material.h"
 #include "../scene/lrg-mesh-data.h"
+#include "lrg-headwear.h"
 
 G_BEGIN_DECLS
 
@@ -171,6 +172,20 @@ LRG_AVAILABLE_IN_ALL
 const LrgMeshData * lrg_person_get_part_mesh (LrgPerson *self,
                                               guint      part,
                                               guint      level);
+
+/**
+ * lrg_person_get_part_headwear:
+ * @self: an #LrgPerson
+ * @part: a part
+ *
+ * Returns: (transfer none) (nullable): what is worn on the head as this part, %NULL for any
+ *   other part
+ *
+ * Since: 0.45
+ */
+LRG_AVAILABLE_IN_ALL
+LrgHeadwear * lrg_person_get_part_headwear (LrgPerson *self,
+                                            guint      part);
 
 /**
  * lrg_person_get_part_material:

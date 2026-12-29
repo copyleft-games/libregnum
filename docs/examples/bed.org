@@ -1,0 +1,47 @@
+#+title: Somebody Falls on a Bed
+#+description: examples/bed.c: somebody stumbles over a stool, falls on a bed and gets up again
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-29T09:00:00-05:00
+#+updated: 2026-12-29T09:00:00-05:00
+#+version: 0.45
+
+* Somebody Falls on a Bed
+:PROPERTIES:
+:CUSTOM_ID: bed
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Somebody Falls on a Bed
+#+end_quote
+
+=examples/bed.c=: somebody comes in, catches a foot on a stool, tries to stay up, and falls on the bed. The mattress gives and pushes back, the pillow dents, the blanket folds, long hair falls over it all; then they get up by way of the edge of the bed. Nothing of the fall is animated: muscles of limited strength and what the feet get from the floor decide.
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: bed-build
+:END:
+Its data is looked for from the folder =examples=.
+
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/bed --license
+build/release/examples/bed --film bed.mp4 --scene 1
+build/release/examples/bed --mattress foam
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| =--film FILE= | a film with sound; needs ffmpeg. Without it the run is told in words |
+| =--mattress NAME= | =springs= or =foam= |
+| =--scene LIST= | only these takes |
+| =--from S=, =--until S= | only that part of each; the run is worked out from its beginning and is the same to the bit |
+| =--seconds S= | how long (10.5) |
+
+A short run of it is in =tests/test-examples-smoke.sh= (only that it starts: all of it takes minutes).
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: bed-see-also
+:END:
+- [[file:../modules/physics/living.org][Bodies that live]]

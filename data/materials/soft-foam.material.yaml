@@ -17,6 +17,9 @@ hardness: 4 kPa
 damping: 0.32
 bounce: 0.4
 friction: 0.7
+press-loss: 0.35
+slow-share: 0.12
+slow-time: 1.5 s
 conductivity: { temperature: { 25 C: 0.038 W/(m K), 35 C: 0.040 W/(m K), 45 C: 0.042 W/(m K) } }
 heat-capacity: 1750 J/(kg K)
 expansion: 100e-6 1/K
@@ -40,4 +43,4 @@ sources:
   sengpielaudio.com/calculator-RT60Coeff.htm, polyurethane foam of 25 mm: sound-absorption
   "guess: solid polyurethane weighs 1200 kg/m3": porosity
   "guess: nine tenths of its pores full": water-capacity
-  guess: poisson-ratio, yield-strength, tensile-strength, compressive-strength, stretched-stiffness, strain-at-break, toughness, hardness, bounce, friction, expansion, softening-point, melting-point, water-uptake, water-angle, chunk-size, sound-family, color
+  guess: press-loss, slow-share, slow-time, poisson-ratio, yield-strength, tensile-strength, compressive-strength, stretched-stiffness, strain-at-break, toughness, hardness, bounce, friction, expansion, softening-point, melting-point, water-uptake, water-angle, chunk-size, sound-family, color

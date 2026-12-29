@@ -1,0 +1,52 @@
+#+title: Soft: springs, soft things, hair and living bodies
+#+description: The plan of the epic after Materials: one solver for what bends and springs back, hair that moves, bodies that brace
+
+* Goal
+What bends springs back by what it is made of: a mattress, a rubber ball, a coil spring, a ponytail, a belly. And somebody who is pushed tries to stay up.
+
+* Why
+There is cloth, rope, straps, sections that bend, hair that sways by a formula and ragdolls that are limp or follow an animation. Each has a law of its own, hair passes through the body, and nothing that is thick is soft.
+
+* Principles
+- One solver for rods, springs and soft bodies. Cloth and rope stay as they are and the same to the bit; they meet the new things in contact.
+- Numbers come from the material (=LrgSubstance=): stiffness, density, damping, wetness, heat. No second table.
+- Off until switched on, by the one switch system of Materials (=materials:=); off means the same to the bit.
+- Checked against known results before it is shown: a bending beam, the frequency of a spring, a twisted rod, a ball that is pressed.
+- Near is worked out, far is cheap, asleep is free. Every part says what it costs.
+- What is guessed is called a guess. Shortcuts are named.
+- Research comes first and is written down with its sources.
+
+* Phases
+| Phase | What | Needs |
+|-------+------+-------|
+| 1 Solver | rods that bend and twist, springs (coil, leaf, torsion) that sag and snap, soft bodies; contact with bodies, cloth and each other; threads | - |
+| 2 Bodies that live | ragdolls with muscles of limited strength: they sway, take as many steps as it needs to stay up, and fall when the next foot cannot get there in time; hands go out, the head is kept off the ground, they get up; tired or hurt ones do it worse | - |
+| 3 Hair | guide strands by the solver, the others follow; off the body, in the wind of Air; fur, manes, tails, feathers; the sway of today far away. How a coat takes water needs no solver and comes first | 1 |
+| 4 Soft things | cushions, mattresses, foam, rubber, inflatables; covers with a filling that comes out; dents that recover slowly | 1 |
+| 5 Flesh | belly, cheeks and muscle that move and are pressed; soft landings | 1, 2 |
+| 6 Tools and proof | panel, test bench, scripting, network rules, saving; the showcase | all |
+
+* Where somebody is hit decides
+Three causes, kept apart:
+- /Momentum/, which is small for a bullet and large for a door or a car. Nobody is thrown back by a shot, unless a game turns up a factor that is called cinematic.
+- /What fails/: head or upper spine take all strength at once, and he drops where he stands; a broken leg gives way; an arm hangs; loss of blood weakens over time.
+- /What he does himself/: he flinches, twists, reaches for the place, stumbles. This turns somebody hit in the shoulder more than the bullet does. It is behaviour that a game chooses, from stoic to dramatic, and is named as such.
+
+* Water on hair, fur and feathers
+No switch says "waterproof". Whether drops stand, roll off, hang between the hairs or run in follows from the fibre, how dense it stands and how greasy it is: a duck's wing holds air until soap takes the grease, the underfur of an otter stays dry, a dog gets soaked and shakes, hair repels at first, then drinks, gets heavy and clumps.
+
+* The scene that ties it together
+A bed. Somebody stumbles, falls on it, the mattress gives and pushes back, the pillow dents, the blanket folds, hair spreads out; they get up and the shape stays for a while.
+
+* Not in this epic
+Suspension and tyres; hair that grows, is cut and becomes yarn, rope and cloth; full anatomy. They come after it and build on it, so nothing here may stand in their way: a strand has to be cuttable at any point.
+
+* Status
+| Phase | State |
+|-------+-------|
+| 1 | done 2026-12-25: [[file:../modules/soft/index.org][the module]]; jelly and foam break, contacts give back no more than they got |
+| 2 | built 2026-12-26: [[file:../modules/physics/living.org][bodies that live]] and [[file:../modules/physics/living-research.org][the research]]. They stand upright, recover with steps fitted to recorded people, have the mass of their build, and hold on to rails. Open: getting up by muscles alone and from a soft bed, hard pushes aslant, thighs that go into each other while legs cross |
+| 3 | done 2026-12-25: [[file:../modules/groom/index.org::#groom-water][water]] and [[file:../modules/groom/index.org::#groom-motion][motion]] of hair, fur and feathers; clothes that move under hair and saving of =coat-water3d= came with phase 6. Collision with everything, styles, a page of the editor for them, and [[file:../modules/person/headwear.org][headwear]] 2026-12-26 |
+| 4 | done 2026-12-26: [[file:../modules/soft/index.org][=cushion3d= and =inflatable3d=]], [[file:../modules/soft/fillings.org][fillings, covers and gas]]. Open: tearing of bodies of one solid material, pillows under light loads, seats of several layers |
+| 5 | built 2026-12-26: [[file:../modules/soft/flesh.org][flesh]] and [[file:../modules/soft/flesh-research.org][the research]]. Flesh gives on cushions and the pelvis gives since the showcase. Open: one's own arm on one's own belly, tensed muscles that swing too fast, flesh that is too soft before it is two thirds pressed |
+| 6 | tools built 2026-12-26: [[file:../modules/substance/bench.org::#bench-soft][bench]], [[file:../modules/soft/start.org][quick start]], [[file:../modules/soft/flesh.org::#flesh-skin][cloth and hair on moved skin]], =rope3d=, [[file:../modules/soft/index.org::#soft-net][saving, scripts and players]]. Open: cloth that presses flesh, =living3d= in saves by itself. The showcase is =examples/bed= |

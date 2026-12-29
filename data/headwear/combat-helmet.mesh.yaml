@@ -1,0 +1,7 @@
+# combat-helmet.mesh.yaml - a helmet of aramid with a strap, for the head of data/hair
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+shape: combat-helmet.shape.yaml
+cell-size: 0.0022
+simplify: 0.0002

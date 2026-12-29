@@ -47,6 +47,29 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_groom_kind_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_GROOM_KIND (lrg_groom_kind_get_type ())
 
+/**
+ * LrgGroomTied:
+ * @LRG_GROOM_TIED_NONE: it hangs on its roots alone
+ * @LRG_GROOM_TIED_TAIL: tied together at a place and loose beyond it
+ * @LRG_GROOM_TIED_BRAID: tied and held together to its end
+ * @LRG_GROOM_TIED_BUN: all of it is fastened to the head
+ *
+ * What holds the strands of a layer that swings (#LrgGroomMotion) besides their roots.
+ *
+ * Since: 0.45
+ */
+typedef enum
+{
+	LRG_GROOM_TIED_NONE,
+	LRG_GROOM_TIED_TAIL,
+	LRG_GROOM_TIED_BRAID,
+	LRG_GROOM_TIED_BUN
+} LrgGroomTied;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_groom_tied_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_GROOM_TIED (lrg_groom_tied_get_type ())
+
 /* ==========================================================================
  * LrgGroomGuide
  * ========================================================================== */
@@ -55,6 +78,37 @@ GType lrg_groom_kind_get_type (void) G_GNUC_CONST;
 
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgGroomGuide, lrg_groom_guide, LRG, GROOM_GUIDE, GObject)
+
+/**
+ * LRG_TYPE_GROOM_TIE:
+ *
+ * One of several places where hair of a layer is tied up: a kind and where it is.
+ *
+ * Since: 0.45
+ */
+#define LRG_TYPE_GROOM_TIE (lrg_groom_tie_get_type ())
+LRG_AVAILABLE_IN_ALL
+G_DECLARE_FINAL_TYPE (LrgGroomTie, lrg_groom_tie, LRG, GROOM_TIE, GObject)
+
+/**
+ * lrg_groom_tie_new:
+ * @kind: how it is held
+ * @x: where
+ * @y: where
+ * @z: where
+ *
+ * Hair is in it when the guide it follows has the number of the tie in its layer as
+ * #LrgGroomGuide:tie, 1 for the first.
+ *
+ * Returns: (transfer full): a new tie
+ *
+ * Since: 0.45
+ */
+LRG_AVAILABLE_IN_ALL
+LrgGroomTie * lrg_groom_tie_new (LrgGroomTied kind,
+                                 gfloat       x,
+                                 gfloat       y,
+                                 gfloat       z);
 
 /**
  * lrg_groom_guide_new:
@@ -333,6 +387,19 @@ void lrg_groom_layer_add_trim (LrgGroomLayer *self,
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_layer_add_attractor (LrgGroomLayer *self,
                                     LrgGroomShape *shape);
+
+/**
+ * lrg_groom_layer_add_tie:
+ * @self: an #LrgGroomLayer
+ * @tie: one more place where hair is tied up
+ *
+ * For one tie of all the hair #LrgGroomLayer:tied and `tie-at` do.
+ *
+ * Since: 0.45
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_groom_layer_add_tie (LrgGroomLayer *self,
+                              LrgGroomTie   *tie);
 
 /**
  * lrg_groom_layer_set_field_func:

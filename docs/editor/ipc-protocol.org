@@ -1439,8 +1439,8 @@ What things are made of ([[file:../modules/substance/bench.org][Test bench]]). R
 | =substance.get= | =material=, =property?= | ={name, title, class, path?, text, properties: [{property, value?, unit?, text, origin, guess, source?, from?}]}= |
 | =substance.make= | =title=, =like= | ={name, path}=; three lines in =materials/= of the project |
 | =substance.set= | =material=, =property=, =value= (=null= takes the line out), =source?= | ={now?, text}= |
-| =substance.tests= |  | ={tests: [{test, title, meaning, options: [{option, usual, meaning, unit?, from?, to?, choices?}]}]}= |
-| =substance.test= | =test=, =material= (up to 16 with commas), =points?= (60; 0: no curves), =wav?=, options of the test | ={results: [...], wav?}= |
+| =substance.tests= |  | ={tests: [{test, group, title, meaning, options: [{option, usual, meaning, unit?, from?, to?, choices?}], presets: [{preset, material, settings}]}]}=; =group= is =material= or =soft= |
+| =substance.test= | =test=, =material= (up to 16 with commas), =points?= (60; 0: no curves), =wav?=, =preset?= (the material may then be left out), options of the test | ={results: [...], wav?}= |
 | =substance.report= | =material=, =output?= (=.org=, =.txt=, =.md=), options | ={text}= or ={output}= |
 | =substance.guesses= | =material=, =test?= | ={guesses: [{property, now, test, number, effect}], complete}=, the one that matters most first; =complete= is false when the search was stopped |
 | =substance.users= | =material= | ={things: [{node, name, property}], materials: [name]}= |
@@ -1448,9 +1448,24 @@ What things are made of ([[file:../modules/substance/bench.org][Test bench]]). R
 | =substance.compare= | =x=, =y= (properties) | ={materials: [{material, class, x, y}]}= |
 | =substance.parts= | =node?= | ={parts: [{part, does, costs, settings}], project?, level?, thing?}= |
 | =substance.switch= | =part= (or =all=), =state= (=on=, =off=, =unsaid=) or =factor=, =whose?= (=project=, =level=, =thing=; =level=), =node?= | what is said there now |
-| =substance.show= | =page?= (=tests=, =values=, =chart=, =switches=), =material?=, =test?=, =property?=, options of the test | shows the bench: ={page, test, materials: [{material, says}], searching?}= once the test is done; =searching=: guesses that matter are still looked for, after four seconds of waiting |
+| =substance.show= | =page?= (=tests=, =soft=, =values=, =chart=, =switches=), =material?=, =test?=, =preset?=, =property?=, options of the test | shows the bench: ={page, test, materials: [{material, says}], searching?}= once the test is done; =searching=: guesses that matter are still looked for, after four seconds of waiting |
 
 =substance.test=, =substance.report=, =substance.guesses= and =substance.show= are worked out beside the window and answered when they are done; other requests are answered meanwhile. =job.list= shows them while they run (=bench.test=, =bench.guesses=, =bench.report=) and =job.cancel= stops them: the first two then fail with =failed= and "cancelled", guesses come with what was found and =complete= false ([[file:../modules/substance/bench.org::#bench-beside][What takes long]]).
+
+** hair.*
+:PROPERTIES:
+:CUSTOM_ID: ipc-hair
+:END:
+Hair styles of the project ([[file:../modules/groom/make-your-own.org][Make your own]]). Registered by the server itself (=src/editor/lrg-editor-server-hair.c=), so they work headless; =hair.show= by the application. What writes a file is one step to undo.
+
+| Method | Parameters | Result |
+|--------+------------+--------|
+| =hair.list= | | ={styles: [{name, title, from}], file, problem?}=; =from= is =project= or =engine= |
+| =hair.get= | =style= | ={where, from?, properties: {NAME: {value, meaning, min?, max?, own}}, regions: {PLACE: {...}}, ties: [{...}], yaml}= |
+| =hair.make= | =title=, =from= | ={style, file}= |
+| =hair.set= | =style=, =property= (=ends=, =sides.length=, =tie.1.kind=), =value= (=null= takes a whole place or tie away) | as =hair.get=, shorter |
+| =hair.use= | =style=, =node?= (the selected one) | ={person}=, the file that was changed |
+| =hair.show= | =style?=, =turn?=, =wind?=, =wet?=, =yaw?= (degrees), =place?=, =scroll?= | shows the panel and waits until the hair has grown: ={style, own, says, grown, growing, strands, grew_s, sway_mm, water_g}= |
 
 ** Studio methods
 :PROPERTIES:

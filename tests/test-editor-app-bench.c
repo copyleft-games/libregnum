@@ -396,6 +396,69 @@ test_pages (EditorAppFixture *f,
 	g_assert_true (bench == bench_of (f));
 }
 
+/* The page of soft things: its tests are apart from the others, each page keeps what lay on it,
+ * presets bring their material and are told over IPC. */
+static void
+test_soft (EditorAppFixture *f,
+           gconstpointer     data)
+{
+	static const gchar *const oak[] = { "oak", NULL };
+	LrgEditorBenchPanel      *bench;
+	JsonNode                 *keep = NULL;
+	JsonObject               *o;
+	JsonObject               *r;
+	g_autoptr(GError)         error = NULL;
+	g_auto(GStrv)             names = NULL;
+
+	open_room (f);
+	bench = show_bench (f);
+	g_assert_true (lrg_editor_bench_panel_set_materials (bench, oak, &error));
+	g_assert_true (lrg_editor_bench_panel_set_test (bench, "soak", &error));
+	lrg_editor_bench_panel_set_page (bench, LRG_EDITOR_BENCH_PAGE_SOFT);
+	look (f);
+	names = lrg_editor_bench_panel_list_materials (bench);
+	g_assert_cmpstr (names[0], ==, "down");
+	g_assert_cmpstr (lrg_substance_test_get_kind (lrg_editor_bench_panel_get_result (bench, 0)), ==, "cushion");
+	look (f);
+	g_assert_nonnull (efx_find (f, "bench-preset"));
+	g_assert_true (lrg_widget_get_visible (efx_find (f, "bench-kind-shove")));
+	g_assert_false (lrg_widget_get_visible (efx_find (f, "bench-kind-bend")));
+	/* another test of the page comes with a material it can be done with */
+	g_assert_true (lrg_editor_bench_panel_set_test (bench, "shove", &error));
+	g_assert_true (lrg_editor_bench_panel_use_preset (bench, "Knocked over", &error));
+	g_assert_no_error (error);
+	g_assert_false (lrg_substance_test_get_held (lrg_editor_bench_panel_get_result (bench, 0)));
+	/* what is typed counts more than the preset */
+	g_assert_true (lrg_editor_bench_panel_set_option (bench, "push", "10 N s", &error));
+	g_assert_true (lrg_substance_test_get_held (lrg_editor_bench_panel_get_result (bench, 0)));
+	g_assert_false (lrg_editor_bench_panel_use_preset (bench, "Pushed by a train", &error));
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND);
+	g_clear_error (&error);
+	/* back to what lay on the other page */
+	lrg_editor_bench_panel_set_page (bench, LRG_EDITOR_BENCH_PAGE_TESTS);
+	look (f);
+	g_strfreev (names);
+	names = lrg_editor_bench_panel_list_materials (bench);
+	g_assert_cmpstr (names[0], ==, "oak");
+	g_assert_cmpstr (lrg_substance_test_get_kind (lrg_editor_bench_panel_get_result (bench, 0)), ==, "soak");
+	/* a test of the other page brings its page */
+	g_assert_true (lrg_editor_bench_panel_set_test (bench, "hang", &error));
+	g_assert_cmpint (lrg_editor_bench_panel_get_page (bench), ==, LRG_EDITOR_BENCH_PAGE_SOFT);
+	/* from there the values are those of what lies there, and searches go by pieces of it */
+	lrg_editor_bench_panel_set_page (bench, LRG_EDITOR_BENCH_PAGE_VALUES);
+	look (f);
+
+	o = ask (f, "{'id':1,'method':'substance.test','params':{'test':'shove','preset':'A nudge','push':'160 N s'}}", &keep);
+	r = json_array_get_object_element (json_object_get_array_member (o, "results"), 0);
+	g_assert_nonnull (strstr (json_object_get_string_member (r, "sentence"), "fall"));
+	o = ask (f, "{'id':2,'method':'substance.show','params':{'page':'soft','test':'cushion','preset':'Seat of foam, somebody sits'}}", &keep);
+	g_assert_cmpstr (json_object_get_string_member (o, "page"), ==, "soft");
+	o = ask (f, "{'id':3,'method':'substance.tests'}", &keep);
+	g_assert_cmpuint (json_array_get_length (json_object_get_array_member (o, "tests")), >=, 16);
+	refused (f, "{'id':4,'method':'substance.test','params':{'test':'cushion','preset':'none'}}", "Pillow of down");
+	g_clear_pointer (&keep, json_node_unref);
+}
+
 /* Tab reaches everything, and goes on from there. */
 static void
 test_keyboard (EditorAppFixture *f,
@@ -2065,6 +2128,7 @@ main (int   argc,
 	ADD ("way", test_way);
 	ADD ("values", test_values);
 	ADD ("pages", test_pages);
+	ADD ("soft", test_soft);
 	ADD ("keyboard", test_keyboard);
 	ADD ("switches", test_switches);
 	ADD ("requests", test_requests);

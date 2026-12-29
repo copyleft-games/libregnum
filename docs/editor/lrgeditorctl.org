@@ -655,6 +655,20 @@ Creatures, places and the time of day ([[file:life.org][Life]]; parameters in th
 | =life send CREATURE [location=[x,y,z]] [pace=M/S]= | =life.send= |
 | =life need CREATURE NEED HOURS= | =life.need= |
 | =life show [PAGE] [overlay=wants] [creature=C] [hour=H]= | =life.show= |
+**** hair
+:PROPERTIES:
+:CUSTOM_ID: verbs-hair
+:END:
+Hair styles ([[file:../modules/groom/make-your-own.org][Make your own]]; parameters in the [[file:ipc-protocol.org::#ipc-hair][IPC protocol]]).
+
+#+begin_src sh
+lrgeditorctl hair list
+lrgeditorctl hair get bob
+lrgeditorctl hair make "Short bob" bob
+lrgeditorctl hair set short-bob nape.length 0.005
+lrgeditorctl hair use short-bob --node Robin
+lrgeditorctl hair show short-bob turn=true
+#+end_src
 
 **** Substance
 :PROPERTIES:
@@ -669,7 +683,7 @@ What things are made of ([[file:../modules/substance/bench.org][Test bench]]; pa
 | =substance make TITLE LIKE= | =substance.make= |
 | =substance set MATERIAL PROPERTY VALUE [SOURCE]= | =substance.set= |
 | =substance tests= | =substance.tests= |
-| =substance test TEST MATERIAL[,MATERIAL...] [thickness="4 mm"] [wav=FILE]= | =substance.test= |
+| =substance test TEST MATERIAL[,MATERIAL...] [thickness="4 mm"] [preset="Knocked over"] [wav=FILE]= | =substance.test= |
 | =substance report MATERIAL [OUTPUT.org]= | =substance.report= |
 | =substance guesses MATERIAL [TEST]= | =substance.guesses= |
 | =substance users MATERIAL= | =substance.users= |
@@ -677,7 +691,7 @@ What things are made of ([[file:../modules/substance/bench.org][Test bench]]; pa
 | =substance compare X Y= | =substance.compare= |
 | =substance parts [--node N]= | =substance.parts= |
 | =substance switch PART on\vert{}off\vert{}unsaid [factor=F] [whose=project] [--node N]= | =substance.switch= |
-| =substance show [tests\vert{}values\vert{}chart\vert{}switches] [MATERIAL,...] [test=T]= | =substance.show= |
+| =substance show [tests\vert{}soft\vert{}values\vert{}chart\vert{}switches] [MATERIAL,...] [test=T]= | =substance.show= |
 
 #+begin_src sh
 lrgeditorctl substance make "Sea glass" window-glass

@@ -1,0 +1,7 @@
+# combat-helmet-strap.mesh.yaml - the strap of combat-helmet.mesh.yaml
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+shape: combat-helmet-strap.shape.yaml
+cell-size: 0.0016
+simplify: 0.0002

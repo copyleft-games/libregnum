@@ -1,0 +1,29 @@
+# hood.shape.yaml - a hood that lies on the shoulders, for the head of data/hair
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: union
+  location: [0, 1.62, 0]
+  color: [0.22, 0.26, 0.20]
+  children:
+    - type: union
+      children:
+        - type: subtract
+          smooth: 0.004
+          children:
+            - type: union
+              smooth: 0.05
+              children:
+                - {type: ellipsoid, name: head, radii: [0.1300, 0.1290, 0.1060], location: [-0.024, 0.030, 0]}
+                - {type: round-cone, name: neck, from: [-0.030, -0.060, 0], to: [-0.040, -0.180, 0], radius: 0.094, radius2: 0.106}
+                - {type: ellipsoid, name: shoulders, radii: [0.130, 0.075, 0.200], location: [-0.040, -0.250, 0]}
+            - type: union
+              smooth: 0.05
+              children:
+                - {type: ellipsoid, radii: [0.1260, 0.1250, 0.1020], location: [-0.024, 0.030, 0]}
+                - {type: round-cone, from: [-0.030, -0.060, 0], to: [-0.040, -0.180, 0], radius: 0.090, radius2: 0.102}
+                - {type: ellipsoid, radii: [0.126, 0.071, 0.196], location: [-0.040, -0.250, 0]}
+            - {type: ellipsoid, name: face, radii: [0.090, 0.092, 0.070], location: [0.100, -0.012, 0]}
+            - {type: box, name: below, size: [0.8, 0.2, 0.8], location: [0.0, -0.350, 0]}

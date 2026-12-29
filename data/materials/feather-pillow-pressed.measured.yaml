@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: measured-curve
+title: Pillow of 600 g of feathers under a disc
+source: US patent 7 682 693, example B
+note: >-
+  A pillow of 600 g in a sheet of 60 x 60 cm under a disc of 201.8 mm, as the presets of the test bench have it. Three points: how high it lay, and how high it was with 30 and 100 N.
+test: cushion
+material: feathers
+x: "height, mm"
+y: "push, N"
+points:
+  - [40.6, 100]
+  - [94.9, 30]
+  - [174.4, 0]

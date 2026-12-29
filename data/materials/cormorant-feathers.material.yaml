@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Great cormorant, feathers that get wet at depth
+based-on: duck-feathers
+fibre-spacing: 1.57
+water-angle: 117 degrees
+water-angle-spread: 32 degrees
+sources:
+  "Srinivasan and others, J. R. Soc. Interface 11 (2014) 20140287, tables 1 and 2": fibre-spacing, water-angle
+  "guess: water stays in them, for they hang their wings out to dry": water-angle-spread

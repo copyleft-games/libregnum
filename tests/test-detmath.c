@@ -51,6 +51,14 @@ test_against_libm (void)
 		close_to (lrg_det_cos (x), cos (x), 1e-12);
 		close_to (lrg_det_atan2 (y, x), atan2 (y, x), 2e-15);
 		close_to (lrg_det_acos (y / 10.0), acos (y / 10.0), 1e-14);
+		close_to (lrg_det_asin (y / 10.0), asin (y / 10.0), 1e-12);
+		close_to (lrg_det_expm1 (y), expm1 (y), 1e-14);
+		close_to (lrg_det_expm1 (y * 1e-6), expm1 (y * 1e-6), 1e-14);
+		close_to (lrg_det_tan (0.15 * y), tan (0.15 * y), 1e-12);
+		close_to (lrg_det_log10 (10.0 * p + 10.0), log10 (10.0 * p + 10.0), 4e-15);
+		close_to (lrg_det_hypot (x, y), hypot (x, y), 1e-15);
+		close_to (lrg_det_square (x), pow (x, 2.0), 1e-15);
+		close_to (lrg_det_cube (x), pow (x, 3.0), 1e-15);
 	}
 	g_rand_free (rng);
 }

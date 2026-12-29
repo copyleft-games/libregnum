@@ -161,6 +161,8 @@ typedef struct
 	guint out[3];          /* the mesh's own: position, normal, tangent (0: none) */
 	guint spare;           /* takes a normal or tangent the mesh has no buffer for */
 	gint  n_vertices;
+	gint  mesh;            /* its number in the model */
+	guint moved;           /* positions, then normals, of a resting shape that changes; 0: none */
 } Part;
 
 struct _LrgGpuSkin
@@ -244,7 +246,8 @@ release_program (void)
 
 static void
 add_part (GArray     *parts,
-          const Mesh *mesh)
+          const Mesh *mesh,
+          gint        number)
 {
 	static const gint  sizes[5] = { 3, 3, 4, 4, 4 };
 	g_autofree gfloat *data = NULL;
@@ -258,6 +261,7 @@ add_part (GArray     *parts,
 		return;
 	memset (&part, 0, sizeof part);
 	part.n_vertices = mesh->vertexCount;
+	part.mesh = number;
 	part.out[0] = mesh->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION];
 	part.out[1] = mesh->normals != NULL ? mesh->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL] : 0;
 	part.out[2] = mesh->tangents != NULL ? mesh->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT] : 0;
@@ -330,7 +334,7 @@ _lrg_gpu_skin_new (const Model *model)
 	self = g_new0 (LrgGpuSkin, 1);
 	self->parts = g_array_new (FALSE, FALSE, sizeof (Part));
 	for (i = 0; i < model->meshCount; i++)
-		add_part (self->parts, &model->meshes[i]);
+		add_part (self->parts, &model->meshes[i], i);
 	if (self->parts->len == 0)
 	{
 		_lrg_gpu_skin_free (self);
@@ -338,6 +342,40 @@ _lrg_gpu_skin_new (const Model *model)
 	}
 	gl.gen_buffers (1, &self->palette);
 	return self;
+}
+
+void
+_lrg_gpu_skin_change_rest (LrgGpuSkin *self,
+                           gint        mesh_index,
+                           const Mesh *mesh)
+{
+	guint i;
+
+	g_return_if_fail (self != NULL && mesh != NULL);
+	for (i = 0; i < self->parts->len; i++)
+	{
+		Part        *part = &g_array_index (self->parts, Part, i);
+		const gssize size = (gssize) part->n_vertices * 3 * (gssize) sizeof (gfloat);
+		const gsize  normals = (gsize) size;
+		guint        k;
+
+		if (part->mesh != mesh_index || mesh->normals == NULL || mesh->vertexCount != part->n_vertices)
+			continue;
+		if (part->moved == 0)
+		{
+			/* a buffer of their own for what changes; joints and weights stay where they are */
+			gl.gen_buffers (1, &part->moved);
+			gl.bind_vertex_array (part->vao);
+			gl.bind_buffer (GL_ARRAY_BUFFER_, part->moved);
+			gl.buffer_data (GL_ARRAY_BUFFER_, 2 * size, NULL, GL_STREAM_DRAW_);
+			for (k = 0; k < 2; k++)
+				gl.vertex_attrib_pointer (k, 3, GL_FLOAT_, 0, 0, GSIZE_TO_POINTER ((gsize) k * normals));
+			gl.bind_vertex_array (0);
+			gl.bind_buffer (GL_ARRAY_BUFFER_, 0);
+		}
+		rlUpdateVertexBuffer (part->moved, mesh->vertices, (int) size, 0);
+		rlUpdateVertexBuffer (part->moved, mesh->normals, (int) size, (int) size);
+	}
 }
 
 void
@@ -404,6 +442,8 @@ _lrg_gpu_skin_free (LrgGpuSkin *self)
 			gl.delete_buffers (1, &part->rest);
 			if (part->spare != 0)
 				gl.delete_buffers (1, &part->spare);
+			if (part->moved != 0)
+				gl.delete_buffers (1, &part->moved);
 		}
 		if (self->palette != 0)
 			gl.delete_buffers (1, &self->palette);

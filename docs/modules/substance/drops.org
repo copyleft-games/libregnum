@@ -72,7 +72,7 @@ main (void)
 | =lrg_surface_drops_set_bath()= | what comes out of a liquid takes a film along, the thicker the faster. =surface-drops3d= sets it from the =liquid3d= of the level, whatever liquid that has, and takes it back when that is gone |
 | =lrg_surface_drops_set_air()= below 0 | dew on what is colder than the dew point; =lrg_surface_drops_get_vapour_difference()= works the number out |
 
-It goes by falling, by drying (=lrg_surface_drops_set_air()= above 0), into the material (=lrg_surface_drops_set_soaking()=; =lrg_surface_drops_set_drink()= hands it to somebody else, in the shape =lrg_condition_add()= has), and by =lrg_surface_drops_wipe()=. =lrg_surface_drops_get_totals()= says where all of it is; the tests hold it to two millionths.
+It goes by falling, by drying (=lrg_surface_drops_set_air()= above 0), into the material (=lrg_surface_drops_set_soaking()=; =lrg_surface_drops_set_drink()= hands it to somebody else, in the shape =lrg_condition_add()= has; [[file:../groom/index.org::#groom-water][fur and feathers]] do so), and by =lrg_surface_drops_wipe()=. =lrg_surface_drops_get_totals()= says where all of it is; the tests hold it to two millionths.
 
 =lrg_surface_drops_set_substance()= takes the angles and the thirst from a material, by the [[file:../../epics/materials.org::#materials-names][common names]] =water-angle=, =water-angle-spread=, =water-uptake=, =water-capacity= and =density=. For another liquid than water the angle follows from that of water (=lrg_sessile_get_angle_of()=).
 

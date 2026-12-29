@@ -1,0 +1,32 @@
+# motorcycle-helmet.shape.yaml - a helmet that covers all of the head, for the head of data/hair
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: union
+  location: [0, 1.62, 0]
+  color: [0.80, 0.80, 0.82]
+  children:
+    - type: union
+      children:
+        - type: subtract
+          smooth: 0.004
+          children:
+            - {type: ellipsoid, name: shell, radii: [0.1480, 0.1640, 0.1240], location: [0.002, 0.004, 0]}
+            - type: union
+              smooth: 0.02
+              children:
+                - {type: ellipsoid, name: head, radii: [0.1090, 0.1000, 0.0870], location: [-0.012, 0.034, 0]}
+                - {type: ellipsoid, name: jaw, radii: [0.1160, 0.1200, 0.0850], location: [0.005, -0.050, 0]}
+            - {type: box, name: below, size: [0.5, 0.2, 0.5], location: [0.0, -0.236, 0], rotation: [0, 0, 0.08]}
+            - {type: box, name: opening, size: [0.16, 0.082, 0.190], round: 0.02, location: [0.135, 0.008, 0]}
+        - type: subtract
+          name: visor
+          color: [0.03, 0.035, 0.045]
+          children:
+            - type: intersect
+              children:
+                - {type: ellipsoid, radii: [0.1470, 0.1630, 0.1230], location: [0.002, 0.004, 0]}
+                - {type: box, size: [0.17, 0.092, 0.260], location: [0.139, 0.008, 0]}
+            - {type: ellipsoid, radii: [0.1430, 0.1590, 0.1190], location: [0.002, 0.004, 0]}

@@ -4,11 +4,13 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * What wounds need of somebody.  Not installed.
+ * What wounds and living bodies need of somebody.  Not installed.
  */
 
 #pragma once
 
+#include "../animation/lrg-rig-private.h"
+#include "../world3d/components/lrg-skinned-model-component.h"
 #include "lrg-person-component.h"
 
 G_BEGIN_DECLS
@@ -44,5 +46,76 @@ G_GNUC_INTERNAL
 void          _lrg_person_component_set_poser         (LrgPersonComponent *self,
                                                        LrgPersonPoser      poser,
                                                        gpointer            user_data);
+/* Somebody else has the body: called with each update, after the animation and before
+ * hair and skirts, to write into @local and @root what is to be seen.  @local comes as the
+ * animation wants it.  Strength that goes is theirs then too.  NULL: nobody. */
+typedef void (*LrgPersonTakeFunc) (LrgPersonComponent *self,
+                                   LrgBonePose        *local,
+                                   LrgBonePose        *root,
+                                   gfloat              delta,
+                                   gpointer            data);
+G_GNUC_INTERNAL
+void          _lrg_person_component_set_taken         (LrgPersonComponent *self,
+                                                       LrgPersonTakeFunc   func,
+                                                       gpointer            data);
+/* The bones as they were drawn last, in @out_root in the world, and the velocity of all of
+ * it; NULL before there is a body. */
+G_GNUC_INTERNAL
+LrgRig       *_lrg_person_component_peek              (LrgPersonComponent *self,
+                                                       const LrgBonePose **out_local,
+                                                       LrgBonePose        *out_root,
+                                                       gfloat             *out_velocity);
+/* The entity was put where the body is: nobody walked there. */
+G_GNUC_INTERNAL
+void          _lrg_person_component_settle            (LrgPersonComponent *self);
+
+
+/* Somebody who moves the skin on the bones: @moved comes at the end of each update, with
+ * all bones where they are drawn; @shown before each picture, with the model that will be
+ * drawn, its parts (guint for each mesh) and how far it is from the eye. */
+typedef struct
+{
+	void (*moved) (LrgPersonComponent *self,
+	               gfloat              delta,
+	               gpointer            data);
+	void (*shown) (LrgPersonComponent *self,
+	               GrlModel           *model,
+	               guint               level,
+	               gfloat              distance,
+	               gpointer            data);
+} LrgPersonSkinClass;
+G_GNUC_INTERNAL
+void          _lrg_person_component_set_skin          (LrgPersonComponent       *self,
+                                                       const LrgPersonSkinClass *klass,
+                                                       gpointer                  data);
+/* the component that draws them; nullable */
+G_GNUC_INTERNAL
+LrgSkinnedModelComponent *_lrg_person_component_get_model (LrgPersonComponent *self);
+/* the hair of their own that swings; nullable */
+G_GNUC_INTERNAL
+struct _PersonHair       *_lrg_person_component_get_hair  (LrgPersonComponent *self);
+
+/* What they wear in place of what their file says: a name for lrg_headwear_new_for_name (),
+ * "none", or NULL for the file.  The body is made anew. */
+G_GNUC_INTERNAL
+void _lrg_person_component_set_wears (LrgPersonComponent *self,
+                                      const gchar        *name,
+                                      gfloat              spare,
+                                      const gfloat       *tilt,
+                                      const gfloat       *place);
+/* A part that is worn is not there any more, or is back. */
+G_GNUC_INTERNAL
+void _lrg_person_component_take_off  (LrgPersonComponent *self,
+                                      guint               part,
+                                      gboolean            off,
+                                      gfloat              flat_time);
+/* how flat the hair still is, 1 .. 0 */
+G_GNUC_INTERNAL
+gfloat _lrg_person_component_get_flat (LrgPersonComponent *self);
+
+/* LrgPersonComponent:wind */
+G_GNUC_INTERNAL
+void _lrg_person_component_get_wind (LrgPersonComponent *self,
+                                     gfloat             *out);
 
 G_END_DECLS

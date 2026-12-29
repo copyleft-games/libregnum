@@ -54,8 +54,21 @@ _lrg_make_know_parts (void)
 		{ "soaking", "shows", "1", 0.0, "what is wet and dirty looks so, as strongly as this; off until it is said" },
 		{ "decay", "shows", "1", 0.0, "what is rusty looks so; off until it is said" },
 		{ "heat", "shows", "1", 0.0, "what is charred looks so; off until it is said" },
+		{ "heat", "from-losses", "1", 0.0, "share of what damping, rubbing, bending and blows take that warms things, up to 1; off until it is said" },
 		{ "loose", "angle", "1", 1.0, "how steep sand and snow stand, by what their material says" },
-		{ "loose", "bearing", "1", 1.0, "how hard sand and snow are to press in" }
+		{ "loose", "bearing", "1", 1.0, "how hard sand and snow are to press in" },
+		{ "soft", "damping", "1", 1.0, "how fast swings die away, by what their material loses" },
+		{ "soft", "yielding", "1", 1.0, "how readily things stay bent and dented, up to 1; 0: never, and nothing snaps" },
+		{ "soft", "comes-back", "s", 1.5, "how long foam and flesh take to come back from a dent (a guess); 0: they do not" },
+		{ "soft", "tiring", "1", 1.0, "how fast springs tire of loads that go to and fro" },
+		{ "soft", "sagging", "1", 1.0, "how far springs give in to loads that stay (2 % for each ten times as long at their most: a guess)" },
+		{ "soft", "flattening", "1", 1.0, "how readily feathers and wadding flatten, until they are shaken; 0: they do not" },
+		{ "soft", "wearing", "1", 1.0, "how fast cushions and mattresses wear thin; 0: never" },
+		{ "soft", "slowness", "1", 1.0, "how slowly a dent in memory foam comes back, by what its material says" },
+		{ "soft", "tearing", "1", 1.0, "what jelly, foam and rubber bear before a ball goes into them, by what their material says; 0: nothing goes in" },
+		{ "soft", "loudness", "1", 1.0, "how loud cushions rustle, beds creak and leaks hiss" },
+		{ "soft", "steps", "1", 4.0, "in how many parts a step of the level is worked out" },
+		{ "soft", "near", "m", 10.0, "up to where all of them are; what is twice as far takes fewer" }
 	};
 	guint i;
 
@@ -76,4 +89,10 @@ _lrg_make_switch_changed (MakeSwitch  *self,
 	/* the first answer is news as well, and so are settings that may be others now */
 	self->asked = TRUE;
 	return TRUE;
+}
+
+gdouble
+_lrg_make_ask_losses (GObject *thing)
+{
+	return thing != NULL && lrg_substance_part_is_on (thing, "heat") ? CLAMP (lrg_substance_part_get_setting (thing, "heat", "from-losses"), 0.0, 1.0) : 0.0;
 }

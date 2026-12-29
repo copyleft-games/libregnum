@@ -40,6 +40,20 @@ G_GNUC_INTERNAL void _lrg_condition_skin_update (ConditionSkin          **self,
                                                  gdouble                  now,
                                                  ConditionSkinFunc        look,
                                                  gpointer                 component);
+/* The same over @mesh, in the frame of @entity, with the spots of @surface. */
+G_GNUC_INTERNAL void _lrg_condition_skin_update_over (ConditionSkin          **self,
+                                                      LrgEntity3D             *entity,
+                                                      const LrgMeshData       *mesh,
+                                                      LrgConditionSurface     *surface,
+                                                      gdouble                  now,
+                                                      ConditionSkinFunc        look,
+                                                      gpointer                 component);
+/* Of a mesh with joints: how those stand, column-major, from rest to the frame in which
+ * @frame is the entity. */
+G_GNUC_INTERNAL void _lrg_condition_skin_bend        (ConditionSkin           *self,
+                                                      const gfloat            *pose,
+                                                      guint                    n_joints,
+                                                      const gfloat            *frame);
 G_GNUC_INTERNAL void _lrg_condition_skin_free   (ConditionSkin           *self);
 
 /* A coat belongs to its thing: LrgWorld3DRenderer draws it before smoke and flames, or it

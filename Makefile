@@ -478,6 +478,7 @@ PUBLIC_HEADERS := \
 	src/physics/lrg-island.h \
 	src/physics/lrg-joint.h \
 	src/physics/lrg-ragdoll.h \
+	src/physics/lrg-living-body.h \
 	src/physics/lrg-cloth.h \
 	src/physics/lrg-fracture.h \
 	src/debug/lrg-profiler.h \
@@ -627,7 +628,11 @@ PUBLIC_HEADERS := \
 	src/animation/lrg-gait.h \
 	src/animation/lrg-motion.h \
 	src/person/lrg-person.h \
+	src/person/lrg-headwear.h \
+	src/person/lrg-headwear-component.h \
 	src/person/lrg-person-component.h \
+	src/person/lrg-living-component.h \
+	src/person/lrg-flesh-component.h \
 	src/substance/lrg-substance-property.h \
 	src/substance/lrg-substance-ask.h \
 	src/substance/lrg-substance.h \
@@ -738,6 +743,8 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-condition-surface.h \
 	src/substance/lrg-condition-settings.h \
 	src/substance/lrg-condition-traits.h \
+	src/substance/lrg-coat-law.h \
+	src/substance/lrg-coat-water.h \
 	src/substance/lrg-condition.h \
 	src/substance/lrg-condition-store.h \
 	src/substance/lrg-condition-component.h \
@@ -792,6 +799,22 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-strap-component.h \
 	src/substance/lrg-change-component.h \
 	src/substance/lrg-heap-component.h \
+	src/soft/lrg-soft-thing.h \
+	src/soft/lrg-soft-rods.h \
+	src/soft/lrg-soft-body.h \
+	src/soft/lrg-soft-world.h \
+	src/soft/lrg-soft-spring.h \
+	src/soft/lrg-soft-filling.h \
+	src/soft/lrg-soft-level.h \
+	src/soft/lrg-soft-net.h \
+	src/soft/lrg-rod-component.h \
+	src/soft/lrg-rope-component.h \
+	src/soft/lrg-spring-component.h \
+	src/soft/lrg-soft-body-component.h \
+	src/soft/lrg-soft-fluff.h \
+	src/soft/lrg-cushion-component.h \
+	src/soft/lrg-inflatable-component.h \
+	src/soft/lrg-flesh.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -809,6 +832,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-touch.h \
 	src/substance/lrg-filling.h \
 	src/substance/lrg-handling.h \
+	src/substance/lrg-body-build.h \
 	src/substance/lrg-weight-component.h \
 	src/substance/lrg-weight-settings.h \
 	src/substance/lrg-pusher-component.h \
@@ -821,7 +845,11 @@ PUBLIC_HEADERS := \
 	src/groom/lrg-groom-layer.h \
 	src/groom/lrg-groom-coat.h \
 	src/groom/lrg-groom.h \
+	src/groom/lrg-groom-motion.h \
+	src/groom/lrg-hair-region.h \
+	src/groom/lrg-hair-style.h \
 	src/groom/lrg-groom-component.h \
+	src/groom/lrg-coat-water-component.h \
 	src/scripting/lrg-scripting.h \
 	src/scripting/lrg-scripting-manager.h \
 	src/scripting/lrg-script-module.h \
@@ -1715,6 +1743,19 @@ SOURCES := \
 	src/physics/lrg-island.c \
 	src/physics/lrg-joint.c \
 	src/physics/lrg-ragdoll.c \
+	src/physics/lrg-muscle.c \
+	src/physics/lrg-living-asset.c \
+	src/physics/lrg-living-body.c \
+	src/physics/lrg-living-balance.c \
+	src/physics/lrg-living-fall.c \
+	src/physics/lrg-living-grip.c \
+	src/physics/lrg-living-limp.c \
+	src/physics/lrg-living-touch.c \
+	src/physics/lrg-limb-touch.c \
+	src/physics/lrg-living-hit.c \
+	src/physics/lrg-living-save.c \
+	src/physics/lrg-living-rise.c \
+	src/physics/lrg-living-effort.c \
 	src/physics/lrg-cloth.c \
 	src/physics/lrg-fracture.c \
 	src/physics/lrg-fracture-geometry.c \
@@ -1886,7 +1927,14 @@ SOURCES := \
 	src/animation/lrg-gait.c \
 	src/animation/lrg-motion.c \
 	src/person/lrg-person.c \
+	src/person/lrg-headwear.c \
+	src/person/lrg-headwear-component.c \
 	src/person/lrg-person-component.c \
+	src/person/lrg-person-hair.c \
+	src/person/lrg-person-near.c \
+	src/person/lrg-person-skin.c \
+	src/person/lrg-living-component.c \
+	src/person/lrg-flesh-component.c \
 	src/person/lrg-person-limp.c \
 	src/substance/lrg-substance-unit.c \
 	src/substance/lrg-substance-rule.c \
@@ -2036,6 +2084,8 @@ SOURCES := \
 	src/substance/lrg-condition-flow.c \
 	src/substance/lrg-condition-settings.c \
 	src/substance/lrg-condition-traits.c \
+	src/substance/lrg-coat-law.c \
+	src/substance/lrg-coat-water.c \
 	src/substance/lrg-condition.c \
 	src/substance/lrg-condition-store.c \
 	src/substance/lrg-condition-component.c \
@@ -2088,6 +2138,33 @@ SOURCES := \
 	src/substance/lrg-strap-component.c \
 	src/substance/lrg-change-component.c \
 	src/substance/lrg-heap-component.c \
+	src/soft/lrg-soft-thing.c \
+	src/soft/lrg-soft-chain.c \
+	src/soft/lrg-soft-rods.c \
+	src/soft/lrg-soft-cage.c \
+	src/soft/lrg-soft-bench.c \
+	src/soft/lrg-soft-body.c \
+	src/soft/lrg-soft-world.c \
+	src/soft/lrg-soft-spring.c \
+	src/soft/lrg-soft-filling.c \
+	src/soft/lrg-soft-stuffed.c \
+	src/soft/lrg-soft-level.c \
+	src/soft/lrg-soft-heat.c \
+	src/soft/lrg-soft-net.c \
+	src/soft/lrg-rod-component.c \
+	src/soft/lrg-rope-component.c \
+	src/soft/lrg-spring-component.c \
+	src/soft/lrg-soft-body-component.c \
+	src/soft/lrg-soft-fluff.c \
+	src/soft/lrg-soft-tear.c \
+	src/soft/lrg-soft-sum.c \
+	src/soft/lrg-soft-sound.c \
+	src/soft/lrg-soft-holder.c \
+	src/soft/lrg-cushion-component.c \
+	src/soft/lrg-inflatable-component.c \
+	src/soft/lrg-flesh.c \
+	src/soft/lrg-flesh-touch.c \
+	src/soft/lrg-flesh-skin.c \
 	src/depth/lrg-hull-parts.c \
 	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
@@ -2136,6 +2213,7 @@ SOURCES := \
 	src/substance/lrg-touch.c \
 	src/substance/lrg-filling.c \
 	src/substance/lrg-handling.c \
+	src/substance/lrg-body-build.c \
 	src/substance/lrg-weight-component.c \
 	src/substance/lrg-weight-settings.c \
 	src/substance/lrg-pusher-component.c \
@@ -2149,8 +2227,17 @@ SOURCES := \
 	src/groom/lrg-groom-layer.c \
 	src/groom/lrg-groom-grow.c \
 	src/groom/lrg-groom-coat.c \
+	src/groom/lrg-groom-wear.c \
+	src/groom/lrg-groom-live.c \
+	src/groom/lrg-groom-motion.c \
+	src/groom/lrg-groom-near.c \
+	src/groom/lrg-groom-solve.c \
+	src/groom/lrg-groom-body.c \
+	src/groom/lrg-hair-region.c \
+	src/groom/lrg-hair-style.c \
 	src/groom/lrg-groom.c \
 	src/groom/lrg-groom-component.c \
+	src/groom/lrg-coat-water-component.c \
 	src/scripting/lrg-scripting.c \
 	src/scripting/lrg-scriptable.c \
 	src/scripting/lrg-scripting-manager.c \
@@ -2844,6 +2931,9 @@ SOURCES += \
 	src/editor/lrg-editor-server-life.c \
 	src/editor/lrg-editor-bench.c \
 	src/editor/lrg-editor-bench-work.c \
+	src/editor/lrg-editor-hair.c \
+	src/editor/lrg-editor-hair-head.c \
+	src/editor/lrg-editor-server-hair.c \
 	src/editor/lrg-editor-server-bench.c \
 	src/editor/lrg-editor-server-destruction.c \
 	src/editor/lrg-editor-job.c \
@@ -2933,6 +3023,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
 	src/editor/ui/lrg-editor-bench-panel.h \
+	src/editor/ui/lrg-editor-hair-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
 	src/editor/ui/data/lrg-editor-pixel-editor.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
@@ -3006,6 +3097,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-bench-panel.c \
+	src/editor/ui/lrg-editor-hair-panel.c \
 	src/editor/ui/lrg-editor-bench-plot.c \
 	src/editor/ui/lrg-editor-render-panel.c \
 	src/editor/ui/data/lrg-editor-pixel-editor.c \
@@ -4140,6 +4232,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/machine/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/soft/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	src/atlas/lrg-sprite-baker.h \
 	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \
@@ -4219,7 +4312,7 @@ ifeq ($(BUILD_EDITOR_UI),1)
 endif
 endif
 	# The materials of the engine: text files that games and mods may build on
-	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes $(DESTDIR)$(DATADIR)/libregnum/hair
 	$(INSTALL_DATA) data/materials/*.yaml $(DESTDIR)$(DATADIR)/libregnum/materials/
 	$(INSTALL_DATA) data/changes/*.yaml $(DESTDIR)$(DATADIR)/libregnum/changes/
 	# Measured heads for headphones, with their license
@@ -4234,6 +4327,9 @@ endif
 	@$(MAKE) --no-print-directory lrgrelay
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
 	$(INSTALL_PROGRAM) $(LRGRELAY_BIN) $(DESTDIR)$(BINDIR)/
+	$(INSTALL_DATA) data/hair/*.yaml $(DESTDIR)$(DATADIR)/libregnum/hair/
+	$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/headwear
+	$(INSTALL_DATA) data/headwear/*.yaml $(DESTDIR)$(DATADIR)/libregnum/headwear/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
@@ -4286,6 +4382,7 @@ uninstall:
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/hrtf
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/creatures $(DESTDIR)$(DATADIR)/libregnum/routines
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/hair $(DESTDIR)$(DATADIR)/libregnum/headwear
 	$(RM) $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-macchiato.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-frappe.yaml
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditorctl$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/bash-completion/completions/lrgeditorctl

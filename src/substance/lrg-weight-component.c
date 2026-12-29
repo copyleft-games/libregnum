@@ -26,6 +26,7 @@
 #include "lrg-weight-component-private.h"
 #include "lrg-made-of-private.h"
 #include "lrg-weight-private.h"
+#include "../core/lrg-detmath-private.h"
 #include "../air/lrg-contact-sounds-private.h"
 #include "../core/lrg-math3d.h"
 #include "../lrg-log.h"
@@ -80,6 +81,13 @@ struct _LrgWeightComponent
 	gchar             *save_id;
 	guint              asked;         /* what was said of the parts when it was asked whether it remembers */
 	LrgFailureSettings *breaking;     /* what was said of it when it was asked last */
+	guint              heat_asked;    /* the same for what warms it */
+	gdouble            heat_share;    /* of what it loses; 0: that is gone */
+	gdouble            heat_seen;     /* J that its body had lost when it was looked at last */
+	gdouble            heat_holds;    /* J/K */
+	gdouble            heat_airs;     /* W/K */
+	gdouble            heat_risen;    /* K of @temperature that come of it */
+	guint              heat_body;
 };
 
 static void lrg_weight_component_saveable_init (LrgSaveableInterface *iface);
@@ -665,6 +673,72 @@ static const LrgPhysicsClientClass weight_client = {
 	NULL
 };
 
+/* What its body lost by rubbing and blows, where the setting "from-losses" of the part "heat" has
+ * it warm things.  One lump: it is as warm all through.  What the air or a condition3d make of its
+ * temperature goes on beside it. */
+static void
+take_losses (LrgWeightComponent *self,
+             gdouble             dt)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_get_physics (self->world);
+	gdouble           rubbed, struck, risen;
+
+	if (self->heat_asked != lrg_substance_parts_get_generation () || self->heat_body != self->body)
+	{
+		self->heat_asked = lrg_substance_parts_get_generation ();
+		self->heat_body = self->body;
+		self->heat_share = _lrg_make_ask_losses (G_OBJECT (entity_of (self)));
+		self->heat_holds = 0.0;
+		/* switched off: what had come of it goes with it */
+		if (!(self->heat_share > 0.0) && self->heat_risen != 0.0)
+		{
+			self->temperature -= self->heat_risen;
+			self->heat_risen = 0.0;
+			self->touch_dirty = TRUE;
+		}
+		if (self->heat_share > 0.0 && physics != NULL && self->body != LRG_PHYSICS_NO_BODY)
+		{
+			g_autoptr(LrgStuff) stuff = _lrg_make_stuff_of (entity_of (self));
+			LrgPhysicsShape    *shape = lrg_dynamics_world_get_shape (physics, self->body);
+			gfloat              low[3] = { 0.0f, 0.0f, 0.0f }, high[3] = { 0.0f, 0.0f, 0.0f };
+
+			if (stuff != NULL && shape != NULL)
+			{
+				lrg_physics_shape_get_local_bounds (shape, low, high);
+				self->heat_holds = lrg_weight_component_get_mass (self) * lrg_stuff_ask_or (stuff, "heat-capacity", 1000.0);
+				/* W/(m2 K) into still air, as things of a condition3d have it */
+				self->heat_airs = 10.0 * 2.0 * ((gdouble) (high[0] - low[0]) * (high[1] - low[1]) + (gdouble) (high[1] - low[1]) * (high[2] - low[2]) + (gdouble) (high[2] - low[2]) * (high[0] - low[0]));
+				(void) lrg_dynamics_world_set_body_effusivity (physics, self->body, lrg_stuff_ask_or (stuff, "heat-effusivity", 0.0));
+			}
+			(void) lrg_dynamics_world_get_body_losses (physics, self->body, &rubbed, &struck);
+			self->heat_seen = rubbed + struck;
+		}
+	}
+	if (!(self->heat_share > 0.0) || !(self->heat_holds > 0.0) || physics == NULL || !lrg_dynamics_world_get_body_losses (physics, self->body, &rubbed, &struck))
+		return;
+	risen = self->heat_risen + self->heat_share * MAX (rubbed + struck - self->heat_seen, 0.0) / self->heat_holds;
+	risen *= lrg_det_exp (-self->heat_airs * dt / self->heat_holds);
+	self->heat_seen = MAX (rubbed + struck, self->heat_seen);
+	if (risen == self->heat_risen)
+		return;
+	self->temperature += risen - self->heat_risen;
+	/* whoever rubs on it asks its warmth anew where that makes a difference */
+	if (floor (risen) != floor (self->heat_risen))
+		self->touch_dirty = TRUE;
+	self->heat_risen = risen;
+}
+
+/* with the steps of the physics, so that it is as warm at any frame rate */
+static void
+lrg_weight_component_fixed_update (LrgComponent *component,
+                                   gfloat        delta)
+{
+	LrgWeightComponent *self = LRG_WEIGHT_COMPONENT (component);
+
+	if (self->world != NULL)
+		take_losses (self, delta);
+}
+
 /* once a frame: what it has been through since */
 static void
 lrg_weight_component_update (LrgComponent *component,
@@ -673,7 +747,6 @@ lrg_weight_component_update (LrgComponent *component,
 	LrgWeightComponent *self = LRG_WEIGHT_COMPONENT (component);
 	const WeightRules  *rules;
 
-	(void) delta;
 	if (self->world == NULL)
 		return;
 	rules = rules_of (self);
@@ -1041,6 +1114,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	object_class->get_property = lrg_weight_component_get_property;
 	object_class->set_property = lrg_weight_component_set_property;
 	component_class->update = lrg_weight_component_update;
+	component_class->fixed_update = lrg_weight_component_fixed_update;
 	component_class->world_entered = lrg_weight_component_world_entered;
 	component_class->world_exited = lrg_weight_component_world_exited;
 

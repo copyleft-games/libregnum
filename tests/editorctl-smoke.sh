@@ -762,6 +762,15 @@ then
 else
 	skip 'song'
 fi
+if has_method hair.make
+then
+	check 'hair list' "$(ctl hair list -o json)" '"two-braids"'
+	check 'hair make' "$(ctl hair make 'Smoke bob' bob -o json)" 'smoke-bob'
+	check 'hair set' "$(ctl hair set smoke-bob nape.length 0.005 -o json)" '"nape"'
+	check 'hair get' "$(ctl hair get smoke-bob -o json)" '"own"'
+else
+	skip 'hair'
+fi
 if has_method substance.make
 then
 	check 'substance make' "$(ctl substance make 'Smoke glass' window-glass -o json)" 'smoke-glass.material.yaml'
@@ -1047,6 +1056,7 @@ else
 	check 'mcp song tools' "${out}" '"name":"song_apply"'
 	check 'mcp song_import_audio' "${out}" '"name":"song_import_audio"'
 	check 'mcp substance tools' "${out}" '"name":"substance_test"'
+	check 'mcp hair tools' "${out}" '"name":"hair_set"'
 	check 'mcp substance_compare' "${out}" '"name":"substance_compare"'
 	check 'mcp substance_show' "${out}" '"name":"substance_show"'
 	# it writes a file when wav is given; the hint is left out where it is false

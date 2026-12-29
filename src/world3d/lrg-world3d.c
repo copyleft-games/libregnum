@@ -30,6 +30,8 @@
 #include "../destruction/lrg-destruction-world.h"
 #include "../substance/lrg-made-of-private.h"
 #include "../substance/lrg-substance-private.h"
+#include "../substance/lrg-substance-parts.h"
+#include "../substance/lrg-make-level-private.h"
 
 /* ==========================================================================
  * Internal cross-file hooks (see lrg-entity3d.c)
@@ -850,6 +852,10 @@ struct _LrgWorld3D
 	/* Physics (0.9.0 M5) */
 	LrgDynamicsWorld *physics;         /* owned ref or NULL */
 	GPtrArray        *physics_clients; /* PhysicsClient* (owned), sorted */
+	LrgDynamicsWorld *asked_for;       /* not owned: the one whose laws were asked for last */
+	guint             asked_generation;
+	gboolean          true_laws;       /* the part "dynamics" is on for the level */
+	gboolean          losses;          /* and things of it are warmed by what they lose */
 	guint64           physics_serial;  /* registration counter */
 	GHashTable       *body_entities;   /* body id -> LrgEntity3D* (weak) */
 	gboolean          physics_interpolation;
@@ -1966,6 +1972,31 @@ physics_apply_step_limits (LrgWorld3D *self)
 		lrg_warning (LRG_LOG_DOMAIN_WORLD3D, "physics step limits: %s", error->message);
 }
 
+/* The part "dynamics" for the level.  A world whose laws somebody set by hand is left alone as long as
+ * the part is not on, and has not been. */
+static void
+physics_ask_laws (LrgWorld3D *self)
+{
+	const guint generation = lrg_substance_parts_get_generation ();
+	gboolean    on;
+
+	if (self->asked_for == self->physics && self->asked_generation == generation)
+		return;
+	on = lrg_substance_part_is_on (G_OBJECT (self), "dynamics");
+	if (on || (self->true_laws && self->asked_for == self->physics))
+	{
+		lrg_dynamics_world_set_keeps_spin (self->physics, on);
+		lrg_dynamics_world_set_pushes_at_one_place (self->physics, on);
+	}
+	self->true_laws = on;
+	on = _lrg_make_ask_losses (G_OBJECT (self)) > 0.0;
+	if (on || (self->losses && self->asked_for == self->physics))
+		lrg_dynamics_world_set_counts_losses (self->physics, on);
+	self->losses = on;
+	self->asked_for = self->physics;
+	self->asked_generation = generation;
+}
+
 /*
  * physics_substep:
  *
@@ -1982,6 +2013,7 @@ physics_substep (LrgWorld3D *self,
 	if (self->physics == NULL)
 		return;
 
+	physics_ask_laws (self);
 	run_physics_hook (self, HOOK_PRE, dt);
 	if (!lrg_dynamics_world_step (self->physics, dt, NULL, &error))
 		lrg_warning (LRG_LOG_DOMAIN_WORLD3D, "physics step: %s", error->message);
@@ -2048,6 +2080,8 @@ lrg_world3d_set_physics (LrgWorld3D       *self,
 		return;
 
 	old = g_steal_pointer (&self->physics);
+	/* only an address, and the next world may get the same */
+	self->asked_for = NULL;
 	if (physics != NULL)
 		self->physics = g_object_ref (physics);
 	g_hash_table_remove_all (self->body_entities);

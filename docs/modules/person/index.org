@@ -16,7 +16,7 @@ A person is a file that names the parts of a body and of its clothes, a skeleton
 
 - *Types* - =LrgPerson= (=LRG_TYPE_PERSON=), =LrgPersonComponent= (=LRG_TYPE_PERSON_COMPONENT=, in levels =person3d=), =LrgPersonExpression= (=LRG_TYPE_PERSON_EXPRESSION=, =lrg_person_expression_get_type()=)
 - *Headers* - =person/lrg-person.h=, =person/lrg-person-component.h=
-- *Beside it* - [[file:../animation/rig.org][rigs]], [[file:../animation/motion.org][motion files]], [[file:../animation/anim-graph.org][animation graphs]], [[file:../modelling/recipe.org][mesh files]], [[file:../groom/index.org][grooms]]
+- *Beside it* - [[file:../animation/rig.org][rigs]], [[file:../animation/motion.org][motion files]], [[file:../animation/anim-graph.org][animation graphs]], [[file:../modelling/recipe.org][mesh files]], [[file:../groom/index.org][grooms]], [[file:headwear.org][hats, helmets and hoods]]
 
 ** In a level
 :PROPERTIES:
@@ -123,6 +123,16 @@ The face is made of small bones with [[file:../animation/rig.org::#rig-areas][ar
 :END:
 Whoever has the name of a subtitle's speaker moves the mouth to it. =cutscene.perform= with =Sam|wave= calls =lrg_person_component_perform()=. All properties can be keyed.
 
+*** Pushed, hit, and up again
+:PROPERTIES:
+:CUSTOM_ID: person-living
+:END:
+A =living3d= beside the person, and =living= switched on in =materials:=, gives the body to physics shortly before something touches it and back to the animation when they stand again: they brace, step, fall and get up by muscles of limited strength. [[file:../physics/living.org][The page]] has what is worked out and what is not. Somebody who sits is left alone.
+
+A part with =wear: "hat:cap"= in place of a mesh is worn on the head: fitted to it, with hair pressed under it; with =headwear3d= beside the person wind and blows take it off ([[file:headwear.org][headwear]]).
+
+A =flesh3d= beside the person, and =flesh= switched on, has belly, thighs, arms and cheeks come after the bones and be pressed by what touches them ([[file:../soft/flesh.org][flesh]]); =body-mass= says how fat they are.
+
 ** Cost
 :PROPERTIES:
 :CUSTOM_ID: person-cost
@@ -137,7 +147,7 @@ The people of [[file:../../examples/photoreal-game.org][photoreal-game]] have ab
 - Feet are planted by the clips, for flat ground and the speeds in the graph. On slopes and stairs they float.
 - Volume is lost in strongly bent joints, as with all skinning by matrices.
 - The scale of the entity is not known to seats, wheels and feet: make a taller person in the file.
-- Hair is cards that follow the head. It does not swing.
+- Hair is cards that follow the head and do not swing, unless the part =strands= is [[file:../substance/parts.org][on]]: then hair of 4 cm and more is [[file:../groom/index.org::#groom-motion][worked out]] near by (up to =middle-distance=). It lies on the clothes as they are at that moment, and on all else that is near. A groom may be a [[file:../groom/styles.org][hair style]]: =groom: "style:bob"=.
 
 ** See also
 :PROPERTIES:

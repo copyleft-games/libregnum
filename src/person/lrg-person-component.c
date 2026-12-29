@@ -31,6 +31,10 @@
 #include "../world3d/lrg-world3d-renderer-private.h"
 #include "../graphics/lrg-model-animator.h"
 #include "../groom/lrg-groom-private.h"
+#include "lrg-headwear-private.h"
+#include "lrg-person-private.h"
+#include "lrg-person-hair-private.h"
+#include "lrg-person-near-private.h"
 
 /* what a unit a second of wind adds to the speed of a chain every second */
 #define WIND_PUSH (0.5f)
@@ -194,10 +198,25 @@ struct _LrgPersonComponent
 	/* strength that goes */
 	gfloat                    strength;
 	gfloat                    body_mass;
+	gfloat                    belly;        /* where what they weigh more or less sits */
+	gfloat                    hips;
+	gfloat                    shoulders;
+	gfloat                    muscle;
 	PersonLimp               *limp;          /* nullable */
 	gboolean                  limp_failed;
+	LrgPersonTakeFunc         taken;         /* nullable: a living body has it */
+	gpointer                  taken_data;
 	LrgComponent             *upright;       /* the body it walked about in, switched off */
 	GArray                   *reaches;       /* Reach, nullable */
+
+	PersonHair               *hair;          /* strands that swing, nullable */
+	guint64                   taken_off;     /* by part: it was worn, and is not there any more */
+	gboolean                  bareheaded;    /* nothing presses the hair any more */
+	gfloat                    flat_time;     /* s that hair stays pressed then */
+	gchar                    *wears;         /* instead of what the file says: a name, "none", NULL */
+	gfloat                    wears_spare, wears_tilt[3], wears_place[3];
+	const LrgPersonSkinClass *skin;          /* flesh, nullable */
+	gpointer                  skin_data;
 
 	/* chains */
 	gboolean                  swing;
@@ -236,6 +255,10 @@ enum
 	PROP_WAIT,
 	PROP_STRENGTH,
 	PROP_BODY_MASS,
+	PROP_BELLY,
+	PROP_HIPS,
+	PROP_SHOULDERS,
+	PROP_MUSCLE,
 	N_PROPS
 };
 
@@ -380,6 +403,7 @@ drop_body (LrgPersonComponent *self)
 	/* its bones are those of the rig that goes */
 	g_clear_pointer (&self->limp, _lrg_person_limp_free);
 	self->limp_failed = FALSE;
+	g_clear_pointer (&self->hair, _lrg_person_hair_free);
 	g_clear_pointer (&self->reaches, g_array_unref);
 	/* the model beside us would draw it for ever */
 	if (self->model != NULL)
@@ -408,6 +432,8 @@ drop_body (LrgPersonComponent *self)
 	self->n_bones = 0;
 	self->tried = FALSE;
 	self->has_last = FALSE;
+	self->taken_off = 0;
+	self->bareheaded = FALSE;
 	self->swings_fresh = FALSE;
 	g_clear_pointer (&self->own_materials, g_ptr_array_unref);
 	g_clear_pointer (&self->pushes, g_array_unref);
@@ -468,6 +494,36 @@ get_shared (const gchar  *file,
 	return person;
 }
 
+/* One of their own, for nobody else wears that.  What cannot be put on stays off: they are there
+ * without it.  A file is looked for beside their own, then where the game runs; a level has made
+ * the names it knows whole before. */
+static LrgPerson *
+get_dressed (LrgPersonComponent  *self,
+             const gchar         *file,
+             GError             **error)
+{
+	g_autoptr(LrgPerson)   person = lrg_person_new_from_file (file, error);
+	g_autoptr(LrgHeadwear) headwear = NULL;
+	g_autoptr(GError)      why = NULL;
+
+	if (person == NULL)
+		return NULL;
+	if (strcmp (self->wears, "none") != 0)
+	{
+		g_autofree gchar *folder = g_path_get_dirname (file);
+		g_autofree gchar *own = g_strndup (self->wears, strcspn (self->wears, "#"));
+		g_autofree gchar *beside = g_build_filename (folder, own, NULL);
+
+		headwear = lrg_headwear_new_for_name (self->wears, !g_path_is_absolute (own) && g_file_test (beside, G_FILE_TEST_IS_REGULAR) ? folder : NULL, &why);
+	}
+	if (why == NULL && _lrg_person_wear (person, headwear, self->wears_spare, self->wears_tilt, self->wears_place, &why))
+		return (LrgPerson *) g_steal_pointer (&person);
+	g_warning ("person: \"%s\" stays off: %s", self->wears, why != NULL ? why->message : "?");
+	g_clear_object (&person);
+	person = lrg_person_new_from_file (file, error);
+	return (LrgPerson *) g_steal_pointer (&person);
+}
+
 /* Reads the person and has the body made in the background, so that
  * several people in a level are made side by side. */
 static void
@@ -492,7 +548,10 @@ begin_body (LrgPersonComponent *self)
 				g_clear_pointer (&file, g_free);
 		}
 	}
-	self->coming = get_shared (file != NULL ? file : self->file, &error);
+	if (self->wears != NULL)
+		self->coming = get_dressed (self, file != NULL ? file : self->file, &error);
+	else
+		self->coming = get_shared (file != NULL ? file : self->file, &error);
 	if (self->coming != NULL)
 		_lrg_person_begin_build (self->coming);
 	else
@@ -1807,14 +1866,49 @@ lrg_person_component_update (LrgComponent *component,
 	update_hands (self);
 	update_swim (self, delta);
 	update_reaches (self, delta);
+	if (self->taken != NULL)
+	{
+		if (self->limp != NULL || self->upright != NULL)
+			stand_up (self);
+		self->taken (self, self->local, &self->root, delta, self->taken_data);
+	}
 	/* somebody who became another person as they lay there has no limp body any more, and
 	 * the one they stand in is off still */
-	if (self->strength < 1.0f || self->limp != NULL || self->upright != NULL)
+	else if (self->strength < 1.0f || self->limp != NULL || self->upright != NULL)
 		update_limp (self, entity);
 	_lrg_rig_twist (self->rig, self->local);
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
 	update_chains (self, delta);
 	make_palette (self, entity);
+	_lrg_person_hair_rise (self->hair, delta);
+	_lrg_person_hair_set_bare (&self->hair, self->bareheaded, self->flat_time);
+	_lrg_person_hair_follow (&self->hair, entity, self->person, self->palette, self->n_bones,
+	                         self->bone[BONE_HEAD] >= 0 ? self->palette + 16 * (gsize) self->bone[BONE_HEAD] : NULL, self->wind);
+	if (self->skin != NULL)
+		self->skin->moved (self, delta, self->skin_data);
+}
+
+/* The cards of hair that swings are left out, those of others are there. */
+static void
+show_cards (LrgPersonComponent *self)
+{
+	guint i;
+
+	for (i = 0; (self->hair != NULL || self->taken_off != 0) && self->level >= 0 && i < self->parts[self->level]->len; i++)
+	{
+		const guint    part = g_array_index (self->parts[self->level], guint, i);
+		LrgMaterial   *is = lrg_skinned_model_component_get_submesh_material (self->model, i);
+		LrgMaterial   *nothing = _lrg_person_hair_get_nothing ();
+		const gboolean gone = part < 64 && (self->taken_off >> part & 1u) != 0;
+
+		if (gone || _lrg_person_hair_covers (self->hair, part))
+		{
+			if (is != nothing)
+				lrg_skinned_model_component_set_submesh_material (self->model, i, nothing);
+		}
+		else if (is == nothing)
+			lrg_skinned_model_component_set_submesh_material (self->model, i, part_material (self, part));
+	}
 }
 
 void
@@ -1850,8 +1944,15 @@ lrg_person_component_collect_render (LrgComponent  *component,
 	if (self->level >= 0)
 		d *= self->level == 0 ? 0.95f : 1.05f;
 	level = d > self->far_distance ? 2 : d > self->middle_distance ? 1 : 0;
+	/* strands in the finest level, cards further away */
+	_lrg_person_hair_show (self->hair, level == 0);
 	if (ensure_level (self, level))
+	{
 		show_level (self, level);
+		show_cards (self);
+		if (self->skin != NULL)
+			self->skin->shown (self, lrg_model_animator_get_model (self->levels[level]), level, d, self->skin_data);
+	}
 }
 
 static void
@@ -1915,6 +2016,7 @@ lrg_person_component_finalize (GObject *object)
 	g_free (self->file);
 	g_free (self->seat);
 	g_free (self->wheel);
+	g_free (self->wears);
 	g_free (self->look_at);
 	g_array_unref (self->words);
 	g_array_unref (self->swings);
@@ -1954,6 +2056,10 @@ lrg_person_component_get_property (GObject    *object,
 	case PROP_WAIT:              g_value_set_boolean (value, self->wait); break;
 	case PROP_STRENGTH:          g_value_set_float (value, self->strength); break;
 	case PROP_BODY_MASS:         g_value_set_float (value, self->body_mass); break;
+	case PROP_BELLY:             g_value_set_float (value, self->belly); break;
+	case PROP_HIPS:              g_value_set_float (value, self->hips); break;
+	case PROP_SHOULDERS:         g_value_set_float (value, self->shoulders); break;
+	case PROP_MUSCLE:            g_value_set_float (value, self->muscle); break;
 	default:                     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
 }
@@ -2011,6 +2117,10 @@ lrg_person_component_set_property (GObject      *object,
 	case PROP_WAIT:              self->wait = g_value_get_boolean (value); break;
 	case PROP_STRENGTH:          self->strength = g_value_get_float (value); break;
 	case PROP_BODY_MASS:         self->body_mass = g_value_get_float (value); break;
+	case PROP_BELLY:             self->belly = g_value_get_float (value); break;
+	case PROP_HIPS:              self->hips = g_value_get_float (value); break;
+	case PROP_SHOULDERS:         self->shoulders = g_value_get_float (value); break;
+	case PROP_MUSCLE:            self->muscle = g_value_get_float (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 		return;
@@ -2024,6 +2134,9 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
 	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
 	const GParamFlags  rw = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY;
+
+	/* hair lies on people */
+	_lrg_person_near_tell ();
 
 	object_class->dispose = lrg_person_component_dispose;
 	object_class->finalize = lrg_person_component_finalize;
@@ -2249,6 +2362,45 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 */
 	properties[PROP_BODY_MASS] = g_param_spec_float ("body-mass", NULL, "Kilograms, when it falls", 1.0f, 1000.0f, 75.0f, rw);
 
+	/**
+	 * LrgPersonComponent:belly:
+	 *
+	 * How much of what they weigh more or less than a mean body of their height (24.2 kg/m2)
+	 * sits in the trunk, times what it is in people.  #LrgLivingComponent goes by this and the
+	 * next three (#LrgBodyBuild); how they are drawn does not change.
+	 *
+	 * Since: 0.45
+	 */
+	properties[PROP_BELLY] = g_param_spec_float ("belly", NULL, "Times what sits in the trunk of who is heavy or thin", 0.0f, 100.0f, 1.0f, rw);
+
+	/**
+	 * LrgPersonComponent:hips:
+	 *
+	 * The same for thighs and shanks.
+	 *
+	 * Since: 0.45
+	 */
+	properties[PROP_HIPS] = g_param_spec_float ("hips", NULL, "Times what sits at the legs of who is heavy or thin", 0.0f, 100.0f, 1.0f, rw);
+
+	/**
+	 * LrgPersonComponent:shoulders:
+	 *
+	 * The same for arms, head and the chest.
+	 *
+	 * Since: 0.45
+	 */
+	properties[PROP_SHOULDERS] = g_param_spec_float ("shoulders", NULL, "Times what sits at arms and chest of who is heavy or thin", 0.0f, 100.0f, 1.0f, rw);
+
+	/**
+	 * LrgPersonComponent:muscle:
+	 *
+	 * How much of what they weigh more is muscle: 0 as much as in people of that weight, 1
+	 * all of it.  They are stronger by it.
+	 *
+	 * Since: 0.45
+	 */
+	properties[PROP_MUSCLE] = g_param_spec_float ("muscle", NULL, "How much of what they weigh more is muscle", 0.0f, 1.0f, 0.0f, rw);
+
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -2264,6 +2416,7 @@ lrg_person_component_init (LrgPersonComponent *self)
 	self->wait = TRUE;
 	self->strength = 1.0f;
 	self->body_mass = 75.0f;
+	self->belly = self->hips = self->shoulders = 1.0f;
 	self->middle_distance = 9.0f;
 	self->far_distance = 28.0f;
 	self->lid_closed = 34.0f;
@@ -2536,4 +2689,115 @@ _lrg_person_component_push_bone (LrgPersonComponent *self,
 		self->pushes = g_array_new (FALSE, FALSE, sizeof (Push));
 	if (self->pushes->len < 64)
 		g_array_append_val (self->pushes, push);
+}
+
+void
+_lrg_person_component_set_taken (LrgPersonComponent *self,
+                                 LrgPersonTakeFunc   func,
+                                 gpointer            data)
+{
+	self->taken = func;
+	self->taken_data = data;
+}
+
+LrgRig *
+_lrg_person_component_peek (LrgPersonComponent *self,
+                            const LrgBonePose **out_local,
+                            LrgBonePose        *out_root,
+                            gfloat             *out_velocity)
+{
+	if (self->rig == NULL || self->local == NULL || !self->has_last)
+		return NULL;
+	*out_local = self->local;
+	*out_root = self->root;
+	memcpy (out_velocity, self->way, sizeof self->way);
+	return self->rig;
+}
+
+void
+_lrg_person_component_settle (LrgPersonComponent *self)
+{
+	/* as after it was put somewhere: the next way is measured from there */
+	self->has_last = FALSE;
+}
+
+void
+_lrg_person_component_set_skin (LrgPersonComponent       *self,
+                                const LrgPersonSkinClass *klass,
+                                gpointer                  data)
+{
+	self->skin = klass;
+	self->skin_data = data;
+}
+
+LrgSkinnedModelComponent *
+_lrg_person_component_get_model (LrgPersonComponent *self)
+{
+	return self->model;
+}
+
+void
+_lrg_person_component_set_wears (LrgPersonComponent *self,
+                                 const gchar        *name,
+                                 gfloat              spare,
+                                 const gfloat       *tilt,
+                                 const gfloat       *place)
+{
+	if (g_strcmp0 (self->wears, name) == 0 && self->wears_spare == spare && memcmp (self->wears_tilt, tilt, sizeof self->wears_tilt) == 0 &&
+	    memcmp (self->wears_place, place, sizeof self->wears_place) == 0)
+		return;
+	g_set_str (&self->wears, name);
+	self->wears_spare = spare;
+	memcpy (self->wears_tilt, tilt, sizeof self->wears_tilt);
+	memcpy (self->wears_place, place, sizeof self->wears_place);
+	drop_body (self);
+	if (lrg_component_get_entity (LRG_COMPONENT (self)) != NULL)
+		begin_body (self);
+}
+
+void
+_lrg_person_component_take_off (LrgPersonComponent *self,
+                                guint               part,
+                                gboolean            off,
+                                gfloat              flat_time)
+{
+	guint i;
+
+	if (self->person == NULL || part >= 64)
+		return;
+	if (off)
+		self->taken_off |= G_GUINT64_CONSTANT (1) << part;
+	else
+		self->taken_off &= ~(G_GUINT64_CONSTANT (1) << part);
+	/* hair is up again when nothing is left that presses it */
+	self->bareheaded = self->taken_off != 0;
+	for (i = 0; i < lrg_person_get_n_parts (self->person); i++)
+	{
+		LrgHeadwear *one = lrg_person_get_part_headwear (self->person, i);
+
+		if (one != NULL && one->presses && (i >= 64 || (self->taken_off >> i & 1u) == 0))
+			self->bareheaded = FALSE;
+	}
+	self->flat_time = flat_time;
+	/* shown again as it is now */
+	self->level = -1;
+}
+
+void
+_lrg_person_component_get_wind (LrgPersonComponent *self,
+                                gfloat             *out)
+{
+	memcpy (out, self->wind, sizeof self->wind);
+}
+
+gfloat
+_lrg_person_component_get_flat (LrgPersonComponent *self)
+{
+	return _lrg_person_hair_get_flat (self->hair);
+}
+
+PersonHair *
+_lrg_person_component_get_hair (LrgPersonComponent *self)
+{
+	return self->hair;
 }

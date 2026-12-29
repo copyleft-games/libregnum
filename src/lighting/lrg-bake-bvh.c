@@ -25,6 +25,8 @@
 
 /* bins per axis of the SAH sweep */
 #define BVH_BINS       (16)
+#define BVH_ASIDE      (6000u)     /* triangles from which a half is built by another thread */
+#define BVH_MOST_ASIDE (4u)        /* levels of that */
 /* relative cost of a node visit against a triangle test */
 #define BVH_TRAVERSAL_COST (1.0f)
 
@@ -171,6 +173,52 @@ alloc_node (BuildCtx *ctx)
 	return ctx->n_nodes++;
 }
 
+typedef struct
+{
+	BuildCtx ctx;
+	guint    start, end, depth;
+} Aside;
+
+static void build_node (BuildCtx *ctx, guint ni, guint start, guint end, guint depth);
+
+static gpointer
+build_aside (gpointer data)
+{
+	Aside *it = data;
+
+	it->ctx.nodes = NULL;
+	it->ctx.n_nodes = it->ctx.cap_nodes = 0;
+	(void)alloc_node (&it->ctx);
+	build_node (&it->ctx, 0, it->start, it->end, it->depth);
+	return NULL;
+}
+
+/* node 0 of @from becomes @at, the others go to the end */
+static void
+join_nodes (BuildCtx *ctx,
+            guint     at,
+            BuildCtx *from)
+{
+	const guint base = ctx->n_nodes;
+	guint       i;
+
+	if (ctx->n_nodes + from->n_nodes > ctx->cap_nodes)
+	{
+		ctx->cap_nodes = (ctx->n_nodes + from->n_nodes) * 2u;
+		ctx->nodes = g_renew (BvhNode, ctx->nodes, ctx->cap_nodes);
+	}
+	for (i = 0; i < from->n_nodes; i++)
+	{
+		BvhNode node = from->nodes[i];
+
+		if (node.count == 0)
+			node.first += (gint32)base - 1;
+		ctx->nodes[i == 0 ? at : base + i - 1u] = node;
+	}
+	ctx->n_nodes += from->n_nodes - 1u;
+	g_free (from->nodes);
+}
+
 /*
  * Builds the subtree of the triangles order[start .. end) into node
  * @ni.  Splits with a 16-bin SAH sweep on the axis and plane of lowest
@@ -198,6 +246,11 @@ build_node (BuildCtx *ctx,
 	gfloat leaf_cost;
 	guint  mid;
 	guint  left;
+	gfloat bins_min[3][BVH_BINS][3];
+	gfloat bins_max[3][BVH_BINS][3];
+	guint  bins_n[3][BVH_BINS];
+	gfloat scales[3];
+	gint   k;
 
 	/* bounds of the triangles and of their centroids */
 	box_reset (bmin, bmax);
@@ -222,37 +275,50 @@ build_node (BuildCtx *ctx,
 	/* SAH sweep: cost = traversal + (A_l n_l + A_r n_r) / A_parent */
 	leaf_cost = (gfloat)count;
 	best_cost = G_MAXFLOAT;
+	/* all three axes in one go: the records lie far apart in memory */
 	for (axis = 0; axis < 3; axis++)
 	{
-		gfloat extent = cmax[axis] - cmin[axis];
-		gfloat bin_min[BVH_BINS][3];
-		gfloat bin_max[BVH_BINS][3];
-		guint  bin_n[BVH_BINS];
+		scales[axis] = cmax[axis] - cmin[axis] > 1e-12f ? (gfloat)BVH_BINS / (cmax[axis] - cmin[axis]) : 0.0f;
+		for (i = 0; i < BVH_BINS; i++)
+		{
+			box_reset (bins_min[axis][i], bins_max[axis][i]);
+			bins_n[axis][i] = 0;
+		}
+	}
+	for (i = start; i < end; i++)
+	{
+		const BuildTri *r = &ctx->recs[ctx->order[i]];
+
+		for (axis = 0; axis < 3; axis++)
+		{
+			gint b;
+
+			if (scales[axis] == 0.0f)
+				continue;
+			b = (gint)((r->c[axis] - cmin[axis]) * scales[axis]);
+			b = CLAMP (b, 0, BVH_BINS - 1);
+			bins_n[axis][b]++;
+			for (k = 0; k < 3; k++)
+			{
+				bins_min[axis][b][k] = MIN (bins_min[axis][b][k], r->bmin[k]);
+				bins_max[axis][b][k] = MAX (bins_max[axis][b][k], r->bmax[k]);
+			}
+		}
+	}
+	for (axis = 0; axis < 3; axis++)
+	{
+		gfloat (*bin_min)[3] = bins_min[axis];
+		gfloat (*bin_max)[3] = bins_max[axis];
+		const guint *bin_n = bins_n[axis];
 		gfloat right_area[BVH_BINS];
 		guint  right_n[BVH_BINS];
 		gfloat amin[3];
 		gfloat amax[3];
-		gfloat scale;
 		guint  acc;
 		gint   b;
 
-		if (extent <= 1e-12f)
+		if (scales[axis] == 0.0f)
 			continue;
-		scale = (gfloat)BVH_BINS / extent;
-		for (b = 0; b < BVH_BINS; b++)
-		{
-			box_reset (bin_min[b], bin_max[b]);
-			bin_n[b] = 0;
-		}
-		for (i = start; i < end; i++)
-		{
-			const BuildTri *r = &ctx->recs[ctx->order[i]];
-
-			b = (gint)((r->c[axis] - cmin[axis]) * scale);
-			b = CLAMP (b, 0, BVH_BINS - 1);
-			bin_n[b]++;
-			box_grow_box (bin_min[b], bin_max[b], r->bmin, r->bmax);
-		}
 		/* suffix sweep: area and count right of each plane */
 		box_reset (amin, amax);
 		acc = 0;
@@ -337,6 +403,26 @@ build_node (BuildCtx *ctx,
 	(void)alloc_node (ctx);
 	ctx->nodes[ni].first = (gint32)left;
 	ctx->nodes[ni].count = 0;
+	if (count > BVH_ASIDE && depth < MIN (BVH_MOST_ASIDE, g_bit_storage (g_get_num_processors () - 1u)))
+	{
+		/* one half on another thread; put together the tree is the same, node for node */
+		Aside    other = { *ctx, mid, end, depth + 1u };
+		BuildCtx one = *ctx;
+		GThread *thread;
+
+		one.nodes = NULL;
+		one.n_nodes = one.cap_nodes = 0;
+		(void)alloc_node (&one);
+		thread = g_thread_try_new ("lrg-bvh", build_aside, &other, NULL);
+		if (thread == NULL)
+			(void)build_aside (&other);
+		build_node (&one, 0, start, mid, depth + 1u);
+		if (thread != NULL)
+			(void)g_thread_join (thread);
+		join_nodes (ctx, left, &one);
+		join_nodes (ctx, left + 1u, &other.ctx);
+		return;
+	}
 	build_node (ctx, left, start, mid, depth + 1u);
 	build_node (ctx, left + 1u, mid, end, depth + 1u);
 }

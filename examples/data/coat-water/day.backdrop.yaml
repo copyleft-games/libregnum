@@ -1,0 +1,13 @@
+# day.backdrop.yaml - examples/coat-water.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+sky: cloudy
+scenery: meadow
+foreground: false
+time-of-day: 15.0
+sun-heading: 60.0
+seed: 9
+haze: 0.3
+image-width: 1024
+light: Sun

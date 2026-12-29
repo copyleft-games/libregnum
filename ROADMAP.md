@@ -1,10 +1,20 @@
 # Libregnum Roadmap
 
-Last updated: 2026-12-27
+Last updated: 2026-12-29
 
 ## Recently Shipped
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
+
+### v0.45.0: soft things, living bodies, hair
+
+Everything is a part of the material system and off until a project, level or thing says so; off is the same as 0.44 to the last bit.
+
+- **Soft** (`src/soft/`): one solver for rods, soft bodies and springs; pillows, mattresses, balls and air beds; jelly that tears.
+- **Living bodies** (`src/physics/lrg-living-*`): people with muscles of limited strength who keep their balance, step, fall, hold on and get up.
+- **Flesh, hair, coats, hats** (`src/person/`, `src/groom/`, `src/substance/lrg-coat-*`): soft parts of people, hair that swings and touches, hair styles, water in fur, headwear.
+- **Tools**: the Hair page, soft things on the test bench, nine examples.
+- **Remaining**: contact memory and warmth by places are not saved; no animals with living bodies; hands do not hold ropes, meshes or people; pushed aside with 0.55 to 0.70 N s/kg about half stay up, where all people do; costs have to be measured again on a quiet machine.
 
 ### v0.44.2: a level at rest is left at rest
 

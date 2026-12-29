@@ -1,0 +1,32 @@
+# combat-helmet.shape.yaml - a helmet of aramid with a strap, for the head of data/hair
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: union
+  location: [0, 1.62, 0]
+  color: [0.27, 0.29, 0.20]
+  children:
+    - type: union
+      children:
+        - type: subtract
+          smooth: 0.003
+          children:
+            - {type: ellipsoid, name: shell, radii: [0.1350, 0.1260, 0.1150], location: [-0.012, 0.034, 0]}
+            - {type: ellipsoid, name: room, radii: [0.1260, 0.1170, 0.1060], location: [-0.012, 0.034, 0]}
+            - {type: box, name: below, size: [0.5, 0.2, 0.5], location: [0.0, -0.096, 0]}
+            - {type: box, name: before the face, size: [0.2, 0.2, 0.5], round: 0.01, location: [0.134, -0.058, 0]}
+        - type: subtract
+          name: pads
+          color: [0.10, 0.10, 0.09]
+          children:
+            - type: intersect
+              children:
+                - {type: ellipsoid, radii: [0.1265, 0.1175, 0.1065], location: [-0.012, 0.034, 0]}
+                - type: union
+                  children:
+                    - {type: box, size: [0.5, 0.034, 0.055], round: 0.005, location: [0, 0.066, 0]}
+                    - {type: box, size: [0.055, 0.034, 0.5], round: 0.005, location: [-0.012, 0.066, 0]}
+                    - {type: sphere, radius: 0.034, location: [-0.012, 0.150, 0]}
+            - {type: ellipsoid, name: head, radii: [0.1090, 0.1000, 0.0870], location: [-0.012, 0.034, 0]}

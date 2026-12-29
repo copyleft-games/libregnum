@@ -1868,4 +1868,5 @@ _lrg_substance_bench_register_tests (void)
 	lrg_substance_test_register_option ("scratch", "temperature", "K", 293.15, 20.0, 3000.0, "how warm it is");
 
 	_lrg_substance_bench_register_time ();
+	_lrg_soft_bench_register ();
 }

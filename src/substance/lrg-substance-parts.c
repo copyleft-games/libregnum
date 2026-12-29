@@ -13,6 +13,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-coat-private.h"
+#include "../groom/lrg-groom-motion-private.h"
 #include "lrg-ballistics-private.h"
 #include "lrg-substance-parts.h"
 #include "lrg-make-level-private.h"
@@ -140,7 +142,13 @@ static const struct
 	{ "bleeding", "wounds bleed: clothes soak, floors get pools", "blood bleed gore" },
 	{ "bending", "what is bent goes by real laws: rubber stretches in a curve, wood crumples, tempered glass has a pressed skin", "sections laws" },
 	{ "ballistics", "what flies keeps its balance or turns over, and glances off what it meets at a slant", "ricochet ricochets glancing yaw keyholing bullets" },
-	{ "striking", "two that strike each other share one blow; nails and stakes can be driven", "strike strikes blows hammering nailing" }
+	{ "striking", "two that strike each other share one blow; nails and stakes can be driven", "strike strikes blows hammering nailing" },
+	{ "coats", "hair, fur, wool and feathers keep water out or let it in, clump, get heavy, drip and dry", "coat fur feathers wool plumage" },
+	{ "strands", "hair, manes and tails near by swing, rub and lie on what is near: a few strands are worked out, the others follow", "hair mane tail guides" },
+	{ "soft", "what gives springs back or stays bent: rods, springs, cushions, balls", "springs spring rods cushions elastic softbody" },
+	{ "dynamics", "what tumbles keeps its spin, and two that rub push each other at one place", "gyroscopic tumbling" },
+	{ "living", "people brace, stumble, catch themselves and get up", "balance ragdolls stumbling" },
+	{ "flesh", "the soft parts of people come after their bones, are pressed flat and soften falls", "fat muscles belly cheeks wobble" }
 };
 
 /* What each costs a game, for whoever switches it on: from the tables "Speed" and "Cost"
@@ -169,7 +177,13 @@ static const struct
 	{ "bleeding", "for a person who bleeds near by 25 us a step of the level, their cloth on a thread, and some 0.2 ms of the processor to draw what is stained and the floor" },
 	{ "bending", "nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long" },
 	{ "ballistics", "2 us for 100 m of a bullet its spin holds, some 350 for one that turns over; 1 to 50 us for each thing it glances off; nothing while nobody shoots" },
-	{ "striking", "5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail" }
+	{ "striking", "5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail" },
+	{ "coats", "20 us a step for a wet coat of 256 spots, 80 for 1024; a dry one next to nothing; what looks different is drawn anew, 0.1 to 1 ms for a patch" },
+	{ "strands", "120 guides 0.2 ms a step on the thread of the level and 5 to 9 ms on another; five heads close together 0.9 ms and 45 to 50 ms on five others, for which it waits when they are late; less beyond 3 m; 0.3 to 0.7 s once; what follows them is moved on the card" },
+	{ "soft", "some 90 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, 5 for a pillow, 8 to 13 for a mattress or an air bed that somebody falls on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing" },
+	{ "dynamics", "0.15 us a step for each body that turns, but for balls" },
+	{ "living", "a look at what is near them; some 80 us a step for each who is pushed, stumbles or gets up, solver and all; 3 standing at rest" },
+	{ "flesh", "some 120 us a step for somebody who moves and is seen, 210 for one who lies on a floor in physics, and near by 0.6 ms a picture to move and shade their skin; 12 ms once; who stands unseen nothing; a blanket or strands of hair on somebody 2 to 15 ms a step, by how fine they are" }
 };
 
 static KnownPart *
@@ -205,6 +219,8 @@ ensure_known (void)
 	_lrg_make_know_parts ();
 	_lrg_ballistics_know ();
 	_lrg_strike_know ();
+	_lrg_coat_know ();
+	_lrg_groom_motion_know ();
 	/* a file may name them before anything has a weight */
 	_lrg_weight_settings_register_parts ();
 	for (i = 0; i < G_N_ELEMENTS (engine_costs); i++)
@@ -308,6 +324,8 @@ lrg_substance_part_list_settings (const gchar *part)
 
 	g_return_val_if_fail (part != NULL, NULL);
 	enter ();
+	/* before a name is looked up: it may not be a word yet */
+	ensure_known ();
 	p = find_known (g_quark_try_string (part));
 	for (i = 0; p != NULL && i < p->settings->len; i++)
 		g_strv_builder_add (names, g_quark_to_string (((KnownSetting *) g_ptr_array_index (p->settings, i))->name));
@@ -323,6 +341,8 @@ lrg_substance_part_describe (const gchar *part,
 
 	g_return_val_if_fail (part != NULL, NULL);
 	enter ();
+	/* before a name is looked up: it may not be a word yet */
+	ensure_known ();
 	if (setting == NULL)
 	{
 		const KnownPart *p = find_known (g_quark_try_string (part));
@@ -363,6 +383,8 @@ lrg_substance_part_describe_cost (const gchar *part)
 
 	g_return_val_if_fail (part != NULL, NULL);
 	enter ();
+	/* before a name is looked up: it may not be a word yet */
+	ensure_known ();
 	p = find_known (g_quark_try_string (part));
 	text = p != NULL ? g_strdup (p->cost) : NULL;
 	g_rec_mutex_unlock (&lock);

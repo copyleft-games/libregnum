@@ -355,6 +355,134 @@ test_cloth_world_collision (void)
 	g_assert_cmpfloat (p[1], <, 0.2f);
 }
 
+/* m by which the mesh of a cloth is in a box that lies below 0, or in a ball: not only its
+ * corners, but the triangles between them. */
+static void
+find_deepest (LrgCloth     *cloth,
+              const gfloat *half,
+              const gfloat *ball,
+              gfloat        radius,
+              gfloat       *out)
+{
+	const guint32 *t;
+	const gfloat  *x = lrg_cloth_get_positions (cloth, NULL);
+	guint          n, i, a, b, k;
+
+	t = lrg_cloth_get_indices (cloth, &n);
+	out[0] = out[1] = 0.0f;
+	for (i = 0; i < n; i += 3)
+		for (a = 0; a <= 3; a++)
+			for (b = 0; b <= 3 - a; b++)
+			{
+				gfloat p[3], in = G_MAXFLOAT, far = 0.0f;
+
+				for (k = 0; k < 3; k++)
+				{
+					p[k] = ((3 - a - b) * x[3 * t[i] + k] + a * x[3 * t[i + 1] + k] + b * x[3 * t[i + 2] + k]) / 3.0f;
+					in = MIN (in, half[k] - fabsf (p[k] + (k == 1 ? half[1] : 0.0f)));
+					far += (p[k] - ball[k]) * (p[k] - ball[k]);
+				}
+				out[0] = MAX (out[0], in);
+				out[1] = MAX (out[1], radius - sqrtf (far));
+			}
+}
+
+/* A ball falls on a sheet over a box.  The nearest of the two kept the sheet off, and pushed
+ * it into the other one: 8 to 45 mm. */
+static void
+test_cloth_between (void)
+{
+	static const struct
+	{
+		const gchar *name;
+		gfloat       half[3];
+		gfloat       radius, mass, speed, x;
+	} cases[] = {
+		{ "4 kg from 30 cm", { 0.4f, 0.2f, 0.4f }, 0.12f, 4.0f, 0.0f, 0.0f },
+		{ "4 kg on a board of 2 cm", { 0.4f, 0.01f, 0.4f }, 0.12f, 4.0f, 0.0f, 0.0f },
+		{ "1 kg at 15 m/s", { 0.4f, 0.2f, 0.4f }, 0.06f, 1.0f, 15.0f, 0.0f },
+		{ "4 kg on an edge", { 0.2f, 0.2f, 0.4f }, 0.12f, 4.0f, 0.0f, 0.19f },
+	};
+	guint i, apart, s;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+		for (apart = 0; apart < 2; apart++)
+		{
+			g_autoptr(LrgCloth)         cloth = make_flat (41, 1.0f, 0.0f, 0.03f, 0.0f);
+			g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+			g_autoptr(LrgPhysicsShape)  box = lrg_physics_shape_new_box (cases[i].half[0], cases[i].half[1], cases[i].half[2]);
+			g_autoptr(LrgPhysicsShape)  round = lrg_physics_shape_new_sphere (cases[i].radius);
+			const gfloat                down[3] = { 0.0f, -9.81f, 0.0f }, fast[3] = { 0.0f, -cases[i].speed, 0.0f };
+			const gfloat                below[3] = { 0.0f, -cases[i].half[1], 0.0f }, above[3] = { cases[i].x, cases[i].radius + 0.3f, 0.0f };
+			gfloat                      at[3], deep[2], most = 0.0f;
+			guint                       id, ball;
+
+			g_assert_true (lrg_dynamics_world_set_gravity (world, down, NULL));
+			g_assert_true (lrg_dynamics_world_add_body (world, box, LRG_DYNAMICS_BODY_STATIC, 0.0f, below, NULL, &id, NULL));
+			lrg_cloth_set_dynamics_world (cloth, world, LRG_PHYSICS_LAYERS_ALL);
+			g_assert_false (lrg_cloth_get_keeps_apart (cloth));
+			lrg_cloth_set_keeps_apart (cloth, apart > 0);
+			g_assert_cmpint (lrg_cloth_get_keeps_apart (cloth), ==, apart > 0);
+			for (s = 0; s < 120; s++)
+				lrg_cloth_step (cloth, DT);
+			g_assert_true (lrg_dynamics_world_add_body (world, round, LRG_DYNAMICS_BODY_DYNAMIC, cases[i].mass, above, NULL, &ball, NULL));
+			g_assert_true (lrg_dynamics_world_set_linear_velocity (world, ball, fast, NULL));
+			g_assert_true (lrg_dynamics_world_set_ccd (world, ball, TRUE, NULL));
+			for (s = 0; s < 120; s++)
+			{
+				lrg_cloth_step (cloth, DT);
+				g_assert_true (lrg_dynamics_world_step (world, DT, NULL, NULL));
+				g_assert_true (lrg_dynamics_world_get_position (world, ball, at, NULL));
+				find_deepest (cloth, cases[i].half, at, cases[i].radius, deep);
+				most = MAX (most, deep[0]);
+			}
+			g_test_message ("%s, %s: the sheet is up to %.1f mm in the box, at the end %.1f, and %.1f in the ball, which lies %.1f mm above the box", cases[i].name,
+			                apart ? "held apart" : "not", 1e3 * most, 1e3 * deep[0], 1e3 * deep[1], 1e3 * (at[1] - cases[i].radius));
+			/* unless asked for, it is as it always was */
+			if (!apart)
+				continue;
+			g_assert_cmpfloat (most, <, 0.005f);
+			g_assert_cmpfloat (deep[1], <, 0.001f);
+			g_assert_cmpfloat (at[1] - cases[i].radius, >, 0.003f);
+			g_assert_cmpfloat (at[1] - cases[i].radius, <, 0.007f);
+			/* once the sheet is gone it comes down to the box */
+			lrg_cloth_set_dynamics_world (cloth, NULL, 0);
+			g_assert_true (lrg_dynamics_world_wake_body (world, ball, NULL));
+			for (s = 0; s < 60; s++)
+				g_assert_true (lrg_dynamics_world_step (world, DT, NULL, NULL));
+			g_assert_true (lrg_dynamics_world_get_position (world, ball, at, NULL));
+			g_assert_cmpfloat (at[1] - cases[i].radius, <, 0.002f);
+		}
+}
+
+/* shapes given to the cloth itself, in both orders: the last one won */
+static void
+test_cloth_between_colliders (void)
+{
+	const gfloat up[3] = { 0.0f, 1.0f, 0.0f }, half[3] = { 10.0f, 10.0f, 10.0f };
+	guint        order, s;
+
+	for (order = 0; order < 2; order++)
+	{
+		g_autoptr(LrgCloth) cloth = make_flat (41, 1.0f, 0.0f, 0.02f, 0.0f);
+		const gfloat        ball[3] = { 0.0f, 0.12f, 0.0f };
+		gfloat              deep[2];
+
+		lrg_cloth_set_keeps_apart (cloth, TRUE);
+		if (order == 0)
+			(void) lrg_cloth_add_plane (cloth, up, 0.0f);
+		(void) lrg_cloth_add_sphere (cloth, ball, 0.12f);
+		if (order == 1)
+			(void) lrg_cloth_add_plane (cloth, up, 0.0f);
+		for (s = 0; s < 120; s++)
+			lrg_cloth_step (cloth, DT);
+		find_deepest (cloth, half, ball, 0.12f, deep);
+		g_test_message ("the plane %s: %.1f mm in it, %.1f in the ball", order ? "last" : "first", 1e3 * deep[0], 1e3 * deep[1]);
+		g_assert_cmpfloat (deep[0], <, 0.002f);
+		g_assert_cmpfloat (deep[1], <, 0.002f);
+	}
+}
+
 /* A hard bone attachment follows the bone exactly; the rest of the cloth follows. */
 static void
 test_cloth_bone_attachment (void)
@@ -775,6 +903,29 @@ test_cloth_component_physics (void)
 	g_assert_cmpfloat (closest, >=, 0.4f + 0.01f - 5e-3f);
 }
 
+/* a corner that somebody else keeps off something, for one step */
+static void
+test_vertex_plane (void)
+{
+	g_autoptr(LrgCloth) cloth = lrg_cloth_new_grid (4, 4, 0.3f, 0.3f);
+	const gfloat        plane[4] = { 0.0f, 1.0f, 0.0f, -0.5f }, none[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	guint               i, k;
+
+	g_assert_false (lrg_cloth_set_vertex_plane (cloth, 16, plane));
+	g_assert_false (lrg_cloth_set_vertex_plane (cloth, 0, none));
+	for (i = 0; i < 120; i++)
+	{
+		for (k = 0; k < 16; k++)
+			g_assert_true (lrg_cloth_set_vertex_plane (cloth, k, plane));
+		lrg_cloth_step (cloth, 1.0f / 60.0f);
+	}
+	for (k = 0; k < 16; k++)
+		g_assert_cmpfloat (lrg_cloth_get_positions (cloth, NULL)[3 * k + 1], >, -0.501f);
+	for (i = 0; i < 30; i++)
+		lrg_cloth_step (cloth, 1.0f / 60.0f);
+	g_assert_cmpfloat (lrg_cloth_get_positions (cloth, NULL)[1], <, -0.6f);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -787,6 +938,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/cloth/collision/capsule", test_cloth_capsule_collision);
 	g_test_add_func ("/cloth/collision/plane-box", test_cloth_plane_box);
 	g_test_add_func ("/cloth/collision/world", test_cloth_world_collision);
+	g_test_add_func ("/cloth/between", test_cloth_between);
+	g_test_add_func ("/cloth/between/colliders", test_cloth_between_colliders);
 	g_test_add_func ("/cloth/bone-attachment", test_cloth_bone_attachment);
 	g_test_add_func ("/cloth/transform-pins", test_cloth_transform_pins);
 	g_test_add_func ("/cloth/wind", test_cloth_wind);
@@ -797,5 +950,6 @@ main (int argc, char *argv[])
 	g_test_add_func ("/cloth/perf", test_cloth_perf);
 	g_test_add_func ("/cloth/component", test_cloth_component);
 	g_test_add_func ("/cloth/component/physics", test_cloth_component_physics);
+	g_test_add_func ("/cloth/vertex-plane", test_vertex_plane);
 	return g_test_run ();
 }

@@ -1,0 +1,113 @@
+* Make Your Own Hair Style
+:PROPERTIES:
+:CUSTOM_ID: own-style
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Groom]]* > Make your own hair style
+#+end_quote
+
+From nothing to somebody in a level who wears it. What each word means is on the page of [[file:styles.org][LrgHairStyle]]. Since 0.45.
+
+** In the editor
+:PROPERTIES:
+:CUSTOM_ID: own-style-editor
+:END:
+1. Open your project and choose *Studio > Hair Styles* in the command palette, or the tab *Hair* beside the viewport.
+2. Choose a style in the list at the top left: those of the project come first, then those of the engine.
+3. Move the sliders. The head shows it at once, with a seventh of the hairs while something moves and with all of them a second later. Numbers can be typed, with =mm=, =cm= or =m=.
+4. *Turn*, *Wind* (4 m/s) and *Wet* show how it moves. Drag the picture to go round the head, use the wheel to come nearer. *Their Head* takes the head of the person who is selected in the level.
+5. Write a name and press *Make My Own*. From then on each change is written into =hair/styles.hair.yaml= of the project when nothing has moved for a third of a second, as one step that can be undone.
+6. Select somebody in the level (a node with =person3d=) and press *Give to Person*. The line of the hair in their =.person.yaml= is changed and nothing else in it; a beard or brows become a part of their own. The file has to be in the project.
+
+*One place of the head* has a list of places: =top=, =sides=, =left=, =nape= and so on. What one says there holds for that place alone; a dash means "as elsewhere", and *As Elsewhere* takes it all back. *Tied up* adds tails, braids and buns, each with the hair it holds.
+
+** The file
+:PROPERTIES:
+:CUSTOM_ID: own-style-file
+:END:
+It is short, for it says only what is different from the style it is built on. It may be written by hand as well; the panel sees that.
+
+#+begin_src yaml
+type: hair-styles
+styles:
+  - name: robin-s-cut
+    title: "Robin's cut"
+    from: "style:long"
+    ends: 0.34
+    streaks: 0.35
+    streak-color: 0.51 0.045 0.021
+    regions:
+    - {place: left-half, length: 0.004}
+#+end_src
+
+=from= is a preset (=style:NAME=), another style of the same file (=NAME=) or one of another file (=FILE#NAME=), and that may be built on a third one. When the first is changed, so are all that are built on it.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: own-style-level
+:END:
+#+begin_src yaml
+# people/robin.person.yaml
+- {name: hair, groom: "../hair/styles.hair.yaml#robin-s-cut", on: head, material: hair.rmat, tint_skin: true}
+#+end_src
+
+Hair swings where the part =strands= is switched on: =materials: {strands: on}= in the level file, or on the page *Switches* of the test bench.
+
+** Without the panel
+:PROPERTIES:
+:CUSTOM_ID: own-style-without
+:END:
+The same in a terminal, or for an agent with the MCP tools =hair_list=, =hair_get=, =hair_make=, =hair_set=, =hair_use= and =hair_show=:
+
+#+begin_src sh
+lrgeditorctl hair make "Robin's cut" long
+lrgeditorctl hair set robin-s-cut ends 0.34
+lrgeditorctl hair set robin-s-cut left-half.length 0.004
+lrgeditorctl hair set robin-s-cut tie.1.kind braid
+lrgeditorctl hair use robin-s-cut --node Robin
+lrgeditorctl hair show robin-s-cut wind=true
+#+end_src
+
+And in code:
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgHairStyle)  style = lrg_hair_style_new ();
+	g_autoptr(LrgHairStyle)  bob = NULL;
+	g_autoptr(LrgHairRegion) nape = lrg_hair_region_new (LRG_HAIR_PLACE_NAPE);
+	g_autoptr(GError)        error = NULL;
+	g_autofree gchar        *text = NULL;
+
+	bob = lrg_hair_style_new_preset ("bob", &error);
+	g_assert_no_error (error);
+	lrg_hair_style_set_base (style, "style:bob", bob);
+	g_object_set (style, "name", "short-behind", "ends", 0.21f, NULL);
+	/* 5 mm in the nape */
+	g_object_set (nape, "length", 0.005f, NULL);
+	lrg_hair_style_add_region (style, nape);
+	text = lrg_hair_style_save_to_data (style, &error);
+	g_assert_no_error (error);
+	g_print ("%s", text);
+	return 0;
+}
+#+end_src
+
+** Limitations
+:PROPERTIES:
+:CUSTOM_ID: own-style-limitations
+:END:
+- Places have names; there is no brush that paints them. For a pattern of your own save the groom as an =.rgroom= and use its masks.
+- Waves are the same all over the head.
+- Hair is not stopped by the shoulders of somebody else while it is made: the head of the panel has shoulders of its own, *Their Head* has none.
+- A style is not changed while a level plays; it is read when a person is made.
+- The gusts of the panel are a guess, not weather.
+- Soaked long hair gathers into few thick locks, more so than on most heads.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: own-style-see-also
+:END:
+- [[file:styles.org][LrgHairStyle]]
+- [[file:../../editor/ipc-protocol.org::#ipc-hair][The requests hair.*]]

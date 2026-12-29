@@ -70,6 +70,13 @@ typedef enum {
 	DYN_SHAPE_GENERIC = 4
 } DynShape;
 
+/* a pair of slots with a cloth between them */
+typedef struct
+{
+	guint64 key;
+	gfloat  distance;
+} Between;
+
 /* what a constraint holds within a body */
 typedef struct
 {
@@ -91,6 +98,7 @@ typedef struct
 	gboolean             sensor;
 	gboolean             material_set;
 	gboolean             is_plane;
+	gboolean             careful;         /* solved with more rounds than the rest */
 	guint                quiet;
 	guint                sleep_group;
 	guint                order;           /* canonical rank; the slot until a contact state is imported */
@@ -121,6 +129,16 @@ typedef struct
 	guint                proxy;
 	GArray              *debug_mesh;
 	GArray              *riders;         /* DynRider; NULL for nearly all */
+	gboolean             newcomer;       /* it came after was_v was noted */
+	gfloat               was_v[3];       /* before anybody pushed in this substep; only while losses are counted */
+	gfloat               was_w[3];
+	gfloat               then_v[3];      /* once weight, forces and damping have done theirs */
+	gfloat               then_w[3];
+	gfloat               got[3];         /* N s and N m s from contacts and joints */
+	gfloat               got_turn[3];
+	gfloat               effusivity;     /* J/(m2 K s^1/2); 0: nobody said */
+	gdouble              rubbed;         /* J of what it lost with others that is its share */
+	gdouble              struck;
 } DynBody;
 
 typedef enum {
@@ -223,7 +241,13 @@ struct _LrgDynamicsWorld
 	/* What two bodies are to each other (0.38); NULL: the mean of both. */
 	gfloat              pressed_dt;   /* of the substep the impulses are of */
 	guint               bearing;      /* who asked for it; 0: nobody */
+	GArray             *between;      /* Between: pairs with a cloth between them, for one substep; NULL: never any */
+	guint               careful;      /* more rounds for the bodies marked with it; 0: nobody */
 	gfloat              bear_ratio;
+	gboolean            keeps_spin;   /* lrg_dynamics_world_set_keeps_spin () */
+	gboolean            counts_losses;
+	gdouble             joined;       /* J that all but contacts took between bodies */
+	gboolean            one_place;    /* lrg_dynamics_world_set_pushes_at_one_place () */
 	GArray             *borne;        /* Bearer: those that count as heavier now */
 	GArray             *bear_mass;    /* Row by slot, scratch */
 	LrgDynamicsPairFunc pair_func;
@@ -1069,6 +1093,7 @@ init_body (LrgDynamicsWorld    *self,
 	body = &self->bodies[slot];
 	body->used = TRUE;
 	body->alive = TRUE;
+	body->newcomer = TRUE;
 	body->allow_sleep = TRUE;
 	body->kind = kind;
 	body->skind = skind;
@@ -1495,8 +1520,10 @@ apply_pair (LrgDynamicsWorld *self,
 	 * the speed of touching.  Steps that change the speed first and then the place are
 	 * half a step's fall off the parabola, down and up. */
 	/* one who counted as heavy a moment ago and no longer does would be shot away by what
-	 * he bore then: nobody begins with more than sixteen times the weight he has now */
-	if (self->bearing > 0 && begins > 32.0f * least)
+	 * he bore then: nobody begins with more than sixteen times the weight he has now.  But
+	 * for a foot of somebody who lives: it weighs a kilogram and bears the rest of him by
+	 * its joints, and would begin each step with half of that and sink into the ground */
+	if (self->bearing > 0 && begins > 32.0f * least && !self->bodies[m->a].careful && !self->bodies[m->b].careful)
 	{
 		const gfloat part = 32.0f * least / begins;
 
@@ -1522,7 +1549,7 @@ apply_pair (LrgDynamicsWorld *self,
 	for (i = 0; i < m->n_points; i++)
 	{
 		LrgDynContactPoint *p = &m->points[i];
-		const gfloat        gap = MAX (m->sink - p->depth, 0.0f);
+		const gfloat        gap = MAX (m->sink - m->apart - p->depth, 0.0f);
 		gfloat              up;
 
 		if (p->due > 0.0f)
@@ -1549,6 +1576,19 @@ apply_pair (LrgDynamicsWorld *self,
 	}
 }
 
+/* m of cloth between the two of @key */
+static gfloat
+find_between (const LrgDynamicsWorld *self,
+              guint64                 key)
+{
+	guint i;
+
+	for (i = 0; self->between != NULL && i < self->between->len; i++)
+		if (g_array_index (self->between, Between, i).key == key)
+			return g_array_index (self->between, Between, i).distance;
+	return 0.0f;
+}
+
 /* Start a manifold between slots a (A) and b (B). */
 static void
 manifold_begin (LrgDynamicsWorld *self,
@@ -1571,6 +1611,7 @@ manifold_begin (LrgDynamicsWorld *self,
 	m->kind = kind;
 	m->sub_shape_a = LRG_PHYSICS_NO_SUB_SHAPE;
 	m->sub_shape_b = LRG_PHYSICS_NO_SUB_SHAPE;
+	m->apart = find_between (self, m->key);
 	mix_materials (self, m);
 }
 
@@ -1606,7 +1647,7 @@ emit_point (LrgDynManifold *m,
 	lrg_dyn_quat_inv_rotate (m->body_b->orientation, rel, p->local_b);
 	/* Touching includes exact contact (depth 0): a body resting exactly on
 	 * a surface reports the contact, as the 0.8 world did. */
-	if (depth >= 0.0f)
+	if (depth + m->apart >= 0.0f)
 		m->flags |= LRG_DYN_MANIFOLD_TOUCHING;
 }
 
@@ -2139,6 +2180,7 @@ reuse_cached (LrgDynamicsWorld *self,
 		m.body_a = a;
 		m.body_b = b;
 		m.flags &= ~(LRG_DYN_MANIFOLD_TOUCHING | LRG_DYN_MANIFOLD_ACTIVE);
+		m.apart = find_between (self, key);
 		lrg_dyn_quat_rotate (a->orientation, m.normal_local_a, m.normal);
 		for (q = 0; q < m.n_points; q++)
 		{
@@ -2158,7 +2200,7 @@ reuse_cached (LrgDynamicsWorld *self,
 			p->depth = (p->world_a[0] - p->world_b[0]) * m.normal[0] +
 			           (p->world_a[1] - p->world_b[1]) * m.normal[1] +
 			           (p->world_a[2] - p->world_b[2]) * m.normal[2];
-			if (p->depth >= 0.0f)
+			if (p->depth + m.apart >= 0.0f)
 				m.flags |= LRG_DYN_MANIFOLD_TOUCHING;
 		}
 		m.closing_speed = closing_speed (&m);
@@ -3557,6 +3599,155 @@ integrate_velocities (LrgDynamicsWorld *self,
 	}
 }
 
+/* v' = q v q^-1, for a q of any length but 0; @back: the other way */
+static void
+turn_by (const gdouble *q,
+         const gdouble *v,
+         gboolean       back,
+         gdouble       *out)
+{
+	const gdouble s = back ? -q[3] : q[3], all = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+	gdouble       t[3], u[3];
+	guint         k;
+
+	for (k = 0; k < 3u; k++)
+		t[k] = 2.0 / all * (q[(k + 1u) % 3u] * v[(k + 2u) % 3u] - q[(k + 2u) % 3u] * v[(k + 1u) % 3u]);
+	for (k = 0; k < 3u; k++)
+		u[k] = v[k] + s * t[k] + q[(k + 1u) % 3u] * t[(k + 2u) % 3u] - q[(k + 2u) % 3u] * t[(k + 1u) % 3u];
+	memcpy (out, u, sizeof u);
+}
+
+/* w' of turn_freely () by Newton's method; it takes two or three rounds.  FALSE: it did not get there,
+ * as when a thin body turns by some radians in the step */
+static gboolean
+find_spin (const gfloat  *inertia,
+           const gdouble *from,
+           gdouble        dt,
+           gdouble       *w)
+{
+	gdouble m[3], l[3], was = 0.0, is = 0.0, size = 0.0;
+	guint   i, k, round;
+
+	for (i = 0; i < 3u; i++)
+	{
+		w[i] = from[i];
+		for (k = 0; k < 3u; k++)
+		{
+			was += from[i] * inertia[3u * k + i] * from[k];
+			size += fabs (inertia[3u * k + i] * from[k]);
+		}
+	}
+	for (round = 0; round < 12u; round++)
+	{
+		gdouble f[3], j[9], off = 0.0, det;
+
+		for (k = 0; k < 3u; k++)
+			m[k] = 0.5 * (from[k] + w[k]);
+		for (i = 0; i < 3u; i++)
+			l[i] = inertia[i] * m[0] + inertia[3u + i] * m[1] + inertia[6u + i] * m[2];
+		for (i = 0; i < 3u; i++)
+		{
+			const guint a = (i + 1u) % 3u, b = (i + 2u) % 3u;
+
+			f[i] = dt * (m[a] * l[b] - m[b] * l[a]);
+			for (k = 0; k < 3u; k++)
+			{
+				f[i] += inertia[3u * k + i] * (w[k] - from[k]);
+				/* m x I m, by w */
+				j[3u * i + k] = inertia[3u * k + i] + 0.5 * dt * (m[a] * inertia[3u * k + b] - m[b] * inertia[3u * k + a]);
+			}
+			j[3u * i + b] += 0.5 * dt * l[a] * -1.0;
+			j[3u * i + a] += 0.5 * dt * l[b];
+			off += fabs (f[i]);
+		}
+		if (off <= 1e-10 * size)
+			break;
+		det = j[0] * (j[4] * j[8] - j[5] * j[7]) - j[1] * (j[3] * j[8] - j[5] * j[6]) + j[2] * (j[3] * j[7] - j[4] * j[6]);
+		if (!(fabs (det) > 0.0) || !isfinite (det))
+			return FALSE;
+		w[0] -= (f[0] * (j[4] * j[8] - j[5] * j[7]) - j[1] * (f[1] * j[8] - j[5] * f[2]) + j[2] * (f[1] * j[7] - j[4] * f[2])) / det;
+		w[1] -= (j[0] * (f[1] * j[8] - j[5] * f[2]) - f[0] * (j[3] * j[8] - j[5] * j[6]) + j[2] * (j[3] * f[2] - f[1] * j[6])) / det;
+		w[2] -= (j[0] * (j[4] * f[2] - f[1] * j[7]) - j[1] * (j[3] * f[2] - f[1] * j[6]) + f[0] * (j[3] * j[7] - j[4] * j[6])) / det;
+	}
+	for (i = 0; i < 3u; i++)
+		for (k = 0; k < 3u; k++)
+			is += w[i] * inertia[3u * k + i] * w[k];
+	/* what is solved has the same energy but for the last digits; anything else is no solution */
+	if (round == 12u || !isfinite (is) || fabs (is - was) > 1e-4 * was)
+		return FALSE;
+	if (is > was)
+		for (k = 0; k < 3u; k++)
+			w[k] *= sqrt (was / is);
+	return TRUE;
+}
+
+#define MOST_PARTS (1024u)       /* of a step that is too long for one who spins fast */
+
+/* The spin of a body that turns freely, for a step of @dt: what stays is its inertia by its angular
+ * velocity, seen from the world, and its energy.  In the space of the body
+ *
+ *     I (w' - w) = - dt m x I m,   m = (w + w') / 2
+ *
+ * keeps both, however long the step (tests/proofs/, gyro_keeps_energy and gyro_keeps_spin), when the body
+ * turns by m, as lrg_dyn_quat_add_rotation () does it.  Where w' is not found the step is cut in halves
+ * until it is: each part keeps both.  All of it in double: by a quaternion that is of length 1 but for
+ * the last digit of a float, a body got 2e-7 more or less energy in each step, always the same way.
+ *
+ * FALSE for what turns alike about all its axes, or where even that finds nothing: then it goes on
+ * as it did. */
+static gboolean
+turn_freely (LrgSolverBody *sb,
+             gfloat         dt)
+{
+	gfloat  inertia[9];
+	gdouble q[4], w[3], world[3];
+	guint   k, part, parts;
+
+	if (!lrg_dyn_mat3_invert (sb->inv_inertia_local, inertia))
+		return FALSE;
+	if (inertia[0] == inertia[4] && inertia[4] == inertia[8] && inertia[1] == 0.0f && inertia[2] == 0.0f && inertia[5] == 0.0f)
+		return FALSE;
+	for (parts = 1u; parts <= MOST_PARTS; parts *= 2u)
+	{
+		const gdouble h = (gdouble) dt / parts;
+
+		for (k = 0; k < 4u; k++)
+			q[k] = sb->orientation[k];
+		for (k = 0; k < 3u; k++)
+			world[k] = sb->angular_velocity[k];
+		turn_by (q, world, TRUE, w);
+		for (part = 0; part < parts; part++)
+		{
+			gdouble next[3], m[3], was[4], size;
+
+			if (!find_spin (inertia, w, h, next))
+				break;
+			for (k = 0; k < 3u; k++)
+				m[k] = 0.25 * h * (w[k] + next[k]);
+			/* q (1, m), which is (1, m in the world) q */
+			memcpy (was, q, sizeof was);
+			for (k = 0; k < 3u; k++)
+				q[k] = was[k] + was[3] * m[k] + was[(k + 1u) % 3u] * m[(k + 2u) % 3u] - was[(k + 2u) % 3u] * m[(k + 1u) % 3u];
+			q[3] = was[3] - was[0] * m[0] - was[1] * m[1] - was[2] * m[2];
+			size = sqrt (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+			for (k = 0; k < 4u; k++)
+				q[k] /= size;
+			memcpy (w, next, sizeof next);
+		}
+		if (part == parts)
+			break;
+	}
+	if (parts > MOST_PARTS)
+		return FALSE;
+	for (k = 0; k < 4u; k++)
+		q[k] = sb->orientation[k] = (gfloat) q[k];
+	turn_by (q, w, FALSE, world);
+	for (k = 0; k < 3u; k++)
+		sb->angular_velocity[k] = (gfloat) world[k];
+	lrg_dyn_solver_body_update_inertia (sb);
+	return TRUE;
+}
+
 static void
 integrate_positions (LrgDynamicsWorld *self,
                      gfloat            dt)
@@ -3578,6 +3769,8 @@ integrate_positions (LrgDynamicsWorld *self,
 		body->sb.position[0] += body->sb.linear_velocity[0] * dt;
 		body->sb.position[1] += body->sb.linear_velocity[1] * dt;
 		body->sb.position[2] += body->sb.linear_velocity[2] * dt;
+		if (G_UNLIKELY (self->keeps_spin) && body_dynamic (body) && dot3 (body->sb.angular_velocity, body->sb.angular_velocity) > 1e-8f && turn_freely (&body->sb, dt))
+			continue;
 		theta[0] = body->sb.angular_velocity[0] * dt;
 		theta[1] = body->sb.angular_velocity[1] * dt;
 		theta[2] = body->sb.angular_velocity[2] * dt;
@@ -3633,6 +3826,152 @@ stands_on (LrgDynamicsWorld     *self,
 	*lower = up > 0.0f ? m->a : m->b;
 	*upper = up > 0.0f ? m->b : m->a;
 	return (m->flags & LRG_DYN_MANIFOLD_SENSOR) == 0u && m->n_points > 0 && fabsf (up) >= 0.5f && self->bodies[*upper].sb.inv_mass > 0.0f;
+}
+
+/* how fast two part along a row, twice the mean of before and after the substep */
+static gdouble
+find_parting (const DynBody   *a,
+              const DynBody   *b,
+              const gfloat    *way,
+              const LrgDynRow *row)
+{
+	gdouble all = 0.0;
+	guint   k;
+
+	for (k = 0; k < 3u; k++)
+		all += (gdouble) way[k] * ((gdouble) b->was_v[k] + b->sb.linear_velocity[k] - a->was_v[k] - a->sb.linear_velocity[k]) +
+		       (gdouble) row->rb_d[k] * ((gdouble) b->was_w[k] + b->sb.angular_velocity[k]) - (gdouble) row->ra_d[k] * ((gdouble) a->was_w[k] + a->sb.angular_velocity[k]);
+	return all;
+}
+
+static void
+note_speeds (LrgDynamicsWorld *self)
+{
+	guint i;
+
+	for (i = 0; i < self->n_slots; i++)
+	{
+		copy3 (self->bodies[i].was_v, self->bodies[i].sb.linear_velocity);
+		copy3 (self->bodies[i].was_w, self->bodies[i].sb.angular_velocity);
+		self->bodies[i].newcomer = FALSE;
+	}
+}
+
+/* a body that somebody added just before this substep came with the speed it was given */
+static void
+note_newcomers (LrgDynamicsWorld *self)
+{
+	guint i;
+
+	for (i = 0; i < self->n_slots; i++)
+		if (self->bodies[i].newcomer)
+		{
+			copy3 (self->bodies[i].was_v, self->bodies[i].sb.linear_velocity);
+			copy3 (self->bodies[i].was_w, self->bodies[i].sb.angular_velocity);
+			self->bodies[i].newcomer = FALSE;
+		}
+}
+
+/* what contacts and joints gave each, once they are solved */
+static void
+note_impulses (LrgDynamicsWorld *self)
+{
+	guint i, k;
+
+	for (i = 0; i < self->n_slots; i++)
+	{
+		DynBody *body = &self->bodies[i];
+		gfloat   inertia[9], turned[3];
+
+		memset (body->got, 0, sizeof body->got);
+		memset (body->got_turn, 0, sizeof body->got_turn);
+		if (!body->used || !body_dynamic (body) || body->sleeping)
+			continue;
+		for (k = 0; k < 3u; k++)
+		{
+			body->got[k] = (body->sb.linear_velocity[k] - body->then_v[k]) / body->sb.inv_mass;
+			turned[k] = body->sb.angular_velocity[k] - body->then_w[k];
+		}
+		if (lrg_dyn_mat3_invert (body->sb.inv_inertia, inertia))
+			lrg_dyn_mat3_mul_vec (inertia, turned, body->got_turn);
+	}
+}
+
+/* What impulses do to the energy of motion is each of them times the mean of the speeds before the first
+ * and after the last, in whatever order they come (tests/proofs/, impulses_work_by_the_mean).  Before
+ * and after are those of the whole substep, with what others push from "pre-substep" and "post-substep":
+ * a bed holds somebody up before weight and joints pull them down again, and by the speeds in between
+ * joints took 4 to 12 W of one who lay still.  So does a crate that stands still lose nothing.  Two
+ * that rub share it by how fast each takes up warmth, a blow and what nobody knows by halves. */
+static void
+count_losses (LrgDynamicsWorld *self)
+{
+	gdouble all = 0.0;
+	guint   i, k;
+
+	/* by all impulses there were: what contacts did not take, joints did */
+	for (i = 0; i < self->n_slots; i++)
+	{
+		const DynBody *body = &self->bodies[i];
+
+		if (!body->used)
+			continue;
+		for (k = 0; k < 3u; k++)
+			all -= 0.5 * body->got[k] * ((gdouble) body->sb.linear_velocity[k] + body->was_v[k]) +
+			       0.5 * body->got_turn[k] * ((gdouble) body->sb.angular_velocity[k] + body->was_w[k]);
+	}
+	for (i = 0; i < self->manifolds->len; i++)
+	{
+		const LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, i);
+		DynBody              *a = &self->bodies[m->a], *b = &self->bodies[m->b];
+		gdouble               rubbed = 0.0, struck = 0.0, share = 0.5;
+
+		if ((m->flags & LRG_DYN_MANIFOLD_ACTIVE) == 0u || (m->flags & LRG_DYN_MANIFOLD_SENSOR) != 0u)
+			continue;
+		for (k = 0; k < m->n_points; k++)
+			struck -= 0.5 * m->points[k].normal_impulse * find_parting (a, b, m->normal, &m->points[k].normal_row);
+		for (k = 0; k < 2u; k++)
+			rubbed -= 0.5 * m->tangent_impulse[k] * find_parting (a, b, m->tangent[k], &m->tangent_row[k]);
+		for (k = 0; k < 3u; k++)
+			rubbed -= 0.5 * ((gdouble) m->twist_impulse * m->normal[k] + (m->rolling > 0.0f ? m->roll_impulse[k] : 0.0f)) *
+			          ((gdouble) b->was_w[k] + b->sb.angular_velocity[k] - a->was_w[k] - a->sb.angular_velocity[k]);
+		if (a->effusivity > 0.0f && b->effusivity > 0.0f)
+			share = a->effusivity / ((gdouble) a->effusivity + b->effusivity);
+		a->rubbed += share * rubbed;
+		b->rubbed += (1.0 - share) * rubbed;
+		a->struck += 0.5 * struck;
+		b->struck += 0.5 * struck;
+		all -= rubbed + struck;
+	}
+	self->joined += all;
+}
+
+/* Two that touch are pushed at their own surfaces.  Where one is in the other by d, friction f turns
+ * both by d f with nothing to hold against (tests/proofs/, friction_pair_can_turn).  Half way between
+ * the two places is one place.  For the push along the normal it is the same. */
+static void
+setup_at_one_place (LrgDynManifold                 *m,
+                    const LrgContactSolverSettings *settings,
+                    gfloat                          dt)
+{
+	gfloat at[LRG_DYN_MAX_POINTS][2][3];
+	guint  i, k;
+
+	for (i = 0; i < m->n_points; i++)
+	{
+		LrgDynContactPoint *p = &m->points[i];
+
+		copy3 (at[i][0], p->world_a);
+		copy3 (at[i][1], p->world_b);
+		for (k = 0; k < 3u; k++)
+			p->world_a[k] = p->world_b[k] = 0.5f * (at[i][0][k] + at[i][1][k]);
+	}
+	lrg_dyn_manifold_setup (m, settings, dt);
+	for (i = 0; i < m->n_points; i++)
+	{
+		copy3 (m->points[i].world_a, at[i][0]);
+		copy3 (m->points[i].world_b, at[i][1]);
+	}
 }
 
 /* lets those that carry much count as heavier until let_go_heavy () */
@@ -3732,6 +4071,101 @@ let_go_heavy (LrgDynamicsWorld *self)
 	g_array_set_size (self->borne, 0);
 }
 
+/* A load that goes from the ground through a dozen joints takes a dozen rounds to arrive,
+ * so somebody who stands on his own muscles (lrg-living-body.c) would feel the floor 50 ms
+ * late.  What touches a body that asked for it is solved for as many rounds more; without
+ * such a body nothing here runs. */
+static void
+solve_careful (LrgDynamicsWorld *self,
+               GPtrArray        *active,
+               GArray           *ends,
+               gfloat            dt)
+{
+	g_autoptr(GPtrArray) touch = g_ptr_array_new ();
+	g_autofree guint    *which = g_new (guint, MAX (active->len, 1u));
+	guint                n = 0;
+	guint                it;
+	guint                i;
+
+	for (i = 0; i < self->manifolds->len; i++)
+	{
+		LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, MANIFOLD_AT (i));
+
+		if ((m->flags & LRG_DYN_MANIFOLD_ACTIVE) != 0u && (self->bodies[m->a].careful || self->bodies[m->b].careful))
+			g_ptr_array_add (touch, m);
+	}
+	for (i = 0; i < active->len; i++)
+	{
+		guint sa;
+		guint sb;
+		LrgSolverBody *a;
+		LrgSolverBody *b;
+
+		if (constraint_bodies (self, g_ptr_array_index (active, i), &a, &b, &sa, &sb) &&
+		    /* one end may be the world itself, which has no slot */
+		    ((sa != DYN_NO_SLOT && self->bodies[sa].careful) || (sb != DYN_NO_SLOT && self->bodies[sb].careful)))
+			which[n++] = i;
+	}
+	for (it = 0; it < self->careful && (touch->len > 0 || n > 0); it++)
+	{
+		for (i = 0; i < touch->len; i++)
+			lrg_dyn_manifold_solve_velocity (g_ptr_array_index (touch, i), (it & 1u) != 0u);
+		for (i = 0; i < n; i++)
+		{
+			LrgPhysicsConstraint      *c = g_ptr_array_index (active, which[i]);
+			LrgPhysicsConstraintClass *klass = LRG_PHYSICS_CONSTRAINT_GET_CLASS (c);
+
+			if (klass->solve_velocity != NULL)
+				klass->solve_velocity (c, g_array_index (ends, LrgSolverBody *, 2u * which[i]), g_array_index (ends, LrgSolverBody *, 2u * which[i] + 1u), dt);
+		}
+	}
+}
+
+void
+lrg_dyn_world_keep_apart (LrgDynamicsWorld *self,
+                          guint             body_a,
+                          guint             body_b,
+                          gfloat            distance)
+{
+	guint   a, b, i;
+	Between one;
+
+	if (body_known (self, body_a, NULL) == NULL || body_known (self, body_b, NULL) == NULL || !(distance > 0.0f))
+		return;
+	a = slot_of (self, body_a);
+	b = slot_of (self, body_b);
+	one.key = pair_key (MIN (a, b), MAX (a, b));
+	one.distance = MIN (distance, 0.02f);
+	if (self->between == NULL)
+		self->between = g_array_new (FALSE, FALSE, sizeof (Between));
+	for (i = 0; i < self->between->len; i++)
+	{
+		Between *was = &g_array_index (self->between, Between, i);
+
+		if (was->key != one.key)
+			continue;
+		was->distance = MAX (was->distance, one.distance);
+		return;
+	}
+	g_array_append_val (self->between, one);
+}
+
+/* @rounds more for what touches @body_id; 0: as the rest again.  The world has one number,
+ * the last that was asked for. */
+void
+lrg_dyn_set_careful (LrgDynamicsWorld *self,
+                     guint             body_id,
+                     guint             rounds)
+{
+	DynBody *body = alive_known (self, body_id, NULL);
+
+	if (body == NULL)
+		return;
+	body->careful = rounds > 0;
+	if (rounds > 0)
+		self->careful = MIN (rounds, 64u);
+}
+
 static void
 substep (LrgDynamicsWorld *self,
          gfloat            dt)
@@ -3750,6 +4184,12 @@ substep (LrgDynamicsWorld *self,
 	/* 1. Forces and gravity into velocities. */
 	t_mark = self->debug_time ? g_get_monotonic_time () : 0;
 	integrate_velocities (self, dt);
+	if (G_UNLIKELY (self->counts_losses))
+		for (i = 0; i < self->n_slots; i++)
+		{
+			copy3 (self->bodies[i].then_v, self->bodies[i].sb.linear_velocity);
+			copy3 (self->bodies[i].then_w, self->bodies[i].sb.angular_velocity);
+		}
 	PHASE (0);
 
 	/* 2. Broadphase: move the proxies of moving bodies, then pairs. */
@@ -3806,7 +4246,10 @@ substep (LrgDynamicsWorld *self,
 		}
 		if (self->pair_func != NULL)
 			apply_pair (self, m, dt);
-		lrg_dyn_manifold_setup (m, st, dt);
+		if (G_UNLIKELY (self->one_place))
+			setup_at_one_place (m, st, dt);
+		else
+			lrg_dyn_manifold_setup (m, st, dt);
 		lrg_dyn_manifold_warm_start (m, 1.0f);
 	}
 	active = g_ptr_array_new ();
@@ -3863,11 +4306,17 @@ substep (LrgDynamicsWorld *self,
 		}
 	}
 
+	if (G_UNLIKELY (self->careful > 0))
+		solve_careful (self, active, ends, dt);
+
 	if (self->pair_func != NULL || self->bearing > 0)
 		quiet_down (self);
 
 	if (G_UNLIKELY (self->coming != NULL))
 		note_pushes (self);
+
+	if (G_UNLIKELY (self->counts_losses))
+		note_impulses (self);
 
 	/* Whether a contact slides or holds decides on its friction next time. */
 	if (self->pair_func != NULL)
@@ -4369,6 +4818,7 @@ lrg_dynamics_world_finalize (GObject *object)
 	g_array_unref (self->manifolds);
 	g_array_unref (self->old_manifolds);
 	g_array_unref (self->pairs);
+	g_clear_pointer (&self->between, g_array_unref);
 	g_array_unref (self->sensor_pairs);
 	g_array_unref (self->old_sensor_pairs);
 	g_array_unref (self->touching);
@@ -6526,9 +6976,20 @@ lrg_dynamics_world_step (LrgDynamicsWorld *self,
 	taken = 0;
 	while (taken < self->max_substeps && self->accumulator + 1.0e-6f >= self->fixed_dt)
 	{
+		/* somebody may switch it on in between: then from the next one on */
+		const gboolean counts = self->counts_losses;
+
+		if (G_UNLIKELY (counts))
+			note_speeds (self);
 		g_signal_emit (self, world_signals[SIGNAL_PRE_SUBSTEP], 0, self->fixed_dt);
+		if (G_UNLIKELY (counts))
+			note_newcomers (self);
 		substep (self, self->fixed_dt);
+		if (G_UNLIKELY (self->between != NULL))
+			g_array_set_size (self->between, 0);
 		g_signal_emit (self, world_signals[SIGNAL_POST_SUBSTEP], 0, self->fixed_dt);
+		if (G_UNLIKELY (counts))
+			count_losses (self);
 		self->accumulator -= self->fixed_dt;
 		taken++;
 	}
@@ -6575,6 +7036,35 @@ touching_manifold (LrgDynamicsWorld  *self,
 	}
 	mi = g_array_index (self->touching, guint, index);
 	return &g_array_index (self->manifolds, LrgDynManifold, mi);
+}
+
+guint
+lrg_dyn_get_body_contacts (LrgDynamicsWorld   *self,
+                           guint               body_id,
+                           LrgDynamicsContact *contacts,
+                           gfloat             *frictions,
+                           guint               max)
+{
+	guint n = 0;
+	guint i;
+
+	/* in the order of the solver, by rank where a contact state was loaded: what was taken away since
+	 * the last step is not in that list any more */
+	if (G_UNLIKELY (self->ordered))
+		build_solve_seq (self);
+	for (i = 0; i < self->manifolds->len && n < max; i++)
+	{
+		const LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, MANIFOLD_AT (i));
+
+		if ((body_id_of (self, m->a) != body_id && body_id_of (self, m->b) != body_id) || (m->flags & LRG_DYN_MANIFOLD_SENSOR) != 0u || m->n_points == 0)
+			continue;
+		manifold_to_contact (self, m, &contacts[n]);
+		if (contacts[n].normal_impulse <= 0.0f && (m->flags & LRG_DYN_MANIFOLD_TOUCHING) == 0u)
+			continue;
+		frictions[n] = m->friction;
+		n++;
+	}
+	return n;
 }
 
 gboolean
@@ -8741,6 +9231,29 @@ lrg_dyn_world_get_gravity (LrgDynamicsWorld *self,
 	memcpy (out_gravity, self->gravity, sizeof self->gravity);
 }
 
+gfloat
+lrg_dyn_world_get_fastest (LrgDynamicsWorld *self)
+{
+	gfloat most = 0.0f;
+	guint  i;
+
+	for (i = 0; i < self->n_slots; i++)
+	{
+		DynBody *body = &self->bodies[i];
+		gfloat   low[3], high[3], speed, spin;
+
+		if (!body->used || body->sleeping || body->kind == LRG_DYNAMICS_BODY_STATIC)
+			continue;
+		speed = sqrtf (dot3 (body->sb.linear_velocity, body->sb.linear_velocity));
+		spin = sqrtf (dot3 (body->sb.angular_velocity, body->sb.angular_velocity));
+		if (spin > 0.0f && body_bounds (body, low, high))
+			speed += 0.5f * spin * sqrtf ((high[0] - low[0]) * (high[0] - low[0]) + (high[1] - low[1]) * (high[1] - low[1]) + (high[2] - low[2]) * (high[2] - low[2]));
+		if (isfinite (speed))
+			most = MAX (most, speed);
+	}
+	return most;
+}
+
 gboolean
 lrg_dyn_world_view_body (LrgDynamicsWorld *self,
                          guint             body_id,
@@ -8911,6 +9424,96 @@ lrg_dyn_world_bend_shape (LrgDynamicsWorld *self,
 	drop_proxy (self, body);
 	sync_proxy (self, body, 0.0f);
 	return TRUE;
+}
+
+void
+lrg_dynamics_world_set_keeps_spin (LrgDynamicsWorld *self,
+                                   gboolean          keeps)
+{
+	g_return_if_fail (LRG_IS_DYNAMICS_WORLD (self));
+	self->keeps_spin = keeps != FALSE;
+}
+
+gboolean
+lrg_dynamics_world_get_keeps_spin (LrgDynamicsWorld *self)
+{
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	return self->keeps_spin;
+}
+
+void
+lrg_dynamics_world_set_counts_losses (LrgDynamicsWorld *self,
+                                      gboolean          counts)
+{
+	g_return_if_fail (LRG_IS_DYNAMICS_WORLD (self));
+	self->counts_losses = counts != FALSE;
+}
+
+gboolean
+lrg_dynamics_world_get_counts_losses (LrgDynamicsWorld *self)
+{
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	return self->counts_losses;
+}
+
+gdouble
+lrg_dynamics_world_get_joint_losses (LrgDynamicsWorld *self)
+{
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), 0.0);
+	return self->joined;
+}
+
+gboolean
+lrg_dynamics_world_set_body_effusivity (LrgDynamicsWorld *self,
+                                        guint             body_id,
+                                        gdouble           effusivity)
+{
+	DynBody *body;
+
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	body = solid_known (self, body_id, NULL);
+	if (body == NULL)
+		return FALSE;
+	body->effusivity = isfinite (effusivity) ? (gfloat) CLAMP (effusivity, 0.0, 1e6) : 0.0f;
+	return TRUE;
+}
+
+gboolean
+lrg_dynamics_world_get_body_losses (LrgDynamicsWorld *self,
+                                    guint             body_id,
+                                    gdouble          *out_rubbed,
+                                    gdouble          *out_struck)
+{
+	const DynBody *body;
+
+	if (out_rubbed != NULL)
+		*out_rubbed = 0.0;
+	if (out_struck != NULL)
+		*out_struck = 0.0;
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	body = solid_known (self, body_id, NULL);
+	if (body == NULL)
+		return FALSE;
+	if (out_rubbed != NULL)
+		*out_rubbed = body->rubbed;
+	if (out_struck != NULL)
+		*out_struck = body->struck;
+	return TRUE;
+}
+
+void
+lrg_dynamics_world_set_pushes_at_one_place (LrgDynamicsWorld *self,
+                                            gboolean          one)
+{
+	g_return_if_fail (LRG_IS_DYNAMICS_WORLD (self));
+	self->one_place = one != FALSE;
+}
+
+gboolean
+lrg_dynamics_world_get_pushes_at_one_place (LrgDynamicsWorld *self)
+{
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	return self->one_place;
 }
 
 void

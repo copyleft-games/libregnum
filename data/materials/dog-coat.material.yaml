@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Dog, a coat with undercoat, as a Labrador has it
+based-on: fur
+fibre-radius: 20 um
+fibre-count: 2.2e7 1/m2
+fibre-length: 30 mm
+coat-depth: 25 mm
+coat-wet-depth: 0.4
+water-angle: 95 degrees
+water-angle-spread: 40 degrees
+water-angle-bare: 78 degrees
+water-angle-bare-spread: 55 degrees
+fibre-soaks: 0.312
+swelling: 0.32
+fibre-density: 1320 kg/m3
+fibre-stiffness: 4 GPa
+fibre-stiffness-wet: 1.6 GPa
+water-diffusivity: 4.5e-13 m2/s
+sources:
+  "Wikipedia (Dog coat), 35 g of hair to a kg of dog with a dense undercoat, on 0.1 m2 M^2/3": fibre-count
+  "guess: as human hair, which is the same stuff": water-angle, water-angle-spread, water-angle-bare, water-angle-bare-spread, fibre-soaks, swelling, fibre-density, fibre-stiffness, fibre-stiffness-wet, water-diffusivity
+  guess: fibre-radius, fibre-length, coat-depth, coat-wet-depth

@@ -1,0 +1,27 @@
+# cap.shape.yaml - a cap with a visor, for the head of data/hair
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: union
+  location: [0, 1.62, 0]
+  color: [0.12, 0.18, 0.34]
+  children:
+    - type: union
+      children:
+        - type: subtract
+          smooth: 0.001
+          children:
+            - {type: ellipsoid, name: crown, radii: [0.1125, 0.1070, 0.0915], location: [-0.012, 0.036, 0]}
+            - {type: ellipsoid, name: head, radii: [0.1085, 0.1025, 0.0875], location: [-0.012, 0.036, 0]}
+            - {type: box, name: below, size: [0.5, 0.2, 0.5], location: [0.0, -0.072, 0], rotation: [0, 0, 0.22]}
+            - {type: ellipsoid, name: gap behind, radii: [0.040, 0.021, 0.033], location: [-0.120, 0.036, 0]}
+        - type: subtract
+          name: visor
+          color: [0.10, 0.13, 0.20]
+          smooth: 0.001
+          children:
+            - {type: ellipsoid, radii: [0.092, 0.0050, 0.076], location: [0.082, 0.047, 0], rotation: [0, 0, -0.10]}
+            - {type: ellipsoid, radii: [0.1085, 0.1025, 0.0875], location: [-0.012, 0.036, 0]}
+        - {type: sphere, name: button, radius: 0.007, location: [-0.012, 0.143, 0]}

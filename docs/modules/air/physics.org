@@ -583,6 +583,52 @@ runs the tests that have some.  Do not edit between the two marks.
 | Film a level leaves on a wall that goes down 2 cm/s | Landau and Levich 1942 | 10.89 | 10.93 | +0.039 | 1 | um |
 | What a waxed lid weighs more with 40 g of water thrown on it | sum, less what fell | 40 | 40 | +0 | 1.5 | g |
 
+** Coats
+:PROPERTIES:
+:CUSTOM_ID: checks-coats
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Water in hair at 44 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 7.29 | 8.099 | +0.81 | 0.8 | % (off, known) |
+| Water in hair at 12 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 3.09 | 2.434 | -0.66 | 0.8 | % |
+| Water in hair at 65 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 12.55 | 12.46 | -0.09 | 0.8 | % |
+| Water in hair at 75 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 15.82 | 15.11 | -0.71 | 0.8 | % |
+| Water in hair at 85 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 18.07 | 18.44 | +0.37 | 0.8 | % |
+| at 95 %, which it was not fitted to | Cosmetics 12 (2025) 193: about 25 | 25 | 22.84 | -2.2 | 2.5 | % |
+| at 100 %: the last damp condenses between its parts, and the law has no such place | J. Soc. Cosmet. Chem. 3 (1952) 110 | 31.2 | 25.66 | -5.5 | 4 | % (off, known) |
+| Water in hair that lies in water | = = the same; put in | 31.2 | 31.2 | +0 | 0.1 | % |
+| Share of the way a hair of 80 um goes in 3 h | J. Soc. Cosmet. Chem. 32 (1981) 29: even within 3 hours | 1 | 1 | +0 | 0.05 |  |
+| Diameter a hair gains in water | J. Soc. Cosmet. Chem. 38 (1987) 264: 16; from 14 on | 15 | 14.89 | -0.11 | 2 | % |
+| Pressure through barbules of 5 um: African darter | Srinivasan and others 2014, table 2 (worked out there, too) | 28 | 28.67 | +0.67 | 5.6 | kPa |
+| Angle from which on it sheds water: African darter | Srinivasan and others 2014, table 3 | 96 | 95.54 | -0.46 | 2 | deg |
+| Pressure through barbules of 5 um: reed cormorant | Srinivasan and others 2014, table 2 (worked out there, too) | 40 | 36.29 | -3.7 | 8 | kPa |
+| Angle from which on it sheds water: reed cormorant | Srinivasan and others 2014, table 3 | 95 | 94.83 | -0.17 | 2 | deg |
+| Pressure through barbules of 5 um: great cormorant | Srinivasan and others 2014, table 2 (worked out there, too) | 19 | 17.36 | -1.6 | 3.8 | kPa |
+| Angle from which on it sheds water: great cormorant | Srinivasan and others 2014, table 3 | 100 | 100.2 | +0.17 | 2 | deg |
+| Pressure through barbules of 5 um: mallard | Srinivasan and others 2014, table 2 (worked out there, too) | 13 | 11.14 | -1.9 | 2.6 | kPa |
+| Angle from which on it sheds water: mallard | Srinivasan and others 2014, table 3 | 104 | 103.8 | -0.23 | 2 | deg |
+| Pressure through barbules of 5 um: European shag | Srinivasan and others 2014, table 2 (worked out there, too) | 12 | 10.59 | -1.4 | 2.4 | kPa |
+| Angle from which on it sheds water: European shag | Srinivasan and others 2014, table 3 | 105 | 104.6 | -0.39 | 2 | deg |
+| Pressure through barbules of 5 um: common shelduck | Srinivasan and others 2014, table 2 (worked out there, too) | 13 | 11.89 | -1.1 | 2.6 | kPa |
+| Angle from which on it sheds water: common shelduck | Srinivasan and others 2014, table 3 | 104 | 104.4 | +0.37 | 2 | deg |
+| Angle of a drop on a mallard's wing | Cassie and Baxter 1944, by hand | 131 | 131.2 | +0.24 | 1 | deg |
+| Pressure that wets a goose's feather (the weak places are set by it) | Stephenson and Andrews 1997, measured | 2096 | 2094 | -2.4 | 3.1e+02 | Pa |
+| a canvasback's, with the same number | Stephenson and Andrews 1997, measured | 2199 | 2094 | -1.1e+02 | 3.3e+02 | Pa |
+| a lesser scaup's, with the same number: each bird has its own | Stephenson and Andrews 1997, measured | 1690 | 2094 | +4e+02 | 2.5e+02 | Pa (off, known) |
+| Surface tension below which a feather is wet at once | Stephenson and Andrews 1997: 38 to 50 | 44 | 39.99 | -4 | 6 | mN/m |
+| Buoyancy of the air in the fur of a sea otter (its depth is set by it) | Fish and others 2002 (abstract) | 83.1 | 83.33 | +0.23 | 20 | N/m2 |
+| How well that keeps warm in water | Care and Handling of Oiled Sea Otters: about 0.3 | 0.3 | 0.2905 | -0.0095 | 0.09 | m2 K/W |
+| Pillars in a cluster: 4.5 um long, 0.3 thick, 2 apart, 0.2 GPa | Wei and Mahadevan 2014, fig. 1 | 4 | 3.43 | -0.57 | 2 |  |
+| Shakes a second: mouse, 27 g (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 29 | 25.75 | -3.3 | 8.7 | Hz |
+| Shakes a second: rat, 308 g (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 17.9 | 15.1 | -2.8 | 5.4 | Hz |
+| Shakes a second: cat, 3.3 kg (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 9.4 | 8.959 | -0.44 | 2.8 | Hz |
+| Shakes a second: Labrador, 27 kg (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 4.6 | 5.651 | +1.1 | 1.4 | Hz |
+| Shakes a second: brown bear, 260 kg (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 4 | 3.428 | -0.57 | 1.2 | Hz |
+| Water left on a rat that has shaken itself | Dickerson and others 2012, live rats: 0.31 +- 0.12 | 0.31 | 0.3452 | +0.035 | 0.12 |  |
+| Water on a dog of 30 kg that has dripped: how closely wet hairs lie is a guess | 0.047 M^0.97, Dickerson and others 2012 | 1.273 | 0.7453 | -0.53 | 0.5 | kg (off, known) |
+| A hair of 30 cm, clamped in the skin, swings a second | a hanging beam with its own weight (Ritz, 7 powers): 4 GPa, 70 um | 1.134 | 1.124 | -0.0096 | 0.057 | Hz |
+
 ** Mixing
 :PROPERTIES:
 :CUSTOM_ID: checks-mixing
@@ -618,8 +664,8 @@ runs the tests that have some.  Do not edit between the two marks.
 |-+-+-+-+-+-+-|
 | Current of a cold lamp by that of a hot one | tungsten, 5.6 and 80 uohm cm; makers give 10 to 15 | 14 | 14.34 | +0.34 | 1.5 |  |
 | Exponent of a lamp's current by its voltage | makers' rule, 0.55 to 0.6 | 0.575 | 0.5863 | +0.011 | 0.03 |  |
-| Life of a lamp of 1000 h at twice its volts | = makers' rule, V^-13 | 439.5 | 440 | +0.55 | 8 | s |
-| Minutes that 24 Wh feed 6 ohms from a battery of 12 V | = 24 Wh by the mean of E^2 / R | 57.55 | 58 | +0.45 | 1 |  |
+| Life of a lamp of 1000 h at twice its volts | makers' rule, V^-13 | 439.5 | 440 | +0.55 | 8 | s |
+| Minutes that 24 Wh feed 6 ohms from a battery of 12 V | 24 Wh by the mean of E^2 / R | 57.55 | 58 | +0.45 | 1 |  |
 | Amperes of copper, 1.5 mm2 in PVC on a wall | = IEC 60364-5-52, method C, 70 C in 30 C | 19.5 | 19.43 | -0.066 | 0.97 | A |
 | Amperes of copper, 2.5 mm2 in PVC on a wall | = IEC 60364-5-52, method C, 70 C in 30 C | 27 | 26.74 | -0.26 | 1.4 | A |
 | Amperes of copper, 4 mm2 in PVC on a wall | = IEC 60364-5-52, method C, 70 C in 30 C | 36 | 35.88 | -0.12 | 1.8 | A |
@@ -1147,6 +1193,105 @@ runs the tests that have some.  Do not edit between the two marks.
 | a crate of 2 t in a burn of 3 g, on four | m a / 4 cos | 16.46 | 16.46 | +0.003 | 0.49 | kN |
 | way of a rope over a drum of 0.3 m | = two tangents and an arc | 1.186 | 1.185 | -0.0008 | 0.006 | m |
 
+** Soft
+:PROPERTIES:
+:CUSTOM_ID: checks-soft
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| steel bar of 8 mm held at one end, its own weight | = w L^4 / 8 E I | 11.46 | 11.46 | -0.0007 | 0.11 | mm |
+| the same with 0.5 N at its end alone | = F L^3 / 3 E I | 3.947 | 3.945 | -0.0024 | 0.039 | mm |
+| wire of 1 m bent far by F L^2 / E I = 2: down | elastica, integrated in the test | 0.4935 | 0.4934 | -7e-05 | 0.01 | m |
+| the same, 2: how far its end comes in | elastica, integrated in the test | 0.1606 | 0.1606 | -6.3e-05 | 0.01 | m |
+| wire of 1 m bent far by F L^2 / E I = 10: down | = elastica, integrated in the test | 0.8106 | 0.8106 | -2.3e-05 | 0.01 | m |
+| the same, 10: how far its end comes in | = elastica, integrated in the test | 0.555 | 0.5549 | -5e-05 | 0.01 | m |
+| first note of a steel wire of 4 mm, 1 m, held at one end | 1.8751^2 sqrt (E I / m L^4) / 2 pi | 2.894 | 2.888 | -0.0063 | 0.058 | Hz |
+| how much of that swing is there after 4 s, without damping | all of it | 1 | 0.9939 | -0.0061 | 0.2 | 1 |
+| its second note, 16 substeps | 4.6941^2 sqrt (E I / m L^4) / 2 pi | 18.14 | 18.05 | -0.088 | 0.91 | Hz |
+| steel bar of 10 mm, 1 m, turned by half a turn | = G J t / L | 251 | 251 | +0 | 2.5 | N m |
+| 100 kg on a wire of 2 mm that weighs 25 g: how much longer it is | = m g L / E A | 1.487 | 1.487 | +0.0002 | 0.03 | mm |
+| a bar of 5 pieces instead of 20: its sag | w L^4 / 8 E I | 45.84 | 45.77 | -0.071 | 2.3 | mm |
+| of 40 pieces with 1 substep | w L^4 / 8 E I | 45.84 | 45.77 | -0.068 | 0.46 | mm |
+| of 40 pieces with 16 substeps | w L^4 / 8 E I | 45.84 | 45.77 | -0.073 | 0.46 | mm |
+| a wire of 2 mm wound to a coil of 20 mm, 6 turns, pressed by 5 mm | G d^4 / 8 D^3 n | 16.96 | 17.1 | +0.14 | 0.85 | N |
+| a coil 8 times as long as wide goes aside when it is pressed by | Haringx 1948 | 31.63 | 31.33 | -0.3 | 4.7 | mm |
+| a slat of 20 x 5 mm, 1 m, lying flat | = w L^4 / 8 E I | 35.32 | 35.28 | -0.031 | 0.71 | mm |
+| 48 strands of hair, blown and shaken, then left alone, 4 and 16 substeps: the most they ever have, by what they had | no more than at first | 1 | 1.002 | +0.0024 | 0.15 | 1 |
+| 24 more with 1 substep | no more than at first | 1 | 1.015 | +0.015 | 0.15 | 1 |
+| a cube of 10 cm, 2 MPa, pressed by 2 mm, 64 cubes in its cage | E A d / L | 400 | 397.3 | -2.7 | 16 | N |
+| and how much wider, for a Poisson's ratio of 0.3 | n d | 0.6 | 0.6009 | +0.00091 | 0.03 | mm |
+| a cube of 10 cm, 2 MPa, pressed by 2 mm, 512 cubes in its cage | E A d / L | 400 | 399.6 | -0.37 | 16 | N |
+| and how much wider, for a Poisson's ratio of 0.3 | n d | 0.6 | 0.6012 | +0.0012 | 0.03 | mm |
+| rubber of 0.499 pressed to two thirds: volume that is lost | nearly none | 0 | 1.073 | +1.1 | 1.5 | % |
+| and how much wider | 1 / sqrt (0.67) | 22.17 | 21.33 | -0.84 | 1.1 | mm |
+| a bar of 5 x 5 x 50 cm held at one end, one cube thick | w L^4 / 8 E I and shear | 37.17 | 36.44 | -0.73 | 3 | mm |
+| the same, two cubes thick | w L^4 / 8 E I and shear | 37.17 | 36.49 | -0.68 | 1.9 | mm |
+| a ball of 10 cm, 1 MPa, pressed by 8 mm between plates, 10 cubes across | Hertz | 82.88 | 95.53 | +13 | 12 | N (off, known) |
+| a ball of 10 cm, 1 MPa, pressed by 8 mm between plates, 6 cubes across | Hertz | 82.88 | 72.45 | -10 | 21 | N |
+| a rubber ball dropped from 1 m, loss factor 0.1: speed after by speed before | exp (- pi n / 2) | 0.8546 | 0.782 | -0.073 | 0.08 | 1 |
+| the same with 24 substeps | exp (- pi n / 2) | 0.8546 | 0.7844 | -0.07 | 0.08 | 1 |
+| loss factor 0.4 | exp (- pi n / 2) | 0.5335 | 0.53 | -0.0035 | 0.1 | 1 |
+| a block of 20 x 10 x 10 cm: its mass | = geometry | 2 | 2 | +0 | 0.002 | kg |
+| a soft block that flies and spins at 10 rad/s: energy after 5 s | it is kept | 1.454 | 1.449 | -0.0046 | 0.044 | J |
+| and how far it came | = v t | 5 | 5 | +0 | 0.001 | m |
+| a soft block of 8 kg runs into a crate of 4 kg: momentum of both | = it is kept | 16 | 16 | +0 | 0.16 | kg m/s |
+| a ball of 24 cm with a skin of 3 mm: its mass | 4 pi r^2 t rho | 0.5972 | 0.5925 | -0.0047 | 0.06 | kg |
+| the gas in it | = p V^1.4 | 42.23 | 42.23 | +0 | 0.01 | kPa |
+| coil of 3 mm wire, 30 mm wide, 8 turns: its rate | = G d^4 / 8 D^3 n | 3743 | 3743 | +0 | 3.7 | N/m |
+| pressed by 20 mm | = k x | 74.85 | 74.85 | +0 | 0.075 | N |
+| the shortest steel coil that can go aside, by its width | Gopinath and Mayuram: 2.63 / 0.5 | 5.26 | 5.219 | -0.041 | 0.05 | 1 |
+| the first note of a coil itself | = 1/2 sqrt (k / m) | 149.5 | 149.5 | +0 | 1 | Hz |
+| a leaf of 60 x 6 mm, 50 cm | = E b t^3 / 4 L^3 | 5340 | 5340 | +0 | 5 | N/m |
+| six of them, cut to a triangle | = E n b t^3 / 6 L^3 | 2.136e+04 | 2.136e+04 | +0 | 25 | N/m |
+| a torsion spring of 2 mm wire, 16 mm, 5 turns | = E d^4 / 64 D n | 0.6438 | 0.6438 | +0 | 0.001 | N m |
+| 20 kg on a coil: how often it swings | sqrt (k / m) / 2 pi | 3.246 | 3.261 | +0.016 | 0.032 | Hz |
+| and how much of that is left after 9 s without damping | all of it | 1 | 0.9984 | -0.0016 | 0.1 | 1 |
+| and where it stands at last | m g / k | 23.59 | 23.65 | +0.06 | 0.24 | mm |
+| a torsion spring under 1 N m: how far it turns | = M / k | 0.2184 | 0.2183 | -0.00018 | 0.0044 | rad |
+| what that coil bears before it stays shorter | = all of the wire yields: 4/3 pi d^3 t / 8 D K | 310.9 | 310.9 | +0 | 1 | N |
+| the wire of that coil in a world, pressed by 10 mm | G d^4 / 8 D^3 n, 10 turns | 29.94 | 29.37 | -0.57 | 3 | N |
+| a rod on a slope of 0.6 rad with 0.4 of friction: its way after a second | g (sin a - f cos a) t^2 / 2 | 1.15 | 1.146 | -0.0041 | 0.03 | m |
+| and on one of 0.3 rad with 0.45 at rest | it stays | 0 | -0.009879 | -0.0099 | 0.5 | mm |
+| a table of 200 kg on four legs of 3 cm, pushed by 100 N | F L^3 / 48 E I / (1 - P / Euler's load) | 1.914 | 1.88 | -0.034 | 0.096 | mm |
+| bars and blocks that fall askew and tumble, undamped: the most they ever have, by what they had | = no more than at first | 1 | 1 | +0 | 0.01 | 1 |
+| rod3d of steel, 8 mm, 1 m out of a wall: its sag | w L^4 / 8 E I | 11.46 | 11.65 | +0.19 | 0.23 | mm |
+| rubber band of 10 mm, 1 m, with a crate of 1 kg: how much longer | m g L / E A | 64.86 | 64.9 | +0.042 | 6 | mm |
+| spring3d under a crate of 5 kg: how far it is pressed | m g / k | 13.16 | 13.21 | +0.045 | 2 | mm |
+| 1.8 g of goose down pressed to 1.5 mm push back with | Fuller 2015, table 7-2 (its power is fitted to this) | 2847 | 2604 | -2.4e+02 | 2.8e+02 | Pa |
+| the work that takes, by fill power and that number | Fuller 2015, table 7-2 | 105.2 | 93.66 | -12 | 15 | mJ |
+| share of it that is lost | Fuller 2015, table 7-2 (put in) | 0.532 | 0.5378 | +0.0058 | 0.1 |  |
+| seat-foam pressed by 50 % | Li et al. 2023, BioResources 18(4), table 2, three straight lines | 4.99 | 6.211 | +1.2 | 1.2 | kPa |
+| seat-foam pressed by 70 % | Li et al. 2023, BioResources 18(4), table 2, three straight lines | 10.3 | 11.08 | +0.78 | 2.6 | kPa |
+| light-foam pressed by 50 % | Li et al. 2023, BioResources 18(4), table 2, three straight lines | 2.09 | 2.722 | +0.63 | 0.52 | kPa (off, known) |
+| light-foam pressed by 70 % | Li et al. 2023, BioResources 18(4), table 2, three straight lines | 8.4 | 4.735 | -3.7 | 2.1 | kPa (off, known) |
+| memory foam at 20 C, 65 % by 25 % | Polymers 18(2) 174: about 2.5 | 2.5 | 2.605 | +0.1 | 0.5 |  |
+| memory foam at -20 C, pressed by 40 % | Polymers 18(2) 174 (fitted to it) | 145 | 145.9 | +0.85 | 45 | kPa |
+| foam of 38 kg/m3 and 4.5 kPa: a disc of 200 mm pushed in by 40 % | Hornbach data sheets, ISO 3386 and ISO 2439 | 205 | 210.8 | +5.8 | 31 | N |
+| foam of 26 kg/m3 and 4.0 kPa: a disc of 200 mm pushed in by 40 % | Hornbach data sheets, ISO 3386 and ISO 2439 | 180 | 187.2 | +7.2 | 27 | N |
+| pillow of 504 g of polyester-filling: height under a disc of 102 mm with 44 N | US 3 772 137, table 1A | 71 | 56.17 | -15 | 15 | mm |
+| pillow of 600 g of polyester-filling: height under a disc of 202 mm with 30 N | US 7 682 693, example A | 144.5 | 92.63 | -52 | 29 | mm (off, known) |
+| pillow of 600 g of polyester-filling: height under a disc of 202 mm with 100 N | US 7 682 693, example A | 88 | 56.8 | -31 | 18 | mm (off, known) |
+| pillow of 600 g of feathers: height under a disc of 202 mm with 30 N | US 7 682 693, example B | 94.9 | 72.07 | -23 | 19 | mm (off, known) |
+| pillow of 600 g of feathers: height under a disc of 202 mm with 100 N | US 7 682 693, example B | 40.6 | 34.57 | -6 | 8.1 | mm |
+| pillow of 600 g of down: height under a disc of 202 mm with 30 N | US 7 682 693, example C (what a cover hands on is fitted to it) | 137.3 | 122.2 | -15 | 27 | mm |
+| pillow of 600 g of down: height under a disc of 202 mm with 100 N | US 7 682 693, example C (what a cover hands on is fitted to it) | 64 | 71.4 | +7.4 | 13 | mm |
+| seat of two foams, wadding and a cover: a disc of 350 mm pushed in by 25 % | Li et al. 2023, BioResources 18(4), table 6 | 6.66 | 1.91 | -4.8 | 2 | kPa (off, known) |
+| seat of two foams, wadding and a cover: a disc of 350 mm pushed in by 40 % | Li et al. 2023, BioResources 18(4), table 6 | 9.51 | 3.6 | -5.9 | 2.9 | kPa (off, known) |
+| seat of two foams, wadding and a cover: a disc of 350 mm pushed in by 65 % | Li et al. 2023, BioResources 18(4), table 6 | 14.25 | 8.013 | -6.2 | 4.3 | kPa (off, known) |
+| 75 kg lie on pocket springs and 5 cm of foam: mean pressure | mats under people on beds of foam, 2.3 to 5.1 kPa (PubMed 32732440 and a study of 38, read in summaries only) | 4 | 2.342 | -1.7 | 2 | kPa |
+| 75 kg lie on 20 cm of foam: mean pressure | mats under people on beds of foam, 2.3 to 5.1 kPa (PubMed 32732440 and a study of 38, read in summaries only) | 4 | 2.306 | -1.7 | 2 | kPa |
+| basketball at 7 kPa: share of its speed after a bounce | Allen and Allen 2022 (arXiv 2202.03034), table I; its loss is put in by their two numbers | 0.582 | 0.5584 | -0.024 | 0.08 |  |
+| basketball at 21 kPa: share of its speed after a bounce | Allen and Allen 2022 (arXiv 2202.03034), table I; its loss is put in by their two numbers | 0.718 | 0.6862 | -0.032 | 0.08 |  |
+| basketball at 55 kPa: share of its speed after a bounce | Allen and Allen 2022 (arXiv 2202.03034), table I; its loss is put in by their two numbers | 0.824 | 0.8368 | +0.013 | 0.08 |  |
+| basketball at 90 kPa: share of its speed after a bounce | Allen and Allen 2022 (arXiv 2202.03034), table I; its loss is put in by their two numbers | 0.869 | 0.9092 | +0.04 | 0.08 |  |
+| a ripped pillow and what came out of it | = nothing is lost | 691.8 | 691.8 | +0 | 4.7 | g |
+| pillow of 600 g of down: share of its height that one press takes until it is shaken | US 7 682 693, example C: 235 and 208 mm | 0.116 | 0.1396 | +0.024 | 0.06 |  |
+| air in a ball of 60 cm at 3 kPa | = p V = m R T | 136.1 | 136.1 | +0 | 0.5 | g |
+| a hole of 10 mm2 in it: seconds from 3 kPa to a tenth of that | Torricelli with 0.61: 2 V sqrt (rho p / 2) / (P C A) x (1 - sqrt (0.1)) | 10.3 | 10.33 | +0.03 | 0.75 | s |
+| a balloon with breath in it falls with | terminal velocity, drag coefficient 0.47 | 1.381 | 1.409 | +0.027 | 0.15 | m/s |
+| a pillow, its cover and all that flew out of it | = nothing is lost | 594 | 594 | +0 | 0.5 | g |
+
 ** Change
 :PROPERTIES:
 :CUSTOM_ID: checks-change
@@ -1585,6 +1730,43 @@ runs the tests that have some.  Do not edit between the two marks.
 | Plywood of 13 mm, face at 160 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 (fitted to it) | 0.4537 | 0.4329 | -0.021 | 0.14 | mm/s |
 | Acrylic of 13 mm (type G), face at 180 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 | 0.3571 | 0.4065 | +0.049 | 0.11 | mm/s |
 | Chipboard of 13 mm, face at 200 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 (one of three sources of its point of ignition) | 0.3047 | 0.4 | +0.095 | 0.12 | mm/s |
+
+** Living
+:PROPERTIES:
+:CUSTOM_ID: checks-living
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| largest push at the hips without a step (ankles and trunk) | McGreavy et al. 2020, table II | 59 | 41.36 | -18 | 12 | ms (off, known) |
+| a step back begins after a push | Hasegawa et al. 2021, table 2 | 0.32 | 0.2333 | -0.087 | 0.1 | s |
+| that step takes | Hasegawa et al. 2021, table 2 | 0.2 | 0.2167 | +0.017 | 0.08 | s |
+| largest lean caught with one step | Thelen et al. 1997, young men | 32.5 | 20 | -12 | 5 | degrees (off, known) |
+| peak force of a landing from 0.30 m | Hou et al. 2005, table 1 | 26.4 | 26.01 | -0.39 | 6.6 | N/kg |
+| peak force of a landing from 0.60 m | Hou et al. 2005, table 1 | 34.1 | 39.33 | +5.2 | 8.5 | N/kg |
+| peak force of a landing from 1.28 m | McNitt-Gray, in Niu et al. 2014 | 89.27 | 66.02 | -23 | 22 | N/kg (off, known) |
+| 9 mm that stays in 80 kg | Karger and Kneubuehl 1996, table 1 | 0.035 | 0.035 | +0 | 0.003 | m/s |
+| 12/70 slug that stays in 80 kg | Karger and Kneubuehl 1996, table 1 | 0.15 | 0.15 | +0 | 0.012 | m/s |
+
+** Flesh
+:PROPERTIES:
+:CUSTOM_ID: checks-flesh
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| a relaxed thigh swings after a tap | Gavronski et al. 2007, told by Front Bioeng 2025 | 12.59 | 14.73 | +2.1 | 3 | Hz |
+| a tensed thigh swings after a tap | Gavronski et al. 2007, told by Front Bioeng 2025 | 16.37 | 25.66 | +9.3 | 4 | Hz (off, known) |
+| a calf swings after the heel strikes | Behling et al. 2021 | 10.5 | 8.571 | -1.9 | 3 | Hz |
+| power of that dies away (goes in as swing-loss) | Behling et al. 2021 | 60.7 | 38.66 | -22 | 22 | 1/s (off, known) |
+| thickness a seat loses under 21 kg | Mogale et al. 2023 | 47 | 64.75 | +18 | 10 | % (off, known) |
+| thickness a seat loses sitting upright | Mogale et al. 2023 | 64.2 | 66.46 | +2.3 | 14 | % |
+| a belly goes up and down | Matsumoto 1999: standing people, 4 to 6 Hz | 5 | 3.556 | -1.4 | 1 | Hz (off, known) |
+| way of the belly in a jump of 0.35 m | Cazzola et al.: bowels | 87 | 105.7 | +19 | 21 | mm |
+| side of the hip, 26.3 mm deep after a fall of 5 cm | Pubmed 20398905 | 1004 | 725.3 | -2.8e+02 | 2.5e+02 | N (off, known) |
+| peak force of a landing from 0.30 m, with flesh | Hou et al. 2005, table 1 | 26.4 | 26.24 | -0.16 | 6.6 | N/kg |
+| peak force of a landing from 0.60 m, with flesh | Hou et al. 2005, table 1 | 34.1 | 41.16 | +7.1 | 8.5 | N/kg |
+| peak force of a landing from 1.28 m, with flesh | McNitt-Gray, in Niu et al. 2014 | 89.27 | 62.92 | -26 | 22 | N/kg (off, known) |
 
 ** Wounds
 :PROPERTIES:
