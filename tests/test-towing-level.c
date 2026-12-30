@@ -262,13 +262,21 @@ test_rig (void)
 static void
 test_breaks (void)
 {
-	Yard  yard;
-	guint times = 0;
+	LrgCouplingSpec usual, more;
+	Yard            yard;
+	guint           times = 0;
 
 	open_yard (&yard, coupled, "");
 	g_object_set (yard.coupling, "plug", FALSE, NULL);
 	g_signal_connect (yard.coupling, "broken", G_CALLBACK (on_broken), &times);
 	play (&yard, 120);
+	/* it is of the whole of it: what bends it off goes with what tears it off */
+	lrg_coupling_get_spec (lrg_coupling_component_get_coupling (yard.coupling), &usual);
+	g_object_set (yard.coupling, "strength", (gfloat) (3.0 * usual.strength), NULL);
+	play (&yard, 1);
+	lrg_coupling_get_spec (lrg_coupling_component_get_coupling (yard.coupling), &more);
+	g_assert_cmpfloat_with_epsilon (more.strength, 3.0 * usual.strength, 1.0);
+	g_assert_cmpfloat_with_epsilon (more.moment, 3.0 * usual.moment, 1.0);
 	g_object_set (yard.coupling, "strength", 1500.0f, NULL);
 	play (&yard, 60);
 	g_assert_true (is_so (yard.coupling, "holds"));

@@ -373,6 +373,7 @@ test_convoy (void)
 	Rig                       rigs[3];
 	gdouble                   least = 1e9, waits = 1e9;
 	gboolean                  waited = FALSE;
+	guint                     creeps = 0;
 	guint                     i, k;
 
 	make_field (&field);
@@ -402,6 +403,14 @@ test_convoy (void)
 				least = MIN (least, is[k - 1].distance - is[k].distance - 5.0);
 			}
 			use (&rigs[k], drivers[k]);
+			/* who waits stands on the brake, and does not creep up by the hand's breadth */
+			if (i > 60u * 32u && i < 60u * 39u)
+			{
+				LrgMotorControls hands;
+
+				lrg_motor_vehicle_get_controls (rigs[k].vehicle, &hands);
+				creeps += hands.throttle > 0.0 || hands.brake <= 0.0 ? 1u : 0u;
+			}
 		}
 		step (&field);
 		for (k = 0; k < 3; k++)
@@ -425,6 +434,7 @@ test_convoy (void)
 	g_test_message ("least gap %.1f m, %.1f m while they wait; at the end %.0f, %.0f and %.0f m of %.0f", least, waits, is[0].distance, is[1].distance, is[2].distance, lrg_drive_line_get_length (line));
 	g_assert_cmpfloat (least, >, 2.0);
 	g_assert_true (waited);
+	g_assert_cmpuint (creeps, ==, 0);
 	g_assert_cmpfloat (waits, <, 9.0);
 	g_assert_cmpint (is[0].state, ==, LRG_MOTOR_DRIVER_STATE_ARRIVED);
 	g_assert_cmpfloat (is[2].distance, >, is[0].distance - 40.0);
@@ -644,6 +654,48 @@ test_stuck (void)
 	g_object_unref (field.world);
 }
 
+/* it is drawn back, by a hill or a strap: it brakes first, and then goes ahead */
+static void
+test_rolls_back (void)
+{
+	static const gfloat       points[] = { -50, 0, 0, 100, 0, 0 };
+	const gfloat              back[3] = { -2.0f, 0.0f, 0.0f };
+	g_autoptr(LrgDriveLine)   line = lrg_drive_line_new (points, 6, FALSE, 8.0, NULL);
+	g_autoptr(LrgMotorDriver) driver = NULL;
+	LrgMotorDriverSpec        spec;
+	LrgMotorControls          hands;
+	LrgMotorReading           car;
+	Field                     field;
+	Rig                       rig;
+	gdouble                   goes = 0.0;
+	guint                     i;
+
+	lrg_motor_driver_spec_init (&spec);
+	driver = lrg_motor_driver_new (&spec, NULL);
+	lrg_motor_driver_set_line (driver, line);
+	lrg_motor_driver_set_job (driver, LRG_MOTOR_DRIVER_JOB_FOLLOW);
+	make_field (&field);
+	put (&field, &rig, "truck6x6", 0.0, 0.0, 0.0);
+	g_assert_true (lrg_dynamics_world_set_linear_velocity (field.world, rig.body, back, NULL));
+	for (i = 0; i < 60u * 5u; i++)
+	{
+		use (&rig, driver);
+		lrg_motor_vehicle_get_controls (rig.vehicle, &hands);
+		lrg_motor_vehicle_read (rig.vehicle, &car);
+		if (i == 5u)
+		{
+			g_assert_cmpfloat (hands.brake, >, 0.2);
+			g_assert_cmpfloat (hands.throttle, ==, 0.0);
+		}
+		step (&field);
+		goes = i > 120u ? MIN (goes, car.speed) : 0.0;
+	}
+	g_assert_cmpfloat (goes, >, -0.31);
+	g_assert_cmpfloat (car.speed, >, 1.0);
+	drop (&rig);
+	g_object_unref (field.world);
+}
+
 /* saved and loaded in the middle of it, another driver goes on alike to the bit */
 static void
 test_state (void)
@@ -778,6 +830,7 @@ main (int   argc,
 	g_test_add_func ("/ai-driver/reverse", test_reverse);
 	g_test_add_func ("/ai-driver/trailer", test_trailer);
 	g_test_add_func ("/ai-driver/stuck", test_stuck);
+	g_test_add_func ("/ai-driver/rolls-back", test_rolls_back);
 	g_test_add_func ("/ai-driver/state", test_state);
 	g_test_add_func ("/ai-driver/spec", test_spec);
 	return g_test_run ();

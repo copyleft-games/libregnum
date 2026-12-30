@@ -203,6 +203,7 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:examples/winter-start.org][A Winter Morning]]* - A weak battery, a frozen windscreen, and how both get better (0.48)
 - *[[file:examples/crash-lab.org][Crash Lab]]* - Six crashes in slow motion: a wall, with and without a frame that yields, part of the front, two cars head on, and a driver with and without a belt (0.49)
 - *[[file:examples/winch-out.org][Winched out of the Mud]]* - A truck pulls a 4x4 out of the mud with its winch, then crawls over rocks (0.49)
+- *[[file:examples/convoy.org][A Convoy in a Storm]]* - Three drivers, a road that is washed away, a bulldozer that mends it, and a truck that is pulled out of the sand (0.50)
 - *[[file:examples/brake-failure.org][Brakes That Fail]]* - Old fluid boils on a long way down, a line breaks, and a bed of gravel stops the car (0.48)
 - *[[file:examples/crash-dummies.org][Crash Dummies]]* - Belt and airbag catch two people at 56 km/h, slowed down 24 times (0.49)
 - *[[file:examples/drag-race.org][A Drag Race]]* - Burnout, lights, a quarter mile, and a nose that the torque lifts (0.46)

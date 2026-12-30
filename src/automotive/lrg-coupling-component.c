@@ -194,7 +194,11 @@ find_two (LrgCouplingComponent *self,
 			memcpy (place[1], at, sizeof at);
 	}
 	if (self->strength > 0.0f)
+	{
+		/* what is said here is of the whole coupling: it bends off as much later as it tears */
+		spec->moment *= (gdouble) self->strength / spec->strength;
 		spec->strength = (gdouble) self->strength;
+	}
 	return TRUE;
 }
 

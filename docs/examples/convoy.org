@@ -1,0 +1,75 @@
+#+title: A Convoy in a Storm
+#+description: examples/convoy.c: three drivers, a road that the water took, a bulldozer that mends it, and a truck that pulls another out of the sand
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-30T21:00:00-05:00
+#+updated: 2026-12-30T21:00:00-05:00
+#+version: 0.50
+
+* A Convoy in a Storm
+:PROPERTIES:
+:CUSTOM_ID: convoy
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > A Convoy in a Storm
+#+end_quote
+
+A 4x4, a truck with crates and a road tractor with a trailer of concrete blocks drive through a storm, each with a driver of its own. The water has taken the road. A bulldozer pushes sand into the ditch, while a tire with a nail in it is mended. Two of them get across. The heavy one digs itself in where the sand is loose, tries to and fro, and gives up. The truck ahead takes it on a strap, and both pull.
+
+[[file:images/convoy.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: convoy-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/convoy
+build/release/examples/convoy --film convoy.mp4
+build/release/examples/convoy --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]].
+
+** How it comes about
+:PROPERTIES:
+:CUSTOM_ID: convoy-how
+:END:
+Nothing is animated. The program tells who works when, and waits for what they do.
+- *The drivers* are a =motor-driver3d= each, on the same =drive-line3d=. They keep their distance and stop behind each other by looking ahead; the program sets =job= and =most=.
+- *The ditch* is dug into the =ground3d= when the level opens, and the sand is poured beside it. What the bulldozer moves is that sand: =machine-operator3d= with the job =fill=. The road is gravel with a high =firmness=, as if it were rolled.
+- *Stuck* is what the driver says (=state= =stuck=) after it rocked to and fro three times, or what the program sees when the tractor stands for 6 s.
+- *The strap* is a =tow-line3d= between the two, hooked on by the program. The truck gets =tries: 0=, for who tows does not rock: that would be into the one behind.
+- *The cargo* lies on the beds and is held by lashings. The self-test counts it at the end.
+- *Time* runs five times as fast while the bulldozer works.
+- *The storm* is =LrgRain= in the world, lightning by the brightness of the sun, and noise that is made in the program.
+
+The depth of the ditch decides the story: with 0.2 m more the tractor stays where it is, for the truck cannot pull more than its own tires hold, about 100 kN.
+
+** What it switches on
+:PROPERTIES:
+:CUSTOM_ID: convoy-systems
+:END:
+| Who | Systems |
+|---+---|
+| all | =ground= |
+| the 4x4 | =tire-air=, =cabin=, =glass= |
+
+The level is =data/convoy.rlevel=.
+
+** Try this
+:PROPERTIES:
+:CUSTOM_ID: convoy-try
+:END:
+- =times: 1= for the bulldozer: the ditch is half full, and see who gets across.
+- =watches: false= for the last driver.
+- =strength: 60000= for the strap: it snaps.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: convoy-see-also
+:END:
+- [[file:../modules/automotive/ai.org][Drivers and machine operators]]
+- [[file:../modules/automotive/towing.org][Towing]]
+- [[file:bulldozer.org][Bulldozer]]

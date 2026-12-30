@@ -68,6 +68,8 @@ struct _ExampleDrive
 	guint                   lapse;          /* steps of the level for each picture; 1 at first */
 	gfloat                  slow;           /* 8: an eighth of the speed, with the fixed step of the world to match; 1 at first */
 	gboolean                draws;
+	/* adds what no part of the level sounds like, set by open(); two channels */
+	void                  (*hear) (ExampleDrive *drive, gfloat *samples, guint n_frames);
 };
 
 /* Finds a car of the level and gives it a driver, if there are people here. */
@@ -226,7 +228,11 @@ example_drive_hear (ExampleDrive *drive,
 	gsize              i;
 
 	for (i = 0; i < want * 2u && i < n; i++)
-		out[i] = part[i] * fade;
+		out[i] = part[i];
+	if (drive->hear != NULL)
+		drive->hear (drive, out, want);
+	for (i = 0; i < want * 2u; i++)
+		out[i] *= fade;
 	if (film != NULL)
 		example_film_add_sound (film, out, want);
 }

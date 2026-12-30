@@ -137,7 +137,7 @@ The signal =arrived= comes at the end of the line or after the last lap, =stuck=
 :PROPERTIES:
 :CUSTOM_ID: auto-ai-queue
 :END:
-With =watches= it looks along its lane as far as it needs to stop, for bodies of 20 kg and more that move or are moved by somebody. It keeps =gap= and =headway= to them, and stops behind one that stands. So a convoy is several cars with the same line; each follows the one ahead. Walls and other things that never move it does not look for: the line is to lead round them. =lrg_motor_driver_component_get_in_way()= tells what is ahead.
+With =watches= it looks along its lane as far as it needs to stop, for bodies of 20 kg and more that move or are moved by somebody. It keeps =gap= and =headway= to them, and stops behind one that stands. There it waits on the brake until there is room for a metre and more, and does not creep. So a convoy is several cars with the same line; each follows the one ahead. Walls and other things that never move it does not look for: the line is to lead round them. =lrg_motor_driver_component_get_in_way()= tells what is ahead.
 
 *** A drift
 :PROPERTIES:
@@ -221,7 +221,7 @@ nodes:
 | =done= | | read only | | passes or buckets so far |
 | =reached= | m | read only | | how deep it is by now; with =fill= how deep the hole still is |
 
-The signal =finished= tells whether it is done (=TRUE=) or cannot do that (=FALSE=): the wrong machine, a place out of reach, no ground that gives there. A bulldozer has to stand behind =from= and point towards =to=, with 3 m and more between the two. With =fill= it pushes a heap, or the ground itself, from =from= into a hole at =to=, up to the level of =from=, and is done when the hole is less than 10 cm deep: that is as wide as its blade. An excavator does not drive: both places have to be 3 to 8 m from the middle of its swing.
+The signal =finished= tells whether it is done (=TRUE=) or cannot do that (=FALSE=): the wrong machine, a place out of reach, no ground that gives there. A bulldozer has to stand behind =from= and point towards =to=, with 3 m and more between the two. With =fill= it pushes a heap, or the ground itself, from =from= into a hole at =to=, up to the level of =from=, and is done when the hole is less than 10 cm deep: that is as wide as its blade. It stops at the edge of the hole and goes a little further each time, on what it has filled. Where the heap holds the blade for 4 s it goes back and takes the next layer from higher up. The heap should be loose and lower than the blade, about half a metre: a steep one tips it over. An excavator does not drive: both places have to be 3 to 8 m from the middle of its swing.
 
 After its job a machine stands. Set =job=, =from= or =to= again for the next one. =lrg_machine_operator_component_reach()= moves the teeth of a bucket to a place, for jobs of your own while =job= is =rest=.
 
@@ -306,6 +306,7 @@ All three components are =LrgSimStateful= and =LrgSaveable=. A saved game that g
 - /It does not move./ Is =line= the name of an entity with a =drive-line3d=? Is there anything in its lane (=state= =waits=)? Is its =job= =rest=?
 - /It cuts corners or runs wide./ =aside= is more than the tires hold, or the bends are tighter than the car can turn. 3 is a road, 8 a race on dry asphalt, 2 is snow.
 - /The way that it finds goes through a wall./ The wall has to be a static body, and higher than a step of =cell= times 0.6. Finer cells find smaller things.
+- /It slips back, on a hill or on a strap./ It brakes first, for no gearbox takes a gear against the way it rolls, and then goes ahead again. Who tows somebody should have =tries= 0: rocking would be into the one behind.
 - /=drift= spins./ The aids have to be off, and the car driven at the back.
 - /The operator says =cannot= at once./ See above for where its places may be; under both there has to be a =ground3d=, or a =terrain3d= with =ground:=.
 - /A component below a prefab is missing./ It has to be named in =overrides=, as in the example.

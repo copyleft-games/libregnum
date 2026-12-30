@@ -495,6 +495,13 @@ work_pedals (LrgMotorDriver   *self,
 		controls->brake = CLAMP (MAX (self->spec.slower, 2.0) / brakes, is < 0.8 ? 0.6 : 0.2, 1.0);
 		return;
 	}
+	/* it rolls the wrong way, on a hill or drawn back by a strap: no gearbox takes a gear
+	 * against that, so it is stopped first.  The foot remembers how much was needed. */
+	if (is < -0.3)
+	{
+		controls->brake = CLAMP (-0.8 * is, 0.3, 1.0);
+		return;
+	}
 	/* lifting the foot is enough for a little, when it goes fast */
 	if (pull < -MIN (0.05 + 0.25 * wants, 0.8))
 	{
@@ -774,8 +781,12 @@ follow (LrgMotorDriver   *self,
 	if (!closed)
 		goal = MAX (goal, MIN (0.7, self->spec.most));
 	goal = keep_behind (self, v, goal);
+	/* behind somebody who stands it stands too, and goes on when there is room: who creeps up
+	 * by the hand's breadth only digs in */
+	if (self->gap >= 0.0 && self->ahead_speed < 0.5 && v < 1.0 && goal < (self->state == LRG_MOTOR_DRIVER_STATE_WAITS ? 1.0 : 0.6))
+		goal = 0.0;
 	self->goal = goal;
-	if (goal < 0.3 && self->gap >= 0.0 && v < 0.5)
+	if (goal < 0.3 && self->gap >= 0.0 && v < 1.0)
 		self->state = LRG_MOTOR_DRIVER_STATE_WAITS;
 	else if (self->state != LRG_MOTOR_DRIVER_STATE_STUCK)
 		self->state = LRG_MOTOR_DRIVER_STATE_DRIVES;

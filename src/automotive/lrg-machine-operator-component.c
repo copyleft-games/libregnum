@@ -710,7 +710,6 @@ turn_to (LrgMachineOperatorComponent *self,
 	self->work = work;
 	self->since = 0.0;
 	self->slow = 0.0;
-	self->eased = 0.0;
 }
 
 /* down a ramp, along the floor of the slot and up onto the heap; back; a little deeper */
@@ -725,8 +724,9 @@ push (LrgMachineOperatorComponent *self,
 	const gboolean fills = self->job == LRG_MACHINE_JOB_FILL;
 	/* what fills a hole is meant to lie loose at first; under it a little is taken */
 	const gdouble bite = self->bite > 0.0f ? (gdouble) self->bite : fills ? 0.5 * BITE_BLADE : BITE_BLADE;
-	/* it ends a little earlier each time, on the near side of the heap */
-	const gdouble ends = fills ? length : MAX (length - 0.08 * length * MIN (self->done, 5u), 0.5 * length);
+	/* it ends a little earlier each time, on the near side of the heap; at a hole a little
+	 * later, for the tracks stay on what is already filled */
+	const gdouble ends = fills ? length - 0.6 + 0.3 * MIN (self->done, 5u) : MAX (length - 0.08 * length * MIN (self->done, 5u), 0.5 * length);
 	gdouble       base[16], tool[16], edge[3], gone, aside, slants, pace, floor_at, wanted, speed = 0.0, lever = 0.0, turns, up;
 	gfloat        velocity[3] = { 0.0f, 0.0f, 0.0f };
 
@@ -754,12 +754,19 @@ push (LrgMachineOperatorComponent *self,
 		if (self->slow > 0.5)
 			self->eased = MIN (self->eased + 0.10 * dt, bite * (self->done + 1u) + 0.3);
 		lever = CLAMP (6.0 * (wanted - up), -0.7, 0.7);
-		if (gone > ends || self->since > 10.0 + 4.0 * length)
+		if (gone > ends)
+		{
+			/* what went well is tried a little lower the next time */
+			self->eased = MAX (self->eased - 0.12, 0.0);
+			turn_to (self, LRG_MACHINE_WORK_LIFTS);
+		}
+		/* it does not go: back, and take it from the top in thinner layers */
+		else if (self->slow > 4.0 || self->since > 10.0 + 4.0 * length)
 			turn_to (self, LRG_MACHINE_WORK_LIFTS);
 		break;
 	case LRG_MACHINE_WORK_LIFTS:
 		/* over the heap while it still goes ahead, so that it is spread */
-		speed = self->since < 0.7 ? 0.35 : 0.0;
+		speed = self->since < 0.7 && !fills ? 0.35 : 0.0;
 		lever = 0.9;
 		if (up > 0.65 || self->since > 3.0)
 		{
@@ -783,6 +790,10 @@ push (LrgMachineOperatorComponent *self,
 		/* down again on the last metres */
 		else if (gone < 2.5)
 			lever = CLAMP (3.0 * (0.2 - up), -0.6, 0.6);
+		/* the blade holds it: higher */
+		self->slow = fabs (pace) < 0.06 && self->since > 2.0 ? self->slow + dt : 0.0;
+		if (self->slow > 0.5)
+			lever = 0.6;
 		break;
 	default:
 		break;
