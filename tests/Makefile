@@ -286,6 +286,7 @@ TEST_SOURCES := \
 	test-towing.c \
 	test-drive-line.c \
 	test-ai-driver.c \
+	test-machine-operator.c \
 	test-ai-driver-level.c \
 	test-towing-level.c \
 	test-gauges.c \
