@@ -520,7 +520,7 @@ _lrg_car_begin_reading (LrgCarCase *of)
 	on[LRG_CAR_LOAD_WASHER] = key && is->washer;
 	on[LRG_CAR_LOAD_BLOWER] = key && is->blower > 0.0;
 	on[LRG_CAR_LOAD_REAR_HEATER] = key && is->rear_heater;
-	on[LRG_CAR_LOAD_FUEL_PUMP] = key && of->spec->power != LRG_MOTOR_POWER_ELECTRIC;
+	on[LRG_CAR_LOAD_FUEL_PUMP] = key && of->spec->power != LRG_MOTOR_POWER_ELECTRIC && of->spec->power != LRG_MOTOR_POWER_NONE;
 
 	/* it all works as made */
 	for (i = 0; i < LRG_CAR_LOAD_LAST; i++)

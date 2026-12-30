@@ -4506,7 +4506,7 @@ endif
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies
 	$(INSTALL_DATA) data/creatures/bodies/* $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies/
 	# Cars, each in a folder with its model
-	for d in common gauges coupe dragster bulldozer excavator offroader hatchback; do \
+	for d in common gauges coupe dragster bulldozer excavator offroader hatchback truck truck6x6 truck6x4 trailer-semi trailer-drawbar cargo; do \
 		$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d; \
 		$(INSTALL_DATA) data/vehicles/$$d/* $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d/ || exit 1; \
 	done

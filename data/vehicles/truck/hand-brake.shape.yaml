@@ -1,0 +1,14 @@
+# hand-brake.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The valve of the parking brake, beside the lever.
+version: 1
+shape:
+  type: union
+  color: [0.03, 0.03, 0.032]
+  children:
+    - {type: box, size: [0.1, 0.05, 0.085], round: 0.015, location: [0, 0, 0]}
+    - {type: capsule, from: [0, 0.02, 0], to: [0.045, 0.085, 0], radius: 0.008, color: [0.4, 0.4, 0.41]}
+    - {type: sphere, radius: 0.017, location: [0.048, 0.092, 0], color: [0.45, 0.02, 0.015]}

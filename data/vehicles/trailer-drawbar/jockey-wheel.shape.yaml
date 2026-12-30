@@ -1,0 +1,31 @@
+# jockey-wheel.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A small wheel at the drawbar for parking, raised; it moves along its own Y.
+version: 1
+shape:
+  type: union
+  color: [0.055, 0.055, 0.06]
+  children:
+    - {type: cylinder, radius: 0.032, height: 0.62, location: [0, 0.3, 0], color: [0.35, 0.35, 0.36]}
+    - {type: cylinder, radius: 0.04, height: 0.36, location: [0, 0.42, 0]}
+    - type: cylinder
+      radius: 0.095
+      height: 0.06
+      round: 0.015
+      location: [0, -0.06, 0]
+      rotation: [1.5708, 0, 0]
+      color: [0.02, 0.02, 0.021]
+    - type: cylinder
+      radius: 0.045
+      height: 0.064
+      location: [0, -0.06, 0]
+      rotation: [1.5708, 0, 0]
+      color: [0.35, 0.35, 0.36]
+    - {type: mirror, axis: z, children: [{type: box, size: [0.045, 0.12, 0.008], location: [0, -0.03, 0.04]}]}
+    - {type: box, size: [0.06, 0.012, 0.09], location: [0, 0.024, 0]}
+    - {type: capsule, from: [0, 0.62, 0], to: [0.12, 0.64, 0], radius: 0.01}
+    - {type: capsule, from: [0.12, 0.64, 0], to: [0.12, 0.71, 0], radius: 0.012}
+    - {type: box, size: [0.06, 0.09, 0.1], location: [0, 0.4, 0.055]}

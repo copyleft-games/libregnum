@@ -1,0 +1,11 @@
+# drawbar-eye.mesh.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See drawbar-eye.shape.yaml.
+shape: drawbar-eye.shape.yaml
+cell-size: 0.005
+sharp: true
+simplify: 0.0004
+crease: 30

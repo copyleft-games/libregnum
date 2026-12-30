@@ -1,0 +1,135 @@
+# steps.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The steps below the doors.
+version: 1
+shape:
+  type: mirror
+  axis: z
+  color: [0.045, 0.045, 0.048]
+  children:
+    - {type: box, size: [0.8, 0.022, 0.25], round: 0.006, location: [0.86, 0.56, 1.1]}
+    - {type: box, size: [0.8, 0.022, 0.25], round: 0.006, location: [0.86, 0.86, 1.075]}
+    - type: subtract
+      children:
+        - {type: box, size: [0.026, 0.68, 0.3], round: 0.006, location: [0.46, 0.85, 1.07]}
+        - {type: box, size: [0.05, 0.22, 0.2], round: 0.03, location: [0.46, 0.71, 1.08]}
+        - {type: box, size: [0.05, 0.22, 0.2], round: 0.03, location: [0.46, 1.01, 1.08]}
+    - type: subtract
+      children:
+        - {type: box, size: [0.026, 0.68, 0.3], round: 0.006, location: [1.26, 0.85, 1.07]}
+        - {type: box, size: [0.05, 0.22, 0.2], round: 0.03, location: [1.26, 0.71, 1.08]}
+        - {type: box, size: [0.05, 0.22, 0.2], round: 0.03, location: [1.26, 1.01, 1.08]}
+    - {type: box, size: [0.8, 0.62, 0.016], location: [0.86, 0.86, 0.925]}
+    - {type: box, size: [0.07, 0.07, 0.5], location: [0.56, 1.03, 0.7]}
+    - {type: box, size: [0.07, 0.07, 0.5], location: [1.16, 1.03, 0.7]}
+    - {type: box, size: [0.012, 0.012, 0.23], round: 0.003, location: [0.52, 0.573, 1.1], color: [0.1, 0.1, 0.105]}
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.52, 0.873, 1.075]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.582, 0.573, 1.1]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.582, 0.873, 1.075]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.644, 0.573, 1.1]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.644, 0.873, 1.075]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.706, 0.573, 1.1]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.706, 0.873, 1.075]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.768, 0.573, 1.1]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.768, 0.873, 1.075]
+      color: [0.1, 0.1, 0.105]
+    - {type: box, size: [0.012, 0.012, 0.23], round: 0.003, location: [0.83, 0.573, 1.1], color: [0.1, 0.1, 0.105]}
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.83, 0.873, 1.075]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.892, 0.573, 1.1]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.892, 0.873, 1.075]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.954, 0.573, 1.1]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [0.954, 0.873, 1.075]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [1.016, 0.573, 1.1]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [1.016, 0.873, 1.075]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [1.078, 0.573, 1.1]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [1.078, 0.873, 1.075]
+      color: [0.1, 0.1, 0.105]
+    - {type: box, size: [0.012, 0.012, 0.23], round: 0.003, location: [1.14, 0.573, 1.1], color: [0.1, 0.1, 0.105]}
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [1.14, 0.873, 1.075]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [1.202, 0.573, 1.1]
+      color: [0.1, 0.1, 0.105]
+    - type: box
+      size: [0.012, 0.012, 0.23]
+      round: 0.003
+      location: [1.202, 0.873, 1.075]
+      color: [0.1, 0.1, 0.105]

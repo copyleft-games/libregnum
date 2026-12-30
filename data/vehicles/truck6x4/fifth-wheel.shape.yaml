@@ -1,0 +1,53 @@
+# fifth-wheel.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The plate that carries the front of a trailer: the kingpin goes into its middle from behind; it leans about Z.
+version: 1
+shape:
+  type: union
+  color: [0.115, 0.11, 0.105]
+  children:
+    - type: subtract
+      children:
+        - type: intersect
+          children:
+            - type: union
+              children:
+                - {type: cylinder, radius: 0.455, height: 0.06, round: 0.012, location: [0, -0.03, 0]}
+                - {type: box, size: [0.66, 0.06, 0.62], round: 0.012, location: [-0.1, -0.03, 0]}
+            - {type: box, size: [0.98, 0.4, 0.94], round: 0.05, location: [-0.03, 0, 0]}
+        - type: intersect
+          children:
+            - {type: plane, normal: [-1, 0, 0], offset: 0.52}
+            - {type: plane, normal: [0.4198, 0, 0.9076], offset: -0.0095}
+            - {type: plane, normal: [1, 0, 0], offset: -0.12}
+            - {type: plane, normal: [0.4198, 0, -0.9076], offset: -0.0095}
+        - {type: cylinder, radius: 0.046, height: 0.3, location: [0, 0, 0]}
+        - {type: box, size: [0.3, 0.3, 0.09], location: [-0.14, 0, 0]}
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 0.225, height: 0.012, location: [0, 0, 0]}
+            - {type: cylinder, radius: 0.215, height: 0.03, location: [0, 0, 0]}
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 0.345, height: 0.012, location: [0, 0, 0]}
+            - {type: cylinder, radius: 0.335, height: 0.03, location: [0, 0, 0]}
+    - type: mirror
+      axis: z
+      children:
+        - type: intersect
+          children:
+            - type: intersect
+              children:
+                - {type: plane, normal: [0, 1, 0], offset: -0.05}
+                - {type: plane, normal: [0.7526, -0.6585, 0], offset: 0.1308}
+                - {type: plane, normal: [0, -1, 0], offset: 0.13}
+                - {type: plane, normal: [-0.7526, -0.6585, 0], offset: 0.1308}
+            - {type: box, size: [0.26, 0.08, 0.08], location: [0, -0.09, 0.28]}
+    - type: capsule
+      from: [0.12, -0.075, -0.1]
+      to: [0.12, -0.075, 0.46]
+      radius: 0.014
+      color: [0.45, 0.05, 0.03]

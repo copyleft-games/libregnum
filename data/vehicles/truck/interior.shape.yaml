@@ -1,0 +1,129 @@
+# interior.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Floor, the cover of the engine and the feet of the seats.
+version: 1
+shape:
+  type: intersect
+  color: [0.048, 0.048, 0.051]
+  children:
+    - type: union
+      children:
+        - {type: box, size: [3, 0.03, 3], location: [0.6, 1.31, 0], color: [0.034, 0.034, 0.036]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.8, 0.006, 0.022], location: [0.86, 1.327, 0.24], color: [0.026, 0.026, 0.028]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.8, 0.006, 0.022], location: [0.86, 1.327, 0.295], color: [0.026, 0.026, 0.028]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.8, 0.006, 0.022], location: [0.86, 1.327, 0.35], color: [0.026, 0.026, 0.028]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.8, 0.006, 0.022], location: [0.86, 1.327, 0.405], color: [0.026, 0.026, 0.028]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.8, 0.006, 0.022], location: [0.86, 1.327, 0.46], color: [0.026, 0.026, 0.028]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.8, 0.006, 0.022], location: [0.86, 1.327, 0.515], color: [0.026, 0.026, 0.028]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.8, 0.006, 0.022], location: [0.86, 1.327, 0.57], color: [0.026, 0.026, 0.028]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.8, 0.006, 0.022], location: [0.86, 1.327, 0.625], color: [0.026, 0.026, 0.028]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.8, 0.006, 0.022], location: [0.86, 1.327, 0.68], color: [0.026, 0.026, 0.028]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.8, 0.006, 0.022], location: [0.86, 1.327, 0.735], color: [0.026, 0.026, 0.028]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.8, 0.006, 0.022], location: [0.86, 1.327, 0.79], color: [0.026, 0.026, 0.028]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.8, 0.006, 0.022], location: [0.86, 1.327, 0.845], color: [0.026, 0.026, 0.028]}
+        - type: intersect
+          children:
+            - type: intersect
+              smooth: 0.05
+              children:
+                - {type: plane, normal: [0, -1, 0], offset: -1.31}
+                - {type: plane, normal: [1, 0, 0], offset: 1.6}
+                - {type: plane, normal: [-0.124, 0.9923, 0], offset: 1.5083}
+                - {type: plane, normal: [-0.2781, 0.9606, 0], offset: 1.2831}
+                - {type: plane, normal: [-0.1758, 0.9844, 0], offset: 1.3958}
+                - {type: plane, normal: [-1, 0, 0], offset: -0.46}
+            - {type: box, size: [1.14, 0.41, 0.43], location: [1.03, 1.515, 0]}
+        - type: box
+          size: [0.3, 0.05, 0.3]
+          round: 0.02
+          location: [0.7, 1.545, 0]
+          rotation: [0, 0, 0.13]
+          color: [0.03, 0.03, 0.032]
+        - type: union
+          children:
+            - {type: box, size: [0.42, 0.1, 0.4], round: 0.02, location: [0.54, 1.37, -0.5]}
+            - type: box
+              size: [0.33, 0.036, 0.33]
+              round: 0.014
+              location: [0.54, 1.438, -0.5]
+              color: [0.03, 0.03, 0.032]
+            - {type: box, size: [0.3, 0.036, 0.3], round: 0.014, location: [0.54, 1.474, -0.5], color: [0.03, 0.03, 0.032]}
+            - type: box
+              size: [0.33, 0.036, 0.33]
+              round: 0.014
+              location: [0.54, 1.51, -0.5]
+              color: [0.03, 0.03, 0.032]
+            - {type: box, size: [0.3, 0.036, 0.3], round: 0.014, location: [0.54, 1.546, -0.5], color: [0.03, 0.03, 0.032]}
+            - {type: box, size: [0.44, 0.03, 0.4], round: 0.01, location: [0.54, 1.552, -0.5]}
+        - type: union
+          children:
+            - {type: box, size: [0.42, 0.1, 0.4], round: 0.02, location: [0.54, 1.37, 0.5]}
+            - type: box
+              size: [0.33, 0.036, 0.33]
+              round: 0.014
+              location: [0.54, 1.438, 0.5]
+              color: [0.03, 0.03, 0.032]
+            - {type: box, size: [0.3, 0.036, 0.3], round: 0.014, location: [0.54, 1.474, 0.5], color: [0.03, 0.03, 0.032]}
+            - {type: box, size: [0.33, 0.036, 0.33], round: 0.014, location: [0.54, 1.51, 0.5], color: [0.03, 0.03, 0.032]}
+            - {type: box, size: [0.3, 0.036, 0.3], round: 0.014, location: [0.54, 1.546, 0.5], color: [0.03, 0.03, 0.032]}
+            - {type: box, size: [0.44, 0.03, 0.4], round: 0.01, location: [0.54, 1.552, 0.5]}
+    - type: round
+      distance: -0.052
+      children:
+        - type: intersect
+          children:
+            - type: intersect
+              smooth: 0.055
+              children:
+                - type: intersect
+                  children:
+                    - {type: plane, normal: [0, -1, 0], offset: -1.24}
+                    - {type: plane, normal: [0.994, -0.1089, 0], offset: 1.2963}
+                    - {type: plane, normal: [0.9389, 0.3443, 0], offset: 2.1053}
+                    - {type: plane, normal: [0.606, 0.7954, 0], offset: 2.9181}
+                    - {type: plane, normal: [0, 1, 0], offset: 2.8}
+                    - {type: plane, normal: [-1, 0, 0], offset: 0.1}
+                - {type: plane, normal: [0, 0, 1], offset: 1.1}
+                - {type: plane, normal: [0, 0, -1], offset: 1.1}
+                - {type: plane, normal: [0, 0.0998, 0.995], offset: 1.2912}
+                - {type: plane, normal: [0, 0.0998, -0.995], offset: 1.2912}
+            - {type: box, size: [1.62, 1.56, 2.2], location: [0.71, 2.02, 0]}

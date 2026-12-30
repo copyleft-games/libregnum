@@ -1,0 +1,63 @@
+# crate-large.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A crate of 1.2 x 1.0 x 1.0 m. About its middle.
+version: 1
+shape:
+  type: union
+  children:
+    - type: subtract
+      color: [0.33, 0.225, 0.125]
+      children:
+        - {type: box, size: [1.15, 0.95, 0.95], location: [0, 0, 0]}
+        - type: subtract
+          children:
+            - {type: box, size: [1.2, 0.007, 1], location: [0, -0.3333, 0]}
+            - {type: box, size: [1.13, 0.1, 0.93], location: [0, -0.3333, 0]}
+        - type: subtract
+          children:
+            - {type: box, size: [1.2, 0.007, 1], location: [0, -0.1667, 0]}
+            - {type: box, size: [1.13, 0.1, 0.93], location: [0, -0.1667, 0]}
+        - type: subtract
+          children:
+            - {type: box, size: [1.2, 0.007, 1], location: [0, 0, 0]}
+            - {type: box, size: [1.13, 0.1, 0.93], location: [0, 0, 0]}
+        - type: subtract
+          children:
+            - {type: box, size: [1.2, 0.007, 1], location: [0, 0.1667, 0]}
+            - {type: box, size: [1.13, 0.1, 0.93], location: [0, 0.1667, 0]}
+        - type: subtract
+          children:
+            - {type: box, size: [1.2, 0.007, 1], location: [0, 0.3333, 0]}
+            - {type: box, size: [1.13, 0.1, 0.93], location: [0, 0.3333, 0]}
+    - type: union
+      color: [0.42, 0.3, 0.18]
+      children:
+        - {type: box, size: [1.2, 0.095, 0.022], round: 0.004, location: [0, 0.4525, 0.489]}
+        - {type: box, size: [1.2, 0.095, 0.022], round: 0.004, location: [0, -0.4525, 0.489]}
+        - {type: box, size: [0.095, 1, 0.022], round: 0.004, location: [0.5525, 0, 0.489]}
+        - {type: box, size: [0.095, 1, 0.022], round: 0.004, location: [-0.5525, 0, 0.489]}
+        - {type: box, size: [0.022, 0.095, 1], round: 0.004, location: [0.589, 0.4525, 0]}
+        - {type: box, size: [0.022, 0.095, 1], round: 0.004, location: [0.589, -0.4525, 0]}
+        - {type: box, size: [0.022, 1, 0.095], round: 0.004, location: [0.589, 0, 0.4525]}
+        - {type: box, size: [0.022, 1, 0.095], round: 0.004, location: [0.589, 0, -0.4525]}
+        - {type: box, size: [0.095, 0.022, 1], round: 0.004, location: [0.5525, 0.489, 0]}
+        - {type: box, size: [0.095, 0.022, 1], round: 0.004, location: [-0.5525, 0.489, 0]}
+        - {type: box, size: [1.2, 0.022, 0.095], round: 0.004, location: [0, 0.489, 0.4525]}
+        - {type: box, size: [1.2, 0.022, 0.095], round: 0.004, location: [0, 0.489, -0.4525]}
+        - {type: box, size: [1.4213, 0.095, 0.018], round: 0.003, location: [0, 0, 0.489], rotation: [0, 0, 0.6857]}
+        - {type: box, size: [1.2, 0.095, 0.022], round: 0.004, location: [0, 0.4525, -0.489]}
+        - {type: box, size: [1.2, 0.095, 0.022], round: 0.004, location: [0, -0.4525, -0.489]}
+        - {type: box, size: [0.095, 1, 0.022], round: 0.004, location: [0.5525, 0, -0.489]}
+        - {type: box, size: [0.095, 1, 0.022], round: 0.004, location: [-0.5525, 0, -0.489]}
+        - {type: box, size: [0.022, 0.095, 1], round: 0.004, location: [-0.589, 0.4525, 0]}
+        - {type: box, size: [0.022, 0.095, 1], round: 0.004, location: [-0.589, -0.4525, 0]}
+        - {type: box, size: [0.022, 1, 0.095], round: 0.004, location: [-0.589, 0, 0.4525]}
+        - {type: box, size: [0.022, 1, 0.095], round: 0.004, location: [-0.589, 0, -0.4525]}
+        - {type: box, size: [0.095, 0.022, 1], round: 0.004, location: [0.5525, -0.489, 0]}
+        - {type: box, size: [0.095, 0.022, 1], round: 0.004, location: [-0.5525, -0.489, 0]}
+        - {type: box, size: [1.2, 0.022, 0.095], round: 0.004, location: [0, -0.489, 0.4525]}
+        - {type: box, size: [1.2, 0.022, 0.095], round: 0.004, location: [0, -0.489, -0.4525]}
+        - {type: box, size: [1.4213, 0.095, 0.018], round: 0.003, location: [0, 0, -0.489], rotation: [0, 0, -0.6857]}

@@ -92,7 +92,8 @@ _lrg_tire_look_bend (const LrgTireShape *shape,
 	share = MIN ((far - shape->rim) / wall, 1.0f);
 	/* most in the middle of the sidewall, nothing at the rim and under the tread */
 	form = 4.0f * share * (1.0f - share);
-	side = CLAMP (point[2] / (0.5f * shape->width), -1.0f, 1.0f);
+	/* each of two twins bulges to both of its own sides */
+	side = CLAMP ((point[2] - (point[2] < 0.0f ? -0.5f : 0.5f) * shape->twin) / (0.5f * shape->width), -1.0f, 1.0f);
 	r = far - pressed * share;
 	out[0] = away[0] * r;
 	out[1] = away[1] * r;
@@ -343,7 +344,7 @@ live_get_bounds (gpointer          data,
                  LrgBoundingBox3D *out)
 {
 	const LrgTireLook *self = data;
-	const gfloat       side = 0.5f * self->shape.width + BULGE * MAX (self->shape.radius - self->shape.stands, 0.0f) + 0.02f;
+	const gfloat       side = 0.5f * (self->shape.width + self->shape.twin) + BULGE * MAX (self->shape.radius - self->shape.stands, 0.0f) + 0.02f;
 	const gfloat       round = self->shape.radius + 0.03f;
 
 	out->min.x = out->min.y = -round;

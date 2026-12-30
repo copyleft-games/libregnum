@@ -1,0 +1,60 @@
+# door-window-right.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The pane of the door.
+version: 1
+shape:
+  type: union
+  location: [-1.4, -1.6, -1.075]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - type: round
+              distance: -0.018
+              children:
+                - &part0
+                  type: intersect
+                  children:
+                    - type: intersect
+                      smooth: 0.055
+                      children:
+                        - type: intersect
+                          children:
+                            - {type: plane, normal: [0, -1, 0], offset: -1.24}
+                            - {type: plane, normal: [0.994, -0.1089, 0], offset: 1.2963}
+                            - {type: plane, normal: [0.9389, 0.3443, 0], offset: 2.1053}
+                            - {type: plane, normal: [0.606, 0.7954, 0], offset: 2.9181}
+                            - {type: plane, normal: [0, 1, 0], offset: 2.8}
+                            - {type: plane, normal: [-1, 0, 0], offset: 0.1}
+                        - {type: plane, normal: [0, 0, 1], offset: 1.1}
+                        - {type: plane, normal: [0, 0, -1], offset: 1.1}
+                        - {type: plane, normal: [0, 0.0998, 0.995], offset: 1.2912}
+                        - {type: plane, normal: [0, 0.0998, -0.995], offset: 1.2912}
+                    - {type: box, size: [1.62, 1.56, 2.2], location: [0.71, 2.02, 0]}
+            - type: round
+              distance: -0.03
+              children:
+                - *part0
+        - type: round
+          distance: -0.01
+          children:
+            - type: intersect
+              children:
+                - type: intersect
+                  children:
+                    - type: intersect
+                      smooth: 0.05
+                      children:
+                        - {type: plane, normal: [0, -1, 0], offset: -2.025}
+                        - {type: plane, normal: [0.929, 0.37, 0], offset: 1.9895}
+                        - {type: plane, normal: [0, 1, 0], offset: 2.59}
+                        - {type: plane, normal: [-1, 0, 0], offset: -0.365}
+                    - type: union
+                      children:
+                        - {type: plane, normal: [0, 0, -1], offset: -0.6}
+                        - {type: plane, normal: [0, 0, 1], offset: -0.6}
+                - {type: plane, normal: [0, 0, -1], offset: -0.6}

@@ -1,0 +1,37 @@
+# chassis-trim.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Straps of the tank, the box of the batteries on the left.
+version: 1
+shape:
+  type: union
+  color: [0.045, 0.045, 0.048]
+  children:
+    - type: subtract
+      children:
+        - {type: box, size: [0.05, 0.556, 0.616], round: 0.08, location: [-0.33, 0.835, 0.88]}
+        - {type: box, size: [0.2, 0.54, 0.6], round: 0.075, location: [-0.33, 0.835, 0.88]}
+    - type: subtract
+      children:
+        - {type: box, size: [0.05, 0.556, 0.616], round: 0.08, location: [0.19, 0.835, 0.88]}
+        - {type: box, size: [0.2, 0.54, 0.6], round: 0.075, location: [0.19, 0.835, 0.88]}
+    - {type: box, size: [0.07, 0.1, 0.62], location: [-0.33, 0.545, 0.72]}
+    - {type: box, size: [0.07, 0.1, 0.62], location: [0.19, 0.545, 0.72]}
+    - type: union
+      children:
+        - {type: box, size: [0.84, 0.34, 0.52], round: 0.03, location: [-0.08, 0.95, -0.9]}
+        - {type: box, size: [0.8, 0.02, 0.54], round: 0.006, location: [-0.08, 1.11, -0.905]}
+        - type: box
+          size: [0.04, 0.09, 0.02]
+          round: 0.006
+          location: [-0.34, 1.02, -1.165]
+          color: [0.14, 0.14, 0.145]
+        - type: box
+          size: [0.04, 0.09, 0.02]
+          round: 0.006
+          location: [0.18, 1.02, -1.165]
+          color: [0.14, 0.14, 0.145]
+    - {type: box, size: [0.05, 0.3, 0.5], location: [-0.36, 0.74, -0.72]}
+    - {type: box, size: [0.05, 0.3, 0.5], location: [0.2, 0.74, -0.72]}

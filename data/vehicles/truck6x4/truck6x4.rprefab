@@ -1,0 +1,818 @@
+# truck6x4.rprefab - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A road tractor with three axles, the two at the rear driven on twin tires: fifth wheel, walkway, wind deflector. 6.9 m long, 2.5 m wide, axles at 2.40, -1.45 and -2.80 m, tires 315/80R22.5.
+#
+# +X is forward, +Y up, +Z right; metres; the origin is on the ground, 2.4 m
+# behind the front axle. A node's origin is its hinge, spindle or hub. Hubs steer
+# about Y and move with the suspension, wheels turn about Z. Lamps follow the
+# switches of the truck by their car-lamp3d. Axles, springs, beams and shafts
+# follow the hubs by machine-parts3d.
+#
+# Nodes (docs/modules/automotive/models.org says what each is for):
+#   truck6x4
+#     body
+#       cab
+#         cab-seals
+#         lining
+#         door-left
+#           door-trim-left
+#           door-window-left
+#           mirror-left
+#             mirror-glass-left
+#             mirror-low-glass-left
+#         door-right
+#           door-trim-right
+#           door-window-right
+#           mirror-right
+#             mirror-glass-right
+#             mirror-low-glass-right
+#         windscreen
+#         rear-window
+#         cab-trim
+#         roof-lamp-housing-1
+#           roof-lamp-1
+#         roof-lamp-housing-2
+#           roof-lamp-2
+#         roof-lamp-housing-3
+#           roof-lamp-3
+#         roof-lamp-housing-4
+#           roof-lamp-4
+#         roof-lamp-housing-5
+#           roof-lamp-5
+#         wiper-left
+#         wiper-right
+#         interior
+#         dashboard
+#           gauge-rims
+#           gauge-panel
+#         steering-wheel
+#         pedal-throttle
+#         pedal-brake
+#         gear-lever
+#         hand-brake
+#         seat-left
+#         seat-right
+#         driver
+#         passenger
+#         deflector
+#           deflector-stays
+#       bonnet
+#         bonnet-trim
+#       front-panel
+#       mudguards
+#       mudguard-trim
+#       headlamp-left
+#         headlamp-beam-left
+#       headlamp-high-left
+#         headlamp-high-beam-left
+#       daylight-left
+#       indicator-front-left
+#       headlamp-lens-left
+#       headlamp-right
+#         headlamp-beam-right
+#       headlamp-high-right
+#         headlamp-high-beam-right
+#       daylight-right
+#       indicator-front-right
+#       headlamp-lens-right
+#       engine
+#       steps
+#       fuel-tank
+#       chassis-trim
+#       air-tanks
+#       exhaust-pipe
+#         exhaust
+#           exhaust-gas
+#         exhaust-shield
+#       air-filter
+#       bumper-front
+#         bumper-front-trim
+#         fog-lamp-left
+#         fog-lamp-right
+#       walkway
+#       hoses
+#       fifth-wheel
+#         fifth-wheel-point
+#       fifth-wheel-base
+#       rear-guards
+#       tail-lamp-housing-left
+#       indicator-rear-left
+#       tail-lamp-left
+#       brake-lamp-left
+#       reversing-lamp-left
+#       tail-lamp-housing-right
+#       indicator-rear-right
+#       tail-lamp-right
+#       brake-lamp-right
+#       reversing-lamp-right
+#       axle-front
+#       spring-front-left
+#       spring-front-right
+#       axle-2
+#         prop-shaft-rear
+#       arm-2-left
+#       air-bag-2-left
+#       arm-2-right
+#       air-bag-2-right
+#       axle-rear
+#       arm-rear-left
+#       air-bag-rear-left
+#       arm-rear-right
+#       air-bag-rear-right
+#       prop-shaft-2
+#     hub-front-left
+#       wheel-front-left
+#         rim-front-left
+#         tire-front-left
+#         brake-drum-front-left
+#     hub-front-right
+#       wheel-front-right
+#         rim-front-right
+#         tire-front-right
+#         brake-drum-front-right
+#     hub-2-left
+#       wheel-2-left
+#         rim-2-left
+#         tire-2-left
+#         brake-drum-2-left
+#     hub-2-right
+#       wheel-2-right
+#         rim-2-right
+#         tire-2-right
+#         brake-drum-2-right
+#     hub-rear-left
+#       wheel-rear-left
+#         rim-rear-left
+#         tire-rear-left
+#         brake-drum-rear-left
+#     hub-rear-right
+#       wheel-rear-right
+#         rim-rear-right
+#         tire-rear-right
+#         brake-drum-rear-right
+type: prefab
+name: truck6x4
+nodes:
+  - name: truck6x4
+    guid: 9e0a0009-0000-4000-8000-000000000001
+    physics:
+      body: dynamic
+      mass: 8800
+      friction: 0.5
+      shapes:
+        - {kind: box, half_extents: [0.95, 0.375, 0.75], offset: [2.42, 1.4, 0]}
+        - {kind: box, half_extents: [0.8, 0.78, 1.09], offset: [0.7, 1.87, 0]}
+        - {kind: box, half_extents: [1.5, 0.15, 0.475], offset: [-1.9, 0.86, 0]}
+        - {kind: box, half_extents: [0.45, 0.3, 0.45], offset: [0.33, 2.87, 0]}
+        - {kind: box, half_extents: [0.225, 0.21, 1.22], offset: [3.3, 0.6, 0]}
+    components:
+      - {type: motor-vehicle3d, props: {vehicle-path: truck6x4}}
+      - {type: car-leaks3d}
+      - {type: machine-parts3d, props: {file: truck6x4}}
+    children:
+      - name: body
+        guid: 9e0a0009-0000-4000-8000-000000000002
+        visual: {kind: mesh_asset, asset: vehicles/truck6x4/body.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+        children:
+          - name: cab
+            guid: 9e0a0009-0000-4000-8000-000000000003
+            transform: {location: [0, -0.15, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck/cab.mesh.yaml, material: vehicles/truck6x4/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
+            children:
+              - name: cab-seals
+                guid: 9e0a0009-0000-4000-8000-000000000004
+                visual: {kind: mesh_asset, asset: vehicles/truck/cab-seals.mesh.yaml, material: vehicles/common/trim.rmat}
+              - name: lining
+                guid: 9e0a0009-0000-4000-8000-000000000005
+                visual: {kind: mesh_asset, asset: vehicles/truck/lining.mesh.yaml, material: vehicles/common/cabin-cloth.rmat}
+              - name: door-left
+                guid: 9e0a0009-0000-4000-8000-000000000006
+                transform: {location: [1.4, 1.6, -1.075]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/door-left.mesh.yaml, material: vehicles/truck6x4/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
+                children:
+                  - name: door-trim-left
+                    guid: 9e0a0009-0000-4000-8000-000000000007
+                    visual: {kind: mesh_asset, asset: vehicles/truck/door-trim-left.mesh.yaml, material: vehicles/common/trim.rmat}
+                  - name: door-window-left
+                    guid: 9e0a0009-0000-4000-8000-000000000008
+                    visual: {kind: mesh_asset, asset: vehicles/truck/door-window-left.mesh.yaml, material: vehicles/common/glass.rmat}
+                    components:
+                      - {type: car-glass3d, props: {pane: left}}
+                  - name: mirror-left
+                    guid: 9e0a0009-0000-4000-8000-000000000009
+                    transform: {location: [-0.07, 0.66, -0.285], rotation: [0, 0, 0]}
+                    visual: {kind: mesh_asset, asset: vehicles/truck/mirror-left.mesh.yaml, material: vehicles/common/trim.rmat}
+                    children:
+                      - name: mirror-glass-left
+                        guid: 9e0a0009-0000-4000-8000-00000000000a
+                        transform: {location: [-0.0095, 0.058, 0], rotation: [0, 0.07, 0]}
+                        visual: {kind: primitive, primitive: cube, material: vehicles/common/mirror.rmat, params: {size_x: 0.003, size_y: 0.295, size_z: 0.195}}
+                      - name: mirror-low-glass-left
+                        guid: 9e0a0009-0000-4000-8000-00000000000b
+                        transform: {location: [-0.0095, -0.16, 0], rotation: [0, 0.07, 0.04]}
+                        visual: {kind: primitive, primitive: cube, material: vehicles/common/mirror.rmat, params: {size_x: 0.003, size_y: 0.088, size_z: 0.195}}
+              - name: door-right
+                guid: 9e0a0009-0000-4000-8000-00000000000c
+                transform: {location: [1.4, 1.6, 1.075]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/door-right.mesh.yaml, material: vehicles/truck6x4/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
+                children:
+                  - name: door-trim-right
+                    guid: 9e0a0009-0000-4000-8000-00000000000d
+                    visual: {kind: mesh_asset, asset: vehicles/truck/door-trim-right.mesh.yaml, material: vehicles/common/trim.rmat}
+                  - name: door-window-right
+                    guid: 9e0a0009-0000-4000-8000-00000000000e
+                    visual: {kind: mesh_asset, asset: vehicles/truck/door-window-right.mesh.yaml, material: vehicles/common/glass.rmat}
+                    components:
+                      - {type: car-glass3d, props: {pane: right}}
+                  - name: mirror-right
+                    guid: 9e0a0009-0000-4000-8000-00000000000f
+                    transform: {location: [-0.07, 0.66, 0.285], rotation: [0, 0, 0]}
+                    visual: {kind: mesh_asset, asset: vehicles/truck/mirror-right.mesh.yaml, material: vehicles/common/trim.rmat}
+                    children:
+                      - name: mirror-glass-right
+                        guid: 9e0a0009-0000-4000-8000-000000000010
+                        transform: {location: [-0.0095, 0.058, 0], rotation: [0, -0.07, 0]}
+                        visual: {kind: primitive, primitive: cube, material: vehicles/common/mirror.rmat, params: {size_x: 0.003, size_y: 0.295, size_z: 0.195}}
+                      - name: mirror-low-glass-right
+                        guid: 9e0a0009-0000-4000-8000-000000000011
+                        transform: {location: [-0.0095, -0.16, 0], rotation: [0, -0.07, 0.04]}
+                        visual: {kind: primitive, primitive: cube, material: vehicles/common/mirror.rmat, params: {size_x: 0.003, size_y: 0.088, size_z: 0.195}}
+              - name: windscreen
+                guid: 9e0a0009-0000-4000-8000-000000000012
+                transform: {location: [1.49, 2.045, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/windscreen.mesh.yaml, material: vehicles/common/glass.rmat}
+                components:
+                  - {type: car-glass3d, props: {pane: windscreen, wipers: wiper-left wiper-right}}
+              - name: rear-window
+                guid: 9e0a0009-0000-4000-8000-000000000013
+                transform: {location: [-0.09, 2.62, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/rear-window.mesh.yaml, material: vehicles/common/glass.rmat}
+                components:
+                  - {type: car-glass3d, props: {pane: rear}}
+              - name: cab-trim
+                guid: 9e0a0009-0000-4000-8000-000000000014
+                visual: {kind: mesh_asset, asset: vehicles/truck/cab-trim.mesh.yaml, material: vehicles/common/trim.rmat}
+              - name: roof-lamp-housing-1
+                guid: 9e0a0009-0000-4000-8000-000000000015
+                transform: {location: [1.03, 2.822, -0.8], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/roof-lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
+                children:
+                  - name: roof-lamp-1
+                    guid: 9e0a0009-0000-4000-8000-000000000016
+                    transform: {location: [0.03, 0.014, 0], rotation: [0, 0, 0]}
+                    visual: {kind: mesh_asset, asset: vehicles/truck/roof-lamp.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+                    components:
+                      - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.4, color-b: 0.03, glow: 0.4}}
+                      - {type: car-lamp3d, props: {loads: side, bulb: 0}}
+              - name: roof-lamp-housing-2
+                guid: 9e0a0009-0000-4000-8000-000000000017
+                transform: {location: [1.03, 2.822, -0.16], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/roof-lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
+                children:
+                  - name: roof-lamp-2
+                    guid: 9e0a0009-0000-4000-8000-000000000018
+                    transform: {location: [0.03, 0.014, 0], rotation: [0, 0, 0]}
+                    visual: {kind: mesh_asset, asset: vehicles/truck/roof-lamp.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+                    components:
+                      - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.4, color-b: 0.03, glow: 0.4}}
+                      - {type: car-lamp3d, props: {loads: side, bulb: 0}}
+              - name: roof-lamp-housing-3
+                guid: 9e0a0009-0000-4000-8000-000000000019
+                transform: {location: [1.03, 2.822, 0], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/roof-lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
+                children:
+                  - name: roof-lamp-3
+                    guid: 9e0a0009-0000-4000-8000-00000000001a
+                    transform: {location: [0.03, 0.014, 0], rotation: [0, 0, 0]}
+                    visual: {kind: mesh_asset, asset: vehicles/truck/roof-lamp.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+                    components:
+                      - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.4, color-b: 0.03, glow: 0.4}}
+                      - {type: car-lamp3d, props: {loads: side, bulb: 0}}
+              - name: roof-lamp-housing-4
+                guid: 9e0a0009-0000-4000-8000-00000000001b
+                transform: {location: [1.03, 2.822, 0.16], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/roof-lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
+                children:
+                  - name: roof-lamp-4
+                    guid: 9e0a0009-0000-4000-8000-00000000001c
+                    transform: {location: [0.03, 0.014, 0], rotation: [0, 0, 0]}
+                    visual: {kind: mesh_asset, asset: vehicles/truck/roof-lamp.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+                    components:
+                      - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.4, color-b: 0.03, glow: 0.4}}
+                      - {type: car-lamp3d, props: {loads: side, bulb: 0}}
+              - name: roof-lamp-housing-5
+                guid: 9e0a0009-0000-4000-8000-00000000001d
+                transform: {location: [1.03, 2.822, 0.8], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/roof-lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
+                children:
+                  - name: roof-lamp-5
+                    guid: 9e0a0009-0000-4000-8000-00000000001e
+                    transform: {location: [0.03, 0.014, 0], rotation: [0, 0, 0]}
+                    visual: {kind: mesh_asset, asset: vehicles/truck/roof-lamp.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+                    components:
+                      - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.4, color-b: 0.03, glow: 0.4}}
+                      - {type: car-lamp3d, props: {loads: side, bulb: 0}}
+              - name: wiper-left
+                guid: 9e0a0009-0000-4000-8000-00000000001f
+                transform: {location: [1.532, 2.03, -0.86], rotation: [0, 0, -1.2194]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/wiper.mesh.yaml, material: vehicles/common/trim.rmat}
+              - name: wiper-right
+                guid: 9e0a0009-0000-4000-8000-000000000020
+                transform: {location: [1.532, 2.03, -0.02], rotation: [0, 0, -1.2194]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/wiper.mesh.yaml, material: vehicles/common/trim.rmat}
+              - name: interior
+                guid: 9e0a0009-0000-4000-8000-000000000021
+                visual: {kind: mesh_asset, asset: vehicles/truck/interior.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
+              - name: dashboard
+                guid: 9e0a0009-0000-4000-8000-000000000022
+                transform: {location: [1.15, 1.95, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/dashboard.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
+                children:
+                  - name: gauge-rims
+                    guid: 9e0a0009-0000-4000-8000-000000000023
+                    transform: {location: [-0.03, 0.095, -0.5]}
+                    visual: {kind: mesh_asset, asset: vehicles/truck/gauge-rims.mesh.yaml, material: vehicles/common/metal.rmat}
+                  # its +Y looks at the driver and its +X is up
+                  - name: gauge-panel
+                    guid: 9e0a0009-0000-4000-8000-000000000024
+                    transform: {location: [-0.0281, 0.0943, -0.5], rotation: [0, 0, 1.2217]}
+                    visual: {kind: primitive, primitive: cube, material: vehicles/common/gauge.rmat, params: {size_x: 0.145, size_y: 0.004, size_z: 0.464}}
+                    components:
+                      - {type: gauge3d, props: {file: heavy-truck, width: 0.448, height: 0.14, lift: 0.0025, pixels: 1024}}
+              - name: steering-wheel
+                guid: 9e0a0009-0000-4000-8000-000000000025
+                transform: {location: [0.865, 2.075, -0.5], rotation: [0, 0, 0.62]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/steering-wheel.mesh.yaml, material: vehicles/common/cabin-leather.rmat}
+              - name: pedal-throttle
+                guid: 9e0a0009-0000-4000-8000-000000000026
+                transform: {location: [1.165, 1.465, -0.35], rotation: [0, 0, -0.62]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/pedal-throttle.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
+              - name: pedal-brake
+                guid: 9e0a0009-0000-4000-8000-000000000027
+                transform: {location: [1.165, 1.5, -0.49], rotation: [0, 0, -0.62]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/pedal-brake.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
+              - name: gear-lever
+                guid: 9e0a0009-0000-4000-8000-000000000028
+                transform: {location: [0.7, 1.725, -0.08]}
+                visual: {kind: mesh_asset, asset: vehicles/common/gear-lever.mesh.yaml, material: vehicles/common/cabin-leather.rmat}
+              - name: hand-brake
+                guid: 9e0a0009-0000-4000-8000-000000000029
+                transform: {location: [0.69, 1.585, 0.1], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck/hand-brake.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
+              - name: seat-left
+                guid: 9e0a0009-0000-4000-8000-00000000002a
+                transform: {location: [0.44, 1.77, -0.5]}
+                visual: {kind: mesh_asset, asset: vehicles/common/seat.mesh.yaml, material: vehicles/common/cabin-cloth.rmat}
+              - name: seat-right
+                guid: 9e0a0009-0000-4000-8000-00000000002b
+                transform: {location: [0.44, 1.77, 0.5]}
+                visual: {kind: mesh_asset, asset: vehicles/common/seat.mesh.yaml, material: vehicles/common/cabin-cloth.rmat}
+              # where the hips of the driver belong
+              - name: driver
+                guid: 9e0a0009-0000-4000-8000-00000000002c
+                transform: {location: [0.44, 1.77, -0.5]}
+              # the same for somebody beside
+              - name: passenger
+                guid: 9e0a0009-0000-4000-8000-00000000002d
+                transform: {location: [0.44, 1.77, 0.5]}
+              - name: deflector
+                guid: 9e0a0009-0000-4000-8000-00000000002e
+                visual: {kind: mesh_asset, asset: vehicles/truck/deflector.mesh.yaml, material: vehicles/truck6x4/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
+                children:
+                  - name: deflector-stays
+                    guid: 9e0a0009-0000-4000-8000-00000000002f
+                    visual: {kind: mesh_asset, asset: vehicles/truck/deflector-stays.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: bonnet
+            guid: 9e0a0009-0000-4000-8000-000000000030
+            transform: {location: [3.24, 1.17, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck/bonnet.mesh.yaml, material: vehicles/truck6x4/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
+            children:
+              - name: bonnet-trim
+                guid: 9e0a0009-0000-4000-8000-000000000031
+                visual: {kind: mesh_asset, asset: vehicles/truck/bonnet-trim.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: front-panel
+            guid: 9e0a0009-0000-4000-8000-000000000032
+            transform: {location: [0, -0.15, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck/front-panel.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: mudguards
+            guid: 9e0a0009-0000-4000-8000-000000000033
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/mudguards.mesh.yaml, material: vehicles/truck6x4/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
+          - name: mudguard-trim
+            guid: 9e0a0009-0000-4000-8000-000000000034
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/mudguard-trim.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: headlamp-left
+            guid: 9e0a0009-0000-4000-8000-000000000035
+            transform: {location: [3.208, 1.048, -1.028], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/headlamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
+              - {type: car-lamp3d, props: {loads: low, bulb: 0}}
+            children:
+              - name: headlamp-beam-left
+                guid: 9e0a0009-0000-4000-8000-000000000036
+                transform: {location: [0.16, 0, 0], rotation: [-0.03, -1.5708, 0]}
+                visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3.6, range: 50, outer-angle: 50, cast_shadows: true}}
+          - name: headlamp-high-left
+            guid: 9e0a0009-0000-4000-8000-000000000037
+            transform: {location: [3.208, 1.048, -0.838], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/headlamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
+              - {type: car-lamp3d, props: {loads: high, bulb: 0}}
+            children:
+              - name: headlamp-high-beam-left
+                guid: 9e0a0009-0000-4000-8000-000000000038
+                transform: {location: [0.16, 0, 0], rotation: [-0.006, -1.5708, 0]}
+                visual: {kind: light, params: {light_type: spot, beam: full, intensity: 4.2, range: 130, outer-angle: 40, cast_shadows: true}}
+          - name: daylight-left
+            guid: 9e0a0009-0000-4000-8000-000000000039
+            transform: {location: [3.262, 0.942, -0.933], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/daylight.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.98, color-b: 0.95, glow: 0.5}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 0}}
+          - name: indicator-front-left
+            guid: 9e0a0009-0000-4000-8000-00000000003a
+            transform: {location: [3.266, 1.055, -1.134], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/indicator-front.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.7}}
+              - {type: car-lamp3d, props: {loads: left, bulb: 0}}
+          - name: headlamp-lens-left
+            guid: 9e0a0009-0000-4000-8000-00000000003b
+            transform: {location: [3.2915, 1.03, -0.94], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/headlamp-lens.mesh.yaml, material: vehicles/common/lens.rmat}
+          - name: headlamp-right
+            guid: 9e0a0009-0000-4000-8000-00000000003c
+            transform: {location: [3.208, 1.048, 1.028], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/headlamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
+              - {type: car-lamp3d, props: {loads: low, bulb: 1}}
+            children:
+              - name: headlamp-beam-right
+                guid: 9e0a0009-0000-4000-8000-00000000003d
+                transform: {location: [0.16, 0, 0], rotation: [-0.03, -1.5708, 0]}
+                visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3.6, range: 50, outer-angle: 50, cast_shadows: true}}
+          - name: headlamp-high-right
+            guid: 9e0a0009-0000-4000-8000-00000000003e
+            transform: {location: [3.208, 1.048, 0.838], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/headlamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
+              - {type: car-lamp3d, props: {loads: high, bulb: 1}}
+            children:
+              - name: headlamp-high-beam-right
+                guid: 9e0a0009-0000-4000-8000-00000000003f
+                transform: {location: [0.16, 0, 0], rotation: [-0.006, -1.5708, 0]}
+                visual: {kind: light, params: {light_type: spot, beam: full, intensity: 4.2, range: 130, outer-angle: 40, cast_shadows: true}}
+          - name: daylight-right
+            guid: 9e0a0009-0000-4000-8000-000000000040
+            transform: {location: [3.262, 0.942, 0.933], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/daylight.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.98, color-b: 0.95, glow: 0.5}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 1}}
+          - name: indicator-front-right
+            guid: 9e0a0009-0000-4000-8000-000000000041
+            transform: {location: [3.266, 1.055, 1.134], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/indicator-front.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.7}}
+              - {type: car-lamp3d, props: {loads: right, bulb: 0}}
+          - name: headlamp-lens-right
+            guid: 9e0a0009-0000-4000-8000-000000000042
+            transform: {location: [3.2915, 1.03, 0.94], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/headlamp-lens.mesh.yaml, material: vehicles/common/lens.rmat}
+          - name: engine
+            guid: 9e0a0009-0000-4000-8000-000000000043
+            transform: {location: [0, -0.15, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck/engine.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: steps
+            guid: 9e0a0009-0000-4000-8000-000000000044
+            transform: {location: [0, -0.15, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck/steps.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: fuel-tank
+            guid: 9e0a0009-0000-4000-8000-000000000045
+            transform: {location: [0, -0.15, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck/fuel-tank.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: chassis-trim
+            guid: 9e0a0009-0000-4000-8000-000000000046
+            transform: {location: [0, -0.15, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck/chassis-trim.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: air-tanks
+            guid: 9e0a0009-0000-4000-8000-000000000047
+            transform: {location: [0, -0.15, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck/air-tanks.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: exhaust-pipe
+            guid: 9e0a0009-0000-4000-8000-000000000048
+            transform: {location: [0, -0.15, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck/exhaust-pipe.mesh.yaml, material: vehicles/common/metal.rmat}
+            children:
+              # the open end; gas leaves along +X of this node
+              - name: exhaust
+                guid: 9e0a0009-0000-4000-8000-000000000049
+                transform: {location: [-0.412, 3.056, 0.9], rotation: [0, 0, 2.2655]}
+                children:
+                  - name: exhaust-gas
+                    guid: 9e0a0009-0000-4000-8000-000000001001
+                    transform: {rotation: [0, 3.1416, 0]}
+                    components:
+                      - {type: car-exhaust3d}
+              - name: exhaust-shield
+                guid: 9e0a0009-0000-4000-8000-00000000004a
+                visual: {kind: mesh_asset, asset: vehicles/truck/exhaust-shield.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: air-filter
+            guid: 9e0a0009-0000-4000-8000-00000000004b
+            transform: {location: [0, -0.15, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck/air-filter.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: bumper-front
+            guid: 9e0a0009-0000-4000-8000-00000000004c
+            transform: {location: [3.4, 0.6, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/bumper-front.mesh.yaml, material: vehicles/truck6x4/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
+            children:
+              - name: bumper-front-trim
+                guid: 9e0a0009-0000-4000-8000-00000000004d
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/bumper-front-trim.mesh.yaml, material: vehicles/common/trim.rmat}
+              - name: fog-lamp-left
+                guid: 9e0a0009-0000-4000-8000-00000000004e
+                transform: {location: [0.087, -0.015, -0.795], rotation: [0, 0.28, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/fog-lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+                components:
+                  - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 0.4}}
+                  - {type: car-lamp3d, props: {loads: side, bulb: 0}}
+              - name: fog-lamp-right
+                guid: 9e0a0009-0000-4000-8000-00000000004f
+                transform: {location: [0.087, -0.015, 0.795], rotation: [0, -0.28, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/fog-lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+                components:
+                  - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 0.4}}
+                  - {type: car-lamp3d, props: {loads: side, bulb: 1}}
+          - name: walkway
+            guid: 9e0a0009-0000-4000-8000-000000000050
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/walkway.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: hoses
+            guid: 9e0a0009-0000-4000-8000-000000000051
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/hoses.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: fifth-wheel
+            guid: 9e0a0009-0000-4000-8000-000000000052
+            transform: {location: [-2.02, 1.25, 0], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/fifth-wheel.mesh.yaml, material: vehicles/common/metal.rmat}
+            children:
+              # the middle of the upper side: where a kingpin goes
+              - name: fifth-wheel-point
+                guid: 9e0a0009-0000-4000-8000-000000000053
+                transform: {rotation: [0, 0, 0]}
+          - name: fifth-wheel-base
+            guid: 9e0a0009-0000-4000-8000-000000000054
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/fifth-wheel-base.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+          - name: rear-guards
+            guid: 9e0a0009-0000-4000-8000-000000000055
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/rear-guards.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: tail-lamp-housing-left
+            guid: 9e0a0009-0000-4000-8000-000000000056
+            transform: {location: [-3.455, 0.805, -0.87], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/tail-lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: indicator-rear-left
+            guid: 9e0a0009-0000-4000-8000-000000000057
+            transform: {location: [-3.485, 0.805, -1.0212], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/tail-lamp.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.7}}
+              - {type: car-lamp3d, props: {loads: left, bulb: 1}}
+          - name: tail-lamp-left
+            guid: 9e0a0009-0000-4000-8000-000000000058
+            transform: {location: [-3.485, 0.805, -0.9204], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/tail-lamp.mesh.yaml, material: vehicles/common/lamp-red.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.02, color-b: 0.008, glow: 0.35}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 2}}
+          - name: brake-lamp-left
+            guid: 9e0a0009-0000-4000-8000-000000000059
+            transform: {location: [-3.485, 0.805, -0.8196], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/tail-lamp.mesh.yaml, material: vehicles/common/lamp-red.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.02, color-b: 0.008, glow: 1}}
+              - {type: car-lamp3d, props: {loads: brake, bulb: 0}}
+          - name: reversing-lamp-left
+            guid: 9e0a0009-0000-4000-8000-00000000005a
+            transform: {location: [-3.485, 0.805, -0.7188], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/tail-lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.88, glow: 0.6}}
+              - {type: car-lamp3d, props: {loads: reverse, bulb: 0}}
+          - name: tail-lamp-housing-right
+            guid: 9e0a0009-0000-4000-8000-00000000005b
+            transform: {location: [-3.455, 0.805, 0.87], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/tail-lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: indicator-rear-right
+            guid: 9e0a0009-0000-4000-8000-00000000005c
+            transform: {location: [-3.485, 0.805, 1.0212], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/tail-lamp.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.7}}
+              - {type: car-lamp3d, props: {loads: right, bulb: 1}}
+          - name: tail-lamp-right
+            guid: 9e0a0009-0000-4000-8000-00000000005d
+            transform: {location: [-3.485, 0.805, 0.9204], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/tail-lamp.mesh.yaml, material: vehicles/common/lamp-red.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.02, color-b: 0.008, glow: 0.35}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 3}}
+          - name: brake-lamp-right
+            guid: 9e0a0009-0000-4000-8000-00000000005e
+            transform: {location: [-3.485, 0.805, 0.8196], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/tail-lamp.mesh.yaml, material: vehicles/common/lamp-red.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.02, color-b: 0.008, glow: 1}}
+              - {type: car-lamp3d, props: {loads: brake, bulb: 1}}
+          - name: reversing-lamp-right
+            guid: 9e0a0009-0000-4000-8000-00000000005f
+            transform: {location: [-3.485, 0.805, 0.7188], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/tail-lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.88, glow: 0.6}}
+              - {type: car-lamp3d, props: {loads: reverse, bulb: 1}}
+          - name: axle-front
+            guid: 9e0a0009-0000-4000-8000-000000000060
+            transform: {location: [2.4, 0.53, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/axle-front.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: spring-front-left
+            guid: 9e0a0009-0000-4000-8000-000000000061
+            transform: {location: [2.4, 0.8275, -0.505], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/spring.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: spring-front-right
+            guid: 9e0a0009-0000-4000-8000-000000000062
+            transform: {location: [2.4, 0.8275, 0.505], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/spring.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: axle-2
+            guid: 9e0a0009-0000-4000-8000-000000000063
+            transform: {location: [-1.45, 0.53, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/axle-2.mesh.yaml, material: vehicles/common/metal.rmat}
+            children:
+              - name: prop-shaft-rear
+                guid: 9e0a0009-0000-4000-8000-000000000064
+                transform: {location: [-0.18, 0.03, 0], rotation: [0, 0, 3.1416]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/prop-shaft-rear.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: arm-2-left
+            guid: 9e0a0009-0000-4000-8000-000000000065
+            transform: {location: [-0.85, 0.515, -0.4175], rotation: [0, 0, -2.9927]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/arm.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: air-bag-2-left
+            guid: 9e0a0009-0000-4000-8000-000000000066
+            transform: {location: [-1.77, 0.705, -0.4175], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/air-bag.mesh.yaml, material: vehicles/common/rubber.rmat}
+          - name: arm-2-right
+            guid: 9e0a0009-0000-4000-8000-000000000067
+            transform: {location: [-0.85, 0.515, 0.4175], rotation: [0, 0, -2.9927]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/arm.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: air-bag-2-right
+            guid: 9e0a0009-0000-4000-8000-000000000068
+            transform: {location: [-1.77, 0.705, 0.4175], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/air-bag.mesh.yaml, material: vehicles/common/rubber.rmat}
+          - name: axle-rear
+            guid: 9e0a0009-0000-4000-8000-000000000069
+            transform: {location: [-2.8, 0.53, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/axle-rear.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: arm-rear-left
+            guid: 9e0a0009-0000-4000-8000-00000000006a
+            transform: {location: [-2.2, 0.515, -0.4175], rotation: [0, 0, -2.9927]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/arm.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: air-bag-rear-left
+            guid: 9e0a0009-0000-4000-8000-00000000006b
+            transform: {location: [-3.12, 0.705, -0.4175], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/air-bag.mesh.yaml, material: vehicles/common/rubber.rmat}
+          - name: arm-rear-right
+            guid: 9e0a0009-0000-4000-8000-00000000006c
+            transform: {location: [-2.2, 0.515, 0.4175], rotation: [0, 0, -2.9927]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/arm.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: air-bag-rear-right
+            guid: 9e0a0009-0000-4000-8000-00000000006d
+            transform: {location: [-3.12, 0.705, 0.4175], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/air-bag.mesh.yaml, material: vehicles/common/rubber.rmat}
+          - name: prop-shaft-2
+            guid: 9e0a0009-0000-4000-8000-00000000006e
+            transform: {location: [0.7, 0.8, 0], rotation: [0, 0, -3.0068]}
+            visual: {kind: mesh_asset, asset: vehicles/truck6x4/prop-shaft-2.mesh.yaml, material: vehicles/common/metal.rmat}
+      - name: hub-front-left
+        guid: 9e0a0009-0000-4000-8000-00000000006f
+        transform: {location: [2.4, 0.53, -1.025]}
+        children:
+          - name: wheel-front-left
+            guid: 9e0a0009-0000-4000-8000-000000000070
+            children:
+              - name: rim-front-left
+                guid: 9e0a0009-0000-4000-8000-000000000071
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/rim.mesh.yaml, material: vehicles/common/rim-alloy.rmat}
+              - name: tire-front-left
+                guid: 9e0a0009-0000-4000-8000-000000000072
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/tire.mesh.yaml, material: vehicles/common/rubber.rmat}
+              - name: brake-drum-front-left
+                guid: 9e0a0009-0000-4000-8000-000000000073
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/brake-drum.mesh.yaml, material: vehicles/common/metal.rmat}
+      - name: hub-front-right
+        guid: 9e0a0009-0000-4000-8000-000000000074
+        transform: {location: [2.4, 0.53, 1.025]}
+        children:
+          - name: wheel-front-right
+            guid: 9e0a0009-0000-4000-8000-000000000075
+            children:
+              - name: rim-front-right
+                guid: 9e0a0009-0000-4000-8000-000000000076
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/rim.mesh.yaml, material: vehicles/common/rim-alloy.rmat}
+              - name: tire-front-right
+                guid: 9e0a0009-0000-4000-8000-000000000077
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/tire.mesh.yaml, material: vehicles/common/rubber.rmat}
+              - name: brake-drum-front-right
+                guid: 9e0a0009-0000-4000-8000-000000000078
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/brake-drum.mesh.yaml, material: vehicles/common/metal.rmat}
+      - name: hub-2-left
+        guid: 9e0a0009-0000-4000-8000-000000000079
+        transform: {location: [-1.45, 0.53, -0.925]}
+        children:
+          - name: wheel-2-left
+            guid: 9e0a0009-0000-4000-8000-00000000007a
+            children:
+              - name: rim-2-left
+                guid: 9e0a0009-0000-4000-8000-00000000007b
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/rim-twin.mesh.yaml, material: vehicles/common/rim-alloy.rmat}
+              - name: tire-2-left
+                guid: 9e0a0009-0000-4000-8000-00000000007c
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/tire-twin.mesh.yaml, material: vehicles/common/rubber.rmat}
+              - name: brake-drum-2-left
+                guid: 9e0a0009-0000-4000-8000-00000000007d
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/brake-drum-twin.mesh.yaml, material: vehicles/common/metal.rmat}
+      - name: hub-2-right
+        guid: 9e0a0009-0000-4000-8000-00000000007e
+        transform: {location: [-1.45, 0.53, 0.925]}
+        children:
+          - name: wheel-2-right
+            guid: 9e0a0009-0000-4000-8000-00000000007f
+            children:
+              - name: rim-2-right
+                guid: 9e0a0009-0000-4000-8000-000000000080
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/rim-twin.mesh.yaml, material: vehicles/common/rim-alloy.rmat}
+              - name: tire-2-right
+                guid: 9e0a0009-0000-4000-8000-000000000081
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/tire-twin.mesh.yaml, material: vehicles/common/rubber.rmat}
+              - name: brake-drum-2-right
+                guid: 9e0a0009-0000-4000-8000-000000000082
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/brake-drum-twin.mesh.yaml, material: vehicles/common/metal.rmat}
+      - name: hub-rear-left
+        guid: 9e0a0009-0000-4000-8000-000000000083
+        transform: {location: [-2.8, 0.53, -0.925]}
+        children:
+          - name: wheel-rear-left
+            guid: 9e0a0009-0000-4000-8000-000000000084
+            children:
+              - name: rim-rear-left
+                guid: 9e0a0009-0000-4000-8000-000000000085
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/rim-twin.mesh.yaml, material: vehicles/common/rim-alloy.rmat}
+              - name: tire-rear-left
+                guid: 9e0a0009-0000-4000-8000-000000000086
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/tire-twin.mesh.yaml, material: vehicles/common/rubber.rmat}
+              - name: brake-drum-rear-left
+                guid: 9e0a0009-0000-4000-8000-000000000087
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/brake-drum-twin.mesh.yaml, material: vehicles/common/metal.rmat}
+      - name: hub-rear-right
+        guid: 9e0a0009-0000-4000-8000-000000000088
+        transform: {location: [-2.8, 0.53, 0.925]}
+        children:
+          - name: wheel-rear-right
+            guid: 9e0a0009-0000-4000-8000-000000000089
+            children:
+              - name: rim-rear-right
+                guid: 9e0a0009-0000-4000-8000-00000000008a
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/rim-twin.mesh.yaml, material: vehicles/common/rim-alloy.rmat}
+              - name: tire-rear-right
+                guid: 9e0a0009-0000-4000-8000-00000000008b
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/tire-twin.mesh.yaml, material: vehicles/common/rubber.rmat}
+              - name: brake-drum-rear-right
+                guid: 9e0a0009-0000-4000-8000-00000000008c
+                visual: {kind: mesh_asset, asset: vehicles/truck6x4/brake-drum-twin.mesh.yaml, material: vehicles/common/metal.rmat}

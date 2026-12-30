@@ -30,7 +30,7 @@
 static LrgTireShape
 make_shape (gfloat give)
 {
-	LrgTireShape shape = { 0.4445f, 0.2159f, 0.3175f, { 0.0f, -1.0f, 0.0f }, 0.0f };
+	LrgTireShape shape = { 0.4445f, 0.2159f, 0.3175f, { 0.0f, -1.0f, 0.0f }, 0.0f, 0.0f };
 
 	shape.stands = shape.radius - give;
 	return shape;
@@ -88,6 +88,34 @@ test_places (void)
 			_lrg_tire_look_bend (&shape, other, NULL, there, NULL);
 			g_assert_cmpfloat (there[2], ==, -out[2]);
 		}
+	}
+}
+
+/* Twins are one mesh: each of them does by itself what one tire would. */
+static void
+test_twins (void)
+{
+	const LrgTireShape one = make_shape (0.05f);
+	LrgTireShape       two = one;
+	guint              i;
+
+	two.twin = 0.34f;
+	for (i = 0; i <= 40; i++)
+	{
+		const gfloat z = -0.155f + 0.31f * (gfloat) i / 40.0f;
+		const gfloat single[3] = { 0.02f, -0.33f, z };
+		gfloat       right[3], left[3], alone[3];
+
+		_lrg_tire_look_bend (&one, single, NULL, alone, NULL);
+		{
+			const gfloat there[3] = { 0.02f, -0.33f, z + 0.17f }, here[3] = { 0.02f, -0.33f, z - 0.17f };
+
+			_lrg_tire_look_bend (&two, there, NULL, right, NULL);
+			_lrg_tire_look_bend (&two, here, NULL, left, NULL);
+		}
+		g_assert_cmpfloat (right[1], ==, alone[1]);
+		g_assert_cmpfloat_with_epsilon (right[2] - 0.17f, alone[2], 1e-6f);
+		g_assert_cmpfloat_with_epsilon (left[2] + 0.17f, alone[2], 1e-6f);
 	}
 }
 
@@ -212,7 +240,7 @@ test_mesh (void)
 	g_autoptr(GrlWindow)                window = NULL;
 	g_autoptr(GError)                   error = NULL;
 	LrgTireLook                        *look;
-	LrgTireShape                        shape = { 0.32f, 0.2f, 0.2f, { 0.0f, -1.0f, 0.0f }, 0.32f };
+	LrgTireShape                        shape = { 0.32f, 0.2f, 0.2f, { 0.0f, -1.0f, 0.0f }, 0.32f, 0.0f };
 	guint                               n = 0;
 
 	SKIP_IF_NO_DISPLAY ();
@@ -353,6 +381,7 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	lrg_engine_startup (lrg_engine_get_default (), NULL);
 	g_test_add_func ("/tire-look/places", test_places);
+	g_test_add_func ("/tire-look/twins", test_twins);
 	g_test_add_func ("/tire-look/normals", test_normals);
 	g_test_add_func ("/tire-look/mesh", test_mesh);
 	g_test_add_func ("/tire-look/car", test_car);

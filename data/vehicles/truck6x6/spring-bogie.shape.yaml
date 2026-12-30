@@ -1,0 +1,21 @@
+# spring-bogie.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A block of rubber and steel plates about its upper side; scaled along Y it gives.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [0.3, 0.0263, 0.115], round: 0.01, location: [0, -0.0153, 0], color: [0.02, 0.02, 0.021]}
+    - {type: box, size: [0.3, 0.0263, 0.115], round: 0.01, location: [0, -0.0459, 0], color: [0.02, 0.02, 0.021]}
+    - {type: box, size: [0.3, 0.0263, 0.115], round: 0.01, location: [0, -0.0765, 0], color: [0.02, 0.02, 0.021]}
+    - {type: box, size: [0.3, 0.0263, 0.115], round: 0.01, location: [0, -0.1071, 0], color: [0.02, 0.02, 0.021]}
+    - {type: box, size: [0.3, 0.0263, 0.115], round: 0.01, location: [0, -0.1377, 0], color: [0.02, 0.02, 0.021]}
+    - {type: box, size: [0.32, 0.01, 0.125], location: [0, 0, 0], color: [0.1, 0.1, 0.105]}
+    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.0306, 0], color: [0.1, 0.1, 0.105]}
+    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.0612, 0], color: [0.1, 0.1, 0.105]}
+    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.0918, 0], color: [0.1, 0.1, 0.105]}
+    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.1224, 0], color: [0.1, 0.1, 0.105]}
+    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.153, 0], color: [0.1, 0.1, 0.105]}

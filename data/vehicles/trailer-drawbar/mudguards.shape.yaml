@@ -1,0 +1,41 @@
+# mudguards.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Mudguards over the wheels and flaps behind them.
+version: 1
+shape:
+  type: mirror
+  axis: z
+  color: [0.032, 0.032, 0.034]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - type: cylinder
+              radius: 0.512
+              height: 0.36
+              round: 0.005
+              location: [0.5, 0.477, 1]
+              rotation: [1.5708, 0, 0]
+            - {type: cylinder, radius: 0.501, height: 0.5, location: [0.5, 0.477, 1], rotation: [1.5708, 0, 0]}
+        - {type: plane, normal: [0, -1, 0], offset: -0.465}
+        - {type: plane, normal: [-1, 0, 0], offset: 0}
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - type: cylinder
+              radius: 0.512
+              height: 0.36
+              round: 0.005
+              location: [-0.5, 0.477, 1]
+              rotation: [1.5708, 0, 0]
+            - {type: cylinder, radius: 0.501, height: 0.5, location: [-0.5, 0.477, 1], rotation: [1.5708, 0, 0]}
+        - {type: plane, normal: [0, -1, 0], offset: -0.465}
+        - {type: plane, normal: [1, 0, 0], offset: 0}
+    - {type: box, size: [0.05, 0.04, 0.5], location: [0.5, 1.005, 0.7]}
+    - {type: box, size: [0.05, 0.04, 0.5], location: [-0.5, 1.005, 0.7]}
+    - {type: box, size: [0.012, 0.36, 0.36], round: 0.004, location: [-1.015, 0.36, 1]}

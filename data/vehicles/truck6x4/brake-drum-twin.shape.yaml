@@ -1,0 +1,20 @@
+# brake-drum-twin.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The drum of a rear brake.
+version: 1
+shape:
+  type: union
+  color: [0.17, 0.155, 0.145]
+  children:
+    - type: subtract
+      children:
+        - {type: cylinder, radius: 0.225, height: 0.2, round: 0.012, location: [0, 0, -0.18], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 0.195, height: 0.2, location: [0, 0, -0.21], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.229, height: 0.01, location: [0, 0, -0.24], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.229, height: 0.01, location: [0, 0, -0.2], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.229, height: 0.01, location: [0, 0, -0.16], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.229, height: 0.01, location: [0, 0, -0.12], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.1238, height: 0.05, location: [0, 0, -0.26], rotation: [1.5708, 0, 0]}

@@ -1547,7 +1547,7 @@ class Machine(object):
         self.levers: list[str] = []
 
     def part(self, parent: str, name: str, comment: str, shape: Any, material: str, at: Any = (0.0, 0.0, 0.0), cell: float = 0.014,
-             simplify: float = 0.0008, sharp: bool = True, file: str = "", rot: Any = None, note: str = "", components: Any = None, crease: int = 0) -> Node:
+             simplify: float = 0.0008, sharp: bool = True, file: str = "", rot: Any = None, note: str = "", components: Any = None, crease: int = 0, shading: float = 0.0) -> Node:
         """A node with its mesh; @shape stands where it is in the machine, or is about the node when @rot is given."""
         mesh: str = ""
         if shape is not None:
@@ -1555,7 +1555,7 @@ class Machine(object):
             if material == "paint-dark.rmat" and "color" not in shape:
                 shape = shape | {"color": STEEL}
             body: Shape = shape if rot is not None else about(at, shape)
-            mesh = f"vehicles/{self.name}/" + self.out.shape(self.name, file or name, comment, body, cell, simplify=simplify, sharp=sharp, crease=30 if sharp else crease)
+            mesh = f"vehicles/{self.name}/" + self.out.shape(self.name, file or name, comment, body, cell, simplify=simplify, sharp=sharp, crease=30 if sharp else crease, shading=shading)
         elif file:
             mesh = file if "/" in file else f"vehicles/{self.name}/{file}.mesh.yaml"
         node: Node = Node(name, at, rot, mesh=mesh, material=material if "/" in material else f"vehicles/common/{material}", components=components, note=note)
@@ -2467,6 +2467,1018 @@ def offroader() -> Car:
                 dict(name="rear", hub=(-1.40, 0.4445, 0.800), size="35x12.5R17", tire=(0.4445, 0.3175, 0.2159, 2, 0.022), rim=(0.2159, 0.240, 8, 0.0, 0.046, 0.030, 0.060), disc=0.155, inset=0.045, strut=False, mud=True, cells=(0.0075, 0.0056))))
 
 
+# --- trucks -----------------------------------------------------------------
+
+TRUCK_FRAME: str = """+X is forward, +Y up, +Z right; metres; the origin is on the ground, 2.4 m
+behind the front axle. A node's origin is its hinge, spindle or hub. Hubs steer
+about Y and move with the suspension, wheels turn about Z. Lamps follow the
+switches of the truck by their car-lamp3d. Axles, springs, beams and shafts
+follow the hubs by machine-parts3d.
+"""
+IRON: list[float] = [0.060, 0.060, 0.064]        # the paint of a chassis
+TIN: list[float] = [0.55, 0.55, 0.56]            # tanks and tread plate
+
+
+class TruckCab(Cab):
+    """A cab whose sides lean in above the belt, with a door on each side."""
+
+    BELT: float = 1.97
+    LEAN: float = 0.10
+
+    def solid(self) -> Shape:
+        n, c = math.sin(self.LEAN), math.cos(self.LEAN)
+        off: float = n * self.BELT + c * self.z1
+        return both(both(outline(self.line), plane(0, 0, 1, self.z1), plane(0, 0, -1, self.z1), plane(0, n, c, off), plane(0, n, -c, off), smooth=self.soft), around(self.line, self.z0, self.z1))
+
+    def door_at(self, s: int) -> Shape:
+        return both(self.door, side_of(s, 0.94))
+
+    def paint(self) -> Shape:
+        # the pressed line along the belt goes over cab and doors
+        return cut(self.skin(0.050, 0.0), *[hole for _, hole in self.panes], *[grow(0.005, self.door_at(s)) for s in (1, -1)], self.groove(), smooth=0.004)
+
+    def door_skin(self, s: int) -> Shape:
+        return cut(both(self.skin(0.045, 0.0), self.door_at(s)), *[hole for _, hole in self.panes], self.groove(), smooth=0.004)
+
+    def groove(self) -> Shape:
+        return mirror(box((3.0, 0.016, 0.016), (0.7, 1.885, self.z1), round_=0.003), box((3.0, 0.016, 0.016), (0.7, 1.465, self.z1), round_=0.003))
+
+    def lining(self) -> Shape:
+        """The dark inside of the walls and the roof."""
+        return cut(self.skin(0.022, 0.051), *[grow(0.004, hole) for _, hole in self.panes], *[grow(0.012, self.door_at(s)) for s in (1, -1)], color=[0.075, 0.075, 0.078])
+
+    def door_lining(self, s: int) -> Shape:
+        return cut(both(self.skin(0.020, 0.046), grow(-0.008, self.door_at(s))), *[grow(0.004, hole) for _, hole in self.panes], color=[0.060, 0.060, 0.063])
+
+
+class Truck(Machine):
+    """A truck with a bonnet on three axles. What two of them have alike is written once, in truck/, for
+    a truck that stands @lift higher than the one it is measured on."""
+
+    DRIVER: float = -0.50
+    HIP: tuple[float, float] = (0.44, 1.77)
+    FLOOR: float = 1.31
+    WHEEL_AT: tuple[float, float] = (0.865, 2.075)
+    COLUMN: float = 0.62
+
+    def __init__(self, out: Writer, index: int, name: str, title: str, mass: float, center: Point3, lift: float) -> None:
+        super().__init__(out, index, name, title, mass, center)
+        self.lift: float = lift
+        self.paint: str = f"vehicles/{name}/paint.rmat"
+        self.fixed: list[str] = []        # lines of "axles:"
+        self.follow: list[str] = []       # lines of "stretched:"
+
+    def up(self, at: Any) -> Point3:
+        return (at[0], at[1] + self.lift, at[2])
+
+    def alike(self, parent: str, name: str, comment: str, shape: Any, material: str, at: Any = (0.0, 0.0, 0.0), cell: float = 0.012, simplify: float = 0.0008,
+              sharp: bool = True, file: str = "", rot: Any = None, note: str = "", components: Any = None, crease: int = 0, shading: float = 0.0) -> Node:
+        """A part of all trucks, given where it is on the one that is measured."""
+        body: Shape = shape if rot is not None else about(at, shape)
+        mesh: str = "vehicles/truck/" + self.out.shape("truck", file or name, comment, body, cell, simplify=simplify, sharp=sharp, crease=30 if sharp else crease, shading=shading)
+        return self.add(parent, Node(name, self.up(at), rot, mesh=mesh, material=material if "/" in material else f"vehicles/common/{material}", components=components, note=note))
+
+    def raised(self, shape: Shape) -> Shape:
+        """@shape, given where it is on the truck that is measured, where it is on this one."""
+        return union(shape, loc=(0.0, self.lift, 0.0)) if self.lift else shape
+
+    def lit(self, parent: str, name: str, comment: str, shape: Shape, material: str, at: Point3, tint: tuple[float, float, float], glow: float, loads: str, bulb: int, file: str = "", rot: Any = (0.0, 0.0, 0.0), light: Any = None) -> Node:
+        """What shines in a lamp, about its own middle, and follows a switch."""
+        node: Node = self.part(parent, name, comment, shape, material, at, 0.005, 0.0004, sharp=False, file=file, rot=rot, components=lamp(*tint, glow, loads, bulb))
+        if light:
+            node.add(light)
+        return node
+
+    # --- the cab ---
+
+    def cab(self) -> None:
+        cab: TruckCab = TruckCab([(-0.10, 1.24), (1.44, 1.24), (1.52, 1.97), (1.245, 2.72), (1.14, 2.80), (-0.10, 2.80)], -1.10, 1.10, 0.055)
+        cab.door = outline([(0.28, 1.30), (1.355, 1.30), (1.425, 1.96), (1.165, 2.665), (0.28, 2.665)], 0.05)
+        cab.panes = [
+            ("windscreen", both(outline([(-0.97, 2.045), (0.97, 2.045), (0.895, 2.655), (-0.895, 2.655)], 0.06, "zy"), plane(-1, 0, 0, -0.9))),
+            ("window-doors", outline([(0.365, 2.025), (1.335, 2.025), (1.110, 2.590), (0.365, 2.590)], 0.05)),
+            ("rear-window", both(outline([(-0.62, 2.26), (0.62, 2.26), (0.62, 2.62), (-0.62, 2.62)], 0.05, "zy"), plane(1, 0, 0, 0.2)))]
+        # a pane of the doors is not to cut the back of the cab
+        cab.panes[1] = ("window-doors", both(cab.panes[1][1], union(side_of(1, 0.6), side_of(-1, 0.6))))
+        holes: dict[str, Shape] = dict(cab.panes)
+        black: list[float] = BLACK
+        self.alike("body", "cab", "The painted shell of the cab: open where panes and doors are.", cab.paint(), self.paint, cell=0.0105, simplify=0.0005, shading=PAINT)
+        ring_: Any = lambda hole: cut(grow(0.001, hole), grow(-0.024, hole))
+        self.alike("cab", "cab-seals", "The rubber round the fixed panes and the gaps of the doors.", union(
+            both(cab.skin(0.072, 0.004), union(ring_(holes["windscreen"]), ring_(holes["rear-window"]))),
+            *[both(cab.skin(0.030, 0.012), cut(grow(0.012, cab.door_at(s)), grow(-0.002, cab.door_at(s)))) for s in (1, -1)],
+            # inside, over the gap between the two linings
+            *[both(cab.skin(0.042, 0.046), cut(grow(0.020, cab.door_at(s)), grow(-0.016, cab.door_at(s)))) for s in (1, -1)], color=black), "trim.rmat", cell=0.0085, simplify=0.0006)
+        self.alike("cab", "lining", "What covers the inside of the cab.", union(
+            cab.lining(), both(union(
+                # mattress of the rear wall, seams of the roof
+                *[box((0.03, 0.26, 0.56), (-0.012, 1.62 + 0.30 * j, -0.62 + 0.62 * i), round_=0.012) for i in range(3) for j in range(2)],
+                box((0.30, 0.10, 1.70), (1.02, 2.70, 0), round_=0.03, color=[0.050, 0.050, 0.053])), grow(-0.045, cab.solid())), color=[0.085, 0.085, 0.088]), "cabin-cloth.rmat", cell=0.012, simplify=0.0010)
+        for word, s in SIDES:
+            hinge: Point3 = (1.40, 1.60, s * 1.075)
+            self.alike("cab", f"door-{word}", f"The {word} door; it opens about Y at its front edge, {'positive' if s > 0 else 'negative'} outwards.", cab.door_skin(s), self.paint, hinge, 0.0105, 0.0005, shading=PAINT)
+            side: Shape = side_of(s, 0.6)
+            inner: float = s * 1.030
+            self.alike(f"door-{word}", f"door-trim-{word}", "Rubber round the pane, handle, rail, and the inside of the door.", union(
+                both(cab.skin(0.066, 0.004), ring_(both(holes["window-doors"], side))), both(cab.door_lining(s), side),
+                # outside: handle in its bowl, hinges
+                box((0.17, 0.026, 0.022), (0.41, 1.80, s * 1.112), round_=0.008), box((0.05, 0.05, 0.030), (0.335, 1.80, s * 1.103), round_=0.008),
+                *[union(box((0.10, 0.045, 0.014), (1.300, y, s * 1.104), round_=0.004), tube("y", 0.014, 0.075, (1.372, y, s * 1.108))) for y in (1.36, 1.70)],
+                # inside: arm rest, pocket, latch
+                box((0.62, 0.065, 0.085), (0.78, 1.84, s * 1.005), round_=0.025), box((0.70, 0.18, 0.05), (0.86, 1.43, s * 1.015), round_=0.02, color=[0.045, 0.045, 0.047]),
+                box((0.13, 0.022, 0.018), (1.12, 1.92, inner - s * 0.012), round_=0.006, color=[0.32, 0.32, 0.33]), color=black), "trim.rmat", hinge, 0.0085, 0.0008)
+            self.alike(f"door-{word}", f"door-window-{word}", "The pane of the door.", cab.pane(both(holes["window-doors"], side)), "glass.rmat", hinge, 0.0055, 0.0003, sharp=False, crease=30)
+            self.mirrors(word, s)
+        for name, at in (("windscreen", (1.49, 2.045, 0.0)), ("rear-window", (-0.09, 2.62, 0.0))):
+            self.alike("cab", name, "The windscreen." if name == "windscreen" else "The rear window.", cab.pane(holes[name]), "glass.rmat", at, 0.0055, 0.0003, sharp=False, crease=30)
+
+        # what is fixed to it outside
+        trim: Shape = union(
+            # visor on its brackets, over the whole windscreen
+            both(beam((1.17, 2.775, 0), (1.47, 2.690, 0), 0.014, 1.86, 0.005), plane(1, 0, 0, 1.47)), mirror(beam((1.20, 2.70, 0.86), (1.40, 2.705, 0.86), 0.05, 0.012), box((0.20, 0.03, 0.010), (1.36, 2.715, 0.925))),
+            # rails to climb in by
+            mirror(hand_rail([(0.205, 1.40, 1.150), (0.205, 2.30, 1.118)]), capsule((0.205, 1.42, 1.150), (0.205, 1.42, 1.085), 0.014), capsule((0.205, 2.28, 1.118), (0.205, 2.28, 1.050), 0.014)),
+            # drip rail, the strip below the windscreen, feet of the cab
+            mirror(beam((-0.06, 2.742, 1.030), (1.14, 2.742, 1.030), 0.018, 0.022, 0.004)), box((0.05, 0.040, 1.98), (1.507, 1.995, 0), rot=(0, 0, 0.1), round_=0.012),
+            mirror(box((0.14, 0.13, 0.10), (0.05, 1.185, 0.44)), box((0.14, 0.13, 0.10), (1.24, 1.185, 0.44))), color=black)
+        self.alike("cab", "cab-trim", "Visor, rails, drip rails and the feet of the cab.", trim, "trim.rmat", cell=0.0085, simplify=0.0008)
+        for i, z in enumerate((-0.80, -0.16, 0.0, 0.16, 0.80)):
+            at = (1.03, 2.822, z)
+            house: Node = self.alike("cab", f"roof-lamp-housing-{i + 1}", "The housing of a lamp on the roof.", union(box((0.15, 0.030, 0.085), (0, -0.012, 0), round_=0.010), box((0.09, 0.030, 0.075), (-0.025, 0.008, 0), round_=0.012), color=black), "trim.rmat", at, 0.005, 0.0005, sharp=False, file="roof-lamp-housing", rot=(0.0, 0.0, 0.0))
+            house.add(Node(f"roof-lamp-{i + 1}", (0.030, 0.014, 0.0), (0.0, 0.0, 0.0), mesh="vehicles/truck/" + self.out.shape("truck", "roof-lamp", "What shines in a lamp on the roof.", box((0.045, 0.026, 0.066), round_=0.011), 0.004, simplify=0.0003), material="vehicles/common/lamp-amber.rmat", components=lamp(1.0, 0.40, 0.03, 0.4, "side", 0)))
+        for word, z in (("left", -0.86), ("right", -0.02)):
+            self.alike("cab", f"wiper-{word}", "A wiper about its spindle; -Y sweeps it up the glass.", wiper(0.62, 60.0), "trim.rmat", (1.532, 2.030, z), 0.004, 0.0004, sharp=False, file="wiper", rot=self.on_glass())
+        self.cabin(cab)
+
+    def on_glass(self) -> list[float]:
+        """The turn of what lies on the windscreen: +Y leaves the glass."""
+        # the pane goes from (1.52, 1.97) to (1.245, 2.72); its normal points ahead and up
+        return [0.0, 0.0, -math.atan2(0.75, 0.275)]
+
+    def mirrors(self, word: str, s: int) -> None:
+        """A tall mirror on tubes from the door."""
+        at: Point3 = (1.33, 2.26, s * 1.36)
+        self.alike(f"door-{word}", f"mirror-{word}", "The mirror and its arms, about the middle of its glass.", union(
+            box((0.075, 0.44, 0.235), (0.030, 0, 0), round_=0.030), box((0.05, 0.02, 0.24), (0.005, -0.105, 0), round_=0.004),
+            capsule((0.05, 0.17, 0), (0.05, 0.30, -s * 0.02), 0.013), capsule((0.05, 0.30, -s * 0.02), (-0.10, 0.30, -s * 0.31), 0.013),
+            capsule((0.05, -0.17, 0), (0.05, -0.27, -s * 0.02), 0.013), capsule((0.05, -0.27, -s * 0.02), (0.02, -0.27, -s * 0.255), 0.013),
+            box((0.06, 0.05, 0.02), (0.02, -0.27, -s * 0.262), round_=0.005), box((0.06, 0.05, 0.02), (-0.10, 0.30, -s * 0.315), round_=0.005), color=BLACK), "trim.rmat", at, 0.006, 0.0005, sharp=False, rot=(0.0, 0.0, 0.0))
+        glass: str = "vehicles/common/mirror.rmat"
+        self.nodes[f"mirror-{word}"].add(
+            Node(f"mirror-glass-{word}", (-0.0095, 0.058, 0), (0, -s * 0.07, 0), visual={"kind": "primitive", "primitive": "cube", "material": glass, "params": {"size_x": 0.003, "size_y": 0.295, "size_z": 0.195}}),
+            Node(f"mirror-low-glass-{word}", (-0.0095, -0.160, 0), (0, -s * 0.07, 0.04), visual={"kind": "primitive", "primitive": "cube", "material": glass, "params": {"size_x": 0.003, "size_y": 0.088, "size_z": 0.195}}))
+
+    def cabin(self, cab: TruckCab) -> None:
+        """What is inside: floor, dashboard, wheel, pedals, levers, seats."""
+        zd: float = self.DRIVER
+        hx, hy = self.HIP
+        floor: float = self.FLOOR
+        dark: list[float] = [0.048, 0.048, 0.051]
+        inside: Shape = grow(-0.052, cab.solid())
+        fitted: Shape = both(union(
+            box((3.0, 0.03, 3.0), (0.6, floor, 0), color=[0.034, 0.034, 0.036]),
+            *[mirror(box((0.80, 0.006, 0.022), (0.86, floor + 0.017, 0.24 + 0.055 * i), color=[0.026, 0.026, 0.028])) for i in range(12)],
+            # the engine reaches back between the feet
+            cut(prism([(0.46, floor), (1.60, floor), (1.60, 1.72), (1.12, 1.66), (0.74, 1.55), (0.46, 1.50)], -0.215, 0.215, 0.05)), box((0.30, 0.05, 0.30), (0.70, 1.545, 0), rot=(0, 0, 0.13), round_=0.02, color=[0.03, 0.03, 0.032]),
+            # feet of the seats with their bellows
+            *[union(box((0.42, 0.10, 0.40), (hx + 0.10, floor + 0.06, z), round_=0.02), *[box((0.33 - 0.03 * (i % 2), 0.036, 0.33 - 0.03 * (i % 2)), (hx + 0.10, floor + 0.128 + 0.036 * i, z), round_=0.014, color=[0.030, 0.030, 0.032]) for i in range(4)],
+                    box((0.44, 0.03, 0.40), (hx + 0.10, hy - 0.218, z), round_=0.01)) for z in (zd, -zd)]), inside, color=dark)
+        self.alike("cab", "interior", "Floor, the cover of the engine and the feet of the seats.", fitted, "cabin-trim.rmat", cell=0.010, simplify=0.0009)
+
+        # the dashboard: a long body, a hood over the instruments, a tower with switches between the seats
+        px, py, lean = 1.120, 2.045, math.radians(70.0)       # the middle of the instruments, and how far their upper edge is from ahead
+        up: Point3 = (math.cos(lean), math.sin(lean), 0.0)
+        back: Point3 = (-up[1], up[0], 0.0)
+
+        def on_face(high: float, deep: float, z: float) -> Point3:
+            return (px + up[0] * high + back[0] * deep, py + up[1] * high + back[1] * deep, zd + z)
+
+        turn: tuple[float, float, float] = (0.0, 0.0, lean)
+        hood: Shape = cut(box((0.225, 0.200, 0.555), on_face(0.0, -0.055, 0), turn, 0.035), box((0.160, 0.18, 0.480), on_face(0.0, 0.080, 0), turn, 0.014))
+        tower: list[float] = [0.0, 0.32, 0.0]
+        # turned to the driver
+        stack: Shape = union(box((0.24, 0.42, 0.42), (0, -0.01, 0), round_=0.03),
+                             box((0.012, 0.125, 0.235), (-0.118, 0.125, 0.0), round_=0.004, color=[0.010, 0.010, 0.012]),
+                             *[union(box((0.018, 0.034, 0.030), (-0.120, 0.025, -0.150 + 0.0375 * i), round_=0.004, color=[0.022, 0.022, 0.024]), box((0.004, 0.004, 0.012), (-0.130, 0.034, -0.150 + 0.0375 * i), color=[0.55, 0.55, 0.56])) for i in range(9)],
+                             *[union(tube("x", 0.026, 0.030, (-0.125, -0.050, z), round_=0.005, color=[0.022, 0.022, 0.024]), box((0.004, 0.020, 0.004), (-0.1405, -0.043, z), color=[0.6, 0.6, 0.62])) for z in (-0.12, 0.0, 0.12)],
+                             loc=(1.275, 1.770, -0.045), rot=tower)
+        body: Shape = union(
+            box((0.40, 0.115, 2.4), (1.345, 1.915, 0), rot=(0, 0, 0.03), round_=0.035), box((0.26, 0.30, 2.4), (1.375, 1.765, 0), rot=(0, 0, 0.12), round_=0.03), smooth=0.05)
+        vents: list[Shape] = [union(box((0.10, 0.062, 0.165), (1.165, 1.905, z), round_=0.012, color=[0.018, 0.018, 0.02]), *[box((0.014, 0.004, 0.150), (1.119, 1.888 + 0.0115 * i, z), color=[0.07, 0.07, 0.073]) for i in range(4)]) for z in (0.42, 0.90, -0.92)]
+        glove: Shape = cut(box((0.05, 0.20, 0.62), (1.236, 1.765, 0.62), rot=(0, 0, 0.12), round_=0.012, color=[0.055, 0.055, 0.058]), box((0.03, 0.022, 0.12), (1.212, 1.838, 0.62), rot=(0, 0, 0.12), round_=0.006))
+        rail: Shape = union(capsule((1.120, 2.005, 0.36), (1.120, 2.005, 0.98), 0.013, color=[0.03, 0.03, 0.032]), *[capsule((1.120, 2.005, z), (1.215, 1.950, z), 0.012, color=[0.03, 0.03, 0.032]) for z in (0.38, 0.96)])
+        dials: list[Shape] = [ring("y", r + 0.002, 0.0038, color=[0.34, 0.34, 0.35]) | {"location": list(on_face(h, -0.002, z)), "rotation": [0.0, 0.0, lean]} for r, h, z in self.dials()]
+        dash: Shape = both(union(cut(union(body, hood, smooth=0.012), *[box((0.06, 0.075, 0.178), (1.135, 1.905, z), round_=0.012) for z in (0.42, 0.90, -0.92)]), *vents, stack, glove, rail,
+                                 # the column of the wheel and its stalks
+                                 *self.column_shape()), inside, color=dark)
+        at: Point3 = (1.15, 1.95, 0.0)
+        self.alike("cab", "dashboard", "The dashboard with the hood of its instruments, switches, vents and the column of the wheel.", dash, "cabin-trim.rmat", at, 0.0058, 0.0006)
+        self.alike("dashboard", "gauge-rims", "The rims round the instruments.", union(*dials), "metal.rmat", on_face(0.0, 0.0, 0.0), 0.0030, 0.0003, sharp=False)
+        x, y, _ = on_face(0.0, -0.002, 0.0)
+        self.add("dashboard", Node("gauge-panel", self.up((x, y, zd)), turn, visual={"kind": "primitive", "primitive": "cube", "material": "vehicles/common/gauge.rmat", "params": {"size_x": 0.145, "size_y": 0.004, "size_z": 0.464}},
+                                   components=[{"type": "gauge3d", "props": {"file": "heavy-truck", "width": 0.448, "height": 0.140, "lift": 0.0025, "pixels": 1024}}], note="its +Y looks at the driver and its +X is up"))
+        wx, wy = self.WHEEL_AT
+        self.alike("cab", "steering-wheel", "The wheel of a truck round its own Y axis, which points at the driver; +X is up. Its rim has a radius of 0.22 m.", truck_steering_wheel(), "cabin-leather.rmat", (wx, wy, zd), 0.0050, 0.0003, sharp=False, rot=(0, 0, self.COLUMN))
+        # pedals: +X is the way they are pressed. The gearbox shifts by itself, so there is no third
+        for word, z, wide, high in (("throttle", 0.150, 0.065, 0.20), ("brake", 0.010, 0.085, 0.085)):
+            tilt: float = -0.62
+            c, n = math.cos(-tilt), math.sin(-tilt)
+            fx, fy = hx + 0.725, floor + (0.155 if word == "throttle" else 0.190)
+            ax, ay = 1.30 - fx, 1.62 - fy
+            top: Point3 = (c * ax - n * ay, n * ax + c * ay, 0.0)
+            steel: list[float] = [0.36, 0.36, 0.38]
+            grooves: list[Shape] = [box((0.004, 0.005, wide + 0.02), (0.0, -high / 2 + high * (i + 1) / 7, 0)) for i in range(6)]
+            shape: Shape = union(cut(box((0.014, high, wide), (0.007, 0, 0), round_=0.005), *grooves, color=[0.05, 0.05, 0.05]), box((0.007, high - 0.012, wide - 0.012), (0.017, 0, 0), color=steel),
+                                 capsule((0.018, high / 2 - 0.03, 0), (0.05, high / 2 + 0.04, 0), 0.009, color=steel), capsule((0.05, high / 2 + 0.04, 0), top, 0.009, color=steel))
+            self.alike("cab", f"pedal-{word}", f"The {word} pedal about the middle of its face; +X is the way it is pressed.", shape, "cabin-trim.rmat", (fx, fy, zd + z), 0.0045, 0.0004, sharp=False, rot=(0, 0, tilt))
+        self.add("cab", Node("gear-lever", self.up((0.70, 1.725, -0.08)), mesh="vehicles/common/gear-lever.mesh.yaml", material="vehicles/common/cabin-leather.rmat"))
+        self.alike("cab", "hand-brake", "The valve of the parking brake, beside the lever.", union(box((0.10, 0.05, 0.085), round_=0.015), capsule((0.0, 0.02, 0), (0.045, 0.085, 0), 0.008, color=[0.4, 0.4, 0.41]), sphere(0.017, (0.048, 0.092, 0), color=[0.45, 0.02, 0.015]), color=[0.03, 0.03, 0.032]),
+                   "cabin-trim.rmat", (0.69, 1.585, 0.10), 0.005, 0.0004, sharp=False, rot=(0.0, 0.0, 0.0))
+        for word, z in (("left", zd), ("right", -zd)):
+            self.add("cab", Node(f"seat-{word}", self.up((hx, hy, z)), mesh="vehicles/common/seat.mesh.yaml", material="vehicles/common/cabin-cloth.rmat"))
+        self.add("cab", Node("driver", self.up((hx, hy, zd)), note="where the hips of the driver belong"))
+        self.add("cab", Node("passenger", self.up((hx, hy, -zd)), note="the same for somebody beside"))
+
+    @staticmethod
+    def dials() -> list[tuple[float, float, float]]:
+        """The rims round the dials of truck.gauges.yaml: radius, height and place beside the middle of its picture of 16 x 5."""
+        unit: float = 0.448 / 16
+        found: list[tuple[float, float, float]] = []
+        for x, y, w in ((3.2, 0.2, 3.9), (8.9, 0.2, 3.9), (0.3, 0.3, 2.3), (0.3, 2.65, 2.3), (13.4, 0.3, 2.3), (13.4, 2.65, 2.3)):
+            found.append((w / 2 * unit * 0.99, (2.5 - y - w / 2) * unit, (x + w / 2 - 8.0) * unit))
+        return found
+
+    def column_shape(self) -> list[Shape]:
+        wx, wy = self.WHEEL_AT
+        zd: float = self.DRIVER
+        c, n = math.cos(self.COLUMN), math.sin(self.COLUMN)
+        # its axis is +Y of the wheel
+        down: Any = lambda far: (wx + n * far, wy - c * far, zd)
+        turn: tuple[float, float, float] = (0.0, 0.0, self.COLUMN)
+        return [union(capsule(down(0.075), down(0.30), 0.045), box((0.10, 0.12, 0.12), down(0.12), turn, 0.025), smooth=0.02, color=[0.035, 0.035, 0.037]),
+                capsule((down(0.10)[0], down(0.10)[1], zd - 0.05), (down(0.095)[0], down(0.095)[1], zd - 0.20), 0.008, color=[0.03, 0.03, 0.032]),
+                capsule((down(0.10)[0], down(0.10)[1], zd + 0.05), (down(0.095)[0], down(0.095)[1], zd + 0.20), 0.008, color=[0.03, 0.03, 0.032])]
+
+    # --- the front ---
+
+    def nose(self, arch: tuple[float, float, float]) -> None:
+        """Bonnet, mudguards with the lamps in them, grille. @arch is the middle and the radius of the opening for the wheel."""
+        a: float = 0.030
+        flanks: list[Shape] = [plane(math.sin(a), 0, s * math.cos(a), math.sin(a) * 1.47 + math.cos(a) * 0.72) for s in (1, -1)]
+        line: list[Point] = [(1.462, 1.20), (3.27, 1.20), (3.305, 1.735), (3.19, 1.838), (1.532, 1.952)]
+        solid: Shape = both(both(outline(line), *flanks, smooth=0.055), around(line, -0.74, 0.74))
+        shell: Any = lambda thick, sunk: cut(grow(-sunk, solid), grow(-sunk - thick, solid))
+        mouth: Shape = box((0.40, 0.37, 1.06), (3.30, 1.545, 0), round_=0.045)
+        louvres: Shape = mirror(box((0.50, 0.225, 0.30), (2.05, 1.690, 0.70), rot=(0, 0, -0.07), round_=0.022))
+        gills: Shape = mirror(both(union(box((0.52, 0.245, 0.010), (2.05, 1.690, 0.666), rot=(0, 0, -0.07), color=[0.012, 0.012, 0.013]), *[box((0.52, 0.030, 0.012), (2.05 + 0.003 * i, 1.612 + 0.039 * i, 0.693 - 0.002 * i), rot=(0.55, 0, -0.07), round_=0.003) for i in range(5)],
+                                        cut(box((0.505, 0.230, 0.30), (2.05, 1.690, 0.70), rot=(0, 0, -0.07), round_=0.022), box((0.474, 0.199, 0.4), (2.05, 1.690, 0.70), rot=(0, 0, -0.07), round_=0.014))), union(box((0.505, 0.230, 0.30), (2.05, 1.690, 0.70), rot=(0, 0, -0.07), round_=0.022)), grow(0.004, solid), plane(0, 0, -1, -0.655)))
+        hinge: Point3 = (3.24, 1.32, 0.0)
+        lid: Shape = cut(both(shell(0.026, 0.0), plane(0, -1, 0, -1.315)), mouth, louvres,
+                         # two pressed lines along the top
+                         mirror(box((1.44, 0.020, 0.012), (2.36, 1.905, 0.40), rot=(0, 0, -0.0687), round_=0.003)), smooth=0.005)
+        self.alike("body", "bonnet", "The bonnet; it opens about Z at its front edge, negative upwards.", lid, self.paint, hinge, 0.0105, 0.0003, shading=PAINT)
+        slats: Shape = union(*[box((0.030, 0.020, 1.02), (3.285, 1.395 + 0.050 * i, 0), rot=(0, 0, -0.35), round_=0.005) for i in range(7)], *[box((0.022, 0.36, 0.022), (3.268, 1.545, z), round_=0.004) for z in (-0.26, 0.0, 0.26)])
+        self.alike("bonnet", "bonnet-trim", "The grille, the net behind it, and the dark inside of the bonnet.", union(
+            both(cut(shell(0.014, 0.028), mouth), plane(0, -1, 0, -1.33)), slats, box((0.012, 0.40, 1.08), (3.225, 1.545, 0), color=[0.012, 0.012, 0.013]),
+            both(cut(grow(0.012, mouth), grow(-0.010, mouth)), box((0.05, 0.6, 1.3), (3.300, 1.545, 0))),
+            # latches on the sides
+            mirror(box((0.075, 0.035, 0.016), (1.70, 1.350, 0.716), round_=0.006)), gills, color=BLACK), "trim.rmat", hinge, 0.0075, 0.0007)
+
+        apron: list[Shape] = [box((0.034, 0.024, 1.20), (3.232, 1.010 + 0.062 * i, 0), rot=(0, 0, -0.45), round_=0.005) for i in range(5)]
+        self.alike("body", "front-panel", "What closes the front between the mudguards, below the bonnet.", union(box((0.014, 0.33, 1.205), (3.205, 1.140, 0), color=[0.012, 0.012, 0.013]), *apron, mirror(box((0.040, 0.33, 0.030), (3.226, 1.140, 0.30))), color=BLACK), "trim.rmat", cell=0.0080, simplify=0.0007)
+
+        # mudguards: a block with a round opening and a sloping top
+        x, y, r = arch
+        side: list[Point] = [(1.485, 0.985), (3.275, 0.985), (3.305, 1.360), (3.105, 1.555), (1.500, 1.555)]
+        guard: Shape = both(both(outline(side), plane(0, 0, 1, 1.235), plane(0, 0.60, 0.80, 0.60 * 1.555 + 0.80 * 1.150), smooth=0.045), around(side, 0.60, 1.235))
+        well: Shape = tube("z", r, 1.20, (x, y, 1.0))
+        pocket: Shape = box((0.24, 0.225, 0.430), (3.290, 1.180, 0.940), round_=0.022)
+        self.part("body", "mudguards", "The mudguards of the front wheels, with the pockets of the lamps.", self.raised(mirror(cut(guard, well, pocket, box((2.4, 0.9, 0.2), (2.4, 1.2, 0.58)), smooth=0.010))), self.paint, cell=0.0105, simplify=0.0005, shading=PAINT)
+        lips: Shape = both(cut(tube("z", r + 0.028, 0.068, (x, y, 1.217), round_=0.010), tube("z", r - 0.010, 0.4, (x, y, 1.217))), plane(0, -1, 0, -0.965))
+        liner: Shape = both(cut(tube("z", r + 0.004, 0.62, (x, y, 0.915)), tube("z", r - 0.012, 0.8, (x, y, 0.915))), plane(0, -1, 0, -0.985))
+        bezel: Shape = cut(box((0.13, 0.215, 0.420), (3.225, 1.180, 0.940), round_=0.018), *[tube("x", 0.0865, 0.30, (3.24, 1.198, z)) for z in (0.838, 1.028)], box((0.09, 0.022, 0.355), (3.285, 1.092, 0.933), round_=0.006), box((0.09, 0.150, 0.024), (3.285, 1.205, 1.134), round_=0.006))
+        bowls: Shape = union(*[cut(tube("x", 0.0868, 0.080, (3.225, 1.198, z)), cone((3.200, 1.198, z), (3.275, 1.198, z), 0.044, 0.088)) for z in (0.838, 1.028)], color=[0.66, 0.67, 0.69])
+        self.part("body", "mudguard-trim", "The rubber lips of the mudguards, their inside, and the bowls of the lamps.", self.raised(mirror(lips, liner, bezel, bowls, color=BLACK)), "trim.rmat", cell=0.0075, simplify=0.0009)
+        for word, s in SIDES:
+            bulb: int = 0 if word == "left" else 1
+
+            def beam_(called: str, shape: str, strength: float, far: int, tilt: float, wide: int) -> Node:
+                return Node(f"{called}-{word}", (0.16, 0, 0), rot=(tilt, -QUARTER, 0), visual={"kind": "light", "params": {"light_type": "spot", "beam": shape, "intensity": strength, "range": far, "outer-angle": wide, "cast_shadows": True}})
+
+            glow: Shape = union(tube("x", 0.050, 0.012), *[ring("x", 0.012 + 0.013 * i, 0.0045, (0.005, 0, 0)) for i in range(3)])
+            self.lit("body", f"headlamp-{word}", "What shines in a headlamp.", glow, "lamp-white.rmat", self.up((3.208, 1.198, s * 1.028)), (1.0, 0.95, 0.86), 1.0, "low", bulb, "headlamp", light=beam_("headlamp-beam", "dipped", 3.6, 50, -0.030, 50))
+            self.lit("body", f"headlamp-high-{word}", "", glow, "lamp-white.rmat", self.up((3.208, 1.198, s * 0.838)), (1.0, 0.95, 0.86), 1.0, "high", bulb, "headlamp", light=beam_("headlamp-high-beam", "full", 4.2, 130, -0.006, 40))
+            self.lit("body", f"daylight-{word}", "Position lamp below the headlamps.", box((0.012, 0.016, 0.345), round_=0.003), "lamp-white.rmat", self.up((3.262, 1.092, s * 0.933)), (1.0, 0.98, 0.95), 0.5, "side", bulb, "daylight")
+            self.lit("body", f"indicator-front-{word}", "Front indicator, beside the headlamps.", box((0.014, 0.142, 0.018), round_=0.003), "lamp-amber.rmat", self.up((3.266, 1.205, s * 1.134)), (1.0, 0.20, 0.010), 0.7, word, 0, "indicator-front")
+            self.part("body", f"headlamp-lens-{word}", "The clear cover of the front lamps.", box((0.007, 0.217, 0.422), round_=0.003), "lens.rmat", self.up((3.2915, 1.180, s * 0.940)), 0.0035, 0.0003, sharp=False, crease=30, file="headlamp-lens", rot=(0.0, 0.0, 0.0))
+
+        # the engine as far as one sees it
+        self.alike("body", "engine", "The engine with its turbo, fan and pipes: seen with the bonnet open, and from below.", union(
+            box((1.02, 0.46, 0.46), (2.32, 1.18, 0), round_=0.03), box((1.00, 0.14, 0.30), (2.32, 1.47, 0), round_=0.03, color=[0.10, 0.10, 0.105]), box((0.90, 0.10, 0.34), (2.32, 0.995, 0), round_=0.03, color=[0.07, 0.07, 0.075]), box((0.27, 0.20, 0.34), (2.005, 0.94, 0), round_=0.04, color=[0.07, 0.07, 0.075]),
+            *[capsule((1.92 + 0.16 * i, 1.35, 0.20), (1.92 + 0.16 * i, 1.30, 0.33), 0.030) for i in range(6)], capsule((1.90, 1.30, 0.34), (2.74, 1.30, 0.34), 0.040, color=[0.20, 0.13, 0.09]),
+            tube("x", 0.095, 0.10, (2.36, 1.42, 0.42), round_=0.02), tube("x", 0.075, 0.12, (2.48, 1.42, 0.42), round_=0.02, color=[0.20, 0.13, 0.09]), capsule((2.28, 1.44, 0.42), (1.80, 1.62, 0.42), 0.050, color=[0.03, 0.03, 0.032]),
+            tube("x", 0.27, 0.03, (2.96, 1.32, 0), color=[0.03, 0.03, 0.032]), tube("x", 0.06, 0.18, (2.90, 1.32, 0)), box((0.10, 0.62, 0.92), (3.09, 1.36, 0), round_=0.02, color=[0.04, 0.04, 0.042]),
+            capsule((1.80, 1.12, 0), (0.86, 1.02, 0), 0.19), color=[0.36, 0.36, 0.37]), "metal.rmat", cell=0.014, simplify=0.0010)
+
+    # --- below ---
+
+    def frame(self, front: float, back: float, more: list[Shape]) -> None:
+        """Two rails with their cross members; @more is what is welded on."""
+        length: float = front - back
+        middle: float = (front + back) / 2
+        rails: Shape = mirror(cut(box((length, 0.27, 0.085), (middle, 0.985, 0.4175)), box((length + 0.1, 0.250, 0.075), (middle, 0.985, 0.4075))))
+        cross: list[Shape] = [union(box((0.10, 0.20, 0.76), (x, 0.985, 0)), color=IRON) for x in (front - 0.10, -2.00, -3.25)] + [union(box((0.10, 0.12, 0.76), (-0.35, 1.025, 0)), color=IRON)]
+        rivets: Shape = mirror(*[tube("z", 0.011, 0.012, (x, 0.985 + y, 0.463), color=[0.13, 0.13, 0.135]) for x in (front - 0.10, 1.05, 0.95, -0.35, -2.00, -3.25) for y in (-0.07, 0.07)])
+        self.part(self.name, "body", "The ladder frame: everything else stands on it.", self.raised(union(rails, *cross, rivets, *more, color=IRON)), "paint-dark.rmat", (0.0, 0.0, 0.0), cell=0.012, simplify=0.0009)
+
+    def under(self) -> None:
+        """What hangs on the frame between the wheels: tanks, steps, the transfer case."""
+        steps: Shape = mirror(
+            *[box((0.80, 0.022, 0.250), (0.86, y, z), round_=0.006) for y, z in ((0.560, 1.100), (0.860, 1.075))],
+            *[cut(box((0.026, 0.68, 0.30), (x, 0.850, 1.070), round_=0.006), box((0.05, 0.22, 0.20), (x, 0.710, 1.080), round_=0.03), box((0.05, 0.22, 0.20), (x, 1.010, 1.080), round_=0.03)) for x in (0.460, 1.260)],
+            box((0.80, 0.62, 0.016), (0.86, 0.860, 0.925)), *[box((0.07, 0.07, 0.50), (x, 1.03, 0.70)) for x in (0.56, 1.16)],
+            *[box((0.012, 0.012, 0.230), (0.52 + 0.062 * i, y + 0.013, z), round_=0.003, color=[0.10, 0.10, 0.105]) for i in range(12) for y, z in ((0.560, 1.100), (0.860, 1.075))], color=[0.045, 0.045, 0.048])
+        self.alike("body", "steps", "The steps below the doors.", steps, "trim.rmat", cell=0.009, simplify=0.0008)
+        tank: Shape = union(cut(box((0.88, 0.54, 0.60), (-0.070, 0.835, 0.880), round_=0.075), *[box((0.012, 0.8, 0.8), (x, 0.835, 0.880)) for x in ()]),
+                            tube("y", 0.052, 0.05, (0.20, 1.115, 1.02), round_=0.010, color=[0.12, 0.12, 0.125]), color=TIN)
+        self.alike("body", "fuel-tank", "The fuel tank on the right side, with its cap.", tank, "metal.rmat", cell=0.011, simplify=0.0006)
+        straps: Shape = union(*[cut(box((0.050, 0.556, 0.616), (x, 0.835, 0.880), round_=0.080), box((0.2, 0.540, 0.600), (x, 0.835, 0.880), round_=0.075)) for x in (-0.33, 0.19)],
+                              *[box((0.07, 0.10, 0.62), (x, 0.545, 0.72)) for x in (-0.33, 0.19)],
+                              # the box of the batteries on the left, and two tanks of air below it
+                              union(box((0.84, 0.34, 0.52), (-0.080, 0.950, -0.900), round_=0.03), box((0.80, 0.02, 0.54), (-0.080, 1.110, -0.905), round_=0.006), *[box((0.04, 0.09, 0.02), (x, 1.02, -1.165), round_=0.006, color=[0.14, 0.14, 0.145]) for x in (-0.34, 0.18)]),
+                              *[box((0.05, 0.30, 0.50), (x, 0.74, -0.72)) for x in (-0.36, 0.20)], color=[0.045, 0.045, 0.048])
+        self.alike("body", "chassis-trim", "Straps of the tank, the box of the batteries on the left.", straps, "trim.rmat", cell=0.009, simplify=0.0008)
+        air: Shape = union(*[union(tube("x", 0.115, 0.80, (-0.080, 0.645, z), round_=0.045), *[tube("x", 0.119, 0.03, (x, 0.645, z), color=[0.10, 0.10, 0.105]) for x in (-0.34, 0.18)]) for z in (-1.030, -0.775)], color=IRON)
+        self.alike("body", "air-tanks", "Two tanks of air for the brakes.", air, "metal.rmat", cell=0.009, simplify=0.0006)
+
+    def breathing(self, x: float, right: float, left: float) -> None:
+        """The exhaust stack behind the cab on the right, the filter on the left."""
+        shield: Shape = cut(tube("y", 0.118, 0.80, (x, 1.86, right)), tube("y", 0.108, 0.9, (x, 1.86, right)), *[box((0.4, 0.018, 0.10), (x, 1.55 + 0.062 * i, right), round_=0.008) for i in range(11)])
+        pipe: Shape = cut(union(
+            tube("y", 0.092, 1.02, (x, 1.85, right), round_=0.03, color=[0.20, 0.19, 0.185]), capsule((x, 2.30, right), (x, 2.92, right), 0.056), capsule((x, 2.92, right), (x - 0.10, 3.04, right), 0.056),
+            capsule((x, 1.40, right), (x, 1.06, right), 0.050, color=[0.20, 0.19, 0.185]), capsule((x, 1.06, right), (x + 0.35, 1.06, 0.56), 0.050, color=[0.20, 0.19, 0.185]), color=[0.62, 0.62, 0.63]),
+            capsule((x - 0.045, 2.974, right), (x - 0.30, 3.28, right), 0.042), union(plane(0, -1, 0, -3.055)))
+        node: Node = self.alike("body", "exhaust-pipe", "The stack behind the cab.", pipe, "metal.rmat", cell=0.0062, simplify=0.0004)
+        node.add(Node("exhaust", self.up((x - 0.112, 3.056, right)), (0, 0, math.pi - math.atan2(0.12, 0.10)), note="the open end; gas leaves along +X of this node").add(gas()))
+        self.alike("exhaust-pipe", "exhaust-shield", "What keeps hands off the hot silencer, and its holders.", union(shield, *[box((0.05, 0.03, 0.60), (x, y, right - 0.30)) for y in (1.36, 1.24)], *[box((0.05, 0.98 if s else 0.20, 0.05), (x, 1.24 if s else 1.24, right - 0.58)) for s in (0,)], color=[0.050, 0.050, 0.053]), "trim.rmat", cell=0.0075, simplify=0.0008)
+        filter_: Shape = union(tube("y", 0.155, 0.56, (x, 1.60, left), round_=0.035), *[tube("y", 0.160, 0.022, (x, y, left), round_=0.006) for y in (1.42, 1.78)], capsule((x, 1.86, left), (x, 2.72, left), 0.066), *[tube("y", 0.073, 0.03, (x, y, left), round_=0.006) for y in (1.96, 2.55)],
+                               tube("y", 0.115, 0.13, (x, 2.79, left), round_=0.030), tube("y", 0.128, 0.018, (x, 2.80, left), round_=0.006),
+                               box((0.05, 0.03, 0.62), (x, 1.36, left + 0.30)), box((0.05, 0.20, 0.05), (x, 1.24, left + 0.58)), color=[0.032, 0.032, 0.034])
+        self.alike("body", "air-filter", "The filter of the engine with its intake above the roof.", filter_, "trim.rmat", cell=0.0095, simplify=0.0007)
+
+    # --- axles ---
+
+    def axle(self, row: str, x: float, y: float, track: float, diff: float, up_: float, down: float, inner: float, steers: bool, drives: bool, seat: float, pack: float = 0.0, seat_behind: float = 0.0, straight: bool = False) -> None:
+        """A solid axle about its middle. @inner is how far out its tube goes, @seat where springs or beams stand on it, @pack how thick the leaves are that its bolts hold.
+        With @seat_behind an arm goes on that far behind it and carries a bag of air."""
+        middle: Point3 = (x, y, 0.0)
+        nose: float = -1.0 if steers else 1.0    # where the shaft comes from
+        steel: list[float] = [0.085, 0.085, 0.090]
+        parts: list[Shape] = []
+        if drives:
+            parts += [union(cone((x, y, diff), (x, y, inner), 0.105, 0.068), cone((x, y, diff), (x, y, -inner), 0.105, 0.068), smooth=0.02),
+                      union(tube("x", 0.205, 0.20, (x, y, diff), round_=0.05), sphere(0.185, (x - nose * 0.05, y, diff)), tube("x", 0.075, 0.42, (x + nose * 0.16, y + 0.03, diff)), smooth=0.03),
+                      *spokes_at((x + nose * 0.075, y, diff), 0.180, 10, 0.012)]
+        elif straight:
+            parts.append(tube("z", 0.062, 2 * inner, middle))
+        else:
+            # a forged beam that goes down between the wheels
+            parts += [beam((x, y, inner), (x, y - 0.075, inner - 0.22), 0.105, 0.09, 0.012, more=0.04) | {}, beam((x, y, -inner), (x, y - 0.075, -inner + 0.22), 0.105, 0.09, 0.012, more=0.04), box((0.10, 0.115, 2 * inner - 0.42), (x, y - 0.080, 0), round_=0.015)]
+        if steers:
+            parts += [mirror(tube("y", 0.055, 0.26, (x, y, inner + 0.015), round_=0.012)), capsule((x - 0.24, y - 0.075, -inner), (x - 0.24, y - 0.075, inner), 0.024, color=[0.16, 0.16, 0.165]),
+                      mirror(beam((x - 0.24, y - 0.075, inner), (x, y - 0.075, inner + 0.03), 0.04, 0.06, 0.01))]
+        else:
+            parts += [mirror(tube("z", 0.115, 0.05, (x, y, inner - 0.02), round_=0.01))]
+        parts.append(mirror(box((0.17, 0.045, 0.13), (x, y + 0.080, seat), round_=0.008), *[capsule((x + dx, y + 0.09 + pack, seat + dz), (x + dx, y - 0.10, seat + dz), 0.011) for dx in (-0.066, 0.066) for dz in (-0.054, 0.054)], box((0.18, 0.03, 0.14), (x, y - 0.095 if drives else y - 0.072 if straight else y - 0.145, seat), round_=0.006)))
+        if seat_behind > 0:
+            low: float = y - 0.105 if drives else y + 0.080
+            parts.append(mirror(box((seat_behind + 0.10, 0.040, 0.080), (x - seat_behind / 2 - 0.02, low, seat), round_=0.008), box((0.20, 0.020, 0.20), (x - seat_behind, low + 0.022, seat), round_=0.008)))
+        self.part("body", f"axle-{row}", f"The {row if row != '2' else 'middle'} axle about its middle: it goes up and down and leans about X with its wheels.", union(*parts, color=steel), "metal.rmat", middle, 0.0115, 0.0010, sharp=False)
+        self.fixed.append(f"  - {{node: axle-{row}, at: {flow(list(middle))}, hubs: [hub-{row}-left, hub-{row}-right], up: {number(up_)}, down: {number(down)}}}")
+
+    # the springs stand beside the rails, so that they have room to bend
+    SPRING_Z: float = 0.505
+    PAD: float = 0.1025
+
+    def hangers(self, x: float, hangs: float, half: float) -> Shape:
+        """What holds the two eyes of a pack of leaves on each side, for the frame: a roof over the eye and a cheek outside."""
+        z: float = self.SPRING_Z
+        return mirror(*[union(box((0.090, 0.024, z - 0.385), (x + d, hangs + 0.056, (z + 0.500) / 2), round_=0.004), box((0.080, 0.120, 0.012), (x + d, hangs + 0.008, z + 0.059), round_=0.004),
+                              tube("z", 0.016, 0.014, (x + d, hangs, z + 0.069), color=[0.13, 0.13, 0.135])) for d in (half, -half)])
+
+    def leaves(self, row: str, x: float, y: float, half: float, count: int, hangs: float) -> None:
+        """Leaf springs of an axle at @y about the line of their eyes, @hangs above the ground of the measured frame.
+        They stand on the pads of the axle: scaled along Y they bend as it moves."""
+        top: float = hangs + self.lift
+        pad: float = y + self.PAD
+        sag: float = top - pad - 0.015 * count
+        r: float = (sag * sag + half * half) / (2 * sag)
+        blades: list[Shape] = []
+        for i in range(count):
+            # the lower, the shorter
+            long: float = half * (1.0 - 0.80 * i / count)
+            blades.append(both(cut(tube("z", r + 0.015 * (i + 1), 0.080, (0, r - sag, 0)), tube("z", r + 0.015 * i + 0.002, 0.2, (0, r - sag, 0))), box((2 * long, 0.6, 0.2), (0, -0.2, 0))))
+        for word, s in SIDES:
+            at: Point3 = (x, top, s * self.SPRING_Z)
+            self.part("body", f"spring-{row}-{word}", "A pack of leaves about the line of its eyes; scaled along Y it bends.", union(*blades, *[tube("z", 0.032, 0.084, (dx, 0.004, 0)) for dx in (half, -half)], color=[0.10, 0.10, 0.105]), "metal.rmat", at, 0.0065, 0.0008, sharp=False, file="spring", rot=(0.0, 0.0, 0.0))
+            self.follow.append(f"  - {{node: spring-{row}-{word}, on: body, from: {flow(list(at))}, to-node: axle-{row}, to: {flow([x, pad, at[2]])}, length: {number(top - pad)}}}")
+
+    def shaft(self, name: str, parent: str, a: Point3, to: str, b: Point3, radius: float = 0.045) -> None:
+        """A shaft between two joints that turns with the wheels."""
+        way, long = along(a, b)
+        joint: Any = lambda x_: union(box((0.09, 0.115, 0.050), (x_, 0, 0), round_=0.010), box((0.09, 0.050, 0.115), (x_ + 0.020, 0, 0), round_=0.010))
+        self.part(parent, name, "A shaft about its joint at one end; it turns about its own X, which points at the other.", union(tube("x", radius, long - 0.12, (long / 2, 0, 0)), tube("x", radius * 1.25, 0.16, (0.22, 0, 0), round_=0.008), joint(0.0), joint(long - 0.02), color=[0.14, 0.14, 0.145]),
+                  "metal.rmat", a, 0.008, 0.0006, sharp=False, rot=aim(way, (0.0, 0.0, 1.0)))
+        self.follow.append(f"  - {{node: {name}, on: {parent}, from: {flow(list(a))}, to-node: {to}, to: {flow(list(b))}, length: {number(long)}, aims: true, turns: true}}")
+
+    def bogie(self, x2: float, x3: float, y: float, z: float, up_: float) -> None:
+        """Two walking beams: each goes from one axle to the other, and a block of rubber on its middle carries the frame."""
+        long: float = x2 - x3
+        middle: float = (x2 + x3) / 2
+        rest: float = 0.86 + self.lift - (y - 0.02 + 0.115)
+        for word, s in SIDES:
+            foot: Point3 = (x3, y - 0.02, s * z)
+            self.part("axle-rear", f"beam-{word}", "A walking beam about its end on the rear axle; +X points at its other end.", union(
+                prism([(-0.09, -0.055), (0.0, -0.085), (long * 0.5, -0.125), (long, -0.085), (long + 0.09, -0.055), (long + 0.09, 0.055), (long * 0.5 + 0.20, 0.115), (long * 0.5 - 0.20, 0.115), (-0.09, 0.055)], -0.055, 0.055, 0.012),
+                *[tube("z", 0.080, 0.15, (x_, 0, 0), round_=0.012, color=[0.11, 0.11, 0.115]) for x_ in (0.0, long)], tube("z", 0.090, 0.16, (long / 2, -0.01, 0), round_=0.012, color=[0.13, 0.13, 0.135]), color=[0.085, 0.085, 0.090]),
+                "metal.rmat", foot, 0.010, 0.0008, rot=(0.0, 0.0, 0.0), file="beam")
+            self.follow.append(f"  - {{node: beam-{word}, on: axle-rear, from: {flow(list(foot))}, to-node: axle-2, to: {flow([x2, y - 0.02, s * z])}, length: {number(long)}, aims: true}}")
+            top: Point3 = (middle, 0.86 + self.lift, s * z)
+            self.part("body", f"spring-bogie-{word}", "A block of rubber and steel plates about its upper side; scaled along Y it gives.", union(
+                *[box((0.30, rest / 5 * 0.86, 0.115), (0, -rest * (2 * i + 1) / 10, 0), round_=0.010, color=[0.020, 0.020, 0.021]) for i in range(5)], *[box((0.32, 0.010, 0.125), (0, -rest * i / 5, 0), color=[0.10, 0.10, 0.105]) for i in range(6)]),
+                "metal.rmat", top, 0.0065, 0.0008, file="spring-bogie", rot=(0.0, 0.0, 0.0))
+            self.follow.append(f"  - {{node: spring-bogie-{word}, on: body, from: {flow(list(top))}, to-node: beam-{word}, to: {flow([middle, y - 0.02 + 0.115, s * z])}, length: {number(rest)}}}")
+
+    def bogie_seat(self, middle: float, z: float) -> Shape:
+        """What the blocks of the bogie push on, for the frame."""
+        return mirror(box((0.36, 0.030, z - 0.38), (middle, 0.875, (z + 0.46) / 2), round_=0.006), prism([(middle - 0.16, 0.875), (middle + 0.16, 0.875), (middle + 0.10, 1.09), (middle - 0.10, 1.09)], 0.455, 0.475),
+                      *[prism([(middle + d - 0.007, 0.875), (middle + d + 0.007, 0.875), (middle + d + 0.007, 1.06), (middle + d - 0.007, 1.06)], 0.46, 0.60) for d in (-0.12, 0.12)])
+
+    def wheels(self, row: str, x: float, y: float, z: float, tire_mesh: str, rim_mesh: str, rim_material: str, drum: str) -> None:
+        for word, s in SIDES:
+            where: str = f"{row}-{word}"
+            at: Point3 = (x, y, s * z)
+            turned_: Any = None if s > 0 else (0, math.pi, 0)
+            hub: Node = self.add(self.name, Node(f"hub-{where}", at))
+            hub.add(Node(f"wheel-{where}", at).add(Node(f"rim-{where}", at, turned_, mesh=rim_mesh, material=rim_material), Node(f"tire-{where}", at, turned_, mesh=tire_mesh, material="vehicles/common/rubber.rmat"),
+                                                 Node(f"brake-drum-{where}", at, turned_, mesh=drum, material="vehicles/common/metal.rmat")))
+
+    # --- the ends ---
+
+    def rear_lamps(self, x: float, y: float, z: float, wide: float) -> None:
+        """A bar of lamps on each side of the end of the frame."""
+        cells: list[tuple[str, str, float, str, tuple[float, float, float], float, str]] = [
+            ("indicator-rear", "lamp-amber.rmat", 0.36, "", (1.0, 0.20, 0.010), 0.7, ""), ("tail-lamp", "lamp-red.rmat", 0.12, "side", (1.0, 0.02, 0.008), 0.35, "side"),
+            ("brake-lamp", "lamp-red.rmat", -0.12, "brake", (1.0, 0.02, 0.008), 1.0, "brake"), ("reversing-lamp", "lamp-white.rmat", -0.36, "reverse", (1.0, 0.95, 0.88), 0.6, "reverse")]
+        house: Shape = cut(box((0.075, 0.145, wide), round_=0.014), *[box((0.05, 0.115, wide * 0.215), (-0.040, 0, wide * k), round_=0.008) for k in (0.36, 0.12, -0.12, -0.36)], color=BLACK)
+        for word, s in SIDES:
+            self.part("body", f"tail-lamp-housing-{word}", "The housing of the rear lamps.", house, "trim.rmat", (x, y, s * z), 0.005, 0.0006, sharp=False, crease=30, file="tail-lamp-housing", rot=(0.0, 0.0, 0.0))
+            side: int = 0 if word == "left" else 1
+            for name, material_, k, loads, tint, glow, _ in cells:
+                # the housing of the left side is the same one: what is outside on the right is inside there
+                self.lit("body", f"{name}-{word}", "What shines in one of the rear lamps.", box((0.020, 0.112, wide * 0.207), round_=0.005), material_, (x - 0.030, y, s * z + s * wide * k), tint, glow, loads or word, (2 + side) if loads == "side" else (1 if not loads else side), "tail-lamp")
+
+
+def truck_steering_wheel() -> Shape:
+    """Round Y, which points at the driver; +X is up."""
+    dark: list[float] = [0.03, 0.03, 0.032]
+    pad: Shape = union(box((0.15, 0.045, 0.17), (-0.01, -0.020, 0), round_=0.022), tube("y", 0.036, 0.012, (-0.005, 0.004, 0), round_=0.004, color=[0.20, 0.20, 0.21]))
+    arms: list[Shape] = [mirror(cone((0.015, -0.022, 0.06), (0.045, -0.002, 0.212), 0.016, 0.012), cone((-0.05, -0.022, 0.05), (-0.180, -0.002, 0.120), 0.014, 0.011))]
+    return union(union(ring("y", 0.220, 0.0155), pad, *arms, smooth=0.018), tube("y", 0.034, 0.07, (0, -0.060, 0), round_=0.01), color=dark)
+
+
+def frustum(radius: float, radius2: float, height: float, at: float) -> Shape:
+    """A cone with flat ends round Z about @at: @radius at its lower end, @radius2 at the one toward +Z."""
+    return make("cone", radius=float(radius), radius2=float(radius2), height=float(height), loc=(0, 0, at), rot=(QUARTER, 0, 0))
+
+
+def spokes_at(at: Point3, radius: float, count: int, bolt: float) -> list[Shape]:
+    """Heads of bolts in a circle round X."""
+    return [tube("x", bolt, 0.030, (at[0], at[1] + radius * math.cos(2 * math.pi * i / count), at[2] + radius * math.sin(2 * math.pi * i / count))) for i in range(count)]
+
+
+def truck_rim(rim: float, wide: float, face: float, hub: float, stands: float, nuts: float, twin: float = 0.0) -> Shape:
+    """A pressed steel wheel round Z, its outer side toward +Z: @face is where its plate is bolted on, @hub and @stands how thick the hub is and how far
+    it comes out. Of two wheels side by side the plates meet in the middle."""
+    parts: list[Shape] = []
+    for middle in ((twin / 2, -twin / 2) if twin else (0.0,)):
+        parts.append(cut(tube("z", rim, wide, (0, 0, middle), round_=0.008), tube("z", rim - 0.020, wide * 1.5, (0, 0, middle))))
+        parts += [ring("z", rim + 0.002, 0.014, (0, 0, middle + s * (wide / 2 - 0.006))) for s in (1, -1)]
+    # the plate: flat where the nuts are, then a cone to the well of the rim
+    out: float = 0.045 if not twin else 0.075
+    dish: Shape = both(cut(frustum(nuts + 0.030, rim + 0.030, 2 * out, face + out - 0.009), frustum(nuts + 0.030, rim + 0.030, 2 * out, face + out + 0.009)), tube("z", rim - 0.004, 1.0)) if twin else both(cut(frustum(rim + 0.030, nuts + 0.030, 2 * out, face - out + 0.009), frustum(rim + 0.030, nuts + 0.030, 2 * out, face - out - 0.009)), tube("z", rim - 0.004, 1.0))
+    holes: list[Shape] = spokes(8, lambda: tube("z", 0.021, 0.4, ((rim + nuts) / 2 + 0.010, 0, face)))
+    bolts: list[Shape] = spokes(10, lambda: union(tube("z", 0.0165, 0.034, (nuts, 0, face + 0.018), round_=0.004), tube("z", 0.0085, 0.060, (nuts, 0, face + 0.026)), color=[0.30, 0.30, 0.31]))
+    cap: Shape = union(tube("z", hub, stands, (0, 0, face + stands / 2), round_=0.016), tube("z", hub * 0.62, 0.035, (0, 0, face + stands + 0.006), round_=0.010), smooth=0.008, color=[0.12, 0.12, 0.125])
+    heads: list[Shape] = spokes(8, lambda: tube("z", 0.0085, 0.014, (hub * 0.80, 0, face + stands + 0.004), color=[0.28, 0.28, 0.29]))
+    return union(*parts, cut(dish, *holes, smooth=0.004), *bolts, cap, *heads, color=[0.62, 0.62, 0.63])
+
+
+def brake_drum(radius: float, at: float, wide: float) -> Shape:
+    return union(cut(tube("z", radius, wide, (0, 0, at), round_=0.012), tube("z", radius - 0.030, wide, (0, 0, at - 0.03))), *[tube("z", radius + 0.004, 0.010, (0, 0, at + wide * k)) for k in (-0.30, -0.10, 0.10, 0.30)], tube("z", radius * 0.55, 0.05, (0, 0, at - wide * 0.4)), color=[0.17, 0.155, 0.145])
+
+
+def off_road_tire(radius: float, wide: float, rim: float, tread: float) -> Shape:
+    """A tall tire with blocks for mud, round Z: its section is nearly round."""
+    half: float = wide / 2
+    base: float = radius - tread
+    bulge: float = half - 0.004
+    carcass: Shape = cut(union(ring("z", base - bulge, bulge), tube("z", base, wide * 0.74, round_=0.050), smooth=0.05), tube("z", rim - 0.004, wide * 2))
+    levels: int = 2
+    step: float = radius * math.pi / 2 / 2 ** levels
+    deep: float = tread + 0.030
+
+    def lump(size: Any, along_: float, z: float, turn: float = 0.0, lean: float = 0.0) -> Shape:
+        return union(box(size, (radius - deep / 2, 0, z), rot=(turn, lean, 0), round_=0.005), rot=(0, 0, along_ / radius))
+
+    # bars from both shoulders, those of one side between those of the other; they meet in a
+    # zigzag round the middle. Each stands where the fold mirrors it, so it is whole
+    blocks: list[Shape] = []
+    bar: float = step * 0.29
+    long: float = half + 0.018
+    for s, places in ((1, (0.0, 0.5, -0.5)), (-1, (0.25, -0.25))):
+        for place in places:
+            blocks.append(lump((deep, bar, long), place * step, s * (half - long / 2)))
+            # each goes on down the side
+            blocks.append(union(box((0.110, bar, 0.026), (radius - 0.070, 0, s * (half - 0.019)), rot=(0, -s * 0.34, 0), round_=0.005), rot=(0, 0, place * step / radius)))
+    crown: Shape = both(tube("z", radius, wide, round_=0.020), fold(levels, union(*blocks)))
+    # what guards the rim
+    ribs: Shape = mirror(ring("z", rim + 0.026, 0.024, (0, 0, half * 0.62)))
+    return cut(union(union(carcass, ribs, smooth=0.012), crown), tube("z", rim - 0.004, wide * 2), color=[0.017, 0.017, 0.018])
+
+
+def road_tire(radius: float, wide: float, rim: float, tread: float) -> Shape:
+    """A tire of a truck for the road, round Z: ribs and blocks, a flat crown."""
+    levels: int = 3
+    step: float = radius * math.pi / 2 / 2 ** levels
+    solid: Shape = tube("z", radius, wide * 0.985, round_=0.026)
+    side: Shape = union(ring("z", radius - 0.112, 0.090, (0, 0, wide / 2 - 0.090)), ring("z", radius - 0.112, 0.090, (0, 0, -wide / 2 + 0.090)), tube("z", radius - 0.022, wide - 0.18))
+    body: Shape = union(both(solid, tube("z", radius, wide * 0.90, round_=0.012)), side, smooth=0.02)
+    cuts: list[Shape] = [tube("z", rim - 0.004, wide * 2)]
+    for z in (0.105, 0.30):
+        cuts.append(mirror(cut(tube("z", radius + 0.02, 0.012, (0, 0, wide * z)), tube("z", radius - tread, 0.02, (0, 0, wide * z)))))
+    block: Shape = union(box((tread * 2.0, 0.008, wide * 0.17), (radius, 0, wide * 0.395), rot=(0.12, 0, 0)), box((tread * 1.2, 0.005, wide * 0.17), (radius, step * 0.3, wide * 0.20), rot=(0.45, 0, 0)))
+    cuts.append(mirror(fold(levels, block)))
+    ribs: Shape = mirror(ring("z", rim + 0.022, 0.010, (0, 0, wide * 0.42)), ring("z", radius - 0.112, 0.0045, (0, 0, wide * 0.5)))
+    return union(cut(body, *cuts), ribs, color=[0.017, 0.017, 0.018])
+
+
+def twin_tires(one: Shape, apart: float) -> Shape:
+    return union(union(one, loc=(0, 0, apart / 2)), union(one, loc=(0, 0, -apart / 2)))
+
+
+TRUCK_BOXES: list[tuple[Any, Any, float]] = [((1.90, 0.75, 1.50), (2.42, 1.55, 0.0), 0.0), ((1.60, 1.56, 2.18), (0.70, 2.02, 0.0), 0.0)]
+
+
+def finish_truck(m: Truck, boxes: list[tuple[Any, Any, float]], winch: str = "") -> Machine:
+    """What each truck has at its root, and its files."""
+    dress_glass(m.root)
+    m.root.components += [{"type": "motor-vehicle3d", "props": {"vehicle-path": m.name}}, {"type": "car-leaks3d"}]
+    m.extra = ["axles:"] + m.fixed + ["stretched:"] + m.follow + ([winch] if winch else [])
+    m.finish(TRUCK_FRAME, [(size, m.up(at), turn) for size, at, turn in TRUCK_BOXES] + boxes, m.mass)
+    return m
+
+
+def coupling_point(m: Machine, parent: str, name: str, at: Point3, note: str) -> None:
+    """Where something else is hung on: +X is ahead, +Y up."""
+    m.add(parent, Node(name, at, (0.0, 0.0, 0.0), note=note))
+
+
+def truck6x6(out: Writer) -> Truck:
+    """An all-wheel truck: big single tires, a flatbed, winch, spare wheel."""
+    m: Truck = Truck(out, 8, "truck6x6", "An off-road truck with six driven wheels: bonnet, flatbed with sides, winch, spare wheel. 7.6 m long, 2.5 m wide, axles at 2.40, -1.30 and -2.70 m, tires 14.00R20.",
+                     10000, (0.62, 1.22, 0.0), 0.0)
+    hub_y: float = 0.612
+    trim: str = "trim.rmat"
+    rows: tuple[tuple[str, float], ...] = (("front", 2.40), ("2", -1.30), ("rear", -2.70))
+    winch_at: Point3 = (3.475, 1.105, 0.0)
+    welded: list[Shape] = [m.bogie_seat(-2.0, 0.64),
+                           # hangers of the front springs, the end member with its jaw
+                           m.hangers(2.40, 0.960, 0.62),
+                           box((0.05, 0.30, 0.92), (-3.965, 0.985, 0)), mirror(box((0.05, 0.10, 0.62), (-3.965, 0.985, 0.76), round_=0.006)),
+                           # the transfer case and its holders
+                           box((0.42, 0.36, 0.44), (0.42, 0.800, 0.05), round_=0.06, color=[0.15, 0.15, 0.155]), box((0.12, 0.06, 0.80), (0.42, 0.975, 0)),
+                           # what holds the spare wheel
+                           box((0.10, 0.34, 0.12), (-0.33, 1.25, 0), round_=0.01), *[beam((-0.44, 1.12, s * 0.38), (-0.44, 1.78, s * 0.10), 0.05, 0.05) for s in (1, -1)]]
+    m.frame(3.40, -3.95, welded)
+    m.cab()
+    m.nose((2.40, 0.665, 0.800))
+    m.under()
+    m.breathing(-0.300, 0.900, -0.900)
+
+    # bumper, bow, winch
+    steel: list[float] = [0.050, 0.050, 0.054]
+    bar: Shape = union(box((0.17, 0.30, 1.50), (3.475, 0.875, 0), round_=0.018), mirror(beam((3.475, 0.875, 0.70), (3.330, 0.875, 1.235), 0.30, 0.15, 0.018), beam((3.38, 0.985, 0.4175), (3.44, 0.985, 0.4175), 0.20, 0.07)),
+                       smooth=0.015)
+    bar = cut(bar, box((0.10, 0.105, 0.54), (3.550, 0.915, 0), round_=0.012), mirror(box((0.05, 0.06, 0.16), (3.572, 0.80, 0.52), round_=0.008)))
+    guard: Shape = union(mirror(capsule((3.50, 1.02, 0.60), (3.46, 1.62, 0.55), 0.027), capsule((3.46, 1.62, 0.55), (3.45, 1.66, 0.49), 0.027), box((0.10, 0.02, 0.12), (3.50, 1.040, 0.60))), capsule((3.45, 1.66, 0.49), (3.45, 1.66, -0.49), 0.027), capsule((3.475, 1.36, 0.57), (3.475, 1.36, -0.57), 0.020))
+    shackles: Shape = mirror(box((0.10, 0.11, 0.032), (3.605, 0.885, 0.44), round_=0.008), ring("y", 0.042, 0.013, (3.665, 0.885, 0.44), color=[0.42, 0.05, 0.03]))
+    m.part("body", "bumper-front", "The steel bumper with its bow and shackles.", union(bar, guard, shackles, color=steel), "paint-dark.rmat", (3.40, 0.90, 0.0), 0.0095, 0.0007)
+    m.part("bumper-front", "winch-frame", "The motor and the gearbox of the winch, and its fairlead.", union(
+        mirror(box((0.17, 0.20, 0.13), (3.475, 1.125, 0.315), round_=0.03), tube("z", 0.055, 0.07, (3.475, 1.125, 0.405), round_=0.01)), mirror(tube("y", 0.018, 0.12, (3.572, 0.915, 0.235), color=[0.30, 0.30, 0.31])), *[tube("z", 0.016, 0.46, (3.574, 0.915 + d, 0), color=[0.30, 0.30, 0.31]) for d in (0.046, -0.046)],
+        mirror(box((0.018, 0.15, 0.030), (3.566, 0.915, 0.268), round_=0.005)), color=[0.060, 0.060, 0.064]), trim, (3.475, 1.10, 0.0), 0.0065, 0.0006)
+    rope: list[float] = [0.33, 0.32, 0.31]
+    m.part("bumper-front", "winch-drum", "The drum of the winch with its rope, round Z.", union(tube("z", 0.050, 0.49), mirror(tube("z", 0.084, 0.014, (0, 0, 0.236))), *[ring("z", 0.058, 0.0088, (0, 0, -0.2112 + 0.0176 * i), color=rope) for i in range(25)], color=[0.12, 0.12, 0.125]),
+           "metal.rmat", winch_at, 0.0055, 0.0010, sharp=False, rot=(0.0, 0.0, 0.0))
+    lead: Point3 = (3.60, 0.915, 0.0)
+    m.part("bumper-front", "winch-hook", "The hook of the winch where it rests before the fairlead; the rope leaves along -X.", union(
+        capsule((-0.10, 0.0, 0), (-0.03, 0.0, 0), 0.009, color=rope), box((0.07, 0.045, 0.036), (-0.01, 0, 0), round_=0.010), both(ring("z", 0.038, 0.0125, (0.062, -0.026, 0)), union(plane(0, 1, 0, 0.0), plane(1, 0, 0, 0.058))), color=[0.50, 0.06, 0.03]),
+           "metal.rmat", (3.66, 0.915, 0.0), 0.0050, 0.0003, sharp=False, rot=(0.0, 0.0, 0.0))
+    coupling_point(m, "bumper-front", "winch-fairlead", lead, "where the rope of the winch comes out")
+
+    # the spare wheel stands behind the cab
+    spare: Node = m.add("body", Node("spare-wheel", (-0.235, 1.80, 0.0), (0, QUARTER, 0), note="falls off by itself"))
+    spare.add(Node("spare-rim", (0, 0, 0), (0, 0, 0), mesh="vehicles/truck6x6/rim.mesh.yaml", material="vehicles/common/rim-dark.rmat"), Node("spare-tire", (0, 0, 0), (0, 0, 0.11), mesh="vehicles/truck6x6/tire.mesh.yaml", material="vehicles/common/rubber.rmat"))
+
+    flatbed(m, -0.60, -4.02, 1.56)
+    m.rear_lamps(-4.045, 0.985, 0.860, 0.42)
+    # a jaw with a pin, for the eye of a drawbar
+    m.part("body", "hitch", "The jaw for the eye of a drawbar; its pin comes from above.", union(
+        cut(box((0.20, 0.17, 0.26), (-4.075, 0.900, 0), round_=0.02), box((0.24, 0.075, 0.30), (-4.12, 0.900, 0), round_=0.01)), mirror(beam((-4.14, 0.900, 0.10), (-4.24, 0.900, 0.165), 0.16, 0.025)), tube("y", 0.024, 0.24, (-4.115, 0.930, 0), color=[0.45, 0.05, 0.03]), tube("x", 0.06, 0.10, (-3.96, 0.900, 0)),
+        capsule((-4.115, 1.045, 0), (-4.115, 1.045, 0.10), 0.010, color=[0.45, 0.05, 0.03]), color=[0.055, 0.055, 0.060]), "paint-dark.rmat", (-4.115, 0.900, 0.0), 0.0065, 0.0006)
+    coupling_point(m, "hitch", "hitch-point", (-4.115, 0.900, 0.0), "the middle of the pin: where the eye of a drawbar goes")
+
+    # axles
+    for row, x in rows:
+        front: bool = row == "front"
+        m.axle(row, x, hub_y, 2.05, 0.12 if front else 0.0, 0.11, 0.16, 0.78, front, True, m.SPRING_Z if front else 0.64, 0.015 * 5 if front else 0.0)
+    m.leaves("front", 2.40, hub_y, 0.62, 5, 0.960)
+    m.bogie(-1.30, -2.70, hub_y, 0.64, 0.11)
+    m.shaft("prop-shaft-front", "body", (0.64, 0.78, 0.12), "axle-front", (2.40 - 0.38, hub_y + 0.03, 0.12))
+    m.shaft("prop-shaft-2", "body", (0.20, 0.80, 0.0), "axle-2", (-1.30 + 0.38, hub_y + 0.03, 0.0))
+    m.shaft("prop-shaft-rear", "axle-2", (-1.30 - 0.18, hub_y + 0.03, 0.0), "axle-rear", (-2.70 + 0.38, hub_y + 0.03, 0.0))
+    out.shape("truck6x6", "tire", "A tire 14.00R20 with blocks for mud, round Z.", off_road_tire(0.63, 0.375, 0.254, 0.024), 0.0105, simplify=0.0010, sharp=True, crease=30, shading=3.0)
+    out.shape("truck6x6", "rim", "Its wheel, the outer side toward +Z, with the reduction gear of the hub.", truck_rim(0.256, 0.272, 0.055, 0.115, 0.105, 0.1675), 0.0055, simplify=0.0004, sharp=True)
+    out.shape("truck6x6", "brake-drum", "The drum of its brake.", brake_drum(0.215, -0.085, 0.16), 0.0080, simplify=0.0010, sharp=True, crease=30)
+    own: str = "vehicles/truck6x6/"
+    for row, x in rows:
+        m.wheels(row, x, hub_y, 1.025, own + "tire.mesh.yaml", own + "rim.mesh.yaml", "vehicles/common/rim-dark.rmat", own + "brake-drum.mesh.yaml")
+    return finish_truck(m, [((3.42, 0.16, 2.46), (-2.31, 1.49, 0.0), 0), ((0.06, 0.95, 2.46), (-0.63, 2.0, 0.0), 0), ((3.36, 0.46, 0.05), (-2.33, 1.80, 1.215), 0), ((3.36, 0.46, 0.05), (-2.33, 1.80, -1.215), 0), ((0.05, 0.46, 2.40), (-4.0, 1.80, 0.0), 0),
+                            ((0.24, 0.30, 2.20), (3.44, 0.89, 0.0), 0)],
+                        "winch: {drum: winch-drum, hook: winch-hook, fairlead: " + flow(list(lead)) + ", drum-radius: 0.067}")
+
+
+def flatbed(m: Truck, front: float, back: float, floor: float, flaps: bool = True) -> None:
+    """A bed with a wooden floor, a wall behind the cab and sides that fold down. @floor is the height of its upper side."""
+    half: float = 1.225
+    long: float = front - back
+    middle: float = (front + back) / 2
+    beams: Shape = union(
+        mirror(box((long - 0.10, 0.30, 0.070), (middle, floor - 0.290, 0.4175), round_=0.006)), *[box((0.060, 0.090, 2 * half - 0.06), (front - 0.16 - (long - 0.32) * i / 7, floor - 0.105, 0)) for i in range(8)],
+        # brackets to the frame
+        mirror(*[box((0.16, 0.26, 0.012), (x, floor - 0.50, 0.468)) for x in (front - 0.10 * long, front - 0.32 * long, front - 0.56 * long, front - 0.86 * long)]),
+        # holders of the flaps
+        *([mirror(*[box((0.03, 0.04, 0.42), (x, floor - 0.16, 1.02)) for x in (front - 0.02, back + 0.14)])] if flaps else []), color=IRON)
+    m.part("body", "bed", "What carries the bed: two long beams and eight across.", beams, "paint-dark.rmat", cell=0.0115, simplify=0.0008)
+    board: list[float] = [0.120, 0.090, 0.062]
+    m.part("bed", "bed-floor", "The boards of the floor.", cut(box((long - 0.06, 0.038, 2 * half - 0.09), (middle, floor - 0.019, 0)), *[mirror(box((long, 0.012, 0.006), (middle, floor, 0.076 + 0.152 * i))) for i in range(8)], color=board), "cloth.rmat", cell=0.0085, simplify=0.0008)
+    frame: Shape = union(mirror(cut(box((long, 0.105, 0.050), (middle, floor - 0.040, half - 0.020), round_=0.006), *[box((0.05, 0.025, 0.1), (front - 0.32 - (long - 0.64) * i / 5, floor - 0.052, half), round_=0.01) for i in range(6)])), box((0.050, 0.105, 2 * half - 0.05), (front - 0.025, floor - 0.040, 0), round_=0.006), box((0.050, 0.105, 2 * half - 0.05), (back + 0.025, floor - 0.040, 0), round_=0.006),
+                         # posts: at the corners and in the middle of each side
+                         mirror(*[box((0.075, 0.47, 0.055), (x, floor + 0.235, half - 0.020), round_=0.008) for x in (back + 0.0375, middle)]))
+    wall: Shape = union(cut(box((0.050, 0.96, 2 * half), (front - 0.025, floor + 0.47, 0), round_=0.010), *[box((0.030, 0.60, 0.42), (front - 0.052, floor + 0.44, -0.80 + 0.53 * i), round_=0.012) for i in range(4)], *[box((0.030, 0.60, 0.42), (front + 0.002, floor + 0.44, -0.80 + 0.53 * i), round_=0.012) for i in range(4)]),
+                        # a rack above it
+                        capsule((front - 0.025, floor + 1.20, -half + 0.06), (front - 0.025, floor + 1.20, half - 0.06), 0.022), *[capsule((front - 0.025, floor + 0.94, z), (front - 0.025, floor + 1.20, z), 0.020) for z in (-half + 0.06, 0.0, half - 0.06)])
+    m.part("bed", "bed-frame", "The painted rim of the bed, its posts and the wall behind the cab.", union(frame, wall), m.paint, cell=0.0100, simplify=0.0005, shading=PAINT)
+
+    def panel(length: float) -> Shape:
+        """A side about the middle of its lower edge: steel pressed into channels, its outer side toward +Z."""
+        return union(cut(box((length, 0.425, 0.032), (0, 0.2175, 0), round_=0.008), *[box((length - 0.10, 0.052, 0.016), (0, 0.095 + 0.080 * i, 0.016), round_=0.007) for i in range(4)]),
+                     *[box((0.045, 0.40, 0.036), (x, 0.2175, 0.006), round_=0.004) for x in (-length / 2 + 0.24, length / 2 - 0.24)])
+
+    each: float = long / 2 - 0.105
+    size: dict[str, float] = {"side": each, "tail": 2 * half - 0.17}
+    for name, length in size.items():
+        m.out.shape(m.name, f"bed-{name}", "A side of the bed about the middle of its lower edge, its outer side toward +Z.", panel(length), 0.0090, simplify=0.0005, sharp=True, crease=30, shading=PAINT)
+        ears: Shape = union(*[union(box((0.060, 0.12, 0.012), (x, 0.0, 0.026), round_=0.004), tube("x", 0.013, 0.075, (x, -0.012, 0.030))) for x in (-length / 2 + 0.24, length / 2 - 0.24)],
+                            *[union(box((0.045, 0.050, 0.026), (k * (length / 2 - 0.030), 0.365, 0.020), round_=0.006), capsule((k * (length / 2 - 0.030), 0.36, 0.036), (k * (length / 2 - 0.030), 0.27, 0.032), 0.008)) for k in (1, -1)], color=[0.045, 0.045, 0.048])
+        m.out.shape(m.name, f"bed-{name}-trim", "Its hinges and latches.", ears, 0.0060, simplify=0.0006, sharp=False)
+    own: str = f"vehicles/{m.name}/"
+    spots: list[tuple[str, str, Point3, float]] = []
+    for word, s in SIDES:
+        spots += [(f"side-{word}-front", "side", (front - 0.055 - each / 2, floor + 0.022, s * (half - 0.020)), 0.0 if s > 0 else math.pi), (f"side-{word}-rear", "side", (middle - 0.0375 - 0.0065 - each / 2 + 0.0, floor + 0.022, s * (half - 0.020)), 0.0 if s > 0 else math.pi)]
+    spots.append(("tailgate", "tail", (back + 0.0375, floor + 0.022, 0.0), -QUARTER))
+    for name, kind, at, turn in spots:
+        node: Node = m.add("bed", Node(name, at, (0.0, turn, 0.0), mesh=own + f"bed-{kind}.mesh.yaml", material=m.paint, note="folds down about its own X, positive outwards" if name == "side-left-front" else ""))
+        node.add(Node(f"{name}-trim", (0, 0, 0), (0.0, 0.0, 0.0), mesh=own + f"bed-{kind}-trim.mesh.yaml", material="vehicles/common/trim.rmat"))
+    if flaps:
+        flap: Shape = mirror(*[union(box((0.012, high, 0.46), (x, floor - 0.15 - high / 2, 1.000), round_=0.004), box((0.016, 0.03, 0.46), (x, floor - 0.17, 1.000)), color=[0.020, 0.020, 0.021]) for x, high in ((front - 0.02, 0.72), (back + 0.14, 0.98))])
+        m.part("bed", "mudflaps", "Rubber behind and before the wheels.", flap, "rubber.rmat", cell=0.0060, simplify=0.0008)
+    # red lamps and white ones that say how long it is
+    for i, (x, material_, tint) in enumerate(((front - 0.30, "lamp-amber.rmat", (1.0, 0.40, 0.03)), (middle, "lamp-amber.rmat", (1.0, 0.40, 0.03)), (back + 0.12, "lamp-amber.rmat", (1.0, 0.40, 0.03)))):
+        for word, s in SIDES:
+            m.lit("bed", f"marker-{i + 1}-{word}", "A small lamp on the side.", box((0.085, 0.030, 0.018), round_=0.007), material_, (x, floor - 0.058, s * (half + 0.008)), tint, 0.35, "side", 0 if s < 0 else 1, "marker")
+
+
+def truck6x4(out: Writer) -> Truck:
+    """The road tractor: the same cab lower down, twin tires, a fifth wheel."""
+    m: Truck = Truck(out, 9, "truck6x4", "A road tractor with three axles, the two at the rear driven on twin tires: fifth wheel, walkway, wind deflector. 6.9 m long, 2.5 m wide, axles at 2.40, -1.45 and -2.80 m, tires 315/80R22.5.",
+                     8800, (0.50, 0.98, 0.0), -0.15)
+    hub_y: float = 0.53
+    lift: float = m.lift
+    rows: tuple[tuple[str, float], ...] = (("front", 2.40), ("2", -1.45), ("rear", -2.80))
+    air_z: float = 0.4175
+    welded: list[Shape] = [m.hangers(2.40, 0.9775, 0.62),
+                           box((0.05, 0.26, 0.92), (-3.385, 0.985, 0)), mirror(box((0.05, 0.10, 0.62), (-3.385, 0.955, 0.76), round_=0.006)),
+                           # hangers of the arms that lead the rear axles
+                           mirror(*[prism([(x + 0.50, 0.86), (x + 0.68, 0.86), (x + 0.65, 0.63), (x + 0.55, 0.63)], 0.375, 0.460) for _, x in rows[1:]])]
+    m.frame(3.17, -3.40, welded)
+    m.cab()
+    m.nose((2.40, hub_y - lift + 0.035, 0.665))
+    m.under()
+    m.breathing(-0.300, 0.900, -0.900)
+
+    # the wind deflector on the roof: hollow behind
+    line: list[Point] = [(0.78, 2.78), (0.62, 3.02), (0.20, 3.36), (-0.12, 3.44), (-0.12, 2.78)]
+    lean: float = 0.12
+    block: Shape = both(both(outline(line), *[plane(0, math.sin(lean), s * math.cos(lean), math.sin(lean) * 2.80 + math.cos(lean) * 0.93) for s in (1, -1)], smooth=0.09), around(line, -0.98, 0.98))
+    m.alike("cab", "deflector", "What leads the wind over the trailer; open behind.", cut(block, both(grow(-0.022, block), plane(0, -1, 0, -2.70)), box((0.10, 1.2, 1.70), (-0.13, 3.05, 0), round_=0.02), box((3, 0.10, 3), (0, 2.755, 0))), m.paint, cell=0.0110, simplify=0.0005, shading=PAINT)
+    m.alike("deflector", "deflector-stays", "Its stays.", mirror(capsule((-0.09, 2.80, 0.45), (-0.09, 3.38, 0.40), 0.016), capsule((-0.09, 2.80, 0.45), (0.36, 3.16, 0.42), 0.014), box((0.10, 0.02, 0.08), (-0.09, 2.805, 0.45)), color=BLACK), "trim.rmat", cell=0.0070, simplify=0.0008)
+
+    # a road bumper in the colour of the cab
+    plan: list[Point] = [(3.075, -1.235), (3.330, -1.235), (3.520, -0.80), (3.560, 0.0), (3.520, 0.80), (3.330, 1.235), (3.075, 1.235)]
+    side: list[Point] = [(3.0, 0.375), (3.50, 0.375), (3.56, 0.46), (3.56, 0.755), (3.52, 0.810), (3.0, 0.810)]
+    solid: Shape = both(both(outline(plan, by="xz"), outline(side), smooth=0.035), box((0.60, 0.45, 2.50), (3.30, 0.59, 0)))
+    mouth: Shape = box((0.30, 0.150, 1.02), (3.56, 0.590, 0), round_=0.030)
+    fog: Any = lambda more: mirror(box((0.40, 0.115 + more, 0.235 + more), (3.46, 0.585, 0.80), rot=(0, -0.28, 0), round_=0.030))
+    m.part("body", "bumper-front", "The bumper with the fog lamps.", cut(solid, grow(-0.026, solid), plane(1, 0, 0, 3.110), mouth, fog(0.0), smooth=0.004), m.paint, (3.40, 0.60, 0.0), 0.0100, 0.0004, shading=PAINT)
+    m.part("bumper-front", "bumper-front-trim", "The dark parts of the bumper, its plate and what pulls it.", union(
+        both(cut(grow(-0.022, solid), grow(-0.036, solid)), union(grow(0.010, mouth), fog(0.020))), *[both(box((0.6, 0.014, 1.04), (3.40, 0.548 + 0.042 * i, 0)), cut(grow(-0.004, solid), grow(-0.036, solid))) for i in range(3)],
+        mirror(box((0.40, 0.10, 0.07), (3.26, 0.62, 0.4175)), box((0.30, 0.06, 0.05), (3.20, 0.72, 0.95))), box((0.010, 0.115, 0.52), (3.562, 0.590, 0), round_=0.003, color=[0.55, 0.55, 0.53]), color=BLACK), "trim.rmat", (3.40, 0.60, 0.0), 0.0070, 0.0007)
+    for word, s in SIDES:
+        m.lit("bumper-front", f"fog-lamp-{word}", "A lamp in the bumper that burns with the side lamps.", union(tube("x", 0.042, 0.020), *[ring("x", 0.012 + 0.011 * i, 0.004, (0.010, 0, 0)) for i in range(3)]), "lamp-white.rmat", (3.487, 0.585, s * 0.795), (1.0, 0.95, 0.86), 0.4, "side", 0 if s < 0 else 1, "fog-lamp", rot=(0.0, -s * 0.28, 0.0))
+
+    # walkway, the hoses to the trailer, their stand
+    m.part("body", "walkway", "Tread plate behind the cab, and the end of the frame.", union(
+        box((0.62, 0.016, 1.10), (-0.84, 0.990, 0), round_=0.004), *[box((0.60, 0.006, 0.010), (-0.84, 1.001, -0.50 + 0.05 * i), rot=(0, 0.0, 0), color=[0.42, 0.42, 0.43]) for i in range(21)], box((0.10, 0.016, 0.76), (-3.36, 0.985, 0)), color=TIN), "metal.rmat", cell=0.0070, simplify=0.0006)
+    coils: list[Shape] = []
+    for z, tint in ((-0.16, [0.42, 0.03, 0.02]), (0.0, [0.45, 0.34, 0.02]), (0.16, [0.02, 0.02, 0.022])):
+        way: list[Point3] = []
+        for i in range(97):
+            t: float = i / 96
+            # it hangs in a bow from the stand to where it is hooked on; between its ends it is wound
+            x: float = -0.40 - 0.16 * math.sin(math.pi * t) + 0.02 * t
+            y: float = 1.86 - 0.62 * math.sin(math.pi * t) + 0.0
+            loose: float = 0.045 * min(1.0, 6 * t, 6 * (1 - t))
+            way.append((x + loose * math.cos(2 * math.pi * 12 * t), y + loose * 0.3 * math.sin(2 * math.pi * 12 * t), z - 0.055 + 0.11 * t + loose * math.sin(2 * math.pi * 12 * t)))
+        coils.append(union(*[capsule(a, b, 0.0075) for a, b in zip(way, way[1:])], color=tint))
+    m.part("body", "hoses", "Hoses for air and current to the trailer, hooked on their stand.", union(*coils, mirror(box((0.05, 0.98, 0.05), (-0.37, 1.45, 0.26), round_=0.006)), box((0.05, 0.05, 0.57), (-0.37, 1.90, 0), round_=0.006), box((0.09, 0.07, 0.44), (-0.40, 1.86, 0), round_=0.01), color=[0.05, 0.05, 0.053]), "trim.rmat", cell=0.0048, simplify=0.0006, sharp=False)
+
+    # the fifth wheel
+    fx, fy = -2.02, 1.250
+    funnel: list[Point] = [(-0.52, -0.23), (-0.52, 0.23), (-0.12, 0.045), (-0.12, -0.045)]
+    plate: Shape = cut(both(union(tube("y", 0.455, 0.060, (0, -0.030, 0), round_=0.012), box((0.66, 0.060, 0.62), (-0.10, -0.030, 0), round_=0.012)), box((0.98, 0.4, 0.94), (-0.03, 0, 0), round_=0.05)),
+                       outline(funnel, by="xz"), tube("y", 0.046, 0.3), box((0.30, 0.3, 0.090), (-0.14, 0, 0)), *[cut(tube("y", r + 0.005, 0.012), tube("y", r - 0.005, 0.03)) for r in (0.22, 0.34)])
+    m.part("body", "fifth-wheel", "The plate that carries the front of a trailer: the kingpin goes into its middle from behind; it leans about Z.", union(
+        plate, mirror(prism([(-0.13, -0.05), (0.13, -0.05), (0.06, -0.13), (-0.06, -0.13)], 0.24, 0.32)), capsule((0.12, -0.075, -0.10), (0.12, -0.075, 0.46), 0.014, color=[0.45, 0.05, 0.03]), color=[0.115, 0.110, 0.105]), "metal.rmat", (fx, fy, 0.0), 0.0085, 0.0006, rot=(0.0, 0.0, 0.0))
+    m.part("body", "fifth-wheel-base", "Its feet on the frame.", union(box((0.86, 0.020, 0.94), (fx, 0.982, 0), round_=0.004), mirror(prism([(fx - 0.24, 0.985), (fx + 0.24, 0.985), (fx + 0.07, 1.150), (fx - 0.07, 1.150)], 0.330, 0.420, 0.010), tube("z", 0.036, 0.24, (fx, 1.125, 0.33), color=[0.25, 0.25, 0.26])), color=[0.055, 0.055, 0.058]), "paint-dark.rmat", cell=0.0095, simplify=0.0007)
+    coupling_point(m, "fifth-wheel", "fifth-wheel-point", (0.0, 0.0, 0.0), "the middle of the upper side: where a kingpin goes")
+
+    # guards over the twin wheels
+    guards: list[Shape] = []
+    for _, x in rows[1:]:
+        band: Shape = cut(tube("z", 0.622, 0.62, (x, hub_y + 0.050, 0.935), round_=0.006), tube("z", 0.610, 0.8, (x, hub_y + 0.050, 0.935)))
+        guards.append(both(band, plane(0, -1, 0, -(hub_y + 0.12)), plane(-1, 0, 0, 2.115) if x > -2.0 else plane(1, 0, 0, -2.135)))
+    m.part("body", "rear-guards", "Black mudguards over the rear wheels.", union(mirror(*guards, *[box((0.05, 0.040, 0.245), (x, 1.180, 0.515)) for x in (-1.45, -2.80)], *[box((0.05, 0.24, 0.05), (x, 1.080, 0.4175)) for x in (-1.45, -2.80)]),
+                                                                             mirror(box((0.012, 0.40, 0.60), (-3.435, 0.46, 0.935), round_=0.004)), color=BLACK), "trim.rmat", cell=0.0090, simplify=0.0008)
+    m.rear_lamps(-3.455, 0.805, 0.870, 0.42)
+
+    m.axle("front", 2.40, hub_y, 2.05, 0.0, 0.10, 0.12, 0.80, True, False, m.SPRING_Z, 0.015 * 3)
+    m.leaves("front", 2.40, hub_y, 0.62, 3, 0.9775)
+    for row, x in rows[1:]:
+        m.axle(row, x, hub_y, 1.85, 0.0, 0.09, 0.12, 0.58, False, True, air_z, seat_behind=0.32)
+        for word, s in SIDES:
+            # an arm leads the axle, and a bag of air stands on its end behind it
+            a: Point3 = (x + 0.60, 0.515, s * air_z)
+            b: Point3 = (x, hub_y - 0.105, s * air_z)
+            way_, long = along(a, b)
+            m.part("body", f"arm-{row}-{word}", "An arm that leads an axle, about its eye; +X points at the axle.", union(tube("z", 0.050, 0.085, round_=0.008), box((long + 0.06, 0.050, 0.075), (long / 2 + 0.03, 0, 0), round_=0.010), color=[0.085, 0.085, 0.090]), "metal.rmat", a, 0.0085, 0.0008, file="arm", rot=aim(way_, (0.0, 0.0, 1.0)))
+            m.follow.append(f"  - {{node: arm-{row}-{word}, on: body, from: {flow(list(a))}, to-node: axle-{row}, to: {flow(list(b))}, length: {number(long)}, aims: true}}")
+            top: Point3 = (x - 0.32, 0.705, s * air_z)
+            foot: Point3 = (x - 0.32, 0.455, s * air_z)
+            m.part("body", f"air-bag-{row}-{word}", "A bag of air about its upper end; scaled along Y it gives.", union(tube("y", 0.115, 0.13, (0, -0.085, 0), round_=0.045), tube("y", 0.105, 0.10, (0, -0.165, 0), round_=0.030), tube("y", 0.075, 0.07, (0, -0.215, 0), color=[0.10, 0.10, 0.105]), tube("y", 0.095, 0.012, (0, -0.012, 0), color=[0.10, 0.10, 0.105]), color=[0.020, 0.020, 0.021]),
+                   "rubber.rmat", top, 0.0065, 0.0006, sharp=False, file="air-bag", rot=(0.0, 0.0, 0.0))
+            m.follow.append(f"  - {{node: air-bag-{row}-{word}, on: body, from: {flow(list(top))}, to-node: axle-{row}, to: {flow(list(foot))}, length: {number(0.25)}}}")
+    m.shaft("prop-shaft-2", "body", (0.70, 0.80, 0.0), "axle-2", (-1.45 + 0.38, hub_y + 0.03, 0.0))
+    m.shaft("prop-shaft-rear", "axle-2", (-1.45 - 0.18, hub_y + 0.03, 0.0), "axle-rear", (-2.80 + 0.38, hub_y + 0.03, 0.0))
+    one: Shape = road_tire(0.5377, 0.312, 0.286, 0.015)
+    out.shape("truck6x4", "tire", "A tire 315/80R22.5 for the road, round Z.", one, 0.0070, simplify=0.0008, sharp=True, crease=30, shading=3.0)
+    out.shape("truck6x4", "tire-twin", "Two of them side by side, their middles 0.34 m apart, round Z.", twin_tires(one, 0.34), 0.0080, simplify=0.0008, sharp=True, crease=30, shading=3.0)
+    out.shape("truck6x4", "rim", "The front wheel, its outer side toward +Z.", truck_rim(0.288, 0.229, 0.070, 0.085, 0.045, 0.1675), 0.0055, simplify=0.0004, sharp=True)
+    out.shape("truck6x4", "rim-twin", "Two wheels side by side, their outer side toward +Z.", truck_rim(0.288, 0.229, 0.020, 0.105, 0.175, 0.1675, 0.34), 0.0060, simplify=0.0004, sharp=True)
+    out.shape("truck6x4", "brake-drum", "The drum of a front brake.", brake_drum(0.225, -0.060, 0.16), 0.0080, simplify=0.0010, sharp=True, crease=30)
+    out.shape("truck6x4", "brake-drum-twin", "The drum of a rear brake.", brake_drum(0.225, -0.180, 0.20), 0.0080, simplify=0.0010, sharp=True, crease=30)
+    own: str = "vehicles/truck6x4/"
+    m.wheels("front", 2.40, hub_y, 1.025, own + "tire.mesh.yaml", own + "rim.mesh.yaml", "vehicles/common/rim-alloy.rmat", own + "brake-drum.mesh.yaml")
+    for row, x in rows[1:]:
+        m.wheels(row, x, hub_y, 0.925, own + "tire-twin.mesh.yaml", own + "rim-twin.mesh.yaml", "vehicles/common/rim-alloy.rmat", own + "brake-drum-twin.mesh.yaml")
+    return finish_truck(m, [((3.00, 0.30, 0.95), (-1.90, 0.86, 0.0), 0), ((0.90, 0.60, 0.90), (0.33, 3.02 + lift, 0.0), 0), ((0.45, 0.42, 2.44), (3.30, 0.60, 0.0), 0)])
+
+
+def finish_trailer(m: Truck, boxes: list[tuple[Any, Any, float]]) -> Machine:
+    m.root.components += [{"type": "motor-vehicle3d", "props": {"vehicle-path": m.name}}]
+    m.extra = ["axles:"] + m.fixed + ["stretched:"] + m.follow
+    m.finish(TRAILER_FRAME, boxes, m.mass)
+    return m
+
+
+TRAILER_FRAME: str = """+X is forward, +Y up, +Z right; metres; the origin is on the ground below the
+middle of the axles. A node's origin is its hinge, spindle or hub. Hubs move
+with the suspension, wheels turn about Z. Lamps follow the switches by their
+car-lamp3d. Axles and springs follow the hubs by machine-parts3d.
+"""
+
+
+def trailer_semi(out: Writer) -> Truck:
+    """A flat semi trailer on three axles."""
+    m: Truck = Truck(out, 10, "trailer-semi", "A flat semi trailer with three axles: 13.6 m long, 2.55 m wide, its kingpin at 7.70 m, axles at 1.31, 0 and -1.31 m, tires 385/65R22.5.", 7000, (2.10, 1.05, 0.0), 0.0)
+    m.paint = "vehicles/truck6x4/paint.rmat"
+    hub_y: float = 0.535
+    front, back, floor, half = 9.30, -4.30, 1.440, 1.275
+    long: float = front - back
+    middle: float = (front + back) / 2
+    pin: Point3 = (7.70, 1.250, 0.0)
+    rows: tuple[tuple[str, float], ...] = (("front", 1.31), ("2", 0.0), ("rear", -1.31))
+    dark: list[float] = [0.055, 0.055, 0.060]
+
+    def web(s: int) -> Shape:
+        """One of the two long beams: low at the front, where the tractor is below it."""
+        z: float = s * 0.500
+        deep: Shape = union(prism([(back + 0.02, 0.98), (4.85, 0.98), (5.60, 1.260), (5.60, 1.372), (back + 0.02, 1.372)], z - 0.006, z + 0.006), box((front - 5.5, 0.112, 0.012), ((front + 5.5) / 2, 1.316, z)))
+        return union(deep, box((4.85 - back, 0.016, 0.14), ((4.85 + back) / 2, 0.986, z)), beam((4.85, 0.986, z), (5.60, 1.264, z), 0.016, 0.14), box((front - 5.60, 0.012, 0.14), ((front + 5.60) / 2, 1.264, z)), box((long - 0.04, 0.014, 0.14), (middle, 1.366, z)))
+
+    beams: Shape = union(web(1), web(-1), *[box((0.045, 0.075, 2 * half - 0.10), (front - 0.20 - 0.55 * i, 1.335, 0)) for i in range(25)], *[box((0.10, 0.22, 1.0), (x, 1.10, 0)) for x in (4.4, 1.95, -1.95, -3.9)],
+                         # the plate that lies on the fifth wheel
+                         box((1.90, 0.012, 1.14), (7.85, 1.256, 0)), color=dark)
+    m.part(m.name, "body", "The two long beams with their cross members: everything else hangs on them.", beams, "paint-dark.rmat", (0.0, 0.0, 0.0), 0.0130, 0.0009)
+    rim_: Shape = union(mirror(cut(box((long, 0.130, 0.040), (middle, floor - 0.062, half - 0.020), round_=0.006), *[box((0.16, 0.045, 0.02), (front - 0.50 - 1.05 * i, floor - 0.070, half), round_=0.010) for i in range(13)])),
+                        box((0.050, 0.130, 2 * half), (front - 0.025, floor - 0.062, 0)), box((0.050, 0.130, 2 * half), (back + 0.025, floor - 0.062, 0), round_=0.006),
+                        # the wall at the front
+                        cut(box((0.055, 1.18, 2 * half), (front - 0.028, floor + 0.59, 0)), *[box((0.018, 0.92, 0.42), (front - 0.056 + 0.058 * k, floor + 0.60, -0.98 + 0.49 * i)) for i in range(5) for k in (0, 1)]))
+    m.part("body", "bed-frame", "The painted rim with the wall at the front.", rim_, m.paint, cell=0.0095, simplify=0.0003, shading=PAINT)
+    board: list[float] = [0.120, 0.090, 0.062]
+    m.part("body", "bed-floor", "The boards of the floor.", cut(box((long - 0.10, 0.030, 2 * half - 0.08), (middle, floor - 0.015, 0)), *[mirror(box((long, 0.012, 0.007), (middle, floor, 0.10 + 0.20 * i))) for i in range(6)], color=board), "cloth.rmat", cell=0.0100, simplify=0.0008)
+    rings_: Shape = mirror(*[ring("x", 0.030, 0.007, (front - 0.50 - 1.05 * i, floor - 0.070, half + 0.004), color=[0.40, 0.40, 0.41]) for i in range(13)])
+    m.part("body", "lashing-rings", "Rings to lash a load to.", rings_, "metal.rmat", cell=0.0050, simplify=0.0005, sharp=False)
+
+    # kingpin
+    m.part("body", "kingpin", "The kingpin below the front plate: it goes into a fifth wheel.", union(tube("y", 0.0445, 0.030, (0, -0.022, 0)), tube("y", 0.0365, 0.030, (0, -0.052, 0)), tube("y", 0.0445, 0.018, (0, -0.075, 0), round_=0.004), tube("y", 0.12, 0.012, (0, -0.001, 0)), color=[0.42, 0.42, 0.43]), "metal.rmat", pin, 0.0045, 0.0003, rot=(0.0, 0.0, 0.0))
+    coupling_point(m, "kingpin", "kingpin-point", (0.0, 0.0, 0.0), "the kingpin at the height of the plate of the fifth wheel")
+
+    # legs: raised; each foot moves on its own Y
+    legs: Shape = union(mirror(box((0.115, 0.66, 0.115), (5.05, 0.930, 0.68), round_=0.010), box((0.16, 0.10, 0.14), (5.05, 1.22, 0.62)), beam((5.00, 0.80, 0.68), (4.30, 1.02, 0.55), 0.045, 0.045)), box((0.05, 0.05, 1.30), (5.05, 1.00, 0)), beam((5.05, 0.72, 0.66), (5.05, 1.18, -0.40), 0.04, 0.04),
+                        capsule((5.05, 0.98, 0.72), (5.05, 0.98, 0.98), 0.014, color=[0.35, 0.35, 0.36]), capsule((5.05, 0.98, 0.98), (5.05, 0.80, 0.99), 0.012, color=[0.35, 0.35, 0.36]), box((0.14, 0.18, 0.11), (5.05, 0.97, 0.775), round_=0.02), color=dark)
+    m.part("body", "leg-tubes", "The outer tubes of the landing legs with their crank.", legs, "paint-dark.rmat", cell=0.0085, simplify=0.0007)
+    m.part("body", "landing-legs", "The feet of the landing legs, raised; move the node 0.39 m down and they stand on the ground. Their boxes reach down to 0.10 m always, so that they hold up a trailer that is left alone.", mirror(box((0.085, 0.62, 0.085), (5.05, 0.740, 0.68), color=[0.36, 0.36, 0.37]), box((0.26, 0.022, 0.24), (5.05, 0.401, 0.68), round_=0.004), box((0.05, 0.06, 0.12), (5.05, 0.435, 0.68)), color=[0.36, 0.36, 0.37]), "metal.rmat", (5.05, 0.39, 0.0), 0.0085, 0.0006)
+
+    # guards along the sides, box for tools, spare wheel, tank of air
+    guard: Shape = union(mirror(*[box((2.20, 0.105, 0.028), (3.36, y, half - 0.030), round_=0.006) for y in (0.560, 0.860)], *[box((0.05, 0.60, 0.05), (x, 0.80, half - 0.070)) for x in (2.45, 4.27)], *[beam((x, 1.10, half - 0.07), (x, 1.24, 0.50), 0.05, 0.05) for x in (2.45, 4.27)]), color=[0.36, 0.36, 0.37])
+    m.part("body", "side-guards", "What keeps people from under the trailer.", guard, "metal.rmat", cell=0.0090, simplify=0.0006)
+    case: Shape = union(cut(box((0.90, 0.46, 0.44), (-2.75, 0.74, -0.96), round_=0.025), box((0.82, 0.38, 0.012), (-2.75, 0.74, -1.182), round_=0.004)), box((0.80, 0.36, 0.014), (-2.75, 0.74, -1.178), round_=0.004), *[box((0.06, 0.035, 0.022), (-2.75 + d, 0.865, -1.190), round_=0.004, color=[0.35, 0.35, 0.36]) for d in (-0.25, 0.25)], *[box((0.05, 0.30, 0.05), (-2.75 + d, 1.08, -0.80)) for d in (-0.35, 0.35)], color=[0.045, 0.045, 0.048])
+    m.part("body", "tool-box", "A box for tools on the left.", case, "trim.rmat", cell=0.0085, simplify=0.0007)
+    m.part("body", "air-tanks", "Tanks of air for the brakes.", union(*[union(tube("z", 0.120, 0.80, (x, 1.13, 0), round_=0.045), *[tube("z", 0.124, 0.03, (x, 1.13, z), color=[0.10, 0.10, 0.105]) for z in (-0.26, 0.26)]) for x in (2.45, 2.75)], color=IRON), "metal.rmat", cell=0.0100, simplify=0.0006)
+    guards: list[Shape] = []
+    for _, x in rows:
+        band: Shape = cut(tube("z", 0.612, 0.46, (x, hub_y + 0.035, 1.03), round_=0.006), tube("z", 0.600, 0.6, (x, hub_y + 0.035, 1.03)))
+        guards.append(both(band, plane(0, -1, 0, -(hub_y + (0.10 if x else 0.26))), plane(1, 0, 0, x + (0.62 if x >= 1.0 else 0.655)), plane(-1, 0, 0, -x + (0.62 if x <= -1.0 else 0.655))))
+    m.part("body", "mudguards", "Mudguards over the wheels and flaps behind them.", mirror(*guards, *[box((0.05, 0.05, 0.50), (x, 1.205, 0.74)) for _, x in rows], box((0.012, 0.52, 0.46), (-1.965, 0.50, 1.03), round_=0.004), box((0.04, 0.05, 0.60), (-1.955, 0.785, 0.96)), box((0.04, 0.40, 0.05), (-1.955, 0.98, 0.66)), color=BLACK), "trim.rmat", cell=0.0090, simplify=0.0008)
+
+    # the end: a bar that a car cannot get below, lamps, plates that warn
+    m.part("body", "bumper-rear", "The bar at the end that keeps cars out.", union(box((0.10, 0.12, 2.40), (back + 0.10, 0.52, 0), round_=0.010), mirror(box((0.08, 0.50, 0.07), (back + 0.10, 0.78, 0.50))), color=dark), "paint-dark.rmat", cell=0.0090, simplify=0.0007)
+    m.rear_lamps(back - 0.005, 0.905, 0.950, 0.52)
+    m.part("body", "lamp-carrier", "What the rear lamps hang on.", box((0.05, 0.17, 2.44), (back + 0.045, 0.905, 0), round_=0.006, color=dark), "paint-dark.rmat", cell=0.0100, simplify=0.0008)
+    markers(m, [(9.0 - 2.55 * i) for i in range(6)], floor - 0.070, half)
+
+    for row, x in rows:
+        m.axle(row, x, hub_y, 2.04, 0.0, 0.09, 0.12, 0.80, False, False, 0.50, seat_behind=0.34, straight=True)
+        for word, s in SIDES:
+            a: Point3 = (x + 0.50, 0.700, s * 0.50)
+            b: Point3 = (x, hub_y + 0.080, s * 0.50)
+            way_, reach = along(a, b)
+            m.part("body", f"arm-{row}-{word}", "An arm that leads an axle, about its eye; +X points at the axle.", union(tube("z", 0.050, 0.110, round_=0.008), box((reach + 0.05, 0.055, 0.080), (reach / 2 + 0.025, 0, 0), round_=0.010), color=[0.085, 0.085, 0.090]), "metal.rmat", a, 0.0085, 0.0008, file="arm", rot=aim(way_, (0.0, 0.0, 1.0)))
+            m.follow.append(f"  - {{node: arm-{row}-{word}, on: body, from: {flow(list(a))}, to-node: axle-{row}, to: {flow(list(b))}, length: {number(reach)}, aims: true}}")
+            top: Point3 = (x - 0.34, 0.985, s * 0.50)
+            foot: Point3 = (x - 0.34, 0.645, s * 0.50)
+            m.part("body", f"air-bag-{row}-{word}", "A bag of air about its upper end; scaled along Y it gives.", union(tube("y", 0.145, 0.19, (0, -0.110, 0), round_=0.055), tube("y", 0.130, 0.12, (0, -0.235, 0), round_=0.035), tube("y", 0.090, 0.10, (0, -0.292, 0), color=[0.10, 0.10, 0.105]), tube("y", 0.110, 0.014, (0, -0.008, 0), color=[0.10, 0.10, 0.105]), color=[0.020, 0.020, 0.021]),
+                   "rubber.rmat", top, 0.0075, 0.0006, sharp=False, file="air-bag", rot=(0.0, 0.0, 0.0))
+            m.follow.append(f"  - {{node: air-bag-{row}-{word}, on: body, from: {flow(list(top))}, to-node: axle-{row}, to: {flow(list(foot))}, length: {number(0.34)}}}")
+    m.part("body", "arm-hangers", "What the arms of the axles hang on.", mirror(*[prism([(x + 0.40, 0.99), (x + 0.62, 0.99), (x + 0.56, 0.645), (x + 0.44, 0.645)], z_ - 0.008, z_ + 0.008) for _, x in rows for z_ in (0.432, 0.568)], color=dark), "paint-dark.rmat", cell=0.0085, simplify=0.0008)
+    out.shape("trailer-semi", "tire", "A tire 385/65R22.5, round Z.", road_tire(0.536, 0.385, 0.286, 0.014), 0.0080, simplify=0.0008, sharp=True, crease=30, shading=3.0)
+    out.shape("trailer-semi", "rim", "Its wheel, the outer side toward +Z.", truck_rim(0.288, 0.298, 0.080, 0.095, 0.075, 0.1675), 0.0060, simplify=0.0004, sharp=True)
+    own: str = "vehicles/trailer-semi/"
+    for row, x in rows:
+        m.wheels(row, x, hub_y, 1.02, own + "tire.mesh.yaml", own + "rim.mesh.yaml", "vehicles/common/rim-alloy.rmat", "vehicles/truck6x4/brake-drum.mesh.yaml")
+    return finish_trailer(m, [((long, 0.19, 2 * half), (middle, floor - 0.095, 0.0), 0), ((9.15, 0.26, 1.14), (0.28, 1.11, 0.0), 0), ((0.06, 1.18, 2.55), (front - 0.03, floor + 0.59, 0.0), 0),
+                              ((0.26, 0.90, 0.24), (5.05, 0.55, 0.68), 0), ((0.26, 0.90, 0.24), (5.05, 0.55, -0.68), 0), ((0.10, 0.12, 2.40), (back + 0.10, 0.52, 0.0), 0)])
+
+
+def markers(m: Truck, along_: list[float], y: float, half: float) -> None:
+    """Small amber lamps along both sides."""
+    for i, x in enumerate(along_):
+        for word, s in SIDES:
+            m.lit("body", f"marker-{i + 1}-{word}", "A small lamp on the side.", box((0.085, 0.030, 0.018), round_=0.007), "lamp-amber.rmat", (x, y, s * (half + 0.006)), (1.0, 0.40, 0.03), 0.35, "side", 0 if s < 0 else 1, "marker")
+
+
+def trailer_drawbar(out: Writer) -> Truck:
+    """A flat trailer with two axles close together and a stiff drawbar."""
+    m: Truck = Truck(out, 11, "trailer-drawbar", "A trailer with two axles close together, a stiff drawbar and a bed with sides: bed 5.4 m long and 2.45 m wide, the eye of its drawbar at 4.40 m, tires 285/70R19.5.", 2500, (0.22, 0.90, 0.0), 0.0)
+    m.paint = "vehicles/truck6x6/paint.rmat"
+    hub_y: float = 0.445
+    eye: Point3 = (4.40, 0.900, 0.0)
+    rows: tuple[tuple[str, float], ...] = (("front", 0.50), ("rear", -0.50))
+    dark: list[float] = [0.055, 0.055, 0.060]
+    base: Shape = union(mirror(box((5.40, 0.20, 0.070), (0.05, 0.830, 0.4175), round_=0.006), beam((2.70, 0.850, 0.4175), (4.05, 0.890, 0.055), 0.16, 0.080, more=0.08), ), *[m.hangers(x, 0.7375, 0.43) for _, x in rows],
+                        *[box((0.08, 0.16, 0.80), (x, 0.830, 0)) for x in (2.55, 1.30, -0.05, -1.35, -2.60)], box((0.30, 0.15, 0.17), (4.06, 0.892, 0), round_=0.02), color=dark)
+    m.part(m.name, "body", "The frame with its drawbar: everything else stands on it.", base, "paint-dark.rmat", (0.0, 0.0, 0.0), 0.0090, 0.0004, shading=3.0)
+    m.part("body", "drawbar-eye", "The eye at the end of the drawbar: the pin of a hitch goes through it.", union(cut(tube("y", 0.075, 0.046, round_=0.012), tube("y", 0.027, 0.2)), box((0.17, 0.052, 0.070), (-0.135, 0, 0), round_=0.012), tube("x", 0.050, 0.06, (-0.200, 0, 0)), color=[0.20, 0.20, 0.21]), "metal.rmat", eye, 0.0050, 0.0004, rot=(0.0, 0.0, 0.0))
+    coupling_point(m, "drawbar-eye", "drawbar-point", (0.0, 0.0, 0.0), "the middle of the eye")
+    # wheel to stand on, hoses, tank of air
+    m.part("body", "jockey-wheel", "A small wheel at the drawbar for parking, raised; it moves along its own Y.", union(tube("y", 0.032, 0.62, (0, 0.30, 0), color=[0.35, 0.35, 0.36]), tube("y", 0.040, 0.36, (0, 0.42, 0)), tube("z", 0.095, 0.060, (0, -0.060, 0), round_=0.015, color=[0.020, 0.020, 0.021]), tube("z", 0.045, 0.064, (0, -0.060, 0), color=[0.35, 0.35, 0.36]),
+                                                             mirror(box((0.045, 0.12, 0.008), (0, -0.030, 0.040))), box((0.06, 0.012, 0.09), (0, 0.024, 0)), capsule((0, 0.62, 0), (0.12, 0.64, 0), 0.010), capsule((0.12, 0.64, 0), (0.12, 0.71, 0), 0.012), box((0.06, 0.09, 0.10), (0, 0.40, 0.055)), color=dark), "metal.rmat", (3.55, 0.470, -0.290), 0.0055, 0.0005, sharp=False, rot=(0.0, 0.0, 0.0))
+    m.part("body", "air-tank", "The tank of air for the brakes, and the hoses to the truck.", union(tube("z", 0.110, 0.62, (1.62, 0.660, 0), round_=0.040), *[tube("z", 0.114, 0.03, (1.62, 0.660, z), color=[0.10, 0.10, 0.105]) for z in (-0.20, 0.20)], *[box((0.03, 0.14, 0.03), (1.62, 0.78, z)) for z in (-0.20, 0.20)],
+                                                          *[hose([(2.95, 0.98, z * 0.6), (3.55, 1.02, z), (3.98, 1.00, z), (4.10, 0.985, z)], 0.011) for z in (0.045, -0.045)], color=IRON), "metal.rmat", cell=0.0070, simplify=0.0006, sharp=False)
+    flatbed(m, 2.75, -2.65, 1.150, flaps=False)
+    guards: list[Shape] = []
+    for _, x in rows:
+        band: Shape = cut(tube("z", 0.512, 0.36, (x, hub_y + 0.032, 1.00), round_=0.005), tube("z", 0.501, 0.5, (x, hub_y + 0.032, 1.00)))
+        guards.append(both(band, plane(0, -1, 0, -(hub_y + 0.02)), plane(-x, 0, 0, 0.0)))
+    m.part("body", "mudguards", "Mudguards over the wheels and flaps behind them.", mirror(*guards, *[box((0.05, 0.04, 0.50), (x, 1.005, 0.70)) for _, x in rows], box((0.012, 0.36, 0.36), (-1.015, 0.36, 1.00), round_=0.004), color=BLACK), "trim.rmat", cell=0.0085, simplify=0.0008)
+    m.rear_lamps(-2.690, 0.930, 0.900, 0.42)
+    m.part("body", "lamp-carrier", "What the rear lamps and the plate hang on.", union(box((0.05, 0.10, 2.20), (-2.655, 0.930, 0), round_=0.006), box((0.012, 0.115, 0.52), (-2.690, 0.930, 0), round_=0.003, color=[0.55, 0.55, 0.53]), mirror(box((0.07, 0.36, 0.06), (-2.630, 0.74, 0.55))), box((0.09, 0.10, 2.30), (-2.630, 0.530, 0), round_=0.010), color=dark), "paint-dark.rmat", cell=0.0085, simplify=0.0007)
+    for row, x in rows:
+        m.axle(row, x, hub_y, 2.0, 0.0, 0.08, 0.10, 0.80, False, False, m.SPRING_Z, 0.015 * 4, straight=True)
+        m.leaves(row, x, hub_y, 0.43, 4, 0.7375)
+    out.shape("trailer-drawbar", "tire", "A tire 285/70R19.5, round Z.", road_tire(0.4472, 0.285, 0.248, 0.013), 0.0070, simplify=0.0008, sharp=True, crease=30, shading=3.0)
+    out.shape("trailer-drawbar", "rim", "Its wheel, the outer side toward +Z.", truck_rim(0.250, 0.215, 0.050, 0.080, 0.065, 0.1375), 0.0055, simplify=0.0004, sharp=True)
+    out.shape("trailer-drawbar", "brake-drum", "The drum of its brake.", brake_drum(0.190, -0.060, 0.14), 0.0080, simplify=0.0010, sharp=True, crease=30)
+    own: str = "vehicles/trailer-drawbar/"
+    for row, x in rows:
+        m.wheels(row, x, hub_y, 1.0, own + "tire.mesh.yaml", own + "rim.mesh.yaml", "vehicles/common/rim-dark.rmat", own + "brake-drum.mesh.yaml")
+    return finish_trailer(m, [((5.40, 0.24, 2.45), (0.05, 1.03, 0.0), 0), ((0.06, 0.95, 2.45), (2.72, 1.62, 0.0), 0), ((5.30, 0.46, 0.05), (0.05, 1.38, 1.205), 0), ((5.30, 0.46, 0.05), (0.05, 1.38, -1.205), 0), ((0.05, 0.46, 2.40), (-2.62, 1.38, 0.0), 0),
+                              ((1.60, 0.16, 0.30), (3.45, 0.88, 0.0), 0)])
+
+
+def cargo(out: Writer) -> None:
+    """Things to load: each a prefab with a body, its shape and a mass."""
+    timber: list[float] = [0.330, 0.225, 0.125]
+    pale: list[float] = [0.420, 0.300, 0.180]
+
+    def log(radius: float, long: float, seed: int) -> Shape:
+        """A trunk along X with bark, cut at both ends."""
+        bark: Shape = make("displace", children=[tube("x", radius, long + 0.2)], amplitude=0.014, frequency=7.0, octaves=3, seed=seed, color=[0.115, 0.080, 0.055])
+        # the years: discs that stand out a little more toward the middle
+        years: list[Shape] = [tube("x", radius * k, long + 0.004 + 0.003 * i, color=pale if i % 2 == 0 else [0.300, 0.200, 0.110]) for i, k in enumerate((0.89, 0.76, 0.68, 0.48, 0.40, 0.18))]
+        knots: list[Shape] = [cone((long * p, 0, 0), (long * p, math.sin(a) * radius * 1.15, math.cos(a) * radius * 1.15), radius * 0.30, radius * 0.16, color=[0.115, 0.080, 0.055]) for p, a in ((-0.31, 0.6 + seed), (0.08, 2.9 + seed), (0.36, 4.6 + seed))]
+        return union(both(union(bark, *knots, smooth=0.02), box((long, 2.0, 2.0), color=[0.115, 0.080, 0.055])), *years)
+
+    def crate(x: float, y: float, z: float) -> Shape:
+        """A wooden crate about its middle: boards in a frame, a brace on each side."""
+        t: float = 0.022
+        w: float = 0.095
+        boards: list[Shape] = [cut(box((x - 0.05, y - 0.05, z - 0.05)), *[cut(box((x, 0.007, z), (0, -y / 2 + (y / 6) * i, 0)), box((x - 0.07, 0.1, z - 0.07), (0, -y / 2 + (y / 6) * i, 0))) for i in range(1, 6)], color=timber)]
+        rails: list[Shape] = []
+        for s in (1, -1):
+            rails += [box((x, w, t), (0, k * (y - w) / 2, s * (z / 2 - t / 2)), round_=0.004) for k in (1, -1)] + [box((w, y, t), (k * (x - w) / 2, 0, s * (z / 2 - t / 2)), round_=0.004) for k in (1, -1)]
+            rails += [box((t, w, z), (s * (x / 2 - t / 2), k * (y - w) / 2, 0), round_=0.004) for k in (1, -1)] + [box((t, y, w), (s * (x / 2 - t / 2), 0, k * (z - w) / 2), round_=0.004) for k in (1, -1)]
+            rails += [box((w, t, z), (k * (x - w) / 2, s * (y / 2 - t / 2), 0), round_=0.004) for k in (1, -1)] + [box((x, t, w), (0, s * (y / 2 - t / 2), k * (z - w) / 2), round_=0.004) for k in (1, -1)]
+            rails.append(beam((-x / 2 + 0.05, -s * (y / 2 - 0.05), s * (z / 2 - t / 2)), (x / 2 - 0.05, s * (y / 2 - 0.05), s * (z / 2 - t / 2)), w, t - 0.004, 0.003))
+        return union(*boards, union(*rails, color=pale))
+
+    def slab(x: float, y: float, z: float) -> Shape:
+        """A block of concrete with bevelled edges, grooves for a fork and two loops of steel."""
+        body: Shape = cut(box((x, y, z), round_=0.030), union(*[box((0.18, 0.20, z + 0.2), (k * x * 0.24, -y / 2, 0), round_=0.012, color=[0.190, 0.185, 0.175]) for k in (1, -1)]), smooth=0.010)
+        rough: Shape = make("displace", children=[body], amplitude=0.0035, frequency=9.0, octaves=4, seed=3, color=[0.190, 0.185, 0.175])
+        pits: list[Shape] = [cone((k * x * 0.30, y / 2 + 0.02, 0), (k * x * 0.30, y / 2 - 0.055, 0), 0.095, 0.060, color=[0.190, 0.185, 0.175]) for k in (1, -1)]
+        loops: list[Shape] = [ring("z", 0.042, 0.009, (k * x * 0.30, y / 2 - 0.035, 0), color=[0.24, 0.15, 0.10]) for k in (1, -1)]
+        return union(cut(rough, *pits), *loops)
+
+    def pallet() -> Shape:
+        """1.2 x 0.8 m, its origin in the middle of its height."""
+        return union(*[box((1.20, 0.022, 0.100), (0, 0.061, -0.35 + 0.175 * i), round_=0.003) for i in range(5)], *[box((0.145, 0.022, 0.80), (x, 0.039, 0), round_=0.003) for x in (-0.527, 0, 0.527)],
+                     *[box((0.145, 0.078, 0.100), (x, -0.011, z), round_=0.004) for x in (-0.527, 0, 0.527) for z in (-0.35, 0, 0.35)], *[box((1.20, 0.022, 0.100), (0, -0.061, z), round_=0.003) for z in (-0.35, 0, 0.35)], color=timber)
+
+    things: list[tuple[str, str, Shape, str, float, float, str, tuple[float, float, float], str]] = [
+        ("log-long", "A trunk of spruce, 5.0 m long and 0.40 m thick.", log(0.20, 5.0, 1), "bark.rmat", 0.0120, 520.0, "cylinder", (5.0, 0.40, 0.40), "830 kg to the cubic metre: fresh spruce"),
+        ("log-short", "A trunk of spruce, 2.4 m long and 0.32 m thick.", log(0.16, 2.4, 2), "bark.rmat", 0.0095, 160.0, "cylinder", (2.4, 0.32, 0.32), "830 kg to the cubic metre: fresh spruce"),
+        ("crate-large", "A crate of 1.2 x 1.0 x 1.0 m.", crate(1.2, 1.0, 1.0), "wood.rmat", 0.0075, 450.0, "box", (1.2, 1.0, 1.0), "a guess: machine parts"),
+        ("crate-small", "A crate of 0.8 x 0.6 x 0.6 m.", crate(0.8, 0.6, 0.6), "wood.rmat", 0.0062, 90.0, "box", (0.8, 0.6, 0.6), "a guess: tools"),
+        ("concrete-block", "A block of concrete, 1.6 x 0.8 x 0.8 m, with loops to lift it.", slab(1.6, 0.8, 0.8), "concrete.rmat", 0.0090, 2300.0, "box", (1.6, 0.8, 0.8), "2400 kg to the cubic metre, less its grooves"),
+        ("pallet", "A flat pallet of 1.2 x 0.8 m.", pallet(), "wood.rmat", 0.0060, 22.0, "box", (1.2, 0.144, 0.8), "what such a pallet of softwood weighs")]
+    material(out, "cargo/wood.rmat", "Sawn wood; the colours are those of the mesh.", base_color=[1.0, 1.0, 1.0, 1.0], metallic=0.0, roughness=0.85)
+    material(out, "cargo/bark.rmat", "Bark and cut wood; the colours are those of the mesh.", base_color=[1.0, 1.0, 1.0, 1.0], metallic=0.0, roughness=0.95)
+    material(out, "cargo/concrete.rmat", "Concrete; the colour is that of the mesh.", base_color=[1.0, 1.0, 1.0, 1.0], metallic=0.0, roughness=0.90)
+    for i, (name, title, shape, mat, cell, mass, kind, size, why) in enumerate(things):
+        rounded: bool = kind == "cylinder"
+        out.shape("cargo", name, title + " About its middle.", shape, cell, simplify=0.0012 if rounded or name == "concrete-block" else 0.0006, sharp=not rounded, crease=30)
+        root: Node = Node(name, (0.0, 0.0, 0.0), mesh=f"vehicles/cargo/{name}.mesh.yaml", material=f"vehicles/cargo/{mat}")
+        lines: list[str] = ["type: prefab", f"name: {name}", "nodes:"]
+        # a trunk is a cylinder, which is given along Y; the turn of a shape is in degrees
+        radius: float = size[1] / 2
+        body: dict[str, Any] = {"kind": "cylinder", "radius": radius, "half_height": size[0] / 2, "rotation": [0, 0, 90]} if rounded else {"kind": "box", "half_extents": [v / 2 for v in size]}
+        root.physics = {"body": "dynamic", "mass": mass, "friction": 0.6, "linear_damping": 0, "shapes": [body]}
+        root.write(lines, 2, (0.0, 0.0, 0.0), [0, 0x1000], 12 + i)
+        out.add(f"cargo/{name}.rprefab", f"{title}\n{number(mass)} kg: {why}.\nIts origin is its middle: put it half its height above what it lies on.", "\n".join(lines))
+
+
 # --- shared parts and materials ---------------------------------------------
 
 def material(out: Writer, path: str, comment: str, **values: Any) -> None:
@@ -2574,6 +3586,13 @@ def main() -> int:
     material(out, "offroader/paint.rmat", "Green under a clear coat.", base_color=[0.070, 0.135, 0.075, 1.0], metallic=0.10, roughness=0.42, **coat)
     write_car(out, 3, "dragster", "A drag car in the body of a road car: front engine, rear drive. 4.6 m long, wheelbase 2.75 m, slicks of 33 x 14 inches behind, 26 x 4.5 inches in front.", dragster())
     write_car(out, 4, "offroader", "A 4x4 with two doors on a ladder frame: solid axles, low range, winch, snorkel. 4.6 m long with bumpers and spare wheel, wheelbase 2.80 m, tires 35x12.5R17.", offroader())
+    material(out, "truck6x6/paint.rmat", "Sand, under a thin clear coat.", base_color=[0.440, 0.375, 0.270, 1.0], metallic=0.0, roughness=0.50, clearcoat=0.35, clearcoat_roughness=0.25, porosity=0.0, rain_drops=1.0)
+    material(out, "truck6x4/paint.rmat", "Petrol blue with a clear coat.", base_color=[0.035, 0.190, 0.260, 1.0], metallic=0.0, roughness=0.42, clearcoat=0.9, clearcoat_roughness=0.06, porosity=0.0, rain_drops=1.0)
+    truck6x6(out)
+    truck6x4(out)
+    trailer_semi(out)
+    trailer_drawbar(out)
+    cargo(out)
     write_stage(out, [(bulldozer(out), 0.0), (excavator(out), -4.9)], 3.6)
     return out.finish("--check" in sys.argv[1:])
 

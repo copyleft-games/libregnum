@@ -1,0 +1,22 @@
+# leg-tubes.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The outer tubes of the landing legs with their crank.
+version: 1
+shape:
+  type: union
+  color: [0.055, 0.055, 0.06]
+  children:
+    - type: mirror
+      axis: z
+      children:
+        - {type: box, size: [0.115, 0.66, 0.115], round: 0.01, location: [5.05, 0.93, 0.68]}
+        - {type: box, size: [0.16, 0.1, 0.14], location: [5.05, 1.22, 0.62]}
+        - {type: box, size: [0.7452, 0.045, 0.045], location: [4.65, 0.91, 0.615], rotation: [0, 0.1754, 2.8371]}
+    - {type: box, size: [0.05, 0.05, 1.3], location: [5.05, 1, 0]}
+    - {type: box, size: [1.1555, 0.04, 0.04], location: [5.05, 0.95, 0.13], rotation: [0, 1.1614, 1.5708]}
+    - {type: capsule, from: [5.05, 0.98, 0.72], to: [5.05, 0.98, 0.98], radius: 0.014, color: [0.35, 0.35, 0.36]}
+    - {type: capsule, from: [5.05, 0.98, 0.98], to: [5.05, 0.8, 0.99], radius: 0.012, color: [0.35, 0.35, 0.36]}
+    - {type: box, size: [0.14, 0.18, 0.11], round: 0.02, location: [5.05, 0.97, 0.775]}

@@ -30,6 +30,10 @@ The fourth part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: brea
 - =motor-vehicle3d= has =people= and =unbelted=, and =lrg_motor_vehicle_component_get_occupant()=. The gauges have a tenth warning lamp, =LRG_CAR_WARNING_BELT=.
 - A =person3d= in such a seat moves with the crash. Belts lie on their clothes, airbags unfold, are pressed in and sag.
 - Demo: [[file:examples/crash-dummies.org][crash dummies]].
+- *Trucks* ([[file:modules/automotive/models.org::#auto-models-trucks][page]]): =truck6x6= for forest and mud with a walking beam, a winch and a bed with sides, and =truck6x4=, a road tractor with twin tires and a fifth wheel. =trailer-semi=, =trailer-drawbar= and =vehicles/cargo= (logs, crates, a concrete block, a pallet) go with them. New dials =heavy-truck=.
+- =LRG_MOTOR_POWER_NONE=: a vehicle without an engine. A vehicle file with =towed= and neither =engine= nor =motor= is that of a trailer.
+- =LrgTireShape= has =twin=: tires side by side are pressed flat each by itself.
+- =machine-parts3d=: a stretched part may stand on another stretched part, as a spring on a walking beam.
 - *Towing* ([[file:modules/automotive/towing.org][page]]): =LrgTowLine= is a rope, strap, chain, lashing or bar that stretches and breaks at its load, =LrgWinch= pulls less with each layer on its drum, stalls and draws current, =LrgTowAnchor= is a tree, rock, pickets or a buried log that comes out of its soil, =LrgCoupling= is a ball, drawbar or fifth wheel with the ends of its angles. In a level: =tow-line3d=, =vehicle-winch3d=, =tow-anchor3d=, =coupling3d=, with fields, presets, checks and lines in the editor.
 - *Trailers* are vehicles without an engine: =towed= of a vehicle file says where they hang on and how they brake (overrun, electric or air), =tows= where something hangs on. They sway and jack-knife by themselves.
 - =housing= of an axle lets its differential rub on rocks and hang up. =lrg_motor_vehicle_set_feels_others()= and =feels-others= of =motor-vehicle3d= count what others do to a vehicle in its small steps. All of this is off at first.

@@ -1,0 +1,19 @@
+# trailer-drawbar.machine.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# How the parts of the machine move. The format is in docs/modules/automotive/models.org.
+# All points are in the frame of the machine, metres, with every part as it is modelled.
+version: 1
+name: trailer-drawbar
+mass: 2500
+center: [0.22, 0.9, 0]
+axles:
+  - {node: axle-front, at: [0.5, 0.445, 0], hubs: [hub-front-left, hub-front-right], up: 0.08, down: 0.1}
+  - {node: axle-rear, at: [-0.5, 0.445, 0], hubs: [hub-rear-left, hub-rear-right], up: 0.08, down: 0.1}
+stretched:
+  - {node: spring-front-left, on: body, from: [0.5, 0.7375, -0.505], to-node: axle-front, to: [0.5, 0.5475, -0.505], length: 0.19}
+  - {node: spring-front-right, on: body, from: [0.5, 0.7375, 0.505], to-node: axle-front, to: [0.5, 0.5475, 0.505], length: 0.19}
+  - {node: spring-rear-left, on: body, from: [-0.5, 0.7375, -0.505], to-node: axle-rear, to: [-0.5, 0.5475, -0.505], length: 0.19}
+  - {node: spring-rear-right, on: body, from: [-0.5, 0.7375, 0.505], to-node: axle-rear, to: [-0.5, 0.5475, 0.505], length: 0.19}

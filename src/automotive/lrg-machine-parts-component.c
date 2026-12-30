@@ -605,6 +605,17 @@ read_file (LrgMachinePartsComponent *self)
 				for (n = 0; n < 3u; n++)
 					is->point[n] -= axle->at[n];
 		}
+		/* the same for a part that is stretched itself, as the spring on a walking beam */
+		for (k = 0; k < self->stretched->len; k++)
+		{
+			YamlMapping *other = get_item (list, k);
+			gfloat       from[3];
+			guint        n;
+
+			if (to != NULL && other != NULL && get_node (self, other, "node") == to && get_point (other, "from", from))
+				for (n = 0; n < 3u; n++)
+					is->point[n] -= from[n];
+		}
 	}
 	list = get_list (map, "levers");
 	for (i = 0; i < self->levers->len; i++)

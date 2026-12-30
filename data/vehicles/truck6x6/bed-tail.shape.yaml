@@ -1,0 +1,19 @@
+# bed-tail.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A side of the bed about the middle of its lower edge, its outer side toward +Z.
+version: 1
+shape:
+  type: union
+  children:
+    - type: subtract
+      children:
+        - {type: box, size: [2.28, 0.425, 0.032], round: 0.008, location: [0, 0.2175, 0]}
+        - {type: box, size: [2.18, 0.052, 0.016], round: 0.007, location: [0, 0.095, 0.016]}
+        - {type: box, size: [2.18, 0.052, 0.016], round: 0.007, location: [0, 0.175, 0.016]}
+        - {type: box, size: [2.18, 0.052, 0.016], round: 0.007, location: [0, 0.255, 0.016]}
+        - {type: box, size: [2.18, 0.052, 0.016], round: 0.007, location: [0, 0.335, 0.016]}
+    - {type: box, size: [0.045, 0.4, 0.036], round: 0.004, location: [-0.9, 0.2175, 0.006]}
+    - {type: box, size: [0.045, 0.4, 0.036], round: 0.004, location: [0.9, 0.2175, 0.006]}

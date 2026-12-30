@@ -1,0 +1,12 @@
+# indicator-front.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Front indicator, beside the headlamps.
+version: 1
+shape:
+  type: box
+  size: [0.014, 0.142, 0.018]
+  round: 0.003
+  location: [0, 0, 0]

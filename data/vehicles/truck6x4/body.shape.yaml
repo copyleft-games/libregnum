@@ -1,0 +1,162 @@
+# body.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The ladder frame: everything else stands on it.
+version: 1
+shape:
+  type: union
+  location: [0, -0.15, 0]
+  color: [0.05, 0.05, 0.054]
+  children:
+    - type: union
+      color: [0.06, 0.06, 0.064]
+      children:
+        - type: mirror
+          axis: z
+          children:
+            - type: subtract
+              children:
+                - {type: box, size: [6.57, 0.27, 0.085], location: [-0.115, 0.985, 0.4175]}
+                - {type: box, size: [6.67, 0.25, 0.075], location: [-0.115, 0.985, 0.4075]}
+        - type: union
+          color: [0.06, 0.06, 0.064]
+          children:
+            - {type: box, size: [0.1, 0.2, 0.76], location: [3.07, 0.985, 0]}
+        - type: union
+          color: [0.06, 0.06, 0.064]
+          children:
+            - {type: box, size: [0.1, 0.2, 0.76], location: [-2, 0.985, 0]}
+        - type: union
+          color: [0.06, 0.06, 0.064]
+          children:
+            - {type: box, size: [0.1, 0.2, 0.76], location: [-3.25, 0.985, 0]}
+        - type: union
+          color: [0.06, 0.06, 0.064]
+          children:
+            - {type: box, size: [0.1, 0.12, 0.76], location: [-0.35, 1.025, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - type: cylinder
+              radius: 0.011
+              height: 0.012
+              location: [3.07, 0.915, 0.463]
+              rotation: [1.5708, 0, 0]
+              color: [0.13, 0.13, 0.135]
+            - type: cylinder
+              radius: 0.011
+              height: 0.012
+              location: [3.07, 1.055, 0.463]
+              rotation: [1.5708, 0, 0]
+              color: [0.13, 0.13, 0.135]
+            - type: cylinder
+              radius: 0.011
+              height: 0.012
+              location: [1.05, 0.915, 0.463]
+              rotation: [1.5708, 0, 0]
+              color: [0.13, 0.13, 0.135]
+            - type: cylinder
+              radius: 0.011
+              height: 0.012
+              location: [1.05, 1.055, 0.463]
+              rotation: [1.5708, 0, 0]
+              color: [0.13, 0.13, 0.135]
+            - type: cylinder
+              radius: 0.011
+              height: 0.012
+              location: [0.95, 0.915, 0.463]
+              rotation: [1.5708, 0, 0]
+              color: [0.13, 0.13, 0.135]
+            - type: cylinder
+              radius: 0.011
+              height: 0.012
+              location: [0.95, 1.055, 0.463]
+              rotation: [1.5708, 0, 0]
+              color: [0.13, 0.13, 0.135]
+            - type: cylinder
+              radius: 0.011
+              height: 0.012
+              location: [-0.35, 0.915, 0.463]
+              rotation: [1.5708, 0, 0]
+              color: [0.13, 0.13, 0.135]
+            - type: cylinder
+              radius: 0.011
+              height: 0.012
+              location: [-0.35, 1.055, 0.463]
+              rotation: [1.5708, 0, 0]
+              color: [0.13, 0.13, 0.135]
+            - type: cylinder
+              radius: 0.011
+              height: 0.012
+              location: [-2, 0.915, 0.463]
+              rotation: [1.5708, 0, 0]
+              color: [0.13, 0.13, 0.135]
+            - type: cylinder
+              radius: 0.011
+              height: 0.012
+              location: [-2, 1.055, 0.463]
+              rotation: [1.5708, 0, 0]
+              color: [0.13, 0.13, 0.135]
+            - type: cylinder
+              radius: 0.011
+              height: 0.012
+              location: [-3.25, 0.915, 0.463]
+              rotation: [1.5708, 0, 0]
+              color: [0.13, 0.13, 0.135]
+            - type: cylinder
+              radius: 0.011
+              height: 0.012
+              location: [-3.25, 1.055, 0.463]
+              rotation: [1.5708, 0, 0]
+              color: [0.13, 0.13, 0.135]
+        - type: mirror
+          axis: z
+          children:
+            - type: union
+              children:
+                - {type: box, size: [0.09, 0.024, 0.12], round: 0.004, location: [3.02, 1.0335, 0.5025]}
+                - {type: box, size: [0.08, 0.12, 0.012], round: 0.004, location: [3.02, 0.9855, 0.564]}
+                - type: cylinder
+                  radius: 0.016
+                  height: 0.014
+                  location: [3.02, 0.9775, 0.574]
+                  rotation: [1.5708, 0, 0]
+                  color: [0.13, 0.13, 0.135]
+            - type: union
+              children:
+                - {type: box, size: [0.09, 0.024, 0.12], round: 0.004, location: [1.78, 1.0335, 0.5025]}
+                - {type: box, size: [0.08, 0.12, 0.012], round: 0.004, location: [1.78, 0.9855, 0.564]}
+                - type: cylinder
+                  radius: 0.016
+                  height: 0.014
+                  location: [1.78, 0.9775, 0.574]
+                  rotation: [1.5708, 0, 0]
+                  color: [0.13, 0.13, 0.135]
+        - {type: box, size: [0.05, 0.26, 0.92], location: [-3.385, 0.985, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.05, 0.1, 0.62], round: 0.006, location: [-3.385, 0.955, 0.76]}
+        - type: mirror
+          axis: z
+          children:
+            - type: intersect
+              children:
+                - type: intersect
+                  children:
+                    - {type: plane, normal: [0, 1, 0], offset: 0.86}
+                    - {type: plane, normal: [0.9916, -0.1293, 0], offset: -0.8748}
+                    - {type: plane, normal: [0, -1, 0], offset: -0.63}
+                    - {type: plane, normal: [-0.9772, -0.2124, 0], offset: 0.7456}
+                - {type: box, size: [0.18, 0.23, 0.085], location: [-0.86, 0.745, 0.4175]}
+            - type: intersect
+              children:
+                - type: intersect
+                  children:
+                    - {type: plane, normal: [0, 1, 0], offset: 0.86}
+                    - {type: plane, normal: [0.9916, -0.1293, 0], offset: -2.2134}
+                    - {type: plane, normal: [0, -1, 0], offset: -0.63}
+                    - {type: plane, normal: [-0.9772, -0.2124, 0], offset: 2.0648}
+                - {type: box, size: [0.18, 0.23, 0.085], location: [-2.21, 0.745, 0.4175]}

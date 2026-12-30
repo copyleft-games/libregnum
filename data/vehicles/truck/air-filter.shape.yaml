@@ -1,0 +1,21 @@
+# air-filter.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The filter of the engine with its intake above the roof.
+version: 1
+shape:
+  type: union
+  color: [0.032, 0.032, 0.034]
+  children:
+    - {type: cylinder, radius: 0.155, height: 0.56, round: 0.035, location: [-0.3, 1.6, -0.9]}
+    - {type: cylinder, radius: 0.16, height: 0.022, round: 0.006, location: [-0.3, 1.42, -0.9]}
+    - {type: cylinder, radius: 0.16, height: 0.022, round: 0.006, location: [-0.3, 1.78, -0.9]}
+    - {type: capsule, from: [-0.3, 1.86, -0.9], to: [-0.3, 2.72, -0.9], radius: 0.066}
+    - {type: cylinder, radius: 0.073, height: 0.03, round: 0.006, location: [-0.3, 1.96, -0.9]}
+    - {type: cylinder, radius: 0.073, height: 0.03, round: 0.006, location: [-0.3, 2.55, -0.9]}
+    - {type: cylinder, radius: 0.115, height: 0.13, round: 0.03, location: [-0.3, 2.79, -0.9]}
+    - {type: cylinder, radius: 0.128, height: 0.018, round: 0.006, location: [-0.3, 2.8, -0.9]}
+    - {type: box, size: [0.05, 0.03, 0.62], location: [-0.3, 1.36, -0.6]}
+    - {type: box, size: [0.05, 0.2, 0.05], location: [-0.3, 1.24, -0.32]}

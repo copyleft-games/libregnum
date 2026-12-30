@@ -1,0 +1,78 @@
+# log-short.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A trunk of spruce, 2.4 m long and 0.32 m thick. About its middle.
+version: 1
+shape:
+  type: union
+  children:
+    - type: intersect
+      children:
+        - type: union
+          smooth: 0.02
+          children:
+            - type: displace
+              amplitude: 0.014
+              frequency: 7
+              octaves: 3
+              seed: 2
+              color: [0.115, 0.08, 0.055]
+              children:
+                - {type: cylinder, radius: 0.16, height: 2.6, location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+            - type: round-cone
+              from: [-0.744, 0, 0]
+              to: [-0.744, 0.0949, -0.1577]
+              radius: 0.048
+              radius2: 0.0256
+              color: [0.115, 0.08, 0.055]
+            - type: round-cone
+              from: [0.192, 0, 0]
+              to: [0.192, -0.1808, 0.0343]
+              radius: 0.048
+              radius2: 0.0256
+              color: [0.115, 0.08, 0.055]
+            - type: round-cone
+              from: [0.864, 0, 0]
+              to: [0.864, 0.0573, 0.1748]
+              radius: 0.048
+              radius2: 0.0256
+              color: [0.115, 0.08, 0.055]
+        - {type: box, size: [2.4, 2, 2], location: [0, 0, 0], color: [0.115, 0.08, 0.055]}
+    - type: cylinder
+      radius: 0.1424
+      height: 2.404
+      location: [0, 0, 0]
+      rotation: [0, 0, 1.5708]
+      color: [0.42, 0.3, 0.18]
+    - type: cylinder
+      radius: 0.1216
+      height: 2.407
+      location: [0, 0, 0]
+      rotation: [0, 0, 1.5708]
+      color: [0.3, 0.2, 0.11]
+    - type: cylinder
+      radius: 0.1088
+      height: 2.41
+      location: [0, 0, 0]
+      rotation: [0, 0, 1.5708]
+      color: [0.42, 0.3, 0.18]
+    - type: cylinder
+      radius: 0.0768
+      height: 2.413
+      location: [0, 0, 0]
+      rotation: [0, 0, 1.5708]
+      color: [0.3, 0.2, 0.11]
+    - type: cylinder
+      radius: 0.064
+      height: 2.416
+      location: [0, 0, 0]
+      rotation: [0, 0, 1.5708]
+      color: [0.42, 0.3, 0.18]
+    - type: cylinder
+      radius: 0.0288
+      height: 2.419
+      location: [0, 0, 0]
+      rotation: [0, 0, 1.5708]
+      color: [0.3, 0.2, 0.11]
