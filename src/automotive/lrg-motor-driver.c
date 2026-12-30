@@ -66,7 +66,7 @@ struct _LrgMotorDriver
 	gdouble             gap;
 	gdouble             ahead_speed;
 	gdouble             learned;    /* 1/m more than asked for */
-	gdouble             pushes;     /* of the throttle, what the hill and the air take */
+	gdouble             pushes;     /* of the throttle, what the hill and the air take; less than 0: of the brake */
 	gdouble             steer;
 	gdouble             pulled;     /* s of the hand brake */
 	gdouble             stands;     /* s without getting on */
@@ -86,6 +86,7 @@ typedef struct
 	gdouble aside;                  /* m/s to the right */
 	gdouble turning;                /* rad/s to the right */
 	gdouble light;                  /* 1/kg */
+	gdouble spins;                  /* how much faster than the ground a driven wheel turns, 0.1: a tenth */
 } Look;
 
 /* what it has under it */
@@ -380,6 +381,7 @@ look_at (LrgMotorVehicle *vehicle,
 	look->aside = -(gdouble) is.linear_velocity[0] * look->way[1] + (gdouble) is.linear_velocity[2] * look->way[0];
 	look->turning = -(gdouble) is.angular_velocity[1];
 	look->light = (gdouble) is.inv_mass;
+	look->spins = 0.0;
 	return TRUE;
 }
 
@@ -487,18 +489,26 @@ work_pedals (LrgMotorDriver   *self,
 	if (wants <= 0.05)
 	{
 		self->pushes = 0.0;
-		controls->brake = CLAMP (MAX (self->spec.slower, 2.0) / brakes, 0.2, 1.0);
+		/* the last bit against an automatic gearbox that creeps */
+		controls->brake = CLAMP (MAX (self->spec.slower, 2.0) / brakes, is < 0.8 ? 0.6 : 0.2, 1.0);
 		return;
 	}
-	/* lifting the foot is enough for a little */
-	if (pull < -0.8)
+	/* lifting the foot is enough for a little, when it goes fast */
+	if (pull < -MIN (0.05 + 0.25 * wants, 0.8))
 	{
-		self->pushes = MAX (self->pushes - delta, 0.0);
-		controls->brake = CLAMP (-pull / brakes, 0.0, 1.0);
+		/* what the pedal does not do at first it is pressed more for */
+		self->pushes = self->pushes > 0.0 ? MAX (self->pushes - delta, 0.0) : MAX (self->pushes + 0.30 * CLAMP (off, -2.0, 0.0) * delta, -0.6);
+		controls->brake = CLAMP (-pull / brakes + MAX (-self->pushes, 0.0), 0.0, 1.0);
 		return;
 	}
-	self->pushes = CLAMP (self->pushes + 0.30 * CLAMP (off, -2.0, 2.0) * delta, 0.0, 1.0);
-	controls->throttle = CLAMP (0.10 * pull + self->pushes + 0.03, 0.0, 1.0);
+	if (self->pushes < 0.0)
+		self->pushes = MIN (self->pushes + 2.0 * delta, 0.0);
+	else
+		self->pushes = CLAMP (self->pushes + 0.30 * CLAMP (off, -2.0, 2.0) * delta, 0.0, 1.0);
+	controls->throttle = CLAMP (0.10 * pull + MAX (self->pushes, 0.0) + 0.03, 0.0, 1.0);
+	/* under way a wheel that spins is given less */
+	if (is > 4.0 && look->spins > 0.10)
+		controls->throttle *= CLAMP (1.0 - 4.0 * (look->spins - 0.10), 0.1, 1.0);
 }
 
 /* how fast to go behind somebody */
@@ -519,6 +529,25 @@ keep_behind (LrgMotorDriver *self,
 	return MIN (goal, MAX (slow + 0.5 * (free - self->spec.headway * is), 0.0) + 0.0);
 }
 
+/* how much the worst of the driven wheels spins */
+static void
+look_at_wheels (LrgMotorVehicle           *vehicle,
+                const LrgMotorVehicleSpec *spec,
+                Look                      *look)
+{
+	guint i, side;
+
+	for (i = 0; i < spec->n_axles; i++)
+		for (side = 0; spec->axles[i].driven && side < 2u; side++)
+		{
+			const gdouble radius = MAX (spec->axles[i].tire.rim_radius + spec->axles[i].tire.sidewall, 0.05);
+			LrgMotorWheel wheel;
+
+			if (lrg_motor_vehicle_get_wheel (vehicle, i, side, &wheel))
+				look->spins = MAX (look->spins, (fabs (wheel.spin) * radius - fabs (look->ahead)) / MAX (fabs (look->ahead), 2.0));
+		}
+}
+
 /* locks what can be locked once wheels spin, and lets go when they have gripped for a while */
 static void
 use_locks (LrgMotorDriver            *self,
@@ -530,18 +559,9 @@ use_locks (LrgMotorDriver            *self,
 	gboolean wants = self->locked;
 	guint    i;
 
+	self->grips = look->spins > 0.5 ? 0.0 : MIN (self->grips + delta, 1000.0);
 	if (!self->spec.locks)
 		return;
-	self->grips = MIN (self->grips + delta, 1000.0);
-	for (i = 0; i < spec->n_axles; i++)
-	{
-		LrgMotorWheel wheel;
-		guint         side;
-
-		for (side = 0; spec->axles[i].driven && side < 2u; side++)
-			if (lrg_motor_vehicle_get_wheel (vehicle, i, side, &wheel) && fabs (wheel.spin) * MAX (spec->axles[i].tire.rim_radius + spec->axles[i].tire.sidewall, 0.05) > 1.5 * fabs (look->ahead) + 1.0)
-				self->grips = 0.0;
-	}
 	if (self->grips == 0.0 && fabs (look->ahead) < 5.0)
 		wants = TRUE;
 	else if (self->grips > 6.0 || fabs (look->ahead) > 9.0)
@@ -714,8 +734,13 @@ follow (LrgMotorDriver   *self,
 	else
 		self->learned *= MAX (1.0 - delta, 0.0);
 	angle = lrg_det_atan (car->base * (bend + self->learned + 0.35 * CLAMP (bend - turns, -0.2, 0.2)));
-	if (v > 5.0 && look->ahead > 0.0)
+	if (v > 4.0 && look->ahead > 0.0)
 	{
+		/* a rear axle that slides is steered after */
+		const gdouble slides = lrg_det_atan2 (look->aside - look->turning * 0.5 * car->base, look->ahead);
+
+		if (fabs (slides) > 0.07)
+			angle += slides - copysign (0.07, slides);
 		/* front tires that slide do not pull more when they are turned further */
 		front = lrg_det_atan2 (look->aside + look->turning * 0.5 * car->base, look->ahead);
 		angle = CLAMP (angle, front - USEFUL, front + USEFUL);
@@ -886,6 +911,7 @@ lrg_motor_driver_step (LrgMotorDriver   *self,
 	}
 	lrg_motor_vehicle_get_spec (vehicle, &spec);
 	measure_car (&spec, &car);
+	look_at_wheels (vehicle, &spec, &look);
 	use_locks (self, vehicle, &spec, &look, delta);
 	if (self->job == LRG_MOTOR_DRIVER_JOB_REVERSE)
 		reverse (self, &look, &car, delta, controls, &lever);
@@ -893,6 +919,9 @@ lrg_motor_driver_step (LrgMotorDriver   *self,
 		follow (self, &look, &car, delta, controls);
 	if (self->state == LRG_MOTOR_DRIVER_STATE_DRIVES || self->state == LRG_MOTOR_DRIVER_STATE_SHUNTS || self->state == LRG_MOTOR_DRIVER_STATE_FREES)
 		(void) work_free (self, &look, delta, controls, &lever);
+	/* a truck pushes through its brakes in first gear: out of gear for the last bit */
+	if (self->state != LRG_MOTOR_DRIVER_STATE_FREES && fabs (self->goal) < 0.05 && fabs (look.ahead) < 1.2)
+		lever = LRG_GEARBOX_MODE_NEUTRAL;
 	if ((self->state == LRG_MOTOR_DRIVER_STATE_ARRIVED || self->state == LRG_MOTOR_DRIVER_STATE_WAITS) && fabs (look.ahead) < 0.3)
 	{
 		/* an automatic would creep */
@@ -981,7 +1010,7 @@ lrg_motor_driver_load_state (LrgSimStateful  *stateful,
 	for (i = 0; i < NUMBERS; i++)
 		fits = fits && fabs (is[i]) <= 1e7;
 	/* learned, pushes and steer have ends of their own */
-	fits = fits && fabs (is[6]) <= 10.0 && is[7] >= 0.0 && is[7] <= 1.0 && fabs (is[8]) <= 1.0 && is[9] >= 0.0 && is[10] >= 0.0 && is[11] >= 0.0 && is[12] >= 0.0;
+	fits = fits && fabs (is[6]) <= 10.0 && fabs (is[7]) <= 1.0 && fabs (is[8]) <= 1.0 && is[9] >= 0.0 && is[10] >= 0.0 && is[11] >= 0.0 && is[12] >= 0.0;
 	if (!fits)
 	{
 		g_set_error_literal (error, LRG_MOTOR_DRIVER_ERROR, LRG_MOTOR_DRIVER_ERROR_STATE, "This is not the state of a driver");

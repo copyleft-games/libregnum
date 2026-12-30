@@ -316,9 +316,21 @@ test_drift (void)
 
 				use (&rig, driver);
 				step (&field);
+				lrg_motor_driver_read (driver, &reading);
+				if (g_getenv ("DRIVER_LOG") != NULL && i % 15u == 0)
+				{
+					LrgMotorControls hands;
+					LrgMotorReading  car;
+					gfloat           spin[3];
+
+					lrg_motor_vehicle_get_controls (rig.vehicle, &hands);
+					lrg_motor_vehicle_read (rig.vehicle, &car);
+					g_assert_true (lrg_dynamics_world_get_angular_velocity (field.world, rig.body, spin, NULL));
+					g_print ("d %5.2f at %5.1f right %5.2f goal %4.1f is %4.1f steer %5.2f thr %.2f brk %.2f hand %.0f turn %5.2f gear %d rpm %.0f\n", i / 60.0, reading.distance, reading.right, reading.goal,
+					         car.speed, hands.steer, hands.throttle, hands.brake, hands.hand_brake, -(gdouble) spin[1], car.gear, car.rpm);
+				}
 				if (i < 60u * 10u)
 					continue;
-				lrg_motor_driver_read (driver, &reading);
 				lrg_drive_line_sample (line, reading.distance, &place);
 				g_assert_true (lrg_dynamics_world_get_linear_velocity (field.world, rig.body, v, NULL));
 				g_assert_true (lrg_dynamics_world_get_orientation (field.world, rig.body, q, NULL));
@@ -394,6 +406,16 @@ test_convoy (void)
 		step (&field);
 		for (k = 0; k < 3; k++)
 			lrg_motor_driver_read (drivers[k], &is[k]);
+		if (g_getenv ("DRIVER_LOG") != NULL && i % 60u == 0)
+		{
+			LrgMotorControls hands;
+			LrgMotorReading  car;
+
+			lrg_motor_vehicle_get_controls (rigs[0].vehicle, &hands);
+			lrg_motor_vehicle_read (rigs[0].vehicle, &car);
+			g_print ("truck thr %.2f brk %.2f is %.2f gear %d rpm %.0f low %d\n", hands.throttle, hands.brake, car.speed, car.gear, car.rpm, lrg_motor_vehicle_get_low (rigs[0].vehicle));
+			g_print ("c %3u: %5.1f %5.1f %5.1f goal %4.1f %4.1f %4.1f state %d %d %d\n", i / 60u, is[0].distance, is[1].distance, is[2].distance, is[0].goal, is[1].goal, is[2].goal, (gint) is[0].state, (gint) is[1].state, (gint) is[2].state);
+		}
 		if (i == 60u * 39u)
 		{
 			waited = is[0].state == LRG_MOTOR_DRIVER_STATE_WAITS && is[1].state == LRG_MOTOR_DRIVER_STATE_WAITS && is[2].state == LRG_MOTOR_DRIVER_STATE_WAITS;
@@ -458,6 +480,15 @@ park (const gchar *name,
 		use (&rig, driver);
 		step (&field);
 		lrg_motor_driver_read (driver, &reading);
+		if (g_getenv ("DRIVER_LOG") != NULL && i % 30u == 0)
+		{
+			LrgMotorControls hands;
+			LrgMotorReading  car;
+
+			lrg_motor_vehicle_get_controls (rig.vehicle, &hands);
+			lrg_motor_vehicle_read (rig.vehicle, &car);
+			g_print ("p %5.2f at %5.1f right %5.2f goal %4.1f is %4.1f steer %5.2f thr %.2f state %d gear %d\n", i / 60.0, reading.distance, reading.right, reading.goal, car.speed, hands.steer, hands.throttle, (gint) reading.state, car.gear);
+		}
 		if (reading.distance > 4.0)
 			off = MAX (off, fabs (reading.right));
 	}
