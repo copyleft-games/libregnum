@@ -107,7 +107,7 @@ typedef struct
 	gboolean            locked;
 	gdouble             twist;     /* N m of its shaft at a solid axle */
 	gdouble             lining;    /* of its brakes, 1 as made; said for each step */
-	gdouble             rubbed;    /* J of both brakes since it was made */
+	gdouble             rubbed;    /* J of both brakes since they were forgotten */
 } Axle;
 
 /* the body as the vehicle goes through a step */
@@ -165,7 +165,7 @@ struct _LrgMotorVehicle
 	gboolean            uses_fuel;
 	gdouble             starter_strength; /* said for each step by who knows of a battery */
 	gdouble             clutch_strength;  /* and by who knows of its lining */
-	gdouble             clutch_work;      /* J since it was made */
+	gdouble             clutch_work;      /* J, as well */
 	gdouble             faster[3], turns_faster[3];
 	gdouble             wind[3];
 
@@ -2258,6 +2258,18 @@ lrg_motor_vehicle_get_clutch_work (LrgMotorVehicle *self)
 	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), 0.0);
 
 	return self->clutch_work;
+}
+
+void
+lrg_motor_vehicle_forget_work (LrgMotorVehicle *self)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+
+	self->clutch_work = 0.0;
+	for (i = 0; i < self->n_axles; i++)
+		self->axles[i].rubbed = 0.0;
 }
 
 void

@@ -698,10 +698,9 @@ void lrg_motor_vehicle_set_brake_lining (LrgMotorVehicle *self,
  * @axle: an axle
  *
  * What pads and discs of both sides have made warm, with the hand brake and without what
- * an electric motor took. It is counted for who looks before and after a step, and no
- * state has it.
+ * an electric motor took. No state has it: look after a step, not before one.
  *
- * Returns: J since it was made
+ * Returns: J since lrg_motor_vehicle_forget_work()
  *
  * Since: 0.48
  */
@@ -730,12 +729,24 @@ void lrg_motor_vehicle_set_clutch_strength (LrgMotorVehicle *self,
  *
  * What its clutch has made warm by slipping. It is counted as that of the brakes is.
  *
- * Returns: J since it was made
+ * Returns: J since lrg_motor_vehicle_forget_work()
  *
  * Since: 0.48
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_motor_vehicle_get_clutch_work (LrgMotorVehicle *self);
+
+/**
+ * lrg_motor_vehicle_forget_work:
+ * @self: an #LrgMotorVehicle
+ *
+ * Begins to count anew what clutch and brakes make warm. A motor-vehicle3d does so ahead of
+ * each step of the physics.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_forget_work (LrgMotorVehicle *self);
 
 /**
  * lrg_motor_vehicle_set_uses_fuel:

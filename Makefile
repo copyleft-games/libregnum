@@ -748,6 +748,8 @@ PUBLIC_HEADERS := \
 	src/ground/lrg-ground-weather.h \
 	src/automotive/lrg-car-state.h \
 	src/automotive/lrg-cooling.h \
+	src/automotive/lrg-lubrication.h \
+	src/automotive/lrg-car-wear.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
 	src/automotive/lrg-vehicle-systems.h \
@@ -2124,6 +2126,10 @@ SOURCES := \
 	src/automotive/lrg-car-system.c \
 	src/automotive/lrg-cooling.c \
 	src/automotive/lrg-car-cooling.c \
+	src/automotive/lrg-lubrication.c \
+	src/automotive/lrg-car-oil.c \
+	src/automotive/lrg-car-wear.c \
+	src/automotive/lrg-car-wearing.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \

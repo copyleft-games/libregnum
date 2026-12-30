@@ -22,6 +22,8 @@
  * before what uses it. */
 static const LrgCarSystemClass *const rows[] = {
 	&_lrg_car_cooling_class,
+	&_lrg_car_oil_class,
+	&_lrg_car_wear_class,
 	NULL
 };
 
@@ -440,6 +442,18 @@ _lrg_car_systems_load (LrgCarSystems   *self,
 		if (self->objects[i] != NULL && !loaded[i])
 			make (self, of, i);
 	return TRUE;
+}
+
+void
+_lrg_car_give_strength (LrgCarCase *of)
+{
+	LrgCombustion *engine = lrg_motor_vehicle_get_engine (of->vehicle);
+
+	if (engine != NULL)
+		lrg_combustion_set_strength (engine, LRG_COMBUSTION_FACTOR_WEAR, of->seized ? 0.0 : CLAMP (of->strength, 0.0, 1.0));
+	/* no starter turns it any more */
+	if (of->seized)
+		of->controls->starter = FALSE;
 }
 
 /* ==========================================================================

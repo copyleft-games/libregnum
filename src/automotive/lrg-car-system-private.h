@@ -154,6 +154,9 @@ G_GNUC_INTERNAL gboolean        _lrg_car_systems_load   (LrgCarSystems   *self,
                                                          LrgStateBuffer  *buffer,
                                                          GError         **error);
 
+/* Tells the engine of->strength and of->seized, once all have said theirs: in settle (). */
+G_GNUC_INTERNAL void            _lrg_car_give_strength  (LrgCarCase *of);
+
 /* What was read last is not in the state of a vehicle.  The systems go by it, so a component
  * that has any saves it, and gives it back with this. */
 G_GNUC_INTERNAL void            _lrg_motor_vehicle_put_reading (LrgMotorVehicle       *self,

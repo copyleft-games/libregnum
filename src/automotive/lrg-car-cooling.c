@@ -205,7 +205,10 @@ before (GObject    *object,
 	if (is.strength < 0.99)
 		of->reading->warnings |= LRG_CAR_WARNING_ENGINE;
 	if (is.seized)
+	{
 		of->seized = TRUE;
+		of->controls->starter = FALSE;
+	}
 	if (engine != NULL)
 	{
 		lrg_combustion_set_strength (engine, LRG_COMBUSTION_FACTOR_HEAT, is.strength);
