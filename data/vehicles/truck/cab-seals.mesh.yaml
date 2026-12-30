@@ -5,7 +5,7 @@
 #
 # See cab-seals.shape.yaml.
 shape: cab-seals.shape.yaml
-cell-size: 0.01
+cell-size: 0.0085
 sharp: true
-simplify: 0.001
+simplify: 0.0006
 crease: 30

@@ -87,7 +87,7 @@ shape:
                           children:
                             - *part0
                     - type: round
-                      distance: -0.001
+                      distance: -0.008
                       children:
                         - type: intersect
                           children:

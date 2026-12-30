@@ -133,3 +133,39 @@ shape:
               distance: -0.002
               children:
                 - *part6
+    - type: intersect
+      children:
+        - &part7
+          type: subtract
+          children:
+            - type: round
+              distance: -0.046
+              children:
+                - *part0
+            - type: round
+              distance: -0.088
+              children:
+                - *part0
+        - type: subtract
+          children:
+            - type: round
+              distance: 0.02
+              children:
+                - *part4
+            - type: round
+              distance: -0.016
+              children:
+                - *part4
+    - type: intersect
+      children:
+        - *part7
+        - type: subtract
+          children:
+            - type: round
+              distance: 0.02
+              children:
+                - *part6
+            - type: round
+              distance: -0.016
+              children:
+                - *part6

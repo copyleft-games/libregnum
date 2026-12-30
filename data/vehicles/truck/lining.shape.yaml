@@ -83,7 +83,7 @@ shape:
                     - {type: plane, normal: [0, 0, -1], offset: 0.62}
                 - {type: plane, normal: [1, 0, 0], offset: 0.2}
         - type: round
-          distance: 0.004
+          distance: 0.012
           children:
             - type: intersect
               children:
@@ -98,7 +98,7 @@ shape:
                     - {type: plane, normal: [-1, 0, 0], offset: -0.28}
                 - {type: plane, normal: [0, 0, -1], offset: -0.94}
         - type: round
-          distance: 0.004
+          distance: 0.012
           children:
             - type: intersect
               children:

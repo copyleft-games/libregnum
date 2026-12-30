@@ -2505,10 +2505,10 @@ class TruckCab(Cab):
 
     def lining(self) -> Shape:
         """The dark inside of the walls and the roof."""
-        return cut(self.skin(0.022, 0.051), *[grow(0.004, hole) for _, hole in self.panes], *[grow(0.004, self.door_at(s)) for s in (1, -1)], color=[0.075, 0.075, 0.078])
+        return cut(self.skin(0.022, 0.051), *[grow(0.004, hole) for _, hole in self.panes], *[grow(0.012, self.door_at(s)) for s in (1, -1)], color=[0.075, 0.075, 0.078])
 
     def door_lining(self, s: int) -> Shape:
-        return cut(both(self.skin(0.020, 0.046), grow(-0.001, self.door_at(s))), *[grow(0.004, hole) for _, hole in self.panes], color=[0.060, 0.060, 0.063])
+        return cut(both(self.skin(0.020, 0.046), grow(-0.008, self.door_at(s))), *[grow(0.004, hole) for _, hole in self.panes], color=[0.060, 0.060, 0.063])
 
 
 class Truck(Machine):
@@ -2566,7 +2566,9 @@ class Truck(Machine):
         ring_: Any = lambda hole: cut(grow(0.001, hole), grow(-0.024, hole))
         self.alike("cab", "cab-seals", "The rubber round the fixed panes and the gaps of the doors.", union(
             both(cab.skin(0.072, 0.004), union(ring_(holes["windscreen"]), ring_(holes["rear-window"]))),
-            *[both(cab.skin(0.030, 0.012), cut(grow(0.012, cab.door_at(s)), grow(-0.002, cab.door_at(s)))) for s in (1, -1)], color=black), "trim.rmat", cell=0.010, simplify=0.0010)
+            *[both(cab.skin(0.030, 0.012), cut(grow(0.012, cab.door_at(s)), grow(-0.002, cab.door_at(s)))) for s in (1, -1)],
+            # inside, over the gap between the two linings
+            *[both(cab.skin(0.042, 0.046), cut(grow(0.020, cab.door_at(s)), grow(-0.016, cab.door_at(s)))) for s in (1, -1)], color=black), "trim.rmat", cell=0.0085, simplify=0.0006)
         self.alike("cab", "lining", "What covers the inside of the cab.", union(
             cab.lining(), both(union(
                 # mattress of the rear wall, seams of the roof
