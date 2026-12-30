@@ -379,6 +379,7 @@ Measured on a laptop with 20 threads and the graphics chip of its processor, whi
 | the same with sending it to the chip | 0.7 to 0.9 ms |
 | a field of 900 tiles for the first time | 70 to 120 ms, about 0.1 ms a tile |
 | 1920 by 1080 full of ground, with waiting for the chip | 6 to 8 ms |
+| the same with weather, wet or dry, in rain | 8 to 11 ms |
 | rain on 32 tiles full of ruts, 60 times as fast as outside, without a window | 0.15 to 0.3 ms a picture, 3 ms at worst |
 
 - =tests/test-ground-render --verbose= prints the second, third and last of them on your machine.
