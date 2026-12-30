@@ -215,6 +215,7 @@ A rev counter fits the engine: it ends a little after the rev limit and is red f
 :PROPERTIES:
 :CUSTOM_ID: gauges-see
 :END:
+- [[file:../../guides/dashboard.org][Build a dashboard]], step by step
 - [[file:component.org][Vehicles in a level]]
 - [[file:models.org][Models of vehicles]]
 - [[file:../../guides/build-a-vehicle.org][Build a vehicle]]

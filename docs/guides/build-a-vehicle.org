@@ -138,3 +138,4 @@ Each is on its own, and none is needed:
 :END:
 - [[file:../modules/automotive/index.org][Automotive]]
 - [[file:vehicle-recipes.org][Vehicle recipes]]
+- [[file:dashboard.org][Build a dashboard]]

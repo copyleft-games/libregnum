@@ -382,6 +382,64 @@ test_yaml (void)
 	}
 }
 
+/* The block of the guide under the heading with this CUSTOM_ID. */
+static gchar *
+read_guide (const gchar *id)
+{
+	g_autofree gchar  *page = g_test_build_filename (G_TEST_DIST, "..", "docs", "guides", "dashboard.org", NULL);
+	g_autofree gchar  *mark = g_strdup_printf (":CUSTOM_ID: %s\n", id);
+	g_autofree gchar  *text = NULL;
+	g_autoptr(GError)  error = NULL;
+	const gchar       *from, *to;
+
+	g_assert_true (g_file_get_contents (page, &text, NULL, &error));
+	g_assert_no_error (error);
+	from = strstr (text, mark);
+	g_assert_nonnull (from);
+	from = strstr (from, "#+begin_src yaml");
+	g_assert_nonnull (from);
+	from = strchr (from, '\n') + 1;
+	to = strstr (from, "#+end_src");
+	g_assert_nonnull (to);
+	return g_strndup (from, (gsize) (to - from));
+}
+
+static void
+test_guide (void)
+{
+	g_autofree gchar             *file = read_guide ("dashboard-cluster");
+	g_autofree gchar             *nodes = read_guide ("dashboard-one");
+	g_autofree gchar             *text = g_strconcat ("type: level\nname: guide\nnodes:\n", nodes, NULL);
+	g_autofree gchar             *data = g_test_build_filename (G_TEST_DIST, "..", "data", "vehicles", NULL);
+	g_autoptr(GError)             error = NULL;
+	g_autoptr(LrgGaugeSet)        set = lrg_gauge_set_new_from_data (file, -1, "guide", &error);
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(LrgLevel)           level = NULL;
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	LrgComponent                 *car, *revs, *speed;
+	gfloat                        goes, turns;
+	guint                         i;
+
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_gauge_set_get_n_gauges (set), ==, 5);
+	level = lrg_level_serializer_load_from_data (serializer, text, -1, &error);
+	g_assert_no_error (error);
+	g_setenv ("LRG_VEHICLE_PATH", data, TRUE);
+	lrg_world3d_ensure_physics (world);
+	g_assert_true (lrg_level_instantiate_3d (level, world, NULL, &error));
+	car = lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Car"), LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+	revs = lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "dial-revs"), LRG_TYPE_GAUGE_COMPONENT);
+	speed = lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "dial-speed"), LRG_TYPE_GAUGE_COMPONENT);
+	g_object_set (car, "throttle", 0.5f, NULL);
+	for (i = 0; i < 300; i++)
+		lrg_world3d_step (world, TEST_CAR_STEP);
+	g_object_get (car, "speed", &goes, "rpm", &turns, NULL);
+	g_assert_cmpfloat (goes, >, 5.0f);
+	g_assert_cmpfloat_with_epsilon (lrg_gauge_get_shown (lrg_gauge_set_get_gauge (lrg_gauge_component_get_set (LRG_GAUGE_COMPONENT (speed)), 0)), goes * 3.6, 4.0);
+	g_assert_cmpfloat_with_epsilon (lrg_gauge_get_shown (lrg_gauge_set_get_gauge (lrg_gauge_component_get_set (LRG_GAUGE_COMPONENT (revs)), 0)), turns * 0.001, 0.4);
+	g_unsetenv ("LRG_VEHICLE_PATH");
+}
+
 /* Those that show a value of the game keep it. */
 static void
 test_by_hand (void)
@@ -649,6 +707,7 @@ main (int    argc,
 	g_test_add_func ("/gauges/yaml", test_yaml);
 	g_test_add_func ("/gauges/by-hand", test_by_hand);
 	g_test_add_func ("/gauges/dashboard", test_dashboard);
+	g_test_add_func ("/gauges/guide", test_guide);
 	g_test_add_func ("/gauges/machine", test_machine);
 	g_test_add_func ("/gauges/only-looks", test_only_looks);
 	g_test_add_func ("/gauges/gpu/picture", test_picture);
