@@ -145,11 +145,13 @@ Two or three friends can be [[file:../modules/replay/rollback.org][spectators]] 
 |--------------+---------+------|
 | shots, blasts, panes, weather, gas | =LrgAirNet= | [[file:../modules/air/multiplayer.org][Air]] |
 | switches, fuses, burnt cables, controls | =LrgElectricNet= | [[file:../modules/electric/multiplayer.org][Electricity]] |
+| cars and trucks, the own one without a delay | =LrgVehicleNet= and =LrgVehicleReplica= | [[file:../modules/automotive/net.org][Vehicles]] |
+| ruts, holes, heaps | =LrgGroundNet= | [[file:../modules/ground/net.org][Ground]] |
 | animals and people | =LrgLifeReplicator= | [[file:../modules/life/multiplayer.org][Creatures]] |
 | craters, broken walls, debris | =LrgMmoDestructionReplicator= | [[file:../modules/mmo/destruction-replication.org][Destruction]] |
 | everything else near a player | =LrgMmoReplicator= | [[file:../modules/mmo/index.org][MMO]] |
 
-In a rollback game none of these is needed: register each system's object with the =LrgSimulation=, and set =deterministic= where it has it.
+In a rollback game none of these is needed: register each system's object with the =LrgSimulation=, and set =deterministic= where it has it. A level with cars also needs an =LrgDynamicsState=, registered last, and gives each car its player's =LrgMotorInput=: [[file:../modules/automotive/net.org::#vehicle-net-rollback][Vehicles in a rollback session]].
 
 ** Before you ship
 :PROPERTIES:

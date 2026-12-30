@@ -32,6 +32,11 @@ The last part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: driver
 - =LrgVehicleTelemetry= ([[file:modules/automotive/tuning.org::#auto-tuning-telemetry][page]]) records a vehicle, and writes and reads CSV.
 - =LrgVehicleSetupView= ([[file:modules/automotive/tuning.org::#auto-tuning-screen][page]]) is a setup screen for a game, for mouse and pad. Demo: [[file:examples/tuning.org][Tuning]].
 - In the editor the page [[file:editor/vehicles.org::#editor-vehicles-tune][Tune]] of the Vehicle panel, =lrgeditorctl vehicle setup= and =vehicle bench=, and the MCP tools =vehicle_setup= and =vehicle_bench=.
+- *Vehicles over a network* ([[file:modules/automotive/net.org][page]]): =LrgVehicleNet= on a server that decides, =LrgVehicleReplica= on a player's machine. The own car is simulated at once and put right when the server says something else; others are shown between two records, with wheels, steering, sounds, faults and dents. 1.6 kB/s for a car in sight at 20 pages a second.
+- =LrgMotorInput=: all that a driver does in a tick, in 9 bytes, or as actions of an =LrgInputSnapshot=.
+- =LrgDynamicsState= ([[file:modules/physics/dynamics.org::#dynamics-state][page]]): all bodies of a world and their contacts as a state object, so that cars that touch things go through a rollback to the bit.
+- *Ground over a network* ([[file:modules/ground/net.org][page]]): =LrgGroundNet= sends the rows of columns that changed, deflated and within a budget, finds by sums where a guest's ground is another, and tells of blasts.
+- Fixed: =tire_air= and =brakes= took numbers of wheels from a car whose body slept. After a state was loaded these were others than before, so a car with these systems could part from a run without a rollback.
 
 ** 0.49.0
 :PROPERTIES:

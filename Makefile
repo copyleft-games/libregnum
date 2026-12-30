@@ -470,6 +470,7 @@ PUBLIC_HEADERS := \
 	src/physics/lrg-collision-model.h \
 	src/physics/lrg-character-controller.h \
 	src/physics/lrg-dynamics.h \
+	src/physics/lrg-dynamics-state.h \
 	src/physics/lrg-physics-shape.h \
 	src/physics/lrg-collide.h \
 	src/physics/lrg-broadphase.h \
@@ -751,6 +752,7 @@ PUBLIC_HEADERS := \
 	src/ground/lrg-ground.h \
 	src/ground/lrg-ground-shape.h \
 	src/ground/lrg-ground-wheel.h \
+	src/ground/lrg-ground-net.h \
 	src/ground/lrg-ground-tool.h \
 	src/ground/lrg-ground-component.h \
 	src/ground/lrg-ground-tool-component.h \
@@ -790,6 +792,9 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-car-glass.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
+	src/automotive/lrg-motor-input.h \
+	src/automotive/lrg-vehicle-net.h \
+	src/automotive/lrg-vehicle-replica.h \
 	src/automotive/lrg-vehicle-systems.h \
 	src/automotive/lrg-combustion-sound.h \
 	src/automotive/lrg-tire-sound.h \
@@ -1813,6 +1818,7 @@ SOURCES := \
 	src/physics/lrg-collision-model.c \
 	src/physics/lrg-character-controller.c \
 	src/physics/lrg-dynamics.c \
+	src/physics/lrg-dynamics-state.c \
 	src/physics/lrg-body-state.c \
 	src/physics/lrg-physics-shape.c \
 	src/physics/lrg-collide.c \
@@ -1901,6 +1907,7 @@ SOURCES := \
 	src/net/lrg-net-client.c \
 	src/net/lrg-net-stats.c \
 	src/net/lrg-lag-compensator.c \
+	src/net/lrg-squeeze.c \
 	src/net/lrg-secure-link.c \
 	src/net/lrg-datagram-socket.c \
 	src/net/lrg-virtual-internet.c \
@@ -2167,6 +2174,7 @@ SOURCES := \
 	src/ground/lrg-ground.c \
 	src/ground/lrg-ground-shape.c \
 	src/ground/lrg-ground-wheel.c \
+	src/ground/lrg-ground-net.c \
 	src/ground/lrg-ground-tool.c \
 	src/ground/lrg-ground-component.c \
 	src/ground/lrg-ground-tool-component.c \
@@ -2228,6 +2236,10 @@ SOURCES := \
 	src/automotive/lrg-car-glass-row.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
+	src/automotive/lrg-motor-input.c \
+	src/automotive/lrg-vehicle-net.c \
+	src/automotive/lrg-vehicle-net-wire.c \
+	src/automotive/lrg-vehicle-replica.c \
 	src/automotive/lrg-vehicle-systems.c \
 	src/automotive/lrg-combustion-sound.c \
 	src/automotive/lrg-tire-sound.c \

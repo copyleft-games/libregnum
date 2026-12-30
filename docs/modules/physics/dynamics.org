@@ -149,6 +149,12 @@ Joints are =LrgPhysicsConstraint= subclasses ([[file:contact-solver.org][the con
 :END:
 Render at the interpolated pose to hide the fixed-step stutter: =lrg_dynamics_world_get_interpolation_alpha()= is the leftover time as a fraction of a substep, and =lrg_dynamics_world_get_interpolated_pose()= blends each body's pose before and after the last substep with it (lerp and normalised lerp). A teleport resets the blend.
 
+*** All of a world as a state object (0.50)
+:PROPERTIES:
+:CUSTOM_ID: dynamics-state
+:END:
+=LrgDynamicsState= is all bodies of a world that move and what the solver remembers of their contacts, as an =LrgSimStateful=. Register it with an =LrgSimulation= after everything else that has to do with this world. What lies on or against something else then goes on to the bit after a rollback. Which bodies there are is structure: a state of a world with others is refused with =LRG_DYNAMICS_ERROR_STATE=, damaged numbers with =LRG_DYNAMICS_ERROR_INVALID=, and nothing has changed then. Joints begin cold. =lrg_dynamics_state_get_world()= says whose it is.
+
 *** Contact state: the solver's memory, for another world (internal, 0.18.1)
 :PROPERTIES:
 :CUSTOM_ID: contact-state

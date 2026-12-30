@@ -89,6 +89,9 @@ TEST_SOURCES := \
 	test-relay.c \
 	test-fan-out.c \
 	test-electric-net.c \
+	test-vehicle-rollback.c \
+	test-vehicle-net.c \
+	test-ground-net.c \
 	test-life-net.c \
 	test-nat-traversal.c \
 	test-lrgrelay.c \

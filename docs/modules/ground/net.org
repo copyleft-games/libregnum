@@ -1,0 +1,187 @@
+#+title: Ground over a network
+#+description: Ruts, holes and heaps of a server on the machines of its players: what is sent, how much, and how a difference is found and put right
+#+authors: Zach Podbielniak
+#+categories: libregnum ground net
+#+created: 2026-12-30T10:00:00-05:00
+#+updated: 2026-12-30T10:00:00-05:00
+#+version: 0.1
+
+* Ground over a network
+:PROPERTIES:
+:CUSTOM_ID: ground-net
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Ground]]* > Ground over a network
+#+end_quote
+
+=LrgGroundNet= keeps the ground of players as the server's is. The host sends only what is another than by nature, row by row, and only when it has changed. Somebody who comes late gets everything in the same way, the nearest first, over as many pages as it takes.
+
+It opens no socket. Messages are =GBytes= for the transport that a game has. They may be lost, doubled or overtake each other. For a small match that is played by rollback none of this is needed: the ground is a state object there, see [[file:../automotive/net.org::#vehicle-net-rollback][vehicles in a rollback session]].
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: ground-net-quick
+:END:
+#+begin_src c :snippet run
+#include <libregnum.h>
+#include <math.h>
+
+static void
+cover (gdouble         x,
+       gdouble         z,
+       LrgGroundCover *out,
+       gpointer        data)
+{
+	out->surface = 0.0;
+	out->n_layers = 1;
+	out->soils[0] = 0;
+	out->thickness[0] = 0.5;
+}
+
+/* the same soils and the same cover on all machines */
+static LrgGround *
+make (void)
+{
+	LrgGround    *ground = lrg_ground_new (0.1);
+	LrgGroundSoil soil;
+
+	lrg_ground_soil_init (&soil, LRG_GROUND_SOIL_LOAM);
+	lrg_ground_add_soil (ground, &soil, NULL, NULL);
+	lrg_ground_set_cover_func (ground, cover, NULL, NULL);
+	return ground;
+}
+
+int
+main (void)
+{
+	g_autoptr(LrgGround)    there = make (), here = make ();
+	g_autoptr(LrgGroundNet) host = lrg_ground_net_new (there, TRUE);
+	g_autoptr(LrgGroundNet) guest = lrg_ground_net_new (here, FALSE);
+	gdouble                 one, two;
+	guint                   i;
+
+	lrg_ground_dig (there, 1.0, 1.0, 0.5, -0.3, NULL);
+	for (i = 0; i < 300; i++)
+	{
+		lrg_ground_step (there, 1.0 / 60.0);
+		lrg_ground_net_update (host);
+		if (i % 3 == 0)
+		{
+			g_autoptr(GBytes) page = lrg_ground_net_build_page (host, 0, 0.0, 0.0, 200.0, 1200, NULL);
+			g_autoptr(GBytes) reply = NULL;
+
+			if (page != NULL && !lrg_ground_net_take_page (guest, page, NULL))
+				return 1;
+			reply = lrg_ground_net_make_reply (guest);
+			if (reply != NULL && !lrg_ground_net_take_reply (host, 0, reply, NULL))
+				return 1;
+		}
+	}
+	one = lrg_ground_get_height (there, 1.0, 1.0);
+	two = lrg_ground_get_height (here, 1.0, 1.0);
+	g_print ("%.3f m on the host, %.3f m here\n", one, two);
+	return one < -0.1 && fabs (one - two) < 0.002 ? 0 : 1;
+}
+#+end_src
+
+In a level the ground is that of a =ground3d=: =lrg_ground_component_get_ground()=.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: ground-net-api
+:END:
+| Function | Side | What it does |
+|----------+------+--------------|
+| =lrg_ground_net_new()= | | a ground, and whether this machine decides |
+| =lrg_ground_net_is_host()= | | that |
+| =lrg_ground_net_update()= | host | looks what changed, after each step |
+| =lrg_ground_net_build_page()= | host | what a viewer does not have yet, within a radius and a budget of 1000 bytes or more; =NULL= when there is nothing to say |
+| =lrg_ground_net_take_reply()= | host | what has arrived there |
+| =lrg_ground_net_tell_blast()= | host | tells guests that something went off |
+| =lrg_ground_net_forget()= | host | a viewer has gone. When the same player comes back, both sides begin anew: a new =LrgGroundNet= on that machine |
+| =lrg_ground_net_take_page()= | guest | lays it down |
+| =lrg_ground_net_make_reply()= | guest | what has arrived; =NULL= when nothing came |
+| =lrg_ground_net_get_counters()= | | pages, rows, and what had to be put right |
+
+The signal =blast= tells a guest of a blast with its place and charge, once each. Give it to =lrg_ground_component_blast()=, and earth flies here as it does there. The crater of the host comes over the one that this makes. Who joins two seconds later or more is not told, and sees the crater.
+
+** Why wheels and tools are not sent as events
+:PROPERTIES:
+:CUSTOM_ID: ground-net-why
+:END:
+A blast is an event: a place and a charge, a few numbers that are exact. Wheels and tools are not.
+
+- What a wheel does to soil hangs on its load, its place and its slip in every substep, and on the ground as it was, to the last bit. A guest has other cars rounded and in the past, so its rut would be another one after a few metres.
+- To make it the same, all of these numbers would have to be sent exactly for every wheel in every substep. That is far more than the rut itself.
+- A blade or a bucket is the same with more numbers: the load in the bucket is part of what comes next.
+- An event that is lost, or comes after another one, spoils everything after it. A row that is lost is sent again as it is now.
+
+So what is sent is what came of it.
+
+** How it is done
+:PROPERTIES:
+:CUSTOM_ID: ground-net-how
+:END:
+A tile has 32 rows of 32 columns. The host keeps a version for each row, which counts up when the rounded columns are others. It knows which version each viewer has, from what the viewer says has arrived. A row is sent when it has been quiet for 15 updates, so that the second wheel in the same rut costs nothing more, or after 60 when it never gets quiet. What was not heard of for 20 updates is sent again.
+
+Rounding is what makes it small: thickness to 1 mm, density to 1/100 of what is natural, the pressure that it bore to 8 steps a doubling. Layers thinner than half a millimetre are left out. The host's own ground is not rounded: it is the same to the bit as without a network.
+
+Every tile that has been quiet for a second is compared now and then: the host sends a sum of its rows, and the guest says when its own is another. The tile is sent anew then, at most every five seconds. This finds what a guest's own wheels did to it, and everything else that should not have happened.
+
+The books stay right on a guest: what a row brings or takes counts as added or taken, and =lrg_ground_balances()= holds.
+
+** Not trusted
+:PROPERTIES:
+:CUSTOM_ID: ground-net-trust
+:END:
+A message is read whole and checked before any of it counts. One that cannot be is refused with =G_IO_ERROR_INVALID_DATA=, one of another version with =G_IO_ERROR_NOT_SUPPORTED=, and nothing has changed then. A guest can only say what has arrived and which tiles look wrong. The first about pages that were made, the second at most every five seconds a tile, so a guest that lies only gets its own ground later or once more.
+
+** Numbers
+:PROPERTIES:
+:CUSTOM_ID: ground-net-costs
+:END:
+Measured by =tests/test-ground-net.c= on a grid of 10 cm, 20 pages a second, without what the transport adds:
+
+| What | |
+|------+-|
+| A car at 10 m/s, four wheels with loads that jump about between 2.5 and 5.5 kN, a driver who weaves | 5.2 kB/s down, 0.2 kB/s up |
+| Ground at rest | 0.13 kB/s, the sums |
+| Somebody late, 60 tiles with six even ruts of 30 m | 4.9 kB, 0.4 s in pages of 1000 bytes |
+| Off at most, after it has come | 0.5 mm a layer |
+| An update of the host, 66 tiles at rest | below 0.001 ms |
+| The first page of a viewer | 2.7 ms |
+
+The loads of the first row are random from one step to the next, so nothing in that rut repeats and it squeezes badly. An even rut costs far less, as the third row shows. This is beside the [[file:../automotive/net.org::#vehicle-net-costs][bytes of the car itself]].
+
+** On the wire
+:PROPERTIES:
+:CUSTOM_ID: ground-net-wire
+:END:
+Version 1, little-endian. Every message begins with =L=, =g=, the version and its kind.
+
+A page, =P=: its number (4), how many blasts (1), for each its number (4), place (3 x 8) and charge (8), 1 when a sum follows (1), and then the tile (2 x 4) and its sum (4), the size of the rows (4), and the rows, deflated.
+
+The rows: how many tiles (1); for each its place (2 x 4) and a bit for each row (4); then for all rows a bit for each column that is not as by nature (4). After that one kind of number after the other for all columns, since equal kinds squeeze well: how many layers (1), and for each layer its soil (1), the low and the high byte of its thickness in mm less that of the column before, its density (1) and what it bore (1).
+
+A reply, =A=: the newest page (4), a bit for each of the 32 before it (4), how many tiles are wrong (1, at most 8) and their places (2 x 4 each).
+
+A change of any of this counts up the version.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: ground-net-limits
+:END:
+- Both sides need the same grid, soils, cover and shape. That is not checked: another cover shows as repairs that never end.
+- [[file:snow-and-water.org][Weather]] is not sent. Each side runs its own from the same numbers, and what it does to soil is put right by the rows. Water and frost in the ground are not compared.
+- What a guest does to a tile that is untouched on the host stays, for the host has no sum of it. A guest should press ground only with its own car, which drives on the host too.
+- A rut appears a quarter of a second behind the wheel, and the wheels of others stand on the ground that is here.
+- What an entity has picked up, as the load of a bucket, is not part of this.
+- Do not put a guest's ground into the =LrgSimulation= of an =LrgVehicleReplica=: it would go back in time when the car does, and what came meanwhile would be lost until the next comparison.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: ground-net-see
+:END:
+- [[file:../automotive/net.org][Vehicles over a network]]
+- [[file:../../guides/multiplayer.org][Shipping a multiplayer game]]
+- [[file:../mmo/destruction-replication.org][Destruction over a network]]

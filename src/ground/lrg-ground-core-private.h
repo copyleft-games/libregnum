@@ -134,6 +134,12 @@ G_GNUC_INTERNAL void _lrg_ground_core_take (Column *c, guint which, gint64 mass)
 G_GNUC_INTERNAL void _lrg_ground_core_thicken (Layer *layer, gint64 mass, gdouble thickness, gdouble borne);
 G_GNUC_INTERNAL void _lrg_ground_core_touch (LrgGround *self, gint x, gint z);
 
+/* ---- lrg-ground.c, for LrgGroundNet ---- */
+
+/* Gives a column the layers of @now, or makes it as it is by nature when that is NULL.  The books
+ * stay right, and nothing begins to slide by it. */
+G_GNUC_INTERNAL void _lrg_ground_core_replace (LrgGround *self, gint x, gint z, const Column *now);
+
 /* ---- lrg-ground.c, for shapes ---- */
 
 G_GNUC_INTERNAL void _lrg_ground_core_forget (LrgGround *self);
