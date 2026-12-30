@@ -40,6 +40,8 @@ The second part of [[file:epics/wheels-and-ground.org][Wheels and Ground]].
 - *What a bucket holds is seen*, and falls out of it as lumps.
 - *Four demos*: [[file:examples/offroad-run.org][off the road]], a [[file:examples/bulldozer.org][bulldozer]], an [[file:examples/excavator.org][excavator]], and [[file:examples/tnt-craters.org][craters]].
 - =air-charge3d= has =echo=: the rumble that comes back after a bang. 0, as before, unless it is set.
+- *Fix*: a level or a project may switch systems of vehicles (=fuel=, =ground=, …) before there is any vehicle; such names were called unknown.
+- *Fix*: a film of soil thinner than 1 mm on another is not drawn as the whole ground, as it was beside tracks in snow.
 - *Heights changed in place*: =lrg_dynamics_world_set_heights()= gives a heightfield other heights, and what lies elsewhere on it sleeps on.
 - *Fix*: a shape that meets more than 64 triangles of a heightfield or a mesh lost the contacts found last, and could lean or sink on that side. Results of such scenes change; all others stay the same to the bit.
 - =joint3d= finds its target by =target-name= too, and =collide: false= keeps its two bodies from touching.
