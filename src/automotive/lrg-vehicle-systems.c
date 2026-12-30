@@ -25,7 +25,16 @@ static const System systems[] = {
 	{ LRG_VEHICLE_SYSTEM_FUEL, "vehicles: the tank gets empty; off: never", "nothing to speak of", TRUE, FALSE },
 	{ LRG_VEHICLE_SYSTEM_TIRE_WEAR, "vehicles: tires lose their tread; off: they stay as they are", "nothing to speak of", TRUE, FALSE },
 	{ LRG_VEHICLE_SYSTEM_TIRE_HEAT, "vehicles: tires get warm and grip by it; off: always as warm as they like best", "nothing to speak of", FALSE, FALSE },
-	{ LRG_VEHICLE_SYSTEM_GROUND, "wheels sink into ground that gives, where a level has it; off: it is hard", "up to 0.9 ms a step for a car in soil", TRUE, TRUE }
+	{ LRG_VEHICLE_SYSTEM_GROUND, "wheels sink into ground that gives, where a level has it; off: it is hard", "up to 0.9 ms a step for a car in soil", TRUE, TRUE },
+	{ LRG_VEHICLE_SYSTEM_ELECTRIC, "vehicles: battery, alternator, fuses; off: lamps, horn and starter just work", "", FALSE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_BRAKE_FLUID, "vehicles: brakes by fluid in lines that can leak; off: the pedal brakes directly", "", FALSE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_BRAKE_HEAT, "vehicles: hot brakes fade; off: never", "", FALSE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_TIRE_AIR, "vehicles: tires lose air and burst; off: the pressure of the file", "", FALSE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_COOLING, "vehicles: the engine gets hot; off: always warm, never too hot", "", FALSE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_OIL, "vehicles: oil with pressure, lost or used up; off: there is always enough", "", FALSE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_WEAR, "vehicles: clutch, pads, belts and engine wear; off: they last for ever", "", FALSE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_CABIN, "vehicles: warmth and moisture in the cabin; off: no climate", "", FALSE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_GLASS, "vehicles: fog, frost and rain on the panes; off: clear ones", "", FALSE, FALSE }
 };
 
 GType

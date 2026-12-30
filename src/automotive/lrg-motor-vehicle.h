@@ -644,6 +644,20 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_motor_vehicle_get_low (LrgMotorVehicle *self);
 
 /**
+ * lrg_motor_vehicle_set_starter_strength:
+ * @self: an #LrgMotorVehicle
+ * @strength: 0 to 1; 1 at first
+ *
+ * What the starter does when it is asked to turn: 1 with a full battery, less with a weak
+ * one, 0 with none. It is not in the state of the vehicle: who sets it says so for each step.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_starter_strength (LrgMotorVehicle *self,
+                                             gdouble          strength);
+
+/**
  * lrg_motor_vehicle_set_brake_share:
  * @self: an #LrgMotorVehicle
  * @axle: an axle

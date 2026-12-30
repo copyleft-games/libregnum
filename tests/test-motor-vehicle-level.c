@@ -202,7 +202,7 @@ test_systems (void)
 		/* ground that gives is only where somebody put it */
 		g_assert_cmpint (lrg_vehicle_system_is_on (NULL, LRG_VEHICLE_PRESET_UNSAID, names[n]), ==, g_str_equal (names[n], LRG_VEHICLE_SYSTEM_GROUND));
 	}
-	g_assert_cmpuint (n, ==, 4);
+	g_assert_cmpuint (n, ==, 13);
 	g_assert_cmpint (lrg_vehicle_preset_has (LRG_VEHICLE_PRESET_FULL, "weight"), ==, LRG_SUBSTANCE_SWITCH_UNSAID);
 
 	open_road (&road, TRUE);

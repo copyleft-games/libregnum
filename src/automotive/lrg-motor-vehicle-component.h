@@ -18,6 +18,7 @@
 
 #include "../lrg-version.h"
 #include "../ecs/lrg-component.h"
+#include "lrg-car-state.h"
 #include "lrg-motor-vehicle.h"
 #include "lrg-motor-vehicle-def.h"
 #include "lrg-vehicle-systems.h"
@@ -89,6 +90,63 @@ LrgMotorVehicleDef * lrg_motor_vehicle_component_get_def (LrgMotorVehicleCompone
 LRG_AVAILABLE_IN_ALL
 void lrg_motor_vehicle_component_set_def (LrgMotorVehicleComponent *self,
                                           LrgMotorVehicleDef       *def);
+
+/**
+ * lrg_motor_vehicle_component_get_system:
+ * @self: an #LrgMotorVehicleComponent
+ * @name: a system, as %LRG_VEHICLE_SYSTEM_BRAKE_FLUID
+ *
+ * The object that works out a system of this car. Two systems may be one object.
+ *
+ * Returns: (transfer none) (nullable): it, or %NULL while the system is off and for those
+ *   that have no object of their own
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+GObject * lrg_motor_vehicle_component_get_system (LrgMotorVehicleComponent *self,
+                                                  const gchar              *name);
+
+/**
+ * lrg_motor_vehicle_component_get_switches:
+ * @self: an #LrgMotorVehicleComponent
+ * @out: (out caller-allocates): where to put them
+ *
+ * What the driver has switched on.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_component_get_switches (LrgMotorVehicleComponent *self,
+                                               LrgCarSwitches           *out);
+
+/**
+ * lrg_motor_vehicle_component_set_switches:
+ * @self: an #LrgMotorVehicleComponent
+ * @switches: what the driver switches on; numbers out of range are taken as the nearest
+ *
+ * The same as the properties, all at once.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_component_set_switches (LrgMotorVehicleComponent *self,
+                                               const LrgCarSwitches     *switches);
+
+/**
+ * lrg_motor_vehicle_component_read_car:
+ * @self: an #LrgMotorVehicleComponent
+ * @out: (out caller-allocates): where to put it
+ *
+ * All that gauges show, also of systems that are off.
+ *
+ * Returns: %FALSE without a vehicle, and then all of @out is 0
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_component_read_car (LrgMotorVehicleComponent *self,
+                                               LrgCarReading            *out);
 
 #define LRG_TYPE_DRIVE_SURFACE_COMPONENT (lrg_drive_surface_component_get_type ())
 

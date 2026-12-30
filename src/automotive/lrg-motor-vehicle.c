@@ -160,6 +160,7 @@ struct _LrgMotorVehicle
 	gdouble             turns, pulls;  /* rad/s and N m of the crank, or of the rotor of an electric one */
 	gdouble             motor_pulls, motor_takes;   /* N m, and W of its battery */
 	gboolean            uses_fuel;
+	gdouble             starter_strength; /* said for each step by who knows of a battery */
 	gdouble             faster[3], turns_faster[3];
 	gdouble             wind[3];
 
@@ -741,6 +742,7 @@ lrg_motor_vehicle_class_init (LrgMotorVehicleClass *klass)
 static void
 lrg_motor_vehicle_init (LrgMotorVehicle *self)
 {
+	self->starter_strength = 1.0;
 	self->body = G_MAXUINT;
 	self->along = FEELERS_ALONG;
 	self->across = 1;
@@ -2099,7 +2101,7 @@ lrg_motor_vehicle_set_controls (LrgMotorVehicle        *self,
 		return;
 	self->controls = next;
 	lrg_combustion_set_ignition (self->engine, next.ignition);
-	lrg_combustion_set_cranking (self->engine, next.starter);
+	lrg_combustion_set_cranking (self->engine, next.starter ? self->starter_strength : 0.0);
 	wake (self);
 }
 
@@ -2173,6 +2175,19 @@ lrg_motor_vehicle_get_low (LrgMotorVehicle *self)
 	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), FALSE);
 
 	return self->low;
+}
+
+void
+lrg_motor_vehicle_set_starter_strength (LrgMotorVehicle *self,
+                                        gdouble          strength)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+
+	strength = tame (strength, 0.0, 1.0);
+	if (strength == self->starter_strength)
+		return;
+	self->starter_strength = strength;
+	lrg_combustion_set_cranking (self->engine, self->controls.starter ? strength : 0.0);
 }
 
 void

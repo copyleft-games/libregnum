@@ -28,11 +28,17 @@
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "../world3d/lrg-world3d.h"
 #include "../ground/lrg-ground-component.h"
+#include "../life/lrg-life-component.h"
+#include "lrg-car-system-private.h"
 #include "lrg-drive-private.h"
 #include "lrg-motor-vehicle-component.h"
 #include "lrg-tire-look-private.h"
 
 #define STATE_VERSION 1
+/* and with what is switched on and the systems of a car */
+#define STATE_VERSION_CAR 2
+/* steps from one look at the weather to the next */
+#define AIRING 15
 #define WHEELS        (LRG_MOTOR_VEHICLE_AXLES * 2)
 /* turns of a steering wheel by those of the front wheels, as in common cars */
 #define STEERING_RATIO 15.0
@@ -71,6 +77,8 @@ struct _LrgMotorVehicleComponent
 	gboolean            tires_give;  /* also to look at */
 	LrgMotorControls    controls;
 	LrgGearboxMode      mode;
+	LrgCarSwitches      switches;
+	LrgConditions       air;         /* where no life3d says it */
 
 	LrgMotorVehicleDef *def;
 	LrgMotorVehicle    *vehicle;
@@ -90,6 +98,13 @@ struct _LrgMotorVehicleComponent
 	gdouble             steer[2];    /* of the front, before and now */
 	gboolean            looked;      /* for its entities */
 	gboolean            placed;
+
+	/* the systems of a car; with none on, nothing below is used */
+	LrgCarSystems      *systems;
+	LrgCarReading       reading;
+	LrgConditions       outside;
+	guint               aired;       /* steps until it is looked at again */
+	gdouble             blinking;    /* s that indicators are on, while nothing works them out */
 
 	gchar              *save_id;
 	GBytes             *saved;       /* waits for the body to be there */
@@ -127,6 +142,25 @@ enum
 	PROP_HAND_BRAKE,
 	PROP_IGNITION,
 	PROP_STARTER,
+	PROP_LIGHTS,
+	PROP_INDICATOR,
+	PROP_HAZARD,
+	PROP_HORN,
+	PROP_WIPERS,
+	PROP_WASHER,
+	PROP_BLOWER,
+	PROP_WARMTH,
+	PROP_SCREEN,
+	PROP_RECIRCULATE,
+	PROP_COOLER,
+	PROP_REAR_HEATER,
+	PROP_WINDOW_FL,
+	PROP_WINDOW_FR,
+	PROP_WINDOW_RL,
+	PROP_WINDOW_RR,
+	PROP_AIR_TEMPERATURE,
+	PROP_AIR_HUMIDITY,
+	PROP_RAIN,
 	PROP_SPEED,
 	PROP_RPM,
 	PROP_GEAR,
@@ -149,6 +183,8 @@ enum
 
 static GParamSpec *properties[N_PROPS];
 static GParamSpec *surface_properties[N_SURFACE_PROPS];
+
+static gboolean get_body (LrgMotorVehicleComponent *self, LrgBodyState *out);
 
 /* ==========================================================================
  * The ground
@@ -269,6 +305,93 @@ give_aids (LrgMotorVehicleComponent *self)
 		g_warning ("motor-vehicle3d: %s", error->message);
 }
 
+/* What the systems of the car see and change. */
+static void
+lay_out_case (LrgMotorVehicleComponent  *self,
+              LrgCarCase                *of,
+              LrgMotorVehicleSpec       *spec,
+              LrgMotorControls          *controls,
+              LrgCarReading             *reading)
+{
+	memset (of, 0, sizeof *of);
+	lrg_motor_vehicle_get_spec (self->vehicle, spec);
+	*controls = self->controls;
+	of->component = LRG_COMPONENT (self);
+	of->world = self->home;
+	of->entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	of->vehicle = self->vehicle;
+	of->def = self->def;
+	of->spec = spec;
+	of->switches = &self->switches;
+	of->controls = controls;
+	of->reading = reading;
+	of->outside = self->outside;
+	of->pressure = 101325.0;
+}
+
+/* The weather where it is, now and then: it changes slowly, and a look costs. */
+static void
+feel_air (LrgMotorVehicleComponent *self)
+{
+	LrgLifeComponent *life;
+	LrgOutdoors      *outdoors;
+	LrgBodyState      body;
+
+	if (self->aired > 0)
+	{
+		self->aired--;
+		return;
+	}
+	self->aired = AIRING - 1;
+	self->outside = self->air;
+	life = self->home != NULL ? lrg_life_component_find (self->home) : NULL;
+	outdoors = life != NULL && lrg_life_component_get_life (life) != NULL ? lrg_life_get_outdoors (lrg_life_component_get_life (life)) : NULL;
+	if (outdoors != NULL && get_body (self, &body))
+	{
+		/* above its roof, which is no shelter from the rain that falls on it */
+		const gdouble at[3] = { (gdouble) body.numbers[0], (gdouble) body.numbers[1] + 2.5, (gdouble) body.numbers[2] };
+
+		lrg_outdoors_sample (outdoors, at, 1.0, &self->outside);
+	}
+}
+
+/* Makes the systems that are switched on, and drops the others. */
+static void
+choose_systems (LrgMotorVehicleComponent *self)
+{
+	GObject                               *thing = (GObject *) lrg_component_get_entity (LRG_COMPONENT (self));
+	const LrgCarSystemClass *const        *rows;
+	g_autofree guint                      *parts = NULL;
+	LrgCarCase                             of;
+	LrgMotorVehicleSpec                    spec;
+	LrgMotorControls                       controls;
+	gboolean                               any = FALSE;
+	guint                                  n, i, k;
+
+	rows = _lrg_car_system_list (&n);
+	parts = g_new0 (guint, n + 1);
+	for (i = 0; i < n; i++)
+	{
+		for (k = 0; k < LRG_CAR_SYSTEM_NAMES && rows[i]->names[k] != NULL; k++)
+			if (lrg_vehicle_system_is_on (thing, self->preset, rows[i]->names[k]))
+				parts[i] |= 1u << k;
+		any |= parts[i] != 0;
+	}
+	if (self->systems == NULL && !any)
+		return;
+	if (self->systems == NULL)
+	{
+		self->systems = _lrg_car_systems_new ();
+		self->aired = 0;
+	}
+	feel_air (self);
+	lay_out_case (self, &of, &spec, &controls, &self->reading);
+	_lrg_car_begin_reading (&of);
+	_lrg_car_systems_choose (self->systems, &of, parts);
+	if (!any)
+		g_clear_pointer (&self->systems, _lrg_car_systems_free);
+}
+
 /* What is simulated: asked again when anybody has said something else. */
 static void
 ask_switches (LrgMotorVehicleComponent *self)
@@ -293,6 +416,7 @@ ask_switches (LrgMotorVehicleComponent *self)
 		lrg_tire_set_wears (tire, wears);
 		lrg_tire_set_warms (tire, warms);
 	}
+	choose_systems (self);
 	/* asking makes switches known, which counts as saying something */
 	self->asked = lrg_substance_parts_get_generation ();
 	self->asked_once = TRUE;
@@ -338,6 +462,7 @@ static void
 forget_vehicle (LrgMotorVehicleComponent *self)
 {
 	let_go (self);
+	g_clear_pointer (&self->systems, _lrg_car_systems_free);
 	g_clear_object (&self->vehicle);
 	g_clear_object (&self->def);
 	self->tried = FALSE;
@@ -647,9 +772,11 @@ client_pre_step (GObject          *client,
 {
 	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (client);
 	LrgDynamicsWorld         *has = NULL;
+	LrgCarCase                of;
+	LrgMotorVehicleSpec       spec;
+	LrgMotorControls          controls;
 	guint                     body;
 
-	(void) dt;
 	(void) find_body (self, &body);
 	if (body == LRG_PHYSICS_NO_BODY)
 	{
@@ -667,7 +794,18 @@ client_pre_step (GObject          *client,
 	if (self->saved != NULL)
 		put_saved (self);
 	ask_switches (self);
-	lrg_motor_vehicle_set_controls (self->vehicle, &self->controls);
+	/* seen only, so nobody saves it */
+	self->blinking = self->switches.hazard || self->switches.indicator != 0 ? self->blinking + (gdouble) dt : 0.0;
+	if (self->systems == NULL)
+	{
+		lrg_motor_vehicle_set_controls (self->vehicle, &self->controls);
+		return;
+	}
+	feel_air (self);
+	lay_out_case (self, &of, &spec, &controls, &self->reading);
+	_lrg_car_begin_reading (&of);
+	_lrg_car_systems_before (self->systems, &of, (gdouble) dt);
+	lrg_motor_vehicle_set_controls (self->vehicle, &controls);
 }
 
 static void
@@ -678,9 +816,17 @@ client_post_step (GObject          *client,
 	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (client);
 	guint                     body;
 
-	(void) dt;
 	if (self->vehicle == NULL)
 		return;
+	if (self->systems != NULL)
+	{
+		LrgCarCase          of;
+		LrgMotorVehicleSpec spec;
+		LrgMotorControls    controls;
+
+		lay_out_case (self, &of, &spec, &controls, &self->reading);
+		_lrg_car_systems_after (self->systems, &of, (gdouble) dt);
+	}
 	body = lrg_motor_vehicle_get_body (self->vehicle, NULL);
 	if (body != LRG_PHYSICS_NO_BODY)
 		remember_places (self, physics, body);
@@ -761,6 +907,127 @@ lrg_motor_vehicle_component_get_state_id (LrgSimStateful *stateful)
 }
 
 static void
+write_switches (const LrgCarSwitches *is,
+                LrgStateBuffer       *buffer)
+{
+	guint i;
+
+	lrg_state_buffer_write_uint32 (buffer, (guint32) is->lights);
+	lrg_state_buffer_write_int32 (buffer, is->indicator);
+	lrg_state_buffer_write_uint32 (buffer, is->wipers);
+	lrg_state_buffer_write_uint32 (buffer, (is->hazard ? 1u : 0u) | (is->horn ? 2u : 0u) | (is->washer ? 4u : 0u) | (is->recirculate ? 8u : 0u) |
+	                               (is->cooler ? 16u : 0u) | (is->rear_heater ? 32u : 0u));
+	lrg_state_buffer_write_double (buffer, is->blower);
+	lrg_state_buffer_write_double (buffer, is->warmth);
+	lrg_state_buffer_write_double (buffer, is->screen);
+	for (i = 0; i < LRG_CAR_WINDOWS; i++)
+		lrg_state_buffer_write_double (buffer, is->windows[i]);
+}
+
+static gboolean
+read_switches (LrgCarSwitches  *is,
+               LrgStateBuffer  *buffer,
+               GError         **error)
+{
+	gdouble shares[3 + LRG_CAR_WINDOWS];
+	guint32 lights, bits;
+	guint   i;
+
+	memset (is, 0, sizeof *is);
+	lights = lrg_state_buffer_read_uint32 (buffer);
+	is->indicator = lrg_state_buffer_read_int32 (buffer);
+	is->wipers = lrg_state_buffer_read_uint32 (buffer);
+	bits = lrg_state_buffer_read_uint32 (buffer);
+	for (i = 0; i < G_N_ELEMENTS (shares); i++)
+		shares[i] = lrg_state_buffer_read_double (buffer);
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	for (i = 0; i < G_N_ELEMENTS (shares) && shares[i] >= 0.0 && shares[i] <= 1.0; i++)
+		;
+	if (i < G_N_ELEMENTS (shares) || lights > LRG_CAR_LIGHTS_HIGH || is->indicator < -1 || is->indicator > 1 || is->wipers > 3 || bits > 63)
+	{
+		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "Switches cannot be turned to that");
+		return FALSE;
+	}
+	is->lights = (LrgCarLights) lights;
+	is->hazard = (bits & 1u) != 0;
+	is->horn = (bits & 2u) != 0;
+	is->washer = (bits & 4u) != 0;
+	is->recirculate = (bits & 8u) != 0;
+	is->cooler = (bits & 16u) != 0;
+	is->rear_heater = (bits & 32u) != 0;
+	is->blower = shares[0];
+	is->warmth = shares[1];
+	is->screen = shares[2];
+	for (i = 0; i < LRG_CAR_WINDOWS; i++)
+		is->windows[i] = shares[3 + i];
+	return TRUE;
+}
+
+/* The weather that it last looked at, and what was read last: a step after a load is that
+ * without one. */
+static void
+write_air (LrgMotorVehicleComponent *self,
+           LrgStateBuffer           *buffer)
+{
+	const LrgConditions *air = &self->outside;
+
+	lrg_state_buffer_write_uint32 (buffer, self->aired);
+	lrg_state_buffer_write_double (buffer, self->reading.odometer);
+	lrg_state_buffer_write_double (buffer, air->temperature);
+	lrg_state_buffer_write_double (buffer, air->humidity);
+	lrg_state_buffer_write_double (buffer, air->wind[0]);
+	lrg_state_buffer_write_double (buffer, air->wind[1]);
+	lrg_state_buffer_write_double (buffer, air->wind[2]);
+	lrg_state_buffer_write_double (buffer, air->rain);
+	lrg_state_buffer_write_double (buffer, air->sun);
+	lrg_state_buffer_write_double (buffer, air->clouds);
+	lrg_state_buffer_write_double (buffer, air->cover);
+	lrg_state_buffer_write_double (buffer, air->indoors);
+	lrg_state_buffer_write_double (buffer, air->water);
+}
+
+static gboolean
+read_air (LrgMotorVehicleComponent  *self,
+          LrgStateBuffer            *buffer,
+          GError                   **error)
+{
+	LrgConditions air;
+	guint32       aired;
+	gdouble       metres, is[11];
+	guint         i;
+
+	aired = lrg_state_buffer_read_uint32 (buffer);
+	metres = lrg_state_buffer_read_double (buffer);
+	for (i = 0; i < G_N_ELEMENTS (is); i++)
+		is[i] = lrg_state_buffer_read_double (buffer);
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	for (i = 0; i < G_N_ELEMENTS (is) && isfinite (is[i]); i++)
+		;
+	if (i < G_N_ELEMENTS (is) || aired >= AIRING || !(metres >= 0.0 && metres < 1e12) || !(is[0] > 0.0 && is[0] < 2000.0))
+	{
+		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "There is no such weather");
+		return FALSE;
+	}
+	air.temperature = is[0];
+	air.humidity = is[1];
+	air.wind[0] = is[2];
+	air.wind[1] = is[3];
+	air.wind[2] = is[4];
+	air.rain = is[5];
+	air.sun = is[6];
+	air.clouds = is[7];
+	air.cover = is[8];
+	air.indoors = is[9];
+	air.water = is[10];
+	self->outside = air;
+	self->aired = aired;
+	self->reading.odometer = metres;
+	return TRUE;
+}
+
+static void
 lrg_motor_vehicle_component_save_state (LrgSimStateful *stateful,
                                         LrgStateBuffer *buffer)
 {
@@ -769,8 +1036,11 @@ lrg_motor_vehicle_component_save_state (LrgSimStateful *stateful,
 	const gboolean            there = ensure_vehicle (self);
 	LrgBodyState              body;
 	const gboolean            has_body = there && get_body (self, &body);
+	const LrgCarSwitches      none = { 0 };
+	/* nothing switched on and no system: a save is as it was before there were any */
+	const gboolean            more = self->systems != NULL || memcmp (&none, &self->switches, sizeof none) != 0;
 
-	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
+	lrg_state_buffer_write_uint32 (buffer, more ? STATE_VERSION_CAR : STATE_VERSION);
 	lrg_state_buffer_write_double (buffer, is->throttle);
 	lrg_state_buffer_write_double (buffer, is->brake);
 	lrg_state_buffer_write_double (buffer, is->clutch);
@@ -785,6 +1055,77 @@ lrg_motor_vehicle_component_save_state (LrgSimStateful *stateful,
 		_lrg_body_state_write (&body, buffer);
 	if (there)
 		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->vehicle), buffer);
+	if (more)
+	{
+		write_switches (&self->switches, buffer);
+		lrg_state_buffer_write_boolean (buffer, self->systems != NULL);
+		if (self->systems != NULL)
+		{
+			write_air (self, buffer);
+			_lrg_car_systems_save (self->systems, buffer);
+		}
+	}
+}
+
+/* What is switched on and the systems of the car.  Which there are is said here and now:
+ * others that were saved are passed over, and those that were not begin anew. */
+static gboolean
+load_car (LrgMotorVehicleComponent  *self,
+          gboolean                   saved,
+          LrgStateBuffer            *buffer,
+          GError                   **error)
+{
+	LrgCarSwitches      switches = { 0 };
+	g_autofree guint   *none = NULL;
+	LrgCarCase          of;
+	LrgMotorVehicleSpec spec;
+	LrgMotorControls    controls;
+	LrgConditions       now = self->outside;
+	guint               aired = self->aired, n;
+	gboolean            had = FALSE;
+
+	if (saved)
+	{
+		if (!read_switches (&switches, buffer, error))
+			return FALSE;
+		had = lrg_state_buffer_read_boolean (buffer);
+		if (had && !read_air (self, buffer, error))
+			return FALSE;
+		if (!lrg_state_buffer_check (buffer, error))
+			return FALSE;
+	}
+	self->switches = switches;
+	if (self->vehicle == NULL)
+		return TRUE;
+	/* they have to be there to take what was saved of them */
+	now = self->outside;
+	aired = self->aired;
+	self->asked_once = FALSE;
+	ask_switches (self);
+	if (!had && self->systems == NULL)
+		return TRUE;
+	if (had)
+	{
+		self->outside = now;
+		self->aired = aired;
+	}
+	lay_out_case (self, &of, &spec, &controls, &self->reading);
+	if (self->systems != NULL && had)
+		return _lrg_car_systems_load (self->systems, &of, buffer, error);
+	if (had)
+	{
+		LrgCarSystems *passing = _lrg_car_systems_new ();
+		gboolean       good = _lrg_car_systems_load (passing, &of, buffer, error);
+
+		_lrg_car_systems_free (passing);
+		return good;
+	}
+	(void) _lrg_car_system_list (&n);
+	none = g_new0 (guint, n + 1);
+	_lrg_car_systems_choose (self->systems, &of, none);
+	self->asked_once = FALSE;
+	ask_switches (self);
+	return TRUE;
 }
 
 static gboolean
@@ -814,7 +1155,7 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 		_lrg_body_state_read (&body, buffer);
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	if (version != STATE_VERSION || there != ensure_vehicle (self) || !(is.throttle >= 0.0 && is.throttle <= 1.0) || !(is.brake >= 0.0 && is.brake <= 1.0) ||
+	if (version < STATE_VERSION || version > STATE_VERSION_CAR || there != ensure_vehicle (self) || !(is.throttle >= 0.0 && is.throttle <= 1.0) || !(is.brake >= 0.0 && is.brake <= 1.0) ||
 	    !(is.clutch >= 0.0 && is.clutch <= 1.0) || !(is.steer >= -1.0 && is.steer <= 1.0) || !(is.hand_brake >= 0.0 && is.hand_brake <= 1.0) ||
 	    (has_body && (!there || !_lrg_body_state_is_sane (&body) || !get_body (self, &now))))
 	{
@@ -822,6 +1163,8 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 		return FALSE;
 	}
 	if (there && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->vehicle), buffer, error))
+		return FALSE;
+	if (!load_car (self, version == STATE_VERSION_CAR, buffer, error))
 		return FALSE;
 	if (has_body)
 	{
@@ -916,6 +1259,12 @@ lrg_motor_vehicle_component_saveable_init (LrgSaveableInterface *iface)
  * The class
  * ========================================================================== */
 
+static gdouble
+get_share (gdouble value)
+{
+	return value >= 0.0 ? MIN (value, 1.0) : 0.0;
+}
+
 LrgMotorVehicle *
 lrg_motor_vehicle_component_get_vehicle (LrgMotorVehicleComponent *self)
 {
@@ -930,6 +1279,90 @@ lrg_motor_vehicle_component_get_def (LrgMotorVehicleComponent *self)
 	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), NULL);
 
 	return ensure_vehicle (self) ? self->def : NULL;
+}
+
+GObject *
+lrg_motor_vehicle_component_get_system (LrgMotorVehicleComponent *self,
+                                        const gchar              *name)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), NULL);
+	g_return_val_if_fail (name != NULL, NULL);
+
+	if (ensure_vehicle (self))
+		ask_switches (self);
+	return self->systems != NULL ? _lrg_car_systems_get (self->systems, name) : NULL;
+}
+
+void
+lrg_motor_vehicle_component_get_switches (LrgMotorVehicleComponent *self,
+                                          LrgCarSwitches           *out)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self));
+	g_return_if_fail (out != NULL);
+
+	*out = self->switches;
+}
+
+void
+lrg_motor_vehicle_component_set_switches (LrgMotorVehicleComponent *self,
+                                          const LrgCarSwitches     *switches)
+{
+	LrgCarSwitches next;
+	guint          i;
+
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self));
+	g_return_if_fail (switches != NULL);
+
+	/* member by member, so that there is nothing between them that differs */
+	memset (&next, 0, sizeof next);
+	next.lights = CLAMP (switches->lights, LRG_CAR_LIGHTS_OFF, LRG_CAR_LIGHTS_HIGH);
+	next.indicator = CLAMP (switches->indicator, -1, 1);
+	next.hazard = switches->hazard != FALSE;
+	next.horn = switches->horn != FALSE;
+	next.wipers = MIN (switches->wipers, 3);
+	next.washer = switches->washer != FALSE;
+	next.blower = get_share (switches->blower);
+	next.warmth = get_share (switches->warmth);
+	next.screen = get_share (switches->screen);
+	next.recirculate = switches->recirculate != FALSE;
+	next.cooler = switches->cooler != FALSE;
+	next.rear_heater = switches->rear_heater != FALSE;
+	for (i = 0; i < LRG_CAR_WINDOWS; i++)
+		next.windows[i] = get_share (switches->windows[i]);
+	self->switches = next;
+}
+
+gboolean
+lrg_motor_vehicle_component_read_car (LrgMotorVehicleComponent *self,
+                                      LrgCarReading            *out)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), FALSE);
+	g_return_val_if_fail (out != NULL, FALSE);
+
+	memset (out, 0, sizeof *out);
+	if (!ensure_vehicle (self))
+		return FALSE;
+	if (self->systems != NULL)
+		*out = self->reading;
+	else
+	{
+		LrgCarCase          of;
+		LrgMotorVehicleSpec spec;
+		LrgMotorControls    controls;
+
+		lay_out_case (self, &of, &spec, &controls, out);
+		of.outside = self->air;
+		_lrg_car_begin_reading (&of);
+	}
+	if (self->systems == NULL || _lrg_car_systems_get (self->systems, LRG_VEHICLE_SYSTEM_ELECTRIC) == NULL)
+	{
+		/* 90 times a minute, lit for a little more than half of it */
+		const gboolean dark = fmod (self->blinking, 60.0 / 90.0) > 0.36;
+
+		if (dark)
+			out->lit[LRG_CAR_LOAD_LEFT] = out->lit[LRG_CAR_LOAD_RIGHT] = 0.0;
+	}
+	return TRUE;
 }
 
 void
@@ -1018,6 +1451,63 @@ lrg_motor_vehicle_component_get_property (GObject    *object,
 	case PROP_WHEEL_ANGLE:
 		g_value_set_float (value, self->wheel_angle);
 		break;
+	case PROP_LIGHTS:
+		g_value_set_enum (value, self->switches.lights);
+		break;
+	case PROP_INDICATOR:
+		g_value_set_int (value, self->switches.indicator);
+		break;
+	case PROP_HAZARD:
+		g_value_set_boolean (value, self->switches.hazard);
+		break;
+	case PROP_HORN:
+		g_value_set_boolean (value, self->switches.horn);
+		break;
+	case PROP_WIPERS:
+		g_value_set_uint (value, self->switches.wipers);
+		break;
+	case PROP_WASHER:
+		g_value_set_boolean (value, self->switches.washer);
+		break;
+	case PROP_BLOWER:
+		g_value_set_float (value, (gfloat) self->switches.blower);
+		break;
+	case PROP_WARMTH:
+		g_value_set_float (value, (gfloat) self->switches.warmth);
+		break;
+	case PROP_SCREEN:
+		g_value_set_float (value, (gfloat) self->switches.screen);
+		break;
+	case PROP_RECIRCULATE:
+		g_value_set_boolean (value, self->switches.recirculate);
+		break;
+	case PROP_COOLER:
+		g_value_set_boolean (value, self->switches.cooler);
+		break;
+	case PROP_REAR_HEATER:
+		g_value_set_boolean (value, self->switches.rear_heater);
+		break;
+	case PROP_WINDOW_FL:
+		g_value_set_float (value, (gfloat) self->switches.windows[0]);
+		break;
+	case PROP_WINDOW_FR:
+		g_value_set_float (value, (gfloat) self->switches.windows[1]);
+		break;
+	case PROP_WINDOW_RL:
+		g_value_set_float (value, (gfloat) self->switches.windows[2]);
+		break;
+	case PROP_WINDOW_RR:
+		g_value_set_float (value, (gfloat) self->switches.windows[3]);
+		break;
+	case PROP_AIR_TEMPERATURE:
+		g_value_set_float (value, (gfloat) (self->air.temperature));
+		break;
+	case PROP_AIR_HUMIDITY:
+		g_value_set_float (value, (gfloat) (self->air.humidity));
+		break;
+	case PROP_RAIN:
+		g_value_set_float (value, (gfloat) (self->air.rain * 3.6e+06));
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -1084,6 +1574,66 @@ lrg_motor_vehicle_component_set_property (GObject      *object,
 		break;
 	case PROP_STARTER:
 		self->controls.starter = g_value_get_boolean (value);
+		break;
+	case PROP_LIGHTS:
+		self->switches.lights = g_value_get_enum (value);
+		break;
+	case PROP_INDICATOR:
+		self->switches.indicator = g_value_get_int (value);
+		break;
+	case PROP_HAZARD:
+		self->switches.hazard = g_value_get_boolean (value);
+		break;
+	case PROP_HORN:
+		self->switches.horn = g_value_get_boolean (value);
+		break;
+	case PROP_WIPERS:
+		self->switches.wipers = g_value_get_uint (value);
+		break;
+	case PROP_WASHER:
+		self->switches.washer = g_value_get_boolean (value);
+		break;
+	case PROP_BLOWER:
+		self->switches.blower = (gdouble) g_value_get_float (value);
+		break;
+	case PROP_WARMTH:
+		self->switches.warmth = (gdouble) g_value_get_float (value);
+		break;
+	case PROP_SCREEN:
+		self->switches.screen = (gdouble) g_value_get_float (value);
+		break;
+	case PROP_RECIRCULATE:
+		self->switches.recirculate = g_value_get_boolean (value);
+		break;
+	case PROP_COOLER:
+		self->switches.cooler = g_value_get_boolean (value);
+		break;
+	case PROP_REAR_HEATER:
+		self->switches.rear_heater = g_value_get_boolean (value);
+		break;
+	case PROP_WINDOW_FL:
+		self->switches.windows[0] = (gdouble) g_value_get_float (value);
+		break;
+	case PROP_WINDOW_FR:
+		self->switches.windows[1] = (gdouble) g_value_get_float (value);
+		break;
+	case PROP_WINDOW_RL:
+		self->switches.windows[2] = (gdouble) g_value_get_float (value);
+		break;
+	case PROP_WINDOW_RR:
+		self->switches.windows[3] = (gdouble) g_value_get_float (value);
+		break;
+	case PROP_AIR_TEMPERATURE:
+		self->air.temperature = (gdouble) g_value_get_float (value);
+		self->aired = 0;
+		break;
+	case PROP_AIR_HUMIDITY:
+		self->air.humidity = (gdouble) g_value_get_float (value);
+		self->aired = 0;
+		break;
+	case PROP_RAIN:
+		self->air.rain = (gdouble) g_value_get_float (value) / 3.6e+06;
+		self->aired = 0;
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1285,6 +1835,158 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	 */
 	properties[PROP_TIRES_GIVE] = g_param_spec_boolean ("tires-give", NULL, "Whether tires are drawn pressed flat by the ground", TRUE,
 	                                                    G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgMotorVehicleComponent:lights:
+	 *
+	 * What the light switch is turned to.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_LIGHTS] = g_param_spec_enum ("lights", NULL, "What the light switch is turned to", LRG_TYPE_CAR_LIGHTS, LRG_CAR_LIGHTS_OFF, rw);
+	/**
+	 * LrgMotorVehicleComponent:indicator:
+	 *
+	 * -1 blinks on the left, 1 on the right, 0 not.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_INDICATOR] = g_param_spec_int ("indicator", NULL, "-1 blinks on the left, 1 on the right, 0 not", -1, 1, 0, rw);
+	/**
+	 * LrgMotorVehicleComponent:hazard:
+	 *
+	 * Whether both sides blink.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_HAZARD] = g_param_spec_boolean ("hazard", NULL, "Whether both sides blink", FALSE, rw);
+	/**
+	 * LrgMotorVehicleComponent:horn:
+	 *
+	 * Whether the horn is pressed.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_HORN] = g_param_spec_boolean ("horn", NULL, "Whether the horn is pressed", FALSE, rw);
+	/**
+	 * LrgMotorVehicleComponent:wipers:
+	 *
+	 * 0 off, 1 now and then, 2 slow, 3 fast.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_WIPERS] = g_param_spec_uint ("wipers", NULL, "0 off, 1 now and then, 2 slow, 3 fast", 0, 3, 0, rw);
+	/**
+	 * LrgMotorVehicleComponent:washer:
+	 *
+	 * Whether water goes on the windscreen.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_WASHER] = g_param_spec_boolean ("washer", NULL, "Whether water goes on the windscreen", FALSE, rw);
+	/**
+	 * LrgMotorVehicleComponent:blower:
+	 *
+	 * 0 to 1: the fan of the heater.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_BLOWER] = g_param_spec_float ("blower", NULL, "0 to 1: the fan of the heater", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgMotorVehicleComponent:warmth:
+	 *
+	 * 0 to 1: how much of its air goes through the heater.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_WARMTH] = g_param_spec_float ("warmth", NULL, "0 to 1: how much of its air goes through the heater", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgMotorVehicleComponent:screen:
+	 *
+	 * 0 to 1: how much of it blows on the windscreen; the rest into the cabin.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_SCREEN] = g_param_spec_float ("screen", NULL, "0 to 1: how much of it blows on the windscreen; the rest into the cabin", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgMotorVehicleComponent:recirculate:
+	 *
+	 * Whether the fan takes the air of the cabin instead of that outside.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_RECIRCULATE] = g_param_spec_boolean ("recirculate", NULL, "Whether the fan takes the air of the cabin instead of that outside", FALSE, rw);
+	/**
+	 * LrgMotorVehicleComponent:cooler:
+	 *
+	 * Whether the air conditioning is on.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_COOLER] = g_param_spec_boolean ("cooler", NULL, "Whether the air conditioning is on", FALSE, rw);
+	/**
+	 * LrgMotorVehicleComponent:rear-heater:
+	 *
+	 * Whether the wires in the rear window are on.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_REAR_HEATER] = g_param_spec_boolean ("rear-heater", NULL, "Whether the wires in the rear window are on", FALSE, rw);
+	/**
+	 * LrgMotorVehicleComponent:window-front-left:
+	 *
+	 * 0 to 1: how far it is open.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_WINDOW_FL] = g_param_spec_float ("window-front-left", NULL, "0 to 1: how far it is open", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgMotorVehicleComponent:window-front-right:
+	 *
+	 * 0 to 1: how far it is open.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_WINDOW_FR] = g_param_spec_float ("window-front-right", NULL, "0 to 1: how far it is open", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgMotorVehicleComponent:window-rear-left:
+	 *
+	 * 0 to 1: how far it is open.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_WINDOW_RL] = g_param_spec_float ("window-rear-left", NULL, "0 to 1: how far it is open", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgMotorVehicleComponent:window-rear-right:
+	 *
+	 * 0 to 1: how far it is open.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_WINDOW_RR] = g_param_spec_float ("window-rear-right", NULL, "0 to 1: how far it is open", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgMotorVehicleComponent:air-temperature:
+	 *
+	 * K of the air around it, where no `life3d` says it.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_AIR_TEMPERATURE] = g_param_spec_float ("air-temperature", NULL, "K of the air around it, where no life3d says it", 150.0f, 350.0f, 283.15f, rw);
+	/**
+	 * LrgMotorVehicleComponent:air-humidity:
+	 *
+	 * 0 to 1 of the air around it, where no `life3d` says it.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_AIR_HUMIDITY] = g_param_spec_float ("air-humidity", NULL, "0 to 1 of the air around it, where no life3d says it", 0.0f, 1.0f, 0.75f, rw);
+	/**
+	 * LrgMotorVehicleComponent:rain:
+	 *
+	 * mm an hour that falls on it, where no `life3d` says it.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_RAIN] = g_param_spec_float ("rain", NULL, "mm an hour that falls on it, where no life3d says it", 0.0f, 500.0f, 0.0f, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -1295,6 +1997,8 @@ lrg_motor_vehicle_component_init (LrgMotorVehicleComponent *self)
 	self->tires_give = TRUE;
 	self->refused = LRG_PHYSICS_NO_BODY;
 	self->controls.ignition = TRUE;
+	lrg_conditions_init (&self->air);
+	self->outside = self->air;
 	self->mode = LRG_GEARBOX_MODE_DRIVE;
 	/* so that levels and the editor know the names */
 	(void) lrg_vehicle_system_list ();

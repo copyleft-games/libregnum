@@ -59,6 +59,87 @@ G_BEGIN_DECLS
 #define LRG_VEHICLE_SYSTEM_GROUND "ground"
 
 /**
+ * LRG_VEHICLE_SYSTEM_ELECTRIC:
+ *
+ * Battery, alternator, wires and fuses. Off: lamps, horn and starter just work.
+ *
+ * Since: 0.48
+ */
+#define LRG_VEHICLE_SYSTEM_ELECTRIC "car-electric"
+
+/**
+ * LRG_VEHICLE_SYSTEM_BRAKE_FLUID:
+ *
+ * Pedal, circuits and lines with fluid that can leak. Off: the pedal brakes directly.
+ *
+ * Since: 0.48
+ */
+#define LRG_VEHICLE_SYSTEM_BRAKE_FLUID "brake-fluid"
+
+/**
+ * LRG_VEHICLE_SYSTEM_BRAKE_HEAT:
+ *
+ * Brakes get hot and fade. Off: never.
+ *
+ * Since: 0.48
+ */
+#define LRG_VEHICLE_SYSTEM_BRAKE_HEAT "brake-heat"
+
+/**
+ * LRG_VEHICLE_SYSTEM_TIRE_AIR:
+ *
+ * Tires lose air, burst and are pumped up. Off: they keep the pressure of the file.
+ *
+ * Since: 0.48
+ */
+#define LRG_VEHICLE_SYSTEM_TIRE_AIR "tire-air"
+
+/**
+ * LRG_VEHICLE_SYSTEM_COOLING:
+ *
+ * Coolant, radiator, thermostat and fan. Off: the engine is always warm and never too hot.
+ *
+ * Since: 0.48
+ */
+#define LRG_VEHICLE_SYSTEM_COOLING "cooling"
+
+/**
+ * LRG_VEHICLE_SYSTEM_OIL:
+ *
+ * Oil that has pressure, gets hot and can be lost. Off: there is always enough.
+ *
+ * Since: 0.48
+ */
+#define LRG_VEHICLE_SYSTEM_OIL "oil"
+
+/**
+ * LRG_VEHICLE_SYSTEM_WEAR:
+ *
+ * Clutch, brake pads, belts and the engine wear. Off: they last for ever.
+ *
+ * Since: 0.48
+ */
+#define LRG_VEHICLE_SYSTEM_WEAR "mechanical-wear"
+
+/**
+ * LRG_VEHICLE_SYSTEM_CABIN:
+ *
+ * Warmth and moisture inside, heater and air conditioning. Off: there is no climate.
+ *
+ * Since: 0.48
+ */
+#define LRG_VEHICLE_SYSTEM_CABIN "cabin"
+
+/**
+ * LRG_VEHICLE_SYSTEM_GLASS:
+ *
+ * Fog, frost, rain and wipers on the panes. Off: they are clear.
+ *
+ * Since: 0.48
+ */
+#define LRG_VEHICLE_SYSTEM_GLASS "glass"
+
+/**
  * LrgVehiclePreset:
  * @LRG_VEHICLE_PRESET_UNSAID: as the level, the game or the project say; off without them
  * @LRG_VEHICLE_PRESET_SIMPLE: none of the systems

@@ -17,6 +17,7 @@
 #include <yaml-glib.h>
 
 #include "../graphics/lrg-terrain-asset-private.h"
+#include "lrg-car-system-private.h"
 #include "lrg-motor-vehicle-def.h"
 
 #define ANY 1e12
@@ -30,6 +31,7 @@ struct _LrgMotorVehicleDef
 	gdouble             mass;
 	gdouble             centre[3];
 	gdouble             inertia[3];
+	gpointer           *parts;      /* of the systems of a car, one for each row of their table */
 };
 
 G_DEFINE_FINAL_TYPE (LrgMotorVehicleDef, lrg_motor_vehicle_def, G_TYPE_OBJECT)
@@ -227,6 +229,9 @@ read_fields (TerrainReader *rd,
 
 		for (field = fields; field->key != NULL && !g_str_equal (field->key, key); field++)
 			;
+		/* read by the system that it is of */
+		if (field->key == NULL && fields == vehicle_fields && _lrg_car_system_is_key (key))
+			continue;
 		if (field->key == NULL)
 			return _lrg_terrain_rd_fail (rd, p, "unknown key");
 		to = G_STRUCT_MEMBER_P (thing, field->at);
@@ -550,7 +555,8 @@ read_vehicle (LrgMotorVehicleDef *self,
 			if (!(self->inertia[i] > 0.0) || self->inertia[i] >= self->inertia[(i + 1) % 3] + self->inertia[(i + 2) % 3])
 				return _lrg_terrain_rd_fail (rd, "/inertia", "no body has these: each is less than the other two together");
 	}
-	return TRUE;
+	self->parts = _lrg_car_system_read_parts (rd, map, &self->spec, self->mass);
+	return self->parts != NULL;
 }
 
 /* ==========================================================================
@@ -561,6 +567,7 @@ static void
 lrg_motor_vehicle_def_finalize (GObject *object)
 {
 	g_free (LRG_MOTOR_VEHICLE_DEF (object)->name);
+	_lrg_car_system_free_parts (LRG_MOTOR_VEHICLE_DEF (object)->parts);
 	G_OBJECT_CLASS (lrg_motor_vehicle_def_parent_class)->finalize (object);
 }
 
@@ -647,6 +654,13 @@ lrg_motor_vehicle_def_get_aids (LrgMotorVehicleDef *self,
 	g_return_if_fail (aids != NULL);
 
 	*aids = self->aids;
+}
+
+gconstpointer
+_lrg_motor_vehicle_def_get_part (LrgMotorVehicleDef *self,
+                                 guint               row)
+{
+	return self->parts != NULL ? self->parts[row] : NULL;
 }
 
 gdouble
