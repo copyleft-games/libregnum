@@ -19,6 +19,7 @@
 #include "../lrg-version.h"
 #include "../ecs/lrg-component.h"
 #include "lrg-crumple.h"
+#include "lrg-occupant.h"
 #include "lrg-car-state.h"
 #include "lrg-motor-vehicle.h"
 #include "lrg-motor-vehicle-def.h"
@@ -256,5 +257,21 @@ LrgCrumple * lrg_motor_vehicle_component_get_crumple (LrgMotorVehicleComponent *
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_motor_vehicle_component_is_crashing (LrgMotorVehicleComponent *self);
+
+/**
+ * lrg_motor_vehicle_component_get_occupant:
+ * @self: an #LrgMotorVehicleComponent
+ * @seat: which seat
+ *
+ * Who sits there, to see where they are thrown and what they suffer. Do not step it: the car
+ * does.
+ *
+ * Returns: (transfer none) (nullable): it, or %NULL while nobody is there or the system is off
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+LrgOccupant * lrg_motor_vehicle_component_get_occupant (LrgMotorVehicleComponent *self,
+                                                       LrgOccupantSeat           seat);
 
 G_END_DECLS

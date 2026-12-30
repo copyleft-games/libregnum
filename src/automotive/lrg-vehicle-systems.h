@@ -149,6 +149,16 @@ G_BEGIN_DECLS
 #define LRG_VEHICLE_SYSTEM_CRUMPLE "crumple"
 
 /**
+ * LRG_VEHICLE_SYSTEM_OCCUPANTS:
+ *
+ * People on the front seats are thrown forward in a crash, held by belt and airbag, and what
+ * they suffer is measured. Off: the driver is only seen.
+ *
+ * Since: 0.49
+ */
+#define LRG_VEHICLE_SYSTEM_OCCUPANTS "occupants"
+
+/**
  * LrgVehiclePreset:
  * @LRG_VEHICLE_PRESET_UNSAID: as the level, the game or the project say; off without them
  * @LRG_VEHICLE_PRESET_SIMPLE: none of the systems
