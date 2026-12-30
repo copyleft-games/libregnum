@@ -403,8 +403,12 @@ test_looks (void)
 	/* each soil is taken for what it is */
 	for (i = LRG_GROUND_SOIL_SAND; i <= LRG_GROUND_SOIL_SNOW; i++)
 	{
+		LrgGroundLook known;
+
+		lrg_ground_look_init (&known, (LrgGroundSoilKind) i);
 		g_assert_true (lrg_ground_renderer_get_look (renderer, i, &look));
 		g_assert_cmpint (look.grain, ==, i);
+		g_assert_cmpfloat (fabsf (look.color[0] - known.color[0]), <, 1e-6f);
 	}
 	g_assert_false (lrg_ground_renderer_get_look (renderer, 6, &look));
 	/* one that comes later too */
