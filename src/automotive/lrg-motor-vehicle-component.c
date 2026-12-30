@@ -31,18 +31,22 @@
 #include "../life/lrg-life-component.h"
 #include "lrg-car-crumple-private.h"
 #include "lrg-car-doors-private.h"
+#include "lrg-car-occupants-private.h"
 #include "lrg-crumple-look-private.h"
 #include "../person/lrg-person-component.h"
 #include "lrg-car-system-private.h"
 #include "lrg-drive-private.h"
 #include "lrg-motor-vehicle-component.h"
+#include "lrg-restraint-look-private.h"
 #include "lrg-tire-look-private.h"
 
 #define STATE_VERSION 1
 /* and with what is switched on and the systems of a car */
 #define STATE_VERSION_CAR 2
-/* and with a door that is open */
-#define STATE_VERSION_DOORS 3
+/* and with a byte that says what more there is: bits of SAVED_ */
+#define STATE_VERSION_MORE 3
+#define SAVED_DOORS  (1u << 0)  /* a door that is open */
+#define SAVED_PEOPLE (1u << 1)  /* who is in it, when that is not the driver with the belt on */
 /* steps from one look at the weather to the next */
 #define AIRING 15
 #define WHEELS        (LRG_MOTOR_VEHICLE_AXLES * 2)
@@ -88,6 +92,8 @@ struct _LrgMotorVehicleComponent
 	LrgCarSwitches      switches;
 	LrgCarSwitches      felt;        /* what the systems are told: a broken window is an open one */
 	LrgCarDoors         doors;
+	guint               people;      /* bits by LrgOccupantSeat */
+	guint               unbelted;
 	LrgConditions       air;         /* where no life3d says it */
 
 	LrgMotorVehicleDef *def;
@@ -107,6 +113,11 @@ struct _LrgMotorVehicleComponent
 	gfloat              pedal_rest[3][3];
 	gdouble             steer[2];    /* of the front, before and now */
 	LrgCrumpleLook     *dents;       /* once it has a frame that yields */
+	LrgRestraintLook   *restraints;  /* belts and airbags, once they were drawn */
+	LrgPersonComponent *sitters[LRG_OCCUPANT_SEAT_LAST];   /* weak */
+	LrgOccupantReading  sat[LRG_OCCUPANT_SEAT_LAST];       /* a step ago */
+	gboolean            has_sat[LRG_OCCUPANT_SEAT_LAST];
+	gfloat              between;     /* 0: that is drawn .. 1: now */
 	gboolean            looked;      /* for its entities */
 	gboolean            placed;
 
@@ -144,6 +155,8 @@ enum
 	PROP_VEHICLE_PATH,
 	PROP_SYSTEMS,
 	PROP_AIDS,
+	PROP_PEOPLE,
+	PROP_UNBELTED,
 	PROP_RUNNING,
 	PROP_MODE,
 	PROP_THROTTLE,
@@ -260,6 +273,7 @@ let_go (LrgMotorVehicleComponent *self)
 		lrg_motor_vehicle_detach (self->vehicle);
 	self->refused = LRG_PHYSICS_NO_BODY;
 	self->placed = FALSE;
+	memset (self->has_sat, 0, sizeof self->has_sat);
 }
 
 /* "hatchback" is one of the vehicles that come with the engine or the game */
@@ -354,6 +368,33 @@ feel_openings (LrgMotorVehicleComponent *self)
 	}
 }
 
+/* "driver, passenger" and back. */
+static const gchar *const seat_words[] = { "driver", "passenger" };
+
+static guint
+read_seats (const gchar *text)
+{
+	g_auto(GStrv) words = g_strsplit_set (text != NULL ? text : "", ", ", -1);
+	guint         bits = 0, i, k;
+
+	for (i = 0; words[i] != NULL; i++)
+	{
+		for (k = 0; k < G_N_ELEMENTS (seat_words) && !g_str_equal (words[i], seat_words[k]); k++)
+			;
+		if (k < G_N_ELEMENTS (seat_words))
+			bits |= 1u << k;
+		else if (*words[i] != '\0' && !g_str_equal (words[i], "none"))
+			g_warning ("motor-vehicle3d: there is no seat '%s'", words[i]);
+	}
+	return bits;
+}
+
+static gchar *
+write_seats (guint bits)
+{
+	return g_strconcat ((bits & 1u) != 0 ? seat_words[0] : (bits == 0 ? "none" : ""), bits == 3u ? ", " : "", (bits & 2u) != 0 ? seat_words[1] : "", NULL);
+}
+
 /* What the systems of the car see and change. */
 static void
 lay_out_case (LrgMotorVehicleComponent  *self,
@@ -377,6 +418,8 @@ lay_out_case (LrgMotorVehicleComponent  *self,
 	of->reading = reading;
 	of->outside = self->outside;
 	of->pressure = 101325.0;
+	of->people = self->people;
+	of->unbelted = self->unbelted;
 }
 
 /* The weather where it is, now and then: it changes slowly, and a look costs. */
@@ -545,6 +588,9 @@ drop_looks (LrgMotorVehicleComponent *self)
 	guint i;
 
 	g_clear_pointer (&self->dents, _lrg_crumple_look_free);
+	g_clear_pointer (&self->restraints, _lrg_restraint_look_free);
+	for (i = 0; i < LRG_OCCUPANT_SEAT_LAST; i++)
+		g_clear_weak_pointer (&self->sitters[i]);
 	for (i = 0; i < WHEELS; i++)
 	{
 		g_clear_weak_pointer (&self->looks[i].hub);
@@ -859,6 +905,7 @@ take_body (LrgMotorVehicleComponent *self,
 		(void) lrg_motor_vehicle_start (self->vehicle);
 	self->begun = TRUE;
 	self->placed = FALSE;
+	memset (self->has_sat, 0, sizeof self->has_sat);
 	return TRUE;
 }
 
@@ -910,6 +957,22 @@ tell_breaks (LrgMotorVehicleComponent *self)
 	g_object_unref (self);
 }
 
+/* Where they are before a step, for pictures between two. */
+static void
+remember_sat (LrgMotorVehicleComponent *self)
+{
+	guint i;
+
+	for (i = 0; i < LRG_OCCUPANT_SEAT_LAST; i++)
+	{
+		LrgOccupant *is = lrg_motor_vehicle_component_get_occupant (self, (LrgOccupantSeat) i);
+
+		self->has_sat[i] = is != NULL;
+		if (is != NULL)
+			lrg_occupant_read (is, &self->sat[i]);
+	}
+}
+
 static void
 client_pre_step (GObject          *client,
                  LrgDynamicsWorld *physics,
@@ -948,6 +1011,7 @@ client_pre_step (GObject          *client,
 		lrg_motor_vehicle_set_controls (self->vehicle, &self->controls);
 		return;
 	}
+	remember_sat (self);
 	feel_air (self);
 	lay_out_case (self, &of, &spec, &controls, &self->reading);
 	_lrg_car_begin_reading (&of);
@@ -1004,7 +1068,74 @@ client_interpolate (GObject          *client,
 	put_dents (self, entity);
 	_lrg_car_doors_put (&self->doors);
 	body = find_body (self, &id);
-	put_looks (self, entity, body != NULL && !lrg_rigid_body_component_get_interpolate (body) ? 1.0f : alpha);
+	self->between = body != NULL && !lrg_rigid_body_component_get_interpolate (body) ? 1.0f : alpha;
+	put_looks (self, entity, self->between);
+}
+
+gboolean
+_lrg_motor_vehicle_component_read_seat (LrgMotorVehicleComponent *self,
+                                        LrgOccupantSeat           seat,
+                                        LrgOccupantReading       *out)
+{
+	LrgOccupant              *is = lrg_motor_vehicle_component_get_occupant (self, seat);
+	const LrgOccupantReading *was = &self->sat[seat];
+	const gdouble             t = CLAMP ((gdouble) self->between, 0.0, 1.0);
+	guint                     i;
+
+	if (is == NULL)
+		return FALSE;
+	lrg_occupant_read (is, out);
+	if (!self->has_sat[seat] || t >= 1.0 || (!out->moves && !was->moves))
+		return TRUE;
+	for (i = 0; i < 3; i++)
+	{
+		out->pelvis[i] += (1.0 - t) * (was->pelvis[i] - out->pelvis[i]);
+		out->chest[i] += (1.0 - t) * (was->chest[i] - out->chest[i]);
+		out->neck[i] += (1.0 - t) * (was->neck[i] - out->neck[i]);
+		out->head[i] += (1.0 - t) * (was->head[i] - out->head[i]);
+	}
+	for (i = 0; i < 6; i++)
+		out->hands[i] += (1.0 - t) * (was->hands[i] - out->hands[i]);
+	if (was->bag_fired)
+	{
+		out->bag_age += (1.0 - t) * (was->bag_age - out->bag_age);
+		out->bag_fill += (1.0 - t) * (was->bag_fill - out->bag_fill);
+	}
+	return TRUE;
+}
+
+void
+_lrg_motor_vehicle_component_seat (LrgMotorVehicleComponent *self,
+                                   LrgOccupantSeat           seat,
+                                   LrgPersonComponent       *sitter)
+{
+	g_set_weak_pointer (&self->sitters[seat], sitter);
+}
+
+/* Belts and airbags; everything else of a car draws itself. */
+static void
+lrg_motor_vehicle_component_collect_render (LrgComponent  *component,
+                                            LrgRenderList *list)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (component);
+	guint                     i;
+
+	if (self->systems == NULL)
+	{
+		g_clear_pointer (&self->restraints, _lrg_restraint_look_free);
+		return;
+	}
+	for (i = 0; i < LRG_OCCUPANT_SEAT_LAST; i++)
+	{
+		LrgOccupantReading now;
+
+		if (!_lrg_motor_vehicle_component_read_seat (self, (LrgOccupantSeat) i, &now))
+			continue;
+		if (self->restraints == NULL)
+			self->restraints = _lrg_restraint_look_new ();
+		_lrg_restraint_look_collect (self->restraints, component, lrg_motor_vehicle_component_get_occupant (self, (LrgOccupantSeat) i), (LrgOccupantSeat) i, &now,
+		                             self->sitters[i], list);
+	}
 }
 
 static const LrgPhysicsClientClass vehicle_client = {
@@ -1237,12 +1368,19 @@ lrg_motor_vehicle_component_save_state (LrgSimStateful *stateful,
 	const gboolean            has_body = there && get_body (self, &body);
 	const LrgCarSwitches      none = { 0 };
 	/* nothing switched on and no system: a save is as it was before there were any */
-	const gboolean            doors = _lrg_car_doors_are_any (&self->doors);
-	const gboolean            more = doors || self->systems != NULL || memcmp (&none, &self->switches, sizeof none) != 0;
+	const guint8              extra = (guint8) ((_lrg_car_doors_are_any (&self->doors) ? SAVED_DOORS : 0) | (self->people != 1u || self->unbelted != 0 ? SAVED_PEOPLE : 0));
+	const gboolean            more = extra != 0 || self->systems != NULL || memcmp (&none, &self->switches, sizeof none) != 0;
 
-	lrg_state_buffer_write_uint32 (buffer, doors ? STATE_VERSION_DOORS : more ? STATE_VERSION_CAR : STATE_VERSION);
-	if (doors)
+	lrg_state_buffer_write_uint32 (buffer, extra != 0 ? STATE_VERSION_MORE : more ? STATE_VERSION_CAR : STATE_VERSION);
+	if (extra != 0)
+		lrg_state_buffer_write_uint8 (buffer, extra);
+	if ((extra & SAVED_DOORS) != 0)
 		_lrg_car_doors_save (&self->doors, buffer);
+	if ((extra & SAVED_PEOPLE) != 0)
+	{
+		lrg_state_buffer_write_uint8 (buffer, (guint8) self->people);
+		lrg_state_buffer_write_uint8 (buffer, (guint8) self->unbelted);
+	}
 	lrg_state_buffer_write_double (buffer, is->throttle);
 	lrg_state_buffer_write_double (buffer, is->brake);
 	lrg_state_buffer_write_double (buffer, is->clutch);
@@ -1338,6 +1476,7 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (stateful);
 	LrgMotorControls          is;
 	guint32                   version;
+	guint                     people = 1u, unbelted = 0;
 	gboolean                  begun, there, has_body;
 	LrgBodyState              body, now;
 	LrgCarDoors               doors;
@@ -1345,8 +1484,25 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 	memset (&is, 0, sizeof is);
 	version = lrg_state_buffer_read_uint32 (buffer);
 	memset (&doors, 0, sizeof doors);
-	if (version == STATE_VERSION_DOORS && !_lrg_car_doors_load (&doors, buffer, error))
-		return FALSE;
+	if (version == STATE_VERSION_MORE)
+	{
+		const guint8 extra = lrg_state_buffer_read_uint8 (buffer);
+
+		if ((extra & SAVED_DOORS) != 0 && !_lrg_car_doors_load (&doors, buffer, error))
+			return FALSE;
+		if ((extra & SAVED_PEOPLE) != 0)
+		{
+			people = lrg_state_buffer_read_uint8 (buffer);
+			unbelted = lrg_state_buffer_read_uint8 (buffer);
+		}
+		if (!lrg_state_buffer_check (buffer, error))
+			return FALSE;
+		if (extra == 0 || (extra & ~(SAVED_DOORS | SAVED_PEOPLE)) != 0 || people > 3u || unbelted > 3u)
+		{
+			g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "This is not the state of this vehicle");
+			return FALSE;
+		}
+	}
 	is.throttle = lrg_state_buffer_read_double (buffer);
 	is.brake = lrg_state_buffer_read_double (buffer);
 	is.clutch = lrg_state_buffer_read_double (buffer);
@@ -1361,7 +1517,7 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 		_lrg_body_state_read (&body, buffer);
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	if (version < STATE_VERSION || version > STATE_VERSION_DOORS || there != ensure_vehicle (self) || !(is.throttle >= 0.0 && is.throttle <= 1.0) || !(is.brake >= 0.0 && is.brake <= 1.0) ||
+	if (version < STATE_VERSION || version > STATE_VERSION_MORE || there != ensure_vehicle (self) || !(is.throttle >= 0.0 && is.throttle <= 1.0) || !(is.brake >= 0.0 && is.brake <= 1.0) ||
 	    !(is.clutch >= 0.0 && is.clutch <= 1.0) || !(is.steer >= -1.0 && is.steer <= 1.0) || !(is.hand_brake >= 0.0 && is.hand_brake <= 1.0) ||
 	    (has_body && (!there || !_lrg_body_state_is_sane (&body) || !get_body (self, &now))))
 	{
@@ -1370,6 +1526,8 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 	}
 	if (there && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->vehicle), buffer, error))
 		return FALSE;
+	self->people = people;
+	self->unbelted = unbelted;
 	if (!load_car (self, version >= STATE_VERSION_CAR, buffer, error))
 		return FALSE;
 	if (has_body)
@@ -1611,6 +1769,12 @@ lrg_motor_vehicle_component_get_property (GObject    *object,
 	case PROP_AIDS:
 		g_value_set_string (value, self->aids);
 		break;
+	case PROP_PEOPLE:
+		g_value_take_string (value, write_seats (self->people));
+		break;
+	case PROP_UNBELTED:
+		g_value_take_string (value, write_seats (self->unbelted));
+		break;
 	case PROP_RUNNING:
 		g_value_set_boolean (value, self->running);
 		break;
@@ -1749,6 +1913,12 @@ lrg_motor_vehicle_component_set_property (GObject      *object,
 		self->aids = g_value_dup_string (value);
 		give_aids (self);
 		break;
+	case PROP_PEOPLE:
+		self->people = read_seats (g_value_get_string (value));
+		break;
+	case PROP_UNBELTED:
+		self->unbelted = read_seats (g_value_get_string (value));
+		break;
 	case PROP_RUNNING:
 		self->running = g_value_get_boolean (value);
 		break;
@@ -1884,6 +2054,7 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	object_class->set_property = lrg_motor_vehicle_component_set_property;
 	component_class->world_entered = lrg_motor_vehicle_component_world_entered;
 	component_class->world_exited = lrg_motor_vehicle_component_world_exited;
+	component_class->collect_render = lrg_motor_vehicle_component_collect_render;
 
 	/**
 	 * LrgMotorVehicleComponent:vehicle-path:
@@ -1911,6 +2082,23 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	 * Since: 0.46
 	 */
 	properties[PROP_AIDS] = g_param_spec_string ("aids", NULL, "Aids that are on: all, none, or a list; empty: as the vehicle has them", NULL, rw);
+	/**
+	 * LrgMotorVehicleComponent:people:
+	 *
+	 * Who is on the front seats: "driver", "passenger", both with a comma between them, or
+	 * "none". For the system "occupants"; what is seen there is said by the persons.
+	 *
+	 * Since: 0.49
+	 */
+	properties[PROP_PEOPLE] = g_param_spec_string ("people", NULL, "Who is on the front seats: driver, passenger, or none", "driver", rw);
+	/**
+	 * LrgMotorVehicleComponent:unbelted:
+	 *
+	 * Who of them has no belt on, as in #LrgMotorVehicleComponent:people.
+	 *
+	 * Since: 0.49
+	 */
+	properties[PROP_UNBELTED] = g_param_spec_string ("unbelted", NULL, "Who has no belt on: driver, passenger, or none", "none", rw);
 	/**
 	 * LrgMotorVehicleComponent:running:
 	 *
@@ -2214,6 +2402,7 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 static void
 lrg_motor_vehicle_component_init (LrgMotorVehicleComponent *self)
 {
+	self->people = 1u << LRG_OCCUPANT_SEAT_DRIVER;
 	self->running = TRUE;
 	self->tires_give = TRUE;
 	self->refused = LRG_PHYSICS_NO_BODY;
@@ -2405,4 +2594,12 @@ lrg_motor_vehicle_component_is_crashing (LrgMotorVehicleComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), FALSE);
 	return self->systems != NULL && _lrg_car_crumple_is_crashing (_lrg_car_systems_get (self->systems, LRG_VEHICLE_SYSTEM_CRUMPLE));
+}
+
+LrgOccupant *
+lrg_motor_vehicle_component_get_occupant (LrgMotorVehicleComponent *self,
+                                          LrgOccupantSeat           seat)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), NULL);
+	return self->systems != NULL ? _lrg_car_occupants_get (_lrg_car_systems_get (self->systems, LRG_VEHICLE_SYSTEM_OCCUPANTS), seat) : NULL;
 }

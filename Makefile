@@ -756,6 +756,7 @@ PUBLIC_HEADERS := \
 	src/ground/lrg-ground-weather.h \
 	src/automotive/lrg-car-state.h \
 	src/automotive/lrg-crumple.h \
+	src/automotive/lrg-occupant.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
 	src/automotive/lrg-gauge-component.h \
@@ -2160,8 +2161,11 @@ SOURCES := \
 	src/automotive/lrg-crash-rules.c \
 	src/automotive/lrg-car-doors.c \
 	src/automotive/lrg-glass-cracks.c \
+	src/automotive/lrg-car-occupants.c \
 	src/automotive/lrg-crumple.c \
+	src/automotive/lrg-occupant.c \
 	src/automotive/lrg-crumple-look.c \
+	src/automotive/lrg-restraint-look.c \
 	src/automotive/lrg-mesh-fine.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \

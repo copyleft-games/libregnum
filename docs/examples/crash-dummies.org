@@ -1,0 +1,44 @@
+#+title: Crash Dummies
+#+description: examples/crash-dummies.c: who sits in a car as it hits a wall, slowed down
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-30T08:00:00-05:00
+#+updated: 2026-12-30T08:00:00-05:00
+#+version: 0.49
+
+* Crash Dummies
+:PROPERTIES:
+:CUSTOM_ID: crash-dummies
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Crash Dummies
+#+end_quote
+
+A sports car with two people runs into a wall at 56 km/h, the speed of the American crash test. Just before it does, time slows down 24 times, and its body and glass are left out so that one can look in. The sensor fires, both belts are pulled tight, the airbags stand before the heads are there, and both sink back into their seats. What a crash-test dummy would have measured is written above.
+
+[[file:images/crash-dummies.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: crash-dummies-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/crash-dummies
+build/release/examples/crash-dummies --film crash-dummies.mp4
+build/release/examples/crash-dummies --self-test
+LOOSE=driver build/release/examples/crash-dummies     # the driver wears no belt
+VIEW=p build/release/examples/crash-dummies           # from the other side; f: from the front, s: from beside, n: close
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]].
+
+** What the program does
+:PROPERTIES:
+:CUSTOM_ID: crash-dummies-how
+:END:
+- The level is =data/crash-dummies.rlevel=. It switches =crumple= and =occupants= on.
+- =open_lab()= seats two people by the =people= of =motor-vehicle3d=. =add_passenger()= puts an entity where the hips of the passenger are (=hip= of =LrgOccupantSpec=) and lets a =person3d= sit on it.
+- =step_lab()= pulls the car up to the wall and then changes =lrg_world3d_set_time_scale()=. The steps of the simulation stay as long as ever; what is drawn lies in between.
+- =write_lab()= asks =lrg_occupant_get_loads()= and =lrg_occupant_loads_get_risks()=. Nothing else is needed for the people to move: that is [[file:../modules/automotive/occupants.org][what the system does]].

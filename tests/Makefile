@@ -282,6 +282,7 @@ TEST_SOURCES := \
 	test-crash-test.c \
 	test-crumple-look.c \
 	test-crumple.c \
+	test-occupants.c \
 	test-gauges.c \
 	test-car-electrics.c \
 	test-car-lamp.c \

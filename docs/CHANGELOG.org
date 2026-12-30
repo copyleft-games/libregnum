@@ -25,6 +25,10 @@ The fourth part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: brea
 - *What a crash breaks* ([[file:modules/automotive/crumple.org::#crumple-breaks][page]]): radiator, hoses, lamps, tank, panes and doors break by where they are, as [[file:modules/automotive/faults.org][faults]] =body/...= and of the other systems; the signal =broke= of =motor-vehicle3d= tells it. =lrg_motor_vehicle_component_repair()= makes the frame straight too.
 - =LrgCrumpleSound=: sheet metal that folds and glass that bursts; =vehicle-sound3d= plays it by its new =crash-volume=.
 - *Doors* ([[file:modules/automotive/crumple.org::#crumple-doors][page]]): =lrg_motor_vehicle_component_open_door()=, =_get_door()= and =_is_jammed()= for doors, bonnet and boot of the shipped cars and of all models with these names.
+- *People in a crash* ([[file:modules/automotive/occupants.org][page]]): =LrgOccupant= is a dummy on a seat with belt, airbag and a sensor that goes by the crash and not by the speed. It gives HIC15, chest, neck and thigh loads and the chance of an injury by the curves of the American crash-test stars. The switch =occupants=, off at first, puts driver and passenger into a vehicle; =occupants= of the vehicle file says where things are.
+- =motor-vehicle3d= has =people= and =unbelted=, and =lrg_motor_vehicle_component_get_occupant()=. The gauges have a tenth warning lamp, =LRG_CAR_WARNING_BELT=.
+- A =person3d= in such a seat moves with the crash. Belts lie on their clothes, airbags unfold, are pressed in and sag.
+- Demo: [[file:examples/crash-dummies.org][crash dummies]].
 
 ** 0.48.0
 :PROPERTIES:

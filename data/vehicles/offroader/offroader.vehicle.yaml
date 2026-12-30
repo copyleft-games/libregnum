@@ -49,3 +49,6 @@ glass:
   wipers:
     - {pivot: [-0.601, -0.036], blade: [0.15, 0.50]}
     - {pivot: [-0.050, 0.009], blade: [0.14, 0.46]}
+# who sits in it as it crashes: the slope of the windscreen and the lining of the roof; seats,
+# wheel and dashboard are where the prefab has them
+occupants: {tilt: 49, roof: 1.80}

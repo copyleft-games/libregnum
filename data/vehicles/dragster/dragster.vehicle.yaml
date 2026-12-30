@@ -32,3 +32,6 @@ axles:
     ratio: 4.3
     sharing: {kind: locked}
     suspension: {kind: solid, track: 1.47, wheel_mass: 130}
+# who sits in it as it crashes: the slope of the windscreen and the lining of the roof; seats,
+# wheel and dashboard are where the prefab has them
+occupants: {tilt: 25, roof: 1.31}

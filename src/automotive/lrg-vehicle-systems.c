@@ -37,7 +37,8 @@ static const System systems[] = {
 	{ LRG_VEHICLE_SYSTEM_WEAR, "vehicles: clutch, pads, belts and engine wear; off: they last for ever", "less than 1 us a step", FALSE, FALSE },
 	{ LRG_VEHICLE_SYSTEM_CABIN, "vehicles: warmth and moisture in the cabin; off: no climate", "1 us a step for a car", FALSE, FALSE },
 	{ LRG_VEHICLE_SYSTEM_GLASS, "vehicles: fog, frost and rain on the panes; off: clear ones", "20 to 30 us a step for a car, 45 kB", FALSE, FALSE },
-	{ LRG_VEHICLE_SYSTEM_CRUMPLE, "vehicles: the body crumples in a crash and takes up its energy; off: it is stiff", "nothing while it drives, 1.5 ms a step for a car that crashes", FALSE, FALSE }
+	{ LRG_VEHICLE_SYSTEM_CRUMPLE, "vehicles: the body crumples in a crash and takes up its energy; off: it is stiff", "nothing while it drives, 1.5 ms a step for a car that crashes", FALSE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_OCCUPANTS, "vehicles: people are thrown forward in a crash, into belt and airbag; off: the driver is only seen", "nothing while it drives, 0.1 ms a step for each while it crashes", FALSE, FALSE }
 };
 
 GType
