@@ -755,17 +755,17 @@ find_edge (Tile *tile)
 				least = 0;
 			else
 			{
-				const gint *up = &away[(k - 1) * ROW + i];
+				const gint up = (k - 1) * ROW + i;
 
 				if (i > from.x0)
 					least = MIN (least, away[k * ROW + i - 1] + 5);
 				if (k > from.z0)
 				{
-					least = MIN (least, up[0] + 5);
+					least = MIN (least, away[up] + 5);
 					if (i > from.x0)
-						least = MIN (least, up[-1] + 7);
+						least = MIN (least, away[up - 1] + 7);
 					if (i < from.x1)
-						least = MIN (least, up[1] + 7);
+						least = MIN (least, away[up + 1] + 7);
 				}
 			}
 			away[k * ROW + i] = least;
@@ -773,8 +773,8 @@ find_edge (Tile *tile)
 	for (k = from.z1; k >= from.z0; k--)
 		for (i = from.x1; i >= from.x0; i--)
 		{
-			gint        least = away[k * ROW + i];
-			const gint *down = &away[(k + 1) * ROW + i];
+			const gint down = (k + 1) * ROW + i;
+			gint       least = away[k * ROW + i];
 
 			if (least == 0)
 				continue;
@@ -782,11 +782,11 @@ find_edge (Tile *tile)
 				least = MIN (least, away[k * ROW + i + 1] + 5);
 			if (k < from.z1)
 			{
-				least = MIN (least, down[0] + 5);
+				least = MIN (least, away[down] + 5);
 				if (i < from.x1)
-					least = MIN (least, down[1] + 7);
+					least = MIN (least, away[down + 1] + 7);
 				if (i > from.x0)
-					least = MIN (least, down[-1] + 7);
+					least = MIN (least, away[down - 1] + 7);
 			}
 			away[k * ROW + i] = least;
 		}

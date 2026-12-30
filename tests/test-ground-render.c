@@ -542,6 +542,7 @@ test_cost (void)
 	g_autoptr(LrgGround)         ground = make_ground (NULL);
 	g_autoptr(LrgGroundRenderer) renderer = lrg_ground_renderer_new (ground);
 	g_autoptr(LrgLightSet)       lights = lrg_light_set_new ();
+	g_autoptr(GrlVector3)        sun = grl_vector3_new (-0.8f, -0.3f, -0.5f);
 	gdouble                      sum = 0.0;
 	gdouble                      worst = 0.0;
 	guint64                      tiles;
@@ -549,7 +550,7 @@ test_cost (void)
 	guint                        i;
 	const guint                  n = 200;
 
-	lrg_light_set_set_directional_rgb (lights, grl_vector3_new (-0.8f, -0.3f, -0.5f), 1.0f, 1.0f, 1.0f);
+	lrg_light_set_set_directional_rgb (lights, sun, 1.0f, 1.0f, 1.0f);
 	for (i = 0; i < n; i++)
 	{
 		const gdouble x = 0.1 * i;
