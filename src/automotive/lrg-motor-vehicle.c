@@ -1173,6 +1173,7 @@ feel_ground (LrgMotorVehicle *self,
 	under->what.friction = 1.0;
 	under->what.slide_friction = 0.0;
 	under->what.wetness = 0.0;
+	under->what.water = 0.0;
 	under->what.firm = 0.0;
 	under->what.soil = NULL;
 	if (self->ground != NULL)
@@ -1180,6 +1181,7 @@ feel_ground (LrgMotorVehicle *self,
 	under->what.friction = tame (under->what.friction, 0.0, 10.0);
 	under->what.slide_friction = tame (under->what.slide_friction, 0.0, 1.0);
 	under->what.wetness = tame (under->what.wetness, 0.0, 1.0);
+	under->what.water = tame (under->what.water, 0.0, 10.0);
 	under->what.firm = tame (under->what.firm, 0.0, 1.0);
 	if (LRG_IS_GROUND (under->what.soil))
 		feel_soil (wheel, hub, ahead, radius, twins);
@@ -1471,6 +1473,7 @@ step_tire (LrgMotorVehicle *self,
 		in.friction = under->what.friction;
 		in.slide_friction = under->what.slide_friction;
 		in.wetness = under->what.wetness;
+		in.water = under->what.water;
 		if (under->stands.load > 0.0 && under->stands.give > 0.0)
 		{
 			in.friction = MIN (under->stands.shear, 10.0);

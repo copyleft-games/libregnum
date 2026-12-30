@@ -318,6 +318,7 @@ struct _LrgMotorControls
  *   ice do; 0: smoke, marks and sound judge that by @friction. It changes no force.
  * @soil: (nullable): ground that gives and whose top was hit: the wheel sinks into it and
  *   leaves a rut; where it is soft, its soil decides the grip. Since 0.47
+ * @water: m of water that stand on it: a tire that is fast enough floats. Since 0.50
  *
  * What a wheel stands on.
  *
@@ -330,6 +331,7 @@ struct _LrgMotorGround
 	gdouble wetness;
 	gdouble firm;
 	LrgGround *soil;
+	gdouble water;
 };
 
 /**

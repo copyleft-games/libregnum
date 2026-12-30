@@ -54,6 +54,7 @@ drive (LrgWorld3D *world)
 |----------+-------+----------+--|
 | =vehicle-path= | | none | a [[file:file-format.org][vehicle file]], or the name of one: =hatchback= is =vehicles/hatchback/hatchback.vehicle.yaml= in =$LRG_VEHICLE_PATH=, the data folders of the user, the program and the engine |
 | =setup-path= | | none | a [[file:tuning.org][setup]] for it, or the name of one: =circuit= is =circuit.setup.yaml= in the folder of the vehicle that =vehicle-path= names. Since 0.50 |
+| =chains= | | =none= | [[file:tires.org::#automotive-tires-chains][snow chains]]: =none=, =driven= or =all= wheels |
 | =systems= | =unsaid=, =simple=, =standard=, =full= | =unsaid= | [[file:systems.org][how much is simulated]] |
 | =aids= | | none: as the file says | =all=, =none=, or a list of =anti-lock=, =traction=, =stability=, =launch=, =steer-help= |
 | =running= | | true | whether the engine runs when the level begins |
@@ -200,6 +201,7 @@ On the entity of the ground's body, or on one above it; the nearest counts. Grou
 | =slide-friction= | 0 to 1 | 0: as the tire has it | how much of that is left when a tire slides |
 | =firm= | 0 to 1 | 0: judged by the friction | that it holds together although it grips little, as oil, paint and hot rubber do: tires mark it and smoke on it. It changes no force |
 | =wetness= | 0 to 1 | 0 | how much water stands on it |
+| =water= | m, 0 to 1 | 0 | how deep it stands: fast tires [[file:tires.org::#automotive-tires-water][float]] on it |
 
 Guesses to begin with: wet asphalt 0.7, gravel 0.6, packed snow 0.3, ice 0.1. The car of the tests stops from 54 km/h in 13 m at 1, and in 78 m at 0.15.
 

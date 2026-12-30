@@ -11,7 +11,7 @@ The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (
 Second track of the epic.
 
 - **Ground** (`src/ground/`): soil in layers that wheels sink into and tools dig, craters, rain, frost and snow, tracks, hydraulics, a bulldozer and an excavator that work and are heard, four demos.
-- **Remaining**: no overhangs, no aquaplaning, craters on slopes are not tilted, clods meet no drag, many constants of the soils are guesses (each page names them).
+- **Remaining**: no overhangs, craters on slopes are not tilted, clods meet no drag, many constants of the soils are guesses (each page names them).
 
 ### v0.46.0: vehicles that are worked out
 
@@ -19,7 +19,7 @@ First track of the epic Wheels and Ground (`docs/epics/wheels-and-ground.org`). 
 
 - **Drive** (`src/automotive/`): tires, suspensions, engines, electric motors, gearboxes, drivelines with 1 to 8 axles, driver aids, `motor-vehicle3d`, `*.vehicle.yaml`, sound, tire marks and smoke, people who drive.
 - **Systems by choice**: `fuel`, `tire-wear`, `tire-heat` now; what comes later gets a switch and a stand-in too.
-- **Remaining**: no aquaplaning, no creeping or holding on hills by the clutch, no engine brake for trucks, one electric motor for a vehicle; how it feels with a pad and how it sounds has to be judged by people.
+- **Remaining**: no creeping or holding on hills by the clutch, no engine brake for trucks, one electric motor for a vehicle; how it feels with a pad and how it sounds has to be judged by people.
 
 ### v0.45.0: soft things, living bodies, hair
 

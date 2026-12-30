@@ -37,6 +37,7 @@
 #include "lrg-car-system-private.h"
 #include "lrg-drive-private.h"
 #include "lrg-motor-vehicle-component.h"
+#include "lrg-chain-look-private.h"
 #include "lrg-restraint-look-private.h"
 #include "lrg-tow-gear-private.h"
 #include "lrg-tire-look-private.h"
@@ -80,6 +81,7 @@ typedef struct
 	LrgEntity3D *wheel;         /* weak */
 	LrgEntity3D *tire;          /* weak */
 	LrgTireLook *flat;
+	LrgChainLook *chains;       /* once they were drawn */
 	gfloat       twin;          /* m between two tires on its side, 0 for one */
 	Place        before;
 	Place        now;
@@ -116,6 +118,7 @@ struct _LrgMotorVehicleComponent
 	LrgConditions       air;         /* where no life3d says it */
 
 	gchar              *setup_path;
+	LrgSnowChains       chains;
 	LrgVehicleSetup    *setup;       /* a copy, NULL without one */
 	LrgMotorVehicleDef *plain;       /* as its file has it */
 	LrgMotorVehicleDef *def;         /* and with the setup */
@@ -163,6 +166,7 @@ struct _LrgDriveSurfaceComponent
 	gfloat       slide_friction;
 	gfloat       firm;
 	gfloat       wetness;
+	gfloat       water;
 };
 
 static void lrg_motor_vehicle_component_saveable_init (LrgSaveableInterface *iface);
@@ -218,6 +222,7 @@ enum
 	PROP_TIRES_GIVE,
 	PROP_FEELS_OTHERS,
 	PROP_SETUP_PATH,
+	PROP_CHAINS,
 	N_PROPS
 };
 
@@ -228,6 +233,7 @@ enum
 	SURFACE_PROP_SLIDE_FRICTION,
 	SURFACE_PROP_FIRM,
 	SURFACE_PROP_WETNESS,
+	SURFACE_PROP_WATER,
 	N_SURFACE_PROPS
 };
 
@@ -271,6 +277,7 @@ _lrg_drive_feel_surface (LrgWorld3D      *home,
 		ground->slide_friction = (gdouble) LRG_DRIVE_SURFACE_COMPONENT (is)->slide_friction;
 		ground->wetness = (gdouble) LRG_DRIVE_SURFACE_COMPONENT (is)->wetness;
 		ground->firm = (gdouble) LRG_DRIVE_SURFACE_COMPONENT (is)->firm;
+		ground->water = (gdouble) LRG_DRIVE_SURFACE_COMPONENT (is)->water;
 		return;
 	}
 }
@@ -557,6 +564,43 @@ load_setup (LrgMotorVehicleComponent  *self,
 	return tuned;
 }
 
+GType
+lrg_snow_chains_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_SNOW_CHAINS_NONE, "LRG_SNOW_CHAINS_NONE", "none" },
+			{ LRG_SNOW_CHAINS_DRIVEN, "LRG_SNOW_CHAINS_DRIVEN", "driven" },
+			{ LRG_SNOW_CHAINS_ALL, "LRG_SNOW_CHAINS_ALL", "all" },
+			{ 0, NULL, NULL }
+		};
+
+		g_once_init_leave (&type, g_enum_register_static ("LrgSnowChains", values));
+	}
+	return (GType) type;
+}
+
+static void
+give_chains (LrgMotorVehicleComponent *self)
+{
+	LrgMotorVehicleSpec spec;
+	guint               i;
+
+	if (self->vehicle == NULL)
+		return;
+	lrg_motor_vehicle_get_spec (self->vehicle, &spec);
+	for (i = 0; i < spec.n_axles * 2; i++)
+	{
+		LrgTire *tire = lrg_motor_vehicle_get_tire (self->vehicle, i / 2, i % 2);
+
+		if (tire != NULL)
+			lrg_tire_set_chains (tire, self->chains == LRG_SNOW_CHAINS_ALL || (self->chains == LRG_SNOW_CHAINS_DRIVEN && spec.axles[i / 2].driven));
+	}
+}
+
 static gboolean
 ensure_vehicle (LrgMotorVehicleComponent *self)
 {
@@ -607,6 +651,7 @@ ensure_vehicle (LrgMotorVehicleComponent *self)
 	lrg_motor_vehicle_set_ground_func (self->vehicle, feel_surface, self, NULL);
 	lrg_gearbox_set_mode (lrg_motor_vehicle_get_gearbox (self->vehicle), self->mode);
 	give_aids (self);
+	give_chains (self);
 	lrg_motor_vehicle_set_feels_others (self->vehicle, self->feels || self->pulls > 0);
 	return TRUE;
 }
@@ -801,6 +846,7 @@ drop_looks (LrgMotorVehicleComponent *self)
 		g_clear_weak_pointer (&self->looks[i].wheel);
 		g_clear_weak_pointer (&self->looks[i].tire);
 		g_clear_pointer (&self->looks[i].flat, _lrg_tire_look_free);
+		g_clear_pointer (&self->looks[i].chains, _lrg_chain_look_free);
 	}
 	g_clear_weak_pointer (&self->column);
 	for (i = 0; i < G_N_ELEMENTS (self->pedals); i++)
@@ -1471,7 +1517,39 @@ _lrg_motor_vehicle_component_seat (LrgMotorVehicleComponent *self,
 	g_set_weak_pointer (&self->sitters[seat], sitter);
 }
 
-/* Belts and airbags; everything else of a car draws itself. */
+/* Where a tire says so, however it came by them */
+static void
+collect_chains (LrgMotorVehicleComponent *self,
+                LrgComponent             *component,
+                LrgRenderList            *list)
+{
+	LrgMotorVehicleSpec whole;
+	gboolean            asked = FALSE;
+	guint               i;
+
+	for (i = 0; i < WHEELS && self->vehicle != NULL; i++)
+	{
+		Look       *look = &self->looks[i];
+		LrgTire    *tire = look->tire != NULL ? lrg_motor_vehicle_get_tire (self->vehicle, i / 2, i % 2) : NULL;
+		LrgTireSpec spec;
+
+		if (tire == NULL || !lrg_tire_get_chains (tire))
+		{
+			g_clear_pointer (&look->chains, _lrg_chain_look_free);
+			continue;
+		}
+		if (!asked)
+			lrg_motor_vehicle_get_spec (self->vehicle, &whole);
+		asked = TRUE;
+		if (look->chains == NULL)
+			look->chains = _lrg_chain_look_new ();
+		lrg_tire_get_spec (tire, &spec);
+		_lrg_chain_look_collect (look->chains, component, look->tire, (gfloat) lrg_tire_get_radius (tire), (gfloat) spec.width, (gfloat) spec.rim_radius,
+		                         (gfloat) whole.axles[i / 2].twin, list);
+	}
+}
+
+/* Belts, airbags and chains; everything else of a car draws itself. */
 static void
 lrg_motor_vehicle_component_collect_render (LrgComponent  *component,
                                             LrgRenderList *list)
@@ -1479,6 +1557,7 @@ lrg_motor_vehicle_component_collect_render (LrgComponent  *component,
 	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (component);
 	guint                     i;
 
+	collect_chains (self, component, list);
 	if (self->systems == NULL)
 	{
 		g_clear_pointer (&self->restraints, _lrg_restraint_look_free);
@@ -2403,7 +2482,7 @@ lrg_motor_vehicle_component_get_property (GObject    *object,
 	LrgMotorReading           now;
 
 	memset (&now, 0, sizeof now);
-	if (prop_id >= PROP_SPEED && prop_id != PROP_SETUP_PATH && ensure_vehicle (self))
+	if (prop_id >= PROP_SPEED && prop_id != PROP_SETUP_PATH && prop_id != PROP_CHAINS && ensure_vehicle (self))
 		lrg_motor_vehicle_read (self->vehicle, &now);
 	switch (prop_id)
 	{
@@ -2412,6 +2491,9 @@ lrg_motor_vehicle_component_get_property (GObject    *object,
 		break;
 	case PROP_SETUP_PATH:
 		g_value_set_string (value, self->setup_path);
+		break;
+	case PROP_CHAINS:
+		g_value_set_enum (value, self->chains);
 		break;
 	case PROP_SYSTEMS:
 		g_value_set_enum (value, self->preset);
@@ -2589,6 +2671,10 @@ lrg_motor_vehicle_component_set_property (GObject      *object,
 		if (self->vehicle != NULL)
 			lrg_motor_vehicle_set_feels_others (self->vehicle, self->feels || self->pulls > 0);
 		break;
+	case PROP_CHAINS:
+		self->chains = g_value_get_enum (value);
+		give_chains (self);
+		break;
 	case PROP_TIRES_GIVE:
 		self->tires_give = g_value_get_boolean (value);
 		for (i = 0; i < WHEELS && !self->tires_give; i++)
@@ -2744,6 +2830,15 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	 * Since: 0.50
 	 */
 	properties[PROP_SETUP_PATH] = g_param_spec_string ("setup-path", NULL, "A *.setup.yaml with what is set otherwise", NULL, rw);
+	/**
+	 * LrgMotorVehicleComponent:chains:
+	 *
+	 * On which wheels snow chains lie. They hold on ice and snow, less on dry asphalt, and
+	 * are drawn. A saved vehicle comes back with those that it had.
+	 *
+	 * Since: 0.50
+	 */
+	properties[PROP_CHAINS] = g_param_spec_enum ("chains", NULL, "On which wheels snow chains lie", LRG_TYPE_SNOW_CHAINS, LRG_SNOW_CHAINS_NONE, rw);
 	/**
 	 * LrgMotorVehicleComponent:systems:
 	 *
@@ -3137,6 +3232,9 @@ lrg_drive_surface_component_get_property (GObject    *object,
 	case SURFACE_PROP_WETNESS:
 		g_value_set_float (value, self->wetness);
 		break;
+	case SURFACE_PROP_WATER:
+		g_value_set_float (value, self->water);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -3163,6 +3261,9 @@ lrg_drive_surface_component_set_property (GObject      *object,
 		break;
 	case SURFACE_PROP_WETNESS:
 		self->wetness = g_value_get_float (value);
+		break;
+	case SURFACE_PROP_WATER:
+		self->water = g_value_get_float (value);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -3211,6 +3312,15 @@ lrg_drive_surface_component_class_init (LrgDriveSurfaceComponentClass *klass)
 	 * Since: 0.46
 	 */
 	surface_properties[SURFACE_PROP_WETNESS] = g_param_spec_float ("wetness", NULL, "Water on it", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgDriveSurfaceComponent:water:
+	 *
+	 * Metres of water that stand on it, 0.005 in a cloudburst. A wheel that is fast enough
+	 * floats on what its tread cannot swallow: it steers, drives and brakes no more.
+	 *
+	 * Since: 0.50
+	 */
+	surface_properties[SURFACE_PROP_WATER] = g_param_spec_float ("water", NULL, "m of water that stand on it", 0.0f, 1.0f, 0.0f, rw);
 	g_object_class_install_properties (object_class, N_SURFACE_PROPS, surface_properties);
 }
 

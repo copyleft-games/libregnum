@@ -305,7 +305,7 @@ feel (LrgTrackDrive *self,
 			const gdouble  above = 0.6 + self->spec.rise;
 			gdouble        arm[3], at[3];
 			gfloat         from[3];
-			LrgMotorGround what = { 1.0, 0.0, 0.0, 0.0, NULL };
+			LrgMotorGround what = { 1.0, 0.0, 0.0, 0.0, NULL, 0.0 };
 			LrgRayHit      hit;
 
 			find_arm (self, body, side, i, arm);

@@ -30,6 +30,10 @@ Trailers, ropes and winches (0.49): `coupling3d` (on the car, `target-guid` = tr
 
 Drivers (0.50): `drive-line3d` (points, or the nodes below it), `motor-driver3d` on the car (`line` = name or GUID, `job` = rest/follow/drift/reverse), `machine-operator3d` on a bulldozer or excavator (`job` = push/dig/fill, `from`, `to`); presets with `vehicle presets`, faults with `vehicle problems`. On the root of a linked prefab list them in `overrides`. Reference: `docs/modules/automotive/ai.org`.
 
+Weather on hard roads (0.50): `drive-surface3d` has `friction`, `wetness` and `water` (m deep: tires float from about 94 km/h); `chains: driven|all` on `motor-vehicle3d` for ice and snow.
+
+Over a network (0.50): `LrgVehicleNet`/`LrgVehicleReplica` (`docs/modules/automotive/net.org`), `LrgGroundNet` (`docs/modules/ground/net.org`).
+
 ## Drive it
 
 ```bash

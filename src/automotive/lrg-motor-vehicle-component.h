@@ -28,6 +28,28 @@
 
 G_BEGIN_DECLS
 
+#define LRG_TYPE_SNOW_CHAINS (lrg_snow_chains_get_type ())
+
+/**
+ * LrgSnowChains:
+ * @LRG_SNOW_CHAINS_NONE: on no wheel
+ * @LRG_SNOW_CHAINS_DRIVEN: on those that the engine drives
+ * @LRG_SNOW_CHAINS_ALL: on all
+ *
+ * On which wheels of a vehicle snow chains lie.
+ *
+ * Since: 0.50
+ */
+typedef enum
+{
+	LRG_SNOW_CHAINS_NONE,
+	LRG_SNOW_CHAINS_DRIVEN,
+	LRG_SNOW_CHAINS_ALL
+} LrgSnowChains;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_snow_chains_get_type (void) G_GNUC_CONST;
+
 #define LRG_TYPE_MOTOR_VEHICLE_COMPONENT (lrg_motor_vehicle_component_get_type ())
 
 /**

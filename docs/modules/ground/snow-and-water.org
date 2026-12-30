@@ -255,7 +255,7 @@ A wheel costs more on ground that weather has changed: =lrg_ground_feel_wheel()=
 - Ground dries by 0.6 of the sun on it and warms by 0.8 of it. Guesses.
 - Frozen ground holds against a blade with 1 MPa. A guess.
 - Water that freezes does not lift the ground. Ice does not crack: it bears or it gives.
-- There is no aquaplaning; a wheel in water has more drag and up to 15 % less grip. A guess.
+- No wheel floats on the water of this ground, as it does on [[file:../automotive/tires.org::#automotive-tires-water][a road]]; a wheel in water has more drag and up to 15 % less grip. A guess.
 
 ** When something is off
 :PROPERTIES:

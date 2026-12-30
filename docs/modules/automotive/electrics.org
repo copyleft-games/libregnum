@@ -207,6 +207,8 @@ visit_garage (LrgMotorVehicleComponent *car)
 | =brightness= | 0 to 100 | 1 | times its light |
 | =color-r=, =color-g=, =color-b= | 0 to 1 | 1 | only where it makes the =lamp3d= itself |
 
+A lamp is as dirty as the body is where it sits: mud and dust that wheels throw at a [[file:../ground/drawing.org::#ground-drawing-dirt][=condition3d=]] beside it (within 0.5 m) dim it, by as much as they hide, down to 3 % of its light. Rain takes the dirt off again. Without a =condition3d= that remembers, lamps stay clean. Since 0.50.
+
 - With =car-electric= a filament that gets less than its volts is dim and red. Diodes stay as they are until they go out.
 - A =lamp3d= that somebody else has switched on shines on, whatever the car says.
 - A quoted value is needed where =loads= has a comma or a colon.

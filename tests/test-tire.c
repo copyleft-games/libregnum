@@ -1336,6 +1336,127 @@ test_cost (void)
 	}
 }
 
+/* part of its load that water bears, and the most that it holds sideways by its load */
+static gdouble
+wade (LrgTire *tire,
+      gdouble  water,
+      gdouble  speed,
+      gdouble *holds,
+      gdouble *drags)
+{
+	LrgTireInput  in;
+	LrgTireOutput out;
+
+	lrg_tire_input_init (&in);
+	in.load = 4000.0;
+	in.water = water;
+	g_assert_true (lrg_tire_step (tire, &in, 0.0, &out));
+	in.vx = speed;
+	in.spin = speed / out.effective_radius;
+	in.vy = -0.12 * speed;
+	out = settle (tire, &in);
+	if (holds != NULL)
+		*holds = fabs (out.fy) / in.load;
+	if (drags != NULL)
+		*drags = -out.fx;
+	return out.floats;
+}
+
+/* It floats from the speed of Horne on where water is deep, later with more air in it, and
+ * sooner when it is bald.  A puddle that its grooves swallow is none. */
+static void
+test_water (void)
+{
+	g_autoptr(LrgTire) tire = make ("205/55R16");
+	const gdouble      floats_at = 6.35 / 3.6 * sqrt (lrg_tire_get_pressure (tire));
+	gdouble            dry, wet, gone, drags, dragged, last = 0.0;
+	guint              i;
+
+	g_test_message ("floats at %.0f km/h", 3.6 * floats_at);
+	near (3.6 * floats_at, 94.0, 1.0);
+	g_assert_cmpfloat (wade (tire, 0.0, 30.0, &dry, NULL), ==, 0.0);
+	g_assert_cmpfloat (wade (tire, 0.0015, 30.0, &wet, NULL), ==, 0.0);
+	g_assert_cmpfloat (wet, ==, dry);
+	near (wade (tire, 0.02, 0.5 * floats_at, &wet, NULL), 0.25, 1e-9);
+	g_assert_cmpfloat (wet, <, 0.85 * dry);
+	g_assert_cmpfloat (wade (tire, 0.02, 1.01 * floats_at, &gone, NULL), ==, 1.0);
+	g_assert_cmpfloat (gone, <, 1e-6);
+	for (i = 1; i < 12; i++)
+	{
+		const gdouble now = wade (tire, 0.001 * i, 24.0, NULL, NULL);
+
+		g_assert_cmpfloat (now, >=, last);
+		last = now;
+	}
+	/* 1/2 rho 0.7 A v2 for 1 cm: the tread is some 0.17 m wide */
+	(void) wade (tire, 0.0, 20.0, NULL, &dragged);
+	(void) wade (tire, 0.01, 20.0, NULL, &drags);
+	g_test_message ("1 cm of water drags with %.0f N at 72 km/h", drags - dragged);
+	g_assert_cmpfloat (drags - dragged, >, 100.0);
+	g_assert_cmpfloat (drags - dragged, <, 300.0);
+
+	last = wade (tire, 0.004, 24.0, NULL, NULL);
+	g_assert_true (lrg_tire_set_tread_depth (tire, 0.0));
+	g_assert_cmpfloat (wade (tire, 0.004, 24.0, NULL, NULL), >, 1.2 * last);
+	g_assert_true (lrg_tire_set_pressure (tire, 400.0));
+	g_assert_cmpfloat (wade (tire, 0.02, floats_at, NULL, NULL), <, 0.6);
+}
+
+static gdouble
+hold_on (LrgTire *tire,
+         gdouble  friction)
+{
+	LrgTireInput  in;
+	LrgTireOutput out;
+
+	lrg_tire_input_init (&in);
+	in.load = 4000.0;
+	in.friction = friction;
+	in.vx = 8.0;
+	/* a locked wheel */
+	out = settle (tire, &in);
+	return -out.fx / in.load;
+}
+
+/* Twice as much on ice, more on snow, less on asphalt; never less for more friction; and the
+ * state has them without a byte more. */
+static void
+test_chains (void)
+{
+	g_autoptr(LrgTire) tire = make ("205/55R16");
+	g_autoptr(LrgTire) other = make ("205/55R16");
+	g_autoptr(GBytes)  bare = save (tire);
+	g_autoptr(GBytes)  chained = NULL;
+	g_autoptr(LrgStateBuffer) from = NULL;
+	g_autoptr(GError)  error = NULL;
+	const gdouble      ice = hold_on (tire, 0.09), snow = hold_on (tire, 0.22), road = hold_on (tire, 1.0);
+	gdouble            last = 0.0;
+	guint              i;
+
+	g_assert_false (lrg_tire_get_chains (tire));
+	lrg_tire_set_chains (tire, TRUE);
+	g_assert_true (lrg_tire_get_chains (tire));
+	near (hold_on (tire, 0.09) / ice, 2.0, 0.1);
+	near (hold_on (tire, 0.22) / snow, 1.6, 0.1);
+	near (hold_on (tire, 1.0) / road, 0.8, 0.05);
+	for (i = 0; i <= 60; i++)
+	{
+		const gdouble now = hold_on (tire, 0.02 * i);
+
+		g_assert_cmpfloat (now, >=, last - 1e-6);
+		last = now;
+	}
+	lrg_tire_reset (tire);
+	chained = save (tire);
+	g_assert_cmpuint (g_bytes_get_size (chained), ==, g_bytes_get_size (bare));
+	from = lrg_state_buffer_new_from_bytes (chained);
+	g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (other), from, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_tire_get_chains (other));
+	lrg_tire_set_chains (other, FALSE);
+	g_assert_false (lrg_tire_get_chains (other));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1366,5 +1487,7 @@ main (int   argc,
 	g_test_add_func ("/tire/nonsense", test_nonsense);
 	g_test_add_func ("/tire/cost", test_cost);
 	g_test_add_func ("/tire/soil", test_soil);
+	g_test_add_func ("/tire/water", test_water);
+	g_test_add_func ("/tire/chains", test_chains);
 	return g_test_run ();
 }

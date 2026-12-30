@@ -2196,6 +2196,7 @@ SOURCES := \
 	src/automotive/lrg-occupant.c \
 	src/automotive/lrg-crumple-look.c \
 	src/automotive/lrg-restraint-look.c \
+	src/automotive/lrg-chain-look.c \
 	src/automotive/lrg-tow-anchor.c \
 	src/automotive/lrg-tow-line.c \
 	src/automotive/lrg-winch.c \

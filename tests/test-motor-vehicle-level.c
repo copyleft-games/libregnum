@@ -279,6 +279,67 @@ test_surface (void)
 	g_object_unref (road.world);
 }
 
+/* Water that stands on the road, and chains on the wheels */
+static void
+test_water_and_chains (void)
+{
+	static const LrgSnowChains wheels[] = { LRG_SNOW_CHAINS_NONE, LRG_SNOW_CHAINS_DRIVEN, LRG_SNOW_CHAINS_ALL };
+	Road                       road;
+	LrgComponent              *surface;
+	LrgMotorVehicle           *vehicle;
+	gfloat                     water, went[3];
+	gdouble                    turned[2];
+	guint                      i, k;
+
+	for (i = 0; i < 3; i++)
+	{
+		gfloat at[3];
+		LrgSnowChains is;
+
+		open_road (&road, TRUE);
+		surface = lrg_entity3d_get_component (road.ground, LRG_TYPE_DRIVE_SURFACE_COMPONENT);
+		g_object_set (surface, "friction", 0.1f, NULL);
+		/* also when the vehicle is there already */
+		g_object_set (road.is, "chains", wheels[i], "throttle", 0.6f, "aids", "all", NULL);
+		g_object_get (road.is, "chains", &is, NULL);
+		g_assert_cmpint (is, ==, wheels[i]);
+		vehicle = lrg_motor_vehicle_component_get_vehicle (road.is);
+		for (k = 0; k < 4; k++)
+			g_assert_cmpint (lrg_tire_get_chains (lrg_motor_vehicle_get_tire (vehicle, k / 2, k % 2)), ==, wheels[i] == LRG_SNOW_CHAINS_ALL || (wheels[i] == LRG_SNOW_CHAINS_DRIVEN && k < 2));
+		play (&road, 300);
+		lrg_entity3d_get_world_position (road.entity, at);
+		went[i] = at[0];
+		g_object_unref (road.world);
+	}
+	g_test_message ("5 s on ice: %.1f m, %.1f m with chains in front, %.1f m with chains all round", (gdouble) went[0], (gdouble) went[1], (gdouble) went[2]);
+	g_assert_cmpfloat (went[1], >, 1.5f * went[0]);
+	g_assert_cmpfloat_with_epsilon (went[2], went[1], 0.1f * went[1]);
+
+	/* 108 km/h into a cloudburst: the wheel is turned and the car goes straight on */
+	for (i = 0; i < 2; i++)
+	{
+		const gfloat fast[3] = { 30.0f, 0.0f, 0.0f };
+		gfloat       at[3];
+
+		open_road (&road, TRUE);
+		surface = lrg_entity3d_get_component (road.ground, LRG_TYPE_DRIVE_SURFACE_COMPONENT);
+		g_object_set (surface, "water", i == 0 ? 0.0f : 0.02f, NULL);
+		g_object_get (surface, "water", &water, NULL);
+		g_assert_cmpfloat (water, ==, i == 0 ? 0.0f : 0.02f);
+		play (&road, 30);
+		lrg_rigid_body_component_set_linear_velocity ((LrgRigidBodyComponent *) lrg_entity3d_get_component (road.entity, LRG_TYPE_RIGID_BODY_COMPONENT), fast);
+		play (&road, 5);
+		g_object_set (road.is, "steer", 0.6f, NULL);
+		play (&road, 90);
+		lrg_entity3d_get_world_position (road.entity, at);
+		turned[i] = fabs ((gdouble) at[2]);
+		g_object_unref (road.world);
+	}
+	g_test_message ("aside after 1.5 s: %.2f m, in water %.2f m", turned[0], turned[1]);
+	g_assert_cmpfloat (turned[0], >, 1.0);
+	g_assert_cmpfloat (turned[1], <, 0.3 * turned[0]);
+}
+
 static void
 test_aids (void)
 {
@@ -952,6 +1013,7 @@ main (int    argc,
 	g_test_add_func ("/motor-vehicle-level/shipped", test_shipped);
 
 	g_test_add_func ("/motor-vehicle-level/hands", test_hands);
+	g_test_add_func ("/motor-vehicle-level/water-and-chains", test_water_and_chains);
 	g_test_add_func ("/motor-vehicle-level/controller", test_controller);
 	g_test_add_func ("/motor-vehicle-level/camera", test_camera);
 

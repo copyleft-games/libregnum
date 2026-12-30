@@ -14,7 +14,10 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-math3d.h"
 #include "../electric/lrg-powered.h"
+#include "../substance/lrg-condition-component.h"
+#include "../substance/lrg-surface-drops-private.h"
 #include "../world3d/components/lrg-lamp-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-car-crumple-private.h"
@@ -29,6 +32,12 @@
  * by V^0.42 and light by V^3.4 (IES lighting handbook) */
 #define FILAMENT  2856.0
 #define REDDENS   (0.42 / 3.4)
+/* Dirt: kg/m2 of mud and of dust that let a third of the light through, as they are drawn, and
+ * what comes through the thickest crust.  Guesses.  Pictures from one look to the next. */
+#define MUD_HIDES  0.15
+#define DUST_HIDES 0.03
+#define CRUST      0.03
+#define LOOKS      15u
 
 struct _LrgCarLampComponent
 {
@@ -46,6 +55,10 @@ struct _LrgCarLampComponent
 	gfloat            own[3];      /* the colour of the lamp by itself */
 	gfloat            level;
 	gfloat            shown;       /* what the lamp was told, below 0: nothing yet */
+	LrgConditionComponent *skin;  /* weak: what is next to it on the car and gets dirty */
+	guint             cell;        /* the spot of it */
+	guint             turn;
+	gfloat            clear;       /* of its light that dirt lets through */
 	gfloat            tint;        /* the light that its colour was last made for */
 };
 
@@ -77,6 +90,8 @@ let_go (LrgCarLampComponent *self)
 
 	self->shown = -1.0f;
 	self->level = 0.0f;
+	self->turn = 0;
+	g_clear_weak_pointer (&self->skin);
 	if (lamp == NULL)
 		return;
 	if (self->mine)
@@ -159,6 +174,96 @@ redden (LrgCarLampComponent *self,
  * The car
  * ========================================================================== */
 
+typedef struct
+{
+	gfloat                 at[3];
+	LrgConditionComponent *skin;
+	guint                  cell;
+	gdouble                best;
+} Nearest;
+
+static gboolean
+look_at_skin (LrgEntity3D *entity,
+              gpointer     data)
+{
+	Nearest             *near_by = data;
+	LrgComponent        *skin = lrg_entity3d_get_component (entity, LRG_TYPE_CONDITION_COMPONENT);
+	LrgConditionSurface *surface = NULL;
+	gfloat               world[16], back[16], local[3], spot[3];
+	gdouble              away = 0.0;
+	guint                cell, k;
+
+	if (skin == NULL || _lrg_condition_component_get_place (LRG_CONDITION_COMPONENT (skin), &surface) == NULL || surface == NULL)
+		return TRUE;
+	lrg_entity3d_get_world_matrix (entity, world);
+	if (!lrg_math3d_invert (world, back))
+		return TRUE;
+	lrg_math3d_transform_point (back, near_by->at, local);
+	cell = lrg_condition_surface_find_cell (surface, local);
+	if (!lrg_condition_surface_get_cell (surface, cell, spot, NULL))
+		return TRUE;
+	for (k = 0; k < 3; k++)
+		away += ((gdouble) spot[k] - (gdouble) local[k]) * ((gdouble) spot[k] - (gdouble) local[k]);
+	if (away < near_by->best)
+	{
+		near_by->best = away;
+		near_by->skin = LRG_CONDITION_COMPONENT (skin);
+		near_by->cell = cell;
+	}
+	return TRUE;
+}
+
+/* What the dirt beside it lets through.  The lens has none of its own: it is as dirty as the
+ * body is where it sits. */
+static gfloat
+look_through (LrgCarLampComponent *self,
+              LrgEntity3D         *entity)
+{
+	const LrgCondition *now;
+	LrgConditionStore  *store;
+	LrgConditionSurface *surface = NULL;
+	LrgConditionKinds  *kinds;
+	gdouble             thick = 0.0;
+	gint                mud, dust;
+	guint               i;
+
+	if (self->turn++ % LOOKS != 0)
+		return self->clear;
+	if (self->skin == NULL)
+	{
+		Nearest      nearest = { { 0.0f, 0.0f, 0.0f }, NULL, 0, 0.5 * 0.5 };
+		LrgEntity3D *car = NULL;
+
+		(void) _lrg_vehicle_part_find (LRG_COMPONENT (self), &car);
+		/* that takes a while: not often on a car that never gets dirty */
+		if (car == NULL || self->turn % (LOOKS * 16u) != 1u)
+			return self->clear = 1.0f;
+		lrg_entity3d_get_world_position (entity, nearest.at);
+		lrg_entity3d_foreach (car, look_at_skin, &nearest);
+		g_set_weak_pointer (&self->skin, nearest.skin);
+		self->cell = nearest.cell;
+	}
+	now = self->skin != NULL ? lrg_condition_component_get_condition (self->skin) : NULL;
+	store = self->skin != NULL ? _lrg_condition_component_get_place (self->skin, &surface) : NULL;
+	if (now == NULL || store == NULL)
+		return self->clear = 1.0f;
+	kinds = lrg_condition_store_get_kinds (store);
+	mud = lrg_condition_kinds_find_layer (kinds, "mud");
+	dust = lrg_condition_kinds_find_layer (kinds, "dust");
+	for (i = 0; i < lrg_condition_get_n_layers (now); i++)
+	{
+		guint         kind = G_MAXUINT;
+		const gdouble has = lrg_condition_get_layer (now, i, (gint) self->cell, &kind, NULL);
+
+		if ((gint) kind == mud)
+			thick += has / MUD_HIDES;
+		else if ((gint) kind == dust)
+			thick += has / DUST_HIDES;
+	}
+	self->clear = (gfloat) MAX (exp (-thick), CRUST);
+	return self->clear;
+}
+
 /* How much light its loads give together. */
 static gfloat
 look (LrgCarLampComponent *self,
@@ -232,7 +337,7 @@ lrg_car_lamp_component_update (LrgComponent *component,
 	}
 	take (self, entity);
 	self->level = level;
-	level *= self->brightness;
+	level *= self->brightness * look_through (self, entity);
 	if (level < DARK)
 		level = 0.0f;
 	/* somebody has switched it on by hand */
@@ -469,6 +574,7 @@ lrg_car_lamp_component_init (LrgCarLampComponent *self)
 	self->color[0] = self->color[1] = self->color[2] = 1.0f;
 	self->shown = -1.0f;
 	self->tint = 1.0f;
+	self->clear = 1.0f;
 	g_signal_connect (self, "notify::enabled", G_CALLBACK (on_enabled), NULL);
 }
 

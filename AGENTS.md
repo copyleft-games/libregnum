@@ -619,6 +619,8 @@ lrg_procedural_audio_play (synth);
 - A component's prefab and vehicle names are found from the level's folder, then `$LRG_VEHICLE_PATH` and the data folders. Start the engine before a level is loaded.
 - A new number of `LrgMotorVehicleSpec` that people tune gets a row in `make_list()` of `lrg-vehicle-setup.c` and a line in `docs/modules/automotive/tuning.org`; the setup screen, the page Tune and `vehicle setup` show it by themselves. A live setup replaces the `LrgMotorVehicle` of the component: never keep that pointer over a step.
 
+- Net (`lrg-vehicle-net.c`, `src/ground/lrg-ground-net.c`): any change on the wire bumps its version and the section "On the wire" of `net.org` in the same change. Every state that a tick changes has to be in the vehicle's `LrgSimStateful` state, or the predicted car parts from the server's.
+
 ### Soft Things, Living Bodies, Hair (0.45)
 
 `src/soft/`, `src/physics/lrg-living-*`, `src/person/lrg-{flesh,headwear}*`, `src/groom/lrg-{groom-motion,groom-solve,groom-near,hair-style}*`, `src/substance/lrg-coat-*`; docs: `docs/modules/soft/`, `docs/modules/physics/living.org`, `docs/modules/person/headwear.org`, `docs/modules/groom/`.

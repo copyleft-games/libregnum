@@ -144,6 +144,8 @@ struct _LrgTireSpec
  *   Since 0.47
  * @ground_length: m of such ground that the wheel stands on; 0: as on hard ground. Since
  *   0.47
+ * @water: m of water that stand on hard ground: a wheel that is fast enough floats on it
+ *   and holds little. Not read where ground gives. Since 0.50
  *
  * What a wheel does in a step. Begin with lrg_tire_input_init().
  *
@@ -166,6 +168,7 @@ struct _LrgTireInput
 	gdouble ground_temperature;
 	gdouble ground_give;
 	gdouble ground_length;
+	gdouble water;
 };
 
 /**
@@ -191,6 +194,7 @@ struct _LrgTireInput
  * @slide_speed: m/s that the whole tread slides with; 0 while some of it holds. For
  *   smoke, marks and squeal
  * @heat: W that become warmth, in the tire and the road
+ * @floats: 0 to 1, part of the load that water bears and not the road. Since 0.50
  *
  * What a tire does to its wheel in a step.
  *
@@ -218,6 +222,7 @@ struct _LrgTireOutput
 	gdouble grip;
 	gdouble slide_speed;
 	gdouble heat;
+	gdouble floats;
 };
 
 /**
@@ -366,6 +371,31 @@ gboolean lrg_tire_set_tread_depth (LrgTire *self,
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_tire_get_tread_depth (LrgTire *self);
+
+/**
+ * lrg_tire_set_chains:
+ * @self: an #LrgTire
+ * @chains: whether snow chains lie on it
+ *
+ * On ice it holds about twice as much with them, on packed snow half as much again, on
+ * dry asphalt a fifth less. The state of the tire has them.
+ *
+ * Since: 0.50
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_tire_set_chains (LrgTire  *self,
+                          gboolean  chains);
+
+/**
+ * lrg_tire_get_chains:
+ * @self: an #LrgTire
+ *
+ * Returns: whether snow chains lie on it
+ *
+ * Since: 0.50
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_tire_get_chains (LrgTire *self);
 
 /**
  * lrg_tire_set_temperature:
