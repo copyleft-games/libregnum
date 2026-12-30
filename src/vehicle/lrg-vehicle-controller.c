@@ -10,6 +10,7 @@
 #include <math.h>
 
 #include "lrg-vehicle-controller.h"
+#include "../automotive/lrg-motor-vehicle-component.h"
 
 /* Default values */
 #define DEFAULT_SENSITIVITY     1.0f
@@ -23,12 +24,14 @@ struct _LrgVehicleController
 
     /* Target vehicle */
     LrgVehicle *vehicle;
+    LrgEntity3D *entity;            /* weak; with a motor-vehicle3d */
 
     /* Raw input values */
     gfloat raw_throttle;
     gfloat raw_brake;
     gfloat raw_steering;
     gboolean raw_handbrake;
+    gfloat raw_clutch;
 
     /* Processed/smoothed values */
     gfloat smoothed_throttle;
@@ -56,6 +59,7 @@ enum
     PROP_DEAD_ZONE,
     PROP_SMOOTHING,
     PROP_AUTO_REVERSE,
+    PROP_ENTITY,
     N_PROPS
 };
 
@@ -69,6 +73,7 @@ lrg_vehicle_controller_dispose (GObject *object)
     self = LRG_VEHICLE_CONTROLLER (object);
 
     g_clear_object (&self->vehicle);
+    g_clear_weak_pointer (&self->entity);
 
     G_OBJECT_CLASS (lrg_vehicle_controller_parent_class)->dispose (object);
 }
@@ -109,6 +114,9 @@ lrg_vehicle_controller_get_property (GObject    *object,
         g_value_set_boolean (value, self->auto_reverse);
         break;
 
+    case PROP_ENTITY:
+        g_value_set_object (value, self->entity);
+        break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -150,6 +158,9 @@ lrg_vehicle_controller_set_property (GObject      *object,
         lrg_vehicle_controller_set_auto_reverse (self, g_value_get_boolean (value));
         break;
 
+    case PROP_ENTITY:
+        lrg_vehicle_controller_set_entity (self, g_value_get_object (value));
+        break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -209,6 +220,18 @@ lrg_vehicle_controller_class_init (LrgVehicleControllerClass *klass)
                               TRUE,
                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
+    /**
+     * LrgVehicleController:entity:
+     *
+     * The entity of a `motor-vehicle3d` to drive.
+     *
+     * Since: 0.46
+     */
+    properties[PROP_ENTITY] =
+        g_param_spec_object ("entity", NULL, "Entity with the vehicle to drive",
+                             LRG_TYPE_ENTITY3D,
+                             G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS);
+
     g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -221,6 +244,7 @@ lrg_vehicle_controller_init (LrgVehicleController *self)
     self->raw_brake = 0.0f;
     self->raw_steering = 0.0f;
     self->raw_handbrake = FALSE;
+    self->raw_clutch = 0.0f;
 
     self->smoothed_throttle = 0.0f;
     self->smoothed_steering = 0.0f;
@@ -445,6 +469,61 @@ lrg_vehicle_controller_is_reversing (LrgVehicleController *self)
     return self->is_reversing;
 }
 
+/* The motor-vehicle3d of the entity, or NULL. */
+static LrgMotorVehicleComponent *
+find_motor (LrgVehicleController *self)
+{
+    if (self->entity == NULL)
+        return NULL;
+    return (LrgMotorVehicleComponent *)
+        lrg_entity3d_get_component (self->entity, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+}
+
+/*
+ * drive_motor:
+ *
+ * What the driver of a real vehicle does with the same inputs: pedals and
+ * wheel, and the lever between drive and reverse when it stands.
+ */
+static void
+drive_motor (LrgVehicleController     *self,
+             LrgMotorVehicleComponent *motor,
+             gfloat                    brake)
+{
+    LrgGearboxMode mode, was;
+    gfloat         speed;
+    gfloat         throttle = MAX (self->smoothed_throttle, 0.0f);
+
+    g_object_get (motor, "mode", &mode, "speed", &speed, NULL);
+    was = mode;
+    /* a throttle below zero brakes, as with the other kind */
+    brake = MAX (brake, -self->smoothed_throttle);
+    if (self->auto_reverse)
+    {
+        if (mode == LRG_GEARBOX_MODE_DRIVE && speed < REVERSE_SPEED_THRESHOLD && brake > 0.1f && throttle < 0.1f)
+            mode = LRG_GEARBOX_MODE_REVERSE;
+        else if (mode == LRG_GEARBOX_MODE_REVERSE && speed > -REVERSE_SPEED_THRESHOLD && throttle > 0.1f && brake < 0.1f)
+            mode = LRG_GEARBOX_MODE_DRIVE;
+    }
+    self->is_reversing = mode == LRG_GEARBOX_MODE_REVERSE;
+    if (self->is_reversing && self->auto_reverse)
+    {
+        const gfloat pedal = throttle;
+
+        throttle = brake;
+        brake = pedal;
+    }
+    if (mode != was)
+        g_object_set (motor, "mode", mode, NULL);
+    g_object_set (motor,
+                  "throttle", throttle,
+                  "brake", brake,
+                  "clutch", self->raw_clutch,
+                  "steer", self->smoothed_steering,
+                  "hand-brake", self->raw_handbrake ? 1.0f : 0.0f,
+                  NULL);
+}
+
 void
 lrg_vehicle_controller_update (LrgVehicleController *self,
                                gfloat                delta)
@@ -453,11 +532,13 @@ lrg_vehicle_controller_update (LrgVehicleController *self,
     gfloat processed_steering;
     gfloat processed_brake;
     gfloat vehicle_speed;
+    LrgMotorVehicleComponent *motor;
 
     g_return_if_fail (LRG_IS_VEHICLE_CONTROLLER (self));
     g_return_if_fail (delta > 0.0f);
 
-    if (self->vehicle == NULL)
+    motor = find_motor (self);
+    if (self->vehicle == NULL && motor == NULL)
         return;
 
     /*
@@ -495,6 +576,12 @@ lrg_vehicle_controller_update (LrgVehicleController *self,
      */
     processed_brake = apply_dead_zone (self->raw_brake, self->dead_zone);
     processed_brake = CLAMP (processed_brake, 0.0f, 1.0f);
+
+    if (motor != NULL)
+    {
+        drive_motor (self, motor, processed_brake);
+        return;
+    }
 
     /*
      * Handle reverse logic
@@ -571,9 +658,54 @@ lrg_vehicle_controller_clear_input (LrgVehicleController *self)
     self->raw_brake = 0.0f;
     self->raw_steering = 0.0f;
     self->raw_handbrake = FALSE;
+    self->raw_clutch = 0.0f;
 
     self->smoothed_throttle = 0.0f;
     self->smoothed_steering = 0.0f;
 
     self->is_reversing = FALSE;
+}
+
+void
+lrg_vehicle_controller_set_entity (LrgVehicleController *self,
+                                   LrgEntity3D          *entity)
+{
+    g_return_if_fail (LRG_IS_VEHICLE_CONTROLLER (self));
+    g_return_if_fail (entity == NULL || LRG_IS_ENTITY3D (entity));
+
+    if (g_set_weak_pointer (&self->entity, entity))
+        g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ENTITY]);
+}
+
+LrgEntity3D *
+lrg_vehicle_controller_get_entity (LrgVehicleController *self)
+{
+    g_return_val_if_fail (LRG_IS_VEHICLE_CONTROLLER (self), NULL);
+
+    return self->entity;
+}
+
+void
+lrg_vehicle_controller_set_clutch_input (LrgVehicleController *self,
+                                         gfloat                value)
+{
+    g_return_if_fail (LRG_IS_VEHICLE_CONTROLLER (self));
+
+    self->raw_clutch = CLAMP (value, 0.0f, 1.0f);
+}
+
+gboolean
+lrg_vehicle_controller_shift (LrgVehicleController *self,
+                              gint                  steps)
+{
+    LrgMotorVehicleComponent *motor;
+    LrgMotorVehicle          *vehicle;
+
+    g_return_val_if_fail (LRG_IS_VEHICLE_CONTROLLER (self), FALSE);
+
+    motor = find_motor (self);
+    vehicle = motor != NULL ? lrg_motor_vehicle_component_get_vehicle (motor) : NULL;
+    if (vehicle == NULL)
+        return FALSE;
+    return lrg_gearbox_shift (lrg_motor_vehicle_get_gearbox (vehicle), steps);
 }
