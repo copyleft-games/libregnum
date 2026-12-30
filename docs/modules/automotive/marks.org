@@ -1,5 +1,5 @@
 #+title: Marks and smoke of tires
-#+description: tire-marks3d: the rubber that sliding tires leave on the ground
+#+description: tire-marks3d and tire-smoke3d: what sliding tires leave on the ground and in the air
 #+authors: Zach Podbielniak
 #+categories: libregnum modules automotive
 #+created: 2026-12-29T22:00:00-05:00
@@ -14,15 +14,15 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Marks and smoke of tires
 #+end_quote
 
-A tire that slides leaves rubber on the ground. =tire-marks3d= draws it. Since 0.46.
+A tire that slides leaves rubber on the ground. =tire-marks3d= draws it. One that slides hard gets so hot that it smokes, and =tire-smoke3d= shows that. Each works without the other. Since 0.46.
 
-*Headers* - =automotive/lrg-tire-marks-component.h= (through =<libregnum.h>=)
+*Headers* - =automotive/lrg-tire-marks-component.h=, =automotive/lrg-tire-smoke-component.h= (through =<libregnum.h>=)
 
 ** Quick start
 :PROPERTIES:
 :CUSTOM_ID: auto-marks-quick
 :END:
-Put it on the entity of the vehicle, or on one below it:
+Put them on the entity of the vehicle, or on one below it:
 
 #+begin_src yaml
   - name: Coupe
@@ -31,9 +31,10 @@ Put it on the entity of the vehicle, or on one below it:
       - {type: collider3d, props: {kind: box, half-extent-x: 2.1, half-extent-y: 0.35, half-extent-z: 0.85, offset-y: 0.75}}
       - {type: motor-vehicle3d, props: {vehicle-path: coupe, aids: none}}
       - {type: tire-marks3d}
+      - {type: tire-smoke3d}
 #+end_src
 
-A car without it leaves nothing and costs nothing. It only looks at the vehicle: a drive with it and one without it are the same to the bit, and no save has any of it.
+A car without them leaves nothing and costs nothing. They only look at the vehicle: a drive with them and one without are the same to the bit, and no save has any of it.
 
 ** Marks
 :PROPERTIES:
@@ -68,6 +69,38 @@ sweep (LrgEntity3D *car)
 
 =lrg_tire_marks_component_get_piece()= tells the corners and the darkness of each piece, the newest first.
 
+** Smoke
+:PROPERTIES:
+:CUSTOM_ID: auto-marks-smoke
+:END:
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =density= | 0 to 10 | 1 | how thick the smoke is; 0 draws none |
+| =max-puffs= | 16 to 10000 | 600 | the most puffs that all wheels of the vehicle have together |
+| =distance= | 1 to 10000 | 300 | m from the eye at which it is gone |
+
+- *When.* What a tire turns into heat is its load times how fast it slides. A tire smokes from 8 kW on and smokes all it can at 45 kW. A coupe on four locked wheels at 80 km/h makes some 65 kW with each front wheel. The tread needs a quarter of a second to get that hot, and as long to cool.
+- *On what.* On firm and dry ground. Water cools the tread, and stones roll away under it.
+- *Where to.* A puff comes from behind the tire. A wheel that spins throws it back, a car that slides drags it along for a while. Then it goes with the air, rises slowly, grows and gets thinner, and is gone after 1.4 to 3.2 seconds.
+- *Wind.* The air is that of the =air-flow3d= of the level, where the car is. Without one it stands still.
+- *How it looks.* Each puff is a ball of thin smoke. How much of it lies before what is behind it decides how dense it is, so there is no line where it meets the ground or the car. The sun, the sky, lamps and fog are in it.
+- *The same each time.* The puffs are drawn from numbers that follow from the name of the entity. The same drive gives the same smoke, in a film too.
+
+All wheels share one [[file:../particles/index.org][particle system]]. You can add modules of your own to it:
+
+#+begin_src c
+static void
+make_it_fall (LrgTireSmokeComponent *smoke)
+{
+	g_autoptr(LrgParticleModule) cold = lrg_particle_module_new ("gravity");
+	g_autoptr(GrlVector3)        down = grl_vector3_new (0.0f, -0.6f, 0.0f);
+
+	g_object_set (cold, "gravity", down, NULL);
+	lrg_particle_system_add_module (lrg_tire_smoke_component_get_system (smoke), cold);
+	g_print ("front left: %.0f W\n", (gdouble) lrg_tire_smoke_component_get_heat (smoke, 0, 0));
+}
+#+end_src
+
 ** Guesses
 :PROPERTIES:
 :CUSTOM_ID: auto-marks-guesses
@@ -75,6 +108,7 @@ sweep (LrgEntity3D *car)
 - A locked wheel at the load that its tire is made for leaves three quarters of all rubber that shows: 1 - e^{-1.4}.
 - Marks begin with a slide of 0.4 m/s and are all there at 1.5 m/s. Below that the tread only creeps.
 - Water takes 85 % of them.
+- From which heat on a tire smokes, how much of it then shows, and how long it lasts. They are set so that it looks as in films of drifting cars.
 - The streaks and the darker shoulders are drawn, not worked out.
 
 ** Limits
@@ -86,12 +120,16 @@ sweep (LrgEntity3D *car)
 - A piece that a tire goes over twice is darkened twice.
 - Marks belong to the vehicle: when it leaves the level they go with it.
 - Rubber on the ground does not change its grip.
+- Smoke throws no shadow, neither on the ground nor on itself, and the sun shines on it also behind a wall. A path traced still does not have it.
+- Smoke is not in the air of =air-flow3d=: nobody smells it, and it goes through walls.
+- Tires do not wear or heat up for good: the heat here is only for the smoke.
 
 ** Troubleshooting
 :PROPERTIES:
 :CUSTOM_ID: auto-marks-trouble
 :END:
-- No marks: the aids keep the tires from sliding (=aids: none= to see it), or the =friction= of the ground is below 0.7, which counts as loose.
+- No marks and no smoke: the aids keep the tires from sliding (=aids: none= to see it), or the =friction= of the ground is below 0.7, which counts as loose.
+- No smoke: the car is too slow or too light for it. A small car at 30 km/h makes 10 kW a wheel. Print =lrg_tire_smoke_component_get_heat()=.
 - They end behind the car too soon: raise =max-pieces=.
 - Hardly to be seen: the ground is about as dark as rubber. That is so on fresh asphalt as well.
 
