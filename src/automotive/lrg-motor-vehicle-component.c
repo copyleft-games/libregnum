@@ -27,6 +27,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "../world3d/lrg-world3d.h"
+#include "../graphics/lrg-hash-noise-private.h"
 #include "../ground/lrg-ground-component.h"
 #include "../life/lrg-life-component.h"
 #include "lrg-car-crumple-private.h"
@@ -34,6 +35,7 @@
 #include "lrg-car-occupants-private.h"
 #include "lrg-crumple-look-private.h"
 #include "../person/lrg-person-component.h"
+#include "../substance/lrg-wound-component.h"
 #include "lrg-car-system-private.h"
 #include "lrg-drive-private.h"
 #include "lrg-motor-vehicle-component.h"
@@ -115,6 +117,8 @@ struct _LrgMotorVehicleComponent
 	LrgCarDoors         doors;
 	guint               people;      /* bits by LrgOccupantSeat */
 	guint               unbelted;
+	gboolean            injuries;
+	guint               luck;
 	LrgConditions       air;         /* where no life3d says it */
 
 	gchar              *setup_path;
@@ -142,6 +146,7 @@ struct _LrgMotorVehicleComponent
 	LrgPersonComponent *sitters[LRG_OCCUPANT_SEAT_LAST];   /* weak */
 	LrgOccupantReading  sat[LRG_OCCUPANT_SEAT_LAST];       /* a step ago */
 	gboolean            has_sat[LRG_OCCUPANT_SEAT_LAST];
+	LrgOccupantRisks    risked[LRG_OCCUPANT_SEAT_LAST];    /* with "injuries": before this step */
 	gfloat              between;     /* 0: that is drawn .. 1: now */
 	gboolean            looked;      /* for its entities */
 	gboolean            placed;
@@ -185,6 +190,8 @@ enum
 	PROP_AIDS,
 	PROP_PEOPLE,
 	PROP_UNBELTED,
+	PROP_INJURIES,
+	PROP_LUCK,
 	PROP_RUNNING,
 	PROP_MODE,
 	PROP_THROTTLE,
@@ -240,6 +247,7 @@ enum
 enum
 {
 	SIGNAL_BROKE,
+	SIGNAL_INJURED,
 	N_SIGNALS
 };
 
@@ -1224,7 +1232,73 @@ remember_sat (LrgMotorVehicleComponent *self)
 		self->has_sat[i] = is != NULL;
 		if (is != NULL)
 			lrg_occupant_read (is, &self->sat[i]);
+		if (is != NULL && self->injuries)
+		{
+			LrgOccupantLoads loads;
+
+			lrg_occupant_get_loads (is, &loads);
+			lrg_occupant_loads_get_risks (&loads, &self->risked[i]);
+		}
 	}
+}
+
+/* What a crash does to those who sit in it.  Loads are the worst that there were, so a risk
+ * only grows; somebody is hurt in the step in which it passes what their luck allows.  So
+ * nothing has to be remembered, and a load goes on right.  Handlers may do anything. */
+static void
+tell_injuries (LrgMotorVehicleComponent *self)
+{
+	static const gchar *const where[] = { "head", "neck", "chest", "thigh" };
+	LrgEntity3D              *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	const gchar              *name = entity != NULL ? lrg_entity3d_get_name (entity) : NULL;
+	const guint32             seed = lrg_hash_mix ((name != NULL ? g_str_hash (name) : 0u) ^ (guint32) self->luck);
+	struct { guint seat, part; } hurt[LRG_OCCUPANT_SEAT_LAST * G_N_ELEMENTS (where)];
+	guint                     i, k, n = 0;
+
+	for (i = 0; i < LRG_OCCUPANT_SEAT_LAST; i++)
+	{
+		LrgOccupant     *is = self->has_sat[i] ? lrg_motor_vehicle_component_get_occupant (self, (LrgOccupantSeat) i) : NULL;
+		LrgOccupantLoads loads;
+		LrgOccupantRisks now;
+
+		if (is == NULL)
+			continue;
+		lrg_occupant_get_loads (is, &loads);
+		lrg_occupant_loads_get_risks (&loads, &now);
+		for (k = 0; k < G_N_ELEMENTS (where); k++)
+		{
+			const LrgOccupantRisks *was = &self->risked[i];
+			const gdouble           before[] = { was->head, was->neck, was->chest, was->femur }, after[] = { now.head, now.neck, now.chest, now.femur };
+			/* never quite 0: the curves for neck, chest and thigh do not begin there */
+			const gdouble           luck = 0.02 + 0.98 * (gdouble) lrg_hash_mix (seed + 0x9e3779b9u * (4u * i + k + 1u)) / 4294967296.0;
+
+			if (before[k] <= luck && after[k] > luck)
+			{
+				hurt[n].seat = i;
+				hurt[n++].part = k;
+			}
+		}
+	}
+	if (n == 0)
+		return;
+	g_object_ref (self);
+	for (i = 0; i < n; i++)
+	{
+		LrgPersonComponent *sitter = self->sitters[hurt[i].seat];
+		LrgEntity3D        *who = sitter != NULL ? lrg_component_get_entity (LRG_COMPONENT (sitter)) : NULL;
+		LrgComponent       *wounds = who != NULL ? lrg_entity3d_get_component (who, LRG_TYPE_WOUND_COMPONENT) : NULL;
+		/* a neck does not bleed.  The left thigh is as good as the right */
+		const gchar        *region = hurt[i].part == 1 ? NULL : hurt[i].part == 3 ? ((seed >> hurt[i].seat) & 1u) != 0 ? "thigh.L" : "thigh.R" : where[hurt[i].part];
+
+		if (wounds != NULL && region != NULL && lrg_component_get_enabled (wounds))
+		{
+			g_autoptr(LrgComponent) keep = g_object_ref (wounds);
+
+			(void) lrg_wound_component_injure (LRG_WOUND_COMPONENT (keep), region, 1.0, seed + i);
+		}
+		g_signal_emit (self, signals[SIGNAL_INJURED], 0, hurt[i].seat, where[hurt[i].part]);
+	}
+	g_object_unref (self);
 }
 
 /* -- a car that is told how it stands -- */
@@ -1449,6 +1523,8 @@ client_post_step (GObject          *client,
 	body = lrg_motor_vehicle_get_body (self->vehicle, NULL);
 	if (body != LRG_PHYSICS_NO_BODY)
 		remember_places (self, physics, body);
+	if (self->systems != NULL && self->injuries)
+		tell_injuries (self);
 }
 
 static void
@@ -2507,6 +2583,12 @@ lrg_motor_vehicle_component_get_property (GObject    *object,
 	case PROP_UNBELTED:
 		g_value_take_string (value, write_seats (self->unbelted));
 		break;
+	case PROP_INJURIES:
+		g_value_set_boolean (value, self->injuries);
+		break;
+	case PROP_LUCK:
+		g_value_set_uint (value, self->luck);
+		break;
 	case PROP_RUNNING:
 		g_value_set_boolean (value, self->running);
 		break;
@@ -2662,6 +2744,14 @@ lrg_motor_vehicle_component_set_property (GObject      *object,
 		break;
 	case PROP_UNBELTED:
 		self->unbelted = read_seats (g_value_get_string (value));
+		break;
+	case PROP_INJURIES:
+		self->injuries = g_value_get_boolean (value);
+		/* what was before is no news */
+		memset (self->has_sat, 0, sizeof self->has_sat);
+		break;
+	case PROP_LUCK:
+		self->luck = g_value_get_uint (value);
 		break;
 	case PROP_RUNNING:
 		self->running = g_value_get_boolean (value);
@@ -2874,6 +2964,25 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	 * Since: 0.49
 	 */
 	properties[PROP_UNBELTED] = g_param_spec_string ("unbelted", NULL, "Who has no belt on: driver, passenger, or none", "none", rw);
+	/**
+	 * LrgMotorVehicleComponent:injuries:
+	 *
+	 * Whether a crash hurts them, by the loads that the system "occupants" measures:
+	 * #LrgMotorVehicleComponent::injured is told, and a #LrgWoundComponent of the person
+	 * who sits there gets the wound.
+	 *
+	 * Since: 0.50.1
+	 */
+	properties[PROP_INJURIES] = g_param_spec_boolean ("injuries", NULL, "A crash hurts who sits in it", FALSE, rw);
+	/**
+	 * LrgMotorVehicleComponent:luck:
+	 *
+	 * Which luck they have in a crash, together with the name of the entity: the same number
+	 * gives the same injuries from the same loads.
+	 *
+	 * Since: 0.50.1
+	 */
+	properties[PROP_LUCK] = g_param_spec_uint ("luck", NULL, "Which luck they have in a crash", 0, G_MAXUINT, 0, rw);
 	/**
 	 * LrgMotorVehicleComponent:running:
 	 *
@@ -3184,6 +3293,19 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	 * Since: 0.49
 	 */
 	signals[SIGNAL_BROKE] = g_signal_new ("broke", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
+	/**
+	 * LrgMotorVehicleComponent::injured:
+	 * @self: the vehicle
+	 * @seat: an #LrgOccupantSeat
+	 * @what: "head", "neck", "chest" or "thigh"
+	 *
+	 * A crash has just hurt somebody in it, with #LrgMotorVehicleComponent:injuries.  Once
+	 * for each until lrg_occupant_reset().  Head, neck and chest are serious (AIS 3), a
+	 * thigh is broken (AIS 2).
+	 *
+	 * Since: 0.50.1
+	 */
+	signals[SIGNAL_INJURED] = g_signal_new ("injured", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_UINT, G_TYPE_STRING);
 }
 
 static void

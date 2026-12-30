@@ -1537,6 +1537,9 @@ give_way (LrgWoundComponent   *self,
 
 	if (self->person == NULL || !(hard > 0.0f) || track->bone_in < 0)
 		return;
+	/* a blow (lrg_anatomy_injure()) comes from what has thrown them already */
+	if (!(track->energy_body + track->energy_worn > 0.0))
+		return;
 	/* one who lives does so by themselves */
 	if (living != NULL && lrg_living_component_get_body ((LrgLivingComponent *) living) != NULL)
 		return;
@@ -1594,20 +1597,21 @@ lrg_wound_component_add_track (LrgWoundComponent   *self,
 	to_world (pose, n, track->bone_in, track->direction, TRUE, way);
 	self->hit_at = self->clock;
 	wound = lrg_bleeding_add_wound (self->bleeding, track);
-	if (wound >= 0)
+	if (wound >= 0 && track->outcome != LRG_WOUND_OUTCOME_CLOSED)
 	{
 		add_mouth (self, track, (guint) wound, FALSE);
 		if (track->hole_out > 0.0)
 			add_mouth (self, track, (guint) wound, TRUE);
 	}
-	if (lrg_wound_settings_get_level (self->rules) != LRG_WOUND_LEVEL_NONE)
+	if (lrg_wound_settings_get_level (self->rules) != LRG_WOUND_LEVEL_NONE && track->outcome != LRG_WOUND_OUTCOME_CLOSED)
 	{
 		if (track->outcome != LRG_WOUND_OUTCOME_BRUISE)
 			make_holes (self, track, FALSE, seed);
 		if (track->hole_out > 0.0)
 			make_holes (self, track, TRUE, seed ^ 0x5bd1e995u);
 	}
-	if (lrg_wound_settings_is_on (self->rules, LRG_WOUND_PART_DROPS) && lrg_wound_settings_get_level (self->rules) != LRG_WOUND_LEVEL_NONE)
+	/* only what flies through somebody throws drops and dust */
+	if (track->speed_in > 0.0 && lrg_wound_settings_is_on (self->rules, LRG_WOUND_PART_DROPS) && lrg_wound_settings_get_level (self->rules) != LRG_WOUND_LEVEL_NONE)
 	{
 		if (_lrg_wound_settings_dusty (self->rules) || track->outcome == LRG_WOUND_OUTCOME_STOPPED)
 			_lrg_wound_world_add_dust (self->world, track->entry, in, track->outcome == LRG_WOUND_OUTCOME_STOPPED ? 1.0f : 0.8f, seed);
@@ -1626,6 +1630,26 @@ lrg_wound_component_add_track (LrgWoundComponent   *self,
 	}
 	give_way (self, track, way);
 	g_signal_emit (self, signals[SIGNAL_HIT], 0, track, seed);
+}
+
+gboolean
+lrg_wound_component_injure (LrgWoundComponent *self,
+                            const gchar       *region,
+                            gdouble            severity,
+                            guint32            seed)
+{
+	LrgWoundTrack track;
+
+	g_return_val_if_fail (LRG_IS_WOUND_COMPONENT (self) && region != NULL, FALSE);
+
+	(void) get_rules (self);
+	if (!_lrg_wound_settings_wounds (self->rules) || self->world == NULL)
+		return FALSE;
+	(void) meet_person (self);
+	if (!lrg_anatomy_injure (get_anatomy (self), region, severity, &track))
+		return FALSE;
+	lrg_wound_component_add_track (self, &track, seed);
+	return TRUE;
 }
 
 /* a wave through the soft parts, with the momentum that stayed */

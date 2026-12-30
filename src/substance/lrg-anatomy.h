@@ -222,6 +222,8 @@ gboolean lrg_outfit_covers (LrgOutfit   *self,
  * @LRG_WOUND_OUTCOME_GRAZE: along the skin, never deep
  * @LRG_WOUND_OUTCOME_LODGED: it is in there
  * @LRG_WOUND_OUTCOME_THROUGH: it came out again
+ * @LRG_WOUND_OUTCOME_CLOSED: a blow broke something under skin that held: it bleeds inside
+ *   only.  Since: 0.50.1
  *
  * Since: 0.38
  */
@@ -231,7 +233,8 @@ typedef enum
 	LRG_WOUND_OUTCOME_BRUISE,
 	LRG_WOUND_OUTCOME_GRAZE,
 	LRG_WOUND_OUTCOME_LODGED,
-	LRG_WOUND_OUTCOME_THROUGH
+	LRG_WOUND_OUTCOME_THROUGH,
+	LRG_WOUND_OUTCOME_CLOSED
 } LrgWoundOutcome;
 
 LRG_AVAILABLE_IN_ALL
@@ -519,6 +522,29 @@ GArray * lrg_anatomy_shoot (LrgAnatomy       *self,
                             const gfloat     *from,
                             const gfloat     *direction,
                             const LrgLoad    *load);
+
+/**
+ * lrg_anatomy_injure:
+ * @self: an #LrgAnatomy
+ * @region: where: "head", "chest", "thigh.L"
+ * @severity: how bad, 0 to 1: 1 is an injury that is called serious
+ * @out: (out caller-allocates): the wound, for lrg_bleeding_add_wound() or
+ *   lrg_wound_component_add_track()
+ *
+ * What a blow does, of a wheel, a dashboard or a floor.  The skin of a head splits, and
+ * bleeds outside.  In a chest ribs break, and in a limb its bone, under skin that holds
+ * (%LRG_WOUND_OUTCOME_CLOSED).  A thigh loses up to 1.2 l into itself, as trauma courses
+ * teach, other limbs by their size, a trunk 0.6 l.
+ *
+ * Returns: %FALSE when there is no such region, or @severity is not above 0
+ *
+ * Since: 0.50.1
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_anatomy_injure (LrgAnatomy    *self,
+                             const gchar   *region,
+                             gdouble        severity,
+                             LrgWoundTrack *out);
 
 /**
  * lrg_load_go_through_tissue:

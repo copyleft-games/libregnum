@@ -344,7 +344,8 @@ bleed (LrgBleeding *self,
 	artery *= 1.0 - wound->dressed;
 	all = small + large;
 	cut = all * dt > self->volume ? self->volume / (all * dt) : 1.0;
-	out = (small * limb + large * deep) * cut * dt;
+	/* nothing comes out through skin that is whole */
+	out = track->outcome == LRG_WOUND_OUTCOME_CLOSED ? 0.0 : (small * limb + large * deep) * cut * dt;
 	wound->flow.rate = all * cut;
 	wound->flow.arterial = artery * cut;
 	wound->flow.clot = 1.0 - open_small;

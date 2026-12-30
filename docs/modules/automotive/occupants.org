@@ -41,6 +41,8 @@ Switch it on, and =crumple= with it: a car that does not fold stops at once, and
 |----------+-+------------|
 | =people= | who is in it: =driver=, =passenger=, both, or =none= | =driver= |
 | =unbelted= | who of them wears no belt | =none= |
+| =injuries= | whether a crash hurts them, see [[#occupants-injuries][Who gets hurt]] | =false= |
+| =luck= | which luck they have in it | =0= |
 
 Both can be changed while the game runs, and are saved with the car. While the ignition is on and the driver wears no belt, the lamp =belt= of the [[file:gauges.org][gauges]] is lit (=LRG_CAR_WARNING_BELT=).
 
@@ -260,6 +262,21 @@ Five point masses, in steps of 0.25 ms, in the frame of the car. The masses are 
 
 Nothing of it is drawn, or worked out, without a window.
 
+** Who gets hurt
+:PROPERTIES:
+:CUSTOM_ID: occupants-injuries
+:END:
+The loads alone hurt nobody: a game reads them and decides. With =injuries= the car decides by itself:
+
+#+begin_src yaml
+- {type: motor-vehicle3d, props: {vehicle-path: coupe, people: "driver, passenger", injuries: true, luck: 7}}
+#+end_src
+
+- =lrg_occupant_loads_get_risks()= says how probable an injury of head, neck, chest and thigh is. Each of them has its luck, a number from =luck= and the name of the car. In the step in which the risk passes it, the signal =injured= tells the seat and what: =head=, =neck=, =chest= or =thigh=.
+- The same crash with the same =luck= gives the same injuries, on every machine and after loading. Over many lucks as many are hurt as the curves say.
+- Whoever sits there with a [[file:../substance/wounds.org][=wound3d=]], and wounds switched on, gets the wound: a split scalp, broken ribs, a broken thigh, see [[file:../substance/wounds.org::#wounds-blows][Blows]]. Neither is needed for the signal.
+- Each comes once a crash. Loads are the worst that there were, so a second crash hurts only when it is worse; =lrg_occupant_reset()= begins anew.
+
 ** Cost
 :PROPERTIES:
 :CUSTOM_ID: occupants-cost
@@ -270,7 +287,9 @@ Nothing while the system is off. 0.02 us a step for each person in a car that do
 :PROPERTIES:
 :CUSTOM_ID: occupants-limits
 :END:
-- *Nobody is wounded by it.* The [[file:../physics/living.org][living body]] leaves whoever sits alone, and [[file:../substance/wounds.org][wounds]] know only the tracks of bullets: neither has a fitting entry for a crash. The loads are there for the game to decide.
+- *A living body stays seated.* What throws them forward is =LrgOccupant=; a [[file:../physics/living.org][=living3d=]] leaves whoever sits alone, and takes over when they are out of the car, with the strength that their wounds left.
+- *A broken neck is only told* (=injured=): it does not bleed, and nothing here makes somebody lame.
+- Closed wounds bleed as fast as open flesh does, over in some ten minutes. In life a broken thigh takes hours for the same.
 - The shares of a belt's and a bag's force that the breastbone feels (0.21 and 0.145) are set so that a normal crash gives the deflection of the tests above. So that row of the table is no proof; that the other rows fit is one.
 - The sensor's 4 g and 2 m/s are guesses, set by when real airbags fire: always above some 25 km/h into a wall (owner's manuals), half of them at a change of speed of 20 km/h (BASt F143).
 - The coefficients for chest, neck and thigh are written from memory of that rule, not copied from it. The one for the head was checked against a second report of the NHTSA.

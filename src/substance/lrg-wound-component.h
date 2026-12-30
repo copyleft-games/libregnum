@@ -86,6 +86,27 @@ void lrg_wound_component_add_track (LrgWoundComponent   *self,
                                     guint32              seed);
 
 /**
+ * lrg_wound_component_injure:
+ * @self: an #LrgWoundComponent
+ * @region: where: "head", "chest", "thigh.L"
+ * @severity: how bad, 0 to 1
+ * @seed: for the looks
+ *
+ * A blow: lrg_anatomy_injure() of this person, handed to lrg_wound_component_add_track(), so
+ * `hit` is told as of a bullet.  A #LrgMotorVehicleComponent does this by itself for those
+ * who sit in it, with #LrgMotorVehicleComponent:injuries.
+ *
+ * Returns: %FALSE while wounds are off, or when there is no such region
+ *
+ * Since: 0.50.1
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_wound_component_injure (LrgWoundComponent *self,
+                                     const gchar       *region,
+                                     gdouble            severity,
+                                     guint32            seed);
+
+/**
  * lrg_wound_component_hold:
  * @self: an #LrgWoundComponent
  * @hand: a hand of the rig: "hand.L" or "hand.R"
