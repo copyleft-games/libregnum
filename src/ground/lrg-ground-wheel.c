@@ -30,6 +30,7 @@
                                  * throw; a guess */
 #define THROWS       (1.2)      /* m of ground behind the wheel that it falls on; a guess */
 #define THROWS_FROM  (0.3)      /* m behind where it touches that this begins */
+#define ROLLS        (0.005)    /* m in a step from which on it rolls and does not stand */
 #define SPREADS      (0.35)     /* m of way that work is given back over */
 #define LONGEST      (4.0)      /* m that a wheel presses in one step; farther it jumped */
 
@@ -161,8 +162,18 @@ lrg_ground_feel_wheel (LrgGround            *self,
 	stand (wheel, tire, user_data, far, 0.0, stands, out, &foot);
 	/* Which way the ground leans, pressed everywhere as it is here: ground that is flat
 	 * and soft is flat for the wheel, and what it has to climb is what lies in it. */
-	rises = (find_height (self, wheel, 0.5 * wheel->radius, across, &foot, out->pressure, NULL) -
-	         find_height (self, wheel, -0.5 * wheel->radius, across, &foot, out->pressure, NULL)) / wheel->radius;
+	{
+		const gdouble goes = CLAMP (wheel->way / ROLLS, -1.0, 1.0);
+		const gdouble side = goes < 0.0 ? -0.5 * wheel->radius : 0.5 * wheel->radius;
+		const gdouble next = find_height (self, wheel, side, across, &foot, out->pressure, NULL);
+
+		rises = (next - find_height (self, wheel, -side, across, &foot, out->pressure, NULL)) / (2.0 * side);
+		/* A wheel that rolls leans on what comes, by two places that it has not been to
+		 * yet: what slides into its rut behind it does not push it on, and ground that is
+		 * still to sink is no way down. */
+		if (goes != 0.0)
+			rises += fabs (goes) * ((find_height (self, wheel, 2.0 * side, across, &foot, out->pressure, NULL) - next) / side - rises);
+	}
 	rises = CLAMP (rises, -1.5, 1.5);
 	for (i = 0; i < 2u; i++)
 	{

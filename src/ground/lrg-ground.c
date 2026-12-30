@@ -1136,6 +1136,7 @@ _lrg_ground_press_strip (LrgGround            *self,
 			const gdouble u = fabs (dx * strip->c + dz * strip->s) - strip->half[0];
 			const gdouble v = fabs (dz * strip->c - dx * strip->s) - strip->half[1];
 			gboolean      changed = FALSE;
+			Column        spare;
 
 			if (u > 1e-9)
 				continue;
@@ -1150,6 +1151,9 @@ _lrg_ground_press_strip (LrgGround            *self,
 				}
 				continue;
 			}
+			/* bare floor needs no tile */
+			if (see_column (self, x, z, &spare)->n == 0)
+				continue;
 			(void) sink (self, need_column (self, x, z), foot, pressure, pushed, &changed, &work);
 			if (changed)
 				touch (self, x, z);
@@ -1188,9 +1192,10 @@ _lrg_ground_throw (LrgGround            *self,
 		{
 			gdouble  left = thickness;
 			gint64   got = 0;
+			Column   spare;
 			Column  *c;
 
-			if (beside (self, from, x, z) > 1e-9)
+			if (beside (self, from, x, z) > 1e-9 || see_column (self, x, z, &spare)->n == 0)
 				continue;
 			c = need_column (self, x, z);
 			while (c->n > 0 && left > 0.0)

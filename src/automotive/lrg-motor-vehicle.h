@@ -18,6 +18,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "../ground/lrg-ground.h"
 #include "../machine/lrg-drive-train.h"
 #include "../physics/lrg-dynamics.h"
 #include "lrg-combustion.h"
@@ -281,6 +282,8 @@ struct _LrgMotorControls
  * @wetness: 0 to 1, how much water stands on it
  * @firm: 0 to 1: it holds together although it grips little, as oil, paint and polished
  *   ice do; 0: smoke, marks and sound judge that by @friction. It changes no force.
+ * @soil: (nullable): ground that gives and whose top was hit: the wheel sinks into it and
+ *   leaves a rut; where it is soft, its soil decides the grip. Since 0.47
  *
  * What a wheel stands on.
  *
@@ -292,6 +295,7 @@ struct _LrgMotorGround
 	gdouble slide_friction;
 	gdouble wetness;
 	gdouble firm;
+	LrgGround *soil;
 };
 
 /**
@@ -334,6 +338,11 @@ typedef void (*LrgMotorGroundFunc) (LrgMotorVehicle *vehicle,
  * @heat: W that it makes warm
  * @drive: N m that shafts turn it with
  * @brake: N m that its brake holds with
+ * @soil: what its tread holds on to, a soil of the ground that it is in; %G_MAXUINT: hard
+ *   ground. Since 0.47
+ * @sunk: m that it stands below what was there before it came. Since 0.47
+ * @drag: N that soil slows it by. Since 0.47
+ * @thrown: kg that its tread has thrown in the last step. Since 0.47
  *
  * What a wheel was doing in the last step.
  *
@@ -361,6 +370,10 @@ struct _LrgMotorWheel
 	gdouble  heat;
 	gdouble  drive;
 	gdouble  brake;
+	guint    soil;
+	gdouble  sunk;
+	gdouble  drag;
+	gdouble  thrown;
 };
 
 /**

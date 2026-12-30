@@ -138,8 +138,12 @@ struct _LrgTireSpec
  *   That wet ground is slippery for any tire belongs in @friction
  * @air_temperature: C, only read when the tire warms
  * @ground_temperature: C, only read when the tire warms
- * @ground_give: kept for soft ground; not read yet
- * @ground_drag: kept for soft ground; not read yet
+ * @ground_give: m that ground which gives has to be sheared by until it holds 63 % of what
+ *   it can; 0: hard ground. Soil and not rubber is what slides then: @friction is all that
+ *   it holds, as part of the load, and neither the rubber nor @slide_friction change it.
+ *   Since 0.47
+ * @ground_length: m of such ground that the wheel stands on; 0: as on hard ground. Since
+ *   0.47
  *
  * What a wheel does in a step. Begin with lrg_tire_input_init().
  *
@@ -161,7 +165,7 @@ struct _LrgTireInput
 	gdouble air_temperature;
 	gdouble ground_temperature;
 	gdouble ground_give;
-	gdouble ground_drag;
+	gdouble ground_length;
 };
 
 /**
