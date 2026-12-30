@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "../../ground/lrg-ground-renderer.h"
 #include "lrg-terrain-component.h"
 
 G_BEGIN_DECLS
@@ -17,5 +18,10 @@ G_BEGIN_DECLS
 G_GNUC_INTERNAL gboolean _lrg_terrain_component_set_cut (LrgTerrainComponent *self,
                                                          gdouble             *low,
                                                          gdouble             *high);
+
+/* What draws ground of its own there: where it does, the terrain is not drawn.  NULL: none. */
+G_GNUC_INTERNAL void                _lrg_terrain_component_set_ground_renderer (LrgTerrainComponent *self,
+                                                                                LrgGroundRenderer   *renderer);
+G_GNUC_INTERNAL LrgGroundRenderer * _lrg_terrain_component_get_ground_renderer (LrgTerrainComponent *self);
 
 G_END_DECLS

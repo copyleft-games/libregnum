@@ -43,6 +43,7 @@
 #include "core/lrg-prewarm.h"
 #include "graphics/lrg-lod-group.h"
 #include "graphics/lrg-glsl-private.h"
+#include "ground/lrg-ground-renderer.h"
 
 /* how far behind the fitted sphere the light camera starts, so tall
  * casters outside the view still throw their shadow into it */
@@ -198,7 +199,8 @@ static const gchar caster_fs[] =
  * lrg_lod_fade_discard()) before main() and the discard as main()'s
  * first statement, so items fading between LOD levels dither out here
  * exactly like in the other passes (lrg_lod_bind_fade() sets lodFade;
- * 0, the default, keeps every fragment).
+ * 0, the default, keeps every fragment).  Terrain that ground of its own
+ * lies in is cut in the same way (lrg_ground_renderer_bind_cut()).
  */
 static gchar *
 caster_fs_with_lod (const gchar *fs)
@@ -207,8 +209,9 @@ caster_fs_with_lod (const gchar *fs)
 
     if (main_start == NULL)
         return g_strdup (fs);
-    return g_strdup_printf ("%.*s%svoid main() {\n    lrg_lod_fade_discard ();\n%s", (gint) (main_start - fs), fs,
-                            lrg_lod_get_glsl (), main_start + strlen ("void main() {\n"));
+    return g_strdup_printf ("%.*s%s%svoid main() {\n    lrg_lod_fade_discard ();\n"
+                            "    if (lrg_ground_cut (fragPosition)) discard;\n%s", (gint) (main_start - fs), fs,
+                            lrg_lod_get_glsl (), lrg_ground_renderer_get_cut_glsl (), main_start + strlen ("void main() {\n"));
 }
 
 /* ------------------------------------------------------------------------ */

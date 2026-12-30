@@ -494,6 +494,27 @@ GrlShader *
 lrg_light_set_get_glass_shader_private (LrgLightSet *self);
 
 /*
+ * lrg_light_set_get_cut_shader_private:
+ * The lit program for terrain that is not drawn where ground of its own is
+ * (lrg_ground_renderer_bind_cut()), made when it is asked for the first time.
+ * NULL without a window or when it does not compile.
+ */
+G_GNUC_INTERNAL
+GrlShader *
+lrg_light_set_get_cut_shader_private (LrgLightSet *self);
+
+/*
+ * lrg_light_set_bind_cut_private:
+ * Uploads the last selection to that program, for things of @layers, and says
+ * which texture unit it has left for the cut.  FALSE without the program.
+ */
+G_GNUC_INTERNAL
+gboolean
+lrg_light_set_bind_cut_private (LrgLightSet *self,
+                                guint32      layers,
+                                gint        *unit);
+
+/*
  * lrg_light_set_bind_glass_private:
  * Uploads the last selection to the glass program, with @texture (a copy of
  * the picture so far) behind it.  @view is lrgGlassView, @view_proj the

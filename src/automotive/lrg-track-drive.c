@@ -23,6 +23,7 @@
 #include "../physics/lrg-dynamics-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
+#include "lrg-footing-private.h"
 #include "lrg-track-drive.h"
 
 #define STATE_VERSION 1u
@@ -734,6 +735,60 @@ lrg_track_drive_set_ground_func (LrgTrackDrive      *self,
 	self->ground = func;
 	self->ground_data = user_data;
 	self->ground_destroy = destroy;
+}
+
+gboolean
+_lrg_track_drive_get_footing (LrgTrackDrive *self,
+                              guint          side,
+                              LrgFooting    *out)
+{
+	const Track *track;
+	const Place *front = NULL;
+	const Place *rear = NULL;
+	gdouble      size;
+	guint        i;
+	guint        n = 0;
+
+	if (side >= SIDES)
+		return FALSE;
+	track = &self->tracks[side];
+	memset (out, 0, sizeof *out);
+	for (i = 0; i < self->n; i++)
+	{
+		const Place *place = &track->places[i];
+
+		if (place->soil == NULL || !place->near || !(place->load > 0.0))
+			continue;
+		if (rear == NULL)
+			rear = place;
+		front = place;
+		out->sunk += place->sunk;
+		n++;
+	}
+	/* one point tells no direction */
+	if (n < 2u)
+		return FALSE;
+	out->ahead[0] = front->point[0] - rear->point[0];
+	out->ahead[1] = front->point[2] - rear->point[2];
+	size = sqrt (out->ahead[0] * out->ahead[0] + out->ahead[1] * out->ahead[1]);
+	if (!(size > 1e-3))
+		return FALSE;
+	out->ahead[0] /= size;
+	out->ahead[1] /= size;
+	out->at[0] = 0.5 * (front->point[0] + rear->point[0]);
+	out->at[1] = 0.5 * (front->point[2] + rear->point[2]);
+	out->ground = front->soil;
+	out->soil = rear->which;
+	out->height = track->belt >= 0.0 ? rear->point[1] : front->point[1];
+	out->length = size;
+	out->width = self->spec.width;
+	out->along = track->way;
+	out->goes = track->goes;
+	out->slides = track->belt - track->goes;
+	out->lug = self->spec.grouser;
+	out->sunk /= n;
+	out->crawler = TRUE;
+	return TRUE;
 }
 
 gboolean

@@ -54,6 +54,8 @@
 #include "graphics/lrg-decal-glsl-private.h"
 #include "lighting/lrg-baked-glsl-private.h"
 #include "graphics/lrg-glsl-private.h"
+#include "graphics/lrg-material.h"
+#include "ground/lrg-ground-renderer.h"
 
 typedef struct
 {
@@ -214,6 +216,8 @@ struct _LrgLightSet
     gboolean    shader_tried;
     GrlShader  *glass;          /* the same lights on see-through surfaces */
     gboolean    glass_tried;
+    GrlShader *cut;             /* the lit program of terrain with a ground in it */
+    gboolean   cut_tried;
     gint        next_unit;      /* the first hook unit the last program left free */
     LitLocations locs;          /* of the light set's own program */
     GHashTable *foreign;        /* program id -> LitLocations, lrg_light_set_bind_shader() */
@@ -812,6 +816,7 @@ lrg_light_set_finalize (GObject *object)
 
     g_clear_object (&self->shader);
     g_clear_object (&self->glass);
+    g_clear_object (&self->cut);
     g_clear_object (&self->shadows);
     g_clear_object (&self->overlay);
     g_clear_object (&self->environment);
@@ -3742,6 +3747,52 @@ lrg_light_set_get_glass_shader_private (LrgLightSet *self)
             g_clear_object (&self->glass);
     }
     return self->glass;
+}
+
+GrlShader *
+lrg_light_set_get_cut_shader_private (LrgLightSet *self)
+{
+    if (!self->cut_tried && IsWindowReady ())
+    {
+        g_autoptr(GError) error = NULL;
+        g_autofree gchar *lit = light_fs_with_lod (light_fs);
+        g_autoptr(GString) text = g_string_new (lit);
+
+        self->cut_tried = TRUE;
+        /* terrain has no height map: a driver without room gives that sampler up */
+        if (!lrg_light_set_has_all_units_private ())
+            g_string_replace (text, "uniform sampler2D heightMap;\n", "#define heightMap texture0\n", 1);
+        {
+            g_autofree gchar *with = g_strconcat (lrg_ground_renderer_get_cut_glsl (),
+                                                  "void main() {\n    if (lrg_ground_cut (fragPosition)) discard;\n", NULL);
+            g_autofree gchar *fs = NULL;
+
+            g_string_replace (text, "void main() {\n", with, 1);
+            fs = light_fs_for_units (g_strdup (text->str));
+            self->cut = lrg_glsl_shader_new_from_memory (light_vs, fs, &error);
+        }
+        if (self->cut != NULL && (((Shader *)grl_shader_get_handle (self->cut))->id == 0
+                                  || ((Shader *)grl_shader_get_handle (self->cut))->id == rlGetShaderIdDefault ()))
+            g_clear_object (&self->cut);
+    }
+    return self->cut;
+}
+
+gboolean
+lrg_light_set_bind_cut_private (LrgLightSet *self,
+                                guint32      layers,
+                                gint        *unit)
+{
+    const guint32 before = self->draw_layers;
+    gboolean      done;
+
+    if (lrg_light_set_get_cut_shader_private (self) == NULL)
+        return FALSE;
+    self->draw_layers = layers;
+    done = lrg_light_set_bind_shader (self, self->cut);
+    self->draw_layers = before;
+    *unit = lrg_light_set_has_all_units_private () ? self->next_unit : LRG_MATERIAL_UNIT_HEIGHT;
+    return done;
 }
 
 gboolean

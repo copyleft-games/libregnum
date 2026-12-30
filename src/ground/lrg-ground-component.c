@@ -16,6 +16,8 @@
 #include <math.h>
 #include <string.h>
 
+#include <raylib.h>
+
 #include "../physics/lrg-dynamics.h"
 #include "../physics/lrg-physics-shape.h"
 #include "../replay/lrg-sim-stateful.h"
@@ -28,6 +30,7 @@
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-ground-component-private.h"
+#include "lrg-ground-draw-private.h"
 #include "lrg-ground-private.h"
 
 #define TILE        32          /* columns of a tile of LrgGround */
@@ -48,6 +51,11 @@ struct _LrgGroundPatchComponent
 	gfloat            size[2];
 	gfloat            blend;
 };
+
+G_DEFINE_ENUM_TYPE (LrgGroundDrawing, lrg_ground_drawing,
+                    G_DEFINE_ENUM_VALUE (LRG_GROUND_DRAWING_NONE, "none"),
+                    G_DEFINE_ENUM_VALUE (LRG_GROUND_DRAWING_TOUCHED, "touched"),
+                    G_DEFINE_ENUM_VALUE (LRG_GROUND_DRAWING_ALL, "all"))
 
 G_DEFINE_FINAL_TYPE (LrgGroundPatchComponent, lrg_ground_patch_component, LRG_TYPE_COMPONENT)
 
@@ -225,10 +233,14 @@ struct _LrgGroundComponent
 	gfloat            depth;
 	gchar            *terrain_name;
 	gboolean          solid;
+	LrgGroundDrawing  drawn;
+	gboolean          prints;
+	gfloat            spray;
 
 	LrgWorld3D          *world;    /* not owned */
 	LrgTerrainComponent *terrain;  /* weak */
 	LrgGround           *ground;
+	LrgGroundDraw       *draw;     /* NULL until something is to be seen */
 	GArray              *patches;  /* Patch */
 	gdouble              height;
 	gint                 low[2];   /* of its first column */
@@ -264,6 +276,9 @@ enum
 	PROP_DEPTH,
 	PROP_TERRAIN,
 	PROP_SOLID,
+	PROP_DRAWN,
+	PROP_PRINTS,
+	PROP_SPRAY,
 	N_PROPS
 };
 
@@ -366,8 +381,17 @@ drop_bodies (LrgGroundComponent *self,
 }
 
 static void
+stop_drawing (LrgGroundComponent *self)
+{
+	if (self->terrain != NULL)
+		_lrg_terrain_component_set_ground_renderer (self->terrain, NULL);
+	g_clear_pointer (&self->draw, _lrg_ground_draw_free);
+}
+
+static void
 forget_ground (LrgGroundComponent *self)
 {
+	stop_drawing (self);
 	drop_bodies (self, self->world != NULL ? lrg_world3d_get_physics (self->world) : NULL);
 	if (self->terrain != NULL)
 		_lrg_terrain_component_set_cut (self->terrain, NULL, NULL);
@@ -955,6 +979,9 @@ lrg_ground_component_get_property (GObject    *object,
 	case PROP_DEPTH: g_value_set_float (value, self->depth); break;
 	case PROP_TERRAIN: g_value_set_string (value, self->terrain_name); break;
 	case PROP_SOLID: g_value_set_boolean (value, self->solid); break;
+	case PROP_DRAWN: g_value_set_enum (value, self->drawn); break;
+	case PROP_PRINTS: g_value_set_boolean (value, self->prints); break;
+	case PROP_SPRAY: g_value_set_float (value, self->spray); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -982,6 +1009,21 @@ lrg_ground_component_set_property (GObject      *object,
 		/* the ground stays, only its bodies go */
 		self->solid = g_value_get_boolean (value);
 		return;
+	case PROP_DRAWN:
+		/* what is shown changes nothing of the ground */
+		self->drawn = g_value_get_enum (value);
+		stop_drawing (self);
+		return;
+	case PROP_PRINTS:
+		self->prints = g_value_get_boolean (value);
+		if (!self->prints && self->draw != NULL)
+			lrg_ground_renderer_clear_prints (_lrg_ground_draw_get_renderer (self->draw));
+		return;
+	case PROP_SPRAY:
+		self->spray = g_value_get_float (value);
+		if (self->spray <= 0.0f && self->draw != NULL)
+			lrg_ground_spray_clear (_lrg_ground_draw_get_spray (self->draw));
+		return;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
 	}
 	/* another ground: it is made anew */
@@ -1003,6 +1045,84 @@ lrg_ground_component_get_bounds (LrgComponent     *component,
 	out_local->min.y = -self->depth;
 	out_local->max.y = 0.0f;
 	return TRUE;
+}
+
+/* ==========================================================================
+ * What is seen
+ * ========================================================================== */
+
+static LrgGroundDraw *
+need_drawing (LrgGroundComponent *self)
+{
+	if (self->drawn == LRG_GROUND_DRAWING_NONE || !ensure_ground (self))
+		return NULL;
+	if (self->draw == NULL)
+	{
+		LrgGroundRenderer *renderer;
+
+		self->draw = _lrg_ground_draw_new (self->ground);
+		renderer = _lrg_ground_draw_get_renderer (self->draw);
+		if (self->drawn == LRG_GROUND_DRAWING_ALL)
+		{
+			const gdouble half = 0.5 * lrg_ground_get_cell (self->ground);
+
+			lrg_ground_renderer_set_field (renderer, half * (self->low[0] + self->high[0]), half * (self->low[1] + self->high[1]),
+			                               half * (self->high[0] - self->low[0]), half * (self->high[1] - self->low[1]));
+		}
+		if (self->terrain != NULL)
+			_lrg_terrain_component_set_ground_renderer (self->terrain, renderer);
+	}
+	return self->draw;
+}
+
+static void
+lrg_ground_component_fixed_update (LrgComponent *component,
+                                   gfloat        delta)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (component);
+
+	/* nobody looks: a server */
+	if (self->world != NULL && (self->draw != NULL || IsWindowReady ()) && need_drawing (self) != NULL)
+		_lrg_ground_draw_follow (self->draw, self->world, self->prints, self->spray);
+}
+
+static void
+lrg_ground_component_update (LrgComponent *component,
+                             gfloat        delta)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (component);
+
+	if (self->draw != NULL)
+		_lrg_ground_draw_advance (self->draw, (gdouble) delta);
+}
+
+static void
+lrg_ground_component_collect_render (LrgComponent  *component,
+                                     LrgRenderList *list)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (component);
+	LrgEntity3D        *entity = lrg_component_get_entity (component);
+	const gfloat        half = self->ground != NULL ? 0.5f * (gfloat) lrg_ground_get_cell (self->ground) : 0.0f;
+	LrgBoundingBox3D    high;
+	LrgRenderItem       item;
+
+	if (entity == NULL || need_drawing (self) == NULL)
+		return;
+	lrg_render_item_init_for_entity (&item, entity, component);
+	item.bounds.min.x = 2.0f * half * (gfloat) self->low[0];
+	item.bounds.min.z = 2.0f * half * (gfloat) self->low[1];
+	item.bounds.max.x = 2.0f * half * (gfloat) self->high[0];
+	item.bounds.max.z = 2.0f * half * (gfloat) self->high[1];
+	item.bounds.min.y = item.bounds.max.y = (gfloat) self->height;
+	if (self->terrain != NULL && lrg_component_get_bounds (LRG_COMPONENT (self->terrain), &high))
+	{
+		item.bounds.min.y = self->origin[1] + high.min.y * self->stretch;
+		item.bounds.max.y = self->origin[1] + high.max.y * self->stretch;
+	}
+	/* a hole, and a heap */
+	item.bounds.min.y -= MIN (self->depth, 5.0f);
+	item.bounds.max.y += 3.0f;
+	_lrg_ground_draw_collect (self->draw, list, &item);
 }
 
 static void
@@ -1034,6 +1154,9 @@ lrg_ground_component_class_init (LrgGroundComponentClass *klass)
 	component_class->world_entered = lrg_ground_component_world_entered;
 	component_class->world_exited = lrg_ground_component_world_exited;
 	component_class->get_bounds = lrg_ground_component_get_bounds;
+	component_class->fixed_update = lrg_ground_component_fixed_update;
+	component_class->update = lrg_ground_component_update;
+	component_class->collect_render = lrg_ground_component_collect_render;
 	(void) lrg_vehicle_system_list ();
 
 	/**
@@ -1098,6 +1221,34 @@ lrg_ground_component_class_init (LrgGroundComponentClass *klass)
 	 * Since: 0.47
 	 */
 	properties[PROP_SOLID] = g_param_spec_boolean ("solid", NULL, "Bears bodies", TRUE, rw);
+
+	/**
+	 * LrgGroundComponent:drawn:
+	 *
+	 * How much of it is drawn.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_DRAWN] = g_param_spec_enum ("drawn", NULL, "How much is drawn", LRG_TYPE_GROUND_DRAWING, LRG_GROUND_DRAWING_ALL, rw);
+
+	/**
+	 * LrgGroundComponent:prints:
+	 *
+	 * Whether treads and tracks leave their pattern.  It is only to be seen.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_PRINTS] = g_param_spec_boolean ("prints", NULL, "Treads leave their pattern", TRUE, rw);
+
+	/**
+	 * LrgGroundComponent:spray:
+	 *
+	 * How much of what a spinning wheel throws is seen to fly; 0: none.  Where it lands in
+	 * the ground does not depend on it.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_SPRAY] = g_param_spec_float ("spray", NULL, "Seen of what is thrown", 0.0f, 1.0f, 1.0f, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -1109,10 +1260,27 @@ lrg_ground_component_init (LrgGroundComponent *self)
 	self->soil = LRG_GROUND_SOIL_LOAM;
 	self->depth = 0.5f;
 	self->solid = TRUE;
+	self->drawn = LRG_GROUND_DRAWING_ALL;
+	self->prints = TRUE;
+	self->spray = 1.0f;
 	self->patches = g_array_new (FALSE, FALSE, sizeof (Patch));
 	self->bodies = g_array_new (FALSE, FALSE, sizeof (guint));
 	self->known = g_array_new (FALSE, FALSE, sizeof (Known));
 	self->shapes = g_ptr_array_new_with_free_func (drop_shape);
+}
+
+LrgGroundRenderer *
+lrg_ground_component_get_renderer (LrgGroundComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_GROUND_COMPONENT (self), NULL);
+	return need_drawing (self) != NULL ? _lrg_ground_draw_get_renderer (self->draw) : NULL;
+}
+
+LrgGroundSpray *
+lrg_ground_component_get_spray (LrgGroundComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_GROUND_COMPONENT (self), NULL);
+	return need_drawing (self) != NULL ? _lrg_ground_draw_get_spray (self->draw) : NULL;
 }
 
 LrgGroundComponent *

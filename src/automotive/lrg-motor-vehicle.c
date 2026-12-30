@@ -30,6 +30,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-footing-private.h"
 #include "lrg-motor-vehicle.h"
 #include "../core/lrg-detmath-private.h"
 #include "../ground/lrg-ground-wheel.h"
@@ -2287,6 +2288,39 @@ lrg_motor_vehicle_get_wheel (LrgMotorVehicle *self,
 	if (axle >= self->n_axles || side >= SIDES)
 		return FALSE;
 	*out = self->axles[axle].wheels[side].now;
+	return TRUE;
+}
+
+gboolean
+_lrg_motor_vehicle_get_footing (LrgMotorVehicle *self,
+                                guint            axle,
+                                guint            side,
+                                LrgFooting      *out)
+{
+	const Wheel *wheel;
+	const Under *under;
+
+	if (axle >= self->n_axles || side >= SIDES)
+		return FALSE;
+	wheel = &self->axles[axle].wheels[side];
+	under = &wheel->under;
+	if (under->what.soil == NULL || !(under->stands.load > 0.0))
+		return FALSE;
+	memset (out, 0, sizeof *out);
+	out->ground = under->what.soil;
+	out->at[0] = under->in.hub[0];
+	out->at[1] = under->in.hub[2];
+	memcpy (out->ahead, under->in.ahead, sizeof out->ahead);
+	out->height = under->stands.height;
+	out->length = under->stands.length;
+	out->width = under->stands.width;
+	out->along = wheel->now.turned * under->in.radius;
+	out->goes = wheel->ahead;
+	out->slides = wheel->now.spin * under->in.radius - wheel->ahead;
+	out->lug = under->in.lug;
+	out->sunk = wheel->now.sunk;
+	out->thrown = wheel->track.thrown;
+	out->soil = under->stands.soil;
 	return TRUE;
 }
 

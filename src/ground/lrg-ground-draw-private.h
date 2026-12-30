@@ -1,0 +1,38 @@
+/* lrg-ground-draw-private.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * What a ground component shows: the ground, what wheels and tracks print into it and what
+ * they throw.  Only looks at the simulation.  Not installed.
+ */
+
+#pragma once
+
+#include "../world3d/lrg-world3d.h"
+#include "lrg-ground-renderer.h"
+#include "lrg-ground-spray.h"
+
+G_BEGIN_DECLS
+
+typedef struct _LrgGroundDraw LrgGroundDraw;
+
+G_GNUC_INTERNAL LrgGroundDraw     * _lrg_ground_draw_new          (LrgGround     *ground);
+G_GNUC_INTERNAL void                _lrg_ground_draw_free         (LrgGroundDraw *self);
+G_GNUC_INTERNAL LrgGroundRenderer * _lrg_ground_draw_get_renderer (LrgGroundDraw *self);
+G_GNUC_INTERNAL LrgGroundSpray    * _lrg_ground_draw_get_spray    (LrgGroundDraw *self);
+
+/* After each step of the world: what wheels and tracks have done in the last one. */
+G_GNUC_INTERNAL void _lrg_ground_draw_follow (LrgGroundDraw *self,
+                                              LrgWorld3D    *world,
+                                              gboolean       prints,
+                                              gfloat         spray);
+/* For each picture, before it is collected. */
+G_GNUC_INTERNAL void _lrg_ground_draw_advance (LrgGroundDraw *self,
+                                               gdouble        seconds);
+G_GNUC_INTERNAL void _lrg_ground_draw_collect (LrgGroundDraw       *self,
+                                               LrgRenderList       *list,
+                                               const LrgRenderItem *base);
+
+G_END_DECLS

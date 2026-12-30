@@ -302,6 +302,7 @@ TEST_SOURCES := \
 	test-machines-work.c \
 	test-ground-level.c \
 	test-ground-render.c \
+	test-ground-drawing.c \
 	test-vehicle-soil.c \
 	test-electric-heat.c \
 	test-electric-water.c \

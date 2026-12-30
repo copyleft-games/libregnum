@@ -149,7 +149,7 @@ draw_meadow (LrgGroundRenderer *renderer,
 
 - =fragPosition= is a place in draw space, that is after the origin was taken off.
 - The shaders for shadow maps and for the depth before the picture need the same line. Else the uncut terrain throws its shadow into the rut.
-- =LrgTerrain= and =terrain3d= do not have this line yet. Give =lrg_terrain_set_shader()= a shader of your own that has it.
+- A =terrain3d= under a =ground3d= has the line by itself, see [[#ground-drawing-level][in a level]]. =LrgTerrain= does not: give =lrg_terrain_set_shader()= a shader of your own that has it.
 
 *** Make holes into the mesh
 :PROPERTIES:
@@ -162,6 +162,45 @@ draw_meadow (LrgGroundRenderer *renderer,
 :CUSTOM_ID: ground-drawing-flat
 :END:
 =lrg_ground_renderer_set_flat_from (renderer, 0)= draws ruts as shades on flat ground, a little above the terrain. What stands higher, stays higher. It is also what happens by itself near the end of the map, from 18 to 23 m from the eye at 5 cm. Larger cells reach farther.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-level
+:END:
+=ground3d= draws itself. Nothing has to be called, and a terrain that it follows is not drawn where the ground is.
+
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =drawn= | =none=, =touched=, =all= | =all= | how much of the ground is drawn |
+| =prints= | | true | whether treads and tracks leave their pattern |
+| =spray= | 0 to 1 | 1 | how much of what a spinning wheel throws is seen to fly |
+
+- =all= shows which soil lies where, and is right for a flat ground that nothing else is drawn under. It is a field: 45 kB for each tile, at most 4096 tiles, that is 204 by 204 m at 10 cm.
+- =touched= is for a terrain with a look of its own: only ruts, heaps and holes are the soil's.
+- =none= costs nothing and draws nothing: the game does it, or nobody looks. A program without a window makes no drawing at all.
+- None of the three changes the ground: what is thrown lands where it lands, seen or not.
+- Every =motor-vehicle3d= and =track-drive3d= in the ground prints and throws. The pattern is guessed from how deep the tread is: below 2 mm smooth, to 10.5 mm a road tire, to 25 mm blocks, above that lugs. A crawler prints bars.
+
+Another look for a soil, from code. The renderer is made anew with the ground, so ask for it again after a change of =size-x=, =cell= or the like.
+
+#+begin_src c
+static void
+make_mud_red (LrgGroundComponent *field)
+{
+	LrgGroundRenderer *renderer = lrg_ground_component_get_renderer (field);
+	const gfloat       wind[3] = { 3.0f, 0.0f, 0.0f };
+	LrgGroundLook      look;
+
+	/* NULL: nothing is drawn */
+	if (renderer == NULL || !lrg_ground_renderer_get_look (renderer, LRG_GROUND_SOIL_MUD, &look))
+		return;
+	look.color[0] = 0.32f;
+	look.color[1] = 0.14f;
+	look.color[2] = 0.08f;
+	lrg_ground_renderer_set_look (renderer, LRG_GROUND_SOIL_MUD, &look);
+	lrg_ground_spray_set_wind (lrg_ground_component_get_spray (field), wind);
+}
+#+end_src
 
 ** In each picture
 :PROPERTIES:
@@ -338,7 +377,8 @@ Measured on a laptop with 20 threads and the graphics chip of its processor, whi
 - Long walls at a small angle to the columns still show soft bulges, one for each column they step over. A finer cell makes them smaller.
 - Shade in ruts comes from the shadow map, and near a wall from the ground itself, up to 12 columns away.
 - A print only changes the light. From the side, right above the ground, one sees that it has no depth.
-- =LrgTerrain= and =terrain3d= do not cut themselves yet, and there is no component for a level here.
+- In a level the terrain is cut in the lit picture, in the depth before it, in shadows and for the cover from rain. In the views of the editor without light (wireframe, normals, UV) it is not, and hides what lies lower.
+- Grass of a =terrain3d= goes on growing in a rut.
 - At most 64 pages of 196 tiles are drawn; a warning tells when there are more.
 - Path traced stills do not have it.
 

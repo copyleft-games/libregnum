@@ -85,7 +85,7 @@
 #include "../weather/lrg-wet-weather-private.h"
 #include "lrg-world3d-renderer-private.h"
 #include "components/lrg-mesh-renderer-component-private.h"
-#include "components/lrg-terrain-component.h"
+#include "components/lrg-terrain-component-private.h"
 #include "../graphics/lrg-terrain-asset-private.h"
 #include "../groom/lrg-groom-component-private.h"
 #include <gio/gio.h>
@@ -346,6 +346,7 @@ struct _LrgWorld3DRenderer
 	gfloat                   cur_view[16];
 	LrgMaterial             *cur_mat;       /* the drawn item's LrgMaterial (borrowed), or NULL */
 	GHashTable              *faded;         /* shader ids whose lodFade is not 0 */
+	GHashTable              *cuts;          /* shader ids that leave out what a ground draws */
 	guint32                  cur_layers;    /* draw layers last uploaded to the light set */
 	LrgEnvironment          *probe_env;     /* environment whose probes are picked per item (borrowed) */
 	gpointer                 probe_pick[3]; /* probes + program bound for the last item */
@@ -1179,6 +1180,8 @@ release_resources (LrgWorld3DRenderer *self,
 		g_hash_table_remove_all (self->lightmap_prims);
 	if (self->faded != NULL)
 		g_hash_table_remove_all (self->faded);
+	if (self->cuts != NULL)
+		g_hash_table_remove_all (self->cuts);
 	self->m3d_shader = 0;
 
 	if (self->realtime != NULL)
@@ -2427,6 +2430,8 @@ typedef struct
 	Shader                lit_shader;    /* what non-UNLIT items use */
 	Shader                unlit_shader;  /* what UNLIT items use in lit modes */
 	gboolean              coats;         /* what lies on things was drawn before the smoke */
+	guint32               cut_layers;    /* layers that the lit program of cut terrain was bound for */
+	gint                  cut_unit;
 } Replay;
 
 /* Whether the static batch takes @item instead of the opaque pass. */
@@ -2557,7 +2562,26 @@ bind_lod_fade (LrgWorld3DRenderer *self,
 	}
 	else if (g_hash_table_remove (self->faded, key))
 		lrg_lod_bind_fade (shader_id, 0.0f);
+	/* what comes next is no terrain, or says so itself */
+	if (g_hash_table_remove (self->cuts, key))
+	{
+		rlDrawRenderBatchActive ();
+		lrg_ground_renderer_bind_cut (NULL, shader_id, 0);
+	}
 }
+
+/* What draws ground of its own in the terrain that @item is of, or NULL. */
+static LrgGroundRenderer *
+item_ground (const LrgRenderItem *item)
+{
+	if (item->kind != LRG_RENDER_ITEM_MESH || item->component == NULL || !LRG_IS_TERRAIN_COMPONENT (item->component))
+		return NULL;
+	return _lrg_terrain_component_get_ground_renderer (LRG_TERRAIN_COMPONENT (item->component));
+}
+
+/* The texture unit of the cut in the passes that have only an albedo map: raylib does not
+ * use it for a map, and hooks that have it bind it anew. */
+#define CUT_UNIT 10
 
 /* A float uniform by name (no-op when the program lacks it). */
 static void
@@ -3052,8 +3076,9 @@ replay_item (const LrgRenderItem *item,
 	LrgMaterial        *mat = NULL;
 	LrgMaterial3D      *m3d = NULL;
 	LrgShaderAsset     *custom = NULL;
+	LrgGroundRenderer  *ground;
 	Shader              shader;
-	gboolean            two_sided, bound = FALSE;
+	gboolean            two_sided, bound = FALSE, cut_lit = FALSE;
 	gint                baked = 0;
 
 	if ((r->mask & LRG_RENDER_LAYERS_BIT (item->layer)) == 0)
@@ -3103,6 +3128,24 @@ replay_item (const LrgRenderItem *item,
 		else
 			custom = NULL;
 	}
+	/* terrain with a ground in it is lit by a program that leaves that out */
+	ground = item_ground (item);
+	if (ground != NULL && r->layered && shader.id == r->lit_shader.id)
+	{
+		const guint32 bit = LRG_RENDER_LAYERS_BIT (item->layer);
+
+		if (r->cut_layers == bit || lrg_light_set_bind_cut_private (self->lights, bit, &r->cut_unit))
+		{
+			shader = *(Shader *) grl_shader_get_handle (lrg_light_set_get_cut_shader_private (self->lights));
+			if (r->cut_layers != bit)
+			{
+				lrg_material_reset_uniforms (shader.id);
+				shader_set_float (shader, "alphaCutoff", r->cutoff);
+			}
+			r->cut_layers = bit;
+			cut_lit = TRUE;
+		}
+	}
 	self->cur_shader = shader;
 	self->cur_mat = mat;
 	self->cur_pass = r->pass;
@@ -3110,6 +3153,11 @@ replay_item (const LrgRenderItem *item,
 	/* Per item: the LOD cross-fade, and the item's layer for the lights'
 	 * layer masks (light-set shader only) */
 	bind_lod_fade (self, shader.id, lrg_lod_component_get_item_fade (item, NULL));
+	if (ground != NULL && (cut_lit || r->casters_only))
+	{
+		lrg_ground_renderer_bind_cut (ground, shader.id, cut_lit ? r->cut_unit : CUT_UNIT);
+		g_hash_table_add (self->cuts, GUINT_TO_POINTER (shader.id));
+	}
 	if (r->layered && shader.id == r->lit_shader.id)
 	{
 		guint32 bit = LRG_RENDER_LAYERS_BIT (item->layer);
@@ -4880,6 +4928,9 @@ surface_item (const LrgRenderItem *item,
 	}
 	if (item->kind != LRG_RENDER_ITEM_PRIMITIVE && item->kind != LRG_RENDER_ITEM_MESH && item->kind != LRG_RENDER_ITEM_MODEL)
 		return;
+	/* this pass does not cut it, and it mirrors nothing */
+	if (item_ground (item) != NULL)
+		return;
 	/* nobody sees what a wheel far away mirrors: the probes will do */
 	if (!item_is_large (r->self, item, MIRROR_PIXELS))
 		return;
@@ -6623,6 +6674,7 @@ lrg_world3d_renderer_finalize (GObject *object)
 	g_clear_pointer (&self->custom_shaders, g_hash_table_unref);
 	g_clear_pointer (&self->lightmap_prims, g_hash_table_unref);
 	g_clear_pointer (&self->faded, g_hash_table_unref);
+	g_clear_pointer (&self->cuts, g_hash_table_unref);
 
 	G_OBJECT_CLASS (lrg_world3d_renderer_parent_class)->finalize (object);
 }
@@ -6880,6 +6932,7 @@ lrg_world3d_renderer_init (LrgWorld3DRenderer *self)
 	self->ibl_enabled = TRUE;
 	self->volumetric_enabled = TRUE;
 	self->faded = g_hash_table_new (g_direct_hash, g_direct_equal);
+	self->cuts = g_hash_table_new (g_direct_hash, g_direct_equal);
 	self->cur_layers = LRG_RENDER_LAYERS_MASK_ALL;
 	self->custom_shaders = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, object_unref_nullable);
 	self->lightmap_prims = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, lightmap_mesh_free);

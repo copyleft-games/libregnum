@@ -69,6 +69,7 @@ struct _LrgTerrainComponent
 	gboolean          cut;         /* ground of its own lies from cut_low to cut_high, */
 	gint              cut_low[2];  /* which are samples of the asset */
 	gint              cut_high[2];
+	LrgGroundRenderer *ground;     /* weak: draws that ground */
 
 	gdouble           time;        /* a float stands still after some days */
 };
@@ -425,6 +426,9 @@ lrg_terrain_component_collect_render (LrgComponent  *component,
 			flags = LRG_RENDER_ITEM_FLAG_RECEIVE_SHADOW;
 			if (self->cast_shadows)
 				flags |= LRG_RENDER_ITEM_FLAG_CAST_SHADOW;
+			/* cut anew for each picture */
+			if (self->ground != NULL)
+				flags |= LRG_RENDER_ITEM_FLAG_CHANGES;
 			item.flags = (LrgRenderItemFlags) flags;
 			if (self->layer >= 0)
 				item.layer = (guint) self->layer;
@@ -614,6 +618,7 @@ lrg_terrain_component_finalize (GObject *object)
 {
 	LrgTerrainComponent *self = LRG_TERRAIN_COMPONENT (object);
 
+	g_clear_weak_pointer (&self->ground);
 	g_free (self->asset_path);
 	G_OBJECT_CLASS (lrg_terrain_component_parent_class)->finalize (object);
 }
@@ -1071,4 +1076,17 @@ _lrg_terrain_component_set_cut (LrgTerrainComponent *self,
 	self->cut = TRUE;
 	self->body_dirty = TRUE;
 	return TRUE;
+}
+
+void
+_lrg_terrain_component_set_ground_renderer (LrgTerrainComponent *self,
+                                            LrgGroundRenderer   *renderer)
+{
+	g_set_weak_pointer (&self->ground, renderer);
+}
+
+LrgGroundRenderer *
+_lrg_terrain_component_get_ground_renderer (LrgTerrainComponent *self)
+{
+	return self->ground;
 }

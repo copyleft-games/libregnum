@@ -76,10 +76,13 @@ One in a level. Its entity is the middle; it lies along the axes of the world an
 | =depth= | 0 to 50 m | 0.5 | how thick, over a hard floor; 0: only what patches bring |
 | =terrain= | | none | the name of an entity with a =terrain3d= that it follows |
 | =solid= | | true | whether it bears bodies. Wheels find it by its bodies, so without them it is only for your own code |
+| =drawn= | =none=, =touched=, =all= | =all= | how much of it is drawn, see [[file:drawing.org::#ground-drawing-level][in a level]] |
+| =prints= | | true | whether treads and tracks leave their pattern |
+| =spray= | 0 to 1 | 1 | how much of what a spinning wheel throws is seen to fly |
 
 With =terrain= the ground has the shape of that terrain and takes its place in the collision: the piece below is cut out, grown to whole cells of the terrain, and comes back when the ground goes. A terrain that is turned cannot be cut; there is a warning and the ground is flat.
 
-Changing a property while the level runs makes the ground anew: ruts are gone. =solid= is the exception.
+Changing a property while the level runs makes the ground anew: ruts are gone. =solid=, =drawn=, =prints= and =spray= are the exceptions.
 
 ** =ground-patch3d=
 :PROPERTIES:

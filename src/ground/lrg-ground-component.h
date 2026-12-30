@@ -17,8 +17,32 @@
 #include "../lrg-types.h"
 #include "../lrg-version.h"
 #include "lrg-ground.h"
+#include "lrg-ground-renderer.h"
+#include "lrg-ground-spray.h"
 
 G_BEGIN_DECLS
+
+/**
+ * LrgGroundDrawing:
+ * @LRG_GROUND_DRAWING_NONE: nothing: the game draws it, or nobody sees it
+ * @LRG_GROUND_DRAWING_TOUCHED: only where something was done to it; the rest looks as the
+ *   terrain does
+ * @LRG_GROUND_DRAWING_ALL: all of it, so that one sees which soil lies where
+ *
+ * How much of its ground an #LrgGroundComponent draws.
+ *
+ * Since: 0.47
+ */
+typedef enum
+{
+	LRG_GROUND_DRAWING_NONE,
+	LRG_GROUND_DRAWING_TOUCHED,
+	LRG_GROUND_DRAWING_ALL
+} LrgGroundDrawing;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_ground_drawing_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_GROUND_DRAWING (lrg_ground_drawing_get_type ())
 
 #define LRG_TYPE_GROUND_COMPONENT (lrg_ground_component_get_type ())
 
@@ -47,6 +71,34 @@ G_DECLARE_FINAL_TYPE (LrgGroundComponent, lrg_ground_component, LRG, GROUND_COMP
 LRG_AVAILABLE_IN_ALL
 LrgGroundComponent * lrg_ground_component_new (gfloat size_x,
                                                gfloat size_z);
+
+/**
+ * lrg_ground_component_get_renderer:
+ * @self: an #LrgGroundComponent
+ *
+ * What draws it, to give soils another look.  It is made anew when the ground is.
+ *
+ * Returns: (transfer none) (nullable): it, or %NULL when nothing is drawn or there is no
+ *   ground
+ *
+ * Since: 0.47
+ */
+LRG_AVAILABLE_IN_ALL
+LrgGroundRenderer * lrg_ground_component_get_renderer (LrgGroundComponent *self);
+
+/**
+ * lrg_ground_component_get_spray:
+ * @self: an #LrgGroundComponent
+ *
+ * What wheels have thrown, for a game to throw more or to set the wind.
+ *
+ * Returns: (transfer none) (nullable): it, or %NULL when nothing is drawn or there is no
+ *   ground
+ *
+ * Since: 0.47
+ */
+LRG_AVAILABLE_IN_ALL
+LrgGroundSpray * lrg_ground_component_get_spray (LrgGroundComponent *self);
 
 /**
  * lrg_ground_component_get_ground:

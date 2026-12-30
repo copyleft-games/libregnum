@@ -1204,6 +1204,9 @@ make_texels (LrgGroundRenderer   *self,
 
 /* ==== the window for the cut ==== */
 
+/* less than lrg_ground_edge() ever is */
+#define FIELD_RIM 40
+
 static void
 send_cut (LrgGroundRenderer *self,
           gint               x,
@@ -1223,7 +1226,21 @@ send_cut (LrgGroundRenderer *self,
 			memcpy (texels + k * TILE, tile->edge + (k + 1) * TEXELS + 1, LRG_GROUND_TILE);
 	/* all of a field is drawn, so nothing else is */
 	if (tile != NULL && tile->sent && tile->field)
+	{
+		const Tile *before[2] = { find_tile (self, x - 1, z), find_tile (self, x, z - 1) };
+
 		memset (texels, 255, sizeof texels);
+		/* Its mesh begins at its first column, and between that and the one before it, which
+		 * is no part of it, the map goes from nothing to all.  With as little as this there
+		 * the cut begins behind that column and not before it. */
+		for (k = 0; k < TILE; k++)
+		{
+			if (before[0] == NULL || !is_shown (before[0]))
+				texels[k * TILE] = FIELD_RIM;
+			if (before[1] == NULL || !is_shown (before[1]))
+				texels[k] = FIELD_RIM;
+		}
+	}
 	for (k = 0; k < TILE * TILE; k++)
 		filled |= texels[k];
 	self->held[at].x = x;
