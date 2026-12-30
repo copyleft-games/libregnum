@@ -1,0 +1,519 @@
+/* lrg-car-leaks-component.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * What leaks out in a step is gathered until it makes a drop.  A drop falls straight down to
+ * the first thing below: while a car drives, the wind takes it a little to the back, which
+ * nobody could tell.  A puddle is as wide as its liquid spreads there (lrg-sessile.h), but
+ * no thinner than what a rough road holds.  It is drawn by a decal of the world, which
+ * multiplies what the ground shows: by what its liquid lets through, and by the darkness
+ * that all that is wet has.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+#include <raylib.h>
+
+#include "../core/lrg-math3d.h"
+#include "../graphics/lrg-decal.h"
+#include "../graphics/lrg-gpu-thread-private.h"
+#include "../liquid/lrg-liquid.h"
+#include "../physics/lrg-dynamics.h"
+#include "../substance/lrg-sessile.h"
+#include "../world3d/components/lrg-decal-component.h"
+#include "../world3d/lrg-entity3d.h"
+#include "../world3d/lrg-world3d.h"
+#include "lrg-car-leaks.h"
+#include "lrg-car-leaks-component.h"
+#include "lrg-vehicle-part-private.h"
+
+#define DROP       5e-5         /* l: what falls off an edge, near 0.05 ml for water */
+#define REACH      5.0f         /* m that a drop falls at most */
+#define THINNEST   0.0007       /* m on asphalt: its texture holds that much.  A guess */
+#define WATER_ANGLE 60.0        /* degrees, of water on a road that is not new.  A guess */
+#define WIDEST     3.0          /* m: then it runs off somewhere */
+#define NEAR       0.02f        /* m from its edge: a drop still splashes into it */
+#define DEEP       0.12f        /* m that the box of a decal reaches above and below */
+#define WET        0.55f        /* of its light: what wet asphalt still sends back, near Lekner and Dorf 1988 */
+#define PICTURE    64           /* texels of the round shape */
+
+typedef struct
+{
+	gchar     *name;
+	LrgLiquid *is;
+	gdouble    angle, capillary;
+} Kind;
+
+typedef struct
+{
+	gchar  *name;           /* of the leak */
+	gdouble hangs;          /* l that did not fall yet */
+} Edge;
+
+typedef struct
+{
+	guint     kind;
+	gfloat    at[3];
+	gfloat    up[3];
+	gdouble   litres;
+	gfloat    radius;
+	LrgDecal *decal;
+} Puddle;
+
+struct _LrgCarLeaksComponent
+{
+	LrgComponent parent_instance;
+
+	guint        max_puddles;
+	gfloat       strength;
+
+	GArray      *kinds;      /* Kind */
+	GArray      *edges;      /* Edge */
+	GArray      *puddles;    /* Puddle, the oldest first */
+	LrgDecalSet *set;        /* ref */
+	GrlTexture  *round;
+};
+
+G_DEFINE_FINAL_TYPE (LrgCarLeaksComponent, lrg_car_leaks_component, LRG_TYPE_COMPONENT)
+
+enum
+{
+	PROP_0,
+	PROP_STRENGTH,
+	PROP_MAX_PUDDLES,
+	N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
+
+static void
+kind_clear (gpointer data)
+{
+	Kind *kind = (Kind *) data;
+
+	g_clear_pointer (&kind->name, g_free);
+	g_clear_pointer (&kind->is, lrg_liquid_free);
+}
+
+static void
+edge_clear (gpointer data)
+{
+	g_clear_pointer (&((Edge *) data)->name, g_free);
+}
+
+static void
+remove_puddle (LrgCarLeaksComponent *self,
+               guint                 index)
+{
+	Puddle *p = &g_array_index (self->puddles, Puddle, index);
+
+	if (p->decal != NULL && self->set != NULL)
+		lrg_decal_set_remove (self->set, p->decal);
+	g_clear_object (&p->decal);
+	g_array_remove_index (self->puddles, index);
+}
+
+void
+lrg_car_leaks_component_clear (LrgCarLeaksComponent *self)
+{
+	g_return_if_fail (LRG_IS_CAR_LEAKS_COMPONENT (self));
+
+	while (self->puddles->len > 0)
+		remove_puddle (self, self->puddles->len - 1);
+}
+
+/* The number of a liquid in the list, or -1 for a name that is none. */
+static gint
+find_kind (LrgCarLeaksComponent *self,
+           const gchar          *name)
+{
+	Kind  kind = { 0 };
+	guint i;
+
+	for (i = 0; i < self->kinds->len; i++)
+		if (strcmp (g_array_index (self->kinds, Kind, i).name, name) == 0)
+			return (gint) i;
+	kind.is = lrg_liquid_new_preset (name);
+	if (kind.is == NULL)
+		return -1;
+	kind.name = g_strdup (name);
+	kind.angle = lrg_sessile_get_angle_of (kind.is, WATER_ANGLE);
+	kind.capillary = lrg_sessile_get_capillary_length (kind.is, 9.81);
+	g_array_append_val (self->kinds, kind);
+	return (gint) self->kinds->len - 1;
+}
+
+/* A round patch whose edge is not quite a circle, white with its cover in alpha. */
+static GrlTexture *
+get_round (LrgCarLeaksComponent *self)
+{
+	guint8              pixels[PICTURE * PICTURE * 4];
+	g_autoptr(GrlImage) image = NULL;
+	gint                x, y;
+
+	if (self->round != NULL || !IsWindowReady ())
+		return self->round;
+	for (y = 0; y < PICTURE; y++)
+		for (x = 0; x < PICTURE; x++)
+		{
+			const gfloat u = ((gfloat) x + 0.5f) / (PICTURE * 0.5f) - 1.0f;
+			const gfloat v = ((gfloat) y + 0.5f) / (PICTURE * 0.5f) - 1.0f;
+			const gfloat a = atan2f (v, u);
+			const gfloat edge = 0.88f + 0.05f * sinf (3.0f * a + 1.0f) + 0.03f * sinf (5.0f * a + 4.0f) + 0.02f * sinf (9.0f * a);
+			const gfloat in = CLAMP ((edge - sqrtf (u * u + v * v)) / 0.06f, 0.0f, 1.0f);
+			guint8      *to = &pixels[(y * PICTURE + x) * 4];
+
+			to[0] = to[1] = to[2] = 255;
+			to[3] = (guint8) (in * 255.0f + 0.5f);
+		}
+	image = grl_image_new_from_pixels (PICTURE, PICTURE, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
+	if (image != NULL)
+		self->round = grl_texture_new_from_image (image);
+	return self->round;
+}
+
+/* How wide it lies, and what of the ground is seen through it. */
+static void
+shape_puddle (LrgCarLeaksComponent *self,
+              Puddle               *p)
+{
+	const Kind   *kind = &g_array_index (self->kinds, Kind, p->kind);
+	const gdouble volume = p->litres * 1e-3;
+	const gfloat  up[3] = { 0.0f, 1.0f, 0.0f };
+	gfloat        turn[4], cross[3], size[3], color[3];
+	gdouble       radius, deep, length;
+	guint         k;
+
+	lrg_sessile_get_shape (volume, kind->angle, kind->capillary, &radius, NULL);
+	radius = MIN (radius, sqrt (volume / (G_PI * THINNEST)));
+	p->radius = (gfloat) MIN (radius, WIDEST);
+	if (p->decal == NULL)
+		return;
+
+	/* the box stands on the ground: turned from upright to its normal */
+	cross[0] = up[1] * p->up[2] - up[2] * p->up[1];
+	cross[1] = up[2] * p->up[0] - up[0] * p->up[2];
+	cross[2] = up[0] * p->up[1] - up[1] * p->up[0];
+	turn[0] = cross[0];
+	turn[1] = cross[1];
+	turn[2] = cross[2];
+	turn[3] = 1.0f + p->up[1];
+	length = sqrt ((gdouble) (turn[0] * turn[0] + turn[1] * turn[1] + turn[2] * turn[2] + turn[3] * turn[3]));
+	if (length > 1e-3)
+		for (k = 0; k < 4; k++)
+			turn[k] = (gfloat) (turn[k] / length);
+	else
+	{
+		turn[0] = 1.0f;
+		turn[1] = turn[2] = turn[3] = 0.0f;
+	}
+	/* the picture is a little smaller than its square */
+	size[0] = size[2] = 2.0f * p->radius / 0.88f;
+	size[1] = DEEP * 2.0f;
+	lrg_decal_set_trs (p->decal, p->at, turn, size);
+
+	/* light goes through it down and up again */
+	deep = volume / (G_PI * p->radius * p->radius);
+	for (k = 0; k < 3; k++)
+		color[k] = WET * (gfloat) exp (-2.0 * deep * kind->is->absorption[k]);
+	lrg_decal_set_color (p->decal, color[0], color[1], color[2], 1.0f);
+	lrg_decal_set_opacity (p->decal, self->strength);
+}
+
+static void
+land (LrgCarLeaksComponent *self,
+      LrgWorld3D           *world,
+      guint                 kind,
+      const gfloat         *at,
+      const gfloat         *up,
+      gdouble               litres)
+{
+	Puddle new_one = { 0 };
+	guint  i;
+
+	/* the newest first: that is where the last drop fell */
+	for (i = self->puddles->len; i-- > 0;)
+	{
+		Puddle      *p = &g_array_index (self->puddles, Puddle, i);
+		const gfloat d[3] = { at[0] - p->at[0], at[1] - p->at[1], at[2] - p->at[2] };
+
+		if (p->kind != kind || sqrtf (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) > p->radius + NEAR)
+			continue;
+		p->litres += litres;
+		shape_puddle (self, p);
+		return;
+	}
+	if (self->max_puddles == 0)
+		return;
+	while (self->puddles->len >= self->max_puddles)
+		remove_puddle (self, 0);
+	new_one.kind = kind;
+	new_one.litres = litres;
+	memcpy (new_one.at, at, sizeof new_one.at);
+	memcpy (new_one.up, up, sizeof new_one.up);
+	/* a square without its picture would be worse than nothing */
+	if (get_round (self) != NULL)
+	{
+		LrgDecalSet *set = lrg_decal_component_get_world_set (world);
+
+		if (self->set != set)
+			g_set_object (&self->set, set);
+		new_one.decal = lrg_decal_new ();
+		lrg_decal_set_albedo_texture (new_one.decal, self->round);
+		lrg_decal_set_blend (new_one.decal, LRG_DECAL_BLEND_MULTIPLY);
+		lrg_decal_set_channels (new_one.decal, LRG_DECAL_CHANNEL_ALBEDO | LRG_DECAL_CHANNEL_ROUGHNESS);
+		lrg_decal_set_roughness (new_one.decal, 0.08f);
+		shape_puddle (self, &new_one);
+		lrg_decal_set_add (self->set, new_one.decal);
+	}
+	else
+		shape_puddle (self, &new_one);
+	g_array_append_val (self->puddles, new_one);
+}
+
+static Edge *
+find_edge (LrgCarLeaksComponent *self,
+           const gchar          *name)
+{
+	Edge  edge = { 0 };
+	guint i;
+
+	for (i = 0; i < self->edges->len; i++)
+		if (strcmp (g_array_index (self->edges, Edge, i).name, name) == 0)
+			return &g_array_index (self->edges, Edge, i);
+	/* names that come and go for ever must not fill the memory */
+	if (self->edges->len >= 2 * LRG_CAR_LEAKS_MOST)
+		g_array_remove_index (self->edges, 0);
+	edge.name = g_strdup (name);
+	g_array_append_val (self->edges, edge);
+	return &g_array_index (self->edges, Edge, self->edges->len - 1);
+}
+
+static void
+lrg_car_leaks_component_late_update (LrgComponent *component,
+                                     gfloat        delta)
+{
+	LrgCarLeaksComponent *self = LRG_CAR_LEAKS_COMPONENT (component);
+	LrgDynamicsWorld     *physics = NULL;
+	LrgEntity3D          *entity = NULL;
+	LrgMotorVehicle      *vehicle = _lrg_vehicle_part_find (component, &entity);
+	LrgWorld3D           *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
+	LrgCarLeaks          *list;
+	gfloat                m[16];
+	guint                 body, i, n;
+
+	if (vehicle == NULL || world == NULL || !(delta > 0.0f))
+		return;
+	list = lrg_car_leaks_ensure (G_OBJECT (entity));
+	n = lrg_car_leaks_get_count (list);
+	body = lrg_motor_vehicle_get_body (vehicle, &physics);
+	if (n == 0 || physics == NULL)
+		return;
+	lrg_entity3d_get_world_matrix (entity, m);
+	for (i = 0; i < n; i++)
+	{
+		const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+		LrgCarLeak   leak;
+		LrgRayHit    hit;
+		Edge        *edge;
+		gfloat       from[3], at[3];
+		gdouble      falls;
+		gint         kind;
+		guint        k;
+
+		if (!lrg_car_leaks_get (list, i, &leak))
+			continue;
+		edge = find_edge (self, leak.name);
+		edge->hangs += leak.rate * (gdouble) delta;
+		if (edge->hangs < DROP)
+			continue;
+		falls = edge->hangs;
+		edge->hangs = 0.0;
+		kind = find_kind (self, leak.liquid);
+		if (kind < 0)
+			continue;
+		for (k = 0; k < 3; k++)
+			from[k] = (gfloat) ((gdouble) m[k] * leak.place[0] + (gdouble) m[4 + k] * leak.place[1] + (gdouble) m[8 + k] * leak.place[2]) + m[12 + k];
+		if (!lrg_dynamics_world_raycast (physics, from, down, REACH, G_MAXUINT32, body, &hit))
+			continue;
+		memcpy (at, from, sizeof at);
+		at[1] -= hit.fraction;
+		land (self, world, (guint) kind, at, hit.normal, falls);
+	}
+}
+
+guint
+lrg_car_leaks_component_get_n_puddles (LrgCarLeaksComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_CAR_LEAKS_COMPONENT (self), 0);
+	return self->puddles->len;
+}
+
+gboolean
+lrg_car_leaks_component_get_puddle (LrgCarLeaksComponent  *self,
+                                    guint                  index,
+                                    const gchar          **out_liquid,
+                                    gfloat                *out_position,
+                                    gfloat                *out_radius,
+                                    gdouble               *out_litres)
+{
+	const Puddle *p;
+
+	g_return_val_if_fail (LRG_IS_CAR_LEAKS_COMPONENT (self), FALSE);
+
+	if (index >= self->puddles->len)
+		return FALSE;
+	p = &g_array_index (self->puddles, Puddle, index);
+	if (out_liquid != NULL)
+		*out_liquid = g_array_index (self->kinds, Kind, p->kind).name;
+	if (out_position != NULL)
+		memcpy (out_position, p->at, sizeof p->at);
+	if (out_radius != NULL)
+		*out_radius = p->radius;
+	if (out_litres != NULL)
+		*out_litres = p->litres;
+	return TRUE;
+}
+
+/* The systems report from the first step on, not only once something was drawn. */
+static void
+lrg_car_leaks_component_world_entered (LrgComponent *component,
+                                       LrgWorld3D   *world)
+{
+	LrgEntity3D *entity = NULL;
+
+	(void) world;
+	if (_lrg_vehicle_part_find (component, &entity) != NULL && entity != NULL)
+		(void) lrg_car_leaks_ensure (G_OBJECT (entity));
+}
+
+static void
+lrg_car_leaks_component_world_exited (LrgComponent *component,
+                                      LrgWorld3D   *world)
+{
+	LrgCarLeaksComponent *self = LRG_CAR_LEAKS_COMPONENT (component);
+
+	(void) world;
+	lrg_car_leaks_component_clear (self);
+	g_clear_object (&self->set);
+}
+
+/* ==========================================================================
+ * GObject
+ * ========================================================================== */
+
+static void
+lrg_car_leaks_component_finalize (GObject *object)
+{
+	LrgCarLeaksComponent *self = LRG_CAR_LEAKS_COMPONENT (object);
+
+	lrg_car_leaks_component_clear (self);
+	g_clear_object (&self->set);
+	g_clear_object (&self->round);
+	g_clear_pointer (&self->kinds, g_array_unref);
+	g_clear_pointer (&self->edges, g_array_unref);
+	g_clear_pointer (&self->puddles, g_array_unref);
+	G_OBJECT_CLASS (lrg_car_leaks_component_parent_class)->finalize (object);
+}
+
+static void
+lrg_car_leaks_component_get_property (GObject    *object,
+                                      guint       id,
+                                      GValue     *value,
+                                      GParamSpec *pspec)
+{
+	LrgCarLeaksComponent *self = LRG_CAR_LEAKS_COMPONENT (object);
+
+	switch (id)
+	{
+	case PROP_STRENGTH:
+		g_value_set_float (value, self->strength);
+		break;
+	case PROP_MAX_PUDDLES:
+		g_value_set_uint (value, self->max_puddles);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
+	}
+}
+
+static void
+lrg_car_leaks_component_set_property (GObject      *object,
+                                      guint         id,
+                                      const GValue *value,
+                                      GParamSpec   *pspec)
+{
+	LrgCarLeaksComponent *self = LRG_CAR_LEAKS_COMPONENT (object);
+	guint                 i;
+
+	switch (id)
+	{
+	case PROP_STRENGTH:
+		self->strength = g_value_get_float (value);
+		for (i = 0; i < self->puddles->len; i++)
+			if (g_array_index (self->puddles, Puddle, i).decal != NULL)
+				lrg_decal_set_opacity (g_array_index (self->puddles, Puddle, i).decal, self->strength);
+		break;
+	case PROP_MAX_PUDDLES:
+		self->max_puddles = g_value_get_uint (value);
+		while (self->puddles->len > self->max_puddles)
+			remove_puddle (self, 0);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
+	}
+}
+
+static void
+lrg_car_leaks_component_class_init (LrgCarLeaksComponentClass *klass)
+{
+	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
+	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
+
+	object_class->finalize = lrg_car_leaks_component_finalize;
+	object_class->get_property = lrg_car_leaks_component_get_property;
+	object_class->set_property = lrg_car_leaks_component_set_property;
+	component_class->late_update = lrg_car_leaks_component_late_update;
+	component_class->world_entered = lrg_car_leaks_component_world_entered;
+	component_class->world_exited = lrg_car_leaks_component_world_exited;
+
+	/**
+	 * LrgCarLeaksComponent:strength:
+	 *
+	 * How much of the puddles is seen: 0 nothing, 1 all.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "How much of the puddles is seen", 0.0f, 1.0f, 1.0f,
+	                                                G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgCarLeaksComponent:max-puddles:
+	 *
+	 * How many there are at most; then the oldest goes.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_MAX_PUDDLES] = g_param_spec_uint ("max-puddles", NULL, "How many puddles there are at most", 0, 512, 96,
+	                                                  G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_STRINGS);
+	g_object_class_install_properties (object_class, N_PROPS, properties);
+}
+
+static void
+lrg_car_leaks_component_init (LrgCarLeaksComponent *self)
+{
+	self->kinds = g_array_new (FALSE, FALSE, sizeof (Kind));
+	g_array_set_clear_func (self->kinds, kind_clear);
+	self->edges = g_array_new (FALSE, FALSE, sizeof (Edge));
+	g_array_set_clear_func (self->edges, edge_clear);
+	self->puddles = g_array_new (FALSE, FALSE, sizeof (Puddle));
+}
+
+LrgCarLeaksComponent *
+lrg_car_leaks_component_new (void)
+{
+	return (LrgCarLeaksComponent *) g_object_new (LRG_TYPE_CAR_LEAKS_COMPONENT, NULL);
+}

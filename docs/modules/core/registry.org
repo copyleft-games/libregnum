@@ -182,6 +182,8 @@ Names are kebab-case: the type's C prefix without =lrg_= (=lrg_point_light2d= be
 |                        | vehicle-sound3d             | LrgVehicleSoundComponent      |
 |                        | machine-sound3d             | LrgMachineSoundComponent      |
 |                        | tire-marks3d                | LrgTireMarksComponent         |
+|                        | car-leaks3d                 | LrgCarLeaksComponent          |
+|                        | brake-glow3d                | LrgBrakeGlowComponent         |
 |                        | tire-smoke3d                | LrgTireSmokeComponent         |
 |                        | ragdoll3d                   | LrgRagdollComponent           |
 |                        | condition3d                 | LrgConditionComponent         |

@@ -729,6 +729,8 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-suspension.h \
 	src/automotive/lrg-brakes.h \
 	src/automotive/lrg-car-leaks.h \
+	src/automotive/lrg-car-leaks-component.h \
+	src/automotive/lrg-brake-glow-component.h \
 	src/automotive/lrg-combustion.h \
 	src/automotive/lrg-traction.h \
 	src/automotive/lrg-gearbox.h \
@@ -2101,6 +2103,8 @@ SOURCES := \
 	src/automotive/lrg-suspension.c \
 	src/automotive/lrg-brakes.c \
 	src/automotive/lrg-car-leaks.c \
+	src/automotive/lrg-car-leaks-component.c \
+	src/automotive/lrg-brake-glow-component.c \
 	src/automotive/lrg-combustion.c \
 	src/automotive/lrg-traction.c \
 	src/automotive/lrg-gearbox.c \
