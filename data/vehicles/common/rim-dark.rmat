@@ -1,0 +1,14 @@
+# rim-dark.rmat - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Dark wheels under a clear coat.
+version: 1
+name: rim-dark
+base_color: [0.055, 0.056, 0.06, 1]
+metallic: 0.6
+roughness: 0.35
+clearcoat: 0.6
+clearcoat_roughness: 0.08
+porosity: 0

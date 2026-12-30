@@ -1,0 +1,111 @@
+#+title: Driver aids
+#+description: LrgDriveAids: anti-lock brakes, traction and stability control, help with steering, launch control
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-29T19:00:00-05:00
+#+updated: 2026-12-29T19:00:00-05:00
+#+version: 0.1
+
+* Driver aids
+:PROPERTIES:
+:CUSTOM_ID: auto-aids
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Driver aids
+#+end_quote
+
+=LrgDriveAids= stands between a driver and the car. It has five aids, each with a switch of its own. Every =LrgMotorVehicle= has one, with all of them off. Since 0.46.
+
+| Aid | Switch | Without it | With it |
+|-----+--------+------------+---------|
+| anti-lock | =anti_lock= | hard braking locks the wheels, and the car goes straight on | wheels are held at =brake_slip= and still steer |
+| traction | =traction= | one wheel on ice takes all the turning | it is braked, and the other one pulls; when both spin, the engine gives less |
+| stability | =stability= | too much of a turn ends in a spin | single brakes turn the car back |
+| help with steering | =steer_help= | you catch a slide yourself | the wheel is turned into the slide, and no further than tires can use |
+| launch | =launch= | you find the right speed of the engine | with both pedals down it is held at =launch_rpm= |
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-aids-quick
+:END:
+#+begin_src c
+static void
+make_it_easy (LrgMotorVehicle *car)
+{
+	LrgDriveAidsSpec aids;
+
+	lrg_drive_aids_spec_init (&aids, TRUE);
+	lrg_drive_aids_set_spec (lrg_motor_vehicle_get_aids (car), &aids, NULL);
+}
+
+/* for a drift: the back may step out, but brakes do not lock */
+static void
+let_it_slide (LrgMotorVehicle *car)
+{
+	LrgDriveAidsSpec aids;
+
+	lrg_drive_aids_spec_init (&aids, FALSE);
+	aids.anti_lock = TRUE;
+	aids.steer_help = 0.4;
+	lrg_drive_aids_set_spec (lrg_motor_vehicle_get_aids (car), &aids, NULL);
+}
+
+static gboolean
+is_lamp_on (LrgMotorVehicle *car)
+{
+	LrgDriveAidsOutput did;
+
+	lrg_motor_vehicle_get_aided (car, &did);
+	return did.traction || did.stability;
+}
+#+end_src
+
+They can be changed while the car drives. What is switched off lets go at once.
+
+** Numbers
+:PROPERTIES:
+:CUSTOM_ID: auto-aids-numbers
+:END:
+| Field | Range | At first | |
+|-------+-------+----------+--|
+| =steer_help= | 0 to 1 | 0.6 when on | 0 is off |
+| =brake_slip= | 0.03 to 0.5 | 0.12 | tires hold most at about 0.1 on asphalt; more on gravel |
+| =drive_slip= | 0.03 to 1 | 0.10 | and 0.6 m/s more, so that a car can pull away |
+| =strength= | 0 to 100 | 1.5 | share of a full brake for 1 rad/s too much |
+| =steady_speed= | 5 to 200 m/s | 25 | the speed at which this car needs twice the angle of a slow one |
+| =launch_rpm= | 500 to 20000 | 3500 | |
+
+** What they do
+:PROPERTIES:
+:CUSTOM_ID: auto-aids-does
+:END:
+Measured by =tests/test-motor-vehicle.c= with the default car:
+
+| | Without | With |
+|--+---------+------|
+| full stop from 100 km/h while steering: way ahead | 53.7 m | 50.1 m |
+| the same: way to the side | 0.0 m | 8.9 m |
+| 3 s of pulling away with one side on ice | 1.0 m/s | 5.3 m/s |
+| a flick of the wheel at 100 km/h, a rear with little grip | spins round | 0.16 rad aside |
+
+** For another car
+:PROPERTIES:
+:CUSTOM_ID: auto-aids-alone
+:END:
+=LrgDriveAids= does not know =LrgMotorVehicle=. Fill an =LrgDriveAidsInput=, call =lrg_drive_aids_step()= 100 times a second or more, and do what the =LrgDriveAidsOutput= says: =share= by the pedal and =more= for each brake, =cut= for the engine, =steer= for the rack. Call =lrg_drive_aids_reset()= after the car was moved.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-aids-limits
+:END:
+- They are told the true speed over ground. A real car guesses it from its wheels.
+- How fast valves open and close (25 and 8 shares of the brake a second), what is left to the driver (0.08 rad/s, 0.1 rad) and all numbers above are guesses that work with the tires of this module.
+- Stability needs four wheels and does nothing below 18 km/h or in reverse.
+- Anti-lock lets a wheel lock below 1.5 m/s. On deep gravel and snow a locked wheel can stop sooner, as in reality.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-aids-see
+:END:
+- [[file:vehicle.org][Vehicles]]
+- [[file:tires.org][Tires]]

@@ -1,0 +1,27 @@
+# hatchback.vehicle.yaml - a compact car with front drive
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# It belongs to hatchback.rprefab beside it.  Numbers are those of common cars of this size,
+# not of a certain one.
+version: 1
+name: Hatchback
+mass: 1230
+center: [0.21, 0.54, 0]
+inertia: [420, 1950, 1750]
+hertz: 1.35
+transverse: true
+drag_area: 0.66
+tank: 45
+engine: {kind: petrol, displacement: 1.5, peak_torque: [220, 2200], peak_power: [100, 5200]}
+gearbox: {kind: automatic}
+axles:
+  - along: 1.30
+    tire: 205/55R16
+    driven: true
+    steer: 0.62
+    suspension: {kind: independent, track: 1.54, camber: -0.01, anti_roll: 22000}
+  - along: -1.30
+    tire: 205/55R16
+    suspension: {kind: independent, track: 1.54, camber: -0.022, anti_roll: 16000}

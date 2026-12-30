@@ -1552,7 +1552,9 @@ static void
 await_answer (EditorAppFixture *f,
               Answer           *answer)
 {
-	const gint64 until = g_get_monotonic_time () + 120 * G_USEC_PER_SEC;
+	/* a memory checker makes the work some thirty times as long */
+	const gint64 patience = g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 3600 : 120;
+	const gint64 until = g_get_monotonic_time () + patience * G_USEC_PER_SEC;
 
 	while (!answer->answered)
 	{

@@ -1,0 +1,13 @@
+# mirror-inside.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The shell of the inner mirror about the foot of its stem.
+version: 1
+shape:
+  type: union
+  color: [0.03, 0.03, 0.032]
+  children:
+    - {type: capsule, from: [0.02, 0.01, 0], to: [0, -0.05, 0], radius: 0.007}
+    - {type: box, size: [0.02, 0.062, 0.222], round: 0.009, location: [0, -0.065, 0], rotation: [0, 0.2, -0.1]}

@@ -267,6 +267,11 @@ static const gchar *description =
 	"      time [HOUR] [skip=H] [paused=on] [day_length=S]|send CREATURE [location=[x,y,z]] [pace=M/S]|need CREATURE NEED HOURS|\n"
 	"      show [PAGE] [overlay=none|wants|senses|scent|land] [creature=C] [hour=H]\n"
 	"                                   creatures: what they need and do and why, places, regions, the time of day\n"
+	"  vehicle list|info [NODE]|create KIND [location=[x,y,z]]|problems [NODE]|presets [TYPE]|preset NAME --node N|\n"
+	"      systems [NODE [SYSTEM on|off|unsaid]] [preset=unsaid|simple|standard|full]|state [NODE]|\n"
+	"      drive [NODE] [throttle=0..1] [brake=0..1] [steer=-1..1] [clutch=0..1] [hand_brake=0..1] [mode=drive] [ignition=false]|\n"
+	"      show [PAGE] [lines=false]\n"
+	"                                   vehicles: what they are made of, what is simulated, driving them while the level plays\n"
 	"  substance list [SEARCH]|get M|make TITLE LIKE|set M PROPERTY VALUE [SOURCE]|tests|test TEST [M[,M...]] [preset=P] [thickness=\"4 mm\"] [wav=F]|\n"
 	"      report M [OUT.org]|guesses M [TEST]|users M|give M [--node N]|compare X Y|parts [--node N]|switch PART on|off|unsaid [whose=project]\n"
 	"      [factor=F] [--node N]|show [tests|soft|values|chart|switches] [M[,M...]] [test=T] [preset=P]\n"
@@ -4109,6 +4114,21 @@ static const M67Verb m67_power_verbs[] = {
 	{ "show", "power.show", { "page", NULL }, NULL, { NULL }, FALSE },
 };
 
+/* vehicle list|info|create|problems|systems|presets|preset|state|drive|show (0.46; the
+ * vehicle.* methods of lrg-editor-server-vehicle.c and the Vehicle panel) */
+static const M67Verb m67_vehicle_verbs[] = {
+	{ "list", "vehicle.list", { NULL }, NULL, { NULL }, FALSE },
+	{ "info", "vehicle.info", { "node", NULL }, NULL, { NULL }, TRUE },
+	{ "create", "vehicle.create", { "kind", NULL }, NULL, { NULL }, FALSE },
+	{ "problems", "vehicle.problems", { "node", NULL }, NULL, { NULL }, TRUE },
+	{ "systems", "vehicle.systems", { "node", "system", "state", NULL }, NULL, { NULL }, TRUE },
+	{ "presets", "vehicle.presets", { "type", NULL }, NULL, { NULL }, FALSE },
+	{ "preset", "air.preset", { "name", NULL }, NULL, { NULL }, TRUE },
+	{ "state", "vehicle.state", { "node", NULL }, NULL, { NULL }, TRUE },
+	{ "drive", "vehicle.drive", { "node", NULL }, NULL, { NULL }, TRUE },
+	{ "show", "vehicle.show", { "page", NULL }, NULL, { NULL }, FALSE },
+};
+
 /* life info|items|create|presets|preset|read|time|send|need|show (0.43; the life.* methods
  * of lrg-editor-server-life.c and the Life panel) */
 static const M67Verb m67_life_verbs[] = {
@@ -4256,6 +4276,7 @@ static const struct
 	{ "air", m67_air_verbs, G_N_ELEMENTS (m67_air_verbs) },
 	{ "power", m67_power_verbs, G_N_ELEMENTS (m67_power_verbs) },
 	{ "life", m67_life_verbs, G_N_ELEMENTS (m67_life_verbs) },
+	{ "vehicle", m67_vehicle_verbs, G_N_ELEMENTS (m67_vehicle_verbs) },
 	{ "substance", m67_substance_verbs, G_N_ELEMENTS (m67_substance_verbs) },
 	{ "hair", m67_hair_verbs, G_N_ELEMENTS (m67_hair_verbs) },
 	{ "texture", m67_texture_verbs, G_N_ELEMENTS (m67_texture_verbs) },

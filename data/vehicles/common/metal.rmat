@@ -1,0 +1,12 @@
+# metal.rmat - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Bare and painted metal of the running gear; the colour is in the mesh.
+version: 1
+name: metal
+base_color: [1, 1, 1, 1]
+metallic: 0.85
+roughness: 0.45
+porosity: 0

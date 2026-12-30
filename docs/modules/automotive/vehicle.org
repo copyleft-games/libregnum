@@ -1,0 +1,225 @@
+#+title: Vehicles
+#+description: LrgMotorVehicle: a body on wheels with an engine or an electric motor, driven axles and brakes
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-29T19:00:00-05:00
+#+updated: 2026-12-29T19:00:00-05:00
+#+version: 0.1
+
+* Vehicles
+:PROPERTIES:
+:CUSTOM_ID: auto-vehicle
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Vehicles
+#+end_quote
+
+=LrgMotorVehicle= takes a body of an =LrgDynamicsWorld= and puts it on wheels. Pedals and steering wheel go in; where each wheel is, how it slips and what the dials show come out. It steps by itself with the world. Since 0.46.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-vehicle-quick
+:END:
+A small car pulls away on a flat plane for eight seconds, then stops.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+#include <string.h>
+
+int
+main (void)
+{
+	const gfloat                gravity[3] = { 0.0f, -9.81f, 0.0f }, up[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat                at[3] = { 0.0f, 0.0f, 0.0f }, turn[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	const gfloat                centre[3] = { 0.26f, 0.55f, 0.0f };
+	const gfloat                inertia[9] = { 450.0f, 0.0f, 0.0f, 0.0f, 1700.0f, 0.0f, 0.0f, 0.0f, 1600.0f };
+	g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+	g_autoptr(LrgPhysicsShape)  shape = NULL;
+	g_autoptr(LrgMotorVehicle)  car = NULL;
+	g_autoptr(GError)           error = NULL;
+	LrgMotorVehicleSpec         spec;
+	LrgMotorControls            pedals;
+	LrgMotorReading             dials;
+	gfloat                      corners[24];
+	guint                       ground, body, i;
+
+	lrg_dynamics_world_set_gravity (world, gravity, NULL);
+	lrg_dynamics_world_add_plane (world, up, 0.0f, &ground, NULL);
+
+	/* the body: a box from 35 cm to 1.4 m above the ground, its origin on the ground */
+	for (i = 0; i < 8; i++)
+	{
+		corners[3 * i] = (i & 1) != 0 ? 1.9f : -1.9f;
+		corners[3 * i + 1] = (i & 2) != 0 ? 1.4f : 0.35f;
+		corners[3 * i + 2] = (i & 4) != 0 ? 0.8f : -0.8f;
+	}
+	shape = lrg_physics_shape_new_convex_hull (corners, 24, 0, &error);
+	if (shape == NULL || !lrg_dynamics_world_add_body (world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 1300.0f, at, turn, &body, &error))
+		return 1;
+	/* all of the car: wheels and engine are in these numbers */
+	lrg_dynamics_world_set_mass_properties (world, body, 1300.0f, centre, inertia, NULL);
+
+	lrg_motor_vehicle_spec_init (&spec);
+	lrg_gearbox_spec_init (&spec.gearbox, LRG_GEARBOX_KIND_AUTOMATIC);
+	lrg_gearbox_spec_fit (&spec.gearbox, &spec.engine);
+	car = lrg_motor_vehicle_new (&spec, &error);
+	if (car == NULL || !lrg_motor_vehicle_attach (car, world, body, &error))
+		return 1;
+
+	lrg_motor_vehicle_start (car);
+	lrg_gearbox_set_mode (lrg_motor_vehicle_get_gearbox (car), LRG_GEARBOX_MODE_DRIVE);
+	memset (&pedals, 0, sizeof pedals);
+	pedals.ignition = TRUE;
+	for (i = 0; i < 60 * 14; i++)
+	{
+		pedals.throttle = i < 60 * 8 ? 1.0 : 0.0;
+		pedals.brake = i < 60 * 8 ? 0.0 : 0.6;
+		lrg_motor_vehicle_set_controls (car, &pedals);
+		lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+		lrg_motor_vehicle_read (car, &dials);
+		if (i % 60 == 59)
+			g_print ("%2u s: %5.1f km/h, %4.0f rpm, gear %d\n", (i + 1) / 60, dials.speed * 3.6, dials.rpm, dials.gear);
+	}
+	return dials.speed < 0.1 ? 0 : 1;
+}
+#+end_src
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: auto-vehicle-concepts
+:END:
+- *The frame*: +X is ahead, +Y up, +Z to the right. The origin of the body is on the ground when =height= of an axle is 0. The left wheel is side 0, the right one side 1.
+- *Mass*: the body has the mass of the whole vehicle. Wheels and axles are not bodies; they are states of the vehicle, and what they weigh is given to the body at the hubs.
+- *Steps*: before each step of the world the vehicle feels the ground with rays, then goes through steps of 1/480 s or less by itself, and hands the world the force and the torque of all of them. A truck of 26 t with stiff tires is quiet at 60 steps a second.
+- *Torque acts back*: what turns a wheel turns the body the other way. A front that lifts comes from that, and so does an engine that shakes its car when it is revved.
+- *Ground*: static bodies, planes, terrain and moving bodies are all ground. What moves is pushed back: a car that pulls away on a raft moves the raft.
+
+** The axles
+:PROPERTIES:
+:CUSTOM_ID: auto-vehicle-axles
+:END:
+=LrgMotorVehicleSpec= has a list of up to 8 axles from the front to the back. The layout is what you switch on in them:
+
+| Layout | =driven= | =centre= |
+|--------+----------+----------|
+| front drive | first | |
+| rear drive | second | |
+| all-wheel drive | both | =OPEN=, =LIMITED= or =COUPLING= |
+| part-time 4x4 | both | =LOCKED=, let go on the road with =lrg_motor_vehicle_set_locked()= |
+| 6x4 | second and third, =paired= on the second | =OPEN= or =LOCKED= |
+| 6x6, 8x8 | all | =LOCKED= off the road |
+
+| Field | Unit | |
+|-------+------+--|
+| =along= | m | ahead of the origin; each axle further back than the one before |
+| =height= | m | of the hubs at rest; 0: as high as the tire is |
+| =suspension=, =tire= | | see [[file:suspension.org][Suspension]] and [[file:tires.org][Tires]] |
+| =pressure= | kPa | 0: that of the tire |
+| =twin= | m | between two tires on one side; 0: one tire |
+| =wheel_inertia= | kg m² | 0: by the size of the tire |
+| =steer= | rad | at the stop; less than 0 for an axle that steers the other way |
+| =brake=, =hand_brake= | N m | of one side |
+| =ratio= | | turns of the shaft for one of the wheel |
+| =sharing= | | the differential: =OPEN=, =LIMITED= (with =most=, =preload=, =bias=) or =LOCKED= |
+| =roll_centre= | m | where the arms hold the body against leaning |
+| =paired= | | shares its springs with the axle after it, on a walking beam |
+
+=lrg_motor_vehicle_spec_fit()= gives each axle the springs that carry its share of a mass, so that the vehicle stands level.
+
+** What it stands on
+:PROPERTIES:
+:CUSTOM_ID: auto-vehicle-ground
+:END:
+Everything is dry asphalt until a function says something else. It is asked once for each wheel and step.
+
+#+begin_src c
+static void
+half_ice (LrgMotorVehicle *vehicle,
+          const LrgRayHit *hit,
+          LrgMotorGround  *ground,
+          gpointer         user_data)
+{
+	/* ice to the left of the middle of the road */
+	if (hit->point[2] < 0.0f)
+		ground->friction = 0.05;
+}
+
+static void
+use_it (LrgMotorVehicle *car)
+{
+	lrg_motor_vehicle_set_ground_func (car, half_ice, NULL, NULL);
+	/* five rays along each wheel, two across: for kerbs, stones and logs */
+	lrg_motor_vehicle_set_feelers (car, 5, 2, 0xffffffffu);
+}
+#+end_src
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: auto-vehicle-c
+:END:
+| Function | |
+|----------+--|
+| =lrg_motor_vehicle_spec_init()=, =_spec_fit()=, =_spec_check()= | what a vehicle is |
+| =lrg_motor_vehicle_new()=, =_get_spec()= | |
+| =lrg_motor_vehicle_attach()=, =_detach()=, =_get_body()= | to a body of a world |
+| =lrg_motor_vehicle_settle()= | after its body was put somewhere else |
+| =lrg_motor_vehicle_start()= | the engine runs, without a starter |
+| =lrg_motor_vehicle_set_controls()=, =_get_controls()= | pedals, steering, ignition, starter |
+| =lrg_motor_vehicle_set_locked()=, =_get_locked()= | a differential, or =LRG_MOTOR_VEHICLE_CENTRE= |
+| =lrg_motor_vehicle_set_low()=, =_get_low()= | the low range |
+| =lrg_motor_vehicle_set_uses_fuel()=, =_get_uses_fuel()=, =_set_fuel()= | off at first: the tank stays full |
+| =lrg_motor_vehicle_set_charge()= | the same for the battery of an electric car or a hybrid, 0 to 1; its =power= in the spec says which it is, see [[file:electric-drive.org][Electric drive]] |
+| =lrg_motor_vehicle_set_brake_share()= | how much of the pedal comes to one wheel |
+| =lrg_motor_vehicle_set_ground_func()=, =_set_feelers()=, =_set_wind()= | surroundings |
+| =lrg_motor_vehicle_read()=, =_get_wheel()=, =_get_aided()= | what it did |
+| =lrg_motor_vehicle_get_engine()=, =_get_gearbox()=, =_get_train()=, =_get_tire()=, =_get_suspension()=, =_get_aids()= | its parts |
+
+It is an =LrgSimStateful=. Its state has the vehicle and all of its parts, but not the body: that is saved by who owns the world. A state is loaded whole or not at all.
+
+** Checked against
+:PROPERTIES:
+:CUSTOM_ID: auto-vehicle-checked
+:END:
+=tests/test-motor-vehicle.c= has the sums. In short:
+
+| What | By hand | Within |
+|------+---------+--------|
+| load on the front axle while braking | mass by deceleration by height over the wheelbase, and what a tilted body moves | 4 % |
+| load on the outer wheels in a bend | the same across | 4 % |
+| load on the front axle while pulling away | the same | 100 N of 4000 |
+| bend at walking speed | wheelbase over the tangent of the angle | 0.35 m |
+| coasting at 144 km/h | drag and rolling | 0.08 m/s² |
+| a car on a raft | momentum stays | 2 % |
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: auto-vehicle-cost
+:END:
+A car took 97 to 151 µs for a step of 1/60 s on a machine that was busy with other work; it has not been measured on an idle one yet. About half of that is =LrgDriveTrain=.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-vehicle-limits
+:END:
+- The ground under a wheel is one plane for each step of the world. At 100 km/h that is 46 cm of road.
+- Wheels are felt with rays, so the side of a tire does not touch a wall. The shape of the body has to.
+- Rims, arms and axles do not hit the ground.
+- A coupling between axles closes with the pedal and with 5 rad/s of slip; that is a guess.
+- The default car is no real model. Its numbers are those of a common small car.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: auto-vehicle-troubles
+:END:
+- *It revs and does not move*: no gear is in. The gearbox of =lrg_motor_vehicle_spec_init()= is a manual one: choose a gear with =lrg_gearbox_shift()=, or fit an automatic one as above.
+- *It falls through to its belly*: the body was attached above nothing, or the layers of =lrg_motor_vehicle_set_feelers()= leave the ground out.
+- *It stands with its nose up or down*: the springs are for another mass or balance point. Use =lrg_motor_vehicle_spec_fit()=.
+- *It jumps after a teleport*: call =lrg_motor_vehicle_settle()=.
+- *Wheels lock and it does not steer*: that is what they do without [[file:aids.org][aids]].
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-vehicle-see
+:END:
+- [[file:aids.org][Driver aids]]
+- [[file:../machine/drive-train.org][Drive trains]]

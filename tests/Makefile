@@ -269,6 +269,16 @@ TEST_SOURCES := \
 	test-memory.c \
 	test-ecology.c \
 	test-drive-train.c \
+	test-suspension.c \
+	test-tire.c \
+	test-combustion.c \
+	test-gearbox.c \
+	test-drive-aids.c \
+	test-motor-vehicle.c \
+	test-motor-vehicle-def.c \
+	test-motor-vehicle-level.c \
+	test-vehicle-sound.c \
+	test-vehicle-effects.c \
 	test-machine-level.c \
 	test-circuit-random.c \
 	test-circuit-protect.c \
@@ -276,6 +286,10 @@ TEST_SOURCES := \
 	test-control-net.c \
 	test-control-level.c \
 	test-power-recipes.c \
+	test-vehicle-recipes.c \
+	test-traction.c \
+	test-motor-vehicle-off.c \
+	test-motor-vehicle-golden.c \
 	test-electric-heat.c \
 	test-electric-water.c \
 	test-shock.c \
@@ -595,6 +609,7 @@ TEST_SOURCES := \
 	test-editor-app-studio.c \
 	test-editor-app-air.c \
 	test-editor-app-power.c \
+	test-editor-app-vehicle.c \
 	test-editor-app-life.c \
 	test-editor-app-bench.c \
 	test-editor-app-hair.c \
@@ -928,7 +943,7 @@ check-glsl-script:
 # every public function new in this release is called by a test, and
 # every C example of the destruction pages compiles (docs/modules/
 # destruction, the destruction guides; 0.16 quality bar)
-DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/person/headwear.org ../docs/modules/physics/living.org ../docs/modules/soft/*.org ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/electric/*.org ../docs/modules/machine/*.org ../docs/modules/life/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/modules/net/nat.org ../docs/modules/net/relay.org ../docs/modules/net/fan-out.org ../docs/guides/multiplayer.org ../docs/guides/hosting-a-relay.org ../docs/modules/audio/mixer.org ../docs/modules/audio/binaural.org ../docs/modules/audio/hrtf-profiles.org ../docs/guides/headphones-and-vr.org ../docs/guides/wiring-a-building.org)
+DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/person/headwear.org ../docs/modules/physics/living.org ../docs/modules/soft/*.org ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/electric/*.org ../docs/modules/machine/*.org ../docs/modules/automotive/*.org ../docs/modules/life/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/modules/net/nat.org ../docs/modules/net/relay.org ../docs/modules/net/fan-out.org ../docs/guides/multiplayer.org ../docs/guides/hosting-a-relay.org ../docs/modules/audio/mixer.org ../docs/modules/audio/binaural.org ../docs/modules/audio/hrtf-profiles.org ../docs/guides/headphones-and-vr.org ../docs/guides/wiring-a-building.org)
 # `:snippet run` blocks (whole programs) are linked with these and run
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
 # a handler takes what its signal carries; the compiler cannot say, for the cast hides it
@@ -961,6 +976,11 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.43 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.44 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.45 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.46 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.47 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.48 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.49 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.50 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" LRG_HRTF_PATH="$(CURDIR)/../data/hrtf" LRG_CREATURE_PATH="$(CURDIR)/../data/creatures" LRG_ROUTINE_PATH="$(CURDIR)/../data/routines" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \

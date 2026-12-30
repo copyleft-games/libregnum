@@ -1,0 +1,15 @@
+# sky.backdrop.yaml - data/vehicles/stage/vehicles.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# An afternoon with some clouds: paint needs something to mirror.
+sky: cloudy
+scenery: city
+foreground: false
+time-of-day: 16.2
+sun-heading: 60.0
+seed: 5
+haze: 0.3
+image-width: 2048
+light: Sun

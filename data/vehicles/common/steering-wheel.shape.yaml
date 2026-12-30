@@ -1,0 +1,26 @@
+# steering-wheel.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A steering wheel round its own Y axis, which points at the driver; +X is up.
+version: 1
+shape:
+  type: union
+  color: [0.03, 0.03, 0.032]
+  children:
+    - type: union
+      smooth: 0.016
+      children:
+        - {type: torus, radius: 0.178, radius2: 0.0155, location: [0, 0, 0]}
+        - {type: box, size: [0.115, 0.042, 0.13], round: 0.02, location: [-0.005, -0.012, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: round-cone, from: [0, -0.015, 0.04], to: [0.012, -0.002, 0.172], radius: 0.014, radius2: 0.01}
+        - {type: round-cone, from: [-0.03, -0.015, 0], to: [-0.172, -0.002, 0], radius: 0.014, radius2: 0.011}
+    - {type: cylinder, radius: 0.032, height: 0.25, round: 0.01, location: [0, -0.155, 0]}
+    - type: mirror
+      axis: z
+      children:
+        - {type: capsule, from: [0.01, -0.075, 0.03], to: [0.02, -0.068, 0.135], radius: 0.0065}

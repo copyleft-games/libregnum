@@ -6,6 +6,14 @@ Last updated: 2026-12-29
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
 
+### v0.46.0: vehicles that are worked out
+
+First track of the epic Wheels and Ground (`docs/epics/wheels-and-ground.org`). The arcade `LrgVehicle` is as it was, to the last bit.
+
+- **Drive** (`src/automotive/`): tires, suspensions, engines, electric motors, gearboxes, drivelines with 1 to 8 axles, driver aids, `motor-vehicle3d`, `*.vehicle.yaml`, sound, tire marks and smoke, people who drive.
+- **Systems by choice**: `fuel`, `tire-wear`, `tire-heat` now; what comes later gets a switch and a stand-in too.
+- **Remaining**: no aquaplaning, no creeping or holding on hills by the clutch, no engine brake for trucks, one electric motor for a vehicle; how it feels with a pad and how it sounds has to be judged by people.
+
 ### v0.45.0: soft things, living bodies, hair
 
 Everything is a part of the material system and off until a project, level or thing says so; off is the same as 0.44 to the last bit.

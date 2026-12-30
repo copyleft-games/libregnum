@@ -1,0 +1,400 @@
+# strip.rlevel - a quarter mile with two lanes, for examples/drag-race.c
+#
+# Look at it in the editor: lrgeditor -p data -l strip.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Both cars stand at x = 0, the dragster with its rear wheels in the water box. They roll
+# to x = 3 and race from there to +X; the line is 402.3 m further.
+type: level
+name: strip
+default_view: 3d
+environment:
+  sky: {source: equirect, path: vehicles/stage/sky.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
+  render_quality: {level: high, exposure_compensation: 0.2}
+nodes:
+  - name: Sun
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Air
+    transform: {location: [220, 2, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 560, size-y: 8, size-z: 60, cell: 1, full-scale: 138, ears: speakers}}
+  - name: Ground
+    transform: {location: [250, -0.05, 0]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/ground.rmat, params: {size_x: 1400, size_y: 0.1, size_z: 900}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [700, 0.05, 450]}]}
+  - name: Line0-0
+    transform: {location: [25.000, 0.007, -5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line0-1
+    transform: {location: [25.000, 0.007, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 30.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line0-2
+    transform: {location: [25.000, 0.007, 5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Wall0-0
+    transform: {location: [25.000, 0.450, -8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Wall0-1
+    transform: {location: [25.000, 0.450, 8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Line1-0
+    transform: {location: [75.000, 0.007, -5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line1-1
+    transform: {location: [75.000, 0.007, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 30.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line1-2
+    transform: {location: [75.000, 0.007, 5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Wall1-0
+    transform: {location: [75.000, 0.450, -8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Wall1-1
+    transform: {location: [75.000, 0.450, 8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Line2-0
+    transform: {location: [125.000, 0.007, -5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line2-1
+    transform: {location: [125.000, 0.007, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 30.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line2-2
+    transform: {location: [125.000, 0.007, 5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Wall2-0
+    transform: {location: [125.000, 0.450, -8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Wall2-1
+    transform: {location: [125.000, 0.450, 8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Line3-0
+    transform: {location: [175.000, 0.007, -5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line3-1
+    transform: {location: [175.000, 0.007, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 30.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line3-2
+    transform: {location: [175.000, 0.007, 5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Wall3-0
+    transform: {location: [175.000, 0.450, -8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Wall3-1
+    transform: {location: [175.000, 0.450, 8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Line4-0
+    transform: {location: [225.000, 0.007, -5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line4-1
+    transform: {location: [225.000, 0.007, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 30.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line4-2
+    transform: {location: [225.000, 0.007, 5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Wall4-0
+    transform: {location: [225.000, 0.450, -8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Wall4-1
+    transform: {location: [225.000, 0.450, 8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Line5-0
+    transform: {location: [275.000, 0.007, -5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line5-1
+    transform: {location: [275.000, 0.007, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 30.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line5-2
+    transform: {location: [275.000, 0.007, 5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Wall5-0
+    transform: {location: [275.000, 0.450, -8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Wall5-1
+    transform: {location: [275.000, 0.450, 8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Line6-0
+    transform: {location: [325.000, 0.007, -5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line6-1
+    transform: {location: [325.000, 0.007, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 30.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line6-2
+    transform: {location: [325.000, 0.007, 5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Wall6-0
+    transform: {location: [325.000, 0.450, -8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Wall6-1
+    transform: {location: [325.000, 0.450, 8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Line7-0
+    transform: {location: [375.000, 0.007, -5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line7-1
+    transform: {location: [375.000, 0.007, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 30.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line7-2
+    transform: {location: [375.000, 0.007, 5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Wall7-0
+    transform: {location: [375.000, 0.450, -8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Wall7-1
+    transform: {location: [375.000, 0.450, 8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Line8-0
+    transform: {location: [425.000, 0.007, -5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line8-1
+    transform: {location: [425.000, 0.007, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 30.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line8-2
+    transform: {location: [425.000, 0.007, 5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Wall8-0
+    transform: {location: [425.000, 0.450, -8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Wall8-1
+    transform: {location: [425.000, 0.450, 8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Line9-0
+    transform: {location: [475.000, 0.007, -5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line9-1
+    transform: {location: [475.000, 0.007, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 30.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line9-2
+    transform: {location: [475.000, 0.007, 5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Wall9-0
+    transform: {location: [475.000, 0.450, -8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Wall9-1
+    transform: {location: [475.000, 0.450, 8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Line10-0
+    transform: {location: [525.000, 0.007, -5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line10-1
+    transform: {location: [525.000, 0.007, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 30.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line10-2
+    transform: {location: [525.000, 0.007, 5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Wall10-0
+    transform: {location: [525.000, 0.450, -8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Wall10-1
+    transform: {location: [525.000, 0.450, 8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Line11-0
+    transform: {location: [575.000, 0.007, -5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line11-1
+    transform: {location: [575.000, 0.007, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 30.0, size_y: 0.014, size_z: 0.12}}
+  - name: Line11-2
+    transform: {location: [575.000, 0.007, 5.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 50.0, size_y: 0.014, size_z: 0.12}}
+  - name: Wall11-0
+    transform: {location: [575.000, 0.450, -8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Wall11-1
+    transform: {location: [575.000, 0.450, 8.500]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 49.8, size_y: 0.9, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [24.9, 0.45, 0.15]}]}
+  - name: Start0-0
+    transform: {location: [5.050, 0.008, -5.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-1
+    transform: {location: [5.050, 0.008, -4.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-2
+    transform: {location: [5.050, 0.008, -4.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-3
+    transform: {location: [5.050, 0.008, -3.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-4
+    transform: {location: [5.050, 0.008, -3.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-5
+    transform: {location: [5.050, 0.008, -2.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-6
+    transform: {location: [5.050, 0.008, -2.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-7
+    transform: {location: [5.050, 0.008, -1.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-8
+    transform: {location: [5.050, 0.008, -1.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-9
+    transform: {location: [5.050, 0.008, -0.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-10
+    transform: {location: [5.050, 0.008, -0.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-11
+    transform: {location: [5.050, 0.008, 0.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-12
+    transform: {location: [5.050, 0.008, 0.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-13
+    transform: {location: [5.050, 0.008, 1.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-14
+    transform: {location: [5.050, 0.008, 1.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-15
+    transform: {location: [5.050, 0.008, 2.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-16
+    transform: {location: [5.050, 0.008, 2.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-17
+    transform: {location: [5.050, 0.008, 3.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-18
+    transform: {location: [5.050, 0.008, 3.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-19
+    transform: {location: [5.050, 0.008, 4.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-20
+    transform: {location: [5.050, 0.008, 4.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Start0-21
+    transform: {location: [5.050, 0.008, 5.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.2, size_y: 0.016, size_z: 0.5}}
+  - name: Finish0-0
+    transform: {location: [407.350, 0.008, -5.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish0-2
+    transform: {location: [407.350, 0.008, -4.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish0-4
+    transform: {location: [407.350, 0.008, -3.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish0-6
+    transform: {location: [407.350, 0.008, -2.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish0-8
+    transform: {location: [407.350, 0.008, -1.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish0-10
+    transform: {location: [407.350, 0.008, -0.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish0-12
+    transform: {location: [407.350, 0.008, 0.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish0-14
+    transform: {location: [407.350, 0.008, 1.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish0-16
+    transform: {location: [407.350, 0.008, 2.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish0-18
+    transform: {location: [407.350, 0.008, 3.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish0-20
+    transform: {location: [407.350, 0.008, 4.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish1-1
+    transform: {location: [407.850, 0.008, -4.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish1-3
+    transform: {location: [407.850, 0.008, -3.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish1-5
+    transform: {location: [407.850, 0.008, -2.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish1-7
+    transform: {location: [407.850, 0.008, -1.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish1-9
+    transform: {location: [407.850, 0.008, -0.750]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish1-11
+    transform: {location: [407.850, 0.008, 0.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish1-13
+    transform: {location: [407.850, 0.008, 1.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish1-15
+    transform: {location: [407.850, 0.008, 2.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish1-17
+    transform: {location: [407.850, 0.008, 3.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish1-19
+    transform: {location: [407.850, 0.008, 4.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Finish1-21
+    transform: {location: [407.850, 0.008, 5.250]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
+  - name: Post0
+    transform: {location: [407.600, 2.600, -7.600]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 0.25, size_y: 5.2, size_z: 0.25}}
+  - name: Post2
+    transform: {location: [407.600, 2.600, 7.600]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 0.25, size_y: 5.2, size_z: 0.25}}
+  - name: Beam
+    transform: {location: [407.600, 5.200, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 0.4, size_y: 0.5, size_z: 15.6}}
+  - name: Tree
+    transform: {location: [11.500, 0.900, 0.000]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 0.12, size_y: 1.8, size_z: 0.12}}
+  - name: WaterBox
+    transform: {location: [-1.3, 0.002, -2.75]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wet.rmat, params: {size_x: 1.7, size_y: 0.004, size_z: 3.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.85, 0.002, 1.7]}]}
+    components:
+      - {type: drive-surface3d, props: {friction: 0.22, wetness: 1, firm: 1}}
+  - name: Dragster
+    transform: {location: [0, 0, -2.75]}
+    prefab: {source: vehicles/dragster/dragster.rprefab, storage: reference}
+    children:
+      - name: sound-dragster
+        components:
+          - {type: vehicle-sound3d, props: {exhaust-length: 0.9, silencer: 0.05, layout: v-cross, seed: 5}}
+          - {type: tire-marks3d, props: {max-pieces: 16384}}
+          - {type: tire-smoke3d}
+  - name: Hatchback
+    transform: {location: [0, 0, 2.75]}
+    prefab: {source: vehicles/hatchback/hatchback.rprefab, storage: reference}
+    children:
+      - name: sound-hatchback
+        components:
+          - {type: vehicle-sound3d, props: {exhaust-length: 3.4, silencer: 0.6, seed: 3}}
+          - {type: tire-marks3d, props: {max-pieces: 16384}}
+          - {type: tire-smoke3d}

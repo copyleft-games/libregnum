@@ -1,0 +1,21 @@
+# pedal-throttle.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The throttle pedal about the middle of its face; +X is the way it is pressed.
+version: 1
+shape:
+  type: union
+  children:
+    - type: subtract
+      color: [0.05, 0.05, 0.05]
+      children:
+        - {type: box, size: [0.012, 0.13, 0.045], round: 0.004, location: [0.006, 0, 0]}
+        - {type: box, size: [0.004, 0.004, 0.065], location: [0, -0.039, 0]}
+        - {type: box, size: [0.004, 0.004, 0.065], location: [0, -0.013, 0]}
+        - {type: box, size: [0.004, 0.004, 0.065], location: [0, 0.013, 0]}
+        - {type: box, size: [0.004, 0.004, 0.065], location: [0, 0.039, 0]}
+    - {type: box, size: [0.006, 0.118, 0.033], location: [0.014, 0, 0], color: [0.42, 0.42, 0.44]}
+    - {type: capsule, from: [0.016, 0.035, 0], to: [0.05, 0.115, 0], radius: 0.007, color: [0.42, 0.42, 0.44]}
+    - {type: capsule, from: [0.05, 0.115, 0], to: [-0.1497, 0.3927, 0], radius: 0.007, color: [0.42, 0.42, 0.44]}

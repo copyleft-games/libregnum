@@ -1,0 +1,12 @@
+# alloy.rmat - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Bright wheels.
+version: 1
+name: alloy
+base_color: [0.74, 0.75, 0.77, 1]
+metallic: 1
+roughness: 0.45
+porosity: 0

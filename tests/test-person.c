@@ -927,6 +927,136 @@ test_seat (void)
 	stage_end (&s);
 }
 
+static LrgEntity3D *
+add_part (LrgEntity3D *car,
+          const gchar *name,
+          gfloat       x,
+          gfloat       y,
+          gfloat       z,
+          gfloat       tilt)
+{
+	g_autoptr(LrgEntity3D) part = lrg_entity3d_new ();
+	const gfloat           turn[3] = { 0.0f, 0.0f, tilt };
+
+	lrg_entity3d_set_name (part, name);
+	lrg_entity3d_set_position_xyz (part, x, y, z);
+	lrg_entity3d_set_rotation_euler (part, turn);
+	lrg_entity3d_add_child (car, part);
+	return part;       /* the car has it */
+}
+
+static gfloat
+apart (LrgPersonComponent *person,
+       const gchar        *bone,
+       LrgEntity3D        *thing)
+{
+	gfloat a[3], b[3];
+
+	lrg_person_component_get_bone_position (person, bone, a);
+	lrg_entity3d_get_world_position (thing, b);
+	return sqrtf ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+}
+
+/* Somebody drives a car: hands turn with its wheel, feet go to the pedal that is
+ * pressed, and the right hand to the lever while it shifts. */
+static void
+test_drives (void)
+{
+	static const gchar file[] =
+		"version: 1\nmass: 1200\ncenter: [0, 0.5, 0]\ngearbox: {kind: manual}\n"
+		"axles:\n  - {along: 1.3, driven: true}\n  - {along: -1.3}\n";
+	Stage                          s;
+	g_autoptr(GError)              error = NULL;
+	g_autoptr(LrgMotorVehicleDef)  def = lrg_motor_vehicle_def_new_from_data (file, -1, NULL, &error);
+	g_autoptr(LrgVehicleController) pad = lrg_vehicle_controller_new ();
+	LrgEntity3D                   *ground, *car, *throttle, *brake, *clutch, *lever, *wheel;
+	LrgComponent                  *part;
+	LrgMotorVehicleComponent      *motor;
+	gfloat                         at[3], left[3], angle, near_throttle, near_brake, closest = 9.0f, pedal[3];
+	guint                          i;
+
+	g_assert_no_error (error);
+	stage_begin (&s);
+	lrg_world3d_ensure_physics (s.world);
+	ground = add_entity (s.world, "Ground", 0.0f, -0.5f, 0.0f);
+	part = g_object_new (LRG_TYPE_RIGID_BODY_COMPONENT, "body-kind", LRG_DYNAMICS_BODY_STATIC, NULL);
+	lrg_entity3d_add_component (ground, part);
+	g_object_unref (part);
+	part = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "half-extent-x", 400.0f, "half-extent-z", 400.0f, NULL);
+	lrg_entity3d_add_component (ground, part);
+	g_object_unref (part);
+	car = add_entity (s.world, "Car", 3.0f, 0.0f, 1.0f);
+	part = g_object_new (LRG_TYPE_RIGID_BODY_COMPONENT, "body-kind", LRG_DYNAMICS_BODY_DYNAMIC, NULL);
+	lrg_entity3d_add_component (car, part);
+	g_object_unref (part);
+	part = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "half-extent-x", 1.9f, "half-extent-y", 0.3f, "half-extent-z", 0.8f, "offset-y", 0.8f, NULL);
+	lrg_entity3d_add_component (car, part);
+	g_object_unref (part);
+	motor = lrg_motor_vehicle_component_new ();
+	lrg_entity3d_add_component (car, LRG_COMPONENT (motor));
+	add_part (car, "driver", -0.3f, 0.55f, -0.36f, 0.0f);
+	wheel = add_part (car, "steering-wheel", 0.08f, 0.9f, -0.36f, 1.1f);
+	throttle = add_part (car, "pedal-throttle", 0.4f, 0.25f, -0.22f, -0.5f);
+	brake = add_part (car, "pedal-brake", 0.4f, 0.27f, -0.36f, -0.5f);
+	clutch = add_part (car, "pedal-clutch", 0.4f, 0.27f, -0.5f, -0.5f);
+	lever = add_part (car, "gear-lever", 0.05f, 0.65f, -0.05f, 0.0f);
+	lrg_motor_vehicle_component_set_def (motor, def);
+	g_object_set (s.person, "drives", "Car", "seat-time", 0.1, NULL);
+	lrg_vehicle_controller_set_entity (pad, car);
+	run (&s, 1.0f, 0.0f);
+
+	/* it sits in the car without a word about a seat */
+	g_assert_true (lrg_person_component_is_seated (s.person));
+	lrg_person_component_get_bone_position (s.person, "hips", at);
+	g_assert_cmpfloat_with_epsilon (at[0], 2.7f, 0.05f);
+	g_assert_cmpfloat_with_epsilon (at[2], 0.64f, 0.05f);
+	g_test_message ("wrists %.3f and %.3f m from the wheel's middle, the right one %.3f from the lever", (gdouble) apart (s.person, "hand.L", wheel),
+	                (gdouble) apart (s.person, "hand.R", wheel), (gdouble) apart (s.person, "hand.R", lever));
+	g_assert_cmpfloat (apart (s.person, "hand.L", wheel), <, 0.35f);
+	g_assert_cmpfloat (apart (s.person, "hand.R", wheel), <, 0.35f);
+
+	/* the brake: its foot is there, the pedal went away from the driver */
+	lrg_entity3d_get_position (brake, pedal);
+	g_object_set (motor, "brake", 1.0f, NULL);
+	run (&s, 1.0f, 0.0f);
+	lrg_entity3d_get_position (brake, at);
+	g_assert_cmpfloat (at[0] - pedal[0], >, 0.03f);
+	near_brake = apart (s.person, "foot.R", brake);
+	near_throttle = apart (s.person, "foot.R", throttle);
+	g_test_message ("ankle on the brake: %.3f m from it, %.3f from the throttle", (gdouble) near_brake, (gdouble) near_throttle);
+	g_assert_cmpfloat (near_brake, <, 0.18f);
+	g_assert_cmpfloat (near_brake, <, near_throttle);
+
+	/* the throttle, and to the right; the hands go round with the wheel */
+	lrg_person_component_get_bone_position (s.person, "hand.L", left);
+	g_object_set (motor, "brake", 0.0f, "throttle", 0.5f, "steer", 0.15f, NULL);
+	for (i = 0; i < 240; i++)
+	{
+		run (&s, 1.0f / 60.0f, 0.0f);
+		closest = MIN (closest, apart (s.person, "hand.R", lever));
+	}
+	near_brake = apart (s.person, "foot.R", brake);
+	near_throttle = apart (s.person, "foot.R", throttle);
+	g_assert_cmpfloat (near_throttle, <, near_brake);
+	g_object_get (motor, "wheel-angle", &angle, NULL);
+	g_test_message ("wheel turned %.0f degrees; hand at the lever within %.3f m while it shifted", (gdouble) angle, (gdouble) closest);
+	g_assert_cmpfloat (angle, >, 10.0f);
+	g_assert_cmpfloat (closest, <, 0.16f);
+
+	/* the clutch pedal */
+	g_assert_cmpfloat (apart (s.person, "foot.L", clutch), >, 0.0f);
+	g_object_set (motor, "clutch", 1.0f, "throttle", 0.0f, "steer", 0.0f, NULL);
+	run (&s, 1.0f, 0.0f);
+	g_assert_cmpfloat (apart (s.person, "foot.L", clutch), <, 0.18f);
+
+	/* the car goes away under somebody */
+	lrg_world3d_remove_entity (s.world, car);
+	g_object_unref (motor);
+	run (&s, 0.5f, 0.0f);
+	g_assert_false (lrg_person_component_is_seated (s.person));
+	stage_end (&s);
+}
+
 /* The turn of a bone against its parent, about z in degrees. */
 static gfloat
 nod_of (Stage       *s,
@@ -1819,6 +1949,7 @@ main (int   argc,
 	g_test_add_func ("/person/walk", test_walk);
 	g_test_add_func ("/person/swim", test_swim);
 	g_test_add_func ("/person/seat", test_seat);
+	g_test_add_func ("/person/drives", test_drives);
 	g_test_add_func ("/person/face", test_face);
 	g_test_add_func ("/person/gaze", test_gaze);
 	g_test_add_func ("/person/swing", test_swing);

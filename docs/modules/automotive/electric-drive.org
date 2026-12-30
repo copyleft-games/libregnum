@@ -1,0 +1,139 @@
+#+title: Electric drive
+#+description: LrgTractionSpec: a motor with its inverter and battery, for electric cars and hybrids, with braking back into the battery
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-29T22:30:00-05:00
+#+updated: 2026-12-29T22:30:00-05:00
+#+version: 0.1
+
+* Electric drive
+:PROPERTIES:
+:CUSTOM_ID: auto-electric
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Electric drive
+#+end_quote
+
+=LrgTractionSpec= is the motor of an electric car with its inverter and battery. A [[file:vehicle.org][vehicle]] takes it in the place of its engine (=LRG_MOTOR_POWER_ELECTRIC=) or beside it (=LRG_MOTOR_POWER_HYBRID=). Since 0.46.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-electric-quick
+:END:
+In a [[file:file-format.org][vehicle file]], =motor= instead of =engine= makes an electric car, and both together a hybrid. The =ratio= of the driven axle is its only gear.
+
+#+begin_src yaml
+motor: {peak_torque: 310, peak_power: 150, limit_rpm: 16000, battery: 60}
+axles:
+  - {along: 1.35, tire: 215/55R17}
+  - {along: -1.35, tire: 215/55R17, driven: true, ratio: 9.0}
+#+end_src
+
+By itself, without a vehicle:
+
+#+begin_src c
+/* how far 60 kWh go at a speed that takes so many watts at the shaft */
+static gdouble
+find_range (gdouble watts,
+            gdouble rpm,
+            gdouble metres_per_second)
+{
+	LrgTractionSpec   spec;
+	LrgTractionInput  in = { 0 };
+	LrgTractionOutput does;
+
+	if (!lrg_traction_spec_init (&spec, 310.0, 150e3, 16000.0, 60.0, NULL))
+		return 0.0;
+	in.on = in.ahead = TRUE;
+	in.speed = rpm * 2.0 * G_PI / 60.0;
+	in.throttle = watts / in.speed / lrg_traction_spec_get_torque (&spec, rpm);
+	in.charge = 0.5;
+	lrg_traction_spec_work (&spec, &in, &does);
+	return metres_per_second * 60.0 * 3.6e6 / does.battery_power;
+}
+#+end_src
+
+** What it does
+:PROPERTIES:
+:CUSTOM_ID: auto-electric-does
+:END:
+- *Pulls*: the same torque from standstill on, then the same power, and over the last 5 % below =limit_rpm= down to nothing.
+- *Coasts*: with nobody on the pedal it brakes with =coast= of its torque.
+- *Brakes*: the brake pedal goes to the motor first, up to =recover= of its torque, and the brakes of the driven wheels do the rest. A car stops in the same way with it and without it.
+- *Lets go*: near standstill, with a full battery, and while an aid works a brake, only the brakes brake.
+- *Goes backward* by turning backward.
+- *Gets empty* only with the system =fuel=, as a tank. Without it the charge stays as it is. See [[file:systems.org][What is simulated]].
+
+** Hybrid
+:PROPERTIES:
+:CUSTOM_ID: auto-electric-hybrid
+:END:
+The motor sits on the shaft into the gearbox. It adds its share of the pedal to what the engine gives, and brakes into the battery. Above 40 % of charge it helps with all it has, below 30 % not at all; below 50 % the engine fills the battery while it has little to do.
+
+The engine never stops, as in what is sold as a mild hybrid. So it saves little: in the test, driving to 50 km/h and to a stand again, 5 % with what the battery gave counted as fuel. A half pressed pedal brings it to 64 km/h in 6 s, not 50.
+
+** Values
+:PROPERTIES:
+:CUSTOM_ID: auto-electric-values
+:END:
+The first four are needed; =lrg_traction_spec_init()= works out all others from them. In a file, =peak_power= is in kW and =energy= is called =battery=.
+
+| Field | Unit | Range | At first |
+|-------+------+-------+----------|
+| =peak_torque= | N m | above 0 | |
+| =peak_power= | W | above 0 | |
+| =limit_rpm= | 1/min | above the speed at which =peak_power= is reached | |
+| =energy= | kWh | above 0 | |
+| =inertia= | kg m2 | above 0 | 0.0002 for each N m |
+| =loss_torque= | W/(N m)2 | from 0 | 0.3 at 100 kW and 250 N m |
+| =loss_speed= | W s | from 0 | 0.01 there |
+| =loss_wind= | W s3 | from 0 | 0.000005 there |
+| =loss_still= | W | from 0 | 600 there |
+| =coast= | | 0 to 1 | 0.15 |
+| =recover= | | 0 to 1 | 0.8 |
+| =volts= | V | from 1 | 370 |
+| =ohms= | ohm | from 0 | 0.1 for 60 kWh, or less |
+| =charge_power= | W | from 0 | 0.6 of =peak_power= |
+
+=LrgMotorReading= has =charge=, =motor_torque= and =battery_power= for gauges, and [[file:component.org][=motor-vehicle3d=]] the property =charge=. =lrg_motor_vehicle_set_charge()= fills or empties it, and =lrg_motor_vehicle_get_motor_rpm()= tells how fast the motor turns.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: auto-electric-laws
+:END:
+Losses of motor and inverter: =loss_torque= T^2 + =loss_speed= w + =loss_wind= w^3 + =loss_still=, with the numbers of Larminie and Lowry, /Electric Vehicle Technology Explained/, for a motor of 100 kW. For another size they are scaled so that the same share of torque and speed loses the same share. The battery is a source of 0.9 to 1.1 times =volts= by its charge, behind =ohms=.
+
+What leaves the battery is what the shaft gets and what becomes heat, to the last watt: =tests/test-traction.c= asks for that 100,000 times at random. At 6000 1/min and 0.4 of its torque 87 to 97 % arrive.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: auto-electric-cost
+:END:
+A few sums for each step; less than an engine.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-electric-limits
+:END:
+- One motor for a vehicle, and one gear. Two motors, one at each axle, are not there: use =driven= on both axles with a =centre_split=.
+- Neither motor nor battery gets warm, and cold takes nothing from the battery.
+- It does not creep, and does not hold the car on a hill by itself.
+- Guesses: inertia, resistance, how it lets go near standstill and near full, and when a hybrid helps.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: auto-electric-troubles
+:END:
+- *=/gearbox/kind=: "an electric motor has one fixed gear"*: leave =gearbox= out.
+- *It is slow*: with one gear all is in the =ratio= of the axle; 8 to 10 is common.
+- *It does not brake by itself*: the battery is full. Set the charge to 0.9.
+- *The charge never changes*: the system =fuel= is off.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-electric-see
+:END:
+- [[file:driveline.org][Drivelines]]
+- [[file:engine.org][Combustion engines]]
+- [[file:sound.org::#automotive-sound-motor][What the motor sounds like]]
+- [[file:../../guides/vehicle-recipes.org::#recipe-electric][A recipe for an electric car]] and [[file:../../guides/vehicle-recipes.org::#recipe-hybrid][for a hybrid]]

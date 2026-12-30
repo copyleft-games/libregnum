@@ -1,0 +1,24 @@
+# exhaust-pipe.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Pipe, silencer and tail pipe.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: union
+      color: [0.36, 0.35, 0.34]
+      children:
+        - {type: capsule, from: [0.9, 0.19, 0.12], to: [-1, 0.19, 0.12], radius: 0.022}
+        - {type: capsule, from: [-1, 0.19, 0.12], to: [-1.35, 0.27, 0.4], radius: 0.022}
+        - {type: capsule, from: [-1.35, 0.27, 0.4], to: [-1.99, 0.245, 0.52], radius: 0.022}
+        - {type: box, size: [0.42, 0.15, 0.24], round: 0.045, location: [-1.66, 0.27, 0.4]}
+        - type: cylinder
+          radius: 0.03
+          height: 0.16
+          location: [-1.92, 0.245, 0.52]
+          rotation: [0, 0, 1.5708]
+          color: [0.8, 0.8, 0.81]
+    - {type: cylinder, radius: 0.019, height: 0.3, location: [-1.99, 0.245, 0.52], rotation: [0, 0, 1.5708]}

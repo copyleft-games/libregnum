@@ -724,6 +724,22 @@ PUBLIC_HEADERS := \
 	src/machine/lrg-machine-component.h \
 	src/machine/lrg-machine-parts.h \
 	src/machine/lrg-motor-component.h \
+	src/automotive/lrg-suspension.h \
+	src/automotive/lrg-combustion.h \
+	src/automotive/lrg-traction.h \
+	src/automotive/lrg-gearbox.h \
+	src/automotive/lrg-tire.h \
+	src/automotive/lrg-drive-aids.h \
+	src/automotive/lrg-motor-vehicle.h \
+	src/automotive/lrg-motor-vehicle-def.h \
+	src/automotive/lrg-motor-vehicle-component.h \
+	src/automotive/lrg-vehicle-systems.h \
+	src/automotive/lrg-combustion-sound.h \
+	src/automotive/lrg-tire-sound.h \
+	src/automotive/lrg-traction-sound.h \
+	src/automotive/lrg-vehicle-sound-component.h \
+	src/automotive/lrg-tire-marks-component.h \
+	src/automotive/lrg-tire-smoke-component.h \
 	src/electric/lrg-wiring.h \
 	src/electric/lrg-electric-net.h \
 	src/electric/lrg-control-net.h \
@@ -2057,6 +2073,23 @@ SOURCES := \
 	src/machine/lrg-machine-component.c \
 	src/machine/lrg-machine-parts.c \
 	src/machine/lrg-motor-component.c \
+	src/automotive/lrg-suspension.c \
+	src/automotive/lrg-combustion.c \
+	src/automotive/lrg-traction.c \
+	src/automotive/lrg-gearbox.c \
+	src/automotive/lrg-tire.c \
+	src/automotive/lrg-drive-aids.c \
+	src/automotive/lrg-motor-vehicle.c \
+	src/automotive/lrg-motor-vehicle-def.c \
+	src/automotive/lrg-motor-vehicle-component.c \
+	src/automotive/lrg-vehicle-systems.c \
+	src/automotive/lrg-combustion-sound.c \
+	src/automotive/lrg-tire-sound.c \
+	src/automotive/lrg-traction-sound.c \
+	src/automotive/lrg-vehicle-part.c \
+	src/automotive/lrg-vehicle-sound-component.c \
+	src/automotive/lrg-tire-marks-component.c \
+	src/automotive/lrg-tire-smoke-component.c \
 	src/electric/lrg-circuit-laws.c \
 	src/electric/lrg-circuit.c \
 	src/electric/lrg-wiring.c \
@@ -2927,6 +2960,8 @@ SOURCES += \
 	src/editor/lrg-editor-server-air.c \
 	src/editor/lrg-editor-power.c \
 	src/editor/lrg-editor-server-power.c \
+	src/editor/lrg-editor-vehicle.c \
+	src/editor/lrg-editor-server-vehicle.c \
 	src/editor/lrg-editor-life.c \
 	src/editor/lrg-editor-server-life.c \
 	src/editor/lrg-editor-bench.c \
@@ -3019,6 +3054,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-destruction-panel.h \
 	src/editor/ui/lrg-editor-air-panel.h \
 	src/editor/ui/lrg-editor-power-panel.h \
+	src/editor/ui/lrg-editor-vehicle-panel.h \
 	src/editor/ui/lrg-editor-life-panel.h \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
@@ -3093,6 +3129,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-air-panel.c \
 	src/editor/ui/lrg-editor-rows.c \
 	src/editor/ui/lrg-editor-power-panel.c \
+	src/editor/ui/lrg-editor-vehicle-panel.c \
 	src/editor/ui/lrg-editor-life-panel.c \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
@@ -3987,8 +4024,13 @@ $(LRGMATERIAL_BIN): src/launcher/lrgmaterial.c $(LIBOUTDIR)/$(LIB_SHARED)
 	@$(MKDIR_P) $(dir $@)
 	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
 
-# lrghrtf: converts, checks and shows measured heads. Same linkage as lrgldr.
+# lrghrtf: converts, checks and shows measured heads. Same linkage as lrgldr,
+# and it draws: on Windows graylib is a DLL of its own.
 LRGHRTF_BIN := $(BUILDDIR)/lrghrtf$(EXE_EXT)
+LRGHRTF_LIBS := $(LRGLDR_LIBS)
+ifeq ($(TARGET_PLATFORM),windows)
+LRGHRTF_LIBS += -L$(GRAYLIB_BUILDDIR)/lib -lgraylib
+endif
 
 .PHONY: lrghrtf
 lrghrtf: lib-shared $(LRGHRTF_BIN)
@@ -3996,7 +4038,7 @@ lrghrtf: lib-shared $(LRGHRTF_BIN)
 $(LRGHRTF_BIN): src/launcher/lrghrtf.c $(LIBOUTDIR)/$(LIB_SHARED)
 	$(call print_link,lrghrtf)
 	@$(MKDIR_P) $(dir $@)
-	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
+	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGHRTF_LIBS)
 
 # lrgrelay: where the players of a match meet. A server program: it is linked
 # with the few objects it needs and not with the engine, so that a container
@@ -4230,6 +4272,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/electric/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/life/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/machine/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/automotive/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/soft/*.h)) \
@@ -4324,6 +4367,11 @@ endif
 	$(INSTALL_DATA) data/creatures/*.creature.yaml data/creatures/README.org $(DESTDIR)$(DATADIR)/libregnum/creatures/
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies
 	$(INSTALL_DATA) data/creatures/bodies/* $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies/
+	# Cars, each in a folder with its model
+	for d in common coupe dragster hatchback; do \
+		$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d; \
+		$(INSTALL_DATA) data/vehicles/$$d/* $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d/ || exit 1; \
+	done
 	@$(MAKE) --no-print-directory lrgrelay
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
 	$(INSTALL_PROGRAM) $(LRGRELAY_BIN) $(DESTDIR)$(BINDIR)/
@@ -4381,6 +4429,7 @@ uninstall:
 	$(RM) $(DESTDIR)$(DATADIR)/emacs/site-lisp/libregnum.el
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/hrtf
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/vehicles
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/creatures $(DESTDIR)$(DATADIR)/libregnum/routines
 	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/hair $(DESTDIR)$(DATADIR)/libregnum/headwear
 	$(RM) $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-macchiato.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-frappe.yaml

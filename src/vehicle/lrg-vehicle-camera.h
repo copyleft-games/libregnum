@@ -20,6 +20,7 @@
 #include "../lrg-version.h"
 #include "../graphics/lrg-camera3d.h"
 #include "lrg-vehicle.h"
+#include "../world3d/lrg-entity3d.h"
 
 G_BEGIN_DECLS
 
@@ -97,6 +98,42 @@ LrgVehicle *
 lrg_vehicle_camera_get_vehicle (LrgVehicleCamera *self);
 
 /* Camera mode */
+
+/**
+ * lrg_vehicle_camera_set_entity:
+ * @self: an #LrgVehicleCamera
+ * @entity: (nullable): an entity with a #LrgMotorVehicleComponent
+ *
+ * Films a vehicle of a level (`motor-vehicle3d`) in place of an #LrgVehicle.
+ *
+ * - Follow: stays behind it and turns after it, half towards where it goes, so that a
+ *   drift is seen from behind and not from the side. It comes closer when something is in
+ *   the way.
+ * - Hood and cockpit: fixed to the body, so they lean, pitch and shake with it. The
+ *   cockpit is at the eyes of who sits at the entity `driver` below the vehicle, if it has
+ *   one and no offset was set.
+ * - Free: around it, wherever it heads.
+ *
+ * The entity is not kept alive.
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_vehicle_camera_set_entity (LrgVehicleCamera *self,
+                               LrgEntity3D      *entity);
+
+/**
+ * lrg_vehicle_camera_get_entity:
+ * @self: an #LrgVehicleCamera
+ *
+ * Returns: (transfer none) (nullable): the entity it films
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+LrgEntity3D *
+lrg_vehicle_camera_get_entity (LrgVehicleCamera *self);
 
 /**
  * lrg_vehicle_camera_set_mode:

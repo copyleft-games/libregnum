@@ -1,0 +1,177 @@
+#+title: Vehicles in a level
+#+description: motor-vehicle3d puts a vehicle file on wheels; drive-surface3d says how the ground grips
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-29T20:00:00-05:00
+#+updated: 2026-12-29T20:00:00-05:00
+#+version: 0.1
+
+* Vehicles in a level
+:PROPERTIES:
+:CUSTOM_ID: auto-level
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Vehicles in a level
+#+end_quote
+
+=motor-vehicle3d= makes a car of an entity, and =drive-surface3d= says how the ground under it grips. Since 0.46.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-level-quick
+:END:
+The entity needs a dynamic body with a collider that ends above the road: the wheels are not part of it. What it weighs is in the vehicle's file; the =mass= of the body does not count.
+
+#+begin_src yaml
+  - name: Car
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 1.9, half-extent-y: 0.35, half-extent-z: 0.8, offset-y: 0.75}}
+      - {type: motor-vehicle3d, props: {vehicle-path: hatchback}}
+#+end_src
+
+Drive it from code with its properties:
+
+#+begin_src c
+static void
+drive (LrgWorld3D *world)
+{
+	LrgEntity3D *car = lrg_world3d_find_by_name (world, "Car");
+	gpointer     is = lrg_entity3d_get_component (car, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+	gfloat       speed;
+
+	g_object_set (is, "throttle", 0.6f, "steer", -0.2f, NULL);
+	g_object_get (is, "speed", &speed, NULL);
+	g_print ("%.0f km/h\n", (gdouble) speed * 3.6);
+}
+#+end_src
+
+** =motor-vehicle3d=
+:PROPERTIES:
+:CUSTOM_ID: auto-level-vehicle
+:END:
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =vehicle-path= | | none | a [[file:file-format.org][vehicle file]], or the name of one: =hatchback= is =vehicles/hatchback/hatchback.vehicle.yaml= in =$LRG_VEHICLE_PATH=, the data folders of the user, the program and the engine |
+| =systems= | =unsaid=, =simple=, =standard=, =full= | =unsaid= | [[file:systems.org][how much is simulated]] |
+| =aids= | | none: as the file says | =all=, =none=, or a list of =anti-lock=, =traction=, =stability=, =launch=, =steer-help= |
+| =running= | | true | whether the engine runs when the level begins |
+| =mode= | =park=, =reverse=, =neutral=, =drive=, =manual= | =drive= | where the gear lever stands |
+| =throttle=, =brake=, =clutch= | 0 to 1 | 0 | the pedals |
+| =steer= | -1 to 1 | 0 | the steering wheel, 1 is its right stop |
+| =hand-brake= | 0 to 1 | 0 | |
+| =ignition= | | true | whether the engine may run |
+| =starter= | | false | whether the starter turns it |
+| =speed= | m/s | read only | ahead; less than 0: backward |
+| =rpm= | 1/min | read only | of the engine |
+| =gear= | | read only | 0 neutral, less than 0 reverse |
+| =fuel= | l | read only | in the tank |
+| =charge= | 0 to 1 | read only | of the battery that drives an electric car or a hybrid |
+| =wheel-angle= | degrees | read only | how far the steering wheel in the driver's hands is turned, to the right when positive |
+
+For everything else ask the vehicle itself: =lrg_motor_vehicle_component_get_vehicle()= gives the =LrgMotorVehicle= with its wheels, gearbox and readings. Do not call =lrg_motor_vehicle_set_controls()= on it: the component does that before each step with its own properties. =lrg_motor_vehicle_component_set_def()= takes an =LrgMotorVehicleDef= that you made without a file, and =_get_def()= gives the one in use.
+
+** Cars that come with the engine
+:PROPERTIES:
+:CUSTOM_ID: auto-level-cars
+:END:
+Each is a folder in =data/vehicles/= with a model (=.rprefab=) that has its body, colliders and =motor-vehicle3d= already. Put the prefab into a level and it drives.
+
+| Name | | 0 to 100 km/h |
+|------+--+---------------|
+| =hatchback= | compact, driven at the front, 100 kW, automatic | 8.8 s |
+| =coupe= | sports car, driven at the back, 220 kW, dual clutch | 6.2 s |
+| =dragster= | drag car on slicks, 700 kW; its front wheels lift off | 2.2 s |
+
+** Its entities
+:PROPERTIES:
+:CUSTOM_ID: auto-level-entities
+:END:
+Entities below the car move with it by their names:
+
+| Name | Moves |
+|------+-------|
+| =hub-front-left= and so on | with the suspension and the steering, but does not roll; brake calipers belong here |
+| =wheel-front-left= and so on | as the hub, and rolls about its own Z; it may stand below the hub |
+| =steering-wheel= | turns about its own Y, which points at the driver, 15 times as far as the front wheels |
+| =pedal-throttle=, =pedal-brake=, =pedal-clutch= | go 5 cm along their X when they are pressed all the way |
+| =driver= | does not move by itself: the hips of who drives, and the eyes of the cockpit camera above them |
+| =gear-lever= | does not move by itself: where the hand of who drives goes to shift |
+
+The first axle is =front= and the last one =rear=. All can also go by number from the front: =hub-2-left=. A model may leave out any of them. Where wheels are drawn never comes back into the simulation.
+
+** Who drives
+:PROPERTIES:
+:CUSTOM_ID: auto-level-driver
+:END:
+A pad or keys: =LrgVehicleController= takes the entity of a car as it takes an =LrgVehicle=. It smooths what comes in, and with =auto-reverse= the brake of a standing car puts it into reverse. =LrgVehicleCamera= films it: from behind, from the hood, from the driver's eyes, or around it.
+
+#+begin_src c
+static LrgVehicleController *pad;
+static LrgVehicleCamera     *camera;
+
+static void
+take_the_wheel (LrgEntity3D *car)
+{
+	pad = lrg_vehicle_controller_new ();
+	lrg_vehicle_controller_set_entity (pad, car);
+	camera = lrg_vehicle_camera_new ();
+	lrg_vehicle_camera_set_entity (camera, car);
+}
+
+/* before each step of the level */
+static void
+drive_on (gfloat throttle, gfloat brake, gfloat steering, gfloat delta)
+{
+	lrg_vehicle_controller_set_throttle_input (pad, throttle);
+	lrg_vehicle_controller_set_brake_input (pad, brake);
+	lrg_vehicle_controller_set_steering_input (pad, steering);
+	lrg_vehicle_controller_update (pad, delta);
+	lrg_vehicle_camera_update (camera, delta);
+}
+#+end_src
+
+Somebody to be seen: a =person3d= with =drives= sits down at =driver=, holds the wheel, presses the pedals and shifts. It shows what the car is told and tells it nothing.
+
+#+begin_src yaml
+  - name: Alex
+    components:
+      - {type: person3d, props: {person-path: people/alex.person.yaml, drives: Car, seat-time: 0}}
+#+end_src
+
+** =drive-surface3d=
+:PROPERTIES:
+:CUSTOM_ID: auto-level-surface
+:END:
+On the entity of the ground's body, or on one above it; the nearest counts. Ground without one is dry asphalt.
+
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =friction= | 0 to 10 | 1 | how it grips beside dry asphalt |
+| =slide-friction= | 0 to 1 | 0: as the tire has it | how much of that is left when a tire slides |
+| =firm= | 0 to 1 | 0: judged by the friction | that it holds together although it grips little, as oil, paint and hot rubber do: tires mark it and smoke on it. It changes no force |
+| =wetness= | 0 to 1 | 0 | how much water stands on it |
+
+Guesses to begin with: wet asphalt 0.7, gravel 0.6, packed snow 0.3, ice 0.1. The car of the tests stops from 54 km/h in 13 m at 1, and in 78 m at 0.15.
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: auto-level-saving
+:END:
+The component is an =LrgSaveable= and an =LrgSimStateful=. Both keep the vehicle with all its parts, the controls, and the place and speed of its body. After a rollback it goes on to the bit, as long as its body touches nothing but through its wheels: what the physics remember of contacts with other bodies is not in it. What is simulated is decided by whoever loads, so a game without the fuel system can load the save of one that has it.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: auto-level-trouble
+:END:
+- /"dynamics mass requires a dynamic body"/: =body-kind= is not =dynamic=.
+- It lies on its belly or jumps: the collider reaches the road. It should end about as high as the floor of the car.
+- Nothing moves at all: use =lrg_world3d_step()=. =lrg_world3d_update()= alone has no physics.
+- It does not go although the engine runs: look at =mode= and =hand-brake=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-level-see
+:END:
+- [[file:vehicle.org][Vehicles]]
+- [[file:systems.org][What is simulated]]

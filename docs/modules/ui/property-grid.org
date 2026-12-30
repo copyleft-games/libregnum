@@ -106,6 +106,7 @@ g_param_spec_set_qdata (scale_pspec, lrg_property_group_quark (), (gpointer) "Tr
 | =array:element-hint=    | =GStrv=, =GVariant= arrays     | Expander of element rows edited with =element-hint=                            |
 | =multiline=             | string                         | =LrgTextEditor=, 84 units tall                                                 |
 | =enum-strings:a,b,c=    | string                         | Combo box of the listed strings                                               |
+| =string-set:a,b,c=      | string                         | A check box for each name; the value is a list such as =a, c=, or =all= or =none=. Boxes of an empty value say neither (since 0.46) |
 Helpers: =lrg_property_hint_split()= cuts a hint at its first ':' ("array:asset:texture" gives "array" and "asset:texture"), =lrg_property_hint_parse_range()= reads a range hint. A hint whose built-in editor cannot edit the value type (a "color" hint on a double) is ignored in favour of the type's editor.
 
 ** Multi-edit and mixed values

@@ -1,0 +1,133 @@
+/* lrg-vehicle-systems.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Which systems of a vehicle are simulated.
+ *
+ * docs/modules/automotive/systems.org
+ */
+
+#pragma once
+
+#if !defined(LIBREGNUM_INSIDE) && !defined(LIBREGNUM_COMPILATION)
+#error "Only <libregnum.h> can be included directly."
+#endif
+
+#include <glib-object.h>
+#include "../lrg-version.h"
+#include "../substance/lrg-substance-parts.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LRG_VEHICLE_SYSTEM_FUEL:
+ *
+ * The tank gets empty. Off: the engine never lacks fuel.
+ *
+ * Since: 0.46
+ */
+#define LRG_VEHICLE_SYSTEM_FUEL "fuel"
+
+/**
+ * LRG_VEHICLE_SYSTEM_TIRE_WEAR:
+ *
+ * Tires lose their tread. Off: they stay as they are.
+ *
+ * Since: 0.46
+ */
+#define LRG_VEHICLE_SYSTEM_TIRE_WEAR "tire-wear"
+
+/**
+ * LRG_VEHICLE_SYSTEM_TIRE_HEAT:
+ *
+ * Tires get warm, and grip by it. Off: they are always as warm as they like best.
+ *
+ * Since: 0.46
+ */
+#define LRG_VEHICLE_SYSTEM_TIRE_HEAT "tire-heat"
+
+/**
+ * LrgVehiclePreset:
+ * @LRG_VEHICLE_PRESET_UNSAID: as the level, the game or the project say; off without them
+ * @LRG_VEHICLE_PRESET_SIMPLE: none of the systems
+ * @LRG_VEHICLE_PRESET_STANDARD: fuel and tire wear
+ * @LRG_VEHICLE_PRESET_FULL: all of them
+ *
+ * A list of systems with a name.
+ *
+ * Since: 0.46
+ */
+typedef enum
+{
+	LRG_VEHICLE_PRESET_UNSAID,
+	LRG_VEHICLE_PRESET_SIMPLE,
+	LRG_VEHICLE_PRESET_STANDARD,
+	LRG_VEHICLE_PRESET_FULL
+} LrgVehiclePreset;
+
+#define LRG_TYPE_VEHICLE_PRESET (lrg_vehicle_preset_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_vehicle_preset_get_type (void) G_GNUC_CONST;
+
+/**
+ * lrg_vehicle_system_list:
+ *
+ * Makes the systems known to #LrgSubstanceParts too, so that project files, levels and
+ * the editor can name them.
+ *
+ * Returns: (transfer none) (array zero-terminated=1): the names of all of them
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * const * lrg_vehicle_system_list (void);
+
+/**
+ * lrg_vehicle_preset_has:
+ * @preset: a preset
+ * @system: a system
+ *
+ * Returns: what @preset says about @system
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+LrgSubstanceSwitch lrg_vehicle_preset_has (LrgVehiclePreset  preset,
+                                           const gchar      *system);
+
+/**
+ * lrg_vehicle_preset_apply:
+ * @preset: a preset
+ * @parts: where to say it: of the game, a level or a thing
+ *
+ * Says for each system what @preset has. %LRG_VEHICLE_PRESET_UNSAID takes back what was
+ * said there.
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_vehicle_preset_apply (LrgVehiclePreset   preset,
+                               LrgSubstanceParts *parts);
+
+/**
+ * lrg_vehicle_system_is_on:
+ * @thing: (nullable): the entity of the vehicle
+ * @preset: its preset
+ * @system: a system
+ *
+ * Who is nearest decides: the switches of @thing itself, then @preset, then the entities
+ * above, the level, the game, the project file. When nobody says anything it is off.
+ *
+ * Returns: whether @system is on for @thing
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_vehicle_system_is_on (GObject          *thing,
+                                   LrgVehiclePreset  preset,
+                                   const gchar      *system);
+
+G_END_DECLS

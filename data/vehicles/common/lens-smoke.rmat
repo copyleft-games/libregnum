@@ -1,0 +1,16 @@
+# lens-smoke.rmat - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The dark cover of the rear lamps; what shines below has the colour.
+version: 1
+name: lens-smoke
+base_color: [0.6, 0.56, 0.56, 1]
+metallic: 0
+roughness: 0.02
+transmission: 1
+ior: 1.52
+thin_walled: true
+porosity: 0
+rain_drops: 1

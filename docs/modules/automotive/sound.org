@@ -1,0 +1,381 @@
+#+title: Vehicle sound: engines, exhausts, electric motors, tires and wind
+#+description: vehicle-sound3d, LrgCombustionSound, LrgTractionSound and LrgTireSound: what a vehicle sounds like, worked out from what makes the sound
+#+authors: Zach Podbielniak
+#+categories: libregnum modules automotive
+#+created: 2026-12-29T18:40:00-05:00
+#+updated: 2026-12-29T21:30:00-05:00
+#+version: 0.1
+
+* Vehicle sound
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Vehicle sound
+#+end_quote
+
+Three sounds that need no recordings. =LrgCombustionSound= is an engine with its exhaust: you say how many cylinders it has, how fast it turns and how hard it works. =LrgTractionSound= is the whine of the electric motor that drives a car. =LrgTireSound= is one tire on the ground: how fast it rolls, how much it slides, on what. All work without a vehicle, a level or a window. In a level, =vehicle-sound3d= feeds them from a [[file:component.org][=motor-vehicle3d=]] and plays them: see [[#automotive-sound-level][In a level]]. Since 0.46.
+
+*Headers* - =automotive/lrg-combustion-sound.h=, =automotive/lrg-traction-sound.h=, =automotive/lrg-tire-sound.h=, =automotive/lrg-vehicle-sound-component.h= (through =<libregnum.h>=)
+
+** What it is for
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound-for
+:END:
+A recording of an engine fits one engine at some speeds. Here the sound follows from the numbers a game has anyway, so every speed, load, exhaust and engine has its own, and nothing has to be blended. A V8 burbles because two pulses follow each other in one pipe, and a tire squeals because it slides.
+
+Each is an =LrgAudioSource=, so an [[file:../audio/mixer.org][mixer]] or a sound in a level can play them. What it gives is pressure in *pascal at 1 m*, as [[file:../machine/motors.org::#machine-motors-sound][=LrgMotorSound=]] does.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound-quick
+:END:
+A V8 idles for a second and then is opened up, on four tires that begin to slide:
+
+#+begin_src c :snippet run
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+
+#define BLOCK 480
+
+int
+main (void)
+{
+	g_autoptr(LrgCombustionSound) engine = lrg_combustion_sound_new (48000, 1);
+	g_autoptr(LrgTireSound)       tire = lrg_tire_sound_new (48000, 2);
+	gfloat                        block[BLOCK];
+	gfloat                        most = 0.0f;
+	guint                         i;
+	guint                         k;
+
+	/* 5.7 l, eight cylinders on a crossed crankshaft, 2.8 m of loud exhaust */
+	lrg_combustion_sound_set_engine (engine, 8, 0.0057f, LRG_COMBUSTION_LAYOUT_V_CROSS, 0.0f, FALSE);
+	lrg_combustion_sound_set_exhaust (engine, 2.8f, 0.4f);
+
+	for (i = 0; i < 200; i++)
+	{
+		const gboolean go = i >= 100;
+
+		/* as often as the game likes, from any thread */
+		lrg_combustion_sound_set (engine, go ? 700.0f + 50.0f * (gfloat) (i - 100) : 700.0f, go ? 1.0f : 0.0f, TRUE);
+		lrg_tire_sound_set (tire, go ? 0.1f * (gfloat) (i - 100) : 0.0f, go ? 3.0f : 0.0f, 4500.0f);
+
+		/* a source adds to what is there */
+		memset (block, 0, sizeof block);
+		lrg_audio_source_render (LRG_AUDIO_SOURCE (engine), block, BLOCK, 1, 48000);
+		lrg_audio_source_render (LRG_AUDIO_SOURCE (tire), block, BLOCK, 1, 48000);
+		for (k = 0; k < BLOCK; k++)
+			most = MAX (most, fabsf (block[k]));
+	}
+	g_print ("at most %.1f Pa, %.0f dB by rule\n", (gdouble) most, (gdouble) lrg_combustion_sound_get_level (engine));
+	return most > 1.0f ? 0 : 1;
+}
+#+end_src
+
+** Electric motors
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound-motor
+:END:
+What one hears of an electric car's motor are tones that rise and fall with its rotor. For each turn of the rotor a tone has a fixed number of periods, its /order/. At 6000 turns a minute, order 24 is 2400 Hz.
+
+| Order | At first | From |
+|-------+----------+------|
+| twice the pole pairs | 8 | the pull between magnets and stator |
+| 6 times the pole pairs | 24 | the ripple of that pull |
+| 12 times the pole pairs | 48 | the slots of a common winding |
+| the teeth, and twice as many | 27, 54 | the gear on the rotor |
+| 0.27 of the teeth | 7.3 | the slower pair of wheels behind it |
+| none | 10 kHz | the inverter: two tones beside its 10 kHz, twice the frequency of the current away |
+
+- *Louder with torque*, whether it pulls or brakes into the battery. Without torque a tenth of the pressure is left, 20 dB less.
+- *Louder with speed*, up to 8400 turns a minute. One that stands is silent, also when it holds the car.
+- *The housing rings* at some frequencies, so a tone swells as it passes there. Which they are hangs a little on the =seed=.
+
+#+begin_src c
+/* a motor of 150 kW pulls away: called once for each picture, with 0 to 1 of the way */
+static void
+pull_away (LrgTractionSound *sound,
+           gfloat            done)
+{
+	lrg_traction_sound_set_motor (sound, 150e3f, 4, 27);
+	lrg_traction_sound_set (sound, 12000.0f * done, done < 1.0f ? 1.0f : 0.1f);
+}
+#+end_src
+
+[[file:../machine/motors.org::#machine-motors-sound][=LrgMotorSound=]] is another thing: a motor on the mains, as in a workshop, where the rush of the fan and the hum are the loudest.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound-level
+:END:
+Put =vehicle-sound3d= on the entity of the vehicle, and one [[file:../air/sound.org][=air-sound3d=]] into the level. Without an =air-sound3d= it is silent and says nothing about it.
+
+#+begin_src yaml
+nodes:
+  - name: Air
+    transform: {location: [0, 2, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 40, size-y: 10, size-z: 40, cell: 0.5}}
+  - name: Coupe
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 2.1, half-extent-y: 0.35, half-extent-z: 0.85, offset-y: 0.75}}
+      - {type: motor-vehicle3d, props: {vehicle-path: coupe}}
+      - {type: vehicle-sound3d, props: {exhaust-length: 2.8, silencer: 0.55}}
+#+end_src
+
+A car without the component makes no sound and costs nothing. The component only reads the vehicle: a drive with it and one without it are the same to the bit.
+
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =engine-volume= | 0 to 10 | 1 | of the engine with its exhaust; 1 is as loud as it is, 0 takes the sound out |
+| =motor-volume= | 0 to 10 | 1 | of the electric motor with its gear and inverter |
+| =tire-volume= | 0 to 10 | 1 | of rolling, squealing and gravel |
+| =wind-volume= | 0 to 10 | 1 | of the air around the body |
+| =layout= | =inline=, =v=, =v-cross=, =flat= | =inline= | how the cylinders stand |
+| =bank-angle= | 0 to 360 | 0 | degrees, only for a V whose cylinders share crank pins |
+| =exhaust-length= | 0.3 to 12 | 3.5 | m |
+| =silencer= | 0 to 1 | 0.8 | 0 is an open pipe |
+| =tires= | 1 to 16 | 4 | how many sounds the tires share: 1 for all, 2 for the sides, 4 for each wheel of a car |
+| =seed= | whole | 0 | two cars of one name sound a little apart with two of them |
+
+What it gives the sounds, after each step:
+
+| What | From |
+|------+------|
+| cylinders, displacement, diesel | the engine in the vehicle's file |
+| =rpm=, =running= | the engine |
+| =load= | the engine: 0 to 1 with fuel, 0 while the limiter holds it, down to -1 when the wheels push it |
+| =boost= | the engine; the turbine turns 100000 times a minute at full boost with 2 l, slower with more: a guess |
+| electric motor | how fast it turns, that of a hybrid as the shaft into its gearbox, and its torque as a share of =peak_torque=. Only an electric car and a hybrid have one |
+| rolling | what a wheel turns, not more than the car goes: one that spins on the spot does not roll, nor one that is locked |
+| slide, load | the tires; those that share a sound add their loads |
+| ground | =drive-surface3d=, see below |
+| wind | the car's own speed and the wind of =lrg_motor_vehicle_set_wind()= together |
+
+A =drive-surface3d= only says how the ground grips, so what it sounds like is a guess from that. With =friction= 0.85 and more it is firm. Below that it is loose, all of it from 0.6: coarse stones at 0.6, snow at 0.3 and less. Near 0.1 it is ice, which is smooth and firm. Water explains 0.3 of what is missing, so wet asphalt with 0.7 and =wetness= 1 is firm. A ground with =firm: 1= is never loose, whatever its =friction=.
+
+An electric car has no engine, so its motor, its tires and the wind are all there is. The motor of a hybrid has no gear of its own and gives only the orders of its poles.
+
+The exhaust is 0.6 m behind the last axle, the electric motor between the wheels that it drives, the tires are at their wheels and the wind is in the middle of the car. For an engine in another place put the component on an entity of its own below the car: engine and electric motor are heard from there.
+
+A sound that has had nothing to say for a second is taken out, so a parked car with its engine off costs nothing. Distance, walls, Doppler, the ears and the player's choice of loudspeakers or headphones are those of the =air-sound3d=. In a film it works as all sound there does: =lrg_air_sound_set_offline()= and a mixer of your own, and the same film has the same sound each time.
+
+To see what reaches the sounds:
+
+#+begin_src c
+static void
+tell (LrgWorld3D *world)
+{
+	LrgEntity3D           *car = lrg_world3d_find_by_name (world, "Coupe");
+	gpointer               sound = lrg_entity3d_get_component (car, LRG_TYPE_VEHICLE_SOUND_COMPONENT);
+	LrgVehicleSoundReading now;
+
+	if (lrg_vehicle_sound_component_read (sound, &now))
+		g_print ("%.0f a minute, load %.2f, %u sounds\n", (gdouble) now.rpm, (gdouble) now.load, now.n_playing);
+}
+#+end_src
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound-concepts
+:END:
+- *Pascal, not full scale.* 1 Pa is 94 dB. An open exhaust reaches 200 Pa, a quiet tire 0.01 Pa. Whoever writes a file or plays it raw divides by the pressure that is to be full scale. A level with an =air-sound3d= does that by its ears.
+- *Firings.* A four-stroke fires each cylinder once in two turns. So a four-cylinder engine at 3000 a minute has 100 firings a second, and 100 Hz is what one hears first. =lrg_combustion_sound_get_firing_frequency()= tells it.
+- *Banks.* The cylinders of a V or a flat engine blow into two pipes. The second one is a little longer and quieter here. If a bank does not get its pulses evenly, there are tones between those of the firing: the half orders, which are the burble of a cross-plane V8 and a flat four.
+- *Pipe.* A pulse runs to the open end, part of it comes back, turned round, and is thrown back again at the valves. The longer the pipe the lower it rings. A silencer takes the echoes away as well as the loudness.
+- *Slide.* The speed of rubber against the ground, not a share: a wheel that spins on the spot at 5 m/s has a speed of 0 and a slide of 5.
+- *Blocks.* All sounds are worked out 64 samples at a time, however many are asked for. New numbers count from the next of these blocks on and are reached within some hundredths of a second, so nothing clicks. The same seed and the same calls give the same samples, whatever the size of the buffer.
+
+** Settings
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound-settings
+:END:
+What lies outside a range is taken to its end. What is no number (NaN) or without end counts as the start value.
+
+*** Engine
+| What | Unit | Range | Start | |
+|------+------+-------+-------+-|
+| =rate= | 1/s | 8000 .. 192000 | 48000 | samples a second, those of the mixer |
+| =cylinders= | | 1 .. 16 | 4 | a two-stroke of 2 is a four-stroke of 4 |
+| =displacement= | m^{3} | 10^{-6} .. 1 | 0.002 | of all cylinders |
+| =layout= | | inline, V, V-cross, flat | inline | |
+| =angle= | degrees | 0 .. 360 | 0 | only for a V whose cylinders share crank pins; 0 fires evenly |
+| =diesel= | | | no | knocks, does not crack |
+| =length= | m | 0.3 .. 12 | 3.5 | from the valves to the end of the pipe |
+| =silencer= | | 0 .. 1 | 0.8 | 1 takes 35 dB |
+| =boost= | bar | 0 .. 5 | 0 | above the air outside |
+| turbine =rpm= | turns/min | 0 .. 10^{6} | 0 | some 100000 for a car, 80000 for a truck |
+| =rpm= | turns/min | 0 .. 25000 | 0 | either direction |
+| =load= | | -1 .. 1 | 0 | 1 is full throttle, 0 runs free, -1 is pushed with the throttle shut |
+| =running= | | | no | whether it fires |
+
+Some engines:
+
+| Engine | Call |
+|--------+------|
+| small car | =4, 0.0014, INLINE, 0, FALSE=, exhaust =3.5, 0.9= |
+| sports car, flat six | =6, 0.0038, FLAT, 0, FALSE=, exhaust =2, 0.5= |
+| pickup, V8 | =8, 0.0057, V_CROSS, 0, FALSE=, exhaust =4, 0.7= |
+| racing V8 with a flat crankshaft | =8, 0.0045, V, 0, FALSE=, exhaust =1.5, 0.1= |
+| motorcycle, V2 of 45 degrees | =2, 0.0012, V, 45, FALSE=, exhaust =1.2, 0.4= |
+| truck | =6, 0.0128, INLINE, 0, TRUE=, exhaust =5, 0.7=, turbo =1.8, 80000= |
+
+*** Electric motor
+| What | Unit | Range | Start | |
+|------+------+-------+-------+-|
+| =watts= | W | 1 .. 10^{7} | 100000 | the most that it gives |
+| =pole_pairs= | | 1 .. 16 | 4 | cars have 3 or 4 |
+| =teeth= | | 0 .. 200 | 27 | of the gear on its rotor; 0 has none |
+| =rpm= | turns/min | 0 .. 10^{5} | 0 | either direction |
+| =load= | | -1 .. 1 | 0 | share of its torque; below 0 it brakes |
+
+*** Tire
+| What | Unit | Range | Start | |
+|------+------+-------+-------+-|
+| =radius= | m | 0.1 .. 2 | 0.32 | |
+| =tread= | | 0 .. 1 | 0.3 | 0 slick, 0.3 road, 1 lugs |
+| =roughness= | | 0 .. 1 | 0.3 | 0 polished concrete, 0.3 asphalt, 1 coarse stones |
+| =looseness= | | 0 .. 1 | 0 | 0 holds together, 1 gives way |
+| =wetness= | | 0 .. 1 | 0 | 1 is a film of water |
+| =speed= | m/s | 0 .. 150 | 0 | either direction |
+| =slide= | m/s | 0 .. 150 | 0 | either direction |
+| =load= | N | 0 .. 10^{6} | 0 | 0 while it is in the air: silence |
+| wind =speed= | m/s | 0 .. 150 | 0 | |
+| =drag_area= | m^{2} | 0 .. 100 | 0.65 | drag coefficient by front: 0.65 for a car, 6 for a truck |
+
+Some grounds, as =roughness, looseness, wetness=:
+
+| Ground | Numbers | What one hears |
+|--------+---------+----------------|
+| asphalt | =0.3, 0, 0= | rush, squeal when it slides |
+| the same in the rain | =0.3, 0, 1= | hiss, no squeal |
+| cobbles | =1, 0, 0= | deeper and louder |
+| dirt road | =0.5, 0.4, 0= | rush and some stones |
+| gravel | =1, 1, 0= | stones that crunch |
+| sand | =0.2, 1, 0= | dull, fine grains |
+| snow | =0, 1, 0= | dull and quiet |
+| mud | =0, 1, 1= | bubbles, dull |
+
+** C API by task
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound-api
+:END:
+| Task | Function |
+|------+----------|
+| Make one | =lrg_combustion_sound_new()=, =lrg_traction_sound_new()=, =lrg_tire_sound_new()= |
+| Say what engine it is | =lrg_combustion_sound_set_engine()= |
+| Give it a firing order of its own | =lrg_combustion_sound_set_firing()= |
+| Its exhaust, its turbocharger | =lrg_combustion_sound_set_exhaust()=, =lrg_combustion_sound_set_turbo()= |
+| Drive it | =lrg_combustion_sound_set()= |
+| Start it | =lrg_combustion_sound_set (sound, 200, 0, FALSE)= whirrs, then =TRUE= |
+| How loud, how high | =lrg_combustion_sound_get_level()=, =lrg_combustion_sound_get_firing_frequency()= |
+| Say what electric motor it is, turn it | =lrg_traction_sound_set_motor()=, =lrg_traction_sound_set()= |
+| Say what tire it is and on what | =lrg_tire_sound_set_tire()=, =lrg_tire_sound_set_ground()= |
+| Roll and slide it | =lrg_tire_sound_set()= |
+| Wind around the car | =lrg_tire_sound_set_wind()=, on one of the four only |
+| How loud, how much squeal | =lrg_tire_sound_get_rolling_level()=, =lrg_tire_sound_get_squeal()= |
+| Play it, begin anew | =lrg_audio_source_render()=, =lrg_audio_source_reset()= |
+| Have a level do all that | =vehicle-sound3d=; =lrg_vehicle_sound_component_read()=, =lrg_vehicle_sound_component_read_tire()= tell what it does |
+
+All of the setters may be called from any thread. One thread at a time renders. Rendering allocates nothing, locks nothing and waits for nobody.
+
+An engine that no layout describes gets its intervals by hand. This is a four in a row with a crossed crankshaft, as in some motorcycles:
+
+#+begin_src c
+static void
+make_growl (LrgCombustionSound *sound)
+{
+	static const gfloat intervals[] = { 270.0f, 180.0f, 90.0f, 180.0f };
+
+	lrg_combustion_sound_set_engine (sound, 4, 0.001f, LRG_COMBUSTION_LAYOUT_INLINE, 0.0f, FALSE);
+	if (!lrg_combustion_sound_set_firing (sound, intervals, NULL, G_N_ELEMENTS (intervals)))
+		g_warning ("as many intervals as cylinders, none below 0");
+}
+#+end_src
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound-laws
+:END:
+Levels are dB at 1 m over hard ground, 8 dB below the power of the source, without weighting.
+
+| What | Rule | Source |
+|------+------+--------|
+| Open exhaust | 119 + 10 log hp - 0.82 dB a metre of pipe, 6 dB less with a turbocharger | TM 5-805-4 (US Army), equation C-8 |
+| Engine at the speed it is made for | 93 + 10 log hp | the same, equation C-6 without its corrections |
+| Turbocharger | 94 + 5 log hp | the same, equation C-7 |
+| Open end of the pipe | throws 85 % back of what is slow, less above 2500 Hz | guess |
+| Ringing of the gas in a bore | 1.84 c / (π bore), c = 900 m/s | Draper's rule for the first mode across a cylinder |
+| Rolling | eight octaves, A + B log (v / 70 km/h), a quarter of a car for each tire | CNOSSOS-EU, Directive (EU) 2015/996, table F-1, category 1 |
+| Rolling, ten times the speed | 30 to 40 dB more | follows from it |
+| Water | 15 dB more on smooth asphalt, 8 dB on rough concrete, above 1 kHz | Rathe, Acustica 17 (1966), as told in TRRL LR 601 |
+| Water, ten times the speed | 8.5 dB less growth than on dry ground | Underwood, TRRL LR 601 (1973): 25.9 and 34.4, lorry tires |
+| Squeal | begins with a slide of 0.8 to 1 m/s at any speed; here from 0.5, all of it at 1 | Nippon Gomu Kyokaishi 67-2 (1994), from its abstract |
+| Wind | sixth power of the speed: 60 dB for ten times | Curle (1955), small bodies |
+
+The power is that at the moment: displacement by firings by the mean pressure in the cylinders, 1.5 bar when it runs free and 10 bar with all its load, by 1 + boost.
+
+*** Guesses
+- All of an electric motor but its orders, which follow from how such motors are built: 70 dB at 1 m for 100 kW with all its torque at 6000 turns a minute, how that is shared among the tones, 20 dB for ten times the speed, 10 dB for ten times the power, where the housing rings, 4 pole pairs, 27 teeth, and 10 kHz.
+- The pressures just named, and 35 dB for the best silencer.
+- 12 dB between an engine under its bonnet and who stands beside it, 15 dB more for the turbocharger behind an air filter.
+- The speed an engine is made for: pistons at 18 m/s, 10.5 m/s in a diesel, with a stroke as long as the bore.
+- Below that speed the engine itself falls by 40 dB for a tenth of the speed, a diesel by 30.
+- How the engine's loudness is shared between intake, valves and knock; the starter (82 dB, 130 teeth); how often and how loud an exhaust cracks (about nine times a second).
+- 3 dB more for twice the load on a tire.
+- All of gravel, sand, snow and mud, and of the tone of a tread.
+- The squeal's loudness (97 dB for 4000 N at 2 m/s) and pitch (900 Hz, 600 to 1200 with load, slide and wobble); the rubbing under it (84 dB at 5 m/s).
+- The wind's loudness: 78 dB beside a car at 100 km/h.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound-cost
+:END:
+For one second of sound at 48 kHz, measured on a laptop that was busy with other work:
+
+| What | ms |
+|------+----|
+| V8 with a turbocharger | 6 to 7 |
+| tire on gravel | 6 to 7 |
+| tire that squeals | 10 to 15 |
+| electric motor | 6 to 7 |
+| either one, silent | 0.2 |
+
+So a car with four tires takes some 3 to 7 % of one core. An engine holds 32 KiB for its pipes at 48 kHz. Tires of a car far away can share one sound with the sum of their loads.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound-limits
+:END:
+- The level of an engine comes to within some 5 dB of the rule, up to 9 with an open pipe at idle: a pipe rings more at one speed than at another. Tires come to within 1.5 dB.
+- The sound is one point. The exhaust and the engine are not in two places; for that make two, one with =silencer= 1.
+- A pipe is one tube. Chambers, crossovers and collectors are not in it, and waves do not steepen in it.
+- A starter whirrs whenever an engine turns below 450 a minute without firing, also when a rolling car turns it that slowly.
+- A turbocharger does not blow off when the throttle shuts.
+- Gears, differentials and brakes make no sound yet.
+- Doppler, distance, walls and what a cabin takes away belong to who plays it.
+- The samples are the same on one machine and build. Between machines they may differ in the last digits, so they do not belong in a checksum of a game.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound-trouble
+:END:
+| It is far too loud and cracks | the samples are pascal: divide by what is to be full scale, 20 to 200 |
+|-------------------------------+-|
+| It is an octave too low or high | =rate= is not that of the mixer. It is said once, in =_new()= |
+| The V8 does not burble | =LRG_COMBUSTION_LAYOUT_V= is a flat crankshaft; take =V_CROSS=, with eight cylinders |
+| A V6 limps | =angle= is for shared crank pins. Most V6 have split ones: 0 |
+| The tire does not squeal | =slide= is below 0.5 m/s, or the ground is looser than 0.25 or wetter than 0.5, or there is no =load= |
+| The engine makes no sound | =rpm= is 0. =running= alone does not turn it |
+| Four tires sound like one | give each a =seed= of its own |
+| Wind is too loud by 6 dB | it is set on all four tires |
+| =vehicle-sound3d= is silent | no =air-sound3d= in the level, or the vehicle has no =vehicle-path= |
+| All is too quiet or cracks | =full-scale= of the =air-sound3d= is how many dB a full sample is, 120 at first. Take less for a quiet scene. A squealing car 5 m away needs some 110, two of them with their engines at full load beside the camera 128, a dragster 138 |
+
+** See also
+- [[file:../machine/motors.org::#machine-motors-sound][Electric motors, =LrgMotorSound=]]
+- [[file:../audio/mixer.org][Mixer]]
+- [[file:../air/sound.org][Sound through a level]]
+- [[file:../../epics/wheels-and-ground.org][The epic Wheels and Ground]]

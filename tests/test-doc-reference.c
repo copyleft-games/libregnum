@@ -49,6 +49,11 @@ static const ComponentPage component_pages[] =
 	{ "winch3d", "modules/machine/drive-train.org" },
 	{ "motor3d", "modules/machine/motors.org" },
 	{ "generator3d", "modules/machine/motors.org" },
+	{ "motor-vehicle3d", "modules/automotive/component.org" },
+	{ "drive-surface3d", "modules/automotive/component.org" },
+	{ "vehicle-sound3d", "modules/automotive/sound.org" },
+	{ "tire-marks3d", "modules/automotive/marks.org" },
+	{ "tire-smoke3d", "modules/automotive/marks.org" },
 	{ "life3d", "modules/life/creature.org" },
 	{ "creature3d", "modules/life/creature.org" },
 	{ "place3d", "modules/life/routines.org" },
@@ -76,7 +81,7 @@ static const MethodPage method_pages[] =
 /* Pages whose links and levels are checked; folders count for all in them */
 static const gchar *const checked_pages[] =
 {
-	"modules/audio/binaural.org", "modules/audio/hrtf-profiles.org", "guides/headphones-and-vr.org", "examples/binaural-demo.org", "examples/hrtf-fitting.org", "modules/bond", "modules/electric", "modules/machine", "modules/life", "guides/wiring-a-building.org", "guides/power-recipes.org", "examples/power-house.org", "examples/workshop-machines.org", "editor/power.org", "editor/life.org", "modules/net", "modules/replay", "guides/multiplayer.org", "guides/hosting-a-relay.org", "examples/relay-demo.org", "modules/air/multiplayer.org", "epics/living-world.org"
+	"modules/audio/binaural.org", "modules/audio/hrtf-profiles.org", "guides/headphones-and-vr.org", "examples/binaural-demo.org", "examples/hrtf-fitting.org", "modules/bond", "modules/electric", "modules/machine", "modules/life", "modules/automotive", "guides/wiring-a-building.org", "guides/power-recipes.org", "examples/power-house.org", "examples/workshop-machines.org", "editor/power.org", "editor/life.org", "modules/net", "modules/replay", "guides/multiplayer.org", "guides/hosting-a-relay.org", "examples/relay-demo.org", "modules/air/multiplayer.org", "epics/living-world.org"
 };
 
 static gchar *

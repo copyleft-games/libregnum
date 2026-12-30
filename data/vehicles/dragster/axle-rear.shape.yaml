@@ -1,0 +1,20 @@
+# axle-rear.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The live rear axle with its links and dampers.
+version: 1
+shape:
+  type: union
+  color: [0.12, 0.12, 0.125]
+  smooth: 0.02
+  children:
+    - type: mirror
+      axis: z
+      children:
+        - {type: round-cone, from: [0, 0, 0.12], to: [0, 0, 0.555], radius: 0.055, radius2: 0.042}
+        - {type: box, size: [0.62, 0.05, 0.05], round: 0.01, location: [0.33, -0.06, 0.43], rotation: [0, 0, 0.05]}
+        - {type: capsule, from: [-0.02, 0.02, 0.36], to: [-0.06, 0.38, 0.32], radius: 0.026, color: [0.45, 0.04, 0.03]}
+    - {type: ellipsoid, radii: [0.19, 0.17, 0.17], location: [0, 0, 0]}
+    - {type: capsule, from: [0.1, 0, 0], to: [0.42, 0, 0], radius: 0.05}

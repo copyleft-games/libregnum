@@ -1,0 +1,44 @@
+#+title: Vehicles
+#+description: Three cars made of shapes: files, frame, nodes, sizes
+#+authors: Zach Podbielniak
+#+categories: libregnum data
+#+created: 2026-12-29T20:00:00-05:00
+#+updated: 2026-12-29T20:00:00-05:00
+#+version: 0.1
+
+Three cars that show what the vehicles of libregnum can do. They are part of libregnum and under its license, AGPL-3.0-or-later. They were made by eye from spheres, rings, boxes and cylinders; no scan, model or picture of anybody else is in them, and they are no maker's car. =docs/modules/automotive/models.org= says how to use them and how to make another.
+
+* Files
+| Path | |
+|------+--|
+| =<car>/<car>.rprefab= | the car: nodes, boxes for collisions, =motor-vehicle3d=; its first comment lists the nodes |
+| =<car>/<car>.vehicle.yaml= | how it drives; written by hand |
+| =<car>/*.shape.yaml=, =*.mesh.yaml= | a part and how it becomes a mesh |
+| =common/= | seats, steering wheels, gear lever, mirrors, suspension and materials that the cars share |
+| =stage/= | a level with the three side by side, for pictures; not installed |
+| =make-vehicles.py= | writes all of it but the =.vehicle.yaml= files and =stage/=; =--check= compares |
+
+Files name each other from the folder above this one (=vehicles/coupe/body.mesh.yaml=): that folder must be a search path of the asset manager, the project, or the current folder. In =lrgeditor=, /Create > Vehicles/ copies a car with its files into the project. To open the stage here: =cd data && lrgeditor -p . -l vehicles/stage/vehicles.rlevel=.
+
+* Frame
++X forward, +Y up, +Z right, metres. The origin is on the ground midway between the axles. The origin of a node is its hinge, spindle or hub.
+
+* Sizes
+| | =hatchback= | =coupe= | =dragster= |
+|-+-------------+---------+------------|
+| Drive | front | rear | rear |
+| Length, wheelbase | 4.1, 2.60 | 4.25, 2.55 | 4.6, 2.75 |
+| Front hubs x, y, ±z | 1.300, 0.316, 0.770 | 1.275, 0.330, 0.790 | 1.375, 0.330, 0.775 |
+| Rear hubs x, y, ±z | -1.300, 0.316, 0.770 | -1.275, 0.331, 0.790 | -1.375, 0.419, 0.735 |
+| Front tires | 205/55R16 | 225/45R18 | 26x4.5-15 |
+| Rear tires | 205/55R16 | 255/40R18 | 33x14-15 slick |
+| Mass, kg | 1230 | 1390 | 1390 |
+| Centre of mass x, y | 0.21, 0.54 | 0.04, 0.47 | -0.355, 0.58 |
+| Hips of the driver | -0.115, 0.52, -0.36 | -0.440, 0.36, -0.35 | -0.315, 0.46, -0.36 |
+| Middle of the steering wheel | 0.370, 0.880, -0.36 | 0.045, 0.735, -0.35 | 0.170, 0.830, -0.36 |
+| Triangles | 237 324 | 240 966 | 219 436 |
+
+Mass and centre of mass are those of the =.vehicle.yaml= files, which count. They are guesses for cars of this size. The centre line of every steering wheel's rim is a circle of 0.178 m. The wheels of the dragster's wheelie bars are at (-3.20, 0.14, ±0.30) with a radius of 0.062, so they hang 7.8 cm above the road.
+
+* Time
+The meshes are made at the first load, which took 112 to 140 seconds a car on four cores of a busy machine, and are then kept in the asset cache. After that a car is there in less than a second.

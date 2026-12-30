@@ -98,6 +98,7 @@ libregnum/
 │   ├── bond/                 # Bond (all exchange between air and liquid, with a ledger), Volatility, bond3d, vessel3d, pipe3d, hatch3d, dew3d, bond-source3d
 │   ├── depth/                # SeaColumn (pressure by depth), HullWall (what plates and shells hold), Hull (rooms, leaks, floods), Implosion, Ship, DepthEars
 │   ├── electric/             # Circuit (nodal, sparse), Wiring (parts by name, cables, heat, harm, .rcircuit), ControlNet, Shock; electric3d, wire3d, breaker3d, appliance3d, control3d, sensor3d, shock3d, ...
+│   ├── automotive/           # MotorVehicle (real), Tire, Suspension, Combustion, Traction (electric), Gearbox, DriveAids, VehicleDef (.vehicle.yaml), motor-vehicle3d, drive-surface3d, vehicle-sound3d, tire-marks3d
 │   ├── machine/              # DriveTrain; machine3d, shaft3d, gearbox3d, winch3d, motor3d, generator3d
 │   ├── life/                 # LrgLife (species, needs, senses, herds, routines, memory), WorldClock, Outdoors, ScentField, Ecology; life3d, creature3d, place3d, door3d, region3d
 │   ├── ocean/                # Sea (spectra), SeaPatch (wakes), Surf, Ocean (a LiquidField), OceanComponent, RaftComponent + DeckWater, Swimmer(Component), Decompression, OceanSound
@@ -592,6 +593,18 @@ lrg_procedural_audio_play (synth);
  * lrg_procedural_audio_queue_command () (or atomics), never directly;
  * lrg_procedural_audio_update () each frame stays harmless */
 ```
+
+### Vehicles (0.46)
+
+`src/automotive/`; docs: `docs/modules/automotive/`, `docs/guides/{build-a-vehicle,vehicle-recipes}.org`, plan: `docs/epics/wheels-and-ground.org`. `LrgVehicle` (`src/vehicle/`) is the arcade car and stays the same to the bit (`tests/test-motor-vehicle-off.c`).
+
+- +X ahead, +Y up, +Z right; side 0 is left; the origin of a body is on the ground. Wheels are states of the vehicle, not bodies: it takes steps of 1/480 s of its own in `pre-substep` and hands the body the sum.
+- Laws (`LrgTire`, `LrgSuspension`, `LrgCombustion`, `LrgTractionSpec`, `LrgGearbox`) know nothing of vehicles or levels. Each gives a torque and its slope to `LrgDriveTrain`, which solves them together; never add a stiff force beside that.
+- Simulated code uses `lrg_det_*` only. A changed law changes `tests/test-motor-vehicle-golden.c`; print the new sums and say why.
+- Each system beyond driving is a row in `lrg-vehicle-systems.c` with a switch, off at first, and a stand-in. Off: no state, no step, nothing saved.
+- `docs/guides/vehicle-recipes.org` is read and driven by `tests/test-vehicle-recipes.c`: change both.
+- Models in `data/vehicles/` come from `make-vehicles.py`; `/motor-vehicle-level/hands` measures that a driver's fingers lie on the wheel.
+- A component's prefab and vehicle names are found from the level's folder, then `$LRG_VEHICLE_PATH` and the data folders. Start the engine before a level is loaded.
 
 ### Soft Things, Living Bodies, Hair (0.45)
 
