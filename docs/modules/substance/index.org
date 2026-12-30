@@ -129,3 +129,18 @@ Off, each costs one comparison where it would be asked. On, by step of 1/60 s, a
 | =sinking= | a little more for each contact with something soft |
 | =impacts= | a sound for each blow that is loud enough, where air-contacts3d lets blows sound |
 | =soft= | some 90 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, 5 for a pillow, 8 to 13 for a mattress or an air bed that somebody falls on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing |
+| =fuel= | nothing to speak of |
+| =tire-wear= | nothing to speak of |
+| =tire-heat= | nothing to speak of |
+| =ground= | up to 0.9 ms a step for a car in soil |
+| =car-electric= | up to 20 us a step for a car |
+| =brake-fluid= | 1 us a step for a car, 12 while the pedal is pressed or a line leaks |
+| =brake-heat= | 0.7 us a step for a car |
+| =tire-air= | 1.4 us a step for a car |
+| =cooling= | less than 1 us a step |
+| =oil= | less than 1 us a step |
+| =mechanical-wear= | less than 1 us a step |
+| =cabin= | 1 us a step for a car |
+| =glass= | 20 to 30 us a step for a car, 45 kB |
+
+The last ones, from =fuel= on, are the [[file:../automotive/systems.org][systems of a vehicle]].

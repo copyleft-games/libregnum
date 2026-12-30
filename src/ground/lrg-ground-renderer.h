@@ -409,7 +409,7 @@ guint lrg_ground_renderer_get_n_tiles (LrgGroundRenderer *self);
  * @index: which, in the order of z and then x
  * @out_column: (out) (optional): the number of its first column along x
  * @out_row: (out) (optional): the same along z
- * @out_whole: (out) (optional): whether all of it is drawn: it is in the field.  Else it is
+ * @out_whole: (out) (optional): whether all of it is drawn: all of it is in the field.  Else it is
  *   drawn only where something was done to it, and a little beyond
  *
  * Which tiles are drawn, for a terrain that rather makes holes into its mesh.
