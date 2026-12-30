@@ -111,6 +111,17 @@ The heap before the blade comes on top of that. Tracks pull about as much as the
 - =arms= lets the bodies that carry it go through the ground with it, such as the push frame of a blade.
 - Rods, links and chains that follow are in [[file:../modules/automotive/models.org][the models]], the oil in [[file:../modules/machine/hydraulics.org][Hydraulics]].
 
+** 5. A snow plough
+:PROPERTIES:
+:CUSTOM_ID: earth-plough
+:END:
+A plough is a blade that is turned to one side: snow is a soil as any other.
+
+- Turn the entity of the =ground-tool3d= by 30 to 45 degrees about y, and keep its edge 1 cm over the road.
+- 10 cm of snow with a blade of 3 x 1 m at 35 degrees: 1 cm is left, and all of it lies on one side (=tests/test-ground-tool.c=, =/ground-tool/plough=).
+- A blade that is full loses the rest over its top. For 25 cm take one of 1.5 m, or go twice. At 20 degrees it fills sooner.
+- Snow is not thrown: a blade feels no force from speed, so a fast plough makes the same bank as a slow one.
+
 ** When it does not work
 :PROPERTIES:
 :CUSTOM_ID: earth-trouble
