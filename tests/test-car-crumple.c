@@ -261,12 +261,116 @@ test_block (void)
 		test_car_play (&car, 1);
 	/* its wheels took some to turn */
 	came = get_speed (&car);
-	test_car_play (&car, 12);
+	/* no longer: bent wheels hold it back by 4 m/s2 */
+	test_car_play (&car, 6);
 	g_assert_true (lrg_dynamics_world_get_linear_velocity (physics, block, speed, NULL));
 	g_test_message ("car %.2f, block %.2f m/s", get_speed (&car), speed[0]);
 	g_assert_cmpfloat (speed[0], >, 5.0f);
 	g_assert_cmpfloat_with_epsilon (speed[0] + get_speed (&car), came, 0.06f * came);
 	test_car_close (&car);
+}
+
+/* Two vehicles, however they meet and with whatever step: they stay in the world, and it
+ * stops them no faster than metal can. */
+#define CAR \
+	"    components:\n" \
+	"      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 77}}\n" \
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 2.05, half-extent-y: 0.4, half-extent-z: 0.85, offset-y: 0.7}}\n" \
+	"      - {type: motor-vehicle3d}\n"
+
+static void
+test_meet (void)
+{
+	static const gchar level[] =
+		"type: level\n"
+		"name: road\n"
+		"materials: {crumple: on}\n"
+		"nodes:\n"
+		"  - name: Ground\n"
+		"    transform: {location: [0, -0.5, 0]}\n"
+		"    physics: {body: static, shapes: [{kind: box, half_extents: [400, 0.5, 400]}]}\n"
+		"  - name: One\n"
+		"    transform: {location: [-3.2, 0, 0]}\n"
+		CAR
+		"  - name: Two\n"
+		"    transform: {location: [3.2, 0, %.4f], rotation: [0, %.4f, 0]}\n"
+		CAR;
+	static const gchar *const names[2] = { "One", "Two" };
+	static const gchar *const files[2] = { "../data/vehicles/coupe/coupe.vehicle.yaml", "../data/vehicles/hatchback/hatchback.vehicle.yaml" };
+	const guint               rounds = g_test_thorough () ? 60 : 6;
+	guint                     round, k, m;
+
+	for (round = 0; round < rounds; round++)
+	{
+		const gdouble                 aside = round == 0 ? -0.8 : g_test_rand_double_range (-1.6, 1.6);
+		const gdouble                 angle = round == 0 ? G_PI : g_test_rand_double_range (-G_PI, G_PI);
+		/* half of them go from one step to another in the middle, as slow motion does */
+		const gfloat                  steps[3] = { 1.0f / 1440.0f, 1.0f / 480.0f, TEST_CAR_STEP };
+		const gfloat                  change = round % 2 == 0 ? (gfloat) g_test_rand_double_range (0.05, 0.4) : 10.0f;
+		gfloat                        step = steps[round % 3], clock;
+		const gfloat                  fast[2] = { round == 0 ? 14.0f : (gfloat) g_test_rand_double_range (5.0, 25.0), round == 0 ? -14.0f : -(gfloat) g_test_rand_double_range (0.0, 25.0) };
+		g_autofree gchar             *text = g_strdup_printf (level, aside, angle);
+		g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+		g_autoptr(GError)             error = NULL;
+		g_autoptr(LrgLevel)           from = lrg_level_serializer_load_from_data (serializer, text, -1, &error);
+		g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+		LrgMotorVehicleComponent     *cars[2];
+		LrgDynamicsWorld             *physics = NULL;
+		guint                         bodies[2];
+		gfloat                        before[2], hardest = 0.0f;
+
+		g_assert_no_error (error);
+		lrg_world3d_set_fixed_step (world, step);
+		lrg_world3d_ensure_physics (world);
+		g_assert_true (lrg_level_instantiate_3d (from, world, NULL, &error));
+		g_assert_no_error (error);
+		for (k = 0; k < 2; k++)
+		{
+			g_autoptr(LrgMotorVehicleDef) def = lrg_motor_vehicle_def_new_from_file (files[k], &error);
+
+			g_assert_no_error (error);
+			cars[k] = (LrgMotorVehicleComponent *) lrg_entity3d_get_component (lrg_world3d_find_by_name (world, names[k]), LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+			g_assert_nonnull (cars[k]);
+			lrg_motor_vehicle_component_set_def (cars[k], def);
+		}
+		lrg_world3d_step (world, step);
+		for (k = 0; k < 2; k++)
+		{
+			const gfloat to[3] = { fast[k], 0.0f, 0.0f };
+
+			bodies[k] = lrg_motor_vehicle_get_body (lrg_motor_vehicle_component_get_vehicle (cars[k]), &physics);
+			g_assert_true (lrg_dynamics_world_set_linear_velocity (physics, bodies[k], to, NULL));
+			before[k] = fast[k];
+		}
+		for (clock = 0.0f; clock < 0.8f; clock += step)
+		{
+			if (clock >= change && step == steps[round % 3])
+			{
+				step = steps[(round + 2) % 3];
+				lrg_world3d_set_fixed_step (world, step);
+			}
+			lrg_world3d_step (world, step);
+			for (k = 0; k < 2; k++)
+			{
+				gfloat speed[3];
+
+				g_assert_true (lrg_dynamics_world_get_linear_velocity (physics, bodies[k], speed, NULL));
+				for (m = 0; m < 3; m++)
+				{
+					g_assert_true (isfinite (speed[m]));
+					if (fabsf (speed[m]) > 40.0f)
+						g_test_message ("%u at %.3f s: %.2f m aside, %.2f rad, %.2f and %.2f m/s, step %.4f: car %u goes at %.1f %.1f %.1f", round, (gdouble) clock, aside, angle, (gdouble) fast[0], (gdouble) fast[1], (gdouble) step, k, (gdouble) speed[0], (gdouble) speed[1], (gdouble) speed[2]);
+					g_assert_cmpfloat (fabsf (speed[m]), <, 40.0f);
+				}
+				hardest = MAX (hardest, fabsf (speed[0] - before[k]) / MAX (step, 1.0f / 480.0f) / 9.81f);
+				before[k] = speed[0];
+			}
+		}
+		/* and metal does not spring back */
+		g_test_message ("%u: %.2f m aside, %.2f rad, %.0f and %.0f m/s, step %.4f: %.0f g, crush %.2f and %.2f m", round, aside, angle, (gdouble) fast[0], (gdouble) fast[1], (gdouble) step, (gdouble) hardest,
+		                lrg_crumple_get_crush (lrg_motor_vehicle_component_get_crumple (cars[0]), 0), lrg_crumple_get_crush (lrg_motor_vehicle_component_get_crumple (cars[1]), 0));
+		g_assert_cmpfloat (before[1] - before[0], <, 0.35f * (fast[0] - fast[1]));
+	}
 }
 
 /* Saved in the middle, and gone on in another world; and what is damaged is refused. */
@@ -694,6 +798,7 @@ main (int    argc,
 	g_test_add_func ("/car-crumple/untouched", test_untouched);
 	g_test_add_func ("/car-crumple/half", test_half);
 	g_test_add_func ("/car-crumple/block", test_block);
+	g_test_add_func ("/car-crumple/meet", test_meet);
 	g_test_add_func ("/car-crumple/state", test_state);
 	g_test_add_func ("/car-crumple/again", test_again);
 	g_test_add_func ("/car-crumple/file", test_file);

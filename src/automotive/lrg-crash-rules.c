@@ -60,11 +60,11 @@ static const Usual usual[] = {
 	{ "body/window-right", LRG_CRASH_RIGHT, 0, { 0.0, 0.0, 0.0 }, 0.03, 0.08 },
 	{ "body/bonnet", LRG_CRASH_FRONT, 0, { 0.0, 0.0, 0.0 }, 0.05, 0.25 },
 	{ "body/boot", LRG_CRASH_REAR, 0, { 0.0, 0.0, 0.0 }, 0.05, 0.25 },
-	/* a front that is used up pushes the post against the door */
+	/* a front that is used up on its side pushes the post against the door */
 	{ "body/door-left", LRG_CRASH_LEFT, 0, { 0.0, 0.0, 0.0 }, 0.04, 0.12 },
-	{ "body/door-left", LRG_CRASH_FRONT, 0, { 0.0, 0.0, 0.0 }, 0.55, 0.85 },
+	{ "body/door-left", -1, 0, { 0.55, 0.65, -0.65 }, 0.42, 0.68 },
 	{ "body/door-right", LRG_CRASH_RIGHT, 0, { 0.0, 0.0, 0.0 }, 0.04, 0.12 },
-	{ "body/door-right", LRG_CRASH_FRONT, 0, { 0.0, 0.0, 0.0 }, 0.55, 0.85 }
+	{ "body/door-right", -1, 0, { 0.55, 0.65, 0.65 }, 0.42, 0.68 }
 };
 
 static const gchar *const systems[] = { "body", "brakes", "tires", "cooling", "oil", "wear", "cabin", "glass", "electric" };

@@ -34,6 +34,8 @@
 /* m, how far beyond a step it looks, and behind a node for the surface it is in */
 #define AHEAD     0.06
 #define BEHIND    0.45
+/* m that a node sinks into what it rests on at most: 0.04 were measured. */
+#define SINKS 0.06
 /* s without a push until it is over, and m/s that the frame may still shake then: it shakes
  * for as long as the springs of the wheels do, so after four times that it is over anyway */
 #define OVER      0.2
@@ -352,6 +354,10 @@ feel (CarCrumple           *self,
 		reach = AHEAD + radius + 1.5 * seconds * sqrt (speed[0] * speed[0] + speed[1] * speed[1] + speed[2] * speed[2]);
 		if (!look_from (self, cell, place, out, reach, &hit) &&
 		    (side[0] * side[0] + side[1] * side[1] + side[2] * side[2] <= 0.0 || !look_from (self, cell, place, side, reach, &hit)))
+			continue;
+		/* deep behind it: it came there from another side, and the whole spring at once would be
+		 * energy from nowhere */
+		if ((place[0] - (gdouble) hit.point[0]) * (gdouble) hit.normal[0] + (place[1] - (gdouble) hit.point[1]) * (gdouble) hit.normal[1] + (place[2] - (gdouble) hit.point[2]) * (gdouble) hit.normal[2] < -SINKS)
 			continue;
 		other = find_car (crash, hit.body);
 		if (other != NULL && other->phase == CRASHING)

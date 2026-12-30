@@ -46,10 +46,12 @@ typedef struct
 	gdouble mass;               /* 0: part of the cell */
 	gdouble stiffness;          /* N/m of all its beams together */
 	gdouble radius;             /* 0: inside, touches nothing */
+	gboolean hangs;             /* nothing holds it any more: it stays where it tore */
 	/* while it steps, in the world */
 	gdouble p[3];
 	gdouble v[3];
 	gdouble f[3];
+	guint   meets;              /* nodes of others that it touches now */
 } Node;
 
 typedef struct
@@ -84,6 +86,7 @@ struct _LrgCrumple
 	GArray          *zones;
 	gdouble          loose;     /* kg in the zones that are awake */
 	gdouble          pace;      /* s, the longest small step */
+	gboolean         tore;      /* a beam, in this step */
 	LrgCrumpleLedger ledger;
 };
 
@@ -177,23 +180,20 @@ add_push (Sum                  *sum,
 	}
 }
 
-/* Moves a stiff body on: its speed by @sum (N, N m), then its place.  @share is how much of
- * its mass is not in nodes. */
+/* Moves a stiff body on: its speed by @sum (N, N m), then its place. */
 static void
 move_body (LrgCrumpleBody *body,
            const Sum      *sum,
-           gdouble         share,
            gdouble         seconds)
 {
-	const gdouble by = seconds / share;
 	gdouble       turn[3][3];
 	guint         i, k;
 
 	if (body->inv_mass > 0.0)
 		for (k = 0; k < 3; k++)
 		{
-			body->velocity[k] += by * body->inv_mass * sum->push[k];
-			body->spin[k] += by * (body->inv_inertia[k] * sum->twist[0] + body->inv_inertia[3 + k] * sum->twist[1] + body->inv_inertia[6 + k] * sum->twist[2]);
+			body->velocity[k] += seconds * body->inv_mass * sum->push[k];
+			body->spin[k] += seconds * (body->inv_inertia[k] * sum->twist[0] + body->inv_inertia[3 + k] * sum->twist[1] + body->inv_inertia[6 + k] * sum->twist[2]);
 		}
 	for (k = 0; k < 3; k++)
 		body->position[k] += seconds * body->velocity[k];
@@ -420,6 +420,18 @@ lrg_crumple_add_zone (LrgCrumple            *self,
 /* Slower than this, and with nothing near, a zone is stiff. */
 #define STILL 0.02
 
+static gdouble
+find_loose (LrgCrumple *self,
+            const Zone *zone)
+{
+	gdouble sum = 0.0;
+	guint   i;
+
+	for (i = zone->first; i < zone->first + zone->n; i++)
+		sum += NODE (self, i)->hangs ? 0.0 : NODE (self, i)->mass;
+	return sum;
+}
+
 static void
 wake_zones (LrgCrumple            *self,
             const LrgCrumpleTouch *touches)
@@ -433,10 +445,42 @@ wake_zones (LrgCrumple            *self,
 
 		zone->awake = FALSE;
 		for (i = zone->first; i < zone->first + zone->n && !zone->awake; i++)
-			zone->awake = dot (NODE (self, i)->speed, NODE (self, i)->speed) > STILL * STILL || (touches != NULL && touches[i].body >= 0 && NODE (self, i)->radius > 0.0);
+			zone->awake = !NODE (self, i)->hangs && (dot (NODE (self, i)->speed, NODE (self, i)->speed) > STILL * STILL || (touches != NULL && touches[i].body >= 0 && NODE (self, i)->radius > 0.0));
 		if (zone->awake)
-			self->loose += zone->is.mass;
+			self->loose += find_loose (self, zone);
 	}
+}
+
+/* What tore off altogether does not fly about: it hangs on the car, as part of the cell. */
+static void
+find_hanging (LrgCrumple *self)
+{
+	g_autofree gboolean *held = g_new0 (gboolean, self->nodes->len + 1);
+	gboolean             more = TRUE;
+	guint                i;
+
+	for (i = 0; i < self->nodes->len; i++)
+		held[i] = NODE (self, i)->mass == 0.0;
+	while (more)
+	{
+		more = FALSE;
+		for (i = 0; i < self->beams->len; i++)
+		{
+			const Beam *beam = BEAM (self, i);
+
+			if (beam->torn || held[beam->a] == held[beam->b])
+				continue;
+			held[beam->a] = held[beam->b] = TRUE;
+			more = TRUE;
+		}
+	}
+	for (i = 0; i < self->nodes->len; i++)
+	{
+		NODE (self, i)->hangs = !held[i];
+		if (!held[i])
+			memset (NODE (self, i)->speed, 0, sizeof NODE (self, i)->speed);
+	}
+	self->tore = FALSE;
 }
 
 /* From the frame of the cell into the world, and back. */
@@ -475,7 +519,7 @@ put_back (LrgCrumple           *self,
 		Node   *node = NODE (self, i);
 		gdouble way[3], carried[3];
 
-		if (node->mass == 0.0)
+		if (node->mass == 0.0 || node->hangs)
 			continue;
 		speed_at (cell, node->p, carried);
 		for (k = 0; k < 3; k++)
@@ -498,11 +542,13 @@ carry (LrgCrumple           *self,
 	guint z, i, k;
 
 	for (z = 0; z < self->zones->len; z++)
-	for (i = ZONE (self, z)->first; ZONE (self, z)->awake && i < ZONE (self, z)->first + ZONE (self, z)->n_outer; i++)
+	for (i = ZONE (self, z)->first; ZONE (self, z)->awake && i < ZONE (self, z)->first + ZONE (self, z)->n; i++)
 	{
 		Node   *node = NODE (self, i);
 		gdouble local[3];
 
+		if (node->mass > 0.0 && !node->hangs)
+			continue;
 		for (k = 0; k < 3; k++)
 			local[k] = node->at[k] - cell->center[k];
 		turn_out (cell, local, node->p);
@@ -556,6 +602,7 @@ pull (LrgCrumple *self,
 				/* what it still held is lost with a bang */
 				self->ledger.bent += 0.5 * held * held / beam->stiffness;
 				beam->torn = TRUE;
+				self->tore = TRUE;
 				continue;
 			}
 		}
@@ -584,7 +631,8 @@ press (LrgCrumple    *self,
        gdouble       *force)
 {
 	const gdouble rate = dot (relative, normal);
-	const gdouble hold = 2.0 * 0.3 * sqrt (stiffness * node->mass);
+	/* by all that its beams hold it with, a surface that is one of many as well */
+	const gdouble hold = 2.0 * 0.3 * stiffness * sqrt (node->mass / node->stiffness);
 	gdouble       up = stiffness * depth - hold * rate, slide[3], goes, rub;
 	guint         k;
 
@@ -618,7 +666,7 @@ touch (LrgCrumple            *self,
 		Node                  *node = NODE (self, i);
 		gdouble                way[3], relative[3], force[3], depth, up;
 
-		if (is->body < 0 || node->radius <= 0.0 || node->mass <= 0.0)
+		if (is->body < 0 || node->radius <= 0.0 || node->mass <= 0.0 || node->hangs)
 			continue;
 		for (k = 0; k < 3; k++)
 			way[k] = node->p[k] - points[3 * i + k];
@@ -669,7 +717,7 @@ hold_off (LrgCrumple           *self,
 			const gdouble depth = layer * ((i - zone->first) / zone->n_outer) - dot (way, out);
 			gdouble       relative[3], force[3];
 
-			if (depth <= 0.0)
+			if (depth <= 0.0 || node->hangs)
 				continue;
 			speed_at (cell, node->p, relative);
 			for (k = 0; k < 3; k++)
@@ -684,15 +732,119 @@ hold_off (LrgCrumple           *self,
 }
 
 /* Speeds, then places.  What pulls at the nodes of the cell pulls at the cell. */
+static gboolean
+invert (const gdouble *m,
+        gdouble       *out)
+{
+	const gdouble a = m[4] * m[8] - m[5] * m[7], b = m[5] * m[6] - m[3] * m[8], c = m[3] * m[7] - m[4] * m[6];
+	const gdouble all = m[0] * a + m[1] * b + m[2] * c;
+
+	/* more than nothing in every direction, by its corners */
+	if (!(m[0] > 0.0) || !(m[0] * m[4] - m[1] * m[3] > 0.0) || !(all > 0.0))
+		return FALSE;
+	out[0] = a / all;
+	out[1] = (m[2] * m[7] - m[1] * m[8]) / all;
+	out[2] = (m[1] * m[5] - m[2] * m[4]) / all;
+	out[3] = b / all;
+	out[4] = (m[0] * m[8] - m[2] * m[6]) / all;
+	out[5] = (m[2] * m[3] - m[0] * m[5]) / all;
+	out[6] = c / all;
+	out[7] = (m[1] * m[6] - m[0] * m[7]) / all;
+	out[8] = (m[0] * m[4] - m[1] * m[3]) / all;
+	return TRUE;
+}
+
+/* What is left of a body while its zones move on their own: lighter, with another middle.
+ * By where the nodes were made, so that lay_back() has the same numbers. */
+static void
+lift_out (LrgCrumple           *self,
+          const LrgCrumpleBody *whole,
+          LrgCrumpleBody       *rest)
+{
+	gdouble middle[3] = { 0.0, 0.0, 0.0 }, arm[3], heavy[9], turned[9], left, share, far2, carried[3];
+	guint   z, i, k, m;
+
+	*rest = *whole;
+	if (!(whole->inv_mass > 0.0) || !(self->loose > 0.0))
+		return;
+	left = 1.0 / whole->inv_mass - self->loose;
+	share = left * whole->inv_mass;
+	if (share < 0.1 || !invert (whole->inv_inertia, heavy))
+		/* its zones weigh more than all of it, or it cannot turn: only lighter */
+		share = MAX (share, 0.1);
+	else
+	{
+		for (z = 0; z < self->zones->len; z++)
+		for (i = ZONE (self, z)->first; ZONE (self, z)->awake && i < ZONE (self, z)->first + ZONE (self, z)->n; i++)
+		{
+			const Node *node = NODE (self, i);
+			gdouble     local[3];
+
+			if (node->hangs)
+				continue;
+			for (k = 0; k < 3; k++)
+				local[k] = node->first[k] - whole->center[k];
+			turn_out (whole, local, arm);
+			far2 = dot (arm, arm);
+			for (k = 0; k < 3; k++)
+			{
+				middle[k] -= node->mass * local[k] / left;
+				for (m = 0; m < 3; m++)
+					heavy[3 * k + m] -= node->mass * ((k == m ? far2 : 0.0) - arm[k] * arm[m]);
+			}
+		}
+		turn_out (whole, middle, arm);
+		far2 = dot (arm, arm);
+		for (k = 0; k < 3; k++)
+			for (m = 0; m < 3; m++)
+				heavy[3 * k + m] -= left * ((k == m ? far2 : 0.0) - arm[k] * arm[m]);
+		/* less than a tenth of what it had around some axis: its numbers do not fit its zones */
+		if (invert (heavy, turned) && turned[0] < 10.0 * whole->inv_inertia[0] && turned[4] < 10.0 * whole->inv_inertia[4] && turned[8] < 10.0 * whole->inv_inertia[8])
+		{
+			for (k = 0; k < 3; k++)
+			{
+				rest->center[k] += middle[k];
+				rest->position[k] += arm[k];
+			}
+			speed_at (whole, rest->position, carried);
+			memcpy (rest->velocity, carried, sizeof carried);
+			rest->inv_mass = 1.0 / left;
+			memcpy (rest->inv_inertia, turned, sizeof turned);
+			return;
+		}
+	}
+	rest->inv_mass /= share;
+	for (k = 0; k < 9; k++)
+		rest->inv_inertia[k] /= share;
+}
+
+/* The whole goes as what was left of it. */
+static void
+lay_back (const LrgCrumpleBody *rest,
+          LrgCrumpleBody       *whole)
+{
+	gdouble local[3], arm[3], carried[3];
+	guint   k;
+
+	memcpy (whole->axes, rest->axes, sizeof whole->axes);
+	memcpy (whole->spin, rest->spin, sizeof whole->spin);
+	for (k = 0; k < 3; k++)
+		local[k] = whole->center[k] - rest->center[k];
+	turn_out (rest, local, arm);
+	for (k = 0; k < 3; k++)
+		whole->position[k] = rest->position[k] + arm[k];
+	speed_at (rest, whole->position, carried);
+	memcpy (whole->velocity, carried, sizeof carried);
+}
+
 static void
 move_on (LrgCrumple     *self,
          LrgCrumpleBody *cell,
          const Sum      *pushed,
          gdouble         seconds)
 {
-	const gdouble share = cell->inv_mass > 0.0 ? MAX (1.0 - self->loose * cell->inv_mass, 0.1) : 1.0;
-	Sum           sum;
-	guint         z, i, k;
+	Sum   sum;
+	guint z, i, k;
 
 	sum = *pushed;
 	hold_off (self, cell, seconds, &sum);
@@ -706,7 +858,7 @@ move_on (LrgCrumple     *self,
 		{
 			Node *node = NODE (self, i);
 
-			if (node->mass == 0.0)
+			if (node->mass == 0.0 || node->hangs)
 				add_push (&sum, cell, node->p, node->f, 1.0);
 			else
 				for (k = 0; k < 3; k++)
@@ -716,7 +868,7 @@ move_on (LrgCrumple     *self,
 				}
 		}
 	}
-	move_body (cell, &sum, share, seconds);
+	move_body (cell, &sum, seconds);
 	carry (self, cell);
 }
 
@@ -727,11 +879,55 @@ count_steps (gdouble pace,
 	return (guint) CLAMP (ceil (seconds / pace), 1.0, 4096.0);
 }
 
-/* Those that may meet within the step: a node of each. */
+/* Those that may meet within the step: a node of each.  Around every node lies a piece of the
+ * skin of its car, as wide as the cells and thin: a disc, by @facing. */
 typedef struct
 {
-	guint one, two;
+	guint   one, two;
+	gdouble facing[3];          /* from the second to the first, in the world */
+	gdouble thin;               /* m that they keep apart that way */
 } Meeting;
+
+/* How near they are, 1 where they begin to touch; and the way out, and m to it. */
+static gdouble
+find_overlap (const Meeting *is,
+              const Node    *one,
+              const Node    *two,
+              gdouble        reach,
+              gdouble       *normal,
+              gdouble       *depth)
+{
+	const gdouble way[3] = { one->p[0] - two->p[0], one->p[1] - two->p[1], one->p[2] - two->p[2] };
+	const gdouble ahead = dot (way, is->facing), far2 = dot (way, way);
+	const gdouble near2 = ahead * ahead / (is->thin * is->thin) + MAX (far2 - ahead * ahead, 0.0) / (reach * reach);
+	gdouble       steep, near;
+	guint         k;
+
+	if (near2 >= 1.0 || near2 < 1e-12)
+		return 1.0;
+	near = sqrt (near2);
+	for (k = 0; k < 3; k++)
+		normal[k] = is->facing[k] * ahead / (is->thin * is->thin) + (way[k] - ahead * is->facing[k]) / (reach * reach);
+	steep = sqrt (dot (normal, normal));
+	for (k = 0; k < 3; k++)
+		normal[k] /= steep;
+	*depth = (1.0 - near) * near / steep;
+	return near;
+}
+
+/* Where the zone of a node looks, in the world. */
+static void
+find_facing (LrgCrumple           *self,
+             const LrgCrumpleBody *cell,
+             guint                 node,
+             gdouble              *out)
+{
+	guint z;
+
+	for (z = 0; z + 1 < self->zones->len && node >= ZONE (self, z)->first + ZONE (self, z)->n; z++)
+		;
+	turn_out (cell, ZONE (self, z)->is.out, out);
+}
 
 static void
 wake_zone_of (LrgCrumple *self,
@@ -746,15 +942,17 @@ wake_zone_of (LrgCrumple *self,
 		if (node < zone->first || node >= zone->first + zone->n || zone->awake)
 			continue;
 		zone->awake = TRUE;
-		self->loose += zone->is.mass;
+		self->loose += find_loose (self, zone);
 	}
 }
 
 static GArray *
-find_meetings (LrgCrumple *a,
-               LrgCrumple *b,
-               gdouble     reach,
-               gdouble     seconds)
+find_meetings (LrgCrumple           *a,
+               const LrgCrumpleBody *cell_a,
+               LrgCrumple           *b,
+               const LrgCrumpleBody *cell_b,
+               gdouble               reach,
+               gdouble               seconds)
 {
 	GArray *found = g_array_new (FALSE, FALSE, sizeof (Meeting));
 	guint   i, j, k;
@@ -763,15 +961,15 @@ find_meetings (LrgCrumple *a,
 	{
 		const Node *one = NODE (a, i);
 
-		if (one->radius <= 0.0 || one->mass <= 0.0)
+		if (one->radius <= 0.0 || one->mass <= 0.0 || one->hangs)
 			continue;
 		for (j = 0; j < b->nodes->len; j++)
 		{
 			const Node   *two = NODE (b, j);
-			const Meeting is = { i, j };
-			gdouble       way[3], relative[3], near;
+			Meeting       is;
+			gdouble       way[3], relative[3], facing[2][3], near, size;
 
-			if (two->radius <= 0.0 || two->mass <= 0.0)
+			if (two->radius <= 0.0 || two->mass <= 0.0 || two->hangs)
 				continue;
 			for (k = 0; k < 3; k++)
 			{
@@ -782,6 +980,18 @@ find_meetings (LrgCrumple *a,
 			near = reach + 1.5 * seconds * sqrt (dot (relative, relative)) + 0.05;
 			if (dot (way, way) > near * near)
 				continue;
+			memset (&is, 0, sizeof is);
+			is.one = i;
+			is.two = j;
+			find_facing (a, cell_a, i, facing[0]);
+			find_facing (b, cell_b, j, facing[1]);
+			for (k = 0; k < 3; k++)
+				is.facing[k] = facing[1][k] - facing[0][k];
+			size = sqrt (dot (is.facing, is.facing));
+			/* those that look the same way, or nearly, are balls to each other */
+			is.thin = size > 1.0 ? MIN (one->radius + two->radius, reach) : reach;
+			for (k = 0; k < 3; k++)
+				is.facing[k] = size > 1.0 ? is.facing[k] / size : k == 0 ? 1.0 : 0.0;
 			g_array_append_val (found, is);
 			wake_zone_of (a, i);
 			wake_zone_of (b, j);
@@ -790,7 +1000,8 @@ find_meetings (LrgCrumple *a,
 	return found;
 }
 
-/* They keep apart by the half of the width of their cells. */
+/* They keep apart by the half of the width of their cells.  One that touches many shares its
+ * push out among them: each with all of it would be stiffer than the small steps allow. */
 static void
 touch_pair (LrgCrumple   *a,
             LrgCrumple   *b,
@@ -804,21 +1015,32 @@ touch_pair (LrgCrumple   *a,
 	for (i = 0; i < meetings->len; i++)
 	{
 		const Meeting *is = &g_array_index (meetings, Meeting, i);
-		Node          *one = NODE (a, is->one), *two = NODE (b, is->two);
-		gdouble        way[3], far2, far, relative[3], force[3], up;
 
-		for (k = 0; k < 3; k++)
-			way[k] = one->p[k] - two->p[k];
-		far2 = dot (way, way);
-		if (far2 >= reach * reach || far2 < 1e-12)
-			continue;
-		far = sqrt (far2);
-		for (k = 0; k < 3; k++)
+		NODE (a, is->one)->meets = NODE (b, is->two)->meets = 0;
+	}
+	for (i = 0; i < meetings->len; i++)
+	{
+		const Meeting *is = &g_array_index (meetings, Meeting, i);
+		Node          *one = NODE (a, is->one), *two = NODE (b, is->two);
+		gdouble        way[3], depth;
+
+		if (find_overlap (is, one, two, reach, way, &depth) < 1.0)
 		{
-			way[k] /= far;
-			relative[k] = one->v[k] - two->v[k];
+			one->meets++;
+			two->meets++;
 		}
-		up = press (a, one, reach - far, TOUCH * 0.5 * MIN (one->stiffness, two->stiffness), 0.3, way, relative, seconds, force);
+	}
+	for (i = 0; i < meetings->len; i++)
+	{
+		const Meeting *is = &g_array_index (meetings, Meeting, i);
+		Node          *one = NODE (a, is->one), *two = NODE (b, is->two);
+		gdouble        way[3], depth, relative[3], force[3], up;
+
+		if (find_overlap (is, one, two, reach, way, &depth) >= 1.0)
+			continue;
+		for (k = 0; k < 3; k++)
+			relative[k] = one->v[k] - two->v[k];
+		up = press (a, one, depth, TOUCH * MIN (one->stiffness / one->meets, two->stiffness / two->meets), 0.3, way, relative, seconds, force);
 		if (up <= 0.0)
 			continue;
 		*all += up * seconds;
@@ -861,6 +1083,7 @@ _lrg_crumple_step_all (const CrumpleParty *parties,
 	/* the other bodies, then the cells */
 	const guint          n_bodies = n_others + n_parties;
 	g_autofree Sum      *sums = g_new (Sum, n_bodies + 1);
+	g_autofree LrgCrumpleBody *cells = g_new (LrgCrumpleBody, MAX (n_parties, 1u));
 	g_autofree LrgCrumpleBody **bodies = g_new (LrgCrumpleBody *, n_bodies + 1);
 	g_autofree gdouble **points = g_new0 (gdouble *, MAX (n_parties, 1u));
 	g_autofree gdouble  *all = g_new0 (gdouble, MAX (n_parties, 1u));
@@ -869,7 +1092,7 @@ _lrg_crumple_step_all (const CrumpleParty *parties,
 	guint                n, step, i, j, k, m;
 
 	for (i = 0; i < n_bodies; i++)
-		bodies[i] = i < n_others ? &others[i] : parties[i - n_others].cell;
+		bodies[i] = i < n_others ? &others[i] : &cells[i - n_others];
 	for (i = 0; i < n_parties; i++)
 	{
 		LrgCrumple *self = parties[i].frame;
@@ -888,12 +1111,15 @@ _lrg_crumple_step_all (const CrumpleParty *parties,
 			Couple is = { i, j, NULL, 0.0 };
 
 			is.reach = MAX (find_reach (parties[i].frame), find_reach (parties[j].frame));
-			is.meetings = find_meetings (parties[i].frame, parties[j].frame, is.reach, seconds);
+			is.meetings = find_meetings (parties[i].frame, parties[i].cell, parties[j].frame, parties[j].cell, is.reach, seconds);
 			g_array_append_val (couples, is);
 		}
 	for (i = 0; i < n_parties; i++)
 		if (parties[i].frame->loose > 0.0)
 			pace = MIN (pace, parties[i].frame->pace);
+	/* now it is known who moves; the nodes are where they are in any case */
+	for (i = 0; i < n_parties; i++)
+		lift_out (parties[i].frame, parties[i].cell, &cells[i]);
 	n = count_steps (pace, seconds);
 	each = seconds / n;
 
@@ -916,7 +1142,7 @@ _lrg_crumple_step_all (const CrumpleParty *parties,
 			all[is->b] += both;
 		}
 		for (i = 0; i < n_parties; i++)
-			move_on (parties[i].frame, parties[i].cell, &sums[n_others + i], each);
+			move_on (parties[i].frame, &cells[i], &sums[n_others + i], each);
 		/* the surfaces go along with their bodies; they turn too little to matter */
 		for (i = 0; i < n_parties; i++)
 			for (m = 0; points[i] != NULL && m < parties[i].frame->nodes->len; m++)
@@ -929,11 +1155,14 @@ _lrg_crumple_step_all (const CrumpleParty *parties,
 						points[i][3 * m + k] += each * goes[k];
 				}
 		for (i = 0; i < n_others; i++)
-			move_body (&others[i], &sums[i], 1.0, each);
+			move_body (&others[i], &sums[i], each);
 	}
 	for (i = 0; i < n_parties; i++)
 	{
-		put_back (parties[i].frame, parties[i].cell);
+		put_back (parties[i].frame, &cells[i]);
+		lay_back (&cells[i], parties[i].cell);
+		if (parties[i].frame->tore)
+			find_hanging (parties[i].frame);
 		parties[i].frame->ledger.force = all[i] / seconds;
 		g_free (points[i]);
 	}
@@ -995,7 +1224,10 @@ lrg_crumple_reset (LrgCrumple *self)
 	g_return_if_fail (LRG_IS_CRUMPLE (self));
 	lrg_crumple_rest (self);
 	for (i = 0; i < self->nodes->len; i++)
+	{
 		memcpy (NODE (self, i)->at, NODE (self, i)->first, sizeof NODE (self, i)->at);
+		NODE (self, i)->hangs = FALSE;
+	}
 	for (i = 0; i < self->beams->len; i++)
 	{
 		BEAM (self, i)->rest = BEAM (self, i)->length;
@@ -1025,7 +1257,7 @@ _lrg_crumple_get_facing (LrgCrumple *self,
 	const LrgCrumpleZone *is;
 	guint                 z, k, along;
 
-	if (NODE (self, node)->radius <= 0.0)
+	if (NODE (self, node)->radius <= 0.0 || NODE (self, node)->hangs)
 		return FALSE;
 	for (z = 0; z < self->zones->len && node >= ZONE (self, z)->first + ZONE (self, z)->n; z++)
 		;
@@ -1076,7 +1308,7 @@ lrg_crumple_get_node (LrgCrumple *self,
 	if (first != NULL)
 		memcpy (first, NODE (self, node)->first, 3 * sizeof (gdouble));
 	if (radius != NULL)
-		*radius = NODE (self, node)->radius;
+		*radius = NODE (self, node)->hangs ? 0.0 : NODE (self, node)->radius;
 	return TRUE;
 }
 
@@ -1271,6 +1503,7 @@ lrg_crumple_load_state (LrgSimStateful  *stateful,
 		BEAM (self, i)->rest = rests[i];
 		BEAM (self, i)->torn = torn[i] != 0;
 	}
+	find_hanging (self);
 	return TRUE;
 }
 

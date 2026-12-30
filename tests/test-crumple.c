@@ -30,6 +30,27 @@ make_car (void)
 	return car;
 }
 
+/* As a vehicle has it: with sides, that are thin. */
+static LrgCrumple *
+make_whole_car (void)
+{
+	static const LrgCrumpleZone sides[] = {
+		{ { -0.1, 0.55, -0.57 }, { 0.0, 0.0, -1.0 }, 0.18, { 2.3, 0.6 }, 1, { 5, 2 }, 60.0, 195000.0, 135000.0 },
+		{ { -0.1, 0.55, 0.57 }, { 0.0, 0.0, 1.0 }, 0.18, { 2.3, 0.6 }, 1, { 5, 2 }, 60.0, 195000.0, 135000.0 }
+	};
+	LrgCrumple *car = make_car ();
+	guint       i;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(GError) error = NULL;
+
+		g_assert_cmpint (lrg_crumple_add_zone (car, &sides[i], &error), ==, 2 + (gint) i);
+		g_assert_no_error (error);
+	}
+	return car;
+}
+
 static void
 make_cell (LrgCrumpleBody *cell,
            gdouble         x,
@@ -232,6 +253,121 @@ test_pair (void)
 	g_assert_cmpfloat (lrg_crumple_get_crush (a, 0), >, 0.2);
 	/* the same cars share it */
 	g_assert_cmpfloat_with_epsilon (lrg_crumple_get_crush (a, 0), lrg_crumple_get_crush (b, 0), 0.03);
+}
+
+/* It turns with the body; the engine does this with each of its steps. */
+static void
+turn_inertia (LrgCrumpleBody *body)
+{
+	static const gdouble inertia[3] = { 500.0, 2400.0, 2300.0 };
+	guint                i, k, m;
+
+	memset (body->inv_inertia, 0, sizeof body->inv_inertia);
+	for (i = 0; i < 3; i++)
+		for (k = 0; k < 3; k++)
+			for (m = 0; m < 3; m++)
+				body->inv_inertia[3 * k + m] += body->axes[3 * i + k] * body->axes[3 * i + m] / inertia[i];
+}
+
+static gdouble
+find_all_energy (const LrgCrumpleBody *body)
+{
+	gdouble own[3];
+	guint   k;
+
+	for (k = 0; k < 3; k++)
+		own[k] = body->spin[0] * body->axes[3 * k] + body->spin[1] * body->axes[3 * k + 1] + body->spin[2] * body->axes[3 * k + 2];
+	return 0.5 * 1500.0 * (body->velocity[0] * body->velocity[0] + body->velocity[1] * body->velocity[1] + body->velocity[2] * body->velocity[2])
+	       + 0.5 * (500.0 * own[0] * own[0] + 2400.0 * own[1] * own[1] + 2300.0 * own[2] * own[2]);
+}
+
+/* What the loose nodes of a car have beside the momentum of its cell (kg m/s): by where they
+ * are now and where they were a step ago. */
+static void
+add_loose (LrgCrumple           *car,
+           const LrgCrumpleBody *cell,
+           const gdouble        *was,
+           gdouble               seconds,
+           gdouble              *sum)
+{
+	/* 4 layers of 15 in each zone of make_car() */
+	/* and one of 18 in the sides */
+	static const gdouble mass[2] = { 260.0 / 60.0, 150.0 / 60.0 };
+	guint                i, k;
+
+	for (i = 0; i < lrg_crumple_get_n_nodes (car); i++)
+	{
+		gdouble at[3];
+
+		g_assert_true (lrg_crumple_get_node (car, i, at, NULL, NULL));
+		for (k = 0; k < 3; k++)
+			sum[k] += (i < 150 ? mass[i / 75] : 60.0 / 18.0) * (cell->axes[k] * (at[0] - was[3 * i]) + cell->axes[3 + k] * (at[1] - was[3 * i + 1]) + cell->axes[6 + k] * (at[2] - was[3 * i + 2])) / seconds;
+	}
+}
+
+/* However two meet: nothing runs away, no energy comes from nowhere, no momentum is lost. */
+static void
+test_any_pair (void)
+{
+	const guint rounds = g_test_thorough () ? 1000 : 40;
+	guint       round, i, k;
+	gdouble     most = 0.0;
+
+	for (round = 0; round < rounds; round++)
+	{
+		g_autoptr(LrgCrumple) a = make_whole_car ();
+		g_autoptr(LrgCrumple) b = make_whole_car ();
+		LrgCrumpleBody        one, two;
+		const gdouble         angle = g_test_rand_double_range (-G_PI, G_PI);
+		const gdouble         step = round % 3 == 0 ? STEP : round % 3 == 1 ? 1.0 / 480.0 : 1.0 / 1440.0;
+		const gdouble         fast[2] = { g_test_rand_double_range (2.0, 30.0), g_test_rand_double_range (0.0, 30.0) };
+		gdouble               before, moves[3], loose[3];
+
+		make_cell (&one, -2.7, fast[0], FALSE);
+		make_cell (&two, 0.0, 0.0, FALSE);
+		one.position[2] = g_test_rand_double_range (-1.2, 1.2);
+		two.position[0] = 2.7;
+		two.axes[0] = two.axes[8] = cos (angle);
+		two.axes[2] = -sin (angle);
+		two.axes[6] = sin (angle);
+		two.velocity[0] = -fast[1];
+		before = find_all_energy (&one) + find_all_energy (&two);
+		for (i = 0; i * step < 0.25; i++)
+		{
+			gdouble was[2][3 * 222];
+			guint   m;
+
+			g_assert_cmpuint (lrg_crumple_get_n_nodes (a), ==, 222);
+			for (m = 0; m < 222; m++)
+			{
+				g_assert_true (lrg_crumple_get_node (a, m, was[0] + 3 * m, NULL, NULL));
+				g_assert_true (lrg_crumple_get_node (b, m, was[1] + 3 * m, NULL, NULL));
+			}
+			turn_inertia (&one);
+			turn_inertia (&two);
+			lrg_crumple_step_pair (a, &one, b, &two, step);
+			memset (loose, 0, sizeof loose);
+			add_loose (a, &one, was[0], step, loose);
+			add_loose (b, &two, was[1], step, loose);
+			for (k = 0; k < 3; k++)
+				g_assert_true (isfinite (one.velocity[k]) && isfinite (two.velocity[k]) && isfinite (one.spin[k]) && isfinite (two.spin[k]));
+			most = MAX (most, (find_all_energy (&one) + find_all_energy (&two)) / before);
+			g_assert_cmpfloat (find_all_energy (&one) + find_all_energy (&two), <, 1.1 * before);
+		}
+		lrg_crumple_rest (a);
+		lrg_crumple_rest (b);
+		if (g_test_verbose ())
+			g_test_message ("%u: %.2f rad, %.2f m aside, %.1f and %.1f m/s: lost %.2f %.2f %.2f, loose %.2f %.2f %.2f, crush %.2f %.2f", round, angle, one.position[2], fast[0], fast[1],
+			                one.velocity[0] + two.velocity[0] - fast[0] + fast[1], one.velocity[1] + two.velocity[1], one.velocity[2] + two.velocity[2], loose[0] / 1500.0, loose[1] / 1500.0, loose[2] / 1500.0,
+			                lrg_crumple_get_crush (a, 0), lrg_crumple_get_crush (b, round % 2));
+		for (k = 0; k < 3; k++)
+		{
+			/* torn parts still have some of it */
+			moves[k] = one.velocity[k] + two.velocity[k] + loose[k] / 1500.0 - (k == 0 ? fast[0] - fast[1] : 0.0);
+			g_assert_cmpfloat (fabs (moves[k]), <, 0.04 * (fast[0] + fast[1]) + 0.1);
+		}
+	}
+	g_test_message ("%u pairs, the most energy ever %.3f of what they had", rounds, most);
 }
 
 /* What it runs into is pushed. */
@@ -449,6 +585,7 @@ main (int    argc,
 	g_test_add_func ("/crumple/speeds", test_speeds);
 	g_test_add_func ("/crumple/offset", test_offset);
 	g_test_add_func ("/crumple/pair", test_pair);
+	g_test_add_func ("/crumple/any-pair", test_any_pair);
 	g_test_add_func ("/crumple/pushes", test_pushes);
 	g_test_add_func ("/crumple/quiet", test_quiet);
 	g_test_add_func ("/crumple/state", test_state);
