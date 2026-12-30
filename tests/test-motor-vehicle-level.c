@@ -835,6 +835,10 @@ test_camera (void)
 
 	open_road (&road, TRUE);
 	play (&road, 60);
+	lrg_vehicle_camera_set_entity (camera, road.entity);
+	g_assert_true (lrg_vehicle_camera_get_entity (camera) == road.entity);
+	lrg_vehicle_camera_set_entity (camera, NULL);
+	g_assert_null (lrg_vehicle_camera_get_entity (camera));
 	g_object_set (camera, "entity", road.entity, "follow-distance", 6.0f, "follow-height", 2.0f, NULL);
 	g_assert_true (lrg_vehicle_camera_get_entity (camera) == road.entity);
 
@@ -894,6 +898,36 @@ test_camera (void)
 	lrg_vehicle_camera_update (camera, STEP);
 }
 
+/* Made by code and not by a level: a surface under a vehicle, and a vehicle in no world. */
+static void
+test_made (void)
+{
+	g_autoptr(LrgMotorVehicleComponent) is = lrg_motor_vehicle_component_new ();
+	g_autoptr(LrgDriveSurfaceComponent) surface = lrg_drive_surface_component_new ();
+	Road                                road;
+	gfloat                              friction, firm;
+
+	g_object_get (surface, "friction", &friction, "firm", &firm, NULL);
+	g_assert_cmpfloat (friction, ==, 1.0f);
+	g_assert_cmpfloat (firm, ==, 0.0f);
+	/* in no world it has no vehicle, and asks for none */
+	g_assert_null (lrg_motor_vehicle_component_get_vehicle (is));
+
+	open_road (&road, TRUE);
+	lrg_entity3d_remove_component (road.ground, lrg_entity3d_get_component (road.ground, LRG_TYPE_DRIVE_SURFACE_COMPONENT));
+	g_object_set (surface, "friction", 0.4f, "firm", 1.0f, NULL);
+	lrg_entity3d_add_component (road.ground, LRG_COMPONENT (surface));
+	play (&road, 60);
+	{
+		LrgMotorGround ground;
+
+		g_assert_true (lrg_motor_vehicle_get_ground (lrg_motor_vehicle_component_get_vehicle (road.is), 0, 0, &ground));
+		g_assert_cmpfloat_with_epsilon (ground.friction, 0.4, 1e-6);
+		g_assert_cmpfloat (ground.firm, ==, 1.0);
+	}
+	g_object_unref (road.world);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -907,6 +941,7 @@ main (int    argc,
 	g_test_add_func ("/motor-vehicle-level/systems", test_systems);
 	g_test_add_func ("/motor-vehicle-level/surface", test_surface);
 	g_test_add_func ("/motor-vehicle-level/aids", test_aids);
+	g_test_add_func ("/motor-vehicle-level/made", test_made);
 	g_test_add_func ("/motor-vehicle-level/body", test_body);
 	g_test_add_func ("/motor-vehicle-level/state", test_state);
 	g_test_add_func ("/motor-vehicle-level/save", test_save);

@@ -1688,13 +1688,18 @@ lrg_editor_vehicle_panel_new (LrgEditorApp *app)
 	LrgWidget             *content;
 	LrgWidget             *row;
 	guint                  i;
+	gboolean               first;
 
 	g_return_val_if_fail (LRG_IS_EDITOR_APP (app), NULL);
 
 	self = g_object_new (LRG_TYPE_EDITOR_VEHICLE_PANEL, NULL);
 	lrg_widget_set_name (LRG_WIDGET (self), "vehicle-panel");
 	g_set_weak_pointer (&self->app, app);
-	g_object_set_data (G_OBJECT (app), PANEL_KEY, self);
+	/* the first one is that of the editor: it alone has the actions, the methods and the
+	 * lines, which would else be left with nobody when another one goes */
+	first = g_object_get_data (G_OBJECT (app), PANEL_KEY) == NULL;
+	if (first)
+		g_object_set_data (G_OBJECT (app), PANEL_KEY, self);
 
 	self->top = LRG_WIDGET (lrg_vbox_new ());
 	lrg_container_set_spacing (LRG_CONTAINER (self->top), 4.0f);
@@ -1720,13 +1725,14 @@ lrg_editor_vehicle_panel_new (LrgEditorApp *app)
 	/* the editor may outlive the panel */
 	g_signal_connect_object (app->editor, "changed", G_CALLBACK (on_level_changed), self, G_CONNECT_SWAPPED);
 	g_signal_connect_object (app->editor, "level-replaced", G_CALLBACK (on_level_changed), self, G_CONNECT_SWAPPED);
-	if (app->renderer != NULL && lrg_editor_scene_renderer_get_runtime_renderer (app->renderer) != NULL)
+	if (first && app->renderer != NULL && lrg_editor_scene_renderer_get_runtime_renderer (app->renderer) != NULL)
 	{
 		g_set_weak_pointer (&self->runtime, lrg_editor_scene_renderer_get_runtime_renderer (app->renderer));
 		self->overlay_id = g_signal_connect (self->runtime, "draw-overlay", G_CALLBACK (on_runtime_draw_overlay), self);
 	}
-	add_actions (self, lrg_editor_app_get_actions (app));
-	if (app->server != NULL)
+	if (first)
+		add_actions (self, lrg_editor_app_get_actions (app));
+	if (first && app->server != NULL)
 	{
 		lrg_editor_server_register_method (app->server, "vehicle.show", m_show, app, NULL);
 		lrg_editor_server_register_method (app->server, "vehicle.state", m_state, app, NULL);
