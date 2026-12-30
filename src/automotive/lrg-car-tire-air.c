@@ -188,7 +188,8 @@ before (GObject    *object,
 		reading->warnings |= LRG_CAR_WARNING_TIRES;
 }
 
-/* What the wheels did, for the next step: the vehicle does not save it. */
+/* What the wheels did, for the next step: the vehicle does not save it.  While
+ * its body sleeps the numbers stay as they are here, where they are saved. */
 static void
 after (GObject    *object,
        LrgCarCase *of,
@@ -197,6 +198,8 @@ after (GObject    *object,
 	guint i, k;
 
 	(void) seconds;
+	if (!of->stepped)
+		return;
 	for (i = 0; i < 2 * of->spec->n_axles; i++)
 	{
 		const gfloat  across[3] = { 0.0f, 0.0f, 1.0f };

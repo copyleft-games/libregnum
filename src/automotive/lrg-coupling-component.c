@@ -289,7 +289,11 @@ find_two (LrgCouplingComponent *self,
 			memcpy (place[1], at, sizeof at);
 	}
 	if (self->strength > 0.0f)
+	{
+		/* what is said here is of the whole coupling: it bends off as much later as it tears */
+		spec->moment *= (gdouble) self->strength / spec->strength;
 		spec->strength = (gdouble) self->strength;
+	}
 	return TRUE;
 }
 
@@ -566,6 +570,16 @@ lrg_coupling_component_saveable_init (LrgSaveableInterface *iface)
 	iface->get_save_id = lrg_coupling_component_get_save_id;
 	iface->save = lrg_coupling_component_save;
 	iface->load = lrg_coupling_component_load;
+}
+
+LrgMotorVehicleComponent *
+_lrg_coupling_component_get_held (LrgCouplingComponent *self,
+                                  gfloat                place[2][3])
+{
+	if (!self->gear.on || !is_locked (self))
+		return NULL;
+	memcpy (place, self->gear.place, sizeof self->gear.place);
+	return find_trailer (self);
 }
 
 LrgCoupling *

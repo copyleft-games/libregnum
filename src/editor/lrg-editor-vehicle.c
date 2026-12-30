@@ -18,6 +18,7 @@
 
 #include "lrg-editor-vehicle-private.h"
 #include "lrg-editor-bench-private.h"
+#include "lrg-editor-vehicle-setup-private.h"
 #include "lrg-editor-math.h"
 #include "lrg-editor-server.h"
 #include "../core/lrg-data-folders-private.h"
@@ -169,6 +170,7 @@ editor_vehicle_items (void)
 		add_item (items, id, label, "A car that drives, with its model", g_hash_table_lookup (files, name));
 	}
 	add_item (items, "vehicle-chassis", "Empty Chassis", "A body, a collider and wheels, to build a car on", NULL);
+	add_item (items, "vehicle-line", "Line to Drive", "Four places in a curve, for a motor-driver3d", NULL);
 	add_item (items, NULL, NULL, NULL, NULL);
 	for (i = 0; i < G_N_ELEMENTS (surfaces); i++)
 		add_item (items, surfaces[i].id, surfaces[i].label, surfaces[i].what, NULL);
@@ -380,6 +382,11 @@ editor_vehicle_create (LrgEditor    *editor,
 		node = make_chassis ();
 		lrg_node_set_location_xyz (node, at[0], at[1], at[2]);
 	}
+	if (strcmp (item->id, "vehicle-line") == 0)
+	{
+		node = editor_drivers_make_line ();
+		lrg_node_set_location_xyz (node, at[0], at[1], at[2]);
+	}
 	for (i = 0; node == NULL && i < G_N_ELEMENTS (surfaces); i++)
 	{
 		g_autofree gchar *parts = NULL;
@@ -392,7 +399,7 @@ editor_vehicle_create (LrgEditor    *editor,
 		/* 2 cm out of the ground: seen, and no step for a wheel */
 		lrg_node_set_location_xyz (node, at[0], at[1] + (parent == NULL ? -0.03f : 0.0f), at[2]);
 	}
-	lrg_editor_begin_group (editor, strcmp (item->id, "vehicle-chassis") == 0 ? "Add a Vehicle" : "Add a Drive Surface");
+	lrg_editor_begin_group (editor, strcmp (item->id, "vehicle-chassis") == 0 ? "Add a Vehicle" : strcmp (item->id, "vehicle-line") == 0 ? "Add a Line to Drive" : "Add a Drive Surface");
 	lrg_editor_insert_node (editor, node, parent, -1);
 	lrg_editor_end_group (editor);
 	return node;         /* the level holds it */
@@ -405,7 +412,7 @@ editor_vehicle_create (LrgEditor    *editor,
 gboolean
 editor_vehicle_is_type (const gchar *type)
 {
-	return g_strcmp0 (type, VEHICLE_TYPE) == 0 || g_strcmp0 (type, SURFACE_TYPE) == 0 || editor_towing_is_type (type);
+	return g_strcmp0 (type, VEHICLE_TYPE) == 0 || g_strcmp0 (type, SURFACE_TYPE) == 0 || editor_towing_is_type (type) || editor_drivers_is_type (type);
 }
 
 const gchar * const *
@@ -416,6 +423,7 @@ editor_vehicle_aids (void)
 
 static const EditorAirField fields[] = {
 	{ VEHICLE_TYPE, "vehicle-path", "Vehicle", "Vehicle", "asset:vehicle" },
+	{ VEHICLE_TYPE, "setup-path", "Setup", "Vehicle", "asset:setup" },
 	{ VEHICLE_TYPE, "systems", "Simulates", "Vehicle", NULL },
 	{ VEHICLE_TYPE, "aids", "Driver aids", "Vehicle", "string-set:anti-lock,traction,stability,launch,steer-help" },
 	{ VEHICLE_TYPE, "feels-others", "Counts what lies on it in small steps", "Vehicle", NULL },
@@ -442,7 +450,7 @@ editor_vehicle_field (const gchar *type,
 	for (i = 0; i < G_N_ELEMENTS (fields); i++)
 		if (g_strcmp0 (fields[i].type, type) == 0 && g_strcmp0 (fields[i].property, property) == 0)
 			return &fields[i];
-	return editor_towing_field (type, property);
+	return editor_drivers_is_type (type) ? editor_drivers_field (type, property) : editor_towing_field (type, property);
 }
 
 static const EditorAirPreset presets[] = {
@@ -474,7 +482,9 @@ editor_vehicle_presets (const gchar *type,
 				first = &presets[i];
 			(*out_n)++;
 		}
-	return first != NULL ? first : editor_towing_presets (type, out_n);
+	if (first != NULL)
+		return first;
+	return editor_drivers_is_type (type) ? editor_drivers_presets (type, out_n) : editor_towing_presets (type, out_n);
 }
 
 /* ==========================================================================
@@ -1019,8 +1029,9 @@ check_one (LrgEditor   *editor,
 		            : g_error_matches (error, G_FILE_ERROR, G_FILE_ERROR_NOENT) ? "missing-file" : "wrong-file", node, "%s: %s", name, error->message);
 	else
 	{
-		Hubs    hubs = { out, 0, 0, node };
-		gdouble ground = G_MAXDOUBLE;
+		Hubs                       hubs = { out, 0, 0, node };
+		gdouble                    ground = G_MAXDOUBLE;
+		g_autoptr(LrgVehicleSetup) setup = NULL;
 
 		lrg_motor_vehicle_def_get_spec (def, &spec);
 		for (i = 0; i < spec.n_axles; i++)
@@ -1036,6 +1047,9 @@ check_one (LrgEditor   *editor,
 			            "The collider of %s reaches %s the road: it ends %.2f m over where the wheels stand. Let it end about as high as the floor of the car", name,
 			            lowest < (gfloat) ground ? "into" : "down to", (gdouble) lowest - ground);
 		hubs.n_axles = spec.n_axles;
+		setup = editor_vehicle_setup_load (editor, project_dir, node, def, &error);
+		if (setup == NULL)
+			find_fault (out, EDITOR_VEHICLE_ERROR, "wrong-setup", node, "%s drives without its setup: %s", name, error->message);
 		check_names (node, &hubs);
 		if (hubs.found == 0)
 			find_fault (out, EDITOR_VEHICLE_INFO, "no-wheels", node, "No node below %s is called hub-front-left or wheel-front-left, so no wheel is seen to turn", name);
@@ -1073,7 +1087,10 @@ editor_vehicle_check (LrgEditor   *editor,
 		check_one (editor, project_dir, g_ptr_array_index (all, i), out);
 	/* and what hangs on them: below that one, or in all of the level */
 	if (node != NULL || (level != NULL && lrg_level_get_root (level) != NULL))
+	{
 		editor_towing_check (editor, project_dir, node != NULL ? node : lrg_level_get_root (level), out);
+		editor_drivers_check (node != NULL ? node : lrg_level_get_root (level), out);
+	}
 	g_array_sort (out, worst_first);
 	return out;
 }

@@ -351,7 +351,7 @@ lrg_road_network_get_random_spawn_point (network,
 :PROPERTIES:
 :CUSTOM_ID: traffic-agents
 :END:
-=LrgTrafficAgent= provides AI-controlled vehicles:
+=LrgTrafficAgent= provides AI-controlled vehicles. For a =motor-vehicle3d= of a level take =lrg_traffic_agent_set_entity()= in place of =lrg_traffic_agent_set_vehicle()=, see [[file:modules/automotive/ai.org::#auto-ai-traffic][Drivers]].
 
 #+begin_src C
 /* Create traffic agent */

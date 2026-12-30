@@ -258,7 +258,8 @@ before (GObject    *object,
 		report_leaks (brakes, of);
 }
 
-/* What the wheels did, for the next step: the vehicle does not save it. */
+/* What the wheels did, for the next step: the vehicle does not save it.  While
+ * its body sleeps the numbers stay as they are here, where they are saved. */
 static void
 after (GObject    *object,
        LrgCarCase *of,
@@ -267,6 +268,8 @@ after (GObject    *object,
 	guint i;
 
 	(void) seconds;
+	if (!of->stepped)
+		return;
 	for (i = 0; i < 2 * of->spec->n_axles; i++)
 	{
 		LrgMotorWheel wheel;

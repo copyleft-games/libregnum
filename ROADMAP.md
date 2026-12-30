@@ -6,6 +6,15 @@ Last updated: 2026-12-30
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
 
+### v0.50.0: drivers and net
+
+Fifth and last track of the epic; all of it is released.
+
+- **Drivers** (`src/automotive/lrg-motor-driver*`): lines, drift, convoy, off-road, reversing with a trailer, digging and pushing jobs, all with wheel and pedals. Setup files, a test bench, telemetry as CSV.
+- **Net**: `LrgVehicleNet`, `LrgVehicleReplica`, `LrgGroundNet`; vehicles in rollback matches.
+- **Roads in bad weather**: aquaplaning, snow chains, lamps that dirt dims. The showcase `convoy`.
+- **Remaining**: a driver cannot reverse a drawbar trailer, traffic does not turn round, trailers are shown in the past over the net, weather is not sent.
+
 ### v0.49.0: breaking and recovery
 
 Fourth track of the epic.
@@ -19,14 +28,14 @@ Fourth track of the epic.
 Third track of the epic.
 
 - **Car systems**: 12 V, brakes with fluid, tire air, engine heat and oil, wear and repair, cabin climate, glass that fogs and freezes, gauges on the dash and on the screen; each is a switch of its own.
-- **Remaining**: one weather for a whole ground field, no snow chains.
+- **Remaining**: one weather for a whole ground field.
 
 ### v0.47.0: ground that gives
 
 Second track of the epic.
 
 - **Ground** (`src/ground/`): soil in layers that wheels sink into and tools dig, craters, rain, frost and snow, tracks, hydraulics, a bulldozer and an excavator that work and are heard, four demos.
-- **Remaining**: no overhangs, no aquaplaning, craters on slopes are not tilted, clods meet no drag, many constants of the soils are guesses (each page names them).
+- **Remaining**: no overhangs, craters on slopes are not tilted, clods meet no drag, many constants of the soils are guesses (each page names them).
 
 ### v0.46.0: vehicles that are worked out
 
@@ -34,7 +43,7 @@ First track of the epic Wheels and Ground (`docs/epics/wheels-and-ground.org`). 
 
 - **Drive** (`src/automotive/`): tires, suspensions, engines, electric motors, gearboxes, drivelines with 1 to 8 axles, driver aids, `motor-vehicle3d`, `*.vehicle.yaml`, sound, tire marks and smoke, people who drive.
 - **Systems by choice**: `fuel`, `tire-wear`, `tire-heat` now; what comes later gets a switch and a stand-in too.
-- **Remaining**: no aquaplaning, no creeping or holding on hills by the clutch, no engine brake for trucks, one electric motor for a vehicle; how it feels with a pad and how it sounds has to be judged by people.
+- **Remaining**: no creeping or holding on hills by the clutch, no engine brake for trucks, one electric motor for a vehicle; how it feels with a pad and how it sounds has to be judged by people.
 
 ### v0.45.0: soft things, living bodies, hair
 

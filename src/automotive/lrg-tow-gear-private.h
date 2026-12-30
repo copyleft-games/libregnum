@@ -14,7 +14,7 @@
 #include "../save/lrg-saveable.h"
 #include "../substance/lrg-make-level-private.h"
 #include "../world3d/lrg-world3d-physics-private.h"
-#include "lrg-coupling.h"
+#include "lrg-coupling-component.h"
 #include "lrg-motor-vehicle-component.h"
 #include "lrg-winch.h"
 
@@ -101,6 +101,12 @@ G_GNUC_INTERNAL gboolean _lrg_winch_hook_anyhow    (LrgWinch          *self,
                                                     guint              other,
                                                     const gfloat      *other_place,
                                                     GError           **error);
+
+/* ==== lrg-coupling-component.c ==== */
+
+/* the trailer that it holds now, and where the two are fastened; nullable */
+G_GNUC_INTERNAL LrgMotorVehicleComponent *_lrg_coupling_component_get_held (LrgCouplingComponent *self,
+                                                                            gfloat                place[2][3]);
 
 /* ==== lrg-motor-vehicle-component.c ==== */
 

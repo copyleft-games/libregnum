@@ -6,6 +6,10 @@
  * Three players over a simulated network that delays, loses and doubles
  * packets, the third often coming later. All have to come to the same, and
  * to what a run comes to that never went back, with the same inputs.
+ *
+ * A test whose players also have pedals and the like defines ROLLBACK_FEEL
+ * (held, input) before: it fills the LrgInputSnapshot from the buttons held,
+ * which stay its first ones, so that it is never empty.
  */
 
 #pragma once
@@ -15,6 +19,9 @@
 #define ROLLBACK_PLAYERS  (3u)
 #define ROLLBACK_INTERVAL (5)
 #define ROLLBACK_MOST     (2000)
+#ifndef ROLLBACK_FEEL
+#define ROLLBACK_FEEL(held, input) lrg_input_snapshot_set_down_mask ((input), (held))
+#endif
 
 typedef struct
 {
@@ -160,7 +167,7 @@ rollback_check (const RollbackGame *rules,
 				held[p] ^= 1u << g_rand_int_range (random, 0, (gint) rules->n_buttons);
 			if (self == NULL)
 				continue;
-			lrg_input_snapshot_set_down_mask (input, held[p]);
+			ROLLBACK_FEEL (held[p], input);
 			lrg_rollback_session_advance_frame (self->session, input, &error);
 			g_assert_no_error (error);
 			until = lrg_rollback_session_get_confirmed_frame (self->session) + 1;
@@ -196,7 +203,9 @@ rollback_check (const RollbackGame *rules,
 		for (p = 0; p < ROLLBACK_PLAYERS; p++)
 		{
 			inputs[p] = lrg_input_snapshot_new ();
-			lrg_input_snapshot_set_down_mask (inputs[p], peers[0]->used[f][p]);
+			/* one who was not there yet held nothing at all */
+			if (peers[0]->used[f][p] != 0)
+				ROLLBACK_FEEL (peers[0]->used[f][p], inputs[p]);
 		}
 		lrg_simulation_step (alone->simulation, inputs, ROLLBACK_PLAYERS);
 		for (p = 0; p < ROLLBACK_PLAYERS; p++)

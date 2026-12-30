@@ -55,6 +55,7 @@
 #define RAIN_WORLD_LENGTH      (0.5f)
 #define RAIN_WORLD_THICKNESS   (0.012f)
 #define RAIN_WORLD_SPLASH_Y    (0.0f)
+#define RAIN_WORLD_NEAR        (1.0f)  /* nothing is drawn nearer, all from twice as far */
 
 typedef struct
 {
@@ -601,6 +602,13 @@ lrg_rain_render_world (LrgWeatherEffect *effect,
         }
         for (k = 0; k < 3; k++)
             tail[k] = head[k] - vel[k] / len * drop->length;
+        /* a drop right before the eye would be a bar across the picture */
+        len = sqrtf ((head[0] - eye[0]) * (head[0] - eye[0]) +
+                     (head[2] - eye[2]) * (head[2] - eye[2]));
+        head_color[3] = (guint8)((gfloat)self->color_a *
+                                 CLAMP ((len - RAIN_WORLD_NEAR) / RAIN_WORLD_NEAR, 0.0f, 1.0f));
+        if (head_color[3] == 0)
+            continue;
         lrg_weather_emit_ribbon (tail, head, self->drop_thickness, eye,
                                  tail_color, head_color);
     }

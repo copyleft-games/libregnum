@@ -102,6 +102,9 @@
 #include "../electric/lrg-appliance-component.h"
 #include "../automotive/lrg-motor-vehicle-component.h"
 #include "../automotive/lrg-coupling-component.h"
+#include "../automotive/lrg-drive-line-component.h"
+#include "../automotive/lrg-machine-operator-component.h"
+#include "../automotive/lrg-motor-driver-component.h"
 #include "../automotive/lrg-tow-anchor-component.h"
 #include "../automotive/lrg-tow-line-component.h"
 #include "../automotive/lrg-vehicle-winch-component.h"
@@ -703,6 +706,9 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "tow-line3d",                lrg_tow_line_component_get_type },
     { "vehicle-winch3d",           lrg_vehicle_winch_component_get_type },
     { "coupling3d",                lrg_coupling_component_get_type },
+    { "drive-line3d",              lrg_drive_line_component_get_type },
+    { "motor-driver3d",            lrg_motor_driver_component_get_type },
+    { "machine-operator3d",        lrg_machine_operator_component_get_type },
     { "ground3d",                  lrg_ground_component_get_type },
     { "ground-patch3d",            lrg_ground_patch_component_get_type },
     { "ground-tool3d",             lrg_ground_tool_component_get_type },

@@ -19,6 +19,7 @@
 #include "../graphics/lrg-terrain-asset-private.h"
 #include "lrg-car-system-private.h"
 #include "lrg-motor-vehicle-def.h"
+#include "lrg-vehicle-setup-private.h"
 
 #define ANY 1e12
 
@@ -41,6 +42,9 @@ struct _LrgMotorVehicleDef
 	gsize               n_legs;
 	gdouble             legs_up;    /* m, and how far they go up behind somebody */
 	gpointer           *parts;      /* of the systems of a car, one for each row of their table */
+	GBytes             *text;       /* of its file, to read the parts again for another setup */
+	gchar              *source;
+	LrgMotorVehicleDef *base;       /* what this is another setup of, NULL for a file itself */
 };
 
 G_DEFINE_FINAL_TYPE (LrgMotorVehicleDef, lrg_motor_vehicle_def, G_TYPE_OBJECT)
@@ -692,6 +696,9 @@ lrg_motor_vehicle_def_finalize (GObject *object)
 {
 	g_free (LRG_MOTOR_VEHICLE_DEF (object)->name);
 	_lrg_car_system_free_parts (LRG_MOTOR_VEHICLE_DEF (object)->parts);
+	g_clear_pointer (&LRG_MOTOR_VEHICLE_DEF (object)->text, g_bytes_unref);
+	g_free (LRG_MOTOR_VEHICLE_DEF (object)->source);
+	g_clear_object (&LRG_MOTOR_VEHICLE_DEF (object)->base);
 	G_OBJECT_CLASS (lrg_motor_vehicle_def_parent_class)->finalize (object);
 }
 
@@ -734,7 +741,49 @@ lrg_motor_vehicle_def_new_from_data (const gchar  *data,
 	self = g_object_new (LRG_TYPE_MOTOR_VEHICLE_DEF, NULL);
 	if (!read_vehicle (self, &rd, yaml_parser_get_root (parser)))
 		return NULL;
+	self->text = g_bytes_new (data, length < 0 ? strlen (data) : (gsize) length);
+	self->source = g_strdup (rd.source);
 	return g_steal_pointer (&self);
+}
+
+LrgMotorVehicleDef *
+_lrg_motor_vehicle_def_get_base (LrgMotorVehicleDef *self)
+{
+	return self->base != NULL ? self->base : self;
+}
+
+/* The file is read once more, for what the systems of the car take from the vehicle: how much
+ * their brakes hold, how full their tires are. */
+LrgMotorVehicleDef *
+_lrg_motor_vehicle_def_tune (LrgMotorVehicleDef         *self,
+                             const LrgMotorVehicleSpec  *spec,
+                             const LrgDriveAidsSpec     *aids,
+                             GError                    **error)
+{
+	g_autoptr(LrgMotorVehicleDef) next = NULL;
+	g_autoptr(YamlParser)         parser = yaml_parser_new ();
+	YamlMapping                  *map;
+	TerrainReader                 rd;
+
+	if (!lrg_motor_vehicle_spec_check (spec, error) || !lrg_drive_aids_spec_check (aids, error))
+		return NULL;
+	next = lrg_motor_vehicle_def_new_from_data (g_bytes_get_data (self->text, NULL), (gssize) g_bytes_get_size (self->text), self->source, error);
+	if (next == NULL || !yaml_parser_load_from_data (parser, g_bytes_get_data (self->text, NULL), (gssize) g_bytes_get_size (self->text), error))
+		return NULL;
+	rd.source = self->source;
+	rd.domain = LRG_MOTOR_VEHICLE_ERROR;
+	rd.code = LRG_MOTOR_VEHICLE_ERROR_FILE;
+	rd.error = error;
+	if (!_lrg_terrain_rd_mapping (&rd, yaml_parser_get_root (parser), "", &map))
+		return NULL;
+	next->spec = *spec;
+	next->aids = *aids;
+	g_clear_pointer (&next->parts, _lrg_car_system_free_parts);
+	next->parts = _lrg_car_system_read_parts (&rd, map, &next->spec, next->mass);
+	if (next->parts == NULL)
+		return NULL;
+	next->base = g_object_ref (_lrg_motor_vehicle_def_get_base (self));
+	return g_steal_pointer (&next);
 }
 
 LrgMotorVehicleDef *

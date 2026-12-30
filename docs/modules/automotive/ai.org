@@ -1,0 +1,326 @@
+#+title: Drivers
+#+description: Drivers that use pedals and a wheel: lines, races, drifts, convoys, ways across country, backing up with a trailer, digging and pushing
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T10:00:00-05:00
+#+updated: 2026-12-30T10:00:00-05:00
+#+version: 0.1
+
+* Drivers
+:PROPERTIES:
+:CUSTOM_ID: auto-ai
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Drivers
+#+end_quote
+
+Somebody who drives, and somebody who works a machine. Both have the same as a player: pedals, a wheel, a lever for the gears, levers for tracks and cylinders. They never move a vehicle by themselves, so a flat tire, ice, a weak battery or a load of logs shows in how they get on. Since 0.50.
+
+| Class | In a level | What it is |
+|-------+------------+------------|
+| =LrgDriveLine= | =drive-line3d= | where to drive: a road, a course, a racing line, or a way that it finds itself |
+| =LrgMotorDriver= | =motor-driver3d= | drives a =motor-vehicle3d= along such a line |
+| | =machine-operator3d= | pushes with the blade of a bulldozer, digs with the bucket of an excavator |
+| =LrgTrafficAgent= | | takes a =motor-vehicle3d= through an =LrgRoadNetwork= |
+
+Nothing of this is there until a level or a program asks for it.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-quick
+:END:
+A car, a road round a field, one lap.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+static const gchar level_text[] =
+	"type: level\nname: lap\nnodes:\n"
+	"  - name: Ground\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 200, half-extent-y: 0.5, half-extent-z: 200, offset-y: -0.5}}\n"
+	"  - name: Road\n"
+	"    components:\n"
+	"      - {type: drive-line3d, props: {closed: true, width: 8, points: \"0 0 0; 40 0 0; 58 0 18; 40 0 36; 0 0 36; -18 0 18\"}}\n"
+	"  - name: Car\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: dynamic}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 2.05, half-extent-y: 0.5, half-extent-z: 0.88, offset-y: 0.8}}\n"
+	"      - {type: motor-vehicle3d, props: {vehicle-path: hatchback}}\n"
+	"      - {type: motor-driver3d, props: {line: Road, laps: 1}}\n";
+
+int
+main (void)
+{
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(LrgLevel)           level = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(GError)             error = NULL;
+	LrgComponent                 *driver;
+	LrgMotorDriverState           state = LRG_MOTOR_DRIVER_STATE_RESTS;
+	guint                         i;
+
+	if (!lrg_engine_startup (lrg_engine_get_default (), &error))
+		return 1;
+	level = lrg_level_serializer_load_from_data (serializer, level_text, -1, &error);
+	world = lrg_world3d_new ();
+	lrg_world3d_ensure_physics (world);
+	if (level == NULL || !lrg_level_instantiate_3d (level, world, NULL, &error))
+		return 1;
+	driver = lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Car"), LRG_TYPE_MOTOR_DRIVER_COMPONENT);
+	for (i = 0; i < 60 * 60 && state != LRG_MOTOR_DRIVER_STATE_ARRIVED; i++)
+	{
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		g_object_get (driver, "state", &state, NULL);
+	}
+	g_print ("once round in %.1f s\n", i / 60.0);
+	return state == LRG_MOTOR_DRIVER_STATE_ARRIVED ? 0 : 1;
+}
+#+end_src
+
+** Lines
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-lines
+:END:
+=drive-line3d= goes through its =points=, or, when there are none, through the entities below its own, in their order. So a road can be laid by moving empties about in the editor. Between them it is a smooth curve.
+
+| Property | Unit | Range | First | What it does |
+|----------+------+-------+-------+--------------|
+| =points= | m | =x y z; x y z= | | its places; empty: the entities below |
+| =closed= | | | false | it goes round |
+| =width= | m | 0.5 to 1000 | 7 | how wide the way is |
+| =racing= | | | false | cuts the bends, see below |
+| =margin= | m | 0 to 500 | 1.5 | what a racing line keeps from the edges: half of the car and something for safety |
+| =finds-way= | | | false | looks for the way between its places, see [[#auto-ai-country][Across country]] |
+| =cell= | m | 0.25 to 50 | 1 | how finely it looks |
+| =clearance= | m | 0 to 100 | 2 | what it keeps from what blocks the way |
+| =around= | m | 0 to 10000 | 30 | how far beside its places it looks |
+| =pressure= | kPa | 10 to 2000 | 200 | what the tires press the ground with |
+| =length= | m | read only | | how long it is |
+
+In C an =LrgDriveLine= comes from points (=lrg_drive_line_new()=), from an =LrgRoad= with its widths and speed limits (=lrg_drive_line_new_from_road()=), or from another line: =lrg_drive_line_new_beside()= is a lane, =lrg_drive_line_new_racing()= the racing line. =lrg_drive_line_limit()= sets a speed limit for a part of it. =lrg_drive_line_plan()= works out how fast to go everywhere, and =lrg_drive_line_get_time()= how long that takes; the driver does both by itself.
+
+*A racing line* has as little bend as fits into the course: out, in at the apex, and out again. It is found by letting each place slide across the course to where the bend is least, first coarsely and then finely. That is the line of least bend and not of least time, which goes into slow bends a little later; the difference is small.
+
+** Driving
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-driving
+:END:
+=motor-driver3d= stands beside a =motor-vehicle3d=.
+
+| Property | Unit | Range | First | What it does |
+|----------+------+-------+-------+--------------|
+| =line= | | GUID or name | | the entity with its =drive-line3d= |
+| =job= | | =rest=, =follow=, =drift=, =reverse= | =follow= | what it does |
+| =right= | m | -1000 to 1000 | 0 | its lane: so far right of the line |
+| =watches= | | | true | minds what is in its way |
+| =aside= | m/s² | 0.1 to 100 | 3 | takes bends with; about 0.9 of what the tires hold for a race |
+| =faster= | m/s² | 0.1 to 100 | 2.5 | gets faster by at most |
+| =slower= | m/s² | 0.1 to 100 | 3.5 | brakes with, when nothing is in the way |
+| =most= | m/s | 0.1 to 200 | 25 | never faster than this |
+| =backward= | m/s | 0.1 to 10 | 1.5 | never faster backward |
+| =gap= | m | 0 to 1000 | 4 | leaves to who stands ahead |
+| =headway= | s | 0 to 60 | 1.2 | stays behind who drives ahead, beside =gap= |
+| =laps= | | 0 up | 0 | rounds of a closed line; 0: for ever |
+| =locks= | | | true | locks differentials and takes the low range when wheels spin |
+| =tries= | | 0 to 1000 | 6 | rocks to and fro so often before it gives up; 0: does neither |
+| =state= | | read only | | =rests=, =drives=, =waits=, =frees=, =shunts=, =arrived=, =stuck= |
+| =distance= | m | read only | | along its line |
+| =off-line= | m | read only | | right of its lane |
+| =goal= | m/s | read only | | how fast it wants to go; less than 0 backward |
+| =laps-done= | | read only | | rounds that are done |
+
+The signal =arrived= comes at the end of the line or after the last lap, =stuck= when it has given up. Both come after the physics step, so a handler may take the car away. =lrg_motor_driver_component_set_drive_line()= gives it a line that is no entity.
+
+*** A queue
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-queue
+:END:
+With =watches= it looks along its lane as far as it needs to stop, for bodies of 20 kg and more that move or are moved by somebody. It keeps =gap= and =headway= to them, and stops behind one that stands. There it waits on the brake until there is room for a metre and more, and does not creep. So a convoy is several cars with the same line; each follows the one ahead. Walls and other things that never move it does not look for: the line is to lead round them. =lrg_motor_driver_component_get_in_way()= tells what is ahead.
+
+*** A drift
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-drift
+:END:
+=job: drift= is =follow= until a bend is tighter than 45 m. Then it swings the tail out with the hand brake, holds the car at about 30 degrees with throttle and wheel, and catches it at the end of the bend. It takes a car that is driven at the back, with its aids off (=aids: none= of =motor-vehicle3d=), and room: it is up to 6 m beside the line.
+
+*** Backing up
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-reverse
+:END:
+=job: reverse= backs up along the line, whose beginning is where the back of the vehicle is. With a trailer on its [[file:towing.org][coupling]] it is the trailer that follows the line. When the two are about to fold up, it pulls ahead until they are straight and tries again. A trailer with a turning drawbar has two hinges and is not backed up by it.
+
+*** Stuck
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-stuck
+:END:
+When wheels spin and it does not get on, it first locks what can be locked, then rocks to and fro with ever more run-up, =tries= times. Then its state is =stuck= and it leaves the pedals alone, until it gets another job or another line. [[file:towing.org][Somebody with a winch]] can help.
+
+** Across country
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-country
+:END:
+With =finds-way= a =drive-line3d= takes its places as places to pass, and looks for the way between them itself: round static bodies and steps, not up slopes above 0.6, and over firm ground rather than soft. =lrg_drive_line_component_search()= looks again after the level has changed; a way that was found is saved with a game.
+
+What soft ground costs follows from the soil and from the tires (=pressure=): how deep they sink, what it takes to press that rut, and whether the grip beside it is enough to pull with. So the same level gives a truck with 700 kPa another way than a 4x4 with 100 kPa, and a rut that has borne the same before costs nothing.
+
+In C, =lrg_drive_line_new_route()= does this with a function of your own for the cost, and =lrg_ground_get_drive_cost()= is that of an =LrgGround=. Errors are =LRG_DRIVE_ROUTE_ERROR=: =BOUNDS= (too large for the cell, more than 4 million), =BLOCKED= (an end stands in something) and =NO_WAY=.
+
+#+begin_src c
+/* a lake in the middle of the plain */
+static gdouble
+cost_of_plain (gdouble   x,
+               gdouble   z,
+               gdouble  *height,
+               gpointer  user_data)
+{
+	(void) user_data;
+	*height = 0.0;
+	return x * x + z * z < 20.0 * 20.0 ? -1.0 : 1.0;
+}
+
+static LrgDriveLine *
+go_round_the_lake (GError **error)
+{
+	const gdouble from[3] = { -50.0, 0.0, 0.0 };
+	const gdouble to[3] = { 50.0, 0.0, 0.0 };
+
+	return lrg_drive_line_new_route (from, to, 1.0, 30.0, 2.0, cost_of_plain, NULL, error);
+}
+#+end_src
+
+** Digging and pushing
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-machines
+:END:
+=machine-operator3d= stands beside the =track-drive3d= of a machine. It looks for the =ground-tool3d= of it and for the hinges and cylinders between, so it needs no names: a blade on one hinge, or a bucket on a swing, a boom and a stick. =bulldozer= and =excavator= of the [[file:models.org][models]] are such machines, and one of your own is as well when it is built of the same parts.
+
+#+begin_src yaml
+nodes:
+  - name: Cut
+    transform: {location: [3.4, 0, 0]}
+  - name: Heap
+    transform: {location: [12, 0, 0]}
+  - name: Dozer
+    prefab: {source: vehicles/bulldozer/bulldozer.rprefab, storage: reference, overrides: [components/+machine-operator3d]}
+    components:
+      - {type: machine-operator3d, props: {job: push, from: Cut, to: Heap, depth: 0.3}}
+#+end_src
+
+| Property | Unit | Range | First | What it does |
+|----------+------+-------+-------+--------------|
+| =job= | | =rest=, =push=, =dig=, =fill= | =rest= | what it does |
+| =from= | | GUID or name | | the entity where it cuts: where pushing begins, or the middle of the hole |
+| =to= | | GUID or name | | the entity where the earth goes; with =fill= the middle of the hole |
+| =depth= | m | 0.01 to 20 | 0.3 | how deep it is to be |
+| =bite= | m | 0 to 2 | 0 | how much deeper each time; 0: 0.12 with a blade, 0.06 where it fills, 0.36 with a bucket |
+| =length= | m | 1 to 10 | 2.6 | from one end of the hole to the other |
+| =times= | | 0 up | 0 | passes or buckets at most; 0: until it is deep enough |
+| =work= | | read only | | =rests=, =cuts=, =lifts=, =carries=, =empties=, =returns=, =done=, =cannot= |
+| =done= | | read only | | passes or buckets so far |
+| =reached= | m | read only | | how deep it is by now; with =fill= how deep the hole still is |
+
+The signal =finished= tells whether it is done (=TRUE=) or cannot do that (=FALSE=): the wrong machine, a place out of reach, no ground that gives there. A bulldozer has to stand behind =from= and point towards =to=, with 3 m and more between the two. With =fill= it pushes a heap, or the ground itself, from =from= into a hole at =to=, up to the level of =from=, and is done when the hole is less than 10 cm deep: that is as wide as its blade. It stops at the edge of the hole and goes a little further each time, on what it has filled. Where the heap holds the blade for 4 s it goes back and takes the next layer from higher up. The heap should be loose and lower than the blade, about half a metre: a steep one tips it over. An excavator does not drive: both places have to be 3 to 8 m from the middle of its swing.
+
+After its job a machine stands. Set =job=, =from= or =to= again for the next one. =lrg_machine_operator_component_reach()= moves the teeth of a bucket to a place, for jobs of your own while =job= is =rest=.
+
+** Traffic
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-traffic
+:END:
+=LrgTrafficAgent= drives an arcade =LrgVehicle= as before. =lrg_traffic_agent_set_entity()= gives it the entity of a =motor-vehicle3d= instead; it adds a =motor-driver3d= if there is none, plans the way over the roads and keeps to the right-hand lane. It does not turn round on a road. The rest of its functions work the same: behaviour, top speed, destinations, obstacles.
+
+#+begin_src c
+static LrgTrafficAgent *
+send_to_work (LrgEntity3D    *car,
+              LrgRoadNetwork *streets)
+{
+	LrgTrafficAgent *agent = lrg_traffic_agent_new ();
+
+	lrg_traffic_agent_set_road_network (agent, streets);
+	lrg_traffic_agent_set_entity (agent, car);
+	lrg_traffic_agent_set_behavior (agent, LRG_TRAFFIC_BEHAVIOR_CALM);
+	lrg_traffic_agent_start (agent);
+	/* then lrg_traffic_agent_update() before each step of the world */
+	return agent;
+}
+#+end_src
+
+An agent is not part of a saved game or of rollback; its =motor-driver3d= is, but not the way it was given. The [[file:../template/templates/racing-template.org::#racing-3d-entity][racing template]] races with such cars too.
+
+** Without a level
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-c
+:END:
+=LrgMotorDriver= needs a vehicle and a line. The caller tells it what is ahead (=lrg_motor_driver_set_ahead()=) and what it tows (=lrg_motor_driver_set_trailer()=).
+
+#+begin_src c
+static void
+drive_a_step (LrgMotorDriver  *driver,
+              LrgMotorVehicle *vehicle)
+{
+	LrgMotorControls controls;
+	LrgGearboxMode   mode;
+
+	lrg_motor_vehicle_get_controls (vehicle, &controls);
+	if (!lrg_motor_driver_step (driver, vehicle, 1.0 / 60.0, &controls, &mode))
+		return;
+	lrg_motor_vehicle_set_controls (vehicle, &controls);
+	if (lrg_motor_vehicle_get_gearbox (vehicle) != NULL)
+		lrg_gearbox_set_mode (lrg_motor_vehicle_get_gearbox (vehicle), mode);
+}
+#+end_src
+
+** Saving and net
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-saving
+:END:
+All three components are =LrgSimStateful= and =LrgSaveable=. A saved game that goes on is the same to the bit as one that never stopped, and nothing in them is random, so they can take part in [[file:../replay/rollback.org][rollback]]. A line is not saved but for a way that was found; it comes from the level.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-cost
+:END:
+Measured on an x86-64 laptop: a driver takes about 1 µs of a step, which is little beside the car it drives. What costs is what a level asks for besides: =watches= asks the world for the bodies in its lane, and a way across country (=lrg_drive_line_new_route()=) looks at each cell in reach once, so ask for it when somebody sets off and not in each step.
+
+** Where the laws come from
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-sources
+:END:
+- Steering: pure pursuit (R. C. Coulter, /Implementation of the pure pursuit path tracking algorithm/, CMU-RI-TR-92-01, 1992), 0.55 s ahead, measured from where the car goes and not from where it points. What the car turns less than it should is learned and added.
+- Speed: forward and backward over the line with the friction circle: what a bend takes is not there for the brakes.
+- Trailer: the equations of a car with one trailer without slip, at the top of =src/automotive/lrg-motor-driver.c=.
+- Soft ground: M. G. Bekker, /Introduction to Terrain-Vehicle Systems/, 1969, as in [[file:../ground/tires-in-soil.org][tires in soil]].
+- Way: A* over eight neighbours (Hart, Nilsson and Raphael, 1968), pulled straight afterwards.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-limits
+:END:
+- Guesses, found by trying: the numbers of a drift, the 0.55 s, that a slope of 0.25 doubles what a metre costs, that a tire shears the soil by 10 cm.
+- A driver does not overtake and does not give way at a crossing. Who has the same place on two lines meets there.
+- It drives round nothing that is not in its line: a crate in its lane it waits behind, for ever if need be.
+- A way across country is for one kind of vehicle. It does not know how tight that one can turn; =clearance= has to leave the room.
+- The operator works one slot or one hole. It does not drive an excavator on, and it does not grade a plane.
+- An operator does not mind who stands in its way.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-troubleshooting
+:END:
+- /It does not move./ Is =line= the name of an entity with a =drive-line3d=? Is there anything in its lane (=state= =waits=)? Is its =job= =rest=?
+- /It cuts corners or runs wide./ =aside= is more than the tires hold, or the bends are tighter than the car can turn. 3 is a road, 8 a race on dry asphalt, 2 is snow.
+- /The way that it finds goes through a wall./ The wall has to be a static body, and higher than a step of =cell= times 0.6. Finer cells find smaller things.
+- /It slips back, on a hill or on a strap./ It brakes first, for no gearbox takes a gear against the way it rolls, and then goes ahead again. Who tows somebody should have =tries= 0: rocking would be into the one behind.
+- /=drift= spins./ The aids have to be off, and the car driven at the back.
+- /The operator says =cannot= at once./ See above for where its places may be; under both there has to be a =ground3d=, or a =terrain3d= with =ground:=.
+- /A component below a prefab is missing./ It has to be named in =overrides=, as in the example.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-see-also
+:END:
+- [[file:vehicle.org][Vehicles]], [[file:aids.org][driver aids]], [[file:towing.org][towing]]
+- [[file:../ground/tools.org][Blades and buckets]]
+- [[file:../../vehicle.org][Arcade vehicles, roads and traffic]]

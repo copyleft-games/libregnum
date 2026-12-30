@@ -544,6 +544,40 @@ test_network_connections (NetworkFixture *fixture,
     g_list_free (connections);
 }
 
+/* several ways out of one end, taken away again one by one: the leak checkers
+ * see here whether the table lets go of each key it is given anew */
+static void
+test_network_several (NetworkFixture *fixture,
+                      gconstpointer   user_data)
+{
+    static const gchar *const names[] = { "road3", "road4", "road5" };
+    LrgRoadNetwork *network = fixture->network;
+    GList *connections;
+    guint i;
+
+    (void)user_data;
+
+    for (i = 0; i < G_N_ELEMENTS (names); i++)
+    {
+        lrg_road_network_add_road (network, lrg_road_new (names[i]));
+        g_assert_true (lrg_road_network_connect (network, "road1", TRUE, names[i], FALSE));
+        g_assert_true (lrg_road_network_connect (network, "road1", TRUE, names[i], FALSE));
+        connections = lrg_road_network_get_connections (network, "road1", TRUE);
+        g_assert_cmpuint (g_list_length (connections), ==, i + 2);
+        g_list_free (connections);
+    }
+    g_assert_true (lrg_road_network_disconnect (network, "road1", TRUE, "road4", FALSE));
+    g_assert_false (lrg_road_network_disconnect (network, "road1", TRUE, "road4", FALSE));
+    g_assert_true (lrg_road_network_disconnect (network, "road1", TRUE, "road2", FALSE));
+    g_assert_true (lrg_road_network_disconnect (network, "road1", TRUE, "road3", FALSE));
+    connections = lrg_road_network_get_connections (network, "road1", TRUE);
+    g_assert_cmpuint (g_list_length (connections), ==, 1);
+    g_assert_cmpstr (connections->data, ==, "road5");
+    g_list_free (connections);
+    g_assert_true (lrg_road_network_disconnect (network, "road1", TRUE, "road5", FALSE));
+    g_assert_null (lrg_road_network_get_connections (network, "road1", TRUE));
+}
+
 static void
 test_network_route (NetworkFixture *fixture,
                     gconstpointer   user_data)
@@ -906,6 +940,8 @@ main (int   argc,
                 network_fixture_set_up, test_network_add_road, network_fixture_tear_down);
     g_test_add ("/vehicle/network/connections", NetworkFixture, NULL,
                 network_fixture_set_up, test_network_connections, network_fixture_tear_down);
+    g_test_add ("/vehicle/network/several", NetworkFixture, NULL,
+                network_fixture_set_up, test_network_several, network_fixture_tear_down);
     g_test_add ("/vehicle/network/route", NetworkFixture, NULL,
                 network_fixture_set_up, test_network_route, network_fixture_tear_down);
     g_test_add ("/vehicle/network/nearest", NetworkFixture, NULL,

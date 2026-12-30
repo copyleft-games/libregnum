@@ -28,6 +28,12 @@ In a level file:
 
 Trailers, ropes and winches (0.49): `coupling3d` (on the car, `target-guid` = trailer, both vehicle files say `tows`/`towed`), `tow-line3d`, `vehicle-winch3d`, `tow-anchor3d`; `vehicle problems` tells how far a hitch is off. Reference: `docs/modules/automotive/towing.org`.
 
+Drivers (0.50): `drive-line3d` (points, or the nodes below it), `motor-driver3d` on the car (`line` = name or GUID, `job` = rest/follow/drift/reverse), `machine-operator3d` on a bulldozer or excavator (`job` = push/dig/fill, `from`, `to`); presets with `vehicle presets`, faults with `vehicle problems`. On the root of a linked prefab list them in `overrides`. Reference: `docs/modules/automotive/ai.org`.
+
+Weather on hard roads (0.50): `drive-surface3d` has `friction`, `wetness` and `water` (m deep: tires float from about 94 km/h); `chains: driven|all` on `motor-vehicle3d` for ice and snow.
+
+Over a network (0.50): `LrgVehicleNet`/`LrgVehicleReplica` (`docs/modules/automotive/net.org`), `LrgGroundNet` (`docs/modules/ground/net.org`).
+
 ## Drive it
 
 ```bash
@@ -55,6 +61,14 @@ lrgeditorctl run play.stop
 - In a game set the controls as properties of the component (`throttle`, `brake`, `steer`, `clutch`, `hand-brake`, `mode`). `lrg_motor_vehicle_set_controls()` on its vehicle is overwritten before each step.
 - Grip of surfaces, `friction` of `drive-surface3d`: asphalt 1, wet asphalt 0.7, gravel 0.6, packed snow 0.3, ice 0.1.
 - It does not go although the engine runs: look at `mode` and `hand-brake`.
+
+## Tuning (0.50)
+
+- `setup-path` of `motor-vehicle3d`: a `*.setup.yaml` with only what differs from the vehicle file, or a name (`circuit` for the coupe). Reference: `docs/modules/automotive/tuning.org`.
+- `lrgeditorctl vehicle setup NODE` lists all that can be set (name, unit, bounds, step, value). `vehicle setup NODE axle:1/bar=9 gearbox/final=3.9` writes it to the setup file (made in `setups/` when there is none) and gives it to a vehicle that plays; `reset=axle:1/bar` or `reset=true` puts back. Undo does not change the file.
+- `lrgeditorctl vehicle bench NODE axle:1/bar=9 tests=skid-pad,brakes friction=0.6` tries it without writing: `file` against `setup`. Try there before you write. Trucks need `speed=60 turn_speed=60 cruise_speed=60`.
+- More grip in a bend: softer bar on the axle that lets go first (`limit` above 0: the front), stiffer on the other one.
+- From C: `LrgVehicleSetup`, `LrgVehicleBench`, `LrgVehicleTelemetry` (CSV), `LrgVehicleSetupView` (a screen for a game).
 
 ## Crashes (0.49)
 

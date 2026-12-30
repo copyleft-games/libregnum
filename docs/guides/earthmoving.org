@@ -52,6 +52,8 @@ nodes:
 
 An excavator is hard to work lever by lever. =examples/example-digger.h= does it from a place for the teeth, an angle and a swing; copy it.
 
+*Nobody at the levers?* =machine-operator3d= beside the vehicle works them by itself: it pushes to a grade, fills a hole or digs a trench, see [[file:../modules/automotive/ai.org::#auto-ai-machines][Drivers and machine operators]].
+
 ** 3. How deep to cut
 :PROPERTIES:
 :CUSTOM_ID: earth-deep

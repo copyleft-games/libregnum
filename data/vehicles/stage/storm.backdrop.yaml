@@ -1,0 +1,15 @@
+# storm.backdrop.yaml - data/convoy.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Low clouds over a wood, late in the day.
+sky: overcast
+scenery: forest
+foreground: false
+time-of-day: 17.8
+sun-heading: 30.0
+seed: 23
+haze: 0.75
+image-width: 2048
+light: Sun

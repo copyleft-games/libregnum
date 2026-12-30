@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "lrg-suspension.h"
+#include "lrg-vehicle-setup-private.h"
 #include "../core/lrg-detmath-private.h"
 #include "../replay/lrg-sim-stateful.h"
 
@@ -638,4 +639,20 @@ lrg_suspension_stateful_init (LrgSimStatefulInterface *iface)
 	iface->get_state_id = lrg_suspension_get_state_id;
 	iface->save_state = lrg_suspension_save_state;
 	iface->load_state = lrg_suspension_load_state;
+}
+
+/* ==========================================================================
+ * Another setup
+ * ========================================================================== */
+
+void
+_lrg_suspension_take_over (LrgSuspension *self,
+                           LrgSuspension *was)
+{
+	guint i;
+
+	memcpy (self->height, was->height, sizeof self->height);
+	memcpy (self->speed, was->speed, sizeof self->speed);
+	for (i = 0; i < 2; i++)
+		self->rub[i] = CLAMP (was->rub[i], -self->spec.friction, self->spec.friction);
 }

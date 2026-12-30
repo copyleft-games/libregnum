@@ -274,6 +274,34 @@ Both are off at first, and then nothing of them is worked out: no number in the 
 - =lrg_tire_set_warms()=: sliding and rolling warm the tread, air and road cool it. Below =cold= and above =hot= it grips less, down to half. On a motorway it is some 12 C above the air, after a burnout above 120 C.
 - Both read =lrg_tire_set_tread_depth()= and =lrg_tire_set_temperature()=. The depth matters also while wear is off; the temperature only while the tire warms.
 
+** Water on the road
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-water
+:END:
+=water= of a =drive-surface3d= (or of the input of a tire) is how deep it stands, in metres; 0.005 is a cloudburst on a road that does not drain. Without it nothing here is worked out. Since 0.50.
+
+- *It floats*: water lifts the tread by the square of the speed, and from 6.35 km/h x sqrt (kPa) on it bears all of the load. That is 94 km/h at 220 kPa and 71 km/h at 125 kPa. The tire then steers, drives and brakes no more. =floats= of the output is the part of the load that water bears.
+- *The grooves swallow some*: a new tire of 8 mm does not feel 2 mm of water, a bald one floats on them.
+- *It drags*: a centimetre of water holds a car tire back with some 165 N at 72 km/h. A puddle under the wheels of one side pulls the car to that side.
+- =wetness= and =friction= are something else: how slippery wet ground is for a tire that stands on it. Set all three for rain.
+- Ground that gives (=ground3d=) has its own water, see [[file:../ground/snow-and-water.org][Snow and water]].
+
+** Snow chains
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-chains
+:END:
+[[file:images/snow-chains.png]]
+
+=chains= of =motor-vehicle3d= puts them on: =driven= or =all=. From C =lrg_tire_set_chains()= does it for one tire. Since 0.50.
+
+| Ground | =friction= | With chains |
+|--------+------------+-------------|
+| ice | 0.09 | 2.0 times as much |
+| packed snow | 0.22 | 1.6 times as much |
+| dry asphalt | 1 | 0.8 times as much |
+
+They are drawn as links of steel on every tire that has them, sized by the tire; twins have a pair. The state of the vehicle has them, so a saved game comes back with those that were on.
+
 ** How it looks
 :PROPERTIES:
 :CUSTOM_ID: automotive-tires-look
@@ -298,7 +326,9 @@ Measured on a laptop while it was busy with other work: a step takes 0.2 to 0.4 
 :END:
 - On ground that gives (=ground_give= more than 0) the pull follows Janosi and Hanamoto within 10 % of the most that the soil holds. What a tire pushes aside when it slides across a rut is not counted.
 - One contact: a tire over a curb or a pothole is not wrapped around it.
-- No aquaplaning, and friction does not fall with speed but by sliding. Lower =friction= yourself for water that stands deep.
+- Friction does not fall with speed but by sliding and by floating.
+- Water: the speed at which a tire floats and its drag are from Horne and Dreher (NASA TN D-2056, 1963). How much the grooves swallow (0.3 of their depth), and that a wheel keeps spinning while it floats, are guesses. The first wheel does not clear the way for the one behind it.
+- Chains: the factors for ice and snow are from ways to stop that were written from memory, that for asphalt is a guess. They do not rattle, wear or break, and nothing keeps you from 150 km/h with them. Where a tire is pressed flat, they are in the ground.
 - One temperature for the whole tire. Warmth does not raise the pressure, and does not make the rubber softer.
 - A burnout wears no faster by work than a slow slide does; real rubber does when it is hot.
 - Guessed, and marked so in the source: nominal load, mass and inertia by size; the friction of each kind of tire; how grip falls from the peak to sliding, and with a pressure far from the nominal one; damping; camber; relaxation lengths; wear rate; all of the warmth but the heat capacity of rubber; what a tire on its rim does; loss of grip when wet and bald, which was set to give a way to stop that is 37 % longer with 1.6 mm, as is told of tests by MIRA; the report itself was not found.

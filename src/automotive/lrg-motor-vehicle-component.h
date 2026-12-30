@@ -24,8 +24,31 @@
 #include "lrg-motor-vehicle.h"
 #include "lrg-motor-vehicle-def.h"
 #include "lrg-vehicle-systems.h"
+#include "lrg-vehicle-setup.h"
 
 G_BEGIN_DECLS
+
+#define LRG_TYPE_SNOW_CHAINS (lrg_snow_chains_get_type ())
+
+/**
+ * LrgSnowChains:
+ * @LRG_SNOW_CHAINS_NONE: on no wheel
+ * @LRG_SNOW_CHAINS_DRIVEN: on those that the engine drives
+ * @LRG_SNOW_CHAINS_ALL: on all
+ *
+ * On which wheels of a vehicle snow chains lie.
+ *
+ * Since: 0.50
+ */
+typedef enum
+{
+	LRG_SNOW_CHAINS_NONE,
+	LRG_SNOW_CHAINS_DRIVEN,
+	LRG_SNOW_CHAINS_ALL
+} LrgSnowChains;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_snow_chains_get_type (void) G_GNUC_CONST;
 
 #define LRG_TYPE_MOTOR_VEHICLE_COMPONENT (lrg_motor_vehicle_component_get_type ())
 
@@ -73,12 +96,42 @@ LrgMotorVehicle * lrg_motor_vehicle_component_get_vehicle (LrgMotorVehicleCompon
  * lrg_motor_vehicle_component_get_def:
  * @self: an #LrgMotorVehicleComponent
  *
- * Returns: (transfer none) (nullable): what its file says
+ * Returns: (transfer none) (nullable): what its file says, with its setup if it has one
  *
  * Since: 0.46
  */
 LRG_AVAILABLE_IN_ALL
 LrgMotorVehicleDef * lrg_motor_vehicle_component_get_def (LrgMotorVehicleComponent *self);
+
+/**
+ * lrg_motor_vehicle_component_get_setup:
+ * @self: an #LrgMotorVehicleComponent
+ *
+ * Returns: (transfer none) (nullable): what is set otherwise on it than its file says, to be
+ *   copied before it is changed, or %NULL
+ *
+ * Since: 0.50
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVehicleSetup * lrg_motor_vehicle_component_get_setup (LrgMotorVehicleComponent *self);
+
+/**
+ * lrg_motor_vehicle_component_set_setup:
+ * @self: an #LrgMotorVehicleComponent
+ * @setup: (nullable): a setup, which is copied, or %NULL for the vehicle as its file has it
+ * @error: (nullable): return location for a #GError
+ *
+ * Sets it up, also while it drives: speed, revs, fuel, wear and damage stay. Tires are filled
+ * anew when their pressure is another. States and saves of it hold the setup.
+ *
+ * Returns: %FALSE with an error of %LRG_VEHICLE_SETUP_ERROR, and then nothing is changed
+ *
+ * Since: 0.50
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_component_set_setup (LrgMotorVehicleComponent  *self,
+                                                LrgVehicleSetup           *setup,
+                                                GError                   **error);
 
 /**
  * lrg_motor_vehicle_component_set_def:

@@ -13,6 +13,7 @@
 #include "lrg-racing-3d-template.h"
 #include "lrg-game-3d-template-private.h"
 #include "../lrg-log.h"
+#include "../automotive/lrg-motor-vehicle-component.h"
 #include "../graphics/lrg-window.h"
 
 #include <graylib.h>
@@ -84,6 +85,9 @@ enum
     /* HUD */
     PROP_SPEEDOMETER_VISIBLE,
     PROP_MINIMAP_VISIBLE,
+
+    /* A real vehicle */
+    PROP_ENTITY,
 
     N_PROPS
 };
@@ -186,6 +190,10 @@ typedef struct _LrgRacing3DTemplatePrivate
     gboolean speedometer_visible;
     gboolean minimap_visible;
 
+    /* A motor-vehicle3d in place of the vehicle above */
+    LrgEntity3D *entity;            /* weak */
+    LrgVehicleController *controller;
+
 } LrgRacing3DTemplatePrivate;
 
 /* ==========================================================================
@@ -275,6 +283,120 @@ lrg_racing_3d_template_real_on_boost_activated (LrgRacing3DTemplate *self)
 }
 
 static void
+read_input (gfloat *throttle,
+            gfloat *brake,
+            gfloat *steering)
+{
+    *throttle = 0.0f;
+    *brake = 0.0f;
+    *steering = 0.0f;
+
+    if (IsKeyDown (KEY_W) || IsKeyDown (KEY_UP))
+        *throttle = 1.0f;
+    if (IsKeyDown (KEY_S) || IsKeyDown (KEY_DOWN))
+        *brake = 1.0f;
+    if (IsKeyDown (KEY_A) || IsKeyDown (KEY_LEFT))
+        *steering = -1.0f;
+    if (IsKeyDown (KEY_D) || IsKeyDown (KEY_RIGHT))
+        *steering = 1.0f;
+
+    /* Gamepad input */
+    if (IsGamepadAvailable (0))
+    {
+        gfloat rt;
+        gfloat lt;
+        gfloat stick_x;
+
+        rt = GetGamepadAxisMovement (0, GAMEPAD_AXIS_RIGHT_TRIGGER);
+        lt = GetGamepadAxisMovement (0, GAMEPAD_AXIS_LEFT_TRIGGER);
+        stick_x = GetGamepadAxisMovement (0, GAMEPAD_AXIS_LEFT_X);
+
+        /* Triggers are -1 to 1, normalize to 0 to 1 */
+        rt = (rt + 1.0f) * 0.5f;
+        lt = (lt + 1.0f) * 0.5f;
+
+        if (rt > *throttle)
+            *throttle = rt;
+        if (lt > *brake)
+            *brake = lt;
+
+        if (fabsf (stick_x) > 0.2f)
+            *steering = stick_x;
+    }
+}
+
+/* Works the pedals of the entity and reads from it what the template tells others.
+ * FALSE: there is none */
+static gboolean
+drive_entity (LrgRacing3DTemplate *self,
+              gfloat               delta)
+{
+    LrgRacing3DTemplatePrivate *priv = lrg_racing_3d_template_get_instance_private (self);
+    LrgMotorVehicleComponent *car;
+    LrgMotorVehicle *vehicle;
+    const gfloat *m;
+    gfloat throttle = 0.0f;
+    gfloat brake = 1.0f;
+    gfloat steering = 0.0f;
+    gfloat before[3];
+
+    if (priv->entity == NULL)
+        return FALSE;
+    car = (LrgMotorVehicleComponent *) lrg_entity3d_get_component (priv->entity, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+    if (car == NULL)
+        return FALSE;
+
+    if (priv->race_state == LRG_RACING_3D_RACE_STATE_RACING)
+    {
+        read_input (&throttle, &brake, &steering);
+        lrg_vehicle_controller_set_throttle_input (priv->controller, throttle);
+        lrg_vehicle_controller_set_brake_input (priv->controller, brake);
+        lrg_vehicle_controller_set_steering_input (priv->controller, steering);
+        lrg_vehicle_controller_set_handbrake_input (priv->controller, IsKeyDown (KEY_SPACE) ||
+                                                    (IsGamepadAvailable (0) && IsGamepadButtonDown (0, GAMEPAD_BUTTON_RIGHT_FACE_LEFT)));
+        if (delta > 0.0f)
+            lrg_vehicle_controller_update (priv->controller, delta);
+    }
+    else
+    {
+        /* held, and not through the controller: that would put it into reverse */
+        lrg_vehicle_controller_clear_input (priv->controller);
+        g_object_set (car, "throttle", 0.0f, "brake", 1.0f, "steer", 0.0f, NULL);
+    }
+
+    before[0] = priv->vehicle_x;
+    before[1] = priv->vehicle_y;
+    before[2] = priv->vehicle_z;
+    m = lrg_entity3d_peek_world_matrix (priv->entity);
+    priv->vehicle_x = m[12];
+    priv->vehicle_y = m[13];
+    priv->vehicle_z = m[14];
+    /* +X of a vehicle is ahead, and a heading of 0 is +Z */
+    priv->vehicle_rotation = atan2f (m[0], m[2]) * (gfloat) (180.0 / G_PI);
+    if (delta > 0.0f)
+    {
+        priv->velocity_x = (priv->vehicle_x - before[0]) / delta;
+        priv->velocity_y = (priv->vehicle_y - before[1]) / delta;
+        priv->velocity_z = (priv->vehicle_z - before[2]) / delta;
+    }
+    vehicle = lrg_motor_vehicle_component_get_vehicle (car);
+    priv->speed = 0.0f;
+    if (vehicle != NULL)
+    {
+        LrgMotorReading reading;
+
+        lrg_motor_vehicle_read (vehicle, &reading);
+        priv->speed = (gfloat) reading.speed;
+        priv->is_grounded = reading.wheels_down > 0;
+    }
+    priv->is_accelerating = throttle > 0.1f;
+    priv->is_braking = brake > 0.1f;
+    priv->is_reversing = priv->speed < -0.1f;
+    priv->is_boosting = FALSE;
+    return TRUE;
+}
+
+static void
 lrg_racing_3d_template_real_update_vehicle (LrgRacing3DTemplate *self,
                                             gdouble              delta)
 {
@@ -292,6 +414,9 @@ lrg_racing_3d_template_real_update_vehicle (LrgRacing3DTemplate *self,
     priv = lrg_racing_3d_template_get_instance_private (self);
     klass = LRG_RACING_3D_TEMPLATE_GET_CLASS (self);
 
+    if (drive_entity (self, (gfloat) delta))
+        return;
+
     /* Don't update if not racing */
     if (priv->race_state != LRG_RACING_3D_RACE_STATE_RACING)
         return;
@@ -301,38 +426,7 @@ lrg_racing_3d_template_real_update_vehicle (LrgRacing3DTemplate *self,
     brake = 0.0f;
     steering = 0.0f;
 
-    if (IsKeyDown (KEY_W) || IsKeyDown (KEY_UP))
-        throttle = 1.0f;
-    if (IsKeyDown (KEY_S) || IsKeyDown (KEY_DOWN))
-        brake = 1.0f;
-    if (IsKeyDown (KEY_A) || IsKeyDown (KEY_LEFT))
-        steering = -1.0f;
-    if (IsKeyDown (KEY_D) || IsKeyDown (KEY_RIGHT))
-        steering = 1.0f;
-
-    /* Gamepad input */
-    if (IsGamepadAvailable (0))
-    {
-        gfloat rt;
-        gfloat lt;
-        gfloat stick_x;
-
-        rt = GetGamepadAxisMovement (0, GAMEPAD_AXIS_RIGHT_TRIGGER);
-        lt = GetGamepadAxisMovement (0, GAMEPAD_AXIS_LEFT_TRIGGER);
-        stick_x = GetGamepadAxisMovement (0, GAMEPAD_AXIS_LEFT_X);
-
-        /* Triggers are -1 to 1, normalize to 0 to 1 */
-        rt = (rt + 1.0f) * 0.5f;
-        lt = (lt + 1.0f) * 0.5f;
-
-        if (rt > throttle)
-            throttle = rt;
-        if (lt > brake)
-            brake = lt;
-
-        if (fabsf (stick_x) > 0.2f)
-            steering = stick_x;
-    }
+    read_input (&throttle, &brake, &steering);
 
     /* Boost input */
     if (priv->boost > 0.0f &&
@@ -552,6 +646,10 @@ lrg_racing_3d_template_real_draw_vehicle (LrgRacing3DTemplate *self)
     gfloat rotation_rad;
 
     priv = lrg_racing_3d_template_get_instance_private (self);
+
+    /* it is drawn with its level */
+    if (priv->entity != NULL)
+        return;
 
     position.x = priv->vehicle_x;
     position.y = priv->vehicle_y + VEHICLE_HEIGHT * 0.5f;
@@ -1045,6 +1143,10 @@ lrg_racing_3d_template_get_property (GObject    *object,
             g_value_set_boolean (value, priv->minimap_visible);
             break;
 
+        case PROP_ENTITY:
+            g_value_set_object (value, priv->entity);
+            break;
+
         default:
             G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -1132,9 +1234,24 @@ lrg_racing_3d_template_set_property (GObject      *object,
             priv->minimap_visible = g_value_get_boolean (value);
             break;
 
+        case PROP_ENTITY:
+            lrg_racing_3d_template_set_entity (self, g_value_get_object (value));
+            break;
+
         default:
             G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
+}
+
+static void
+lrg_racing_3d_template_dispose (GObject *object)
+{
+    LrgRacing3DTemplatePrivate *priv = lrg_racing_3d_template_get_instance_private (LRG_RACING_3D_TEMPLATE (object));
+
+    g_clear_weak_pointer (&priv->entity);
+    g_clear_object (&priv->controller);
+
+    G_OBJECT_CLASS (lrg_racing_3d_template_parent_class)->dispose (object);
 }
 
 /* ==========================================================================
@@ -1153,6 +1270,7 @@ lrg_racing_3d_template_class_init (LrgRacing3DTemplateClass *klass)
     object_class->constructed = lrg_racing_3d_template_constructed;
     object_class->get_property = lrg_racing_3d_template_get_property;
     object_class->set_property = lrg_racing_3d_template_set_property;
+    object_class->dispose = lrg_racing_3d_template_dispose;
 
     /* Override parent virtuals */
     template_class->update_camera = lrg_racing_3d_template_update_camera;
@@ -1277,6 +1395,20 @@ lrg_racing_3d_template_class_init (LrgRacing3DTemplateClass *klass)
                               "Whether to show minimap",
                               TRUE,
                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgRacing3DTemplate:entity:
+     *
+     * An entity with a `motor-vehicle3d` to race with, see
+     * lrg_racing_3d_template_set_entity().
+     *
+     * Since: 0.50
+     */
+    properties[PROP_ENTITY] =
+        g_param_spec_object ("entity", "Entity",
+                             "Entity with a real vehicle to race with",
+                             LRG_TYPE_ENTITY3D,
+                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
     g_object_class_install_properties (object_class, N_PROPS, properties);
 
@@ -2074,4 +2206,50 @@ lrg_racing_3d_template_set_minimap_visible (LrgRacing3DTemplate *self,
 
     priv = lrg_racing_3d_template_get_instance_private (self);
     priv->minimap_visible = visible;
+}
+
+void
+lrg_racing_3d_template_set_entity (LrgRacing3DTemplate *self,
+                                   LrgEntity3D         *entity)
+{
+    LrgRacing3DTemplatePrivate *priv;
+
+    g_return_if_fail (LRG_IS_RACING_3D_TEMPLATE (self));
+    g_return_if_fail (entity == NULL || LRG_IS_ENTITY3D (entity));
+
+    priv = lrg_racing_3d_template_get_instance_private (self);
+    if (!g_set_weak_pointer (&priv->entity, entity))
+        return;
+
+    g_clear_object (&priv->controller);
+    if (entity != NULL)
+    {
+        priv->controller = lrg_vehicle_controller_new ();
+        lrg_vehicle_controller_set_entity (priv->controller, entity);
+        /* where it is, so that nothing sees it jump there */
+        (void) drive_entity (self, 0.0f);
+    }
+    g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ENTITY]);
+}
+
+LrgEntity3D *
+lrg_racing_3d_template_get_entity (LrgRacing3DTemplate *self)
+{
+    LrgRacing3DTemplatePrivate *priv;
+
+    g_return_val_if_fail (LRG_IS_RACING_3D_TEMPLATE (self), NULL);
+
+    priv = lrg_racing_3d_template_get_instance_private (self);
+    return priv->entity;
+}
+
+LrgVehicleController *
+lrg_racing_3d_template_get_controller (LrgRacing3DTemplate *self)
+{
+    LrgRacing3DTemplatePrivate *priv;
+
+    g_return_val_if_fail (LRG_IS_RACING_3D_TEMPLATE (self), NULL);
+
+    priv = lrg_racing_3d_template_get_instance_private (self);
+    return priv->controller;
 }

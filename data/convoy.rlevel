@@ -1,0 +1,159 @@
+# convoy.rlevel - a road in a storm that is washed away, and who gets over it, for examples/convoy.c
+#
+# Look at it in the editor: lrgeditor -p data -l convoy.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The road goes along +X.  The program digs the washout at 56 m and pours the gravel beside
+# it before the first step.  The low place is from 76 to 98 m, the yard at 150 m.
+type: level
+name: convoy
+default_view: 3d
+environment:
+  sky: {source: equirect, path: vehicles/stage/storm.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.30, 0.34, 0.40], intensity: 1.0}
+  render_quality: {level: high, exposure_compensation: -0.7}
+nodes:
+  - name: Sun
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.6}}
+  - name: Air
+    transform: {location: [60, 2, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 260, size-y: 10, size-z: 70, cell: 1, full-scale: 113, ears: speakers}}
+  # all of it is the bed of the road, rolled hard; the fields beside it lie on that
+  - name: Field
+    transform: {location: [55, 0, 0]}
+    components:
+      - {type: ground3d, props: {size-x: 270, size-z: 90, cell: 0.1, soil: gravel, firmness: 40, depth: 1.6}}
+  - name: Left
+    transform: {location: [55, 0, -25]}
+    components:
+      - {type: ground-patch3d, props: {soil: loam, depth: 0.8, size-x: 280, size-z: 42.4, blend: 1.2}}
+  - name: Right
+    transform: {location: [55, 0, 25]}
+    components:
+      - {type: ground-patch3d, props: {soil: loam, depth: 0.8, size-x: 280, size-z: 42.4, blend: 1.2}}
+  # where everybody drives; the program says who goes when
+  - name: Road
+    components:
+      - {type: drive-line3d, props: {width: 7, points: "-70 0 0; -30 0 0; 20 0 0; 56 0 0; 90 0 0; 120 0 0; 165 0 0"}}
+  # where the gravel lies that was brought, and the middle of the washout
+  - name: Heap
+    transform: {location: [63.4, 0, 5.1]}
+  - name: Washout
+    transform: {location: [56.2, 0, 0]}
+  - name: Scout
+    transform: {location: [0, 0, 0]}
+    prefab: {source: vehicles/offroader/offroader.rprefab, storage: reference, overrides: [components/+material-parts3d, components/+motor-driver3d]}
+    components:
+      - {type: material-parts3d, props: {parts: "tire-air, cabin, glass"}}
+      - {type: motor-driver3d, props: {line: Road, job: rest, most: 8, aside: 2, faster: 1.6, slower: 2.2, gap: 6, headway: 1.6}}
+    children:
+      - name: sound-scout
+        components:
+          - {type: vehicle-sound3d, props: {exhaust-length: 3.6, silencer: 0.7, seed: 1}}
+  - name: Truck
+    guid: c0f00000-0000-4000-8000-000000000001
+    transform: {location: [-13, 0, 0]}
+    prefab: {source: vehicles/truck6x6/truck6x6.rprefab, storage: reference, overrides: [components/+motor-driver3d]}
+    components:
+      - {type: motor-driver3d, props: {line: Road, job: rest, most: 7, aside: 1.5, faster: 1.2, slower: 2, gap: 6, headway: 1.8}}
+    children:
+      - name: sound-truck
+        components:
+          - {type: vehicle-sound3d, props: {exhaust-length: 4.5, silencer: 0.6, seed: 3}}
+      - name: lash-1
+        transform: {location: [-1.45, 1.5, -0.56]}
+        components:
+          - {type: tow-line3d, props: {kind: lashing, tighten: 4000, target-guid: c0f00000-0000-4000-8000-000000000101, to-y: 0.5}}
+      - name: lash-2
+        transform: {location: [-1.45, 1.5, 0.56]}
+        components:
+          - {type: tow-line3d, props: {kind: lashing, tighten: 4000, target-guid: c0f00000-0000-4000-8000-000000000102, to-y: 0.5}}
+      - name: lash-3
+        transform: {location: [-2.95, 1.5, -0.56]}
+        components:
+          - {type: tow-line3d, props: {kind: lashing, tighten: 4000, target-guid: c0f00000-0000-4000-8000-000000000103, to-y: 0.5}}
+      - name: lash-4
+        transform: {location: [-2.95, 1.5, 0.56]}
+        components:
+          - {type: tow-line3d, props: {kind: lashing, tighten: 4000, target-guid: c0f00000-0000-4000-8000-000000000104, to-y: 0.5}}
+  - name: Crate1
+    guid: c0f00000-0000-4000-8000-000000000101
+    transform: {location: [-14.45, 2.075, -0.56]}
+    prefab: {source: vehicles/cargo/crate-large.rprefab, storage: reference}
+  - name: Crate2
+    guid: c0f00000-0000-4000-8000-000000000102
+    transform: {location: [-14.45, 2.075, 0.56]}
+    prefab: {source: vehicles/cargo/crate-large.rprefab, storage: reference}
+  - name: Crate3
+    guid: c0f00000-0000-4000-8000-000000000103
+    transform: {location: [-15.95, 2.075, -0.56]}
+    prefab: {source: vehicles/cargo/crate-large.rprefab, storage: reference}
+  - name: Crate4
+    guid: c0f00000-0000-4000-8000-000000000104
+    transform: {location: [-15.95, 2.075, 0.56]}
+    prefab: {source: vehicles/cargo/crate-large.rprefab, storage: reference}
+  - name: Hauler
+    guid: c0f00000-0000-4000-8000-000000000002
+    transform: {location: [-32, 0, 0]}
+    prefab: {source: vehicles/truck6x4/truck6x4.rprefab, storage: reference, overrides: [components/+motor-driver3d, components/+coupling3d]}
+    components:
+      - {type: coupling3d, props: {target-guid: c0f00000-0000-4000-8000-000000000003}}
+      - {type: motor-driver3d, props: {line: Road, job: rest, most: 6.5, aside: 1.5, faster: 1.0, slower: 1.8, gap: 7, headway: 2}}
+    children:
+      - name: sound-hauler
+        components:
+          - {type: vehicle-sound3d, props: {exhaust-length: 4.8, silencer: 0.6, seed: 5}}
+      # from its front to the back of the truck, hooked on when the program says so
+      - name: Strap
+        transform: {location: [3.55, 0.75, 0]}
+        components:
+          - {type: mesh-renderer}
+          - {type: tow-line3d, props: {kind: strap, hooked: false, length: 0, strength: 240000, radius: 0.025, target-guid: c0f00000-0000-4000-8000-000000000001, to-x: -4.115, to-y: 0.9}}
+  - name: Trailer
+    guid: c0f00000-0000-4000-8000-000000000003
+    transform: {location: [-41.72, 0, 0]}
+    prefab: {source: vehicles/trailer-semi/trailer-semi.rprefab, storage: reference}
+    children:
+      - name: hold-1
+        transform: {location: [7.6, 1.35, 0]}
+        components:
+          - {type: tow-line3d, props: {kind: lashing, tighten: 5000, target-guid: c0f00000-0000-4000-8000-000000000201, to-y: 0.4}}
+      - name: hold-2
+        transform: {location: [5.2, 1.35, 0]}
+        components:
+          - {type: tow-line3d, props: {kind: lashing, tighten: 5000, target-guid: c0f00000-0000-4000-8000-000000000202, to-y: 0.4}}
+      - name: hold-3
+        transform: {location: [1.2, 1.35, 0]}
+        components:
+          - {type: tow-line3d, props: {kind: lashing, tighten: 5000, target-guid: c0f00000-0000-4000-8000-000000000203, to-y: 0.4}}
+      - name: hold-4
+        transform: {location: [-1.2, 1.35, 0]}
+        components:
+          - {type: tow-line3d, props: {kind: lashing, tighten: 5000, target-guid: c0f00000-0000-4000-8000-000000000204, to-y: 0.4}}
+  - name: Block1
+    guid: c0f00000-0000-4000-8000-000000000201
+    transform: {location: [-34.12, 1.845, 0]}
+    prefab: {source: vehicles/cargo/concrete-block.rprefab, storage: reference}
+  - name: Block2
+    guid: c0f00000-0000-4000-8000-000000000202
+    transform: {location: [-36.52, 1.845, 0]}
+    prefab: {source: vehicles/cargo/concrete-block.rprefab, storage: reference}
+  - name: Block3
+    guid: c0f00000-0000-4000-8000-000000000203
+    transform: {location: [-40.52, 1.845, 0]}
+    prefab: {source: vehicles/cargo/concrete-block.rprefab, storage: reference}
+  - name: Block4
+    guid: c0f00000-0000-4000-8000-000000000204
+    transform: {location: [-42.92, 1.845, 0]}
+    prefab: {source: vehicles/cargo/concrete-block.rprefab, storage: reference}
+  # comes from behind the heap, aslant to the road, so that it is out of the way afterwards
+  - name: Dozer
+    transform: {location: [66.3, 0, 7.15], rotation: [0, 2.5253, 0]}
+    prefab: {source: vehicles/bulldozer/bulldozer.rprefab, storage: reference, overrides: [components/+machine-sound3d, components/+machine-operator3d]}
+    components:
+      - {type: machine-sound3d}
+      - {type: machine-operator3d, props: {job: rest, from: Heap, to: Washout, depth: 0.2, times: 5}}

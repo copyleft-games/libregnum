@@ -22,6 +22,7 @@
 - [[file:blasts.org][Blasts]]: craters, their lips, and what flies out of them
 - [[file:snow-and-water.org][Snow and water]]: rain, mud, puddles, snow, ice and frost
 - [[file:drawing.org][Drawing]]: how ruts, prints and what flies from the wheels are drawn
+- [[file:net.org][Over a network]]: =LrgGroundNet=, a server's ruts and holes on the machines of its players
 - [[file:../../editor/ground.org][In the editor]]: shape it with a brush, look into it, try charges and wheels
 
 ** Quick start

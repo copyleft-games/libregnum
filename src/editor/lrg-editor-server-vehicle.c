@@ -20,6 +20,7 @@
 #include "lrg-editor-server-private.h"
 #include "lrg-editor-server-vehicle-private.h"
 #include "lrg-editor-selection.h"
+#include "lrg-editor-vehicle-setup-private.h"
 
 gdouble
 editor_vehicle_rounded (gdouble v)
@@ -446,7 +447,8 @@ m_presets (LrgEditorServer  *server,
            gpointer          user_data,
            GError          **error)
 {
-	static const gchar *const types[] = { "motor-vehicle3d", "drive-surface3d", "tow-anchor3d", "tow-line3d", "vehicle-winch3d", "coupling3d" };
+	static const gchar *const types[] = { "motor-vehicle3d", "drive-surface3d", "tow-anchor3d", "tow-line3d", "vehicle-winch3d", "coupling3d",
+	                                     "drive-line3d", "motor-driver3d", "machine-operator3d" };
 	const gchar              *only;
 	JsonObject               *o;
 	guint                     t;
@@ -586,6 +588,7 @@ editor_server_register_vehicle (LrgEditorServer *self)
 {
 	lrg_editor_server_register_method (self, "vehicle.crash", m_crash, NULL, NULL);
 	lrg_editor_server_register_method (self, "vehicle.list", m_list, NULL, NULL);
+	editor_server_register_vehicle_setup (self);
 	lrg_editor_server_register_method (self, "vehicle.info", m_info, NULL, NULL);
 	lrg_editor_server_register_method (self, "vehicle.create", m_create, NULL, NULL);
 	lrg_editor_server_register_method (self, "vehicle.systems", m_systems, NULL, NULL);

@@ -94,7 +94,29 @@ engine: {displacement: 4.0, peak_torque: [480, 5200], peak_power: [345, 7200]}
 gearbox: {kind: dual-clutch}
 axles:
   - {along: 1.25, tire: {size: 245/35R19, friction: 1.15}}
-  - {along: -1.25, tire: {size: 305/30R20, friction: 1.15}, driven: true, sharing: {kind: limited}}
+  - {along: -1.25, tire: {size: 305/30R20, friction: 1.15}, driven: true, sharing: {kind: limited, most: 2500, preload: 100, bias: 0.6}}
+#+end_src
+
+*** The sports car set up for a circuit
+:PROPERTIES:
+:CUSTOM_ID: recipe-circuit
+:END:
+A [[file:../modules/automotive/tuning.org][setup]] for the car above, not a vehicle of its own: wings, a stiffer bar behind and a softer one in front, and a differential that locks less hard. On the test bench it holds 1.10 g instead of 1.04 and understeers a fifth less, and pays with 15 km/h of its top speed. Save it as =circuit.setup.yaml= beside the vehicle file and name it in =setup-path=.
+
+#+begin_src yaml
+version: 1
+name: Circuit
+values:
+  axle:0/camber: -2
+  axle:1/camber: -1
+  axle:0/bar: 5
+  axle:1/bar: 11
+  air/front: 0.6
+  air/rear: 0.9
+  air/drag: 0.75
+  axle:1/preload: 60
+  axle:1/lock: 40
+  axle:1/most: 1800
 #+end_src
 
 *** A car for drifting

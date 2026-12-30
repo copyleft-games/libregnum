@@ -10,6 +10,9 @@
 #include <math.h>
 
 #include "lrg-traffic-agent.h"
+#include "../automotive/lrg-drive-line.h"
+#include "../automotive/lrg-motor-driver-component.h"
+#include "../automotive/lrg-motor-vehicle-component.h"
 
 /* Default values */
 #define DEFAULT_MAX_SPEED           30.0f
@@ -64,6 +67,15 @@ typedef struct _LrgTrafficAgentPrivate
     /* Internal state */
     gfloat target_speed;
     gfloat steering_input;
+
+    /* A motor-vehicle3d in place of the vehicle, both weak */
+    LrgEntity3D *entity;
+    LrgMotorDriverComponent *driver;
+    gboolean own_driver;            /* it was added for the entity */
+    LrgDriveLine *line;             /* the way it is on; NULL: to be found */
+    gboolean no_way;                /* it was looked for, and there is none */
+    GPtrArray *line_roads;          /* names of the roads it goes over */
+    gboolean line_ends_there;       /* at the destination */
 } LrgTrafficAgentPrivate;
 
 G_DEFINE_TYPE_WITH_PRIVATE (LrgTrafficAgent, lrg_traffic_agent, G_TYPE_OBJECT)
@@ -76,6 +88,7 @@ enum
     PROP_BEHAVIOR,
     PROP_MAX_SPEED,
     PROP_STATE,
+    PROP_ENTITY,
     N_PROPS
 };
 
@@ -94,6 +107,7 @@ static guint signals[N_SIGNALS];
 static void lrg_traffic_agent_real_update_ai (LrgTrafficAgent *self, gfloat delta);
 static void lrg_traffic_agent_real_on_obstacle (LrgTrafficAgent *self, gfloat distance);
 static void lrg_traffic_agent_real_on_destination (LrgTrafficAgent *self);
+static void forget_way (LrgTrafficAgent *self);
 
 static void
 lrg_traffic_agent_dispose (GObject *object)
@@ -104,6 +118,8 @@ lrg_traffic_agent_dispose (GObject *object)
     self = LRG_TRAFFIC_AGENT (object);
     priv = lrg_traffic_agent_get_instance_private (self);
 
+    lrg_traffic_agent_set_entity (self, NULL);
+    forget_way (self);
     g_clear_object (&priv->vehicle);
     g_clear_object (&priv->network);
 
@@ -161,6 +177,10 @@ lrg_traffic_agent_get_property (GObject    *object,
         g_value_set_int (value, priv->state);
         break;
 
+    case PROP_ENTITY:
+        g_value_set_object (value, priv->entity);
+        break;
+
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -192,6 +212,10 @@ lrg_traffic_agent_set_property (GObject      *object,
 
     case PROP_MAX_SPEED:
         lrg_traffic_agent_set_max_speed (self, g_value_get_float (value));
+        break;
+
+    case PROP_ENTITY:
+        lrg_traffic_agent_set_entity (self, g_value_get_object (value));
         break;
 
     default:
@@ -253,6 +277,19 @@ lrg_traffic_agent_class_init (LrgTrafficAgentClass *klass)
                           LRG_TRAFFIC_STATE_IDLE, LRG_TRAFFIC_STATE_ARRIVED,
                           LRG_TRAFFIC_STATE_IDLE,
                           G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgTrafficAgent:entity:
+     *
+     * The entity of a `motor-vehicle3d` to drive, see lrg_traffic_agent_set_entity().
+     *
+     * Since: 0.50
+     */
+    properties[PROP_ENTITY] =
+        g_param_spec_object ("entity", NULL, "Entity with the vehicle to drive",
+                             LRG_TYPE_ENTITY3D,
+                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS |
+                             G_PARAM_EXPLICIT_NOTIFY);
 
     g_object_class_install_properties (object_class, N_PROPS, properties);
 
@@ -369,6 +406,433 @@ check_obstacles (LrgTrafficAgent *self,
     return nearest_dist;
 }
 
+/* ==== a motor-vehicle3d ==== */
+
+static void
+forget_way (LrgTrafficAgent *self)
+{
+    LrgTrafficAgentPrivate *priv = lrg_traffic_agent_get_instance_private (self);
+
+    g_clear_object (&priv->line);
+    g_clear_pointer (&priv->line_roads, g_ptr_array_unref);
+    priv->no_way = FALSE;
+}
+
+
+/* A road and the way it is driven */
+typedef struct
+{
+    LrgRoad *road;
+    gboolean back;                  /* from its end to its start */
+    gdouble cost;                   /* m to its beginning, less than 0: not reached */
+    gint from;
+    gboolean done;
+} Leg;
+
+/* The part of the lane in the middle of which it drives, m to the right of the road */
+static gfloat
+get_lane (const LrgRoad *road,
+          gfloat         width)
+{
+    guint lanes = MAX (lrg_road_get_lane_count (road), 1);
+
+    if (lrg_road_is_one_way (road))
+        return 0.0f;
+    /* the outer one of those that go its way */
+    return width * (0.5f - 0.5f / (gfloat) MAX (lanes, 2));
+}
+
+static const LrgRoadWaypoint *
+get_leg_end (const Leg *leg,
+             gboolean   last)
+{
+    guint n = lrg_road_get_waypoint_count (leg->road);
+
+    return lrg_road_get_waypoint (leg->road, last != leg->back ? n - 1 : 0);
+}
+
+/* Whether @next begins where @leg ends: the two are connected, and it is the nearer end */
+static gboolean
+leads_to (LrgRoadNetwork *network,
+          const Leg      *leg,
+          const Leg      *next)
+{
+    g_autoptr(GList) all = lrg_road_network_get_connections (network, lrg_road_get_id (leg->road), !leg->back);
+    const LrgRoadWaypoint *here = get_leg_end (leg, TRUE);
+    const LrgRoadWaypoint *near_end = get_leg_end (next, FALSE);
+    const LrgRoadWaypoint *far_end = get_leg_end (next, TRUE);
+
+    if (g_list_find_custom (all, lrg_road_get_id (next->road), (GCompareFunc) g_strcmp0) == NULL)
+        return FALSE;
+    return hypotf (near_end->x - here->x, near_end->z - here->z) <=
+           hypotf (far_end->x - here->x, far_end->z - here->z);
+}
+
+static gint
+compare_roads (gconstpointer a,
+               gconstpointer b)
+{
+    return g_strcmp0 (lrg_road_get_id (*(LrgRoad * const *) a), lrg_road_get_id (*(LrgRoad * const *) b));
+}
+
+/* The points of one leg between two places on it, 0 to 1 the way it is driven */
+static void
+add_points (GArray    *points,
+            GArray    *lanes,
+            const Leg *leg,
+            gfloat     from,
+            gfloat     to)
+{
+    guint n = lrg_road_get_waypoint_count (leg->road);
+    guint i;
+
+    for (i = 0; i <= n + 1; i++)
+    {
+        gfloat at = i == 0 ? from : i == n + 1 ? to : (gfloat) (i - 1) / (gfloat) (n - 1);
+        gfloat t = leg->back ? 1.0f - at : at;
+        gfloat lane;
+        LrgRoadWaypoint point;
+
+        if (at < from || at > to)
+            continue;
+        lrg_road_interpolate (leg->road, t, &point.x, &point.y, &point.z);
+        point.width = lrg_road_get_width_at (leg->road, t);
+        point.speed_limit = lrg_road_get_speed_limit_at (leg->road, t);
+        lane = get_lane (leg->road, point.width);
+        /* what is left of the road on its own side */
+        point.width = MAX (point.width - 2.0f * lane, 2.5f);
+        /* where two roads meet there is one */
+        if (points->len > 0)
+        {
+            const LrgRoadWaypoint *before = &g_array_index (points, LrgRoadWaypoint, points->len - 1);
+
+            if (hypotf (before->x - point.x, before->z - point.z) < 1.0f)
+                continue;
+        }
+        g_array_append_val (points, point);
+        g_array_append_val (lanes, lane);
+    }
+}
+
+/* From the middle of the roads to its lane, all at once: at a junction the lanes of the two
+ * roads meet where they cross, not where the roads end */
+static void
+move_to_lane (GArray *points,
+              GArray *lanes)
+{
+    g_autoptr(GArray) before = g_array_copy (points);
+    guint i;
+
+    for (i = 0; i < points->len; i++)
+    {
+        const LrgRoadWaypoint *is = &g_array_index (before, LrgRoadWaypoint, i);
+        const LrgRoadWaypoint *a = i > 0 ? is - 1 : is;
+        const LrgRoadWaypoint *b = i > 0 ? is : is + 1;
+        const LrgRoadWaypoint *c = i + 1 < points->len ? is + 1 : is;
+        const LrgRoadWaypoint *d = i + 1 < points->len ? is : is - 1;
+        gfloat first = hypotf (b->x - a->x, b->z - a->z);
+        gfloat second = hypotf (c->x - d->x, c->z - d->z);
+        gfloat x = (b->x - a->x) / first + (c->x - d->x) / second;
+        gfloat z = (b->z - a->z) / first + (c->z - d->z) / second;
+        gfloat both = MAX (x * x + z * z, 1.0f);
+        gfloat lane = 2.0f * g_array_index (lanes, gfloat, i) / both;
+
+        g_array_index (points, LrgRoadWaypoint, i).x -= z * lane;
+        g_array_index (points, LrgRoadWaypoint, i).z += x * lane;
+    }
+}
+
+/* Takes a corner of two roads apart, so that the line goes round it and not through it */
+static void
+round_corners (GArray *points)
+{
+    guint i;
+
+    for (i = 1; i + 1 < points->len; i++)
+    {
+        LrgRoadWaypoint a = g_array_index (points, LrgRoadWaypoint, i - 1);
+        LrgRoadWaypoint b = g_array_index (points, LrgRoadWaypoint, i);
+        LrgRoadWaypoint c = g_array_index (points, LrgRoadWaypoint, i + 1);
+        gfloat first = hypotf (b.x - a.x, b.z - a.z);
+        gfloat second = hypotf (c.x - b.x, c.z - b.z);
+        gfloat turns = ((b.x - a.x) * (c.x - b.x) + (b.z - a.z) * (c.z - b.z)) / (first * second);
+        gfloat room = MIN (6.0f, 0.4f * MIN (first, second));
+        LrgRoadWaypoint before = b, after = b;
+
+        /* 35 degrees; what is less a car takes as it comes */
+        if (turns > 0.82f || room < 1.0f)
+            continue;
+        before.x += (a.x - b.x) * room / first;
+        before.y += (a.y - b.y) * room / first;
+        before.z += (a.z - b.z) * room / first;
+        after.x += (c.x - b.x) * room / second;
+        after.y += (c.y - b.y) * room / second;
+        after.z += (c.z - b.z) * room / second;
+        g_array_index (points, LrgRoadWaypoint, i) = before;
+        g_array_insert_val (points, i + 1, after);
+        i++;
+    }
+}
+
+/*
+ * find_way:
+ *
+ * The way to the destination, or to the end of the road when there is none, without
+ * turning round. FALSE when it cannot get there.
+ */
+static gboolean
+find_way (LrgTrafficAgent *self,
+          const gfloat    *ahead)
+{
+    LrgTrafficAgentPrivate *priv = lrg_traffic_agent_get_instance_private (self);
+    g_autoptr(GPtrArray) roads = g_ptr_array_new ();
+    g_autoptr(GArray) points = g_array_new (FALSE, FALSE, sizeof (LrgRoadWaypoint));
+    g_autoptr(GArray) lanes = g_array_new (FALSE, FALSE, sizeof (gfloat));
+    g_autoptr(GArray) way = g_array_new (FALSE, FALSE, sizeof (gint));
+    g_autofree Leg *legs = NULL;
+    g_autoptr(LrgDriveLine) line = NULL;
+    g_autoptr(GError) error = NULL;
+    LrgRoad *whole;
+    LrgRoad *here;
+    GList *l;
+    gfloat dx, dy, dz, from, to = 1.0f;
+    gboolean back;
+    gint i, k, first = -1, last = -1;
+
+    /* in the order of their names: a hash table has none that can be relied on */
+    for (l = lrg_road_network_get_roads (priv->network); l != NULL; l = l->next)
+        if (lrg_road_get_waypoint_count (l->data) >= 2)
+            g_ptr_array_add (roads, l->data);
+    g_ptr_array_sort (roads, compare_roads);
+
+    here = lrg_road_network_get_road (priv->network, priv->current_road_id);
+    if (here == NULL || !lrg_road_get_direction_at (here, priv->current_t, &dx, &dy, &dz))
+        return FALSE;
+    back = dx * ahead[0] + dz * ahead[2] < 0.0f;
+    from = back ? 1.0f - priv->current_t : priv->current_t;
+
+    legs = g_new0 (Leg, 2 * roads->len);
+    for (i = 0; i < 2 * (gint) roads->len; i++)
+    {
+        legs[i].road = g_ptr_array_index (roads, i / 2);
+        legs[i].back = i % 2 != 0;
+        legs[i].cost = -1.0;
+        legs[i].from = -1;
+        if (legs[i].road == here && legs[i].back == back)
+            first = i;
+    }
+    if (first < 0)
+        return FALSE;
+    legs[first].cost = 0.0;
+
+    if (!priv->has_destination)
+        last = first;
+    else
+    {
+        to = priv->dest_t;
+        if (g_strcmp0 (priv->dest_road_id, priv->current_road_id) == 0 && (back ? 1.0f - to : to) >= from)
+            last = first;
+    }
+    /* the nearest one not done yet, until it is on the road of the destination */
+    while (last < 0)
+    {
+        gint next = -1;
+
+        for (i = 0; i < 2 * (gint) roads->len; i++)
+            if (!legs[i].done && legs[i].cost >= 0.0 && (next < 0 || legs[i].cost < legs[next].cost))
+                next = i;
+        if (next < 0)
+            return FALSE;
+        legs[next].done = TRUE;
+        for (i = 0; i < 2 * (gint) roads->len && last < 0; i++)
+        {
+            gdouble cost = legs[next].cost + (gdouble) lrg_road_get_length (legs[next].road);
+
+            if ((legs[i].back && lrg_road_is_one_way (legs[i].road)) || !leads_to (priv->network, &legs[next], &legs[i]))
+                continue;
+            if (g_strcmp0 (lrg_road_get_id (legs[i].road), priv->dest_road_id) == 0)
+            {
+                /* it may be the road it is on, from the other side or once round */
+                gint end = next;
+
+                last = i;
+                for (k = i; k >= 0; k = end, end = end >= 0 ? legs[end].from : -1)
+                    g_array_prepend_val (way, k);
+            }
+            else if (legs[i].cost < 0.0 || cost < legs[i].cost)
+            {
+                legs[i].cost = cost;
+                legs[i].from = next;
+            }
+        }
+    }
+    if (way->len == 0)
+        g_array_append_val (way, first);
+    if (priv->has_destination && legs[last].back)
+        to = 1.0f - to;
+
+    for (i = 0; i < (gint) way->len; i++)
+        add_points (points, lanes, &legs[g_array_index (way, gint, i)], i == 0 ? from : 0.0f, i + 1 == (gint) way->len ? to : 1.0f);
+    if (points->len < 2)
+        return FALSE;
+    move_to_lane (points, lanes);
+    round_corners (points);
+
+    whole = lrg_road_new ("way");
+    for (i = 0; i < (gint) points->len; i++)
+    {
+        const LrgRoadWaypoint *point = &g_array_index (points, LrgRoadWaypoint, i);
+
+        lrg_road_add_waypoint (whole, point->x, point->y, point->z, point->width,
+                               point->speed_limit * get_behavior_speed_multiplier (priv->behavior));
+    }
+    line = lrg_drive_line_new_from_road (whole, &error);
+    lrg_road_free (whole);
+    if (line == NULL)
+    {
+        g_debug ("traffic agent: %s", error->message);
+        return FALSE;
+    }
+    g_clear_pointer (&priv->line_roads, g_ptr_array_unref);
+    priv->line_roads = g_ptr_array_new_with_free_func (g_free);
+    for (i = 0; i < (gint) way->len; i++)
+        g_ptr_array_add (priv->line_roads, g_strdup (lrg_road_get_id (legs[g_array_index (way, gint, i)].road)));
+    priv->line_ends_there = priv->has_destination;
+    g_set_object (&priv->line, line);
+    lrg_motor_driver_component_set_drive_line (priv->driver, line);
+    return TRUE;
+}
+
+/* The road it is on: one of its way while it has one, for others end at the junctions too */
+static void
+find_road (LrgTrafficAgent *self,
+           const gfloat    *place)
+{
+    LrgTrafficAgentPrivate *priv = lrg_traffic_agent_get_instance_private (self);
+    const gchar *found = NULL;
+    gfloat nearest = G_MAXFLOAT, t, dist;
+    guint i;
+
+    for (i = 0; priv->line_roads != NULL && i < priv->line_roads->len; i++)
+    {
+        LrgRoad *road = lrg_road_network_get_road (priv->network, g_ptr_array_index (priv->line_roads, i));
+
+        if (road == NULL || !lrg_road_find_nearest_point (road, place[0], place[1], place[2], &t, &dist) || dist >= nearest)
+            continue;
+        nearest = dist;
+        found = lrg_road_get_id (road);
+        priv->current_t = t;
+    }
+    if (found == NULL && lrg_road_network_get_nearest_road (priv->network, place[0], place[1], place[2], &found, &t, &dist))
+        priv->current_t = t;
+    if (found != NULL && g_strcmp0 (priv->current_road_id, found) != 0)
+    {
+        g_free (priv->current_road_id);
+        priv->current_road_id = g_strdup (found);
+    }
+}
+
+/* m to the nearest obstacle on its lane, from the middle of the car */
+static gfloat
+find_obstacle (LrgTrafficAgent *self,
+               const gfloat    *place)
+{
+    LrgTrafficAgentPrivate *priv = lrg_traffic_agent_get_instance_private (self);
+    gdouble is = lrg_drive_line_find (priv->line, (gdouble) place[0], (gdouble) place[2], -1.0, NULL);
+    gfloat nearest = G_MAXFLOAT;
+    guint i;
+
+    for (i = 0; i < priv->obstacles->len; i++)
+    {
+        const Obstacle *obs = &g_array_index (priv->obstacles, Obstacle, i);
+        gdouble right;
+        gdouble at = lrg_drive_line_find (priv->line, (gdouble) obs->x, (gdouble) obs->z, -1.0, &right);
+        gfloat gap = (gfloat) (at - is) - obs->radius;
+
+        if (at > is && fabs (right) < (gdouble) obs->radius + 1.3 && fabsf (obs->y - place[1]) < obs->radius + 3.0f)
+            nearest = MIN (nearest, MAX (gap, 0.0f));
+    }
+    return nearest;
+}
+
+/* +X of a vehicle is ahead */
+static gboolean
+can_get_there (LrgTrafficAgent *self)
+{
+    LrgTrafficAgentPrivate *priv = lrg_traffic_agent_get_instance_private (self);
+
+    return priv->entity != NULL && priv->network != NULL && priv->current_road_id != NULL &&
+           find_way (self, lrg_entity3d_peek_world_matrix (priv->entity));
+}
+
+static void
+drive_entity (LrgTrafficAgent *self)
+{
+    static const struct
+    {
+        gfloat aside, faster, slower, headway;
+    } ways[] = {
+        { 2.0f, 1.5f, 2.5f, 2.0f },     /* calm */
+        { 3.0f, 2.5f, 3.5f, 1.2f },
+        { 4.5f, 3.5f, 5.0f, 0.7f }
+    };
+    LrgTrafficAgentPrivate *priv = lrg_traffic_agent_get_instance_private (self);
+    guint how = (guint) CLAMP ((gint) priv->behavior, 0, 2);
+    LrgMotorDriverState state;
+    LrgMotorDriverJob job = LRG_MOTOR_DRIVER_JOB_FOLLOW;
+    gfloat place[3], most, obstacle;
+
+    if (priv->driver == NULL || priv->network == NULL || !priv->is_active)
+        return;
+    lrg_entity3d_get_world_position (priv->entity, place);
+    find_road (self, place);
+    if (priv->line == NULL && (priv->no_way || !can_get_there (self)))
+    {
+        priv->no_way = TRUE;
+        priv->state = LRG_TRAFFIC_STATE_STOPPED;
+        g_object_set (priv->driver, "job", LRG_MOTOR_DRIVER_JOB_REST, NULL);
+        return;
+    }
+
+    g_object_get (priv->driver, "state", &state, NULL);
+    if (state == LRG_MOTOR_DRIVER_STATE_ARRIVED)
+    {
+        if (!priv->line_ends_there)
+        {
+            priv->state = LRG_TRAFFIC_STATE_STOPPED;
+            return;
+        }
+        priv->state = LRG_TRAFFIC_STATE_ARRIVED;
+        priv->has_destination = FALSE;
+        priv->line_ends_there = FALSE;
+        g_signal_emit (self, signals[SIGNAL_DESTINATION_REACHED], 0);
+        return;
+    }
+
+    /* m/s; the limits of the roads are in the line */
+    most = priv->max_speed * get_behavior_speed_multiplier (priv->behavior);
+    obstacle = find_obstacle (self, place);
+    if (obstacle < priv->detection_range)
+    {
+        priv->state = LRG_TRAFFIC_STATE_AVOIDING;
+        g_signal_emit (self, signals[SIGNAL_OBSTACLE_DETECTED], 0, obstacle);
+        /* who is told may have taken the entity away */
+        if (priv->driver == NULL)
+            return;
+        /* 5 m from the middle of the car, as with the other vehicles */
+        most = MIN (most, sqrtf (ways[how].slower * MAX (obstacle - 5.0f, 0.0f)));
+    }
+    else
+        priv->state = state == LRG_MOTOR_DRIVER_STATE_WAITS || state == LRG_MOTOR_DRIVER_STATE_STUCK ? LRG_TRAFFIC_STATE_STOPPED : LRG_TRAFFIC_STATE_DRIVING;
+    if (most < 0.3f)
+    {
+        priv->state = LRG_TRAFFIC_STATE_STOPPED;
+        job = LRG_MOTOR_DRIVER_JOB_REST;
+    }
+    g_object_set (priv->driver, "job", job, "most", CLAMP (most, 0.3f, 200.0f), "aside", ways[how].aside, "faster", ways[how].faster,
+                  "slower", ways[how].slower, "headway", ways[how].headway, NULL);
+}
+
 /*
  * lrg_traffic_agent_real_update_ai:
  *
@@ -390,6 +854,12 @@ lrg_traffic_agent_real_update_ai (LrgTrafficAgent *self,
     LrgRoad *current_road;
 
     priv = lrg_traffic_agent_get_instance_private (self);
+
+    if (priv->entity != NULL)
+    {
+        drive_entity (self);
+        return;
+    }
 
     if (priv->vehicle == NULL || priv->network == NULL)
         return;
@@ -538,11 +1008,15 @@ static void
 lrg_traffic_agent_real_on_destination (LrgTrafficAgent *self)
 {
     LrgTrafficAgentPrivate *priv;
+    guint tries;
 
     priv = lrg_traffic_agent_get_instance_private (self);
 
     /* Default: set new random destination */
     lrg_traffic_agent_set_random_destination (self);
+    /* one that a car of a level can get to without turning round */
+    for (tries = 0; tries < 16 && priv->driver != NULL && !can_get_there (self); tries++)
+        lrg_traffic_agent_set_random_destination (self);
     priv->state = LRG_TRAFFIC_STATE_DRIVING;
 }
 
@@ -590,6 +1064,75 @@ lrg_traffic_agent_get_vehicle (LrgTrafficAgent *self)
 }
 
 void
+lrg_traffic_agent_set_entity (LrgTrafficAgent *self,
+                              LrgEntity3D     *entity)
+{
+    LrgTrafficAgentPrivate *priv;
+
+    g_return_if_fail (LRG_IS_TRAFFIC_AGENT (self));
+    g_return_if_fail (entity == NULL || LRG_IS_ENTITY3D (entity));
+
+    priv = lrg_traffic_agent_get_instance_private (self);
+
+    if (priv->entity == entity)
+        return;
+
+    /* lets go of the one before, with its brakes on */
+    if (priv->driver != NULL)
+    {
+        lrg_motor_driver_component_set_drive_line (priv->driver, NULL);
+        g_object_set (priv->driver, "job", LRG_MOTOR_DRIVER_JOB_REST, NULL);
+        if (priv->own_driver && priv->entity != NULL)
+        {
+            LrgMotorVehicleComponent *car = (LrgMotorVehicleComponent *)
+                lrg_entity3d_get_component (priv->entity, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+
+            if (car != NULL)
+                g_object_set (car, "throttle", 0.0f, "brake", 1.0f, "steer", 0.0f, NULL);
+            lrg_entity3d_remove_component (priv->entity, LRG_COMPONENT (priv->driver));
+        }
+    }
+    g_clear_weak_pointer (&priv->driver);
+    g_clear_weak_pointer (&priv->entity);
+    forget_way (self);
+    priv->own_driver = FALSE;
+
+    if (entity != NULL)
+    {
+        LrgMotorDriverComponent *driver = (LrgMotorDriverComponent *)
+            lrg_entity3d_get_component (entity, LRG_TYPE_MOTOR_DRIVER_COMPONENT);
+
+        if (driver == NULL)
+        {
+            g_autoptr(LrgMotorDriverComponent) added = lrg_motor_driver_component_new ();
+
+            g_object_set (added, "job", LRG_MOTOR_DRIVER_JOB_REST, NULL);
+            if (lrg_entity3d_add_component (entity, LRG_COMPONENT (added)))
+            {
+                driver = added;
+                priv->own_driver = TRUE;
+            }
+        }
+        g_set_weak_pointer (&priv->entity, entity);
+        g_set_weak_pointer (&priv->driver, driver);
+    }
+
+    g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ENTITY]);
+}
+
+LrgEntity3D *
+lrg_traffic_agent_get_entity (LrgTrafficAgent *self)
+{
+    LrgTrafficAgentPrivate *priv;
+
+    g_return_val_if_fail (LRG_IS_TRAFFIC_AGENT (self), NULL);
+
+    priv = lrg_traffic_agent_get_instance_private (self);
+
+    return priv->entity;
+}
+
+void
 lrg_traffic_agent_set_road_network (LrgTrafficAgent *self,
                                     LrgRoadNetwork  *network)
 {
@@ -606,6 +1149,7 @@ lrg_traffic_agent_set_road_network (LrgTrafficAgent *self,
     g_clear_object (&priv->network);
     if (network != NULL)
         priv->network = g_object_ref (network);
+    forget_way (self);
 
     g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ROAD_NETWORK]);
 }
@@ -645,6 +1189,7 @@ lrg_traffic_agent_set_destination (LrgTrafficAgent *self,
     priv->dest_road_id = g_strdup (road_id);
     priv->dest_t = CLAMP (t, 0.0f, 1.0f);
     priv->has_destination = TRUE;
+    forget_way (self);
 
     /* Find route */
     g_list_free (priv->route);
@@ -697,6 +1242,7 @@ lrg_traffic_agent_clear_destination (LrgTrafficAgent *self)
     g_clear_pointer (&priv->dest_road_id, g_free);
     priv->dest_t = 0.0f;
     priv->has_destination = FALSE;
+    forget_way (self);
 
     g_list_free (priv->route);
     priv->route = NULL;
@@ -889,7 +1435,9 @@ lrg_traffic_agent_stop (LrgTrafficAgent *self)
     priv->is_active = FALSE;
     priv->state = LRG_TRAFFIC_STATE_IDLE;
 
-    if (priv->vehicle != NULL)
+    if (priv->driver != NULL)
+        g_object_set (priv->driver, "job", LRG_MOTOR_DRIVER_JOB_REST, NULL);
+    else if (priv->vehicle != NULL)
     {
         lrg_vehicle_set_throttle (priv->vehicle, 0.0f);
         lrg_vehicle_set_brake (priv->vehicle, 1.0f);

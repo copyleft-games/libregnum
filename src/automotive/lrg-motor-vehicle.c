@@ -33,6 +33,8 @@
 #include "lrg-car-system-private.h"
 #include "lrg-footing-private.h"
 #include "lrg-motor-vehicle.h"
+#include "lrg-vehicle-setup-private.h"
+#include "lrg-vehicle-net-private.h"
 #include "../core/lrg-detmath-private.h"
 #include "../ground/lrg-ground-wheel.h"
 #include "../physics/lrg-dynamics-private.h"
@@ -205,6 +207,7 @@ struct _LrgMotorVehicle
 	gdouble             turns, pulls;  /* rad/s and N m of the crank, or of the rotor of an electric one */
 	gdouble             motor_pulls, motor_takes;   /* N m, and W of its battery */
 	gboolean            uses_fuel;
+	gboolean            stepped;          /* since somebody asked; not saved */
 	gdouble             starter_strength; /* said for each step by who knows of a battery */
 	gdouble             accessories[LRG_MOTOR_ACCESSORY_LAST]; /* N m at the crank, said for each step too */
 	gdouble             clutch_strength;  /* and by who knows of its lining */
@@ -295,8 +298,7 @@ lrg_motor_power_get_type (void)
 	return type;
 }
 
-/* ==========================================================================
- * Small sums
+/* =================================================================== * Small sums
  * ========================================================================== */
 
 static gdouble
@@ -403,8 +405,7 @@ tame (gdouble value,
 	return isfinite (value) ? CLAMP (value, least, most) : CLAMP (0.0, least, most);
 }
 
-/* ==========================================================================
- * What it is
+/* =================================================================== * What it is
  * ========================================================================== */
 
 void
@@ -682,8 +683,7 @@ lrg_motor_vehicle_spec_check (const LrgMotorVehicleSpec  *spec,
 	return lrg_traction_spec_check (&spec->motor, error);
 }
 
-/* ==========================================================================
- * Its shafts
+/* =================================================================== * Its shafts
  * ========================================================================== */
 
 static guint
@@ -836,8 +836,7 @@ build_train (LrgMotorVehicle *self)
 		join_axles (self, driven, n, goes_on);
 }
 
-/* ==========================================================================
- * Object
+/* =================================================================== * Object
  * ========================================================================== */
 
 static void
@@ -951,8 +950,7 @@ lrg_motor_vehicle_get_spec (LrgMotorVehicle     *self,
 	*out = self->spec;
 }
 
-/* ==========================================================================
- * Ground
+/* =================================================================== * Ground
  * ========================================================================== */
 
 /* What one ray found, as the wheel feels it: how deep the tire is in it, and which way
@@ -1175,6 +1173,7 @@ feel_ground (LrgMotorVehicle *self,
 	under->what.friction = 1.0;
 	under->what.slide_friction = 0.0;
 	under->what.wetness = 0.0;
+	under->what.water = 0.0;
 	under->what.firm = 0.0;
 	under->what.soil = NULL;
 	if (self->ground != NULL)
@@ -1182,6 +1181,7 @@ feel_ground (LrgMotorVehicle *self,
 	under->what.friction = tame (under->what.friction, 0.0, 10.0);
 	under->what.slide_friction = tame (under->what.slide_friction, 0.0, 1.0);
 	under->what.wetness = tame (under->what.wetness, 0.0, 1.0);
+	under->what.water = tame (under->what.water, 0.0, 10.0);
 	under->what.firm = tame (under->what.firm, 0.0, 1.0);
 	if (LRG_IS_GROUND (under->what.soil))
 		feel_soil (wheel, hub, ahead, radius, twins);
@@ -1189,8 +1189,7 @@ feel_ground (LrgMotorVehicle *self,
 		under->what.soil = NULL;
 }
 
-/* ==========================================================================
- * The underside of an axle
+/* =================================================================== * The underside of an axle
  * ========================================================================== */
 
 /* where the middle of an axle is, from the balance point; that of an independent one is
@@ -1360,8 +1359,7 @@ step_housing (LrgMotorVehicle *self,
 	}
 }
 
-/* ==========================================================================
- * Steering
+/* =================================================================== * Steering
  * ========================================================================== */
 
 /* Where each wheel points.  With @ackermann all of them turn about one point, on the line
@@ -1392,8 +1390,7 @@ steer_wheels (LrgMotorVehicle *self)
 	}
 }
 
-/* ==========================================================================
- * Step
+/* =================================================================== * Step
  * ========================================================================== */
 
 /* the directions of a wheel */
@@ -1476,6 +1473,7 @@ step_tire (LrgMotorVehicle *self,
 		in.friction = under->what.friction;
 		in.slide_friction = under->what.slide_friction;
 		in.wetness = under->what.wetness;
+		in.water = under->what.water;
 		if (under->stands.load > 0.0 && under->stands.give > 0.0)
 		{
 			in.friction = MIN (under->stands.shear, 10.0);
@@ -2340,12 +2338,12 @@ before_substep (LrgDynamicsWorld *world,
 			push_back (world, housing->body, housing->push, housing->point);
 	}
 	tell (self, &body);
+	self->stepped = TRUE;
 	/* an engine that runs shakes its car awake, and what takes from the battery has to be counted */
 	(void) lrg_dynamics_world_set_allow_sleep (world, self->body, !self->engine_did.running && !self->controls.starter && !(self->spec.power == LRG_MOTOR_POWER_ELECTRIC && (self->controls.throttle > 0.0 || (self->battery_load > 0.0 && self->uses_fuel))), NULL);
 }
 
-/* ==========================================================================
- * Its place in a world
+/* =================================================================== * Its place in a world
  * ========================================================================== */
 
 gboolean
@@ -2469,8 +2467,7 @@ lrg_motor_vehicle_settle (LrgMotorVehicle *self)
 		tell (self, &body);
 }
 
-/* ==========================================================================
- * Driving
+/* =================================================================== * Driving
  * ========================================================================== */
 
 static void
@@ -2841,8 +2838,7 @@ lrg_motor_vehicle_get_bent (LrgMotorVehicle *self,
 		*toe = bent[4];
 }
 
-/* ==========================================================================
- * Looking at it
+/* =================================================================== * Looking at it
  * ========================================================================== */
 
 gboolean
@@ -2944,6 +2940,118 @@ _lrg_motor_vehicle_put_reading (LrgMotorVehicle       *self,
                                 const LrgMotorReading *reading)
 {
 	self->reading = *reading;
+}
+
+gdouble
+_lrg_motor_vehicle_get_rack (LrgMotorVehicle *self)
+{
+	return self->steer;
+}
+
+/* Shows what another machine worked out.  The engine runs at the revs that it is told, so that
+ * its sound and smoke are those of that throttle, and turns nothing. */
+gboolean
+_lrg_motor_vehicle_take_stepped (LrgMotorVehicle *self)
+{
+	const gboolean stepped = self->stepped;
+
+	self->stepped = FALSE;
+	return stepped;
+}
+
+void
+_lrg_motor_vehicle_show (LrgMotorVehicle       *self,
+                         LrgDynamicsWorld      *world,
+                         guint                  body_id,
+                         const LrgVehicleShown *shown,
+                         gdouble                seconds)
+{
+	const gdouble speed = shown->rpm * 2.0 * G_PI / 60.0;
+	Body          body;
+	guint         i, k, m;
+
+	if (self->world != NULL)
+		return;
+	memset (&body, 0, sizeof body);
+	memcpy (body.place, shown->at, sizeof body.place);
+	memcpy (body.turn, shown->turn, sizeof body.turn);
+	memcpy (body.speed, shown->speed, sizeof body.speed);
+	memcpy (body.spin, shown->spin, sizeof body.spin);
+	find_axes (&body);
+	self->controls = shown->input.controls;
+	self->steer = tame (shown->rack, -1.0, 1.0);
+	steer_wheels (self);
+
+	if (self->spec.power != LRG_MOTOR_POWER_NONE && self->spec.power != LRG_MOTOR_POWER_ELECTRIC)
+	{
+		lrg_combustion_set_ignition (self->engine, shown->running);
+		if (shown->running && !lrg_combustion_is_running (self->engine))
+			(void) lrg_combustion_start (self->engine);
+		lrg_combustion_step (self->engine, self->controls.throttle, speed, seconds, &self->engine_did);
+	}
+	set_speed (self, self->crank, speed);
+	if (self->gearbox != NULL)
+	{
+		lrg_gearbox_set_mode (self->gearbox, shown->input.mode);
+		self->gearbox_did.gear = shown->gear;
+	}
+
+	/* the ground is felt here and now: it says what a tire sounds like and what it throws up */
+	self->world = world;
+	self->body = body_id;
+	for (i = 0; i < self->n_axles; i++)
+	{
+		Axle *axle = &self->axles[i];
+
+		for (k = 0; k < SIDES && 2 * i + k < shown->n_wheels; k++)
+			axle->did.height[k] = shown->wheels[2 * i + k].height;
+		for (k = 0; k < SIDES && 2 * i + k < shown->n_wheels; k++)
+		{
+			const LrgVehicleShownWheel *is = &shown->wheels[2 * i + k];
+			Wheel                      *wheel = &axle->wheels[k];
+			const gdouble               radius = lrg_tire_get_radius (wheel->tire);
+			gdouble                     ahead[3], aside[3], from[3], stands = radius;
+			Place                       place;
+
+			find_place (self, &body, i, k, &place);
+			cross (body.axes[1], place.axis, ahead);
+			(void) make_unit (ahead);
+			cross (ahead, body.axes[1], aside);
+			feel_ground (self, &body, place.hub, ahead, aside, radius, self->spec.axles[i].tire.width + self->spec.axles[i].twin, 0.1, axle->twins, wheel);
+			if (is->on_ground && wheel->under.near)
+			{
+				memcpy (from, place.hub, sizeof from);
+				add (from, wheel->under.point, -1.0);
+				/* what is seen stands on what is seen, also where the two grounds differ */
+				stands = CLAMP (dot (from, wheel->under.normal), 0.7 * radius, radius);
+			}
+			else
+				memcpy (wheel->under.normal, body.axes[1], sizeof wheel->under.normal);
+			memset (&wheel->did, 0, sizeof wheel->did);
+			wheel->did.loaded_radius = stands;
+			wheel->did.slide_speed = is->slides;
+			/* what slides rubs with some friction of 0.8 */
+			wheel->did.heat = 0.8 * is->load * is->slides / axle->twins;
+			wheel->did.grip = is->slides > 0.5 ? 1.0 : 0.0;
+			wheel->now.on_ground = is->on_ground && wheel->under.near;
+			wheel->now.load = is->load;
+			wheel->now.spin = is->spin;
+			wheel->now.turned = is->turned;
+			wheel->now.thrown = is->thrown;
+			wheel->now.soil = wheel->now.on_ground && wheel->under.what.soil != NULL && wheel->under.stands.load > 0.0 ? wheel->under.stands.soil : G_MAXUINT;
+			wheel->now.sunk = wheel->now.soil != G_MAXUINT ? MAX (wheel->under.stands.sunk, 0.0) : 0.0;
+			for (m = 0; m < 3; m++)
+				wheel->now.force[m] = (gfloat) (is->load * wheel->under.normal[m]);
+		}
+	}
+	tell (self, &body);
+	self->reading.rpm = shown->rpm;
+	self->reading.gear = shown->gear;
+	if (self->spec.power != LRG_MOTOR_POWER_ELECTRIC)
+		self->reading.running = shown->running;
+	self->reading.engine_torque = self->engine_did.torque;
+	self->world = NULL;
+	self->body = G_MAXUINT;
 }
 
 LrgTire *
@@ -3049,8 +3157,7 @@ lrg_motor_vehicle_get_housing_load (LrgMotorVehicle *self,
 	return axle < self->n_axles && self->spec.axles[axle].housing > 0.0 ? self->axles[axle].housing.load : 0.0;
 }
 
-/* ==========================================================================
- * State
+/* =================================================================== * State
  * ========================================================================== */
 
 static const gchar *
@@ -3411,6 +3518,7 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 	}
 	lrg_combustion_read (self->engine, &self->engine_did);
 	lrg_gearbox_read (self->gearbox, &self->gearbox_did);
+	self->stepped = FALSE;
 	steer_wheels (self);
 	{
 		Body body;
@@ -3427,4 +3535,118 @@ lrg_motor_vehicle_stateful_init (LrgSimStatefulInterface *iface)
 	iface->get_state_id = lrg_motor_vehicle_get_state_id;
 	iface->save_state = lrg_motor_vehicle_save_state;
 	iface->load_state = lrg_motor_vehicle_load_state;
+}
+
+/* =================================================================== * Another setup
+ * ========================================================================== */
+
+static gdouble
+get_speed (LrgMotorVehicle *self,
+           guint            shaft)
+{
+	LrgDriveShaft is;
+
+	return lrg_drive_train_get_shaft (self->train, shaft, &is) ? is.speed : 0.0;
+}
+
+/* Turns of the output shaft for one of the first driven wheel. */
+static gdouble
+get_final (const LrgMotorVehicle *self)
+{
+	guint i;
+
+	for (i = 0; i < self->n_axles; i++)
+		if (self->spec.axles[i].driven)
+			return self->spec.axles[i].ratio;
+	return 1.0;
+}
+
+gboolean
+_lrg_motor_vehicle_take_over (LrgMotorVehicle  *self,
+                              LrgMotorVehicle  *was,
+                              GError          **error)
+{
+	const LrgMotorVehicleSpec *old = &was->spec, *spec = &self->spec;
+	gdouble                   *mine[NUMBERS], *theirs[NUMBERS], *other[OTHERS], *others[OTHERS];
+	gdouble                    faster, before, now;
+	gboolean                   same = self->n_axles == was->n_axles && spec->power == old->power && spec->gearbox.kind == old->gearbox.kind &&
+	                                  spec->gearbox.n_forward == old->gearbox.n_forward && spec->gearbox.n_reverse == old->gearbox.n_reverse;
+	guint                      i, k, n;
+
+	for (i = 0; same && i < self->n_axles; i++)
+		same = spec->axles[i].driven == old->axles[i].driven && spec->axles[i].suspension.kind == old->axles[i].suspension.kind;
+	if (!same)
+	{
+		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "This is another vehicle, and not another setup of the same");
+		return FALSE;
+	}
+	n = list_numbers (self, mine);
+	(void) list_numbers (was, theirs);
+	for (i = 0; i < n; i++)
+		*mine[i] = *theirs[i];
+	self->fuel = MIN (self->fuel, spec->tank);
+	n = list_others (self, other);
+	(void) list_others (was, others);
+	for (i = 0; i < n; i++)
+		*other[i] = *others[i];
+	self->others.on = was->others.on;
+	self->others.knows = was->others.knows;
+	self->controls = was->controls;
+	self->uses_fuel = was->uses_fuel;
+	self->starter_strength = was->starter_strength;
+	self->clutch_strength = was->clutch_strength;
+	self->battery_load = was->battery_load;
+	memcpy (self->accessories, was->accessories, sizeof self->accessories);
+	self->along = was->along;
+	self->across = was->across;
+	self->layers = was->layers;
+
+	_lrg_combustion_take_over (self->engine, was->engine);
+	_lrg_gearbox_take_over (self->gearbox, was->gearbox);
+	_lrg_drive_aids_take_over (self->aids, was->aids);
+	for (i = 0; i < self->n_axles; i++)
+	{
+		Axle *axle = &self->axles[i], *last = &was->axles[i];
+
+		_lrg_suspension_take_over (axle->suspension, last->suspension);
+		axle->lining = last->lining;
+		memcpy (axle->housing.leans, last->housing.leans, sizeof axle->housing.leans);
+		/* locks that somebody let go stay so, if they are still locks */
+		if (spec->axles[i].sharing.kind == LRG_MOTOR_SPLIT_LOCKED && old->axles[i].sharing.kind == LRG_MOTOR_SPLIT_LOCKED)
+			(void) lrg_motor_vehicle_set_locked (self, i, last->locked);
+		for (k = 0; k < SIDES; k++)
+		{
+			Wheel *wheel = &axle->wheels[k], *had = &last->wheels[k];
+
+			_lrg_tire_take_over (wheel->tire, had->tire, spec->axles[i].pressure != old->axles[i].pressure);
+			wheel->track = had->track;
+			wheel->leans = had->leans;
+			memcpy (wheel->bent, had->bent, sizeof wheel->bent);
+			wheel->did = had->did;
+			wheel->now = had->now;
+			set_speed (self, wheel->shaft, get_speed (was, had->shaft));
+		}
+	}
+	if (spec->centre.kind == LRG_MOTOR_SPLIT_LOCKED && old->centre.kind == LRG_MOTOR_SPLIT_LOCKED)
+		(void) lrg_motor_vehicle_set_locked (self, LRG_MOTOR_VEHICLE_CENTRE, was->centre_locked);
+	(void) lrg_motor_vehicle_set_low (self, was->low);
+
+	/* The wheels turn as before, so what is ahead of them turns by the new ratios; that gears
+	 * meet at once is what a pit stop is for. */
+	faster = get_final (self) / get_final (was);
+	set_speed (self, self->crank, get_speed (was, was->crank));
+	for (i = 2; i < self->n_lengthwise; i++)
+		set_speed (self, self->lengthwise[i], faster * get_speed (was, was->lengthwise[MIN (i, was->n_lengthwise - 1)]));
+	before = lrg_gearbox_spec_get_ratio (&old->gearbox, was->gearbox_did.gear);
+	now = lrg_gearbox_spec_get_ratio (&spec->gearbox, was->gearbox_did.gear);
+	set_speed (self, self->input, get_speed (was, was->input) * (before != 0.0 ? faster * now / before : 1.0));
+	/* one without a clutch turns with it */
+	if (spec->power == LRG_MOTOR_POWER_ELECTRIC)
+		set_speed (self, self->crank, get_speed (self, self->input));
+
+	lrg_combustion_read (self->engine, &self->engine_did);
+	lrg_gearbox_read (self->gearbox, &self->gearbox_did);
+	self->reading = was->reading;
+	steer_wheels (self);
+	return TRUE;
 }

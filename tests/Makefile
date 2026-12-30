@@ -89,6 +89,9 @@ TEST_SOURCES := \
 	test-relay.c \
 	test-fan-out.c \
 	test-electric-net.c \
+	test-vehicle-rollback.c \
+	test-vehicle-net.c \
+	test-ground-net.c \
 	test-life-net.c \
 	test-nat-traversal.c \
 	test-lrgrelay.c \
@@ -280,10 +283,18 @@ TEST_SOURCES := \
 	test-car-systems.c \
 	test-car-crumple.c \
 	test-crash-test.c \
+	test-vehicle-setup.c \
+	test-vehicle-bench.c \
+	test-vehicle-telemetry.c \
+	test-vehicle-setup-view.c \
 	test-crumple-look.c \
 	test-crumple.c \
 	test-occupants.c \
 	test-towing.c \
+	test-drive-line.c \
+	test-ai-driver.c \
+	test-machine-operator.c \
+	test-ai-driver-level.c \
 	test-towing-level.c \
 	test-gauges.c \
 	test-car-electrics.c \
@@ -1025,7 +1036,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.50 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
-	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" LRG_HRTF_PATH="$(CURDIR)/../data/hrtf" LRG_CREATURE_PATH="$(CURDIR)/../data/creatures" LRG_ROUTINE_PATH="$(CURDIR)/../data/routines" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
+	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" LRG_HRTF_PATH="$(CURDIR)/../data/hrtf" LRG_CREATURE_PATH="$(CURDIR)/../data/creatures" LRG_ROUTINE_PATH="$(CURDIR)/../data/routines" LRG_VEHICLE_PATH="$(CURDIR)/../data/vehicles" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
 		--ldflags "$(DOC_SNIPPET_LDFLAGS)" --exec "$(LRG_EXEC_WRAPPER)" $(DOC_SNIPPET_PAGES),true)
 
 # libregnum and the bundled graylib share MAJOR.MINOR (AGENTS.md, Versioning)

@@ -49,6 +49,17 @@ make_connection_key (const gchar *road_id,
     return g_strdup_printf ("%s:%d", road_id, at_end ? 1 : 0);
 }
 
+/* takes a list out of the table without freeing it; the table's own key goes with it */
+static void
+steal_connections (GHashTable  *table,
+                   const gchar *key)
+{
+    gpointer old_key = NULL;
+
+    if (g_hash_table_steal_extended (table, key, &old_key, NULL))
+        g_free (old_key);
+}
+
 static void
 connection_target_free (ConnectionTarget *target)
 {
@@ -235,7 +246,7 @@ lrg_road_network_connect (LrgRoadNetwork *self,
     connections = g_list_append (connections, target);
 
     /* Update hash table (steal old list if exists) */
-    g_hash_table_steal (self->connections, key);
+    steal_connections (self->connections, key);
     g_hash_table_insert (self->connections, key, connections);
 
     return TRUE;
@@ -267,7 +278,7 @@ lrg_road_network_disconnect (LrgRoadNetwork *self,
         if (g_strcmp0 (t->road_id, to_road_id) == 0 && t->at_end == to_end)
         {
             /* Remove this connection */
-            g_hash_table_steal (self->connections, key);
+            steal_connections (self->connections, key);
             connections = g_list_remove_link (connections, l);
             connection_target_free (t);
             g_list_free (l);

@@ -28,6 +28,8 @@
 #include "../lrg-types.h"
 #include "../lrg-enums.h"
 #include "lrg-game-3d-template.h"
+#include "../vehicle/lrg-vehicle-controller.h"
+#include "../world3d/lrg-entity3d.h"
 
 G_BEGIN_DECLS
 
@@ -454,6 +456,52 @@ void lrg_racing_3d_template_set_grip (LrgRacing3DTemplate *self,
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_racing_3d_template_is_grounded (LrgRacing3DTemplate *self);
+
+/**
+ * lrg_racing_3d_template_set_entity:
+ * @self: a #LrgRacing3DTemplate
+ * @entity: (nullable): an entity with a `motor-vehicle3d`, or %NULL for none
+ *
+ * Races with a real vehicle of a level in place of the template's own arcade one. The keys and
+ * the gamepad then work its pedals and its wheel through an #LrgVehicleController, and place,
+ * heading and speed are read from it: laps, checkpoints, cameras and the speedometer go on as
+ * they are. Before the start its brakes are on.
+ *
+ * Its top speed, brakes and grip are those of the vehicle; the numbers of the template and its
+ * boost do nothing meanwhile. The game steps the #LrgWorld3D and draws it, and moves the entity
+ * itself where it wants it elsewhere.
+ *
+ * The entity is not kept alive.
+ *
+ * Since: 0.50
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_racing_3d_template_set_entity (LrgRacing3DTemplate *self,
+                                        LrgEntity3D         *entity);
+
+/**
+ * lrg_racing_3d_template_get_entity:
+ * @self: a #LrgRacing3DTemplate
+ *
+ * Returns: (transfer none) (nullable): the entity it races with
+ *
+ * Since: 0.50
+ */
+LRG_AVAILABLE_IN_ALL
+LrgEntity3D * lrg_racing_3d_template_get_entity (LrgRacing3DTemplate *self);
+
+/**
+ * lrg_racing_3d_template_get_controller:
+ * @self: a #LrgRacing3DTemplate
+ *
+ * For dead zones, sensitivities and shifting by hand.
+ *
+ * Returns: (transfer none) (nullable): what works the entity; %NULL without one
+ *
+ * Since: 0.50
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVehicleController * lrg_racing_3d_template_get_controller (LrgRacing3DTemplate *self);
 
 /* ==========================================================================
  * Boost System

@@ -32,6 +32,7 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
 #include "lrg-tire.h"
+#include "lrg-vehicle-setup-private.h"
 
 #define STATE_VERSION 1
 #define GRAVITY       9.81
@@ -87,6 +88,21 @@
 /* Part of the tread that is rubber and not groove.  Guess. */
 #define RUBBER_SHARE     0.7
 #define MOST_PRESSURE    2000.0
+/* Water: a tire floats from 6.35 km/h sqrt (kPa) on (Horne and Dreher, "Phenomena of Pneumatic
+ * Tire Hydroplaning", NASA TN D-2056, 1963), the lift goes by the square of the speed, and
+ * water drags by 1/2 rho 0.7 A v^2 (the same).  That it takes water which the grooves do not
+ * swallow is theirs too; how much they do is a guess, by the depth of the tread. */
+#define FLOATS_FROM      (6.35 / 3.6)
+#define WATER_DRAG       (0.5 * 1000.0 * 0.7)
+#define GROOVES_TAKE     0.3
+#define WATER_FULL       0.002      /* m above that and the rest of the tread: all of the lift */
+/* Chains, by the friction without them: twice on ice of 0.09, 1.6 times on snow of 0.22, from
+ * the ways to stop from 20 mph that are told of the tests of the National Safety Council, written
+ * from memory.  On dry asphalt a fifth less: a guess. */
+#define CHAINS_MOST      2.2
+#define CHAINS_FALL      2.6
+#define CHAINS_LEAST     0.8
+#define CHAINS_SNOW      (CHAINS_MOST * CHAINS_MOST / (4.0 * CHAINS_FALL))
 
 struct _LrgTire
 {
@@ -98,6 +114,7 @@ struct _LrgTire
 	gdouble     temperature;
 	gboolean    wears;
 	gboolean    warms;
+	gboolean    chained;       /* snow chains */
 	gdouble     bend[2];       /* m, along and across: +: pulls the hub to + */
 	gdouble     wound;         /* m that it rolled since it was unwound, within ROLL_WIND */
 
@@ -493,6 +510,29 @@ follow (LrgTire *self)
 	follow_tread (self);
 }
 
+/* What a ground of @friction holds against steel links. */
+static gdouble
+chain (gdouble friction)
+{
+	if (friction < CHAINS_MOST / (2.0 * CHAINS_FALL))
+		return friction * (CHAINS_MOST - CHAINS_FALL * friction);
+	return MAX (CHAINS_SNOW, CHAINS_LEAST * friction);
+}
+
+/* The part of its load that @water bears at @speed. */
+static gdouble
+find_float (const LrgTire *self,
+            gdouble        water,
+            gdouble        speed)
+{
+	const gdouble deep = (water - GROOVES_TAKE * self->depth) / ((1.0 - GROOVES_TAKE) * self->depth + WATER_FULL);
+
+	if (deep <= 0.0)
+		return 0.0;
+	/* without air the carcass still presses a little */
+	return MIN (MIN (deep, 1.0) * speed * speed / (FLOATS_FROM * FLOATS_FROM * MAX (self->pressure, 20.0)), 1.0);
+}
+
 static gdouble
 get_deflection (const LrgTire *self,
                 gdouble        load)
@@ -622,6 +662,22 @@ lrg_tire_get_tread_depth (LrgTire *self)
 {
 	g_return_val_if_fail (LRG_IS_TIRE (self), 0.0);
 	return self->depth;
+}
+
+void
+lrg_tire_set_chains (LrgTire  *self,
+                     gboolean  chains)
+{
+	g_return_if_fail (LRG_IS_TIRE (self));
+
+	self->chained = chains != FALSE;
+}
+
+gboolean
+lrg_tire_get_chains (LrgTire *self)
+{
+	g_return_val_if_fail (LRG_IS_TIRE (self), FALSE);
+	return self->chained;
 }
 
 gboolean
@@ -942,6 +998,7 @@ lrg_tire_step (LrgTire            *self,
 	gdouble            slides = 0.0;
 	gdouble            give;
 	gdouble            length;
+	gdouble            water;
 	gdouble            wound;
 	gdouble            turn;
 	gdouble            roll;
@@ -966,6 +1023,9 @@ lrg_tire_step (LrgTire            *self,
 	wetness = take (in->wetness, 0.0, 1.0, &good);
 	give = take (in->ground_give, 0.0, 10.0, &good);
 	length = take (in->ground_length, 0.0, 100.0, &good);
+	water = take (in->water, 0.0, 10.0, &good);
+	if (self->chained)
+		friction = chain (friction);
 	if (give > 0.0)
 		slide = 1.0;
 	else if (slide == 0.0)
@@ -1011,6 +1071,15 @@ lrg_tire_step (LrgTire            *self,
 			contact.friction[i] *= friction;
 		most[i] = contact.friction[i] * load;
 		limit[i] = 3.0 * most[i] / contact.stiff[i];
+	}
+	if (water > 0.0 && give <= 0.0)
+	{
+		out->floats = find_float (self, water, fabs (vx));
+		for (i = 0; i < 2; i++)
+		{
+			most[i] *= 1.0 - out->floats;
+			limit[i] *= 1.0 - out->floats;
+		}
 	}
 	if (most[0] < 1e-6 || most[1] < 1e-6)
 	{
@@ -1116,6 +1185,9 @@ lrg_tire_step (LrgTire            *self,
 
 	out->spin_torque = out->roll_torque - out->fx * radius;
 	out->spin_slope += out->dfx_dspin * radius;
+	/* it pushes water out of the way, which holds the hub back and turns nothing */
+	if (water > 0.0 && give <= 0.0)
+		out->fx -= WATER_DRAG * spec->tread_width * MIN (water, self->radius) * (1.0 - 0.5 * out->floats) * vx * fabs (vx);
 	out->slip_ratio = (spin * radius - vx) / MAX (fabs (vx), 0.5);
 	out->slip_angle = lrg_det_atan2 (vy, MAX (fabs (vx), 0.5));
 	/* what goes in, less what the bend keeps */
@@ -1159,7 +1231,7 @@ lrg_tire_save_state (LrgSimStateful *stateful,
 	guint    i;
 
 	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
-	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->wears ? 1 : 0) | (self->warms ? 2 : 0)));
+	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->wears ? 1 : 0) | (self->warms ? 2 : 0) | (self->chained ? 4 : 0)));
 	for (i = 0; i < G_N_ELEMENTS (fields); i++)
 		lrg_state_buffer_write_double (buffer, get_field (&self->spec, i));
 	lrg_state_buffer_write_double (buffer, self->pressure);
@@ -1196,7 +1268,7 @@ lrg_tire_load_state (LrgSimStateful  *stateful,
 	wound = lrg_state_buffer_read_double (buffer);
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	if (version != STATE_VERSION || flags > 3 || !lrg_tire_spec_check (&spec, NULL) || !is_from (pressure, 0.0, MOST_PRESSURE) ||
+	if (version != STATE_VERSION || flags > 7 || !lrg_tire_spec_check (&spec, NULL) || !is_from (pressure, 0.0, MOST_PRESSURE) ||
 	    !is_from (depth, 0.0, spec.tread_depth) || !is_from (temperature, -100.0, 1000.0) || !is_from (bend[0], -1e6, 1e6) ||
 	    !is_from (bend[1], -1e6, 1e6) || !is_from (wound, -ROLL_WIND, ROLL_WIND))
 	{
@@ -1209,6 +1281,7 @@ lrg_tire_load_state (LrgSimStateful  *stateful,
 	self->temperature = temperature;
 	self->wears = (flags & 1) != 0;
 	self->warms = (flags & 2) != 0;
+	self->chained = (flags & 4) != 0;
 	self->bend[0] = bend[0];
 	self->bend[1] = bend[1];
 	self->wound = wound;
@@ -1241,5 +1314,26 @@ lrg_tire_init (LrgTire *self)
 	self->pressure = self->spec.nominal_pressure;
 	self->depth = self->spec.tread_depth;
 	self->temperature = 20.0;
+	follow (self);
+}
+
+/* ==========================================================================
+ * Another setup
+ * ========================================================================== */
+
+void
+_lrg_tire_take_over (LrgTire *self,
+                     LrgTire *was,
+                     gboolean refill)
+{
+	if (!refill)
+		self->pressure = was->pressure;
+	self->depth = MIN (was->depth, self->spec.tread_depth);
+	self->temperature = was->temperature;
+	self->wears = was->wears;
+	self->warms = was->warms;
+	self->bend[0] = was->bend[0];
+	self->bend[1] = was->bend[1];
+	self->wound = was->wound;
 	follow (self);
 }

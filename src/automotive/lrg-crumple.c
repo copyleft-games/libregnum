@@ -1206,6 +1206,20 @@ lrg_crumple_step_pair (LrgCrumple     *a,
 }
 
 void
+_lrg_crumple_put_node (LrgCrumple    *self,
+                       guint          node,
+                       const gdouble *moved)
+{
+	guint k;
+
+	if (node >= self->nodes->len || !(NODE (self, node)->mass > 0.0))
+		return;
+	for (k = 0; k < 3; k++)
+		NODE (self, node)->at[k] = NODE (self, node)->first[k] + moved[k];
+	memset (NODE (self, node)->speed, 0, sizeof NODE (self, node)->speed);
+}
+
+void
 lrg_crumple_rest (LrgCrumple *self)
 {
 	guint i;

@@ -470,6 +470,7 @@ PUBLIC_HEADERS := \
 	src/physics/lrg-collision-model.h \
 	src/physics/lrg-character-controller.h \
 	src/physics/lrg-dynamics.h \
+	src/physics/lrg-dynamics-state.h \
 	src/physics/lrg-physics-shape.h \
 	src/physics/lrg-collide.h \
 	src/physics/lrg-broadphase.h \
@@ -732,6 +733,10 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-tire-air-sound.h \
 	src/automotive/lrg-crumple-sound.h \
 	src/automotive/lrg-crash-test.h \
+	src/automotive/lrg-vehicle-setup.h \
+	src/automotive/lrg-vehicle-bench.h \
+	src/automotive/lrg-vehicle-telemetry.h \
+	src/automotive/lrg-vehicle-setup-view.h \
 	src/automotive/lrg-car-leaks.h \
 	src/automotive/lrg-car-leaks-component.h \
 	src/automotive/lrg-brake-glow-component.h \
@@ -747,6 +752,7 @@ PUBLIC_HEADERS := \
 	src/ground/lrg-ground.h \
 	src/ground/lrg-ground-shape.h \
 	src/ground/lrg-ground-wheel.h \
+	src/ground/lrg-ground-net.h \
 	src/ground/lrg-ground-tool.h \
 	src/ground/lrg-ground-component.h \
 	src/ground/lrg-ground-tool-component.h \
@@ -760,6 +766,12 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-tow-anchor.h \
 	src/automotive/lrg-tow-line.h \
 	src/automotive/lrg-winch.h \
+	src/automotive/lrg-drive-line.h \
+	src/automotive/lrg-drive-line-component.h \
+	src/automotive/lrg-drive-route.h \
+	src/automotive/lrg-motor-driver.h \
+	src/automotive/lrg-motor-driver-component.h \
+	src/automotive/lrg-machine-operator-component.h \
 	src/automotive/lrg-tow-anchor-component.h \
 	src/automotive/lrg-tow-line-component.h \
 	src/automotive/lrg-vehicle-winch-component.h \
@@ -780,6 +792,9 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-car-glass.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
+	src/automotive/lrg-motor-input.h \
+	src/automotive/lrg-vehicle-net.h \
+	src/automotive/lrg-vehicle-replica.h \
 	src/automotive/lrg-vehicle-systems.h \
 	src/automotive/lrg-combustion-sound.h \
 	src/automotive/lrg-tire-sound.h \
@@ -1803,6 +1818,7 @@ SOURCES := \
 	src/physics/lrg-collision-model.c \
 	src/physics/lrg-character-controller.c \
 	src/physics/lrg-dynamics.c \
+	src/physics/lrg-dynamics-state.c \
 	src/physics/lrg-body-state.c \
 	src/physics/lrg-physics-shape.c \
 	src/physics/lrg-collide.c \
@@ -1891,6 +1907,7 @@ SOURCES := \
 	src/net/lrg-net-client.c \
 	src/net/lrg-net-stats.c \
 	src/net/lrg-lag-compensator.c \
+	src/net/lrg-squeeze.c \
 	src/net/lrg-secure-link.c \
 	src/net/lrg-datagram-socket.c \
 	src/net/lrg-virtual-internet.c \
@@ -2136,6 +2153,10 @@ SOURCES := \
 	src/automotive/lrg-tire-air-sound.c \
 	src/automotive/lrg-crumple-sound.c \
 	src/automotive/lrg-crash-test.c \
+	src/automotive/lrg-vehicle-setup.c \
+	src/automotive/lrg-vehicle-bench.c \
+	src/automotive/lrg-vehicle-telemetry.c \
+	src/automotive/lrg-vehicle-setup-view.c \
 	src/automotive/lrg-muffled-sound.c \
 	src/automotive/lrg-car-leaks.c \
 	src/automotive/lrg-car-leaks-component.c \
@@ -2153,6 +2174,7 @@ SOURCES := \
 	src/ground/lrg-ground.c \
 	src/ground/lrg-ground-shape.c \
 	src/ground/lrg-ground-wheel.c \
+	src/ground/lrg-ground-net.c \
 	src/ground/lrg-ground-tool.c \
 	src/ground/lrg-ground-component.c \
 	src/ground/lrg-ground-tool-component.c \
@@ -2174,9 +2196,16 @@ SOURCES := \
 	src/automotive/lrg-occupant.c \
 	src/automotive/lrg-crumple-look.c \
 	src/automotive/lrg-restraint-look.c \
+	src/automotive/lrg-chain-look.c \
 	src/automotive/lrg-tow-anchor.c \
 	src/automotive/lrg-tow-line.c \
 	src/automotive/lrg-winch.c \
+	src/automotive/lrg-drive-line.c \
+	src/automotive/lrg-drive-line-component.c \
+	src/automotive/lrg-drive-route.c \
+	src/automotive/lrg-motor-driver.c \
+	src/automotive/lrg-motor-driver-component.c \
+	src/automotive/lrg-machine-operator-component.c \
 	src/automotive/lrg-tow-gear.c \
 	src/automotive/lrg-tow-anchor-component.c \
 	src/automotive/lrg-tow-line-component.c \
@@ -2208,6 +2237,10 @@ SOURCES := \
 	src/automotive/lrg-car-glass-row.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
+	src/automotive/lrg-motor-input.c \
+	src/automotive/lrg-vehicle-net.c \
+	src/automotive/lrg-vehicle-net-wire.c \
+	src/automotive/lrg-vehicle-replica.c \
 	src/automotive/lrg-vehicle-systems.c \
 	src/automotive/lrg-combustion-sound.c \
 	src/automotive/lrg-tire-sound.c \
@@ -3097,7 +3130,9 @@ SOURCES += \
 	src/editor/lrg-editor-server-ground.c \
 	src/editor/lrg-editor-vehicle.c \
 	src/editor/lrg-editor-towing.c \
+	src/editor/lrg-editor-drivers.c \
 	src/editor/lrg-editor-server-vehicle.c \
+	src/editor/lrg-editor-server-vehicle-setup.c \
 	src/editor/lrg-editor-life.c \
 	src/editor/lrg-editor-server-life.c \
 	src/editor/lrg-editor-bench.c \
@@ -3267,6 +3302,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-rows.c \
 	src/editor/ui/lrg-editor-power-panel.c \
 	src/editor/ui/lrg-editor-vehicle-panel.c \
+	src/editor/ui/lrg-editor-vehicle-tune.c \
 	src/editor/ui/lrg-editor-ground-panel.c \
 	src/editor/ui/lrg-editor-life-panel.c \
 	src/editor/ui/lrg-editor-materials-panel.c \

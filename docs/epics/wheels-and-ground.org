@@ -106,4 +106,4 @@ Motorcycles, trains, aircraft, farming tools; overhangs and tunnels in ground th
 | 2 Ground | released as 0.47.0 on 2026-12-30 |
 | 3 Inside | released as 0.48.0 on 2026-12-30 |
 | 4 Breaking and recovery | released as 0.49.0 on 2026-12-30 |
-| 5 Drivers and net | not begun |
+| 5 Drivers and net | released as 0.50.0 on 2026-12-30 |

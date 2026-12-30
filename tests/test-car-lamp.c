@@ -317,6 +317,46 @@ test_words (void)
 	g_object_set (is, "loads", "side: 0.3, brake,", NULL);
 }
 
+/* Mud on the body beside a lamp dims it, as much as it hides, and rain or a hose brings it back. */
+static void
+test_dirty (void)
+{
+	Lamp                             lamp;
+	g_autoptr(LrgEntity3D)           skin = lrg_entity3d_new_with_name ("Skin");
+	g_autoptr(LrgConditionComponent) remembers = lrg_condition_component_new ("mild-steel", 0.001);
+	LrgWorld3D                      *world;
+	g_autoptr(LrgMeshRendererComponent) shape = lrg_mesh_renderer_component_new ();
+	const gfloat                     place[3] = { 0.45f, 0.0f, 0.0f };
+	gfloat                           at[3];
+	gfloat                           clean, dirty;
+
+	open_lamp (&lamp, "low", NULL, FALSE, TRUE);
+	lrg_entity3d_set_position (lamp.entity, place);
+	world = lrg_entity3d_get_world (lamp.car.entity);
+	g_assert_true (lrg_entity3d_add_component (skin, LRG_COMPONENT (shape)));
+	g_object_set (remembers, "kinds", "mud", NULL);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (world)), "soaking", LRG_SUBSTANCE_SWITCH_ON);
+	g_assert_true (lrg_entity3d_add_component (skin, LRG_COMPONENT (remembers)));
+	lrg_entity3d_add_child (lamp.car.entity, skin);
+	throw_switch (&lamp, LRG_CAR_LIGHTS_LOW, 0);
+	play (&lamp, 600);
+	clean = get_glow (&lamp);
+	g_assert_cmpfloat (clean, >, 0.0f);
+	lrg_entity3d_get_world_position (lamp.entity, at);
+	g_assert_cmpfloat (lrg_condition_component_happen (remembers, "mud", at, 0.6, 0.5), >, 0.0);
+	play (&lamp, 60);
+	dirty = get_glow (&lamp);
+	g_test_message ("the lamp glows with %.2f, with mud on it %.2f", (gdouble) clean, (gdouble) dirty);
+	g_assert_cmpfloat (dirty, <, 0.6f * clean);
+	g_assert_cmpfloat (dirty, >, 0.0f);
+	/* the body is gone, and its dirt with it */
+	lrg_entity3d_remove_child (lamp.car.entity, skin);
+	g_clear_object (&skin);
+	play (&lamp, 600);
+	g_assert_cmpfloat (get_glow (&lamp), ==, clean);
+	test_car_close (&lamp.car);
+}
+
 /* What twenty lamps of a car cost with each picture. */
 static void
 test_cost (void)
@@ -599,6 +639,7 @@ main (int    argc,
 	g_test_add_func ("/car-lamp/own-lamp", test_own_lamp);
 	g_test_add_func ("/car-lamp/others", test_others);
 	g_test_add_func ("/car-lamp/words", test_words);
+	g_test_add_func ("/car-lamp/dirty", test_dirty);
 	g_test_add_func ("/car-lamp/cost", test_cost);
 	g_test_add_func ("/car-lamp/sound/horn", test_horn);
 	g_test_add_func ("/car-lamp/sound/click", test_click);

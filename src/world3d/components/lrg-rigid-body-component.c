@@ -73,6 +73,9 @@ struct _LrgRigidBodyComponent
 	gfloat               curr_pos[3];
 	gfloat               curr_rot[4];
 	gboolean             have_pose;
+	gboolean             is_aside;     /* drawn beside where it is */
+	gfloat               aside[3];
+	gfloat               aside_turn[4];
 	GArray              *touching;     /* guint body ids in contact last step */
 	GPtrArray           *touching_entities; /* LrgEntity3D, owned refs */
 };
@@ -662,7 +665,28 @@ client_interpolate (GObject          *client,
 	for (k = 0; k < 3; k++)
 		pos[k] = self->prev_pos[k] + (self->curr_pos[k] - self->prev_pos[k]) * alpha;
 	lrg_math3d_quat_slerp (self->prev_rot, self->curr_rot, alpha, rot);
+	if (self->is_aside)
+	{
+		gfloat turned[4];
+
+		for (k = 0; k < 3; k++)
+			pos[k] += self->aside[k];
+		lrg_math3d_quat_multiply (self->aside_turn, rot, turned);
+		memcpy (rot, turned, sizeof rot);
+	}
 	write_entity (self, entity, pos, rot);
+}
+
+void
+_lrg_rigid_body_component_set_aside (LrgRigidBodyComponent *self,
+                                     const gfloat          *offset,
+                                     const gfloat          *turn)
+{
+	self->is_aside = offset != NULL && turn != NULL;
+	if (!self->is_aside)
+		return;
+	memcpy (self->aside, offset, sizeof self->aside);
+	memcpy (self->aside_turn, turn, sizeof self->aside_turn);
 }
 
 static const LrgPhysicsClientClass body_client = {
