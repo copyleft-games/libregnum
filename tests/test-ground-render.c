@@ -758,6 +758,53 @@ test_draw_field (void)
 	stage_close (&stage);
 }
 
+/* What wheels throw over snow is there from the first grain, but a film of some hundredths of
+ * a millimetre is not seen; a layer is. */
+static void
+test_draw_film (void)
+{
+	guint                        snow = LRG_GROUND_SOIL_SNOW;
+	g_autoptr(LrgGround)         ground = NULL;
+	g_autoptr(LrgGroundRenderer) renderer = NULL;
+	LrgGroundLayer               layers[4];
+	LrgGroundSoil                gravel;
+	Stage                        stage;
+	Color                       *clean;
+	Color                       *film;
+	Color                       *layer;
+	guint                        n;
+
+	if (!have_window)
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	stage_open (&stage);
+	ground = make_ground (&snow);
+	renderer = lrg_ground_renderer_new (ground);
+	lrg_ground_renderer_set_field (renderer, 0.0, 0.0, 12.0, 12.0);
+	lrg_ground_renderer_set_budget (renderer, 4096);
+	clean = take (&stage, renderer, NULL, NULL, NULL);
+	g_assert_true (lrg_ground_get_soil (ground, LRG_GROUND_SOIL_GRAVEL, &gravel));
+	/* 0.03 mm over a place of 1 m */
+	g_assert_cmpfloat (lrg_ground_pour (ground, 0.8, 0.4, 1.0, LRG_GROUND_SOIL_GRAVEL, G_PI * 3e-5 * gravel.density), >, 0.0);
+	n = lrg_ground_get_layers (ground, 0.8, 0.4, layers);
+	g_assert_cmpuint (n, ==, 2);
+	g_assert_cmpuint (layers[1].soil, ==, LRG_GROUND_SOIL_GRAVEL);
+	g_assert_cmpfloat (layers[1].thickness, <, 5e-4);
+	film = take (&stage, renderer, NULL, NULL, NULL);
+	g_assert_cmpuint (count_other (clean, film, 12), <, WIDE * HIGH / 200);
+	/* 3 cm */
+	(void) lrg_ground_pour (ground, 0.8, 0.4, 1.0, LRG_GROUND_SOIL_GRAVEL, G_PI * 0.03 * gravel.density);
+	layer = take (&stage, renderer, NULL, NULL, NULL);
+	g_assert_cmpuint (count_other (clean, layer, 40), >, WIDE * HIGH / 10);
+	UnloadImageColors (clean);
+	UnloadImageColors (film);
+	UnloadImageColors (layer);
+	lrg_ground_renderer_release_gpu (renderer);
+	stage_close (&stage);
+}
+
 /* Small pieces sent one after the other make the same picture as all at once. */
 static void
 test_draw_pieces (void)
@@ -1592,6 +1639,7 @@ main (int    argc,
 	g_test_add_func ("/ground/render/weather", test_weather);
 	g_test_add_func ("/ground/render/weather-cost", test_weather_cost);
 	g_test_add_func ("/ground/render/draw/field", test_draw_field);
+	g_test_add_func ("/ground/render/draw/film", test_draw_film);
 	g_test_add_func ("/ground/render/draw/pieces", test_draw_pieces);
 	g_test_add_func ("/ground/render/draw/cut", test_draw_cut);
 	g_test_add_func ("/ground/render/draw/origin", test_draw_origin);
