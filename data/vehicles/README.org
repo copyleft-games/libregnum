@@ -18,7 +18,7 @@ Three cars that show what the vehicles of libregnum can do. They are part of lib
 | =stage/= | a level with the three side by side, for pictures; not installed |
 | =make-vehicles.py= | writes all of it but the =.vehicle.yaml= files and =stage/=; =--check= compares |
 
-Files name each other from the folder above this one (=vehicles/coupe/body.mesh.yaml=): that folder must be a search path of the asset manager, the project, or the current folder. =lrgeditor= finds the cars of a level only from the current folder, so start it in =data/=: =cd data && lrgeditor -p . -l vehicles/stage/vehicles.rlevel=.
+Files name each other from the folder above this one (=vehicles/coupe/body.mesh.yaml=): that folder must be a search path of the asset manager, the project, or the current folder. In =lrgeditor=, /Create > Vehicles/ copies a car with its files into the project. To open the stage here: =cd data && lrgeditor -p . -l vehicles/stage/vehicles.rlevel=.
 
 * Frame
 +X forward, +Y up, +Z right, metres. The origin is on the ground midway between the axles. The origin of a node is its hinge, spindle or hub.

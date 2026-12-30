@@ -31,7 +31,7 @@ A vehicle is drawn by a prefab whose nodes have names that the engine and your g
 :PROPERTIES:
 :CUSTOM_ID: auto-models-nodes
 :END:
-=motor-vehicle3d= moves the first three rows by itself ([[file:component.org#auto-level-entities][its entities]]). The others are for your game: nothing moves them yet. Angles are in radians and turn from the closed place.
+=motor-vehicle3d= moves the first three rows by itself ([[file:component.org::#auto-level-entities][its entities]]). The others are for your game: nothing moves them yet. Angles are in radians and turn from the closed place.
 
 | Node | Origin | Moves |
 |------+--------+-------|

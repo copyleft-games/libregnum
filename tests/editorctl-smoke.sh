@@ -1017,6 +1017,24 @@ sleep 0.4
 kill "$(cat "${work}/events.pid")" 2>/dev/null || true
 check 'events stream' "$(cat "${work}/events.out")" '"event":"changed"'
 
+# until_replies LAST FILE: waits until the replies with the ids 1 to LAST are in the file,
+# in any order, 60 s at most. A loaded machine takes longer than any fixed wait.
+until_replies () {
+	local i
+	local id=1
+
+	for (( i = 0; i < 300; i++ ))
+	do
+		while (( id <= ${1} )) && grep -q "\"id\":${id}[,}]" "${2}" 2>/dev/null
+		do
+			id=$(( id + 1 ))
+		done
+		(( id > ${1} )) && return 0
+		sleep 0.2
+	done
+	return 0
+}
+
 # MCP bridge (only when built with MCP).
 if "${ctl}" mcp </dev/null 2>&1 | grep -q 'without MCP'
 then
@@ -1029,9 +1047,10 @@ else
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_node","arguments":{"node":"nope"}}}
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"data_list","arguments":{}}}
 {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"air_info","arguments":{}}}'
-	# Keep stdin open briefly, as real MCP clients do, so every reply is
-	# written before the session ends.
-	out="$({ printf '%s\n' "${mcp_in}"; sleep 2; } | timeout 20 "${ctl}" mcp 2>&1)"
+	# Keep stdin open until all replies are there, as real MCP clients do.
+	# shellcheck disable=SC2094 # the replies are read while they are written, on purpose
+	{ printf '%s\n' "${mcp_in}"; until_replies 6 "${work}/mcp.out"; } | timeout 90 "${ctl}" mcp >"${work}/mcp.out" 2>&1
+	out="$(<"${work}/mcp.out")"
 	check 'mcp initialize' "${out}" '"name":"libregnum-editor"'
 	check 'mcp tools/list' "${out}" '"name":"create_node"'
 	check 'mcp power tools' "${out}" '"name":"power_connect"'
@@ -1126,13 +1145,15 @@ editor_pid=''
 # In-process MCP: lrgeditor --mcp, stdout must stay pure JSON-RPC.
 if "${editor}" --help 2>/dev/null | grep -q -- '--mcp'
 then
-	out="$({ printf '%s\n' \
+	# shellcheck disable=SC2094 # as above
+	{ printf '%s\n' \
 		'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' \
 		'{"jsonrpc":"2.0","method":"notifications/initialized"}' \
 		'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"editor_info","arguments":{}}}' \
 		'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"air_info","arguments":{}}}' \
-		'{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"air_show","arguments":{"page":"nowhere"}}}'; sleep 2; } \
-		| timeout 30 "${editor}" --mcp --settings "${work}/editor.yaml" "${work}/game" 2>/dev/null)"
+		'{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"air_show","arguments":{"page":"nowhere"}}}'; until_replies 4 "${work}/mcp-in.out"; } \
+		| timeout 90 "${editor}" --mcp --settings "${work}/editor.yaml" "${work}/game" >"${work}/mcp-in.out" 2>/dev/null
+	out="$(<"${work}/mcp-in.out")"
 	check 'lrgeditor --mcp answers' "${out}" 'game/levels/main.rlevel'
 	check 'lrgeditor --mcp air_info' "$(grep -F '"id":3,' <<<"${out}")" 'findings'
 	check 'lrgeditor --mcp error of a long tool' "$(grep -F '"id":4,' <<<"${out}")" '"isError":true'
