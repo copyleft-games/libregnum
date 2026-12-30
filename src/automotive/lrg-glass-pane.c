@@ -82,7 +82,7 @@ static const gdouble halves[LRG_GLASS_LAYER_LAST] = { 0.004, 0.02, 0.05, 0.02, 0
 /* of what is left behind by a blade: kg/m2 of a good one */
 #define BLADE_LEAVES 0.0015
 
-typedef gfloat *Layers[LRG_GLASS_LAYER_LAST];
+typedef gdouble *Layers[LRG_GLASS_LAYER_LAST];
 
 struct _LrgGlassPane
 {
@@ -101,8 +101,8 @@ struct _LrgGlassPane
 
 	/* what changes */
 	Layers         is;
-	gfloat        *heat;          /* °C: near 0 it has more digits than K */
-	gfloat        *was;           /* of the look before; only while it works */
+	gdouble       *heat;          /* °C */
+	gdouble       *was;           /* of the look before; only while it works */
 	gdouble        owed;          /* s since the last look */
 	gdouble        gained;
 	gdouble        lost;
@@ -359,10 +359,10 @@ make_cells (LrgGlassPane       *self,
 	self->blown = g_new0 (gfloat, self->n);
 	self->warmed = g_new0 (gfloat, self->n);
 	self->wired = g_new0 (gfloat, self->n);
-	self->heat = g_new0 (gfloat, self->n);
-	self->was = g_new0 (gfloat, self->n);
+	self->heat = g_new0 (gdouble, self->n);
+	self->was = g_new0 (gdouble, self->n);
 	for (i = 0; i < LRG_GLASS_LAYER_LAST; i++)
-		self->is[i] = g_new0 (gfloat, self->n);
+		self->is[i] = g_new0 (gdouble, self->n);
 	lay_out (self);
 }
 
@@ -413,7 +413,7 @@ lrg_glass_pane_new (const LrgGlassSpec  *spec,
 	make_cells (self, spec);
 	temperature = sane (temperature, 200.0, 400.0) - HUMID_ZERO;
 	for (i = 0; i < self->n; i++)
-		self->heat[i] = (gfloat) temperature;
+		self->heat[i] = temperature;
 	return self;
 }
 
@@ -442,20 +442,20 @@ static gdouble
 see_through (LrgGlassPane *self,
              guint         i)
 {
-	const gfloat water = self->is[LRG_GLASS_LAYER_WATER][i];
+	const gdouble water = self->is[LRG_GLASS_LAYER_WATER][i];
 	gdouble      clear = 1.0;
 	guint        k;
 
 	for (k = 0; k < LRG_GLASS_LAYER_ANTIFREEZE; k++)
 	{
-		const gdouble is = (gdouble) self->is[k][i];
+		const gdouble is = self->is[k][i];
 
 		if (is > 0.0 && k != LRG_GLASS_LAYER_WATER)
 			clear *= halves[k] * halves[k] / ((is + halves[k]) * (is + halves[k]));
 	}
 	/* drops bend what is behind them; between them the glass is clear */
-	if (water > 0.0f)
-		clear *= 1.0 - 0.75 * (gdouble) water / ((gdouble) water + halves[LRG_GLASS_LAYER_WATER]);
+	if (water > 0.0)
+		clear *= 1.0 - 0.75 * water / (water + halves[LRG_GLASS_LAYER_WATER]);
 	return clear;
 }
 
@@ -480,7 +480,7 @@ look (LrgGlassPane *self)
 				continue;
 			here = see_through (self, i);
 			clear += here;
-			warm += (gdouble) self->heat[i] + HUMID_ZERO;
+			warm += self->heat[i] + HUMID_ZERO;
 			n++;
 			if (!all && fabs (place_x (self, c) - spec->view_x) <= 0.5 * spec->view_width && fabs (place_y (self, r) - spec->view_y) <= 0.5 * spec->view_height)
 			{
@@ -546,7 +546,8 @@ prepare (LrgGlassPane        *self,
 	w->around = radiates * t * t * t;
 	/* a clear sky is colder than the air (Swinbank 1963); clouds are as warm as it */
 	sky = 0.0552 * t * sqrt (t);
-	w->sky = GLASS_GLOWS * STEFAN * 0.5 * (1.0 + level) * (1.0 - in->clouds) * MAX (t * t * t * t - sky * sky * sky * sky, 0.0);
+	/* near the horizon it is as warm as the air: Walton (1983), as EnergyPlus has it */
+	w->sky = GLASS_GLOWS * STEFAN * 0.5 * (1.0 + level) * sqrt (0.5 * (1.0 + level)) * (1.0 - in->clouds) * MAX (t * t * t * t - sky * sky * sky * sky, 0.0);
 	w->sun = GLASS_SUN * in->sun;
 	dense = _lrg_humid_density (t, in->pressure);
 	w->moist = in->humidity * _lrg_humid_over_water (t);
@@ -573,9 +574,9 @@ static gdouble
 settle (gdouble  temperature,
         gdouble  moist,
         gdouble  reach,
-        gfloat  *wet,
-        gfloat  *frost,
-        gfloat  *ice,
+        gdouble *wet,
+        gdouble *frost,
+        gdouble *ice,
         gdouble *joules)
 {
 	const gboolean cold = temperature < HUMID_ZERO;
@@ -587,34 +588,34 @@ settle (gdouble  temperature,
 	{
 		if (cold)
 		{
-			*frost += (gfloat) comes;
+			*frost += comes;
 			*joules += comes * (HUMID_LATENT + HUMID_MELT);
 		}
 		else
 		{
-			*wet += (gfloat) comes;
+			*wet += comes;
 			*joules += comes * HUMID_LATENT;
 		}
 		return comes;
 	}
-	there = (gdouble) *wet + (gdouble) *frost + (ice != NULL ? (gdouble) *ice : 0.0);
+	there = *wet + *frost + (ice != NULL ? *ice : 0.0);
 	if (there <= 0.0)
 		return 0.0;
 	/* a few small drops have less surface than all of the glass */
 	leaves = MIN (-comes * CLAMP (there / 0.004, 0.25, 1.0), there);
 	there = 0.0;
-	some = MIN (leaves, (gdouble) *wet);
-	*wet -= (gfloat) some;
+	some = MIN (leaves, *wet);
+	*wet -= some;
 	*joules -= some * HUMID_LATENT;
 	there += some;
-	some = MIN (leaves - there, (gdouble) *frost);
-	*frost -= (gfloat) some;
+	some = MIN (leaves - there, *frost);
+	*frost -= some;
 	*joules -= some * (HUMID_LATENT + HUMID_MELT);
 	there += some;
 	if (ice != NULL)
 	{
-		some = MIN (leaves - there, (gdouble) *ice);
-		*ice -= (gfloat) some;
+		some = MIN (leaves - there, *ice);
+		*ice -= some;
 		*joules -= some * (HUMID_LATENT + HUMID_MELT);
 		there += some;
 	}
@@ -623,14 +624,14 @@ settle (gdouble  temperature,
 
 /* Melts of @from into @to what @spare J/m2 can. */
 static gdouble
-melt (gfloat  *from,
-      gfloat  *to,
+melt (gdouble *from,
+      gdouble *to,
       gdouble  spare)
 {
-	const gdouble some = MIN ((gdouble) *from, spare / HUMID_MELT);
+	const gdouble some = MIN (*from, spare / HUMID_MELT);
 
-	*from -= (gfloat) some;
-	*to += (gfloat) some;
+	*from -= some;
+	*to += some;
 	return some * HUMID_MELT;
 }
 
@@ -648,37 +649,37 @@ work_cells (LrgGlassPane        *self,
 		for (c = 0; c < columns; c++)
 		{
 			const guint i = r * columns + c;
-			gfloat     *fog = &self->is[LRG_GLASS_LAYER_FOG][i];
-			gfloat     *rime = &self->is[LRG_GLASS_LAYER_FROST_INSIDE][i];
-			gfloat     *water = &self->is[LRG_GLASS_LAYER_WATER][i];
-			gfloat     *frost = &self->is[LRG_GLASS_LAYER_FROST][i];
-			gfloat     *ice = &self->is[LRG_GLASS_LAYER_ICE][i];
-			gfloat     *snow = &self->is[LRG_GLASS_LAYER_SNOW][i];
-			gfloat     *spirit = &self->is[LRG_GLASS_LAYER_ANTIFREEZE][i];
+			gdouble     *fog = &self->is[LRG_GLASS_LAYER_FOG][i];
+			gdouble     *rime = &self->is[LRG_GLASS_LAYER_FROST_INSIDE][i];
+			gdouble     *water = &self->is[LRG_GLASS_LAYER_WATER][i];
+			gdouble     *frost = &self->is[LRG_GLASS_LAYER_FROST][i];
+			gdouble     *ice = &self->is[LRG_GLASS_LAYER_ICE][i];
+			gdouble     *snow = &self->is[LRG_GLASS_LAYER_SNOW][i];
+			gdouble     *spirit = &self->is[LRG_GLASS_LAYER_ANTIFREEZE][i];
 			gdouble     t, open, covers, joules = 0.0, came, share, film, near_t, near_v;
 			gdouble     gives, takes, spare;
 
 			if (!self->inside[i])
 				continue;
-			t = (gdouble) self->was[i] + HUMID_ZERO;
+			t = self->was[i] + HUMID_ZERO;
 
 			/* what falls */
-			*water += (gfloat) w->rain;
-			*snow += (gfloat) w->snow;
-			self->is[LRG_GLASS_LAYER_DIRT][i] += (gfloat) w->dust;
+			*water += w->rain;
+			*snow += w->snow;
+			self->is[LRG_GLASS_LAYER_DIRT][i] += w->dust;
 			self->gained += (w->rain + w->snow) * w->area;
-			if (*snow > 0.0f)
+			if (*snow > 0.0)
 			{
 				/* loose flakes blow away; on a wet pane all of it slides */
-				gdouble goes = (gdouble) *snow * w->loose;
+				gdouble goes = *snow * w->loose;
 
-				if (*water > 0.03f && t >= HUMID_ZERO)
-					goes = MAX (goes, (gdouble) *snow * MIN (0.2 * w->seconds, 1.0));
-				*snow -= (gfloat) goes;
+				if (*water > 0.03 && t >= HUMID_ZERO)
+					goes = MAX (goes, *snow * MIN (0.2 * w->seconds, 1.0));
+				*snow -= goes;
 				self->lost += goes * w->area;
 			}
-			covers = 1.0 + (w->air + w->around) * (gdouble) *snow / (SNOW_DENSE * SNOW_LEADS);
-			open = CLAMP (1.0 - (gdouble) *snow / 0.3, 0.0, 1.0);
+			covers = 1.0 + (w->air + w->around) * *snow / (SNOW_DENSE * SNOW_LEADS);
+			open = CLAMP (1.0 - *snow / 0.3, 0.0, 1.0);
 
 			/* vapour on both sides */
 			if (open > 0.0)
@@ -702,13 +703,13 @@ work_cells (LrgGlassPane        *self,
 
 			/* warmth */
 			if (c > 0 && self->inside[i - 1])
-				joules += w->seconds * w->leads_x * ((gdouble) (self->was[i - 1] - self->was[i]));
+				joules += w->seconds * w->leads_x * ((self->was[i - 1] - self->was[i]));
 			if (c + 1 < columns && self->inside[i + 1])
-				joules += w->seconds * w->leads_x * ((gdouble) (self->was[i + 1] - self->was[i]));
+				joules += w->seconds * w->leads_x * ((self->was[i + 1] - self->was[i]));
 			if (r > 0 && self->inside[i - columns])
-				joules += w->seconds * w->leads_y * ((gdouble) (self->was[i - columns] - self->was[i]));
+				joules += w->seconds * w->leads_y * ((self->was[i - columns] - self->was[i]));
 			if (r + 1 < rows && self->inside[i + columns])
-				joules += w->seconds * w->leads_y * ((gdouble) (self->was[i + columns] - self->was[i]));
+				joules += w->seconds * w->leads_y * ((self->was[i + columns] - self->was[i]));
 			joules += w->seconds * ((w->sun * open) - w->sky / covers + w->watts * (gdouble) self->wired[i]);
 			gives = (w->air + w->around) / covers;
 			takes = w->holds + w->seconds * (gives + film + w->room);
@@ -733,32 +734,32 @@ work_cells (LrgGlassPane        *self,
 				spare = w->holds * (HUMID_ZERO - t);
 				spare -= melt (fog, rime, spare);
 				t = HUMID_ZERO - spare / w->holds;
-				if (*spirit > 0.0f && *water > 0.0f)
-					freezes -= ALCOHOL * (gdouble) *spirit / ((gdouble) *spirit + (gdouble) *water);
-				if (*water > 0.0f && t < freezes)
+				if (*spirit > 0.0 && *water > 0.0)
+					freezes -= ALCOHOL * *spirit / (*spirit + *water);
+				if (*water > 0.0 && t < freezes)
 				{
 					spare = w->holds * (freezes - t);
 					spare -= melt (water, ice, spare);
 					t = freezes - spare / w->holds;
 				}
 				/* and so that ice under alcohol melts again */
-				else if (*ice > 0.0f && *spirit > 0.0f && t > HUMID_ZERO - ALCOHOL * (gdouble) *spirit / ((gdouble) *spirit + (gdouble) *water + 1e-9))
+				else if (*ice > 0.0 && *spirit > 0.0 && t > HUMID_ZERO - ALCOHOL * *spirit / (*spirit + *water + 1e-9))
 				{
-					const gdouble melts = MIN ((gdouble) *ice, MIN (2.0 * (gdouble) *spirit, w->holds * 0.5 / HUMID_MELT));
+					const gdouble melts = MIN (*ice, MIN (2.0 * *spirit, w->holds * 0.5 / HUMID_MELT));
 
-					*ice -= (gfloat) melts;
-					*water += (gfloat) melts;
+					*ice -= melts;
+					*water += melts;
 					t -= melts * HUMID_MELT / w->holds;
 				}
 			}
 			/* alcohol dries faster than water; a guess: half of it in a minute or less */
-			if (*spirit > 0.0f)
+			if (*spirit > 0.0)
 			{
-				*spirit *= (gfloat) MAX (1.0 - w->seconds * (0.012 + 0.001 * in->wind), 0.0);
-				if (*spirit < 1e-5f)
-					*spirit = 0.0f;
+				*spirit *= MAX (1.0 - w->seconds * (0.012 + 0.001 * in->wind), 0.0);
+				if (*spirit < 1e-5)
+					*spirit = 0.0;
 			}
-			self->heat[i] = (gfloat) (t - HUMID_ZERO);
+			self->heat[i] = (t - HUMID_ZERO);
 		}
 }
 
@@ -773,9 +774,9 @@ run (LrgGlassPane  *self,
      gdouble        area)
 {
 	const guint columns = self->spec.columns, rows = self->spec.rows;
-	gfloat     *is = self->is[layer];
-	gfloat     *dirt = layer == LRG_GLASS_LAYER_WATER ? self->is[LRG_GLASS_LAYER_DIRT] : NULL;
-	gfloat     *spirit = layer == LRG_GLASS_LAYER_WATER ? self->is[LRG_GLASS_LAYER_ANTIFREEZE] : NULL;
+	gdouble     *is = self->is[layer];
+	gdouble     *dirt = layer == LRG_GLASS_LAYER_WATER ? self->is[LRG_GLASS_LAYER_DIRT] : NULL;
+	gdouble     *spirit = layer == LRG_GLASS_LAYER_WATER ? self->is[LRG_GLASS_LAYER_ANTIFREEZE] : NULL;
 	gdouble     left = 0.0;
 	guint       k, c;
 
@@ -790,31 +791,31 @@ run (LrgGlassPane  *self,
 			gdouble     goes, part;
 			gint        to = -1;
 
-			if (!self->inside[i] || (gdouble) is[i] <= stays)
+			if (!self->inside[i] || is[i] <= stays)
 				continue;
-			goes = share * ((gdouble) is[i] - stays);
-			part = goes / (gdouble) is[i];
+			goes = share * (is[i] - stays);
+			part = goes / is[i];
 			if (upward && r + 1 < rows && self->inside[i + columns])
 				to = (gint) (i + columns);
 			else if (!upward && r > 0 && self->inside[i - columns])
 				to = (gint) (i - columns);
-			is[i] -= (gfloat) goes;
+			is[i] -= goes;
 			if (to >= 0)
-				is[to] += (gfloat) goes;
+				is[to] += goes;
 			else
 				left += goes * area;
-			if (spirit != NULL && spirit[i] > 0.0f)
+			if (spirit != NULL && spirit[i] > 0.0)
 			{
-				const gfloat some = spirit[i] * (gfloat) part;
+				const gdouble some = spirit[i] * part;
 
 				spirit[i] -= some;
 				if (to >= 0)
 					spirit[to] += some;
 			}
 			/* a third of the dirt goes along; a guess */
-			if (dirt != NULL && dirt[i] > 0.0f)
+			if (dirt != NULL && dirt[i] > 0.0)
 			{
-				const gfloat some = 0.3f * dirt[i] * (gfloat) part;
+				const gdouble some = 0.3 * dirt[i] * part;
 
 				dirt[i] -= some;
 				if (to >= 0)
@@ -925,13 +926,13 @@ lrg_glass_pane_add (LrgGlassPane  *self,
 	amount = CLAMP (amount, -1000.0, 1000.0);
 	for (i = 0; i < self->n; i++)
 	{
-		const gdouble was = (gdouble) self->is[layer][i];
+		const gdouble was = self->is[layer][i];
 		gdouble       some;
 
 		if (!self->inside[i])
 			continue;
-		self->is[layer][i] = (gfloat) CLAMP (was + amount, 0.0, 1000.0);
-		some = ((gdouble) self->is[layer][i] - was) * self->across * self->up;
+		self->is[layer][i] = CLAMP (was + amount, 0.0, 1000.0);
+		some = (self->is[layer][i] - was) * self->across * self->up;
 		if (is_water (layer) && some > 0.0)
 			self->gained += some;
 		else if (is_water (layer))
@@ -971,8 +972,8 @@ lrg_glass_pane_spray (LrgGlassPane *self,
 
 			if (!self->inside[i] || dx * dx + dy * dy > radius * radius || stays >= water)
 				continue;
-			self->is[LRG_GLASS_LAYER_WATER][i] += (gfloat) (each * (1.0 - antifreeze));
-			self->is[LRG_GLASS_LAYER_ANTIFREEZE][i] += (gfloat) (each * antifreeze);
+			self->is[LRG_GLASS_LAYER_WATER][i] += (each * (1.0 - antifreeze));
+			self->is[LRG_GLASS_LAYER_ANTIFREEZE][i] += (each * antifreeze);
 			stays += each * area;
 		}
 	self->gained += stays * (1.0 - antifreeze);
@@ -1016,9 +1017,9 @@ lrg_glass_pane_scrape (LrgGlassPane *self,
 			share = CLAMP ((0.5 * width - beside) / edge + 0.5, 0.0, 1.0);
 			for (k = LRG_GLASS_LAYER_FROST; k <= LRG_GLASS_LAYER_SNOW; k++)
 			{
-				const gdouble some = share * (gdouble) self->is[k][i] * (k == LRG_GLASS_LAYER_ICE ? 0.9 : 1.0);
+				const gdouble some = share * self->is[k][i] * (k == LRG_GLASS_LAYER_ICE ? 0.9 : 1.0);
 
-				self->is[k][i] -= (gfloat) some;
+				self->is[k][i] -= some;
 				off += some;
 			}
 		}
@@ -1053,7 +1054,7 @@ lrg_glass_pane_wipe (LrgGlassPane *self,
 	const gdouble all = to - from;
 	const gdouble way = all < 0.0 ? -1.0 : 1.0;
 	gdouble       a[2], b[2], m[2], edge, area, pushed = 0.0;
-	gfloat       *water, *snow, *dirt, *spirit;
+	gdouble       *water, *snow, *dirt, *spirit;
 	gint          low_c, high_c, low_r, high_r, r, c;
 
 	g_return_val_if_fail (LRG_IS_GLASS_PANE (self), 0.0);
@@ -1086,7 +1087,7 @@ lrg_glass_pane_wipe (LrgGlassPane *self,
 			const gdouble x = place_x (self, (guint) c) - pivot_x;
 			const gdouble y = place_y (self, (guint) r) - pivot_y;
 			gdouble       far, share, keeps, goes[4];
-			gfloat       *layers[4];
+			gdouble       *layers[4];
 			gint          next;
 			guint         k;
 
@@ -1101,12 +1102,12 @@ lrg_glass_pane_wipe (LrgGlassPane *self,
 				continue;
 			keeps = BLADE_LEAVES;
 			if (wear > 0.0)
-				keeps += wear * hash ((guint32) (far / 0.015)) * (gdouble) water[i];
-			goes[0] = share * MAX ((gdouble) water[i] - keeps, 0.0);
-			goes[1] = share * (gdouble) snow[i];
+				keeps += wear * hash ((guint32) (far / 0.015)) * water[i];
+			goes[0] = share * MAX (water[i] - keeps, 0.0);
+			goes[1] = share * snow[i];
 			/* wet dirt goes, dry dirt smears */
-			goes[2] = share * (gdouble) dirt[i] * (water[i] > 0.01f ? 0.85 : 0.1);
-			goes[3] = share * (gdouble) spirit[i] * (water[i] > 0.0f ? goes[0] / (gdouble) water[i] : 1.0);
+			goes[2] = share * dirt[i] * (water[i] > 0.01 ? 0.85 : 0.1);
+			goes[3] = share * spirit[i] * (water[i] > 0.0 ? goes[0] / water[i] : 1.0);
 			layers[0] = water;
 			layers[1] = snow;
 			layers[2] = dirt;
@@ -1115,9 +1116,9 @@ lrg_glass_pane_wipe (LrgGlassPane *self,
 			next = find_cell (self, pivot_x + far * b[0] - way * 1.05 * edge * b[1], pivot_y + far * b[1] + way * 1.05 * edge * b[0]);
 			for (k = 0; k < 4; k++)
 			{
-				layers[k][i] -= (gfloat) goes[k];
+				layers[k][i] -= goes[k];
 				if (next >= 0)
-					layers[k][next] += (gfloat) goes[k];
+					layers[k][next] += goes[k];
 				else if (k < 2)
 					self->lost += goes[k] * area;
 			}
@@ -1155,9 +1156,9 @@ lrg_glass_pane_get_hold (LrgGlassPane *self,
 
 		n++;
 		if (before >= 0)
-			heavy += (gdouble) self->is[LRG_GLASS_LAYER_SNOW][before];
+			heavy += self->is[LRG_GLASS_LAYER_SNOW][before];
 		if (under >= 0 && side == 0.0)
-			frozen += (gdouble) self->is[LRG_GLASS_LAYER_ICE][under] + 0.2 * (gdouble) self->is[LRG_GLASS_LAYER_FROST][under];
+			frozen += self->is[LRG_GLASS_LAYER_ICE][under] + 0.2 * self->is[LRG_GLASS_LAYER_FROST][under];
 	}
 	if (n == 0)
 		return 0.0;
@@ -1197,7 +1198,7 @@ lrg_glass_pane_get_at (LrgGlassPane  *self,
 	g_return_val_if_fail ((guint) layer < LRG_GLASS_LAYER_LAST, 0.0);
 
 	i = find_cell (self, x, y);
-	return i >= 0 ? (gdouble) self->is[layer][i] : 0.0;
+	return i >= 0 ? self->is[layer][i] : 0.0;
 }
 
 gdouble
@@ -1210,7 +1211,7 @@ lrg_glass_pane_get_temperature_at (LrgGlassPane *self,
 	g_return_val_if_fail (LRG_IS_GLASS_PANE (self), 0.0);
 
 	i = find_cell (self, x, y);
-	return i >= 0 ? (gdouble) self->heat[i] + HUMID_ZERO : 0.0;
+	return i >= 0 ? self->heat[i] + HUMID_ZERO : 0.0;
 }
 
 gdouble
@@ -1237,7 +1238,7 @@ lrg_glass_pane_get_total (LrgGlassPane  *self,
 	g_return_val_if_fail ((guint) layer < LRG_GLASS_LAYER_LAST, 0.0);
 
 	for (i = 0; i < self->n; i++)
-		all += (gdouble) self->is[layer][i];
+		all += self->is[layer][i];
 	return all * self->across * self->up;
 }
 
@@ -1324,7 +1325,7 @@ _lrg_glass_pane_fill_picture (LrgGlassPane *self,
 		for (k = 0; k < 8; k++)
 		{
 			guint8       *to = (k < 4 ? first : second) + i * 4 + k % 4;
-			const gdouble is = order[k] < LRG_GLASS_LAYER_LAST ? (gdouble) self->is[order[k]][at] : 0.0;
+			const gdouble is = order[k] < LRG_GLASS_LAYER_LAST ? self->is[order[k]][at] : 0.0;
 
 			*to = (guint8) (255.0 * is / (is + (order[k] < LRG_GLASS_LAYER_LAST ? halves[order[k]] : 1.0)) + 0.5);
 		}
@@ -1379,18 +1380,18 @@ lrg_glass_pane_save_state (LrgSimStateful *stateful,
 	lrg_state_buffer_write_double (buffer, self->lost);
 	for (i = 0; i < self->n; i++)
 		if (self->inside[i])
-			lrg_state_buffer_write_float (buffer, self->heat[i]);
+			lrg_state_buffer_write_double (buffer, self->heat[i]);
 	for (k = 0; k < LRG_GLASS_LAYER_LAST; k++)
 	{
 		gboolean any = FALSE;
 
 		for (i = 0; i < self->n && !any; i++)
-			any = self->is[k][i] != 0.0f;
+			any = self->is[k][i] != 0.0;
 		/* a layer that is not there takes one byte */
 		lrg_state_buffer_write_boolean (buffer, any);
 		for (i = 0; i < self->n && any; i++)
 			if (self->inside[i])
-				lrg_state_buffer_write_float (buffer, self->is[k][i]);
+				lrg_state_buffer_write_double (buffer, self->is[k][i]);
 	}
 }
 
@@ -1429,8 +1430,8 @@ lrg_glass_pane_load_state (LrgSimStateful  *stateful,
 		for (i = 0; i < next->n; i++)
 		{
 			if (next->inside[i])
-				next->heat[i] = lrg_state_buffer_read_float (buffer);
-			good = good && next->heat[i] >= -175.0f && next->heat[i] <= 330.0f;
+				next->heat[i] = lrg_state_buffer_read_double (buffer);
+			good = good && next->heat[i] >= -175.0 && next->heat[i] <= 330.0;
 		}
 		for (k = 0; k < LRG_GLASS_LAYER_LAST; k++)
 		{
@@ -1439,8 +1440,8 @@ lrg_glass_pane_load_state (LrgSimStateful  *stateful,
 			for (i = 0; i < next->n && any; i++)
 				if (next->inside[i])
 				{
-					next->is[k][i] = lrg_state_buffer_read_float (buffer);
-					good = good && next->is[k][i] >= -1.0f && next->is[k][i] <= 1e5f;
+					next->is[k][i] = lrg_state_buffer_read_double (buffer);
+					good = good && next->is[k][i] >= -1.0 && next->is[k][i] <= 1e5;
 				}
 		}
 		if (!lrg_state_buffer_check (buffer, error))

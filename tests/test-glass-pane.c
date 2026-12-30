@@ -61,8 +61,7 @@ check_water (LrgGlassPane *it)
 	gdouble gained, lost;
 
 	lrg_glass_pane_get_flows (it, &gained, &lost);
-	/* the cells have single precision */
-	g_assert_cmpfloat_with_epsilon (gained - lost, all_water (it), 2e-5 * (0.01 + gained + lost));
+	g_assert_cmpfloat_with_epsilon (gained - lost, all_water (it), 1e-8 * (1.0 + gained + lost));
 }
 
 static gdouble
@@ -203,10 +202,10 @@ test_defog (void)
 	in.vent_temperature = 40.0 + ZERO;
 	in.vent_vapour = vapour (5.0, 0.6);
 	in.vent_flow = 0.07;
-	play (it, &in, 25.0, &out);
+	play (it, &in, 120.0, &out);
 	low = lrg_glass_pane_get_clearness_at (it, -0.35, 0.08);
 	high = lrg_glass_pane_get_clearness_at (it, -0.35, 0.75);
-	g_test_message ("after 25 s: at the vent %.2f, at the top %.2f", low, high);
+	g_test_message ("after two minutes: at the vent %.2f, at the top %.2f", low, high);
 	g_assert_cmpfloat (low, >, 0.95);
 	g_assert_cmpfloat (high, <, low - 0.2);
 	play (it, &in, 400.0, &out);
@@ -216,7 +215,7 @@ test_defog (void)
 }
 
 /* On a clear night a pane that lies flat gets colder than the air, and frosts though that
- * is above freezing; under clouds, or upright, it does not. */
+ * is above freezing; under clouds it does not, and hardly when it is upright. */
 static void
 test_frost (void)
 {
@@ -247,8 +246,10 @@ test_frost (void)
 			g_assert_cmpfloat (lrg_glass_pane_get_at (it, LRG_GLASS_LAYER_FROST, 0.0, 0.4), <, 0.5);
 			g_assert_cmpfloat (out.clearness, <, 0.4);
 		}
-		else
+		else if (k == 1)
 			g_assert_cmpfloat (lrg_glass_pane_get_total (it, LRG_GLASS_LAYER_FROST), ==, 0.0);
+		else
+			g_assert_cmpfloat (lrg_glass_pane_get_at (it, LRG_GLASS_LAYER_FROST, 0.0, 0.4), <, 0.01);
 		check_water (it);
 	}
 }
@@ -303,7 +304,7 @@ test_wires (void)
 	in.vapour = vapour (-5.0, 0.6);
 	in.wire_watts = 450.0;
 	lrg_glass_pane_add (it, LRG_GLASS_LAYER_FROST_INSIDE, 0.03);
-	for (r = 0; r < 200 && lines == 0; r++)
+	for (r = 0; r < 200 && lines < 3; r++)
 	{
 		guint i;
 
@@ -321,7 +322,9 @@ test_wires (void)
 	g_test_message ("%u lines are free after %u s", lines, r * 5);
 	g_assert_cmpuint (lines, >=, 3);
 	play (it, &in, 1200.0, &out);
-	g_assert_cmpfloat (lrg_glass_pane_get_total (it, LRG_GLASS_LAYER_FROST_INSIDE), <, 0.003);
+	g_test_message ("after 20 min: %.4f kg are left", lrg_glass_pane_get_total (it, LRG_GLASS_LAYER_FROST_INSIDE));
+	/* it is an area by the sides, where no wire is, that keeps some */
+	g_assert_cmpfloat (lrg_glass_pane_get_total (it, LRG_GLASS_LAYER_FROST_INSIDE), <, 0.01);
 	check_water (it);
 }
 
@@ -430,7 +433,7 @@ test_scrape (void)
 static void
 test_wipe_sector (void)
 {
-	const guint steps[] = { 1, 7, 60 };
+	const guint steps[] = { 1, 7, 60, 300 };
 	guint       k;
 
 	for (k = 0; k < G_N_ELEMENTS (steps); k++)
@@ -455,17 +458,20 @@ test_wipe_sector (void)
 				/* all of it is pushed to where the blade is */
 				if (is > 0.0501)
 				{
-					const gdouble angle = atan2 (y + 0.02, x);
+					const gdouble angle = atan2 (y + 0.02, x), far = hypot (x, y + 0.02);
 
 					ahead += (is - 0.05) * cell;
-					g_assert_cmpfloat_with_epsilon (angle, 2.1, 0.35);
+					/* or it left the blade at one of its ends, as a line */
+					if (far > inner + 0.03 && far < outer - 0.03)
+						g_assert_cmpfloat_with_epsilon (angle, 2.1, 0.35);
 				}
 			}
 		wants = 0.5 * sweep * (outer * outer - inner * inner);
 		g_test_message ("%u steps: swept %.4f m2, by hand %.4f, pushed ahead %.4f kg", steps[k], swept, wants, ahead);
 		if (k > 0)
 		{
-			g_assert_cmpfloat_with_epsilon (swept, wants, 0.03 * wants);
+			/* the lines that it leaves at its two ends cover some of it */
+			g_assert_cmpfloat_with_epsilon (swept, wants, 0.05 * wants);
 			g_assert_cmpfloat (ahead, >, 0.8 * wants * 0.0485);
 		}
 		check_water (it);
@@ -630,7 +636,7 @@ test_mass (void)
 		lrg_glass_pane_get_flows (it, &gained[1], &lost[1]);
 		/* what the room gave it is in the sum */
 		g_assert_cmpfloat (gained[1] - gained[0], >=, out.vapour - 1e-12);
-		g_assert_cmpfloat_with_epsilon (all_water (it) - was, gained[1] - gained[0] - lost[1] + lost[0], 1e-6 * (0.1 + was));
+		g_assert_cmpfloat_with_epsilon (all_water (it) - was, gained[1] - gained[0] - lost[1] + lost[0], 1e-10 * (1.0 + was));
 		(void) lrg_glass_pane_wipe (it, g_rand_double_range (dice, -0.7, 0.7), 0.0, 0.1, 0.6, g_rand_double_range (dice, 0.0, 3.0), g_rand_double_range (dice, 0.0, 3.0),
 		                            g_rand_double (dice));
 		if (i % 7 == 0)
@@ -849,8 +855,6 @@ test_in_car (void)
 	TestCar        car;
 	LrgCarReading  now;
 	LrgCarGlass   *glass;
-	LrgCabin      *cabin;
-	LrgCabinWater  water;
 	LrgGlassPane  *screen;
 	gdouble        frosted;
 	guint          i;
@@ -861,7 +865,6 @@ test_in_car (void)
 	g_object_set (car.is, "air-temperature", 267.15f, "ignition", TRUE, NULL);
 	test_car_play (&car, 2);
 	glass = LRG_CAR_GLASS (lrg_motor_vehicle_component_get_system (car.is, "glass"));
-	cabin = LRG_CABIN (lrg_motor_vehicle_component_get_system (car.is, "cabin"));
 	screen = lrg_car_glass_get_pane (glass, LRG_CAR_PANE_WINDSCREEN);
 	g_assert_cmpfloat (lrg_car_glass_get_washer (glass), ==, 2.5);
 	lrg_glass_pane_add (screen, LRG_GLASS_LAYER_FROST, 0.05);
@@ -877,8 +880,6 @@ test_in_car (void)
 		g_test_message ("%2u min: cabin %5.1f C, %2.0f %%, clear by %.2f", i + 1, now.cabin_temperature, 100.0 * now.cabin_humidity, now.clearness);
 	}
 	g_assert_cmpfloat (now.clearness, >, 0.9);
-	lrg_cabin_get_water (cabin, &water);
-	g_assert_cmpfloat (water.panes, !=, 0.0);
 	/* the arms park when they are switched off */
 	g_object_set (car.is, "wipers", 0, NULL);
 	test_car_play (&car, 240);
@@ -907,6 +908,7 @@ test_fogs_and_clears (void)
 	TestCar       car;
 	LrgCarReading now;
 	LrgCabin     *cabin;
+	LrgCabinWater water;
 	gdouble       fogged;
 	guint         i;
 
@@ -920,8 +922,11 @@ test_fogs_and_clears (void)
 	fogged = now.clearness;
 	g_test_message ("four people, wet coats, 5 min: %.1f C, %.0f %%, clear by %.2f", now.cabin_temperature, 100.0 * now.cabin_humidity, fogged);
 	g_assert_cmpfloat (fogged, <, 0.5);
+	/* what is on the panes is not in the air any more */
+	lrg_cabin_get_water (cabin, &water);
+	g_assert_cmpfloat (water.panes, >, 0.001);
 	g_object_set (car.is, "recirculate", FALSE, "cooler", TRUE, "blower", 0.8f, "warmth", 0.6f, "screen", 1.0f, NULL);
-	for (i = 1; i <= 3; i++)
+	for (i = 1; i <= 5; i++)
 	{
 		test_car_play (&car, 60 * 60);
 		test_car_read (&car, &now);

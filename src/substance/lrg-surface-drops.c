@@ -3868,6 +3868,93 @@ lrg_surface_drops_wipe (LrgSurfaceDrops *self,
 	return all;
 }
 
+/* Whether @p is over the triangle @a @b @c, or under it, by no more than @reach. */
+static gboolean
+is_over (const gfloat *p,
+         const gfloat *a,
+         const gfloat *b,
+         const gfloat *c,
+         gfloat        reach)
+{
+	const gfloat u[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+	const gfloat v[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+	const gfloat o[3] = { p[0] - a[0], p[1] - a[1], p[2] - a[2] };
+	const gfloat n[3] = { u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0] };
+	const gfloat uu = DOT (u, u), uv = DOT (u, v), vv = DOT (v, v), ou = DOT (o, u), ov = DOT (o, v);
+	const gfloat size = uu * vv - uv * uv, off = DOT (o, n);
+	gfloat       s, t;
+
+	if (!(size > 1e-20f) || off * off > reach * reach * size)
+		return FALSE;
+	s = (ou * vv - ov * uv) / size;
+	t = (ov * uu - ou * uv) / size;
+	return s >= 0.0f && t >= 0.0f && s + t <= 1.0f;
+}
+
+gdouble
+lrg_surface_drops_wipe_along (LrgSurfaceDrops *self,
+                              const gfloat    *from_near,
+                              const gfloat    *from_far,
+                              const gfloat    *to_near,
+                              const gfloat    *to_far,
+                              gfloat           reach,
+                              gdouble          leaves)
+{
+	gdouble all = 0.0, stain = 0.0;
+	gfloat  b[3];
+	gint    tri;
+	guint   i;
+
+	g_return_val_if_fail (LRG_IS_SURFACE_DROPS (self), 0.0);
+	g_return_val_if_fail (from_near != NULL && from_far != NULL && to_near != NULL && to_far != NULL, 0.0);
+	if (!is_sane (from_near, 3) || !is_sane (from_far, 3) || !is_sane (to_near, 3) || !is_sane (to_far, 3))
+		return 0.0;
+	reach = (gfloat) sane (reach, 1e-6, 1e6, 0.01);
+	leaves = sane (leaves, 0.0, 1.0, 0.0);
+	for (i = 0; i < self->n; i++)
+	{
+		Drop *d = &self->drops[i];
+
+		if (d->dead)
+			continue;
+		frame_once (self, d);
+		if (!is_over (d->p, from_near, from_far, to_far, reach) && !is_over (d->p, from_near, to_far, to_near, reach))
+			continue;
+		if (leaves > 0.0 && roll (self) < leaves)
+			continue;
+		take_shed (d);
+		all += d->volume;
+		stain += d->stain;
+		kill_drop (self, (gint) i);
+	}
+	for (i = 0; i < self->n_wets; i++)
+	{
+		const guint   w = self->wets[i];
+		const gfloat *p = where_is (self, w)->p;
+
+		if (!is_over (p, from_near, from_far, to_far, reach) && !is_over (p, from_near, to_far, to_near, reach))
+			continue;
+		all += (1.0 - leaves) * self->film[w];
+		stain += (1.0 - leaves) * self->stain[w];
+		self->film[w] *= leaves;
+		self->stain[w] *= leaves;
+	}
+	if (all <= 0.0)
+	{
+		self->stain_left += stain;
+		return 0.0;
+	}
+	if (nearest (self, to_far, reach, &tri, b))
+		(void) put (self, tri, b, all, stain, NULL);
+	else
+	{
+		self->left += all;
+		self->stain_left += stain;
+	}
+	self->serial++;
+	return all;
+}
+
 /* ==========================================================================
  * What it is like
  * ========================================================================== */

@@ -853,6 +853,33 @@ gdouble lrg_surface_drops_wipe (LrgSurfaceDrops *self,
                                 gfloat           radius);
 
 /**
+ * lrg_surface_drops_wipe_along:
+ * @self: an #LrgSurfaceDrops
+ * @from_near: (array fixed-size=3): in the world, one end of a blade before it moved
+ * @from_far: (array fixed-size=3): its other end then
+ * @to_near: (array fixed-size=3): the first end after it moved
+ * @to_far: (array fixed-size=3): the other end then
+ * @reach: metres that the surface may be away from what the blade swept
+ * @leaves: 0 a new blade; 1 one that leaves all: the share that it passes over
+ *
+ * What a blade does that moves along the surface, such as that of a wiper: drops and film
+ * between where it was and where it is are pushed along to its far end and stay there. On a
+ * surface that is round, sweep in short steps. What finds no surface at that end has left.
+ *
+ * Returns: m3 that were pushed
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_surface_drops_wipe_along (LrgSurfaceDrops *self,
+                                      const gfloat    *from_near,
+                                      const gfloat    *from_far,
+                                      const gfloat    *to_near,
+                                      const gfloat    *to_far,
+                                      gfloat           reach,
+                                      gdouble          leaves);
+
+/**
  * lrg_surface_drops_advance:
  * @self: an #LrgSurfaceDrops
  * @dt: seconds, in one go up to half a second
