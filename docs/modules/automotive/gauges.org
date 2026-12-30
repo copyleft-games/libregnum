@@ -101,6 +101,7 @@ The numbers are those of =LrgCarReading=. A gauge multiplies them by its =scale=
 | =pitch= | degrees that the nose is up | -40 to 40 |
 | =roll= | degrees that it leans to the right | -40 to 40 |
 | =power= | kW from the battery of an electric car | -50 to 150 |
+| =hydraulics= | kPa behind the pump of a [[file:../machine/hydraulics.org][=hydraulics3d=]] | 0 to 400 bar |
 | =cabin-temperature=, =outside-temperature= | °C | a dial |
 | =odometer= | m | km as a number |
 | =warnings= | the bits of =LrgCarWarning= | nine lamps |
@@ -151,13 +152,13 @@ Each gauge:
 | =unit= | by what it shows | a word of at most 15 bytes |
 | =ends= | | two words in place of the first and last number, 7 bytes each |
 
-An unknown key is an error that names the gauge. Six sets come with the engine, in =vehicles/gauges=: =street=, =modern=, =digital=, =rally=, =truck=, =offroad=.
+An unknown key is an error that names the gauge. Seven sets come with the engine, in =vehicles/gauges=: =street=, =modern=, =digital=, =rally=, =truck=, =offroad=, and =machine= for bulldozers and excavators.
 
 ** =gauge3d=
 :PROPERTIES:
 :CUSTOM_ID: gauges-component
 :END:
-It belongs to the =motor-vehicle3d= on its entity or on the nearest one above. It lies in the plane of X and Z, is seen from +Y, and +X is up in its picture.
+It belongs to the =motor-vehicle3d= on its entity or on the nearest one above. Without one it reads a machine: the speed from the nearest =track-drive3d= above, the pressure from its =hydraulics3d=, and how it leans. It lies in the plane of X and Z, is seen from +Y, and +X is up in its picture.
 
 | Property | Range | Default | |
 |----------+-------+---------+-|
@@ -207,7 +208,7 @@ A rev counter fits the engine: it ends a little after the rev limit and is red f
 | nothing is seen | +Y of the entity must look at the camera; the dial has no back. Give it some =lift= when it lies in a face |
 | it stands on its side | +X of the entity is up |
 | =gauge3d: ...= in the log | the file is not found or wrong; the line says where |
-| the needle rests at its lower end | there is no =motor-vehicle3d= above it, or the ignition is off |
+| the needle rests at its lower end | there is neither a =motor-vehicle3d= nor a machine above it, or the ignition is off |
 | it is blurred from nearby | more =pixels= |
 
 ** See also

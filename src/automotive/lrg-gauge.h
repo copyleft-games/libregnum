@@ -63,6 +63,7 @@ GQuark lrg_gauge_error_quark (void);
  * @LRG_GAUGE_SHOWS_PITCH: degrees that the nose is up
  * @LRG_GAUGE_SHOWS_ROLL: degrees that it leans to the right
  * @LRG_GAUGE_SHOWS_POWER: kW that the battery of an electric car gives
+ * @LRG_GAUGE_SHOWS_HYDRAULICS: kPa behind the pump of a machine
  * @LRG_GAUGE_SHOWS_CABIN_TEMPERATURE: °C
  * @LRG_GAUGE_SHOWS_OUTSIDE_TEMPERATURE: °C
  * @LRG_GAUGE_SHOWS_ODOMETER: m that it has gone
@@ -93,6 +94,7 @@ typedef enum
 	LRG_GAUGE_SHOWS_PITCH,
 	LRG_GAUGE_SHOWS_ROLL,
 	LRG_GAUGE_SHOWS_POWER,
+	LRG_GAUGE_SHOWS_HYDRAULICS,
 	LRG_GAUGE_SHOWS_CABIN_TEMPERATURE,
 	LRG_GAUGE_SHOWS_OUTSIDE_TEMPERATURE,
 	LRG_GAUGE_SHOWS_ODOMETER,

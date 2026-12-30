@@ -1,0 +1,14 @@
+# The screen of a bulldozer or an excavator: the pressure of its oil, how fast it goes and
+# how it leans.
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+size: [10, 6.5]
+style: digital
+back: [0.012, 0.016, 0.022, 1]
+corner: 0.25
+gauges:
+  - {name: pressure, shows: hydraulics, at: [0.3, 0.4, 5.6, 5.6]}
+  - {name: speed, shows: speed, shape: number, at: [6.2, 0.4, 3.4, 1.9], digits: 1}
+  - {name: pitch, shows: pitch, shape: bar, at: [6.2, 2.7, 3.4, 1.4]}
+  - {name: roll, shows: roll, shape: bar, at: [6.2, 4.5, 3.4, 1.4]}

@@ -171,7 +171,7 @@ back_on_the_road (LrgMotorVehicle *vehicle)
 | =track-left=, =track-right= | empty: the shoes of a chain go here |
 | =sprocket-*=, =idler-*=, =roller-*-1=, =carrier-*-1= and so on | roll about Z |
 | =cab=, =door-left=, =seat=, =driver=, =lever-left=, =lever-right= | the cab; =driver= has no mesh |
-| =gauge-screen= | a blank screen |
+| =gauge-screen= | the screen; =gauge-machine= on it is the [[file:gauges.org][=gauge3d=]] with speed, pressure and lean |
 | =lamp-*=, =beacon= | lamps with a =lamp3d= |
 | =exhaust= | the end of the pipe |
 | bulldozer: =push-frame= > =blade=, =ripper= | what digs |

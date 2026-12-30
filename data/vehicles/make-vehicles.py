@@ -1732,6 +1732,8 @@ def make_cab(m: Machine, parent: str, cab: Cab, floor: float, seat_at: Point3, d
     m.part("cab", "monitor", "The instruments on their stalk.", union(
         box((0.035, 0.17, 0.24), (0, 0, 0), rot=(0, 0.35, -0.20), round_=0.012), capsule((0.02, -0.05, 0), (0.05, -0.42, 0.02), 0.016), color=[0.03, 0.03, 0.032]), "cabin-trim.rmat", (x + 0.62, y + 0.30, z + 0.33), 0.008, 0.0008, sharp=False, rot=(0.0, 0.0, 0.0))
     m.add("monitor", Node("gauge-screen", (-0.0185, 0.0038, -0.0068), (0, 0.35, -0.20), visual={"kind": "primitive", "primitive": "cube", "material": "vehicles/common/gauge.rmat", "params": {"size_x": 0.003, "size_y": 0.135, "size_z": 0.205}}))
+    # its +Y looks at the driver and its +X is up
+    m.add("gauge-screen", Node("gauge-machine", (-0.0025, 0.0, 0.0), (0, 0, QUARTER), note="what the screen shows", components=[{"type": "gauge3d", "props": {"file": "machine", "width": 0.20, "height": 0.13, "pixels": 1024}}]))
     if cab.door is not None:
         m.part("cab", "door-left", "The door; it opens about Y at its hinges.", cab.door_paint(), "paint-machine.rmat", door_hinge, 0.012, 0.0008)
         m.part("door-left", "door-seals", "The rubber round the panes of the door, and its handle.", union(cab.seals(True), color=BLACK), "trim.rmat", door_hinge, 0.011, 0.0012)

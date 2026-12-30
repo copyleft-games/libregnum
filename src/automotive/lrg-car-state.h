@@ -179,6 +179,7 @@ struct _LrgCarSwitches
  * @boost: kPa of the turbo above the air
  * @pitch: degrees that the nose is up
  * @roll: degrees that it leans to the right
+ * @hydraulics: kPa behind the pump of a machine; a car has none
  * @volts: V in the car
  * @amps: A into the battery; less than 0 out of it
  * @battery: 0 to 1, how full it is
@@ -213,6 +214,7 @@ struct _LrgCarReading
 	gdouble         boost;
 	gdouble         pitch;
 	gdouble         roll;
+	gdouble         hydraulics;
 	gdouble         volts;
 	gdouble         amps;
 	gdouble         battery;

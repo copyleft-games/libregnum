@@ -20,10 +20,12 @@
 #include "../core/lrg-prewarmable.h"
 #include "../graphics/lrg-gpu-thread-private.h"
 #include "../graphics/lrg-material.h"
+#include "../machine/lrg-hydraulics-component.h"
 #include "../paint/lrg-paint-renderer.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-gauge-component.h"
+#include "lrg-track-drive-component.h"
 #include "lrg-vehicle-part-private.h"
 
 #define SEGMENTS 48u
@@ -367,6 +369,43 @@ paint (LrgGaugeComponent *self)
 	return self->mesh != NULL;
 }
 
+/* A machine has no motor-vehicle3d: its tracks tell the speed, its pump the pressure, and
+ * how it leans is that of the entity that has them.  FALSE when nothing above has any. */
+static gboolean
+read_machine (LrgComponent  *component,
+              LrgCarReading *out)
+{
+	LrgEntity3D *entity;
+
+	for (entity = lrg_component_get_entity (component); entity != NULL; entity = lrg_entity3d_get_parent (entity))
+	{
+		LrgComponent *tracks = lrg_entity3d_get_component (entity, LRG_TYPE_TRACK_DRIVE_COMPONENT);
+		LrgComponent *pump = lrg_entity3d_get_component (entity, LRG_TYPE_HYDRAULICS_COMPONENT);
+		gfloat        at[16], value = 0.0f;
+
+		if (tracks == NULL && pump == NULL)
+			continue;
+		memset (out, 0, sizeof *out);
+		out->volts = 27.6;
+		if (tracks != NULL)
+		{
+			g_object_get (tracks, "speed", &value, NULL);
+			out->motor.speed = out->motor.dial_speed = (gdouble) value;
+		}
+		if (pump != NULL)
+		{
+			g_object_get (pump, "feed", &value, NULL);
+			out->hydraulics = 100.0 * MAX ((gdouble) value, 0.0);
+			g_object_get (pump, "running", &out->motor.running, NULL);
+		}
+		lrg_entity3d_get_world_matrix (entity, at);
+		out->pitch = asin (CLAMP ((gdouble) at[1], -1.0, 1.0)) * (180.0 / G_PI);
+		out->roll = asin (CLAMP (-(gdouble) at[9], -1.0, 1.0)) * (180.0 / G_PI);
+		return TRUE;
+	}
+	return FALSE;
+}
+
 /* ==== the component ==== */
 
 static void
@@ -409,6 +448,8 @@ lrg_gauge_component_late_update (LrgComponent *component,
 			lrg_gauge_set_set_reading (self->set, &nothing);
 		}
 	}
+	else if (carrier == NULL && read_machine (component, &reading))
+		lrg_gauge_set_set_reading (self->set, &reading);
 	/* a printed dial keeps its colours: the light around it does the rest */
 	lrg_gauge_set_set_light (self->set, self->screen ? (gdouble) lamps : 1.0);
 	if (self->fresh)

@@ -46,6 +46,7 @@
 #         lever-right
 #         monitor
 #           gauge-screen
+#             gauge-machine
 #         door-left
 #           door-seals
 #           window-door
@@ -237,162 +238,169 @@ nodes:
                     guid: 9e0a0005-0000-4000-8000-000000000022
                     transform: {location: [-0.0185, 0.0038, -0.0068], rotation: [0, 0.35, -0.2]}
                     visual: {kind: primitive, primitive: cube, material: vehicles/common/gauge.rmat, params: {size_x: 0.003, size_y: 0.135, size_z: 0.205}}
+                    children:
+                      # what the screen shows
+                      - name: gauge-machine
+                        guid: 9e0a0005-0000-4000-8000-000000000023
+                        transform: {location: [-0.0025, 0, 0], rotation: [0, 0, 1.5708]}
+                        components:
+                          - {type: gauge3d, props: {file: machine, width: 0.2, height: 0.13, pixels: 1024}}
               - name: door-left
-                guid: 9e0a0005-0000-4000-8000-000000000023
+                guid: 9e0a0005-0000-4000-8000-000000000024
                 transform: {location: [-0.86, 2, -0.72]}
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/door-left.mesh.yaml, material: vehicles/common/paint-machine.rmat}
                 children:
                   - name: door-seals
-                    guid: 9e0a0005-0000-4000-8000-000000000024
+                    guid: 9e0a0005-0000-4000-8000-000000000025
                     visual: {kind: mesh_asset, asset: vehicles/bulldozer/door-seals.mesh.yaml, material: vehicles/common/trim.rmat}
                   - name: window-door
-                    guid: 9e0a0005-0000-4000-8000-000000000025
+                    guid: 9e0a0005-0000-4000-8000-000000000026
                     visual: {kind: mesh_asset, asset: vehicles/bulldozer/window-door.mesh.yaml, material: vehicles/common/glass.rmat}
                   - name: window-door-low
-                    guid: 9e0a0005-0000-4000-8000-000000000026
+                    guid: 9e0a0005-0000-4000-8000-000000000027
                     visual: {kind: mesh_asset, asset: vehicles/bulldozer/window-door-low.mesh.yaml, material: vehicles/common/glass.rmat}
               - name: windscreen
-                guid: 9e0a0005-0000-4000-8000-000000000027
+                guid: 9e0a0005-0000-4000-8000-000000000028
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/windscreen.mesh.yaml, material: vehicles/common/glass.rmat}
               - name: window-side
-                guid: 9e0a0005-0000-4000-8000-000000000028
+                guid: 9e0a0005-0000-4000-8000-000000000029
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/window-side.mesh.yaml, material: vehicles/common/glass.rmat}
               - name: window-right
-                guid: 9e0a0005-0000-4000-8000-000000000029
+                guid: 9e0a0005-0000-4000-8000-00000000002a
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/window-right.mesh.yaml, material: vehicles/common/glass.rmat}
               - name: window-rear
-                guid: 9e0a0005-0000-4000-8000-00000000002a
+                guid: 9e0a0005-0000-4000-8000-00000000002b
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/window-rear.mesh.yaml, material: vehicles/common/glass.rmat}
               - name: cab-trim
-                guid: 9e0a0005-0000-4000-8000-00000000002b
+                guid: 9e0a0005-0000-4000-8000-00000000002c
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/cab-trim.mesh.yaml, material: vehicles/common/trim.rmat}
               - name: beacon
-                guid: 9e0a0005-0000-4000-8000-00000000002c
+                guid: 9e0a0005-0000-4000-8000-00000000002d
                 transform: {location: [-0.72, 3.14, 0], rotation: [0, 0, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/beacon.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
                 components:
                   - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.45, color-b: 0.04, glow: 1}}
               - name: lamp-front-left-housing
-                guid: 9e0a0005-0000-4000-8000-00000000002d
+                guid: 9e0a0005-0000-4000-8000-00000000002e
                 transform: {location: [0.02, 3.1, -0.55], rotation: [0, 0, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
                 children:
                   - name: lamp-front-left
-                    guid: 9e0a0005-0000-4000-8000-00000000002e
+                    guid: 9e0a0005-0000-4000-8000-00000000002f
                     transform: {rotation: [0, 0, 0]}
                     visual: {kind: mesh_asset, asset: vehicles/bulldozer/lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
                     components:
                       - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
                     children:
                       - name: lamp-front-left-beam
-                        guid: 9e0a0005-0000-4000-8000-00000000002f
+                        guid: 9e0a0005-0000-4000-8000-000000000030
                         transform: {location: [0.1, 0, 0], rotation: [-0.25, -1.5708, 0]}
                         visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3, range: 30, outer-angle: 65, cast_shadows: false}}
               - name: lamp-rear-left-housing
-                guid: 9e0a0005-0000-4000-8000-000000000030
+                guid: 9e0a0005-0000-4000-8000-000000000031
                 transform: {location: [-1.14, 3.1, -0.55], rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
                 children:
                   - name: lamp-rear-left
-                    guid: 9e0a0005-0000-4000-8000-000000000031
+                    guid: 9e0a0005-0000-4000-8000-000000000032
                     transform: {rotation: [0, 0, 0]}
                     visual: {kind: mesh_asset, asset: vehicles/bulldozer/lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
                     components:
                       - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
                     children:
                       - name: lamp-rear-left-beam
-                        guid: 9e0a0005-0000-4000-8000-000000000032
+                        guid: 9e0a0005-0000-4000-8000-000000000033
                         transform: {location: [0.1, 0, 0], rotation: [-0.25, -1.5708, 0]}
                         visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3, range: 30, outer-angle: 65, cast_shadows: false}}
               - name: lamp-front-right-housing
-                guid: 9e0a0005-0000-4000-8000-000000000033
+                guid: 9e0a0005-0000-4000-8000-000000000034
                 transform: {location: [0.02, 3.1, 0.55], rotation: [0, 0, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
                 children:
                   - name: lamp-front-right
-                    guid: 9e0a0005-0000-4000-8000-000000000034
+                    guid: 9e0a0005-0000-4000-8000-000000000035
                     transform: {rotation: [0, 0, 0]}
                     visual: {kind: mesh_asset, asset: vehicles/bulldozer/lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
                     components:
                       - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
                     children:
                       - name: lamp-front-right-beam
-                        guid: 9e0a0005-0000-4000-8000-000000000035
+                        guid: 9e0a0005-0000-4000-8000-000000000036
                         transform: {location: [0.1, 0, 0], rotation: [-0.25, -1.5708, 0]}
                         visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3, range: 30, outer-angle: 65, cast_shadows: false}}
               - name: lamp-rear-right-housing
-                guid: 9e0a0005-0000-4000-8000-000000000036
+                guid: 9e0a0005-0000-4000-8000-000000000037
                 transform: {location: [-1.14, 3.1, 0.55], rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
                 children:
                   - name: lamp-rear-right
-                    guid: 9e0a0005-0000-4000-8000-000000000037
+                    guid: 9e0a0005-0000-4000-8000-000000000038
                     transform: {rotation: [0, 0, 0]}
                     visual: {kind: mesh_asset, asset: vehicles/bulldozer/lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
                     components:
                       - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
                     children:
                       - name: lamp-rear-right-beam
-                        guid: 9e0a0005-0000-4000-8000-000000000038
+                        guid: 9e0a0005-0000-4000-8000-000000000039
                         transform: {location: [0.1, 0, 0], rotation: [-0.25, -1.5708, 0]}
                         visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3, range: 30, outer-angle: 65, cast_shadows: false}}
           - name: lift-cylinder-left-barrel
-            guid: 9e0a0005-0000-4000-8000-000000000039
+            guid: 9e0a0005-0000-4000-8000-00000000003a
             transform: {location: [1.66, 1.8, -0.63], rotation: [0, 0, -1.0738]}
             visual: {kind: mesh_asset, asset: vehicles/bulldozer/lift-cylinder-left-barrel.mesh.yaml, material: vehicles/common/paint-dark.rmat}
             components:
               - {type: cylinder3d, props: {to: lift-cylinder-left-rod, bore: 99.8, rod: 72, shortest: 0.6031, stroke: 1.0882, most-speed: 0.353}}
           - name: lift-cylinder-right-barrel
-            guid: 9e0a0005-0000-4000-8000-00000000003a
+            guid: 9e0a0005-0000-4000-8000-00000000003b
             transform: {location: [1.66, 1.8, 0.63], rotation: [0, 0, -1.0738]}
             visual: {kind: mesh_asset, asset: vehicles/bulldozer/lift-cylinder-right-barrel.mesh.yaml, material: vehicles/common/paint-dark.rmat}
             components:
               - {type: cylinder3d, props: {to: lift-cylinder-right-rod, bore: 99.8, rod: 72, shortest: 0.6031, stroke: 1.0882, most-speed: 0.353}}
           - name: ripper
-            guid: 9e0a0005-0000-4000-8000-00000000003b
+            guid: 9e0a0005-0000-4000-8000-00000000003c
             transform: {location: [-2, 0.72, 0]}
             visual: {kind: mesh_asset, asset: vehicles/bulldozer/ripper.mesh.yaml, material: vehicles/common/paint-dark.rmat}
             children:
               - name: ripper-cylinder-left-rod
-                guid: 9e0a0005-0000-4000-8000-00000000003c
+                guid: 9e0a0005-0000-4000-8000-00000000003d
                 transform: {location: [-0.62, 0.18, -0.3], rotation: [0, 0, 0.8124]}
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/ripper-cylinder-left-rod.mesh.yaml, material: vehicles/common/chrome.rmat}
               - name: ripper-cylinder-right-rod
-                guid: 9e0a0005-0000-4000-8000-00000000003d
+                guid: 9e0a0005-0000-4000-8000-00000000003e
                 transform: {location: [-0.62, 0.18, 0.3], rotation: [0, 0, 0.8124]}
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/ripper-cylinder-right-rod.mesh.yaml, material: vehicles/common/chrome.rmat}
           - name: ripper-cylinder-left-barrel
-            guid: 9e0a0005-0000-4000-8000-00000000003e
+            guid: 9e0a0005-0000-4000-8000-00000000003f
             transform: {location: [-1.9, 1.66, -0.3], rotation: [0, 0, -2.3292]}
             visual: {kind: mesh_asset, asset: vehicles/bulldozer/ripper-cylinder-left-barrel.mesh.yaml, material: vehicles/common/paint-dark.rmat}
           - name: ripper-cylinder-right-barrel
-            guid: 9e0a0005-0000-4000-8000-00000000003f
+            guid: 9e0a0005-0000-4000-8000-000000000040
             transform: {location: [-1.9, 1.66, 0.3], rotation: [0, 0, -2.3292]}
             visual: {kind: mesh_asset, asset: vehicles/bulldozer/ripper-cylinder-right-barrel.mesh.yaml, material: vehicles/common/paint-dark.rmat}
       - name: track-frame-left
-        guid: 9e0a0005-0000-4000-8000-000000000040
+        guid: 9e0a0005-0000-4000-8000-000000000041
         visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-frame-left.mesh.yaml, material: vehicles/common/paint-dark.rmat}
       - name: track-frame-right
-        guid: 9e0a0005-0000-4000-8000-000000000041
+        guid: 9e0a0005-0000-4000-8000-000000000042
         visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-frame-right.mesh.yaml, material: vehicles/common/paint-dark.rmat}
       # the first shoe of this chain; machine-parts3d adds the others
       - name: track-left
-        guid: 9e0a0005-0000-4000-8000-000000000042
+        guid: 9e0a0005-0000-4000-8000-000000000043
         children:
           - name: shoe-left
-            guid: 9e0a0005-0000-4000-8000-000000000043
+            guid: 9e0a0005-0000-4000-8000-000000000044
             transform: {location: [-1.7205, 0.3113, -0.94], rotation: [0, 0, 2.3472]}
             visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
       # the first shoe of this chain; machine-parts3d adds the others
       - name: track-right
-        guid: 9e0a0005-0000-4000-8000-000000000044
+        guid: 9e0a0005-0000-4000-8000-000000000045
         children:
           - name: shoe-right
-            guid: 9e0a0005-0000-4000-8000-000000000045
+            guid: 9e0a0005-0000-4000-8000-000000000046
             transform: {location: [-1.7205, 0.3113, 0.94], rotation: [0, 0, 2.3472]}
             visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
       - name: push-frame
-        guid: 9e0a0005-0000-4000-8000-000000000046
+        guid: 9e0a0005-0000-4000-8000-000000000047
         transform: {location: [-0.15, 0.5, 0]}
         visual: {kind: mesh_asset, asset: vehicles/bulldozer/push-frame.mesh.yaml, material: vehicles/common/paint-dark.rmat}
         physics:
@@ -407,7 +415,7 @@ nodes:
           - {type: joint3d, props: {kind: hinge, target-name: hull, collide: false, axis-x: 0, axis-y: 0, axis-z: -1, limits-enabled: true, limit-min: -0.1571, limit-max: 0.3316}}
         children:
           - name: blade
-            guid: 9e0a0005-0000-4000-8000-000000000047
+            guid: 9e0a0005-0000-4000-8000-000000000048
             transform: {location: [2.61, -0.04, 0]}
             visual: {kind: mesh_asset, asset: vehicles/bulldozer/blade.mesh.yaml, material: vehicles/common/paint-machine.rmat}
             physics:
@@ -420,28 +428,28 @@ nodes:
               - {type: joint3d, props: {kind: hinge, target-name: push-frame, collide: false, axis-x: -1, axis-y: 0, axis-z: 0, limits-enabled: true, limit-min: -0.1047, limit-max: 0.1047}}
             children:
               - name: blade-edge
-                guid: 9e0a0005-0000-4000-8000-000000000048
+                guid: 9e0a0005-0000-4000-8000-000000000049
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/blade-edge.mesh.yaml, material: vehicles/common/metal.rmat}
               - name: tilt-cylinder-rod
-                guid: 9e0a0005-0000-4000-8000-000000000049
+                guid: 9e0a0005-0000-4000-8000-00000000004a
                 transform: {location: [0.01, 0.66, -0.22], rotation: [-1.5708, 1.0775, -1.5708]}
                 visual: {kind: mesh_asset, asset: vehicles/bulldozer/tilt-cylinder-rod.mesh.yaml, material: vehicles/common/chrome.rmat}
               # the middle of the cutting edge, x to where it cuts
               - name: blade-tool
-                guid: 9e0a0005-0000-4000-8000-00000000004a
+                guid: 9e0a0005-0000-4000-8000-00000000004b
                 transform: {location: [0.445, -0.46, 0]}
                 components:
                   - {type: ground-tool3d, props: {width: 3.26, height: 1.4, arms: 1}}
           - name: lift-cylinder-left-rod
-            guid: 9e0a0005-0000-4000-8000-00000000004b
+            guid: 9e0a0005-0000-4000-8000-00000000004c
             transform: {location: [2.45, 0.12, -0.63], rotation: [0, 0, 2.0678]}
             visual: {kind: mesh_asset, asset: vehicles/bulldozer/lift-cylinder-left-rod.mesh.yaml, material: vehicles/common/chrome.rmat}
           - name: lift-cylinder-right-rod
-            guid: 9e0a0005-0000-4000-8000-00000000004c
+            guid: 9e0a0005-0000-4000-8000-00000000004d
             transform: {location: [2.45, 0.12, 0.63], rotation: [0, 0, 2.0678]}
             visual: {kind: mesh_asset, asset: vehicles/bulldozer/lift-cylinder-right-rod.mesh.yaml, material: vehicles/common/chrome.rmat}
           - name: tilt-cylinder-barrel
-            guid: 9e0a0005-0000-4000-8000-00000000004d
+            guid: 9e0a0005-0000-4000-8000-00000000004e
             transform: {location: [2.62, 0.12, -1.15], rotation: [1.5708, -1.0775, 1.5708]}
             visual: {kind: mesh_asset, asset: vehicles/bulldozer/tilt-cylinder-barrel.mesh.yaml, material: vehicles/common/paint-dark.rmat}
             components:

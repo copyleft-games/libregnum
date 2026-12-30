@@ -96,6 +96,7 @@ lrg_gauge_shows_get_type (void)
 			{ LRG_GAUGE_SHOWS_PITCH, "LRG_GAUGE_SHOWS_PITCH", "pitch" },
 			{ LRG_GAUGE_SHOWS_ROLL, "LRG_GAUGE_SHOWS_ROLL", "roll" },
 			{ LRG_GAUGE_SHOWS_POWER, "LRG_GAUGE_SHOWS_POWER", "power" },
+			{ LRG_GAUGE_SHOWS_HYDRAULICS, "LRG_GAUGE_SHOWS_HYDRAULICS", "hydraulics" },
 			{ LRG_GAUGE_SHOWS_CABIN_TEMPERATURE, "LRG_GAUGE_SHOWS_CABIN_TEMPERATURE", "cabin-temperature" },
 			{ LRG_GAUGE_SHOWS_OUTSIDE_TEMPERATURE, "LRG_GAUGE_SHOWS_OUTSIDE_TEMPERATURE", "outside-temperature" },
 			{ LRG_GAUGE_SHOWS_ODOMETER, "LRG_GAUGE_SHOWS_ODOMETER", "odometer" },
@@ -187,6 +188,7 @@ lrg_gauge_spec_init (LrgGaugeSpec  *spec,
 		{ 1.0, -40.0, 40.0, -30.0, 30.0, 20.0, 4, 0, "PITCH \302\260" },
 		{ 1.0, -40.0, 40.0, -30.0, 30.0, 20.0, 4, 0, "ROLL \302\260" },
 		{ 1.0, -50.0, 150.0, -1e9, 1e9, 50.0, 5, 0, "kW" },
+		{ 0.01, 0.0, 400.0, -1e9, 1e9, 100.0, 4, 0, "HYDR bar" },
 		{ 1.0, -10.0, 50.0, -1e9, 1e9, 20.0, 4, 0, "\302\260C" },
 		{ 1.0, -40.0, 50.0, -1e9, 1e9, 30.0, 3, 0, "\302\260C" },
 		{ 0.001, 0.0, 999999.0, -1e9, 1e9, 999999.0, 1, 0, "km" },
@@ -337,6 +339,8 @@ lrg_gauge_find_value (LrgGaugeShows        shows,
 		return reading->roll;
 	case LRG_GAUGE_SHOWS_POWER:
 		return reading->motor.battery_power * 0.001;
+	case LRG_GAUGE_SHOWS_HYDRAULICS:
+		return reading->hydraulics;
 	case LRG_GAUGE_SHOWS_CABIN_TEMPERATURE:
 		return reading->cabin_temperature;
 	case LRG_GAUGE_SHOWS_OUTSIDE_TEMPERATURE:

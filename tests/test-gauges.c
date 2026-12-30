@@ -48,7 +48,7 @@ test_values (void)
 		{ LRG_GAUGE_SHOWS_VOLTS, 13.7, 13.7 }, { LRG_GAUGE_SHOWS_AMPS, -22.0, -22.0 }, { LRG_GAUGE_SHOWS_BOOST, 80.0, 0.8 },
 		{ LRG_GAUGE_SHOWS_TIRE_PRESSURE, 190.0, 1.9 }, { LRG_GAUGE_SHOWS_BRAKE_PRESSURE, 5100.0, 51.0 }, { LRG_GAUGE_SHOWS_BRAKE_AIR, 840.0, 8.4 },
 		{ LRG_GAUGE_SHOWS_BRAKE_HEAT, 311.0, 311.0 }, { LRG_GAUGE_SHOWS_GEAR, 4.0, 4.0 }, { LRG_GAUGE_SHOWS_PITCH, 12.0, 12.0 },
-		{ LRG_GAUGE_SHOWS_ROLL, -7.0, -7.0 }, { LRG_GAUGE_SHOWS_POWER, 61.0, 61.0 }, { LRG_GAUGE_SHOWS_CABIN_TEMPERATURE, 21.0, 21.0 },
+		{ LRG_GAUGE_SHOWS_ROLL, -7.0, -7.0 }, { LRG_GAUGE_SHOWS_POWER, 61.0, 61.0 }, { LRG_GAUGE_SHOWS_HYDRAULICS, 25000.0, 250.0 }, { LRG_GAUGE_SHOWS_CABIN_TEMPERATURE, 21.0, 21.0 },
 		{ LRG_GAUGE_SHOWS_OUTSIDE_TEMPERATURE, -8.0, -8.0 }, { LRG_GAUGE_SHOWS_ODOMETER, 12345678.0, 12345.678 },
 		{ LRG_GAUGE_SHOWS_WARNINGS, 34.0, 34.0 }, { LRG_GAUGE_SHOWS_LAMPS, 5.0, 5.0 }
 	};
@@ -78,6 +78,7 @@ test_values (void)
 	car.brake_heat = 311.0;
 	car.pitch = 12.0;
 	car.roll = -7.0;
+	car.hydraulics = 25000.0;
 	car.cabin_temperature = 21.0;
 	car.outside_temperature = -8.0;
 	car.odometer = 12345678.0;
@@ -293,7 +294,7 @@ test_paint (void)
 static void
 test_files (void)
 {
-	static const gchar *const names[] = { "street", "modern", "digital", "rally", "truck", "offroad" };
+	static const gchar *const names[] = { "street", "modern", "digital", "rally", "truck", "offroad", "machine" };
 	g_autofree gchar         *folder = find_data ();
 	g_autoptr(LrgPaintList)   list = lrg_paint_list_new ();
 	guint                     i, k;
@@ -310,7 +311,7 @@ test_files (void)
 		g_assert_nonnull (set);
 		lrg_gauge_set_get_size (set, &wide, &high);
 		g_assert_cmpfloat (wide, >, high);
-		g_assert_nonnull (lrg_gauge_set_find (set, "revs"));
+		g_assert_cmpuint (lrg_gauge_set_get_n_gauges (set), >=, 4);
 		g_assert_null (lrg_gauge_set_find (set, "nothing"));
 		g_assert_null (lrg_gauge_set_get_gauge (set, lrg_gauge_set_get_n_gauges (set)));
 		memset (&car, 0, sizeof car);
@@ -319,7 +320,8 @@ test_files (void)
 		lrg_gauge_set_set_light (set, 0.5);
 		for (k = 0; k < 120; k++)
 			(void) lrg_gauge_set_step (set, 1.0 / 60.0);
-		g_assert_cmpfloat_with_epsilon (lrg_gauge_get_shown (lrg_gauge_set_find (set, "revs")), 2.0, 0.001);
+		if (lrg_gauge_set_find (set, "revs") != NULL)
+			g_assert_cmpfloat_with_epsilon (lrg_gauge_get_shown (lrg_gauge_set_find (set, "revs")), 2.0, 0.001);
 		lrg_gauge_set_jump (set);
 		(void) lrg_gauge_set_step (set, 1.0);
 		g_assert_false (lrg_gauge_set_step (set, 1.0));
@@ -485,6 +487,52 @@ test_dashboard (void)
 	test_car_close (&car);
 }
 
+/* The screen of an excavator, without any car. */
+static void
+test_machine (void)
+{
+	static const gchar yaml[] =
+		"type: level\nname: pit\nnodes:\n"
+		"  - name: Digger\n"
+		"    transform: {location: [0, 0, 0], rotation: [0, 0, 0.2]}\n"
+		"    components:\n"
+		"      - {type: hydraulics3d, props: {pressure: 250}}\n"
+		"    children:\n"
+		"      - name: Screen\n"
+		"        components:\n"
+		"          - {type: gauge3d, props: {file: \"%s\"}}\n"
+		"      - name: Other\n"
+		"        components:\n"
+		"          - {type: gauge3d, props: {shows: value}}\n";
+	g_autofree gchar             *folder = find_data ();
+	g_autofree gchar             *whole = g_canonicalize_filename (folder, NULL);
+	g_autofree gchar             *path = g_build_filename (whole, "machine.gauges.yaml", NULL);
+	g_autofree gchar             *text = g_strdup_printf (yaml, path);
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(GError)             error = NULL;
+	g_autoptr(LrgLevel)           level = lrg_level_serializer_load_from_data (serializer, text, -1, &error);
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	LrgGaugeComponent            *screen;
+	LrgComponent                 *pump;
+	LrgGaugeSet                  *set;
+	gfloat                        feed;
+	guint                         i;
+
+	g_assert_no_error (error);
+	lrg_world3d_ensure_physics (world);
+	g_assert_true (lrg_level_instantiate_3d (level, world, NULL, &error));
+	screen = (LrgGaugeComponent *) lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Screen"), LRG_TYPE_GAUGE_COMPONENT);
+	pump = lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Digger"), LRG_TYPE_HYDRAULICS_COMPONENT);
+	for (i = 0; i < 120; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	set = lrg_gauge_component_get_set (screen);
+	g_object_get (pump, "feed", &feed, NULL);
+	g_assert_cmpfloat_with_epsilon (lrg_gauge_get_shown (lrg_gauge_set_find (set, "pressure")), feed, 1.0);
+	g_assert_cmpfloat_with_epsilon (lrg_gauge_get_shown (lrg_gauge_set_find (set, "pitch")), 0.2 * 180.0 / G_PI, 0.1);
+	g_assert_cmpfloat_with_epsilon (lrg_gauge_get_shown (lrg_gauge_set_find (set, "roll")), 0.0, 0.1);
+	g_assert_cmpfloat (lrg_gauge_get_shown (lrg_gauge_set_find (set, "speed")), ==, 0.0);
+}
+
 /* Nothing of the car knows that it has a dashboard. */
 static void
 test_only_looks (void)
@@ -601,6 +649,7 @@ main (int    argc,
 	g_test_add_func ("/gauges/yaml", test_yaml);
 	g_test_add_func ("/gauges/by-hand", test_by_hand);
 	g_test_add_func ("/gauges/dashboard", test_dashboard);
+	g_test_add_func ("/gauges/machine", test_machine);
 	g_test_add_func ("/gauges/only-looks", test_only_looks);
 	g_test_add_func ("/gauges/gpu/picture", test_picture);
 	return g_test_run ();
