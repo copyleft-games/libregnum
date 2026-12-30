@@ -8,6 +8,7 @@
 #pragma once
 
 #include "lrg-ground.h"
+#include "lrg-ground-shape.h"
 #include "lrg-ground-tool.h"
 
 G_BEGIN_DECLS
@@ -183,6 +184,10 @@ G_GNUC_INTERNAL gboolean _lrg_ground_read_damp (LrgGround         *self,
                                                 guint              n_x,
                                                 guint              n_z,
                                                 LrgGroundDampCell *cells);
+
+/* As lrg_ground_set_shape() with a shape that is right, for an editor that looks at it: makes the
+ * tiles where the shape before was another, so that what draws the ground sees them change. */
+G_GNUC_INTERNAL gboolean _lrg_ground_change_shape (LrgGround *self, LrgGroundShape *shape, GError **error);
 
 /* Another number whenever anything in it is another */
 G_GNUC_INTERNAL guint _lrg_ground_get_revision (LrgGround *self);

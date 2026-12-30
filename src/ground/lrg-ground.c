@@ -217,11 +217,13 @@ top_of (const Column *c)
 	return top;
 }
 
-/* What is at a place by nature; @damp: its water, or NULL. */
+/* What is at a place by nature; @damp: its water, or NULL.  @shaped: what was shaped by hand
+ * is nature too */
 static void
-make_column (LrgGround *self,
+make_nature (LrgGround *self,
              gint       x,
              gint       z,
+             gboolean   shaped,
              Column    *c,
              Damp      *damp)
 {
@@ -252,10 +254,22 @@ make_column (LrgGround *self,
 		c->soils[c->n++] = (guint8) cover.soils[i];
 		deep += layer->thickness;
 	}
+	if (shaped && self->shape != NULL)
+		_lrg_ground_shape_cover (self->shape, x, z, c, &deep);
 	c->floor = (gfloat) (cover.surface - deep);
 	c->natural = (gfloat) top_of (c);
 	if (self->weather != NULL)
 		_lrg_ground_weather_cover (self, c, damp);
+}
+
+static void
+make_column (LrgGround *self,
+             gint       x,
+             gint       z,
+             Column    *c,
+             Damp      *damp)
+{
+	make_nature (self, x, z, TRUE, c, damp);
 }
 
 /* Where a tile is among the others, or where it would be. */
@@ -557,6 +571,7 @@ lrg_ground_finalize (GObject *object)
 	g_ptr_array_unref (self->tiles);
 	g_array_unref (self->leaves);
 	g_array_unref (self->comes);
+	g_clear_object (&self->shape);
 	_lrg_ground_weather_free (self);
 	G_OBJECT_CLASS (lrg_ground_parent_class)->finalize (object);
 }
@@ -2840,10 +2855,10 @@ bad_state (GError      **error,
 }
 
 /* Reads one touched column.  Returns what is wrong with it, or NULL. */
-static const gchar *
-load_column (LrgGround      *self,
-             LrgStateBuffer *buffer,
-             Column         *c)
+const gchar *
+_lrg_ground_core_load_column (LrgStateBuffer *buffer,
+                              guint           n_soils,
+                              Column         *c)
 {
 	const guint n = lrg_state_buffer_read_uint8 (buffer);
 	guint       k;
@@ -2861,7 +2876,7 @@ load_column (LrgGround      *self,
 		layer->mass = lrg_state_buffer_read_int64 (buffer);
 		layer->thickness = lrg_state_buffer_read_float (buffer);
 		layer->borne = lrg_state_buffer_read_float (buffer);
-		if (c->soils[k] >= self->n_soils)
+		if (c->soils[k] >= n_soils)
 			return "a soil that is not there";
 		/* the limit of mass keeps the sums of all columns within 64 bits */
 		if (layer->mass <= 0 || layer->mass > (gint64) (2.0 * HEAVIEST * MG) || !(layer->thickness > 0.0f && layer->thickness <= 1e9f) ||
@@ -2903,6 +2918,7 @@ lrg_ground_load_state (LrgSimStateful  *stateful,
 	next->n_soils = self->n_soils;
 	next->func = self->func;
 	next->func_data = self->func_data;
+	g_set_object (&next->shape, self->shape);
 	next->revision = self->revision;
 	_lrg_ground_weather_share_wettings (next, self);
 	for (i = 0; i < n_soils; i++)
@@ -2957,7 +2973,7 @@ lrg_ground_load_state (LrgSimStateful  *stateful,
 
 			if ((tile->touched[i / TILE] & (1u << (i % TILE))) == 0)
 				continue;
-			wrong = load_column (next, buffer, &tile->columns[i]);
+			wrong = _lrg_ground_core_load_column (buffer, n_soils, &tile->columns[i]);
 			if (!lrg_state_buffer_check (buffer, error))
 				return FALSE;
 			if (wrong != NULL)
@@ -3007,6 +3023,51 @@ lrg_ground_stateful_init (LrgSimStatefulInterface *iface)
 	iface->get_state_id = lrg_ground_get_state_id;
 	iface->save_state = lrg_ground_save_state;
 	iface->load_state = lrg_ground_load_state;
+}
+
+/* ==== for shapes ==== */
+
+/* Another nature: what was done is forgotten. */
+void
+_lrg_ground_core_forget (LrgGround *self)
+{
+	forget (self);
+}
+
+void
+_lrg_ground_core_make_bare (LrgGround *self,
+                            gint       x,
+                            gint       z,
+                            Column    *c,
+                            gdouble   *deep)
+{
+	guint i;
+
+	make_nature (self, x, z, FALSE, c, NULL);
+	*deep = 0.0;
+	for (i = 0; i < c->n; i++)
+		*deep += c->layers[i].thickness;
+}
+
+Column *
+_lrg_ground_core_need_column (LrgGround *self,
+                              gint       x,
+                              gint       z)
+{
+	return need_column (self, x, z);
+}
+
+gint
+_lrg_ground_core_get_nearest (LrgGround *self,
+                              gdouble    where)
+{
+	return nearest (self, where);
+}
+
+gboolean
+_lrg_ground_core_make_room (Column *c)
+{
+	return make_room (c);
 }
 
 /* ==== for weather ==== */

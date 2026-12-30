@@ -33,6 +33,7 @@
 #include "lrg-ground-component-private.h"
 #include "lrg-ground-draw-private.h"
 #include "lrg-ground-private.h"
+#include "lrg-ground-shape.h"
 
 #define TILE        32          /* columns of a tile of LrgGround */
 #define BLOCK       64          /* columns along a side of a body, at least */
@@ -233,6 +234,7 @@ struct _LrgGroundComponent
 	LrgGroundSoilKind soil;
 	gfloat            depth;
 	gchar            *terrain_name;
+	gchar            *shaped;    /* file of a LrgGroundShape */
 	gboolean          solid;
 	LrgGroundDrawing  drawn;
 	gboolean          prints;
@@ -281,6 +283,7 @@ enum
 	PROP_DRAWN,
 	PROP_PRINTS,
 	PROP_SPRAY,
+	PROP_SHAPED,
 	N_PROPS
 };
 
@@ -460,6 +463,21 @@ find_terrain (LrgGroundComponent *self)
 	return NULL;
 }
 
+/* What was shaped by hand is there before the first step, and nature for all that comes
+ * after.  A file that is damaged changes nothing. */
+static void
+put_shape (LrgGroundComponent *self)
+{
+	g_autoptr(LrgGroundShape) shape = NULL;
+	g_autoptr(GError)         error = NULL;
+
+	if (self->shaped == NULL || *self->shaped == '\0')
+		return;
+	shape = lrg_ground_shape_new_from_file (self->shaped, &error);
+	if (shape == NULL || !lrg_ground_set_shape (self->ground, shape, &error))
+		g_warning ("ground3d: it is not shaped: %s", error->message);
+}
+
 static gboolean
 ensure_ground (LrgGroundComponent *self)
 {
@@ -525,6 +543,7 @@ ensure_ground (LrgGroundComponent *self)
 	}
 	find_patches (self);
 	lrg_ground_set_cover_func (self->ground, find_cover, self, NULL);
+	put_shape (self);
 	return TRUE;
 }
 
@@ -1000,6 +1019,7 @@ lrg_ground_component_get_property (GObject    *object,
 	case PROP_DRAWN: g_value_set_enum (value, self->drawn); break;
 	case PROP_PRINTS: g_value_set_boolean (value, self->prints); break;
 	case PROP_SPRAY: g_value_set_float (value, self->spray); break;
+	case PROP_SHAPED: g_value_set_string (value, self->shaped); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -1022,6 +1042,10 @@ lrg_ground_component_set_property (GObject      *object,
 	case PROP_TERRAIN:
 		g_free (self->terrain_name);
 		self->terrain_name = g_value_dup_string (value);
+		break;
+	case PROP_SHAPED:
+		g_free (self->shaped);
+		self->shaped = g_value_dup_string (value);
 		break;
 	case PROP_SOLID:
 		/* the ground stays, only its bodies go */
@@ -1086,6 +1110,15 @@ need_drawing (LrgGroundComponent *self)
 
 			lrg_ground_renderer_set_field (renderer, half * (self->low[0] + self->high[0]), half * (self->low[1] + self->high[1]),
 			                               half * (self->high[0] - self->low[0]), half * (self->high[1] - self->low[1]));
+		}
+		else if (lrg_ground_get_shape (self->ground) != NULL)
+		{
+			/* what was shaped does not look as the terrain does */
+			gdouble low[2];
+			gdouble high[2];
+
+			if (lrg_ground_shape_get_extent (lrg_ground_get_shape (self->ground), &low[0], &low[1], &high[0], &high[1]))
+				lrg_ground_renderer_set_field (renderer, 0.5 * (low[0] + high[0]), 0.5 * (low[1] + high[1]), 0.5 * (high[0] - low[0]), 0.5 * (high[1] - low[1]));
 		}
 		if (self->terrain != NULL)
 			_lrg_terrain_component_set_ground_renderer (self->terrain, renderer);
@@ -1155,6 +1188,7 @@ lrg_ground_component_finalize (GObject *object)
 	g_array_unref (self->known);
 	g_clear_pointer (&self->saved, g_bytes_unref);
 	g_free (self->terrain_name);
+	g_free (self->shaped);
 	g_free (self->save_id);
 	G_OBJECT_CLASS (lrg_ground_component_parent_class)->finalize (object);
 }
@@ -1267,6 +1301,17 @@ lrg_ground_component_class_init (LrgGroundComponentClass *klass)
 	 * Since: 0.47
 	 */
 	properties[PROP_SPRAY] = g_param_spec_float ("spray", NULL, "Seen of what is thrown", 0.0f, 1.0f, 1.0f, rw);
+
+	/**
+	 * LrgGroundComponent:shaped:
+	 *
+	 * An `.rground` file with what was shaped by hand, as the Ground panel of the editor
+	 * writes it, or %NULL.  It is the nature of the ground then: a reset goes back to it.
+	 * A file that is damaged, or of cells of another size, is refused with a warning.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_SHAPED] = g_param_spec_string ("shaped", NULL, "What was shaped by hand (.rground)", NULL, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 

@@ -750,6 +750,7 @@
 #include "automotive/lrg-track-drive-component.h"
 #include "automotive/lrg-machine-parts-component.h"
 #include "ground/lrg-ground.h"
+#include "ground/lrg-ground-shape.h"
 #include "ground/lrg-ground-wheel.h"
 #include "ground/lrg-ground-tool.h"
 #include "ground/lrg-ground-renderer.h"

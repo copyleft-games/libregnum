@@ -4,13 +4,14 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * What ground is made of, for lrg-ground.c and lrg-ground-weather.c only.
+ * What ground is made of, for lrg-ground.c, lrg-ground-shape.c and lrg-ground-weather.c only.
  */
 
 #pragma once
 
 #include "lrg-ground.h"
 #include "lrg-ground-private.h"
+#include "lrg-ground-shape.h"
 #include "lrg-ground-weather.h"
 
 #include "../replay/lrg-state-buffer.h"
@@ -94,6 +95,7 @@ struct _LrgGround
 	LrgGroundCoverFunc  func;
 	gpointer            func_data;
 	GDestroyNotify      func_destroy;
+	LrgGroundShape     *shape;      /* what was shaped by hand; NULL: nothing */
 	GPtrArray          *tiles;      /* in order of z, x */
 	Tile               *last;       /* the one that was asked for last */
 	GArray             *leaves;     /* of Flow, while it slides */
@@ -130,6 +132,23 @@ G_GNUC_INTERNAL void _lrg_ground_core_put (LrgGround *self, Column *c, guint soi
 G_GNUC_INTERNAL void _lrg_ground_core_take (Column *c, guint which, gint64 mass);
 G_GNUC_INTERNAL void _lrg_ground_core_thicken (Layer *layer, gint64 mass, gdouble thickness, gdouble borne);
 G_GNUC_INTERNAL void _lrg_ground_core_touch (LrgGround *self, gint x, gint z);
+
+/* ---- lrg-ground.c, for shapes ---- */
+
+G_GNUC_INTERNAL void _lrg_ground_core_forget (LrgGround *self);
+/* What the cover says, whatever was shaped; @deep: m from its surface to the firm floor */
+G_GNUC_INTERNAL void _lrg_ground_core_make_bare (LrgGround *self, gint x, gint z, Column *c, gdouble *deep);
+G_GNUC_INTERNAL Column * _lrg_ground_core_need_column (LrgGround *self, gint x, gint z);
+G_GNUC_INTERNAL gint _lrg_ground_core_get_nearest (LrgGround *self, gdouble where);
+G_GNUC_INTERNAL gboolean _lrg_ground_core_make_room (Column *c);
+/* Reads the layers of a column.  Returns what is wrong with them, or NULL. */
+G_GNUC_INTERNAL const gchar * _lrg_ground_core_load_column (LrgStateBuffer *buffer, guint n_soils, Column *c);
+
+/* ---- lrg-ground-shape.c, for ground ---- */
+
+/* When the column was shaped, puts its layers in the place of those of the cover, and how
+ * deep they go into @deep */
+G_GNUC_INTERNAL void _lrg_ground_shape_cover (LrgGroundShape *self, gint x, gint z, Column *c, gdouble *deep);
 
 /* ---- lrg-ground-weather.c, for ground; none of it is called without weather, but for the
  *      two that free ---- */

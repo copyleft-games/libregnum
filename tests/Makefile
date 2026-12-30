@@ -294,6 +294,7 @@ TEST_SOURCES := \
 	test-motor-vehicle-off.c \
 	test-motor-vehicle-golden.c \
 	test-ground.c \
+	test-ground-shape.c \
 	test-ground-collide.c \
 	test-ground-tire.c \
 	test-ground-tool.c \
