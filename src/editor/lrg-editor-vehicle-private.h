@@ -135,6 +135,32 @@ G_GNUC_INTERNAL GArray *    editor_vehicle_check      (LrgEditor   *editor,
                                                        const gchar *project_dir,
                                                        LrgNode     *node);
 
+/* Adds one; @node: nullable. */
+G_GNUC_INTERNAL void        editor_vehicle_find_fault (GArray              *out,
+                                                       EditorVehicleWeight  weight,
+                                                       const gchar         *kind,
+                                                       LrgNode             *node,
+                                                       const gchar         *format,
+                                                       ...) G_GNUC_PRINTF (5, 6);
+
+/* ----- lrg-editor-towing.c: tow-line3d, vehicle-winch3d, tow-anchor3d, coupling3d ----- */
+
+G_GNUC_INTERNAL gboolean                editor_towing_is_type (const gchar *type);
+/* their four names, NULL at the end */
+G_GNUC_INTERNAL const gchar * const *   editor_towing_types   (void);
+G_GNUC_INTERNAL const EditorAirField *  editor_towing_field   (const gchar *type,
+                                                               const gchar *property);
+G_GNUC_INTERNAL const EditorAirPreset * editor_towing_presets (const gchar *type,
+                                                               guint       *out_n);
+/* a line for each of them in the level, and a ring for an anchor */
+G_GNUC_INTERNAL void                    editor_towing_draw    (LrgEditor    *editor,
+                                                               LrgDebugDraw *draw);
+/* adds to @out what will not work of those on @below and under it */
+G_GNUC_INTERNAL void                    editor_towing_check   (LrgEditor    *editor,
+                                                               const gchar  *project_dir,
+                                                               LrgNode      *below,
+                                                               GArray       *out);
+
 /* ----- While it plays ----- */
 
 /* The vehicle of a node in a world that plays; NULL for none. */

@@ -405,7 +405,7 @@ editor_vehicle_create (LrgEditor    *editor,
 gboolean
 editor_vehicle_is_type (const gchar *type)
 {
-	return g_strcmp0 (type, VEHICLE_TYPE) == 0 || g_strcmp0 (type, SURFACE_TYPE) == 0;
+	return g_strcmp0 (type, VEHICLE_TYPE) == 0 || g_strcmp0 (type, SURFACE_TYPE) == 0 || editor_towing_is_type (type);
 }
 
 const gchar * const *
@@ -418,6 +418,7 @@ static const EditorAirField fields[] = {
 	{ VEHICLE_TYPE, "vehicle-path", "Vehicle", "Vehicle", "asset:vehicle" },
 	{ VEHICLE_TYPE, "systems", "Simulates", "Vehicle", NULL },
 	{ VEHICLE_TYPE, "aids", "Driver aids", "Vehicle", "string-set:anti-lock,traction,stability,launch,steer-help" },
+	{ VEHICLE_TYPE, "feels-others", "Counts what lies on it in small steps", "Vehicle", NULL },
 	{ VEHICLE_TYPE, "running", "Engine runs", "At First", NULL },
 	{ VEHICLE_TYPE, "ignition", "Ignition", "At First", NULL },
 	{ VEHICLE_TYPE, "mode", "Gear lever", "At First", NULL },
@@ -441,7 +442,7 @@ editor_vehicle_field (const gchar *type,
 	for (i = 0; i < G_N_ELEMENTS (fields); i++)
 		if (g_strcmp0 (fields[i].type, type) == 0 && g_strcmp0 (fields[i].property, property) == 0)
 			return &fields[i];
-	return NULL;
+	return editor_towing_field (type, property);
 }
 
 static const EditorAirPreset presets[] = {
@@ -473,7 +474,7 @@ editor_vehicle_presets (const gchar *type,
 				first = &presets[i];
 			(*out_n)++;
 		}
-	return first;
+	return first != NULL ? first : editor_towing_presets (type, out_n);
 }
 
 /* ==========================================================================
@@ -752,15 +753,13 @@ finding_clear (gpointer data)
 	g_free (((EditorVehicleFinding *) data)->text);
 }
 
-static void find_fault (GArray *out, EditorVehicleWeight weight, const gchar *kind, LrgNode *node, const gchar *format, ...) G_GNUC_PRINTF (5, 6);
-
-static void
-find_fault (GArray              *out,
-            EditorVehicleWeight  weight,
-            const gchar         *kind,
-            LrgNode             *node,
-            const gchar         *format,
-            ...)
+void
+editor_vehicle_find_fault (GArray              *out,
+                           EditorVehicleWeight  weight,
+                           const gchar         *kind,
+                           LrgNode             *node,
+                           const gchar         *format,
+                           ...)
 {
 	EditorVehicleFinding finding = { weight, kind, NULL, "" };
 	va_list              args;
@@ -772,6 +771,9 @@ find_fault (GArray              *out,
 		g_strlcpy (finding.guid, lrg_node_get_guid (node), sizeof finding.guid);
 	g_array_append_val (out, finding);
 }
+
+/* shorter here */
+#define find_fault editor_vehicle_find_fault
 
 static gint
 worst_first (gconstpointer a,
@@ -1069,6 +1071,9 @@ editor_vehicle_check (LrgEditor   *editor,
 		find_fault (out, EDITOR_VEHICLE_ERROR, "plays-flat", NULL, "The level is played in 2D, where vehicles do not drive: set its default view to 3D");
 	for (i = 0; i < all->len; i++)
 		check_one (editor, project_dir, g_ptr_array_index (all, i), out);
+	/* and what hangs on them: below that one, or in all of the level */
+	if (node != NULL || (level != NULL && lrg_level_get_root (level) != NULL))
+		editor_towing_check (editor, project_dir, node != NULL ? node : lrg_level_get_root (level), out);
 	g_array_sort (out, worst_first);
 	return out;
 }
