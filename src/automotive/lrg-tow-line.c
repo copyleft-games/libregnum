@@ -49,6 +49,7 @@ struct _LrgTowLine
 	gdouble              length;          /* m that is out, without a load */
 	gdouble              pull;            /* N s of the last step */
 	gdouble              tension;         /* N */
+	gdouble              stretched;       /* m at the end of that */
 	gboolean             snapped;
 	gboolean             let_go;          /* its anchor came out */
 
@@ -61,7 +62,7 @@ struct _LrgTowLine
 	gdouble              ends[2][3];
 	gdouble              way[3];
 	gdouble              bias, soft, mass, cap;
-	gdouble              stiffness;
+	gdouble              over, stiffness, hard;
 };
 
 static void lrg_tow_line_stateful_init (LrgSimStatefulInterface *iface);
@@ -275,6 +276,8 @@ lrg_tow_line_setup (LrgPhysicsConstraint *constraint,
 		self->length = MIN (self->length + over - self->holds / k, MAX (self->most, self->length));
 		over = falls * size - self->length;
 	}
+	if (self->holds > 0.0 && self->length < self->most)
+		self->cap = MIN (self->cap, self->holds);
 	/* and so does an anchor, which comes towards the rope */
 	if (self->anchor != NULL)
 	{
@@ -291,7 +294,7 @@ lrg_tow_line_setup (LrgPhysicsConstraint *constraint,
 			if (lrg_tow_anchor_drag (self->anchor, way_out))
 			{
 				self->let_go = TRUE;
-				self->tension = 0.0;
+				self->tension = self->stretched = 0.0;
 				lose_hold (self, SIGNAL_TORN_OUT, tension, energy);
 				return;
 			}
@@ -315,6 +318,8 @@ lrg_tow_line_setup (LrgPhysicsConstraint *constraint,
 	/* a rope that is still loose is a spring that begins later in the step */
 	c = over > 0.0 || self->spec.kind == LRG_TOW_LINE_KIND_BAR ? 2.0 * self->spec.damping * sqrt (k / light) : 0.0;
 	hard = k * dt + c;
+	self->over = over;
+	self->hard = hard;
 	self->bias = self->reel + k * over / hard;
 	self->soft = (self->slope + 1.0 / hard) / dt;
 	self->mass = 1.0 / (light + self->soft);
@@ -385,6 +390,10 @@ lrg_tow_line_post_solve (LrgPhysicsConstraint *constraint,
 		return;
 	}
 	self->tension = self->pull / dt;
+	/* the damper has a part of the pull, but nothing is kept in it */
+	self->stretched = self->over + dt * (self->tension - self->stiffness * self->over) / self->hard;
+	if (self->stretched < 0.0 && self->spec.kind != LRG_TOW_LINE_KIND_BAR)
+		self->stretched = 0.0;
 	/* a drum that pulls does not run backward by its motor */
 	goes = self->reel > 0.0 ? MAX (self->reel - self->slope * self->tension, 0.0) : self->reel;
 	if (goes != 0.0)
@@ -401,7 +410,7 @@ lrg_tow_line_post_solve (LrgPhysicsConstraint *constraint,
 		const gdouble tension = self->tension, energy = lrg_tow_line_get_energy (self);
 
 		self->snapped = TRUE;
-		self->tension = 0.0;
+		self->tension = self->stretched = 0.0;
 		lose_hold (self, SIGNAL_SNAPPED, tension, energy);
 	}
 }
@@ -606,6 +615,7 @@ lrg_tow_line_tighten (LrgTowLine        *self,
 		self->length = far - tension * self->spec.stretch * 0.5 / self->spec.strength;
 	self->length = CLAMP (self->length, SHORTEST, LONGEST);
 	self->tension = tension;
+	self->stretched = tension / find_stiffness (self);
 	return TRUE;
 }
 
@@ -622,7 +632,7 @@ lrg_tow_line_get_energy (LrgTowLine *self)
 {
 	g_return_val_if_fail (LRG_IS_TOW_LINE (self), 0.0);
 
-	return 0.5 * self->tension * self->tension / find_stiffness (self);
+	return 0.5 * find_stiffness (self) * self->stretched * self->stretched;
 }
 
 void
@@ -664,7 +674,7 @@ lrg_tow_line_mend (LrgTowLine *self)
 	g_return_if_fail (LRG_IS_TOW_LINE (self));
 
 	self->snapped = self->let_go = FALSE;
-	self->pull = self->tension = 0.0;
+	self->pull = self->tension = self->stretched = 0.0;
 	lrg_physics_constraint_set_enabled (LRG_PHYSICS_CONSTRAINT (self), TRUE);
 }
 
@@ -711,6 +721,7 @@ lrg_tow_line_save_state (LrgSimStateful *stateful,
 	lrg_state_buffer_write_double (buffer, self->pull);
 	lrg_state_buffer_write_double (buffer, self->tension);
 	lrg_state_buffer_write_double (buffer, self->reeled);
+	lrg_state_buffer_write_double (buffer, self->stretched);
 	/* an anchor is dragged */
 	for (k = 0; k < 3; k++)
 		lrg_state_buffer_write_double (buffer, self->place[1][k]);
@@ -727,7 +738,7 @@ lrg_tow_line_load_state (LrgSimStateful  *stateful,
 	const guint32 version = lrg_state_buffer_read_uint32 (buffer);
 	const guint32 bits = lrg_state_buffer_read_uint32 (buffer);
 	const gdouble most = 1e9;
-	gdouble       is[7];
+	gdouble       is[8];
 	guint         k;
 
 	for (k = 0; k < G_N_ELEMENTS (is); k++)
@@ -735,7 +746,8 @@ lrg_tow_line_load_state (LrgSimStateful  *stateful,
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	if (version != STATE_VERSION || (bits & ~7u) != 0 || ((bits & 4u) != 0) != (self->anchor != NULL) || !(is[0] >= SHORTEST && is[0] <= LONGEST) ||
-	    !(fabs (is[1]) <= most) || !(fabs (is[2]) <= most) || !(fabs (is[3]) <= 1e6) || !(fabs (is[4]) <= 1e7) || !(fabs (is[5]) <= 1e7) || !(fabs (is[6]) <= 1e7) ||
+	    !(fabs (is[1]) <= most) || !(fabs (is[2]) <= most) || !(fabs (is[3]) <= 1e6) || !(fabs (is[4]) <= 1e6) || !(fabs (is[5]) <= 1e7) ||
+	    !(fabs (is[6]) <= 1e7) || !(fabs (is[7]) <= 1e7) ||
 	    ((bits & 3u) != 0 && is[1] != 0.0))
 	{
 		g_set_error_literal (error, LRG_TOWING_ERROR, LRG_TOWING_ERROR_STATE, "This is not the state of this rope");
@@ -749,9 +761,12 @@ lrg_tow_line_load_state (LrgSimStateful  *stateful,
 	self->pull = is[1];
 	self->tension = is[2];
 	self->reeled = is[3];
+	self->stretched = is[4];
 	for (k = 0; k < 3; k++)
-		self->place[1][k] = is[4 + k];
+		self->place[1][k] = is[5 + k];
 	lrg_physics_constraint_set_enabled (LRG_PHYSICS_CONSTRAINT (self), !self->snapped && !self->let_go);
+	/* one that is new to its world would forget what it pulled with */
+	(void) lrg_dyn_constraint_take_dirty (LRG_PHYSICS_CONSTRAINT (self));
 	return TRUE;
 }
 
