@@ -223,7 +223,8 @@ static const gchar *const parts[] = {
 	"bond3d", "vessel3d", "pipe3d", "hatch3d", "dew3d", "bond-source3d", "sea-column3d", "ship3d", "hull3d", "hull-room3d", "hull-part3d",
 	"hull-mount3d", "ocean3d", "raft3d", "raft-part3d", "swimmer3d", "ageing3d", "fire3d",
 	"electric3d", "power-source3d", "battery3d", "switch3d", "breaker3d", "socket3d", "transformer3d", "circuit3d", "wire3d", "appliance3d",
-	"machine3d", "shaft3d", "gearbox3d", "winch3d", "motor3d", "generator3d"
+	"machine3d", "shaft3d", "gearbox3d", "winch3d", "motor3d", "generator3d",
+	"motor-vehicle3d", "drive-surface3d"
 };
 
 static GType
