@@ -1061,7 +1061,7 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	 *
 	 * Since: 0.46
 	 */
-	properties[PROP_AIDS] = g_param_spec_string ("aids", NULL, "Aids that are on: all, none, or a list; empty: as the file says", NULL, rw);
+	properties[PROP_AIDS] = g_param_spec_string ("aids", NULL, "Aids that are on: all, none, or a list; empty: as the vehicle has them", NULL, rw);
 	/**
 	 * LrgMotorVehicleComponent:running:
 	 *

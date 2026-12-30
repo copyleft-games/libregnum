@@ -16,6 +16,8 @@
 
 A vehicle here is a body in an =LrgDynamicsWorld= that stands on tires. Its engine turns shafts, the shafts turn wheels, the wheels push the ground, and all that the driver feels comes from there: a nose that dips, a back that steps out, a front that lifts. Since 0.46. =LrgVehicle= of the [[file:../../vehicle.org][vehicle module]] is the simple one: it moves itself on a flat plane. It has not changed, and it is the better choice for a game that wants no physics.
 
+- [[file:component.org][Vehicles in a level]]: =motor-vehicle3d= and =drive-surface3d=
+- [[file:systems.org][What is simulated]]: a switch for each system, and presets
 - [[file:vehicle.org][Vehicles]]: =LrgMotorVehicle= puts the parts together; two to eight axles, any of them driven or steered
 - [[file:aids.org][Driver aids]]: =LrgDriveAids=, each with a switch of its own
 - [[file:file-format.org][Vehicle files]]: =*.vehicle.yaml= and =LrgMotorVehicleDef=
