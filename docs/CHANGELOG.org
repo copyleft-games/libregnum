@@ -16,6 +16,16 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.49.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-49-0
+:END:
+The fourth part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: crashes.
+- *People in a crash* ([[file:modules/automotive/occupants.org][page]]): =LrgOccupant= is a dummy on a seat with belt, airbag and a sensor that goes by the crash and not by the speed. It gives HIC15, chest, neck and thigh loads and the chance of an injury by the curves of the American crash-test stars. The switch =occupants=, off at first, puts driver and passenger into a vehicle; =occupants= of the vehicle file says where things are.
+- =motor-vehicle3d= has =people= and =unbelted=, and =lrg_motor_vehicle_component_get_occupant()=. The gauges have a tenth warning lamp, =LRG_CAR_WARNING_BELT=.
+- A =person3d= in such a seat moves with the crash. Belts lie on their clothes, airbags unfold, are pressed in and sag.
+- Demo: [[file:examples/crash-dummies.org][crash dummies]].
+
 ** 0.48.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-48-0

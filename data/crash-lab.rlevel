@@ -9,7 +9,7 @@
 type: level
 name: crash-lab
 default_view: 3d
-materials: {crumple: on}
+materials: {crumple: on, occupants: on}
 environment:
   sky: {source: equirect, path: vehicles/stage/sky.backdrop.yaml}
   ibl: {enabled: true, resolution: 512}

@@ -154,6 +154,12 @@ The fields of [[file:aids.org][Driver aids]]. *All of them are on* unless the fi
 :END:
 How the body yields while the system =crumple= is on: see [[file:crumple.org::#crumple-file][Crumpling]]. Since 0.49.
 
+** =occupants=
+:PROPERTIES:
+:CUSTOM_ID: auto-file-occupants
+:END:
+Seats, belts, airbags and what is before them, for the system =occupants=: see [[file:occupants.org::#occupants-file][People in a crash]]. Since 0.49.
+
 ** From C
 :PROPERTIES:
 :CUSTOM_ID: auto-file-c

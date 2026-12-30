@@ -22,6 +22,8 @@
 #include "../core/lrg-data-folders-private.h"
 #include "lrg-person-private.h"
 #include "../automotive/lrg-motor-vehicle-component.h"
+#include "../automotive/lrg-car-occupants-private.h"
+#include "../automotive/lrg-occupant-private.h"
 #include "../animation/lrg-animation-layer.h"
 #include "../animation/lrg-animation-state-machine.h"
 #include "../animation/lrg-rig-private.h"
@@ -170,6 +172,11 @@ struct _LrgPersonComponent
 	gfloat                    braking;       /* 0: the right foot is on the throttle, 1: on the brake */
 	gfloat                    clutching;     /* 0: the left foot rests, 1: on the clutch */
 	gfloat                    levering;      /* 0: the right hand is on the wheel, 1: on the lever */
+	gfloat                    torn[2];       /* 0: the hand is where it belongs, 1: a crash has it */
+	LrgMotorVehicleComponent *belted_in;     /* weak: a car that knows who is in its seat */
+	LrgOccupantSeat           belted_on;
+	LrgOccupantReading        thrown;        /* where it had them last */
+	gfloat                    throws;        /* 1: it has them .. 0: they sit as they like */
 
 	gfloat                    steering;      /* degrees, to the right */
 	gfloat                    wheel_turn[4]; /* of the wheel's entity when it is straight */
@@ -1124,6 +1131,291 @@ update_face (LrgPersonComponent *self,
 }
 
 /* ==========================================================================
+ * In a crash
+ * ========================================================================== */
+
+/* Who the car says that sits where this one does, and the space of the car. */
+static LrgOccupant *
+find_occupant (LrgPersonComponent        *self,
+               LrgBonePose               *car_pose,
+               LrgMotorVehicleComponent **out_car,
+               LrgOccupantSeat           *out_seat)
+{
+	LrgEntity3D              *seat = self->sits ? find_place (self, self->seat, "driver") : NULL, *up;
+	LrgMotorVehicleComponent *car = NULL;
+	LrgOccupant              *best = NULL;
+	LrgBonePose               back, place;
+	gdouble                   nearest = 0.3;
+	guint                     i;
+
+	for (up = seat; up != NULL && car == NULL; up = lrg_entity3d_get_parent (up))
+		car = (LrgMotorVehicleComponent *) lrg_entity3d_get_component (up, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+	if (car == NULL)
+		return NULL;
+	entity_pose (lrg_component_get_entity (LRG_COMPONENT (car)), car_pose);
+	entity_pose (seat, &place);
+	pose_inverse (car_pose, &back);
+	pose_compose (&back, &place, &place);
+	/* a seat is known by where it is */
+	for (i = 0; i < LRG_OCCUPANT_SEAT_LAST; i++)
+	{
+		LrgOccupant    *is = lrg_motor_vehicle_component_get_occupant (car, (LrgOccupantSeat) i);
+		LrgOccupantSpec spec;
+		gdouble         far_off;
+
+		if (is == NULL)
+			continue;
+		lrg_occupant_get_spec (is, &spec);
+		far_off = fabs (spec.hip[0] - (gdouble) place.position_x) + fabs (spec.hip[1] - (gdouble) place.position_y) + fabs (spec.hip[2] - (gdouble) place.position_z);
+		if (far_off < nearest)
+		{
+			nearest = far_off;
+			best = is;
+			*out_seat = (LrgOccupantSeat) i;
+		}
+	}
+	*out_car = best != NULL ? car : NULL;
+	return best;
+}
+
+/* Turns a bone and all that hangs on it by @share of @turn, given in the space of the body. */
+static void
+turn_in_body (LrgPersonComponent *self,
+              gint                bone,
+              const gfloat       *turn,
+              gfloat              share)
+{
+	static const gfloat still[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	gfloat              by[4], up[4] = { 0.0f, 0.0f, 0.0f, 1.0f }, back[4];
+	guint               n;
+	gint                parent;
+
+	if (bone < 0)
+		return;
+	quat_mix (still, turn, share, by);
+	parent = _lrg_rig_get_bones (self->rig, &n)[bone].parent;
+	if (parent >= 0)
+		memcpy (up, &self->world[parent].rotation_x, sizeof up);
+	quat_conjugate (up, back);
+	quat_mul (by, up, by);
+	quat_mul (back, by, by);
+	quat_mul (by, &self->local[bone].rotation_x, &self->local[bone].rotation_x);
+	_lrg_rig_to_world (self->rig, self->local, self->world, (guint) bone);
+}
+
+/* From one point to another, as a direction in the space of the body. */
+static void
+aim_in_body (const LrgBonePose *car,
+             const gdouble     *from,
+             const gdouble     *to,
+             gfloat            *out)
+{
+	gfloat size = 0.0f;
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+	{
+		out[k] = (gfloat) (to[k] - from[k]);
+		size += out[k] * out[k];
+	}
+	for (k = 0; k < 3; k++)
+		out[k] /= MAX (sqrtf (size), 1e-6f);
+	quat_rotate (&car->rotation_x, out, out);
+}
+
+/* From one to another, all places of them. */
+static void
+mix_places (LrgOccupantReading       *a,
+            const LrgOccupantReading *b,
+            gdouble                   t)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+	{
+		a->pelvis[k] += t * (b->pelvis[k] - a->pelvis[k]);
+		a->chest[k] += t * (b->chest[k] - a->chest[k]);
+		a->neck[k] += t * (b->neck[k] - a->neck[k]);
+		a->head[k] += t * (b->head[k] - a->head[k]);
+	}
+	for (k = 0; k < 6; k++)
+		a->hands[k] += t * (b->hands[k] - a->hands[k]);
+}
+
+/* The car crashes, or has crashed: hips, back and head are where it threw them, the feet
+ * stay on the floor, and hands that were torn off the wheel fly. */
+static void
+update_thrown (LrgPersonComponent *self,
+               gfloat              delta)
+{
+	static const gchar *const feet[2] = { "foot.L", "foot.R" }, *const hands[2] = { "hand.L", "hand.R" };
+	LrgBonePose               car, inverse, stood[2], lay[2];
+	LrgOccupantSpec           spec;
+	LrgOccupant              *is;
+	LrgOccupantReading        now, rest;
+	gfloat                    from[3], to[3], lean[4], nod[4], back[4], moved[3], stood_back[3] = { 0.0f, 1.0f, 0.0f };
+	gint                      hips = self->bone[BONE_HIPS], spine, chest, limb, parent;
+	guint                     n, i, k;
+	const LrgRigBone         *bones = _lrg_rig_get_bones (self->rig, &n);
+	LrgMotorVehicleComponent *in = NULL;
+	LrgOccupantSeat           on = LRG_OCCUPANT_SEAT_DRIVER;
+
+	is = find_occupant (self, &car, &in, &on);
+	if (in != self->belted_in || on != self->belted_on)
+	{
+		if (self->belted_in != NULL)
+			_lrg_motor_vehicle_component_seat (self->belted_in, self->belted_on, NULL);
+		g_set_weak_pointer (&self->belted_in, in);
+		self->belted_on = on;
+	}
+	if (in != NULL)
+	{
+		_lrg_motor_vehicle_component_seat (in, on, self);
+		(void) _lrg_motor_vehicle_component_read_seat (in, on, &now);
+	}
+	if (is == NULL || hips < 0)
+	{
+		self->throws = self->torn[0] = self->torn[1] = 0.0f;
+		return;
+	}
+	_lrg_occupant_read_rest (is, &rest);
+	if (now.moves || now.thrown)
+	{
+		self->throws = 1.0f;
+		self->thrown = now;
+	}
+	else
+	{
+		/* they sit up again, over a while */
+		self->throws = MAX (0.0f, self->throws - delta / 0.8f);
+		for (i = 0; i < 2; i++)
+			self->torn[i] = MAX (0.0f, self->torn[i] - delta / 0.6f);
+		if (self->throws <= 0.0f)
+			return;
+		now = self->thrown;
+		now.holds[0] = now.holds[1] = TRUE;
+		mix_places (&now, &rest, 1.0 - (gdouble) ease (self->throws));
+	}
+	lrg_occupant_get_spec (is, &spec);
+	pose_inverse (&self->root, &inverse);
+	pose_compose (&inverse, &car, &car);       /* from the car to the body */
+	for (i = 0; i < 2; i++)
+	{
+		limb = _lrg_rig_find_limb (self->rig, feet[i]);
+		if (limb >= 0)
+			stood[i] = self->world[g_array_index (self->rig->limbs, LrgRigLimb, (guint) limb).bones[2]];
+		limb = _lrg_rig_find_limb (self->rig, hands[i]);
+		if (limb >= 0)
+			lay[i] = self->world[g_array_index (self->rig->limbs, LrgRigLimb, (guint) limb).bones[2]];
+	}
+
+	for (k = 0; k < 3; k++)
+		moved[k] = (gfloat) (now.pelvis[k] - rest.pelvis[k]);
+	quat_rotate (&car.rotation_x, moved, moved);
+	parent = bones[hips].parent;
+	if (parent >= 0)
+	{
+		quat_conjugate (&self->world[parent].rotation_x, back);
+		quat_rotate (back, moved, moved);
+	}
+	self->local[hips].position_x += moved[0];
+	self->local[hips].position_y += moved[1];
+	self->local[hips].position_z += moved[2];
+	_lrg_rig_to_world (self->rig, self->local, self->world, (guint) hips);
+
+	/* a back bends all along */
+	aim_in_body (&car, rest.pelvis, rest.chest, from);
+	aim_in_body (&car, now.pelvis, now.chest, to);
+	quat_between (from, to, lean);
+	chest = self->bone[BONE_NECK] >= 0 ? bones[self->bone[BONE_NECK]].parent : -1;
+	spine = chest >= 0 ? bones[chest].parent : -1;
+	if (spine >= 0)
+	{
+		gfloat size = 0.0f;
+
+		for (k = 0; k < 3; k++)
+		{
+			stood_back[k] = (&self->world[self->bone[BONE_NECK]].position_x)[k] - (&self->world[spine].position_x)[k];
+			size += stood_back[k] * stood_back[k];
+		}
+		for (k = 0; k < 3; k++)
+			stood_back[k] /= MAX (sqrtf (size), 1e-6f);
+	}
+	turn_in_body (self, hips, lean, 0.25f);
+	turn_in_body (self, spine != hips ? spine : -1, lean, 0.40f);
+	turn_in_body (self, chest != hips ? chest : -1, lean, 0.35f);
+	/* bent like this it does not reach as far as a stiff one */
+	for (i = 0; i < 2 && spine >= 0 && self->bone[BONE_NECK] >= 0; i++)
+	{
+		const LrgBonePose *low = &self->world[spine], *high = &self->world[self->bone[BONE_NECK]];
+		gfloat             is_at[3], size = 0.0f, more[4];
+
+		for (k = 0; k < 3; k++)
+		{
+			is_at[k] = (&high->position_x)[k] - (&low->position_x)[k];
+			size += is_at[k] * is_at[k];
+		}
+		for (k = 0; k < 3; k++)
+			is_at[k] /= MAX (sqrtf (size), 1e-6f);
+		/* from where the back begins to the neck, turned as the whole */
+		quat_rotate (lean, stood_back, to);
+		quat_between (is_at, to, more);
+		turn_in_body (self, spine, more, 1.0f);
+	}
+	/* and the head goes on by itself */
+	aim_in_body (&car, rest.neck, rest.head, from);
+	quat_rotate (lean, from, from);
+	aim_in_body (&car, now.neck, now.head, to);
+	quat_between (from, to, nod);
+	turn_in_body (self, self->bone[BONE_NECK], nod, 0.5f);
+	turn_in_body (self, self->bone[BONE_HEAD], nod, 0.5f);
+
+	for (i = 0; i < 2; i++)
+	{
+		limb = _lrg_rig_find_limb (self->rig, feet[i]);
+		if (limb >= 0)
+			_lrg_rig_reach (self->rig, (guint) limb, &stood[i].position_x, NULL, &stood[i].rotation_x, 1.0f, self->local, self->world);
+	}
+	for (i = 0; i < 2; i++)
+	{
+		const LrgRigLimb *arm;
+		gfloat            at[3], way[3], size = 0.0f;
+
+		limb = _lrg_rig_find_limb (self->rig, hands[i]);
+		if (!spec.has_wheel)
+		{
+			/* they lay somewhere, and go on from there */
+			if (limb < 0)
+				continue;
+			for (k = 0; k < 3; k++)
+				at[k] = (gfloat) (now.hands[3 * i + k] - rest.hands[3 * i + k]);
+			quat_rotate (&car.rotation_x, at, at);
+			for (k = 0; k < 3; k++)
+				at[k] += (&lay[i].position_x)[k];
+			_lrg_rig_reach (self->rig, (guint) limb, at, NULL, NULL, 1.0f, self->local, self->world);
+			continue;
+		}
+		self->torn[i] = now.holds[i] ? MAX (0.0f, self->torn[i] - delta / 0.6f) : MIN (1.0f, self->torn[i] + delta / 0.04f);
+		if (limb < 0 || self->torn[i] <= 0.0f)
+			continue;
+		arm = &g_array_index (self->rig->limbs, LrgRigLimb, (guint) limb);
+		for (k = 0; k < 3; k++)
+			at[k] = (gfloat) now.hands[3 * i + k];
+		quat_rotate (&car.rotation_x, at, at);
+		for (k = 0; k < 3; k++)
+		{
+			at[k] += (&car.position_x)[k];
+			way[k] = at[k] - (&self->world[arm->bones[0]].position_x)[k];
+			size += way[k] * way[k];
+		}
+		/* the wrist is before the palm */
+		for (k = 0; k < 3; k++)
+			at[k] -= 0.075f * way[k] / MAX (sqrtf (size), 1e-6f);
+		_lrg_rig_reach (self->rig, (guint) limb, at, NULL, NULL, ease (self->torn[i]), self->local, self->world);
+	}
+}
+
+/* ==========================================================================
  * Hands on the wheel
  * ========================================================================== */
 
@@ -1371,14 +1663,14 @@ update_hands (LrgPersonComponent *self)
 		/* the wrist is behind the rim by most of the palm, and outside it */
 		for (k = 0; k < 3; k++)
 			target[k] = (&pose.position_x)[k] + out[k] * (self->wheel_radius + 0.022f) - want[k] * 0.075f;
-		_lrg_rig_reach (self->rig, (guint) limb, target, NULL, q, weight, self->local, self->world);
+		_lrg_rig_reach (self->rig, (guint) limb, target, NULL, q, weight * (1.0f - ease (self->torn[i])), self->local, self->world);
 		if (car != NULL)
 		{
 			gfloat rim[3];
 
 			for (k = 0; k < 3; k++)
 				rim[k] = (&pose.position_x)[k] + out[k] * self->wheel_radius;
-			close_hand (self, (guint) limb, rim, along, axis, RIM_THICK, i == 1 ? weight * (1.0f - self->levering) : weight);
+			close_hand (self, (guint) limb, rim, along, axis, RIM_THICK, (1.0f - ease (self->torn[i])) * (i == 1 ? weight * (1.0f - self->levering) : weight));
 		}
 	}
 }
@@ -2242,6 +2534,7 @@ lrg_person_component_update (LrgComponent *component,
 	update_mouth (self, delta);
 	update_face (self, delta);
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
+	update_thrown (self, delta);
 	update_hands (self);
 	update_driver (self, delta);
 	update_levers (self);
@@ -2358,6 +2651,9 @@ lrg_person_component_detached_entity (LrgComponent *component,
 {
 	LrgPersonComponent *self = LRG_PERSON_COMPONENT (component);
 
+	if (self->belted_in != NULL)
+		_lrg_motor_vehicle_component_seat (self->belted_in, self->belted_on, NULL);
+	g_clear_weak_pointer (&self->belted_in);
 	if (self->model != NULL)
 	{
 		LrgSkinnedModelComponent *model = self->model;
@@ -2384,6 +2680,7 @@ lrg_person_component_dispose (GObject *object)
 		self->model = NULL;
 	}
 	drop_body (self);
+	g_clear_weak_pointer (&self->belted_in);
 	g_clear_object (&self->upright);
 
 	G_OBJECT_CLASS (lrg_person_component_parent_class)->dispose (object);

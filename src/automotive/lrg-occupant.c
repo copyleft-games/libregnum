@@ -49,7 +49,7 @@
 #define NECK         0.19
 #define CHEST_DEEP   0.115
 #define HEAD_RADIUS  0.10
-#define HAND_RADIUS  0.04
+#define HAND_RADIUS  0.13     /* from its middle to the tips of the fingers */
 
 /* N/m and N s/m along spine and neck; guesses, stiff enough to stretch by about 1 cm */
 #define SPINE_K 250e3
@@ -388,10 +388,11 @@ lrg_occupant_spec_init (LrgOccupantSpec *spec,
 	spec->belt_upper[2] = hip[2] + 0.22 * out;
 	spec->belt_outer[0] = hip[0] - 0.14;
 	spec->belt_outer[1] = hip[1] - 0.17;
-	spec->belt_outer[2] = hip[2] + 0.23 * out;
+	/* beside the cushions of the seat */
+	spec->belt_outer[2] = hip[2] + 0.295 * out;
 	spec->belt_buckle[0] = hip[0] - 0.10;
 	spec->belt_buckle[1] = hip[1] - 0.09;
-	spec->belt_buckle[2] = hip[2] - 0.20 * out;
+	spec->belt_buckle[2] = hip[2] - 0.285 * out;
 	spec->slack = 0.025;
 	spec->pretension = 1800.0;
 	spec->limit = 4000.0;
@@ -731,7 +732,7 @@ push_bag (LrgOccupant   *self,
 	*chest_by_bag = now->pressure * area[0];
 
 	/* hands that hold nothing are pushed aside */
-	stands = _lrg_occupant_find_fill (now->gas, spec->bag_volume) * spec->bag_depth;
+	stands = _lrg_occupant_find_fill (now->gas, spec->bag_volume, now->bag_age < spec->bag_time) * spec->bag_depth;
 	for (i = 0; i < 2; i++)
 	{
 		gdouble d[3], along, aside;
@@ -1123,11 +1124,14 @@ lrg_occupant_loads_get_risks (const LrgOccupantLoads *loads,
 /* ==== time ==== */
 
 gdouble
-_lrg_occupant_find_fill (gdouble gas,
-                           gdouble volume)
+_lrg_occupant_find_fill (gdouble  gas,
+                           gdouble  volume,
+                           gboolean unfolds)
 {
-	/* a cushion grows in all three directions */
-	return volume > 0.0 ? lrg_det_cbrt (CLAMP (gas / (ATMOSPHERE * volume), 0.0, 1.0)) : 0.0;
+	const gdouble share = volume > 0.0 ? CLAMP (gas / (ATMOSPHERE * volume), 0.0, 1.0) : 0.0;
+
+	/* a cushion grows in all three directions; empty cloth is as wide as before */
+	return unfolds ? lrg_det_cbrt (share) : share;
 }
 
 /* Sits as at first; what was measured and the bag stay. */
@@ -1386,24 +1390,41 @@ lrg_occupant_get_spec (LrgOccupant     *self,
 	*out = self->spec;
 }
 
+static void
+read_places (const gdouble       (*at)[3],
+             LrgOccupantReading  *out)
+{
+	guint k;
+
+	memset (out, 0, sizeof *out);
+	memcpy (out->pelvis, at[PELVIS], sizeof out->pelvis);
+	memcpy (out->chest, at[CHEST], sizeof out->chest);
+	memcpy (out->head, at[HEAD], sizeof out->head);
+	memcpy (out->hands, at[HAND_LEFT], 3 * sizeof (gdouble));
+	memcpy (out->hands + 3, at[HAND_RIGHT], 3 * sizeof (gdouble));
+	for (k = 0; k < 3; k++)
+		out->neck[k] = at[PELVIS][k] + NECK_AT / SPINE * (at[CHEST][k] - at[PELVIS][k]);
+}
+
+void
+_lrg_occupant_read_rest (LrgOccupant        *self,
+                         LrgOccupantReading *out)
+{
+	read_places ((const gdouble (*)[3]) self->rest.at, out);
+	out->holds[0] = out->holds[1] = self->spec.has_wheel;
+}
+
 void
 lrg_occupant_read (LrgOccupant        *self,
                    LrgOccupantReading *out)
 {
 	const Now *now;
-	guint      k;
 
 	g_return_if_fail (LRG_IS_OCCUPANT (self));
 	g_return_if_fail (out != NULL);
 
 	now = &self->now;
-	memset (out, 0, sizeof *out);
-	memcpy (out->pelvis, now->at[PELVIS], sizeof out->pelvis);
-	memcpy (out->chest, now->at[CHEST], sizeof out->chest);
-	memcpy (out->head, now->at[HEAD], sizeof out->head);
-	memcpy (out->hands, now->at[HAND_LEFT], sizeof out->hands);
-	for (k = 0; k < 3; k++)
-		out->neck[k] = now->at[PELVIS][k] + NECK_AT / SPINE * (now->at[CHEST][k] - now->at[PELVIS][k]);
+	read_places ((const gdouble (*)[3]) now->at, out);
 	out->holds[0] = self->holds[0];
 	out->holds[1] = self->holds[1];
 	out->moves = self->phase == MOVES;
@@ -1413,7 +1434,7 @@ lrg_occupant_read (LrgOccupant        *self,
 	out->belt_out = now->set[SET_SHOULDER];
 	out->bag_fired = self->fired && self->spec.bag_volume > 0.0;
 	out->bag_age = now->bag_age;
-	out->bag_fill = _lrg_occupant_find_fill (now->gas, self->spec.bag_volume);
+	out->bag_fill = _lrg_occupant_find_fill (now->gas, self->spec.bag_volume, now->bag_age < self->spec.bag_time);
 	out->bag_pressure = now->pressure;
 }
 

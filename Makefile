@@ -2158,6 +2158,7 @@ SOURCES := \
 	src/automotive/lrg-crumple.c \
 	src/automotive/lrg-occupant.c \
 	src/automotive/lrg-crumple-look.c \
+	src/automotive/lrg-restraint-look.c \
 	src/automotive/lrg-mesh-fine.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \

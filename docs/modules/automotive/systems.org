@@ -36,12 +36,13 @@ A vehicle drives without any of these systems. Each one is *off until somebody a
 | =cabin= | the cabin has [[file:cabin-and-glass.org][warmth and moisture]]; heater, fan, air conditioning and windows change them. Since 0.48 | no climate | no |
 | =glass= | [[file:cabin-and-glass.org][fog, frost, rain and snow]] on the panes, a defroster, wipers and a washer. Since 0.48 | clear panes; the wiper arms still move | no |
 | =crumple= | a [[file:crumple.org][frame that yields]] in a crash and stays bent. Since 0.49 | the car is stiff | no |
+| =occupants= | [[file:occupants.org][driver and passenger]] are thrown forward in a crash and caught by belt and airbag, and the loads on them are measured. Since 0.49 | whoever sits there is only seen | no |
 
-The first three cost next to nothing; =ground= about 0.5 to 0.9 ms a step for a car that drives through soil, and nothing elsewhere; =car-electric= 6 to 19 us a step; =cabin= 1 us and =glass= 20 to 30; =cooling=, =oil= and =mechanical-wear= together less than 1 us; =brake-fluid= 1 us a step and 12 while the pedal is pressed, =brake-heat= 0.7 us, =tire-air= 1.4 us.
+The first three cost next to nothing; =ground= about 0.5 to 0.9 ms a step for a car that drives through soil, and nothing elsewhere; =car-electric= 6 to 19 us a step; =cabin= 1 us and =glass= 20 to 30; =cooling=, =oil= and =mechanical-wear= together less than 1 us; =brake-fluid= 1 us a step and 12 while the pedal is pressed, =brake-heat= 0.7 us, =tire-air= 1.4 us; =occupants= nothing until the car crashes, then 0.14 ms a step for each person.
 
 =ground= is the exception to the rule above: such ground is only there when somebody put it in the level, so it is *on until somebody says no*, by =ground: off= or by the preset =simple=. Switched off for a whole level, the ground is not made at all.
 
-Later releases add what a crash does to people. That will be off as well. Suspension, tires, engine and gearbox are the vehicle itself and have no switch. [[file:aids.org][Driver aids]] are no systems: they are on at first, and =aids= of the component switches them.
+Suspension, tires, engine and gearbox are the vehicle itself and have no switch. [[file:aids.org][Driver aids]] are no systems: they are on at first, and =aids= of the component switches them.
 
 ** Switching
 :PROPERTIES:

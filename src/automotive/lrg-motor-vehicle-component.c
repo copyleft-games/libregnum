@@ -36,6 +36,7 @@
 #include "lrg-car-system-private.h"
 #include "lrg-drive-private.h"
 #include "lrg-motor-vehicle-component.h"
+#include "lrg-restraint-look-private.h"
 #include "lrg-tire-look-private.h"
 
 #define STATE_VERSION 1
@@ -105,6 +106,11 @@ struct _LrgMotorVehicleComponent
 	gfloat              pedal_rest[3][3];
 	gdouble             steer[2];    /* of the front, before and now */
 	LrgCrumpleLook     *dents;       /* once it has a frame that yields */
+	LrgRestraintLook   *restraints;  /* belts and airbags, once they were drawn */
+	LrgPersonComponent *sitters[LRG_OCCUPANT_SEAT_LAST];   /* weak */
+	LrgOccupantReading  sat[LRG_OCCUPANT_SEAT_LAST];       /* a step ago */
+	gboolean            has_sat[LRG_OCCUPANT_SEAT_LAST];
+	gfloat              between;     /* 0: that is drawn .. 1: now */
 	gboolean            looked;      /* for its entities */
 	gboolean            placed;
 
@@ -253,6 +259,7 @@ let_go (LrgMotorVehicleComponent *self)
 		lrg_motor_vehicle_detach (self->vehicle);
 	self->refused = LRG_PHYSICS_NO_BODY;
 	self->placed = FALSE;
+	memset (self->has_sat, 0, sizeof self->has_sat);
 }
 
 /* "hatchback" is one of the vehicles that come with the engine or the game */
@@ -535,6 +542,9 @@ drop_looks (LrgMotorVehicleComponent *self)
 	guint i;
 
 	g_clear_pointer (&self->dents, _lrg_crumple_look_free);
+	g_clear_pointer (&self->restraints, _lrg_restraint_look_free);
+	for (i = 0; i < LRG_OCCUPANT_SEAT_LAST; i++)
+		g_clear_weak_pointer (&self->sitters[i]);
 	for (i = 0; i < WHEELS; i++)
 	{
 		g_clear_weak_pointer (&self->looks[i].hub);
@@ -833,6 +843,7 @@ take_body (LrgMotorVehicleComponent *self,
 		(void) lrg_motor_vehicle_start (self->vehicle);
 	self->begun = TRUE;
 	self->placed = FALSE;
+	memset (self->has_sat, 0, sizeof self->has_sat);
 	return TRUE;
 }
 
@@ -855,6 +866,22 @@ client_physics_changed (GObject          *client,
 	(void) before;
 	(void) now;
 	let_go (LRG_MOTOR_VEHICLE_COMPONENT (client));
+}
+
+/* Where they are before a step, for pictures between two. */
+static void
+remember_sat (LrgMotorVehicleComponent *self)
+{
+	guint i;
+
+	for (i = 0; i < LRG_OCCUPANT_SEAT_LAST; i++)
+	{
+		LrgOccupant *is = lrg_motor_vehicle_component_get_occupant (self, (LrgOccupantSeat) i);
+
+		self->has_sat[i] = is != NULL;
+		if (is != NULL)
+			lrg_occupant_read (is, &self->sat[i]);
+	}
 }
 
 static void
@@ -894,6 +921,7 @@ client_pre_step (GObject          *client,
 		lrg_motor_vehicle_set_controls (self->vehicle, &self->controls);
 		return;
 	}
+	remember_sat (self);
 	feel_air (self);
 	lay_out_case (self, &of, &spec, &controls, &self->reading);
 	_lrg_car_begin_reading (&of);
@@ -946,7 +974,74 @@ client_interpolate (GObject          *client,
 	}
 	put_dents (self, entity);
 	body = find_body (self, &id);
-	put_looks (self, entity, body != NULL && !lrg_rigid_body_component_get_interpolate (body) ? 1.0f : alpha);
+	self->between = body != NULL && !lrg_rigid_body_component_get_interpolate (body) ? 1.0f : alpha;
+	put_looks (self, entity, self->between);
+}
+
+gboolean
+_lrg_motor_vehicle_component_read_seat (LrgMotorVehicleComponent *self,
+                                        LrgOccupantSeat           seat,
+                                        LrgOccupantReading       *out)
+{
+	LrgOccupant              *is = lrg_motor_vehicle_component_get_occupant (self, seat);
+	const LrgOccupantReading *was = &self->sat[seat];
+	const gdouble             t = CLAMP ((gdouble) self->between, 0.0, 1.0);
+	guint                     i;
+
+	if (is == NULL)
+		return FALSE;
+	lrg_occupant_read (is, out);
+	if (!self->has_sat[seat] || t >= 1.0 || (!out->moves && !was->moves))
+		return TRUE;
+	for (i = 0; i < 3; i++)
+	{
+		out->pelvis[i] += (1.0 - t) * (was->pelvis[i] - out->pelvis[i]);
+		out->chest[i] += (1.0 - t) * (was->chest[i] - out->chest[i]);
+		out->neck[i] += (1.0 - t) * (was->neck[i] - out->neck[i]);
+		out->head[i] += (1.0 - t) * (was->head[i] - out->head[i]);
+	}
+	for (i = 0; i < 6; i++)
+		out->hands[i] += (1.0 - t) * (was->hands[i] - out->hands[i]);
+	if (was->bag_fired)
+	{
+		out->bag_age += (1.0 - t) * (was->bag_age - out->bag_age);
+		out->bag_fill += (1.0 - t) * (was->bag_fill - out->bag_fill);
+	}
+	return TRUE;
+}
+
+void
+_lrg_motor_vehicle_component_seat (LrgMotorVehicleComponent *self,
+                                   LrgOccupantSeat           seat,
+                                   LrgPersonComponent       *sitter)
+{
+	g_set_weak_pointer (&self->sitters[seat], sitter);
+}
+
+/* Belts and airbags; everything else of a car draws itself. */
+static void
+lrg_motor_vehicle_component_collect_render (LrgComponent  *component,
+                                            LrgRenderList *list)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (component);
+	guint                     i;
+
+	if (self->systems == NULL)
+	{
+		g_clear_pointer (&self->restraints, _lrg_restraint_look_free);
+		return;
+	}
+	for (i = 0; i < LRG_OCCUPANT_SEAT_LAST; i++)
+	{
+		LrgOccupantReading now;
+
+		if (!_lrg_motor_vehicle_component_read_seat (self, (LrgOccupantSeat) i, &now))
+			continue;
+		if (self->restraints == NULL)
+			self->restraints = _lrg_restraint_look_new ();
+		_lrg_restraint_look_collect (self->restraints, component, lrg_motor_vehicle_component_get_occupant (self, (LrgOccupantSeat) i), (LrgOccupantSeat) i, &now,
+		                             self->sitters[i], list);
+	}
 }
 
 static const LrgPhysicsClientClass vehicle_client = {
@@ -1850,6 +1945,7 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	object_class->set_property = lrg_motor_vehicle_component_set_property;
 	component_class->world_entered = lrg_motor_vehicle_component_world_entered;
 	component_class->world_exited = lrg_motor_vehicle_component_world_exited;
+	component_class->collect_render = lrg_motor_vehicle_component_collect_render;
 
 	/**
 	 * LrgMotorVehicleComponent:vehicle-path:
