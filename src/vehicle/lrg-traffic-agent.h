@@ -21,6 +21,7 @@
 #include "../lrg-enums.h"
 #include "lrg-vehicle.h"
 #include "lrg-road-network.h"
+#include "../world3d/lrg-entity3d.h"
 
 G_BEGIN_DECLS
 
@@ -143,6 +144,42 @@ lrg_traffic_agent_set_vehicle (LrgTrafficAgent *self,
 LRG_AVAILABLE_IN_ALL
 LrgVehicle *
 lrg_traffic_agent_get_vehicle (LrgTrafficAgent *self);
+
+/**
+ * lrg_traffic_agent_set_entity:
+ * @self: an #LrgTrafficAgent
+ * @entity: (nullable): an entity with a `motor-vehicle3d`, or %NULL for none
+ *
+ * Drives a vehicle of a level in place of an #LrgVehicle, with its pedals and its wheel: a
+ * `motor-driver3d` does the driving, and the agent tells it where to go. An entity without one
+ * gets one, for as long as the agent drives it.
+ *
+ * It keeps to the right-hand lane of a road that goes both ways, waits behind whoever is in
+ * its lane, and stops before the obstacles of lrg_traffic_agent_add_obstacle(). It does not
+ * turn round on a road: a place that it could only get to that way it does not go to, so a
+ * network that ends nowhere suits it best. A one-way road it takes from its start to its end.
+ * With no place to go to it follows the road to its end and stands there.
+ *
+ * The entity is not kept alive. While it is there, the #LrgVehicle is left alone.
+ *
+ * Since: 0.50
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_traffic_agent_set_entity (LrgTrafficAgent *self,
+                              LrgEntity3D     *entity);
+
+/**
+ * lrg_traffic_agent_get_entity:
+ * @self: an #LrgTrafficAgent
+ *
+ * Returns: (transfer none) (nullable): the entity it drives
+ *
+ * Since: 0.50
+ */
+LRG_AVAILABLE_IN_ALL
+LrgEntity3D *
+lrg_traffic_agent_get_entity (LrgTrafficAgent *self);
 
 /* Road network */
 

@@ -11,6 +11,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include <raylib.h>
 
 #define STEP (1.0f / 60.0f)
 
@@ -605,6 +606,274 @@ test_moves (void)
 	g_object_unref (level.world);
 }
 
+/* ==== the agent of a road network ==== */
+
+/* a block of 80 by 60 m with a street through its middle, both ways everywhere but there */
+static LrgRoadNetwork *
+make_streets (void)
+{
+	static const struct { const gchar *name; gfloat points[4][2]; guint n; gfloat limit; } roads[] = {
+		{ "south", { { 0, 0 }, { 20, 0 }, { 40, 0 } }, 3, 12 },
+		{ "south-east", { { 40, 0 }, { 60, 0 }, { 80, 0 } }, 3, 12 },
+		{ "east", { { 80, 0 }, { 80, 30 }, { 80, 60 } }, 3, 12 },
+		{ "north", { { 80, 60 }, { 40, 60 } }, 2, 12 },
+		{ "north-west", { { 40, 60 }, { 0, 60 } }, 2, 12 },
+		{ "west", { { 0, 60 }, { 0, 30 }, { 0, 0 } }, 3, 12 },
+		{ "middle", { { 40, 60 }, { 40, 30 }, { 40, 0 } }, 3, 8 },
+		{ "island", { { 300, 0 }, { 340, 0 } }, 2, 12 }
+	};
+	static const struct { const gchar *a; gboolean a_end; const gchar *b; gboolean b_end; } joins[] = {
+		{ "south", TRUE, "south-east", FALSE }, { "south-east", TRUE, "east", FALSE }, { "east", TRUE, "north", FALSE },
+		{ "north", TRUE, "north-west", FALSE }, { "north-west", TRUE, "west", FALSE }, { "west", TRUE, "south", FALSE },
+		{ "north", TRUE, "middle", FALSE }, { "north-west", FALSE, "middle", FALSE },
+		{ "middle", TRUE, "south", TRUE }, { "middle", TRUE, "south-east", FALSE }
+	};
+	LrgRoadNetwork *network = lrg_road_network_new ();
+	guint           i, k;
+
+	for (i = 0; i < G_N_ELEMENTS (roads); i++)
+	{
+		LrgRoad *road = lrg_road_new (roads[i].name);
+
+		for (k = 0; k < roads[i].n; k++)
+			lrg_road_add_waypoint (road, roads[i].points[k][0], 0.0f, roads[i].points[k][1], 7.0f, roads[i].limit);
+		lrg_road_set_lane_count (road, g_str_equal (roads[i].name, "middle") ? 1u : 2u);
+		lrg_road_set_one_way (road, g_str_equal (roads[i].name, "middle"));
+		g_assert_true (lrg_road_network_add_road (network, road));
+	}
+	for (i = 0; i < G_N_ELEMENTS (joins); i++)
+	{
+		g_assert_true (lrg_road_network_connect (network, joins[i].a, joins[i].a_end, joins[i].b, joins[i].b_end));
+		g_assert_true (lrg_road_network_connect (network, joins[i].b, joins[i].b_end, joins[i].a, joins[i].a_end));
+	}
+	return network;
+}
+
+typedef struct
+{
+	LrgTrafficAgent *agent;
+	GString         *roads;         /* it was on, in their order */
+	guint            seen;          /* obstacles */
+	guint            arrived;
+} Trip;
+
+static void
+arrived_there (LrgTrafficAgent *agent,
+               Trip            *trip)
+{
+	(void) agent;
+	trip->arrived++;
+}
+
+static void
+saw_something (LrgTrafficAgent *agent,
+               gfloat           distance,
+               Trip            *trip)
+{
+	(void) agent;
+	(void) distance;
+	trip->seen++;
+}
+
+static void
+travel (Level   *level,
+        Trip    *trip,
+        gdouble  seconds,
+        guint    until)
+{
+	guint i;
+
+	for (i = 0; i < (guint) (60.0 * seconds) && trip->arrived < until; i++)
+	{
+		const gchar *road;
+
+		lrg_traffic_agent_update (trip->agent, STEP);
+		lrg_world3d_step (level->world, STEP);
+		road = lrg_traffic_agent_get_current_road (trip->agent);
+		if (road != NULL && (!g_str_has_suffix (trip->roads->str, road) || trip->roads->str[trip->roads->len - strlen (road) - 1u] != ' '))
+			g_string_append_printf (trip->roads, " %s", road);
+	}
+}
+
+static void
+test_agent (void)
+{
+	Level                      level;
+	Trip                       trip;
+	g_autoptr(LrgRoadNetwork)  network = make_streets ();
+	g_autoptr(LrgTrafficAgent) agent = lrg_traffic_agent_new ();
+	g_autofree gchar          *text = say_car ("Car", "d4000000-0000-4000-8000-0000000000a1", "hatchback", 10.0, 1.75, "");
+	LrgEntity3D               *car;
+	gfloat                     at[3];
+	guint                      i;
+
+	open_level (&level, text, NULL);
+	lrg_world3d_step (level.world, STEP);
+	car = lrg_world3d_find_by_name (level.world, "Car");
+	memset (&trip, 0, sizeof trip);
+	trip.agent = agent;
+	trip.roads = g_string_new ("");
+	g_signal_connect (agent, "destination-reached", G_CALLBACK (arrived_there), &trip);
+	g_signal_connect (agent, "obstacle-detected", G_CALLBACK (saw_something), &trip);
+
+	/* it gets a driver, who rests until there is somewhere to go */
+	g_object_set (agent, "entity", car, "road-network", network, NULL);
+	g_assert_true (lrg_traffic_agent_get_entity (agent) == car);
+	g_assert_nonnull (lrg_entity3d_get_component (car, LRG_TYPE_MOTOR_DRIVER_COMPONENT));
+	travel (&level, &trip, 1.0, 1);
+	get_place (&level, "Car", at);
+	g_assert_cmpfloat (fabs ((gdouble) at[0] - 10.0), <, 0.3);
+
+	/* once round to a place behind it: the street in the middle is the wrong way for a short cut */
+	lrg_traffic_agent_start (agent);
+	g_assert_true (lrg_traffic_agent_set_destination (agent, "west", 0.5f));
+	travel (&level, &trip, 90.0, 1);
+	get_place (&level, "Car", at);
+	g_test_message ("agent:%s, at %.2f %.2f", trip.roads->str, (gdouble) at[0], (gdouble) at[2]);
+	g_assert_cmpuint (trip.arrived, ==, 1);
+	g_assert_cmpstr (trip.roads->str, ==, " south south-east east north north-west west");
+	/* in the right-hand lane, going to where z is 0 */
+	g_assert_cmpfloat (fabs ((gdouble) at[0] - 1.75), <, 0.5);
+	g_assert_cmpfloat (fabs ((gdouble) at[2] - 30.0), <, 3.0);
+	/* it went on by itself, to anywhere it can get to */
+	g_assert_true (lrg_traffic_agent_has_destination (agent));
+
+	/* a stone in its lane; one beside the road is none of its business */
+	lrg_traffic_agent_add_obstacle (agent, 7.0f, 0.0f, 25.0f, 1.0f);
+	g_assert_true (lrg_traffic_agent_set_destination (agent, "south", 0.9f));
+	travel (&level, &trip, 0.5, 9);
+	g_assert_cmpuint (trip.seen, ==, 0);
+	lrg_traffic_agent_add_obstacle (agent, 25.0f, 0.0f, 1.75f, 0.5f);
+	travel (&level, &trip, 25.0, 9);
+	get_place (&level, "Car", at);
+	g_test_message ("agent stops at %.2f %.2f, saw it %u times", (gdouble) at[0], (gdouble) at[2], trip.seen);
+	g_assert_cmpuint (trip.seen, >, 0);
+	g_assert_cmpint (lrg_traffic_agent_get_state (agent), ==, LRG_TRAFFIC_STATE_STOPPED);
+	g_assert_cmpfloat ((gdouble) at[0], <, 24.5 - 3.0);
+	g_assert_cmpfloat ((gdouble) at[0], >, 24.5 - 9.0);
+	lrg_traffic_agent_clear_obstacles (agent);
+	travel (&level, &trip, 25.0, 2);
+	g_assert_cmpuint (trip.arrived, ==, 2);
+
+	/* where no road leads it does not go, and it says so by standing */
+	g_assert_true (lrg_traffic_agent_set_destination (agent, "island", 0.5f));
+	travel (&level, &trip, 6.0, 9);
+	g_assert_cmpint (lrg_traffic_agent_get_state (agent), ==, LRG_TRAFFIC_STATE_STOPPED);
+	/* with nowhere to go: to the end of the road */
+	lrg_traffic_agent_clear_destination (agent);
+	for (i = 0; i < 3; i++)
+	{
+		lrg_traffic_agent_set_behavior (agent, (LrgTrafficBehavior) i);
+		travel (&level, &trip, 3.0, 9);
+	}
+	get_place (&level, "Car", at);
+	g_test_message ("agent stands at %.2f %.2f", (gdouble) at[0], (gdouble) at[2]);
+	g_assert_cmpuint (trip.arrived, ==, 2);
+
+	/* the driver was the agent's: it goes with it, and the brakes are on */
+	lrg_traffic_agent_stop (agent);
+	lrg_traffic_agent_set_entity (agent, NULL);
+	g_assert_null (lrg_entity3d_get_component (car, LRG_TYPE_MOTOR_DRIVER_COMPONENT));
+	g_assert_cmpfloat (get_number (lrg_entity3d_get_component (car, LRG_TYPE_MOTOR_VEHICLE_COMPONENT), "brake"), ==, 1.0);
+	/* and a car that goes away takes nothing with it */
+	lrg_traffic_agent_set_entity (agent, car);
+	lrg_traffic_agent_start (agent);
+	travel (&level, &trip, 0.2, 9);
+	lrg_world3d_remove_entity (level.world, car);
+	g_assert_null (lrg_traffic_agent_get_entity (agent));
+	lrg_traffic_agent_update (agent, STEP);
+	g_string_free (trip.roads, TRUE);
+	g_object_unref (level.world);
+}
+
+/* raylib keeps what an automation event does to a key, so this needs no window */
+static void
+press (gint     key,
+       gboolean down)
+{
+	AutomationEvent event;
+
+	memset (&event, 0, sizeof event);
+	event.type = down ? 2u : 1u;    /* its INPUT_KEY_DOWN and INPUT_KEY_UP */
+	event.params[0] = key;
+	PlayAutomationEvent (event);
+}
+
+static void
+race (Level               *level,
+      LrgRacing3DTemplate *race,
+      gdouble              seconds)
+{
+	guint n = (guint) (seconds * 60.0 + 0.5);
+
+	while (n-- > 0)
+	{
+		LRG_RACING_3D_TEMPLATE_GET_CLASS (race)->update_vehicle (race, (gdouble) STEP);
+		lrg_world3d_step (level->world, STEP);
+	}
+}
+
+/* the racing template with a real car under it: held before the start, driven by the keys after */
+static void
+test_template (void)
+{
+	Level                          level;
+	g_autoptr(LrgRacing3DTemplate) game = lrg_racing_3d_template_new ();
+	g_autofree gchar              *text = say_car ("Car", CAR_A, "hatchback", 0.0, 0.0, "");
+	LrgEntity3D                   *car;
+	gfloat                         at[3], x, y, z, arcade;
+
+	open_level (&level, text, NULL);
+	lrg_world3d_step (level.world, STEP);
+	car = lrg_world3d_find_by_name (level.world, "Car");
+	g_assert_null (lrg_racing_3d_template_get_entity (game));
+	g_assert_null (lrg_racing_3d_template_get_controller (game));
+	g_object_set (game, "entity", car, NULL);
+	g_assert_true (lrg_racing_3d_template_get_entity (game) == car);
+	g_assert_true (lrg_vehicle_controller_get_entity (lrg_racing_3d_template_get_controller (game)) == car);
+	/* +X, as degrees from +Z */
+	g_assert_cmpfloat (fabs ((gdouble) lrg_racing_3d_template_get_rotation (game) - 90.0), <, 1.0);
+
+	press (KEY_W, TRUE);
+	race (&level, game, 2.0);
+	g_assert_cmpfloat (fabs ((gdouble) lrg_racing_3d_template_get_speed (game)), <, 0.05);
+	lrg_racing_3d_template_set_race_state (game, LRG_RACING_3D_RACE_STATE_RACING);
+	race (&level, game, 6.0);
+	get_place (&level, "Car", at);
+	lrg_racing_3d_template_get_position (game, &x, &y, &z);
+	g_test_message ("template: %.1f m on, %.1f m/s", (gdouble) x, (gdouble) lrg_racing_3d_template_get_speed (game));
+	g_assert_cmpfloat ((gdouble) at[0], >, 20.0);
+	g_assert_cmpfloat (fabs ((gdouble) (at[0] - x)), <, 0.6);
+	g_assert_cmpfloat ((gdouble) lrg_racing_3d_template_get_speed (game), >, 8.0);
+	g_assert_true (lrg_racing_3d_template_is_grounded (game));
+	press (KEY_D, TRUE);
+	race (&level, game, 1.0);
+	press (KEY_D, FALSE);
+	lrg_racing_3d_template_get_position (game, &x, &y, &z);
+	/* to the right, which is less from +Z on */
+	g_assert_cmpfloat ((gdouble) lrg_racing_3d_template_get_rotation (game), <, 88.0);
+	g_assert_cmpfloat ((gdouble) z, >, 0.0);
+	press (KEY_W, FALSE);
+	press (KEY_S, TRUE);
+	race (&level, game, 4.0);
+	press (KEY_S, FALSE);
+	g_assert_cmpfloat ((gdouble) lrg_racing_3d_template_get_speed (game), <, 1.0);
+
+	/* without it the arcade car goes on from there */
+	lrg_racing_3d_template_set_entity (game, NULL);
+	g_assert_null (lrg_racing_3d_template_get_controller (game));
+	lrg_racing_3d_template_set_speed (game, 10.0f);
+	lrg_racing_3d_template_get_position (game, &x, &y, &z);
+	race (&level, game, 0.5);
+	lrg_racing_3d_template_get_position (game, &arcade, &y, &z);
+	g_assert_cmpfloat ((gdouble) (arcade - x), >, 2.0);
+	lrg_racing_3d_template_set_entity (game, car);
+	lrg_world3d_remove_entity (level.world, car);
+	g_assert_null (lrg_racing_3d_template_get_entity (game));
+	race (&level, game, 0.1);
+	g_object_unref (level.world);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -624,6 +893,8 @@ main (int   argc,
 	g_test_add_func ("/ai-driver-level/off", test_off);
 	g_test_add_func ("/ai-driver-level/lines", test_lines);
 	g_test_add_func ("/ai-driver-level/moves", test_moves);
+	g_test_add_func ("/ai-driver-level/agent", test_agent);
+	g_test_add_func ("/ai-driver-level/template", test_template);
 	result = g_test_run ();
 	lrg_engine_shutdown (lrg_engine_get_default ());
 	return result;
