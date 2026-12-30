@@ -168,7 +168,7 @@ The ground is lit by a smaller program where no lamp and no decal reaches a squa
 :END:
 - One height at a place: no overhangs, tunnels or bridges.
 - The land is only a picture until =solid= is set. Then it is a body without its plants, and two flat triangles stand for each cell: with cells of 4 units on steep hills that is up to half a unit off the picture outside the middle, with cells of 1 it is hardly anything. Such a body is made in the first step and again whenever its entity moves, so do not move it in a game.
-- A [[file:../ground/index.org][=ground3d=]] whose =terrain= names the entity of a landscape lies in it like in a =terrain3d=: land and grass are left out where it draws. Trees are not, so keep them out of there with a =yard= line; and rays for light (=LrgWorld3DTrace=) still meet the land below a rut.
+- A [[file:../ground/index.org][=ground3d=]] whose =terrain= names the entity of a landscape lies in it like in a =terrain3d=: land and grass are left out where it draws. Trees are not, so keep them out of there with a =yard= line; and the rays of ray traced light still meet the land below a rut.
 - Swaying leaves and grass have no velocity for temporal antialiasing; with a strong wind they blur a little.
 - At most 32 individuals over all trees and stones; plants beyond that are left out with a warning. Drivers with only 16 texture units do not draw landscapes.
 - A line is at most 200000 units long, a yard has at most 256 corners, and there are at most 512 fields along a side of the land; a file that asks for more is refused.
