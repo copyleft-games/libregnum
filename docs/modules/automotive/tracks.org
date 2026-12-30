@@ -56,6 +56,7 @@ Sits beside a dynamic =rigid-body3d=. A number of -1 follows from the mass of th
 | =rise= | m | -1 to 5 | -1 | the ends go up by this |
 | =along= | m | -50 to 50 | 0 | the middle of the tracks is ahead of the entity by this |
 | =rollers= | | 2 to 12 | 7 | on each side |
+| =sag= | m | 0.001 to 0.5 | 0.012 | the tracks give so far under the weight of the body they are on; what hangs on it by joints comes on top |
 | =grip= | | -1 to 5 | -1 (0.6) | friction on hard ground; rubber pads have 0.8 |
 | =rolling= | | -1 to 1 | -1 (0.05) | part of the weight that it takes to turn the tracks |
 | =pull= | N | -1 to 100,000,000 | -1 | the most, of both |
@@ -75,6 +76,8 @@ A machine of 20 t gets 3.2 m by 0.56 m of track, 2 m apart, 157 kN and 140 kW. O
 - It presses the ground as one plate as long as the track, with about 60 kPa. A car tire has 200.
 - The machine turns by the difference of its tracks, and they have to slide sideways for that. A turn on the spot takes a good part of the pull.
 - With its levers in the middle it holds on a slope.
+- What hangs on the machine by joints, like the arm of an excavator, pulls at it. The drive learns that load within a few steps, so a standing machine does not creep.
+- A machine that rocks for long on hard ground has too large a =sag=.
 
 =tests/test-track-drive.c= has these for 20 t:
 

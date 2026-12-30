@@ -14,7 +14,7 @@ shape:
       color: [0.05, 0.05, 0.054]
       children:
         - type: union
-          rotation: [0, 0, -0.1373]
+          rotation: [0, 0, 0.362]
           children:
             - type: mirror
               axis: z
@@ -24,13 +24,13 @@ shape:
                     - type: intersect
                       children:
                         - {type: plane, normal: [-0.5145, -0.8575, 0], offset: 0.0643}
-                        - {type: plane, normal: [0.0192, -0.9998, 0], offset: 0.075}
-                        - {type: plane, normal: [0.7071, -0.7071, 0], offset: 0.4137}
-                        - {type: plane, normal: [0.7071, 0.7071, 0], offset: 0.4137}
-                        - {type: plane, normal: [0.0192, 0.9998, 0], offset: 0.075}
+                        - {type: plane, normal: [0.0167, -0.9999, 0], offset: 0.075}
+                        - {type: plane, normal: [0.7071, -0.7071, 0], offset: 0.4702}
+                        - {type: plane, normal: [0.7071, 0.7071, 0], offset: 0.4702}
+                        - {type: plane, normal: [0.0167, 0.9999, 0], offset: 0.075}
                         - {type: plane, normal: [-0.5145, 0.8575, 0], offset: 0.0643}
                         - {type: plane, normal: [-1, 0, 0], offset: 0.075}
-                    - {type: box, size: [0.66, 0.15, 0.035], location: [0.255, 0, 0.1875]}
+                    - {type: box, size: [0.74, 0.15, 0.035], location: [0.295, 0, 0.1875]}
             - type: cylinder
               radius: 0.042
               height: 0.46
@@ -40,6 +40,6 @@ shape:
             - type: cylinder
               radius: 0.042
               height: 0.46
-              location: [0.52, 0, 0]
+              location: [0.6, 0, 0]
               rotation: [1.5708, 0, 0]
               color: [0.24, 0.24, 0.25]

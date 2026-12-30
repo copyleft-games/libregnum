@@ -299,6 +299,7 @@ TEST_SOURCES := \
 	test-ground-tool.c \
 	test-ground-tool-level.c \
 	test-track-drive.c \
+	test-machines-work.c \
 	test-ground-level.c \
 	test-ground-render.c \
 	test-vehicle-soil.c \

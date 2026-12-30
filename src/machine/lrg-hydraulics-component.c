@@ -39,7 +39,7 @@
 #define OPEN_AT       20e5          /* Pa across a lever at its most speed; a guess */
 #define THROUGH       0.6           /* of a hole */
 #define FROM_ENDS     0.003         /* m that it keeps off its own ends */
-#define ROUNDS        24u           /* more of the solver: a push of 40 t goes through arms of 1 t */
+#define ROUNDS        64u           /* more of the solver: a push of 40 t goes round through arms of 0.2 t; with 24 a full bucket shook */
 #define MOST_JOINTS   4096u
 #define MOST          48u           /* cylinders of a circuit: each has two lines, a tank and a feed more */
 
@@ -233,6 +233,7 @@ struct _LrgCylinderComponent
 	gfloat                  shortest;   /* m */
 	gfloat                  stroke;     /* m */
 	gfloat                  most_speed;
+	gfloat                  friction;   /* bar */
 	gfloat                  lever;
 	gfloat                  leak;       /* mm2 */
 	gboolean                aims;
@@ -302,6 +303,7 @@ enum
 	CYLINDER_PROP_SHORTEST,
 	CYLINDER_PROP_STROKE,
 	CYLINDER_PROP_MOST_SPEED,
+	CYLINDER_PROP_FRICTION,
 	CYLINDER_PROP_LEVER,
 	CYLINDER_PROP_LEAK,
 	CYLINDER_PROP_AIMS,
@@ -553,6 +555,7 @@ add_cylinder (LrgHydraulicsComponent *self,
 	cylinder.bore = 1e-3 * (gdouble) is->bore;
 	cylinder.rod = 1e-3 * (gdouble) MIN (is->rod, 0.95f * is->bore);
 	cylinder.stroke = (gdouble) is->stroke;
+	cylinder.friction = 1e5 * (gdouble) is->friction * get_area ((gdouble) is->bore);
 	cylinder.length = CLAMP (length - (gdouble) is->shortest, 0.0, cylinder.stroke);
 	if (error == NULL)
 		is->id = lrg_hydraulics_add_cylinder (self->circuit, &cylinder, &error);
@@ -1368,6 +1371,9 @@ lrg_cylinder_component_get_property (GObject    *object,
 	case CYLINDER_PROP_MOST_SPEED:
 		g_value_set_float (value, self->most_speed);
 		break;
+	case CYLINDER_PROP_FRICTION:
+		g_value_set_float (value, self->friction);
+		break;
 	case CYLINDER_PROP_LEVER:
 		g_value_set_float (value, self->lever);
 		break;
@@ -1423,6 +1429,9 @@ lrg_cylinder_component_set_property (GObject      *object,
 		break;
 	case CYLINDER_PROP_MOST_SPEED:
 		self->most_speed = g_value_get_float (value);
+		break;
+	case CYLINDER_PROP_FRICTION:
+		self->friction = g_value_get_float (value);
 		break;
 	case CYLINDER_PROP_LEVER:
 		self->lever = g_value_get_float (value);
@@ -1518,6 +1527,16 @@ lrg_cylinder_component_class_init (LrgCylinderComponentClass *klass)
 	 */
 	cylinder_properties[CYLINDER_PROP_MOST_SPEED] = g_param_spec_float ("most-speed", NULL, "With the lever all the way (m/s)", 0.001f, 10.0f, 0.3f, rw);
 	/**
+	 * LrgCylinderComponent:friction:
+	 *
+	 * What its seals hold, as the pressure on the whole piston that it takes to move it
+	 * (bar).  It lets a load on a closed cylinder come to rest, which would bounce on
+	 * the oil for long without it.
+	 *
+	 * Since: 0.47
+	 */
+	cylinder_properties[CYLINDER_PROP_FRICTION] = g_param_spec_float ("friction", NULL, "What its seals hold, as pressure on the piston (bar)", 0.0f, 100.0f, 5.0f, rw);
+	/**
 	 * LrgCylinderComponent:lever:
 	 *
 	 * 1 makes it longer, -1 shorter; in the middle it holds.
@@ -1577,6 +1596,7 @@ lrg_cylinder_component_init (LrgCylinderComponent *self)
 	self->shortest = 1.0f;
 	self->stroke = 0.8f;
 	self->most_speed = 0.3f;
+	self->friction = 5.0f;
 	self->bodies[0] = self->bodies[1] = LRG_PHYSICS_NO_BODY;
 }
 

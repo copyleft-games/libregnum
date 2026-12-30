@@ -156,10 +156,10 @@ shape:
                         - {type: plane, normal: [0.2195, -0.9756, 0], offset: 0.1117}
                         - {type: plane, normal: [0.6139, -0.7894, 0], offset: 0.2736}
                         - {type: plane, normal: [0.8575, 0.5145, 0], offset: 0.5762}
-                        - {type: plane, normal: [-0.0861, 0.9963, 0], offset: 0.4871}
-                        - {type: plane, normal: [-0.3417, 0.9398, 0], offset: 0.4607}
-                        - {type: plane, normal: [-0.9995, -0.0304, 0], offset: 0.1012}
-                    - {type: box, size: [0.7149, 0.63, 0.037], location: [0.2426, 0.205, 0.2035]}
+                        - {type: plane, normal: [-0.134, 0.991, 0], offset: 0.4671}
+                        - {type: plane, normal: [-0.3417, 0.9398, 0], offset: 0.4728}
+                        - {type: plane, normal: [-0.9498, -0.3128, 0], offset: 0.1075}
+                    - {type: box, size: [0.849, 0.63, 0.037], location: [0.1755, 0.205, 0.2035]}
             - type: cylinder
               radius: 0.045
               height: 0.52
@@ -169,6 +169,6 @@ shape:
             - type: cylinder
               radius: 0.042
               height: 0.5
-              location: [-0.0349, 0.3985, 0]
+              location: [-0.169, 0.3625, 0]
               rotation: [1.5708, 0, 0]
               color: [0.24, 0.24, 0.25]

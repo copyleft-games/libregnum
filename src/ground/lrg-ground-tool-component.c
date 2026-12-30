@@ -35,6 +35,8 @@
 #define ROWS    3u
 #define FIRM    1e7             /* N that the firm floor holds with */
 #define ASIDE   0.5             /* sideways it is held by this part of what holds it back; a guess */
+#define LOAD_UP  0.5            /* of its height, from the edge: where a load has its middle; a guess */
+#define LOAD_IN  0.3            /* the same, ahead of the face; a guess */
 #define SPILLS  1.0             /* s in which a full bucket runs empty; a guess */
 #define STEEP   0.5             /* sine of how far its mouth looks down when it begins to spill, */
 #define EMPTY   0.95            /* and when nothing stays */
@@ -497,12 +499,25 @@ client_pre_step (GObject          *client,
 	self->push->most[2] = ASIDE * self->hold.back;
 	self->push->least[2] = -self->push->most[2];
 	self->push->lifts = self->hold.up;
-	/* what it carries weighs at its edge */
+	/* what it carries weighs in the middle of the bucket */
 	lrg_dyn_world_get_gravity (physics, gravity);
-	for (k = 0; k < 3u; k++)
 	{
-		self->push->weight[k] = gravity[k] * (gfloat) self->load;
-		self->push->middle[k] = self->push->at[k];
+		gfloat  q[4];
+		gdouble back[4], out[3], in[3];
+
+		(void) lrg_dynamics_world_get_orientation (physics, body, q, NULL);
+		for (k = 0; k < 3u; k++)
+		{
+			back[k] = (gdouble) -q[k];
+			out[k] = (gdouble) self->height * (LOAD_UP * axes[1][k] + LOAD_IN * axes[0][k]);
+		}
+		back[3] = (gdouble) q[3];
+		turn (back, out, in);
+		for (k = 0; k < 3u; k++)
+		{
+			self->push->weight[k] = gravity[k] * (gfloat) self->load;
+			self->push->middle[k] = self->push->at[k] + (gfloat) in[k];
+		}
 	}
 }
 

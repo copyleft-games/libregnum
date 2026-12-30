@@ -49,6 +49,7 @@ struct _LrgTrackDriveComponent
 	gfloat          said[N_SAID];
 	gfloat          along;
 	guint           rollers;
+	gfloat          sag;
 	gdouble         levers[2];
 
 	LrgTrackDrive  *drive;
@@ -77,6 +78,7 @@ enum
 	PROP_SAID,                       /* N_SAID of them */
 	PROP_ALONG = PROP_SAID + N_SAID,
 	PROP_ROLLERS,
+	PROP_SAG,
 	PROP_LEFT,
 	PROP_RIGHT,
 	PROP_SPEED,
@@ -134,6 +136,7 @@ make_drive (LrgTrackDriveComponent *self,
 	}
 	spec.along = (gdouble) self->along;
 	spec.rollers = self->rollers;
+	spec.sag = (gdouble) self->sag;
 	self->drive = lrg_track_drive_new (&spec, &error);
 	if (self->drive == NULL)
 	{
@@ -449,6 +452,9 @@ lrg_track_drive_component_get_property (GObject    *object,
 	case PROP_ROLLERS:
 		g_value_set_uint (value, self->rollers);
 		break;
+	case PROP_SAG:
+		g_value_set_float (value, self->sag);
+		break;
 	case PROP_LEFT:
 		g_value_set_float (value, (gfloat) self->levers[0]);
 		break;
@@ -489,6 +495,9 @@ lrg_track_drive_component_set_property (GObject      *object,
 	case PROP_ROLLERS:
 		self->rollers = g_value_get_uint (value);
 		forget_drive (self);
+		break;
+	case PROP_SAG:
+		self->sag = g_value_get_float (value);
 		break;
 	case PROP_LEFT:
 		self->levers[0] = (gdouble) g_value_get_float (value);
@@ -622,6 +631,16 @@ lrg_track_drive_component_class_init (LrgTrackDriveComponentClass *klass)
 	 */
 	properties[PROP_ROLLERS] = g_param_spec_uint ("rollers", NULL, "Rollers on each side", 2, LRG_TRACK_MOST_ROLLERS, 7, rw);
 	/**
+	 * LrgTrackDriveComponent:sag:
+	 *
+	 * How far the tracks give under the weight of the body they are on (m).  What hangs on
+	 * that body by joints comes on top: a hull of 8 t that carries 21 t sinks almost three
+	 * times as far.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_SAG] = g_param_spec_float ("sag", NULL, "How far its tracks give under the weight of its body, in metres", 0.001f, 0.5f, 0.012f, rw);
+	/**
 	 * LrgTrackDriveComponent:left:
 	 *
 	 * Lever of the left track, -1 back to 1 ahead.
@@ -664,6 +683,7 @@ lrg_track_drive_component_init (LrgTrackDriveComponent *self)
 	for (i = 0; i < N_SAID; i++)
 		self->said[i] = -1.0f;
 	self->rollers = 7;
+	self->sag = 0.012f;
 	self->body = self->refused = LRG_PHYSICS_NO_BODY;
 }
 

@@ -160,7 +160,7 @@ back_on_the_road (LrgMotorVehicle *vehicle)
 :END:
 [[file:images/machines.png]]
 
-=bulldozer= (18 t: blade with lift and tilt, ripper with three teeth) and =excavator= (21 t: upper body that swings, boom, stick, bucket) are models only. They have a dynamic body with boxes but no component and no =.vehicle.yaml=: a game or a component of its own moves their nodes by the =.machine.yaml= beside the prefab.
+=bulldozer= (18 t: blade with lift and tilt, ripper with three teeth) and =excavator= (21 t: upper body that swings, boom, stick, bucket) work as they stand: put the prefab in a level and set levers. Each big part is a body on hinges, cylinders push it with oil from a pump, tracks carry the machine, and the blade and the bucket cut into =ground3d=. [[#auto-models-work][How to work them]] has the levers. There is no engine in them yet and no =.vehicle.yaml=.
 
 [[file:images/bulldozer.png]]
 
@@ -177,11 +177,50 @@ back_on_the_road (LrgMotorVehicle *vehicle)
 | bulldozer: =push-frame= > =blade=, =ripper= | what digs |
 | excavator: =upper= > =boom= > =stick= > =bucket= | the same |
 
+** How to work them
+:PROPERTIES:
+:CUSTOM_ID: auto-models-work
+:END:
+| Machine | Node | Component and property | |
+|---------+------+------------------------+--|
+| both | the root | =track-drive3d=: =left=, =right= | -1 to 1 each |
+| both | the root | =hydraulics3d= | the pump, one for all cylinders |
+| bulldozer | =lift-cylinder-left-barrel=, =-right-barrel= | =cylinder3d=: =lever= | 1 lowers the blade; give both the same |
+| bulldozer | =tilt-cylinder-barrel= | =cylinder3d=: =lever= | tilts the blade |
+| bulldozer | =blade-tool= | =ground-tool3d= | read =depth=, =force= |
+| excavator | =upper= | =joint3d=: =motor-velocity= | rad/s it swings with |
+| excavator | =boom-cylinder-left-barrel=, =-right-barrel= | =cylinder3d=: =lever= | 1 lifts the boom; give both the same |
+| excavator | =stick-cylinder-barrel=, =bucket-cylinder-barrel= | =cylinder3d=: =lever= | 1 curls in, -1 opens |
+| excavator | =bucket-tool= | =ground-tool3d= | read =load=, =depth=, =force= |
+
+A lever in the middle holds. =examples/example-digger.h= turns "teeth to this place" into levers, and =tests/test-machines-work.c= digs, loads, swings and empties with it, and pushes a heap with the bulldozer.
+
+- The bucket goes from 75 degrees curled in to 50 degrees open. Further in, its rocker and link would come into one line, and the cylinder could no longer turn it.
+- A full bucket has 1.7 t. The machine rocks a few times after a hard stop, for some seconds, as real ones do on their oil.
+- One step of the excavator at work takes about 0.3 ms, of the bulldozer 0.5 ms.
+
+** =machine-parts3d=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-parts
+:END:
+What only follows is moved for the picture, once a frame, after bodies and tracks have their places: rods and barrels of cylinders, the four bars at the bucket, the shoes of the chains with sprockets and rollers, solid axles with their arms, springs and shafts. It changes nothing that is worked out, and a machine without it works the same.
+
+| Property | Default | |
+|----------+---------+--|
+| =file= | | the =.machine.yaml=, found beside the level, in the project or in the data folders |
+
+#+begin_src yaml
+components:
+  - {type: machine-parts3d, props: {file: excavator.machine.yaml}}
+#+end_src
+
+=lrg_machine_parts_component_pose()= does it at once, for a picture between two frames. Of a chain the prefab has one shoe; the others are made from it when the level opens.
+
 ** =.machine.yaml=
 :PROPERTIES:
 :CUSTOM_ID: auto-models-machine
 :END:
-Nothing in the engine reads this file by itself; read it with yaml-glib, as =tests/test-machine-models.c= does. It is written together with the model, so its numbers are those of the meshes.
+[[#auto-models-parts][=machine-parts3d=]] reads this file and lets rods, links and chains follow the bodies. A game that wants the numbers too reads it with yaml-glib, as =tests/test-machine-models.c= does. It is written together with the model, so its numbers are those of the meshes.
 
 *All points are in the frame of the machine, in metres, with every part as it is modelled.* To get a point in the frame of a node, take it through the inverse of where that node stands at load. Nodes that joints turn have no rotation of their own in the prefab, so there it is a subtraction. Angles are radians, and a joint at 0 is the model as it was loaded.
 

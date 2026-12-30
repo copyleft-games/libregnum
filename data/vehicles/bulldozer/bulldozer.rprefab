@@ -99,12 +99,12 @@ nodes:
       mass: 15500
       friction: 0.5
       shapes:
-        - {kind: box, half_extents: [1.85, 0.35, 1.2], offset: [0, 0.55, 0]}
+        - {kind: box, half_extents: [1.7, 0.275, 1.2], offset: [0, 0.675, 0]}
         - {kind: box, half_extents: [0.75, 0.5, 0.5], offset: [0.9, 1.4, 0]}
         - {kind: box, half_extents: [0.975, 0.925, 0.8], offset: [-0.85, 2.1, 0]}
     components:
       - {type: hydraulics3d, props: {flow: 280, pressure: 210, power: 75, tank: 120}}
-      - {type: track-drive3d, props: {length: 2.45, width: 0.56, gauge: 1.88, along: 0.02, rise: 0.12, rollers: 7, power: 115000, most-speed: 2.9}}
+      - {type: track-drive3d, props: {length: 2.45, width: 0.56, gauge: 1.88, along: 0.02, rise: 0.12, rollers: 7, sag: 0.008, power: 115000, most-speed: 2.9}}
       - {type: machine-parts3d, props: {file: bulldozer}}
     children:
       - name: hull

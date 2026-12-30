@@ -181,6 +181,7 @@ nodes:
 | =shortest= | m | 0.01 to 100 | 1 | between its ends when it is all in |
 | =stroke= | m | 0.02 to 100 | 0.8 | it comes out by that |
 | =most-speed= | m/s | 0.001 to 10 | 0.3 | with the lever all the way, as long as the pump can |
+| =friction= | bar | 0 to 100 | 5 | what its seals hold, as pressure on the whole piston; without it a load bounces on the oil for long |
 | =lever= | | -1 to 1 | 0 | 1 makes it longer; in the middle it holds |
 | =leak= | mm² | 0 to 10,000 | 0 | a hole in the hose that makes it longer |
 | =aims= | | | no | its entity is the barrel and =to= the rod: both are turned, x to each other |
@@ -312,6 +313,7 @@ An excavator of 16 nodes and 48 parts, with four cylinders and three motors: 28 
 | How a pump stops to draw | over the last 0.2 bar before its line is empty |
 | In a level: 20 bar across a lever, 2 l in each hose, a pump of 90 % | of the size that such machines have |
 | The hole of a master cylinder | 1 mm^{2}, closed after 2 % of its stroke |
+| =friction= of a cylinder in a level | 5 bar, of the size that data sheets have for getting a piston to move |
 | Friction | all there from 5 mm/s and 0.5 rad/s on, less below: what only friction holds creeps |
 | How much a torn line has left | 2 % of an atmosphere |
 

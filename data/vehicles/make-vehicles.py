@@ -1532,7 +1532,7 @@ class Machine(object):
         node.physics = {"body": "dynamic", "mass": mass, "friction": 0.5, "shapes": [
             {"kind": "box", "half_extents": [v / 2 for v in size], "offset": list(minus(at, node.at))} | ({"rotation": [0, 0, turn]} if turn else {}) for size, at, turn in boxes]}
 
-    def hinges(self, bodies: dict[str, str], swing: float) -> None:
+    def hinges(self, bodies: dict[str, str], swing: float, stops: dict[str, tuple[float, float]] = {}) -> None:
         """Joints between the bodies, each with a part of the one that holds it, and the cylinders that
         push them. Never the root: an instance in a level has another name."""
         turns: dict[str, dict[str, Any]] = {j["node"]: j for j in self.joints}
@@ -1543,6 +1543,8 @@ class Machine(object):
             props: dict[str, Any] = {"kind": "hinge", "target-name": on, "collide": False, "axis-x": axis[0], "axis-y": axis[1], "axis-z": axis[2]}
             if joint and "limits" in joint:
                 props |= {"limits-enabled": True, "limit-min": joint["limits"][0], "limit-max": joint["limits"][1]}
+            if node in stops:
+                props |= {"limits-enabled": True, "limit-min": round(stops[node][0], 4), "limit-max": round(stops[node][1], 4)}
             if joint and joint["drive"] == "motor":
                 # at no speed it is the brake of the swing
                 props |= {"motor-velocity": 0.0, "motor-max-force": swing}
@@ -1888,8 +1890,8 @@ def bulldozer(out: Writer) -> Machine:
                         components=[{"type": "ground-tool3d", "props": {"width": 2 * wide, "height": 1.40}}]))
     m.hinges({"push-frame": "hull", "blade": "push-frame"}, 0.0)
     m.root.components += [{"type": "hydraulics3d", "props": {"flow": 280, "pressure": 210, "power": 75, "tank": 120}},
-                          {"type": "track-drive3d", "props": {"length": 2.45, "width": 0.56, "gauge": 1.88, "along": 0.02, "rise": 0.12, "rollers": 7, "power": 115000, "most-speed": 2.9}}]
-    m.finish(MACHINE_FRAME, [((3.7, 0.70, 2.4), (0.0, 0.55, 0), 0), ((1.5, 1.0, 1.0), (0.90, 1.40, 0), 0), ((1.95, 1.85, 1.6), (-0.85, 2.10, 0), 0)], 15500)
+                          {"type": "track-drive3d", "props": {"length": 2.45, "width": 0.56, "gauge": 1.88, "along": 0.02, "rise": 0.12, "rollers": 7, "sag": 0.008, "power": 115000, "most-speed": 2.9}}]
+    m.finish(MACHINE_FRAME, [((3.4, 0.55, 2.4), (0.0, 0.675, 0), 0), ((1.5, 1.0, 1.0), (0.90, 1.40, 0), 0), ((1.95, 1.85, 1.6), (-0.85, 2.10, 0), 0)], 15500)
     return m
 
 
@@ -2037,10 +2039,10 @@ def excavator(out: Writer) -> Machine:
         *[box((0.04, 0.04, 0.28), (x, y, 0)) for x, y in ((0.20, 0.285),)], color=HOSE, rot=(0, 0, down)), loc=stick_pin), "trim.rmat", stick_pin, 0.008, 0.0010)
 
     # the bucket hangs from the stick and is turned by a rocker and a link
-    ra: float = 0.52
-    rb: float = 0.50
+    ra: float = 0.60
+    rb: float = 0.65
     ear: float = 0.40
-    aim_ear: float = math.radians(70.0)
+    aim_ear: float = math.radians(90.0)
     bucket_eye: Point3 = on_stick(span + ear * math.cos(aim_ear), ear * math.sin(aim_ear))
     meets: Point3 = meeting(rocker_pin, ra, bucket_eye, rb)
     way: float = math.atan2(meets[1] - rocker_pin[1], meets[0] - rocker_pin[0])
@@ -2063,7 +2065,7 @@ def excavator(out: Writer) -> Machine:
     ears: Shape = mirror(prism([(-0.10, -0.04), (0.02, -0.11), (0.42, -0.02), (0.60, 0.12), (0.36, 0.52), (ex + 0.03, ey + 0.09), (ex - 0.08, ey + 0.05)], 0.185, 0.222))
     steel: Shape = union(scoop, ears, tube("z", 0.045, 0.52, color=[0.24, 0.24, 0.25]), tube("z", 0.042, 0.50, (ex, ey, 0), color=[0.24, 0.24, 0.25]), rot=(0, 0, lean))
     m.part("stick", "bucket", "The bucket about its pin on the stick.", union(steel, loc=bucket_pin), dark, bucket_pin, 0.013, 0.0009)
-    m.joint("bucket", (0, 0, 1), (math.radians(-90), math.radians(50)), "links", 1.1)
+    m.joint("bucket", (0, 0, 1), (math.radians(-75), math.radians(50)), "links", 1.1)
     m.part("bucket", "bucket-link", "The link between the bucket and the rocker, about its pin on the bucket.", union(link, loc=bucket_eye), dark, bucket_eye, 0.010, 0.0007)
     m.links.append({"name": "bucket", "rocker": "bucket-rocker", "rocker-on": "stick", "rocker-at": list(rocker_pin), "link": "bucket-link", "link-on": "bucket", "link-at": list(bucket_eye), "meets": list(meets), "moves": "bucket"})
 
@@ -2073,10 +2075,13 @@ def excavator(out: Writer) -> Machine:
         m.cylinder(f"boom-cylinder-{word}", "upper", foot, "boom", end, reach(foot, end, boom_pin, "z", (math.radians(-66), math.radians(32))), 0.072, 0.046, 1.72, "boom")
     m.cylinder("stick-cylinder", "boom", stick_base, "stick", stick_eye, reach(stick_base, stick_eye, stick_pin, "z", (math.radians(-40), math.radians(72))), 0.082, 0.050, 2.34, "stick")
     lengths: list[float] = []
+    rocks: list[float] = []
     for i in range(101):
-        turn: float = math.radians(-90 + 140 * i / 100)
-        lengths.append(along(bucket_base, meeting(rocker_pin, ra, turned(bucket_eye, bucket_pin, "z", turn), rb))[1])
-    m.cylinder("bucket-cylinder", "stick", bucket_base, "bucket-rocker", meets, (min(lengths), max(lengths)), 0.068, 0.043, 1.48, "bucket")
+        turn: float = math.radians(-75 + 125 * i / 100)
+        met: Point3 = meeting(rocker_pin, ra, turned(bucket_eye, bucket_pin, "z", turn), rb)
+        lengths.append(along(bucket_base, met)[1])
+        rocks.append(math.remainder(math.atan2(met[1] - rocker_pin[1], met[0] - rocker_pin[0]) - math.atan2(meets[1] - rocker_pin[1], meets[0] - rocker_pin[0]), 2 * math.pi))
+    m.cylinder("bucket-cylinder", "stick", bucket_base, "bucket-rocker", meets, (min(lengths), max(lengths)), 0.068, 0.043, 1.30, "bucket")
 
     edge: float = wide - 0.01
     m.tools.append({"node": "bucket", "kind": "bucket", "edge-from": list(on_bucket(tooth, 0.0, -edge)), "edge-to": list(on_bucket(tooth, 0.0, edge)),
@@ -2084,7 +2089,8 @@ def excavator(out: Writer) -> Machine:
     m.body("upper", 8900, [((3.2, 1.0, 2.7), (-1.0, 1.65, 0), 0), ((1.8, 1.6, 0.9), (0.14, 2.15, -0.97), 0)])
     m.body("boom", 1700, [((2.7, 0.5, 0.41), on_boom(1.25, 0.24), up + 0.21), ((3.3, 0.5, 0.41), on_boom(4.05, 0.24), up - 0.17)])
     m.body("stick", 950, [((3.7, 0.36, 0.29), on_stick(1.0, 0.03), down)])
-    m.body("bucket-rocker", 130, [((ra, 0.14, 0.40), ((rocker_pin[0] + meets[0]) / 2, (rocker_pin[1] + meets[1]) / 2, 0), math.atan2(meets[1] - rocker_pin[1], meets[0] - rocker_pin[0]))])
+    # with the link and the rod of the cylinder, which are no bodies of their own
+    m.body("bucket-rocker", 200, [((ra, 0.14, 0.40), ((rocker_pin[0] + meets[0]) / 2, (rocker_pin[1] + meets[1]) / 2, 0), math.atan2(meets[1] - rocker_pin[1], meets[0] - rocker_pin[0]))])
     m.body("bucket", 820, [((1.0, 0.70, 2 * wide), on_bucket(0.70, 0.40), lean)])
     # it cuts to where its mouth looks; the height of its face goes back to its pin
     m.add("bucket", Node("bucket-tool", on_bucket(tooth, 0.0), aim(minus(on_bucket(0, 0), on_bucket(0, 1)), (0.0, 0.0, -1.0)), note="the middle of the teeth, x to where they cut",
@@ -2092,13 +2098,15 @@ def excavator(out: Writer) -> Machine:
     # the pins of the four bars: the link between them has no weight
     m.add("bucket-rocker", Node("bucket-rocker-pin", meets, note="where rocker, link and cylinder meet"))
     m.add("bucket", Node("bucket-eye", bucket_eye, note="the pin of the link on the bucket"))
-    m.hinges({"upper": "undercarriage", "boom": "upper", "stick": "boom", "bucket": "stick", "bucket-rocker": "stick"}, 90000.0)
+    m.hinges({"upper": "undercarriage", "boom": "upper", "stick": "boom", "bucket": "stick", "bucket-rocker": "stick"}, 90000.0,
+             # past these it would meet the link on its other side
+             {"bucket-rocker": (min(rocks) - 0.02, max(rocks) + 0.02)})
     m.nodes["bucket-rocker"].components.append({"type": "joint3d", "props": {
         "kind": "distance", "target-name": "bucket-eye", "collide": False, "anchor-x": meets[0] - rocker_pin[0], "anchor-y": meets[1] - rocker_pin[1],
         "limits-enabled": True, "limit-min": rb, "limit-max": rb}})
     m.root.components += [{"type": "hydraulics3d", "props": {"flow": 430, "pressure": 340, "power": 105, "tank": 240}},
-                          {"type": "track-drive3d", "props": {"length": 2.95, "width": 0.60, "gauge": 2.38, "along": 0.0, "rise": 0.15, "rollers": 8, "power": 90000, "most-speed": 1.5}}]
-    m.finish(MACHINE_FRAME, [((3.9, 0.55, 2.9), (0.0, 0.42, 0), 0)], 8500)
+                          {"type": "track-drive3d", "props": {"length": 2.95, "width": 0.60, "gauge": 2.38, "along": 0.0, "rise": 0.15, "rollers": 8, "sag": 0.004, "power": 90000, "most-speed": 1.5}}]
+    m.finish(MACHINE_FRAME, [((3.6, 0.40, 2.9), (0.0, 0.60, 0), 0)], 8500)
     return m
 
 

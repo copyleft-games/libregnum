@@ -111,5 +111,5 @@ In front of the edge a wedge has to break off and slide up a plane. Of 18 planes
 - The firm floor holds with 10 MN in a level, and without end in =lrg_ground_feel_edge()=.
 - Sideways an edge is held by half of what holds it back. A guess.
 - A full bucket runs empty in one second. A guess. What falls is on the ground at once, not in the air.
-- The load weighs at the edge and adds no inertia.
+- The load weighs in the middle of the bucket: half its height up from the edge and 0.3 of it ahead of the face. A guess. It adds no inertia.
 - Only the edge feels soil: the back and the sides of a bucket do not.

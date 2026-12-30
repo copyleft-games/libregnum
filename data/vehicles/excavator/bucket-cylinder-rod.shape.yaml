@@ -9,7 +9,7 @@ shape:
   type: union
   color: [0.72, 0.72, 0.74]
   children:
-    - {type: cylinder, radius: 0.043, height: 0.9597, location: [0.537, 0, 0], rotation: [0, 0, 1.5708]}
+    - {type: cylinder, radius: 0.043, height: 1.0062, location: [0.5603, 0, 0], rotation: [0, 0, 1.5708]}
     - type: cylinder
       radius: 0.0817
       height: 0.1156

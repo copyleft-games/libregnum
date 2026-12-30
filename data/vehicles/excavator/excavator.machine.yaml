@@ -13,7 +13,7 @@ joints:
   - {node: upper, on: excavator, at: [0, 1.04, 0], axis: [0, 1, 0], drive: motor, speed: 1.2}
   - {node: boom, on: upper, at: [0.15, 1.78, 0], axis: [0, 0, 1], limits: [-1.1519, 0.5585], drive: cylinders, speed: 0.45}
   - {node: stick, on: boom, at: [5.0863, 4.63, 0], axis: [0, 0, 1], limits: [-0.6981, 1.2566], drive: cylinders, speed: 0.7}
-  - {node: bucket, on: stick, at: [5.5934, 1.7544, 0], axis: [0, 0, 1], limits: [-1.5708, 0.8727], drive: links, speed: 1.1}
+  - {node: bucket, on: stick, at: [5.5934, 1.7544, 0], axis: [0, 0, 1], limits: [-1.309, 0.8727], drive: links, speed: 1.1}
 cylinders:
   - name: boom-cylinder-right
     barrel: boom-cylinder-right-barrel
@@ -57,9 +57,9 @@ cylinders:
     from: [5.5955, 4.1613, 0]
     rod: bucket-cylinder-rod
     to-node: bucket-rocker
-    to: [6.0512, 2.1808, 0]
+    to: [6.0972, 2.4645, 0]
     pin: [0, 0, 1]
-    length: [1.7049, 2.3769]
+    length: [1.4438, 2.2434]
     bore: 0.117
     rod-diameter: 0.086
     moves: bucket
@@ -70,8 +70,8 @@ links:
     rocker-at: [5.5361, 2.252, 0]
     link: bucket-link
     link-on: bucket
-    link-at: [5.9873, 1.6849, 0]
-    meets: [6.0512, 2.1808, 0]
+    link-at: [5.9873, 1.8238, 0]
+    meets: [6.0972, 2.4645, 0]
     moves: bucket
 tracks:
   - side: left
