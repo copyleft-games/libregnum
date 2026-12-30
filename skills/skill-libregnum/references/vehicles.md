@@ -53,3 +53,11 @@ lrgeditorctl run play.stop
 - In a game set the controls as properties of the component (`throttle`, `brake`, `steer`, `clutch`, `hand-brake`, `mode`). `lrg_motor_vehicle_set_controls()` on its vehicle is overwritten before each step.
 - Grip of surfaces, `friction` of `drive-surface3d`: asphalt 1, wet asphalt 0.7, gravel 0.6, packed snow 0.3, ice 0.1.
 - It does not go although the engine runs: look at `mode` and `hand-brake`.
+
+## Crashes (0.49)
+
+- `material-parts3d: {parts: "crumple"}` on the car, or `materials: {crumple: on}` in the level: a frame that yields and stays bent. Without it the car is a stiff block. Reference: `docs/modules/automotive/crumple.org`.
+- Needs a `collider3d` on the vehicle's node; forces follow from its mass. `crumple:` in the vehicle file changes depth, forces and what breaks where.
+- What breaks are faults: `body/windscreen`, `body/door-left`, `cooling/radiator`, ... Signal `broke` of `motor-vehicle3d`; `vehicle fault NODE repair=on` mends it all.
+- Doors by name (`door-left`, `door-right`, `bonnet`, `boot`): `lrg_motor_vehicle_component_open_door (car, "door-left", 1.0)` gives FALSE when it is jammed.
+- Slow motion: smaller fixed steps of the world (1/1440 s for a 24th), not a stretched film. Example: `examples/crash-lab.c`.

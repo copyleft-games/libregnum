@@ -152,7 +152,6 @@ crumple:
 | =depth= | m | 0.05 to 5 | 24 %, 19 % and, for a side, 10 % of the length or width of the shape. Never more than 40 %, a side 30 % |
 | =force= | N at the cell, over the whole zone | 100 to 10^8 | 280, 250 and 130 N for each kg of the car |
 | =force_out= | N at the outer end | 100 to 10^8 | 113, 105 and 90 N for each kg, or in that proportion to a =force= of your own |
-
 | =breaks= | | up to 256 maps with the keys below | the [[#crumple-breaks][table above]] |
 | =what= | the name of a fault | | needed. All that is usual for that name no longer counts |
 | =at= | m in the car, =[ahead, up, right]= | | this or =zone= is needed: it breaks by how far the frame moved here |
@@ -259,7 +258,7 @@ A frame is =LrgSimStateful=, and the one of a car is saved with the car: a game 
 :END:
 Each zone is a block of point masses with beams along its depth and across its faces. A beam is a spring up to 1 % of strain, then it holds its force and stays shorter: the force times the way it gave is the energy that it took. At a quarter of its length the folds lie on each other and it gets stiff. One that is pulled 45 % too long tears.
 
-The step is divided finely enough for the stiffest spring, for the zones that are awake. Zones that nothing touches are a part of the cell.
+The step is divided finely enough for the stiffest spring, for the zones that are awake. Zones that nothing touches are a part of the cell. While a zone folds, its mass is not in the cell, which is lighter by that much and has its middle elsewhere, so that no momentum is lost or made when the car turns.
 
 What comes out, beside what is known:
 
@@ -280,7 +279,9 @@ One shape cast a step for a car that is faster than 8 km/h, nothing for one that
 :CUSTOM_ID: crumple-limits
 :END:
 - The forces for each kg are a guess that gives the crush of a crash test at 56 km/h. At 80 km/h the front of a small car is used up, and what is left is hard: 80 g and more.
-- The cell never yields. Neither does a roof: a car that lands on it is stiff.
+- The cell never yields. Neither does a roof: a car that lands on it is stiff. Two fifths of the front against a wall at 64 km/h leave nothing to fold, and the load goes to 114 g.
+- What tears off altogether hangs on the car as if it were glued there; it does not fly about.
+- Cars that meet at much more than 100 km/h between them go through all of their zones: 100 g and more.
 - A car begins to crumple by its own speed or by that of another car with a frame. One that stands and is hit by a block that flies does not see it coming, and stays stiff.
 - Only models bend (=mesh= of =mesh-renderer3d=); primitives and meshes given as data are moved as a whole. Crumbs of the panes that fell out are not there.
 - At most 32 other bodies take part in a crash; the others are not felt by the frame.

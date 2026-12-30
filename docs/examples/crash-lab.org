@@ -1,0 +1,88 @@
+#+title: Crash Lab
+#+description: examples/crash-lab.c: four crashes in slow motion, with the load on each car as a curve
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-30T18:00:00-05:00
+#+updated: 2026-12-30T18:00:00-05:00
+#+version: 0.49
+
+* Crash Lab
+:PROPERTIES:
+:CUSTOM_ID: crash-lab
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Crash Lab
+#+end_quote
+
+Four crashes one after the other, each first at the speed it has and then at a 24th of it. A panel lists what broke, a curve shows the load on the car.
+
+| Take | What happens |
+|------+--------------|
+| 56 km/h against a wall | the front folds by 0.70 m, and the car takes 26 g |
+| the same, with and without a frame that yields | side by side: 25 g against 317 g |
+| 50 km/h, two fifths of the front | 34 g; the left door is jammed afterwards, the right one opens |
+| two cars at 50 km/h, head on | 17 g for the coupe and 20 g for the lighter hatchback |
+
+[[file:images/crash-lab.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: crash-lab-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/crash-lab
+build/release/examples/crash-lab --film crash-lab.mp4
+build/release/examples/crash-lab --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]]. =--self-test= runs all four takes without a window, prints the numbers above and fails when one of them is out of its range.
+
+** What the program does
+:PROPERTIES:
+:CUSTOM_ID: crash-lab-how
+:END:
+A cable pulls each car to its speed and lets go just before the blow, as in a real crash hall. Nothing in the crash itself is scripted: the curve is the change of speed of the car's body in each step, and the list on the left comes from the signal =broke=.
+
+*Slow motion is worked out, not stretched.* The world makes steps of 1/1440 s instead of 1/480 s, so that each picture shows a new state of the crash:
+
+#+begin_src c :snippet no
+lrg_world3d_set_fixed_step (drive->world, slow > 1.0f ? DRIVE_STEP / slow : 1.0f / 480.0f);
+#+end_src
+
+The frame divides its steps finely anyway, so that a crash comes out much the same with either step.
+
+** What it switches on
+:PROPERTIES:
+:CUSTOM_ID: crash-lab-systems
+:END:
+The level is =data/crash-lab.rlevel=, with four lanes 30 m apart.
+
+| Switch | What it is there for |
+|--------+----------------------|
+| =crumple= | the [[file:../modules/automotive/crumple.org][frame that yields]], and with it what breaks and which doors jam. The car named Stiff does without |
+| =cooling= | a radiator that can be torn, and an engine that gets hot afterwards |
+
+** Try it
+:PROPERTIES:
+:CUSTOM_ID: crash-lab-try
+:END:
+- *Faster*: at 80 km/h the front is used up and the last bit is hard, some 75 g.
+- *A softer car*: write =crumple: {front: {force: 250000}}= into its vehicle file. It is easier on whoever sits in it at 30 km/h, and much worse at 56.
+- *Hit it from the side*: turn one of the last two cars by a quarter. A door has 15 cm to give.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: crash-lab-limits
+:END:
+- The cell never yields. With two fifths of the front at 64 km/h, as some tests have it, there is nothing left to fold and the load goes to 114 g. A real car gives way at its pillars there.
+- The other [[file:../modules/automotive/crumple.org::#crumple-limits][limits of the frame]] hold as well.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: crash-lab-see-also
+:END:
+- [[file:../modules/automotive/crumple.org][Crumpling]]
+- [[file:../modules/automotive/faults.org][Faults]]
+- [[file:brake-failure.org][Brakes That Fail]]
