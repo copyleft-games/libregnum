@@ -527,6 +527,88 @@ test_drawn (void)
 	lrg_world3d_renderer_release (renderer);
 }
 
+/* Mud in clods: a thin coat is spots of all and of nothing where it was one even veil, a thick
+ * one hides all, and what is remembered is the same. */
+static void
+test_grain (void)
+{
+	g_autofree gchar             *plate = box ("Plate", 0, 1, 0, 0.8, 0.8, 0.02, NULL, NULL, "{type: condition3d, props: {material: mild-steel}}");
+	g_autoptr(GrlWindow)          window = NULL;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	g_autoptr(GrlRenderTexture)   canvas = NULL;
+	g_autoptr(LrgCamera3D)        camera = NULL;
+	gdouble                       spread[4];
+	gdouble                       holds[4];
+	guint                         round;
+
+	if (g_getenv ("DISPLAY") == NULL)
+	{
+		g_test_skip ("needs the isolated X display (build-aux/xrun.sh)");
+		return;
+	}
+	SetTraceLogLevel (LOG_WARNING);
+	SetConfigFlags (FLAG_WINDOW_HIDDEN);
+	window = grl_window_new (200, 200, "grain");
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	renderer = lrg_world3d_renderer_new ();
+	canvas = grl_render_texture_new (200, 200);
+	camera = lrg_camera3d_new ();
+	lrg_camera3d_set_position_xyz (camera, 0.0f, 1.0f, 1.0f);
+	lrg_camera3d_set_target_xyz (camera, 0.0f, 1.0f, 0.0f);
+	/* bit 0: with a grain; bit 1: thick */
+	for (round = 0; round < 4; round++)
+	{
+		g_autoptr(LrgWorld3D)  world = open_level ("materials: {soaking: {on: on, shows: 1}}", plate);
+		LrgConditionComponent *is = condition_of (world, "Plate");
+		const gfloat           at[3] = { 0.0f, 1.0f, 0.01f };
+		gfloat                 grain = -1.0f;
+		gdouble                sum = 0.0;
+		gdouble                squares = 0.0;
+		guint                  n = 0;
+		guint                  i;
+
+		g_object_get (is, "grain", &grain, NULL);
+		g_assert_cmpfloat (grain, ==, 0.0f);
+		g_object_set (is, "grain", (round & 1u) != 0 ? 0.03f : 0.0f, NULL);
+		run (world, 0.1);
+		holds[round] = lrg_condition_component_happen (is, "mud", at, 0.6, (round & 2u) != 0 ? 3.0 : 0.06);
+		for (i = 0; i < 8; i++)
+		{
+			run (world, STEP);
+			grl_window_begin_drawing (window);
+			g_assert_true (lrg_world3d_renderer_render (renderer, world, camera, canvas, 0, 0));
+			grl_window_end_drawing (window);
+		}
+		{
+			g_autoptr(GrlTexture) texture = grl_render_texture_get_texture (canvas);
+			g_autoptr(GrlImage)   image = grl_texture_to_image (texture);
+			gsize                 size = 0;
+			const guint8         *data = grl_image_get_pixels (image, &size);
+			gint                  x, y;
+
+			for (y = 80; y < 120; y++)
+				for (x = 80; x < 120; x++, n++)
+				{
+					const gdouble v = data[4 * (y * 200 + x)];
+
+					sum += v;
+					squares += v * v;
+				}
+		}
+		spread[round] = sqrt (MAX (squares / n - sum / n * (sum / n), 0.0));
+	}
+	g_test_message ("spread: thin %.1f, in clods %.1f; thick %.1f, in clods %.1f", spread[0], spread[1], spread[2], spread[3]);
+	g_assert_cmpfloat (spread[1], >, 2.0 * spread[0] + 3.0);
+	g_assert_cmpfloat (spread[3], <, spread[1]);
+	g_assert_cmpfloat (holds[0], ==, holds[1]);
+	g_assert_cmpfloat (holds[2], ==, holds[3]);
+	lrg_world3d_renderer_release (renderer);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -541,5 +623,6 @@ main (int    argc,
 	g_test_add_func ("/condition-look/blood", test_blood);
 	g_test_add_func ("/condition-look/painter", test_painter);
 	g_test_add_func ("/condition-look/drawn", test_drawn);
+	g_test_add_func ("/condition-look/grain", test_grain);
 	return g_test_run ();
 }

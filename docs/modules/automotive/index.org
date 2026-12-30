@@ -24,11 +24,12 @@ A vehicle here is a body in an =LrgDynamicsWorld= that stands on tires. Its engi
 - [[file:models.org][Models of vehicles]]: how a model is split and named, and the three cars
 - [[file:suspension.org][Suspension]]: =LrgSuspension=, springs, dampers, stops and anti-roll bars of one axle
 - [[file:tires.org][Tires]]: =LrgTire=, grip by load, slip, pressure, heat and wear
+- [[file:tracks.org][Tracks]]: =LrgTrackDrive= and =track-drive3d=, for bulldozers and excavators
 - [[file:engine.org][Engines]]: =LrgCombustion=, torque, fuel, idling and stalling
 - [[file:gearbox.org][Gearboxes]]: =LrgGearbox=, clutches, converters and when to shift
 - [[file:electric-drive.org][Electric drive]]: electric cars and hybrids
 - [[file:driveline.org][Drivelines]]: front, rear and all-wheel drive, 4x4, 6x4, 6x6, and what differentials do
-- [[file:sound.org][Sound]]: =vehicle-sound3d=, and the =LrgCombustionSound=, =LrgTractionSound= and =LrgTireSound= that it plays
+- [[file:sound.org][Sound]]: =vehicle-sound3d=, and the =LrgCombustionSound=, =LrgTractionSound= and =LrgTireSound= that it plays; =machine-sound3d= for bulldozers and excavators
 - [[file:marks.org][Marks and smoke]]: =tire-marks3d= and =tire-smoke3d=, what sliding tires leave behind
 
 Each part is a class that works without the others: a tire on a wheelbarrow, an engine on a pump.

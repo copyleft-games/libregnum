@@ -1,0 +1,26 @@
+# ripper-cylinder-right-rod.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The rod of a cylinder about its pin; +X is toward the barrel.
+version: 1
+shape:
+  type: union
+  color: [0.72, 0.72, 0.74]
+  children:
+    - {type: cylinder, radius: 0.032, height: 0.6271, location: [0.3561, 0, 0], rotation: [0, 0, 1.5708]}
+    - type: cylinder
+      radius: 0.0608
+      height: 0.085
+      round: 0.005
+      location: [0, 0, 0]
+      rotation: [1.5708, 0, 0]
+      color: [0.05, 0.05, 0.054]
+    - type: cylinder
+      radius: 0.0432
+      height: 0.0547
+      round: 0.004
+      location: [0.0669, 0, 0]
+      rotation: [0, 0, 1.5708]
+      color: [0.05, 0.05, 0.054]

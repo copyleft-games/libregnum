@@ -37,6 +37,7 @@ G_GNUC_INTERNAL void _lrg_condition_skin_update (ConditionSkin          **self,
                                                  LrgEntity3D             *entity,
                                                  LrgConditionSurface     *surface,
                                                  const LrgCondition      *condition,
+                                                 gfloat                   grain,
                                                  gdouble                  now,
                                                  ConditionSkinFunc        look,
                                                  gpointer                 component);

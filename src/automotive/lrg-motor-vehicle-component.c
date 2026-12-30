@@ -17,6 +17,7 @@
 
 #include "../core/lrg-data-folders-private.h"
 #include "../core/lrg-math3d.h"
+#include "../physics/lrg-body-state-private.h"
 #include "../physics/lrg-dynamics-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
@@ -26,7 +27,10 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "../world3d/lrg-world3d.h"
+#include "../ground/lrg-ground-component.h"
+#include "lrg-drive-private.h"
 #include "lrg-motor-vehicle-component.h"
+#include "lrg-tire-look-private.h"
 
 #define STATE_VERSION 1
 #define WHEELS        (LRG_MOTOR_VEHICLE_AXLES * 2)
@@ -41,12 +45,16 @@ typedef struct
 	gfloat  at[3];
 	gfloat  turn[4];
 	gdouble rolled;
+	gfloat  normal[3];      /* of the ground, in the world */
+	gfloat  gives;          /* m that the tire is pressed in */
 } Place;
 
 typedef struct
 {
 	LrgEntity3D *hub;           /* weak */
 	LrgEntity3D *wheel;         /* weak */
+	LrgEntity3D *tire;          /* weak */
+	LrgTireLook *flat;
 	Place        before;
 	Place        now;
 } Look;
@@ -58,7 +66,9 @@ struct _LrgMotorVehicleComponent
 	gchar              *path;
 	gchar              *aids;
 	LrgVehiclePreset    preset;
+	gboolean             sinks;       /* into ground that gives */
 	gboolean            running;
+	gboolean            tires_give;  /* also to look at */
 	LrgMotorControls    controls;
 	LrgGearboxMode      mode;
 
@@ -123,6 +133,7 @@ enum
 	PROP_FUEL,
 	PROP_CHARGE,
 	PROP_WHEEL_ANGLE,
+	PROP_TIRES_GIVE,
 	N_PROPS
 };
 
@@ -143,16 +154,21 @@ static GParamSpec *surface_properties[N_SURFACE_PROPS];
  * The ground
  * ========================================================================== */
 
-static void
-feel_surface (LrgMotorVehicle *vehicle,
-              const LrgRayHit *hit,
-              LrgMotorGround  *ground,
-              gpointer         user_data)
+void
+_lrg_drive_feel_surface (LrgWorld3D      *home,
+                         const LrgRayHit *hit,
+                         gboolean         sinks,
+                         LrgMotorGround  *ground)
 {
-	LrgMotorVehicleComponent *self = user_data;
-	LrgEntity3D              *entity = self->home != NULL ? lrg_world3d_find_body_entity (self->home, hit->body) : NULL;
+	LrgEntity3D *entity = home != NULL ? lrg_world3d_find_body_entity (home, hit->body) : NULL;
 
-	(void) vehicle;
+	if (entity != NULL && sinks)
+	{
+		LrgComponent *gives = lrg_entity3d_get_component (entity, LRG_TYPE_GROUND_COMPONENT);
+
+		if (gives != NULL)
+			ground->soil = lrg_ground_component_get_ground (LRG_GROUND_COMPONENT (gives));
+	}
 	for (; entity != NULL; entity = lrg_entity3d_get_parent (entity))
 	{
 		LrgComponent *is = lrg_entity3d_get_component (entity, LRG_TYPE_DRIVE_SURFACE_COMPONENT);
@@ -165,6 +181,18 @@ feel_surface (LrgMotorVehicle *vehicle,
 		ground->firm = (gdouble) LRG_DRIVE_SURFACE_COMPONENT (is)->firm;
 		return;
 	}
+}
+
+static void
+feel_surface (LrgMotorVehicle *vehicle,
+              const LrgRayHit *hit,
+              LrgMotorGround  *ground,
+              gpointer         user_data)
+{
+	LrgMotorVehicleComponent *self = user_data;
+
+	(void) vehicle;
+	_lrg_drive_feel_surface (self->home, hit, self->sinks, ground);
 }
 
 /* ==========================================================================
@@ -255,6 +283,7 @@ ask_switches (LrgMotorVehicleComponent *self)
 	fuel = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_FUEL);
 	wears = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_TIRE_WEAR);
 	warms = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_TIRE_HEAT);
+	self->sinks = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_GROUND);
 	lrg_motor_vehicle_set_uses_fuel (self->vehicle, fuel);
 	lrg_motor_vehicle_get_spec (self->vehicle, &spec);
 	for (i = 0; i < spec.n_axles * 2; i++)
@@ -343,6 +372,8 @@ drop_looks (LrgMotorVehicleComponent *self)
 	{
 		g_clear_weak_pointer (&self->looks[i].hub);
 		g_clear_weak_pointer (&self->looks[i].wheel);
+		g_clear_weak_pointer (&self->looks[i].tire);
+		g_clear_pointer (&self->looks[i].flat, _lrg_tire_look_free);
 	}
 	g_clear_weak_pointer (&self->column);
 	for (i = 0; i < G_N_ELEMENTS (self->pedals); i++)
@@ -365,6 +396,7 @@ find_looks (LrgMotorVehicleComponent *self,
 	{
 		g_set_weak_pointer (&self->looks[i].hub, find_part (entity, "hub", i / 2, n_axles, i % 2));
 		g_set_weak_pointer (&self->looks[i].wheel, find_part (entity, "wheel", i / 2, n_axles, i % 2));
+		g_set_weak_pointer (&self->looks[i].tire, find_part (entity, "tire", i / 2, n_axles, i % 2));
 	}
 	g_set_weak_pointer (&self->column, lrg_entity3d_find_child (entity, "steering-wheel", TRUE));
 	if (self->column != NULL)
@@ -400,6 +432,21 @@ remember_places (LrgMotorVehicleComponent *self,
 		lrg_math3d_quat_rotate_vector (back, away, look->now.at);
 		lrg_math3d_quat_multiply (back, wheel.orientation, look->now.turn);
 		look->now.rolled = wheel.turned;
+		look->now.gives = 0.0f;
+		if (wheel.on_ground && look->tire != NULL)
+		{
+			gdouble stands = 0.0;
+
+			for (k = 0; k < 3; k++)
+				stands += (gdouble) ((wheel.position[k] - wheel.contact[k]) * wheel.normal[k]);
+			memcpy (look->now.normal, wheel.normal, sizeof look->now.normal);
+			look->now.gives = (gfloat) MAX (lrg_tire_get_radius (lrg_motor_vehicle_get_tire (self->vehicle, i / 2, i % 2)) - stands, 0.0);
+			/* it has just come down: from where it touches now */
+			if (look->before.gives <= 0.0f)
+				memcpy (look->before.normal, look->now.normal, sizeof look->before.normal);
+		}
+		else
+			memcpy (look->now.normal, look->before.normal, sizeof look->now.normal);
 		if (!self->placed)
 			look->before = look->now;
 		if (i == 0)
@@ -409,6 +456,47 @@ remember_places (LrgMotorVehicleComponent *self,
 		}
 	}
 	self->placed = TRUE;
+}
+
+/* Bends the mesh of a tire to the ground it stands on, once its wheel is in its place. */
+static void
+put_tire (LrgMotorVehicleComponent *self,
+          Look                     *look,
+          guint                     which,
+          gfloat                    alpha)
+{
+	LrgTire     *tire = lrg_motor_vehicle_get_tire (self->vehicle, which / 2, which % 2);
+	LrgTireSpec  spec;
+	LrgTireShape shape;
+	gfloat       turn[4], back[4], down[3], size;
+	guint        k;
+
+	if (tire == NULL)
+		return;
+	if (look->flat == NULL)
+	{
+		LrgComponent *renderer = lrg_entity3d_get_component (look->tire, LRG_TYPE_MESH_RENDERER_COMPONENT);
+
+		if (renderer == NULL)
+			return;
+		look->flat = _lrg_tire_look_new (LRG_MESH_RENDERER_COMPONENT (renderer));
+	}
+	lrg_tire_get_spec (tire, &spec);
+	shape.radius = (gfloat) lrg_tire_get_radius (tire);
+	shape.rim = (gfloat) spec.rim_radius;
+	shape.width = (gfloat) spec.width;
+	shape.stands = shape.radius - (look->before.gives + (look->now.gives - look->before.gives) * alpha);
+	for (k = 0; k < 3; k++)
+		down[k] = -(look->before.normal[k] + (look->now.normal[k] - look->before.normal[k]) * alpha);
+	size = sqrtf (down[0] * down[0] + down[1] * down[1] + down[2] * down[2]);
+	if (!(size > 0.1f))
+		return;
+	for (k = 0; k < 3; k++)
+		down[k] /= size;
+	lrg_entity3d_get_world_rotation (look->tire, turn);
+	lrg_math3d_quat_invert (turn, back);
+	lrg_math3d_quat_rotate_vector (back, down, shape.down);
+	_lrg_tire_look_set (look->flat, &shape);
 }
 
 static void
@@ -424,7 +512,7 @@ put_looks (LrgMotorVehicleComponent *self,
 	lrg_entity3d_get_world_rotation (entity, turn);
 	for (i = 0; i < WHEELS; i++)
 	{
-		const Look *look = &self->looks[i];
+		Look       *look = &self->looks[i];
 		gfloat      away[3], place[3], beside[4], whole[4], rolling[4];
 		gdouble     rolled;
 
@@ -449,6 +537,8 @@ put_looks (LrgMotorVehicleComponent *self,
 		lrg_math3d_quat_multiply (whole, roll, rolling);
 		lrg_entity3d_set_world_position (look->wheel, place);
 		lrg_entity3d_set_world_rotation (look->wheel, rolling);
+		if (look->tire != NULL && self->tires_give)
+			put_tire (self, look, i, alpha);
 	}
 	self->wheel_angle = (gfloat) (STEERING_RATIO * (self->steer[0] + (self->steer[1] - self->steer[0]) * (gdouble) alpha) * 180.0 / G_PI);
 	for (i = 0; i < G_N_ELEMENTS (self->pedals); i++)
@@ -653,53 +743,14 @@ lrg_motor_vehicle_component_world_exited (LrgComponent *component,
  * Saving
  * ========================================================================== */
 
-/* The body, exactly as the physics have it: nobody else keeps it for a rollback. */
-typedef struct
-{
-	gfloat   numbers[13];     /* middle of mass, turn, speed, spin */
-	guint32  quiet;
-	gboolean sleeping;
-	gboolean frozen;
-} BodyState;
-
 static gboolean
 get_body (LrgMotorVehicleComponent *self,
-          BodyState                *out)
+          LrgBodyState             *out)
 {
 	LrgDynamicsWorld *physics = NULL;
 	const guint       body = self->vehicle != NULL ? lrg_motor_vehicle_get_body (self->vehicle, &physics) : LRG_PHYSICS_NO_BODY;
 
-	return physics != NULL && lrg_dyn_get_body_exact_pose (physics, body, out->numbers, out->numbers + 3) &&
-	       lrg_dynamics_world_get_linear_velocity (physics, body, out->numbers + 7, NULL) &&
-	       lrg_dynamics_world_get_angular_velocity (physics, body, out->numbers + 10, NULL) &&
-	       lrg_dyn_get_body_rest (physics, body, &out->quiet, &out->sleeping, &out->frozen);
-}
-
-static gboolean
-is_sane (const BodyState *state)
-{
-	const gfloat *turn = state->numbers + 3;
-	const gdouble length = (gdouble) (turn[0] * turn[0] + turn[1] * turn[1] + turn[2] * turn[2] + turn[3] * turn[3]);
-	guint         k;
-
-	for (k = 0; k < G_N_ELEMENTS (state->numbers); k++)
-		if (!isfinite (state->numbers[k]) || fabsf (state->numbers[k]) > 1e9f)
-			return FALSE;
-	return length > 0.9995 && length < 1.0005;
-}
-
-static void
-put_body (LrgMotorVehicleComponent *self,
-          const BodyState          *state)
-{
-	LrgDynamicsWorld *physics = NULL;
-	const guint       body = lrg_motor_vehicle_get_body (self->vehicle, &physics);
-
-	(void) lrg_dyn_set_body_exact_pose (physics, body, state->numbers, state->numbers + 3);
-	(void) lrg_dynamics_world_set_linear_velocity (physics, body, state->numbers + 7, NULL);
-	(void) lrg_dynamics_world_set_angular_velocity (physics, body, state->numbers + 10, NULL);
-	/* last: setting speeds wakes it */
-	(void) lrg_dyn_set_body_rest (physics, body, state->quiet, state->sleeping, state->frozen);
+	return _lrg_body_state_get (physics, body, out);
 }
 
 static const gchar *
@@ -716,9 +767,8 @@ lrg_motor_vehicle_component_save_state (LrgSimStateful *stateful,
 	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (stateful);
 	const LrgMotorControls   *is = &self->controls;
 	const gboolean            there = ensure_vehicle (self);
-	BodyState                 body;
+	LrgBodyState              body;
 	const gboolean            has_body = there && get_body (self, &body);
-	guint                     k;
 
 	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
 	lrg_state_buffer_write_double (buffer, is->throttle);
@@ -732,13 +782,7 @@ lrg_motor_vehicle_component_save_state (LrgSimStateful *stateful,
 	lrg_state_buffer_write_boolean (buffer, there);
 	lrg_state_buffer_write_boolean (buffer, has_body);
 	if (has_body)
-	{
-		for (k = 0; k < G_N_ELEMENTS (body.numbers); k++)
-			lrg_state_buffer_write_float (buffer, body.numbers[k]);
-		lrg_state_buffer_write_uint32 (buffer, body.quiet);
-		lrg_state_buffer_write_boolean (buffer, body.sleeping);
-		lrg_state_buffer_write_boolean (buffer, body.frozen);
-	}
+		_lrg_body_state_write (&body, buffer);
 	if (there)
 		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->vehicle), buffer);
 }
@@ -752,8 +796,7 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 	LrgMotorControls          is;
 	guint32                   version;
 	gboolean                  begun, there, has_body;
-	BodyState                 body, now;
-	guint                     k;
+	LrgBodyState              body, now;
 
 	memset (&is, 0, sizeof is);
 	version = lrg_state_buffer_read_uint32 (buffer);
@@ -768,18 +811,12 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 	there = lrg_state_buffer_read_boolean (buffer);
 	has_body = lrg_state_buffer_read_boolean (buffer);
 	if (has_body)
-	{
-		for (k = 0; k < G_N_ELEMENTS (body.numbers); k++)
-			body.numbers[k] = lrg_state_buffer_read_float (buffer);
-		body.quiet = lrg_state_buffer_read_uint32 (buffer);
-		body.sleeping = lrg_state_buffer_read_boolean (buffer);
-		body.frozen = lrg_state_buffer_read_boolean (buffer);
-	}
+		_lrg_body_state_read (&body, buffer);
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	if (version != STATE_VERSION || there != ensure_vehicle (self) || !(is.throttle >= 0.0 && is.throttle <= 1.0) || !(is.brake >= 0.0 && is.brake <= 1.0) ||
 	    !(is.clutch >= 0.0 && is.clutch <= 1.0) || !(is.steer >= -1.0 && is.steer <= 1.0) || !(is.hand_brake >= 0.0 && is.hand_brake <= 1.0) ||
-	    (has_body && (!there || !is_sane (&body) || !get_body (self, &now))))
+	    (has_body && (!there || !_lrg_body_state_is_sane (&body) || !get_body (self, &now))))
 	{
 		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "This is not the state of this vehicle");
 		return FALSE;
@@ -787,7 +824,12 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 	if (there && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->vehicle), buffer, error))
 		return FALSE;
 	if (has_body)
-		put_body (self, &body);
+	{
+		LrgDynamicsWorld *physics = NULL;
+		const guint       id = lrg_motor_vehicle_get_body (self->vehicle, &physics);
+
+		_lrg_body_state_put (physics, id, &body);
+	}
 	self->controls = is;
 	self->begun = begun;
 	/* what is simulated is said here and now, not by who saved it */
@@ -970,6 +1012,9 @@ lrg_motor_vehicle_component_get_property (GObject    *object,
 	case PROP_CHARGE:
 		g_value_set_float (value, (gfloat) now.charge);
 		break;
+	case PROP_TIRES_GIVE:
+		g_value_set_boolean (value, self->tires_give);
+		break;
 	case PROP_WHEEL_ANGLE:
 		g_value_set_float (value, self->wheel_angle);
 		break;
@@ -985,6 +1030,7 @@ lrg_motor_vehicle_component_set_property (GObject      *object,
                                           GParamSpec   *pspec)
 {
 	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (object);
+	guint                     i;
 
 	switch (prop_id)
 	{
@@ -1007,6 +1053,11 @@ lrg_motor_vehicle_component_set_property (GObject      *object,
 		break;
 	case PROP_RUNNING:
 		self->running = g_value_get_boolean (value);
+		break;
+	case PROP_TIRES_GIVE:
+		self->tires_give = g_value_get_boolean (value);
+		for (i = 0; i < WHEELS && !self->tires_give; i++)
+			g_clear_pointer (&self->looks[i].flat, _lrg_tire_look_free);
 		break;
 	case PROP_MODE:
 		self->mode = g_value_get_enum (value);
@@ -1223,6 +1274,17 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	 * Since: 0.46
 	 */
 	properties[PROP_WHEEL_ANGLE] = g_param_spec_float ("wheel-angle", NULL, "Turn of the steering wheel (degrees)", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, ro);
+	/**
+	 * LrgMotorVehicleComponent:tires-give:
+	 *
+	 * Whether tires are drawn flat where they stand and with a bulge above it, as far as
+	 * load and pressure press them in.  Only to look at: what they do is the same without.
+	 * They are the entities `tire-front-left` and so on in the wheels, each with its own mesh.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_TIRES_GIVE] = g_param_spec_boolean ("tires-give", NULL, "Whether tires are drawn pressed flat by the ground", TRUE,
+	                                                    G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -1230,6 +1292,7 @@ static void
 lrg_motor_vehicle_component_init (LrgMotorVehicleComponent *self)
 {
 	self->running = TRUE;
+	self->tires_give = TRUE;
 	self->refused = LRG_PHYSICS_NO_BODY;
 	self->controls.ignition = TRUE;
 	self->mode = LRG_GEARBOX_MODE_DRIVE;

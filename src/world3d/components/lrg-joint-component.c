@@ -45,6 +45,8 @@ struct _LrgJointComponent
 	LrgJointKind      kind;
 	LrgEntity3D      *target;          /* weak */
 	gchar            *target_guid;
+	gchar            *target_name;
+	gboolean          collide;
 	gfloat            anchor[3];
 	gfloat            axis[3];
 	gboolean          limits_enabled;
@@ -84,6 +86,8 @@ enum
 	PROP_AXIS_X,
 	PROP_AXIS_Y,
 	PROP_AXIS_Z,
+	PROP_TARGET_NAME,
+	PROP_COLLIDE,
 	PROP_LIMITS_ENABLED,
 	PROP_LIMIT_MIN,
 	PROP_LIMIT_MAX,
@@ -108,11 +112,22 @@ static guint       signals[N_SIGNALS];
  * Joint lifetime
  * ========================================================================== */
 
+/* Whether the two bodies meet; only for a joint that was told that they do not */
+static void
+let_collide (LrgJointComponent *self,
+             gboolean           collide)
+{
+	if (self->collide || self->physics == NULL || self->body_a == LRG_PHYSICS_NO_BODY || self->body_b == LRG_PHYSICS_NO_BODY)
+		return;
+	(void) lrg_dynamics_world_set_collision_between (self->physics, self->body_a, self->body_b, collide, NULL);
+}
+
 static void
 drop_joint (LrgJointComponent *self)
 {
 	if (self->joint != NULL)
 	{
+		let_collide (self, TRUE);
 		if (self->physics != NULL && lrg_physics_constraint_get_in_world (LRG_PHYSICS_CONSTRAINT (self->joint)))
 			lrg_dynamics_world_remove_constraint (self->physics, LRG_PHYSICS_CONSTRAINT (self->joint));
 		g_clear_object (&self->joint);
@@ -154,6 +169,22 @@ entity_body (LrgEntity3D *entity)
 	return LRG_PHYSICS_NO_BODY;
 }
 
+/* Whether there is anything on the entity that has or gets a body */
+static gboolean
+has_body (LrgEntity3D *entity)
+{
+	g_autoptr(GPtrArray) colliders = NULL;
+	guint                i;
+
+	if (lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT) != NULL)
+		return TRUE;
+	colliders = lrg_entity3d_get_components_of_type (entity, LRG_TYPE_COLLIDER_COMPONENT3D);
+	for (i = 0; i < colliders->len; i++)
+		if (!lrg_collider_component3d_get_trigger (g_ptr_array_index (colliders, i)))
+			return TRUE;
+	return FALSE;
+}
+
 /* The target entity: the one given, else the GUID lookup (may be NULL). */
 static LrgEntity3D *
 resolve_target (LrgJointComponent *self)
@@ -162,9 +193,10 @@ resolve_target (LrgJointComponent *self)
 
 	if (self->target != NULL)
 		return self->target;
-	if (self->target_guid == NULL || self->world == NULL)
+	if (self->world == NULL || (self->target_guid == NULL && self->target_name == NULL))
 		return NULL;
-	found = lrg_world3d_find_by_guid (self->world, self->target_guid);
+	found = self->target_guid != NULL ? lrg_world3d_find_by_guid (self->world, self->target_guid)
+	                                  : _lrg_world3d_find_near (self->world, lrg_component_get_entity (LRG_COMPONENT (self)), self->target_name);
 	if (found != NULL)
 	{
 		self->target = found;
@@ -203,6 +235,20 @@ run_motor (LrgJointComponent *self,
 
 	lrg_joint_set_motor (joint, axis, force > 0.0f ? LRG_JOINT_MOTOR_VELOCITY : LRG_JOINT_MOTOR_OFF, force);
 	lrg_joint_set_motor_target_velocity (joint, axis, self->motor_velocity * self->speed);
+}
+
+/* Its motor changes while it holds: the joint stays, and with it where its limits count from */
+static void
+run_live_motor (LrgJointComponent *self)
+{
+	run_motor (self, self->joint);
+	/* something that came to rest does not notice by itself */
+	if (self->physics != NULL)
+	{
+		(void) lrg_dynamics_world_wake_body (self->physics, self->body_a, NULL);
+		if (self->body_b != LRG_DYNAMICS_WORLD_BODY)
+			(void) lrg_dynamics_world_wake_body (self->physics, self->body_b, NULL);
+	}
 }
 
 static LrgJoint *
@@ -333,12 +379,19 @@ client_pre_step (GObject          *client,
 	if (target != NULL)
 	{
 		b = entity_body (target);
+		/* a name may be that of a pin or an eye on a body */
+		if (self->target_name != NULL && self->target_guid == NULL)
+			while (!has_body (target) && lrg_entity3d_get_parent (target) != NULL)
+			{
+				target = lrg_entity3d_get_parent (target);
+				b = entity_body (target);
+			}
 		waiting = waiting || b == LRG_PHYSICS_NO_BODY;
 	}
 	else
 	{
 		b = LRG_DYNAMICS_WORLD_BODY;
-		waiting = waiting || self->target_guid != NULL;   /* not instantiated yet */
+		waiting = waiting || self->target_guid != NULL || self->target_name != NULL;   /* not instantiated yet */
 	}
 
 	/* A live joint whose bodies changed (or were removed) is stale. */
@@ -351,7 +404,7 @@ client_pre_step (GObject          *client,
 
 	self->body_a = a;
 	self->body_b = b;
-	self->joint = create_joint (self, entity, target, &error);
+	self->joint = create_joint (self, entity, self->target, &error);
 	if (self->joint == NULL || !lrg_dynamics_world_add_constraint (physics, LRG_PHYSICS_CONSTRAINT (self->joint),
 	                                                               NULL, &error))
 	{
@@ -360,7 +413,9 @@ client_pre_step (GObject          *client,
 		             error != NULL ? error->message : "unknown");
 		g_clear_object (&self->joint);
 		self->broken = TRUE;   /* do not retry every step */
+		return;
 	}
+	let_collide (self, FALSE);
 }
 
 static void
@@ -406,14 +461,7 @@ lrg_joint_component_set_power (LrgPowered     *powered,
 	self->pull = pull;
 	if (self->joint == NULL || self->motor_max_force <= 0.0f || !has_motor (self))
 		return 0.0;
-	run_motor (self, self->joint);
-	/* something that came to rest does not notice by itself */
-	if (self->physics != NULL)
-	{
-		(void) lrg_dynamics_world_wake_body (self->physics, self->body_a, NULL);
-		if (self->body_b != LRG_DYNAMICS_WORLD_BODY)
-			(void) lrg_dynamics_world_wake_body (self->physics, self->body_b, NULL);
-	}
+	run_live_motor (self);
 	return 0.0;
 }
 
@@ -473,6 +521,7 @@ lrg_joint_component_finalize (GObject *object)
 	LrgJointComponent *self = LRG_JOINT_COMPONENT (object);
 
 	g_free (self->target_guid);
+	g_free (self->target_name);
 	G_OBJECT_CLASS (lrg_joint_component_parent_class)->finalize (object);
 }
 
@@ -510,7 +559,10 @@ set_float (LrgJointComponent *self,
 	if (field == NULL || *field == value)
 		return;
 	*field = value;
-	settings_changed (self);
+	if ((prop_id == PROP_MOTOR_VELOCITY || prop_id == PROP_MOTOR_MAX_FORCE) && self->joint != NULL && has_motor (self))
+		run_live_motor (self);
+	else
+		settings_changed (self);
 	g_object_notify_by_pspec (G_OBJECT (self), properties[prop_id]);
 }
 
@@ -533,6 +585,12 @@ lrg_joint_component_get_property (GObject    *object,
 		return;
 	case PROP_TARGET_GUID:
 		g_value_set_string (value, self->target_guid);
+		return;
+	case PROP_TARGET_NAME:
+		g_value_set_string (value, self->target_name);
+		return;
+	case PROP_COLLIDE:
+		g_value_set_boolean (value, self->collide);
 		return;
 	case PROP_LIMITS_ENABLED:
 		g_value_set_boolean (value, self->limits_enabled);
@@ -565,6 +623,21 @@ lrg_joint_component_set_property (GObject      *object,
 		return;
 	case PROP_TARGET_GUID:
 		lrg_joint_component_set_target_guid (self, g_value_get_string (value));
+		return;
+	case PROP_TARGET_NAME:
+		if (g_strcmp0 (self->target_name, g_value_get_string (value)) == 0)
+			return;
+		g_free (self->target_name);
+		self->target_name = g_value_dup_string (value);
+		clear_target (self);
+		settings_changed (self);
+		return;
+	case PROP_COLLIDE:
+		if (self->collide == g_value_get_boolean (value))
+			return;
+		/* the joint takes back what it said, and says it anew when it is built again */
+		settings_changed (self);
+		self->collide = g_value_get_boolean (value);
 		return;
 	case PROP_LIMITS_ENABLED:
 		lrg_joint_component_set_limits (self, g_value_get_boolean (value), self->limit_min, self->limit_max);
@@ -659,6 +732,27 @@ lrg_joint_component_class_init (LrgJointComponentClass *klass)
 	properties[PROP_AXIS_Z] = g_param_spec_float ("axis-z", NULL, "Axis Z", -1.0f, 1.0f, 0.0f, rw);
 
 	/**
+	 * LrgJointComponent:target-name:
+	 *
+	 * Name of the other entity, when neither #LrgJointComponent:target nor
+	 * #LrgJointComponent:target-guid is set. The nearest one of that name counts, so a
+	 * prefab that is in a level twice has its own.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_TARGET_NAME] = g_param_spec_string ("target-name", NULL, "Target name", NULL, rw);
+
+	/**
+	 * LrgJointComponent:collide:
+	 *
+	 * Whether the two bodies collide with each other. %FALSE for parts that overlap at
+	 * their joint, as those of a machine do.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_COLLIDE] = g_param_spec_boolean ("collide", NULL, "The two collide", TRUE, rw);
+
+	/**
 	 * LrgJointComponent:limits-enabled:
 	 *
 	 * Whether the limits apply.
@@ -738,6 +832,7 @@ lrg_joint_component_class_init (LrgJointComponentClass *klass)
 static void
 lrg_joint_component_init (LrgJointComponent *self)
 {
+	self->collide = TRUE;
 	self->speed = self->pull = 1.0f;
 	self->kind = LRG_JOINT_POINT;
 	self->axis[1] = 1.0f;

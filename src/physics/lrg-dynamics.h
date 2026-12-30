@@ -1165,6 +1165,38 @@ gboolean lrg_dynamics_world_set_shape (LrgDynamicsWorld *self,
                                        GError          **error);
 
 /**
+ * lrg_dynamics_world_set_heights:
+ * @self: a world
+ * @body_id: a body whose shape is a heightfield
+ * @x: number of the first sample along x that changes
+ * @z: the same along z
+ * @n_x: how many change along x
+ * @n_z: the same along z
+ * @heights: (array length=n_heights): the new heights, row by row
+ * @n_heights: @n_x times @n_z
+ * @error: (nullable): return location for a #GError
+ *
+ * Changes heights where they are, for ground that gives. Unlike with
+ * lrg_dynamics_world_set_shape() contacts stay, so what stands on it stands still, and it
+ * costs by how much changes. What sleeps on it there wakes up. Other bodies with the same
+ * shape have it changed too.
+ *
+ * Returns: %TRUE on success
+ *
+ * Since: 0.47
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_dynamics_world_set_heights (LrgDynamicsWorld *self,
+                                         guint             body_id,
+                                         guint             x,
+                                         guint             z,
+                                         guint             n_x,
+                                         guint             n_z,
+                                         const gfloat     *heights,
+                                         guint             n_heights,
+                                         GError          **error);
+
+/**
  * lrg_dynamics_world_get_mass:
  * @self: a world
  * @body_id: a body id

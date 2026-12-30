@@ -940,6 +940,8 @@ lrg_tire_step (LrgTire            *self,
 	gdouble            damping;
 	gdouble            used;
 	gdouble            slides = 0.0;
+	gdouble            give;
+	gdouble            length;
 	gdouble            wound;
 	gdouble            turn;
 	gdouble            roll;
@@ -962,7 +964,11 @@ lrg_tire_step (LrgTire            *self,
 	friction = take (in->friction, 0.0, 10.0, &good);
 	slide = take (in->slide_friction, 0.0, 1.0, &good);
 	wetness = take (in->wetness, 0.0, 1.0, &good);
-	if (slide == 0.0)
+	give = take (in->ground_give, 0.0, 10.0, &good);
+	length = take (in->ground_length, 0.0, 100.0, &good);
+	if (give > 0.0)
+		slide = 1.0;
+	else if (slide == 0.0)
 		slide = spec->slide_friction;
 
 	out->effective_radius = out->loaded_radius = self->radius;
@@ -991,7 +997,18 @@ lrg_tire_step (LrgTire            *self,
 	 * It goes by what the wheel does and not by the bend: nothing to swing. */
 	for (i = 0; i < 2; i++)
 	{
-		contact.friction[i] *= friction;
+		if (give > 0.0)
+		{
+			/* Soil under the tread is a second spring behind it.  Janosi and Hanamoto:
+			 * it holds 1 - K / (s L) (1 - exp (-s L / K)) of its most at slip s, which
+			 * begins as s L / (2 K). */
+			const gdouble soil = friction * load * MAX (length, 2.0 * contact.half) / (2.0 * give);
+
+			contact.friction[i] = friction;
+			contact.stiff[i] = contact.stiff[i] * soil / MAX (contact.stiff[i] + soil, 1e-9);
+		}
+		else
+			contact.friction[i] *= friction;
 		most[i] = contact.friction[i] * load;
 		limit[i] = 3.0 * most[i] / contact.stiff[i];
 	}
@@ -1009,6 +1026,23 @@ lrg_tire_step (LrgTire            *self,
 
 		for (i = 0; i < 2; i++)
 			most[i] *= less;
+	}
+
+	if (give > 0.0 && rolls > 1e-6)
+	{
+		/* Soil comes to its most far more slowly than bristles do.  By what the wheel
+		 * does, again, and not by the bend. */
+		const gdouble by = lrg_det_hypot (slip[0], slip[1]) * MAX (length, 2.0 * contact.half) / (rolls * give);
+
+		if (by > 1e-3)
+		{
+			const gdouble soil = by < 60.0 ? 1.0 + lrg_det_expm1 (-by) / by : 1.0 - 1.0 / by;
+			const gdouble left_of = 1.0 - MIN (by / 6.0, 1.0);
+			const gdouble less = MIN (soil / (1.0 - left_of * left_of * left_of), 1.0);
+
+			for (i = 0; i < 2; i++)
+				most[i] *= less;
+		}
 	}
 
 	/* the bend after the step, by that at which all slides */

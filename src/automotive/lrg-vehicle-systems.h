@@ -49,6 +49,16 @@ G_BEGIN_DECLS
 #define LRG_VEHICLE_SYSTEM_TIRE_HEAT "tire-heat"
 
 /**
+ * LRG_VEHICLE_SYSTEM_GROUND:
+ *
+ * Wheels sink into an #LrgGroundComponent. Off: it is hard for them. Such ground is only
+ * there when a level has it, so this is on until somebody says no.
+ *
+ * Since: 0.47
+ */
+#define LRG_VEHICLE_SYSTEM_GROUND "ground"
+
+/**
  * LrgVehiclePreset:
  * @LRG_VEHICLE_PRESET_UNSAID: as the level, the game or the project say; off without them
  * @LRG_VEHICLE_PRESET_SIMPLE: none of the systems
@@ -119,7 +129,8 @@ void lrg_vehicle_preset_apply (LrgVehiclePreset   preset,
  * @system: a system
  *
  * Who is nearest decides: the switches of @thing itself, then @preset, then the entities
- * above, the level, the game, the project file. When nobody says anything it is off.
+ * above, the level, the game, the project file. When nobody says anything it is off, but
+ * %LRG_VEHICLE_SYSTEM_GROUND is on: such ground is only where somebody put it.
  *
  * Returns: whether @system is on for @thing
  *

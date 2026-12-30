@@ -720,6 +720,8 @@ PUBLIC_HEADERS := \
 	src/life/lrg-life-replicator.h \
 	src/electric/lrg-circuit.h \
 	src/machine/lrg-drive-train.h \
+	src/machine/lrg-hydraulics.h \
+	src/machine/lrg-hydraulics-component.h \
 	src/machine/lrg-motor-sound.h \
 	src/machine/lrg-machine-component.h \
 	src/machine/lrg-machine-parts.h \
@@ -731,6 +733,19 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-tire.h \
 	src/automotive/lrg-drive-aids.h \
 	src/automotive/lrg-motor-vehicle.h \
+	src/automotive/lrg-track-drive.h \
+	src/automotive/lrg-track-drive-component.h \
+	src/automotive/lrg-machine-parts-component.h \
+	src/ground/lrg-ground.h \
+	src/ground/lrg-ground-shape.h \
+	src/ground/lrg-ground-wheel.h \
+	src/ground/lrg-ground-tool.h \
+	src/ground/lrg-ground-component.h \
+	src/ground/lrg-ground-tool-component.h \
+	src/ground/lrg-ground-renderer.h \
+	src/ground/lrg-ground-spray.h \
+	src/ground/lrg-ground-blast.h \
+	src/ground/lrg-ground-weather.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
 	src/automotive/lrg-vehicle-systems.h \
@@ -738,6 +753,9 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-tire-sound.h \
 	src/automotive/lrg-traction-sound.h \
 	src/automotive/lrg-vehicle-sound-component.h \
+	src/automotive/lrg-hydraulic-sound.h \
+	src/automotive/lrg-track-sound.h \
+	src/automotive/lrg-machine-sound-component.h \
 	src/automotive/lrg-tire-marks-component.h \
 	src/automotive/lrg-tire-smoke-component.h \
 	src/electric/lrg-wiring.h \
@@ -1750,6 +1768,7 @@ SOURCES := \
 	src/physics/lrg-collision-model.c \
 	src/physics/lrg-character-controller.c \
 	src/physics/lrg-dynamics.c \
+	src/physics/lrg-body-state.c \
 	src/physics/lrg-physics-shape.c \
 	src/physics/lrg-collide.c \
 	src/physics/lrg-collide2d.c \
@@ -1864,6 +1883,7 @@ SOURCES := \
 	src/world3d/lrg-sector.c \
 	src/world3d/lrg-level3d.c \
 	src/world3d/lrg-entity3d.c \
+	src/world3d/lrg-look.c \
 	src/world3d/lrg-world3d.c \
 	src/world3d/lrg-world3d-presses.c \
 	src/world3d/lrg-world3d-renderer.c \
@@ -2069,6 +2089,8 @@ SOURCES := \
 	src/life/lrg-life-replicator.c \
 	src/electric/lrg-sparse.c \
 	src/machine/lrg-drive-train.c \
+	src/machine/lrg-hydraulics.c \
+	src/machine/lrg-hydraulics-component.c \
 	src/machine/lrg-motor-sound.c \
 	src/machine/lrg-machine-component.c \
 	src/machine/lrg-machine-parts.c \
@@ -2078,8 +2100,25 @@ SOURCES := \
 	src/automotive/lrg-traction.c \
 	src/automotive/lrg-gearbox.c \
 	src/automotive/lrg-tire.c \
+	src/automotive/lrg-tire-look.c \
 	src/automotive/lrg-drive-aids.c \
 	src/automotive/lrg-motor-vehicle.c \
+	src/automotive/lrg-track-drive.c \
+	src/automotive/lrg-track-drive-component.c \
+	src/automotive/lrg-machine-parts-component.c \
+	src/ground/lrg-ground.c \
+	src/ground/lrg-ground-shape.c \
+	src/ground/lrg-ground-wheel.c \
+	src/ground/lrg-ground-tool.c \
+	src/ground/lrg-ground-component.c \
+	src/ground/lrg-ground-tool-component.c \
+	src/ground/lrg-ground-grain.c \
+	src/ground/lrg-ground-renderer.c \
+	src/ground/lrg-ground-spray.c \
+	src/ground/lrg-ground-dirt.c \
+	src/ground/lrg-ground-draw.c \
+	src/ground/lrg-ground-blast.c \
+	src/ground/lrg-ground-weather.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \
@@ -2088,6 +2127,9 @@ SOURCES := \
 	src/automotive/lrg-traction-sound.c \
 	src/automotive/lrg-vehicle-part.c \
 	src/automotive/lrg-vehicle-sound-component.c \
+	src/automotive/lrg-hydraulic-sound.c \
+	src/automotive/lrg-track-sound.c \
+	src/automotive/lrg-machine-sound-component.c \
 	src/automotive/lrg-tire-marks-component.c \
 	src/automotive/lrg-tire-smoke-component.c \
 	src/electric/lrg-circuit-laws.c \
@@ -2960,6 +3002,8 @@ SOURCES += \
 	src/editor/lrg-editor-server-air.c \
 	src/editor/lrg-editor-power.c \
 	src/editor/lrg-editor-server-power.c \
+	src/editor/lrg-editor-ground.c \
+	src/editor/lrg-editor-server-ground.c \
 	src/editor/lrg-editor-vehicle.c \
 	src/editor/lrg-editor-server-vehicle.c \
 	src/editor/lrg-editor-life.c \
@@ -3055,6 +3099,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-air-panel.h \
 	src/editor/ui/lrg-editor-power-panel.h \
 	src/editor/ui/lrg-editor-vehicle-panel.h \
+	src/editor/ui/lrg-editor-ground-panel.h \
 	src/editor/ui/lrg-editor-life-panel.h \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
@@ -3130,6 +3175,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-rows.c \
 	src/editor/ui/lrg-editor-power-panel.c \
 	src/editor/ui/lrg-editor-vehicle-panel.c \
+	src/editor/ui/lrg-editor-ground-panel.c \
 	src/editor/ui/lrg-editor-life-panel.c \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
@@ -4368,7 +4414,7 @@ endif
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies
 	$(INSTALL_DATA) data/creatures/bodies/* $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies/
 	# Cars, each in a folder with its model
-	for d in common coupe dragster hatchback; do \
+	for d in common coupe dragster bulldozer excavator offroader hatchback; do \
 		$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d; \
 		$(INSTALL_DATA) data/vehicles/$$d/* $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d/ || exit 1; \
 	done

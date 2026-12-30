@@ -1,0 +1,129 @@
+#+title: Moving earth
+#+description: Work the bulldozer and the excavator, or give a machine of your own a blade or a bucket
+#+authors: Zach Podbielniak
+#+categories: libregnum guides ground
+#+created: 2026-12-30T13:00:00-05:00
+#+updated: 2026-12-30T13:00:00-05:00
+#+version: 0.47
+
+* Moving earth
+:PROPERTIES:
+:CUSTOM_ID: earthmoving
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > Moving earth
+#+end_quote
+
+How to push and dig: with the two machines that come with the engine, or with one of your own. The laws are in [[file:../modules/ground/tools.org][Blades and buckets]].
+
+** 1. A machine in a level
+:PROPERTIES:
+:CUSTOM_ID: earth-level
+:END:
+#+begin_src yaml
+type: level
+name: site
+nodes:
+  - name: Field
+    components:
+      - {type: ground3d, props: {size-x: 60, size-z: 40, soil: clay, depth: 4}}
+  - name: Topsoil
+    components:
+      - {type: ground-patch3d, props: {soil: loam, depth: 0.5, size-x: 60, size-z: 40, blend: 0}}
+  - name: Dozer
+    prefab: {source: vehicles/bulldozer/bulldozer.rprefab, storage: reference, overrides: [components/+machine-sound3d]}
+    components:
+      - {type: machine-sound3d}
+#+end_src
+
+=machine-sound3d= is only needed to hear it, together with an =air-sound3d= in the level.
+
+** 2. The levers
+:PROPERTIES:
+:CUSTOM_ID: earth-levers
+:END:
+| Machine | What | Property |
+|---------+------+----------|
+| bulldozer | tracks | =left=, =right= of =track-drive3d=, -1 to 1 |
+| bulldozer | blade up and down | =lever= of the =cylinder3d= on =lift-cylinder-left-barrel= and =-right-barrel= |
+| bulldozer | blade tilted | =lever= on =tilt-cylinder-barrel= |
+| excavator | boom, stick, bucket | =lever= of the =cylinder3d= on their barrels |
+| excavator | swing | =motor-velocity= of the =joint3d= on =upper= |
+
+An excavator is hard to work lever by lever. =examples/example-digger.h= does it from a place for the teeth, an angle and a swing; copy it.
+
+** 3. How deep to cut
+:PROPERTIES:
+:CUSTOM_ID: earth-deep
+:END:
+The force grows faster than the depth. This is a whole program that asks for it:
+
+#+begin_src c :snippet run
+static void
+field (gdouble         x,
+       gdouble         z,
+       LrgGroundCover *cover,
+       gpointer        user_data)
+{
+	cover->n_layers = 1;
+	cover->soils[0] = 0;
+	cover->thickness[0] = 3.0;
+}
+
+int
+main (int    argc,
+      char **argv)
+{
+	g_autoptr(LrgGround) ground = lrg_ground_new (0.1);
+	LrgGroundSoil        loam;
+	gdouble              last = 0.0;
+	guint                i;
+
+	lrg_ground_soil_init (&loam, LRG_GROUND_SOIL_LOAM);
+	(void) lrg_ground_add_soil (ground, &loam, NULL, NULL);
+	lrg_ground_set_cover_func (ground, field, NULL, NULL);
+	for (i = 1; i <= 4; i++)
+	{
+		/* 3 m wide and 1 m high, i times 10 cm deep */
+		const LrgGroundEdge edge = { { 0.0, -0.1 * i, 0.0 }, { 1.0, 0.0 }, 0.0, 3.0, 1.0, 0.5 * G_PI };
+		LrgGroundHold       hold;
+
+		if (!lrg_ground_feel_edge (ground, &edge, &hold) || hold.back <= last)
+			return 1;
+		g_print ("%2u cm: %.0f kN\n", 10 * i, hold.back / 1000.0);
+		last = hold.back;
+	}
+	return 0;
+}
+#+end_src
+
+The heap before the blade comes on top of that. Tracks pull about as much as the machine weighs on clay and half of it on loose soil; past that they spin and dig themselves in. So: several thin passes, and look at the *height of the edge* over the field as it was. =depth= of =ground-tool3d= counts the heap too, and who steers by it lifts the blade too early.
+
+** 4. A tool of your own
+:PROPERTIES:
+:CUSTOM_ID: earth-own
+:END:
+- Put =ground-tool3d= on an entity at the middle of the edge: x where it cuts to, y up the face, z along it.
+- Give the blade or bucket a =rigid-body3d= of its own on a =joint3d=, so that the machine still stands on the ground.
+- =capacity= makes a bucket of it. What is in it is drawn by itself.
+- =arms= lets the bodies that carry it go through the ground with it, such as the push frame of a blade.
+- Rods, links and chains that follow are in [[file:../modules/automotive/models.org][the models]], the oil in [[file:../modules/machine/hydraulics.org][Hydraulics]].
+
+** When it does not work
+:PROPERTIES:
+:CUSTOM_ID: earth-trouble
+:END:
+| What | Why |
+|------+-----|
+| the machine stops and its tracks spin | too deep: lift the blade a little |
+| the blade slides over the ground | it is light, or the lever does not push it down; tilt it forward |
+| the bucket does not empty | its mouth has to look down by more than 30 degrees, and by 72 for all of it |
+| a wall stays where a cut was | firm soil stands as high as its cohesion holds; only dug soil runs out |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: earth-see-also
+:END:
+- [[file:../examples/bulldozer.org][A Bulldozer Cuts a Slot]] and [[file:../examples/excavator.org][An Excavator Digs a Hole]]
+- [[file:../modules/automotive/tracks.org][Tracks]]
+- [[file:offroad-level.org][A level to drive off the road]]

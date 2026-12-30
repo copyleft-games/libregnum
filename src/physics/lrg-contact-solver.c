@@ -253,6 +253,7 @@ typedef struct
 	guint    world_id;
 	gboolean in_world;
 	gboolean dirty;
+	guint    rounds;
 } LrgPhysicsConstraintPrivate;
 
 G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (LrgPhysicsConstraint, lrg_physics_constraint, G_TYPE_OBJECT)
@@ -291,6 +292,23 @@ constraint_default_debug_draw (LrgPhysicsConstraint *self,
 	color.b = 40;
 	color.a = 255;
 	lrg_debug_draw_line (draw, &from, &to, &color, 0.0f);
+}
+
+void
+_lrg_physics_constraint_set_rounds (LrgPhysicsConstraint *self,
+                                    guint                 rounds)
+{
+	LrgPhysicsConstraintPrivate *priv = lrg_physics_constraint_get_instance_private (self);
+
+	priv->rounds = MIN (rounds, 64u);
+}
+
+guint
+_lrg_physics_constraint_get_rounds (LrgPhysicsConstraint *self)
+{
+	LrgPhysicsConstraintPrivate *priv = lrg_physics_constraint_get_instance_private (self);
+
+	return priv->rounds;
 }
 
 static void

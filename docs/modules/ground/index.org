@@ -1,0 +1,250 @@
+#+title: Ground
+#+description: Ground that gives: ruts, digging, heaps, in layers of soil
+#+authors: Zach Podbielniak
+#+categories: libregnum ground
+#+created: 2026-12-29T22:00:00-05:00
+#+updated: 2026-12-29T22:00:00-05:00
+#+version: 0.1
+
+* Ground
+:PROPERTIES:
+:CUSTOM_ID: ground
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Ground
+#+end_quote
+
+=ground3d= is ground that gives. Wheels sink into it and leave ruts, it can be dug and heaped up, it slides where it is too steep, and nothing of it gets lost. Since 0.47.
+
+- [[file:soils.org][Soils]]: what sand, gravel, loam, clay, mud and snow do, and how to make your own
+- [[file:tires-in-soil.org][Tires in soil]]: how deep a wheel sinks, what drags and what pulls
+- [[file:tools.org][Blades and buckets]]: pushing, digging, and what it takes
+- [[file:blasts.org][Blasts]]: craters, their lips, and what flies out of them
+- [[file:snow-and-water.org][Snow and water]]: rain, mud, puddles, snow, ice and frost
+- [[file:drawing.org][Drawing]]: how ruts, prints and what flies from the wheels are drawn
+- [[file:../../editor/ground.org][In the editor]]: shape it with a brush, look into it, try charges and wheels
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: ground-quick
+:END:
+A field of loam with a bed of mud in it. The vehicle needs nothing special.
+
+#+begin_src yaml
+  - name: Field
+    components:
+      - {type: ground3d, props: {size-x: 60, size-z: 20, soil: loam, depth: 0.5}}
+  - name: Bed
+    transform: {location: [12, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: mud, depth: 0.4, size-x: 10, size-z: 8, blend: 2}}
+#+end_src
+
+From code: a hole, a heap beside it, and all as it was.
+
+#+begin_src c
+static void
+dig_and_reset (LrgWorld3D *world)
+{
+	LrgEntity3D        *field = lrg_world3d_find_by_name (world, "Field");
+	LrgGroundComponent *is = LRG_GROUND_COMPONENT (lrg_entity3d_get_component (field, LRG_TYPE_GROUND_COMPONENT));
+	LrgGround          *ground = lrg_ground_component_get_ground (is);
+	gdouble             masses[LRG_GROUND_SOILS];
+	guint               i;
+
+	/* there is none while it is switched off */
+	if (ground == NULL)
+		return;
+	/* half a metre deep, one metre around */
+	g_print ("%.0f kg\n", lrg_ground_dig (ground, 5.0, 0.0, 1.0, -0.5, masses));
+	for (i = 0; i < LRG_GROUND_SOILS; i++)
+		if (masses[i] > 0.0)
+			(void) lrg_ground_pour (ground, 8.0, 0.0, 0.8, i, masses[i]);
+
+	lrg_ground_component_reset (is);
+}
+#+end_src
+
+** =ground3d=
+:PROPERTIES:
+:CUSTOM_ID: ground-component
+:END:
+One in a level. Its entity is the middle; it lies along the axes of the world and does not turn or scale with the entity.
+
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =size-x=, =size-z= | 1 to 4096 m | 50 | how far it goes |
+| =cell= | 0.02 to 2 m | 0.1 | from one column to the next: how fine ruts are |
+| =soil= | =sand=, =gravel=, =loam=, =clay=, =mud=, =snow= | =loam= | what lies everywhere |
+| =depth= | 0 to 50 m | 0.5 | how thick, over a hard floor; 0: only what patches bring |
+| =terrain= | | none | the name of an entity with a =terrain3d= that it follows |
+| =shaped= | | none | a =.rground= file beside the level with what was [[#ground-shaped][shaped]] |
+| =solid= | | true | whether it bears bodies. Wheels find it by its bodies, so without them it is only for your own code |
+| =drawn= | =none=, =touched=, =all= | =all= | how much of it is drawn, see [[file:drawing.org::#ground-drawing-level][in a level]] |
+| =prints= | | true | whether treads and tracks leave their pattern |
+| =spray= | 0 to 1 | 1 | how much of what a spinning wheel throws is seen to fly |
+| =weather= | | false | whether rain, sun, frost and snow work on it, see [[file:snow-and-water.org::#ground-weather-level][snow and water]] for this and the rest |
+| =outdoors= | | true | whether that is the weather of a =life3d= in the level, when there is one |
+| =weather-speed= | 0 to 10000 | 1 | how many times faster it works on the ground than it passes |
+| =temperature= | 150 to 350 K | 283.15 | of the air. This and those below count without =outdoors= or without a =life3d= |
+| =humidity= | 0 to 1 | 0.75 | of the air |
+| =rain= | 0 to 500 mm/h | 0 | that falls |
+| =snowfall= | 0 to 500 mm/h | 0 | as water; new snow lies some ten times as high |
+| =sun= | 0 to 1500 W/m2 | 0 | sunlight on the ground |
+| =wind= | 0 to 60 m/s | 2 | dries and cools |
+
+With =terrain= the ground has the shape of that terrain and takes its place in the collision: the piece below is cut out, grown to whole cells of the terrain, and comes back when the ground goes. A terrain that is turned cannot be cut; there is a warning and the ground is flat.
+
+Changing a property while the level runs makes the ground anew: ruts are gone. =solid=, =drawn=, =prints=, =spray= and those of the weather are the exceptions.
+
+** =ground-patch3d=
+:PROPERTIES:
+:CUSTOM_ID: ground-patch
+:END:
+Another soil in a part of it. Patches are filled in and do not raise the ground: a bed of mud 0.4 m deep is as high as the field around it.
+
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =soil= | as above | =mud= | what it is |
+| =depth= | 0 to 50 m | 0.3 | how thick |
+| =size-x=, =size-z= | 0 to 4096 m | 10 | along its entity, which may be turned |
+| =blend= | 0 to 4096 m | 1 | over which length inside its edge it runs out |
+
+A later patch lies on an earlier one. A place has four layers at most; what would be a fifth takes the place of the top one. They are read when the ground is made: moving one afterwards does nothing until =ground3d= is made anew.
+
+** Shaped ground
+:PROPERTIES:
+:CUSTOM_ID: ground-shaped
+:END:
+=shaped= names a file with heaps, ditches and soils that somebody made in the [[file:../../editor/ground.org][editor]]. It is loaded before the first step and counts as the nature of the ground: =lrg_ground_component_reset()= goes back to it, and the ledger begins with its masses. Without =shaped= the ground is what it was before 0.47, to the bit.
+
+The file holds only the columns that differ from what the component and its beds say, with all their layers. It is refused, with a warning, when a bit of it is wrong or when it was made for another =cell=; the ground is then there without it. Its columns have places in the world: they do not go along when the entity is moved along x or z. Their heights count from the ground around them, so they go along with a terrain that is raised.
+
+From code, with =LrgGroundShape= and =LrgGroundBrush=:
+
+#+begin_src c
+static gboolean
+make_a_ditch (LrgGround    *ground,
+              const gchar  *path,
+              GError      **error)
+{
+	g_autoptr(LrgGroundShape) shape = NULL;
+	LrgGroundBrush            brush;
+	guint                     i;
+
+	lrg_ground_brush_init (&brush);
+	brush.mode = LRG_GROUND_BRUSH_DIG;
+	brush.radius = 1.0;
+	brush.strength = 1.0;
+	brush.depth = 0.3;
+	for (i = 0; i < 10u; i++)
+		(void) lrg_ground_dab (ground, &brush, 0.5 * i, 0.0);
+	/* what is steep slides, 1/60 s at a time */
+	for (i = 0; i < 600u && lrg_ground_step (ground, 1.0 / 60.0); i++)
+		;
+	shape = lrg_ground_shape_new_from_ground (ground, error);
+	if (shape == NULL)
+		return FALSE;
+	/* from now on it is the nature of this ground */
+	return lrg_ground_set_shape (ground, shape, error) && lrg_ground_shape_save_to_file (shape, path, error);
+}
+#+end_src
+
+| Call | |
+|------+--|
+| =lrg_ground_dab()= | one dab of a brush: raise, pour, dig, flatten, smooth, paint, restore |
+| =lrg_ground_shape_new_from_ground()= | what differs from the cover now |
+| =lrg_ground_set_shape()= | makes that its nature, and forgets what was done to it since |
+| =lrg_ground_shape_save_to_file()=, =_new_from_file()= | a =.rground= file; the same shape gives the same bytes |
+
+** Switching it off
+:PROPERTIES:
+:CUSTOM_ID: ground-off
+:END:
+Ground that somebody put in a level is there. =ground= in =materials:= says no:
+
+- at a vehicle, or by its preset =simple=: this vehicle finds it hard and leaves no ruts
+- in the level or the project: there is no such ground at all, and a terrain below keeps its own body
+
+[[file:../automotive/systems.org][All switches of vehicles]].
+
+** Without a level
+:PROPERTIES:
+:CUSTOM_ID: ground-core
+:END:
+=LrgGround= works alone, for a server or a game with its own physics. =lrg_ground_add_soil()= first, then a function that says what lies where by nature. It has to say the same for the same place, always: untouched ground is asked again and again and not kept.
+
+#+begin_src c
+static void
+field_of_snow (gdouble         x,
+               gdouble         z,
+               LrgGroundCover *cover,
+               gpointer        user_data)
+{
+	cover->surface = 0.02 * x;
+	cover->n_layers = 1;
+	cover->soils[0] = 0;
+	cover->thickness[0] = 0.4;
+}
+
+static void
+walk_on_it (void)
+{
+	g_autoptr(LrgGround) ground = lrg_ground_new (0.1);
+	LrgGroundSoil        snow;
+
+	lrg_ground_soil_init (&snow, LRG_GROUND_SOIL_SNOW);
+	(void) lrg_ground_add_soil (ground, &snow, NULL, NULL);
+	lrg_ground_set_cover_func (ground, field_of_snow, NULL, NULL);
+	/* a boot of 80 kg */
+	(void) lrg_ground_press (ground, 0.0, 0.0, 0.15, 0.05, 0.0, 785.0);
+	g_print ("%.0f mm deep\n", -1000.0 * lrg_ground_get_height (ground, 0.0, 0.0));
+}
+#+end_src
+
+| Call | |
+|------+--|
+| =lrg_ground_press()= | presses a plate into it |
+| =lrg_ground_dig()=, =lrg_ground_pour()= | takes soil away above a height, brings some |
+| =lrg_ground_step()= | lets slides go on; TRUE while something moves |
+| =lrg_ground_get_height()=, =_get_floor()=, =_get_layers()= | what is there |
+| =lrg_ground_get_ledger()=, =lrg_ground_balances()= | the books of each soil, in whole milligrams |
+| =lrg_ground_reset()=, =lrg_ground_clear()= | a rectangle, or everything, as it was by nature |
+| =lrg_ground_get_tile()= | tiles that were touched, each with a number that changes when it does |
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: ground-saving
+:END:
+The component is an =LrgSaveable= and an =LrgSimStateful=. Only touched tiles are written. A saved game without the ground loads into one with it (untouched), and the other way round. One that was made with another =shaped= is refused.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: ground-cost
+:END:
+- Room only for tiles of 32 by 32 columns that something touched.
+- A step costs only where something moves or presses. One car that drives through it takes about 0.5 to 0.9 ms a step, measured on a machine that was busy with other work.
+- Static bodies cover all of it: 64 cells along a side, more when the area is large (1024 bodies at most).
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: ground-limits
+:END:
+- Columns: no overhangs, no tunnels. A trench wall stands or falls.
+- Whether a slope slides is up to the soil on top.
+- Mud creeps back into a rut, and rain and frost change the ground, only where it is given [[file:snow-and-water.org][weather]]: =weather: true= at a =ground3d=.
+- A column has one height. At a rim that lies askew it is the mean of the rut and of what is beside it, so a wall there is up to two columns wide, and up to 0.2 of a column off its line, in mud 0.4.
+- One =ground3d= in a level; a second one warns and stays out.
+- After loading a saved game bodies that rest on it settle anew for some steps, so a run that was saved and loaded can differ from one that was not in the last digits.
+
+** When something is wrong
+:PROPERTIES:
+:CUSTOM_ID: ground-trouble
+:END:
+| What you see | Why |
+|--------------+-----|
+| the car leaves no ruts | =systems: simple=, or =ground: off= somewhere; or the car stands on another collider that lies over the ground |
+| =no terrain is called ...= | =terrain= is the name of the entity, not a file |
+| a patch does nothing | it lies outside of the ground, is thinner than 1 mm, or came after the level began |
+| ruts are coarse | =cell= is wider than a third of the tire |
+| what was shaped is not there | the =.rground= file is missing or damaged, or =cell= was changed since; there is a warning that says which |

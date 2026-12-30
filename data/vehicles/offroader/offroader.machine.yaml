@@ -1,0 +1,75 @@
+# offroader.machine.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# How the parts of the machine move. The format is in docs/modules/automotive/models.org.
+# All points are in the frame of the machine, metres, with every part as it is modelled.
+version: 1
+name: offroader
+mass: 1900
+center: [0.06, 0.8, 0]
+cylinders:
+  - name: damper-front-left
+    barrel: damper-front-left-barrel
+    on: body
+    from: [1.9, 1, -0.415]
+    rod: damper-front-left-rod
+    to-node: axle-front
+    to: [1.49, 0.4045, -0.415]
+    pin: [0, 0, 1]
+    length: [0.6128, 0.8949]
+    bore: 0.0447
+    rod-diameter: 0.019
+    moves: axle-front
+  - name: damper-front-right
+    barrel: damper-front-right-barrel
+    on: body
+    from: [1.9, 1, 0.415]
+    rod: damper-front-right-rod
+    to-node: axle-front
+    to: [1.49, 0.4045, 0.415]
+    pin: [0, 0, 1]
+    length: [0.6128, 0.8949]
+    bore: 0.0447
+    rod-diameter: 0.019
+    moves: axle-front
+  - name: damper-rear-left
+    barrel: damper-rear-left-barrel
+    on: body
+    from: [-1.9, 1, -0.415]
+    rod: damper-rear-left-rod
+    to-node: axle-rear
+    to: [-1.49, 0.4045, -0.415]
+    pin: [0, 0, 1]
+    length: [0.6128, 0.8949]
+    bore: 0.0447
+    rod-diameter: 0.019
+    moves: axle-rear
+  - name: damper-rear-right
+    barrel: damper-rear-right-barrel
+    on: body
+    from: [-1.9, 1, 0.415]
+    rod: damper-rear-right-rod
+    to-node: axle-rear
+    to: [-1.49, 0.4045, 0.415]
+    pin: [0, 0, 1]
+    length: [0.6128, 0.8949]
+    bore: 0.0447
+    rod-diameter: 0.019
+    moves: axle-rear
+axles:
+  - {node: axle-front, at: [1.4, 0.4445, 0], hubs: [hub-front-left, hub-front-right], up: 0.14, down: 0.20}
+  - {node: axle-rear, at: [-1.4, 0.4445, 0], hubs: [hub-rear-left, hub-rear-right], up: 0.14, down: 0.20}
+stretched:
+  - {node: spring-front-left, on: body, from: [1.4, 0.985, -0.455], to-node: axle-front, to: [1.4, 0.5215, -0.455], length: 0.4635}
+  - {node: arm-front-left, on: body, from: [0.63, 0.5, -0.315], to-node: axle-front, to: [1.315, 0.3845, -0.36], length: 0.6961, aims: true}
+  - {node: spring-front-right, on: body, from: [1.4, 0.985, 0.455], to-node: axle-front, to: [1.4, 0.5215, 0.455], length: 0.4635}
+  - {node: arm-front-right, on: body, from: [0.63, 0.5, 0.315], to-node: axle-front, to: [1.315, 0.3845, 0.36], length: 0.6961, aims: true}
+  - {node: prop-shaft-front, on: body, from: [0.3, 0.58, 0.16], to-node: axle-front, to: [1.05, 0.4645, 0.2], length: 0.7599, aims: true, turns: true}
+  - {node: spring-rear-left, on: body, from: [-1.4, 0.985, -0.455], to-node: axle-rear, to: [-1.4, 0.5215, -0.455], length: 0.4635}
+  - {node: arm-rear-left, on: body, from: [-0.63, 0.5, -0.315], to-node: axle-rear, to: [-1.315, 0.3845, -0.36], length: 0.6961, aims: true}
+  - {node: spring-rear-right, on: body, from: [-1.4, 0.985, 0.455], to-node: axle-rear, to: [-1.4, 0.5215, 0.455], length: 0.4635}
+  - {node: arm-rear-right, on: body, from: [-0.63, 0.5, 0.315], to-node: axle-rear, to: [-1.315, 0.3845, 0.36], length: 0.6961, aims: true}
+  - {node: prop-shaft-rear, on: body, from: [-0.06, 0.58, 0], to-node: axle-rear, to: [-1.05, 0.4645, 0], length: 0.9967, aims: true, turns: true}
+winch: {drum: winch-drum, hook: winch-hook, fairlead: [2.35, 0.71, 0], drum-radius: 0.053}

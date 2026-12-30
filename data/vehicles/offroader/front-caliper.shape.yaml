@@ -1,0 +1,31 @@
+# front-caliper.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The front brake caliper, at the front of the disc.
+version: 1
+shape:
+  type: union
+  children:
+    - type: intersect
+      smooth: 0.006
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 0.177, height: 0.092, round: 0.008, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.0961, height: 0.2, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.159, height: 0.03, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [0.124, 0.1581, 0.2], round: 0.02, location: [0.155, 0, 0]}
+    - type: cylinder
+      radius: 0.018
+      height: 0.098
+      round: 0.004
+      location: [0.1271, -0.036, 0]
+      rotation: [1.5708, 0, 0]
+    - type: cylinder
+      radius: 0.018
+      height: 0.098
+      round: 0.004
+      location: [0.1271, 0.036, 0]
+      rotation: [1.5708, 0, 0]

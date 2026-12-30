@@ -16,6 +16,40 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.47.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-47-0
+:END:
+The second part of [[file:epics/wheels-and-ground.org][Wheels and Ground]].
+- *Ground that gives* ([[file:modules/ground/index.org][ground]]): =ground3d= and =ground-patch3d= lay sand, gravel, loam, clay, mud and snow in a level, flat or over a terrain. =LrgGround= keeps them in layers, counts whole milligrams, and lets steep slopes slide.
+- *Wheels sink in* ([[file:modules/ground/tires-in-soil.org][page]]): ruts, drag, digging in, and more pull with less air. The switch =ground= takes it away from a vehicle, a level or a project.
+- *Blades and buckets* ([[file:modules/ground/tools.org][page]]): =lrg_ground_move_edge()= cuts, pushes and fills, =lrg_ground_feel_edge()= gives the force by the earthmoving equation, with the heap that is really there.
+- *In a level* ([[file:modules/ground/tools.org::#ground-tools-level][page]]): =ground-tool3d= is a blade or a bucket on a body, that carries what it cut and spills it.
+- *Tracks* ([[file:modules/automotive/tracks.org][page]]): =LrgTrackDrive= and =track-drive3d= carry 20 tonnes over soft ground, turn by their levers, and pull until the soil shears.
+- *Oil that pushes* ([[file:modules/machine/hydraulics.org][page]]): =LrgHydraulics= works out pumps, levers, cylinders, motors, gas and leaks together; =hydraulics3d= and =cylinder3d= put it between the bodies of a level.
+- *Drawn ground* ([[file:modules/ground/drawing.org][page]]): =LrgGroundRenderer= draws ruts, heaps and prints of treads by soil and layer, =LrgGroundSpray= what flies from the wheels. =ground3d= draws itself (=drawn=, =prints=, =spray=), and =terrain3d= is cut where it does.
+- *Ground in the editor* ([[file:editor/ground.org][page]]): a Ground panel and brush that shape =ground3d= (raise, pour, dig, flatten, smooth, paint, restore), kept in a =.rground= file beside the level (property =shaped=; =LrgGroundShape=, =LrgGroundBrush=); read-outs under the pointer, dry runs of charges and wheels, =ground.*= over IPC, =lrgeditorctl= and MCP. Views without light leave out the terrain under =ground3d=.
+- *Mud on the car* ([[file:modules/ground/drawing.org::#ground-drawing-dirt][page]]): where =soaking= is on, wheels and tracks throw mud and dust on the =condition3d= of a vehicle. Its new =grain= draws a coat in clods.
+- *Craters* ([[file:modules/ground/blasts.org][page]]): an =air-charge3d= in or on a =ground3d= digs a hole by the size and depth of the charge; clods fly, land, and stay as soil (=LrgGroundEjecta=).
+- *Rain, frost and snow* ([[file:modules/ground/snow-and-water.org][page]]): =lrg_ground_weather_step()= wets, floods, freezes, dries and thaws the ground, and wheels and tools feel it. In a level =weather: true= of =ground3d= switches it on (off by default): puddles, frost, ice and snow are drawn, with rings of drops (=lrg_ground_renderer_set_rain()=).
+- *A soft tire is seen to be soft*: tires sit down on their footprint and bulge by their pressure, and a wheel on the edge of a rut leans on its wall.
+- *Three machines more* ([[file:modules/automotive/models.org][page]]): a 4x4 with solid axles, a bulldozer and an excavator, with =*.machine.yaml= for how their parts move.
+- *Machines that work* ([[file:modules/automotive/models.org::#auto-models-work][page]]): the bulldozer and the excavator have bodies, joints, oil and tools; =machine-parts3d= lets their rods, links and chains follow.
+- =machine-sound3d=: bulldozers and excavators are heard: a governed diesel that gives way under load and falls back to idle, the whine and hiss of the hydraulics, and the clank of each track. New sources =LrgHydraulicSound= and =LrgTrackSound=. Without the component nothing changes.
+- *Hands on the levers*: who =drives= a machine without a steering wheel holds its levers, and they lean with what is asked of them (=levers:= of =*.machine.yaml=).
+- *What a bucket holds is seen*, and falls out of it as lumps.
+- *Four demos*: [[file:examples/offroad-run.org][off the road]], a [[file:examples/bulldozer.org][bulldozer]], an [[file:examples/excavator.org][excavator]], and [[file:examples/tnt-craters.org][craters]].
+- =air-charge3d= has =echo=: the rumble that comes back after a bang. 0, as before, unless it is set.
+- *Fix*: a level or a project may switch systems of vehicles (=fuel=, =ground=, …) before there is any vehicle; such names were called unknown.
+- *Fix*: a film of soil thinner than 1 mm on another is not drawn as the whole ground, as it was beside tracks in snow.
+- *Heights changed in place*: =lrg_dynamics_world_set_heights()= gives a heightfield other heights, and what lies elsewhere on it sleeps on.
+- *Fix*: a shape that meets more than 64 triangles of a heightfield or a mesh lost the contacts found last, and could lean or sink on that side. Results of such scenes change; all others stay the same to the bit.
+- =joint3d= finds its target by =target-name= too, and =collide: false= keeps its two bodies from touching.
+- *Fix*: a change of =motor-velocity= or =motor-max-force= of a =joint3d= built the joint anew, so that its limits counted from where it just stood. Now only the motor changes.
+- A target of =joint3d= may be a node without a body, on one: it is then the pin.
+- *Fix*: a long box over a small slope of a heightfield or a mesh was held to be as deep in it as the slope, drawn on, lies above its far end, and was thrown up. *Fix*: a box pressed into a heightfield with more than its half could be pushed down through it; ground pushes up now. Results of such scenes change.
+- *Fix*: a ray exactly through a corner of a heightfield's grid, or along its rim, could pass through it.
+
 ** 0.46.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-46-0

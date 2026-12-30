@@ -1,4 +1,4 @@
-* Machine Module: shafts, gears, motors and generators
+* Machine Module: shafts, gears, motors, generators and hydraulics
 :PROPERTIES:
 :CUSTOM_ID: machine-module
 :END:
@@ -10,6 +10,7 @@ Things that turn because something turns them: a saw that slows in hard wood and
 
 - [[file:drive-train.org][Drive trains]]: =LrgDriveTrain= in C; =machine3d=, =shaft3d=, =gearbox3d= and =winch3d= in levels
 - [[file:motors.org][Motors and generators]]: =motor3d=, =generator3d=, what is on a plate, what they sound like
+- [[file:hydraulics.org][Hydraulics]]: =LrgHydraulics= in C: pumps, levers, cylinders, brakes, and what breaks in them (since 0.47)
 
 *Headers* - =machine/*.h= (through =<libregnum.h>=)
 

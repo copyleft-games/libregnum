@@ -1,0 +1,19 @@
+# spring.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A spring about its upper seat; scaled along Y it is as long as it has to be.
+version: 1
+shape:
+  type: union
+  color: [0.62, 0.36, 0.03]
+  children:
+    - {type: torus, radius: 0.06, radius2: 0.0075, location: [0, -0.0331, 0], rotation: [0.1, 0, -0.02]}
+    - {type: torus, radius: 0.06, radius2: 0.0075, location: [0, -0.0993, 0], rotation: [0.1, 0, 0.1]}
+    - {type: torus, radius: 0.06, radius2: 0.0075, location: [0, -0.1655, 0], rotation: [0.1, 0, -0.02]}
+    - {type: torus, radius: 0.06, radius2: 0.0075, location: [0, -0.2318, 0], rotation: [0.1, 0, 0.1]}
+    - {type: torus, radius: 0.06, radius2: 0.0075, location: [0, -0.298, 0], rotation: [0.1, 0, -0.02]}
+    - {type: torus, radius: 0.06, radius2: 0.0075, location: [0, -0.3642, 0], rotation: [0.1, 0, 0.1]}
+    - {type: torus, radius: 0.06, radius2: 0.0075, location: [0, -0.4304, 0], rotation: [0.1, 0, -0.02]}
+    - {type: cylinder, radius: 0.066, height: 0.012, location: [0, -0.004, 0]}

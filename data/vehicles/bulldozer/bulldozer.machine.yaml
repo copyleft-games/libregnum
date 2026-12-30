@@ -1,0 +1,138 @@
+# bulldozer.machine.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# How the parts of the machine move. The format is in docs/modules/automotive/models.org.
+# All points are in the frame of the machine, metres, with every part as it is modelled.
+version: 1
+name: bulldozer
+mass: 18000
+center: [0.12, 0.95, 0]
+joints:
+  - {node: push-frame, on: bulldozer, at: [-0.15, 0.5, 0], axis: [0, 0, 1], limits: [-0.1571, 0.3316], drive: cylinders, speed: 0.16}
+  - {node: blade, on: push-frame, at: [2.46, 0.46, 0], axis: [1, 0, 0], limits: [-0.1047, 0.1047], drive: cylinders, speed: 0.12}
+  - {node: ripper, on: hull, at: [-2, 0.72, 0], axis: [0, 0, 1], limits: [-0.4189, 0.384], drive: cylinders, speed: 0.35}
+cylinders:
+  - name: lift-cylinder-left
+    barrel: lift-cylinder-left-barrel
+    on: hull
+    from: [1.66, 1.8, -0.63]
+    rod: lift-cylinder-left-rod
+    to-node: push-frame
+    to: [2.3, 0.62, -0.63]
+    pin: [0, 0, 1]
+    length: [0.6081, 1.6863]
+    bore: 0.0998
+    rod-diameter: 0.072
+    moves: push-frame
+  - name: lift-cylinder-right
+    barrel: lift-cylinder-right-barrel
+    on: hull
+    from: [1.66, 1.8, 0.63]
+    rod: lift-cylinder-right-rod
+    to-node: push-frame
+    to: [2.3, 0.62, 0.63]
+    pin: [0, 0, 1]
+    length: [0.6081, 1.6863]
+    bore: 0.0998
+    rod-diameter: 0.072
+    moves: push-frame
+  - name: tilt-cylinder
+    barrel: tilt-cylinder-barrel
+    on: push-frame
+    from: [2.47, 0.62, -1.15]
+    rod: tilt-cylinder-rod
+    to-node: blade
+    to: [2.47, 1.12, -0.22]
+    pin: [1, 0, 0]
+    length: [0.9836, 1.127]
+    bore: 0.1032
+    rod-diameter: 0.072
+    moves: blade
+  - name: ripper-cylinder-left
+    barrel: ripper-cylinder-left-barrel
+    on: hull
+    from: [-1.9, 1.66, -0.3]
+    rod: ripper-cylinder-left-rod
+    to-node: ripper
+    to: [-2.62, 0.9, -0.3]
+    pin: [0, 0, 1]
+    length: [0.7911, 1.2497]
+    bore: 0.086
+    rod-diameter: 0.064
+    moves: ripper
+  - name: ripper-cylinder-right
+    barrel: ripper-cylinder-right-barrel
+    on: hull
+    from: [-1.9, 1.66, 0.3]
+    rod: ripper-cylinder-right-rod
+    to-node: ripper
+    to: [-2.62, 0.9, 0.3]
+    pin: [0, 0, 1]
+    length: [0.7911, 1.2497]
+    bore: 0.086
+    rod-diameter: 0.064
+    moves: ripper
+tracks:
+  - side: left
+    node: track-left
+    shoe: vehicles/bulldozer/track-shoe.mesh.yaml
+    material: vehicles/common/track.rmat
+    count: 40
+    teeth: 12
+    pitch: 0.203
+    width: 0.56
+    height: 0.115
+    z: -0.94
+    offset: 0.1532
+    circles:
+      - {node: sprocket-left, x: -1.45, y: 0.577, radius: 0.3922}
+      - {node: carrier-left-1, x: 0.1, y: 0.795, radius: 0.125}
+      - {node: idler-left, x: 1.4622, y: 0.48, radius: 0.335}
+      - {node: roller-left-1, x: 1.02, y: 0.265, radius: 0.15}
+      - {node: roller-left-2, x: 0.685, y: 0.265, radius: 0.15}
+      - {node: roller-left-3, x: 0.35, y: 0.265, radius: 0.15}
+      - {node: roller-left-4, x: 0.015, y: 0.265, radius: 0.15}
+      - {node: roller-left-5, x: -0.32, y: 0.265, radius: 0.15}
+      - {node: roller-left-6, x: -0.655, y: 0.265, radius: 0.15}
+      - {node: roller-left-7, x: -0.99, y: 0.265, radius: 0.15}
+  - side: right
+    node: track-right
+    shoe: vehicles/bulldozer/track-shoe.mesh.yaml
+    material: vehicles/common/track.rmat
+    count: 40
+    teeth: 12
+    pitch: 0.203
+    width: 0.56
+    height: 0.115
+    z: 0.94
+    offset: 0.1532
+    circles:
+      - {node: sprocket-right, x: -1.45, y: 0.577, radius: 0.3922}
+      - {node: carrier-right-1, x: 0.1, y: 0.795, radius: 0.125}
+      - {node: idler-right, x: 1.4622, y: 0.48, radius: 0.335}
+      - {node: roller-right-1, x: 1.02, y: 0.265, radius: 0.15}
+      - {node: roller-right-2, x: 0.685, y: 0.265, radius: 0.15}
+      - {node: roller-right-3, x: 0.35, y: 0.265, radius: 0.15}
+      - {node: roller-right-4, x: 0.015, y: 0.265, radius: 0.15}
+      - {node: roller-right-5, x: -0.32, y: 0.265, radius: 0.15}
+      - {node: roller-right-6, x: -0.655, y: 0.265, radius: 0.15}
+      - {node: roller-right-7, x: -0.99, y: 0.265, radius: 0.15}
+levers:
+  - {node: lever-left, ahead: [.left, .right], side: [.left, -.right]}
+  - {node: lever-right, ahead: [lift-cylinder-left-barrel.lever], side: [tilt-cylinder-barrel.lever]}
+tools:
+  - node: blade
+    kind: blade
+    edge-from: [2.905, 0, -1.63]
+    edge-to: [2.905, 0, 1.63]
+    top: [2.95, 1.49, 0]
+    face-center: [3.86, 0.72, 0]
+    face-radius: 1.2
+    volume: 4.6
+  - node: ripper
+    kind: ripper
+    points: 3
+    edge-from: [-2.49, 0.055, -0.8]
+    edge-to: [-2.49, 0.055, 0.8]

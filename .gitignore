@@ -58,3 +58,4 @@ qemu_*.core
 
 # core dumps valgrind writes when a test aborts
 vgcore.*
+/tests/hole.png

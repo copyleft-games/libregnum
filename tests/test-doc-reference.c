@@ -44,6 +44,8 @@ static const ComponentPage component_pages[] =
 	{ "sensor3d", "modules/electric/control.org" },
 	{ "appliance3d", "modules/electric/appliances.org" },
 	{ "machine3d", "modules/machine/drive-train.org" },
+	{ "hydraulics3d", "modules/machine/hydraulics.org" },
+	{ "cylinder3d", "modules/machine/hydraulics.org" },
 	{ "shaft3d", "modules/machine/drive-train.org" },
 	{ "gearbox3d", "modules/machine/drive-train.org" },
 	{ "winch3d", "modules/machine/drive-train.org" },
@@ -51,7 +53,13 @@ static const ComponentPage component_pages[] =
 	{ "generator3d", "modules/machine/motors.org" },
 	{ "motor-vehicle3d", "modules/automotive/component.org" },
 	{ "drive-surface3d", "modules/automotive/component.org" },
+	{ "ground3d", "modules/ground/index.org" },
+	{ "ground-patch3d", "modules/ground/index.org" },
+	{ "ground-tool3d", "modules/ground/tools.org" },
+	{ "track-drive3d", "modules/automotive/tracks.org" },
+	{ "machine-parts3d", "modules/automotive/models.org" },
 	{ "vehicle-sound3d", "modules/automotive/sound.org" },
+	{ "machine-sound3d", "modules/automotive/sound.org" },
 	{ "tire-marks3d", "modules/automotive/marks.org" },
 	{ "tire-smoke3d", "modules/automotive/marks.org" },
 	{ "life3d", "modules/life/creature.org" },
@@ -81,7 +89,7 @@ static const MethodPage method_pages[] =
 /* Pages whose links and levels are checked; folders count for all in them */
 static const gchar *const checked_pages[] =
 {
-	"modules/audio/binaural.org", "modules/audio/hrtf-profiles.org", "guides/headphones-and-vr.org", "examples/binaural-demo.org", "examples/hrtf-fitting.org", "modules/bond", "modules/electric", "modules/machine", "modules/life", "modules/automotive", "guides/wiring-a-building.org", "guides/power-recipes.org", "examples/power-house.org", "examples/workshop-machines.org", "editor/power.org", "editor/life.org", "modules/net", "modules/replay", "guides/multiplayer.org", "guides/hosting-a-relay.org", "examples/relay-demo.org", "modules/air/multiplayer.org", "epics/living-world.org"
+	"modules/audio/binaural.org", "modules/audio/hrtf-profiles.org", "guides/headphones-and-vr.org", "examples/binaural-demo.org", "examples/hrtf-fitting.org", "modules/bond", "modules/electric", "modules/machine", "modules/life", "modules/automotive", "modules/ground", "guides/wiring-a-building.org", "guides/power-recipes.org", "examples/power-house.org", "examples/workshop-machines.org", "editor/power.org", "editor/life.org", "editor/ground.org", "modules/net", "modules/replay", "guides/multiplayer.org", "guides/hosting-a-relay.org", "examples/relay-demo.org", "modules/air/multiplayer.org", "epics/living-world.org"
 };
 
 static gchar *

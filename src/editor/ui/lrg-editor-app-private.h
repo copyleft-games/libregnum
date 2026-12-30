@@ -316,6 +316,20 @@ G_GNUC_INTERNAL void     editor_power_panel_tick    (LrgEditorApp *app);
 /* --- lrg-editor-life-panel.c --- */
 G_GNUC_INTERNAL void     editor_life_panel_tick     (LrgEditorApp *app);
 
+/* --- lrg-editor-ground-panel.c --- */
+/* Whether a tool of the ground has the left button */
+G_GNUC_INTERNAL gboolean editor_ground_panel_is_active (LrgEditorApp *app);
+G_GNUC_INTERNAL gboolean editor_ground_panel_is_held   (LrgEditorApp *app);
+G_GNUC_INTERNAL gboolean editor_ground_panel_press     (LrgEditorApp *app, const LrgEditorView *view, gfloat u, gfloat v, LrgInputModifiers mods);
+G_GNUC_INTERNAL gboolean editor_ground_panel_move      (LrgEditorApp *app, const LrgEditorView *view, gfloat u, gfloat v, LrgInputModifiers mods);
+G_GNUC_INTERNAL void     editor_ground_panel_release   (LrgEditorApp *app, gboolean keep);
+G_GNUC_INTERNAL void     editor_ground_panel_leave     (LrgEditorApp *app);
+G_GNUC_INTERNAL gboolean editor_ground_panel_key       (LrgEditorApp *app, GrlKey key, LrgInputModifiers mods);
+G_GNUC_INTERNAL void     editor_ground_panel_tick      (LrgEditorApp *app, gfloat dt);
+/* Returns how many things it painted */
+G_GNUC_INTERNAL guint    editor_ground_panel_paint     (LrgEditorApp *app, LrgPaintList *list, LrgTheme *theme, const LrgEditorView *view,
+                                                        gfloat ox, gfloat oy, gfloat scale);
+
 /* --- lrg-editor-vehicle-panel.c --- */
 G_GNUC_INTERNAL void     editor_vehicle_panel_tick  (LrgEditorApp *app);
 

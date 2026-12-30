@@ -19,6 +19,7 @@
 
 #include "lrg-ageing-component.h"
 #include "lrg-blood.h"
+#include "../graphics/lrg-hash-noise-private.h"
 #include "lrg-condition-look-private.h"
 #include "lrg-condition-private.h"
 #include "lrg-substance-library.h"
@@ -387,6 +388,10 @@ struct _ConditionSkin
 	guint          size;         /* pixels a side */
 	guint32       *cells;        /* of each pixel, or NOWHERE */
 	guint          n_cells;
+	gfloat         grain;        /* m, of the clods it is broken into; 0 for a square a spot */
+	guint32       *near;         /* with a grain: NEAR spots a pixel, NOWHERE after the last */
+	gfloat        *share;        /* of each of those */
+	guint8        *clod;         /* of each pixel: how much of a coat it takes to hide it */
 	GrlTexture    *color;
 	GrlTexture    *rough;
 	LrgMaterial   *material;
@@ -457,6 +462,9 @@ skin_undo (ConditionSkin *self)
 	g_clear_pointer (&self->bent, g_free);
 	self->n_bent = 0;
 	g_clear_pointer (&self->cells, g_free);
+	g_clear_pointer (&self->near, g_free);
+	g_clear_pointer (&self->share, g_free);
+	g_clear_pointer (&self->clod, g_free);
 	g_clear_pointer (&self->was, g_free);
 	g_clear_pointer (&self->pixels[0], g_free);
 	g_clear_pointer (&self->pixels[1], g_free);
@@ -474,6 +482,128 @@ _lrg_condition_skin_free (ConditionSkin *self)
 	g_free (self);
 }
 
+/* Spots that a pixel is a mixture of */
+#define NEAR 4u
+
+/* The spots of a surface by where they are, to find those near a place */
+typedef struct
+{
+	GHashTable *first;           /* the key of a box -> 1 + the first spot in it */
+	guint32    *next;            /* 1 + the next one of the same box, 0 for none */
+	gfloat     *at;              /* 3 a spot */
+	gfloat      box;             /* m, as far as a spot reaches */
+} Spots;
+
+static gpointer
+box_key (gint x,
+         gint y,
+         gint z)
+{
+	/* boxes that share a key only cost time */
+	return GUINT_TO_POINTER (lrg_hash_2d ((guint32) y, x, z) | 1u);
+}
+
+static void
+spots_begin (Spots               *spots,
+             LrgConditionSurface *surface)
+{
+	const guint n = lrg_condition_surface_get_n_cells (surface);
+	guint       i;
+
+	spots->first = g_hash_table_new (NULL, NULL);
+	spots->next = g_new0 (guint32, n);
+	spots->at = g_new0 (gfloat, (gsize) n * 3);
+	spots->box = 1.7f * (gfloat) sqrt (MAX (lrg_condition_surface_get_area (surface), 1e-9) / MAX (n, 1u));
+	for (i = 0; i < n; i++)
+	{
+		gfloat  *p = spots->at + (gsize) i * 3;
+		gpointer key;
+
+		(void) lrg_condition_surface_get_cell (surface, i, p, NULL);
+		key = box_key ((gint) floorf (p[0] / spots->box), (gint) floorf (p[1] / spots->box), (gint) floorf (p[2] / spots->box));
+		spots->next[i] = GPOINTER_TO_UINT (g_hash_table_lookup (spots->first, key));
+		g_hash_table_insert (spots->first, key, GUINT_TO_POINTER (i + 1u));
+	}
+}
+
+static void
+spots_end (Spots *spots)
+{
+	g_hash_table_unref (spots->first);
+	g_free (spots->next);
+	g_free (spots->at);
+}
+
+/* What a pixel at @place is a mixture of; @fallback where no spot is that near. */
+static void
+spots_mix (const Spots  *spots,
+           const gfloat *place,
+           guint32       fallback,
+           guint32      *near,
+           gfloat       *share)
+{
+	const gint box[3] = { (gint) floorf (place[0] / spots->box), (gint) floorf (place[1] / spots->box), (gint) floorf (place[2] / spots->box) };
+	gfloat     sum = 0.0f;
+	guint      k;
+	gint       way;
+
+	for (k = 0; k < NEAR; k++)
+	{
+		near[k] = NOWHERE;
+		share[k] = 0.0f;
+	}
+	for (way = 0; way < 27; way++)
+	{
+		guint32 at = GPOINTER_TO_UINT (g_hash_table_lookup (spots->first, box_key (box[0] + way % 3 - 1, box[1] + way / 3 % 3 - 1, box[2] + way / 9 - 1)));
+
+		for (; at != 0; at = spots->next[at - 1u])
+		{
+			const gfloat *p = spots->at + (gsize) (at - 1u) * 3;
+			const gfloat  d = (p[0] - place[0]) * (p[0] - place[0]) + (p[1] - place[1]) * (p[1] - place[1]) + (p[2] - place[2]) * (p[2] - place[2]);
+			gfloat        w = 1.0f - d / (spots->box * spots->box);
+			guint         least = 0;
+
+			if (!(w > 0.0f))
+				continue;
+			w *= w;
+			for (k = 0; k < NEAR && near[k] != at - 1u; k++)
+				if (share[k] < share[least])
+					least = k;
+			/* two boxes with one key */
+			if (k < NEAR || w <= share[least])
+				continue;
+			near[least] = at - 1u;
+			share[least] = w;
+		}
+	}
+	for (k = 0; k < NEAR; k++)
+		sum += share[k];
+	if (!(sum > 0.0f))
+	{
+		near[0] = fallback;
+		share[0] = sum = 1.0f;
+	}
+	for (k = 0; k < NEAR; k++)
+		share[k] /= sum;
+}
+
+/* Clods: 0 to 255, about as often each, the same at a place of a thing always */
+static guint8
+clod_at (const gfloat *place,
+         gfloat        grain)
+{
+	const gdouble per = 1.0 / (gdouble) grain;
+	/* two slanted planes, so that no side of a thing sees stripes */
+	const gdouble u = ((gdouble) place[0] + 0.37 * (gdouble) place[1]) * per;
+	const gdouble v = ((gdouble) place[2] + 0.81 * (gdouble) place[1]) * per;
+	const gdouble w = ((gdouble) place[1] - 0.43 * (gdouble) place[0]) * per;
+	const gdouble wide = 0.5 * (lrg_value_noise (71u, 0.31 * u, 0.31 * v) + lrg_value_noise (72u, 0.31 * w, 0.31 * v));
+	const gdouble fine = 0.5 * (lrg_value_noise (73u, u, v) + lrg_value_noise (74u, w, u));
+	const gdouble dust = 0.5 * (lrg_value_noise (75u, 2.7 * u, 2.7 * v) + lrg_value_noise (76u, 2.7 * w, 2.7 * u));
+
+	return (guint8) (CLAMP (0.5 + 1.9 * (0.40 * wide + 0.38 * fine + 0.22 * dust - 0.5), 0.0, 1.0) * 255.0 + 0.5);
+}
+
 /* Which spot each pixel shows, and those just beside the triangles too. */
 static void
 find_cells (ConditionSkin       *self,
@@ -484,11 +614,20 @@ find_cells (ConditionSkin       *self,
             gsize                n_indices)
 {
 	const guint n = self->size;
+	Spots       spots = { NULL, NULL, NULL, 0.0f };
 	gsize       t;
 	guint       round;
 
 	self->cells = g_new (guint32, (gsize) n * n);
 	memset (self->cells, 0xff, (gsize) n * n * sizeof (guint32));
+	if (self->grain > 0.0f && surface != NULL)
+	{
+		spots_begin (&spots, surface);
+		self->near = g_new (guint32, (gsize) n * n * NEAR);
+		memset (self->near, 0xff, (gsize) n * n * NEAR * sizeof (guint32));
+		self->share = g_new0 (gfloat, (gsize) n * n * NEAR);
+		self->clod = g_malloc0 ((gsize) n * n);
+	}
 	for (t = 0; t + 2 < n_indices; t += 3)
 	{
 		const guint32 *c = indices + t;
@@ -527,9 +666,22 @@ find_cells (ConditionSkin       *self,
 					continue;
 				for (i = 0; i < 3; i++)
 					place[i] = w[0] * at[3 * c[0] + i] + w[1] * at[3 * c[1] + i] + w[2] * at[3 * c[2] + i];
-				self->cells[(gsize) y * n + (guint) x] = surface != NULL ? lrg_condition_surface_find_cell (surface, place) : 0;
+				i = (guint) y * n + (guint) x;
+				if (self->near != NULL)
+				{
+					/* to look for the next one through all spots takes too long for so many pixels */
+					self->cells[i] = 0;
+					spots_mix (&spots, place, 0, self->near + (gsize) i * NEAR, self->share + (gsize) i * NEAR);
+					self->clod[i] = clod_at (place, self->grain);
+				}
+				else
+				{
+					self->cells[i] = surface != NULL ? lrg_condition_surface_find_cell (surface, place) : 0;
+				}
 			}
 	}
+	if (spots.first != NULL)
+		spots_end (&spots);
 	/* the picture is read between pixels: those outside take what is next to them */
 	for (round = 0; round < 2; round++)
 	{
@@ -548,10 +700,68 @@ find_cells (ConditionSkin       *self,
 					const gint u = (gint) x + way[k][0], v = (gint) y + way[k][1];
 
 					if (u >= 0 && v >= 0 && u < (gint) n && v < (gint) n)
-						self->cells[(gsize) y * n + x] = old[(gsize) v * n + (guint) u];
+					{
+						const gsize from = (gsize) v * n + (guint) u;
+						const gsize to = (gsize) y * n + x;
+
+						self->cells[to] = old[from];
+						if (self->near != NULL && old[from] != NOWHERE)
+						{
+							memcpy (self->near + to * NEAR, self->near + from * NEAR, NEAR * sizeof (guint32));
+							memcpy (self->share + to * NEAR, self->share + from * NEAR, NEAR * sizeof (gfloat));
+							self->clod[to] = self->clod[from];
+						}
+					}
 				}
 			}
 	}
+}
+
+/* A pixel of a coat with a grain: between spots, and only where a clod is. */
+static void
+mix_look (const ConditionSkin    *self,
+          gsize                   pixel,
+          const LrgConditionLook *looks,
+          guint                   n,
+          LrgConditionLook       *out)
+{
+	const guint32 *near = self->near + pixel * NEAR;
+	const gfloat  *share = self->share + pixel * NEAR;
+	const gfloat   clod = (gfloat) self->clod[pixel] / 255.0f;
+	gfloat         hides = 0.0f;
+	gfloat         grey;
+	guint          k;
+	guint          j;
+
+	memset (out, 0, sizeof *out);
+	for (k = 0; k < NEAR; k++)
+	{
+		const LrgConditionLook *spot;
+		gfloat                  w;
+
+		if (near[k] == NOWHERE)
+			continue;
+		spot = &looks[MIN (near[k], n - 1u)];
+		w = share[k] * spot->color[3];
+		for (j = 0; j < 3; j++)
+			out->color[j] += w * spot->color[j];
+		out->roughness += w * spot->roughness;
+		out->metallic += w * spot->metallic;
+		hides += w;
+	}
+	if (!(hides > 1e-4f))
+		return;
+	for (j = 0; j < 3; j++)
+		/* thicker is darker in its cracks */
+		out->color[j] *= (1.12f - 0.24f * clod) / hides;
+	/* light goes back and forth between clods and comes out greyer (a guess) */
+	grey = 0.30f * out->color[0] + 0.59f * out->color[1] + 0.11f * out->color[2];
+	for (j = 0; j < 3; j++)
+		out->color[j] = CLAMP (0.38f * out->color[j] + 0.62f * grey, 0.0f, 1.0f);
+	out->roughness /= hides;
+	out->metallic /= hides;
+	/* all of it where it hides all, nothing where there is nothing, clods between */
+	out->color[3] = CLAMP ((1.35f * hides - clod) / 0.35f, 0.0f, 1.0f);
 }
 
 static GrlTexture *
@@ -645,6 +855,12 @@ skin_make (ConditionSkin       *self,
 	/* two pixels to a spot, and a third of the picture is between the pieces */
 	for (self->size = 32; self->size < 512 && self->size * self->size < 6 * self->n_cells; self->size *= 2)
 		;
+	/* four pixels to a clod */
+	if (self->grain > 0.0f && surface != NULL)
+		while (self->size < 1024 && 0.6 * self->size * self->size * self->grain * self->grain < 16.0 * lrg_condition_surface_get_area (surface))
+			self->size *= 2;
+	else
+		self->grain = 0.0f;
 	lrg_uv_unwrap_set_resolution (unwrap, self->size);
 	lrg_uv_unwrap_set_padding (unwrap, 3);
 	laid = lrg_uv_unwrap_run (unwrap, bare, NULL);
@@ -720,6 +936,7 @@ skin_update (ConditionSkin       **slot,
              const LrgMeshData    *over,
              LrgConditionSurface  *surface,
              guint                 n,
+             gfloat                grain,
              gdouble               now,
              ConditionSkinFunc     look,
              gpointer              component)
@@ -782,6 +999,7 @@ skin_update (ConditionSkin       **slot,
 			return;
 		}
 		self->corners = corners;
+		self->grain = grain;
 		if (!skin_make (self, entity, shape, over != NULL, surface))
 		{
 			/* to lay it out takes long, and would fail again */
@@ -797,12 +1015,18 @@ skin_update (ConditionSkin       **slot,
 	{
 		const guint32 cell = self->cells[i];
 		const LrgConditionLook *spot;
+		LrgConditionLook        mixed;
 		guint8                 *c = self->pixels[0] + 4 * i;
 		guint8                 *r = self->pixels[1] + 4 * i;
 
 		if (cell == NOWHERE)
 			continue;
 		spot = &looks[MIN (cell, n - 1u)];
+		if (self->near != NULL)
+		{
+			mix_look (self, i, looks, n, &mixed);
+			spot = &mixed;
+		}
 		c[0] = (guint8) (spot->color[0] * 255.0f + 0.5f);
 		c[1] = (guint8) (spot->color[1] * 255.0f + 0.5f);
 		c[2] = (guint8) (spot->color[2] * 255.0f + 0.5f);
@@ -863,6 +1087,7 @@ _lrg_condition_skin_update (ConditionSkin       **slot,
                             LrgEntity3D          *entity,
                             LrgConditionSurface  *surface,
                             const LrgCondition   *condition,
+                            gfloat                grain,
                             gdouble               now,
                             ConditionSkinFunc     look,
                             gpointer              component)
@@ -870,7 +1095,7 @@ _lrg_condition_skin_update (ConditionSkin       **slot,
 	/* one record from afar: all spots are the same */
 	const guint n = condition == NULL ? 0 : lrg_condition_get_detail (condition) > 1 && surface != NULL ? lrg_condition_surface_get_n_cells (surface) : 1;
 
-	skin_update (slot, entity, NULL, surface, n, now, look, component);
+	skin_update (slot, entity, NULL, surface, n, grain, now, look, component);
 }
 
 void
@@ -882,7 +1107,7 @@ _lrg_condition_skin_update_over (ConditionSkin       **slot,
                                  ConditionSkinFunc     look,
                                  gpointer              component)
 {
-	skin_update (slot, entity, mesh, surface, mesh != NULL && surface != NULL ? lrg_condition_surface_get_n_cells (surface) : 0, now, look, component);
+	skin_update (slot, entity, mesh, surface, mesh != NULL && surface != NULL ? lrg_condition_surface_get_n_cells (surface) : 0, 0.0f, now, look, component);
 }
 
 void

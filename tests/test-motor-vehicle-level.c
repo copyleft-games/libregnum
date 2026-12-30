@@ -199,9 +199,10 @@ test_systems (void)
 		g_assert_cmpint (lrg_vehicle_preset_has (LRG_VEHICLE_PRESET_SIMPLE, names[n]), ==, LRG_SUBSTANCE_SWITCH_OFF);
 		g_assert_cmpint (lrg_vehicle_preset_has (LRG_VEHICLE_PRESET_FULL, names[n]), ==, LRG_SUBSTANCE_SWITCH_ON);
 		g_assert_cmpint (lrg_vehicle_preset_has (LRG_VEHICLE_PRESET_UNSAID, names[n]), ==, LRG_SUBSTANCE_SWITCH_UNSAID);
-		g_assert_false (lrg_vehicle_system_is_on (NULL, LRG_VEHICLE_PRESET_UNSAID, names[n]));
+		/* ground that gives is only where somebody put it */
+		g_assert_cmpint (lrg_vehicle_system_is_on (NULL, LRG_VEHICLE_PRESET_UNSAID, names[n]), ==, g_str_equal (names[n], LRG_VEHICLE_SYSTEM_GROUND));
 	}
-	g_assert_cmpuint (n, ==, 3);
+	g_assert_cmpuint (n, ==, 4);
 	g_assert_cmpint (lrg_vehicle_preset_has (LRG_VEHICLE_PRESET_FULL, "weight"), ==, LRG_SUBSTANCE_SWITCH_UNSAID);
 
 	open_road (&road, TRUE);
@@ -573,7 +574,7 @@ from_rim (LrgPersonComponent *person,
 static void
 test_hands (void)
 {
-	static const gchar *const cars[] = { "hatchback", "coupe", "dragster" };
+	static const gchar *const cars[] = { "hatchback", "coupe", "dragster", "offroader" };
 	static const gchar *const joints[] = { "index1", "index3", "middle1", "middle3", "ring1", "ring3", "pinky1", "pinky3", "thumb3" };
 	static const gfloat       steer[] = { 0.0f, 1.0f, -1.0f };
 	g_autofree gchar         *data = g_test_build_filename (G_TEST_DIST, "..", "data", "vehicles", NULL);

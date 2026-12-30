@@ -11,6 +11,7 @@
 #include "config.h"
 
 #include "lrg-vehicle-systems.h"
+#include "lrg-vehicle-systems-private.h"
 
 typedef struct
 {
@@ -18,12 +19,14 @@ typedef struct
 	const gchar *meaning;
 	const gchar *cost;
 	gboolean     standard;
+	gboolean     unsaid;    /* what it is when nobody says anything */
 } System;
 
 static const System systems[] = {
-	{ LRG_VEHICLE_SYSTEM_FUEL, "vehicles: the tank gets empty; off: never", "nothing to speak of", TRUE },
-	{ LRG_VEHICLE_SYSTEM_TIRE_WEAR, "vehicles: tires lose their tread; off: they stay as they are", "nothing to speak of", TRUE },
-	{ LRG_VEHICLE_SYSTEM_TIRE_HEAT, "vehicles: tires get warm and grip by it; off: always as warm as they like best", "nothing to speak of", FALSE }
+	{ LRG_VEHICLE_SYSTEM_FUEL, "vehicles: the tank gets empty; off: never", "nothing to speak of", TRUE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_TIRE_WEAR, "vehicles: tires lose their tread; off: they stay as they are", "nothing to speak of", TRUE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_TIRE_HEAT, "vehicles: tires get warm and grip by it; off: always as warm as they like best", "nothing to speak of", FALSE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_GROUND, "wheels sink into ground that gives, where a level has it; off: it is hard", "up to 0.9 ms a step for a car in soil", TRUE, TRUE }
 };
 
 GType
@@ -47,6 +50,19 @@ lrg_vehicle_preset_get_type (void)
 	return type;
 }
 
+/* A level or a project may name them before there is any vehicle. */
+void
+_lrg_vehicle_systems_know (void)
+{
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (systems); i++)
+	{
+		lrg_substance_part_register (systems[i].name, systems[i].meaning);
+		lrg_substance_part_set_cost (systems[i].name, systems[i].cost);
+	}
+}
+
 const gchar * const *
 lrg_vehicle_system_list (void)
 {
@@ -58,11 +74,7 @@ lrg_vehicle_system_list (void)
 		guint i;
 
 		for (i = 0; i < G_N_ELEMENTS (systems); i++)
-		{
-			lrg_substance_part_register (systems[i].name, systems[i].meaning);
-			lrg_substance_part_set_cost (systems[i].name, systems[i].cost);
 			names[i] = systems[i].name;
-		}
 		g_once_init_leave (&done, 1);
 	}
 	return names;
@@ -118,6 +130,14 @@ lrg_vehicle_system_is_on (GObject          *thing,
 	if (says == LRG_SUBSTANCE_SWITCH_UNSAID)
 		says = lrg_vehicle_preset_has (preset, system);
 	if (says == LRG_SUBSTANCE_SWITCH_UNSAID)
-		return lrg_substance_part_is_on (thing, system);
+		says = lrg_substance_part_get_state (thing, system);
+	if (says == LRG_SUBSTANCE_SWITCH_UNSAID)
+	{
+		guint i;
+
+		for (i = 0; i < G_N_ELEMENTS (systems); i++)
+			if (g_str_equal (systems[i].name, system))
+				return systems[i].unsaid;
+	}
 	return says == LRG_SUBSTANCE_SWITCH_ON;
 }

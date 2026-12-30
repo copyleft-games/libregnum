@@ -1,0 +1,335 @@
+* Hydraulics
+:PROPERTIES:
+:CUSTOM_ID: machine-hydraulics
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Machine]]* > Hydraulics
+#+end_quote
+
+=LrgHydraulics= is oil under pressure that does work: a pump, levers, cylinders and motors between lines, all worked out together. A boom that is held by its oil, two cylinders that share one pump so that the lighter one goes first, a blade that sinks when its hose bursts, a brake pedal that goes soft with air. Since 0.47. In a level, =hydraulics3d= and =cylinder3d= are a pump and its cylinders between bodies. The class itself knows nothing of levels or bodies: what a cylinder pushes is told its force and says how fast it goes.
+
+** Use
+:PROPERTIES:
+:CUSTOM_ID: machine-hydraulics-use
+:END:
+Use it where the oil is what one sees or feels: excavators, loaders, presses, lifts, steering, brakes with faults. For a door or a platform that only has to move, a =joint3d= with a motor is less work and costs less.
+
+A circuit is made of nodes, each with one pressure, and of what lies between them:
+
+| Node | |
+|------+-|
+| =LrgHydraulicTank= | open to the air; its level falls and rises |
+| =LrgHydraulicLine= | a pipe or a hose, and all that is always joined to it |
+| =LrgHydraulicAccumulator= | a line with a bladder of gas |
+
+| Between them | |
+|--------------+-|
+| =LrgHydraulicMachine= | a pump, with a pressure at which it gives nothing more and a torque that it does not exceed; or a motor |
+| =LrgHydraulicValve= | an orifice or a tap, a check valve, a relief valve |
+| =LrgHydraulicSpool= | a lever: closed in the middle, one side each way, with or without a load check |
+| =LrgHydraulicCylinder= | what pushes; with one side open to the air it is a jack or the cylinder of a brake |
+| =LrgHydraulicMaster= | what a foot presses on, with a hole to its reservoir while it is at rest |
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: machine-hydraulics-quick
+:END:
+A lever lets a pump lift two tonnes; in its middle they hang on the oil alone:
+
+#+begin_src c :snippet run
+#include <string.h>
+#include <libregnum.h>
+
+#define DT   (1.0 / 60.0)
+#define MASS 2000.0
+
+int
+main (void)
+{
+	g_autoptr(LrgHydraulics) oil = lrg_hydraulics_new ();
+	LrgHydraulicTank         tank = {0.3, 0.1};             /* m2, m3 */
+	LrgHydraulicLine         line = {1e-3, 0.0, 0.0};       /* a litre, stiff, empty of pressure */
+	LrgHydraulicMachine      pump;
+	LrgHydraulicValve        relief;
+	LrgHydraulicSpool        lever;
+	LrgHydraulicCylinder     boom;
+	LrgHydraulicReading      now;
+	gdouble                  length = 0.1;
+	gdouble                  speed = 0.0;
+	gdouble                  held = 0.0;
+	guint                    from;
+	guint                    feed;
+	guint                    a;
+	guint                    b;
+	guint                    id;
+	guint                    hand;
+	guint                    i;
+
+	from = lrg_hydraulics_add_tank (oil, &tank, NULL);
+	feed = lrg_hydraulics_add_line (oil, &line, NULL);
+	a = lrg_hydraulics_add_line (oil, &line, NULL);
+	b = lrg_hydraulics_add_line (oil, &line, NULL);
+
+	memset (&pump, 0, sizeof pump);
+	pump.from = from;
+	pump.to = feed;
+	pump.displacement = 5e-6;                               /* m3 a rad: 31 cm3 a turn */
+	pump.efficiency = 0.9;
+	i = lrg_hydraulics_add_machine (oil, &pump, NULL);
+	(void) lrg_hydraulics_set_speed (oil, i, 150.0);        /* 0.75 l/s */
+
+	memset (&relief, 0, sizeof relief);
+	relief.kind = LRG_HYDRAULIC_VALVE_RELIEF;               /* no pump without one */
+	relief.from = feed;
+	relief.to = from;
+	relief.area = 5e-5;
+	relief.opens = 200e5;
+	(void) lrg_hydraulics_add_valve (oil, &relief, NULL);
+
+	memset (&lever, 0, sizeof lever);
+	lever.pump = feed;
+	lever.tank = from;
+	lever.a = a;
+	lever.b = b;
+	lever.area = 5e-5;
+	lever.check = TRUE;
+	hand = lrg_hydraulics_add_spool (oil, &lever, NULL);
+
+	memset (&boom, 0, sizeof boom);
+	boom.a = a;
+	boom.b = b;
+	boom.bore = 0.08;
+	boom.rod = 0.05;
+	boom.stroke = 1.0;
+	boom.length = length;
+	id = lrg_hydraulics_add_cylinder (oil, &boom, NULL);
+
+	for (i = 0; i < 480; i++)
+	{
+		(void) lrg_hydraulics_set_opening (oil, hand, i >= 60 && i < 240 ? 1.0 : 0.0);
+
+		/* what would it push with, and how does that change with the speed? */
+		(void) lrg_hydraulics_set_cylinder (oil, id, length, speed);
+		(void) lrg_hydraulics_try (oil, DT);
+		(void) lrg_hydraulics_read (oil, id, &now);
+		/* m (v - v0) = (F + F' (v - v0) - m g) dt */
+		speed += (now.force - MASS * 9.81) * DT / (MASS - now.by_speed * DT);
+
+		(void) lrg_hydraulics_set_cylinder (oil, id, length, speed);
+		(void) lrg_hydraulics_step (oil, DT);
+		(void) lrg_hydraulics_read (oil, id, &now);
+		length = now.length;
+		if (i == 300)
+			held = length;
+	}
+	/* three seconds of 0.75 l/s behind 50 cm2 */
+	g_assert_cmpfloat (length, >, 0.45);
+	g_assert_cmpfloat (length, <, 0.60);
+	/* and there it stays */
+	g_assert_cmpfloat (ABS (length - held), <, 1e-4);
+	g_assert_true (lrg_hydraulics_check (oil, NULL, NULL));
+	return 0;
+}
+#+end_src
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: machine-hydraulics-level
+:END:
+=hydraulics3d= is a tank, a pump and a relief valve. Each =cylinder3d= lies between its own entity and the one that =to= names, and pushes the nearest body at or above each of them. A crane that holds half a tonne:
+
+#+begin_src yaml
+type: level
+name: crane
+nodes:
+  - name: Post
+    guid: b1000000-0000-4000-8000-000000000001
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1, half-extent-y: 0.1, half-extent-z: 0.1}}
+      - {type: hydraulics3d, props: {flow: 60, pressure: 200, power: 20}}
+    children:
+      - name: Lift
+        components:
+          - {type: cylinder3d, props: {to: Pin, bore: 80, rod: 50, shortest: 0.9, stroke: 0.8, most-speed: 0.2}}
+  - name: Arm
+    transform: {location: [1.5, 1, 0]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 500}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 1.4, half-extent-y: 0.1, half-extent-z: 0.1}}
+      - {type: joint3d, props: {kind: hinge, target-guid: b1000000-0000-4000-8000-000000000001, anchor-x: -1.5, axis-x: 0, axis-y: 0, axis-z: 1}}
+    children:
+      - {name: Pin, transform: {location: [-0.5, 0, 0]}}
+#+end_src
+
+=g_object_set (cylinder, "lever", 0.5, NULL)= lifts it at half of its speed.
+
+| =hydraulics3d= | Unit | Range | Default | |
+|----------------+------+-------+---------+---|
+| =flow= | l/min | 0.1 to 10,000 | 200 | what the pump gives |
+| =pressure= | bar | 1 to 1000 | 250 | the relief valve opens |
+| =power= | kW | 0.1 to 10,000 | 80 | the pump takes no more: with much pressure it gives less oil |
+| =tank= | l | 0 to 100,000 | 150 | oil at first |
+| =running= | | | yes | the pump turns |
+| =feed= | bar | read only | | behind the pump |
+| =leaked= | l | read only | | ran out of hoses |
+
+| =cylinder3d= | Unit | Range | Default | |
+|--------------+------+-------+---------+---|
+| =to= | | | | entity at its other end; the nearest one of that name counts, so a machine can be in a level twice |
+| =bore=, =rod= | mm | 5 to 2000, 1 to 1900 | 100, 70 | across the piston and the rod |
+| =shortest= | m | 0.01 to 100 | 1 | between its ends when it is all in |
+| =stroke= | m | 0.02 to 100 | 0.8 | it comes out by that |
+| =most-speed= | m/s | 0.001 to 10 | 0.3 | with the lever all the way, as long as the pump can |
+| =friction= | bar | 0 to 100 | 5 | what its seals hold, as pressure on the whole piston; without it a load bounces on the oil for long |
+| =lever= | | -1 to 1 | 0 | 1 makes it longer; in the middle it holds |
+| =leak= | mm² | 0 to 10,000 | 0 | a hole in the hose that makes it longer |
+| =aims= | | | no | its entity is the barrel and =to= the rod: both are turned, x to each other |
+| =length= | m | read only | | how far it is out |
+| =force= | N | read only | | less than 0: it pulls |
+| =pressure= | bar | read only | | on the side that has more |
+
+- A cylinder belongs to the =hydraulics3d= at its entity or above; else to the one nearest to it in the tree; else to the first in the level. Up to 48 share one pump.
+- A valve before each lever keeps the same pressure across it. So a lever asks for a speed, whatever hangs there, until pump, pressure or power are at their end: then what is lighter goes first.
+- Without =aims=, children named =barrel= and =rod= are laid along it. Their z stays along the pin.
+- The ends of the stroke are held by the physics, 3 mm before the oil's own.
+- It is an =LrgSimStateful= and an =LrgSaveable=. The state has levers, oil, the bodies that its cylinders push and what the joints at them push with: a rollback goes on to the bit. After a saved game that is opened before its first step it goes on without the last of these, and that is not seen.
+- =lrg_hydraulics_component_get_circuit()= is the circuit, =lrg_cylinder_component_read()= all that is known of a cylinder. A change of any number but =lever=, =leak=, =running= and =aims= makes the circuit anew, with fresh oil.
+
+** What moves with it
+:PROPERTIES:
+:CUSTOM_ID: machine-hydraulics-coupling
+:END:
+Oil is stiff: a litre behind 50 cm^{2} is a spring of 40 MN/m, and two tonnes on that swing 22 times a second. So the speed for the next step cannot come from the force of the last. In each step:
+
+1. =lrg_hydraulics_set_cylinder()= with the length and speed that it has.
+2. =lrg_hydraulics_try()=: nothing moves, and =lrg_hydraulics_read()= tells =force=, =by_speed= and =by_length= as they would be at the end of the step.
+3. Find the new speed with force *and* slope, as in the quick start.
+4. =lrg_hydraulics_set_cylinder()= with the new speed and =lrg_hydraulics_step()=.
+
+- =by_speed= has in it that a faster cylinder is longer at the end of the step. Do not add =by_length= to it: that is for solvers that want the spring by itself. Friction of the seals is in =by_speed= only.
+- A slope is good for a small change. Where a piston comes to its end or a relief valve opens, do 2 and 3 again once or twice with the new speed, each time from the speed that it had before the step. Or let a joint have limits a little inside of the stroke, so that the cylinder never comes to its own end.
+- A pump or motor is the same with =lrg_hydraulics_set_speed()=: =force= is N m, =by_speed= N m for each rad/s. An engine that is much heavier than its pump can take the torque of the last step.
+- Cylinders are coupled with each other by the pump, and the slopes do not say so: each is what the others leave as they are. A solver for bodies that goes over its joints more than once does well with that; the tests move two loads of 4 t and 1 t on one pump with one try.
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: machine-hydraulics-c
+:END:
+| To | |
+|----+-|
+| make a circuit | =lrg_hydraulics_new()= |
+| choose the oil, before all else | =lrg_hydraulic_oil_init()=, =lrg_hydraulics_set_oil()=, =lrg_hydraulics_get_oil()=; how thin it is when warm: =lrg_hydraulic_oil_get_viscosity()= |
+| add a node | =lrg_hydraulics_add_tank()=, =lrg_hydraulics_add_line()=, =lrg_hydraulics_add_accumulator()=: a number, or 0 and an =LRG_HYDRAULICS_ERROR= |
+| add what lies between | =lrg_hydraulics_add_valve()=, =lrg_hydraulics_add_spool()=, =lrg_hydraulics_add_machine()=, =lrg_hydraulics_add_cylinder()=, =lrg_hydraulics_add_master()= |
+| move a lever, a tap, the displacement of a pump | =lrg_hydraulics_set_opening()= |
+| say how fast a pump or motor turns | =lrg_hydraulics_set_speed()= |
+| say where a cylinder is and how fast | =lrg_hydraulics_set_cylinder()= |
+| press a pedal | =lrg_hydraulics_set_force()= |
+| see what a step would do | =lrg_hydraulics_try()= |
+| let time pass | =lrg_hydraulics_step()= |
+| know what a part does | =lrg_hydraulics_read()= |
+| see where oil and energy went | =lrg_hydraulics_get_ledger()=, =lrg_hydraulics_check()= |
+
+=given= = =used= + =stored= + =heat= + =spilled=, and =added= = =oil= + =leaked=. =lrg_hydraulics_check()= counts what is in the circuit and compares.
+
+| Error | When |
+|-------+------|
+| =LRG_HYDRAULICS_ERROR_VALUE= | a number that cannot be: no volume, a rod thicker than its bore |
+| =LRG_HYDRAULICS_ERROR_END= | an end that is not there, is no node, or is the same as the other |
+| =LRG_HYDRAULICS_ERROR_FULL= | more than =LRG_HYDRAULICS_MOST= (256) parts or =LRG_HYDRAULICS_MOST_NODES= (64) nodes |
+| =LRG_HYDRAULICS_ERROR_STATE= | a state that is damaged or of another version |
+
+** Faults
+:PROPERTIES:
+:CUSTOM_ID: machine-hydraulics-faults
+:END:
+| Fault | |
+|-------+-|
+| A burst hose | =lrg_hydraulics_set_leak()= with the m^{2} of the hole. =leaked= in the reading of the line is the kg that ran out: what makes the puddle |
+| Air in the lines | =lrg_hydraulics_set_air()=, m^{3} as without pressure. 3 cm^{3} make the pedal of the tests go 12.6 mm and not 4.8 mm. 0 bleeds it |
+| Worn seals, a worn pump | =lrg_hydraulics_set_wear()=: the load sinks by itself, the pump gives less |
+| Too little oil | =lrg_hydraulics_add_oil()=, less than nothing takes it out. Nothing flows out of what is empty, and a pump that draws there gives nothing |
+| Hot oil | =lrg_hydraulics_set_heating()=, off at first; =lrg_hydraulics_get_heating()= tells how warm it is. What is lost warms the oil, thin oil slips by more, and that warms it more |
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: machine-hydraulics-laws
+:END:
+| What | Rule | From |
+|------+------+------|
+| A line | oil in it = room by e^{p/K}: what comes in and what its cylinders make wider change its pressure | the definition of the bulk modulus |
+| A hole | flow = 0.611 A \radic(2 \Delta{}p / \rho), of a sharp edge | Torricelli; von Mises (1917), \pi / (\pi + 2) |
+| A hole with little pressure | below a Reynolds number of 12 the flow goes by \Delta{}p | Merritt, Hydraulic Control Systems (1967): 10 to 15 |
+| A narrow gap (=leak=) | flow by \Delta{}p, and by one over the viscosity | Poiseuille |
+| Viscosity | log log (\nu + 0.7) by log T | Walther, ASTM D341 |
+| A cylinder | force = p_{a} A_{a} - p_{b} A_{b}, less friction | Pascal |
+| A pump, a motor | flow = displacement by speed, torque = displacement by \Delta{}p, and friction on top or off | |
+| A bladder | p V stays the same, above that of the air | Boyle: a gas that keeps its warmth |
+| Air in oil | the same, and so soft oil at low pressure and hard oil at high | Boyle; Wood (1930) |
+| A line that is sucked empty | does not go below 0.98 of an atmosphere under that of the air | oil has hardly a vapour pressure |
+
+- The pressures after a step are found together, by Newton's method, so any step is stable and the order of the parts does not matter. It is the backward Euler rule: what swings faster than a few steps is damped, and what is lost by that is in =heat=.
+- A step whose pressures are not found is taken in halves, up to four times over. If that does not help either, =lrg_hydraulics_step()= returns %FALSE: the oil still adds up then, and energy may be missing in =lrg_hydraulics_check()=. Of 1.2 million steps of circuits that were thrown together by lot 2 came to that, and none of those of machines that somebody would build.
+
+*** What the tests hold it to
+| Against | |
+|---------+-|
+| laws by hand | pressure by area, speed by flow, a tank that runs out (Torricelli), air (Boyle, Wood), motors, warming: 0.1 % and better |
+| the same circuit in steps a hundred times as short | 1000 circuits by lot: pressures 0.4 % off in the mean, less than 1 in 100 by more than 5 %, 0.01 l of oil at worst |
+| another solver, written by itself in the tests | 0.5 % |
+| the ledger, over 100,000 steps with levers, faults and oil changed by lot | 4e-15 m^{3} of 0.76 m^{3} and 1e-4 J of 24 MJ missing |
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: machine-hydraulics-cost
+:END:
+An excavator of 16 nodes and 48 parts, with four cylinders and three motors: 28 to 60 microseconds for a try and a step together, on one core of a machine that was busy with other work (load 8 to 14 on 20 cores). Nothing is allocated in a step. More nodes cost most: join what always has the same pressure into one line.
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: machine-hydraulics-saving
+:END:
+=LrgHydraulics= is an =LrgSimStateful=. A state has the whole circuit in it, parts and pressures and ledger, to the last bit: one that is loaded goes on as if it had never stopped, also between a try and its step. A state that is damaged is refused with =LRG_HYDRAULICS_ERROR_STATE= and leaves the circuit as it was.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: machine-hydraulics-limits
+:END:
+- Pressure is the same in all of a line. There is no water hammer and no loss along a pipe; put an orifice between two lines where a long hose should have one.
+- Oil has no weight outside of the tank: a pump that stands high above it draws as well.
+- A cylinder's length is that of the caller. If two parties say it, a joint and the end of the stroke, keep one of them off.
+- Parts are not taken away: close a valve, or build the circuit again.
+- One tank, line or accumulator has one warmth, that of all the oil.
+- A gas in a bladder keeps its warmth. A quick stroke of a real one is up to 1.4 times as stiff.
+- The load check of a lever takes up to 0.5 bar.
+
+*** What is a guess
+| | |
+|-+-|
+| ISO VG 46, ISO VG 32, DOT 4 | density, bulk modulus and viscosity are of the size that data sheets have; those of one brand are to be put in by hand |
+| The ends of a cylinder | 2e8 N/m, and oil behind the piston there for 2 % of its stroke |
+| How a relief valve opens | all open at a tenth above =opens= |
+| How a pump stops to draw | over the last 0.2 bar before its line is empty |
+| In a level: 20 bar across a lever, 2 l in each hose, a pump of 90 % | of the size that such machines have |
+| The hole of a master cylinder | 1 mm^{2}, closed after 2 % of its stroke |
+| =friction= of a cylinder in a level | 5 bar, of the size that data sheets have for getting a piston to move |
+| Friction | all there from 5 mm/s and 0.5 rad/s on, less below: what only friction holds creeps |
+| How much a torn line has left | 2 % of an atmosphere |
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: machine-hydraulics-trouble
+:END:
+| The load shakes or flies off | its speed is found without =by_speed=, or from the force of the step before |
+|------------------------------+-|
+| It shakes at the end of its stroke | try twice there, or give a joint the limits |
+| Pressure goes to hundreds of MPa | a pump without a relief valve or a =cut_off= |
+| Nothing lifts | the pump stands still: =lrg_hydraulics_set_speed()=; or another load on the same pump is lighter, and goes first |
+| It falls fast and the pump cannot follow | its =a= side lets go of the oil faster than the pump fills the other: a smaller =back= at the lever, and a check valve from the tank to =b= |
+| It sinks slowly in the middle | =leak= of the lever or of the cylinder: a real one does as well |
+| A pedal pumps up and never comes back | its master has no =tank= |
+
+** See also
+- [[file:drive-train.org][Drive trains]]: what turns the pump
+- [[file:../physics/dynamics.org][Dynamics]]: bodies and joints that a cylinder can push

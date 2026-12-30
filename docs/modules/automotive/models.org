@@ -1,5 +1,5 @@
 #+title: Models of vehicles
-#+description: How a model is split and named so that it can be a vehicle, and the three cars that come with the engine
+#+description: How a model is split and named so that it can be a vehicle; the cars, the 4x4 and the machines that come with the engine; the file that says how the parts of a machine move
 #+authors: Zach Podbielniak
 #+categories: libregnum automotive
 #+created: 2026-12-29T20:00:00-05:00
@@ -14,7 +14,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Models of vehicles
 #+end_quote
 
-A vehicle is drawn by a prefab whose nodes have names that the engine and your game know. This page says which nodes, where their origins are, and what the cars in =data/vehicles/= look like. Since 0.46.
+A vehicle is drawn by a prefab whose nodes have names that the engine and your game know. This page says which nodes, where their origins are, and what the vehicles in =data/vehicles/= look like. Machines and cars with solid axles have a second file, =.machine.yaml=, that says [[#auto-models-machine][how their parts move]]. Since 0.46.
 
 [[file:images/vehicles.png]]
 
@@ -23,7 +23,7 @@ A vehicle is drawn by a prefab whose nodes have names that the engine and your g
 :CUSTOM_ID: auto-models-frame
 :END:
 - Metres. +X is forward, +Y up, +Z to the right.
-- The origin is on the ground, midway between the axles.
+- The origin is on the ground, midway between the axles; of a machine on chains, below the middle of the chains.
 - The origin of a node is its hinge, its spindle or its hub, so that turning the node is all there is to do.
 - A wheel is modelled about its hub, with its axis along Z. The wheel nodes stand exactly where =along= and =track= of the [[file:file-format.org][vehicle file]] put the axle.
 
@@ -87,7 +87,7 @@ find_the_cars (LrgAssetManager *assets)
 }
 #+end_src
 
-A game may as well copy the folder =vehicles/= into its project. To look at the three in the editor:
+A game may as well copy the folder =vehicles/= into its project. To look at them in the editor (=machines.rlevel= has the 4x4, the bulldozer and the excavator):
 
 #+begin_src sh
 cd data && lrgeditor -p . -l vehicles/stage/vehicles.rlevel
@@ -127,17 +127,242 @@ Its slicks are 33 inches high, and the wheels of its wheelie bars hang 8 cm abov
 
 Sizes, hubs and triangles are in =data/vehicles/README.org=.
 
+** The 4x4
+:PROPERTIES:
+:CUSTOM_ID: auto-models-offroader
+:END:
+[[file:images/offroader.png]]
+
+=offroader= is a car like the others: it has the same nodes, =motor-vehicle3d= drives it, and somebody can sit in it. What is different:
+
+- Its rear door opens to the side: =boot= turns about Y, and carries =spare-wheel=.
+- =axle-front= and =axle-rear= are solid axles. The hubs hang on the root as in every car, so whoever moves the axle puts it between its two hubs.
+- =spring-*=, =arm-*=, =damper-*= and =prop-shaft-*= go from the body to an axle. =offroader.machine.yaml= has their ends.
+- =winch-drum= turns about Z, =winch-hook= comes off.
+- Its vehicle file has all three locks closed and a low range of 2.72. On the road let the locks go, or it fights itself in every bend:
+
+#+begin_src c
+static void
+back_on_the_road (LrgMotorVehicle *vehicle)
+{
+	guint i;
+
+	lrg_motor_vehicle_set_low (vehicle, FALSE);
+	lrg_motor_vehicle_set_locked (vehicle, LRG_MOTOR_VEHICLE_CENTRE, FALSE);
+	for (i = 0; i < 2; i++)
+		lrg_motor_vehicle_set_locked (vehicle, i, FALSE);
+}
+#+end_src
+
+** The machines
+:PROPERTIES:
+:CUSTOM_ID: auto-models-machines
+:END:
+[[file:images/machines.png]]
+
+=bulldozer= (18 t: blade with lift and tilt, ripper with three teeth) and =excavator= (21 t: upper body that swings, boom, stick, bucket) work as they stand: put the prefab in a level and set levers. Each big part is a body on hinges, cylinders push it with oil from a pump, tracks carry the machine, and the blade and the bucket cut into =ground3d=. [[#auto-models-work][How to work them]] has the levers. There is no engine in them yet and no =.vehicle.yaml=.
+
+[[file:images/bulldozer.png]]
+
+[[file:images/excavator-works.png]]
+
+| Node | |
+|------+--|
+| =track-left=, =track-right= | empty: the shoes of a chain go here |
+| =sprocket-*=, =idler-*=, =roller-*-1=, =carrier-*-1= and so on | roll about Z |
+| =cab=, =door-left=, =seat=, =driver=, =lever-left=, =lever-right= | the cab; =driver= has no mesh |
+| =gauge-screen= | a blank screen |
+| =lamp-*=, =beacon= | lamps with a =lamp3d= |
+| =exhaust= | the end of the pipe |
+| bulldozer: =push-frame= > =blade=, =ripper= | what digs |
+| excavator: =upper= > =boom= > =stick= > =bucket= | the same |
+
+** How to work them
+:PROPERTIES:
+:CUSTOM_ID: auto-models-work
+:END:
+| Machine | Node | Component and property | |
+|---------+------+------------------------+--|
+| both | the root | =track-drive3d=: =left=, =right= | -1 to 1 each |
+| both | the root | =hydraulics3d= | the pump, one for all cylinders |
+| bulldozer | =lift-cylinder-left-barrel=, =-right-barrel= | =cylinder3d=: =lever= | 1 lowers the blade; give both the same |
+| bulldozer | =tilt-cylinder-barrel= | =cylinder3d=: =lever= | tilts the blade |
+| bulldozer | =blade-tool= | =ground-tool3d= | read =depth=, =force= |
+| excavator | =upper= | =joint3d=: =motor-velocity= | rad/s it swings with |
+| excavator | =boom-cylinder-left-barrel=, =-right-barrel= | =cylinder3d=: =lever= | 1 lifts the boom; give both the same |
+| excavator | =stick-cylinder-barrel=, =bucket-cylinder-barrel= | =cylinder3d=: =lever= | 1 curls in, -1 opens |
+| excavator | =bucket-tool= | =ground-tool3d= | read =load=, =depth=, =force= |
+
+To hear them, add a =machine-sound3d=: see [[file:sound.org::#automotive-sound-machine][A machine on tracks]].
+
+A lever in the middle holds. =examples/example-digger.h= turns "teeth to this place" into levers, and =tests/test-machines-work.c= digs, loads, swings and empties with it, and pushes a heap with the bulldozer.
+
+- The bucket goes from 75 degrees curled in to 50 degrees open. Further in, its rocker and link would come into one line, and the cylinder could no longer turn it.
+- A full bucket has 1.7 t. The machine rocks a few times after a hard stop, for some seconds, as real ones do on their oil.
+- One step of the excavator at work takes about 0.3 ms, of the bulldozer 0.5 ms.
+
+** =machine-parts3d=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-parts
+:END:
+What only follows is moved for the picture, once a frame, after bodies and tracks have their places: rods and barrels of cylinders, the four bars at the bucket, the shoes of the chains with sprockets and rollers, solid axles with their arms, springs and shafts. It changes nothing that is worked out, and a machine without it works the same.
+
+| Property | Default | |
+|----------+---------+--|
+| =file= | | the =.machine.yaml=, found beside the level, in the project or in the data folders |
+
+#+begin_src yaml
+components:
+  - {type: machine-parts3d, props: {file: excavator.machine.yaml}}
+#+end_src
+
+=lrg_machine_parts_component_pose()= does it at once, for a picture between two frames. Of a chain the prefab has one shoe; the others are made from it when the level opens.
+
+** =.machine.yaml=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-machine
+:END:
+[[#auto-models-parts][=machine-parts3d=]] reads this file and lets rods, links and chains follow the bodies. A game that wants the numbers too reads it with yaml-glib, as =tests/test-machine-models.c= does. It is written together with the model, so its numbers are those of the meshes.
+
+*All points are in the frame of the machine, in metres, with every part as it is modelled.* To get a point in the frame of a node, take it through the inverse of where that node stands at load. Nodes that joints turn have no rotation of their own in the prefab, so there it is a subtraction. Angles are radians, and a joint at 0 is the model as it was loaded.
+
+A machine leaves out what it does not have.
+
+| Key | |
+|-----+--|
+| =version= | 1 |
+| =name= | that of the prefab |
+| =mass= | kg |
+| =center= | the balance point as modelled |
+| =joints=, =cylinders=, =links=, =tracks=, =tools= | below |
+| =axles=, =stretched=, =winch= | below; cars with solid axles |
+| =levers= | [[#auto-models-machine-levers][below]]; what a driver works the machine with |
+
+*** =joints=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-machine-joints
+:END:
+What turns.
+
+| Key | |
+|-----+--|
+| =node=, =on= | what turns, and its parent |
+| =at=, =axis= | a point of the hinge and its direction |
+| =limits= | [least, most]; not there: it goes all round |
+| =drive= | =cylinders= (of [[#auto-models-machine-cylinders][cylinders]] whose =moves= is this node), =links= (the same through [[#auto-models-machine-links][links]]) or =motor= |
+| =speed= | rad/s that such a machine reaches; a guess |
+
+*** =levers=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-machine-levers
+:END:
+Levers in the cab lean with what the parts are told, so nobody has to move them. A person who [[file:../person/index.org][=drives=]] the machine has a hand on =lever-left= and one on =lever-right=.
+
+| Key | |
+|-----+--|
+| =node= | the lever; it leans about its own origin, up to 0.28 rad (a guess) |
+| =ahead=, =side= | up to four properties each, from -1 to 1, whose mean leans it ahead and to the right |
+
+A property is written =part.property=; =.property= is one of the machine itself, and a =-= before it turns it round: =ahead: [-stick-cylinder-barrel.lever]=.
+
+*** =cylinders=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-machine-cylinders
+:END:
+Each has two nodes: the barrel on one part, the rod on the other. *The +X of each points at the pin of the other.* After the joints were turned, aim both, and the rod slides in the barrel by itself.
+
+| Key | |
+|-----+--|
+| =name= | |
+| =barrel=, =on=, =from= | the node, its parent, its pin |
+| =rod=, =to-node=, =to= | the same for the rod |
+| =pin= | direction of the pins: keep the +Z of both nodes along it |
+| =length= | [least, most] between the pins; reached at the =limits= of the joint |
+| =bore=, =rod-diameter= | m; the rod side of the piston is smaller by the rod |
+| =moves= | the joint, or the axle, that it moves |
+
+*** =links=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-machine-links
+:END:
+Four bars between a cylinder and a bucket. The rocker turns on the stick, the link on the bucket, and they meet in one pin, where the rod of the cylinder is too.
+
+| Key | |
+|-----+--|
+| =rocker=, =rocker-on=, =rocker-at= | the node, its parent, its pin |
+| =link=, =link-on=, =link-at= | the same for the link |
+| =meets= | where they meet as modelled |
+| =moves= | the joint |
+
+With the bucket turned, the pin is where two circles cross: about the pin of the rocker with the distance from =rocker-at= to =meets=, and about the pin of the link with the distance from =link-at= to =meets=. Of the two places take the one on the side of the model.
+
+*** =tracks=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-machine-tracks
+:END:
+There is one mesh of a shoe, and code lays it =count= times along the chain.
+
+| Key | |
+|-----+--|
+| =side=, =node= | =left= or =right=, and the empty node for the shoes |
+| =shoe=, =material= | what to repeat |
+| =count=, =pitch= | how many, and how far from pin to pin; =count= x =pitch= is the length of the way |
+| =teeth= | of the sprocket; one tooth is one shoe |
+| =width=, =height= | of a shoe, with its bar |
+| =z= | the plane of the chain |
+| =offset= | how far the first pin has gone, so that the teeth of the sprocket stand between the links |
+| =circles= | [node, x, y, radius] in the order in which the chain meets them; the radius is that of its pins |
+
+The way goes round the circles clockwise as seen from the right, from the +Z side: an arc on each circle, a straight line to the next one. It starts where the arc on the first circle begins, and that circle is the sprocket. Pin /i/ has gone =offset + i * pitch=. Shoe /i/ lies between the pins /i/ and /i/ + 1: its origin is midway between them, its +X points to pin /i/ + 1 and its +Y away from the rollers.
+
+When the machine goes ahead by /d/ metres, add /d/ to the offset of both chains. The sprocket on the right turns by -2π /d/ / (=teeth= x =pitch=) about its Z, every other wheel by -/d/ / =radius=. =sprocket-left= is the same mesh turned round, so its Z points the other way and its angle has the other sign.
+
+A shoe on a circle is a chord. Laid by length, the pins of a shoe are up to 4 mm closer together there than =pitch=; it is not seen.
+
+*** =tools=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-machine-tools
+:END:
+What meets the ground.
+
+| Key | |
+|-----+--|
+| =node=, =kind= | the node that carries it; =blade=, =bucket= or =ripper= |
+| =edge-from=, =edge-to= | the ends of the cutting edge, left and right |
+| =volume= | m³ that it holds; =heaped= is with a heap on a bucket |
+| =top=, =face-center=, =face-radius= | of a blade: its upper edge and the circle of its hollow face |
+| =mouth-from=, =mouth-to= | of a bucket: across its opening |
+| =points= | of a ripper: how many teeth stand evenly between the ends |
+
+*** =axles=, =stretched=, =winch=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-machine-axles
+:END:
+| Key | |
+|-----+--|
+| =axles=: =node=, =at=, =hubs= | a solid axle, its middle, and the hubs at its ends |
+| =axles=: =up=, =down= | how far it goes from the model; the same as =travel_up= and =travel_down= of the vehicle file |
+| =stretched=: =node=, =on=, =from= | a part from the body to an axle, about its end on the body |
+| =stretched=: =to-node=, =to=, =length= | its other end, and how far that is as modelled |
+| =stretched=: =aims= | its +X points at the other end: turn it there. Without it, it is a spring: scale it along Y by the present length through =length= |
+| =stretched=: =turns= | a shaft that turns about its X with the wheels |
+| =winch=: =drum=, =hook=, =fairlead=, =drum-radius= | the nodes, where the rope leaves, and the middle of the rope on the drum |
+
+An arm is as long as it was modelled, and the axle goes straight up and down: at full droop an arm would have to be 6 cm longer. Scale it along X by the present length through =length= as well, or let the axle move on the arc of its arms.
+
 ** Making another one
 :PROPERTIES:
 :CUSTOM_ID: auto-models-make
 :END:
-All shapes, recipes, materials and prefabs are written by =data/vehicles/make-vehicles.py=. Change it and run it; =--check= says whether the files are what it would write. The =.vehicle.yaml= files are written by hand, and it leaves them alone. A model from another program is as good: give the nodes these names and origins.
+All shapes, recipes, materials and prefabs are written by =data/vehicles/make-vehicles.py=. Change it and run it; =--check= says whether the files are what it would write. The =.vehicle.yaml= files are written by hand, and it leaves them alone. It refuses a cylinder that cannot be built, whose rod would not fit into its barrel. =tests/test-machine-models.c= moves every joint and looks for parts that stand in each other. A model from another program is as good: give the nodes these names and origins.
 
 What was learned about [[file:../modelling/recipe.org][mesh recipes]] on the way:
 
 - Balls, rings and cylinders have exact distances and are meshed fast. An ellipsoid made the same body take several times as long.
 - Round the edges of a panel by about the size of a cell. With =sharp= the thin edges of curved panels got spikes, because each cut met the grid elsewhere.
 - Nothing may be thinner than a cell, or it breaks up.
+- A shape of slanted planes only has no bounds, and the mesher finds nothing: cut it with a box.
+- A flat pane needs =crease: 30= and cells of half its thickness. Without the first it mirrors like a lens, without the second it has steps.
 - Bright metal below a roughness of about 0.4 sparkles from 5 m on, because a spoke is then only a few pixels wide.
 
 ** Troubleshooting

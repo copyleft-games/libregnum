@@ -1,0 +1,15 @@
+# paint-machine.rmat - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The yellow paint of the machines.
+version: 1
+name: paint-machine
+base_color: [0.78, 0.42, 0.022, 1]
+roughness: 0.42
+clearcoat: 0.5
+clearcoat_roughness: 0.18
+rain_drops: 1
+metallic: 0
+porosity: 0

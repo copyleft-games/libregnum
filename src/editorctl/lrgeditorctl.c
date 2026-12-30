@@ -272,6 +272,12 @@ static const gchar *description =
 	"      drive [NODE] [throttle=0..1] [brake=0..1] [steer=-1..1] [clutch=0..1] [hand_brake=0..1] [mode=drive] [ignition=false]|\n"
 	"      show [PAGE] [lines=false]\n"
 	"                                   vehicles: what they are made of, what is simulated, driving them while the level plays\n"
+	"  ground info|probe [X,Z]|problems|items|create KIND [location=[x,y,z]]|presets [TYPE]|preset NAME --node N|\n"
+	"      stroke raise|pour|dig|flatten|smooth|paint|restore [[X,Z],[X,Z],...] [radius=1] [strength=0.3] [depth=0.1] [soil=loam]\n"
+	"             [height=Y] [settle=false]|clear|\n"
+	"      try [X,Z] charge=KG [buried=0.3]|try [X,Z] to=[X,Z] load=KG [width=0.2] [pressure=BAR] [passes=1]|drop|\n"
+	"      show [PAGE] [tool=dig] [soil=sand] [radius=1] [strength=0.3] [depth=0.1] [lines=false]\n"
+	"                                   ground that gives: shape it, look into it, try charges and wheels that leave nothing\n"
 	"  substance list [SEARCH]|get M|make TITLE LIKE|set M PROPERTY VALUE [SOURCE]|tests|test TEST [M[,M...]] [preset=P] [thickness=\"4 mm\"] [wav=F]|\n"
 	"      report M [OUT.org]|guesses M [TEST]|users M|give M [--node N]|compare X Y|parts [--node N]|switch PART on|off|unsaid [whose=project]\n"
 	"      [factor=F] [--node N]|show [tests|soft|values|chart|switches] [M[,M...]] [test=T] [preset=P]\n"
@@ -4129,6 +4135,23 @@ static const M67Verb m67_vehicle_verbs[] = {
 	{ "show", "vehicle.show", { "page", NULL }, NULL, { NULL }, FALSE },
 };
 
+/* ground info|probe|problems|items|create|presets|preset|stroke|clear|try|drop|show (0.47; the
+ * ground.* methods of lrg-editor-server-ground.c and the Ground panel) */
+static const M67Verb m67_ground_verbs[] = {
+	{ "info", "ground.info", { NULL }, NULL, { NULL }, FALSE },
+	{ "probe", "ground.probe", { "~at", NULL }, NULL, { NULL }, FALSE },
+	{ "problems", "ground.problems", { NULL }, NULL, { NULL }, FALSE },
+	{ "items", "ground.items", { NULL }, NULL, { NULL }, FALSE },
+	{ "create", "ground.create", { "kind", NULL }, NULL, { NULL }, FALSE },
+	{ "presets", "ground.presets", { "type", NULL }, NULL, { NULL }, FALSE },
+	{ "preset", "air.preset", { "name", NULL }, NULL, { NULL }, TRUE },
+	{ "stroke", "ground.stroke", { "mode", "~points", NULL }, NULL, { NULL }, FALSE },
+	{ "clear", "ground.clear", { NULL }, NULL, { NULL }, FALSE },
+	{ "try", "ground.try", { "~at", NULL }, NULL, { NULL }, FALSE },
+	{ "drop", "ground.drop", { NULL }, NULL, { NULL }, FALSE },
+	{ "show", "ground.show", { "page", NULL }, NULL, { NULL }, FALSE },
+};
+
 /* life info|items|create|presets|preset|read|time|send|need|show (0.43; the life.* methods
  * of lrg-editor-server-life.c and the Life panel) */
 static const M67Verb m67_life_verbs[] = {
@@ -4277,6 +4300,7 @@ static const struct
 	{ "power", m67_power_verbs, G_N_ELEMENTS (m67_power_verbs) },
 	{ "life", m67_life_verbs, G_N_ELEMENTS (m67_life_verbs) },
 	{ "vehicle", m67_vehicle_verbs, G_N_ELEMENTS (m67_vehicle_verbs) },
+	{ "ground", m67_ground_verbs, G_N_ELEMENTS (m67_ground_verbs) },
 	{ "substance", m67_substance_verbs, G_N_ELEMENTS (m67_substance_verbs) },
 	{ "hair", m67_hair_verbs, G_N_ELEMENTS (m67_hair_verbs) },
 	{ "texture", m67_texture_verbs, G_N_ELEMENTS (m67_texture_verbs) },

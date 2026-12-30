@@ -41,6 +41,7 @@ libregnum is a GObject-based game engine in C (gnu89) built on graylib (a GObjec
 - `references/air.md`: sound through rooms, wind, gas, smoke, shots, blasts and liquids (0.36): giving a level air, materials, the parts, checks, baking, multiplayer rules
 - `references/electric.md`: electricity and machines (0.42): circuits, cables, breakers, appliances, control logic and sensors, motors, shafts, gears, what goes wrong, water and people, the Power panel and `power.*`
 - `references/vehicles.md`: vehicles that are really simulated (0.46): `motor-vehicle3d`, `drive-surface3d`, systems and aids, driving from the shell, what goes wrong, the Vehicle panel and `vehicle.*`
+- `references/ground.md`: ground that gives (0.47): `ground3d`, `ground-patch3d`, shaping it with strokes, the `.rground` file, probing, dry runs of charges and wheels, the Ground panel and `ground.*`
 - `references/soft.md`: soft things and bodies (0.45): rods, springs, jelly, pillows, mattresses, balls, people who keep their balance and fall, flesh, hair that swings and hair styles, wet coats, hats and helmets, the bench's `soft` page
 - `references/life.md`: animals and people (0.43): species, needs, senses, routines, places, doors, herds, memory, whole populations, bodies with a gait, the Life panel and `life.*`
 - `references/netcode.md`: multiplayer (0.40, 0.44): players behind home routers, hosting the relay `lrgrelay`, viewers in numbers, what electricity and creatures send; choosing rollback, a server or the MMO module; rollback sessions with disconnects, late joiners, spectators and time sync; match keys for UDP; lag-compensated hits
@@ -133,6 +134,7 @@ Step-by-step recipes live in `references/workflows.md` (music in `references/mus
 | Sound through rooms, wind, gas, smoke, shots, liquids | `references/air.md` | `air info`, `air breathe`, `air create`, `air bake --wait` |
 | Lamps with switches, breakers, generators, motors, gears, sensors, timers, electric shocks | `references/electric.md` | `power create`, `power connect`, `power info`, `power cable` |
 | Cars, engines, gearboxes, tires, roads that grip more or less | `references/vehicles.md` | `vehicle create`, `vehicle problems`, `vehicle drive`, `vehicle state` |
+| Soft ground, ruts, mud, craters, heaps, ditches | `references/ground.md` | `ground create`, `ground stroke`, `ground probe`, `ground try` |
 | Pillows, beds, springs, jelly, balls, somebody who stumbles or falls, hair, fur in the rain, hats | `references/soft.md` | `softbody3d`, `cushion3d`, `living3d`, `flesh3d`, `headwear3d`, `hair show` |
 | Animals, herds, hunters, people with a day to spend, doors, time of day | `references/life.md` | `life create`, `life info`, `life read`, `life time` |
 | Models, grooms, renders, films, textures, skies, baked sprites, pixel art, generated assets | `references/studio.md` | `mesh build --wait`, `render still`, `pixel draw`, `sprite bake`, `job status` |

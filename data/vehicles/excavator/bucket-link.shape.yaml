@@ -1,0 +1,40 @@
+# bucket-link.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The link between the bucket and the rocker, about its pin on the bucket.
+version: 1
+shape:
+  type: union
+  location: [-5.9873, -1.8238, 0]
+  children:
+    - type: union
+      location: [5.9873, 1.8238, 0]
+      color: [0.05, 0.05, 0.054]
+      children:
+        - type: union
+          rotation: [0, 0, 1.4009]
+          children:
+            - type: subtract
+              children:
+                - type: intersect
+                  children:
+                    - type: intersect
+                      children:
+                        - {type: plane, normal: [-0.3807, -0.9247, 0], offset: 0.0786}
+                        - {type: plane, normal: [0.0077, -1, 0], offset: 0.085}
+                        - {type: plane, normal: [0.7071, -0.7071, 0], offset: 0.5162}
+                        - {type: plane, normal: [0.7071, 0.7071, 0], offset: 0.5162}
+                        - {type: plane, normal: [0.0077, 1, 0], offset: 0.085}
+                        - {type: plane, normal: [-0.3807, 0.9247, 0], offset: 0.0786}
+                        - {type: plane, normal: [-1, 0, 0], offset: 0.085}
+                    - {type: box, size: [0.815, 0.17, 0.31], location: [0.3225, 0, 0]}
+                - {type: box, size: [0.36, 0.4, 0.176], location: [0.68, 0, 0]}
+                - {type: box, size: [0.17, 0.4, 0.176], location: [0.273, 0, 0]}
+            - type: cylinder
+              radius: 0.04
+              height: 0.4
+              location: [0, 0, 0]
+              rotation: [1.5708, 0, 0]
+              color: [0.24, 0.24, 0.25]

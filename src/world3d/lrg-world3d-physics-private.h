@@ -63,6 +63,13 @@ void _lrg_world3d_physics_add_client    (LrgWorld3D                  *world,
 void _lrg_world3d_physics_remove_client (LrgWorld3D                  *world,
                                          GObject                     *client);
 
+/* The entity of that name that is nearest to @from in the tree: below it, else below the
+ * one above it, and so on; else any of the world.  So two prefabs with the same names in
+ * them each find their own.  NULL: there is none. */
+LrgEntity3D *_lrg_world3d_find_near      (LrgWorld3D                 *world,
+                                          LrgEntity3D                *from,
+                                          const gchar                *name);
+
 /* Body id -> entity map, maintained by the clients. */
 void _lrg_world3d_physics_map_body      (LrgWorld3D                  *world,
                                          guint                        body_id,

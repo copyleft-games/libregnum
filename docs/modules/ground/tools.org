@@ -1,0 +1,120 @@
+#+title: Blades and buckets
+#+description: An edge that cuts soil, pushes it, fills a bucket, and what it takes to move it
+#+authors: Zach Podbielniak
+#+categories: libregnum ground
+#+created: 2026-12-29T22:30:00-05:00
+#+updated: 2026-12-29T22:30:00-05:00
+#+version: 0.1
+
+* Blades and buckets
+:PROPERTIES:
+:CUSTOM_ID: ground-tools
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Ground]]* > Blades and buckets
+#+end_quote
+
+A tool is an edge that goes through the ground. =lrg_ground_feel_edge()= says what it takes, =lrg_ground_move_edge()= moves the soil. Since 0.47.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: ground-tools-quick
+:END:
+#+begin_src c
+static void
+push_a_metre (LrgGround *ground)
+{
+	/* 3 m wide, 1 m high, upright, 10 cm deep, looking along x */
+	LrgGroundEdge was = { { 0.0, -0.1, 0.0 }, { 1.0, 0.0 }, 0.0, 3.0, 1.0, 0.5 * G_PI };
+	LrgGroundEdge now = was;
+	LrgGroundHold hold;
+	LrgGroundCut  cut;
+
+	now.at[0] = 1.0;
+	(void) lrg_ground_move_edge (ground, &was, &now, 0.0, &cut);
+	if (lrg_ground_feel_edge (ground, &now, &hold))
+		g_print ("%.0f kg pushed, now it takes %.1f kN\n", cut.pushed, hold.back / 1000.0);
+}
+#+end_src
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: ground-tools-level
+:END:
+=ground-tool3d= is such an edge on a body. Its entity is the middle of the edge: x is where it cuts to, y goes up its face, z along it to the right. Turn the entity and the edge turns.
+
+#+begin_src yaml
+type: level
+name: site
+nodes:
+  - name: Field
+    components:
+      - {type: ground3d, props: {size-x: 40, size-z: 24, soil: loam, depth: 1.0}}
+  - name: Dozer
+    transform: {location: [-8, 0, 0]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 20000}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 2, half-extent-y: 0.7, half-extent-z: 1.2, offset-y: 1.3}}
+      - {type: track-drive3d, props: {left: 0.4, right: 0.4}}
+    children:
+      - name: Blade
+        transform: {location: [2.9, -0.1, 0]}
+        components:
+          - {type: ground-tool3d, props: {width: 3.2, height: 1.2}}
+#+end_src
+
+| Key | Unit | Range | Default | |
+|-----+------+-------+---------+---|
+| =width= | m | 0.05 to 20 | 3 | length of the edge |
+| =height= | m | 0.05 to 10 | 1 | height of the face |
+| =capacity= | kg | 0 to 1,000,000 | 0 | what a bucket carries; 0 is a blade |
+| =arms= | | 0 to 4 | 0 | so many bodies further up go through the ground too: the push frame of a blade, which follows it into its slot. Soil does not hold them |
+| =load= | kg | read only | | what is in it |
+| =force= | N | read only | | soil holds it back by this now |
+| =depth= | m | read only | | soil that stands at the edge |
+
+- The nearest =rigid-body3d= at the entity or above it bears the force. That body no longer collides with the ground: only its edge does. Give the blade or bucket a body of its own, on a joint, when the machine shall not go through it too.
+- Soil holds as friction does: as much as is pushed, up to what breaks it. A blade that nobody pushes stands still.
+- What a bucket holds weighs on its body. It falls out when the mouth looks down by more than 30 degrees, and all of it from 72 degrees.
+- Without =ground3d=, or with the system =ground= switched off, the tool does nothing and its body collides as any other.
+- [[file:../automotive/tracks.org::#tracks][Tracks]] carry the machines that push.
+
+** Where the soil goes
+:PROPERTIES:
+:CUSTOM_ID: ground-tools-soil
+:END:
+1. Into the tool, while there is =room= (kg). =cut.masses= has what came in, by soil; it is off the books of the ground until =lrg_ground_pour()= gives it back.
+2. The rest ahead of the face, as a heap at its angle of rest. The heap is ground like all other: it slides off past the ends and leaves a wall on each side.
+3. What stands higher than the face flows over it and lies behind.
+
+An edge that goes back takes nothing along. One long way is cut into parts of a cell, up to 32 of them.
+
+** What it takes
+:PROPERTIES:
+:CUSTOM_ID: ground-tools-force
+:END:
+In front of the edge a wedge has to break off and slide up a plane. Of 18 planes the one counts that takes the least. For flat ground that is the earthmoving equation of Reece with the factors of McKyes (1985), and =tests/test-ground-tool.c= finds both within 1 %. The heights are those that are really there, so the heap that a blade pushes makes it heavier:
+
+| 3 m wide, 0.1 m deep in loam, after | Force |
+|-------------------------------------+-------|
+| 2 m | 18 kN |
+| 4 m | 27 kN |
+| 8 m | 43 kN |
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: ground-tools-limits
+:END:
+- Soil beside a narrow tool breaks off too; that is not counted, so a small bucket takes less than it should.
+- No force from speed. At more than about 2 m/s it would count.
+- Soil slides on steel by two thirds of its own angle of friction, as is usual.
+- =down=, what it takes to press the edge in, is the law for a strip 2 cm wide. It counts from the lower of the two sides: an edge stands on the floor it cut and not on the heap before it. A guess.
+- The firm floor holds with 10 MN in a level, and without end in =lrg_ground_feel_edge()=.
+- Sideways an edge is held by half of what holds it back. A guess.
+- A full bucket runs empty in one second. A guess. What falls is on the ground at once, not in the air.
+- The load weighs in the middle of the bucket: half its height up from the edge and 0.35 of it behind the mouth. A guess. It adds no inertia.
+- Only the edge feels soil: the back and the sides of a bucket do not.
+
+** What is seen of a load
+
+With =drawn= of =ground3d= on, a bucket shows lumps of the soils in it, heaped as far as it is full. What runs out falls as lumps with a little dust where it lands; =spray= of =ground3d= sets how much, 0 is none. Both are only the picture: the mass is at once where =lrg_ground_pour()= puts it. The lumps lie as in the bucket of the excavator, with the entity of =ground-tool3d= at the teeth, y toward the pin; in a very different one they may stick out.

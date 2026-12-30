@@ -54,7 +54,7 @@ static const gchar * const menu_titles[] = {
 static const gchar * const panel_entries[][2] = {
 	{ "hierarchy", "Hierarchy" }, { "inspector", "Inspector" }, { "viewport", "Viewport" },
 	{ "assets", "Assets" }, { "console", "Console" }, { "history", "History" },
-	{ "problems", "Problems" }, { "tiles", "Tiles" }, { "environment", "Environment" }, { "bake", "Lighting" }, { "render", "Render" }, { "air", "Air" }, { "power", "Power" }, { "life", "Life" }, { "vehicle", "Vehicle" }, { "materials", "Materials" }, { "weight", "Weight" }, { "bench", "Test Bench" }, { "physics", "Physics" }, { "terrain", "Terrain" }, { "sculpt", "Sculpt" }, { "navigation", "Navigation" }, { "ai", "AI" }, { "mixer", "Mixer" }, { "timeline", "Timeline" }, { "sequencer", "Sequencer" },
+	{ "problems", "Problems" }, { "tiles", "Tiles" }, { "environment", "Environment" }, { "bake", "Lighting" }, { "render", "Render" }, { "air", "Air" }, { "power", "Power" }, { "life", "Life" }, { "vehicle", "Vehicle" }, { "ground", "Ground" }, { "materials", "Materials" }, { "weight", "Weight" }, { "bench", "Test Bench" }, { "physics", "Physics" }, { "terrain", "Terrain" }, { "sculpt", "Sculpt" }, { "navigation", "Navigation" }, { "ai", "AI" }, { "mixer", "Mixer" }, { "timeline", "Timeline" }, { "sequencer", "Sequencer" },
 	{ "profiler", "Profiler" }, { "frame", "Frame Debugger" }, { "code", "Code" },
 	{ "debug", "Debug" }, { "memory", "Memory" }, { "network", "Network" }, { "sources", "Sources" }
 };
@@ -519,6 +519,36 @@ build_menu_model (LrgEditorWindow *self)
 			}
 			g_menu_append_section (vehicles, NULL, G_MENU_MODEL (group));
 			g_menu_append_submenu (section, "Vehicles", G_MENU_MODEL (vehicles));
+		}
+		{
+			/* and those of the ground */
+			static const gchar *const rows[][2] = {
+				{ "Ground Panel", "editor.ground.show" }, { "Check the Ground", "editor.ground.check" }, { "Show Outlines", "editor.ground.lines" },
+				{ NULL, NULL },
+				{ "Select", "editor.ground.tool-select" }, { "Raise", "editor.ground.tool-raise" }, { "Pour", "editor.ground.tool-pour" },
+				{ "Dig", "editor.ground.tool-dig" }, { "Flatten", "editor.ground.tool-flatten" }, { "Smooth", "editor.ground.tool-smooth" },
+				{ "Paint", "editor.ground.tool-paint" }, { "Restore", "editor.ground.tool-restore" },
+				{ NULL, NULL },
+				{ "Try a Charge", "editor.ground.tool-charge" }, { "Try a Wheel", "editor.ground.tool-wheel" }, { "Drop What Was Tried", "editor.ground.drop" },
+				{ NULL, NULL },
+				{ "Slides to Rest", "editor.ground.settle" }, { "Clear Its Shape", "editor.ground.clear" }
+			};
+			g_autoptr(GMenu) ground = g_menu_new ();
+			g_autoptr(GMenu) group = g_menu_new ();
+
+			for (i = 0; i < G_N_ELEMENTS (rows); i++)
+			{
+				if (rows[i][0] != NULL)
+				{
+					g_menu_append (group, rows[i][0], rows[i][1]);
+					continue;
+				}
+				g_menu_append_section (ground, NULL, G_MENU_MODEL (group));
+				g_clear_object (&group);
+				group = g_menu_new ();
+			}
+			g_menu_append_section (ground, NULL, G_MENU_MODEL (group));
+			g_menu_append_submenu (section, "Ground", G_MENU_MODEL (ground));
 		}
 		g_menu_append_section (menus[6], NULL, G_MENU_MODEL (section));
 	}

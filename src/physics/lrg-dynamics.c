@@ -47,6 +47,7 @@
 #include "physics/lrg-dynamics.h"
 #include "physics/lrg-dynamics-private.h"
 #include "physics/lrg-island.h"
+#include "../core/lrg-math3d.h"
 #include "../animation/lrg-bone-pose-private.h"
 
 #define DYN_SLOT_BITS       (24u)
@@ -99,6 +100,7 @@ typedef struct
 	gboolean             material_set;
 	gboolean             is_plane;
 	gboolean             careful;         /* solved with more rounds than the rest */
+	gboolean             pushed;          /* the same, for this substep, by a constraint that asks */
 	guint                quiet;
 	guint                sleep_group;
 	guint                order;           /* canonical rank; the slot until a contact state is imported */
@@ -4071,6 +4073,12 @@ let_go_heavy (LrgDynamicsWorld *self)
 	g_array_set_size (self->borne, 0);
 }
 
+static gboolean
+is_careful (const DynBody *body)
+{
+	return body->careful || body->pushed;
+}
+
 /* A load that goes from the ground through a dozen joints takes a dozen rounds to arrive,
  * so somebody who stands on his own muscles (lrg-living-body.c) would feel the floor 50 ms
  * late.  What touches a body that asked for it is solved for as many rounds more; without
@@ -4079,6 +4087,7 @@ static void
 solve_careful (LrgDynamicsWorld *self,
                GPtrArray        *active,
                GArray           *ends,
+               guint             rounds,
                gfloat            dt)
 {
 	g_autoptr(GPtrArray) touch = g_ptr_array_new ();
@@ -4091,7 +4100,7 @@ solve_careful (LrgDynamicsWorld *self,
 	{
 		LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, MANIFOLD_AT (i));
 
-		if ((m->flags & LRG_DYN_MANIFOLD_ACTIVE) != 0u && (self->bodies[m->a].careful || self->bodies[m->b].careful))
+		if ((m->flags & LRG_DYN_MANIFOLD_ACTIVE) != 0u && (is_careful (&self->bodies[m->a]) || is_careful (&self->bodies[m->b])))
 			g_ptr_array_add (touch, m);
 	}
 	for (i = 0; i < active->len; i++)
@@ -4103,10 +4112,10 @@ solve_careful (LrgDynamicsWorld *self,
 
 		if (constraint_bodies (self, g_ptr_array_index (active, i), &a, &b, &sa, &sb) &&
 		    /* one end may be the world itself, which has no slot */
-		    ((sa != DYN_NO_SLOT && self->bodies[sa].careful) || (sb != DYN_NO_SLOT && self->bodies[sb].careful)))
+		    ((sa != DYN_NO_SLOT && is_careful (&self->bodies[sa])) || (sb != DYN_NO_SLOT && is_careful (&self->bodies[sb]))))
 			which[n++] = i;
 	}
-	for (it = 0; it < self->careful && (touch->len > 0 || n > 0); it++)
+	for (it = 0; it < rounds && (touch->len > 0 || n > 0); it++)
 	{
 		for (i = 0; i < touch->len; i++)
 			lrg_dyn_manifold_solve_velocity (g_ptr_array_index (touch, i), (it & 1u) != 0u);
@@ -4175,6 +4184,7 @@ substep (LrgDynamicsWorld *self,
 	GArray *ends;
 	guint i;
 	guint it;
+	guint asked = 0;
 	gint64 t_mark;
 
 	st = lrg_dyn_contact_solver_settings (self->solver);
@@ -4278,6 +4288,14 @@ substep (LrgDynamicsWorld *self,
 		g_ptr_array_add (active, c);
 		g_array_append_val (ends, a);
 		g_array_append_val (ends, b);
+		if (G_UNLIKELY (_lrg_physics_constraint_get_rounds (c) > 0))
+		{
+			asked = MAX (asked, _lrg_physics_constraint_get_rounds (c));
+			if (sa != DYN_NO_SLOT)
+				self->bodies[sa].pushed = TRUE;
+			if (sb != DYN_NO_SLOT)
+				self->bodies[sb].pushed = TRUE;
+		}
 	}
 
 	PHASE (4);
@@ -4306,8 +4324,11 @@ substep (LrgDynamicsWorld *self,
 		}
 	}
 
-	if (G_UNLIKELY (self->careful > 0))
-		solve_careful (self, active, ends, dt);
+	if (G_UNLIKELY (self->careful > 0 || asked > 0))
+		solve_careful (self, active, ends, MAX (self->careful, asked), dt);
+	if (G_UNLIKELY (asked > 0))
+		for (i = 0; i < self->n_slots; i++)
+			self->bodies[i].pushed = FALSE;
 
 	if (self->pair_func != NULL || self->bearing > 0)
 		quiet_down (self);
@@ -7665,6 +7686,96 @@ lrg_dynamics_world_set_shape (LrgDynamicsWorld *self,
 	drop_proxy (self, body);
 	sync_proxy (self, body, 0.0f);
 	wake_body (self, body);
+	return TRUE;
+}
+
+gboolean
+lrg_dynamics_world_set_heights (LrgDynamicsWorld *self,
+                                guint             body_id,
+                                guint             x,
+                                guint             z,
+                                guint             n_x,
+                                guint             n_z,
+                                const gfloat     *heights,
+                                guint             n_heights,
+                                GError          **error)
+{
+	DynBody *body;
+	gfloat   scale[3];
+	gfloat   low[3];
+	gfloat   high[3];
+	gfloat   mn[3];
+	gfloat   mx[3];
+	gfloat   margin;
+	guint    i;
+	guint    k;
+
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	if (self->in_substep)
+		return dyn_error (error, LRG_DYNAMICS_ERROR_STATE, "dynamics shapes cannot change during a substep");
+	body = alive_known (self, body_id, error);
+	if (body == NULL)
+		return FALSE;
+	if (body->shape == NULL || !lrg_physics_shape_get_heightfield_size (body->shape, NULL, NULL, scale))
+		return dyn_error (error, LRG_DYNAMICS_ERROR_STATE, "the dynamics body is no heightfield");
+	if (!lrg_physics_shape_heightfield_set_heights (body->shape, x, z, n_x, n_z, heights, n_heights, error))
+		return FALSE;
+	if (body->debug_mesh != NULL)
+		g_array_unref (body->debug_mesh);
+	body->debug_mesh = NULL;
+	/* the contacts stay: triangles keep their numbers, and the next step finds them where
+	 * they are now */
+	sync_proxy (self, body, 0.0f);
+
+	/* What sleeps on what has changed wakes up.  The box of it, in the world: */
+	if (!body_bounds (body, low, high))
+		return TRUE;
+	{
+		const gfloat x0 = ((gfloat)x - 1.0f) * scale[0];
+		const gfloat x1 = (gfloat)(x + n_x) * scale[0];
+		const gfloat z0 = ((gfloat)z - 1.0f) * scale[2];
+		const gfloat z1 = (gfloat)(z + n_z) * scale[2];
+		gfloat bmin[3];
+		gfloat bmax[3];
+		gfloat m[16];
+
+		shape_xf (body, m);
+		lrg_physics_shape_get_local_bounds (body->shape, bmin, bmax);
+		for (i = 0; i < 8u; i++)
+		{
+			const gfloat corner[3] = { (i & 1u) ? x1 : x0, (i & 2u) ? bmax[1] : bmin[1], (i & 4u) ? z1 : z0 };
+			gfloat at[3];
+
+			lrg_math3d_transform_point (m, corner, at);
+			for (k = 0; k < 3u; k++)
+			{
+				low[k] = i == 0 ? at[k] : MIN (low[k], at[k]);
+				high[k] = i == 0 ? at[k] : MAX (high[k], at[k]);
+			}
+		}
+	}
+	margin = 2.0f * lrg_dyn_contact_solver_settings (self->solver)->speculative_distance;
+	for (i = 0; i < self->n_slots; i++)
+	{
+		DynBody *other = &self->bodies[i];
+
+		if (!other->used || !other->alive || other == body || !body_bounds (other, mn, mx))
+			continue;
+		/* not by its height: what lay on ground that is lower now is above it */
+		if (mx[0] + margin < low[0] || mn[0] - margin > high[0] || mx[2] + margin < low[2] || mn[2] - margin > high[2])
+			continue;
+		if (other->sleeping)
+			wake_slot (self, i);
+		/* contacts of a body that has not moved are used again; these are looked for anew */
+		for (k = manifold_lower_bound (self->manifolds, pair_key (slot_index (self, body), i)); k < self->manifolds->len; k++)
+		{
+			LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, k);
+
+			if (m->key != pair_key (slot_index (self, body), i))
+				break;
+			m->cacheable = FALSE;
+		}
+	}
 	return TRUE;
 }
 

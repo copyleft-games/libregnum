@@ -30,14 +30,18 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-footing-private.h"
 #include "lrg-motor-vehicle.h"
 #include "../core/lrg-detmath-private.h"
+#include "../ground/lrg-ground-wheel.h"
 #include "../physics/lrg-dynamics-private.h"
 #include "../replay/lrg-sim-stateful.h"
 
 #define STATE_VERSION 1u
 
 /* s: the longest step that springs and tires of a truck bear with room to spare */
+#define SOIL_LEAN (0.01)       /* m that a wheel moves until soil holds against it; a guess */
+#define SOIL_STILL (2.0)       /* s/m, the same by speed: it damps */
 #define INNER (1.0 / 480.0)
 
 /* kg/m3 of air at 15 C at the sea */
@@ -65,6 +69,8 @@ typedef struct
 	guint          body;
 	guint          material;
 	LrgMotorGround what;
+	LrgGroundWheel in;             /* in soil: where it is, */
+	LrgGroundFooting stands;       /* and how it stands; load 0: not in soil */
 	gdouble        push[3];        /* N s that the ground has from it in this step */
 } Under;
 
@@ -82,6 +88,9 @@ typedef struct
 	gdouble       flat[2];         /* N ahead and to the right, in the plane of the body */
 	LrgTireOutput did;
 	Under         under;
+	LrgGroundTrack track;          /* what it remembers of soil */
+	gdouble       leans;           /* m that it is pushed against soil, -SOIL_LEAN to that */
+	gdouble       slid[2];         /* m that its tread went over soil in this step */
 	LrgMotorWheel now;
 } Wheel;
 
@@ -850,6 +859,57 @@ feel_hit (const LrgRayHit *hit,
 /* Feels the ground under a wheel: rays along the body's down at places along the tire and
  * over its width.  Each line over the width gives how deep it is; the wheel stands on
  * their mean. */
+typedef struct
+{
+	LrgTire *tire;
+	gdouble  twins;
+} Pair;
+
+/* One or two tires for the ground, as one that is as wide as both */
+static void
+give_way (gdouble   deflection,
+          gdouble  *load,
+          gdouble  *length,
+          gdouble  *width,
+          gpointer  user_data)
+{
+	const Pair *pair = user_data;
+
+	*load = lrg_tire_get_load (pair->tire, deflection, 0.0);
+	lrg_tire_get_footprint (pair->tire, *load, length, width, NULL);
+	*load *= pair->twins;
+	*width *= pair->twins;
+}
+
+/* Puts a wheel into soil: where tire and ground bear each other is the plane that it stands
+ * on for this step. */
+static void
+feel_soil (Wheel         *wheel,
+           const gdouble *hub,
+           const gdouble *ahead,
+           gdouble        radius,
+           gdouble        twins)
+{
+	Under        *under = &wheel->under;
+	const gdouble size = sqrt (ahead[0] * ahead[0] + ahead[2] * ahead[2]);
+	Pair          pair = { wheel->tire, twins };
+
+	if (!(size > 0.2))
+		return;
+	memcpy (under->in.hub, hub, sizeof under->in.hub);
+	under->in.ahead[0] = ahead[0] / size;
+	under->in.ahead[1] = ahead[2] / size;
+	under->in.radius = radius;
+	under->in.lug = lrg_tire_get_tread_depth (wheel->tire);
+	under->in.way = wheel->track.on ? (hub[0] - wheel->track.x) * under->in.ahead[0] + (hub[2] - wheel->track.z) * under->in.ahead[1] : 0.0;
+	if (!lrg_ground_feel_wheel (under->what.soil, &under->in, give_way, &pair, &under->stands))
+		under->stands.load = 0.0;
+	/* also in the air: it may come down in this step */
+	memcpy (under->normal, under->stands.normal, sizeof under->normal);
+	memcpy (under->point, hub, sizeof under->point);
+	add (under->point, under->normal, under->stands.deflection - radius);
+}
+
 static void
 feel_ground (LrgMotorVehicle *self,
              const Body      *body,
@@ -859,9 +919,11 @@ feel_ground (LrgMotorVehicle *self,
              gdouble          radius,
              gdouble          width,
              gdouble          reach,
-             Under           *under)
+             gdouble          twins,
+             Wheel           *wheel)
 {
 	static const gdouble places[FEELERS_ALONG] = { 0.0, 0.7, -0.7, 0.35, -0.35 };
+	Under               *under = &wheel->under;
 	const gdouble       *up = body->axes[1];
 	gfloat               down[3];
 	gdouble              deep = 0.0, all[3] = { 0.0, 0.0, 0.0 }, weight = 0.0, best = -G_MAXDOUBLE;
@@ -870,6 +932,8 @@ feel_ground (LrgMotorVehicle *self,
 	guint                i, k, m;
 
 	under->near = FALSE;
+	under->stands.load = 0.0;
+	under->what.soil = NULL;
 	under->body = G_MAXUINT;
 	memset (under->push, 0, sizeof under->push);
 	for (k = 0; k < 3; k++)
@@ -978,12 +1042,17 @@ feel_ground (LrgMotorVehicle *self,
 	under->what.slide_friction = 0.0;
 	under->what.wetness = 0.0;
 	under->what.firm = 0.0;
+	under->what.soil = NULL;
 	if (self->ground != NULL)
 		self->ground (self, &at, &under->what, self->ground_data);
 	under->what.friction = tame (under->what.friction, 0.0, 10.0);
 	under->what.slide_friction = tame (under->what.slide_friction, 0.0, 1.0);
 	under->what.wetness = tame (under->what.wetness, 0.0, 1.0);
 	under->what.firm = tame (under->what.firm, 0.0, 1.0);
+	if (LRG_IS_GROUND (under->what.soil))
+		feel_soil (wheel, hub, ahead, radius, twins);
+	else
+		under->what.soil = NULL;
 }
 
 /* ==========================================================================
@@ -1101,6 +1170,12 @@ step_tire (LrgMotorVehicle *self,
 		in.friction = under->what.friction;
 		in.slide_friction = under->what.slide_friction;
 		in.wetness = under->what.wetness;
+		if (under->stands.load > 0.0 && under->stands.give > 0.0)
+		{
+			in.friction = MIN (under->stands.shear, 10.0);
+			in.ground_give = under->stands.give;
+			in.ground_length = under->stands.length;
+		}
 	}
 	(void) lrg_tire_step (wheel->tire, &in, seconds, &wheel->did);
 	wheel->now.load = load * axle->twins;
@@ -1110,6 +1185,18 @@ step_tire (LrgMotorVehicle *self,
 	add (force, under->normal, load * axle->twins);
 	add (force, ahead, wheel->did.fx * axle->twins);
 	add (force, aside, wheel->did.fy * axle->twins);
+	if (under->stands.load > 0.0)
+	{
+		/* What it presses the ground with costs way.  It pushes against the hub and turns
+		 * no wheel; at rest it only holds. */
+		const gdouble leans = CLAMP (wheel->leans + seconds * in.vx, -SOIL_LEAN, SOIL_LEAN);
+		const gdouble holds = CLAMP (leans / SOIL_LEAN + SOIL_STILL * in.vx, -1.0, 1.0);
+
+		add (force, ahead, -holds * wheel->track.drag);
+		wheel->leans = leans;
+		wheel->slid[0] += seconds * (in.vx - spin * wheel->did.effective_radius);
+		wheel->slid[1] += seconds * in.vy;
+	}
 }
 
 /* What the aids make of pedals and wheel. */
@@ -1732,6 +1819,24 @@ tell (LrgMotorVehicle *self,
 }
 
 static void
+press_soil (Wheel   *wheel,
+            gdouble  seconds)
+{
+	const Under *under = &wheel->under;
+	const gboolean in = under->what.soil != NULL && under->stands.load > 0.0;
+
+	if (under->what.soil != NULL)
+		lrg_ground_roll_wheel (under->what.soil, &under->in, in ? &under->stands : NULL, wheel->slid[0] / seconds, wheel->slid[1] / seconds, seconds, &wheel->track);
+	else if (wheel->track.on)
+		memset (&wheel->track, 0, sizeof wheel->track);
+	if (!in)
+		wheel->leans = 0.0;
+	wheel->now.sunk = in ? MAX (under->stands.sunk, 0.0) : 0.0;
+	wheel->now.drag = wheel->track.drag;
+	wheel->now.thrown = wheel->track.thrown;
+}
+
+static void
 before_substep (LrgDynamicsWorld *world,
                 gfloat            dt,
                 LrgMotorVehicle  *self)
@@ -1770,7 +1875,9 @@ before_substep (LrgDynamicsWorld *world,
 			cross (ahead, body.axes[1], aside);
 			find_speed (&body, place.arm, speed);
 			feel_ground (self, &body, place.hub, ahead, aside, lrg_tire_get_radius (wheel->tire), spec->tire.width + spec->twin,
-			             0.1 + dt * sqrt (dot (speed, speed)), &wheel->under);
+			             0.1 + dt * sqrt (dot (speed, speed)), self->axles[i].twins, wheel);
+			wheel->slid[0] = wheel->slid[1] = 0.0;
+			wheel->now.soil = wheel->under.stands.load > 0.0 ? wheel->under.stands.soil : G_MAXUINT;
 		}
 
 	for (i = 0; i < n; i++)
@@ -1790,6 +1897,11 @@ before_substep (LrgDynamicsWorld *world,
 		self->turns_faster[m] = body.turns_faster[m];
 	}
 	lrg_dyn_world_add_quiet_force (world, self->body, push, turn);
+
+	/* the ground keeps what they did to it */
+	for (i = 0; i < self->n_axles; i++)
+		for (k = 0; k < SIDES; k++)
+			press_soil (&self->axles[i].wheels[k], dt);
 
 	/* what moves under the wheels is pushed back */
 	for (i = 0; i < self->n_axles; i++)
@@ -1918,6 +2030,10 @@ lrg_motor_vehicle_settle (LrgMotorVehicle *self)
 		{
 			lrg_tire_reset (axle->wheels[k].tire);
 			memset (&axle->wheels[k].did, 0, sizeof axle->wheels[k].did);
+			memset (&axle->wheels[k].track, 0, sizeof axle->wheels[k].track);
+			axle->wheels[k].leans = 0.0;
+			axle->wheels[k].now.soil = G_MAXUINT;
+			axle->wheels[k].now.sunk = axle->wheels[k].now.drag = axle->wheels[k].now.thrown = 0.0;
 			axle->did.camber[k] = spec->suspension.camber;
 			axle->did.toe[k] = spec->suspension.toe;
 			set_speed (self, axle->wheels[k].shaft, rolls);
@@ -2176,6 +2292,40 @@ lrg_motor_vehicle_get_wheel (LrgMotorVehicle *self,
 }
 
 gboolean
+_lrg_motor_vehicle_get_footing (LrgMotorVehicle *self,
+                                guint            axle,
+                                guint            side,
+                                LrgFooting      *out)
+{
+	const Wheel *wheel;
+	const Under *under;
+
+	if (axle >= self->n_axles || side >= SIDES)
+		return FALSE;
+	wheel = &self->axles[axle].wheels[side];
+	under = &wheel->under;
+	if (under->what.soil == NULL || !(under->stands.load > 0.0))
+		return FALSE;
+	memset (out, 0, sizeof *out);
+	out->ground = under->what.soil;
+	out->at[0] = under->in.hub[0];
+	out->at[1] = under->in.hub[2];
+	memcpy (out->ahead, under->in.ahead, sizeof out->ahead);
+	out->height = under->stands.height;
+	out->length = under->stands.length;
+	out->width = under->stands.width;
+	out->along = wheel->now.turned * under->in.radius;
+	out->goes = wheel->ahead;
+	out->slides = wheel->now.spin * under->in.radius - wheel->ahead;
+	out->lug = under->in.lug;
+	out->radius = under->in.radius;
+	out->sunk = wheel->now.sunk;
+	out->thrown = wheel->track.thrown;
+	out->soil = under->stands.soil;
+	return TRUE;
+}
+
+gboolean
 lrg_motor_vehicle_get_ground (LrgMotorVehicle *self,
                               guint            axle,
                               guint            side,
@@ -2350,6 +2500,42 @@ list_numbers (LrgMotorVehicle *self,
 
 #define NUMBERS (22 + LRG_MOTOR_VEHICLE_AXLES * 11)
 
+/* What wheels remember of soil: only written while one is in it, so that a vehicle on hard
+ * ground keeps its bytes. */
+static guint
+list_tracks (LrgMotorVehicle *self,
+             gdouble        **out)
+{
+	guint n = 0, i, k;
+
+	for (i = 0; i < self->n_axles; i++)
+		for (k = 0; k < SIDES; k++)
+		{
+			Wheel *wheel = &self->axles[i].wheels[k];
+
+			out[n++] = &wheel->track.x;
+			out[n++] = &wheel->track.z;
+			out[n++] = &wheel->track.work;
+			out[n++] = &wheel->track.drag;
+			out[n++] = &wheel->leans;
+		}
+	return n;
+}
+
+#define TRACKS (LRG_MOTOR_VEHICLE_AXLES * SIDES * 5)
+
+static guint32
+get_tracks (LrgMotorVehicle *self)
+{
+	guint32 bits = 0;
+	guint   i, k;
+
+	for (i = 0; i < self->n_axles; i++)
+		for (k = 0; k < SIDES; k++)
+			bits |= self->axles[i].wheels[k].track.on ? 1u << (SIDES * i + k) : 0u;
+	return bits;
+}
+
 /* switches as bits */
 static guint32
 get_switches (LrgMotorVehicle *self)
@@ -2364,6 +2550,7 @@ get_switches (LrgMotorVehicle *self)
 	bits |= self->uses_fuel ? 16u : 0u;
 	for (i = 0; i < self->n_axles; i++)
 		bits |= self->axles[i].locked ? 256u << i : 0u;
+	bits |= get_tracks (self) != 0 ? 32u : 0u;
 	return bits;
 }
 
@@ -2404,6 +2591,15 @@ lrg_motor_vehicle_save_state (LrgSimStateful *stateful,
 	n = list_numbers (self, numbers);
 	for (i = 0; i < n; i++)
 		lrg_state_buffer_write_double (buffer, *numbers[i]);
+	if (get_tracks (self) != 0)
+	{
+		gdouble *tracks[TRACKS];
+
+		lrg_state_buffer_write_uint32 (buffer, get_tracks (self));
+		n = list_tracks (self, tracks);
+		for (i = 0; i < n; i++)
+			lrg_state_buffer_write_double (buffer, *tracks[i]);
+	}
 	n = list_parts (self, parts);
 	for (i = 0; i < n; i++)
 		lrg_sim_stateful_save_state (parts[i], buffer);
@@ -2421,7 +2617,7 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 	const guint32              bits = lrg_state_buffer_read_uint32 (buffer);
 	g_autoptr(LrgMotorVehicle) next = NULL;
 	LrgSimStateful            *parts[PARTS];
-	gdouble                   *numbers[NUMBERS], *mine[NUMBERS];
+	gdouble                   *numbers[NUMBERS], *mine[NUMBERS], *tracks[TRACKS];
 	gboolean                   sane;
 	guint                      i, k, n;
 
@@ -2442,6 +2638,21 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 		*numbers[i] = lrg_state_buffer_read_double (buffer);
 		sane = sane && fabs (*numbers[i]) <= 1e12;
 	}
+	if ((bits & 32u) != 0)
+	{
+		const guint32 on = lrg_state_buffer_read_uint32 (buffer);
+
+		n = list_tracks (next, tracks);
+		for (i = 0; i < n; i++)
+		{
+			*tracks[i] = lrg_state_buffer_read_double (buffer);
+			sane = sane && fabs (*tracks[i]) <= 1e12;
+		}
+		sane = sane && on != 0 && on >> (SIDES * n_axles) == 0;
+		for (i = 0; i < n_axles; i++)
+			for (k = 0; k < SIDES; k++)
+				next->axles[i].wheels[k].track.on = (on >> (SIDES * i + k) & 1u) != 0;
+	}
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	sane = sane && is_between (next->controls.throttle, 0.0, 1.0) && is_between (next->controls.brake, 0.0, 1.0) &&
@@ -2450,7 +2661,7 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 	for (i = 0; i < n_axles; i++)
 		for (k = 0; k < SIDES; k++)
 			sane = sane && is_between (next->axles[i].wheels[k].share, 0.0, 1.0) && fabs (next->axles[i].did.height[k]) <= 10.0;
-	if (!sane || (bits & ~(31u | (((1u << n_axles) - 1u) << 8))) != 0)
+	if (!sane || (bits & ~(63u | (((1u << n_axles) - 1u) << 8))) != 0)
 	{
 		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "The state of a vehicle is damaged");
 		return FALSE;
@@ -2464,6 +2675,12 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 	n = list_numbers (self, mine);
 	for (i = 0; i < n; i++)
 		*mine[i] = *numbers[i];
+	for (i = 0; i < n_axles; i++)
+		for (k = 0; k < SIDES; k++)
+		{
+			self->axles[i].wheels[k].track = next->axles[i].wheels[k].track;
+			self->axles[i].wheels[k].leans = next->axles[i].wheels[k].leans;
+		}
 	self->controls.ignition = (bits & 1u) != 0;
 	self->controls.starter = (bits & 2u) != 0;
 	self->centre_locked = (bits & 4u) != 0;

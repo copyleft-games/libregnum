@@ -32,6 +32,8 @@ G_GNUC_INTERNAL void editor_server_register_air (LrgEditorServer *self);
 G_GNUC_INTERNAL void editor_server_register_power (LrgEditorServer *self);
 /* lrg-editor-server-life.c */
 G_GNUC_INTERNAL void editor_server_register_life (LrgEditorServer *self);
+/* lrg-editor-server-ground.c: ground.*. */
+G_GNUC_INTERNAL void editor_server_register_ground (LrgEditorServer *self);
 /* lrg-editor-server-vehicle.c: vehicle.*. */
 G_GNUC_INTERNAL void editor_server_register_vehicle (LrgEditorServer *self);
 /* lrg-editor-server-bench.c: substance.*. */

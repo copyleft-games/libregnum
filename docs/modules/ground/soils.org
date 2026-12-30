@@ -1,0 +1,81 @@
+#+title: Soils
+#+description: What each soil weighs, bears and holds, and where the numbers come from
+#+authors: Zach Podbielniak
+#+categories: libregnum ground
+#+created: 2026-12-29T22:00:00-05:00
+#+updated: 2026-12-29T22:00:00-05:00
+#+version: 0.1
+
+* Soils
+:PROPERTIES:
+:CUSTOM_ID: ground-soils
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Ground]]* > Soils
+#+end_quote
+
+** The six
+:PROPERTIES:
+:CUSTOM_ID: ground-soils-six
+:END:
+| Kind | kg/m3 | Friction | Cohesion Pa | k_c | k_phi | n | Shear m | Packs |
+|------+-------+----------+-------------+-----+-------+---+---------+-------|
+| =sand= | 1600 | 33.0° | 0 | 990 | 1.52e6 | 1.10 | 0.025 | 0.35 |
+| =gravel= | 1750 | 38.0° | 0 | 95.7e3 | 3.27e6 | 1.15 | 0.020 | 0.30 |
+| =loam= | 1500 | 29.0° | 1700 | 5300 | 1.515e6 | 0.70 | 0.025 | 0.55 |
+| =clay= | 1750 | 13.0° | 4140 | 13.2e3 | 692e3 | 0.50 | 0.010 | 0.40 |
+| =mud= | 1780 | 6.0° | 1700 | 1520 | 119e3 | 0.15 | 0.010 | 0.10 |
+| =snow= | 150 | 19.7° | 500 | 6160 | 149e3 | 1.53 | 0.040 | 0.95 |
+
+** What they do
+:PROPERTIES:
+:CUSTOM_ID: ground-soils-laws
+:END:
+- *Sinking* (Bekker): a plate b wide has sunk by z when it presses with (k_c / b + k_phi) z^n. A layer that is only h thick cannot give more than it has: it gives h z / (h + z).
+- *It remembers*: up to the highest pressure it has borne it does not give again. A second car in the same rut hardly sinks.
+- *Where it goes*: the part =packs= is pressed together, up to =tightest=. The rest comes out sideways and lies beside the rut. It comes from the layers that the wheel goes through, from the top on: below 5 cm of another soil nothing comes up, it is pressed together or gives way below.
+- *Deeper layers* get less: the load spreads by one in two on each side.
+- *Holding* (Janosi and Hanamoto): a slip of s gives 1 - exp(-s / shear) of the most, which is cohesion + pressure tan(friction).
+- *At the rim*: a column that a tire, a track or a blade covers in part is pressed or cut by that part. So a wall at an angle to the columns is a line, and going there again changes nothing.
+- *Loose is loose*: what was dug, poured, thrown or pushed aside lies less dense and has lost most of its cohesion. The density of its layer tells. Pressed as tight as it was, it holds again. On firm soil of its kind it is a layer of its own. A place has room for four layers: when a fifth would come, loose layers of one kind come together, else what comes is mixed into the loose soil on top, and the mixture is then what most of it is. So the masses of two soils may shift a little; the sum never does.
+- *Posts*: a column that stands out to all sides stands no higher than it is wide. A guess.
+- *Heaps*: loose soil comes to rest where the tangent of its slope is tan(friction) + cohesion / (weight of 0.7 m of it), at most 45 degrees: loam 37, clay 33, mud 14, snow 45, sand 33, gravel 38. What is poured in one place lies like that at once.
+- *Sliding*: a slope of firm soil that is steeper than its friction, and higher than its cohesion holds, slides until it is not.
+
+** Your own
+:PROPERTIES:
+:CUSTOM_ID: ground-soils-own
+:END:
+For =LrgGround= in code; the components have the six.
+
+#+begin_src c
+static guint
+add_moon_dust (LrgGround *ground)
+{
+	LrgGroundSoil     dust;
+	guint             index = 0;
+	g_autoptr(GError) error = NULL;
+
+	lrg_ground_soil_init (&dust, LRG_GROUND_SOIL_SAND);
+	dust.cohesion = 170.0;
+	dust.angle = 35.0 * G_PI / 180.0;
+	dust.k_c = 1400.0;
+	dust.k_phi = 820e3;
+	dust.n = 1.0;
+	dust.shear = 0.018;
+	/* it says what is wrong with numbers that cannot be */
+	if (!lrg_ground_add_soil (ground, &dust, &index, &error))
+		g_printerr ("%s\n", error->message);
+	return index;
+}
+#+end_src
+
+** Sources and guesses
+:PROPERTIES:
+:CUSTOM_ID: ground-soils-sources
+:END:
+- k_c, k_phi and n of sand, clay, mud (lean clay with 32 % of water) and snow: table A2 of Abdolmohammadi et al. 2025, arXiv 2506.22579. Loam, and friction, cohesion and shear of loam and clay: table VI of arXiv 1908.00130.
+- Gravel: the numbers of compact dry sand. A guess.
+- Cohesion of mud: where a soil begins to flow (Vardanega and Gan 2023).
+- Guesses: how loose each lies when dug, how tight it gets, how much packs, the form of the law for thin layers, the 0.7 m by which loose soil heaps up, and the 5 cm that keep down what is below.
+- Published values for one soil differ by several times from place to place. Take these as one place each.

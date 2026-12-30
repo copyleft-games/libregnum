@@ -1,0 +1,136 @@
+# excavator.machine.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# How the parts of the machine move. The format is in docs/modules/automotive/models.org.
+# All points are in the frame of the machine, metres, with every part as it is modelled.
+version: 1
+name: excavator
+mass: 21000
+center: [-0.35, 1.15, 0]
+joints:
+  - {node: upper, on: excavator, at: [0, 1.04, 0], axis: [0, 1, 0], drive: motor, speed: 1.2}
+  - {node: boom, on: upper, at: [0.15, 1.78, 0], axis: [0, 0, 1], limits: [-1.1519, 0.5585], drive: cylinders, speed: 0.45}
+  - {node: stick, on: boom, at: [5.0863, 4.63, 0], axis: [0, 0, 1], limits: [-0.6981, 1.2566], drive: cylinders, speed: 0.7}
+  - {node: bucket, on: stick, at: [5.5934, 1.7544, 0], axis: [0, 0, 1], limits: [-1.309, 0.8727], drive: links, speed: 1.1}
+cylinders:
+  - name: boom-cylinder-right
+    barrel: boom-cylinder-right-barrel
+    on: upper
+    from: [0.7, 1.25, 0.36]
+    rod: boom-cylinder-right-rod
+    to-node: boom
+    to: [2.1917, 3.4437, 0.36]
+    pin: [0, 0, 1]
+    length: [1.9169, 3.0377]
+    bore: 0.1238
+    rod-diameter: 0.092
+    moves: boom
+  - name: boom-cylinder-left
+    barrel: boom-cylinder-left-barrel
+    on: upper
+    from: [0.7, 1.25, -0.36]
+    rod: boom-cylinder-left-rod
+    to-node: boom
+    to: [2.1917, 3.4437, -0.36]
+    pin: [0, 0, 1]
+    length: [1.9169, 3.0377]
+    bore: 0.1238
+    rod-diameter: 0.092
+    moves: boom
+  - name: stick-cylinder
+    barrel: stick-cylinder-barrel
+    on: boom
+    from: [1.9117, 3.9287, 0]
+    rod: stick-cylinder-rod
+    to-node: stick
+    to: [4.988, 5.4758, 0]
+    pin: [0, 0, 1]
+    length: [2.4961, 3.9072]
+    bore: 0.141
+    rod-diameter: 0.1
+    moves: stick
+  - name: bucket-cylinder
+    barrel: bucket-cylinder-barrel
+    on: stick
+    from: [5.5955, 4.1613, 0]
+    rod: bucket-cylinder-rod
+    to-node: bucket-rocker
+    to: [6.0972, 2.4645, 0]
+    pin: [0, 0, 1]
+    length: [1.4438, 2.2434]
+    bore: 0.117
+    rod-diameter: 0.086
+    moves: bucket
+links:
+  - name: bucket
+    rocker: bucket-rocker
+    rocker-on: stick
+    rocker-at: [5.5361, 2.252, 0]
+    link: bucket-link
+    link-on: bucket
+    link-at: [5.9873, 1.8238, 0]
+    meets: [6.0972, 2.4645, 0]
+    moves: bucket
+tracks:
+  - side: left
+    node: track-left
+    shoe: vehicles/excavator/track-shoe.mesh.yaml
+    material: vehicles/common/track.rmat
+    count: 48
+    teeth: 11
+    pitch: 0.19
+    width: 0.6
+    height: 0.105
+    z: -1.19
+    offset: 0.1308
+    circles:
+      - {node: sprocket-left, x: -1.8, y: 0.472, radius: 0.337}
+      - {node: carrier-left-1, x: -0.75, y: 0.735, radius: 0.105}
+      - {node: carrier-left-2, x: 0.65, y: 0.735, radius: 0.105}
+      - {node: idler-left, x: 1.7409, y: 0.44, radius: 0.31}
+      - {node: roller-left-1, x: 1.26, y: 0.25, radius: 0.145}
+      - {node: roller-left-2, x: 0.9, y: 0.25, radius: 0.145}
+      - {node: roller-left-3, x: 0.54, y: 0.25, radius: 0.145}
+      - {node: roller-left-4, x: 0.18, y: 0.25, radius: 0.145}
+      - {node: roller-left-5, x: -0.18, y: 0.25, radius: 0.145}
+      - {node: roller-left-6, x: -0.54, y: 0.25, radius: 0.145}
+      - {node: roller-left-7, x: -0.9, y: 0.25, radius: 0.145}
+      - {node: roller-left-8, x: -1.26, y: 0.25, radius: 0.145}
+  - side: right
+    node: track-right
+    shoe: vehicles/excavator/track-shoe.mesh.yaml
+    material: vehicles/common/track.rmat
+    count: 48
+    teeth: 11
+    pitch: 0.19
+    width: 0.6
+    height: 0.105
+    z: 1.19
+    offset: 0.1308
+    circles:
+      - {node: sprocket-right, x: -1.8, y: 0.472, radius: 0.337}
+      - {node: carrier-right-1, x: -0.75, y: 0.735, radius: 0.105}
+      - {node: carrier-right-2, x: 0.65, y: 0.735, radius: 0.105}
+      - {node: idler-right, x: 1.7409, y: 0.44, radius: 0.31}
+      - {node: roller-right-1, x: 1.26, y: 0.25, radius: 0.145}
+      - {node: roller-right-2, x: 0.9, y: 0.25, radius: 0.145}
+      - {node: roller-right-3, x: 0.54, y: 0.25, radius: 0.145}
+      - {node: roller-right-4, x: 0.18, y: 0.25, radius: 0.145}
+      - {node: roller-right-5, x: -0.18, y: 0.25, radius: 0.145}
+      - {node: roller-right-6, x: -0.54, y: 0.25, radius: 0.145}
+      - {node: roller-right-7, x: -0.9, y: 0.25, radius: 0.145}
+      - {node: roller-right-8, x: -1.26, y: 0.25, radius: 0.145}
+levers:
+  - {node: lever-left, ahead: [-stick-cylinder-barrel.lever], side: [-upper.motor-velocity]}
+  - {node: lever-right, ahead: [-boom-cylinder-right-barrel.lever], side: [-bucket-cylinder-barrel.lever]}
+tools:
+  - node: bucket
+    kind: bucket
+    edge-from: [5.2155, 0.3441, -0.59]
+    edge-to: [5.2155, 0.3441, 0.59]
+    volume: 0.8
+    heaped: 1.05
+    mouth-from: [5.5313, 1.5225, 0]
+    mouth-to: [5.2155, 0.3441, 0]

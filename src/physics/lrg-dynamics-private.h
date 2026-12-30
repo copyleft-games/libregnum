@@ -107,6 +107,11 @@ G_GNUC_INTERNAL guint lrg_dyn_get_body_contacts (LrgDynamicsWorld *self, guint b
  * on the ground by muscles.  Nothing changes for a world in which nobody asks. */
 G_GNUC_INTERNAL void lrg_dyn_set_careful (LrgDynamicsWorld *self, guint body_id, guint rounds);
 
+/* The same for as long as a constraint acts, and for both of its bodies: a stiff push in a
+ * chain of joints, as that of a cylinder. */
+G_GNUC_INTERNAL void  _lrg_physics_constraint_set_rounds (LrgPhysicsConstraint *self, guint rounds);
+G_GNUC_INTERNAL guint _lrg_physics_constraint_get_rounds (LrgPhysicsConstraint *self);
+
 /* Refresh body->inv_inertia = R * inv_inertia_local * R^T. */
 G_GNUC_INTERNAL void lrg_dyn_solver_body_update_inertia (LrgSolverBody *body);
 

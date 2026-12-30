@@ -391,6 +391,78 @@ test_joints (void)
 	g_assert_cmpfloat_with_epsilon (d, 2.0f, 0.05f);
 }
 
+/* rad that @arm is turned about y */
+static gfloat
+get_turn (LrgEntity3D *arm)
+{
+	gfloat q[4];
+
+	lrg_entity3d_get_world_rotation (arm, q);
+	return 2.0f * atan2f (q[1], q[3]);
+}
+
+/* Two machines with the same names: each arm finds its own post, may overlap it, and its
+ * limits stay where they are however often its motor is told another speed. */
+static void
+test_joint_motor (void)
+{
+	g_autoptr(LrgWorld3D) world = physics_world ();
+	LrgEntity3D          *arms[2];
+	LrgJointComponent    *joints[2];
+	gboolean              collide;
+	g_autofree gchar     *name = NULL;
+	guint                 i, k;
+
+	for (i = 0; i < 2; i++)
+	{
+		LrgEntity3D                 *machine = add_entity (world, "machine", 0.0f, 5.0f, 20.0f * (gfloat) i);
+		g_autoptr(LrgEntity3D)       post = lrg_entity3d_new_with_name ("post");
+		g_autoptr(LrgEntity3D)       arm = lrg_entity3d_new_with_name ("arm");
+		g_autoptr(LrgJointComponent) hinge = lrg_joint_component_new (LRG_JOINT_HINGE);
+
+		lrg_entity3d_add_child (machine, post);
+		lrg_entity3d_add_child (machine, arm);
+		add_body (post, LRG_DYNAMICS_BODY_STATIC, lrg_collider_component3d_new_box (0.5f, 0.5f, 0.5f));
+		g_object_set (add_body (arm, LRG_DYNAMICS_BODY_DYNAMIC, lrg_collider_component3d_new_box (0.6f, 0.2f, 0.2f)), "gravity-factor", 0.0, NULL);
+		g_object_set (hinge, "target-name", "post", "collide", i == 0 ? FALSE : TRUE, "limits-enabled", TRUE, "limit-min", -0.5, "limit-max", 0.5,
+		              "motor-max-force", 100.0, NULL);
+		lrg_entity3d_add_component (arm, LRG_COMPONENT (hinge));
+		arms[i] = arm;
+		joints[i] = hinge;
+	}
+	run (world, 0.2f);
+	for (i = 0; i < 2; i++)
+		g_assert_true (lrg_joint_component_get_target (joints[i]) == lrg_entity3d_find_child (lrg_entity3d_get_parent (arms[i]), "post", FALSE));
+	g_object_get (joints[0], "target-name", &name, "collide", &collide, NULL);
+	g_assert_cmpstr (name, ==, "post");
+	g_assert_false (collide);
+	/* those that may touch are pushed about by it; the other stands as it was put */
+	g_assert_cmpfloat_with_epsilon (get_turn (arms[0]), 0.0f, 1e-4f);
+	g_assert_cmpuint (lrg_dynamics_world_get_contact_count (lrg_world3d_get_physics (world)), >, 0);
+	g_object_set (joints[1], "collide", FALSE, NULL);
+	run (world, 0.2f);
+	g_assert_cmpuint (lrg_dynamics_world_get_contact_count (lrg_world3d_get_physics (world)), ==, 0);
+	/* there and back, in many small changes of speed */
+	for (k = 0; k < 20; k++)
+	{
+		LrgJoint *was = lrg_joint_component_get_joint (joints[0]);
+
+		g_object_set (joints[0], "motor-velocity", 1.0 + 0.1 * (gdouble) k, NULL);
+		run (world, 0.05f);
+		g_assert_true (lrg_joint_component_get_joint (joints[0]) == was);
+	}
+	run (world, 1.0f);
+	g_assert_cmpfloat_with_epsilon (fabsf (get_turn (arms[0])), 0.5f, 0.02f);
+	/* it came to rest there, and hears a new speed nevertheless */
+	g_object_set (joints[0], "motor-velocity", -1.0, NULL);
+	run (world, 0.5f);
+	g_assert_cmpfloat (fabsf (get_turn (arms[0])), <, 0.2f);
+	/* without the joint they collide again */
+	lrg_component_set_enabled (LRG_COMPONENT (joints[0]), FALSE);
+	run (world, 0.05f);
+	g_assert_cmpuint (lrg_dynamics_world_get_contact_count (lrg_world3d_get_physics (world)), >, 0);
+}
+
 /* ==========================================================================
  * The node physics block: round trip, instantiation, prefabs
  * ========================================================================== */
@@ -908,6 +980,7 @@ main (int   argc,
 	g_test_add_func ("/physics-bodies/kinematic", test_kinematic);
 	g_test_add_func ("/physics-bodies/triggers", test_triggers);
 	g_test_add_func ("/physics-bodies/joints", test_joints);
+	g_test_add_func ("/physics-bodies/joint-motor", test_joint_motor);
 	g_test_add_func ("/physics-bodies/level-round-trip", test_level_round_trip);
 	g_test_add_func ("/physics-bodies/level-instantiate", test_level_instantiate);
 	g_test_add_func ("/physics-bodies/prefab-body", test_prefab_body);

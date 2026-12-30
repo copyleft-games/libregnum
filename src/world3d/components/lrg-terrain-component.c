@@ -23,7 +23,7 @@
 #include <raylib.h>
 #include <rlgl.h>
 
-#include "lrg-terrain-component.h"
+#include "lrg-terrain-component-private.h"
 #include "../lrg-entity3d.h"
 #include "../lrg-world3d.h"
 #include "../lrg-world3d-physics-private.h"
@@ -66,6 +66,10 @@ struct _LrgTerrainComponent
 	guint             body_id;
 	gboolean          body_dirty;
 	guint64           synced_version;
+	gboolean          cut;         /* ground of its own lies from cut_low to cut_high, */
+	gint              cut_low[2];  /* which are samples of the asset */
+	gint              cut_high[2];
+	LrgGroundRenderer *ground;     /* weak: draws that ground */
 
 	gdouble           time;        /* a float stands still after some days */
 };
@@ -422,6 +426,9 @@ lrg_terrain_component_collect_render (LrgComponent  *component,
 			flags = LRG_RENDER_ITEM_FLAG_RECEIVE_SHADOW;
 			if (self->cast_shadows)
 				flags |= LRG_RENDER_ITEM_FLAG_CAST_SHADOW;
+			/* cut anew for each picture */
+			if (self->ground != NULL)
+				flags |= LRG_RENDER_ITEM_FLAG_CHANGES;
 			item.flags = (LrgRenderItemFlags) flags;
 			if (self->layer >= 0)
 				item.layer = (guint) self->layer;
@@ -488,6 +495,27 @@ build_body (LrgTerrainComponent *self,
 	{
 		g_warning ("LrgTerrainComponent: no heightfield: %s", error->message);
 		return;
+	}
+	if (self->cut)
+	{
+		/* a cell has no triangles when one of its samples is a hole */
+		const gint         n_x = self->cut_high[0] - self->cut_low[0] - 1;
+		const gint         n_z = self->cut_high[1] - self->cut_low[1] - 1;
+		g_autofree gfloat *holes = NULL;
+		gint               i;
+
+		if (n_x > 0 && n_z > 0)
+		{
+			holes = g_new (gfloat, (gsize) n_x * (gsize) n_z);
+			for (i = 0; i < n_x * n_z; i++)
+				holes[i] = LRG_PHYSICS_HEIGHTFIELD_HOLE;
+			if (!lrg_physics_shape_heightfield_set_heights (shape, (guint) self->cut_low[0] + 1u, (guint) self->cut_low[1] + 1u, (guint) n_x, (guint) n_z,
+			                                                holes, (guint) (n_x * n_z), &error))
+			{
+				g_warning ("LrgTerrainComponent: %s", error->message);
+				g_clear_error (&error);
+			}
+		}
 	}
 	_lrg_physics_body_desc_init (&desc);
 	desc.kind = LRG_DYNAMICS_BODY_STATIC;
@@ -590,6 +618,7 @@ lrg_terrain_component_finalize (GObject *object)
 {
 	LrgTerrainComponent *self = LRG_TERRAIN_COMPONENT (object);
 
+	g_clear_weak_pointer (&self->ground);
 	g_free (self->asset_path);
 	G_OBJECT_CLASS (lrg_terrain_component_parent_class)->finalize (object);
 }
@@ -1004,4 +1033,60 @@ gfloat
 _lrg_terrain_component_get_time (LrgComponent *component)
 {
 	return (gfloat)LRG_TERRAIN_COMPONENT (component)->time;
+}
+
+gboolean
+_lrg_terrain_component_set_cut (LrgTerrainComponent *self,
+                                gdouble             *low,
+                                gdouble             *high)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	gfloat        m[16];
+	gfloat        cell;
+	guint         samples[2];
+	guint         i;
+
+	if (low == NULL || high == NULL)
+	{
+		self->body_dirty = self->body_dirty || self->cut;
+		self->cut = FALSE;
+		return TRUE;
+	}
+	if (entity == NULL || ensure_asset (self) == NULL)
+		return FALSE;
+	lrg_entity3d_get_world_matrix (entity, m);
+	if (fabsf (m[1]) + fabsf (m[2]) + fabsf (m[4]) + fabsf (m[6]) + fabsf (m[8]) + fabsf (m[9]) > 1e-5f || !(m[0] > 0.0f) || !(m[10] > 0.0f))
+		return FALSE;
+	cell = lrg_terrain_asset_get_chunk_size (self->asset) / (gfloat) lrg_terrain_asset_get_resolution (self->asset);
+	lrg_terrain_asset_get_chunks (self->asset, &samples[0], &samples[1]);
+	samples[0] *= lrg_terrain_asset_get_resolution (self->asset);
+	samples[1] *= lrg_terrain_asset_get_resolution (self->asset);
+	for (i = 0; i < 2u; i++)
+	{
+		const gdouble step = (gdouble) cell * m[10u * i];
+		const gdouble from = m[12u + 2u * i];
+
+		self->cut_low[i] = (gint) CLAMP (floor ((low[i] - from) / step + 1e-6), 0.0, (gdouble) samples[i]);
+		self->cut_high[i] = (gint) CLAMP (ceil ((high[i] - from) / step - 1e-6), 0.0, (gdouble) samples[i]);
+		if (self->cut_high[i] <= self->cut_low[i])
+			return FALSE;
+		low[i] = from + self->cut_low[i] * step;
+		high[i] = from + self->cut_high[i] * step;
+	}
+	self->cut = TRUE;
+	self->body_dirty = TRUE;
+	return TRUE;
+}
+
+void
+_lrg_terrain_component_set_ground_renderer (LrgTerrainComponent *self,
+                                            LrgGroundRenderer   *renderer)
+{
+	g_set_weak_pointer (&self->ground, renderer);
+}
+
+LrgGroundRenderer *
+_lrg_terrain_component_get_ground_renderer (LrgTerrainComponent *self)
+{
+	return self->ground;
 }

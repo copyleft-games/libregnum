@@ -1,0 +1,9 @@
+# snorkel.mesh.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See snorkel.shape.yaml.
+shape: snorkel.shape.yaml
+cell-size: 0.008
+simplify: 0.0005

@@ -131,6 +131,8 @@ nodes:
       - name: body
         guid: 9e0a0002-0000-4000-8000-000000000002
         visual: {kind: mesh_asset, asset: vehicles/coupe/body.mesh.yaml, material: vehicles/coupe/paint.rmat}
+        components:
+          - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
         children:
           - name: body-trim
             guid: 9e0a0002-0000-4000-8000-000000000003
@@ -164,6 +166,8 @@ nodes:
             guid: 9e0a0002-0000-4000-8000-00000000000b
             transform: {location: [0.7, 0.87, 0]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/bonnet.mesh.yaml, material: vehicles/coupe/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
           - name: rear-window
             guid: 9e0a0002-0000-4000-8000-00000000000c
             transform: {location: [-0.95, 1.235, 0]}
@@ -172,6 +176,8 @@ nodes:
             guid: 9e0a0002-0000-4000-8000-00000000000d
             transform: {location: [-1.68, 0.9, 0]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/boot.mesh.yaml, material: vehicles/coupe/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: boot-trim
                 guid: 9e0a0002-0000-4000-8000-00000000000e
@@ -180,6 +186,8 @@ nodes:
             guid: 9e0a0002-0000-4000-8000-00000000000f
             transform: {location: [0.48, 0.6, -0.841]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/door-left.mesh.yaml, material: vehicles/coupe/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: door-trim-left
                 guid: 9e0a0002-0000-4000-8000-000000000010
@@ -191,6 +199,8 @@ nodes:
                 guid: 9e0a0002-0000-4000-8000-000000000012
                 transform: {location: [-0.29, 0.305, 0.051]}
                 visual: {kind: mesh_asset, asset: vehicles/common/mirror-left.mesh.yaml, material: vehicles/coupe/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
                 children:
                   - name: mirror-glass-left
                     guid: 9e0a0002-0000-4000-8000-000000000013
@@ -200,6 +210,8 @@ nodes:
             guid: 9e0a0002-0000-4000-8000-000000000014
             transform: {location: [0.48, 0.6, 0.841]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/door-right.mesh.yaml, material: vehicles/coupe/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: door-trim-right
                 guid: 9e0a0002-0000-4000-8000-000000000015
@@ -211,6 +223,8 @@ nodes:
                 guid: 9e0a0002-0000-4000-8000-000000000017
                 transform: {location: [-0.29, 0.305, -0.051]}
                 visual: {kind: mesh_asset, asset: vehicles/common/mirror-right.mesh.yaml, material: vehicles/coupe/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
                 children:
                   - name: mirror-glass-right
                     guid: 9e0a0002-0000-4000-8000-000000000018
@@ -220,6 +234,8 @@ nodes:
             guid: 9e0a0002-0000-4000-8000-000000000019
             transform: {location: [1.64, 0.45, 0]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/bumper-front.mesh.yaml, material: vehicles/coupe/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: bumper-trim-front
                 guid: 9e0a0002-0000-4000-8000-00000000001a
@@ -228,6 +244,8 @@ nodes:
             guid: 9e0a0002-0000-4000-8000-00000000001b
             transform: {location: [-1.6, 0.45, 0]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/bumper-rear.mesh.yaml, material: vehicles/coupe/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: bumper-trim-rear
                 guid: 9e0a0002-0000-4000-8000-00000000001c

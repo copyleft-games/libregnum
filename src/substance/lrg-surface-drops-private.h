@@ -42,6 +42,13 @@ G_GNUC_INTERNAL void  _lrg_surface_drops_set_soaked_shown (LrgSurfaceDrops *self
  * beside it. */
 G_GNUC_INTERNAL LrgConditionStore *_lrg_condition_component_get_place (LrgConditionComponent  *self,
                                                                        LrgConditionSurface   **out_surface);
+/* lrg_condition_component_happen() with a layer that is @wet: 0 dry .. 1 fresh */
+G_GNUC_INTERNAL gdouble            _lrg_condition_component_splash (LrgConditionComponent *self,
+                                                                    const gchar           *name,
+                                                                    const gfloat          *position,
+                                                                    gdouble                radius,
+                                                                    gdouble                amount,
+                                                                    gdouble                wet);
 
 /* kg that lie on a thing and in it by its surface-drops3d and are not in its condition,
  * 0 without one; and m2 of its surface. */

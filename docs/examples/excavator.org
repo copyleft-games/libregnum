@@ -1,0 +1,57 @@
+#+title: An Excavator Digs a Hole
+#+description: examples/excavator.c: an excavator digs a hole and piles up what comes out
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-30T12:00:00-05:00
+#+updated: 2026-12-30T12:00:00-05:00
+#+version: 0.47
+
+* An Excavator Digs a Hole
+:PROPERTIES:
+:CUSTOM_ID: excavator
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > An Excavator Digs a Hole
+#+end_quote
+
+Four buckets of up to 1.7 tonnes. The excavator reaches out, draws the bucket through the soil, curls it, swings and lets it run out. The hole gets 1.8 m deep, through loam into clay.
+
+[[file:images/excavator.png]]
+
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: excavator-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/excavator
+build/release/examples/excavator --film excavator.mp4
+build/release/examples/excavator --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]].
+
+** How it is worked
+:PROPERTIES:
+:CUSTOM_ID: excavator-how
+:END:
+=examples/example-digger.h= turns "put the teeth there, tilted so" into four levers, as a practised hand does. The rest is oil: a pump with a limit feeds the cylinders ([[file:../modules/machine/hydraulics.org][hydraulics]]), so all of them at once are slower than one alone.
+
+What is in the bucket weighs on the arm and is drawn as lumps. The heap runs out to the slope that dug soil has.
+
+** What it switches on
+:PROPERTIES:
+:CUSTOM_ID: excavator-systems
+:END:
+=hydraulics3d=, =cylinder3d=, =ground-tool3d=, =machine-parts3d= and =machine-sound3d=. The level is =data/excavator.rlevel=: 0.7 m of loam on clay.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: excavator-see-also
+:END:
+- [[file:../modules/ground/tools.org][Blades and buckets]]
+- [[file:../modules/machine/hydraulics.org][Hydraulics]]
+- [[file:../guides/earthmoving.org][Moving earth]]
+- [[file:bulldozer.org][A Bulldozer Cuts a Slot]]

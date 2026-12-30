@@ -1,0 +1,24 @@
+# snorkel.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The snorkel: the engine breathes at the height of the roof.
+version: 1
+shape:
+  type: union
+  location: [-1.02, -1.12, -0.87]
+  children:
+    - type: union
+      color: [0.028, 0.028, 0.03]
+      smooth: 0.015
+      children:
+        - {type: box, size: [0.3, 0.15, 0.045], round: 0.018, location: [1.02, 1.12, 0.875]}
+        - {type: capsule, from: [0.95, 1.16, 0.9], to: [0.925, 1.3, 0.895], radius: 0.036}
+        - {type: capsule, from: [0.925, 1.3, 0.895], to: [0.5, 1.815, 0.815], radius: 0.036}
+        - {type: capsule, from: [0.5, 1.815, 0.815], to: [0.485, 1.92, 0.81], radius: 0.036}
+        - type: subtract
+          children:
+            - {type: box, size: [0.13, 0.13, 0.115], round: 0.03, location: [0.51, 1.985, 0.808]}
+            - {type: box, size: [0.05, 0.095, 0.085], location: [0.58, 1.985, 0.808]}
+        - {type: box, size: [0.03, 0.05, 0.09], round: 0.008, location: [0.76, 1.52, 0.845]}

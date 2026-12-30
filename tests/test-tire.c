@@ -965,11 +965,62 @@ test_off (void)
 		g_assert_true (lrg_tire_step (one, &in, DT, &a));
 		in.air_temperature = -30.0;
 		in.ground_temperature = 70.0;
+		in.ground_length = 1.0;
 		g_assert_true (lrg_tire_step (two, &in, DT, &b));
 		g_assert_cmpmem (&a, sizeof a, &b, sizeof b);
 	}
 	near (lrg_tire_get_temperature (two), 300.0, 0.0);
 	near (lrg_tire_get_tread_depth (two), 0.008, 0.0);
+}
+
+/* Pull by slip in soil beside Janosi and Hanamoto, 1 - K / (s L) (1 - exp (-s L / K)) */
+static void
+test_soil (void)
+{
+	static const gdouble slips[] = { 0.05, 0.1, 0.2, 0.4, 0.8 };
+	g_autoptr(LrgTire)   tire = make ("205/55R16");
+	LrgTireInput         in;
+	LrgTireOutput        out;
+	gdouble              worst = 0.0;
+	guint                i, k;
+
+	lrg_tire_input_init (&in);
+	in.load = 4000.0;
+	in.vx = 5.0;
+	in.friction = 0.6;
+	in.ground_give = 0.025;
+	in.ground_length = 0.3;
+	for (i = 0; i < G_N_ELEMENTS (slips); i++)
+	{
+		const gdouble by = slips[i] * in.ground_length / in.ground_give;
+		const gdouble hand = 0.6 * in.load * (1.0 - (1.0 - exp (-by)) / by);
+
+		lrg_tire_reset (tire);
+		in.spin = in.vx / (1.0 - slips[i]);
+		for (k = 0; k < 3; k++)
+		{
+			/* the radius that it rolls on is only known afterwards */
+			guint n;
+
+			for (n = 0; n < 480; n++)
+				g_assert_true (lrg_tire_step (tire, &in, DT, &out));
+			in.spin = in.vx / (1.0 - slips[i]) / out.effective_radius;
+		}
+		g_test_message ("slip %.2f: %.0f N, by hand %.0f", slips[i], out.fx, hand);
+		worst = MAX (worst, fabs (out.fx - hand) / (0.6 * in.load));
+	}
+	g_assert_cmpfloat (worst, <, 0.1);
+	/* the rubber has no say in it: a worn tire pulls as much */
+	{
+		const gdouble before = out.fx;
+
+		g_assert_true (lrg_tire_set_tread_depth (tire, 0.0));
+		for (k = 0; k < 480; k++)
+			g_assert_true (lrg_tire_step (tire, &in, DT, &out));
+		near (out.fx, before, 0.02 * before);
+	}
+	in.ground_give = NAN;
+	g_assert_false (lrg_tire_step (tire, &in, DT, &out));
 }
 
 /* ==========================================================================
@@ -1314,5 +1365,6 @@ main (int   argc,
 	g_test_add_func ("/tire/damaged", test_damaged);
 	g_test_add_func ("/tire/nonsense", test_nonsense);
 	g_test_add_func ("/tire/cost", test_cost);
+	g_test_add_func ("/tire/soil", test_soil);
 	return g_test_run ();
 }

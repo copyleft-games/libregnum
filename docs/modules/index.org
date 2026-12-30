@@ -238,11 +238,17 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :END:
 =LrgCircuit= solves sources, wires, switches, transformers, loads and batteries exactly, with books of the energy ([[file:electric/circuit.org][circuit.org]]); fuses, breakers and residual-current devices open by their standards ([[file:electric/protection.org][protection.org]]).
 
-*** [[file:machine/index.org][Machine Module]] - Shafts, gears, belts, winches, motors and generators
+*** [[file:machine/index.org][Machine Module]] - Shafts, gears, belts, winches, motors, generators and hydraulics
 :PROPERTIES:
 :CUSTOM_ID: machine-module
 :END:
-=LrgDriveTrain= turns shafts that gears, belts, clutches, freewheels and differentials join ([[file:machine/drive-train.org][drive-train.org]]); motors draw by their load and feed when they are driven ([[file:machine/motors.org][motors.org]]).
+=LrgDriveTrain= turns shafts that gears, belts, clutches, freewheels and differentials join ([[file:machine/drive-train.org][drive-train.org]]); motors draw by their load and feed when they are driven ([[file:machine/motors.org][motors.org]]). =LrgHydraulics= is oil under pressure between pumps, levers and cylinders ([[file:machine/hydraulics.org][hydraulics.org]]).
+
+*** [[file:ground/index.org][Ground Module]] - Ground that gives: ruts, digging, soils in layers
+:PROPERTIES:
+:CUSTOM_ID: ground-module
+:END:
+=LrgGround= keeps soil in columns of layers and counts every milligram ([[file:ground/soils.org][soils.org]]); =ground3d= puts it in a level, where wheels sink in ([[file:ground/tires-in-soil.org][tires-in-soil.org]]).
 
 *** [[file:automotive/index.org][Automotive Module]] - Vehicles that are worked out: suspension, tires, engine, gearbox, driver aids
 :PROPERTIES:

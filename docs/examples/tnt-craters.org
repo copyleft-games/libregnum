@@ -1,0 +1,63 @@
+#+title: Craters
+#+description: examples/tnt-craters.c: charges of different size and depth, and the holes they leave
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-30T12:00:00-05:00
+#+updated: 2026-12-30T12:00:00-05:00
+#+version: 0.47
+
+* Craters
+:PROPERTIES:
+:CUSTOM_ID: tnt-craters
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Craters
+#+end_quote
+
+Four charges of TNT, one after the other. What flies comes down again and lies there: the books of the ground balance to the milligram.
+
+| Charge | Across | Deep | Lip |
+|--------+--------+------+-----|
+| 1 kg, lying there | 0.6 m | 0.13 m | 4 cm |
+| 8 kg, lying there | 1.2 m | 0.27 m | 8 cm |
+| 8 kg, 0.95 m deep | 3.8 m | 0.77 m | 25 cm |
+| 40 kg, 1.5 m deep | 7.4 m | 1.45 m | 49 cm |
+
+[[file:images/tnt-craters.png]]
+
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: tnt-craters-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/tnt-craters
+build/release/examples/tnt-craters --film tnt-craters.mp4
+build/release/examples/tnt-craters --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]].
+
+** What it shows
+:PROPERTIES:
+:CUSTOM_ID: tnt-craters-how
+:END:
+Eight times the charge makes a hole twice as wide, and the same charge a metre down makes it three times as wide again, because it lifts the soil and does not only blow over it. The laws and their sources are in [[file:../modules/ground/blasts.org][blasts]]. The clods fly as bodies that fall where they fall; the dust and the smoke are only seen.
+
+The rumble after each bang is =echo= of =air-charge3d=.
+
+** What it switches on
+:PROPERTIES:
+:CUSTOM_ID: tnt-craters-systems
+:END:
+=ground3d= and =air-charge3d=. The level is =data/craters.rlevel=: 0.6 m of loam on clay. Its films are loud: the bang is cut to what a loudspeaker can do by =full-scale= of =air-sound3d=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: tnt-craters-see-also
+:END:
+- [[file:../modules/ground/blasts.org][Blasts in the ground]]
+- [[file:../modules/air/blast.org][Blasts in the air]]
+- [[file:excavator.org][An Excavator Digs a Hole]]

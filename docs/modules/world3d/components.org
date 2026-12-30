@@ -1088,19 +1088,21 @@ Kinds: =convex= builds a quickhull from the mesh's vertices (any body kind); =me
 :PROPERTIES:
 :CUSTOM_ID: joint-component
 :END:
-Registry name =joint3d=. A joint between the entity's body (its rigid body, or the static body of its colliders) and a target entity's body, or the fixed world when there is no target. The target is an entity (=target=, weak) or a GUID (=target-guid=) looked up in the world every fixed update until it exists, so a level can list joints to nodes instantiated after it. The frame is authored in the entity's local space (=anchor=, =axis=) and turned into world space when the joint is built: the joint is at rest in the pose the bodies have at that moment.
+Registry name =joint3d=. A joint between the entity's body (its rigid body, or the static body of its colliders) and a target entity's body, or the fixed world when there is no target. The target is an entity (=target=, weak) or a GUID (=target-guid=) looked up in the world every fixed update until it exists, so a level can list joints to nodes instantiated after it. The frame is authored in the entity's local space (=anchor=, =axis=) and turned into world space when the joint is built: the joint is at rest in the pose the bodies have at that moment. Limits count how the target turns or moves as seen from the entity.
 
 | Property                    | Type           | Default | Meaning                                                               |
 |-----------------------------+----------------+---------+-----------------------------------------------------------------------|
 | =kind=                      | =LrgJointKind= | =point= | =fixed=, =point=, =hinge=, =slider=, =distance=, =cone=, =swing-twist=, =six-dof= |
 | =target=                    | LrgEntity3D    | NULL    | the other entity                                                      |
 | =target-guid=               | string         | NULL    | its GUID; NULL with no =target= = the world                            |
+| =target-name=               | string         | NULL    | or its name; the nearest one of that name counts, so a prefab can be in a level twice; it may be a pin or an eye on a body, which the joint then holds (0.47) |
+| =collide=                   | bool           | true    | false: the two bodies never touch each other, for parts that overlap at their joint (0.47) |
 | =anchor-x= / =-y= / =-z=    | float          | 0       | pivot, entity-local                                                   |
 | =axis-x= / =-y= / =-z=      | float          | 0, 1, 0 | hinge / slider / twist axis, entity-local, unit                       |
 | =limits-enabled=            | bool           | false   |                                                                       |
 | =limit-min=, =limit-max=    | float          | 0       | see the table below                                                   |
 | =spring-frequency=, =spring-damping= | float | 0, 1    | soft limits (Hz, ratio); the distance joint's spring                  |
-| =motor-velocity=, =motor-max-force= | float  | 0, 0    | velocity motor on the hinge or slider axis; max force 0 = off         |
+| =motor-velocity=, =motor-max-force= | float  | 0, 0    | velocity motor on the hinge or slider axis; max force 0 = off; a change keeps the joint, and with it where its limits count from (0.47) |
 | =break-force=               | float          | 0       | N; 0 never breaks                                                     |
 
 | Kind          | Limits                                         | Spring                 | Motor               |

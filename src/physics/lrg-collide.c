@@ -2656,6 +2656,28 @@ fix_normal_needed (const gdouble *v0,
 	return (active & edge) == 0;
 }
 
+/* Whether a point is over or under a triangle, seen along its normal */
+static gboolean
+is_over (const gdouble *v0,
+         const gdouble *v1,
+         const gdouble *v2,
+         const gdouble *point)
+{
+	gdouble a[3];
+	gdouble b[3];
+	gdouble c[3];
+	gdouble u;
+	gdouble v;
+	gdouble w;
+	const gdouble eps = -0.05;
+
+	d3_sub (a, v0, point);
+	d3_sub (b, v1, point);
+	d3_sub (c, v2, point);
+	bary3 (a, b, c, &u, &v, &w);
+	return u > eps && v > eps && w > eps;
+}
+
 typedef struct
 {
 	const Proxy *A;
@@ -2665,6 +2687,7 @@ typedef struct
 	GArray       *works;      /* Work */
 	gboolean      overlap_only;
 	gboolean      found;
+	gboolean      ground;     /* a heightfield: up is out of it */
 } TriCtx;
 
 /* Collides the convex proxy with one (local) triangle of the static shape. */
@@ -2686,6 +2709,7 @@ tri_cb (guint         index,
 	gdouble e2[3];
 	gdouble toa[3];
 	gdouble out_n[3];
+	gboolean sunk;
 	guint k;
 
 	(void)user_id;
@@ -2719,25 +2743,52 @@ tri_cb (guint         index,
 	d3_cross (tn, e1, e2);
 	d3_normalize (tn, tn);
 	d3_sub (toa, ctx->A->t, &wv[0]);
+	d3_scale (out_n, pen.n, -1.0);
 	if (d3_dot (tn, toa) < 0.0)
-		d3_scale (tn, tn, -1.0);
+	{
+		gdouble top[3];
+		gdouble d[3];
+
+		if (ctx->ground)
+		{
+			proxy_support_full (ctx->A, tn, top);
+			d3_sub (d, top, &wv[0]);
+		}
+		if (!ctx->ground || d3_dot (d, tn) <= 0.0)
+			d3_scale (tn, tn, -1.0);
+	}
+	/* What stands in the ground, with more than its half too, is pushed up and not down
+	 * through it; only what is all below stays there. */
+	sunk = ctx->ground && d3_dot (out_n, tn) < 0.0;
 
 	/* Internal edge removal: an edge/vertex normal on an inactive
 	 * feature becomes the face normal and the depth is re-measured. */
-	d3_scale (out_n, pen.n, -1.0);
-	if (fix_normal_needed (&wv[0], &wv[3], &wv[6], tn, active_edges, pen.pb, out_n))
+	if (sunk || fix_normal_needed (&wv[0], &wv[3], &wv[6], tn, active_edges, pen.pb, out_n))
 	{
 		gdouble d[3];
 		gdouble depth;
+		gdouble deepest[3];
 
 		d3_scale (pen.n, tn, -1.0);
-		proxy_support_full (ctx->A, pen.n, pen.pa);
-		d3_sub (d, pen.pa, &wv[0]);
+		proxy_support_full (ctx->A, pen.n, deepest);
+		d3_sub (d, deepest, &wv[0]);
 		depth = -d3_dot (d, tn);
 		if (depth < -ctx->spec)
 			return TRUE;
-		pen.depth = depth;
-		d3_madd (pen.pb, pen.pa, tn, depth);
+		if (sunk)
+			pen.depth = 0.0;   /* it was measured the other way */
+		if (depth > pen.depth + ctx->spec && !is_over (&wv[0], &wv[3], &wv[6], deepest))
+		{
+			/* That corner is beside the triangle, where its plane says nothing: a long
+			 * box over a small slope was half a metre deep in it. */
+			d3_madd (pen.pa, pen.pb, tn, -pen.depth);
+		}
+		else
+		{
+			d3_copy (pen.pa, deepest);
+			pen.depth = depth;
+			d3_madd (pen.pb, pen.pa, tn, depth);
+		}
 	}
 
 	work_init (&w);
@@ -2836,6 +2887,7 @@ collide_convex_triangles (LrgPhysicsShape *a,
 	ctx.works = works;
 	ctx.overlap_only = FALSE;
 	ctx.found = FALSE;
+	ctx.ground = b->kind == LRG_PHYSICS_SHAPE_KIND_HEIGHTFIELD;
 	lrg_physics_shape_foreach_triangle (b, lmin, lmax, tri_cb, &ctx);
 	if (works->len == 0)
 		return;
@@ -2866,6 +2918,12 @@ collide_convex_triangles (LrgPhysicsShape *a,
 					/* Re-project onto the group normal's depth. */
 					d3_sub (d, w->pa[k], w->pb[k]);
 					d3_madd (pb, w->pa[k], g->n, -d3_dot (d, g->n));
+					/* Many small triangles have more points than there is room for: those
+					 * that would be kept in the end are kept now.  Without this the
+					 * last triangles were lost, and a body on a fine field stood on a
+					 * part of its face only. */
+					if (g->count >= WORK_MAX_POINTS)
+						prune_points (g, A.t);
 					work_add (g, w->pa[k], pb, w->id[k]);
 				}
 				done = TRUE;

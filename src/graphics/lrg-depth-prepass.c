@@ -28,6 +28,7 @@
 #include "../core/lrg-math3d.h"
 #include "lrg-lod-group.h"
 #include "graphics/lrg-glsl-private.h"
+#include "ground/lrg-ground-renderer.h"
 
 /* raylib's PIXELFORMAT_DEPTH_COMPONENT_24BIT (not in rlgl's enum names
  * we use elsewhere); only stored in the Texture struct for bookkeeping */
@@ -96,11 +97,14 @@ static const gchar prepass_vs[] =
 	"in vec3 vertexNormal;\n"
 	"uniform mat4 mvp;\n"
 	"uniform mat4 matView;\n"
+	"uniform mat4 matModel;\n"
 	"uniform mat4 matNormal;\n"
 	"out vec2 fragTexCoord;\n"
+	"out vec3 fragPosition;\n"
 	"out vec3 fragViewNormal;\n"
 	"void main() {\n"
 	"    fragTexCoord = vertexTexCoord;\n"
+	"    fragPosition = vec3(matModel * vec4(vertexPosition, 1.0));\n"
 	"    vec3 wn = vec3(matNormal * vec4(vertexNormal, 0.0));\n"
 	"    fragViewNormal = mat3(matView) * wn;\n"
 	"    gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
@@ -112,6 +116,7 @@ static const gchar prepass_fs[] =
 	LRG_GLSL_HEADER
 	"in vec2 fragTexCoord;\n"
 	"in vec3 fragViewNormal;\n"
+	"in vec3 fragPosition;\n"
 	"uniform sampler2D texture0;\n"
 	"uniform vec4 colDiffuse;\n"
 	"uniform float alphaCutoff;\n"
@@ -131,7 +136,8 @@ static const gchar prepass_fs[] =
  * lrg_lod_fade_discard()) before main() and the discard as main()'s
  * first statement, so items fading between LOD levels dither out here
  * exactly like in the other passes (lrg_lod_bind_fade() sets lodFade;
- * 0, the default, keeps every fragment).
+ * 0, the default, keeps every fragment).  Terrain that ground of its own
+ * lies in is cut in the same way (lrg_ground_renderer_bind_cut()).
  */
 static gchar *
 prepass_fs_with_lod (const gchar *fs)
@@ -140,8 +146,9 @@ prepass_fs_with_lod (const gchar *fs)
 
 	if (main_start == NULL)
 		return g_strdup (fs);
-	return g_strdup_printf ("%.*s%svoid main() {\n    lrg_lod_fade_discard ();\n%s", (gint) (main_start - fs), fs,
-	                        lrg_lod_get_glsl (), main_start + strlen ("void main() {\n"));
+	return g_strdup_printf ("%.*s%s%svoid main() {\n    lrg_lod_fade_discard ();\n"
+	                        "    if (lrg_ground_cut (fragPosition)) discard;\n%s", (gint) (main_start - fs), fs,
+	                        lrg_lod_get_glsl (), lrg_ground_renderer_get_cut_glsl (), main_start + strlen ("void main() {\n"));
 }
 
 /* ==========================================================================

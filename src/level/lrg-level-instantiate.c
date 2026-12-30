@@ -64,6 +64,7 @@
 #include "../core/lrg-engine.h"
 #include "../core/lrg-registry.h"
 #include "../world3d/components/lrg-terrain-component.h"
+#include "../ground/lrg-ground-component.h"
 #include "../substance/lrg-change-component.h"
 #include "../substance/lrg-fastening-component.h"
 #include "../substance/lrg-substance-private.h"
@@ -535,6 +536,7 @@ resolve_component_files (Instantiate3D *ctx,
 	                              LRG_IS_CIRCUIT_COMPONENT (comp) ? "circuit-path" :
 	                              LRG_IS_CREATURE_COMPONENT (comp) ? "species-path" :
 	                              LRG_IS_LIFE_COMPONENT (comp) ? "species" :
+	                              LRG_IS_GROUND_COMPONENT (comp) ? "shaped" :
 	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "profile-path" : NULL;
 
 	if (LRG_IS_HEADWEAR_COMPONENT (comp))

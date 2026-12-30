@@ -1,0 +1,51 @@
+# track-frame-left.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What carries the rollers, the idler and the push arm of one side.
+version: 1
+shape:
+  type: intersect
+  color: [0.05, 0.05, 0.054]
+  children:
+    - type: mirror
+      axis: z
+      children:
+        - {type: box, size: [2.24, 0.26, 0.24], round: 0.02, location: [0, 0.575, 0.94]}
+        - {type: box, size: [2.36, 0.05, 0.34], location: [0.02, 0.435, 0.94]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [1.02, 0.37, 1.093], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [1.02, 0.37, 0.787], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [0.685, 0.37, 1.093], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [0.685, 0.37, 0.787], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [0.35, 0.37, 1.093], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [0.35, 0.37, 0.787], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [0.015, 0.37, 1.093], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [0.015, 0.37, 0.787], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [-0.32, 0.37, 1.093], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [-0.32, 0.37, 0.787], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [-0.655, 0.37, 1.093], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [-0.655, 0.37, 0.787], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [-0.99, 0.37, 1.093], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.11, 0.12, 0.022], location: [-0.99, 0.37, 0.787], color: [0.09, 0.09, 0.092]}
+        - {type: box, size: [0.1, 0.17, 0.05], location: [0.1, 0.76, 0.805]}
+        - {type: cylinder, radius: 0.028, height: 0.14, location: [0.1, 0.795, 0.86], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [0.4526, 0.13, 0.032], location: [1.3061, 0.49, 1.068], rotation: [0, 0, -0.0442]}
+        - {type: box, size: [0.4526, 0.13, 0.032], location: [1.3061, 0.49, 0.812], rotation: [0, 0, -0.0442]}
+        - {type: box, size: [0.4, 0.2, 0.36], location: [-0.6, 0.6, 0.63]}
+        - {type: box, size: [0.22, 0.16, 0.36], location: [0.8, 0.6, 0.63]}
+        - {type: cylinder, radius: 0.085, height: 0.44, location: [-0.15, 0.5, 1.21], rotation: [1.5708, 0, 0]}
+        - type: cylinder
+          radius: 0.135
+          height: 0.1
+          round: 0.01
+          location: [-0.15, 0.5, 1.1]
+          rotation: [1.5708, 0, 0]
+        - type: cylinder
+          radius: 0.24
+          height: 0.16
+          round: 0.02
+          location: [-1.45, 0.577, 0.79]
+          rotation: [1.5708, 0, 0]
+        - {type: box, size: [0.4, 0.3, 0.22], location: [-1.18, 0.6, 0.7]}
+    - {type: plane, normal: [0, 0, 1], offset: 0}
