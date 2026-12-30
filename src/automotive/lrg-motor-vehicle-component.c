@@ -64,6 +64,7 @@ typedef struct
 	LrgEntity3D *wheel;         /* weak */
 	LrgEntity3D *tire;          /* weak */
 	LrgTireLook *flat;
+	gfloat       twin;          /* m between two tires on its side, 0 for one */
 	Place        before;
 	Place        now;
 } Look;
@@ -620,16 +621,20 @@ put_tire (LrgMotorVehicleComponent *self,
 		return;
 	if (look->flat == NULL)
 	{
-		LrgComponent *renderer = lrg_entity3d_get_component (look->tire, LRG_TYPE_MESH_RENDERER_COMPONENT);
+		LrgComponent       *renderer = lrg_entity3d_get_component (look->tire, LRG_TYPE_MESH_RENDERER_COMPONENT);
+		LrgMotorVehicleSpec whole;
 
 		if (renderer == NULL)
 			return;
 		look->flat = _lrg_tire_look_new (LRG_MESH_RENDERER_COMPONENT (renderer));
+		lrg_motor_vehicle_get_spec (self->vehicle, &whole);
+		look->twin = (gfloat) whole.axles[which / 2].twin;
 	}
 	lrg_tire_get_spec (tire, &spec);
 	shape.radius = (gfloat) lrg_tire_get_radius (tire);
 	shape.rim = (gfloat) spec.rim_radius;
 	shape.width = (gfloat) spec.width;
+	shape.twin = look->twin;
 	shape.stands = shape.radius - (look->before.gives + (look->now.gives - look->before.gives) * alpha);
 	for (k = 0; k < 3; k++)
 		down[k] = -(look->before.normal[k] + (look->now.normal[k] - look->before.normal[k]) * alpha);

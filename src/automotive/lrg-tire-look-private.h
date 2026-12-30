@@ -24,6 +24,7 @@ typedef struct
 	gfloat width;           /* m, over the sidewalls */
 	gfloat down[3];         /* to the ground, of length 1 */
 	gfloat stands;          /* m from the hub to the ground that way; @radius or more: in the air */
+	gfloat twin;            /* m between the middles of twins, which are one mesh; 0: one tire */
 } LrgTireShape;
 
 /* Where a point of a round tire is with @shape, and its normal; without one both are NULL. */
