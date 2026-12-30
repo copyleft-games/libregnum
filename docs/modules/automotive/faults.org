@@ -79,6 +79,8 @@ Only [[file:systems.org][systems]] that are on have any. A vehicle where all are
 | =wear/pads-AXLE=, =discs-AXLE= | =mechanical-wear= | gone |
 | =brakes/circuit-1=, =circuit-2=, =AXLE-SIDE= | =brake-fluid= | the line is cut: 5 mm². The hole grows with the square, so 0.1 only drips |
 | =tires/AXLE-SIDE= | =tire-air= | it has burst. Less is a hole, up to 100 mm², by the square too: 0.1 is a nail that was pulled out |
+| =cabin/heater=, =cooler=, =filter=, =seals= | =cabin= | no warmth; no refrigerant left; no air from the blower; wind blows in |
+| =glass/blades= | =glass= | the rubber of the wipers is gone: they smear |
 
 =LOAD= is the nick of an =LrgCarLoad=, such as =low=, =brake= or =horn=. =AXLE= is =front=, =rear=, or =axle-2= for those between. =SIDE= is =left= or =right=.
 

@@ -167,6 +167,7 @@ struct _LrgMotorVehicle
 	gdouble             accessories[LRG_MOTOR_ACCESSORY_LAST]; /* N m at the crank, said for each step too */
 	gdouble             clutch_strength;  /* and by who knows of its lining */
 	gdouble             clutch_work;      /* J, as well */
+	gdouble             battery_load;     /* W, and by who takes from the drive battery besides its motors */
 	gdouble             faster[3], turns_faster[3];
 	gdouble             wind[3];
 
@@ -1349,6 +1350,8 @@ run_motor (LrgMotorVehicle *self,
 		in.throttle = MAX (in.throttle, 0.05 * MIN (self->gearbox_did.throttle / 0.05, 1.0));
 	lrg_traction_spec_work (&self->spec.motor, &in, &did);
 	use_battery (self, &did, seconds);
+	if (self->battery_load > 0.0 && self->uses_fuel)
+		self->charge = lrg_traction_spec_use (&self->spec.motor, self->charge, self->battery_load, seconds);
 	(void) lrg_drive_train_get_shaft (self->train, self->crank, &shaft);
 	shaft.friction = 0.0;
 	(void) lrg_drive_train_set_shaft (self->train, self->crank, &shaft);
@@ -2262,6 +2265,15 @@ lrg_motor_vehicle_get_accessory_torque (LrgMotorVehicle   *self,
 	g_return_val_if_fail ((guint) accessory < LRG_MOTOR_ACCESSORY_LAST, 0.0);
 
 	return self->accessories[accessory];
+}
+
+void
+lrg_motor_vehicle_set_battery_load (LrgMotorVehicle *self,
+                                    gdouble          watts)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+
+	self->battery_load = tame (watts, 0.0, 1e6);
 }
 
 void

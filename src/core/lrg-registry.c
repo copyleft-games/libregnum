@@ -110,6 +110,7 @@
 #include "../automotive/lrg-vehicle-sound-component.h"
 #include "../automotive/lrg-car-lamp-component.h"
 #include "../automotive/lrg-machine-sound-component.h"
+#include "../automotive/lrg-car-glass-component.h"
 #include "../automotive/lrg-tire-marks-component.h"
 #include "../automotive/lrg-car-exhaust-component.h"
 #include "../automotive/lrg-car-leaks-component.h"
@@ -705,6 +706,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "vehicle-sound3d",           lrg_vehicle_sound_component_get_type },
     { "car-lamp3d",                lrg_car_lamp_component_get_type },
     { "machine-sound3d",           lrg_machine_sound_component_get_type },
+    { "car-glass3d",               lrg_car_glass_component_get_type },
     { "tire-marks3d",              lrg_tire_marks_component_get_type },
     { "car-leaks3d",               lrg_car_leaks_component_get_type },
     { "brake-glow3d",              lrg_brake_glow_component_get_type },

@@ -35,8 +35,8 @@ static const System systems[] = {
 	{ LRG_VEHICLE_SYSTEM_COOLING, "vehicles: the engine gets hot; off: always warm, never too hot", "less than 1 us a step", FALSE, FALSE },
 	{ LRG_VEHICLE_SYSTEM_OIL, "vehicles: oil with pressure, lost or used up; off: there is always enough", "less than 1 us a step", FALSE, FALSE },
 	{ LRG_VEHICLE_SYSTEM_WEAR, "vehicles: clutch, pads, belts and engine wear; off: they last for ever", "less than 1 us a step", FALSE, FALSE },
-	{ LRG_VEHICLE_SYSTEM_CABIN, "vehicles: warmth and moisture in the cabin; off: no climate", "", FALSE, FALSE },
-	{ LRG_VEHICLE_SYSTEM_GLASS, "vehicles: fog, frost and rain on the panes; off: clear ones", "", FALSE, FALSE }
+	{ LRG_VEHICLE_SYSTEM_CABIN, "vehicles: warmth and moisture in the cabin; off: no climate", "1 us a step for a car", FALSE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_GLASS, "vehicles: fog, frost and rain on the panes; off: clear ones", "20 to 30 us a step for a car, 45 kB", FALSE, FALSE }
 };
 
 GType

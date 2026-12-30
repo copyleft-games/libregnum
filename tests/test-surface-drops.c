@@ -991,6 +991,75 @@ test_places (void)
 	g_assert_cmpfloat_with_epsilon (lrg_sessile_get_drying (0.001, 90.0, 0.01) / (2.0 * G_PI * 0.001 * 2.5e-5 * 0.01), 1.0, 0.03);
 }
 
+/* A blade that goes over a pane pushes what is there to its far end, and nothing else. */
+static void
+test_wipe_along (void)
+{
+	guint k;
+
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgMeshData)     mesh = new_plate (0.3f, 0.3f);
+		g_autoptr(LrgSurfaceDrops) d = new_drops (mesh, 0.0f, 70.0, 30.0);
+		LrgSurfaceDropsTotals      was, is;
+		const LrgSurfaceDrop      *o;
+		gdouble                    pushed = 0.0, beside = 0.0, end = 0.0;
+		guint                      i, j, n;
+
+		for (i = 0; i < 12; i++)
+			for (j = 0; j < 12; j++)
+			{
+				const gfloat at[3] = { -0.11f + 0.02f * (gfloat) i, 0.0f, -0.11f + 0.02f * (gfloat) j };
+
+				g_assert_true (lrg_surface_drops_add (d, at, 0.01f, 4e-9, NULL, 1.0f));
+			}
+		lrg_surface_drops_get_totals (d, &was);
+		/* along x, from z = -0.055 to 0.075, in ten steps */
+		for (i = 0; i < 10; i++)
+		{
+			const gfloat x[2] = { -0.12f + 0.024f * (gfloat) i, -0.12f + 0.024f * (gfloat) (i + 1) };
+			const gfloat a[3] = { x[0], 0.001f, -0.055f }, b[3] = { x[0], 0.001f, 0.075f };
+			const gfloat c[3] = { x[1], 0.001f, -0.055f }, e[3] = { x[1], 0.001f, 0.075f };
+
+			pushed += lrg_surface_drops_wipe_along (d, a, b, c, e, 0.005f, k == 0 ? 0.0 : 0.5);
+		}
+		o = lrg_surface_drops_get_drops (d, &n);
+		for (i = 0; i < n; i++)
+		{
+			if (fabsf (o[i].position[2] - 0.075f) < 0.012f)
+				end += 1.0;
+			else if (o[i].position[2] > -0.055f && o[i].position[2] < 0.07f)
+				beside += 1.0;
+		}
+		lrg_surface_drops_get_totals (d, &is);
+		g_test_message ("%u drops are left, %.0f of them where it wiped, %.0f at its end", n, beside, end);
+		g_assert_cmpfloat (pushed, >, 0.0);
+		g_assert_cmpfloat (end, >=, 1.0);
+		g_assert_cmpfloat_with_epsilon (is.drops + is.film, was.drops + was.film, 1e-6 * was.added);
+		if (k == 0)
+		{
+			g_assert_cmpfloat (beside, ==, 0.0);
+			/* six rows of twelve are beside the strip */
+			g_assert_cmpfloat (n - end, >=, 48);
+		}
+		else
+			g_assert_cmpfloat (beside, >, 10.0);
+		check_sum (d);
+		/* where there is no surface it leaves */
+		{
+			const gfloat a[3] = { -0.2f, 0.0f, -0.2f }, b[3] = { -0.2f, 0.0f, 9.0f };
+			const gfloat c[3] = { 0.2f, 0.0f, -0.2f }, e[3] = { 0.2f, 0.0f, 9.0f }, wrong[3] = { NAN, 0.0f, 0.0f };
+
+			g_assert_cmpfloat (lrg_surface_drops_wipe_along (d, wrong, b, c, e, 0.01f, 0.0), ==, 0.0);
+			g_assert_cmpfloat (lrg_surface_drops_wipe_along (d, a, b, c, e, 0.01f, 0.0), >, 0.0);
+			lrg_surface_drops_get_totals (d, &is);
+			g_assert_cmpfloat (is.drops, ==, 0.0);
+			g_assert_cmpfloat (is.left, >, 0.0);
+			check_sum (d);
+		}
+	}
+}
+
 /* Saved in the middle, it goes on as it would have. */
 static void
 wild (LrgSurfaceDrops *d,
@@ -1315,6 +1384,7 @@ main (int    argc,
 	g_test_add_func ("/surface-drops/save", test_save);
 	g_test_add_func ("/surface-drops/forged", test_forged);
 	g_test_add_func ("/surface-drops/tip", test_tip);
+	g_test_add_func ("/surface-drops/wipe-along", test_wipe_along);
 	g_test_add_func ("/surface-drops/wild", test_wild);
 	g_test_add_func ("/surface-drops/liquids", test_liquids);
 	g_test_add_func ("/surface-drops/nonsense", test_nonsense);

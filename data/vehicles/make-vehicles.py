@@ -945,6 +945,22 @@ FLAT: tuple[str, ...] = ("body", "bonnet", "boot", "door-left", "door-right", "w
 SIDES: tuple[tuple[str, int], ...] = (("left", -1), ("right", 1))
 
 
+def dress_glass(node: Node) -> None:
+    """What draws fog, frost and rain on the panes of a car, and moves its wipers."""
+    name: str = node.name
+    props: dict[str, Any] = {}
+    if name == "windscreen":
+        props = {"pane": "windscreen", "wipers": "wiper-left wiper-right"}
+    elif name == "rear-window":
+        props = {"pane": "rear"}
+    elif name.startswith(("door-window-", "side-window-")):
+        props = {"pane": name.rsplit("-", 1)[1]}
+    if props:
+        node.components.append({"type": "car-glass3d", "props": props})
+    for child in node.children:
+        dress_glass(child)
+
+
 def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     """All files of one car."""
 
@@ -1127,6 +1143,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
         mesh(spec["name"] + "-disc", f"The {word_row} brake disc.", disc(spec["disc"]), cell=0.005, simplify=0.0013, sharp=True, crease=30)
         mesh(spec["name"] + "-caliper", f"The {word_row} brake caliper, at the front of the disc.", caliper(spec["disc"]), cell=0.006, simplify=0.0005)
 
+    dress_glass(root)
     comment: str = title + "\n\n" + FRAME + "\nNodes (docs/modules/automotive/models.org says what each is for):\n" + "\n".join("  " + n for n in root.names())
     lines: list[str] = ["type: prefab", f"name: {name}", "nodes:"]
     root.write(lines, 2, (0.0, 0.0, 0.0), [0, 0x1000], index)

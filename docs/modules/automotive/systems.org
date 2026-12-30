@@ -33,10 +33,10 @@ A vehicle drives without any of these systems. Each one is *off until somebody a
 | =cooling= | the engine warms up, and boils, freezes and breaks when it must ([[file:cooling-and-wear.org::#auto-care-cooling][page]]). Since 0.48 | it is always warm and never too hot | no |
 | =oil= | oil has a level, a warmth and a pressure ([[file:cooling-and-wear.org::#auto-care-oil][page]]). Since 0.48 | there is always enough | no |
 | =mechanical-wear= | engine, plugs, belt, clutch and brakes wear, deep water drowns the engine, a tank leaks ([[file:cooling-and-wear.org::#auto-care-wear][page]]). Since 0.48 | they last for ever | no |
-| =cabin= | heater, air conditioning, moisture, open windows. Since 0.48 | no climate | no |
-| =glass= | fog, frost and rain on each pane, wipers that matter. Since 0.48 | clear panes | no |
+| =cabin= | the cabin has [[file:cabin-and-glass.org][warmth and moisture]]; heater, fan, air conditioning and windows change them. Since 0.48 | no climate | no |
+| =glass= | [[file:cabin-and-glass.org][fog, frost, rain and snow]] on the panes, a defroster, wipers and a washer. Since 0.48 | clear panes; the wiper arms still move | no |
 
-The first three cost next to nothing; =ground= about 0.5 to 0.9 ms a step for a car that drives through soil, and nothing elsewhere; =car-electric= 6 to 19 us a step; =cooling=, =oil= and =mechanical-wear= together less than 1 us; =brake-fluid= 1 us a step and 12 while the pedal is pressed, =brake-heat= 0.7 us, =tire-air= 1.4 us.
+The first three cost next to nothing; =ground= about 0.5 to 0.9 ms a step for a car that drives through soil, and nothing elsewhere; =car-electric= 6 to 19 us a step; =cabin= 1 us and =glass= 20 to 30; =cooling=, =oil= and =mechanical-wear= together less than 1 us; =brake-fluid= 1 us a step and 12 while the pedal is pressed, =brake-heat= 0.7 us, =tire-air= 1.4 us.
 
 =ground= is the exception to the rule above: such ground is only there when somebody put it in the level, so it is *on until somebody says no*, by =ground: off= or by the preset =simple=. Switched off for a whole level, the ground is not made at all.
 

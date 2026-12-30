@@ -762,6 +762,10 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-car-wear.h \
 	src/automotive/lrg-car-exhaust.h \
 	src/automotive/lrg-car-exhaust-component.h \
+	src/automotive/lrg-cabin.h \
+	src/automotive/lrg-glass-pane.h \
+	src/automotive/lrg-wiper.h \
+	src/automotive/lrg-car-glass.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
 	src/automotive/lrg-vehicle-systems.h \
@@ -774,6 +778,7 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-hydraulic-sound.h \
 	src/automotive/lrg-track-sound.h \
 	src/automotive/lrg-machine-sound-component.h \
+	src/automotive/lrg-car-glass-component.h \
 	src/automotive/lrg-tire-marks-component.h \
 	src/automotive/lrg-tire-smoke-component.h \
 	src/electric/lrg-wiring.h \
@@ -2160,6 +2165,13 @@ SOURCES := \
 	src/automotive/lrg-car-exhaust-component.c \
 	src/automotive/lrg-car-brakes.c \
 	src/automotive/lrg-car-tire-air.c \
+	src/automotive/lrg-humid-air.c \
+	src/automotive/lrg-cabin.c \
+	src/automotive/lrg-glass-pane.c \
+	src/automotive/lrg-wiper.c \
+	src/automotive/lrg-car-glass.c \
+	src/automotive/lrg-car-cabin-row.c \
+	src/automotive/lrg-car-glass-row.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \
@@ -2173,6 +2185,7 @@ SOURCES := \
 	src/automotive/lrg-hydraulic-sound.c \
 	src/automotive/lrg-track-sound.c \
 	src/automotive/lrg-machine-sound-component.c \
+	src/automotive/lrg-car-glass-component.c \
 	src/automotive/lrg-tire-marks-component.c \
 	src/automotive/lrg-smoke-draw.c \
 	src/automotive/lrg-tire-smoke-component.c \

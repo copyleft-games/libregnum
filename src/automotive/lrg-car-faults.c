@@ -16,7 +16,9 @@
 #include <string.h>
 
 #include "lrg-brakes.h"
+#include "lrg-cabin.h"
 #include "lrg-car-electrics.h"
+#include "lrg-car-glass.h"
 #include "lrg-car-wear.h"
 #include "lrg-cooling.h"
 #include "lrg-lubrication.h"
@@ -411,6 +413,74 @@ repair_tires (GObject *system)
 	lrg_tire_air_repair (LRG_TIRE_AIR (system));
 }
 
+/* -- cabin, in the order of LrgCabinFault -- */
+
+static const gchar *const cabin_parts[LRG_CABIN_FAULT_LAST] = { "heater", "cooler", "filter", "seals" };
+
+static void
+list_cabin (GObject   *system,
+            GPtrArray *names)
+{
+	(void) system;
+	add_all (names, cabin_parts, G_N_ELEMENTS (cabin_parts));
+}
+
+static gdouble
+get_cabin (GObject     *system,
+           const gchar *part)
+{
+	return lrg_cabin_get_fault (LRG_CABIN (system), (LrgCabinFault) find_part (cabin_parts, G_N_ELEMENTS (cabin_parts), part));
+}
+
+static void
+set_cabin (GObject     *system,
+           const gchar *part,
+           gdouble      amount)
+{
+	lrg_cabin_set_fault (LRG_CABIN (system), (LrgCabinFault) find_part (cabin_parts, G_N_ELEMENTS (cabin_parts), part), amount);
+}
+
+static void
+repair_cabin (GObject *system)
+{
+	lrg_cabin_repair (LRG_CABIN (system));
+}
+
+/* -- glass: only its blades wear -- */
+
+static void
+list_glass (GObject   *system,
+            GPtrArray *names)
+{
+	(void) system;
+	g_ptr_array_add (names, g_strdup ("blades"));
+}
+
+static gdouble
+get_glass (GObject     *system,
+           const gchar *part)
+{
+	(void) part;
+	return lrg_wiper_get_wear (lrg_car_glass_get_wiper (LRG_CAR_GLASS (system)));
+}
+
+static void
+set_glass (GObject     *system,
+           const gchar *part,
+           gdouble      amount)
+{
+	(void) part;
+	lrg_wiper_set_wear (lrg_car_glass_get_wiper (LRG_CAR_GLASS (system)), amount);
+}
+
+static void
+repair_glass (GObject *system)
+{
+	set_glass (system, "blades", 0.0);
+	/* and the washer is filled with more of the same */
+	(void) lrg_car_glass_fill_washer (LRG_CAR_GLASS (system), PLENTY, lrg_car_glass_get_antifreeze (LRG_CAR_GLASS (system)));
+}
+
 /* in the order of the list; electrics has more than all others together, so it comes last */
 static const Kind kinds[] = {
 	{ LRG_VEHICLE_SYSTEM_BRAKE_FLUID, LRG_VEHICLE_SYSTEM_BRAKE_HEAT, "brakes", list_brakes, get_brakes, set_brakes, repair_brakes },
@@ -418,6 +488,8 @@ static const Kind kinds[] = {
 	{ LRG_VEHICLE_SYSTEM_COOLING, NULL, "cooling", list_cooling, get_cooling, set_cooling, repair_cooling },
 	{ LRG_VEHICLE_SYSTEM_OIL, NULL, "oil", list_oil, get_oil, set_oil, repair_oil },
 	{ LRG_VEHICLE_SYSTEM_WEAR, NULL, "wear", list_wear, get_wear, set_wear, repair_wear },
+	{ LRG_VEHICLE_SYSTEM_CABIN, NULL, "cabin", list_cabin, get_cabin, set_cabin, repair_cabin },
+	{ LRG_VEHICLE_SYSTEM_GLASS, NULL, "glass", list_glass, get_glass, set_glass, repair_glass },
 	{ LRG_VEHICLE_SYSTEM_ELECTRIC, NULL, "electric", list_electrics, get_electrics, set_electrics, repair_electrics }
 };
 

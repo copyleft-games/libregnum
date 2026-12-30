@@ -773,6 +773,10 @@
 #include "automotive/lrg-car-wear.h"
 #include "automotive/lrg-car-exhaust.h"
 #include "automotive/lrg-car-exhaust-component.h"
+#include "automotive/lrg-cabin.h"
+#include "automotive/lrg-glass-pane.h"
+#include "automotive/lrg-wiper.h"
+#include "automotive/lrg-car-glass.h"
 #include "automotive/lrg-motor-vehicle-def.h"
 #include "automotive/lrg-vehicle-systems.h"
 #include "automotive/lrg-motor-vehicle-component.h"
@@ -787,6 +791,7 @@
 #include "automotive/lrg-hydraulic-sound.h"
 #include "automotive/lrg-track-sound.h"
 #include "automotive/lrg-machine-sound-component.h"
+#include "automotive/lrg-car-glass-component.h"
 #include "automotive/lrg-tire-marks-component.h"
 #include "automotive/lrg-tire-smoke-component.h"
 

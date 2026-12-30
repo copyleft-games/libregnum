@@ -28,6 +28,8 @@ static const LrgCarSystemClass *const rows[] = {
 	&_lrg_car_wear_class,
 	&_lrg_car_tire_air_class,
 	&_lrg_car_brakes_class,
+	&_lrg_car_cabin_class,
+	&_lrg_car_glass_class,
 	NULL
 };
 

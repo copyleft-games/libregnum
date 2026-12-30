@@ -19,9 +19,6 @@ static const gchar *const systems[] = {
 #define N_SYSTEMS G_N_ELEMENTS (systems)
 #define EACH      ((1u << N_SYSTEMS) - 1u)
 
-/* TODO before 0.48: those that are written so far; then it is EACH */
-static guint ALL = EACH;
-
 static gchar *
 list_parts (guint mask)
 {
@@ -194,10 +191,10 @@ test_choice (gconstpointer data)
 	for (i = 0; i < N_SYSTEMS; i++)
 		for (k = 0; k < N_SYSTEMS; k++)
 		{
-			const guint mask = kind == 0 ? 1u << i : kind == 1 ? ALL & ~(1u << i) : (1u << i) | (1u << k);
+			const guint mask = kind == 0 ? 1u << i : kind == 1 ? EACH & ~(1u << i) : (1u << i) | (1u << k);
 			TestCar     car;
 
-			if ((kind == 2 ? k <= i : k > 0) || (mask & ~ALL) != 0)
+			if ((kind == 2 ? k <= i : k > 0) || (mask & ~EACH) != 0)
 				continue;
 			open_with (&car, mask);
 			drive (&car, 4);
@@ -217,7 +214,7 @@ test_while_driving (void)
 	drive (&car, 3);
 	for (i = 0; i < 2 * N_SYSTEMS + 2; i++)
 	{
-		const guint mask = ALL & (i < N_SYSTEMS ? (2u << i) - 1u : i < 2 * N_SYSTEMS ? ALL & ~((2u << (i - N_SYSTEMS)) - 1u) : i % 2 == 0 ? ALL : 0);
+		const guint mask = EACH & (i < N_SYSTEMS ? (2u << i) - 1u : i < 2 * N_SYSTEMS ? EACH & ~((2u << (i - N_SYSTEMS)) - 1u) : i % 2 == 0 ? EACH : 0);
 
 		put_on (&car, mask);
 		drive (&car, 2);
@@ -235,7 +232,7 @@ test_goes_on (void)
 	g_autoptr(GBytes) first = NULL;
 	g_autoptr(GBytes) again = NULL;
 
-	open_with (&car, ALL);
+	open_with (&car, EACH);
 	drive (&car, 7);
 	middle = test_car_save (&car);
 	drive (&car, 6);
@@ -251,7 +248,7 @@ test_goes_on (void)
 static void
 test_other_game (void)
 {
-	const guint masks[] = { 0, ALL, ALL & 0x155, ALL & 0x0aa };
+	const guint masks[] = { 0, EACH, EACH & 0x155, EACH & 0x0aa };
 	guint       i, k;
 
 	for (i = 0; i < G_N_ELEMENTS (masks); i++)
@@ -288,7 +285,7 @@ test_damaged (void)
 	gsize             size;
 	guint             i;
 
-	open_with (&car, ALL);
+	open_with (&car, EACH);
 	drive (&car, 1);
 	state = test_car_save (&car);
 	data = g_bytes_get_data (state, &size);
@@ -308,7 +305,7 @@ test_damaged (void)
 	}
 	g_assert_true (test_car_load (&car, state, NULL));
 	drive (&car, 1);
-	check_well (&car, ALL);
+	check_well (&car, EACH);
 	test_car_close (&car);
 }
 
@@ -373,18 +370,6 @@ main (int   argc,
 {
 	g_test_init (&argc, &argv, NULL);
 	(void) lrg_engine_startup (lrg_engine_get_default (), NULL);
-	{
-		TestCar car;
-		guint   i, there = 0;
-
-		open_with (&car, ALL);
-		test_car_play (&car, 1);
-		for (i = 0; i < N_SYSTEMS; i++)
-			if (lrg_motor_vehicle_component_get_system (car.is, systems[i]) != NULL)
-				there |= 1u << i;
-		test_car_close (&car);
-		ALL = there;
-	}
 
 	g_test_add_func ("/car-systems/none", test_none);
 	g_test_add_func ("/car-systems/switches", test_switches);

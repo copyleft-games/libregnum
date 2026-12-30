@@ -11,7 +11,7 @@
 
 #include "lrg-test-car.h"
 
-#define SYSTEMS "car-electric, cooling, oil, mechanical-wear, brake-fluid, brake-heat, tire-air"
+#define SYSTEMS "car-electric, cooling, oil, mechanical-wear, brake-fluid, brake-heat, tire-air, cabin, glass"
 
 static gboolean
 is_electric (const gchar *name)
@@ -25,7 +25,8 @@ test_each (void)
 {
 	static const gchar *const wanted[] = {
 		"electric/fuse:horn", "electric/belt", "cooling/radiator", "cooling/thermostat", "oil/bearings", "wear/tank",
-		"wear/pads-front", "wear/discs-rear", "brakes/circuit-1", "brakes/rear-right", "tires/front-left"
+		"wear/pads-front", "wear/discs-rear", "brakes/circuit-1", "brakes/rear-right", "tires/front-left",
+		"cabin/cooler", "glass/blades"
 	};
 	TestCar       car;
 	g_auto(GStrv) all = NULL;
