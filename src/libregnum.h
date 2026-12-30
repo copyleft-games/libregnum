@@ -760,6 +760,7 @@
 #include "ground/lrg-ground.h"
 #include "ground/lrg-ground-shape.h"
 #include "ground/lrg-ground-wheel.h"
+#include "ground/lrg-ground-net.h"
 #include "ground/lrg-ground-tool.h"
 #include "ground/lrg-ground-renderer.h"
 #include "ground/lrg-ground-spray.h"

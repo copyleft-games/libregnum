@@ -3130,6 +3130,53 @@ _lrg_ground_core_need_column (LrgGround *self,
 	return need_column (self, x, z);
 }
 
+void
+_lrg_ground_core_replace (LrgGround    *self,
+                          gint          x,
+                          gint          z,
+                          const Column *now)
+{
+	const gint    tx = floor_div (x, TILE);
+	const gint    tz = floor_div (z, TILE);
+	Tile         *tile = need_tile (self, tx, tz);
+	const guint   row = (guint) (z - tz * TILE);
+	const guint   index = row * TILE + (guint) (x - tx * TILE);
+	const guint32 bit = 1u << (x - tx * TILE);
+	Column       *c = &tile->columns[index];
+	Damp          fresh;
+	guint         k;
+
+	tile->awake[row] &= ~bit;
+	tile->moving[row] &= ~bit;
+	if (now == NULL && (tile->touched[row] & bit) == 0)
+		return;
+	for (k = 0; k < c->n; k++)
+	{
+		self->books[c->soils[k]].taken += c->layers[k].mass;
+		self->books[c->soils[k]].present -= c->layers[k].mass;
+	}
+	if (now == NULL)
+	{
+		tile->touched[row] &= ~bit;
+		make_column (self, x, z, c, &fresh);
+		if (tile->sky != NULL)
+			_lrg_ground_weather_reset_column (self, tile, index, &fresh);
+	}
+	else
+	{
+		tile->touched[row] |= bit;
+		memcpy (c->layers, now->layers, sizeof c->layers);
+		memcpy (c->soils, now->soils, sizeof c->soils);
+		c->n = now->n;
+	}
+	for (k = 0; k < c->n; k++)
+	{
+		self->books[c->soils[k]].added += c->layers[k].mass;
+		self->books[c->soils[k]].present += c->layers[k].mass;
+	}
+	tile->revision = ++self->revision;
+}
+
 gint
 _lrg_ground_core_get_nearest (LrgGround *self,
                               gdouble    where)

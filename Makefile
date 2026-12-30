@@ -747,6 +747,7 @@ PUBLIC_HEADERS := \
 	src/ground/lrg-ground.h \
 	src/ground/lrg-ground-shape.h \
 	src/ground/lrg-ground-wheel.h \
+	src/ground/lrg-ground-net.h \
 	src/ground/lrg-ground-tool.h \
 	src/ground/lrg-ground-component.h \
 	src/ground/lrg-ground-tool-component.h \
@@ -1891,6 +1892,7 @@ SOURCES := \
 	src/net/lrg-net-client.c \
 	src/net/lrg-net-stats.c \
 	src/net/lrg-lag-compensator.c \
+	src/net/lrg-squeeze.c \
 	src/net/lrg-secure-link.c \
 	src/net/lrg-datagram-socket.c \
 	src/net/lrg-virtual-internet.c \
@@ -2153,6 +2155,7 @@ SOURCES := \
 	src/ground/lrg-ground.c \
 	src/ground/lrg-ground-shape.c \
 	src/ground/lrg-ground-wheel.c \
+	src/ground/lrg-ground-net.c \
 	src/ground/lrg-ground-tool.c \
 	src/ground/lrg-ground-component.c \
 	src/ground/lrg-ground-tool-component.c \
