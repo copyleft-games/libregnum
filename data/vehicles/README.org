@@ -1,21 +1,23 @@
 #+title: Vehicles
-#+description: Three cars, a 4x4, a bulldozer and an excavator made of shapes: files, frame, nodes, sizes
+#+description: Three cars, a 4x4, two trucks, two trailers, cargo, a bulldozer and an excavator made of shapes: files, frame, nodes, sizes
 #+authors: Zach Podbielniak
 #+categories: libregnum data
 #+created: 2026-12-29T20:00:00-05:00
 #+updated: 2026-12-29T20:00:00-05:00
 #+version: 0.1
 
-Three cars, a 4x4, a bulldozer and an excavator that show what the vehicles of libregnum can do. They are part of libregnum and under its license, AGPL-3.0-or-later. They were made by eye from spheres, rings, boxes and cylinders; no scan, model or picture of anybody else is in them, and they are no maker's car or machine. =docs/modules/automotive/models.org= says how to use them and how to make another.
+Three cars, a 4x4, two trucks with trailers and cargo, a bulldozer and an excavator that show what the vehicles of libregnum can do. They are part of libregnum and under its license, AGPL-3.0-or-later. They were made by eye from spheres, rings, boxes and cylinders; no scan, model or picture of anybody else is in them, and they are no maker's car or machine. =docs/modules/automotive/models.org= says how to use them and how to make another.
 
 * Files
 | Path | |
 |------+--|
 | =<car>/<car>.rprefab= | the car: nodes, boxes for collisions, =motor-vehicle3d=; its first comment lists the nodes |
 | =<car>/<car>.vehicle.yaml= | how it drives; written by hand |
-| =<name>/<name>.machine.yaml= | of =offroader=, =bulldozer= and =excavator=: pivots, limits, cylinders, chains, cutting edges; the format is in the page above |
+| =<name>/<name>.machine.yaml= | of =offroader=, the trucks and trailers, =bulldozer= and =excavator=: pivots, limits, cylinders, chains, cutting edges; the format is in the page above |
 | =<car>/*.shape.yaml=, =*.mesh.yaml= | a part and how it becomes a mesh |
 | =common/= | seats, steering wheels, gear lever, mirrors, suspension and materials that the cars share |
+| =truck/= | cab, axles and lamps that the trucks and trailers share |
+| =cargo/= | logs, crates, a concrete block and a pallet, each with a body and a mass |
 | =stage/= | levels for pictures: =vehicles.rlevel= has the three cars, =machines.rlevel= the others; not installed |
 | =make-vehicles.py= | writes all of it but the =.vehicle.yaml= files and what is in =stage/= beside =machines.rlevel=; =--check= compares |
 
@@ -51,6 +53,18 @@ Mass and centre of mass are those of the =.vehicle.yaml= files, which count. The
 | Hips of the driver | -0.30, 0.90, -0.37 | -0.62, 1.86, 0 | -0.08, 1.93, -0.97 |
 | Tool | winch | blade 3.26 m, 4.6 m³; ripper | bucket 1.18 m, 0.80 m³, heaped 1.05 |
 | Triangles | 244 862 | 65 122 and 80 shoes of 412 | 88 028 and 96 shoes of 424 |
+
+* Trucks and trailers
+| | =truck6x6= | =truck6x4= | =trailer-semi= | =trailer-drawbar= |
+|-+------------+------------+----------------+-------------------|
+| Drive | 6x6 with low range | 6x4 | | |
+| Mass, kg | 10 000 | 8800 | 7000 | 2500 |
+| Axles at x | 2.40, -1.30, -2.70 | 2.40, -1.45, -2.80 | 1.31, 0, -1.31 | 0.50, -0.50 |
+| Hubs y | 0.612 | 0.530 | 0.535 | 0.445 |
+| Tires | 14.00R20 | 315/80R22.5, twins behind | 385/65R22.5 | 285/70R19.5 |
+| Hangs on at | -4.115, 0.900 | -2.020, 1.250 | 7.700, 1.250 | 4.400, 0.900 |
+
+Masses are guesses for the class.
 
 * Time
 The meshes are made at the first load, which took 112 to 140 seconds a car on four cores of a busy machine, and are then kept in the asset cache. After that a car is there in less than a second. The 4x4 took 50 to 90 seconds, the bulldozer and the excavator up to 60 each.

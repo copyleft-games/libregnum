@@ -154,6 +154,62 @@ back_on_the_road (LrgMotorVehicle *vehicle)
 }
 #+end_src
 
+** The trucks
+:PROPERTIES:
+:CUSTOM_ID: auto-models-trucks
+:END:
+[[file:images/truck6x6.png]]
+
+[[file:images/truck-interior.png]]
+
+=truck6x6= is a truck for forest and mud, 10 t empty and made for 10 t more; =truck6x4= is a road tractor with twin tires and a fifth wheel. They share the cab, its inside, the frame and the axles. Both have the nodes of the cars, and besides:
+
+- =axle-front=, =axle-2=, =axle-rear= are solid axles; hubs, wheels and tires of the middle one are =hub-2-left= and so on.
+- =beam-left= and =beam-right= of the 6x6 go from the rear axle to the middle one: a walking beam. =spring-bogie-*= press on them. The 6x4 has =arm-*= and =air-bag-*= there.
+- =bed= has the sides =side-left-front=, =side-left-rear=, =side-right-front=, =side-right-rear= and =tailgate=. Each turns about its lower edge.
+- =winch-drum=, =winch-hook= and =winch-fairlead= are at the front of the 6x6.
+- A driver needs =wheel-radius: 0.22= of =person3d=: the steering wheel is larger than that of a car.
+- The dials are =heavy-truck= ([[file:gauges.org][Gauges]]), with a rev counter to 3000.
+
+All three differentials and the centre of the 6x6 are locked in its file. On the road let them go, as with the 4x4 above, there for three axles. Both trucks have air brakes: they need air before they roll, and =motor-vehicle3d= starts them with full tanks.
+
+What lies on a truck must be able to push it: call =lrg_motor_vehicle_set_feels_others (vehicle, TRUE)=. Without it a heavy load holds the truck back or slides.
+
+| | =truck6x6= | with 10 t | =truck6x4= |
+|-+------------+-----------+------------|
+| 0 to 60 km/h | 12.2 s | 20.4 s | 13.1 s |
+| Fastest | 89 km/h | 91 km/h | 96 km/h |
+| Stops from 60 km/h | 22.0 m | 22.8 m | 18.7 m |
+| Turning circle, outer front wheel | 17.5 m | | 14.6 m |
+
+The 6x6 climbs 60 % empty and 30 % with 10 t, in low range and second gear, and its hand brake holds it there. =tests/test-trucks.c= measures all of this. No real truck was measured; the numbers of the files are guesses for the class.
+
+** Trailers and cargo
+:PROPERTIES:
+:CUSTOM_ID: auto-models-trailers
+:END:
+[[file:images/truck6x4.png]]
+
+[[file:images/trailer-drawbar.png]]
+
+=trailer-semi= is flat, 13.6 m long, with three axles, 7 t; =trailer-drawbar= has two axles and sides that fold, 2.5 t. They are vehicles without an engine: the file has =towed= and neither =engine= nor =motor=, and =motor-vehicle3d= works as for a truck.
+
+Where things hang on, in the frame of each vehicle. The nodes are empty; their notes in the prefab say the same:
+
+| Vehicle | Node | Place | What |
+|---------+------+-------+------|
+| =truck6x6= | =hitch-point= | -4.115, 0.900, 0 | pin of the jaw, for the eye of a drawbar |
+| =truck6x6= | =winch-fairlead= | 3.600, 0.915, 0 | where the rope comes out |
+| =truck6x4= | =fifth-wheel-point= | -2.020, 1.250, 0 | middle of the upper side of the plate |
+| =trailer-semi= | =kingpin-point= | 7.700, 1.250, 0 | goes on =fifth-wheel-point= |
+| =trailer-drawbar= | =drawbar-point= | 4.400, 0.900, 0 | goes on =hitch-point= |
+
+=landing-legs= of the semi trailer is raised: move the node 0.39 m down and it stands on its feet. =jockey-wheel= of the other moves along its own Y.
+
+[[file:images/cargo.png]]
+
+=vehicles/cargo= has things to load, each a prefab with a body, a shape and a mass: =log-long= (520 kg), =log-short= (160 kg), =crate-large= (450 kg), =crate-small= (90 kg), =concrete-block= (2300 kg) and =pallet= (22 kg). The origin is the middle. Put each half its height above what it lies on. Logs and concrete weigh what their volume does; the crates are guesses.
+
 ** The machines
 :PROPERTIES:
 :CUSTOM_ID: auto-models-machines

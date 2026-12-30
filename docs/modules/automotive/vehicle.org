@@ -90,6 +90,7 @@ main (void)
 :END:
 - *The frame*: +X is ahead, +Y up, +Z to the right. The origin of the body is on the ground when =height= of an axle is 0. The left wheel is side 0, the right one side 1.
 - *Mass*: the body has the mass of the whole vehicle. Wheels and axles are not bodies; they are states of the vehicle, and what they weigh is given to the body at the hubs.
+- *Trailers*: with =power= =LRG_MOTOR_POWER_NONE= nothing drives it and it never starts. Its =ignition= says whether it gets current and air from what pulls it. A vehicle file with =towed= and neither =engine= nor =motor= gives such a spec. Since 0.49.
 - *Steps*: before each step of the world the vehicle feels the ground with rays, then goes through steps of 1/480 s or less by itself, and hands the world the force and the torque of all of them. A truck of 26 t with stiff tires is quiet at 60 steps a second.
 - *Torque acts back*: what turns a wheel turns the body the other way. A front that lifts comes from that, and so does an engine that shakes its car when it is revved.
 - *Ground*: static bodies, planes, terrain and moving bodies are all ground. What moves is pushed back: a car that pulls away on a raft moves the raft.
