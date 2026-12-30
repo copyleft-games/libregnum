@@ -1861,6 +1861,105 @@ hf_triangle (LrgPhysicsShape *s,
 	return TRUE;
 }
 
+/* Which edges of the two triangles of cell (@x, @z) are active, against their neighbours in
+ * the grid. */
+static void
+hf_edges (LrgPhysicsShape *s,
+          guint            x,
+          guint            z,
+          gfloat           cos_thr)
+{
+	guint half;
+
+	for (half = 0; half < 2; half++)
+	{
+		gfloat v[9];
+		gfloat n1[3];
+		guint e;
+		guint8 bits;
+
+		s->hf_active[((z * (s->hf_nx - 1)) + x) * 2 + half] = 0;
+		if (!hf_triangle (s, x, z, half, v))
+			continue;
+		tri_normal (&v[0], &v[3], &v[6], n1);
+		bits = 0;
+		for (e = 0; e < 3; e++)
+		{
+			/* Neighbour across edge e: (cell x, cell z, half, the
+			 * neighbour's edge index whose opposite vertex is q). */
+			gint nx;
+			gint nz;
+			guint nhalf;
+			guint nedge;
+			gfloat w[9];
+			gfloat n2[3];
+			gboolean active;
+
+			nx = (gint)x;
+			nz = (gint)z;
+			if (half == 0)
+			{
+				if (e == 0) { nhalf = 1; nedge = 2; }
+				else if (e == 1) { nx++; nhalf = 1; nedge = 0; }
+				else { nz--; nhalf = 1; nedge = 1; }
+			}
+			else
+			{
+				if (e == 0) { nx--; nhalf = 0; nedge = 1; }
+				else if (e == 1) { nz++; nhalf = 0; nedge = 2; }
+				else { nhalf = 0; nedge = 0; }
+			}
+			active = TRUE;
+			if (nx >= 0 && nz >= 0 && (guint)nx + 1 < s->hf_nx && (guint)nz + 1 < s->hf_nz
+			    && hf_triangle (s, (guint)nx, (guint)nz, nhalf, w))
+			{
+				tri_normal (&w[0], &w[3], &w[6], n2);
+				active = lrg_physics_shape_edge_is_active (n1, &v[0], n2,
+				                                           &w[((nedge + 2) % 3) * 3],
+				                                           cos_thr);
+			}
+			if (active)
+				bits |= (guint8)(1u << e);
+		}
+		s->hf_active[((z * (s->hf_nx - 1)) + x) * 2 + half] = bits;
+	}
+}
+
+/* The bounds of all samples */
+static void
+hf_bounds (LrgPhysicsShape *s)
+{
+	gboolean any;
+	gfloat   c[3];
+	guint    i;
+
+	any = FALSE;
+	s->bmin[1] = 0.0f;
+	s->bmax[1] = 0.0f;
+	for (i = 0; i < s->hf_nx * s->hf_nz; i++)
+	{
+		if (s->heights[i] == LRG_PHYSICS_HEIGHTFIELD_HOLE)
+			continue;
+		if (!any)
+		{
+			s->bmin[1] = s->heights[i];
+			s->bmax[1] = s->heights[i];
+			any = TRUE;
+		}
+		s->bmin[1] = MIN (s->bmin[1], s->heights[i]);
+		s->bmax[1] = MAX (s->bmax[1], s->heights[i]);
+	}
+	s->bmin[0] = 0.0f;
+	s->bmin[2] = 0.0f;
+	s->bmax[0] = (gfloat)(s->hf_nx - 1) * s->hf_scale[0];
+	s->bmax[2] = (gfloat)(s->hf_nz - 1) * s->hf_scale[2];
+	s->max_extent = MAX (v3_len (s->bmin), v3_len (s->bmax));
+	v3_set (c, s->bmax[0], s->bmin[1], 0.0f);
+	s->max_extent = MAX (s->max_extent, v3_len (c));
+	v3_set (c, 0.0f, s->bmax[1], s->bmax[2]);
+	s->max_extent = MAX (s->max_extent, v3_len (c));
+}
+
 LrgPhysicsShape *
 lrg_physics_shape_new_heightfield (const gfloat  *heights,
                                    guint          n_heights,
@@ -1875,7 +1974,6 @@ lrg_physics_shape_new_heightfield (const gfloat  *heights,
 	guint i;
 	guint x;
 	guint z;
-	gboolean any;
 	gfloat cos_thr;
 
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
@@ -1908,101 +2006,69 @@ lrg_physics_shape_new_heightfield (const gfloat  *heights,
 	s->hf_nz = n_z;
 	v3_set (s->hf_scale, scale_x, scale_y, scale_z);
 	s->heights = g_new (gfloat, n_heights);
-	any = FALSE;
-	s->bmin[1] = 0.0f;
-	s->bmax[1] = 0.0f;
 	for (i = 0; i < n_heights; i++)
-	{
-		if (heights[i] == LRG_PHYSICS_HEIGHTFIELD_HOLE)
-		{
-			s->heights[i] = LRG_PHYSICS_HEIGHTFIELD_HOLE;
-			continue;
-		}
-		s->heights[i] = heights[i] * scale_y;
-		if (!any)
-		{
-			s->bmin[1] = s->heights[i];
-			s->bmax[1] = s->heights[i];
-			any = TRUE;
-		}
-		s->bmin[1] = MIN (s->bmin[1], s->heights[i]);
-		s->bmax[1] = MAX (s->bmax[1], s->heights[i]);
-	}
-	s->bmin[0] = 0.0f;
-	s->bmin[2] = 0.0f;
-	s->bmax[0] = (gfloat)(n_x - 1) * scale_x;
-	s->bmax[2] = (gfloat)(n_z - 1) * scale_z;
-	s->max_extent = MAX (v3_len (s->bmin), v3_len (s->bmax));
-	{
-		gfloat c[3];
-
-		v3_set (c, s->bmax[0], s->bmin[1], 0.0f);
-		s->max_extent = MAX (s->max_extent, v3_len (c));
-		v3_set (c, 0.0f, s->bmax[1], s->bmax[2]);
-		s->max_extent = MAX (s->max_extent, v3_len (c));
-	}
+		s->heights[i] = heights[i] == LRG_PHYSICS_HEIGHTFIELD_HOLE ? heights[i] : heights[i] * scale_y;
+	hf_bounds (s);
 
 	/* Active edges of every triangle against its grid neighbour. */
 	cos_thr = cosf (LRG_PHYSICS_DEFAULT_ACTIVE_EDGE_ANGLE);
 	s->hf_active = g_new0 (guint8, (gsize)(n_x - 1) * (n_z - 1) * 2);
 	for (z = 0; z + 1 < n_z; z++)
 		for (x = 0; x + 1 < n_x; x++)
-		{
-			guint half;
-
-			for (half = 0; half < 2; half++)
-			{
-				gfloat v[9];
-				gfloat n1[3];
-				guint e;
-				guint8 bits;
-
-				if (!hf_triangle (s, x, z, half, v))
-					continue;
-				tri_normal (&v[0], &v[3], &v[6], n1);
-				bits = 0;
-				for (e = 0; e < 3; e++)
-				{
-					/* Neighbour across edge e: (cell x, cell z, half, the
-					 * neighbour's edge index whose opposite vertex is q). */
-					gint nx;
-					gint nz;
-					guint nhalf;
-					guint nedge;
-					gfloat w[9];
-					gfloat n2[3];
-					gboolean active;
-
-					nx = (gint)x;
-					nz = (gint)z;
-					if (half == 0)
-					{
-						if (e == 0) { nhalf = 1; nedge = 2; }
-						else if (e == 1) { nx++; nhalf = 1; nedge = 0; }
-						else { nz--; nhalf = 1; nedge = 1; }
-					}
-					else
-					{
-						if (e == 0) { nx--; nhalf = 0; nedge = 1; }
-						else if (e == 1) { nz++; nhalf = 0; nedge = 2; }
-						else { nhalf = 0; nedge = 0; }
-					}
-					active = TRUE;
-					if (nx >= 0 && nz >= 0 && (guint)nx + 1 < n_x && (guint)nz + 1 < n_z
-					    && hf_triangle (s, (guint)nx, (guint)nz, nhalf, w))
-					{
-						tri_normal (&w[0], &w[3], &w[6], n2);
-						active = lrg_physics_shape_edge_is_active (n1, &v[0], n2,
-						                                           &w[((nedge + 2) % 3) * 3],
-						                                           cos_thr);
-					}
-					if (active)
-						bits |= (guint8)(1u << e);
-				}
-				s->hf_active[((z * (n_x - 1)) + x) * 2 + half] = bits;
-			}
-		}
+			hf_edges (s, x, z, cos_thr);
 	return (LrgPhysicsShape *)g_steal_pointer (&s);
+}
+
+gboolean
+lrg_physics_shape_heightfield_set_heights (LrgPhysicsShape  *self,
+                                           guint             x,
+                                           guint             z,
+                                           guint             n_x,
+                                           guint             n_z,
+                                           const gfloat     *heights,
+                                           guint             n_heights,
+                                           GError          **error)
+{
+	const gfloat cos_thr = cosf (LRG_PHYSICS_DEFAULT_ACTIVE_EDGE_ANGLE);
+	guint i;
+	guint k;
+
+	g_return_val_if_fail (LRG_IS_PHYSICS_SHAPE (self), FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+	if (self->kind != LRG_PHYSICS_SHAPE_KIND_HEIGHTFIELD)
+	{
+		g_set_error (error, LRG_PHYSICS_SHAPE_ERROR, LRG_PHYSICS_SHAPE_ERROR_INVALID, "the shape is no heightfield");
+		return FALSE;
+	}
+	if (heights == NULL || n_x == 0 || n_z == 0 || (guint64)n_x * n_z != n_heights
+	    || (guint64)x + n_x > self->hf_nx || (guint64)z + n_z > self->hf_nz)
+	{
+		g_set_error (error, LRG_PHYSICS_SHAPE_ERROR, LRG_PHYSICS_SHAPE_ERROR_INVALID,
+		             "%u x %u samples at %u, %u do not lie in a heightfield of %u x %u",
+		             n_x, n_z, x, z, self->hf_nx, self->hf_nz);
+		return FALSE;
+	}
+	/* all of them first: a bad one changes nothing */
+	for (i = 0; i < n_heights; i++)
+		if (heights[i] != LRG_PHYSICS_HEIGHTFIELD_HOLE && !shape_finite (heights[i] * self->hf_scale[1]))
+		{
+			g_set_error (error, LRG_PHYSICS_SHAPE_ERROR, LRG_PHYSICS_SHAPE_ERROR_INVALID,
+			             "height sample %u is not finite", i);
+			return FALSE;
+		}
+	for (k = 0; k < n_z; k++)
+		for (i = 0; i < n_x; i++)
+		{
+			const gfloat h = heights[k * n_x + i];
+
+			self->heights[(z + k) * self->hf_nx + x + i] = h == LRG_PHYSICS_HEIGHTFIELD_HOLE ? h : h * self->hf_scale[1];
+		}
+	hf_bounds (self);
+	/* a sample is in the cells before and after it, and those share edges with the next */
+	for (k = z > 2u ? z - 2u : 0u; k <= z + n_z && k + 1u < self->hf_nz; k++)
+		for (i = x > 2u ? x - 2u : 0u; i <= x + n_x && i + 1u < self->hf_nx; i++)
+			hf_edges (self, i, k, cos_thr);
+	return TRUE;
 }
 
 /* ==========================================================================

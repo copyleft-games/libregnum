@@ -291,6 +291,7 @@ TEST_SOURCES := \
 	test-motor-vehicle-off.c \
 	test-motor-vehicle-golden.c \
 	test-ground.c \
+	test-ground-collide.c \
 	test-electric-heat.c \
 	test-electric-water.c \
 	test-shock.c \

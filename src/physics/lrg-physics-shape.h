@@ -633,6 +633,37 @@ gboolean lrg_physics_shape_get_heightfield_size (LrgPhysicsShape *self,
                                                  gfloat          *scale);
 
 /**
+ * lrg_physics_shape_heightfield_set_heights:
+ * @self: a heightfield shape
+ * @x: number of the first sample along X that changes
+ * @z: the same along Z
+ * @n_x: how many change along X
+ * @n_z: the same along Z
+ * @heights: (array length=n_heights): the new heights, row by row, before
+ *   the scale; %LRG_PHYSICS_HEIGHTFIELD_HOLE makes a hole
+ * @n_heights: @n_x times @n_z
+ * @error: (nullable): return location for a #GError
+ *
+ * Changes heights where they are. The shape is the same afterwards as a new
+ * one with these heights, and its triangles keep their numbers. For the
+ * shape of a body in a world take lrg_dynamics_world_set_heights(), which
+ * tells the world too.
+ *
+ * Returns: %TRUE on success; on an error nothing has changed
+ *
+ * Since: 0.47
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_physics_shape_heightfield_set_heights (LrgPhysicsShape  *self,
+                                                    guint             x,
+                                                    guint             z,
+                                                    guint             n_x,
+                                                    guint             n_z,
+                                                    const gfloat     *heights,
+                                                    guint             n_heights,
+                                                    GError          **error);
+
+/**
  * lrg_physics_shape_get_heightfield_height:
  * @self: a heightfield shape
  * @x: sample column

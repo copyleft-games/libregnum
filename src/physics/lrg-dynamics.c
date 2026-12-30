@@ -47,6 +47,7 @@
 #include "physics/lrg-dynamics.h"
 #include "physics/lrg-dynamics-private.h"
 #include "physics/lrg-island.h"
+#include "../core/lrg-math3d.h"
 #include "../animation/lrg-bone-pose-private.h"
 
 #define DYN_SLOT_BITS       (24u)
@@ -7665,6 +7666,86 @@ lrg_dynamics_world_set_shape (LrgDynamicsWorld *self,
 	drop_proxy (self, body);
 	sync_proxy (self, body, 0.0f);
 	wake_body (self, body);
+	return TRUE;
+}
+
+gboolean
+lrg_dynamics_world_set_heights (LrgDynamicsWorld *self,
+                                guint             body_id,
+                                guint             x,
+                                guint             z,
+                                guint             n_x,
+                                guint             n_z,
+                                const gfloat     *heights,
+                                guint             n_heights,
+                                GError          **error)
+{
+	DynBody *body;
+	gfloat   scale[3];
+	gfloat   low[3];
+	gfloat   high[3];
+	gfloat   mn[3];
+	gfloat   mx[3];
+	gfloat   margin;
+	guint    i;
+	guint    k;
+
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	if (self->in_substep)
+		return dyn_error (error, LRG_DYNAMICS_ERROR_STATE, "dynamics shapes cannot change during a substep");
+	body = alive_known (self, body_id, error);
+	if (body == NULL)
+		return FALSE;
+	if (body->shape == NULL || !lrg_physics_shape_get_heightfield_size (body->shape, NULL, NULL, scale))
+		return dyn_error (error, LRG_DYNAMICS_ERROR_STATE, "the dynamics body is no heightfield");
+	if (!lrg_physics_shape_heightfield_set_heights (body->shape, x, z, n_x, n_z, heights, n_heights, error))
+		return FALSE;
+	if (body->debug_mesh != NULL)
+		g_array_unref (body->debug_mesh);
+	body->debug_mesh = NULL;
+	/* the contacts stay: triangles keep their numbers, and the next step finds them where
+	 * they are now */
+	sync_proxy (self, body, 0.0f);
+
+	/* What sleeps on what has changed wakes up.  The box of it, in the world: */
+	if (!body_bounds (body, low, high))
+		return TRUE;
+	{
+		const gfloat x0 = ((gfloat)x - 1.0f) * scale[0];
+		const gfloat x1 = (gfloat)(x + n_x) * scale[0];
+		const gfloat z0 = ((gfloat)z - 1.0f) * scale[2];
+		const gfloat z1 = (gfloat)(z + n_z) * scale[2];
+		gfloat bmin[3];
+		gfloat bmax[3];
+		gfloat m[16];
+
+		shape_xf (body, m);
+		lrg_physics_shape_get_local_bounds (body->shape, bmin, bmax);
+		for (i = 0; i < 8u; i++)
+		{
+			const gfloat corner[3] = { (i & 1u) ? x1 : x0, (i & 2u) ? bmax[1] : bmin[1], (i & 4u) ? z1 : z0 };
+			gfloat at[3];
+
+			lrg_math3d_transform_point (m, corner, at);
+			for (k = 0; k < 3u; k++)
+			{
+				low[k] = i == 0 ? at[k] : MIN (low[k], at[k]);
+				high[k] = i == 0 ? at[k] : MAX (high[k], at[k]);
+			}
+		}
+	}
+	margin = 2.0f * lrg_dyn_contact_solver_settings (self->solver)->speculative_distance;
+	for (i = 0; i < self->n_slots; i++)
+	{
+		DynBody *other = &self->bodies[i];
+
+		if (!other->used || !other->sleeping || !body_bounds (other, mn, mx))
+			continue;
+		/* not by its height: what lay on ground that is lower now is above it */
+		if (mx[0] + margin < low[0] || mn[0] - margin > high[0] || mx[2] + margin < low[2] || mn[2] - margin > high[2])
+			continue;
+		wake_slot (self, i);
+	}
 	return TRUE;
 }
 
