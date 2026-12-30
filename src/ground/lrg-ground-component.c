@@ -1327,4 +1327,7 @@ lrg_ground_component_reset (LrgGroundComponent *self)
 	g_return_if_fail (LRG_IS_GROUND_COMPONENT (self));
 	if (self->ground != NULL)
 		lrg_ground_clear (self->ground);
+	/* what was thrown lies where nothing was thrown */
+	if (self->draw != NULL && _lrg_ground_draw_get_spray (self->draw) != NULL)
+		lrg_ground_spray_clear (_lrg_ground_draw_get_spray (self->draw));
 }

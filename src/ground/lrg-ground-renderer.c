@@ -229,7 +229,7 @@ lrg_ground_look_init (LrgGroundLook     *look,
 	static const LrgGroundLook known[] = {
 		/* grain, colour, torn, packed, roughness, wetness, relief, clods, holds, dust */
 		{ LRG_GROUND_SOIL_SAND, { 0.80f, 0.69f, 0.51f }, 0.94f, 0.94f, 0.95f, 0.0f, 1.0f, 0.0f, 0.45f, 0.7f },
-		{ LRG_GROUND_SOIL_GRAVEL, { 0.60f, 0.57f, 0.53f }, 0.88f, 1.0f, 0.88f, 0.0f, 1.0f, 0.0f, 0.10f, 0.4f },
+		{ LRG_GROUND_SOIL_GRAVEL, { 0.44f, 0.41f, 0.38f }, 0.88f, 1.0f, 0.88f, 0.0f, 1.0f, 0.0f, 0.10f, 0.4f },
 		{ LRG_GROUND_SOIL_LOAM, { 0.44f, 0.36f, 0.28f }, 0.62f, 0.86f, 0.95f, 0.12f, 1.0f, 1.0f, 0.75f, 0.2f },
 		{ LRG_GROUND_SOIL_CLAY, { 0.57f, 0.45f, 0.35f }, 0.68f, 0.88f, 0.85f, 0.30f, 0.8f, 0.9f, 1.0f, 0.1f },
 		{ LRG_GROUND_SOIL_MUD, { 0.37f, 0.31f, 0.25f }, 0.85f, 0.95f, 0.80f, 0.85f, 0.9f, 0.45f, 0.80f, 0.0f },
@@ -420,6 +420,12 @@ count_done (LrgGroundRenderer *self,
 
 			tile->done += done;
 			tile->done -= tile->was_done[(k + RIM) * ROW + i + RIM];
+			/* made whole again: whoever went there never did */
+			if (!done && tile->was_done[(k + RIM) * ROW + i + RIM] && tile->prints != NULL && i >= -1 && k >= -1 && i <= TEXELS - 2 && k <= TEXELS - 2)
+			{
+				memset (&tile->prints[(k + 1) * TEXELS + i + 1], 0, sizeof (Print));
+				rect_add (&tile->all, rect_make (i, k, i, k));
+			}
 			if (done != tile->was_done[(k + RIM) * ROW + i + RIM])
 			{
 				Rect *stale = &tile->edge_stale;
@@ -619,6 +625,43 @@ in_field (const LrgGroundRenderer *self,
 	return x >= self->field[0] && z >= self->field[1] && x <= self->field[2] && z <= self->field[3];
 }
 
+/* Takes away prints where nobody has touched the ground, as after a reset. One reaches a
+ * column farther than what was touched. */
+static void
+drop_prints (LrgGroundRenderer *self,
+             Tile              *tile)
+{
+	gboolean some = FALSE;
+	gint     i;
+	gint     k;
+
+	if (tile->prints == NULL)
+		return;
+	for (k = -1; k <= TEXELS - 2; k++)
+		for (i = -1; i <= TEXELS - 2; i++)
+		{
+			Print   *print = &tile->prints[(k + 1) * TEXELS + i + 1];
+			gboolean touched = FALSE;
+			gint     a;
+			gint     b;
+
+			if (print->deep == 0)
+				continue;
+			for (b = MAX (k - 1, -RIM); b <= MIN (k + 1, ROW - RIM - 1) && !touched; b++)
+				for (a = MAX (i - 1, -RIM); a <= MIN (i + 1, ROW - RIM - 1) && !touched; a++)
+					touched = cell_at (tile, a, b)->touched;
+			if (touched)
+			{
+				some = TRUE;
+				continue;
+			}
+			memset (print, 0, sizeof *print);
+			rect_add (&tile->all, rect_make (i, k, i, k));
+		}
+	if (!some)
+		g_clear_pointer (&tile->prints, g_free);
+}
+
 /* Goes through the tiles of the ground beside its own; both are in the same order. */
 static void
 follow_ground (LrgGroundRenderer *self)
@@ -684,6 +727,8 @@ follow_ground (LrgGroundRenderer *self)
 	}
 	for (i = 0; i < changed->len; i++)
 		look_at (self, g_ptr_array_index (changed, i));
+	for (i = 0; i < self->tiles->len; i++)
+		drop_prints (self, g_ptr_array_index (self->tiles, i));
 	if (!gone)
 		return;
 	for (i = self->tiles->len; i-- > 0u;)
@@ -1144,6 +1189,9 @@ make_texels (LrgGroundRenderer   *self,
 	guint8    *to[N_MAPS];
 	gfloat     drawn[(TEXELS + 2) * (TEXELS + 2)];
 	gfloat     steep[TEXELS * TEXELS];
+	/* once a page has a map of prints, a tile without any says so: there may be those of
+	 * before a reset, or of the tile that had this place */
+	const gboolean prints = tile->prints != NULL || self->pages[tile->page]->maps[MAP_PRINTS] != 0;
 
 	rect_add (&shade, rect);
 	if (tile->prints != NULL && !rect_is_empty (&rect) && self->pages[tile->page]->maps[MAP_PRINTS] == 0)
@@ -1188,11 +1236,13 @@ make_texels (LrgGroundRenderer   *self,
 				make_state (self, soils, tile, i, k, to[MAP_SOILS] + at * 4u, to[MAP_STATE] + at * 4u);
 				if (tile->prints != NULL)
 					make_print (self, tile, i, k, to[MAP_SOILS] + at * 4u, (guint16 *) (gpointer) (to[MAP_PRINTS] + at * 8u));
+				else
+					memset (to[MAP_PRINTS] + at * 8u, 0, 8);
 			}
 		send_map (self, tile, MAP_HEIGHTS, &rect, to[MAP_HEIGHTS]);
 		send_map (self, tile, MAP_SOILS, &rect, to[MAP_SOILS]);
 		send_map (self, tile, MAP_STATE, &rect, to[MAP_STATE]);
-		if (tile->prints != NULL)
+		if (prints)
 			send_map (self, tile, MAP_PRINTS, &rect, to[MAP_PRINTS]);
 	}
 	rect_clear (&tile->all);
@@ -1636,6 +1686,8 @@ lrg_ground_renderer_add_print (LrgGroundRenderer *self,
 						if (!there)
 							continue;
 						tile = add_tile (self, tx, tz);
+						/* the ground may forget it before the next picture */
+						tile->sim = TRUE;
 						self->known = FALSE;
 					}
 					if (tile->prints == NULL)

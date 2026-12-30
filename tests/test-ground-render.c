@@ -382,6 +382,7 @@ test_prints (void)
 	lrg_ground_renderer_add_print (renderer, from, to, ahead, NAN, 0.2, 5.0, LRG_GROUND_TREAD_ROAD, 0.01);
 	g_assert_cmpfloat (lrg_ground_renderer_get_print (renderer, 0.7, 0.8, NULL, NULL, NULL), <=, 0.0f);
 	/* what falls on a print hides it */
+	dig (ground, 0.3, 0.8, 0.15, 0.03);
 	lrg_ground_renderer_add_print (renderer, from, to, ahead, 0.2, 0.2, 5.0, LRG_GROUND_TREAD_ROAD, 0.01);
 	(void) update (renderer);
 	g_assert_cmpfloat (lrg_ground_renderer_get_print (renderer, 0.7, 0.8, NULL, NULL, NULL), >, 0.0f);
@@ -389,6 +390,36 @@ test_prints (void)
 	(void) update (renderer);
 	g_assert_cmpfloat (lrg_ground_renderer_get_print (renderer, 0.7, 0.8, NULL, NULL, NULL), <=, 0.0f);
 	g_assert_cmpfloat (lrg_ground_renderer_get_print (renderer, 0.3, 0.8, NULL, NULL, NULL), >, 0.0f);
+	/* ground that is as by nature again has none either: a part of it, and all */
+	lrg_ground_renderer_set_field (renderer, 0.0, 0.0, 6.4, 6.4);
+	dig (ground, 0.7, 0.8, 0.6, 0.03);
+	dig (ground, 2.0, 2.0, 0.3, 0.03);
+	lrg_ground_renderer_add_print (renderer, from, to, ahead, 0.2, 0.2, 5.0, LRG_GROUND_TREAD_ROAD, 0.01);
+	(void) update (renderer);
+	g_assert_cmpfloat (lrg_ground_renderer_get_print (renderer, 0.7, 0.8, NULL, NULL, NULL), >, 0.0f);
+	lrg_ground_reset (ground, 0.7, 0.8, 0.8, 0.8);
+	(void) update (renderer);
+	g_assert_cmpfloat (lrg_ground_renderer_get_print (renderer, 0.7, 0.8, NULL, NULL, NULL), <=, 0.0f);
+	dig (ground, 0.7, 0.8, 0.2, 0.03);
+	lrg_ground_renderer_add_print (renderer, from, to, ahead, 0.2, 0.2, 5.0, LRG_GROUND_TREAD_ROAD, 0.01);
+	(void) update (renderer);
+	g_assert_cmpfloat (lrg_ground_renderer_get_print (renderer, 0.7, 0.8, NULL, NULL, NULL), >, 0.0f);
+	lrg_ground_clear (ground);
+	(void) update (renderer);
+	g_assert_cmpfloat (lrg_ground_renderer_get_print (renderer, 0.7, 0.8, NULL, NULL, NULL), <=, 0.0f);
+	/* made and forgotten with no picture between the two */
+	dig (ground, 0.7, 0.8, 0.2, 0.03);
+	lrg_ground_renderer_add_print (renderer, from, to, ahead, 0.2, 0.2, 5.0, LRG_GROUND_TREAD_ROAD, 0.01);
+	lrg_ground_clear (ground);
+	(void) update (renderer);
+	g_assert_cmpfloat (lrg_ground_renderer_get_print (renderer, 0.7, 0.8, NULL, NULL, NULL), <=, 0.0f);
+	/* and touched again beside it */
+	dig (ground, 0.7, 0.8, 0.2, 0.03);
+	lrg_ground_renderer_add_print (renderer, from, to, ahead, 0.2, 0.2, 5.0, LRG_GROUND_TREAD_ROAD, 0.01);
+	lrg_ground_clear (ground);
+	dig (ground, 2.0, 2.0, 0.2, 0.03);
+	(void) update (renderer);
+	g_assert_cmpfloat (lrg_ground_renderer_get_print (renderer, 0.7, 0.8, NULL, NULL, NULL), <=, 0.0f);
 }
 
 static void
