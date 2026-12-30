@@ -3272,7 +3272,9 @@ def truck6x4(out: Writer) -> Truck:
     m.wheels("front", 2.40, hub_y, 1.025, own + "tire.mesh.yaml", own + "rim.mesh.yaml", "vehicles/common/rim-alloy.rmat", own + "brake-drum.mesh.yaml")
     for row, x in rows[1:]:
         m.wheels(row, x, hub_y, 0.925, own + "tire-twin.mesh.yaml", own + "rim-twin.mesh.yaml", "vehicles/common/rim-alloy.rmat", own + "brake-drum-twin.mesh.yaml")
-    return finish_truck(m, [((3.00, 0.30, 0.95), (-1.90, 0.86, 0.0), 0), ((0.90, 0.60, 0.90), (0.33, 3.02 + lift, 0.0), 0), ((0.45, 0.42, 2.44), (3.30, 0.60, 0.0), 0)])
+    return finish_truck(m, [((3.00, 0.30, 0.95), (-1.90, 0.86, 0.0), 0), ((0.90, 0.60, 0.90), (0.33, 3.02 + lift, 0.0), 0),
+                            # not down to the lower edge of the bumper: steel goes through loose soil, a box stops at it
+                            ((0.45, 0.21, 2.44), (3.30, 0.705, 0.0), 0)])
 
 
 def finish_trailer(m: Truck, boxes: list[tuple[Any, Any, float]]) -> Machine:
@@ -3329,7 +3331,7 @@ def trailer_semi(out: Writer) -> Truck:
     legs: Shape = union(mirror(box((0.115, 0.66, 0.115), (5.05, 0.930, 0.68), round_=0.010), box((0.16, 0.10, 0.14), (5.05, 1.22, 0.62)), beam((5.00, 0.80, 0.68), (4.30, 1.02, 0.55), 0.045, 0.045)), box((0.05, 0.05, 1.30), (5.05, 1.00, 0)), beam((5.05, 0.72, 0.66), (5.05, 1.18, -0.40), 0.04, 0.04),
                         capsule((5.05, 0.98, 0.72), (5.05, 0.98, 0.98), 0.014, color=[0.35, 0.35, 0.36]), capsule((5.05, 0.98, 0.98), (5.05, 0.80, 0.99), 0.012, color=[0.35, 0.35, 0.36]), box((0.14, 0.18, 0.11), (5.05, 0.97, 0.775), round_=0.02), color=dark)
     m.part("body", "leg-tubes", "The outer tubes of the landing legs with their crank.", legs, "paint-dark.rmat", cell=0.0085, simplify=0.0007)
-    m.part("body", "landing-legs", "The feet of the landing legs, raised; move the node 0.39 m down and they stand on the ground. Their boxes reach down to 0.10 m always, so that they hold up a trailer that is left alone.", mirror(box((0.085, 0.62, 0.085), (5.05, 0.740, 0.68), color=[0.36, 0.36, 0.37]), box((0.26, 0.022, 0.24), (5.05, 0.401, 0.68), round_=0.004), box((0.05, 0.06, 0.12), (5.05, 0.435, 0.68)), color=[0.36, 0.36, 0.37]), "metal.rmat", (5.05, 0.39, 0.0), 0.0085, 0.0006)
+    m.part("body", "landing-legs", "The feet of the landing legs, raised; move the node 0.39 m down and they stand on the ground. Their boxes reach down to 0.10 m, so that they hold up a trailer that is left alone; a coupling3d lifts them by 0.29 m.", mirror(box((0.085, 0.62, 0.085), (5.05, 0.740, 0.68), color=[0.36, 0.36, 0.37]), box((0.26, 0.022, 0.24), (5.05, 0.401, 0.68), round_=0.004), box((0.05, 0.06, 0.12), (5.05, 0.435, 0.68)), color=[0.36, 0.36, 0.37]), "metal.rmat", (5.05, 0.39, 0.0), 0.0085, 0.0006)
 
     # guards along the sides, box for tools, spare wheel, tank of air
     guard: Shape = union(mirror(*[box((2.20, 0.105, 0.028), (3.36, y, half - 0.030), round_=0.006) for y in (0.560, 0.860)], *[box((0.05, 0.60, 0.05), (x, 0.80, half - 0.070)) for x in (2.45, 4.27)], *[beam((x, 1.10, half - 0.07), (x, 1.24, 0.50), 0.05, 0.05) for x in (2.45, 4.27)]), color=[0.36, 0.36, 0.37])

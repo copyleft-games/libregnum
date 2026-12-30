@@ -37,6 +37,9 @@ struct _LrgMotorVehicleDef
 	gboolean            towed;      /* and it is one itself */
 	LrgCouplingSpec     towed_by;
 	gdouble             towed_at[3];
+	guint               legs[LRG_MOTOR_VEHICLE_LEGS]; /* which shapes of its body it stands on alone */
+	gsize               n_legs;
+	gdouble             legs_up;    /* m, and how far they go up behind somebody */
 	gpointer           *parts;      /* of the systems of a car, one for each row of their table */
 };
 
@@ -163,10 +166,15 @@ static const Field tows_fields[] = {
 };
 
 static const Field towed_fields[] = {
-	WHOLE ("hitch"), WHOLE ("kind"), ENUM (LrgCouplingSpec, brake, lrg_coupling_brake_get_type),
+	WHOLE ("hitch"), WHOLE ("kind"), WHOLE ("legs"), ENUM (LrgCouplingSpec, brake, lrg_coupling_brake_get_type),
 	NUMBER (LrgCouplingSpec, strength), NUMBER (LrgCouplingSpec, moment), NUMBER (LrgCouplingSpec, yaw), NUMBER (LrgCouplingSpec, pitch),
 	NUMBER (LrgCouplingSpec, roll), NUMBER (LrgCouplingSpec, reach), NUMBER (LrgCouplingSpec, gain), NUMBER (LrgCouplingSpec, delay),
 	NUMBER (LrgCouplingSpec, push_least), NUMBER (LrgCouplingSpec, push_full),
+	END
+};
+
+static const Field legs_fields[] = {
+	WHOLE ("shapes"), WHOLE ("up"),
 	END
 };
 
@@ -431,6 +439,35 @@ read_hitch (TerrainReader   *rd,
 	return TRUE;
 }
 
+/* what a trailer stands on while nobody holds its nose */
+static gboolean
+read_legs (LrgMotorVehicleDef *self,
+           TerrainReader      *rd,
+           YamlNode           *node)
+{
+	YamlMapping *map;
+	gdouble      which[LRG_MOTOR_VEHICLE_LEGS];
+	guint        i, n = 0;
+
+	if (!read_fields (rd, node, "/towed/legs", legs_fields, self) || !_lrg_terrain_rd_mapping (rd, node, "/towed/legs", &map))
+		return FALSE;
+	if (find (map, "shapes") == NULL || find (map, "up") == NULL)
+		return _lrg_terrain_rd_fail (rd, "/towed/legs", "it needs shapes: which of the shapes of its body, and up: how far, in m");
+	if (!read_doubles (rd, find (map, "shapes"), "/towed/legs/shapes", 1, LRG_MOTOR_VEHICLE_LEGS, which, &n) ||
+	    !read_double (rd, find (map, "up"), "/towed/legs/up", &self->legs_up))
+		return FALSE;
+	for (i = 0; i < n; i++)
+	{
+		if (!(which[i] >= 0.0 && which[i] < 1000.0 && which[i] == floor (which[i])))
+			return _lrg_terrain_rd_fail (rd, "/towed/legs/shapes", "the shapes of a body are counted from 0");
+		self->legs[i] = (guint) which[i];
+	}
+	if (!(self->legs_up > 0.0 && self->legs_up <= 5.0))
+		return _lrg_terrain_rd_fail (rd, "/towed/legs/up", "legs go up by more than 0 and at most 5 m");
+	self->n_legs = n;
+	return TRUE;
+}
+
 static gboolean
 read_axle (LrgMotorVehicleDef *self,
            TerrainReader      *rd,
@@ -559,6 +596,8 @@ read_vehicle (LrgMotorVehicleDef *self,
 			return FALSE;
 		if (_lrg_terrain_rd_mapping (rd, node, "/towed", &part) && find (part, "delay") == NULL)
 			lrg_coupling_spec_set_brake (&self->towed_by, self->towed_by.brake);
+		if (find (part, "legs") != NULL && !read_legs (self, rd, find (part, "legs")))
+			return FALSE;
 		if (!lrg_coupling_spec_check (&self->towed_by, &wrong))
 			return _lrg_terrain_rd_fail (rd, "/towed", "%s", wrong->message);
 		self->towed = TRUE;
@@ -802,6 +841,20 @@ lrg_motor_vehicle_def_get_towed (LrgMotorVehicleDef *self,
 			lrg_coupling_spec_init (coupling, LRG_COUPLING_KIND_BALL, self->mass, 750.0);
 	}
 	return self->towed;
+}
+
+guint
+lrg_motor_vehicle_def_get_legs (LrgMotorVehicleDef *self,
+                                guint              *shapes,
+                                gfloat             *up)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_DEF (self), 0);
+
+	if (shapes != NULL)
+		memcpy (shapes, self->legs, self->n_legs * sizeof *shapes);
+	if (up != NULL)
+		*up = (gfloat) self->legs_up;
+	return (guint) self->n_legs;
 }
 
 gboolean

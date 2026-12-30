@@ -33,6 +33,7 @@ typedef struct
 	GBytes                   *saved;      /* waits for the bodies */
 	gchar                    *save_id;
 	gdouble                   seen;       /* what it was drawn as */
+	gboolean                  bare;       /* nothing of it is to be seen */
 	gboolean                  said;       /* that it cannot be */
 } TowGear;
 

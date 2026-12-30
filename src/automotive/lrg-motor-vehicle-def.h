@@ -176,6 +176,34 @@ gboolean lrg_motor_vehicle_def_get_towed (LrgMotorVehicleDef *self,
                                           LrgCouplingSpec    *coupling);
 
 /**
+ * LRG_MOTOR_VEHICLE_LEGS:
+ *
+ * How many shapes the legs of a trailer have at most.
+ *
+ * Since: 0.49
+ */
+#define LRG_MOTOR_VEHICLE_LEGS (8)
+
+/**
+ * lrg_motor_vehicle_def_get_legs:
+ * @self: an #LrgMotorVehicleDef
+ * @shapes: (out caller-allocates) (array fixed-size=8) (optional): which of the shapes of its
+ *   body, counted from 0; only as many as it returns are written
+ * @up: (out) (optional): m that they go up while it hangs on something
+ *
+ * The legs a trailer stands on while it is alone, "legs" in the part "towed" of its file.
+ * #LrgCouplingComponent lifts them as it locks, and lets them down as it opens.
+ *
+ * Returns: how many shapes they are; 0 for a vehicle without
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_motor_vehicle_def_get_legs (LrgMotorVehicleDef *self,
+                                      guint              *shapes,
+                                      gfloat             *up);
+
+/**
  * lrg_motor_vehicle_def_prepare_body:
  * @self: an #LrgMotorVehicleDef
  * @world: a world

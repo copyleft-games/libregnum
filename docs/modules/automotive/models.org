@@ -225,7 +225,7 @@ Lash what lies on a trailer, with =tow-line3d=. A block of 15 t that was only la
 | the same with 15 t | 35.8 m | 4.5 degrees |
 | =truck6x6= and =trailer-drawbar= | 38.2 m | 5.1 degrees |
 
-=landing-legs= of the semi trailer is raised: move the node 0.39 m down for the look of one that is parked. Its boxes for collisions reach down to 0.10 m always, so that its nose stays near enough to be hung on again; mind that on kerbs. =jockey-wheel= of the other moves along its own Y.
+=landing-legs= of the semi trailer is raised: move the node 0.39 m down for the look of one that is parked. Its boxes for collisions reach down to 0.10 m while the trailer stands alone, so that its nose stays near enough to be hung on again. A =coupling3d= lifts them by 0.29 m as it locks, and lets boxes and feet down as it opens: see =towed/legs= in [[file:towing.org::#auto-towing-file][Towing]]. =jockey-wheel= of the other moves along its own Y.
 
 [[file:images/cargo.png]]
 
