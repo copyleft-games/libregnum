@@ -28,6 +28,9 @@ The second part of [[file:epics/wheels-and-ground.org][Wheels and Ground]].
 - *Tracks* ([[file:modules/automotive/tracks.org][page]]): =LrgTrackDrive= and =track-drive3d= carry 20 tonnes over soft ground, turn by their levers, and pull until the soil shears.
 - *Oil that pushes* ([[file:modules/machine/hydraulics.org][page]]): =LrgHydraulics= works out pumps, levers, cylinders, motors, gas and leaks together; =hydraulics3d= and =cylinder3d= put it between the bodies of a level.
 - *Drawn ground* ([[file:modules/ground/drawing.org][page]]): =LrgGroundRenderer= draws ruts, heaps and prints of treads by soil and layer, =LrgGroundSpray= what flies from the wheels. =ground3d= draws itself (=drawn=, =prints=, =spray=), and =terrain3d= is cut where it does.
+- *Craters* ([[file:modules/ground/blasts.org][page]]): an =air-charge3d= in or on a =ground3d= digs a hole by the size and depth of the charge; clods fly, land, and stay as soil (=LrgGroundEjecta=).
+- *Rain, frost and snow* ([[file:modules/ground/snow-and-water.org][page]]): =lrg_ground_weather_step()= wets, floods, freezes, dries and thaws the ground, and wheels and tools feel it.
+- *A soft tire is seen to be soft*: tires sit down on their footprint and bulge by their pressure, and a wheel on the edge of a rut leans on its wall.
 - *Three machines more* ([[file:modules/automotive/models.org][page]]): a 4x4 with solid axles, a bulldozer and an excavator, with =*.machine.yaml= for how their parts move.
 - *Machines that work* ([[file:modules/automotive/models.org::#auto-models-work][page]]): the bulldozer and the excavator have bodies, joints, oil and tools; =machine-parts3d= lets their rods, links and chains follow.
 - =machine-sound3d=: bulldozers and excavators are heard: a governed diesel that gives way under load and falls back to idle, the whine and hiss of the hydraulics, and the clank of each track. New sources =LrgHydraulicSound= and =LrgTrackSound=. Without the component nothing changes.

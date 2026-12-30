@@ -378,6 +378,20 @@ test_push (void)
 	g_object_unref (yard.world);
 }
 
+/* Without an entity, and without a file that is there, it poses nothing and says so. */
+static void
+test_parts (void)
+{
+	g_autoptr(LrgMachinePartsComponent) none = lrg_machine_parts_component_new (NULL);
+	g_autoptr(LrgMachinePartsComponent) one = lrg_machine_parts_component_new ("bulldozer");
+	g_autofree gchar                   *file = NULL;
+
+	g_assert_false (lrg_machine_parts_component_pose (none));
+	g_assert_false (lrg_machine_parts_component_pose (one));
+	g_object_get (one, "file", &file, NULL);
+	g_assert_cmpstr (file, ==, "bulldozer");
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -392,5 +406,6 @@ main (int   argc,
 	g_test_add_func ("/machines-work/levers", test_levers);
 	g_test_add_func ("/machines-work/dig", test_dig);
 	g_test_add_func ("/machines-work/push", test_push);
+	g_test_add_func ("/machines-work/parts", test_parts);
 	return g_test_run ();
 }

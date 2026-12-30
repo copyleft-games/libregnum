@@ -98,6 +98,7 @@ libregnum/
 │   ├── bond/                 # Bond (all exchange between air and liquid, with a ledger), Volatility, bond3d, vessel3d, pipe3d, hatch3d, dew3d, bond-source3d
 │   ├── depth/                # SeaColumn (pressure by depth), HullWall (what plates and shells hold), Hull (rooms, leaks, floods), Implosion, Ship, DepthEars
 │   ├── electric/             # Circuit (nodal, sparse), Wiring (parts by name, cables, heat, harm, .rcircuit), ControlNet, Shock; electric3d, wire3d, breaker3d, appliance3d, control3d, sensor3d, shock3d, ...
+│   ├── ground/               # LrgGround (layers of soil in columns), weather, blasts, renderer, spray; ground3d, ground-patch3d, ground-tool3d
 │   ├── automotive/           # MotorVehicle (real), Tire, Suspension, Combustion, Traction (electric), Gearbox, DriveAids, VehicleDef (.vehicle.yaml), motor-vehicle3d, drive-surface3d, vehicle-sound3d, machine-sound3d, tire-marks3d
 │   ├── machine/              # DriveTrain, Hydraulics (pumps, spools, cylinders; try, find the speed, step); machine3d, shaft3d, gearbox3d, winch3d, motor3d, generator3d
 │   ├── life/                 # LrgLife (species, needs, senses, herds, routines, memory), WorldClock, Outdoors, ScentField, Ecology; life3d, creature3d, place3d, door3d, region3d
@@ -593,6 +594,17 @@ lrg_procedural_audio_play (synth);
  * lrg_procedural_audio_queue_command () (or atomics), never directly;
  * lrg_procedural_audio_update () each frame stays harmless */
 ```
+
+### Ground That Gives, Earthmoving, Tracks (0.47)
+
+`src/ground/`, `src/automotive/lrg-track-*`, `src/machine/lrg-hydraulics*`; docs: `docs/modules/ground/`, `docs/guides/{offroad-level,earthmoving}.org`.
+
+- `LrgGround` counts whole milligrams (`gint64`); every change goes through its books and `lrg_ground_balances()` must stay TRUE in every test. A column has four layers at most: loose soil never goes below firm soil (it would lift it, and firm soil stands as a wall), what finds no room is mixed into the loose top.
+- All columns look at the ground as it is, then all of it moves (`lrg_ground_step()`): the order of tiles decides nothing. No libm transcendentals.
+- Everything drawn (`lrg-ground-draw.c`, `-renderer.c`, `-spray.c`) only looks at the simulation. A bucket's load and what falls from it are pictures of `masses`.
+- `ground-tool3d` steers nothing. Demos steer a blade by the height of its edge, not by `depth`, which counts the heap too.
+- `data/vehicles/make-vehicles.py` writes the models, prefabs and `.machine.yaml` files; never edit those by hand (`--check`).
+- `full-scale` of `air-sound3d` is in dB (40 to 200): 10 more makes a film 10 dB quieter.
 
 ### Vehicles (0.46)
 

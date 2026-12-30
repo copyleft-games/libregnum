@@ -6,6 +6,13 @@ Last updated: 2026-12-29
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
 
+### v0.47.0: ground that gives
+
+Second track of the epic.
+
+- **Ground** (`src/ground/`): soil in layers that wheels sink into and tools dig, craters, rain, frost and snow, tracks, hydraulics, a bulldozer and an excavator that work and are heard, four demos.
+- **Remaining**: no overhangs, no aquaplaning, craters on slopes are not tilted, clods meet no drag, many constants of the soils are guesses (each page names them).
+
 ### v0.46.0: vehicles that are worked out
 
 First track of the epic Wheels and Ground (`docs/epics/wheels-and-ground.org`). The arcade `LrgVehicle` is as it was, to the last bit.
