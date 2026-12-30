@@ -19,7 +19,7 @@
 
 #include "lrg-example-drive.h"
 
-#define END      112.0          /* s of the film */
+#define END      100.0          /* s of the film */
 #define STOP     38.0f          /* m: the first one stops there, before the washout */
 #define HOLE     56.2f          /* m, its middle */
 #define NAIL     22.0f          /* m: a nail lies there */
@@ -149,11 +149,11 @@ open_convoy (ExampleDrive *drive)
 	/* what the water did: a ditch across the road with washed sides, wider where it came from */
 	for (z = -7.0; z <= 7.0; z += 0.2)
 	{
-		const gdouble wide = 3.0 + 0.07 * (z + 7.0);
+		const gdouble wide = 3.8 + 0.07 * (z + 7.0);
 
 		for (x = 0.0; x <= wide; x += 0.2)
 			(void) lrg_ground_dig (own->ground, (gdouble) HOLE + x - 0.5 * wide + 0.35 * sin (0.9 * z), z, 0.25,
-			                       -(0.36 + 0.05 * sin (2.1 * z + x)) * sin (G_PI * (x + 0.1) / (wide + 0.2)), masses);
+			                       -(0.45 + 0.05 * sin (2.1 * z + x)) * 0.5 * (1.0 - cos (2.0 * G_PI * (x + 0.1) / (wide + 0.2))), masses);
 	}
 	/* and the sand that was brought for it, beside the road */
 	for (i = 0; i < 16; i++)
@@ -172,7 +172,10 @@ open_convoy (ExampleDrive *drive)
 
 		own->rain = LRG_WEATHER_EFFECT (rain);
 		lrg_weather_effect_set_space (own->rain, LRG_WEATHER_SPACE_WORLD);
-		lrg_rain_set_drop_count (rain, 3200);
+		lrg_rain_set_drop_count (rain, 9000);
+		lrg_rain_set_drop_thickness (rain, 0.007f);
+		lrg_rain_set_color (rain, 196, 202, 210, 150);
+		lrg_weather_effect_set_wind (own->rain, -2.4f, 0.8f);
 		lrg_weather_effect_activate (own->rain);
 		g_object_set_data_full (G_OBJECT (world), "rain", rain, g_object_unref);
 		own->sun = LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Sun"), LRG_TYPE_LIGHT_COMPONENT));
@@ -322,8 +325,8 @@ step_convoy (ExampleDrive *drive)
 		if (since > 3.0)
 		{
 			/* who tows only pulls: to and fro would be into the one behind */
-			g_object_set (own->driver[1], "most", 2.2f, "faster", 0.8f, "tries", 0u, NULL);
-			g_object_set (own->driver[2], "most", 2.6f, "watches", FALSE, NULL);
+			g_object_set (own->driver[1], "most", 1.6f, "faster", 0.8f, "tries", 0u, NULL);
+			g_object_set (own->driver[2], "most", 1.3f, "watches", FALSE, NULL);
 			say (own, 1, LRG_MOTOR_DRIVER_JOB_FOLLOW);
 			say (own, 2, LRG_MOTOR_DRIVER_JOB_FOLLOW);
 			begin_part (drive, PULLS);
@@ -448,7 +451,7 @@ look_convoy (ExampleDrive *drive,
 		if (since < 8.0 || own->part == HOOKED)
 		{
 			/* both, and the strap */
-			eye[0] = 0.5f * (own->hauler.m[12] + own->truck.m[12]) + 1.0f; eye[1] = 3.2f; eye[2] = 13.5f;
+			eye[0] = 0.5f * (own->hauler.m[12] + own->truck.m[12]) + 1.0f; eye[1] = 2.6f; eye[2] = -12.0f;
 			target[0] = eye[0] - 1.0f; target[1] = 0.9f; target[2] = 0.0f;
 			*fov = 66.0f;
 		}
@@ -501,6 +504,11 @@ write_convoy (ExampleDrive *drive)
 		g_autoptr(GrlVector3)     at = grl_vector3_new (own->eye[0], own->eye[1], own->eye[2]);
 
 		BeginMode3D (camera);
+		/* the depth of the scene is not kept until here, and what is left there hides all */
+		rlDrawRenderBatchActive ();
+		rlColorMask (false, false, false, false);
+		rlClearScreenBuffers ();
+		rlColorMask (true, true, true, true);
 		lrg_weather_effect_render_world (own->rain, at);
 		EndMode3D ();
 	}
@@ -555,7 +563,7 @@ check_convoy (ExampleDrive *drive)
 	}
 	g_print ("the hole: %.2f m deep, then %.2f m; stuck at %.1f m, pulled with up to %.0f kN\n", own->deep, own->left, (gdouble) own->stuck_at, (gdouble) own->most / 1000.0);
 	g_print ("the tire %s; at the end at %.1f, %.1f and %.1f m with %u of 8 pieces of cargo\n", own->mended ? "was mended" : "is flat", (gdouble) own->scout.m[12], (gdouble) own->truck.m[12], (gdouble) own->hauler.m[12], there);
-	return own->part == GOES_ON && own->deep > 0.35 && own->left < 0.2 && own->mended && own->stuck_at > HOLE - 12.0f && own->most > 5000.0f && there == 8
+	return own->part == GOES_ON && own->deep > 0.35 && fabs (own->left) < 0.2 && own->mended && own->stuck_at > HOLE - 12.0f && own->most > 5000.0f && there == 8
 	       && own->scout.m[12] > YARD && own->hauler.m[12] > CLEAR + 20.0f;
 }
 

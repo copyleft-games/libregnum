@@ -101,7 +101,7 @@ nodes:
     transform: {location: [-32, 0, 0]}
     prefab: {source: vehicles/truck6x4/truck6x4.rprefab, storage: reference, overrides: [components/+motor-driver3d, components/+coupling3d]}
     components:
-      - {type: coupling3d, props: {strength: 900000, target-guid: c0f00000-0000-4000-8000-000000000003}}
+      - {type: coupling3d, props: {target-guid: c0f00000-0000-4000-8000-000000000003}}
       - {type: motor-driver3d, props: {line: Road, job: rest, most: 6.5, aside: 1.5, faster: 1.0, slower: 1.8, gap: 7, headway: 2}}
     children:
       - name: sound-hauler
