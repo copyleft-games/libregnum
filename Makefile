@@ -743,6 +743,7 @@ PUBLIC_HEADERS := \
 	src/ground/lrg-ground-tool-component.h \
 	src/ground/lrg-ground-renderer.h \
 	src/ground/lrg-ground-spray.h \
+	src/ground/lrg-ground-blast.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
 	src/automotive/lrg-vehicle-systems.h \
@@ -2108,6 +2109,7 @@ SOURCES := \
 	src/ground/lrg-ground-renderer.c \
 	src/ground/lrg-ground-spray.c \
 	src/ground/lrg-ground-draw.c \
+	src/ground/lrg-ground-blast.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \

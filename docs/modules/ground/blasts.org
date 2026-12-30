@@ -1,0 +1,242 @@
+#+title: Blasts
+#+description: Craters that charges leave in the ground, their lips, and the clods that fly out of them
+#+authors: Zach Podbielniak
+#+categories: libregnum ground
+#+created: 2026-12-29T23:50:00-05:00
+#+updated: 2026-12-29T23:50:00-05:00
+#+version: 0.1
+
+* Blasts
+:PROPERTIES:
+:CUSTOM_ID: ground-blasts
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Ground]]* > Blasts
+#+end_quote
+
+A charge in or on the ground leaves a crater with a lip, by its size, its depth and the soil. What was in the crater flies as clods and comes down again: no milligram is lost. Since 0.47.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: ground-blasts-quick
+:END:
+A whole program: 5 kg of TNT, 30 cm deep in loam.
+
+#+begin_src c :snippet run
+static void
+field (gdouble         x,
+       gdouble         z,
+       LrgGroundCover *cover,
+       gpointer        user_data)
+{
+	cover->n_layers = 1;
+	cover->soils[0] = 0;
+	cover->thickness[0] = 3.0;
+}
+
+int
+main (int    argc,
+      char **argv)
+{
+	g_autoptr(LrgGround)       ground = lrg_ground_new (0.1);
+	g_autoptr(LrgGroundEjecta) ejecta = NULL;
+	LrgGroundBlast             blast = { { 0.0, -0.3, 0.0 }, 5.0, 1 };
+	LrgGroundCrater            crater;
+	LrgGroundSoil              loam;
+
+	lrg_ground_soil_init (&loam, LRG_GROUND_SOIL_LOAM);
+	(void) lrg_ground_add_soil (ground, &loam, NULL, NULL);
+	lrg_ground_set_cover_func (ground, field, NULL, NULL);
+
+	ejecta = lrg_ground_ejecta_new (ground);
+	if (lrg_ground_ejecta_fire (ejecta, &blast, &crater))
+		g_print ("%.1f m wide, %.1f m deep, %.0f kg up in %u clods\n", 2.0 * crater.radius, crater.depth, crater.thrown, crater.clods);
+
+	/* in each fixed step */
+	while (lrg_ground_ejecta_step (ejecta, 1.0 / 60.0))
+		(void) lrg_ground_step (ground, 1.0 / 60.0);
+	return lrg_ground_balances (ground) ? 0 : 1;
+}
+#+end_src
+
+It says =2.4 m wide, 0.4 m deep, 905 kg up in 191 clods=.
+
+** How high the charge lies
+:PROPERTIES:
+:CUSTOM_ID: ground-blasts-height
+:END:
+=at= is the *middle* of the charge, and a hand's breadth matters. One kilogram in dry sand:
+
+| Middle of the charge | Crater |
+|----------------------+--------|
+| 0.3 m up | none |
+| 0.05 m up: a ball that lies on the ground | 0.6 m wide |
+| level with the ground: half sunk in | 0.9 m wide |
+| 0.6 m deep: about the best | 2.1 m wide |
+| 1.7 to 2.6 m deep | none, only a mound |
+| deeper | nothing to be seen |
+
+- For another charge multiply all lengths by the cube root of its kilograms.
+- A ball of TNT has a radius of 0.053 m times the cube root of its kilograms.
+- For other explosives: kilograms times =lrg_blast_get_equivalence()=.
+
+** The calls
+:PROPERTIES:
+:CUSTOM_ID: ground-blasts-calls
+:END:
+| Call | |
+|------+--|
+| =lrg_ground_soil_expect_crater()= | the crater in deep, flat ground of one soil |
+| =lrg_ground_expect_crater()= | the same for the ground as it lies there; changes nothing |
+| =lrg_ground_ejecta_new()= | what is in the air over a ground; one is enough for all blasts |
+| =lrg_ground_ejecta_fire()= | sets a charge off: crater and lip at once, the rest flies |
+| =lrg_ground_ejecta_step()= | lets it fly and lays it down; TRUE while something flies |
+| =lrg_ground_ejecta_get_n_clods()=, =_get_clod()= | what flies, to draw it or to let it hurt |
+| =lrg_ground_ejecta_get_mass()= | kg of a soil that fly, and that are gone |
+| =lrg_ground_ejecta_clear()= | takes all of it out of the air |
+| =lrg_ground_ejecta_get_ground()= | its ground |
+
+What =LrgGroundCrater= says:
+
+| Field | Unit | |
+|-------+------+--|
+| =buried=, =scaled= | m, m/kg^(1/3) | from the ground to the middle of the charge; less than 0 is above it |
+| =radius=, =depth=, =volume= | m, m, m3 | below the ground as it was, without the lip |
+| =mound=, =mound_radius= | m | where the charge was too deep for a crater |
+| =masses=, =thrown= | kg | what flies, by soil and all of it; only after firing |
+| =dust= | kg | the part of =thrown= that is fine: for a cloud. It flies and falls with the clods, so do not pour it again |
+| =clods= | | how many fly |
+
+Drawing them, or anything else that has to know:
+
+#+begin_src c
+static gdouble
+find_hardest (LrgGroundEjecta *ejecta)
+{
+	gdouble hardest = 0.0;
+	guint   i;
+
+	for (i = 0; i < lrg_ground_ejecta_get_n_clods (ejecta); i++)
+	{
+		LrgGroundClod clod;
+
+		(void) lrg_ground_ejecta_get_clod (ejecta, i, &clod);
+		/* J: half of m v2 */
+		hardest = MAX (hardest, 0.5 * clod.mass * (clod.velocity[0] * clod.velocity[0] + clod.velocity[1] * clod.velocity[1] + clod.velocity[2] * clod.velocity[2]));
+	}
+	return hardest;
+}
+#+end_src
+
+** How large it gets
+:PROPERTIES:
+:CUSTOM_ID: ground-blasts-size
+:END:
+1. *The soil*: 820 exp(-3.68 tan(friction)) kg are thrown out for a kilogram of TNT that is half sunk in, by the density of the soil to a volume. Cooper (1976) has 1500 ft3 a short ton for dry sand and 10000 for wet clay: friction between the grains opposes the crater, and water takes friction away. The law goes through these two; its form is a guess. Snow and dry alluvium fall on it. Cohesion counts from about 100 kPa, as in frozen ground: (1 + cohesion / 140 kPa)^-0.6, the law of Holsapple and Housen for the strength regime.
+2. *Above the ground*: times exp(-5.2 h / V^(1/3)), with the volume V that it does make (Cooper).
+3. *In the ground*: times a curve through the means of 33 shots of 256 lb in desert alluvium (Carlson): 3 times the volume at 0.1 m/kg^(1/3), 13 times at 0.6, nothing from 1.7 on. A soil that =packs= gains less.
+4. *The charge*: lengths go with its cube root to 116 kg, above with its power 0.313.
+5. *The shape*: a round bowl, 1.2 V^(1/3) in radius (Cooper), up to 1.5 where a deep charge lets half of it fall back.
+
+Half sunk in, by the law:
+
+| Soil | m3 for a kg | Width for 1 kg |
+|------+-------------+----------------|
+| =sand= | 0.047 | 0.87 m |
+| =gravel= | 0.026 | 0.72 m |
+| =loam= | 0.071 | 0.99 m |
+| =clay= | 0.20 | 1.40 m |
+| =mud= | 0.31 | 1.62 m |
+| =snow= | 1.4 | 2.7 m |
+
+Beside measured craters (=tests/test-ground-blast.c= checks these and more):
+
+| Shot | Radius | Measured | Volume | Measured |
+|------+--------+----------+--------+----------|
+| 256 lb, 0.25 m above alluvium | 1.23 m | 1.23 m | 1.1 m3 | 1.0 m3 |
+| 256 lb, level | 1.9 m | 2.4 m | 3.9 m3 | 5.3 m3 |
+| 256 lb, 0.97 m deep | 3.2 m | 2.9 m | 19 m3 | 18 m3 |
+| 256 lb, 2.9 m deep | 4.5 m | 4.5 m | 52 m3 | 58 m3 |
+| 256 lb, 5.9 m deep | 2.7 m | 2.5 m | 5.5 m3 | 5.2 m3 |
+| 20 tons, 5.2 m deep | 15.9 m | 15.4 m | 2340 m3 | 2370 m3 |
+| 20 tons, 24 m deep | 18.1 m | 17.4 m | 2040 m3 | 1390 m3 |
+| 1 lb on snow | 1.05 m | 0.89 m | | |
+
+The curve was made from the shots of 256 lb, so these only show that it fits. Snow was not used for the law of the soils, only for what =packs= takes away. Two shots that are the same differ by two or three times in volume.
+
+** Where the soil goes
+:PROPERTIES:
+:CUSTOM_ID: ground-blasts-soil
+:END:
+- *Layers* go from the top down, each as itself, until the firm floor stops it. How large the crater gets follows from the mean of the layers that it goes through.
+- *Pressed in*: up to a quarter goes into the soil below, more in snow, but never tighter than =tightest=.
+- *The lip*: a quarter of the rest at the surface, 3 % from deep below, is pushed up round the crater at once.
+- *Clods*: what is left, up to three quarters. Half comes down within 2 radii of the crater and 80 % within 5.5 (Carlson and Jones 1965). When all is down the lip has a quarter of the depth, as Glasstone and Dolan say.
+- *A mound*: above a charge that is too deep the soil is loosened and stands higher. Nothing flies.
+- *The books*: what flies is =taken= from the ground and =added= when it is down. Ground, air and what is gone are what was there, to the milligram.
+- *In a hole that is there already* the bowl is taken out of the hole. Call =lrg_ground_step()=, or walls that are too steep stay.
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: ground-blasts-saving
+:END:
+=LrgGroundEjecta= is an =LrgSimStateful= of its own: register it *after* its ground. It is not part of the state of =LrgGround=, so ground without blasts pays nothing and old states still load. Load both or none, or the mass in the air counts twice or not at all. Damaged states give =LRG_GROUND_ERROR_STATE= and change nothing. The same blasts with the same =seed= in the same order give the same ground to the last bit.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: ground-blasts-cost
+:END:
+20 kg in loam, a crater 4.4 m wide with cells of 0.1 m: 2 ms to fire and 0.05 ms for a step while it flies, on a busy machine. The slides afterwards cost what slides cost.
+
+| At most | |
+|---------+--|
+| clods in the air | 512 (=LRG_GROUND_CLODS=); what is too much comes down at once |
+| clods of one blast | 192 |
+| radius of a crater | 256 cells; cut off there |
+| charge | 100 t |
+| way of a clod | 12 radii of the crater |
+| time in the air | 120 s |
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: ground-blasts-limits
+:END:
+- Guesses: the form of the law of the soils, and that cohesion adds to it; how =packs= lessens what depth brings; from which depth on nothing is seen; all about mounds; how many clods, how heavy, and how steep they fly; how much is dust.
+- Clods have no drag. Their speeds are made so that they come down where soil was measured to come down.
+- Clods of one crater share all of its mass, so in a large one they weigh hundreds of kilograms. =radius= is a ball of all of that. Draw many small lumps for one.
+- On a planet with less gravity the crater is the same and the clods fly further.
+- A crater in thin soil over rock gets no wider for that, and rock does not break.
+- A crater is as deep below a slope as below flat ground and is not tilted.
+- Water is only in the soil: no crater fills up.
+- What the wave does to bodies, windows and ears is for [[file:../air/index.org][air]], and nothing here pushes a body.
+
+** When something is wrong
+:PROPERTIES:
+:CUSTOM_ID: ground-blasts-trouble
+:END:
+| What you see | Why |
+|--------------+-----|
+| FALSE and no crater | =at= is too high (it is the middle of the charge), there is no soil, or the charge is less than a gram or more than 100 t |
+| only a mound | deeper than 1.7 m times the cube root of the kilograms |
+| the crater has a flat bottom | it reached the firm floor: more =depth= for the ground |
+| walls stand upright | =lrg_ground_step()= is not called, or it is clay |
+| mass is missing | something still flies: =lrg_ground_ejecta_get_mass()= |
+| the crater is one square | it is smaller than the cell |
+
+** Sources
+:PROPERTIES:
+:CUSTOM_ID: ground-blasts-sources
+:END:
+Read for this page:
+
+- H. F. Cooper, Estimates of Crater Dimensions for Near-Surface Explosions of Nuclear and High-Explosive Sources, RDA-TR-2604-001, 1976, [[https://www.osti.gov/servlets/purl/6696719][OSTI 6696719]]: figures 7 and 8, equations 6 and 14, table 1.
+- R. H. Carlson, Crater Scaling as a Function of Charge Burst Depth, [[https://www.osti.gov/servlets/purl/4595828][OSTI 4595828]]: tables A.5 and A.8.
+- A. Fuchs, Effects of Explosives on Snow, [[https://erdc-library.erdc.dren.mil/server/api/core/bitstreams/81b728f8-73c2-4ef8-e053-411ac80adeb3/content][SIPRE Special Report 23]], 1957: table II.
+- K. A. Holsapple and K. R. Housen, Craters from Impacts and Explosions: equation 3 and table 4.
+- S. Glasstone and P. J. Dolan, The Effects of Nuclear Weapons, 6.71 to 6.75: the lip, and that ejecta are about 55 % of the crater for nuclear bursts.
+
+Known only from an abstract or a quotation in a search, not read:
+
+- R. H. Carlson and W. A. Jones, Distribution of Ejecta from Cratering Explosions in Soils, J. Geophys. Res. 70, 1965: 0.74 of the mass thrown, half within 2 radii, 80 % within 5.5, the share of the lip.
+- G. F. Kinney and K. J. Graham, Explosive Shocks in Air, 1985: 0.8 m W^(1/3) wide, 30 % either way, as others quote it. Only the test uses it.
+- Sandia, OSTI 4158442: volume by the power 0.9 of the charge, depth by 0.3.

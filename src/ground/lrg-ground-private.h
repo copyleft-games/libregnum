@@ -81,6 +81,30 @@ G_GNUC_INTERNAL guint _lrg_ground_get_soil_at (LrgGround *self,
                                                gdouble    z,
                                                gdouble    depth);
 
+/* Lowers the ground by a bowl, @depth in its middle and @volume (m3) in all.  Of what comes out
+ * @pressed goes into the soil below while that gets no tighter than it can, @lip goes round it,
+ * and the rest is taken off the books and added to @thrown (mg by soil).  @deepest: m that the
+ * middle went down.  Returns m3 that are gone. */
+G_GNUC_INTERNAL gdouble _lrg_ground_blow_out (LrgGround *self,
+                                              gdouble    x,
+                                              gdouble    z,
+                                              gdouble    radius,
+                                              gdouble    depth,
+                                              gdouble    volume,
+                                              gdouble    pressed,
+                                              gdouble    lip,
+                                              gint64    *thrown,
+                                              gdouble   *deepest);
+
+/* Loosens what lies above @y: @part of the way to what is dug, less to the edge.  Returns m
+ * that the highest rose. */
+G_GNUC_INTERNAL gdouble _lrg_ground_loosen (LrgGround *self,
+                                            gdouble    x,
+                                            gdouble    z,
+                                            gdouble    radius,
+                                            gdouble    y,
+                                            gdouble    part);
+
 /* A column as it is drawn */
 typedef struct
 {
