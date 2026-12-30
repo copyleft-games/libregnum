@@ -105,6 +105,8 @@ The selected vehicle shows its axles, its wheels as circles, its tracks and its 
 |--------+-|
 | orange | an axle that is driven |
 | blue | one that is not, and the wheelbase |
+| light orange | where a rope, a winch or a coupling leads, of all in the level; not while it plays |
+| green | a =tow-anchor3d= |
 | yellow | the centre of mass, and the line from it down to the road |
 
 ** In the Inspector
@@ -126,6 +128,8 @@ The selected vehicle shows its axles, its wheels as circles, its tracks and its 
 
 =drive-surface3d= has the presets Asphalt, Wet asphalt, Gravel, Packed snow and Ice, with the numbers of [[file:../modules/automotive/component.org::#auto-level-surface][its page]].
 
+=tow-line3d=, =vehicle-winch3d= and =tow-anchor3d= have presets for common ropes, winches and anchors, see [[file:../modules/automotive/towing.org][Towing]].
+
 ** Check
 :PROPERTIES:
 :CUSTOM_ID: editor-vehicles-check
@@ -139,6 +143,14 @@ The selected vehicle shows its axles, its wheels as circles, its tracks and its 
 | =loose-collider= | error | a collider on a node below the vehicle is no part of it: put it on the node of the vehicle, with an offset |
 | =no-file=, =missing-file=, =wrong-file= | error | choose another =vehicle-path=, or correct the file at the place that is named |
 | =plays-flat= | error | the level is played in 2D: set its default view to 3D |
+| =tow-no-body= | error | a rope, winch or coupling, or the trailer, is on nothing that has a body |
+| =tow-no-target= | error | no node has the GUID in =target-guid= |
+| =tow-same= | error | both ends are on one body |
+| =rope-short= | error, warning | the winch has not so much rope, or the rope begins with a jerk |
+| =hitch-apart= | warning | the trailer does not stand at the hitch: move it by what is said |
+| =no-hitch=, =hitch-kinds= | warning | a vehicle file does not say where the hitch is, or the two do not fit |
+| =anchor-body= | warning | a =tow-anchor3d= on something with a body is not asked |
+| =no-trailer-file= | info | what is towed is no vehicle: no brakes, no lamps |
 | =wrong-name= | warning | a node that looks like a wheel by its name, and that no axle has |
 | =wrong-aid= | warning | a word in =aids= that is no aid |
 | =scaled= | warning | the wheels keep the size of the file |

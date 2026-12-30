@@ -1286,6 +1286,46 @@ test_coupling_refuses (void)
 	g_assert_false (lrg_coupling_spec_check (&spec, NULL));
 	lrg_coupling_spec_init (&spec, LRG_COUPLING_KIND_FIFTH_WHEEL, 10000.0, 25000.0);
 	g_assert_cmpint (spec.brake, ==, LRG_COUPLING_BRAKE_AIR);
+	/* another way to brake has another delay, and changes nothing else */
+	{
+		const gdouble strength = spec.strength, delay = spec.delay;
+
+		lrg_coupling_spec_set_brake (&spec, LRG_COUPLING_BRAKE_ELECTRIC);
+		g_assert_cmpint (spec.brake, ==, LRG_COUPLING_BRAKE_ELECTRIC);
+		g_assert_cmpfloat (spec.delay, <, delay);
+		g_assert_cmpfloat (spec.strength, ==, strength);
+	}
+}
+
+/* The springs of a trailer carry what does not lie on the hitch: the lever says how much */
+static void
+test_rig_fits (void)
+{
+	g_autofree gchar             *text = write_trailer (1000.0, 0.2, 1500.0, NULL);
+	g_autoptr(LrgMotorVehicleDef) def = lrg_motor_vehicle_def_new_from_data (text, -1, "trailer", NULL);
+	g_autoptr(GError)             error = NULL;
+	LrgMotorVehicleSpec           over, ahead, same;
+
+	g_assert_nonnull (def);
+	lrg_motor_vehicle_def_get_spec (def, &over);
+	ahead = over;
+	/* its balance point over the axle, then a tenth of the way to the hitch */
+	g_assert_true (lrg_motor_vehicle_spec_fit_towed (&over, 1000.0, 0.0, 3.2, 1.4, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_motor_vehicle_spec_fit_towed (&ahead, 1000.0, 0.32, 3.2, 1.4, &error));
+	g_assert_no_error (error);
+	/* a tenth less in all; the springs do not carry the wheels, which stay as heavy */
+	{
+		const gdouble wheels = 2.0 * over.axles[0].suspension.wheel_mass;
+
+		g_assert_cmpfloat (wheels, >, 0.0);
+		g_assert_cmpfloat_with_epsilon (ahead.axles[0].suspension.rate / over.axles[0].suspension.rate, (900.0 - wheels) / (1000.0 - wheels), 0.001);
+	}
+	/* beyond its hitch it would not stand, and nothing is changed */
+	same = ahead;
+	g_assert_false (lrg_motor_vehicle_spec_fit_towed (&ahead, 1000.0, 5.0, 3.2, 1.4, &error));
+	g_assert_nonnull (error);
+	g_assert_cmpmem (&ahead, sizeof ahead, &same, sizeof same);
 }
 
 /* ==== the underside ==== */
@@ -1602,6 +1642,7 @@ main (int   argc,
 	g_test_add_func ("/towing/winch/pulls", test_winch_pulls);
 	g_test_add_func ("/towing/winch/slips", test_winch_slips);
 	g_test_add_func ("/towing/winch/limits", test_winch_limits);
+	g_test_add_func ("/towing/rig/fits", test_rig_fits);
 	g_test_add_func ("/towing/rig/stands", test_rig_stands);
 	g_test_add_func ("/towing/rig/brakes", test_rig_brakes);
 	g_test_add_func ("/towing/rig/sways", test_rig_sways);

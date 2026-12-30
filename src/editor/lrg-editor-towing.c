@@ -19,7 +19,7 @@
 #include "../level/lrg-level.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 
-#define ROPE (28.0)       /* m that are on a common winch, lrg_winch_spec_init() */
+#define ROPE (29.3)       /* m that are on a common winch, lrg_winch_spec_init() */
 
 static const gchar *const types[] = { "tow-anchor3d", "tow-line3d", "vehicle-winch3d", "coupling3d", NULL };
 

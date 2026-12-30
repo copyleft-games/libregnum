@@ -1,0 +1,457 @@
+#+title: Towing
+#+description: Ropes that stretch and break, winches, anchors that tear out, couplings, trailers that brake and sway, lashed cargo, and axles that hang up
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T08:00:00-05:00
+#+updated: 2026-12-30T08:00:00-05:00
+#+version: 0.1
+
+* Towing
+:PROPERTIES:
+:CUSTOM_ID: auto-towing
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Towing
+#+end_quote
+
+What one vehicle pulls another with, and what it pulls itself out of the mud with. A rope stretches and breaks at its load, a winch gets weaker with each layer on its drum, a tree or a picket comes out of the ground when it is asked for too much, and a trailer is a vehicle without an engine that hangs on a coupling. Since 0.49.
+
+| Class | In a level | What it is |
+|-------+------------+------------|
+| =LrgTowLine= | =tow-line3d= | a rope, strap, chain, lashing or bar between two bodies, or a body and a place |
+| =LrgTowAnchor= | =tow-anchor3d= | what a rope is made fast to, and how much it bears |
+| =LrgWinch= | =vehicle-winch3d= | motor, drum, brake and rope |
+| =LrgCoupling= | =coupling3d= | ball, drawbar or fifth wheel, with the brakes and lamps of the trailer |
+
+Nothing of this is there until a level or a program asks for it, and a level without it is the same to the bit as before. None of the four needs a vehicle: a rope between two boxes is fine.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-quick
+:END:
+A car that lies on its belly winches itself towards a tree.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+int
+main (void)
+{
+	const gfloat                 at[3] = { 0.0f, 0.55f, 0.0f };
+	const gfloat                 gravity[3] = { 0.0f, -9.81f, 0.0f };
+	const gfloat                 up[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat                 bumper[3] = { 2.0f, 0.0f, 0.0f };
+	const gfloat                 tree[3] = { 20.0f, 0.5f, 0.0f };
+	g_autoptr(LrgDynamicsWorld)  world = lrg_dynamics_world_new ();
+	g_autoptr(LrgPhysicsShape)   box = lrg_physics_shape_new_box (2.0f, 0.5f, 0.8f);
+	g_autoptr(LrgTowAnchor)      anchor = NULL;
+	g_autoptr(LrgWinch)          winch = NULL;
+	g_autoptr(GError)            error = NULL;
+	LrgTowAnchorSpec             stands;
+	LrgWinchSpec                 spec;
+	gfloat                       now[3];
+	guint                        ground;
+	guint                        car;
+	guint                        i;
+
+	/* a car of 1500 kg that lies on its belly */
+	lrg_dynamics_world_set_gravity (world, gravity, NULL);
+	lrg_dynamics_world_add_plane (world, up, 0.0f, &ground, NULL);
+	if (!lrg_dynamics_world_add_body (world, box, LRG_DYNAMICS_BODY_DYNAMIC, 1500.0f, at, NULL, &car, &error))
+		return 1;
+	lrg_dynamics_world_set_body_material (world, ground, 0.8f, 0.0f, NULL);
+	lrg_dynamics_world_set_body_material (world, car, 0.8f, 0.0f, NULL);
+
+	/* a winch as many off-road cars have, hooked on a tree of 30 cm */
+	lrg_winch_spec_init (&spec);
+	winch = lrg_winch_new (&spec, &error);
+	if (winch == NULL || !lrg_winch_hook (winch, world, car, bumper, LRG_DYNAMICS_WORLD_BODY, tree, &error))
+		return 1;
+	lrg_tow_anchor_spec_init (&stands, LRG_TOW_ANCHOR_KIND_TREE, LRG_GROUND_SOIL_LOAM);
+	anchor = lrg_tow_anchor_new (&stands, &error);
+	lrg_tow_line_set_anchor (lrg_winch_get_line (winch), anchor);
+
+	lrg_winch_set_drive (winch, 1.0);
+	for (i = 0; i < 60 * 60; i++)
+	{
+		lrg_winch_step (winch, 12.0, 1.0 / 60.0);
+		lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+	}
+	lrg_dynamics_world_get_position (world, car, now, NULL);
+	g_print ("%.1f m in a minute, %.0f N on the rope, %.0f A, %.1f m of rope out\n", (gdouble) (now[0] - at[0]),
+	         lrg_tow_line_get_tension (lrg_winch_get_line (winch)), lrg_winch_get_amps (winch, NULL), lrg_winch_get_out (winch));
+	return now[0] > 3.0f ? 0 : 1;
+}
+#+end_src
+
+It needs 11.8 kN for that, a third of what the winch is made for, and takes 250 A.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-level
+:END:
+A car and its trailer. Where the hitches are is in [[#auto-towing-file][their files]]. The trailer has to stand where it is hitched: a coupling closes from 12 cm, a fifth wheel from 25.
+
+#+begin_src yaml
+- name: Car
+  components:
+    - {type: rigid-body3d, props: {body-kind: dynamic}}
+    - {type: collider3d, props: {kind: box, half-extent-x: 1.9, half-extent-y: 0.4, half-extent-z: 0.8, offset-y: 0.8}}
+    - {type: motor-vehicle3d, props: {vehicle-path: my-car}}
+    - {type: coupling3d, props: {target-guid: b1000000-0000-4000-8000-000000000002}}
+- name: Trailer
+  guid: b1000000-0000-4000-8000-000000000002
+  transform: {location: [-5.4, 0, 0]}
+  components:
+    - {type: rigid-body3d, props: {body-kind: dynamic}}
+    - {type: collider3d, props: {kind: box, half-extent-x: 1.8, half-extent-y: 0.4, half-extent-z: 0.8, offset-y: 0.9}}
+    - {type: motor-vehicle3d, props: {vehicle-path: my-trailer}}
+#+end_src
+
+A winch on a node in front of the car, and pickets that it is hooked on:
+
+#+begin_src yaml
+    children:
+      - name: Winch
+        transform: {location: [2.1, 0.5, 0]}
+        components:
+          - {type: mesh-renderer}
+          - {type: vehicle-winch3d, props: {hooked: true, target-guid: b1000000-0000-4000-8000-000000000003}}
+- name: Pickets
+  guid: b1000000-0000-4000-8000-000000000003
+  transform: {location: [14, 0.2, 0]}
+  components:
+    - {type: tow-anchor3d, props: {kind: pickets, pickets: 3}}
+#+end_src
+
+Each part pulls at the body of its node, or of the nearest one above that has a body. =target-guid= is the entity at the other end: with a body it is pulled, with a =tow-anchor3d= it holds as long as that does, with neither it holds whatever comes. Without =target-guid= the other end is a place in the level. =from-x=, =from-y= and =from-z= are metres in the frame of the node, =to-x=, =to-y= and =to-z= in that of the target, or in the level.
+
+A game turns things on and off by their properties, at any time but from within a step:
+
+#+begin_src c
+static void
+reel_in (LrgVehicleWinchComponent *winch,
+         gboolean                  on)
+{
+	gboolean stalled;
+
+	g_object_set (winch, "hooked", TRUE, "drive", on ? 1.0f : 0.0f, NULL);
+	g_object_get (winch, "stalled", &stalled, NULL);
+	if (stalled)
+		g_print ("Try a pulley: falls 2\n");
+}
+
+static void
+unhitch (LrgCouplingComponent *coupling)
+{
+	/* also while both are running */
+	g_object_set (coupling, "locked", FALSE, NULL);
+}
+#+end_src
+
+** =tow-line3d=
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-line
+:END:
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =kind= | =kinetic=, =strap=, =synthetic=, =steel=, =chain=, =lashing=, =bar= | =strap= | see [[#auto-towing-kinds][Kinds of ropes]] |
+| =hooked= | | true | false takes it off, true again puts on a new one |
+| =target-guid=, =from-x= to =to-z= | m | 0 | its two ends |
+| =length= | 0 to 1000 m | 0: as far as its ends are apart | without a load |
+| =strength= | 0 to 1e9 N | 0: by its kind | it breaks there |
+| =stretch= | 0 to 2 | 0: by its kind | share that it is longer when it breaks |
+| =falls= | 1 to 16 | 1 | 2: through a pulley at the far end and back. Twice the pull, and twice the rope |
+| =tighten= | 0 to 1e9 N | 0 | a ratchet that is worked once, when it is hooked on |
+| =radius= | 0.0001 to 1 m | 0.012 | how thick it looks, when its node has a =mesh-renderer= |
+| =tension= | N | read only | less than 0: a bar that pushes |
+| =snapped= | | read only | |
+
+** =vehicle-winch3d=
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-winch
+:END:
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =hooked= | | false | |
+| =drive= | -1 to 1 | 0 | 1 winds in, -1 out, 0: the brake holds |
+| =free= | | false | the drum is let off its gears, and the rope runs out |
+| =target-guid=, =from-x= to =to-z= | m | 0 | its two ends |
+| =pull= | 0 to 1e7 N | 0: 35600 | on the first layer; rope, drum, brake and motor go with it |
+| =hydraulic= | | false | by oil: as fast under load, and no current |
+| =rope-length= | 0 to 500 m | 0: 30.5 | 1.1 m of it stays on the drum |
+| =rope-kind= | as =kind= above, without =bar= | =steel= | |
+| =falls= | 1 to 16 | 1 | |
+| =gets-hot= | | false | after some minutes at its load it stops until it is cool |
+| =radius= | 0.0001 to 1 m | 0.004 | |
+| =tension=, =out=, =rope-speed=, =amps=, =temperature=, =stalled=, =snapped= | N, m, m/s, A, K above the air | read only | |
+
+With the system [[file:electrics.org][=car-electric=]] on, the winch takes its current from the battery of its vehicle, and gets slower as that sinks. Without it 12 V are there.
+
+** =tow-anchor3d=
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-anchor
+:END:
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =kind= | =firm=, =tree=, =rock=, =pickets=, =deadman= | =tree= | |
+| =soil= | =sand=, =gravel=, =loam=, =clay=, =mud=, =snow= | =loam= | what it stands in |
+| =width= | 0 to 100 m | 0: 0.3 for a tree, 1.2 for a log | the trunk at breast height, or how long the log is |
+| =depth= | 0 to 20 m | 0: 0.91 for pickets, 1 for a log | |
+| =thickness= | 0 to 10 m | 0: 0.25 | of the log |
+| =height= | 0 to 20 m | 0: 0.3 | at which the rope is around the tree |
+| =mass= | 0 to 1e6 kg | 0: 2000 | of the rock |
+| =pickets= | 0 to 1000, 6 count | 0: 2 | |
+| =strength=, =dragged=, =out= | N, m | read only | |
+
+0 is what is usual. What lies beyond the bounds of =lrg_tow_anchor_spec_check()= is refused with a warning. One rope at a time can hold on to an anchor. The node of the anchor needs no body: one that has a body is pulled at that instead.
+
+** =coupling3d=
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-coupling
+:END:
+It belongs on the vehicle ahead.
+
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =locked= | | true | it holds, or closes as soon as the trailer is near enough. False opens it. False and then true mends one that broke |
+| =target-guid= | | none | the trailer |
+| =kind= | =ball=, =drawbar=, =fifth-wheel= | =ball= | where no file says so |
+| =brake-kind= | =none=, =overrun=, =electric=, =air= | =none= | where no file says so |
+| =strength= | 0 to 1e9 N | 0: by the masses | |
+| =plug= | | true | lights, indicators and hazard lights of the trailer go with those of the vehicle ahead |
+| =from-x= to =to-z=, =own-places= | m | 0, false | the places of the two hitches: used where no file has them, or in any case with =own-places= |
+| =holds=, =broken=, =trailer-brake= | , , 0 to 1 | read only | |
+| =pull=, =nose-load=, =angle= | N, N, degrees | read only | |
+
+While it holds, it works the pedals of the trailer. Its engine is not started. The brake lamps of the trailer shine while it brakes.
+
+** Signals
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-signals
+:END:
+| Signal | Of | With |
+|--------+----+------|
+| =snapped= | =tow-line3d=, =vehicle-winch3d= | N at which it broke, and J that were in it |
+| =torn-out= | =tow-line3d=, =vehicle-winch3d= | the same, when the anchor came out |
+| =broken= | =coupling3d= | |
+
+They come after the step, so a handler may remove the entity. The energy says how bad the whip of the rope is: a kinetic rope that breaks has some fifty times that of a chain.
+
+** In a vehicle file
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-file
+:END:
+=tows= is where something hangs on, =towed= is where this vehicle hangs on something. A vehicle with =towed= is a trailer: it needs no =engine=, and nobody starts one. Places are metres from the origin of the body, ahead, up and to the right.
+
+#+begin_src yaml
+version: 1
+name: Trailer with two axles
+mass: 1300
+center: [0.15, 0.75, 0]
+towed: {hitch: [3.2, 0.42, 0], brake: overrun}
+axles:
+  - {along: 0.4, brake: 1100, hand_brake: 1100, suspension: {kind: solid, track: 1.7}}
+  - {along: -0.4, brake: 1100, hand_brake: 1100, suspension: {kind: solid, track: 1.7}}
+#+end_src
+
+| Key | Unit | Without it | May be |
+|-----+------+------------+--------|
+| =tows/hitch= | m | needed | three numbers |
+| =tows/kind= | | =ball= | =ball=, =drawbar=, =fifth-wheel= |
+| =towed/hitch=, =towed/kind= | | as above | as above |
+| =towed/brake= | | none below 750 kg, =overrun= to 3500, then =air= | =none=, =overrun=, =electric=, =air= |
+| =towed/strength= | N | see [[#auto-towing-laws][Laws]] | 1 to 1e9 |
+| =towed/moment= | N m | half of =strength= | 1 to 1e9 |
+| =towed/yaw= | rad | 1.57 | 0.01 to 3 |
+| =towed/pitch= | rad | 0.35; fifth wheel 0.26 | 0.01 to 1.5 |
+| =towed/roll= | rad | 0.44; fifth wheel 0.05 | 0.01 to 1.5 |
+| =towed/reach= | m | 0.12; fifth wheel 0.25 | 0.001 to 5 |
+| =towed/gain= | | 1 | 0 to 10, by how much of the pedal electric and air brakes brake |
+| =towed/delay= | s | electric 0.1, overrun 0.25, air 0.3 | 0 to 10 |
+| =towed/push_least=, =towed/push_full= | N | 3 % and 10 % of its weight | 0 to 1e8, 1e9 |
+| =housing= of an axle | m | 0: nothing is there | 0 to 1, see [[#auto-towing-housing][Axles that hang up]] |
+
+The springs of a trailer are fitted to what its axles carry, and the rest lies on the hitch. Where the balance point is ahead of the axles matters most: see [[#auto-towing-sway][Sway]].
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-api
+:END:
+| To | Call |
+|----+------|
+| make a rope | =lrg_tow_line_spec_init()=, =lrg_tow_line_spec_check()=, =lrg_tow_line_new()=, =lrg_dynamics_world_add_constraint()= |
+| work on it | =lrg_tow_line_set_length()=, =lrg_tow_line_tighten()=, =lrg_tow_line_mend()= |
+| read it | =lrg_tow_line_get_tension()=, =lrg_tow_line_get_energy()=, =lrg_tow_line_get_ends()=, =lrg_tow_line_is_snapped()=, =lrg_tow_line_is_loose()= |
+| hold it with an anchor | =lrg_tow_anchor_spec_init()=, =lrg_tow_anchor_new()=, =lrg_tow_line_set_anchor()= |
+| ask what an anchor bears | =lrg_tow_anchor_spec_get_strength()=, =lrg_tow_anchor_spec_get_travel()=, =lrg_tow_anchor_get_strength()=, =lrg_tow_anchor_get_dragged()= |
+| choose a winch | =lrg_winch_spec_init()=, =lrg_winch_spec_scale()=, =lrg_winch_spec_get_pull()=, =lrg_winch_spec_get_speed()= |
+| let it work | =lrg_winch_hook()=, =lrg_winch_set_drive()=, =lrg_winch_set_free()=, =lrg_winch_step()= ahead of each step, =lrg_winch_unhook()= |
+| couple | =lrg_coupling_spec_init()=, =lrg_coupling_spec_set_brake()=, =lrg_coupling_lock()=, =lrg_coupling_step()= ahead of each step, =lrg_coupling_unlock()=, =lrg_coupling_mend()= |
+| let the trailer brake | put =lrg_coupling_get_brake()= into its =LrgMotorControls= |
+| read it | =lrg_coupling_get_force()=, =lrg_coupling_get_angles()=, =lrg_coupling_is_broken()= |
+| fit the springs of a trailer | =lrg_motor_vehicle_spec_fit_towed()= |
+| read the hitches of a file | =lrg_motor_vehicle_def_get_tows()=, =lrg_motor_vehicle_def_get_towed()= |
+
+All four are =LrgSimStateful=, and the components =LrgSaveable= too: a save goes on to the bit, and a damaged one changes nothing. Errors are of =LRG_TOWING_ERROR=.
+
+A vehicle works in small steps of 1/480 s, and what hangs on it is worked out in those of the world. =lrg_motor_vehicle_set_feels_others()= lets it count those pulls in its small steps. That is a matter of being exact and not of being stable: a tractor with 25 t behind it stops in 67.3 m at 60 steps a second as at 480 with it, and in 69.4 and 68.3 m without. The four components turn it on for the vehicles at their ends. =feels-others= of =motor-vehicle3d= turns it on for good, for a vehicle that carries loose cargo.
+
+** Kinds of ropes
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-kinds
+:END:
+| Kind | Breaks at | Longer by then | kg/m | From |
+|------+-----------+----------------+------+------|
+| =kinetic= | 130 kN | 30 % | 0.3 | what makers of 22 mm polyamide ropes say |
+| =strap= | 80 kN | 12 % | 0.2 | a guess |
+| =synthetic= | 88 kN | 4 % | 0.05 | 10 mm of SK75 |
+| =steel= | 43.6 kN | 2 % | 0.26 | 5/16 inch, 7 x 19: 9800 lb; the stretch is a guess |
+| =chain= | 80.4 kN | 1 % | 1.4 | EN 818-2, 8 mm, grade 80; the stretch is a guess |
+| =lashing= | 50 kN | 8 % | 0.15 | EN 12195-2, 50 mm |
+| =bar= | 60 kN | 0.2 % | 4 | a guess |
+
+A rope is a spring that only pulls. A bar also pushes, and it does not steer the car behind: somebody has to.
+
+** How it is thought of
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-concepts
+:END:
+*** Winches
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-winches
+:END:
+The drum is a lever: each layer of rope on it makes it weaker and faster. So a winch pulls best with its rope out. The one of =lrg_winch_spec_init()= has these numbers, which are those that are printed for one of 8000 lb:
+
+| Layer | Pull | |
+|-------+------+-|
+| 1 | 35.6 kN | the last metres of the rope |
+| 2 | 32.5 kN | |
+| 3 | 29.8 kN | |
+| 4 | 27.6 kN | |
+
+A motor under more load turns slower and takes more current, and stalls at the end: 0.153 m/s and 80 A without a load, 435 A at its load. The brake holds 1.6 times its pull, and slips above that. The rope of that winch breaks at 43.6 kN, before its motor stalls at 52.7. So watch =tension=, or take a pulley (=falls= 2).
+
+*** Trailers
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-trailers
+:END:
+| Brakes | Know by | A car of 1.5 t with 1.3 t behind it, half the pedal, from 72 km/h | It is pushed with |
+|--------+---------+---------------------------------------------------------+-------------------|
+| =none= | nothing | 50.8 m | 4.8 kN |
+| =overrun= | how hard the trailer pushes | 30.7 m | 1.0 kN |
+| =electric= | the pedal, 0.1 s late | 33.8 m | 1.8 kN |
+| =air= | the pedal, 0.3 s late | 35.0 m | 1.9 kN |
+
+- Overrun brakes are off while it stands or goes backward, or nobody could back up.
+- Air passes on the hand brake too. A trailer that is let go or torn off brakes by itself, by its cable or by its springs.
+- Two that are coupled do not touch each other: the ends of the angles stand in for that. After opening they touch again as soon as nothing of one is in the other.
+
+*** Sway
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-sway
+:END:
+Nothing here is scripted. A trailer swings about its hitch as it does on a road, by its mass, its inertia and the slip of its tires, and with speed the swing dies out ever more slowly. With its balance point behind the axle it grows instead. How large the last swing is by the first after a jerk at the steering wheel, for the trailer of the tests with 1.3 t:
+
+| km/h | 54 | 90 | 126 | 162 |
+|------+----+----+-----+-----|
+| load ahead of the axle | 0.006 | 0.008 | 0.017 | 0.157 |
+| load behind it | 0.257 | 1.291 | 1.012 | 2.960 |
+
+What helps is what helps on the road: load to the front, more length, slower, brakes of the trailer alone. Backing up is the other way round: every trailer runs to the side by itself. That of the tests is at 2 degrees after 3 s with the wheel straight, and folded up after 12.
+
+*** Anchors
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-anchors
+:END:
+| Anchor in loam, pulled level | Bears | Comes out after |
+|------------------------------+-------+-----------------|
+| a tree of 30 cm, the rope at 30 cm | 180 kN | 0.28 m |
+| a rock of 2 t | 11.8 kN | never |
+| two pickets | 6.2 kN | 0.23 m |
+| six pickets, 3-2-1 | 17.8 kN | 0.23 m |
+| a log of 1.2 m, 1 m deep | 26.4 kN | 0.25 m |
+
+Pulled harder than it bears, an anchor is dragged, and bears less with each centimetre. A rock is never out: it slides on. Other soils go by the pressure that they bear against a wall: the two pickets hold 8.2 kN in gravel, 6.0 in sand, 5.6 in clay, 3.4 in mud and 0.7 in snow. The rope at the foot of the tree is worth a lot, and so is one that pulls level: up out of the ground a log holds less than half.
+
+*** Cargo
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-cargo
+:END:
+Cargo is a body on the bed. What holds it is its friction and its lashings: =tow-line3d= of kind =lashing= with =tighten: 2500= (a ratchet by hand reaches 2.5 to 5 kN) from the bed over or beside the load. When the truck of the tests brakes, its crate slides 3.2 m without straps and 1 mm with them. A strap that breaks sends the signal =snapped=. The bed has to be a collider of the vehicle, and =feels-others= is on by the straps.
+
+** Axles that hang up
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-housing
+:END:
+The collider of a vehicle is its body. Between its wheels an axle has a differential, which is lower, and which is what gets caught. =housing: 0.16= for an axle in the vehicle file puts a ball of that radius there: it rubs on rock and logs, digs through soil, and holds the car when the wheels hang in the ruts. At 0, as in all files before 0.49, nothing is there.
+
+A car of 1.8 t rolls out of gear over a block that is 30 cm high, in =tests/test-towing.c=:
+
+| =housing= | Comes with | Has after 4 s | Most on the housing |
+|-----------+------------+---------------+---------------------|
+| 0 | 5 m/s | 4.6 m/s | |
+| 0.14 m, 7 cm lower than the block | 5 m/s | 3.3 m/s | 22.8 kN |
+| the same | 1.5 m/s | hangs there | 26.8 kN |
+
+=lrg_motor_vehicle_get_housing_load()= is what lies on it, for a sound or a dent.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-laws
+:END:
+| What | Law or number | From |
+|------+---------------+------|
+| rope | a spring by backward Euler in the same solution as all contacts: it never gains energy | |
+| winch | pull, speed and amperes by load and layer | table of the Warn M8000 |
+| pickets | 700 lb for one, 1400, 2000 and 4000 for 1-1, 2-1 and 3-2-1, 3 feet deep in loam | FM 5-125, table 4-1 |
+| buried log | pressure by depth and slope of the pull | FM 5-125, table 4-2 |
+| other soils | passive pressure on a wall beside that of loam | Rankine |
+| tree | the weaker of the trunk (36 MPa for green spruce) and its roots, both by the cube of its diameter | USDA /Wood Handbook/; that roots let go first: Nicoll and others 2006; 2 MN m for each m^{3} is a guess |
+| coupling, angles | ±90° to the sides; ball and drawbar ±20° and ±25°; fifth wheel ±3° of leaning | UN Regulation 55; that a fifth wheel nods by 15° is a guess |
+| coupling, strength | eight times =g T R / (T + R)=, at least twice the weight of the trailer | the rating of UN Regulation 55; the eight is a guess |
+| overrun brake | begins at 2 to 4 % of the weight of the trailer | UN Regulation 13, annex 12; that 10 % is all of it is a guess |
+| housing in soil | sinks until pressure and load are equal, and pushes soil ahead of it | Bekker, with the numbers of the [[file:../ground/index.org][ground]] |
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-cost
+:END:
+One step of the world at 60 a second on one core of a laptop that had a lot of other work, so these are upper bounds: a car and a trailer 70 us side by side, 72 to 84 coupled; a tractor and a semi-trailer 90 apart, 114 coupled. A rope is one row of the solver, a coupling three to six, and each costs some microseconds. =feels-others= is lost in the noise. A part that is not hooked on costs nothing but a look at its properties.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-limits
+:END:
+- A rope goes straight from end to end. It does not lie on rocks or run around corners, and its sag is only drawn. For one that lies on things there is [[file:../physics/rope.org][=rope3d=]], which does not pull a car.
+- A rope has no mass for the physics. It does not whip when it breaks: =snapped= says the energy, and the game says who is hurt.
+- An anchor is not a body. A tree that comes out stays standing until the game fells it, on =torn-out=.
+- Trailers have no jockey wheel and no landing legs. Give the collider something to stand on, or its nose lies on the ground.
+- A winch cannot be fed from another car, and its line does not wander on the drum.
+- Air lines and cables of trailers do not leak: they are on or off.
+- The housing is a ball in the middle of the axle. Links, sills and exhausts are up to the collider.
+- Guesses, all marked in the code: strap, bar and all damping of ropes; friction 0.6 of a rock; how far anchors are dragged (a quarter of their depth, 0.35 rad for a tree); the root moment; brake 1.6 and heat of the winch; the numbers in [[#auto-towing-laws][Laws]] that say so; delays of trailer brakes; stiffness and friction of the housing (0.5 on rock, 0.8 in soil).
+
+** When it does not do what you want
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-trouble
+:END:
+| You see | Because | Do |
+|---------+---------+----|
+| the trailer stays behind | its hitch is not near enough, or points elsewhere | =holds= is false: =vehicle.problems= in the editor says how far to move it |
+| it broke, and does not close again | a broken one stays open | set =locked= to false and to true, or =lrg_coupling_mend()= |
+| the trailer drags its nose | nothing holds it up when it is off | lift it to couple it |
+| it does not brake | =brake-kind= is none, or its axles have no =brake= | give it both; none is usual below 750 kg |
+| the trailer swings ever more | its load is behind the axle | move =center= ahead: 5 to 10 % of its weight on the hitch is common advice |
+| the car tips up, or its rear is light | the same, or too much load at the back | as above |
+| the winch hums and does nothing | it stalls | let more rope out, or =falls= 2 |
+| the winch does not turn at all | =gets-hot= and it is too hot, or the battery is empty | wait; let the engine run |
+| the rope breaks at once | it was shorter than the way | =length= 0, or a =kinetic= one |
+| the anchor just slides | that is what it bears | more pickets, deeper, or pull level |
+| nothing is seen of the rope | its node has no =mesh-renderer= | add one |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-towing-see
+:END:
+[[file:component.org][Vehicles in a level]], [[file:file-format.org][Vehicle files]], [[file:brakes.org][Brakes]], [[file:electrics.org][Electrics]], [[file:../ground/index.org][Ground]], [[file:../physics/dynamics.org][Dynamics world]], [[file:../../editor/vehicles.org][Vehicles in the editor]].
