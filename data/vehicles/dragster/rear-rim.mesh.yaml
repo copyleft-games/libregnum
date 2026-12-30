@@ -8,4 +8,3 @@ shape: rear-rim.shape.yaml
 cell-size: 0.0056
 sharp: true
 simplify: 0.0005
-crease: 30

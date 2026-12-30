@@ -1032,7 +1032,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
             if spec["strut"]:
                 root.add(Node(f"suspension-{where}", at, turned, mesh=common + f"suspension-{word_row}.mesh.yaml", material=common + "metal.rmat"))
         mesh(spec["name"] + "-tire", f"The {word_row} tire, {spec['size']}, about its hub.", tire(*spec["tire"]), cell=spec["cells"][0], simplify=0.0006, sharp=True, crease=30)
-        mesh(spec["name"] + "-rim", f"The {word_row} rim about its hub, its face toward +Z.", rim_shape(*spec["rim"]), cell=spec["cells"][1], simplify=0.0005, sharp=True, crease=30)
+        mesh(spec["name"] + "-rim", f"The {word_row} rim about its hub, its face toward +Z.", rim_shape(*spec["rim"]), cell=spec["cells"][1], simplify=0.0005, sharp=True)
         mesh(spec["name"] + "-disc", f"The {word_row} brake disc.", disc(spec["disc"]), cell=0.005, simplify=0.0005, sharp=True, crease=30)
         mesh(spec["name"] + "-caliper", f"The {word_row} brake caliper, at the front of the disc.", caliper(spec["disc"]), cell=0.006, simplify=0.0005)
 
@@ -1241,8 +1241,8 @@ def write_common(out: Writer) -> None:
     material(out, "common/cloth.rmat", "Seats, linings, straps; the colour is in the mesh.", base_color=white, roughness=0.88, sheen=0.25, **plain)
     material(out, "common/leather.rmat", "The steering wheel; the colour is in the mesh.", base_color=white, roughness=0.50, **plain)
     material(out, "common/rubber.rmat", "Tires; the colour is in the mesh.", base_color=white, roughness=0.78, **plain)
-    material(out, "common/metal.rmat", "Bare and painted metal of the running gear; the colour is in the mesh.", base_color=white, metallic=0.85, roughness=0.36, porosity=0.0)
-    material(out, "common/alloy.rmat", "Bright wheels.", base_color=[0.74, 0.75, 0.77, 1.0], metallic=1.0, roughness=0.26, porosity=0.0)
+    material(out, "common/metal.rmat", "Bare and painted metal of the running gear; the colour is in the mesh.", base_color=white, metallic=0.85, roughness=0.45, porosity=0.0)
+    material(out, "common/alloy.rmat", "Bright wheels.", base_color=[0.74, 0.75, 0.77, 1.0], metallic=1.0, roughness=0.45, porosity=0.0)
     material(out, "common/rim-dark.rmat", "Dark wheels under a clear coat.", base_color=[0.055, 0.056, 0.060, 1.0], metallic=0.6, roughness=0.35, clearcoat=0.6, clearcoat_roughness=0.08, porosity=0.0)
     material(out, "common/caliper-red.rmat", "Painted calipers.", base_color=[0.55, 0.03, 0.02, 1.0], roughness=0.30, clearcoat=0.7, clearcoat_roughness=0.06, **plain)
     material(out, "common/mirror.rmat", "Silvered glass.", base_color=[0.92, 0.93, 0.93, 1.0], metallic=1.0, roughness=0.02, porosity=0.0)

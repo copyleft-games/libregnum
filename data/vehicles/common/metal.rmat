@@ -8,5 +8,5 @@ version: 1
 name: metal
 base_color: [1, 1, 1, 1]
 metallic: 0.85
-roughness: 0.36
+roughness: 0.45
 porosity: 0
