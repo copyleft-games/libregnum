@@ -52,6 +52,10 @@ struct _LrgCarCase
 	LrgConditions              outside;    /* K, W/m2, m/s, kg/m2s, at the vehicle */
 	gdouble                    pressure;   /* Pa of the air outside */
 	gboolean                   lit_by[LRG_CAR_LOAD_LAST]; /* what is switched on, whether or not it works */
+	gdouble                    works[LRG_CAR_LOAD_LAST];  /* 0 to 1, how well it would work if it were on now.
+	                                                       * Who switches the cooling fan or the compressor writes
+	                                                       * reading->lit[it] = how fast it is to turn * works[it]:
+	                                                       * then the battery pays for it */
 };
 
 struct _LrgCarSystemClass
@@ -89,6 +93,8 @@ struct _LrgCarSystemClass
 	void     (*drop)      (GObject    *object,
 	                       LrgCarCase *of);
 };
+
+G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_electric_system;
 
 /* The rows, in the order that they are worked out. */
 G_GNUC_INTERNAL const LrgCarSystemClass * const * _lrg_car_system_list (guint *n);

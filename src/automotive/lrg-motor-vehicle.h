@@ -83,6 +83,28 @@ LRG_AVAILABLE_IN_ALL
 GQuark lrg_motor_vehicle_error_quark (void);
 
 /**
+ * LrgMotorAccessory:
+ * @LRG_MOTOR_ACCESSORY_ALTERNATOR: makes the current of the car
+ * @LRG_MOTOR_ACCESSORY_FAN: a fan at the radiator that hangs on a belt
+ * @LRG_MOTOR_ACCESSORY_COOLER: the compressor of an air conditioning
+ * @LRG_MOTOR_ACCESSORY_AIR: the compressor for air brakes
+ * @LRG_MOTOR_ACCESSORY_LAST: how many there are
+ *
+ * What hangs on the belts of an engine and holds its crank back, see
+ * lrg_motor_vehicle_set_accessory_torque().
+ *
+ * Since: 0.48
+ */
+typedef enum
+{
+	LRG_MOTOR_ACCESSORY_ALTERNATOR,
+	LRG_MOTOR_ACCESSORY_FAN,
+	LRG_MOTOR_ACCESSORY_COOLER,
+	LRG_MOTOR_ACCESSORY_AIR,
+	LRG_MOTOR_ACCESSORY_LAST
+} LrgMotorAccessory;
+
+/**
  * LrgMotorSplit:
  * @LRG_MOTOR_SPLIT_OPEN: a differential: both sides get the same torque, and so both no
  *   more than the one with less grip can take
@@ -104,6 +126,11 @@ typedef enum
 	LRG_MOTOR_SPLIT_LOCKED,
 	LRG_MOTOR_SPLIT_COUPLING
 } LrgMotorSplit;
+
+#define LRG_TYPE_MOTOR_ACCESSORY (lrg_motor_accessory_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_motor_accessory_get_type (void) G_GNUC_CONST;
 
 #define LRG_TYPE_MOTOR_SPLIT (lrg_motor_split_get_type ())
 
@@ -656,6 +683,36 @@ gboolean lrg_motor_vehicle_get_low (LrgMotorVehicle *self);
 LRG_AVAILABLE_IN_ALL
 void lrg_motor_vehicle_set_starter_strength (LrgMotorVehicle *self,
                                              gdouble          strength);
+
+/**
+ * lrg_motor_vehicle_set_accessory_torque:
+ * @self: an #LrgMotorVehicle
+ * @accessory: which one
+ * @torque: N m that it takes at the crank, 0 to 1000; 0 at first
+ *
+ * What a belt takes from the engine. It only holds the crank back and never turns it. It is
+ * not in the state of the vehicle: who sets it says so for each step. A vehicle without a
+ * combustion engine has no belts and takes no notice.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_accessory_torque (LrgMotorVehicle   *self,
+                                             LrgMotorAccessory  accessory,
+                                             gdouble            torque);
+
+/**
+ * lrg_motor_vehicle_get_accessory_torque:
+ * @self: an #LrgMotorVehicle
+ * @accessory: which one
+ *
+ * Returns: N m that it takes at the crank
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_motor_vehicle_get_accessory_torque (LrgMotorVehicle   *self,
+                                                LrgMotorAccessory  accessory);
 
 /**
  * lrg_motor_vehicle_set_brake_share:

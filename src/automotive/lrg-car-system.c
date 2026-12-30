@@ -21,6 +21,7 @@
 /* The rows, in the order that they are worked out: what gives current and heat comes
  * before what uses it. */
 static const LrgCarSystemClass *const rows[] = {
+	&_lrg_car_electric_system,
 	NULL
 };
 
@@ -448,7 +449,10 @@ _lrg_car_begin_reading (LrgCarCase *of)
 
 	/* it all works as made */
 	for (i = 0; i < LRG_CAR_LOAD_LAST; i++)
+	{
 		out->lit[i] = on[i] ? 1.0 : 0.0;
+		of->works[i] = 1.0;
+	}
 	out->lit[LRG_CAR_LOAD_BLOWER] *= is->blower;
 	if (on[LRG_CAR_LOAD_WIPERS])
 		out->lit[LRG_CAR_LOAD_WIPERS] = is->wipers >= 3 ? 1.0 : 0.65;

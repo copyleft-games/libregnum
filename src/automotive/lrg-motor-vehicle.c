@@ -161,6 +161,7 @@ struct _LrgMotorVehicle
 	gdouble             motor_pulls, motor_takes;   /* N m, and W of its battery */
 	gboolean            uses_fuel;
 	gdouble             starter_strength; /* said for each step by who knows of a battery */
+	gdouble             accessories[LRG_MOTOR_ACCESSORY_LAST]; /* N m at the crank, said for each step too */
 	gdouble             faster[3], turns_faster[3];
 	gdouble             wind[3];
 
@@ -201,6 +202,26 @@ lrg_motor_split_get_type (void)
 		};
 
 		g_once_init_leave (&type, g_enum_register_static ("LrgMotorSplit", values));
+	}
+	return type;
+}
+
+GType
+lrg_motor_accessory_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_MOTOR_ACCESSORY_ALTERNATOR, "LRG_MOTOR_ACCESSORY_ALTERNATOR", "alternator" },
+			{ LRG_MOTOR_ACCESSORY_FAN, "LRG_MOTOR_ACCESSORY_FAN", "fan" },
+			{ LRG_MOTOR_ACCESSORY_COOLER, "LRG_MOTOR_ACCESSORY_COOLER", "cooler" },
+			{ LRG_MOTOR_ACCESSORY_AIR, "LRG_MOTOR_ACCESSORY_AIR", "air" },
+			{ 0, NULL, NULL }
+		};
+
+		g_once_init_leave (&type, g_enum_register_static ("LrgMotorAccessory", values));
 	}
 	return type;
 }
@@ -1361,6 +1382,18 @@ help_engine (LrgMotorVehicle *self,
 }
 
 /* Engine, gearbox, brakes and all shafts. */
+/* The engine onto its shaft, with what its belts hold it back by. */
+static void
+feed_engine (LrgMotorVehicle *self)
+{
+	LrgCombustionOutput did = self->engine_did;
+	guint               i;
+
+	for (i = 0; i < LRG_MOTOR_ACCESSORY_LAST; i++)
+		did.friction += self->accessories[i];
+	(void) lrg_combustion_output_feed (&did, self->train, self->crank);
+}
+
 static void
 step_train (LrgMotorVehicle *self,
             const gdouble   *spins,
@@ -1401,7 +1434,7 @@ step_train (LrgMotorVehicle *self,
 				lrg_combustion_set_fuel (self->engine, FALSE);
 			}
 		}
-		(void) lrg_combustion_output_feed (&self->engine_did, self->train, self->crank);
+		feed_engine (self);
 		self->turns = self->engine_did.speed;
 		self->pulls = self->engine_did.torque;
 	}
@@ -2188,6 +2221,27 @@ lrg_motor_vehicle_set_starter_strength (LrgMotorVehicle *self,
 		return;
 	self->starter_strength = strength;
 	lrg_combustion_set_cranking (self->engine, self->controls.starter ? strength : 0.0);
+}
+
+void
+lrg_motor_vehicle_set_accessory_torque (LrgMotorVehicle   *self,
+                                        LrgMotorAccessory  accessory,
+                                        gdouble            torque)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+	g_return_if_fail ((guint) accessory < LRG_MOTOR_ACCESSORY_LAST);
+
+	self->accessories[accessory] = tame (torque, 0.0, 1000.0);
+}
+
+gdouble
+lrg_motor_vehicle_get_accessory_torque (LrgMotorVehicle   *self,
+                                        LrgMotorAccessory  accessory)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), 0.0);
+	g_return_val_if_fail ((guint) accessory < LRG_MOTOR_ACCESSORY_LAST, 0.0);
+
+	return self->accessories[accessory];
 }
 
 void
