@@ -241,7 +241,7 @@ lrg_ground_feel_wheel (LrgGround            *self,
 	out->normal[2] /= size;
 
 	/* the tread holds on to what its lugs reach */
-	out->soil = _lrg_ground_get_soil_at (self, wheel->hub[0], wheel->hub[2], wheel->lug + out->sunk);
+	out->soil = _lrg_ground_get_soil_under (self, wheel->hub[0], wheel->hub[2], &foot, out->pressure, wheel->lug);
 	{
 		LrgGroundSoil soil;
 

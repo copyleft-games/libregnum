@@ -232,7 +232,9 @@ test_drag (void)
 		                kinds[k], 1e3 * out.sunk, slow, fast, by_hand, second, 1e3 * again.sunk);
 		g_assert_cmpfloat_with_epsilon (slow, by_hand, 0.3 * by_hand);
 		g_assert_cmpfloat_with_epsilon (fast, slow, 0.2 * slow);
-		g_assert_cmpfloat (second, <, 0.55 * slow);
+		/* it was 0.55: what lies beside a rut stays there now, and on snow the wheel leans on
+		 * a bit more of it */
+		g_assert_cmpfloat (second, <, 0.6 * slow);
 		g_assert_true (lrg_ground_balances (ground));
 		g_assert_cmpfloat (lrg_ground_get_height (ground, 5.0, 0.05), <, -0.6 * out.sunk);
 	}
@@ -340,6 +342,182 @@ test_rests (void)
 	}
 }
 
+/* m from the line that a wheel took to the wall of its rut, at half of its depth */
+static gdouble
+find_wall (LrgGround     *ground,
+           const gdouble *at,
+           const gdouble *ahead,
+           gdouble        side,
+           gdouble        half)
+{
+	gdouble off;
+
+	for (off = 0.0; off < 0.5; off += 0.001)
+		if (lrg_ground_get_height (ground, at[0] - side * off * ahead[1], at[1] + side * off * ahead[0]) > half)
+			break;
+	return off;
+}
+
+/* At a small angle to the columns the wall of a rut is a line and no stairs, and a second and
+ * a third wheel in it leave it where it is.  It was half a cell off, one step for each column. */
+static void
+test_rim (void)
+{
+	const LrgGroundSoilKind kinds[2] = { LRG_GROUND_SOIL_LOAM, LRG_GROUND_SOIL_CLAY };
+	const gdouble           turns[4] = { 3.0, 7.0, 15.0, 40.0 };
+	guint                   k;
+	guint                   t;
+
+	for (k = 0; k < 2u; k++)
+		for (t = 0; t < 4u; t++)
+		{
+			Place place = { 1, { kinds[k], 0 }, { 0.5, 0.0 }, { 0.0, 0.0 } };
+			g_autoptr(LrgGround) ground = make (&place);
+			const gdouble ahead[2] = { cos (turns[t] * G_PI / 180.0), sin (turns[t] * G_PI / 180.0) };
+			gdouble       first[2] = { 0.0, 0.0 };
+			guint         pass;
+
+			for (pass = 0; pass < 3u; pass++)
+			{
+				LrgGroundWheel   wheel = { { 0.0, 0.0, 0.0 }, { ahead[0], ahead[1] }, 0.33, 0.008, 0.02 };
+				LrgGroundTrack   track = { 0 };
+				LrgGroundFooting out;
+				gdouble          bottom = 0.0;
+				guint            side;
+				guint            i;
+
+				for (i = 0; i < 300u; i++)
+				{
+					wheel.hub[0] = 0.02 * i * ahead[0];
+					wheel.hub[2] = 0.02 * i * ahead[1] + 0.013;
+					out = bear (ground, &wheel, &road, 4000.0);
+					lrg_ground_roll_wheel (ground, &wheel, &out, 0.0, 0.0, 1.0 / 60.0, &track);
+					lrg_ground_step (ground, 1.0 / 60.0);
+				}
+				for (i = 0; i < 400u; i++)
+					bottom += lrg_ground_get_height (ground, (1.0 + 0.01 * i) * ahead[0], (1.0 + 0.01 * i) * ahead[1] + 0.013) / 400.0;
+				/* it goes a little deeper: nothing ahead of it bears it any more */
+				for (side = 0; side < 2u; side++)
+				{
+					gdouble mean = 0.0;
+					gdouble worst = 0.0;
+
+					for (i = 0; i < 800u; i++)
+					{
+						const gdouble at[2] = { (1.0 + 0.01 * (i % 400u)) * ahead[0], (1.0 + 0.01 * (i % 400u)) * ahead[1] + 0.013 };
+						const gdouble wall = find_wall (ground, at, ahead, side == 0 ? -1.0 : 1.0, 0.5 * bottom);
+
+						if (i < 400u)
+							mean += wall / 400.0;
+						else
+							worst = MAX (worst, fabs (wall - mean));
+					}
+					g_test_message ("%u at %.0f degrees, time %u: %.0f mm deep, wall at %.0f mm, at most %.2f cells off", kinds[k], turns[t],
+					                pass + 1u, -1e3 * bottom, 1e3 * mean, worst / 0.1);
+					g_assert_cmpfloat (worst, <, 0.2 * 0.1);
+					if (pass == 0)
+						first[side] = mean;
+					g_assert_cmpfloat_with_epsilon (mean, first[side], 0.1 * 0.1);
+				}
+			}
+			g_assert_true (lrg_ground_balances (ground));
+		}
+}
+
+/* Where a car stands between the columns decides nothing: a rut is as wide as the tire.  It
+ * was up to half more drag than by hand. */
+static void
+test_between (void)
+{
+	const gdouble offs[4] = { 0.05, 0.03, 0.0, -0.02 };
+	guint k;
+	guint i;
+
+	for (k = LRG_GROUND_SOIL_SAND; k <= LRG_GROUND_SOIL_CLAY; k++)
+		for (i = 0; i < 4u; i++)
+		{
+			Place place = { 1, { k, 0 }, { 20.0, 0.0 }, { 0.0, 0.0 } };
+			g_autoptr(LrgGround) ground = make (&place);
+			LrgGroundFooting out;
+			LrgGroundSoil    soil;
+			const gdouble    drag = roll (ground, &road, offs[i], 4000.0, 8.0, 0.02, &out);
+			gdouble          by_hand;
+
+			lrg_ground_soil_init (&soil, k);
+			by_hand = 0.2 * (soil.k_c / 0.2 + soil.k_phi) * pow (out.sunk, soil.n + 1.0) / (soil.n + 1.0);
+			g_test_message ("%u, %.0f mm off: rut %.0f mm, drag %.0f N, %.0f by hand", k, 1e3 * offs[i], 1e3 * out.sunk, drag, by_hand);
+			g_assert_cmpfloat_with_epsilon (drag, by_hand, 0.12 * by_hand);
+		}
+}
+
+/* What a wheel presses aside comes from what it goes through, from the top on.  Loam below
+ * snow came up beside the rut and lay on it. */
+static void
+test_covered (void)
+{
+	const struct { guint below; guint above; gdouble thick; gboolean comes_up; } cases[3] = {
+		{ LRG_GROUND_SOIL_LOAM, LRG_GROUND_SOIL_SNOW, 0.45, FALSE },
+		{ LRG_GROUND_SOIL_LOAM, LRG_GROUND_SOIL_MUD, 0.4, FALSE },
+		{ LRG_GROUND_SOIL_LOAM, LRG_GROUND_SOIL_SNOW, 0.02, TRUE },
+	};
+	guint k;
+
+	for (k = 0; k < 3u; k++)
+	{
+		Place place = { 2, { cases[k].below, cases[k].above }, { 0.7, cases[k].thick }, { 0.0, 0.0 } };
+		g_autoptr(LrgGround) ground = make (&place);
+		LrgGroundWheel   wheel = { { 0.0, 0.0, 0.0 }, { 1.0, 0.0 }, 0.4, 0.012, 0.02 };
+		LrgGroundTrack   track = { 0 };
+		LrgGroundFooting out;
+		LrgGroundLayer   layers[LRG_GROUND_LAYERS];
+		LrgGroundLedger  ledger;
+		gdouble          highest = -1.0;
+		gdouble          up = 0.0;
+		guint            i;
+		gint             z;
+
+		for (i = 0; i < 200u; i++)
+		{
+			wheel.hub[0] = 0.02 * i;
+			out = bear (ground, &wheel, &soft, 3000.0);
+			/* it slips a little */
+			lrg_ground_roll_wheel (ground, &wheel, &out, -0.3, 0.0, 1.0 / 60.0, &track);
+			lrg_ground_step (ground, 1.0 / 60.0);
+			if (i > 100u)
+				g_assert_cmpuint (out.soil, ==, cases[k].comes_up ? cases[k].below : cases[k].above);
+		}
+		for (z = -8; z <= 8; z++)
+		{
+			const guint n = lrg_ground_get_layers (ground, 2.0, 0.1 * z, layers);
+			gdouble     top = lrg_ground_get_floor (ground, 2.0, 0.1 * z);
+
+			for (i = 0; i < n; i++)
+			{
+				top += layers[i].thickness;
+				if (layers[i].soil != cases[k].below)
+					continue;
+				highest = MAX (highest, top);
+				if (i > 0)
+					up += layers[i].mass;
+			}
+			if (z == 0 && !cases[k].comes_up)
+				g_assert_cmpuint (layers[n - 1u].soil, ==, cases[k].above);
+		}
+		g_test_message ("%.2f m of %u on %u: %.0f mm deep, what is below up to %.0f mm, %.1f kg/m2 of it came up", cases[k].thick, cases[k].above,
+		                cases[k].below, -1e3 * lrg_ground_get_height (ground, 2.0, 0.0), 1e3 * highest, up);
+		if (cases[k].comes_up)
+			g_assert_cmpfloat (up, >, 0.5);
+		else
+		{
+			g_assert_cmpfloat (up, ==, 0.0);
+			g_assert_cmpfloat (highest, <=, -cases[k].thick + 1e-4);
+		}
+		g_assert_true (lrg_ground_balances (ground));
+		g_assert_true (lrg_ground_get_ledger (ground, cases[k].below, &ledger));
+		g_assert_cmpfloat_with_epsilon (ledger.present, ledger.natural, 1e-6);
+	}
+}
+
 int
 main (int    argc,
       char **argv)
@@ -348,6 +526,9 @@ main (int    argc,
 	g_test_add_func ("/ground-tire/firm", test_firm);
 	g_test_add_func ("/ground-tire/sinks", test_sinks);
 	g_test_add_func ("/ground-tire/drag", test_drag);
+	g_test_add_func ("/ground-tire/rim", test_rim);
+	g_test_add_func ("/ground-tire/between", test_between);
+	g_test_add_func ("/ground-tire/covered", test_covered);
 	g_test_add_func ("/ground-tire/less-air", test_less_air);
 	g_test_add_func ("/ground-tire/spin", test_spin);
 	g_test_add_func ("/ground-tire/rests", test_rests);

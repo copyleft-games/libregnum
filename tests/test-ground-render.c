@@ -1046,6 +1046,8 @@ test_draw_shadow (void)
 	renderer = lrg_ground_renderer_new (ground);
 	spray = lrg_ground_spray_new (renderer);
 	lrg_ground_renderer_set_field (renderer, 0.0, 0.0, 6.0, 6.0);
+	/* without weight it stands as a tower, which throws a longer shadow than a heap */
+	lrg_ground_set_gravity (ground, 0.0);
 	for (i = 0; i < 60; i++)
 	{
 		(void) lrg_ground_pour (ground, 1.5, 0.9, 0.2, LRG_GROUND_SOIL_GRAVEL, 8.0);

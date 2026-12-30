@@ -299,9 +299,12 @@ test_slides (void)
 		gint    i;
 
 		lrg_ground_soil_init (&soil, kinds[k]);
-		/* right on the corner of four tiles */
+		/* Right on the corner of four tiles.  Without weight it stays where it falls: with it
+		 * soil comes down as a heap already, and nothing would slide. */
+		lrg_ground_set_gravity (ground, 0.0);
 		g_assert_cmpfloat_with_epsilon (lrg_ground_pour (ground, 0.0, 0.0, 0.3, kinds[k], 1500.0), 1500.0, 1e-3);
 		g_assert_cmpfloat (lrg_ground_get_height (ground, 0.0, 0.0), >, 2.0);
+		lrg_ground_set_gravity (ground, 9.80665);
 		settle (ground);
 		for (i = 2; i < 12; i++)
 		{
@@ -321,6 +324,125 @@ test_slides (void)
 		for (i = 0; i < 100; i++)
 			g_assert_false (lrg_ground_step (ground, 1.0 / 60.0));
 		g_assert_cmpuint (lrg_ground_get_work (ground), ==, work);
+	}
+}
+
+/* What is poured lies as a heap at once, on whatever soils there are below it; and beside a
+ * hole in firm soil, whose wall stands. */
+static void
+test_heaps (void)
+{
+	const guint   kinds[] = { LRG_GROUND_SOIL_LOAM, LRG_GROUND_SOIL_CLAY };
+	const gdouble masses[] = { 60.0, 300.0, 1200.0 };
+	guint         k;
+	guint         m;
+	guint         many;
+
+	for (many = 0; many < 2u; many++)
+		for (k = 0; k < G_N_ELEMENTS (kinds); k++)
+			for (m = 0; m < G_N_ELEMENTS (masses); m++)
+			{
+				/* with as many layers as there can be it was mixed into the firm one, and stood
+				 * more than a metre high */
+				Place place = { many != 0 ? 4u : 1u, { kinds[k], kinds[1u - k], kinds[1u - k], kinds[k] }, { 0.5, 0.2, 0.2, 0.8 }, 0.0, 0 };
+				g_autoptr(LrgGround) ground = make (0.05, &place);
+				const gdouble   deep = many != 0 ? 0.0 : 0.4;
+				LrgGroundLedger ledger;
+				gdouble         most = 0.0;
+				gdouble         high;
+				gdouble         foot;
+				gdouble         steepest = 0.0;
+				guint           i;
+
+				/* a hole at 3 m, as deep as its walls can stand */
+				if (many == 0)
+					lrg_ground_dig (ground, 3.0, 0.0, 0.6, -deep, NULL);
+				/* a bucket that empties in a second */
+				for (i = 0; i < 60u; i++)
+				{
+					lrg_ground_pour (ground, 0.0, 0.0, 0.3, kinds[k], masses[m] / 60.0);
+					(void) lrg_ground_step (ground, 1.0 / 60.0);
+					most = MAX (most, lrg_ground_get_height (ground, 0.0, 0.0));
+				}
+				settle (ground);
+				high = lrg_ground_get_height (ground, 0.0, 0.0);
+				for (foot = 0.0; lrg_ground_get_height (ground, foot, 0.0) > 0.02; foot += 0.01)
+					steepest = MAX (steepest, (lrg_ground_get_height (ground, foot, 0.0) - lrg_ground_get_height (ground, foot + 0.1, 0.0)) / 0.1);
+				g_test_message ("%.0f kg of %u on %u layers: %.2f m high, %.1f degrees, at most %.1f", masses[m], kinds[k], place.n, high,
+				                atan2 (high, foot) * 180.0 / G_PI, atan (steepest) * 180.0 / G_PI);
+				g_assert_cmpfloat (most, <, 1.1 * high);
+				g_assert_cmpfloat (high, >, tan (30.0 * G_PI / 180.0) * foot);
+				g_assert_cmpfloat (steepest, <, tan (45.0 * G_PI / 180.0));
+				if (many == 0)
+				{
+					/* upright from one column to the next */
+					g_assert_cmpfloat_with_epsilon (lrg_ground_get_height (ground, 3.55, 0.0), -deep, 1e-4);
+					g_assert_cmpfloat (fabs (lrg_ground_get_height (ground, 3.65, 0.0)), <, 1e-4);
+				}
+				g_assert_true (lrg_ground_balances (ground));
+				g_assert_true (lrg_ground_get_ledger (ground, kinds[k], &ledger));
+				g_assert_cmpfloat_with_epsilon (ledger.added, masses[m], 1e-3);
+			}
+}
+
+/* Pressed as tight as it was, poured soil stands again. */
+static void
+test_pressed (void)
+{
+	Place place = { 0 };
+	g_autoptr(LrgGround) ground = make (0.1, &place);
+	gdouble high;
+	guint   i;
+	gint    x;
+	gint    z;
+
+	for (i = 0; i < 3u; i++)
+		for (x = -10; x <= 10; x++)
+			for (z = -10; z <= 10; z++)
+				lrg_ground_pour (ground, 0.1 * x, 0.1 * z, 0.0, LRG_GROUND_SOIL_CLAY, 2.5);
+	settle (ground);
+	lrg_ground_press (ground, 0.0, 0.0, 0.75, 0.75, 0.0, 2e6);
+	settle (ground);
+	high = lrg_ground_get_height (ground, 0.3, 0.0);
+	g_assert_cmpfloat (high, >, 0.1);
+	lrg_ground_dig (ground, 0.0, 0.0, 0.25, 0.0, NULL);
+	settle (ground);
+	g_assert_cmpfloat (lrg_ground_get_height (ground, 0.0, 0.0), <, 1e-3);
+	g_assert_cmpfloat_with_epsilon (lrg_ground_get_height (ground, 0.3, 0.0), high, 1e-4);
+}
+
+/* A plate that lies askew presses as much soil as one that lies along the columns, and the
+ * second time nothing. */
+static void
+test_askew (void)
+{
+	Place         place = { 1, { LRG_GROUND_SOIL_LOAM }, { 20.0 }, 0.0, 0 };
+	const gdouble turns[] = { 0.0, 3.0, 7.0, 15.0, 40.0 };
+	guint         i;
+
+	for (i = 0; i < G_N_ELEMENTS (turns); i++)
+	{
+		g_autoptr(LrgGround) ground = make (0.1, &place);
+		const gdouble turn = turns[i] * G_PI / 180.0;
+		gdouble in;
+		gdouble gone = 0.0;
+		gint    x;
+		gint    z;
+
+		in = lrg_ground_press (ground, 0.03, 0.02, 0.45, 0.25, turn, 60000.0);
+		for (x = -20; x <= 20; x++)
+			for (z = -20; z <= 20; z++)
+			{
+				LrgGroundLayer layers[LRG_GROUND_LAYERS];
+
+				/* the ground without what was laid on it */
+				lrg_ground_get_layers (ground, 0.1 * x, 0.1 * z, layers);
+				gone += 0.01 * (20.0 - layers[0].thickness);
+			}
+		g_test_message ("%.0f degrees: %.1f mm, %.5f m3", turns[i], 1e3 * in, gone);
+		g_assert_cmpfloat_with_epsilon (gone, 0.45 * in, 0.03 * 0.45 * in);
+		g_assert_cmpfloat (lrg_ground_press (ground, 0.03, 0.02, 0.45, 0.25, turn, 60000.0), <, 0.03 * in);
+		g_assert_true (lrg_ground_balances (ground));
 	}
 }
 
@@ -625,6 +747,9 @@ main (int    argc,
 	g_test_add_func ("/ground/layers", test_layers);
 	g_test_add_func ("/ground/ridge", test_ridge);
 	g_test_add_func ("/ground/slides", test_slides);
+	g_test_add_func ("/ground/heaps", test_heaps);
+	g_test_add_func ("/ground/pressed", test_pressed);
+	g_test_add_func ("/ground/askew", test_askew);
 	g_test_add_func ("/ground/stands", test_stands);
 	g_test_add_func ("/ground/dig", test_dig);
 	g_test_add_func ("/ground/mixed", test_mixed);

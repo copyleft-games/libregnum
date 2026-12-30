@@ -81,6 +81,15 @@ G_GNUC_INTERNAL guint _lrg_ground_get_soil_at (LrgGround *self,
                                                gdouble    z,
                                                gdouble    depth);
 
+/* The soil @depth below where @foot stands when it has pressed all that it presses with
+ * @pressure: what a tread holds on to.  G_MAXUINT: the firm floor */
+G_GNUC_INTERNAL guint _lrg_ground_get_soil_under (LrgGround            *self,
+                                                  gdouble               x,
+                                                  gdouble               z,
+                                                  const LrgGroundPrint *foot,
+                                                  gdouble               pressure,
+                                                  gdouble               depth);
+
 /* A column as it is drawn */
 typedef struct
 {

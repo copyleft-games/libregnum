@@ -174,6 +174,65 @@ test_blade (void)
 	}
 }
 
+/* A blade that goes at an angle to the columns leaves a wall that is a line, and going the
+ * same way again it cuts no more. */
+static void
+test_askew (void)
+{
+	const gdouble turns[] = { 3.0, 7.0, 15.0, 40.0 };
+	guint         t;
+
+	for (t = 0; t < G_N_ELEMENTS (turns); t++)
+	{
+		g_autoptr(LrgGround) ground = make_ground (LRG_GROUND_SOIL_CLAY, 0.1);
+		const gdouble        c = cos (turns[t] * G_PI / 180.0);
+		const gdouble        s = sin (turns[t] * G_PI / 180.0);
+		gdouble              first = 0.0;
+		guint                pass;
+
+		for (pass = 0; pass < 3; pass++)
+		{
+			LrgGroundEdge was = make_edge (0.0, -0.2, 1.17, 1.0);
+			gdouble       room = 1e6;
+			gdouble       mean = 0.0, worst = 0.0;
+			guint         i;
+
+			was.ahead[0] = c;
+			was.ahead[1] = s;
+			for (i = 1; i <= 250; i++)
+			{
+				LrgGroundEdge now = was;
+
+				now.at[0] = 0.02 * i * c;
+				now.at[2] = 0.02 * i * s;
+				/* all of it is carried off */
+				(void) lrg_ground_move_edge (ground, &was, &now, room, NULL);
+				was = now;
+			}
+			for (i = 0; i < 600; i++)
+			{
+				const gdouble along = 1.0 + 0.01 * (i % 300);
+				gdouble       off;
+
+				for (off = 0.4; off < 0.8; off += 0.001)
+					if (lrg_ground_get_height (ground, along * c - off * s, along * s + off * c) > -0.1)
+						break;
+				if (i < 300)
+					mean += off / 300.0;
+				else
+					worst = MAX (worst, fabs (off - mean));
+			}
+			if (pass == 0)
+				first = mean;
+			g_test_message ("%.0f degrees, time %u: wall at %.3f m, at most %.2f cells off", turns[t], pass + 1, mean, worst / 0.1);
+			g_assert_cmpfloat (worst, <, 0.2 * 0.1);
+			g_assert_cmpfloat_with_epsilon (mean, 0.585, 0.01);
+			g_assert_cmpfloat_with_epsilon (mean, first, 0.002);
+		}
+		g_assert_true (lrg_ground_balances (ground));
+	}
+}
+
 /* A bucket fills, and when it is full it pushes. What it has is off the books of the ground. */
 static void
 test_bucket (void)
@@ -317,6 +376,7 @@ main (int    argc,
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/ground-tool/force", test_force);
 	g_test_add_func ("/ground-tool/blade", test_blade);
+	g_test_add_func ("/ground-tool/askew", test_askew);
 	g_test_add_func ("/ground-tool/bucket", test_bucket);
 	g_test_add_func ("/ground-tool/low", test_low);
 	g_test_add_func ("/ground-tool/errors", test_errors);
