@@ -750,6 +750,7 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
 	src/automotive/lrg-gauge-component.h \
+	src/automotive/lrg-car-electrics.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
 	src/automotive/lrg-vehicle-systems.h \
@@ -757,6 +758,8 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-tire-sound.h \
 	src/automotive/lrg-traction-sound.h \
 	src/automotive/lrg-vehicle-sound-component.h \
+	src/automotive/lrg-car-lamp-component.h \
+	src/automotive/lrg-car-sound.h \
 	src/automotive/lrg-hydraulic-sound.h \
 	src/automotive/lrg-track-sound.h \
 	src/automotive/lrg-machine-sound-component.h \
@@ -2127,6 +2130,8 @@ SOURCES := \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \
 	src/automotive/lrg-gauge-component.c \
+	src/automotive/lrg-car-electrics.c \
+	src/automotive/lrg-car-electric.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \
@@ -2135,6 +2140,8 @@ SOURCES := \
 	src/automotive/lrg-traction-sound.c \
 	src/automotive/lrg-vehicle-part.c \
 	src/automotive/lrg-vehicle-sound-component.c \
+	src/automotive/lrg-car-lamp-component.c \
+	src/automotive/lrg-car-sound.c \
 	src/automotive/lrg-hydraulic-sound.c \
 	src/automotive/lrg-track-sound.c \
 	src/automotive/lrg-machine-sound-component.c \

@@ -16,6 +16,15 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.48.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-48-0
+:END:
+The third part of [[file:epics/wheels-and-ground.org][Wheels and Ground]].
+- *Electrics of a car* ([[file:modules/automotive/electrics.org][page]]): =LrgCarElectrics= has battery, alternator, starter, fuses, wires and lamps, and faults by name. The switch =car-electric= puts it into a vehicle, =electrics= of the vehicle file says what there is.
+- =car-lamp3d= lights the lamps of a vehicle by its switches, with that system and without. The four cars have it, and high beam of its own; =vehicle-sound3d= has the horn and the relay of the indicators (=LrgCarSound=).
+- =lrg_motor_vehicle_set_accessory_torque()=: what hangs on the belt holds the engine back.
+
 ** 0.47.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-47-0

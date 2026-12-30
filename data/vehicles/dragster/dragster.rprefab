@@ -7,8 +7,8 @@
 #
 # +X is forward, +Y up, +Z right; metres; the origin is on the ground midway
 # between the axles. A node's origin is its hinge, spindle or hub. Hubs steer
-# about Y and move with the suspension, wheels turn about Z. Lamps are switched
-# by "on" of their lamp3d component.
+# about Y and move with the suspension, wheels turn about Z. Lamps follow
+# the switches of the car by their car-lamp3d; "on" of their lamp3d lights one by hand.
 #
 # Nodes (docs/modules/automotive/models.org says what each is for):
 #   dragster
@@ -44,12 +44,16 @@
 #       headlamp-housing-left
 #       headlamp-left
 #         headlamp-beam-left
+#       headlamp-high-left
+#         headlamp-high-beam-left
 #       daylight-left
 #       indicator-front-left
 #       headlamp-lens-left
 #       headlamp-housing-right
 #       headlamp-right
 #         headlamp-beam-right
+#       headlamp-high-right
+#         headlamp-high-beam-right
 #       daylight-right
 #       indicator-front-right
 #       headlamp-lens-right
@@ -276,23 +280,38 @@ nodes:
             visual: {kind: mesh_asset, asset: vehicles/dragster/headlamp-left.mesh.yaml, material: vehicles/common/lamp-white.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
+              - {type: car-lamp3d, props: {loads: low, bulb: 0}}
             children:
               - name: headlamp-beam-left
                 guid: 9e0a0003-0000-4000-8000-000000000021
                 transform: {location: [0.32, 0, 0.03], rotation: [-0.022, -1.5708, 0]}
                 visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3.4, range: 45, outer-angle: 50, cast_shadows: true}}
+          - name: headlamp-high-left
+            guid: 9e0a0003-0000-4000-8000-000000001001
+            transform: {location: [2.08, 0.715, -0.63]}
+            visual: {kind: mesh_asset, asset: vehicles/dragster/headlamp-high-left.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
+              - {type: car-lamp3d, props: {loads: high, bulb: 0}}
+            children:
+              - name: headlamp-high-beam-left
+                guid: 9e0a0003-0000-4000-8000-000000001002
+                transform: {location: [0.32, 0, 0.03], rotation: [-0.004, -1.5708, 0]}
+                visual: {kind: light, params: {light_type: spot, beam: full, intensity: 4, range: 120, outer-angle: 40, cast_shadows: true}}
           - name: daylight-left
             guid: 9e0a0003-0000-4000-8000-000000000022
             transform: {location: [2.08, 0.715, -0.63]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/daylight-left.mesh.yaml, material: vehicles/common/lamp-white.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.98, color-b: 0.95, glow: 0.5}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 0}}
           - name: indicator-front-left
             guid: 9e0a0003-0000-4000-8000-000000000023
             transform: {location: [2.08, 0.715, -0.63]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/indicator-front-left.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
             components:
-              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.45, color-b: 0.04, glow: 1}}
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.6}}
+              - {type: car-lamp3d, props: {loads: left, bulb: 0}}
           - name: headlamp-lens-left
             guid: 9e0a0003-0000-4000-8000-000000000024
             transform: {location: [2.08, 0.715, -0.63]}
@@ -307,23 +326,38 @@ nodes:
             visual: {kind: mesh_asset, asset: vehicles/dragster/headlamp-right.mesh.yaml, material: vehicles/common/lamp-white.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
+              - {type: car-lamp3d, props: {loads: low, bulb: 1}}
             children:
               - name: headlamp-beam-right
                 guid: 9e0a0003-0000-4000-8000-000000000027
                 transform: {location: [0.32, 0, -0.03], rotation: [-0.022, -1.5708, 0]}
                 visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3.4, range: 45, outer-angle: 50, cast_shadows: true}}
+          - name: headlamp-high-right
+            guid: 9e0a0003-0000-4000-8000-000000001003
+            transform: {location: [2.08, 0.715, 0.63]}
+            visual: {kind: mesh_asset, asset: vehicles/dragster/headlamp-high-right.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
+              - {type: car-lamp3d, props: {loads: high, bulb: 1}}
+            children:
+              - name: headlamp-high-beam-right
+                guid: 9e0a0003-0000-4000-8000-000000001004
+                transform: {location: [0.32, 0, -0.03], rotation: [-0.004, -1.5708, 0]}
+                visual: {kind: light, params: {light_type: spot, beam: full, intensity: 4, range: 120, outer-angle: 40, cast_shadows: true}}
           - name: daylight-right
             guid: 9e0a0003-0000-4000-8000-000000000028
             transform: {location: [2.08, 0.715, 0.63]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/daylight-right.mesh.yaml, material: vehicles/common/lamp-white.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.98, color-b: 0.95, glow: 0.5}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 1}}
           - name: indicator-front-right
             guid: 9e0a0003-0000-4000-8000-000000000029
             transform: {location: [2.08, 0.715, 0.63]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/indicator-front-right.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
             components:
-              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.45, color-b: 0.04, glow: 1}}
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.6}}
+              - {type: car-lamp3d, props: {loads: right, bulb: 0}}
           - name: headlamp-lens-right
             guid: 9e0a0003-0000-4000-8000-00000000002a
             transform: {location: [2.08, 0.715, 0.63]}
@@ -338,24 +372,28 @@ nodes:
             visual: {kind: mesh_asset, asset: vehicles/dragster/tail-lamp-left.mesh.yaml, material: vehicles/common/lamp-red.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.03, color-b: 0.015, glow: 0.3}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 2}}
           - name: brake-lamp-left
             guid: 9e0a0003-0000-4000-8000-00000000002d
             transform: {location: [-2.24, 0.8, -0.58]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/brake-lamp-left.mesh.yaml, material: vehicles/common/lamp-red.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.03, color-b: 0.015, glow: 1}}
+              - {type: car-lamp3d, props: {loads: brake, bulb: 0}}
           - name: indicator-rear-left
             guid: 9e0a0003-0000-4000-8000-00000000002e
             transform: {location: [-2.24, 0.8, -0.58]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/indicator-rear-left.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
             components:
-              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.45, color-b: 0.04, glow: 1}}
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.35}}
+              - {type: car-lamp3d, props: {loads: left, bulb: 1}}
           - name: reversing-lamp-left
             guid: 9e0a0003-0000-4000-8000-00000000002f
             transform: {location: [-2.24, 0.8, -0.58]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/reversing-lamp-left.mesh.yaml, material: vehicles/common/lamp-white.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.98, color-b: 0.95, glow: 0.4}}
+              - {type: car-lamp3d, props: {loads: reverse, bulb: 0}}
           - name: tail-lamp-lens-left
             guid: 9e0a0003-0000-4000-8000-000000000030
             transform: {location: [-2.24, 0.8, -0.58]}
@@ -370,24 +408,28 @@ nodes:
             visual: {kind: mesh_asset, asset: vehicles/dragster/tail-lamp-right.mesh.yaml, material: vehicles/common/lamp-red.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.03, color-b: 0.015, glow: 0.3}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 3}}
           - name: brake-lamp-right
             guid: 9e0a0003-0000-4000-8000-000000000033
             transform: {location: [-2.24, 0.8, 0.58]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/brake-lamp-right.mesh.yaml, material: vehicles/common/lamp-red.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.03, color-b: 0.015, glow: 1}}
+              - {type: car-lamp3d, props: {loads: brake, bulb: 1}}
           - name: indicator-rear-right
             guid: 9e0a0003-0000-4000-8000-000000000034
             transform: {location: [-2.24, 0.8, 0.58]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/indicator-rear-right.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
             components:
-              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.45, color-b: 0.04, glow: 1}}
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.35}}
+              - {type: car-lamp3d, props: {loads: right, bulb: 1}}
           - name: reversing-lamp-right
             guid: 9e0a0003-0000-4000-8000-000000000035
             transform: {location: [-2.24, 0.8, 0.58]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/reversing-lamp-right.mesh.yaml, material: vehicles/common/lamp-white.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.98, color-b: 0.95, glow: 0.4}}
+              - {type: car-lamp3d, props: {loads: reverse, bulb: 1}}
           - name: tail-lamp-lens-right
             guid: 9e0a0003-0000-4000-8000-000000000036
             transform: {location: [-2.24, 0.8, 0.58]}

@@ -106,6 +106,6 @@ shape:
                       children:
                         - type: subtract
                           children:
-                            - {type: cylinder, radius: 0.072, height: 0.8, location: [0, 0, 0], rotation: [0, 0, 1.5708]}
-                            - {type: cylinder, radius: 0.065, height: 0.9, location: [0, 0, 0], rotation: [0, 0, 1.5708]}
-                        - {type: plane, normal: [0, 1, 0], offset: -0.045}
+                            - {type: cylinder, radius: 0.09, height: 0.8, location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+                            - {type: cylinder, radius: 0.07, height: 0.9, location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+                        - {type: plane, normal: [0, 1, 0], offset: -0.03}

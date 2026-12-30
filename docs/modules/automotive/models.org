@@ -47,7 +47,7 @@ A vehicle is drawn by a prefab whose nodes have names that the engine and your g
 | =bumper-front=, =bumper-rear= | its middle | falls off |
 | =windscreen=, =side-window-*=, =door-window-*=, =rear-window= | the pane | each pane breaks by itself |
 | =gauge-speed=, =gauge-revs=, =gauge-fuel=, =gauge-water= | middle of the dial | each has a [[file:gauges.org][=gauge3d=]]; +Y looks at the driver, +X is up |
-| =headlamp-*=, =daylight-*=, =indicator-front-*= | the lamp | =on= of the =lamp3d= of the node |
+| =headlamp-*=, =headlamp-high-*=, =daylight-*=, =indicator-front-*= | the lamp | the =car-lamp3d= of the node follows the switches of the car: =low=, =high=, =side=, =left= or =right=; =on= of its =lamp3d= lights it by hand |
 | =tail-lamp-*=, =brake-lamp-*=, =reversing-lamp-*=, =indicator-rear-*= | the lamp | the same |
 | =seat-left=, =seat-right=, =driver= | the hips | =driver= has no mesh: it is where somebody sits |
 | =exhaust= | the end of the pipe | +X is the way the gas goes |

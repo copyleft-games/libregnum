@@ -44,7 +44,7 @@ typedef struct _LrgVehicleSoundTireReading LrgVehicleSoundTireReading;
  * @wind: m/s of the air past the body
  * @n_tires: how many sounds the tires have
  * @n_playing: how many sounds are heard in the level: engine, electric motor,
- *   tires and wind
+ *   tires, wind, horn and the relay of the indicators
  *
  * What an #LrgVehicleSoundComponent last gave its sounds.
  *
@@ -94,9 +94,10 @@ struct _LrgVehicleSoundTireReading
  * LrgVehicleSoundComponent:
  *
  * `vehicle-sound3d` in levels, on the entity of a #LrgMotorVehicleComponent or on one
- * below it. It plays the engine with its exhaust, the electric motor, the tires and
- * the wind through the `air-sound3d` of the level, as an #LrgCombustionSound, an
- * #LrgTractionSound and some #LrgTireSound. Without an `air-sound3d` it is silent. It never changes what the vehicle does.
+ * below it. It plays the engine with its exhaust, the electric motor, the tires, the
+ * wind, the horn and the relay of the indicators through the `air-sound3d` of the level, as an #LrgCombustionSound, an
+ * #LrgTractionSound, some #LrgTireSound and two #LrgCarSound. Without an `air-sound3d` it
+ * is silent. It never changes what the vehicle does.
  *
  * Since: 0.46
  */

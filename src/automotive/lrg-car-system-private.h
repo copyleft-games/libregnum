@@ -52,6 +52,15 @@ struct _LrgCarCase
 	LrgConditions              outside;    /* K, W/m2, m/s, kg/m2s, at the vehicle */
 	gdouble                    pressure;   /* Pa of the air outside */
 	gboolean                   lit_by[LRG_CAR_LOAD_LAST]; /* what is switched on, whether or not it works */
+
+	/* What systems do to each other that no gauge shows.  Before a step it is that of a car
+	 * that is well; who changes it says so in ask () or before (). */
+	gdouble                    belt;         /* 1: it turns water pump and alternator; 0: it is torn */
+	gdouble                    strength;     /* 1 to 0: of the engine by all that is worn or broken: multiply */
+	gboolean                   seized;       /* the crank does not turn any more */
+	gdouble                    worn;         /* 0 to 1: how far its cylinders are: it burns oil by that */
+	gdouble                    grinds;       /* 1 or more: how much faster it wears, by its oil */
+	gdouble                    heater_watts; /* W that the cabin takes out of the coolant */
 };
 
 struct _LrgCarSystemClass
@@ -88,7 +97,19 @@ struct _LrgCarSystemClass
 	 * a save had it on and it is off here.  May be NULL. */
 	void     (*drop)      (GObject    *object,
 	                       LrgCarCase *of);
+	/* Ahead of before () of all systems: what it wants of those that come before it in the
+	 * table, by its state alone: a load in lit_by, a torn belt.  May be NULL. */
+	void     (*ask)       (GObject    *object,
+	                       LrgCarCase *of);
+	/* After before () of all: takes what those that come after it have written.  What it makes
+	 * of that is told from the next step on, so it is kept in its state.  May be NULL. */
+	void     (*settle)    (GObject    *object,
+	                       LrgCarCase *of,
+	                       gdouble     seconds);
 };
+
+/* the rows, each in a file of its own */
+G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_electric_class;
 
 /* The rows, in the order that they are worked out. */
 G_GNUC_INTERNAL const LrgCarSystemClass * const * _lrg_car_system_list (guint *n);
@@ -131,6 +152,11 @@ G_GNUC_INTERNAL gboolean        _lrg_car_systems_load   (LrgCarSystems   *self,
                                                          LrgStateBuffer  *buffer,
                                                          GError         **error);
 
+/* What was read last is not in the state of a vehicle.  The systems go by it, so a component
+ * that has any saves it, and gives it back with this. */
+G_GNUC_INTERNAL void            _lrg_motor_vehicle_put_reading (LrgMotorVehicle       *self,
+                                                                const LrgMotorReading *reading);
+
 /* What a car that is well has, and what is switched on, into of->reading and of->lit_by. */
 G_GNUC_INTERNAL void            _lrg_car_begin_reading  (LrgCarCase *of);
 
@@ -143,6 +169,12 @@ G_GNUC_INTERNAL gboolean        _lrg_car_read_number    (TerrainReader *rd,
                                                          const gchar   *key,
                                                          gdouble        least,
                                                          gdouble        most,
+                                                         gdouble       *out);
+/* [x, y, z] in m, in the frame of the vehicle; @out stays as it was without @key */
+G_GNUC_INTERNAL gboolean        _lrg_car_read_place     (TerrainReader *rd,
+                                                         YamlMapping   *map,
+                                                         const gchar   *path,
+                                                         const gchar   *key,
                                                          gdouble       *out);
 /* FALSE with an error when @map has a key that is not among @keys (ends with NULL). */
 G_GNUC_INTERNAL gboolean        _lrg_car_read_only      (TerrainReader      *rd,

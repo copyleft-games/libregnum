@@ -279,6 +279,8 @@ TEST_SOURCES := \
 	test-motor-vehicle-def.c \
 	test-car-systems.c \
 	test-gauges.c \
+	test-car-electrics.c \
+	test-car-lamp.c \
 	test-motor-vehicle-level.c \
 	test-vehicle-sound.c \
 	test-machine-sound.c \
