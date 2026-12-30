@@ -755,6 +755,8 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-tire-sound.h \
 	src/automotive/lrg-traction-sound.h \
 	src/automotive/lrg-vehicle-sound-component.h \
+	src/automotive/lrg-car-lamp-component.h \
+	src/automotive/lrg-car-sound.h \
 	src/automotive/lrg-hydraulic-sound.h \
 	src/automotive/lrg-track-sound.h \
 	src/automotive/lrg-machine-sound-component.h \
@@ -2132,6 +2134,8 @@ SOURCES := \
 	src/automotive/lrg-traction-sound.c \
 	src/automotive/lrg-vehicle-part.c \
 	src/automotive/lrg-vehicle-sound-component.c \
+	src/automotive/lrg-car-lamp-component.c \
+	src/automotive/lrg-car-sound.c \
 	src/automotive/lrg-hydraulic-sound.c \
 	src/automotive/lrg-track-sound.c \
 	src/automotive/lrg-machine-sound-component.c \

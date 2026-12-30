@@ -768,6 +768,8 @@
 #include "automotive/lrg-tire-sound.h"
 #include "automotive/lrg-traction-sound.h"
 #include "automotive/lrg-vehicle-sound-component.h"
+#include "automotive/lrg-car-lamp-component.h"
+#include "automotive/lrg-car-sound.h"
 #include "automotive/lrg-hydraulic-sound.h"
 #include "automotive/lrg-track-sound.h"
 #include "automotive/lrg-machine-sound-component.h"
