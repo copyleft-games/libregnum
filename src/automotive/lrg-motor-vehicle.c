@@ -1987,8 +1987,8 @@ before_substep (LrgDynamicsWorld *world,
 			(void) lrg_dynamics_world_apply_impulse (world, under->body, push, turn, NULL);
 		}
 	tell (self, &body);
-	/* an engine that runs shakes its car awake */
-	(void) lrg_dynamics_world_set_allow_sleep (world, self->body, !self->engine_did.running && !self->controls.starter && !(self->spec.power == LRG_MOTOR_POWER_ELECTRIC && self->controls.throttle > 0.0), NULL);
+	/* an engine that runs shakes its car awake, and what takes from the battery has to be counted */
+	(void) lrg_dynamics_world_set_allow_sleep (world, self->body, !self->engine_did.running && !self->controls.starter && !(self->spec.power == LRG_MOTOR_POWER_ELECTRIC && (self->controls.throttle > 0.0 || (self->battery_load > 0.0 && self->uses_fuel))), NULL);
 }
 
 /* ==========================================================================
@@ -2281,7 +2281,10 @@ lrg_motor_vehicle_set_battery_load (LrgMotorVehicle *self,
 {
 	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
 
-	self->battery_load = tame (watts, 0.0, 1e6);
+	watts = tame (watts, 0.0, 1e6);
+	if (watts > 0.0 && self->battery_load <= 0.0)
+		wake (self);
+	self->battery_load = watts;
 }
 
 void
@@ -2353,6 +2356,8 @@ lrg_motor_vehicle_set_uses_fuel (LrgMotorVehicle *self,
 	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
 
 	self->uses_fuel = uses != FALSE;
+	if (self->uses_fuel && self->battery_load > 0.0)
+		wake (self);
 	lrg_combustion_set_fuel (self->engine, !self->uses_fuel || self->fuel > 0.0);
 }
 
