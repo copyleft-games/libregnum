@@ -785,7 +785,7 @@ def steering_wheel(sport: bool) -> Shape:
     dark: list[float] = [0.03, 0.03, 0.032]
     grip: Shape = ring("y", 0.178, 0.0155)
     if sport:
-        grip = both(grip, plane(-1, 0, 0, 0.150), smooth=0.02)
+        grip = union(both(grip, plane(-1, 0, 0, 0.145)), capsule((-0.145, 0, -0.103), (-0.145, 0, 0.103), 0.0155), smooth=0.01)
     pad: Shape = box((0.115, 0.042, 0.13), (-0.005, -0.012, 0), round_=0.02)
     arms: list[Shape] = [mirror(cone((0.0, -0.015, 0.04), (0.012, -0.002, 0.172), 0.014, 0.010)),
                          cone((-0.03, -0.015, 0), (-0.155 if sport else -0.172, -0.002, 0), 0.014, 0.011)]
@@ -902,8 +902,8 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     own: str = f"vehicles/{name}/"
     paint: str = own + "paint.rmat"
     dark: str = common + "trim.rmat"
-    root: Node = Node(name)
-    root.physics = {"body": "kinematic", "mass": car.mass, "friction": 0.4, "shapes": [
+    root: Node = Node(name, components=[{"type": "motor-vehicle3d", "props": {"vehicle-path": name}}])
+    root.physics = {"body": "dynamic", "mass": car.mass, "friction": 0.4, "shapes": [
         {"kind": "box", "half_extents": [v / 2 for v in size], "offset": at} | ({"rotation": [0, 0, turn]} if turn else {})
         for size, at, turn in car.boxes]}
 

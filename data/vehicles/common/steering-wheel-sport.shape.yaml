@@ -12,11 +12,14 @@ shape:
     - type: union
       smooth: 0.016
       children:
-        - type: intersect
-          smooth: 0.02
+        - type: union
+          smooth: 0.01
           children:
-            - {type: torus, radius: 0.178, radius2: 0.0155, location: [0, 0, 0]}
-            - {type: plane, normal: [-1, 0, 0], offset: 0.15}
+            - type: intersect
+              children:
+                - {type: torus, radius: 0.178, radius2: 0.0155, location: [0, 0, 0]}
+                - {type: plane, normal: [-1, 0, 0], offset: 0.145}
+            - {type: capsule, from: [-0.145, 0, -0.103], to: [-0.145, 0, 0.103], radius: 0.0155}
         - {type: box, size: [0.115, 0.042, 0.13], round: 0.02, location: [-0.005, -0.012, 0]}
         - type: mirror
           axis: z

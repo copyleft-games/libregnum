@@ -116,7 +116,7 @@ nodes:
   - name: dragster
     guid: 9e0a0003-0000-4000-8000-000000000001
     physics:
-      body: kinematic
+      body: dynamic
       mass: 1390
       friction: 0.4
       shapes:
@@ -125,6 +125,8 @@ nodes:
         - {kind: box, half_extents: [0.55, 0.19, 0.59], offset: [-0.47, 1.16, 0]}
         - {kind: box, half_extents: [0.38, 0.07, 0.64], offset: [0.39, 1.08, 0], rotation: [0, 0, -28]}
         - {kind: box, half_extents: [0.35, 0.07, 0.58], offset: [-1.28, 1.08, 0], rotation: [0, 0, 30]}
+    components:
+      - {type: motor-vehicle3d, props: {vehicle-path: dragster}}
     children:
       - name: body
         guid: 9e0a0003-0000-4000-8000-000000000002
