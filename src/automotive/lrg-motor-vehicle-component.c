@@ -329,6 +329,12 @@ get_frame (LrgMotorVehicleComponent *self)
 	return self->systems != NULL ? _lrg_car_systems_get (self->systems, LRG_VEHICLE_SYSTEM_CRUMPLE) : NULL;
 }
 
+GObject *
+_lrg_motor_vehicle_component_get_frame (LrgMotorVehicleComponent *self)
+{
+	return get_frame (self);
+}
+
 /* Where the wind blows in: windows, and also doors that are open and panes that are gone. */
 static void
 feel_openings (LrgMotorVehicleComponent *self)

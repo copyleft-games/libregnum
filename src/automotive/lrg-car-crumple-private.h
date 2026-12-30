@@ -9,6 +9,7 @@
 
 #include "lrg-car-system-private.h"
 #include "lrg-crumple.h"
+#include "lrg-motor-vehicle-component.h"
 
 G_BEGIN_DECLS
 
@@ -33,5 +34,8 @@ G_GNUC_INTERNAL void                  _lrg_car_crumple_set_broken (GObject     *
                                                                    const gchar *name,
                                                                    gdouble      amount);
 G_GNUC_INTERNAL void                  _lrg_car_crumple_repair     (GObject     *object);
+
+/* (transfer none) (nullable): what the row made for this vehicle */
+G_GNUC_INTERNAL GObject *             _lrg_motor_vehicle_component_get_frame (LrgMotorVehicleComponent *self);
 
 G_END_DECLS
