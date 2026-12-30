@@ -919,6 +919,98 @@ test_files (void)
 	}
 }
 
+/* ==========================================================================
+ * Heard
+ * ========================================================================== */
+
+static gdouble
+hear (LrgTireAirSound *sound,
+      gfloat          *into,
+      gdouble         *peak)
+{
+	gdouble sum = 0.0;
+	guint   i;
+
+	memset (into, 0, 48000 * sizeof (gfloat));
+	for (i = 0; i < 48000; i += 480)
+		g_assert_true (lrg_audio_source_render (LRG_AUDIO_SOURCE (sound), into + i, 480, 1, 48000));
+	*peak = 0.0;
+	for (i = 0; i < 48000; i++)
+	{
+		g_assert_true (isfinite (into[i]));
+		sum += (gdouble) into[i] * (gdouble) into[i];
+		*peak = MAX (*peak, fabs ((gdouble) into[i]));
+	}
+	return sum > 0.0 ? 10.0 * log10 (sum / 48000.0 / 4e-10) : 0.0;
+}
+
+static void
+test_sound (void)
+{
+	g_autoptr(LrgTireAirSound) sound = lrg_tire_air_sound_new (48000, 7);
+	g_autofree gfloat         *heard = g_new (gfloat, 48000);
+	gdouble                    peak, one, ten;
+
+	g_assert_cmpfloat (hear (sound, heard, &peak), ==, 0.0);
+	/* 1 mm2 of a tire with 230 kPa, 0.62 g/s */
+	lrg_tire_air_sound_set (sound, 6.2e-4f);
+	(void) hear (sound, heard, &peak);
+	one = hear (sound, heard, &peak);
+	lrg_tire_air_sound_set (sound, 6.2e-3f);
+	(void) hear (sound, heard, &peak);
+	ten = hear (sound, heard, &peak);
+	g_test_message ("a hole of 1 mm2: %.0f dB at 1 m", one);
+	g_assert_cmpfloat_with_epsilon (one, 70.0, 6.0);
+	g_assert_cmpfloat_with_epsilon (ten - one, 10.0, 0.5);
+	lrg_tire_air_sound_set (sound, NAN);
+	(void) hear (sound, heard, &peak);
+	g_assert_cmpfloat (hear (sound, heard, &peak), ==, 0.0);
+	lrg_tire_air_sound_bang (sound, 7000.0f);
+	(void) hear (sound, heard, &peak);
+	g_test_message ("a burst: %.0f dB at its peak", 20.0 * log10 (peak / 2e-5));
+	g_assert_cmpfloat_with_epsilon (20.0 * log10 (peak / 2e-5), 140.0, 2.0);
+	/* once and not again */
+	g_assert_cmpfloat (hear (sound, heard, &peak), <, 30.0);
+	lrg_tire_air_sound_bang (sound, 7000.0f);
+	lrg_audio_source_reset (LRG_AUDIO_SOURCE (sound));
+	g_assert_cmpfloat (hear (sound, heard, &peak), ==, 0.0);
+}
+
+/* With a vehicle-sound3d and ears in the level a tire that loses air is one more voice. */
+static void
+test_heard_in_a_car (void)
+{
+	TestCar                             car;
+	g_autoptr(LrgEntity3D)              ears = lrg_entity3d_new ();
+	g_autoptr(LrgAirSoundComponent)     system = NULL;
+	g_autoptr(LrgVehicleSoundComponent) sounds = lrg_vehicle_sound_component_new ();
+	LrgVehicleSoundReading              now;
+	guint                               before;
+
+	test_car_open (&car, NULL, "tire-air");
+	g_object_set (car.is, "brake", 1.0f, NULL);
+	system = g_object_new (LRG_TYPE_AIR_SOUND_COMPONENT, "size-x", 20.0f, "size-y", 10.0f, "size-z", 20.0f, "cell", 0.5f, "live-cell", 0.0f, NULL);
+	lrg_entity3d_add_component (ears, LRG_COMPONENT (system));
+	lrg_world3d_add_entity (car.world, ears);
+	lrg_entity3d_add_component (car.entity, LRG_COMPONENT (sounds));
+	test_car_play (&car, 90);
+	lrg_vehicle_sound_component_read (sounds, &now);
+	before = now.n_playing;
+	g_assert_true (lrg_tire_air_set_hole (get_air (&car), 0, 1, 2.0));
+	test_car_play (&car, 3);
+	lrg_vehicle_sound_component_read (sounds, &now);
+	g_assert_cmpuint (now.n_playing, ==, before + 1);
+	g_assert_true (lrg_tire_air_set_hole (get_air (&car), 0, 1, 0.0));
+	test_car_play (&car, 120);
+	lrg_vehicle_sound_component_read (sounds, &now);
+	g_assert_cmpuint (now.n_playing, ==, before);
+	g_assert_true (lrg_tire_air_burst (get_air (&car), 1, 1));
+	test_car_play (&car, 2);
+	lrg_vehicle_sound_component_read (sounds, &now);
+	g_assert_cmpuint (now.n_playing, ==, before + 1);
+	test_car_close (&car);
+}
+
 static void
 test_cost (void)
 {
@@ -969,6 +1061,8 @@ main (int   argc,
 	g_test_add_func ("/tire-air/in-a-car", test_in_a_car);
 	g_test_add_func ("/tire-air/on-the-road", test_on_the_road);
 	g_test_add_func ("/tire-air/files", test_files);
+	g_test_add_func ("/tire-air/sound", test_sound);
+	g_test_add_func ("/tire-air/heard-in-a-car", test_heard_in_a_car);
 	g_test_add_func ("/tire-air/cost", test_cost);
 
 	return g_test_run ();

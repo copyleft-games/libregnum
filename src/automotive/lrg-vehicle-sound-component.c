@@ -19,6 +19,10 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-motor-vehicle-component.h"
+#include "lrg-tire-air-sound.h"
+#include "lrg-tire-air.h"
+#include "lrg-vehicle-systems.h"
 #include "../air/lrg-air-sound-component.h"
 #include "../audio/lrg-audio-source.h"
 #include "../core/lrg-math3d.h"
@@ -43,6 +47,7 @@ typedef struct
 
 enum
 {
+	VOICE_AIR,                  /* that a tire loses */
 	VOICE_ENGINE,
 	VOICE_MOTOR,
 	VOICE_WIND,
@@ -71,6 +76,8 @@ struct _LrgVehicleSoundComponent
 	gulong                     late;
 	gboolean                   asked;       /* since the last picture */
 
+	guint                      bangs;       /* of its tires, that were heard */
+	gboolean                   counted;     /* so there is a number to go by */
 	gboolean                   there;       /* a vehicle */
 	LrgVehicleSoundReading     now;
 	LrgVehicleSoundTireReading tire[LRG_VEHICLE_SOUND_TIRES];
@@ -387,6 +394,55 @@ play_tires (LrgVehicleSoundComponent  *self,
 	}
 }
 
+/* The hiss of the tire that loses most, and the bang when one bursts. */
+static void
+play_air (LrgVehicleSoundComponent  *self,
+          const LrgMotorVehicleSpec *spec,
+          LrgEntity3D               *car,
+          const gfloat              *matrix,
+          gfloat                     delta)
+{
+	Voice           *voice = &self->voices[VOICE_AIR];
+	LrgComponent    *is = lrg_entity3d_get_component (car, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+	GObject         *air = is != NULL ? lrg_motor_vehicle_component_get_system (LRG_MOTOR_VEHICLE_COMPONENT (is), LRG_VEHICLE_SYSTEM_TIRE_AIR) : NULL;
+	LrgTireAirOutput now;
+	LrgTireAirSpec   tires;
+	gfloat           wheel[3], at[3];
+	gboolean         bang;
+	guint            i, most = 0;
+
+	if (air == NULL)
+	{
+		self->counted = FALSE;
+		hush (self, voice);
+		return;
+	}
+	lrg_tire_air_read (LRG_TIRE_AIR (air), &now);
+	/* a save may have fewer of them, which is no bang */
+	bang = self->counted && now.bangs > self->bangs;
+	self->bangs = now.bangs;
+	self->counted = TRUE;
+	for (i = 1; i < 2 * spec->n_axles; i++)
+		if (now.leaving[i] > now.leaving[most])
+			most = i;
+	/* some 30 dB at 1 m: less is not heard beside a car */
+	if (!is_wanted (self, voice, bang || now.leaving[most] > 1e-7, self->tire_volume, delta))
+		return;
+	if (voice->sound == NULL)
+		voice->sound = G_OBJECT (lrg_tire_air_sound_new (LRG_AIR_PULSE_RATE, _lrg_vehicle_part_get_seed (car, self->seed) + 400));
+	if (bang)
+	{
+		lrg_tire_air_get_spec (LRG_TIRE_AIR (air), &tires);
+		lrg_tire_air_sound_bang (LRG_TIRE_AIR_SOUND (voice->sound), (gfloat) (tires.pressure[most / 2] * 1e3 * tires.volume[most / 2]));
+	}
+	lrg_tire_air_sound_set (LRG_TIRE_AIR_SOUND (voice->sound), (gfloat) now.leaving[most]);
+	wheel[0] = (gfloat) spec->axles[most / 2].along;
+	wheel[1] = (gfloat) spec->axles[most / 2].height;
+	wheel[2] = (gfloat) spec->axles[most / 2].suspension.track * (most % 2 == 0 ? -0.5f : 0.5f);
+	lrg_math3d_transform_point (matrix, wheel, at);
+	place (self, voice, at, self->tire_volume);
+}
+
 static void
 play_wind (LrgVehicleSoundComponent  *self,
            const LrgMotorVehicleSpec *spec,
@@ -438,6 +494,7 @@ lrg_vehicle_sound_component_update (LrgComponent *component,
 	matrix = lrg_entity3d_peek_world_matrix (car);
 	self->now.n_playing = 0;
 	self->now.wind = (gfloat) lrg_motor_vehicle_get_air_speed (vehicle);
+	play_air (self, &spec, car, matrix, delta);
 	read_engine (self, vehicle, &spec);
 	read_motor (self, vehicle, &spec);
 	read_tires (self, vehicle, &spec, matrix);
