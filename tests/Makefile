@@ -279,6 +279,7 @@ TEST_SOURCES := \
 	test-motor-vehicle-def.c \
 	test-car-systems.c \
 	test-car-brakes.c \
+	test-tire-air.c \
 	test-motor-vehicle-level.c \
 	test-vehicle-sound.c \
 	test-machine-sound.c \
