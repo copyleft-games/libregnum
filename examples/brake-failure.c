@@ -37,6 +37,7 @@ static const gfloat road[][2] = {
 typedef struct
 {
 	ExampleCar      car;
+	LrgLandscapeComponent *land;
 	LrgCarReading   now;
 	LrgBrakes      *brakes;
 	LrgBrakesOutput does;
@@ -168,6 +169,7 @@ open_failure (ExampleDrive *drive)
 
 	make_way (failure);
 	example_drive_find (drive, &failure->car, "Coupe", "bruno");
+	failure->land = (LrgLandscapeComponent *) lrg_entity3d_get_component (lrg_world3d_find_by_name (drive->world, "Land"), LRG_TYPE_LANDSCAPE_COMPONENT);
 	lrg_world3d_step (drive->world, DRIVE_STEP);
 	failure->brakes = (LrgBrakes *) lrg_motor_vehicle_component_get_system (failure->car.motor, LRG_VEHICLE_SYSTEM_BRAKE_FLUID);
 	if (failure->brakes == NULL)
@@ -199,22 +201,130 @@ open_failure (ExampleDrive *drive)
 	}
 }
 
+/* Somewhere beside the road, @up over the land. */
+static void
+stand_at (ExampleDrive *drive,
+          gfloat        x,
+          gfloat        up,
+          gfloat        z,
+          gfloat       *eye)
+{
+	Failure *failure = (Failure *) drive->own;
+	gfloat   height = 0.0f;
+
+	(void) lrg_landscape_component_height_at (failure->land, x, z, &height);
+	eye[0] = x;
+	eye[1] = height + up;
+	eye[2] = z;
+}
+
 static void
 look_failure (ExampleDrive *drive,
               gfloat       *eye,
               gfloat       *target,
               gfloat       *fov)
 {
-	const Failure *failure = (const Failure *) drive->own;
+	static const gdouble cuts[] = { 6.0, 12.5, 16.5, 21.0, 31.5, 36.5, 41.5 };
+	Failure             *failure = (Failure *) drive->own;
+	const ExampleCar    *car = &failure->car;
+	guint                view = 0;
 
-	example_drive_place (&failure->car, -7.0f, 2.2f, 1.2f, eye);
-	example_drive_place (&failure->car, 4.0f, 0.6f, 0.0f, target);
-	*fov = 50.0f;
+	while (view < G_N_ELEMENTS (cuts) && drive->time >= cuts[view])
+		view++;
+	if (view != failure->view || drive->frame == 0)
+	{
+		LrgEntity3D *air = lrg_world3d_find_by_name (drive->world, "Air");
+
+		/* the air that carries the sound comes along with each view */
+		if (air != NULL)
+			lrg_entity3d_set_position (air, &car->m[12]);
+		failure->view = view;
+	}
+	example_drive_place (car, 0.0f, 0.5f, 0.0f, target);
+	*fov = 45.0f;
+	switch (view)
+	{
+	case 0:
+		stand_at (drive, -307.0f, 1.5f, 377.0f, eye);
+		*fov = 32.0f;
+		break;
+	case 1:
+		example_drive_place (car, -7.5f, 2.0f, 0.8f, eye);
+		example_drive_place (car, 5.0f, 0.5f, 0.0f, target);
+		*fov = 50.0f;
+		break;
+	case 2:
+		/* the wheel whose line breaks */
+		example_drive_place (car, -3.0f, 0.55f, -2.1f, eye);
+		example_drive_place (car, -0.9f, 0.25f, -0.7f, target);
+		break;
+	case 3:
+		stand_at (drive, -319.0f, 1.4f, 155.0f, eye);
+		*fov = 38.0f;
+		break;
+	case 4:
+		/* past the driver's head at the wheel, the dials and the road */
+		example_drive_place (car, -0.30f, 1.10f, -0.30f, eye);
+		example_drive_place (car, 0.75f, 0.86f, -0.33f, target);
+		*fov = 70.0f;
+		break;
+	case 5:
+		example_drive_place (car, 6.5f, 1.1f, 2.6f, eye);
+		*fov = 48.0f;
+		break;
+	case 6:
+		stand_at (drive, -3.0f, 1.3f, 6.5f, eye);
+		*fov = 32.0f;
+		break;
+	default:
+		stand_at (drive, 14.0f, 1.7f, -7.5f, eye);
+		*fov = 48.0f;
+		break;
+	}
 }
 
 static void
 write_failure (ExampleDrive *drive)
 {
+	const Failure     *failure = (const Failure *) drive->own;
+	const Color        white = { 236, 238, 240, 255 };
+	const Color        amber = { 246, 176, 66, 255 };
+	const Color        red = { 238, 84, 70, 255 };
+	const gboolean     down = failure->floor > 0.0;
+	g_autofree gchar  *speed = g_strdup_printf ("%.0f km/h", failure->car.now.speed * 3.6);
+	g_autofree gchar  *pedal = g_strdup_printf ("%.0f %%", 100.0 * failure->does.travel);
+	g_autofree gchar  *front = g_strdup_printf ("%.1f bar", failure->does.pressure[0] / 1e5);
+	g_autofree gchar  *rear = g_strdup_printf ("%.1f bar", failure->does.pressure[1] / 1e5);
+	g_autofree gchar  *discs = g_strdup_printf ("%.0f\302\260C", failure->does.heat[0]);
+	const struct { const gchar *name; const gchar *is; gfloat x; Color color; } rows[] = {
+		{ "Speed", speed, 80.0f, down ? amber : white },
+		{ "Pedal down", pedal, 300.0f, failure->does.travel > 0.98 ? red : failure->does.travel > 0.8 ? amber : white },
+		{ "Front brakes", front, 540.0f, down ? red : white }, { "Rear brakes", rear, 800.0f, failure->lost > 0.0 ? red : white },
+		{ "Front discs", discs, 1050.0f, white }
+	};
+	const gfloat       y = 40.0f;
+	const gchar       *what = NULL;
+	guint              i;
+
+	example_drive_panel (drive, 50.0f, y, 1230.0f, 110.0f);
+	for (i = 0; i < G_N_ELEMENTS (rows); i++)
+	{
+		example_drive_write (drive, FALSE, rows[i].x, y + 15.0f, white, rows[i].name);
+		example_drive_write (drive, FALSE, rows[i].x, y + 58.0f, rows[i].color, rows[i].is);
+	}
+	if (drive->time < 5.0)
+		what = "Kilometres of downhill, and old brake fluid";
+	else if (drive->time >= CUT && drive->time < CUT + 5.0)
+		what = "The brake line of a rear wheel breaks";
+	else if (drive->time >= LIFT + 0.5 && !down)
+		what = "Without pressure, the hot fluid boils";
+	else if (down && drive->time < failure->floor + 5.0)
+		what = "Vapour instead of fluid: the pedal goes to the floor";
+	if (what != NULL)
+	{
+		example_drive_panel (drive, 50.0f, 950.0f, 60.0f + 15.5f * (gfloat) strlen (what), 72.0f);
+		example_drive_write (drive, FALSE, 80.0f, 970.0f, white, what);
+	}
 }
 
 static gboolean
@@ -225,7 +335,7 @@ check_failure (ExampleDrive *drive)
 	g_print ("the rear circuit was gone at %.1f s, the pedal at %.1f s\n", failure->lost, failure->floor);
 	g_print ("%.0f km/h at the most; into the bed at %.1f s, and stood after %.1f m of it\n", failure->fastest * 3.6, failure->bed, failure->stopped_at + 8.0);
 	return failure->lost > CUT && failure->floor > failure->lost && failure->bed > failure->floor &&
-	       failure->stood > failure->bed && failure->fastest > PACE + 2.0f && failure->stopped_at < 80.0f;
+	       failure->stood > failure->bed && failure->fastest > PACE + 2.0f && failure->stopped_at < 70.0f;
 }
 
 int
@@ -234,7 +344,7 @@ main (int   argc,
 {
 	static const ExampleDriveShow show = {
 		"brake-failure", "A long way down with old brake fluid and a broken line, and the bed of gravel that ends it.",
-		"pass.rlevel", 70.0, sizeof (Failure), open_failure, step_failure, look_failure, write_failure, check_failure
+		"pass.rlevel", 52.0, sizeof (Failure), open_failure, step_failure, look_failure, write_failure, check_failure
 	};
 
 	return example_drive_main (argc, argv, &show);
