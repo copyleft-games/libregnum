@@ -78,7 +78,7 @@ struct _LrgTrackSpec
  * @load: N on it
  * @pull: N by which it pushes the body ahead
  * @drag: N that pressing the ground takes
- * @sunk: m, on average
+ * @sunk: m by which it presses soil deeper than it lay a step ago, on average
  * @power: W that it takes
  *
  * How one track does.
@@ -101,7 +101,7 @@ struct _LrgTrackReading
  * LrgTrackPlace:
  * @point: (array fixed-size=3): m, where it is on the ground
  * @load: N
- * @sunk: m into soil
+ * @sunk: m by which it presses soil deeper than it lay a step ago
  * @soil: which soil holds it, %G_MAXUINT: hard ground
  *
  * What is below a roller.

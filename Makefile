@@ -732,10 +732,12 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-drive-aids.h \
 	src/automotive/lrg-motor-vehicle.h \
 	src/automotive/lrg-track-drive.h \
+	src/automotive/lrg-track-drive-component.h \
 	src/ground/lrg-ground.h \
 	src/ground/lrg-ground-wheel.h \
 	src/ground/lrg-ground-tool.h \
 	src/ground/lrg-ground-component.h \
+	src/ground/lrg-ground-tool-component.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
 	src/automotive/lrg-vehicle-systems.h \
@@ -1755,6 +1757,7 @@ SOURCES := \
 	src/physics/lrg-collision-model.c \
 	src/physics/lrg-character-controller.c \
 	src/physics/lrg-dynamics.c \
+	src/physics/lrg-body-state.c \
 	src/physics/lrg-physics-shape.c \
 	src/physics/lrg-collide.c \
 	src/physics/lrg-collide2d.c \
@@ -2086,10 +2089,12 @@ SOURCES := \
 	src/automotive/lrg-drive-aids.c \
 	src/automotive/lrg-motor-vehicle.c \
 	src/automotive/lrg-track-drive.c \
+	src/automotive/lrg-track-drive-component.c \
 	src/ground/lrg-ground.c \
 	src/ground/lrg-ground-wheel.c \
 	src/ground/lrg-ground-tool.c \
 	src/ground/lrg-ground-component.c \
+	src/ground/lrg-ground-tool-component.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \

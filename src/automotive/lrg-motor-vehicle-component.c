@@ -17,6 +17,7 @@
 
 #include "../core/lrg-data-folders-private.h"
 #include "../core/lrg-math3d.h"
+#include "../physics/lrg-body-state-private.h"
 #include "../physics/lrg-dynamics-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
@@ -27,6 +28,7 @@
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "../world3d/lrg-world3d.h"
 #include "../ground/lrg-ground-component.h"
+#include "lrg-drive-private.h"
 #include "lrg-motor-vehicle-component.h"
 
 #define STATE_VERSION 1
@@ -145,17 +147,15 @@ static GParamSpec *surface_properties[N_SURFACE_PROPS];
  * The ground
  * ========================================================================== */
 
-static void
-feel_surface (LrgMotorVehicle *vehicle,
-              const LrgRayHit *hit,
-              LrgMotorGround  *ground,
-              gpointer         user_data)
+void
+_lrg_drive_feel_surface (LrgWorld3D      *home,
+                         const LrgRayHit *hit,
+                         gboolean         sinks,
+                         LrgMotorGround  *ground)
 {
-	LrgMotorVehicleComponent *self = user_data;
-	LrgEntity3D              *entity = self->home != NULL ? lrg_world3d_find_body_entity (self->home, hit->body) : NULL;
+	LrgEntity3D *entity = home != NULL ? lrg_world3d_find_body_entity (home, hit->body) : NULL;
 
-	(void) vehicle;
-	if (entity != NULL && self->sinks)
+	if (entity != NULL && sinks)
 	{
 		LrgComponent *gives = lrg_entity3d_get_component (entity, LRG_TYPE_GROUND_COMPONENT);
 
@@ -174,6 +174,18 @@ feel_surface (LrgMotorVehicle *vehicle,
 		ground->firm = (gdouble) LRG_DRIVE_SURFACE_COMPONENT (is)->firm;
 		return;
 	}
+}
+
+static void
+feel_surface (LrgMotorVehicle *vehicle,
+              const LrgRayHit *hit,
+              LrgMotorGround  *ground,
+              gpointer         user_data)
+{
+	LrgMotorVehicleComponent *self = user_data;
+
+	(void) vehicle;
+	_lrg_drive_feel_surface (self->home, hit, self->sinks, ground);
 }
 
 /* ==========================================================================
@@ -663,53 +675,14 @@ lrg_motor_vehicle_component_world_exited (LrgComponent *component,
  * Saving
  * ========================================================================== */
 
-/* The body, exactly as the physics have it: nobody else keeps it for a rollback. */
-typedef struct
-{
-	gfloat   numbers[13];     /* middle of mass, turn, speed, spin */
-	guint32  quiet;
-	gboolean sleeping;
-	gboolean frozen;
-} BodyState;
-
 static gboolean
 get_body (LrgMotorVehicleComponent *self,
-          BodyState                *out)
+          LrgBodyState             *out)
 {
 	LrgDynamicsWorld *physics = NULL;
 	const guint       body = self->vehicle != NULL ? lrg_motor_vehicle_get_body (self->vehicle, &physics) : LRG_PHYSICS_NO_BODY;
 
-	return physics != NULL && lrg_dyn_get_body_exact_pose (physics, body, out->numbers, out->numbers + 3) &&
-	       lrg_dynamics_world_get_linear_velocity (physics, body, out->numbers + 7, NULL) &&
-	       lrg_dynamics_world_get_angular_velocity (physics, body, out->numbers + 10, NULL) &&
-	       lrg_dyn_get_body_rest (physics, body, &out->quiet, &out->sleeping, &out->frozen);
-}
-
-static gboolean
-is_sane (const BodyState *state)
-{
-	const gfloat *turn = state->numbers + 3;
-	const gdouble length = (gdouble) (turn[0] * turn[0] + turn[1] * turn[1] + turn[2] * turn[2] + turn[3] * turn[3]);
-	guint         k;
-
-	for (k = 0; k < G_N_ELEMENTS (state->numbers); k++)
-		if (!isfinite (state->numbers[k]) || fabsf (state->numbers[k]) > 1e9f)
-			return FALSE;
-	return length > 0.9995 && length < 1.0005;
-}
-
-static void
-put_body (LrgMotorVehicleComponent *self,
-          const BodyState          *state)
-{
-	LrgDynamicsWorld *physics = NULL;
-	const guint       body = lrg_motor_vehicle_get_body (self->vehicle, &physics);
-
-	(void) lrg_dyn_set_body_exact_pose (physics, body, state->numbers, state->numbers + 3);
-	(void) lrg_dynamics_world_set_linear_velocity (physics, body, state->numbers + 7, NULL);
-	(void) lrg_dynamics_world_set_angular_velocity (physics, body, state->numbers + 10, NULL);
-	/* last: setting speeds wakes it */
-	(void) lrg_dyn_set_body_rest (physics, body, state->quiet, state->sleeping, state->frozen);
+	return _lrg_body_state_get (physics, body, out);
 }
 
 static const gchar *
@@ -726,9 +699,8 @@ lrg_motor_vehicle_component_save_state (LrgSimStateful *stateful,
 	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (stateful);
 	const LrgMotorControls   *is = &self->controls;
 	const gboolean            there = ensure_vehicle (self);
-	BodyState                 body;
+	LrgBodyState              body;
 	const gboolean            has_body = there && get_body (self, &body);
-	guint                     k;
 
 	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
 	lrg_state_buffer_write_double (buffer, is->throttle);
@@ -742,13 +714,7 @@ lrg_motor_vehicle_component_save_state (LrgSimStateful *stateful,
 	lrg_state_buffer_write_boolean (buffer, there);
 	lrg_state_buffer_write_boolean (buffer, has_body);
 	if (has_body)
-	{
-		for (k = 0; k < G_N_ELEMENTS (body.numbers); k++)
-			lrg_state_buffer_write_float (buffer, body.numbers[k]);
-		lrg_state_buffer_write_uint32 (buffer, body.quiet);
-		lrg_state_buffer_write_boolean (buffer, body.sleeping);
-		lrg_state_buffer_write_boolean (buffer, body.frozen);
-	}
+		_lrg_body_state_write (&body, buffer);
 	if (there)
 		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->vehicle), buffer);
 }
@@ -762,8 +728,7 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 	LrgMotorControls          is;
 	guint32                   version;
 	gboolean                  begun, there, has_body;
-	BodyState                 body, now;
-	guint                     k;
+	LrgBodyState              body, now;
 
 	memset (&is, 0, sizeof is);
 	version = lrg_state_buffer_read_uint32 (buffer);
@@ -778,18 +743,12 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 	there = lrg_state_buffer_read_boolean (buffer);
 	has_body = lrg_state_buffer_read_boolean (buffer);
 	if (has_body)
-	{
-		for (k = 0; k < G_N_ELEMENTS (body.numbers); k++)
-			body.numbers[k] = lrg_state_buffer_read_float (buffer);
-		body.quiet = lrg_state_buffer_read_uint32 (buffer);
-		body.sleeping = lrg_state_buffer_read_boolean (buffer);
-		body.frozen = lrg_state_buffer_read_boolean (buffer);
-	}
+		_lrg_body_state_read (&body, buffer);
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	if (version != STATE_VERSION || there != ensure_vehicle (self) || !(is.throttle >= 0.0 && is.throttle <= 1.0) || !(is.brake >= 0.0 && is.brake <= 1.0) ||
 	    !(is.clutch >= 0.0 && is.clutch <= 1.0) || !(is.steer >= -1.0 && is.steer <= 1.0) || !(is.hand_brake >= 0.0 && is.hand_brake <= 1.0) ||
-	    (has_body && (!there || !is_sane (&body) || !get_body (self, &now))))
+	    (has_body && (!there || !_lrg_body_state_is_sane (&body) || !get_body (self, &now))))
 	{
 		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "This is not the state of this vehicle");
 		return FALSE;
@@ -797,7 +756,12 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 	if (there && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->vehicle), buffer, error))
 		return FALSE;
 	if (has_body)
-		put_body (self, &body);
+	{
+		LrgDynamicsWorld *physics = NULL;
+		const guint       id = lrg_motor_vehicle_get_body (self->vehicle, &physics);
+
+		_lrg_body_state_put (physics, id, &body);
+	}
 	self->controls = is;
 	self->begun = begun;
 	/* what is simulated is said here and now, not by who saved it */

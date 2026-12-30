@@ -294,6 +294,7 @@ TEST_SOURCES := \
 	test-ground-collide.c \
 	test-ground-tire.c \
 	test-ground-tool.c \
+	test-ground-tool-level.c \
 	test-track-drive.c \
 	test-ground-level.c \
 	test-vehicle-soil.c \

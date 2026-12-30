@@ -37,6 +37,47 @@ push_a_metre (LrgGround *ground)
 }
 #+end_src
 
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: ground-tools-level
+:END:
+=ground-tool3d= is such an edge on a body. Its entity is the middle of the edge: x is where it cuts to, y goes up its face, z along it to the right. Turn the entity and the edge turns.
+
+#+begin_src yaml
+type: level
+name: site
+nodes:
+  - name: Field
+    components:
+      - {type: ground3d, props: {size-x: 40, size-z: 24, soil: loam, depth: 1.0}}
+  - name: Dozer
+    transform: {location: [-8, 0, 0]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 20000}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 2, half-extent-y: 0.7, half-extent-z: 1.2, offset-y: 1.3}}
+      - {type: track-drive3d, props: {left: 0.4, right: 0.4}}
+    children:
+      - name: Blade
+        transform: {location: [2.9, -0.1, 0]}
+        components:
+          - {type: ground-tool3d, props: {width: 3.2, height: 1.2}}
+#+end_src
+
+| Key | Unit | Range | Default | |
+|-----+------+-------+---------+---|
+| =width= | m | 0.05 to 20 | 3 | length of the edge |
+| =height= | m | 0.05 to 10 | 1 | height of the face |
+| =capacity= | kg | 0 to 1,000,000 | 0 | what a bucket carries; 0 is a blade |
+| =load= | kg | read only | | what is in it |
+| =force= | N | read only | | soil holds it back by this now |
+| =depth= | m | read only | | soil that stands at the edge |
+
+- The nearest =rigid-body3d= at the entity or above it bears the force. That body no longer collides with the ground: only its edge does. Give the blade or bucket a body of its own, on a joint, when the machine shall not go through it too.
+- Soil holds as friction does: as much as is pushed, up to what breaks it. A blade that nobody pushes stands still.
+- What a bucket holds weighs on its body. It falls out when the mouth looks down by more than 30 degrees, and all of it from 72 degrees.
+- Without =ground3d=, or with the system =ground= switched off, the tool does nothing and its body collides as any other.
+- [[file:../automotive/tracks.org::#tracks][Tracks]] carry the machines that push.
+
 ** Where the soil goes
 :PROPERTIES:
 :CUSTOM_ID: ground-tools-soil
@@ -67,4 +108,8 @@ In front of the edge a wedge has to break off and slide up a plane. Of 18 planes
 - No force from speed. At more than about 2 m/s it would count.
 - Soil slides on steel by two thirds of its own angle of friction, as is usual.
 - =down=, what it takes to press the edge in, is the law for a strip 2 cm wide. A guess.
-- The firm floor holds without end.
+- The firm floor holds with 10 MN in a level, and without end in =lrg_ground_feel_edge()=.
+- Sideways an edge is held by half of what holds it back. A guess.
+- A full bucket runs empty in one second. A guess. What falls is on the ground at once, not in the air.
+- The load weighs at the edge and adds no inertia.
+- Only the edge feels soil: the back and the sides of a bucket do not.

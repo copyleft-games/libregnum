@@ -27,7 +27,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "../world3d/lrg-world3d.h"
-#include "lrg-ground-component.h"
+#include "lrg-ground-component-private.h"
 #include "lrg-ground-private.h"
 
 #define TILE        32          /* columns of a tile of LrgGround */
@@ -694,6 +694,31 @@ build_bodies (LrgGroundComponent *self,
 			break;
 		g_array_append_val (self->known, now);
 	}
+}
+
+void
+_lrg_ground_component_let_through (LrgGroundComponent *self,
+                                   guint               body,
+                                   gboolean            through)
+{
+	LrgDynamicsWorld *physics = self->world != NULL ? lrg_world3d_get_physics (self->world) : NULL;
+	guint             i;
+
+	if (physics == NULL || body == LRG_PHYSICS_NO_BODY)
+		return;
+	for (i = 0; i < self->bodies->len; i++)
+	{
+		const guint block = g_array_index (self->bodies, guint, i);
+
+		if (block != LRG_PHYSICS_NO_BODY)
+			(void) lrg_dynamics_world_set_collision_between (physics, body, block, !through, NULL);
+	}
+}
+
+guint
+_lrg_ground_component_get_first_body (LrgGroundComponent *self)
+{
+	return self->bodies->len > 0 ? g_array_index (self->bodies, guint, 0) : LRG_PHYSICS_NO_BODY;
 }
 
 /* ---- steps ---- */

@@ -53,6 +53,8 @@ static const ComponentPage component_pages[] =
 	{ "drive-surface3d", "modules/automotive/component.org" },
 	{ "ground3d", "modules/ground/index.org" },
 	{ "ground-patch3d", "modules/ground/index.org" },
+	{ "ground-tool3d", "modules/ground/tools.org" },
+	{ "track-drive3d", "modules/automotive/tracks.org" },
 	{ "vehicle-sound3d", "modules/automotive/sound.org" },
 	{ "tire-marks3d", "modules/automotive/marks.org" },
 	{ "tire-smoke3d", "modules/automotive/marks.org" },
