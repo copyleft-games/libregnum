@@ -20,7 +20,7 @@ field-size: 0
 woods: 0.55
 wood-size: 300
 grass: 0.3
-wetness: 0.1
+wetness: 0
 grounds:
   - {kind: grass, texture: ../examples/data/photoreal-game/turf.texture.yaml, size: 2.6}
   - {kind: earth, texture: ../examples/data/photoreal-game/earth.texture.yaml, size: 2.8}

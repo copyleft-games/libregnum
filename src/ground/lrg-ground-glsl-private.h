@@ -56,7 +56,7 @@
 #define GROUND_PLACE_GLSL \
 	"layout(location = 0) in vec3 grid;\n"          /* column, row, 1: down */ \
 	"layout(location = 1) in vec4 tile;\n"          /* its corner in draw space, its place in the page */ \
-	"layout(location = 2) in vec4 more;\n"          /* its corner in columns, whether all of it is drawn */ \
+	"layout(location = 2) in vec4 more;\n"          /* its corner in columns, whether all of it is drawn; 0.75: most of it */ \
 	"uniform sampler2D groundHeights;\n" \
 	"uniform sampler2D groundSlopes;\n" \
 	"uniform vec4 groundFrame;\n"                   /* m a cell, y of 0, flat from and to */ \
@@ -117,7 +117,7 @@ static const gchar ground_depth_fs[] =
 	"uniform vec4 groundLight;\n"
 	"out vec4 finalColor;\n"
 	"void main() {\n"
-	"    if (whole < 0.5 && textureLod(groundState, (slot.xy + cell + 1.5) / 512.0, 0.0).a <= lrg_ground_edge(slot.zw + cell) - 0.07) discard;\n"
+	"    if (whole < 0.9 && textureLod(groundState, (slot.xy + cell + 1.5) / 512.0, 0.0).a <= lrg_ground_edge(slot.zw + cell) - 0.07) discard;\n"
 	"    if (groundPass == 0) {\n"
 	"        vec3 n = mat3(view) * normalize(cross(dFdy(fragPosition), dFdx(fragPosition)));\n"
 	"        if (dot(n, (view * vec4(fragPosition, 1.0)).xyz) > 0.0) n = -n;\n"
@@ -306,7 +306,7 @@ static const gchar ground_shade_glsl[] =
 	"    vec2 uv = (slot.xy + cell + 1.5) / 512.0;\n"
 	"    vec4 state = textureLod(groundState, uv, 0.0);\n"
 	"    vec2 col = slot.zw + cell;\n"
-	"    if (whole < 0.5 && state.a <= lrg_ground_edge(col) - 0.07) discard;\n"
+	"    if (whole < 0.9 && state.a <= lrg_ground_edge(col) - 0.07) discard;\n"
 	"    vec4 slope = textureLod(groundSlopes, uv, 0.0);\n"
 	"    vec2 w = col * groundFrame.x;\n"
 	"    vec2 dx = dFdx(w), dy = dFdy(w);\n"

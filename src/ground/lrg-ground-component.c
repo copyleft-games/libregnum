@@ -1500,7 +1500,7 @@ lrg_ground_component_class_init (LrgGroundComponentClass *klass)
 	 *
 	 * How well #LrgGroundComponent:soil bears beside what lrg_ground_soil_init() has for it:
 	 * 0.1 lets things sink in where a tenth of the pressure would. Loose round pebbles, as in
-	 * the bed that stops a truck without brakes, are gravel with some 0.05.
+	 * the bed that stops a truck without brakes, are gravel with some 0.2.
 	 *
 	 * Since: 0.48
 	 */

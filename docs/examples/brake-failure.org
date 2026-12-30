@@ -1,0 +1,95 @@
+#+title: Brakes That Fail
+#+description: examples/brake-failure.c: old brake fluid, a long way down, a broken line and a bed of gravel
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-30T23:00:00-05:00
+#+updated: 2026-12-30T23:00:00-05:00
+#+version: 0.48
+
+* Brakes That Fail
+:PROPERTIES:
+:CUSTOM_ID: brake-failure
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Brakes That Fail
+#+end_quote
+
+A sports car comes down a mountain road, and its driver keeps a foot on the brake the whole way. The front discs are above 600 °C, and the fluid in the calipers has not been changed for years. After 14 s the line to a rear wheel breaks. The rear circuit is gone and the pedal goes most of the way down, but the front brakes still hold the car.
+
+Then the driver lets go for four seconds. As long as the fluid was under pressure it did not boil; now it does. When the driver presses again there is vapour in the front calipers, which gives way. The pedal goes to the floor and there is less than 1 bar of pressure. The car gets faster, and where the road bends away it goes straight on into a bed of loose gravel, which stops it within some 15 m.
+
+[[file:images/brake-failure.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: brake-failure-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/brake-failure
+build/release/examples/brake-failure --film brake-failure.mp4
+build/release/examples/brake-failure --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]].
+
+** What the program does
+:PROPERTIES:
+:CUSTOM_ID: brake-failure-how
+:END:
+=open_failure()= makes the kilometres that came before. =lrg_brakes_change_fluid()= fills in DOT 3 with 6 % of water, which boils at 126 °C without pressure. Then =lrg_brakes_step()= is called for 14 minutes with a foot that rests on the pedal and discs that are kept hot with =lrg_brakes_set_heat()=, so that the fluid takes up its warmth the way it would on the road.
+
+=step_failure()= works the pedals and the wheel. It steers for a point on the road ahead, and brakes for 58 km/h. At 13 s it breaks the line:
+
+#+begin_src c :snippet no
+lrg_motor_vehicle_component_set_fault (motor, "brakes/rear-left", 1.0, &error);
+#+end_src
+
+Nothing after that is scripted but the foot that lets go at 26 s. That the pedal reaches the floor is found out from =travel= of =LrgBrakesOutput=.
+
+** What it switches on
+:PROPERTIES:
+:CUSTOM_ID: brake-failure-systems
+:END:
+The level is =data/pass.rlevel=. The car takes two systems and leaves the others off:
+
+| Switch | What it is there for |
+|--------+----------------------|
+| =brake-fluid= | pedal, two circuits, lines that break, vapour that gives way |
+| =brake-heat= | discs that get hot, and fluid that gets hot from them |
+
+The mountains are a =landscape3d= of 2 by 2 km with =solid: true=. Its road has =max-slope: 0.085=, so it cuts through hills and is nowhere steeper than that. The bed is a =ground3d= in it:
+
+#+begin_src yaml
+- name: Bed
+  transform: {location: [36, 0, 0]}
+  components:
+    - {type: ground3d, props: {size-x: 92, size-z: 9, soil: gravel, depth: 0.6, firmness: 0.2, terrain: Land}}
+#+end_src
+
+** Try it
+:PROPERTIES:
+:CUSTOM_ID: brake-failure-try
+:END:
+- *Pump the pedal* once it is on the floor, instead of standing on it: pressure turns the vapour back into fluid, and the front brakes come back within a second or two. The car then stops before the bed.
+- *Fresh fluid*: with 0 % of water it boils at 205 °C. The rear circuit is lost as before, but the front brakes hold the speed to the end.
+- *Leave =brake-heat= out*: the line still breaks, but the fluid stays cold, and the front brakes hold to the end.
+- *A firm bed*: with =firmness: 0.8= the car takes some 60 m.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: brake-failure-limits
+:END:
+- =firmness= is a guess that gives the 0.4 to 0.6 g of real arrester beds. The pebbles in them are round and roll over each other, which =gravel= as measured for roads does not do.
+- The rate at which vapour forms and turns back is a guess, see [[file:../modules/automotive/brakes.org][Brakes]].
+- The way down before the film is worked out for the brakes alone, with the discs held at the same heat. The car itself comes only 2 s from above.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: brake-failure-see-also
+:END:
+- [[file:../modules/automotive/brakes.org][Brakes]]
+- [[file:../modules/automotive/faults.org][Faults]]
+- [[file:../modules/ground/index.org][Ground]]
+- [[file:winter-start.org][A Winter Morning]]

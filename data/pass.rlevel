@@ -10,7 +10,7 @@ type: level
 name: pass
 default_view: 3d
 environment:
-  sky: {source: equirect, path: vehicles/stage/sky.backdrop.yaml}
+  sky: {source: equirect, path: vehicles/stage/meadow.backdrop.yaml}
   ibl: {enabled: true, resolution: 512}
   ambient: {color: [0.42, 0.44, 0.47], intensity: 1.0}
   render_quality: {level: high}
@@ -27,6 +27,12 @@ nodes:
     transform: {location: [36, 0, 0]}
     components:
       - {type: ground3d, props: {size-x: 92, size-z: 9, cell: 0.1, soil: gravel, depth: 0.6, firmness: 0.2, terrain: Land}}
+  - name: kerb-left
+    transform: {location: [36.2, 0.02, -4.75]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/kerb.rmat, params: {size_x: 92, size_y: 0.36, size_z: 0.3}}
+  - name: kerb-right
+    transform: {location: [36.2, 0.02, 4.75]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/kerb.rmat, params: {size_x: 92, size_y: 0.36, size_z: 0.3}}
   - name: Coupe
     # 730 m of road above the bed
     transform: {location: [-208.8, 56.5, 464.7], rotation: [0, 2.389, 0]}

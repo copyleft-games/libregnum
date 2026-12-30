@@ -209,6 +209,32 @@ test_field (void)
 }
 
 /* "ground: off" for a car: it drives on top.  For the level: there is no such ground. */
+/* loose stones: the field's own soil bears less, the others as ever */
+static void
+test_firmness (void)
+{
+	g_auto(GStrv)     cut = g_strsplit (level, "depth: 0.4", 2);
+	g_autofree gchar *text = g_strjoinv ("depth: 0.4, firmness: 0.05", cut);
+	LrgGroundSoil     usual, is;
+	Field             f;
+	gfloat            firmness = 0.0f;
+
+	open_text (&f, text);
+	play (&f, 2);
+	g_object_get (f.field, "firmness", &firmness, NULL);
+	g_assert_cmpfloat_with_epsilon (firmness, 0.05f, 1e-6f);
+	lrg_ground_soil_init (&usual, LRG_GROUND_SOIL_LOAM);
+	g_assert_true (lrg_ground_get_soil (ground_of (&f), LRG_GROUND_SOIL_LOAM, &is));
+	g_assert_cmpfloat_with_epsilon (is.k_phi, 0.05 * usual.k_phi, 1e-4 * usual.k_phi);
+	g_assert_cmpfloat (is.n, ==, usual.n);
+	/* under the same tire it goes deeper by the law of Bekker */
+	g_assert_cmpfloat (lrg_ground_soil_get_sinkage (&is, 0.2, 1e5), >, 5.0 * lrg_ground_soil_get_sinkage (&usual, 0.2, 1e5));
+	lrg_ground_soil_init (&usual, LRG_GROUND_SOIL_MUD);
+	g_assert_true (lrg_ground_get_soil (ground_of (&f), LRG_GROUND_SOIL_MUD, &is));
+	g_assert_cmpfloat (is.k_phi, ==, usual.k_phi);
+	g_object_unref (f.world);
+}
+
 static void
 test_off (void)
 {
@@ -1041,6 +1067,7 @@ main (int    argc,
 	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
 
 	g_test_add_func ("/ground-level/field", test_field);
+	g_test_add_func ("/ground-level/firmness", test_firmness);
 	g_test_add_func ("/ground-level/off", test_off);
 	g_test_add_func ("/ground-level/terrain", test_terrain);
 	g_test_add_func ("/ground-level/saved", test_saved);

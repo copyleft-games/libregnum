@@ -155,7 +155,7 @@ draw_meadow (LrgGroundRenderer *renderer,
 :PROPERTIES:
 :CUSTOM_ID: ground-drawing-holes
 :END:
-=lrg_ground_renderer_get_n_tiles()= and =lrg_ground_renderer_get_tile()= tell which tiles are drawn. A terrain that leaves out whole tiles needs them whole here, so cover them with a field.
+=lrg_ground_renderer_get_n_tiles()= and =lrg_ground_renderer_get_tile()= tell which tiles are drawn. A terrain that leaves out whole tiles needs them whole here, so cover them with a field that begins and ends where tiles do (each 32 columns): since 0.48 a field is drawn up to its edge, before that to the end of its last tiles.
 
 *** Do not cut at all
 :PROPERTIES:

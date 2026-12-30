@@ -152,12 +152,6 @@ step_failure (ExampleDrive *drive)
 	g_object_set (car->motor, "steer", steer_for (failure), "brake", failure->pedal,
 	              "throttle", v < PACE - 0.5f && !gone && t < CUT ? 0.25f : 0.0f,
 	              "hand-brake", failure->bed > 0.0 && v < 3.0f ? 1.0f : gone && t > failure->floor + 5.0 ? 0.12f : 0.0f, NULL);
-	if (g_getenv ("SAY") != NULL && drive->time > 0.0 && drive->frame % 120u == 0)
-		g_print ("%4.0f  x %6.1f y %5.1f z %6.1f  v %5.1f gear %d  pedal %.2f travel %.2f  %5.0f %5.0f kPa  fluid %.2f  %3.0f %3.0f | %3.0f %3.0f C  fluid %3.0f %3.0f  air %.1f %.1f %s\n", t, car->m[12], car->m[13], car->m[14], v,
-		         car->now.gear, failure->pedal, failure->does.travel, failure->does.pressure[0] / 1e3, failure->does.pressure[1] / 1e3, failure->does.fluid,
-		         failure->does.heat[0], failure->does.heat[1], failure->does.heat[2], failure->does.heat[3],
-		         lrg_brakes_get_fluid_heat (failure->brakes, 0, 0), lrg_brakes_get_fluid_heat (failure->brakes, 1, 0),
-		         lrg_brakes_get_air (failure->brakes, 2), lrg_brakes_get_air (failure->brakes, 4), failure->does.lost ? "lost" : "");
 }
 
 static void
@@ -264,7 +258,7 @@ look_failure (ExampleDrive *drive,
 		break;
 	case 4:
 		/* past the driver's head at the wheel, the dials and the road */
-		example_drive_place (car, -0.30f, 1.10f, -0.30f, eye);
+		example_drive_place (car, -0.02f, 1.08f, -0.30f, eye);
 		example_drive_place (car, 0.75f, 0.86f, -0.33f, target);
 		*fov = 70.0f;
 		break;
