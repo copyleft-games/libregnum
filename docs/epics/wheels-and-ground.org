@@ -102,5 +102,5 @@ Motorcycles, trains, aircraft, farming tools; overhangs and tunnels in ground th
 | Phase | State |
 |-------+-------|
 | 0 Preparation | done 2026-12-29 |
-| 1 Drive | on =feat/drive=: laws, vehicle, files, aids, people, sound, marks, electric drive, recipes and both films are there; the editor, smoke and the last work on the models are being finished |
+| 1 Drive | on =feat/drive=: laws, vehicle, files, aids, people, sound, marks, electric drive, recipes, the models, the editor and both films are there; the release is being checked |
 | 2 to 5 | not begun |

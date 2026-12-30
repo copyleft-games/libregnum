@@ -305,6 +305,8 @@ test_sound_ground (void)
 	check_ground ("      - {type: drive-surface3d, props: {friction: 0.7, wetness: 1}}\n", 0.25f, 0.35f, 0.0f, 0.05f, 1.0f);
 	check_ground ("      - {type: drive-surface3d, props: {friction: 0.3}}\n", 0.0f, 0.1f, 0.9f, 1.0f, 0.0f);
 	check_ground ("      - {type: drive-surface3d, props: {friction: 0.1}}\n", 0.0f, 0.1f, 0.0f, 0.3f, 0.0f);
+	/* oil on asphalt */
+	check_ground ("      - {type: drive-surface3d, props: {friction: 0.3, firm: 1}}\n", 0.25f, 0.35f, 0.0f, 0.0f, 0.0f);
 }
 
 /* What the components ask the vehicle for. */

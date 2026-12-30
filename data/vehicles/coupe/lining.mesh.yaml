@@ -6,4 +6,4 @@
 # See lining.shape.yaml.
 shape: lining.shape.yaml
 cell-size: 0.0095
-simplify: 0.001
+simplify: 0.0014

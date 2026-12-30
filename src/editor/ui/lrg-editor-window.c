@@ -54,7 +54,7 @@ static const gchar * const menu_titles[] = {
 static const gchar * const panel_entries[][2] = {
 	{ "hierarchy", "Hierarchy" }, { "inspector", "Inspector" }, { "viewport", "Viewport" },
 	{ "assets", "Assets" }, { "console", "Console" }, { "history", "History" },
-	{ "problems", "Problems" }, { "tiles", "Tiles" }, { "environment", "Environment" }, { "bake", "Lighting" }, { "render", "Render" }, { "air", "Air" }, { "power", "Power" }, { "life", "Life" }, { "materials", "Materials" }, { "weight", "Weight" }, { "bench", "Test Bench" }, { "physics", "Physics" }, { "terrain", "Terrain" }, { "sculpt", "Sculpt" }, { "navigation", "Navigation" }, { "ai", "AI" }, { "mixer", "Mixer" }, { "timeline", "Timeline" }, { "sequencer", "Sequencer" },
+	{ "problems", "Problems" }, { "tiles", "Tiles" }, { "environment", "Environment" }, { "bake", "Lighting" }, { "render", "Render" }, { "air", "Air" }, { "power", "Power" }, { "life", "Life" }, { "vehicle", "Vehicle" }, { "materials", "Materials" }, { "weight", "Weight" }, { "bench", "Test Bench" }, { "physics", "Physics" }, { "terrain", "Terrain" }, { "sculpt", "Sculpt" }, { "navigation", "Navigation" }, { "ai", "AI" }, { "mixer", "Mixer" }, { "timeline", "Timeline" }, { "sequencer", "Sequencer" },
 	{ "profiler", "Profiler" }, { "frame", "Frame Debugger" }, { "code", "Code" },
 	{ "debug", "Debug" }, { "memory", "Memory" }, { "network", "Network" }, { "sources", "Sources" }
 };
@@ -495,6 +495,31 @@ build_menu_model (LrgEditorWindow *self)
 		g_menu_append (section, "Navigation Panel", "editor.nav.show");
 		g_menu_append (section, "Bake Navigation", "editor.nav.bake");
 		g_menu_append (section, "Save Navigation", "editor.nav.save");
+		{
+			/* Vehicles: the same, in a menu of their own */
+			static const gchar *const rows[][2] = {
+				{ "Vehicle Panel", "editor.vehicle.show" }, { "Check the Vehicles", "editor.vehicle.check" }, { "Show Axles and Wheels", "editor.vehicle.lines" },
+				{ NULL, NULL },
+				{ "Simulate What the Level Says", "editor.vehicle.systems-unsaid" }, { "Simulate No Systems", "editor.vehicle.systems-simple" },
+				{ "Simulate the Standard Systems", "editor.vehicle.systems-standard" }, { "Simulate All Systems", "editor.vehicle.systems-full" }
+			};
+			g_autoptr(GMenu) vehicles = g_menu_new ();
+			g_autoptr(GMenu) group = g_menu_new ();
+
+			for (i = 0; i < G_N_ELEMENTS (rows); i++)
+			{
+				if (rows[i][0] != NULL)
+				{
+					g_menu_append (group, rows[i][0], rows[i][1]);
+					continue;
+				}
+				g_menu_append_section (vehicles, NULL, G_MENU_MODEL (group));
+				g_clear_object (&group);
+				group = g_menu_new ();
+			}
+			g_menu_append_section (vehicles, NULL, G_MENU_MODEL (group));
+			g_menu_append_submenu (section, "Vehicles", G_MENU_MODEL (vehicles));
+		}
 		g_menu_append_section (menus[6], NULL, G_MENU_MODEL (section));
 	}
 	{

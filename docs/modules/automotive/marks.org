@@ -80,7 +80,7 @@ sweep (LrgEntity3D *car)
 | =distance= | 1 to 10000 | 300 | m from the eye at which it is gone |
 
 - *When.* What a tire turns into heat is its load times how fast it slides. A tire smokes from 8 kW on and smokes all it can at 45 kW. A coupe on four locked wheels at 80 km/h makes some 65 kW with each front wheel. The tread needs a quarter of a second to get that hot, and as long to cool.
-- *On what.* On firm and dry ground. Water cools the tread, and stones roll away under it.
+- *On what.* On firm and dry ground. Water cools the tread, and stones roll away under it. What grips little is taken for snow or gravel; say =firm: 1= for a =drive-surface3d= that is slippery and hard, as oil on asphalt.
 - *Where to.* A puff comes from behind the tire. A wheel that spins throws it back, a car that slides drags it along for a while. Then it goes with the air, rises slowly, grows and gets thinner, and is gone after 1.4 to 3.2 seconds.
 - *Wind.* The air is that of the =air-flow3d= of the level, where the car is. Without one it stands still.
 - *How it looks.* Each puff is a ball of thin smoke. How much of it lies before what is behind it decides how dense it is, so there is no line where it meets the ground or the car. The sun, the sky, lamps and fog are in it.

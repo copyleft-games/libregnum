@@ -72,7 +72,7 @@ GType lrg_property_state_get_type (void) G_GNUC_CONST;
  * (value in radians, shown in degrees; "angle:degrees" for a value
  * already in degrees), "curve", "gradient", "node-ref",
  * "object-ref:GTypeName", "asset:kind", "array:element-hint",
- * "multiline", "enum-strings:a,b,c", "range:min,max,step".
+ * "multiline", "enum-strings:a,b,c", "string-set:a,b,c", "range:min,max,step".
  *
  * Returns: the hint quark
  */

@@ -42,7 +42,8 @@ typedef struct
 
 typedef struct
 {
-	Runner runners[2];
+	Runner        runners[2];
+	LrgComponent *water;       /* the drive-surface3d under the dragster */
 } Race;
 
 static void
@@ -56,6 +57,7 @@ open_race (ExampleDrive *drive)
 	race->runners[1].lane = 2.75f;
 	example_drive_find (drive, &race->runners[0].car, "Dragster", "sam");
 	example_drive_find (drive, &race->runners[1].car, "Hatchback", "ada");
+	race->water = lrg_entity3d_get_component (lrg_world3d_find_by_name (drive->world, "WaterBox"), LRG_TYPE_DRIVE_SURFACE_COMPONENT);
 	/* the rules of a drag strip: whoever drives does the work */
 	g_object_set (race->runners[0].car.motor, "aids", "none", NULL);
 }
@@ -67,6 +69,14 @@ step_race (ExampleDrive *drive)
 	const gdouble t = drive->time;
 	guint         i;
 
+	/* tires that spin throw the water out in about a second.  What is left is hot
+	 * rubber on firm ground, and smoke */
+	if (t >= 1.0 && t < 1.0 + BURNOUT)
+	{
+		const gfloat left = (gfloat) CLAMP (1.9 - t, 0.0, 1.0);
+
+		g_object_set (race->water, "wetness", left, NULL);
+	}
 	for (i = 0; i < G_N_ELEMENTS (race->runners); i++)
 	{
 		Runner       *runner = &race->runners[i];

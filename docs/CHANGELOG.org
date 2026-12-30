@@ -31,7 +31,10 @@ The first part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]. The a
 - *Driver aids* ([[file:modules/automotive/aids.org][page]]): against locking and spinning, stability, launch, help with steering. All on at first, each by itself.
 - *Who drives*: =LrgVehicleController= and =LrgVehicleCamera= take both kinds of cars, and =person3d= with =drives= sits in it with hands on the wheel, feet on the pedals and a hand for the lever.
 - *Sound, marks and smoke* ([[file:modules/automotive/sound.org][sound]], [[file:modules/automotive/marks.org][marks]]): =vehicle-sound3d=, =tire-marks3d=, =tire-smoke3d=.
-- *Three cars* in =data/vehicles/=: hatchback, coupe, dragster. Guides: [[file:guides/build-a-vehicle.org][Build a vehicle]], [[file:guides/vehicle-recipes.org][ten recipes]]. Films: [[file:examples/corner-drift.org][corner-drift]], [[file:examples/drag-race.org][drag-race]].
+- *In the editor* ([[file:editor/vehicles.org][page]]): /Create > Vehicles/ copies a car into the project; a Vehicle panel has its file, systems, curves, live readings and what is wrong with it; =vehicle.*= over the socket, =lrgeditorctl vehicle=, MCP tools.
+- *A list of names as check boxes*: the hint =string-set= of a property grid.
+- *Fix*: a material that a prefab names is found in the project too, and not only beside the level.
+- *Three cars* ([[file:modules/automotive/models.org][how they are made]]) in =data/vehicles/=: hatchback, coupe, dragster. Guides: [[file:guides/build-a-vehicle.org][Build a vehicle]], [[file:guides/vehicle-recipes.org][ten recipes]]. Films: [[file:examples/corner-drift.org][corner-drift]], [[file:examples/drag-race.org][drag-race]].
 - *Pictures without a display*: =grl_window_set_offscreen()= of graylib draws on the graphics chip without a window system.
 
 ** 0.45.0

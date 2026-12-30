@@ -37,16 +37,18 @@ _lrg_vehicle_part_find (LrgComponent  *component,
 
 /* A guess for the friction that component.org names: asphalt 1, in the rain 0.7, gravel
  * 0.6, packed snow 0.3, ice 0.1.  What grips less than its water explains is loose; coarse
- * if it still grips and smooth if it does not; ice is smooth and holds together. */
+ * if it still grips and smooth if it does not; ice is smooth and holds together.  Ground
+ * that says that it is firm is not loose, and as rough as asphalt. */
 void
 _lrg_vehicle_part_judge_ground (const LrgMotorGround *ground,
                                 VehicleGround        *out)
 {
 	const gfloat friction = (gfloat) ground->friction;
+	const gfloat firm = CLAMP ((gfloat) ground->firm, 0.0f, 1.0f);
 
 	out->wetness = CLAMP ((gfloat) ground->wetness, 0.0f, 1.0f);
-	out->looseness = sound_ease ((0.85f - 0.3f * out->wetness - friction) / 0.25f) * sound_ease ((friction - 0.05f) / 0.2f);
-	out->roughness = 0.3f * (1.0f - out->looseness) * sound_ease (friction / 0.5f)
+	out->looseness = (1.0f - firm) * sound_ease ((0.85f - 0.3f * out->wetness - friction) / 0.25f) * sound_ease ((friction - 0.05f) / 0.2f);
+	out->roughness = 0.3f * (1.0f - out->looseness) * sound_ease (MAX (friction / 0.5f, firm))
 	                 + 0.9f * out->looseness * sound_ease ((friction - 0.3f) / 0.3f);
 }
 

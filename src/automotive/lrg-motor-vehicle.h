@@ -279,6 +279,8 @@ struct _LrgMotorControls
  * @friction: how it grips beside dry asphalt, which is 1
  * @slide_friction: how much of that is left when a tire slides; 0: as the tire has it
  * @wetness: 0 to 1, how much water stands on it
+ * @firm: 0 to 1: it holds together although it grips little, as oil, paint and polished
+ *   ice do; 0: smoke, marks and sound judge that by @friction. It changes no force.
  *
  * What a wheel stands on.
  *
@@ -289,6 +291,7 @@ struct _LrgMotorGround
 	gdouble friction;
 	gdouble slide_friction;
 	gdouble wetness;
+	gdouble firm;
 };
 
 /**

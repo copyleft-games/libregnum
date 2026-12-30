@@ -1,0 +1,51 @@
+# Vehicles (0.46)
+
+`motor-vehicle3d` makes a dynamic body a vehicle with engine, gearbox, tires and suspension of a `.vehicle.yaml`; `drive-surface3d` says how a ground grips. Reference: `docs/modules/automotive/index.org`, `component.org`, `systems.org`, `file-format.org`; the editor: `docs/editor/vehicles.org`.
+
+## Put one into a level
+
+```bash
+lrgeditorctl vehicle list                                     # vehicles of the level, kinds to add, names of files
+lrgeditorctl vehicle create vehicle-hatchback 'location=[0,0,0]'
+lrgeditorctl vehicle create surface-ice 'location=[30,-0.03,0]'
+lrgeditorctl vehicle problems                                 # what will not work
+lrgeditorctl vehicle info hatchback                           # mass, axles, torque and power, gears, systems
+```
+
+In a level file:
+
+```yaml
+- name: Car
+  components:
+    - {type: rigid-body3d, props: {body-kind: dynamic}}
+    - {type: collider3d, props: {kind: box, half-extent-x: 1.9, half-extent-y: 0.35, half-extent-z: 0.8, offset-y: 0.75}}
+    - {type: motor-vehicle3d, props: {vehicle-path: hatchback}}
+  children:
+    - name: hub-front-left
+      transform: {location: [1.3, 0.316, -0.77]}
+      children: [{name: wheel-front-left}]
+```
+
+## Drive it
+
+```bash
+lrgeditorctl run play.start
+lrgeditorctl vehicle drive hatchback throttle=0.6 steer=0.1   # stays until it is set again
+lrgeditorctl vehicle state hatchback                          # speed, revs, gear, load and slip of each wheel
+lrgeditorctl vehicle drive hatchback throttle=0 brake=1
+lrgeditorctl run play.stop
+```
+
+## Rules
+
+- +X is ahead, +Y up, +Z right; the origin is on the ground midway between the axles.
+- The mass is that of the file, not that of the `rigid-body3d`.
+- Colliders go on the node of the vehicle itself, and end about as high as the floor of the car. One on a child is a wall inside of the car (`loose-collider`).
+- `vehicle-path` is a name of a vehicle folder (`hatchback`), or a path with a dot or slash in it, beside the level or in the project.
+- Wheels turn by name: `hub-front-left` steers and springs, `wheel-front-left` below it rolls. First axle `front`, last `rear`, or numbers: `hub-2-left`.
+- What drives it is in the file: `engine:`, `motor:` (electric, one fixed gear by the `ratio` of the axle, leave `gearbox` out), or both (hybrid). `vehicle state` then has `charge`, `motor_torque` and `battery_power`; an electric car has no `fuel`. The charge changes only with the system `fuel`.
+- `systems` is `unsaid`, `simple`, `standard` or `full`. A switch of the vehicle's own `material-parts3d` counts before it, the level and the project after it. `vehicle systems NODE SYSTEM on|off|unsaid` writes it.
+- `aids`: empty as the file says, `all`, `none`, or a list of `anti-lock`, `traction`, `stability`, `launch`, `steer-help`.
+- In a game set the controls as properties of the component (`throttle`, `brake`, `steer`, `clutch`, `hand-brake`, `mode`). `lrg_motor_vehicle_set_controls()` on its vehicle is overwritten before each step.
+- Grip of surfaces, `friction` of `drive-surface3d`: asphalt 1, wet asphalt 0.7, gravel 0.6, packed snow 0.3, ice 0.1.
+- It does not go although the engine runs: look at `mode` and `hand-brake`.

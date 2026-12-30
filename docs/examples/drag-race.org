@@ -48,7 +48,7 @@ The first start makes the meshes of the cars from their shapes and keeps them.
 :PROPERTIES:
 :CUSTOM_ID: drag-race-how
 :END:
-- *Burnout*: the dragster's rear wheels stand on a =drive-surface3d= with a friction of 0.22, the water box. Its hand brake is a line lock: in =dragster.vehicle.yaml= the =hand_brake= is on the front axle, so the front wheels hold while the rear ones spin.
+- *Burnout*: the dragster's rear wheels stand on a =drive-surface3d= with a friction of 0.22, the water box. They throw the water out within a second (the example lowers =wetness= to 0; =firm: 1= says that there is asphalt below and no snow), get hot and smoke: =tire-smoke3d= shows none on wet ground. Its hand brake is a line lock: in =dragster.vehicle.yaml= the =hand_brake= is on the front axle, so the front wheels hold while the rear ones spin.
 - *Start*: =aids= is =none= for the dragster. Its driver lets off a little when the nose goes too high or the car points aside, because front wheels in the air do not steer. The small wheels of the wheelie bars are spheres of its collision shape; they touch the road at about 10 degrees and hold the car there.
 - *Time slip*: measured from green, not from when the car moves.
 

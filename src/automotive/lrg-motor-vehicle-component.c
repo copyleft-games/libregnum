@@ -90,6 +90,7 @@ struct _LrgDriveSurfaceComponent
 	LrgComponent parent_instance;
 	gfloat       friction;
 	gfloat       slide_friction;
+	gfloat       firm;
 	gfloat       wetness;
 };
 
@@ -130,6 +131,7 @@ enum
 	SURFACE_PROP_0,
 	SURFACE_PROP_FRICTION,
 	SURFACE_PROP_SLIDE_FRICTION,
+	SURFACE_PROP_FIRM,
 	SURFACE_PROP_WETNESS,
 	N_SURFACE_PROPS
 };
@@ -160,6 +162,7 @@ feel_surface (LrgMotorVehicle *vehicle,
 		ground->friction = (gdouble) LRG_DRIVE_SURFACE_COMPONENT (is)->friction;
 		ground->slide_friction = (gdouble) LRG_DRIVE_SURFACE_COMPONENT (is)->slide_friction;
 		ground->wetness = (gdouble) LRG_DRIVE_SURFACE_COMPONENT (is)->wetness;
+		ground->firm = (gdouble) LRG_DRIVE_SURFACE_COMPONENT (is)->firm;
 		return;
 	}
 }
@@ -1257,6 +1260,9 @@ lrg_drive_surface_component_get_property (GObject    *object,
 	case SURFACE_PROP_FRICTION:
 		g_value_set_float (value, self->friction);
 		break;
+	case SURFACE_PROP_FIRM:
+		g_value_set_float (value, self->firm);
+		break;
 	case SURFACE_PROP_SLIDE_FRICTION:
 		g_value_set_float (value, self->slide_friction);
 		break;
@@ -1280,6 +1286,9 @@ lrg_drive_surface_component_set_property (GObject      *object,
 	{
 	case SURFACE_PROP_FRICTION:
 		self->friction = g_value_get_float (value);
+		break;
+	case SURFACE_PROP_FIRM:
+		self->firm = g_value_get_float (value);
 		break;
 	case SURFACE_PROP_SLIDE_FRICTION:
 		self->slide_friction = g_value_get_float (value);
@@ -1309,6 +1318,15 @@ lrg_drive_surface_component_class_init (LrgDriveSurfaceComponentClass *klass)
 	 * Since: 0.46
 	 */
 	surface_properties[SURFACE_PROP_FRICTION] = g_param_spec_float ("friction", NULL, "Grips, beside dry asphalt", 0.0f, 10.0f, 1.0f, rw);
+	/**
+	 * LrgDriveSurfaceComponent:firm:
+	 *
+	 * That it holds together although it grips little, as oil and paint do: tires leave
+	 * marks on it and smoke. 0: that is judged by the friction. No force changes.
+	 *
+	 * Since: 0.46
+	 */
+	surface_properties[SURFACE_PROP_FIRM] = g_param_spec_float ("firm", NULL, "Holds together although it grips little", 0.0f, 1.0f, 0.0f, rw);
 	/**
 	 * LrgDriveSurfaceComponent:slide-friction:
 	 *

@@ -316,6 +316,9 @@ G_GNUC_INTERNAL void     editor_power_panel_tick    (LrgEditorApp *app);
 /* --- lrg-editor-life-panel.c --- */
 G_GNUC_INTERNAL void     editor_life_panel_tick     (LrgEditorApp *app);
 
+/* --- lrg-editor-vehicle-panel.c --- */
+G_GNUC_INTERNAL void     editor_vehicle_panel_tick  (LrgEditorApp *app);
+
 /* --- lrg-editor-air-panel.c --- */
 G_GNUC_INTERNAL void     editor_air_panel_tick      (LrgEditorApp *app);
 G_GNUC_INTERNAL gchar *  editor_air_panel_warnings  (LrgEditorApp *app, LrgNode *node, gboolean *out_new);
