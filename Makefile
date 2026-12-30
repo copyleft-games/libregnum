@@ -732,6 +732,10 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-tire-air-sound.h \
 	src/automotive/lrg-crumple-sound.h \
 	src/automotive/lrg-crash-test.h \
+	src/automotive/lrg-vehicle-setup.h \
+	src/automotive/lrg-vehicle-bench.h \
+	src/automotive/lrg-vehicle-telemetry.h \
+	src/automotive/lrg-vehicle-setup-view.h \
 	src/automotive/lrg-car-leaks.h \
 	src/automotive/lrg-car-leaks-component.h \
 	src/automotive/lrg-brake-glow-component.h \
@@ -2142,6 +2146,10 @@ SOURCES := \
 	src/automotive/lrg-tire-air-sound.c \
 	src/automotive/lrg-crumple-sound.c \
 	src/automotive/lrg-crash-test.c \
+	src/automotive/lrg-vehicle-setup.c \
+	src/automotive/lrg-vehicle-bench.c \
+	src/automotive/lrg-vehicle-telemetry.c \
+	src/automotive/lrg-vehicle-setup-view.c \
 	src/automotive/lrg-muffled-sound.c \
 	src/automotive/lrg-car-leaks.c \
 	src/automotive/lrg-car-leaks-component.c \
@@ -3111,6 +3119,7 @@ SOURCES += \
 	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-drivers.c \
 	src/editor/lrg-editor-server-vehicle.c \
+	src/editor/lrg-editor-server-vehicle-setup.c \
 	src/editor/lrg-editor-life.c \
 	src/editor/lrg-editor-server-life.c \
 	src/editor/lrg-editor-bench.c \
@@ -3280,6 +3289,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-rows.c \
 	src/editor/ui/lrg-editor-power-panel.c \
 	src/editor/ui/lrg-editor-vehicle-panel.c \
+	src/editor/ui/lrg-editor-vehicle-tune.c \
 	src/editor/ui/lrg-editor-ground-panel.c \
 	src/editor/ui/lrg-editor-life-panel.c \
 	src/editor/ui/lrg-editor-materials-panel.c \

@@ -58,6 +58,14 @@ lrgeditorctl run play.stop
 - Grip of surfaces, `friction` of `drive-surface3d`: asphalt 1, wet asphalt 0.7, gravel 0.6, packed snow 0.3, ice 0.1.
 - It does not go although the engine runs: look at `mode` and `hand-brake`.
 
+## Tuning (0.50)
+
+- `setup-path` of `motor-vehicle3d`: a `*.setup.yaml` with only what differs from the vehicle file, or a name (`circuit` for the coupe). Reference: `docs/modules/automotive/tuning.org`.
+- `lrgeditorctl vehicle setup NODE` lists all that can be set (name, unit, bounds, step, value). `vehicle setup NODE axle:1/bar=9 gearbox/final=3.9` writes it to the setup file (made in `setups/` when there is none) and gives it to a vehicle that plays; `reset=axle:1/bar` or `reset=true` puts back. Undo does not change the file.
+- `lrgeditorctl vehicle bench NODE axle:1/bar=9 tests=skid-pad,brakes friction=0.6` tries it without writing: `file` against `setup`. Try there before you write. Trucks need `speed=60 turn_speed=60 cruise_speed=60`.
+- More grip in a bend: softer bar on the axle that lets go first (`limit` above 0: the front), stiffer on the other one.
+- From C: `LrgVehicleSetup`, `LrgVehicleBench`, `LrgVehicleTelemetry` (CSV), `LrgVehicleSetupView` (a screen for a game).
+
 ## Crashes (0.49)
 
 - `material-parts3d: {parts: "crumple"}` on the car, or `materials: {crumple: on}` in the level: a frame that yields and stays bent. Without it the car is a stiff block. Reference: `docs/modules/automotive/crumple.org`.

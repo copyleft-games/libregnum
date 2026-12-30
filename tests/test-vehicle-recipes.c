@@ -43,33 +43,18 @@ under (LrgMotorVehicle *vehicle,
 		ground->friction *= drive->front;
 }
 
-/* The file under the heading with this CUSTOM_ID, on a road that rises by @slope rad. */
-static Drive *
-begin (const gchar *id,
-       gdouble      slope)
+/* The text of the first block after the heading with this CUSTOM_ID. */
+static gchar *
+read_recipe (const gchar *id)
 {
-	static const gchar            opening[] = "#+begin_src yaml\n";
-	const gfloat                  up[3] = { 0.0f, 1.0f, 0.0f };
-	const gfloat                  middle[3] = { 0.0f, 0.0f, 0.0f };
-	const gfloat                  straight[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-	gfloat                        corners[24];
-	const gfloat                  down[3] = { -9.81f * (gfloat) sin (slope), -9.81f * (gfloat) cos (slope), 0.0f };
-	g_autofree gchar             *page = g_test_build_filename (G_TEST_DIST, "..", "docs", "guides", "vehicle-recipes.org", NULL);
-	g_autofree gchar             *mark = g_strdup_printf (":CUSTOM_ID: %s\n", id);
-	g_autofree gchar             *text = NULL;
-	g_autofree gchar             *file = NULL;
-	g_autoptr(GError)             error = NULL;
-	g_autoptr(LrgMotorVehicleDef) def = NULL;
-	g_autoptr(LrgPhysicsShape)    shape = NULL;
-	Drive                        *drive = g_new0 (Drive, 1);
-	LrgMotorVehicleSpec           spec;
-	LrgDriveAidsSpec              aids;
-	const gchar                  *from;
-	const gchar                  *to;
-	guint                         ground;
-	guint                         i;
+	static const gchar opening[] = "#+begin_src yaml\n";
+	g_autofree gchar  *page = g_test_build_filename (G_TEST_DIST, "..", "docs", "guides", "vehicle-recipes.org", NULL);
+	g_autofree gchar  *mark = g_strdup_printf (":CUSTOM_ID: %s\n", id);
+	g_autofree gchar  *text = NULL;
+	const gchar       *from;
+	const gchar       *to;
 
-	g_assert_true (g_file_get_contents (page, &text, NULL, &error));
+	g_assert_true (g_file_get_contents (page, &text, NULL, NULL));
 	from = strstr (text, mark);
 	g_assert_nonnull (from);
 	from = strstr (from, opening);
@@ -77,7 +62,29 @@ begin (const gchar *id,
 	from += strlen (opening);
 	to = strstr (from, "#+end_src");
 	g_assert_nonnull (to);
-	file = g_strndup (from, (gsize) (to - from));
+	return g_strndup (from, (gsize) (to - from));
+}
+
+/* The file under the heading with this CUSTOM_ID, on a road that rises by @slope rad. */
+static Drive *
+begin (const gchar *id,
+       gdouble      slope)
+{
+	const gfloat                  up[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat                  middle[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                  straight[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	gfloat                        corners[24];
+	const gfloat                  down[3] = { -9.81f * (gfloat) sin (slope), -9.81f * (gfloat) cos (slope), 0.0f };
+	g_autofree gchar             *file = read_recipe (id);
+	g_autoptr(GError)             error = NULL;
+	g_autoptr(LrgMotorVehicleDef) def = NULL;
+	g_autoptr(LrgPhysicsShape)    shape = NULL;
+	Drive                        *drive = g_new0 (Drive, 1);
+	LrgMotorVehicleSpec           spec;
+	LrgDriveAidsSpec              aids;
+	guint                         ground;
+	guint                         i;
+
 	def = lrg_motor_vehicle_def_new_from_data (file, -1, id, &error);
 	g_assert_no_error (error);
 	drive->left = drive->right = drive->front = 1.0;
@@ -255,6 +262,39 @@ test_sports (void)
 	g_assert_cmpfloat (quick, <, 5.0);
 	g_assert_cmpfloat (far, <, 40.0);
 	end (drive);
+}
+
+/* a setup for the car above: more grip, less understeer, a lower top speed */
+static void
+test_circuit (void)
+{
+	g_autofree gchar              *car = read_recipe ("recipe-sports");
+	g_autofree gchar              *text = read_recipe ("recipe-circuit");
+	g_autoptr(GError)              error = NULL;
+	g_autoptr(LrgMotorVehicleDef)  def = lrg_motor_vehicle_def_new_from_data (car, -1, "recipe-sports", &error);
+	g_autoptr(LrgVehicleSetup)     setup = NULL;
+	LrgVehicleBenchResult          is[2];
+	guint                          i;
+
+	g_assert_no_error (error);
+	setup = lrg_vehicle_setup_new_from_data (def, text, -1, "recipe-circuit", &error);
+	g_assert_no_error (error);
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgMotorVehicleDef) one = i == 0 ? g_object_ref (def) : lrg_vehicle_setup_apply (setup, &error);
+		g_autoptr(LrgVehicleBench)    bench = NULL;
+
+		g_assert_no_error (error);
+		bench = lrg_vehicle_bench_new (one);
+		g_assert_true (lrg_vehicle_bench_run (bench, NULL, &error));
+		lrg_vehicle_bench_get_result (bench, &is[i]);
+		TELL ("%.2f s, %.0f km/h, %.1f m, %.3f g, %.2f degrees per g, answers in %.2f s", is[i].sprint, is[i].top_speed * 3.6, is[i].brakes, is[i].grip,
+		      is[i].balance, is[i].response);
+	}
+	g_assert_cmpfloat (is[1].grip, >, is[0].grip + 0.04);
+	g_assert_cmpfloat (is[1].balance, <, 0.6 * is[0].balance);
+	g_assert_cmpfloat (is[1].brakes, <, is[0].brakes);
+	g_assert_cmpfloat (is[1].top_speed, <, is[0].top_speed - 3.0);
 }
 
 /* its rear steps out when the pedal goes down in a bend, and the family car's does not */
@@ -506,6 +546,7 @@ main (int   argc,
 	g_test_add_func ("/vehicle-recipes/electric", test_electric);
 	g_test_add_func ("/vehicle-recipes/hybrid", test_hybrid);
 	g_test_add_func ("/vehicle-recipes/sports", test_sports);
+	g_test_add_func ("/vehicle-recipes/circuit", test_circuit);
 	g_test_add_func ("/vehicle-recipes/drift", test_drift);
 	g_test_add_func ("/vehicle-recipes/awd", test_awd);
 	g_test_add_func ("/vehicle-recipes/drag", test_drag);

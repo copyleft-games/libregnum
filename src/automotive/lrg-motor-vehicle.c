@@ -33,6 +33,7 @@
 #include "lrg-car-system-private.h"
 #include "lrg-footing-private.h"
 #include "lrg-motor-vehicle.h"
+#include "lrg-vehicle-setup-private.h"
 #include "../core/lrg-detmath-private.h"
 #include "../ground/lrg-ground-wheel.h"
 #include "../physics/lrg-dynamics-private.h"
@@ -3427,4 +3428,119 @@ lrg_motor_vehicle_stateful_init (LrgSimStatefulInterface *iface)
 	iface->get_state_id = lrg_motor_vehicle_get_state_id;
 	iface->save_state = lrg_motor_vehicle_save_state;
 	iface->load_state = lrg_motor_vehicle_load_state;
+}
+
+/* ==========================================================================
+ * Another setup
+ * ========================================================================== */
+
+static gdouble
+get_speed (LrgMotorVehicle *self,
+           guint            shaft)
+{
+	LrgDriveShaft is;
+
+	return lrg_drive_train_get_shaft (self->train, shaft, &is) ? is.speed : 0.0;
+}
+
+/* Turns of the output shaft for one of the first driven wheel. */
+static gdouble
+get_final (const LrgMotorVehicle *self)
+{
+	guint i;
+
+	for (i = 0; i < self->n_axles; i++)
+		if (self->spec.axles[i].driven)
+			return self->spec.axles[i].ratio;
+	return 1.0;
+}
+
+gboolean
+_lrg_motor_vehicle_take_over (LrgMotorVehicle  *self,
+                              LrgMotorVehicle  *was,
+                              GError          **error)
+{
+	const LrgMotorVehicleSpec *old = &was->spec, *spec = &self->spec;
+	gdouble                   *mine[NUMBERS], *theirs[NUMBERS], *other[OTHERS], *others[OTHERS];
+	gdouble                    faster, before, now;
+	gboolean                   same = self->n_axles == was->n_axles && spec->power == old->power && spec->gearbox.kind == old->gearbox.kind &&
+	                                  spec->gearbox.n_forward == old->gearbox.n_forward && spec->gearbox.n_reverse == old->gearbox.n_reverse;
+	guint                      i, k, n;
+
+	for (i = 0; same && i < self->n_axles; i++)
+		same = spec->axles[i].driven == old->axles[i].driven && spec->axles[i].suspension.kind == old->axles[i].suspension.kind;
+	if (!same)
+	{
+		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "This is another vehicle, and not another setup of the same");
+		return FALSE;
+	}
+	n = list_numbers (self, mine);
+	(void) list_numbers (was, theirs);
+	for (i = 0; i < n; i++)
+		*mine[i] = *theirs[i];
+	self->fuel = MIN (self->fuel, spec->tank);
+	n = list_others (self, other);
+	(void) list_others (was, others);
+	for (i = 0; i < n; i++)
+		*other[i] = *others[i];
+	self->others.on = was->others.on;
+	self->others.knows = was->others.knows;
+	self->controls = was->controls;
+	self->uses_fuel = was->uses_fuel;
+	self->starter_strength = was->starter_strength;
+	self->clutch_strength = was->clutch_strength;
+	self->battery_load = was->battery_load;
+	memcpy (self->accessories, was->accessories, sizeof self->accessories);
+	self->along = was->along;
+	self->across = was->across;
+	self->layers = was->layers;
+
+	_lrg_combustion_take_over (self->engine, was->engine);
+	_lrg_gearbox_take_over (self->gearbox, was->gearbox);
+	_lrg_drive_aids_take_over (self->aids, was->aids);
+	for (i = 0; i < self->n_axles; i++)
+	{
+		Axle *axle = &self->axles[i], *last = &was->axles[i];
+
+		_lrg_suspension_take_over (axle->suspension, last->suspension);
+		axle->lining = last->lining;
+		memcpy (axle->housing.leans, last->housing.leans, sizeof axle->housing.leans);
+		/* locks that somebody let go stay so, if they are still locks */
+		if (spec->axles[i].sharing.kind == LRG_MOTOR_SPLIT_LOCKED && old->axles[i].sharing.kind == LRG_MOTOR_SPLIT_LOCKED)
+			(void) lrg_motor_vehicle_set_locked (self, i, last->locked);
+		for (k = 0; k < SIDES; k++)
+		{
+			Wheel *wheel = &axle->wheels[k], *had = &last->wheels[k];
+
+			_lrg_tire_take_over (wheel->tire, had->tire, spec->axles[i].pressure != old->axles[i].pressure);
+			wheel->track = had->track;
+			wheel->leans = had->leans;
+			memcpy (wheel->bent, had->bent, sizeof wheel->bent);
+			wheel->did = had->did;
+			wheel->now = had->now;
+			set_speed (self, wheel->shaft, get_speed (was, had->shaft));
+		}
+	}
+	if (spec->centre.kind == LRG_MOTOR_SPLIT_LOCKED && old->centre.kind == LRG_MOTOR_SPLIT_LOCKED)
+		(void) lrg_motor_vehicle_set_locked (self, LRG_MOTOR_VEHICLE_CENTRE, was->centre_locked);
+	(void) lrg_motor_vehicle_set_low (self, was->low);
+
+	/* The wheels turn as before, so what is ahead of them turns by the new ratios; that gears
+	 * meet at once is what a pit stop is for. */
+	faster = get_final (self) / get_final (was);
+	set_speed (self, self->crank, get_speed (was, was->crank));
+	for (i = 2; i < self->n_lengthwise; i++)
+		set_speed (self, self->lengthwise[i], faster * get_speed (was, was->lengthwise[MIN (i, was->n_lengthwise - 1)]));
+	before = lrg_gearbox_spec_get_ratio (&old->gearbox, was->gearbox_did.gear);
+	now = lrg_gearbox_spec_get_ratio (&spec->gearbox, was->gearbox_did.gear);
+	set_speed (self, self->input, get_speed (was, was->input) * (before != 0.0 ? faster * now / before : 1.0));
+	/* one without a clutch turns with it */
+	if (spec->power == LRG_MOTOR_POWER_ELECTRIC)
+		set_speed (self, self->crank, get_speed (self, self->input));
+
+	lrg_combustion_read (self->engine, &self->engine_did);
+	lrg_gearbox_read (self->gearbox, &self->gearbox_did);
+	self->reading = was->reading;
+	steer_wheels (self);
+	return TRUE;
 }

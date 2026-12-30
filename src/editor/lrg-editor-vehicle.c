@@ -18,6 +18,7 @@
 
 #include "lrg-editor-vehicle-private.h"
 #include "lrg-editor-bench-private.h"
+#include "lrg-editor-vehicle-setup-private.h"
 #include "lrg-editor-math.h"
 #include "lrg-editor-server.h"
 #include "../core/lrg-data-folders-private.h"
@@ -422,6 +423,7 @@ editor_vehicle_aids (void)
 
 static const EditorAirField fields[] = {
 	{ VEHICLE_TYPE, "vehicle-path", "Vehicle", "Vehicle", "asset:vehicle" },
+	{ VEHICLE_TYPE, "setup-path", "Setup", "Vehicle", "asset:setup" },
 	{ VEHICLE_TYPE, "systems", "Simulates", "Vehicle", NULL },
 	{ VEHICLE_TYPE, "aids", "Driver aids", "Vehicle", "string-set:anti-lock,traction,stability,launch,steer-help" },
 	{ VEHICLE_TYPE, "feels-others", "Counts what lies on it in small steps", "Vehicle", NULL },
@@ -1027,8 +1029,9 @@ check_one (LrgEditor   *editor,
 		            : g_error_matches (error, G_FILE_ERROR, G_FILE_ERROR_NOENT) ? "missing-file" : "wrong-file", node, "%s: %s", name, error->message);
 	else
 	{
-		Hubs    hubs = { out, 0, 0, node };
-		gdouble ground = G_MAXDOUBLE;
+		Hubs                       hubs = { out, 0, 0, node };
+		gdouble                    ground = G_MAXDOUBLE;
+		g_autoptr(LrgVehicleSetup) setup = NULL;
 
 		lrg_motor_vehicle_def_get_spec (def, &spec);
 		for (i = 0; i < spec.n_axles; i++)
@@ -1044,6 +1047,9 @@ check_one (LrgEditor   *editor,
 			            "The collider of %s reaches %s the road: it ends %.2f m over where the wheels stand. Let it end about as high as the floor of the car", name,
 			            lowest < (gfloat) ground ? "into" : "down to", (gdouble) lowest - ground);
 		hubs.n_axles = spec.n_axles;
+		setup = editor_vehicle_setup_load (editor, project_dir, node, def, &error);
+		if (setup == NULL)
+			find_fault (out, EDITOR_VEHICLE_ERROR, "wrong-setup", node, "%s drives without its setup: %s", name, error->message);
 		check_names (node, &hubs);
 		if (hubs.found == 0)
 			find_fault (out, EDITOR_VEHICLE_INFO, "no-wheels", node, "No node below %s is called hub-front-left or wheel-front-left, so no wheel is seen to turn", name);

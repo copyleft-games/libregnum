@@ -116,6 +116,7 @@ The selected vehicle shows its axles, its wheels as circles, its tracks and its 
 :CUSTOM_ID: editor-vehicles-inspector
 :END:
 - *Vehicle* (=vehicle-path=) lists the names of the vehicle folders and the =.vehicle.yaml= files of the project.
+- *Setup* (=setup-path=) takes a =.setup.yaml= file; the page [[#editor-vehicles-tune][Tune]] makes one.
 - *Simulates* (=systems=) and *Gear lever* (=mode=) are lists.
 - *Driver aids* (=aids=) are check boxes. A dash in each means that the file of the vehicle decides. With the first click you decide.
 
@@ -146,6 +147,7 @@ The selected vehicle shows its axles, its wheels as circles, its tracks and its 
 | =low-collider= | error | the collider reaches the road, and the car lies on it: let it end about as high as the floor of the car. A mesh as a collider is not looked at |
 | =loose-collider= | error | a collider on a node below the vehicle is no part of it: put it on the node of the vehicle, with an offset |
 | =no-file=, =missing-file=, =wrong-file= | error | choose another =vehicle-path=, or correct the file at the place that is named |
+| =wrong-setup= | error | correct the file in =setup-path= at the key that is named; until then the vehicle drives without it |
 | =plays-flat= | error | the level is played in 2D: set its default view to 3D |
 | =tow-no-body= | error | a rope, winch or coupling, or the trailer, is on nothing that has a body |
 | =tow-no-target= | error | no node has the GUID in =target-guid= |
@@ -193,6 +195,23 @@ The page *Crash* drives the file of the vehicle into something, in a hall of its
 
 [[file:images/vehicles-crash.png]]
 
+** Tune
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-tune
+:END:
+The page *Tune* changes the [[file:../modules/automotive/tuning.org][setup]] of the vehicle and says what that is good for. Since 0.50.
+
+- Choose a group and move its sliders. What is set otherwise than in the vehicle file is bright, and its arrow puts it back. *Reset All* puts all back.
+- *Compare* drives the vehicle of the file and this one on a test bench, a little in each frame. The level does not play and does not change. Green is better, red is worse. Grey has no better: whether a car should understeer is a matter of taste. The curves are the pull at the wheels in each gear, the pale ones those of the file.
+- *Save* writes the file that =setup-path= names. Without one it makes =setups/NAME.setup.yaml= in the project and names that, which Undo takes back. Undo does not change what is in the file.
+- *Put On* gives the setup to the vehicle while the level plays: it drives on with it. A level that starts takes what is saved.
+- What is not saved stays while other things in the level change, and goes when another vehicle is selected.
+- A setup that cannot be read is a problem of the page [[#editor-vehicles-check][Check]] (=wrong-setup=). =lrgeditorctl vehicle setup NODE reset=true= begins a new one.
+
+[[file:images/vehicles-tune-mocha.png]]
+
+[[file:images/vehicles-tune-latte.png]]
+
 ** From the shell
 :PROPERTIES:
 :CUSTOM_ID: editor-vehicles-shell
@@ -206,6 +225,10 @@ lrgeditorctl vehicle systems coupe preset=full
 lrgeditorctl vehicle preset 'For drifting' --node coupe
 lrgeditorctl vehicle problems
 lrgeditorctl vehicle crash coupe speed=64 overlap=0.4 from=left
+# try a softer bar behind, then keep it
+lrgeditorctl vehicle bench coupe axle:1/bar=9 tests=skid-pad
+lrgeditorctl vehicle setup coupe axle:1/bar=9 gearbox/final=3.9
+lrgeditorctl vehicle setup coupe reset=gearbox/final
 # while the level plays
 lrgeditorctl vehicle fault coupe brakes/front-left
 lrgeditorctl vehicle fault coupe cooling/radiator amount=0.3

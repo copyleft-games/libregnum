@@ -40,6 +40,8 @@
 #include "lrg-restraint-look-private.h"
 #include "lrg-tow-gear-private.h"
 #include "lrg-tire-look-private.h"
+#include "lrg-tire-air.h"
+#include "lrg-vehicle-setup-private.h"
 
 #define STATE_VERSION 1
 /* and with what is switched on and the systems of a car */
@@ -48,6 +50,7 @@
 #define STATE_VERSION_MORE 3
 #define SAVED_DOORS  (1u << 0)  /* a door that is open */
 #define SAVED_PEOPLE (1u << 1)  /* who is in it, when that is not the driver with the belt on */
+#define SAVED_SETUP  (1u << 2)  /* what is set otherwise on it than its file says */
 /* steps from one look at the weather to the next */
 #define AIRING 15
 #define WHEELS        (LRG_MOTOR_VEHICLE_AXLES * 2)
@@ -100,7 +103,10 @@ struct _LrgMotorVehicleComponent
 	guint               unbelted;
 	LrgConditions       air;         /* where no life3d says it */
 
-	LrgMotorVehicleDef *def;
+	gchar              *setup_path;
+	LrgVehicleSetup    *setup;       /* a copy, NULL without one */
+	LrgMotorVehicleDef *plain;       /* as its file has it */
+	LrgMotorVehicleDef *def;         /* and with the setup */
 	LrgMotorVehicle    *vehicle;
 	gboolean            tried;       /* its file, and it cannot be read */
 	gboolean            begun;       /* it has been on wheels */
@@ -197,6 +203,7 @@ enum
 	PROP_WHEEL_ANGLE,
 	PROP_TIRES_GIVE,
 	PROP_FEELS_OTHERS,
+	PROP_SETUP_PATH,
 	N_PROPS
 };
 
@@ -283,7 +290,9 @@ let_go (LrgMotorVehicleComponent *self)
 
 /* "hatchback" is one of the vehicles that come with the engine or the game */
 static gchar *
-find_file (const gchar *path)
+find_file (const gchar *path,
+           const gchar *folder,
+           const gchar *kind)
 {
 	g_autoptr(GPtrArray) folders = NULL;
 	g_autofree gchar    *name = NULL;
@@ -292,10 +301,10 @@ find_file (const gchar *path)
 	if (strpbrk (path, "./\\") != NULL)
 		return g_strdup (path);
 	folders = _lrg_data_folders ("LRG_VEHICLE_PATH", "vehicles");
-	name = g_strconcat (path, ".vehicle.yaml", NULL);
+	name = g_strconcat (path, kind, NULL);
 	for (i = 0; i < folders->len; i++)
 	{
-		g_autofree gchar *file = g_build_filename (g_ptr_array_index (folders, i), path, name, NULL);
+		g_autofree gchar *file = g_build_filename (g_ptr_array_index (folders, i), folder, name, NULL);
 
 		if (g_file_test (file, G_FILE_TEST_IS_REGULAR))
 			return g_steal_pointer (&file);
@@ -521,6 +530,21 @@ ask_switches (LrgMotorVehicleComponent *self)
 	self->asked_once = TRUE;
 }
 
+/* What "setup-path" says, and the vehicle with that. */
+static LrgMotorVehicleDef *
+load_setup (LrgMotorVehicleComponent  *self,
+            LrgVehicleSetup          **setup,
+            GError                   **error)
+{
+	g_autofree gchar           *file = find_file (self->setup_path, self->path != NULL ? self->path : "", ".setup.yaml");
+	g_autoptr(LrgVehicleSetup)  read = lrg_vehicle_setup_new_from_file (self->plain, file, error);
+	LrgMotorVehicleDef         *tuned = read != NULL ? lrg_vehicle_setup_apply (read, error) : NULL;
+
+	if (tuned != NULL)
+		*setup = g_steal_pointer (&read);
+	return tuned;
+}
+
 static gboolean
 ensure_vehicle (LrgMotorVehicleComponent *self)
 {
@@ -531,7 +555,7 @@ ensure_vehicle (LrgMotorVehicleComponent *self)
 		return TRUE;
 	if (self->def == NULL && self->path != NULL && *self->path != '\0' && !self->tried)
 	{
-		g_autofree gchar *file = find_file (self->path);
+		g_autofree gchar *file = find_file (self->path, self->path, ".vehicle.yaml");
 
 		self->tried = TRUE;
 		self->def = lrg_motor_vehicle_def_new_from_file (file, &error);
@@ -540,6 +564,21 @@ ensure_vehicle (LrgMotorVehicleComponent *self)
 	}
 	if (self->def == NULL)
 		return FALSE;
+	if (self->plain == NULL)
+		self->plain = g_object_ref (self->def);
+	if (self->setup == NULL && self->setup_path != NULL && *self->setup_path != '\0')
+	{
+		LrgMotorVehicleDef *tuned = load_setup (self, &self->setup, &error);
+
+		if (tuned == NULL)
+			g_warning ("motor-vehicle3d: %s", error->message);
+		else
+		{
+			g_object_unref (self->def);
+			self->def = tuned;
+		}
+		g_clear_error (&error);
+	}
 	lrg_motor_vehicle_def_get_spec (self->def, &spec);
 	self->vehicle = lrg_motor_vehicle_new (&spec, &error);
 	if (self->vehicle == NULL)
@@ -547,6 +586,8 @@ ensure_vehicle (LrgMotorVehicleComponent *self)
 		/* a file that was read has been checked, so this does not happen */
 		g_warning ("motor-vehicle3d: %s", error->message);
 		g_clear_object (&self->def);
+		g_clear_object (&self->plain);
+		g_clear_object (&self->setup);
 		return FALSE;
 	}
 	self->begun = FALSE;
@@ -577,7 +618,141 @@ forget_vehicle (LrgMotorVehicleComponent *self)
 	g_clear_pointer (&self->systems, _lrg_car_systems_free);
 	g_clear_object (&self->vehicle);
 	g_clear_object (&self->def);
+	g_clear_object (&self->plain);
+	g_clear_object (&self->setup);
 	self->tried = FALSE;
+}
+
+/* The systems of a car as they are, made anew for what its def says now. */
+static gboolean
+renew_systems (LrgMotorVehicleComponent  *self,
+               GError                   **error)
+{
+	g_autoptr(LrgStateBuffer) held = lrg_state_buffer_new ();
+	const LrgConditions       outside = self->outside;
+	const guint               aired = self->aired;
+	LrgCarCase                of;
+	LrgMotorVehicleSpec       spec;
+	LrgMotorControls          controls;
+
+	self->asked_once = FALSE;
+	if (self->systems == NULL)
+	{
+		ask_switches (self);
+		return TRUE;
+	}
+	_lrg_car_systems_save (self->systems, held);
+	g_clear_pointer (&self->systems, _lrg_car_systems_free);
+	ask_switches (self);
+	self->outside = outside;
+	self->aired = aired;
+	if (self->systems == NULL)
+		return TRUE;
+	lay_out_case (self, &of, &spec, &controls, &self->reading);
+	return _lrg_car_systems_load (self->systems, &of, held, error);
+}
+
+/* Tires that somebody has filled otherwise.  Air that the systems keep would put back what
+ * was in them. */
+static void
+fill_tires (LrgMotorVehicleComponent  *self,
+            const LrgMotorVehicleSpec *was,
+            const LrgMotorVehicleSpec *is)
+{
+	GObject *air = lrg_motor_vehicle_component_get_system (self, "tire-air");
+	guint    i, k;
+
+	for (i = 0; air != NULL && i < is->n_axles; i++)
+	{
+		const LrgMotorAxleSpec *axle = &is->axles[i];
+		const gdouble           now = axle->pressure > 0.0 ? axle->pressure : axle->tire.nominal_pressure;
+
+		for (k = 0; k < 2 && axle->pressure != was->axles[i].pressure; k++)
+			(void) lrg_tire_air_fill (LRG_TIRE_AIR (air), i, k, now);
+	}
+}
+
+/* Puts @setup in, or takes the one there is out.  A car that drives goes on: another vehicle
+ * is made, takes over all that the old one did, and gets its body. */
+static gboolean
+put_setup (LrgMotorVehicleComponent  *self,
+           LrgVehicleSetup           *setup,
+           GError                   **error)
+{
+	g_autoptr(LrgMotorVehicleDef) next = NULL, def = NULL;
+	g_autoptr(LrgMotorVehicle)    vehicle = NULL, had = NULL;
+	g_autoptr(LrgStateBuffer)     goes = lrg_state_buffer_new ();
+	g_autoptr(LrgDynamicsWorld)   physics = NULL;
+	LrgDynamicsWorld             *world = NULL;
+	LrgMotorVehicleSpec           was, is;
+	guint                         body;
+	gboolean                      good;
+
+	next = setup != NULL ? lrg_vehicle_setup_apply (setup, error) : g_object_ref (self->plain);
+	if (next == NULL)
+		return FALSE;
+	lrg_motor_vehicle_def_get_spec (next, &is);
+	vehicle = lrg_motor_vehicle_new (&is, error);
+	if (vehicle == NULL)
+		return FALSE;
+	lrg_motor_vehicle_get_spec (self->vehicle, &was);
+	body = lrg_motor_vehicle_get_body (self->vehicle, &world);
+	if (world != NULL)
+		physics = g_object_ref (world);
+
+	had = g_steal_pointer (&self->vehicle);
+	def = g_steal_pointer (&self->def);
+	self->vehicle = g_steal_pointer (&vehicle);
+	self->def = g_steal_pointer (&next);
+	lrg_motor_vehicle_set_ground_func (self->vehicle, feel_surface, self, NULL);
+	give_aids (self);
+	good = _lrg_motor_vehicle_take_over (self->vehicle, had, error);
+	if (good && physics != NULL)
+	{
+		/* to get a body is to begin anew, so what it does is put back */
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->vehicle), goes);
+		lrg_motor_vehicle_detach (had);
+		good = lrg_motor_vehicle_attach (self->vehicle, physics, body, error) &&
+		       lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->vehicle), goes, error);
+	}
+	if (good && renew_systems (self, error))
+	{
+		fill_tires (self, &was, &is);
+		if (setup != NULL)
+			g_object_ref (setup);
+		g_clear_object (&self->setup);
+		self->setup = setup;
+		return TRUE;
+	}
+	/* as it was */
+	g_set_object (&self->vehicle, had);
+	g_set_object (&self->def, def);
+	if (physics != NULL && lrg_motor_vehicle_get_body (had, NULL) != body)
+	{
+		g_autoptr(LrgStateBuffer) old = lrg_state_buffer_new ();
+
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (had), old);
+		(void) lrg_motor_vehicle_attach (had, physics, body, NULL);
+		(void) lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (had), old, NULL);
+	}
+	(void) renew_systems (self, NULL);
+	return FALSE;
+}
+
+/* Another "setup-path" for a vehicle that is there. */
+static void
+read_setup (LrgMotorVehicleComponent *self)
+{
+	g_autoptr(LrgVehicleSetup)    setup = NULL;
+	g_autoptr(LrgMotorVehicleDef) tuned = NULL;
+	g_autoptr(GError)             error = NULL;
+
+	if (self->setup_path != NULL && *self->setup_path != '\0')
+		tuned = load_setup (self, &setup, &error);
+	if (error == NULL)
+		(void) put_setup (self, setup, &error);
+	if (error != NULL)
+		g_warning ("motor-vehicle3d: %s", error->message);
 }
 
 /* ==========================================================================
@@ -1391,7 +1566,8 @@ lrg_motor_vehicle_component_save_state (LrgSimStateful *stateful,
 	const gboolean            has_body = there && get_body (self, &body);
 	const LrgCarSwitches      none = { 0 };
 	/* nothing switched on and no system: a save is as it was before there were any */
-	const guint8              extra = (guint8) ((_lrg_car_doors_are_any (&self->doors) ? SAVED_DOORS : 0) | (self->people != 1u || self->unbelted != 0 ? SAVED_PEOPLE : 0));
+	const guint8              extra = (guint8) ((_lrg_car_doors_are_any (&self->doors) ? SAVED_DOORS : 0) | (self->people != 1u || self->unbelted != 0 ? SAVED_PEOPLE : 0) |
+	                                             (there && self->setup != NULL && lrg_vehicle_setup_get_n_set (self->setup) > 0 ? SAVED_SETUP : 0));
 	const gboolean            more = extra != 0 || self->systems != NULL || memcmp (&none, &self->switches, sizeof none) != 0;
 
 	lrg_state_buffer_write_uint32 (buffer, extra != 0 ? STATE_VERSION_MORE : more ? STATE_VERSION_CAR : STATE_VERSION);
@@ -1403,6 +1579,12 @@ lrg_motor_vehicle_component_save_state (LrgSimStateful *stateful,
 	{
 		lrg_state_buffer_write_uint8 (buffer, (guint8) self->people);
 		lrg_state_buffer_write_uint8 (buffer, (guint8) self->unbelted);
+	}
+	if ((extra & SAVED_SETUP) != 0)
+	{
+		g_autofree gchar *setup = lrg_vehicle_setup_write (self->setup);
+
+		lrg_state_buffer_write_string (buffer, setup);
 	}
 	lrg_state_buffer_write_double (buffer, is->throttle);
 	lrg_state_buffer_write_double (buffer, is->brake);
@@ -1491,6 +1673,49 @@ load_car (LrgMotorVehicleComponent  *self,
 	return TRUE;
 }
 
+/* Whether @text, that was saved, sets anything otherwise than it is; %NULL sets nothing. */
+static gboolean
+has_other_setup (LrgMotorVehicleComponent *self,
+                 const gchar              *text)
+{
+	g_autofree gchar *is = self->setup != NULL && lrg_vehicle_setup_get_n_set (self->setup) > 0 ? lrg_vehicle_setup_write (self->setup) : NULL;
+
+	return g_strcmp0 (is, text) != 0;
+}
+
+static gboolean
+load_other_setup (LrgMotorVehicleComponent  *self,
+                  const gchar               *text,
+                  GError                   **error)
+{
+	g_autoptr(LrgVehicleSetup) setup = NULL;
+
+	if (text != NULL)
+	{
+		setup = lrg_vehicle_setup_new_from_data (self->plain, text, -1, "a saved setup", error);
+		if (setup == NULL)
+			return FALSE;
+	}
+	return put_setup (self, setup, error);
+}
+
+/* A state that turned out to be damaged after its setup was put in. */
+static void
+go_back (LrgMotorVehicleComponent *self,
+         LrgVehicleSetup          *had,
+         LrgStateBuffer           *before)
+{
+	g_autoptr(LrgStateBuffer) from = NULL;
+	g_autoptr(GBytes)         bytes = NULL;
+
+	if (before == NULL)
+		return;
+	bytes = lrg_state_buffer_to_bytes (before);
+	from = lrg_state_buffer_new_from_bytes (bytes);
+	if (put_setup (self, had, NULL))
+		(void) lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self), from, NULL);
+}
+
 static gboolean
 lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
                                         LrgStateBuffer  *buffer,
@@ -1503,6 +1728,9 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 	gboolean                  begun, there, has_body;
 	LrgBodyState              body, now;
 	LrgCarDoors               doors;
+	g_autofree gchar         *setup = NULL;
+	g_autoptr(LrgStateBuffer) before = NULL;
+	g_autoptr(LrgVehicleSetup) had = NULL;
 
 	memset (&is, 0, sizeof is);
 	version = lrg_state_buffer_read_uint32 (buffer);
@@ -1518,9 +1746,11 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 			people = lrg_state_buffer_read_uint8 (buffer);
 			unbelted = lrg_state_buffer_read_uint8 (buffer);
 		}
+		if ((extra & SAVED_SETUP) != 0)
+			setup = lrg_state_buffer_read_string (buffer);
 		if (!lrg_state_buffer_check (buffer, error))
 			return FALSE;
-		if (extra == 0 || (extra & ~(SAVED_DOORS | SAVED_PEOPLE)) != 0 || people > 3u || unbelted > 3u)
+		if (extra == 0 || (extra & ~(SAVED_DOORS | SAVED_PEOPLE | SAVED_SETUP)) != 0 || people > 3u || unbelted > 3u)
 		{
 			g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "This is not the state of this vehicle");
 			return FALSE;
@@ -1547,12 +1777,27 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "This is not the state of this vehicle");
 		return FALSE;
 	}
+	/* what was saved is a vehicle with its setup, or without one */
+	if (there && has_other_setup (self, setup))
+	{
+		had = self->setup != NULL ? g_object_ref (self->setup) : NULL;
+		before = lrg_state_buffer_new ();
+		lrg_motor_vehicle_component_save_state (stateful, before);
+		if (!load_other_setup (self, setup, error))
+			return FALSE;
+	}
 	if (there && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->vehicle), buffer, error))
+	{
+		go_back (self, had, before);
 		return FALSE;
+	}
 	self->people = people;
 	self->unbelted = unbelted;
 	if (!load_car (self, version >= STATE_VERSION_CAR, buffer, error))
+	{
+		go_back (self, had, before);
 		return FALSE;
+	}
 	if (has_body)
 	{
 		LrgDynamicsWorld *physics = NULL;
@@ -1769,6 +2014,50 @@ lrg_motor_vehicle_component_set_def (LrgMotorVehicleComponent *self,
 	/* without one it is what its file says again */
 }
 
+LrgVehicleSetup *
+lrg_motor_vehicle_component_get_setup (LrgMotorVehicleComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), NULL);
+
+	return ensure_vehicle (self) ? self->setup : NULL;
+}
+
+gboolean
+lrg_motor_vehicle_component_set_setup (LrgMotorVehicleComponent  *self,
+                                       LrgVehicleSetup           *setup,
+                                       GError                   **error)
+{
+	g_autoptr(LrgVehicleSetup) own = NULL;
+	g_autofree gchar          *text = NULL;
+	LrgVehicleSetupItem        item;
+	guint                      i;
+
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), FALSE);
+	g_return_val_if_fail (setup == NULL || LRG_IS_VEHICLE_SETUP (setup), FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	if (!ensure_vehicle (self))
+	{
+		g_set_error_literal (error, LRG_VEHICLE_SETUP_ERROR, LRG_VEHICLE_SETUP_ERROR_VEHICLE, "There is no vehicle to set up");
+		return FALSE;
+	}
+	if (setup == NULL)
+		return self->setup == NULL || put_setup (self, NULL, error);
+	/* one of its own: nobody changes it from outside, and it fits the vehicle that is here */
+	own = lrg_vehicle_setup_new (self->plain);
+	lrg_vehicle_setup_set_name (own, lrg_vehicle_setup_get_name (setup));
+	for (i = 0; lrg_vehicle_setup_get_item (setup, i, &item); i++)
+		if (lrg_vehicle_setup_is_set (setup, item.name) &&
+		    !lrg_vehicle_setup_set_value (own, item.name, lrg_vehicle_setup_get_value (setup, item.name), error))
+			return FALSE;
+	/* the same numbers need no other vehicle */
+	text = lrg_vehicle_setup_get_n_set (own) > 0 ? lrg_vehicle_setup_write (own) : NULL;
+	if (has_other_setup (self, text))
+		return put_setup (self, own, error);
+	g_set_object (&self->setup, own);
+	return TRUE;
+}
+
 static void
 lrg_motor_vehicle_component_get_property (GObject    *object,
                                           guint       prop_id,
@@ -1779,12 +2068,15 @@ lrg_motor_vehicle_component_get_property (GObject    *object,
 	LrgMotorReading           now;
 
 	memset (&now, 0, sizeof now);
-	if (prop_id >= PROP_SPEED && ensure_vehicle (self))
+	if (prop_id >= PROP_SPEED && prop_id != PROP_SETUP_PATH && ensure_vehicle (self))
 		lrg_motor_vehicle_read (self->vehicle, &now);
 	switch (prop_id)
 	{
 	case PROP_VEHICLE_PATH:
 		g_value_set_string (value, self->path);
+		break;
+	case PROP_SETUP_PATH:
+		g_value_set_string (value, self->setup_path);
 		break;
 	case PROP_SYSTEMS:
 		g_value_set_enum (value, self->preset);
@@ -1930,6 +2222,15 @@ lrg_motor_vehicle_component_set_property (GObject      *object,
 		forget_vehicle (self);
 		drop_looks (self);
 		break;
+	case PROP_SETUP_PATH:
+		if (g_strcmp0 (self->setup_path, g_value_get_string (value)) == 0)
+			return;
+		g_free (self->setup_path);
+		self->setup_path = g_value_dup_string (value);
+		/* before there is a vehicle it is only remembered */
+		if (self->vehicle != NULL)
+			read_setup (self);
+		break;
 	case PROP_SYSTEMS:
 		self->preset = g_value_get_enum (value);
 		self->asked_once = FALSE;
@@ -2066,6 +2367,7 @@ lrg_motor_vehicle_component_finalize (GObject *object)
 
 	g_free (self->path);
 	g_free (self->aids);
+	g_free (self->setup_path);
 	g_free (self->save_id);
 	g_clear_pointer (&self->saved, g_bytes_unref);
 	G_OBJECT_CLASS (lrg_motor_vehicle_component_parent_class)->finalize (object);
@@ -2095,6 +2397,17 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	 * Since: 0.46
 	 */
 	properties[PROP_VEHICLE_PATH] = g_param_spec_string ("vehicle-path", NULL, "A *.vehicle.yaml, or a name as hatchback", NULL, rw);
+	/**
+	 * LrgMotorVehicleComponent:setup-path:
+	 *
+	 * A *.setup.yaml with what is set otherwise than in the file of the vehicle, or the name
+	 * of one in the folder of a vehicle that comes with the engine. Without it, and with one
+	 * that cannot be read, the vehicle is as its file has it. Another one while it drives is
+	 * put in at once.
+	 *
+	 * Since: 0.50
+	 */
+	properties[PROP_SETUP_PATH] = g_param_spec_string ("setup-path", NULL, "A *.setup.yaml with what is set otherwise", NULL, rw);
 	/**
 	 * LrgMotorVehicleComponent:systems:
 	 *

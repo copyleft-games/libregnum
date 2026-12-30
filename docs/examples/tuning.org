@@ -1,0 +1,65 @@
+#+title: Tuning
+#+description: examples/tuning.c: a setup screen for a car, with a test bench that says what each change is good for
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-30T10:00:00-05:00
+#+updated: 2026-12-30T10:00:00-05:00
+#+version: 0.50
+
+* Tuning
+:PROPERTIES:
+:CUSTOM_ID: tuning-example
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Tuning
+#+end_quote
+
+The setup screen of a game: sliders for gears, springs, tires, brakes and the rest on the left, and on the right what a test bench says of the car as it was built and of this one.
+
+[[file:../modules/automotive/images/tuning-screen-mocha.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: tuning-example-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/tuning
+build/release/examples/tuning --vehicle hatchback --theme catppuccin-latte
+build/release/examples/tuning --bench --set axle:1/bar=9
+build/release/examples/tuning --self-test
+#+end_src
+
+| Option | |
+|--------+-|
+| =--vehicle NAME= | one of =data/vehicles=, or a file; the coupe at first |
+| =--load FILE= | begins with this setup |
+| =--set NAME=VALUE= | sets one thing; may be given many times |
+| =--save FILE= | where *Drive with it* writes, =own.setup.yaml= at first |
+| =--bench= | prints the table, without a window |
+| =--compare=, =--tab GROUP=, =--theme NAME= | what the screen begins with |
+| =--screenshot FILE= | a picture of 1920 by 1080, and out |
+
+** How it comes about
+:PROPERTIES:
+:CUSTOM_ID: tuning-example-how
+:END:
+- *The screen* is one widget, =LrgVehicleSetupView=, in an =LrgCanvas=. The program makes a setup for the vehicle file and hands it over.
+- *The numbers* come from two =LrgVehicleBench=, one for the car of the file and one for the setup. They work a little in each frame.
+- *Drive with it* is the signal =apply=. This program saves the file; a game would give the setup to the car.
+
+** Try this
+:PROPERTIES:
+:CUSTOM_ID: tuning-example-try
+:END:
+- The bar of the rear axle to 9, then to 36, and look at the skid pad.
+- The final drive to 5: 0 to 100 km/h still takes 6.2 s, for in first gear the tires hold no more, and the top speed falls from 282 to 240 km/h.
+- =--load ../data/vehicles/coupe/circuit.setup.yaml --compare=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: tuning-example-see-also
+:END:
+- [[file:../modules/automotive/tuning.org][Tuning]], the module
+- [[file:drag-race.org][A drag race]], [[file:corner-drift.org][Tight turns and a drift]]

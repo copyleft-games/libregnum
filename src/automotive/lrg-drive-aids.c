@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "lrg-drive-aids.h"
+#include "lrg-vehicle-setup-private.h"
 #include "../core/lrg-detmath-private.h"
 #include "../replay/lrg-sim-stateful.h"
 
@@ -431,4 +432,20 @@ lrg_drive_aids_stateful_init (LrgSimStatefulInterface *iface)
 	iface->get_state_id = lrg_drive_aids_get_state_id;
 	iface->save_state = lrg_drive_aids_save_state;
 	iface->load_state = lrg_drive_aids_load_state;
+}
+
+/* ==========================================================================
+ * Another setup
+ * ========================================================================== */
+
+/* What is switched off now lets go. */
+void
+_lrg_drive_aids_take_over (LrgDriveAids *self,
+                           LrgDriveAids *was)
+{
+	guint i;
+
+	self->cut = self->spec.traction ? was->cut : 0.0;
+	for (i = 0; i < LRG_DRIVE_AIDS_WHEELS; i++)
+		self->share[i] = self->spec.anti_lock ? was->share[i] : 1.0;
 }

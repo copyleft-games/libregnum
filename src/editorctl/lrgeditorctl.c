@@ -3582,7 +3582,7 @@ typedef struct
 	const gchar *method;
 	const gchar *keys[6];
 	const gchar *wrap;
-	const gchar *top[4];
+	const gchar *top[11];
 	gboolean     node;
 } M67Verb;
 
@@ -4122,7 +4122,7 @@ static const M67Verb m67_power_verbs[] = {
 	{ "show", "power.show", { "page", NULL }, NULL, { NULL }, FALSE },
 };
 
-/* vehicle list|info|create|problems|systems|presets|preset|state|drive|fault|crash|show (0.46; the
+/* vehicle list|info|create|problems|systems|presets|preset|state|drive|fault|crash|setup|bench|show (0.46; the
  * vehicle.* methods of lrg-editor-server-vehicle.c and the Vehicle panel) */
 static const M67Verb m67_vehicle_verbs[] = {
 	{ "list", "vehicle.list", { NULL }, NULL, { NULL }, FALSE },
@@ -4136,6 +4136,8 @@ static const M67Verb m67_vehicle_verbs[] = {
 	{ "drive", "vehicle.drive", { "node", NULL }, NULL, { NULL }, TRUE },
 	{ "fault", "vehicle.fault", { "node", "name", NULL }, NULL, { NULL }, TRUE },
 	{ "crash", "vehicle.crash", { "node", NULL }, NULL, { NULL }, TRUE },
+	{ "setup", "vehicle.setup", { "node", NULL }, "set", { "node", "set", "reset", "file", NULL }, TRUE },
+	{ "bench", "vehicle.bench", { "node", NULL }, "set", { "node", "set", "reset", "tests", "speed", "turn_speed", "cruise_speed", "friction", "curves", NULL }, TRUE },
 	{ "show", "vehicle.show", { "page", NULL }, NULL, { NULL }, FALSE },
 };
 

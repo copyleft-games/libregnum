@@ -84,6 +84,7 @@ CASES=(
 	'offroad-run|--self-test||examples'
 	'winch-out|--self-test||examples'
 	'convoy|--self-test||examples'
+	'tuning|--self-test||examples'
 	'bulldozer|--self-test||examples'
 	'excavator|--self-test||examples'
 	'tnt-craters|--self-test||examples'

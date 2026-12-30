@@ -20,13 +20,18 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-50-0
 :END:
-The last part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: drivers and net.
+The last part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: drivers, net and tuning.
 - *Drivers* ([[file:modules/automotive/ai.org][page]]): =LrgMotorDriver= drives with pedals and a wheel: along a road, a racing line, in a queue, in a drift, and backward with a trailer. It locks differentials and rocks a car free. In a level: =motor-driver3d=.
 - *Lines* ([[file:modules/automotive/ai.org::#auto-ai-lines][page]]): =LrgDriveLine= is a road, a lane, a racing line or a way that is looked for round walls and soft ground (=lrg_drive_line_new_route()=, =lrg_ground_get_drive_cost()=). In a level: =drive-line3d=.
 - *Machines* ([[file:modules/automotive/ai.org::#auto-ai-machines][page]]): =machine-operator3d= pushes with a blade, fills holes and digs with a bucket, for any machine that is built of the usual parts.
 - =lrg_traffic_agent_set_entity()= and =lrg_racing_3d_template_set_entity()=: traffic and the racing template with a =motor-vehicle3d=. Without it both are as they were.
 - Fixed: =strength= of a =coupling3d= counts for what bends it off too, as its page says.
 - Demo: [[file:examples/convoy.org][a convoy in a storm]].
+- *Tuning* ([[file:modules/automotive/tuning.org][page]]): =LrgVehicleSetup= is what somebody has changed on a vehicle: gears, springs, dampers, bars, camber, toe, tire pressure, differentials, engine, brakes, steering, air and aids, each with its unit and bounds. It is a small =*.setup.yaml= with only what differs. =setup-path= of =motor-vehicle3d= puts it on, =lrg_motor_vehicle_component_set_setup()= does that while it drives. The coupe comes with =circuit=.
+- =LrgVehicleBench= ([[file:modules/automotive/tuning.org::#auto-tuning-bench][page]]) drives a vehicle file without a window: sprint, quarter mile, top speed, braking, skid pad, step steer, consumption, and the pull in each gear.
+- =LrgVehicleTelemetry= ([[file:modules/automotive/tuning.org::#auto-tuning-telemetry][page]]) records a vehicle, and writes and reads CSV.
+- =LrgVehicleSetupView= ([[file:modules/automotive/tuning.org::#auto-tuning-screen][page]]) is a setup screen for a game, for mouse and pad. Demo: [[file:examples/tuning.org][Tuning]].
+- In the editor the page [[file:editor/vehicles.org::#editor-vehicles-tune][Tune]] of the Vehicle panel, =lrgeditorctl vehicle setup= and =vehicle bench=, and the MCP tools =vehicle_setup= and =vehicle_bench=.
 
 ** 0.49.0
 :PROPERTIES:
