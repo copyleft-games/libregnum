@@ -19,7 +19,7 @@ nodes:
     visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
   - name: Air
     components:
-      - {type: air-sound3d, props: {size-x: 260, size-y: 40, size-z: 260, cell: 1, full-scale: 110, ears: speakers}}
+      - {type: air-sound3d, props: {size-x: 260, size-y: 40, size-z: 260, cell: 1, full-scale: 101, ears: speakers}}
   - name: Land
     components:
       - {type: landscape3d, props: {landscape-path: pass.landscape.yaml, solid: true}}
