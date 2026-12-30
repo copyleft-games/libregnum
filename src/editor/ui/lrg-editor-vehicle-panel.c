@@ -1018,8 +1018,12 @@ lrg_editor_vehicle_panel_record_overlay (LrgEditorVehiclePanel *self,
 	g_return_val_if_fail (LRG_IS_DEBUG_DRAW (draw), 0);
 
 	lrg_debug_draw_clear (draw);
+	/* what hangs on what is seen without any vehicle selected, but not in a level that plays:
+	 * there it is seen by itself */
+	if (self->lines && playing_world (self) == NULL)
+		editor_towing_draw (editor_of (self), draw);
 	if (!frame_of (self, m))
-		return 0;
+		return lrg_debug_draw_get_count (draw);
 	lrg_debug_draw_push (draw);
 	/* they are inside of the car */
 	lrg_debug_draw_set_depth_test (draw, FALSE);
@@ -1068,7 +1072,7 @@ on_runtime_draw_overlay (GObject  *runtime,
 {
 	LrgEditorVehiclePanel *self = LRG_EDITOR_VEHICLE_PANEL (user_data);
 
-	if (!self->lines || self->def == NULL)
+	if (!self->lines)
 		return;
 	if (lrg_editor_vehicle_panel_record_overlay (self, self->draw) > 0)
 		lrg_debug_draw_draw_3d (self->draw);

@@ -27,6 +27,7 @@
 #include "../physics/lrg-joint-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "lrg-coupling.h"
+#include "lrg-tow-gear-private.h"
 
 #define STATE_VERSION 1u
 #define GRAVITY 9.80665
@@ -514,24 +515,22 @@ place_pin (LrgCoupling *self)
 	_lrg_joint_set_frame_a (self->pin, at, straight);
 }
 
-gboolean
-lrg_coupling_lock (LrgCoupling       *self,
-                   LrgDynamicsWorld  *world,
-                   guint              towing,
-                   const gfloat      *place,
-                   guint              trailer,
-                   const gfloat      *trailer_place,
-                   GError           **error)
+/* @anyhow: also over a distance; the state that is loaded next says what is between them */
+static gboolean
+lock (LrgCoupling       *self,
+      LrgDynamicsWorld  *world,
+      guint              towing,
+      const gfloat      *place,
+      guint              trailer,
+      const gfloat      *trailer_place,
+      gboolean           anyhow,
+      GError           **error)
 {
 	LrgSolverBody a, b;
 	gdouble       angles[3];
 	gfloat        axis[3][3], here[3], there[3], away[3], unit[3];
 	gdouble       apart, most[3];
 	guint         k, m;
-
-	g_return_val_if_fail (LRG_IS_COUPLING (self), FALSE);
-	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (world), FALSE);
-	g_return_val_if_fail (place != NULL && trailer_place != NULL, FALSE);
 
 	if (self->broken || self->pin != NULL)
 	{
@@ -552,7 +551,7 @@ lrg_coupling_lock (LrgCoupling       *self,
 	for (k = 0; k < 3; k++)
 		away[k] = there[k] - here[k];
 	apart = sqrt (dot (away, away));
-	if (!(apart <= self->spec.reach))
+	if (!anyhow && !(apart <= self->spec.reach))
 	{
 		g_set_error (error, LRG_TOWING_ERROR, LRG_TOWING_ERROR_REACH, "The two parts of the coupling are %.2f m apart, and it closes from %.2f m", apart, self->spec.reach);
 		return FALSE;
@@ -562,7 +561,7 @@ lrg_coupling_lock (LrgCoupling       *self,
 	most[1] = self->spec.pitch;
 	most[2] = self->spec.roll;
 	for (k = 0; k < 3; k++)
-		if (fabs (angles[k]) > most[k] + 0.05)
+		if (!anyhow && fabs (angles[k]) > most[k] + 0.05)
 		{
 			g_set_error (error, LRG_TOWING_ERROR, LRG_TOWING_ERROR_REACH, "The trailer stands at %.0f, %.0f and %.0f degrees to it: too much to close",
 			             angles[0] * 180.0 / G_PI, angles[1] * 180.0 / G_PI, angles[2] * 180.0 / G_PI);
@@ -607,6 +606,34 @@ lrg_coupling_lock (LrgCoupling       *self,
 	return TRUE;
 }
 
+gboolean
+lrg_coupling_lock (LrgCoupling       *self,
+                   LrgDynamicsWorld  *world,
+                   guint              towing,
+                   const gfloat      *place,
+                   guint              trailer,
+                   const gfloat      *trailer_place,
+                   GError           **error)
+{
+	g_return_val_if_fail (LRG_IS_COUPLING (self), FALSE);
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (world), FALSE);
+	g_return_val_if_fail (place != NULL && trailer_place != NULL, FALSE);
+
+	return lock (self, world, towing, place, trailer, trailer_place, FALSE, error);
+}
+
+gboolean
+_lrg_coupling_lock_anyhow (LrgCoupling       *self,
+                           LrgDynamicsWorld  *world,
+                           guint              towing,
+                           const gfloat      *place,
+                           guint              trailer,
+                           const gfloat      *trailer_place,
+                           GError           **error)
+{
+	return lock (self, world, towing, place, trailer, trailer_place, TRUE, error);
+}
+
 void
 lrg_coupling_unlock (LrgCoupling *self)
 {
@@ -627,6 +654,9 @@ lrg_coupling_unlock (LrgCoupling *self)
 	g_clear_object (&self->world);
 	memset (self->force, 0, sizeof self->force);
 	memset (self->gap, 0, sizeof self->gap);
+	/* the cable is pulled, the air is gone: its brakes are on */
+	self->pushed = 0.0;
+	self->brake = self->spec.brake != LRG_COUPLING_BRAKE_NONE ? 1.0 : 0.0;
 }
 
 gboolean
@@ -699,7 +729,6 @@ lrg_coupling_step (LrgCoupling *self,
 	}
 	if (self->pin == NULL)
 	{
-		/* the cable was pulled, the air is gone: its brakes are on */
 		self->brake = self->was_on && is->brake != LRG_COUPLING_BRAKE_NONE ? 1.0 : 0.0;
 		self->pushed = 0.0;
 		part (self);
@@ -867,6 +896,8 @@ lrg_coupling_load_state (LrgSimStateful  *stateful,
 	if ((bits & 1u) == 0)
 	{
 		lrg_coupling_unlock (self);
+		self->brake = brake;
+		self->pushed = pushed;
 		return TRUE;
 	}
 	memcpy (self->gap, is, sizeof self->gap);

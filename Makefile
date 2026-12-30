@@ -757,6 +757,10 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-tow-anchor.h \
 	src/automotive/lrg-tow-line.h \
 	src/automotive/lrg-winch.h \
+	src/automotive/lrg-tow-anchor-component.h \
+	src/automotive/lrg-tow-line-component.h \
+	src/automotive/lrg-vehicle-winch-component.h \
+	src/automotive/lrg-coupling-component.h \
 	src/automotive/lrg-coupling.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
@@ -2162,6 +2166,11 @@ SOURCES := \
 	src/automotive/lrg-tow-anchor.c \
 	src/automotive/lrg-tow-line.c \
 	src/automotive/lrg-winch.c \
+	src/automotive/lrg-tow-gear.c \
+	src/automotive/lrg-tow-anchor-component.c \
+	src/automotive/lrg-tow-line-component.c \
+	src/automotive/lrg-vehicle-winch-component.c \
+	src/automotive/lrg-coupling-component.c \
 	src/automotive/lrg-coupling.c \
 	src/automotive/lrg-mesh-fine.c \
 	src/automotive/lrg-gauge.c \
@@ -3076,6 +3085,7 @@ SOURCES += \
 	src/editor/lrg-editor-ground.c \
 	src/editor/lrg-editor-server-ground.c \
 	src/editor/lrg-editor-vehicle.c \
+	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-server-vehicle.c \
 	src/editor/lrg-editor-life.c \
 	src/editor/lrg-editor-server-life.c \
