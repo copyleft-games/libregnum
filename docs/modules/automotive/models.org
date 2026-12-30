@@ -1,0 +1,156 @@
+#+title: Models of vehicles
+#+description: How a model is split and named so that it can be a vehicle, and the three cars that come with the engine
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-29T20:00:00-05:00
+#+updated: 2026-12-29T20:00:00-05:00
+#+version: 0.1
+
+* Models of vehicles
+:PROPERTIES:
+:CUSTOM_ID: auto-models
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Models of vehicles
+#+end_quote
+
+A vehicle is drawn by a prefab whose nodes have names that the engine and your game know. This page says which nodes, where their origins are, and what the cars in =data/vehicles/= look like. Since 0.46.
+
+[[file:images/vehicles.png]]
+
+** The frame
+:PROPERTIES:
+:CUSTOM_ID: auto-models-frame
+:END:
+- Metres. +X is forward, +Y up, +Z to the right.
+- The origin is on the ground, midway between the axles.
+- The origin of a node is its hinge, its spindle or its hub, so that turning the node is all there is to do.
+- A wheel is modelled about its hub, with its axis along Z. The wheel nodes stand exactly where =along= and =track= of the [[file:file-format.org][vehicle file]] put the axle.
+
+** Nodes
+:PROPERTIES:
+:CUSTOM_ID: auto-models-nodes
+:END:
+=motor-vehicle3d= moves the first three rows by itself ([[file:component.org#auto-level-entities][its entities]]). The others are for your game: nothing moves them yet. Angles are in radians and turn from the closed place.
+
+| Node | Origin | Moves |
+|------+--------+-------|
+| =hub-front-left= and so on | the hub | up and down, and about Y when steered; =caliper-*= is on it |
+| =wheel-front-left= and so on | the hub, below =hub-*= | rolls about Z; has =rim-*=, =tire-*= and =brake-disc-*= |
+| =steering-wheel= | its middle | about its own Y, which points at the driver |
+| =pedal-throttle=, =pedal-brake=, =pedal-clutch= | middle of the face | along its own +X when pressed; the clutch only in a car that has the pedal |
+| =gear-lever= | middle of the knob | the palm lies here; its foot stands in the console |
+| =bonnet= | its rear edge | about Z, positive opens it |
+| =boot= | its upper front edge | about Z, negative opens it; the tailgate of a hatchback carries =rear-window= |
+| =door-left=, =door-right= | the front edge | about Y, left negative and right positive opens it; carries its pane and its mirror |
+| =wiper-left=, =wiper-right= | the spindle | about its own Y, negative sweeps up |
+| =bumper-front=, =bumper-rear= | its middle | falls off |
+| =windscreen=, =side-window-*=, =door-window-*=, =rear-window= | the pane | each pane breaks by itself |
+| =gauge-speed=, =gauge-revs=, =gauge-fuel=, =gauge-water= | middle of the dial | blank discs; +Y looks at the driver, +X is up |
+| =headlamp-*=, =daylight-*=, =indicator-front-*= | the lamp | =on= of the =lamp3d= of the node |
+| =tail-lamp-*=, =brake-lamp-*=, =reversing-lamp-*=, =indicator-rear-*= | the lamp | the same |
+| =seat-left=, =seat-right=, =driver= | the hips | =driver= has no mesh: it is where somebody sits |
+| =exhaust= | the end of the pipe | +X is the way the gas goes |
+
+=body= carries everything that is not a hub: the shell, which is hollow and has holes where doors, panes, lamps and bumpers are, and below it =body-trim=, =lining=, =underbody=, =interior= and =engine=. =suspension-*= and the hubs hang on the root. The =dragster= adds =scoop=, =roll-cage=, =wheelie-bars=, =parachute= and =axle-rear=, and has no =seat-rear=. The comment at the top of each prefab lists its nodes.
+
+** The root
+:PROPERTIES:
+:CUSTOM_ID: auto-models-root
+:END:
+#+begin_src yaml
+nodes:
+  - name: hatchback
+    physics:
+      body: dynamic
+      shapes:
+        - {kind: box, half_extents: [1.6, 0.34, 0.85], offset: [-0.26, 0.6, 0]}
+    components:
+      - {type: motor-vehicle3d, props: {vehicle-path: hatchback}}
+    children:
+      - name: body
+#+end_src
+
+The boxes end well above the road, because the wheels are not part of them. The cars use boxes and not =kind: convex=: a convex collider takes its points from a model, and models are loaded only when there is a window, so a server would have no collider.
+
+** Where files are looked for
+:PROPERTIES:
+:CUSTOM_ID: auto-models-paths
+:END:
+What a prefab names is looked for beside the /level/ and not beside the prefab, then in the search paths of the asset manager, the project and the current folder. The cars name their files from the folder that holds =vehicles/=, as =vehicles/coupe/body.mesh.yaml=. That folder has to be one of those: =data/= in the source tree, =$(DATADIR)/libregnum= when installed.
+
+#+begin_src c
+static void
+find_the_cars (LrgAssetManager *assets)
+{
+	lrg_asset_manager_add_search_path (assets, "/usr/local/share/libregnum");
+}
+#+end_src
+
+A game may as well copy the folder =vehicles/= into its project. To look at the three in the editor:
+
+#+begin_src sh
+lrgeditor -p data -l vehicles/stage/vehicles.rlevel
+#+end_src
+
+** The cars
+:PROPERTIES:
+:CUSTOM_ID: auto-models-cars
+:END:
+They are nobody's: made of spheres, rings and boxes, without a badge and without a plate.
+
+*** =hatchback=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-hatchback
+:END:
+[[file:images/hatchback.png]]
+
+*** =coupe=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-coupe
+:END:
+[[file:images/coupe.png]]
+
+*** =dragster=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-dragster
+:END:
+[[file:images/dragster.png]]
+
+Its slicks are 33 inches high, and the wheels of its wheelie bars hang 8 cm above the road.
+
+*** Inside
+:PROPERTIES:
+:CUSTOM_ID: auto-models-inside
+:END:
+[[file:images/interior.png]]
+
+Sizes, hubs and triangles are in =data/vehicles/README.org=.
+
+** Making another one
+:PROPERTIES:
+:CUSTOM_ID: auto-models-make
+:END:
+All shapes, recipes, materials and prefabs are written by =data/vehicles/make-vehicles.py=. Change it and run it; =--check= says whether the files are what it would write. The =.vehicle.yaml= files are written by hand, and it leaves them alone. A model from another program is as good: give the nodes these names and origins.
+
+What was learned about [[file:../modelling/recipe.org][mesh recipes]] on the way:
+
+- Balls, rings and cylinders have exact distances and are meshed fast. An ellipsoid made the same body take several times as long.
+- Round the edges of a panel by about the size of a cell. With =sharp= the thin edges of curved panels got spikes, because each cut met the grid elsewhere.
+- Nothing may be thinner than a cell, or it breaks up.
+- Bright metal below a roughness of about 0.4 sparkles from 5 m on, because a spoke is then only a few pixels wide.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: auto-models-trouble
+:END:
+- /Only some dials and mirrors are there/: the meshes are not found; see [[#auto-models-paths][where files are looked for]].
+- /The first start takes minutes/: the meshes are made once and then kept in the asset cache (=$LRG_ASSET_CACHE=). Load the cars once while the game is being installed or shows a loading screen.
+- /All lamps shine/: a =lamp3d= sets its material when the world is stepped the first time. Call =lrg_world3d_step()= before the first picture.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-models-see
+:END:
+- [[file:component.org][Vehicles in a level]]
+- [[file:../modelling/recipe.org][Mesh recipes]]

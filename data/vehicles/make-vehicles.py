@@ -924,9 +924,9 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
 
     # the shell with what is fixed to it
     body: Node = Node("body", mesh=mesh("body", "The painted shell: hollow, open where doors, bonnet, boot, bumpers, lamps and panes are.", car.body(), cell=0.0085, simplify=0.00035), material=paint)
-    body.add(Node("body-trim", mesh=mesh("body-trim", "Dark parts of the shell: frames of the panes, sills, the strip below the windscreen.", car.body_black(), cell=0.0075, simplify=0.0007), material=dark))
-    body.add(Node("lining", mesh=mesh("lining", "What covers the shell inside, and what is seen through the gaps between the panels.", car.lining(), cell=0.0095, simplify=0.0010), material=common + "cloth.rmat"))
-    body.add(Node("underbody", mesh=mesh("underbody", "Floor, wheel houses, bulkheads, cross members and tank.", car.under(), cell=0.016, simplify=0.0018), material=dark))
+    body.add(Node("body-trim", mesh=mesh("body-trim", "Dark parts of the shell: frames of the panes, sills, the strip below the windscreen.", car.body_black(), cell=0.0075, simplify=0.0009), material=dark))
+    body.add(Node("lining", mesh=mesh("lining", "What covers the shell inside, and what is seen through the gaps between the panels.", car.lining(), cell=0.0095, simplify=0.0014), material=common + "cloth.rmat"))
+    body.add(Node("underbody", mesh=mesh("underbody", "Floor, wheel houses, bulkheads, cross members and tank.", car.under(), cell=0.016, simplify=0.0025), material=dark))
     body.add(Node("interior", mesh=mesh("interior", "Console, tunnel, hand brake and the shelf behind the seats.", car.interior(), cell=0.009, simplify=0.0008), material=dark))
     ex, ey, ez = car.engine_at
     block_: Shape = union(
@@ -980,7 +980,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
         lx, ly, lz = car.headlamp[1]
         at = (lx, ly, s * lz)
         size: Any = car.headlamp[0]
-        body.add(Node(f"headlamp-housing-{word}", at, mesh=mesh(f"headlamp-housing-{word}", "The bowl of the front lamps.", car.lamp_housing(True, s), at, cell=0.006, simplify=0.0014), material=dark))
+        body.add(Node(f"headlamp-housing-{word}", at, mesh=mesh(f"headlamp-housing-{word}", "The bowl of the front lamps.", car.lamp_housing(True, s), at, cell=0.006, simplify=0.0022), material=dark))
         head: Node = Node(f"headlamp-{word}", at, mesh=mesh(f"headlamp-{word}", "What shines in the headlamp.", union(
             *[car.lamp_part(True, s, 0.030, 0.014, tube("x", car.projector, 0.8, (0, car.projector_y, s * z))) for z in car.projectors]), at, cell=0.006, simplify=0.0004), material=common + "lamp-white.rmat", components=lamp(1.0, 0.95, 0.86))
         head.add(Node(f"headlamp-beam-{word}", (lx + 0.32, ly, s * (lz - 0.03)), rot=(-0.022, -QUARTER, 0),
@@ -992,7 +992,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     for word, s in SIDES:
         lx, ly, lz = car.tail_lamp[1]
         at = (lx, ly, s * lz)
-        body.add(Node(f"tail-lamp-housing-{word}", at, mesh=mesh(f"tail-lamp-housing-{word}", "The bowl of the rear lamps.", car.lamp_housing(False, s), at, cell=0.006, simplify=0.0014), material=dark))
+        body.add(Node(f"tail-lamp-housing-{word}", at, mesh=mesh(f"tail-lamp-housing-{word}", "The bowl of the rear lamps.", car.lamp_housing(False, s), at, cell=0.006, simplify=0.0022), material=dark))
         for part, (text, material, tint, items) in car.rear_lights(s).items():
             node: Node = Node(f"{part}-{word}", at, mesh=mesh(f"{part}-{word}", text, car.lamp_part(False, s, 0.018, 0.012, *items), at, cell=0.005, simplify=0.0004), material=common + material, components=lamp(*tint))
             body.add(node)
@@ -1056,7 +1056,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
                 root.add(Node(f"suspension-{where}", at, turned, mesh=common + f"suspension-{word_row}.mesh.yaml", material=common + "metal.rmat"))
         mesh(spec["name"] + "-tire", f"The {word_row} tire, {spec['size']}, about its hub.", tire(*spec["tire"]), cell=spec["cells"][0], simplify=0.0018, sharp=True, crease=30)
         mesh(spec["name"] + "-rim", f"The {word_row} rim about its hub, its face toward +Z.", rim_shape(*spec["rim"]), cell=spec["cells"][1], simplify=0.0009, sharp=True)
-        mesh(spec["name"] + "-disc", f"The {word_row} brake disc.", disc(spec["disc"]), cell=0.005, simplify=0.0009, sharp=True, crease=30)
+        mesh(spec["name"] + "-disc", f"The {word_row} brake disc.", disc(spec["disc"]), cell=0.005, simplify=0.0013, sharp=True, crease=30)
         mesh(spec["name"] + "-caliper", f"The {word_row} brake caliper, at the front of the disc.", caliper(spec["disc"]), cell=0.006, simplify=0.0005)
 
     comment: str = title + "\n\n" + FRAME + "\nNodes (docs/modules/automotive/models.org says what each is for):\n" + "\n".join("  " + n for n in root.names())
@@ -1251,14 +1251,14 @@ def write_common(out: Writer) -> None:
     mesh("seat-sport", "A front seat with high sides, about the hip point, facing +X.", seat(True), 0.011, simplify=0.0008, smooth=1)
     mesh("gear-lever", "A gear lever about the middle of its knob; its foot stands in the console.", union(
         sphere(0.026, (0, 0, 0)), capsule((0, 0, 0), (0.03, -0.165, 0), 0.007, color=[0.7, 0.7, 0.72]), color=[0.03, 0.03, 0.032]), 0.005, simplify=0.0003)
-    mesh("steering-wheel", "A steering wheel round its own Y axis, which points at the driver; +X is up.", steering_wheel(False), 0.0045, simplify=0.0002)
-    mesh("steering-wheel-sport", "The same with two lower spokes.", steering_wheel(True), 0.0045, simplify=0.0002)
+    mesh("steering-wheel", "A steering wheel round its own Y axis, which points at the driver; +X is up.", steering_wheel(False), 0.0045, simplify=0.0003)
+    mesh("steering-wheel-sport", "The same with two lower spokes.", steering_wheel(True), 0.0045, simplify=0.0003)
     for word, s in SIDES:
         mesh(f"mirror-{word}", "The shell of a door mirror about the foot of its arm.", mirror_shell(s), 0.006, simplify=0.0002)
     mesh("mirror-inside", "The shell of the inner mirror about the foot of its stem.", union(
         capsule((0.02, 0.01, 0), (0, -0.05, 0), 0.007), box((0.020, 0.062, 0.222), (0, -0.065, 0), rot=(0, 0.20, -0.10), round_=0.009), color=[0.03, 0.03, 0.032]), 0.005, simplify=0.0004)
-    mesh("suspension-front", "Strut, spring, arm and track rod of a right front wheel, about its hub.", suspension(False), 0.007, simplify=0.0013)
-    mesh("suspension-rear", "Strut, spring and arm of a right rear wheel, about its hub.", suspension(True), 0.007, simplify=0.0013)
+    mesh("suspension-front", "Strut, spring, arm and track rod of a right front wheel, about its hub.", suspension(False), 0.007, simplify=0.0020)
+    mesh("suspension-rear", "Strut, spring and arm of a right rear wheel, about its hub.", suspension(True), 0.007, simplify=0.0020)
 
     white: list[float] = [1.0, 1.0, 1.0, 1.0]
     plain: dict[str, Any] = dict(metallic=0.0, porosity=0.0)

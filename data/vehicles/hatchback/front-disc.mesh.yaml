@@ -7,5 +7,5 @@
 shape: front-disc.shape.yaml
 cell-size: 0.005
 sharp: true
-simplify: 0.0009
+simplify: 0.0013
 crease: 30

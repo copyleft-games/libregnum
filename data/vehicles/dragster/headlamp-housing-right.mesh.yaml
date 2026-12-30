@@ -6,4 +6,4 @@
 # See headlamp-housing-right.shape.yaml.
 shape: headlamp-housing-right.shape.yaml
 cell-size: 0.006
-simplify: 0.0014
+simplify: 0.0022
