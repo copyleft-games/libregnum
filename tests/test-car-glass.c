@@ -353,6 +353,11 @@ test_vehicle (void)
 	g_assert_cmpfloat (water, >, 0.007);
 	g_assert_cmpfloat (water, <, 0.025);
 
+	/* who draws it sees by a number that there is something new */
+	i = lrg_glass_pane_get_revision (pane);
+	lrg_glass_pane_add (pane, LRG_GLASS_LAYER_DIRT, 0.001);
+	g_assert_cmpuint (lrg_glass_pane_get_revision (pane), !=, i);
+
 	/* the arms are those of the system */
 	g_object_set (road.is, "wipers", 3, NULL);
 	wiper = lrg_car_glass_get_wiper (glass);
@@ -404,6 +409,23 @@ test_washer (void)
 	g_assert_cmpfloat (lrg_car_glass_get_washer (glass), <, full - 0.005);
 	g_assert_cmpfloat (lrg_car_glass_component_get_wiper_angle (road.panes[0], 0), >, 0.05);
 	g_object_unref (road.world);
+}
+
+/* A number that cannot be is named, and nothing is made. */
+static void
+test_wrong (void)
+{
+	g_autoptr(GError) error = NULL;
+	LrgCarGlassSpec   spec;
+
+	g_assert_true (lrg_car_glass_spec_init (&spec, 1.4));
+	g_assert_true (lrg_car_glass_spec_check (&spec, &error));
+	g_assert_no_error (error);
+	spec.tank = -1.0;
+	g_assert_false (lrg_car_glass_spec_check (&spec, &error));
+	g_assert_error (error, LRG_GLASS_ERROR, LRG_GLASS_ERROR_VALUE);
+	g_assert_null (lrg_car_glass_new (&spec, 280.0, NULL));
+	g_assert_false (lrg_car_glass_spec_init (&spec, 0.0));
 }
 
 /* ==========================================================================
@@ -529,6 +551,7 @@ main (int    argc,
 	g_test_add_func ("/car-glass/stand-in", test_stand_in);
 	g_test_add_func ("/car-glass/vehicle", test_vehicle);
 	g_test_add_func ("/car-glass/washer", test_washer);
+	g_test_add_func ("/car-glass/wrong", test_wrong);
 	g_test_add_func ("/car-glass/seen", test_seen);
 
 	failed = g_test_run ();
