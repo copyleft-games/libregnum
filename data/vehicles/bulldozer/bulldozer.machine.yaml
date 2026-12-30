@@ -80,6 +80,7 @@ tracks:
     shoe: vehicles/bulldozer/track-shoe.mesh.yaml
     material: vehicles/common/track.rmat
     count: 40
+    teeth: 12
     pitch: 0.203
     width: 0.56
     height: 0.115
@@ -101,6 +102,7 @@ tracks:
     shoe: vehicles/bulldozer/track-shoe.mesh.yaml
     material: vehicles/common/track.rmat
     count: 40
+    teeth: 12
     pitch: 0.203
     width: 0.56
     height: 0.115

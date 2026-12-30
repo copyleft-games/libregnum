@@ -79,6 +79,7 @@ tracks:
     shoe: vehicles/excavator/track-shoe.mesh.yaml
     material: vehicles/common/track.rmat
     count: 48
+    teeth: 11
     pitch: 0.19
     width: 0.6
     height: 0.105
@@ -102,6 +103,7 @@ tracks:
     shoe: vehicles/excavator/track-shoe.mesh.yaml
     material: vehicles/common/track.rmat
     count: 48
+    teeth: 11
     pitch: 0.19
     width: 0.6
     height: 0.105

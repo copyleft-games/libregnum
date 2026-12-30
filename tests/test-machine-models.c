@@ -481,7 +481,7 @@ goes_into (Model        *model,
            const GArray *pins,
            gfloat       *where)
 {
-	gfloat m[16], n[16], low[3], high[3], deepest = 0.0f;
+	gfloat m[16], n[16], low[3], high[3], asked[3] = { 0.0f, 0.0f, 0.0f }, clear = 0.0f, deepest = 0.0f;
 	guint  i, k;
 
 	sample (model, a);
@@ -525,7 +525,13 @@ goes_into (Model        *model,
 		from_world (n, at, in);
 		if (in[0] < low[0] || in[1] < low[1] || in[2] < low[2] || in[0] > high[0] || in[1] > high[1] || in[2] > high[2])
 			continue;
+		/* what is near a point well outside is outside too; not all fields are exact, so
+		 * only half of the way is trusted */
+		if (between (in, asked) < clear * 0.5f)
+			continue;
 		far = -lrg_sdf_shape_distance (b->shape, in);
+		clear = MAX (-far, 0.0f);
+		memcpy (asked, in, sizeof asked);
 		if (far <= deepest)
 			continue;
 		for (k = 0; k < pins->len && !at_pin; k++)
@@ -1116,6 +1122,9 @@ test_chain (gconstpointer data)
 		if (shoe.asset == NULL)
 			shoe.asset = g_strdup (yaml_mapping_get_string_member (track, "shoe") + strlen ("vehicles/"));
 		read_way (&way, track);
+		/* the sprocket comes first, and a tooth of it is one shoe */
+		g_assert_true (g_str_has_prefix (yaml_mapping_get_string_member (item_of (track, "circles", 0), "node"), "sprocket-"));
+		g_assert_cmpfloat_with_epsilon (2.0f * way.radius[0] * sinf ((gfloat) G_PI / (gfloat) yaml_mapping_get_int_member (track, "teeth")), pitch, 1e-3f);
 		/* a whole number of shoes goes round */
 		g_assert_cmpfloat_with_epsilon (way.length, count * pitch, 1e-3f);
 		sample (&model, &shoe);

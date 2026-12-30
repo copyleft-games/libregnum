@@ -1520,9 +1520,9 @@ class Machine(object):
         self.cylinders.append({"name": name, "barrel": f"{name}-barrel", "on": on, "from": list(a), "rod": f"{name}-rod", "to-node": to, "to": list(b),
                                "pin": [float(v) for v in pin], "length": [low, high], "bore": 2 * bore * 0.86, "rod-diameter": 2 * rod, "moves": joint})
 
-    def track(self, side: str, track: Track, shoe: str) -> None:
+    def track(self, side: str, track: Track, shoe: str, teeth: int) -> None:
         self.add(self.name, Node(f"track-{side}", note="empty: the shoes of this chain go here"))
-        self.tracks.append({"side": side, "track": track, "shoe": shoe})
+        self.tracks.append({"side": side, "track": track, "shoe": shoe, "teeth": teeth})
 
     def finish(self, frame: str, boxes: list[tuple[Any, Any, float]]) -> None:
         self.root.physics = {"body": "dynamic", "mass": self.mass, "friction": 0.5, "shapes": [
@@ -1558,7 +1558,7 @@ class Machine(object):
                 track: Track = entry["track"]
                 side: str = entry["side"]
                 lines += [f"  - side: {side}", f"    node: track-{side}", f"    shoe: {entry['shoe']}", "    material: vehicles/common/track.rmat",
-                          f"    count: {track.count}", f"    pitch: {number(track.pitch)}", f"    width: {number(track.width)}", f"    height: {number(track.height)}",
+                          f"    count: {track.count}", f"    teeth: {entry['teeth']}", f"    pitch: {number(track.pitch)}", f"    width: {number(track.width)}", f"    height: {number(track.height)}",
                           f"    z: {number(track.z if side == 'right' else -track.z)}", f"    offset: {number(track.offset)}", "    circles:"]
                 for c in track.circles:
                     lines.append(f"      - {{node: {c.node}, x: {number(c.x)}, y: {number(c.y)}, radius: {number(c.radius)}}}".replace(f"node: {c.node}", f"node: {track_node(c.node, side)}"))
@@ -1596,7 +1596,7 @@ def running_gear(m: Machine, track: Track, bars: int, teeth: int, motor: float, 
             # the left side is the right one seen in a mirror: turned about X the gap stays behind
             m.add(parent, Node(track_node(c.node, word), (c.x, c.y, s * track.z), None if s > 0 or kind != "sprocket" else (math.pi, 0, 0), mesh=mesh + f"{kind}.mesh.yaml",
                                material="vehicles/common/paint-dark.rmat"))
-        m.track(word, track, mesh + "track-shoe.mesh.yaml")
+        m.track(word, track, mesh + "track-shoe.mesh.yaml", teeth)
 
 
 class Cab(object):
@@ -2407,7 +2407,7 @@ def main() -> int:
     material(out, "offroader/paint.rmat", "Green under a clear coat.", base_color=[0.070, 0.135, 0.075, 1.0], metallic=0.10, roughness=0.42, **coat)
     write_car(out, 3, "dragster", "A drag car in the body of a road car: front engine, rear drive. 4.6 m long, wheelbase 2.75 m, slicks of 33 x 14 inches behind, 26 x 4.5 inches in front.", dragster())
     write_car(out, 4, "offroader", "A 4x4 with two doors on a ladder frame: solid axles, low range, winch, snorkel. 4.6 m long with bumpers and spare wheel, wheelbase 2.80 m, tires 35x12.5R17.", offroader())
-    write_stage(out, [(bulldozer(out), -4.6), (excavator(out), 0.0)], 3.6)
+    write_stage(out, [(bulldozer(out), 0.0), (excavator(out), -4.9)], 3.6)
     return out.finish("--check" in sys.argv[1:])
 
 

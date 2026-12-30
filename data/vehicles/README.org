@@ -1,27 +1,28 @@
 #+title: Vehicles
-#+description: Three cars made of shapes: files, frame, nodes, sizes
+#+description: Three cars, a 4x4, a bulldozer and an excavator made of shapes: files, frame, nodes, sizes
 #+authors: Zach Podbielniak
 #+categories: libregnum data
 #+created: 2026-12-29T20:00:00-05:00
 #+updated: 2026-12-29T20:00:00-05:00
 #+version: 0.1
 
-Three cars that show what the vehicles of libregnum can do. They are part of libregnum and under its license, AGPL-3.0-or-later. They were made by eye from spheres, rings, boxes and cylinders; no scan, model or picture of anybody else is in them, and they are no maker's car. =docs/modules/automotive/models.org= says how to use them and how to make another.
+Three cars, a 4x4, a bulldozer and an excavator that show what the vehicles of libregnum can do. They are part of libregnum and under its license, AGPL-3.0-or-later. They were made by eye from spheres, rings, boxes and cylinders; no scan, model or picture of anybody else is in them, and they are no maker's car or machine. =docs/modules/automotive/models.org= says how to use them and how to make another.
 
 * Files
 | Path | |
 |------+--|
 | =<car>/<car>.rprefab= | the car: nodes, boxes for collisions, =motor-vehicle3d=; its first comment lists the nodes |
 | =<car>/<car>.vehicle.yaml= | how it drives; written by hand |
+| =<name>/<name>.machine.yaml= | of =offroader=, =bulldozer= and =excavator=: pivots, limits, cylinders, chains, cutting edges; the format is in the page above |
 | =<car>/*.shape.yaml=, =*.mesh.yaml= | a part and how it becomes a mesh |
 | =common/= | seats, steering wheels, gear lever, mirrors, suspension and materials that the cars share |
-| =stage/= | a level with the three side by side, for pictures; not installed |
-| =make-vehicles.py= | writes all of it but the =.vehicle.yaml= files and =stage/=; =--check= compares |
+| =stage/= | levels for pictures: =vehicles.rlevel= has the three cars, =machines.rlevel= the others; not installed |
+| =make-vehicles.py= | writes all of it but the =.vehicle.yaml= files and what is in =stage/= beside =machines.rlevel=; =--check= compares |
 
 Files name each other from the folder above this one (=vehicles/coupe/body.mesh.yaml=): that folder must be a search path of the asset manager, the project, or the current folder. In =lrgeditor=, /Create > Vehicles/ copies a car with its files into the project. To open the stage here: =cd data && lrgeditor -p . -l vehicles/stage/vehicles.rlevel=.
 
 * Frame
-+X forward, +Y up, +Z right, metres. The origin is on the ground midway between the axles. The origin of a node is its hinge, spindle or hub.
++X forward, +Y up, +Z right, metres. The origin is on the ground midway between the axles, or below the middle of the chains. The origin of a node is its hinge, spindle or hub.
 
 * Sizes
 | | =hatchback= | =coupe= | =dragster= |
@@ -40,5 +41,16 @@ Files name each other from the folder above this one (=vehicles/coupe/body.mesh.
 
 Mass and centre of mass are those of the =.vehicle.yaml= files, which count. They are guesses for cars of this size. The centre line of every steering wheel's rim is a circle of 0.178 m. The wheels of the dragster's wheelie bars are at (-3.20, 0.14, ±0.30) with a radius of 0.062, so they hang 7.8 cm above the road.
 
+* The 4x4 and the machines
+| | =offroader= | =bulldozer= | =excavator= |
+|-+-------------+-------------+-------------|
+| Drive | 4x4 with low range | chains | chains |
+| Mass, kg | 1900 | 18 000 | 21 000 |
+| Stands on | 35x12.5R17, hubs at ±1.40, 0.4445, ±0.80 | chains at z ±0.94, shoes 0.56 wide | chains at z ±1.19, shoes 0.60 wide |
+| Shoes a side, pitch | | 40, 0.203 | 48, 0.190 |
+| Hips of the driver | -0.30, 0.90, -0.37 | -0.62, 1.86, 0 | -0.08, 1.93, -0.97 |
+| Tool | winch | blade 3.26 m, 4.6 m³; ripper | bucket 1.18 m, 0.80 m³, heaped 1.05 |
+| Triangles | 244 862 | 65 122 and 80 shoes of 412 | 88 028 and 96 shoes of 424 |
+
 * Time
-The meshes are made at the first load, which took 112 to 140 seconds a car on four cores of a busy machine, and are then kept in the asset cache. After that a car is there in less than a second.
+The meshes are made at the first load, which took 112 to 140 seconds a car on four cores of a busy machine, and are then kept in the asset cache. After that a car is there in less than a second. The 4x4 took 50 to 90 seconds, the bulldozer and the excavator up to 60 each.
