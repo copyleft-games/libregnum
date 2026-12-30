@@ -372,7 +372,7 @@ So a car with four tires takes some 3 to 7 % of one core. An engine holds 32 KiB
 | Four tires sound like one | give each a =seed= of its own |
 | Wind is too loud by 6 dB | it is set on all four tires |
 | =vehicle-sound3d= is silent | no =air-sound3d= in the level, or the vehicle has no =vehicle-path= |
-| All is too quiet or cracks | =full-scale= of the =air-sound3d= is how many dB a full sample is, 120 at first. Take less for a quiet scene. A squealing car 5 m away needs some 110 |
+| All is too quiet or cracks | =full-scale= of the =air-sound3d= is how many dB a full sample is, 120 at first. Take less for a quiet scene. A squealing car 5 m away needs some 110, two of them with their engines at full load beside the camera 128, a dragster 138 |
 
 ** See also
 - [[file:../machine/motors.org::#machine-motors-sound][Electric motors, =LrgMotorSound=]]

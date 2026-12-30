@@ -195,9 +195,9 @@ look_corner (ExampleDrive *drive,
 	}
 	else if (t < 22.0)
 	{
-		/* from above, to see both lines */
-		eye[0] = 20.0f; eye[1] = 52.0f; eye[2] = 12.0f;
-		target[0] = 20.0f; target[1] = 0.0f; target[2] = -24.0f;
+		/* from above, to see both lines; the course lies above the panel */
+		eye[0] = 20.0f; eye[1] = 60.0f; eye[2] = 16.0f;
+		target[0] = 20.0f; target[1] = 0.0f; target[2] = -13.0f;
 		*fov = 62.0f;
 	}
 	else if (t < 27.0)
