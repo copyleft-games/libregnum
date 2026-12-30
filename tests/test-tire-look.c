@@ -240,7 +240,7 @@ test_mesh (void)
 	g_autoptr(GrlWindow)                window = NULL;
 	g_autoptr(GError)                   error = NULL;
 	LrgTireLook                        *look;
-	LrgTireShape                        shape = { 0.32f, 0.2f, 0.2f, { 0.0f, -1.0f, 0.0f }, 0.32f };
+	LrgTireShape                        shape = { 0.32f, 0.2f, 0.2f, { 0.0f, -1.0f, 0.0f }, 0.32f, 0.0f };
 	guint                               n = 0;
 
 	SKIP_IF_NO_DISPLAY ();

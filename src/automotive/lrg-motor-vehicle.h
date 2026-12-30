@@ -143,6 +143,8 @@ GType lrg_motor_split_get_type (void) G_GNUC_CONST;
  * @LRG_MOTOR_POWER_ELECTRIC: an electric motor in its place, and one fixed gear
  * @LRG_MOTOR_POWER_HYBRID: an engine, and an electric motor on the shaft into the gearbox
  *   that helps it and brakes the car into a battery
+ * @LRG_MOTOR_POWER_NONE: nothing: a trailer.  It never starts; its ignition says whether it
+ *   gets current and air from what pulls it. Since 0.49
  *
  * What drives a vehicle.
  *
@@ -152,7 +154,8 @@ typedef enum
 {
 	LRG_MOTOR_POWER_COMBUSTION,
 	LRG_MOTOR_POWER_ELECTRIC,
-	LRG_MOTOR_POWER_HYBRID
+	LRG_MOTOR_POWER_HYBRID,
+	LRG_MOTOR_POWER_NONE
 } LrgMotorPower;
 
 #define LRG_TYPE_MOTOR_POWER (lrg_motor_power_get_type ())

@@ -370,13 +370,13 @@ words_of (gchar *name)
 static gboolean
 burns (const LrgMotorVehicleSpec *spec)
 {
-	return spec->power != LRG_MOTOR_POWER_ELECTRIC;
+	return spec->power != LRG_MOTOR_POWER_ELECTRIC && spec->power != LRG_MOTOR_POWER_NONE;
 }
 
 static gboolean
 has_battery (const LrgMotorVehicleSpec *spec)
 {
-	return spec->power != LRG_MOTOR_POWER_COMBUSTION;
+	return spec->power == LRG_MOTOR_POWER_ELECTRIC || spec->power == LRG_MOTOR_POWER_HYBRID;
 }
 
 static void
@@ -426,6 +426,8 @@ fill_facts (LrgEditorVehiclePanel *self,
 		}
 		if (spec->power == LRG_MOTOR_POWER_ELECTRIC)
 			(void) editor_rows_add (rows, "Gearbox", NULL, "%s", "one fixed gear");
+		else if (spec->power == LRG_MOTOR_POWER_NONE)
+			(void) editor_rows_add (rows, "Engine", NULL, "%s", "none: a trailer");
 		else
 			(void) editor_rows_add (rows, "Gearbox", NULL, "%s, %u gears", sp_nick (LRG_TYPE_GEARBOX_KIND, (gint) spec->gearbox.kind), spec->gearbox.n_forward);
 		if (burns (spec))

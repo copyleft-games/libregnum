@@ -574,6 +574,12 @@ read_vehicle (LrgMotorVehicleDef *self,
 		if (self->spec.power == LRG_MOTOR_POWER_ELECTRIC)
 			lrg_gearbox_spec_init (&self->spec.gearbox, LRG_GEARBOX_KIND_SINGLE);
 	}
+	/* a trailer without either has none */
+	else if (self->towed && find (map, "engine") == NULL)
+	{
+		self->spec.power = LRG_MOTOR_POWER_NONE;
+		self->spec.tank = 0.0;
+	}
 	/* also without a gearbox of its own: the one there is is for another engine */
 	lrg_gearbox_spec_fit (&self->spec.gearbox, &self->spec.engine);
 	if ((node = find (map, "gearbox")) != NULL && !read_gearbox (rd, node, &self->spec))
@@ -599,6 +605,8 @@ read_vehicle (LrgMotorVehicleDef *self,
 	rest = self->spec.axles[1];
 	/* a file says itself which are driven */
 	first.driven = rest.driven = FALSE;
+	if (self->spec.power == LRG_MOTOR_POWER_NONE)
+		first.steer = 0.0;
 	for (i = 0; i < self->spec.n_axles; i++)
 		self->spec.axles[i] = i == 0 ? first : rest;
 	for (round = 0; round < 2; round++)

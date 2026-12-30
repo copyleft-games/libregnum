@@ -221,6 +221,7 @@ before (GObject    *object,
 {
 	LrgBrakes      *brakes = LRG_BRAKES (object);
 	const gboolean  lines = (lrg_brakes_get_parts (brakes) & LRG_BRAKES_PART_LINES) != 0;
+	const gboolean  no_engine = of->spec->power == LRG_MOTOR_POWER_ELECTRIC || of->spec->power == LRG_MOTOR_POWER_NONE;
 	LrgCarReading  *reading = of->reading;
 	LrgBrakesInput  in = { 0 };
 	LrgBrakesOutput out;
@@ -230,8 +231,9 @@ before (GObject    *object,
 	lrg_brakes_get_spec (brakes, &spec);
 	in.brake = of->controls->brake;
 	in.hand_brake = of->controls->hand_brake;
-	in.running = of->spec->power == LRG_MOTOR_POWER_ELECTRIC ? of->controls->ignition : reading->motor.running;
-	in.rpm = of->spec->power == LRG_MOTOR_POWER_ELECTRIC ? 2000.0 : reading->motor.rpm;
+	/* a trailer gets its air from what pulls it, as long as that is on */
+	in.running = no_engine ? of->controls->ignition : reading->motor.running;
+	in.rpm = no_engine ? 2000.0 : reading->motor.rpm;
 	in.speed = reading->motor.speed;
 	in.outside = reading->outside_temperature;
 	lrg_brakes_step (brakes, &in, seconds, &out);

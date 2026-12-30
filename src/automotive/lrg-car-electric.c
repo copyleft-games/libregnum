@@ -138,7 +138,7 @@ read_all (TerrainReader             *rd,
 	static const gchar   path[] = "/electrics";
 	LrgCarElectricsSpec *spec = &part->spec;
 	g_autoptr(GError)    error = NULL;
-	const gboolean       burns = vehicle->power != LRG_MOTOR_POWER_ELECTRIC;
+	const gboolean       burns = vehicle->power != LRG_MOTOR_POWER_ELECTRIC && vehicle->power != LRG_MOTOR_POWER_NONE;
 	const gdouble        litres = burns ? vehicle->engine.displacement : 0.0;
 	const gboolean       diesel = burns && vehicle->engine.kind == LRG_COMBUSTION_KIND_DIESEL;
 	YamlMapping         *map = NULL;
@@ -231,7 +231,8 @@ electric_before (GObject    *object,
 	in.ignition = of->controls->ignition != FALSE;
 	in.rpm = of->spec->power == LRG_MOTOR_POWER_ELECTRIC ? 0.0 : reading->motor.rpm;
 	in.temperature = of->outside.temperature;
-	in.drive_charge = reading->motor.charge;
+	/* the cable of a trailer */
+	in.drive_charge = of->spec->power == LRG_MOTOR_POWER_NONE ? (in.ignition ? 1.0 : 0.0) : reading->motor.charge;
 	in.belt_gone = !(of->belt > 0.0);
 	lrg_car_electrics_step (self, &in, seconds, &out);
 

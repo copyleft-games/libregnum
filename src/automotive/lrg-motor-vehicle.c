@@ -286,6 +286,7 @@ lrg_motor_power_get_type (void)
 			{ LRG_MOTOR_POWER_COMBUSTION, "LRG_MOTOR_POWER_COMBUSTION", "combustion" },
 			{ LRG_MOTOR_POWER_ELECTRIC, "LRG_MOTOR_POWER_ELECTRIC", "electric" },
 			{ LRG_MOTOR_POWER_HYBRID, "LRG_MOTOR_POWER_HYBRID", "hybrid" },
+			{ LRG_MOTOR_POWER_NONE, "LRG_MOTOR_POWER_NONE", "none" },
 			{ 0, NULL, NULL }
 		};
 
@@ -562,6 +563,13 @@ lrg_motor_vehicle_spec_fit (LrgMotorVehicleSpec  *spec,
 	return TRUE;
 }
 
+/* An electric motor with its battery, by itself or beside an engine. */
+static gboolean
+has_motor (const LrgMotorVehicleSpec *spec)
+{
+	return spec->power == LRG_MOTOR_POWER_ELECTRIC || spec->power == LRG_MOTOR_POWER_HYBRID;
+}
+
 static gboolean
 is_between (gdouble value,
             gdouble least,
@@ -663,7 +671,7 @@ lrg_motor_vehicle_spec_check (const LrgMotorVehicleSpec  *spec,
 	}
 	if (!lrg_combustion_spec_check (&spec->engine, error) || !lrg_gearbox_spec_check (&spec->gearbox, error))
 		return FALSE;
-	if (spec->power == LRG_MOTOR_POWER_COMBUSTION)
+	if (spec->power == LRG_MOTOR_POWER_COMBUSTION || spec->power == LRG_MOTOR_POWER_NONE)
 		return TRUE;
 	/* a motor needs no clutch, and an engine cannot do without */
 	if (spec->power > LRG_MOTOR_POWER_HYBRID || (spec->power == LRG_MOTOR_POWER_ELECTRIC) != (spec->gearbox.kind == LRG_GEARBOX_KIND_SINGLE))
@@ -886,7 +894,7 @@ lrg_motor_vehicle_new (const LrgMotorVehicleSpec  *spec,
 	self->spec = *spec;
 	self->n_axles = spec->n_axles;
 	self->fuel = spec->tank;
-	self->charge = spec->power != LRG_MOTOR_POWER_COMBUSTION ? 1.0 : 0.0;
+	self->charge = has_motor (spec) ? 1.0 : 0.0;
 	self->centre_locked = spec->centre.kind == LRG_MOTOR_SPLIT_LOCKED;
 	self->engine = lrg_combustion_new (&spec->engine, error);
 	if (self->engine == NULL)
@@ -1560,7 +1568,7 @@ share_brakes (LrgMotorVehicle *self,
 	guint                  i;
 
 	*left = 1.0;
-	if (self->spec.power == LRG_MOTOR_POWER_COMBUSTION || !(self->controls.brake > 0.0) || self->gearbox_did.gears < 1.0 || !self->controls.ignition)
+	if (!has_motor (&self->spec) || !(self->controls.brake > 0.0) || self->gearbox_did.gears < 1.0 || !self->controls.ignition)
 		return 0.0;
 	for (i = 0; i < 2 * self->n_axles; i++)
 		if (self->aided.share[i] < 1.0 || self->aided.more[i] > 0.0)
@@ -2478,6 +2486,8 @@ lrg_motor_vehicle_start (LrgMotorVehicle *self)
 	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), FALSE);
 
 	self->controls.ignition = TRUE;
+	if (self->spec.power == LRG_MOTOR_POWER_NONE)
+		return FALSE;
 	lrg_combustion_set_ignition (self->engine, TRUE);
 	/* a motor only needs current */
 	if (self->spec.power == LRG_MOTOR_POWER_ELECTRIC)
@@ -2513,8 +2523,11 @@ lrg_motor_vehicle_set_controls (LrgMotorVehicle        *self,
 	if (memcmp (&next, &self->controls, sizeof next) == 0)
 		return;
 	self->controls = next;
-	lrg_combustion_set_ignition (self->engine, next.ignition);
-	lrg_combustion_set_cranking (self->engine, next.starter ? self->starter_strength : 0.0);
+	if (self->spec.power != LRG_MOTOR_POWER_NONE)
+	{
+		lrg_combustion_set_ignition (self->engine, next.ignition);
+		lrg_combustion_set_cranking (self->engine, next.starter ? self->starter_strength : 0.0);
+	}
 	wake (self);
 }
 
@@ -2729,7 +2742,7 @@ lrg_motor_vehicle_set_charge (LrgMotorVehicle *self,
 {
 	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
 
-	if (self->spec.power == LRG_MOTOR_POWER_COMBUSTION)
+	if (!has_motor (&self->spec))
 		return;
 	self->charge = self->reading.charge = tame (charge, 0.0, 1.0);
 	wake (self);
@@ -2954,7 +2967,7 @@ lrg_motor_vehicle_get_motor_rpm (LrgMotorVehicle *self)
 
 	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), 0.0);
 
-	if (self->spec.power == LRG_MOTOR_POWER_COMBUSTION ||
+	if (!has_motor (&self->spec) ||
 	    !lrg_drive_train_read (self->train, self->spec.power == LRG_MOTOR_POWER_ELECTRIC ? self->crank : self->input, &shaft))
 		return 0.0;
 	return fabs (shaft.speed) * 60.0 / (2.0 * G_PI);

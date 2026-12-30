@@ -151,6 +151,36 @@ test_small (void)
 }
 
 /* Each is wrong in one place, and the message names that. */
+/* A trailer has nothing that drives it, unless its file says so. */
+static void
+test_trailer (void)
+{
+#define TOWED "mass: 7000\ncenter: [2.1, 1, 0]\naxles: [{along: 1.3}, {along: 0}, {along: -1.3}]\ntowed: {hitch: [7.7, 1.25, 0], kind: fifth-wheel}\n"
+	g_autoptr(GError)             error = NULL;
+	g_autoptr(LrgMotorVehicleDef) def = lrg_motor_vehicle_def_new_from_data (TOWED, -1, "trailer", &error);
+	g_autoptr(LrgMotorVehicleDef) goes = NULL;
+	g_autoptr(LrgMotorVehicleDef) car = NULL;
+	LrgMotorVehicleSpec           spec;
+
+	g_assert_no_error (error);
+	g_assert_true (lrg_motor_vehicle_def_get_towed (def, NULL, NULL));
+	lrg_motor_vehicle_def_get_spec (def, &spec);
+	g_assert_cmpint (spec.power, ==, LRG_MOTOR_POWER_NONE);
+	g_assert_cmpfloat (spec.tank, ==, 0.0);
+	g_assert_cmpfloat (spec.axles[0].steer, ==, 0.0);
+
+	goes = lrg_motor_vehicle_def_new_from_data (TOWED "engine: {kind: diesel, displacement: 2, peak_torque: [200, 1800], peak_power: [50, 3000]}\n", -1, "mover", &error);
+	g_assert_no_error (error);
+	lrg_motor_vehicle_def_get_spec (goes, &spec);
+	g_assert_cmpint (spec.power, ==, LRG_MOTOR_POWER_COMBUSTION);
+
+	car = lrg_motor_vehicle_def_new_from_data (SMALL, -1, "car", &error);
+	g_assert_no_error (error);
+	lrg_motor_vehicle_def_get_spec (car, &spec);
+	g_assert_cmpint (spec.power, ==, LRG_MOTOR_POWER_COMBUSTION);
+#undef TOWED
+}
+
 static void
 test_wrong (void)
 {
@@ -248,6 +278,7 @@ main (int    argc,
 
 	g_test_add_func ("/motor-vehicle-def/reads", test_reads);
 	g_test_add_func ("/motor-vehicle-def/small", test_small);
+	g_test_add_func ("/motor-vehicle-def/trailer", test_trailer);
 	g_test_add_func ("/motor-vehicle-def/wrong", test_wrong);
 	g_test_add_func ("/motor-vehicle-def/damaged", test_damaged);
 
