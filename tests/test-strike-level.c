@@ -14,7 +14,8 @@
 /* What the library of f632c240 gives, built from the same scene with the same compiler.
  * The two with friction are newer: until 0.38 was finished, contacts that friction has
  * nothing to say about were weakened all the same.  And newer again since 0.47: things in
- * this scene touch meshes at more than 64 points, of which the last were lost before. */
+ * this scene touch meshes at more than 64 points, of which the last were lost before, and
+ * how deep a long thing is in a small triangle is not measured beside it any more. */
 static const struct
 {
 	const gchar *parts;
@@ -23,9 +24,9 @@ static const struct
 } before[] = {
 	{ NULL, "44ab0293cd3e2b7aaa3019ab582b160e9a38b4465d9f73f12b62119ac3082791", 0 },
 	{ "weight", "db846a751bf02713cceea8c3d6acad7616de1529af42b37629e6477f6a91368b", 0 },
-	{ "weight, friction, breaking, joints", "60a7eb6008100d96387dbc707ff8909d5c2fbe5472f939b6db71b42c16607d2a", 24 },
+	{ "weight, friction, breaking, joints", "98f0fef05d6daa0798e062e0a53ae67f6c4c4d0f002844069d21aa489ca086e4", 24 },
 	/* switched off by name it is as if nobody had said anything */
-	{ "weight, friction, breaking, joints, striking: off", "60a7eb6008100d96387dbc707ff8909d5c2fbe5472f939b6db71b42c16607d2a", 24 }
+	{ "weight, friction, breaking, joints, striking: off", "98f0fef05d6daa0798e062e0a53ae67f6c4c4d0f002844069d21aa489ca086e4", 24 }
 };
 
 static void

@@ -346,6 +346,66 @@ test_rays (void)
 	g_assert_cmpuint (missed, ==, 0);
 }
 
+/* A long box over heaps and cuts, on them and deep in them: the ground pushes it up and out
+ * and never down, and never by more than the ground stands above its underside. */
+static void
+test_out_and_up (void)
+{
+	g_autoptr(GRand)           random = g_rand_new_with_seed (11);
+	g_autoptr(LrgPhysicsShape) box = NULL;
+	g_autoptr(GArray)          contacts = g_array_new (FALSE, FALSE, sizeof (LrgContactManifold));
+	const gfloat               there[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+	gfloat                     place[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+	gdouble                    deepest = 0.0;
+	guint                      round, i, k, met = 0;
+
+	box = lrg_physics_shape_new_box (1.0f, 0.2f, 0.6f);
+	for (round = 0; round < 400; round++)
+	{
+		g_autoptr(LrgPhysicsShape) ground = NULL;
+		gfloat                     heights[N * N];
+		gfloat                     at[3];
+		gfloat                     most = 0.0f;
+		const guint                kind = round % 3;
+
+		for (i = 0; i < N * N; i++)
+		{
+			const gfloat x = 0.1f * (gfloat) (i % N) - 1.6f;
+
+			/* heaps of all sizes, a cut with a wall, a slope with grains on it */
+			heights[i] = kind == 0 ? (gfloat) g_rand_double_range (random, 0.0, 0.3)
+			           : kind == 1 ? (x > 0.35f ? 0.4f : 0.0f) + (gfloat) g_rand_double_range (random, 0.0, 0.02)
+			                       : 0.15f * x + (gfloat) g_rand_double_range (random, 0.0, 0.04);
+		}
+		at[0] = (gfloat) g_rand_double_range (random, -0.3, 0.3);
+		/* its top is always out of the ground: what is all below it stays there */
+		at[1] = (gfloat) g_rand_double_range (random, 0.25, 0.65);
+		at[2] = (gfloat) g_rand_double_range (random, -0.3, 0.3);
+		for (i = 0; i < N * N; i++)
+			if (fabsf (2.0f * 0.1f * (gfloat) (i % N) - 3.2f - 2.0f * at[0]) < 2.0f * 1.2f && fabsf (0.1f * (gfloat) (i / N) - 1.6f - at[2]) < 0.8f)
+				most = MAX (most, heights[i]);
+		ground = lrg_physics_shape_new_heightfield (heights, N * N, N, N, 0.1f, 1.0f, 0.1f, NULL);
+		g_array_set_size (contacts, 0);
+		memcpy (&place[12], at, sizeof at);
+		(void) lrg_collide_shapes_all (box, place, ground, there, 0.02f, contacts);
+		for (i = 0; i < contacts->len; i++)
+		{
+			const LrgContactManifold *m = &g_array_index (contacts, LrgContactManifold, i);
+
+			met++;
+			g_assert_cmpfloat (m->normal[1], <=, 1e-4f);
+			for (k = 0; k < m->n_points; k++)
+			{
+				deepest = MAX (deepest, (gdouble) m->depths[k]);
+				/* so far it has to go up along a slanted normal */
+				g_assert_cmpfloat (-m->normal[1] * m->depths[k], <=, MAX (most - (at[1] - 0.2f), 0.0f) + 0.02f);
+			}
+		}
+	}
+	g_test_message ("%u manifolds, the deepest %.3f m", met, deepest);
+	g_assert_cmpuint (met, >, 400u);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -358,5 +418,6 @@ main (int    argc,
 	g_test_add_func ("/ground-collide/fine", test_fine);
 	g_test_add_func ("/ground-collide/wakes", test_wakes);
 	g_test_add_func ("/ground-collide/rays", test_rays);
+	g_test_add_func ("/ground-collide/out-and-up", test_out_and_up);
 	return g_test_run ();
 }
