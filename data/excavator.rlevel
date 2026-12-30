@@ -19,7 +19,7 @@ nodes:
   - name: Air
     transform: {location: [4, 2, 0]}
     components:
-      - {type: air-sound3d, props: {size-x: 80, size-y: 10, size-z: 60, cell: 1, full-scale: 113, ears: speakers}}
+      - {type: air-sound3d, props: {size-x: 80, size-y: 10, size-z: 60, cell: 1, full-scale: 101, ears: speakers}}
   - name: Field
     transform: {location: [8, 0, 0]}
     components:
@@ -30,4 +30,6 @@ nodes:
       - {type: ground-patch3d, props: {soil: loam, depth: 0.7, size-x: 160, size-z: 120, blend: 0}}
   - name: Machine
     transform: {location: [0, 0, 0]}
-    prefab: {source: vehicles/excavator/excavator.rprefab, storage: reference}
+    prefab: {source: vehicles/excavator/excavator.rprefab, storage: reference, overrides: [components/+machine-sound3d]}
+    components:
+      - {type: machine-sound3d}

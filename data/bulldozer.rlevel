@@ -30,4 +30,6 @@ nodes:
       - {type: ground-patch3d, props: {soil: loam, depth: 0.5, size-x: 160, size-z: 120, blend: 0}}
   - name: Machine
     transform: {location: [0, 0, 0]}
-    prefab: {source: vehicles/bulldozer/bulldozer.rprefab, storage: reference}
+    prefab: {source: vehicles/bulldozer/bulldozer.rprefab, storage: reference, overrides: [components/+machine-sound3d]}
+    components:
+      - {type: machine-sound3d}

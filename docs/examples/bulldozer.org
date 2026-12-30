@@ -1,0 +1,57 @@
+#+title: A Bulldozer Cuts a Slot
+#+description: examples/bulldozer.c: a bulldozer pushes soil into a heap
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-30T12:00:00-05:00
+#+updated: 2026-12-30T12:00:00-05:00
+#+version: 0.47
+
+* A Bulldozer Cuts a Slot
+:PROPERTIES:
+:CUSTOM_ID: bulldozer
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > A Bulldozer Cuts a Slot
+#+end_quote
+
+18 tonnes on tracks go forth and back three times and take 12 cm more each time. In the end there is a slot 0.4 m deep and a heap 0.8 m high, and the blade has pushed with up to 50 kN.
+
+[[file:images/bulldozer.png]]
+
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: bulldozer-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/bulldozer
+build/release/examples/bulldozer --film bulldozer.mp4
+build/release/examples/bulldozer --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]].
+
+** How it is worked
+:PROPERTIES:
+:CUSTOM_ID: bulldozer-how
+:END:
+The program moves two levers for the tracks and one for the blade, as somebody in the cab would; whoever sits there has their hands on them. It looks at how high the edge is over the field as it was, and lets the blade down on a ramp until it is at the floor of this pass. Before the heap it raises it, so that the soil goes on top and not only ahead.
+
+What holds the blade back is worked out from the soil that is there ([[file:../modules/ground/tools.org][tools]]); the tracks can pull as much as the soil under them bears. Too deep a cut makes them spin.
+
+** What it switches on
+:PROPERTIES:
+:CUSTOM_ID: bulldozer-systems
+:END:
+=track-drive3d=, =hydraulics3d=, =ground-tool3d=, =machine-parts3d= and =machine-sound3d=, all in the model of the bulldozer but the sound. The level is =data/bulldozer.rlevel=: 0.5 m of loam on clay.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: bulldozer-see-also
+:END:
+- [[file:../modules/ground/tools.org][Blades and buckets]]
+- [[file:../modules/automotive/tracks.org][Tracks]]
+- [[file:../guides/earthmoving.org][Moving earth]]
+- [[file:excavator.org][An Excavator Digs a Hole]]

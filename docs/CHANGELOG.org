@@ -30,6 +30,11 @@ The second part of [[file:epics/wheels-and-ground.org][Wheels and Ground]].
 - *Drawn ground* ([[file:modules/ground/drawing.org][page]]): =LrgGroundRenderer= draws ruts, heaps and prints of treads by soil and layer, =LrgGroundSpray= what flies from the wheels. =ground3d= draws itself (=drawn=, =prints=, =spray=), and =terrain3d= is cut where it does.
 - *Three machines more* ([[file:modules/automotive/models.org][page]]): a 4x4 with solid axles, a bulldozer and an excavator, with =*.machine.yaml= for how their parts move.
 - *Machines that work* ([[file:modules/automotive/models.org::#auto-models-work][page]]): the bulldozer and the excavator have bodies, joints, oil and tools; =machine-parts3d= lets their rods, links and chains follow.
+- =machine-sound3d=: bulldozers and excavators are heard: a governed diesel that gives way under load and falls back to idle, the whine and hiss of the hydraulics, and the clank of each track. New sources =LrgHydraulicSound= and =LrgTrackSound=. Without the component nothing changes.
+- *Hands on the levers*: who =drives= a machine without a steering wheel holds its levers, and they lean with what is asked of them (=levers:= of =*.machine.yaml=).
+- *What a bucket holds is seen*, and falls out of it as lumps.
+- *Four demos*: [[file:examples/offroad-run.org][off the road]], a [[file:examples/bulldozer.org][bulldozer]], an [[file:examples/excavator.org][excavator]], and [[file:examples/tnt-craters.org][craters]].
+- =air-charge3d= has =echo=: the rumble that comes back after a bang. 0, as before, unless it is set.
 - *Heights changed in place*: =lrg_dynamics_world_set_heights()= gives a heightfield other heights, and what lies elsewhere on it sleeps on.
 - *Fix*: a shape that meets more than 64 triangles of a heightfield or a mesh lost the contacts found last, and could lean or sink on that side. Results of such scenes change; all others stay the same to the bit.
 - =joint3d= finds its target by =target-name= too, and =collide: false= keeps its two bodies from touching.

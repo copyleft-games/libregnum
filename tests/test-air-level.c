@@ -332,6 +332,44 @@ test_flashes (void)
 	}
 }
 
+static void
+count_blasts (LrgAirSoundBus *bus,
+              LrgAirPulse    *sound,
+              guint          *n)
+{
+	*n += 1u;
+}
+
+/* A charge in the open sends out one sound more when hills answer, and none more else. */
+static void
+test_echo (void)
+{
+	guint heard[2] = { 0, 0 };
+	guint turn;
+
+	for (turn = 0; turn < 2u; turn++)
+	{
+		g_autoptr(LrgWorld3D)            world = lrg_world3d_new ();
+		g_autoptr(LrgEntity3D)           bomb = lrg_entity3d_new_with_name ("Bomb");
+		g_autoptr(LrgAirChargeComponent) charge = lrg_air_charge_component_new (1.0, "tnt");
+		gdouble                          echo = -1.0;
+
+		lrg_world3d_ensure_physics (world);
+		g_object_get (charge, "echo", &echo, NULL);
+		g_assert_cmpfloat (echo, ==, 0.0);
+		if (turn == 1u)
+			g_object_set (charge, "echo", 0.8, NULL);
+		lrg_entity3d_add_component (bomb, LRG_COMPONENT (charge));
+		lrg_world3d_add_entity (world, bomb);
+		g_signal_connect (lrg_air_sound_bus_get (world), "sound", G_CALLBACK (count_blasts), &heard[turn]);
+		run (world, 5);
+		g_assert_true (lrg_air_charge_component_detonate (charge, 0.0));
+		run (world, 5);
+	}
+	g_assert_cmpuint (heard[0], >, 0);
+	g_assert_cmpuint (heard[1], ==, heard[0] + 1u);
+}
+
 /* A strip of glass falls in as many pieces as were asked for, also when its
  * entity has no GUID. */
 static void
@@ -1281,6 +1319,7 @@ main (int   argc,
 	g_test_add_func ("/air/level/taken-apart", test_taken_apart);
 	g_test_add_func ("/air/level/flashes", test_flashes);
 	g_test_add_func ("/air/level/strip", test_strip);
+	g_test_add_func ("/air/level/echo", test_echo);
 	g_test_add_func ("/air/level/changes-seen", test_changes_seen);
 	g_test_add_func ("/air/level/terrain-craters", test_terrain_craters);
 	g_test_add_func ("/air/level/rooms-later", test_rooms_later);

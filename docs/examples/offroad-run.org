@@ -1,0 +1,56 @@
+#+title: Off the Road
+#+description: examples/offroad-run.c: a 4x4 on gravel, mud and snow, with hard tires and with soft ones
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-30T12:00:00-05:00
+#+updated: 2026-12-30T12:00:00-05:00
+#+version: 0.47
+
+* Off the Road
+:PROPERTIES:
+:CUSTOM_ID: offroad-run
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Off the Road
+#+end_quote
+
+Gravel, mud that gets deeper, snow. A 4x4 drives in with 220 kPa in its tires, as on a road, and digs itself in after 37 m. The ground is made whole again, air is let out to 60 kPa, and the same car goes the same way with the same foot: 111 m, through the mud and into the snow. In the end two of them go side by side.
+
+[[file:images/offroad-run.png]]
+
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: offroad-run-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/offroad-run
+build/release/examples/offroad-run --film offroad-run.mp4
+build/release/examples/offroad-run --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]].
+
+** How it comes about
+:PROPERTIES:
+:CUSTOM_ID: offroad-run-how
+:END:
+Nothing in the program decides who gets through. A soft tire has a longer footprint, presses less on the mud, sinks less, and has more soil to hold on to ([[file:../modules/ground/tires-in-soil.org][tires in soil]]). The foot holds 5 m/s in both runs. The air is set with =lrg_tire_set_pressure()=; the tire is drawn as flat as it is. =lrg_ground_component_reset()= puts the field back, to the milligram; the self-test checks that.
+
+Side by side the ruts of one car are 6 m from those of the other, so they do not help each other.
+
+** What it switches on
+:PROPERTIES:
+:CUSTOM_ID: offroad-run-systems
+:END:
+The switch =ground= for both cars; all else is a plain =motor-vehicle3d=. The level is =data/offroad.rlevel=: =ground3d= with five =ground-patch3d=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: offroad-run-see-also
+:END:
+- [[file:../modules/ground/tires-in-soil.org][Tires in soil]]
+- [[file:../guides/offroad-level.org][A level to drive off the road]]
+- [[file:bulldozer.org][A Bulldozer Cuts a Slot]]

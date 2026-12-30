@@ -1,0 +1,144 @@
+#+title: A level to drive off the road
+#+description: From a flat field to a course with gravel, mud and snow that a 4x4 gets through or does not
+#+authors: Zach Podbielniak
+#+categories: libregnum guides ground
+#+created: 2026-12-30T13:00:00-05:00
+#+updated: 2026-12-30T13:00:00-05:00
+#+version: 0.47
+
+* A level to drive off the road
+:PROPERTIES:
+:CUSTOM_ID: offroad-level
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > A level to drive off the road
+#+end_quote
+
+From an empty level to a course that is hard or easy by what lies on it. The whole of it is [[file:../examples/offroad-run.org][Off the Road]]. What each soil does to a wheel is in [[file:../modules/ground/tires-in-soil.org][Tires in soil]].
+
+** 1. The ground
+:PROPERTIES:
+:CUSTOM_ID: offroad-ground
+:END:
+One =ground3d= lies under everything. Patches lie on it, a later one on an earlier one. The car is one of the models that come with the engine.
+
+#+begin_src yaml
+type: level
+name: course
+nodes:
+  - name: Field
+    components:
+      - {type: ground3d, props: {size-x: 160, size-z: 80, soil: loam, depth: 0.7}}
+  - name: Gravel
+    transform: {location: [14, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: gravel, depth: 0.25, size-x: 18, size-z: 13, blend: 1.5}}
+  - name: Mud
+    transform: {location: [42, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: mud, depth: 0.35, size-x: 22, size-z: 13, blend: 2}}
+  - name: Car
+    prefab: {source: vehicles/offroader/offroader.rprefab, storage: reference}
+#+end_src
+
+- Over hills: name the entity of a =terrain3d= in =terrain=. Where there is no =ground3d= the terrain is hard, as ever.
+- =cell= is how fine ruts are. 0.1 m suits cars; 0.2 m costs a quarter and is enough for a field that is seen from afar.
+- Only what is touched takes memory, so a large field costs no more than a small one.
+
+** 2. How hard it is
+:PROPERTIES:
+:CUSTOM_ID: offroad-hard
+:END:
+| To make it | Do this |
+|------------+---------|
+| easier | less =depth= of mud or snow; something firm below, which the wheel comes to stand on |
+| harder | more than half the ground clearance of deep mud: the axles drag |
+| a trap | mud that gets deeper: three patches on each other, each smaller and deeper |
+| a way out | a strip of gravel beside it |
+
+Try it with the car that shall get through and with one that shall not. Numbers for one car are in [[file:../modules/ground/tires-in-soil.org][Tires in soil]].
+
+** 3. Air in the tires
+:PROPERTIES:
+:CUSTOM_ID: offroad-air
+:END:
+A softer tire is a longer plate that presses less. How deep a plate sinks can be asked without any car:
+
+#+begin_src c :snippet run
+static void
+loam (gdouble         x,
+      gdouble         z,
+      LrgGroundCover *cover,
+      gpointer        user_data)
+{
+	cover->n_layers = 1;
+	cover->soils[0] = 0;
+	cover->thickness[0] = 0.5;
+}
+
+int
+main (int    argc,
+      char **argv)
+{
+	g_autoptr(LrgGround) ground = lrg_ground_new (0.05);
+	LrgGroundSoil        soil;
+	gdouble              hard, soft;
+
+	lrg_ground_soil_init (&soil, LRG_GROUND_SOIL_LOAM);
+	(void) lrg_ground_add_soil (ground, &soil, NULL, NULL);
+	lrg_ground_set_cover_func (ground, loam, NULL, NULL);
+
+	/* a quarter of a car, 4.4 kN, on 22 cm of width: 14 cm long at 140 kPa, 33 cm at 60 kPa */
+	(void) lrg_ground_press (ground, 0.0, 0.0, 0.07, 0.11, 0.0, 4400.0);
+	(void) lrg_ground_press (ground, 2.0, 0.0, 0.165, 0.11, 0.0, 4400.0);
+	hard = -lrg_ground_get_height (ground, 0.0, 0.0);
+	soft = -lrg_ground_get_height (ground, 2.0, 0.0);
+	g_print ("%.0f cm hard, %.0f cm soft\n", 100.0 * hard, 100.0 * soft);
+	return soft < hard ? 0 : 1;
+}
+#+end_src
+
+In a game, set it for each tire; the tire is drawn as flat as it is:
+
+#+begin_src c
+static void
+let_air_out (LrgMotorVehicle *car,
+             gdouble          pressure)
+{
+	guint i;
+
+	for (i = 0; i < 4; i++)
+		(void) lrg_tire_set_pressure (lrg_motor_vehicle_get_tire (car, i / 2, i % 2), pressure);
+}
+#+end_src
+
+** 4. Weather
+:PROPERTIES:
+:CUSTOM_ID: offroad-weather
+:END:
+Rain makes mud of loam, and frost makes a road of mud: [[file:../modules/ground/snow-and-water.org][Snow and water]].
+
+** 5. Try again
+:PROPERTIES:
+:CUSTOM_ID: offroad-again
+:END:
+=lrg_ground_component_reset()= makes the whole field as it was; =lrg_ground_reset()= does it for a rectangle. Put the car back too: a car that stands in a rut that is gone is thrown up.
+
+** When it does not work
+:PROPERTIES:
+:CUSTOM_ID: offroad-trouble
+:END:
+| What | Why |
+|------+-----|
+| the car drives on it as on a road | the switch =ground= is off for the car, the level or the project: [[file:../modules/automotive/systems.org][systems]] |
+| it falls through | =solid= is off, or the field is smaller than the way |
+| no ruts to be seen | =drawn= is =none= |
+| it never gets stuck | too thin a layer on a hard floor: the wheel stands on what is below |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: offroad-see-also
+:END:
+- [[file:../modules/ground/index.org][Ground]]
+- [[file:earthmoving.org][Moving earth]]
+- [[file:build-a-vehicle.org][Build a vehicle]]

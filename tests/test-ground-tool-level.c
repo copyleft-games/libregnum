@@ -271,6 +271,48 @@ test_off (void)
 	g_assert_cmpfloat (get_number (s.blade, "force"), ==, 0.0f);
 }
 
+/* What carries a blade sinks in with it when it is told to, and stands on the ground else. */
+static void
+test_arms (void)
+{
+	guint arms;
+
+	for (arms = 0; arms < 2u; arms++)
+	{
+		g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+		g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+		g_autoptr(GError)             error = NULL;
+		g_autoptr(LrgLevel)           from = NULL;
+		g_autofree gchar             *text = g_strdup_printf (
+			"type: level\nname: frame\nnodes:\n"
+			"  - name: Field\n    components:\n      - {type: ground3d, props: {size-x: 20, size-z: 20, soil: loam, depth: 2}}\n"
+			"  - name: Frame\n    transform: {location: [0, 0.6, 0]}\n    components:\n"
+			"      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 500}}\n"
+			"      - {type: collider3d, props: {kind: box, half-extent-x: 0.5, half-extent-y: 0.2, half-extent-z: 0.5}}\n"
+			"    children:\n      - name: Blade\n        transform: {location: [3, 1, 0]}\n        components:\n"
+			"          - {type: rigid-body3d, props: {body-kind: kinematic}}\n"
+			"          - {type: collider3d, props: {kind: box, half-extent-x: 0.1, half-extent-y: 0.1, half-extent-z: 0.5, offset-y: 1}}\n"
+			"          - {type: ground-tool3d, props: {width: 1, height: 0.5, arms: %u}}\n", arms);
+		LrgEntity3D *frame;
+		gfloat       at[3];
+		guint        i;
+
+		from = lrg_level_serializer_load_from_data (serializer, text, -1, &error);
+		g_assert_no_error (error);
+		lrg_world3d_ensure_physics (world);
+		g_assert_true (lrg_level_instantiate_3d (from, world, NULL, &error));
+		g_assert_no_error (error);
+		frame = lrg_world3d_find_by_name (world, "Frame");
+		for (i = 0; i < 90u; i++)
+			lrg_world3d_step (world, STEP);
+		lrg_entity3d_get_world_position (frame, at);
+		if (arms == 0)
+			g_assert_cmpfloat_with_epsilon (at[1], 0.2f, 0.05f);
+		else
+			g_assert_cmpfloat (at[1], <, -1.0f);
+	}
+}
+
 static void
 save_all (Site           *s,
           LrgStateBuffer *buffer,
@@ -430,6 +472,7 @@ main (int    argc,
 	g_test_add_func ("/ground-tool-level/blade", test_blade);
 	g_test_add_func ("/ground-tool-level/bucket", test_bucket);
 	g_test_add_func ("/ground-tool-level/off", test_off);
+	g_test_add_func ("/ground-tool-level/arms", test_arms);
 	g_test_add_func ("/ground-tool-level/state", test_state);
 	g_test_add_func ("/ground-tool-level/saved", test_saved);
 	g_test_add_func ("/ground-tool-level/made", test_made);

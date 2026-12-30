@@ -37,7 +37,8 @@
 - *Deeper layers* get less: the load spreads by one in two on each side.
 - *Holding* (Janosi and Hanamoto): a slip of s gives 1 - exp(-s / shear) of the most, which is cohesion + pressure tan(friction).
 - *At the rim*: a column that a tire, a track or a blade covers in part is pressed or cut by that part. So a wall at an angle to the columns is a line, and going there again changes nothing.
-- *Loose is loose*: what was dug, poured, thrown or pushed aside lies less dense and has lost most of its cohesion. The density of its layer tells. Pressed as tight as it was, it holds again. On firm soil of its kind it is a layer of its own.
+- *Loose is loose*: what was dug, poured, thrown or pushed aside lies less dense and has lost most of its cohesion. The density of its layer tells. Pressed as tight as it was, it holds again. On firm soil of its kind it is a layer of its own. A place has room for four layers: when a fifth would come, loose layers of one kind come together, else what comes is mixed into the loose soil on top, and the mixture is then what most of it is. So the masses of two soils may shift a little; the sum never does.
+- *Posts*: a column that stands out to all sides stands no higher than it is wide. A guess.
 - *Heaps*: loose soil comes to rest where the tangent of its slope is tan(friction) + cohesion / (weight of 0.7 m of it), at most 45 degrees: loam 37, clay 33, mud 14, snow 45, sand 33, gravel 38. What is poured in one place lies like that at once.
 - *Sliding*: a slope of firm soil that is steeper than its friction, and higher than its cohesion holds, slides until it is not.
 
