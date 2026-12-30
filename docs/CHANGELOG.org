@@ -29,6 +29,9 @@ The fourth part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: brea
 - =motor-vehicle3d= has =people= and =unbelted=, and =lrg_motor_vehicle_component_get_occupant()=. The gauges have a tenth warning lamp, =LRG_CAR_WARNING_BELT=.
 - A =person3d= in such a seat moves with the crash. Belts lie on their clothes, airbags unfold, are pressed in and sag.
 - Demo: [[file:examples/crash-dummies.org][crash dummies]].
+- *Towing* ([[file:modules/automotive/towing.org][page]]): =LrgTowLine= is a rope, strap, chain, lashing or bar that stretches and breaks at its load, =LrgWinch= pulls less with each layer on its drum, stalls and draws current, =LrgTowAnchor= is a tree, rock, pickets or a buried log that comes out of its soil, =LrgCoupling= is a ball, drawbar or fifth wheel with the ends of its angles. In a level: =tow-line3d=, =vehicle-winch3d=, =tow-anchor3d=, =coupling3d=, with fields, presets, checks and lines in the editor.
+- *Trailers* are vehicles without an engine: =towed= of a vehicle file says where they hang on and how they brake (overrun, electric or air), =tows= where something hangs on. They sway and jack-knife by themselves.
+- =housing= of an axle lets its differential rub on rocks and hang up. =lrg_motor_vehicle_set_feels_others()= and =feels-others= of =motor-vehicle3d= count what others do to a vehicle in its small steps. All of this is off at first.
 
 ** 0.48.0
 :PROPERTIES:

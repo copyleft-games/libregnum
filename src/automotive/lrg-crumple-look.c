@@ -13,7 +13,7 @@
  * apart, folds are added that are the deeper the shorter the frame got there.  Their depth is
  * by the length that has to go somewhere; where they are is made up.
  *
- * What has no mesh of a file, such as the light of a lamp, is moved and turned as a whole.
+ * What has no mesh of its own, such as the light of a lamp, is moved and turned as a whole.
  * Panes that broke are gone, but for the windscreen, whose film holds it: it has cracks.
  */
 
@@ -73,6 +73,7 @@ typedef struct
 	gint                      pane;        /* LrgCrumplePane, or -1 */
 	gdouble                   broken;      /* what it shows of that */
 	gboolean                  lined;       /* its last part is cracks */
+	gint                      rider;       /* what carries it until it has a mesh, or -1 */
 } Piece;
 
 /* something that is not bent */
@@ -538,6 +539,18 @@ line_piece (Piece *piece)
 	lrg_mesh_renderer_component_set_submesh_material (piece->renderer, CRACK_SLOT, piece->of->cracks);
 }
 
+/* Back to where it was built: it bends by itself from now on. */
+static void
+drop_rider (Rider *rider)
+{
+	if (rider->entity != NULL && rider->moved)
+	{
+		lrg_entity3d_set_position (rider->entity, rider->at);
+		lrg_entity3d_set_rotation (rider->entity, rider->turn);
+	}
+	g_clear_weak_pointer (&rider->entity);
+}
+
 static void
 bend_piece (Piece      *piece,
             LrgCrumple *frame)
@@ -562,6 +575,9 @@ bend_piece (Piece      *piece,
 	model = lrg_mesh_renderer_component_get_model (piece->renderer);
 	if (model == NULL)
 		return;
+	if (piece->rider >= 0)
+		drop_rider (&g_array_index (piece->of->riders, Rider, piece->rider));
+	piece->rider = -1;
 	if (model != piece->model)
 	{
 		if (!piece->given && !(broken > 0.0) && !is_moved (piece, model, frame))
@@ -597,13 +613,19 @@ bend_piece (Piece      *piece,
  * Of the vehicle
  * ========================================================================== */
 
-/* A mesh that can be bent: one of a file. */
+/* A mesh that can be bent: one of a file, or one that a game made.  Boxes and balls that are
+ * drawn from their sizes alone have none. */
 static gboolean
 bends (LrgEntity3D *entity)
 {
-	LrgComponent *renderer = lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
+	LrgComponent             *renderer = lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
+	LrgMeshRendererComponent *mesh;
 
-	return renderer != NULL && lrg_mesh_renderer_component_get_mesh_asset (LRG_MESH_RENDERER_COMPONENT (renderer)) != NULL;
+	if (renderer == NULL)
+		return FALSE;
+	mesh = LRG_MESH_RENDERER_COMPONENT (renderer);
+	return lrg_mesh_renderer_component_get_mesh_asset (mesh) != NULL || lrg_mesh_renderer_component_get_model (mesh) != NULL ||
+	       lrg_mesh_renderer_component_get_mesh_data (mesh) != NULL;
 }
 
 static gboolean
@@ -702,6 +724,7 @@ static void
 find_pieces (LrgCrumpleLook     *self,
              LrgEntity3D        *entity,
              const gfloat       *to,
+             gint                rider,
              LrgCrumpleLookSkip  skip,
              gpointer            data)
 {
@@ -717,6 +740,7 @@ find_pieces (LrgCrumpleLook     *self,
 		{
 			piece->of = self;
 			piece->pane = find_pane (entity);
+			piece->rider = rider;
 			piece->revision = 1;
 			piece->parts = g_array_new (FALSE, FALSE, sizeof (Part));
 			g_set_weak_pointer (&piece->renderer, LRG_MESH_RENDERER_COMPONENT (renderer));
@@ -729,26 +753,27 @@ find_pieces (LrgCrumpleLook     *self,
 	{
 		LrgEntity3D *child = lrg_entity3d_get_child (entity, i);
 		gfloat       own[16], all[16];
+		gint         carried = rider;
 
 		if (skip != NULL && skip (child, data))
 			continue;
-		if (!bends_below (child, skip, data))
+		if (rider < 0 && !bends_below (child, skip, data))
 		{
-			Rider rider;
+			Rider stiff;
 
-			memset (&rider, 0, sizeof rider);
-			if (!lrg_math3d_invert (to, rider.back))
+			memset (&stiff, 0, sizeof stiff);
+			if (!lrg_math3d_invert (to, stiff.back))
 				continue;
-			memcpy (rider.to, to, sizeof rider.to);
-			lrg_entity3d_get_position (child, rider.at);
-			lrg_entity3d_get_rotation (child, rider.turn);
-			g_array_append_val (self->riders, rider);
-			g_set_weak_pointer (&g_array_index (self->riders, Rider, self->riders->len - 1).entity, child);
-			continue;
+			memcpy (stiff.to, to, sizeof stiff.to);
+			lrg_entity3d_get_position (child, stiff.at);
+			lrg_entity3d_get_rotation (child, stiff.turn);
+			g_array_append_val (self->riders, stiff);
+			carried = (gint) self->riders->len - 1;
+			g_set_weak_pointer (&g_array_index (self->riders, Rider, carried).entity, child);
 		}
 		lrg_entity3d_get_local_matrix (child, own);
 		lrg_math3d_multiply (to, own, all);
-		find_pieces (self, child, all, skip, data);
+		find_pieces (self, child, all, carried, skip, data);
 	}
 }
 
@@ -777,7 +802,7 @@ _lrg_crumple_look_new (LrgEntity3D        *car,
 	lrg_material_set_metallic (self->cracks, 0.0f);
 	/* weak pointers point into it, so it never grows */
 	self->riders = g_array_sized_new (FALSE, FALSE, sizeof (Rider), count_entities (car));
-	find_pieces (self, car, same, skip, data);
+	find_pieces (self, car, same, -1, skip, data);
 	return self;
 }
 
@@ -790,16 +815,7 @@ _lrg_crumple_look_free (LrgCrumpleLook *self)
 		return;
 	g_ptr_array_unref (self->pieces);
 	for (i = 0; i < self->riders->len; i++)
-	{
-		Rider *rider = &g_array_index (self->riders, Rider, i);
-
-		if (rider->entity != NULL && rider->moved)
-		{
-			lrg_entity3d_set_position (rider->entity, rider->at);
-			lrg_entity3d_set_rotation (rider->entity, rider->turn);
-		}
-		g_clear_weak_pointer (&rider->entity);
-	}
+		drop_rider (&g_array_index (self->riders, Rider, i));
 	g_array_unref (self->riders);
 	g_clear_object (&self->cracks);
 	g_free (self->moved);

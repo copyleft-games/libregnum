@@ -26,6 +26,8 @@ In a level file:
       children: [{name: wheel-front-left}]
 ```
 
+Trailers, ropes and winches (0.49): `coupling3d` (on the car, `target-guid` = trailer, both vehicle files say `tows`/`towed`), `tow-line3d`, `vehicle-winch3d`, `tow-anchor3d`; `vehicle problems` tells how far a hitch is off. Reference: `docs/modules/automotive/towing.org`.
+
 ## Drive it
 
 ```bash

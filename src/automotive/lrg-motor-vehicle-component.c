@@ -38,6 +38,7 @@
 #include "lrg-drive-private.h"
 #include "lrg-motor-vehicle-component.h"
 #include "lrg-restraint-look-private.h"
+#include "lrg-tow-gear-private.h"
 #include "lrg-tire-look-private.h"
 
 #define STATE_VERSION 1
@@ -87,6 +88,8 @@ struct _LrgMotorVehicleComponent
 	gboolean             sinks;       /* into ground that gives */
 	gboolean            running;
 	gboolean            tires_give;  /* also to look at */
+	gboolean            feels;       /* what others do to it, within its small steps */
+	guint               pulls;       /* how many things hang on it that want that */
 	LrgMotorControls    controls;
 	LrgGearboxMode      mode;
 	LrgCarSwitches      switches;
@@ -192,6 +195,7 @@ enum
 	PROP_CHARGE,
 	PROP_WHEEL_ANGLE,
 	PROP_TIRES_GIVE,
+	PROP_FEELS_OTHERS,
 	N_PROPS
 };
 
@@ -549,7 +553,20 @@ ensure_vehicle (LrgMotorVehicleComponent *self)
 	lrg_motor_vehicle_set_ground_func (self->vehicle, feel_surface, self, NULL);
 	lrg_gearbox_set_mode (lrg_motor_vehicle_get_gearbox (self->vehicle), self->mode);
 	give_aids (self);
+	lrg_motor_vehicle_set_feels_others (self->vehicle, self->feels || self->pulls > 0);
 	return TRUE;
+}
+
+void
+_lrg_motor_vehicle_component_feel (LrgMotorVehicleComponent *self,
+                                   gboolean                  begins)
+{
+	if (begins)
+		self->pulls++;
+	else if (self->pulls > 0)
+		self->pulls--;
+	if (self->vehicle != NULL)
+		lrg_motor_vehicle_set_feels_others (self->vehicle, self->feels || self->pulls > 0);
 }
 
 static void
@@ -901,7 +918,8 @@ take_body (LrgMotorVehicleComponent *self,
 		g_warning ("motor-vehicle3d: %s", error->message);
 		g_clear_error (&error);
 	}
-	if (!self->begun && self->running)
+	/* a trailer has nothing to start */
+	if (!self->begun && self->running && !lrg_motor_vehicle_def_get_towed (self->def, NULL, NULL))
 		(void) lrg_motor_vehicle_start (self->vehicle);
 	self->begun = TRUE;
 	self->placed = FALSE;
@@ -1820,6 +1838,9 @@ lrg_motor_vehicle_component_get_property (GObject    *object,
 	case PROP_TIRES_GIVE:
 		g_value_set_boolean (value, self->tires_give);
 		break;
+	case PROP_FEELS_OTHERS:
+		g_value_set_boolean (value, self->feels);
+		break;
 	case PROP_WHEEL_ANGLE:
 		g_value_set_float (value, self->wheel_angle);
 		break;
@@ -1921,6 +1942,11 @@ lrg_motor_vehicle_component_set_property (GObject      *object,
 		break;
 	case PROP_RUNNING:
 		self->running = g_value_get_boolean (value);
+		break;
+	case PROP_FEELS_OTHERS:
+		self->feels = g_value_get_boolean (value);
+		if (self->vehicle != NULL)
+			lrg_motor_vehicle_set_feels_others (self->vehicle, self->feels || self->pulls > 0);
 		break;
 	case PROP_TIRES_GIVE:
 		self->tires_give = g_value_get_boolean (value);
@@ -2220,6 +2246,18 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	 * Since: 0.46
 	 */
 	properties[PROP_WHEEL_ANGLE] = g_param_spec_float ("wheel-angle", NULL, "Turn of the steering wheel (degrees)", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, ro);
+	/**
+	 * LrgMotorVehicleComponent:feels-others:
+	 *
+	 * Whether it counts within its small steps what other bodies do to it, see
+	 * lrg_motor_vehicle_set_feels_others(): for a load that lies on it.  A `coupling3d`, a
+	 * `tow-line3d` and a `vehicle-winch3d` have it so while they hang on it.
+	 *
+	 * Since: 0.49
+	 */
+	properties[PROP_FEELS_OTHERS] = g_param_spec_boolean ("feels-others", NULL, "Whether it counts what others do to it within its small steps", FALSE,
+	                                                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
 	/**
 	 * LrgMotorVehicleComponent:tires-give:
 	 *

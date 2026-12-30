@@ -142,5 +142,7 @@ Off, each costs one comparison where it would be asked. On, by step of 1/60 s, a
 | =mechanical-wear= | less than 1 us a step |
 | =cabin= | 1 us a step for a car |
 | =glass= | 20 to 30 us a step for a car, 45 kB |
+| =crumple= | nothing while it drives, 1.5 ms a step for a car that crashes |
+| =occupants= | nothing while it drives, 0.1 ms a step for each while it crashes |
 
 The last ones, from =fuel= on, are the [[file:../automotive/systems.org][systems of a vehicle]].

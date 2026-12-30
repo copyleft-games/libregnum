@@ -36,7 +36,10 @@
 
 static const gchar small_file[] =
 	"name: Small car\nmass: 1200\ncenter: [0.2, 0.5, 0]\ngearbox: {kind: automatic}\naxles:\n"
-	"  - {along: 1.3, driven: true, steer: 0.6}\n  - {along: -1.3}\n";
+	"  - {along: 1.3, driven: true, steer: 0.6}\n  - {along: -1.3}\ntows: {hitch: [-2.1, 0.42, 0]}\n";
+
+static const gchar trailer_file[] =
+	"name: Trailer\nmass: 700\ncenter: [0.1, 0.6, 0]\ntowed: {hitch: [3.0, 0.42, 0], brake: overrun}\naxles:\n  - {along: 0}\n";
 
 static const gchar small_prefab[] =
 	"# its parts lie in vehicles/common/part.txt\ntype: prefab\nname: small\nnodes:\n  - name: small\n"
@@ -867,6 +870,153 @@ test_inspector (EditorAppFixture *f,
 	g_assert_cmpstr (said (f, "aids"), ==, "steer-help");
 }
 
+/* ----- What hangs on a vehicle ----- */
+
+#define CAR_ID     "c1000000-0000-4000-8000-000000000001"
+#define TRAILER_ID "c1000000-0000-4000-8000-000000000002"
+
+/* a car with @part, and a trailer whose hitch is at that of the car when it is at -5.1 */
+static gchar *
+rig (const gchar *part,
+     const gchar *at,
+     const gchar *more)
+{
+	return g_strdup_printf (LEVEL ROAD
+	                        "  - name: Car\n    guid: " CAR_ID "\n    components:\n" MOVES BOX
+	                        "      - {type: motor-vehicle3d, props: {vehicle-path: small}}\n%s    children:\n" HUBS
+	                        "  - name: Trailer\n    guid: " TRAILER_ID "\n    transform: {location: [%s, 0, 0]}\n    components:\n" MOVES
+	                        "      - {type: collider3d, props: {kind: box, half-extent-x: 1.2, half-extent-y: 0.3, half-extent-z: 0.8, offset-y: 0.75}}\n"
+	                        "      - {type: motor-vehicle3d, props: {vehicle-path: trailer}}\n    children:\n"
+	                        "      - {name: hub-1-left}\n%s", part, at, more);
+}
+
+#define PART(type, props) "      - {type: " type ", props: {" props "}}\n"
+
+static void
+test_towing (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	static const struct { const gchar *part; const gchar *at; const gchar *more; const gchar *kind; } cases[] = {
+		{ PART ("coupling3d", "target-guid: " TRAILER_ID), "-5.1", "", NULL },
+		{ PART ("coupling3d", "target-guid: " TRAILER_ID), "-7", "", "hitch-apart" },
+		{ PART ("coupling3d", "target-guid: " TRAILER_ID ", locked: false"), "-7", "", NULL },
+		{ PART ("coupling3d", "strength: 0"), "-5.1", "", "tow-no-target" },
+		{ PART ("coupling3d", "target-guid: c1000000-0000-4000-8000-00000000dead"), "-5.1", "", "tow-no-target" },
+		{ PART ("tow-line3d", "target-guid: " CAR_ID), "-5.1", "", "tow-same" },
+		{ PART ("tow-line3d", "target-guid: " TRAILER_ID ", length: 6"), "-5.1", "", NULL },
+		{ PART ("tow-line3d", "target-guid: " TRAILER_ID ", length: 3"), "-5.1", "", "rope-short" },
+		{ PART ("tow-line3d", "target-guid: " TRAILER_ID ", length: 6, falls: 2"), "-5.1", "", "rope-short" },
+		{ PART ("vehicle-winch3d", "hooked: true, to-x: 20"), "-5.1", "", NULL },
+		{ PART ("vehicle-winch3d", "hooked: true, to-x: 60"), "-5.1", "", "rope-short" },
+		{ PART ("vehicle-winch3d", "to-x: 60"), "-5.1", "", NULL },
+		{ "", "-5.1", "  - name: Tree\n    components:\n      - {type: tow-anchor3d}\n", NULL },
+		{ "", "-5.1", "  - name: Tree\n    components:\n      - {type: rigid-body3d, props: {body-kind: static}}\n      - {type: tow-anchor3d}\n", "anchor-body" },
+		{ "", "-5.1", "  - name: Loose\n    components:\n      - {type: tow-line3d}\n", "tow-no-body" }
+	};
+	static const struct { const gchar *type; GType (*get) (void); } parts[] = {
+		{ "tow-anchor3d", lrg_tow_anchor_component_get_type }, { "tow-line3d", lrg_tow_line_component_get_type },
+		{ "vehicle-winch3d", lrg_vehicle_winch_component_get_type }, { "coupling3d", lrg_coupling_component_get_type }
+	};
+	g_autoptr(LrgDebugDraw) draw = lrg_debug_draw_new ();
+	g_autoptr(JsonNode)     keep = NULL;
+	LrgEditorVehiclePanel  *panel;
+	JsonObject             *o;
+	guint                   none;
+	guint                   i;
+	guint                   k;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autofree gchar *text = rig (cases[i].part, cases[i].at, cases[i].more);
+
+		open_level (f, text);
+		if (problems (f, NULL) != (cases[i].kind != NULL ? 1u : 0u) || (cases[i].kind != NULL && problems (f, cases[i].kind) != 1u))
+			g_error ("case %u should find %s alone", i, cases[i].kind != NULL ? cases[i].kind : "nothing");
+	}
+
+	/* lines show where they lead, also with nothing selected; not when lines are off */
+	{
+		g_autofree gchar *plain = rig ("", "-5.1", "");
+		g_autofree gchar *text = rig (PART ("tow-line3d", "target-guid: " TRAILER_ID ", length: 6"), "-5.1",
+		                              "  - name: Tree\n    components:\n      - {type: tow-anchor3d}\n");
+
+		open_level (f, plain);
+		panel = lrg_editor_vehicle_panel_find (f->app);
+		lrg_editor_vehicle_panel_set_lines (panel, TRUE);
+		none = lrg_editor_vehicle_panel_record_overlay (panel, draw);
+		open_level (f, text);
+		g_assert_cmpuint (lrg_editor_vehicle_panel_record_overlay (panel, draw), >=, none + 5u);
+		lrg_editor_vehicle_panel_set_lines (panel, FALSE);
+		g_assert_cmpuint (lrg_editor_vehicle_panel_record_overlay (panel, draw), ==, 0);
+		lrg_editor_vehicle_panel_set_lines (panel, TRUE);
+	}
+
+	/* each can be edited, with a name that says what it is, and each preset can be taken */
+	{
+		g_autofree gchar *text = rig (PART ("coupling3d", "target-guid: " TRAILER_ID) PART ("tow-line3d", "length: 1") PART ("vehicle-winch3d", "falls: 1")
+		                              PART ("tow-anchor3d", "kind: tree"), "-5.1", "");
+		LrgNode          *n;
+
+		open_level (f, text);
+		n = node (f, "Car");
+		o = ask (f, "{'id':4,'method':'vehicle.presets'}", &keep);
+		for (k = 0; k < G_N_ELEMENTS (parts); k++)
+		{
+			g_autoptr(LrgEditorNodeSource) source = lrg_editor_node_source_new (f->editor, n, LRG_EDITOR_NODE_SECTION_COMPONENT, parts[k].type);
+			g_autoptr(GTypeClass)          klass = g_type_class_ref (parts[k].get ());
+			g_autofree GParamSpec        **specs = NULL;
+			JsonArray                     *names;
+			guint                          n_specs = 0;
+
+			specs = g_object_class_list_properties (G_OBJECT_CLASS (klass), &n_specs);
+			for (i = 0; i < n_specs; i++)
+			{
+				g_autoptr(LrgPropertyInfo) row = NULL;
+
+				if (specs[i]->owner_type != parts[k].get () || (specs[i]->flags & G_PARAM_WRITABLE) == 0)
+					continue;
+				row = lrg_property_source_find_property (LRG_PROPERTY_SOURCE (source), specs[i]->name);
+				if (row == NULL || !g_ascii_isupper (lrg_property_info_get_label (row)[0]))
+					g_error ("%s has no row for %s", parts[k].type, specs[i]->name);
+				if (g_ascii_strcasecmp (lrg_property_info_get_label (row), specs[i]->name) == 0)
+					g_assert_cmpstr (specs[i]->name, ==, "kind");
+			}
+			names = json_object_get_array_member (o, parts[k].type);
+			g_assert_cmpuint (json_array_get_length (names), >=, k == 3 ? 0 : 4);
+			for (i = 0; i < json_array_get_length (names); i++)
+			{
+				g_autofree gchar *line = g_strdup_printf ("{'id':5,'method':'air.preset','params':{'node':'Car','name':'%s'}}",
+				                                          json_array_get_string_element (names, i));
+
+				efx_ipc_ok (f, line);
+			}
+		}
+	}
+
+	/* and the rig drives as the editor says it does */
+	{
+		g_autofree gchar *text = rig (cases[0].part, "-5.1", "");
+		GObject          *coupling;
+		LrgWorld3D       *world;
+		gboolean          holds;
+
+		open_level (f, text);
+		g_assert_true (lrg_editor_app_activate_action (f->app, "play.start"));
+		efx_frames (f, 10);
+		world = lrg_editor_play_session_get_world3d (lrg_editor_app_get_play_session (f->app));
+		{
+			g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_COUPLING_COMPONENT);
+
+			g_assert_cmpuint (all->len, ==, 1);
+			coupling = g_ptr_array_index (all, 0);
+			g_object_get (coupling, "holds", &holds, NULL);
+			g_assert_true (holds);
+		}
+		g_assert_true (lrg_editor_app_activate_action (f->app, "play.stop"));
+		efx_frames (f, 2);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -888,6 +1038,11 @@ main (int   argc,
 	put_file (common, "part.txt", "common\n");
 	put_file (own, "small.vehicle.yaml", small_file);
 	put_file (own, "small.rprefab", small_prefab);
+	{
+		g_autofree gchar *trailer = g_build_filename (here, "trailer", NULL);
+
+		put_file (trailer, "trailer.vehicle.yaml", trailer_file);
+	}
 	put_file (broken, "broken.vehicle.yaml", "name: Broken\naxles: 7\n");
 	path = g_strconcat (here, G_SEARCHPATH_SEPARATOR_S, g_test_get_dir (G_TEST_DIST), "/../data/vehicles", NULL);
 	g_setenv ("LRG_VEHICLE_PATH", path, TRUE);
@@ -899,6 +1054,7 @@ main (int   argc,
 	g_test_add ("/editor-app-vehicle/create", EditorAppFixture, NULL, efx_setup, test_create, efx_teardown);
 	g_test_add ("/editor-app-vehicle/systems", EditorAppFixture, NULL, efx_setup, test_systems, efx_teardown);
 	g_test_add ("/editor-app-vehicle/inspector", EditorAppFixture, NULL, efx_setup, test_inspector, efx_teardown);
+	g_test_add ("/editor-app-vehicle/towing", EditorAppFixture, NULL, efx_setup, test_towing, efx_teardown);
 	g_test_add ("/editor-app-vehicle/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
 	g_test_add ("/editor-app-vehicle/drive", EditorAppFixture, NULL, efx_setup, test_drive, efx_teardown);
 	g_test_add ("/editor-app-vehicle/faults", EditorAppFixture, NULL, efx_setup, test_faults, efx_teardown);
