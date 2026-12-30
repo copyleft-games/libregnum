@@ -11,7 +11,7 @@ mass: 21000
 center: [-0.35, 1.15, 0]
 joints:
   - {node: upper, on: excavator, at: [0, 1.04, 0], axis: [0, 1, 0], drive: motor, speed: 1.2}
-  - {node: boom, on: upper, at: [0.15, 1.78, 0], axis: [0, 0, 1], limits: [-1.2566, 0.5585], drive: cylinders, speed: 0.45}
+  - {node: boom, on: upper, at: [0.15, 1.78, 0], axis: [0, 0, 1], limits: [-1.1519, 0.5585], drive: cylinders, speed: 0.45}
   - {node: stick, on: boom, at: [5.0863, 4.63, 0], axis: [0, 0, 1], limits: [-0.6981, 1.2566], drive: cylinders, speed: 0.7}
   - {node: bucket, on: stick, at: [5.5934, 1.7544, 0], axis: [0, 0, 1], limits: [-1.5708, 0.8727], drive: links, speed: 1.1}
 cylinders:
@@ -23,7 +23,7 @@ cylinders:
     to-node: boom
     to: [2.1917, 3.4437, 0.36]
     pin: [0, 0, 1]
-    length: [1.89, 3.0377]
+    length: [1.9169, 3.0377]
     bore: 0.1238
     rod-diameter: 0.092
     moves: boom
@@ -35,7 +35,7 @@ cylinders:
     to-node: boom
     to: [2.1917, 3.4437, -0.36]
     pin: [0, 0, 1]
-    length: [1.89, 3.0377]
+    length: [1.9169, 3.0377]
     bore: 0.1238
     rod-diameter: 0.092
     moves: boom

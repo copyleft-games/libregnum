@@ -22,10 +22,10 @@ shape:
                 - {type: box, size: [0.03, 0.155, 1.9], location: [-1.02, 0.7125, 0]}
                 - {type: box, size: [0.03, 0.62, 1.9], location: [0.84, 0.93, 0]}
                 - {type: box, size: [1.86, 0.17, 0.24], round: 0.04, location: [-0.09, 0.72, 0], color: [0.045, 0.045, 0.048]}
-                - {type: cylinder, radius: 0.557, height: 0.5, location: [1.4, 0.515, 0.65], rotation: [1.5708, 0, 0]}
-                - {type: cylinder, radius: 0.557, height: 0.5, location: [1.4, 0.515, -0.65], rotation: [1.5708, 0, 0]}
-                - {type: cylinder, radius: 0.557, height: 0.5, location: [-1.4, 0.515, 0.65], rotation: [1.5708, 0, 0]}
-                - {type: cylinder, radius: 0.557, height: 0.5, location: [-1.4, 0.515, -0.65], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.569, height: 0.5, location: [1.4, 0.515, 0.65], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.569, height: 0.5, location: [1.4, 0.515, -0.65], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.569, height: 0.5, location: [-1.4, 0.515, 0.65], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.569, height: 0.5, location: [-1.4, 0.515, -0.65], rotation: [1.5708, 0, 0]}
             - type: round
               distance: -0.036
               children:

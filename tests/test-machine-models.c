@@ -1044,6 +1044,28 @@ test_apart (gconstpointer data)
 	{
 		go_to_middle (&model);
 		faults += count_faults (&model, &moves, FALSE, "in the middle");
+		/* and with every joint at one of its ends */
+		for (i = 0; i < 1u << count_of (model.map, "joints"); i++)
+		{
+			g_autofree gchar *pose = g_strdup_printf ("ends %u", i);
+			gboolean          again = FALSE;
+
+			for (k = 0; k < count_of (model.map, "joints"); k++)
+			{
+				YamlMapping *joint = item_of (model.map, "joints", k);
+				gfloat       limits[2] = { 0.0f, 0.0f };
+
+				if (yaml_mapping_has_member (joint, "limits"))
+					numbers_of (joint, "limits", limits, 2);
+				else if ((i & 1u << k) != 0)
+					again = TRUE;    /* it goes all round and has no ends */
+				set_joint (&model, joint, limits[(i & 1u << k) != 0 ? 1 : 0]);
+			}
+			if (again)
+				continue;
+			follow (&model);
+			faults += count_faults (&model, &moves, FALSE, pose);
+		}
 	}
 	for (i = 0; i < count_of (model.map, "axles"); i++)
 	{

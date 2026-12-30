@@ -909,6 +909,7 @@ def lamp(red: float, green: float, blue: float, glow: float = 1.0) -> list[Any]:
     return [{"type": "lamp3d", "props": {"on": False, "color-r": red, "color-g": green, "color-b": blue, "glow": glow}}]
 
 
+FLAT: tuple[str, ...] = ("body", "bonnet", "boot", "door-left", "door-right", "windscreen", "rear-window", "side-window-left", "side-window-right", "door-window-left", "door-window-right")
 SIDES: tuple[tuple[str, int], ...] = (("left", -1), ("right", 1))
 
 
@@ -916,6 +917,9 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     """All files of one car."""
 
     def mesh(part: str, comment: str, shape: Shape, origin: Any = (0, 0, 0), cell: float = 0.010, **more: Any) -> str:
+        # flat sides mirror evenly up to their rims only with hard edges
+        if car.v.get("flat") and part in FLAT:
+            more["crease"] = 30
         return f"vehicles/{name}/" + out.shape(name, part, comment, about(origin, shape), cell, **more)
 
     car.out = out
@@ -1062,7 +1066,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
             root.add(hub)
             if spec["strut"]:
                 root.add(Node(f"suspension-{where}", at, turned, mesh=common + f"suspension-{word_row}.mesh.yaml", material=common + "metal.rmat"))
-        mesh(spec["name"] + "-tire", f"The {word_row} tire, {spec['size']}, about its hub.", (mud_tire if spec.get("mud") else tire)(*spec["tire"]), cell=spec["cells"][0], simplify=0.0034 if spec.get("mud") else 0.0018, sharp=True, crease=30)
+        mesh(spec["name"] + "-tire", f"The {word_row} tire, {spec['size']}, about its hub.", (mud_tire if spec.get("mud") else tire)(*spec["tire"]), cell=spec["cells"][0], simplify=0.0018, sharp=True, crease=30)
         mesh(spec["name"] + "-rim", f"The {word_row} rim about its hub, its face toward +Z.", rim_shape(*spec["rim"]), cell=spec["cells"][1], simplify=0.0009, sharp=True)
         mesh(spec["name"] + "-disc", f"The {word_row} brake disc.", disc(spec["disc"]), cell=0.005, simplify=0.0013, sharp=True, crease=30)
         mesh(spec["name"] + "-caliper", f"The {word_row} brake caliper, at the front of the disc.", caliper(spec["disc"]), cell=0.006, simplify=0.0005)
@@ -1959,7 +1963,7 @@ def excavator(out: Writer) -> Machine:
     body = cut(body, prism([(4.98, -0.6), (6.2, -0.6), (6.2, 0.8), (5.10, 0.8)], -0.166, 0.166))
     welds: Shape = union(tube("z", 0.055, 0.50), tube("z", 0.055, 0.50, (far, 0, 0)), color=[0.24, 0.24, 0.25])
     m.part("upper", "boom", "The boom about the pin at its foot.", union(union(body, welds, rot=(0, 0, up)), loc=boom_pin), yellow, boom_pin, 0.016, 0.0009)
-    m.joint("boom", (0, 0, 1), (math.radians(-72), math.radians(32)), "cylinders", 0.45)
+    m.joint("boom", (0, 0, 1), (math.radians(-66), math.radians(32)), "cylinders", 0.45)
     pipes: Shape = union(
         *[hose([(0.16, 0.24, z), (0.55, 0.40, z), (1.45, 0.655, z), (2.12, 0.845, z), (2.42, 0.845, z)], 0.015) for z in (-0.17, -0.12, 0.12, 0.17)],
         *[hose([(2.42, 0.845, s * z), (2.70, 0.835, s * z), (3.38, 0.80, s * z), (4.55, 0.475, s * z), (4.95, 0.345, s * z)], 0.013) for z in (0.150, 0.185) for s in (1, -1)],
@@ -1985,7 +1989,7 @@ def excavator(out: Writer) -> Machine:
         prism([(0.25, -0.150), (1.90, -0.105), (2.95, -0.095), (3.01, 0.0), (2.95, 0.085), (1.90, 0.150), (0.25, 0.275)], -half, half),
         tube("z", 0.155, 0.32), tube("z", 0.105, 0.34, (span, 0, 0)), tube("z", 0.085, 0.31, (2.42, 0.03, 0)),
         lug((0.55, 0.42, 0.0), (0.58, 0.18, 0.0), 0.075, 0.080, 0.035))
-    arm = cut(arm, box((0.50, 0.40, 0.176), (-0.95, 0.03, 0)))
+    arm = cut(arm, box((0.62, 0.40, 0.176), (-0.89, 0.03, 0)))
     m.part("boom", "stick", "The stick about the pin at the end of the boom.", union(union(arm, tube("z", 0.040, 0.32, (-0.85, 0.05, 0), color=[0.24, 0.24, 0.25]), rot=(0, 0, down)), loc=stick_pin), yellow, stick_pin, 0.014, 0.0008)
     m.joint("stick", (0, 0, 1), (math.radians(-40), math.radians(72)), "cylinders", 0.70)
     m.part("stick", "stick-trim", "Hoses along the stick.", union(union(
@@ -2026,7 +2030,7 @@ def excavator(out: Writer) -> Machine:
     # the cylinders
     for word, foot in zip(("right", "left"), boom_foot):
         end: Point3 = (boom_eye[0], boom_eye[1], foot[2])
-        m.cylinder(f"boom-cylinder-{word}", "upper", foot, "boom", end, reach(foot, end, boom_pin, "z", (math.radians(-72), math.radians(32))), 0.072, 0.046, 1.72, "boom")
+        m.cylinder(f"boom-cylinder-{word}", "upper", foot, "boom", end, reach(foot, end, boom_pin, "z", (math.radians(-66), math.radians(32))), 0.072, 0.046, 1.72, "boom")
     m.cylinder("stick-cylinder", "boom", stick_base, "stick", stick_eye, reach(stick_base, stick_eye, stick_pin, "z", (math.radians(-40), math.radians(72))), 0.082, 0.050, 2.34, "stick")
     lengths: list[float] = []
     for i in range(101):
@@ -2130,7 +2134,7 @@ class OffRoader(Car):
     def under(self) -> Shape:
         """The floor and wheel houses of the body, and the ladder frame that it stands on."""
         inside: Shape = grow(-0.036, self.solid())
-        wells: list[Shape] = [tube("z", r + 0.022, 0.50, (x, y, s * (self.well + 0.25))) for x, y, r, _ in self.arches for s in (1, -1)]
+        wells: list[Shape] = [tube("z", r + 0.034, 0.50, (x, y, s * (self.well + 0.25))) for x, y, r, _ in self.arches for s in (1, -1)]
         holes: list[Shape] = [tube("z", r + 0.006, 0.60, (x, y, s * (self.well + 0.31))) for x, y, r, _ in self.arches for s in (1, -1)]
         x0, x1 = self.cabin_x
         low, high = self.floor + 0.05, self.floor + 0.175
@@ -2264,7 +2268,8 @@ def mud_tire(radius: float, wide: float, rim: float, levels: int, tread: float) 
         # bars down the side
         blocks.append(union(box((0.075, step * 0.26, 0.016), (radius - 0.052, 0, s * (half - 0.010)), rot=(0, -s * 0.22, 0), round_=0.004), rot=(0, 0, -0.25 * step / radius)))
     crown: Shape = both(tube("z", radius, wide, round_=0.014), fold(levels, union(*blocks)))
-    ribs: list[Shape] = [mirror(ring("z", rim + up, 0.007, (0, 0, wide * out))) for up, out in ((0.014, 0.470), (0.060, 0.4915), (0.110, 0.4925))]
+    # one that guards the rim, one below the blocks
+    ribs: list[Shape] = [mirror(ring("z", rim + up, 0.013, (0, 0, wide * out))) for up, out in ((0.020, 0.462), (0.105, 0.478))]
     return union(solid, crown, *ribs, color=[0.017, 0.017, 0.018])
 
 
@@ -2297,7 +2302,7 @@ def offroader() -> Car:
         wheel_at=(0.185, 1.26), column=1.15, rear_seat=(-1.12, 0.93, 0.84), mirror_in=(0.36, 1.755),
         wipers=(-0.60, -0.05), wiper_length=(0.50, 0.46),
         exhaust=exhaust_pipe([(0.95, 0.52, -0.20), (0.40, 0.52, -0.17), (-0.96, 0.555, -0.17), (-1.14, 0.705, -0.22), (-1.64, 0.705, -0.24), (-1.80, 0.555, -0.30), (-1.98, 0.560, -0.60)], 0.026, (-0.60, 0.555, -0.17), (0.44, 0.12, 0.18), 0.032),
-        bumper_material="vehicles/common/paint-dark.rmat", rim_material="vehicles/common/rim-dark.rmat", caliper_material="vehicles/common/metal.rmat",
+        flat=True, bumper_material="vehicles/common/paint-dark.rmat", rim_material="vehicles/common/rim-dark.rmat", caliper_material="vehicles/common/metal.rmat",
         wheels=(dict(name="front", hub=(1.40, 0.4445, 0.800), size="35x12.5R17", tire=(0.4445, 0.3175, 0.2159, 2, 0.022), rim=(0.2159, 0.240, 8, 0.0, 0.046, 0.030, 0.060), disc=0.155, inset=0.045, strut=False, mud=True, cells=(0.0075, 0.0056)),
                 dict(name="rear", hub=(-1.40, 0.4445, 0.800), size="35x12.5R17", tire=(0.4445, 0.3175, 0.2159, 2, 0.022), rim=(0.2159, 0.240, 8, 0.0, 0.046, 0.030, 0.060), disc=0.155, inset=0.045, strut=False, mud=True, cells=(0.0075, 0.0056))))
 

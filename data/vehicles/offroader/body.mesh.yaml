@@ -7,3 +7,4 @@
 shape: body.shape.yaml
 cell-size: 0.0085
 simplify: 0.00035
+crease: 30
