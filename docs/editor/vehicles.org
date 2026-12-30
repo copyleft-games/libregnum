@@ -107,6 +107,8 @@ The selected vehicle shows its axles, its wheels as circles, its tracks and its 
 | blue | one that is not, and the wheelbase |
 | light orange | where a rope, a winch or a coupling leads, of all in the level; not while it plays |
 | green | a =tow-anchor3d= |
+| light blue | a =drive-line3d= with its edges; where it looks for its way itself, only its places. Its racing line is not shown, only the road |
+| red, brown | where a =machine-operator3d= cuts, and where its earth goes |
 | yellow | the centre of mass, and the line from it down to the road |
 
 ** In the Inspector
@@ -128,7 +130,9 @@ The selected vehicle shows its axles, its wheels as circles, its tracks and its 
 
 =drive-surface3d= has the presets Asphalt, Wet asphalt, Gravel, Packed snow and Ice, with the numbers of [[file:../modules/automotive/component.org::#auto-level-surface][its page]].
 
-=tow-line3d=, =vehicle-winch3d= and =tow-anchor3d= have presets for common ropes, winches and anchors, see [[file:../modules/automotive/towing.org][Towing]].
+=tow-line3d=, =vehicle-winch3d= and =tow-anchor3d= have presets for common ropes, winches and anchors, see [[file:../modules/automotive/towing.org][Towing]]. =drive-line3d=, =motor-driver3d= and =machine-operator3d= have some for roads, races, convoys and machines, see [[file:../modules/automotive/ai.org][Drivers]].
+
+*Create Vehicle: Line to Drive* makes a line through four nodes. Move them, add more below it, or take some away: the line goes through them in their order.
 
 ** Check
 :PROPERTIES:
@@ -149,6 +153,11 @@ The selected vehicle shows its axles, its wheels as circles, its tracks and its 
 | =rope-short= | error, warning | the winch has not so much rope, or the rope begins with a jerk |
 | =hitch-apart= | warning | the trailer does not stand at the hitch: move it by what is said |
 | =no-hitch=, =hitch-kinds= | warning | a vehicle file does not say where the hitch is, or the two do not fit |
+| =line-points=, =line-short= | error, warning | a =drive-line3d= has places that cannot be read, or fewer than two (three to go round) |
+| =driver-no-car= | error | a =motor-driver3d= stands on the node of a =motor-vehicle3d= |
+| =driver-no-line= | error, warning | =line= is empty, or names no node with a =drive-line3d= |
+| =operator-no-machine= | error | a =machine-operator3d= stands on the node with the =track-drive3d= |
+| =operator-no-place=, =operator-near= | error, warning | =from= or =to= names no node, or they are less than 3 m apart |
 | =anchor-body= | warning | a =tow-anchor3d= on something with a body is not asked |
 | =no-trailer-file= | info | what is towed is no vehicle: no brakes, no lamps |
 | =wrong-name= | warning | a node that looks like a wheel by its name, and that no axle has |

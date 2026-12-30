@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-26T06:11:08-05:00
+#+updated: 2026-12-30T10:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,16 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.50.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-50-0
+:END:
+The last part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: drivers and net.
+- *Drivers* ([[file:modules/automotive/ai.org][page]]): =LrgMotorDriver= drives with pedals and a wheel: along a road, a racing line, in a queue, in a drift, and backward with a trailer. It locks differentials and rocks a car free. In a level: =motor-driver3d=.
+- *Lines* ([[file:modules/automotive/ai.org::#auto-ai-lines][page]]): =LrgDriveLine= is a road, a lane, a racing line or a way that is looked for round walls and soft ground (=lrg_drive_line_new_route()=, =lrg_ground_get_drive_cost()=). In a level: =drive-line3d=.
+- *Machines* ([[file:modules/automotive/ai.org::#auto-ai-machines][page]]): =machine-operator3d= pushes with a blade and digs with a bucket, for any machine that is built of the usual parts.
+- =lrg_traffic_agent_set_entity()= and =lrg_racing_3d_template_set_entity()=: traffic and the racing template with a =motor-vehicle3d=. Without it both are as they were.
 
 ** 0.49.0
 :PROPERTIES:

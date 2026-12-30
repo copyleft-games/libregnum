@@ -446,7 +446,8 @@ m_presets (LrgEditorServer  *server,
            gpointer          user_data,
            GError          **error)
 {
-	static const gchar *const types[] = { "motor-vehicle3d", "drive-surface3d", "tow-anchor3d", "tow-line3d", "vehicle-winch3d", "coupling3d" };
+	static const gchar *const types[] = { "motor-vehicle3d", "drive-surface3d", "tow-anchor3d", "tow-line3d", "vehicle-winch3d", "coupling3d",
+	                                     "drive-line3d", "motor-driver3d", "machine-operator3d" };
 	const gchar              *only;
 	JsonObject               *o;
 	guint                     t;

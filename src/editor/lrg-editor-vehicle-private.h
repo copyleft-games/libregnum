@@ -161,6 +161,22 @@ G_GNUC_INTERNAL void                    editor_towing_check   (LrgEditor    *edi
                                                                LrgNode      *below,
                                                                GArray       *out);
 
+/* ----- lrg-editor-drivers.c: drive-line3d, motor-driver3d, machine-operator3d ----- */
+
+G_GNUC_INTERNAL gboolean                editor_drivers_is_type   (const gchar *type);
+G_GNUC_INTERNAL const EditorAirField *  editor_drivers_field     (const gchar *type,
+                                                                  const gchar *property);
+G_GNUC_INTERNAL const EditorAirPreset * editor_drivers_presets   (const gchar *type,
+                                                                  guint       *out_n);
+/* each line with its edges, and where the machines work */
+G_GNUC_INTERNAL void                    editor_drivers_draw      (LrgEditor    *editor,
+                                                                  LrgDebugDraw *draw);
+/* adds to @out what will not work of those on @below and under it */
+G_GNUC_INTERNAL void                    editor_drivers_check     (LrgNode      *below,
+                                                                  GArray       *out);
+/* a line through four nodes that can be moved; (transfer full) */
+G_GNUC_INTERNAL LrgNode *               editor_drivers_make_line (void);
+
 /* ----- While it plays ----- */
 
 /* The vehicle of a node in a world that plays; NULL for none. */

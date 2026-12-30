@@ -2024,8 +2024,8 @@ static const ToolSpec tools[] = {
 	  ",\"overlap\":{\"type\":\"number\",\"minimum\":0.1,\"maximum\":1,\"description\":\"How much of that side is hit, 1\"},\"from\":{\"type\":\"string\",\"enum\":[\"left\",\"right\"],\"description\":\"Which part of it, with overlap\"},\"into\":{\"type\":\"string\",\"enum\":[\"wall\",\"block\",\"vehicle\"],\"description\":\"vehicle: the same one, coming as fast\"}"
 	  ",\"mass\":{\"type\":\"number\",\"description\":\"kg of a block, 1500\"},\"yields\":{\"type\":\"boolean\",\"description\":\"With a frame that crumples, true\"},\"belted\":{\"type\":\"boolean\",\"description\":\"true\"},\"seconds\":{\"type\":\"number\",\"minimum\":0.1,\"maximum\":5}", NULL },
 	{ "vehicle_presets", "vehicle.presets", TOOL_PASS, TRUE, FALSE,
-	  "Names of presets for motor-vehicle3d, drive-surface3d and what hangs on vehicles: tow-anchor3d, tow-line3d, vehicle-winch3d, coupling3d.",
-	  "\"type\":{\"type\":\"string\",\"enum\":[\"motor-vehicle3d\",\"drive-surface3d\",\"tow-anchor3d\",\"tow-line3d\",\"vehicle-winch3d\",\"coupling3d\"]}", NULL },
+	  "Names of presets for motor-vehicle3d, drive-surface3d what hangs on vehicles (tow-anchor3d, tow-line3d, vehicle-winch3d, coupling3d), and who drives them (drive-line3d, motor-driver3d, machine-operator3d).",
+	  "\"type\":{\"type\":\"string\",\"enum\":[\"motor-vehicle3d\",\"drive-surface3d\",\"tow-anchor3d\",\"tow-line3d\",\"vehicle-winch3d\",\"coupling3d\",\"drive-line3d\",\"motor-driver3d\",\"machine-operator3d\"]}", NULL },
 	{ "vehicle_preset", "air.preset", TOOL_PASS, FALSE, FALSE,
 	  "Apply a preset of vehicle_presets to a node's component. Undoable.",
 	  NODE_ARG ",\"name\":{\"type\":\"string\"},\"component\":{\"type\":\"integer\",\"description\":\"Index, when several have it\"}",

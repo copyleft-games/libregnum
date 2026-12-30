@@ -450,6 +450,23 @@ lrg_racing_3d_template_set_grip (template, 0.85f);
 gboolean grounded = lrg_racing_3d_template_is_grounded (template);
 #+end_src
 
+** A real vehicle (3D)
+:PROPERTIES:
+:CUSTOM_ID: racing-3d-entity
+:END:
+With =lrg_racing_3d_template_set_entity()= (since 0.50) the template races with a =motor-vehicle3d= of a level, with suspension, tires, engine and gearbox, in place of its own arcade car:
+
+#+begin_src C
+/* once the level is there */
+lrg_racing_3d_template_set_entity (template, lrg_world3d_find_by_name (world, "Car"));
+#+end_src
+
+- Keys and gamepad work its pedals through an =LrgVehicleController= (=lrg_racing_3d_template_get_controller()=); the space bar or the left face button is the hand brake. Before the start its brakes are on.
+- Position, rotation, speed, laps, checkpoints, cameras and the speedometer go on as before.
+- Top speed, brakes, grip and boost of the template do nothing meanwhile: they are those of the [[file:../../automotive/vehicle.org][vehicle]].
+- The game steps the world in its =fixed_update= and draws it; the template does not draw a box for the car.
+- For other cars in the race see [[file:../../automotive/ai.org][Drivers]].
+
 ** Boost System (3D)
 :PROPERTIES:
 :CUSTOM_ID: boost-system-3d

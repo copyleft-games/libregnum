@@ -3109,6 +3109,7 @@ SOURCES += \
 	src/editor/lrg-editor-server-ground.c \
 	src/editor/lrg-editor-vehicle.c \
 	src/editor/lrg-editor-towing.c \
+	src/editor/lrg-editor-drivers.c \
 	src/editor/lrg-editor-server-vehicle.c \
 	src/editor/lrg-editor-life.c \
 	src/editor/lrg-editor-server-life.c \

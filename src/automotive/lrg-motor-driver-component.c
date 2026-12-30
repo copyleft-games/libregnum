@@ -768,11 +768,11 @@ lrg_motor_driver_component_class_init (LrgMotorDriverComponentClass *klass)
 	/**
 	 * LrgMotorDriverComponent:tries:
 	 *
-	 * How often it rocks to and fro before it gives up; 0: never does.
+	 * How often it rocks to and fro before it gives up; 0: it does not rock, and never gives up.
 	 *
 	 * Since: 0.50
 	 */
-	properties[PROP_TRIES] = g_param_spec_uint ("tries", NULL, "Rocks free so often before it gives up, 0: for ever", 0, 1000, 6, rw);
+	properties[PROP_TRIES] = g_param_spec_uint ("tries", NULL, "Rocks free so often before it gives up, 0: does neither", 0, 1000, 6, rw);
 
 	/**
 	 * LrgMotorDriverComponent:state:

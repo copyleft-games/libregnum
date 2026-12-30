@@ -1211,7 +1211,10 @@ lrg_editor_vehicle_panel_record_overlay (LrgEditorVehiclePanel *self,
 	/* what hangs on what is seen without any vehicle selected, but not in a level that plays:
 	 * there it is seen by itself */
 	if (self->lines && playing_world (self) == NULL)
+	{
 		editor_towing_draw (editor_of (self), draw);
+		editor_drivers_draw (editor_of (self), draw);
+	}
 	if (!frame_of (self, m))
 		return lrg_debug_draw_get_count (draw);
 	lrg_debug_draw_push (draw);
