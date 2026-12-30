@@ -286,6 +286,7 @@ TEST_SOURCES := \
 	test-car-wear.c \
 	test-car-exhaust.c \
 	test-car-brakes.c \
+	test-car-faults.c \
 	test-tire-air.c \
 	test-motor-vehicle-level.c \
 	test-vehicle-sound.c \

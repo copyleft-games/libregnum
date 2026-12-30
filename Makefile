@@ -2144,6 +2144,7 @@ SOURCES := \
 	src/ground/lrg-ground-blast.c \
 	src/ground/lrg-ground-weather.c \
 	src/automotive/lrg-car-system.c \
+	src/automotive/lrg-car-faults.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \
 	src/automotive/lrg-gauge-component.c \
