@@ -152,7 +152,7 @@ lrg_ground_feel_edge (LrgGround           *self,
 			continue;
 		which = _lrg_ground_get_soil_at_height (self, x + first * edge->ahead[0], z + first * edge->ahead[1], y, &tight);
 		out->depth += deep / n;
-		if (!lrg_ground_get_soil (self, which, &soil))
+		if (!_lrg_ground_get_cut (self, x + first * edge->ahead[0], z + first * edge->ahead[1], y, which, &soil))
 		{
 			/* the firm floor: it stops there */
 			out->down = HUGE_VAL;

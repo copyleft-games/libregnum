@@ -126,6 +126,43 @@ G_GNUC_INTERNAL void _lrg_ground_read (LrgGround     *self,
                                        guint          n_z,
                                        LrgGroundCell *cells);
 
+/* What a tread that reaches @depth below the top holds on to, with what weather made of it.
+ * Returns whether it is soil, snow or ice; else it is the firm floor. */
+G_GNUC_INTERNAL gboolean _lrg_ground_get_tread (LrgGround     *self,
+                                                gdouble        x,
+                                                gdouble        z,
+                                                gdouble        depth,
+                                                guint         *out_soil,
+                                                LrgGroundSoil *out);
+
+/* The same for an edge at height @y in soil @which.  Returns whether there is such a soil. */
+G_GNUC_INTERNAL gboolean _lrg_ground_get_cut (LrgGround     *self,
+                                              gdouble        x,
+                                              gdouble        z,
+                                              gdouble        y,
+                                              guint          which,
+                                              LrgGroundSoil *out);
+
+/* A place as weather made it, for drawing */
+typedef struct
+{
+	gfloat water;           /* m above the ground */
+	gfloat snow;            /* m */
+	guint8 wet;             /* 255: full of water */
+	guint8 frozen;          /* 255: hard frozen */
+	guint8 ice;             /* mm of it on top, 255: that or more */
+	guint8 spare;
+} LrgGroundDampCell;
+
+/* Looks at @n_x times @n_z columns from (@column, @row) on, row by row.  Makes no tile.
+ * Returns whether there is weather; without it all are 0. */
+G_GNUC_INTERNAL gboolean _lrg_ground_read_damp (LrgGround         *self,
+                                                gint               column,
+                                                gint               row,
+                                                guint              n_x,
+                                                guint              n_z,
+                                                LrgGroundDampCell *cells);
+
 /* Another number whenever anything in it is another */
 G_GNUC_INTERNAL guint _lrg_ground_get_revision (LrgGround *self);
 

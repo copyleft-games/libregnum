@@ -755,6 +755,7 @@
 #include "ground/lrg-ground-renderer.h"
 #include "ground/lrg-ground-spray.h"
 #include "ground/lrg-ground-blast.h"
+#include "ground/lrg-ground-weather.h"
 #include "automotive/lrg-motor-vehicle-def.h"
 #include "automotive/lrg-vehicle-systems.h"
 #include "automotive/lrg-motor-vehicle-component.h"

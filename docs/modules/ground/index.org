@@ -20,6 +20,7 @@
 - [[file:tires-in-soil.org][Tires in soil]]: how deep a wheel sinks, what drags and what pulls
 - [[file:tools.org][Blades and buckets]]: pushing, digging, and what it takes
 - [[file:blasts.org][Blasts]]: craters, their lips, and what flies out of them
+- [[file:snow-and-water.org][Snow and water]]: rain, mud, puddles, snow, ice and frost
 - [[file:drawing.org][Drawing]]: how ruts, prints and what flies from the wheels are drawn
 
 ** Quick start
@@ -175,7 +176,7 @@ The component is an =LrgSaveable= and an =LrgSimStateful=. Only touched tiles ar
 :END:
 - Columns: no overhangs, no tunnels. A trench wall stands or falls.
 - Whether a slope slides is up to the soil on top.
-- Mud does not creep back into a rut yet, and rain and frost do nothing to it yet.
+- Mud creeps back into a rut, and rain and frost change the ground, only where a program gives it [[file:snow-and-water.org][weather]].
 - One =ground3d= in a level; a second one warns and stays out.
 - After loading a saved game bodies that rest on it settle anew for some steps, so a run that was saved and loaded can differ from one that was not in the last digits.
 

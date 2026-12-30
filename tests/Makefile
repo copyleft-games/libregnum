@@ -299,6 +299,7 @@ TEST_SOURCES := \
 	test-ground-tool.c \
 	test-ground-blast.c \
 	test-ground-tool-level.c \
+	test-ground-weather.c \
 	test-track-drive.c \
 	test-machines-work.c \
 	test-ground-level.c \

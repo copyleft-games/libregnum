@@ -23,6 +23,7 @@
 
 #include "lrg-ground.h"
 #include "lrg-ground-private.h"
+#include "lrg-ground-core-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -32,10 +33,6 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
 
-#define TILE          LRG_GROUND_TILE
-#define LAYERS        LRG_GROUND_LAYERS
-#define SOILS         LRG_GROUND_SOILS
-#define MG            (1e6)             /* milligrams in a kilogram */
 #define FARTHEST      (1e6)             /* m from the middle */
 #define WIDEST        (256.0)           /* cells that one tool reaches */
 #define HEAVIEST      (1e9)             /* kg in one go */
@@ -43,41 +40,7 @@
 #define STARTS        (0.07)            /* rad steeper than where it stops; a guess, as in LrgHeap */
 #define PASSES        (8u)              /* of sliding in one step */
 #define STATE_VERSION (1u)
-
-typedef struct
-{
-	gint64 mass;                    /* mg */
-	gfloat thickness;               /* m */
-	gfloat borne;                   /* Pa */
-} Layer;
-
-typedef struct
-{
-	Layer  layers[LAYERS];
-	gfloat floor;
-	gfloat natural;                 /* m, its height before anything touched it */
-	guint8 soils[LAYERS];
-	guint8 n;
-} Column;
-
-typedef struct
-{
-	gint    x;                      /* in tiles */
-	gint    z;
-	guint   revision;
-	guint32 touched[TILE];          /* a bit for each column that may not be natural */
-	guint32 awake[TILE];            /* may slide */
-	guint32 moving[TILE];           /* is sliding */
-	Column  columns[TILE * TILE];
-} Tile;
-
-typedef struct
-{
-	gint64 natural;
-	gint64 added;
-	gint64 taken;
-	gint64 present;
-} Books;
+#define STATE_WEATHER (2u)              /* the same with weather */
 
 typedef struct
 {
@@ -86,27 +49,6 @@ typedef struct
 	guint  soil;
 	gint64 mass;
 } Flow;
-
-struct _LrgGround
-{
-	GObject             parent_instance;
-
-	gdouble             cell;
-	gdouble             area;
-	gdouble             gravity;
-	LrgGroundSoil       soils[SOILS];
-	guint               n_soils;
-	Books               books[SOILS];
-	LrgGroundCoverFunc  func;
-	gpointer            func_data;
-	GDestroyNotify      func_destroy;
-	GPtrArray          *tiles;      /* in order of z, x */
-	Tile               *last;       /* the one that was asked for last */
-	GArray             *leaves;     /* of Flow, while it slides */
-	GArray             *comes;
-	guint               revision;
-	guint64             work;
-};
 
 static void lrg_ground_stateful_init (LrgSimStatefulInterface *iface);
 
@@ -256,12 +198,13 @@ top_of (const Column *c)
 	return top;
 }
 
-/* What is at a place by nature. */
+/* What is at a place by nature; @damp: its water, or NULL. */
 static void
 make_column (LrgGround *self,
              gint       x,
              gint       z,
-             Column    *c)
+             Column    *c,
+             Damp      *damp)
 {
 	LrgGroundCover cover;
 	gdouble        deep = 0.0;
@@ -292,6 +235,8 @@ make_column (LrgGround *self,
 	}
 	c->floor = (gfloat) (cover.surface - deep);
 	c->natural = (gfloat) top_of (c);
+	if (self->weather != NULL)
+		_lrg_ground_weather_cover (self, c, damp);
 }
 
 /* Where a tile is among the others, or where it would be. */
@@ -347,6 +292,7 @@ need_tile (LrgGround *self,
            gint       z)
 {
 	Tile    *tile = find_tile (self, x, z);
+	Damp    *damps = NULL;
 	gboolean there;
 	guint    i;
 	guint    k;
@@ -357,17 +303,21 @@ need_tile (LrgGround *self,
 	tile->x = x;
 	tile->z = z;
 	tile->revision = ++self->revision;
+	if (self->weather != NULL)
+		damps = _lrg_ground_weather_add_tile (self, tile);
 	for (i = 0; i < TILE * TILE; i++)
 	{
 		Column *c = &tile->columns[i];
 
-		make_column (self, x * TILE + (gint) (i % TILE), z * TILE + (gint) (i / TILE), c);
+		make_column (self, x * TILE + (gint) (i % TILE), z * TILE + (gint) (i / TILE), c, damps != NULL ? &damps[i] : NULL);
 		for (k = 0; k < c->n; k++)
 		{
 			self->books[c->soils[k]].natural += c->layers[k].mass;
 			self->books[c->soils[k]].present += c->layers[k].mass;
 		}
 	}
+	if (damps != NULL)
+		_lrg_ground_weather_count_tile (self, tile);
 	g_ptr_array_insert (self->tiles, (gint) place_of (self, x, z, &there), tile);
 	self->last = tile;
 	return tile;
@@ -399,7 +349,7 @@ see_column (LrgGround *self,
 
 	if (tile != NULL)
 		return &tile->columns[(z - tz * TILE) * TILE + (x - tx * TILE)];
-	make_column (self, x, z, spare);
+	make_column (self, x, z, spare, NULL);
 	return spare;
 }
 
@@ -410,8 +360,11 @@ wake (LrgGround *self,
 {
 	const gint tx = floor_div (x, TILE);
 	const gint tz = floor_div (z, TILE);
+	Tile      *tile = need_tile (self, tx, tz);
 
-	need_tile (self, tx, tz)->awake[z - tz * TILE] |= 1u << (x - tx * TILE);
+	tile->awake[z - tz * TILE] |= 1u << (x - tx * TILE);
+	if (tile->sky != NULL)
+		_lrg_ground_weather_wake (tile, (guint) (z - tz * TILE), 1u << (x - tx * TILE));
 }
 
 /* A column is another now: it is drawn again, and it and those round it may slide. */
@@ -564,6 +517,8 @@ forget (LrgGround *self)
 	g_ptr_array_set_size (self->tiles, 0);
 	self->last = NULL;
 	memset (self->books, 0, sizeof self->books);
+	if (self->weather != NULL)
+		_lrg_ground_weather_forget (self);
 	self->revision++;
 }
 
@@ -577,6 +532,7 @@ lrg_ground_finalize (GObject *object)
 	g_ptr_array_unref (self->tiles);
 	g_array_unref (self->leaves);
 	g_array_unref (self->comes);
+	_lrg_ground_weather_free (self);
 	G_OBJECT_CLASS (lrg_ground_parent_class)->finalize (object);
 }
 
@@ -592,7 +548,7 @@ lrg_ground_init (LrgGround *self)
 	self->cell = 0.1;
 	self->area = 0.01;
 	self->gravity = 9.80665;
-	self->tiles = g_ptr_array_new_with_free_func (g_free);
+	self->tiles = g_ptr_array_new_with_free_func (_lrg_ground_weather_free_tile);
 	self->leaves = g_array_new (FALSE, FALSE, sizeof (Flow));
 	self->comes = g_array_new (FALSE, FALSE, sizeof (Flow));
 }
@@ -778,7 +734,7 @@ _lrg_ground_read (LrgGround     *self,
 				cell->touched = (tile->touched[z - tz * TILE] >> (x - tx * TILE)) & 1u;
 			}
 			else
-				make_column (self, x, z, &spare);
+				make_column (self, x, z, &spare, NULL);
 			cell->height = (gfloat) top_of (c);
 			cell->natural = c->natural;
 			cell->soil = cell->below = G_MAXUINT8;
@@ -835,6 +791,8 @@ sink (LrgGround   *self,
       gdouble     *work)
 {
 	gdouble above = 0.0;            /* m of soil that the load has spread through */
+	gdouble under = 0.0;            /* m of that which are ground and not snow */
+	const gboolean weathered = IS_WEATHERED (c);
 	gdouble went = 0.0;
 	guint   i;
 
@@ -847,19 +805,42 @@ sink (LrgGround   *self,
 		const gdouble        long_z = 2.0 * print->half[1] + above;
 		const gdouble        p = pressure * 4.0 * print->half[0] * print->half[1] / (long_x * long_z);
 		const gdouble        now = layer->thickness;
+		const gdouble        width = MIN (long_x, long_z);
 		gdouble              then = now;
+		gdouble              bears = p;  /* what it will have borne */
+		gdouble              was = 0.0;
+		gdouble              deep = 0.0;
+		gboolean             gives = p > layer->borne;
 
-		if (p > layer->borne)
+		if (weathered && p > 0.0)
 		{
-			const gdouble width = MIN (long_x, long_z);
-			const gdouble was = lrg_ground_soil_get_sinkage (soil, width, layer->borne);
-			const gdouble deep = lrg_ground_soil_get_sinkage (soil, width, p);
+			/* What it has borne is kept as the way that it went, told in the strength that
+			 * it has by nature: so ground that got wet gives again. */
+			was = lrg_ground_soil_get_sinkage (soil, width, layer->borne);
+			deep = _lrg_ground_weather_get_sinkage (self, c, i, under, width, long_x * long_z, p);
+			gives = deep > was * (1.0 + 1e-6) + 1e-9;
+			if (gives && pushed != NULL)
+				bears = MIN ((soil->k_c / MAX (width, 1e-3) + soil->k_phi) * lrg_det_pow (deep, soil->n), 1e30);
+		}
+		else if (gives)
+		{
+			was = lrg_ground_soil_get_sinkage (soil, width, layer->borne);
+			deep = lrg_ground_soil_get_sinkage (soil, width, p);
+		}
+		if (gives)
+		{
 			/* how thick it was before it bore anything: now = h h / (h + was) */
 			const gdouble h = 0.5 * (now + sqrt (now * now + 4.0 * now * was));
 
 			then = MIN (h * h / (h + deep), now);
 			/* the mean of k z^n over the way, for the way that it is */
-			if (work != NULL && deep > was)
+			if (work != NULL && weathered)
+			{
+				const gdouble part = was / deep;
+
+				*work += (now - then) * p * (1.0 - part * lrg_det_pow (part, soil->n)) / ((soil->n + 1.0) * (1.0 - part));
+			}
+			else if (work != NULL && deep > was)
 				*work += (now - then) * (p * deep - layer->borne * was) / ((soil->n + 1.0) * (deep - was));
 			if (pushed != NULL)
 			{
@@ -871,7 +852,7 @@ sink (LrgGround   *self,
 				goes = CLAMP (layer->mass - (gint64) stays, 0, layer->mass);
 				*changed = TRUE;
 				pushed[c->soils[i]] += goes;
-				layer->borne = (gfloat) p;
+				layer->borne = (gfloat) bears;
 				layer->thickness = (gfloat) then;
 				layer->mass -= goes;
 				if (layer->mass <= 0 || !(layer->thickness > 0.0f))
@@ -884,6 +865,8 @@ sink (LrgGround   *self,
 			}
 			went += now - then;
 		}
+		if (weathered && !_lrg_ground_weather_is_snow (self, c->n > i ? c->soils[i] : G_MAXUINT))
+			under += then;
 		above += then;
 	}
 	return went;
@@ -1897,6 +1880,7 @@ slide (LrgGround *self,
 	const Column        *c = &tile->columns[row * TILE + (x - tile->x * TILE)];
 	const gdouble        thinnest = 0.004 * self->cell;
 	const LrgGroundSoil *soil;
+	LrgGroundSoil        now;
 	const Layer         *layer;
 	gdouble              over[8];
 	gdouble              worst = 0.0;
@@ -1916,6 +1900,11 @@ slide (LrgGround *self,
 		return FALSE;
 	layer = &c->layers[c->n - 1u];
 	soil = &self->soils[c->soils[c->n - 1u]];
+	if (IS_WEATHERED (c))
+	{
+		_lrg_ground_weather_get_strength (self, c, c->n - 1u, &now);
+		soil = &now;
+	}
 	density = (gdouble) layer->mass / (MG * self->area * layer->thickness);
 	stops = lrg_det_tan (soil->angle);
 	starts = lrg_det_tan (MIN (soil->angle + STARTS, 1.5));
@@ -2066,8 +2055,10 @@ drop_tile (LrgGround *self,
 	guint i;
 	guint k;
 
+	if (self->weather != NULL)
+		_lrg_ground_weather_drop_tile (self, tile);
 	/* all of it is natural */
-	for (i = 0; i < TILE * TILE; i++)
+	for (i = 0; i < TILE * TILE && self->weather == NULL; i++)
 		for (k = 0; k < tile->columns[i].n; k++)
 		{
 			self->books[tile->columns[i].soils[k]].natural -= tile->columns[i].layers[k].mass;
@@ -2110,6 +2101,7 @@ lrg_ground_reset (LrgGround *self,
 			const gint    iz = tile->z * TILE + (gint) (i / TILE);
 			const guint32 bit = 1u << (i % TILE);
 			Column       *c = &tile->columns[i];
+			Damp          fresh;
 
 			if (ix < low[0] || ix > high[0] || iz < low[1] || iz > high[1])
 			{
@@ -2128,7 +2120,9 @@ lrg_ground_reset (LrgGround *self,
 				self->books[c->soils[k]].taken += c->layers[k].mass;
 				self->books[c->soils[k]].present -= c->layers[k].mass;
 			}
-			make_column (self, ix, iz, c);
+			make_column (self, ix, iz, c, &fresh);
+			if (tile->sky != NULL)
+				_lrg_ground_weather_reset_column (self, tile, i, &fresh);
 			for (k = 0; k < c->n; k++)
 			{
 				self->books[c->soils[k]].added += c->layers[k].mass;
@@ -2263,7 +2257,7 @@ lrg_ground_save_state (LrgSimStateful *stateful,
 	guint      i;
 	guint      k;
 
-	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
+	lrg_state_buffer_write_uint32 (buffer, self->weather != NULL ? STATE_WEATHER : STATE_VERSION);
 	lrg_state_buffer_write_double (buffer, self->cell);
 	lrg_state_buffer_write_uint32 (buffer, self->n_soils);
 	for (i = 0; i < self->n_soils; i++)
@@ -2271,6 +2265,8 @@ lrg_ground_save_state (LrgSimStateful *stateful,
 		lrg_state_buffer_write_int64 (buffer, self->books[i].added);
 		lrg_state_buffer_write_int64 (buffer, self->books[i].taken);
 	}
+	if (self->weather != NULL)
+		_lrg_ground_weather_save (self, buffer);
 	lrg_state_buffer_write_uint32 (buffer, self->tiles->len);
 	for (t = 0; t < self->tiles->len; t++)
 	{
@@ -2283,6 +2279,12 @@ lrg_ground_save_state (LrgSimStateful *stateful,
 			lrg_state_buffer_write_uint32 (buffer, tile->touched[i]);
 			lrg_state_buffer_write_uint32 (buffer, tile->awake[i]);
 			lrg_state_buffer_write_uint32 (buffer, tile->moving[i]);
+		}
+		if (tile->sky != NULL)
+		{
+			/* weather comes to all of them */
+			_lrg_ground_weather_save_tile (self, tile, buffer);
+			continue;
 		}
 		for (i = 0; i < TILE * TILE; i++)
 		{
@@ -2359,7 +2361,7 @@ lrg_ground_load_state (LrgSimStateful  *stateful,
 
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	if (version != STATE_VERSION || cell != self->cell || n_soils != self->n_soils)
+	if ((version != STATE_VERSION && version != STATE_WEATHER) || cell != self->cell || n_soils != self->n_soils)
 	{
 		g_set_error (error, LRG_GROUND_ERROR, LRG_GROUND_ERROR_STATE,
 		             "The state is of another ground: version %u, cells of %g m and %u soils, not %u, %g and %u",
@@ -2375,10 +2377,20 @@ lrg_ground_load_state (LrgSimStateful  *stateful,
 	next->func = self->func;
 	next->func_data = self->func_data;
 	next->revision = self->revision;
+	_lrg_ground_weather_share_wettings (next, self);
 	for (i = 0; i < n_soils; i++)
 	{
 		next->books[i].added = lrg_state_buffer_read_int64 (buffer);
 		next->books[i].taken = lrg_state_buffer_read_int64 (buffer);
+	}
+	if (version == STATE_WEATHER)
+	{
+		const gchar *wrong = _lrg_ground_weather_load (next, buffer);
+
+		if (!lrg_state_buffer_check (buffer, error))
+			return FALSE;
+		if (wrong != NULL)
+			return bad_state (error, wrong);
 	}
 	n = lrg_state_buffer_read_uint32 (buffer);
 	for (t = 0; t < n; t++)
@@ -2402,6 +2414,16 @@ lrg_ground_load_state (LrgSimStateful  *stateful,
 			tile->awake[i] = lrg_state_buffer_read_uint32 (buffer);
 			tile->moving[i] = lrg_state_buffer_read_uint32 (buffer);
 		}
+		if (tile->sky != NULL)
+		{
+			const gchar *wrong = _lrg_ground_weather_load_tile (next, tile, buffer);
+
+			if (!lrg_state_buffer_check (buffer, error))
+				return FALSE;
+			if (wrong != NULL)
+				return bad_state (error, wrong);
+			continue;
+		}
 		for (i = 0; i < TILE * TILE; i++)
 		{
 			const gchar *wrong;
@@ -2418,6 +2440,13 @@ lrg_ground_load_state (LrgSimStateful  *stateful,
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	count (next, masses);
+	if (next->weather != NULL)
+	{
+		const gchar *wrong = _lrg_ground_weather_check_books (next);
+
+		if (wrong != NULL)
+			return bad_state (error, wrong);
+	}
 	for (i = 0; i < SOILS; i++)
 	{
 		next->books[i].present = masses[i];
@@ -2430,6 +2459,13 @@ lrg_ground_load_state (LrgSimStateful  *stateful,
 
 		self->tiles = next->tiles;
 		next->tiles = tiles;
+	}
+	{
+		/* a state without weather ends it */
+		Weather *weather = self->weather;
+
+		self->weather = next->weather;
+		next->weather = weather;
 	}
 	memcpy (self->books, next->books, sizeof self->books);
 	self->revision = next->revision;
@@ -2444,4 +2480,79 @@ lrg_ground_stateful_init (LrgSimStatefulInterface *iface)
 	iface->get_state_id = lrg_ground_get_state_id;
 	iface->save_state = lrg_ground_save_state;
 	iface->load_state = lrg_ground_load_state;
+}
+
+/* ==== for weather ==== */
+
+Column *
+_lrg_ground_core_find_column (LrgGround  *self,
+                              gint        x,
+                              gint        z,
+                              Tile      **out_tile)
+{
+	const gint tx = floor_div (x, TILE);
+	const gint tz = floor_div (z, TILE);
+	Tile      *tile = find_tile (self, tx, tz);
+
+	*out_tile = tile;
+	return tile != NULL ? &tile->columns[(z - tz * TILE) * TILE + (x - tx * TILE)] : NULL;
+}
+
+const Column *
+_lrg_ground_core_see_column (LrgGround *self,
+                             gint       x,
+                             gint       z,
+                             Column    *spare)
+{
+	return see_column (self, x, z, spare);
+}
+
+void
+_lrg_ground_core_make_column (LrgGround *self,
+                              gint       x,
+                              gint       z,
+                              Column    *c,
+                              Damp      *damp)
+{
+	make_column (self, x, z, c, damp);
+}
+
+gdouble
+_lrg_ground_core_get_top (const Column *c)
+{
+	return top_of (c);
+}
+
+void
+_lrg_ground_core_put (LrgGround *self,
+                      Column    *c,
+                      guint      soil,
+                      gint64     mass)
+{
+	put (self, c, soil, mass);
+}
+
+void
+_lrg_ground_core_take (Column *c,
+                       guint   which,
+                       gint64  mass)
+{
+	take (c, which, mass);
+}
+
+void
+_lrg_ground_core_thicken (Layer  *layer,
+                          gint64  mass,
+                          gdouble thickness,
+                          gdouble borne)
+{
+	thicken (layer, mass, thickness, borne);
+}
+
+void
+_lrg_ground_core_touch (LrgGround *self,
+                        gint       x,
+                        gint       z)
+{
+	touch (self, x, z);
 }
