@@ -48,6 +48,9 @@ make_bare (const gchar *folder,
 	return bare;
 }
 
+#define LOAD_GUID    "7c000000-0000-4000-8000-000000000002"
+#define TRAILER_GUID "7c000000-0000-4000-8000-000000000001"
+
 /*
  * Puts @name on ground that rises by @slope radians toward +X, with a block of @load kg
  * whose middle is @at m ahead of the origin and @high m above the ground.
@@ -73,9 +76,11 @@ start (Trip        *trip,
 	g_setenv ("LRG_VEHICLE_PATH", folder, TRUE);
 	g_string_append_printf (text, "  - name: Ground\n    transform: {location: [%.5f, %.5f, 0], rotation: [0, 0, %.6f]}\n"
 	                              "    physics: {body: static, shapes: [{kind: box, half_extents: [4500, 0.5, 200]}]}\n", s * 0.5, -c * 0.5, (gdouble) slope);
-	g_string_append_printf (text, "  - name: Truck\n    transform: {rotation: [0, 0, %.6f]}\n    prefab: {source: %s, storage: reference}\n", (gdouble) slope, bare);
+	g_string_append_printf (text, "  - name: Truck\n    transform: {rotation: [0, 0, %.6f]}\n    prefab: {source: %s, storage: reference%s\n", (gdouble) slope, bare,
+	                        more != NULL && strstr (more, TRAILER_GUID) != NULL ?
+	                        ", overrides: [components/+coupling3d]}\n    components:\n      - {type: coupling3d, props: {target-guid: " TRAILER_GUID "}}" : "}");
 	if (load > 0.0)
-		g_string_append_printf (text, "  - name: Load\n    transform: {location: [%.5f, %.5f, 0], rotation: [0, 0, %.6f]}\n"
+		g_string_append_printf (text, "  - name: Load\n    guid: " LOAD_GUID "\n    transform: {location: [%.5f, %.5f, 0], rotation: [0, 0, %.6f]}\n"
 		                              "    physics: {body: dynamic, mass: %.1f, friction: 0.9, linear_damping: 0, shapes: [{kind: box, half_extents: [1.55, 0.5, 1.12]}]}\n",
 		                        at * c - high * s, at * s + high * c, (gdouble) slope, load);
 	if (more != NULL)
@@ -513,6 +518,148 @@ test_trailers (void)
 	}
 }
 
+/* Puts the trailer behind the truck as its files say, on ground that rises, and hangs it on. */
+static LrgComponent *
+start_rig (Trip        *trip,
+           const gchar *truck,
+           const gchar *trailer,
+           gdouble      behind,
+           gdouble      slope,
+           gdouble      load)
+{
+	g_autofree gchar  *folder = g_test_build_filename (G_TEST_DIST, "..", "data", "vehicles", NULL);
+	g_autofree gchar  *bare = make_bare (folder, trailer);
+	g_autofree gchar  *more = g_strdup_printf ("  - name: Trailer\n    guid: %s\n    transform: {location: [%.5f, %.5f, 0], rotation: [0, 0, %.6f]}\n    prefab: {source: %s, storage: reference}\n",
+	                                           TRAILER_GUID, -behind * cos (slope), -behind * sin (slope), slope, bare);
+	guint              i;
+	LrgComponent      *coupling;
+
+	/* the load lies over the middle of the trailer, 1.44 m high, and 2 m ahead of its axles */
+	start (trip, truck, (gfloat) slope, load, 2.0 - behind, 1.95, NULL, more);
+	(void) g_unlink (bare);
+	coupling = lrg_entity3d_get_component (trip->entity, LRG_TYPE_COUPLING_COMPONENT);
+	g_assert_nonnull (coupling);
+	/* four chains across each other: what is only laid on it slides into the headboard at a full brake */
+	for (i = 0; load > 0.0 && i < 4; i++)
+	{
+		const gfloat              along = (i & 1) != 0 ? 1.0f : -1.0f, side = (i & 2) != 0 ? 1.0f : -1.0f;
+		g_autoptr(LrgComponent) chain = g_object_new (LRG_TYPE_TOW_LINE_COMPONENT, "kind", LRG_TOW_LINE_KIND_CHAIN, "target-guid", LOAD_GUID, "tighten", 10000.0f, "strength", 200000.0f,
+		                                              "from-x", 2.0f + along * 3.5f, "from-y", 1.44f, "from-z", side * 1.2f,
+		                                              "to-x", along * 1.5f, "to-y", 0.3f, "to-z", side * 1.12f, NULL);
+
+		lrg_entity3d_add_component (lrg_world3d_find_by_name (trip->world, "Trailer"), chain);
+	}
+	return coupling;
+}
+
+/* From the shipped files: hung on, up to 80 km/h, a full brake, and a stop on a hill of 10 %. */
+static void
+test_rigs (void)
+{
+	static const struct { const gchar *truck, *trailer; gdouble behind, load, reach; } rigs[] = {
+		{ "truck6x4", "trailer-semi", 9.72, 0.0, 0.25 }, { "truck6x4", "trailer-semi", 9.72, 15000.0, 0.25 }, { "truck6x6", "trailer-drawbar", 8.515, 0.0, 0.12 }
+	};
+	static const gchar *const on[] = { "fifth-wheel-point", "fifth-wheel-point", "hitch-point" };
+	static const gchar *const hangs[] = { "kingpin-point", "kingpin-point", "drawbar-point" };
+	guint i, k;
+
+	for (i = 0; i < G_N_ELEMENTS (rigs); i++)
+	{
+		const gdouble slope = atan (0.10);
+		Trip          trip;
+		LrgComponent *coupling;
+		LrgEntity3D  *trailer;
+		gfloat        a[3], b[3], angle, now;
+		gdouble       worst = 0.0, bent, took, stop, moved;
+		gboolean      holds;
+		guint         steps;
+
+		/* each on its own wheels: near enough to be hung on */
+		start (&trip, rigs[i].truck, 0.0f, 0.0, 0.0, 0.0, NULL, NULL);
+		g_object_set (trip.is, "hand-brake", 1.0f, "mode", LRG_GEARBOX_MODE_NEUTRAL, NULL);
+		play (&trip, 480);
+		lrg_entity3d_get_world_position (lrg_world3d_find_by_name (trip.world, on[i]), a);
+		finish (&trip);
+		start (&trip, rigs[i].trailer, 0.0f, 0.0, 0.0, 0.0, NULL, NULL);
+		g_object_set (trip.is, "hand-brake", 1.0f, NULL);
+		play (&trip, 480);
+		lrg_entity3d_get_world_position (lrg_world3d_find_by_name (trip.world, hangs[i]), b);
+		finish (&trip);
+		g_test_message ("%s stands %.3f m high, %s %.3f", on[i], (gdouble) a[1], hangs[i], (gdouble) b[1]);
+		g_assert_cmpfloat_with_epsilon (a[1], b[1], (gfloat) rigs[i].reach);
+
+		coupling = start_rig (&trip, rigs[i].truck, rigs[i].trailer, rigs[i].behind, 0.0, rigs[i].load);
+		trailer = lrg_world3d_find_by_name (trip.world, "Trailer");
+		play (&trip, 180);
+		g_object_get (coupling, "holds", &holds, NULL);
+		g_assert_true (holds);
+		unlock (&trip);
+		g_object_set (trip.is, "throttle", 1.0f, "mode", LRG_GEARBOX_MODE_DRIVE, NULL);
+		for (steps = 0; steps < 60 * 150 && get_number (&trip, "speed") < 80.0 / 3.6; steps++)
+		{
+			keep_lane (&trip);
+			play (&trip, 1);
+		}
+		took = steps / 60.0;
+		g_assert_cmpfloat (get_number (&trip, "speed"), >=, 80.0 / 3.6);
+		/* out of a swerve, so that the trailer hangs aside when it begins to push */
+		g_object_set (trip.is, "steer", 0.10f, NULL);
+		play (&trip, 40);
+		g_object_get (coupling, "angle", &angle, NULL);
+		bent = (gdouble) ABS (angle);
+		lrg_entity3d_get_world_position (trip.entity, a);
+		g_object_set (trip.is, "throttle", 0.0f, "brake", 1.0f, NULL);
+		for (steps = 0; steps < 60 * 20 && get_number (&trip, "speed") > 0.1; steps++)
+		{
+			keep_lane (&trip);
+			play (&trip, 1);
+			g_object_get (coupling, "angle", &angle, NULL);
+			worst = MAX (worst, (gdouble) ABS (angle));
+		}
+		lrg_entity3d_get_world_position (trip.entity, b);
+		stop = (gdouble) (b[0] - a[0]);
+		g_object_get (coupling, "holds", &holds, NULL);
+		g_test_message ("%s and %s with %.0f kg: %.1f s to 80 km/h, stops in %.1f m, bends %.2f degrees at first and %.2f at the most, %.2f at the end, %.2f m aside",
+		                rigs[i].truck, rigs[i].trailer, rigs[i].load, took, stop, bent, worst, (gdouble) ABS (angle), (gdouble) (b[2] - a[2]));
+		g_assert_true (holds);
+		g_assert_cmpfloat (bent, >, 0.2);
+		g_assert_cmpfloat (worst, <, 8.0);
+		g_assert_cmpfloat (ABS (b[2] - a[2]), <, 3.0f);
+		g_assert_cmpfloat (stop, <, 60.0);
+		g_assert_cmpfloat (stop, >, 25.0);
+		finish (&trip);
+
+		/* on the hill: the hand brakes of both hold them, and they drive off again */
+		coupling = start_rig (&trip, rigs[i].truck, rigs[i].trailer, rigs[i].behind, slope, rigs[i].load);
+		trailer = lrg_world3d_find_by_name (trip.world, "Trailer");
+		g_object_set (trip.is, "hand-brake", 1.0f, "mode", LRG_GEARBOX_MODE_NEUTRAL, NULL);
+		play (&trip, 240);
+		moved = 0.0;
+		for (k = 0; k < 2; k++)
+		{
+			LrgEntity3D *part = k == 0 ? trip.entity : trailer;
+
+			lrg_entity3d_get_world_position (part, a);
+			play (&trip, 600);
+			lrg_entity3d_get_world_position (part, b);
+			moved = MAX (moved, hypot (hypot ((gdouble) (b[0] - a[0]), (gdouble) (b[1] - a[1])), (gdouble) (b[2] - a[2])));
+		}
+		g_object_get (coupling, "holds", &holds, NULL);
+		g_assert_true (holds);
+		g_object_set (trip.is, "throttle", 1.0f, "mode", LRG_GEARBOX_MODE_DRIVE, NULL);
+		lrg_entity3d_get_world_position (trip.entity, b);
+		play (&trip, 30);
+		g_object_set (trip.is, "hand-brake", 0.0f, NULL);
+		play (&trip, 600);
+		now = (gfloat) get_number (&trip, "speed");
+		lrg_entity3d_get_world_position (trip.entity, a);
+		g_test_message ("  on 10 %%: moves %.4f m in 10 s, then is %.1f m on after 10 s, %.1f km/h", moved, (gdouble) (a[0] - b[0]), (gdouble) now * 3.6);
+		g_assert_cmpfloat (moved, <, 0.02);
+		g_assert_cmpfloat (now, >, 1.0f);
+		finish (&trip);
+	}
+}
+
 /* The coupling points of the trucks, which the pages name. */
 static void
 test_points (void)
@@ -688,6 +835,7 @@ main (int   argc,
 	g_test_add_func ("/trucks/weaves", test_weaves);
 	g_test_add_func ("/trucks/systems", test_systems);
 	g_test_add_func ("/trucks/trailers", test_trailers);
+	g_test_add_func ("/trucks/rigs", test_rigs);
 	g_test_add_func ("/trucks/points", test_points);
 	g_test_add_func ("/trucks/driver", test_driver);
 	g_test_add_func ("/trucks/cargo", test_cargo);

@@ -13,7 +13,9 @@ center: [2.1, 1.05, 0]
 inertia: [6500, 125000, 124000]
 drag_area: 2.0
 # the kingpin; without an engine the file is that of a trailer
-towed: {hitch: [7.7, 1.25, 0], kind: fifth-wheel, brake: air}
+# strength: the rule of the coupling (8 g T R / (T + R)) for 32 t laden behind 8.8 t; cargo is a body
+# of its own, so without it only the empty 7 t would count
+towed: {hitch: [7.7, 1.25, 0], kind: fifth-wheel, brake: air, strength: 540000}
 # bags of air, as springs that do not level themselves; the axles do not share their load
 axles:
   - along: 1.31

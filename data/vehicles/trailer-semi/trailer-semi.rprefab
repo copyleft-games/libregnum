@@ -107,8 +107,8 @@ nodes:
         - {kind: box, half_extents: [6.8, 0.095, 1.275], offset: [2.5, 1.345, 0]}
         - {kind: box, half_extents: [4.575, 0.13, 0.57], offset: [0.28, 1.11, 0]}
         - {kind: box, half_extents: [0.03, 0.59, 1.275], offset: [9.27, 2.03, 0]}
-        - {kind: box, half_extents: [0.13, 0.3, 0.12], offset: [5.05, 0.7, 0.68]}
-        - {kind: box, half_extents: [0.13, 0.3, 0.12], offset: [5.05, 0.7, -0.68]}
+        - {kind: box, half_extents: [0.13, 0.45, 0.12], offset: [5.05, 0.55, 0.68]}
+        - {kind: box, half_extents: [0.13, 0.45, 0.12], offset: [5.05, 0.55, -0.68]}
         - {kind: box, half_extents: [0.05, 0.06, 1.2], offset: [-4.2, 0.52, 0]}
     components:
       - {type: motor-vehicle3d, props: {vehicle-path: trailer-semi}}

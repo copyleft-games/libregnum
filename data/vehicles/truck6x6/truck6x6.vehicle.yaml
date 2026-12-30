@@ -33,6 +33,8 @@ axles:
     steer: 0.58
     brake: 14000
     sharing: {kind: locked}
+    # the differential, as large as in the model: it rubs on what is between the wheels
+    housing: 0.2
     suspension: {kind: solid, spring: leaf, rate: 280000, bump: 14000, rebound: 22000, friction: 1500, track: 2.05, spring_base: 1.01, wheel_mass: 550, travel_up: 0.11, travel_down: 0.16}
   # the walking beam: this axle shares its load with the next
   - along: -1.3
@@ -43,6 +45,7 @@ axles:
     brake: 14000
     hand_brake: 12000
     sharing: {kind: locked}
+    housing: 0.2
     suspension: {kind: solid, spring: leaf, rate: 450000, bump: 12000, rebound: 20000, friction: 2500, track: 2.05, spring_base: 1.28, wheel_mass: 550, travel_up: 0.11, travel_down: 0.16}
   - along: -2.7
     tire: {size: 14.00R20, width: 0.375, sidewall: 0.375, nominal_pressure: 700, nominal_load: 49000, friction: 0.85, slide_friction: 0.78, rolling_resistance: 0.009, tread_depth: 0.02, mass: 110, inertia: 33, yaw_stiffness: 30000}
@@ -51,6 +54,7 @@ axles:
     brake: 14000
     hand_brake: 12000
     sharing: {kind: locked}
+    housing: 0.2
     suspension: {kind: solid, spring: leaf, rate: 450000, bump: 12000, rebound: 20000, friction: 2500, track: 2.05, spring_base: 1.28, wheel_mass: 550, travel_up: 0.11, travel_down: 0.16}
 brakes: {kind: air}
 # lines through the hubs: the driver lets air out for soft ground and pumps it up on the way

@@ -8,7 +8,7 @@
 version: 1
 name: trailer-drawbar
 mass: 2500
-center: [0.3, 0.9, 0]
+center: [0.22, 0.9, 0]
 axles:
   - {node: axle-front, at: [0.5, 0.445, 0], hubs: [hub-front-left, hub-front-right], up: 0.08, down: 0.1}
   - {node: axle-rear, at: [-0.5, 0.445, 0], hubs: [hub-rear-left, hub-rear-right], up: 0.08, down: 0.1}

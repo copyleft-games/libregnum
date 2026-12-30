@@ -3,7 +3,7 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# The feet of the landing legs, raised; move the node 0.39 m down and they stand on the ground.
+# The feet of the landing legs, raised; move the node 0.39 m down and they stand on the ground. Their boxes reach down to 0.10 m always, so that they hold up a trailer that is left alone.
 version: 1
 shape:
   type: union

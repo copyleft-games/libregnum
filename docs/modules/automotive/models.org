@@ -173,7 +173,7 @@ back_on_the_road (LrgMotorVehicle *vehicle)
 
 All three differentials and the centre of the 6x6 are locked in its file. On the road let them go, as with the 4x4 above, there for three axles. Both trucks have air brakes: they need air before they roll, and =motor-vehicle3d= starts them with full tanks.
 
-What lies on a truck must be able to push it: call =lrg_motor_vehicle_set_feels_others (vehicle, TRUE)=. Without it a heavy load holds the truck back or slides.
+What lies on a truck must be able to push it: set =feels-others= of =motor-vehicle3d=, or call =lrg_motor_vehicle_set_feels_others (vehicle, TRUE)=. Without it a heavy load holds the truck back or slides.
 
 | | =truck6x6= | with 10 t | =truck6x4= |
 |-+------------+-----------+------------|
@@ -204,7 +204,28 @@ Where things hang on, in the frame of each vehicle. The nodes are empty; their n
 | =trailer-semi= | =kingpin-point= | 7.700, 1.250, 0 | goes on =fifth-wheel-point= |
 | =trailer-drawbar= | =drawbar-point= | 4.400, 0.900, 0 | goes on =hitch-point= |
 
-=landing-legs= of the semi trailer is raised: move the node 0.39 m down and it stands on its feet. =jockey-wheel= of the other moves along its own Y.
+[[file:towing.org][Towing]] says how to hang one on. Behind =truck6x4= at the origin =trailer-semi= stands at -9.72, and behind =truck6x6= =trailer-drawbar= at -8.515:
+
+#+begin_src yaml
+- name: Truck
+  prefab: {source: vehicles/truck6x4/truck6x4.rprefab, storage: reference, overrides: [components/+coupling3d]}
+  components:
+    - {type: coupling3d, props: {target-guid: b1000000-0000-4000-8000-000000000002}}
+- name: Trailer
+  guid: b1000000-0000-4000-8000-000000000002
+  transform: {location: [-9.72, 0, 0]}
+  prefab: {source: vehicles/trailer-semi/trailer-semi.rprefab, storage: reference}
+#+end_src
+
+Lash what lies on a trailer, with =tow-line3d=. A block of 15 t that was only laid on slid into the headboard at a full brake and tore the kingpin off.
+
+| At a full brake from 80 km/h, out of a swerve | Stops in | Bends by |
+|-----------------------------------------------+----------+----------|
+| =truck6x4= and =trailer-semi= | 34.1 m | 6.8 degrees |
+| the same with 15 t | 35.8 m | 4.5 degrees |
+| =truck6x6= and =trailer-drawbar= | 38.2 m | 5.1 degrees |
+
+=landing-legs= of the semi trailer is raised: move the node 0.39 m down for the look of one that is parked. Its boxes for collisions reach down to 0.10 m always, so that its nose stays near enough to be hung on again; mind that on kerbs. =jockey-wheel= of the other moves along its own Y.
 
 [[file:images/cargo.png]]
 
