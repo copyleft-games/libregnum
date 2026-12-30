@@ -1,0 +1,68 @@
+# stick.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The stick about the pin at the end of the boom.
+version: 1
+shape:
+  type: union
+  location: [-5.0863, -4.63, 0]
+  children:
+    - type: union
+      location: [5.0863, 4.63, 0]
+      children:
+        - type: union
+          rotation: [0, 0, -1.3963]
+          children:
+            - type: subtract
+              children:
+                - type: union
+                  children:
+                    - type: intersect
+                      children:
+                        - type: intersect
+                          children:
+                            - {type: plane, normal: [-0.5547, -0.8321, 0], offset: 0.527}
+                            - {type: plane, normal: [-0.1269, -0.9919, 0], offset: 0.1686}
+                            - {type: plane, normal: [0.0854, -0.9963, 0], offset: 0.1694}
+                            - {type: plane, normal: [1, 0, 0], offset: 0.35}
+                            - {type: plane, normal: [0.04, 0.9992, 0], offset: 0.2838}
+                            - {type: plane, normal: [-0.1644, 0.9864, 0], offset: 0.2598}
+                            - {type: plane, normal: [-0.3162, 0.9487, 0], offset: 0.3763}
+                            - {type: plane, normal: [-1, 0, 0], offset: 0.92}
+                        - {type: box, size: [1.27, 0.45, 0.29], location: [-0.285, 0.055, 0]}
+                    - type: intersect
+                      children:
+                        - type: intersect
+                          children:
+                            - {type: plane, normal: [0.0273, -0.9996, 0], offset: 0.1568}
+                            - {type: plane, normal: [0.0095, -1, 0], offset: 0.1231}
+                            - {type: plane, normal: [0.8455, -0.534, 0], offset: 2.5449}
+                            - {type: plane, normal: [0.817, 0.5767, 0], offset: 2.4591}
+                            - {type: plane, normal: [0.0618, 0.9981, 0], offset: 0.2671}
+                            - {type: plane, normal: [0.0755, 0.9971, 0], offset: 0.2931}
+                            - {type: plane, normal: [-1, 0, 0], offset: -0.25}
+                        - {type: box, size: [2.76, 0.425, 0.29], location: [1.63, 0.0625, 0]}
+                    - {type: cylinder, radius: 0.155, height: 0.32, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 0.105, height: 0.34, location: [2.92, 0, 0], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 0.085, height: 0.31, location: [2.42, 0.03, 0], rotation: [1.5708, 0, 0]}
+                    - type: union
+                      children:
+                        - {type: cylinder, radius: 0.075, height: 0.035, location: [0.55, 0.42, 0.0975], rotation: [1.5708, 0, 0]}
+                        - {type: box, size: [0.2419, 0.15, 0.035], location: [0.565, 0.3, 0.0975], rotation: [0, 0, -1.4464]}
+                        - {type: cylinder, radius: 0.075, height: 0.035, location: [0.55, 0.42, -0.0975], rotation: [1.5708, 0, 0]}
+                        - {type: box, size: [0.2419, 0.15, 0.035], location: [0.565, 0.3, -0.0975], rotation: [0, 0, -1.4464]}
+                        - type: cylinder
+                          radius: 0.0338
+                          height: 0.26
+                          location: [0.55, 0.42, 0]
+                          rotation: [1.5708, 0, 0]
+                          color: [0.3, 0.3, 0.31]
+                - {type: box, size: [0.62, 0.4, 0.176], location: [-0.89, 0.03, 0]}
+            - type: cylinder
+              radius: 0.04
+              height: 0.32
+              location: [-0.85, 0.05, 0]
+              rotation: [1.5708, 0, 0]
+              color: [0.24, 0.24, 0.25]

@@ -1,0 +1,19 @@
+# blade-edge.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The cutting edge and its corners, bolted on.
+version: 1
+shape:
+  type: union
+  location: [-2.46, -0.46, 0]
+  children:
+    - type: union
+      color: [0.24, 0.225, 0.21]
+      children:
+        - {type: box, size: [0.2483, 0.028, 2.76], location: [2.8475, 0.1125, 0], rotation: [0, 0, 2.0074]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.2661, 0.034, 0.26], location: [2.8535, 0.1155, 1.515], rotation: [0, 0, 2.026]}

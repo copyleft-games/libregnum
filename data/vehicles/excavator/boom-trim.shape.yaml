@@ -1,0 +1,80 @@
+# boom-trim.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Pipes and hoses along the boom.
+version: 1
+shape:
+  type: union
+  location: [-0.15, -1.78, 0]
+  children:
+    - type: union
+      location: [0.15, 1.78, 0]
+      children:
+        - type: union
+          rotation: [0, 0, 0.5236]
+          children:
+            - type: union
+              color: [0.022, 0.022, 0.024]
+              children:
+                - type: union
+                  color: [0.022, 0.022, 0.024]
+                  children:
+                    - {type: capsule, from: [0.16, 0.24, -0.17], to: [0.55, 0.4, -0.17], radius: 0.015}
+                    - {type: capsule, from: [0.55, 0.4, -0.17], to: [1.45, 0.655, -0.17], radius: 0.015}
+                    - {type: capsule, from: [1.45, 0.655, -0.17], to: [2.12, 0.845, -0.17], radius: 0.015}
+                    - {type: capsule, from: [2.12, 0.845, -0.17], to: [2.42, 0.845, -0.17], radius: 0.015}
+                - type: union
+                  color: [0.022, 0.022, 0.024]
+                  children:
+                    - {type: capsule, from: [0.16, 0.24, -0.12], to: [0.55, 0.4, -0.12], radius: 0.015}
+                    - {type: capsule, from: [0.55, 0.4, -0.12], to: [1.45, 0.655, -0.12], radius: 0.015}
+                    - {type: capsule, from: [1.45, 0.655, -0.12], to: [2.12, 0.845, -0.12], radius: 0.015}
+                    - {type: capsule, from: [2.12, 0.845, -0.12], to: [2.42, 0.845, -0.12], radius: 0.015}
+                - type: union
+                  color: [0.022, 0.022, 0.024]
+                  children:
+                    - {type: capsule, from: [0.16, 0.24, 0.12], to: [0.55, 0.4, 0.12], radius: 0.015}
+                    - {type: capsule, from: [0.55, 0.4, 0.12], to: [1.45, 0.655, 0.12], radius: 0.015}
+                    - {type: capsule, from: [1.45, 0.655, 0.12], to: [2.12, 0.845, 0.12], radius: 0.015}
+                    - {type: capsule, from: [2.12, 0.845, 0.12], to: [2.42, 0.845, 0.12], radius: 0.015}
+                - type: union
+                  color: [0.022, 0.022, 0.024]
+                  children:
+                    - {type: capsule, from: [0.16, 0.24, 0.17], to: [0.55, 0.4, 0.17], radius: 0.015}
+                    - {type: capsule, from: [0.55, 0.4, 0.17], to: [1.45, 0.655, 0.17], radius: 0.015}
+                    - {type: capsule, from: [1.45, 0.655, 0.17], to: [2.12, 0.845, 0.17], radius: 0.015}
+                    - {type: capsule, from: [2.12, 0.845, 0.17], to: [2.42, 0.845, 0.17], radius: 0.015}
+                - type: union
+                  color: [0.022, 0.022, 0.024]
+                  children:
+                    - {type: capsule, from: [2.42, 0.845, 0.15], to: [2.7, 0.835, 0.15], radius: 0.013}
+                    - {type: capsule, from: [2.7, 0.835, 0.15], to: [3.38, 0.8, 0.15], radius: 0.013}
+                    - {type: capsule, from: [3.38, 0.8, 0.15], to: [4.55, 0.475, 0.15], radius: 0.013}
+                    - {type: capsule, from: [4.55, 0.475, 0.15], to: [4.95, 0.345, 0.15], radius: 0.013}
+                - type: union
+                  color: [0.022, 0.022, 0.024]
+                  children:
+                    - {type: capsule, from: [2.42, 0.845, -0.15], to: [2.7, 0.835, -0.15], radius: 0.013}
+                    - {type: capsule, from: [2.7, 0.835, -0.15], to: [3.38, 0.8, -0.15], radius: 0.013}
+                    - {type: capsule, from: [3.38, 0.8, -0.15], to: [4.55, 0.475, -0.15], radius: 0.013}
+                    - {type: capsule, from: [4.55, 0.475, -0.15], to: [4.95, 0.345, -0.15], radius: 0.013}
+                - type: union
+                  color: [0.022, 0.022, 0.024]
+                  children:
+                    - {type: capsule, from: [2.42, 0.845, 0.185], to: [2.7, 0.835, 0.185], radius: 0.013}
+                    - {type: capsule, from: [2.7, 0.835, 0.185], to: [3.38, 0.8, 0.185], radius: 0.013}
+                    - {type: capsule, from: [3.38, 0.8, 0.185], to: [4.55, 0.475, 0.185], radius: 0.013}
+                    - {type: capsule, from: [4.55, 0.475, 0.185], to: [4.95, 0.345, 0.185], radius: 0.013}
+                - type: union
+                  color: [0.022, 0.022, 0.024]
+                  children:
+                    - {type: capsule, from: [2.42, 0.845, -0.185], to: [2.7, 0.835, -0.185], radius: 0.013}
+                    - {type: capsule, from: [2.7, 0.835, -0.185], to: [3.38, 0.8, -0.185], radius: 0.013}
+                    - {type: capsule, from: [3.38, 0.8, -0.185], to: [4.55, 0.475, -0.185], radius: 0.013}
+                    - {type: capsule, from: [4.55, 0.475, -0.185], to: [4.95, 0.345, -0.185], radius: 0.013}
+                - {type: box, size: [0.05, 0.05, 0.42], location: [0.9, 0.5, 0], rotation: [0, 0, 0.28]}
+                - {type: box, size: [0.05, 0.05, 0.42], location: [1.6, 0.695, 0], rotation: [0, 0, 0.27]}
+                - {type: box, size: [0.05, 0.05, 0.42], location: [3.6, 0.735, 0], rotation: [0, 0, -0.27]}
+                - {type: box, size: [0.05, 0.05, 0.42], location: [4.4, 0.515, 0], rotation: [0, 0, -0.27]}

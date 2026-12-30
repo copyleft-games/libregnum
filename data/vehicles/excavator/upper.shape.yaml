@@ -1,0 +1,51 @@
+# upper.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The upper body about the middle of the ring below it: deck, engine cover, tanks and the bearings of the boom.
+version: 1
+shape:
+  type: union
+  location: [0, -1.04, 0]
+  children:
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - {type: box, size: [3.1, 0.2, 2.72], round: 0.02, location: [-0.45, 1.2, 0]}
+            - {type: box, size: [0.6, 0.5, 0.94], location: [1.02, 1.3, 0]}
+        - type: subtract
+          children:
+            - type: intersect
+              smooth: 0.03
+              children:
+                - {type: box, size: [1.26, 0.92, 2.72], round: 0.05, location: [-1.43, 1.76, 0]}
+                - {type: plane, normal: [0, 0.9929, 0.1191], offset: 2.2836}
+            - {type: mirror, axis: z, children: [{type: box, size: [1.02, 0.7, 0.01], location: [-1.42, 1.76, 1.36]}]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.98, 0.66, 0.02], round: 0.006, location: [-1.42, 1.76, 1.355]}
+        - {type: box, size: [1.32, 0.78, 0.8], round: 0.05, location: [-0.12, 1.68, 0.95]}
+        - {type: box, size: [0.55, 0.36, 0.8], round: 0.04, location: [0.82, 1.47, 0.95]}
+        - {type: box, size: [0.08, 0.8, 0.86], round: 0.02, location: [-0.82, 1.7, -0.92]}
+        - type: mirror
+          axis: z
+          children:
+            - type: intersect
+              children:
+                - type: intersect
+                  children:
+                    - {type: plane, normal: [0, -1, 0], offset: -1.22}
+                    - {type: plane, normal: [0.7071, 0.7071, 0], offset: 1.5698}
+                    - {type: plane, normal: [0.7263, 0.6874, 0], offset: 1.5595}
+                    - {type: plane, normal: [0.0644, 0.9979, 0], offset: 1.9373}
+                    - {type: plane, normal: [-0.5145, 0.8575, 0], offset: 1.6532}
+                    - {type: plane, normal: [-0.774, 0.6332, 0], offset: 1.2524}
+                - {type: box, size: [1.62, 0.72, 0.04], location: [0.19, 1.58, 0.265]}
+            - {type: cylinder, radius: 0.135, height: 0.055, location: [0.15, 1.78, 0.268], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.095, height: 0.025, location: [0.7, 1.25, 0.292], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.1, height: 0.03, location: [0.7, 1.25, 0.437], rotation: [1.5708, 0, 0]}
+            - {type: box, size: [0.24, 0.2, 0.03], location: [0.72, 1.18, 0.437]}
+        - {type: box, size: [0.05, 0.4, 0.5], location: [-0.3, 1.45, 0]}

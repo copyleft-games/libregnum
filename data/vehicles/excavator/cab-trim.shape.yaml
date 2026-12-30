@@ -1,0 +1,27 @@
+# cab-trim.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Rails, the mirror's arm, the wiper and the sun visor.
+version: 1
+shape:
+  type: union
+  color: [0.03, 0.03, 0.032]
+  children:
+    - type: union
+      color: [0.03, 0.03, 0.032]
+      children:
+        - {type: capsule, from: [1.02, 1.52, -1.47], to: [1.09, 1.82, -1.47], radius: 0.016}
+        - {type: capsule, from: [1.09, 1.82, -1.47], to: [0.93, 2.5, -1.47], radius: 0.016}
+    - {type: capsule, from: [1.02, 1.56, -1.47], to: [1, 1.56, -1.4], radius: 0.013}
+    - {type: capsule, from: [0.94, 2.46, -1.47], to: [0.92, 2.46, -1.4], radius: 0.013}
+    - type: box
+      size: [0.1712, 0.018, 0.8]
+      round: 0.006
+      location: [1.015, 2.79, -0.97]
+      rotation: [0, 0, -0.1171]
+    - {type: capsule, from: [0.9, 2.74, -1.36], to: [1.02, 2.62, -1.6], radius: 0.011}
+    - {type: box, size: [0.035, 0.26, 0.17], round: 0.012, location: [1.02, 2.49, -1.62]}
+    - {type: box, size: [0.616, 0.012, 0.018], location: [1.025, 2.255, -0.805], rotation: [0, 0.4902, 1.7935]}
+    - {type: cylinder, radius: 0.05, height: 0.07, round: 0.01, location: [-0.62, 2.985, -1.25]}

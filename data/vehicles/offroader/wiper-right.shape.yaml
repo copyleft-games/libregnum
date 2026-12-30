@@ -1,0 +1,20 @@
+# wiper-right.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A wiper about its spindle; -Y sweeps it up the glass.
+version: 1
+shape:
+  type: bend
+  axis: z
+  toward: y
+  angle: -0.2
+  color: [0.02, 0.02, 0.021]
+  children:
+    - {type: cylinder, radius: 0.017, height: 0.03, round: 0.004, location: [0, 0.004, 0]}
+    - {type: box, size: [0.018, 0.01, 0.1426], round: 0.003, location: [0, 0.02, 0.0713]}
+    - {type: box, size: [0.01, 0.006, 0.1569], round: 0.002, location: [0.002, 0.022, 0.2053]}
+    - {type: box, size: [0.016, 0.016, 0.04], round: 0.003, location: [0.01, 0.016, 0.2852]}
+    - {type: box, size: [0.012, 0.007, 0.3312], round: 0.002, location: [0.014, 0.009, 0.2944]}
+    - {type: box, size: [0.004, 0.012, 0.3312], location: [0.014, 0.001, 0.2944]}

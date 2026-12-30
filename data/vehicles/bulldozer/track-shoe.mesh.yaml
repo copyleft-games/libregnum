@@ -1,0 +1,11 @@
+# track-shoe.mesh.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See track-shoe.shape.yaml.
+shape: track-shoe.shape.yaml
+cell-size: 0.009
+sharp: true
+simplify: 0.0012
+crease: 30

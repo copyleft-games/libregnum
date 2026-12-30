@@ -1,0 +1,27 @@
+# tilt-cylinder-barrel.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The barrel of a cylinder about its pin; +X is toward the rod.
+version: 1
+shape:
+  type: union
+  color: [0.05, 0.05, 0.054]
+  children:
+    - type: cylinder
+      radius: 0.06
+      height: 0.772
+      round: 0.006
+      location: [0.434, 0, 0]
+      rotation: [0, 0, 1.5708]
+    - type: cylinder
+      radius: 0.0684
+      height: 0.055
+      round: 0.006
+      location: [0.792, 0, 0]
+      rotation: [0, 0, 1.5708]
+    - {type: box, size: [0.05, 0.042, 0.048], round: 0.008, location: [0.72, 0.06, 0]}
+    - {type: box, size: [0.05, 0.042, 0.048], round: 0.008, location: [0.096, 0.06, 0]}
+    - {type: capsule, from: [0.72, 0.075, 0], to: [0.096, 0.075, 0], radius: 0.012}
+    - {type: cylinder, radius: 0.057, height: 0.102, round: 0.006, location: [0, 0, 0], rotation: [1.5708, 0, 0]}

@@ -1,0 +1,48 @@
+# window-rear.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A pane.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      children:
+        - type: round
+          distance: -0.018
+          children:
+            - &part0
+              type: intersect
+              children:
+                - type: intersect
+                  smooth: 0.05
+                  children:
+                    - type: intersect
+                      children:
+                        - {type: plane, normal: [0, -1, 0], offset: -1.2}
+                        - {type: plane, normal: [0.9912, -0.1322, 0], offset: -0.0595}
+                        - {type: plane, normal: [0.9972, 0.0746, 0], offset: 0.3448}
+                        - {type: plane, normal: [0, 1, 0], offset: 3.02}
+                        - {type: plane, normal: [-1, 0, 0], offset: 1.22}
+                    - {type: plane, normal: [0, 0, 1], offset: 0.74}
+                    - {type: plane, normal: [0, 0, -1], offset: 0.74}
+                - {type: box, size: [1.42, 1.82, 1.48], location: [-0.51, 2.11, 0]}
+        - type: round
+          distance: -0.03
+          children:
+            - *part0
+    - type: round
+      distance: -0.01
+      children:
+        - type: intersect
+          children:
+            - type: intersect
+              smooth: 0.05
+              children:
+                - {type: plane, normal: [0, -1, 0], offset: -2.14}
+                - {type: plane, normal: [0, 0, 1], offset: 0.62}
+                - {type: plane, normal: [0, 1, 0], offset: 2.84}
+                - {type: plane, normal: [0, 0, -1], offset: 0.62}
+            - {type: plane, normal: [1, 0, 0], offset: -1.05}

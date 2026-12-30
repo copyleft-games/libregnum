@@ -1,0 +1,138 @@
+# headlamp-housing-left.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bowl of the front lamps.
+version: 1
+shape:
+  type: union
+  location: [-2.03, -0.995, 0.6]
+  children:
+    - type: union
+      color: [0.03, 0.03, 0.032]
+      children:
+        - type: subtract
+          children:
+            - type: intersect
+              children:
+                - type: subtract
+                  children:
+                    - type: round
+                      distance: -0.006
+                      children:
+                        - &surface
+                          type: union
+                          smooth: 0.035
+                          children:
+                            - type: union
+                              smooth: 0.05
+                              children:
+                                - type: intersect
+                                  smooth: 0.075
+                                  children:
+                                    - type: intersect
+                                      children:
+                                        - {type: torus, radius: 52, radius2: 8, location: [0, 0.95, -59.14]}
+                                        - {type: torus, radius: 52, radius2: 8, location: [0, 0.95, 59.14]}
+                                    - type: union
+                                      smooth: 0.12
+                                      children:
+                                        - type: intersect
+                                          children:
+                                            - {type: sphere, radius: 8, location: [0.9207, -6.7149, 0]}
+                                            - {type: plane, normal: [-1, 0, 0], offset: 0}
+                                        - type: intersect
+                                          smooth: 0.1
+                                          children:
+                                            - {type: sphere, radius: 60, location: [-0.6767, -58.6943, 0]}
+                                            - {type: plane, normal: [1, 0, 0], offset: 0.6}
+                                    - &part1
+                                      type: union
+                                      children:
+                                        - {type: sphere, radius: 6.5, location: [-4.42, 0.95, 0]}
+                                        - {type: plane, normal: [1, 0, 0], offset: -2.145}
+                                    - &part2
+                                      type: union
+                                      children:
+                                        - {type: sphere, radius: 9, location: [6.94, 1.05, 0]}
+                                        - {type: plane, normal: [-1, 0, 0], offset: -3.79}
+                                    - {type: plane, normal: [0, -1, 0], offset: -0.6}
+                                - type: intersect
+                                  smooth: 0.09
+                                  children:
+                                    - {type: sphere, radius: 5, location: [-3.1052, -1.7458, 0]}
+                                    - {type: torus, radius: 18, radius2: 8, location: [-0.6, -24.12, 0], rotation: [1.5708, 0, 0]}
+                                    - {type: sphere, radius: 9, location: [6.9015, 0.1721, 0]}
+                                    - {type: torus, radius: 52, radius2: 8, location: [-0.5, 0.03, -59.0567]}
+                                    - {type: torus, radius: 52, radius2: 8, location: [-0.5, 0.03, 59.0567]}
+                                    - {type: plane, normal: [0, -1, 0], offset: -0.6}
+                            - type: intersect
+                              smooth: 0.02
+                              children:
+                                - type: union
+                                  children:
+                                    - type: intersect
+                                      smooth: 0.02
+                                      children:
+                                        - {type: cylinder, radius: 0.58, height: 2.4, location: [1.4, 0.515, 0], rotation: [1.5708, 0, 0]}
+                                        - &part3
+                                          type: intersect
+                                          children:
+                                            - {type: torus, radius: 52, radius2: 8, location: [0, 0.95, -59.08]}
+                                            - {type: torus, radius: 52, radius2: 8, location: [0, 0.95, 59.08]}
+                                    - type: intersect
+                                      smooth: 0.02
+                                      children:
+                                        - {type: cylinder, radius: 0.58, height: 2.4, location: [-1.4, 0.515, 0], rotation: [1.5708, 0, 0]}
+                                        - *part3
+                                - {type: plane, normal: [0, -1, 0], offset: -0.6}
+                                - *part1
+                                - *part2
+                    - type: round
+                      distance: -0.081
+                      children:
+                        - *surface
+                - {type: cylinder, radius: 0.1, height: 0.5, location: [2.03, 0.995, -0.6], rotation: [0, 0, 1.5708]}
+            - type: round
+              distance: -0.014
+              children:
+                - {type: cylinder, radius: 0.1, height: 0.5, location: [2.03, 0.995, -0.6], rotation: [0, 0, 1.5708]}
+        - type: intersect
+          children:
+            - type: subtract
+              children:
+                - type: round
+                  distance: -0.062
+                  children:
+                    - *surface
+                - type: round
+                  distance: -0.077
+                  children:
+                    - *surface
+            - {type: cylinder, radius: 0.1, height: 0.5, location: [2.03, 0.995, -0.6], rotation: [0, 0, 1.5708]}
+        - type: intersect
+          color: [0.62, 0.63, 0.65]
+          children:
+            - type: subtract
+              children:
+                - type: round
+                  distance: -0.014
+                  children:
+                    - *surface
+                - type: round
+                  distance: -0.064
+                  children:
+                    - *surface
+            - {type: cylinder, radius: 0.1, height: 0.5, location: [2.03, 0.995, -0.6], rotation: [0, 0, 1.5708]}
+            - type: union
+              location: [2.03, 0.995, -0.6]
+              rotation: [0, 0, 0]
+              children:
+                - type: union
+                  rotation: [0, 0, 0]
+                  children:
+                    - type: subtract
+                      children:
+                        - {type: cylinder, radius: 0.062, height: 0.8, location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+                        - {type: cylinder, radius: 0.054, height: 0.9, location: [0, 0, 0], rotation: [0, 0, 1.5708]}

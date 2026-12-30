@@ -1,0 +1,28 @@
+# roof-rack.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The rack on the roof.
+version: 1
+shape:
+  type: union
+  location: [0, -1.9, 0]
+  children:
+    - type: union
+      color: [0.03, 0.03, 0.032]
+      children:
+        - type: mirror
+          axis: z
+          children:
+            - {type: capsule, from: [0.22, 1.935, 0.6], to: [-1.72, 1.935, 0.6], radius: 0.016}
+            - {type: box, size: [0.05, 0.075, 0.03], round: 0.008, location: [0.05, 1.895, 0.6]}
+            - {type: box, size: [0.05, 0.075, 0.03], round: 0.008, location: [-0.75, 1.895, 0.6]}
+            - {type: box, size: [0.05, 0.075, 0.03], round: 0.008, location: [-1.55, 1.895, 0.6]}
+        - {type: box, size: [0.045, 0.02, 1.2], round: 0.006, location: [0.1, 1.94, 0]}
+        - {type: box, size: [0.045, 0.02, 1.2], round: 0.006, location: [-0.19, 1.94, 0]}
+        - {type: box, size: [0.045, 0.02, 1.2], round: 0.006, location: [-0.48, 1.94, 0]}
+        - {type: box, size: [0.045, 0.02, 1.2], round: 0.006, location: [-0.77, 1.94, 0]}
+        - {type: box, size: [0.045, 0.02, 1.2], round: 0.006, location: [-1.06, 1.94, 0]}
+        - {type: box, size: [0.045, 0.02, 1.2], round: 0.006, location: [-1.35, 1.94, 0]}
+        - {type: box, size: [0.045, 0.02, 1.2], round: 0.006, location: [-1.64, 1.94, 0]}

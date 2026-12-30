@@ -1,0 +1,16 @@
+# lamp-housing.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The housing of a working lamp; it shines along +X.
+version: 1
+shape:
+  type: union
+  color: [0.03, 0.03, 0.032]
+  children:
+    - type: subtract
+      children:
+        - {type: box, size: [0.09, 0.115, 0.15], round: 0.018, location: [0, 0, 0]}
+        - {type: box, size: [0.04, 0.095, 0.13], round: 0.01, location: [0.045, 0, 0]}
+    - {type: box, size: [0.03, 0.06, 0.03], location: [-0.02, -0.075, 0]}

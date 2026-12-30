@@ -1,0 +1,21 @@
+# exhaust-pipe.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The exhaust on the bonnet.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: union
+      color: [0.1, 0.095, 0.09]
+      children:
+        - {type: cylinder, radius: 0.052, height: 0.86, location: [0.92, 2.3, -0.18]}
+        - {type: cylinder, radius: 0.08, height: 0.42, round: 0.02, location: [0.92, 2.12, -0.18]}
+        - {type: box, size: [0.1844, 0.1, 0.1], round: 0.048, location: [0.86, 2.77, -0.18], rotation: [0, 0, 2.2794]}
+    - type: box
+      size: [0.3406, 0.08, 0.08]
+      round: 0.038
+      location: [0.79, 2.85, -0.18]
+      rotation: [0, 0, 2.2731]

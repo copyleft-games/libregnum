@@ -1,0 +1,72 @@
+# push-frame.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The arms and the beam that push the blade, about the line through the trunnions on the track frames.
+version: 1
+shape:
+  type: union
+  location: [0.15, -0.5, 0]
+  children:
+    - type: union
+      color: [0.05, 0.05, 0.054]
+      children:
+        - type: mirror
+          axis: z
+          children:
+            - type: box
+              size: [2.3913, 0.22, 0.1]
+              round: 0.012
+              location: [1.045, 0.46, 1.345]
+              rotation: [0, 0, -0.0335]
+            - {type: cylinder, radius: 0.165, height: 0.105, location: [-0.15, 0.5, 1.345], rotation: [1.5708, 0, 0]}
+            - type: cylinder
+              radius: 0.095
+              height: 0.13
+              location: [-0.15, 0.5, 1.35]
+              rotation: [1.5708, 0, 0]
+              color: [0.24, 0.24, 0.25]
+            - type: intersect
+              children:
+                - type: intersect
+                  children:
+                    - {type: plane, normal: [0, -1, 0], offset: -0.32}
+                    - {type: plane, normal: [1, 0, 0], offset: 2.26}
+                    - {type: plane, normal: [0.0278, 0.9996, 0], offset: 0.5925}
+                    - {type: plane, normal: [-1, 0, 0], offset: -1.9}
+                - {type: box, size: [0.36, 0.22, 0.2], location: [2.08, 0.43, 1.2]}
+            - type: union
+              children:
+                - {type: cylinder, radius: 0.062, height: 0.028, location: [2.3, 0.62, 0.706], rotation: [1.5708, 0, 0]}
+                - {type: box, size: [0.12, 0.124, 0.028], location: [2.3, 0.56, 0.706], rotation: [0, 0, -1.5708]}
+                - {type: cylinder, radius: 0.062, height: 0.028, location: [2.3, 0.62, 0.554], rotation: [1.5708, 0, 0]}
+                - {type: box, size: [0.12, 0.124, 0.028], location: [2.3, 0.56, 0.554], rotation: [0, 0, -1.5708]}
+                - type: cylinder
+                  radius: 0.0279
+                  height: 0.21
+                  location: [2.3, 0.62, 0.63]
+                  rotation: [1.5708, 0, 0]
+                  color: [0.3, 0.3, 0.31]
+        - {type: box, size: [0.17, 0.22, 2.78], round: 0.012, location: [2.3, 0.42, 0]}
+        - {type: cylinder, radius: 0.085, height: 0.1, location: [2.4, 0.46, 0], rotation: [0, 0, 1.5708]}
+        - type: intersect
+          children:
+            - type: intersect
+              children:
+                - {type: plane, normal: [0, -1, 0], offset: -0.45}
+                - {type: plane, normal: [0.9859, -0.1674, 0], offset: 2.2711}
+                - {type: plane, normal: [1, 0, 0], offset: 2.47}
+                - {type: plane, normal: [0, 1, 0], offset: 1.1}
+                - {type: plane, normal: [-0.971, 0.239, 0], offset: -2.0675}
+            - {type: box, size: [0.23, 0.65, 0.14], location: [2.355, 0.775, 0]}
+        - {type: box, size: [0.02, 0.16, 0.26], location: [2.474, 1.03, 0], color: [0.24, 0.225, 0.21]}
+        - {type: box, size: [0.03, 0.17, 0.13], location: [2.405, 0.585, -1.15]}
+        - {type: box, size: [0.03, 0.17, 0.13], location: [2.535, 0.585, -1.15]}
+        - {type: box, size: [0.16, 0.08, 0.13], location: [2.45, 0.49, -1.15]}
+        - type: cylinder
+          radius: 0.026
+          height: 0.18
+          location: [2.47, 0.62, -1.15]
+          rotation: [0, 0, 1.5708]
+          color: [0.24, 0.24, 0.25]
