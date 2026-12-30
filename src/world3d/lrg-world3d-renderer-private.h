@@ -81,6 +81,12 @@ gboolean _lrg_skinned_model_component_pose_on_cpu (LrgSkinnedModelComponent *sel
                                                    gfloat                   *positions,
                                                    gfloat                   *normals);
 
+/* Rain on the glass of @entity is drawn by a component of its own: the renderer puts none on
+ * it while @dry. */
+G_GNUC_INTERNAL
+void _lrg_world3d_renderer_set_dry (LrgEntity3D *entity,
+                                    gboolean     dry);
+
 /* What the rays of the last frame could hit; FALSE without ray tracing. */
 G_GNUC_INTERNAL
 gboolean _lrg_world3d_renderer_get_ray_stats (LrgWorld3DRenderer *self,

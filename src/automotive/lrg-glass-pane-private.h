@@ -18,7 +18,8 @@ G_GNUC_INTERNAL void _lrg_glass_pane_set_phase (LrgGlassPane *self,
 
 /* What is on it for a picture: two times columns by rows of four bytes, the lower edge
  * first.  The first has fog, frost inside, water and frost; the second ice, snow, dirt and
- * nothing.  Each is 255 x / (x + half) with the half of _lrg_glass_pane_get_halves (). */
+ * nothing.  Each is 255 x / (x + half), where half is what takes three quarters of the
+ * clearness. */
 G_GNUC_INTERNAL void _lrg_glass_pane_fill_picture (LrgGlassPane *self,
                                                    guint8       *first,
                                                    guint8       *second);

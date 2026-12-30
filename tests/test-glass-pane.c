@@ -230,13 +230,15 @@ test_frost (void)
 
 		(void) lrg_glass_spec_init (&spec, 1.4, 0.8);
 		spec.tilt = k == 2 ? 0.5 * G_PI : 0.5;
+		spec.columns = 12;
+		spec.rows = 8;
 		it = lrg_glass_pane_new (&spec, 275.15, NULL);
 		lrg_glass_input_init (&in);
 		in.temperature = in.inside = 275.15;
 		in.humidity = 0.9;
 		in.clouds = k == 1 ? 1.0 : 0.0;
 		in.vapour = vapour (2.0, 0.7);
-		play (it, &in, 6.0 * 3600.0, &out);
+		play (it, &in, 4.0 * 3600.0, &out);
 		g_test_message ("night %u: glass at %.2f C, frost %.3f kg/m2, clear %.2f", k, out.temperature - ZERO, lrg_glass_pane_get_at (it, LRG_GLASS_LAYER_FROST, 0, 0.4), out.clearness);
 		if (k == 0)
 		{

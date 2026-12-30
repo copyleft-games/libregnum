@@ -159,14 +159,20 @@ nodes:
             guid: 9e0a0003-0000-4000-8000-000000000008
             transform: {location: [0.78, 0.965, 0]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/windscreen.mesh.yaml, material: vehicles/common/glass.rmat}
+            components:
+              - {type: car-glass3d, props: {pane: windscreen, wipers: wiper-left wiper-right}}
           - name: side-window-left
             guid: 9e0a0003-0000-4000-8000-000000000009
             transform: {location: [-1.1, 1.012, -0.7]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/side-window-left.mesh.yaml, material: vehicles/common/glass-dark.rmat}
+            components:
+              - {type: car-glass3d, props: {pane: left}}
           - name: side-window-right
             guid: 9e0a0003-0000-4000-8000-00000000000a
             transform: {location: [-1.1, 1.012, 0.7]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/side-window-right.mesh.yaml, material: vehicles/common/glass-dark.rmat}
+            components:
+              - {type: car-glass3d, props: {pane: right}}
           - name: bonnet
             guid: 9e0a0003-0000-4000-8000-00000000000b
             transform: {location: [0.82, 0.955, 0]}
@@ -188,6 +194,8 @@ nodes:
             guid: 9e0a0003-0000-4000-8000-00000000000e
             transform: {location: [-1, 1.32, 0]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/rear-window.mesh.yaml, material: vehicles/common/glass-dark.rmat}
+            components:
+              - {type: car-glass3d, props: {pane: rear}}
           - name: boot
             guid: 9e0a0003-0000-4000-8000-00000000000f
             transform: {location: [-1.74, 0.955, 0]}
@@ -211,6 +219,8 @@ nodes:
               - name: door-window-left
                 guid: 9e0a0003-0000-4000-8000-000000000013
                 visual: {kind: mesh_asset, asset: vehicles/dragster/door-window-left.mesh.yaml, material: vehicles/common/glass.rmat}
+                components:
+                  - {type: car-glass3d, props: {pane: left}}
               - name: mirror-left
                 guid: 9e0a0003-0000-4000-8000-000000000014
                 transform: {location: [-0.29, 0.395, 0.0513]}
@@ -235,6 +245,8 @@ nodes:
               - name: door-window-right
                 guid: 9e0a0003-0000-4000-8000-000000000018
                 visual: {kind: mesh_asset, asset: vehicles/dragster/door-window-right.mesh.yaml, material: vehicles/common/glass.rmat}
+                components:
+                  - {type: car-glass3d, props: {pane: right}}
               - name: mirror-right
                 guid: 9e0a0003-0000-4000-8000-000000000019
                 transform: {location: [-0.29, 0.395, -0.0513]}

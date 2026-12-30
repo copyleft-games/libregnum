@@ -19,6 +19,8 @@
 
 /* V below which the motor of the wipers does not turn; a guess */
 #define LEAST_VOLTS 7.0
+/* kg/m3: rain is in m/s */
+#define WATER 1000.0
 
 static const gchar *const keys[] = {
 	"windscreen", "rear", "side", "wipers", "wiper_rate", "wiper_pause", "driver", "washer", "washer_pump", "antifreeze", "wires", NULL
@@ -274,7 +276,7 @@ before (GObject    *object,
 	in.air.temperature = out->temperature;
 	in.air.humidity = out->humidity;
 	in.air.pressure = of->pressure;
-	in.air.rain = out->rain;
+	in.air.rain = WATER * out->rain;
 	in.air.sun = out->sun;
 	in.air.clouds = MAX (out->clouds, out->indoors);
 	in.speed = of->reading->motor.speed;

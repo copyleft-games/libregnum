@@ -448,6 +448,7 @@ struct _LrgWorld3DRenderer
 	gboolean                 glass_on;
 	GPtrArray               *glass;             /* borrowed LrgRenderItem */
 	guint                    glass_copies;
+	gboolean                 glass_taken;    /* since the last piece its texture unit was used */
 	gboolean                 glass_blurred;     /* some of it is rough */
 	LrgWetDraw              *wet;               /* rain and wet surfaces, NULL until there is some */
 
@@ -3045,6 +3046,17 @@ item_is_glass (LrgWorld3DRenderer  *self,
 	       item->kind != LRG_RENDER_ITEM_BILLBOARD && item->kind != LRG_RENDER_ITEM_CUSTOM;
 }
 
+/* on an entity whose drops are drawn by somebody else */
+static G_DEFINE_QUARK (lrg-world3d-renderer-dry, dry)
+
+void
+_lrg_world3d_renderer_set_dry (LrgEntity3D *entity,
+                               gboolean     dry)
+{
+	if ((g_object_get_qdata (G_OBJECT (entity), dry_quark ()) != NULL) != dry)
+		g_object_set_qdata (G_OBJECT (entity), dry_quark (), GINT_TO_POINTER (dry ? 1 : 0));
+}
+
 /*
  * World -> the frame drops ride in on a thing with the matrix @world: it turns
  * and moves with the thing, but keeps the size of the world, whatever the
@@ -3221,7 +3233,8 @@ replay_item (const LrgRenderItem *item,
 			if (r->surface)
 				rlEnableDepthMask ();
 			/* water on each blade and hair costs far more than it shows */
-			if (item->component != NULL && LRG_IS_GROOM_COMPONENT (item->component) && self->wet != NULL)
+			if (self->wet != NULL && ((item->component != NULL && LRG_IS_GROOM_COMPONENT (item->component)) ||
+			                          (item->entity != NULL && g_object_get_qdata (G_OBJECT (item->entity), dry_quark ()) != NULL)))
 			{
 				const gfloat dry[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 				const gint   loc = rlGetLocationUniform (shader.id, "lrgWetTake");
@@ -5198,9 +5211,10 @@ draw_glass (LrgWorld3DRenderer  *self,
 	               MIN (item->bounds.max.y - item->bounds.min.y, item->bounds.max.z - item->bounds.min.z));
 	view[3] = CLAMP (view[3] * 0.8f, 0.0f, 1000.0f);
 	lrg_math3d_multiply (self->cur_proj, self->cur_view, m);
-	if (!lrg_light_set_bind_glass_private (self->lights, behind, view, self->glass_copies == 0 ? m : NULL))
+	if (!lrg_light_set_bind_glass_private (self->lights, behind, view, self->glass_copies == 0 || self->glass_taken ? m : NULL))
 		goto solid;
 	self->glass_copies++;
+	self->glass_taken = FALSE;
 	r.lit_shader = r.unlit_shader = *(Shader *) grl_shader_get_handle (shader);
 	r.layered = FALSE;
 	replay_item (item, LRG_RENDER_CATEGORY_TRANSPARENT, &r);
@@ -5274,6 +5288,7 @@ replay_category (LrgWorld3DRenderer   *self,
 	{
 		g_ptr_array_set_size (self->glass, 0);
 		self->glass_copies = 0;
+		self->glass_taken = FALSE;
 		self->glass_blurred = FALSE;
 		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_OPAQUE, find_glass, self);
 		lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_CUTOUT, find_glass, self);
@@ -5316,6 +5331,9 @@ transparent_item (const LrgRenderItem *item,
 		r->moving_into = 0;
 	}
 	replay_item (item, category, user_data);
+	/* a shader of its own may have put another texture where glass has what is behind it */
+	if (item->kind == LRG_RENDER_ITEM_CUSTOM)
+		self->glass_taken = TRUE;
 }
 
 /* Wet, rust and char on things (LrgConditionLook). */

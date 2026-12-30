@@ -761,6 +761,7 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-hydraulic-sound.h \
 	src/automotive/lrg-track-sound.h \
 	src/automotive/lrg-machine-sound-component.h \
+	src/automotive/lrg-car-glass-component.h \
 	src/automotive/lrg-tire-marks-component.h \
 	src/automotive/lrg-tire-smoke-component.h \
 	src/electric/lrg-wiring.h \
@@ -2143,6 +2144,7 @@ SOURCES := \
 	src/automotive/lrg-hydraulic-sound.c \
 	src/automotive/lrg-track-sound.c \
 	src/automotive/lrg-machine-sound-component.c \
+	src/automotive/lrg-car-glass-component.c \
 	src/automotive/lrg-tire-marks-component.c \
 	src/automotive/lrg-tire-smoke-component.c \
 	src/electric/lrg-circuit-laws.c \

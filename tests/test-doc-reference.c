@@ -60,6 +60,7 @@ static const ComponentPage component_pages[] =
 	{ "machine-parts3d", "modules/automotive/models.org" },
 	{ "vehicle-sound3d", "modules/automotive/sound.org" },
 	{ "machine-sound3d", "modules/automotive/sound.org" },
+	{ "car-glass3d", "modules/automotive/cabin-and-glass.org" },
 	{ "tire-marks3d", "modules/automotive/marks.org" },
 	{ "tire-smoke3d", "modules/automotive/marks.org" },
 	{ "life3d", "modules/life/creature.org" },
