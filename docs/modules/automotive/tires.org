@@ -274,6 +274,18 @@ Both are off at first, and then nothing of them is worked out: no number in the 
 - =lrg_tire_set_warms()=: sliding and rolling warm the tread, air and road cool it. Below =cold= and above =hot= it grips less, down to half. On a motorway it is some 12 C above the air, after a burnout above 120 C.
 - Both read =lrg_tire_set_tread_depth()= and =lrg_tire_set_temperature()=. The depth matters also while wear is off; the temperature only while the tire warms.
 
+** How it looks
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-look
+:END:
+A =motor-vehicle3d= draws its tires as far pressed in as they are: flat where they stand, with round shoulders in front and behind, and with a sidewall that goes outward above it. A tire of a 4x4 (35x12.5R17) with 480 kg on it is pressed in by 17 mm at 220 kPa and by 48 mm at 60 kPa.
+
+- It happens to the entities =tire-front-left=, =tire-front-right= and so on below the wheels, or =tire-2-left= for the axle in between, when they have a mesh. The tire has to be a mesh of its own, apart from the rim, round Z and with its middle at the hub.
+- Long edges of that mesh are halved first, so a simple one bends too. The shared mesh stays as it is; each tire gets a copy when it first gives.
+- Set =tires-give= to false to go without it. What the tire does is the same.
+- Only what is near the ground is worked out: 0.2 ms a picture for a tire of 32000 vertices while it rolls, nothing while it stands. That goes by the count of vertices: give cars that are never near the camera simpler tires, or switch it off for them.
+- By how much the sidewall bulges is a guess (0.7 m on each side for each m that it is pressed in, in the middle of the sidewall). The ground is taken as flat under a tire, so a kerb does not press into it.
+
 ** Cost
 :PROPERTIES:
 :CUSTOM_ID: automotive-tires-cost

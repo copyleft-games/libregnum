@@ -2096,6 +2096,7 @@ SOURCES := \
 	src/automotive/lrg-traction.c \
 	src/automotive/lrg-gearbox.c \
 	src/automotive/lrg-tire.c \
+	src/automotive/lrg-tire-look.c \
 	src/automotive/lrg-drive-aids.c \
 	src/automotive/lrg-motor-vehicle.c \
 	src/automotive/lrg-track-drive.c \

@@ -30,6 +30,7 @@
 #include "../ground/lrg-ground-component.h"
 #include "lrg-drive-private.h"
 #include "lrg-motor-vehicle-component.h"
+#include "lrg-tire-look-private.h"
 
 #define STATE_VERSION 1
 #define WHEELS        (LRG_MOTOR_VEHICLE_AXLES * 2)
@@ -44,12 +45,16 @@ typedef struct
 	gfloat  at[3];
 	gfloat  turn[4];
 	gdouble rolled;
+	gfloat  normal[3];      /* of the ground, in the world */
+	gfloat  gives;          /* m that the tire is pressed in */
 } Place;
 
 typedef struct
 {
 	LrgEntity3D *hub;           /* weak */
 	LrgEntity3D *wheel;         /* weak */
+	LrgEntity3D *tire;          /* weak */
+	LrgTireLook *flat;
 	Place        before;
 	Place        now;
 } Look;
@@ -63,6 +68,7 @@ struct _LrgMotorVehicleComponent
 	LrgVehiclePreset    preset;
 	gboolean             sinks;       /* into ground that gives */
 	gboolean            running;
+	gboolean            tires_give;  /* also to look at */
 	LrgMotorControls    controls;
 	LrgGearboxMode      mode;
 
@@ -127,6 +133,7 @@ enum
 	PROP_FUEL,
 	PROP_CHARGE,
 	PROP_WHEEL_ANGLE,
+	PROP_TIRES_GIVE,
 	N_PROPS
 };
 
@@ -365,6 +372,8 @@ drop_looks (LrgMotorVehicleComponent *self)
 	{
 		g_clear_weak_pointer (&self->looks[i].hub);
 		g_clear_weak_pointer (&self->looks[i].wheel);
+		g_clear_weak_pointer (&self->looks[i].tire);
+		g_clear_pointer (&self->looks[i].flat, _lrg_tire_look_free);
 	}
 	g_clear_weak_pointer (&self->column);
 	for (i = 0; i < G_N_ELEMENTS (self->pedals); i++)
@@ -387,6 +396,7 @@ find_looks (LrgMotorVehicleComponent *self,
 	{
 		g_set_weak_pointer (&self->looks[i].hub, find_part (entity, "hub", i / 2, n_axles, i % 2));
 		g_set_weak_pointer (&self->looks[i].wheel, find_part (entity, "wheel", i / 2, n_axles, i % 2));
+		g_set_weak_pointer (&self->looks[i].tire, find_part (entity, "tire", i / 2, n_axles, i % 2));
 	}
 	g_set_weak_pointer (&self->column, lrg_entity3d_find_child (entity, "steering-wheel", TRUE));
 	if (self->column != NULL)
@@ -422,6 +432,21 @@ remember_places (LrgMotorVehicleComponent *self,
 		lrg_math3d_quat_rotate_vector (back, away, look->now.at);
 		lrg_math3d_quat_multiply (back, wheel.orientation, look->now.turn);
 		look->now.rolled = wheel.turned;
+		look->now.gives = 0.0f;
+		if (wheel.on_ground && look->tire != NULL)
+		{
+			gdouble stands = 0.0;
+
+			for (k = 0; k < 3; k++)
+				stands += (gdouble) ((wheel.position[k] - wheel.contact[k]) * wheel.normal[k]);
+			memcpy (look->now.normal, wheel.normal, sizeof look->now.normal);
+			look->now.gives = (gfloat) MAX (lrg_tire_get_radius (lrg_motor_vehicle_get_tire (self->vehicle, i / 2, i % 2)) - stands, 0.0);
+			/* it has just come down: from where it touches now */
+			if (look->before.gives <= 0.0f)
+				memcpy (look->before.normal, look->now.normal, sizeof look->before.normal);
+		}
+		else
+			memcpy (look->now.normal, look->before.normal, sizeof look->now.normal);
 		if (!self->placed)
 			look->before = look->now;
 		if (i == 0)
@@ -431,6 +456,47 @@ remember_places (LrgMotorVehicleComponent *self,
 		}
 	}
 	self->placed = TRUE;
+}
+
+/* Bends the mesh of a tire to the ground it stands on, once its wheel is in its place. */
+static void
+put_tire (LrgMotorVehicleComponent *self,
+          Look                     *look,
+          guint                     which,
+          gfloat                    alpha)
+{
+	LrgTire     *tire = lrg_motor_vehicle_get_tire (self->vehicle, which / 2, which % 2);
+	LrgTireSpec  spec;
+	LrgTireShape shape;
+	gfloat       turn[4], back[4], down[3], size;
+	guint        k;
+
+	if (tire == NULL)
+		return;
+	if (look->flat == NULL)
+	{
+		LrgComponent *renderer = lrg_entity3d_get_component (look->tire, LRG_TYPE_MESH_RENDERER_COMPONENT);
+
+		if (renderer == NULL)
+			return;
+		look->flat = _lrg_tire_look_new (LRG_MESH_RENDERER_COMPONENT (renderer));
+	}
+	lrg_tire_get_spec (tire, &spec);
+	shape.radius = (gfloat) lrg_tire_get_radius (tire);
+	shape.rim = (gfloat) spec.rim_radius;
+	shape.width = (gfloat) spec.width;
+	shape.stands = shape.radius - (look->before.gives + (look->now.gives - look->before.gives) * alpha);
+	for (k = 0; k < 3; k++)
+		down[k] = -(look->before.normal[k] + (look->now.normal[k] - look->before.normal[k]) * alpha);
+	size = sqrtf (down[0] * down[0] + down[1] * down[1] + down[2] * down[2]);
+	if (!(size > 0.1f))
+		return;
+	for (k = 0; k < 3; k++)
+		down[k] /= size;
+	lrg_entity3d_get_world_rotation (look->tire, turn);
+	lrg_math3d_quat_invert (turn, back);
+	lrg_math3d_quat_rotate_vector (back, down, shape.down);
+	_lrg_tire_look_set (look->flat, &shape);
 }
 
 static void
@@ -446,7 +512,7 @@ put_looks (LrgMotorVehicleComponent *self,
 	lrg_entity3d_get_world_rotation (entity, turn);
 	for (i = 0; i < WHEELS; i++)
 	{
-		const Look *look = &self->looks[i];
+		Look       *look = &self->looks[i];
 		gfloat      away[3], place[3], beside[4], whole[4], rolling[4];
 		gdouble     rolled;
 
@@ -471,6 +537,8 @@ put_looks (LrgMotorVehicleComponent *self,
 		lrg_math3d_quat_multiply (whole, roll, rolling);
 		lrg_entity3d_set_world_position (look->wheel, place);
 		lrg_entity3d_set_world_rotation (look->wheel, rolling);
+		if (look->tire != NULL && self->tires_give)
+			put_tire (self, look, i, alpha);
 	}
 	self->wheel_angle = (gfloat) (STEERING_RATIO * (self->steer[0] + (self->steer[1] - self->steer[0]) * (gdouble) alpha) * 180.0 / G_PI);
 	for (i = 0; i < G_N_ELEMENTS (self->pedals); i++)
@@ -944,6 +1012,9 @@ lrg_motor_vehicle_component_get_property (GObject    *object,
 	case PROP_CHARGE:
 		g_value_set_float (value, (gfloat) now.charge);
 		break;
+	case PROP_TIRES_GIVE:
+		g_value_set_boolean (value, self->tires_give);
+		break;
 	case PROP_WHEEL_ANGLE:
 		g_value_set_float (value, self->wheel_angle);
 		break;
@@ -959,6 +1030,7 @@ lrg_motor_vehicle_component_set_property (GObject      *object,
                                           GParamSpec   *pspec)
 {
 	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (object);
+	guint                     i;
 
 	switch (prop_id)
 	{
@@ -981,6 +1053,11 @@ lrg_motor_vehicle_component_set_property (GObject      *object,
 		break;
 	case PROP_RUNNING:
 		self->running = g_value_get_boolean (value);
+		break;
+	case PROP_TIRES_GIVE:
+		self->tires_give = g_value_get_boolean (value);
+		for (i = 0; i < WHEELS && !self->tires_give; i++)
+			g_clear_pointer (&self->looks[i].flat, _lrg_tire_look_free);
 		break;
 	case PROP_MODE:
 		self->mode = g_value_get_enum (value);
@@ -1197,6 +1274,17 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	 * Since: 0.46
 	 */
 	properties[PROP_WHEEL_ANGLE] = g_param_spec_float ("wheel-angle", NULL, "Turn of the steering wheel (degrees)", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, ro);
+	/**
+	 * LrgMotorVehicleComponent:tires-give:
+	 *
+	 * Whether tires are drawn flat where they stand and with a bulge above it, as far as
+	 * load and pressure press them in.  Only to look at: what they do is the same without.
+	 * They are the entities `tire-front-left` and so on in the wheels, each with its own mesh.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_TIRES_GIVE] = g_param_spec_boolean ("tires-give", NULL, "Whether tires are drawn pressed flat by the ground", TRUE,
+	                                                    G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -1204,6 +1292,7 @@ static void
 lrg_motor_vehicle_component_init (LrgMotorVehicleComponent *self)
 {
 	self->running = TRUE;
+	self->tires_give = TRUE;
 	self->refused = LRG_PHYSICS_NO_BODY;
 	self->controls.ignition = TRUE;
 	self->mode = LRG_GEARBOX_MODE_DRIVE;

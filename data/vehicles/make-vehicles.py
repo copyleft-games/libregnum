@@ -2333,9 +2333,9 @@ def mud_tire(radius: float, wide: float, rim: float, levels: int, tread: float) 
         # bars down the side
         blocks.append(union(box((0.075, step * 0.26, 0.016), (radius - 0.052, 0, s * (half - 0.010)), rot=(0, -s * 0.22, 0), round_=0.004), rot=(0, 0, -0.25 * step / radius)))
     crown: Shape = both(tube("z", radius, wide, round_=0.014), fold(levels, union(*blocks)))
-    # one that guards the rim, one below the blocks
-    ribs: list[Shape] = [mirror(ring("z", rim + up, 0.013, (0, 0, wide * out))) for up, out in ((0.020, 0.462), (0.105, 0.478))]
-    return union(solid, crown, *ribs, color=[0.017, 0.017, 0.018])
+    # guards the rim
+    rib: Shape = mirror(ring("z", rim + 0.020, 0.013, (0, 0, wide * 0.462)))
+    return union(solid, crown, rib, color=[0.017, 0.017, 0.018])
 
 
 def offroader() -> Car:

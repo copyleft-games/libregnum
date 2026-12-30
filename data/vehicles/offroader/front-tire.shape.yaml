@@ -103,7 +103,3 @@ shape:
       axis: z
       children:
         - {type: torus, radius: 0.2359, radius2: 0.013, location: [0, 0, 0.1467], rotation: [1.5708, 0, 0]}
-    - type: mirror
-      axis: z
-      children:
-        - {type: torus, radius: 0.3209, radius2: 0.013, location: [0, 0, 0.1518], rotation: [1.5708, 0, 0]}
