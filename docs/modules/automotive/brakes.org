@@ -203,13 +203,17 @@ With =burns= on, puddles of =petrol=, =ethanol=, =diesel=, =crude-oil=, =engine-
 - {type: car-leaks3d, props: {burns: true}}
 #+end_src
 
-- A puddle lights when the cell of the fire over it is hot enough: petrol at 420 K, diesel at 560 K, engine oil at 680 K. Or from a burning one nearby, 0.5 m away for petrol and 0.15 m for diesel. So a trail of petrol burns along.
+- A puddle lights when the cell of the fire over it has been hot enough for a while: petrol 0.3 s at 420 K, diesel 3 s at 560 K, engine oil 8 s at 680 K. Or from a burning one nearby, 0.5 m away for petrol and 0.15 m for diesel. So flames run along a trail, some 2 m/s over petrol and 0.1 m/s over diesel.
 - =lrg_car_leaks_component_light()= is a spark or a match. The game says when there is one: nothing in a crash strikes sparks by itself.
 - It then heats the fire as a =fire3d= does, at 1200 K over its width. What stands there catches fire by its own material.
 - It keeps its width and gets shallower, by the burning rates of Babrauskas (1983). What still leaks into it feeds it.
 - =lrg_car_leaks_component_get_n_burning()= counts them.
+- Flames and black smoke are drawn over each puddle, by its width.
 
-Limits: the vehicle itself is not harmed by it, and its tank neither burns nor bursts. Puddles are in no save, so a fire on the ground is gone after loading. The temperatures and distances are guesses, in the order of the flash points. While =burns= is off, everything is as before; while it is on, drops fall in the fixed step.
+#+caption: A car with a hole in its tank, some seconds after a match fell on the other end of the trail
+[[file:images/fuel-fire.png]]
+
+Limits: the vehicle itself is not harmed by it, and its tank neither burns nor bursts. Puddles are in no save, so a fire on the ground is gone after loading. Temperatures, times, distances and speeds are guesses, in the order of the flash points. While =burns= is off, everything is as before; while it is on, drops fall in the fixed step.
 
 ** Discs that glow
 :PROPERTIES:

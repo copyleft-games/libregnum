@@ -73,6 +73,8 @@ drive (LrgWorld3D *world)
 | =tires-give= | | true | whether tires are drawn flat where they stand, see [[file:tires.org::#automotive-tires-look][How it looks]] |
 | =people= | =none=, =driver=, =passenger= | =driver= | who is in it for the system =occupants=, see [[file:occupants.org][People in a crash]]. Since 0.49 |
 | =unbelted= | =none=, =driver=, =passenger= | =none= | who of them wears no belt. Since 0.49 |
+| =injuries= | on, off | off | whether a crash hurts them, see [[file:occupants.org::#occupants-injuries][Who gets hurt]]. Since 0.50.1 |
+| =luck= | 0 and up | 0 | which luck they have in it. Since 0.50.1 |
 | =feels-others= | | false | what lies on it and pulls at it is counted in its small steps too: for cargo, see [[file:towing.org::#auto-towing-api][Towing]]. What tows turns it on by itself. Since 0.49 |
 
 What a driver switches besides driving (since 0.48). All of it is off at first. Without any of the systems in [[file:systems.org][What is simulated]] lamps, horn and motors just work; with them they do as well as the battery lets them.

@@ -1521,7 +1521,8 @@ test_fuel_burns (void)
 			lrg_entity3d_add_component (torch, LRG_COMPONENT (match));
 			lrg_entity3d_add_child (lrg_world3d_get_root (car.world), torch);
 		}
-		test_car_play (&car, 120);
+		/* diesel takes three seconds to get hot */
+		test_car_play (&car, 240);
 		if (!cases[i].lights)
 		{
 			const guint lit = lrg_car_leaks_component_light (puddles, at, 0.1f);

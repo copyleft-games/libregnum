@@ -27,7 +27,7 @@
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-decal.h"
 #include "../destruction/lrg-fire-component.h"
-#include "../destruction/lrg-fire-system.h"
+#include "../destruction/lrg-fire-system-private.h"
 #include "../graphics/lrg-gpu-thread-private.h"
 #include "../liquid/lrg-liquid.h"
 #include "../physics/lrg-dynamics.h"
@@ -57,21 +57,24 @@
  * burning rate of a wide pool, kg/(m2 s), and how it grows with the width, 1/m: Babrauskas,
  * "Estimating large pool fire burning rates", 1983 (engine oil by that of transformer oil,
  * diesel by that of heavy fuel oil, brake fluid as that oil: a guess).  @spreads: m that its
- * flames leap to the next puddle: vapour of petrol does, the others hardly.  A guess. */
+ * flames leap to the next puddle: vapour of petrol does, the others hardly.  A guess.  @runs:
+ * m/s that flames cross it: some 2 over vapour that burns already, centimetres over oil that
+ * has to be warmed first.  @waits: s in such heat until it burns, or a cell of the fire would
+ * carry flames on as fast as steps go.  Orders of size only. */
 typedef struct
 {
 	const gchar *name;
-	gdouble      lights, rate, grows, spreads;
+	gdouble      lights, rate, grows, spreads, runs, waits;
 } Fuel;
 
 static const Fuel fuels[] = {
-	{ "petrol", 420.0, 0.055, 2.1, 0.5 },
-	{ "ethanol", 440.0, 0.015, 100.0, 0.4 },
-	{ "diesel", 560.0, 0.035, 1.7, 0.15 },
-	{ "crude-oil", 560.0, 0.034, 2.8, 0.15 },
-	{ "engine-oil", 680.0, 0.039, 0.7, 0.1 },
-	{ "oil", 680.0, 0.039, 0.7, 0.1 },
-	{ "brake-fluid", 620.0, 0.039, 0.7, 0.1 }
+	{ "petrol", 420.0, 0.055, 2.1, 0.5, 2.0, 0.3 },
+	{ "ethanol", 440.0, 0.015, 100.0, 0.4, 1.5, 0.4 },
+	{ "diesel", 560.0, 0.035, 1.7, 0.15, 0.1, 3.0 },
+	{ "crude-oil", 560.0, 0.034, 2.8, 0.15, 0.1, 3.0 },
+	{ "engine-oil", 680.0, 0.039, 0.7, 0.1, 0.03, 8.0 },
+	{ "oil", 680.0, 0.039, 0.7, 0.1, 0.03, 8.0 },
+	{ "brake-fluid", 620.0, 0.039, 0.7, 0.1, 0.03, 6.0 }
 };
 
 typedef struct
@@ -96,6 +99,8 @@ typedef struct
 	gdouble   litres;
 	gfloat    radius;
 	guint     burns;            /* 1: it does; 2: from this step on, within burn() */
+	gdouble   age;              /* s that it has burned */
+	gdouble   hot;              /* s that it was hot enough to */
 	LrgDecal *decal;
 } Puddle;
 
@@ -444,19 +449,25 @@ burn (LrgCarLeaksComponent *self,
 
 		if (fuel == NULL || p->burns)
 			continue;
-		if (lrg_fire_system_sample_temperature (fire, at) >= fuel->lights)
+		p->hot = lrg_fire_system_sample_temperature (fire, at) >= fuel->lights ? p->hot + seconds : 0.0;
+		if (p->hot >= fuel->waits)
 		{
 			p->burns = 2;
+			p->age = 0.0;
 			continue;
 		}
 		for (k = 0; k < self->puddles->len && p->burns == 0; k++)
 		{
 			const Puddle *other = &g_array_index (self->puddles, Puddle, k);
 			const gdouble x = (gdouble) (p->at[0] - other->at[0]), y = (gdouble) (p->at[1] - other->at[1]), z = (gdouble) (p->at[2] - other->at[2]);
-			const gdouble reach = (gdouble) (p->radius + other->radius) + fuel->spreads;
+			/* no further than flames have come since it burns */
+			const gdouble reach = MIN ((gdouble) (p->radius + other->radius) + fuel->spreads, fuel->runs * other->age);
 
 			if (other->burns == 1 && x * x + y * y + z * z < reach * reach)
+			{
 				p->burns = 2;
+				p->age = 0.0;
+			}
 		}
 	}
 	for (i = self->puddles->len; i-- > 0;)
@@ -470,6 +481,7 @@ burn (LrgCarLeaksComponent *self,
 		if (!p->burns)
 			continue;
 		p->burns = 1;
+		p->age += seconds;
 		(void) lrg_fire_system_ignite (fire, at, r, FLAME);
 		kilograms = fuel->rate * (1.0 - lrg_det_exp (-fuel->grows * 2.0 * r)) * G_PI * r * r * seconds;
 		p->litres -= kilograms / (gdouble) g_array_index (self->kinds, Kind, p->kind).is->density * 1e3;
@@ -478,6 +490,79 @@ burn (LrgCarLeaksComponent *self,
 		else
 			shape_puddle (self, p);
 	}
+}
+
+typedef struct
+{
+	LrgFireSystem *fire;
+	LrgFirePool   *pools;
+	guint          n;
+	gfloat         eye[3];
+} Flames;
+
+static void
+flames_free (gpointer data)
+{
+	Flames *flames = (Flames *) data;
+
+	g_clear_object (&flames->fire);
+	g_free (flames->pools);
+	g_free (flames);
+}
+
+static void
+draw_flames (const LrgRenderItem *item,
+             LrgRenderCategory    category,
+             gpointer             pass_data)
+{
+	const Flames         *flames = (const Flames *) item->user_data;
+	g_autoptr(GrlVector3) eye = grl_vector3_new (flames->eye[0], flames->eye[1], flames->eye[2]);
+
+	(void) category;
+	(void) pass_data;
+	_lrg_fire_system_draw_pools (flames->fire, flames->pools, flames->n, eye);
+}
+
+/* The fire of the level shows only what has a cell of its own to burn; these have none. */
+static void
+lrg_car_leaks_component_collect_render (LrgComponent  *component,
+                                        LrgRenderList *list)
+{
+	LrgCarLeaksComponent *self = LRG_CAR_LEAKS_COMPONENT (component);
+	LrgWorld3D           *world = lrg_component_get_world3d (component);
+	const guint           n = self->burns && world != NULL ? lrg_car_leaks_component_get_n_burning (self) : 0;
+	LrgFireSystem        *fire = n > 0 ? lrg_fire_component_find (world) : NULL;
+	LrgRenderItem         item;
+	Flames               *flames;
+	guint                 i, k;
+
+	if (fire == NULL || !(self->strength > 0.0f))
+		return;
+	lrg_render_item_init_for_entity (&item, lrg_component_get_entity (component), component);
+	item.kind = LRG_RENDER_ITEM_CUSTOM;
+	item.flags = (LrgRenderItemFlags) (LRG_RENDER_ITEM_FLAG_TRANSPARENT | LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED);
+	item.sort_key = ((guint64) LRG_RENDER_ITEM_CUSTOM << 56) | 0x204u;
+	if (!lrg_render_list_accepts (list, &item))
+		return;
+	lrg_fire_system_set_time (fire, lrg_world3d_get_time (world));
+	flames = g_new0 (Flames, 1);
+	flames->fire = g_object_ref (fire);
+	flames->pools = g_new0 (LrgFirePool, n);
+	for (i = 0; i < self->puddles->len; i++)
+	{
+		const Puddle *p = &g_array_index (self->puddles, Puddle, i);
+
+		if (!p->burns)
+			continue;
+		for (k = 0; k < 3; k++)
+			flames->pools[flames->n].at[k] = p->at[k];
+		flames->pools[flames->n++].radius = p->radius;
+	}
+	lrg_render_list_get_eye (list, flames->eye);
+	item.draw_func = draw_flames;
+	item.user_data = flames;
+	item.user_data_destroy = flames_free;
+	lrg_render_list_add (list, &item);
 }
 
 /* Without a fire these are only looks, and a picture is often enough for them. */
@@ -527,6 +612,7 @@ lrg_car_leaks_component_light (LrgCarLeaksComponent *self,
 		if (p->burns || fuel_of (self, p) == NULL || sqrtf (x * x + y * y + z * z) > p->radius + MAX (radius, 0.0f))
 			continue;
 		p->burns = 1;
+		p->age = 0.0;
 		n++;
 	}
 	return n;
@@ -681,6 +767,7 @@ lrg_car_leaks_component_class_init (LrgCarLeaksComponentClass *klass)
 	object_class->finalize = lrg_car_leaks_component_finalize;
 	object_class->get_property = lrg_car_leaks_component_get_property;
 	object_class->set_property = lrg_car_leaks_component_set_property;
+	component_class->collect_render = lrg_car_leaks_component_collect_render;
 	component_class->fixed_update = lrg_car_leaks_component_fixed_update;
 	component_class->late_update = lrg_car_leaks_component_late_update;
 	component_class->world_entered = lrg_car_leaks_component_world_entered;
