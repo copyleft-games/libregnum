@@ -441,7 +441,7 @@ class Car(object):
                           [cut(box((0.8, h, w)), box((0.9, h - 0.022, w - 0.022)))]),
             "brake-lamp": ("Brake lamp.", "lamp-red.rmat", (1.0, 0.03, 0.015),
                            [box((0.8, inner * 0.56, w * 0.60), (0, inner * 0.20, s * w * 0.14))]),
-            "indicator-rear": ("Rear indicator.", "lamp-amber.rmat", (1.0, 0.45, 0.04),
+            "indicator-rear": ("Rear indicator.", "lamp-amber.rmat", (1.0, 0.13, 0.006, 0.35),
                                [box((0.8, inner * 0.30, w * 0.60), (0, -inner * 0.33, s * w * 0.14))]),
             "reversing-lamp": ("Reversing lamp.", "lamp-white.rmat", (1.0, 0.98, 0.95, 0.4),
                                [box((0.8, inner * 0.90, w * 0.20), (0, 0, -s * w * 0.32))])}
@@ -842,7 +842,7 @@ class Node(object):
     """A node of a prefab; @at is where its origin is in the car, not in its parent."""
 
     def __init__(self, name: str, at: Any = (0.0, 0.0, 0.0), rot: Any = None, mesh: str = "", material: str = "",
-                 visual: Any = None, components: Any = None, note: str = "") -> None:
+                 visual: Any = None, components: Any = None, note: str = "", since: bool = False) -> None:
         self.name: str = name
         self.at: tuple[float, ...] = tuple(float(v) for v in at)
         self.rot: Any = rot
@@ -854,6 +854,8 @@ class Node(object):
             self.components.append({"type": "condition3d", "props": {"material": "mild-steel", "thickness": 0.0008, "grain": 0.015}})
         self.physics: Any = None
         self.note: str = note
+        # added after 0.47: numbered by itself, so that the others keep the numbers that levels may name
+        self.since: bool = since
         self.children: list["Node"] = []
 
     def add(self, *nodes: "Node") -> "Node":
@@ -862,11 +864,12 @@ class Node(object):
 
     def write(self, lines: list[str], indent: int, origin: tuple[float, ...], count: list[int], car: int) -> None:
         pad: str = " " * indent
-        count[0] += 1
+        kind: int = 1 if self.since else 0
+        count[kind] += 1
         if self.note:
             lines.append(f"{pad}# {self.note}")
         lines.append(f"{pad}- name: {self.name}")
-        lines.append(f"{pad}  guid: 9e0a{car:04x}-0000-4000-8000-{count[0]:012x}")
+        lines.append(f"{pad}  guid: 9e0a{car:04x}-0000-4000-8000-{count[kind]:012x}")
         local: list[float] = [a - b for a, b in zip(self.at, origin)]
         place: dict[str, Any] = {}
         if any(abs(v) > 1e-6 for v in local):
@@ -908,8 +911,12 @@ def about(origin: Any, shape: Shape) -> Shape:
     return union(shape, loc=[-v for v in origin])
 
 
-def lamp(red: float, green: float, blue: float, glow: float = 1.0) -> list[Any]:
-    return [{"type": "lamp3d", "props": {"on": False, "color-r": red, "color-g": green, "color-b": blue, "glow": glow}}]
+def lamp(red: float, green: float, blue: float, glow: float = 1.0, loads: str = "", bulb: int = -1) -> list[Any]:
+    """A lamp, and which of the driver's switches it follows: what the car says of @loads, and of which @bulb of them."""
+    out: list[Any] = [{"type": "lamp3d", "props": {"on": False, "color-r": red, "color-g": green, "color-b": blue, "glow": glow}}]
+    if loads:
+        out.append({"type": "car-lamp3d", "props": {"loads": f'"{loads}"' if set(loads) & set(":,") else loads} | ({"bulb": bulb} if bulb >= 0 else {})})
+    return out
 
 
 FLAT: tuple[str, ...] = ("body", "bonnet", "boot", "door-left", "door-right", "windscreen", "rear-window", "side-window-left", "side-window-right", "door-window-left", "door-window-right")
@@ -996,20 +1003,38 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
         at = (lx, ly, s * lz)
         size: Any = car.headlamp[0]
         body.add(Node(f"headlamp-housing-{word}", at, mesh=mesh(f"headlamp-housing-{word}", "The bowl of the front lamps.", car.lamp_housing(True, s), at, cell=0.006, simplify=0.0022), material=dark))
-        head: Node = Node(f"headlamp-{word}", at, mesh=mesh(f"headlamp-{word}", "What shines in the headlamp.", union(
-            *[car.lamp_part(True, s, 0.030, 0.014, tube("x", car.projector, 0.8, (0, car.projector_y, s * z))) for z in car.projectors]), at, cell=0.006, simplify=0.0004), material=common + "lamp-white.rmat", components=lamp(1.0, 0.95, 0.86))
-        head.add(Node(f"headlamp-beam-{word}", (lx + 0.32, ly, s * (lz - 0.03)), rot=(-0.022, -QUARTER, 0),
-                      visual={"kind": "light", "params": {"light_type": "spot", "beam": "dipped", "intensity": 3.4, "range": 45, "outer-angle": 50, "cast_shadows": True}}))
+        side: int = 0 if word == "left" else 1
+        # the outer ones are for low beam and the innermost for high beam; a single one does both
+        low, high = car.projectors[1:] or car.projectors, car.projectors[:-1][:1]
+
+        def bulb(which: Any) -> Shape:
+            return union(*[car.lamp_part(True, s, 0.030, 0.014, tube("x", car.projector, 0.8, (0, car.projector_y, s * z))) for z in which])
+
+        def beam(called: str, shape: str, strength: float, far: int, tilt: float, wide: int, **more: Any) -> Node:
+            return Node(f"{called}-{word}", (lx + 0.32, ly, s * (lz - 0.03)), rot=(tilt, -QUARTER, 0),
+                        visual={"kind": "light", "params": {"light_type": "spot", "beam": shape, "intensity": strength, "range": far, "outer-angle": wide, "cast_shadows": True}}, **more)
+
+        head: Node = Node(f"headlamp-{word}", at, mesh=mesh(f"headlamp-{word}", "What shines in the headlamp: low beam." if high else "What shines in the headlamp.", bulb(low), at, cell=0.006, simplify=0.0004), material=common + "lamp-white.rmat",
+                          components=lamp(1.0, 0.95, 0.86, 1.0, "low", side))
+        head.add(beam("headlamp-beam", "dipped", 3.4, 45, -0.022, 50))
+        far: Node = beam("headlamp-high-beam", "full", 4.0, 120, -0.004, 40, since=True, components=None if high else lamp(1.0, 0.95, 0.86, 1.0, "high", side))
         body.add(head)
-        body.add(Node(f"daylight-{word}", at, mesh=mesh(f"daylight-{word}", "Daytime lamp: a strip along the lower edge.", car.lamp_part(True, s, 0.016, 0.012, *car.daylight(s, size)), at, cell=0.005, simplify=0.0004), material=common + "lamp-white.rmat", components=lamp(1.0, 0.98, 0.95, 0.5)))
-        body.add(Node(f"indicator-front-{word}", at, mesh=mesh(f"indicator-front-{word}", "Front indicator: a strip along the outer edge.", car.lamp_part(True, s, 0.022, 0.012, *car.blinker(s, size)), at, cell=0.005, simplify=0.0004), material=common + "lamp-amber.rmat", components=lamp(1.0, 0.45, 0.04)))
+        if high:
+            body.add(Node(f"headlamp-high-{word}", at, mesh=mesh(f"headlamp-high-{word}", "What shines in the headlamp: high beam.", bulb(high), at, cell=0.006, simplify=0.0004), material=common + "lamp-white.rmat",
+                          components=lamp(1.0, 0.95, 0.86, 1.0, "high", side), since=True).add(far))
+        else:
+            head.add(far)
+        body.add(Node(f"daylight-{word}", at, mesh=mesh(f"daylight-{word}", "Daytime lamp: a strip along the lower edge.", car.lamp_part(True, s, 0.016, 0.012, *car.daylight(s, size)), at, cell=0.005, simplify=0.0004), material=common + "lamp-white.rmat", components=lamp(1.0, 0.98, 0.95, 0.5, "side", side)))
+        body.add(Node(f"indicator-front-{word}", at, mesh=mesh(f"indicator-front-{word}", "Front indicator: a strip along the outer edge.", car.lamp_part(True, s, 0.022, 0.012, *car.blinker(s, size)), at, cell=0.005, simplify=0.0004), material=common + "lamp-amber.rmat", components=lamp(1.0, 0.13, 0.006, 0.6, word, 0)))
         body.add(Node(f"headlamp-lens-{word}", at, mesh=mesh(f"headlamp-lens-{word}", "The clear cover of the front lamps.", car.slab(car.lamp_front(s), 0.0005, 0.012, 0.0005), at, cell=0.0045, simplify=0.0003), material=common + "lens.rmat"))
     for word, s in SIDES:
         lx, ly, lz = car.tail_lamp[1]
         at = (lx, ly, s * lz)
         body.add(Node(f"tail-lamp-housing-{word}", at, mesh=mesh(f"tail-lamp-housing-{word}", "The bowl of the rear lamps.", car.lamp_housing(False, s), at, cell=0.006, simplify=0.0022), material=dark))
+        side = 0 if word == "left" else 1
+        follows: dict[str, tuple[str, int]] = {"tail-lamp": ("side", 2 + side), "brake-lamp": ("brake", side), "indicator-rear": (word, 1), "reversing-lamp": ("reverse", side)}
         for part, (text, material, tint, items) in car.rear_lights(s).items():
-            node: Node = Node(f"{part}-{word}", at, mesh=mesh(f"{part}-{word}", text, car.lamp_part(False, s, 0.018, 0.012, *items), at, cell=0.005, simplify=0.0004), material=common + material, components=lamp(*tint))
+            node: Node = Node(f"{part}-{word}", at, mesh=mesh(f"{part}-{word}", text, car.lamp_part(False, s, 0.018, 0.012, *items), at, cell=0.005, simplify=0.0004), material=common + material, components=lamp(*tint, *([1.0] if len(tint) < 4 else []), *follows[part]))
             body.add(node)
         body.add(Node(f"tail-lamp-lens-{word}", at, mesh=mesh(f"tail-lamp-lens-{word}", "The cover of the rear lamps.", car.slab(car.lamp_rear(s), 0.0005, 0.012, 0.0005), at, cell=0.0045, simplify=0.0003), material=common + car.tail_lens))
 
@@ -1023,7 +1048,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     zd: float = car.driver
     dash: Node = Node("dashboard", (dx, dy, 0), mesh=mesh("dashboard", "The dashboard about the middle of its upper rear edge.", both(car_dash(car), about((dx, dy, 0), grow(-0.05, car.solid()))), cell=0.0045, simplify=0.0006), material=dark)
     for gauge, r, y, z in GAUGES:
-        dash.add(Node(gauge, (dx + 0.036, dy + y, zd + z), (0, 0, 1.45), visual={"kind": "primitive", "primitive": "cylinder", "material": common + "gauge.rmat", "params": {"radius": r, "height": 0.004}}))
+        dash.add(Node(gauge, (dx + 0.036, dy + y, zd + z), (0, 0, 1.45), visual={"kind": "primitive", "primitive": "cylinder", "material": common + "gauge.rmat", "params": {"radius": r, "height": 0.004}}, components=lamp(0.85, 0.93, 1.0, 0.055, "side")))
     body.add(dash)
     wx, wy = car.wheel_at
     body.add(Node("steering-wheel", (wx, wy, zd), (0, 0, car.column), mesh=common + ("steering-wheel-sport" if car.sport else "steering-wheel") + ".mesh.yaml", material=common + "leather.rmat"))
@@ -1076,14 +1101,14 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
 
     comment: str = title + "\n\n" + FRAME + "\nNodes (docs/modules/automotive/models.org says what each is for):\n" + "\n".join("  " + n for n in root.names())
     lines: list[str] = ["type: prefab", f"name: {name}", "nodes:"]
-    root.write(lines, 2, (0.0, 0.0, 0.0), [0], index)
+    root.write(lines, 2, (0.0, 0.0, 0.0), [0, 0x1000], index)
     out.add(f"{name}/{name}.rprefab", comment, "\n".join(lines))
 
 
 FRAME: str = """+X is forward, +Y up, +Z right; metres; the origin is on the ground midway
 between the axles. A node's origin is its hinge, spindle or hub. Hubs steer
-about Y and move with the suspension, wheels turn about Z. Lamps are switched
-by "on" of their lamp3d component.
+about Y and move with the suspension, wheels turn about Z. Lamps follow
+the switches of the car by their car-lamp3d; "on" of their lamp3d lights one by hand.
 """
 
 
@@ -1568,7 +1593,7 @@ class Machine(object):
         self.root.components.append({"type": "machine-parts3d", "props": {"file": self.name}})
         comment: str = self.title + "\n\n" + frame + "\nNodes (docs/modules/automotive/models.org says what each is for):\n" + "\n".join("  " + n for n in self.root.names())
         lines: list[str] = ["type: prefab", f"name: {self.name}", "nodes:"]
-        self.root.write(lines, 2, (0.0, 0.0, 0.0), [0], self.index)
+        self.root.write(lines, 2, (0.0, 0.0, 0.0), [0, 0x1000], self.index)
         self.out.add(f"{self.name}/{self.name}.rprefab", comment, "\n".join(lines))
         self.write_yaml()
 
@@ -2167,10 +2192,11 @@ class OffRoader(Car):
 
     def daylight(self, s: int, size: Any) -> list[Shape]:
         r: float = size[1] / 2 - 0.012
-        return [cut(tube("x", r, 0.8), tube("x", r - 0.012, 0.9))]
+        return [both(cut(tube("x", r, 0.8), tube("x", r - 0.012, 0.9)), plane(0, -1, 0, 0.022))]
 
     def blinker(self, s: int, size: Any) -> list[Shape]:
-        return [both(cut(tube("x", size[1] / 2 - 0.028, 0.8), tube("x", self.projector + 0.013, 0.9)), plane(0, 1, 0, -0.045))]
+        # the lower part of the ring, away from the bright middle
+        return [both(cut(tube("x", size[1] / 2 - 0.010, 0.8), tube("x", self.projector + 0.018, 0.9)), plane(0, 1, 0, -0.030))]
 
     def flare_ring(self) -> Shape:
         """The rubber lips of the arches."""
