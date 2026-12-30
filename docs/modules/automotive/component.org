@@ -206,7 +206,7 @@ Guesses to begin with: wet asphalt 0.7, gravel 0.6, packed snow 0.3, ice 0.1. Th
 :PROPERTIES:
 :CUSTOM_ID: auto-level-saving
 :END:
-The component is an =LrgSaveable= and an =LrgSimStateful=. Both keep the vehicle with all its parts, the controls, and the place and speed of its body. After a rollback it goes on to the bit, as long as its body touches nothing but through its wheels: what the physics remember of contacts with other bodies is not in it. What is simulated is decided by whoever loads, so a game without the fuel system can load the save of one that has it.
+The component is an =LrgSaveable= and an =LrgSimStateful=. Both keep the vehicle with all its parts, the controls, and the place and speed of its body. After a rollback it goes on to the bit, as long as its body touches nothing but through its wheels: what the physics remember of contacts with other bodies is not in it. An =LrgDynamicsState=, registered after the vehicles, keeps that too: see [[file:net.org::#vehicle-net-rollback][Rollback]]. What is simulated is decided by whoever loads, so a game without the fuel system can load the save of one that has it.
 
 ** Troubleshooting
 :PROPERTIES:

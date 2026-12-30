@@ -1,0 +1,414 @@
+#+title: Vehicles over a network
+#+description: Drivers' inputs as bytes, cars in a rollback session, and a server that decides where vehicles are while each player drives without a delay
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive net
+#+created: 2026-12-30T10:00:00-05:00
+#+updated: 2026-12-30T10:00:00-05:00
+#+version: 0.1
+
+* Vehicles over a network
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Vehicles over a network
+#+end_quote
+
+Two ways to have several people drive in one world.
+
+| | Rollback | A server with authority |
+|-+----------+-------------------------|
+| For | 2 to 4 players in a small level | many players, a large world, strangers |
+| Classes | =LrgRollbackSession=, =LrgMotorInput=, =LrgDynamicsState= | =LrgVehicleNet=, =LrgVehicleReplica= |
+| What is sent | inputs only | inputs up, records of vehicles down |
+| Every machine simulates | everything | its own vehicle |
+| Costs | time: everything is saved, loaded and stepped again | bytes: 1.6 kB/s for a car in sight |
+| Who can cheat | nobody can move a car, everybody can see all | nobody can move a car, and only what is near is sent |
+
+Nothing here opens a socket. Messages are =GBytes= for the transport that a game has. They may be lost, doubled or overtake each other.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-quick
+:END:
+A server and a player in one program. The player's car obeys at once, and both have it at the same place.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+#include <math.h>
+
+typedef struct
+{
+	LrgWorld3D               *world;
+	LrgMotorVehicleComponent *car;
+	LrgSimulation            *simulation;
+} Machine;
+
+static const gchar level[] =
+	"type: level\n"
+	"name: yard\n"
+	"nodes:\n"
+	"  - name: Floor\n"
+	"    transform: {location: [0, -0.5, 0]}\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 200, half-extent-y: 0.5, half-extent-z: 200}}\n"
+	"  - name: Car\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 1200}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 1.9, half-extent-y: 0.4, half-extent-z: 0.8, offset-y: 0.9}}\n"
+	"      - {type: motor-vehicle3d}\n";
+
+static const gchar car[] =
+	"name: Test car\n"
+	"mass: 1200\n"
+	"center: [0.0, 0.5, 0]\n"
+	"gearbox: {kind: automatic}\n"
+	"axles:\n"
+	"  - {along: 1.3, driven: true, steer: 0.6}\n"
+	"  - {along: -1.3, driven: true, hand_brake: 900}\n";
+
+static void
+tick (LrgSimulation *simulation,
+      guint64        number,
+      gdouble        step,
+      Machine       *self)
+{
+	lrg_world3d_step (self->world, (gfloat) step);
+}
+
+static void
+make (Machine *self)
+{
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(LrgLevel)           from = lrg_level_serializer_load_from_data (serializer, level, -1, NULL);
+	g_autoptr(LrgMotorVehicleDef) def = lrg_motor_vehicle_def_new_from_data (car, -1, NULL, NULL);
+	LrgEntity3D                  *entity;
+
+	self->world = lrg_world3d_new ();
+	lrg_world3d_ensure_physics (self->world);
+	if (!lrg_level_instantiate_3d (from, self->world, NULL, NULL))
+		g_error ("no level");
+	entity = lrg_world3d_find_by_name (self->world, "Car");
+	self->car = (LrgMotorVehicleComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+	lrg_motor_vehicle_component_set_def (self->car, def);
+	/* a car gets its body with the first step */
+	lrg_world3d_step (self->world, 1.0f / 60.0f);
+	self->simulation = lrg_simulation_new (1);
+	g_signal_connect (self->simulation, "tick", G_CALLBACK (tick), self);
+}
+
+int
+main (void)
+{
+	Machine                      server, player;
+	g_autoptr(LrgVehicleNet)     net = NULL;
+	g_autoptr(LrgVehicleReplica) replica = NULL;
+	LrgMotorInput                input;
+	gfloat                       there[3], here[3];
+	guint                        i;
+
+	if (!lrg_engine_startup (lrg_engine_get_default (), NULL))
+		return 1;
+	make (&server);
+	make (&player);
+	net = lrg_vehicle_net_new ();
+	lrg_vehicle_net_add (net, 1, server.car);
+	lrg_vehicle_net_set_driver (net, 0, 1);              /* player 0 drives vehicle 1 */
+	replica = lrg_vehicle_replica_new (player.simulation);
+	lrg_vehicle_replica_add (replica, 1, player.car);
+
+	for (i = 0; i < 300; i++)
+	{
+		g_autoptr(GBytes) report = NULL;
+
+		/* the player: pedals, a step, a report */
+		lrg_motor_input_init (&input);
+		input.controls.throttle = 0.5;
+		lrg_vehicle_replica_step (replica, &input);
+		report = lrg_vehicle_replica_make_report (replica);
+
+		/* the server: reports, a step, now and then a page */
+		if (!lrg_vehicle_net_take_report (net, 0, report, NULL))
+			return 1;
+		lrg_vehicle_net_begin_step (net);
+		lrg_world3d_step (server.world, 1.0f / 60.0f);
+		lrg_vehicle_net_end_step (net);
+		if (i % 3 == 0)
+		{
+			g_autoptr(GBytes) page = lrg_vehicle_net_build_page (net, 0, 0.0, 0.0, 0.0, 300.0, 1200, NULL);
+
+			if (!lrg_vehicle_replica_take (replica, page, NULL))
+				return 1;
+		}
+	}
+	lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (server.car)), there);
+	lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (player.car)), here);
+	g_print ("%.2f m on the server, %.2f m here\n", (gdouble) there[0], (gdouble) here[0]);
+	return there[0] > 10.0f && fabsf (there[0] - here[0]) < 1.0f ? 0 : 1;
+}
+#+end_src
+
+** What a driver does
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-input
+:END:
+=LrgMotorInput= is everything that a driver holds or has switched on in a tick: pedals, wheel, lever, gear, lights, horn, wipers. Nothing in it is an event. When one gets lost, the next one says it again. =lrg_motor_input_take()= reads it from a =motor-vehicle3d= and =lrg_motor_input_apply()= gives it to one.
+
+| Function | What it does |
+|----------+--------------|
+| =lrg_motor_input_init()= | no pedal, ignition on, lever at D |
+| =lrg_motor_input_pack()=, =lrg_motor_input_unpack()= | 9 bytes; what no driver can do is refused |
+| =lrg_motor_input_round()= | as it is after the wire. Do this before a car gets it, or two machines drive with other numbers |
+| =lrg_motor_input_to_snapshot()=, =lrg_motor_input_from_snapshot()= | 24 actions of an =LrgInputSnapshot=, from any first one on |
+| =lrg_motor_input_apply()=, =lrg_motor_input_take()= | to and from a component |
+| =lrg_motor_input_equal()=, =lrg_motor_input_copy()=, =lrg_motor_input_free()= | as usual |
+
+The nine bytes: throttle, brake, clutch and hand brake in 1/255; the steering wheel in 1/32767, two bytes; the gear; two bytes of switches.
+
+An automatic box protects its engine also in M. Give it a =gear= only while the player holds the paddle, and 0 after that. Asked again and again it would shift to and fro.
+
+** Rollback
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-rollback
+:END:
+The parts were =LrgSimStateful= before. Two things were missing: drivers' inputs in a snapshot, and what the solver remembers of contacts. The second is =LrgDynamicsState=: all bodies that move, and their contacts. Without it a box that a car pushes goes on almost the same after a rollback, and not to the bit.
+
+Register the ground first, then the vehicles, then the =LrgDynamicsState=, always as the last one of a world. Vehicles put their own bodies back, and the state of the world comes over that.
+
+#+begin_src c
+static void
+setup (LrgSimulation            *simulation,
+       LrgWorld3D               *world,
+       LrgGroundComponent       *field,
+       LrgMotorVehicleComponent *one,
+       LrgMotorVehicleComponent *two)
+{
+	g_autoptr(LrgDynamicsState) bodies = lrg_dynamics_state_new (lrg_world3d_get_physics (world));
+
+	lrg_simulation_add_object (simulation, G_OBJECT (field));
+	lrg_simulation_add_object (simulation, G_OBJECT (one));
+	lrg_simulation_add_object (simulation, G_OBJECT (two));
+	lrg_simulation_add_object (simulation, G_OBJECT (bodies));
+}
+
+/* in the tick of the simulation, before the step of the world */
+static void
+drive (LrgSimulation            *simulation,
+       guint                     player,
+       LrgMotorVehicleComponent *car)
+{
+	LrgMotorInput input;
+
+	lrg_motor_input_from_snapshot (&input, lrg_simulation_get_input (simulation, player), 0);
+	lrg_motor_input_apply (&input, car);
+}
+#+end_src
+
+Which bodies there are is structure and not state. Every machine makes the same ones in the same order. A state of a world with others is refused with =LRG_DYNAMICS_ERROR_STATE=, damaged numbers with =LRG_DYNAMICS_ERROR_INVALID=, and nothing has changed then.
+
+=tests/test-vehicle-rollback.c= plays three cars, a heap of boxes, loam and a mud hole in a session with latency, jitter and loss, 60 seeds, 300 ticks each, and compares every checksum with a run without a network. Six more seeds do so with all systems of a car switched on.
+
+What a state costs, on an x86-64 desktop that was busy with other builds:
+
+| Three cars, three boxes, 44 tiles of touched ground | Standard | All systems |
+|-----------------------------------------------------+----------+-------------|
+| All of it | 784 kB | 1158 kB |
+| The ground | 764 kB | 767 kB |
+| A car | 6.2 kB | 130 kB |
+| The bodies | 1.7 kB | 1.7 kB |
+| A step | 3.3 ms | 3.1 ms |
+| Saving | 3.3 ms | 4.1 ms |
+| Loading | 7.9 ms | 14.3 ms |
+
+The ground is what costs. A tile that was touched is 17 kB, and it stays touched. On these numbers a rollback over two ticks takes 21 ms, which is more than a frame at 60 a second. Keep the field of a rollback game small, let it have no soil, or take a server.
+
+** A server
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-server
+:END:
+The server simulates everything and gives each viewer pages. A player's own car is simulated on the player's machine too, with the same inputs, at once. The server says of it: at your input 1234 it was exactly here. When that is not what the player had, the car goes back to that tick and all inputs since then are played again. All other vehicles are not simulated. They are shown 6 ticks in the past, between what was said before and after.
+
+The server's loop:
+
+#+begin_src c
+static void
+serve (LrgVehicleNet *net,
+       LrgWorld3D    *world,
+       guint          tick)
+{
+	/* lrg_vehicle_net_take_report() for each message that came, before this */
+	lrg_vehicle_net_begin_step (net);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	lrg_vehicle_net_end_step (net);
+	if (tick % 3 == 0)
+	{
+		gboolean more = TRUE;
+		guint    n;
+
+		/* a car that has to be sent whole takes some messages more */
+		for (n = 0; n < 4 && more; n++)
+		{
+			g_autoptr(GBytes) page = lrg_vehicle_net_build_page (net, 0, 0.0, 0.0, 0.0, 300.0, 1200, &more);
+
+			/* send it to player 0 */
+		}
+	}
+}
+#+end_src
+
+A player's machine connects =appeared= to make vehicles that the server has and this one does not, also the own one, and =left= to take them away:
+
+#+begin_src c
+static void
+on_appeared (LrgVehicleReplica *replica,
+             guint              id,
+             GHashTable        *cars)
+{
+	LrgMotorVehicleComponent *car = g_hash_table_lookup (cars, GUINT_TO_POINTER (id));
+
+	if (car != NULL)
+		lrg_vehicle_replica_add (replica, id, car);
+}
+
+static void
+on_left (LrgVehicleReplica *replica,
+         guint              id,
+         GHashTable        *cars)
+{
+	lrg_vehicle_replica_remove (replica, id);
+}
+#+end_src
+
+*** What a client can do, and what not
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-trust
+:END:
+A client says inputs and what has arrived. It never says where its car is. One tick of inputs counts for one step of the server, so who sends them faster does not drive faster. Who drives what is said by =lrg_vehicle_net_set_driver()=, not by a message. A report with numbers that no driver can make, or about a page that was never sent, is refused with =G_IO_ERROR_INVALID_DATA=, one of another version with =G_IO_ERROR_NOT_SUPPORTED=, and nothing has changed then. The number of a viewer has to come from the transport: see [[file:../replay/udp-transport.org][keys of the UDP transport]].
+
+A client may still drive with a program instead of hands, and may know of everything that it is sent.
+
+*** Putting right
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-correction
+:END:
+The own car is compared with every page: place, turn and speed of the body to the bit, and a sum of all the rest of it. When all is the same nothing happens. Otherwise the body goes back, and when the sum is another the whole state is asked for: at most once a second when the car was wrong by more than 2 cm, 0.01 rad, 0.1 m/s or 0.05 rad/s, and each ten seconds when it was only not the same to the bit. These bounds are guesses. The state comes in up to 32 parts beside the pages.
+
+A jump is not seen. The car is drawn beside its place by what it was put right, and that fades by 15 % a tick. More than 3 m is drawn as a jump.
+
+What the player's car pushes goes back too when it is in the simulation that =lrg_vehicle_replica_new()= was given, so put an =LrgDynamicsState= there. Ground that comes from [[file:../ground/net.org][LrgGroundNet]] does not belong there.
+
+*** What is seen of the others
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-shown
+:END:
+Each has its place, speed, steering, revs, gear, lights, and of each wheel its height, spin, load, slip and what it throws. Between two records the place goes along a curve that has the speeds of both. The body is moved with the speed that it has, so other things feel it. Wheels stand on the ground that is here. Sounds, smoke, lamps and gauges go by it as with any other car.
+
+Things that change slowly go in records of their own and only when they change: fuel, charge, the pressure of each tire, bent wheels, faults of the systems that are on, and the dents of a [[file:crumple.org][frame that yields]], to 1 cm.
+
+=lrg_vehicle_replica_get_shown_tick()= is what a shot has to be compared with on the server: see [[file:../net/lag-compensation.org][lag compensation]].
+
+** Numbers
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-costs
+:END:
+Measured by =tests/test-vehicle-net.c=, 20 pages a second, cars with four wheels, without what the transport adds:
+
+| What | Bytes a second |
+|------+----------------|
+| One other car in sight, all in all | 1640 |
+| Each further one | 1360 |
+| Three other cars | 4360 |
+| Three other cars that are parked, engine off | 280, which is the empty pages |
+| The own car alone | 1540 |
+| Reports of a player | 9 bytes for each other input of the last ticks, and 18 beside |
+
+An engine that runs always changes something, so a car that stands costs as much as one that drives. One with its engine off and at rest costs nothing.
+
+| Twelve runs, 33 to 167 ms one way, up to 14 % lost | |
+|----------------------------------------------------+-|
+| The own car, wrong at most | 0.31 m |
+| The own car without loss, after the first two seconds | 0, to the bit |
+| Others, beside the way that the server had, at most | 0.045 m |
+| Others, on average | below 0.005 m |
+| A kick that the client could not know of | 0.19 m wrong, seen as 0.13 m a tick at most, 0 after |
+
+** On the wire
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-wire
+:END:
+Version 1. All numbers are little-endian. A /count/ takes 7 bits a byte, the lowest first, in its shortest form. Every message begins with =L=, =v=, the version and its kind. All of a message is read and checked before any of it counts.
+
+*** Page, =P=
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-wire-page
+:END:
+| Bytes | What |
+|-------+------|
+| 4 | number of the page, from 1 |
+| 4 | tick of the server |
+| 1 | 0: this viewer drives nothing. 1: the exact record of the own vehicle follows. 2: only its number follows, there is nothing new |
+| 0, count or record | that |
+| 1 | how many records of others |
+| ... | for each: its number (count), a byte of flags, and what they say |
+
+Flags: 1 what is shown, 2 what changes slowly, 4 it is gone (alone).
+
+The exact record: number (count), last input that was used (4), flags of the body (1: 1 sleeps, 2 frozen), quiet substeps (count), 13 floats for place, turn, speed and spin, sum of the rest (4).
+
+What is shown takes 42 bytes and 6 a wheel:
+
+| Bytes | What | Step | Bound |
+|-------+------+------+-------|
+| 1 | axles, and 128 when the engine runs | | 1 to 8 axles |
+| 3 x 3 | place | 1/256 m | 32 km |
+| 6 | turn: the three smaller of its four numbers, 15 bits each, and which one is left out | 1/23169 | |
+| 3 x 2 | speed | 1 cm/s | 327 m/s |
+| 3 x 2 | spin | 0.001 rad/s | 32.7 rad/s |
+| 2 | steering rack | 1/32767 | -1 to 1 |
+| 2 | revs | 1 /min | 65535 |
+| 1 | gear | | what a gearbox can have |
+| 9 | what its driver does | | as =lrg_motor_input_unpack()= takes it |
+| 1 a wheel | height | 1/256 m | 0.5 m |
+| 2 a wheel | spin | 0.02 rad/s | 655 rad/s |
+| 1 a wheel | slides | 1/8 m/s | 32 m/s |
+| 1 a wheel | load, 0 in the air | 500 N | 127 kN |
+| 1 a wheel | what it throws | 0.1 | 25 |
+
+What changes slowly: fuel and charge (1 each, 1/255), wheels (1), pressure of each (1, 4 kPa), which are bent (2), five numbers for each of those (2 each, 1 mm or 0.001 rad), how many faults its systems know (1), those that are not 0 as a count of steps from the last one and a byte, closed by a 0, nodes of the frame that has dents (1), three bytes for each, 1 cm.
+
+*** A part of a whole state, =W=
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-wire-whole
+:END:
+Number of the vehicle (count), the input it was at (4), size (4), size deflated (4), size of a part (2), which part (1), and its bytes.
+
+*** Report, =R=
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-wire-report
+:END:
+Newest page (4), a bit for each of the 32 before it (4), flags (1), the first tick of inputs (4), how many runs (1), and for each run how many ticks (1) and what the driver did (9). Flags: 1 the whole state is wanted; 2 what has arrived of one follows after the flags, as its input (4) and a bit for each part (4).
+
+A change of any of this counts up the version.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-limits
+:END:
+- The budget of a page is 160 bytes at least. The slow record of a wreck with a frame of 222 nodes has some 900 bytes, and it is not sent while it does not fit: give 1200.
+- At most 16 wheels, 255 faults and 255 nodes of a frame are shown. A vehicle with a longer list of faults shows none.
+- The definition and the switches of systems of a vehicle have to be the same on both sides.
+- Vehicles of others are moved and not simulated. A player who pushes one feels a wall that moves, and what the server says after that puts the own car right.
+- Trailers and towing lines between a player's own car and something else are not predicted: what hangs on the own car is shown like any other vehicle, in the past.
+- =LrgDynamicsState= holds bodies and contacts. Joints other than those that =coupling3d= and =tow-line3d= save begin cold after a rollback.
+- Prediction is to the bit on machines that build the library alike. x86-64 and aarch64 were not compared.
+- After =lrg_vehicle_net_forget()= the other side needs a new =LrgVehicleReplica=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: vehicle-net-see
+:END:
+- [[file:../ground/net.org][The ground over a network]]
+- [[file:../../guides/multiplayer.org][Shipping a multiplayer game]]
+- [[file:../replay/rollback.org][Rollback]]
+- [[file:component.org][motor-vehicle3d]]

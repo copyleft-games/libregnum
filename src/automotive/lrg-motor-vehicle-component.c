@@ -40,6 +40,9 @@
 #include "lrg-restraint-look-private.h"
 #include "lrg-tow-gear-private.h"
 #include "lrg-tire-look-private.h"
+#include "lrg-crumple-private.h"
+#include "lrg-vehicle-net-private.h"
+#include "../world3d/components/lrg-rigid-body-component-private.h"
 
 #define STATE_VERSION 1
 /* and with what is switched on and the systems of a car */
@@ -78,6 +81,15 @@ typedef struct
 	Place        before;
 	Place        now;
 } Look;
+
+/* for a car that somebody else simulates */
+typedef struct
+{
+	LrgVehicleShown shown;
+	gboolean        any;            /* something was shown yet */
+	gboolean        there;          /* and its body has been put there */
+	guint           body;           /* this one has the mass of the car */
+} Guide;
 
 struct _LrgMotorVehicleComponent
 {
@@ -131,6 +143,8 @@ struct _LrgMotorVehicleComponent
 	LrgConditions       outside;
 	guint               aired;       /* steps until it is looked at again */
 	gdouble             blinking;    /* s that indicators are on, while nothing works them out */
+
+	Guide              *guide;       /* NULL: it is simulated here */
 
 	gchar              *save_id;
 	GBytes             *saved;       /* waits for the body to be there */
@@ -996,6 +1010,141 @@ remember_sat (LrgMotorVehicleComponent *self)
 	}
 }
 
+/* -- a car that is told how it stands -- */
+
+/* a car that was put elsewhere does not fly there */
+#define GUIDE_JUMP 6.0
+
+/* Gives the body the speed that takes it to where it is to be after this step, so that others
+ * that it meets are pushed as by a car. */
+static void
+guide_before (LrgMotorVehicleComponent *self,
+              LrgDynamicsWorld         *physics,
+              guint                     body,
+              gfloat                    dt)
+{
+	Guide                 *guide = self->guide;
+	const LrgVehicleShown *to = &guide->shown;
+	LrgSolverBody          is;
+	gfloat                 at[3], turn[4], back[4], goes[3], spins[3], arm[3], place[3], wants[4], over[4], gravity[3];
+	gdouble                away = 0.0, size;
+	guint                  k;
+
+	if (guide->body != body)
+	{
+		g_autoptr(GError) error = NULL;
+
+		if (!lrg_motor_vehicle_def_prepare_body (self->def, physics, body, &error))
+			g_warning ("motor-vehicle3d: %s", error->message);
+		guide->body = body;
+		guide->there = FALSE;
+	}
+	if (!guide->any || !lrg_dynamics_world_get_solver_body (physics, body, &is, NULL) ||
+	    !lrg_dynamics_world_get_position (physics, body, at, NULL) || !lrg_dynamics_world_get_orientation (physics, body, turn, NULL))
+		return;
+	for (k = 0; k < 3; k++)
+	{
+		place[k] = (gfloat) to->at[k];
+		away += ((gdouble) at[k] - to->at[k]) * ((gdouble) at[k] - to->at[k]);
+	}
+	for (k = 0; k < 4; k++)
+		wants[k] = (gfloat) to->turn[k];
+	if (!guide->there || sqrt (away) > GUIDE_JUMP)
+	{
+		const gfloat none[3] = { 0.0f, 0.0f, 0.0f };
+
+		(void) lrg_dynamics_world_set_pose (physics, body, place, wants, NULL);
+		(void) lrg_dynamics_world_set_linear_velocity (physics, body, none, NULL);
+		(void) lrg_dynamics_world_set_angular_velocity (physics, body, none, NULL);
+		memcpy (at, place, sizeof at);
+		memcpy (turn, wants, sizeof turn);
+		self->placed = FALSE;
+		guide->there = TRUE;
+	}
+	lrg_math3d_quat_invert (turn, back);
+	lrg_math3d_quat_multiply (wants, back, over);
+	size = sqrt ((gdouble) (over[0] * over[0] + over[1] * over[1] + over[2] * over[2]));
+	for (k = 0; k < 3; k++)
+	{
+		/* a small turn; a large one is not done in a step */
+		const gdouble way = size > 1e-9 ? over[k] / size * (over[3] < 0.0f ? -1.0 : 1.0) : 0.0;
+
+		spins[k] = (gfloat) (way * 2.0 * atan2 (size, fabs ((gdouble) over[3])) / (gdouble) dt);
+	}
+	lrg_math3d_quat_rotate_vector (turn, is.com_local, arm);
+	lrg_dyn_world_get_gravity (physics, gravity);
+	goes[0] = spins[1] * arm[2] - spins[2] * arm[1];
+	goes[1] = spins[2] * arm[0] - spins[0] * arm[2];
+	goes[2] = spins[0] * arm[1] - spins[1] * arm[0];
+	/* what the world adds for its weight is taken off before */
+	for (k = 0; k < 3; k++)
+		goes[k] += (place[k] - at[k]) / dt - gravity[k] * dt;
+	(void) lrg_dynamics_world_set_linear_velocity (physics, body, goes, NULL);
+	(void) lrg_dynamics_world_set_angular_velocity (physics, body, spins, NULL);
+}
+
+static void
+guide_after (LrgMotorVehicleComponent *self,
+             LrgDynamicsWorld         *physics,
+             guint                     body,
+             gfloat                    dt)
+{
+	LrgVehicleShown now;
+	gfloat          at[3], turn[4];
+	guint           k;
+
+	if (!self->guide->any || !lrg_dynamics_world_get_position (physics, body, at, NULL) || !lrg_dynamics_world_get_orientation (physics, body, turn, NULL))
+		return;
+	now = self->guide->shown;
+	for (k = 0; k < 3; k++)
+		now.at[k] = (gdouble) at[k];
+	for (k = 0; k < 4; k++)
+		now.turn[k] = (gdouble) turn[k];
+	_lrg_motor_vehicle_show (self->vehicle, physics, body, &now, (gdouble) dt);
+	if (self->systems != NULL)
+	{
+		LrgCarCase          of;
+		LrgMotorVehicleSpec spec;
+		LrgMotorControls    controls;
+
+		lay_out_case (self, &of, &spec, &controls, &self->reading);
+		_lrg_car_begin_reading (&of);
+	}
+	remember_places (self, physics, body);
+}
+
+void
+_lrg_motor_vehicle_component_set_guided (LrgMotorVehicleComponent *self,
+                                         gboolean                  guided)
+{
+	if (guided == (self->guide != NULL))
+		return;
+	let_go (self);
+	if (!guided)
+	{
+		g_clear_pointer (&self->guide, g_free);
+		return;
+	}
+	self->guide = g_new0 (Guide, 1);
+	self->guide->body = LRG_PHYSICS_NO_BODY;
+}
+
+void
+_lrg_motor_vehicle_component_show (LrgMotorVehicleComponent *self,
+                                   const LrgVehicleShown    *shown)
+{
+	if (self->guide == NULL)
+		return;
+	self->guide->shown = *shown;
+	self->guide->any = TRUE;
+	self->controls = shown->input.controls;
+	self->switches.lights = shown->input.lights;
+	self->switches.indicator = shown->input.indicator;
+	self->switches.hazard = shown->input.hazard;
+	self->switches.horn = shown->input.horn;
+	self->switches.wipers = shown->input.wipers;
+}
+
 static void
 client_pre_step (GObject          *client,
                  LrgDynamicsWorld *physics,
@@ -1016,6 +1165,14 @@ client_pre_step (GObject          *client,
 	}
 	if (body == self->refused || !ensure_vehicle (self))
 		return;
+	if (self->guide != NULL)
+	{
+		ask_switches (self);
+		_lrg_car_doors_step (&self->doors, (gdouble) dt);
+		self->blinking = self->switches.hazard || self->switches.indicator != 0 ? self->blinking + (gdouble) dt : 0.0;
+		guide_before (self, physics, body, dt);
+		return;
+	}
 	if ((lrg_motor_vehicle_get_body (self->vehicle, &has) != body || has != physics) && !take_body (self, physics, body))
 	{
 		/* said once; another body may be better */
@@ -1055,6 +1212,13 @@ client_post_step (GObject          *client,
 
 	if (self->vehicle == NULL)
 		return;
+	if (self->guide != NULL)
+	{
+		(void) find_body (self, &body);
+		if (body != LRG_PHYSICS_NO_BODY)
+			guide_after (self, physics, body, dt);
+		return;
+	}
 	if (self->systems != NULL)
 	{
 		LrgCarCase          of;
@@ -1062,6 +1226,7 @@ client_post_step (GObject          *client,
 		LrgMotorControls    controls;
 
 		lay_out_case (self, &of, &spec, &controls, &self->reading);
+		of.stepped = _lrg_motor_vehicle_take_stepped (self->vehicle);
 		_lrg_car_systems_after (self->systems, &of, (gdouble) dt);
 	}
 	body = lrg_motor_vehicle_get_body (self->vehicle, NULL);
@@ -1203,6 +1368,182 @@ get_body (LrgMotorVehicleComponent *self,
 	const guint       body = self->vehicle != NULL ? lrg_motor_vehicle_get_body (self->vehicle, &physics) : LRG_PHYSICS_NO_BODY;
 
 	return _lrg_body_state_get (physics, body, out);
+}
+
+/* -- what LrgVehicleNet and LrgVehicleReplica want to know -- */
+
+gboolean
+_lrg_motor_vehicle_component_look_at (LrgMotorVehicleComponent *self,
+                                      LrgVehicleShown          *out)
+{
+	LrgDynamicsWorld *physics = NULL;
+	const guint       body = self->vehicle != NULL ? lrg_motor_vehicle_get_body (self->vehicle, &physics) : LRG_PHYSICS_NO_BODY;
+	LrgSolverBody     is;
+	LrgMotorReading   reading;
+	LrgMotorWheel     wheel;
+	gfloat            at[3], turn[4], arm[3];
+	guint             i;
+
+	if (physics == NULL || body == LRG_PHYSICS_NO_BODY || !lrg_dynamics_world_get_solver_body (physics, body, &is, NULL) ||
+	    !lrg_dynamics_world_get_position (physics, body, at, NULL) || !lrg_dynamics_world_get_orientation (physics, body, turn, NULL))
+		return FALSE;
+	memset (out, 0, sizeof *out);
+	lrg_math3d_quat_rotate_vector (turn, is.com_local, arm);
+	for (i = 0; i < 3; i++)
+	{
+		const guint a = (i + 1) % 3, b = (i + 2) % 3;
+
+		out->at[i] = (gdouble) at[i];
+		out->spin[i] = (gdouble) is.angular_velocity[i];
+		/* of the origin, not of the middle of its mass */
+		out->speed[i] = (gdouble) (is.linear_velocity[i] - (is.angular_velocity[a] * arm[b] - is.angular_velocity[b] * arm[a]));
+	}
+	for (i = 0; i < 4; i++)
+		out->turn[i] = (gdouble) turn[i];
+	lrg_motor_vehicle_read (self->vehicle, &reading);
+	out->rack = _lrg_motor_vehicle_get_rack (self->vehicle);
+	out->rpm = reading.rpm;
+	out->gear = reading.gear;
+	out->running = reading.running;
+	lrg_motor_input_take (&out->input, self);
+	for (i = 0; i < LRG_VEHICLE_WIRE_WHEELS && lrg_motor_vehicle_get_wheel (self->vehicle, i / 2, i % 2, &wheel); i++)
+	{
+		LrgVehicleShownWheel *to = &out->wheels[i];
+
+		to->height = wheel.height;
+		to->spin = wheel.spin;
+		to->turned = wheel.turned;
+		to->slides = wheel.on_ground ? wheel.slide_speed : 0.0;
+		to->load = wheel.load;
+		to->thrown = wheel.thrown;
+		to->on_ground = wheel.on_ground;
+	}
+	out->n_wheels = i;
+	return TRUE;
+}
+
+gboolean
+_lrg_motor_vehicle_component_get_body (LrgMotorVehicleComponent *self,
+                                       LrgBodyState             *out)
+{
+	return get_body (self, out);
+}
+
+gboolean
+_lrg_motor_vehicle_component_put_body (LrgMotorVehicleComponent *self,
+                                       const LrgBodyState       *state)
+{
+	LrgDynamicsWorld *physics = NULL;
+	const guint       body = self->vehicle != NULL ? lrg_motor_vehicle_get_body (self->vehicle, &physics) : LRG_PHYSICS_NO_BODY;
+
+	if (physics == NULL || body == LRG_PHYSICS_NO_BODY)
+		return FALSE;
+	_lrg_body_state_put (physics, body, state);
+	return TRUE;
+}
+
+gboolean
+_lrg_motor_vehicle_component_get_slow (LrgMotorVehicleComponent *self,
+                                       LrgVehicleSlow           *out)
+{
+	LrgMotorVehicleSpec spec;
+	LrgMotorReading     reading;
+	LrgTire            *tire;
+	LrgCrumple         *frame;
+	g_auto(GStrv)       faults = NULL;
+	guint               i, k;
+
+	memset (out, 0, sizeof *out);
+	if (!ensure_vehicle (self))
+		return FALSE;
+	lrg_motor_vehicle_get_spec (self->vehicle, &spec);
+	lrg_motor_vehicle_read (self->vehicle, &reading);
+	out->fuel = spec.tank > 0.0 ? CLAMP (reading.fuel / spec.tank, 0.0, 1.0) : 0.0;
+	out->charge = CLAMP (reading.charge, 0.0, 1.0);
+	for (i = 0; i < LRG_VEHICLE_WIRE_WHEELS && (tire = lrg_motor_vehicle_get_tire (self->vehicle, i / 2, i % 2)) != NULL; i++)
+	{
+		out->pressure[i] = lrg_tire_get_pressure (tire);
+		lrg_motor_vehicle_get_bent (self->vehicle, i / 2, i % 2, out->bent[i], &out->bent[i][3], &out->bent[i][4]);
+	}
+	out->n_wheels = i;
+	if (self->systems == NULL)
+		return TRUE;
+	faults = lrg_motor_vehicle_component_list_faults (self);
+	for (i = 0; faults[i] != NULL && i < LRG_VEHICLE_WIRE_FAULTS; i++)
+		out->faults[i] = lrg_motor_vehicle_component_get_fault (self, faults[i]);
+	out->n_faults = i;
+	frame = lrg_motor_vehicle_component_get_crumple (self);
+	if (frame != NULL)
+	{
+		gdouble  most = 0.0, at[3], first[3];
+
+		for (i = 0; i < LRG_VEHICLE_WIRE_DENTS && lrg_crumple_get_node (frame, i, at, first, NULL); i++)
+			for (k = 0; k < 3; k++)
+			{
+				out->dents[i][k] = at[k] - first[k];
+				most = MAX (most, fabs (out->dents[i][k]));
+			}
+		/* less is the frame that swings, and nothing that one sees */
+		out->n_dents = most > 0.005 ? i : 0;
+	}
+	return TRUE;
+}
+
+void
+_lrg_motor_vehicle_component_put_slow (LrgMotorVehicleComponent *self,
+                                       const LrgVehicleSlow     *slow)
+{
+	LrgMotorVehicleSpec spec;
+	LrgTire            *tire;
+	LrgCrumple         *frame;
+	g_auto(GStrv)       faults = NULL;
+	guint               i;
+
+	if (!ensure_vehicle (self))
+		return;
+	ask_switches (self);
+	lrg_motor_vehicle_get_spec (self->vehicle, &spec);
+	lrg_motor_vehicle_set_fuel (self->vehicle, slow->fuel * spec.tank);
+	if (spec.power != LRG_MOTOR_POWER_COMBUSTION && spec.power != LRG_MOTOR_POWER_NONE)
+		lrg_motor_vehicle_set_charge (self->vehicle, slow->charge);
+	for (i = 0; i < slow->n_wheels && (tire = lrg_motor_vehicle_get_tire (self->vehicle, i / 2, i % 2)) != NULL; i++)
+	{
+		(void) lrg_tire_set_pressure (tire, slow->pressure[i]);
+		lrg_motor_vehicle_bend_wheel (self->vehicle, i / 2, i % 2, slow->bent[i], slow->bent[i][3], slow->bent[i][4]);
+	}
+	if (self->systems == NULL)
+		return;
+	/* before the faults: a frame that is made new has new panes too */
+	frame = lrg_motor_vehicle_component_get_crumple (self);
+	if (frame != NULL && slow->n_dents == 0)
+	{
+		gdouble at[3], first[3];
+		gboolean moved = FALSE;
+
+		for (i = 0; !moved && lrg_crumple_get_node (frame, i, at, first, NULL); i++)
+			moved = fabs (at[0] - first[0]) + fabs (at[1] - first[1]) + fabs (at[2] - first[2]) > 0.015;
+		if (moved)
+			lrg_crumple_reset (frame);
+	}
+	for (i = 0; frame != NULL && lrg_crumple_get_n_nodes (frame) == slow->n_dents && i < slow->n_dents; i++)
+		_lrg_crumple_put_node (frame, i, slow->dents[i]);
+	/* another list is that of other systems */
+	faults = lrg_motor_vehicle_component_list_faults (self);
+	for (i = 0; g_strv_length (faults) == slow->n_faults && i < slow->n_faults; i++)
+		if (fabs (lrg_motor_vehicle_component_get_fault (self, faults[i]) - slow->faults[i]) > 0.5 / 255.0)
+			(void) lrg_motor_vehicle_component_set_fault (self, faults[i], slow->faults[i], NULL);
+}
+
+void
+_lrg_motor_vehicle_component_set_aside (LrgMotorVehicleComponent *self,
+                                        const gfloat             *offset,
+                                        const gfloat             *turn)
+{
+	guint                  id;
+	LrgRigidBodyComponent *body = find_body (self, &id);
+
+	if (body != NULL)
+		_lrg_rigid_body_component_set_aside (body, offset, turn);
 }
 
 static const gchar *
@@ -2068,6 +2409,7 @@ lrg_motor_vehicle_component_finalize (GObject *object)
 	g_free (self->aids);
 	g_free (self->save_id);
 	g_clear_pointer (&self->saved, g_bytes_unref);
+	g_free (self->guide);
 	G_OBJECT_CLASS (lrg_motor_vehicle_component_parent_class)->finalize (object);
 }
 

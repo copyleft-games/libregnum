@@ -41,4 +41,9 @@ G_GNUC_INTERNAL gboolean _lrg_crumple_get_facing (LrgCrumple *self,
                                                   gdouble    *out,
                                                   gdouble    *side);
 
+/* Puts a node @moved m from where it was made, at rest: what somebody else worked out. */
+G_GNUC_INTERNAL void     _lrg_crumple_put_node   (LrgCrumple    *self,
+                                                  guint          node,
+                                                  const gdouble *moved);
+
 G_END_DECLS

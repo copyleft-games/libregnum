@@ -470,6 +470,7 @@ PUBLIC_HEADERS := \
 	src/physics/lrg-collision-model.h \
 	src/physics/lrg-character-controller.h \
 	src/physics/lrg-dynamics.h \
+	src/physics/lrg-dynamics-state.h \
 	src/physics/lrg-physics-shape.h \
 	src/physics/lrg-collide.h \
 	src/physics/lrg-broadphase.h \
@@ -781,6 +782,9 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-car-glass.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
+	src/automotive/lrg-motor-input.h \
+	src/automotive/lrg-vehicle-net.h \
+	src/automotive/lrg-vehicle-replica.h \
 	src/automotive/lrg-vehicle-systems.h \
 	src/automotive/lrg-combustion-sound.h \
 	src/automotive/lrg-tire-sound.h \
@@ -1804,6 +1808,7 @@ SOURCES := \
 	src/physics/lrg-collision-model.c \
 	src/physics/lrg-character-controller.c \
 	src/physics/lrg-dynamics.c \
+	src/physics/lrg-dynamics-state.c \
 	src/physics/lrg-body-state.c \
 	src/physics/lrg-physics-shape.c \
 	src/physics/lrg-collide.c \
@@ -2211,6 +2216,10 @@ SOURCES := \
 	src/automotive/lrg-car-glass-row.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
+	src/automotive/lrg-motor-input.c \
+	src/automotive/lrg-vehicle-net.c \
+	src/automotive/lrg-vehicle-net-wire.c \
+	src/automotive/lrg-vehicle-replica.c \
 	src/automotive/lrg-vehicle-systems.c \
 	src/automotive/lrg-combustion-sound.c \
 	src/automotive/lrg-tire-sound.c \

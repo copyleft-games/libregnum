@@ -33,6 +33,7 @@
 #include "lrg-car-system-private.h"
 #include "lrg-footing-private.h"
 #include "lrg-motor-vehicle.h"
+#include "lrg-vehicle-net-private.h"
 #include "../core/lrg-detmath-private.h"
 #include "../ground/lrg-ground-wheel.h"
 #include "../physics/lrg-dynamics-private.h"
@@ -205,6 +206,7 @@ struct _LrgMotorVehicle
 	gdouble             turns, pulls;  /* rad/s and N m of the crank, or of the rotor of an electric one */
 	gdouble             motor_pulls, motor_takes;   /* N m, and W of its battery */
 	gboolean            uses_fuel;
+	gboolean            stepped;          /* since somebody asked; not saved */
 	gdouble             starter_strength; /* said for each step by who knows of a battery */
 	gdouble             accessories[LRG_MOTOR_ACCESSORY_LAST]; /* N m at the crank, said for each step too */
 	gdouble             clutch_strength;  /* and by who knows of its lining */
@@ -2340,6 +2342,7 @@ before_substep (LrgDynamicsWorld *world,
 			push_back (world, housing->body, housing->push, housing->point);
 	}
 	tell (self, &body);
+	self->stepped = TRUE;
 	/* an engine that runs shakes its car awake, and what takes from the battery has to be counted */
 	(void) lrg_dynamics_world_set_allow_sleep (world, self->body, !self->engine_did.running && !self->controls.starter && !(self->spec.power == LRG_MOTOR_POWER_ELECTRIC && (self->controls.throttle > 0.0 || (self->battery_load > 0.0 && self->uses_fuel))), NULL);
 }
@@ -2946,6 +2949,118 @@ _lrg_motor_vehicle_put_reading (LrgMotorVehicle       *self,
 	self->reading = *reading;
 }
 
+gdouble
+_lrg_motor_vehicle_get_rack (LrgMotorVehicle *self)
+{
+	return self->steer;
+}
+
+/* Shows what another machine worked out.  The engine runs at the revs that it is told, so that
+ * its sound and smoke are those of that throttle, and turns nothing. */
+gboolean
+_lrg_motor_vehicle_take_stepped (LrgMotorVehicle *self)
+{
+	const gboolean stepped = self->stepped;
+
+	self->stepped = FALSE;
+	return stepped;
+}
+
+void
+_lrg_motor_vehicle_show (LrgMotorVehicle       *self,
+                         LrgDynamicsWorld      *world,
+                         guint                  body_id,
+                         const LrgVehicleShown *shown,
+                         gdouble                seconds)
+{
+	const gdouble speed = shown->rpm * 2.0 * G_PI / 60.0;
+	Body          body;
+	guint         i, k, m;
+
+	if (self->world != NULL)
+		return;
+	memset (&body, 0, sizeof body);
+	memcpy (body.place, shown->at, sizeof body.place);
+	memcpy (body.turn, shown->turn, sizeof body.turn);
+	memcpy (body.speed, shown->speed, sizeof body.speed);
+	memcpy (body.spin, shown->spin, sizeof body.spin);
+	find_axes (&body);
+	self->controls = shown->input.controls;
+	self->steer = tame (shown->rack, -1.0, 1.0);
+	steer_wheels (self);
+
+	if (self->spec.power != LRG_MOTOR_POWER_NONE && self->spec.power != LRG_MOTOR_POWER_ELECTRIC)
+	{
+		lrg_combustion_set_ignition (self->engine, shown->running);
+		if (shown->running && !lrg_combustion_is_running (self->engine))
+			(void) lrg_combustion_start (self->engine);
+		lrg_combustion_step (self->engine, self->controls.throttle, speed, seconds, &self->engine_did);
+	}
+	set_speed (self, self->crank, speed);
+	if (self->gearbox != NULL)
+	{
+		lrg_gearbox_set_mode (self->gearbox, shown->input.mode);
+		self->gearbox_did.gear = shown->gear;
+	}
+
+	/* the ground is felt here and now: it says what a tire sounds like and what it throws up */
+	self->world = world;
+	self->body = body_id;
+	for (i = 0; i < self->n_axles; i++)
+	{
+		Axle *axle = &self->axles[i];
+
+		for (k = 0; k < SIDES && 2 * i + k < shown->n_wheels; k++)
+			axle->did.height[k] = shown->wheels[2 * i + k].height;
+		for (k = 0; k < SIDES && 2 * i + k < shown->n_wheels; k++)
+		{
+			const LrgVehicleShownWheel *is = &shown->wheels[2 * i + k];
+			Wheel                      *wheel = &axle->wheels[k];
+			const gdouble               radius = lrg_tire_get_radius (wheel->tire);
+			gdouble                     ahead[3], aside[3], from[3], stands = radius;
+			Place                       place;
+
+			find_place (self, &body, i, k, &place);
+			cross (body.axes[1], place.axis, ahead);
+			(void) make_unit (ahead);
+			cross (ahead, body.axes[1], aside);
+			feel_ground (self, &body, place.hub, ahead, aside, radius, self->spec.axles[i].tire.width + self->spec.axles[i].twin, 0.1, axle->twins, wheel);
+			if (is->on_ground && wheel->under.near)
+			{
+				memcpy (from, place.hub, sizeof from);
+				add (from, wheel->under.point, -1.0);
+				/* what is seen stands on what is seen, also where the two grounds differ */
+				stands = CLAMP (dot (from, wheel->under.normal), 0.7 * radius, radius);
+			}
+			else
+				memcpy (wheel->under.normal, body.axes[1], sizeof wheel->under.normal);
+			memset (&wheel->did, 0, sizeof wheel->did);
+			wheel->did.loaded_radius = stands;
+			wheel->did.slide_speed = is->slides;
+			/* what slides rubs with some friction of 0.8 */
+			wheel->did.heat = 0.8 * is->load * is->slides / axle->twins;
+			wheel->did.grip = is->slides > 0.5 ? 1.0 : 0.0;
+			wheel->now.on_ground = is->on_ground && wheel->under.near;
+			wheel->now.load = is->load;
+			wheel->now.spin = is->spin;
+			wheel->now.turned = is->turned;
+			wheel->now.thrown = is->thrown;
+			wheel->now.soil = wheel->now.on_ground && wheel->under.what.soil != NULL && wheel->under.stands.load > 0.0 ? wheel->under.stands.soil : G_MAXUINT;
+			wheel->now.sunk = wheel->now.soil != G_MAXUINT ? MAX (wheel->under.stands.sunk, 0.0) : 0.0;
+			for (m = 0; m < 3; m++)
+				wheel->now.force[m] = (gfloat) (is->load * wheel->under.normal[m]);
+		}
+	}
+	tell (self, &body);
+	self->reading.rpm = shown->rpm;
+	self->reading.gear = shown->gear;
+	if (self->spec.power != LRG_MOTOR_POWER_ELECTRIC)
+		self->reading.running = shown->running;
+	self->reading.engine_torque = self->engine_did.torque;
+	self->world = NULL;
+	self->body = G_MAXUINT;
+}
+
 LrgTire *
 lrg_motor_vehicle_get_tire (LrgMotorVehicle *self,
                             guint            axle,
@@ -3411,6 +3526,7 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 	}
 	lrg_combustion_read (self->engine, &self->engine_did);
 	lrg_gearbox_read (self->gearbox, &self->gearbox_did);
+	self->stepped = FALSE;
 	steer_wheels (self);
 	{
 		Body body;

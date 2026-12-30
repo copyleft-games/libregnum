@@ -54,6 +54,7 @@ struct _LrgCarCase
 	gdouble                    pressure;   /* Pa of the air outside */
 	guint                      people;     /* a bit for each LrgOccupantSeat with somebody on it */
 	guint                      unbelted;   /* and for each without a belt on */
+	gboolean                   stepped;    /* after a step: the vehicle was simulated, its body did not sleep */
 	gboolean                   lit_by[LRG_CAR_LOAD_LAST]; /* what is switched on, whether or not it works */
 
 	/* What systems do to each other that no gauge shows.  Before a step it is that of a car
