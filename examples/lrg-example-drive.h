@@ -409,7 +409,7 @@ example_drive_main (int                     argc,
 		last = MIN (last, (guint) frames);
 	for (drive.frame = 0; drive.frame < last && good; drive.frame++)
 	{
-		const gboolean     shown = drive.draws && drive.time >= from && (shot == NULL || film != NULL || drive.frame + 12u >= last);
+		const gboolean     shown = drive.draws && drive.time >= from && (shot == NULL || film != NULL || drive.frame + 40u >= last);
 		GrlRenderTexture  *on = film != NULL ? film->canvas : canvas;
 		gfloat             eye[3] = { 0.0f, 2.0f, 8.0f };
 		gfloat             target[3] = { 0.0f, 1.0f, 0.0f };
