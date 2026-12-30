@@ -746,18 +746,21 @@ _lrg_ground_read (LrgGround     *self,
 
 	for (k = 0; k < n_z; k++)
 	{
-		const gint z = row + (gint) k;
-		const gint tz = floor_div (z, TILE);
+		const gint  z = row + (gint) k;
+		const gint  tz = floor_div (z, TILE);
+		const Tile *tile = NULL;
 
 		for (i = 0; i < n_x; i++)
 		{
 			const gint     x = column + (gint) i;
 			const gint     tx = floor_div (x, TILE);
-			const Tile    *tile = find_tile (self, tx, tz);
 			LrgGroundCell *cell = &cells[k * n_x + i];
 			Column         spare;
 			const Column  *c = &spare;
 
+			/* the same one for all of its columns */
+			if (i == 0 || x == tx * TILE)
+				tile = find_tile (self, tx, tz);
 			memset (cell, 0, sizeof *cell);
 			if (tile != NULL)
 			{

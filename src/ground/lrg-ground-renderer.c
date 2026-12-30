@@ -85,6 +85,7 @@ typedef struct
 	guint8        field;
 	guint8        seen;                     /* in this update */
 	guint8        sent;                     /* its texels are made */
+	guint8        told;                     /* its neighbours know what is done in it */
 	guint         done;                     /* columns that something was done to */
 	gfloat        low;
 	gfloat        high;
@@ -93,6 +94,7 @@ typedef struct
 	Rect          all;                      /* texels that are stale */
 	Rect          shade;                    /* the same of the slopes alone */
 	LrgGroundCell cells[ROW * ROW];
+	guint8        was_done[ROW * ROW];      /* those that are counted in @done */
 	guint8        edge[TEXELS * TEXELS];
 	Print        *prints;                   /* TEXELS squared */
 } Tile;
@@ -143,6 +145,7 @@ struct _LrgGroundRenderer
 	guint          budget;
 	LrgGroundLook  looks[SOILS];
 	guint          n_looks;                 /* soils that were there already */
+	gfloat         rest[SOILS];             /* kg/m3 of a soil that nothing was done to */
 	gfloat         size[SOILS];             /* m of a soil's picture */
 	guint8        *pictures[SOILS];
 	gfloat         wetness;
@@ -272,8 +275,10 @@ find_looks (LrgGroundRenderer *self)
 	{
 		LrgGroundSoil soil;
 
-		if (lrg_ground_get_soil (self->ground, self->n_looks, &soil))
-			lrg_ground_look_init (&self->looks[self->n_looks], guess_kind (&soil));
+		if (!lrg_ground_get_soil (self->ground, self->n_looks, &soil))
+			continue;
+		lrg_ground_look_init (&self->looks[self->n_looks], guess_kind (&soil));
+		self->rest[self->n_looks] = (gfloat) soil.density;
 	}
 }
 
@@ -390,38 +395,44 @@ static gboolean
 is_done (const LrgGroundRenderer *self,
          const LrgGroundCell     *cell)
 {
-	LrgGroundSoil soil;
-
 	if (!cell->touched)
 		return FALSE;
 	if (fabsf (cell->height - cell->natural) > 0.0015f)
 		return TRUE;
-	return cell->soil < self->n_looks && lrg_ground_get_soil (self->ground, cell->soil, &soil) &&
-	       fabs (cell->density / soil.density - 1.0) > 0.02;
+	return cell->soil < self->n_looks && fabsf (cell->density - self->rest[cell->soil]) > 0.02f * self->rest[cell->soil];
 }
 
+/* Counts again what is done in the columns @rect of @tile and its rim. */
 static void
 count_done (LrgGroundRenderer *self,
-            Tile              *tile)
+            Tile              *tile,
+            Rect               rect)
 {
 	gint i;
 	gint k;
 
-	tile->done = 0;
+	for (k = MAX (rect.z0, -RIM); k <= MIN (rect.z1, ROW - RIM - 1); k++)
+		for (i = MAX (rect.x0, -RIM); i <= MIN (rect.x1, ROW - RIM - 1); i++)
+		{
+			LrgGroundCell *cell = cell_at (tile, i, k);
+			const guint8   done = is_done (self, cell) ? 1 : 0;
+
+			tile->done += done;
+			tile->done -= tile->was_done[(k + RIM) * ROW + i + RIM];
+			tile->was_done[(k + RIM) * ROW + i + RIM] = done;
+			cell->spare = done;
+		}
 	tile->low = G_MAXFLOAT;
 	tile->high = -G_MAXFLOAT;
 	for (k = 0; k <= TILE; k++)
+	{
+		const LrgGroundCell *cell = cell_at (tile, 0, k);
+
 		for (i = 0; i <= TILE; i++)
 		{
-			LrgGroundCell *cell = cell_at (tile, i, k);
-
-			tile->low = MIN (tile->low, cell->height);
-			tile->high = MAX (tile->high, cell->height);
+			tile->low = MIN (tile->low, cell[i].height);
+			tile->high = MAX (tile->high, cell[i].height);
 		}
-	for (k = 0; k < ROW * ROW; k++)
-	{
-		tile->cells[k].spare = is_done (self, &tile->cells[k]) ? 1 : 0;
-		tile->done += tile->cells[k].spare;
 	}
 }
 
@@ -442,7 +453,7 @@ add_tile (LrgGroundRenderer *self,
 	tile->all = rect_make (-1, -1, TEXELS - 2, TEXELS - 2);
 	tile->shade = tile->all;
 	_lrg_ground_read (self->ground, x * TILE - RIM, z * TILE - RIM, ROW, ROW, tile->cells);
-	count_done (self, tile);
+	count_done (self, tile, rect_make (-RIM, -RIM, ROW - RIM - 1, ROW - RIM - 1));
 	g_ptr_array_insert (self->tiles, (gint) at, tile);
 	return tile;
 }
@@ -513,7 +524,7 @@ spread (LrgGroundRenderer *self,
 						any = TRUE;
 					}
 				if (any)
-					count_done (self, other);
+					count_done (self, other, there);
 			}
 			/* the edge goes farthest, and what is drawn even takes five columns */
 			rect_add (&other->all, rect_make (there.x0 - RIM, there.z0 - RIM, there.x1 + RIM, there.z1 + RIM));
@@ -526,6 +537,25 @@ spread (LrgGroundRenderer *self,
 				                                    there.x1 + MAX (x, 0) + 1, there.z1 + MAX (z, 0) + 1));
 			}
 		}
+}
+
+/* Tells the neighbours of a tile that is new here what is done in it. */
+static void
+tell (LrgGroundRenderer *self,
+      Tile              *tile)
+{
+	Rect rect;
+	gint i;
+	gint k;
+
+	tile->told = TRUE;
+	rect_clear (&rect);
+	for (k = 0; k < TILE; k++)
+		for (i = 0; i < TILE; i++)
+			if (cell_at (tile, i, k)->spare)
+				rect_add (&rect, rect_make (i, k, i, k));
+	if (!rect_is_empty (&rect))
+		spread (self, tile, rect, TRUE);
 }
 
 /* Looks at a tile of the ground again. */
@@ -554,9 +584,16 @@ look_at (LrgGroundRenderer *self,
 			*was = *is;
 			rect_add (&rect, rect_make (i, k, i, k));
 		}
+	/* it may have come here as the neighbour of another */
+	if (!tile->told)
+	{
+		if (!rect_is_empty (&rect))
+			count_done (self, tile, rect);
+		tell (self, tile);
+	}
 	if (rect_is_empty (&rect))
 		return;
-	count_done (self, tile);
+	count_done (self, tile, rect);
 	/* touched and nothing done: no one else has to know */
 	spread (self, tile, rect, moved);
 }
@@ -603,10 +640,8 @@ follow_ground (LrgGroundRenderer *self)
 			tile->revision = revision;
 			tile->sim = TRUE;
 			tile->seen = TRUE;
-			if (tile->done > 0)
-				spread (self, tile, rect_make (0, 0, TILE - 1, TILE - 1), TRUE);
-			/* spreading may have put others before it */
-			(void) place_of (self, x, z, &tile);
+			tell (self, tile);
+			/* that may have put others before it */
 			at = place_of (self, x, z, &tile);
 			continue;
 		}
