@@ -848,7 +848,10 @@ class Node(object):
         self.rot: Any = rot
         # looked up from the folder that holds vehicles/, wherever the level is
         self.visual: Any = visual or ({"kind": "mesh_asset", "asset": mesh, "material": material} if mesh else None)
-        self.components: list[Any] = components or []
+        self.components: list[Any] = list(components or [])
+        # its paint gets dirty where a level switches =soaking= on
+        if material.endswith("/paint.rmat"):
+            self.components.append({"type": "condition3d", "props": {"material": "mild-steel", "thickness": 0.0008, "grain": 0.015}})
         self.physics: Any = None
         self.note: str = note
         self.children: list["Node"] = []

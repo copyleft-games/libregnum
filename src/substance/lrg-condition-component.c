@@ -604,6 +604,7 @@ struct _LrgConditionComponent
 	gchar             *settings;
 	gdouble            shelter;
 	guint              spots;
+	gfloat             grain;
 	guint32            id;
 	guint              path;       /* the hash that @id was made of */
 	gboolean           showing;    /* somebody's painter has it just now */
@@ -643,6 +644,7 @@ enum
 	THING_SETTINGS,
 	THING_SHELTER,
 	THING_SPOTS,
+	THING_GRAIN,
 	THING_SHOWS,
 	THING_N
 };
@@ -1085,7 +1087,7 @@ show (LrgConditionComponent *self,
 	self->look_of = self->seen != LRG_CONDITION_SHOWS_NOTHING ? lrg_condition_store_look (self->store, self->id) : NULL;
 	ask_age (self, entity, now);
 	if (self->look_of != NULL || self->skin != NULL)
-		_lrg_condition_skin_update (&self->skin, entity, self->surface, self->look_of, now, look_at, self);
+		_lrg_condition_skin_update (&self->skin, entity, self->surface, self->look_of, self->grain, now, look_at, self);
 	looked (self);
 	look_done (self);
 }
@@ -1277,6 +1279,17 @@ lrg_condition_component_happen (LrgConditionComponent *self,
                                 gdouble                radius,
                                 gdouble                amount)
 {
+	return _lrg_condition_component_splash (self, name, position, radius, amount, 0.0);
+}
+
+gdouble
+_lrg_condition_component_splash (LrgConditionComponent *self,
+                                 const gchar           *name,
+                                 const gfloat          *position,
+                                 gdouble                radius,
+                                 gdouble                amount,
+                                 gdouble                wet)
+{
 	LrgConditionKinds *kinds;
 	gfloat             back[16];
 	gfloat             local[3];
@@ -1312,7 +1325,7 @@ lrg_condition_component_happen (LrgConditionComponent *self,
 	{
 		const gdouble before = lrg_condition_get_added_mass (lrg_condition_store_look (self->store, self->id), 0.0);
 
-		lrg_condition_store_add_layer (self->store, self->id, (guint) at, position, radius, amount, 0.0);
+		lrg_condition_store_add_layer (self->store, self->id, (guint) at, position, radius, amount, wet);
 		return lrg_condition_get_added_mass (lrg_condition_store_look (self->store, self->id), 0.0) - before;
 	}
 }
@@ -1346,6 +1359,7 @@ lrg_condition_component_get_property (GObject    *object,
 	case THING_SETTINGS:  g_value_set_string (value, self->settings); break;
 	case THING_SHELTER:   g_value_set_double (value, self->shelter); break;
 	case THING_SPOTS:     g_value_set_uint (value, self->spots); break;
+	case THING_GRAIN:     g_value_set_float (value, self->grain); break;
 	case THING_SHOWS:     g_value_set_boolean (value, self->shows); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -1370,6 +1384,7 @@ lrg_condition_component_set_property (GObject      *object,
 	case THING_SETTINGS:  g_set_str (&self->settings, g_value_get_string (value)); break;
 	case THING_SHELTER:   self->shelter = g_value_get_double (value); break;
 	case THING_SPOTS:     self->spots = g_value_get_uint (value); break;
+	case THING_GRAIN:     self->grain = g_value_get_float (value); break;
 	case THING_SHOWS:     self->shows = g_value_get_boolean (value); return;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
 	}
@@ -1446,6 +1461,16 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	 * Since: 0.38
 	 */
 	thing_properties[THING_SPOTS] = g_param_spec_uint ("spots", NULL, "How finely at best", 8, 32768, 2048, flags);
+	/**
+	 * LrgConditionComponent:grain:
+	 *
+	 * How large the clods are that one sees what lies on it in, in metres: 0.012 for mud on a
+	 * car.  At 0 each spot is one patch of one colour.  Only the picture changes.  It counts
+	 * from when its coat is made: set it before anything shows.
+	 *
+	 * Since: 0.47
+	 */
+	thing_properties[THING_GRAIN] = g_param_spec_float ("grain", NULL, "Metres, of the clods in the picture", 0.0f, 1.0f, 0.0f, flags);
 	/**
 	 * LrgConditionComponent:shows:
 	 *

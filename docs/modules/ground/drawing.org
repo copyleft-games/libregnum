@@ -340,6 +340,22 @@ throw_from_wheel (LrgGroundSpray         *spray,
 - =lrg_ground_spray_set_room()= changes both numbers; 0 switches one of them off.
 - The same throws with the same seed give the same picture.
 
+** Mud on the car
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-dirt
+:END:
+Off, until a level or a project says that things remember what lies on them:
+#+begin_src yaml
+materials:
+  soaking: {on: on, shows: 1}
+#+end_src
+- Then a wheel or a track throws soil of a =ground3d= on each [[file:../substance/condition.org][=condition3d=]] at or below the vehicle it carries: =mud= from mud, clay and loam, =dust= from sand and gravel. Snow leaves nothing.
+- The cars of =data/vehicles/= have one on each painted part. For a car of your own: ={type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}= beside its mesh. Its =grain= (m) breaks the coat into clods; without it each spot is one patch of one colour.
+- Most of it comes from spinning, a little from rolling. It lands behind and over the wheel, only on what is within reach of the splash, wet and dark at first.
+- It dries, is washed off by rain or water, is saved and goes over the net as [[file:../substance/condition.org][all of a condition]] does. Wipe a car clean with =lrg_condition_store_wipe()=.
+- It weighs nothing for the car, and what lies there is not taken from the ground. How the car drives is the same to the last bit.
+- Without a mesh to go by, as on a server, a car is dirty all over by about as much.
+
 ** Cost
 :PROPERTIES:
 :CUSTOM_ID: ground-drawing-cost
@@ -366,6 +382,7 @@ Measured on a laptop with 20 threads and the graphics chip of its processor, whi
 - All colours, how much darker torn soil is, and how much water darkens: set by eye, after pictures of fields and tracks.
 - The size of grain, stones and clods. They do not follow from the soil.
 - How much of a tread each soil keeps, and what makes it go.
+- How much of what a wheel throws sticks to the car, and how large the splashes are.
 - How lumps are divided: sizes, spread, and how much of the soil is dust.
 - The wall of a rut that does not go along the columns is up to 0.2 of a column off its line, in mud 0.4 in =LrgGround=. The drawn ground is made even along the wall, by up to three columns, and never across it. It is a drawing: bodies and wheels stand on the columns as they are.
 
@@ -378,6 +395,7 @@ Measured on a laptop with 20 threads and the graphics chip of its processor, whi
 - Shade in ruts comes from the shadow map, and near a wall from the ground itself, up to 12 columns away.
 - A print only changes the light. From the side, right above the ground, one sees that it has no depth.
 - In a level the terrain is cut in the lit picture, in the depth before it, in shadows and for the cover from rain. In the views of the editor without light (wireframe, normals, UV) it is not, and hides what lies lower.
+- Tires, glass and lamps stay clean.
 - Grass of a =terrain3d= goes on growing in a rut.
 - At most 64 pages of 196 tiles are drawn; a warning tells when there are more.
 - Path traced stills do not have it.

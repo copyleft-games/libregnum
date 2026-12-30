@@ -152,6 +152,8 @@ nodes:
       - name: body
         guid: 9e0a0004-0000-4000-8000-000000000002
         visual: {kind: mesh_asset, asset: vehicles/offroader/body.mesh.yaml, material: vehicles/offroader/paint.rmat}
+        components:
+          - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
         children:
           - name: body-trim
             guid: 9e0a0004-0000-4000-8000-000000000003
@@ -185,10 +187,14 @@ nodes:
             guid: 9e0a0004-0000-4000-8000-00000000000b
             transform: {location: [0.92, 1.275, 0]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/bonnet.mesh.yaml, material: vehicles/offroader/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
           - name: boot
             guid: 9e0a0004-0000-4000-8000-00000000000c
             transform: {location: [-2, 1.05, 0.685]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/boot.mesh.yaml, material: vehicles/offroader/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: boot-trim
                 guid: 9e0a0004-0000-4000-8000-00000000000d
@@ -214,6 +220,8 @@ nodes:
             guid: 9e0a0004-0000-4000-8000-000000000012
             transform: {location: [0.78, 0.6, -0.8023]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/door-left.mesh.yaml, material: vehicles/offroader/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: door-trim-left
                 guid: 9e0a0004-0000-4000-8000-000000000013
@@ -225,6 +233,8 @@ nodes:
                 guid: 9e0a0004-0000-4000-8000-000000000015
                 transform: {location: [-0.23, 0.715, -0.0127]}
                 visual: {kind: mesh_asset, asset: vehicles/common/mirror-left.mesh.yaml, material: vehicles/offroader/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
                 children:
                   - name: mirror-glass-left
                     guid: 9e0a0004-0000-4000-8000-000000000016
@@ -234,6 +244,8 @@ nodes:
             guid: 9e0a0004-0000-4000-8000-000000000017
             transform: {location: [0.78, 0.6, 0.8023]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/door-right.mesh.yaml, material: vehicles/offroader/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: door-trim-right
                 guid: 9e0a0004-0000-4000-8000-000000000018
@@ -245,6 +257,8 @@ nodes:
                 guid: 9e0a0004-0000-4000-8000-00000000001a
                 transform: {location: [-0.23, 0.715, 0.0127]}
                 visual: {kind: mesh_asset, asset: vehicles/common/mirror-right.mesh.yaml, material: vehicles/offroader/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
                 children:
                   - name: mirror-glass-right
                     guid: 9e0a0004-0000-4000-8000-00000000001b

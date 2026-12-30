@@ -28,6 +28,7 @@ typedef struct
 	gdouble    slides;          /* m/s that its tread goes back over the ground */
 	gdouble    lug;             /* m that the tread stands out */
 	gdouble    sunk;            /* m */
+	gdouble    radius;          /* m, of the wheel, 0 for a track */
 	gdouble    thrown;          /* kg in the last step */
 	guint      soil;
 	gboolean   crawler;

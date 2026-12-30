@@ -136,6 +136,8 @@ nodes:
       - name: body
         guid: 9e0a0003-0000-4000-8000-000000000002
         visual: {kind: mesh_asset, asset: vehicles/dragster/body.mesh.yaml, material: vehicles/dragster/paint.rmat}
+        components:
+          - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
         children:
           - name: body-trim
             guid: 9e0a0003-0000-4000-8000-000000000003
@@ -169,11 +171,15 @@ nodes:
             guid: 9e0a0003-0000-4000-8000-00000000000b
             transform: {location: [0.82, 0.955, 0]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/bonnet.mesh.yaml, material: vehicles/dragster/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: scoop
                 guid: 9e0a0003-0000-4000-8000-00000000000c
                 transform: {location: [0.46, -0.025, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/dragster/scoop.mesh.yaml, material: vehicles/dragster/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
               - name: scoop-throat
                 guid: 9e0a0003-0000-4000-8000-00000000000d
                 transform: {location: [0.46, -0.025, 0]}
@@ -186,6 +192,8 @@ nodes:
             guid: 9e0a0003-0000-4000-8000-00000000000f
             transform: {location: [-1.74, 0.955, 0]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/boot.mesh.yaml, material: vehicles/dragster/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: boot-trim
                 guid: 9e0a0003-0000-4000-8000-000000000010
@@ -194,6 +202,8 @@ nodes:
             guid: 9e0a0003-0000-4000-8000-000000000011
             transform: {location: [0.62, 0.6, -0.8513]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/door-left.mesh.yaml, material: vehicles/dragster/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: door-trim-left
                 guid: 9e0a0003-0000-4000-8000-000000000012
@@ -205,6 +215,8 @@ nodes:
                 guid: 9e0a0003-0000-4000-8000-000000000014
                 transform: {location: [-0.29, 0.395, 0.0513]}
                 visual: {kind: mesh_asset, asset: vehicles/common/mirror-left.mesh.yaml, material: vehicles/dragster/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
                 children:
                   - name: mirror-glass-left
                     guid: 9e0a0003-0000-4000-8000-000000000015
@@ -214,6 +226,8 @@ nodes:
             guid: 9e0a0003-0000-4000-8000-000000000016
             transform: {location: [0.62, 0.6, 0.8513]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/door-right.mesh.yaml, material: vehicles/dragster/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: door-trim-right
                 guid: 9e0a0003-0000-4000-8000-000000000017
@@ -225,6 +239,8 @@ nodes:
                 guid: 9e0a0003-0000-4000-8000-000000000019
                 transform: {location: [-0.29, 0.395, -0.0513]}
                 visual: {kind: mesh_asset, asset: vehicles/common/mirror-right.mesh.yaml, material: vehicles/dragster/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
                 children:
                   - name: mirror-glass-right
                     guid: 9e0a0003-0000-4000-8000-00000000001a
@@ -234,6 +250,8 @@ nodes:
             guid: 9e0a0003-0000-4000-8000-00000000001b
             transform: {location: [1.76, 0.45, 0]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/bumper-front.mesh.yaml, material: vehicles/dragster/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: bumper-trim-front
                 guid: 9e0a0003-0000-4000-8000-00000000001c
@@ -242,6 +260,8 @@ nodes:
             guid: 9e0a0003-0000-4000-8000-00000000001d
             transform: {location: [-1.8, 0.45, 0]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/bumper-rear.mesh.yaml, material: vehicles/dragster/paint.rmat}
+            components:
+              - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
             children:
               - name: bumper-trim-rear
                 guid: 9e0a0003-0000-4000-8000-00000000001e

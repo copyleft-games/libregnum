@@ -60,11 +60,12 @@ typedef struct
 } Field;
 
 static void
-open_field (Field *f)
+open_text (Field       *f,
+           const gchar *text)
 {
 	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
 	g_autoptr(GError)             error = NULL;
-	g_autoptr(LrgLevel)           from = lrg_level_serializer_load_from_data (serializer, level, -1, &error);
+	g_autoptr(LrgLevel)           from = lrg_level_serializer_load_from_data (serializer, text, -1, &error);
 	g_autoptr(LrgMotorVehicleDef) def = NULL;
 
 	g_assert_no_error (error);
@@ -80,6 +81,12 @@ open_field (Field *f)
 	def = lrg_motor_vehicle_def_new_from_data (car, -1, NULL, &error);
 	g_assert_no_error (error);
 	lrg_motor_vehicle_component_set_def (f->is, def);
+}
+
+static void
+open_field (Field *f)
+{
+	open_text (f, level);
 }
 
 static void
@@ -534,6 +541,58 @@ test_charge (void)
 	g_assert_cmpfloat (pushes[2], <, 0.8 * pushes[1]);
 }
 
+/* A car that spins in mud gets it on its skin, where that remembers; nothing else changes. */
+static void
+test_dirt (void)
+{
+	static const gchar skin[] =
+		"      - {type: motor-vehicle3d}\n"
+		"    children:\n"
+		"      - name: Skin\n"
+		"        transform: {location: [0, 0.9, 0]}\n"
+		"        visual: {kind: primitive, primitive: cube, params: {size_x: 3.8, size_y: 0.8, size_z: 1.6}}\n"
+		"        components:\n"
+		"          - {type: condition3d, props: {material: mild-steel, thickness: 0.001, kinds: mud}}\n";
+	gdouble went[3];
+	gdouble mud[3];
+	guint   turn;
+
+	/* off; on a box; where no shape is known */
+	for (turn = 0; turn < 3u; turn++)
+	{
+		Field                 f = { 0 };
+		g_autofree gchar     *text = NULL;
+		GString              *all = g_string_new (level);
+		LrgConditionComponent *is;
+		const LrgCondition   *now;
+		gfloat                at[3];
+
+		g_string_replace (all, "      - {type: motor-vehicle3d}\n", skin, 1);
+		if (turn == 2u)
+			g_string_replace (all, "        visual: {kind: primitive, primitive: cube, params: {size_x: 3.8, size_y: 0.8, size_z: 1.6}}\n", "", 1);
+		if (turn > 0)
+			g_string_replace (all, "nodes:\n", "materials: {soaking: on}\nnodes:\n", 1);
+		text = g_string_free (all, FALSE);
+		open_text (&f, text);
+		is = LRG_CONDITION_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (f.world, "Skin"), LRG_TYPE_CONDITION_COMPONENT));
+		g_object_set (f.is, "throttle", 0.7, NULL);
+		play (&f, 480);
+		lrg_entity3d_get_world_position (f.car, at);
+		went[turn] = (gdouble) at[0];
+		now = lrg_condition_component_get_condition (is);
+		mud[turn] = now != NULL ? lrg_condition_get_added_mass (now, 0.0) : -1.0;
+		g_object_unref (f.world);
+	}
+	g_test_message ("%.2f m, %.3f kg of mud, %.3f without a shape", went[1], mud[1], mud[2]);
+	g_assert_cmpfloat (went[0], ==, went[2]);
+	g_assert_cmpfloat (mud[2], >, 0.3 * mud[1]);
+	g_assert_cmpfloat (mud[2], <, 3.0 * mud[1]);
+	g_assert_cmpfloat (went[0], ==, went[1]);
+	g_assert_cmpfloat (mud[0], ==, -1.0);
+	g_assert_cmpfloat (mud[1], >, 0.01);
+	g_assert_cmpfloat (mud[1], <, 5.0);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -548,6 +607,7 @@ main (int    argc,
 	g_test_add_func ("/ground-level/made", test_made);
 	g_test_add_func ("/ground-level/blast", test_blast);
 	g_test_add_func ("/ground-level/charge", test_charge);
+	g_test_add_func ("/ground-level/dirt", test_dirt);
 	g_test_add_func ("/ground-level/cost", test_cost);
 	return g_test_run ();
 }

@@ -10,6 +10,8 @@
 type: level
 name: offroad
 default_view: 3d
+materials:
+  soaking: {on: on, shows: 1}
 environment:
   sky: {source: equirect, path: vehicles/stage/meadow.backdrop.yaml}
   ibl: {enabled: true, resolution: 512}

@@ -2318,6 +2318,7 @@ _lrg_motor_vehicle_get_footing (LrgMotorVehicle *self,
 	out->goes = wheel->ahead;
 	out->slides = wheel->now.spin * under->in.radius - wheel->ahead;
 	out->lug = under->in.lug;
+	out->radius = under->in.radius;
 	out->sunk = wheel->now.sunk;
 	out->thrown = wheel->track.thrown;
 	out->soil = under->stands.soil;

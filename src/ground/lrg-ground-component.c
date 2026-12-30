@@ -31,6 +31,7 @@
 #include "../world3d/lrg-world3d.h"
 #include "lrg-ground-blast.h"
 #include "lrg-ground-component-private.h"
+#include "lrg-ground-dirt-private.h"
 #include "lrg-ground-draw-private.h"
 #include "lrg-ground-private.h"
 
@@ -243,6 +244,7 @@ struct _LrgGroundComponent
 	LrgGround           *ground;
 	LrgGroundEjecta     *ejecta;   /* NULL until something blew up */
 	LrgGroundDraw       *draw;     /* NULL until something is to be seen */
+	LrgGroundDirt       *dirt;     /* on vehicles */
 	GArray              *patches;  /* Patch */
 	gdouble              height;
 	gint                 low[2];   /* of its first column */
@@ -1099,6 +1101,8 @@ lrg_ground_component_fixed_update (LrgComponent *component,
 {
 	LrgGroundComponent *self = LRG_GROUND_COMPONENT (component);
 
+	if (self->world != NULL && self->ground != NULL)
+		_lrg_ground_dirt_follow (self->dirt, self->world, self->ground, (gdouble) delta);
 	/* nobody looks: a server */
 	if (self->world != NULL && (self->draw != NULL || IsWindowReady ()) && need_drawing (self) != NULL)
 		_lrg_ground_draw_follow (self->draw, self->world, self->prints, self->spray);
@@ -1149,6 +1153,7 @@ lrg_ground_component_finalize (GObject *object)
 {
 	LrgGroundComponent *self = LRG_GROUND_COMPONENT (object);
 
+	_lrg_ground_dirt_free (self->dirt);
 	forget_ground (self);
 	g_array_unref (self->patches);
 	g_array_unref (self->bodies);
@@ -1279,6 +1284,7 @@ lrg_ground_component_init (LrgGroundComponent *self)
 	self->soil = LRG_GROUND_SOIL_LOAM;
 	self->depth = 0.5f;
 	self->solid = TRUE;
+	self->dirt = _lrg_ground_dirt_new ();
 	self->drawn = LRG_GROUND_DRAWING_ALL;
 	self->prints = TRUE;
 	self->spray = 1.0f;
