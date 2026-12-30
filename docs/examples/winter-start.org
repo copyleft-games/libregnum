@@ -1,0 +1,79 @@
+#+title: A Winter Morning
+#+description: examples/winter-start.c: a weak battery, a frozen windscreen, and how both get better
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-30T20:00:00-05:00
+#+updated: 2026-12-30T20:00:00-05:00
+#+version: 0.48
+
+* A Winter Morning
+:PROPERTIES:
+:CUSTOM_ID: winter-start
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > A Winter Morning
+#+end_quote
+
+A car stood outside in a night of -9 °C. Its battery is old and half empty, and there is frost on every pane. At the first try lamps, blower and rear window heater are still on from last night: the starter pulls the battery down to about 7 V, turns the engine at some 110 revolutions a minute, and it does not fire. With all of that switched off it does. Twenty minutes then go by in twenty seconds: the coolant gets warm, the heater after it, and the frost melts from the vents upward. The wipers take the water away, and the car drives off through fresh snow.
+
+[[file:images/winter-start.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: winter-start-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/winter-start
+build/release/examples/winter-start --film winter-start.mp4
+build/release/examples/winter-start --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]].
+
+** What the program does
+:PROPERTIES:
+:CUSTOM_ID: winter-start-how
+:END:
+It works the switches, and nothing else. =open_winter()= sets the night before: =air-temperature= of the vehicle, =lrg_car_electrics_set_charge()= and =lrg_car_electrics_set_worn()= for the battery, and =lrg_glass_pane_add()= for 40 g of frost on each square metre of glass. =step_winter()= then sets =ignition=, =starter=, =lights=, =blower=, =warmth=, =screen=, =rear-heater=, =wipers= and =washer= of the =motor-vehicle3d= by the time. How slowly the engine turns, whether it fires and where the frost melts is what the systems make of that. The numbers at the top come from =lrg_motor_vehicle_component_read_car()=.
+
+While the clock is amber, sixty steps of 1/60 s are made for each picture. They are the same steps as before, only more of them.
+
+** What it switches on
+:PROPERTIES:
+:CUSTOM_ID: winter-start-systems
+:END:
+The level is =data/winter.rlevel=. The car takes five systems and leaves the others off:
+
+| Switch | What it is there for |
+|--------+----------------------|
+| =car-electric= | battery, starter and alternator; lamps that get dim |
+| =cooling= | coolant that has to get warm before the heater can be |
+| =oil= | thick when cold, so that the engine is hard to turn |
+| =cabin= | the air that the blower moves |
+| =glass= | frost, water, wipers |
+
+#+begin_src yaml
+- name: Hatchback
+  prefab: {source: vehicles/hatchback/hatchback.rprefab, storage: reference, overrides: [components/+material-parts3d]}
+  components:
+    - {type: material-parts3d, props: {parts: "car-electric, cooling, oil, cabin, glass"}}
+#+end_src
+
+The snow is a =ground-patch3d= of 6 cm on gravel, the white valley a [[file:../modules/lighting/backdrop.org][backdrop]] with =snow: 1=.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: winter-start-limits
+:END:
+- A small lamp without a shadow stands for the light that comes in through white panes. The engine does not work that out.
+- The side windows at the back get little air and stay white longest. The driver would scrape them; nobody does here.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: winter-start-see-also
+:END:
+- [[file:../modules/automotive/electrics.org][Electrics of a car]]
+- [[file:../modules/automotive/cabin-and-glass.org][Cabin and glass]]
+- [[file:../modules/automotive/systems.org][Systems]]

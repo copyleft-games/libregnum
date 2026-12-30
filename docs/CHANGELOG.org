@@ -38,6 +38,9 @@ The third part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: what 
 - *Air in tires* ([[file:modules/automotive/tire-air.org][page]]): =LrgTireAir= has warmth, leaks, bursts, tires that come off their rims, compressor and central inflation. Switch =tire-air=, key =tire_air=; =vehicle-sound3d= plays hiss and bang (=LrgTireAirSound=).
 - *Cabin and glass* ([[file:modules/automotive/cabin-and-glass.org][page]]): the switch =cabin= gives a vehicle warmth, moisture, a heater and air conditioning; =glass= puts fog, frost, rain, snow and dirt on its panes, with defroster, heated wires, wipers and washer. =car-glass3d= draws them, also on the window of a house. =lrg_surface_drops_wipe_along()= pushes drops before a moving blade.
 - Glass that is drawn after an item with a shader of its own no longer shows a black picture behind it.
+- =LrgMeshRecipe= has =simplify-shading=: fewer triangles without creases in what mirrors. The paint of all vehicles uses it.
+- =LrgBackdrop= has =snow=: on ground, slopes and trees, from none (0, as before) to all of it.
+- A demo: [[file:examples/winter-start.org][a winter morning]].
 
 ** 0.47.0
 :PROPERTIES:
