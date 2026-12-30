@@ -298,6 +298,7 @@ TEST_SOURCES := \
 	test-ground-tire.c \
 	test-ground-tool.c \
 	test-ground-tool-level.c \
+	test-ground-weather.c \
 	test-track-drive.c \
 	test-machines-work.c \
 	test-ground-level.c \
