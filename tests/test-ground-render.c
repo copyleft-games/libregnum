@@ -1179,6 +1179,274 @@ test_draw_spray (void)
 	stage_close (&stage);
 }
 
+/* ==== weather ==== */
+
+static LrgGround *
+make_sky (guint *soil)
+{
+	LrgGround *ground = make_ground (soil);
+	guint      i;
+
+	for (i = LRG_GROUND_SOIL_SAND; i <= LRG_GROUND_SOIL_MUD; i++)
+	{
+		LrgGroundWetting wetting;
+
+		lrg_ground_wetting_init (&wetting, (LrgGroundSoilKind) i);
+		g_assert_true (lrg_ground_set_wetting (ground, i, &wetting, NULL));
+	}
+	g_assert_true (lrg_ground_set_snow (ground, LRG_GROUND_SOIL_SNOW, NULL));
+	return ground;
+}
+
+static void
+weather (LrgGround *ground,
+         gdouble    celsius,
+         gdouble    rain,
+         gdouble    snow,
+         guint      minutes)
+{
+	LrgGroundWeather now;
+	guint            i;
+
+	lrg_ground_weather_init (&now);
+	now.temperature = 273.15 + celsius;
+	now.rain = rain / 3.6e6;
+	now.snowfall = snow / 3.6e6;
+	for (i = 0; i < minutes; i++)
+	{
+		(void) lrg_ground_weather_step (ground, &now, 60.0);
+		while (lrg_ground_weather_step (ground, &now, 0.0))
+			;
+	}
+}
+
+/* Sends only what weather has changed, and for ground that nothing touched nothing at all. */
+static void
+test_weather (void)
+{
+	guint                        soil = LRG_GROUND_SOIL_CLAY;
+	g_autoptr(LrgGround)         ground = make_sky (&soil);
+	g_autoptr(LrgGroundRenderer) renderer = lrg_ground_renderer_new (ground);
+	const guint                  whole = 35u * 35u;
+	guint64                      tiles;
+	guint64                      columns;
+	guint64                      before;
+	guint                        all;
+	guint                        i;
+
+	lrg_ground_renderer_set_budget (renderer, 4096);
+	lrg_ground_renderer_set_field (renderer, 0.0, 0.0, 8.0, 8.0);
+	all = update (renderer);
+	g_assert_cmpuint (all, >=, 100);
+	/* it begins: all go over to texels with weather in them, once */
+	weather (ground, 10.0, 0.0, 0.0, 1);
+	g_assert_cmpuint (update (renderer), ==, all);
+	g_assert_cmpuint (update (renderer), ==, 0);
+	/* hours of rain on a field that nothing touched */
+	lrg_ground_renderer_get_work (renderer, NULL, &before);
+	weather (ground, 10.0, 20.0, 0.0, 120);
+	for (i = 0; i < 100; i++)
+		(void) update (renderer);
+	lrg_ground_renderer_get_work (renderer, NULL, &columns);
+	g_assert_cmpuint (columns, ==, before);
+
+	/* a hole of 0.5 m in it: the rest of its tile is as it was, and stays */
+	dig (ground, 0.8, 0.8, 0.25, 0.10);
+	for (i = 0; i < 100; i++)
+		(void) update (renderer);
+	lrg_ground_renderer_get_work (renderer, &tiles, &before);
+	weather (ground, 10.0, 20.0, 0.0, 3);
+	for (i = 0; i < 100; i++)
+		(void) update (renderer);
+	lrg_ground_renderer_get_work (renderer, NULL, &columns);
+	g_test_message ("three minutes of rain: %u columns", (guint) (columns - before));
+	g_assert_cmpuint (columns, >, before);
+	g_assert_cmpuint (columns - before, <, whole / 2u);
+	/* nothing falls and the air is as wet as can be: nothing is sent */
+	{
+		LrgGroundWeather still;
+
+		lrg_ground_weather_init (&still);
+		still.humidity = 1.0;
+		still.wind = 0.0;
+		/* until the water has come to rest */
+		for (i = 0; i < 4000; i++)
+			(void) lrg_ground_weather_step (ground, &still, 0.05);
+		for (i = 0; i < 100; i++)
+			(void) update (renderer);
+		lrg_ground_renderer_get_work (renderer, NULL, &before);
+		for (i = 0; i < 40; i++)
+			(void) lrg_ground_weather_step (ground, &still, 0.05);
+		(void) update (renderer);
+		lrg_ground_renderer_get_work (renderer, NULL, &columns);
+		g_assert_cmpuint (columns, ==, before);
+	}
+
+	/* snow lifts all of the field: some tiles in each picture, and in the end all lie as high */
+	weather (ground, -5.0, 0.0, 1.0, 30);
+	g_assert_cmpuint (update (renderer), <, all / 2u);
+	for (i = 0; i < 200; i++)
+		(void) update (renderer);
+	for (i = 0; i < lrg_ground_renderer_get_n_tiles (renderer); i++)
+	{
+		gdouble at[3];
+
+		g_assert_true (lrg_ground_renderer_get_vertex (renderer, i, 9, 11, at, NULL, NULL));
+		g_assert_cmpfloat (fabs (at[1] - lrg_ground_get_height (ground, at[0], at[2])), <, 0.003);
+	}
+	(void) check_edges (renderer);
+	/* a night of it at once is no weather, and is there in the next picture */
+	weather (ground, -5.0, 0.0, 5.0, 120);
+	g_assert_cmpuint (update (renderer), >=, all);
+
+	/* and it ends */
+	lrg_ground_stop_weather (ground);
+	g_assert_cmpuint (update (renderer), >=, all);
+	g_assert_cmpuint (update (renderer), ==, 0);
+}
+
+/* How blue a picture is: the light of the sky */
+static gdouble
+blueness (const Color *pixels)
+{
+	gdouble sum = 0.0;
+	guint   i;
+
+	for (i = 0; i < WIDE * HIGH; i++)
+		sum += (gdouble) pixels[i].b - pixels[i].r;
+	return sum / (WIDE * HIGH);
+}
+
+static void
+test_draw_weather (void)
+{
+	guint                        soil = LRG_GROUND_SOIL_LOAM;
+	g_autoptr(LrgGround)         ground = NULL;
+	g_autoptr(LrgGroundRenderer) renderer = NULL;
+	Stage                        stage;
+	Color                       *dry;
+	Color                       *same;
+	Color                       *wet;
+	Color                       *drops;
+	Color                       *frost;
+	Color                       *snow;
+	Color                       *after;
+	guint                        i;
+
+	if (!have_window)
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	stage_open (&stage);
+	stage.camera.position = (Vector3) { 0.8f, 1.1f, -0.7f };
+	ground = make_sky (&soil);
+	trench (ground);
+	/* one that water does not run out of */
+	dig (ground, 0.8, 0.3, 0.30, 0.15);
+	renderer = lrg_ground_renderer_new (ground);
+	lrg_ground_renderer_set_field (renderer, 0.0, 0.0, 12.0, 12.0);
+	lrg_ground_renderer_set_budget (renderer, 4096);
+	/* what rain does to water is said without any: no pixel moves */
+	dry = take (&stage, renderer, NULL, NULL, NULL);
+	lrg_ground_renderer_set_rain (renderer, 40.0f, 3.0);
+	same = take (&stage, renderer, NULL, NULL, NULL);
+	g_assert_cmpuint (count_other (dry, same, 0), ==, 0);
+	lrg_ground_renderer_set_rain (renderer, 0.0f, 0.0);
+	UnloadImageColors (same);
+	/* weather in which nothing happens: about the same */
+	weather (ground, 10.0, 0.0, 0.0, 1);
+	same = take (&stage, renderer, NULL, NULL, NULL);
+	g_assert_cmpuint (count_empty (same), ==, 0);
+	g_test_message ("mean: dry %.1f, with weather %.1f", mean (dry), mean (same));
+	g_assert_cmpfloat (fabs (mean (same) - mean (dry)), <, 0.04 * mean (dry));
+
+	weather (ground, 10.0, 60.0, 0.0, 90);
+	wet = take (&stage, renderer, NULL, NULL, NULL);
+	g_assert_cmpuint (count_empty (wet), ==, 0);
+	g_assert_cmpfloat (mean (wet), <, 0.92 * mean (same));
+	/* rings on the water, that move, and nowhere else */
+	lrg_ground_renderer_set_rain (renderer, 40.0f, 3.0);
+	drops = take (&stage, renderer, NULL, NULL, NULL);
+	i = count_other (wet, drops, 0);
+	g_test_message ("mean: wet %.1f; %u pixels with rings", mean (wet), i);
+	g_assert_cmpuint (i, >, 50);
+	g_assert_cmpuint (i, <, WIDE * HIGH / 2);
+	lrg_ground_renderer_set_rain (renderer, 0.0f, 0.0);
+
+	weather (ground, -15.0, 0.0, 0.0, 600);
+	frost = take (&stage, renderer, NULL, NULL, NULL);
+	g_assert_cmpfloat (mean (frost), >, 1.15 * mean (wet));
+	g_assert_cmpfloat (blueness (frost), >, blueness (wet) + 5.0);
+	weather (ground, -15.0, 0.0, 8.0, 60);
+	snow = take (&stage, renderer, NULL, NULL, NULL);
+	g_assert_cmpuint (count_empty (snow), ==, 0);
+	g_test_message ("mean: frost %.1f, snow %.1f", mean (frost), mean (snow));
+	g_assert_cmpfloat (mean (snow), >, 1.2 * mean (frost));
+
+	/* no weather any more: the picture of a renderer that never saw any, to the pixel */
+	lrg_ground_stop_weather (ground);
+	after = take (&stage, renderer, NULL, NULL, NULL);
+	{
+		g_autoptr(LrgGroundRenderer) other = lrg_ground_renderer_new (ground);
+		Color                       *there;
+
+		lrg_ground_renderer_set_field (other, 0.0, 0.0, 12.0, 12.0);
+		lrg_ground_renderer_set_budget (other, 4096);
+		there = take (&stage, other, NULL, NULL, NULL);
+		g_assert_cmpuint (count_other (after, there, 0), ==, 0);
+		UnloadImageColors (there);
+		lrg_ground_renderer_release_gpu (other);
+	}
+	UnloadImageColors (dry);
+	UnloadImageColors (same);
+	UnloadImageColors (wet);
+	UnloadImageColors (drops);
+	UnloadImageColors (frost);
+	UnloadImageColors (snow);
+	UnloadImageColors (after);
+	lrg_ground_renderer_release_gpu (renderer);
+	stage_close (&stage);
+}
+
+/* Rain on many ruts: what a picture costs then */
+static void
+test_weather_cost (void)
+{
+	guint                        soil = LRG_GROUND_SOIL_LOAM;
+	g_autoptr(LrgGround)         ground = make_sky (&soil);
+	g_autoptr(LrgGroundRenderer) renderer = lrg_ground_renderer_new (ground);
+	LrgGroundWeather             now;
+	gdouble                      sum = 0.0;
+	gdouble                      worst = 0.0;
+	guint                        i;
+	const guint                  n = 1200;
+
+	for (i = 0; i < 400; i++)
+		dig (ground, -6.0 + (i % 100) * 0.12, (i / 100) * 1.7 - 3.0, 0.12, 0.08);
+	lrg_ground_renderer_set_field (renderer, 0.0, 0.0, 12.0, 12.0);
+	lrg_ground_set_weather_budget (ground, 192);
+	lrg_ground_weather_init (&now);
+	now.rain = 30.0 / 3.6e6;
+	for (i = 0; i < n + 60; i++)
+	{
+		gint64 began;
+
+		(void) lrg_ground_weather_step (ground, &now, 1.0);
+		began = worked ();
+		(void) update (renderer);
+		if (i >= 60)
+		{
+			const gdouble took = (gdouble) (worked () - began) * 1e-3;
+
+			sum += took;
+			worst = MAX (worst, took);
+		}
+	}
+	g_test_message ("rain on %u tiles with ruts, 60 times as fast: %.3f ms a picture to send, %.2f at worst", lrg_ground_get_n_tiles (ground), sum / n, worst);
+	g_assert_cmpfloat (sum / n, <, 5.0);
+}
+
 /* The text for telephones: their dialect is what a desktop's driver reads too. */
 static void
 test_draw_es (void)
@@ -1192,7 +1460,8 @@ test_draw_es (void)
 		g_test_skip ("no window");
 		return;
 	}
-	ground = make_ground (NULL);
+	ground = make_sky (NULL);
+	weather (ground, 10.0, 10.0, 0.0, 1);
 	renderer = lrg_ground_renderer_new (ground);
 	spray = lrg_ground_spray_new (renderer);
 	lrg_glsl_set_dialect (LRG_GLSL_DIALECT_GLSL_ES_300);
@@ -1210,6 +1479,7 @@ test_draw_few_units (void)
 	if (g_test_subprocess ())
 	{
 		test_draw_field ();
+		test_draw_weather ();
 		return;
 	}
 	if (!have_window)
@@ -1319,6 +1589,8 @@ main (int    argc,
 	g_test_add_func ("/ground/render/spray", test_spray);
 	g_test_add_func ("/ground/render/tread-type", test_tread_type);
 	g_test_add_func ("/ground/render/cost", test_cost);
+	g_test_add_func ("/ground/render/weather", test_weather);
+	g_test_add_func ("/ground/render/weather-cost", test_weather_cost);
 	g_test_add_func ("/ground/render/draw/field", test_draw_field);
 	g_test_add_func ("/ground/render/draw/pieces", test_draw_pieces);
 	g_test_add_func ("/ground/render/draw/cut", test_draw_cut);
@@ -1326,6 +1598,7 @@ main (int    argc,
 	g_test_add_func ("/ground/render/draw/print", test_draw_print);
 	g_test_add_func ("/ground/render/draw/shadow", test_draw_shadow);
 	g_test_add_func ("/ground/render/draw/spray", test_draw_spray);
+	g_test_add_func ("/ground/render/draw/weather", test_draw_weather);
 	g_test_add_func ("/ground/render/draw/es", test_draw_es);
 	g_test_add_func ("/ground/render/draw/few-units", test_draw_few_units);
 	g_test_add_func ("/ground/render/draw/cost", test_draw_cost);

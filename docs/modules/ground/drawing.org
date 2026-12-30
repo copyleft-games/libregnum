@@ -280,6 +280,32 @@ make_it_peat (LrgGroundRenderer *renderer,
 }
 #+end_src
 
+** Weather
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-weather
+:END:
+When the ground has [[file:snow-and-water.org][weather]], the renderer shows how wet and how frozen each column is, water, ice and snow. There is nothing to switch on: it asks the ground at each =lrg_ground_renderer_update()=. Only the rings that drops make in puddles have to be told, as the ground does not know how much falls just now:
+
+#+begin_src c
+static void
+show_weather (LrgGroundRenderer *renderer,
+              const gdouble     *eye,
+              LrgLightSet       *lights,
+              gdouble            rain_mm_h,
+              gdouble            now)
+{
+	lrg_ground_renderer_set_rain (renderer, (gfloat) rain_mm_h, now);
+	lrg_ground_renderer_update (renderer, lights, eye);
+}
+#+end_src
+
+- *Without weather* the program, the textures and the picture are those that they always were, to the pixel. When weather begins or ends, all tiles are sent once.
+- *With it* there is a program of its own, and a tile takes 15 kB more on the chip. It needs no texture unit more.
+- *Only what changed is sent*: a column that got wetter by a step that can be seen, or whose water rose. Ground that nothing touched is one number for each soil, so rain on it sends nothing.
+- *Snow on ground that nothing touched* lifts all of it. Four tiles are made anew in each picture, so tiles beside each other can differ by some millimetres for a moment, and their edges are made to meet. When it rose by more than 1 cm at once, as after a night that was skipped, all are.
+- =lrg_ground_renderer_set_wetness()= still adds water to all, on top of it.
+- *Drawing only what was touched* (=drawn: touched=) shows snow only there. Take =all= for a level with winter.
+
 ** Prints of treads
 :PROPERTIES:
 :CUSTOM_ID: ground-drawing-prints
@@ -353,6 +379,7 @@ Measured on a laptop with 20 threads and the graphics chip of its processor, whi
 | the same with sending it to the chip | 0.7 to 0.9 ms |
 | a field of 900 tiles for the first time | 70 to 120 ms, about 0.1 ms a tile |
 | 1920 by 1080 full of ground, with waiting for the chip | 6 to 8 ms |
+| rain on 32 tiles full of ruts, 60 times as fast as outside, without a window | 0.15 to 0.3 ms a picture, 3 ms at worst |
 
 - =tests/test-ground-render --verbose= prints the second, third and last of them on your machine.
 - Only the columns round a change are made anew. The sun costs as well: when it has moved by a degree, the shades of all tiles are.
@@ -366,6 +393,7 @@ Measured on a laptop with 20 threads and the graphics chip of its processor, whi
 - All colours, how much darker torn soil is, and how much water darkens: set by eye, after pictures of fields and tracks.
 - The size of grain, stones and clods. They do not follow from the soil.
 - How much of a tread each soil keeps, and what makes it go.
+- With weather: the colours of water, frost and ice, how murky a puddle is, and that water below 5 mm is a film and not a puddle.
 - How lumps are divided: sizes, spread, and how much of the soil is dust.
 - The wall of a rut that does not go along the columns is up to 0.2 of a column off its line, in mud 0.4 in =LrgGround=. The drawn ground is made even along the wall, by up to three columns, and never across it. It is a drawing: bodies and wheels stand on the columns as they are.
 
@@ -381,6 +409,8 @@ Measured on a laptop with 20 threads and the graphics chip of its processor, whi
 - Grass of a =terrain3d= goes on growing in a rut.
 - At most 64 pages of 196 tiles are drawn; a warning tells when there are more.
 - Path traced stills do not have it.
+- Water shows the sky and the lights, not what stands beside it. It has no waves but the rings.
+- Lumps that fly look as they do when dry.
 
 ** Troubleshooting
 :PROPERTIES:

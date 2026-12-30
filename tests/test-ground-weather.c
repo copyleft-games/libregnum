@@ -659,6 +659,48 @@ test_snow (void)
 	g_assert_cmpfloat (lrg_ground_get_height (ground, 300.0, 300.0), ==, 0.0);
 }
 
+/* A column holds four layers.  Snow finds room where two of them are of one soil, and what lies
+ * there stays the same weight; where all four are others there is none, and the books say so. */
+static void
+test_snow_on_four (void)
+{
+	const guint soils[2][4] = {
+		{ LRG_GROUND_SOIL_LOAM, LRG_GROUND_SOIL_CLAY, LRG_GROUND_SOIL_LOAM, LRG_GROUND_SOIL_MUD },
+		{ LRG_GROUND_SOIL_SAND, LRG_GROUND_SOIL_CLAY, LRG_GROUND_SOIL_LOAM, LRG_GROUND_SOIL_MUD }
+	};
+	guint which;
+
+	for (which = 0; which < 2u; which++)
+	{
+		Bed                  bed = { 4, { 0, 0, 0, 0 }, { 0.2, 0.1, 0.05, 0.05 }, 0.0 };
+		g_autoptr(LrgGround) ground = NULL;
+		LrgGroundLayer       layers[4];
+		gdouble              loam[2] = { 0.0, 0.0 };
+		guint                n;
+		guint                i;
+
+		for (i = 0; i < 4u; i++)
+			bed.soils[i] = soils[which][i];
+		ground = make (0.1, &bed, TRUE);
+		/* somebody drove here, so it is a column of its own */
+		g_assert_cmpfloat (lrg_ground_dig (ground, 1.0, 1.0, 0.15, -0.01, NULL), >, 0.0);
+		n = lrg_ground_get_layers (ground, 1.6, 1.6, layers);
+		g_assert_cmpuint (n, ==, 4);
+		for (i = 0; i < n; i++)
+			loam[0] += layers[i].soil == LRG_GROUND_SOIL_LOAM ? layers[i].mass : 0.0;
+		pass (ground, sky (-5.0, 0.0, 2.0, 0.0, 2.0), 1.0);
+		n = lrg_ground_get_layers (ground, 1.6, 1.6, layers);
+		for (i = 0; i < n; i++)
+			loam[1] += layers[i].soil == LRG_GROUND_SOIL_LOAM ? layers[i].mass : 0.0;
+		g_assert_cmpuint (n, ==, 4);
+		g_assert_cmpfloat (fabs (loam[1] - loam[0]), <, 1e-6);
+		if (which == 0)
+			g_assert_cmpuint (layers[3].soil, ==, LRG_GROUND_SOIL_SNOW);
+		else
+			g_assert_cmpuint (layers[3].soil, ==, LRG_GROUND_SOIL_MUD);
+	}
+}
+
 /* Snow that the cover brings melts too, also where nothing touched it. */
 static void
 test_cover_melts (void)
@@ -1098,6 +1140,7 @@ main (int   argc,
 	g_test_add_func ("/ground-weather/ruts-close", test_ruts_close);
 	g_test_add_func ("/ground-weather/puddles", test_puddles);
 	g_test_add_func ("/ground-weather/snow", test_snow);
+	g_test_add_func ("/ground-weather/snow-on-four-layers", test_snow_on_four);
 	g_test_add_func ("/ground-weather/cover-melts", test_cover_melts);
 	g_test_add_func ("/ground-weather/ice", test_ice);
 	g_test_add_func ("/ground-weather/frost", test_frost);

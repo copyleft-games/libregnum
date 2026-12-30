@@ -173,6 +173,7 @@ struct _Weather
 	gdouble    flow_time;
 	guint      revision;            /* of the field */
 	guint      lift;                /* and of how high it lies */
+	guint      rises;               /* the same for who draws it */
 	guint64    work;
 	GArray    *flows;               /* of Run */
 	GArray    *creeps;              /* of Creep */
@@ -495,6 +496,37 @@ get_density (const LrgGround *self,
 	return (gdouble) layer->mass / (MG * self->area * layer->thickness);
 }
 
+/* A column that wheels and blades went over is often full of layers.  The thinnest one that
+ * has another of its soil goes to that: no gram changes its soil, and it stays as high. */
+static void
+make_room (Column *c)
+{
+	guint thin = LAYERS;
+	guint to = LAYERS;
+	guint i;
+	guint k;
+
+	for (i = 0; i < c->n; i++)
+		for (k = 0; k < c->n; k++)
+			if (k != i && c->soils[k] == c->soils[i] && (thin == LAYERS || c->layers[i].thickness < c->layers[thin].thickness || (i == thin && ABS ((gint) k - (gint) i) < ABS ((gint) to - (gint) i))))
+			{
+				thin = i;
+				to = k;
+			}
+	if (thin == LAYERS)
+		return;
+	_lrg_ground_core_thicken (&c->layers[to], c->layers[thin].mass, (gdouble) c->layers[thin].thickness, (gdouble) c->layers[thin].borne);
+	for (i = thin; i + 1u < c->n; i++)
+	{
+		c->layers[i] = c->layers[i + 1u];
+		c->soils[i] = c->soils[i + 1u];
+	}
+	/* columns are compared byte by byte */
+	c->n--;
+	memset (&c->layers[c->n], 0, sizeof c->layers[c->n]);
+	c->soils[c->n] = 0;
+}
+
 /* Lays new snow on a column.  Returns FALSE when it has no room for a layer more. */
 static gboolean
 lay_snow (LrgGround *self,
@@ -518,6 +550,8 @@ lay_snow (LrgGround *self,
 			return TRUE;
 		}
 	}
+	if (c->n >= LAYERS)
+		make_room (c);
 	if (c->n >= LAYERS)
 		return FALSE;
 	top = &c->layers[c->n];
@@ -1394,6 +1428,7 @@ step_field (LrgGround *self)
 	Due      dues[PARTS];
 	gboolean changed = FALSE;
 	gboolean lifted = FALSE;
+	gboolean rises = FALSE;
 	guint    n;
 	guint    soil;
 	guint    snowy;
@@ -1439,6 +1474,7 @@ step_field (LrgGround *self)
 				{
 					place->seen = top;
 					changed = TRUE;
+					rises = TRUE;
 				}
 				if (fabs (top - place->told) > TOLD_LIFT)
 				{
@@ -1449,9 +1485,9 @@ step_field (LrgGround *self)
 		}
 	weather->field_done = weather->now;
 	if (changed)
-	{
 		weather->revision = ++self->revision;
-	}
+	if (rises)
+		weather->rises = ++self->revision;
 	if (lifted)
 		weather->lift = ++self->revision;
 }
@@ -2412,6 +2448,54 @@ _lrg_ground_read_damp (LrgGround         *self,
 			cell->frozen = (guint8) (255.0 * get_frozen (d) + 0.5);
 			cell->ice = (guint8) MIN ((gdouble) d->ice / (UG * self->area) + 0.5, 255.0);
 		}
+	return TRUE;
+}
+
+guint
+_lrg_ground_get_rise_revision (LrgGround *self,
+                               gdouble   *out_rise)
+{
+	guint i;
+
+	*out_rise = 0.0;
+	if (self->weather == NULL)
+		return 0;
+	/* it falls on all alike */
+	for (i = 0; i <= FIRM; i++)
+		if (self->weather->field[i][0].used)
+			*out_rise = MAX (*out_rise, self->weather->field[i][0].seen);
+	return self->weather->rises;
+}
+
+gfloat
+_lrg_ground_get_natural_wetness (LrgGround *self,
+                                 guint      soil)
+{
+	const LrgGroundWetting *is = self->wettings != NULL ? find_wetting (self, soil) : NULL;
+
+	return is != NULL ? (gfloat) CLAMP (is->natural / is->pores, 0.0, 1.0) : 0.0f;
+}
+
+gboolean
+_lrg_ground_read_field_damp (LrgGround         *self,
+                             LrgGroundDampCell *cells)
+{
+	guint i;
+
+	memset (cells, 0, sizeof *cells * SOILS);
+	if (self->weather == NULL)
+		return FALSE;
+	for (i = 0; i < SOILS; i++)
+	{
+		/* the last one is also the firm floor, for who draws */
+		const Place *place = &self->weather->field[i + 1u == SOILS && !self->weather->field[i][0].used ? FIRM : i][0];
+
+		if (!place->used)
+			continue;
+		cells[i].wet = (guint8) (255.0 * get_wetness (self, &place->c, &place->d) + 0.5);
+		cells[i].frozen = (guint8) (255.0 * get_frozen (&place->d) + 0.5);
+		cells[i].ice = (guint8) MIN ((gdouble) place->d.ice / (UG * self->area) + 0.5, 255.0);
+	}
 	return TRUE;
 }
 

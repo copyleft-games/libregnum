@@ -16,6 +16,12 @@
  * Only what was changed is drawn, and up to where it was changed plus some ragged columns
  * whose height is that of nature.  The same line cuts the terrain (the cut map, a window of
  * 1024 by 1024 columns round the eye), so the two meet at the same height.
+ *
+ * With weather a second program draws, and pages of another kind go with it: the texels of
+ * the heights have three more numbers, how deep water stands, how wet and how frozen the
+ * ground is and how much ice is on it.  Tiles go over to such a page one by one.  Ground that
+ * nothing touched has the same weather everywhere, so that is a few numbers for each soil
+ * and no texels.  Without weather there is neither the program nor the pages.
  */
 
 #include "config.h"
@@ -37,6 +43,7 @@
 #include "lrg-ground-private.h"
 #include "lrg-ground-renderer.h"
 #include "lrg-ground-renderer-private.h"
+#include "lrg-ground-weather.h"
 
 #define TILE       ((gint) LRG_GROUND_TILE)
 #define RIM        (6)                          /* columns of the neighbours, before; one more after */
@@ -57,6 +64,12 @@
 #define REACH      (6)                          /* columns that what was done shows beyond itself */
 #define PRINT_FULL (0.05f)                      /* m, the deepest print */
 #define PRINT_BURIED (0.015f)                   /* m of soil that hide a print */
+#define DAMP_ROW   (TILE + 5)                   /* columns whose weather a tile knows, from -2 on */
+#define DRY        (-0.06f)                     /* m, how deep water stands far from any */
+#define FILM       (0.005f)                     /* m of water that lie in the grain and are no puddle: as
+                                                 * much as heavy rain has on its way over flat ground */
+#define ICE_SWELLS (1.09f)
+#define RISES      (4u)                         /* untouched tiles that are looked at in a picture when snow falls */
 #define PRINT_WRAP (1.2)                        /* m, after which every tread repeats */
 
 typedef struct
@@ -98,6 +111,13 @@ typedef struct
 	Rect          edge_stale;               /* columns where @done has changed since */
 	guint8        edge[TEXELS * TEXELS];
 	Print        *prints;                   /* TEXELS squared */
+	LrgGroundDampCell *damp;                /* DAMP_ROW squared, as they were sent; NULL: as the untouched field */
+	guint         damp_revision;
+	gboolean      damp_due;                 /* what lies round it may have changed */
+	gboolean      rise_due;                 /* so may its own snow */
+	gdouble       rise;                     /* m, that of the field when it was read */
+	gfloat        flood;                    /* m of the deepest water */
+	Rect          wet;                      /* texels whose heights are stale, and nothing else */
 } Tile;
 
 enum { MAP_HEIGHTS, MAP_SLOPES, MAP_SOILS, MAP_STATE, MAP_PRINTS, N_MAPS };
@@ -107,6 +127,7 @@ typedef struct
 	guint  maps[N_MAPS];
 	guint8 used[PAGE_TILES];
 	guint  n;
+	guint8 sky;                             /* it has weather */
 } Page;
 
 typedef struct
@@ -118,6 +139,7 @@ typedef struct
 typedef enum
 {
 	U_VIEW, U_PROJECTION, U_FRAME, U_EYE, U_LOOK_A, U_LOOK_B, U_LOOK_C, U_LOOK_D, U_WET, U_PASS, U_LIGHT,
+	U_SKY, U_RAIN, U_TAKE,
 	U_HEIGHTS, U_SLOPES, U_SOILS, U_STATE, U_PRINTS, U_GRAIN,
 	N_UNIFORMS
 } Uniform;
@@ -125,6 +147,7 @@ typedef enum
 static const gchar *const uniform_names[N_UNIFORMS] = {
 	"view", "projection", "groundFrame", "groundEye", "groundLookA", "groundLookB", "groundLookC", "groundLookD", "groundWet",
 	"groundPass", "groundLight",
+	"groundSky", "groundRain", "lrgWetTake",
 	"groundHeights", "groundSlopes", "groundSoils", "groundState", "groundPrints", "groundGrain"
 };
 
@@ -150,6 +173,13 @@ struct _LrgGroundRenderer
 	gfloat         size[SOILS];             /* m of a soil's picture */
 	guint8        *pictures[SOILS];
 	gfloat         wetness;
+	gboolean       sky;                     /* the ground has weather */
+	guint          sky_revision;            /* of the untouched field */
+	guint          rise_revision;           /* and of its height */
+	gdouble        rise;                    /* m */
+	guint          rise_next;               /* the tile that is looked at next for that */
+	LrgGroundDampCell field_damp[SOILS];
+	gfloat         rain[2];                 /* how many drops fall, and the time */
 	gfloat         flat_from;
 	gdouble        origin[3];
 	gdouble        eye[3];
@@ -178,6 +208,9 @@ struct _LrgGroundRenderer
 	gboolean       ok;
 	Program        picture;
 	Program        depth;
+	Program        picture_sky;             /* the same with weather */
+	gboolean       tried_sky;
+	gboolean       ok_sky;
 	LrgLightSet   *lights;                  /* that knows the program */
 	guint          grain;
 	gboolean       grain_stale;
@@ -471,6 +504,8 @@ add_tile (LrgGroundRenderer *self,
 	tile->all = rect_make (-1, -1, TEXELS - 2, TEXELS - 2);
 	tile->shade = tile->all;
 	rect_clear (&tile->edge_stale);
+	rect_clear (&tile->wet);
+	tile->rise = self->rise;
 	_lrg_ground_read (self->ground, x * TILE - RIM, z * TILE - RIM, ROW, ROW, tile->cells);
 	count_done (self, tile, rect_make (-RIM, -RIM, ROW - RIM - 1, ROW - RIM - 1));
 	g_ptr_array_insert (self->tiles, (gint) at, tile);
@@ -483,6 +518,7 @@ free_tile (gpointer data)
 	Tile *tile = data;
 
 	g_free (tile->prints);
+	g_free (tile->damp);
 	g_free (tile);
 }
 
@@ -514,8 +550,10 @@ spread (LrgGroundRenderer *self,
         Rect               rect,
         gboolean           moved)
 {
-	gint dx;
-	gint dz;
+	/* that alone has no edge that reaches over */
+	const gboolean snow = !tile->sim && tile->done == 0;
+	gint           dx;
+	gint           dz;
 
 	for (dz = -1; dz <= 1; dz++)
 		for (dx = -1; dx <= 1; dx++)
@@ -528,7 +566,7 @@ spread (LrgGroundRenderer *self,
 			if (other == NULL)
 			{
 				/* where the ragged edge reaches over */
-				if (there.x1 < -REACH || there.x0 > TILE - 1 + REACH || there.z1 < -REACH || there.z0 > TILE - 1 + REACH)
+				if (snow || there.x1 < -REACH || there.x0 > TILE - 1 + REACH || there.z1 < -REACH || there.z0 > TILE - 1 + REACH)
 					continue;
 				other = add_tile (self, tile->x + dx, tile->z + dz);
 			}
@@ -743,6 +781,263 @@ follow_ground (LrgGroundRenderer *self)
 	self->placed = FALSE;
 }
 
+/* ==== weather ==== */
+
+static LrgGroundDampCell *
+damp_at (const Tile *tile,
+         gint        x,
+         gint        z)
+{
+	return &tile->damp[(z + 2) * DAMP_ROW + x + 2];
+}
+
+/* m that water and ice stand above the ground */
+static gfloat
+flood_of (const LrgGroundDampCell *cell)
+{
+	return cell->water + 0.001f * ICE_SWELLS * (gfloat) cell->ice;
+}
+
+/* Whether one sees a difference.  What is not seen adds up until it is. */
+static gboolean
+looks_other (const LrgGroundDampCell *a,
+             const LrgGroundDampCell *b)
+{
+	const gboolean dry = !(a->water > FILM) && !(b->water > FILM);
+
+	return fabsf (a->water - b->water) > (dry ? 0.0008f : 0.0004f) || ABS ((gint) a->wet - (gint) b->wet) > 4 ||
+	       ABS ((gint) a->frozen - (gint) b->frozen) > 8 || ((a->wet == 0) != (b->wet == 0)) || ((a->frozen == 0) != (b->frozen == 0)) ||
+	       (a->ice != b->ice && MIN (a->ice, b->ice) < 6) || ABS ((gint) a->ice - (gint) b->ice) > 3;
+}
+
+/* Takes over what is another now in the columns @rect; @now has the first of them, and @row
+ * cells a row.  Tells the tiles round it, if @spreads. */
+static void
+take_damp (LrgGroundRenderer       *self,
+           Tile                    *tile,
+           const Rect              *rect,
+           const LrgGroundDampCell *now,
+           gint                     row,
+           gboolean                 spreads)
+{
+	Rect lifted;
+	Rect wet;
+	gint dx;
+	gint dz;
+	gint i;
+	gint k;
+
+	/* they may lie on the rim, where rect_add() would cut them off */
+	lifted = wet = rect_make (G_MAXINT / 2, G_MAXINT / 2, G_MININT / 2, G_MININT / 2);
+	for (k = rect->z0; k <= rect->z1; k++)
+		for (i = rect->x0; i <= rect->x1; i++)
+		{
+			const LrgGroundDampCell *is = &now[(k - rect->z0) * row + i - rect->x0];
+			LrgGroundDampCell       *was = damp_at (tile, i, k);
+			Rect                    *to = &wet;
+
+			if (!looks_other (was, is))
+				continue;
+			if (fabsf (flood_of (was) - flood_of (is)) > 0.0002f && MAX (flood_of (was), flood_of (is)) > FILM)
+				to = &lifted;
+			to->x0 = MIN (to->x0, i);
+			to->z0 = MIN (to->z0, k);
+			to->x1 = MAX (to->x1, i);
+			to->z1 = MAX (to->z1, k);
+			*was = *is;
+		}
+	if (rect_is_empty (&lifted) && rect_is_empty (&wet))
+		return;
+	self->waiting = TRUE;
+	if (!rect_is_empty (&wet))
+		rect_add (&tile->wet, rect_make (wet.x0 - 1, wet.z0 - 1, wet.x1 + 1, wet.z1 + 1));
+	if (!rect_is_empty (&lifted))
+	{
+		/* the slopes are those of the water, a column farther than its height */
+		rect_add (&tile->wet, rect_make (lifted.x0 - 1, lifted.z0 - 1, lifted.x1 + 1, lifted.z1 + 1));
+		rect_add (&tile->shade, rect_make (lifted.x0 - 1, lifted.z0 - 1, lifted.x1 + 1, lifted.z1 + 1));
+		tile->flood = 0.0f;
+		for (i = 0; i < DAMP_ROW * DAMP_ROW; i++)
+			tile->flood = MAX (tile->flood, flood_of (&tile->damp[i]));
+	}
+	if (!spreads)
+		return;
+	if (!rect_is_empty (&wet))
+	{
+		if (rect_is_empty (&lifted))
+			lifted = wet;
+		lifted = rect_make (MIN (lifted.x0, wet.x0), MIN (lifted.z0, wet.z0), MAX (lifted.x1, wet.x1), MAX (lifted.z1, wet.z1));
+	}
+	for (dz = -1; dz <= 1; dz++)
+		for (dx = -1; dx <= 1; dx++)
+		{
+			const Rect there = rect_make (MAX (lifted.x0 - dx * TILE, -2), MAX (lifted.z0 - dz * TILE, -2),
+			                              MIN (lifted.x1 - dx * TILE, TILE + 2), MIN (lifted.z1 - dz * TILE, TILE + 2));
+			Tile      *other;
+
+			if ((dx == 0 && dz == 0) || rect_is_empty (&there))
+				continue;
+			other = find_tile (self, tile->x + dx, tile->z + dz);
+			if (other != NULL && other->damp != NULL)
+				take_damp (self, other, &there, damp_at (tile, there.x0 + dx * TILE, there.z0 + dz * TILE), DAMP_ROW, FALSE);
+		}
+}
+
+/* Reads all that a tile knows of the weather. */
+static void
+read_damp (LrgGroundRenderer *self,
+           Tile              *tile)
+{
+	LrgGroundDampCell now[DAMP_ROW * DAMP_ROW];
+	const Rect        all = rect_make (-2, -2, TILE + 2, TILE + 2);
+
+	(void) _lrg_ground_read_damp (self->ground, tile->x * TILE - 2, tile->z * TILE - 2, (guint) DAMP_ROW, (guint) DAMP_ROW, now);
+	tile->damp_due = FALSE;
+	if (tile->damp != NULL)
+	{
+		take_damp (self, tile, &all, now, DAMP_ROW, FALSE);
+		return;
+	}
+	/* the first time: beside dry ground all is another */
+	tile->damp = g_new0 (LrgGroundDampCell, DAMP_ROW * DAMP_ROW);
+	tile->wet = rect_make (-1, -1, TEXELS - 2, TEXELS - 2);
+	take_damp (self, tile, &all, now, DAMP_ROW, FALSE);
+	self->waiting = TRUE;
+}
+
+static void
+forget_damp (Tile *tile)
+{
+	if (tile->damp == NULL)
+		return;
+	g_clear_pointer (&tile->damp, g_free);
+	tile->flood = 0.0f;
+	tile->damp_due = FALSE;
+	tile->all = rect_make (-1, -1, TEXELS - 2, TEXELS - 2);
+}
+
+/* What weather did since the last picture.  After follow_ground(), as that finds the tiles. */
+static void
+follow_weather (LrgGroundRenderer *self)
+{
+	const gboolean sky = lrg_ground_has_weather (self->ground);
+	const guint    n = sky ? lrg_ground_get_n_tiles (self->ground) : 0;
+	guint          revision;
+	guint          at = 0;
+	guint          i;
+
+	if (sky != self->sky)
+	{
+		self->sky = sky;
+		self->sky_revision = 0;
+		self->rise_revision = _lrg_ground_get_rise_revision (self->ground, &self->rise);
+		for (i = 0; i < self->tiles->len; i++)
+		{
+			Tile *tile = g_ptr_array_index (self->tiles, i);
+
+			forget_damp (tile);
+			/* snow on ground that nothing touched comes and goes with the weather */
+			if (!tile->sim && is_shown (tile))
+				look_at (self, tile);
+			tile->rise_due = FALSE;
+			tile->rise = self->rise;
+			/* for a page of the other kind */
+			tile->all = rect_make (-1, -1, TEXELS - 2, TEXELS - 2);
+		}
+		self->waiting = TRUE;
+	}
+	if (!sky)
+		return;
+	revision = lrg_ground_get_weather_revision (self->ground, -1);
+	if (revision != self->sky_revision)
+	{
+		self->sky_revision = revision;
+		(void) _lrg_ground_read_field_damp (self->ground, self->field_damp);
+		/* and at the edge of those that go their own way */
+		for (i = 0; i < self->tiles->len; i++)
+			((Tile *) g_ptr_array_index (self->tiles, i))->damp_due = ((Tile *) g_ptr_array_index (self->tiles, i))->damp != NULL;
+	}
+	revision = _lrg_ground_get_rise_revision (self->ground, &self->rise);
+	if (revision != self->rise_revision)
+	{
+		self->rise_revision = revision;
+		for (i = 0; i < self->tiles->len; i++)
+			((Tile *) g_ptr_array_index (self->tiles, i))->rise_due = TRUE;
+	}
+	/* both are in the same order */
+	for (i = 0; i < n; i++)
+	{
+		Tile *tile = NULL;
+		gint  x;
+		gint  z;
+
+		if (!lrg_ground_get_tile (self->ground, i, &x, &z, NULL))
+			break;
+		x = floor_div (x, TILE);
+		z = floor_div (z, TILE);
+		for (; at < self->tiles->len; at++)
+		{
+			tile = g_ptr_array_index (self->tiles, at);
+			if (tile->z > z || (tile->z == z && tile->x >= x))
+				break;
+			if (!tile->sim)
+				forget_damp (tile);
+		}
+		if (at >= self->tiles->len)
+			break;
+		if (tile->x != x || tile->z != z)
+			continue;
+		at++;
+		revision = lrg_ground_get_weather_revision (self->ground, (gint) i);
+		if (tile->damp == NULL)
+			read_damp (self, tile);
+		else if (tile->damp_revision != revision)
+		{
+			LrgGroundDampCell now[LRG_GROUND_TILE * LRG_GROUND_TILE];
+			const Rect        own = rect_make (0, 0, TILE - 1, TILE - 1);
+
+			(void) _lrg_ground_read_damp (self->ground, x * TILE, z * TILE, LRG_GROUND_TILE, LRG_GROUND_TILE, now);
+			take_damp (self, tile, &own, now, TILE, TRUE);
+		}
+		tile->damp_revision = revision;
+	}
+	for (; at < self->tiles->len; at++)
+		forget_damp (g_ptr_array_index (self->tiles, at));
+}
+
+/* The edges of tiles, and untouched ground that snow has made higher: some in each picture. */
+static void
+follow_slowly (LrgGroundRenderer *self)
+{
+	guint edges = 0;
+	guint rises = 0;
+	guint i;
+
+	for (i = 0; i < self->tiles->len; i++)
+	{
+		Tile *tile;
+
+		self->rise_next = self->rise_next + 1u < self->tiles->len ? self->rise_next + 1u : 0;
+		tile = g_ptr_array_index (self->tiles, self->rise_next);
+		/* much at once is no weather: it was loaded, or somebody has let hours go by */
+		if (tile->rise_due && (rises < RISES || fabs (self->rise - tile->rise) > 0.01))
+		{
+			tile->rise_due = FALSE;
+			tile->rise = self->rise;
+			if (!tile->sim && is_shown (tile))
+			{
+				look_at (self, tile);
+				rises++;
+			}
+		}
+		if (tile->damp_due && edges < 2u * RISES)
+		{
+			read_damp (self, tile);
+			edges++;
+		}
+	}
+}
+
 /* ==== what is worked out ==== */
 
 static guint16
@@ -909,6 +1204,67 @@ drawn_at (const LrgGroundRenderer *self,
 		                        (height_at (tile, x + a, z + b + 1) * (1.0f - f) + height_at (tile, x + a + 1, z + b + 1) * f) * g);
 	}
 	return here + share * (sum - here);
+}
+
+/* The same with the water that stands there: that is level, whatever the ground below is. */
+static gfloat
+lifted_at (const LrgGroundRenderer *self,
+           Tile                    *tile,
+           gint                     x,
+           gint                     z)
+{
+	const gfloat drawn = drawn_at (self, tile, x, z);
+	gfloat       flood;
+
+	if (tile->damp == NULL)
+		return drawn;
+	flood = flood_of (damp_at (tile, x, z));
+	return flood > FILM ? MAX (drawn, height_at (tile, x, z) + flood) : drawn;
+}
+
+/* The four numbers of a texel of the heights where there is weather. */
+static void
+make_damp (const LrgGroundRenderer *self,
+           Tile                    *tile,
+           gint                     x,
+           gint                     z,
+           gfloat                   drawn,
+           gfloat                  *out)
+{
+	const LrgGroundDampCell *cell;
+	gfloat                   flood;
+	gint                     i;
+	gint                     k;
+
+	out[0] = drawn;
+	out[1] = DRY;
+	out[2] = out[3] = 0.0f;
+	if (tile->damp == NULL)
+		return;
+	cell = damp_at (tile, x, z);
+	flood = flood_of (cell);
+	if (flood > FILM)
+		out[1] = flood - FILM;
+	else
+	{
+		/* a film fills what lies lowest in the grain before it is a puddle */
+		const gfloat film = 0.1f * (flood / FILM - 1.0f);
+
+		out[1] = film;
+		/* The shore is where the water would reach into the ground beside it: 0 lies there. */
+		for (k = -1; k <= 1; k++)
+			for (i = -1; i <= 1; i++)
+			{
+				const gfloat there = flood_of (damp_at (tile, x + i, z + k));
+
+				if (there > FILM)
+					out[1] = MAX (out[1], height_at (tile, x + i, z + k) + there - height_at (tile, x, z) - FILM);
+			}
+		out[1] = CLAMP (out[1], DRY, MIN (flood - FILM, 0.0f));
+	}
+	out[2] = (gfloat) cell->wet / 255.0f;
+	/* two in one, that nothing may mix: whole mm of ice, and how frozen */
+	out[3] = (gfloat) MIN (cell->ice, 200) + 0.99f * (gfloat) cell->frozen / 255.0f;
 }
 
 typedef struct
@@ -1110,9 +1466,10 @@ find_place (LrgGroundRenderer *self,
 	guint i;
 	guint k;
 
-	if (tile->page >= 0)
+	if (tile->page >= 0 && self->pages[tile->page]->sky == self->sky)
 		return TRUE;
-	for (i = 0; i < self->n_pages && self->pages[i]->n >= PAGE_TILES; i++)
+	leave_page (self, tile);
+	for (i = 0; i < self->n_pages && self->pages[i]->n > 0 && (self->pages[i]->n >= PAGE_TILES || self->pages[i]->sky != self->sky); i++)
 		;
 	if (i == MAX_PAGES)
 	{
@@ -1123,6 +1480,14 @@ find_place (LrgGroundRenderer *self,
 	}
 	if (i == self->n_pages)
 		self->pages[self->n_pages++] = g_new0 (Page, 1);
+	/* an empty one may change its kind */
+	if (self->pages[i]->sky != self->sky)
+	{
+		self->pages[i]->sky = self->sky;
+		if (self->pages[i]->maps[MAP_HEIGHTS] != 0 && IsWindowReady ())
+			rlUnloadTexture (self->pages[i]->maps[MAP_HEIGHTS]);
+		self->pages[i]->maps[MAP_HEIGHTS] = 0;
+	}
 	for (k = 0; self->pages[i]->used[k]; k++)
 		;
 	self->pages[i]->used[k] = TRUE;
@@ -1164,12 +1529,13 @@ send_map (LrgGroundRenderer *self,
 	Page      *page = self->pages[tile->page];
 	const gint x = (gint) (tile->slot % PAGE_SIDE) * PITCH + rect->x0 + 1;
 	const gint z = (gint) (tile->slot / PAGE_SIDE) * PITCH + rect->z0 + 1;
+	const gint format = which == MAP_HEIGHTS && page->sky ? RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32 : map_formats[which];
 
 	if (!IsWindowReady ())
 		return;
 	if (page->maps[which] == 0)
-		page->maps[which] = make_map (PAGE, map_formats[which], which == MAP_SLOPES || which == MAP_STATE, FALSE);
-	rlUpdateTexture (page->maps[which], x, z, rect->x1 - rect->x0 + 1, rect->z1 - rect->z0 + 1, map_formats[which], texels);
+		page->maps[which] = make_map (PAGE, format, which == MAP_SLOPES || which == MAP_STATE, FALSE);
+	rlUpdateTexture (page->maps[which], x, z, rect->x1 - rect->x0 + 1, rect->z1 - rect->z0 + 1, format, texels);
 }
 
 /* Makes the stale texels of a tile. */
@@ -1181,7 +1547,10 @@ make_texels (LrgGroundRenderer   *self,
 	Around     around;
 	Rect       rect = tile->all;
 	Rect       shade = tile->shade;
+	Rect       wet = tile->wet;
+	Rect       both;
 	const Rect whole = rect_make (-1, -1, TEXELS - 2, TEXELS - 2);
+	const guint high = self->sky ? 16u : map_bytes[MAP_HEIGHTS];
 	guint      n;
 	guint      at;
 	gint       i;
@@ -1197,35 +1566,61 @@ make_texels (LrgGroundRenderer   *self,
 	rect_add (&shade, rect);
 	if (tile->prints != NULL && !rect_is_empty (&rect) && self->pages[tile->page]->maps[MAP_PRINTS] == 0)
 		rect = shade = whole;
-	n = (guint) ((shade.x1 - shade.x0 + 1) * (shade.z1 - shade.z0 + 1));
-	g_byte_array_set_size (self->scratch, n * 28u);
+	/* the heights are stale where all is, and where the weather is */
+	rect_add (&wet, rect);
+	both = shade;
+	rect_add (&both, wet);
+	n = (guint) ((both.x1 - both.x0 + 1) * (both.z1 - both.z0 + 1));
+	g_byte_array_set_size (self->scratch, n * (high + 24u));
 	to[0] = self->scratch->data;
 	for (map = 1; map < N_MAPS; map++)
-		to[map] = to[map - 1] + n * map_bytes[map - 1];
+		to[map] = to[map - 1] + n * (map == 1u ? high : map_bytes[map - 1]);
 
-	if (self->has_sun)
+	for (k = both.z0 - 1; k <= both.z1 + 1; k++)
+		for (i = both.x0 - 1; i <= both.x1 + 1; i++)
+			drawn[(k + 2) * (TEXELS + 2) + i + 2] = lifted_at (self, tile, i, k);
+	if (!rect_is_empty (&shade))
 	{
-		find_around (self, tile, &around);
-		find_shadows (self, &around, &shade, steep);
-	}
-	else
-		memset (steep, 0, sizeof steep);
-	for (k = shade.z0 - 1; k <= shade.z1 + 1; k++)
-		for (i = shade.x0 - 1; i <= shade.x1 + 1; i++)
-			drawn[(k + 2) * (TEXELS + 2) + i + 2] = drawn_at (self, tile, i, k);
-	for (at = 0, k = shade.z0; k <= shade.z1; k++)
-		for (i = shade.x0; i <= shade.x1; i++, at++)
+		if (self->has_sun)
 		{
-			guint16 *half = (guint16 *) (gpointer) (to[MAP_SLOPES] + at * 8u);
-			gfloat   slope[4];
-			guint    c;
-
-			make_slope (self, tile, &drawn[(k + 2) * (TEXELS + 2) + i + 2], TEXELS + 2, i, k, slope);
-			slope[3] = steep[(k + 1) * TEXELS + i + 1];
-			for (c = 0; c < 4; c++)
-				half[c] = to_half (slope[c]);
+			find_around (self, tile, &around);
+			find_shadows (self, &around, &shade, steep);
 		}
-	send_map (self, tile, MAP_SLOPES, &shade, to[MAP_SLOPES]);
+		else
+			memset (steep, 0, sizeof steep);
+		for (at = 0, k = shade.z0; k <= shade.z1; k++)
+			for (i = shade.x0; i <= shade.x1; i++, at++)
+			{
+				guint16 *half = (guint16 *) (gpointer) (to[MAP_SLOPES] + at * 8u);
+				gfloat   slope[4];
+				guint    c;
+
+				make_slope (self, tile, &drawn[(k + 2) * (TEXELS + 2) + i + 2], TEXELS + 2, i, k, slope);
+				slope[3] = steep[(k + 1) * TEXELS + i + 1];
+				for (c = 0; c < 4; c++)
+					half[c] = to_half (slope[c]);
+			}
+		send_map (self, tile, MAP_SLOPES, &shade, to[MAP_SLOPES]);
+	}
+	if (!rect_is_empty (&wet))
+	{
+		gfloat *height = (gfloat *) (gpointer) to[MAP_HEIGHTS];
+
+		for (k = wet.z0; k <= wet.z1; k++)
+			for (i = wet.x0; i <= wet.x1; i++)
+			{
+				const gfloat is = drawn[(k + 2) * (TEXELS + 2) + i + 2];
+
+				if (self->sky)
+				{
+					make_damp (self, tile, i, k, is, height);
+					height += 4;
+				}
+				else
+					*height++ = is;
+			}
+		send_map (self, tile, MAP_HEIGHTS, &wet, to[MAP_HEIGHTS]);
+	}
 	if (!rect_is_empty (&rect))
 	{
 		if (!rect_is_empty (&tile->edge_stale))
@@ -1233,14 +1628,12 @@ make_texels (LrgGroundRenderer   *self,
 		for (at = 0, k = rect.z0; k <= rect.z1; k++)
 			for (i = rect.x0; i <= rect.x1; i++, at++)
 			{
-				((gfloat *) (gpointer) to[MAP_HEIGHTS])[at] = drawn[(k + 2) * (TEXELS + 2) + i + 2];
 				make_state (self, soils, tile, i, k, to[MAP_SOILS] + at * 4u, to[MAP_STATE] + at * 4u);
 				if (tile->prints != NULL)
 					make_print (self, tile, i, k, to[MAP_SOILS] + at * 4u, (guint16 *) (gpointer) (to[MAP_PRINTS] + at * 8u));
 				else
 					memset (to[MAP_PRINTS] + at * 8u, 0, 8);
 			}
-		send_map (self, tile, MAP_HEIGHTS, &rect, to[MAP_HEIGHTS]);
 		send_map (self, tile, MAP_SOILS, &rect, to[MAP_SOILS]);
 		send_map (self, tile, MAP_STATE, &rect, to[MAP_STATE]);
 		if (prints)
@@ -1248,6 +1641,7 @@ make_texels (LrgGroundRenderer   *self,
 	}
 	rect_clear (&tile->all);
 	rect_clear (&tile->shade);
+	rect_clear (&tile->wet);
 	tile->sent = TRUE;
 	self->did_tiles++;
 	self->did_columns += n;
@@ -1512,6 +1906,18 @@ lrg_ground_renderer_set_wetness (LrgGroundRenderer *self,
 {
 	g_return_if_fail (LRG_IS_GROUND_RENDERER (self));
 	self->wetness = within (wetness, 0.0f, 1.0f);
+}
+
+void
+lrg_ground_renderer_set_rain (LrgGroundRenderer *self,
+                              gfloat             rain,
+                              gdouble            time)
+{
+	g_return_if_fail (LRG_IS_GROUND_RENDERER (self));
+	/* a drizzle has half as many drops as heavy rain, not a fiftieth */
+	self->rain[0] = rain > 0.0f ? sqrtf (within (rain / 40.0f, 0.0f, 1.0f)) : 0.0f;
+	/* drops begin anew after a quarter of an hour, and floats are exact until then */
+	self->rain[1] = isfinite (time) ? (gfloat) (time - 1000.0 * floor (time / 1000.0)) : 0.0f;
 }
 
 void
@@ -1827,7 +2233,10 @@ lrg_ground_renderer_update (LrgGroundRenderer *self,
 		self->known = TRUE;
 		self->waiting = TRUE;
 		follow_ground (self);
+		follow_weather (self);
 	}
+	if (self->sky)
+		follow_slowly (self);
 	if (self->tiles->len > 0)
 		move_window (self);
 	if (!self->waiting)
@@ -1851,7 +2260,7 @@ lrg_ground_renderer_update (LrgGroundRenderer *self,
 			}
 			continue;
 		}
-		if (!rect_is_empty (&tile->all) || !rect_is_empty (&tile->shade))
+		if (!rect_is_empty (&tile->all) || !rect_is_empty (&tile->shade) || !rect_is_empty (&tile->wet))
 		{
 			const gdouble x = (tile->x + 0.5) * side - eye[0];
 			const gdouble z = (tile->z + 0.5) * side - eye[2];
@@ -2205,6 +2614,15 @@ ensure_gpu (LrgGroundRenderer *self)
 	}
 	if (self->ok && self->grain_stale)
 		self->ok = make_grain (self);
+	if (self->ok && !self->tried_sky && (self->sky || lrg_ground_has_weather (self->ground)))
+	{
+		g_autofree gchar *vertex = g_strconcat (LRG_GLSL_HEADER, GROUND_SKY_GLSL, ground_vs + strlen (LRG_GLSL_HEADER), NULL);
+		g_autofree gchar *fragment = _lrg_ground_make_lit_source (GROUND_SKY_GLSL GROUND_VARYINGS_GLSL, ground_shade_glsl);
+
+		/* without it the ground is there, and looks dry */
+		self->tried_sky = TRUE;
+		self->ok_sky = make_program (&self->picture_sky, vertex, fragment);
+	}
 	return self->ok;
 }
 
@@ -2225,6 +2643,8 @@ forget_lights (LrgGroundRenderer *self)
 {
 	if (self->lights != NULL && self->picture.shader != NULL)
 		lrg_light_set_forget_shader (self->lights, self->picture.shader);
+	if (self->lights != NULL && self->picture_sky.shader != NULL)
+		lrg_light_set_forget_shader (self->lights, self->picture_sky.shader);
 	g_clear_object (&self->lights);
 }
 
@@ -2260,10 +2680,11 @@ lrg_ground_renderer_release_gpu (LrgGroundRenderer *self)
 		memset (self->pages[i]->maps, 0, sizeof self->pages[i]->maps);
 	g_clear_object (&self->picture.shader);
 	g_clear_object (&self->depth.shader);
+	g_clear_object (&self->picture_sky.shader);
 	self->cut_map = self->grain = self->vao = self->vbo = self->stream = self->stream_room = 0;
 	memset (self->index, 0, sizeof self->index);
 	memset (self->held, 0, sizeof self->held);
-	self->tried = self->ok = self->placed = FALSE;
+	self->tried = self->ok = self->tried_sky = self->ok_sky = self->placed = FALSE;
 	self->grain_stale = TRUE;
 	/* a new window gets it all again */
 	make_all_stale (self);
@@ -2278,8 +2699,13 @@ typedef struct
 	guint n;
 } Run;
 
+/* the pages that a program draws */
+#define DRAW_PLAIN 1u
+#define DRAW_SKY   2u
+
 static guint
 choose (LrgGroundRenderer *self,
+        guint              kinds,
         const Matrix      *clip,
         GArray            *runs)
 {
@@ -2293,6 +2719,8 @@ choose (LrgGroundRenderer *self,
 	g_array_set_size (self->instances, 0);
 	for (page = 0; page < self->n_pages; page++)
 	{
+		if ((kinds & (self->pages[page]->sky ? DRAW_SKY : DRAW_PLAIN)) == 0u)
+			continue;
 		for (detail = 0; detail < DETAILS; detail++)
 		{
 			Run run;
@@ -2315,7 +2743,7 @@ choose (LrgGroundRenderer *self,
 				if (cull)
 				{
 					const gfloat min[3] = { x, (gfloat) (tile->low - self->origin[1] - 0.05), z };
-					const gfloat max[3] = { x + (gfloat) side, (gfloat) (tile->high - self->origin[1] + 0.05), z + (gfloat) side };
+					const gfloat max[3] = { x + (gfloat) side, (gfloat) (tile->high + tile->flood - self->origin[1] + 0.05), z + (gfloat) side };
 
 					if (!lrg_draw_cull_frustum_box_visible (&frustum, min, max))
 						continue;
@@ -2328,7 +2756,7 @@ choose (LrgGroundRenderer *self,
 				one.more[0] = (gfloat) ((tile->x * TILE) & 0xffff);
 				one.more[1] = (gfloat) ((tile->z * TILE) & 0xffff);
 				one.more[2] = tile->field ? 1.0f : 0.0f;
-				one.more[3] = 0.0f;
+				one.more[3] = tile->damp != NULL ? 1.0f : 0.0f;
 				g_array_append_val (self->instances, one);
 			}
 			run.n = self->instances->len - run.first;
@@ -2400,6 +2828,7 @@ _lrg_ground_renderer_set_looks (LrgGroundRenderer *self,
 static guint
 draw_tiles (LrgGroundRenderer *self,
             const Program     *program,
+            guint              kinds,
             guint              first_map)
 {
 	g_autoptr(GArray) runs = g_array_new (FALSE, FALSE, sizeof (Run));
@@ -2411,7 +2840,7 @@ draw_tiles (LrgGroundRenderer *self,
 	const gfloat      flat_from = self->flat_from >= 0.0f ? MIN (self->flat_from, window) : window;
 	gfloat            frame[4];
 	gfloat            eye[3];
-	guint             n = choose (self, &clip, runs);
+	guint             n = choose (self, kinds, &clip, runs);
 	guint             i;
 	guint             k;
 
@@ -2501,10 +2930,62 @@ _lrg_ground_renderer_get_origin (LrgGroundRenderer *self,
 	memcpy (out, self->origin, sizeof self->origin);
 }
 
+static gboolean
+has_pages (const LrgGroundRenderer *self,
+           gboolean                 sky)
+{
+	guint i;
+
+	for (i = 0; i < self->n_pages; i++)
+		if (self->pages[i]->n > 0 && (self->pages[i]->sky != 0) == sky)
+			return TRUE;
+	return FALSE;
+}
+
+/* What the program for weather has more. */
+static void
+set_sky (LrgGroundRenderer *self,
+         const Program     *program)
+{
+	static const gfloat none[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	gfloat              sky[SOILS][4];
+	guint               i;
+
+	for (i = 0; i < SOILS; i++)
+	{
+		sky[i][0] = (gfloat) self->field_damp[i].wet / 255.0f;
+		sky[i][1] = (gfloat) self->field_damp[i].frozen / 255.0f;
+		sky[i][2] = (gfloat) self->field_damp[i].ice;
+		sky[i][3] = i + 1u == SOILS && self->n_looks < SOILS ? 0.0f : _lrg_ground_get_natural_wetness (self->ground, i);
+	}
+	set_uniform (program, U_SKY, sky, RL_SHADER_UNIFORM_VEC4, (gint) SOILS);
+	set_uniform (program, U_RAIN, self->rain, RL_SHADER_UNIFORM_VEC2, 1);
+	/* it knows how wet it is: rain on the level's surfaces would make it wet once more */
+	set_uniform (program, U_TAKE, none, RL_SHADER_UNIFORM_VEC4, 1);
+}
+
+static guint
+draw_picture (LrgGroundRenderer *self,
+              LrgLightSet       *lights,
+              const Program     *program,
+              guint              kinds)
+{
+	if (!lrg_light_set_bind_shader (lights, program->shader))
+		return 0;
+	lrg_material_reset_uniforms (program->id);
+	rlEnableShader (program->id);
+	_lrg_ground_renderer_set_looks (self, program->id);
+	if (program == &self->picture_sky)
+		set_sky (self, program);
+	return draw_tiles (self, program, kinds, 0);
+}
+
 guint
 lrg_ground_renderer_draw (LrgGroundRenderer *self,
                           LrgLightSet       *lights)
 {
+	guint drawn;
+
 	g_return_val_if_fail (LRG_IS_GROUND_RENDERER (self), 0);
 	g_return_val_if_fail (LRG_IS_LIGHT_SET (lights), 0);
 	if (self->shown->len == 0 || !ensure_gpu (self))
@@ -2515,12 +2996,15 @@ lrg_ground_renderer_draw (LrgGroundRenderer *self,
 		forget_lights (self);
 		self->lights = g_object_ref (lights);
 	}
-	if (!lrg_light_set_bind_shader (lights, self->picture.shader))
-		return 0;
-	lrg_material_reset_uniforms (self->picture.id);
-	rlEnableShader (self->picture.id);
-	_lrg_ground_renderer_set_looks (self, self->picture.id);
-	return draw_tiles (self, &self->picture, 0);
+	/* while weather begins or ends, there are pages of both kinds */
+	if (self->ok_sky && has_pages (self, TRUE))
+	{
+		drawn = draw_picture (self, lights, &self->picture_sky, DRAW_SKY);
+		if (has_pages (self, FALSE))
+			drawn += draw_picture (self, lights, &self->picture, DRAW_PLAIN);
+		return drawn;
+	}
+	return draw_picture (self, lights, &self->picture, DRAW_PLAIN | DRAW_SKY);
 }
 
 guint
@@ -2543,7 +3027,7 @@ lrg_ground_renderer_draw_depth (LrgGroundRenderer *self,
 	rlEnableShader (self->depth.id);
 	set_uniform (&self->depth, U_PASS, &mode, RL_SHADER_UNIFORM_INT, 1);
 	set_uniform (&self->depth, U_LIGHT, light, RL_SHADER_UNIFORM_VEC4, 1);
-	return draw_tiles (self, &self->depth, N_MAPS);
+	return draw_tiles (self, &self->depth, DRAW_PLAIN | DRAW_SKY, N_MAPS);
 }
 
 const gchar *

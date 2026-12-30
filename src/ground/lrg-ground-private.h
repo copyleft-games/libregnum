@@ -184,6 +184,20 @@ G_GNUC_INTERNAL gboolean _lrg_ground_read_damp (LrgGround         *self,
                                                 guint              n_z,
                                                 LrgGroundDampCell *cells);
 
+/* The same for ground that nothing touched, by the soil on top: a cell for each of the
+ * LRG_GROUND_SOILS, and the last one is the firm floor when it is no soil. */
+G_GNUC_INTERNAL gboolean _lrg_ground_read_field_damp (LrgGround         *self,
+                                                      LrgGroundDampCell *cells);
+
+/* How wet @soil is by nature, 0 to 1 */
+G_GNUC_INTERNAL gfloat _lrg_ground_get_natural_wetness (LrgGround *self,
+                                                        guint      soil);
+
+/* Changes when that lies higher or lower by more than a millimetre of snow.  @out_rise is a
+ * height that goes with it: only by how much it changes says something. */
+G_GNUC_INTERNAL guint _lrg_ground_get_rise_revision (LrgGround *self,
+                                                     gdouble   *out_rise);
+
 /* Another number whenever untouched ground lies some millimetres higher or lower than it did,
  * from snow that fell or melted; 0 without weather */
 G_GNUC_INTERNAL guint _lrg_ground_get_lift_revision (LrgGround *self);

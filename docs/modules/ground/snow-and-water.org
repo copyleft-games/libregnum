@@ -91,16 +91,9 @@ weather_of_now (LrgGround  *ground,
 =weather: true= at the =ground3d= is all. This is a field in heavy rain, 60 times as fast as outside:
 
 #+begin_src yaml
-nodes:
   - name: Field
     components:
-      - type: ground3d
-        size-x: 40
-        size-z: 40
-        soil: loam
-        weather: true
-        rain: 20
-        weather-speed: 60
+      - {type: ground3d, props: {size-x: 40, size-z: 40, soil: loam, weather: true, rain: 20, weather-speed: 60}}
 #+end_src
 
 With a [[file:../life/index.org][life3d]] in the level the weather is the one of its outdoors: hour, season, showers, snow and frost, as fast as its clock goes. Then the properties below that say what falls are not asked.
@@ -124,6 +117,30 @@ With a [[file:../life/index.org][life3d]] in the level the weather is the one of
 - =lrg_ground_component_reset()= takes away ruts, snow, water and frost.
 - When the clock of the =life3d= is paused, so is the weather of the ground.
 - The rain that is seen to fall is not part of this; see [[file:../weather/index.org][weather]].
+
+** What is seen
+:PROPERTIES:
+:CUSTOM_ID: ground-weather-seen
+:END:
+Loam with a patch of mud in it that a car drove through: dry, after an hour and a half of rain with 45 mm an hour, on a morning at -9 °C after rain, with 1.3 cm of snow, and with 0.35 m of it that was driven on.
+
+[[file:images/weather-dry.jpg]]
+
+[[file:images/weather-rain.jpg]]
+
+[[file:images/weather-frost.jpg]]
+
+[[file:images/weather-thin-snow.jpg]]
+
+[[file:images/weather-deep-snow.jpg]]
+
+- *Wet* ground is darker and shines, column by column; ground drier than by nature is a little lighter.
+- *Water* stands level, shows the sky, and is murky where it is deep. Its shore follows the grain of the soil. Rain makes rings on it, and none where nothing falls.
+- *Frost* is white on what stands out and sees the sky, and less in the depth of a rut.
+- *Ice* is smooth, with veils of air in it. A glaze below 2 mm is hardly more than a shine under the frost.
+- *Thin snow* lies in patches, and clods stand out of it. From some 3 cm on it covers all.
+
+=ground3d= shows all of it by itself. For a game that has its own =LrgGroundRenderer=, see [[file:drawing.org::#ground-drawing-weather][how ground is drawn]].
 
 ** What it does
 :PROPERTIES:
@@ -223,7 +240,7 @@ A wheel costs more on ground that weather has changed: =lrg_ground_feel_wheel()=
 :END:
 - One weather for the whole ground: no shade, no dry place under a roof, no drifts. In a level it is taken high above the middle of the field.
 - Snow lifts the ground: at the edge of the field it stands above a terrain around it, which has none.
-- A place that has four layers of other soils gets no snow.
+- A place that has four layers of four other soils gets no snow. Where two of them are of one soil, the thinner one joins the other to make room.
 - What a wheel stands on may lag behind untouched snow by up to 5 mm.
 - Far faster than outside, above some 100 times, water takes longer to come level than the rain does to fall.
 - On untouched columns of a tile with ruts, water above the film of 1 mm runs off within some 240 s. A guess.

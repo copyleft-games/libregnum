@@ -48,6 +48,9 @@
 	"    return textureLod(lrgGroundCut, (c + 0.5) / 1024.0, 0.0).r > lrg_ground_edge(c);\n" \
 	"}\n"
 
+/* Before all the rest in the program for ground with weather */
+#define GROUND_SKY_GLSL "#define GROUND_SKY\n"
+
 /* Places a vertex: a grid of 32 by 32 squares for each tile, and a wall down round it that
  * nobody sees but where two tiles are not equally fine. */
 #define GROUND_PLACE_GLSL \
@@ -62,6 +65,9 @@
 	"out vec2 cell;\n" \
 	"flat out vec4 slot;\n"                         /* its place in the page, its corner in columns */ \
 	"flat out float whole;\n" \
+	"#ifdef GROUND_SKY\n" \
+	"flat out float own;\n" \
+	"#endif\n" \
 	"vec3 ground_place() {\n" \
 	"    ivec2 at = ivec2(tile.zw) + ivec2(grid.xy) + 1;\n" \
 	"    float h = texelFetch(groundHeights, at, 0).r;\n" \
@@ -72,6 +78,9 @@
 	"    cell = grid.xy;\n" \
 	"    slot = vec4(tile.zw, more.xy);\n" \
 	"    whole = more.z;\n" \
+	"#ifdef GROUND_SKY\n" \
+	"    own = more.w;\n"                         /* whether its texels say what weather did */ \
+	"#endif\n" \
 	"    return vec3(p.x, h - groundFrame.y - grid.z * 3.0 * groundFrame.x, p.y);\n" \
 	"}\n"
 
@@ -92,7 +101,10 @@ static const gchar ground_vs[] =
 	"in vec3 fragPosition;\n" \
 	"in vec2 cell;\n" \
 	"flat in vec4 slot;\n" \
-	"flat in float whole;\n"
+	"flat in float whole;\n" \
+	"#ifdef GROUND_SKY\n" \
+	"flat in float own;\n" \
+	"#endif\n"
 
 /* For shadow maps and for the depth before the picture. */
 static const gchar ground_depth_fs[] =
@@ -134,6 +146,12 @@ static const gchar ground_shade_glsl[] =
 	"uniform sampler2D groundState;\n"              /* loose to packed, light of the sky, hollow, done */
 	"uniform sampler2D groundPrints;\n"             /* angle, along, across, half as wide and which */
 	"uniform vec4 groundFrame;\n"
+	"#ifdef GROUND_SKY\n"
+	"uniform sampler2D groundHeights;\n"           /* height, depth of water, wet, whole mm of ice and how frozen */
+	"uniform vec4 groundSky[16];\n"                /* wet, frozen, mm of ice, wet by nature: of untouched ground, by its soil */
+	"uniform vec2 groundRain;\n"                   /* drops, time */
+	"vec4 gDamp;\n"                                /* depth of water, wet, frozen, mm of ice */
+	"#endif\n"
 	"struct Soil { vec3 color; vec2 bump; float rough; float high; float occ; float film; };\n"
 	/* a picture twice, larger and turned the second time, in patches: nothing is seen again */
 	"vec4 ground_grain(float layer, float per, vec2 w, vec2 dx, vec2 dy, float patches) {\n"
@@ -170,10 +188,25 @@ static const gchar ground_shade_glsl[] =
 	/* between crumbs it is dark */
 	"    s.occ = mix(1.0, 0.55 + 0.6 * s.high, clamp(B.w, 0.0, 1.0) * mix(1.0, 0.5, tight));\n"
 	/* water: what lies low has more */
-	"    float wet = clamp(max(B.z, groundWet) * (0.75 + 0.35 * (1.0 - s.high)) + 0.25 * B.z * (hollow - 0.5) * 2.0, 0.0, 1.0);\n"
+	"    float has = B.z;\n"
+	"#ifdef GROUND_SKY\n"
+	"    float cold = own > 0.5 ? gDamp.z : groundSky[k].y;\n"
+	"    if (D.y <= 0.0) {\n"
+	/* as wet as it is by nature it looks as it does without weather; drier it is lighter */
+	"        float nature = groundSky[k].w, now = own > 0.5 ? gDamp.y : groundSky[k].x;\n"
+	"        has = now > nature ? mix(has, 1.0, (now - nature) / max(1.0 - nature, 0.01)) : has * now / max(nature, 0.01);\n"
+	"        s.color *= 1.0 + 0.18 * clamp(1.0 - now / max(nature, 0.01), 0.0, 1.0) * step(0.01, nature);\n"
+	"    }\n"
+	"#endif\n"
+	"    float wet = clamp(max(has, groundWet) * (0.75 + 0.35 * (1.0 - s.high)) + 0.25 * has * (hollow - 0.5) * 2.0, 0.0, 1.0);\n"
 	"    s.color *= mix(1.0, 0.52, wet);\n"
 	"    s.rough = mix(A.w, 0.34, wet * wet);\n"
 	"    s.film = smoothstep(0.72, 1.0, wet * (0.72 + 0.45 * hollow) + 0.16 * (0.5 - s.high) + 0.14 * (fine - 0.5));\n"
+	"#ifdef GROUND_SKY\n"
+	/* what was a film is hard and dull now */
+	"    s.film *= 1.0 - 0.85 * cold;\n"
+	"    s.rough = mix(s.rough, max(s.rough, 0.62), 0.8 * cold);\n"
+	"#endif\n"
 	"    s.rough = mix(s.rough, 0.10, s.film);\n"
 	"    s.color *= 1.0 - 0.30 * s.film;\n"
 	"    s.bump *= 1.0 - 0.88 * s.film;\n"
@@ -184,6 +217,29 @@ static const gchar ground_shade_glsl[] =
 	"    }\n"
 	"    return s;\n"
 	"}\n"
+	"#ifdef GROUND_SKY\n"
+	/* Noise of so many spots a metre, @c in columns.  Those begin at 0 again after 65536, and
+	 * noise after 1024 spots: in 64ths of a spot for each column both come out even, and there
+	 * is no seam. */
+	"float ground_even(vec2 c, float per, float seed) {\n"
+	"    return lrg_ground_noise(c * max(floor(per * groundFrame.x * 64.0 + 0.5), 1.0) / 64.0 + seed);\n"
+	"}\n"
+	/* the slope of rings that drops make, in cells of some centimetres that each have one now and then */
+	"vec2 ground_rings(vec2 w, float per, float seed) {\n"
+	"    vec2 at = w * per + seed, b = floor(at), sum = vec2(0.0);\n"
+	"    for (int i = 0; i < 4; i++) {\n"
+	"        vec2 id = b + vec2(float(i & 1), float(i >> 1)) - step(fract(at), vec2(0.5));\n"
+	"        float t = groundRain.y * 1.3 + 7.0 * lrg_ground_hash(ivec2(id) + int(seed));\n"
+	"        ivec2 n = ivec2(id) + ivec2(int(floor(t)) * 57, int(seed) + 11);\n"
+	"        if (lrg_ground_hash(n) > groundRain.x) continue;\n"
+	"        float age = fract(t);\n"
+	"        vec2 d = at - id - 0.5 - 0.4 * (vec2(lrg_ground_hash(n + 5), lrg_ground_hash(n + 9)) - 0.5);\n"
+	"        float r = length(d), x = (r - 0.62 * age) * 9.0;\n"
+	"        sum += d / max(r, 0.02) * sin(x * 2.2) * exp(-x * x * 0.8) * (1.0 - age) * (1.0 - age) * smoothstep(0.75, 0.55, r);\n"
+	"    }\n"
+	"    return sum;\n"
+	"}\n"
+	"#endif\n"
 	/* how deep a tread presses at a place, 0 to 1; both ways in m, @half_wide too */
 	"float ground_tread(int kind, float a, float x, float half_wide) {\n"
 	"    float b = 0.004;\n"
@@ -255,8 +311,26 @@ static const gchar ground_shade_glsl[] =
 	"    vec2 w = col * groundFrame.x;\n"
 	"    vec2 dx = dFdx(w), dy = dFdy(w);\n"
 	"    float wide = max(length(dx), length(dy));\n"
+	"#ifdef GROUND_SKY\n"
+	"    float n1 = ground_even(col, 1.7, 0.0), n2 = ground_even(col, 5.3, 9.0), n3 = ground_even(col, 19.0, 3.0);\n"
+	"#else\n"
 	"    float n1 = lrg_ground_noise(w * 1.7), n2 = lrg_ground_noise(w * 5.3 + 9.0), n3 = lrg_ground_noise(w * 19.0 + 3.0);\n"
+	"#endif\n"
 	"    float patches = smoothstep(0.38, 0.62, 0.6 * n1 + 0.4 * n2);\n"
+	"#ifdef GROUND_SKY\n"
+	"    gDamp = vec4(-0.06, 0.0, 0.0, 0.0);\n"
+	"    if (own > 0.5) {\n"
+	"        vec2 g = clamp(cell, vec2(0.0), vec2(31.999));\n"
+	"        ivec2 b = ivec2(floor(g));\n"
+	"        g -= vec2(b);\n"
+	"        gDamp = vec4(0.0);\n"
+	"        for (int i = 0; i < 4; i++) {\n"
+	"            ivec2 o = ivec2(i & 1, i >> 1);\n"
+	"            vec4 t = texelFetch(groundHeights, ivec2(slot.xy) + 1 + b + o, 0);\n"
+	"            gDamp += (o.x == 1 ? g.x : 1.0 - g.x) * (o.y == 1 ? g.y : 1.0 - g.y) * vec4(t.g, t.b, fract(t.a), floor(t.a));\n"
+	"        }\n"
+	"    }\n"
+	"#endif\n"
 	/* which soils: from the four columns round a place that wanders a little */
 	/* on a wall the grain lies in the wall; where the two meet, meets nothing straight */
 	"    vec3 ng = normalize(vec3(-slope.x, 1.0, -slope.y));\n"
@@ -293,6 +367,13 @@ static const gchar ground_shade_glsl[] =
 	"        part[i] = k * (1.0 - t.b);\n"
 	"        part[i + 4] = k * t.b;\n"
 	"    }\n"
+	"#ifdef GROUND_SKY\n"
+	/* snow lies over whichever two soils meet here, and is no third one */
+	"    float white = 0.0;\n"
+	"    int snowy = -1;\n"
+	"    for (int i = 0; i < 8; i++)\n"
+	"        if (part[i] > 0.0 && groundLookD[clamp(id[i], 0, 15)].y > 0.5) { white += part[i]; snowy = id[i]; part[i] = 0.0; }\n"
+	"#endif\n"
 	"    have[0] = 0.0; have[1] = 0.0;\n"
 	"    for (int i = 0; i < 8; i++) {\n"
 	"        float sum = 0.0;\n"
@@ -317,6 +398,21 @@ static const gchar ground_shade_glsl[] =
 	"        s.occ = mix(s.occ, t.occ, m);\n"
 	"        s.film = mix(s.film, t.film, m);\n"
 	"    }\n"
+	"#ifdef GROUND_SKY\n"
+	"    if (own < 0.5) gDamp.yzw = groundSky[clamp(first >= 0 ? first : snowy, 0, 15)].xyz;\n"
+	"    float snow = 0.0;\n"
+	"    if (snowy >= 0) {\n"
+	"        Soil t = ground_soil(clamp(snowy, 0, 15), at, dx, dy, loose, state.b, n3, patches);\n"
+	/* thin snow lies in patches, and what stands high comes out of it first */
+	"        snow = first < 0 ? 1.0 : smoothstep(-0.13, 0.13, (white - 0.5) * 1.25 + 0.42 * (t.high - s.high) + 0.55 * white * (1.0 - white) * (n2 + n1 - 1.0));\n"
+	"        s.color = mix(s.color, t.color, snow);\n"
+	"        s.bump = mix(s.bump, t.bump, snow);\n"
+	"        s.rough = mix(s.rough, t.rough, snow);\n"
+	"        s.occ = mix(s.occ, t.occ, snow);\n"
+	"        s.film = mix(s.film, t.film, snow);\n"
+	"        s.high = mix(s.high, t.high, snow);\n"
+	"    }\n"
+	"#endif\n"
 	"    s.color *= 0.90 + 0.20 * (0.6 * n1 + 0.4 * lrg_ground_noise(w * 0.31 + 5.0));\n"
 	/* the print, for as long as a pixel is finer than it */
 	"    float sharp = 1.0 - smoothstep(0.006, 0.022, wide);\n"
@@ -324,9 +420,36 @@ static const gchar ground_shade_glsl[] =
 	"    if (sharp > 0.0 && !wall) {\n"
 	"        ivec2 pc = ivec2(floor(min(cell, vec2(31.999))));\n"
 	"        print = ground_print(ivec2(slot.xy) + 1 + pc, cell - vec2(pc), sharp);\n"
+	"#ifdef GROUND_SKY\n"
+	/* none on the wall beside it */
+	"        print *= 1.0 - smoothstep(0.45, 0.80, length(slope.xy));\n"
+	"#endif\n"
 	"    }\n"
 	"    s.bump = s.bump * (1.0 - 0.55 * print.z) + print.xy;\n"
 	"    s.color *= 1.0 - 0.13 * print.z;\n"
+	"#ifdef GROUND_SKY\n"
+	/* The shore: the grain stands out of it.  A film that is deep enough to be level fills
+	 * what lies low. */
+	"    float grainy = s.high + 0.5 * (n3 - 0.5);\n"
+	"    float depth = gDamp.x - 0.010 * (grainy - 0.35);\n"
+	"    float blur = 0.0015 + 0.05 * wide;\n"
+	"    float pool = smoothstep(-blur, blur, depth);\n"
+	/* a glaze goes over all that is wet, a frozen puddle has the shore that it had */
+	"    float icy = smoothstep(0.3, 1.6, gDamp.w + 0.8 * (n2 - 0.5)) * (1.0 - 0.5 * smoothstep(0.35, 0.8, length(slope.xy)));\n"
+	"    float thick = smoothstep(1.5, 5.0, gDamp.w);\n"
+	"    icy *= mix(1.0, pool, thick);\n"
+	/* where it is wet beside the water */
+	"    float bank = smoothstep(-0.03, 0.0, depth) * (1.0 - snow) * (1.0 - gDamp.z);\n"
+	"    s.color *= 1.0 - 0.22 * bank;\n"
+	"    s.rough = mix(s.rough, min(s.rough, 0.30), bank);\n"
+	/* frost sits on what stands out and sees the sky, and on a thin glaze as well */
+	/* small numbers, as floats are not exact enough for spots of some millimetres else */
+	"    vec2 near_col = mod(slot.zw, 128.0) + cell;\n"
+	"    float fine = mix(0.55 * lrg_ground_noise(near_col * 8.0) + 0.45 * lrg_ground_noise(near_col * 24.0 + 7.0), 0.5, smoothstep(0.002, 0.010, wide));\n"
+	"    float frost = gDamp.z * (1.0 - snow) * (1.0 - icy * mix(0.30, 1.0, thick)) * (1.0 - pool * thick) * smoothstep(0.32, 1.0, 0.42 * s.high + 0.75 * fine + 0.25 * (n2 - 0.5) + 0.10) * smoothstep(0.35, 0.95, state.g) * smoothstep(0.35, 0.85, ng.y);\n"
+	"    s.color = mix(s.color, vec3(0.74, 0.79, 0.84), 0.62 * frost);\n"
+	"    s.rough = mix(s.rough, 0.55, frost);\n"
+	"#endif\n"
 	/* no film of water stands on a slope */
 	"    vec3 n = wall ? normalize(ng - 1.3 * (t1 * s.bump.x + t2 * s.bump.y)) : normalize(vec3(-slope.x - s.bump.x, 1.0, -slope.y - s.bump.y));\n"
 	"    LrgSurface surface;\n"
@@ -338,6 +461,32 @@ static const gchar ground_shade_glsl[] =
 	"    float sky = dot(n, normalize(vec3(-sunDirection.x, 1.0, -sunDirection.z)));\n"
 	"    surface.occlusion = s.occ * state.g * (0.45 + 0.62 * clamp(0.5 + 0.5 * sky, 0.0, 1.0));\n"
 	"    surface.emission = vec3(0.0);\n"
+	"#ifdef GROUND_SKY\n"
+	"    if (icy > 0.0) {\n"
+	/* ice: what lies below shows, with veils of air in it */
+	"        float veil = smoothstep(0.42, 0.80, 0.34 * n2 + 0.26 * n1 + 0.40 * ground_even(col, 9.0, 21.0 + 0.8 * n3));\n"
+	"        vec3 white = mix(vec3(0.20, 0.25, 0.28), vec3(0.55, 0.62, 0.67), veil);\n"
+	"        float hides = smoothstep(0.5, 12.0, gDamp.w) * (0.35 + 0.45 * veil);\n"
+	"        surface.albedo.rgb = mix(surface.albedo.rgb, mix(surface.albedo.rgb * mix(0.90, 0.75, thick), white, hides), icy);\n"
+	"        surface.roughness = mix(surface.roughness, 0.09 + 0.20 * veil + 0.16 * (1.0 - thick), icy);\n"
+	"        surface.normal = normalize(mix(n, mix(ng, vec3(0.0, 1.0, 0.0), pool), mix(0.35, 0.90, thick) * icy));\n"
+	"    }\n"
+	"    if (pool > 0.0) {\n"
+	"        float water = pool * (1.0 - icy);\n"
+	"        vec2 rings = vec2(0.0);\n"
+	"        float near = 1.0 - smoothstep(0.004, 0.016, wide);\n"
+	"        if (groundRain.x > 0.0 && near > 0.0) rings = 0.26 * near * (ground_rings(near_col * groundFrame.x, 10.0, 3.0) + ground_rings(near_col.yx * groundFrame.x, 15.0, 29.0).yx);\n"
+	/* it is murky: the deeper the less of the ground is seen */
+	"        float murk = 1.0 - exp(-max(depth, 0.0) * 45.0);\n"
+	"        vec3 mud = s.color * 0.55 + vec3(0.020, 0.017, 0.012);\n"
+	"        surface.albedo.rgb = mix(surface.albedo.rgb, mix(s.color * 0.62, mud, murk), water);\n"
+	"        surface.normal = normalize(mix(surface.normal, normalize(vec3(-rings.x, 1.0, -rings.y)), water));\n"
+	"        surface.roughness = mix(surface.roughness, 0.05, water);\n"
+	/* water shows the sky, not the hollow that it is in */
+	"        surface.occlusion = mix(surface.occlusion, mix(state.g, 1.0, 0.75), pool);\n"
+	"        ng = normalize(mix(ng, vec3(0.0, 1.0, 0.0), pool));\n"
+	"    }\n"
+	"#endif\n"
 	/* what stands between it and the sun nearby, finer than a shadow map has it */
 	"    float level = max(length(sunDirection.xz), 1e-4);\n"
 	"    float sun = -sunDirection.y / level;\n"

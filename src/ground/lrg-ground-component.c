@@ -254,6 +254,7 @@ struct _LrgGroundComponent
 	gfloat            snowfall;
 	gfloat            sun;         /* W/m2 */
 	gfloat            wind;        /* m/s */
+	gdouble           raining;     /* mm/h now, for who draws */
 
 	LrgWorld3D          *world;    /* not owned */
 	LrgTerrainComponent *terrain;  /* weak */
@@ -886,6 +887,7 @@ step_weather (LrgGroundComponent *self,
 	LrgGroundWeather weather;
 	gdouble          speed;
 
+	self->raining = 0.0;
 	if (!self->weather)
 	{
 		/* it was switched off, or came with what was loaded */
@@ -894,6 +896,7 @@ step_weather (LrgGroundComponent *self,
 		return;
 	}
 	speed = find_weather (self, &weather);
+	self->raining = weather.rain * 3.6e6;
 	(void) lrg_ground_weather_step (self->ground, &weather, dt * speed);
 }
 
@@ -1278,7 +1281,7 @@ lrg_ground_component_update (LrgComponent *component,
 	LrgGroundComponent *self = LRG_GROUND_COMPONENT (component);
 
 	if (self->draw != NULL)
-		_lrg_ground_draw_advance (self->draw, (gdouble) delta);
+		_lrg_ground_draw_advance (self->draw, self->raining, (gdouble) delta);
 }
 
 static void
