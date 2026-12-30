@@ -41,7 +41,7 @@ nodes:
     prefab: {source: vehicles/offroader/offroader.rprefab, storage: reference}
 #+end_src
 
-- Over hills: name the entity of a =terrain3d= in =terrain=. Where there is no =ground3d= the terrain is hard, as ever.
+- Over hills: name the entity of a =terrain3d= in =terrain=, or of a =landscape3d= with =solid: true=. Where there is no =ground3d= the terrain is hard, as ever.
 - =cell= is how fine ruts are. 0.1 m suits cars; 0.2 m costs a quarter and is enough for a field that is seen from afar.
 - Only what is touched takes memory, so a large field costs no more than a small one.
 

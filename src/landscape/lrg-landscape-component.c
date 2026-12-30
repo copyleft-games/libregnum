@@ -24,7 +24,7 @@
 #include <raylib.h>
 #include <rlgl.h>
 
-#include "lrg-landscape-component.h"
+#include "lrg-landscape-component-private.h"
 #include "lrg-landscape-private.h"
 #include "lrg-landscape-glsl-private.h"
 #include "../graphics/lrg-gpu-thread-private.h"
@@ -41,6 +41,8 @@
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/lrg-world3d-renderer.h"
 #include "../world3d/lrg-world3d-renderer-private.h"
+#include "../world3d/lrg-world3d-physics-private.h"
+#include "../ground/lrg-ground-renderer.h"
 
 /* the ground */
 #define NODE_CELLS (32)
@@ -262,6 +264,12 @@ find_uniforms (Program *program,
 	rlDisableShader ();
 }
 
+static gboolean
+is_land (Kind kind)
+{
+	return kind == KIND_GROUND || kind == KIND_AWAY || kind == KIND_MIRROR;
+}
+
 /* The library of lit shaders without what the land never has: layers of
  * paint, light through solid ground, and the march through the air unless
  * there is one.  Switched off by a uniform, that code still cost the ground a
@@ -273,7 +281,7 @@ lean_library (Kind     kind,
 	GString *text = g_string_new (lrg_light_set_get_glsl_library ());
 
 	g_string_replace (text, "uniform int lrgLayers;", "const int lrgLayers = 0;", 1);
-	if (kind == KIND_GROUND || kind == KIND_AWAY || kind == KIND_MIRROR)
+	if (is_land (kind))
 		g_string_replace (text, "uniform vec4 lrgTranslucency;", "const vec4 lrgTranslucency = vec4(0.0);", 1);
 	if (!air)
 		g_string_replace (text, "uniform vec4 airParams;", "const vec4 airParams = vec4(0.0);", 1);
@@ -286,20 +294,58 @@ lean_library (Kind     kind,
 	return g_string_free_and_steal (text);
 }
 
+/* The unit of the cut in programs without lights; the others have a free one. */
+#define CUT_UNIT (10)
+
+/* @source without what ground of its own draws: pixels of the land, and blades that stand
+ * there.  Takes @source; NULL stays NULL. */
+static gchar *
+with_cut (gchar    *source,
+          gboolean  blades)
+{
+	static const gchar  place[] = "void land_place(", chosen[] = "    float yaw = r.z * 6.2831853;\n", start[] = "void main() {\n";
+	g_autofree gchar   *before = NULL;
+	GString            *text;
+
+	if (source == NULL)
+		return NULL;
+	text = g_string_new_take (source);
+	before = g_strconcat (lrg_ground_renderer_get_cut_glsl (), blades ? place : start,
+	                      blades ? NULL : "    if (lrg_ground_cut(fragPosition)) discard;\n", NULL);
+	if (g_string_replace (text, blades ? place : start, before, 1) != 1 ||
+	    (blades && g_string_replace (text, chosen, "    if (lrg_ground_cut(vec3(c.x, 0.0, c.y) + landOrigin)) gone = true;\n    float yaw = r.z * 6.2831853;\n", 1) != 1))
+		g_assert_not_reached ();
+	return g_string_free_and_steal (text);
+}
+
 static gboolean
 make_programs (Programs    *out,
                Kind         kind,
                gboolean     air,
+               gboolean     cuts,
                const gchar *name,
                const gchar *place,
-               const gchar *fragment,
-               const gchar *depth_vertex,
-               const gchar *depth_fragment)
+               const gchar *lit_fragment,
+               const gchar *depth_vertex_source,
+               const gchar *depth_fragment_source)
 {
+	g_autofree gchar  *fragment = g_strdup (lit_fragment);
+	g_autofree gchar  *depth_vertex = g_strdup (depth_vertex_source);
+	g_autofree gchar  *depth_fragment = g_strdup (depth_fragment_source);
 	g_autofree gchar  *vertex = g_strconcat (place, LAND_LIT_MAIN_GLSL, NULL);
 	g_autofree gchar  *library = lean_library (kind, air);
 	g_autoptr(GError)  error = NULL;
 
+	if (cuts && is_land (kind))
+	{
+		fragment = with_cut (g_steal_pointer (&fragment), FALSE);
+		depth_fragment = with_cut (g_steal_pointer (&depth_fragment), FALSE);
+	}
+	else if (cuts && kind == KIND_GRASS)
+	{
+		vertex = with_cut (g_steal_pointer (&vertex), TRUE);
+		depth_vertex = with_cut (g_steal_pointer (&depth_vertex), TRUE);
+	}
 	out->lit_asset = lrg_shader_asset_new ();
 	lrg_shader_asset_set_name (out->lit_asset, name);
 	lrg_shader_asset_set_lit (out->lit_asset, TRUE);
@@ -409,6 +455,17 @@ struct _LrgLandscapeComponent
 	gfloat         cloud_cover;
 	gfloat         cloud_shadow;
 	gint           layer;
+	gboolean       solid;
+
+	/* what other things meet: the wide land, and its finer middle */
+	LrgWorld3D        *world;        /* not owned */
+	guint              bodies[2];
+	gboolean           bodies_dirty;
+	gfloat             bodies_at[3];
+	gboolean           cut;          /* a rectangle belongs to ground that gives */
+	gdouble            cut_low[2];
+	gdouble            cut_high[2];
+	LrgGroundRenderer *ground;       /* weak: what draws there */
 
 	LrgLandscape  *document;
 	LandData      *land;
@@ -429,7 +486,8 @@ struct _LrgLandscapeComponent
 	gboolean       gpu;
 	LandRays      *rays;             /* for ray traced reflections */
 	Programs       programs[N_KINDS];
-	gboolean       air;              /* whether they know volumetric air */
+	gboolean       air;              /* whether they know volumetric air, */
+	gboolean       cuts;             /* and to leave out what a ground draws itself */
 	guint          heights, fine, map, splat, tint, road, colors, details;
 	gfloat         scale[LAND_N_GROUNDS];
 	gfloat         grass_color[3];
@@ -480,6 +538,7 @@ enum
 	PROP_CLOUD_COVER,
 	PROP_CLOUD_SHADOW,
 	PROP_LAYER,
+	PROP_SOLID,
 	N_PROPS
 };
 
@@ -962,29 +1021,30 @@ load_trees (LrgLandscapeComponent *self)
 static gboolean
 make_kind (Programs *out,
            Kind      kind,
-           gboolean  air)
+           gboolean  air,
+           gboolean  cuts)
 {
 	switch (kind)
 	{
 	case KIND_GROUND:
-		return make_programs (out, kind, air, "landscape-ground", LAND_GROUND_PLACE_GLSL, land_ground_fragment,
+		return make_programs (out, kind, air, cuts, "landscape-ground", LAND_GROUND_PLACE_GLSL, land_ground_fragment,
 		                      LAND_DEPTH_VERTEX (LAND_GROUND_PLACE_GLSL),
 		                      LAND_DEPTH_FRAGMENT ("uniform sampler2D landFine;\nuniform vec4 landGrid;\n"
 		                      "uniform vec3 landOrigin;\nuniform sampler2D landMap;\n" LAND_NORMAL_GLSL,
 		                      "    vec2 w = fragPosition.xz - landOrigin.xz;\n"
 		                      "    vec3 fragNormal = land_normal(w, texture(landMap, ((w + landGrid.x) / landGrid.y + 0.5) / landGrid.z), 0.0);\n"));
 	case KIND_GRASS:
-		return make_programs (out, kind, air, "landscape-grass", LAND_GRASS_PLACE_GLSL, land_grass_fragment,
+		return make_programs (out, kind, air, cuts, "landscape-grass", LAND_GRASS_PLACE_GLSL, land_grass_fragment,
 		                      LAND_DEPTH_VERTEX (LAND_GRASS_PLACE_GLSL),
 		                      /* what grows hides the light like the ground does, not like walls */
 		                      LAND_DEPTH_FRAGMENT ("", "    vec3 fragNormal = vec3(0.0, 1.0, 0.0);\n"));
 	case KIND_PLANT:
-		return make_programs (out, kind, air, "landscape-plant", LAND_PLANT_PLACE_GLSL, land_plant_fragment,
+		return make_programs (out, kind, air, cuts, "landscape-plant", LAND_PLANT_PLACE_GLSL, land_plant_fragment,
 		                      LAND_DEPTH_VERTEX (LAND_PLANT_PLACE_GLSL),
 		                      LAND_DEPTH_FRAGMENT (LAND_PLANT_ALPHA_GLSL "uniform sampler2D plantColors;\n",
 		                      "    float leaf;\n    if (land_cut(plantColors, fragTexCoord, leaf)) discard;\n"));
 	case KIND_IMPOSTOR:
-		return make_programs (out, kind, air, "landscape-impostor", LAND_IMPOSTOR_PLACE_GLSL, land_impostor_fragment,
+		return make_programs (out, kind, air, cuts, "landscape-impostor", LAND_IMPOSTOR_PLACE_GLSL, land_impostor_fragment,
 		                      LAND_DEPTH_VERTEX (LAND_IMPOSTOR_PLACE_GLSL),
 		                      LAND_DEPTH_FRAGMENT (LAND_IMPOSTOR_ALPHA_GLSL,
 		                      "    vec3 to = normalize(vec3(fragNormal.x, 0.0, fragNormal.z));\n"
@@ -994,7 +1054,7 @@ make_kind (Programs *out,
 		                      "    float alpha = mix(textureLod(impostorColors, a, lod).a, textureLod(impostorColors, b, lod).a, k);\n"
 		                      "    if (land_gone(alpha, lod, fragColor.a, land_leaf(fragTexCoord * 256.0 + floor(fragColor.z) * 7.0, lod))) discard;\n"));
 	case KIND_AWAY:
-		return make_programs (out, kind, air, "landscape-away", LAND_GROUND_PLACE_GLSL, land_ground_fragment, NULL, NULL);
+		return make_programs (out, kind, air, cuts, "landscape-away", LAND_GROUND_PLACE_GLSL, land_ground_fragment, NULL, NULL);
 	case KIND_MIRROR:
 	{
 		GString  *text = g_string_new (LRG_RAY_MIRROR_GLSL);
@@ -1005,7 +1065,7 @@ make_kind (Programs *out,
 		if (g_string_replace (text, LAND_GROUND_LIT, "    finalColor = lrg_ray_mirror(p, ng, w, s);\n", 1) != 1 ||
 		    g_string_replace (text, LAND_GROUND_DRY, "    if (verge >= 0.9 && splat.b < 0.35 && bank >= 0.4) discard;\n", 1) != 1)
 			g_assert_not_reached ();
-		made = make_programs (out, kind, air, "landscape-mirror", LAND_GROUND_PLACE_GLSL, text->str, NULL, NULL);
+		made = make_programs (out, kind, air, cuts, "landscape-mirror", LAND_GROUND_PLACE_GLSL, text->str, NULL, NULL);
 		g_string_free (text, TRUE);
 		return made;
 	}
@@ -1031,7 +1091,7 @@ _lrg_landscape_warm_programs (guint step)
 	if (step >= N_KINDS || !IsWindowReady () || lrg_light_set_hook_unit_first () < LRG_LIGHT_SET_HOOK_UNIT)
 		return FALSE;
 	memset (&programs, 0, sizeof programs);
-	(void) make_kind (&programs, (Kind) step, FALSE);
+	(void) make_kind (&programs, (Kind) step, FALSE, FALSE);
 	clear_programs (&programs);
 	return TRUE;
 }
@@ -1054,7 +1114,7 @@ ensure_gpu (LrgLandscapeComponent *self)
 		return FALSE;
 	}
 	for (i = 0; i < N_KINDS; i++)
-		if (!make_kind (&self->programs[i], (Kind) i, self->air))
+		if (!make_kind (&self->programs[i], (Kind) i, self->air, self->cuts))
 			return FALSE;
 
 	self->heights = new_map (land->n, GL_R32F, GL_RED, GL_FLOAT, land->heights, FALSE, FALSE);
@@ -1576,22 +1636,19 @@ gather (LrgLandscapeComponent *self)
  * Drawing
  * ========================================================================== */
 
-/* Programs that know volumetric air, once there is some. */
+/* Programs that know more than the first ones did: a driver has less to do as long as there
+ * is no volumetric air and no ground that draws itself. */
 static void
-learn_air (LrgLandscapeComponent *self,
-           LrgLightSet           *lights)
+make_again (LrgLandscapeComponent *self)
 {
 	guint i;
 
-	if (self->air || lights == NULL || !lrg_light_set_get_air (lights, NULL, NULL, NULL))
-		return;
-	self->air = TRUE;
 	for (i = 0; i < N_KINDS; i++)
 	{
 		Programs made;
 
 		memset (&made, 0, sizeof made);
-		if (make_kind (&made, (Kind) i, TRUE))
+		if (make_kind (&made, (Kind) i, self->air, self->cuts))
 		{
 			clear_programs (&self->programs[i]);
 			self->programs[i] = made;
@@ -1599,6 +1656,33 @@ learn_air (LrgLandscapeComponent *self,
 		else
 			clear_programs (&made);
 	}
+}
+
+static void
+learn_air (LrgLandscapeComponent *self,
+           LrgLightSet           *lights)
+{
+	if (self->air || lights == NULL || !lrg_light_set_get_air (lights, NULL, NULL, NULL))
+		return;
+	self->air = TRUE;
+	make_again (self);
+}
+
+/* Tells @p what the ground draws itself, on @unit; without one, or without a unit for it, that
+ * nothing is left out. */
+static void
+bind_cut (LrgLandscapeComponent *self,
+          const Program         *p,
+          Kind                   kind,
+          gint                   unit)
+{
+	if (!self->cuts || !(is_land (kind) || kind == KIND_GRASS))
+		return;
+	if (lrg_light_set_hook_unit_usable (unit) || unit == CUT_UNIT)
+		lrg_ground_renderer_bind_cut (self->ground, p->id, unit);
+	else
+		lrg_ground_renderer_bind_cut (NULL, p->id, uniforms[U_HEIGHTS].unit);
+	rlEnableShader (p->id);
 }
 
 /* Which program the pass needs, bound and with what all of them share; NULL
@@ -1630,6 +1714,11 @@ begin (LrgLandscapeComponent *self,
 	memcpy (face, self->eye, 3 * sizeof (gfloat));
 	face[3] = 0.0f;
 	rlDrawRenderBatchActive ();
+	if (self->ground != NULL && !self->cuts)
+	{
+		self->cuts = TRUE;
+		make_again (self);
+	}
 	if (pass == LRG_WORLD3D_RENDER_PASS_SHADOW || pass == LRG_WORLD3D_RENDER_PASS_PREPASS)
 	{
 		gfloat light[4] = { 0.0f, 0.0f, 0.0f, 1.0f }, way[3] = { 0.0f, -1.0f, 0.0f };
@@ -1652,6 +1741,7 @@ begin (LrgLandscapeComponent *self,
 		set_vector (p, U_LIGHT, light, 4);
 		if (p->loc[U_VIEW] >= 0)
 			rlSetUniformMatrix (p->loc[U_VIEW], view);
+		bind_cut (self, p, kind, CUT_UNIT);
 	}
 	else
 	{
@@ -1666,6 +1756,7 @@ begin (LrgLandscapeComponent *self,
 		lrg_shader_asset_bind_lights (self->programs[kind].lit_asset, lrg_world3d_renderer_get_light_set (renderer));
 		lrg_material_reset_uniforms (p->id);
 		rlEnableShader (p->id);
+		bind_cut (self, p, kind, lrg_light_set_get_next_unit_private (lrg_world3d_renderer_get_light_set (renderer)));
 		/* the soft shadows of leaves and blades are noise among noise: fewer
 		 * samples do, and there are many layers of them */
 		if (p->loc[U_SOFT] >= 0)
@@ -2134,6 +2225,7 @@ drop_land (LrgLandscapeComponent *self)
 	g_clear_object (&self->document);
 	g_clear_pointer (&self->land, _lrg_land_data_unref);
 	self->tried = FALSE;
+	self->bodies_dirty = TRUE;
 }
 
 /* Hands the shadows of the clouds to @lights, or takes them back. */
@@ -2157,6 +2249,10 @@ shade (LrgLandscapeComponent *self,
 	}
 }
 
+static void
+drop_bodies (LrgLandscapeComponent *self,
+             LrgDynamicsWorld      *physics);
+
 /* What does not draw any more gives no shadow either. */
 static void
 lrg_landscape_component_detached (LrgComponent *component,
@@ -2169,7 +2265,12 @@ static void
 lrg_landscape_component_world_exited (LrgComponent *component,
                                       LrgWorld3D   *world)
 {
-	shade (LRG_LANDSCAPE_COMPONENT (component), NULL);
+	LrgLandscapeComponent *self = LRG_LANDSCAPE_COMPONENT (component);
+
+	shade (self, NULL);
+	drop_bodies (self, lrg_world3d_get_physics (world));
+	_lrg_world3d_physics_remove_client (world, G_OBJECT (self));
+	self->world = NULL;
 }
 
 static void
@@ -2209,9 +2310,225 @@ update_clouds (LrgLandscapeComponent *self,
 	shade (self, lrg_world3d_renderer_get_light_set (renderer));
 }
 
+/* ==========================================================================
+ * What other things meet
+ * ========================================================================== */
+
+/* Half the side of the finer middle */
+#define FINE_HALF (0.5 * LAND_NEAR_CELL * (LAND_NEAR_N - 1))
+
+static void
+drop_bodies (LrgLandscapeComponent *self,
+             LrgDynamicsWorld      *physics)
+{
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (self->bodies); i++)
+	{
+		if (self->bodies[i] != LRG_PHYSICS_NO_BODY && physics != NULL && self->world != NULL)
+			_lrg_physics_body_destroy (self->world, physics, self->bodies[i]);
+		self->bodies[i] = LRG_PHYSICS_NO_BODY;
+	}
+}
+
+/* Takes the cells out of @heights that lie in the rectangle from @low to @high whole.  A cell is
+ * gone when one of its corners is: so only corners that have such cells on all sides go.  A
+ * rectangle that is one cell wide has none and stays under what lies there. */
+static void
+take_out (gfloat        *heights,
+          guint          n,
+          gdouble        half,
+          gdouble        cell,
+          const gdouble *low,
+          const gdouble *high)
+{
+	gint first[2], last[2];
+	gint x, z;
+	guint i;
+
+	for (i = 0; i < 2u; i++)
+	{
+		first[i] = (gint) ceil (CLAMP ((low[i] + half) / cell, -1.0, (gdouble) n) - 1e-6) + 1;
+		last[i] = (gint) floor (CLAMP ((high[i] + half) / cell, -1.0, (gdouble) n) + 1e-6) - 1;
+	}
+	for (z = MAX (first[1], 0); z <= MIN (last[1], (gint) n - 1); z++)
+		for (x = MAX (first[0], 0); x <= MIN (last[0], (gint) n - 1); x++)
+			heights[(gsize) z * n + (gsize) x] = LRG_PHYSICS_HEIGHTFIELD_HOLE;
+}
+
+static void
+build_bodies (LrgLandscapeComponent *self,
+              LrgEntity3D           *entity,
+              LrgDynamicsWorld      *physics)
+{
+	const LandData    *land = self->land;
+	const gfloat       turn[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	LrgPhysicsBodyDesc desc;
+	guint              i;
+
+	_lrg_physics_body_desc_init (&desc);
+	desc.kind = LRG_DYNAMICS_BODY_STATIC;
+	for (i = 0; i < 2u; i++)
+	{
+		const guint                n = i == 0 ? land->n : LAND_NEAR_N;
+		const gdouble              half = i == 0 ? (gdouble) land->half : FINE_HALF;
+		const gdouble              cell = i == 0 ? (gdouble) land->cell : LAND_NEAR_CELL;
+		const gfloat               place[3] = { (gfloat) (self->bodies_at[0] - half), self->bodies_at[1], (gfloat) (self->bodies_at[2] - half) };
+		g_autofree gfloat         *heights = NULL;
+		g_autoptr(LrgPhysicsShape) shape = NULL;
+		g_autoptr(GError)          error = NULL;
+		guint                      x, z;
+
+		/* land that is smaller than its middle */
+		if (i == 1 && (land->fine == NULL || !(land->half > (gfloat) FINE_HALF)))
+			break;
+		heights = g_new (gfloat, (gsize) n * n);
+		if (i == 0)
+		{
+			memcpy (heights, land->heights, (gsize) n * n * sizeof (gfloat));
+			if (land->fine != NULL && land->half > (gfloat) FINE_HALF)
+			{
+				const gdouble low[2] = { -FINE_HALF, -FINE_HALF }, high[2] = { FINE_HALF, FINE_HALF };
+
+				take_out (heights, n, half, cell, low, high);
+			}
+		}
+		else
+			for (z = 0; z < n; z++)
+				for (x = 0; x < n; x++)
+					(void) _lrg_land_height (land, (gfloat) (x * cell - half), (gfloat) (z * cell - half), &heights[(gsize) z * n + x]);
+		if (self->cut)
+		{
+			const gdouble low[2] = { self->cut_low[0] - self->bodies_at[0], self->cut_low[1] - self->bodies_at[2] };
+			const gdouble high[2] = { self->cut_high[0] - self->bodies_at[0], self->cut_high[1] - self->bodies_at[2] };
+
+			take_out (heights, n, half, cell, low, high);
+		}
+		shape = lrg_physics_shape_new_heightfield (heights, n * n, n, n, (gfloat) cell, 1.0f, (gfloat) cell, &error);
+		if (shape == NULL)
+		{
+			g_warning ("landscape3d: it is not solid: %s", error->message);
+			break;
+		}
+		self->bodies[i] = _lrg_physics_body_create (self->world, physics, entity, shape, &desc);
+		if (self->bodies[i] != LRG_PHYSICS_NO_BODY)
+			(void) lrg_dynamics_world_set_pose (physics, self->bodies[i], place, turn, NULL);
+	}
+}
+
+static void
+client_physics_changed (GObject          *client,
+                        LrgDynamicsWorld *old_physics,
+                        LrgDynamicsWorld *new_physics)
+{
+	drop_bodies (LRG_LANDSCAPE_COMPONENT (client), old_physics);
+}
+
+static void
+client_pre_step (GObject          *client,
+                 LrgDynamicsWorld *physics,
+                 gfloat            dt)
+{
+	LrgLandscapeComponent *self = LRG_LANDSCAPE_COMPONENT (client);
+	LrgEntity3D           *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	gfloat                 m[16];
+
+	if (!self->solid && self->bodies[0] == LRG_PHYSICS_NO_BODY)
+		return;
+	if (!self->solid || entity == NULL || !lrg_component_get_enabled (LRG_COMPONENT (self)) ||
+	    !lrg_entity3d_is_active_in_hierarchy (entity) || get_land (self) == NULL)
+	{
+		drop_bodies (self, physics);
+		return;
+	}
+	lrg_entity3d_get_world_matrix (entity, m);
+	if (self->bodies[0] != LRG_PHYSICS_NO_BODY && !self->bodies_dirty && memcmp (m + 12, self->bodies_at, sizeof self->bodies_at) == 0)
+		return;
+	drop_bodies (self, physics);
+	self->bodies_dirty = FALSE;
+	memcpy (self->bodies_at, m + 12, sizeof self->bodies_at);
+	build_bodies (self, entity, physics);
+}
+
+static const LrgPhysicsClientClass landscape_client = {
+	client_physics_changed,
+	client_pre_step,
+	NULL,
+	NULL
+};
+
+static void
+lrg_landscape_component_world_entered (LrgComponent *component,
+                                       LrgWorld3D   *world)
+{
+	LrgLandscapeComponent *self = LRG_LANDSCAPE_COMPONENT (component);
+
+	self->world = world;
+	_lrg_world3d_physics_add_client (world, G_OBJECT (self), LRG_PHYSICS_CLIENT_COLLIDER, &landscape_client);
+}
+
+gboolean
+_lrg_landscape_component_set_cut (LrgLandscapeComponent *self,
+                                  gdouble               *low,
+                                  gdouble               *high)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	gfloat       m[16];
+	gdouble      half, cell;
+	guint        i;
+
+	if (low == NULL || high == NULL)
+	{
+		self->bodies_dirty = self->bodies_dirty || self->cut;
+		self->cut = FALSE;
+		return TRUE;
+	}
+	if (entity == NULL || get_land (self) == NULL)
+		return FALSE;
+	lrg_entity3d_get_world_matrix (entity, m);
+	/* whole cells: of the finer middle where it is all in that, but for its last cell */
+	half = self->land->half;
+	cell = self->land->cell;
+	if (self->land->fine != NULL && half > FINE_HALF)
+	{
+		gboolean within = TRUE;
+
+		for (i = 0; i < 2u; i++)
+			within = within && low[i] - m[12u + 2u * i] >= LAND_NEAR_CELL - FINE_HALF && high[i] - m[12u + 2u * i] <= FINE_HALF - LAND_NEAR_CELL;
+		if (within)
+		{
+			half = FINE_HALF;
+			cell = LAND_NEAR_CELL;
+		}
+	}
+	for (i = 0; i < 2u; i++)
+	{
+		const gdouble from = m[12u + 2u * i] - half;
+
+		self->cut_low[i] = from + cell * floor ((low[i] - from) / cell + 1e-6);
+		self->cut_high[i] = from + cell * ceil ((high[i] - from) / cell - 1e-6);
+		if (self->cut_low[i] < m[12u + 2u * i] - (gdouble) self->land->half - 1e-3 ||
+		    self->cut_high[i] > m[12u + 2u * i] + (gdouble) self->land->half + 1e-3)
+			return FALSE;
+	}
+	memcpy (low, self->cut_low, sizeof self->cut_low);
+	memcpy (high, self->cut_high, sizeof self->cut_high);
+	self->cut = TRUE;
+	self->bodies_dirty = TRUE;
+	return TRUE;
+}
+
+void
+_lrg_landscape_component_set_ground_renderer (LrgLandscapeComponent *self,
+                                              LrgGroundRenderer     *renderer)
+{
+	g_set_weak_pointer (&self->ground, renderer);
+}
+
 static void
 lrg_landscape_component_dispose (GObject *object)
 {
+	g_clear_weak_pointer (&LRG_LANDSCAPE_COMPONENT (object)->ground);
 	drop_land (LRG_LANDSCAPE_COMPONENT (object));
 	G_OBJECT_CLASS (lrg_landscape_component_parent_class)->dispose (object);
 }
@@ -2250,6 +2567,7 @@ lrg_landscape_component_get_property (GObject    *object,
 	case PROP_CLOUD_COVER:     g_value_set_float (value, self->cloud_cover); break;
 	case PROP_CLOUD_SHADOW:    g_value_set_float (value, self->cloud_shadow); break;
 	case PROP_LAYER:           g_value_set_int (value, self->layer); break;
+	case PROP_SOLID:           g_value_set_boolean (value, self->solid); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -2303,6 +2621,7 @@ lrg_landscape_component_set_property (GObject      *object,
 	case PROP_CLOUD_COVER:     self->cloud_cover = g_value_get_float (value); break;
 	case PROP_CLOUD_SHADOW:    self->cloud_shadow = g_value_get_float (value); break;
 	case PROP_LAYER:           self->layer = g_value_get_int (value); break;
+	case PROP_SOLID:           self->solid = g_value_get_boolean (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		return;
@@ -2324,6 +2643,7 @@ lrg_landscape_component_class_init (LrgLandscapeComponentClass *klass)
 	component_class->collect_render = lrg_landscape_component_collect_render;
 	component_class->update = lrg_landscape_component_update;
 	component_class->detached_entity = lrg_landscape_component_detached;
+	component_class->world_entered = lrg_landscape_component_world_entered;
 	component_class->world_exited = lrg_landscape_component_world_exited;
 	component_class->attached_entity = lrg_landscape_component_attached;
 
@@ -2426,6 +2746,18 @@ lrg_landscape_component_class_init (LrgLandscapeComponentClass *klass)
 	 */
 	properties[PROP_LAYER] = g_param_spec_int ("layer", NULL, "Render layer (-1 entity)", -1, 31, -1, rw);
 
+	/**
+	 * LrgLandscapeComponent:solid:
+	 *
+	 * Whether the ground of the landscape is a static body: other things lie
+	 * and drive on it.  Its middle has a sample each 25 cm, as it is drawn, and
+	 * what is farther out one for each cell.  Plants have no body.  The land is
+	 * neither turned nor scaled.  Off, it is only a picture.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_SOLID] = g_param_spec_boolean ("solid", NULL, "Other things meet the ground", FALSE, rw);
+
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -2445,6 +2777,7 @@ lrg_landscape_component_init (LrgLandscapeComponent *self)
 	self->cast_shadows = TRUE;
 	self->cloud_shadow = 0.45f;
 	self->layer = -1;
+	self->bodies[0] = self->bodies[1] = LRG_PHYSICS_NO_BODY;
 	g_signal_connect (self, "notify::enabled", G_CALLBACK (enabled_changed), NULL);
 	self->instances = g_array_new (FALSE, FALSE, sizeof (LandInstance));
 	self->nodes = g_array_new (FALSE, FALSE, sizeof (Node));

@@ -28,6 +28,7 @@
 #include "../life/lrg-life-component.h"
 #include "../life/lrg-outdoors.h"
 #include "../life/lrg-world-clock.h"
+#include "../landscape/lrg-landscape-component-private.h"
 #include "../world3d/components/lrg-terrain-component-private.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-physics-private.h"
@@ -261,7 +262,8 @@ struct _LrgGroundComponent
 	gdouble           raining;     /* mm/h now, for who draws */
 
 	LrgWorld3D          *world;    /* not owned */
-	LrgTerrainComponent *terrain;  /* weak */
+	LrgTerrainComponent   *terrain;    /* weak: it lies in this, */
+	LrgLandscapeComponent *landscape;  /* or in this (weak) */
 	LrgGround           *ground;
 	LrgGroundEjecta     *ejecta;   /* NULL until something blew up */
 	LrgGroundDraw       *draw;     /* NULL until something is to be seen */
@@ -345,6 +347,8 @@ find_cover (gdouble         x,
 		else
 			height = (gfloat) self->height;
 	}
+	else if (self->landscape != NULL && !lrg_landscape_component_height_at (self->landscape, (gfloat) x, (gfloat) z, &height))
+		height = (gfloat) self->height;
 	out->surface = height;
 	out->n_layers = 0;
 	/* past its edge there is nothing that gives */
@@ -424,6 +428,8 @@ stop_drawing (LrgGroundComponent *self)
 {
 	if (self->terrain != NULL)
 		_lrg_terrain_component_set_ground_renderer (self->terrain, NULL);
+	if (self->landscape != NULL)
+		_lrg_landscape_component_set_ground_renderer (self->landscape, NULL);
 	g_clear_pointer (&self->draw, _lrg_ground_draw_free);
 }
 
@@ -435,6 +441,9 @@ forget_ground (LrgGroundComponent *self)
 	if (self->terrain != NULL)
 		_lrg_terrain_component_set_cut (self->terrain, NULL, NULL);
 	g_clear_weak_pointer (&self->terrain);
+	if (self->landscape != NULL)
+		(void) _lrg_landscape_component_set_cut (self->landscape, NULL, NULL);
+	g_clear_weak_pointer (&self->landscape);
 	g_clear_object (&self->ejecta);
 	g_clear_object (&self->ground);
 	g_array_set_size (self->patches, 0);
@@ -476,22 +485,28 @@ find_patches (LrgGroundComponent *self)
 	}
 }
 
-static LrgTerrainComponent *
+/* A LrgTerrainComponent or a LrgLandscapeComponent, by the name of its entity. */
+static LrgComponent *
 find_terrain (LrgGroundComponent *self)
 {
-	g_autoptr(GPtrArray) all = NULL;
 	guint                i;
+	guint                k;
 
 	if (self->terrain_name == NULL || *self->terrain_name == '\0')
 		return NULL;
-	all = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_TERRAIN_COMPONENT);
-	for (i = 0; all != NULL && i < all->len; i++)
+	for (k = 0; k < 2u; k++)
 	{
-		LrgEntity3D *entity = lrg_component_get_entity (g_ptr_array_index (all, i));
+		g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (self->world, k == 0 ? LRG_TYPE_TERRAIN_COMPONENT : LRG_TYPE_LANDSCAPE_COMPONENT);
 
-		if (entity != NULL && g_strcmp0 (lrg_entity3d_get_name (entity), self->terrain_name) == 0 &&
-		    lrg_terrain_component_get_asset (g_ptr_array_index (all, i)) != NULL)
-			return g_ptr_array_index (all, i);
+		for (i = 0; all != NULL && i < all->len; i++)
+		{
+			LrgComponent *is = g_ptr_array_index (all, i);
+			LrgEntity3D  *entity = lrg_component_get_entity (is);
+
+			if (entity != NULL && g_strcmp0 (lrg_entity3d_get_name (entity), self->terrain_name) == 0 &&
+			    (k == 1u || lrg_terrain_component_get_asset (LRG_TERRAIN_COMPONENT (is)) != NULL))
+				return is;
+		}
 	}
 	g_warning ("ground3d: no terrain is called '%s': the ground is flat", self->terrain_name);
 	return NULL;
@@ -518,7 +533,7 @@ put_shape (LrgGroundComponent *self)
 static gboolean
 ensure_ground (LrgGroundComponent *self)
 {
-	LrgTerrainComponent *terrain;
+	LrgComponent        *terrain;
 	gfloat               place[3];
 	gdouble              low[2];
 	gdouble              high[2];
@@ -548,14 +563,21 @@ ensure_ground (LrgGroundComponent *self)
 		high[i] = place[2u * i] + 0.5 * self->size[i];
 	}
 	terrain = find_terrain (self);
-	if (terrain != NULL)
+	if (terrain != NULL && LRG_IS_LANDSCAPE_COMPONENT (terrain))
 	{
-		if (_lrg_terrain_component_set_cut (terrain, low, high))
+		if (_lrg_landscape_component_set_cut (LRG_LANDSCAPE_COMPONENT (terrain), low, high))
+			g_set_weak_pointer (&self->landscape, LRG_LANDSCAPE_COMPONENT (terrain));
+		else
+			g_warning ("ground3d: the landscape '%s' does not reach so far, or has no file: the ground is flat", self->terrain_name);
+	}
+	else if (terrain != NULL)
+	{
+		if (_lrg_terrain_component_set_cut (LRG_TERRAIN_COMPONENT (terrain), low, high))
 		{
 			gfloat m[16];
 
-			g_set_weak_pointer (&self->terrain, terrain);
-			lrg_entity3d_get_world_matrix (lrg_component_get_entity (LRG_COMPONENT (terrain)), m);
+			g_set_weak_pointer (&self->terrain, LRG_TERRAIN_COMPONENT (terrain));
+			lrg_entity3d_get_world_matrix (lrg_component_get_entity (terrain), m);
 			self->scale[0] = 1.0f / m[0];
 			self->scale[1] = 1.0f / m[10];
 			self->stretch = m[5];
@@ -1298,6 +1320,8 @@ need_drawing (LrgGroundComponent *self)
 		}
 		if (self->terrain != NULL)
 			_lrg_terrain_component_set_ground_renderer (self->terrain, renderer);
+		if (self->landscape != NULL)
+			_lrg_landscape_component_set_ground_renderer (self->landscape, renderer);
 	}
 	return self->draw;
 }
@@ -1364,6 +1388,14 @@ lrg_ground_component_collect_render (LrgComponent  *component,
 	{
 		item.bounds.min.y = self->origin[1] + high.min.y * self->stretch;
 		item.bounds.max.y = self->origin[1] + high.max.y * self->stretch;
+	}
+	else if (self->landscape != NULL)
+	{
+		/* its hills between the corners are lower than this */
+		const gfloat reach = 0.5f * (item.bounds.max.x - item.bounds.min.x + item.bounds.max.z - item.bounds.min.z);
+
+		item.bounds.min.y -= reach;
+		item.bounds.max.y += reach;
 	}
 	/* a hole, and a heap */
 	item.bounds.min.y -= MIN (self->depth, 5.0f);
@@ -1457,7 +1489,8 @@ lrg_ground_component_class_init (LrgGroundComponentClass *klass)
 	/**
 	 * LrgGroundComponent:terrain:
 	 *
-	 * The name of the entity with the terrain that it follows; empty: it is flat.
+	 * The name of the entity with the terrain that it follows, a #LrgTerrainComponent
+	 * or (since 0.48) a #LrgLandscapeComponent; empty: it is flat.
 	 *
 	 * Since: 0.47
 	 */
