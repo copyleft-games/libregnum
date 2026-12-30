@@ -278,6 +278,7 @@ Nothing while the system is off. 0.02 us a step for each person in a car that do
 - The belt alone is too hard on the head: there is no curtain, and a head without an airbag meets a wheel that does not turn away.
 - There are two seats, both in front, and no side airbags. Nobody leaves the car, and nobody hits another.
 - A dashboard that the crash pushes in does not come closer to them.
+- An airbag is a cloth over its base that people press in. Somebody who presses it flat, which takes no belt and a hard crash, comes through it with the tip of the nose.
 - A neck criterion that adds bending to pull (Nij) is not worked out; only the pull is judged.
 
 ** When something is wrong

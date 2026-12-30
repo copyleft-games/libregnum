@@ -35,6 +35,7 @@
 #define RINGS      26         /* of the airbag, from its middle at the back to that in front */
 #define SPOKES     48
 #define CELLS      28         /* of the grid that people press into the airbag, each way */
+#define FLAT_DEPTH 0.05f      /* m, of an airbag that is pressed to its base; a guess by eye */
 #define STRETCH    0.45f      /* how steep the cloth is beside a dent; a guess by eye */
 #define SIDES      24         /* places along each raised side of a seat */
 #define FREE       (1e6f)
@@ -812,7 +813,8 @@ put_bag (Seat                     *seat,
 			hold = (1.0f - a) * ((1.0f - b) * pressed[ia][ib] + b * pressed[ia][ib + 1]) + a * ((1.0f - b) * pressed[ia + 1][ib] + b * pressed[ia + 1][ib + 1]);
 			hold -= 0.006f;
 			if (high > hold)
-				high = MAX (hold, 0.35f * height * MIN (high, 0.02f));
+				/* pressed out it is still two layers of cloth with some gas between them */
+				high = MAX (hold, MIN (high, FLAT_DEPTH * height));
 			for (k = 0; k < 3; k++)
 				seat->bag.at[3 * (ring * (SPOKES + 1) + spoke) + k] = (gfloat) spec->bag_at[k] + high * out[k] + y * up[k] + (k == 2 ? z : 0.0f);
 		}

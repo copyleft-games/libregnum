@@ -1381,22 +1381,11 @@ update_thrown (LrgPersonComponent *self,
 		const LrgRigLimb *arm;
 		gfloat            at[3], way[3], size = 0.0f;
 
+		gfloat            share = 0.0f;
+
 		limb = _lrg_rig_find_limb (self->rig, hands[i]);
-		if (!spec.has_wheel)
-		{
-			/* they lay somewhere, and go on from there */
-			if (limb < 0)
-				continue;
-			for (k = 0; k < 3; k++)
-				at[k] = (gfloat) (now.hands[3 * i + k] - rest.hands[3 * i + k]);
-			quat_rotate (&car.rotation_x, at, at);
-			for (k = 0; k < 3; k++)
-				at[k] += (&lay[i].position_x)[k];
-			_lrg_rig_reach (self->rig, (guint) limb, at, NULL, NULL, 1.0f, self->local, self->world);
-			continue;
-		}
 		self->torn[i] = now.holds[i] ? MAX (0.0f, self->torn[i] - delta / 0.6f) : MIN (1.0f, self->torn[i] + delta / 0.04f);
-		if (limb < 0 || self->torn[i] <= 0.0f)
+		if (limb < 0 || (spec.has_wheel && self->torn[i] <= 0.0f))
 			continue;
 		arm = &g_array_index (self->rig->limbs, LrgRigLimb, (guint) limb);
 		for (k = 0; k < 3; k++)
@@ -1411,7 +1400,17 @@ update_thrown (LrgPersonComponent *self,
 		/* the wrist is before the palm */
 		for (k = 0; k < 3; k++)
 			at[k] -= 0.075f * way[k] / MAX (sqrtf (size), 1e-6f);
-		_lrg_rig_reach (self->rig, (guint) limb, at, NULL, NULL, ease (self->torn[i]), self->local, self->world);
+		if (!spec.has_wheel)
+		{
+			/* they lay somewhere, not quite where the dummy has them: within a hand's
+			 * breadth of its way they come to its place, which the dashboard stops */
+			for (k = 0; k < 3; k++)
+				share += (gfloat) ((now.hands[3 * i + k] - rest.hands[3 * i + k]) * (now.hands[3 * i + k] - rest.hands[3 * i + k]));
+			share = ease (MIN (1.0f, sqrtf (share) / 0.1f));
+			for (k = 0; k < 3; k++)
+				at[k] = (&lay[i].position_x)[k] + share * (at[k] - (&lay[i].position_x)[k]);
+		}
+		_lrg_rig_reach (self->rig, (guint) limb, at, NULL, NULL, spec.has_wheel ? ease (self->torn[i]) : 1.0f, self->local, self->world);
 	}
 }
 
