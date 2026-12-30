@@ -322,6 +322,9 @@ read_gearbox (TerrainReader       *rd,
 		return FALSE;
 	if (find (map, "kind") != NULL && !_lrg_terrain_rd_enum (rd, find (map, "kind"), "/gearbox/kind", LRG_TYPE_GEARBOX_KIND, &kind))
 		return FALSE;
+	/* it would stall at the first touch of the pedal, and nobody would know why */
+	if (kind == LRG_GEARBOX_KIND_SINGLE)
+		return _lrg_terrain_rd_fail (rd, "/gearbox/kind", "single has no clutch, so an engine that burns fuel stalls; take sequential for a gearbox that works its own clutch");
 	lrg_gearbox_spec_init (&spec->gearbox, (LrgGearboxKind) kind);
 	lrg_gearbox_spec_fit (&spec->gearbox, &spec->engine);
 	n = spec->gearbox.n_forward;

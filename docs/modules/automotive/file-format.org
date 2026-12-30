@@ -105,7 +105,7 @@ A key that is not known is an error, and so is a number that cannot be. The mess
 :PROPERTIES:
 :CUSTOM_ID: auto-file-gearbox
 :END:
-=kind= is =manual=, =automatic=, =dual-clutch=, =sequential= or =single=. The gearbox is fitted to the engine: when it shifts, how much its clutch holds. =forward= and =reverse= are lists of ratios. Every other field of =LrgGearboxSpec= can be given too, see [[file:gearbox.org][Gearboxes]].
+=kind= is =manual=, =automatic=, =dual-clutch= or =sequential=. =single=, one fixed gear without a clutch, is refused: an engine that burns fuel would stall. The gearbox is fitted to the engine: when it shifts, how much its clutch holds. =forward= and =reverse= are lists of ratios. Every other field of =LrgGearboxSpec= can be given too, see [[file:gearbox.org][Gearboxes]].
 
 ** =axles=
 :PROPERTIES:

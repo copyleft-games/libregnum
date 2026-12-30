@@ -183,10 +183,23 @@ look_race (ExampleDrive *drive,
 	}
 	else
 	{
-		/* at the line */
-		eye[0] = 424.0f; eye[1] = 1.6f; eye[2] = 0.0f;
-		example_drive_place (race->runners[0].quarter > 0.0 && race->runners[0].quarter < t - LIGHTS - 1.2 ? slow : fast, 0.0f, 0.7f, 0.0f, target);
-		*fov = race->runners[0].quarter > 0.0 && race->runners[0].quarter < t - LIGHTS - 1.2 ? 24.0f : 30.0f;
+		/* ahead of who is still on the way, and at the line when it comes: the dragster
+		 * first, then the other one */
+		const gboolean    done = race->runners[0].quarter > 0.0 && race->runners[0].quarter < t - LIGHTS - 1.0;
+		const ExampleCar *who = done ? slow : fast;
+
+		if (who->m[12] < 325.0f)
+		{
+			eye[0] = who->m[12] + 7.5f; eye[1] = 0.9f; eye[2] = who->m[14] + (done ? -2.6f : 2.6f);
+			example_drive_place (who, 0.0f, 0.65f, 0.0f, target);
+			*fov = 44.0f;
+		}
+		else
+		{
+			eye[0] = 416.0f; eye[1] = 1.3f; eye[2] = done ? -1.5f : 1.5f;
+			example_drive_place (who, 0.0f, 0.7f, 0.0f, target);
+			*fov = 38.0f;
+		}
 	}
 }
 

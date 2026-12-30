@@ -21,7 +21,7 @@ nodes:
   - name: Air
     transform: {location: [220, 2, 0]}
     components:
-      - {type: air-sound3d, props: {size-x: 560, size-y: 8, size-z: 60, cell: 1, full-scale: 122, ears: speakers}}
+      - {type: air-sound3d, props: {size-x: 560, size-y: 8, size-z: 60, cell: 1, full-scale: 128, ears: speakers}}
   - name: Ground
     transform: {location: [250, -0.05, 0]}
     visual: {kind: primitive, primitive: cube, material: vehicles/stage/ground.rmat, params: {size_x: 1400, size_y: 0.1, size_z: 900}}
@@ -364,9 +364,6 @@ nodes:
     visual: {kind: primitive, primitive: cube, material: vehicles/stage/line.rmat, params: {size_x: 0.5, size_y: 0.016, size_z: 0.5}}
   - name: Post0
     transform: {location: [407.600, 2.600, -7.600]}
-    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 0.25, size_y: 5.2, size_z: 0.25}}
-  - name: Post1
-    transform: {location: [407.600, 2.600, 0.000]}
     visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 0.25, size_y: 5.2, size_z: 0.25}}
   - name: Post2
     transform: {location: [407.600, 2.600, 7.600]}

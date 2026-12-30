@@ -1,0 +1,135 @@
+#+title: Drivelines
+#+description: From the engine to the wheels: front, rear and all-wheel drive, 4x4 with low range, 6x4, 6x6 and 8x8, and how differentials share torque
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-29T21:00:00-05:00
+#+updated: 2026-12-29T21:00:00-05:00
+#+version: 0.1
+
+* Drivelines
+:PROPERTIES:
+:CUSTOM_ID: auto-line
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Drivelines
+#+end_quote
+
+Which wheels an engine turns, and how they share what it gives. It is not a class of its own: you say it in the axles of a [[file:vehicle.org][vehicle]] or of its [[file:file-format.org][file]], and =LrgMotorVehicle= builds an [[file:../machine/drive-train.org][=LrgDriveTrain=]] from it. Since 0.46.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-line-quick
+:END:
+Two lines make a 4x4 of a car: =driven= on both axles, and =centre_split= between them.
+
+#+begin_src yaml
+centre_split: {kind: locked}
+low_ratio: 2.7
+axles:
+  - {along: 1.42, tire: LT265/70R17, driven: true}
+  - {along: -1.42, tire: LT265/70R17, driven: true, sharing: {kind: locked}}
+#+end_src
+
+Whole files to start from are in [[file:../../guides/vehicle-recipes.org][Vehicle recipes]].
+
+** The way from the engine
+:PROPERTIES:
+:CUSTOM_ID: auto-line-way
+:END:
+engine - clutch or converter - gearbox - low range - centre (=centre_split=) - =ratio= of each driven axle - its differential (=sharing=) - left and right wheel
+
+Each step is a shaft with inertia. All of them, the engine, the brakes and the tires are solved together, so nothing chatters when a clutch closes on a stiff tire, and what goes in comes out: the test holds the power of the wheels and the losses against that of the engine.
+
+** Which layout
+:PROPERTIES:
+:CUSTOM_ID: auto-line-layouts
+:END:
+| Layout | =driven= | =centre_split= | For | Its fault |
+|--------+----------+----------------+-----+-----------|
+| front drive | first | | everyday cars | front tires steer and pull at once: it goes wide under power |
+| rear drive | second | | sports cars, drifting, towing | the back steps out under power |
+| all wheels, on demand | both | =coupling= | everyday cars in winter | drives like front drive until those slip |
+| all wheels, always | both | =open= or =limited= | rally | heavier; =open= is stuck when one wheel hangs in the air |
+| 4x4 to switch on | both | =locked=, let go on the road | mud, rocks | fights itself in bends while locked |
+| 6x4 | second and third, =paired= on the second | =open= or =locked= | trucks | the front axle only steers |
+| 6x6, 8x8 | all | =locked= | timber, army | as the 4x4, and slow |
+
+A vehicle has at most eight axles. Torque goes from the centre to all driven axles; there is no second centre between two axles of a pair.
+
+** How two sides share
+:PROPERTIES:
+:CUSTOM_ID: auto-line-sharing
+:END:
+The same kinds go for =sharing=, between the wheels of an axle, and for =centre_split=, between axles.
+
+| =kind= | Turning | Torque | One wheel on ice |
+|--------+---------+--------+------------------|
+| =open= | each side as fast as it likes | the same to both | both get only what the ice holds |
+| =limited= | as =open=, against friction | up to =preload= + =bias= times the torque that comes in, at most =most=, more to the slower side | the other one gets that much more |
+| =locked= | both alike | whatever each can hold | the other one gets all |
+| =coupling= | only =centre_split=: the front turns with the engine, the rear hangs on a clutch | the clutch holds up to =most=, by throttle and by slip | the rear takes over |
+
+A lock can be let go and closed while driving: =lrg_motor_vehicle_set_locked()= with the number of the axle, or with =LRG_MOTOR_VEHICLE_CENTRE=. =lrg_motor_vehicle_set_low()= takes the low range.
+
+#+begin_src c
+/* into the mud, and out of it again */
+static void
+take_the_track (LrgMotorVehicle *truck,
+                gboolean         rough)
+{
+	lrg_motor_vehicle_set_locked (truck, LRG_MOTOR_VEHICLE_CENTRE, rough);
+	lrg_motor_vehicle_set_locked (truck, 1, rough);
+	(void) lrg_motor_vehicle_set_low (truck, rough);
+}
+#+end_src
+
+The aid =traction= does something like a lock without one: it brakes the wheel that spins, and an open differential then gives the other one as much. See [[file:aids.org][Driver aids]].
+
+** What it was measured to do
+:PROPERTIES:
+:CUSTOM_ID: auto-line-measured
+:END:
+From =tests/test-vehicle-recipes.c=, standing starts:
+
+| Vehicle | Under it | Goes up |
+|---------+----------+---------|
+| offroader, centre and rear locked | left wheels on ice (0.05) | 30 % |
+| the same, rear axle open | left wheels on ice | 20 % |
+| truck 6x6, low range | left wheels at 0.1 | 25 % |
+| truck 6x4 | left wheels at 0.1 | 10 % |
+| estate with a =coupling= | front wheels at 0.08 | 12 %, 49 m in 6 s |
+| front drive car | front wheels at 0.08 | slides back down 12 % |
+
+=/motor-vehicle/split= and =/motor-vehicle/four= hold the torque of each side against sums by hand.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: auto-line-cost
+:END:
+In the cost of a [[file:vehicle.org::#auto-vehicle-cost][vehicle]]: the shafts are about half of it. More driven axles are more shafts.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-line-limits
+:END:
+- Shafts do not twist. A long one of a truck winds up and lets go in reality.
+- A =coupling= closes with the pedal and with 5 rad/s of slip: a guess.
+- Only engines that burn fuel. Motors at the wheels, hybrids and electric cars are not there yet.
+- No separate lock for a pair of rear axles: =centre_split= locks all axles at once.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: auto-line-troubles
+:END:
+- *The engine runs and no wheel turns*: no axle says =driven: true=.
+- *It hops and squeals in tight bends*: the centre is locked on firm ground. Let it go.
+- *It goes too slowly in every gear*: the =ratio= of the axle, or the low range is in.
+- *=set_locked()= does nothing*: only a =locked= one can be let go.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-line-see
+:END:
+- [[file:gearbox.org][Gearboxes]]
+- [[file:vehicle.org::#auto-vehicle-axles][The axles of a vehicle]]
+- [[file:../../guides/vehicle-recipes.org][Vehicle recipes]]

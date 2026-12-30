@@ -181,6 +181,7 @@ test_wrong (void)
 		{ SMALL "engine: {curve_rpm: [1000, 2000, 3000], curve_torque: [100, 200]}\n", "/engine/curve_torque" },
 		{ SMALL "gearbox: {forward: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]}\n", "/gearbox/forward" },
 		{ SMALL "gearbox: {up_rpm: [1000]}\n", "/gearbox/up_rpm" },
+		{ SMALL "gearbox: {kind: single}\n", "/gearbox/kind" },
 		{ "- 1\n", "" },
 		{ "mass: [\n", "" }
 	};
