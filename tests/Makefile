@@ -279,6 +279,7 @@ TEST_SOURCES := \
 	test-motor-vehicle-def.c \
 	test-motor-vehicle-level.c \
 	test-vehicle-sound.c \
+	test-machine-sound.c \
 	test-vehicle-effects.c \
 	test-machine-level.c \
 	test-machine-models.c \
