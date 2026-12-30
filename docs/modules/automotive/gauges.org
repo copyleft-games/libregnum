@@ -152,7 +152,7 @@ Each gauge:
 | =unit= | by what it shows | a word of at most 15 bytes |
 | =ends= | | two words in place of the first and last number, 7 bytes each |
 
-An unknown key is an error that names the gauge. Seven sets come with the engine, in =vehicles/gauges=: =street=, =modern=, =digital=, =rally=, =truck=, =offroad=, and =machine= for bulldozers and excavators.
+An unknown key is an error that names the gauge. Eight sets come with the engine, in =vehicles/gauges=: =street=, =modern=, =digital=, =rally=, =truck=, =heavy-truck= (a rev counter to 3000), =offroad=, and =machine= for bulldozers and excavators.
 
 ** =gauge3d=
 :PROPERTIES:
