@@ -5,5 +5,5 @@
 #
 # See dashboard.shape.yaml.
 shape: dashboard.shape.yaml
-cell-size: 0.007
-simplify: 0.0008
+cell-size: 0.0045
+simplify: 0.0006

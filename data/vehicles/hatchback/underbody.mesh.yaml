@@ -6,4 +6,4 @@
 # See underbody.shape.yaml.
 shape: underbody.shape.yaml
 cell-size: 0.016
-simplify: 0.001
+simplify: 0.0018

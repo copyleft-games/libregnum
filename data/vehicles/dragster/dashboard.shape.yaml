@@ -22,14 +22,12 @@ shape:
                   children:
                     - {type: box, size: [0.62, 0.075, 1.62], round: 0.03, location: [0.3, -0.04, 0], rotation: [0, 0, -0.03]}
                     - {type: box, size: [0.16, 0.2, 1.62], round: 0.035, location: [0.1, -0.145, 0], rotation: [0, 0, 0.18]}
-                - type: subtract
-                  children:
-                    - {type: box, size: [0.26, 0.145, 0.42], round: 0.055, location: [0.075, -0.002, -0.36]}
-                    - type: box
-                      size: [0.13, 0.112, 0.385]
-                      round: 0.048
-                      location: [-0.025, -0.006, -0.36]
-                      rotation: [0, 0, -0.12]
+                - {type: box, size: [0.26, 0.145, 0.42], round: 0.055, location: [0.075, -0.002, -0.36]}
+            - type: box
+              size: [0.2, 0.112, 0.385]
+              round: 0.012
+              location: [-0.059, 0.012, -0.36]
+              rotation: [0, 0, -0.12]
             - {type: box, size: [0.09, 0.115, 0.23], round: 0.012, location: [0, -0.075, 0], rotation: [0, 0, 0.05]}
             - {type: box, size: [0.09, 0.006, 0.42], location: [0.03, -0.15, 0.36], rotation: [0, 0, 0.18]}
             - type: mirror
@@ -81,27 +79,27 @@ shape:
             - {type: box, size: [0.02, 0.003, 0.09], location: [0.036, -0.157, 0.06], color: [0.02, 0.02, 0.02]}
         - type: torus
           radius: 0.049
-          radius2: 0.0035
+          radius2: 0.0055
           location: [0.036, 0, -0.422]
-          color: [0.45, 0.45, 0.47]
+          color: [0.3, 0.3, 0.31]
           rotation: [0, 0, 1.45]
         - type: torus
           radius: 0.049
-          radius2: 0.0035
+          radius2: 0.0055
           location: [0.036, 0, -0.298]
-          color: [0.45, 0.45, 0.47]
+          color: [0.3, 0.3, 0.31]
           rotation: [0, 0, 1.45]
         - type: torus
           radius: 0.027
-          radius2: 0.0035
+          radius2: 0.0055
           location: [0.036, -0.014, -0.506]
-          color: [0.45, 0.45, 0.47]
+          color: [0.3, 0.3, 0.31]
           rotation: [0, 0, 1.45]
         - type: torus
           radius: 0.027
-          radius2: 0.0035
+          radius2: 0.0055
           location: [0.036, -0.014, -0.214]
-          color: [0.45, 0.45, 0.47]
+          color: [0.3, 0.3, 0.31]
           rotation: [0, 0, 1.45]
     - type: union
       location: [-0.4, -0.945, 0]
