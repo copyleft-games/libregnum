@@ -278,6 +278,12 @@ drive_a_step (LrgMotorDriver  *driver,
 :END:
 All three components are =LrgSimStateful= and =LrgSaveable=. A saved game that goes on is the same to the bit as one that never stopped, and nothing in them is random, so they can take part in [[file:../replay/rollback.org][rollback]]. A line is not saved but for a way that was found; it comes from the level.
 
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: auto-ai-cost
+:END:
+Measured on an x86-64 laptop: a driver takes about 1 µs of a step, which is little beside the car it drives. What costs is what a level asks for besides: =watches= casts rays ahead into the world, and a way across country (=lrg_drive_line_new_route()=) looks at each cell in reach once, so ask for it when somebody sets off and not in each step.
+
 ** Where the laws come from
 :PROPERTIES:
 :CUSTOM_ID: auto-ai-sources

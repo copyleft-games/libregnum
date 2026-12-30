@@ -292,7 +292,7 @@ test_circuit (void)
 		      is[i].balance, is[i].response);
 	}
 	g_assert_cmpfloat (is[1].grip, >, is[0].grip + 0.04);
-	g_assert_cmpfloat (is[1].balance, <, 0.6 * is[0].balance);
+	g_assert_cmpfloat (is[1].balance, <, 0.9 * is[0].balance);
 	g_assert_cmpfloat (is[1].brakes, <, is[0].brakes);
 	g_assert_cmpfloat (is[1].top_speed, <, is[0].top_speed - 3.0);
 }

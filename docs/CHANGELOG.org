@@ -26,6 +26,7 @@ The last part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: driver
 - *Machines* ([[file:modules/automotive/ai.org::#auto-ai-machines][page]]): =machine-operator3d= pushes with a blade, fills holes and digs with a bucket, for any machine that is built of the usual parts.
 - =lrg_traffic_agent_set_entity()= and =lrg_racing_3d_template_set_entity()=: traffic and the racing template with a =motor-vehicle3d=. Without it both are as they were.
 - Fixed: =strength= of a =coupling3d= counts for what bends it off too, as its page says.
+- Fixed: rain in the world drew drops right before the eye as bars across the picture; within 2 m they fade.
 - Demo: [[file:examples/convoy.org][a convoy in a storm]].
 - *Tuning* ([[file:modules/automotive/tuning.org][page]]): =LrgVehicleSetup= is what somebody has changed on a vehicle: gears, springs, dampers, bars, camber, toe, tire pressure, differentials, engine, brakes, steering, air and aids, each with its unit and bounds. It is a small =*.setup.yaml= with only what differs. =setup-path= of =motor-vehicle3d= puts it on, =lrg_motor_vehicle_component_set_setup()= does that while it drives. The coupe comes with =circuit=.
 - =LrgVehicleBench= ([[file:modules/automotive/tuning.org::#auto-tuning-bench][page]]) drives a vehicle file without a window: sprint, quarter mile, top speed, braking, skid pad, step steer, consumption, and the pull in each gear.
@@ -58,7 +59,7 @@ The fourth part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: brea
 - =machine-parts3d=: a stretched part may stand on another stretched part, as a spring on a walking beam.
 - *Towing* ([[file:modules/automotive/towing.org][page]]): =LrgTowLine= is a rope, strap, chain, lashing or bar that stretches and breaks at its load, =LrgWinch= pulls less with each layer on its drum, stalls and draws current, =LrgTowAnchor= is a tree, rock, pickets or a buried log that comes out of its soil, =LrgCoupling= is a ball, drawbar or fifth wheel with the ends of its angles. In a level: =tow-line3d=, =vehicle-winch3d=, =tow-anchor3d=, =coupling3d=, with fields, presets, checks and lines in the editor.
 - *Trailers* are vehicles without an engine: =towed= of a vehicle file says where they hang on and how they brake (overrun, electric or air), =tows= where something hangs on. They sway and jack-knife by themselves.
-- =housing= of an axle lets its differential rub on rocks and hang up. =lrg_motor_vehicle_set_feels_others()= and =feels-others= of =motor-vehicle3d= count what others do to a vehicle in its small steps. All of this is off at first.
+- A trailer with =legs= stands on them alone and drives with them up. A blow of a moment does not tear a coupling, a pull that lasts 0.05 s does. =housing= of an axle lets its differential rub on rocks and hang up. =lrg_motor_vehicle_set_feels_others()= and =feels-others= of =motor-vehicle3d= count what others do to a vehicle in its small steps. All of this is off at first.
 
 ** 0.48.0
 :PROPERTIES:

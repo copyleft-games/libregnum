@@ -2,8 +2,8 @@
 #+description: examples/convoy.c: three drivers, a road that the water took, a bulldozer that mends it, and a truck that pulls another out of the sand
 #+authors: Zach Podbielniak
 #+categories: libregnum examples
-#+created: 2026-12-30T21:00:00-05:00
-#+updated: 2026-12-30T21:00:00-05:00
+#+created: 2026-12-30T10:00:00-05:00
+#+updated: 2026-12-30T12:10:00-05:00
 #+version: 0.50
 
 * A Convoy in a Storm

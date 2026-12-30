@@ -19,7 +19,7 @@
 
 #include "lrg-example-drive.h"
 
-#define END      100.0          /* s of the film */
+#define END      92.0           /* s of the film */
 #define STOP     38.0f          /* m: the first one stops there, before the washout */
 #define HOLE     56.2f          /* m, its middle */
 #define NAIL     22.0f          /* m: a nail lies there */
