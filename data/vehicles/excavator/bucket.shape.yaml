@@ -1,0 +1,177 @@
+# bucket.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bucket about its pin on the stick.
+version: 1
+shape:
+  type: union
+  location: [-5.5934, -1.7544, 0]
+  children:
+    - type: union
+      location: [5.5934, 1.7544, 0]
+      color: [0.05, 0.05, 0.054]
+      children:
+        - type: union
+          rotation: [0, 0, -1.8326]
+          children:
+            - type: union
+              children:
+                - type: subtract
+                  children:
+                    - type: intersect
+                      children:
+                        - &part0
+                          type: intersect
+                          smooth: 0.1
+                          children:
+                            - {type: plane, normal: [0, -1, 0], offset: 0}
+                            - {type: plane, normal: [0.9041, 0.4274, 0], offset: 1.2295}
+                            - {type: plane, normal: [0.6402, 0.7682, 0], offset: 1.1267}
+                            - {type: plane, normal: [0.057, 0.9984, 0], offset: 0.8443}
+                            - {type: plane, normal: [-0.6562, 0.7546, 0], offset: 0.3235}
+                            - {type: plane, normal: [-0.9968, 0.0804, 0], offset: -0.1694}
+                        - type: intersect
+                          children:
+                            - {type: plane, normal: [0, 0, 1], offset: 0.6}
+                            - {type: plane, normal: [0, 0, -1], offset: 0.6}
+                    - type: intersect
+                      children:
+                        - type: round
+                          distance: -0.028
+                          children:
+                            - type: intersect
+                              smooth: 0.1
+                              children:
+                                - {type: plane, normal: [0.9041, 0.4274, 0], offset: 1.2295}
+                                - {type: plane, normal: [0.6402, 0.7682, 0], offset: 1.1267}
+                                - {type: plane, normal: [0.057, 0.9984, 0], offset: 0.8443}
+                                - {type: plane, normal: [-0.6562, 0.7546, 0], offset: 0.3235}
+                                - {type: plane, normal: [-0.9968, 0.0804, 0], offset: -0.1694}
+                        - type: intersect
+                          children:
+                            - {type: plane, normal: [0, 0, 1], offset: 0.572}
+                            - {type: plane, normal: [0, 0, -1], offset: 0.572}
+                - type: subtract
+                  color: [0.24, 0.225, 0.21]
+                  children:
+                    - type: intersect
+                      children:
+                        - &part1
+                          type: round
+                          distance: 0.014
+                          children:
+                            - *part0
+                        - {type: box, size: [3, 3, 0.06], location: [0, 0, -0.42]}
+                        - {type: plane, normal: [-1, 0, 0], offset: -0.45}
+                        - {type: plane, normal: [0, -1, 0], offset: -0.03}
+                    - &part2
+                      type: round
+                      distance: -0.01
+                      children:
+                        - *part0
+                - type: subtract
+                  color: [0.24, 0.225, 0.21]
+                  children:
+                    - type: intersect
+                      children:
+                        - *part1
+                        - {type: box, size: [3, 3, 0.06], location: [0, 0, -0.14]}
+                        - {type: plane, normal: [-1, 0, 0], offset: -0.45}
+                        - {type: plane, normal: [0, -1, 0], offset: -0.03}
+                    - *part2
+                - type: subtract
+                  color: [0.24, 0.225, 0.21]
+                  children:
+                    - type: intersect
+                      children:
+                        - *part1
+                        - {type: box, size: [3, 3, 0.06], location: [0, 0, 0.14]}
+                        - {type: plane, normal: [-1, 0, 0], offset: -0.45}
+                        - {type: plane, normal: [0, -1, 0], offset: -0.03}
+                    - *part2
+                - type: subtract
+                  color: [0.24, 0.225, 0.21]
+                  children:
+                    - type: intersect
+                      children:
+                        - *part1
+                        - {type: box, size: [3, 3, 0.06], location: [0, 0, 0.42]}
+                        - {type: plane, normal: [-1, 0, 0], offset: -0.45}
+                        - {type: plane, normal: [0, -1, 0], offset: -0.03}
+                    - *part2
+                - {type: box, size: [0.22, 0.034, 1.2], location: [1.25, 0.015, 0], color: [0.24, 0.225, 0.21]}
+                - type: intersect
+                  color: [0.24, 0.225, 0.21]
+                  children:
+                    - &part3
+                      type: intersect
+                      children:
+                        - {type: plane, normal: [0, -1, 0], offset: 0.032}
+                        - {type: plane, normal: [0.2334, -0.9724, 0], offset: 0.3485}
+                        - {type: plane, normal: [1, 0, 0], offset: 1.46}
+                        - {type: plane, normal: [0.4614, 0.8872, 0], offset: 0.6824}
+                        - {type: plane, normal: [0, 1, 0], offset: 0.062}
+                        - {type: plane, normal: [-1, 0, 0], offset: -1.19}
+                    - {type: box, size: [0.27, 0.094, 0.084], location: [1.325, 0.015, -0.545]}
+                - type: intersect
+                  color: [0.24, 0.225, 0.21]
+                  children:
+                    - *part3
+                    - {type: box, size: [0.27, 0.094, 0.084], location: [1.325, 0.015, -0.2725]}
+                - type: intersect
+                  color: [0.24, 0.225, 0.21]
+                  children:
+                    - *part3
+                    - {type: box, size: [0.27, 0.094, 0.084], location: [1.325, 0.015, 0]}
+                - type: intersect
+                  color: [0.24, 0.225, 0.21]
+                  children:
+                    - *part3
+                    - {type: box, size: [0.27, 0.094, 0.084], location: [1.325, 0.015, 0.2725]}
+                - type: intersect
+                  color: [0.24, 0.225, 0.21]
+                  children:
+                    - *part3
+                    - {type: box, size: [0.27, 0.094, 0.084], location: [1.325, 0.015, 0.545]}
+                - type: mirror
+                  axis: z
+                  children:
+                    - type: intersect
+                      color: [0.24, 0.225, 0.21]
+                      children:
+                        - type: intersect
+                          children:
+                            - {type: plane, normal: [0, -1, 0], offset: 0.012}
+                            - {type: plane, normal: [0.7982, 0.6024, 0], offset: 1.0464}
+                            - {type: plane, normal: [-0.2983, 0.9545, 0], offset: -0.1551}
+                            - {type: plane, normal: [-1, 0, 0], offset: -0.84}
+                        - {type: box, size: [0.48, 0.212, 0.046], location: [1.08, 0.094, 0.589]}
+            - type: mirror
+              axis: z
+              children:
+                - type: intersect
+                  children:
+                    - type: intersect
+                      children:
+                        - {type: plane, normal: [-0.5039, -0.8638, 0], offset: 0.0849}
+                        - {type: plane, normal: [0.2195, -0.9756, 0], offset: 0.1117}
+                        - {type: plane, normal: [0.6139, -0.7894, 0], offset: 0.2736}
+                        - {type: plane, normal: [0.8575, 0.5145, 0], offset: 0.5762}
+                        - {type: plane, normal: [-0.0861, 0.9963, 0], offset: 0.4871}
+                        - {type: plane, normal: [-0.3417, 0.9398, 0], offset: 0.4607}
+                        - {type: plane, normal: [-0.9995, -0.0304, 0], offset: 0.1012}
+                    - {type: box, size: [0.7149, 0.63, 0.037], location: [0.2426, 0.205, 0.2035]}
+            - type: cylinder
+              radius: 0.045
+              height: 0.52
+              location: [0, 0, 0]
+              rotation: [1.5708, 0, 0]
+              color: [0.24, 0.24, 0.25]
+            - type: cylinder
+              radius: 0.042
+              height: 0.5
+              location: [-0.0349, 0.3985, 0]
+              rotation: [1.5708, 0, 0]
+              color: [0.24, 0.24, 0.25]

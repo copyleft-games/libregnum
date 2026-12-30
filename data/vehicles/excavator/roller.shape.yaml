@@ -1,0 +1,32 @@
+# roller.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A roller on the lower run of the chain, round Z.
+version: 1
+shape:
+  type: union
+  color: [0.05, 0.05, 0.054]
+  children:
+    - type: mirror
+      axis: z
+      children:
+        - type: cylinder
+          radius: 0.094
+          height: 0.064
+          round: 0.004
+          location: [0, 0, 0.076]
+          rotation: [1.5708, 0, 0]
+          color: [0.24, 0.225, 0.21]
+    - {type: cylinder, radius: 0.0677, height: 0.21, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.0395, height: 0.3, round: 0.01, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+    - type: mirror
+      axis: z
+      children:
+        - type: cylinder
+          radius: 0.118
+          height: 0.016
+          round: 0.004
+          location: [0, 0, 0.116]
+          rotation: [1.5708, 0, 0]

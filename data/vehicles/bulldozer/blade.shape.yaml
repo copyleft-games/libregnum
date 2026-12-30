@@ -1,0 +1,77 @@
+# blade.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The blade about the ball on the push frame.
+version: 1
+shape:
+  type: union
+  location: [-2.46, -0.46, 0]
+  children:
+    - type: union
+      children:
+        - type: intersect
+          children:
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 1.23, height: 3.26, location: [3.86, 0.72, 0], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 1.2, height: 4, location: [3.86, 0.72, 0], rotation: [1.5708, 0, 0]}
+            - {type: plane, normal: [1, 0, 0], offset: 3}
+            - {type: plane, normal: [0, -1, 0], offset: -0.1}
+            - {type: plane, normal: [0, 1, 0], offset: 1.36}
+            - {type: box, size: [9, 9, 3.26], location: [0, 0, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - type: intersect
+              children:
+                - type: subtract
+                  children:
+                    - {type: cylinder, radius: 1.3, height: 0.03, location: [3.86, 0.72, 1.615], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.15, height: 4, location: [3.86, 0.72, 0], rotation: [1.5708, 0, 0]}
+                - {type: plane, normal: [1, 0, 0], offset: 3}
+                - {type: plane, normal: [0, -1, 0], offset: -0.1}
+                - {type: plane, normal: [0, 1, 0], offset: 1.36}
+        - type: union
+          children:
+            - {type: box, size: [0.1, 0.2, 3.22], round: 0.01, location: [2.6, 0.42, 0]}
+            - {type: box, size: [0.1, 0.16, 3.22], round: 0.01, location: [2.625, 1.12, 0]}
+            - {type: box, size: [0.1, 0.1, 3.22], round: 0.01, location: [2.76, 1.33, 0]}
+            - type: subtract
+              children:
+                - {type: box, size: [0.4, 1.16, 0.024], location: [2.77, 0.76, -1.35]}
+                - {type: cylinder, radius: 1.212, height: 4, location: [3.86, 0.72, 0], rotation: [1.5708, 0, 0]}
+            - type: subtract
+              children:
+                - {type: box, size: [0.4, 1.16, 0.024], location: [2.77, 0.76, -0.9]}
+                - {type: cylinder, radius: 1.212, height: 4, location: [3.86, 0.72, 0], rotation: [1.5708, 0, 0]}
+            - type: subtract
+              children:
+                - {type: box, size: [0.4, 1.16, 0.024], location: [2.77, 0.76, -0.45]}
+                - {type: cylinder, radius: 1.212, height: 4, location: [3.86, 0.72, 0], rotation: [1.5708, 0, 0]}
+            - type: subtract
+              children:
+                - {type: box, size: [0.4, 1.16, 0.024], location: [2.77, 0.76, 0.45]}
+                - {type: cylinder, radius: 1.212, height: 4, location: [3.86, 0.72, 0], rotation: [1.5708, 0, 0]}
+            - type: subtract
+              children:
+                - {type: box, size: [0.4, 1.16, 0.024], location: [2.77, 0.76, 0.9]}
+                - {type: cylinder, radius: 1.212, height: 4, location: [3.86, 0.72, 0], rotation: [1.5708, 0, 0]}
+            - type: subtract
+              children:
+                - {type: box, size: [0.4, 1.16, 0.024], location: [2.77, 0.76, 1.35]}
+                - {type: cylinder, radius: 1.212, height: 4, location: [3.86, 0.72, 0], rotation: [1.5708, 0, 0]}
+            - {type: box, size: [0.09, 0.26, 0.3], round: 0.01, location: [2.545, 0.46, 0]}
+            - {type: box, size: [0.1, 0.3, 0.34], location: [2.542, 1.03, 0]}
+            - {type: box, size: [0.03, 0.14, 0.13], location: [2.405, 1.12, -0.22]}
+            - {type: box, size: [0.03, 0.14, 0.13], location: [2.535, 1.12, -0.22]}
+            - {type: box, size: [0.16, 0.06, 0.13], location: [2.47, 1.215, -0.22]}
+            - {type: box, size: [0.14, 0.05, 0.13], location: [2.56, 1.215, -0.22]}
+            - type: cylinder
+              radius: 0.026
+              height: 0.18
+              location: [2.47, 1.12, -0.22]
+              rotation: [0, 0, 1.5708]
+              color: [0.24, 0.24, 0.25]
+        - {type: box, size: [0.03, 0.16, 1.9], round: 0.006, location: [2.895, 1.43, 0], rotation: [0, 0, -0.42]}

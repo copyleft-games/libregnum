@@ -1,0 +1,121 @@
+# underbody.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Floor, wheel houses, bulkheads, cross members and tank.
+version: 1
+shape:
+  type: union
+  color: [0.07, 0.07, 0.073]
+  children:
+    - type: subtract
+      children:
+        - type: intersect
+          children:
+            - type: union
+              children:
+                - {type: box, size: [4.4, 0.03, 1.9], location: [0, 0.65, 0], color: [0.05, 0.05, 0.052]}
+                - {type: box, size: [0.03, 0.62, 1.9], location: [0.84, 0.93, 0]}
+                - {type: box, size: [2.74, 0.17, 0.24], round: 0.04, location: [-0.53, 0.72, 0], color: [0.045, 0.045, 0.048]}
+                - {type: cylinder, radius: 0.557, height: 0.5, location: [1.4, 0.515, 0.65], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.557, height: 0.5, location: [1.4, 0.515, -0.65], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.557, height: 0.5, location: [-1.4, 0.515, 0.65], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.557, height: 0.5, location: [-1.4, 0.515, -0.65], rotation: [1.5708, 0, 0]}
+            - type: round
+              distance: -0.036
+              children:
+                - type: union
+                  smooth: 0.035
+                  children:
+                    - type: union
+                      smooth: 0.05
+                      children:
+                        - type: intersect
+                          smooth: 0.075
+                          children:
+                            - type: intersect
+                              children:
+                                - {type: torus, radius: 52, radius2: 8, location: [0, 0.95, -59.14]}
+                                - {type: torus, radius: 52, radius2: 8, location: [0, 0.95, 59.14]}
+                            - type: union
+                              smooth: 0.12
+                              children:
+                                - type: intersect
+                                  children:
+                                    - {type: sphere, radius: 8, location: [0.9207, -6.7149, 0]}
+                                    - {type: plane, normal: [-1, 0, 0], offset: 0}
+                                - type: intersect
+                                  smooth: 0.1
+                                  children:
+                                    - {type: sphere, radius: 60, location: [-0.6767, -58.6943, 0]}
+                                    - {type: plane, normal: [1, 0, 0], offset: 0.6}
+                            - &part0
+                              type: union
+                              children:
+                                - {type: sphere, radius: 6.5, location: [-4.42, 0.95, 0]}
+                                - {type: plane, normal: [1, 0, 0], offset: -2.145}
+                            - &part1
+                              type: union
+                              children:
+                                - {type: sphere, radius: 9, location: [6.94, 1.05, 0]}
+                                - {type: plane, normal: [-1, 0, 0], offset: -3.79}
+                            - {type: plane, normal: [0, -1, 0], offset: -0.6}
+                        - type: intersect
+                          smooth: 0.09
+                          children:
+                            - {type: sphere, radius: 5, location: [-3.1052, -1.7458, 0]}
+                            - {type: torus, radius: 18, radius2: 8, location: [-0.6, -24.12, 0], rotation: [1.5708, 0, 0]}
+                            - {type: sphere, radius: 9, location: [6.9015, 0.1721, 0]}
+                            - {type: torus, radius: 52, radius2: 8, location: [-0.5, 0.03, -59.0567]}
+                            - {type: torus, radius: 52, radius2: 8, location: [-0.5, 0.03, 59.0567]}
+                            - {type: plane, normal: [0, -1, 0], offset: -0.6}
+                    - type: intersect
+                      smooth: 0.02
+                      children:
+                        - type: union
+                          children:
+                            - type: intersect
+                              smooth: 0.02
+                              children:
+                                - {type: cylinder, radius: 0.58, height: 2.4, location: [1.4, 0.515, 0], rotation: [1.5708, 0, 0]}
+                                - &part2
+                                  type: intersect
+                                  children:
+                                    - {type: torus, radius: 52, radius2: 8, location: [0, 0.95, -59.08]}
+                                    - {type: torus, radius: 52, radius2: 8, location: [0, 0.95, 59.08]}
+                            - type: intersect
+                              smooth: 0.02
+                              children:
+                                - {type: cylinder, radius: 0.58, height: 2.4, location: [-1.4, 0.515, 0], rotation: [1.5708, 0, 0]}
+                                - *part2
+                        - {type: plane, normal: [0, -1, 0], offset: -0.6}
+                        - *part0
+                        - *part1
+        - {type: cylinder, radius: 0.541, height: 0.6, location: [1.4, 0.515, 0.71], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 0.541, height: 0.6, location: [1.4, 0.515, -0.71], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 0.541, height: 0.6, location: [-1.4, 0.515, 0.71], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 0.541, height: 0.6, location: [-1.4, 0.515, -0.71], rotation: [1.5708, 0, 0]}
+    - type: union
+      children:
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [3.95, 0.12, 0.065], round: 0.008, location: [0.02, 0.59, 0.335]}
+            - {type: box, size: [0.1, 0.06, 0.46], round: 0.01, location: [0.6, 0.615, 0.56]}
+            - {type: box, size: [0.1, 0.06, 0.46], round: 0.01, location: [-0.35, 0.615, 0.56]}
+        - {type: box, size: [0.09, 0.09, 0.66], round: 0.01, location: [1.88, 0.585, 0]}
+        - {type: box, size: [0.09, 0.09, 0.66], round: 0.01, location: [0.78, 0.585, 0]}
+        - {type: box, size: [0.09, 0.09, 0.66], round: 0.01, location: [-0.55, 0.585, 0]}
+        - {type: box, size: [0.09, 0.09, 0.66], round: 0.01, location: [-1.88, 0.585, 0]}
+        - {type: capsule, from: [1, 0.66, 0], to: [0.42, 0.62, 0], radius: 0.12}
+        - {type: box, size: [0.3, 0.24, 0.4], round: 0.05, location: [0.12, 0.58, 0.03], color: [0.2, 0.2, 0.21]}
+        - {type: box, size: [0.62, 0.015, 0.6], location: [0.14, 0.445, 0]}
+        - {type: mirror, axis: z, children: [{type: box, size: [0.62, 0.09, 0.015], location: [0.14, 0.49, 0.3]}]}
+        - {type: box, size: [0.6, 0.15, 0.5], round: 0.04, location: [-1.35, 0.6, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: capsule, from: [0.78, 0.605, 0.84], to: [-0.76, 0.605, 0.84], radius: 0.03}
+            - {type: capsule, from: [0.6, 0.605, 0.84], to: [0.6, 0.605, 0.34], radius: 0.02}
+            - {type: capsule, from: [-0.35, 0.605, 0.84], to: [-0.35, 0.605, 0.34], radius: 0.02}

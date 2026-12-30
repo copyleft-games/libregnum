@@ -1,0 +1,37 @@
+# offroader.vehicle.yaml - a 4x4 with solid axles
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# It belongs to offroader.rprefab beside it.  Numbers are those of common cars of this size,
+# not of a certain one.
+#
+# Part-time: on the road let all three locks go with lrg_motor_vehicle_set_locked(), or it
+# fights itself in every bend.  lrg_motor_vehicle_set_low() takes the low range.
+version: 1
+name: Offroader
+mass: 1900
+center: [0.06, 0.8, 0]
+inertia: [820, 2750, 2600]
+hertz: 1.25
+transverse: false
+drag_area: 1.25
+tank: 80
+low_ratio: 2.72
+engine: {kind: diesel, displacement: 2.8, peak_torque: [440, 1700], peak_power: [130, 3400]}
+gearbox: {kind: automatic}
+centre_split: {kind: locked}
+axles:
+  - along: 1.4
+    tire: 35x12.5R17
+    driven: true
+    ratio: 4.1
+    steer: 0.58
+    sharing: {kind: locked}
+    suspension: {kind: solid, track: 1.6, spring_base: 0.91, travel_up: 0.14, travel_down: 0.2}
+  - along: -1.4
+    tire: 35x12.5R17
+    driven: true
+    ratio: 4.1
+    sharing: {kind: locked}
+    suspension: {kind: solid, track: 1.6, spring_base: 0.91, travel_up: 0.14, travel_down: 0.2}

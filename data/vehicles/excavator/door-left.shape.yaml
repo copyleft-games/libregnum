@@ -1,0 +1,124 @@
+# door-left.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The door; it opens about Y at its hinges.
+version: 1
+shape:
+  type: union
+  location: [0.02, -2, 1.4]
+  children:
+    - type: subtract
+      children:
+        - type: intersect
+          children:
+            - type: subtract
+              children:
+                - &part0
+                  type: intersect
+                  children:
+                    - type: intersect
+                      smooth: 0.045
+                      children:
+                        - type: intersect
+                          children:
+                            - {type: plane, normal: [0, -1, 0], offset: -1.34}
+                            - {type: plane, normal: [0.9852, -0.1713, 0], offset: 0.7753}
+                            - {type: plane, normal: [0.9744, 0.2249, 0], offset: 1.4766}
+                            - {type: plane, normal: [0.8087, 0.5882, 0], offset: 2.3659}
+                            - {type: plane, normal: [0, 1, 0], offset: 2.95}
+                            - {type: plane, normal: [-1, 0, 0], offset: 0.76}
+                        - {type: plane, normal: [0, 0, 1], offset: -0.52}
+                        - {type: plane, normal: [0, 0, -1], offset: 1.42}
+                    - {type: box, size: [1.86, 1.61, 0.9], location: [0.17, 2.145, -0.97]}
+                - type: round
+                  distance: -0.045
+                  children:
+                    - *part0
+            - type: intersect
+              children:
+                - type: intersect
+                  smooth: 0.05
+                  children:
+                    - {type: plane, normal: [0, -1, 0], offset: -1.44}
+                    - {type: plane, normal: [0.9816, -0.1909, 0], offset: 0.5693}
+                    - {type: plane, normal: [0.9765, 0.2157, 0], offset: 1.2964}
+                    - {type: plane, normal: [0.7071, 0.7071, 0], offset: 2.4042}
+                    - {type: plane, normal: [0, 1, 0], offset: 2.74}
+                    - {type: plane, normal: [-1, 0, 0], offset: 0.02}
+                - {type: plane, normal: [0, 0, 1], offset: -1.2}
+        - type: intersect
+          children:
+            - type: intersect
+              smooth: 0.05
+              children:
+                - {type: plane, normal: [0, -1, 0], offset: -1.98}
+                - {type: plane, normal: [0, 0, 1], offset: -0.59}
+                - {type: plane, normal: [0, 1, 0], offset: 2.74}
+                - {type: plane, normal: [0, 0, -1], offset: 1.35}
+            - {type: plane, normal: [-1, 0, 0], offset: -0.7}
+        - type: intersect
+          children:
+            - type: intersect
+              smooth: 0.04
+              children:
+                - {type: plane, normal: [0, -1, 0], offset: -1.44}
+                - {type: plane, normal: [0, 0, 1], offset: -0.59}
+                - {type: plane, normal: [0, 1, 0], offset: 1.93}
+                - {type: plane, normal: [0, 0, -1], offset: 1.35}
+            - {type: plane, normal: [-1, 0, 0], offset: -0.7}
+        - type: intersect
+          children:
+            - type: intersect
+              smooth: 0.04
+              children:
+                - {type: plane, normal: [0, -1, 0], offset: -1.98}
+                - {type: plane, normal: [0.9736, 0.2282, 0], offset: 1.2502}
+                - {type: plane, normal: [0.6247, 0.7809, 0], offset: 2.4644}
+                - {type: plane, normal: [0, 1, 0], offset: 2.66}
+                - {type: plane, normal: [-1, 0, 0], offset: -0.07}
+            - {type: plane, normal: [0, 0, 1], offset: -1.2}
+        - type: intersect
+          children:
+            - type: intersect
+              smooth: 0.04
+              children:
+                - {type: plane, normal: [0, -1, 0], offset: -1.53}
+                - {type: plane, normal: [0.9864, -0.1644, 0], offset: 0.5376}
+                - {type: plane, normal: [0.9806, 0.1961, 0], offset: 1.1816}
+                - {type: plane, normal: [0, 1, 0], offset: 1.9}
+                - {type: plane, normal: [-1, 0, 0], offset: -0.07}
+            - {type: plane, normal: [0, 0, 1], offset: -1.2}
+        - type: intersect
+          children:
+            - type: intersect
+              smooth: 0.05
+              children:
+                - {type: plane, normal: [0, -1, 0], offset: -1.98}
+                - {type: plane, normal: [1, 0, 0], offset: -0.1}
+                - {type: plane, normal: [0, 1, 0], offset: 2.68}
+                - {type: plane, normal: [-1, 0, 0], offset: 0.67}
+            - {type: plane, normal: [0, 0, 1], offset: -1.2}
+        - type: intersect
+          children:
+            - type: intersect
+              smooth: 0.05
+              children:
+                - {type: plane, normal: [0, -1, 0], offset: -1.55}
+                - {type: plane, normal: [0.9806, -0.1961, 0], offset: 0.5785}
+                - {type: plane, normal: [0.9754, 0.2206, 0], offset: 1.3237}
+                - {type: plane, normal: [0.7071, 0.7071, 0], offset: 2.4042}
+                - {type: plane, normal: [0, 1, 0], offset: 2.7}
+                - {type: plane, normal: [-1, 0, 0], offset: 0.67}
+            - {type: plane, normal: [0, 0, -1], offset: 0.7}
+        - type: intersect
+          children:
+            - type: intersect
+              smooth: 0.05
+              children:
+                - {type: plane, normal: [0, -1, 0], offset: -2.24}
+                - {type: plane, normal: [0, 0, 1], offset: -0.62}
+                - {type: plane, normal: [0, 1, 0], offset: 2.76}
+                - {type: plane, normal: [0, 0, -1], offset: 1.32}
+            - {type: plane, normal: [1, 0, 0], offset: -0.6}

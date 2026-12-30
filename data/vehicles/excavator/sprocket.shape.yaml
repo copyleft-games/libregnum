@@ -1,0 +1,70 @@
+# sprocket.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The sprocket, round Z, its outer side toward +Z; a gap of its teeth is at -X.
+version: 1
+shape:
+  type: union
+  color: [0.05, 0.05, 0.054]
+  children:
+    - type: subtract
+      color: [0.12, 0.115, 0.11]
+      children:
+        - type: subtract
+          smooth: 0.004
+          children:
+            - {type: cylinder, radius: 0.359, height: 0.05, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.031, height: 0.2, location: [-0.337, 0, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.031, height: 0.2, location: [-0.2835, -0.1822, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.031, height: 0.2, location: [-0.14, -0.3065, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.031, height: 0.2, location: [0.048, -0.3336, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.031, height: 0.2, location: [0.2207, -0.2547, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.031, height: 0.2, location: [0.3233, -0.0949, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.031, height: 0.2, location: [0.3233, 0.0949, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.031, height: 0.2, location: [0.2207, 0.2547, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.031, height: 0.2, location: [0.048, 0.3336, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.031, height: 0.2, location: [-0.14, 0.3065, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.031, height: 0.2, location: [-0.2835, 0.1822, 0], rotation: [1.5708, 0, 0]}
+        - type: union
+          rotation: [0, 0, 0.5236]
+          children:
+            - {type: cylinder, radius: 0.0337, height: 0.3, location: [0.2426, 0, 0], rotation: [1.5708, 0, 0]}
+        - type: union
+          rotation: [0, 0, 1.5708]
+          children:
+            - {type: cylinder, radius: 0.0337, height: 0.3, location: [0.2426, 0, 0], rotation: [1.5708, 0, 0]}
+        - type: union
+          rotation: [0, 0, 2.618]
+          children:
+            - {type: cylinder, radius: 0.0337, height: 0.3, location: [0.2426, 0, 0], rotation: [1.5708, 0, 0]}
+        - type: union
+          rotation: [0, 0, 3.6652]
+          children:
+            - {type: cylinder, radius: 0.0337, height: 0.3, location: [0.2426, 0, 0], rotation: [1.5708, 0, 0]}
+        - type: union
+          rotation: [0, 0, 4.7124]
+          children:
+            - {type: cylinder, radius: 0.0337, height: 0.3, location: [0.2426, 0, 0], rotation: [1.5708, 0, 0]}
+        - type: union
+          rotation: [0, 0, 5.7596]
+          children:
+            - {type: cylinder, radius: 0.0337, height: 0.3, location: [0.2426, 0, 0], rotation: [1.5708, 0, 0]}
+    - type: union
+      children:
+        - {type: cylinder, radius: 0.185, height: 0.13, round: 0.02, location: [0, 0, 0.03], rotation: [1.5708, 0, 0]}
+        - type: cylinder
+          radius: 0.1332
+          height: 0.19
+          round: 0.02
+          location: [0, 0, 0.045]
+          rotation: [1.5708, 0, 0]
+    - {type: cylinder, radius: 0.012, height: 0.215, location: [0.1018, 0, 0.045], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.012, height: 0.215, location: [0.0719, 0.0719, 0.045], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.012, height: 0.215, location: [0, 0.1018, 0.045], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.012, height: 0.215, location: [-0.0719, 0.0719, 0.045], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.012, height: 0.215, location: [-0.1018, 0, 0.045], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.012, height: 0.215, location: [-0.0719, -0.0719, 0.045], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.012, height: 0.215, location: [0, -0.1018, 0.045], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.012, height: 0.215, location: [0.0719, -0.0719, 0.045], rotation: [1.5708, 0, 0]}

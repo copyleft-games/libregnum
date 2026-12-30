@@ -1,0 +1,108 @@
+# cab.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The painted frame of the cab: open where panes and the door are.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: subtract
+      children:
+        - &part0
+          type: intersect
+          children:
+            - type: intersect
+              smooth: 0.05
+              children:
+                - type: intersect
+                  children:
+                    - {type: plane, normal: [0, -1, 0], offset: -1.2}
+                    - {type: plane, normal: [0.9912, -0.1322, 0], offset: -0.0595}
+                    - {type: plane, normal: [0.9972, 0.0746, 0], offset: 0.3448}
+                    - {type: plane, normal: [0, 1, 0], offset: 3.02}
+                    - {type: plane, normal: [-1, 0, 0], offset: 1.22}
+                - {type: plane, normal: [0, 0, 1], offset: 0.74}
+                - {type: plane, normal: [0, 0, -1], offset: 0.74}
+            - {type: box, size: [1.42, 1.82, 1.48], location: [-0.51, 2.11, 0]}
+        - type: round
+          distance: -0.05
+          children:
+            - *part0
+    - type: intersect
+      children:
+        - type: intersect
+          smooth: 0.05
+          children:
+            - {type: plane, normal: [0, -1, 0], offset: -2.02}
+            - {type: plane, normal: [0, 0, 1], offset: 0.62}
+            - {type: plane, normal: [0, 1, 0], offset: 2.84}
+            - {type: plane, normal: [0, 0, -1], offset: 0.62}
+        - {type: plane, normal: [-1, 0, 0], offset: 0}
+    - type: intersect
+      children:
+        - type: intersect
+          smooth: 0.04
+          children:
+            - {type: plane, normal: [0, -1, 0], offset: -1.95}
+            - {type: plane, normal: [0.9988, -0.0499, 0], offset: -0.0874}
+            - {type: plane, normal: [0.9972, 0.0751, 0], offset: 0.169}
+            - {type: plane, normal: [0, 1, 0], offset: 2.78}
+            - {type: plane, normal: [-1, 0, 0], offset: 0.77}
+        - {type: plane, normal: [0, 0, 1], offset: -0.6}
+    - type: intersect
+      children:
+        - type: intersect
+          smooth: 0.04
+          children:
+            - {type: plane, normal: [0, -1, 0], offset: -1.38}
+            - {type: plane, normal: [0.9935, -0.1138, 0], offset: -0.2068}
+            - {type: plane, normal: [0, 1, 0], offset: 1.86}
+            - {type: plane, normal: [-1, 0, 0], offset: 0.77}
+        - {type: plane, normal: [0, 0, 1], offset: -0.6}
+    - type: intersect
+      children:
+        - type: intersect
+          smooth: 0.03
+          children:
+            - {type: plane, normal: [0, -1, 0], offset: -1.95}
+            - {type: plane, normal: [1, 0, 0], offset: -0.93}
+            - {type: plane, normal: [0, 1, 0], offset: 2.8}
+            - {type: plane, normal: [-1, 0, 0], offset: 1.14}
+        - {type: plane, normal: [0, 0, 1], offset: -0.6}
+    - type: intersect
+      children:
+        - type: intersect
+          smooth: 0.05
+          children:
+            - {type: plane, normal: [0, -1, 0], offset: -1.45}
+            - {type: plane, normal: [0.9888, -0.1493, 0], offset: -0.2164}
+            - {type: plane, normal: [0.9965, 0.083, 0], offset: 0.2442}
+            - {type: plane, normal: [0, 1, 0], offset: 2.82}
+            - {type: plane, normal: [-1, 0, 0], offset: 1.1}
+        - {type: plane, normal: [0, 0, -1], offset: -0.6}
+    - type: intersect
+      children:
+        - type: intersect
+          smooth: 0.05
+          children:
+            - {type: plane, normal: [0, -1, 0], offset: -2.14}
+            - {type: plane, normal: [0, 0, 1], offset: 0.62}
+            - {type: plane, normal: [0, 1, 0], offset: 2.84}
+            - {type: plane, normal: [0, 0, -1], offset: 0.62}
+        - {type: plane, normal: [1, 0, 0], offset: -1.05}
+    - type: round
+      distance: 0.005
+      children:
+        - type: intersect
+          children:
+            - type: intersect
+              smooth: 0.05
+              children:
+                - {type: plane, normal: [0, -1, 0], offset: -1.3}
+                - {type: plane, normal: [0.9934, -0.1146, 0], offset: -0.1291}
+                - {type: plane, normal: [0.9975, 0.0712, 0], offset: 0.2337}
+                - {type: plane, normal: [0, 1, 0], offset: 2.86}
+                - {type: plane, normal: [-1, 0, 0], offset: 0.86}
+            - {type: plane, normal: [0, 0, 1], offset: -0.6}

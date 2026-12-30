@@ -1,0 +1,740 @@
+# machines.rlevel - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bulldozer, the excavator and the 4x4 side by side, for pictures.
+#   cd data && lrgeditor -p . -l vehicles/stage/machines.rlevel
+type: level
+name: machines
+default_view: 3d
+environment:
+  sky: {source: equirect, path: vehicles/stage/sky.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
+  render_quality: {level: high, exposure_compensation: 0.2}
+nodes:
+  - name: Sun
+    guid: 9e0a0007-0000-4000-8000-000000000001
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Ground
+    guid: 9e0a0007-0000-4000-8000-000000000002
+    transform: {location: [0, -0.05, 0]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/ground.rmat, params: {size_x: 120, size_y: 0.1, size_z: 120}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [60, 0.05, 60]}]}
+  - name: Offroader
+    guid: 9e0a0007-0000-4000-8000-000000000003
+    transform: {location: [0, 0, 3.6]}
+    prefab: {source: vehicles/offroader/offroader.rprefab, storage: reference}
+  - name: Bulldozer
+    guid: 9e0a0007-0000-4000-8000-000000000004
+    transform: {location: [0, 0, -4.6]}
+    prefab: {source: vehicles/bulldozer/bulldozer.rprefab, storage: reference}
+  - name: bulldozer-shoe-left-0
+    guid: 9e0a0007-0000-4000-8000-000000000005
+    transform: {location: [-1.7205, 0.3113, -5.54], rotation: [0, 0, 2.3472]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-1
+    guid: 9e0a0007-0000-4000-8000-000000000006
+    transform: {location: [-1.8165, 0.48, -5.54], rotation: [0, 0, 1.8296]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-2
+    guid: 9e0a0007-0000-4000-8000-000000000007
+    transform: {location: [-1.8165, 0.674, -5.54], rotation: [0, 0, 1.312]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-3
+    guid: 9e0a0007-0000-4000-8000-000000000008
+    transform: {location: [-1.7205, 0.8427, -5.54], rotation: [0, 0, 0.7944]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-4
+    guid: 9e0a0007-0000-4000-8000-000000000009
+    transform: {location: [-1.5536, 0.9417, -5.54], rotation: [0, 0, 0.2768]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-5
+    guid: 9e0a0007-0000-4000-8000-00000000000a
+    transform: {location: [-1.3556, 0.9662, -5.54], rotation: [0, 0, -0.0294]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-6
+    guid: 9e0a0007-0000-4000-8000-00000000000b
+    transform: {location: [-1.1527, 0.9599, -5.54], rotation: [0, 0, -0.0318]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-7
+    guid: 9e0a0007-0000-4000-8000-00000000000c
+    transform: {location: [-0.9498, 0.9535, -5.54], rotation: [0, 0, -0.0318]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-8
+    guid: 9e0a0007-0000-4000-8000-00000000000d
+    transform: {location: [-0.7469, 0.947, -5.54], rotation: [0, 0, -0.0318]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-9
+    guid: 9e0a0007-0000-4000-8000-00000000000e
+    transform: {location: [-0.544, 0.9406, -5.54], rotation: [0, 0, -0.0318]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-10
+    guid: 9e0a0007-0000-4000-8000-00000000000f
+    transform: {location: [-0.3411, 0.9341, -5.54], rotation: [0, 0, -0.0318]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-11
+    guid: 9e0a0007-0000-4000-8000-000000000010
+    transform: {location: [-0.1382, 0.9276, -5.54], rotation: [0, 0, -0.0318]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-12
+    guid: 9e0a0007-0000-4000-8000-000000000011
+    transform: {location: [0.0646, 0.9199, -5.54], rotation: [0, 0, -0.0449]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-13
+    guid: 9e0a0007-0000-4000-8000-000000000012
+    transform: {location: [0.2672, 0.9076, -5.54], rotation: [0, 0, -0.0765]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-14
+    guid: 9e0a0007-0000-4000-8000-000000000013
+    transform: {location: [0.4696, 0.892, -5.54], rotation: [0, 0, -0.0765]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-15
+    guid: 9e0a0007-0000-4000-8000-000000000014
+    transform: {location: [0.672, 0.8765, -5.54], rotation: [0, 0, -0.0765]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-16
+    guid: 9e0a0007-0000-4000-8000-000000000015
+    transform: {location: [0.8744, 0.861, -5.54], rotation: [0, 0, -0.0765]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-17
+    guid: 9e0a0007-0000-4000-8000-000000000016
+    transform: {location: [1.0768, 0.8455, -5.54], rotation: [0, 0, -0.0765]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-18
+    guid: 9e0a0007-0000-4000-8000-000000000017
+    transform: {location: [1.2792, 0.83, -5.54], rotation: [0, 0, -0.0765]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-19
+    guid: 9e0a0007-0000-4000-8000-000000000018
+    transform: {location: [1.4805, 0.8078, -5.54], rotation: [0, 0, -0.1431]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-20
+    guid: 9e0a0007-0000-4000-8000-000000000019
+    transform: {location: [1.6592, 0.7318, -5.54], rotation: [0, 0, -0.664]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-21
+    guid: 9e0a0007-0000-4000-8000-00000000001a
+    transform: {location: [1.7676, 0.5748, -5.54], rotation: [0, 0, -1.2699]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-22
+    guid: 9e0a0007-0000-4000-8000-00000000001b
+    transform: {location: [1.7672, 0.384, -5.54], rotation: [0, 0, -1.8759]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-23
+    guid: 9e0a0007-0000-4000-8000-00000000001c
+    transform: {location: [1.6582, 0.2274, -5.54], rotation: [0, 0, -2.4819]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-24
+    guid: 9e0a0007-0000-4000-8000-00000000001d
+    transform: {location: [1.4791, 0.1524, -5.54], rotation: [0, 0, -3.0056]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-25
+    guid: 9e0a0007-0000-4000-8000-00000000001e
+    transform: {location: [1.2777, 0.1319, -5.54], rotation: [0, 0, -3.0748]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-26
+    guid: 9e0a0007-0000-4000-8000-00000000001f
+    transform: {location: [1.075, 0.1201, -5.54], rotation: [0, 0, -3.0917]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-27
+    guid: 9e0a0007-0000-4000-8000-000000000020
+    transform: {location: [0.8722, 0.115, -5.54], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-28
+    guid: 9e0a0007-0000-4000-8000-000000000021
+    transform: {location: [0.6692, 0.115, -5.54], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-29
+    guid: 9e0a0007-0000-4000-8000-000000000022
+    transform: {location: [0.4662, 0.115, -5.54], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-30
+    guid: 9e0a0007-0000-4000-8000-000000000023
+    transform: {location: [0.2632, 0.115, -5.54], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-31
+    guid: 9e0a0007-0000-4000-8000-000000000024
+    transform: {location: [0.0602, 0.115, -5.54], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-32
+    guid: 9e0a0007-0000-4000-8000-000000000025
+    transform: {location: [-0.1428, 0.115, -5.54], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-33
+    guid: 9e0a0007-0000-4000-8000-000000000026
+    transform: {location: [-0.3458, 0.115, -5.54], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-34
+    guid: 9e0a0007-0000-4000-8000-000000000027
+    transform: {location: [-0.5488, 0.115, -5.54], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-35
+    guid: 9e0a0007-0000-4000-8000-000000000028
+    transform: {location: [-0.7518, 0.115, -5.54], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-36
+    guid: 9e0a0007-0000-4000-8000-000000000029
+    transform: {location: [-0.9545, 0.119, -5.54], rotation: [0, 0, 3.102]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-37
+    guid: 9e0a0007-0000-4000-8000-00000000002a
+    transform: {location: [-1.1562, 0.1377, -5.54], rotation: [0, 0, 2.9965]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-38
+    guid: 9e0a0007-0000-4000-8000-00000000002b
+    transform: {location: [-1.357, 0.167, -5.54], rotation: [0, 0, 2.9965]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-left-39
+    guid: 9e0a0007-0000-4000-8000-00000000002c
+    transform: {location: [-1.5539, 0.2107, -5.54], rotation: [0, 0, 2.8491]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-0
+    guid: 9e0a0007-0000-4000-8000-00000000002d
+    transform: {location: [-1.7205, 0.3113, -3.66], rotation: [0, 0, 2.3472]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-1
+    guid: 9e0a0007-0000-4000-8000-00000000002e
+    transform: {location: [-1.8165, 0.48, -3.66], rotation: [0, 0, 1.8296]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-2
+    guid: 9e0a0007-0000-4000-8000-00000000002f
+    transform: {location: [-1.8165, 0.674, -3.66], rotation: [0, 0, 1.312]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-3
+    guid: 9e0a0007-0000-4000-8000-000000000030
+    transform: {location: [-1.7205, 0.8427, -3.66], rotation: [0, 0, 0.7944]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-4
+    guid: 9e0a0007-0000-4000-8000-000000000031
+    transform: {location: [-1.5536, 0.9417, -3.66], rotation: [0, 0, 0.2768]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-5
+    guid: 9e0a0007-0000-4000-8000-000000000032
+    transform: {location: [-1.3556, 0.9662, -3.66], rotation: [0, 0, -0.0294]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-6
+    guid: 9e0a0007-0000-4000-8000-000000000033
+    transform: {location: [-1.1527, 0.9599, -3.66], rotation: [0, 0, -0.0318]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-7
+    guid: 9e0a0007-0000-4000-8000-000000000034
+    transform: {location: [-0.9498, 0.9535, -3.66], rotation: [0, 0, -0.0318]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-8
+    guid: 9e0a0007-0000-4000-8000-000000000035
+    transform: {location: [-0.7469, 0.947, -3.66], rotation: [0, 0, -0.0318]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-9
+    guid: 9e0a0007-0000-4000-8000-000000000036
+    transform: {location: [-0.544, 0.9406, -3.66], rotation: [0, 0, -0.0318]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-10
+    guid: 9e0a0007-0000-4000-8000-000000000037
+    transform: {location: [-0.3411, 0.9341, -3.66], rotation: [0, 0, -0.0318]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-11
+    guid: 9e0a0007-0000-4000-8000-000000000038
+    transform: {location: [-0.1382, 0.9276, -3.66], rotation: [0, 0, -0.0318]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-12
+    guid: 9e0a0007-0000-4000-8000-000000000039
+    transform: {location: [0.0646, 0.9199, -3.66], rotation: [0, 0, -0.0449]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-13
+    guid: 9e0a0007-0000-4000-8000-00000000003a
+    transform: {location: [0.2672, 0.9076, -3.66], rotation: [0, 0, -0.0765]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-14
+    guid: 9e0a0007-0000-4000-8000-00000000003b
+    transform: {location: [0.4696, 0.892, -3.66], rotation: [0, 0, -0.0765]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-15
+    guid: 9e0a0007-0000-4000-8000-00000000003c
+    transform: {location: [0.672, 0.8765, -3.66], rotation: [0, 0, -0.0765]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-16
+    guid: 9e0a0007-0000-4000-8000-00000000003d
+    transform: {location: [0.8744, 0.861, -3.66], rotation: [0, 0, -0.0765]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-17
+    guid: 9e0a0007-0000-4000-8000-00000000003e
+    transform: {location: [1.0768, 0.8455, -3.66], rotation: [0, 0, -0.0765]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-18
+    guid: 9e0a0007-0000-4000-8000-00000000003f
+    transform: {location: [1.2792, 0.83, -3.66], rotation: [0, 0, -0.0765]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-19
+    guid: 9e0a0007-0000-4000-8000-000000000040
+    transform: {location: [1.4805, 0.8078, -3.66], rotation: [0, 0, -0.1431]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-20
+    guid: 9e0a0007-0000-4000-8000-000000000041
+    transform: {location: [1.6592, 0.7318, -3.66], rotation: [0, 0, -0.664]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-21
+    guid: 9e0a0007-0000-4000-8000-000000000042
+    transform: {location: [1.7676, 0.5748, -3.66], rotation: [0, 0, -1.2699]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-22
+    guid: 9e0a0007-0000-4000-8000-000000000043
+    transform: {location: [1.7672, 0.384, -3.66], rotation: [0, 0, -1.8759]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-23
+    guid: 9e0a0007-0000-4000-8000-000000000044
+    transform: {location: [1.6582, 0.2274, -3.66], rotation: [0, 0, -2.4819]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-24
+    guid: 9e0a0007-0000-4000-8000-000000000045
+    transform: {location: [1.4791, 0.1524, -3.66], rotation: [0, 0, -3.0056]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-25
+    guid: 9e0a0007-0000-4000-8000-000000000046
+    transform: {location: [1.2777, 0.1319, -3.66], rotation: [0, 0, -3.0748]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-26
+    guid: 9e0a0007-0000-4000-8000-000000000047
+    transform: {location: [1.075, 0.1201, -3.66], rotation: [0, 0, -3.0917]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-27
+    guid: 9e0a0007-0000-4000-8000-000000000048
+    transform: {location: [0.8722, 0.115, -3.66], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-28
+    guid: 9e0a0007-0000-4000-8000-000000000049
+    transform: {location: [0.6692, 0.115, -3.66], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-29
+    guid: 9e0a0007-0000-4000-8000-00000000004a
+    transform: {location: [0.4662, 0.115, -3.66], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-30
+    guid: 9e0a0007-0000-4000-8000-00000000004b
+    transform: {location: [0.2632, 0.115, -3.66], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-31
+    guid: 9e0a0007-0000-4000-8000-00000000004c
+    transform: {location: [0.0602, 0.115, -3.66], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-32
+    guid: 9e0a0007-0000-4000-8000-00000000004d
+    transform: {location: [-0.1428, 0.115, -3.66], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-33
+    guid: 9e0a0007-0000-4000-8000-00000000004e
+    transform: {location: [-0.3458, 0.115, -3.66], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-34
+    guid: 9e0a0007-0000-4000-8000-00000000004f
+    transform: {location: [-0.5488, 0.115, -3.66], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-35
+    guid: 9e0a0007-0000-4000-8000-000000000050
+    transform: {location: [-0.7518, 0.115, -3.66], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-36
+    guid: 9e0a0007-0000-4000-8000-000000000051
+    transform: {location: [-0.9545, 0.119, -3.66], rotation: [0, 0, 3.102]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-37
+    guid: 9e0a0007-0000-4000-8000-000000000052
+    transform: {location: [-1.1562, 0.1377, -3.66], rotation: [0, 0, 2.9965]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-38
+    guid: 9e0a0007-0000-4000-8000-000000000053
+    transform: {location: [-1.357, 0.167, -3.66], rotation: [0, 0, 2.9965]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: bulldozer-shoe-right-39
+    guid: 9e0a0007-0000-4000-8000-000000000054
+    transform: {location: [-1.5539, 0.2107, -3.66], rotation: [0, 0, 2.8491]}
+    visual: {kind: mesh_asset, asset: vehicles/bulldozer/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: Excavator
+    guid: 9e0a0007-0000-4000-8000-000000000055
+    transform: {location: [0, 0, 0]}
+    prefab: {source: vehicles/excavator/excavator.rprefab, storage: reference}
+  - name: excavator-shoe-left-0
+    guid: 9e0a0007-0000-4000-8000-000000000056
+    transform: {location: [-2.0147, 0.2297, -1.19], rotation: [0, 0, 2.4165]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-1
+    guid: 9e0a0007-0000-4000-8000-000000000057
+    transform: {location: [-2.1109, 0.382, -1.19], rotation: [0, 0, 1.8527]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-2
+    guid: 9e0a0007-0000-4000-8000-000000000058
+    transform: {location: [-2.1109, 0.562, -1.19], rotation: [0, 0, 1.2889]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-3
+    guid: 9e0a0007-0000-4000-8000-000000000059
+    transform: {location: [-2.0147, 0.7143, -1.19], rotation: [0, 0, 0.7251]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-4
+    guid: 9e0a0007-0000-4000-8000-00000000005a
+    transform: {location: [-1.8519, 0.7934, -1.19], rotation: [0, 0, 0.1811]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-5
+    guid: 9e0a0007-0000-4000-8000-00000000005b
+    transform: {location: [-1.6644, 0.8131, -1.19], rotation: [0, 0, 0.0294]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-6
+    guid: 9e0a0007-0000-4000-8000-00000000005c
+    transform: {location: [-1.4745, 0.8187, -1.19], rotation: [0, 0, 0.0294]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-7
+    guid: 9e0a0007-0000-4000-8000-00000000005d
+    transform: {location: [-1.2846, 0.8243, -1.19], rotation: [0, 0, 0.0294]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-8
+    guid: 9e0a0007-0000-4000-8000-00000000005e
+    transform: {location: [-1.0947, 0.8299, -1.19], rotation: [0, 0, 0.0294]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-9
+    guid: 9e0a0007-0000-4000-8000-00000000005f
+    transform: {location: [-0.9047, 0.8355, -1.19], rotation: [0, 0, 0.0294]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-10
+    guid: 9e0a0007-0000-4000-8000-000000000060
+    transform: {location: [-0.7148, 0.8391, -1.19], rotation: [0, 0, 0.009]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-11
+    guid: 9e0a0007-0000-4000-8000-000000000061
+    transform: {location: [-0.5248, 0.84, -1.19], rotation: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-12
+    guid: 9e0a0007-0000-4000-8000-000000000062
+    transform: {location: [-0.3348, 0.84, -1.19], rotation: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-13
+    guid: 9e0a0007-0000-4000-8000-000000000063
+    transform: {location: [-0.1448, 0.84, -1.19], rotation: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-14
+    guid: 9e0a0007-0000-4000-8000-000000000064
+    transform: {location: [0.0452, 0.84, -1.19], rotation: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-15
+    guid: 9e0a0007-0000-4000-8000-000000000065
+    transform: {location: [0.2352, 0.84, -1.19], rotation: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-16
+    guid: 9e0a0007-0000-4000-8000-000000000066
+    transform: {location: [0.4252, 0.84, -1.19], rotation: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-17
+    guid: 9e0a0007-0000-4000-8000-000000000067
+    transform: {location: [0.6151, 0.8377, -1.19], rotation: [0, 0, -0.024]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-18
+    guid: 9e0a0007-0000-4000-8000-000000000068
+    transform: {location: [0.8047, 0.8277, -1.19], rotation: [0, 0, -0.0817]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-19
+    guid: 9e0a0007-0000-4000-8000-000000000069
+    transform: {location: [0.9941, 0.8122, -1.19], rotation: [0, 0, -0.0817]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-20
+    guid: 9e0a0007-0000-4000-8000-00000000006a
+    transform: {location: [1.1834, 0.7967, -1.19], rotation: [0, 0, -0.0817]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-21
+    guid: 9e0a0007-0000-4000-8000-00000000006b
+    transform: {location: [1.3728, 0.7812, -1.19], rotation: [0, 0, -0.0817]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-22
+    guid: 9e0a0007-0000-4000-8000-00000000006c
+    transform: {location: [1.5622, 0.7657, -1.19], rotation: [0, 0, -0.0817]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-23
+    guid: 9e0a0007-0000-4000-8000-00000000006d
+    transform: {location: [1.7507, 0.7451, -1.19], rotation: [0, 0, -0.1363]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-24
+    guid: 9e0a0007-0000-4000-8000-00000000006e
+    transform: {location: [1.9191, 0.6758, -1.19], rotation: [0, 0, -0.6471]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-25
+    guid: 9e0a0007-0000-4000-8000-00000000006f
+    transform: {location: [2.0223, 0.5304, -1.19], rotation: [0, 0, -1.26]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-26
+    guid: 9e0a0007-0000-4000-8000-000000000070
+    transform: {location: [2.0231, 0.3521, -1.19], rotation: [0, 0, -1.8729]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-27
+    guid: 9e0a0007-0000-4000-8000-000000000071
+    transform: {location: [1.9211, 0.2058, -1.19], rotation: [0, 0, -2.4858]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-28
+    guid: 9e0a0007-0000-4000-8000-000000000072
+    transform: {location: [1.7532, 0.1371, -1.19], rotation: [0, 0, -3.0179]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-29
+    guid: 9e0a0007-0000-4000-8000-000000000073
+    transform: {location: [1.5644, 0.1205, -1.19], rotation: [0, 0, -3.0901]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-30
+    guid: 9e0a0007-0000-4000-8000-000000000074
+    transform: {location: [1.3747, 0.1107, -1.19], rotation: [0, 0, -3.0901]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-31
+    guid: 9e0a0007-0000-4000-8000-000000000075
+    transform: {location: [1.1848, 0.1054, -1.19], rotation: [0, 0, -3.1372]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-32
+    guid: 9e0a0007-0000-4000-8000-000000000076
+    transform: {location: [0.9948, 0.105, -1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-33
+    guid: 9e0a0007-0000-4000-8000-000000000077
+    transform: {location: [0.8048, 0.105, -1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-34
+    guid: 9e0a0007-0000-4000-8000-000000000078
+    transform: {location: [0.6148, 0.105, -1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-35
+    guid: 9e0a0007-0000-4000-8000-000000000079
+    transform: {location: [0.4248, 0.105, -1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-36
+    guid: 9e0a0007-0000-4000-8000-00000000007a
+    transform: {location: [0.2348, 0.105, -1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-37
+    guid: 9e0a0007-0000-4000-8000-00000000007b
+    transform: {location: [0.0448, 0.105, -1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-38
+    guid: 9e0a0007-0000-4000-8000-00000000007c
+    transform: {location: [-0.1452, 0.105, -1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-39
+    guid: 9e0a0007-0000-4000-8000-00000000007d
+    transform: {location: [-0.3352, 0.105, -1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-40
+    guid: 9e0a0007-0000-4000-8000-00000000007e
+    transform: {location: [-0.5252, 0.105, -1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-41
+    guid: 9e0a0007-0000-4000-8000-00000000007f
+    transform: {location: [-0.7152, 0.105, -1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-42
+    guid: 9e0a0007-0000-4000-8000-000000000080
+    transform: {location: [-0.9052, 0.105, -1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-43
+    guid: 9e0a0007-0000-4000-8000-000000000081
+    transform: {location: [-1.0952, 0.105, -1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-44
+    guid: 9e0a0007-0000-4000-8000-000000000082
+    transform: {location: [-1.2851, 0.1082, -1.19], rotation: [0, 0, 3.108]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-45
+    guid: 9e0a0007-0000-4000-8000-000000000083
+    transform: {location: [-1.4748, 0.1166, -1.19], rotation: [0, 0, 3.0866]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-46
+    guid: 9e0a0007-0000-4000-8000-000000000084
+    transform: {location: [-1.6646, 0.127, -1.19], rotation: [0, 0, 3.0866]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-left-47
+    guid: 9e0a0007-0000-4000-8000-000000000085
+    transform: {location: [-1.852, 0.1499, -1.19], rotation: [0, 0, 2.9532]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-0
+    guid: 9e0a0007-0000-4000-8000-000000000086
+    transform: {location: [-2.0147, 0.2297, 1.19], rotation: [0, 0, 2.4165]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-1
+    guid: 9e0a0007-0000-4000-8000-000000000087
+    transform: {location: [-2.1109, 0.382, 1.19], rotation: [0, 0, 1.8527]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-2
+    guid: 9e0a0007-0000-4000-8000-000000000088
+    transform: {location: [-2.1109, 0.562, 1.19], rotation: [0, 0, 1.2889]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-3
+    guid: 9e0a0007-0000-4000-8000-000000000089
+    transform: {location: [-2.0147, 0.7143, 1.19], rotation: [0, 0, 0.7251]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-4
+    guid: 9e0a0007-0000-4000-8000-00000000008a
+    transform: {location: [-1.8519, 0.7934, 1.19], rotation: [0, 0, 0.1811]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-5
+    guid: 9e0a0007-0000-4000-8000-00000000008b
+    transform: {location: [-1.6644, 0.8131, 1.19], rotation: [0, 0, 0.0294]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-6
+    guid: 9e0a0007-0000-4000-8000-00000000008c
+    transform: {location: [-1.4745, 0.8187, 1.19], rotation: [0, 0, 0.0294]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-7
+    guid: 9e0a0007-0000-4000-8000-00000000008d
+    transform: {location: [-1.2846, 0.8243, 1.19], rotation: [0, 0, 0.0294]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-8
+    guid: 9e0a0007-0000-4000-8000-00000000008e
+    transform: {location: [-1.0947, 0.8299, 1.19], rotation: [0, 0, 0.0294]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-9
+    guid: 9e0a0007-0000-4000-8000-00000000008f
+    transform: {location: [-0.9047, 0.8355, 1.19], rotation: [0, 0, 0.0294]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-10
+    guid: 9e0a0007-0000-4000-8000-000000000090
+    transform: {location: [-0.7148, 0.8391, 1.19], rotation: [0, 0, 0.009]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-11
+    guid: 9e0a0007-0000-4000-8000-000000000091
+    transform: {location: [-0.5248, 0.84, 1.19], rotation: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-12
+    guid: 9e0a0007-0000-4000-8000-000000000092
+    transform: {location: [-0.3348, 0.84, 1.19], rotation: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-13
+    guid: 9e0a0007-0000-4000-8000-000000000093
+    transform: {location: [-0.1448, 0.84, 1.19], rotation: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-14
+    guid: 9e0a0007-0000-4000-8000-000000000094
+    transform: {location: [0.0452, 0.84, 1.19], rotation: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-15
+    guid: 9e0a0007-0000-4000-8000-000000000095
+    transform: {location: [0.2352, 0.84, 1.19], rotation: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-16
+    guid: 9e0a0007-0000-4000-8000-000000000096
+    transform: {location: [0.4252, 0.84, 1.19], rotation: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-17
+    guid: 9e0a0007-0000-4000-8000-000000000097
+    transform: {location: [0.6151, 0.8377, 1.19], rotation: [0, 0, -0.024]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-18
+    guid: 9e0a0007-0000-4000-8000-000000000098
+    transform: {location: [0.8047, 0.8277, 1.19], rotation: [0, 0, -0.0817]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-19
+    guid: 9e0a0007-0000-4000-8000-000000000099
+    transform: {location: [0.9941, 0.8122, 1.19], rotation: [0, 0, -0.0817]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-20
+    guid: 9e0a0007-0000-4000-8000-00000000009a
+    transform: {location: [1.1834, 0.7967, 1.19], rotation: [0, 0, -0.0817]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-21
+    guid: 9e0a0007-0000-4000-8000-00000000009b
+    transform: {location: [1.3728, 0.7812, 1.19], rotation: [0, 0, -0.0817]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-22
+    guid: 9e0a0007-0000-4000-8000-00000000009c
+    transform: {location: [1.5622, 0.7657, 1.19], rotation: [0, 0, -0.0817]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-23
+    guid: 9e0a0007-0000-4000-8000-00000000009d
+    transform: {location: [1.7507, 0.7451, 1.19], rotation: [0, 0, -0.1363]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-24
+    guid: 9e0a0007-0000-4000-8000-00000000009e
+    transform: {location: [1.9191, 0.6758, 1.19], rotation: [0, 0, -0.6471]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-25
+    guid: 9e0a0007-0000-4000-8000-00000000009f
+    transform: {location: [2.0223, 0.5304, 1.19], rotation: [0, 0, -1.26]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-26
+    guid: 9e0a0007-0000-4000-8000-0000000000a0
+    transform: {location: [2.0231, 0.3521, 1.19], rotation: [0, 0, -1.8729]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-27
+    guid: 9e0a0007-0000-4000-8000-0000000000a1
+    transform: {location: [1.9211, 0.2058, 1.19], rotation: [0, 0, -2.4858]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-28
+    guid: 9e0a0007-0000-4000-8000-0000000000a2
+    transform: {location: [1.7532, 0.1371, 1.19], rotation: [0, 0, -3.0179]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-29
+    guid: 9e0a0007-0000-4000-8000-0000000000a3
+    transform: {location: [1.5644, 0.1205, 1.19], rotation: [0, 0, -3.0901]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-30
+    guid: 9e0a0007-0000-4000-8000-0000000000a4
+    transform: {location: [1.3747, 0.1107, 1.19], rotation: [0, 0, -3.0901]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-31
+    guid: 9e0a0007-0000-4000-8000-0000000000a5
+    transform: {location: [1.1848, 0.1054, 1.19], rotation: [0, 0, -3.1372]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-32
+    guid: 9e0a0007-0000-4000-8000-0000000000a6
+    transform: {location: [0.9948, 0.105, 1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-33
+    guid: 9e0a0007-0000-4000-8000-0000000000a7
+    transform: {location: [0.8048, 0.105, 1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-34
+    guid: 9e0a0007-0000-4000-8000-0000000000a8
+    transform: {location: [0.6148, 0.105, 1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-35
+    guid: 9e0a0007-0000-4000-8000-0000000000a9
+    transform: {location: [0.4248, 0.105, 1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-36
+    guid: 9e0a0007-0000-4000-8000-0000000000aa
+    transform: {location: [0.2348, 0.105, 1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-37
+    guid: 9e0a0007-0000-4000-8000-0000000000ab
+    transform: {location: [0.0448, 0.105, 1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-38
+    guid: 9e0a0007-0000-4000-8000-0000000000ac
+    transform: {location: [-0.1452, 0.105, 1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-39
+    guid: 9e0a0007-0000-4000-8000-0000000000ad
+    transform: {location: [-0.3352, 0.105, 1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-40
+    guid: 9e0a0007-0000-4000-8000-0000000000ae
+    transform: {location: [-0.5252, 0.105, 1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-41
+    guid: 9e0a0007-0000-4000-8000-0000000000af
+    transform: {location: [-0.7152, 0.105, 1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-42
+    guid: 9e0a0007-0000-4000-8000-0000000000b0
+    transform: {location: [-0.9052, 0.105, 1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-43
+    guid: 9e0a0007-0000-4000-8000-0000000000b1
+    transform: {location: [-1.0952, 0.105, 1.19], rotation: [0, 0, 3.1416]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-44
+    guid: 9e0a0007-0000-4000-8000-0000000000b2
+    transform: {location: [-1.2851, 0.1082, 1.19], rotation: [0, 0, 3.108]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-45
+    guid: 9e0a0007-0000-4000-8000-0000000000b3
+    transform: {location: [-1.4748, 0.1166, 1.19], rotation: [0, 0, 3.0866]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-46
+    guid: 9e0a0007-0000-4000-8000-0000000000b4
+    transform: {location: [-1.6646, 0.127, 1.19], rotation: [0, 0, 3.0866]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+  - name: excavator-shoe-right-47
+    guid: 9e0a0007-0000-4000-8000-0000000000b5
+    transform: {location: [-1.852, 0.1499, 1.19], rotation: [0, 0, 2.9532]}
+    visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}

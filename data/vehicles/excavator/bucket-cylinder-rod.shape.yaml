@@ -1,0 +1,26 @@
+# bucket-cylinder-rod.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The rod of a cylinder about its pin; +X is toward the barrel.
+version: 1
+shape:
+  type: union
+  color: [0.72, 0.72, 0.74]
+  children:
+    - {type: cylinder, radius: 0.043, height: 0.9597, location: [0.537, 0, 0], rotation: [0, 0, 1.5708]}
+    - type: cylinder
+      radius: 0.0817
+      height: 0.1156
+      round: 0.005
+      location: [0, 0, 0]
+      rotation: [1.5708, 0, 0]
+      color: [0.05, 0.05, 0.054]
+    - type: cylinder
+      radius: 0.058
+      height: 0.0735
+      round: 0.004
+      location: [0.0899, 0, 0]
+      rotation: [0, 0, 1.5708]
+      color: [0.05, 0.05, 0.054]
