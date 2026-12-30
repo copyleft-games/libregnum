@@ -26,7 +26,7 @@ In a level file:
       children: [{name: wheel-front-left}]
 ```
 
-Trailers, ropes and winches (0.49): `coupling3d` (on the car, `target-guid` = trailer, both vehicle files say `tows`/`towed`), `tow-line3d`, `vehicle-winch3d`, `tow-anchor3d`; `vehicle problems` tells how far a hitch is off. Reference: `docs/modules/automotive/towing.org`.
+Trailers, ropes and winches (0.49): `coupling3d` (on the car, `target-guid` = trailer, both vehicle files say `tows`/`towed`), `tow-line3d`, `vehicle-winch3d`, `tow-anchor3d`; `vehicle problems` tells how far a hitch is off. Reference: `docs/modules/automotive/towing.org`. `vehicle create towing-winch|towing-strap|towing-rope|towing-coupling --parent VEHICLE` adds them on a vehicle, to whatever else is selected; `towing-tree|rock|pickets|log` are anchors.
 
 Drivers (0.50): `drive-line3d` (points, or the nodes below it), `motor-driver3d` on the car (`line` = name or GUID, `job` = rest/follow/drift/reverse), `machine-operator3d` on a bulldozer or excavator (`job` = push/dig/fill, `from`, `to`); presets with `vehicle presets`, faults with `vehicle problems`. On the root of a linked prefab list them in `overrides`. Reference: `docs/modules/automotive/ai.org`.
 

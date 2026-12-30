@@ -15,6 +15,8 @@
 #include <string.h>
 
 #include "lrg-editor-math.h"
+#include "lrg-editor-selection.h"
+#include "lrg-editor-server.h"
 #include "lrg-editor-vehicle-private.h"
 #include "../level/lrg-level.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
@@ -406,4 +408,146 @@ editor_towing_check (LrgEditor   *editor,
 	Checking is = { editor, project_dir, out };
 
 	(void) lrg_node_foreach (below, check_node, &is);
+}
+
+/* ==== things to add ==== */
+
+static const EditorTowingItem items[] = {
+	{ "towing-tree", "Tree to Hook on", "Tree", "Holds a rope as well as its roots do", "tow-anchor3d:kind=tree" },
+	{ "towing-rock", "Rock to Hook on", "Rock", "2 t: holds until it slides", "tow-anchor3d:kind=rock;mass=2000" },
+	{ "towing-pickets", "Pickets", "Pickets", "Six of them in the ground, one behind the other", "tow-anchor3d:kind=pickets;pickets=6" },
+	{ "towing-log", "Buried Log", "Buried Log", "Holds the most where nothing grows", "tow-anchor3d:kind=deadman" },
+	{ "towing-strap", "Towing Strap", "Strap", "From the selected vehicle to what is selected with it", "tow-line3d:kind=strap" },
+	{ "towing-rope", "Kinetic Rope", "Rope", "Stretches and pulls out what is stuck", "tow-line3d:kind=kinetic" },
+	{ "towing-winch", "Winch", "Winch", "3.6 t, on the selected vehicle; its rope goes to what is selected with it", "vehicle-winch3d:rope-kind=synthetic" },
+	{ "towing-coupling", "Coupling", NULL, "Hitches the trailer that is selected with a vehicle, and moves it there", "coupling3d:locked=TRUE" }
+};
+
+const EditorTowingItem *
+editor_towing_items (guint *out_n)
+{
+	*out_n = G_N_ELEMENTS (items);
+	return items;
+}
+
+/* what is selected besides what is below @holder, the first; NULL for none */
+static LrgNode *
+selected_beside (LrgEditor *editor,
+                 LrgNode   *holder)
+{
+	g_autoptr(GPtrArray) roots = lrg_editor_get_selected_roots (editor);
+	guint                i;
+
+	for (i = 0; roots != NULL && i < roots->len; i++)
+		if (g_ptr_array_index (roots, i) != holder && holder_of (g_ptr_array_index (roots, i)) != holder)
+			return g_ptr_array_index (roots, i);
+	return NULL;
+}
+
+/* moves a trailer to where its hitch is that of @puller, when the files of both say where */
+static void
+bring_to_hitch (LrgEditor   *editor,
+                const gchar *project_dir,
+                LrgNode     *puller,
+                LrgNode     *trailer)
+{
+	g_autoptr(LrgMotorVehicleDef) tows = editor_vehicle_load (editor, project_dir, puller, NULL, NULL);
+	g_autoptr(LrgMotorVehicleDef) towed = editor_vehicle_load (editor, project_dir, trailer, NULL, NULL);
+	LrgCouplingSpec               spec;
+	LrgCouplingKind               kind;
+	LrgNode                      *above = lrg_node_get_parent (trailer);
+	const gfloat                  origin[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat                        at[3], there[3], a[3], b[3], place[3], m[16];
+	guint                         k;
+
+	/* below a node that is turned a way in the level is another one: leave it */
+	if (tows == NULL || towed == NULL || (above != NULL && lrg_node_get_parent (above) != NULL)
+	    || !lrg_motor_vehicle_def_get_tows (tows, at, &kind) || !lrg_motor_vehicle_def_get_towed (towed, there, &spec))
+		return;
+	lrg_editor_node_get_world_matrix (puller, m);
+	lrg_editor_math_transform_point (m, at, a);
+	lrg_editor_node_get_world_matrix (trailer, m);
+	lrg_editor_math_transform_point (m, there, b);
+	lrg_editor_math_transform_point (m, origin, place);
+	for (k = 0; k < 3; k++)
+		place[k] += a[k] - b[k];
+	lrg_editor_transform_node (editor, trailer, place, NULL, NULL, FALSE);
+}
+
+LrgNode *
+editor_towing_create (LrgEditor    *editor,
+                      const gchar  *project_dir,
+                      const gchar  *id,
+                      const gfloat *at,
+                      LrgNode      *parent,
+                      GError      **error)
+{
+	static const gfloat     none[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	const EditorTowingItem *item = NULL;
+	LrgNode                *holder, *other;
+	g_autoptr(LrgNode)      node = NULL;
+	g_autofree gchar       *parts = NULL;
+	guint                   i;
+
+	for (i = 0; i < G_N_ELEMENTS (items); i++)
+		if (g_strcmp0 (items[i].id, id) == 0)
+			item = &items[i];
+	if (item == NULL || lrg_editor_get_level (editor) == NULL)
+	{
+		g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_NOT_FOUND, item == NULL ? "There is no towing part '%s'" : "Open a level first, to put '%s' into it", id);
+		return NULL;
+	}
+	if (g_str_has_prefix (item->parts, "tow-anchor3d"))
+	{
+		static const gfloat trunk[3] = { 0.2f, -1.0f, 3.0f }, stone[3] = { 1.1f, 0.7f, 1.0f }, stake[3] = { 0.03f, -1.0f, 0.8f };
+		static const gfloat bark[4] = { 0.36f, 0.26f, 0.17f, 1.0f }, grey[4] = { 0.5f, 0.5f, 0.5f, 1.0f };
+		const gfloat       *box = strcmp (id, "towing-tree") == 0 ? trunk : strcmp (id, "towing-rock") == 0 ? stone : strcmp (id, "towing-pickets") == 0 ? stake : none;
+
+		node = editor_air_make_node (item->name, item->parts, none, none);
+		if (box != none)
+		{
+			g_autoptr(LrgNode) look = editor_air_make_node ("look", "", box, box == stone ? grey : bark);
+
+			/* a box has its middle, and the place of an anchor is on the ground */
+			lrg_node_set_location_xyz (look, 0.0f, 0.5f * (box[1] < 0.0f ? box[2] : box[1]), 0.0f);
+			lrg_node_add_child (node, look);
+		}
+		lrg_node_set_location_xyz (node, at[0], at[1], at[2]);
+		lrg_editor_begin_group (editor, "Add an Anchor");
+		lrg_editor_insert_node (editor, node, parent, -1);
+		lrg_editor_end_group (editor);
+		return node;         /* the level holds it */
+	}
+	holder = holder_of (parent != NULL ? parent : lrg_editor_selection_get_primary (lrg_editor_get_selection (editor)));
+	if (holder == NULL)
+	{
+		g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "Select the vehicle that gets the %s first", item->label);
+		return NULL;
+	}
+	other = selected_beside (editor, holder);
+	if (strcmp (id, "towing-coupling") == 0)
+	{
+		g_autoptr(LrgNode) made = NULL;
+
+		if (other == NULL || holder_of (other) == NULL)
+		{
+			g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "Select the trailer, and %s last: both are needed for a coupling", lrg_node_get_name (holder));
+			return NULL;
+		}
+		other = holder_of (other);
+		parts = g_strdup_printf ("%s;target-guid=%s", item->parts, lrg_node_get_guid (other));
+		made = editor_air_make_node ("made", parts, none, none);
+		lrg_editor_begin_group (editor, "Couple a Trailer");
+		bring_to_hitch (editor, project_dir, holder, other);
+		lrg_editor_add_component (editor, holder, lrg_node_find_component (made, "coupling3d"));
+		lrg_editor_end_group (editor);
+		return holder;
+	}
+	/* one that leads to nothing yet is not hooked on */
+	parts = other != NULL ? g_strdup_printf ("%s;hooked=TRUE;target-guid=%s", item->parts, lrg_node_get_guid (other)) : g_strdup_printf ("%s;hooked=FALSE", item->parts);
+	node = editor_air_make_node (item->name, parts, none, none);
+	lrg_editor_begin_group (editor, "Add a Rope or Winch");
+	lrg_editor_insert_node (editor, node, holder, -1);
+	lrg_editor_end_group (editor);
+	return node;
 }

@@ -2295,7 +2295,7 @@ add_actions (LrgEditorVehiclePanel *self,
 		if (item->id == NULL)
 			continue;
 		id = g_strconcat ("vehicle.create-", car ? item->id + 8 : item->id, NULL);
-		label = g_strdup_printf ("Create %s: %s", car ? "Vehicle" : "Drive Surface", item->label);
+		label = g_strdup_printf ("Create %s: %s", car ? "Vehicle" : g_str_has_prefix (item->id, "towing-") ? "for Towing" : "Drive Surface", item->label);
 		doing = g_new0 (Doing, 1);
 		doing->panel = self;
 		doing->item = g_strdup (item->id);
