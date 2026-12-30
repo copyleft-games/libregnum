@@ -7,6 +7,6 @@
 version: 1
 name: trim
 base_color: [1, 1, 1, 1]
-roughness: 0.42
+roughness: 0.62
 metallic: 0
 porosity: 0

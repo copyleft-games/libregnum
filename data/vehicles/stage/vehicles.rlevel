@@ -12,7 +12,7 @@ environment:
   sky: {source: equirect, path: vehicles/stage/sky.backdrop.yaml}
   ibl: {enabled: true, resolution: 512}
   ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
-  render_quality: {level: photoreal, exposure_compensation: 0.2}
+  render_quality: {level: high, exposure_compensation: 0.2}
 nodes:
   - name: Sun
     guid: 9e0a0000-0000-4000-8000-000000000001

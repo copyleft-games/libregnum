@@ -1031,9 +1031,9 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
             root.add(hub)
             if spec["strut"]:
                 root.add(Node(f"suspension-{where}", at, turned, mesh=common + f"suspension-{word_row}.mesh.yaml", material=common + "metal.rmat"))
-        mesh(spec["name"] + "-tire", f"The {word_row} tire, {spec['size']}, about its hub.", tire(*spec["tire"]), cell=spec["cells"][0], simplify=0.0006)
-        mesh(spec["name"] + "-rim", f"The {word_row} rim about its hub, its face toward +Z.", rim_shape(*spec["rim"]), cell=spec["cells"][1], simplify=0.0005)
-        mesh(spec["name"] + "-disc", f"The {word_row} brake disc.", disc(spec["disc"]), cell=0.005, simplify=0.0005)
+        mesh(spec["name"] + "-tire", f"The {word_row} tire, {spec['size']}, about its hub.", tire(*spec["tire"]), cell=spec["cells"][0], simplify=0.0006, sharp=True, crease=30)
+        mesh(spec["name"] + "-rim", f"The {word_row} rim about its hub, its face toward +Z.", rim_shape(*spec["rim"]), cell=spec["cells"][1], simplify=0.0005, sharp=True, crease=30)
+        mesh(spec["name"] + "-disc", f"The {word_row} brake disc.", disc(spec["disc"]), cell=0.005, simplify=0.0005, sharp=True, crease=30)
         mesh(spec["name"] + "-caliper", f"The {word_row} brake caliper, at the front of the disc.", caliper(spec["disc"]), cell=0.006, simplify=0.0005)
 
     comment: str = title + "\n\n" + FRAME + "\nNodes (docs/modules/automotive/models.org says what each is for):\n" + "\n".join("  " + n for n in root.names())
@@ -1237,7 +1237,7 @@ def write_common(out: Writer) -> None:
 
     white: list[float] = [1.0, 1.0, 1.0, 1.0]
     plain: dict[str, Any] = dict(metallic=0.0, porosity=0.0)
-    material(out, "common/trim.rmat", "Plastic; the colour is in the mesh.", base_color=white, roughness=0.42, **plain)
+    material(out, "common/trim.rmat", "Plastic; the colour is in the mesh.", base_color=white, roughness=0.62, **plain)
     material(out, "common/cloth.rmat", "Seats, linings, straps; the colour is in the mesh.", base_color=white, roughness=0.88, sheen=0.25, **plain)
     material(out, "common/leather.rmat", "The steering wheel; the colour is in the mesh.", base_color=white, roughness=0.50, **plain)
     material(out, "common/rubber.rmat", "Tires; the colour is in the mesh.", base_color=white, roughness=0.78, **plain)
@@ -1254,7 +1254,7 @@ def write_common(out: Writer) -> None:
     material(out, "common/lens-smoke.rmat", "The dark cover of the rear lamps; what shines below has the colour.", base_color=[0.60, 0.56, 0.56, 1.0], **glass)
     material(out, "common/lens-red.rmat", "The red cover of the rear lamps.", base_color=[0.80, 0.12, 0.09, 1.0], **glass)
     off: dict[str, Any] = dict(metallic=0.0, porosity=0.0, roughness=0.15)
-    material(out, "common/lamp-white.rmat", "Headlamps, daytime and reversing lamps; the lamp3d of the node switches the light.", base_color=[0.88, 0.89, 0.90, 1.0], emission_color=[1.0, 0.95, 0.86], emission_strength=14.0, **off)
+    material(out, "common/lamp-white.rmat", "Headlamps, daytime and reversing lamps; the lamp3d of the node switches the light.", base_color=[0.42, 0.43, 0.45, 1.0], emission_color=[1.0, 0.95, 0.86], emission_strength=14.0, **off)
     material(out, "common/lamp-red.rmat", "Tail and brake lamps.", base_color=[0.42, 0.012, 0.010, 1.0], emission_color=[1.0, 0.05, 0.03], emission_strength=6.0, **off)
     material(out, "common/lamp-amber.rmat", "Indicators.", base_color=[0.60, 0.24, 0.03, 1.0], emission_color=[1.0, 0.45, 0.04], emission_strength=8.0, **off)
 

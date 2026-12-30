@@ -6,4 +6,6 @@
 # See front-disc.shape.yaml.
 shape: front-disc.shape.yaml
 cell-size: 0.005
+sharp: true
 simplify: 0.0005
+crease: 30

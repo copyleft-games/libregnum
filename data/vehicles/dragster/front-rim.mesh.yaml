@@ -6,4 +6,6 @@
 # See front-rim.shape.yaml.
 shape: front-rim.shape.yaml
 cell-size: 0.0052
+sharp: true
 simplify: 0.0005
+crease: 30
