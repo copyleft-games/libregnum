@@ -969,6 +969,26 @@ check 'power cable' "$(ctl power cable 16 15)" 'area: 1.5'
 check 'power presets' "$(ctl power presets wire3d -o json)" 'wire3d'
 check 'power show' "$(ctl power show check overlay=volts)" 'overlay: volts'
 
+# Vehicles.
+check 'vehicle list' "$(ctl vehicle list -o json)" '"vehicle-chassis"'
+check 'vehicle create' "$(ctl vehicle create vehicle-chassis 'location=[40,0,40]')" 'name: Chassis'
+check 'vehicle create surface' "$(ctl vehicle create surface-ice 'location=[40,-0.03,40]')" 'name: Ice'
+check 'vehicle info' "$(ctl vehicle info Chassis -o json)" '"curve"'
+check 'vehicle problems' "$(ctl vehicle problems)" 'vehicles: 1'
+check 'vehicle systems' "$(ctl vehicle systems Chassis preset=full)" 'said_by: its preset'
+check 'vehicle systems switch' "$(ctl vehicle systems Chassis fuel off)" 'said_by: the vehicle'
+check 'vehicle systems switch by name' "$(ctl vehicle systems Chassis system=fuel state=on -o json)" '"own" : "on"'
+check 'vehicle presets' "$(ctl vehicle presets)" 'Packed snow'
+ctl vehicle preset 'Ready to drive' --node Chassis >/dev/null
+"${ctl}" vehicle state Chassis >/dev/null 2>&1 && status=0 || status=$?
+check 'vehicle state needs a level that plays' "status=${status}" 'status=1'
+ctl run play.start >/dev/null
+sleep 1
+check 'vehicle drive' "$(ctl vehicle drive Chassis throttle=0.5 mode=drive)" 'throttle: 0.5'
+check 'vehicle state' "$(ctl vehicle state Chassis -o json)" '"running"'
+ctl run play.stop >/dev/null
+check 'vehicle show' "$(ctl vehicle show engine lines=false)" 'lines: false'
+
 # What lives.
 check 'life items' "$(ctl life items -o json)" '"life-deer"'
 check 'life create' "$(ctl life create life-deer 'location=[4,0,4]')" 'name: Deer'
@@ -1015,6 +1035,7 @@ else
 	check 'mcp initialize' "${out}" '"name":"libregnum-editor"'
 	check 'mcp tools/list' "${out}" '"name":"create_node"'
 	check 'mcp power tools' "${out}" '"name":"power_connect"'
+	check 'mcp vehicle tools' "${out}" '"name":"vehicle_drive"'
 	check 'mcp life tools' "${out}" '"name":"life_read"'
 	check 'mcp tilemap tools' "${out}" '"name":"paint_tiles"'
 	check 'mcp 0.8.1 tools' "${out}" '"name":"set_asset_meta"'

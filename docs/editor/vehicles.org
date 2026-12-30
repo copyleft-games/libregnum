@@ -1,0 +1,175 @@
+#+title: Vehicles in the Editor
+#+description: Create cars and road surfaces, the Vehicle panel (file, systems, engine, drive, check), lines in the viewport, presets, driving from the shell
+#+authors: Zach Podbielniak
+#+categories: libregnum editor vehicles
+
+* Vehicles in the Editor
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:overview.org][Editor Module]]* > Vehicles
+#+end_quote
+
+Put a car into a level, choose what of it is simulated, look at its engine, drive it, and see what is wrong. What a vehicle is made of is in [[file:../modules/automotive/index.org][Automotive]]; its two components are in [[file:../modules/automotive/component.org][Vehicles in a level]]. Since 0.46.
+
+[[file:images/vehicles.png]]
+
+/The hatchback while it plays. The lines are those of its file: orange is a driven axle, yellow the centre of mass./
+
+** A car that drives
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-start
+:END:
+1. Open a project, or save the level. The files of a car are put into the folder of the project.
+2. *Create > Vehicles > Asphalt* is a road of 20 by 20 m. Scale it, or use ground of your own that has a collider.
+3. *Create > Vehicles > Hatchback*.
+4. *Tools > Vehicles > Check the Vehicles* says what is still wrong.
+5. Play. The car stands with its engine running. In the Inspector, or from the shell, give it some throttle:
+
+#+begin_src bash
+lrgeditorctl run play.start
+lrgeditorctl vehicle drive hatchback throttle=0.6 steer=0.1
+lrgeditorctl vehicle state hatchback
+#+end_src
+
+To drive it with keys or a gamepad is the work of the game.
+
+** Add things
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-create
+:END:
+*Create > Vehicles*, or =lrgeditorctl vehicle create KIND=. =lrgeditorctl vehicle list= has the kinds.
+
+| Kind | |
+|------+-|
+| =vehicle-NAME= | a car with its model: one for each folder =NAME= of the vehicle folders that has a =NAME.rprefab= |
+| =vehicle-chassis= | a moving body, a box as its collider and four wheels, on the file of the hatchback: a begin for a car of your own |
+| =surface-asphalt=, =surface-wet-asphalt=, =surface-gravel=, =surface-packed-snow=, =surface-ice= | a plate of 20 by 20 m with a =drive-surface3d= |
+
+The vehicle folders are those of =LRG_VEHICLE_PATH=, your own, and the ones installed with the engine. A folder that you add is in the menu when the editor starts the next time.
+
+The meshes of a car are looked for in the project. So the first car of a kind brings its files along into =vehicles/= of the project, with those of the folders that it names. A file that is there already is never overwritten. Its =.vehicle.yaml= stays behind: a name in =vehicle-path= finds it. Undo takes the car out of the level, and leaves the files.
+
+** The panel
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-panel
+:END:
+On the right, a tab beside Life. *View > Panels > Vehicle*, or =lrgeditorctl vehicle show PAGE=. It is about the vehicle that is selected, or that a selected node belongs to. With none selected it stays at the last one, or takes the only one of the level.
+
+| Page | |
+|------+-|
+| File | mass and its centre, axles, which wheels are driven, engine, gearbox, tank, aids, and the button for the lines in the viewport |
+| Systems | [[#editor-vehicles-systems][what is simulated]] |
+| Engine | torque and power at full throttle, from idling to where it is cut; the most of both; the gears |
+| Drive | while the level plays: speed, revs, gear, fuel, and load and slip of each wheel, now and over the last ten seconds. A line in the revs is a change of gear. The colours of the wheels are beside their names, and the bar behind a name is how much of its grip is used |
+| Check | [[#editor-vehicles-check][what will not work]], and *Look Again*. A click goes there |
+
+[[file:images/vehicles-engine-latte.png]]
+
+/The engine of the hatchback./
+
+After Stop, the graphs stay until the next play.
+
+** Systems
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-systems
+:END:
+One check box for each [[file:../modules/automotive/systems.org][system]] that the engine knows. Below it is who decides:
+
+| Says | |
+|------+-|
+| the vehicle | its own =material-parts3d= |
+| its preset | =systems= of its =motor-vehicle3d=, the list at the top of the page |
+| a thing above it | the =material-parts3d= of a node above |
+| the level, the project | their =materials:= |
+| nobody says anything | it is off |
+
+The first in this table that says something counts. A click on a box writes the =material-parts3d= of the vehicle, as one undo step. *As Others Say* takes that back.
+
+[[file:images/vehicles-systems.png]]
+
+** Lines in the viewport
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-lines
+:END:
+The selected vehicle shows its axles, its wheels as circles, its tracks and its wheelbase on the road, and its centre of mass, with their sizes. They come from its file and not from its model. So a wheel of the model that is beside its circle stands in the wrong place. While the level plays they go with the car. *Tools > Vehicles > Show Axles and Wheels* turns them on and off.
+
+| Colour | |
+|--------+-|
+| orange | an axle that is driven |
+| blue | one that is not, and the wheelbase |
+| yellow | the centre of mass, and the line from it down to the road |
+
+** In the Inspector
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-inspector
+:END:
+- *Vehicle* (=vehicle-path=) lists the names of the vehicle folders and the =.vehicle.yaml= files of the project.
+- *Simulates* (=systems=) and *Gear lever* (=mode=) are lists.
+- *Driver aids* (=aids=) are check boxes. A dash in each means that the file of the vehicle decides. With the first click you decide.
+
+| Preset of =motor-vehicle3d= | |
+|-----------------------------+-|
+| Easy: all aids, nothing wears | =aids= all, =systems= simple |
+| As it was built | aids and systems as others say |
+| All systems, no aids | =systems= full, =aids= none |
+| For drifting | anti-lock brakes and steering help only |
+| Parked, engine off | lever in park, hand brake on |
+| Ready to drive | lever in drive, hand brake off |
+
+=drive-surface3d= has the presets Asphalt, Wet asphalt, Gravel, Packed snow and Ice, with the numbers of [[file:../modules/automotive/component.org::#auto-level-surface][its page]].
+
+** Check
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-check
+:END:
+| Kind | Severity | What to do |
+|------+----------+------------|
+| =no-body= | error | give the node of the vehicle a =rigid-body3d= |
+| =not-dynamic= | error | set its =body-kind= to =dynamic= |
+| =no-collider= | error | give the same node a =collider3d= |
+| =low-collider= | error | the collider reaches the road, and the car lies on it: let it end about as high as the floor of the car. A mesh as a collider is not looked at |
+| =loose-collider= | error | a collider on a node below the vehicle is no part of it: put it on the node of the vehicle, with an offset |
+| =no-file=, =missing-file=, =wrong-file= | error | choose another =vehicle-path=, or correct the file at the place that is named |
+| =plays-flat= | error | the level is played in 2D: set its default view to 3D |
+| =wrong-name= | warning | a node that looks like a wheel by its name, and that no axle has |
+| =wrong-aid= | warning | a word in =aids= that is no aid |
+| =scaled= | warning | the wheels keep the size of the file |
+| =no-wheels= | info | no node is called =hub-front-left= or the like, so no wheel is seen to turn |
+| =held= | info | it does not go at first: the lever is in park or neutral, or the hand brake is on |
+
+** From the shell
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-shell
+:END:
+#+begin_src bash
+lrgeditorctl vehicle list
+lrgeditorctl vehicle create vehicle-coupe 'location=[0,0,0]'
+lrgeditorctl vehicle info coupe
+lrgeditorctl vehicle systems coupe tire-heat on
+lrgeditorctl vehicle systems coupe preset=full
+lrgeditorctl vehicle preset 'For drifting' --node coupe
+lrgeditorctl vehicle problems
+#+end_src
+
+=vehicle drive= and =vehicle state= need a level that plays. What =vehicle drive= sets stays until it is set again. The level itself does not change. Methods and answers are in the [[file:ipc-protocol.org::#ipc-vehicle][IPC protocol]].
+
+** Actions
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-actions
+:END:
+Most are in *Tools > Vehicles* and *Create > Vehicles*. All are in the command palette, can have a shortcut, and run with =lrgeditorctl run=: =vehicle.show=, =vehicle.check=, =vehicle.lines=, =vehicle.systems-unsaid=, =vehicle.systems-simple=, =vehicle.systems-standard=, =vehicle.systems-full=, and one =vehicle.create-= for each thing to add, such as =vehicle.create-hatchback=, =vehicle.create-chassis= and =vehicle.create-surface-ice=.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-limits
+:END:
+- Nothing writes a =.vehicle.yaml=. Change it in a text editor; [[file:../modules/automotive/file-format.org][its keys]] are documented. The panel reads it again when the level changes, or with *Look Again*.
+- The wheels of the empty chassis are made once, from the file it has then.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-api
+:END:
+=LrgEditorVehiclePanel=: =lrg_editor_vehicle_panel_find()=, =lrg_editor_vehicle_panel_set_page()=, =lrg_editor_vehicle_panel_set_lines()=, =lrg_editor_vehicle_panel_record_overlay()=.

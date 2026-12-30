@@ -1407,6 +1407,26 @@ Electricity and machines of the open level ([[file:power.org][Power]]). =power.s
 
 PART is ={name, kind, node?, from?, to?, control?, volts, amps, watts, closed}=, and where it applies =bears_amps= and =kelvin= (cables), =astray= (amperes that do not come back), =level= (batteries, 0 to 1), =broken= and =harm=.
 
+** Vehicle methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-vehicle
+:END:
+Vehicles and roads of the open level ([[file:vehicles.org][Vehicles]]). =vehicle.show=, =vehicle.state= and =vehicle.drive= belong to the application (also headless), the others to the server itself. =node= is a vehicle or a part of it; without it the selected one is meant, or the only one of the level. Changes are one undo step each. =vehicle.state= and =vehicle.drive= need a level that plays, and change nothing of the level. Since 0.46.
+
+| Method | Params | Result |
+|--------+--------+--------|
+| =vehicle.list= |  | ={in_level: [{node, name, vehicle}], items: [{kind, label, what}], files: [NAME]}=; =files= are the names that =vehicle-path= can have |
+| =vehicle.info= | =node?= | ={node, name, vehicle, file, title, mass, centre, drives, tank, axles: [{name, along, height, track, radius, steer_degrees, driven, twin}], engine: {kind, displacement, cylinders, turbo, idle_rpm, limit_rpm, curve: [[rpm, N m, kW]]}, gearbox: {kind, forward, reverse_gears}, aids, preset, systems: [SYSTEM], findings: [FINDING]}=; =error= instead of what the file says when it cannot be read |
+| =vehicle.create= | =kind=, =location?=, =parent?= | ={node, name}=, selected; a car with a model puts its files into =vehicles/= of the project |
+| =vehicle.systems= | =node?=, =system?= with =state= (=on=, =off=, =unsaid=, or a boolean), =preset?= (=unsaid=, =simple=, =standard=, =full=) | ={node, name, preset, systems: [SYSTEM]}=; without a change it only answers |
+| =vehicle.problems= | =node?= (without it all vehicles of the level) | ={vehicles, findings: [FINDING]}= |
+| =vehicle.presets= | =type?= | ={TYPE: [NAME]}=; =air.preset= gives one to a node |
+| =vehicle.state= | =node?= | ={node, name, speed, kmh, rpm, gear, running, torque, fuel, forward, aside, controls: {throttle, brake, clutch, steer, hand_brake, ignition, starter, mode}, wheels: [{name, on_ground, load, slip, slip_degrees, grip_used, rpm}]}=; m/s, N m, l, N, and m/s^{2} for =forward= and =aside= |
+| =vehicle.drive= | =node?=, =throttle?=, =brake?=, =clutch?=, =hand_brake?= (0 to 1), =steer?= (-1 to 1), =ignition?=, =starter?=, =mode?= (=park=, =reverse=, =neutral=, =drive=, =manual=) | as =vehicle.state=; what is not named stays as it is |
+| =vehicle.show= | =page?= (=file=, =systems=, =engine=, =drive=, =check=), =lines?= | ={page, lines}= |
+
+SYSTEM is ={system, on, said_by, own, meaning, cost}=: =said_by= is =the vehicle=, =its preset=, =a thing above it=, =the level=, =the project= or =nobody=; =own= is the vehicle's own switch. FINDING is ={severity, kind, text, node?}=, worst first; the kinds are in [[file:vehicles.org::#editor-vehicles-check][Check]].
+
 ** Life methods
 :PROPERTIES:
 :CUSTOM_ID: ipc-life

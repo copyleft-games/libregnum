@@ -53,6 +53,7 @@
 #include "lrg-editor-inspector-panel.h"
 #include "lrg-editor-app-private.h"
 #include "../lrg-editor-air-private.h"
+#include "../lrg-editor-vehicle-private.h"
 #include "lrg-editor-hierarchy-panel.h"
 #include "../lrg-editor-node-source.h"
 #include "../../core/lrg-engine.h"
@@ -2001,6 +2002,27 @@ asset_items (LrgEditorInspectorPanel *self,
 	return items;
 }
 
+/* vehicle_items: the names of the vehicle folders, then the vehicle files of the project */
+static GPtrArray *
+vehicle_items (LrgEditorInspectorPanel *self)
+{
+	GPtrArray     *items = g_ptr_array_new_with_free_func (pick_item_free);
+	g_auto(GStrv)  names = editor_vehicle_names ();
+	GPtrArray     *entries = self->app != NULL && self->app->assets != NULL ? lrg_asset_database_get_entries (self->app->assets) : NULL;
+	guint          i;
+
+	for (i = 0; names[i] != NULL; i++)
+		pick_items_add (items, names[i], "name", names[i]);
+	for (i = 0; entries != NULL && i < entries->len; i++)
+	{
+		const gchar *path = lrg_asset_entry_get_path (g_ptr_array_index (entries, i));
+
+		if (g_str_has_suffix (path, ".vehicle.yaml"))
+			pick_items_add (items, path, "file", path);
+	}
+	return items;
+}
+
 static gboolean
 collect_node_item (LrgNode  *node,
                    gpointer  user_data)
@@ -2036,6 +2058,8 @@ reference_items (LrgEditorInspectorPanel *self,
 	g_autofree gchar *arg = NULL;
 
 	lrg_property_hint_split (hint, &kind, &arg);
+	if (g_strcmp0 (kind, "asset") == 0 && g_strcmp0 (arg, "vehicle") == 0)
+		return vehicle_items (self);
 	if (g_strcmp0 (kind, "asset") == 0)
 		return asset_items (self, arg);
 	if (g_strcmp0 (kind, "node-ref") == 0 || g_strcmp0 (kind, "object-ref") == 0)

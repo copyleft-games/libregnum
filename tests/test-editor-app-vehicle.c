@@ -1,0 +1,717 @@
+/* test-editor-app-vehicle.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Vehicles in lrgeditor, frame by frame without a window: the vehicle.* methods, what is
+ * added, what is found wrong, the switches of the systems, and the Vehicle panel while a
+ * car drives.
+ */
+
+#include "editor-app-fixture.h"
+#include <raylib.h>
+#include <math.h>
+
+#define ROAD \
+	"  - name: Road\n    transform: {location: [0, -0.5, 0]}\n    components:\n" \
+	"      - {type: rigid-body3d, props: {body-kind: static}}\n" \
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 400, half-extent-y: 0.5, half-extent-z: 400}}\n" \
+	"      - {type: drive-surface3d}\n"
+
+#define HUBS \
+	"      - name: hub-front-left\n        transform: {location: [1.3, 0.3, -0.75]}\n" \
+	"        children: [{name: wheel-front-left}]\n" \
+	"      - {name: hub-rear-right, transform: {location: [-1.3, 0.3, 0.75]}}\n"
+
+#define CAR(name, body, collider, vehicle, children) \
+	"  - name: " name "\n    components:\n" body collider \
+	"      - {type: motor-vehicle3d, props: {" vehicle "}}\n    children:\n" children
+
+#define MOVES "      - {type: rigid-body3d, props: {body-kind: dynamic}}\n"
+#define BOX   "      - {type: collider3d, props: {kind: box, half-extent-x: 1.9, half-extent-y: 0.35, half-extent-z: 0.8, offset-y: 0.75}}\n"
+
+#define LEVEL "type: level\nname: road\ndefault_view: 3d\nnodes:\n"
+#define DRIVE LEVEL ROAD CAR ("Car", MOVES, BOX, "vehicle-path: small", HUBS)
+
+static const gchar small_file[] =
+	"name: Small car\nmass: 1200\ncenter: [0.2, 0.5, 0]\ngearbox: {kind: automatic}\naxles:\n"
+	"  - {along: 1.3, driven: true, steer: 0.6}\n  - {along: -1.3}\n";
+
+static const gchar small_prefab[] =
+	"# its parts lie in vehicles/common/part.txt\ntype: prefab\nname: small\nnodes:\n  - name: small\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: dynamic}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 1.9, half-extent-y: 0.35, half-extent-z: 0.8, offset-y: 0.75}}\n"
+	"      - {type: motor-vehicle3d, props: {vehicle-path: small}}\n"
+	"    children:\n"
+	"      - {name: hub-front-left, transform: {location: [1.3, 0.3, -0.75]}}\n";
+
+static void
+put_file (const gchar *folder,
+          const gchar *name,
+          const gchar *text)
+{
+	g_autofree gchar *path = g_build_filename (folder, name, NULL);
+
+	g_assert_cmpint (g_mkdir_with_parents (folder, 0755), ==, 0);
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+}
+
+static void
+open_level (EditorAppFixture *f,
+            const gchar      *text)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+
+	if (lrg_editor_app_get_project_dir (f->app) == NULL)
+	{
+		g_assert_true (lrg_editor_app_new_project (f->app, f->project, "Road", &error));
+		g_assert_no_error (error);
+	}
+	path = g_build_filename (f->project, "levels", "road.rlevel", NULL);
+	g_assert_true (g_file_set_contents (path, text, -1, &error));
+	efx_ipc_ok (f, "{'id':1,'method':'level.open','params':{'path':'levels/road.rlevel','force':true}}");
+	efx_frames (f, 2);
+}
+
+static JsonObject *
+ask (EditorAppFixture  *f,
+     const gchar       *request,
+     JsonNode         **keep)
+{
+	g_clear_pointer (keep, json_node_unref);
+	*keep = efx_ipc_result (f, request);
+	return json_node_get_object (*keep);
+}
+
+static LrgNode *
+node (EditorAppFixture *f,
+      const gchar      *name)
+{
+	LrgNode *n = lrg_editor_find_node (f->editor, name);
+
+	g_assert_nonnull (n);
+	return n;
+}
+
+/* The one of @list whose @key is @name, or NULL. */
+static JsonObject *
+one (JsonObject  *o,
+     const gchar *list,
+     const gchar *key,
+     const gchar *name)
+{
+	JsonArray *a = json_object_get_array_member (o, list);
+	guint      i;
+
+	for (i = 0; i < json_array_get_length (a); i++)
+		if (g_strcmp0 (json_object_get_string_member (json_array_get_object_element (a, i), key), name) == 0)
+			return json_array_get_object_element (a, i);
+	return NULL;
+}
+
+static guint
+problems (EditorAppFixture *f,
+          const gchar      *kind)
+{
+	g_autoptr(JsonNode) keep = NULL;
+	JsonArray          *a = json_object_get_array_member (ask (f, "{'id':90,'method':'vehicle.problems'}", &keep), "findings");
+	guint               n = 0;
+	guint               i;
+
+	for (i = 0; i < json_array_get_length (a); i++)
+	{
+		JsonObject *o = json_array_get_object_element (a, i);
+
+		if (kind == NULL)
+			g_test_message ("%s: %s", json_object_get_string_member (o, "kind"), json_object_get_string_member (o, "text"));
+		n += kind == NULL || strcmp (json_object_get_string_member (o, "kind"), kind) == 0 ? 1u : 0u;
+	}
+	return n;
+}
+
+static void
+refuses (EditorAppFixture *f,
+         const gchar      *method,
+         const gchar      *params,
+         const gchar      *word)
+{
+	g_autofree gchar *request = g_strdup_printf ("{'id':91,'method':'%s','params':%s}", method, params);
+	g_autofree gchar *reply = efx_ipc (f, request);
+
+	if (strstr (reply, "\"error\"") == NULL || strstr (reply, word) == NULL)
+		g_error ("%s %s: %s", method, params, reply);
+}
+
+/* ----- Asking ----- */
+
+static void
+test_info (EditorAppFixture *f,
+           gconstpointer     data)
+{
+	g_autoptr(JsonNode)  keep = NULL;
+	g_autofree gchar    *before = NULL;
+	g_autofree gchar    *after = NULL;
+	const gchar * const *systems = lrg_vehicle_system_list ();
+	JsonObject          *o;
+	JsonObject          *engine;
+	JsonArray           *a;
+
+	open_level (f, DRIVE);
+	before = lrg_editor_serialize (f->editor);
+	o = ask (f, "{'id':2,'method':'vehicle.list'}", &keep);
+	g_assert_nonnull (one (o, "in_level", "name", "Car"));
+	g_assert_nonnull (one (o, "items", "kind", "vehicle-small"));
+	/* a real one, found in its folder */
+	g_assert_nonnull (one (o, "items", "kind", "vehicle-hatchback"));
+	g_assert_nonnull (one (o, "items", "kind", "surface-ice"));
+	/* folders that are no vehicle are none */
+	g_assert_null (one (o, "items", "kind", "vehicle-common"));
+
+	/* none is selected, and there is only one; a part of it is as good */
+	o = ask (f, "{'id':3,'method':'vehicle.info'}", &keep);
+	g_assert_cmpstr (json_object_get_string_member (o, "name"), ==, "Car");
+	o = ask (f, "{'id':4,'method':'vehicle.info','params':{'node':'Car/hub-front-left/wheel-front-left'}}", &keep);
+	g_assert_cmpstr (json_object_get_string_member (o, "name"), ==, "Car");
+	g_assert_cmpstr (json_object_get_string_member (o, "title"), ==, "Small car");
+	g_assert_cmpfloat (json_object_get_double_member (o, "mass"), ==, 1200.0);
+	g_assert_cmpstr (json_object_get_string_member (o, "drives"), ==, "the front wheels");
+	a = json_object_get_array_member (o, "axles");
+	g_assert_cmpuint (json_array_get_length (a), ==, 2);
+	g_assert_cmpstr (json_object_get_string_member (json_array_get_object_element (a, 0), "name"), ==, "front");
+	g_assert_cmpfloat (json_object_get_double_member (json_array_get_object_element (a, 0), "along"), ==, 1.3);
+	engine = json_object_get_object_member (o, "engine");
+	a = json_object_get_array_member (engine, "curve");
+	g_assert_cmpuint (json_array_get_length (a), ==, 21);
+	/* power is torque by turns */
+	a = json_array_get_array_element (a, 10);
+	g_assert_cmpfloat (fabs (json_array_get_double_element (a, 0) * json_array_get_double_element (a, 1) * G_PI / 30000.0 - json_array_get_double_element (a, 2)), <,
+	                   0.01 * json_array_get_double_element (a, 2));
+	g_assert_cmpfloat (json_array_get_double_element (a, 2), >, 5.0);
+	/* every system there is, and no other */
+	g_assert_cmpuint (json_array_get_length (json_object_get_array_member (o, "systems")), ==, g_strv_length ((gchar **) systems));
+	g_assert_nonnull (one (o, "systems", "system", systems[0]));
+	g_assert_cmpuint (json_array_get_length (json_object_get_array_member (o, "findings")), ==, 0);
+
+	refuses (f, "vehicle.info", "{'node':'Road'}", "no motor-vehicle3d");
+	refuses (f, "vehicle.info", "{'node':'Nobody'}", "Nobody");
+	refuses (f, "vehicle.state", "{}", "play");
+	refuses (f, "vehicle.drive", "{'throttle':1}", "play");
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+}
+
+/* The real files can be read, and nothing is wrong with the real cars. */
+static void
+test_real (EditorAppFixture *f,
+           gconstpointer     data)
+{
+	static const gchar *const names[] = { "hatchback", "coupe", "dragster" };
+	guint                     i;
+
+	for (i = 0; i < G_N_ELEMENTS (names); i++)
+	{
+		g_autoptr(JsonNode) keep = NULL;
+		g_autofree gchar   *path = g_strdup_printf ("vehicle-path: %s", names[i]);
+		g_autofree gchar   *text = g_strdup_printf (LEVEL ROAD CAR ("Car", MOVES, BOX, "%s", HUBS), path);
+		JsonObject         *o;
+
+		open_level (f, text);
+		o = ask (f, "{'id':2,'method':'vehicle.info'}", &keep);
+		g_assert_false (json_object_has_member (o, "error"));
+		g_assert_cmpfloat (json_object_get_double_member (o, "mass"), >, 500.0);
+		g_assert_cmpuint (problems (f, NULL), ==, 0);
+	}
+}
+
+/* ----- What is wrong ----- */
+
+static void
+test_problems (EditorAppFixture *f,
+               gconstpointer     data)
+{
+	static const struct { const gchar *level; const gchar *kind; } cases[] = {
+		{ LEVEL CAR ("Car", "", BOX, "vehicle-path: small", HUBS), "no-body" },
+		{ LEVEL CAR ("Car", "      - {type: rigid-body3d, props: {body-kind: kinematic}}\n", BOX, "vehicle-path: small", HUBS), "not-dynamic" },
+		{ LEVEL CAR ("Car", MOVES, "", "vehicle-path: small", HUBS), "no-collider" },
+		{ LEVEL CAR ("Car", MOVES, "      - {type: collider3d, props: {kind: box, half-extent-x: 1.9, half-extent-y: 0.7, half-extent-z: 0.8, offset-y: 0.7}}\n",
+		             "vehicle-path: small", HUBS), "low-collider" },
+		{ LEVEL CAR ("Car", MOVES, BOX, "vehicle-path: small",
+		             HUBS "      - name: Skirt\n        components:\n          - {type: collider3d, props: {kind: box, half-extent-x: 0.1, half-extent-y: 0.1, half-extent-z: 0.1}}\n"),
+		  "loose-collider" },
+		{ LEVEL CAR ("Car", MOVES, BOX, "mode: drive", HUBS), "no-file" },
+		{ LEVEL CAR ("Car", MOVES, BOX, "vehicle-path: spaceship", HUBS), "missing-file" },
+		{ LEVEL CAR ("Car", MOVES, BOX, "vehicle-path: cars/none.vehicle.yaml", HUBS), "missing-file" },
+		{ LEVEL CAR ("Car", MOVES, BOX, "vehicle-path: broken", HUBS), "wrong-file" },
+		{ LEVEL CAR ("Car", MOVES, BOX, "vehicle-path: small", HUBS "      - {name: hub-middle-left}\n"), "wrong-name" },
+		{ LEVEL CAR ("Car", MOVES, BOX, "vehicle-path: small", HUBS "      - {name: Wheel_Front_Left}\n"), "wrong-name" },
+		{ LEVEL CAR ("Car", MOVES, BOX, "vehicle-path: small", "      - {name: Seat}\n"), "no-wheels" },
+		{ LEVEL CAR ("Car", MOVES, BOX, "vehicle-path: small, aids: 'anti-lock, magic'", HUBS), "wrong-aid" },
+		{ LEVEL CAR ("Car", MOVES, BOX, "vehicle-path: small, mode: park", HUBS), "held" },
+		{ "type: level\nname: road\ndefault_view: 2d\nnodes:\n" CAR ("Car", MOVES, BOX, "vehicle-path: small", HUBS), "plays-flat" }
+	};
+	/* names that only look like those of wheels, a mesh that is known in the game, and a
+	 * body below that is another's */
+	static const gchar right[] =
+		LEVEL ROAD CAR ("Car", MOVES, BOX, "vehicle-path: small, aids: 'traction, stability'",
+		                HUBS "      - {name: wheel-arch-front}\n      - {name: hub-2-left}\n      - {name: wheelhouse}\n"
+		                "      - name: Flap\n        components:\n          - {type: rigid-body3d}\n          - {type: collider3d, props: {kind: box}}\n");
+	guint i;
+
+	open_level (f, right);
+	g_assert_cmpuint (problems (f, NULL), ==, 0);
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		open_level (f, cases[i].level);
+		if (problems (f, cases[i].kind) != 1u || problems (f, NULL) != 1u)
+			g_error ("case %u should find %s alone", i, cases[i].kind);
+	}
+	/* two cars: each has its own, and one can be asked for */
+	open_level (f, LEVEL CAR ("One", MOVES, "", "vehicle-path: small", HUBS) CAR ("Two", MOVES, BOX, "vehicle-path: small", HUBS));
+	g_assert_cmpuint (problems (f, NULL), ==, 1);
+	refuses (f, "vehicle.info", "{}", "Which one");
+	{
+		g_autoptr(JsonNode) keep = NULL;
+		JsonObject         *o = ask (f, "{'id':3,'method':'vehicle.problems','params':{'node':'Two'}}", &keep);
+
+		g_assert_cmpuint (json_array_get_length (json_object_get_array_member (o, "findings")), ==, 0);
+	}
+}
+
+/* A path is that of the level's folder, also when it plays, and not that of the program. */
+static void
+test_path (EditorAppFixture *f,
+           gconstpointer     data)
+{
+	g_autofree gchar   *folder = NULL;
+	g_autoptr(JsonNode) keep = NULL;
+
+	open_level (f, DRIVE);
+	folder = g_build_filename (f->project, "levels", "cars", NULL);
+	put_file (folder, "own.vehicle.yaml", small_file);
+	open_level (f, LEVEL ROAD CAR ("Car", MOVES, BOX, "vehicle-path: cars/own.vehicle.yaml", HUBS));
+	g_assert_cmpuint (problems (f, NULL), ==, 0);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.start"));
+	efx_frames (f, 10);
+	(void) ask (f, "{'id':3,'method':'vehicle.state'}", &keep);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.stop"));
+	efx_frames (f, 2);
+}
+
+/* ----- Adding ----- */
+
+static void
+test_create (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	g_autoptr(JsonNode)  keep = NULL;
+	g_autofree gchar    *before = NULL;
+	g_autofree gchar    *after = NULL;
+	g_autofree gchar    *copied = NULL;
+	g_autofree gchar    *common = NULL;
+	g_autofree gchar    *stays = NULL;
+	g_autofree gchar    *text = NULL;
+	JsonObject          *o;
+	JsonArray           *items;
+	LrgNode             *made;
+	guint                i;
+
+	open_level (f, LEVEL ROAD);
+	before = lrg_editor_serialize (f->editor);
+	copied = g_build_filename (f->project, "vehicles", "small", "small.rprefab", NULL);
+	common = g_build_filename (f->project, "vehicles", "common", "part.txt", NULL);
+	stays = g_build_filename (f->project, "vehicles", "small", "small.vehicle.yaml", NULL);
+
+	o = ask (f, "{'id':2,'method':'vehicle.create','params':{'kind':'vehicle-small','location':[5,0,-3]}}", &keep);
+	made = node (f, json_object_get_string_member (o, "node"));
+	g_assert_cmpfloat (lrg_node_get_location (made)->x, ==, 5.0f);
+	g_assert_cmpfloat (lrg_node_get_location (made)->z, ==, -3.0f);
+	g_assert_true (g_file_test (copied, G_FILE_TEST_EXISTS));
+	g_assert_true (g_file_test (common, G_FILE_TEST_EXISTS));
+	g_assert_false (g_file_test (stays, G_FILE_TEST_EXISTS));
+	g_assert_cmpuint (problems (f, NULL), ==, 0);
+	efx_ipc_ok (f, "{'id':3,'method':'edit.undo'}");
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+
+	/* what somebody changed in the project stays */
+	put_file (f->project, "vehicles/common/part.txt", "mine");
+	efx_ipc_ok (f, "{'id':4,'method':'vehicle.create','params':{'kind':'vehicle-small'}}");
+	g_assert_true (g_file_get_contents (common, &text, NULL, NULL));
+	g_assert_cmpstr (text, ==, "mine");
+	efx_ipc_ok (f, "{'id':5,'method':'edit.undo'}");
+
+	/* the others, by the action that the menu and the palette run; each is one step */
+	o = ask (f, "{'id':6,'method':'vehicle.list'}", &keep);
+	items = json_object_get_array_member (o, "items");
+	g_assert_cmpuint (json_array_get_length (items), >=, 7);
+	for (i = 0; i < json_array_get_length (items); i++)
+	{
+		const gchar      *kind = json_object_get_string_member (json_array_get_object_element (items, i), "kind");
+		g_autofree gchar *action = g_strconcat ("vehicle.create-", g_str_has_prefix (kind, "vehicle-") ? kind + 8 : kind, NULL);
+
+		/* the meshes of the real ones are for a run with a window */
+		if (g_str_has_prefix (kind, "vehicle-") && strcmp (kind, "vehicle-small") != 0 && strcmp (kind, "vehicle-chassis") != 0)
+			continue;
+		if (!lrg_editor_app_activate_action (f->app, action))
+			g_error ("no action %s", action);
+		made = lrg_editor_selection_get_primary (lrg_editor_get_selection (f->editor));
+		g_assert_nonnull (made);
+		if (g_str_has_prefix (kind, "surface-"))
+			g_assert_nonnull (lrg_node_find_component (made, "drive-surface3d"));
+		else
+			g_assert_nonnull (lrg_node_find_component (made, "motor-vehicle3d"));
+		if (problems (f, NULL) != 0)
+			g_error ("%s is made wrong", kind);
+		efx_ipc_ok (f, "{'id':7,'method':'edit.undo'}");
+		g_clear_pointer (&after, g_free);
+		after = lrg_editor_serialize (f->editor);
+		g_assert_cmpstr (before, ==, after);
+	}
+	refuses (f, "vehicle.create", "{'kind':'vehicle-boat'}", "vehicle.list");
+	refuses (f, "vehicle.create", "{'kind':'surface-ice','parent':'Nobody'}", "Nobody");
+}
+
+/* ----- Switches ----- */
+
+static gboolean
+is_on (EditorAppFixture *f,
+       const gchar      *system,
+       const gchar      *said_by)
+{
+	g_autoptr(JsonNode) keep = NULL;
+	JsonObject         *o = one (ask (f, "{'id':80,'method':'vehicle.systems','params':{'node':'Car'}}", &keep), "systems", "system", system);
+
+	g_assert_nonnull (o);
+	g_assert_cmpstr (json_object_get_string_member (o, "said_by"), ==, said_by);
+	return json_object_get_boolean_member (o, "on");
+}
+
+static void
+test_systems (EditorAppFixture *f,
+              gconstpointer     data)
+{
+	const gchar      *first = lrg_vehicle_system_list ()[0];
+	g_autofree gchar *before = NULL;
+	g_autofree gchar *after = NULL;
+	g_autofree gchar *on = g_strdup_printf ("{'id':2,'method':'vehicle.systems','params':{'node':'Car','system':'%s','state':'on'}}", first);
+	g_autofree gchar *off = g_strdup_printf ("{'id':2,'method':'vehicle.systems','params':{'node':'Car','system':'%s','state':'off'}}", first);
+	g_autofree gchar *unsaid = g_strdup_printf ("{'id':2,'method':'vehicle.systems','params':{'node':'Car','system':'%s','state':'unsaid'}}", first);
+
+	open_level (f, DRIVE);
+	before = lrg_editor_serialize (f->editor);
+	g_assert_false (is_on (f, first, "nobody"));
+	efx_ipc_ok (f, "{'id':3,'method':'vehicle.systems','params':{'node':'Car','preset':'full'}}");
+	g_assert_true (is_on (f, first, "its preset"));
+	/* its own switch counts before the preset */
+	efx_ipc_ok (f, off);
+	g_assert_false (is_on (f, first, "the vehicle"));
+	efx_ipc_ok (f, unsaid);
+	g_assert_true (is_on (f, first, "its preset"));
+	efx_ipc_ok (f, "{'id':4,'method':'edit.undo'}");
+	efx_ipc_ok (f, "{'id':4,'method':'edit.undo'}");
+	efx_ipc_ok (f, "{'id':4,'method':'edit.undo'}");
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+
+	/* both at once are one step */
+	{
+		g_autofree gchar *both = g_strdup_printf ("{'id':5,'method':'vehicle.systems','params':{'node':'Car','system':'%s','state':'on','preset':'simple'}}", first);
+
+		efx_ipc_ok (f, both);
+	}
+	g_assert_true (is_on (f, first, "the vehicle"));
+	efx_ipc_ok (f, "{'id':6,'method':'edit.undo'}");
+	g_clear_pointer (&after, g_free);
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+
+	refuses (f, "vehicle.systems", "{'node':'Car','system':'warp','state':'on'}", "warp");
+	refuses (f, "vehicle.systems", "{'node':'Car','system':'warp'}", "state");
+	refuses (f, "vehicle.systems", "{'node':'Car','preset':'most'}", "preset");
+	g_clear_pointer (&after, g_free);
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+	efx_ipc_ok (f, on);
+}
+
+/* ----- The panel ----- */
+
+static void
+test_panel (EditorAppFixture *f,
+            gconstpointer     data)
+{
+	static const gchar *const pages[] = { "file", "systems", "engine", "drive", "check" };
+	const gchar              *first = lrg_vehicle_system_list ()[0];
+	g_autofree gchar         *box = g_strconcat ("vehicle-system-", first, NULL);
+	g_autofree gchar         *clear = g_strconcat ("vehicle-clear-", first, NULL);
+	g_autoptr(LrgDebugDraw)   draw = lrg_debug_draw_new ();
+	LrgEditorVehiclePanel    *panel;
+	LrgWidget                *check;
+	guint                     i;
+
+	open_level (f, DRIVE);
+	panel = lrg_editor_vehicle_panel_find (f->app);
+	g_assert_nonnull (panel);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "vehicle.show"));
+	efx_frames (f, 2);
+	g_assert_nonnull (lrg_widget_get_parent (LRG_WIDGET (panel)));
+	for (i = 0; i < G_N_ELEMENTS (pages); i++)
+	{
+		g_autofree gchar *name = g_strconcat ("vehicle-page-", pages[i], NULL);
+
+		efx_click_widget (f, efx_find (f, name));
+		efx_frames (f, 2);
+		g_assert_cmpint (lrg_editor_vehicle_panel_get_page (panel), ==, (gint) i);
+	}
+
+	/* a box for every system; a click says it for this vehicle, the chip takes it back */
+	efx_ipc_ok (f, "{'id':2,'method':'vehicle.show','params':{'page':'systems'}}");
+	efx_frames (f, 3);
+	for (i = 0; lrg_vehicle_system_list ()[i] != NULL; i++)
+	{
+		g_autofree gchar *name = g_strconcat ("vehicle-system-", lrg_vehicle_system_list ()[i], NULL);
+
+		g_assert_nonnull (efx_find (f, name));
+	}
+	check = efx_find (f, box);
+	g_assert_false (lrg_checkbox_get_checked (LRG_CHECKBOX (check)));
+	efx_click_widget (f, check);
+	efx_frames (f, 3);
+	g_assert_true (is_on (f, first, "the vehicle"));
+	g_assert_true (lrg_checkbox_get_checked (LRG_CHECKBOX (check)));
+	efx_click_widget (f, efx_find (f, clear));
+	efx_frames (f, 3);
+	g_assert_false (is_on (f, first, "nobody"));
+	g_assert_false (lrg_checkbox_get_checked (LRG_CHECKBOX (check)));
+	/* the panel follows an undo as well */
+	efx_ipc_ok (f, "{'id':3,'method':'edit.undo'}");
+	efx_frames (f, 3);
+	g_usleep (250000);
+	efx_frames (f, 3);
+	g_assert_true (lrg_checkbox_get_checked (LRG_CHECKBOX (check)));
+	g_assert_true (lrg_editor_app_activate_action (f->app, "vehicle.systems-full"));
+	efx_ipc_ok (f, "{'id':4,'method':'edit.undo'}");
+
+	/* the lines are those of the selected one */
+	lrg_editor_selection_clear (lrg_editor_get_selection (f->editor));
+	efx_frames (f, 2);
+	g_assert_cmpuint (lrg_editor_vehicle_panel_record_overlay (panel, draw), ==, 0);
+	lrg_editor_select (f->editor, node (f, "Car/hub-rear-right"), FALSE);
+	efx_frames (f, 2);
+	/* two axles of 4 lines and 64 of circles, the wheelbase, and a ball on a line */
+	g_assert_cmpuint (lrg_editor_vehicle_panel_record_overlay (panel, draw), ==, 2u * (1u + 1u + 2u + 64u) + 3u);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "vehicle.lines"));
+	g_assert_false (lrg_editor_vehicle_panel_get_lines (panel));
+	g_assert_cmpuint (lrg_editor_vehicle_panel_record_overlay (panel, draw), ==, 0);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "vehicle.lines"));
+
+	g_assert_true (lrg_editor_app_activate_action (f->app, "vehicle.check"));
+	g_assert_cmpint (lrg_editor_vehicle_panel_get_page (panel), ==, LRG_EDITOR_VEHICLE_PAGE_CHECK);
+
+	/* another level, and one without a vehicle */
+	open_level (f, LEVEL ROAD);
+	efx_frames (f, 3);
+	g_assert_cmpuint (lrg_editor_vehicle_panel_record_overlay (panel, draw), ==, 0);
+}
+
+static void
+play_for (EditorAppFixture *f,
+          guint             frames)
+{
+	while (frames-- > 0)
+	{
+		efx_frame (f);
+		g_usleep (5000);
+	}
+}
+
+static void
+test_drive (EditorAppFixture *f,
+            gconstpointer     data)
+{
+	g_autoptr(JsonNode)      keep = NULL;
+	g_autoptr(LrgDebugDraw)  draw = lrg_debug_draw_new ();
+	g_autofree gchar        *before = NULL;
+	g_autofree gchar        *after = NULL;
+	LrgEditorVehiclePanel   *panel = lrg_editor_vehicle_panel_find (f->app);
+	JsonObject              *o;
+	gdouble                  fast;
+	guint                    n;
+
+	open_level (f, DRIVE);
+	before = lrg_editor_serialize (f->editor);
+	lrg_editor_select (f->editor, node (f, "Car"), FALSE);
+	efx_ipc_ok (f, "{'id':2,'method':'vehicle.show','params':{'page':'drive'}}");
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.start"));
+	play_for (f, 60);
+	o = ask (f, "{'id':3,'method':'vehicle.drive','params':{'throttle':1,'mode':'drive'}}", &keep);
+	g_assert_cmpfloat (json_object_get_double_member (json_object_get_object_member (o, "controls"), "throttle"), ==, 1.0);
+	g_assert_cmpuint (json_array_get_length (json_object_get_array_member (o, "wheels")), ==, 4);
+	play_for (f, 240);
+	o = ask (f, "{'id':4,'method':'vehicle.state','params':{'node':'Car'}}", &keep);
+	fast = json_object_get_double_member (o, "kmh");
+	{
+		g_autofree gchar *text = json_to_string (keep, FALSE);
+
+		g_test_message ("%s", text);
+	}
+	g_assert_cmpfloat (fast, >, 10.0);
+	g_assert_cmpfloat (json_object_get_double_member (o, "rpm"), >, 500.0);
+	g_assert_cmpint (json_object_get_int_member (o, "gear"), >=, 1);
+	/* the wheels bear the car between them */
+	g_assert_cmpfloat (json_object_get_double_member (one (o, "wheels", "name", "front-left"), "load"), >, 500.0);
+	n = lrg_editor_vehicle_panel_get_n_readings (panel);
+	g_assert_cmpuint (n, >, 5);
+	g_assert_cmpuint (lrg_editor_vehicle_panel_record_overlay (panel, draw), >, 0);
+
+	/* what is not named stays, and what is wrong changes nothing */
+	o = ask (f, "{'id':5,'method':'vehicle.drive','params':{'brake':1}}", &keep);
+	g_assert_cmpfloat (json_object_get_double_member (json_object_get_object_member (o, "controls"), "throttle"), ==, 1.0);
+	refuses (f, "vehicle.drive", "{'throttle':0.5,'brake':3}", "brake");
+	refuses (f, "vehicle.drive", "{'throttle':0.5,'mode':'warp'}", "mode");
+	o = ask (f, "{'id':6,'method':'vehicle.state'}", &keep);
+	g_assert_cmpfloat (json_object_get_double_member (json_object_get_object_member (o, "controls"), "throttle"), ==, 1.0);
+	efx_ipc_ok (f, "{'id':7,'method':'vehicle.drive','params':{'throttle':0,'brake':1}}");
+	play_for (f, 300);
+	o = ask (f, "{'id':8,'method':'vehicle.state'}", &keep);
+	g_assert_cmpfloat (json_object_get_double_member (o, "kmh"), <, 0.5 * fast);
+
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.stop"));
+	efx_frames (f, 3);
+	/* the graphs stay to be read, the level is as it was */
+	g_assert_cmpuint (lrg_editor_vehicle_panel_get_n_readings (panel), >=, n);
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+}
+
+/* ----- The Inspector ----- */
+
+static const gchar *
+said (EditorAppFixture *f,
+      const gchar      *key)
+{
+	const GValue *v = lrg_component_desc_get_value (lrg_node_find_component (node (f, "Car"), "motor-vehicle3d"), key);
+
+	return v != NULL && G_VALUE_HOLDS_STRING (v) ? g_value_get_string (v) : NULL;
+}
+
+/* Every property has a label, lists where there are lists, and presets. */
+static void
+test_inspector (EditorAppFixture *f,
+                gconstpointer     data)
+{
+	static const gchar *const parts[] = { "motor-vehicle3d", "drive-surface3d" };
+	LrgEditorInspectorPanel  *inspector;
+	LrgPropertyGrid          *grid;
+	LrgWidget                *box;
+	guint                     k;
+	guint                     i;
+
+	open_level (f, DRIVE);
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+	for (k = 0; k < G_N_ELEMENTS (parts); k++)
+	{
+		LrgNode                       *n = node (f, k == 0 ? "Car" : "Road");
+		g_autoptr(LrgEditorNodeSource) source = lrg_editor_node_source_new (f->editor, n, LRG_EDITOR_NODE_SECTION_COMPONENT, parts[k]);
+		g_autoptr(GObject)             part = g_object_new (k == 0 ? LRG_TYPE_MOTOR_VEHICLE_COMPONENT : LRG_TYPE_DRIVE_SURFACE_COMPONENT, NULL);
+		g_autofree GParamSpec        **specs = NULL;
+		g_autofree gchar              *name = g_strconcat ("inspector-preset-", parts[k], NULL);
+		LrgWidget                     *preset;
+		guint                          n_specs = 0;
+
+		specs = g_object_class_list_properties (G_OBJECT_GET_CLASS (part), &n_specs);
+		for (i = 0; i < n_specs; i++)
+		{
+			g_autoptr(LrgPropertyInfo) row = NULL;
+
+			if (specs[i]->owner_type != G_OBJECT_TYPE (part) || (specs[i]->flags & G_PARAM_WRITABLE) == 0)
+				continue;
+			row = lrg_property_source_find_property (LRG_PROPERTY_SOURCE (source), specs[i]->name);
+			if (row == NULL)
+				g_error ("%s has no row for %s", parts[k], specs[i]->name);
+			g_test_message ("%s: %s", specs[i]->name, lrg_property_info_get_label (row));
+			g_assert_true (g_ascii_isupper (lrg_property_info_get_label (row)[0]));
+		}
+		lrg_editor_select (f->editor, n, FALSE);
+		efx_frames (f, 3);
+		preset = efx_find (f, name);
+		g_assert_nonnull (preset);
+		g_assert_cmpuint (lrg_combo_box_get_n_items (LRG_COMBO_BOX (preset)), >=, 5);
+		/* each of them can be set */
+		for (i = 0; i < lrg_combo_box_get_n_items (LRG_COMBO_BOX (preset)); i++)
+			lrg_combo_box_set_selected (LRG_COMBO_BOX (preset), (gint) i);
+	}
+
+	/* the aids are boxes: grey while the file decides */
+	open_level (f, DRIVE);
+	lrg_editor_select (f->editor, node (f, "Car"), FALSE);
+	efx_frames (f, 3);
+	inspector = LRG_EDITOR_INSPECTOR_PANEL (lrg_dock_panel_get_child (lrg_dock_area_get_panel (lrg_editor_window_get_dock (lrg_editor_app_get_window (f->app)), "inspector")));
+	grid = lrg_editor_inspector_panel_get_grid (inspector, LRG_EDITOR_NODE_SECTION_COMPONENT, "motor-vehicle3d");
+	g_assert_nonnull (grid);
+	box = lrg_property_row_get_editor (lrg_property_grid_get_row (grid, "aids"));
+	g_assert_true (LRG_IS_VBOX (box));
+	g_assert_cmpuint (g_list_length (lrg_container_get_children (LRG_CONTAINER (box))), ==, 5);
+	g_assert_true (lrg_checkbox_get_inconsistent (LRG_CHECKBOX (lrg_container_get_child (LRG_CONTAINER (box), 0))));
+	for (i = 0; i < 5; i++)
+	{
+		lrg_checkbox_set_checked (LRG_CHECKBOX (lrg_container_get_child (LRG_CONTAINER (box), i)), TRUE);
+		efx_frames (f, 2);
+		if (i == 0)
+			g_assert_cmpstr (said (f, "aids"), ==, "anti-lock");
+		if (i == 1)
+			g_assert_cmpstr (said (f, "aids"), ==, "anti-lock, traction");
+	}
+	g_assert_cmpstr (said (f, "aids"), ==, "all");
+	g_assert_false (lrg_checkbox_get_inconsistent (LRG_CHECKBOX (lrg_container_get_child (LRG_CONTAINER (box), 0))));
+	for (i = 0; i < 5; i++)
+	{
+		lrg_checkbox_set_checked (LRG_CHECKBOX (lrg_container_get_child (LRG_CONTAINER (box), i)), FALSE);
+		efx_frames (f, 2);
+	}
+	g_assert_cmpstr (said (f, "aids"), ==, "none");
+	efx_ipc_ok (f, "{'id':2,'method':'edit.undo'}");
+	g_assert_cmpstr (said (f, "aids"), ==, "steer-help");
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_autofree gchar *here = NULL;
+	g_autofree gchar *common = NULL;
+	g_autofree gchar *own = NULL;
+	g_autofree gchar *broken = NULL;
+	g_autofree gchar *path = NULL;
+	gint              status;
+
+	g_test_init (&argc, &argv, NULL);
+	/* a vehicle without meshes, before those that are real */
+	here = g_dir_make_tmp ("lrg-vehicles-XXXXXX", NULL);
+	g_assert_nonnull (here);
+	common = g_build_filename (here, "common", NULL);
+	own = g_build_filename (here, "small", NULL);
+	broken = g_build_filename (here, "broken", NULL);
+	put_file (common, "part.txt", "common\n");
+	put_file (own, "small.vehicle.yaml", small_file);
+	put_file (own, "small.rprefab", small_prefab);
+	put_file (broken, "broken.vehicle.yaml", "name: Broken\naxles: 7\n");
+	path = g_strconcat (here, G_SEARCHPATH_SEPARATOR_S, g_test_get_dir (G_TEST_DIST), "/../data/vehicles", NULL);
+	g_setenv ("LRG_VEHICLE_PATH", path, TRUE);
+
+	g_test_add ("/editor-app-vehicle/info", EditorAppFixture, NULL, efx_setup, test_info, efx_teardown);
+	g_test_add ("/editor-app-vehicle/real", EditorAppFixture, NULL, efx_setup, test_real, efx_teardown);
+	g_test_add ("/editor-app-vehicle/problems", EditorAppFixture, NULL, efx_setup, test_problems, efx_teardown);
+	g_test_add ("/editor-app-vehicle/path", EditorAppFixture, NULL, efx_setup, test_path, efx_teardown);
+	g_test_add ("/editor-app-vehicle/create", EditorAppFixture, NULL, efx_setup, test_create, efx_teardown);
+	g_test_add ("/editor-app-vehicle/systems", EditorAppFixture, NULL, efx_setup, test_systems, efx_teardown);
+	g_test_add ("/editor-app-vehicle/inspector", EditorAppFixture, NULL, efx_setup, test_inspector, efx_teardown);
+	g_test_add ("/editor-app-vehicle/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
+	g_test_add ("/editor-app-vehicle/drive", EditorAppFixture, NULL, efx_setup, test_drive, efx_teardown);
+	status = g_test_run ();
+	efx_rm_rf (here);
+	return status;
+}
