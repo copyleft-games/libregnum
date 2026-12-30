@@ -18,4 +18,4 @@ shape:
         - {type: box, size: [0.004, 0.004, 0.082], location: [0, 0.018, 0]}
     - {type: box, size: [0.006, 0.048, 0.05], location: [0.014, 0, 0], color: [0.42, 0.42, 0.44]}
     - {type: capsule, from: [0.016, 0, 0], to: [0.05, 0.08, 0], radius: 0.007, color: [0.42, 0.42, 0.44]}
-    - {type: capsule, from: [0.05, 0.08, 0], to: [0.0162, 0.5009, 0], radius: 0.007, color: [0.42, 0.42, 0.44]}
+    - {type: capsule, from: [0.05, 0.08, 0], to: [-0.1634, 0.4249, 0], radius: 0.007, color: [0.42, 0.42, 0.44]}

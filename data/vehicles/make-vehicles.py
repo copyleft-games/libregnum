@@ -611,7 +611,7 @@ class Car(object):
     def pedal(self, z: float, wide: float, high: float) -> tuple[Any, float, Shape]:
         """Place, turn about Z and shape of a pedal: +X is the way it is pressed, the origin the middle of its face."""
         dx, dy = self.dash
-        px: float = self.hip[0] + 0.85
+        px: float = self.hip[0] + 0.80
         py: float = max(self.hip[1] - 0.30, self.floor + 0.065 + high / 2 + 0.03)
         turn: float = -0.40
         # its arm goes up into the dashboard
@@ -1116,7 +1116,7 @@ def hatchback() -> Car:
         intakes=[box((0.6, 0.15, 1.10), (2.0, 0.345, 0), round_=0.04), box((0.6, 0.050, 0.92), (2.0, 0.600, 0), round_=0.02),
                  mirror(box((0.6, 0.12, 0.16), (1.95, 0.345, 0.69), round_=0.035))],
         slats=slats, diffuser=[box((0.4, 0.10, 0.95), (-1.98, 0.27, 0), round_=0.03)], fins=[mirror(box((0.6, 0.3, 0.010), (-1.98, 0.27, 0.08 + 0.16 * i))) for i in range(3)],
-        cabin_x=(-0.98, 0.93), engine_at=(1.42, 0.55, 0.0), shelf=(0.40, -1.55, 0.93), dash=(0.60, 0.945), driver=-0.36, hip=(-0.36, 0.52),
+        cabin_x=(-0.98, 0.93), engine_at=(1.42, 0.55, 0.0), shelf=(0.40, -1.55, 0.93), dash=(0.60, 0.945), driver=-0.36, hip=(-0.115, 0.52),
         wheel_at=(0.37, 0.88), column=1.12, rear_seat=(-1.00, 0.55, 1), mirror_in=(0.23, 1.335),
         wipers=(-0.62, -0.05), wiper_length=(0.60, 0.50),
         exhaust=exhaust_pipe([(0.9, 0.19, 0.12), (-1.0, 0.19, 0.12), (-1.35, 0.27, 0.40), (-1.99, 0.245, 0.52)], 0.022, (-1.66, 0.27, 0.40), (0.42, 0.15, 0.24), 0.030),
@@ -1154,8 +1154,8 @@ def coupe() -> Car:
         handle=(-0.58, 0.80, 0.893), arm=0.55, arm_at=(-0.14, 0.77), mirror_at=(0.19, 0.905, 0.79),
         intakes=[box((0.7, 0.20, 1.02), (2.0, 0.33, 0), round_=0.06), mirror(box((0.7, 0.17, 0.20), (1.95, 0.335, 0.70), rot=(0.25, 0, 0), round_=0.04))],
         slats=slats, diffuser=[box((0.5, 0.15, 1.05), (-2.05, 0.25, 0), round_=0.04)], fins=[mirror(box((0.6, 0.4, 0.010), (-2.05, 0.27, 0.09 + 0.17 * i))) for i in range(3)],
-        cabin_x=(-1.12, 0.62), engine_at=(1.05, 0.50, 0.0), shelf=(0.62, -1.42, 0.86), dash=(0.27, 0.865), driver=-0.37, hip=(-0.62, 0.42),
-        wheel_at=(0.03, 0.805), column=1.25, rear_seat=(-1.10, 0.48, 0.82), mirror_in=(-0.17, 1.165),
+        cabin_x=(-1.12, 0.62), engine_at=(1.05, 0.50, 0.0), shelf=(0.62, -1.42, 0.86), dash=(0.27, 0.865), driver=-0.35, hip=(-0.44, 0.36),
+        wheel_at=(0.045, 0.735), column=1.25, rear_seat=(-1.10, 0.48, 0.82), mirror_in=(-0.17, 1.165),
         wipers=(-0.60, -0.04), wiper_length=(0.58, 0.50),
         exhaust=exhaust_pipe([(0.6, 0.165, 0.10), (-1.0, 0.165, 0.10), (-1.45, 0.24, 0.30), (-2.08, 0.235, 0.40)], 0.030, (-1.72, 0.25, 0.34), (0.40, 0.15, 0.30), 0.044),
         rim_material="vehicles/common/rim-dark.rmat", caliper_material="vehicles/common/caliper-red.rmat",
@@ -1226,8 +1226,8 @@ def dragster() -> Car:
         handle=(-0.48, 0.865, 0.885), arm=0.60, arm_at=(-0.02, 0.775), mirror_at=(0.33, 0.995, 0.80),
         intakes=[box((0.8, 0.135, 0.86), (2.1, 0.715, 0), round_=0.03), box((0.8, 0.13, 1.25), (2.1, 0.33, 0), round_=0.04)],
         slats=slats, diffuser=[box((0.5, 0.09, 0.9), (-2.25, 0.28, 0), round_=0.03)], fins=[mirror(box((0.6, 0.3, 0.010), (-2.25, 0.27, 0.10 + 0.2 * i))) for i in range(2)],
-        cabin_x=(-0.80, 0.74), engine_at=(1.28, 0.56, 0.0), shelf=(0.55, -1.32, 0.90), dash=(0.40, 0.945), driver=-0.36, hip=(-0.46, 0.46),
-        wheel_at=(0.15, 0.88), column=1.20, rear_seat=None, mirror_in=(0.05, 1.262),
+        cabin_x=(-0.80, 0.74), engine_at=(1.28, 0.56, 0.0), shelf=(0.55, -1.32, 0.90), dash=(0.40, 0.945), driver=-0.36, hip=(-0.315, 0.46),
+        wheel_at=(0.17, 0.83), column=1.20, rear_seat=None, mirror_in=(0.05, 1.262),
         wipers=(-0.61, -0.05), wiper_length=(0.56, 0.48),
         exhaust=exhaust_pipe([(0.9, 0.185, 0.30), (-0.55, 0.185, 0.36), (-0.75, 0.185, 0.36), (-0.95, 0.170, 0.36)], 0.042, (-0.25, 0.185, 0.35), (0.60, 0.11, 0.18), 0.050),
         rim_material="vehicles/common/alloy.rmat", caliper_material="vehicles/common/metal.rmat",

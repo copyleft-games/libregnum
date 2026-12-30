@@ -373,43 +373,43 @@ nodes:
             children:
               - name: gauge-revs
                 guid: 9e0a0002-0000-4000-8000-000000000038
-                transform: {location: [0.036, 0, -0.432], rotation: [0, 0, 1.45]}
+                transform: {location: [0.036, 0, -0.412], rotation: [0, 0, 1.45]}
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.046, height: 0.004}}
               - name: gauge-speed
                 guid: 9e0a0002-0000-4000-8000-000000000039
-                transform: {location: [0.036, 0, -0.308], rotation: [0, 0, 1.45]}
+                transform: {location: [0.036, 0, -0.288], rotation: [0, 0, 1.45]}
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.046, height: 0.004}}
               - name: gauge-water
                 guid: 9e0a0002-0000-4000-8000-00000000003a
-                transform: {location: [0.036, -0.014, -0.516], rotation: [0, 0, 1.45]}
+                transform: {location: [0.036, -0.014, -0.496], rotation: [0, 0, 1.45]}
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.024, height: 0.004}}
               - name: gauge-fuel
                 guid: 9e0a0002-0000-4000-8000-00000000003b
-                transform: {location: [0.036, -0.014, -0.224], rotation: [0, 0, 1.45]}
+                transform: {location: [0.036, -0.014, -0.204], rotation: [0, 0, 1.45]}
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.024, height: 0.004}}
           - name: steering-wheel
             guid: 9e0a0002-0000-4000-8000-00000000003c
-            transform: {location: [0.03, 0.805, -0.37], rotation: [0, 0, 1.25]}
+            transform: {location: [0.045, 0.735, -0.35], rotation: [0, 0, 1.25]}
             visual: {kind: mesh_asset, asset: vehicles/common/steering-wheel-sport.mesh.yaml, material: vehicles/common/leather.rmat}
           - name: pedal-throttle
             guid: 9e0a0002-0000-4000-8000-00000000003d
-            transform: {location: [0.23, 0.29, -0.275], rotation: [0, 0, -0.4]}
+            transform: {location: [0.36, 0.29, -0.255], rotation: [0, 0, -0.4]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/pedal-throttle.mesh.yaml, material: vehicles/common/trim.rmat}
           - name: pedal-brake
             guid: 9e0a0002-0000-4000-8000-00000000003e
-            transform: {location: [0.23, 0.255, -0.39], rotation: [0, 0, -0.4]}
+            transform: {location: [0.36, 0.255, -0.37], rotation: [0, 0, -0.4]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/pedal-brake.mesh.yaml, material: vehicles/common/trim.rmat}
           - name: gear-lever
             guid: 9e0a0002-0000-4000-8000-00000000003f
-            transform: {location: [-0.27, 0.57, 0]}
+            transform: {location: [-0.09, 0.57, 0]}
             visual: {kind: mesh_asset, asset: vehicles/common/gear-lever.mesh.yaml, material: vehicles/common/leather.rmat}
           - name: seat-left
             guid: 9e0a0002-0000-4000-8000-000000000040
-            transform: {location: [-0.62, 0.42, -0.37]}
+            transform: {location: [-0.44, 0.36, -0.35]}
             visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cloth.rmat}
           - name: seat-right
             guid: 9e0a0002-0000-4000-8000-000000000041
-            transform: {location: [-0.62, 0.42, 0.37]}
+            transform: {location: [-0.44, 0.36, 0.35]}
             visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cloth.rmat}
           - name: seat-rear
             guid: 9e0a0002-0000-4000-8000-000000000042
@@ -427,7 +427,7 @@ nodes:
           # where the hips of the driver belong
           - name: driver
             guid: 9e0a0002-0000-4000-8000-000000000045
-            transform: {location: [-0.62, 0.42, -0.37]}
+            transform: {location: [-0.44, 0.36, -0.35]}
           - name: exhaust-pipe
             guid: 9e0a0002-0000-4000-8000-000000000046
             visual: {kind: mesh_asset, asset: vehicles/coupe/exhaust-pipe.mesh.yaml, material: vehicles/common/metal.rmat}
