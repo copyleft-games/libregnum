@@ -5,5 +5,5 @@
 #
 # See body-trim.shape.yaml.
 shape: body-trim.shape.yaml
-cell-size: 0.009
+cell-size: 0.0075
 simplify: 0.0007

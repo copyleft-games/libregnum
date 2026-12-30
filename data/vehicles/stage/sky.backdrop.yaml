@@ -5,7 +5,7 @@
 #
 # An afternoon with some clouds: paint needs something to mirror.
 sky: cloudy
-scenery: meadow
+scenery: city
 foreground: false
 time-of-day: 16.2
 sun-heading: 60.0

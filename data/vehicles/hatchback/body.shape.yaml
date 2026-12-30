@@ -171,17 +171,20 @@ shape:
     - type: intersect
       children:
         - type: intersect
-          smooth: 0.03
           children:
-            - {type: plane, normal: [-0.0183, -0.9998, 0], offset: -0.9581}
-            - {type: plane, normal: [0.5321, 0.8467, 0], offset: 1.2117}
-            - {type: plane, normal: [0.0201, 0.9998, 0], offset: 1.3262}
-            - {type: plane, normal: [-0.0424, 0.9991, 0], offset: 1.3534}
-            - {type: plane, normal: [-0.8215, 0.5702, 0], offset: 1.761}
-        - type: union
-          children:
-            - {type: plane, normal: [0, 0, -1], offset: -0.4}
-            - {type: plane, normal: [0, 0, 1], offset: -0.4}
+            - type: intersect
+              smooth: 0.03
+              children:
+                - {type: plane, normal: [-0.0183, -0.9998, 0], offset: -0.9581}
+                - {type: plane, normal: [0.5321, 0.8467, 0], offset: 1.2117}
+                - {type: plane, normal: [0.0201, 0.9998, 0], offset: 1.3262}
+                - {type: plane, normal: [-0.0424, 0.9991, 0], offset: 1.3534}
+                - {type: plane, normal: [-0.8215, 0.5702, 0], offset: 1.761}
+            - type: union
+              children:
+                - {type: plane, normal: [0, 0, -1], offset: -0.4}
+                - {type: plane, normal: [0, 0, 1], offset: -0.4}
+        - {type: plane, normal: [1, 0, 0], offset: -0.43}
     - type: intersect
       children:
         - {type: plane, normal: [1, 0, 0], offset: 1.035}

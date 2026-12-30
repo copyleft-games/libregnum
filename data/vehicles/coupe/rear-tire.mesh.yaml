@@ -5,7 +5,7 @@
 #
 # See rear-tire.shape.yaml.
 shape: rear-tire.shape.yaml
-cell-size: 0.0058
+cell-size: 0.0074
 sharp: true
 simplify: 0.0018
 crease: 30
