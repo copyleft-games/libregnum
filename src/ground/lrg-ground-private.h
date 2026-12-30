@@ -8,6 +8,7 @@
 #pragma once
 
 #include "lrg-ground.h"
+#include "lrg-ground-shape.h"
 #include "lrg-ground-tool.h"
 
 G_BEGIN_DECLS
@@ -183,6 +184,29 @@ G_GNUC_INTERNAL gboolean _lrg_ground_read_damp (LrgGround         *self,
                                                 guint              n_x,
                                                 guint              n_z,
                                                 LrgGroundDampCell *cells);
+
+/* As lrg_ground_set_shape() with a shape that is right, for an editor that looks at it: makes the
+ * tiles where the shape before was another, so that what draws the ground sees them change. */
+G_GNUC_INTERNAL gboolean _lrg_ground_change_shape (LrgGround *self, LrgGroundShape *shape, GError **error);
+/* kg of each soil in the columns that were shaped: by the cover, and as they are now */
+/* What is another than by nature.  Heights are of whole columns. */
+typedef struct
+{
+	guint   columns;
+	gdouble deepest;                /* m below its nature */
+	gdouble highest;                /* m over it */
+	gdouble gone;                   /* m3 that went down */
+	gdouble risen;                  /* m3 that came up */
+	gdouble low[2];                 /* m, where columns went down by 5 mm or more */
+	gdouble high[2];                /* less than @low: none did */
+} LrgGroundChange;
+
+G_GNUC_INTERNAL void _lrg_ground_compare (LrgGround *self, LrgGroundChange *out);
+/* Whether the nearest column was shaped */
+G_GNUC_INTERNAL gboolean _lrg_ground_is_shaped (LrgGround *self, gdouble x, gdouble z);
+/* What a tile takes */
+G_GNUC_INTERNAL gsize _lrg_ground_get_tile_bytes (void);
+G_GNUC_INTERNAL void _lrg_ground_weigh_shape (LrgGround *self, gdouble before[LRG_GROUND_SOILS], gdouble now[LRG_GROUND_SOILS]);
 
 /* Another number whenever anything in it is another */
 G_GNUC_INTERNAL guint _lrg_ground_get_revision (LrgGround *self);

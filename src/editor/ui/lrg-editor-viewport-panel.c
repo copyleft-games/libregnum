@@ -882,12 +882,15 @@ overlay_paint (LrgCustomWidget *widget,
 	if (lrg_editor_vehicle_panel_find (app) != NULL)
 		(void) lrg_editor_vehicle_panel_paint (lrg_editor_vehicle_panel_find (app), list, theme, &view, ox, oy, scale);
 
+	/* Where ground and its beds end, and the ring of its brush */
+	(void) editor_ground_panel_paint (app, list, theme, &view, ox, oy, scale);
+
 	/* Skeletons and IK targets of the selected animated nodes */
 	paint_anim_overlay (self, list, theme, &view, ox, oy, scale);
 
 	/* The transform gizmo (every viewport shows it, through its camera);
 	 * hidden while a terrain or sculpting brush owns the left button */
-	if ((overlays & LRG_EDITOR_VIEW_OVERLAY_GIZMOS) && sculpt_tools (self) == NULL && !lrg_editor_view_state_get_tile_mode (app->view) &&
+	if ((overlays & LRG_EDITOR_VIEW_OVERLAY_GIZMOS) && sculpt_tools (self) == NULL && !editor_ground_panel_is_active (app) && !lrg_editor_view_state_get_tile_mode (app->view) &&
 	    (terrain_tools (self) == NULL || !lrg_editor_terrain_panel_get_brush_active (terrain_tools (self))))
 		lrg_editor_gizmo_paint_transform (list, app->gizmo, lrg_editor_get_tool (app->editor), &view, ox, oy, scale);
 
@@ -1774,6 +1777,16 @@ on_pointer_press (LrgViewport       *viewport,
 		}
 		return;
 	}
+	/* ... a stroke of the ground ... */
+	if (editor_ground_panel_is_held (app))
+	{
+		if (button != (gint) GRL_MOUSE_BUTTON_LEFT)
+		{
+			editor_ground_panel_release (app, FALSE);
+			mark_dirty (self);
+		}
+		return;
+	}
 	/* ... and a terrain stroke or water point drag */
 	if (self->terrain_drag)
 	{
@@ -1843,6 +1856,17 @@ on_pointer_press (LrgViewport       *viewport,
 	{
 		current_view (self, &view);
 		if (lrg_editor_destruction_panel_viewport_press (lrg_editor_destruction_panel_find (self->app), &view, u, v))
+		{
+			mark_dirty (self);
+			return;
+		}
+	}
+
+	/* The tools of the ground (Alt navigates) */
+	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && !(mods & LRG_INPUT_MODIFIER_ALT) && editor_ground_panel_is_active (app))
+	{
+		current_view (self, &view);
+		if (editor_ground_panel_press (app, &view, u, v, mods))
 		{
 			mark_dirty (self);
 			return;
@@ -1933,6 +1957,13 @@ on_pointer_move (LrgViewport *viewport,
 		return;
 
 	if (lrg_editor_viewport_nav_pointer_move (app->nav, u, v, dx, dy, self->mods))
+		return;
+
+	/* The ring of the ground's brush, and its stroke; its panel says what lies there */
+	current_view (self, &view);
+	if (editor_ground_panel_move (app, &view, u, v, self->mods))
+		mark_dirty (self);
+	if (editor_ground_panel_is_held (app))
 		return;
 
 	/* The ring of the sculpting brush, and its stroke */
@@ -2088,6 +2119,17 @@ on_pointer_release (LrgViewport       *viewport,
 		tile_finish (self, node, TRUE);
 		return;
 	}
+	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && editor_ground_panel_is_held (app))
+	{
+		LrgEditorView view;
+
+		/* the release carries the last motion */
+		current_view (self, &view);
+		(void) editor_ground_panel_move (app, &view, u, v, mods);
+		editor_ground_panel_release (app, TRUE);
+		mark_dirty (self);
+		return;
+	}
 	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && self->sculpt_drag)
 	{
 		if (lrg_editor_sculpt_panel_find (app) != NULL)
@@ -2205,6 +2247,12 @@ on_key (LrgViewport       *viewport,
 		mark_dirty (self);
 		return TRUE;
 	}
+	/* The ground ([ ] radius, Escape cancels, drops a dry run, puts the tool away) */
+	if (editor_ground_panel_key (app, key, mods))
+	{
+		mark_dirty (self);
+		return TRUE;
+	}
 	/* Terrain brush keys ([ ] radius, Escape cancels a stroke) */
 	if (terrain_tools (self) != NULL && lrg_editor_terrain_panel_viewport_key (terrain_tools (self), key, mods))
 	{
@@ -2274,6 +2322,7 @@ lrg_editor_viewport_panel_handle_event (LrgWidget        *widget,
 		self->hovered = FALSE;
 		if (is_active (self))
 			self->app->tile_hover_valid = FALSE;
+		editor_ground_panel_leave (self->app);
 		if (terrain_tools (self) != NULL && !self->terrain_drag)
 		{
 			lrg_editor_terrain_panel_viewport_leave (terrain_tools (self));
@@ -3325,6 +3374,9 @@ editor_viewport_panel_tick (LrgEditorViewportPanel *self,
 	if (self->app == NULL)
 		return;
 	lrg_editor_viewport_nav_tick (self->app->nav, dt);
+
+	/* so does the ground, and what slides on it */
+	editor_ground_panel_tick (self->app, dt);
 
 	/* A held terrain brush keeps dabbing while the pointer rests */
 	if (terrain_tools (self) != NULL && lrg_editor_terrain_panel_viewport_tick (terrain_tools (self), dt))

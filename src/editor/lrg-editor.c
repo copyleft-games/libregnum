@@ -24,6 +24,7 @@
 
 #include "lrg-editor.h"
 #include "lrg-editor-command-private.h"
+#include "lrg-editor-ground-private.h"
 #include "lrg-editor-selection.h"
 #include "lrg-editor-math.h"
 #include "lrg-editor-sculptor.h"
@@ -654,6 +655,9 @@ lrg_editor_save_level (LrgEditor    *self,
 	/* The sculpts are part of the document. One that cannot be written does
 	 * not keep the level from its file, but then nothing counts as saved. */
 	lrg_editor_sculptor_save_all (self, &sculpts);
+	/* what shapes its ground lies beside it: neither goes without the other */
+	if (!editor_ground_save (self, path, error))
+		return FALSE;
 
 	ser = lrg_level_serializer_new ();
 	if (!lrg_level_serializer_save_to_file (ser, self->level, path, error))

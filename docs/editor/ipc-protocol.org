@@ -1427,6 +1427,28 @@ Vehicles and roads of the open level ([[file:vehicles.org][Vehicles]]). =vehicle
 
 SYSTEM is ={system, on, said_by, own, meaning, cost}=: =said_by= is =the vehicle=, =its preset=, =a thing above it=, =the level=, =the project= or =nobody=; =own= is the vehicle's own switch. FINDING is ={severity, kind, text, node?}=, worst first; the kinds are in [[file:vehicles.org::#editor-vehicles-check][Check]].
 
+** Ground methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-ground
+:END:
+Ground that gives of the open level ([[file:ground.org][Ground]]). =ground.show= belongs to the application (also headless), the others to the server itself. Places are =[x, z]= in the world, in metres. They are about the first =ground3d= of the level, and fail with =not-found= when there is none. =ground.create=, =ground.stroke= and =ground.clear= are one undo step each; the others change nothing of the level. Since 0.47.
+
+| Method | Params | Result |
+|--------+--------+--------|
+| =ground.info= |  | ={node, name, soil, depth, cell, area: [x, z, x, z], cost: {columns, tiles, tile_bytes}, ledger: {before: MASSES, now: MASSES, balances}, shaped?: {file, columns, bytes, unsaved}, trial?: TRIAL, beds: [{node, name, soil, depth}], findings: [FINDING]}=; the ledger is about where it was shaped or touched |
+| =ground.probe= | =at= | ={at, height, floor, layers: [{soil, thickness, density}], firm, bears?, foot_sinks, wheel_sinks, shaped}=; layers from the top, =bears= in Pa, what sinks in m. Fails beside the ground |
+| =ground.stroke= | =mode= (=raise=, =pour=, =dig=, =flatten=, =smooth=, =paint=, =restore=), =points= (=[[x, z], ...]=, 4096 at most, or =[x, z]=), =radius?= (1), =strength?= (0.5; 0.01 to 1), =depth?= (0.1), =soil?= (=loam=), =height?= (for =flatten=; without it that of the first point), =settle?= (true) | ={columns, dabs, added: MASSES, taken: MASSES, rests, file?}=; no undo step when =columns= is 0. The level must have a file |
+| =ground.clear= |  | ={changed}=; takes =shaped= away |
+| =ground.try= | =at= with =charge= (kg of TNT), =buried?= (0 m); or =at= with =load= (kg), =to?=, =width?= (0.2 m), =pressure?= (2 bar), =passes?= (1) | ={trial: TRIAL}=; shown until =ground.drop=, or a stroke |
+| =ground.drop= |  | ={changed}= |
+| =ground.problems= |  | ={findings: [FINDING]}= |
+| =ground.items= |  | ={items: [{kind, label, what}]}= |
+| =ground.create= | =kind=, =location?=, =parent?= | ={node, name}=, selected |
+| =ground.presets= | =type?= | ={TYPE: [NAME]}=; =air.preset= gives one to a node |
+| =ground.show= | =page?= (=brush=, =here=, =try=, =ground=, =check=), =tool?= (=select=, the modes of a stroke, =charge=, =wheel=), =soil?=, =radius?=, =strength?=, =depth?=, =lines?= | ={page, tool, soil, radius, strength, depth, lines}= |
+
+MASSES is ={SOIL: kg}=. TRIAL is ={deepest, highest, size_x, size_z, volume_down, volume_up, rests}= in m and m^{3}. FINDING is ={severity, kind, text, node?}=, worst first; the kinds are in [[file:ground.org::#editor-ground-check][Check]].
+
 ** Life methods
 :PROPERTIES:
 :CUSTOM_ID: ipc-life

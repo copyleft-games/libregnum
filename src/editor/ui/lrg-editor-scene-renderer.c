@@ -57,6 +57,8 @@
 #include "../../postprocess/lrg-post-stack.h"
 #include "lrg-editor-terrain-panel.h"
 #include "../lrg-editor-voxel-store.h"
+#include "../lrg-editor-ground-private.h"
+#include "../../ground/lrg-ground-component-private.h"
 #include "../lrg-editor-sculptor-private.h"
 #include "../../graphics/lrg-glsl-private.h"
 #include "../../world3d/components/lrg-terrain-component.h"
@@ -1223,6 +1225,31 @@ walk_subtree (NodeWalk     *walk,
 	children = lrg_node_get_children (node);
 	for (i = 0; children != NULL && i < children->len; i++)
 		walk_subtree (walk, (LrgNode *) g_ptr_array_index (children, i), world);
+}
+
+/* The ground that gives, as the brush and dry runs have it.  It comes before the terrain,
+ * which leaves out what it covers. */
+static void
+add_ground (LrgEditorSceneRenderer *self,
+            LrgRenderList          *list)
+{
+	LrgGroundComponent *ground;
+	LrgGroundRenderer  *renderer;
+	guint64             before = 0;
+	guint64             after = 0;
+
+	if (self->editor == NULL)
+		return;
+	ground = editor_ground_get_component (self->editor);
+	renderer = ground != NULL ? _lrg_ground_component_need_renderer (ground) : NULL;
+	if (renderer == NULL)
+		return;
+	lrg_ground_renderer_get_work (renderer, &before, NULL);
+	lrg_component_collect_render (LRG_COMPONENT (ground), list);
+	lrg_ground_renderer_get_work (renderer, &after, NULL);
+	/* it makes a few tiles a draw, and viewports draw on demand: ask for another */
+	if (after != before)
+		self->generation++;
 }
 
 /* Walks the level's top-level nodes (the root itself draws nothing). */
@@ -2627,6 +2654,7 @@ render_core (LrgEditorSceneRenderer    *self,
 			walk.list = self->list;
 			walk.selection = selection;
 			walk.scene_lighting = (overlays & LRG_EDITOR_VIEW_OVERLAY_SCENE_LIGHTING) != 0;
+			add_ground (self, self->list);
 			walk_level (&walk, level);
 		}
 		lrg_render_list_sort (self->list);

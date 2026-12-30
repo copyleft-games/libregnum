@@ -295,6 +295,7 @@ TEST_SOURCES := \
 	test-motor-vehicle-off.c \
 	test-motor-vehicle-golden.c \
 	test-ground.c \
+	test-ground-shape.c \
 	test-ground-collide.c \
 	test-ground-tire.c \
 	test-ground-tool.c \
@@ -628,6 +629,7 @@ TEST_SOURCES := \
 	test-editor-app-air.c \
 	test-editor-app-power.c \
 	test-editor-app-vehicle.c \
+	test-editor-app-ground.c \
 	test-editor-app-life.c \
 	test-editor-app-bench.c \
 	test-editor-app-hair.c \

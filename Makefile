@@ -737,6 +737,7 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-track-drive-component.h \
 	src/automotive/lrg-machine-parts-component.h \
 	src/ground/lrg-ground.h \
+	src/ground/lrg-ground-shape.h \
 	src/ground/lrg-ground-wheel.h \
 	src/ground/lrg-ground-tool.h \
 	src/ground/lrg-ground-component.h \
@@ -2106,6 +2107,7 @@ SOURCES := \
 	src/automotive/lrg-track-drive-component.c \
 	src/automotive/lrg-machine-parts-component.c \
 	src/ground/lrg-ground.c \
+	src/ground/lrg-ground-shape.c \
 	src/ground/lrg-ground-wheel.c \
 	src/ground/lrg-ground-tool.c \
 	src/ground/lrg-ground-component.c \
@@ -3000,6 +3002,8 @@ SOURCES += \
 	src/editor/lrg-editor-server-air.c \
 	src/editor/lrg-editor-power.c \
 	src/editor/lrg-editor-server-power.c \
+	src/editor/lrg-editor-ground.c \
+	src/editor/lrg-editor-server-ground.c \
 	src/editor/lrg-editor-vehicle.c \
 	src/editor/lrg-editor-server-vehicle.c \
 	src/editor/lrg-editor-life.c \
@@ -3095,6 +3099,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-air-panel.h \
 	src/editor/ui/lrg-editor-power-panel.h \
 	src/editor/ui/lrg-editor-vehicle-panel.h \
+	src/editor/ui/lrg-editor-ground-panel.h \
 	src/editor/ui/lrg-editor-life-panel.h \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
@@ -3170,6 +3175,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-rows.c \
 	src/editor/ui/lrg-editor-power-panel.c \
 	src/editor/ui/lrg-editor-vehicle-panel.c \
+	src/editor/ui/lrg-editor-ground-panel.c \
 	src/editor/ui/lrg-editor-life-panel.c \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
