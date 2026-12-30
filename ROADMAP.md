@@ -10,7 +10,7 @@ The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (
 
 Fifth and last track of the epic; all of it is released.
 
-- **Drivers** (`src/automotive/lrg-ai-driver*`): lines, drift, convoy, off-road, reversing with a trailer, digging and pushing jobs, all with wheel and pedals. Setup files, a test bench, telemetry as CSV.
+- **Drivers** (`src/automotive/lrg-motor-driver*`): lines, drift, convoy, off-road, reversing with a trailer, digging and pushing jobs, all with wheel and pedals. Setup files, a test bench, telemetry as CSV.
 - **Net**: `LrgVehicleNet`, `LrgVehicleReplica`, `LrgGroundNet`; vehicles in rollback matches.
 - **Roads in bad weather**: aquaplaning, snow chains, lamps that dirt dims. The showcase `convoy`.
 - **Remaining**: a driver cannot reverse a drawbar trailer, traffic does not turn round, trailers are shown in the past over the net, weather is not sent.
