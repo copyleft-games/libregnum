@@ -1534,6 +1534,62 @@ update_driver (LrgPersonComponent *self,
 	}
 }
 
+/* A machine that is worked with two levers and no wheel: a hand on the knob of each.  The
+ * knob is upright, the fingers go round its front. */
+static void
+update_levers (LrgPersonComponent *self)
+{
+	static const gchar *const hands[2] = { "hand.L", "hand.R" }, *const parts[2] = { "lever-left", "lever-right" };
+	const gfloat              weight = self->sits ? ease ((self->seated - 0.55f) / 0.4f) : 0.0f;
+	LrgEntity3D              *machine = weight > 0.0f && self->drives != NULL ? find_entity (self, self->drives) : NULL;
+	LrgBonePose               inverse;
+	guint                     i, k, n;
+	const LrgRigBone         *bones = _lrg_rig_get_bones (self->rig, &n);
+
+	if (machine == NULL || find_place (self, self->wheel, "steering-wheel") != NULL)
+		return;
+	pose_inverse (&self->root, &inverse);
+	for (i = 0; i < 2; i++)
+	{
+		LrgEntity3D  *lever = lrg_entity3d_find_child (machine, parts[i], TRUE);
+		const gint    limb = _lrg_rig_find_limb (self->rig, hands[i]);
+		const gfloat  s = i == 0 ? -1.0f : 1.0f;
+		const gfloat  back[3] = { 0.0f, 0.0f, -s };
+		LrgBonePose   pose;
+		gfloat        knob[3] = { 0.004f, 0.150f, 0.0f }, up[3] = { 0.0f, 1.0f, 0.0f }, want[3] = { 0.97f, -0.22f, -0.10f * s };
+		gfloat        rest[3], target[3], q[4], len = 0.0f, wide = 0.0f;
+
+		if (lever == NULL || limb < 0)
+			continue;
+		entity_pose (lever, &pose);
+		pose_compose (&inverse, &pose, &pose);
+		quat_rotate (&pose.rotation_x, knob, knob);
+		quat_rotate (&pose.rotation_x, up, up);
+		{
+			const LrgRigBone *hand = &bones[g_array_index (self->rig->limbs, LrgRigLimb, (guint) limb).bones[2]];
+
+			for (k = 0; k < 3; k++)
+			{
+				rest[k] = hand->to[k] - hand->at[k];
+				len += rest[k] * rest[k];
+				wide += want[k] * want[k];
+			}
+		}
+		for (k = 0; k < 3; k++)
+		{
+			rest[k] /= MAX (sqrtf (len), 1e-6f);
+			want[k] /= sqrtf (wide);
+			knob[k] += (&pose.position_x)[k];
+		}
+		turn_hand (rest, want, s, back, q);
+		/* the palm lies against the outer side */
+		for (k = 0; k < 3; k++)
+			target[k] = knob[k] - want[k] * 0.075f - back[k] * (KNOB_THICK + 0.018f);
+		_lrg_rig_reach (self->rig, (guint) limb, target, NULL, q, weight, self->local, self->world);
+		close_hand (self, (guint) limb, knob, up, want, KNOB_THICK, weight);
+	}
+}
+
 /* ==========================================================================
  * Swimming
  * ========================================================================== */
@@ -2188,6 +2244,7 @@ lrg_person_component_update (LrgComponent *component,
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
 	update_hands (self);
 	update_driver (self, delta);
+	update_levers (self);
 	update_swim (self, delta);
 	update_reaches (self, delta);
 	if (self->taken != NULL)

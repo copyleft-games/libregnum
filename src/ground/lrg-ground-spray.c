@@ -84,6 +84,7 @@ struct _LrgGroundSpray
 	gdouble            dust_owed[SOILS];
 	guint              puff_room;
 	LrgParticleSystem *dust[SOILS];
+	LrgParticleSystem *cloud[SOILS];        /* that of blasts: larger puffs, and slower */
 	LrgParticleModule *winds[SOILS];
 	gfloat             wind[3];
 
@@ -142,6 +143,7 @@ drop_dust (LrgGroundSpray *self)
 	{
 		g_clear_object (&self->winds[i]);
 		g_clear_object (&self->dust[i]);
+		g_clear_object (&self->cloud[i]);
 	}
 }
 
@@ -257,6 +259,9 @@ lrg_ground_spray_count (LrgGroundSpray *self,
 	for (i = 0; i < SOILS; i++)
 		if (self->dust[i] != NULL)
 			*out_puffs += lrg_particle_system_get_active_count (self->dust[i]);
+	for (i = 0; i < SOILS; i++)
+		if (self->cloud[i] != NULL)
+			*out_puffs += lrg_particle_system_get_active_count (self->cloud[i]);
 }
 
 /* ==== throwing ==== */
@@ -282,9 +287,11 @@ set_range (LrgParticleModule *module,
 	g_object_set (module, name, &v, NULL);
 }
 
+/* Puffs of a wheel, or those over a crater: larger ones that hang longer.  How long is a guess. */
 static void
 make_dust (LrgGroundSpray *self,
-           guint           soil)
+           guint           soil,
+           gboolean        blast)
 {
 	g_autoptr(LrgParticleModule) shape = lrg_particle_module_new ("shape");
 	g_autoptr(LrgParticleModule) speed = lrg_particle_module_new ("velocity");
@@ -295,11 +302,12 @@ make_dust (LrgGroundSpray *self,
 	LrgParticleSystem           *system = lrg_particle_system_new (self->puff_room);
 	GrlVector3                   v;
 
-	self->winds[soil] = lrg_particle_module_new ("wind");
+	if (self->winds[soil] == NULL)
+		self->winds[soil] = lrg_particle_module_new ("wind");
 	g_object_set (shape, "radius", 0.05f, NULL);
 	set_range (speed, "speed", 0.05f, 0.5f);
-	set_range (life, "lifetime", 0.9f, 2.6f);
-	set_range (size, "size", 0.7f, 1.3f);
+	set_range (life, "lifetime", blast ? 2.5f : 0.9f, blast ? 8.0f : 2.6f);
+	set_range (size, "size", blast ? 2.0f : 0.7f, blast ? 4.5f : 1.3f);
 	/* grains sink slowly through the air */
 	v.x = 0.0f;
 	v.y = -0.35f;
@@ -317,9 +325,12 @@ make_dust (LrgGroundSpray *self,
 	lrg_particle_system_add_module (system, falls);
 	lrg_particle_system_add_module (system, swirls);
 	lrg_particle_system_add_module (system, self->winds[soil]);
-	lrg_particle_system_set_seed (system, self->seed + soil + 1u);
+	lrg_particle_system_set_seed (system, self->seed + soil + (blast ? 101u : 1u));
 	lrg_particle_system_play (system);
-	self->dust[soil] = system;
+	if (blast)
+		self->cloud[soil] = system;
+	else
+		self->dust[soil] = system;
 }
 
 static void
@@ -403,7 +414,7 @@ lrg_ground_spray_throw (LrgGroundSpray *self,
 			goes[k] = 0.33f * (gfloat) velocity[k];
 		}
 		if (self->dust_owed[soil] >= 1.0 && self->dust[soil] == NULL)
-			make_dust (self, soil);
+			make_dust (self, soil, FALSE);
 		for (; self->dust_owed[soil] >= 1.0; self->dust_owed[soil] -= 1.0)
 			(void) lrg_particle_system_spawn (self->dust[soil], from, goes, 1);
 	}
@@ -467,8 +478,8 @@ _lrg_ground_spray_cloud (LrgGroundSpray *self,
 			continue;
 		/* wet ground too: smoke and steam carry some of it */
 		n = MIN ((guint) (much * MAX (look.dust, 0.25f) * masses[soil] / all * MIN (60.0 + 60.0 * radius, 260.0)), self->puff_room);
-		if (n > 0 && self->dust[soil] == NULL)
-			make_dust (self, soil);
+		if (n > 0 && self->cloud[soil] == NULL)
+			make_dust (self, soil, TRUE);
 		for (i = 0; i < n; i++)
 		{
 			const gfloat turn = between (self, 0.0f, 6.2832f);
@@ -477,11 +488,11 @@ _lrg_ground_spray_cloud (LrgGroundSpray *self,
 			const gfloat from[3] = { (gfloat) place[0] + out * cosf (turn), (gfloat) place[1] + 0.2f, (gfloat) place[2] + out * sinf (turn) };
 			/* a column in the middle, a ring that rolls along the ground around it */
 			const gfloat goes[3] = {
-				(1.0f - up) * 5.0f * cosf (turn), up * (2.0f + 3.0f * sqrtf ((gfloat) radius)) * (1.0f - 0.7f * out / (gfloat) MAX (radius, 0.01)),
+				(1.0f - up) * 5.0f * cosf (turn), up * (2.0f + 4.5f * sqrtf ((gfloat) radius)) * (1.0f - 0.7f * out / (gfloat) MAX (radius, 0.01)),
 				(1.0f - up) * 5.0f * sinf (turn)
 			};
 
-			(void) lrg_particle_system_spawn (self->dust[soil], from, goes, 1);
+			(void) lrg_particle_system_spawn (self->cloud[soil], from, goes, 1);
 		}
 	}
 }
@@ -525,8 +536,12 @@ lrg_ground_spray_step (LrgGroundSpray *self,
 		return;
 	ground = lrg_ground_renderer_get_ground (self->renderer);
 	for (i = 0; i < SOILS; i++)
+	{
 		if (self->dust[i] != NULL)
 			lrg_particle_system_update (self->dust[i], dt);
+		if (self->cloud[i] != NULL)
+			lrg_particle_system_update (self->cloud[i], dt);
+	}
 	if (self->flying + self->lying == 0)
 		return;
 	for (i = 0; i < SOILS; i++)
@@ -1001,7 +1016,7 @@ gather_puff (const LrgParticle *particle,
 	puff.place[2] = (gfloat) ((gdouble) particle->position_z - gather->origin[2]);
 	puff.place[3] = radius;
 	memcpy (puff.light, gather->light, sizeof gather->light);
-	puff.light[3] = 1.1f * powf (0.10f / radius, 0.8f) * CLAMP (left / 0.6f, 0.0f, 1.0f) * MIN (particle->age / 0.05f + 0.2f, 1.0f);
+	puff.light[3] = 1.1f * powf (0.10f * MAX (particle->start_size, 1.0f) / radius, 0.8f) * CLAMP (left / 0.6f, 0.0f, 1.0f) * MIN (particle->age / 0.05f + 0.2f, 1.0f);
 	memcpy (puff.color, gather->color, sizeof gather->color);
 	puff.color[3] = 64.0f * particle->random + 0.35f * particle->age;
 	puff.away = -(gather->view.m2 * puff.place[0] + gather->view.m6 * puff.place[1] + gather->view.m10 * puff.place[2] + gather->view.m14);
@@ -1053,12 +1068,14 @@ draw_dust (LrgGroundSpray *self,
 	{
 		LrgGroundLook look;
 
-		if (self->dust[i] == NULL || lrg_particle_system_get_active_count (self->dust[i]) == 0 ||
-		    !lrg_ground_renderer_get_look (self->renderer, i, &look))
+		if ((self->dust[i] == NULL && self->cloud[i] == NULL) || !lrg_ground_renderer_get_look (self->renderer, i, &look))
 			continue;
 		for (k = 0; k < 3; k++)
 			gather.color[k] = powf (look.color[k], 2.2f);
-		lrg_particle_system_foreach_active (self->dust[i], gather_puff, &gather);
+		if (self->dust[i] != NULL)
+			lrg_particle_system_foreach_active (self->dust[i], gather_puff, &gather);
+		if (self->cloud[i] != NULL)
+			lrg_particle_system_foreach_active (self->cloud[i], gather_puff, &gather);
 	}
 	if (self->puffs->len == 0)
 		return;

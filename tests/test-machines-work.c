@@ -356,6 +356,15 @@ test_push (void)
 	g_test_message ("the blade is %.3f m in after %.2f s", (gdouble) number (part (&yard, "blade-tool", LRG_TYPE_GROUND_TOOL_COMPONENT), "depth"), k / 60.0);
 	g_object_set (part (&yard, "Machine", LRG_TYPE_TRACK_DRIVE_COMPONENT), "left", 0.5f, "right", 0.5f, NULL);
 	play (&yard, 4.0);
+	/* the lever in the cab says so: half way ahead */
+	{
+		gfloat q[4];
+
+		g_assert_true (lrg_machine_parts_component_pose (LRG_MACHINE_PARTS_COMPONENT (part (&yard, "Machine", LRG_TYPE_MACHINE_PARTS_COMPONENT))));
+		lrg_entity3d_get_rotation (lrg_world3d_find_by_name (yard.world, "lever-left"), q);
+		g_assert_cmpfloat_with_epsilon (2.0f * asinf (q[2]), -0.14f, 1e-3f);
+		g_assert_cmpfloat_with_epsilon (q[0], 0.0f, 1e-4f);
+	}
 	lrg_entity3d_get_world_position (yard.root, is);
 	lrg_entity3d_get_world_position (lrg_world3d_find_by_name (yard.world, "blade-tool"), blade);
 	for (k = 0; k < 20; k++)

@@ -27,6 +27,8 @@
 
 #define MOST_CIRCLES 24u
 #define MOST_SHOES   400u
+#define MOST_SOURCES 4u
+#define LEANS        0.28f          /* rad of a lever that is all the way over */
 #define FINAL_DRIVE  4.0f           /* a shaft turns that much faster than its wheels; a guess */
 
 /* A node of the machine.  Weak: a game may take a part away. */
@@ -91,6 +93,21 @@ typedef struct
 	gboolean turns;
 } Stretched;
 
+/* What a lever shows: a number of some part, from -1 to 1 */
+typedef struct
+{
+	Ref          part;
+	const gchar *name;              /* of the property, interned */
+	gfloat       sign;
+} Source;
+
+typedef struct
+{
+	Ref    node;
+	Source from[2][MOST_SOURCES];   /* ahead, to the right */
+	guint  n[2];
+} Lever;
+
 struct _LrgMachinePartsComponent
 {
 	LrgComponent parent_instance;
@@ -105,6 +122,7 @@ struct _LrgMachinePartsComponent
 	GArray      *chains;
 	GArray      *axles;
 	GArray      *stretched;
+	GArray      *levers;
 };
 
 G_DEFINE_FINAL_TYPE (LrgMachinePartsComponent, lrg_machine_parts_component, LRG_TYPE_COMPONENT)
@@ -176,6 +194,15 @@ drop_parts (LrgMachinePartsComponent *self)
 		set_ref (&g_array_index (self->stretched, Stretched, i).node, NULL);
 		set_ref (&g_array_index (self->stretched, Stretched, i).to, NULL);
 	}
+	for (i = 0; i < self->levers->len; i++)
+	{
+		Lever *is = &g_array_index (self->levers, Lever, i);
+
+		set_ref (&is->node, NULL);
+		for (k = 0; k < 2u * MOST_SOURCES; k++)
+			set_ref (&is->from[k / MOST_SOURCES][k % MOST_SOURCES].part, NULL);
+	}
+	g_array_set_size (self->levers, 0);
 	g_array_set_size (self->rods, 0);
 	g_array_set_size (self->links, 0);
 	g_array_set_size (self->chains, 0);
@@ -435,6 +462,38 @@ read_chain (LrgMachinePartsComponent *self,
 	make_shoes (is);
 }
 
+/* "lift-cylinder-barrel.lever", ".left" of the machine itself, "-..." the other way round */
+static guint
+read_sources (LrgMachinePartsComponent *self,
+              YamlSequence             *list,
+              Source                   *out)
+{
+	guint i, n = 0;
+
+	if (get_length (list) > MOST_SOURCES)
+		g_warning ("machine-parts3d: a lever shows no more than %u things a way", MOST_SOURCES);
+	for (i = 0; i < get_length (list) && n < MOST_SOURCES; i++)
+	{
+		const gchar      *text = yaml_node_get_string (yaml_sequence_get_element (list, i));
+		const gchar      *dot = text != NULL ? strrchr (text, '.') : NULL;
+		g_autofree gchar *name = NULL;
+		LrgEntity3D      *part;
+
+		if (dot == NULL)
+			continue;
+		out[n].sign = text[0] == '-' ? -1.0f : 1.0f;
+		text += text[0] == '-' ? 1 : 0;
+		name = g_strndup (text, (gsize) (dot - text));
+		part = name[0] == '\0' ? lrg_component_get_entity (LRG_COMPONENT (self)) : find_node (self, name);
+		if (part == NULL)
+			continue;
+		out[n].name = g_intern_string (dot + 1);
+		set_ref (&out[n].part, part);
+		n++;
+	}
+	return n;
+}
+
 static void
 read_file (LrgMachinePartsComponent *self)
 {
@@ -469,6 +528,7 @@ read_file (LrgMachinePartsComponent *self)
 	g_array_set_size (self->chains, get_length (get_list (map, "tracks")));
 	g_array_set_size (self->axles, get_length (get_list (map, "axles")));
 	g_array_set_size (self->stretched, get_length (get_list (map, "stretched")));
+	g_array_set_size (self->levers, get_length (get_list (map, "levers")));
 
 	list = get_list (map, "cylinders");
 	for (i = 0; i < self->rods->len; i++)
@@ -544,6 +604,18 @@ read_file (LrgMachinePartsComponent *self)
 				for (n = 0; n < 3u; n++)
 					is->point[n] -= axle->at[n];
 		}
+	}
+	list = get_list (map, "levers");
+	for (i = 0; i < self->levers->len; i++)
+	{
+		Lever       *is = &g_array_index (self->levers, Lever, i);
+		YamlMapping *item = get_item (list, i);
+
+		if (item == NULL)
+			continue;
+		set_ref (&is->node, get_node (self, item, "node"));
+		is->n[0] = read_sources (self, get_list (item, "ahead"), is->from[0]);
+		is->n[1] = read_sources (self, get_list (item, "side"), is->from[1]);
 	}
 	self->read = TRUE;
 }
@@ -691,6 +763,43 @@ pose_stretched (LrgMachinePartsComponent *self,
 	(void) self;
 }
 
+/* The mean of what a lever shows one way */
+static gfloat
+sum_sources (const Source *from,
+             guint         n)
+{
+	gfloat sum = 0.0f;
+	guint  i, k;
+
+	for (i = 0; i < n; i++)
+	{
+		g_autoptr(GPtrArray) all = from[i].part.entity != NULL ? lrg_entity3d_get_components (from[i].part.entity) : NULL;
+
+		for (k = 0; all != NULL && k < all->len; k++)
+		{
+			GObject *component = g_ptr_array_index (all, k);
+			gfloat   is = 0.0f;
+
+			if (g_object_class_find_property (G_OBJECT_GET_CLASS (component), from[i].name) == NULL)
+				continue;
+			g_object_get (component, from[i].name, &is, NULL);
+			sum += from[i].sign * is;
+			break;
+		}
+	}
+	return n > 0 && isfinite (sum) ? CLAMP (sum / (gfloat) n, -1.0f, 1.0f) : 0.0f;
+}
+
+static void
+pose_lever (const Lever *is)
+{
+	const gfloat ahead = sum_sources (is->from[0], is->n[0]), side = sum_sources (is->from[1], is->n[1]);
+	const gfloat far = MAX (hypotf (ahead, side), 1e-6f), half = 0.5f * LEANS * MIN (far, 1.0f);
+
+	if (is->node.entity != NULL)
+		lrg_entity3d_set_rotation (is->node.entity, (const gfloat[4]) { sinf (half) * side / far, 0.0f, -sinf (half) * ahead / far, cosf (half) });
+}
+
 /* rad that the shafts turned, by the wheels; nearly the same for all of a car with locks */
 static gfloat
 get_turned (LrgMachinePartsComponent *self)
@@ -721,6 +830,8 @@ lrg_machine_parts_component_pose (LrgMachinePartsComponent *self)
 	/* links before rods: a rod may be on a rocker */
 	for (i = 0; i < self->links->len; i++)
 		pose_link (&g_array_index (self->links, Link, i));
+	for (i = 0; i < self->levers->len; i++)
+		pose_lever (&g_array_index (self->levers, Lever, i));
 	for (i = 0; i < self->axles->len; i++)
 		pose_axle (&g_array_index (self->axles, Axle, i));
 	for (i = 0; i < self->rods->len; i++)
@@ -861,6 +972,7 @@ lrg_machine_parts_component_finalize (GObject *object)
 	g_array_unref (self->chains);
 	g_array_unref (self->axles);
 	g_array_unref (self->stretched);
+	g_array_unref (self->levers);
 	G_OBJECT_CLASS (lrg_machine_parts_component_parent_class)->finalize (object);
 }
 
@@ -896,6 +1008,7 @@ lrg_machine_parts_component_init (LrgMachinePartsComponent *self)
 	self->chains = g_array_new (FALSE, TRUE, sizeof (Chain));
 	self->axles = g_array_new (FALSE, TRUE, sizeof (Axle));
 	self->stretched = g_array_new (FALSE, TRUE, sizeof (Stretched));
+	self->levers = g_array_new (FALSE, TRUE, sizeof (Lever));
 }
 
 LrgMachinePartsComponent *

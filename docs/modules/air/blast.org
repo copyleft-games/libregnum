@@ -46,6 +46,7 @@ In a level:
 | =fuse= | -1 | s after the level begins; below 0 it waits for =lrg_air_charge_component_detonate()=. One that is put out (=lit= off) stays out, in a saved game too |
 | =damage= | 1 | joules of damage for each joule of the wave |
 | =walls= | 16 | m around it in which walls count, by a grid of its own; 0 for open ground. Above 32 its cells are 50 cm, not 25 |
+| =echo= | 0 | rumble from hills and woods that the level has no walls for, 0 to 1. Its strength and length are guesses |
 
 =lrg_air_charge_component_set_snapshot()= gives it the game's grid instead. =lrg_air_charge_component_get_field()= is the wave while it runs. Signal: =exploded=. Things pushed and broken in one step:
 

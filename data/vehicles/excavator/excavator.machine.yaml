@@ -122,6 +122,9 @@ tracks:
       - {node: roller-right-6, x: -0.54, y: 0.25, radius: 0.145}
       - {node: roller-right-7, x: -0.9, y: 0.25, radius: 0.145}
       - {node: roller-right-8, x: -1.26, y: 0.25, radius: 0.145}
+levers:
+  - {node: lever-left, ahead: [-stick-cylinder-barrel.lever], side: [-upper.motor-velocity]}
+  - {node: lever-right, ahead: [-boom-cylinder-right-barrel.lever], side: [-bucket-cylinder-barrel.lever]}
 tools:
   - node: bucket
     kind: bucket

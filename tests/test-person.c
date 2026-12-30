@@ -1057,6 +1057,47 @@ test_drives (void)
 	stage_end (&s);
 }
 
+/* A machine without a wheel: a hand on each lever, that goes along when the lever leans */
+static void
+test_levers (void)
+{
+	Stage        s;
+	LrgEntity3D *machine, *levers[2];
+	gfloat       before[3], after[3], lean;
+	guint        i;
+
+	stage_begin (&s);
+	machine = add_entity (s.world, "Machine", 3.0f, 0.5f, 1.0f);
+	add_part (machine, "driver", 0.0f, 0.55f, 0.0f, 0.0f);
+	levers[0] = add_part (machine, "lever-left", 0.36f, 0.74f, -0.36f, 0.0f);
+	levers[1] = add_part (machine, "lever-right", 0.36f, 0.74f, 0.36f, 0.0f);
+	g_object_set (s.person, "drives", "Machine", "seat-time", 0.1, NULL);
+	run (&s, 1.0f, 0.0f);
+	g_assert_true (lrg_person_component_is_seated (s.person));
+	for (i = 0; i < 2; i++)
+	{
+		const gfloat knob[3] = { 0.004f, 0.150f, 0.0f };
+		gfloat       at[3], hand[3], far;
+
+		lrg_entity3d_transform_point (levers[i], knob, at);
+		lrg_person_component_get_bone_position (s.person, i == 0 ? "hand.L" : "hand.R", hand);
+		far = sqrtf ((at[0] - hand[0]) * (at[0] - hand[0]) + (at[1] - hand[1]) * (at[1] - hand[1]) + (at[2] - hand[2]) * (at[2] - hand[2]));
+		g_test_message ("wrist %.3f m from its knob, %.3f behind it, %.3f outside", (gdouble) far, (gdouble) (at[0] - hand[0]), (gdouble) ((hand[2] - at[2]) * (i == 0 ? -1.0f : 1.0f)));
+		g_assert_cmpfloat (far, <, 0.11f);
+		/* it is behind the knob, and its palm on the outer side */
+		g_assert_cmpfloat (at[0] - hand[0], >, 0.04f);
+		g_assert_cmpfloat ((hand[2] - at[2]) * (i == 0 ? -1.0f : 1.0f), >, 0.01f);
+	}
+	/* pushed ahead, the hand goes along by as much as the knob */
+	lrg_person_component_get_bone_position (s.person, "hand.R", before);
+	lean = 0.28f;
+	lrg_entity3d_set_rotation (levers[1], (const gfloat[4]) { 0.0f, 0.0f, -sinf (0.5f * lean), cosf (0.5f * lean) });
+	run (&s, 0.3f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hand.R", after);
+	g_assert_cmpfloat_with_epsilon (after[0] - before[0], 0.15f * sinf (lean), 0.012f);
+	stage_end (&s);
+}
+
 /* The turn of a bone against its parent, about z in degrees. */
 static gfloat
 nod_of (Stage       *s,
@@ -1950,6 +1991,7 @@ main (int   argc,
 	g_test_add_func ("/person/swim", test_swim);
 	g_test_add_func ("/person/seat", test_seat);
 	g_test_add_func ("/person/drives", test_drives);
+	g_test_add_func ("/person/levers", test_levers);
 	g_test_add_func ("/person/face", test_face);
 	g_test_add_func ("/person/gaze", test_gaze);
 	g_test_add_func ("/person/swing", test_swing);

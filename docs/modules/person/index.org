@@ -86,7 +86,7 @@ It adds an =LrgSkinnedModelComponent= beside itself, which draws the body, casts
 | =seat=, =seat-time= | none, 1.6 s | the entity to sit on (=Car/Seat= is the Seat of the Car): the hips go to its origin, the body looks along its x axis. Clear it to stand up where the entity is by then. =lrg_person_component_is_seated()= |
 | =wheel=, =wheel-radius= | none, 0.18 | a steering wheel to hold while sitting; its y axis is the column and points to the driver |
 | =steering= | 0 | degrees the wheel is turned; the entity of the wheel turns and the hands go along |
-| =drives= | none | the entity of a [[file:../automotive/component.org#auto-level-driver][=motor-vehicle3d=]] to drive: the body sits at its =driver=, holds its =steering-wheel=, and puts feet and right hand to its pedals and lever; =steering= is not used then |
+| =drives= | none | the entity of a [[file:../automotive/component.org#auto-level-driver][=motor-vehicle3d=]] to drive: the body sits at its =driver=, holds its =steering-wheel=, and puts feet and right hand to its pedals and lever; =steering= is not used then. A machine that has no wheel but =lever-left= and =lever-right= (the [[file:../automotive/models.org][bulldozer and the excavator]]) is worked with a hand on each |
 | =look-at=, =look-height=, =look-weight= | none, 0, 1 | the entity to look at: the face of another person, or this far above the origin of anything else |
 | =expression=, =expression-weight= | neutral, 1 | =smile=, =concern=, =surprise=, =frown= |
 | =wait= | true | whether the first update waits until the body is made (as part of loading); false lets the person appear when it is ready |

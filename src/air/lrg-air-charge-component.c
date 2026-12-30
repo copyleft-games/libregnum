@@ -17,12 +17,14 @@
 #include "lrg-air-pane-component-private.h"
 #include "lrg-air-share-private.h"
 #include "lrg-air-sound-bus.h"
+#include "lrg-air-pulse.h"
 #include "lrg-air-surface-component.h"
 #include "../audio/lrg-audio-dsp-private.h"
 #include "../world3d/lrg-world3d.h"
 #include "../core/lrg-detmath-private.h"
 #include "../graphics/lrg-material.h"
 #include "../ground/lrg-ground-component.h"
+#include "../particles/lrg-particle-system.h"
 #include "../world3d/components/lrg-light-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
@@ -42,6 +44,7 @@ struct _LrgAirChargeComponent
 	gdouble         fuse;
 	gdouble         damage;
 	gdouble         walls;
+	gdouble         echo;
 
 	gboolean        started;
 	gboolean        restored;        /* a saved game has said what the fuse does */
@@ -78,6 +81,7 @@ enum
 	PROP_FUSE,
 	PROP_DAMAGE,
 	PROP_WALLS,
+	PROP_ECHO,
 	PROP_LIT,
 	N_PROPS
 };
@@ -230,6 +234,53 @@ stir (LrgAirChargeComponent *self,
 	_lrg_air_flow_component_burst (air, at, (gfloat) (1.75 * size), NULL, (gfloat) (0.05 * tnt), (gfloat) joules);
 }
 
+/* What hills and woods far off send back: noise as low as the wave is long, that swells and dies.
+ * Its strength and its seconds are guesses. */
+static LrgAirPulse *
+make_echo (LrgAirChargeComponent *self,
+           const gfloat          *at,
+           const gfloat          *ear,
+           gdouble                tnt)
+{
+	const gdouble      distance = MAX (sqrt ((at[0] - ear[0]) * (at[0] - ear[0]) + (at[1] - ear[1]) * (at[1] - ear[1]) + (at[2] - ear[2]) * (at[2] - ear[2])), 1.0);
+	const gdouble      dies = 0.55 * MAX (cbrt (tnt), 0.5);
+	const guint        n = (guint) (MIN (5.0 * dies, 8.0) * LRG_AIR_PULSE_RATE);
+	g_autofree gfloat *p = g_new (gfloat, n);
+	LrgBlastWave       wave;
+	LrgAirPulse       *sound;
+	LrgParticleRng     chance;
+	gdouble            low = 0.0, lower = 0.0, slow = 0.0, swell = 1.0, wanted = 1.0, take, power = 0.0, much;
+	guint              i;
+
+	(void) lrg_blast_wave_init (&wave, tnt, distance, LRG_BLAST_BURST_GROUND);
+	lrg_particle_rng_seed (&chance, 0x6563686fu + (guint64) (self->mass * 1000.0));
+	take = 1.0 - exp (-2.0 * G_PI * CLAMP (1.2 / MAX (wave.duration, 1e-4), 60.0, 400.0) / LRG_AIR_PULSE_RATE);
+	for (i = 0; i < n; i++)
+	{
+		const gdouble t = (gdouble) i / LRG_AIR_PULSE_RATE;
+
+		/* one slope after the other gives its share */
+		if (i % (LRG_AIR_PULSE_RATE / 9u) == 0)
+			wanted = (gdouble) lrg_particle_rng_range (&chance, 0.25f, 1.6f);
+		swell += (wanted - swell) * 12.0 / LRG_AIR_PULSE_RATE;
+		low += take * ((gdouble) lrg_particle_rng_range (&chance, -1.0f, 1.0f) - low);
+		lower += take * (low - lower);
+		/* nothing below 30 Hz */
+		slow += (lower - slow) * 2.0 * G_PI * 30.0 / LRG_AIR_PULSE_RATE;
+		p[i] = (gfloat) ((lower - slow) * swell * (1.0 - exp (-t / 0.05)) * exp (-t / dies) * MIN (1.0, (gdouble) (n - i) / 2400.0));
+		if (t < dies)
+			power += (gdouble) (p[i] * p[i]);
+	}
+	/* its loud part against the front, where it is heard */
+	much = 0.10 * self->echo * wave.peak * distance / MAX (sqrt (power / (dies * LRG_AIR_PULSE_RATE)), 1e-9);
+	for (i = 0; i < n; i++)
+		p[i] *= (gfloat) much;
+	sound = lrg_air_pulse_new (LRG_AIR_PULSE_BLAST, p, n, at, self->when);
+	lrg_air_pulse_set_grounded (sound, TRUE);
+	return sound;
+}
+
+/* The gas of a buried charge is out of sight, and dark when it comes up: a guess */
 static void
 show_flash (LrgAirChargeComponent *self,
             LrgWorld3D            *world,
@@ -242,6 +293,8 @@ show_flash (LrgAirChargeComponent *self,
 	g_autoptr(LrgAirSurfaceComponent)   surface = lrg_air_surface_component_new (NULL);
 	gfloat                              size = (gfloat) cbrt (tnt);
 
+	if (!(size > 0.0f))
+		return;
 	/* some metre for a kilogram, for some 50 ms: estimates */
 	self->flash = lrg_entity3d_new_with_name ("Explosion");
 	lrg_light_component_set_color (light, 1.0f, 0.8f, 0.5f);
@@ -274,12 +327,14 @@ end_flash (LrgAirChargeComponent *self,
 }
 
 /* The crater, where the level has ground that gives.  What is buried pushes the air from the
- * surface, and with less: @at and @tnt are those of its wave afterwards. */
+ * surface, and with less: @at and @tnt are those of its wave afterwards, and @shows how much of
+ * its fire is seen. */
 static gboolean
 dig_crater (LrgAirChargeComponent *self,
             LrgWorld3D            *world,
             gfloat                *at,
-            gdouble               *tnt)
+            gdouble               *tnt,
+            gdouble               *shows)
 {
 	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_GROUND_COMPONENT);
 	guint                i;
@@ -303,6 +358,7 @@ dig_crater (LrgAirChargeComponent *self,
 		if (middle[1] < surface)
 		{
 			/* how much of the wave gets out is a guess: a third from 0.5 m/kg^(1/3) */
+			*shows = CLAMP (1.0 - 5.0 * (surface - middle[1]) / root, 0.0, 1.0);
 			*tnt *= lrg_det_exp (-2.2 * (surface - middle[1]) / root);
 			at[1] = (gfloat) surface + (self->on_ground ? 0.0f : LIFT);
 		}
@@ -325,13 +381,14 @@ explode (LrgAirChargeComponent *self,
 	gfloat                    ear[3];
 	gboolean                  on_ground;
 	gdouble                   worth;
+	gdouble                   shows = 1.0;
 	guint                     i;
 
 	self->armed = FALSE;
 	self->gone = TRUE;
 	lrg_entity3d_get_world_position (entity, at);
 	worth = tnt;
-	on_ground = dig_crater (self, world, at, &tnt) || self->on_ground;
+	on_ground = dig_crater (self, world, at, &tnt, &shows) || self->on_ground;
 	if (self->on_ground)
 		at[1] += LIFT;
 	/* first: its own shape would be a wall all round it */
@@ -360,7 +417,13 @@ explode (LrgAirChargeComponent *self,
 	sounds = lrg_blast_field_make_sounds (self->field, ear);
 	for (i = 0; i < sounds->len; i++)
 		lrg_air_sound_bus_emit (bus, g_ptr_array_index (sounds, i));
-	show_flash (self, world, at, tnt);
+	if (self->echo > 0.0)
+	{
+		g_autoptr(LrgAirPulse) echo = make_echo (self, at, ear, tnt);
+
+		lrg_air_sound_bus_emit (bus, echo);
+	}
+	show_flash (self, world, at, tnt * shows);
 	_lrg_air_net_tell_blast (world, entity, self->when);
 	/* the host says which panes go */
 	if (!_lrg_air_net_is_guest (world))
@@ -487,6 +550,7 @@ lrg_air_charge_component_get_property (GObject    *object,
 	case PROP_FUSE:      g_value_set_double (value, self->fuse); break;
 	case PROP_DAMAGE:    g_value_set_double (value, self->damage); break;
 	case PROP_WALLS:     g_value_set_double (value, self->walls); break;
+	case PROP_ECHO:      g_value_set_double (value, self->echo); break;
 	case PROP_LIT:       g_value_set_boolean (value, self->armed || self->gone); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -517,6 +581,7 @@ lrg_air_charge_component_set_property (GObject      *object,
 		break;
 	case PROP_DAMAGE:    self->damage = g_value_get_double (value); break;
 	case PROP_WALLS:     self->walls = g_value_get_double (value); break;
+	case PROP_ECHO:      self->echo = g_value_get_double (value); break;
 	case PROP_LIT:
 		if (g_value_get_boolean (value) && !self->armed)
 			self->by_fuse = lrg_air_charge_component_detonate (self, MAX (self->fuse, 0.0));
@@ -604,6 +669,17 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 */
 	properties[PROP_WALLS] = g_param_spec_double ("walls", NULL, "How far around it walls count, in m", 0.0, 100.0, 16.0,
 	                                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirChargeComponent:echo:
+	 *
+	 * How much comes back from hills and woods that the level has no walls for: a rumble
+	 * after the bang.  0 for none, 1 for a valley.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_ECHO] = g_param_spec_double ("echo", NULL, "Rumble from hills and woods after the bang", 0.0, 1.0, 0.0,
+	                                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
 	/**
 	 * LrgAirChargeComponent:lit:

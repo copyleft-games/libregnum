@@ -234,6 +234,7 @@ A machine leaves out what it does not have.
 | =center= | the balance point as modelled |
 | =joints=, =cylinders=, =links=, =tracks=, =tools= | below |
 | =axles=, =stretched=, =winch= | below; cars with solid axles |
+| =levers= | [[#auto-models-machine-levers][below]]; what a driver works the machine with |
 
 *** =joints=
 :PROPERTIES:
@@ -248,6 +249,19 @@ What turns.
 | =limits= | [least, most]; not there: it goes all round |
 | =drive= | =cylinders= (of [[#auto-models-machine-cylinders][cylinders]] whose =moves= is this node), =links= (the same through [[#auto-models-machine-links][links]]) or =motor= |
 | =speed= | rad/s that such a machine reaches; a guess |
+
+*** =levers=
+:PROPERTIES:
+:CUSTOM_ID: auto-models-machine-levers
+:END:
+Levers in the cab lean with what the parts are told, so nobody has to move them. A person who [[file:../person/index.org][=drives=]] the machine has a hand on =lever-left= and one on =lever-right=.
+
+| Key | |
+|-----+--|
+| =node= | the lever; it leans about its own origin, up to 0.28 rad (a guess) |
+| =ahead=, =side= | up to four properties each, from -1 to 1, whose mean leans it ahead and to the right |
+
+A property is written =part.property=; =.property= is one of the machine itself, and a =-= before it turns it round: =ahead: [-stick-cylinder-barrel.lever]=.
 
 *** =cylinders=
 :PROPERTIES:

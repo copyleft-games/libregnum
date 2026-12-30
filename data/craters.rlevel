@@ -14,14 +14,14 @@ environment:
   sky: {source: equirect, path: vehicles/stage/meadow.backdrop.yaml}
   ibl: {enabled: true, resolution: 512}
   ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
-  render_quality: {level: high, exposure_compensation: 0.2}
+  render_quality: {level: high, exposure_compensation: 0.2, adaptation_to_light: 0.05}
 nodes:
   - name: Sun
     visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
   - name: Air
     transform: {location: [22, 2, 0]}
     components:
-      - {type: air-sound3d, props: {size-x: 120, size-y: 10, size-z: 60, cell: 1, full-scale: 160, ears: speakers}}
+      - {type: air-sound3d, props: {size-x: 120, size-y: 10, size-z: 60, cell: 1, full-scale: 168, ears: speakers}}
   - name: Field
     transform: {location: [22, 0, 0]}
     components:
@@ -34,20 +34,20 @@ nodes:
     transform: {location: [0, 0.0, 0]}
     visual: {kind: primitive, primitive: cube, material: vehicles/common/paint-dark.rmat, params: {size_x: 0.20, size_y: 0.18, size_z: 0.14}}
     components:
-      - {type: air-charge3d, props: {mass: 1.0, explosive: tnt, walls: 0}}
+      - {type: air-charge3d, props: {mass: 1.0, explosive: tnt, walls: 0, echo: 0.8}}
   - name: Laid
     transform: {location: [11, 0.0, 0]}
     visual: {kind: primitive, primitive: cube, material: vehicles/common/paint-dark.rmat, params: {size_x: 0.40, size_y: 0.36, size_z: 0.27}}
     components:
-      - {type: air-charge3d, props: {mass: 8.0, explosive: tnt, walls: 0}}
+      - {type: air-charge3d, props: {mass: 8.0, explosive: tnt, walls: 0, echo: 0.8}}
   - name: Buried
     transform: {location: [24, -0.95, 0]}
     components:
-      - {type: air-charge3d, props: {mass: 8.0, explosive: tnt, walls: 0}}
+      - {type: air-charge3d, props: {mass: 8.0, explosive: tnt, walls: 0, echo: 0.8}}
   - name: Big
     transform: {location: [44, -1.5, 0]}
     components:
-      - {type: air-charge3d, props: {mass: 40.0, explosive: tnt, walls: 0}}
+      - {type: air-charge3d, props: {mass: 40.0, explosive: tnt, walls: 0, echo: 0.8}}
   - name: Drum1
     transform: {location: [2.6, 0.45, -1.2]}
     visual: {kind: primitive, primitive: cylinder, material: vehicles/common/paint-machine.rmat, params: {radius: 0.29, height: 0.88}}

@@ -119,6 +119,9 @@ tracks:
       - {node: roller-right-5, x: -0.32, y: 0.265, radius: 0.15}
       - {node: roller-right-6, x: -0.655, y: 0.265, radius: 0.15}
       - {node: roller-right-7, x: -0.99, y: 0.265, radius: 0.15}
+levers:
+  - {node: lever-left, ahead: [.left, .right], side: [.left, -.right]}
+  - {node: lever-right, ahead: [lift-cylinder-left-barrel.lever], side: [tilt-cylinder-barrel.lever]}
 tools:
   - node: blade
     kind: blade

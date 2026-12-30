@@ -1463,6 +1463,7 @@ class Machine(object):
         self.tracks: list[dict[str, Any]] = []
         self.tools: list[dict[str, Any]] = []
         self.extra: list[str] = []
+        self.levers: list[str] = []
 
     def part(self, parent: str, name: str, comment: str, shape: Any, material: str, at: Any = (0.0, 0.0, 0.0), cell: float = 0.014,
              simplify: float = 0.0008, sharp: bool = True, file: str = "", rot: Any = None, note: str = "", components: Any = None, crease: int = 0) -> Node:
@@ -1597,6 +1598,8 @@ class Machine(object):
                           f"    z: {number(track.z if side == 'right' else -track.z)}", f"    offset: {number(track.offset)}", "    circles:"]
                 for c in track.circles:
                     lines.append(f"      - {{node: {c.node}, x: {number(c.x)}, y: {number(c.y)}, radius: {number(c.radius)}}}".replace(f"node: {c.node}", f"node: {track_node(c.node, side)}"))
+        if self.levers:
+            lines += ["levers:"] + self.levers
         if self.tools:
             lines.append("tools:")
             for tool in self.tools:
@@ -1891,6 +1894,10 @@ def bulldozer(out: Writer) -> Machine:
     m.hinges({"push-frame": "hull", "blade": "push-frame"}, 0.0)
     m.root.components += [{"type": "hydraulics3d", "props": {"flow": 280, "pressure": 210, "power": 75, "tank": 120}},
                           {"type": "track-drive3d", "props": {"length": 2.45, "width": 0.56, "gauge": 1.88, "along": 0.02, "rise": 0.12, "rollers": 7, "sag": 0.008, "power": 115000, "most-speed": 2.9}}]
+    m.levers = [
+        "  - {node: lever-left, ahead: [.left, .right], side: [.left, -.right]}",
+        "  - {node: lever-right, ahead: [lift-cylinder-left-barrel.lever], side: [tilt-cylinder-barrel.lever]}",
+    ]
     m.finish(MACHINE_FRAME, [((3.4, 0.55, 2.4), (0.0, 0.675, 0), 0), ((1.5, 1.0, 1.0), (0.90, 1.40, 0), 0), ((1.95, 1.85, 1.6), (-0.85, 2.10, 0), 0)], 15500)
     return m
 
@@ -2106,6 +2113,10 @@ def excavator(out: Writer) -> Machine:
         "limits-enabled": True, "limit-min": rb, "limit-max": rb}})
     m.root.components += [{"type": "hydraulics3d", "props": {"flow": 430, "pressure": 340, "power": 105, "tank": 240}},
                           {"type": "track-drive3d", "props": {"length": 2.95, "width": 0.60, "gauge": 2.38, "along": 0.0, "rise": 0.15, "rollers": 8, "sag": 0.004, "power": 90000, "most-speed": 1.5}}]
+    m.levers = [
+        "  - {node: lever-left, ahead: [-stick-cylinder-barrel.lever], side: [-upper.motor-velocity]}",
+        "  - {node: lever-right, ahead: [-boom-cylinder-right-barrel.lever], side: [-bucket-cylinder-barrel.lever]}",
+    ]
     m.finish(MACHINE_FRAME, [((3.6, 0.40, 2.9), (0.0, 0.60, 0), 0)], 8500)
     return m
 
