@@ -1,0 +1,28 @@
+# trailer-semi.machine.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# How the parts of the machine move. The format is in docs/modules/automotive/models.org.
+# All points are in the frame of the machine, metres, with every part as it is modelled.
+version: 1
+name: trailer-semi
+mass: 7000
+center: [2.1, 1.05, 0]
+axles:
+  - {node: axle-front, at: [1.31, 0.535, 0], hubs: [hub-front-left, hub-front-right], up: 0.09, down: 0.12}
+  - {node: axle-2, at: [0, 0.535, 0], hubs: [hub-2-left, hub-2-right], up: 0.09, down: 0.12}
+  - {node: axle-rear, at: [-1.31, 0.535, 0], hubs: [hub-rear-left, hub-rear-right], up: 0.09, down: 0.12}
+stretched:
+  - {node: arm-front-left, on: body, from: [1.81, 0.7, -0.5], to-node: axle-front, to: [1.31, 0.615, -0.5], length: 0.5072, aims: true}
+  - {node: air-bag-front-left, on: body, from: [0.97, 0.985, -0.5], to-node: axle-front, to: [0.97, 0.645, -0.5], length: 0.34}
+  - {node: arm-front-right, on: body, from: [1.81, 0.7, 0.5], to-node: axle-front, to: [1.31, 0.615, 0.5], length: 0.5072, aims: true}
+  - {node: air-bag-front-right, on: body, from: [0.97, 0.985, 0.5], to-node: axle-front, to: [0.97, 0.645, 0.5], length: 0.34}
+  - {node: arm-2-left, on: body, from: [0.5, 0.7, -0.5], to-node: axle-2, to: [0, 0.615, -0.5], length: 0.5072, aims: true}
+  - {node: air-bag-2-left, on: body, from: [-0.34, 0.985, -0.5], to-node: axle-2, to: [-0.34, 0.645, -0.5], length: 0.34}
+  - {node: arm-2-right, on: body, from: [0.5, 0.7, 0.5], to-node: axle-2, to: [0, 0.615, 0.5], length: 0.5072, aims: true}
+  - {node: air-bag-2-right, on: body, from: [-0.34, 0.985, 0.5], to-node: axle-2, to: [-0.34, 0.645, 0.5], length: 0.34}
+  - {node: arm-rear-left, on: body, from: [-0.81, 0.7, -0.5], to-node: axle-rear, to: [-1.31, 0.615, -0.5], length: 0.5072, aims: true}
+  - {node: air-bag-rear-left, on: body, from: [-1.65, 0.985, -0.5], to-node: axle-rear, to: [-1.65, 0.645, -0.5], length: 0.34}
+  - {node: arm-rear-right, on: body, from: [-0.81, 0.7, 0.5], to-node: axle-rear, to: [-1.31, 0.615, 0.5], length: 0.5072, aims: true}
+  - {node: air-bag-rear-right, on: body, from: [-1.65, 0.985, 0.5], to-node: axle-rear, to: [-1.65, 0.645, 0.5], length: 0.34}

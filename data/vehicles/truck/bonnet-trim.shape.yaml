@@ -1,0 +1,124 @@
+# bonnet-trim.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The grille, the net behind it, and the dark inside of the bonnet.
+version: 1
+shape:
+  type: union
+  location: [-3.24, -1.32, 0]
+  children:
+    - type: union
+      color: [0.032, 0.032, 0.034]
+      children:
+        - type: intersect
+          children:
+            - type: subtract
+              children:
+                - type: subtract
+                  children:
+                    - type: round
+                      distance: -0.028
+                      children:
+                        - &part0
+                          type: intersect
+                          children:
+                            - type: intersect
+                              smooth: 0.055
+                              children:
+                                - type: intersect
+                                  children:
+                                    - {type: plane, normal: [0, -1, 0], offset: -1.2}
+                                    - {type: plane, normal: [0.9979, -0.0653, 0], offset: 3.1847}
+                                    - {type: plane, normal: [0.6672, 0.7449, 0], offset: 3.4974}
+                                    - {type: plane, normal: [0.0686, 0.9976, 0], offset: 2.0525}
+                                    - {type: plane, normal: [-0.9957, 0.0927, 0], offset: -1.3445}
+                                - {type: plane, normal: [0.03, 0, 0.9996], offset: 0.7638}
+                                - {type: plane, normal: [0.03, 0, -0.9996], offset: 0.7638}
+                            - {type: box, size: [1.843, 0.752, 1.48], location: [2.3835, 1.576, 0]}
+                    - type: round
+                      distance: -0.042
+                      children:
+                        - *part0
+                - {type: box, size: [0.4, 0.37, 1.06], round: 0.045, location: [3.3, 1.545, 0]}
+            - {type: plane, normal: [0, -1, 0], offset: -1.33}
+        - type: union
+          children:
+            - {type: box, size: [0.03, 0.02, 1.02], round: 0.005, location: [3.285, 1.395, 0], rotation: [0, 0, -0.35]}
+            - {type: box, size: [0.03, 0.02, 1.02], round: 0.005, location: [3.285, 1.445, 0], rotation: [0, 0, -0.35]}
+            - {type: box, size: [0.03, 0.02, 1.02], round: 0.005, location: [3.285, 1.495, 0], rotation: [0, 0, -0.35]}
+            - {type: box, size: [0.03, 0.02, 1.02], round: 0.005, location: [3.285, 1.545, 0], rotation: [0, 0, -0.35]}
+            - {type: box, size: [0.03, 0.02, 1.02], round: 0.005, location: [3.285, 1.595, 0], rotation: [0, 0, -0.35]}
+            - {type: box, size: [0.03, 0.02, 1.02], round: 0.005, location: [3.285, 1.645, 0], rotation: [0, 0, -0.35]}
+            - {type: box, size: [0.03, 0.02, 1.02], round: 0.005, location: [3.285, 1.695, 0], rotation: [0, 0, -0.35]}
+            - {type: box, size: [0.022, 0.36, 0.022], round: 0.004, location: [3.268, 1.545, -0.26]}
+            - {type: box, size: [0.022, 0.36, 0.022], round: 0.004, location: [3.268, 1.545, 0]}
+            - {type: box, size: [0.022, 0.36, 0.022], round: 0.004, location: [3.268, 1.545, 0.26]}
+        - {type: box, size: [0.012, 0.4, 1.08], location: [3.225, 1.545, 0], color: [0.012, 0.012, 0.013]}
+        - type: intersect
+          children:
+            - type: subtract
+              children:
+                - type: round
+                  distance: 0.012
+                  children:
+                    - {type: box, size: [0.4, 0.37, 1.06], round: 0.045, location: [3.3, 1.545, 0]}
+                - type: round
+                  distance: -0.01
+                  children:
+                    - {type: box, size: [0.4, 0.37, 1.06], round: 0.045, location: [3.3, 1.545, 0]}
+            - {type: box, size: [0.05, 0.6, 1.3], location: [3.3, 1.545, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.075, 0.035, 0.016], round: 0.006, location: [1.7, 1.35, 0.716]}
+        - type: mirror
+          axis: z
+          children:
+            - type: intersect
+              children:
+                - type: union
+                  children:
+                    - type: box
+                      size: [0.52, 0.245, 0.01]
+                      location: [2.05, 1.69, 0.666]
+                      rotation: [0, 0, -0.07]
+                      color: [0.012, 0.012, 0.013]
+                    - type: box
+                      size: [0.52, 0.03, 0.012]
+                      round: 0.003
+                      location: [2.05, 1.612, 0.693]
+                      rotation: [0.55, 0, -0.07]
+                    - type: box
+                      size: [0.52, 0.03, 0.012]
+                      round: 0.003
+                      location: [2.053, 1.651, 0.691]
+                      rotation: [0.55, 0, -0.07]
+                    - type: box
+                      size: [0.52, 0.03, 0.012]
+                      round: 0.003
+                      location: [2.056, 1.69, 0.689]
+                      rotation: [0.55, 0, -0.07]
+                    - type: box
+                      size: [0.52, 0.03, 0.012]
+                      round: 0.003
+                      location: [2.059, 1.729, 0.687]
+                      rotation: [0.55, 0, -0.07]
+                    - type: box
+                      size: [0.52, 0.03, 0.012]
+                      round: 0.003
+                      location: [2.062, 1.768, 0.685]
+                      rotation: [0.55, 0, -0.07]
+                    - type: subtract
+                      children:
+                        - {type: box, size: [0.505, 0.23, 0.3], round: 0.022, location: [2.05, 1.69, 0.7], rotation: [0, 0, -0.07]}
+                        - {type: box, size: [0.474, 0.199, 0.4], round: 0.014, location: [2.05, 1.69, 0.7], rotation: [0, 0, -0.07]}
+                - type: union
+                  children:
+                    - {type: box, size: [0.505, 0.23, 0.3], round: 0.022, location: [2.05, 1.69, 0.7], rotation: [0, 0, -0.07]}
+                - type: round
+                  distance: 0.004
+                  children:
+                    - *part0
+                - {type: plane, normal: [0, 0, -1], offset: -0.655}

@@ -1,0 +1,50 @@
+# truck6x4.vehicle.yaml - a road tractor with three axles, its two rear ones driven
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+name: Truck 6x4
+mass: 8800
+center: [0.5, 0.98, 0]
+transverse: false
+tows: {hitch: [-2.02, 1.25, 0], kind: fifth-wheel}
+drag_area: 6.5
+tank: 400
+steer_time: 2.5
+engine: {kind: diesel, displacement: 12.8, peak_torque: [2300, 1050], peak_power: [340, 1700]}
+gearbox: {kind: sequential, shift_time: 0.45, forward: [14.9, 11.7, 9.2, 7.1, 5.6, 4.4, 3.4, 2.7, 2.1, 1.6, 1.28, 1.0], reverse: [14.0]}
+centre_split: {kind: open}
+axles:
+  - along: 2.4
+    tire: 315/80R22.5
+    steer: 0.75
+    brake: 15000
+    suspension: {kind: solid, spring: leaf, rate: 250000, bump: 13000, rebound: 21000, anti_roll: 100000, friction: 1500, track: 2.05, spring_base: 0.835, wheel_mass: 350, travel_up: 0.10, travel_down: 0.12}
+  - along: -1.45
+    paired: true
+    twin: 0.34
+    tire: 315/80R22.5
+    driven: true
+    ratio: 3.7
+    brake: 16000
+    hand_brake: 14000
+    sharing: {kind: open}
+    suspension: {kind: solid, rate: 400000, bump: 12000, rebound: 20000, anti_roll: 200000, track: 1.85, spring_base: 0.835, wheel_mass: 600, travel_up: 0.09, travel_down: 0.12}
+  - along: -2.8
+    twin: 0.34
+    tire: 315/80R22.5
+    driven: true
+    ratio: 3.7
+    brake: 16000
+    hand_brake: 14000
+    sharing: {kind: open}
+    suspension: {kind: solid, rate: 400000, bump: 12000, rebound: 20000, anti_roll: 200000, track: 1.85, spring_base: 0.835, wheel_mass: 600, travel_up: 0.09, travel_down: 0.12}
+brakes: {kind: air}
+# what is seen of the panes; the arms as they stand in the prefab
+glass:
+  windscreen: {width: 1.94, height: 0.650, top: 0.92, tilt: 70}
+  rear: {width: 1.24, height: 0.36, top: 1.0, tilt: 90}
+  side: {width: 0.97, height: 0.568, top: 0.77, tilt: 84}
+  wipers:
+    - {pivot: [-0.860, -0.016], blade: [0.17, 0.62]}
+    - {pivot: [-0.020, -0.016], blade: [0.17, 0.62]}

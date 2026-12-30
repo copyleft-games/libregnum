@@ -1,0 +1,25 @@
+# body.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The frame with its drawbar: everything else stands on it.
+version: 1
+shape:
+  type: union
+  color: [0.055, 0.055, 0.06]
+  children:
+    - type: mirror
+      axis: z
+      children:
+        - {type: box, size: [5.4, 0.2, 0.07], round: 0.006, location: [0.05, 0.83, 0.4175]}
+        - {type: box, size: [1.4784, 0.16, 0.08], location: [3.375, 0.87, 0.2362], rotation: [0, 0.2622, 0.0296]}
+        - {type: box, size: [0.1, 0.1, 0.075], round: 0.008, location: [1.06, 0.715, 0.4175]}
+        - {type: box, size: [0.1, 0.1, 0.075], round: 0.008, location: [0, 0.715, 0.4175]}
+        - {type: box, size: [0.1, 0.1, 0.075], round: 0.008, location: [-1.06, 0.715, 0.4175]}
+    - {type: box, size: [0.08, 0.16, 0.8], location: [2.55, 0.83, 0]}
+    - {type: box, size: [0.08, 0.16, 0.8], location: [1.3, 0.83, 0]}
+    - {type: box, size: [0.08, 0.16, 0.8], location: [-0.05, 0.83, 0]}
+    - {type: box, size: [0.08, 0.16, 0.8], location: [-1.35, 0.83, 0]}
+    - {type: box, size: [0.08, 0.16, 0.8], location: [-2.6, 0.83, 0]}
+    - {type: box, size: [0.3, 0.15, 0.17], round: 0.02, location: [4.06, 0.892, 0]}

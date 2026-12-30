@@ -1,0 +1,21 @@
+# crate-small.rprefab - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A crate of 0.8 x 0.6 x 0.6 m.
+# 90 kg: a guess: tools.
+# Its origin is its middle: put it half its height above what it lies on.
+type: prefab
+name: crate-small
+nodes:
+  - name: crate-small
+    guid: 9e0a000f-0000-4000-8000-000000000001
+    visual: {kind: mesh_asset, asset: vehicles/cargo/crate-small.mesh.yaml, material: vehicles/cargo/wood.rmat}
+    physics:
+      body: dynamic
+      mass: 90
+      friction: 0.6
+      linear_damping: 0
+      shapes:
+        - {kind: box, half_extents: [0.4, 0.3, 0.3]}

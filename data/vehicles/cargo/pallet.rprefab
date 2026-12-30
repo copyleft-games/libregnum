@@ -1,0 +1,21 @@
+# pallet.rprefab - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A flat pallet of 1.2 x 0.8 m.
+# 22 kg: what such a pallet of softwood weighs.
+# Its origin is its middle: put it half its height above what it lies on.
+type: prefab
+name: pallet
+nodes:
+  - name: pallet
+    guid: 9e0a0011-0000-4000-8000-000000000001
+    visual: {kind: mesh_asset, asset: vehicles/cargo/pallet.mesh.yaml, material: vehicles/cargo/wood.rmat}
+    physics:
+      body: dynamic
+      mass: 22
+      friction: 0.6
+      linear_damping: 0
+      shapes:
+        - {kind: box, half_extents: [0.6, 0.072, 0.4]}

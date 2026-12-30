@@ -1,0 +1,249 @@
+# dashboard.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The dashboard with the hood of its instruments, switches, vents and the column of the wheel.
+version: 1
+shape:
+  type: union
+  location: [-1.15, -1.95, 0]
+  children:
+    - type: intersect
+      color: [0.048, 0.048, 0.051]
+      children:
+        - type: union
+          children:
+            - type: subtract
+              children:
+                - type: union
+                  smooth: 0.012
+                  children:
+                    - type: union
+                      smooth: 0.05
+                      children:
+                        - {type: box, size: [0.4, 0.115, 2.4], round: 0.035, location: [1.345, 1.915, 0], rotation: [0, 0, 0.03]}
+                        - {type: box, size: [0.26, 0.3, 2.4], round: 0.03, location: [1.375, 1.765, 0], rotation: [0, 0, 0.12]}
+                    - type: subtract
+                      children:
+                        - type: box
+                          size: [0.225, 0.2, 0.555]
+                          round: 0.035
+                          location: [1.1717, 2.0262, -0.5]
+                          rotation: [0, 0, 1.2217]
+                        - type: box
+                          size: [0.16, 0.18, 0.48]
+                          round: 0.014
+                          location: [1.0448, 2.0724, -0.5]
+                          rotation: [0, 0, 1.2217]
+                - {type: box, size: [0.06, 0.075, 0.178], round: 0.012, location: [1.135, 1.905, 0.42]}
+                - {type: box, size: [0.06, 0.075, 0.178], round: 0.012, location: [1.135, 1.905, 0.9]}
+                - {type: box, size: [0.06, 0.075, 0.178], round: 0.012, location: [1.135, 1.905, -0.92]}
+            - type: union
+              children:
+                - type: box
+                  size: [0.1, 0.062, 0.165]
+                  round: 0.012
+                  location: [1.165, 1.905, 0.42]
+                  color: [0.018, 0.018, 0.02]
+                - {type: box, size: [0.014, 0.004, 0.15], location: [1.119, 1.888, 0.42], color: [0.07, 0.07, 0.073]}
+                - {type: box, size: [0.014, 0.004, 0.15], location: [1.119, 1.8995, 0.42], color: [0.07, 0.07, 0.073]}
+                - {type: box, size: [0.014, 0.004, 0.15], location: [1.119, 1.911, 0.42], color: [0.07, 0.07, 0.073]}
+                - {type: box, size: [0.014, 0.004, 0.15], location: [1.119, 1.9225, 0.42], color: [0.07, 0.07, 0.073]}
+            - type: union
+              children:
+                - type: box
+                  size: [0.1, 0.062, 0.165]
+                  round: 0.012
+                  location: [1.165, 1.905, 0.9]
+                  color: [0.018, 0.018, 0.02]
+                - {type: box, size: [0.014, 0.004, 0.15], location: [1.119, 1.888, 0.9], color: [0.07, 0.07, 0.073]}
+                - {type: box, size: [0.014, 0.004, 0.15], location: [1.119, 1.8995, 0.9], color: [0.07, 0.07, 0.073]}
+                - {type: box, size: [0.014, 0.004, 0.15], location: [1.119, 1.911, 0.9], color: [0.07, 0.07, 0.073]}
+                - {type: box, size: [0.014, 0.004, 0.15], location: [1.119, 1.9225, 0.9], color: [0.07, 0.07, 0.073]}
+            - type: union
+              children:
+                - type: box
+                  size: [0.1, 0.062, 0.165]
+                  round: 0.012
+                  location: [1.165, 1.905, -0.92]
+                  color: [0.018, 0.018, 0.02]
+                - {type: box, size: [0.014, 0.004, 0.15], location: [1.119, 1.888, -0.92], color: [0.07, 0.07, 0.073]}
+                - {type: box, size: [0.014, 0.004, 0.15], location: [1.119, 1.8995, -0.92], color: [0.07, 0.07, 0.073]}
+                - {type: box, size: [0.014, 0.004, 0.15], location: [1.119, 1.911, -0.92], color: [0.07, 0.07, 0.073]}
+                - {type: box, size: [0.014, 0.004, 0.15], location: [1.119, 1.9225, -0.92], color: [0.07, 0.07, 0.073]}
+            - type: union
+              location: [1.275, 1.77, -0.045]
+              rotation: [0, 0.32, 0]
+              children:
+                - {type: box, size: [0.24, 0.42, 0.42], round: 0.03, location: [0, -0.01, 0]}
+                - type: box
+                  size: [0.012, 0.125, 0.235]
+                  round: 0.004
+                  location: [-0.118, 0.125, 0]
+                  color: [0.01, 0.01, 0.012]
+                - type: union
+                  children:
+                    - type: box
+                      size: [0.018, 0.034, 0.03]
+                      round: 0.004
+                      location: [-0.12, 0.025, -0.15]
+                      color: [0.022, 0.022, 0.024]
+                    - {type: box, size: [0.004, 0.004, 0.012], location: [-0.13, 0.034, -0.15], color: [0.55, 0.55, 0.56]}
+                - type: union
+                  children:
+                    - type: box
+                      size: [0.018, 0.034, 0.03]
+                      round: 0.004
+                      location: [-0.12, 0.025, -0.1125]
+                      color: [0.022, 0.022, 0.024]
+                    - {type: box, size: [0.004, 0.004, 0.012], location: [-0.13, 0.034, -0.1125], color: [0.55, 0.55, 0.56]}
+                - type: union
+                  children:
+                    - type: box
+                      size: [0.018, 0.034, 0.03]
+                      round: 0.004
+                      location: [-0.12, 0.025, -0.075]
+                      color: [0.022, 0.022, 0.024]
+                    - {type: box, size: [0.004, 0.004, 0.012], location: [-0.13, 0.034, -0.075], color: [0.55, 0.55, 0.56]}
+                - type: union
+                  children:
+                    - type: box
+                      size: [0.018, 0.034, 0.03]
+                      round: 0.004
+                      location: [-0.12, 0.025, -0.0375]
+                      color: [0.022, 0.022, 0.024]
+                    - {type: box, size: [0.004, 0.004, 0.012], location: [-0.13, 0.034, -0.0375], color: [0.55, 0.55, 0.56]}
+                - type: union
+                  children:
+                    - type: box
+                      size: [0.018, 0.034, 0.03]
+                      round: 0.004
+                      location: [-0.12, 0.025, 0]
+                      color: [0.022, 0.022, 0.024]
+                    - {type: box, size: [0.004, 0.004, 0.012], location: [-0.13, 0.034, 0], color: [0.55, 0.55, 0.56]}
+                - type: union
+                  children:
+                    - type: box
+                      size: [0.018, 0.034, 0.03]
+                      round: 0.004
+                      location: [-0.12, 0.025, 0.0375]
+                      color: [0.022, 0.022, 0.024]
+                    - {type: box, size: [0.004, 0.004, 0.012], location: [-0.13, 0.034, 0.0375], color: [0.55, 0.55, 0.56]}
+                - type: union
+                  children:
+                    - type: box
+                      size: [0.018, 0.034, 0.03]
+                      round: 0.004
+                      location: [-0.12, 0.025, 0.075]
+                      color: [0.022, 0.022, 0.024]
+                    - {type: box, size: [0.004, 0.004, 0.012], location: [-0.13, 0.034, 0.075], color: [0.55, 0.55, 0.56]}
+                - type: union
+                  children:
+                    - type: box
+                      size: [0.018, 0.034, 0.03]
+                      round: 0.004
+                      location: [-0.12, 0.025, 0.1125]
+                      color: [0.022, 0.022, 0.024]
+                    - {type: box, size: [0.004, 0.004, 0.012], location: [-0.13, 0.034, 0.1125], color: [0.55, 0.55, 0.56]}
+                - type: union
+                  children:
+                    - type: box
+                      size: [0.018, 0.034, 0.03]
+                      round: 0.004
+                      location: [-0.12, 0.025, 0.15]
+                      color: [0.022, 0.022, 0.024]
+                    - {type: box, size: [0.004, 0.004, 0.012], location: [-0.13, 0.034, 0.15], color: [0.55, 0.55, 0.56]}
+                - type: union
+                  children:
+                    - type: cylinder
+                      radius: 0.026
+                      height: 0.03
+                      round: 0.005
+                      location: [-0.125, -0.05, -0.12]
+                      rotation: [0, 0, 1.5708]
+                      color: [0.022, 0.022, 0.024]
+                    - {type: box, size: [0.004, 0.02, 0.004], location: [-0.1405, -0.043, -0.12], color: [0.6, 0.6, 0.62]}
+                - type: union
+                  children:
+                    - type: cylinder
+                      radius: 0.026
+                      height: 0.03
+                      round: 0.005
+                      location: [-0.125, -0.05, 0]
+                      rotation: [0, 0, 1.5708]
+                      color: [0.022, 0.022, 0.024]
+                    - {type: box, size: [0.004, 0.02, 0.004], location: [-0.1405, -0.043, 0], color: [0.6, 0.6, 0.62]}
+                - type: union
+                  children:
+                    - type: cylinder
+                      radius: 0.026
+                      height: 0.03
+                      round: 0.005
+                      location: [-0.125, -0.05, 0.12]
+                      rotation: [0, 0, 1.5708]
+                      color: [0.022, 0.022, 0.024]
+                    - {type: box, size: [0.004, 0.02, 0.004], location: [-0.1405, -0.043, 0.12], color: [0.6, 0.6, 0.62]}
+            - type: subtract
+              children:
+                - type: box
+                  size: [0.05, 0.2, 0.62]
+                  round: 0.012
+                  location: [1.236, 1.765, 0.62]
+                  rotation: [0, 0, 0.12]
+                  color: [0.055, 0.055, 0.058]
+                - {type: box, size: [0.03, 0.022, 0.12], round: 0.006, location: [1.212, 1.838, 0.62], rotation: [0, 0, 0.12]}
+            - type: union
+              children:
+                - type: capsule
+                  from: [1.12, 2.005, 0.36]
+                  to: [1.12, 2.005, 0.98]
+                  radius: 0.013
+                  color: [0.03, 0.03, 0.032]
+                - type: capsule
+                  from: [1.12, 2.005, 0.38]
+                  to: [1.215, 1.95, 0.38]
+                  radius: 0.012
+                  color: [0.03, 0.03, 0.032]
+                - type: capsule
+                  from: [1.12, 2.005, 0.96]
+                  to: [1.215, 1.95, 0.96]
+                  radius: 0.012
+                  color: [0.03, 0.03, 0.032]
+            - type: union
+              color: [0.035, 0.035, 0.037]
+              smooth: 0.02
+              children:
+                - {type: capsule, from: [0.9086, 2.014, -0.5], to: [1.0393, 1.8308, -0.5], radius: 0.045}
+                - {type: box, size: [0.1, 0.12, 0.12], round: 0.025, location: [0.9347, 1.9773, -0.5], rotation: [0, 0, 0.62]}
+            - type: capsule
+              from: [0.9231, 1.9936, -0.55]
+              to: [0.9202, 1.9977, -0.7]
+              radius: 0.008
+              color: [0.03, 0.03, 0.032]
+            - type: capsule
+              from: [0.9231, 1.9936, -0.45]
+              to: [0.9202, 1.9977, -0.3]
+              radius: 0.008
+              color: [0.03, 0.03, 0.032]
+        - type: round
+          distance: -0.052
+          children:
+            - type: intersect
+              children:
+                - type: intersect
+                  smooth: 0.055
+                  children:
+                    - type: intersect
+                      children:
+                        - {type: plane, normal: [0, -1, 0], offset: -1.24}
+                        - {type: plane, normal: [0.994, -0.1089, 0], offset: 1.2963}
+                        - {type: plane, normal: [0.9389, 0.3443, 0], offset: 2.1053}
+                        - {type: plane, normal: [0.606, 0.7954, 0], offset: 2.9181}
+                        - {type: plane, normal: [0, 1, 0], offset: 2.8}
+                        - {type: plane, normal: [-1, 0, 0], offset: 0.1}
+                    - {type: plane, normal: [0, 0, 1], offset: 1.1}
+                    - {type: plane, normal: [0, 0, -1], offset: 1.1}
+                    - {type: plane, normal: [0, 0.0998, 0.995], offset: 1.2912}
+                    - {type: plane, normal: [0, 0.0998, -0.995], offset: 1.2912}
+                - {type: box, size: [1.62, 1.56, 2.2], location: [0.71, 2.02, 0]}

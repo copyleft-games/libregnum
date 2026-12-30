@@ -1,0 +1,49 @@
+# bumper-front.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The steel bumper with its bow and shackles.
+version: 1
+shape:
+  type: union
+  location: [-3.4, -0.9, 0]
+  children:
+    - type: union
+      color: [0.05, 0.05, 0.054]
+      children:
+        - type: subtract
+          children:
+            - type: union
+              smooth: 0.015
+              children:
+                - {type: box, size: [0.17, 0.3, 1.5], round: 0.018, location: [3.475, 0.875, 0]}
+                - type: mirror
+                  axis: z
+                  children:
+                    - type: box
+                      size: [0.5543, 0.3, 0.15]
+                      round: 0.018
+                      location: [3.4025, 0.875, 0.9675]
+                      rotation: [0, -1.3061, 3.1416]
+                    - {type: box, size: [0.06, 0.2, 0.07], location: [3.41, 0.985, 0.4175], rotation: [0, 0, 0]}
+            - {type: box, size: [0.1, 0.105, 0.54], round: 0.012, location: [3.55, 0.915, 0]}
+            - type: mirror
+              axis: z
+              children:
+                - {type: box, size: [0.05, 0.06, 0.16], round: 0.008, location: [3.572, 0.8, 0.52]}
+        - type: union
+          children:
+            - type: mirror
+              axis: z
+              children:
+                - {type: capsule, from: [3.5, 1.02, 0.6], to: [3.46, 1.62, 0.55], radius: 0.027}
+                - {type: capsule, from: [3.46, 1.62, 0.55], to: [3.45, 1.66, 0.49], radius: 0.027}
+                - {type: box, size: [0.1, 0.02, 0.12], location: [3.5, 1.04, 0.6]}
+            - {type: capsule, from: [3.45, 1.66, 0.49], to: [3.45, 1.66, -0.49], radius: 0.027}
+            - {type: capsule, from: [3.475, 1.36, 0.57], to: [3.475, 1.36, -0.57], radius: 0.02}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.1, 0.11, 0.032], round: 0.008, location: [3.605, 0.885, 0.44]}
+            - {type: torus, radius: 0.042, radius2: 0.013, location: [3.665, 0.885, 0.44], color: [0.42, 0.05, 0.03]}

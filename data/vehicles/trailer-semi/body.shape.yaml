@@ -1,0 +1,74 @@
+# body.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The two long beams with their cross members: everything else hangs on them.
+version: 1
+shape:
+  type: union
+  color: [0.055, 0.055, 0.06]
+  children:
+    - type: union
+      children:
+        - type: union
+          children:
+            - type: intersect
+              children:
+                - &part0
+                  type: intersect
+                  children:
+                    - {type: plane, normal: [0, -1, 0], offset: -0.98}
+                    - {type: plane, normal: [0.3498, -0.9368, 0], offset: 0.7782}
+                    - {type: plane, normal: [1, 0, 0], offset: 5.6}
+                    - {type: plane, normal: [0, 1, 0], offset: 1.372}
+                    - {type: plane, normal: [-1, 0, 0], offset: 4.28}
+                - {type: box, size: [9.88, 0.392, 0.012], location: [0.66, 1.176, 0.5]}
+            - {type: box, size: [3.8, 0.112, 0.012], location: [7.4, 1.316, 0.5]}
+        - {type: box, size: [9.15, 0.016, 0.14], location: [0.275, 0.986, 0.5]}
+        - {type: box, size: [0.7999, 0.016, 0.14], location: [5.225, 1.125, 0.5], rotation: [0, 0, 0.355]}
+        - {type: box, size: [3.7, 0.012, 0.14], location: [7.45, 1.264, 0.5]}
+        - {type: box, size: [13.56, 0.014, 0.14], location: [2.5, 1.366, 0.5]}
+    - type: union
+      children:
+        - type: union
+          children:
+            - type: intersect
+              children:
+                - *part0
+                - {type: box, size: [9.88, 0.392, 0.012], location: [0.66, 1.176, -0.5]}
+            - {type: box, size: [3.8, 0.112, 0.012], location: [7.4, 1.316, -0.5]}
+        - {type: box, size: [9.15, 0.016, 0.14], location: [0.275, 0.986, -0.5]}
+        - {type: box, size: [0.7999, 0.016, 0.14], location: [5.225, 1.125, -0.5], rotation: [0, 0, 0.355]}
+        - {type: box, size: [3.7, 0.012, 0.14], location: [7.45, 1.264, -0.5]}
+        - {type: box, size: [13.56, 0.014, 0.14], location: [2.5, 1.366, -0.5]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [9.1, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [8.55, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [8, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [7.45, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [6.9, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [6.35, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [5.8, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [5.25, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [4.7, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [4.15, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [3.6, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [3.05, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [2.5, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [1.95, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [1.4, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [0.85, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [0.3, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [-0.25, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [-0.8, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [-1.35, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [-1.9, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [-2.45, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [-3, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [-3.55, 1.335, 0]}
+    - {type: box, size: [0.045, 0.075, 2.45], location: [-4.1, 1.335, 0]}
+    - {type: box, size: [0.1, 0.22, 1], location: [4.4, 1.1, 0]}
+    - {type: box, size: [0.1, 0.22, 1], location: [1.95, 1.1, 0]}
+    - {type: box, size: [0.1, 0.22, 1], location: [-1.95, 1.1, 0]}
+    - {type: box, size: [0.1, 0.22, 1], location: [-3.9, 1.1, 0]}
+    - {type: box, size: [1.9, 0.012, 1.14], location: [7.85, 1.256, 0]}

@@ -1,0 +1,48 @@
+# bonnet.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bonnet; it opens about Z at its front edge, negative upwards.
+version: 1
+shape:
+  type: union
+  location: [-3.24, -1.32, 0]
+  children:
+    - type: subtract
+      smooth: 0.005
+      children:
+        - type: intersect
+          children:
+            - type: subtract
+              children:
+                - &part0
+                  type: intersect
+                  children:
+                    - type: intersect
+                      smooth: 0.055
+                      children:
+                        - type: intersect
+                          children:
+                            - {type: plane, normal: [0, -1, 0], offset: -1.2}
+                            - {type: plane, normal: [0.9979, -0.0653, 0], offset: 3.1847}
+                            - {type: plane, normal: [0.6672, 0.7449, 0], offset: 3.4974}
+                            - {type: plane, normal: [0.0686, 0.9976, 0], offset: 2.0525}
+                            - {type: plane, normal: [-0.9957, 0.0927, 0], offset: -1.3445}
+                        - {type: plane, normal: [0.03, 0, 0.9996], offset: 0.7638}
+                        - {type: plane, normal: [0.03, 0, -0.9996], offset: 0.7638}
+                    - {type: box, size: [1.843, 0.752, 1.48], location: [2.3835, 1.576, 0]}
+                - type: round
+                  distance: -0.026
+                  children:
+                    - *part0
+            - {type: plane, normal: [0, -1, 0], offset: -1.315}
+        - {type: box, size: [0.4, 0.37, 1.06], round: 0.045, location: [3.3, 1.545, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.5, 0.225, 0.3], round: 0.022, location: [2.05, 1.69, 0.7], rotation: [0, 0, -0.07]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [1.44, 0.02, 0.012], round: 0.003, location: [2.36, 1.905, 0.4], rotation: [0, 0, -0.0687]}

@@ -1,0 +1,22 @@
+# trailer-drawbar.vehicle.yaml - a flat trailer with two axles and a stiff drawbar
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+name: Drawbar trailer
+mass: 2500
+center: [0.30, 0.90, 0]
+drag_area: 1.5
+towed: {hitch: [4.4, 0.9, 0], kind: drawbar, brake: air}
+axles:
+  - along: 0.5
+    tire: 285/70R19.5
+    brake: 9000
+    hand_brake: 9000
+    suspension: {kind: solid, spring: leaf, rate: 280000, bump: 6000, rebound: 10000, friction: 1200, track: 2.0, spring_base: 0.835, wheel_mass: 220, travel_up: 0.08, travel_down: 0.10}
+  - along: -0.5
+    tire: 285/70R19.5
+    brake: 9000
+    hand_brake: 9000
+    suspension: {kind: solid, spring: leaf, rate: 280000, bump: 6000, rebound: 10000, friction: 1200, track: 2.0, spring_base: 0.835, wheel_mass: 220, travel_up: 0.08, travel_down: 0.10}
+brakes: {kind: air}

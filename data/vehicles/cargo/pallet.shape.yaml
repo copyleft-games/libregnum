@@ -1,0 +1,31 @@
+# pallet.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A flat pallet of 1.2 x 0.8 m. About its middle.
+version: 1
+shape:
+  type: union
+  color: [0.33, 0.225, 0.125]
+  children:
+    - {type: box, size: [1.2, 0.022, 0.1], round: 0.003, location: [0, 0.061, -0.35]}
+    - {type: box, size: [1.2, 0.022, 0.1], round: 0.003, location: [0, 0.061, -0.175]}
+    - {type: box, size: [1.2, 0.022, 0.1], round: 0.003, location: [0, 0.061, 0]}
+    - {type: box, size: [1.2, 0.022, 0.1], round: 0.003, location: [0, 0.061, 0.175]}
+    - {type: box, size: [1.2, 0.022, 0.1], round: 0.003, location: [0, 0.061, 0.35]}
+    - {type: box, size: [0.145, 0.022, 0.8], round: 0.003, location: [-0.527, 0.039, 0]}
+    - {type: box, size: [0.145, 0.022, 0.8], round: 0.003, location: [0, 0.039, 0]}
+    - {type: box, size: [0.145, 0.022, 0.8], round: 0.003, location: [0.527, 0.039, 0]}
+    - {type: box, size: [0.145, 0.078, 0.1], round: 0.004, location: [-0.527, -0.011, -0.35]}
+    - {type: box, size: [0.145, 0.078, 0.1], round: 0.004, location: [-0.527, -0.011, 0]}
+    - {type: box, size: [0.145, 0.078, 0.1], round: 0.004, location: [-0.527, -0.011, 0.35]}
+    - {type: box, size: [0.145, 0.078, 0.1], round: 0.004, location: [0, -0.011, -0.35]}
+    - {type: box, size: [0.145, 0.078, 0.1], round: 0.004, location: [0, -0.011, 0]}
+    - {type: box, size: [0.145, 0.078, 0.1], round: 0.004, location: [0, -0.011, 0.35]}
+    - {type: box, size: [0.145, 0.078, 0.1], round: 0.004, location: [0.527, -0.011, -0.35]}
+    - {type: box, size: [0.145, 0.078, 0.1], round: 0.004, location: [0.527, -0.011, 0]}
+    - {type: box, size: [0.145, 0.078, 0.1], round: 0.004, location: [0.527, -0.011, 0.35]}
+    - {type: box, size: [1.2, 0.022, 0.1], round: 0.003, location: [0, -0.061, -0.35]}
+    - {type: box, size: [1.2, 0.022, 0.1], round: 0.003, location: [0, -0.061, 0]}
+    - {type: box, size: [1.2, 0.022, 0.1], round: 0.003, location: [0, -0.061, 0.35]}

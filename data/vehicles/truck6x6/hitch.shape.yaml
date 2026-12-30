@@ -1,0 +1,25 @@
+# hitch.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The jaw for the eye of a drawbar; its pin comes from above.
+version: 1
+shape:
+  type: union
+  location: [4.115, -0.9, 0]
+  children:
+    - type: union
+      color: [0.055, 0.055, 0.06]
+      children:
+        - type: subtract
+          children:
+            - {type: box, size: [0.2, 0.17, 0.26], round: 0.02, location: [-4.075, 0.9, 0]}
+            - {type: box, size: [0.24, 0.075, 0.3], round: 0.01, location: [-4.12, 0.9, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.1193, 0.16, 0.025], location: [-4.19, 0.9, 0.1325], rotation: [0, -0.5764, 3.1416]}
+        - {type: cylinder, radius: 0.024, height: 0.24, location: [-4.115, 0.93, 0], color: [0.45, 0.05, 0.03]}
+        - {type: cylinder, radius: 0.06, height: 0.1, location: [-3.96, 0.9, 0], rotation: [0, 0, 1.5708]}
+        - {type: capsule, from: [-4.115, 1.045, 0], to: [-4.115, 1.045, 0.1], radius: 0.01, color: [0.45, 0.05, 0.03]}

@@ -1,0 +1,166 @@
+# winch-drum.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The drum of the winch with its rope, round Z.
+version: 1
+shape:
+  type: union
+  color: [0.12, 0.12, 0.125]
+  children:
+    - {type: cylinder, radius: 0.05, height: 0.49, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+    - type: mirror
+      axis: z
+      children:
+        - {type: cylinder, radius: 0.084, height: 0.014, location: [0, 0, 0.236], rotation: [1.5708, 0, 0]}
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, -0.2112]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, -0.1936]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, -0.176]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, -0.1584]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, -0.1408]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, -0.1232]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, -0.1056]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, -0.088]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, -0.0704]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, -0.0528]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, -0.0352]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, -0.0176]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, 0]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, 0.0176]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, 0.0352]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, 0.0528]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, 0.0704]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, 0.088]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, 0.1056]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, 0.1232]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, 0.1408]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, 0.1584]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, 0.176]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, 0.1936]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]
+    - type: torus
+      radius: 0.058
+      radius2: 0.0088
+      location: [0, 0, 0.2112]
+      rotation: [1.5708, 0, 0]
+      color: [0.33, 0.32, 0.31]

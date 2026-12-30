@@ -1,0 +1,47 @@
+# beam.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A walking beam about its end on the middle axle; +X points at its other end.
+version: 1
+shape:
+  type: union
+  color: [0.085, 0.085, 0.09]
+  children:
+    - type: intersect
+      children:
+        - type: intersect
+          smooth: 0.012
+          children:
+            - {type: plane, normal: [-0.3162, -0.9487, 0], offset: 0.0806}
+            - {type: plane, normal: [-0.057, -0.9984, 0], offset: 0.0849}
+            - {type: plane, normal: [0.057, -0.9984, 0], offset: 0.1647}
+            - {type: plane, normal: [0.3162, -0.9487, 0], offset: 0.5234}
+            - {type: plane, normal: [1, 0, 0], offset: 1.49}
+            - {type: plane, normal: [0.1012, 0.9949, 0], offset: 0.2055}
+            - {type: plane, normal: [0, 1, 0], offset: 0.115}
+            - {type: plane, normal: [-0.1012, 0.9949, 0], offset: 0.0638}
+            - {type: plane, normal: [-1, 0, 0], offset: 0.09}
+        - {type: box, size: [1.58, 0.24, 0.11], location: [0.7, -0.005, 0]}
+    - type: cylinder
+      radius: 0.08
+      height: 0.15
+      round: 0.012
+      location: [0, 0, 0]
+      rotation: [1.5708, 0, 0]
+      color: [0.11, 0.11, 0.115]
+    - type: cylinder
+      radius: 0.08
+      height: 0.15
+      round: 0.012
+      location: [1.4, 0, 0]
+      rotation: [1.5708, 0, 0]
+      color: [0.11, 0.11, 0.115]
+    - type: cylinder
+      radius: 0.09
+      height: 0.16
+      round: 0.012
+      location: [0.7, -0.01, 0]
+      rotation: [1.5708, 0, 0]
+      color: [0.13, 0.13, 0.135]

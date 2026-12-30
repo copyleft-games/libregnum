@@ -1,0 +1,69 @@
+# spring.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A pack of leaves about the line of its eyes; scaled along Y it bends.
+version: 1
+shape:
+  type: union
+  color: [0.1, 0.1, 0.105]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 1.3713, height: 0.09, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.3583, height: 0.2, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [1.24, 0.6, 0.2], location: [0, -0.2, 0]}
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 1.3863, height: 0.09, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.3733, height: 0.2, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [1.116, 0.6, 0.2], location: [0, -0.2, 0]}
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 1.4013, height: 0.09, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.3883, height: 0.2, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [0.992, 0.6, 0.2], location: [0, -0.2, 0]}
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 1.4163, height: 0.09, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.4033, height: 0.2, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [0.868, 0.6, 0.2], location: [0, -0.2, 0]}
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 1.4313, height: 0.09, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.4183, height: 0.2, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [0.744, 0.6, 0.2], location: [0, -0.2, 0]}
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 1.4463, height: 0.09, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.4333, height: 0.2, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [0.62, 0.6, 0.2], location: [0, -0.2, 0]}
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 1.4613, height: 0.09, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.4483, height: 0.2, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [0.496, 0.6, 0.2], location: [0, -0.2, 0]}
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 1.4763, height: 0.09, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.4633, height: 0.2, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [0.372, 0.6, 0.2], location: [0, -0.2, 0]}
+    - {type: cylinder, radius: 0.034, height: 0.096, location: [0.62, 0.004, 0], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.034, height: 0.096, location: [-0.62, 0.004, 0], rotation: [1.5708, 0, 0]}

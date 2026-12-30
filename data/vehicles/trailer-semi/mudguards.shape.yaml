@@ -1,0 +1,60 @@
+# mudguards.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Mudguards over the wheels and flaps behind them.
+version: 1
+shape:
+  type: mirror
+  axis: z
+  color: [0.032, 0.032, 0.034]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - type: cylinder
+              radius: 0.612
+              height: 0.46
+              round: 0.006
+              location: [1.31, 0.545, 1.03]
+              rotation: [1.5708, 0, 0]
+            - {type: cylinder, radius: 0.6, height: 0.6, location: [1.31, 0.545, 1.03], rotation: [1.5708, 0, 0]}
+        - {type: plane, normal: [0, -1, 0], offset: -0.635}
+        - {type: plane, normal: [1, 0, 0], offset: 1.93}
+        - {type: plane, normal: [-1, 0, 0], offset: -0.655}
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - type: cylinder
+              radius: 0.612
+              height: 0.46
+              round: 0.006
+              location: [0, 0.545, 1.03]
+              rotation: [1.5708, 0, 0]
+            - {type: cylinder, radius: 0.6, height: 0.6, location: [0, 0.545, 1.03], rotation: [1.5708, 0, 0]}
+        - {type: plane, normal: [0, -1, 0], offset: -0.795}
+        - {type: plane, normal: [1, 0, 0], offset: 0.655}
+        - {type: plane, normal: [-1, 0, 0], offset: 0.655}
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - type: cylinder
+              radius: 0.612
+              height: 0.46
+              round: 0.006
+              location: [-1.31, 0.545, 1.03]
+              rotation: [1.5708, 0, 0]
+            - {type: cylinder, radius: 0.6, height: 0.6, location: [-1.31, 0.545, 1.03], rotation: [1.5708, 0, 0]}
+        - {type: plane, normal: [0, -1, 0], offset: -0.635}
+        - {type: plane, normal: [1, 0, 0], offset: -0.655}
+        - {type: plane, normal: [-1, 0, 0], offset: 1.93}
+    - {type: box, size: [0.05, 0.05, 0.5], location: [1.31, 1.165, 0.74]}
+    - {type: box, size: [0.05, 0.05, 0.5], location: [0, 1.165, 0.74]}
+    - {type: box, size: [0.05, 0.05, 0.5], location: [-1.31, 1.165, 0.74]}
+    - {type: box, size: [0.012, 0.52, 0.46], round: 0.004, location: [-1.965, 0.5, 1.03]}
+    - {type: box, size: [0.04, 0.05, 0.6], location: [-1.955, 0.785, 0.96]}
+    - {type: box, size: [0.04, 0.4, 0.05], location: [-1.955, 0.98, 0.66]}

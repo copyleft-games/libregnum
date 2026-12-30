@@ -1,0 +1,48 @@
+# bed-frame.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The painted rim of the bed, its posts and the wall behind the cab.
+version: 1
+shape:
+  type: union
+  children:
+    - type: union
+      children:
+        - type: mirror
+          axis: z
+          children:
+            - type: subtract
+              children:
+                - {type: box, size: [5.4, 0.105, 0.05], round: 0.006, location: [0.05, 1.11, 1.205]}
+                - {type: box, size: [0.05, 0.025, 0.1], round: 0.01, location: [2.43, 1.098, 1.225]}
+                - {type: box, size: [0.05, 0.025, 0.1], round: 0.01, location: [1.478, 1.098, 1.225]}
+                - {type: box, size: [0.05, 0.025, 0.1], round: 0.01, location: [0.526, 1.098, 1.225]}
+                - {type: box, size: [0.05, 0.025, 0.1], round: 0.01, location: [-0.426, 1.098, 1.225]}
+                - {type: box, size: [0.05, 0.025, 0.1], round: 0.01, location: [-1.378, 1.098, 1.225]}
+                - {type: box, size: [0.05, 0.025, 0.1], round: 0.01, location: [-2.33, 1.098, 1.225]}
+        - {type: box, size: [0.05, 0.105, 2.4], round: 0.006, location: [2.725, 1.11, 0]}
+        - {type: box, size: [0.05, 0.105, 2.4], round: 0.006, location: [-2.625, 1.11, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.075, 0.47, 0.055], round: 0.008, location: [-2.6125, 1.385, 1.205]}
+            - {type: box, size: [0.075, 0.47, 0.055], round: 0.008, location: [0.05, 1.385, 1.205]}
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - {type: box, size: [0.05, 0.96, 2.45], round: 0.01, location: [2.725, 1.62, 0]}
+            - {type: box, size: [0.03, 0.6, 0.42], round: 0.012, location: [2.698, 1.59, -0.8]}
+            - {type: box, size: [0.03, 0.6, 0.42], round: 0.012, location: [2.698, 1.59, -0.27]}
+            - {type: box, size: [0.03, 0.6, 0.42], round: 0.012, location: [2.698, 1.59, 0.26]}
+            - {type: box, size: [0.03, 0.6, 0.42], round: 0.012, location: [2.698, 1.59, 0.79]}
+            - {type: box, size: [0.03, 0.6, 0.42], round: 0.012, location: [2.752, 1.59, -0.8]}
+            - {type: box, size: [0.03, 0.6, 0.42], round: 0.012, location: [2.752, 1.59, -0.27]}
+            - {type: box, size: [0.03, 0.6, 0.42], round: 0.012, location: [2.752, 1.59, 0.26]}
+            - {type: box, size: [0.03, 0.6, 0.42], round: 0.012, location: [2.752, 1.59, 0.79]}
+        - {type: capsule, from: [2.725, 2.35, -1.165], to: [2.725, 2.35, 1.165], radius: 0.022}
+        - {type: capsule, from: [2.725, 2.09, -1.165], to: [2.725, 2.35, -1.165], radius: 0.02}
+        - {type: capsule, from: [2.725, 2.09, 0], to: [2.725, 2.35, 0], radius: 0.02}
+        - {type: capsule, from: [2.725, 2.09, 1.165], to: [2.725, 2.35, 1.165], radius: 0.02}

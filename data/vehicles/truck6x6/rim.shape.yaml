@@ -1,0 +1,154 @@
+# rim.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its wheel, the outer side toward +Z, with the reduction gear of the hub.
+version: 1
+shape:
+  type: union
+  color: [0.62, 0.62, 0.63]
+  children:
+    - type: subtract
+      children:
+        - {type: cylinder, radius: 0.256, height: 0.272, round: 0.008, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 0.236, height: 0.408, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+    - {type: torus, radius: 0.258, radius2: 0.014, location: [0, 0, 0.13], rotation: [1.5708, 0, 0]}
+    - {type: torus, radius: 0.258, radius2: 0.014, location: [0, 0, -0.13], rotation: [1.5708, 0, 0]}
+    - type: subtract
+      smooth: 0.004
+      children:
+        - type: intersect
+          children:
+            - type: subtract
+              children:
+                - {type: cone, radius: 0.286, radius2: 0.1975, height: 0.09, location: [0, 0, 0.019], rotation: [1.5708, 0, 0]}
+                - {type: cone, radius: 0.286, radius2: 0.1975, height: 0.09, location: [0, 0, 0.001], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.252, height: 1, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 0.021, height: 0.4, location: [0.2218, 0, 0.055], rotation: [1.5708, 0, 0]}
+        - type: union
+          rotation: [0, 0, 0.7854]
+          children:
+            - {type: cylinder, radius: 0.021, height: 0.4, location: [0.2218, 0, 0.055], rotation: [1.5708, 0, 0]}
+        - type: union
+          rotation: [0, 0, 1.5708]
+          children:
+            - {type: cylinder, radius: 0.021, height: 0.4, location: [0.2218, 0, 0.055], rotation: [1.5708, 0, 0]}
+        - type: union
+          rotation: [0, 0, 2.3562]
+          children:
+            - {type: cylinder, radius: 0.021, height: 0.4, location: [0.2218, 0, 0.055], rotation: [1.5708, 0, 0]}
+        - type: union
+          rotation: [0, 0, 3.1416]
+          children:
+            - {type: cylinder, radius: 0.021, height: 0.4, location: [0.2218, 0, 0.055], rotation: [1.5708, 0, 0]}
+        - type: union
+          rotation: [0, 0, 3.927]
+          children:
+            - {type: cylinder, radius: 0.021, height: 0.4, location: [0.2218, 0, 0.055], rotation: [1.5708, 0, 0]}
+        - type: union
+          rotation: [0, 0, 4.7124]
+          children:
+            - {type: cylinder, radius: 0.021, height: 0.4, location: [0.2218, 0, 0.055], rotation: [1.5708, 0, 0]}
+        - type: union
+          rotation: [0, 0, 5.4978]
+          children:
+            - {type: cylinder, radius: 0.021, height: 0.4, location: [0.2218, 0, 0.055], rotation: [1.5708, 0, 0]}
+    - &part0
+      type: union
+      color: [0.3, 0.3, 0.31]
+      children:
+        - type: cylinder
+          radius: 0.0165
+          height: 0.034
+          round: 0.004
+          location: [0.1675, 0, 0.073]
+          rotation: [1.5708, 0, 0]
+        - {type: cylinder, radius: 0.0085, height: 0.06, location: [0.1675, 0, 0.081], rotation: [1.5708, 0, 0]}
+    - type: union
+      rotation: [0, 0, 0.6283]
+      children:
+        - *part0
+    - type: union
+      rotation: [0, 0, 1.2566]
+      children:
+        - *part0
+    - type: union
+      rotation: [0, 0, 1.885]
+      children:
+        - *part0
+    - type: union
+      rotation: [0, 0, 2.5133]
+      children:
+        - *part0
+    - type: union
+      rotation: [0, 0, 3.1416]
+      children:
+        - *part0
+    - type: union
+      rotation: [0, 0, 3.7699]
+      children:
+        - *part0
+    - type: union
+      rotation: [0, 0, 4.3982]
+      children:
+        - *part0
+    - type: union
+      rotation: [0, 0, 5.0265]
+      children:
+        - *part0
+    - type: union
+      rotation: [0, 0, 5.6549]
+      children:
+        - *part0
+    - type: union
+      color: [0.12, 0.12, 0.125]
+      smooth: 0.008
+      children:
+        - type: cylinder
+          radius: 0.115
+          height: 0.105
+          round: 0.016
+          location: [0, 0, 0.1075]
+          rotation: [1.5708, 0, 0]
+        - type: cylinder
+          radius: 0.0713
+          height: 0.035
+          round: 0.01
+          location: [0, 0, 0.166]
+          rotation: [1.5708, 0, 0]
+    - &part1
+      type: cylinder
+      radius: 0.0085
+      height: 0.014
+      location: [0.092, 0, 0.164]
+      rotation: [1.5708, 0, 0]
+      color: [0.28, 0.28, 0.29]
+    - type: union
+      rotation: [0, 0, 0.7854]
+      children:
+        - *part1
+    - type: union
+      rotation: [0, 0, 1.5708]
+      children:
+        - *part1
+    - type: union
+      rotation: [0, 0, 2.3562]
+      children:
+        - *part1
+    - type: union
+      rotation: [0, 0, 3.1416]
+      children:
+        - *part1
+    - type: union
+      rotation: [0, 0, 3.927]
+      children:
+        - *part1
+    - type: union
+      rotation: [0, 0, 4.7124]
+      children:
+        - *part1
+    - type: union
+      rotation: [0, 0, 5.4978]
+      children:
+        - *part1

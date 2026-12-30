@@ -1,0 +1,21 @@
+# concrete-block.rprefab - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A block of concrete, 1.6 x 0.8 x 0.8 m, with loops to lift it.
+# 2300 kg: 2400 kg to the cubic metre, less its grooves.
+# Its origin is its middle: put it half its height above what it lies on.
+type: prefab
+name: concrete-block
+nodes:
+  - name: concrete-block
+    guid: 9e0a0010-0000-4000-8000-000000000001
+    visual: {kind: mesh_asset, asset: vehicles/cargo/concrete-block.mesh.yaml, material: vehicles/cargo/concrete.rmat}
+    physics:
+      body: dynamic
+      mass: 2300
+      friction: 0.6
+      linear_damping: 0
+      shapes:
+        - {kind: box, half_extents: [0.8, 0.4, 0.4]}

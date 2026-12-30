@@ -1,0 +1,28 @@
+# trailer-semi.vehicle.yaml - a flat semi trailer with three axles
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+name: Semi trailer
+mass: 7000
+center: [2.1, 1.05, 0]
+inertia: [6500, 125000, 124000]
+drag_area: 2.0
+towed: {hitch: [7.7, 1.25, 0], kind: fifth-wheel, brake: air}
+axles:
+  - along: 1.31
+    tire: 385/65R22.5
+    brake: 16000
+    hand_brake: 0
+    suspension: {kind: solid, rate: 470000, bump: 14000, rebound: 24000, anti_roll: 150000, track: 2.04, spring_base: 1.0, wheel_mass: 380, travel_up: 0.09, travel_down: 0.12}
+  - along: 0
+    tire: 385/65R22.5
+    brake: 16000
+    hand_brake: 14000
+    suspension: {kind: solid, rate: 470000, bump: 14000, rebound: 24000, anti_roll: 150000, track: 2.04, spring_base: 1.0, wheel_mass: 380, travel_up: 0.09, travel_down: 0.12}
+  - along: -1.31
+    tire: 385/65R22.5
+    brake: 16000
+    hand_brake: 14000
+    suspension: {kind: solid, rate: 470000, bump: 14000, rebound: 24000, anti_roll: 150000, track: 2.04, spring_base: 1.0, wheel_mass: 380, travel_up: 0.09, travel_down: 0.12}
+brakes: {kind: air}
