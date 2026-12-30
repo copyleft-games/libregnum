@@ -44,6 +44,7 @@ G_BEGIN_DECLS
  * @LRG_EDITOR_VEHICLE_PAGE_DRIVE: what it does while the level plays
  * @LRG_EDITOR_VEHICLE_PAGE_CHECK: what will not work
  * @LRG_EDITOR_VEHICLE_PAGE_FAULTS: what is broken while the level plays, and breaking it (since 0.48)
+ * @LRG_EDITOR_VEHICLE_PAGE_CRASH: a crash test of its file, in a hall of its own (since 0.49)
  *
  * The pages of the Vehicle panel.
  *
@@ -56,7 +57,8 @@ typedef enum
 	LRG_EDITOR_VEHICLE_PAGE_ENGINE,
 	LRG_EDITOR_VEHICLE_PAGE_DRIVE,
 	LRG_EDITOR_VEHICLE_PAGE_CHECK,
-	LRG_EDITOR_VEHICLE_PAGE_FAULTS
+	LRG_EDITOR_VEHICLE_PAGE_FAULTS,
+	LRG_EDITOR_VEHICLE_PAGE_CRASH
 } LrgEditorVehiclePage;
 
 LRG_AVAILABLE_IN_ALL

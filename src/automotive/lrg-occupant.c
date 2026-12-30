@@ -852,6 +852,23 @@ push_belt (LrgOccupant   *self,
 		now->drawn = MIN (PULLS_MOST, now->drawn + PULLS * PACE);
 }
 
+/* It rubs, but nothing rubs where all is at rest.  @away: straight away from what it lies on. */
+static void
+rub (Forces        *f,
+     guint          node,
+     const gdouble *speed,
+     const gdouble *away,
+     gdouble        force)
+{
+	gdouble slides[3], size;
+	guint   k;
+
+	for (k = 0; k < 3; k++)
+		slides[k] = speed[k] - dot (speed, away) * away[k];
+	size = sqrt (dot (slides, slides));
+	push (f, BY_SEAT, node, slides, -RUBS * force / (size + 0.05));
+}
+
 static void
 push_seat (LrgOccupant *self,
            Forces      *f)
@@ -859,7 +876,7 @@ push_seat (LrgOccupant *self,
 	const Rest    *rest = &self->rest;
 	Now           *now = &self->now;
 	const gdouble *speed = now->speed[PELVIS];
-	gdouble        d[3], into, force, slides[3], size, back;
+	gdouble        d[3], into, force, back;
 	guint          i, k;
 
 	for (k = 0; k < 3; k++)
@@ -868,21 +885,19 @@ push_seat (LrgOccupant *self,
 	into = -dot (d, rest->cushion);
 	force = MAX (0.0, rest->cushion_carries + CUSHION_K * into + CUSHION_FLOOR * MAX (0.0, into - CUSHION_DEEP) - CUSHION_C * dot (speed, rest->cushion));
 	push (f, BY_SEAT, PELVIS, rest->cushion, force);
-	/* it rubs; nothing rubs where it carries them at rest */
-	for (k = 0; k < 3; k++)
-		slides[k] = speed[k] - dot (speed, rest->cushion) * rest->cushion[k];
-	size = sqrt (dot (slides, slides));
-	push (f, BY_SEAT, PELVIS, slides, -RUBS * force / (size + 0.05));
+	rub (f, PELVIS, speed, rest->cushion, force);
 
 	/* the back */
 	back = -dot (d, rest->ahead);
-	(void) press (self, f, &pad_back, SET_BACK_PELVIS, BY_SEAT, PELVIS, rest->ahead, back);
+	rub (f, PELVIS, speed, rest->ahead, press (self, f, &pad_back, SET_BACK_PELVIS, BY_SEAT, PELVIS, rest->ahead, back));
 	for (k = 0; k < 3; k++)
 		d[k] = now->at[CHEST][k] - rest->at[CHEST][k];
 	into = -dot (d, rest->ahead);
 	force = into > 0.0 ? rest->back_carries + crush (self, &pad_back, SET_BACK_CHEST, into) - BACK_C * dot (now->speed[CHEST], rest->ahead)
 	                   : rest->back_carries + pad_back.k * into;
 	push (f, BY_SEAT, CHEST, rest->ahead, MAX (0.0, force));
+	/* else who is hit from behind slides up along it until the head is at the roof */
+	rub (f, CHEST, now->speed[CHEST], rest->ahead, MAX (0.0, force));
 	for (k = 0; k < 3; k++)
 		d[k] = now->at[HEAD][k] - rest->at[HEAD][k];
 	(void) press (self, f, &pad_headrest, SET_HEADREST, BY_SEAT, HEAD, rest->ahead, -dot (d, rest->ahead) - HEADREST_GAP);

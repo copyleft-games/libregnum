@@ -654,6 +654,7 @@ Vehicles and roads of a level ([[file:vehicles.org][Vehicles]]; parameters in th
 | =vehicle preset NAME --node N= | =air.preset= |
 | =vehicle state [NODE]= | =vehicle.state= |
 | =vehicle drive [NODE] [throttle=0.6] [brake=0] [steer=0.1] [mode=drive] [lights=low]= | =vehicle.drive= |
+| =vehicle crash [NODE] [speed=56] [side=front\vert{}rear\vert{}left\vert{}right] [overlap=1] [from=left\vert{}right] [into=wall\vert{}block\vert{}vehicle] [mass=1500] [yields=on] [belted=on]= | =vehicle.crash= |
 | =vehicle fault [NODE [NAME]] [amount=1] [repair=on]= | =vehicle.fault= |
 | =vehicle show [PAGE] [lines=false]= | =vehicle.show= |
 

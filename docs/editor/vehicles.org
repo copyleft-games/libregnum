@@ -170,6 +170,20 @@ While the level plays, the page *Faults* lists every part of the vehicle that ca
 
 [[file:images/vehicles-faults.png]]
 
+** Crash
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-crash
+:END:
+The page *Crash* drives the file of the vehicle into something, in a hall of its own. The level does not play and does not change. Since 0.49.
+
+- Choose the speed, the side, how much of it is hit, and at which part, and what it hits: a wall, a free block, or the same vehicle coming as fast. *Crash It* takes about a tenth of a second.
+- The curve is what slows it down. The pale one is the test before, so you see what a change did.
+- Below: the hardest moment, how much shorter each side is, how badly the driver and a passenger are hurt, and what broke.
+- Untick *Frame yields* or *Belts on* to see what they are good for.
+- What the numbers mean, and how far to trust them: [[file:../modules/automotive/crash-test.org][Crash test]].
+
+[[file:images/vehicles-crash.png]]
+
 ** From the shell
 :PROPERTIES:
 :CUSTOM_ID: editor-vehicles-shell
@@ -182,6 +196,7 @@ lrgeditorctl vehicle systems coupe tire-heat on
 lrgeditorctl vehicle systems coupe preset=full
 lrgeditorctl vehicle preset 'For drifting' --node coupe
 lrgeditorctl vehicle problems
+lrgeditorctl vehicle crash coupe speed=64 overlap=0.4 from=left
 # while the level plays
 lrgeditorctl vehicle fault coupe brakes/front-left
 lrgeditorctl vehicle fault coupe cooling/radiator amount=0.3

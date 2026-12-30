@@ -113,6 +113,7 @@ lrg_crash_test_setup_init (LrgCrashTestSetup *setup)
 	setup->overlap = 1.0;
 	setup->mass = 1500.0;
 	setup->yields = TRUE;
+	setup->belted = TRUE;
 	setup->seconds = 0.8;
 }
 
@@ -221,18 +222,19 @@ on_broke (LrgMotorVehicleComponent *car,
 
 /* A vehicle at @at, turned by @turn about the vertical. */
 static void
-add_vehicle (Hall               *hall,
-             LrgMotorVehicleDef *def,
-             const gdouble      *half,
-             const gdouble      *middle,
-             gdouble             x,
-             gdouble             z,
-             gdouble             turn,
-             gboolean            yields)
+add_vehicle (Hall                    *hall,
+             LrgMotorVehicleDef      *def,
+             const gdouble           *half,
+             const gdouble           *middle,
+             gdouble                  x,
+             gdouble                  z,
+             gdouble                  turn,
+             const LrgCrashTestSetup *setup)
 {
 	LrgEntity3D            *entity = add_box (hall->world, LRG_DYNAMICS_BODY_DYNAMIC, 1000.0, half, middle);
-	g_autoptr(LrgComponent) parts = g_object_new (LRG_TYPE_SUBSTANCE_PARTS_COMPONENT, "parts", yields ? "crumple" : "crumple: off", NULL);
-	g_autoptr(LrgComponent) car = g_object_new (LRG_TYPE_MOTOR_VEHICLE_COMPONENT, "systems", LRG_VEHICLE_PRESET_SIMPLE, NULL);
+	g_autoptr(LrgComponent) parts = g_object_new (LRG_TYPE_SUBSTANCE_PARTS_COMPONENT, "parts", setup->yields ? "crumple, occupants" : "crumple: off, occupants", NULL);
+	g_autoptr(LrgComponent) car = g_object_new (LRG_TYPE_MOTOR_VEHICLE_COMPONENT, "systems", LRG_VEHICLE_PRESET_SIMPLE,
+	                                              "people", "driver, passenger", "unbelted", setup->belted ? "none" : "driver, passenger", NULL);
 	const gfloat            at[3] = { (gfloat) x, 0.0f, (gfloat) z };
 	const gfloat            turned[4] = { 0.0f, (gfloat) sin (0.5 * turn), 0.0f, (gfloat) cos (0.5 * turn) };
 
@@ -268,7 +270,7 @@ build (Hall                    *hall,
 	lrg_world3d_ensure_physics (hall->world);
 	hall->physics = lrg_world3d_get_physics (hall->world);
 	(void) add_box (hall->world, LRG_DYNAMICS_BODY_STATIC, 1.0, road, below);
-	add_vehicle (hall, def, half, middle, -(reach + (gdouble) ROOM), 0.0, turns[setup->side], setup->yields);
+	add_vehicle (hall, def, half, middle, -(reach + (gdouble) ROOM), 0.0, turns[setup->side], setup);
 	if (setup->obstacle == LRG_CRASH_OBSTACLE_VEHICLE)
 	{
 		gdouble z = across + middle[2];
@@ -276,7 +278,7 @@ build (Hall                    *hall,
 		/* the edges that look at each other share that much */
 		if (setup->overlap < 1.0)
 			z += from * (0.5 * wide - shared + half[2]);
-		add_vehicle (hall, def, half, middle, half[0] + middle[0] + (gdouble) ROOM, z, G_PI, setup->yields);
+		add_vehicle (hall, def, half, middle, half[0] + middle[0] + (gdouble) ROOM, z, G_PI, setup);
 	}
 	else
 	{
@@ -397,6 +399,17 @@ sum_up (LrgCrashTest *self,
 			self->result.crush[i] = lrg_crumple_get_crush (frame, i);
 		lrg_crumple_get_ledger (frame, &ledger);
 		self->result.bent = ledger.bent;
+	}
+	for (i = 0; i < LRG_OCCUPANT_SEAT_LAST; i++)
+	{
+		LrgOccupant      *somebody = lrg_motor_vehicle_component_get_occupant (hall->cars[0], (LrgOccupantSeat) i);
+		LrgOccupantRisks  risks;
+
+		if (somebody == NULL)
+			continue;
+		lrg_occupant_get_loads (somebody, &self->result.people[i]);
+		lrg_occupant_loads_get_risks (&self->result.people[i], &risks);
+		self->result.risk[i] = risks.any;
 	}
 	for (i = 0; i + 1 < self->broken->len; i++)
 	{

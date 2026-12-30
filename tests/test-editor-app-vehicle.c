@@ -709,6 +709,57 @@ test_faults (EditorAppFixture *f,
 	g_assert_cmpstr (before, ==, after);
 }
 
+/* A crash in the hall: by the button, and over the socket; the level stays as it was. */
+static void
+test_crash (EditorAppFixture *f,
+            gconstpointer     data)
+{
+	g_autoptr(JsonNode)  keep = NULL;
+	g_autofree gchar    *before = NULL;
+	g_autofree gchar    *after = NULL;
+	JsonObject          *o;
+	LrgWidget           *plot;
+	gdouble              hardest;
+
+	open_level (f, DRIVE);
+	lrg_editor_select (f->editor, node (f, "Car"), FALSE);
+	before = lrg_editor_serialize (f->editor);
+	efx_ipc_ok (f, "{'id':2,'method':'vehicle.show','params':{'page':'crash'}}");
+	efx_frames (f, 3);
+	plot = efx_find (f, "vehicle-crash");
+	g_assert_false (lrg_widget_get_visible (plot));
+	g_assert_false (lrg_widget_get_enabled (efx_find (f, "vehicle-crash-from")));
+	efx_click_widget (f, efx_find (f, "vehicle-crash-go"));
+	efx_frames (f, 2);
+	g_assert_true (lrg_widget_get_visible (plot));
+
+	o = ask (f, "{'id':3,'method':'vehicle.crash'}", &keep);
+	hardest = json_object_get_double_member (o, "hardest_g");
+	g_assert_cmpfloat (hardest, >, 15.0);
+	g_assert_cmpfloat (json_object_get_double_member (json_object_get_object_member (o, "shorter"), "front"), >, 0.3);
+	g_assert_cmpfloat (json_object_get_double_member (json_object_get_object_member (o, "driver"), "hic15"), >, 0.0);
+	g_assert_cmpuint (json_object_get_size (json_object_get_object_member (o, "broken")), >, 0);
+	g_assert_cmpuint (json_array_get_length (json_object_get_array_member (o, "curve")), >, 20);
+	o = ask (f, "{'id':4,'method':'vehicle.crash','params':{'speed':30,'overlap':0.4,'from':'right','into':'block','mass':900,'belted':false,'yields':true,'seconds':0.5}}", &keep);
+	g_assert_cmpfloat (json_object_get_double_member (o, "hardest_g"), <, hardest);
+	efx_frames (f, 3);
+	/* the page shows what was asked */
+	g_assert_cmpfloat_with_epsilon (lrg_spin_box_get_value (LRG_SPIN_BOX (efx_find (f, "vehicle-crash-speed"))), 30.0, 1e-6);
+	g_assert_cmpint (lrg_combo_box_get_selected (LRG_COMBO_BOX (efx_find (f, "vehicle-crash-into"))), ==, LRG_CRASH_OBSTACLE_BLOCK);
+	g_assert_cmpint (lrg_combo_box_get_selected (LRG_COMBO_BOX (efx_find (f, "vehicle-crash-from"))), ==, 1);
+	g_assert_true (lrg_widget_get_enabled (efx_find (f, "vehicle-crash-from")));
+	g_assert_false (lrg_checkbox_get_checked (LRG_CHECKBOX (efx_find (f, "vehicle-crash-belted"))));
+
+	refuses (f, "vehicle.crash", "{'speed':5}", "speed");
+	refuses (f, "vehicle.crash", "{'side':'roof'}", "side");
+	refuses (f, "vehicle.crash", "{'overlap':0}", "overlap");
+	refuses (f, "vehicle.crash", "{'from':'above'}", "from");
+	refuses (f, "vehicle.crash", "{'into':'tree'}", "into");
+	refuses (f, "vehicle.crash", "{'belted':1}", "belted");
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+}
+
 /* An electric car: charge and battery, no fuel, and the curve of its motor. A hybrid has
  * both, and an engine with one gear is refused in words. */
 static void
@@ -1058,6 +1109,7 @@ main (int   argc,
 	g_test_add ("/editor-app-vehicle/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
 	g_test_add ("/editor-app-vehicle/drive", EditorAppFixture, NULL, efx_setup, test_drive, efx_teardown);
 	g_test_add ("/editor-app-vehicle/faults", EditorAppFixture, NULL, efx_setup, test_faults, efx_teardown);
+	g_test_add ("/editor-app-vehicle/crash", EditorAppFixture, NULL, efx_setup, test_crash, efx_teardown);
 	g_test_add ("/editor-app-vehicle/electric", EditorAppFixture, NULL, efx_setup, test_electric, efx_teardown);
 	status = g_test_run ();
 	efx_rm_rf (here);

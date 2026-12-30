@@ -1,0 +1,134 @@
+#+title: Crash test
+#+description: A vehicle file against a wall, a block or its like, in numbers
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T08:30:00-05:00
+#+updated: 2026-12-30T08:30:00-05:00
+#+version: 0.1
+
+* Crash test
+:PROPERTIES:
+:CUSTOM_ID: crash-test
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Crash test
+#+end_quote
+
+=LrgCrashTest= is a crash hall for a vehicle file. It makes a world of its own with nothing but the vehicle and what it hits, and answers with numbers: what slowed it down, how much shorter it is, how badly the people in it are hurt, and what broke. It needs no level, no models and no window. Since 0.49.
+
+Use it while you write the =crumple:= and =occupants:= parts of a vehicle file, or in a test of your game that keeps them as they are. For a crash to look at, put the car into a level: [[file:crumple.org][Crumpling]].
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: crash-test-start
+:END:
+In the editor: the page [[file:../../editor/vehicles.org::#editor-vehicles-crash][Crash]] of the Vehicle panel. In the shell, while the editor runs:
+
+#+begin_src bash
+lrgeditorctl vehicle crash coupe speed=64 overlap=0.4 from=left
+#+end_src
+
+From C:
+
+#+begin_src c
+static gboolean
+crash_it (const gchar  *file,
+          GError      **error)
+{
+	g_autoptr(LrgMotorVehicleDef) def = lrg_motor_vehicle_def_new_from_file (file, error);
+	g_autoptr(LrgCrashTest)       hall = NULL;
+	LrgCrashTestSetup             setup;
+	LrgCrashTestResult            is;
+	const gchar * const          *broken;
+	guint                         i;
+
+	if (def == NULL)
+		return FALSE;
+	hall = lrg_crash_test_new (def);
+	lrg_crash_test_setup_init (&setup);
+	setup.speed = 64.0 / 3.6;
+	setup.overlap = 0.4;
+	if (!lrg_crash_test_run (hall, &setup, error))
+		return FALSE;
+	lrg_crash_test_get_result (hall, &is);
+	g_print ("%.0f g, %.2f m shorter, the driver's risk is %.2f\n", is.hardest, is.crush[LRG_CRASH_SIDE_FRONT], is.risk[LRG_OCCUPANT_SEAT_DRIVER]);
+	broken = lrg_crash_test_get_broken (hall);
+	for (i = 0; broken[i] != NULL; i++)
+		g_print ("%s: %.2f\n", broken[i], lrg_crash_test_get_amount (hall, broken[i]));
+	return TRUE;
+}
+#+end_src
+
+** Setup
+:PROPERTIES:
+:CUSTOM_ID: crash-test-setup
+:END:
+| =LrgCrashTestSetup= | Over the socket | Range | At first | |
+|---------------------+-----------------+-------+----------+-|
+| =speed= | =speed=, in km/h | 2.5 to 60 m/s | 15.56 (56 km/h) | when it touches |
+| =side= | =side= | front, rear, left, right | front | what it hits with |
+| =overlap= | =overlap= | 0.1 to 1 | 1 | how much of that side is hit |
+| =from_right= | =from= | =left=, =right= | left | which part that is |
+| =obstacle= | =into= | =wall=, =block=, =vehicle= | wall | =vehicle=: the same one, coming as fast |
+| =mass= | =mass= | 10 to 100,000 kg | 1500 | of a block |
+| =yields= | =yields= | | yes | with the system =crumple=, or as a stiff block |
+| =belted= | =belted= | | yes | driver and passenger |
+| =half=, =middle= | | m | 0 | the box of its body; 0: guessed from its axles |
+| =seconds= | =seconds= | 0.1 to 5 | 0.8 | how long it is watched |
+
+A value outside its range fails with =LRG_CRASH_TEST_ERROR_SETUP=, and a vehicle that cannot come to the wall, as it lies on its floor, with =LRG_CRASH_TEST_ERROR_VEHICLE=. A test that failed leaves the result of the one before.
+
+** What comes out
+:PROPERTIES:
+:CUSTOM_ID: crash-test-result
+:END:
+- =hardest=: the most that slowed it down, in g, over 4 ms. =mean= over =lasted=, which ends when 95 % of the change of speed is over; leaning on the wall afterwards does not count.
+- =back=: m/s with which it came back. Less than 0 means that it went on, as it does through a light block.
+- =crush=: m that each side is shorter afterwards. =bent=: J that went into the frame.
+- =people= and =risk=: what a dummy on each front seat would measure, and the chance of a serious injury from it: [[file:occupants.org][People in a crash]].
+- =lrg_crash_test_get_curve()=: g at each step, =LRG_CRASH_TEST_RATE= (480) of them a second. =lrg_crash_test_get_broken()=: [[file:faults.org][faults]] by name.
+
+** What to expect
+:PROPERTIES:
+:CUSTOM_ID: crash-test-numbers
+:END:
+The shipped hatchback at 56 km/h against a wall, from =tests/test-crash-test.c=:
+
+| | Hardest | On average | Shorter | Driver, belted | Driver without a belt |
+|-+---------+------------+---------+----------------+-----------------------|
+| with its frame | 25 g | 18 g for 83 ms | 0.70 m | HIC 120, risk 0.02 | HIC 746, risk 0.83 |
+| as a stiff block | 307 g | 122 g for 12 ms | 0 m | HIC 376, risk 0.05 | |
+
+The belt matters more than anything else. The small risk in the stiff block is a limit, see below.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: crash-test-cost
+:END:
+A run takes about a tenth of a second. It blocks who calls it, so a game does it while it loads, not while somebody plays.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: crash-test-limits
+:END:
+- The body is a box about the axles, not the collider of your prefab: give =half= and =middle= when the vehicle is much longer or higher than that.
+- The seats are those of =occupants:= in the file. Without that they are usual ones of a car, which do not fit a truck.
+- A stiff block is hard on the car, but the dummies only feel it through seat, belt and airbag, and nothing comes into the cabin. So their risk is too low there.
+- It is no tool to judge a real car: the strength of the frames is set by published tests of cars of the class, not of one model.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: crash-test-trouble
+:END:
+| What you see | Why |
+|--------------+-----|
+| =LRG_CRASH_TEST_ERROR_VEHICLE= | it does not roll: the wheels are inside of the box, or the axles are higher than the wheels |
+| nothing is shorter | =yields= is off, or it was slower than some 8 km/h |
+| the level shows another result | there the collider of the prefab counts, and what else is in the way |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: crash-test-see
+:END:
+- [[file:crumple.org][Crumpling]], [[file:occupants.org][People in a crash]], [[file:faults.org][Faults]]
+- [[file:../../editor/vehicles.org][Vehicles in the editor]]

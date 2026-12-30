@@ -2018,6 +2018,11 @@ static const ToolSpec tools[] = {
 	{ "vehicle_fault", "vehicle.fault", TOOL_PASS, FALSE, FALSE,
 	  "Break or mend a part of a vehicle in the level that plays, such as cooling/hose, brakes/front-left, tires/rear-right or electric/fuse:horn. Without a name it only answers: broken (name and how badly, 0 to 1) and can_break (all names; only systems that are on have any, see vehicle_systems). The level itself does not change.",
 	  "\"node\":{\"type\":\"string\",\"description\":\"Name, path or GUID of the vehicle or of a part of it; the selected or only one when absent\"},\"name\":{\"type\":\"string\",\"description\":\"One of can_break\"},\"amount\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1,\"description\":\"0 puts in a new one, 1 breaks it all; 1 when absent\"},\"repair\":{\"type\":\"boolean\",\"description\":\"Mend and refill everything first\"}", NULL },
+	{ "vehicle_crash", "vehicle.crash", TOOL_PASS, TRUE, FALSE,
+	  "Crash test of a vehicle of the level, in a hall of its own; the level does not change and need not play. Answers what slowed it down (g; a curve with a value each 10 ms), how much shorter each side is (m), what broke, and the loads on belted or unbelted dummies with the risk of a serious injury (0 to 1).",
+	  "\"node\":{\"type\":\"string\",\"description\":\"Name, path or GUID of the vehicle or of a part of it; the selected or only one when absent\"},\"speed\":{\"type\":\"number\",\"minimum\":9,\"maximum\":216,\"description\":\"km/h, 56\"},\"side\":{\"type\":\"string\",\"enum\":[\"front\",\"rear\",\"left\",\"right\"]}"
+	  ",\"overlap\":{\"type\":\"number\",\"minimum\":0.1,\"maximum\":1,\"description\":\"How much of that side is hit, 1\"},\"from\":{\"type\":\"string\",\"enum\":[\"left\",\"right\"],\"description\":\"Which part of it, with overlap\"},\"into\":{\"type\":\"string\",\"enum\":[\"wall\",\"block\",\"vehicle\"],\"description\":\"vehicle: the same one, coming as fast\"}"
+	  ",\"mass\":{\"type\":\"number\",\"description\":\"kg of a block, 1500\"},\"yields\":{\"type\":\"boolean\",\"description\":\"With a frame that crumples, true\"},\"belted\":{\"type\":\"boolean\",\"description\":\"true\"},\"seconds\":{\"type\":\"number\",\"minimum\":0.1,\"maximum\":5}", NULL },
 	{ "vehicle_presets", "vehicle.presets", TOOL_PASS, TRUE, FALSE,
 	  "Names of presets for motor-vehicle3d, drive-surface3d and what hangs on vehicles: tow-anchor3d, tow-line3d, vehicle-winch3d, coupling3d.",
 	  "\"type\":{\"type\":\"string\",\"enum\":[\"motor-vehicle3d\",\"drive-surface3d\",\"tow-anchor3d\",\"tow-line3d\",\"vehicle-winch3d\",\"coupling3d\"]}", NULL },
@@ -2027,7 +2032,7 @@ static const ToolSpec tools[] = {
 	  "[\"node\",\"name\"]" },
 	{ "vehicle_show", "vehicle.show", TOOL_PASS, FALSE, FALSE,
 	  "Raise the Vehicle panel at a page, and show or hide the axles, wheels and centre of mass of the selected vehicle as lines in the viewport.",
-	  "\"page\":{\"type\":\"string\",\"enum\":[\"file\",\"systems\",\"engine\",\"drive\",\"check\",\"faults\"]},\"lines\":{\"type\":\"boolean\"}", NULL },
+	  "\"page\":{\"type\":\"string\",\"enum\":[\"file\",\"systems\",\"engine\",\"drive\",\"check\",\"faults\",\"crash\"]},\"lines\":{\"type\":\"boolean\"}", NULL },
 	{ "ground_info", "ground.info", TOOL_PASS, TRUE, FALSE,
 	  "The ground that gives of the open level (ground3d): area, width of its columns, soil and depth, beds (ground-patch3d), what it costs in memory, the file that holds what was shaped, kg of each soil before and now, a dry run that is shown, and findings: what will not work.",
 	  "", NULL },

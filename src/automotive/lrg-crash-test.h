@@ -18,6 +18,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "lrg-motor-vehicle-def.h"
+#include "lrg-occupant.h"
 
 G_BEGIN_DECLS
 
@@ -97,6 +98,7 @@ typedef struct _LrgCrashTestResult LrgCrashTestResult;
  * @obstacle: what is hit
  * @mass: kg of a block, 10 to 100000; 1500 at first
  * @yields: whether it has a frame that yields, which is the system `crumple`; %TRUE at first
+ * @belted: whether driver and passenger wear their belts; %TRUE at first
  * @half: m, half of its length, height and width; 0: worked out from its axles
  * @middle: m, where the middle of that is; only read when @half is not 0
  * @seconds: how long it is watched after it was let go, 0.1 to 5; 0.8 at first
@@ -114,6 +116,7 @@ struct _LrgCrashTestSetup
 	LrgCrashObstacle obstacle;
 	gdouble          mass;
 	gboolean         yields;
+	gboolean         belted;
 	gdouble          half[3];
 	gdouble          middle[3];
 	gdouble          seconds;
@@ -127,6 +130,8 @@ struct _LrgCrashTestSetup
  * @back: m/s that it came back with; less than 0: it went on
  * @crush: m that front, rear, left and right are shorter now
  * @bent: J that bent its frame
+ * @people: the loads on the dummies of driver and passenger, by #LrgOccupantSeat
+ * @risk: how probable it is that each is hurt badly, 0 to 1: `any` of #LrgOccupantRisks
  *
  * What came out.
  *
@@ -134,12 +139,14 @@ struct _LrgCrashTestSetup
  */
 struct _LrgCrashTestResult
 {
-	gdouble hardest;
-	gdouble mean;
-	gdouble lasted;
-	gdouble back;
-	gdouble crush[4];
-	gdouble bent;
+	gdouble          hardest;
+	gdouble          mean;
+	gdouble          lasted;
+	gdouble          back;
+	gdouble          crush[4];
+	gdouble          bent;
+	LrgOccupantLoads people[LRG_OCCUPANT_SEAT_LAST];
+	gdouble          risk[LRG_OCCUPANT_SEAT_LAST];
 };
 
 /**
@@ -188,8 +195,8 @@ LrgCrashTest * lrg_crash_test_new (LrgMotorVehicleDef *def);
  * @setup: how
  * @error: (nullable): return location for an error
  *
- * Makes a world, crashes the vehicle in it and takes the world away again. That takes a
- * second or less, so a game with a picture does it on a thread of its own.
+ * Makes a world, crashes the vehicle in it and takes the world away again. That takes about
+ * a tenth of a second.
  *
  * Returns: whether it came to a test; without one the last result stays
  *

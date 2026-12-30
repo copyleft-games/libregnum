@@ -62,4 +62,5 @@ lrgeditorctl run play.stop
 - Needs a `collider3d` on the vehicle's node; forces follow from its mass. `crumple:` in the vehicle file changes depth, forces and what breaks where.
 - What breaks are faults: `body/windscreen`, `body/door-left`, `cooling/radiator`, ... Signal `broke` of `motor-vehicle3d`; `vehicle fault NODE repair=on` mends it all.
 - Doors by name (`door-left`, `door-right`, `bonnet`, `boot`): `lrg_motor_vehicle_component_open_door (car, "door-left", 1.0)` gives FALSE when it is jammed.
+- Crash bench without a level that plays: `lrgeditorctl vehicle crash NODE speed=56 overlap=0.4 from=left into=wall|block|vehicle belted=off`; from C `LrgCrashTest` (`docs/modules/automotive/crash-test.org`).
 - Slow motion: smaller fixed steps of the world (1/1440 s for a 24th), not a stretched film. Example: `examples/crash-lab.c`.

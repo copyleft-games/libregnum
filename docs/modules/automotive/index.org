@@ -31,6 +31,7 @@ A vehicle here is a body in an =LrgDynamicsWorld= that stands on tires. Its engi
 - [[file:driveline.org][Drivelines]]: front, rear and all-wheel drive, 4x4, 6x4, 6x6, and what differentials do
 - [[file:crumple.org][Crumpling]]: =LrgCrumple=, the frame that yields in a crash
 - [[file:occupants.org][People in a crash]]: =LrgOccupant=, belts, airbags and what a crash-test dummy would measure
+- [[file:crash-test.org][Crash test]]: =LrgCrashTest=, a vehicle file against a wall, a block or itself, in numbers
 - [[file:gauges.org][Gauges]]: =LrgGauge=, =LrgGaugeSet=, =gauge3d= on a dashboard and =LrgGaugePanel= in a HUD
 - [[file:electrics.org][Electrics]]: =LrgCarElectrics=, battery, alternator, starter, fuses, lamps and their faults; =car-lamp3d= lights the lamps of a model
 - [[file:sound.org][Sound]]: =vehicle-sound3d=, and the =LrgCombustionSound=, =LrgTractionSound=, =LrgTireSound= and =LrgCarSound= that it plays; =machine-sound3d= for bulldozers and excavators

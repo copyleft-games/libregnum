@@ -983,6 +983,7 @@ check 'vehicle systems switch by name' "$(ctl vehicle systems Chassis system=fue
 check 'vehicle presets' "$(ctl vehicle presets)" 'Packed snow'
 ctl vehicle preset 'Ready to drive' --node Chassis >/dev/null
 "${ctl}" vehicle state Chassis >/dev/null 2>&1 && status=0 || status=$?
+check 'vehicle crash' "$(ctl vehicle crash Chassis speed=40 overlap=0.4 from=right belted=off -o json)" '"hardest_g"'
 check 'vehicle state needs a level that plays' "status=${status}" 'status=1'
 ctl run play.start >/dev/null
 sleep 1
@@ -1077,6 +1078,7 @@ else
 	check 'mcp tools/list' "${out}" '"name":"create_node"'
 	check 'mcp power tools' "${out}" '"name":"power_connect"'
 	check 'mcp vehicle tools' "${out}" '"name":"vehicle_drive"'
+	check 'mcp vehicle crash' "${out}" '"name":"vehicle_crash"'
 	check 'mcp ground tools' "${out}" '"name":"ground_stroke"'
 	check 'mcp life tools' "${out}" '"name":"life_read"'
 	check 'mcp tilemap tools' "${out}" '"name":"paint_tiles"'

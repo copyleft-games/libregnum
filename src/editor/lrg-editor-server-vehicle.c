@@ -471,9 +471,120 @@ m_presets (LrgEditorServer  *server,
 	return sp_node (o);
 }
 
+gboolean
+editor_vehicle_read_crash (JsonObject         *params,
+                           LrgCrashTestSetup  *setup,
+                           GError            **error)
+{
+	gdouble      kmh = setup->speed * 3.6;
+	gint         side = (gint) setup->side;
+	gint         into = (gint) setup->obstacle;
+	const gchar *from;
+
+	if (!sp_num (params, "speed", 9.0, 216.0, &kmh, error) || !sp_enum (params, "side", LRG_TYPE_CRASH_SIDE, &side, error) ||
+	    !sp_num (params, "overlap", 0.1, 1.0, &setup->overlap, error) || !sp_str (params, "from", FALSE, &from, error) ||
+	    !sp_enum (params, "into", LRG_TYPE_CRASH_OBSTACLE, &into, error) || !sp_num (params, "mass", 10.0, 100000.0, &setup->mass, error) ||
+	    !sp_bool (params, "yields", &setup->yields, error) || !sp_bool (params, "belted", &setup->belted, error) ||
+	    !sp_num (params, "seconds", 0.1, 5.0, &setup->seconds, error))
+		return FALSE;
+	if (from != NULL && !g_str_equal (from, "left") && !g_str_equal (from, "right"))
+	{
+		sp_bad (error, "from", "left or right");
+		return FALSE;
+	}
+	if (from != NULL)
+		setup->from_right = g_str_equal (from, "right");
+	if (sp_has (params, "speed"))
+		setup->speed = kmh / 3.6;
+	setup->side = (LrgCrashSide) side;
+	setup->obstacle = (LrgCrashObstacle) into;
+	return TRUE;
+}
+
+JsonObject *
+editor_vehicle_crash_to_json (LrgCrashTest *hall)
+{
+	static const gchar *const  sides[4] = { "front", "rear", "left", "right" };
+	const gchar * const       *broken = lrg_crash_test_get_broken (hall);
+	JsonObject                *o = json_object_new ();
+	JsonObject                *part;
+	JsonArray                 *a = json_array_new ();
+	LrgCrashTestResult         is;
+	const gfloat              *curve;
+	guint                      n;
+	guint                      i;
+
+	lrg_crash_test_get_result (hall, &is);
+	set_number (o, "hardest_g", is.hardest);
+	set_number (o, "mean_g", is.mean);
+	set_number (o, "lasted_ms", 1000.0 * is.lasted);
+	set_number (o, "back", is.back);
+	set_number (o, "bent_kj", is.bent / 1000.0);
+	part = json_object_new ();
+	for (i = 0; i < 4; i++)
+		set_number (part, sides[i], is.crush[i]);
+	json_object_set_object_member (o, "shorter", part);
+	for (i = 0; i < LRG_OCCUPANT_SEAT_LAST; i++)
+	{
+		const LrgOccupantLoads *loads = &is.people[i];
+
+		part = json_object_new ();
+		set_number (part, "risk", is.risk[i]);
+		set_number (part, "hic15", loads->hic15);
+		set_number (part, "chest_g", loads->chest);
+		set_number (part, "chest_mm", 1000.0 * loads->deflection);
+		set_number (part, "neck_n", MAX (loads->neck_tension, loads->neck_compression));
+		set_number (part, "thigh_n", loads->femur);
+		set_number (part, "belt_n", loads->shoulder_belt);
+		json_object_set_object_member (o, sp_nick (LRG_TYPE_OCCUPANT_SEAT, (gint) i), part);
+	}
+	part = json_object_new ();
+	for (i = 0; broken[i] != NULL; i++)
+		set_number (part, broken[i], lrg_crash_test_get_amount (hall, broken[i]));
+	json_object_set_object_member (o, "broken", part);
+	/* 10 ms apart are enough to read; the hardest is above */
+	curve = lrg_crash_test_get_curve (hall, &n);
+	for (i = 0; i < n; i += LRG_CRASH_TEST_RATE / 100u)
+		json_array_add_double_element (a, editor_vehicle_rounded ((gdouble) curve[i]));
+	json_object_set_array_member (o, "curve", a);
+	return o;
+}
+
+/* vehicle.crash {node?, and those of editor_vehicle_read_crash()}: in a hall of its own; the
+ * level stays as it is */
+static JsonNode *
+m_crash (LrgEditorServer  *server,
+         JsonObject       *params,
+         gpointer          user_data,
+         GError          **error)
+{
+	LrgEditor                     *editor = lrg_editor_server_get_editor (server);
+	LrgNode                       *node = editor_vehicle_named (editor, params, error);
+	g_autoptr(LrgMotorVehicleDef)  def = NULL;
+	g_autoptr(LrgCrashTest)        hall = NULL;
+	g_autoptr(GError)              local = NULL;
+	LrgCrashTestSetup              setup;
+	JsonObject                    *o;
+
+	lrg_crash_test_setup_init (&setup);
+	if (node == NULL || !editor_vehicle_read_crash (params, &setup, error))
+		return NULL;
+	def = editor_vehicle_load (editor, lrg_editor_server_get_project_dir (server), node, NULL, &local);
+	if (def == NULL)
+		return sp_fail (error, local);
+	hall = lrg_crash_test_new (def);
+	if (!lrg_crash_test_run (hall, &setup, &local))
+		return sp_fail (error, local);
+	o = editor_vehicle_crash_to_json (hall);
+	json_object_set_string_member (o, "node", lrg_node_get_guid (node));
+	json_object_set_string_member (o, "name", lrg_node_get_name (node));
+	return sp_node (o);
+}
+
 void
 editor_server_register_vehicle (LrgEditorServer *self)
 {
+	lrg_editor_server_register_method (self, "vehicle.crash", m_crash, NULL, NULL);
 	lrg_editor_server_register_method (self, "vehicle.list", m_list, NULL, NULL);
 	lrg_editor_server_register_method (self, "vehicle.info", m_info, NULL, NULL);
 	lrg_editor_server_register_method (self, "vehicle.create", m_create, NULL, NULL);

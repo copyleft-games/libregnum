@@ -35,6 +35,8 @@ crash (LrgCrashTest            *hall,
 	g_assert_no_error (error);
 	lrg_crash_test_get_result (hall, out);
 	broken = g_strjoinv (" ", (gchar **) lrg_crash_test_get_broken (hall));
+	g_test_message ("driver: HIC %.0f, chest %.0f g, %.0f mm, neck %.0f and -%.0f N, thigh %.0f N, risk %.2f; passenger: HIC %.0f, risk %.2f", out->people[0].hic15, out->people[0].chest, 1000.0 * out->people[0].deflection, out->people[0].neck_tension,
+	                out->people[0].neck_compression, out->people[0].femur, out->risk[0], out->people[1].hic15, out->risk[1]);
 	g_test_message ("%s: %.0f g, %.0f g for %.0f ms, back at %.1f m/s, %.2f %.2f %.2f %.2f m shorter, %.0f kJ; %s", says, out->hardest, out->mean, 1000.0 * out->lasted, out->back,
 	                out->crush[0], out->crush[1], out->crush[2], out->crush[3], out->bent / 1000.0, broken);
 }
@@ -107,6 +109,32 @@ test_again (void)
 	g_assert_cmpmem (&a, sizeof a, &b, sizeof b);
 }
 
+/* A belt is worth it, and so is a frame that yields. */
+static void
+test_people (void)
+{
+	g_autoptr(LrgCrashTest) hall = make ("hatchback");
+	LrgCrashTestSetup       setup;
+	LrgCrashTestResult      belted, loose, stiff;
+	guint                   i;
+
+	lrg_crash_test_setup_init (&setup);
+	crash (hall, &setup, &belted, "belted");
+	setup.belted = FALSE;
+	crash (hall, &setup, &loose, "unbelted");
+	setup.belted = TRUE;
+	setup.yields = FALSE;
+	crash (hall, &setup, &stiff, "belted in a stiff car");
+	for (i = 0; i < LRG_OCCUPANT_SEAT_LAST; i++)
+	{
+		g_assert_cmpfloat (belted.risk[i], <, 0.25);
+		g_assert_cmpfloat (loose.risk[i], >, belted.risk[i]);
+		g_assert_cmpfloat (stiff.risk[i], >, 2.0 * belted.risk[i]);
+		g_assert_cmpfloat (belted.people[i].shoulder_belt, >, 1000.0);
+		g_assert_cmpfloat (loose.people[i].shoulder_belt, ==, 0.0);
+	}
+}
+
 /* What is hit is what gets shorter, and part of the front jams the door behind it. */
 static void
 test_sides (void)
@@ -126,6 +154,9 @@ test_sides (void)
 		for (k = 0; k < 4; k++)
 			if (k != side)
 				g_assert_cmpfloat (is.crush[side], >, 2.0 * fabs (is.crush[k]));
+		/* the seat catches them from behind; their head does not get to the roof */
+		if (side == LRG_CRASH_SIDE_REAR)
+			g_assert_cmpfloat (is.people[0].neck_compression, <, 1500.0);
 	}
 	setup.side = LRG_CRASH_SIDE_FRONT;
 	setup.speed = 50.0 / 3.6;
@@ -254,6 +285,7 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/crash-test/wall", test_wall);
 	g_test_add_func ("/crash-test/again", test_again);
+	g_test_add_func ("/crash-test/people", test_people);
 	g_test_add_func ("/crash-test/sides", test_sides);
 	g_test_add_func ("/crash-test/obstacles", test_obstacles);
 	g_test_add_func ("/crash-test/wrong", test_wrong);

@@ -143,7 +143,7 @@ A hit from behind presses them into seat and headrest, one from the side against
 | =femur= | N for each thigh | 10008 | =femur=: AIS 2 or worse | 1 / (1 + exp(5.795 - 0.5196 kN)) |
 | =shoulder_belt= | N | | | |
 
-The curves are those of the American crash-test stars since 2008 (Federal Register 73, 40016). AIS 3 is a serious injury, one that is hardly ever deadly by itself. =any= is the chance of at least one of them, as if they had nothing to do with each other, as the stars count it.
+The curves are those of the American crash-test stars since 2008 (Federal Register 73, 40016). The notice prints its formulas as pictures: the one of the head was compared with a second document of the NHTSA, the numbers of chest, neck and thigh were not and may be off. AIS 3 is a serious injury, one that is hardly ever deadly by itself. =any= is the chance of at least one of them, as if they had nothing to do with each other, as the stars count it.
 
 Against real tests at 56 km/h into a wall, with belt and airbag:
 
