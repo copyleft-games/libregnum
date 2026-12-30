@@ -401,7 +401,7 @@ load_tile (LrgGroundShape  *self,
 	g_autofree Shaped *columns = g_new0 (Shaped, TILE * TILE);
 	const gint         x = lrg_state_buffer_read_int32 (body);
 	const gint         z = lrg_state_buffer_read_int32 (body);
-	const gint         far = (gint) (FARTHEST / self->cell) / TILE + 64;
+	const gint         edge = (gint) (FARTHEST / self->cell) / TILE + 64;
 	const ShapeTile   *before = self->tiles->len > 0 ? g_ptr_array_index (self->tiles, self->tiles->len - 1u) : NULL;
 	guint32            mask[TILE];
 	guint              n = 0;
@@ -414,7 +414,7 @@ load_tile (LrgGroundShape  *self,
 	}
 	if (!lrg_state_buffer_check (body, error))
 		return FALSE;
-	if (n == 0 || x < -far || x > far || z < -far || z > far)
+	if (n == 0 || x < -edge || x > edge || z < -edge || z > edge)
 		return bad_file (error, "a tile that cannot be");
 	if (before != NULL && (before->z > z || (before->z == z && before->x >= x)))
 		return bad_file (error, "its tiles are out of order");

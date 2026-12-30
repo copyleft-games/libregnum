@@ -50,6 +50,7 @@ test_silence (void)
 	/* also those of vehicles, before there is one: a level names them first */
 	g_assert_true (g_strv_contains ((const gchar * const *) parts, "fuel"));
 	g_assert_true (g_strv_contains ((const gchar * const *) parts, "crumple"));
+	g_assert_true (g_strv_contains ((const gchar * const *) parts, "ground"));
 	g_assert_null (lrg_substance_parts_peek (G_OBJECT (entity)));
 	g_assert_null (lrg_substance_part_describe ("no-such-part", NULL));
 	g_assert_true (isnan (lrg_substance_part_get_setting (NULL, "decay", "no-such-setting")));

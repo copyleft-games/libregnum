@@ -1401,8 +1401,9 @@ make_state (LrgGroundRenderer   *self,
 
 	soil[0] = cell->soil < SOILS ? cell->soil : (guint8) FIRM;
 	soil[1] = cell->below < SOILS ? cell->below : (guint8) FIRM;
-	/* a thin layer lets see what is below */
-	soil[2] = cell->soil < SOILS ? to_byte (0.85f * (1.0f - cell->thickness / 0.03f)) : 0;
+	/* a thin layer lets see what is below, and one of 1 mm nothing else, so that it does not
+	 * come all at once */
+	soil[2] = cell->soil < SOILS ? to_byte (MAX (0.85f * (1.0f - cell->thickness / 0.03f), 1.0f - (cell->thickness - LRG_GROUND_FILM) / 0.02f)) : 0;
 	soil[3] = 0;
 	if (cell->soil < self->n_looks)
 	{

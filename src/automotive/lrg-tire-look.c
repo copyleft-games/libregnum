@@ -275,10 +275,11 @@ copy_model (LrgTireLook *self,
 	{
 		const Mesh       *is = &from->meshes[i];
 		const gsize       n = (gsize) MAX (is->vertexCount, 0);
-		Part              part = { NULL };
+		Part              part;
 		Mesh              mesh;
 		g_autoptr(GError) error = NULL;
 
+		memset (&part, 0, sizeof part);
 		if (n == 0 || n > 65535 || is->vertices == NULL || is->normals == NULL)
 			return FALSE;
 		_lrg_mesh_copy_fine (is, EDGE, MOST_VERTICES, &mesh);

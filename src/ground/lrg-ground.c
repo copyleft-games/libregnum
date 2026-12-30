@@ -771,6 +771,21 @@ lrg_ground_get_layers (LrgGround      *self,
 	return c->n;
 }
 
+/* The uppermost layer below @n that is more than a film.  Wheels that slip throw some
+ * hundredths of a millimetre of gravel over snow: that is there, and nobody sees it.  Where
+ * all are films it is the upper one. */
+static guint
+find_seen (const Column *c,
+           guint         n)
+{
+	guint i;
+
+	for (i = n; i-- > 0u;)
+		if (c->layers[i].thickness >= LRG_GROUND_FILM)
+			return i;
+	return n - 1u;
+}
+
 void
 _lrg_ground_read (LrgGround     *self,
                   gint           column,
@@ -812,14 +827,15 @@ _lrg_ground_read (LrgGround     *self,
 			cell->soil = cell->below = G_MAXUINT8;
 			if (c->n > 0)
 			{
-				const Layer *top = &c->layers[c->n - 1u];
+				guint        at = find_seen (c, c->n);
+				const Layer *top = &c->layers[at];
 
-				cell->soil = c->soils[c->n - 1u];
+				cell->soil = c->soils[at];
 				cell->thickness = top->thickness;
 				cell->density = (gfloat) ((gdouble) top->mass / (MG * self->area * top->thickness));
+				if (at > 0)
+					cell->below = c->soils[find_seen (c, at)];
 			}
-			if (c->n > 1u)
-				cell->below = c->soils[c->n - 2u];
 		}
 	}
 }

@@ -260,7 +260,7 @@ Each soil gets the look of the kind that it is most like. =lrg_ground_renderer_s
 | =dust= | 0 to 1 | how much of what is thrown stays in the air |
 
 - *Loose and pressed.* It comes from the density of the layer on top. What a blade or a wheel tore up is dark and lumpy, the bottom of a rut smooth.
-- *Layers.* The soil on top shows. Where it is thinner than 3 cm, the one below comes through. Soils beside each other meet in a ragged line that follows no column.
+- *Layers.* The soil on top shows. Where it is thinner than 3 cm, the one below comes through, and a film below 1 mm is not seen at all: wheels that spin throw some hundredths of a millimetre of gravel over snow, and the snow stays white. Soils beside each other meet in a ragged line that follows no column.
 - *Rain.* =lrg_ground_renderer_set_wetness()= adds water to all soils.
 - *Pictures.* =lrg_ground_renderer_set_image()= gives a soil a picture of its own, which has to go on where it ends. Without one all grain is worked out when it is first drawn.
 

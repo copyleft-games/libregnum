@@ -123,14 +123,17 @@ G_GNUC_INTERNAL guint _lrg_ground_get_soil_under (LrgGround            *self,
                                                   gdouble               pressure,
                                                   gdouble               depth);
 
+/* m: a layer that is thinner is not seen, but what lies below it */
+#define LRG_GROUND_FILM (0.001f)
+
 /* A column as it is drawn */
 typedef struct
 {
 	gfloat height;          /* m */
 	gfloat natural;         /* m, before anything touched it */
-	gfloat density;         /* kg/m3 of the layer on top, 0: firm */
+	gfloat density;         /* kg/m3 of the layer that is seen, 0: firm */
 	gfloat thickness;       /* m of it */
-	guint8 soil;            /* what it is, 255: firm */
+	guint8 soil;            /* what it is, 255: firm; films do not count */
 	guint8 below;           /* what lies below it, 255: firm */
 	guint8 touched;         /* whether anything was done to it */
 	guint8 spare;
