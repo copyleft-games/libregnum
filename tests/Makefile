@@ -269,6 +269,7 @@ TEST_SOURCES := \
 	test-memory.c \
 	test-ecology.c \
 	test-drive-train.c \
+	test-hydraulics.c \
 	test-suspension.c \
 	test-tire.c \
 	test-combustion.c \
@@ -1021,7 +1022,7 @@ endif
 # there.
 PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools air-wind air-forces air-pane air-smoke air-sound \
 	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles liquid-laws liquid-mix liquid-thick \
-	liquid-tension liquid-cling surface-drops surface-drops-join surface-drops-level liquid-cargo liquid-displace circuit wiring electric-heat electric-water shock appliance drive-train outdoors scent warm-body bond bond-rooms bond-level bond-full depth depth-level coat-law groom-motion \
+	liquid-tension liquid-cling surface-drops surface-drops-join surface-drops-level liquid-cargo liquid-displace circuit wiring electric-heat electric-water shock appliance drive-train hydraulics outdoors scent warm-body bond bond-rooms bond-level bond-full depth depth-level coat-law groom-motion \
 	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound ageing ageing-library ageing-level heating heating-join heating-cases condition condition-water weight weight-bodies weight-level \
 	weight-joined weight-faults ballistics failure failure-library made-of made-of-fire wound blood wound-cloth \
 	substance-layers substance-joints substance-strap substance-level substance-change \
