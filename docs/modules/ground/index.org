@@ -19,6 +19,7 @@
 - [[file:soils.org][Soils]]: what sand, gravel, loam, clay, mud and snow do, and how to make your own
 - [[file:tires-in-soil.org][Tires in soil]]: how deep a wheel sinks, what drags and what pulls
 - [[file:tools.org][Blades and buckets]]: pushing, digging, and what it takes
+- [[file:blasts.org][Blasts]]: craters, their lips, and what flies out of them
 - [[file:drawing.org][Drawing]]: how ruts, prints and what flies from the wheels are drawn
 
 ** Quick start
