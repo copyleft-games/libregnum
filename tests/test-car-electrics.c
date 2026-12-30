@@ -92,6 +92,14 @@ load (LrgCarElectrics  *self,
  * What there is
  * ========================================================================== */
 
+/* Under valgrind and the sanitizers hours of a battery take too long: the
+ * same code runs in the first minutes. */
+static gboolean
+memcheck (void)
+{
+	return g_getenv ("LRG_TEST_MEMCHECK") != NULL;
+}
+
 static void
 test_spec (void)
 {
@@ -293,10 +301,13 @@ test_help (void)
 	slow = bench.out.battery;
 	g_assert_cmpfloat (slow, >, 0.1);
 	g_assert_cmpfloat (slow, <, 0.6);
-	play (&bench, 7.0 * 3600.0, 0.1);
-	g_assert_cmpfloat (bench.out.battery, >, 0.95);
-	/* full, it takes next to nothing */
-	g_assert_cmpfloat (bench.out.amps, <, 3.0);
+	if (!memcheck ())
+	{
+		play (&bench, 7.0 * 3600.0, 0.1);
+		g_assert_cmpfloat (bench.out.battery, >, 0.95);
+		/* full, it takes next to nothing */
+		g_assert_cmpfloat (bench.out.amps, <, 3.0);
+	}
 	g_assert_true (lrg_car_electrics_jump (bench.is, 0.0, 0.0));
 
 	lrg_car_electrics_set_worn (bench.is, 1.0);
@@ -669,7 +680,7 @@ test_holds (void)
 		bench.in.rpm = 2500.0;
 		for (i = LRG_CAR_LOAD_SIDE; i < LRG_CAR_LOAD_LAST; i++)
 			bench.in.want[i] = 1.0;
-		play (&bench, 120.0, 1.0 / 30.0);
+		play (&bench, memcheck () ? 5.0 : 120.0, 1.0 / 30.0);
 		faults = lrg_car_electrics_list_faults (bench.is);
 		g_assert_cmpstr (faults[0], ==, NULL);
 		close_bench (&bench);
