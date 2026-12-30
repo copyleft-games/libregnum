@@ -26,12 +26,15 @@ A vehicle drives without any of these systems. Each one is *off until somebody a
 | =tire-wear= | tires lose their tread and with it their grip on water | they stay as they are | yes |
 | =tire-heat= | tires get warm, and grip less when cold or too hot | they are always as warm as they like best | no |
 | =ground= | wheels sink into a [[file:../ground/index.org][ground that gives]] and leave ruts. Since 0.47 | it is hard for them | yes |
+| =cooling= | the engine warms up, and boils, freezes and breaks when it must ([[file:cooling-and-wear.org::#auto-care-cooling][page]]). Since 0.48 | it is always warm and never too hot | no |
+| =oil= | oil has a level, a warmth and a pressure ([[file:cooling-and-wear.org::#auto-care-oil][page]]). Since 0.48 | there is always enough | no |
+| =mechanical-wear= | engine, plugs, belt, clutch and brakes wear, deep water drowns the engine, a tank leaks ([[file:cooling-and-wear.org::#auto-care-wear][page]]). Since 0.48 | they last for ever | no |
 
-The first three cost next to nothing; =ground= about 0.5 to 0.9 ms a step for a car that drives through soil, and nothing elsewhere.
+The first three cost next to nothing; =cooling=, =oil= and =mechanical-wear= together less than 1 us a step; =ground= about 0.5 to 0.9 ms a step for a car that drives through soil, and nothing elsewhere.
 
 =ground= is the exception to the rule above: such ground is only there when somebody put it in the level, so it is *on until somebody says no*, by =ground: off= or by the preset =simple=. Switched off for a whole level, the ground is not made at all.
 
- Later releases add more: brake fluid, air in the tires, electricity, cooling, the cabin, crumpling. They will be off as well. Suspension, tires, engine and gearbox are the vehicle itself and have no switch. [[file:aids.org][Driver aids]] are no systems: they are on at first, and =aids= of the component switches them.
+ Later releases add more: brake fluid, air in the tires, electricity, the cabin, crumpling. They will be off as well. Suspension, tires, engine and gearbox are the vehicle itself and have no switch. [[file:aids.org][Driver aids]] are no systems: they are on at first, and =aids= of the component switches them.
 
 ** Switching
 :PROPERTIES:
