@@ -25,6 +25,8 @@ G_BEGIN_DECLS
  * @LRG_MACHINE_JOB_PUSH: pushes earth with its blade from one place to another, back and
  *   forth, a little deeper each time
  * @LRG_MACHINE_JOB_DIG: digs with its bucket at one place and empties it at another
+ * @LRG_MACHINE_JOB_FILL: pushes earth with its blade from one place into a hole at another,
+ *   until that is full
  *
  * What an operator does.
  *
@@ -34,7 +36,8 @@ typedef enum
 {
 	LRG_MACHINE_JOB_REST,
 	LRG_MACHINE_JOB_PUSH,
-	LRG_MACHINE_JOB_DIG
+	LRG_MACHINE_JOB_DIG,
+	LRG_MACHINE_JOB_FILL
 } LrgMachineJob;
 
 LRG_AVAILABLE_IN_ALL

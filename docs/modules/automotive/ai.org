@@ -210,18 +210,18 @@ nodes:
 
 | Property | Unit | Range | First | What it does |
 |----------+------+-------+-------+--------------|
-| =job= | | =rest=, =push=, =dig= | =rest= | what it does |
+| =job= | | =rest=, =push=, =dig=, =fill= | =rest= | what it does |
 | =from= | | GUID or name | | the entity where it cuts: where pushing begins, or the middle of the hole |
-| =to= | | GUID or name | | the entity where the earth goes |
+| =to= | | GUID or name | | the entity where the earth goes; with =fill= the middle of the hole |
 | =depth= | m | 0.01 to 20 | 0.3 | how deep it is to be |
-| =bite= | m | 0 to 2 | 0 | how much deeper each time; 0: 0.12 with a blade, 0.36 with a bucket |
+| =bite= | m | 0 to 2 | 0 | how much deeper each time; 0: 0.12 with a blade, 0.06 where it fills, 0.36 with a bucket |
 | =length= | m | 1 to 10 | 2.6 | from one end of the hole to the other |
 | =times= | | 0 up | 0 | passes or buckets at most; 0: until it is deep enough |
 | =work= | | read only | | =rests=, =cuts=, =lifts=, =carries=, =empties=, =returns=, =done=, =cannot= |
 | =done= | | read only | | passes or buckets so far |
-| =reached= | m | read only | | how deep it is by now |
+| =reached= | m | read only | | how deep it is by now; with =fill= how deep the hole still is |
 
-The signal =finished= tells whether it is done (=TRUE=) or cannot do that (=FALSE=): the wrong machine, a place out of reach, no ground that gives there. A bulldozer has to stand behind =from= and point towards =to=, with 3 m and more between the two. An excavator does not drive: both places have to be 3 to 8 m from the middle of its swing.
+The signal =finished= tells whether it is done (=TRUE=) or cannot do that (=FALSE=): the wrong machine, a place out of reach, no ground that gives there. A bulldozer has to stand behind =from= and point towards =to=, with 3 m and more between the two. With =fill= it pushes a heap, or the ground itself, from =from= into a hole at =to=, up to the level of =from=, and is done when the hole is less than 10 cm deep: that is as wide as its blade. An excavator does not drive: both places have to be 3 to 8 m from the middle of its swing.
 
 After its job a machine stands. Set =job=, =from= or =to= again for the next one. =lrg_machine_operator_component_reach()= moves the teeth of a bucket to a place, for jobs of your own while =job= is =rest=.
 

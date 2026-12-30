@@ -88,6 +88,7 @@ static const EditorAirPreset presets[] = {
 	{ DRIVER, "In a convoy, off the road", "job=follow;aside=1.5;faster=1.5;slower=2;most=6;watches=TRUE;gap=8;headway=2;locks=TRUE;tries=6" },
 	{ DRIVER, "Backs up", "job=reverse;backward=1.5" },
 	{ OPERATOR, "Pushes a slot", "job=push;depth=0.3;bite=0;times=0" },
+	{ OPERATOR, "Fills a hole", "job=fill;depth=0.3;bite=0;times=0" },
 	{ OPERATOR, "Digs a hole", "job=dig;depth=1;bite=0;length=2.6;times=0" }
 };
 
@@ -413,7 +414,7 @@ check_operator (GArray           *out,
 		if (there[k] == NULL)
 			editor_vehicle_find_fault (out, EDITOR_VEHICLE_ERROR, "operator-no-place", node, *where == '\0' ? "%s does not know %s where%s" : "%s works %s %s, and no node has that name or GUID", name, ends[k], where);
 	}
-	if (there[0] != NULL && there[1] != NULL && is_job (desc, "push", "rest"))
+	if (there[0] != NULL && there[1] != NULL && (is_job (desc, "push", "rest") || is_job (desc, "fill", "rest")))
 	{
 		gfloat a[16], b[16];
 		gdouble apart;

@@ -37,6 +37,7 @@
 #define MOST_CYLINDERS 8u
 #define NUMBERS        11u
 #define BITE_BLADE     0.12     /* m deeper each time: what a machine of 20 t moves without spinning */
+#define FULL (0.1)              /* m that a hole may still be deep when it counts as filled */
 #define BITE_BUCKET    0.36     /* m deeper each bucket */
 
 /* a hinge that lifts or curls */
@@ -139,6 +140,7 @@ lrg_machine_job_get_type (void)
 		{ LRG_MACHINE_JOB_REST, "LRG_MACHINE_JOB_REST", "rest" },
 		{ LRG_MACHINE_JOB_PUSH, "LRG_MACHINE_JOB_PUSH", "push" },
 		{ LRG_MACHINE_JOB_DIG, "LRG_MACHINE_JOB_DIG", "dig" },
+		{ LRG_MACHINE_JOB_FILL, "LRG_MACHINE_JOB_FILL", "fill" },
 		{ 0, NULL, NULL }
 	};
 
@@ -720,9 +722,11 @@ push (LrgMachineOperatorComponent *self,
 {
 	const gdouble length = sqrt ((to[0] - from[0]) * (to[0] - from[0]) + (to[2] - from[2]) * (to[2] - from[2]));
 	const gdouble way[2] = { (to[0] - from[0]) / length, (to[2] - from[2]) / length };
-	const gdouble bite = self->bite > 0.0f ? (gdouble) self->bite : BITE_BLADE;
+	const gboolean fills = self->job == LRG_MACHINE_JOB_FILL;
+	/* what fills a hole is meant to lie loose at first; under it a little is taken */
+	const gdouble bite = self->bite > 0.0f ? (gdouble) self->bite : fills ? 0.5 * BITE_BLADE : BITE_BLADE;
 	/* it ends a little earlier each time, on the near side of the heap */
-	const gdouble ends = MAX (length - 0.08 * length * MIN (self->done, 5u), 0.5 * length);
+	const gdouble ends = fills ? length : MAX (length - 0.08 * length * MIN (self->done, 5u), 0.5 * length);
 	gdouble       base[16], tool[16], edge[3], gone, aside, slants, pace, floor_at, wanted, speed = 0.0, lever = 0.0, turns, up;
 	gfloat        velocity[3] = { 0.0f, 0.0f, 0.0f };
 
@@ -741,8 +745,9 @@ push (LrgMachineOperatorComponent *self,
 	{
 	case LRG_MACHINE_WORK_CUTS:
 		speed = 0.45;
-		wanted = MAX (-0.10 * MAX (gone, 0.0), -MIN (bite * (self->done + 1u), (gdouble) self->depth + 0.02)) + self->eased;
-		if (gone > ends - 1.5)
+		wanted = MAX (-0.10 * MAX (gone, 0.0), -MIN (bite * (self->done + (fills ? 0u : 1u)), (gdouble) self->depth + 0.02)) + self->eased;
+		/* up onto the heap, or straight on over the edge of the hole */
+		if (gone > ends - 1.5 && !fills)
 			wanted += 0.30 * (gone - ends + 1.5);
 		/* it digs itself in: less of it */
 		self->slow = pace < 0.06 && self->since > 2.0 ? self->slow + dt : 0.0;
@@ -764,6 +769,9 @@ push (LrgMachineOperatorComponent *self,
 			for (at = 0.2; at < 0.8; at += 0.05)
 				if (get_height (self, from[0] + at * (to[0] - from[0]), from[2] + at * (to[2] - from[2]), &high))
 					deep = MAX (deep, self->high[0] + at * (self->high[1] - self->high[0]) - high);
+			/* of a hole: what is left of it */
+			if (fills)
+				deep = get_height (self, to[0], to[2], &high) ? self->high[1] - high : 0.0;
 			self->reached = deep;
 			turn_to (self, LRG_MACHINE_WORK_RETURNS);
 		}
@@ -771,7 +779,7 @@ push (LrgMachineOperatorComponent *self,
 	case LRG_MACHINE_WORK_RETURNS:
 		speed = -0.95 * CLAMP (0.4 * (gone + 0.3), 0.15, 1.0);
 		if (gone < -0.3)
-			turn_to (self, self->reached >= (gdouble) self->depth || (self->times > 0 && self->done >= self->times) ? LRG_MACHINE_WORK_DONE : LRG_MACHINE_WORK_CUTS);
+			turn_to (self, (fills ? self->reached < FULL : self->reached >= (gdouble) self->depth) || (self->times > 0 && self->done >= self->times) ? LRG_MACHINE_WORK_DONE : LRG_MACHINE_WORK_CUTS);
 		/* down again on the last metres */
 		else if (gone < 2.5)
 			lever = CLAMP (3.0 * (0.2 - up), -0.6, 0.6);
@@ -874,10 +882,17 @@ begin (LrgMachineOperatorComponent *self,
 	self->reached = 0.0;
 	if (!get_height (self, from[0], from[2], &self->high[0]) || !get_height (self, to[0], to[2], &self->high[1]) || !get_pose (self, self->base, base))
 		return FALSE;
-	if (self->job == LRG_MACHINE_JOB_PUSH)
+	if (self->job != LRG_MACHINE_JOB_DIG)
 	{
 		const gdouble ahead = (from[0] - base[12]) * (to[0] - from[0]) + (from[2] - base[14]) * (to[2] - from[2]);
 
+		/* a hole is filled up to where the earth comes from */
+		if (self->job == LRG_MACHINE_JOB_FILL)
+		{
+			if (self->high[0] - self->high[1] < FULL)
+				return FALSE;
+			self->high[1] = self->high[0];
+		}
 		/* behind the place, and towards it */
 		return !self->bucket && far_off > 3.0 && ahead > 0.0 && base[0] * (to[0] - from[0]) + base[2] * (to[2] - from[2]) > 0.8 * far_off;
 	}
@@ -940,7 +955,7 @@ client_pre_step (GObject          *client,
 	self->begun = TRUE;
 	if (self->tool == NULL || (self->tracks == NULL && !self->bucket))
 		self->work = LRG_MACHINE_WORK_CANNOT;
-	else if (self->job == LRG_MACHINE_JOB_PUSH)
+	else if (self->job != LRG_MACHINE_JOB_DIG)
 		push (self, from, to, (gdouble) dt);
 	else
 		dig (self, from, to, (gdouble) dt);
@@ -1081,7 +1096,7 @@ lrg_machine_operator_component_load_state (LrgSimStateful  *stateful,
 	to = lrg_state_buffer_read_string (buffer);
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	fits = version == STATE_VERSION && bits < 1u << 18 && (bits & 15u) <= LRG_MACHINE_JOB_DIG && (bits >> 4 & 15u) <= LRG_MACHINE_WORK_CANNOT &&
+	fits = version == STATE_VERSION && bits < 1u << 18 && (bits & 15u) <= LRG_MACHINE_JOB_FILL && (bits >> 4 & 15u) <= LRG_MACHINE_WORK_CANNOT &&
 	       (bits >> 8 & 15u) <= LRG_MACHINE_WORK_CANNOT && (bits >> 12 & 15u) < G_N_ELEMENTS (bucket_way) && from != NULL && to != NULL;
 	for (i = 0; i < G_N_ELEMENTS (is); i++)
 		fits = fits && fabs (is[i]) <= 1e7;

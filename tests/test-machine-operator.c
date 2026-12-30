@@ -171,6 +171,46 @@ test_push (void)
 	}
 }
 
+/* a trench across a road, and the gravel that was brought for it */
+static void
+test_fill (void)
+{
+	Site    site;
+	guint   seconds, i;
+	guint   done;
+	gdouble a, b, left, deep;
+	gdouble masses[LRG_GROUND_SOILS];
+
+	open_site (&site, "bulldozer", 0.0, 0.0, 0.0, "3.2, 0, 0", "10.5, 0, 0", "job: rest");
+	for (a = 9.4; a <= 11.6; a += 0.2)
+		for (b = -3.4; b <= 3.4; b += 0.2)
+			(void) lrg_ground_dig (site.ground, a, b, 0.25, -0.7, masses);
+	for (i = 0; i < 8; i++)
+		(void) lrg_ground_pour (site.ground, 5.6 + 0.4 * (i % 4), i < 4 ? -0.8 : 0.8, 1.0, 0, 2100.0);
+	for (i = 0; i < 120; i++)
+		lrg_world3d_step (site.world, STEP);
+	deep = -lrg_ground_get_height (site.ground, 10.5, 0.0);
+	g_assert_cmpfloat (deep, >, 0.5);
+	g_object_set (site.operates, "job", LRG_MACHINE_JOB_FILL, NULL);
+	seconds = play_until_done (&site, 240.0);
+	g_object_get (site.operates, "done", &done, NULL);
+	left = 0.0;
+	for (b = -1.2; b <= 1.2; b += 0.2)
+		left = MAX (left, -lrg_ground_get_height (site.ground, 10.5, b));
+	g_test_message ("fill: %u passes in %u s, from %.2f m deep to %.2f m", done, seconds, deep, left);
+	g_assert_cmpuint (site.good, ==, 1);
+	g_assert_cmpfloat (left, <, 0.25);
+	g_assert_true (lrg_ground_balances (site.ground));
+	/* there is no hole any more */
+	site.good = 0;
+	g_object_set (site.operates, "job", LRG_MACHINE_JOB_REST, NULL);
+	lrg_world3d_step (site.world, STEP);
+	g_object_set (site.operates, "job", LRG_MACHINE_JOB_FILL, NULL);
+	(void) play_until_done (&site, 1.0);
+	g_assert_cmpuint (site.bad, ==, 1);
+	g_object_unref (site.world);
+}
+
 /* a hole to one side and a heap to the other */
 static void
 test_dig (void)
@@ -330,6 +370,7 @@ main (int   argc,
 
 	g_test_init (&argc, &argv, NULL);
 	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+	g_test_add_func ("/machine-operator/fill", test_fill);
 	g_test_add_func ("/machine-operator/push", test_push);
 	g_test_add_func ("/machine-operator/dig", test_dig);
 	g_test_add_func ("/machine-operator/cannot", test_cannot);
