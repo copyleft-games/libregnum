@@ -1,15 +1,15 @@
-# crash-lab.rlevel - a hall to run cars against a wall in, for examples/crash-lab.c
+# crash-lab.rlevel - a hall to run cars against walls in, for examples/crash-lab.c
 #
 # Look at it in the editor: lrgeditor -p data -l crash-lab.rlevel
 #
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# The block stands with its face at X = 0; cars come from -X.
+# Four lanes, 30 m apart. The walls stand with their faces at X = 0, cars come from -X.
 type: level
 name: crash-lab
 default_view: 3d
-materials: {crumple: on}
+materials: {crumple: on, cooling: on}
 environment:
   sky: {source: equirect, path: vehicles/stage/sky.backdrop.yaml}
   ibl: {enabled: true, resolution: 512}
@@ -18,14 +18,47 @@ environment:
 nodes:
   - name: Sun
     visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Air
+    transform: {location: [0, 2, 45]}
+    components:
+      - {type: air-sound3d, props: {size-x: 60, size-y: 10, size-z: 130, cell: 1, full-scale: 134, ears: speakers}}
   - name: Ground
     transform: {location: [0, -0.05, 0]}
     visual: {kind: primitive, primitive: cube, material: vehicles/stage/ground.rmat, params: {size_x: 900, size_y: 0.1, size_z: 900}}
     physics: {body: static, shapes: [{kind: box, half_extents: [450, 0.05, 450]}]}
-  - name: Block
-    transform: {location: [1.5, 0.8, 0]}
-    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 3, size_y: 1.6, size_z: 5}}
-    physics: {body: static, shapes: [{kind: box, half_extents: [1.5, 0.8, 2.5]}]}
-  - name: Coupe
+  # Lane 1: all of the front against a wall
+  - name: Wall1
+    transform: {location: [0.6, 0.6, 0]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 1.2, size_y: 1.2, size_z: 3.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.6, 0.6, 1.7]}]}
+  - name: First
     transform: {location: [-20, 0, 0]}
     prefab: {source: vehicles/coupe/coupe.rprefab, storage: reference}
+  # Lane 2: the same twice, once without the system
+  - name: Wall2
+    transform: {location: [0.6, 0.6, 30]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 1.2, size_y: 1.2, size_z: 7.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.6, 0.6, 3.7]}]}
+  - name: Yields
+    transform: {location: [-20, 0, 28.4]}
+    prefab: {source: vehicles/coupe/coupe.rprefab, storage: reference}
+  - name: Stiff
+    transform: {location: [-20, 0, 31.6]}
+    prefab: {source: vehicles/coupe/coupe.rprefab, storage: reference, overrides: [components/+material-parts3d]}
+    components:
+      - {type: material-parts3d, props: {parts: "crumple: off"}}
+  # Lane 3: two fifths of the front, on the driver's side
+  - name: Wall3
+    transform: {location: [0.6, 0.6, 58.98]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 1.2, size_y: 1.2, size_z: 1.7}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.6, 0.6, 0.85]}]}
+  - name: Offset
+    transform: {location: [-22, 0, 60]}
+    prefab: {source: vehicles/hatchback/hatchback.rprefab, storage: reference}
+  # Lane 4: two cars that meet
+  - name: East
+    transform: {location: [-20, 0, 90.4]}
+    prefab: {source: vehicles/coupe/coupe.rprefab, storage: reference}
+  - name: West
+    transform: {location: [20, 0, 89.6], rotation: [0, 3.14159265, 0]}
+    prefab: {source: vehicles/hatchback/hatchback.rprefab, storage: reference}
