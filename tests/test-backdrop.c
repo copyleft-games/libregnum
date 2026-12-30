@@ -240,6 +240,53 @@ test_sun_follows_settings (void)
 	}
 }
 
+/* the mean of the picture just below the horizon: the ground */
+static gfloat
+ground_light (LrgBackdrop *backdrop)
+{
+	g_autoptr(LrgHdrImage) image = lrg_backdrop_render (backdrop, 256);
+	const gfloat *data = lrg_hdr_image_get_data (image, NULL);
+	gfloat sum = 0.0f;
+	guint x;
+	guint y;
+
+	for (y = 72; y < 100; y++)
+		for (x = 0; x < 256; x++)
+			sum += data[(y * 256 + x) * 3 + 1];
+	return sum / (256.0f * 28.0f);
+}
+
+/* snow lies on the ground of every scenery that has some, more with more of it */
+static void
+test_snow (void)
+{
+	static const LrgBackdropScenery sceneries[] = {
+		LRG_BACKDROP_SCENERY_NONE, LRG_BACKDROP_SCENERY_MOUNTAINS, LRG_BACKDROP_SCENERY_MEADOW, LRG_BACKDROP_SCENERY_FOREST
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (sceneries); i++)
+	{
+		g_autoptr(LrgBackdrop) backdrop = lrg_backdrop_new (LRG_BACKDROP_SKY_CLEAR, sceneries[i]);
+		gfloat none;
+		gfloat some;
+		gfloat all;
+
+		g_assert_cmpfloat (lrg_backdrop_get_snow (backdrop), ==, 0.0f);
+		g_object_set (backdrop, "auto-exposure", FALSE, NULL);
+		none = ground_light (backdrop);
+		lrg_backdrop_set_snow (backdrop, 0.5f);
+		some = ground_light (backdrop);
+		lrg_backdrop_set_snow (backdrop, 7.0f);
+		g_assert_cmpfloat (lrg_backdrop_get_snow (backdrop), ==, 1.0f);
+		all = ground_light (backdrop);
+		g_assert_cmpfloat (some, >, 1.1f * none);
+		g_assert_cmpfloat (all, >, 1.1f * some);
+		lrg_backdrop_set_snow (backdrop, 0.0f);
+		g_assert_cmpfloat (ground_light (backdrop), ==, none);
+	}
+}
+
 static void
 test_light_component (void)
 {
@@ -532,6 +579,7 @@ main (int   argc,
 	g_test_add_func ("/backdrop/foreground", test_foreground);
 	g_test_add_func ("/backdrop/sun/path", test_sun_path);
 	g_test_add_func ("/backdrop/sun/color", test_sun_color);
+	g_test_add_func ("/backdrop/sun/snow", test_snow);
 	g_test_add_func ("/backdrop/sun/component", test_light_component);
 	g_test_add_func ("/backdrop/sun/follows-settings", test_sun_follows_settings);
 	g_test_add_func ("/backdrop/image/all-scenes", test_all_scenes);

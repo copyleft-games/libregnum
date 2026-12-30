@@ -2151,7 +2151,7 @@ static const ToolSpec tools[] = {
 	  ",\"scenery\":{\"type\":\"string\",\"enum\":[\"none\",\"forest\",\"meadow\",\"mountains\",\"city\",\"waterside\",\"studio\"]}"
 	  ",\"width\":{\"type\":\"integer\"},\"time_of_day\":{\"type\":\"number\"},\"seed\":{\"type\":\"integer\"}"
 	  ",\"latitude\":{\"type\":\"number\"},\"sun_heading\":{\"type\":\"number\"},\"cloud_cover\":{\"type\":\"number\"}"
-	  ",\"haze\":{\"type\":\"number\"},\"exposure\":{\"type\":\"number\"},\"auto_exposure\":{\"type\":\"boolean\"}"
+	  ",\"haze\":{\"type\":\"number\"},\"snow\":{\"type\":\"number\"},\"exposure\":{\"type\":\"number\"},\"auto_exposure\":{\"type\":\"boolean\"}"
 	  ",\"include_sun\":{\"type\":\"boolean\"},\"samples\":{\"type\":\"integer\"}", "[\"output\"]" },
 	{ "sprite_bake", "sprite.bake", TOOL_PASS, FALSE, FALSE,
 	  "Render a 3D model (.glb, .gltf, .obj, .vox, .qb, .rvoxel) and its animations as a pixel art sprite sheet (.rsprite and .png) from several directions. Starts a job: ask job_status with the returned job until state is done, then read result.",
