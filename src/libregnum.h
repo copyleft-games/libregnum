@@ -740,6 +740,12 @@
 
 /* Vehicles */
 #include "automotive/lrg-suspension.h"
+#include "automotive/lrg-brakes.h"
+#include "automotive/lrg-tire-air.h"
+#include "automotive/lrg-tire-air-sound.h"
+#include "automotive/lrg-car-leaks.h"
+#include "automotive/lrg-car-leaks-component.h"
+#include "automotive/lrg-brake-glow-component.h"
 #include "automotive/lrg-combustion.h"
 #include "automotive/lrg-traction.h"
 #include "automotive/lrg-gearbox.h"

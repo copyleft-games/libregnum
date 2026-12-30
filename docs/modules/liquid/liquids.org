@@ -48,6 +48,10 @@ main (void)
 | =tar= | 1000 | 160000 | 30 | bitumen 70/100 |
 | =chocolate= | 1250 | 2000 | 34 | melted, for coating; stands 10 Pa before it flows |
 | =crude-oil= | 860 | 10 | 28 | a medium one |
+| =brake-fluid= | 1050 | 15.5 | 33 | DOT 4; boils at 230 °C |
+| =coolant= | 1077 | 3.9 | 56 | half water, half ethylene glycol: -37 to 107 °C |
+| =engine-oil= | 852 | 126 | 31 | SAE 5W-30, some way used |
+| =diesel= | 832 | 3.5 | 28 | EN 590 |
 
 ** Warmer and colder
 :PROPERTIES:
@@ -66,10 +70,14 @@ main (void)
 | lava | the formula of Giordano, Russell and Dingwell 2008 for basalt of Kilauea (BHVO-2) | 1070 to 1230 °C | it is that formula |
 | tar | three points of bitumen 70/100: 47, 60 and 135 °C | | goes through them |
 | chocolate | 36 kJ/mol, the middle of what is published | 25 to 45 °C | |
+| coolant | tables of the ASHRAE handbook for 50 % by volume | -30 to 90 °C | 6 % |
+| engine oil | 40 and 100 °C as makers print it, a cold start at -30 °C (SAE J300) | | goes through them |
+| diesel | 20, 40 and 100 °C, within EN 590 | | goes through them |
+| brake fluid | -40, 40 and 100 °C, within FMVSS 116 | | goes through them; a guess for any one fluid |
 | petrol | the fall of heptane | | an estimate |
 | sea water, milk, blood | the fall of water | | an estimate |
 
-Water, sea water, milk, blood, ethanol, mercury, lava and chocolate have a freezing point; =lrg_liquid_get_solid_share()= says how much has set.
+Water, sea water, milk, blood, ethanol, mercury, lava, chocolate and coolant have a freezing point; =lrg_liquid_get_solid_share()= says how much has set.
 
 Estimates, for want of a table: how honey, tar and chocolate grow with heat, their tension by temperature, the tension of tar and chocolate, all colours but those of water and honey (between the grades light amber and amber of the USDA; other honeys are paler or darker, =absorption= says how much). Lava with crystals and bubbles is ten to a hundred times thicker than this one.
 

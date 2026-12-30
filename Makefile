@@ -727,6 +727,12 @@ PUBLIC_HEADERS := \
 	src/machine/lrg-machine-parts.h \
 	src/machine/lrg-motor-component.h \
 	src/automotive/lrg-suspension.h \
+	src/automotive/lrg-brakes.h \
+	src/automotive/lrg-tire-air.h \
+	src/automotive/lrg-tire-air-sound.h \
+	src/automotive/lrg-car-leaks.h \
+	src/automotive/lrg-car-leaks-component.h \
+	src/automotive/lrg-brake-glow-component.h \
 	src/automotive/lrg-combustion.h \
 	src/automotive/lrg-traction.h \
 	src/automotive/lrg-gearbox.h \
@@ -2108,6 +2114,12 @@ SOURCES := \
 	src/machine/lrg-machine-parts.c \
 	src/machine/lrg-motor-component.c \
 	src/automotive/lrg-suspension.c \
+	src/automotive/lrg-brakes.c \
+	src/automotive/lrg-tire-air.c \
+	src/automotive/lrg-tire-air-sound.c \
+	src/automotive/lrg-car-leaks.c \
+	src/automotive/lrg-car-leaks-component.c \
+	src/automotive/lrg-brake-glow-component.c \
 	src/automotive/lrg-combustion.c \
 	src/automotive/lrg-traction.c \
 	src/automotive/lrg-gearbox.c \
@@ -2145,6 +2157,8 @@ SOURCES := \
 	src/automotive/lrg-car-wearing.c \
 	src/automotive/lrg-car-exhaust.c \
 	src/automotive/lrg-car-exhaust-component.c \
+	src/automotive/lrg-car-brakes.c \
+	src/automotive/lrg-car-tire-air.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \

@@ -1,0 +1,266 @@
+#+title: Brakes
+#+description: LrgBrakes: pedal, booster, two circuits of brake fluid that can leak, discs that get hot, and the air brakes of trucks
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T06:00:00-05:00
+#+updated: 2026-12-30T06:00:00-05:00
+#+version: 0.1
+
+* Brakes
+:PROPERTIES:
+:CUSTOM_ID: auto-brakes
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Brakes
+#+end_quote
+
+=LrgBrakes= is what is between a foot and the brakes of the wheels: a pedal, a booster, a master cylinder with two pistons, brake fluid in lines, and discs that get hot. A line that is cut loses its fluid, and with it go the wheels behind it. Trucks have air instead. It can be used without a vehicle or a level. Since 0.48.
+
+In a vehicle it is two [[file:systems.org][systems]] with a switch each, and either works alone:
+
+| Switch | On | Off |
+|--------+----+-----|
+| =brake-fluid= | fluid (or air) in lines that can leak | each wheel has at once what the pedal asks for |
+| =brake-heat= | discs get hot, pads fade, discs glow | the pads always hold as well |
+
+Fluid boils only when both are on. The hand brake is a cable and works in any case.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-brakes-quick
+:END:
+The line to a front wheel is cut, and the pedal is pressed for five seconds.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+#include <string.h>
+
+int
+main (void)
+{
+	/* N m of one front and one rear wheel with the pedal down */
+	const gdouble        torque[] = { 2200.0, 1000.0 };
+	g_autoptr(LrgBrakes) brakes = NULL;
+	LrgBrakesSpec        spec;
+	LrgBrakesInput       in;
+	LrgBrakesOutput      out;
+	guint                i;
+
+	if (!lrg_brakes_spec_init (&spec, LRG_BRAKES_KIND_FLUID, 2, torque))
+		return 1;
+	brakes = lrg_brakes_new (&spec, NULL);
+
+	/* mm2 of the hole: 7 is the whole line */
+	lrg_brakes_set_leak (brakes, (guint) lrg_brakes_find_line (brakes, "front-left"), 7.0);
+
+	memset (&in, 0, sizeof in);
+	in.brake = 1.0;
+	in.running = TRUE;
+	in.rpm = 1500.0;
+	in.speed = 20.0;
+	in.outside = 15.0;
+	for (i = 0; i < 300; i++)
+		lrg_brakes_step (brakes, &in, 1.0 / 60.0, &out);
+
+	g_print ("front %.0f kPa, rear %.0f kPa, pedal at %.2f, lamp %s\n",
+	         out.pressure[0] / 1000.0, out.pressure[1] / 1000.0, out.travel, out.lost ? "on" : "off");
+	return out.lost && out.pressure[1] > 5e6 ? 0 : 1;
+}
+#+end_src
+
+In a level, on a car that has the switch:
+
+#+begin_src c
+static void
+cut_a_line (LrgMotorVehicleComponent *car)
+{
+	GObject *brakes = lrg_motor_vehicle_component_get_system (car, LRG_VEHICLE_SYSTEM_BRAKE_FLUID);
+	gint     line;
+
+	if (brakes == NULL)
+		return;     /* the system is off */
+	line = lrg_brakes_find_line (LRG_BRAKES (brakes), "rear-right");
+	if (line >= 0)
+		lrg_brakes_set_leak (LRG_BRAKES (brakes), (guint) line, 0.1);   /* it drips */
+}
+#+end_src
+
+** How it is thought of
+:PROPERTIES:
+:CUSTOM_ID: auto-brakes-concepts
+:END:
+- *Two circuits.* Each has its half of the reservoir, its piston, and its wheels. =split: axles= gives one the front and one the rear, =diagonal= gives each a front wheel and the rear wheel across. The two pistons stand one behind the other, so a lost circuit costs way of the pedal and not force.
+- *Lines have names*: =circuit-1= and =circuit-2= from the pedal, then =front-left=, =front-right=, =rear-left=, =rear-right= (with more than two axles =axle-2-left= and so on). =lrg_brakes_find_line()= gives their numbers. A leak near the pedal takes the whole circuit, and so does one at a wheel once the fluid is gone.
+- *Air in a line* is soft: the pedal goes far before anything is pressed. Pumping it brings more fluid behind the pistons and helps for a while. Bleed it out.
+- *The booster* lives on the vacuum of the engine. Without a running engine it helps for two or three stops, and then the foot is alone.
+- *What the vehicle gets.* The pedal of the vehicle becomes that of the best wheel, and =lrg_motor_vehicle_set_brake_share()= says how much of it each other wheel has. So the ABS works on what is really there.
+- *Air brakes* (=kind: air=): two tanks that a compressor fills, chambers that take a moment to fill, and springs that hold the rear wheels when there is no air. A truck whose tanks are empty does not roll.
+
+** In a vehicle file
+:PROPERTIES:
+:CUSTOM_ID: auto-brakes-file
+:END:
+=brakes= of a [[file:file-format.org][vehicle file]]. All of it may be left out: the numbers then fit the =brake= of the axles.
+
+#+begin_src yaml
+brakes:
+  split: axles
+  pads: sport
+  fluid: dot-5-1
+  water: 1.5
+  disc_mass: [8, 5]
+  vented: [1, 1]
+#+end_src
+
+| Key | Unit | Without it | May be | |
+|-----+------+------------+--------+-|
+| =kind= | | =fluid=; =air= from 11.8 t on | =fluid=, =air= | |
+| =split= | | =axles=; =diagonal= for two axles with only the front driven | =axles=, =diagonal= | |
+| =pads= | | =road=; =truck= with air | =road=, =sport=, =race=, =truck= | |
+| =fluid= | | =dot-4= | =dot-3=, =dot-4=, =dot-5-1= | |
+| =water= | % | 0 | 0 to 10 | that the fluid has drawn; some 3.7 after years |
+| =pressure= | kPa | 8000; air 689 | 100 to 30000 | that gives the =brake= of the axles |
+| =force= | N | 500 | 10 to 5000 | of the foot with the pedal down |
+| =ratio= | | 3 | 0.5 to 20 | how much the pedal strengthens it |
+| =bore= | m | by size, 0.0254 for a car | 0.005 to 0.2 | of the master cylinder |
+| =stroke= | m | 0.018 | 0.002 to 0.2 | of each of its pistons |
+| =booster= | N | 1.5 times what is missing | 0 to 1e6 | 0: there is none |
+| =reservoir= | l | by size, 0.25 for a car | 0.01 to 100 | |
+| =disc_mass= | kg | by torque, 6 for 2200 N m | 0.01 to 5000 | one number for each axle |
+| =disc_radius= | m | by torque, at most 0.75 of the rim | 0.01 to 3 | one for each axle |
+| =vented= | | 1 in front, 0 behind | 0 to 1 | one for each axle |
+| =tank= | l | 6 times all chambers | 0.1 to 10000 | air: each of two |
+| =compressor= | l/min | fills from 85 to 100 psi in 25 s | 0 to 60000 | air |
+| =cut_in=, =cut_out= | kPa | 689, 862 | 100 to 2000 | air: when the compressor runs |
+| =chamber= | l | 1.1 in front, 1.46 behind | 0.01 to 100 | air: one for each axle |
+
+A key that is not known, or a number that cannot be, is an error with its place.
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: auto-brakes-api
+:END:
+| To | Call |
+|----+------|
+| make some | =lrg_brakes_spec_init()=, =lrg_brakes_spec_check()=, =lrg_brakes_new()= |
+| choose what is worked out | =lrg_brakes_set_parts()= with =LRG_BRAKES_PART_LINES= and =LRG_BRAKES_PART_HEAT= |
+| let them work | =lrg_brakes_step()=; =lrg_brakes_set_wheel()= says what each wheel brakes and how fast it turns |
+| look again | =lrg_brakes_read()= |
+| find a line | =lrg_brakes_find_line()=, =lrg_brakes_get_line_name()=, =lrg_brakes_get_line_place()= |
+| make it leak | =lrg_brakes_set_leak()= in mm^{2}; =lrg_brakes_get_lost()= is what runs out in l/s |
+| let air in, and out | =lrg_brakes_set_air()=, =lrg_brakes_bleed()= |
+| look after the fluid | =lrg_brakes_refill()=, =lrg_brakes_change_fluid()=, =lrg_brakes_get_water()= |
+| mend | =lrg_brakes_replace_line()= (it has air in it then), =lrg_brakes_repair()= |
+| heat a disc | =lrg_brakes_set_heat()=, =lrg_brakes_get_fluid_heat()= |
+| empty a tank of a truck | =lrg_brakes_set_tank()= |
+
+It is an =LrgSimStateful=: a save goes on to the bit, and a damaged one changes nothing. Errors are of =LRG_BRAKES_ERROR=: =VALUE= and =STATE=.
+
+What gauges read is in =LrgCarReading=: =brake_pressure= (kPa of both circuits), =brake_fluid= (0 to 1), =brake_air= (kPa), =brake_heat= (°C of the hottest disc), and the warnings =BRAKES= and =AIR=.
+
+** What runs out
+:PROPERTIES:
+:CUSTOM_ID: auto-brakes-leaks
+:END:
+=car-leaks3d= beside a =motor-vehicle3d= makes drips and puddles of what a vehicle loses.
+
+#+begin_src yaml
+- {type: car-leaks3d, props: {max-puddles: 96}}
+#+end_src
+
+| Property | Default | |
+|----------+---------+-|
+| =strength= | 1 | how much of the puddles is seen, 0 to 1 |
+| =max-puddles= | 96 | 0 to 512; then the smallest of the older half goes |
+
+It is only looks: nothing slips on a puddle, and no save has them. Brakes, cooling, oil and a tank with a hole report to it by themselves. Anything else that loses something, a system or a game, says so in the =LrgCarLeaks= of the vehicle:
+
+#+begin_src c
+static void
+drip_oil (LrgEntity3D *car,
+          gdouble      litres_per_second)
+{
+	/* m ahead, up and to the right of the middle of the vehicle */
+	const gdouble sump[3] = { 1.2, 0.2, 0.0 };
+	LrgCarLeaks  *leaks = lrg_car_leaks_peek (G_OBJECT (car));
+
+	/* nobody shows leaks: nobody has to be told */
+	if (leaks != NULL)
+		lrg_car_leaks_set (leaks, "oil/sump", "engine-oil", sump, litres_per_second);
+}
+#+end_src
+
+The name holds until it is said again; 0 l/s takes it out, and =lrg_car_leaks_forget()= takes out all that begin with =oil/=. The liquid is a [[file:../liquid/liquids.org::#liquid-presets][preset]]; =brake-fluid=, =coolant=, =engine-oil= and =diesel= are new for this. A list holds =LRG_CAR_LEAKS_MOST= (64) and is not saved: who leaks says it again.
+
+** Discs that glow
+:PROPERTIES:
+:CUSTOM_ID: auto-brakes-glow
+:END:
+=glow= of =LrgBrakesOutput= is 0 up to 525 °C, where iron begins to be seen in the dark, and 1 from 900 °C on. =brake-glow3d= beside a =motor-vehicle3d= shows it: entities below the vehicle that are called =brake-disc-front-left= and so on, as in the [[file:models.org][shipped cars]], get a glow. Its one property is =strength= (2, from 0 to 100): the emission at a glow of 1. The material that cars share stays as it was, and comes back when the system is switched off.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: auto-brakes-laws
+:END:
+| What | Law or number | From |
+|------+---------------+------|
+| fluid | pressures, flows and leaks of [[file:../machine/hydraulics.org][=LrgHydraulics=]] | |
+| a disc | takes 0.95 of torque times speed as heat; iron holds 450 J/(kg K), and 0.38 more for each °C | Limpert, /Brake Design and Safety/ |
+| cooling | by speed, at a full and a vented face, and by its glow (Stefan and Boltzmann) | Limpert; the share that gets behind a rim is a guess, 0.6 |
+| friction by heat | a curve for each kind of pad | read off curves that makers print, and rounded |
+| boiling | 205, 230 and 260 °C dry, 140, 155 and 180 with 3.7 % of water | FMVSS 116, the least it allows |
+| under pressure | it boils later | Clausius and Clapeyron, fitted |
+| foot | 500 N | FMVSS 135 |
+| tanks, compressor, chambers, lag, lamp | 12 times the chambers, 25 s, type 24 and 30, 0.45 s and 0.55 s, 60 psi | FMVSS 121 |
+
+A car of 1200 kg with these brakes, from 100 km/h (=tests/test-car-brakes.c=):
+
+| | m | |
+|-+---+-|
+| well | 41.5 | FMVSS 135 allows 70 |
+| booster dead | 62.5 | allows 168 |
+| rear circuit lost | 59.0 | allows 168 |
+| front circuit lost | 136.9 | allows 168 |
+| either circuit of a diagonal split lost | 82.4 | allows 168 |
+| road pads after 15 snubs from 120 km/h, discs at 246 °C | 41.9 | the hot stop of FMVSS 135 |
+| road pads, the last of 15 full stops, 491 °C | 73.8 | the first took 47.0 |
+| sport pads, the same | 50.8 | the first took 49.7 |
+| race pads, the same | 45.8 | the first took 68.1, cold |
+
+Down a pass until the discs have 605 °C, new DOT 4 holds. Old DOT 3 boils in the calipers, and the pedal goes to the floor.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: auto-brakes-cost
+:END:
+One step of a car on one core of a laptop, with other work on it: 1 us with the pedal up, 12 us while it is pressed or while a line leaks. =brake-heat= alone 0.7 us, air brakes 0.9 us. The fluid sleeps two seconds after the pedal came up.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-brakes-limits
+:END:
+- A disc has one temperature, not a hot face and a cool middle: a single hard stop makes the face of a real one hotter than here.
+- Drums are discs with other pads. Pads do not wear here.
+- Water is spread evenly in the fluid; in real cars there is more of it at the calipers.
+- Heat of the brakes does not go into the tires.
+- Guesses: how much air a caliper takes in, how soft a caliper is, how fast vapour comes and goes, how much vacuum a stop costs. They are marked in =src/automotive/lrg-brakes.c=.
+- A puddle lies flat, has one shape, never dries and does not run downhill. Drops are not seen while they fall.
+
+** When it does not do what you want
+:PROPERTIES:
+:CUSTOM_ID: auto-brakes-trouble
+:END:
+| You see | Because | Do |
+|---------+---------+----|
+| the pedal goes to the floor | air or vapour in the lines, or no fluid | =lrg_brakes_bleed()=, =lrg_brakes_refill()=, and mend the hole first |
+| it is still soft after a line was replaced | a new line is full of air | bleed it |
+| brakes are weak right after the start | the booster has no vacuum yet, or race pads are cold | wait; other =pads= |
+| a truck does not move | its tanks are empty and the springs hold | let the engine run until =brake_air= is above 414 kPa |
+| nothing drips | there is no =car-leaks3d=, or nobody presses the pedal | a hole in a line only drips fast under pressure |
+| the lamp is on without a leak | the hand brake | let it go |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-brakes-see
+:END:
+[[file:systems.org][What is simulated]], [[file:tire-air.org][Air in tires]], [[file:aids.org][Driver aids]], [[file:../machine/hydraulics.org][Hydraulics]], [[file:../liquid/liquids.org][Liquids]].

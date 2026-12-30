@@ -1,0 +1,195 @@
+#+title: Air in tires
+#+description: LrgTireAir: tires that get warm, leak, burst and come off their rims, and the compressor that fills them
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T06:00:00-05:00
+#+updated: 2026-12-30T06:00:00-05:00
+#+version: 0.1
+
+* Air in tires
+:PROPERTIES:
+:CUSTOM_ID: auto-tire-air
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Air in tires
+#+end_quote
+
+=LrgTireAir= keeps the air of all tires of a vehicle by its mass. It gets warm from rolling and presses harder, gets out through a nail hole, and is pumped in again. A tire can burst, and one with little air comes off its rim in a bend. It can be used without a vehicle or a level. Since 0.48.
+
+In a vehicle it is the [[file:systems.org][system]] =tire-air=. While that is off, tires keep the pressure of the vehicle file. While it is on, it sets the pressure of each [[file:tires.org][=LrgTire=]], and the rest follows from there: a flat tire stands on its rim, rolls hard and gives way to the side.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-tire-air-quick
+:END:
+A nail in a front tire, one minute later, and what a small compressor can do about it.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+int
+main (void)
+{
+	g_autoptr(LrgTireAir) air = NULL;
+	LrgTireAirSpec        spec;
+	LrgTireAirOutput      out;
+	gdouble               low;
+	guint                 i;
+
+	/* four tires of 205/55R16 with 230 kPa */
+	if (!lrg_tire_air_spec_init (&spec, 2))
+		return 1;
+	air = lrg_tire_air_new (&spec, NULL);
+
+	/* 1 mm2, on the left in front */
+	lrg_tire_air_set_hole (air, 0, 0, 1.0);
+	for (i = 0; i < 3600; i++)
+		lrg_tire_air_step (air, 20.0, 101325.0, 1.0, 1.0 / 60.0, &out);
+	low = out.pressure[0];
+
+	/* a plug, and two minutes with a compressor */
+	lrg_tire_air_set_hole (air, 0, 0, 0.0);
+	lrg_tire_air_set_target (air, 0, 0, 230.0);
+	for (i = 0; i < 7200; i++)
+		lrg_tire_air_step (air, 20.0, 101325.0, 1.0, 1.0 / 60.0, &out);
+	g_print ("%.0f kPa after a minute, %.0f after the compressor\n", low, out.pressure[0]);
+	return low < 150.0 && out.pressure[0] > 229.0 ? 0 : 1;
+}
+#+end_src
+
+In a level:
+
+#+begin_src c
+static void
+on_bang (LrgTireAir *air,
+         guint       axle,
+         guint       side,
+         gpointer    data)
+{
+	g_print ("the %s tire of axle %u is gone\n", side == 0 ? "left" : "right", axle + 1);
+}
+
+static void
+let_air_out_for_sand (LrgMotorVehicleComponent *car)
+{
+	GObject *air = lrg_motor_vehicle_component_get_system (car, LRG_VEHICLE_SYSTEM_TIRE_AIR);
+
+	if (air == NULL)
+		return;     /* the system is off */
+	g_signal_connect (air, "bang", G_CALLBACK (on_bang), NULL);
+	lrg_tire_air_set_target (LRG_TIRE_AIR (air), 0, -1, 120.0);
+	lrg_tire_air_set_target (LRG_TIRE_AIR (air), 1, -1, 120.0);
+}
+#+end_src
+
+** How it is thought of
+:PROPERTIES:
+:CUSTOM_ID: auto-tire-air-concepts
+:END:
+- *Pressure is what a gauge shows*: kPa above the air outside. On a pass it reads more, in winter less: about 1.2 kPa for each degree.
+- *The plate in the door means cold tires at 20 °C.* A car that is put into a cold world stands there with less.
+- *A target* is what the driver wants: =lrg_tire_air_set_target()= for a tire or an axle. The compressor pumps, or a valve lets air out. Without lines to the wheels that goes on only while the vehicle stands; with =central= also on the way, and the pressure is kept.
+- *States*: =WELL=; =LOW= from a quarter less than the plate on, when the lamp comes on; =FLAT= below a fifth; =OFF_RIM=; =TORN=. A plug helps against a hole, =lrg_tire_air_reseat()= brings a tire back on its rim, and a torn one needs =lrg_tire_air_replace()=.
+- *A night or a winter*: =lrg_tire_air_wait()= passes time without steps.
+
+** In a vehicle file
+:PROPERTIES:
+:CUSTOM_ID: auto-tire-air-file
+:END:
+=tire_air= of a [[file:file-format.org][vehicle file]]. All of it may be left out: the numbers then come from the tires of the axles.
+
+#+begin_src yaml
+tire_air:
+  run_flat: 1
+  pressure: [220, 240]
+#+end_src
+
+| Key | Unit | Without it | May be | |
+|-----+------+------------+--------+-|
+| =pressure= | kPa | that of the axle | 5 to 2000 | one number for each axle, cold |
+| =volume= | l | by size, 30 for 205/55R16 | 0.01 to 50000 | one for each axle |
+| =burst= | kPa | 1430, or four times =pressure= | 10 to 10000 | one for each axle; at least 1.2 times =pressure= |
+| =seat= | N | by width, 11120 from 205 mm on | 1 to 1e8 | one for each axle: what pushes a tire off its rim |
+| =run_flat= | | 0 | 0 to 1 | stiff sides, for 80 km without air |
+| =bead_lock= | | 0 | 0 to 1 | a ring holds the tire on its rim |
+| =seep= | % | 2 | 0 to 99 | lost through the rubber in 30 days |
+| =central= | | 0 | 0 to 1 | lines to the wheels |
+| =compressor= | l/min | 35; 500 with =central= | 0 to 600000 | of outside air; 0: there is none |
+| =compressor_most= | kPa | 1000; 3000 with =central= | 10 to 5000 | where nothing more goes in |
+| =valve= | mm^{2} | 1; 20 with =central= | 0 to 10000 | that air is let out by |
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: auto-tire-air-api
+:END:
+| To | Call |
+|----+------|
+| make some | =lrg_tire_air_spec_init()=, =lrg_tire_air_spec_set_size()=, =lrg_tire_air_spec_check()=, =lrg_tire_air_new()= |
+| let time pass | =lrg_tire_air_step()=, =lrg_tire_air_wait()=; =lrg_tire_air_set_wheel()= says what each wheel does |
+| look again | =lrg_tire_air_read()=, =lrg_tire_air_get_damage()= |
+| pump up, let out | =lrg_tire_air_set_target()=, =lrg_tire_air_set_valve()=, or at once =lrg_tire_air_fill()= |
+| know whether the compressor needs current | =lrg_tire_air_wants_compressor()= |
+| harm | =lrg_tire_air_set_hole()= in mm^{2}, =lrg_tire_air_burst()=, =lrg_tire_air_set_temperature()= |
+| mend | =lrg_tire_air_set_hole()= with 0, =lrg_tire_air_reseat()=, =lrg_tire_air_replace()=, =lrg_tire_air_repair()= |
+
+- *Signals*: =bang= and =came-off=, each with axle and side, after the step in which it happened. =bangs= of =LrgTireAirOutput= counts the first, for those that only look.
+- It is an =LrgSimStateful=: a save goes on to the bit, and a damaged one changes nothing. Errors are of =LRG_TIRE_AIR_ERROR=: =VALUE= and =STATE=.
+- Gauges read =tire_pressure= of =LrgCarReading= and its warning =TIRES=. The compressor is the load =LRG_CAR_LOAD_COMPRESSOR= of the electric system; without that system it always has current.
+
+*Holes*, as a start: 0.05 mm^{2} with the nail still in it (an hour and more), 1 to 5 after a nail or a screw (minutes), 100 after a bullet or a kerb (seconds).
+
+** What is heard
+:PROPERTIES:
+:CUSTOM_ID: auto-tire-air-sound
+:END:
+[[file:sound.org][=vehicle-sound3d=]] plays the hiss of the tire that loses most, and the bang, with =tire-volume=. Both are an =LrgTireAirSound=, which works alone: =lrg_tire_air_sound_set()= takes kg/s, =lrg_tire_air_sound_bang()= the energy that was in the tire. A hole of 1 mm^{2} has 69 dB at 1 m; a car tire bursts with a peak of 140 dB, which is a guess.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: auto-tire-air-laws
+:END:
+| What | Law or number | From |
+|------+---------------+------|
+| pressure | =m R T / V= | ideal gas; its volume stays |
+| a hole | a nozzle, at the speed of sound above 0.9 bar; 0.8 of its area counts | gas dynamics; Perry and Green |
+| warmth | rolling resistance against the wind; some 20 kPa more at 100 km/h | fitted to the 4 psi that NHTSA has drivers reckon with |
+| lamp | a quarter less than the plate says | FMVSS 138 |
+| bursting | 1430 kPa for car tires | the mean of radials, 208 psi, in a study for the DOT |
+| on its rim | 6670, 8890, 11120 N by width at 180 kPa, less with less air | FMVSS 139; the share without air is a guess |
+| flat | 3 km, a guess; run-flat 80 km at 80 km/h | ISO 16992 |
+
+By hand and by the test (=tests/test-tire-air.c=): 1 mm^{2} for a minute leaves 140.24 kPa of 230, by hand 140.24. From 100 to 230 kPa takes a compressor of 35 l/min 80 s, by hand 80. A tire that nobody looks at for a year has 180 kPa of 230 left. At 60 kPa a side force of 4550 N takes a car tire off its rim, which is about a bend at 1 g.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: auto-tire-air-cost
+:END:
+One step of a car with four tires on one core of a laptop, with other work on it: 0.7 us while it stands, 1.4 us while it rolls, 1.7 us with a hole.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-tire-air-limits
+:END:
+- A tire has one temperature. A real one that is driven with little air gets far hotter at its shoulders than here, and may burst earlier.
+- The warmth of the tread, by which it grips, is the other system =tire-heat=. They know nothing of each other, and the heat of the brakes does not get here.
+- A torn tire stays on its wheel and rolls on its rim: it is not seen in pieces, and grips more than a bare rim would.
+- Twin tires are one tire: both lose their air.
+- Guesses are marked in =src/automotive/lrg-tire-air.c=: what heat takes of its strength, how a flat one rubs, how large the hole of a burst is.
+
+** When it does not do what you want
+:PROPERTIES:
+:CUSTOM_ID: auto-tire-air-trouble
+:END:
+| You see | Because | Do |
+|---------+---------+----|
+| the lamp is on in a cold level | filled at 20 °C, it is a quarter low from some -30 °C on | =lrg_tire_air_set_target()=, or more =pressure= |
+| the compressor does not run | the vehicle rolls, or it has no current | stand still, or =central: 1= |
+| =lrg_tire_air_fill()= says no | the tire is off its rim or torn | =lrg_tire_air_reseat()=, =lrg_tire_air_replace()= |
+| tires come off all the time | too little air for such bends | more air, =bead_lock: 1= |
+| pressure is lost again after pumping | the hole is still there | =lrg_tire_air_set_hole()= with 0 |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-tire-air-see
+:END:
+[[file:systems.org][What is simulated]], [[file:tires.org][Tires]], [[file:brakes.org][Brakes]], [[file:sound.org][Sound]], [[file:../ground/tires-in-soil.org][Tires in soil]].

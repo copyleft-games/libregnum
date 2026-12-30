@@ -44,7 +44,13 @@ static const struct
 	{ "blood", { LRG_AIR_WATER_VAPOUR, ANTOINE (5.08130, 1664.740, -45.1342), 0.99, 0, 0, 0, 2.55e-5, TRUE, 0, 0, 0, 0, 0, 0 } },
 	{ "mercury", { -1, { 0 }, 1.0, 0, 0, 0, 0, FALSE, 0, 0, 0, 0, 0, 0 } },
 	{ "lava", { -1, { 0 }, 1.0, 0, 0, 0, 0, FALSE, 0, 0, 0, 0, 0, 0 } },
-	{ "crude-oil", { -1, { 0 }, 1.0, 0, 0, 0, 0, FALSE, 42.6e6, 0.045, 2.8, 290.0, 500.0, 0.10 } }
+	{ "crude-oil", { -1, { 0 }, 1.0, 0, 0, 0, 0, FALSE, 42.6e6, 0.045, 2.8, 290.0, 500.0, 0.10 } },
+	/* its water by Raoult: 0.76 of the molecules when half of the volume is glycol; it boils
+	 * at 108 degrees with that, as the tables have it */
+	{ "coolant", { LRG_AIR_WATER_VAPOUR, ANTOINE (5.08130, 1664.740, -45.1342), 0.76, 0, 0, 0, 2.55e-5, TRUE, 0, 0, 0, 0, 0, 0 } },
+	/* pools as his transformer oil and his kerosene; EN 590 has the flash point at 55 degrees */
+	{ "engine-oil", { -1, { 0 }, 1.0, 0, 0, 0, 0, FALSE, 46.4e6, 0.039, 0.7, 500.0, 633.0, 0.05 } },
+	{ "diesel", { -1, { 0 }, 1.0, 0, 0, 0, 0, FALSE, 43.2e6, 0.039, 3.5, 328.0, 483.0, 0.042 } }
 };
 
 LrgVolatility *

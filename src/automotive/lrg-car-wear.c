@@ -449,6 +449,7 @@ lrg_car_wear_get_leaks (LrgCarWear *self,
 
 	if (!(self->now.leaks > 0.0) || most == 0)
 		return 0;
+	out->name = "wear/tank";
 	out->liquid = self->spec.diesel ? "diesel" : "petrol";
 	memcpy (out->place, self->spec.tank_place, sizeof out->place);
 	out->rate = self->now.leaks;

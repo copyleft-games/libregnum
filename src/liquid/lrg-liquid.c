@@ -186,10 +186,57 @@ static const struct
 		.emissivity = 0.95f,
 		.electric_conductivity = 1e-8f
 	} },
+	/* DOT 4 fresh from the can, glycol ethers and their borates.  FMVSS 116: boils at 230
+	 * degrees at least, 1.5 mm2/s at least at 100 and 1800 at most at -40.  Through 7.5 at 40,
+	 * 2.2 at 100 and 1300 at -40, as fluids that pass have; its tension is a guess. */
+	{ "brake-fluid", {
+		.density = 1050.0f, .viscosity = 0.0155f, .surface_tension = 0.033f, .sound_speed = 1500.0f, .temperature = 293.15f,
+		.boiling_point = 503.0f, .heat_capacity = 2100.0f, .latent_heat = 400000.0f, .conductivity = 0.18f,
+		.vapour_density = 4.0f, .refraction = 1.44f, .absorption = { 1.0f, 2.0f, 12.0f },
+		.color = { 0.62f, 0.52f, 0.24f }, .family = LRG_LIQUID_FAMILY_WATER, .viscosity_b = 652.2f, .viscosity_c = 165.5f,
+		.expansion = { 0.0008f, 0.0f, 0.0f }, .tension_slope = -9.0e-5f, .dispersion_tension = 0.027f,
+		.emissivity = 0.95f,
+		.electric_conductivity = 1e-4f
+	} },
+	/* Half ethylene glycol and half water by volume, with a green dye: density, viscosity (within
+	 * 6 % from -30 to 90 degrees), heat, freezing and boiling point by the tables of the ASHRAE
+	 * handbook of fundamentals; tension and conductivity are guesses near what makers say. */
+	{ "coolant", {
+		.density = 1077.0f, .viscosity = 0.00394f, .surface_tension = 0.056f, .sound_speed = 1660.0f, .temperature = 293.15f,
+		.boiling_point = 380.4f, .heat_capacity = 3280.0f, .latent_heat = 2100000.0f, .conductivity = 0.38f,
+		.vapour_density = 0.6f, .refraction = 1.385f, .absorption = { 60.0f, 4.0f, 25.0f },
+		.color = { 0.12f, 0.62f, 0.22f }, .family = LRG_LIQUID_FAMILY_WATER, .viscosity_b = 797.4f, .viscosity_c = 135.6f,
+		.expansion = { 0.0005f, 0.0f, 0.0f }, .tension_slope = -0.0001f, .dispersion_tension = 0.027f,
+		.freezing_point = 236.3f, .freezing_range = 10.0f, .fusion_heat = 170000.0f, .emissivity = 0.96f,
+		.electric_conductivity = 0.3f
+	} },
+	/* SAE 5W-30: 61.7 mm2/s at 40 degrees and 11 at 100, as makers print, and 5 Pa s in a
+	 * cold start at -30 (SAE J300 allows 6.6).  Some way used, so brown. */
+	{ "engine-oil", {
+		.density = 852.0f, .viscosity = 0.126f, .surface_tension = 0.031f, .sound_speed = 1450.0f, .temperature = 293.15f,
+		.boiling_point = 620.0f, .heat_capacity = 1900.0f, .latent_heat = 210000.0f, .conductivity = 0.14f,
+		.vapour_density = 8.0f, .refraction = 1.47f, .absorption = { 100.0f, 350.0f, 1500.0f },
+		.color = { 0.16f, 0.08f, 0.015f }, .family = LRG_LIQUID_FAMILY_OIL, .viscosity_b = 1240.1f, .viscosity_c = 136.0f,
+		.expansion = { 0.00075f, 0.0f, 0.0f }, .tension_slope = -7.0e-5f, .dispersion_tension = 0.031f,
+		.emissivity = 0.95f,
+		.electric_conductivity = 1e-10f
+	} },
+	/* EN 590: 820 to 845 kg/m3 at 15 degrees, 2 to 4.5 mm2/s at 40, half of it is boiled away
+	 * near 270; this one has 2.7 mm2/s at 40 and 0.85 mPa s at 100. */
+	{ "diesel", {
+		.density = 832.0f, .viscosity = 0.0035f, .surface_tension = 0.028f, .sound_speed = 1370.0f, .temperature = 293.15f,
+		.boiling_point = 543.0f, .heat_capacity = 2050.0f, .latent_heat = 250000.0f, .conductivity = 0.13f,
+		.vapour_density = 5.0f, .refraction = 1.46f, .absorption = { 0.8f, 1.2f, 9.0f },
+		.color = { 0.66f, 0.58f, 0.24f }, .family = LRG_LIQUID_FAMILY_OIL, .viscosity_b = 830.8f, .viscosity_c = 112.8f,
+		.expansion = { 0.00083f, 0.0f, 0.0f }, .tension_slope = -7.0e-5f, .dispersion_tension = 0.028f,
+		.emissivity = 0.95f,
+		.electric_conductivity = 1e-10f
+	} },
 };
 
 static const gchar * const preset_names[] = {
 	"water", "sea-water", "honey", "glycerol", "oil", "petrol", "ethanol", "milk", "blood", "mercury", "lava", "tar", "chocolate", "crude-oil",
+	"brake-fluid", "coolant", "engine-oil", "diesel",
 	NULL
 };
 
