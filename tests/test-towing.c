@@ -1131,6 +1131,24 @@ test_coupling_breaks (void)
 		g_assert_cmpfloat (fabs (get_vx (&field, b)), <, 0.3);
 	}
 	g_assert_cmpfloat_with_epsilon (get_x (&field, a) - get_x (&field, b), 2.0, 0.005);
+	/* a blow of one step, of three times what it bears: the frames take it */
+	for (i = 0; i < 30; i++)
+	{
+		gfloat push[3] = { i == 10 ? (gfloat) (3.0 * spec.strength) : 0.0f, 0.0f, 0.0f };
+
+		g_assert_true (lrg_dynamics_world_apply_force (field.world, a, push, NULL));
+		push[0] = -push[0];
+		g_assert_true (lrg_dynamics_world_apply_force (field.world, b, push, NULL));
+		lrg_coupling_step (coupling, 0.0, 0.0, (gdouble) STEP);
+		if (i == 11)
+		{
+			lrg_coupling_get_force (coupling, force);
+			g_assert_cmpfloat (fabs (force[0]), >, 2.5 * spec.strength);
+		}
+		step (&field);
+	}
+	g_assert_cmpuint (times, ==, 0);
+	g_assert_true (lrg_coupling_is_locked (coupling));
 	for (i = 0; i < 60 * 40 && times == 0; i++)
 	{
 		gfloat push[3] = { 0.0f, 0.0f, 0.0f };

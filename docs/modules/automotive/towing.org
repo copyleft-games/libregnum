@@ -270,7 +270,12 @@ axles:
 | =towed/gain= | | 1 | 0 to 10, by how much of the pedal electric and air brakes brake |
 | =towed/delay= | s | electric 0.1, overrun 0.25, air 0.3 | 0 to 10 |
 | =towed/push_least=, =towed/push_full= | N | 3 % and 10 % of its weight | 0 to 1e8, 1e9 |
+| =towed/legs= | | none | ={shapes: [3, 4], up: 0.29}=: what it stands on alone |
+| =towed/legs/shapes= | | needed | 1 to 8 numbers: which shapes of its body, counted from 0 |
+| =towed/legs/up= | m | needed | above 0, to 5 |
 | =housing= of an axle | m | 0: nothing is there | 0 to 1, see [[#auto-towing-housing][Axles that hang up]] |
+
+Legs hold up the nose of a trailer that stands alone. They go up by =up= while it hangs on something, else they dig into the first dip and tear the trailer off: a fifth wheel sits so far back that the legs reach the edge of a ditch while the tractor is in it. A child of the trailer named =landing-legs= is let down with them when the coupling opens.
 
 The springs of a trailer are fitted to what its axles carry, and the rest lies on the hitch. Where the balance point is ahead of the axles matters most: see [[#auto-towing-sway][Sway]].
 
@@ -291,7 +296,7 @@ The springs of a trailer are fitted to what its axles carry, and the rest lies o
 | let the trailer brake | put =lrg_coupling_get_brake()= into its =LrgMotorControls= |
 | read it | =lrg_coupling_get_force()=, =lrg_coupling_get_angles()=, =lrg_coupling_is_broken()= |
 | fit the springs of a trailer | =lrg_motor_vehicle_spec_fit_towed()= |
-| read the hitches of a file | =lrg_motor_vehicle_def_get_tows()=, =lrg_motor_vehicle_def_get_towed()= |
+| read the hitches of a file | =lrg_motor_vehicle_def_get_tows()=, =lrg_motor_vehicle_def_get_towed()=, =lrg_motor_vehicle_def_get_legs()= |
 
 All four are =LrgSimStateful=, and the components =LrgSaveable= too: a save goes on to the bit, and a damaged one changes nothing. Errors are of =LRG_TOWING_ERROR=.
 
@@ -410,6 +415,7 @@ A car of 1.8 t rolls out of gear over a block that is 30 cm high, in =tests/test
 | tree | the weaker of the trunk (36 MPa for green spruce) and its roots, both by the cube of its diameter | USDA /Wood Handbook/; that roots let go first: Nicoll and others 2006; 2 MN m for each m^{3} is a guess |
 | coupling, angles | ±90° to the sides; ball and drawbar ±20° and ±25°; fifth wheel ±3° of leaning | UN Regulation 55; that a fifth wheel nods by 15° is a guess |
 | coupling, strength | eight times =g T R / (T + R)=, at least twice the weight of the trailer | the rating of UN Regulation 55; the eight is a guess |
+| coupling, a blow | what counts is the force evened out over 0.05 s, and a moment that lasts as long | rigid bodies put a blow into one step, frames of steel do not; a guess |
 | overrun brake | begins at 2 to 4 % of the weight of the trailer | UN Regulation 13, annex 12; that 10 % is all of it is a guess |
 | housing in soil | sinks until pressure and load are equal, and pushes soil ahead of it | Bekker, with the numbers of the [[file:../ground/index.org][ground]] |
 
@@ -426,7 +432,7 @@ One step of the world at 60 a second on one core of a laptop that had a lot of o
 - A rope goes straight from end to end and does not run around corners. Only what is seen of a slack one hangs down, and lies on what is below it. For one that lies on things there is [[file:../physics/rope.org][=rope3d=]], which does not pull a car.
 - A rope has no mass for the physics. It does not whip when it breaks: =snapped= says the energy, and the game says who is hurt.
 - An anchor is not a body. A tree that comes out stays standing until the game fells it, on =torn-out=.
-- Trailers have no jockey wheel and no landing legs. Give the collider something to stand on, or its nose lies on the ground.
+- Only trailers with =towed/legs= in their file have legs, and they go up and down at once. Give the collider of any other something to stand on, or its nose lies on the ground.
 - A winch cannot be fed from another car, and its line does not wander on the drum.
 - Air lines and cables of trailers do not leak: they are on or off.
 - The housing is a ball in the middle of the axle. Links, sills and exhausts are up to the collider.

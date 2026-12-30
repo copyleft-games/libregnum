@@ -35,6 +35,9 @@
 #define CLOSES 0.15
 /* m/s below which an overrun brake is off: standing, the vehicle ahead holds both.  A guess */
 #define BACKS 0.2
+/* s: a blow that is over sooner bends the frames of the two and tears nothing.  Rigid bodies
+ * know no such frames and put all of a blow into one step.  A guess */
+#define TEARS (0.05)
 /* rad that the end of an angle gives when the moment is there at which it breaks: a guess */
 #define GIVES 0.03
 
@@ -50,6 +53,7 @@ struct _LrgCouplingEnds
 	gdouble              moment;
 	gdouble              angles[3];
 	gdouble              turned[3];       /* N m s, what each gave in the last step */
+	gdouble              strain;          /* s that it has been at its moment */
 	gboolean             too_much;
 	/* of this step */
 	gfloat               axis[3][3];
@@ -225,13 +229,16 @@ ends_post_solve (LrgPhysicsConstraint *constraint,
                  gfloat                dt)
 {
 	LrgCouplingEnds *self = LRG_COUPLING_ENDS (constraint);
+	gboolean         full = FALSE;
 	guint            i;
 
 	(void) a;
 	(void) b;
 	for (i = 0; i < 3; i++)
-		if (self->sign[i] != 0.0 && fabs (self->turned[i]) >= self->moment * dt * (1.0 - 1e-6))
-			self->too_much = TRUE;
+		full |= self->sign[i] != 0.0 && fabs (self->turned[i]) >= self->moment * (gdouble) dt * (1.0 - 1e-6);
+	self->strain = full ? self->strain + (gdouble) dt : MAX (self->strain - (gdouble) dt, 0.0);
+	if (self->strain >= TEARS)
+		self->too_much = TRUE;
 }
 
 static void
@@ -272,6 +279,7 @@ struct _LrgCoupling
 	gdouble           place[3];
 	gdouble           gap[3];        /* m that are still between the parts, in the frame of the first body */
 	gdouble           force[3];
+	gdouble           borne;        /* N, evened out: at the strength of it, it tears */
 	gboolean          loaded;        /* that is from a state: the pin has not pushed yet */
 	gdouble           goes;          /* m/s ahead, of the trailer */
 	gdouble           brake;
@@ -582,7 +590,6 @@ lock (LrgCoupling       *self,
 	if (self->passing_in != NULL && (self->passing_in != world || self->passing[0] != towing || self->passing[1] != trailer))
 		(void) lrg_dynamics_world_set_collision_between (self->passing_in, self->passing[0], self->passing[1], TRUE, NULL);
 	self->pin = lrg_joint_new (LRG_JOINT_POINT, towing, trailer, place, NULL, trailer_place, NULL);
-	lrg_joint_set_break_force (self->pin, (gfloat) self->spec.strength);
 	place_pin (self);
 	self->ends = g_object_new (LRG_TYPE_COUPLING_ENDS, NULL);
 	(void) lrg_physics_constraint_set_bodies (LRG_PHYSICS_CONSTRAINT (self->ends), towing, trailer);
@@ -653,6 +660,7 @@ lrg_coupling_unlock (LrgCoupling *self)
 	g_clear_object (&self->ends);
 	g_clear_object (&self->world);
 	memset (self->force, 0, sizeof self->force);
+	self->borne = 0.0;
 	memset (self->gap, 0, sizeof self->gap);
 	/* the cable is pulled, the air is gone: its brakes are on */
 	self->pushed = 0.0;
@@ -721,7 +729,14 @@ lrg_coupling_step (LrgCoupling *self,
 	g_return_if_fail (seconds > 0.0 && isfinite (seconds) && isfinite (pedal) && isfinite (hand_brake));
 
 	is = &self->spec;
-	if (self->pin != NULL && (lrg_joint_is_broken (self->pin) || self->ends->too_much))
+	if (self->pin != NULL)
+	{
+		gfloat f[3];
+
+		lrg_joint_get_applied_force (self->pin, f);
+		self->borne += (sqrt (dot (f, f)) - self->borne) * seconds / (TEARS + seconds);
+	}
+	if (self->pin != NULL && (self->borne > is->strength || self->ends->too_much))
 	{
 		self->broken = TRUE;
 		lrg_coupling_unlock (self);
@@ -830,7 +845,7 @@ lrg_coupling_save_state (LrgSimStateful *stateful,
 
 	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
 	lrg_state_buffer_write_uint32 (buffer, (self->pin != NULL ? 1u : 0u) | (self->broken ? 2u : 0u) | (self->was_on ? 4u : 0u) |
-	                               (self->pin != NULL && lrg_joint_is_broken (self->pin) ? 8u : 0u) | (self->ends != NULL && self->ends->too_much ? 16u : 0u));
+	                               (self->ends != NULL && self->ends->too_much ? 16u : 0u));
 	lrg_state_buffer_write_double (buffer, self->brake);
 	lrg_state_buffer_write_double (buffer, self->pushed);
 	if (self->pin == NULL)
@@ -844,6 +859,8 @@ lrg_coupling_save_state (LrgSimStateful *stateful,
 		lrg_state_buffer_write_double (buffer, self->ends->angles[i]);
 	for (i = 0; i < 3; i++)
 		lrg_state_buffer_write_double (buffer, self->ends->turned[i]);
+	lrg_state_buffer_write_double (buffer, self->borne);
+	lrg_state_buffer_write_double (buffer, self->ends->strain);
 	_lrg_joint_get_pushes (self->pin, pushes);
 	for (i = 0; i < LRG_JOINT_N_PUSHES; i++)
 		lrg_state_buffer_write_float (buffer, pushes[i]);
@@ -854,21 +871,21 @@ lrg_coupling_load_state (LrgSimStateful  *stateful,
                          LrgStateBuffer  *buffer,
                          GError         **error)
 {
-	static const gdouble most[12] = { 10.0, 10.0, 10.0, 1e10, 1e10, 1e10, 7.0, 7.0, 7.0, 1e10, 1e10, 1e10 };
+	static const gdouble most[14] = { 10.0, 10.0, 10.0, 1e10, 1e10, 1e10, 7.0, 7.0, 7.0, 1e10, 1e10, 1e10, 1e10, 1.0 };
 	LrgCoupling         *self = LRG_COUPLING (stateful);
 	const guint32        version = lrg_state_buffer_read_uint32 (buffer);
 	const guint32        bits = lrg_state_buffer_read_uint32 (buffer);
 	const gdouble        brake = lrg_state_buffer_read_double (buffer);
 	const gdouble        pushed = lrg_state_buffer_read_double (buffer);
-	gdouble              is[12];
+	gdouble              is[14];
 	gfloat               pushes[LRG_JOINT_N_PUSHES];
 	gboolean             fine;
 	guint                i;
 
-	fine = version == STATE_VERSION && (bits & ~31u) == 0 && brake >= 0.0 && brake <= 1.0 && fabs (pushed) <= 1e10;
+	fine = version == STATE_VERSION && (bits & ~23u) == 0 && brake >= 0.0 && brake <= 1.0 && fabs (pushed) <= 1e10;
 	/* a coupling that has a trailer here, and had none there, opens; the other way round
 	 * somebody has to lock it first: which trailer it was is not in here */
-	fine = fine && ((bits & 1u) == 0 ? (bits & 24u) == 0 : self->pin != NULL);
+	fine = fine && ((bits & 1u) == 0 ? (bits & 16u) == 0 : self->pin != NULL);
 	if (fine && (bits & 1u) != 0)
 	{
 		for (i = 0; i < G_N_ELEMENTS (is); i++)
@@ -905,6 +922,8 @@ lrg_coupling_load_state (LrgSimStateful  *stateful,
 	self->loaded = TRUE;
 	memcpy (self->ends->angles, is + 6, sizeof self->ends->angles);
 	memcpy (self->ends->turned, is + 9, sizeof self->ends->turned);
+	self->borne = is[12];
+	self->ends->strain = is[13];
 	self->ends->too_much = (bits & 16u) != 0;
 	_lrg_joint_set_pushes (self->pin, pushes);
 	place_pin (self);

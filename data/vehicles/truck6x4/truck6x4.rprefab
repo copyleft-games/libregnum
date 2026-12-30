@@ -167,7 +167,7 @@ nodes:
         - {kind: box, half_extents: [0.8, 0.78, 1.09], offset: [0.7, 1.87, 0]}
         - {kind: box, half_extents: [1.5, 0.15, 0.475], offset: [-1.9, 0.86, 0]}
         - {kind: box, half_extents: [0.45, 0.3, 0.45], offset: [0.33, 2.87, 0]}
-        - {kind: box, half_extents: [0.225, 0.21, 1.22], offset: [3.3, 0.6, 0]}
+        - {kind: box, half_extents: [0.225, 0.105, 1.22], offset: [3.3, 0.705, 0]}
     components:
       - {type: motor-vehicle3d, props: {vehicle-path: truck6x4}}
       - {type: car-leaks3d}

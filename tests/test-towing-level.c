@@ -259,6 +259,70 @@ test_rig (void)
 }
 
 /* what it bears is little: it breaks, says so once, and is mended by hand */
+/* m above its own origin that the lowest of the body of the trailer is */
+static gfloat
+get_lowest (Yard *yard)
+{
+	LrgRigidBodyComponent *body = (LrgRigidBodyComponent *) part_of (yard, "Trailer", LRG_TYPE_RIGID_BODY_COMPONENT);
+	LrgPhysicsShape       *shape = lrg_dynamics_world_get_shape (lrg_world3d_get_physics (yard->world), lrg_rigid_body_component_get_body_id (body));
+	gfloat                 least[3] = { 0.0f, 0.0f, 0.0f }, most[3];
+
+	g_assert_nonnull (shape);
+	lrg_physics_shape_get_local_bounds (shape, least, most);
+	return least[1];
+}
+
+/* a trailer stands on its legs alone, and drives without them on the ground */
+static void
+test_legs (void)
+{
+	Yard                    yard;
+	LrgEntity3D            *feet = lrg_entity3d_new_with_name ("landing-legs");
+	LrgColliderComponent3D *leg = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "kind", LRG_COLLIDER3D_BOX, "half-extent-x", 0.1f, "half-extent-y", 0.3f,
+	                                            "half-extent-z", 0.4f, "offset-x", 2.9f, "offset-y", 0.35f, NULL);
+	gfloat                  at[3];
+	guint                   i;
+
+	open_yard (&yard, coupled, "");
+	lrg_entity3d_add_component (yard.trailer, LRG_COMPONENT (leg));
+	lrg_entity3d_add_child (yard.trailer, feet);
+	put_on_wheels (yard.follows,
+	               "version: 1\nmass: 1000\ncenter: [0.2, 0.7, 0]\ntowed: {hitch: [3.2, 0.42, 0], brake: electric, legs: {shapes: [1], up: 0.25}}\n"
+	               "axles:\n  - {along: 0, brake: 1500, suspension: {kind: solid, track: 1.7}}\n");
+	g_object_set (yard.drives, "brake", 1.0f, NULL);
+	play (&yard, 60);
+	g_assert_true (is_so (yard.coupling, "holds"));
+	g_assert_cmpfloat_with_epsilon (get_lowest (&yard), 0.30f, 1e-3f);
+	lrg_entity3d_get_position (feet, at);
+	g_assert_cmpfloat (at[1], ==, 0.0f);
+	/* the mass is that of its file still */
+	g_assert_cmpfloat_with_epsilon (lrg_dynamics_world_get_mass (lrg_world3d_get_physics (yard.world), lrg_rigid_body_component_get_body_id ((LrgRigidBodyComponent *) part_of (&yard, "Trailer", LRG_TYPE_RIGID_BODY_COMPONENT))), 1000.0f, 0.1f);
+	for (i = 0; i < 2; i++)
+	{
+		g_object_set (yard.coupling, "locked", FALSE, NULL);
+		play (&yard, 60);
+		g_assert_cmpfloat_with_epsilon (get_lowest (&yard), 0.05f, 1e-3f);
+		lrg_entity3d_get_position (feet, at);
+		g_assert_cmpfloat_with_epsilon (at[1], -0.25f, 1e-5f);
+		/* its nose is still up there, so it can be hung on again */
+		lrg_entity3d_get_world_position (yard.trailer, at);
+		g_assert_cmpfloat (at[1], >, -0.12f);
+		g_object_set (yard.coupling, "locked", TRUE, NULL);
+		play (&yard, 60);
+		g_assert_true (is_so (yard.coupling, "holds"));
+		g_assert_cmpfloat_with_epsilon (get_lowest (&yard), 0.30f, 1e-3f);
+		lrg_entity3d_get_position (feet, at);
+		g_assert_cmpfloat_with_epsilon (at[1], 0.0f, 1e-5f);
+	}
+	/* a body that is made anew has them down, and up again a step later */
+	g_object_set (leg, "half-extent-z", 0.5f, NULL);
+	play (&yard, 60);
+	g_assert_cmpfloat_with_epsilon (get_lowest (&yard), 0.30f, 1e-3f);
+	g_object_unref (leg);
+	g_object_unref (feet);
+	g_object_unref (yard.world);
+}
+
 static void
 test_breaks (void)
 {
@@ -776,6 +840,7 @@ main (int   argc,
 	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
 
 	g_test_add_func ("/towing-level/rig", test_rig);
+	g_test_add_func ("/towing-level/legs", test_legs);
 	g_test_add_func ("/towing-level/breaks", test_breaks);
 	g_test_add_func ("/towing-level/strap", test_strap);
 	g_test_add_func ("/towing-level/winch", test_winch);

@@ -327,8 +327,10 @@ _lrg_tow_gear_draw (TowGear      *self,
 		return;
 	if (line == NULL || lrg_tow_line_is_loose (line))
 	{
-		if (self->seen == 0.0)
+		/* also the first time: what the entity came with is no rope */
+		if (self->bare)
 			return;
+		self->bare = TRUE;
 		self->seen = 0.0;
 		mesh = lrg_mesh_data_new ();
 		lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (renderer), mesh);
@@ -362,6 +364,7 @@ _lrg_tow_gear_draw (TowGear      *self,
 	if (fabs (mark - self->seen) < 1e-5)
 		return;
 	self->seen = mark;
+	self->bare = FALSE;
 	if (sag > 0.0)
 		lay_on_things (self, a, b, thick, points);
 	/* only its shape is asked for */

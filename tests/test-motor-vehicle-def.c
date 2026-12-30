@@ -178,6 +178,32 @@ test_trailer (void)
 	g_assert_no_error (error);
 	lrg_motor_vehicle_def_get_spec (car, &spec);
 	g_assert_cmpint (spec.power, ==, LRG_MOTOR_POWER_COMBUSTION);
+	g_assert_cmpuint (lrg_motor_vehicle_def_get_legs (car, NULL, NULL), ==, 0);
+	g_assert_cmpuint (lrg_motor_vehicle_def_get_legs (def, NULL, NULL), ==, 0);
+	{
+		static const gchar *const     wrong[] = {
+			"3", "{}", "{shapes: [3]}", "{up: 0.3}", "{shapes: [], up: 0.3}", "{shapes: [1, 2, 3, 4, 5, 6, 7, 8, 9], up: 0.3}",
+			"{shapes: [-1], up: 0.3}", "{shapes: [1.5], up: 0.3}", "{shapes: [1], up: 0}", "{shapes: [1], up: 6}", "{shapes: [1], up: 0.3, down: 1}"
+		};
+		g_autoptr(LrgMotorVehicleDef) stands = lrg_motor_vehicle_def_new_from_data (
+			"mass: 7000\ncenter: [2.1, 1, 0]\naxles: [{along: 0}]\ntowed: {hitch: [7.7, 1.25, 0], legs: {shapes: [3, 4], up: 0.29}}\n", -1, "stands", &error);
+		guint                         legs[LRG_MOTOR_VEHICLE_LEGS] = { 0 }, i;
+		gfloat                        up = 0.0f;
+
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_motor_vehicle_def_get_legs (stands, legs, &up), ==, 2);
+		g_assert_cmpuint (legs[0], ==, 3);
+		g_assert_cmpuint (legs[1], ==, 4);
+		g_assert_cmpfloat_with_epsilon (up, 0.29f, 1e-6f);
+		for (i = 0; i < G_N_ELEMENTS (wrong); i++)
+		{
+			g_autofree gchar *text = g_strdup_printf ("mass: 7000\ncenter: [2.1, 1, 0]\naxles: [{along: 0}]\ntowed: {hitch: [7.7, 1.25, 0], legs: %s}\n", wrong[i]);
+
+			g_assert_null (lrg_motor_vehicle_def_new_from_data (text, -1, "wrong", &error));
+			g_assert_nonnull (strstr (error->message, "legs"));
+			g_clear_error (&error);
+		}
+	}
 #undef TOWED
 }
 

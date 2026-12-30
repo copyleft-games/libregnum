@@ -31,6 +31,11 @@ struct _LrgCouplingComponent
 	LrgCoupling     *coupling;
 	gboolean         ended;         /* it broke in this step */
 	TowGear          gear;
+	guint            legs_of;       /* the body whose legs are up, */
+	LrgPhysicsShape *legs_up;       /* ref: its shape with them up, */
+	LrgPhysicsShape *legs_down;     /* ref: and as it was */
+	LrgEntity3D     *feet;          /* weak: what is seen of them, and how far that went */
+	gfloat           feet_went;
 };
 
 static void lrg_coupling_component_saveable_init (LrgSaveableInterface *iface);
@@ -140,6 +145,95 @@ on_broken (LrgCoupling          *coupling,
 	self->ended = TRUE;
 }
 
+static void
+move_feet (LrgCouplingComponent *self,
+           gfloat                up)
+{
+	gfloat at[3];
+
+	if (self->feet == NULL)
+		return;
+	lrg_entity3d_get_position (self->feet, at);
+	at[1] += up;
+	lrg_entity3d_set_position (self->feet, at);
+}
+
+/* another shape for the body of a trailer, whose mass is that of its file */
+static gboolean
+change_shape (LrgMotorVehicleDef *def,
+              LrgDynamicsWorld   *physics,
+              guint               body,
+              LrgPhysicsShape    *shape)
+{
+	return lrg_dynamics_world_set_shape (physics, body, shape, NULL) &&
+	       lrg_motor_vehicle_def_prepare_body (def, physics, body, NULL);
+}
+
+/* The legs a trailer stands on go up behind a tractor, else they dig into the first dip and
+ * tear it off.  Asked before every step: a body that was made anew has them down again. */
+static void
+lift_legs (LrgCouplingComponent *self)
+{
+	LrgDynamicsWorld           *physics = self->gear.bodies.physics;
+	LrgMotorVehicleComponent   *trailer = find_trailer (self);
+	LrgMotorVehicleDef         *def = trailer != NULL ? lrg_motor_vehicle_component_get_def (trailer) : NULL;
+	LrgPhysicsShape            *is;
+	g_autoptr(LrgPhysicsShape)  up = NULL;
+	guint                       legs[LRG_MOTOR_VEHICLE_LEGS], n, i, k;
+	gfloat                      by = 0.0f;
+
+	n = def != NULL ? lrg_motor_vehicle_def_get_legs (def, legs, &by) : 0;
+	if (n == 0)
+		return;
+	is = lrg_dynamics_world_get_shape (physics, self->gear.other);
+	if (is == NULL || is == self->legs_up)
+		return;
+	up = lrg_physics_shape_new_compound ();
+	for (i = 0; i < lrg_physics_shape_get_child_count (is); i++)
+	{
+		gfloat           at[3], turn[4];
+		LrgPhysicsShape *part = lrg_physics_shape_get_child (is, i, at, turn);
+
+		for (k = 0; k < n; k++)
+			if (legs[k] == i)
+				at[1] += by;
+		lrg_physics_shape_compound_add_child (up, part, at, turn);
+	}
+	if (lrg_physics_shape_get_child_count (up) == 0)
+		return;
+	/* held before the body lets go of it */
+	g_set_object (&self->legs_down, is);
+	if (!change_shape (def, physics, self->gear.other, up))
+		return;
+	g_set_object (&self->legs_up, up);
+	self->legs_of = self->gear.other;
+	/* the feet are modelled as they are on the road; they were let down only if that was seen */
+	if (self->feet_went != 0.0f)
+		move_feet (self, -self->feet_went);
+	self->feet_went = 0.0f;
+}
+
+static void
+lower_legs (LrgCouplingComponent *self)
+{
+	LrgDynamicsWorld         *physics = self->gear.bodies.physics;
+	LrgMotorVehicleComponent *trailer = self->legs_up != NULL ? find_trailer (self) : NULL;
+	LrgMotorVehicleDef       *def = trailer != NULL ? lrg_motor_vehicle_component_get_def (trailer) : NULL;
+
+	if (def != NULL && physics != NULL && lrg_dynamics_world_get_shape (physics, self->legs_of) == self->legs_up &&
+	    change_shape (def, physics, self->legs_of, self->legs_down))
+	{
+		LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (trailer));
+
+		(void) lrg_motor_vehicle_def_get_legs (def, NULL, &self->feet_went);
+		g_set_weak_pointer (&self->feet, entity != NULL ? lrg_entity3d_find_child (entity, "landing-legs", TRUE) : NULL);
+		self->feet_went = -self->feet_went;
+		move_feet (self, self->feet_went);
+	}
+	g_clear_object (&self->legs_up);
+	g_clear_object (&self->legs_down);
+}
+
 /* opens it, and says so to the trailer: @tell, else it is only taken apart here */
 static void
 open_it (LrgCouplingComponent *self,
@@ -151,6 +245,7 @@ open_it (LrgCouplingComponent *self,
 		lrg_coupling_unlock (self->coupling);
 	if (held && tell)
 		tell_trailer (self, FALSE);
+	lower_legs (self);
 	_lrg_tow_gear_let_go (&self->gear);
 }
 
@@ -295,8 +390,13 @@ client_pre_step (GObject          *client,
 		g_object_get (ahead, "brake", &pedal, "hand-brake", &hand, NULL);
 	lrg_coupling_step (self->coupling, (gdouble) pedal, (gdouble) hand, (gdouble) dt);
 	tell_trailer (self, lrg_coupling_is_locked (self->coupling));
-	if (!lrg_coupling_is_locked (self->coupling))
+	if (lrg_coupling_is_locked (self->coupling))
+		lift_legs (self);
+	else
+	{
+		lower_legs (self);
 		_lrg_tow_gear_let_go (&self->gear);
+	}
 }
 
 static void
@@ -571,6 +671,9 @@ lrg_coupling_component_finalize (GObject *object)
 	LrgCouplingComponent *self = LRG_COUPLING_COMPONENT (object);
 
 	drop (self);
+	g_clear_object (&self->legs_up);
+	g_clear_object (&self->legs_down);
+	g_clear_weak_pointer (&self->feet);
 	_lrg_tow_gear_clear (&self->gear);
 	G_OBJECT_CLASS (lrg_coupling_component_parent_class)->finalize (object);
 }
