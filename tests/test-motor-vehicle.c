@@ -1320,6 +1320,73 @@ test_electric (void)
 	g_assert_false (lrg_motor_vehicle_spec_check (&spec, NULL));
 }
 
+/* A heater takes from the drive battery what it is worth, also at a stand, and nothing when
+ * the car does not use its battery. */
+static void
+test_battery_load (void)
+{
+	LrgMotorVehicleSpec spec;
+	gdouble             was;
+	Rig                 rig;
+
+	make_electric (&spec);
+	start_rig (&rig, &spec, 1300.0, 0.26, 0.55, NULL);
+	g_assert_true (lrg_motor_vehicle_start (rig.car));
+	go (&rig, 1.0);
+	lrg_motor_vehicle_set_charge (rig.car, 0.5);
+	lrg_motor_vehicle_set_battery_load (rig.car, 6000.0);
+	go (&rig, 10.0);
+	g_assert_cmpfloat (look (&rig).charge, ==, 0.5);
+	lrg_motor_vehicle_set_uses_fuel (rig.car, TRUE);
+	lrg_motor_vehicle_set_battery_load (rig.car, 0.0);
+	go (&rig, 60.0);
+	was = look (&rig).charge;
+	lrg_motor_vehicle_set_battery_load (rig.car, 6000.0);
+	go (&rig, 60.0);
+	g_assert_cmpfloat_with_epsilon ((was - look (&rig).charge) * 60.0 * 3.6e6, 6000.0 * 60.0, 0.01 * 6000.0 * 60.0);
+	/* less than nothing is nothing */
+	was = look (&rig).charge;
+	lrg_motor_vehicle_set_battery_load (rig.car, -5000.0);
+	go (&rig, 10.0);
+	g_assert_cmpfloat (look (&rig).charge, <=, was);
+	g_assert_cmpfloat_with_epsilon (look (&rig).charge, was, 1e-6);
+	end_rig (&rig);
+}
+
+/* A weak battery turns the starter with less, and an empty one not at all. */
+static void
+test_starter_strength (void)
+{
+	LrgMotorControls    controls;
+	LrgMotorVehicleSpec spec;
+	LrgCombustion      *engine;
+	Rig                 rig;
+
+	make_car (&spec);
+	start_rig (&rig, &spec, 1300.0, 0.26, 0.55, NULL);
+	engine = lrg_motor_vehicle_get_engine (rig.car);
+	lrg_motor_vehicle_get_controls (rig.car, &controls);
+	lrg_motor_vehicle_set_starter_strength (rig.car, 0.0);
+	g_assert_cmpfloat (lrg_combustion_get_cranking (engine), ==, 0.0);
+	controls.starter = TRUE;
+	controls.clutch = 1.0;
+	lrg_motor_vehicle_set_controls (rig.car, &controls);
+	go (&rig, 2.0);
+	g_assert_cmpfloat (look (&rig).rpm, <, 1.0);
+	g_assert_false (look (&rig).running);
+	/* it counts while the key is held */
+	lrg_motor_vehicle_set_starter_strength (rig.car, 0.4);
+	g_assert_cmpfloat (lrg_combustion_get_cranking (engine), ==, 0.4);
+	lrg_motor_vehicle_set_starter_strength (rig.car, 7.0);
+	g_assert_cmpfloat (lrg_combustion_get_cranking (engine), ==, 1.0);
+	go (&rig, 2.0);
+	g_assert_true (look (&rig).running);
+	controls.starter = FALSE;
+	lrg_motor_vehicle_set_controls (rig.car, &controls);
+	g_assert_cmpfloat (lrg_combustion_get_cranking (engine), ==, 0.0);
+	end_rig (&rig);
+}
+
 /* In town, there and to a stand again and again: l that it burnt, and its charge */
 static gdouble
 drive_in_town (const LrgMotorVehicleSpec *spec,
@@ -1497,6 +1564,8 @@ main (int    argc,
 	g_test_add_func ("/motor-vehicle/detach", test_detach);
 
 	g_test_add_func ("/motor-vehicle/electric", test_electric);
+	g_test_add_func ("/motor-vehicle/battery-load", test_battery_load);
+	g_test_add_func ("/motor-vehicle/starter-strength", test_starter_strength);
 	g_test_add_func ("/motor-vehicle/hybrid", test_hybrid);
 	return g_test_run ();
 }
