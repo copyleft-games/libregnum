@@ -328,7 +328,7 @@ Measured on a laptop with 20 threads and the graphics chip of its processor, whi
 - The size of grain, stones and clods. They do not follow from the soil.
 - How much of a tread each soil keeps, and what makes it go.
 - How lumps are divided: sizes, spread, and how much of the soil is dust.
-- The wall of a rut that does not go along the columns is up to 0.2 of a column off its line in =LrgGround=. The drawn ground is made even along the wall, by up to three columns, and never across it. It is a drawing: bodies and wheels stand on the columns as they are.
+- The wall of a rut that does not go along the columns is up to 0.2 of a column off its line, in mud 0.4 in =LrgGround=. The drawn ground is made even along the wall, by up to three columns, and never across it. It is a drawing: bodies and wheels stand on the columns as they are.
 
 ** Limits
 :PROPERTIES:
