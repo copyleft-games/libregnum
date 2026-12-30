@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "lrg-coat-private.h"
+#include "../automotive/lrg-vehicle-systems-private.h"
 #include "../groom/lrg-groom-motion-private.h"
 #include "lrg-ballistics-private.h"
 #include "lrg-substance-parts.h"
@@ -221,6 +222,7 @@ ensure_known (void)
 	_lrg_strike_know ();
 	_lrg_coat_know ();
 	_lrg_groom_motion_know ();
+	_lrg_vehicle_systems_know ();
 	/* a file may name them before anything has a weight */
 	_lrg_weight_settings_register_parts ();
 	for (i = 0; i < G_N_ELEMENTS (engine_costs); i++)

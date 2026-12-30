@@ -12,6 +12,7 @@
 
 #include "../substance/lrg-substance-private.h"
 #include "lrg-vehicle-systems.h"
+#include "lrg-vehicle-systems-private.h"
 
 typedef struct
 {
@@ -59,6 +60,19 @@ lrg_vehicle_preset_get_type (void)
 	return type;
 }
 
+/* A level or a project may name them before there is any vehicle. */
+void
+_lrg_vehicle_systems_know (void)
+{
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (systems); i++)
+	{
+		lrg_substance_part_register (systems[i].name, systems[i].meaning);
+		lrg_substance_part_set_cost (systems[i].name, systems[i].cost);
+	}
+}
+
 const gchar * const *
 lrg_vehicle_system_list (void)
 {
@@ -70,11 +84,7 @@ lrg_vehicle_system_list (void)
 		guint i;
 
 		for (i = 0; i < G_N_ELEMENTS (systems); i++)
-		{
-			lrg_substance_part_register (systems[i].name, systems[i].meaning);
-			lrg_substance_part_set_cost (systems[i].name, systems[i].cost);
 			names[i] = systems[i].name;
-		}
 		g_once_init_leave (&done, 1);
 	}
 	return names;

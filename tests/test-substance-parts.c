@@ -47,6 +47,9 @@ test_silence (void)
 		g_assert_cmpint (STATE (entity, parts[i]), ==, LRG_SUBSTANCE_SWITCH_UNSAID);
 		g_assert_cmpfloat (lrg_substance_part_get_factor (G_OBJECT (entity), parts[i]), ==, 1.0);
 	}
+	/* also those of vehicles, before there is one: a level names them first */
+	g_assert_true (g_strv_contains ((const gchar * const *) parts, "fuel"));
+	g_assert_true (g_strv_contains ((const gchar * const *) parts, "brake-fluid"));
 	g_assert_null (lrg_substance_parts_peek (G_OBJECT (entity)));
 	g_assert_null (lrg_substance_part_describe ("no-such-part", NULL));
 	g_assert_true (isnan (lrg_substance_part_get_setting (NULL, "decay", "no-such-setting")));
