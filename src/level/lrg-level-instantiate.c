@@ -1147,16 +1147,11 @@ resolve_material_ref (const gchar     *ref,
 	g_autofree gchar  *path = NULL;
 	LrgMaterial       *material = NULL;
 
-	/* next to the level, as other references */
-	if (base_dir != NULL && !g_str_has_prefix (ref, LRG_ASSET_GUID_PREFIX) && !g_path_is_absolute (ref))
-	{
-		g_autofree gchar *beside = g_build_filename (base_dir, ref, NULL);
-
-		/* absolute: the manager looks up relative names elsewhere */
-		path = g_canonicalize_filename (beside, NULL);
-		if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
-			ref = path;
-	}
+	/* where other references are found: beside the level, then in its project */
+	if (!g_str_has_prefix (ref, LRG_ASSET_GUID_PREFIX))
+		path = resolve_asset_ref (manager, base_dir, ref);
+	if (path != NULL)
+		ref = path;
 	if (manager != NULL)
 	{
 		LrgMaterial *cached = lrg_asset_manager_load_material (manager, ref, &error);
