@@ -177,6 +177,7 @@ The component is an =LrgSaveable= and an =LrgSimStateful=. Only touched tiles ar
 - Columns: no overhangs, no tunnels. A trench wall stands or falls.
 - Whether a slope slides is up to the soil on top.
 - Mud creeps back into a rut, and rain and frost change the ground, only where a program gives it [[file:snow-and-water.org][weather]].
+- A column has one height. At a rim that lies askew it is the mean of the rut and of what is beside it, so a wall there is up to two columns wide, and up to 0.2 of a column off its line, in mud 0.4.
 - One =ground3d= in a level; a second one warns and stays out.
 - After loading a saved game bodies that rest on it settle anew for some steps, so a run that was saved and loaded can differ from one that was not in the last digits.
 

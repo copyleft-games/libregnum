@@ -363,8 +363,8 @@ feel (LrgTrackDrive *self,
 				}
 				place->sunk = high;
 				place->point[1] -= high;
-				place->which = _lrg_ground_get_soil_at (what.soil, place->point[0], place->point[2], self->spec.grouser + high);
-				if (lrg_ground_get_soil (what.soil, place->which, &soil))
+				if (_lrg_ground_get_tread (what.soil, place->point[0], place->point[2], &foot, stiffness * MAX (in - high, 0.0) / get_area (self), high,
+				                           self->spec.grouser, &place->which, &soil))
 				{
 					place->friction = lrg_det_tan (soil.angle);
 					place->cohesion = soil.cohesion * get_area (self);

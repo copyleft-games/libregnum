@@ -79,7 +79,7 @@
 
 /* mud */
 #define FLOWS_BELOW  (0.2)      /* rad: soil with less friction than that creeps; a guess */
-#define MUD_THICK    (1e5)      /* Pa s of creeping mud; a guess: a rut closes in minutes */
+#define MUD_THICK    (3e5)      /* Pa s of creeping mud; a guess: a rut closes in minutes */
 #define MUD_DEEP     (0.4)      /* m that creep together, at most; a guess */
 
 /* What has come down and shone since weather began, for each m2 */
@@ -1065,25 +1065,30 @@ get_water (const LrgGround *self,
 }
 
 gboolean
-_lrg_ground_get_tread (LrgGround     *self,
-                       gdouble        x,
-                       gdouble        z,
-                       gdouble        depth,
-                       guint         *out_soil,
-                       LrgGroundSoil *out)
+_lrg_ground_get_tread (LrgGround            *self,
+                       gdouble               x,
+                       gdouble               z,
+                       const LrgGroundPrint *foot,
+                       gdouble               pressure,
+                       gdouble               sunk,
+                       gdouble               lug,
+                       guint                *out_soil,
+                       LrgGroundSoil        *out)
 {
+	const gdouble depth = sunk + lug;
 	Column        spare;
 	Damp          spare_damp;
 	const Column *c;
 	const Damp   *d;
 	gdouble       loose = 0.0;
 	gdouble       under = 0.0;
+	gdouble       snow = 0.0;
 	guint         i;
 
 	if (self->weather == NULL)
 	{
-		*out_soil = _lrg_ground_get_soil_at (self, x, z, depth);
-		return lrg_ground_get_soil (self, *out_soil, out);
+		*out_soil = _lrg_ground_get_soil_under (self, x, z, foot, pressure, lug);
+		return *out_soil < self->n_soils && lrg_ground_get_soil (self, *out_soil, out);
 	}
 	d = see_damp (self, find_nearest (self, x), find_nearest (self, z), &spare, &spare_damp, &c);
 	if ((c->skin & 128u) != 0)
@@ -1103,18 +1108,18 @@ _lrg_ground_get_tread (LrgGround     *self,
 			return *out_soil < self->n_soils;
 		}
 	}
-	for (i = c->n; i-- > 0u;)
+	*out_soil = _lrg_ground_get_soil_under (self, x, z, foot, pressure, lug);
+	for (i = c->n; i-- > 0u && *out_soil < self->n_soils;)
 	{
-		const gdouble into = under + depth;
+		gdouble into;
 
-		depth -= c->layers[i].thickness;
-		if (depth >= 0.0)
+		if (c->soils[i] != *out_soil)
 		{
-			if (c->soils[i] != self->wettings->snow)
-				under += c->layers[i].thickness;
+			*(c->soils[i] == self->wettings->snow ? &snow : &under) += c->layers[i].thickness;
 			continue;
 		}
-		*out_soil = c->soils[i];
+		/* how far below the top of the ground it bites */
+		into = MAX (depth - snow, under);
 		_lrg_ground_weather_get_strength (self, c, i, out);
 		if (c->crust > 0 && c->soils[i] != self->wettings->snow && into >= (c->skin & 127u) * 0.01 - 1e-6)
 		{
@@ -1508,7 +1513,11 @@ creep_tile (LrgGround *self,
 				continue;
 			layer = &c->layers[c->n - 1u];
 			density = get_density (self, layer);
-			deep = MIN (layer->thickness, MUD_DEEP);
+			/* what lies loose on it moves with it */
+			deep = 0.0;
+			for (i = c->n; i-- > 0u && c->soils[i] == c->soils[c->n - 1u];)
+				deep += c->layers[i].thickness;
+			deep = MIN (deep, MUD_DEEP);
 			/* only what is wet, and what has thawed */
 			if (self->soils[c->soils[c->n - 1u]].angle >= FLOWS_BELOW)
 				deep = MIN (deep, ACTIVE);

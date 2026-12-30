@@ -96,9 +96,9 @@ In front of the edge a wedge has to break off and slide up a plane. Of 18 planes
 
 | 3 m wide, 0.1 m deep in loam, after | Force |
 |-------------------------------------+-------|
-| 2 m | 19 kN |
-| 4 m | 29 kN |
-| 8 m | 46 kN |
+| 2 m | 18 kN |
+| 4 m | 27 kN |
+| 8 m | 43 kN |
 
 ** Limits and guesses
 :PROPERTIES:

@@ -524,9 +524,9 @@ test_ruts_close (void)
 	{
 		(void) lrg_ground_weather_step (soft, &dull, 1.0);
 		(void) lrg_ground_weather_step (firm, &dull, 1.0);
-		/* minutes, not seconds */
+		/* what lies loose at its rim falls back at once; the rest takes minutes, not seconds */
 		if (i == 5u)
-			g_assert_cmpfloat (-lrg_ground_get_height (soft, 0.0, 0.0), >, 0.7 * was[0]);
+			g_assert_cmpfloat (-lrg_ground_get_height (soft, 0.0, 0.0), >, 0.5 * was[0]);
 	}
 	after[0] = -lrg_ground_get_height (soft, 0.0, 0.0);
 	after[1] = -lrg_ground_get_height (firm, 0.0, 0.0);

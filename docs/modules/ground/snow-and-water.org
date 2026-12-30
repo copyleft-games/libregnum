@@ -103,7 +103,7 @@ Half a metre of soil in rain of 5 mm an hour, then in sun of 200 W/m2 at 15 °C.
 Grip is what the soil holds in shear, for each newton on the wheel.
 
 - *Ruts.* Ground that got wet gives again where it was pressed dry. What dries in a rut stays as it is.
-- *Mud creeps back.* A rut 308 mm deep in mud is 176 mm deep after ten minutes and stays so. A rut in loam stays.
+- *Mud creeps back.* A rut 122 mm deep in mud is 52 mm deep after ten minutes and stays so; what lies loose at its rim falls back within seconds. A rut in loam stays.
 - *Puddles.* Water runs into the ruts, stands level, and holds wheels back by its drag.
 - *Snow* falls at 100 kg/m3, settles to about 200 in three days, and gives under wheels as snow does.
 - *Ice.* What melts in packed snow and freezes again is ice; so are puddles that freeze and rain that falls on frozen ground. Half a millimetre is slippery: 0.15, and 0.08 when it is wet.

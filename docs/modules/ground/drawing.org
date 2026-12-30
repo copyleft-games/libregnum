@@ -367,14 +367,14 @@ Measured on a laptop with 20 threads and the graphics chip of its processor, whi
 - The size of grain, stones and clods. They do not follow from the soil.
 - How much of a tread each soil keeps, and what makes it go.
 - How lumps are divided: sizes, spread, and how much of the soil is dust.
-- Ruts that do not go along the columns would have walls in steps. The drawn ground is made even along the wall, by up to three columns, and never across it. It is a drawing: bodies and wheels stand on the columns as they are.
+- The wall of a rut that does not go along the columns is up to 0.2 of a column off its line, in mud 0.4 in =LrgGround=. The drawn ground is made even along the wall, by up to three columns, and never across it. It is a drawing: bodies and wheels stand on the columns as they are.
 
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: ground-drawing-limits
 :END:
 - One height for each column: no overhang, no tunnel, and a wall is as steep as one column is wide.
-- Long walls at a small angle to the columns still show soft bulges, one for each column they step over. A finer cell makes them smaller.
+- Long walls at a small angle to the columns can still show faint bulges, mostly in mud, which slides a little afterwards. A finer cell makes them smaller.
 - Shade in ruts comes from the shadow map, and near a wall from the ground itself, up to 12 columns away.
 - A print only changes the light. From the side, right above the ground, one sees that it has no depth.
 - In a level the terrain is cut in the lit picture, in the depth before it, in shadows and for the cover from rain. In the views of the editor without light (wireframe, normals, UV) it is not, and hides what lies lower.

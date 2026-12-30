@@ -68,6 +68,16 @@ typedef struct
 	gint64 present;
 } Books;
 
+#define KNOWN         (256u)            /* powers that are remembered, a power of two */
+
+/* Powers are slow, and columns that a wheel stands on ask for the same again and again */
+typedef struct
+{
+	gdouble base;                   /* 0: nothing is known */
+	gdouble exponent;
+	gdouble power;
+} Known;
+
 typedef struct _Weather Weather;        /* what weather keeps of the ground */
 typedef struct _Wettings Wettings;      /* what water does to each soil */
 
@@ -92,6 +102,9 @@ struct _LrgGround
 	guint64             work;
 	Wettings           *wettings;   /* NULL: none were said */
 	Weather            *weather;    /* NULL: there is none */
+	gdouble             rubs[SOILS];        /* the tangent of each soil's friction */
+	gdouble             stands[SOILS];      /* and of what a cut of it stands by */
+	Known               known[KNOWN];
 };
 
 /* Water at a place, in micrograms so that the books are right to the last one. */

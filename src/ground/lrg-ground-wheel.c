@@ -247,7 +247,7 @@ lrg_ground_feel_wheel (LrgGround            *self,
 	{
 		LrgGroundSoil soil;
 
-		if (out->load > 0.0 && _lrg_ground_get_tread (self, wheel->hub[0], wheel->hub[2], wheel->lug + out->sunk, &out->soil, &soil))
+		if (out->load > 0.0 && _lrg_ground_get_tread (self, wheel->hub[0], wheel->hub[2], &foot, out->pressure, out->sunk, wheel->lug, &out->soil, &soil))
 		{
 			out->shear = soil.cohesion / out->pressure + lrg_det_tan (soil.angle);
 			out->give = soil.shear;

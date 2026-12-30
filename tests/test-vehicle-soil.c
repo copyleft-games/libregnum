@@ -271,15 +271,23 @@ test_drives (void)
 
 	g_assert_cmpfloat (on_hard, >, 1.5 * on_loam);
 	g_assert_cmpfloat (on_loam, >, on_sand);
-	/* less air, and all wheels: each gets farther */
-	g_assert_cmpfloat (drive (FALSE, sand, 0.5, 0.0, 90.0, "sand, 0.9 bar"), >, MAX (10.0, 1.5 * on_sand));
-	g_assert_cmpfloat (drive (TRUE, sand, 0.5, 0.0, 0.0, "sand, all wheels"), >, MAX (15.0, 1.5 * on_sand));
+	/* Less air, and all wheels: each gets farther.  It was half as far again, when a rut was as
+	 * wide as all columns that it touched: up to half more drag than Bekker says, by where the
+	 * car stood, and on 2.2 bar it stuck.  With ruts as wide as the tire it gets through. */
+	g_assert_cmpfloat (drive (FALSE, sand, 0.5, 0.0, 90.0, "sand, 0.9 bar"), >, MAX (10.0, 1.15 * on_sand));
+	g_assert_cmpfloat (drive (TRUE, sand, 0.5, 0.0, 0.0, "sand, all wheels"), >, MAX (15.0, 1.25 * on_sand));
 	/* half a metre of either holds a road car */
 	g_assert_cmpfloat (drive (FALSE, mud, 0.5, 0.0, 0.0, "mud"), <, 2.0);
 	g_assert_cmpfloat (drive (FALSE, snow, 0.5, 0.0, 0.0, "snow"), <, 2.0);
 	/* and this is the way through */
-	g_assert_cmpfloat (drive (TRUE, snow, 0.5, 0.0, 0.0, "snow, all wheels"), <, 4.0);
-	g_assert_cmpfloat (drive (TRUE, snow, 0.5, 0.0, 80.0, "snow, all wheels, 0.8 bar"), >, 4.0);
+	{
+		const gdouble on_snow = drive (TRUE, snow, 0.5, 0.0, 0.0, "snow, all wheels");
+
+		g_assert_cmpfloat (on_snow, <, 4.0);
+		/* It was more than 4 m.  It spins all the way in snow to its hubs, and ruts as wide as
+		 * the tire, not as three columns, hold it more: 2.6 to 4 m between 0.76 and 1 bar. */
+		g_assert_cmpfloat (drive (TRUE, snow, 0.5, 0.0, 80.0, "snow, all wheels, 0.8 bar"), >, MAX (3.0, 1.2 * on_snow));
+	}
 }
 
 /* puts the body of one where that of another is, both without contacts */

@@ -105,6 +105,15 @@ G_GNUC_INTERNAL gdouble _lrg_ground_loosen (LrgGround *self,
                                             gdouble    y,
                                             gdouble    part);
 
+/* The soil @depth below where @foot stands when it has pressed all that it presses with
+ * @pressure: what a tread holds on to.  G_MAXUINT: the firm floor */
+G_GNUC_INTERNAL guint _lrg_ground_get_soil_under (LrgGround            *self,
+                                                  gdouble               x,
+                                                  gdouble               z,
+                                                  const LrgGroundPrint *foot,
+                                                  gdouble               pressure,
+                                                  gdouble               depth);
+
 /* A column as it is drawn */
 typedef struct
 {
@@ -126,14 +135,18 @@ G_GNUC_INTERNAL void _lrg_ground_read (LrgGround     *self,
                                        guint          n_z,
                                        LrgGroundCell *cells);
 
-/* What a tread that reaches @depth below the top holds on to, with what weather made of it.
- * Returns whether it is soil, snow or ice; else it is the firm floor. */
-G_GNUC_INTERNAL gboolean _lrg_ground_get_tread (LrgGround     *self,
-                                                gdouble        x,
-                                                gdouble        z,
-                                                gdouble        depth,
-                                                guint         *out_soil,
-                                                LrgGroundSoil *out);
+/* What a tread holds on to that has pressed the ground with @foot and @pressure, by which it
+ * stands @sunk lower, and reaches @lug below that; with what weather made of it.  Returns
+ * whether it is soil, snow or ice; else it is the firm floor. */
+G_GNUC_INTERNAL gboolean _lrg_ground_get_tread (LrgGround            *self,
+                                                gdouble               x,
+                                                gdouble               z,
+                                                const LrgGroundPrint *foot,
+                                                gdouble               pressure,
+                                                gdouble               sunk,
+                                                gdouble               lug,
+                                                guint                *out_soil,
+                                                LrgGroundSoil        *out);
 
 /* The same for an edge at height @y in soil @which.  Returns whether there is such a soil. */
 G_GNUC_INTERNAL gboolean _lrg_ground_get_cut (LrgGround     *self,
