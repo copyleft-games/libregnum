@@ -515,7 +515,7 @@ test_route_wrong (void)
 		g_autoptr(GError) error = NULL;
 
 		g_assert_null (lrg_drive_line_new_route (from, up, 1.0, 10.0, 0.0, ask, &country, &error));
-		g_assert_error (error, LRG_DRIVE_ROUTE_ERROR, LRG_DRIVE_ROUTE_ERROR_NO_WAY);
+		g_assert_error (error, LRG_DRIVE_ROUTE_ERROR, LRG_DRIVE_ROUTE_ERROR_BLOCKED);
 	}
 }
 

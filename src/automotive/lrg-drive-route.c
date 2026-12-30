@@ -169,6 +169,26 @@ get_straight (const Search *search,
 	return stairs > 0.0 ? sum * way / stairs : 0.0;
 }
 
+/* The upper edge of a step that nobody climbs blocks, as a wall does: a vehicle keeps clear
+ * of both. */
+static void
+find_steps (Search *search)
+{
+	const gint nx = (gint) search->n[0], nz = (gint) search->n[1];
+	gint       x, z, k;
+
+	for (z = 0; z < nz; z++)
+		for (x = 0; x < nx; x++)
+			for (k = 0; k < 2; k++)
+			{
+				const gint a = x + z * nx, b = k == 0 ? a + 1 : a + nx;
+
+				if ((k == 0 ? x + 1 >= nx : z + 1 >= nz) || fabs ((gdouble) search->high[a] - (gdouble) search->high[b]) <= STEEPEST * search->cell)
+					continue;
+				search->cost[search->high[a] > search->high[b] ? a : b] = -1.0f;
+			}
+}
+
 /* what is nearer than @clearance to something that blocks blocks as well */
 static void
 keep_clear (Search  *search,
@@ -371,6 +391,7 @@ lrg_drive_line_new_route (const gdouble     *from,
 			search.high[at] = (gfloat) high;
 			search.so_far[at] = G_MAXDOUBLE;
 		}
+	find_steps (&search);
 	keep_clear (&search, clearance);
 	keep_from_edges (&search);
 

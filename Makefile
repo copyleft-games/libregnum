@@ -761,8 +761,10 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-tow-line.h \
 	src/automotive/lrg-winch.h \
 	src/automotive/lrg-drive-line.h \
+	src/automotive/lrg-drive-line-component.h \
 	src/automotive/lrg-drive-route.h \
 	src/automotive/lrg-motor-driver.h \
+	src/automotive/lrg-motor-driver-component.h \
 	src/automotive/lrg-tow-anchor-component.h \
 	src/automotive/lrg-tow-line-component.h \
 	src/automotive/lrg-vehicle-winch-component.h \
@@ -2181,8 +2183,10 @@ SOURCES := \
 	src/automotive/lrg-tow-line.c \
 	src/automotive/lrg-winch.c \
 	src/automotive/lrg-drive-line.c \
+	src/automotive/lrg-drive-line-component.c \
 	src/automotive/lrg-drive-route.c \
 	src/automotive/lrg-motor-driver.c \
+	src/automotive/lrg-motor-driver-component.c \
 	src/automotive/lrg-tow-gear.c \
 	src/automotive/lrg-tow-anchor-component.c \
 	src/automotive/lrg-tow-line-component.c \

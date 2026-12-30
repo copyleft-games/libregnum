@@ -74,7 +74,7 @@ typedef gdouble (*LrgDriveCostFunc) (gdouble   x,
  *
  * The cheapest way from one place to another, found with A* over cells of @cell and then
  * pulled straight where that costs nothing. A metre uphill costs more by its slope, and a
- * slope of more than 0.6 is not driven.
+ * slope of more than 0.6 is not driven: it keeps clear of its upper edge, as of a wall.
  *
  * Returns: (transfer full) (nullable): a new #LrgDriveLine, as wide as twice @clearance
  *

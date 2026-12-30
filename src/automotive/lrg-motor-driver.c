@@ -62,6 +62,7 @@ struct _LrgMotorDriver
 	gdouble             right;
 	gdouble             goal;
 	guint               laps;
+	gboolean            short_of;    /* of the beginning of a round: to cross it is none yet */
 	gdouble             fold;
 	gdouble             gap;
 	gdouble             ahead_speed;
@@ -247,6 +248,7 @@ begin (LrgMotorDriver *self)
 	self->right = 0.0;
 	self->goal = 0.0;
 	self->laps = 0;
+	self->short_of = FALSE;
 	self->learned = 0.0;
 	self->pushes = 0.0;
 	self->pulled = 0.0;
@@ -627,12 +629,27 @@ count_way (LrgMotorDriver *self,
 {
 	const gdouble length = lrg_drive_line_get_length (self->line);
 
-	if (!lrg_drive_line_get_closed (self->line) || before < 0.0)
+	if (!lrg_drive_line_get_closed (self->line))
 		return;
+	if (before < 0.0)
+	{
+		/* it stands before the start line: the first round begins there */
+		self->short_of = self->distance > 0.5 * length;
+		return;
+	}
 	if (before > 0.75 * length && self->distance < 0.25 * length)
-		self->laps++;
-	else if (before < 0.25 * length && self->distance > 0.75 * length && self->laps > 0)
-		self->laps--;
+	{
+		if (!self->short_of)
+			self->laps++;
+		self->short_of = FALSE;
+	}
+	else if (before < 0.25 * length && self->distance > 0.75 * length)
+	{
+		if (self->laps > 0)
+			self->laps--;
+		else
+			self->short_of = TRUE;
+	}
 	if (self->spec.laps > 0 && self->laps >= self->spec.laps)
 		self->state = LRG_MOTOR_DRIVER_STATE_ARRIVED;
 }
@@ -979,7 +996,7 @@ lrg_motor_driver_save_state (LrgSimStateful *stateful,
 	guint           i;
 
 	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
-	lrg_state_buffer_write_uint32 (buffer, (guint32) self->job | (guint32) self->state << 4 | (self->locked ? 256u : 0u));
+	lrg_state_buffer_write_uint32 (buffer, (guint32) self->job | (guint32) self->state << 4 | (self->locked ? 256u : 0u) | (self->short_of ? 512u : 0u));
 	lrg_state_buffer_write_uint32 (buffer, self->laps);
 	lrg_state_buffer_write_uint32 (buffer, self->tried);
 	list_numbers (self, numbers);
@@ -1006,7 +1023,7 @@ lrg_motor_driver_load_state (LrgSimStateful  *stateful,
 		is[i] = lrg_state_buffer_read_double (buffer);
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	fits = version == STATE_VERSION && bits < 512u && (bits & 15u) <= LRG_MOTOR_DRIVER_JOB_REVERSE && (bits >> 4 & 15u) <= LRG_MOTOR_DRIVER_STATE_STUCK;
+	fits = version == STATE_VERSION && bits < 1024u && (bits & 15u) <= LRG_MOTOR_DRIVER_JOB_REVERSE && (bits >> 4 & 15u) <= LRG_MOTOR_DRIVER_STATE_STUCK;
 	for (i = 0; i < NUMBERS; i++)
 		fits = fits && fabs (is[i]) <= 1e7;
 	/* learned, pushes and steer have ends of their own */
@@ -1019,6 +1036,7 @@ lrg_motor_driver_load_state (LrgSimStateful  *stateful,
 	self->job = (LrgMotorDriverJob) (bits & 15u);
 	self->state = (LrgMotorDriverState) (bits >> 4 & 15u);
 	self->locked = (bits & 256u) != 0;
+	self->short_of = (bits & 512u) != 0;
 	self->laps = laps;
 	self->tried = tried;
 	list_numbers (self, numbers);

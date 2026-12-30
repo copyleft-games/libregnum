@@ -468,6 +468,16 @@ lrg_coupling_component_saveable_init (LrgSaveableInterface *iface)
 	iface->load = lrg_coupling_component_load;
 }
 
+LrgMotorVehicleComponent *
+_lrg_coupling_component_get_held (LrgCouplingComponent *self,
+                                  gfloat                place[2][3])
+{
+	if (!self->gear.on || !is_locked (self))
+		return NULL;
+	memcpy (place, self->gear.place, sizeof self->gear.place);
+	return find_trailer (self);
+}
+
 LrgCoupling *
 lrg_coupling_component_get_coupling (LrgCouplingComponent *self)
 {

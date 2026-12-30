@@ -106,7 +106,8 @@ typedef struct _LrgMotorDriverReading LrgMotorDriverReading;
  * @backward: m/s, never faster backward
  * @gap: m that it leaves to who stands ahead
  * @headway: s behind who drives ahead, beside @gap
- * @laps: how often it goes round a closed line; 0: for ever
+ * @laps: how often it goes round a closed line; 0: for ever. Who begins on the second half
+ *   of it stands before the start, and its rounds count from there
  * @locks: whether it locks differentials and takes the low range when wheels spin
  * @tries: how often it rocks to and fro before it gives up; 0: never does
  *
