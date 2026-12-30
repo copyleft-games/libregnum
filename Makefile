@@ -735,6 +735,7 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-vehicle-setup.h \
 	src/automotive/lrg-vehicle-bench.h \
 	src/automotive/lrg-vehicle-telemetry.h \
+	src/automotive/lrg-vehicle-setup-view.h \
 	src/automotive/lrg-car-leaks.h \
 	src/automotive/lrg-car-leaks-component.h \
 	src/automotive/lrg-brake-glow-component.h \
@@ -2142,6 +2143,7 @@ SOURCES := \
 	src/automotive/lrg-vehicle-setup.c \
 	src/automotive/lrg-vehicle-bench.c \
 	src/automotive/lrg-vehicle-telemetry.c \
+	src/automotive/lrg-vehicle-setup-view.c \
 	src/automotive/lrg-muffled-sound.c \
 	src/automotive/lrg-car-leaks.c \
 	src/automotive/lrg-car-leaks-component.c \

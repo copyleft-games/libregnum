@@ -199,6 +199,7 @@ EXAMPLES += winter-start
 EXAMPLES += brake-failure
 EXAMPLES += offroad-run
 EXAMPLES += winch-out
+EXAMPLES += tuning
 EXAMPLES += bulldozer
 EXAMPLES += excavator
 EXAMPLES += tnt-craters
@@ -474,6 +475,10 @@ $(EXAMPLES_BUILDDIR)/offroad-run$(EXE_EXT): offroad-run.c lrg-example-drive.h lr
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/winch-out$(EXE_EXT): winch-out.c lrg-example-drive.h lrg-example-film.h | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/tuning$(EXE_EXT): tuning.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

@@ -748,6 +748,7 @@
 #include "automotive/lrg-vehicle-setup.h"
 #include "automotive/lrg-vehicle-bench.h"
 #include "automotive/lrg-vehicle-telemetry.h"
+#include "automotive/lrg-vehicle-setup-view.h"
 #include "automotive/lrg-car-leaks.h"
 #include "automotive/lrg-car-leaks-component.h"
 #include "automotive/lrg-brake-glow-component.h"
