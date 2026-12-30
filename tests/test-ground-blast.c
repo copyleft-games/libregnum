@@ -10,6 +10,7 @@
 #include <libregnum.h>
 #include <math.h>
 #include <string.h>
+#include "lrg-physics-check.h"
 
 #define FOOT  (0.3048)
 #define POUND (0.45359237)
@@ -164,6 +165,9 @@ test_measured (void)
 		g_assert_cmpfloat (fabs (crater.radius / (shots[i].radius * FOOT) - 1.0), <, 0.2);
 		g_assert_cmpfloat (crater.volume / (shots[i].volume * FOOT * FOOT * FOOT), >, 1.0 / 1.6);
 		g_assert_cmpfloat (crater.volume / (shots[i].volume * FOOT * FOOT * FOOT), <, 1.6);
+		if (i % 2 == 1)
+			physics_check ("craters", physics_words ("Radius, 116 kg of TNT %.2f m deep", shots[i].at * FOOT), "Carlson, OSTI 4595828, table A.5, measured", "m",
+			               shots[i].radius * FOOT, crater.radius, 0.2 * shots[i].radius * FOOT);
 	}
 	for (i = 0; i < G_N_ELEMENTS (tons); i++)
 	{
@@ -171,6 +175,8 @@ test_measured (void)
 		g_test_message ("20 tons at %5.2f ft: radius %.2f of %.2f m, volume %.0f of %.0f m3", tons[i].at, crater.radius, tons[i].radius * FOOT,
 		                crater.volume, tons[i].volume * FOOT * FOOT * FOOT);
 		g_assert_cmpfloat (fabs (crater.radius / (tons[i].radius * FOOT) - 1.0), <, 0.25);
+		physics_check ("craters", physics_words ("Radius, 18 t of TNT %.1f m deep", tons[i].at * FOOT), "Carlson, OSTI 4595828, table A.8, measured", "m",
+		               tons[i].radius * FOOT, crater.radius, 0.25 * tons[i].radius * FOOT);
 		/* the last one lies where the curve falls steeply */
 		g_assert_cmpfloat (crater.volume / (tons[i].volume * FOOT * FOOT * FOOT), >, 0.5);
 		g_assert_cmpfloat (crater.volume / (tons[i].volume * FOOT * FOOT * FOOT), <, 2.0);
@@ -218,6 +224,8 @@ test_soils (void)
 		g_test_message ("snow, 1 lb at %2.0f in: %.2f of %.2f m wide, %.2f of %.2f m deep", snow[i].at, 2.0 * crater.radius, snow[i].wide * INCH,
 		                crater.depth, snow[i].deep * INCH);
 		g_assert_cmpfloat (fabs (2.0 * crater.radius / (snow[i].wide * INCH) - 1.0), <, 0.35);
+		physics_check ("craters", physics_words ("Width in snow, 0.45 kg of TNT %.2f m deep", snow[i].at * INCH), "Fuchs 1957, table II, measured", "m",
+		               snow[i].wide * INCH, 2.0 * crater.radius, 0.35 * snow[i].wide * INCH);
 		g_assert_cmpfloat (fabs (crater.depth / (snow[i].deep * INCH) - 1.0), <, 0.5);
 	}
 	/* frozen ground: what holds together gives less */

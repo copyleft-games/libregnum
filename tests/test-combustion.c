@@ -14,6 +14,7 @@
 #ifndef LRG_TYPE_COMBUSTION
 #include "automotive/lrg-combustion.h"
 #endif
+#include "lrg-physics-check.h"
 
 #define RPM (2.0 * G_PI / 60.0)
 /* a vehicle steps its train 8 times within 1/60 s */
@@ -324,6 +325,10 @@ test_measured (void)
 			off = out.fuel_rate * 1e3 / rates[i][j] - 1.0;
 			g_test_message ("%5.1f N m at %4.0f rpm: %.3f g/s, measured %.3f (%+.1f %%)", torques[i], speeds[j] / RPM, out.fuel_rate * 1e3, rates[i][j], 100.0 * off);
 			g_assert_cmpfloat (fabs (off), <, 0.16);
+			/* a light load, half and nearly all of it, slow and fast */
+			if ((i == 1 || i == 3 || i == 4) && (j == 1 || j == 4))
+				physics_check ("engine", physics_words ("Petrol at %.0f N m and %.0f rpm", torques[i], speeds[j] / RPM), "EPA 2016, Mazda 2.0 l, measured", "g/s",
+				               rates[i][j], out.fuel_rate * 1e3, 0.16 * rates[i][j]);
 			sum += fabs (off);
 			n++;
 		}
@@ -336,6 +341,7 @@ test_measured (void)
 		const gdouble drag = lrg_combustion_spec_get_drag (&spec, closed[i][0] / RPM);
 
 		near (drag, closed[i][1], 4.5);
+		physics_check ("engine", physics_words ("Drag with a closed throttle at %.0f rpm", closed[i][0] / RPM), "EPA 2016, Mazda 2.0 l, measured", "N m", closed[i][1], drag, 4.5);
 		if (closed[i][0] < spec.limit_rpm * RPM)
 		{
 			out = hold (engine, 0.0, closed[i][0]);

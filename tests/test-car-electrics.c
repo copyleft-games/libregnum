@@ -9,6 +9,7 @@
  */
 
 #include "lrg-test-car.h"
+#include "lrg-physics-check.h"
 
 #define WARM 298.15
 #define STEP (1.0 / 60.0)
@@ -182,6 +183,8 @@ test_rest (void)
 		make (&bench);
 		play (&bench, 0.5, STEP);
 		g_assert_cmpfloat_with_epsilon (bench.out.volts / twice, table[i / 2][1], 0.04);
+		if (i % 2 == 0)
+			physics_check ("battery", physics_words ("At rest with %.0f %% in it", 100.0 * table[i / 2][0]), "Battery Council International", "V", table[i / 2][1], bench.out.volts, 0.04);
 		g_assert_cmpfloat_with_epsilon (bench.out.battery, table[i / 2][0], 1e-3);
 		/* the clock and the alarm */
 		g_assert_cmpfloat_with_epsilon (bench.out.amps, -0.02, 0.005);
@@ -218,6 +221,8 @@ test_cold_amps (void)
 	/* BCI: 40 % of what it gives at 80 F is left at 0 F, 65 % at 32 F */
 	g_assert_cmpfloat_with_epsilon (amps[0] / amps[2], 0.40, 0.02);
 	g_assert_cmpfloat_with_epsilon (amps[1] / amps[2], 0.65, 0.02);
+	physics_check ("battery", "Starting amps left at -18 °C", "Battery Council International", "%", 40.0, 100.0 * amps[0] / amps[2], 2.0);
+	physics_check ("battery", "Starting amps left at 0 °C", "Battery Council International", "%", 65.0, 100.0 * amps[1] / amps[2], 2.0);
 }
 
 /* Lights left on, with a fifth of a battery so that it is sooner over: by Peukert 10 Ah

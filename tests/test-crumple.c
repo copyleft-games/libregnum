@@ -8,6 +8,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 #define STEP (1.0 / 60.0)
 
@@ -166,6 +167,10 @@ test_wall (void)
 	g_assert_cmpfloat (crash.hardest / 9.81, >, 20.0);
 	g_assert_cmpfloat (crash.hardest / 9.81, <, 45.0);
 	/* it hardly springs back: 5 to 15 % of the speed */
+	/* the middle of what such cars do, and how far they lie from it */
+	physics_check ("crash", "56 km/h into a wall: the front gives", "US NCAP, cars of the middle class", "m", 0.60, crash.deepest, 0.15);
+	physics_check ("crash", "Until it stands", "US NCAP, cars of the middle class", "ms", 80.0, crash.time * 1e3, 25.0);
+	physics_check ("crash", "The hardest moment", "US NCAP, cars of the middle class", "g", 32.5, crash.hardest / 9.81, 12.5);
 	g_assert_cmpfloat (cell.velocity[0], <=, 0.0);
 	g_assert_cmpfloat (cell.velocity[0], >, -0.15 * 56.0 / 3.6);
 	/* the energy is all there */

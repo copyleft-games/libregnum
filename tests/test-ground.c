@@ -10,6 +10,7 @@
 #include <libregnum.h>
 #include <math.h>
 #include <string.h>
+#include "lrg-physics-check.h"
 
 /* what lies where: numbers of soils, thickness, a slope */
 typedef struct
@@ -109,6 +110,10 @@ test_soils (void)
 	/* by hand from the published numbers: loam under 100 kPa, 0.2 m wide */
 	lrg_ground_soil_init (&soil, LRG_GROUND_SOIL_LOAM);
 	g_assert_cmpfloat_with_epsilon (lrg_ground_soil_get_sinkage (&soil, 0.2, 1e5), pow (1e5 / (5300.0 / 0.2 + 1515e3), 1.0 / 0.7), 1e-9);
+	physics_check ("soil", "Loam under 100 kPa, 0.2 m wide, gives", "Bekker, numbers of arXiv 1908.00130", "mm", 1e3 * pow (1e5 / (5300.0 / 0.2 + 1515e3), 1.0 / 0.7),
+	               1e3 * lrg_ground_soil_get_sinkage (&soil, 0.2, 1e5), 1e-3);
+	physics_check ("soil", "It holds after 25 mm of slip", "Janosi and Hanamoto", "kPa", 1e-3 * (1700.0 + 1e5 * tan (0.5061)) * (1.0 - exp (-1.0)),
+	               1e-3 * lrg_ground_soil_get_shear (&soil, 1e5, 0.025), 1e-3);
 	g_assert_cmpfloat (lrg_ground_soil_get_sinkage (&soil, 0.2, 0.0), ==, 0.0);
 	g_assert_cmpfloat (lrg_ground_soil_get_sinkage (&soil, 0.2, NAN), ==, 0.0);
 	/* Janosi and Hanamoto: 63 % after one shear length, all of it after many */

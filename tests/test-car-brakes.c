@@ -9,6 +9,7 @@
  */
 
 #include "lrg-test-car.h"
+#include "lrg-physics-check.h"
 
 #define STEP (1.0 / 60.0)
 
@@ -325,6 +326,10 @@ test_distances (void)
 		g_test_message ("well: %.1f m", cold);
 		g_assert_cmpfloat (cold, <, 70.0);
 		g_assert_cmpfloat (cold, >, speed * speed / (2.0 * 0.95 * 9.81));
+		if (split == 0)
+			/* between the best that grip allows and what the law asks */
+			physics_check ("brakes", "From 100 km/h, 500 N at the pedal", "grip and FMVSS 135 S7.5", "m", 0.5 * (70.0 + speed * speed / (2.0 * 0.95 * 9.81)), cold,
+			               0.5 * (70.0 - speed * speed / (2.0 * 0.95 * 9.81)));
 		for (i = 0; i < 2; i++)
 		{
 			g_autoptr(LrgBrakes) brakes = new_car ((LrgBrakesSplit) split);
@@ -537,6 +542,8 @@ test_energy (void)
 	/* 463 kJ, of which 95 % go in and some few are gone already */
 	g_assert_cmpfloat (warm, >, 0.85 * 0.5 * MASS * speed * speed);
 	g_assert_cmpfloat (warm, <, 0.97 * 0.5 * MASS * speed * speed);
+	physics_check ("brakes", "Heat in the discs after it", "what the car had, 95 % go in", "kJ", 0.95e-3 * 0.5 * MASS * speed * speed, warm * 1e-3, 0.1e-3 * 0.5 * MASS * speed * speed);
+	physics_check ("brakes", "Front discs after it", "small cars, measured", "K", 75.0, out.heat[0] - 20.0, 25.0);
 	/* measured in small cars: 50 to 100 K for such a stop */
 	g_assert_cmpfloat (out.heat[0], >, 65.0);
 	g_assert_cmpfloat (out.heat[0], <, 120.0);

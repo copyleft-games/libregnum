@@ -1,6 +1,6 @@
 #+TITLE: The physics against formulas and papers
 
-Every number of the air, of liquids, materials, electricity and machines that a formula or a
+Every number of the air, of liquids, materials, electricity, machines, vehicles and ground that a formula or a
 paper knows, as the tests measure it.  One command makes the table and prints it:
 
 #+begin_src sh
@@ -16,7 +16,8 @@ make physics-write    # and write this page
   say why: [[file:gas.org][gases]], [[file:wind.org][wind]], [[file:forces.org][forces]],
   [[file:smoke.org][smoke]], [[file:sound.org][sound]], [[file:wave.org][waves]],
   [[file:shots.org][shots]], [[file:blast.org][blasts]], [[file:../liquid/index.org][liquids]],
-  [[file:../electric/index.org][electricity]], [[file:../machine/index.org][machines]].
+  [[file:../electric/index.org][electricity]], [[file:../machine/index.org][machines]],
+  [[file:../automotive/index.org][vehicles]], [[file:../ground/index.org][ground]].
 - Everything here runs on the processor.  That a graphics card does the same is
   tested apart: =test-air-wave=, =test-air-smoke= and =test-liquid-particles=
   compare the two where there is a card.
@@ -26,11 +27,13 @@ make physics-write    # and write this page
 - *An error of four fifths of what is allowed, or more*: that limit was most likely set
   when the result was known.  Such a line keeps the engine where it is; it does not
   say that it is right.
+- Where a source gives a range, as for crashes and braking, *expected* is its middle and
+  *allowed* half its width.
 - "Geometry", "mass is kept" and the like are worked out in the test and prove
   only that the engine agrees with itself and with a formula.  "Measured" means an
   experiment.
 
-The checks are asserts in =tests/test-air-*.c= and =tests/test-liquid-*.c=
+The checks are asserts of the ordinary tests in =tests/=
 (=physics_check()= of =tests/lrg-physics-check.h=); =build-aux/physics-suite.sh=
 runs the tests that have some.  Do not edit between the two marks.
 
@@ -464,6 +467,13 @@ runs the tests that have some.  Do not edit between the two marks.
 | Viscosity of oil at 55.0 °C | = olive oil, 25 to 55 degrees | 21.03 | 21.03 | -0.002 | 0.42 | mPa s |
 | Viscosity of tar at 135.0 °C | = bitumen 70/100, EN 12596 | 330 | 330.1 | +0.07 | 6.6 | mPa s |
 | Viscosity of tar at 47.0 °C | = softening point, Heukelom | 1.3e+06 | 1.301e+06 | +5.7e+02 | 2.6e+04 | mPa s |
+| Viscosity of coolant at -20.0 °C | ASHRAE, 50 % ethylene glycol | 22.07 | 22.05 | -0.018 | 1.3 | mPa s |
+| Viscosity of coolant at 40.0 °C | ASHRAE, 50 % ethylene glycol | 2.26 | 2.228 | -0.032 | 0.14 | mPa s |
+| Viscosity of coolant at 90.0 °C | ASHRAE, 50 % ethylene glycol | 0.83 | 0.8305 | +0.00045 | 0.05 | mPa s |
+| Viscosity of engine-oil at 100.0 °C | SAE 5W-30, 11 mm2/s | 8.8 | 8.796 | -0.0042 | 0.26 | mPa s |
+| Viscosity of engine-oil at 40.0 °C | SAE 5W-30, 61.7 mm2/s | 51.7 | 51.7 | -0.0042 | 1.6 | mPa s |
+| Viscosity of diesel at 40.0 °C | EN 590, 2.7 mm2/s | 2.21 | 2.21 | -0.00019 | 0.066 | mPa s |
+| Viscosity of brake-fluid at 100.0 °C | FMVSS 116, 2.2 mm2/s | 2.17 | 2.165 | -0.005 | 0.065 | mPa s |
 | Viscosity of lava at 1176.8 °C | Giordano, Russell and Dingwell 2008 | 1.47e+05 | 1.474e+05 | +3.8e+02 | 2.9e+03 | mPa s |
 | Viscosity of lava at 1126.8 °C | Giordano, Russell and Dingwell 2008 | 3.956e+05 | 3.967e+05 | +1.1e+03 | 7.9e+03 | mPa s |
 | Density of water at 90 °C | = Cheng 2008 | 965.3 | 965.5 | +0.22 | 1 | kg/m³ |
@@ -738,6 +748,147 @@ runs the tests that have some.  Do not edit between the two marks.
 | Current of a motor at 0.177 N m | = maxon data sheet RE 40, 148867 | 6 | 5.998 | -0.0021 | 0.05 | A |
 | Current of a motor that is held | = maxon data sheet RE 40, 148867 | 80.2 | 80.27 | +0.068 | 0.1 | A |
 | Torque of a motor that is held | maxon data sheet RE 40, 148867 | 2.42 | 2.424 | +0.0041 | 0.01 | N m |
+
+** Tire
+:PROPERTIES:
+:CUSTOM_ID: checks-tire
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| vertical stiffness of a truck tire | DOT report 68266, 11R22.5, after Fancher 1986 | 791.6 | 884.7 | +93 | 1e+02 | N/mm |
+| cornering stiffness of a truck tire | DOT report 68266, 11R22.5, after Fancher 1986 | 3092 | 3296 | +2e+02 | 4e+02 | N/deg |
+| aligning stiffness of a truck tire | DOT report 68266, 11R22.5, after Fancher 1986 | 135.6 | 134.3 | -1.3 | 25 | N m/deg |
+| grip at 1/3 of the load by that at all of it | Singh, arXiv 2305.18422 fig. 15 | 1.093 | 1.103 | +0.01 | 0.02 |  |
+| grip at 5/3 of the load by that at all of it | Singh, arXiv 2305.18422 fig. 15 | 0.9053 | 0.9146 | +0.0093 | 0.02 |  |
+| cornering stiffness at 1/2 of the load | Singh, arXiv 2305.18422 fig. 13, 33 psi | 0.78 | 0.747 | -0.033 | 0.05 |  |
+| cornering stiffness at 3/2 of the load | Singh, arXiv 2305.18422 fig. 13, 33 psi | 1.08 | 1.05 | -0.03 | 0.05 |  |
+| cornering stiffness at twice the load | Singh, arXiv 2305.18422 fig. 13, 33 psi | 1.08 | 1.033 | -0.047 | 0.06 |  |
+| cornering stiffness at 3/2 of the load, 45 psi | Singh, arXiv 2305.18422 fig. 12 | 1.26 | 1.162 | -0.098 | 0.05 |  (off, known) |
+| cornering stiffness with 30 % of the tread, 45 psi | Singh, arXiv 2305.18422 fig. 12 | 1.41 | 1.437 | +0.027 | 0.05 |  |
+| cornering stiffness with 20 % more pressure | Singh, arXiv 2305.18422 table 3 | 1.1 | 1.025 | -0.075 | 0.03 |  (off, known) |
+| dry grip with 40 % of the tread | = Singh, arXiv 2305.18422 table 3 | 1.1 | 1.1 | +0 | 0.01 |  |
+| Pressure that a motorway adds | NHTSA, 4 psi | 27.6 | 20.03 | -7.6 | 8 | kPa |
+| From 230 kPa through 1 mm² for a minute | = nozzle at the speed of sound | 140.2 | 140.2 | -0.002 | 0.3 | kPa |
+
+** Battery
+:PROPERTIES:
+:CUSTOM_ID: checks-battery
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| At rest with 100 % in it | = Battery Council International | 12.65 | 12.65 | -0.0002 | 0.04 | V |
+| At rest with 75 % in it | = Battery Council International | 12.45 | 12.46 | +0.0098 | 0.04 | V |
+| At rest with 50 % in it | Battery Council International | 12.24 | 12.27 | +0.03 | 0.04 | V |
+| At rest with 25 % in it | Battery Council International | 12.06 | 12.08 | +0.02 | 0.04 | V |
+| At rest with 10 % in it | = Battery Council International | 11.96 | 11.97 | +0.0056 | 0.04 | V |
+| Starting amps left at -18 °C | Battery Council International | 40 | 39.99 | -0.012 | 2 | % |
+| Starting amps left at 0 °C | Battery Council International | 65 | 64.97 | -0.027 | 2 | % |
+
+** Engine
+:PROPERTIES:
+:CUSTOM_ID: checks-engine
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Petrol at 50 N m and 1498 rpm | EPA 2016, Mazda 2.0 l, measured | 0.5767 | 0.6226 | +0.046 | 0.092 | g/s |
+| Petrol at 50 N m and 3971 rpm | EPA 2016, Mazda 2.0 l, measured | 1.749 | 1.834 | +0.085 | 0.28 | g/s |
+| Petrol at 130 N m and 1498 rpm | EPA 2016, Mazda 2.0 l, measured | 1.374 | 1.291 | -0.082 | 0.22 | g/s |
+| Petrol at 130 N m and 3971 rpm | EPA 2016, Mazda 2.0 l, measured | 3.519 | 3.622 | +0.1 | 0.56 | g/s |
+| Petrol at 150 N m and 1498 rpm | EPA 2016, Mazda 2.0 l, measured | 1.61 | 1.626 | +0.016 | 0.26 | g/s |
+| Petrol at 150 N m and 3971 rpm | EPA 2016, Mazda 2.0 l, measured | 4.029 | 4.086 | +0.057 | 0.64 | g/s |
+| Drag with a closed throttle at 1399 rpm | EPA 2016, Mazda 2.0 l, measured | 20.65 | 20.66 | +0.013 | 4.5 | N m |
+| Drag with a closed throttle at 3850 rpm | EPA 2016, Mazda 2.0 l, measured | 28.76 | 30.5 | +1.7 | 4.5 | N m |
+| Drag with a closed throttle at 4448 rpm | EPA 2016, Mazda 2.0 l, measured | 34.96 | 33.19 | -1.8 | 4.5 | N m |
+| Drag with a closed throttle at 6500 rpm | EPA 2016, Mazda 2.0 l, measured | 42.71 | 43.29 | +0.58 | 4.5 | N m |
+
+** Brakes
+:PROPERTIES:
+:CUSTOM_ID: checks-brakes
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| From 100 km/h, 500 N at the pedal | grip and FMVSS 135 S7.5 | 55.7 | 41.46 | -14 | 14 | m |
+| Heat in the discs after it | what the car had, 95 % go in | 439.8 | 442.2 | +2.3 | 46 | kJ |
+| Front discs after it | small cars, measured | 75 | 54.76 | -20 | 25 | K |
+
+** Hydraulics
+:PROPERTIES:
+:CUSTOM_ID: checks-hydraulics
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| ISO VG 46 at 0 C | = ASTM D341 | 577.3 | 577.3 | +0 | 0.00058 | mm2/s |
+| a cylinder of 100 mm with a rod of 60 mm at 100 and 20 bar | = pressure by area | 6.849e+04 | 6.849e+04 | +0 | 1 | N |
+| speed of a cylinder of 100 mm at 60 l/min | = flow by area | 0.1273 | 0.1272 | -0.0001 | 0.0002 | m/s |
+| 5 t on a worn lever, 5e-12 m3/s Pa | flow by pressure and area | -1.893 | -1.885 | +0.0076 | 0.0095 | mm/s |
+| speed of a motor of 20 cm3/rad at 60 l/min | = flow by displacement | 50 | 50 | +0 | 0.01 | rad/s |
+| pressure for 100 N m of it at 90 % | torque by displacement | 55.56 | 55.66 | +0.1 | 0.5 | bar |
+| 10 l of gas at 100 bar with 5 l of oil in it | = Boyle | 199.5 | 199.5 | +0 | 1e-06 | bar |
+| level of a tank after 100 s of leaking | = Torricelli | 0.7477 | 0.7477 | +3e-06 | 0.0002 | m |
+| pressure at a hole of 20 mm2 that 120 l/min leave by | = orifice | 116.5 | 116.5 | +0 | 0.01 | bar |
+| bulk modulus with 2 % of air at 9 bar | = Wood (1930) | 279.5 | 279.5 | -0.001 | 1.4 | MPa |
+| oil after a minute over the relief valve | = heat by mass | 45.63 | 45.63 | +0 | 0.01 | C |
+
+** Cabin
+:PROPERTIES:
+:CUSTOM_ID: checks-cabin
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| An hour in the sun, over outside | McLaren, Null and Quinn 2005, measured | 22 | 21.35 | -0.65 | 8 | K |
+| Air changes, one window open, standing | Ott, Klepeis and Switzer 2008, measured | 6.5 | 6.38 | -0.12 | 1.5 | 1/h |
+
+** Crash
+:PROPERTIES:
+:CUSTOM_ID: checks-crash
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| 56 km/h into a wall: the front gives | US NCAP, cars of the middle class | 0.6 | 0.554 | -0.046 | 0.15 | m |
+| Until it stands | US NCAP, cars of the middle class | 80 | 66.67 | -13 | 25 | ms |
+| The hardest moment | US NCAP, cars of the middle class | 32.5 | 28.62 | -3.9 | 12 | g |
+
+** Soil
+:PROPERTIES:
+:CUSTOM_ID: checks-soil
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Loam under 100 kPa, 0.2 m wide, gives | = Bekker, numbers of arXiv 1908.00130 | 20.09 | 20.09 | +0 | 0.001 | mm |
+| It holds after 25 mm of slip | = Janosi and Hanamoto | 36.11 | 36.11 | +0 | 0.001 | kPa |
+| Blade of 2 m, 0.3 m deep in sand | Reece, McKyes 1985 | 4.793 | 4.793 | -0.00047 | 0.19 | kN |
+| Blade of 2 m, 0.3 m deep in gravel | Reece, McKyes 1985 | 6.732 | 6.734 | +0.0019 | 0.27 | kN |
+| Blade of 2 m, 0.3 m deep in loam | Reece, McKyes 1985 | 6.16 | 6.165 | +0.0048 | 0.25 | kN |
+| Blade of 2 m, 0.3 m deep in clay | Reece, McKyes 1985 | 6.103 | 6.109 | +0.0065 | 0.24 | kN |
+
+** Craters
+:PROPERTIES:
+:CUSTOM_ID: checks-craters
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Radius, 116 kg of TNT 0.00 m deep | Carlson, OSTI 4595828, table A.5, measured | 2.362 | 1.891 | -0.47 | 0.47 | m |
+| Radius, 116 kg of TNT 0.50 m deep | Carlson, OSTI 4595828, table A.5, measured | 2.835 | 2.773 | -0.062 | 0.57 | m |
+| Radius, 116 kg of TNT 1.45 m deep | Carlson, OSTI 4595828, table A.5, measured | 3.368 | 3.573 | +0.21 | 0.67 | m |
+| Radius, 116 kg of TNT 2.90 m deep | Carlson, OSTI 4595828, table A.5, measured | 4.459 | 4.491 | +0.031 | 0.89 | m |
+| Radius, 116 kg of TNT 4.91 m deep | Carlson, OSTI 4595828, table A.5, measured | 3.523 | 3.761 | +0.24 | 0.7 | m |
+| Radius, 18 t of TNT 1.6 m deep | Carlson, OSTI 4595828, table A.8, measured | 11.89 | 12.35 | +0.47 | 3 | m |
+| Radius, 18 t of TNT 5.2 m deep | Carlson, OSTI 4595828, table A.8, measured | 15.39 | 15.94 | +0.55 | 3.8 | m |
+| Radius, 18 t of TNT 10.4 m deep | Carlson, OSTI 4595828, table A.8, measured | 17.86 | 19.64 | +1.8 | 4.5 | m |
+| Radius, 18 t of TNT 24.4 m deep | Carlson, OSTI 4595828, table A.8, measured | 17.37 | 18.1 | +0.72 | 4.3 | m |
+| Width in snow, 0.45 kg of TNT 0.00 m deep | Fuchs 1957, table II, measured | 1.778 | 2.092 | +0.31 | 0.62 | m |
+| Width in snow, 0.45 kg of TNT 0.53 m deep | Fuchs 1957, table II, measured | 1.981 | 2.233 | +0.25 | 0.69 | m |
+| Width in snow, 0.45 kg of TNT 0.64 m deep | Fuchs 1957, table II, measured | 1.905 | 2.229 | +0.32 | 0.67 | m |
+| Width in snow, 0.45 kg of TNT 1.02 m deep | Fuchs 1957, table II, measured | 1.549 | 2.067 | +0.52 | 0.54 | m |
 
 ** Life
 :PROPERTIES:

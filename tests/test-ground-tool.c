@@ -11,6 +11,7 @@
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 #define G 9.80665
 
@@ -108,6 +109,9 @@ test_force (void)
 				g_assert_true (lrg_ground_feel_edge (ground, &edge, &hold));
 				back = by_hand (&soil, depths[k], 2.0, rakes[r], &up);
 				worst = MAX (worst, fabs (hold.back / back - 1.0));
+				if (k == 1 && r == 1)
+					physics_check ("soil", physics_words ("Blade of 2 m, 0.3 m deep in %s", i == 0 ? "sand" : i == 1 ? "gravel" : i == 2 ? "loam" : "clay"),
+					               "Reece, McKyes 1985", "kN", back * 1e-3, hold.back * 1e-3, 0.04 * back * 1e-3);
 				g_assert_cmpfloat_with_epsilon (hold.back / back, 1.0, 0.04);
 				g_assert_cmpfloat_with_epsilon (hold.up / back, up / back, 0.04);
 				g_assert_cmpfloat_with_epsilon (hold.depth, depths[k], 1e-5);

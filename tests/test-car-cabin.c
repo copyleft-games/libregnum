@@ -9,6 +9,7 @@
  */
 
 #include "lrg-test-car.h"
+#include "lrg-physics-check.h"
 
 #define DT   (1.0 / 60.0)
 #define ZERO 273.15
@@ -199,6 +200,7 @@ test_sun (void)
 	in.sun = 900.0;
 	play (it, &in, 3600.0, &out);
 	g_test_message ("after an hour in the sun: %.1f C", out.temperature - ZERO);
+	physics_check ("cabin", "An hour in the sun, over outside", "McLaren, Null and Quinn 2005, measured", "K", 22.0, out.temperature - ZERO - 30.0, 8.0);
 	g_assert_cmpfloat (out.temperature - ZERO, >, 47.0);
 	g_assert_cmpfloat (out.temperature - ZERO, <, 62.0);
 	/* two windows wide open help */
@@ -226,6 +228,7 @@ test_draught (void)
 	lrg_cabin_step (it, &in, DT, &out);
 	g_test_message ("one window open: %.1f changes an hour", out.fresh * 1200.0);
 	g_assert_cmpfloat_with_epsilon (out.fresh * 1200.0, 6.5, 1.5);
+	physics_check ("cabin", "Air changes, one window open, standing", "Ott, Klepeis and Switzer 2008, measured", "1/h", 6.5, out.fresh * 1200.0, 1.5);
 	/* a gap of 7.6 cm of some 45 cm: 8 to 16 times those of a closed car while driving */
 	in.windows[0] = 0.0;
 	in.speed = 15.0;

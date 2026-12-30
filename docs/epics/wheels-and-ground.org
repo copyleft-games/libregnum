@@ -113,6 +113,12 @@ Measured with =lrg-bench= on 2026-12-30, on an idle 20-thread Alder Lake laptop,
 
 The ground took 0.93 ms before this was measured. Half of it went into edges of triangles that nobody touched, and into the bounds of all other tiles for each that changed. One step in a hundred takes twice the median, when new tiles are made.
 
+* Beside published numbers
+:PROPERTIES:
+:CUSTOM_ID: wheels-published
+:END:
+=make physics= has tires, battery, engine, brakes, hydraulics, cabin, crash, soil and craters beside formulas and measurements, each with its source and what is allowed: [[file:../modules/air/physics.org][the table]]. Two of them are known to be off: how the cornering stiffness of a tire grows with pressure.
+
 * Status
 :PROPERTIES:
 :CUSTOM_ID: wheels-status

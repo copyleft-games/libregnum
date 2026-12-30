@@ -9,6 +9,7 @@
  */
 
 #include "lrg-test-car.h"
+#include "lrg-physics-check.h"
 
 #define STEP (1.0 / 60.0)
 #define GAS  287.05
@@ -186,6 +187,7 @@ test_warm (void)
 	g_assert_cmpfloat (out.pressure[0] - 230.0, >, 18.0);
 	g_assert_cmpfloat (out.pressure[0] - 230.0, <, 35.0);
 	g_assert_cmpfloat (half, >, 0.5 * (out.pressure[0] - 230.0));
+	physics_check ("tire", "Pressure that a motorway adds", "NHTSA, 4 psi", "kPa", 27.6, out.pressure[0] - 230.0, 8.0);
 	/* with a third less in it, it gets warmer */
 	{
 		g_autoptr(LrgTireAir) low = new_dry ();
@@ -217,6 +219,7 @@ test_hole (void)
 	by_hand = ((230e3 + SEA) * exp (-60.0 / tau) - SEA) * 1e-3;
 	g_test_message ("1 mm2 for a minute: %.2f kPa, by hand %.2f", out.pressure[0], by_hand);
 	g_assert_cmpfloat_with_epsilon (out.pressure[0], by_hand, 0.3);
+	physics_check ("tire", "From 230 kPa through 1 mm² for a minute", "nozzle at the speed of sound", "kPa", by_hand, out.pressure[0], 0.3);
 	g_assert_cmpfloat_with_epsilon (out.leaving[0], 0.8 * 0.6847 * 1e-6 * (out.pressure[0] * 1e3 + SEA) / sqrt (GAS * 293.15), 1e-6);
 	for (seconds = 60.0; out.pressure[0] > 0.2 * 230.0; seconds += 1.0)
 		stand (air, 20.0, 1.0, &out);
