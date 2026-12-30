@@ -1,0 +1,36 @@
+# pass.landscape.yaml - examples/brake-failure.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Two kilometres of steep hills with woods, and a road that falls 8.5 m each 100 m for most of
+# a kilometre.  At its foot it bends away; straight on lies the flat place of a runaway bed.
+type: landscape
+name: pass
+seed: 1129
+cells: 2048
+cell-size: 1
+hills: 260
+hill-size: 1400
+rim: 60
+calm: 75
+calm-border: 160
+clearing: 26
+field-size: 0
+woods: 0.55
+wood-size: 300
+grass: 0.3
+wetness: 0.1
+grounds:
+  - {kind: grass, texture: ../examples/data/photoreal-game/turf.texture.yaml, size: 2.6}
+  - {kind: earth, texture: ../examples/data/photoreal-game/earth.texture.yaml, size: 2.8}
+  - {kind: gravel, texture: ../examples/data/photoreal-game/gravel.texture.yaml, size: 3.2}
+  - {kind: rock, texture: ../examples/data/photoreal-game/rock.texture.yaml, size: 6.0}
+  - {kind: asphalt, texture: ../examples/data/photoreal-game/asphalt.texture.yaml, size: 2.2}
+lines:
+  - {kind: road, width: 7.0, shoulder: 0.6, ditch: 0.25, blend: 45, max-slope: 0.085, points: "-150 760, -178 690, -188 640, -186 590, -176 540, -182 500, -210 466, -245 441, -279 404, -306 362, -323 315, -331 266, -330 216, -318 168, -297 123, -267 82, -230 49, -187 24, -139 8, -90 0, -62 -3, -38 -10, -14 -24, 4 -50, 6 -84, -8 -118, -40 -145, -90 -165, -150 -190, -215 -240, -260 -310, -300 -400, -380 -500, -520 -600"}
+  # what goes on straight where the road bends
+  - {kind: yard, points: "-66 -2, -44 -5, -20 -6, 95 -6, 95 6, -20 6, -66 3"}
+plants:
+  - {name: spruce, tree: ../examples/data/photoreal-game/spruce.tree.yaml, place: woods, share: 5, spacing: 6.5, scale-min: 0.7, scale-max: 1.35}
+  - {name: birch, tree: ../examples/data/photoreal-game/birch.tree.yaml, place: woods, share: 1, spacing: 7.5, scale-min: 0.7, scale-max: 1.15}

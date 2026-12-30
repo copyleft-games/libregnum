@@ -71,7 +71,7 @@ Units are those of the world. The middle of the land is the entity's position; i
 *** Lines
 | =kind= | |
 |--------+--|
-| =road= | Levels the ground, with a camber, gravel shoulders and ditches. Cracks, mended places, worn paint, holes and puddles are drawn where the way along the road says, so nothing repeats |
+| =road= | Levels the ground, with a camber, gravel shoulders and ditches. Cracks, mended places, worn paint, holes and puddles are drawn where the way along the road says, so nothing repeats. With =max-slope= (since 0.48) it is nowhere steeper: 0.08 rises 8 units over 100, and cuts into hills and fills hollows for that; give it a wide =blend= then |
 | =path= | Two wheel tracks |
 | =stream= | Water in a bed =depth= units deep |
 | =yard= | A flat place of gravel; the points are its outline |

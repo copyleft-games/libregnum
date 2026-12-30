@@ -1629,6 +1629,42 @@ test_progress_cancel (Fixture       *f,
 	g_assert_cmpuint (lrg_entity3d_get_n_children (lrg_world3d_get_root (world)), >, 0);
 }
 
+/* The steepest piece of a road over hills, 10 units at a time. */
+static gdouble
+steepest (gdouble most)
+{
+	g_autofree gchar        *line = g_strdup_printf ("lines:\n  - {kind: road, width: 6, ditch: 0, blend: 40, max-slope: %g, points: \"-450 0, 0 0, 450 0\"}\n", most);
+	g_autofree gchar        *text = g_strconcat ("type: landscape\nseed: 5\ncells: 512\ncell-size: 2\nhills: 90\nhill-size: 300\nrim: 0\n"
+	                                             "calm: 40\ncalm-border: 60\nfield-size: 0\nwoods: 0\n", line, NULL);
+	g_autoptr(GError)        error = NULL;
+	g_autoptr(LrgLandscape)  land = lrg_landscape_new_from_data (text, -1, &error);
+	g_autofree gfloat       *heights = NULL;
+	gfloat                   spacing = 0.0f;
+	guint                    n = 0, x;
+	gdouble                  found = 0.0;
+
+	g_assert_no_error (error);
+	heights = lrg_landscape_make_heights (land, &n, &spacing);
+	g_assert_cmpfloat (spacing, ==, 2.0f);
+	/* the flat middle stays flat */
+	g_assert_cmpfloat (fabsf (heights[(gsize) (n / 2) * n + n / 2]), <, 0.03f);
+	for (x = n / 2 - 210; x + 5 < n / 2 + 210; x++)
+		found = MAX (found, fabs (heights[(gsize) (n / 2) * n + x + 5] - heights[(gsize) (n / 2) * n + x]) / 10.0);
+	return found;
+}
+
+/* A road with max-slope cuts and fills. */
+static void
+test_max_slope (void)
+{
+	const gdouble as_it_is = steepest (0.0), eased = steepest (0.06);
+
+	g_test_message ("%.3f as the ground is, %.3f with 0.06", as_it_is, eased);
+	g_assert_cmpfloat (as_it_is, >, 0.1);
+	g_assert_cmpfloat (eased, <, 0.063);
+	g_assert_cmpfloat (eased, >, 0.05);
+}
+
 /* the height that a body would meet there */
 static gfloat
 hit_down (LrgWorld3D *world,
@@ -1834,6 +1870,7 @@ main (int   argc,
 	g_test_add_func ("/landscape/tree/picture", test_tree_picture);
 	g_test_add_func ("/landscape/heights", test_heights);
 	g_test_add_func ("/landscape/mistakes", test_mistakes);
+	g_test_add_func ("/landscape/max-slope", test_max_slope);
 	g_test_add ("/landscape/save", Fixture, NULL, set_up, test_save, tear_down);
 	g_test_add ("/landscape/component", Fixture, NULL, set_up, test_component, tear_down);
 	g_test_add ("/landscape/nowhere", Fixture, NULL, set_up, test_nowhere, tear_down);

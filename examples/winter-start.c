@@ -115,7 +115,6 @@ look_winter (ExampleDrive *drive,
 	const ExampleCar *car = &winter->car;
 	const gfloat      t = (gfloat) drive->time;
 
-	if (g_getenv ("TOP") != NULL) { sscanf (g_getenv ("TOP"), "%f,%f,%f,%f,%f,%f", &eye[0], &eye[1], &eye[2], &target[0], &target[1], &target[2]); *fov = 50.0f; return; }
 	if (t < (gfloat) KEY)
 	{
 		example_drive_place (car, 5.2f - 0.12f * t, 1.55f, -3.6f + 0.18f * t, eye);
