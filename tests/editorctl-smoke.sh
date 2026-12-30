@@ -989,6 +989,22 @@ check 'vehicle state' "$(ctl vehicle state Chassis -o json)" '"running"'
 ctl run play.stop >/dev/null
 check 'vehicle show' "$(ctl vehicle show engine lines=false)" 'lines: false'
 
+# Ground that gives.
+check 'ground items' "$(ctl ground items -o json)" '"ground-bed-mud"'
+check 'ground create' "$(ctl ground create ground-yard 'location=[200,0,200]')" 'name: Ground'
+check 'ground info' "$(ctl ground info -o json)" '"beds"'
+check 'ground probe' "$(ctl ground probe '[200,205]' -o json)" '"wheel_sinks"'
+check 'ground try' "$(ctl ground try '[200,205]' charge=1 buried=0.3)" 'deepest'
+check 'ground drop' "$(ctl ground drop)" 'changed: true'
+check 'ground try a wheel' "$(ctl ground try '[198,205]' 'to=[202,205]' load=400)" 'deepest'
+check 'ground stroke' "$(ctl ground stroke dig '[[198,205],[202,205]]' radius=0.8 depth=0.2)" '.rground'
+check 'ground problems' "$(ctl ground problems -o json | tr -d ' \n')" '"findings":[]'
+check 'ground presets' "$(ctl ground presets)" 'Deep mud'
+check 'ground show' "$(ctl ground show here lines=false)" 'lines: false'
+check 'ground clear' "$(ctl ground clear)" 'changed: true'
+"${ctl}" ground probe '[900,900]' >/dev/null 2>&1 && status=0 || status=$?
+check 'ground probe beside the ground fails' "status=${status}" 'status=1'
+
 # What lives.
 check 'life items' "$(ctl life items -o json)" '"life-deer"'
 check 'life create' "$(ctl life create life-deer 'location=[4,0,4]')" 'name: Deer'
@@ -1055,6 +1071,7 @@ else
 	check 'mcp tools/list' "${out}" '"name":"create_node"'
 	check 'mcp power tools' "${out}" '"name":"power_connect"'
 	check 'mcp vehicle tools' "${out}" '"name":"vehicle_drive"'
+	check 'mcp ground tools' "${out}" '"name":"ground_stroke"'
 	check 'mcp life tools' "${out}" '"name":"life_read"'
 	check 'mcp tilemap tools' "${out}" '"name":"paint_tiles"'
 	check 'mcp 0.8.1 tools' "${out}" '"name":"set_asset_meta"'
