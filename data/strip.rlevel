@@ -387,6 +387,7 @@ nodes:
       - name: sound-dragster
         components:
           - {type: vehicle-sound3d, props: {exhaust-length: 0.9, silencer: 0.05, layout: v-cross, seed: 5}}
+          - {type: tire-marks3d, props: {max-pieces: 16384}}
   - name: Hatchback
     transform: {location: [0, 0, 2.75]}
     prefab: {source: vehicles/hatchback/hatchback.rprefab, storage: reference}
@@ -394,3 +395,4 @@ nodes:
       - name: sound-hatchback
         components:
           - {type: vehicle-sound3d, props: {exhaust-length: 3.4, silencer: 0.6, seed: 3}}
+          - {type: tire-marks3d, props: {max-pieces: 16384}}

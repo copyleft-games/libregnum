@@ -669,6 +669,7 @@ nodes:
       - name: sound-coupe
         components:
           - {type: vehicle-sound3d, props: {exhaust-length: 2.8, silencer: 0.45, layout: inline}}
+          - {type: tire-marks3d, props: {max-pieces: 16384}}
   - name: Hatchback
     transform: {location: [0, 0, -14]}
     prefab: {source: vehicles/hatchback/hatchback.rprefab, storage: reference}
@@ -676,3 +677,4 @@ nodes:
       - name: sound-hatchback
         components:
           - {type: vehicle-sound3d, props: {exhaust-length: 3.4, silencer: 0.75, seed: 3}}
+          - {type: tire-marks3d, props: {max-pieces: 16384}}
