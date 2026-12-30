@@ -40,6 +40,7 @@ struct _LrgGroundDraw
 	LrgGroundSpray    *spray;
 	LrgLightSet       *lights;     /* that it was lit with last: where the sun is */
 	GArray            *feet;       /* Foot */
+	gdouble            time;       /* s, for the drops that fall into water */
 };
 
 LrgGroundDraw *
@@ -338,8 +339,12 @@ _lrg_ground_draw_burst (LrgGroundDraw         *self,
 
 void
 _lrg_ground_draw_advance (LrgGroundDraw *self,
+                          gdouble        rain,
                           gdouble        seconds)
 {
+	if (seconds > 0.0)
+		self->time += seconds;
+	lrg_ground_renderer_set_rain (self->renderer, (gfloat) rain, self->time);
 	if (seconds > 0.0)
 		lrg_ground_spray_step (self->spray, MIN (seconds, 0.1));
 }

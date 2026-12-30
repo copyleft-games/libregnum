@@ -12,7 +12,8 @@
  * from then on.  So a field of any size costs 34 columns in two seconds at most.
  *
  * Tiles take turns.  What falls and shines is summed up, and each tile keeps the sums of its
- * last turn; the difference is its due.  Rain is made whole micrograms from the sums and not
+ * last turn; the difference is its due.  With a budget a turn goes on over several calls, row
+ * by row, up to the sums that were there when it began.  Rain is made whole micrograms from the sums and not
  * from the steps, so nothing is lost to rounding however short a step is.
  *
  * Strength is not looked up in the water: a column keeps three bytes that say what weather
@@ -72,10 +73,18 @@
 
 /* standing water */
 #define FILM         (0.001)    /* m that the roughness of ground holds back; a guess */
+#define SHEDS        (240.0)    /* s in which more than that leaves ground that nothing touched, as
+                                 * the field beside it has no more; what is near a rut is quicker
+                                 * there.  A guess */
 #define FLOW_TURN    (0.05)     /* s for a cell: water runs at 2 m/s where cells are 0.1 m.  A guess */
 #define FLOW_PASSES  (4u)
 #define FLOW_WORK    (4096u)    /* columns in one call */
+#define ROW_WORK     (4u)       /* columns that a row of nothing but copies counts as */
 #define LEVEL        (2e-4)     /* m that water may stand uneven by */
+
+/* untouched ground that rises or falls with its snow */
+#define SEEN_LIFT    (0.001)    /* m until who draws it is told */
+#define TOLD_LIFT    (0.005)    /* m until who stands on it is */
 
 /* mud */
 #define FLOWS_BELOW  (0.2)      /* rad: soil with less friction than that creeps; a guess */
@@ -148,6 +157,8 @@ typedef struct
 	gint64   lost;          /* mg that snow of the cover has lost, also what it did not have */
 	gboolean old;           /* whether snow of the cover is left */
 	gboolean used;
+	gdouble  seen;          /* m, its top as who draws was told of it */
+	gdouble  told;          /* and as who stands on it was; neither is saved */
 } Place;
 
 struct _Weather
@@ -161,6 +172,8 @@ struct _Weather
 	gint       flow[2];             /* and the one that water ran in */
 	gdouble    flow_time;
 	guint      revision;            /* of the field */
+	guint      lift;                /* and of how high it lies */
+	guint      rises;               /* the same for who draws it */
 	guint64    work;
 	GArray    *flows;               /* of Run */
 	GArray    *creeps;              /* of Creep */
@@ -171,6 +184,8 @@ struct _Weather
 struct _Sky
 {
 	Sums    done;
+	Sums    until;                  /* where the turn that goes on ends */
+	guint   row;                    /* that it goes on with; from TILE on: mud creeps; 0: none goes on */
 	guint   revision;
 	guint32 runs[TILE];             /* water may run there */
 	guint32 creeps[TILE];           /* mud may */
@@ -481,6 +496,37 @@ get_density (const LrgGround *self,
 	return (gdouble) layer->mass / (MG * self->area * layer->thickness);
 }
 
+/* A column that wheels and blades went over is often full of layers.  The thinnest one that
+ * has another of its soil goes to that: no gram changes its soil, and it stays as high. */
+static void
+make_room (Column *c)
+{
+	guint thin = LAYERS;
+	guint to = LAYERS;
+	guint i;
+	guint k;
+
+	for (i = 0; i < c->n; i++)
+		for (k = 0; k < c->n; k++)
+			if (k != i && c->soils[k] == c->soils[i] && (thin == LAYERS || c->layers[i].thickness < c->layers[thin].thickness || (i == thin && ABS ((gint) k - (gint) i) < ABS ((gint) to - (gint) i))))
+			{
+				thin = i;
+				to = k;
+			}
+	if (thin == LAYERS)
+		return;
+	_lrg_ground_core_thicken (&c->layers[to], c->layers[thin].mass, (gdouble) c->layers[thin].thickness, (gdouble) c->layers[thin].borne);
+	for (i = thin; i + 1u < c->n; i++)
+	{
+		c->layers[i] = c->layers[i + 1u];
+		c->soils[i] = c->soils[i + 1u];
+	}
+	/* columns are compared byte by byte */
+	c->n--;
+	memset (&c->layers[c->n], 0, sizeof c->layers[c->n]);
+	c->soils[c->n] = 0;
+}
+
 /* Lays new snow on a column.  Returns FALSE when it has no room for a layer more. */
 static gboolean
 lay_snow (LrgGround *self,
@@ -504,6 +550,8 @@ lay_snow (LrgGround *self,
 			return TRUE;
 		}
 	}
+	if (c->n >= LAYERS)
+		make_room (c);
 	if (c->n >= LAYERS)
 		return FALSE;
 	top = &c->layers[c->n];
@@ -1211,6 +1259,7 @@ use_place (LrgGround *self,
 		c->n++;
 		place->old = TRUE;
 	}
+	place->seen = place->told = _lrg_ground_core_get_top (c);
 }
 
 static void
@@ -1378,6 +1427,8 @@ step_field (LrgGround *self)
 	const gint64 film = (gint64) (FILM * 1000.0 * UG * self->area);
 	Due      dues[PARTS];
 	gboolean changed = FALSE;
+	gboolean lifted = FALSE;
+	gboolean rises = FALSE;
 	guint    n;
 	guint    soil;
 	guint    snowy;
@@ -1416,14 +1467,29 @@ step_field (LrgGround *self)
 			}
 			if (was.soft != place->c.soft || was.crust != place->c.crust || was.skin != place->c.skin || (stood > film / 2) != (place->d.stands > film / 2))
 				changed = TRUE;
-			if (fabs (_lrg_ground_core_get_top (&was) - _lrg_ground_core_get_top (&place->c)) > 1e-5)
-				changed = TRUE;
+			{
+				const gdouble top = _lrg_ground_core_get_top (&place->c);
+
+				if (fabs (top - place->seen) > SEEN_LIFT)
+				{
+					place->seen = top;
+					changed = TRUE;
+					rises = TRUE;
+				}
+				if (fabs (top - place->told) > TOLD_LIFT)
+				{
+					place->told = top;
+					lifted = TRUE;
+				}
+			}
 		}
 	weather->field_done = weather->now;
 	if (changed)
-	{
 		weather->revision = ++self->revision;
-	}
+	if (rises)
+		weather->rises = ++self->revision;
+	if (lifted)
+		weather->lift = ++self->revision;
 }
 
 /* Whether a column looks another way; counts as seen then */
@@ -1575,14 +1641,18 @@ creep_tile (LrgGround *self,
 
 /* ==== a tile's turn ==== */
 
-static void
+/* Goes on with the turn of a tile, or begins one, for as many columns as may be worked out:
+ * whole rows, and one pass of its mud after them.  Returns how many it were. */
+static guint
 step_tile (LrgGround *self,
-           Tile      *tile)
+           Tile      *tile,
+           guint      most)
 {
 	Weather     *weather = self->weather;
 	Sky         *sky = tile->sky;
 	const gint64 film = (gint64) (FILM * 1000.0 * UG * self->area);
-	const gdouble seconds = weather->now.time - sky->done.time;
+	const guint64 worked = weather->work;
+	guint         rows = 0;
 	Due          dues[PARTS];
 	Tally        all = { 0 };
 	Tally        tally = { 0 };
@@ -1590,22 +1660,34 @@ step_tile (LrgGround *self,
 	Damp         had;
 	gboolean     changed = FALSE;
 	gboolean     moved = FALSE;
+	gboolean     whole_was = FALSE;
+	gdouble      sheds;
 	guint        n;
 	guint        i;
 	guint        k;
 
+	if (sky->row == 0)
+		sky->until = weather->now;
 	memset (&was, 0, sizeof was);
 	memset (&had, 0, sizeof had);
-	n = divide (self, &sky->done, &weather->now, dues);
-	for (i = 0; i < TILE * TILE; i++)
+	n = divide (self, &sky->done, &sky->until, dues);
+	sheds = -lrg_det_expm1 (-MIN ((sky->until.time - sky->done.time) / SHEDS, 700.0));
+	for (i = MIN (sky->row, TILE) * TILE; i < TILE * TILE; i++)
 	{
 		Column       *c = &tile->columns[i];
 		Damp         *d = &sky->damps[i];
 		const guint32 bit = 1u << (i % TILE);
+		const gboolean whole_is = (tile->touched[i / TILE] & bit) == 0;
 		const guint32 bytes = (guint32) (guint8) c->soft | (guint32) c->crust << 8 | (guint32) c->skin << 16;
 
+		if (i % TILE == 0)
+		{
+			if (weather->work - worked + rows * ROW_WORK >= most)
+				break;
+			rows++;
+		}
 		/* most columns are as the one before: then so is what becomes of them */
-		if (i > 0 && is_same (c, &was) && memcmp (d, &had, sizeof had) == 0)
+		if ((rows > 1u || i % TILE > 0) && whole_is == whole_was && is_same (c, &was) && memcmp (d, &had, sizeof had) == 0)
 		{
 			const gfloat floor_y = c->floor;
 			const gfloat natural = c->natural;
@@ -1622,6 +1704,14 @@ step_tile (LrgGround *self,
 			memset (&tally, 0, sizeof tally);
 			for (k = 0; k < n; k++)
 				age (self, c, d, &dues[k], &tally);
+			if (whole_is && d->stands > film)
+			{
+				const gint64 mass = (gint64) (sheds * (gdouble) (d->stands - film));
+
+				d->stands -= mass;
+				tally.ran += mass;
+			}
+			whole_was = whole_is;
 			weather->work += n;
 		}
 		add_tally (&all, &tally);
@@ -1646,13 +1736,15 @@ step_tile (LrgGround *self,
 			sky->creeps[i / TILE] |= tile->touched[i / TILE] & bit;
 		}
 	}
-	sky->done = weather->now;
+	if (rows > 0)
+		sky->row = i / TILE;
 	weather->water.rained += all.rained;
 	weather->water.melted += all.melted;
 	weather->water.frozen += all.frozen;
 	weather->water.dried += all.dried;
 	weather->water.drained += all.drained;
-	weather->water.present += all.rained + all.melted - all.frozen - all.dried - all.drained;
+	weather->water.ran += all.ran;
+	weather->water.present += all.rained + all.melted - all.frozen - all.dried - all.drained - all.ran;
 	if (self->wettings->snow < SOILS)
 	{
 		Books *books = &self->books[self->wettings->snow];
@@ -1665,20 +1757,29 @@ step_tile (LrgGround *self,
 		tile->revision = ++self->revision;
 	if (changed || moved)
 		sky->revision = ++self->revision;
+	/* ---- its mud, a pass at a time ---- */
+	if (sky->row >= TILE)
 	{
-		const guint parts = (guint) CLAMP (ceil (seconds), 1.0, (gdouble) PARTS);
+		const gdouble seconds = sky->until.time - sky->done.time;
+		const guint   parts = (guint) CLAMP (ceil (seconds), 1.0, (gdouble) PARTS);
 
-		for (k = 0; k < parts; k++)
+		while (sky->row > 0 && weather->work - worked + rows * ROW_WORK < most)
 		{
 			guint32 any = 0;
 
 			for (i = 0; i < TILE; i++)
 				any |= sky->creeps[i];
-			if (any == 0)
-				break;
-			creep_tile (self, tile, seconds / parts);
+			if (any != 0)
+				creep_tile (self, tile, seconds / parts);
+			sky->row++;
+			if (any == 0 || sky->row >= TILE + parts)
+			{
+				sky->row = 0;
+				sky->done = sky->until;
+			}
 		}
 	}
+	return (guint) (weather->work - worked) + rows * ROW_WORK;
 }
 
 /* ==== water runs ==== */
@@ -1825,6 +1926,7 @@ static void
 run_water (LrgGround *self)
 {
 	Weather *weather = self->weather;
+	const guint most = self->weather_budget > 0 ? self->weather_budget : FLOW_WORK;
 	guint    work = 0;
 	guint    pass;
 	guint    i;
@@ -1835,7 +1937,7 @@ run_water (LrgGround *self)
 		gboolean    any = FALSE;
 
 		weather->flow_time -= FLOW_TURN;
-		for (i = 0; i < self->tiles->len && work < FLOW_WORK; i++)
+		for (i = 0; i < self->tiles->len && work < most; i++)
 		{
 			Tile       *tile = g_ptr_array_index (self->tiles, (first + i) % self->tiles->len);
 			const guint n = count_runs (tile);
@@ -1947,6 +2049,33 @@ _lrg_ground_weather_reset_column (LrgGround  *self,
 }
 
 void
+_lrg_ground_weather_break (LrgGround *self,
+                           gint       x,
+                           gint       z,
+                           gdouble    gone,
+                           gboolean   shattered)
+{
+	Tile   *tile;
+	Column *c = _lrg_ground_core_find_column (self, x, z, &tile);
+	Damp   *d;
+
+	if (c == NULL || tile->sky == NULL)
+		return;
+	d = &tile->sky->damps[c - tile->columns];
+	/* the water stays where it was; what froze is as much less, or holds nothing together */
+	d->frost = shattered ? 0.0f : MAX (d->frost - (gfloat) gone, 0.0f);
+	d->thaw = MIN (MAX (d->thaw - (gfloat) gone, 0.0f), d->frost);
+	if (shattered || gone > 0.02)
+	{
+		d->stands += d->ice;
+		d->ice = 0;
+	}
+	judge (self, c, d, find_ground (self, c));
+	if (see_look (self, tile, (guint) (c - tile->columns)))
+		tile->sky->revision = ++self->revision;
+}
+
+void
 _lrg_ground_weather_wake (Tile    *tile,
                           guint    row,
                           guint32  bit)
@@ -2006,6 +2135,7 @@ begin (LrgGround *self)
 	(void) make_weather (self);
 	use_places (self);
 	self->weather->revision = ++self->revision;
+	self->weather->lift = self->weather->revision;
 	for (t = 0; t < self->tiles->len; t++)
 	{
 		Tile *tile = g_ptr_array_index (self->tiles, t);
@@ -2024,36 +2154,30 @@ begin (LrgGround *self)
 	}
 }
 
-gboolean
-lrg_ground_weather_step (LrgGround              *self,
-                         const LrgGroundWeather *weather,
-                         gdouble                 seconds)
+/* Whether a tile has waited long enough, or is in the middle of its turn */
+static gboolean
+is_due (const LrgGround *self,
+        const Tile      *tile)
 {
-	Weather  *is;
-	gboolean  waits = FALSE;
-	guint     first;
-	guint     i;
+	return tile->sky->row > 0 || self->weather->now.time - tile->sky->done.time >= TURN;
+}
 
-	g_return_val_if_fail (LRG_IS_GROUND (self), FALSE);
-	g_return_val_if_fail (weather != NULL, FALSE);
-	if (!(seconds >= 0.0) || !lrg_ground_weather_check (weather, NULL))
-		return FALSE;
-	if (self->weather == NULL)
-		begin (self);
-	is = self->weather;
-	seconds = MIN (seconds, 1e7);
-	sum_up (&is->now, weather, seconds);
-	if (is->now.time - is->field_done.time >= TURN)
-		step_field (self);
+/* Whole turns, of a few tiles.  Returns whether more wait. */
+static gboolean
+take_turns (LrgGround *self)
+{
+	Weather    *is = self->weather;
+	const guint first = find_after (self, is->turn);
+	gboolean    waits = FALSE;
+	guint       i;
 
 	/* First who has a turn, then the turns: mud that creeps can make tiles. */
 	g_ptr_array_set_size (is->list, 0);
-	first = find_after (self, is->turn);
 	for (i = 0; i < self->tiles->len; i++)
 	{
 		Tile *tile = g_ptr_array_index (self->tiles, (first + i) % self->tiles->len);
 
-		if (is->now.time - tile->sky->done.time < TURN)
+		if (!is_due (self, tile))
 			continue;
 		if (is->list->len == TURNS)
 		{
@@ -2068,8 +2192,85 @@ lrg_ground_weather_step (LrgGround              *self,
 
 		is->turn[0] = tile->z;
 		is->turn[1] = tile->x;
-		step_tile (self, tile);
+		(void) step_tile (self, tile, G_MAXUINT);
 	}
+	return waits;
+}
+
+/* The next part of a turn, and of the next one, as far as the budget goes.  Returns whether
+ * more wait. */
+static gboolean
+take_part (LrgGround *self)
+{
+	Weather *is = self->weather;
+	guint    spent = 0;
+
+	while (TRUE)
+	{
+		const guint first = find_after (self, is->turn);
+		Tile       *next = NULL;
+		guint       i;
+
+		/* the one that is in the middle of its turn is the last of this order */
+		if (self->tiles->len > 0)
+		{
+			next = g_ptr_array_index (self->tiles, (first + self->tiles->len - 1u) % self->tiles->len);
+			if (next->sky->row == 0)
+				next = NULL;
+		}
+		for (i = 0; next == NULL && i < self->tiles->len; i++)
+		{
+			Tile *tile = g_ptr_array_index (self->tiles, (first + i) % self->tiles->len);
+
+			if (is_due (self, tile))
+				next = tile;
+		}
+		if (next == NULL)
+			return FALSE;
+		if (spent >= self->weather_budget)
+			return TRUE;
+		is->turn[0] = next->z;
+		is->turn[1] = next->x;
+		spent += step_tile (self, next, self->weather_budget - spent);
+	}
+}
+
+void
+lrg_ground_set_weather_budget (LrgGround *self,
+                               guint      columns)
+{
+	g_return_if_fail (LRG_IS_GROUND (self));
+	self->weather_budget = columns;
+}
+
+guint
+lrg_ground_get_weather_budget (LrgGround *self)
+{
+	g_return_val_if_fail (LRG_IS_GROUND (self), 0);
+	return self->weather_budget;
+}
+
+gboolean
+lrg_ground_weather_step (LrgGround              *self,
+                         const LrgGroundWeather *weather,
+                         gdouble                 seconds)
+{
+	Weather  *is;
+	gboolean  waits;
+
+	g_return_val_if_fail (LRG_IS_GROUND (self), FALSE);
+	g_return_val_if_fail (weather != NULL, FALSE);
+	if (!(seconds >= 0.0) || !lrg_ground_weather_check (weather, NULL))
+		return FALSE;
+	if (self->weather == NULL)
+		begin (self);
+	is = self->weather;
+	seconds = MIN (seconds, 1e7);
+	sum_up (&is->now, weather, seconds);
+	if (is->now.time - is->field_done.time >= TURN)
+		step_field (self);
+
+	waits = self->weather_budget > 0 ? take_part (self) : take_turns (self);
 	is->flow_time += MIN (seconds, 10.0);
 	run_water (self);
 	return waits;
@@ -2250,6 +2451,54 @@ _lrg_ground_read_damp (LrgGround         *self,
 	return TRUE;
 }
 
+guint
+_lrg_ground_get_rise_revision (LrgGround *self,
+                               gdouble   *out_rise)
+{
+	guint i;
+
+	*out_rise = 0.0;
+	if (self->weather == NULL)
+		return 0;
+	/* it falls on all alike */
+	for (i = 0; i <= FIRM; i++)
+		if (self->weather->field[i][0].used)
+			*out_rise = MAX (*out_rise, self->weather->field[i][0].seen);
+	return self->weather->rises;
+}
+
+gfloat
+_lrg_ground_get_natural_wetness (LrgGround *self,
+                                 guint      soil)
+{
+	const LrgGroundWetting *is = self->wettings != NULL ? find_wetting (self, soil) : NULL;
+
+	return is != NULL ? (gfloat) CLAMP (is->natural / is->pores, 0.0, 1.0) : 0.0f;
+}
+
+gboolean
+_lrg_ground_read_field_damp (LrgGround         *self,
+                             LrgGroundDampCell *cells)
+{
+	guint i;
+
+	memset (cells, 0, sizeof *cells * SOILS);
+	if (self->weather == NULL)
+		return FALSE;
+	for (i = 0; i < SOILS; i++)
+	{
+		/* the last one is also the firm floor, for who draws */
+		const Place *place = &self->weather->field[i + 1u == SOILS && !self->weather->field[i][0].used ? FIRM : i][0];
+
+		if (!place->used)
+			continue;
+		cells[i].wet = (guint8) (255.0 * get_wetness (self, &place->c, &place->d) + 0.5);
+		cells[i].frozen = (guint8) (255.0 * get_frozen (&place->d) + 0.5);
+		cells[i].ice = (guint8) MIN ((gdouble) place->d.ice / (UG * self->area) + 0.5, 255.0);
+	}
+	return TRUE;
+}
+
 gboolean
 lrg_ground_get_water_ledger (LrgGround            *self,
                              LrgGroundWaterLedger *out)
@@ -2307,6 +2556,12 @@ lrg_ground_get_weather_revision (LrgGround *self,
 	if (self->weather == NULL || tile < -1 || tile >= (gint) self->tiles->len)
 		return 0;
 	return tile < 0 ? self->weather->revision : ((const Tile *) g_ptr_array_index (self->tiles, (guint) tile))->sky->revision;
+}
+
+guint
+_lrg_ground_get_lift_revision (LrgGround *self)
+{
+	return self->weather != NULL ? self->weather->lift : 0;
 }
 
 guint64
@@ -2528,6 +2783,7 @@ _lrg_ground_weather_load (LrgGround      *self,
 		/* a layer of its soil, and only snow on that */
 		if (soil == FIRM ? ground != 0 : (soil >= self->n_soils || ground != 1u || place->c.soils[0] != soil))
 			return "untouched ground of another soil";
+		place->seen = place->told = _lrg_ground_core_get_top (&place->c);
 		if (place->lost < 0 || (place->old && (i % 2u == 0 || place->c.n == ground)))
 			return "untouched snow that cannot be";
 	}
@@ -2558,6 +2814,9 @@ _lrg_ground_weather_save_tile (LrgGround      *self,
 		lrg_state_buffer_write_uint32 (buffer, sky->creeps[i]);
 	}
 	save_sums (&sky->done, buffer);
+	lrg_state_buffer_write_uint8 (buffer, (guint8) sky->row);
+	if (sky->row > 0)
+		save_sums (&sky->until, buffer);
 	for (i = 0; i < TILE * TILE; i++)
 	{
 		const Column *c = &tile->columns[i];
@@ -2565,9 +2824,14 @@ _lrg_ground_weather_save_tile (LrgGround      *self,
 		/* most are as the one before */
 		const gboolean same = i > 0 && is_same (c, c - 1) && memcmp (d, d - 1, sizeof *d) == 0;
 
-		lrg_state_buffer_write_uint8 (buffer, same ? 1u : 0u);
+		const gboolean slack = sky->tops[i] != (gfloat) _lrg_ground_core_get_top (c);
+
+		lrg_state_buffer_write_uint8 (buffer, (same ? 1u : 0u) | (slack ? 2u : 0u));
 		if (!same)
 			save_column (c, d, buffer);
+		/* from where on it counts as moved */
+		if (slack)
+			lrg_state_buffer_write_float (buffer, sky->tops[i]);
 	}
 }
 
@@ -2594,14 +2858,26 @@ _lrg_ground_weather_load_tile (LrgGround      *self,
 	wrong = load_sums (&sky->done, &self->weather->now, buffer);
 	if (wrong != NULL)
 		return wrong;
+	sky->row = lrg_state_buffer_read_uint8 (buffer);
+	if (sky->row >= TILE + PARTS)
+		return "a turn that never ends";
+	if (sky->row > 0)
+	{
+		wrong = load_sums (&sky->until, &self->weather->now, buffer);
+		if (wrong != NULL)
+			return wrong;
+		if (sky->until.time < sky->done.time)
+			return "a turn that ends before it began";
+	}
 	for (i = 0; i < TILE * TILE; i++)
 	{
 		Column      *c = &tile->columns[i];
-		const guint8 same = lrg_state_buffer_read_uint8 (buffer);
+		const guint8 flags = lrg_state_buffer_read_uint8 (buffer);
+		const guint8 same = flags & 1u;
 
 		if (!lrg_state_buffer_check (buffer, NULL))
 			return NULL;
-		if (same > 1u || (same == 1u && i == 0))
+		if (flags > 3u || (same == 1u && i == 0))
 			return "a column that is like none";
 		if (same == 1u)
 		{
@@ -2620,6 +2896,12 @@ _lrg_ground_weather_load_tile (LrgGround      *self,
 				return wrong;
 		}
 		sky->tops[i] = (gfloat) _lrg_ground_core_get_top (c);
+		if ((flags & 2u) != 0)
+		{
+			sky->tops[i] = lrg_state_buffer_read_float (buffer);
+			if (!(fabsf (sky->tops[i]) <= 1e9f))
+				return "a height that cannot be";
+		}
 		(void) see_look (self, tile, i);
 	}
 	return NULL;

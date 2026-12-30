@@ -35,8 +35,9 @@ G_GNUC_INTERNAL void _lrg_ground_draw_burst (LrgGroundDraw         *self,
                                              const LrgGroundBlast  *blast,
                                              const LrgGroundCrater *crater,
                                              gfloat                 much);
-/* For each picture, before it is collected. */
+/* For each picture, before it is collected; @rain falls, mm/h. */
 G_GNUC_INTERNAL void _lrg_ground_draw_advance (LrgGroundDraw *self,
+                                               gdouble        rain,
                                                gdouble        seconds);
 /* For each picture, once everything has its place in it: what lies in buckets. */
 G_GNUC_INTERNAL void _lrg_ground_draw_carry (LrgGroundDraw *self,

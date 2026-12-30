@@ -104,6 +104,7 @@ struct _LrgGround
 	guint64             work;
 	Wettings           *wettings;   /* NULL: none were said */
 	Weather            *weather;    /* NULL: there is none */
+	guint               weather_budget;     /* columns in a call, 0: whole tiles; not saved */
 	gdouble             rubs[SOILS];        /* the tangent of each soil's friction */
 	gdouble             stands[SOILS];      /* and of what a cut of it stands by */
 	Known               known[KNOWN];
@@ -169,6 +170,8 @@ G_GNUC_INTERNAL void _lrg_ground_weather_forget (LrgGround *self);
 /* A column is made as it was by nature: @fresh takes the place of its water */
 G_GNUC_INTERNAL void _lrg_ground_weather_reset_column (LrgGround *self, Tile *tile, guint index, const Damp *fresh);
 G_GNUC_INTERNAL void _lrg_ground_weather_wake (Tile *tile, guint row, guint32 bit);
+/* A blast took @gone m off the top of a column that was touched, or @shattered what is frozen there */
+G_GNUC_INTERNAL void _lrg_ground_weather_break (LrgGround *self, gint x, gint z, gdouble gone, gboolean shattered);
 /* m that deep soil gives at a layer of a weathered column.  @under: m of ground above the
  * layer; @area: m2 that the load has spread to */
 G_GNUC_INTERNAL gdouble _lrg_ground_weather_get_sinkage (LrgGround *self, const Column *c, guint which, gdouble under,

@@ -175,7 +175,8 @@ LrgGroundEjecta * lrg_ground_component_get_ejecta (LrgGroundComponent *self);
  * lrg_ground_component_reset:
  * @self: an #LrgGroundComponent
  *
- * Makes all of it as it was when the level began.
+ * Makes all of it as it was when the level began: also what weather made of it, which
+ * begins anew.
  *
  * Since: 0.47
  */

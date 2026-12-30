@@ -184,7 +184,8 @@ gboolean lrg_ground_set_snow (LrgGround  *self,
  * @seconds: how long; 0: only what is still to do
  *
  * Lets weather work on the ground.  The first call switches it on.  A place gets its share
- * once in two seconds at most, and four tiles in one call; what waits loses nothing.
+ * once in two seconds at most, and four tiles in one call, or what
+ * lrg_ground_set_weather_budget() allows; what waits loses nothing.
  *
  * Returns: whether tiles still wait for theirs
  *
@@ -194,6 +195,32 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_ground_weather_step (LrgGround              *self,
                                   const LrgGroundWeather *weather,
                                   gdouble                 seconds);
+
+/**
+ * lrg_ground_set_weather_budget:
+ * @self: an #LrgGround
+ * @columns: that are worked out in one call, about; 0, as it is from the start: four whole tiles
+ *
+ * Spreads the work of weather over many short calls, for who must not have a long one.  A
+ * tile's turn then goes on over several calls, and water that stands on many places runs
+ * slower.  Some hundreds are a tenth of a millisecond.  A setting: it is not saved.
+ *
+ * Since: 0.47
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_ground_set_weather_budget (LrgGround *self,
+                                    guint      columns);
+
+/**
+ * lrg_ground_get_weather_budget:
+ * @self: an #LrgGround
+ *
+ * Returns: how many columns are worked out in one call, or 0
+ *
+ * Since: 0.47
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_ground_get_weather_budget (LrgGround *self);
 
 /**
  * lrg_ground_has_weather:

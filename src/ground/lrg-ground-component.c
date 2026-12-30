@@ -25,6 +25,9 @@
 #include "../save/lrg-save-context.h"
 #include "../save/lrg-saveable.h"
 #include "../automotive/lrg-vehicle-systems.h"
+#include "../life/lrg-life-component.h"
+#include "../life/lrg-outdoors.h"
+#include "../life/lrg-world-clock.h"
 #include "../world3d/components/lrg-terrain-component-private.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-physics-private.h"
@@ -35,11 +38,16 @@
 #include "lrg-ground-draw-private.h"
 #include "lrg-ground-private.h"
 #include "lrg-ground-shape.h"
+#include "lrg-ground-weather.h"
 
 #define TILE        32          /* columns of a tile of LrgGround */
 #define BLOCK       64          /* columns along a side of a body, at least */
 #define MOST_BLOCKS 1024u
 #define MOST_SIDE   4096.0f     /* m */
+#define WEATHER     192u        /* columns that weather works out in a step, a tenth of a ms */
+#define STRIP       64          /* columns along x whose bodies are told in a step that snow */
+#define STRIP_ROWS  16          /* fell on the field, and along z */
+#define OPEN        500.0       /* m above the field where nothing is in the way of the sky */
 
 /* ==========================================================================
  * LrgGroundPatchComponent
@@ -241,6 +249,16 @@ struct _LrgGroundComponent
 	LrgGroundDrawing  drawn;
 	gboolean          prints;
 	gfloat            spray;
+	gboolean          weather;
+	gboolean          outdoors;
+	gfloat            weather_speed;
+	gfloat            temperature; /* K */
+	gfloat            humidity;
+	gfloat            rain;        /* mm/h, as snowfall */
+	gfloat            snowfall;
+	gfloat            sun;         /* W/m2 */
+	gfloat            wind;        /* m/s */
+	gdouble           raining;     /* mm/h now, for who draws */
 
 	LrgWorld3D          *world;    /* not owned */
 	LrgTerrainComponent *terrain;  /* weak */
@@ -261,6 +279,9 @@ struct _LrgGroundComponent
 	gfloat               stretch;  /* its scale upwards */
 	gfloat               origin[3];
 	GArray              *known;    /* Known: what the bodies have been told */
+	guint                lift;     /* the height of the untouched field that they are told of */
+	guint                strip;    /* which part is next, */
+	guint                strips;   /* and how many are left */
 	gboolean             refused;
 	GBytes              *saved;
 	gchar               *save_id;
@@ -287,6 +308,15 @@ enum
 	PROP_PRINTS,
 	PROP_SPRAY,
 	PROP_SHAPED,
+	PROP_WEATHER,
+	PROP_OUTDOORS,
+	PROP_WEATHER_SPEED,
+	PROP_TEMPERATURE,
+	PROP_HUMIDITY,
+	PROP_RAIN,
+	PROP_SNOWFALL,
+	PROP_SUN,
+	PROP_WIND,
 	N_PROPS
 };
 
@@ -386,6 +416,7 @@ drop_bodies (LrgGroundComponent *self,
 	g_array_set_size (self->bodies, 0);
 	g_ptr_array_set_size (self->shapes, 0);
 	g_array_set_size (self->known, 0);
+	self->strips = 0;
 }
 
 static void
@@ -541,7 +572,18 @@ ensure_ground (LrgGroundComponent *self)
 
 		lrg_ground_soil_init (&soil, i);
 		(void) lrg_ground_add_soil (self->ground, &soil, NULL, NULL);
+		/* said also when there is no weather: a state with weather is only taken by ground
+		 * that knows the same of water */
+		if (i != LRG_GROUND_SOIL_SNOW)
+		{
+			LrgGroundWetting wetting;
+
+			lrg_ground_wetting_init (&wetting, i);
+			(void) lrg_ground_set_wetting (self->ground, i, &wetting, NULL);
+		}
 	}
+	(void) lrg_ground_set_snow (self->ground, LRG_GROUND_SOIL_SNOW, NULL);
+	lrg_ground_set_weather_budget (self->ground, WEATHER);
 	for (i = 0; i < 2u; i++)
 	{
 		self->low[i] = (gint) floor (low[i] / lrg_ground_get_cell (self->ground) + 0.5);
@@ -691,6 +733,43 @@ tell_changes (LrgGroundComponent *self,
 		tell_tile (self, physics, g_array_index (before, Known, k).column, g_array_index (before, Known, k).row);
 }
 
+/* Snow lifts ground that nothing touched, and no tile says so: its bodies are told strip by
+ * strip, @all of them at once after loading. */
+static void
+tell_lift (LrgGroundComponent *self,
+           LrgDynamicsWorld   *physics,
+           gboolean            all)
+{
+	const guint lift = _lrg_ground_get_lift_revision (self->ground);
+	const guint n_x = (guint) (self->high[0] - self->low[0]) / STRIP + 1u;
+	const guint n = n_x * ((guint) (self->high[1] - self->low[1]) / STRIP_ROWS + 1u);
+
+	if (self->bodies->len == 0)
+		return;
+	if (lift != self->lift || all)
+	{
+		/* it goes on where it is, all the way round */
+		self->lift = lift;
+		self->strips = n;
+	}
+	while (self->strips > 0)
+	{
+		gint low[2];
+		gint high[2];
+
+		self->strip = self->strip < n ? self->strip : 0;
+		low[0] = self->low[0] + (gint) (self->strip % n_x) * STRIP;
+		low[1] = self->low[1] + (gint) (self->strip / n_x) * STRIP_ROWS;
+		high[0] = low[0] + STRIP - 1;
+		high[1] = low[1] + STRIP_ROWS - 1;
+		tell_heights (self, physics, low, high);
+		self->strip++;
+		self->strips--;
+		if (!all)
+			break;
+	}
+}
+
 static void
 build_bodies (LrgGroundComponent *self,
               LrgDynamicsWorld   *physics)
@@ -737,6 +816,7 @@ build_bodies (LrgGroundComponent *self,
 			g_ptr_array_add (self->shapes, g_steal_pointer (&shape));
 		}
 	/* they have the heights as they are: so remember those */
+	self->lift = _lrg_ground_get_lift_revision (self->ground);
 	for (i = 0;; i++)
 	{
 		Known now;
@@ -786,6 +866,65 @@ put_saved (LrgGroundComponent *self)
 		g_warning ("ground3d: what was saved does not fit: %s", error->message);
 }
 
+/* What the weather is now, and how many seconds of it a second is.  Nothing of it is kept:
+ * so there is nothing to save. */
+static gdouble
+find_weather (LrgGroundComponent *self,
+              LrgGroundWeather   *out)
+{
+	LrgLifeComponent *life = self->outdoors ? lrg_life_component_find (self->world) : NULL;
+	LrgOutdoors      *outdoors = life != NULL && lrg_life_component_get_life (life) != NULL ? lrg_life_get_outdoors (lrg_life_component_get_life (life)) : NULL;
+
+	lrg_ground_weather_init (out);
+	if (outdoors != NULL)
+	{
+		/* Over the middle, and so high that no roof there keeps the rain from all of it */
+		const gdouble   half = 0.5 * lrg_ground_get_cell (self->ground);
+		const gdouble   at[3] = { half * (self->low[0] + self->high[0]), self->height + OPEN, half * (self->low[1] + self->high[1]) };
+		LrgWorldClock  *clock = lrg_outdoors_get_clock (outdoors);
+		LrgConditions   now;
+		LrgSurroundings round;
+
+		if (lrg_world_clock_get_paused (clock))
+			return 0.0;
+		lrg_outdoors_sample (outdoors, at, 2.0, &now);
+		lrg_surroundings_init (&round);
+		round.temperature = now.temperature;
+		round.humidity = CLAMP (now.humidity, 0.0, 1.0);
+		round.rain = now.rain;
+		round.sun = now.sun;
+		lrg_ground_weather_init_from_surroundings (out, &round, MIN (sqrt (now.wind[0] * now.wind[0] + now.wind[2] * now.wind[2]), 100.0));
+		return self->weather_speed * 86400.0 / lrg_world_clock_get_day_length (clock);
+	}
+	out->temperature = self->temperature;
+	out->humidity = self->humidity;
+	out->rain = self->rain / 3.6e6;
+	out->snowfall = self->snowfall / 3.6e6;
+	out->sun = self->sun;
+	out->wind = self->wind;
+	return self->weather_speed;
+}
+
+static void
+step_weather (LrgGroundComponent *self,
+              gdouble             dt)
+{
+	LrgGroundWeather weather;
+	gdouble          speed;
+
+	self->raining = 0.0;
+	if (!self->weather)
+	{
+		/* it was switched off, or came with what was loaded */
+		if (lrg_ground_has_weather (self->ground))
+			lrg_ground_stop_weather (self->ground);
+		return;
+	}
+	speed = find_weather (self, &weather);
+	self->raining = weather.rain * 3.6e6;
+	(void) lrg_ground_weather_step (self->ground, &weather, dt * speed);
+}
+
 static void
 client_physics_changed (GObject          *client,
                         LrgDynamicsWorld *before,
@@ -832,8 +971,10 @@ client_post_step (GObject          *client,
 		return;
 	if (self->ejecta != NULL)
 		(void) lrg_ground_ejecta_step (self->ejecta, dt);
+	step_weather (self, dt);
 	(void) lrg_ground_step (self->ground, dt);
 	tell_changes (self, physics, FALSE);
+	tell_lift (self, physics, FALSE);
 }
 
 static const LrgPhysicsClientClass ground_client = {
@@ -898,6 +1039,7 @@ lrg_ground_component_load_state (LrgSimStateful  *stateful,
 {
 	LrgGroundComponent *self = LRG_GROUND_COMPONENT (stateful);
 	const gboolean      there = lrg_state_buffer_read_boolean (buffer);
+	gboolean            lifted;
 	g_autoptr(LrgGroundEjecta) ejecta = NULL;
 
 	if (!lrg_state_buffer_check (buffer, error))
@@ -916,11 +1058,20 @@ lrg_ground_component_load_state (LrgSimStateful  *stateful,
 		if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (ejecta), buffer, error))
 			return FALSE;
 	}
+	lifted = lrg_ground_has_weather (self->ground);
 	if (!lrg_state_buffer_check (buffer, error) || !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->ground), buffer, error))
 		return FALSE;
+	lifted |= lrg_ground_has_weather (self->ground);
+	/* a level without weather keeps the ruts and the snow, and they stay as they are */
+	if (!self->weather && lrg_ground_has_weather (self->ground))
+		lrg_ground_stop_weather (self->ground);
 	g_set_object (&self->ejecta, ejecta);
 	if (lrg_world3d_get_physics (self->world) != NULL)
+	{
 		tell_changes (self, lrg_world3d_get_physics (self->world), TRUE);
+		if (lifted)
+			tell_lift (self, lrg_world3d_get_physics (self->world), TRUE);
+	}
 	return TRUE;
 }
 
@@ -1026,6 +1177,15 @@ lrg_ground_component_get_property (GObject    *object,
 	case PROP_PRINTS: g_value_set_boolean (value, self->prints); break;
 	case PROP_SPRAY: g_value_set_float (value, self->spray); break;
 	case PROP_SHAPED: g_value_set_string (value, self->shaped); break;
+	case PROP_WEATHER: g_value_set_boolean (value, self->weather); break;
+	case PROP_OUTDOORS: g_value_set_boolean (value, self->outdoors); break;
+	case PROP_WEATHER_SPEED: g_value_set_float (value, self->weather_speed); break;
+	case PROP_TEMPERATURE: g_value_set_float (value, self->temperature); break;
+	case PROP_HUMIDITY: g_value_set_float (value, self->humidity); break;
+	case PROP_RAIN: g_value_set_float (value, self->rain); break;
+	case PROP_SNOWFALL: g_value_set_float (value, self->snowfall); break;
+	case PROP_SUN: g_value_set_float (value, self->sun); break;
+	case PROP_WIND: g_value_set_float (value, self->wind); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -1072,6 +1232,16 @@ lrg_ground_component_set_property (GObject      *object,
 		if (self->spray <= 0.0f && self->draw != NULL)
 			lrg_ground_spray_clear (_lrg_ground_draw_get_spray (self->draw));
 		return;
+	/* weather goes on with the ground that is there; the next step finds out */
+	case PROP_WEATHER: self->weather = g_value_get_boolean (value); return;
+	case PROP_OUTDOORS: self->outdoors = g_value_get_boolean (value); return;
+	case PROP_WEATHER_SPEED: self->weather_speed = g_value_get_float (value); return;
+	case PROP_TEMPERATURE: self->temperature = g_value_get_float (value); return;
+	case PROP_HUMIDITY: self->humidity = g_value_get_float (value); return;
+	case PROP_RAIN: self->rain = g_value_get_float (value); return;
+	case PROP_SNOWFALL: self->snowfall = g_value_get_float (value); return;
+	case PROP_SUN: self->sun = g_value_get_float (value); return;
+	case PROP_WIND: self->wind = g_value_get_float (value); return;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
 	}
 	/* another ground: it is made anew */
@@ -1169,7 +1339,7 @@ lrg_ground_component_update (LrgComponent *component,
 	LrgGroundComponent *self = LRG_GROUND_COMPONENT (component);
 
 	if (self->draw != NULL)
-		_lrg_ground_draw_advance (self->draw, (gdouble) delta);
+		_lrg_ground_draw_advance (self->draw, self->raining, (gdouble) delta);
 }
 
 static void
@@ -1340,6 +1510,92 @@ lrg_ground_component_class_init (LrgGroundComponentClass *klass)
 	 * Since: 0.47
 	 */
 	properties[PROP_SHAPED] = g_param_spec_string ("shaped", NULL, "What was shaped by hand (.rground)", NULL, rw);
+
+	/**
+	 * LrgGroundComponent:weather:
+	 *
+	 * Whether rain, sun, frost and snow work on it.  Off, it is as if there were none.
+	 * Switched off again, ruts and snow stay as they are; water and frost are gone.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_WEATHER] = g_param_spec_boolean ("weather", NULL, "Weather works on it", FALSE, rw);
+
+	/**
+	 * LrgGroundComponent:outdoors:
+	 *
+	 * Whether that is the weather of the level, when a life3d is in it: its hour, its
+	 * season and its storms, at the pace of its clock.  If not, or without a life3d, it is
+	 * what the properties from #LrgGroundComponent:temperature on say.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_OUTDOORS] = g_param_spec_boolean ("outdoors", NULL, "By the weather of the level", TRUE, rw);
+
+	/**
+	 * LrgGroundComponent:weather-speed:
+	 *
+	 * How many times faster weather works on it than it passes; 0: it stands still.
+	 * Only for the ground: the clock of the level does not know.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_WEATHER_SPEED] = g_param_spec_float ("weather-speed", NULL, "Times faster", 0.0f, 10000.0f, 1.0f, rw);
+
+	/**
+	 * LrgGroundComponent:temperature:
+	 *
+	 * Of the air, in kelvin, where the level does not say.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "Of the air (K)", 150.0f, 350.0f, 283.15f, rw);
+
+	/**
+	 * LrgGroundComponent:humidity:
+	 *
+	 * Of the air, where the level does not say.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_HUMIDITY] = g_param_spec_float ("humidity", NULL, "Of the air", 0.0f, 1.0f, 0.75f, rw);
+
+	/**
+	 * LrgGroundComponent:rain:
+	 *
+	 * Millimetres in an hour, where the level does not say.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_RAIN] = g_param_spec_float ("rain", NULL, "That falls (mm/h)", 0.0f, 500.0f, 0.0f, rw);
+
+	/**
+	 * LrgGroundComponent:snowfall:
+	 *
+	 * Millimetres of water in an hour that come down as snow, where the level does not
+	 * say; new snow lies some ten times as high.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_SNOWFALL] = g_param_spec_float ("snowfall", NULL, "Snow, as water (mm/h)", 0.0f, 500.0f, 0.0f, rw);
+
+	/**
+	 * LrgGroundComponent:sun:
+	 *
+	 * W/m2 of sunlight on the ground, where the level does not say; 1000 at the most.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_SUN] = g_param_spec_float ("sun", NULL, "Sunlight (W/m2)", 0.0f, 1500.0f, 0.0f, rw);
+
+	/**
+	 * LrgGroundComponent:wind:
+	 *
+	 * Metres in a second, where the level does not say.  It dries and cools.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_WIND] = g_param_spec_float ("wind", NULL, "Wind (m/s)", 0.0f, 60.0f, 2.0f, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -1355,6 +1611,11 @@ lrg_ground_component_init (LrgGroundComponent *self)
 	self->drawn = LRG_GROUND_DRAWING_ALL;
 	self->prints = TRUE;
 	self->spray = 1.0f;
+	self->outdoors = TRUE;
+	self->weather_speed = 1.0f;
+	self->temperature = 283.15f;
+	self->humidity = 0.75f;
+	self->wind = 2.0f;
 	self->patches = g_array_new (FALSE, FALSE, sizeof (Patch));
 	self->bodies = g_array_new (FALSE, FALSE, sizeof (guint));
 	self->known = g_array_new (FALSE, FALSE, sizeof (Known));
@@ -1472,7 +1733,11 @@ lrg_ground_component_reset (LrgGroundComponent *self)
 	g_return_if_fail (LRG_IS_GROUND_COMPONENT (self));
 	g_clear_object (&self->ejecta);
 	if (self->ground != NULL)
+	{
 		lrg_ground_clear (self->ground);
+		/* begins anew with the next step */
+		lrg_ground_stop_weather (self->ground);
+	}
 	/* what was thrown lies where nothing was thrown */
 	if (self->draw != NULL && _lrg_ground_draw_get_spray (self->draw) != NULL)
 		lrg_ground_spray_clear (_lrg_ground_draw_get_spray (self->draw));

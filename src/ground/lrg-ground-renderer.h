@@ -188,6 +188,22 @@ void lrg_ground_renderer_set_wetness (LrgGroundRenderer *self,
                                       gfloat             wetness);
 
 /**
+ * lrg_ground_renderer_set_rain:
+ * @self: an #LrgGroundRenderer
+ * @rain: mm/h that fall now
+ * @time: s, that goes on while it is to move
+ *
+ * The rings that drops make in water on ground with weather.  Nothing else: how wet the
+ * ground is, it has from the #LrgGround.
+ *
+ * Since: 0.47
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_ground_renderer_set_rain (LrgGroundRenderer *self,
+                                   gfloat             rain,
+                                   gdouble            time);
+
+/**
  * lrg_ground_renderer_set_field:
  * @self: an #LrgGroundRenderer
  * @x: m, middle of a rectangle

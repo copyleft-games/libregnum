@@ -30,6 +30,7 @@
 #include "lrg-ground-private.h"
 #include "lrg-ground-renderer-private.h"
 #include "lrg-ground-spray-private.h"
+#include "lrg-ground-weather.h"
 
 #define SOILS    ((guint) LRG_GROUND_SOILS)
 #define CORNERS  (42)
@@ -377,6 +378,22 @@ throw_lump (LrgGroundSpray *self,
 	self->flying++;
 }
 
+/* What is wet does not blow away: how much of the dust of @soil there is at a place. */
+static gfloat
+get_dry (LrgGroundSpray *self,
+         gdouble         x,
+         gdouble         z,
+         guint           soil)
+{
+	LrgGround    *ground = lrg_ground_renderer_get_ground (self->renderer);
+	LrgGroundDamp damp;
+
+	if (!lrg_ground_has_weather (ground) || !lrg_ground_get_damp (ground, x, z, &damp))
+		return 1.0f;
+	return CLAMP (1.0f - ((gfloat) damp.wetness - _lrg_ground_get_natural_wetness (ground, soil)) / 0.15f, 0.0f, 1.0f) *
+	       (damp.water > 0.0 ? 0.0f : 1.0f);
+}
+
 void
 lrg_ground_spray_throw (LrgGroundSpray *self,
                         const gdouble  *place,
@@ -418,7 +435,7 @@ lrg_ground_spray_throw (LrgGroundSpray *self,
 		gfloat goes[3];
 		guint  k;
 
-		self->dust_owed[soil] = MIN (self->dust_owed[soil] + mass * (gdouble) look.dust * 14.0, 6.0);
+		self->dust_owed[soil] = MIN (self->dust_owed[soil] + mass * (gdouble) (look.dust * get_dry (self, place[0], place[2], soil)) * 14.0, 6.0);
 		for (k = 0; k < 3; k++)
 		{
 			from[k] = (gfloat) place[k];
@@ -489,7 +506,7 @@ _lrg_ground_spray_cloud (LrgGroundSpray *self,
 		if (!(masses[soil] > 0.0) || !lrg_ground_renderer_get_look (self->renderer, soil, &look))
 			continue;
 		/* wet ground too: smoke and steam carry some of it */
-		n = MIN ((guint) (much * MAX (look.dust, 0.25f) * masses[soil] / all * MIN (60.0 + 60.0 * radius, 260.0)), self->puff_room);
+		n = MIN ((guint) (much * MAX (look.dust * get_dry (self, place[0], place[2], soil), 0.25f) * masses[soil] / all * MIN (60.0 + 60.0 * radius, 260.0)), self->puff_room);
 		if (n > 0 && self->cloud[soil] == NULL)
 			make_dust (self, soil, TRUE);
 		for (i = 0; i < n; i++)

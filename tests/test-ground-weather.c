@@ -659,6 +659,48 @@ test_snow (void)
 	g_assert_cmpfloat (lrg_ground_get_height (ground, 300.0, 300.0), ==, 0.0);
 }
 
+/* A column holds four layers.  Snow finds room where two of them are of one soil, and what lies
+ * there stays the same weight; where all four are others there is none, and the books say so. */
+static void
+test_snow_on_four (void)
+{
+	const guint soils[2][4] = {
+		{ LRG_GROUND_SOIL_LOAM, LRG_GROUND_SOIL_CLAY, LRG_GROUND_SOIL_LOAM, LRG_GROUND_SOIL_MUD },
+		{ LRG_GROUND_SOIL_SAND, LRG_GROUND_SOIL_CLAY, LRG_GROUND_SOIL_LOAM, LRG_GROUND_SOIL_MUD }
+	};
+	guint which;
+
+	for (which = 0; which < 2u; which++)
+	{
+		Bed                  bed = { 4, { 0, 0, 0, 0 }, { 0.2, 0.1, 0.05, 0.05 }, 0.0 };
+		g_autoptr(LrgGround) ground = NULL;
+		LrgGroundLayer       layers[4];
+		gdouble              loam[2] = { 0.0, 0.0 };
+		guint                n;
+		guint                i;
+
+		for (i = 0; i < 4u; i++)
+			bed.soils[i] = soils[which][i];
+		ground = make (0.1, &bed, TRUE);
+		/* somebody drove here, so it is a column of its own */
+		g_assert_cmpfloat (lrg_ground_dig (ground, 1.0, 1.0, 0.15, -0.01, NULL), >, 0.0);
+		n = lrg_ground_get_layers (ground, 1.6, 1.6, layers);
+		g_assert_cmpuint (n, ==, 4);
+		for (i = 0; i < n; i++)
+			loam[0] += layers[i].soil == LRG_GROUND_SOIL_LOAM ? layers[i].mass : 0.0;
+		pass (ground, sky (-5.0, 0.0, 2.0, 0.0, 2.0), 1.0);
+		n = lrg_ground_get_layers (ground, 1.6, 1.6, layers);
+		for (i = 0; i < n; i++)
+			loam[1] += layers[i].soil == LRG_GROUND_SOIL_LOAM ? layers[i].mass : 0.0;
+		g_assert_cmpuint (n, ==, 4);
+		g_assert_cmpfloat (fabs (loam[1] - loam[0]), <, 1e-6);
+		if (which == 0)
+			g_assert_cmpuint (layers[3].soil, ==, LRG_GROUND_SOIL_SNOW);
+		else
+			g_assert_cmpuint (layers[3].soil, ==, LRG_GROUND_SOIL_MUD);
+	}
+}
+
 /* Snow that the cover brings melts too, also where nothing touched it. */
 static void
 test_cover_melts (void)
@@ -1005,6 +1047,85 @@ test_caps (void)
 	g_assert_cmpuint (lrg_ground_get_weather_revision (ground, -1), >, 0);
 }
 
+/* Spread over many calls: the same comes of it, no call is long, and a state in the middle of
+ * a turn goes on as if there had been none */
+static void
+test_budget (void)
+{
+	Bed                  bed = { 1, { LRG_GROUND_SOIL_LOAM }, { 0.4 }, 0.0 };
+	g_autoptr(LrgGround) whole = make (0.1, &bed, TRUE);
+	g_autoptr(LrgGround) spread = make (0.1, &bed, TRUE);
+	g_autoptr(LrgGround) other = make (0.1, &bed, TRUE);
+	LrgGroundWeather     rain = sky (4.0, 12.0, 0.0, 0.0, 2.0);
+	LrgGroundWeather     snow = sky (-6.0, 0.0, 8.0, 0.0, 4.0);
+	LrgGroundWaterLedger one, two;
+	guint                i, k;
+	guint                between = 0;
+
+	g_assert_cmpuint (lrg_ground_get_weather_budget (spread), ==, 0);
+	lrg_ground_set_weather_budget (spread, 100);
+	lrg_ground_set_weather_budget (other, 100);
+	g_assert_cmpuint (lrg_ground_get_weather_budget (spread), ==, 100);
+	for (i = 0; i < 60u; i++)
+	{
+		(void) lrg_ground_press (whole, 0.1 * i, 1.0, 0.1, 0.1, 0.0, 60e3);
+		(void) lrg_ground_press (spread, 0.1 * i, 1.0, 0.1, 0.1, 0.0, 60e3);
+	}
+	for (i = 0; i < 4000u; i++)
+	{
+		const LrgGroundWeather *now = i < 2000u ? &rain : &snow;
+		const guint64           was = lrg_ground_get_weather_work (spread);
+
+		(void) lrg_ground_weather_step (whole, now, 2.0);
+		(void) lrg_ground_weather_step (spread, now, 2.0);
+		(void) lrg_ground_step (whole, 1.0 / 60.0);
+		(void) lrg_ground_step (spread, 1.0 / 60.0);
+		/* the rest of a row, the field, and a tile of mud and one of water at the most */
+		g_assert_cmpuint (lrg_ground_get_weather_work (spread) - was, <, 100u + 32u * 8u + 8u * 34u + 2u * 1024u);
+		if (i % 401u == 17u)
+		{
+			g_autoptr(GBytes) bytes = state_of (spread);
+			g_autoptr(GBytes) back = NULL;
+
+			g_assert_true (load (other, bytes, NULL));
+			back = state_of (other);
+			g_assert_true (g_bytes_equal (bytes, back));
+			for (k = 0; k < 7u; k++)
+			{
+				(void) lrg_ground_weather_step (spread, now, 2.0);
+				(void) lrg_ground_weather_step (other, now, 2.0);
+				(void) lrg_ground_step (spread, 1.0 / 60.0);
+				(void) lrg_ground_step (other, 1.0 / 60.0);
+				(void) lrg_ground_weather_step (whole, now, 2.0);
+				(void) lrg_ground_step (whole, 1.0 / 60.0);
+			}
+			g_clear_pointer (&bytes, g_bytes_unref);
+			g_clear_pointer (&back, g_bytes_unref);
+			bytes = state_of (spread);
+			back = state_of (other);
+			g_assert_true (g_bytes_equal (bytes, back));
+			between++;
+		}
+		if (i % 500u == 0)
+		{
+			g_assert_true (lrg_ground_balances (spread));
+			g_assert_true (lrg_ground_water_balances (spread));
+		}
+	}
+	g_assert_cmpuint (between, >, 5);
+	while (lrg_ground_weather_step (whole, &snow, 0.0))
+		;
+	while (lrg_ground_weather_step (spread, &snow, 0.0))
+		;
+	g_assert_true (lrg_ground_get_water_ledger (whole, &one));
+	g_assert_true (lrg_ground_get_water_ledger (spread, &two));
+	g_test_message ("rained %.0f and %.0f kg; %.3f and %.3f m high beside the rut", one.rained, two.rained,
+	                lrg_ground_get_height (whole, 2.0, 2.5), lrg_ground_get_height (spread, 2.0, 2.5));
+	g_assert_cmpfloat_with_epsilon (one.rained, two.rained, 0.02 * one.rained);
+	g_assert_cmpfloat_with_epsilon (lrg_ground_get_height (whole, 2.0, 2.5), lrg_ground_get_height (spread, 2.0, 2.5), 0.01);
+	g_assert_cmpfloat_with_epsilon (lrg_ground_get_height (whole, 2.0, 1.0), lrg_ground_get_height (spread, 2.0, 1.0), 0.02);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1019,6 +1140,7 @@ main (int   argc,
 	g_test_add_func ("/ground-weather/ruts-close", test_ruts_close);
 	g_test_add_func ("/ground-weather/puddles", test_puddles);
 	g_test_add_func ("/ground-weather/snow", test_snow);
+	g_test_add_func ("/ground-weather/snow-on-four-layers", test_snow_on_four);
 	g_test_add_func ("/ground-weather/cover-melts", test_cover_melts);
 	g_test_add_func ("/ground-weather/ice", test_ice);
 	g_test_add_func ("/ground-weather/frost", test_frost);
@@ -1026,5 +1148,6 @@ main (int   argc,
 	g_test_add_func ("/ground-weather/state", test_state);
 	g_test_add_func ("/ground-weather/damaged", test_damaged);
 	g_test_add_func ("/ground-weather/caps", test_caps);
+	g_test_add_func ("/ground-weather/budget", test_budget);
 	return g_test_run ();
 }
