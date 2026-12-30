@@ -758,6 +758,7 @@
 #include "ground/lrg-ground-blast.h"
 #include "ground/lrg-ground-weather.h"
 #include "automotive/lrg-car-state.h"
+#include "automotive/lrg-crumple.h"
 #include "automotive/lrg-gauge.h"
 #include "automotive/lrg-gauge-set.h"
 #include "automotive/lrg-gauge-component.h"

@@ -747,6 +747,7 @@ PUBLIC_HEADERS := \
 	src/ground/lrg-ground-blast.h \
 	src/ground/lrg-ground-weather.h \
 	src/automotive/lrg-car-state.h \
+	src/automotive/lrg-crumple.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
 	src/automotive/lrg-gauge-component.h \
@@ -2124,6 +2125,7 @@ SOURCES := \
 	src/ground/lrg-ground-blast.c \
 	src/ground/lrg-ground-weather.c \
 	src/automotive/lrg-car-system.c \
+	src/automotive/lrg-crumple.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \
 	src/automotive/lrg-gauge-component.c \
