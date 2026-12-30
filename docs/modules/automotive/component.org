@@ -149,6 +149,7 @@ On the entity of the ground's body, or on one above it; the nearest counts. Grou
 |----------+-------+----------+--|
 | =friction= | 0 to 10 | 1 | how it grips beside dry asphalt |
 | =slide-friction= | 0 to 1 | 0: as the tire has it | how much of that is left when a tire slides |
+| =firm= | 0 to 1 | 0: judged by the friction | that it holds together although it grips little, as oil, paint and hot rubber do: tires mark it and smoke on it. It changes no force |
 | =wetness= | 0 to 1 | 0 | how much water stands on it |
 
 Guesses to begin with: wet asphalt 0.7, gravel 0.6, packed snow 0.3, ice 0.1. The car of the tests stops from 54 km/h in 13 m at 1, and in 78 m at 0.15.

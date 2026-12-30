@@ -379,7 +379,7 @@ nodes:
     visual: {kind: primitive, primitive: cube, material: vehicles/stage/wet.rmat, params: {size_x: 1.7, size_y: 0.004, size_z: 3.4}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.85, 0.002, 1.7]}]}
     components:
-      - {type: drive-surface3d, props: {friction: 0.22, wetness: 1}}
+      - {type: drive-surface3d, props: {friction: 0.22, wetness: 1, firm: 1}}
   - name: Dragster
     transform: {location: [0, 0, -2.75]}
     prefab: {source: vehicles/dragster/dragster.rprefab, storage: reference}
@@ -388,6 +388,7 @@ nodes:
         components:
           - {type: vehicle-sound3d, props: {exhaust-length: 0.9, silencer: 0.05, layout: v-cross, seed: 5}}
           - {type: tire-marks3d, props: {max-pieces: 16384}}
+          - {type: tire-smoke3d}
   - name: Hatchback
     transform: {location: [0, 0, 2.75]}
     prefab: {source: vehicles/hatchback/hatchback.rprefab, storage: reference}
@@ -396,3 +397,4 @@ nodes:
         components:
           - {type: vehicle-sound3d, props: {exhaust-length: 3.4, silencer: 0.6, seed: 3}}
           - {type: tire-marks3d, props: {max-pieces: 16384}}
+          - {type: tire-smoke3d}

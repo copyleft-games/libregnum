@@ -977,11 +977,13 @@ feel_ground (LrgMotorVehicle *self,
 	under->what.friction = 1.0;
 	under->what.slide_friction = 0.0;
 	under->what.wetness = 0.0;
+	under->what.firm = 0.0;
 	if (self->ground != NULL)
 		self->ground (self, &at, &under->what, self->ground_data);
 	under->what.friction = tame (under->what.friction, 0.0, 10.0);
 	under->what.slide_friction = tame (under->what.slide_friction, 0.0, 1.0);
 	under->what.wetness = tame (under->what.wetness, 0.0, 1.0);
+	under->what.firm = tame (under->what.firm, 0.0, 1.0);
 }
 
 /* ==========================================================================
@@ -2185,6 +2187,7 @@ lrg_motor_vehicle_get_ground (LrgMotorVehicle *self,
 	out->friction = 1.0;
 	out->slide_friction = 0.0;
 	out->wetness = 0.0;
+	out->firm = 0.0;
 	if (axle >= self->n_axles || side >= SIDES || !self->axles[axle].wheels[side].now.on_ground)
 		return FALSE;
 	*out = self->axles[axle].wheels[side].under.what;
