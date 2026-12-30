@@ -743,6 +743,65 @@ lrg_ground_get_layers (LrgGround      *self,
 	return c->n;
 }
 
+void
+_lrg_ground_read (LrgGround     *self,
+                  gint           column,
+                  gint           row,
+                  guint          n_x,
+                  guint          n_z,
+                  LrgGroundCell *cells)
+{
+	guint i;
+	guint k;
+
+	for (k = 0; k < n_z; k++)
+	{
+		const gint  z = row + (gint) k;
+		const gint  tz = floor_div (z, TILE);
+		const Tile *tile = NULL;
+
+		for (i = 0; i < n_x; i++)
+		{
+			const gint     x = column + (gint) i;
+			const gint     tx = floor_div (x, TILE);
+			LrgGroundCell *cell = &cells[k * n_x + i];
+			Column         spare;
+			const Column  *c = &spare;
+
+			/* the same one for all of its columns */
+			if (i == 0 || x == tx * TILE)
+				tile = find_tile (self, tx, tz);
+			memset (cell, 0, sizeof *cell);
+			if (tile != NULL)
+			{
+				c = &tile->columns[(z - tz * TILE) * TILE + (x - tx * TILE)];
+				cell->touched = (tile->touched[z - tz * TILE] >> (x - tx * TILE)) & 1u;
+			}
+			else
+				make_column (self, x, z, &spare);
+			cell->height = (gfloat) top_of (c);
+			cell->natural = c->natural;
+			cell->soil = cell->below = G_MAXUINT8;
+			if (c->n > 0)
+			{
+				const Layer *top = &c->layers[c->n - 1u];
+
+				cell->soil = c->soils[c->n - 1u];
+				cell->thickness = top->thickness;
+				cell->density = (gfloat) ((gdouble) top->mass / (MG * self->area * top->thickness));
+			}
+			if (c->n > 1u)
+				cell->below = c->soils[c->n - 2u];
+		}
+	}
+}
+
+guint
+_lrg_ground_get_revision (LrgGround *self)
+{
+	return self->revision;
+}
+
 /* ==== standing on it ==== */
 
 typedef LrgGroundPrint Print;

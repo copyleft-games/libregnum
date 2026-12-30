@@ -2686,6 +2686,52 @@ lrg_joint_post_solve (LrgPhysicsConstraint *constraint,
 	}
 }
 
+/* Where its impulses are, in the order in which a state has them */
+static void
+find_pushes (LrgJoint *self,
+             gfloat  **at)
+{
+	guint n = 0, i;
+
+	for (i = 0; i < 3; i++)
+	{
+		at[n++] = &self->translation_part[i].total_lambda;
+		at[n++] = &self->motor_translation_part[i].total_lambda;
+		at[n++] = &self->motor_rotation_part[i].total_lambda;
+		at[n++] = &self->point_part.total_lambda[i];
+		at[n++] = &self->rotation_part.total_lambda[i];
+	}
+	at[n++] = &self->swing_twist.swing_y.total_lambda;
+	at[n++] = &self->swing_twist.swing_z.total_lambda;
+	at[n++] = &self->swing_twist.twist.total_lambda;
+	at[n++] = &self->distance_part.total_lambda;
+	g_assert (n == LRG_JOINT_N_PUSHES);
+}
+
+void
+_lrg_joint_get_pushes (LrgJoint *self,
+                       gfloat   *out)
+{
+	gfloat *at[LRG_JOINT_N_PUSHES];
+	guint   i;
+
+	find_pushes (self, at);
+	for (i = 0; i < LRG_JOINT_N_PUSHES; i++)
+		out[i] = *at[i];
+}
+
+void
+_lrg_joint_set_pushes (LrgJoint     *self,
+                       const gfloat *pushes)
+{
+	gfloat *at[LRG_JOINT_N_PUSHES];
+	guint   i;
+
+	find_pushes (self, at);
+	for (i = 0; i < LRG_JOINT_N_PUSHES; i++)
+		*at[i] = pushes[i];
+}
+
 static void
 lrg_joint_reset_warm_start (LrgPhysicsConstraint *constraint)
 {

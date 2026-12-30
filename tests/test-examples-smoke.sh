@@ -85,6 +85,7 @@ WINDOW_CASES=(
 	'cutscene-demo|--shots OUT/shots --frames 31 --every 30|shots/cutscene-0000.png shots/cutscene-0030.png'
 	'realtime-showcase|--frames 2 --size 90 --out OUT|frame-0001.png frame-0002.png'
 	'sculpt-head|--out OUT/head.png|head.png'
+	'ground-look|--out OUT ruts-clay|ruts-clay.png'
 	'procedural-gallery|--out OUT --size 48 --engine|engine.png'
 )
 

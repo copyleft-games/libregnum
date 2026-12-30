@@ -65,7 +65,7 @@ LrgHydraulics * lrg_hydraulics_component_get_circuit (LrgHydraulicsComponent *se
  *
  * `cylinder3d` in levels: a cylinder between its entity and another one. The nearest body
  * at each of them, or above it, is pushed. Entities below it that are named `barrel` and
- * `rod` are put along it, with their x to the other end.
+ * `rod` are put along it, with their x to the other end and their z as it was.
  *
  * Since: 0.47
  */

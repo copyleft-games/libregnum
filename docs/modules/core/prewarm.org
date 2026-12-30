@@ -92,6 +92,8 @@ loading_update (MyGame *game)
 | =LrgHorizonRing= | the upload of its built static batch |
 | =LrgTireMarksComponent= | the shader of its marks (0.46.0) |
 | =LrgTireSmokeComponent= | the shader of its smoke (0.46.0) |
+| =LrgGroundRenderer= | its two shaders, the grain of soils and the grids (0.47.0) |
+| =LrgGroundSpray= | the shaders and the mesh of its lumps, and the shader of its dust (0.47.0) |
 | =LrgVoxelRenderer= | the chunk material (default or the set shader), the block atlas, and the upload of every chunk already meshed (0.15.0) |
 | =LrgSphere3D=, =LrgCylinder3D=, =LrgCone3D= | the shared mesh of their parameters, in the current context |
 | =LrgTorus3D=, =LrgIcoSphere3D= | their generated mesh |

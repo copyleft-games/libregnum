@@ -281,6 +281,8 @@ TEST_SOURCES := \
 	test-vehicle-sound.c \
 	test-vehicle-effects.c \
 	test-machine-level.c \
+	test-machine-models.c \
+	test-hydraulics-level.c \
 	test-circuit-random.c \
 	test-circuit-protect.c \
 	test-wiring.c \
@@ -298,6 +300,7 @@ TEST_SOURCES := \
 	test-ground-tool-level.c \
 	test-track-drive.c \
 	test-ground-level.c \
+	test-ground-render.c \
 	test-vehicle-soil.c \
 	test-electric-heat.c \
 	test-electric-water.c \

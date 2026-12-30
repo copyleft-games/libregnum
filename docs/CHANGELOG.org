@@ -24,6 +24,11 @@ The second part of [[file:epics/wheels-and-ground.org][Wheels and Ground]].
 - *Ground that gives* ([[file:modules/ground/index.org][ground]]): =ground3d= and =ground-patch3d= lay sand, gravel, loam, clay, mud and snow in a level, flat or over a terrain. =LrgGround= keeps them in layers, counts whole milligrams, and lets steep slopes slide.
 - *Wheels sink in* ([[file:modules/ground/tires-in-soil.org][page]]): ruts, drag, digging in, and more pull with less air. The switch =ground= takes it away from a vehicle, a level or a project.
 - *Blades and buckets* ([[file:modules/ground/tools.org][page]]): =lrg_ground_move_edge()= cuts, pushes and fills, =lrg_ground_feel_edge()= gives the force by the earthmoving equation, with the heap that is really there.
+- *In a level* ([[file:modules/ground/tools.org::#ground-tools-level][page]]): =ground-tool3d= is a blade or a bucket on a body, that carries what it cut and spills it.
+- *Tracks* ([[file:modules/automotive/tracks.org][page]]): =LrgTrackDrive= and =track-drive3d= carry 20 tonnes over soft ground, turn by their levers, and pull until the soil shears.
+- *Oil that pushes* ([[file:modules/machine/hydraulics.org][page]]): =LrgHydraulics= works out pumps, levers, cylinders, motors, gas and leaks together; =hydraulics3d= and =cylinder3d= put it between the bodies of a level.
+- *Drawn ground* ([[file:modules/ground/drawing.org][page]]): =LrgGroundRenderer= draws ruts, heaps and prints of treads by soil and layer, =LrgGroundSpray= what flies from the wheels.
+- *Three machines more* ([[file:modules/automotive/models.org][page]]): a 4x4 with solid axles, a bulldozer and an excavator, with =*.machine.yaml= for how their parts move.
 - *Heights changed in place*: =lrg_dynamics_world_set_heights()= gives a heightfield other heights, and what lies elsewhere on it sleeps on.
 - *Fix*: a shape that meets more than 64 triangles of a heightfield or a mesh lost the contacts found last, and could lean or sink on that side. Results of such scenes change; all others stay the same to the bit.
 - *Fix*: a ray exactly through a corner of a heightfield's grid, or along its rim, could pass through it.

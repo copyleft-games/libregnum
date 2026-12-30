@@ -37,4 +37,12 @@ G_GNUC_INTERNAL void     _lrg_joint_set_frame_a  (LrgJoint     *self,
 G_GNUC_INTERNAL void     _lrg_joint_set_reeled   (LrgJoint *self,
                                                   gboolean  reeled);
 
+/* What it pushed with in the last substep, with which the next one begins. A state for
+ * rollback needs it: without it a machine goes on almost the same, and not the same. */
+#define LRG_JOINT_N_PUSHES 19
+G_GNUC_INTERNAL void     _lrg_joint_get_pushes   (LrgJoint     *self,
+                                                  gfloat       *out);
+G_GNUC_INTERNAL void     _lrg_joint_set_pushes   (LrgJoint     *self,
+                                                  const gfloat *pushes);
+
 G_END_DECLS

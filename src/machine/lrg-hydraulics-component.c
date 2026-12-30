@@ -19,6 +19,7 @@
 #include "../physics/lrg-body-state-private.h"
 #include "../physics/lrg-contact-solver.h"
 #include "../physics/lrg-dynamics.h"
+#include "../physics/lrg-joint-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
 #include "../save/lrg-save-context.h"
@@ -36,6 +37,7 @@
 #define OPEN_AT       20e5          /* Pa across a lever at its most speed; a guess */
 #define THROUGH       0.6           /* of a hole */
 #define FROM_ENDS     0.003         /* m that it keeps off its own ends */
+#define MOST_JOINTS   4096u
 #define MOST          48u           /* cylinders of a circuit: each has two lines, a tank and a feed more */
 
 enum
@@ -230,6 +232,7 @@ struct _LrgCylinderComponent
 	gfloat                  most_speed;
 	gfloat                  lever;
 	gfloat                  leak;       /* mm2 */
+	gboolean                aims;
 
 	LrgHydraulicsComponent *owner;      /* while it is in its circuit; it lets go first */
 	guint                   id;
@@ -298,6 +301,7 @@ enum
 	CYLINDER_PROP_MOST_SPEED,
 	CYLINDER_PROP_LEVER,
 	CYLINDER_PROP_LEAK,
+	CYLINDER_PROP_AIMS,
 	CYLINDER_PROP_LENGTH,
 	CYLINDER_PROP_FORCE,
 	CYLINDER_PROP_PRESSURE,
@@ -653,6 +657,24 @@ is_same (LrgHydraulicsComponent *self,
 	return TRUE;
 }
 
+/* How far a spool opens: a valve before it keeps what is lost across it the same, so that
+ * a lever asks for a speed, whatever hangs on the cylinder */
+static gdouble
+get_opening (LrgHydraulicsComponent *self,
+             LrgCylinderComponent   *is)
+{
+	const gdouble       lever = (gdouble) is->lever;
+	const guint         in = lever > 0.0 ? 0 : 1;
+	LrgHydraulicReading feed, side[2];
+	gdouble             across;
+
+	if (lever == 0.0 || !lrg_hydraulics_read (self->circuit, self->feed, &feed) || !lrg_hydraulics_read (self->circuit, is->hose[0], &side[0]) ||
+	    !lrg_hydraulics_read (self->circuit, is->hose[1], &side[1]))
+		return lever;
+	across = MAX (feed.pressure - side[in].pressure, side[1 - in].pressure);
+	return across > OPEN_AT ? lever * sqrt (OPEN_AT / across) : lever;
+}
+
 static void
 before_substep (LrgDynamicsWorld       *physics,
                 gfloat                  dt,
@@ -673,7 +695,7 @@ before_substep (LrgDynamicsWorld       *physics,
 		/* the speed that it had in the last step is the best guess for this one */
 		is->push->speed = is->was > 0.0 ? (length - is->was) / (gdouble) dt : 0.0;
 		is->was = length;
-		(void) lrg_hydraulics_set_opening (self->circuit, is->spool, (gdouble) is->lever);
+		(void) lrg_hydraulics_set_opening (self->circuit, is->spool, get_opening (self, is));
 		(void) lrg_hydraulics_set_leak (self->circuit, is->hose[0], 1e-6 * (gdouble) is->leak);
 		(void) lrg_hydraulics_set_cylinder (self->circuit, is->id, CLAMP (length - (gdouble) is->shortest, 0.0, (gdouble) is->stroke), is->push->speed);
 	}
@@ -740,6 +762,7 @@ client_pre_step (GObject          *client,
 {
 	LrgHydraulicsComponent *self = LRG_HYDRAULICS_COMPONENT (client);
 	g_autoptr(GPtrArray)    those = NULL;
+	guint                   i, k;
 
 	(void) dt;
 	if (!lrg_component_get_enabled (LRG_COMPONENT (self)))
@@ -759,37 +782,66 @@ client_pre_step (GObject          *client,
 		make_circuit (self, those);
 	if (self->saved != NULL)
 		put_saved (self);
+	/* what rests on oil may sleep until somebody pulls a lever or cuts a hose */
+	for (i = 0; i < self->cylinders->len; i++)
+	{
+		const LrgCylinderComponent *is = g_ptr_array_index (self->cylinders, i);
+
+		if (is->push != NULL && (is->lever != 0.0f || is->leak > 0.0f))
+			for (k = 0; k < 2u; k++)
+				(void) lrg_dynamics_world_wake_body (physics, is->bodies[k], NULL);
+	}
 }
 
-/* From one end to the other, as the bodies are drawn */
+/* Its x to the other end, and its z as near as can be to where it was: that is the pin */
 static void
 put_look (LrgEntity3D  *entity,
           const gfloat *at,
           const gfloat *to)
 {
-	const gfloat x = to[0] - at[0], y = to[1] - at[1], z = to[2] - at[2];
-	const gfloat length = sqrtf (x * x + y * y + z * z);
-	gfloat       q[4];
+	const gfloat right[3] = { 0.0f, 0.0f, 1.0f };
+	gfloat       q[4], x[3], y[3], z[3], size, along;
+	guint        k;
 
-	if (entity == NULL || !(length > 1e-5f))
+	if (entity == NULL)
 		return;
-	/* the shortest turn from x to that way; straight back is half a turn about y */
-	q[0] = 0.0f;
-	q[1] = -z / length;
-	q[2] = y / length;
-	q[3] = 1.0f + x / length;
-	if (q[3] < 1e-5f)
+	for (k = 0; k < 3u; k++)
+		x[k] = to[k] - at[k];
+	size = sqrtf (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+	if (!(size > 1e-5f))
+		return;
+	lrg_entity3d_get_world_rotation (entity, q);
+	turn (q, right, FALSE, z);
+	for (k = 0; k < 3u; k++)
+		x[k] /= size;
+	along = x[0] * z[0] + x[1] * z[1] + x[2] * z[2];
+	for (k = 0; k < 3u; k++)
+		z[k] -= along * x[k];
+	size = sqrtf (z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+	if (size < 1e-3f)
+		return;
+	for (k = 0; k < 3u; k++)
+		z[k] /= size;
+	y[0] = z[1] * x[2] - z[2] * x[1];
+	y[1] = z[2] * x[0] - z[0] * x[2];
+	y[2] = z[0] * x[1] - z[1] * x[0];
+	/* the turn with those three as its axes, from its largest part */
 	{
-		q[1] = 1.0f;
-		q[2] = q[3] = 0.0f;
-	}
-	else
-	{
-		const gfloat size = sqrtf (q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+		const gfloat parts[4] = { 1.0f + x[0] - y[1] - z[2], 1.0f - x[0] + y[1] - z[2], 1.0f - x[0] - y[1] + z[2], 1.0f + x[0] + y[1] + z[2] };
+		const gfloat sums[4][4] = {
+			{ parts[0], y[0] + x[1], z[0] + x[2], y[2] - z[1] },
+			{ y[0] + x[1], parts[1], z[1] + y[2], z[0] - x[2] },
+			{ z[0] + x[2], z[1] + y[2], parts[2], x[1] - y[0] },
+			{ y[2] - z[1], z[0] - x[2], x[1] - y[0], parts[3] }
+		};
+		guint best = 0;
 
-		q[1] /= size;
-		q[2] /= size;
-		q[3] /= size;
+		for (k = 1; k < 4u; k++)
+			if (parts[k] > parts[best])
+				best = k;
+		size = 0.5f / sqrtf (parts[best]);
+		for (k = 0; k < 4u; k++)
+			q[k] = sums[best][k] * size;
 	}
 	lrg_entity3d_set_world_position (entity, at);
 	lrg_entity3d_set_world_rotation (entity, q);
@@ -816,6 +868,12 @@ client_interpolate (GObject          *client,
 			continue;
 		lrg_entity3d_get_world_position (entity, from);
 		lrg_entity3d_get_world_position (other, to);
+		if (is->aims)
+		{
+			put_look (entity, from, to);
+			put_look (other, to, from);
+			continue;
+		}
 		put_look (lrg_entity3d_find_child (entity, "barrel", FALSE), from, to);
 		put_look (lrg_entity3d_find_child (entity, "rod", FALSE), to, from);
 	}
@@ -877,6 +935,38 @@ lrg_cylinder_component_world_exited (LrgComponent *component,
 
 /* ==== saving ==== */
 
+/* The joints between bodies that its cylinders push, in the order of the world */
+static GPtrArray *
+list_joints (LrgHydraulicsComponent *self)
+{
+	GPtrArray  *out = g_ptr_array_new ();
+	const guint n = self->physics != NULL ? lrg_dynamics_world_get_constraint_count (self->physics) : 0;
+	guint       i, j, k, l;
+
+	for (i = 0; i < n; i++)
+	{
+		LrgPhysicsConstraint *is = lrg_dynamics_world_get_constraint (self->physics, i);
+		guint                 ends[2];
+		gboolean              ours = FALSE;
+
+		if (!LRG_IS_JOINT (is))
+			continue;
+		ends[0] = lrg_physics_constraint_get_body_a (is);
+		ends[1] = lrg_physics_constraint_get_body_b (is);
+		for (j = 0; !ours && j < self->cylinders->len; j++)
+		{
+			const LrgCylinderComponent *cylinder = g_ptr_array_index (self->cylinders, j);
+
+			for (k = 0; cylinder->push != NULL && k < 2u; k++)
+				for (l = 0; l < 2u; l++)
+					ours = ours || cylinder->bodies[k] == ends[l];
+		}
+		if (ours)
+			g_ptr_array_add (out, is);
+	}
+	return out;
+}
+
 static const gchar *
 lrg_hydraulics_component_get_state_id (LrgSimStateful *stateful)
 {
@@ -889,6 +979,7 @@ lrg_hydraulics_component_save_state (LrgSimStateful *stateful,
                                      LrgStateBuffer *buffer)
 {
 	LrgHydraulicsComponent *self = LRG_HYDRAULICS_COMPONENT (stateful);
+	g_autoptr(GPtrArray)    joints = list_joints (self);
 	guint                   i, k;
 
 	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
@@ -913,6 +1004,15 @@ lrg_hydraulics_component_save_state (LrgSimStateful *stateful,
 			lrg_state_buffer_write_double (buffer, is->push->impulse[k]);
 		lrg_state_buffer_write_double (buffer, is->was);
 	}
+	lrg_state_buffer_write_uint32 (buffer, joints->len);
+	for (i = 0; i < joints->len; i++)
+	{
+		gfloat pushes[LRG_JOINT_N_PUSHES];
+
+		_lrg_joint_get_pushes (g_ptr_array_index (joints, i), pushes);
+		for (k = 0; k < LRG_JOINT_N_PUSHES; k++)
+			lrg_state_buffer_write_float (buffer, pushes[k]);
+	}
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->circuit), buffer);
 }
 
@@ -936,7 +1036,10 @@ lrg_hydraulics_component_load_state (LrgSimStateful  *stateful,
 	const gboolean            running = lrg_state_buffer_read_boolean (buffer);
 	const guint32             n = lrg_state_buffer_read_uint32 (buffer);
 	g_autofree CylinderState *states = NULL;
+	g_autofree gfloat        *pushes = NULL;
+	g_autoptr(GPtrArray)      joints = NULL;
 	gboolean                  sane;
+	guint                     n_joints = 0;
 	guint                     i, k;
 
 	if (!lrg_state_buffer_check (buffer, error))
@@ -968,6 +1071,17 @@ lrg_hydraulics_component_load_state (LrgSimStateful  *stateful,
 		is->was = lrg_state_buffer_read_double (buffer);
 		sane = sane && is->was >= 0.0 && is->was <= 1e6;
 	}
+	if (sane && n > 0)
+	{
+		n_joints = lrg_state_buffer_read_uint32 (buffer);
+		sane = n_joints <= MOST_JOINTS;
+		pushes = g_new0 (gfloat, MAX (sane ? n_joints : 0u, 1u) * LRG_JOINT_N_PUSHES);
+		for (i = 0; sane && i < n_joints * LRG_JOINT_N_PUSHES; i++)
+		{
+			pushes[i] = lrg_state_buffer_read_float (buffer);
+			sane = fabsf (pushes[i]) <= 1e12f;
+		}
+	}
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	if (!sane)
@@ -992,6 +1106,11 @@ lrg_hydraulics_component_load_state (LrgSimStateful  *stateful,
 		memcpy (mine->push->impulse, is->impulse, sizeof is->impulse);
 		mine->was = is->was;
 	}
+	/* the joints of a level that was just opened may not be there yet; then they begin
+	 * without, which is not the same to the bit but holds as well */
+	joints = list_joints (self);
+	for (i = 0; joints->len == n_joints && i < n_joints; i++)
+		_lrg_joint_set_pushes (g_ptr_array_index (joints, i), pushes + i * LRG_JOINT_N_PUSHES);
 	self->running = running;
 	return TRUE;
 }
@@ -1314,6 +1433,9 @@ lrg_cylinder_component_get_property (GObject    *object,
 	case CYLINDER_PROP_LEAK:
 		g_value_set_float (value, self->leak);
 		break;
+	case CYLINDER_PROP_AIMS:
+		g_value_set_boolean (value, self->aims);
+		break;
 	case CYLINDER_PROP_LENGTH:
 		(void) lrg_cylinder_component_read (self, &now);
 		g_value_set_float (value, (gfloat) now.length);
@@ -1366,6 +1488,9 @@ lrg_cylinder_component_set_property (GObject      *object,
 		return;
 	case CYLINDER_PROP_LEAK:
 		self->leak = g_value_get_float (value);
+		return;
+	case CYLINDER_PROP_AIMS:
+		self->aims = g_value_get_boolean (value);
 		return;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1467,6 +1592,15 @@ lrg_cylinder_component_class_init (LrgCylinderComponentClass *klass)
 	 * Since: 0.47
 	 */
 	cylinder_properties[CYLINDER_PROP_LEAK] = g_param_spec_float ("leak", NULL, "Hole in its hose (mm2)", 0.0f, 10000.0f, 0.0f, rw);
+	/**
+	 * LrgCylinderComponent:aims:
+	 *
+	 * Turns its entity, and the one at its other end, so that the x of each points to the
+	 * other: for models where these are the barrel and the rod.
+	 *
+	 * Since: 0.47
+	 */
+	cylinder_properties[CYLINDER_PROP_AIMS] = g_param_spec_boolean ("aims", NULL, "Its ends are barrel and rod", FALSE, rw);
 	/**
 	 * LrgCylinderComponent:length:
 	 *

@@ -195,6 +195,7 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:examples/bed.org][Somebody Falls on a Bed]]* - Somebody stumbles over a stool, falls on a bed and gets up again (0.45)
 - *[[file:examples/cushions.org][What Is in a Pillow]]* - Pillows, mattresses, a blanket, balls and an air bed, with what is measured of them (0.45)
 - *[[file:examples/corner-drift.org][Tight Turns and a Drift]]* - One car corners with grip, another one sideways, by pedals and wheel alone (0.46)
+- *[[file:examples/ground-look.org][Ruts, Heaps and Holes]]* - Wheels in sand, gravel, loam, clay, mud and snow, and pictures of what they leave (0.47)
 - *[[file:examples/drag-race.org][A Drag Race]]* - Burnout, lights, a quarter mile, and a nose that the torque lifts (0.46)
 - *[[file:examples/springs.org][What Bends Springs Back]]* - Bars, coil springs, blocks, a cushion, a pressed ball and a hundred curled strands (0.45)
 - *[[file:examples/softspeed.org][How Long a Soft Level Takes]]* - Measures a step of a level with soft things, by the clock, by threads and in instructions (0.45)

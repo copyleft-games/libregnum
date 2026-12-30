@@ -1,0 +1,59 @@
+#+title: Ruts, Heaps and Holes
+#+description: examples/ground-look.c: what wheels and spades leave in six soils, as pictures
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-29T22:00:00-05:00
+#+updated: 2026-12-29T22:00:00-05:00
+#+version: 0.47
+
+* Ruts, Heaps and Holes
+:PROPERTIES:
+:CUSTOM_ID: ground-look
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Ruts, Heaps and Holes
+#+end_quote
+
+A quarter of a car is rolled over soil, soil is dug and poured, and a low sun shines on what is left. The ground is an =LrgGround=, drawn by an =LrgGroundRenderer=; the program draws nothing of a rut itself.
+
+[[file:images/ground-look.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: ground-look-build
+:END:
+It opens no window that anybody sees.
+
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/ground-look --out pictures
+build/release/examples/ground-look --out pictures ruts-clay hole
+build/release/examples/ground-look --self-test
+#+end_src
+
+| Picture | What is on it |
+|---------+---------------|
+| =ruts-sand=, =ruts-gravel=, =ruts-loam=, =ruts-clay=, =ruts-mud=, =ruts-snow= | two ruts of a car, and one across |
+| =heap= | sand and gravel, poured on loam |
+| =hole= | a hole through loam into clay, with the soil beside it |
+| =lanes= | one track over all six soils |
+| =grass= | ruts in a meadow that a shader of the program draws |
+| =spin= | a wheel that digs itself in, and what it throws |
+
+=--self-test= draws small ones and fails when there is nothing on one of them; it ends with 77 where nothing can be drawn.
+
+** Where to look
+:PROPERTIES:
+:CUSTOM_ID: ground-look-how
+:END:
+- =roll()= is a wheel without a vehicle: it feels the ground, rolls, prints its tread and throws.
+- =meadow_open()= and =meadow_draw()= cut a terrain of one's own where the ground is drawn.
+- =take()= is the order of a picture: update, shadows, lights, sky, terrain, ground, spray.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: ground-look-see-also
+:END:
+- [[file:../modules/ground/drawing.org][How ground is drawn]]
+- [[file:corner-drift.org][Tight Turns and a Drift]]

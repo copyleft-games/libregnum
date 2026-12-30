@@ -740,6 +740,8 @@ PUBLIC_HEADERS := \
 	src/ground/lrg-ground-tool.h \
 	src/ground/lrg-ground-component.h \
 	src/ground/lrg-ground-tool-component.h \
+	src/ground/lrg-ground-renderer.h \
+	src/ground/lrg-ground-spray.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
 	src/automotive/lrg-vehicle-systems.h \
@@ -2099,6 +2101,9 @@ SOURCES := \
 	src/ground/lrg-ground-tool.c \
 	src/ground/lrg-ground-component.c \
 	src/ground/lrg-ground-tool-component.c \
+	src/ground/lrg-ground-grain.c \
+	src/ground/lrg-ground-renderer.c \
+	src/ground/lrg-ground-spray.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \
@@ -4382,7 +4387,7 @@ endif
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies
 	$(INSTALL_DATA) data/creatures/bodies/* $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies/
 	# Cars, each in a folder with its model
-	for d in common coupe dragster hatchback; do \
+	for d in common coupe dragster bulldozer excavator offroader hatchback; do \
 		$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d; \
 		$(INSTALL_DATA) data/vehicles/$$d/* $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d/ || exit 1; \
 	done

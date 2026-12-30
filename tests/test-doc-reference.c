@@ -44,6 +44,8 @@ static const ComponentPage component_pages[] =
 	{ "sensor3d", "modules/electric/control.org" },
 	{ "appliance3d", "modules/electric/appliances.org" },
 	{ "machine3d", "modules/machine/drive-train.org" },
+	{ "hydraulics3d", "modules/machine/hydraulics.org" },
+	{ "cylinder3d", "modules/machine/hydraulics.org" },
 	{ "shaft3d", "modules/machine/drive-train.org" },
 	{ "gearbox3d", "modules/machine/drive-train.org" },
 	{ "winch3d", "modules/machine/drive-train.org" },

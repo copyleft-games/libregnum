@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Machine]]* > Hydraulics
 #+end_quote
 
-=LrgHydraulics= is oil under pressure that does work: a pump, levers, cylinders and motors between lines, all worked out together. A boom that is held by its oil, two cylinders that share one pump so that the lighter one goes first, a blade that sinks when its hose bursts, a brake pedal that goes soft with air. Since 0.47. It is a class in C and knows nothing of levels or bodies: what a cylinder pushes is told its force and says how fast it goes.
+=LrgHydraulics= is oil under pressure that does work: a pump, levers, cylinders and motors between lines, all worked out together. A boom that is held by its oil, two cylinders that share one pump so that the lighter one goes first, a blade that sinks when its hose bursts, a brake pedal that goes soft with air. Since 0.47. In a level, =hydraulics3d= and =cylinder3d= are a pump and its cylinders between bodies. The class itself knows nothing of levels or bodies: what a cylinder pushes is told its force and says how fast it goes.
 
 ** Use
 :PROPERTIES:
@@ -132,6 +132,69 @@ main (void)
 }
 #+end_src
 
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: machine-hydraulics-level
+:END:
+=hydraulics3d= is a tank, a pump and a relief valve. Each =cylinder3d= lies between its own entity and the one that =to= names, and pushes the nearest body at or above each of them. A crane that holds half a tonne:
+
+#+begin_src yaml
+type: level
+name: crane
+nodes:
+  - name: Post
+    guid: b1000000-0000-4000-8000-000000000001
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1, half-extent-y: 0.1, half-extent-z: 0.1}}
+      - {type: hydraulics3d, props: {flow: 60, pressure: 200, power: 20}}
+    children:
+      - name: Lift
+        components:
+          - {type: cylinder3d, props: {to: Pin, bore: 80, rod: 50, shortest: 0.9, stroke: 0.8, most-speed: 0.2}}
+  - name: Arm
+    transform: {location: [1.5, 1, 0]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 500}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 1.4, half-extent-y: 0.1, half-extent-z: 0.1}}
+      - {type: joint3d, props: {kind: hinge, target-guid: b1000000-0000-4000-8000-000000000001, anchor-x: -1.5, axis-x: 0, axis-y: 0, axis-z: 1}}
+    children:
+      - {name: Pin, transform: {location: [-0.5, 0, 0]}}
+#+end_src
+
+=g_object_set (cylinder, "lever", 0.5, NULL)= lifts it at half of its speed.
+
+| =hydraulics3d= | Unit | Range | Default | |
+|----------------+------+-------+---------+---|
+| =flow= | l/min | 0.1 to 10,000 | 200 | what the pump gives |
+| =pressure= | bar | 1 to 1000 | 250 | the relief valve opens |
+| =power= | kW | 0.1 to 10,000 | 80 | the pump takes no more: with much pressure it gives less oil |
+| =tank= | l | 0 to 100,000 | 150 | oil at first |
+| =running= | | | yes | the pump turns |
+| =feed= | bar | read only | | behind the pump |
+| =leaked= | l | read only | | ran out of hoses |
+
+| =cylinder3d= | Unit | Range | Default | |
+|--------------+------+-------+---------+---|
+| =to= | | | | entity at its other end; the nearest one of that name counts, so a machine can be in a level twice |
+| =bore=, =rod= | mm | 5 to 2000, 1 to 1900 | 100, 70 | across the piston and the rod |
+| =shortest= | m | 0.01 to 100 | 1 | between its ends when it is all in |
+| =stroke= | m | 0.02 to 100 | 0.8 | it comes out by that |
+| =most-speed= | m/s | 0.001 to 10 | 0.3 | with the lever all the way, as long as the pump can |
+| =lever= | | -1 to 1 | 0 | 1 makes it longer; in the middle it holds |
+| =leak= | mm² | 0 to 10,000 | 0 | a hole in the hose that makes it longer |
+| =aims= | | | no | its entity is the barrel and =to= the rod: both are turned, x to each other |
+| =length= | m | read only | | how far it is out |
+| =force= | N | read only | | less than 0: it pulls |
+| =pressure= | bar | read only | | on the side that has more |
+
+- A cylinder belongs to the =hydraulics3d= at its entity or above; else to the one nearest to it in the tree; else to the first in the level. Up to 48 share one pump.
+- A valve before each lever keeps the same pressure across it. So a lever asks for a speed, whatever hangs there, until pump, pressure or power are at their end: then what is lighter goes first.
+- Without =aims=, children named =barrel= and =rod= are laid along it. Their z stays along the pin.
+- The ends of the stroke are held by the physics, 3 mm before the oil's own.
+- It is an =LrgSimStateful= and an =LrgSaveable=. The state has levers, oil, the bodies that its cylinders push and what the joints at them push with: a rollback goes on to the bit. After a saved game that is opened before its first step it goes on without the last of these, and that is not seen.
+- =lrg_hydraulics_component_get_circuit()= is the circuit, =lrg_cylinder_component_read()= all that is known of a cylinder. A change of any number but =lever=, =leak=, =running= and =aims= makes the circuit anew, with fresh oil.
+
 ** What moves with it
 :PROPERTIES:
 :CUSTOM_ID: machine-hydraulics-coupling
@@ -247,6 +310,7 @@ An excavator of 16 nodes and 48 parts, with four cylinders and three motors: 28 
 | The ends of a cylinder | 2e8 N/m, and oil behind the piston there for 2 % of its stroke |
 | How a relief valve opens | all open at a tenth above =opens= |
 | How a pump stops to draw | over the last 0.2 bar before its line is empty |
+| In a level: 20 bar across a lever, 2 l in each hose, a pump of 90 % | of the size that such machines have |
 | The hole of a master cylinder | 1 mm^{2}, closed after 2 % of its stroke |
 | Friction | all there from 5 mm/s and 0.5 rad/s on, less below: what only friction holds creeps |
 | How much a torn line has left | 2 % of an atmosphere |
