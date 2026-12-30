@@ -224,7 +224,7 @@ test_contacts_stay (void)
 }
 
 /* Ground that sinks by a millimetre a step takes the box with it: it neither hops nor
- * wanders, and stays within what the solver lets a body press in at rest, 1 cm. */
+ * wanders, and is never more than 3 mm off. */
 static void
 test_sinks (void)
 {
@@ -243,11 +243,36 @@ test_sinks (void)
 		run (&scene, 1);
 		g_assert_true (lrg_dynamics_world_get_position (scene.world, scene.box, at, NULL));
 		g_assert_cmpfloat (at[1], <=, was + 0.0005f);
-		g_assert_cmpfloat_with_epsilon (at[1], 0.25f - 0.001f * (gfloat) i, 0.011f);
+		g_assert_cmpfloat_with_epsilon (at[1], 0.25f - 0.001f * (gfloat) i, 0.003f);
 		was = at[1];
 	}
 	g_assert_cmpfloat_with_epsilon (at[0], 0.0f, 0.006f);
 	g_assert_cmpfloat_with_epsilon (at[2], 0.0f, 0.006f);
+	g_object_unref (scene.world);
+}
+
+/* A box of half a metre on cells of 10 cm: more than a hundred points of contact. It stands
+ * on all of its face, as deep as on one big cell, and lies still. */
+static void
+test_fine (void)
+{
+	Scene  scene;
+	gfloat at[3];
+	gfloat was[3];
+	guint  i;
+
+	scene_init (&scene);
+	run (&scene, 60);
+	g_assert_true (lrg_dynamics_world_get_position (scene.world, scene.box, was, NULL));
+	g_assert_cmpfloat_with_epsilon (was[1], 0.25f, 0.002f);
+	for (i = 0; i < 60u; i++)
+	{
+		run (&scene, 1);
+		g_assert_true (lrg_dynamics_world_get_position (scene.world, scene.box, at, NULL));
+		g_assert_cmpfloat_with_epsilon (at[0], was[0], 1e-4f);
+		g_assert_cmpfloat_with_epsilon (at[1], was[1], 1e-4f);
+		g_assert_cmpfloat_with_epsilon (at[2], was[2], 1e-4f);
+	}
 	g_object_unref (scene.world);
 }
 
@@ -291,6 +316,7 @@ main (int    argc,
 	g_test_add_func ("/ground-collide/errors", test_errors);
 	g_test_add_func ("/ground-collide/contacts-stay", test_contacts_stay);
 	g_test_add_func ("/ground-collide/sinks", test_sinks);
+	g_test_add_func ("/ground-collide/fine", test_fine);
 	g_test_add_func ("/ground-collide/wakes", test_wakes);
 	return g_test_run ();
 }

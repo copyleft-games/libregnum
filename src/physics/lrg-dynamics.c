@@ -7739,12 +7739,22 @@ lrg_dynamics_world_set_heights (LrgDynamicsWorld *self,
 	{
 		DynBody *other = &self->bodies[i];
 
-		if (!other->used || !other->sleeping || !body_bounds (other, mn, mx))
+		if (!other->used || !other->alive || other == body || !body_bounds (other, mn, mx))
 			continue;
 		/* not by its height: what lay on ground that is lower now is above it */
 		if (mx[0] + margin < low[0] || mn[0] - margin > high[0] || mx[2] + margin < low[2] || mn[2] - margin > high[2])
 			continue;
-		wake_slot (self, i);
+		if (other->sleeping)
+			wake_slot (self, i);
+		/* contacts of a body that has not moved are used again; these are looked for anew */
+		for (k = manifold_lower_bound (self->manifolds, pair_key (slot_index (self, body), i)); k < self->manifolds->len; k++)
+		{
+			LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, k);
+
+			if (m->key != pair_key (slot_index (self, body), i))
+				break;
+			m->cacheable = FALSE;
+		}
 	}
 	return TRUE;
 }

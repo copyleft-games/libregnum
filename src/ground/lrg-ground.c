@@ -22,6 +22,7 @@
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_CORE
 
 #include "lrg-ground.h"
+#include "lrg-ground-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -734,14 +735,7 @@ lrg_ground_get_layers (LrgGround      *self,
 
 /* ==== standing on it ==== */
 
-typedef struct
-{
-	gdouble x;
-	gdouble z;
-	gdouble c;
-	gdouble s;
-	gdouble half[2];
-} Print;
+typedef LrgGroundPrint Print;
 
 /* How far outside of the print a column is, m; below 0: within */
 static gdouble
@@ -760,14 +754,16 @@ beside (const LrgGround *self,
 
 /* Presses a column with @pressure over a print; @pushed: gets the mass of each soil that
  * goes out sideways, or NULL to only ask; @changed: set when the column is another now,
- * also when it only has borne more.  Returns m that its top goes down. */
+ * also when it only has borne more; @work: gets J/m2, or NULL.  Returns m that its top goes
+ * down. */
 static gdouble
 sink (LrgGround   *self,
       Column      *c,
       const Print *print,
       gdouble      pressure,
       gint64      *pushed,
-      gboolean    *changed)
+      gboolean    *changed,
+      gdouble     *work)
 {
 	gdouble above = 0.0;            /* m of soil that the load has spread through */
 	gdouble went = 0.0;
@@ -793,6 +789,9 @@ sink (LrgGround   *self,
 			const gdouble h = 0.5 * (now + sqrt (now * now + 4.0 * now * was));
 
 			then = MIN (h * h / (h + deep), now);
+			/* the mean of k z^n over the way, for the way that it is */
+			if (work != NULL && deep > was)
+				*work += (now - then) * (p * deep - layer->borne * was) / ((soil->n + 1.0) * (deep - was));
 			if (pushed != NULL)
 			{
 				const gdouble most = then * self->area * soil->tightest * MG;
@@ -957,7 +956,7 @@ lrg_ground_press (LrgGround *self,
 			const Under *one = &g_array_index (under, Under, i);
 
 			if (one->bears)
-				mean += one->off - sink (self, need_column (self, one->x, one->z), &print, p, NULL, NULL);
+				mean += one->off - sink (self, need_column (self, one->x, one->z), &print, p, NULL, NULL, NULL);
 		}
 		mean /= bears;
 		for (i = 0; i < under->len; i++)
@@ -984,7 +983,7 @@ lrg_ground_press (LrgGround *self,
 
 		if (!one->bears)
 			continue;
-		went += sink (self, need_column (self, one->x, one->z), &print, pressure, pushed, &changed);
+		went += sink (self, need_column (self, one->x, one->z), &print, pressure, pushed, &changed, NULL);
 		if (changed)
 			touch (self, one->x, one->z);
 	}
@@ -1008,6 +1007,231 @@ lrg_ground_press (LrgGround *self,
 		}
 	}
 	return went / bears;
+}
+
+/* ==== for wheels and tools ==== */
+
+gdouble
+_lrg_ground_get_pressed (LrgGround            *self,
+                         gdouble               x,
+                         gdouble               z,
+                         const LrgGroundPrint *foot,
+                         gdouble               pressure)
+{
+	gdouble h[4];
+	gdouble u;
+	gdouble v;
+	gint    i;
+	gint    k;
+	guint   w;
+
+	x = (x >= -FARTHEST ? MIN (x, FARTHEST) : -FARTHEST) / self->cell;
+	z = (z >= -FARTHEST ? MIN (z, FARTHEST) : -FARTHEST) / self->cell;
+	i = (gint) floor (x);
+	k = (gint) floor (z);
+	u = x - i;
+	v = z - k;
+	for (w = 0; w < 4u; w++)
+	{
+		Column spare;
+		/* only asked: a copy, or a column of a tile that sink() leaves alone */
+		Column c = *see_column (self, i + (gint) (w & 1u), k + (gint) (w >> 1), &spare);
+
+		h[w] = top_of (&c);
+		if (pressure > 0.0)
+			h[w] -= sink (self, &c, foot, pressure, NULL, NULL, NULL);
+	}
+	return (h[0] * (1.0 - u) + h[1] * u) * (1.0 - v) + (h[2] * (1.0 - u) + h[3] * u) * v;
+}
+
+guint
+_lrg_ground_get_soil_at (LrgGround *self,
+                         gdouble    x,
+                         gdouble    z,
+                         gdouble    depth)
+{
+	Column        spare;
+	const Column *c = see_column (self, nearest (self, x), nearest (self, z), &spare);
+	guint         i;
+
+	for (i = c->n; i-- > 0u;)
+	{
+		depth -= c->layers[i].thickness;
+		if (depth < 0.0)
+			return c->soils[i];
+	}
+	return G_MAXUINT;
+}
+
+/* The columns that a print and @more m round it can reach */
+static void
+find_reach (const LrgGround      *self,
+            const LrgGroundPrint *print,
+            gdouble               more,
+            gint                 *low,
+            gint                 *high)
+{
+	const gdouble x = fabs (print->c) * print->half[0] + fabs (print->s) * print->half[1] + more;
+	const gdouble z = fabs (print->s) * print->half[0] + fabs (print->c) * print->half[1] + more;
+
+	low[0] = nearest (self, print->x - x);
+	low[1] = nearest (self, print->z - z);
+	high[0] = nearest (self, print->x + x);
+	high[1] = nearest (self, print->z + z);
+}
+
+/* Lays @masses down over columns by their shares, to the milligram */
+static void
+spread (LrgGround    *self,
+        const GArray *flows,
+        const gint64 *masses,
+        gdouble       shares)
+{
+	guint i;
+	guint k;
+
+	for (i = 0; i < SOILS; i++)
+	{
+		gint64 left = masses[i];
+
+		for (k = 0; k < flows->len && left > 0; k++)
+		{
+			const Flow *to = &g_array_index (flows, Flow, k);
+			/* a flow's mass is its share here, in millionths */
+			gint64      mass = k + 1u == flows->len ? left : MIN ((gint64) ((gdouble) masses[i] * (gdouble) to->mass / shares), left);
+
+			if (mass <= 0)
+				continue;
+			put (self, need_column (self, to->x, to->z), i, mass);
+			touch (self, to->x, to->z);
+			left -= mass;
+		}
+	}
+}
+
+gdouble
+_lrg_ground_press_strip (LrgGround            *self,
+                         const LrgGroundPrint *strip,
+                         const LrgGroundPrint *foot,
+                         gdouble               pressure)
+{
+	g_autoptr(GArray) sides = g_array_new (FALSE, FALSE, sizeof (Flow));
+	const gdouble wide = MAX (2.0 * strip->half[1], 1.5 * self->cell);
+	gint64        pushed[SOILS] = { 0 };
+	gdouble       work = 0.0;
+	gdouble       shares = 0.0;
+	gint64        all = 0;
+	guint         i;
+	gint          low[2];
+	gint          high[2];
+	gint          x;
+	gint          z;
+
+	find_reach (self, strip, wide, low, high);
+	for (z = low[1]; z <= high[1]; z++)
+		for (x = low[0]; x <= high[0]; x++)
+		{
+			const gdouble dx = x * self->cell - strip->x;
+			const gdouble dz = z * self->cell - strip->z;
+			const gdouble u = fabs (dx * strip->c + dz * strip->s) - strip->half[0];
+			const gdouble v = fabs (dz * strip->c - dx * strip->s) - strip->half[1];
+			gboolean      changed = FALSE;
+
+			if (u > 1e-9)
+				continue;
+			if (v > 1e-9)
+			{
+				const Flow side = { x, z, 0, (gint64) (1e6 * (1.0 - v / wide)) };
+
+				if (v < wide && side.mass > 0)
+				{
+					shares += (gdouble) side.mass;
+					g_array_append_val (sides, side);
+				}
+				continue;
+			}
+			(void) sink (self, need_column (self, x, z), foot, pressure, pushed, &changed, &work);
+			if (changed)
+				touch (self, x, z);
+		}
+	for (i = 0; i < SOILS; i++)
+		all += pushed[i];
+	if (sides->len == 0 && all > 0)
+	{
+		/* a strip that is shorter than a column can have none beside it */
+		const Flow side = { nearest (self, strip->x), nearest (self, strip->z), 0, 1 };
+
+		shares = 1.0;
+		g_array_append_val (sides, side);
+	}
+	spread (self, sides, pushed, shares);
+	return work * self->area;
+}
+
+gdouble
+_lrg_ground_throw (LrgGround            *self,
+                   const LrgGroundPrint *from,
+                   const LrgGroundPrint *to,
+                   gdouble               thickness)
+{
+	g_autoptr(GArray) falls = NULL;
+	gint64  masses[SOILS] = { 0 };
+	gint64  all = 0;
+	gint    low[2];
+	gint    high[2];
+	gint    x;
+	gint    z;
+
+	find_reach (self, from, 0.0, low, high);
+	for (z = low[1]; z <= high[1]; z++)
+		for (x = low[0]; x <= high[0]; x++)
+		{
+			gdouble  left = thickness;
+			gint64   got = 0;
+			Column  *c;
+
+			if (beside (self, from, x, z) > 1e-9)
+				continue;
+			c = need_column (self, x, z);
+			while (c->n > 0 && left > 0.0)
+			{
+				const guint   soil = c->soils[c->n - 1u];
+				const Layer  *layer = &c->layers[c->n - 1u];
+				const gdouble thick = layer->thickness;
+				const gint64  mass = left >= thick ? layer->mass : (gint64) ((gdouble) layer->mass * left / thick);
+
+				if (mass > 0)
+				{
+					masses[soil] += mass;
+					got += mass;
+					take (c, c->n - 1u, mass);
+				}
+				left -= thick;
+			}
+			if (got > 0)
+				touch (self, x, z);
+			all += got;
+		}
+	if (all == 0)
+		return 0.0;
+	falls = g_array_new (FALSE, FALSE, sizeof (Flow));
+	find_reach (self, to, 0.0, low, high);
+	for (z = low[1]; z <= high[1]; z++)
+		for (x = low[0]; x <= high[0]; x++)
+		{
+			const Flow fall = { x, z, 0, 1 };
+
+			if (beside (self, to, x, z) <= 1e-9)
+				g_array_append_val (falls, fall);
+		}
+	if (falls->len == 0)
+	{
+		const Flow fall = { nearest (self, to->x), nearest (self, to->z), 0, 1 };
+
+		g_array_append_val (falls, fall);
+	}
+	spread (self, falls, masses, falls->len);
+	return (gdouble) all / MG;
 }
 
 /* ==== more and less of it ==== */

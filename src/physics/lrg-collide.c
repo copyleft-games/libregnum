@@ -2866,6 +2866,12 @@ collide_convex_triangles (LrgPhysicsShape *a,
 					/* Re-project onto the group normal's depth. */
 					d3_sub (d, w->pa[k], w->pb[k]);
 					d3_madd (pb, w->pa[k], g->n, -d3_dot (d, g->n));
+					/* Many small triangles have more points than there is room for: those
+					 * that would be kept in the end are kept now.  Without this the
+					 * last triangles were lost, and a body on a fine field stood on a
+					 * part of its face only. */
+					if (g->count >= WORK_MAX_POINTS)
+						prune_points (g, A.t);
 					work_add (g, w->pa[k], pb, w->id[k]);
 				}
 				done = TRUE;
