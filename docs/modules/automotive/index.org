@@ -29,7 +29,8 @@ A vehicle here is a body in an =LrgDynamicsWorld= that stands on tires. Its engi
 - [[file:gearbox.org][Gearboxes]]: =LrgGearbox=, clutches, converters and when to shift
 - [[file:electric-drive.org][Electric drive]]: electric cars and hybrids
 - [[file:driveline.org][Drivelines]]: front, rear and all-wheel drive, 4x4, 6x4, 6x6, and what differentials do
-- [[file:sound.org][Sound]]: =vehicle-sound3d=, and the =LrgCombustionSound=, =LrgTractionSound= and =LrgTireSound= that it plays; =machine-sound3d= for bulldozers and excavators
+- [[file:electrics.org][Electrics]]: =LrgCarElectrics=, battery, alternator, starter, fuses, lamps and their faults; =car-lamp3d= lights the lamps of a model
+- [[file:sound.org][Sound]]: =vehicle-sound3d=, and the =LrgCombustionSound=, =LrgTractionSound=, =LrgTireSound= and =LrgCarSound= that it plays; =machine-sound3d= for bulldozers and excavators
 - [[file:marks.org][Marks and smoke]]: =tire-marks3d= and =tire-smoke3d=, what sliding tires leave behind
 
 Each part is a class that works without the others: a tire on a wheelbarrow, an engine on a pump.

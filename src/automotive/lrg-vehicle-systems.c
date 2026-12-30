@@ -27,7 +27,7 @@ static const System systems[] = {
 	{ LRG_VEHICLE_SYSTEM_TIRE_WEAR, "vehicles: tires lose their tread; off: they stay as they are", "nothing to speak of", TRUE, FALSE },
 	{ LRG_VEHICLE_SYSTEM_TIRE_HEAT, "vehicles: tires get warm and grip by it; off: always as warm as they like best", "nothing to speak of", FALSE, FALSE },
 	{ LRG_VEHICLE_SYSTEM_GROUND, "wheels sink into ground that gives, where a level has it; off: it is hard", "up to 0.9 ms a step for a car in soil", TRUE, TRUE },
-	{ LRG_VEHICLE_SYSTEM_ELECTRIC, "vehicles: battery, alternator, fuses; off: lamps, horn and starter just work", "", FALSE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_ELECTRIC, "vehicles: battery, alternator, fuses; off: lamps, horn and starter just work", "up to 20 us a step for a car", FALSE, FALSE },
 	{ LRG_VEHICLE_SYSTEM_BRAKE_FLUID, "vehicles: brakes by fluid in lines that can leak; off: the pedal brakes directly", "", FALSE, FALSE },
 	{ LRG_VEHICLE_SYSTEM_BRAKE_HEAT, "vehicles: hot brakes fade; off: never", "", FALSE, FALSE },
 	{ LRG_VEHICLE_SYSTEM_TIRE_AIR, "vehicles: tires lose air and burst; off: the pressure of the file", "", FALSE, FALSE },

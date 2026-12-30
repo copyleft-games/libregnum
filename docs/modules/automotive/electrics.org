@@ -1,0 +1,299 @@
+#+title: Electrics
+#+description: LrgCarElectrics: battery, alternator, starter, fuses, wires, lamps and motors of a car; car-lamp3d, the horn and the relay of the indicators
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T03:00:00-05:00
+#+updated: 2026-12-30T03:00:00-05:00
+#+version: 0.1
+
+* Electrics
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Electrics
+#+end_quote
+
+The 12 V of a car, or the 24 V of a truck. Lights that are left on empty the battery, an empty battery does not turn the engine, a fuse blows, a belt tears, and on a cold morning all of it is weaker. =LrgCarElectrics= works that out on an [[file:../electric/wiring.org][=LrgWiring=]] of its own, without a vehicle or a level. In a vehicle it is the system =car-electric=, which is off until somebody asks for it: until then lamps, horn and starter just work. Since 0.48.
+
+What is seen and heard is there in both cases: [[#auto-electrics-lamps][=car-lamp3d=]] lights the lamps of a model, and [[file:sound.org][=vehicle-sound3d=]] has the horn and the relay of the indicators.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics-quick
+:END:
+A car whose low beam was left on over night, and a neighbour with cables.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+#include <string.h>
+
+int
+main (void)
+{
+	g_autoptr(LrgCarElectrics) car = NULL;
+	g_autoptr(GError)          error = NULL;
+	LrgCarElectricsSpec        spec;
+	LrgCarElectricsInput       in;
+	LrgCarElectricsOutput      out;
+	guint                      i;
+
+	/* 12 V, a petrol engine of 1.6 l, 15 degrees */
+	lrg_car_electrics_spec_init (&spec, 12.0, 1.6, FALSE);
+	car = lrg_car_electrics_new (&spec, 288.15, &error);
+	if (car == NULL)
+	{
+		g_printerr ("%s\n", error->message);
+		return 1;
+	}
+	memset (&in, 0, sizeof in);
+	in.temperature = 288.15;
+
+	/* eight hours, in steps of a tenth of a second */
+	in.want[LRG_CAR_LOAD_LOW] = 1.0;
+	for (i = 0; i < 8 * 36000; i++)
+		lrg_car_electrics_step (car, &in, 0.1, NULL);
+	in.want[LRG_CAR_LOAD_LOW] = 0.0;
+	in.want[LRG_CAR_LOAD_STARTER] = 1.0;
+	in.ignition = TRUE;
+	for (i = 0; i < 10; i++)
+		lrg_car_electrics_step (car, &in, 0.05, &out);
+	g_print ("in the morning: %.0f %% full, the starter has %.0f %% of its strength\n", out.battery * 100.0, out.starter * 100.0);
+
+	/* cables to a car whose engine runs */
+	lrg_car_electrics_jump (car, 14.0, 0.01);
+	for (i = 0; i < 10; i++)
+		lrg_car_electrics_step (car, &in, 0.05, &out);
+	g_print ("with cables: %.0f %%, %.0f A through them\n", out.starter * 100.0, lrg_car_electrics_get_jump_amps (car));
+	return out.starter > 0.3 ? 0 : 1;
+}
+#+end_src
+
+In a level:
+
+#+begin_src yaml
+  - name: Old car
+    prefab: {source: vehicles/hatchback/hatchback.rprefab, storage: reference, overrides: [components/+material-parts3d]}
+    components:
+      - {type: material-parts3d, props: {parts: car-electric}}
+#+end_src
+
+** How it is thought of
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics-concepts
+:END:
+- *A load* is what one switch or one engineer switches on: an [[file:component.org][=LrgCarLoad=]]. Sixteen of them: starter, side lamps, low and high beam, brake and reversing lamps, indicators on the left and on the right, horn, wipers, washer, blower, cooling fan, rear window heater, compressor, fuel pump.
+- *How well it works* goes from 0 to 1. For a lamp that is its light, for a motor its speed, for a heater its warmth. =lit= of =LrgCarReading= has it for each load.
+- *A fuse can carry several loads.* Reversing lamps hang on that of the brake lamps, right on that of the left indicators, washer on that of the wipers. The ignition hangs on the wire of the fuel pump. =lrg_car_electrics_get_fuse()= says which.
+- *The body of the car is the way back.* A bare wire that touches it is a short, and its fuse blows as soon as it is switched on. The starter has no fuse.
+
+** In the vehicle file
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics-file
+:END:
+Everything under =electrics= of a [[file:file-format.org][vehicle file]] may be left out. What is not named fits the engine and the mass.
+
+| Key | Unit | May be | At first | |
+|-----+------+--------+----------+-|
+| =volts= | V | 12, 24 | 12; 24 above 7.5 t | |
+| =capacity= | Ah | 1 to 5000 | 30 + 15 for each litre (diesel 20), 35 to 110; at 24 V 14 for each litre, 100 to 230 | of the battery, taken in 20 hours |
+| =cold_amps= | A | 1 to 20000 | 9 for each Ah, at 24 V 5.5 | what it gives at -18 °C, as printed on it |
+| =charge= | | 0 to 1 | 1 | how full it is |
+| =worn= | | 0 to 1 | 0 | 1: worn out |
+| =alternator= | A | 0 to 2000 | 80 + 20 for each litre, up to 180; at 24 V 100 | 0: none |
+| =alternator_ratio= | | 0.1 to 20 | 2.7; at 24 V 3.5 | how much faster than the crank it turns |
+| =regulator= | V | =volts= to 1.4 times that | 14.2; at 24 V 28.4 | what it holds |
+| =led= | | true, false, or a list of lamps | false | =[side, brake]=: these are diodes |
+| =watts= | W | 0 to 10000 each | see below | ={low: 130, horn: 60}=, all bulbs of a load together; 0: there is none |
+| =fuses= | A | 0.5 to 1000 each | see below | ={horn: 20}= |
+| =ignition= | W | 0 to 5000 | 60 | engine control and spark |
+| =standby= | A | 0 to 100 | 0.02 | clock, alarm and locks, always |
+| =faults= | | a list | none | what is broken when the level begins, by [[#auto-electrics-faults][name]] |
+
+#+begin_src yaml
+electrics:
+  capacity: 74
+  worn: 0.6
+  led: [side, brake]
+  fuses: {horn: 20}
+  faults: ["bulb:low:0"]
+#+end_src
+
+| Load | W | A of its fuse | Load | W | A of its fuse |
+|------+---+---------------+------+---+---------------|
+| =side= | 36 | 10 | =wipers= | 60 | 20 |
+| =low=, =high= | 110 each | 15 | =washer= | 40 | with =wipers= |
+| =brake= | 63 | 15 | =blower= | 250 | 30 |
+| =reverse= | 42 | with =brake= | =cooling-fan= | 300 | 40 |
+| =left=, =right= | 42 each | 15 together | =rear-heater= | 160 | 25 |
+| =horn= | 100 | 15 | =compressor= | 120 | 20 |
+| | | | =fuel-pump= | 80 | 20 |
+
+Starter torque and speed are those of the =engine= of the file. An electric car has no starter and no fuel pump; it and a hybrid fill the 12 V battery from the large one by a converter and not by a belt.
+
+** What a vehicle notices
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics-vehicle
+:END:
+- The starter is as strong as its voltage lets it be (=lrg_motor_vehicle_set_starter_strength()=). Without enough of it the engine does not catch.
+- The alternator holds the engine back with what it makes: 4 N m at idle, 17 to 19 with everything on. =lrg_motor_vehicle_set_accessory_torque()= does that, and others can use it for a compressor or a fan.
+- Below 5 V for longer than 0.1 s, or without the fuse of the fuel pump, the engine stops.
+- =lrg_motor_vehicle_component_read_car()= has =volts=, =amps=, =battery=, =lit= and the warning lamp =LRG_CAR_WARNING_BATTERY=.
+
+While the system is off the same reading says 12.6 V, 14.2 with the engine on, a full battery, and 1 for whatever is switched on.
+
+** Faults
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics-faults
+:END:
+| Name | =LrgCarElectricsFault= | What happens |
+|------+------------------------+--------------|
+| =fuse:horn= | =FUSE= | the horn, and what shares its fuse, is dead |
+| =cut:starter= | =CUT= | that load is dead |
+| =short:low= | =SHORT= | the fuse blows when it is switched on, and each new one too |
+| =bulb:brake:2= | =BULB= | one bulb is dark. A dead one of an indicator lets it blink twice as fast |
+| =belt= | =BELT= | nothing charges; the warning lamp is lit |
+| =alternator= | =ALTERNATOR= | the same |
+| =flat= | =FLAT= | the battery is empty |
+| =old= | =OLD= | the battery is worn out: little in it, and little strength |
+
+Loads go by their nicks, bulbs from 0: left before right, front before rear for side lamps and indicators, and the third brake lamp is number 2.
+
+#+begin_src c
+static void
+visit_garage (LrgMotorVehicleComponent *car)
+{
+	LrgCarElectrics  *electrics = (LrgCarElectrics *) lrg_motor_vehicle_component_get_system (car, LRG_VEHICLE_SYSTEM_ELECTRIC);
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv)     broken = NULL;
+	guint             i;
+
+	/* it is off */
+	if (electrics == NULL)
+		return;
+	if (!lrg_car_electrics_add_fault_by_name (electrics, "bulb:low:0", &error))
+		g_printerr ("%s\n", error->message);
+	lrg_car_electrics_add_fault (electrics, LRG_CAR_ELECTRICS_FAULT_BELT, LRG_CAR_LOAD_LAST, 0);
+
+	broken = lrg_car_electrics_list_faults (electrics);
+	for (i = 0; broken[i] != NULL; i++)
+		g_print ("to do: %s\n", broken[i]);
+	lrg_car_electrics_remove_fault_by_name (electrics, "belt", NULL);
+	lrg_car_electrics_repair (electrics);
+	lrg_car_electrics_swap_battery (electrics, 293.15);
+}
+#+end_src
+
+=lrg_car_electrics_flood()= shorts what lies below water, from the horn to the lamps, and kills the alternator. Nothing calls it by itself: a game that lets cars wade does.
+
+** Lamps that shine
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics-lamps
+:END:
+=car-lamp3d= stands on a lamp of a model, somewhere below the =motor-vehicle3d=. It follows the loads of that vehicle, with =car-electric= and without. How a material glows and a light shines is the work of the =lamp3d= on the same entity; where there is none it makes one. A light below that entity, such as the spot of a head lamp, shines along.
+
+#+begin_src yaml
+      - name: tail-lamp
+        visual: {kind: mesh_asset, asset: my-car/tail-lamp.mesh.yaml, material: vehicles/common/lamp-red.rmat}
+        components:
+          - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.03, color-b: 0.015}}
+          - {type: car-lamp3d, props: {loads: "side: 0.3, brake", bulb: 0}}
+#+end_src
+
+| Property | Range | At first | |
+|----------+-------+----------+-|
+| =loads= | names of loads | none | =low=; several with commas, each with how much light it gives: =side: 0.3, brake= |
+| =bulb= | -1 to 3 | -1 | which bulb of the load it is, so that one can be dead and the other not; -1: all together |
+| =brightness= | 0 to 100 | 1 | times its light |
+| =color-r=, =color-g=, =color-b= | 0 to 1 | 1 | only where it makes the =lamp3d= itself |
+
+- With =car-electric= a filament that gets less than its volts is dim and red. Diodes stay as they are until they go out.
+- A =lamp3d= that somebody else has switched on shines on, whatever the car says.
+- A quoted value is needed where =loads= has a comma or a colon.
+- =lrg_car_lamp_component_get_level()= has its light now.
+
+The [[file:models.org][cars that come with the engine]] have it on all their lamps and on the dials.
+
+** Horn and relay
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics-sound
+:END:
+=vehicle-sound3d= plays both as an =LrgCarSound=: the horn at the front of the car, the relay behind the dashboard. =horn-volume=, =horn-pitch= and =relay-volume= are its properties for them.
+
+- The horn has two tones, 400 and 500 Hz (300 and 375 above 7.5 t), and overtones that are strongest near 2600 Hz. It has 116 dB at 1 m: UN R28 wants 105 to 118 dB(A) at 2 m. A weak battery makes it weaker, and up to 5 % lower.
+- The relay clicks when the indicators come on, and softer when they go out.
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics-api
+:END:
+| To | Call |
+|----+------|
+| make one | =lrg_car_electrics_spec_init()=, =_spec_check()=, =_new()= |
+| let it work | =lrg_car_electrics_step()= with =LrgCarElectricsInput= and =LrgCarElectricsOutput=; =_read()= |
+| one bulb | =lrg_car_electrics_count_bulbs()=, =_get_bulb()= |
+| ask whether something would work | =lrg_car_electrics_get_ready()= |
+| switch something on by hand | =lrg_car_electrics_set_demand()= |
+| the battery | =lrg_car_electrics_set_charge()=, =_set_worn()=, =_get_worn()=, =_swap_battery()= |
+| help from outside | =lrg_car_electrics_jump()=, =_get_jump_amps()= |
+| break and repair | =lrg_car_electrics_add_fault()=, =_remove_fault()=, =_has_fault()=, the same =_by_name()=, =_list_faults()=, =_list_possible_faults()=, =_repair()=, =_flood()= |
+| sparks and opened fuses | the signals of =lrg_car_electrics_get_wiring()= |
+
+- It is an =LrgSimStateful=: its state holds all of its data and goes on to the bit.
+- Errors are of =LRG_CAR_ELECTRICS_ERROR=: =VALUE= for a number that cannot be, =NAME= for a fault that there is not, =STATE= for a damaged state. Nothing is changed by any.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics-laws
+:END:
+| What | Law | From |
+|------+-----+------|
+| battery at rest | 11.89 V empty, 12.65 V full, straight between | Battery Council International |
+| strength | the amps on its label leave 7.5 V at -18 °C | EN 50342-1 |
+| cold | the strength for starting falls to about 40 % at -18 °C | Battery Council International |
+| capacity in the cold | less below 25 °C | IEEE 485 |
+| emptied fast | holds less: Peukert with 1.2 | usual for lead: 1.1 to 1.3 |
+| alternator | nothing below 1000 turns a minute of its own, half its amps at 1800, all at 6000 | ISO 8854 |
+| what it takes | its watts by 0.55 | Bosch Automotive Handbook: 0.5 to 0.65 |
+| regulator | 10 mV less for each degree above 25 °C, and more below | usual data sheets |
+| light of a filament | voltage to the power 3.4, made for 13.5 V | IES Lighting Handbook, UN R37 |
+| indicators | 90 times a minute; 180 with a dead bulb | UN R48: 60 to 120 |
+| starter | torque falls straight with its speed, and with its volts | a motor in series with its battery |
+
+A car with 54 Ah and 486 A rests at 12.65 V. Its starter draws 394 A while the engine stands and leaves 9.4 V, 8 V at -18 °C. Low beam alone empties it in about four hours.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics-cost
+:END:
+Measured on one core of a laptop that was busy with other work: 6 us a step for a parked car, 8 to 9 while it drives, 19 while an indicator blinks. A lamp takes 0.3 us with each picture. The state of a car has 81 KB, because the wiring writes down what it is made of. A game that saves a hundred cars at once will notice that.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics-limits
+:END:
+- One wire for each load, and no control units. A dead battery in an electric car does not stop it.
+- Guesses, all marked in =lrg-car-electrics.c=: the size of battery and alternator by the engine, 0.65 for what a starter makes of its watts, 5 V for 0.1 s until the engine gives up, how a battery holds against being charged, how warm it gets, the drag of a belt, how high things lie for =lrg_car_electrics_flood()=, and the click of the relay.
+- The current of a jump start is not taken from the other car. =lrg_car_electrics_get_jump_amps()= has it.
+- Brake lamps, tail lamps and indicators glow but throw no light on the road. Only head lamps have a light.
+- Four spot lights at most have shadows: two cars with low beam, or one with high beam too.
+
+** When it does not do what you want
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics-trouble
+:END:
+| You see | Because | Do |
+|---------+---------+----|
+| the engine does not turn | the battery is empty, old or cold | =battery= of the reading; charge it, or =lrg_car_electrics_jump()= |
+| it turns and does not catch | the fuse of the fuel pump | =lrg_car_electrics_list_faults()= |
+| the battery gets empty while it drives | belt, alternator, or more on than it makes at idle | the warning lamp; a larger =alternator= |
+| a new fuse blows again | the wire is shorted | repair =short:= and not only =fuse:= |
+| lamps stay dark | =loads= is empty, or no vehicle is above | =lrg_car_lamp_component_get_level()= |
+| a lamp shines without its switch | =on= of its =lamp3d= | set it to false |
+| =lrg_motor_vehicle_component_get_system()= gives nothing | =car-electric= is off | [[file:systems.org][switch it on]] |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-electrics-see
+:END:
+[[file:systems.org][What is simulated]], [[file:sound.org][Vehicle sound]], [[file:models.org][Models of vehicles]], [[file:../electric/index.org][Electricity]].
