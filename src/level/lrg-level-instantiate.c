@@ -51,6 +51,7 @@
 #include "../air/lrg-air-sound-component.h"
 #include "../air/lrg-air-component.h"
 #include "../electric/lrg-electric-part.h"
+#include "../automotive/lrg-motor-vehicle-component.h"
 #include "../life/lrg-creature-component.h"
 #include "../life/lrg-life-component.h"
 #include "../pathfinding/lrg-nav-bake.h"
@@ -503,6 +504,19 @@ resolve_headwear (Instantiate3D *ctx,
 	g_object_set (comp, "wears", found, NULL);
 }
 
+/* A name without a dot and a slash is one of the vehicle folders, and no file here, even
+ * when a folder of the level is called the same. */
+static void
+resolve_vehicle (Instantiate3D *ctx,
+                 GObject       *comp)
+{
+	g_autofree gchar *path = NULL;
+
+	g_object_get (comp, "vehicle-path", &path, NULL);
+	if (path != NULL && strpbrk (path, "./\\") != NULL)
+		resolve_component_file (ctx, comp, "vehicle-path");
+}
+
 /* Makes the files a component names absolute, so that it can load them
  * wherever the game runs.  A name that is no file stays as it is: a
  * cutscene may be a registered one. */
@@ -525,6 +539,13 @@ resolve_component_files (Instantiate3D *ctx,
 
 	if (LRG_IS_HEADWEAR_COMPONENT (comp))
 		resolve_headwear (ctx, comp);
+	if (LRG_IS_MOTOR_VEHICLE_COMPONENT (comp))
+	{
+		/* a vehicle is nothing without physics, and a body that is a component does not
+		 * ask for them */
+		lrg_world3d_ensure_physics (ctx->world);
+		resolve_vehicle (ctx, comp);
+	}
 	if (property == NULL)
 		return;
 	if (LRG_IS_RAGDOLL_COMPONENT (comp))
