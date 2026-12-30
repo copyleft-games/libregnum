@@ -1,9 +1,9 @@
-#+title: Vehicle sound: engines, exhausts, electric motors, tires and wind
-#+description: vehicle-sound3d, LrgCombustionSound, LrgTractionSound and LrgTireSound: what a vehicle sounds like, worked out from what makes the sound
+#+title: Vehicle sound: engines, exhausts, electric motors, tires, wind, hydraulics and tracks
+#+description: vehicle-sound3d, machine-sound3d, LrgCombustionSound, LrgTractionSound, LrgTireSound, LrgHydraulicSound and LrgTrackSound: what a vehicle or a machine sounds like, worked out from what makes the sound
 #+authors: Zach Podbielniak
 #+categories: libregnum modules automotive
 #+created: 2026-12-29T18:40:00-05:00
-#+updated: 2026-12-29T21:30:00-05:00
+#+updated: 2026-12-30T02:00:00-05:00
 #+version: 0.1
 
 * Vehicle sound
@@ -16,7 +16,9 @@
 
 Three sounds that need no recordings. =LrgCombustionSound= is an engine with its exhaust: you say how many cylinders it has, how fast it turns and how hard it works. =LrgTractionSound= is the whine of the electric motor that drives a car. =LrgTireSound= is one tire on the ground: how fast it rolls, how much it slides, on what. All work without a vehicle, a level or a window. In a level, =vehicle-sound3d= feeds them from a [[file:component.org][=motor-vehicle3d=]] and plays them: see [[#automotive-sound-level][In a level]]. Since 0.46.
 
-*Headers* - =automotive/lrg-combustion-sound.h=, =automotive/lrg-traction-sound.h=, =automotive/lrg-tire-sound.h=, =automotive/lrg-vehicle-sound-component.h= (through =<libregnum.h>=)
+Bulldozers and excavators have two more, =LrgHydraulicSound= and =LrgTrackSound=, and =machine-sound3d= plays them: see [[#automotive-sound-machine][A machine on tracks]]. Since 0.47.
+
+*Headers* - =automotive/lrg-combustion-sound.h=, =automotive/lrg-traction-sound.h=, =automotive/lrg-tire-sound.h=, =automotive/lrg-vehicle-sound-component.h=, =automotive/lrg-hydraulic-sound.h=, =automotive/lrg-track-sound.h=, =automotive/lrg-machine-sound-component.h= (through =<libregnum.h>=)
 
 ** What it is for
 :PROPERTIES:
@@ -177,6 +179,99 @@ tell (LrgWorld3D *world)
 }
 #+end_src
 
+** A machine on tracks
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound-machine
+:END:
+A bulldozer or an excavator is an engine at an even speed, a hydraulic pump that whines, and two chains of steel. =machine-sound3d= makes all of that from what the machine does. Since 0.47.
+
+Put it on the entity with the =track-drive3d= or the =hydraulics3d=, or on one above or below it, and one [[file:../air/sound.org][=air-sound3d=]] into the level. Without that it is silent. The [[file:models.org][machines in =data/vehicles=]] do not have it by themselves. An instance of a prefab gets a component of its own with an entry in =overrides= (see [[file:../level/prefabs-runtime.org][Prefabs at runtime]]):
+
+#+begin_src yaml
+nodes:
+  - name: Air
+    transform: {location: [0, 2, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 40, size-y: 10, size-z: 40, cell: 0.5}}
+  - name: Dozer
+    prefab: {source: data/vehicles/bulldozer/bulldozer.rprefab, storage: reference, overrides: [components/+machine-sound3d]}
+    components:
+      - {type: machine-sound3d, props: {silencer: 0.6}}
+#+end_src
+
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =engine-volume= | 0 to 10 | 1 | of the engine with its exhaust; 1 is as loud as it is, 0 takes the sound out |
+| =hydraulic-volume= | 0 to 10 | 1 | of the pump, the motors of tracks and swing, and the relief valve |
+| =track-volume= | 0 to 10 | 1 | of the shoes, rollers and pins |
+| =running= | | yes | off lets the engine run out; on again, a starter whirrs for 0.9 s first |
+| =cylinders= | 1 to 16 | 6 | in a row |
+| =displacement= | 0 to 200 | 0 | litres; 0 takes one for each 18 kW |
+| =power= | 0 to 10000 | 0 | kW; 0 takes a quarter more than the tracks or the pump need at most, whichever is more |
+| =idle-rpm= | 300 to 3000 | 800 | turns a minute while nobody works with it |
+| =governed-rpm= | 300 to 5000 | 1900 | turns a minute that the governor holds at work |
+| =idle-after= | 0 to 3600 | 4 | s without a lever moved until it falls back to idle; 0 never |
+| =exhaust-length= | 0.3 to 12 | 1 | m; a longer pipe lets it hum lower |
+| =silencer= | 0 to 1 | 0.6 | 0 is an open pipe |
+| =shoe-pitch= | 0 to 1 | 0 | m from shoe to shoe; 0 takes that of its [[file:models.org][=machine-parts3d=]], so that one hears the shoes one sees |
+| =seed= | whole | 0 | two machines of one name sound a little apart with two of them |
+
+- *The engine* belongs to the sound alone: neither the tracks nor the pump of a machine know one. A lever out of its middle brings it to its working speed in about a second. Its load is what tracks and pump take as a share of =power=. With all its load it turns 8 % slower, a moment later. The pump of =hydraulics3d= gives the same oil at every speed that one hears.
+- *The oil* whines nine times in each turn of the pump and at twice, three times and four times that. It is louder with pressure. The motors in the tracks and in the swing whine by their own speed. What the relief valve lets go hisses. If =running= of the =hydraulics3d= is off, the engine is off as well.
+- *The tracks*: each shoe strikes the sprocket and is laid on the ground, no two alike. At 2 m/s with shoes of 0.2 m those are ten a second. Concrete rings, soil thuds: on a =ground3d= it is soil, on all else it is hard. While the machine turns, or its tracks spin, pins squeak.
+
+The engine is heard from a node =exhaust= of the machine if it has one, or from the entity of the component if that is another than the machine's own. Each track is heard from its middle. What has had nothing to say for a second is taken out.
+
+As with a car, a machine moves the same to the bit with it and without it. To see what reaches the sounds:
+
+#+begin_src c
+static void
+tell_machine (LrgWorld3D *world)
+{
+	LrgEntity3D                *at = lrg_world3d_find_by_name (world, "Dozer");
+	gpointer                    sound = lrg_entity3d_get_component (at, LRG_TYPE_MACHINE_SOUND_COMPONENT);
+	LrgMachineSoundReading      now;
+	LrgMachineSoundTrackReading left;
+
+	if (lrg_machine_sound_component_read (sound, &now))
+		g_print ("%.0f a minute, load %.2f, %.0f bar\n", (gdouble) now.rpm, (gdouble) now.load, (gdouble) now.pressure / 1e5);
+	if (lrg_machine_sound_component_read_track (sound, 0, &left))
+		g_print ("%.1f shoes a second\n", (gdouble) left.clanks);
+}
+#+end_src
+
+Its two new sounds work without a machine too, a pump for a press and a chain for a tank:
+
+#+begin_src c
+static void
+work (LrgHydraulicSound *oil,
+      LrgTrackSound     *track)
+{
+	/* nine pistons, 100 kW; 1800 turns a minute against 200 bar, nothing through the valve */
+	lrg_hydraulic_sound_set_pump (oil, 9, 1e5f);
+	lrg_hydraulic_sound_set (oil, 1800.0f, 2e7f, 0.0f);
+
+	/* 40 shoes, 0.56 m wide and 0.2 m apart; concrete; 2 m/s with 90 kN on it, straight on */
+	lrg_track_sound_set_chain (track, 0.2f, 0.56f, 40);
+	lrg_track_sound_set_ground (track, 1.0f);
+	lrg_track_sound_set (track, 2.0f, 9e4f, 0.0f);
+}
+#+end_src
+
+How loud the bulldozer is, measured at 1 m from the sounds themselves with their start values:
+
+| What | dB | dB(A) |
+|------+----+-------|
+| engine idles | 99 | 83 |
+| engine at 1900 a minute without load | 105 | 94 |
+| engine with nine tenths of its load | 110 | 97 |
+| pump of 100 kW against 300 bar | 90 | 89 |
+| the same with 50 kW through its relief valve | 96 | 95 |
+| one track at 1.2 m/s in soil | 85 | 80 |
+| one track at 2.6 m/s on concrete | 99 | 98 |
+
+So at work in soil it is about 97 dB(A), and 101 dB(A) when it drives fast on concrete.
+
 ** Concepts
 :PROPERTIES:
 :CUSTOM_ID: automotive-sound-concepts
@@ -258,6 +353,23 @@ Some grounds, as =roughness, looseness, wetness=:
 | snow | =0, 1, 0= | dull and quiet |
 | mud | =0, 1, 1= | bubbles, dull |
 
+*** Pump and track
+| What | Unit | Range | Start | |
+|------+------+-------+-------+-|
+| =pistons= | | 3 .. 15 | 9 | an uneven number, as pumps have |
+| =watts= of the pump | W | 1 .. 10^{7} | 100000 | the most that it takes |
+| =rpm= | turns/min | 0 .. 20000 | 0 | either direction, of the pump and of each motor |
+| =pressure= | Pa | 0 .. 10^{8} | 0 | that it works against: 25 bar when nothing is asked of it, 200 to 350 at work |
+| =relief= | W | 0 .. 10^{6} | 0 | lost in the relief valve |
+| =watts= of a motor | W | 0 .. 10^{7} | 0 | that it gives or brakes |
+| =pitch= | m | 0.02 .. 1 | 0.2 | from shoe to shoe |
+| =width= | m | 0.05 .. 3 | 0.56 | of a shoe: a wide one rings lower |
+| =shoes= | | 2 .. 200 | 40 | after so many each comes round again |
+| =hardness= | | 0 .. 1 | 1 | 0 is soil, 1 concrete |
+| =speed= | m/s | 0 .. 30 | 0 | of the chain, either direction |
+| =load= | N | 0 .. 10^{7} | 0 | on this track |
+| =slide= | m/s | 0 .. 30 | 0 | sideways or while it spins |
+
 ** C API by task
 :PROPERTIES:
 :CUSTOM_ID: automotive-sound-api
@@ -276,8 +388,13 @@ Some grounds, as =roughness, looseness, wetness=:
 | Roll and slide it | =lrg_tire_sound_set()= |
 | Wind around the car | =lrg_tire_sound_set_wind()=, on one of the four only |
 | How loud, how much squeal | =lrg_tire_sound_get_rolling_level()=, =lrg_tire_sound_get_squeal()= |
+| Say what pump it is, turn it | =lrg_hydraulic_sound_set_pump()=, =lrg_hydraulic_sound_set()= |
+| Turn a hydraulic motor, one of three | =lrg_hydraulic_sound_set_motor()= |
+| Say what chain it is and on what, drive it | =lrg_track_sound_set_chain()=, =lrg_track_sound_set_ground()=, =lrg_track_sound_set()= |
+| How often a shoe strikes | =lrg_track_sound_get_clank_frequency()= |
 | Play it, begin anew | =lrg_audio_source_render()=, =lrg_audio_source_reset()= |
 | Have a level do all that | =vehicle-sound3d=; =lrg_vehicle_sound_component_read()=, =lrg_vehicle_sound_component_read_tire()= tell what it does |
+| The same for a machine on tracks | =machine-sound3d=; =lrg_machine_sound_component_read()=, =lrg_machine_sound_component_read_track()= |
 
 All of the setters may be called from any thread. One thread at a time renders. Rendering allocates nothing, locks nothing and waits for nobody.
 
@@ -313,6 +430,10 @@ Levels are dB at 1 m over hard ground, 8 dB below the power of the source, witho
 | Water | 15 dB more on smooth asphalt, 8 dB on rough concrete, above 1 kHz | Rathe, Acustica 17 (1966), as told in TRRL LR 601 |
 | Water, ten times the speed | 8.5 dB less growth than on dry ground | Underwood, TRRL LR 601 (1973): 25.9 and 34.4, lorry tires |
 | Squeal | begins with a slide of 0.8 to 1 m/s at any speed; here from 0.5, all of it at 1 | Nippon Gomu Kyokaishi 67-2 (1994), from its abstract |
+| Whine of a pump | its pistons by its turns, and whole multiples | how such pumps are built |
+| Clanks | speed by shoe pitch | the same |
+| Ringing of a shoe | 1 : 2.76 : 5.40 : 8.93 | a free bar, Rayleigh, The Theory of Sound |
+| A tracked dozer as a whole | at most 87 + 11 log kW of sound power from 2002, 84 + 11 log kW from 2006: 103 and 100 dB(A) at 1 m for 144 kW | Directive 2000/14/EC, article 12; only a measure for the sum |
 | Wind | sixth power of the speed: 60 dB for ten times | Curle (1955), small bodies |
 
 The power is that at the moment: displacement by firings by the mean pressure in the cylinders, 1.5 bar when it runs free and 10 bar with all its load, by 1 + boost.
@@ -327,6 +448,8 @@ The power is that at the moment: displacement by firings by the mean pressure in
 - 3 dB more for twice the load on a tire.
 - All of gravel, sand, snow and mud, and of the tone of a tread.
 - The squeal's loudness (97 dB for 4000 N at 2 m/s) and pitch (900 Hz, 600 to 1200 with load, slide and wobble); the rubbing under it (84 dB at 5 m/s).
+- The levels of pump, motors, relief valve and tracks: a pump of 100 kW 89 dB at 1800 turns and 300 bar, a track 95 to 96 dB for each kind of blow at 2.5 m/s with 90 kN. They are set so that a bulldozer comes near what the directive allows. Also 30 dB for ten times the speed of a track, how much less soil rings, when and how pins squeak, where a pump housing rings.
+- The engine of a machine: a quarter more power than it needs, 18 kW a litre, 8 % droop, how fast it comes and goes, and that a swing takes 0.3 of its torque by its speed.
 - The wind's loudness: 78 dB beside a car at 100 km/h.
 
 ** Cost
@@ -341,6 +464,8 @@ For one second of sound at 48 kHz, measured on a laptop that was busy with other
 | tire on gravel | 6 to 7 |
 | tire that squeals | 10 to 15 |
 | electric motor | 6 to 7 |
+| pump with a motor and its relief valve | 9 to 14 |
+| track in a turn | 2 to 3 |
 | either one, silent | 0.2 |
 
 So a car with four tires takes some 3 to 7 % of one core. An engine holds 32 KiB for its pipes at 48 kHz. Tires of a car far away can share one sound with the sum of their loads.
@@ -355,6 +480,8 @@ So a car with four tires takes some 3 to 7 % of one core. An engine holds 32 KiB
 - A starter whirrs whenever an engine turns below 450 a minute without firing, also when a rolling car turns it that slowly.
 - A turbocharger does not blow off when the throttle shuts.
 - Gears, differentials and brakes make no sound yet.
+- A machine has no fan, no reversing beeper and no blade that scrapes. Its pump rarely opens the relief valve, as it cuts itself off just below that pressure, so one rarely hears it hiss.
+- At idle nearly all of a big diesel is its firing, 40 Hz with six cylinders at 800 a minute. Small loudspeakers do not give that.
 - Doppler, distance, walls and what a cabin takes away belong to who plays it.
 - The samples are the same on one machine and build. Between machines they may differ in the last digits, so they do not belong in a checksum of a game.
 
@@ -372,6 +499,8 @@ So a car with four tires takes some 3 to 7 % of one core. An engine holds 32 KiB
 | Four tires sound like one | give each a =seed= of its own |
 | Wind is too loud by 6 dB | it is set on all four tires |
 | =vehicle-sound3d= is silent | no =air-sound3d= in the level, or the vehicle has no =vehicle-path= |
+| =machine-sound3d= is silent | no =air-sound3d= in the level, or neither =track-drive3d= nor =hydraulics3d= on its entity, above or below it |
+| The machine roars though nobody works | =idle-after= is 0, or a lever is not quite in its middle |
 | All is too quiet or cracks | =full-scale= of the =air-sound3d= is how many dB a full sample is, 120 at first. Take less for a quiet scene. A squealing car 5 m away needs some 110, two of them with their engines at full load beside the camera 128, a dragster 138 |
 
 ** See also
