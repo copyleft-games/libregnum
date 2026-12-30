@@ -148,6 +148,26 @@ G_GNUC_INTERNAL void        editor_vehicle_find_fault (GArray              *out,
 G_GNUC_INTERNAL gboolean                editor_towing_is_type (const gchar *type);
 /* their four names, NULL at the end */
 G_GNUC_INTERNAL const gchar * const *   editor_towing_types   (void);
+
+typedef struct
+{
+	const gchar *id;             /* "towing-winch" */
+	const gchar *label;
+	const gchar *name;           /* of the node; NULL: it is no node of its own */
+	const gchar *what;
+	const gchar *parts;          /* as editor_air_make_node() takes it */
+} EditorTowingItem;
+
+G_GNUC_INTERNAL const EditorTowingItem * editor_towing_items (guint *out_n);
+/* An anchor is put at @at.  A rope, winch or coupling goes on @parent, or the active node of
+ * the selection when that is NULL, and leads to what else is selected.
+ * Returns: (transfer none): the new node; for a coupling the vehicle that has it now */
+G_GNUC_INTERNAL LrgNode *               editor_towing_create  (LrgEditor    *editor,
+                                                               const gchar  *project_dir,
+                                                               const gchar  *id,
+                                                               const gfloat *at,
+                                                               LrgNode      *parent,
+                                                               GError      **error);
 G_GNUC_INTERNAL const EditorAirField *  editor_towing_field   (const gchar *type,
                                                                const gchar *property);
 G_GNUC_INTERNAL const EditorAirPreset * editor_towing_presets (const gchar *type,

@@ -825,6 +825,127 @@ test_car_people (void)
 	test_car_close (&car);
 }
 
+typedef struct
+{
+	guint n[LRG_OCCUPANT_SEAT_LAST];
+	gchar what[LRG_OCCUPANT_SEAT_LAST][64];
+} Told;
+
+static void
+on_injured (LrgMotorVehicleComponent *car,
+            guint                     seat,
+            const gchar              *what,
+            Told                     *told)
+{
+	(void) car;
+	g_assert_cmpuint (seat, <, LRG_OCCUPANT_SEAT_LAST);
+	/* each once */
+	g_assert_null (strstr (told->what[seat], what));
+	told->n[seat]++;
+	g_strlcat (told->what[seat], what, sizeof told->what[seat]);
+	g_strlcat (told->what[seat], " ", sizeof told->what[seat]);
+}
+
+/* A crash hurts whom it should, when it is asked to: by the same luck the same, the wound goes
+ * to who sits there, and a save in the middle changes nothing. */
+static void
+test_car_injuries (void)
+{
+	static const struct { gboolean on; const gchar *unbelted; gfloat speed; } cases[] = {
+		{ FALSE, "driver, passenger", 25.0f }, { TRUE, "driver, passenger", 25.0f }, { TRUE, "driver, passenger", 25.0f }, { TRUE, "none", 5.0f }
+	};
+	Told  told[G_N_ELEMENTS (cases)];
+	guint i, hurt = 0;
+
+	memset (told, 0, sizeof told);
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		TestCar                       car;
+		g_autofree gchar             *rig = g_canonicalize_filename ("../examples/data/photoreal-game/people/sam.person.yaml", NULL);
+		g_autoptr(LrgEntity3D)        sam = lrg_entity3d_new_with_name ("Sam"), place = lrg_entity3d_new_with_name ("driver");
+		g_autoptr(LrgPersonComponent) person = NULL;
+		g_autoptr(LrgWoundComponent)  wounds = lrg_wound_component_new ();
+		const gfloat                  at[3] = { -0.3f, 0.55f, -0.36f };
+		gboolean                      on;
+		guint                         luck;
+
+		test_car_open (&car, NULL, "crumple, occupants");
+		lrg_entity3d_set_position (place, at);
+		lrg_entity3d_add_child (car.entity, place);
+		g_object_set (car.is, "people", "driver, passenger", "unbelted", cases[i].unbelted, "injuries", cases[i].on, "luck", 3u, NULL);
+		g_object_get (car.is, "injuries", &on, "luck", &luck, NULL);
+		g_assert_cmpint (on, ==, cases[i].on);
+		g_assert_cmpuint (luck, ==, 3);
+		g_signal_connect (car.is, "injured", G_CALLBACK (on_injured), &told[i]);
+		person = lrg_person_component_new (rig);
+		g_object_set (person, "drives", "Car", "seat-time", 0.1, NULL);
+		lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (sam)), "wounds", LRG_SUBSTANCE_SWITCH_ON);
+		lrg_entity3d_add_component (sam, LRG_COMPONENT (person));
+		lrg_entity3d_add_component (sam, LRG_COMPONENT (wounds));
+		lrg_world3d_add_entity (car.world, sam);
+		test_car_play (&car, 60);
+		send_off (&car, cases[i].speed);
+		if (i == 2)
+		{
+			/* in the middle of it */
+			g_autoptr(GBytes)         saved = NULL;
+			g_autoptr(LrgStateBuffer) buffer = NULL;
+			g_autoptr(GError)         error = NULL;
+
+			test_car_play (&car, 12);
+			saved = test_car_save (&car);
+			buffer = lrg_state_buffer_new_from_bytes (saved);
+			g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (car.is), buffer, &error));
+			g_assert_no_error (error);
+			test_car_play (&car, 288);
+		}
+		else
+			test_car_play (&car, 300);
+		g_test_message ("case %u: driver %s, passenger %s; %u wounds", i, told[i].what[0], told[i].what[1], lrg_bleeding_get_n_wounds (lrg_wound_component_get_bleeding (wounds)));
+		/* all but the neck go to who sits there */
+		g_assert_true (lrg_person_component_is_seated (person));
+		g_assert_cmpuint (lrg_bleeding_get_n_wounds (lrg_wound_component_get_bleeding (wounds)), ==,
+		                  told[i].n[0] - (strstr (told[i].what[0], "neck") != NULL ? 1 : 0));
+		test_car_close (&car);
+	}
+	g_assert_cmpuint (told[0].n[0] + told[0].n[1], ==, 0);
+	g_assert_cmpuint (told[1].n[0], >, 0);
+	g_assert_cmpuint (told[1].n[1], >, 0);
+	g_assert_cmpstr (told[2].what[0], ==, told[1].what[0]);
+	g_assert_cmpstr (told[2].what[1], ==, told[1].what[1]);
+	g_assert_cmpuint (told[3].n[0] + told[3].n[1], ==, 0);
+
+	/* over many lucks, as many are hurt as the risk says */
+	for (i = 0; i < 60; i++)
+	{
+		TestCar          car;
+		Told             one;
+		LrgOccupantLoads loads;
+		LrgOccupantRisks risks;
+		static gdouble   expected = 0.0;
+
+		memset (&one, 0, sizeof one);
+		test_car_open (&car, NULL, "crumple, occupants");
+		g_object_set (car.is, "injuries", TRUE, "unbelted", "driver", "luck", i, NULL);
+		g_signal_connect (car.is, "injured", G_CALLBACK (on_injured), &one);
+		test_car_play (&car, 5);
+		send_off (&car, 13.0f);
+		test_car_play (&car, 60);
+		lrg_occupant_get_loads (lrg_motor_vehicle_component_get_occupant (car.is, LRG_OCCUPANT_SEAT_DRIVER), &loads);
+		lrg_occupant_loads_get_risks (&loads, &risks);
+		expected += risks.any;
+		hurt += one.n[0] > 0;
+		test_car_close (&car);
+		if (i == 59)
+		{
+			const gdouble p = expected / 60.0;
+
+			g_test_message ("%u of 60 hurt, %.1f expected", hurt, expected);
+			g_assert_cmpfloat (fabs ((gdouble) hurt - expected), <, 3.0 * sqrt (60.0 * p * (1.0 - p)) + 1.5);
+		}
+	}
+}
+
 /* In the middle of a crash: a load goes on as if nothing had been, also who sits there. */
 static void
 test_car_state (void)
@@ -983,6 +1104,7 @@ main (int    argc,
 	g_test_add_func ("/occupants/car/crash", test_car_crash);
 	g_test_add_func ("/occupants/car/off", test_car_off);
 	g_test_add_func ("/occupants/car/people", test_car_people);
+	g_test_add_func ("/occupants/car/injuries", test_car_injuries);
 	g_test_add_func ("/occupants/car/state", test_car_state);
 	g_test_add_func ("/occupants/car/goes-on", test_car_goes_on);
 	g_test_add_func ("/occupants/car/saveable", test_car_saveable);

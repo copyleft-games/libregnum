@@ -70,6 +70,45 @@ test_ledger (void)
 	close_street (&street);
 }
 
+/* A blow in a level: off with the wounds, told as a hit, and all blood is accounted for. */
+static void
+test_blow (void)
+{
+	Street           street;
+	LrgBleedingFlow  flow;
+	LrgBleeding     *blood;
+
+	open_street (&street, 1, FALSE);
+	g_assert_false (lrg_wound_component_injure (street.who[0], "head", 1.0, 1));
+	close_street (&street);
+
+	open_street (&street, 1, TRUE);
+	g_assert_false (lrg_wound_component_injure (street.who[0], "tail", 1.0, 1));
+	g_assert_true (lrg_wound_component_injure (street.who[0], "thigh.L", 1.0, 1));
+	g_assert_true (lrg_wound_component_injure (street.who[0], "head", 1.0, 2));
+	g_assert_cmpuint (street.hits, ==, 2);
+	let_go_on (&street, 60.0, 0.1);
+	check_ledger (&street);
+	blood = lrg_wound_component_get_bleeding (street.who[0]);
+	g_assert_cmpuint (lrg_bleeding_get_n_wounds (blood), ==, 2);
+	g_assert_true (lrg_bleeding_get_flow (blood, 0, &flow));
+	g_assert_cmpfloat (flow.kept, >, 1e-4);
+	g_assert_cmpfloat_with_epsilon (flow.kept, flow.lost, 1e-12);
+	/* a hand can be held to what is open only */
+	g_assert_false (lrg_wound_component_hold (street.who[0], "hand.R", 0, 15000.0));
+	g_assert_true (lrg_wound_component_hold (street.who[0], "hand.R", 1, 15000.0));
+	{
+		g_autoptr(GBytes) saved = lrg_wound_component_save (street.who[0]);
+		g_autoptr(GError) error = NULL;
+
+		g_assert_true (lrg_wound_component_load (street.who[0], saved, &error));
+		g_assert_no_error (error);
+	}
+	let_go_on (&street, 5.0, 0.1);
+	check_ledger (&street);
+	close_street (&street);
+}
+
 /* Time that is let go fast does not change where the blood ends: ten minutes at different
  * speeds, with a frame of a sixtieth. */
 static void
@@ -822,6 +861,7 @@ main (int    argc,
 	make_files ();
 	g_test_add_func ("/wound-level/off", test_off);
 	g_test_add_func ("/wound-level/ledger", test_ledger);
+	g_test_add_func ("/wound-level/blow", test_blow);
 	g_test_add_func ("/wound-level/fast", test_fast);
 	g_test_add_func ("/wound-level/choices", test_choices);
 	g_test_add_func ("/wound-level/save", test_save);

@@ -3657,6 +3657,259 @@ power_teardown (gpointer state)
 }
 
 /* --------------------------------------------------------------------------
+ * vehicles: a level with motor vehicles (0.46 to 0.50), one step of 1/60 s a frame.
+ * All of them drive the same oval, and all systems are on.
+ *   vehicle-none      the level without a car: take it off the others
+ *   vehicle-one       a hatchback
+ *   vehicle-ten       ten of them, one behind the other
+ *   vehicle-truck     a 6x6 truck with a drawbar trailer
+ *   vehicle-hard      an offroader over a hard floor
+ *   vehicle-soil      the same through loam: the ground costs the difference
+ *   vehicle-dozer     a bulldozer that pushes dirt
+ *   vehicle-crash     a car into a wall at some 50 km/h, once: see the most, not the middle
+ *   ground-redraw     what four wheels pressed down is sent to the chip
+ * -------------------------------------------------------------------------- */
+
+#define VEHICLE_ROAD "bd000000-0000-4000-8000-000000000001"
+
+static const gchar vehicle_oval[] =
+	"  - name: Road\n    guid: " VEHICLE_ROAD "\n    components:\n"
+	"      - {type: drive-line3d, props: {closed: true, width: 8, points: \"0 0 0; 30 0 0; 60 0 0; 78 0 18; 60 0 36; 30 0 36; 0 0 36; -18 0 18\"}}\n";
+static const gchar vehicle_floor[] =
+	"  - name: Floor\n    transform: {location: [0, -0.5, 0]}\n    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 400, half-extent-y: 0.5, half-extent-z: 400}}\n";
+
+static void
+vehicle_bench_add (GString     *text,
+                   const gchar *guid,
+                   const gchar *kind,
+                   gdouble      x,
+                   gdouble      z,
+                   const gchar *more)
+{
+	g_string_append_printf (text,
+		"  - name: %s %s\n    guid: %s\n    transform: {location: [%g, 0, %g]}\n    components:\n"
+		"      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 77}}\n"
+		"      - {type: collider3d, props: {kind: box, half-extent-x: 2.05, half-extent-y: 0.5, half-extent-z: 0.88, offset-y: 0.8}}\n"
+		"      - {type: motor-vehicle3d, props: {vehicle-path: %s, systems: full}}\n%s",
+		kind, guid, guid, x, z, kind, more);
+}
+
+/* the level, and @steps of it: engines start and cars get going before anything is timed */
+static gpointer
+vehicle_bench_load (const gchar *nodes,
+                    guint        steps)
+{
+	g_autofree gchar *text = g_strconcat ("type: level\nname: cars\nnodes:\n", nodes, NULL);
+	PowerBenchState  *st = power_bench_load (text);
+	guint             i;
+
+	for (i = 0; i < steps; i++)
+		lrg_world3d_step (st->world, 1.0f / 60.0f);
+	return st;
+}
+
+/* says how far the first vehicle came, so that a bench of cars that stand is noticed */
+static void
+vehicle_teardown (gpointer state)
+{
+	PowerBenchState      *st = state;
+	g_autoptr(GPtrArray)  all = lrg_world3d_find_with_component (st->world, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+	guint                 i;
+
+	for (i = 0; all != NULL && i < all->len && i < 2; i++)
+	{
+		LrgEntity3D *entity = g_ptr_array_index (all, i);
+		gfloat       at[3], speed = 0.0f;
+
+		lrg_entity3d_get_world_position (entity, at);
+		g_object_get (lrg_entity3d_get_component (entity, LRG_TYPE_MOTOR_VEHICLE_COMPONENT), "speed", &speed, NULL);
+		g_printerr ("    %s at %.1f %.1f %.1f, %.1f m/s\n", lrg_entity3d_get_name (entity), at[0], at[1], at[2], speed);
+	}
+	power_teardown (state);
+}
+
+static gpointer
+vehicle_none_setup (void)
+{
+	g_autofree gchar *text = g_strconcat (vehicle_floor, vehicle_oval, NULL);
+
+	return vehicle_bench_load (text, 0);
+}
+
+static gpointer
+vehicle_cars_setup (guint n)
+{
+	g_autoptr(GString) text = g_string_new (vehicle_floor);
+	guint              i;
+
+	g_string_append (text, vehicle_oval);
+	for (i = 0; i < n; i++)
+	{
+		g_autofree gchar *guid = g_strdup_printf ("bd000000-0000-4000-8000-0000000001%02u", i);
+
+		vehicle_bench_add (text, guid, "hatchback", 55.0 - 7.0 * i, 0.0,
+		                   "      - {type: motor-driver3d, props: {line: Road, most: 8}}\n");
+	}
+	return vehicle_bench_load (text->str, 600);
+}
+
+static gpointer
+vehicle_one_setup (void)
+{
+	return vehicle_cars_setup (1);
+}
+
+static gpointer
+vehicle_ten_setup (void)
+{
+	return vehicle_cars_setup (10);
+}
+
+static gpointer
+vehicle_truck_setup (void)
+{
+	g_autoptr(GString) text = g_string_new (vehicle_floor);
+
+	g_string_append (text, vehicle_oval);
+	vehicle_bench_add (text, "bd000000-0000-4000-8000-000000000201", "truck6x6", 30.0, 0.0,
+	                   "      - {type: coupling3d, props: {target-guid: bd000000-0000-4000-8000-000000000202}}\n"
+	                   "      - {type: motor-driver3d, props: {line: Road, most: 6}}\n");
+	vehicle_bench_add (text, "bd000000-0000-4000-8000-000000000202", "trailer-drawbar", 30.0 - 8.515, 0.0, "");
+	return vehicle_bench_load (text->str, 600);
+}
+
+/* the same drive over a hard floor or through loam: the ground costs the difference */
+static gpointer
+vehicle_offroader_setup (const gchar *below)
+{
+	g_autoptr(GString) text = g_string_new (below);
+
+	g_string_append (text, vehicle_oval);
+	vehicle_bench_add (text, "bd000000-0000-4000-8000-000000000301", "offroader", 0.0, 0.0,
+	                   "      - {type: motor-driver3d, props: {line: Road, most: 6}}\n");
+	return vehicle_bench_load (text->str, 600);
+}
+
+static gpointer
+vehicle_hard_setup (void)
+{
+	return vehicle_offroader_setup (vehicle_floor);
+}
+
+static gpointer
+vehicle_soil_setup (void)
+{
+	return vehicle_offroader_setup ("  - name: Field\n    transform: {location: [30, 0, 18]}\n    components:\n"
+	                                "      - {type: ground3d, props: {size-x: 140, size-z: 80, soil: loam, depth: 0.6}}\n");
+}
+
+static gpointer
+vehicle_dozer_setup (void)
+{
+	const gchar      *folder = g_getenv ("LRG_VEHICLE_PATH");
+	g_autofree gchar *here = g_get_current_dir ();
+	g_autofree gchar *prefab = folder != NULL ? g_build_filename (folder, "bulldozer", "bulldozer.rprefab", NULL)
+	                                          : g_build_filename (here, "data", "vehicles", "bulldozer", "bulldozer.rprefab", NULL);
+	g_autofree gchar *text = NULL;
+
+	text = g_strdup_printf ("  - name: Field\n    components:\n      - {type: ground3d, props: {size-x: 50, size-z: 50, soil: loam, depth: 3}}\n"
+	                           "  - name: A\n    transform: {location: [-6, 0, 0]}\n"
+	                           "  - name: B\n    guid: bd000000-0000-4000-8000-000000000403\n    transform: {location: [12, 0, 0]}\n"
+	                           "  - name: Machine\n    guid: bd000000-0000-4000-8000-000000000401\n    transform: {location: [-12, 0, 0]}\n"
+	                           "    prefab: {source: %s, storage: reference, overrides: [components/+machine-operator3d]}\n"
+	                           "    components:\n      - {type: machine-operator3d, props: {from: A, to: bd000000-0000-4000-8000-000000000403}}\n", prefab);
+	return vehicle_bench_load (text, 300);
+}
+
+static gpointer
+vehicle_crash_setup (void)
+{
+	g_autoptr(GString) text = g_string_new (vehicle_floor);
+
+	g_string_append (text,
+		"  - name: Wall\n    transform: {location: [120, 2, 0]}\n    components:\n      - {type: rigid-body3d, props: {body-kind: static}}\n"
+		"      - {type: collider3d, props: {kind: box, half-extent-x: 0.5, half-extent-y: 2.5, half-extent-z: 5}}\n"
+		"  - name: Ahead\n    components:\n      - {type: drive-line3d, props: {points: \"0 0 0; 200 0 0; 400 0 0\"}}\n");
+	vehicle_bench_add (text, "bd000000-0000-4000-8000-000000000501", "hatchback", 0.0, 0.0,
+	                   "      - {type: motor-driver3d, props: {line: Ahead, watches: false, most: 15}}\n");
+	return vehicle_bench_load (text->str, 0);
+}
+
+typedef struct
+{
+	LrgGround         *ground;
+	LrgGroundRenderer *renderer;
+	LrgLightSet       *lights;
+} RedrawBenchState;
+
+static void
+redraw_cover (gdouble         x,
+              gdouble         z,
+              LrgGroundCover *out,
+              gpointer        user_data)
+{
+	(void) z;
+	(void) user_data;
+	out->surface = 0.03 * x;
+	out->n_layers = 1;
+	out->soils[0] = 0;
+	out->thickness[0] = 0.6;
+}
+
+static gpointer
+ground_redraw_setup (void)
+{
+	RedrawBenchState *st = g_new0 (RedrawBenchState, 1);
+	const gdouble     middle[3] = { 0.0, 1.0, 0.0 };
+	LrgGroundSoil     loam;
+	guint             i;
+
+	st->ground = lrg_ground_new (0.1);
+	lrg_ground_soil_init (&loam, LRG_GROUND_SOIL_LOAM);
+	(void) lrg_ground_add_soil (st->ground, &loam, NULL, NULL);
+	lrg_ground_set_cover_func (st->ground, redraw_cover, NULL, NULL);
+	st->renderer = lrg_ground_renderer_new (st->ground);
+	st->lights = lrg_light_set_new ();
+	for (i = 0; i < 60; i++)
+		(void) lrg_ground_renderer_update (st->renderer, st->lights, middle);
+	return st;
+}
+
+/* what the wheels do is a fixed dig of a few columns, so that nearly all of the time is the sending */
+static void
+ground_redraw_frame (gpointer state,
+                     guint    frame_index)
+{
+	RedrawBenchState *st = state;
+	const gdouble     middle[3] = { 0.0, 1.0, 0.0 };
+	const gdouble     x = -10.0 + 0.1 * (frame_index % 200u), z = -8.0 + 0.31 * ((frame_index / 200u) % 50u);
+	guint             w;
+
+	for (w = 0; w < 4; w++)
+	{
+		const gdouble to[2] = { x + (w / 2) * 2.6, z + (w % 2) * 1.5 }, from[2] = { to[0] - 0.1, to[1] };
+		const gdouble ahead[2] = { 1.0, 0.0 };
+
+		(void) lrg_ground_dig (st->ground, to[0], to[1], 0.12, lrg_ground_get_height (st->ground, to[0], to[1]) - 0.03, NULL);
+		lrg_ground_renderer_add_print (st->renderer, from, to, ahead, 0.2, 0.2, x, LRG_GROUND_TREAD_ROAD, 0.01);
+	}
+	(void) lrg_ground_renderer_update (st->renderer, st->lights, middle);
+}
+
+static void
+ground_redraw_teardown (gpointer state)
+{
+	RedrawBenchState *st = state;
+
+	g_object_unref (st->renderer);
+	g_object_unref (st->lights);
+	g_object_unref (st->ground);
+	g_free (st);
+}
+
+/* --------------------------------------------------------------------------
  * life: creatures without a picture (0.43), one step of 1/60 s a frame
  *   life-near      200 deer, wolves and people within 100 m of a player
  *   life-mid       2000 deer 100 to 400 m from one
@@ -4307,6 +4560,24 @@ static const BenchScenario scenarios[] = {
 	  life_regions_setup, life_frame, life_teardown },
 	{ "machines", "a level of 40 motors that drive 80 shafts over 80 belts, one step a frame",
 	  machines_setup, power_idle_frame, power_teardown },
+	{ "vehicle-none", "the level of the vehicle benches without a vehicle",
+	  vehicle_none_setup, power_idle_frame, vehicle_teardown },
+	{ "vehicle-one", "a hatchback with every system on, one step a frame",
+	  vehicle_one_setup, power_idle_frame, vehicle_teardown },
+	{ "vehicle-ten", "ten hatchbacks with every system on, one step a frame",
+	  vehicle_ten_setup, power_idle_frame, vehicle_teardown },
+	{ "vehicle-truck", "a 6x6 truck with a drawbar trailer, one step a frame",
+	  vehicle_truck_setup, power_idle_frame, vehicle_teardown },
+	{ "vehicle-hard", "the drive of vehicle-soil over a hard floor",
+	  vehicle_hard_setup, power_idle_frame, vehicle_teardown },
+	{ "vehicle-soil", "an offroader driving through loam, one step a frame",
+	  vehicle_soil_setup, power_idle_frame, vehicle_teardown },
+	{ "vehicle-dozer", "a bulldozer pushing dirt, one step a frame",
+	  vehicle_dozer_setup, power_idle_frame, vehicle_teardown },
+	{ "vehicle-crash", "a car that hits a wall once in 1000 frames (see the most)",
+	  vehicle_crash_setup, power_idle_frame, vehicle_teardown },
+	{ "ground-redraw", "the ground four wheels pressed down in a frame, sent to the GPU",
+	  ground_redraw_setup, ground_redraw_frame, ground_redraw_teardown },
 	{ "music-ogg", "3 ms frames, a streamed Vorbis track (LrgMusicTrack)",
 	  music_ogg_setup, music_frame, music_teardown },
 	{ "music-mp3", "3 ms frames, a streamed MP3 track (LrgMusicTrack)",

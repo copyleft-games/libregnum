@@ -1861,28 +1861,32 @@ hf_triangle (LrgPhysicsShape *s,
 	return TRUE;
 }
 
-/* Which edges of the two triangles of cell (@x, @z) are active, against their neighbours in
- * the grid. */
-static void
+/* not worked out since the samples around it changed; three bits are used */
+#define HF_EDGES_UNKNOWN (0xFFu)
+
+/* Which edges of triangle @half of cell (@x, @z) are active, against their neighbours in the
+ * grid.  They are worked out when somebody asks: ground that wheels press down changes many
+ * cells a step, and hardly any of them is ever touched by a body.  Threads that ask at the
+ * same time all find, and store, the same. */
+static guint
 hf_edges (LrgPhysicsShape *s,
           guint            x,
           guint            z,
-          gfloat           cos_thr)
+          guint            half)
 {
-	guint half;
+	const gfloat cos_thr = cosf (LRG_PHYSICS_DEFAULT_ACTIVE_EDGE_ANGLE);
+	guint8      *known = &s->hf_active[((gsize) z * (s->hf_nx - 1) + x) * 2 + half];
+	guint8       bits = __atomic_load_n (known, __ATOMIC_RELAXED);
+	gfloat       v[9];
+	gfloat       n1[3];
+	guint        e;
 
-	for (half = 0; half < 2; half++)
+	if (bits != HF_EDGES_UNKNOWN)
+		return bits;
+	bits = 0;
+	if (hf_triangle (s, x, z, half, v))
 	{
-		gfloat v[9];
-		gfloat n1[3];
-		guint e;
-		guint8 bits;
-
-		s->hf_active[((z * (s->hf_nx - 1)) + x) * 2 + half] = 0;
-		if (!hf_triangle (s, x, z, half, v))
-			continue;
 		tri_normal (&v[0], &v[3], &v[6], n1);
-		bits = 0;
 		for (e = 0; e < 3; e++)
 		{
 			/* Neighbour across edge e: (cell x, cell z, half, the
@@ -1921,8 +1925,26 @@ hf_edges (LrgPhysicsShape *s,
 			if (active)
 				bits |= (guint8)(1u << e);
 		}
-		s->hf_active[((z * (s->hf_nx - 1)) + x) * 2 + half] = bits;
 	}
+	__atomic_store_n (known, bits, __ATOMIC_RELAXED);
+	return bits;
+}
+
+/* What follows from the lowest and the highest sample */
+static void
+hf_extent (LrgPhysicsShape *s)
+{
+	gfloat c[3];
+
+	s->bmin[0] = 0.0f;
+	s->bmin[2] = 0.0f;
+	s->bmax[0] = (gfloat)(s->hf_nx - 1) * s->hf_scale[0];
+	s->bmax[2] = (gfloat)(s->hf_nz - 1) * s->hf_scale[2];
+	s->max_extent = MAX (v3_len (s->bmin), v3_len (s->bmax));
+	v3_set (c, s->bmax[0], s->bmin[1], 0.0f);
+	s->max_extent = MAX (s->max_extent, v3_len (c));
+	v3_set (c, 0.0f, s->bmax[1], s->bmax[2]);
+	s->max_extent = MAX (s->max_extent, v3_len (c));
 }
 
 /* The bounds of all samples */
@@ -1930,7 +1952,6 @@ static void
 hf_bounds (LrgPhysicsShape *s)
 {
 	gboolean any;
-	gfloat   c[3];
 	guint    i;
 
 	any = FALSE;
@@ -1949,15 +1970,7 @@ hf_bounds (LrgPhysicsShape *s)
 		s->bmin[1] = MIN (s->bmin[1], s->heights[i]);
 		s->bmax[1] = MAX (s->bmax[1], s->heights[i]);
 	}
-	s->bmin[0] = 0.0f;
-	s->bmin[2] = 0.0f;
-	s->bmax[0] = (gfloat)(s->hf_nx - 1) * s->hf_scale[0];
-	s->bmax[2] = (gfloat)(s->hf_nz - 1) * s->hf_scale[2];
-	s->max_extent = MAX (v3_len (s->bmin), v3_len (s->bmax));
-	v3_set (c, s->bmax[0], s->bmin[1], 0.0f);
-	s->max_extent = MAX (s->max_extent, v3_len (c));
-	v3_set (c, 0.0f, s->bmax[1], s->bmax[2]);
-	s->max_extent = MAX (s->max_extent, v3_len (c));
+	hf_extent (s);
 }
 
 LrgPhysicsShape *
@@ -1972,9 +1985,6 @@ lrg_physics_shape_new_heightfield (const gfloat  *heights,
 {
 	g_autoptr(LrgPhysicsShape) s = NULL;
 	guint i;
-	guint x;
-	guint z;
-	gfloat cos_thr;
 
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
@@ -2010,12 +2020,9 @@ lrg_physics_shape_new_heightfield (const gfloat  *heights,
 		s->heights[i] = heights[i] == LRG_PHYSICS_HEIGHTFIELD_HOLE ? heights[i] : heights[i] * scale_y;
 	hf_bounds (s);
 
-	/* Active edges of every triangle against its grid neighbour. */
-	cos_thr = cosf (LRG_PHYSICS_DEFAULT_ACTIVE_EDGE_ANGLE);
-	s->hf_active = g_new0 (guint8, (gsize)(n_x - 1) * (n_z - 1) * 2);
-	for (z = 0; z + 1 < n_z; z++)
-		for (x = 0; x + 1 < n_x; x++)
-			hf_edges (s, x, z, cos_thr);
+	/* The active edges are worked out as they are asked for, hf_edges(). */
+	s->hf_active = g_malloc ((gsize)(n_x - 1) * (n_z - 1) * 2);
+	memset (s->hf_active, HF_EDGES_UNKNOWN, (gsize)(n_x - 1) * (n_z - 1) * 2);
 	return (LrgPhysicsShape *)g_steal_pointer (&s);
 }
 
@@ -2029,9 +2036,9 @@ lrg_physics_shape_heightfield_set_heights (LrgPhysicsShape  *self,
                                            guint             n_heights,
                                            GError          **error)
 {
-	const gfloat cos_thr = cosf (LRG_PHYSICS_DEFAULT_ACTIVE_EDGE_ANGLE);
-	guint i;
-	guint k;
+	gboolean     again;
+	guint        i;
+	guint        k;
 
 	g_return_val_if_fail (LRG_IS_PHYSICS_SHAPE (self), FALSE);
 	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
@@ -2056,18 +2063,37 @@ lrg_physics_shape_heightfield_set_heights (LrgPhysicsShape  *self,
 			             "height sample %u is not finite", i);
 			return FALSE;
 		}
+	/* the bounds grow with the new samples; all are looked at again only when one that made
+	 * them goes (or when there may have been none) */
+	again = self->bmin[1] >= self->bmax[1];
 	for (k = 0; k < n_z; k++)
 		for (i = 0; i < n_x; i++)
 		{
-			const gfloat h = heights[k * n_x + i];
+			const gfloat  h = heights[k * n_x + i];
+			gfloat       *at = &self->heights[(z + k) * self->hf_nx + x + i];
 
-			self->heights[(z + k) * self->hf_nx + x + i] = h == LRG_PHYSICS_HEIGHTFIELD_HOLE ? h : h * self->hf_scale[1];
+			if (*at != LRG_PHYSICS_HEIGHTFIELD_HOLE && (*at <= self->bmin[1] || *at >= self->bmax[1]))
+				again = TRUE;
+			*at = h == LRG_PHYSICS_HEIGHTFIELD_HOLE ? h : h * self->hf_scale[1];
 		}
-	hf_bounds (self);
+	for (i = 0; !again && i < n_heights; i++)
+		if (heights[i] != LRG_PHYSICS_HEIGHTFIELD_HOLE)
+		{
+			self->bmin[1] = MIN (self->bmin[1], heights[i] * self->hf_scale[1]);
+			self->bmax[1] = MAX (self->bmax[1], heights[i] * self->hf_scale[1]);
+		}
+	if (again)
+		hf_bounds (self);
+	else
+		hf_extent (self);
 	/* a sample is in the cells before and after it, and those share edges with the next */
 	for (k = z > 2u ? z - 2u : 0u; k <= z + n_z && k + 1u < self->hf_nz; k++)
-		for (i = x > 2u ? x - 2u : 0u; i <= x + n_x && i + 1u < self->hf_nx; i++)
-			hf_edges (self, i, k, cos_thr);
+	{
+		const guint from = x > 2u ? x - 2u : 0u, to = MIN (x + n_x, self->hf_nx - 2u);
+
+		if (from <= to)
+			memset (&self->hf_active[((gsize) k * (self->hf_nx - 1u) + from) * 2u], HF_EDGES_UNKNOWN, (gsize) (to - from + 1u) * 2u);
+	}
 	return TRUE;
 }
 
@@ -2321,7 +2347,7 @@ lrg_physics_shape_get_triangle (LrgPhysicsShape *self,
 		if (user_id != NULL)
 			*user_id = 0;
 		if (active_edges != NULL)
-			*active_edges = self->hf_active[index];
+			*active_edges = hf_edges (self, cx, cz, index % 2);
 		return TRUE;
 	}
 	return FALSE;
@@ -3065,7 +3091,7 @@ lrg_physics_shape_foreach_triangle (LrgPhysicsShape      *self,
 					if (!box_overlap (mn, mx, bmin, bmax))
 						continue;
 					id = ((guint)z * (self->hf_nx - 1) + (guint)x) * 2 + half;
-					if (!func (id, v, 0, 0, self->hf_active[id], user_data))
+					if (!func (id, v, 0, 0, hf_edges (self, (guint)x, (guint)z, half), user_data))
 						return;
 				}
 			}

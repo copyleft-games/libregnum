@@ -363,7 +363,7 @@ m_create (LrgEditorServer  *server,
 	if (node == NULL)
 		return sp_fail (error, local);
 	/* a place that was named is meant exactly */
-	if (placed)
+	if (placed && !g_str_has_prefix (kind, "towing-"))
 		lrg_node_set_location_xyz (node, at[0], at[1], at[2]);
 	lrg_editor_select (editor, node, FALSE);
 	o = json_object_new ();

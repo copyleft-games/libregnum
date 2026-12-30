@@ -355,6 +355,9 @@ test_create (EditorAppFixture *f,
 		const gchar      *kind = json_object_get_string_member (json_array_get_object_element (items, i), "kind");
 		g_autofree gchar *action = g_strconcat ("vehicle.create-", g_str_has_prefix (kind, "vehicle-") ? kind + 8 : kind, NULL);
 
+		/* what goes on a vehicle has a test of its own, test_towing_create() */
+		if (g_str_has_prefix (kind, "towing-"))
+			continue;
 		/* the meshes of the real ones are for a run with a window */
 		if (g_str_has_prefix (kind, "vehicle-") && strcmp (kind, "vehicle-small") != 0 && strcmp (kind, "vehicle-chassis") != 0)
 			continue;
@@ -1296,6 +1299,71 @@ test_towing (EditorAppFixture *f,
 	}
 }
 
+/* the towing parts of the Create menu: on what is selected, to what is selected with it */
+static void
+test_towing_create (EditorAppFixture *f,
+                    gconstpointer     data)
+{
+	static const gchar *const anchors[] = { "towing-tree", "towing-rock", "towing-pickets", "towing-log" };
+	static const struct { const gchar *kind; const gchar *type; const gchar *name; } ropes[] = {
+		{ "towing-strap", "tow-line3d", "Strap" }, { "towing-rope", "tow-line3d", "Rope" }, { "towing-winch", "vehicle-winch3d", "Winch" }
+	};
+	g_autofree gchar *text = rig ("", "-7", "");
+	LrgNode          *car, *made;
+	LrgComponentDesc *desc;
+	const GValue     *value;
+	guint             i;
+
+	(void) data;
+	open_level (f, text);
+	for (i = 0; i < G_N_ELEMENTS (anchors); i++)
+	{
+		g_autofree gchar *line = g_strdup_printf ("{'id':1,'method':'vehicle.create','params':{'kind':'%s','location':[%u,0,9]}}", anchors[i], i);
+
+		efx_ipc_ok (f, line);
+		made = lrg_editor_selection_get_primary (lrg_editor_get_selection (f->editor));
+		g_assert_nonnull (lrg_node_find_component (made, "tow-anchor3d"));
+	}
+	g_assert_cmpuint (problems (f, NULL), ==, 0);
+
+	/* a rope needs somebody to pull, a coupling both */
+	lrg_editor_selection_clear (lrg_editor_get_selection (f->editor));
+	refuses (f, "vehicle.create", "{'kind':'towing-winch'}", "Select the vehicle");
+	car = node (f, "Car");
+	lrg_editor_select (f->editor, car, FALSE);
+	refuses (f, "vehicle.create", "{'kind':'towing-coupling'}", "Select the trailer");
+
+	for (i = 0; i < 2u * G_N_ELEMENTS (ropes); i++)
+	{
+		const guint       k = i / 2u;
+		g_autofree gchar *line = g_strdup_printf ("{'id':4,'method':'vehicle.create','params':{'kind':'%s','parent':'Car'}}", ropes[k].kind);
+
+		/* alone first, then with a tree selected as well */
+		lrg_editor_select (f->editor, i % 2u == 0 ? car : node (f, "Tree"), FALSE);
+		efx_ipc_ok (f, line);
+		made = lrg_editor_selection_get_primary (lrg_editor_get_selection (f->editor));
+		g_assert_true (lrg_node_get_parent (made) == car);
+		g_assert_true (g_str_has_prefix (lrg_node_get_name (made), ropes[k].name));
+		desc = lrg_node_find_component (made, ropes[k].type);
+		g_assert_nonnull (desc);
+		value = lrg_component_desc_get_value (desc, "target-guid");
+		if (i % 2u == 0)
+			g_assert_null (value);
+		else
+			g_assert_cmpstr (g_value_get_string (value), ==, lrg_node_get_guid (node (f, "Tree")));
+		g_assert_cmpuint (problems (f, NULL), ==, 0);
+	}
+
+	/* the trailer stands 1.9 m too far back: it is brought to the hitch, and one undo takes both back */
+	lrg_editor_select (f->editor, node (f, "Trailer"), FALSE);
+	efx_ipc_ok (f, "{'id':5,'method':'vehicle.create','params':{'kind':'towing-coupling','parent':'Car'}}");
+	g_assert_nonnull (lrg_node_find_component (car, "coupling3d"));
+	g_assert_cmpuint (problems (f, NULL), ==, 0);
+	efx_ipc_ok (f, "{'id':6,'method':'edit.undo'}");
+	g_assert_null (lrg_node_find_component (node (f, "Car"), "coupling3d"));
+	g_assert_cmpuint (problems (f, NULL), ==, 0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1335,6 +1403,7 @@ main (int   argc,
 	g_test_add ("/editor-app-vehicle/inspector", EditorAppFixture, NULL, efx_setup, test_inspector, efx_teardown);
 	g_test_add ("/editor-app-vehicle/drivers", EditorAppFixture, NULL, efx_setup, test_drivers, efx_teardown);
 	g_test_add ("/editor-app-vehicle/towing", EditorAppFixture, NULL, efx_setup, test_towing, efx_teardown);
+	g_test_add ("/editor-app-vehicle/towing-create", EditorAppFixture, NULL, efx_setup, test_towing_create, efx_teardown);
 	g_test_add ("/editor-app-vehicle/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
 	g_test_add ("/editor-app-vehicle/drive", EditorAppFixture, NULL, efx_setup, test_drive, efx_teardown);
 	g_test_add ("/editor-app-vehicle/faults", EditorAppFixture, NULL, efx_setup, test_faults, efx_teardown);

@@ -594,6 +594,68 @@ test_clotting (void)
 	g_assert_cmpfloat (flow.lost, <, 1.5e-4);
 }
 
+/* Blows: what each region gets, and how much it bleeds and where to. */
+static void
+test_blows (void)
+{
+	static const struct { const gchar *region; LrgWoundOutcome outcome; gboolean bone; gdouble low, high; } cases[] = {
+		{ "head", LRG_WOUND_OUTCOME_GRAZE, FALSE, 60e-6, 120e-6 },
+		{ "chest", LRG_WOUND_OUTCOME_CLOSED, TRUE, 450e-6, 700e-6 },
+		{ "thigh.L", LRG_WOUND_OUTCOME_CLOSED, TRUE, 900e-6, 1500e-6 },
+		{ "upper-arm.R", LRG_WOUND_OUTCOME_CLOSED, TRUE, 100e-6, 750e-6 }
+	};
+	g_autoptr(LrgAnatomy) body = lrg_anatomy_new ();
+	LrgWoundTrack         track;
+	guint                 i, k;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autoptr(LrgBleeding) person = lrg_bleeding_new (75.0), again = lrg_bleeding_new (75.0);
+		g_autoptr(GBytes)      saved = NULL;
+		g_autoptr(GError)      error = NULL;
+		g_autofree gchar      *says = NULL;
+		LrgBleedingFlow        flow;
+		LrgWoundTrack          half;
+		gdouble                front = 0.0;
+
+		g_assert_true (lrg_anatomy_injure (body, cases[i].region, 1.0, &track));
+		g_assert_cmpint (track.outcome, ==, cases[i].outcome);
+		g_assert_cmpstr (track.region, ==, cases[i].region);
+		g_assert_cmpint (track.bone_hit, ==, cases[i].bone);
+		/* on the skin in front, looking forward */
+		g_assert_cmpfloat (track.entry_normal[0], >, 0.8f);
+		says = lrg_wound_track_describe (&track);
+		g_assert_nonnull (strstr (says, "skin"));
+		g_assert_cmpint (lrg_bleeding_add_wound (person, &track), ==, 0);
+		for (k = 0; k < 3600; k++)
+		{
+			lrg_bleeding_advance (person, 1.0);
+			lrg_bleeding_get_flow (person, 0, &flow);
+			front += flow.front + flow.back;
+		}
+		g_test_message ("%s: %.0f ml in an hour, %.0f outside", says, 1e6 * flow.lost, 1e6 * front);
+		g_assert_cmpfloat (flow.lost, >, cases[i].low);
+		g_assert_cmpfloat (flow.lost, <, cases[i].high);
+		if (cases[i].outcome == LRG_WOUND_OUTCOME_CLOSED)
+			g_assert_cmpfloat (front, ==, 0.0);
+		else
+			g_assert_cmpfloat (front, >, 0.0);
+		/* a save keeps what it is */
+		saved = lrg_bleeding_save (person);
+		g_assert_true (lrg_bleeding_load (again, saved, &error));
+		g_assert_no_error (error);
+		g_assert_cmpint (lrg_bleeding_get_track (again, 0)->outcome, ==, cases[i].outcome);
+		/* half as bad, half as much; more than all is all */
+		g_assert_true (lrg_anatomy_injure (body, cases[i].region, 0.5, &half));
+		g_assert_cmpfloat_with_epsilon (half.torn, 0.5 * track.torn, 1e-9);
+		g_assert_true (lrg_anatomy_injure (body, cases[i].region, 7.0, &half));
+		g_assert_cmpfloat (half.torn, ==, track.torn);
+	}
+	g_assert_false (lrg_anatomy_injure (body, "tail", 1.0, &track));
+	g_assert_false (lrg_anatomy_injure (body, "head", 0.0, &track));
+	g_assert_false (lrg_anatomy_injure (body, "head", (gdouble) NAN, &track));
+}
+
 static void
 stage_came (LrgBleeding *self,
             guint        stage,
@@ -976,6 +1038,7 @@ main (int    argc,
 	g_test_add_func ("/wound/files", test_files);
 	g_test_add_func ("/wound/pigs", test_pigs);
 	g_test_add_func ("/wound/clotting", test_clotting);
+	g_test_add_func ("/wound/blows", test_blows);
 	g_test_add_func ("/wound/stages", test_stages);
 	g_test_add_func ("/wound/steps", test_steps);
 	g_test_add_func ("/wound/save", test_save);

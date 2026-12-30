@@ -46,6 +46,12 @@ To drive it with keys or a gamepad is the work of the game.
 | =vehicle-NAME= | a car with its model: one for each folder =NAME= of the vehicle folders that has a =NAME.rprefab= |
 | =vehicle-chassis= | a moving body, a box as its collider and four wheels, on the file of the hatchback: a begin for a car of your own |
 | =surface-asphalt=, =surface-wet-asphalt=, =surface-gravel=, =surface-packed-snow=, =surface-ice= | a plate of 20 by 20 m with a =drive-surface3d= |
+| =vehicle-line= | four places in a curve, for a =motor-driver3d= |
+| =towing-tree=, =towing-rock=, =towing-pickets=, =towing-log= | a =tow-anchor3d=: something in the ground to hook a rope on |
+| =towing-strap=, =towing-rope=, =towing-winch= | a =tow-line3d= or =vehicle-winch3d= on the selected vehicle |
+| =towing-coupling= | a =coupling3d= between two vehicles |
+
+A rope, a winch and a coupling go on what is selected last (over IPC: on =parent=), or on the nearest thing above it that has a body. What is selected with it is the other end. So select the tree, then the car with Ctrl held, and take /Winch/. With nothing else selected, a rope or a winch is made that is not hooked on; give it a =target-guid= in the Inspector. A coupling needs both: select the trailer, then the truck. The trailer is moved to where the two hitches meet, when both vehicle files say where they are.
 
 The vehicle folders are those of =LRG_VEHICLE_PATH=, your own, and the ones installed with the engine. A folder that you add is in the menu when the editor starts the next time.
 

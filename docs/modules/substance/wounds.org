@@ -101,6 +101,21 @@ Each piece works without a level: =lrg_anatomy_shoot()= gives the tracks, =LrgBl
 
 With [[file:ballistics.org][=ballistics=]] on a bullet comes as it flies: one that glanced off something or came from a worn barrel lies across from the skin on, its hole is long in cloth and skin (=lie_in=, =lie_out= of the =LrgWoundTrack=), and it goes on turned, a few degrees off its way. Without it every one begins with the 0.02 that the necks above are measured from.
 
+** Blows
+:PROPERTIES:
+:CUSTOM_ID: wounds-blows
+:END:
+=lrg_wound_component_injure()= is a blow, of a dashboard, a floor or a falling beam; =lrg_anatomy_injure()= gives its track without a level. Since 0.50.1.
+
+| Where | What | Blood, at a severity of 1 |
+|-------+------+---------------------------|
+| =head= | the skin splits, 4 cm (=LRG_WOUND_OUTCOME_GRAZE=) | 0.1 l, outside |
+| =chest= | broken ribs (=LRG_WOUND_OUTCOME_CLOSED=) | 0.6 l, inside |
+| another part of the trunk | hurt inside | 0.6 l, inside |
+| a limb | its bone breaks under whole skin | a thigh 1.2 l into itself, others by their size |
+
+The 1.2 l are from trauma courses (ATLS: 1 to 1.5 l), the rest are guesses. A closed wound makes no hole, stains nothing, and no hand can be pressed on it. =severity= scales the blood. A [[file:../automotive/occupants.org::#occupants-injuries][crash]] calls it by itself when it is asked to.
+
 ** Saves and other players
 :PROPERTIES:
 :CUSTOM_ID: wounds-net
@@ -157,7 +172,7 @@ Rows marked *fitted* are the law giving back the number its own constant was cho
 
 *Pools*: no floor is level. Ours has hills of half a millimetre and a pool is one and a half deep, so one pool may reach twice as far to one side as to the other, on tile as on carpet. Over twelve places no side is liked better, and outlines stay within a quarter of a circle's.
 
-*Not there*: a hand takes the blood that comes out past it, and none from cloth that is wet already; prints are made on floors and walls, not on clothes; cloth does not stiffen as it dries; blood in hair and under water, and wounds of a blow or a blade are not there. Heart rate and pressure by the loss are put in from the stages of ATLS, not worked out, and so is what is left of somebody's strength.
+*Not there*: a hand takes the blood that comes out past it, and none from cloth that is wet already; prints are made on floors and walls, not on clothes; cloth does not stiffen as it dries; blood in hair and under water, and wounds of a blade are not there; a blow leaves no bruise to see. Heart rate and pressure by the loss are put in from the stages of ATLS, not worked out, and so is what is left of somebody's strength.
 
 ** What it costs
 :PROPERTIES:

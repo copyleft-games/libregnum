@@ -133,7 +133,8 @@ DEFINE_ENUM (lrg_wound_outcome_get_type, "LrgWoundOutcome",
              { LRG_WOUND_OUTCOME_BRUISE, "LRG_WOUND_OUTCOME_BRUISE", "bruise" },
              { LRG_WOUND_OUTCOME_GRAZE, "LRG_WOUND_OUTCOME_GRAZE", "graze" },
              { LRG_WOUND_OUTCOME_LODGED, "LRG_WOUND_OUTCOME_LODGED", "lodged" },
-             { LRG_WOUND_OUTCOME_THROUGH, "LRG_WOUND_OUTCOME_THROUGH", "through" })
+             { LRG_WOUND_OUTCOME_THROUGH, "LRG_WOUND_OUTCOME_THROUGH", "through" },
+             { LRG_WOUND_OUTCOME_CLOSED, "LRG_WOUND_OUTCOME_CLOSED", "closed" })
 
 LrgWoundTrack *
 lrg_wound_track_copy (const LrgWoundTrack *self)
@@ -165,7 +166,15 @@ lrg_wound_track_describe (const LrgWoundTrack *self)
 	case LRG_WOUND_OUTCOME_BRUISE:
 		g_string_append_printf (out, ": a bruise, %.0f m/s are too slow for skin", self->speed_skin);
 		return g_string_free (out, FALSE);
+	case LRG_WOUND_OUTCOME_CLOSED:
+		g_string_append (out, self->bone_hit ? ": broken, under skin that held" : ": hurt inside, under skin that held");
+		return g_string_free (out, FALSE);
 	case LRG_WOUND_OUTCOME_GRAZE:
+		if (!(self->speed_in > 0.0))
+		{
+			g_string_append_printf (out, ": the skin is split, %.0f mm", 1e3 * self->depth);
+			return g_string_free (out, FALSE);
+		}
 		g_string_append_printf (out, ": a graze of %.0f mm", 1e3 * self->depth);
 		break;
 	case LRG_WOUND_OUTCOME_LODGED:
@@ -224,7 +233,7 @@ track_numbers (LrgWoundTrack *t,
 	} G_STMT_END
 #define PASS3(field) for (k = 0; k < 3; k++) PASS (gfloat, field[k])
 
-	WHOLE (LrgWoundOutcome, outcome, 0.0, (gdouble) LRG_WOUND_OUTCOME_THROUGH);
+	WHOLE (LrgWoundOutcome, outcome, 0.0, (gdouble) LRG_WOUND_OUTCOME_CLOSED);
 	WHOLE (gint, bone_in, -1.0, 65535.0);
 	WHOLE (gint, bone_out, -1.0, 65535.0);
 	PASS3 (entry);
@@ -308,7 +317,7 @@ _lrg_wound_track_from_variant (LrgWoundTrack *track,
 			return FALSE;
 		all[i] = v[i];
 	}
-	if (all[0] < 0.0 || all[0] > LRG_WOUND_OUTCOME_THROUGH)
+	if (all[0] < 0.0 || all[0] > LRG_WOUND_OUTCOME_CLOSED)
 		return FALSE;
 	(void) track_numbers (track, all, TRUE);
 	g_strlcpy (track->region, names[0], sizeof track->region);
@@ -1680,6 +1689,95 @@ _lrg_anatomy_get_region (LrgAnatomy  *self,
 		return TRUE;
 	}
 	return FALSE;
+}
+
+/* m3 that a square metre of torn flesh loses until it has clotted, by "seep", "clot-time" and
+ * "clot-power" as they are by default: 8e-5 times the integral of 1 / (1 + (t / 180)^3) */
+#define LOST_BY_AREA (8e-5 * 180.0 * 1.2092)
+#define THIGH_LOSES  (1.2e-3)      /* m3 into a broken thigh: ATLS teaches 1 to 1.5 l */
+#define THIGH        (4.6e-3)      /* m3 of the thigh of the usual body */
+#define TRUNK_LOSES  (0.6e-3)      /* m3 past some broken ribs.  A guess */
+#define SCALP_LOSES  (0.1e-3)      /* m3 out of a split scalp.  A guess */
+#define SPLIT        (0.04f)       /* m that the skin splits.  A guess */
+
+gboolean
+lrg_anatomy_injure (LrgAnatomy    *self,
+                    const gchar   *region,
+                    gdouble        severity,
+                    LrgWoundTrack *out)
+{
+	const Volume *is = NULL;
+	gfloat        middle[3], p[3], normal[3];
+	gdouble       r, length = 0.0, loses;
+	guint         i, k;
+
+	g_return_val_if_fail (LRG_IS_ANATOMY (self) && region != NULL && out != NULL, FALSE);
+
+	memset (out, 0, sizeof *out);
+	out->stopped_by = -1;
+	out->bone_in = out->bone_out = -1;
+	for (i = 0; i < self->volumes->len && is == NULL; i++)
+	{
+		const Volume *volume = g_ptr_array_index (self->volumes, i);
+
+		if (volume->kind == VOLUME_REGION && g_str_equal (volume->name, region))
+			is = volume;
+	}
+	if (is == NULL || !(severity > 0.0))
+		return FALSE;
+	severity = MIN (severity, 1.0);
+	for (k = 0; k < 3; k++)
+	{
+		const gdouble d = (gdouble) (is->to[k] - is->from[k]);
+
+		middle[k] = 0.5f * (is->from[k] + is->to[k]);
+		length += d * d;
+	}
+	length = sqrt (length);
+	r = 0.5 * (gdouble) (is->radii[0] + is->radii[1]);
+
+	/* at the front, which is what goes forward */
+	memcpy (p, middle, sizeof p);
+	p[0] += 2.0f * (gfloat) r;
+	for (i = 0; i < 40; i++)
+	{
+		const gfloat away = outside (is, p, normal);
+
+		p[0] -= away;
+		if (fabsf (away) < 1e-5f)
+			break;
+	}
+	(void) outside (is, p, normal);
+	g_strlcpy (out->region, is->name, sizeof out->region);
+	out->bone_in = out->bone_out = is->at_bone;
+	out->trunk = is->trunk;
+	memcpy (out->entry, p, sizeof p);
+	memcpy (out->entry_rest, p, sizeof p);
+	memcpy (out->entry_normal, normal, sizeof normal);
+	memcpy (out->exit, p, sizeof p);
+	memcpy (out->exit_rest, p, sizeof p);
+	memcpy (out->exit_normal, normal, sizeof normal);
+	out->direction[0] = -1.0f;
+	if (g_str_equal (region, "head"))
+	{
+		const gfloat split = SPLIT * (gfloat) severity;
+
+		out->outcome = LRG_WOUND_OUTCOME_GRAZE;
+		out->depth = (gdouble) split;
+		out->entry_rest[2] -= 0.5f * split;
+		out->exit_rest[2] += 0.5f * split;
+		memcpy (out->entry, out->entry_rest, sizeof p);
+		memcpy (out->exit, out->exit_rest, sizeof p);
+		out->through[LRG_TISSUE_SKIN] = out->depth;
+		/* a graze bleeds a quarter as much ("graze-seep") */
+		out->torn = 4.0 * severity * SCALP_LOSES / LOST_BY_AREA;
+		return TRUE;
+	}
+	out->outcome = LRG_WOUND_OUTCOME_CLOSED;
+	out->bone_hit = !is->trunk || is->ribs[0] > 0.0f;
+	loses = is->trunk ? TRUNK_LOSES : MIN (THIGH_LOSES * G_PI * r * r * length / THIGH, THIGH_LOSES * 1.25);
+	out->torn = severity * loses / LOST_BY_AREA;
+	return TRUE;
 }
 
 gfloat

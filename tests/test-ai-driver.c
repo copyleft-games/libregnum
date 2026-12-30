@@ -520,20 +520,23 @@ test_reverse (void)
 	park ("truck6x4", 0.0);
 }
 
-/* backing a semi-trailer round a bend and to a ramp */
+/* backing a semi-trailer, and one on a drawbar far behind the axles of its truck, round a bend
+ * and to a ramp */
 static void
 test_trailer (void)
 {
+	static const struct { const gchar *truck, *trailer; } pairs[] = { { "truck6x4", "trailer-semi" }, { "truck6x6", "trailer-drawbar" } };
 	static const struct { const gchar *name; gfloat points[18]; gdouble yaw; gdouble most; } ways[] = {
 		{ "straight", { -13, 0, 0, -30, 0, 0, -45, 0, 0, -60, 0, 0, -75, 0, 0, -90, 0, 0 }, 0.0, 0.5 },
 		{ "beside", { -13, 0, 0, -30, 0, 1, -45, 0, 3, -60, 0, 4, -75, 0, 4, -90, 0, 4 }, 0.0, 0.8 },
 		{ "bend", { -13, 0, 0, -30, 0, 0, -47, 0, 5, -59, 0, 17, -64, 0, 34, -64, 0, 60 }, 0.0, 1.5 },
 		{ "crooked", { -13, 0, 0, -30, 0, 0, -45, 0, 0, -60, 0, 0, -75, 0, 0, -90, 0, 0 }, 0.35, 1.5 }
 	};
-	guint k;
+	guint all;
 
-	for (k = 0; k < G_N_ELEMENTS (ways); k++)
+	for (all = 0; all < G_N_ELEMENTS (pairs) * G_N_ELEMENTS (ways); all++)
 	{
+		const guint               k = all % G_N_ELEMENTS (ways), pair = all / G_N_ELEMENTS (ways);
 		g_autoptr(LrgDriveLine)   line = lrg_drive_line_new (ways[k].points, 18, FALSE, 5.0, NULL);
 		g_autoptr(LrgMotorDriver) driver = NULL;
 		g_autoptr(LrgCoupling)    coupling = NULL;
@@ -549,9 +552,9 @@ test_trailer (void)
 		guint                     i, shunts = 0;
 
 		make_field (&field);
-		put (&field, &truck, "truck6x4", 0.0, 0.0, ways[k].yaw);
+		put (&field, &truck, pairs[pair].truck, 0.0, 0.0, ways[k].yaw);
 		g_assert_true (lrg_motor_vehicle_def_get_tows (truck.def, ball, &kind));
-		put (&field, &trailer, "trailer-semi", 0.0, 0.0, 0.0);
+		put (&field, &trailer, pairs[pair].trailer, 0.0, 0.0, 0.0);
 		g_assert_true (lrg_motor_vehicle_def_get_towed (trailer.def, pin, &joint));
 		{
 			/* so that the pin is over the plate */

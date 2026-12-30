@@ -26,7 +26,7 @@ In a level file:
       children: [{name: wheel-front-left}]
 ```
 
-Trailers, ropes and winches (0.49): `coupling3d` (on the car, `target-guid` = trailer, both vehicle files say `tows`/`towed`), `tow-line3d`, `vehicle-winch3d`, `tow-anchor3d`; `vehicle problems` tells how far a hitch is off. Reference: `docs/modules/automotive/towing.org`.
+Trailers, ropes and winches (0.49): `coupling3d` (on the car, `target-guid` = trailer, both vehicle files say `tows`/`towed`), `tow-line3d`, `vehicle-winch3d`, `tow-anchor3d`; `vehicle problems` tells how far a hitch is off. Reference: `docs/modules/automotive/towing.org`. `vehicle create towing-winch|towing-strap|towing-rope|towing-coupling --parent VEHICLE` adds them on a vehicle, to whatever else is selected; `towing-tree|rock|pickets|log` are anchors.
 
 Drivers (0.50): `drive-line3d` (points, or the nodes below it), `motor-driver3d` on the car (`line` = name or GUID, `job` = rest/follow/drift/reverse), `machine-operator3d` on a bulldozer or excavator (`job` = push/dig/fill, `from`, `to`); presets with `vehicle presets`, faults with `vehicle problems`. On the root of a linked prefab list them in `overrides`. Reference: `docs/modules/automotive/ai.org`.
 
@@ -78,3 +78,5 @@ lrgeditorctl run play.stop
 - Doors by name (`door-left`, `door-right`, `bonnet`, `boot`): `lrg_motor_vehicle_component_open_door (car, "door-left", 1.0)` gives FALSE when it is jammed.
 - Crash bench without a level that plays: `lrgeditorctl vehicle crash NODE speed=56 overlap=0.4 from=left into=wall|block|vehicle belted=off`; from C `LrgCrashTest` (`docs/modules/automotive/crash-test.org`).
 - Slow motion: smaller fixed steps of the world (1/1440 s for a 24th), not a stretched film. Example: `examples/crash-lab.c`.
+
+Off by default (0.50.1): `car-leaks3d` prop `burns: true` (fuel puddles catch fire from the level's `fire3d`), `motor-vehicle3d` props `injuries: true`, `luck: N` with the `occupants` system (signal `injured`; a `wound3d` on the person who sits there gets the wound).

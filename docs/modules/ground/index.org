@@ -225,7 +225,7 @@ The component is an =LrgSaveable= and an =LrgSimStateful=. Only touched tiles ar
 :CUSTOM_ID: ground-cost
 :END:
 - Room only for tiles of 32 by 32 columns that something touched.
-- A step costs only where something moves or presses. One car that drives through it takes about 0.5 to 0.9 ms a step, measured on a machine that was busy with other work.
+- A step costs only where something moves or presses. One car that drives through loam at 6 m/s takes 0.45 ms a step more than over a hard floor, on an idle machine (=lrg-bench -s vehicle-hard -s vehicle-soil=).
 - Static bodies cover all of it: 64 cells along a side, more when the area is large (1024 bodies at most).
 
 ** Limits

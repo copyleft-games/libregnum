@@ -44,6 +44,7 @@
 #include <rlgl.h>
 
 #include "lrg-fire-system.h"
+#include "lrg-fire-system-private.h"
 #include "lrg-destructible.h"
 #include "lrg-destructible-mesh.h"
 #include "lrg-damage-event.h"
@@ -2418,116 +2419,115 @@ lrg_fire_system_set_time (LrgFireSystem *self,
 	self->anim_time = time;
 }
 
-void
-lrg_fire_system_draw (LrgFireSystem    *self,
-                      const GrlVector3 *camera_position)
+/* add_flames:
+ * Tongues of flame and puffs of smoke of @size over @centre, @heat 0 to 1. */
+static void
+add_flames (LrgFireSystem    *self,
+            GArray           *flames,
+            GArray           *smoke,
+            gint64            key,
+            const gdouble    *centre,
+            gfloat            size,
+            gfloat            heat,
+            const guint8     *flame_color,
+            const guint8     *smoke_color,
+            const GrlVector3 *camera_position)
 {
-	g_autoptr(GArray) flames = NULL;
-	g_autoptr(GArray) smoke = NULL;
-	Matrix            view;
-	gfloat            right[3];
-	gfloat            up[3];
-	gfloat            size;
-	gfloat            t;
-	guint             i;
+	const gfloat t = (gfloat) self->anim_time;
+	guint        j;
 
-	g_return_if_fail (LRG_IS_FIRE_SYSTEM (self));
-
-	if (!IsWindowReady () || self->cells->len == 0)
-		return;
-	size = (gfloat) self->cell_size;
-	t = (gfloat) self->anim_time;
-
-	/* a soft round blob, made once */
-	if (self->texture.id == 0)
+	/* three tongues of flame per cell or puddle, each rising and shrinking
+	 * in its own loop; a white-hot core at the foot of each */
+	for (j = 0; j < 3; j++)
 	{
-		Image image = GenImageGradientRadial (64, 64, 0.0f, (Color) { 255, 255, 255, 255 },
-		                                      (Color) { 255, 255, 255, 0 });
+		gfloat phase = fmodf (t * (1.1f + 0.5f * unit_hash (key, 10 + j)) + unit_hash (key, 20 + j), 1.0f);
+		gfloat jx = (unit_hash (key, 30 + j) - 0.5f) * size * 0.7f;
+		gfloat jz = (unit_hash (key, 40 + j) - 0.5f) * size * 0.7f;
+		gfloat sway = sinf (t * 5.0f + 6.2831853f * unit_hash (key, 50 + j)) * size * 0.08f;
+		gfloat fade = 1.0f - phase;
+		Puff   f;
 
-		self->texture = LoadTextureFromImage (image);
-		UnloadImage (image);
-		if (self->texture.id == 0)
-			return;
-		SetTextureFilter (self->texture, TEXTURE_FILTER_BILINEAR);
-	}
+		f.pos[0] = (gfloat) centre[0] + jx + sway;
+		f.pos[1] = (gfloat) centre[1] + size * (0.1f + 1.3f * phase * heat);
+		f.pos[2] = (gfloat) centre[2] + jz;
+		f.size = size * (1.5f - 0.9f * phase) * (0.7f + 0.3f * heat);
+		f.rgba[0] = flame_color[0];
+		f.rgba[1] = flame_color[1];
+		f.rgba[2] = flame_color[2];
+		f.rgba[3] = (guint8) ((gfloat) flame_color[3] * fade * (0.45f + 0.4f * heat));
+		f.distance2 = 0.0f;
+		g_array_append_val (flames, f);
 
-	flames = g_array_new (FALSE, FALSE, sizeof (Puff));
-	smoke = g_array_new (FALSE, FALSE, sizeof (Puff));
-	for (i = 0; i < self->cells->len; i++)
-	{
-		const Cell           *c = cell_at (self, i);
-		const LrgFireProfile *p = cell_profile (self, c);
-		gdouble               centre[3];
-		gfloat                heat;
-		guint                 j;
-
-		if (!c->burning || p == NULL)
-			continue;
-		key_center (self, c->key, centre);
-		/* how fierce: 0 at ignition, 1 at 600 K above it */
-		heat = (gfloat) CLAMP ((c->temperature - p->ignition_temperature) / 600.0, 0.25, 1.0);
-
-		/* three tongues of flame per cell, each rising and shrinking
-		 * in its own loop; a white-hot core at the foot of each */
-		for (j = 0; j < 3; j++)
+		if (phase < 0.45f)
 		{
-			gfloat phase = fmodf (t * (1.1f + 0.5f * unit_hash (c->key, 10 + j)) + unit_hash (c->key, 20 + j), 1.0f);
-			gfloat jx = (unit_hash (c->key, 30 + j) - 0.5f) * size * 0.7f;
-			gfloat jz = (unit_hash (c->key, 40 + j) - 0.5f) * size * 0.7f;
-			gfloat sway = sinf (t * 5.0f + 6.2831853f * unit_hash (c->key, 50 + j)) * size * 0.08f;
-			gfloat fade = 1.0f - phase;
-			Puff   f;
-
-			f.pos[0] = (gfloat) centre[0] + jx + sway;
-			f.pos[1] = (gfloat) centre[1] + size * (0.1f + 1.3f * phase * heat);
-			f.pos[2] = (gfloat) centre[2] + jz;
-			f.size = size * (1.5f - 0.9f * phase) * (0.7f + 0.3f * heat);
-			f.rgba[0] = p->flame_color[0];
-			f.rgba[1] = p->flame_color[1];
-			f.rgba[2] = p->flame_color[2];
-			f.rgba[3] = (guint8) ((gfloat) p->flame_color[3] * fade * (0.45f + 0.4f * heat));
-			f.distance2 = 0.0f;
+			f.size *= 0.5f;
+			f.rgba[0] = 255;
+			f.rgba[1] = (guint8) MIN (255, flame_color[1] + 90);
+			f.rgba[2] = (guint8) MIN (255, flame_color[2] + 110);
+			f.rgba[3] = (guint8) (200.0f * heat * (1.0f - phase / 0.45f));
 			g_array_append_val (flames, f);
-
-			if (phase < 0.45f)
-			{
-				f.size *= 0.5f;
-				f.rgba[0] = 255;
-				f.rgba[1] = (guint8) MIN (255, p->flame_color[1] + 90);
-				f.rgba[2] = (guint8) MIN (255, p->flame_color[2] + 110);
-				f.rgba[3] = (guint8) (200.0f * heat * (1.0f - phase / 0.45f));
-				g_array_append_val (flames, f);
-			}
-		}
-
-		/* two smoke puffs rising, growing and thinning, pushed by the wind */
-		for (j = 0; j < 2; j++)
-		{
-			gfloat phase = fmodf (t * 0.22f + unit_hash (c->key, 60 + j) + 0.5f * (gfloat) j, 1.0f);
-			gfloat rise = size * (1.2f + 5.0f * phase);
-			gfloat alpha = (1.0f - phase) * MIN (1.0f, phase * 5.0f);
-			Puff   s;
-
-			s.pos[0] = (gfloat) centre[0] + (unit_hash (c->key, 70 + j) - 0.5f) * size +
-			           (gfloat) self->wind[0] * phase * 1.5f;
-			s.pos[1] = (gfloat) centre[1] + rise;
-			s.pos[2] = (gfloat) centre[2] + (unit_hash (c->key, 80 + j) - 0.5f) * size +
-			           (gfloat) self->wind[2] * phase * 1.5f;
-			s.size = size * (1.6f + 3.0f * phase);
-			memcpy (s.rgba, p->smoke_color, 3);
-			s.rgba[3] = (guint8) ((gfloat) p->smoke_color[3] * alpha * 0.55f);
-			s.distance2 = 0.0f;
-			if (camera_position != NULL)
-			{
-				gfloat dx = s.pos[0] - camera_position->x;
-				gfloat dy = s.pos[1] - camera_position->y;
-				gfloat dz = s.pos[2] - camera_position->z;
-
-				s.distance2 = dx * dx + dy * dy + dz * dz;
-			}
-			g_array_append_val (smoke, s);
 		}
 	}
+
+	/* two smoke puffs rising, growing and thinning, pushed by the wind */
+	for (j = 0; j < 2; j++)
+	{
+		gfloat phase = fmodf (t * 0.22f + unit_hash (key, 60 + j) + 0.5f * (gfloat) j, 1.0f);
+		gfloat rise = size * (1.2f + 5.0f * phase);
+		gfloat alpha = (1.0f - phase) * MIN (1.0f, phase * 5.0f);
+		Puff   s;
+
+		s.pos[0] = (gfloat) centre[0] + (unit_hash (key, 70 + j) - 0.5f) * size +
+		           (gfloat) self->wind[0] * phase * 1.5f;
+		s.pos[1] = (gfloat) centre[1] + rise;
+		s.pos[2] = (gfloat) centre[2] + (unit_hash (key, 80 + j) - 0.5f) * size +
+		           (gfloat) self->wind[2] * phase * 1.5f;
+		s.size = size * (1.6f + 3.0f * phase);
+		memcpy (s.rgba, smoke_color, 3);
+		s.rgba[3] = (guint8) ((gfloat) smoke_color[3] * alpha * 0.55f);
+		s.distance2 = 0.0f;
+		if (camera_position != NULL)
+		{
+			gfloat dx = s.pos[0] - camera_position->x;
+			gfloat dy = s.pos[1] - camera_position->y;
+			gfloat dz = s.pos[2] - camera_position->z;
+
+			s.distance2 = dx * dx + dy * dy + dz * dz;
+		}
+		g_array_append_val (smoke, s);
+	}
+}
+
+/* ensure_blob:
+ * A soft round blob, made once. */
+static gboolean
+ensure_blob (LrgFireSystem *self)
+{
+	Image image;
+
+	if (self->texture.id != 0)
+		return TRUE;
+	image = GenImageGradientRadial (64, 64, 0.0f, (Color) { 255, 255, 255, 255 }, (Color) { 255, 255, 255, 0 });
+	self->texture = LoadTextureFromImage (image);
+	UnloadImage (image);
+	if (self->texture.id == 0)
+		return FALSE;
+	SetTextureFilter (self->texture, TEXTURE_FILTER_BILINEAR);
+	return TRUE;
+}
+
+/* draw_puffs:
+ * All of them, with the camera of the pass. */
+static void
+draw_puffs (LrgFireSystem    *self,
+            GArray           *flames,
+            GArray           *smoke,
+            const GrlVector3 *camera_position)
+{
+	Matrix view;
+	gfloat right[3];
+	gfloat up[3];
+
 	if (flames->len == 0)
 		return;
 	if (camera_position != NULL)
@@ -2552,6 +2552,74 @@ lrg_fire_system_draw (LrgFireSystem    *self,
 	rlDrawRenderBatchActive ();
 	rlEnableBackfaceCulling ();
 	rlEnableDepthMask ();
+}
+
+void
+lrg_fire_system_draw (LrgFireSystem    *self,
+                      const GrlVector3 *camera_position)
+{
+	g_autoptr(GArray) flames = NULL;
+	g_autoptr(GArray) smoke = NULL;
+	guint             i;
+
+	g_return_if_fail (LRG_IS_FIRE_SYSTEM (self));
+
+	if (!IsWindowReady () || self->cells->len == 0 || !ensure_blob (self))
+		return;
+	flames = g_array_new (FALSE, FALSE, sizeof (Puff));
+	smoke = g_array_new (FALSE, FALSE, sizeof (Puff));
+	for (i = 0; i < self->cells->len; i++)
+	{
+		const Cell           *c = cell_at (self, i);
+		const LrgFireProfile *p = cell_profile (self, c);
+		gdouble               centre[3];
+
+		if (!c->burning || p == NULL)
+			continue;
+		key_center (self, c->key, centre);
+		/* how fierce: 0 at ignition, 1 at 600 K above it */
+		add_flames (self, flames, smoke, c->key, centre, (gfloat) self->cell_size,
+		            (gfloat) CLAMP ((c->temperature - p->ignition_temperature) / 600.0, 0.25, 1.0), p->flame_color, p->smoke_color, camera_position);
+	}
+	draw_puffs (self, flames, smoke, camera_position);
+}
+
+void
+_lrg_fire_system_draw_pools (LrgFireSystem     *self,
+                             const LrgFirePool *pools,
+                             guint              n,
+                             const GrlVector3  *camera_position)
+{
+	/* petrol, diesel and oil burn yellow, with black smoke */
+	static const guint8 flame_color[4] = { 255, 150, 50, 255 }, smoke_color[4] = { 22, 21, 20, 190 };
+	g_autoptr(GArray)   flames = NULL;
+	g_autoptr(GArray)   smoke = NULL;
+	guint               i;
+
+	if (!IsWindowReady () || n == 0 || !ensure_blob (self))
+		return;
+	flames = g_array_new (FALSE, FALSE, sizeof (Puff));
+	smoke = g_array_new (FALSE, FALSE, sizeof (Puff));
+	for (i = 0; i < n; i++)
+	{
+		/* many small fires over a wide one, as the seeds of a sunflower lie, higher in the middle */
+		const gfloat r = pools[i].radius;
+		const guint  fires = (guint) CLAMP (r * r / (0.13f * 0.13f), 1.0f, 40.0f);
+		const gint64 key = (gint64) (pools[i].at[0] * 1000.0f) * 73856093 ^ (gint64) (pools[i].at[2] * 1000.0f) * 19349663;
+		guint        j;
+
+		for (j = 0; j < fires; j++)
+		{
+			const gfloat  away = fires > 1 ? 0.85f * r * sqrtf (((gfloat) j + 0.5f) / (gfloat) fires) : 0.0f;
+			const gfloat  turn = 2.3999632f * (gfloat) j;
+			const gfloat  size = CLAMP (2.6f * r / sqrtf ((gfloat) fires), 0.14f, 1.5f) * (1.35f - 0.6f * away / MAX (r, 1e-3f));
+			const gdouble centre[3] = { (gdouble) (pools[i].at[0] + away * cosf (turn)), (gdouble) (pools[i].at[1] + 0.42f * size),
+				                    (gdouble) (pools[i].at[2] + away * sinf (turn)) };
+
+			add_flames (self, flames, smoke, key + (gint64) j * 83492791, centre, size, 1.0f, flame_color, smoke_color, camera_position);
+		}
+	}
+	draw_puffs (self, flames, smoke, camera_position);
 }
 
 void

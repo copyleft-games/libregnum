@@ -1991,12 +1991,12 @@ static const ToolSpec tools[] = {
 	  "\"page\":{\"type\":\"string\",\"enum\":[\"level\",\"circuit\",\"logic\",\"machines\",\"check\"]}"
 	  ",\"overlay\":{\"type\":\"string\",\"enum\":[\"none\",\"volts\",\"amps\",\"heat\"]},\"draw_cable\":{\"type\":\"boolean\"}", NULL },
 	{ "vehicle_list", "vehicle.list", TOOL_PASS, TRUE, FALSE,
-	  "The vehicles of the open level (nodes with a motor-vehicle3d), the things vehicle_create can add (cars with models, an empty chassis, road surfaces) and the names vehicle-path can have.", "", NULL },
+	  "The vehicles of the open level (nodes with a motor-vehicle3d), the things vehicle_create can add (cars with models, an empty chassis, road surfaces, towing parts) and the names vehicle-path can have.", "", NULL },
 	{ "vehicle_info", "vehicle.info", TOOL_PASS, TRUE, FALSE,
 	  "What the file of one vehicle says: mass, axles, which wheels are driven, what drives it (engine, electric motor and battery, or both) with torque and power over revs, gearbox; which systems are simulated and who says so; and findings: what will not work, worst first.",
 	  "\"node\":{\"type\":\"string\",\"description\":\"Name, path or GUID of the vehicle or of a part of it; the selected or only one when absent\"}", NULL },
 	{ "vehicle_create", "vehicle.create", TOOL_PASS, FALSE, FALSE,
-	  "Add a vehicle or a road surface as a new node, and select it. A car with a model brings its files along into the vehicles folder of the project; undo takes the node away and leaves the files.",
+	  "Add a vehicle, a road surface or a towing part as a new node, and select it. Ropes, winches and couplings go on the parent (or the active node) and lead to what else is selected. A car with a model brings its files along into the vehicles folder of the project; undo takes the node away and leaves the files.",
 	  "\"kind\":{\"type\":\"string\",\"description\":\"From the items of vehicle_list, such as vehicle-hatchback or surface-ice\"},\"location\":" VEC3 ("metres; the ground, for a vehicle")
 	  ",\"parent\":{\"type\":\"string\"}", "[\"kind\"]" },
 	{ "vehicle_problems", "vehicle.problems", TOOL_PASS, TRUE, FALSE,

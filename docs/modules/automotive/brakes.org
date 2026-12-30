@@ -172,6 +172,7 @@ What gauges read is in =LrgCarReading=: =brake_pressure= (kPa of both circuits),
 |----------+---------+-|
 | =strength= | 1 | how much of the puddles is seen, 0 to 1 |
 | =max-puddles= | 96 | 0 to 512; then the smallest of the older half goes |
+| =burns= | no | whether puddles of fuel and oil can burn, see [[#auto-brakes-fire][below]] |
 
 It is only looks: nothing slips on a puddle, and no save has them. Brakes, cooling, oil and a tank with a hole report to it by themselves. Anything else that loses something, a system or a game, says so in the =LrgCarLeaks= of the vehicle:
 
@@ -191,6 +192,28 @@ drip_oil (LrgEntity3D *car,
 #+end_src
 
 The name holds until it is said again; 0 l/s takes it out, and =lrg_car_leaks_forget()= takes out all that begin with =game/=. Take a name of your own: =brakes/=, =cooling/=, =oil/= and =wear/= are said by the systems in each step, also that nothing runs out there. The liquid is a [[file:../liquid/liquids.org::#liquid-presets][preset]]; =brake-fluid=, =coolant=, =engine-oil= and =diesel= are new for this. A list holds =LRG_CAR_LEAKS_MOST= (64) and is not saved: who leaks says it again.
+
+*** Fuel that burns
+:PROPERTIES:
+:CUSTOM_ID: auto-brakes-fire
+:END:
+With =burns= on, puddles of =petrol=, =ethanol=, =diesel=, =crude-oil=, =engine-oil=, =oil= and =brake-fluid= can catch fire. It needs a level with a =fire3d= (one that is not =lit= will do), or a fire that the game gave with =lrg_fire_component_share()=. Without either nothing burns.
+
+#+begin_src yaml
+- {type: car-leaks3d, props: {burns: true}}
+#+end_src
+
+- A puddle lights when the cell of the fire over it has been hot enough for a while: petrol 0.3 s at 420 K, diesel 3 s at 560 K, engine oil 8 s at 680 K. Or from a burning one nearby, 0.5 m away for petrol and 0.15 m for diesel. So flames run along a trail, some 2 m/s over petrol and 0.1 m/s over diesel.
+- =lrg_car_leaks_component_light()= is a spark or a match. The game says when there is one: nothing in a crash strikes sparks by itself.
+- It then heats the fire as a =fire3d= does, at 1200 K over its width. What stands there catches fire by its own material.
+- It keeps its width and gets shallower, by the burning rates of Babrauskas (1983). What still leaks into it feeds it.
+- =lrg_car_leaks_component_get_n_burning()= counts them.
+- Flames and black smoke are drawn over each puddle, by its width.
+
+#+caption: A car with a hole in its tank, some seconds after a match fell on the other end of the trail
+[[file:images/fuel-fire.png]]
+
+Limits: the vehicle itself is not harmed by it, and its tank neither burns nor bursts. Puddles are in no save, so a fire on the ground is gone after loading. Temperatures, times, distances and speeds are guesses, in the order of the flash points. While =burns= is off, everything is as before; while it is on, drops fall in the fixed step.
 
 ** Discs that glow
 :PROPERTIES:

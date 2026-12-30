@@ -31,6 +31,7 @@ G_BEGIN_DECLS
  * liquid make it larger; a vehicle that drives leaves a trail of small ones.
  *
  * They are only looks: they never change what the vehicle does, and no save has them.
+ * With #LrgCarLeaksComponent:burns, fuel and oil among them can also burn.
  *
  * Since: 0.48
  */
@@ -79,6 +80,36 @@ gboolean lrg_car_leaks_component_get_puddle (LrgCarLeaksComponent  *self,
                                              gfloat                *out_position,
                                              gfloat                *out_radius,
                                              gdouble               *out_litres);
+
+/**
+ * lrg_car_leaks_component_light:
+ * @self: an #LrgCarLeaksComponent
+ * @position: (array fixed-size=3): where a spark or a match is, in the world, in m
+ * @radius: m around it, not less than 0
+ *
+ * Sets light to the puddles of fuel and oil that reach there.  They burn while the level has
+ * an #LrgFireSystem.  A fire of the level lights them by itself.  Does nothing without
+ * #LrgCarLeaksComponent:burns.  Call it on the fixed step.
+ *
+ * Returns: how many puddles it lit
+ *
+ * Since: 0.50.1
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_car_leaks_component_light (LrgCarLeaksComponent *self,
+                                     const gfloat         *position,
+                                     gfloat                radius);
+
+/**
+ * lrg_car_leaks_component_get_n_burning:
+ * @self: an #LrgCarLeaksComponent
+ *
+ * Returns: how many of its puddles burn
+ *
+ * Since: 0.50.1
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_car_leaks_component_get_n_burning (LrgCarLeaksComponent *self);
 
 /**
  * lrg_car_leaks_component_clear:

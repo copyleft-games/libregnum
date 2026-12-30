@@ -95,6 +95,24 @@ Motorcycles, trains, aircraft, farming tools; overhangs and tunnels in ground th
 - *Large ground*: to make the shape of a heightfield again takes 0.1 s for 257 x 257 heights, 0.4 s for 513 x 513 and 0.9 s for 1025 x 1025 (with other work on the machine). No rut can wait for that: soft ground is made of small tiles that are changed in place. A ray against any of them takes 1 to 2 us, so a wheel can feel with several.
 - *Stiff springs*: one corner of a truck (5 t on 600 kN/m, tires of 1.8 MN/m, wheels of 300 kg) flies apart when it is worked out once in 1/60 s, and is within 1 mm of the exact answer from two steps on; a car is 12 mm off with one and right with two. So a vehicle takes finer steps of its own (8) within a step of the world, and hands the world the sum of what it did to the body. The world's solver stays as it is.
 
+* Costs against the budgets
+:PROPERTIES:
+:CUSTOM_ID: wheels-costs
+:END:
+Measured with =lrg-bench= on 2026-12-30, on an idle 20-thread Alder Lake laptop, three runs of 1000 steps of 1/60 s, all systems on. The median of the runs; for a crash the longest step.
+
+| What | Budget | Measured | Bench |
+|------+--------+----------+-------|
+| One car | 0.15 ms | 0.11 ms | =vehicle-one= |
+| Ten cars | 1.5 ms | 1.1 ms | =vehicle-ten= |
+| 6x6 truck with trailer | 0.4 ms | 0.25 ms | =vehicle-truck= |
+| Ground under one vehicle | 0.5 ms | 0.45 ms | =vehicle-soil= less =vehicle-hard= |
+| Bulldozer that pushes | 1 ms | 0.58 ms | =vehicle-dozer= |
+| Changed ground sent to the chip, a picture | 1 ms | 0.20 ms | =ground-redraw= |
+| A crash, the longest step | 5 ms | 2.5 ms | =vehicle-crash= |
+
+The ground took 0.93 ms before this was measured. Half of it went into edges of triangles that nobody touched, and into the bounds of all other tiles for each that changed. One step in a hundred takes twice the median, when new tiles are made.
+
 * Status
 :PROPERTIES:
 :CUSTOM_ID: wheels-status
@@ -107,3 +125,4 @@ Motorcycles, trains, aircraft, farming tools; overhangs and tunnels in ground th
 | 3 Inside | released as 0.48.0 on 2026-12-30 |
 | 4 Breaking and recovery | released as 0.49.0 on 2026-12-30 |
 | 5 Drivers and net | released as 0.50.0 on 2026-12-30 |
+| The rest | costs, burning fuel, injuries, towing in the editor: 0.50.1 |

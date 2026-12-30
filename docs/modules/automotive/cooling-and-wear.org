@@ -301,7 +301,7 @@ On one core of a laptop: cooling 0.65 us a step, wear less than 0.1 us. All thre
 :CUSTOM_ID: auto-care-limits
 :END:
 - *A seized engine does not lock the wheels.* It gives no power, and its friction brakes as before.
-- *Fuel that runs out does not burn.* The leak is told, the level of the tank falls when =fuel= is on, but nothing gives it to an =LrgFireSystem=.
+- *Fuel burns only on the ground, and only when asked to*: =burns= of =car-leaks3d=, see [[file:brakes.org::#auto-brakes-fire][Fuel that burns]]. The tank itself does not.
 - Pads and discs wear by axle, not by wheel. More than 8 axles do not wear.
 - Water goes only into the engine: not into the gearbox, the lamps or the cabin.
 - Without =oil= the cylinders wear as with good oil; without =cooling= as warm ones.

@@ -109,7 +109,7 @@ struct _LrgPhysicsShape
 	guint               hf_nx;
 	guint               hf_nz;
 	gfloat              hf_scale[3];
-	guint8             *hf_active;
+	guint8             *hf_active;     /* a cache: read it with hf_edges () */
 
 	/* compound children */
 	GArray             *children;

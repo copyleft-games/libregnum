@@ -159,7 +159,8 @@ editor_vehicle_items (void)
 	GPtrArray            *items = g_ptr_array_new_with_free_func (item_free);
 	g_autoptr(GHashTable) files = NULL;
 	g_autoptr(GPtrArray)  names = find_names (".rprefab", &files);
-	guint                 i;
+	const EditorTowingItem *towing;
+	guint                 i, n;
 
 	for (i = 0; i < names->len; i++)
 	{
@@ -174,6 +175,10 @@ editor_vehicle_items (void)
 	add_item (items, NULL, NULL, NULL, NULL);
 	for (i = 0; i < G_N_ELEMENTS (surfaces); i++)
 		add_item (items, surfaces[i].id, surfaces[i].label, surfaces[i].what, NULL);
+	add_item (items, NULL, NULL, NULL, NULL);
+	towing = editor_towing_items (&n);
+	for (i = 0; i < n; i++)
+		add_item (items, towing[i].id, towing[i].label, towing[i].what, NULL);
 	return items;
 }
 
@@ -195,7 +200,7 @@ editor_vehicle_has_item (const gchar *id)
 	g_autoptr(GPtrArray) items = NULL;
 
 	/* most ids are asked for in vain: do not look at folders for those */
-	if (id == NULL || (!g_str_has_prefix (id, "vehicle-") && !g_str_has_prefix (id, "surface-")))
+	if (id == NULL || (!g_str_has_prefix (id, "vehicle-") && !g_str_has_prefix (id, "surface-") && !g_str_has_prefix (id, "towing-")))
 		return FALSE;
 	items = editor_vehicle_items ();
 	return item_of (items, id) != NULL;
@@ -354,6 +359,8 @@ editor_vehicle_create (LrgEditor    *editor,
 		             item == NULL ? "There is no vehicle and no surface '%s'" : "Open a level first, to put '%s' into it", id);
 		return NULL;
 	}
+	if (g_str_has_prefix (item->id, "towing-"))
+		return editor_towing_create (editor, project_dir, id, at, parent, error);
 	if (item->prefab != NULL)
 	{
 		g_autofree gchar *there = NULL;
