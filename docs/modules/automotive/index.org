@@ -29,6 +29,8 @@ A vehicle here is a body in an =LrgDynamicsWorld= that stands on tires. Its engi
 - [[file:gearbox.org][Gearboxes]]: =LrgGearbox=, clutches, converters and when to shift
 - [[file:electric-drive.org][Electric drive]]: electric cars and hybrids
 - [[file:driveline.org][Drivelines]]: front, rear and all-wheel drive, 4x4, 6x4, 6x6, and what differentials do
+- [[file:brakes.org][Brakes]]: =LrgBrakes=, fluid in lines that leak, booster, discs that fade and glow, air brakes; =car-leaks3d= for puddles, =brake-glow3d= for hot discs
+- [[file:tire-air.org][Air in tires]]: =LrgTireAir=, slow leaks, bursts, compressor and run-flat tires
 - [[file:sound.org][Sound]]: =vehicle-sound3d=, and the =LrgCombustionSound=, =LrgTractionSound= and =LrgTireSound= that it plays; =machine-sound3d= for bulldozers and excavators
 - [[file:marks.org][Marks and smoke]]: =tire-marks3d= and =tire-smoke3d=, what sliding tires leave behind
 
