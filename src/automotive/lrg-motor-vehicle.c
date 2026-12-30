@@ -130,7 +130,20 @@ typedef struct
 	gdouble torque[3];
 	gdouble faster[3];             /* m/s2 and rad/s2 of the one before */
 	gdouble turns_faster[3];
+	gdouble held[3];               /* m/s2 and rad/s2 that others give it, see feel_others() */
+	gdouble turned[3];
 } Body;
+
+/* What others did to the body, for a vehicle that is asked to count it */
+typedef struct
+{
+	gboolean on;
+	gboolean knows;                /* whether speed and spin below are those of the step before */
+	gdouble  speed[3];             /* that the body would have now if there were nobody else */
+	gdouble  spin[3];
+	gdouble  last[2][3];           /* m/s2 of the last step and of the one before, */
+	gdouble  turns[2][3];          /* and rad/s2 */
+} Others;
 
 struct _LrgMotorVehicle
 {
@@ -174,6 +187,7 @@ struct _LrgMotorVehicle
 	gdouble             battery_load;     /* W, and by who takes from the drive battery besides its motors */
 	gdouble             faster[3], turns_faster[3];
 	gdouble             wind[3];
+	Others              others;
 
 	guint               along, across;
 	guint32             layers;
@@ -1730,6 +1744,11 @@ step_inner (LrgMotorVehicle *self,
 		body->faster[m] = body->force[m] * body->light + body->gravity[m];
 		body->turns_faster[m] = body->slack[3 * m] * body->torque[0] + body->slack[3 * m + 1] * body->torque[1] + body->slack[3 * m + 2] * body->torque[2];
 	}
+	if (self->others.on)
+	{
+		add (body->faster, body->held, 1.0);
+		add (body->turns_faster, body->turned, 1.0);
+	}
 	for (m = 0; m < 3; m++)
 	{
 		body->speed[m] += seconds * body->faster[m];
@@ -1902,6 +1921,55 @@ press_soil (Wheel   *wheel,
 	wheel->now.thrown = wheel->track.thrown;
 }
 
+/* What a trailer, a cargo or a rope do to the body is worked out by the world after all steps
+ * of the vehicle.  In those it would move as if there were none, and its tires would hold
+ * against a way that it never goes: a car with a trailer would creep down a hill with its
+ * brakes on.  So it takes what it had from others in the step before, which is what its speed
+ * has become beside what it was to be.  A blow is over by then: only what both of the last
+ * two steps have counts. */
+static void
+feel_others (LrgMotorVehicle *self,
+             Body            *body,
+             gdouble          dt)
+{
+	Others *others = &self->others;
+	guint   m;
+
+	memcpy (others->last[1], others->last[0], sizeof others->last[1]);
+	memcpy (others->turns[1], others->turns[0], sizeof others->turns[1]);
+	for (m = 0; m < 3; m++)
+	{
+		const gdouble *by = &others->last[0][m], *turns = &others->turns[0][m];
+
+		others->last[0][m] = others->knows ? (body->speed[m] - others->speed[m]) / dt : 0.0;
+		others->turns[0][m] = others->knows ? (body->spin[m] - others->spin[m]) / dt : 0.0;
+		body->held[m] = *by * others->last[1][m] > 0.0 ? (fabs (*by) < fabs (others->last[1][m]) ? *by : others->last[1][m]) : 0.0;
+		body->turned[m] = *turns * others->turns[1][m] > 0.0 ? (fabs (*turns) < fabs (others->turns[1][m]) ? *turns : others->turns[1][m]) : 0.0;
+	}
+}
+
+/* What the body would be like after this step, when nobody else touched it */
+static void
+expect_speed (LrgMotorVehicle *self,
+              const Body      *body,
+              const gdouble   *speed,
+              const gdouble   *spin,
+              const gdouble   *slack,
+              const gdouble   *force,
+              const gdouble   *torque,
+              gdouble          dt)
+{
+	Others *others = &self->others;
+	guint   m;
+
+	for (m = 0; m < 3; m++)
+	{
+		others->speed[m] = speed[m] + dt * (body->gravity[m] + body->light * force[m]);
+		others->spin[m] = spin[m] + dt * (slack[3 * m] * torque[0] + slack[3 * m + 1] * torque[1] + slack[3 * m + 2] * torque[2]);
+	}
+	others->knows = TRUE;
+}
+
 static void
 before_substep (LrgDynamicsWorld *world,
                 gfloat            dt,
@@ -1912,11 +1980,17 @@ before_substep (LrgDynamicsWorld *world,
 	gdouble       force[3] = { 0.0, 0.0, 0.0 }, torque[3] = { 0.0, 0.0, 0.0 }, moves, goal;
 	gfloat        push[3], turn[3];
 	gboolean      sleeps = FALSE;
-	Body          body;
+	Body          body, was;
 	guint         i, k, m;
 
 	if (!(dt > 0.0f) || (lrg_dynamics_world_get_sleeping (world, self->body, &sleeps, NULL) && sleeps) || !read_body (self, &body))
+	{
+		self->others.knows = FALSE;
 		return;
+	}
+	was = body;
+	if (self->others.on)
+		feel_others (self, &body, dt);
 
 	/* the wheel is turned as fast as arms can */
 	moves = self->spec.steer_time > 0.0 ? 2.0 * dt / self->spec.steer_time : 2.0;
@@ -1963,6 +2037,8 @@ before_substep (LrgDynamicsWorld *world,
 		self->turns_faster[m] = body.turns_faster[m];
 	}
 	lrg_dyn_world_add_quiet_force (world, self->body, push, turn);
+	if (self->others.on)
+		expect_speed (self, &body, was.speed, was.spin, was.slack, force, torque, dt);
 
 	/* the ground keeps what they did to it */
 	for (i = 0; i < self->n_axles; i++)
@@ -2072,6 +2148,9 @@ lrg_motor_vehicle_settle (LrgMotorVehicle *self)
 	memset (self->turns_faster, 0, sizeof self->turns_faster);
 	lrg_drive_aids_reset (self->aids);
 	self->helped = 0.0;
+	self->others.knows = FALSE;
+	memset (self->others.last, 0, sizeof self->others.last);
+	memset (self->others.turns, 0, sizeof self->others.turns);
 	moves = read_body (self, &body);
 	for (i = 0; i < self->n_axles; i++)
 	{
@@ -2653,6 +2732,26 @@ lrg_motor_vehicle_get_train (LrgMotorVehicle *self)
 	return self->train;
 }
 
+void
+lrg_motor_vehicle_set_feels_others (LrgMotorVehicle *self,
+                                    gboolean         feels)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+
+	if (self->others.on == (feels != FALSE))
+		return;
+	memset (&self->others, 0, sizeof self->others);
+	self->others.on = feels != FALSE;
+}
+
+gboolean
+lrg_motor_vehicle_get_feels_others (LrgMotorVehicle *self)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), FALSE);
+
+	return self->others.on;
+}
+
 /* ==========================================================================
  * State
  * ========================================================================== */
@@ -2747,6 +2846,27 @@ is_bent (LrgMotorVehicle *self)
 	return FALSE;
 }
 
+/* What it knows of others: only written while it is to feel them. */
+static guint
+list_others (LrgMotorVehicle *self,
+             gdouble        **out)
+{
+	guint n = 0, m;
+
+	for (m = 0; m < 3; m++)
+	{
+		out[n++] = &self->others.speed[m];
+		out[n++] = &self->others.spin[m];
+		out[n++] = &self->others.last[0][m];
+		out[n++] = &self->others.last[1][m];
+		out[n++] = &self->others.turns[0][m];
+		out[n++] = &self->others.turns[1][m];
+	}
+	return n;
+}
+
+#define OTHERS 18
+
 static guint32
 get_tracks (LrgMotorVehicle *self)
 {
@@ -2775,6 +2895,8 @@ get_switches (LrgMotorVehicle *self)
 		bits |= self->axles[i].locked ? 256u << i : 0u;
 	bits |= get_tracks (self) != 0 ? 32u : 0u;
 	bits |= is_bent (self) ? 64u : 0u;
+	bits |= self->others.on ? 1u << 16 : 0u;
+	bits |= self->others.on && self->others.knows ? 1u << 17 : 0u;
 	return bits;
 }
 
@@ -2827,6 +2949,14 @@ lrg_motor_vehicle_save_state (LrgSimStateful *stateful,
 	if (is_bent (self))
 		for (i = 0; i < self->n_axles * SIDES * 5; i++)
 			lrg_state_buffer_write_double (buffer, self->axles[i / (SIDES * 5)].wheels[i / 5 % SIDES].bent[i % 5]);
+	if (self->others.on)
+	{
+		gdouble *others[OTHERS];
+
+		n = list_others (self, others);
+		for (i = 0; i < n; i++)
+			lrg_state_buffer_write_double (buffer, *others[i]);
+	}
 	n = list_parts (self, parts);
 	for (i = 0; i < n; i++)
 		lrg_sim_stateful_save_state (parts[i], buffer);
@@ -2888,6 +3018,21 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 			*bent = lrg_state_buffer_read_double (buffer);
 			sane = sane && fabs (*bent) <= (i % 5 < 3 ? MOST_BENT : MOST_TWISTED);
 		}
+	if ((bits & 1u << 16) != 0)
+	{
+		gdouble *others[OTHERS];
+
+		n = list_others (next, others);
+		for (i = 0; i < n; i++)
+		{
+			*others[i] = lrg_state_buffer_read_double (buffer);
+			sane = sane && fabs (*others[i]) <= 1e6;
+		}
+		next->others.on = TRUE;
+		next->others.knows = (bits & 1u << 17) != 0;
+	}
+	else
+		sane = sane && (bits & 1u << 17) == 0;
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	sane = sane && is_between (next->controls.throttle, 0.0, 1.0) && is_between (next->controls.brake, 0.0, 1.0) &&
@@ -2896,7 +3041,7 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 	for (i = 0; i < n_axles; i++)
 		for (k = 0; k < SIDES; k++)
 			sane = sane && is_between (next->axles[i].wheels[k].share, 0.0, 1.0) && fabs (next->axles[i].did.height[k]) <= 10.0;
-	if (!sane || (bits & ~(127u | (((1u << n_axles) - 1u) << 8))) != 0)
+	if (!sane || (bits & ~(127u | 3u << 16 | (((1u << n_axles) - 1u) << 8))) != 0)
 	{
 		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "The state of a vehicle is damaged");
 		return FALSE;
@@ -2917,6 +3062,7 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 			self->axles[i].wheels[k].leans = next->axles[i].wheels[k].leans;
 			memcpy (self->axles[i].wheels[k].bent, next->axles[i].wheels[k].bent, sizeof self->axles[i].wheels[k].bent);
 		}
+	self->others = next->others;
 	self->controls.ignition = (bits & 1u) != 0;
 	self->controls.starter = (bits & 2u) != 0;
 	self->centre_locked = (bits & 4u) != 0;

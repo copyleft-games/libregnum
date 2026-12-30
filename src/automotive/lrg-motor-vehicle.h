@@ -915,6 +915,35 @@ void lrg_motor_vehicle_set_wind (LrgMotorVehicle *self,
                                  const gfloat    *wind);
 
 /**
+ * lrg_motor_vehicle_set_feels_others:
+ * @self: an #LrgMotorVehicle
+ * @feels: whether it counts what others do to its body; it does not at first
+ *
+ * For a vehicle that something hangs on, lies on, or that lies on something itself: a
+ * trailer, a cargo, a rope, a rock under its floor.  The world works these out after the
+ * vehicle, and without this its tires do not know of them until later: it would creep with
+ * its brakes on.  With it a vehicle counts in its own steps what steadily pushed its body in
+ * the last two steps of the world.  An #LrgCoupling and an #LrgWinch switch it on.  It is in
+ * the state of the vehicle, and one without it keeps every bit.
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_feels_others (LrgMotorVehicle *self,
+                                         gboolean         feels);
+
+/**
+ * lrg_motor_vehicle_get_feels_others:
+ * @self: an #LrgMotorVehicle
+ *
+ * Returns: whether it counts what others do to its body
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_get_feels_others (LrgMotorVehicle *self);
+
+/**
  * lrg_motor_vehicle_bend_wheel:
  * @self: an #LrgMotorVehicle
  * @axle: from the front
