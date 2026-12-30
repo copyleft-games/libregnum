@@ -75,6 +75,8 @@ CASES=(
 	'bed|--license|'
 	'cushions|--license|'
 	'springs|--license|'
+	'corner-drift|--self-test||examples'
+	'drag-race|--self-test||examples'
 )
 
 # the same, with a window
