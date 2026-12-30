@@ -1,0 +1,15 @@
+type: level
+name: road
+nodes:
+  - name: Ground
+    transform: {location: [0, -0.5, 0]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 4000, half-extent-y: 0.5, half-extent-z: 4000}}
+      - {type: drive-surface3d}
+  - name: Car
+    guid: a1000000-0000-4000-8000-000000000001
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 1.9, half-extent-y: 0.4, half-extent-z: 0.8, offset-y: 0.8}}
+      - {type: motor-vehicle3d, props: {vehicle-path: hatchback, systems: standard}}

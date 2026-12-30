@@ -1,0 +1,126 @@
+#+title: Vehicles and ground from scripts
+#+description: Pedals, dials, wheels, soil and craters from Python, JavaScript and Lua
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive ground
+#+created: 2026-12-30T19:00:00-05:00
+#+updated: 2026-12-30T19:00:00-05:00
+#+version: 0.50
+
+* Vehicles and ground from scripts
+:PROPERTIES:
+:CUSTOM_ID: auto-scripting
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Vehicles]]* > From scripts
+#+end_quote
+
+All code here is part of =tests/fixtures/vehicle.py=, =vehicle.js= and =vehicle.lua=, which =tests/test-scripting-vehicle.c= runs with the level =tests/fixtures/road.rlevel=: a flat road and a hatchback. For C see [[file:component.org][vehicles in a level]] and [[file:../ground/index.org][ground]].
+
+- Pedals, wheel and switches are properties of =motor-vehicle3d=, and so are the dials. That is all a script needs to drive.
+- The parts under it are reached by =get_vehicle()=, in Python and JavaScript.
+- Signals are =broke= with the name of the part, and =injured= with the seat and what was hurt.
+
+** Python
+:PROPERTIES:
+:CUSTOM_ID: auto-scripting-python
+:END:
+#+begin_src python
+world = Lrg.World3D.new()
+world.ensure_physics()
+level = Lrg.Level.load_world3d(level_path, world)
+run(world, 1.0)
+#+end_src
+
+#+begin_src python
+# -- pedals and dials
+car = world.find_by_name("Car").get_component(Lrg.MotorVehicleComponent.__gtype__)
+full = car.props.fuel
+car.props.throttle = 0.6
+run(world, 6.0)
+assert car.props.speed > 8.0 and car.props.gear >= 1 and car.props.rpm > 1000.0
+assert car.props.fuel < full                   # "standard" burns fuel
+#+end_src
+
+#+begin_src python
+# -- every wheel by itself
+vehicle = car.get_vehicle()
+found, wheel = vehicle.get_wheel(0, 0)
+assert found and 1500.0 < wheel.load < 6000.0
+#+end_src
+
+Ground needs no level: it is a class of its own.
+
+#+begin_src python
+# -- ground: 5 cm columns of loam over a firm floor at 0
+soil = Lrg.GroundSoil.init(Lrg.GroundSoilKind.LOAM)
+ground = Lrg.Ground.new(0.05)
+found, loam = ground.add_soil(soil)
+ground.pour(0.0, 0.0, 1.0, loam, 800.0)
+top = ground.get_height(0.0, 0.0)
+assert top > 0.05
+#+end_src
+
+#+begin_src python
+# -- a hole: what is taken out is known, and nothing gets lost
+taken, by_soil = ground.dig(0.0, 0.0, 0.3, 0.0)
+assert taken > 5.0 and ground.get_height(0.0, 0.0) < top
+assert ground.balances()
+
+# -- how large a crater 5 kg of TNT would leave
+found, crater = soil.expect_crater(5.0, 0.0)
+assert found and 0.3 < crater.radius < 2.0
+#+end_src
+
+** JavaScript
+:PROPERTIES:
+:CUSTOM_ID: auto-scripting-js
+:END:
+#+begin_src js
+// -- drive, turn, and look at the dials
+const car = world.find_by_name('Car').get_component(Lrg.MotorVehicleComponent.$gtype);
+car.throttle = 0.5;
+run(world, 4);
+check(car.speed > 5, `only ${car.speed} m/s`);
+car.steer = 0.3;
+run(world, 1);
+check(Math.abs(car.wheel_angle) > 10, `the wheel is at ${car.wheel_angle}`);
+#+end_src
+
+#+begin_src js
+// -- the engine off: it rolls on, and slows down
+car.steer = 0;
+car.throttle = 0;
+car.ignition = false;
+const before = car.speed;
+run(world, 3);
+check(car.rpm < 3000 && car.speed < before, `${car.speed} m/s after ${before}`);
+#+end_src
+
+** Lua
+:PROPERTIES:
+:CUSTOM_ID: auto-scripting-lua
+:END:
+Lua reads and writes properties of what the game hands over with =lrg_scripting_set_global()=. It has no methods and no signals of them, so it can drive, and cannot dig.
+
+#+begin_src lua
+local time = 0
+local fastest = 0
+
+function update(delta)
+  time = time + delta
+  fastest = math.max(fastest, car.speed)
+  if time < 5.0 then
+    car.throttle = 0.6
+  else
+    car.throttle = 0.0                         -- five seconds are enough
+    car.brake = 1.0
+    car.hazard = true
+  end
+  if time > 10.0 and not vehicle_done then
+    assert(fastest > 6.0 and math.abs(car.speed) < 0.1)
+    vehicle_done = true
+  end
+end
+
+assert(car.rpm >= 0)
+#+end_src

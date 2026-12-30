@@ -42,6 +42,7 @@ A vehicle here is a body in an =LrgDynamicsWorld= that stands on tires. Its engi
 - [[file:towing.org][Towing]]: =LrgTowLine=, =LrgWinch=, =LrgTowAnchor= and =LrgCoupling=, ropes that break, winches, anchors, trailers, lashed cargo and axles that hang up
 - [[file:ai.org][Drivers]]: =drive-line3d=, =motor-driver3d= and =machine-operator3d=, drivers that use pedals and a wheel, ways across country, digging and pushing
 - [[file:net.org][Over a network]]: =LrgMotorInput=, =LrgVehicleNet= and =LrgVehicleReplica=, cars in a rollback session, or on a server with the own car predicted
+- [[file:scripting.org][From scripts]]: pedals, dials, soil and craters from Python, JavaScript and Lua
 - [[file:faults.org][Faults]]: all that can break in a car by name, to list, break and mend
 - [[file:tire-air.org][Air in tires]]: =LrgTireAir=, slow leaks, bursts, compressor and run-flat tires
 - [[file:cabin-and-glass.org][Cabin and glass]]: =LrgCabin=, =LrgGlassPane=, =LrgWiper= and =car-glass3d=, climate, fog, frost, rain, defroster and wipers
