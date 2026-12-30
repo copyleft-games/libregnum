@@ -90,7 +90,7 @@ find_the_cars (LrgAssetManager *assets)
 A game may as well copy the folder =vehicles/= into its project. To look at the three in the editor:
 
 #+begin_src sh
-lrgeditor -p data -l vehicles/stage/vehicles.rlevel
+cd data && lrgeditor -p . -l vehicles/stage/vehicles.rlevel
 #+end_src
 
 ** The cars

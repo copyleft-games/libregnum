@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # For pictures and for looking at a vehicle after a change:
-#   lrgeditor -p data -l vehicles/stage/vehicles.rlevel
+#   cd data && lrgeditor -p . -l vehicles/stage/vehicles.rlevel
 type: level
 name: vehicles
 default_view: 3d
