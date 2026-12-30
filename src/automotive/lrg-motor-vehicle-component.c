@@ -795,6 +795,7 @@ client_pre_step (GObject          *client,
 	if (self->saved != NULL)
 		put_saved (self);
 	ask_switches (self);
+	lrg_motor_vehicle_forget_work (self->vehicle);
 	/* seen only, so nobody saves it */
 	self->blinking = self->switches.hazard || self->switches.indicator != 0 ? self->blinking + (gdouble) dt : 0.0;
 	if (self->systems == NULL)

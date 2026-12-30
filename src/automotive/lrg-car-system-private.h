@@ -110,6 +110,9 @@ struct _LrgCarSystemClass
 
 /* the rows, each in a file of its own */
 G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_electric_class;
+G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_cooling_class;
+G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_oil_class;
+G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_wear_class;
 
 /* The rows, in the order that they are worked out. */
 G_GNUC_INTERNAL const LrgCarSystemClass * const * _lrg_car_system_list (guint *n);
@@ -151,6 +154,9 @@ G_GNUC_INTERNAL gboolean        _lrg_car_systems_load   (LrgCarSystems   *self,
                                                          LrgCarCase      *of,
                                                          LrgStateBuffer  *buffer,
                                                          GError         **error);
+
+/* Tells the engine of->strength and of->seized, once all have said theirs: in settle (). */
+G_GNUC_INTERNAL void            _lrg_car_give_strength  (LrgCarCase *of);
 
 /* What was read last is not in the state of a vehicle.  The systems go by it, so a component
  * that has any saves it, and gives it back with this. */

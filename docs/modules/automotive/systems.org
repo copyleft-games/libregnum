@@ -30,13 +30,13 @@ A vehicle drives without any of these systems. Each one is *off until somebody a
 | =brake-fluid= | two circuits with lines that can leak, air in them, air brakes of trucks. Since 0.48 | the pedal brakes directly | no |
 | =brake-heat= | discs get hot and brakes fade. Since 0.48 | they never do | no |
 | =tire-air= | slow leaks, punctures, blowouts, pumping. Since 0.48 | the pressure stays as the file says | no |
-| =cooling= | radiator, thermostat, fan, boiling over. Since 0.48 | the engine has 90 °C | no |
-| =oil= | pressure, level, seizing. Since 0.48 | it always has enough | no |
-| =mechanical-wear= | clutch, pads and belts wear, and can be repaired. Since 0.48 | they last for ever | no |
+| =cooling= | the engine warms up, and boils, freezes and breaks when it must ([[file:cooling-and-wear.org::#auto-care-cooling][page]]). Since 0.48 | it is always warm and never too hot | no |
+| =oil= | oil has a level, a warmth and a pressure ([[file:cooling-and-wear.org::#auto-care-oil][page]]). Since 0.48 | there is always enough | no |
+| =mechanical-wear= | engine, plugs, belt, clutch and brakes wear, deep water drowns the engine, a tank leaks ([[file:cooling-and-wear.org::#auto-care-wear][page]]). Since 0.48 | they last for ever | no |
 | =cabin= | heater, air conditioning, moisture, open windows. Since 0.48 | no climate | no |
 | =glass= | fog, frost and rain on each pane, wipers that matter. Since 0.48 | clear panes | no |
 
-The first three cost next to nothing; =ground= about 0.5 to 0.9 ms a step for a car that drives through soil, and nothing elsewhere; =car-electric= 6 to 19 us a step.
+The first three cost next to nothing; =ground= about 0.5 to 0.9 ms a step for a car that drives through soil, and nothing elsewhere; =car-electric= 6 to 19 us a step; =cooling=, =oil= and =mechanical-wear= together less than 1 us.
 
 =ground= is the exception to the rule above: such ground is only there when somebody put it in the level, so it is *on until somebody says no*, by =ground: off= or by the preset =simple=. Switched off for a whole level, the ground is not made at all.
 

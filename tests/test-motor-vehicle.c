@@ -1005,6 +1005,69 @@ test_brake_share (void)
 	end_rig (&rig);
 }
 
+/* What is braked is counted, as much as the car had, and a worn lining brakes less. */
+static void
+test_worn (void)
+{
+	LrgMotorVehicleSpec spec;
+	LrgMotorReading     now;
+	Rig                 rig;
+	gdouble             whole, work, had;
+	guint               i;
+
+	lrg_motor_vehicle_spec_init (&spec);
+	start_rig (&rig, &spec, 1300.0, 0.26, 0.55, NULL);
+	go (&rig, 0.5);
+	push_off (&rig, 20.0);
+	hold (&rig, 0.0, 0.2, 0.0, 0.0);
+	lrg_motor_vehicle_forget_work (rig.car);
+	had = 0.5 * 1300.0 * look (&rig).speed * look (&rig).speed;
+	go (&rig, 1.0);
+	whole = wheel (&rig, 0, 0).brake;
+	now = look (&rig);
+	work = lrg_motor_vehicle_get_brake_work (rig.car, 0) + lrg_motor_vehicle_get_brake_work (rig.car, 1);
+	had -= 0.5 * 1300.0 * now.speed * now.speed;
+	g_test_message ("lost %.1f kJ, the brakes took %.1f", had / 1e3, work / 1e3);
+	/* the air and the tires have the rest */
+	g_assert_cmpfloat (work, <, had);
+	g_assert_cmpfloat (work, >, 0.75 * had);
+	lrg_motor_vehicle_set_brake_lining (rig.car, 0, 0.4);
+	go (&rig, 0.1);
+	g_assert_cmpfloat_with_epsilon (wheel (&rig, 0, 0).brake / whole, 0.4, 1e-9);
+	lrg_motor_vehicle_set_brake_lining (rig.car, 0, 1.0);
+	go (&rig, 0.1);
+	g_assert_cmpfloat_with_epsilon (wheel (&rig, 0, 0).brake / whole, 1.0, 1e-9);
+	lrg_motor_vehicle_forget_work (rig.car);
+	g_assert_cmpfloat (lrg_motor_vehicle_get_brake_work (rig.car, 0), ==, 0.0);
+	g_assert_cmpfloat (lrg_motor_vehicle_get_clutch_work (rig.car), ==, 0.0);
+	end_rig (&rig);
+
+	/* a clutch that slips: slower, and hot */
+	{
+		gdouble far[2], hot[2];
+
+		for (i = 0; i < 2; i++)
+		{
+			lrg_motor_vehicle_spec_init (&spec);
+			lrg_gearbox_spec_init (&spec.gearbox, LRG_GEARBOX_KIND_DUAL_CLUTCH);
+			lrg_gearbox_spec_fit (&spec.gearbox, &spec.engine);
+			start_rig (&rig, &spec, 1300.0, 0.26, 0.55, NULL);
+			lrg_motor_vehicle_set_clutch_strength (rig.car, i == 0 ? 1.0 : 0.2);
+			hold (&rig, 0.0, 0.0, 0.0, 0.0);
+			go (&rig, 0.5);
+			drive_off (&rig);
+			hold (&rig, 1.0, 0.0, 0.0, 0.0);
+			go (&rig, 5.0);
+			far[i] = look (&rig).speed;
+			hot[i] = lrg_motor_vehicle_get_clutch_work (rig.car);
+			end_rig (&rig);
+		}
+		g_test_message ("clutch: %.1f m/s and %.0f kJ, worn %.1f and %.0f", far[0], hot[0] / 1e3, far[1], hot[1] / 1e3);
+		g_assert_cmpfloat (far[1], <, 0.7 * far[0]);
+		g_assert_cmpfloat (hot[1], >, 3.0 * hot[0]);
+	}
+}
+
 static GBytes *
 save (gpointer it)
 {
@@ -1427,6 +1490,7 @@ main (int    argc,
 	g_test_add_func ("/motor-vehicle/fuel", test_fuel);
 	g_test_add_func ("/motor-vehicle/air", test_air);
 	g_test_add_func ("/motor-vehicle/brake-share", test_brake_share);
+	g_test_add_func ("/motor-vehicle/worn", test_worn);
 	g_test_add_func ("/motor-vehicle/aids", test_aids);
 	g_test_add_func ("/motor-vehicle/state", test_state);
 	g_test_add_func ("/motor-vehicle/wild", test_wild);

@@ -88,6 +88,7 @@ A key that is not known is an error, and so is a number that cannot be. The mess
 | =lift_front=, =lift_rear= | m² | 0.04, 0.10 | less than 0 presses it down |
 | =tank= | l | 50 | |
 | =electrics= | | fits the engine | battery, alternator, loads, fuses and faults, for the system =car-electric=: [[file:electrics.org::#auto-electrics-file][Electrics]]. Since 0.48 |
+| =cooling=, =oil=, =wear= | | by the size of the engine and the mass | for the systems of that name: [[file:cooling-and-wear.org][Cooling, oil and wear]]. Read in any case, used while they are on |
 
 ** =engine=
 :PROPERTIES:

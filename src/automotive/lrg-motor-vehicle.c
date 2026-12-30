@@ -106,6 +106,8 @@ typedef struct
 	guint               lock;      /* the clutch between its wheels, 0 without one */
 	gboolean            locked;
 	gdouble             twist;     /* N m of its shaft at a solid axle */
+	gdouble             lining;    /* of its brakes, 1 as made; said for each step */
+	gdouble             rubbed;    /* J of both brakes since they were forgotten */
 } Axle;
 
 /* the body as the vehicle goes through a step */
@@ -163,6 +165,8 @@ struct _LrgMotorVehicle
 	gboolean            uses_fuel;
 	gdouble             starter_strength; /* said for each step by who knows of a battery */
 	gdouble             accessories[LRG_MOTOR_ACCESSORY_LAST]; /* N m at the crank, said for each step too */
+	gdouble             clutch_strength;  /* and by who knows of its lining */
+	gdouble             clutch_work;      /* J, as well */
 	gdouble             faster[3], turns_faster[3];
 	gdouble             wind[3];
 
@@ -764,7 +768,7 @@ lrg_motor_vehicle_class_init (LrgMotorVehicleClass *klass)
 static void
 lrg_motor_vehicle_init (LrgMotorVehicle *self)
 {
-	self->starter_strength = 1.0;
+	self->starter_strength = self->clutch_strength = 1.0;
 	self->body = G_MAXUINT;
 	self->along = FEELERS_ALONG;
 	self->across = 1;
@@ -802,6 +806,7 @@ lrg_motor_vehicle_new (const LrgMotorVehicleSpec  *spec,
 		Axle             *axle = &self->axles[i];
 
 		axle->twins = with->twin > 0.0 ? 2.0 : 1.0;
+		axle->lining = 1.0;
 		axle->mass = with->suspension.wheel_mass;
 		axle->suspension = lrg_suspension_new (&with->suspension, error);
 		if (axle->suspension == NULL)
@@ -1296,7 +1301,7 @@ share_brakes (LrgMotorVehicle *self,
 		if (self->axles[i].pinion == 0)
 			continue;
 		ratio = fabs (self->gearbox_did.ratio) * (self->low ? self->spec.low_ratio : 1.0) * self->spec.axles[i].ratio;
-		asked += self->controls.brake * self->spec.axles[i].brake * (self->axles[i].wheels[0].share + self->axles[i].wheels[1].share);
+		asked += self->controls.brake * self->spec.axles[i].brake * self->axles[i].lining * (self->axles[i].wheels[0].share + self->axles[i].wheels[1].share);
 	}
 	if (!(asked > 0.0 && ratio > 0.0))
 		return 0.0;
@@ -1440,6 +1445,8 @@ step_train (LrgMotorVehicle *self,
 		self->pulls = self->engine_did.torque;
 	}
 	(void) lrg_gearbox_output_feed (&self->gearbox_did, self->train, self->crank, self->clutch, self->input, self->gear);
+	if (self->clutch_strength < 1.0)
+		(void) lrg_drive_train_set_engaged (self->train, self->clutch, self->gearbox_did.clutch * self->clutch_strength);
 	if (self->spec.power == LRG_MOTOR_POWER_HYBRID)
 		help_engine (self, in.input_speed, recovers, seconds);
 	/* a pawl falls into its wheel only when that hardly turns */
@@ -1462,7 +1469,7 @@ step_train (LrgMotorVehicle *self,
 			if (wheel->brake != 0)
 			{
 				const gdouble pedal = MIN (self->controls.brake + self->aided.more[2 * i + k], 1.0) * self->aided.share[2 * i + k];
-				const gdouble asked = pedal * wheel->share * spec->brake * (axle->pinion != 0 ? left : 1.0) + self->controls.hand_brake * spec->hand_brake;
+				const gdouble asked = (pedal * wheel->share * spec->brake * (axle->pinion != 0 ? left : 1.0) + self->controls.hand_brake * spec->hand_brake) * axle->lining;
 
 				(void) lrg_drive_train_set_engaged (self->train, wheel->brake, asked / wheel->holds);
 				wheel->now.brake = asked;
@@ -1494,6 +1501,18 @@ step_train (LrgMotorVehicle *self,
 		(void) lrg_drive_train_set_engaged (self->train, self->joints[i], MIN (holds, 1.0));
 	}
 	(void) lrg_drive_train_step (self->train, seconds);
+
+	/* what slipped: only looked at where something can */
+	if (self->gearbox_did.clutch > 0.0 && self->spec.gearbox.kind != LRG_GEARBOX_KIND_SINGLE && lrg_drive_train_read (self->train, self->clutch, &reading))
+		self->clutch_work += MAX (reading.heat, 0.0) * seconds;
+	for (i = 0; i < self->n_axles; i++)
+		for (k = 0; k < SIDES; k++)
+		{
+			const Wheel *wheel = &self->axles[i].wheels[k];
+
+			if (wheel->brake != 0 && wheel->now.brake > 0.0 && lrg_drive_train_read (self->train, wheel->brake, &reading))
+				self->axles[i].rubbed += MAX (reading.heat, 0.0) * seconds;
+		}
 }
 
 /* One step of about 1/480 s. */
@@ -2255,6 +2274,56 @@ lrg_motor_vehicle_set_brake_share (LrgMotorVehicle *self,
 	g_return_if_fail (axle < self->n_axles && side < SIDES);
 
 	self->axles[axle].wheels[side].share = tame (share, 0.0, 1.0);
+}
+
+void
+lrg_motor_vehicle_set_brake_lining (LrgMotorVehicle *self,
+                                    guint            axle,
+                                    gdouble          strength)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+	g_return_if_fail (axle < self->n_axles);
+
+	self->axles[axle].lining = tame (strength, 0.0, 1.0);
+}
+
+gdouble
+lrg_motor_vehicle_get_brake_work (LrgMotorVehicle *self,
+                                  guint            axle)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), 0.0);
+	g_return_val_if_fail (axle < self->n_axles, 0.0);
+
+	return self->axles[axle].rubbed;
+}
+
+void
+lrg_motor_vehicle_set_clutch_strength (LrgMotorVehicle *self,
+                                       gdouble          strength)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+
+	self->clutch_strength = tame (strength, 0.0, 1.0);
+}
+
+gdouble
+lrg_motor_vehicle_get_clutch_work (LrgMotorVehicle *self)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), 0.0);
+
+	return self->clutch_work;
+}
+
+void
+lrg_motor_vehicle_forget_work (LrgMotorVehicle *self)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+
+	self->clutch_work = 0.0;
+	for (i = 0; i < self->n_axles; i++)
+		self->axles[i].rubbed = 0.0;
 }
 
 void
