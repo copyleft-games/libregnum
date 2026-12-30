@@ -39,6 +39,7 @@ The third part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: what 
 - *Cabin and glass* ([[file:modules/automotive/cabin-and-glass.org][page]]): the switch =cabin= gives a vehicle warmth, moisture, a heater and air conditioning; =glass= puts fog, frost, rain, snow and dirt on its panes, with defroster, heated wires, wipers and washer. =car-glass3d= draws them, also on the window of a house. =lrg_surface_drops_wipe_along()= pushes drops before a moving blade.
 - Glass that is drawn after an item with a shader of its own no longer shows a black picture behind it.
 - Roads of a landscape have =max-slope=: they cut and fill so that they are nowhere steeper.
+- =ground3d= has =firmness=: 0.05 makes the loose pebbles of a runaway bed out of gravel.
 - =landscape3d= has =solid=: other things lie and drive on its ground. A =ground3d= can lie in a landscape as in a terrain, with its =terrain=.
 - =vehicle-sound3d= has =cabin-silence=: who listens in the vehicle hears its engine, tires and wind through doors and glass (0, as before, unless it is set).
 - =LrgMeshRecipe= has =simplify-shading=: fewer triangles without creases in what mirrors. The paint of all vehicles uses it.

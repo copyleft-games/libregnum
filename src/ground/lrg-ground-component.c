@@ -243,6 +243,7 @@ struct _LrgGroundComponent
 	gfloat            cell;
 	LrgGroundSoilKind soil;
 	gfloat            depth;
+	gfloat            firmness;
 	gchar            *terrain_name;
 	gchar            *shaped;    /* file of a LrgGroundShape */
 	LrgGroundShape   *given;     /* instead of that file */
@@ -304,6 +305,7 @@ enum
 	PROP_CELL,
 	PROP_SOIL,
 	PROP_DEPTH,
+	PROP_FIRMNESS,
 	PROP_TERRAIN,
 	PROP_SOLID,
 	PROP_DRAWN,
@@ -593,6 +595,11 @@ ensure_ground (LrgGroundComponent *self)
 		LrgGroundSoil soil;
 
 		lrg_ground_soil_init (&soil, i);
+		if (i == (guint) self->soil)
+		{
+			soil.k_c *= self->firmness;
+			soil.k_phi *= self->firmness;
+		}
 		(void) lrg_ground_add_soil (self->ground, &soil, NULL, NULL);
 		/* said also when there is no weather: a state with weather is only taken by ground
 		 * that knows the same of water */
@@ -1193,6 +1200,7 @@ lrg_ground_component_get_property (GObject    *object,
 	case PROP_CELL: g_value_set_float (value, self->cell); break;
 	case PROP_SOIL: g_value_set_enum (value, self->soil); break;
 	case PROP_DEPTH: g_value_set_float (value, self->depth); break;
+	case PROP_FIRMNESS: g_value_set_float (value, self->firmness); break;
 	case PROP_TERRAIN: g_value_set_string (value, self->terrain_name); break;
 	case PROP_SOLID: g_value_set_boolean (value, self->solid); break;
 	case PROP_DRAWN: g_value_set_enum (value, self->drawn); break;
@@ -1227,6 +1235,7 @@ lrg_ground_component_set_property (GObject      *object,
 	case PROP_CELL: self->cell = g_value_get_float (value); break;
 	case PROP_SOIL: self->soil = g_value_get_enum (value); break;
 	case PROP_DEPTH: self->depth = g_value_get_float (value); break;
+	case PROP_FIRMNESS: self->firmness = g_value_get_float (value); break;
 	case PROP_TERRAIN:
 		g_free (self->terrain_name);
 		self->terrain_name = g_value_dup_string (value);
@@ -1487,6 +1496,17 @@ lrg_ground_component_class_init (LrgGroundComponentClass *klass)
 	properties[PROP_DEPTH] = g_param_spec_float ("depth", NULL, "How thick (m)", 0.0f, 50.0f, 0.5f, rw);
 
 	/**
+	 * LrgGroundComponent:firmness:
+	 *
+	 * How well #LrgGroundComponent:soil bears beside what lrg_ground_soil_init() has for it:
+	 * 0.1 lets things sink in where a tenth of the pressure would. Loose round pebbles, as in
+	 * the bed that stops a truck without brakes, are gravel with some 0.05.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_FIRMNESS] = g_param_spec_float ("firmness", NULL, "How well the soil bears, beside what is usual", 0.001f, 1000.0f, 1.0f, rw);
+
+	/**
 	 * LrgGroundComponent:terrain:
 	 *
 	 * The name of the entity with the terrain that it follows, a #LrgTerrainComponent
@@ -1639,6 +1659,7 @@ lrg_ground_component_init (LrgGroundComponent *self)
 	self->cell = 0.1f;
 	self->soil = LRG_GROUND_SOIL_LOAM;
 	self->depth = 0.5f;
+	self->firmness = 1.0f;
 	self->solid = TRUE;
 	self->dirt = _lrg_ground_dirt_new ();
 	self->drawn = LRG_GROUND_DRAWING_ALL;

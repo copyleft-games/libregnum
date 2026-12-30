@@ -259,6 +259,7 @@ static const EditorAirField fields[] = {
 	{ EDITOR_GROUND_TYPE, "size-z", "Along z (m)", "Ground", "range:1,512,1" },
 	{ EDITOR_GROUND_TYPE, "soil", "Soil", "Ground", NULL },
 	{ EDITOR_GROUND_TYPE, "depth", "Thickness (m)", "Ground", "range:0,10,0.05" },
+	{ EDITOR_GROUND_TYPE, "firmness", "Firmness", "Ground", "range:0.001,10,0.01" },
 	{ EDITOR_GROUND_TYPE, "terrain", "Follows terrain", "Ground", NULL },
 	{ EDITOR_GROUND_TYPE, "cell", "Columns every (m)", "Ground", "range:0.02,2,0.01" },
 	{ EDITOR_GROUND_TYPE, "shaped", "Shaped by", "Ground", NULL },

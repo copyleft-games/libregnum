@@ -77,6 +77,7 @@ One in a level. Its entity is the middle; it lies along the axes of the world an
 | =cell= | 0.02 to 2 m | 0.1 | from one column to the next: how fine ruts are |
 | =soil= | =sand=, =gravel=, =loam=, =clay=, =mud=, =snow= | =loam= | what lies everywhere |
 | =depth= | 0 to 50 m | 0.5 | how thick, over a hard floor; 0: only what patches bring |
+| =firmness= | 0.001 to 1000 | 1 | how well =soil= bears beside [[file:soils.org][what is usual]]. Since 0.48 |
 | =terrain= | | none | the name of an entity with a =terrain3d=, or since 0.48 a =landscape3d=, that it follows |
 | =shaped= | | none | a =.rground= file beside the level with what was [[#ground-shaped][shaped]] |
 | =solid= | | true | whether it bears bodies. Wheels find it by its bodies, so without them it is only for your own code |
