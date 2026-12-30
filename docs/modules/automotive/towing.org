@@ -423,7 +423,7 @@ One step of the world at 60 a second on one core of a laptop that had a lot of o
 :PROPERTIES:
 :CUSTOM_ID: auto-towing-limits
 :END:
-- A rope goes straight from end to end. It does not lie on rocks or run around corners, and its sag is only drawn. For one that lies on things there is [[file:../physics/rope.org][=rope3d=]], which does not pull a car.
+- A rope goes straight from end to end and does not run around corners. Only what is seen of a slack one hangs down, and lies on what is below it. For one that lies on things there is [[file:../physics/rope.org][=rope3d=]], which does not pull a car.
 - A rope has no mass for the physics. It does not whip when it breaks: =snapped= says the energy, and the game says who is hurt.
 - An anchor is not a body. A tree that comes out stays standing until the game fells it, on =torn-out=.
 - Trailers have no jockey wheel and no landing legs. Give the collider something to stand on, or its nose lies on the ground.

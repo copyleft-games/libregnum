@@ -331,6 +331,25 @@ test_strap (void)
 
 		g_assert_nonnull (mesh);
 		g_assert_cmpuint (lrg_mesh_data_get_n_vertices (mesh), >, 100);
+		/* slack, it would hang 60 cm into the ground: it lies there instead.  Its end is at the
+		 * nose of the trailer, which lies on the ground too */
+		{
+			const gfloat *m = lrg_entity3d_peek_world_matrix (entity);
+			guint         n;
+			const gfloat *at = lrg_mesh_data_get_vertices (mesh, &n);
+			gfloat        lowest = 1.0f;
+
+			for (i = 0; i < n; i++)
+				lowest = MIN (lowest, m[1] * at[3 * i] + m[5] * at[3 * i + 1] + m[9] * at[3 * i + 2] + m[13]);
+			g_test_message ("the slack strap is seen down to %.3f m", (gdouble) lowest);
+			{
+				gfloat end[3], other[3];
+
+				lrg_tow_line_get_ends (lrg_tow_line_component_get_line (line), end, other);
+				g_assert_cmpfloat (lowest, >, MIN (other[1], 0.0f) - 0.025f);
+				g_assert_cmpfloat (lowest, <, 0.05f);
+			}
+		}
 	}
 	g_object_set (yard.drives, "throttle", 0.1f, NULL);
 	for (i = 0; i < 900 && get_x (yard.trailer) < -4.4f; i++)

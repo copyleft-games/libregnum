@@ -277,6 +277,32 @@ _lrg_tow_gear_put_saved (TowGear        *self,
 
 /* ==== to look at ==== */
 
+/* Where a slack rope would hang into something, it lies on that.  Seen from the straight line
+ * between its ends, and not from where it hangs, which may be below the floor already. */
+static void
+lay_on_things (TowGear      *self,
+               const gfloat *a,
+               const gfloat *b,
+               gfloat        thick,
+               gfloat       *points)
+{
+	guint i, k;
+
+	for (i = 1; self->bodies.physics != NULL && i < DRAWN; i++)
+	{
+		const gfloat t = (gfloat) i / DRAWN;
+		gfloat       from[3], down[3] = { 0.0f, 0.0f, 0.0f };
+		LrgRayHit    hit;
+
+		for (k = 0; k < 3; k++)
+			from[k] = a[k] + t * (b[k] - a[k]);
+		down[1] = points[3 * i + 1] - thick - from[1];
+		if (down[1] < 0.0f && lrg_dynamics_world_raycast (self->bodies.physics, from, down, 1.0f, G_MAXUINT32, self->body, &hit)
+		    && (hit.body != self->other || self->other == LRG_DYNAMICS_WORLD_BODY))
+			points[3 * i + 1] = MIN (from[1] + hit.fraction * down[1] + thick, from[1]);
+	}
+}
+
 /* A rope of @length m between two places: a parabola, which hangs down by
  * sqrt (3 d (l - d) / 8), d being how far they are apart. */
 void
@@ -336,6 +362,8 @@ _lrg_tow_gear_draw (TowGear      *self,
 	if (fabs (mark - self->seen) < 1e-5)
 		return;
 	self->seen = mark;
+	if (sag > 0.0)
+		lay_on_things (self, a, b, thick, points);
 	/* only its shape is asked for */
 	stuff = lrg_stuff_find ("hemp-rope");
 	if (stuff == NULL)
