@@ -293,7 +293,7 @@ nodes:
             transform: {location: [1.86, 0.735, -0.66]}
             visual: {kind: mesh_asset, asset: vehicles/hatchback/indicator-front-left.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
             components:
-              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.13, color-b: 0.006, glow: 0.6}}
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.6}}
               - {type: car-lamp3d, props: {loads: left, bulb: 0}}
           - name: headlamp-lens-left
             guid: 9e0a0001-0000-4000-8000-000000000022
@@ -339,7 +339,7 @@ nodes:
             transform: {location: [1.86, 0.735, 0.66]}
             visual: {kind: mesh_asset, asset: vehicles/hatchback/indicator-front-right.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
             components:
-              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.13, color-b: 0.006, glow: 0.6}}
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.6}}
               - {type: car-lamp3d, props: {loads: right, bulb: 0}}
           - name: headlamp-lens-right
             guid: 9e0a0001-0000-4000-8000-000000000028
@@ -368,7 +368,7 @@ nodes:
             transform: {location: [-1.86, 0.85, -0.7]}
             visual: {kind: mesh_asset, asset: vehicles/hatchback/indicator-rear-left.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
             components:
-              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.13, color-b: 0.006, glow: 0.35}}
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.35}}
               - {type: car-lamp3d, props: {loads: left, bulb: 1}}
           - name: reversing-lamp-left
             guid: 9e0a0001-0000-4000-8000-00000000002d
@@ -404,7 +404,7 @@ nodes:
             transform: {location: [-1.86, 0.85, 0.7]}
             visual: {kind: mesh_asset, asset: vehicles/hatchback/indicator-rear-right.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
             components:
-              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.13, color-b: 0.006, glow: 0.35}}
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.35}}
               - {type: car-lamp3d, props: {loads: right, bulb: 1}}
           - name: reversing-lamp-right
             guid: 9e0a0001-0000-4000-8000-000000000033

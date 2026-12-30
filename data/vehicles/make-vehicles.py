@@ -441,7 +441,7 @@ class Car(object):
                           [cut(box((0.8, h, w)), box((0.9, h - 0.022, w - 0.022)))]),
             "brake-lamp": ("Brake lamp.", "lamp-red.rmat", (1.0, 0.03, 0.015),
                            [box((0.8, inner * 0.56, w * 0.60), (0, inner * 0.20, s * w * 0.14))]),
-            "indicator-rear": ("Rear indicator.", "lamp-amber.rmat", (1.0, 0.13, 0.006, 0.35),
+            "indicator-rear": ("Rear indicator.", "lamp-amber.rmat", (1.0, 0.20, 0.010, 0.35),
                                [box((0.8, inner * 0.30, w * 0.60), (0, -inner * 0.33, s * w * 0.14))]),
             "reversing-lamp": ("Reversing lamp.", "lamp-white.rmat", (1.0, 0.98, 0.95, 0.4),
                                [box((0.8, inner * 0.90, w * 0.20), (0, 0, -s * w * 0.32))])}
@@ -1025,7 +1025,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
         else:
             head.add(far)
         body.add(Node(f"daylight-{word}", at, mesh=mesh(f"daylight-{word}", "Daytime lamp: a strip along the lower edge.", car.lamp_part(True, s, 0.016, 0.012, *car.daylight(s, size)), at, cell=0.005, simplify=0.0004), material=common + "lamp-white.rmat", components=lamp(1.0, 0.98, 0.95, 0.5, "side", side)))
-        body.add(Node(f"indicator-front-{word}", at, mesh=mesh(f"indicator-front-{word}", "Front indicator: a strip along the outer edge.", car.lamp_part(True, s, 0.022, 0.012, *car.blinker(s, size)), at, cell=0.005, simplify=0.0004), material=common + "lamp-amber.rmat", components=lamp(1.0, 0.13, 0.006, 0.6, word, 0)))
+        body.add(Node(f"indicator-front-{word}", at, mesh=mesh(f"indicator-front-{word}", "Front indicator: a strip along the outer edge.", car.lamp_part(True, s, 0.022, 0.012, *car.blinker(s, size)), at, cell=0.005, simplify=0.0004), material=common + "lamp-amber.rmat", components=lamp(1.0, 0.20, 0.010, 0.6, word, 0)))
         body.add(Node(f"headlamp-lens-{word}", at, mesh=mesh(f"headlamp-lens-{word}", "The clear cover of the front lamps.", car.slab(car.lamp_front(s), 0.0005, 0.012, 0.0005), at, cell=0.0045, simplify=0.0003), material=common + "lens.rmat"))
     for word, s in SIDES:
         lx, ly, lz = car.tail_lamp[1]
