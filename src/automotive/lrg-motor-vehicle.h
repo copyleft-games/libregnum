@@ -709,6 +709,37 @@ gboolean lrg_motor_vehicle_get_wheel (LrgMotorVehicle *self,
                                       LrgMotorWheel   *out);
 
 /**
+ * lrg_motor_vehicle_get_ground:
+ * @self: an #LrgMotorVehicle
+ * @axle: an axle
+ * @side: 0 left, 1 right
+ * @out: (out caller-allocates): what its wheel stood on
+ *
+ * What the function of lrg_motor_vehicle_set_ground_func() said in the last step about the
+ * place under a wheel.
+ *
+ * Returns: %FALSE when there is no such wheel or it touched nothing: @out is dry asphalt then
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_get_ground (LrgMotorVehicle *self,
+                                       guint            axle,
+                                       guint            side,
+                                       LrgMotorGround  *out);
+
+/**
+ * lrg_motor_vehicle_get_air_speed:
+ * @self: an #LrgMotorVehicle
+ *
+ * Returns: m/s that the air goes past it with, by its own speed and the wind
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_motor_vehicle_get_air_speed (LrgMotorVehicle *self);
+
+/**
  * lrg_motor_vehicle_read:
  * @self: an #LrgMotorVehicle
  * @out: (out caller-allocates): what there is to know

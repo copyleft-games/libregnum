@@ -735,6 +735,7 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-vehicle-systems.h \
 	src/automotive/lrg-combustion-sound.h \
 	src/automotive/lrg-tire-sound.h \
+	src/automotive/lrg-vehicle-sound-component.h \
 	src/electric/lrg-wiring.h \
 	src/electric/lrg-electric-net.h \
 	src/electric/lrg-control-net.h \
@@ -2079,6 +2080,8 @@ SOURCES := \
 	src/automotive/lrg-vehicle-systems.c \
 	src/automotive/lrg-combustion-sound.c \
 	src/automotive/lrg-tire-sound.c \
+	src/automotive/lrg-vehicle-part.c \
+	src/automotive/lrg-vehicle-sound-component.c \
 	src/electric/lrg-circuit-laws.c \
 	src/electric/lrg-circuit.c \
 	src/electric/lrg-wiring.c \

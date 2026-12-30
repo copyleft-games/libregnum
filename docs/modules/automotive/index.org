@@ -25,7 +25,7 @@ A vehicle here is a body in an =LrgDynamicsWorld= that stands on tires. Its engi
 - [[file:tires.org][Tires]]: =LrgTire=, grip by load, slip, pressure, heat and wear
 - [[file:engine.org][Engines]]: =LrgCombustion=, torque, fuel, idling and stalling
 - [[file:gearbox.org][Gearboxes]]: =LrgGearbox=, clutches, converters and when to shift
-- [[file:sound.org][Sound]]: =LrgCombustionSound= and =LrgTireSound=
+- [[file:sound.org][Sound]]: =vehicle-sound3d=, and the =LrgCombustionSound= and =LrgTireSound= that it plays
 
 Each part is a class that works without the others: a tire on a wheelbarrow, an engine on a pump.
 
