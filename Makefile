@@ -720,6 +720,7 @@ PUBLIC_HEADERS := \
 	src/life/lrg-life-replicator.h \
 	src/electric/lrg-circuit.h \
 	src/machine/lrg-drive-train.h \
+	src/machine/lrg-hydraulics.h \
 	src/machine/lrg-motor-sound.h \
 	src/machine/lrg-machine-component.h \
 	src/machine/lrg-machine-parts.h \
@@ -2071,6 +2072,7 @@ SOURCES := \
 	src/life/lrg-life-replicator.c \
 	src/electric/lrg-sparse.c \
 	src/machine/lrg-drive-train.c \
+	src/machine/lrg-hydraulics.c \
 	src/machine/lrg-motor-sound.c \
 	src/machine/lrg-machine-component.c \
 	src/machine/lrg-machine-parts.c \

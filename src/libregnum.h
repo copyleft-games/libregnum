@@ -731,6 +731,7 @@
 #include "life/lrg-life-brain.h"
 #include "life/lrg-life-replicator.h"
 #include "machine/lrg-drive-train.h"
+#include "machine/lrg-hydraulics.h"
 #include "machine/lrg-motor-sound.h"
 #include "machine/lrg-machine-parts.h"
 #include "machine/lrg-motor-component.h"
