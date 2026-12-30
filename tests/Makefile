@@ -284,6 +284,8 @@ TEST_SOURCES := \
 	test-crumple.c \
 	test-occupants.c \
 	test-towing.c \
+	test-drive-line.c \
+	test-ai-driver.c \
 	test-towing-level.c \
 	test-gauges.c \
 	test-car-electrics.c \
