@@ -1,0 +1,83 @@
+#+title: Tires in soil
+#+description: How deep a wheel sinks, what holds it back and what pulls it
+#+authors: Zach Podbielniak
+#+categories: libregnum ground
+#+created: 2026-12-29T22:00:00-05:00
+#+updated: 2026-12-29T22:00:00-05:00
+#+version: 0.1
+
+* Tires in soil
+:PROPERTIES:
+:CUSTOM_ID: ground-tires
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Ground]]* > Tires in soil
+#+end_quote
+
+A wheel of a =motor-vehicle3d= that stands on a =ground3d= sinks until ground and tire press on each other with the same force. From that follow the drag of the rut, digging in when it spins, and that less air helps.
+
+** What to expect
+:PROPERTIES:
+:CUSTOM_ID: ground-tires-expect
+:END:
+A front-heavy test car of 1300 kg with 2.2 bar, two driven wheels and half throttle, after 8 seconds (=tests/test-vehicle-soil.c=):
+
+| Ground | Way | Rear wheel is in |
+|--------+-----+------------------|
+| hard | 78 m | |
+| loam | 24 m | 47 mm |
+| sand | 14 m | 58 mm |
+| sand, tires at 0.9 bar | 34 m | 58 mm |
+| sand, all wheels driven | 37 m | 65 mm |
+| deep mud | 0.3 m | 0.48 m: stuck |
+| deep snow | 0.2 m | 0.49 m: stuck |
+| deep snow, all wheels, 0.8 bar | 9 m | 0.27 m |
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: ground-tires-how
+:END:
+1. *Depth*: the tire is a spring with a footprint that grows with its load. The depth is where the ground below the footprint gives as much as the wheel is in it.
+2. *Drag*: what it takes to press the rut. A wheel that rolls leans on the ground that it has yet to press, not on what slid in behind it.
+3. *Pull*: the ground holds by cohesion and friction over the length of the footprint, and only after some slip. The lugs decide which layer holds.
+4. *Spinning* digs: soil goes out behind, up to what the slip carries, and the wheel follows.
+5. *Less air*: a longer footprint, less pressure, less deep, less drag, more to hold on to. =tire-pressure= of the vehicle file, or =lrg_tire_set_pressure()=.
+
+** For your own wheels
+:PROPERTIES:
+:CUSTOM_ID: ground-tires-own
+:END:
+=lrg_ground_feel_wheel()= tells how a wheel stands and changes nothing; =lrg_ground_roll_wheel()= presses the rut and gives the drag. The tire is a function of yours that says load, length and width for how far it is pressed in.
+
+#+begin_src c
+static void
+stiff_wheel (gdouble   deflection,
+             gdouble  *load,
+             gdouble  *length,
+             gdouble  *width,
+             gpointer  user_data)
+{
+	*load = 200e3 * deflection;
+	*length = 2.0 * sqrt (2.0 * 0.3 * deflection);
+	*width = 0.2;
+}
+
+static void
+stand_on (LrgGround *ground)
+{
+	LrgGroundWheel   wheel = { { 0.0, 0.28, 0.0 }, { 1.0, 0.0 }, 0.3, 0.008, 0.0 };
+	LrgGroundFooting footing;
+
+	if (lrg_ground_feel_wheel (ground, &wheel, stiff_wheel, NULL, &footing))
+		g_print ("%.0f mm deep, bears %.0f N\n", 1000.0 * footing.sunk, footing.load);
+}
+#+end_src
+
+** How good it is
+:PROPERTIES:
+:CUSTOM_ID: ground-tires-good
+:END:
+- Drag at walking speed against the work of Bekker's law, by hand: loam 552 to 524 N, sand 871 to 802, snow 259 to 250.
+- Pull against Janosi and Hanamoto: within 10 % of the most that the soil holds.
+- Guesses: how much of the footprint lies ahead of the hub, how much a spinning wheel digs and throws. A wheel that spins in clay digs 0.44 m in 8 s, which nobody has checked against a real one.
+- Not there: the wall of a rut does not hold a tire that slides sideways, and tread does not clog.

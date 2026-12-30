@@ -129,7 +129,8 @@ void lrg_vehicle_preset_apply (LrgVehiclePreset   preset,
  * @system: a system
  *
  * Who is nearest decides: the switches of @thing itself, then @preset, then the entities
- * above, the level, the game, the project file. When nobody says anything it is off.
+ * above, the level, the game, the project file. When nobody says anything it is off, but
+ * %LRG_VEHICLE_SYSTEM_GROUND is on: such ground is only where somebody put it.
  *
  * Returns: whether @system is on for @thing
  *

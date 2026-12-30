@@ -264,17 +264,7 @@ ask_switches (LrgMotorVehicleComponent *self)
 	fuel = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_FUEL);
 	wears = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_TIRE_WEAR);
 	warms = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_TIRE_HEAT);
-	{
-		/* on until somebody says no: here, or by the preset, or in the level */
-		LrgSubstanceParts *own = thing != NULL ? lrg_substance_parts_peek (thing) : NULL;
-		LrgSubstanceSwitch says = own != NULL ? lrg_substance_parts_get (own, LRG_VEHICLE_SYSTEM_GROUND) : LRG_SUBSTANCE_SWITCH_UNSAID;
-
-		if (says == LRG_SUBSTANCE_SWITCH_UNSAID)
-			says = lrg_vehicle_preset_has (self->preset, LRG_VEHICLE_SYSTEM_GROUND);
-		if (says == LRG_SUBSTANCE_SWITCH_UNSAID)
-			says = lrg_substance_part_get_state (thing, LRG_VEHICLE_SYSTEM_GROUND);
-		self->sinks = says != LRG_SUBSTANCE_SWITCH_OFF;
-	}
+	self->sinks = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_GROUND);
 	lrg_motor_vehicle_set_uses_fuel (self->vehicle, fuel);
 	lrg_motor_vehicle_get_spec (self->vehicle, &spec);
 	for (i = 0; i < spec.n_axles * 2; i++)

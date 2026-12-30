@@ -244,6 +244,12 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :END:
 =LrgDriveTrain= turns shafts that gears, belts, clutches, freewheels and differentials join ([[file:machine/drive-train.org][drive-train.org]]); motors draw by their load and feed when they are driven ([[file:machine/motors.org][motors.org]]).
 
+*** [[file:ground/index.org][Ground Module]] - Ground that gives: ruts, digging, soils in layers
+:PROPERTIES:
+:CUSTOM_ID: ground-module
+:END:
+=LrgGround= keeps soil in columns of layers and counts every milligram ([[file:ground/soils.org][soils.org]]); =ground3d= puts it in a level, where wheels sink in ([[file:ground/tires-in-soil.org][tires-in-soil.org]]).
+
 *** [[file:automotive/index.org][Automotive Module]] - Vehicles that are worked out: suspension, tires, engine, gearbox, driver aids
 :PROPERTIES:
 :CUSTOM_ID: automotive-module

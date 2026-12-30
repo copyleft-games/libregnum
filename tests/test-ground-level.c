@@ -345,6 +345,43 @@ test_saved (void)
 	g_object_unref (h.world);
 }
 
+/* Made in code, and that a second one stays out. */
+static void
+test_made (void)
+{
+	g_autoptr(LrgWorld3D)   world = lrg_world3d_new ();
+	LrgEntity3D            *entity = lrg_entity3d_new_with_name ("Yard");
+	LrgGroundComponent     *yard = lrg_ground_component_new (10.0f, 12.0f);
+	LrgGroundComponent     *other = lrg_ground_component_new (4.0f, 4.0f);
+	LrgEntity3D            *beside = lrg_entity3d_new_with_name ("Other");
+	LrgGroundPatchComponent *patch = lrg_ground_patch_component_new (LRG_GROUND_SOIL_SNOW, 0.2f);
+	LrgGroundSoilKind        soil;
+	LrgGroundLayer           layers[LRG_GROUND_LAYERS];
+	gfloat                   depth;
+
+	g_object_get (patch, "soil", &soil, "depth", &depth, NULL);
+	g_assert_cmpint (soil, ==, LRG_GROUND_SOIL_SNOW);
+	g_assert_cmpfloat (depth, ==, 0.2f);
+	/* in no level there is none */
+	g_assert_null (lrg_ground_component_get_ground (yard));
+	g_assert_false (lrg_ground_component_get_area (yard, NULL, NULL, NULL, NULL));
+	lrg_ground_component_reset (yard);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (yard));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (patch));
+	lrg_entity3d_add_component (beside, LRG_COMPONENT (other));
+	g_object_set (patch, "blend", 0.0f, "size-x", 2.0f, NULL);
+	lrg_world3d_add_entity (world, entity);
+	lrg_world3d_add_entity (world, beside);
+	g_assert_nonnull (lrg_ground_component_get_ground (yard));
+	g_assert_cmpuint (lrg_ground_get_layers (lrg_ground_component_get_ground (yard), 0.9, 0.0, layers), ==, 2);
+	g_assert_cmpuint (lrg_ground_get_layers (lrg_ground_component_get_ground (yard), 1.1, 0.0, layers), ==, 1);
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*has one already*");
+	g_assert_null (lrg_ground_component_get_ground (other));
+	g_test_assert_expected_messages ();
+	/* and says so only once */
+	g_assert_null (lrg_ground_component_get_ground (other));
+}
+
 /* What it costs; only printed. */
 static void
 test_cost (void)
@@ -383,6 +420,7 @@ main (int    argc,
 	g_test_add_func ("/ground-level/off", test_off);
 	g_test_add_func ("/ground-level/terrain", test_terrain);
 	g_test_add_func ("/ground-level/saved", test_saved);
+	g_test_add_func ("/ground-level/made", test_made);
 	g_test_add_func ("/ground-level/cost", test_cost);
 	return g_test_run ();
 }

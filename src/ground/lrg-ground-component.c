@@ -22,7 +22,6 @@
 #include "../replay/lrg-state-buffer.h"
 #include "../save/lrg-save-context.h"
 #include "../save/lrg-saveable.h"
-#include "../substance/lrg-substance-parts.h"
 #include "../automotive/lrg-vehicle-systems.h"
 #include "../world3d/components/lrg-terrain-component-private.h"
 #include "../world3d/lrg-entity3d.h"
@@ -348,7 +347,7 @@ is_wanted (LrgGroundComponent *self)
 	if (entity == NULL || self->refused || !lrg_component_get_enabled (LRG_COMPONENT (self)) || !lrg_entity3d_is_active_in_hierarchy (entity))
 		return FALSE;
 	/* it is there because it was put there: only a word against it switches it off */
-	return lrg_substance_part_get_state (G_OBJECT (entity), LRG_VEHICLE_SYSTEM_GROUND) != LRG_SUBSTANCE_SWITCH_OFF;
+	return lrg_vehicle_system_is_on (G_OBJECT (entity), LRG_VEHICLE_PRESET_UNSAID, LRG_VEHICLE_SYSTEM_GROUND);
 }
 
 static void
