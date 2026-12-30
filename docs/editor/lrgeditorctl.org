@@ -637,6 +637,25 @@ Electricity and machines of a level ([[file:power.org][Power]]; parameters in th
 | =power switch NODE on\vert{}off= | =power.switch= |
 | =power show [PAGE] [overlay=amps] [draw_cable=on]= | =power.show= |
 
+**** Vehicle
+:PROPERTIES:
+:CUSTOM_ID: verbs-vehicle
+:END:
+Vehicles and roads of a level ([[file:vehicles.org][Vehicles]]; parameters in the [[file:ipc-protocol.org::#ipc-vehicle][IPC protocol]]). Since 0.46.
+
+| Command | Method |
+|---------+--------|
+| =vehicle list= | =vehicle.list= |
+| =vehicle info [NODE]= | =vehicle.info= |
+| =vehicle create KIND [location=[x,y,z]]= | =vehicle.create= |
+| =vehicle problems [NODE]= | =vehicle.problems= |
+| =vehicle systems [NODE [SYSTEM on\vert{}off\vert{}unsaid]] [preset=full]= | =vehicle.systems= |
+| =vehicle presets [TYPE]= | =vehicle.presets= |
+| =vehicle preset NAME --node N= | =air.preset= |
+| =vehicle state [NODE]= | =vehicle.state= |
+| =vehicle drive [NODE] [throttle=0.6] [brake=0] [steer=0.1] [mode=drive]= | =vehicle.drive= |
+| =vehicle show [PAGE] [lines=false]= | =vehicle.show= |
+
 ** Life verbs
 :PROPERTIES:
 :CUSTOM_ID: verbs-life
