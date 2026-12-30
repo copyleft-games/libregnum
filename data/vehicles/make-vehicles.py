@@ -3422,11 +3422,11 @@ def cargo(out: Writer) -> None:
 
     def log(radius: float, long: float, seed: int) -> Shape:
         """A trunk along X with bark, cut at both ends."""
-        bark: Shape = make("displace", tube("x", radius, long + 0.2), amplitude=0.014, frequency=7.0, octaves=3, seed=seed, color=[0.115, 0.080, 0.055])
-        core: Shape = tube("x", radius - 0.018, long + 0.004, color=pale)
-        rings_: list[Shape] = [ring("x", radius * k, 0.0045, (s * (long / 2 + 0.001), 0, 0), color=[0.235, 0.150, 0.080]) for k in (0.18, 0.36, 0.54, 0.72) for s in (1, -1)]
+        bark: Shape = make("displace", children=[tube("x", radius, long + 0.2)], amplitude=0.014, frequency=7.0, octaves=3, seed=seed, color=[0.115, 0.080, 0.055])
+        # the years: discs that stand out a little more toward the middle
+        years: list[Shape] = [tube("x", radius * k, long + 0.004 + 0.003 * i, color=pale if i % 2 == 0 else [0.300, 0.200, 0.110]) for i, k in enumerate((0.89, 0.76, 0.68, 0.48, 0.40, 0.18))]
         knots: list[Shape] = [cone((long * p, 0, 0), (long * p, math.sin(a) * radius * 1.15, math.cos(a) * radius * 1.15), radius * 0.30, radius * 0.16, color=[0.115, 0.080, 0.055]) for p, a in ((-0.31, 0.6 + seed), (0.08, 2.9 + seed), (0.36, 4.6 + seed))]
-        return union(both(union(bark, *knots, smooth=0.02), box((long, 2.0, 2.0))), core, *rings_)
+        return union(both(union(bark, *knots, smooth=0.02), box((long, 2.0, 2.0), color=[0.115, 0.080, 0.055])), *years)
 
     def crate(x: float, y: float, z: float) -> Shape:
         """A wooden crate about its middle: boards in a frame, a brace on each side."""
@@ -3443,9 +3443,9 @@ def cargo(out: Writer) -> None:
 
     def slab(x: float, y: float, z: float) -> Shape:
         """A block of concrete with bevelled edges, grooves for a fork and two loops of steel."""
-        body: Shape = cut(box((x, y, z), round_=0.030), union(*[box((0.18, 0.20, z + 0.2), (k * x * 0.24, -y / 2, 0), round_=0.012) for k in (1, -1)]), smooth=0.010)
-        rough: Shape = make("displace", body, amplitude=0.0035, frequency=9.0, octaves=4, seed=3, color=[0.420, 0.410, 0.390])
-        pits: list[Shape] = [cone((k * x * 0.30, y / 2 + 0.02, 0), (k * x * 0.30, y / 2 - 0.055, 0), 0.095, 0.060) for k in (1, -1)]
+        body: Shape = cut(box((x, y, z), round_=0.030), union(*[box((0.18, 0.20, z + 0.2), (k * x * 0.24, -y / 2, 0), round_=0.012, color=[0.190, 0.185, 0.175]) for k in (1, -1)]), smooth=0.010)
+        rough: Shape = make("displace", children=[body], amplitude=0.0035, frequency=9.0, octaves=4, seed=3, color=[0.190, 0.185, 0.175])
+        pits: list[Shape] = [cone((k * x * 0.30, y / 2 + 0.02, 0), (k * x * 0.30, y / 2 - 0.055, 0), 0.095, 0.060, color=[0.190, 0.185, 0.175]) for k in (1, -1)]
         loops: list[Shape] = [ring("z", 0.042, 0.009, (k * x * 0.30, y / 2 - 0.035, 0), color=[0.24, 0.15, 0.10]) for k in (1, -1)]
         return union(cut(rough, *pits), *loops)
 

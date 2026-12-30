@@ -11,14 +11,32 @@ shape:
     - type: subtract
       children:
         - type: displace
-          name: {type: subtract, smooth: 0.01, children: [{type: box, size: [1.6, 0.8, 0.8], round: 0.03, location: [0, 0, 0]}, {type: union, children: [{type: box, size: [0.18, 0.2, 1], round: 0.012, location: [0.384, -0.4, 0]}, {type: box, size: [0.18, 0.2, 1], round: 0.012, location: [-0.384, -0.4, 0]}]}]}
           amplitude: 0.0035
           frequency: 9
           octaves: 4
           seed: 3
-          color: [0.42, 0.41, 0.39]
-        - {type: round-cone, from: [0.48, 0.42, 0], to: [0.48, 0.345, 0], radius: 0.095, radius2: 0.06}
-        - {type: round-cone, from: [-0.48, 0.42, 0], to: [-0.48, 0.345, 0], radius: 0.095, radius2: 0.06}
+          color: [0.19, 0.185, 0.175]
+          children:
+            - type: subtract
+              smooth: 0.01
+              children:
+                - {type: box, size: [1.6, 0.8, 0.8], round: 0.03, location: [0, 0, 0]}
+                - type: union
+                  children:
+                    - {type: box, size: [0.18, 0.2, 1], round: 0.012, location: [0.384, -0.4, 0], color: [0.19, 0.185, 0.175]}
+                    - {type: box, size: [0.18, 0.2, 1], round: 0.012, location: [-0.384, -0.4, 0], color: [0.19, 0.185, 0.175]}
+        - type: round-cone
+          from: [0.48, 0.42, 0]
+          to: [0.48, 0.345, 0]
+          radius: 0.095
+          radius2: 0.06
+          color: [0.19, 0.185, 0.175]
+        - type: round-cone
+          from: [-0.48, 0.42, 0]
+          to: [-0.48, 0.345, 0]
+          radius: 0.095
+          radius2: 0.06
+          color: [0.19, 0.185, 0.175]
     - type: torus
       radius: 0.042
       radius2: 0.009

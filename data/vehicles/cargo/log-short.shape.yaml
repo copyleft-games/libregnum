@@ -14,12 +14,13 @@ shape:
           smooth: 0.02
           children:
             - type: displace
-              name: {type: cylinder, radius: 0.16, height: 2.6, location: [0, 0, 0], rotation: [0, 0, 1.5708]}
               amplitude: 0.014
               frequency: 7
               octaves: 3
               seed: 2
               color: [0.115, 0.08, 0.055]
+              children:
+                - {type: cylinder, radius: 0.16, height: 2.6, location: [0, 0, 0], rotation: [0, 0, 1.5708]}
             - type: round-cone
               from: [-0.744, 0, 0]
               to: [-0.744, 0.0949, -0.1577]
@@ -38,58 +39,40 @@ shape:
               radius: 0.048
               radius2: 0.0256
               color: [0.115, 0.08, 0.055]
-        - {type: box, size: [2.4, 2, 2], location: [0, 0, 0]}
+        - {type: box, size: [2.4, 2, 2], location: [0, 0, 0], color: [0.115, 0.08, 0.055]}
     - type: cylinder
-      radius: 0.142
+      radius: 0.1424
       height: 2.404
       location: [0, 0, 0]
       rotation: [0, 0, 1.5708]
       color: [0.42, 0.3, 0.18]
-    - type: torus
+    - type: cylinder
+      radius: 0.1216
+      height: 2.407
+      location: [0, 0, 0]
+      rotation: [0, 0, 1.5708]
+      color: [0.3, 0.2, 0.11]
+    - type: cylinder
+      radius: 0.1088
+      height: 2.41
+      location: [0, 0, 0]
+      rotation: [0, 0, 1.5708]
+      color: [0.42, 0.3, 0.18]
+    - type: cylinder
+      radius: 0.0768
+      height: 2.413
+      location: [0, 0, 0]
+      rotation: [0, 0, 1.5708]
+      color: [0.3, 0.2, 0.11]
+    - type: cylinder
+      radius: 0.064
+      height: 2.416
+      location: [0, 0, 0]
+      rotation: [0, 0, 1.5708]
+      color: [0.42, 0.3, 0.18]
+    - type: cylinder
       radius: 0.0288
-      radius2: 0.0045
-      location: [1.201, 0, 0]
+      height: 2.419
+      location: [0, 0, 0]
       rotation: [0, 0, 1.5708]
-      color: [0.235, 0.15, 0.08]
-    - type: torus
-      radius: 0.0288
-      radius2: 0.0045
-      location: [-1.201, 0, 0]
-      rotation: [0, 0, 1.5708]
-      color: [0.235, 0.15, 0.08]
-    - type: torus
-      radius: 0.0576
-      radius2: 0.0045
-      location: [1.201, 0, 0]
-      rotation: [0, 0, 1.5708]
-      color: [0.235, 0.15, 0.08]
-    - type: torus
-      radius: 0.0576
-      radius2: 0.0045
-      location: [-1.201, 0, 0]
-      rotation: [0, 0, 1.5708]
-      color: [0.235, 0.15, 0.08]
-    - type: torus
-      radius: 0.0864
-      radius2: 0.0045
-      location: [1.201, 0, 0]
-      rotation: [0, 0, 1.5708]
-      color: [0.235, 0.15, 0.08]
-    - type: torus
-      radius: 0.0864
-      radius2: 0.0045
-      location: [-1.201, 0, 0]
-      rotation: [0, 0, 1.5708]
-      color: [0.235, 0.15, 0.08]
-    - type: torus
-      radius: 0.1152
-      radius2: 0.0045
-      location: [1.201, 0, 0]
-      rotation: [0, 0, 1.5708]
-      color: [0.235, 0.15, 0.08]
-    - type: torus
-      radius: 0.1152
-      radius2: 0.0045
-      location: [-1.201, 0, 0]
-      rotation: [0, 0, 1.5708]
-      color: [0.235, 0.15, 0.08]
+      color: [0.3, 0.2, 0.11]
