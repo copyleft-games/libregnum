@@ -96,8 +96,8 @@ The shipped hatchback at 56 km/h against a wall, from =tests/test-crash-test.c=:
 
 | | Hardest | On average | Shorter | Driver, belted | Driver without a belt |
 |-+---------+------------+---------+----------------+-----------------------|
-| with its frame | 25 g | 18 g for 83 ms | 0.70 m | HIC 120, risk 0.02 | HIC 746, risk 0.83 |
-| as a stiff block | 307 g | 122 g for 12 ms | 0 m | HIC 376, risk 0.05 | |
+| with its frame | 25 g | 18 g for 83 ms | 0.70 m | HIC 152, risk 0.02 | HIC 319, risk 0.79 |
+| as a stiff block | 307 g | 122 g for 12 ms | 0 m | HIC 434, risk 0.06 | |
 
 The belt matters more than anything else. The small risk in the stiff block is a limit, see below.
 

@@ -422,7 +422,7 @@ lrg_occupant_spec_init (LrgOccupantSpec *spec,
 	spec->bag_radius = driver ? 0.33 : 0.36;
 	spec->bag_time = driver ? 0.030 : 0.040;
 	spec->bag_pressure = driver ? 25e3 : 18e3;
-	spec->bag_vent = driver ? 0.0038 : 0.0065;
+	spec->bag_vent = driver ? 0.0028 : 0.0065;
 }
 
 static const gchar *
