@@ -63,9 +63,13 @@ axles:
   - {node: axle-rear, at: [-1.4, 0.4445, 0], hubs: [hub-rear-left, hub-rear-right], up: 0.14, down: 0.20}
 stretched:
   - {node: spring-front-left, on: body, from: [1.4, 0.985, -0.455], to-node: axle-front, to: [1.4, 0.5215, -0.455], length: 0.4635}
+  - {node: arm-front-left, on: body, from: [0.63, 0.5, -0.315], to-node: axle-front, to: [1.315, 0.3845, -0.36], length: 0.6961, aims: true}
   - {node: spring-front-right, on: body, from: [1.4, 0.985, 0.455], to-node: axle-front, to: [1.4, 0.5215, 0.455], length: 0.4635}
-  - {node: prop-shaft-front, on: body, from: [0.3, 0.58, 0.16], to-node: axle-front, to: [1.05, 0.4645, 0.2], length: 0.7599, turns: true}
+  - {node: arm-front-right, on: body, from: [0.63, 0.5, 0.315], to-node: axle-front, to: [1.315, 0.3845, 0.36], length: 0.6961, aims: true}
+  - {node: prop-shaft-front, on: body, from: [0.3, 0.58, 0.16], to-node: axle-front, to: [1.05, 0.4645, 0.2], length: 0.7599, aims: true, turns: true}
   - {node: spring-rear-left, on: body, from: [-1.4, 0.985, -0.455], to-node: axle-rear, to: [-1.4, 0.5215, -0.455], length: 0.4635}
+  - {node: arm-rear-left, on: body, from: [-0.63, 0.5, -0.315], to-node: axle-rear, to: [-1.315, 0.3845, -0.36], length: 0.6961, aims: true}
   - {node: spring-rear-right, on: body, from: [-1.4, 0.985, 0.455], to-node: axle-rear, to: [-1.4, 0.5215, 0.455], length: 0.4635}
-  - {node: prop-shaft-rear, on: body, from: [-0.06, 0.58, 0], to-node: axle-rear, to: [-1.05, 0.4645, 0], length: 0.9967, turns: true}
+  - {node: arm-rear-right, on: body, from: [-0.63, 0.5, 0.315], to-node: axle-rear, to: [-1.315, 0.3845, 0.36], length: 0.6961, aims: true}
+  - {node: prop-shaft-rear, on: body, from: [-0.06, 0.58, 0], to-node: axle-rear, to: [-1.05, 0.4645, 0], length: 0.9967, aims: true, turns: true}
 winch: {drum: winch-drum, hook: winch-hook, fairlead: [2.35, 0.71, 0], drum-radius: 0.053}

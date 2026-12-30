@@ -2062,7 +2062,7 @@ def bucket_shell(tooth: float, wide: float) -> Shape:
     # without the plane of the mouth it is open there
     hollow["children"].pop(0)
     slab: Any = lambda half: both(plane(0, 0, 1, half), plane(0, 0, -1, half))
-    body: Shape = cut(both(form, slab(wide)), both(grow(-0.028, hollow), slab(wide - 0.028)))
+    body: Shape = cut(both(form, around(side, -wide, wide)), both(grow(-0.028, hollow), slab(wide - 0.028)))
     strips: list[Shape] = [cut(both(grow(0.014, form), box((3.0, 3.0, 0.06), (0, 0, z)), plane(-1, 0, 0, -0.45), plane(0, -1, 0, -0.03)), grow(-0.01, form), color=WORN) for z in (-0.42, -0.14, 0.14, 0.42)]
     teeth: list[Shape] = []
     for i in range(5):
@@ -2099,7 +2099,8 @@ class OffRoader(Car):
     def body_black(self) -> Shape:
         lips: Shape = cut(both(self.skin(0.050, -0.010), self.flare_ring(), smooth=0.012), *self.arch_holes(-0.004), *[grow(0.004, self.door(s)) for s in (1, -1)], smooth=0.008)
         grille: Shape = union(*[box((0.012, 0.215, 0.80), (2.055, 0.995, 0))])
-        return union(super().body_black(), lips, both(grille, grow(-0.03, self.solid())), color=self.FLARE)
+        # the belly is open: axles come up there
+        return union(cut(super().body_black(), box((4.6, 0.30, 1.36), (0, self.floor - 0.08, 0))), lips, both(grille, grow(-0.03, self.solid())), color=self.FLARE)
 
     def bumper_paint(self, front: bool) -> Shape:
         """Steel bumpers. The front one carries the winch, the rear one shackles."""
@@ -2132,17 +2133,32 @@ class OffRoader(Car):
         wells: list[Shape] = [tube("z", r + 0.022, 0.50, (x, y, s * (self.well + 0.25))) for x, y, r, _ in self.arches for s in (1, -1)]
         holes: list[Shape] = [tube("z", r + 0.006, 0.60, (x, y, s * (self.well + 0.31))) for x, y, r, _ in self.arches for s in (1, -1)]
         x0, x1 = self.cabin_x
-        shell: Shape = cut(both(union(box((4.4, 0.03, 1.9), (0, self.floor + 0.05, 0), color=[0.05, 0.05, 0.052]), box((0.03, 0.62, 1.9), (x1, self.floor + 0.33, 0)),
-                                      box((x1 - x0, 0.17, 0.24), ((x0 + x1) / 2, self.floor + 0.12, 0), round_=0.04, color=[0.045, 0.045, 0.048]), *wells), inside), *holes)
+        low, high = self.floor + 0.05, self.floor + 0.175
+        front, back = 0.86, -1.02
+        # above the axles the floor is higher, so that they have room to come up
+        shell: Shape = cut(both(union(box((front - back, 0.03, 1.9), ((front + back) / 2, low, 0)), box((2.2 - front, 0.03, 1.9), ((2.2 + front) / 2, high, 0)), box((2.1 + back, 0.03, 1.9), ((back - 2.1) / 2, high, 0)),
+                                      *[box((0.03, high - low + 0.03, 1.9), (x, (low + high) / 2, 0)) for x in (front, back)], box((0.03, 0.62, 1.9), (x1, self.floor + 0.33, 0)),
+                                      box((x1 - back, 0.17, 0.24), ((back + x1) / 2, self.floor + 0.12, 0), round_=0.04, color=[0.045, 0.045, 0.048]), *wells), inside), *holes,
+                           # dampers go up through the wheel houses
+                           *[mirror(capsule(a, (b[0], b[1] + d, b[2]), 0.050)) for a, b in (self.damper(1), self.damper(-1)) for d in (0.14, -0.20)])
+        rail: list[Point] = [(-2.02, 0.650), (-1.86, 0.650), (-1.70, 0.715), (-1.10, 0.715), (-0.86, 0.590), (0.86, 0.590), (1.10, 0.715), (1.70, 0.715), (1.86, 0.650), (2.02, 0.650)]
         frame: Shape = union(
-            mirror(box((3.95, 0.12, 0.065), (0.02, 0.590, 0.335), round_=0.008), *[box((0.10, 0.06, 0.46), (x, 0.615, 0.56), round_=0.01) for x in (0.60, -0.35)]),
-            *[box((0.09, 0.09, 0.66), (x, 0.585, 0), round_=0.01) for x in (1.88, 0.78, -0.55, -1.88)],
+            mirror(*[beam((*p, 0.335), (*q, 0.335), 0.12, 0.065, 0.008, more=0.05) for p, q in zip(rail, rail[1:])],
+                   # where the arms and the dampers hang
+                   *[box((0.09, 0.11, 0.075), (x, 0.515, 0.315), round_=0.01) for x in (0.63, -0.63)], *[box((0.07, 0.07, 0.10), (x, 1.00, 0.375), round_=0.01) for x in (1.90, -1.90)],
+                   *[box((0.05, 0.36, 0.05), (x, 0.85, 0.345), round_=0.01) for x in (1.90, -1.90)],
+                   *[box((0.13, 0.27, 0.026), (x, 0.86, 0.366), round_=0.008) for x in (1.40, -1.40)], *[box((0.10, 0.06, 0.46), (x, 0.615, 0.56), round_=0.01) for x in (0.60, -0.35)]),
+            *[box((0.09, 0.05, 0.66), (x, 0.660, 0), round_=0.01) for x in (0.78, -0.55)], *[box((0.09, 0.09, 0.66), (x, 0.650, 0), round_=0.01) for x in (1.92, -1.92)],
             # gearbox, transfer case, tank and their plate
             capsule((1.0, 0.66, 0), (0.42, 0.62, 0), 0.12), box((0.30, 0.24, 0.40), (0.12, 0.58, 0.03), round_=0.05, color=[0.20, 0.20, 0.21]), box((0.62, 0.015, 0.60), (0.14, 0.445, 0)), mirror(box((0.62, 0.09, 0.015), (0.14, 0.49, 0.30))),
-            box((0.60, 0.15, 0.50), (-1.35, 0.60, 0.0), round_=0.04),
+            box((0.24, 0.13, 0.30), (-0.80, 0.62, 0.16), round_=0.04),
             # sliders below the doors
             mirror(capsule((0.78, 0.605, 0.84), (-0.76, 0.605, 0.84), 0.030), *[capsule((x, 0.605, 0.84), (x, 0.605, 0.34), 0.020) for x in (0.60, -0.35)]))
         return union(shell, frame, color=[0.07, 0.07, 0.073])
+
+    def damper(self, s: int) -> tuple[Point3, Point3]:
+        """Where a damper hangs on the frame and on the axle at that end, on the right."""
+        return (s * 1.90, 1.00, 0.415), (s * 1.49, self.wheels[0]["hub"][1] - 0.040, 0.415)
 
     def more(self, body: Any, mesh: Any, common: str) -> None:
         dark: str = common + "trim.rmat"
@@ -2178,8 +2194,8 @@ class OffRoader(Car):
             axle: Shape = union(
                 capsule((x, y, -0.60), (x, y, 0.60), 0.046), union(ellipsoid((0.165, 0.150, 0.125), (x, y, dz)), tube("x", 0.125, 0.20, (x, y, dz)), smooth=0.02), tube("x", 0.040, 0.36, (x - s * 0.16, y + 0.02, dz)),
                 mirror(sphere(0.066, (x, y, 0.625)), tube("z", 0.052, 0.10, (x, y, 0.70)),
-                       # an arm toward the middle of the car, the seat of the spring
-                       capsule((x - s * 0.03, y - 0.055, 0.36), (x - s * 0.72, y + 0.09, 0.30), 0.026), tube("z", 0.042, 0.075, (x - s * 0.74, y + 0.095, 0.30), round_=0.008),
+                       # where its arm holds it, the seat of the spring
+                       lug((x - s * 0.085, y - 0.060, 0.36), (x, y - 0.02, 0.36), 0.030, 0.024, 0.012),
                        tube("y", 0.075, 0.014, (x, y + 0.070, 0.455)), box((0.08, 0.06, 0.09), (x, y + 0.035, 0.455), round_=0.01), box((0.06, 0.09, 0.03), (x + s * 0.09, y - 0.015, 0.430)), box((0.10, 0.05, 0.05), (x + s * 0.045, y, 0.430))),
                 *([capsule((x + 0.17, y + 0.01, -0.62), (x + 0.17, y + 0.01, 0.62), 0.016, color=[0.30, 0.30, 0.31])] if s > 0 else []), color=steel)
             m.part("body", f"axle-{row}", f"The {row} axle about its middle: it goes up and down and leans about X with its wheels.", axle, metal, middle, 0.010, 0.0010, sharp=False)
@@ -2190,10 +2206,18 @@ class OffRoader(Car):
                 coils: list[Shape] = [ring("y", 0.060, 0.0075, (0, 0, 0)) | {"location": [0.0, -rest * (i + 0.5) / 7, 0.0], "rotation": [0.10, 0.0, 0.10 if i % 2 else -0.02]} for i in range(7)]
                 m.part("body", f"spring-{row}-{word}", "A spring about its upper seat; scaled along Y it is as long as it has to be.", union(*coils, tube("y", 0.066, 0.012, (0, -0.004, 0)), color=[0.62, 0.36, 0.03]), metal, top, 0.0065, 0.0013, sharp=False, file="spring", rot=(0.0, 0.0, 0.0))
                 m.extra.append(f"  - {{node: spring-{row}-{word}, on: body, from: {flow(list(top))}, to-node: axle-{row}, to: {flow(list(foot))}, length: {number(rest)}}}")
-                a: Point3 = (x + s * 0.50, 1.00, side * 0.415)
-                b: Point3 = (x + s * 0.09, y - 0.040, side * 0.415)
+                hangs, holds = self.damper(s)
+                a: Point3 = (hangs[0], hangs[1], side * hangs[2])
+                b: Point3 = (holds[0], holds[1], side * holds[2])
                 far: list[float] = [along(a, (b[0], b[1] + d, b[2]))[1] for d in (-0.20, 0.14)]
                 m.cylinder(f"damper-{row}-{word}", "body", a, f"axle-{row}", b, (min(far), max(far)), 0.026, 0.0095, 0.500, f"axle-{row}")
+                # it holds the axle from the middle of the car
+                a = (s * 0.63, 0.500, side * 0.315)
+                b = (x - s * 0.085, y - 0.060, side * 0.36)
+                way, long = along(a, b)
+                m.part("body", f"arm-{row}-{word}", "An arm that holds the axle, about its bushing on the frame; +X points at the axle.", union(
+                    capsule((0, 0, 0), (long, 0, 0), 0.021), *[tube("z", 0.036, 0.044, (x_, 0, 0), round_=0.005) for x_ in (0.0, long)], color=steel), metal, a, 0.008, 0.0005, sharp=False, rot=aim(way, (0.0, 0.0, 1.0)))
+                m.extra.append(f"  - {{node: arm-{row}-{word}, on: body, from: {flow(list(a))}, to-node: axle-{row}, to: {flow(list(b))}, length: {number(long)}, aims: true}}")
             # the shaft from the transfer case
             a = (0.30 if s > 0 else -0.06, 0.58, dz * 0.8)
             b = (x - s * 0.35, y + 0.02, dz)
@@ -2201,7 +2225,7 @@ class OffRoader(Car):
             m.part("body", f"prop-shaft-{row}", "A shaft from the transfer case about its joint there; it turns about its own X.", union(
                 tube("x", 0.026, long - 0.08, (long / 2, 0, 0)), *[union(box((0.05, 0.062, 0.030), (x_, 0, 0), round_=0.006), box((0.05, 0.030, 0.062), (x_ + 0.012, 0, 0), round_=0.006)) for x_ in (0.0, long - 0.012)], color=[0.14, 0.14, 0.145]),
                 metal, a, 0.007, 0.0006, sharp=False, rot=aim(way, (0.0, 0.0, 1.0)))
-            m.extra.append(f"  - {{node: prop-shaft-{row}, on: body, from: {flow(list(a))}, to-node: axle-{row}, to: {flow(list(b))}, length: {number(long)}, turns: true}}")
+            m.extra.append(f"  - {{node: prop-shaft-{row}, on: body, from: {flow(list(a))}, to-node: axle-{row}, to: {flow(list(b))}, length: {number(long)}, aims: true, turns: true}}")
         m.extra = ["axles:"] + [f"  - {{node: axle-{row}, at: {flow([x, self.wheels[0]['hub'][1], 0.0])}, hubs: [hub-{row}-left, hub-{row}-right], up: 0.14, down: 0.20}}" for row, x in (("front", 1.40), ("rear", -1.40))] \
             + ["stretched:"] + m.extra + ["winch: {drum: winch-drum, hook: winch-hook, fairlead: [2.35, 0.71, 0], drum-radius: 0.053}"]
         m.write_yaml()
@@ -2272,7 +2296,7 @@ def offroader() -> Car:
         cabin_x=(-1.90, 0.84), engine_at=(1.36, 0.90, 0.0), shelf=(0.02, -1.60, 0.70), dash=(0.415, 1.285), driver=-0.37, hip=(-0.30, 0.90),
         wheel_at=(0.185, 1.26), column=1.15, rear_seat=(-1.12, 0.93, 0.84), mirror_in=(0.36, 1.755),
         wipers=(-0.60, -0.05), wiper_length=(0.50, 0.46),
-        exhaust=exhaust_pipe([(0.95, 0.52, -0.20), (0.40, 0.52, -0.24), (-1.10, 0.555, -0.24), (-1.72, 0.565, -0.26), (-1.98, 0.560, -0.60)], 0.026, (-0.72, 0.555, -0.22), (0.50, 0.12, 0.20), 0.032),
+        exhaust=exhaust_pipe([(0.95, 0.52, -0.20), (0.40, 0.52, -0.17), (-0.96, 0.555, -0.17), (-1.14, 0.705, -0.22), (-1.64, 0.705, -0.24), (-1.80, 0.555, -0.30), (-1.98, 0.560, -0.60)], 0.026, (-0.60, 0.555, -0.17), (0.44, 0.12, 0.18), 0.032),
         bumper_material="vehicles/common/paint-dark.rmat", rim_material="vehicles/common/rim-dark.rmat", caliper_material="vehicles/common/metal.rmat",
         wheels=(dict(name="front", hub=(1.40, 0.4445, 0.800), size="35x12.5R17", tire=(0.4445, 0.3175, 0.2159, 2, 0.022), rim=(0.2159, 0.240, 8, 0.0, 0.046, 0.030, 0.060), disc=0.155, inset=0.045, strut=False, mud=True, cells=(0.0075, 0.0056)),
                 dict(name="rear", hub=(-1.40, 0.4445, 0.800), size="35x12.5R17", tire=(0.4445, 0.3175, 0.2159, 2, 0.022), rim=(0.2159, 0.240, 8, 0.0, 0.046, 0.030, 0.060), disc=0.155, inset=0.045, strut=False, mud=True, cells=(0.0075, 0.0056))))

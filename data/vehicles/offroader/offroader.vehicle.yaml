@@ -8,6 +8,9 @@
 #
 # Part-time: on the road let all three locks go with lrg_motor_vehicle_set_locked(), or it
 # fights itself in every bend.  lrg_motor_vehicle_set_low() takes the low range.
+#
+# Brakes are those of a car with tall wheels: with the brakes of a small one the idling
+# engine pushes it along in low range.
 version: 1
 name: Offroader
 mass: 1900
@@ -27,11 +30,14 @@ axles:
     driven: true
     ratio: 4.1
     steer: 0.58
+    brake: 3800
     sharing: {kind: locked}
     suspension: {kind: solid, track: 1.6, spring_base: 0.91, travel_up: 0.14, travel_down: 0.2}
   - along: -1.4
     tire: 35x12.5R17
     driven: true
     ratio: 4.1
+    brake: 2000
+    hand_brake: 2400
     sharing: {kind: locked}
     suspension: {kind: solid, track: 1.6, spring_base: 0.91, travel_up: 0.14, travel_down: 0.2}

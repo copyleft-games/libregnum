@@ -32,10 +32,7 @@ shape:
                             - {type: plane, normal: [0.057, 0.9984, 0], offset: 0.8443}
                             - {type: plane, normal: [-0.6562, 0.7546, 0], offset: 0.3235}
                             - {type: plane, normal: [-0.9968, 0.0804, 0], offset: -0.1694}
-                        - type: intersect
-                          children:
-                            - {type: plane, normal: [0, 0, 1], offset: 0.6}
-                            - {type: plane, normal: [0, 0, -1], offset: 0.6}
+                        - {type: box, size: [1.19, 0.82, 1.2], location: [0.765, 0.41, 0]}
                     - type: intersect
                       children:
                         - type: round

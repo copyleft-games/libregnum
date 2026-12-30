@@ -94,16 +94,20 @@
 #         damper-front-right-rod
 #       spring-front-left
 #       damper-front-left-barrel
+#       arm-front-left
 #       spring-front-right
 #       damper-front-right-barrel
+#       arm-front-right
 #       prop-shaft-front
 #       axle-rear
 #         damper-rear-left-rod
 #         damper-rear-right-rod
 #       spring-rear-left
 #       damper-rear-left-barrel
+#       arm-rear-left
 #       spring-rear-right
 #       damper-rear-right-barrel
+#       arm-rear-right
 #       prop-shaft-rear
 #     hub-front-left
 #       wheel-front-left
@@ -503,136 +507,152 @@ nodes:
             guid: 9e0a0004-0000-4000-8000-000000000053
             transform: {location: [1.9, 1, -0.415], rotation: [0, 0, -2.1738]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/damper-front-left-barrel.mesh.yaml, material: vehicles/common/paint-dark.rmat}
-          - name: spring-front-right
+          - name: arm-front-left
             guid: 9e0a0004-0000-4000-8000-000000000054
+            transform: {location: [0.63, 0.5, -0.315], rotation: [0, 0.0647, -0.167]}
+            visual: {kind: mesh_asset, asset: vehicles/offroader/arm-front-left.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: spring-front-right
+            guid: 9e0a0004-0000-4000-8000-000000000055
             transform: {location: [1.4, 0.985, 0.455], rotation: [0, 0, 0]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/spring.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: damper-front-right-barrel
-            guid: 9e0a0004-0000-4000-8000-000000000055
+            guid: 9e0a0004-0000-4000-8000-000000000056
             transform: {location: [1.9, 1, 0.415], rotation: [0, 0, -2.1738]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/damper-front-right-barrel.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+          - name: arm-front-right
+            guid: 9e0a0004-0000-4000-8000-000000000057
+            transform: {location: [0.63, 0.5, 0.315], rotation: [0, -0.0647, -0.167]}
+            visual: {kind: mesh_asset, asset: vehicles/offroader/arm-front-right.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: prop-shaft-front
-            guid: 9e0a0004-0000-4000-8000-000000000056
+            guid: 9e0a0004-0000-4000-8000-000000000058
             transform: {location: [0.3, 0.58, 0.16], rotation: [0, -0.0527, -0.1528]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/prop-shaft-front.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: axle-rear
-            guid: 9e0a0004-0000-4000-8000-000000000057
+            guid: 9e0a0004-0000-4000-8000-000000000059
             transform: {location: [-1.4, 0.4445, 0]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/axle-rear.mesh.yaml, material: vehicles/common/metal.rmat}
             children:
               - name: damper-rear-left-rod
-                guid: 9e0a0004-0000-4000-8000-000000000058
+                guid: 9e0a0004-0000-4000-8000-00000000005a
                 transform: {location: [-0.09, -0.04, -0.415], rotation: [0, 0, 2.1738]}
                 visual: {kind: mesh_asset, asset: vehicles/offroader/damper-rear-left-rod.mesh.yaml, material: vehicles/common/chrome.rmat}
               - name: damper-rear-right-rod
-                guid: 9e0a0004-0000-4000-8000-000000000059
+                guid: 9e0a0004-0000-4000-8000-00000000005b
                 transform: {location: [-0.09, -0.04, 0.415], rotation: [0, 0, 2.1738]}
                 visual: {kind: mesh_asset, asset: vehicles/offroader/damper-rear-right-rod.mesh.yaml, material: vehicles/common/chrome.rmat}
           - name: spring-rear-left
-            guid: 9e0a0004-0000-4000-8000-00000000005a
+            guid: 9e0a0004-0000-4000-8000-00000000005c
             transform: {location: [-1.4, 0.985, -0.455], rotation: [0, 0, 0]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/spring.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: damper-rear-left-barrel
-            guid: 9e0a0004-0000-4000-8000-00000000005b
+            guid: 9e0a0004-0000-4000-8000-00000000005d
             transform: {location: [-1.9, 1, -0.415], rotation: [0, 0, -0.9678]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/damper-rear-left-barrel.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+          - name: arm-rear-left
+            guid: 9e0a0004-0000-4000-8000-00000000005e
+            transform: {location: [-0.63, 0.5, -0.315], rotation: [0, 0.0647, -2.9746]}
+            visual: {kind: mesh_asset, asset: vehicles/offroader/arm-rear-left.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: spring-rear-right
-            guid: 9e0a0004-0000-4000-8000-00000000005c
+            guid: 9e0a0004-0000-4000-8000-00000000005f
             transform: {location: [-1.4, 0.985, 0.455], rotation: [0, 0, 0]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/spring.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: damper-rear-right-barrel
-            guid: 9e0a0004-0000-4000-8000-00000000005d
+            guid: 9e0a0004-0000-4000-8000-000000000060
             transform: {location: [-1.9, 1, 0.415], rotation: [0, 0, -0.9678]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/damper-rear-right-barrel.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+          - name: arm-rear-right
+            guid: 9e0a0004-0000-4000-8000-000000000061
+            transform: {location: [-0.63, 0.5, 0.315], rotation: [0, -0.0647, -2.9746]}
+            visual: {kind: mesh_asset, asset: vehicles/offroader/arm-rear-right.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: prop-shaft-rear
-            guid: 9e0a0004-0000-4000-8000-00000000005e
+            guid: 9e0a0004-0000-4000-8000-000000000062
             transform: {location: [-0.06, 0.58, 0], rotation: [0, 0, -3.0255]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/prop-shaft-rear.mesh.yaml, material: vehicles/common/metal.rmat}
       - name: hub-front-left
-        guid: 9e0a0004-0000-4000-8000-00000000005f
+        guid: 9e0a0004-0000-4000-8000-000000000063
         transform: {location: [1.4, 0.4445, -0.8]}
         children:
           - name: wheel-front-left
-            guid: 9e0a0004-0000-4000-8000-000000000060
+            guid: 9e0a0004-0000-4000-8000-000000000064
             children:
               - name: rim-front-left
-                guid: 9e0a0004-0000-4000-8000-000000000061
+                guid: 9e0a0004-0000-4000-8000-000000000065
                 transform: {rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/offroader/front-rim.mesh.yaml, material: vehicles/common/rim-dark.rmat}
               - name: tire-front-left
-                guid: 9e0a0004-0000-4000-8000-000000000062
+                guid: 9e0a0004-0000-4000-8000-000000000066
                 transform: {rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/offroader/front-tire.mesh.yaml, material: vehicles/common/rubber.rmat}
               - name: brake-disc-front-left
-                guid: 9e0a0004-0000-4000-8000-000000000063
+                guid: 9e0a0004-0000-4000-8000-000000000067
                 transform: {location: [0, 0, 0.045], rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/offroader/front-disc.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: caliper-front-left
-            guid: 9e0a0004-0000-4000-8000-000000000064
+            guid: 9e0a0004-0000-4000-8000-000000000068
             transform: {location: [0, 0, 0.045], rotation: [0, 0, 3.1416]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/front-caliper.mesh.yaml, material: vehicles/common/metal.rmat}
       - name: hub-front-right
-        guid: 9e0a0004-0000-4000-8000-000000000065
+        guid: 9e0a0004-0000-4000-8000-000000000069
         transform: {location: [1.4, 0.4445, 0.8]}
         children:
           - name: wheel-front-right
-            guid: 9e0a0004-0000-4000-8000-000000000066
+            guid: 9e0a0004-0000-4000-8000-00000000006a
             children:
               - name: rim-front-right
-                guid: 9e0a0004-0000-4000-8000-000000000067
+                guid: 9e0a0004-0000-4000-8000-00000000006b
                 visual: {kind: mesh_asset, asset: vehicles/offroader/front-rim.mesh.yaml, material: vehicles/common/rim-dark.rmat}
               - name: tire-front-right
-                guid: 9e0a0004-0000-4000-8000-000000000068
+                guid: 9e0a0004-0000-4000-8000-00000000006c
                 visual: {kind: mesh_asset, asset: vehicles/offroader/front-tire.mesh.yaml, material: vehicles/common/rubber.rmat}
               - name: brake-disc-front-right
-                guid: 9e0a0004-0000-4000-8000-000000000069
+                guid: 9e0a0004-0000-4000-8000-00000000006d
                 transform: {location: [0, 0, -0.045]}
                 visual: {kind: mesh_asset, asset: vehicles/offroader/front-disc.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: caliper-front-right
-            guid: 9e0a0004-0000-4000-8000-00000000006a
+            guid: 9e0a0004-0000-4000-8000-00000000006e
             transform: {location: [0, 0, -0.045], rotation: [0, 0, 3.1416]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/front-caliper.mesh.yaml, material: vehicles/common/metal.rmat}
       - name: hub-rear-left
-        guid: 9e0a0004-0000-4000-8000-00000000006b
+        guid: 9e0a0004-0000-4000-8000-00000000006f
         transform: {location: [-1.4, 0.4445, -0.8]}
         children:
           - name: wheel-rear-left
-            guid: 9e0a0004-0000-4000-8000-00000000006c
+            guid: 9e0a0004-0000-4000-8000-000000000070
             children:
               - name: rim-rear-left
-                guid: 9e0a0004-0000-4000-8000-00000000006d
+                guid: 9e0a0004-0000-4000-8000-000000000071
                 transform: {rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/offroader/rear-rim.mesh.yaml, material: vehicles/common/rim-dark.rmat}
               - name: tire-rear-left
-                guid: 9e0a0004-0000-4000-8000-00000000006e
+                guid: 9e0a0004-0000-4000-8000-000000000072
                 transform: {rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/offroader/rear-tire.mesh.yaml, material: vehicles/common/rubber.rmat}
               - name: brake-disc-rear-left
-                guid: 9e0a0004-0000-4000-8000-00000000006f
+                guid: 9e0a0004-0000-4000-8000-000000000073
                 transform: {location: [0, 0, 0.045], rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/offroader/rear-disc.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: caliper-rear-left
-            guid: 9e0a0004-0000-4000-8000-000000000070
+            guid: 9e0a0004-0000-4000-8000-000000000074
             transform: {location: [0, 0, 0.045], rotation: [0, 0, 3.1416]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/rear-caliper.mesh.yaml, material: vehicles/common/metal.rmat}
       - name: hub-rear-right
-        guid: 9e0a0004-0000-4000-8000-000000000071
+        guid: 9e0a0004-0000-4000-8000-000000000075
         transform: {location: [-1.4, 0.4445, 0.8]}
         children:
           - name: wheel-rear-right
-            guid: 9e0a0004-0000-4000-8000-000000000072
+            guid: 9e0a0004-0000-4000-8000-000000000076
             children:
               - name: rim-rear-right
-                guid: 9e0a0004-0000-4000-8000-000000000073
+                guid: 9e0a0004-0000-4000-8000-000000000077
                 visual: {kind: mesh_asset, asset: vehicles/offroader/rear-rim.mesh.yaml, material: vehicles/common/rim-dark.rmat}
               - name: tire-rear-right
-                guid: 9e0a0004-0000-4000-8000-000000000074
+                guid: 9e0a0004-0000-4000-8000-000000000078
                 visual: {kind: mesh_asset, asset: vehicles/offroader/rear-tire.mesh.yaml, material: vehicles/common/rubber.rmat}
               - name: brake-disc-rear-right
-                guid: 9e0a0004-0000-4000-8000-000000000075
+                guid: 9e0a0004-0000-4000-8000-000000000079
                 transform: {location: [0, 0, -0.045]}
                 visual: {kind: mesh_asset, asset: vehicles/offroader/rear-disc.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: caliper-rear-right
-            guid: 9e0a0004-0000-4000-8000-000000000076
+            guid: 9e0a0004-0000-4000-8000-00000000007a
             transform: {location: [0, 0, -0.045], rotation: [0, 0, 3.1416]}
             visual: {kind: mesh_asset, asset: vehicles/offroader/rear-caliper.mesh.yaml, material: vehicles/common/metal.rmat}
