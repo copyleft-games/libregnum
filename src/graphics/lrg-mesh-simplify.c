@@ -46,7 +46,7 @@
 #include <string.h>
 #include <raylib.h>
 
-#include "lrg-mesh-simplify.h"
+#include "lrg-mesh-simplify-private.h"
 
 /* Weight of the boundary planes relative to triangle planes. */
 #define BOUNDARY_WEIGHT (2.0)
@@ -273,6 +273,8 @@ typedef struct
 	guint32   n_vertices;
 	gboolean  lock_border;
 	gboolean  lock_seams;
+	const gfloat *normals;    /* nullable: three for each vertex, */
+	gdouble   max_shading;    /* and the sine of how far edges may be off them */
 
 	/* Per vertex */
 	gdouble  *pos;            /* normalised xyz */
@@ -853,6 +855,64 @@ collapse_flips (const Ctx     *ctx,
 	return FALSE;
 }
 
+/* How far the shading of the edge from @a to @b is from that of a surface which bends evenly
+ * from one to the other: the sine of the angle; 0 for a chord of a circle.  An edge from a
+ * rounded rim into the flat part beside it is off by half the turn of the rim. */
+static gdouble
+shading_error (const Ctx *ctx,
+               guint32    a,
+               guint32    b)
+{
+	const gfloat *n = ctx->normals + (gsize) a * 3;
+	const gfloat *m = ctx->normals + (gsize) b * 3;
+	gdouble       e[3];
+	gdouble       len;
+
+	vsub (ctx->pos + (gsize) b * 3, ctx->pos + (gsize) a * 3, e);
+	len = vlen (e);
+	if (len <= 1e-30)
+		return 0.0;
+	return fabs (e[0] * ((gdouble) n[0] + m[0]) + e[1] * ((gdouble) n[1] + m[1]) + e[2] * ((gdouble) n[2] + m[2])) / (2.0 * len);
+}
+
+/* TRUE if the edges that go to @to after the collapse would be shaded worse than allowed, and
+ * worse than the ones they come from. */
+static gboolean
+collapse_smears (const Ctx     *ctx,
+                 const guint32 *idx,
+                 guint32        r0,
+                 guint32        r1,
+                 guint32        to)
+{
+	guint32 s = r0;
+
+	do
+	{
+		guint32 k;
+
+		for (k = ctx->tri_offset[s]; k < ctx->tri_offset[s + 1]; k++)
+		{
+			const guint32 *t = idx + (gsize) ctx->tri_list[k] * 3;
+			guint          j;
+
+			for (j = 0; j < 3; j++)
+			{
+				const guint32 r = ctx->remap[t[j]];
+				gdouble       error;
+
+				if (r == r0 || r == r1)
+					continue;
+				error = shading_error (ctx, to, t[j]);
+				if (error > ctx->max_shading && error > shading_error (ctx, s, t[j]))
+					return TRUE;
+			}
+		}
+		s = ctx->wedge[s];
+	}
+	while (s != r0);
+	return FALSE;
+}
+
 /* The vertex at position @r1 that @s shares an edge with, or G_MAXUINT32. */
 static guint32
 connected_wedge (const Ctx     *ctx,
@@ -936,6 +996,8 @@ perform_collapses (Ctx           *ctx,
 		if (!link_condition (ctx, idx, r0, r1, &removed))
 			continue;
 		if (collapse_flips (ctx, idx, r0, r1, ctx->pos + c->to * 3))
+			continue;
+		if (ctx->normals != NULL && collapse_smears (ctx, idx, r0, r1, c->to))
 			continue;
 
 		/* Every wedge of r0 goes to the wedge of r1 it is connected to
@@ -1299,6 +1361,23 @@ lrg_mesh_simplify_indices (LrgMeshSimplify  *self,
                            gsize            *out_n_indices,
                            GError          **error)
 {
+	return _lrg_mesh_simplify_shaded (self, indices, n_indices, positions, n_floats, stride, NULL, 0.0f,
+	                                  out_indices, out_n_indices, error);
+}
+
+gboolean
+_lrg_mesh_simplify_shaded (LrgMeshSimplify  *self,
+                           const guint32    *indices,
+                           gsize             n_indices,
+                           const gfloat     *positions,
+                           gsize             n_floats,
+                           guint             stride,
+                           const gfloat     *normals,
+                           gfloat            max_angle,
+                           guint32         **out_indices,
+                           gsize            *out_n_indices,
+                           GError          **error)
+{
 	Ctx      ctx;
 	guint32 *idx;
 	gsize    target;
@@ -1319,6 +1398,8 @@ lrg_mesh_simplify_indices (LrgMeshSimplify  *self,
 	}
 	ctx.lock_border = self->lock_border;
 	ctx.lock_seams = self->lock_seams;
+	ctx.normals = normals;
+	ctx.max_shading = sin (CLAMP ((gdouble) max_angle, 0.0, 90.0) * G_PI / 180.0);
 
 	idx = g_new (guint32, MAX (n_indices, 1));
 	if (n_indices > 0)

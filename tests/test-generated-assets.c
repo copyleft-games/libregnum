@@ -170,6 +170,63 @@ test_simplify (Fixture       *fixture,
 		g_assert_cmpfloat_with_epsilon (a[k], b[k], 0.005f);
 }
 
+/* How many degrees the shading of an edge longer than @from is off an even bend, at most. */
+static gdouble
+worst_shading (LrgMeshData *mesh,
+               gdouble      from)
+{
+	const gfloat  *p = lrg_mesh_data_get_positions (mesh, NULL);
+	const gfloat  *n = lrg_mesh_data_get_normals (mesh, NULL);
+	gsize          count = 0;
+	const guint32 *index = lrg_mesh_data_get_indices (mesh, &count);
+	gdouble        worst = 0.0;
+	gsize          i;
+	guint          k;
+
+	for (i = 0; i < count; i++)
+	{
+		const gsize a = index[i], b = index[i % 3 == 2 ? i - 2 : i + 1];
+		gdouble     off = 0.0, length = 0.0;
+
+		for (k = 0; k < 3; k++)
+		{
+			const gdouble e = (gdouble) p[b * 3 + k] - p[a * 3 + k];
+
+			off += 0.5 * e * ((gdouble) n[a * 3 + k] + n[b * 3 + k]);
+			length += e * e;
+		}
+		if (length > from * from)
+			worst = MAX (worst, fabs (off) / sqrt (length));
+	}
+	return asin (MIN (worst, 1.0)) * 180.0 / G_PI;
+}
+
+/* The rim of a rounded box does not shade its sides, for more triangles. */
+static void
+test_simplify_shading (Fixture       *fixture,
+                       gconstpointer  data)
+{
+	g_autofree gchar       *few = path_of (fixture, "few.mesh.yaml");
+	g_autofree gchar       *even = path_of (fixture, "even.mesh.yaml");
+	g_autoptr(LrgMeshData)  coarse = NULL;
+	g_autoptr(LrgMeshData)  shaded = NULL;
+	g_autoptr(GError)       error = NULL;
+
+	write_file (fixture, "box.shape.yaml", "version: 1\nshape: {type: box, size: [1, 0.5, 2], round: 0.1}\n");
+	write_file (fixture, "few.mesh.yaml", "shape: box.shape.yaml\ncell-size: 0.04\nsimplify: 0.002\n");
+	write_file (fixture, "even.mesh.yaml", "shape: box.shape.yaml\ncell-size: 0.04\nsimplify: 0.002\nsimplify-shading: 2\n");
+	coarse = lrg_mesh_recipe_load_mesh (few, &error);
+	g_assert_no_error (error);
+	shaded = lrg_mesh_recipe_load_mesh (even, &error);
+	g_assert_no_error (error);
+	g_test_message ("%u triangles off by %.1f degrees, %u by %.1f", lrg_mesh_data_get_n_triangles (coarse), worst_shading (coarse, 0.1),
+	                lrg_mesh_data_get_n_triangles (shaded), worst_shading (shaded, 0.1));
+	g_assert_cmpfloat (worst_shading (coarse, 0.1), >, 5.0);
+	/* what was off in the fine mesh, at the rim, may stay so */
+	g_assert_cmpfloat (worst_shading (shaded, 0.1), <, 4.0);
+	g_assert_cmpuint (lrg_mesh_data_get_n_triangles (shaded), <, 6u * lrg_mesh_data_get_n_triangles (coarse));
+}
+
 static void
 test_level (Fixture       *fixture,
             gconstpointer  data)
@@ -609,6 +666,7 @@ main (int   argc,
 	g_test_add ("/generated-assets/level", Fixture, NULL, set_up, test_level, tear_down);
 	g_test_add ("/generated-assets/recipe", Fixture, NULL, set_up, test_recipe, tear_down);
 	g_test_add ("/generated-assets/simplify", Fixture, NULL, set_up, test_simplify, tear_down);
+	g_test_add ("/generated-assets/simplify-shading", Fixture, NULL, set_up, test_simplify_shading, tear_down);
 	g_test_add ("/generated-assets/uv-size", Fixture, NULL, set_up, test_uv_size, tear_down);
 	g_test_add ("/generated-assets/uv-size-keeps", Fixture, NULL, set_up, test_uv_size_keeps, tear_down);
 	g_test_add ("/generated-assets/displace", Fixture, NULL, set_up, test_displace, tear_down);
