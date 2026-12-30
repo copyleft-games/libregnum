@@ -171,7 +171,7 @@ What gauges read is in =LrgCarReading=: =brake_pressure= (kPa of both circuits),
 | Property | Default | |
 |----------+---------+-|
 | =strength= | 1 | how much of the puddles is seen, 0 to 1 |
-| =max-puddles= | 96 | then the oldest goes, 0 to 512 |
+| =max-puddles= | 96 | 0 to 512; then the smallest of the older half goes |
 
 It is only looks: nothing slips on a puddle, and no save has them. Brakes report to it by themselves. Anything else that loses something, a system or a game, says so in the =LrgCarLeaks= of the vehicle:
 
@@ -196,7 +196,7 @@ The name holds until it is said again; 0 l/s takes it out, and =lrg_car_leaks_fo
 :PROPERTIES:
 :CUSTOM_ID: auto-brakes-glow
 :END:
-=glow= of =LrgBrakesOutput= is 0 up to 525 °C, where iron begins to be seen in the dark, and 1 from 900 °C on. =brake-glow3d= beside a =motor-vehicle3d= shows it: entities below the vehicle that are called =brake-disc-front-left= and so on, as in the [[file:models.org][shipped cars]], get a glow. Its one property is =strength= (6): the emission at a glow of 1. The material that cars share stays as it was, and comes back when the system is switched off.
+=glow= of =LrgBrakesOutput= is 0 up to 525 °C, where iron begins to be seen in the dark, and 1 from 900 °C on. =brake-glow3d= beside a =motor-vehicle3d= shows it: entities below the vehicle that are called =brake-disc-front-left= and so on, as in the [[file:models.org][shipped cars]], get a glow. Its one property is =strength= (2, from 0 to 100): the emission at a glow of 1. The material that cars share stays as it was, and comes back when the system is switched off.
 
 ** Laws
 :PROPERTIES:

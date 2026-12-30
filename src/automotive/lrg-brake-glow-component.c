@@ -98,7 +98,7 @@ show (LrgBrakeGlowComponent *self,
       Disc                  *disc,
       gdouble                glow)
 {
-	const gfloat red[3] = { 1.0f, (gfloat) (0.04 + 0.30 * glow), (gfloat) (0.005 + 0.05 * glow) };
+	const gfloat red[3] = { 1.0f, (gfloat) (0.03 + 0.20 * glow), (gfloat) (0.004 + 0.02 * glow) };
 	const gfloat strength = (gfloat) glow * self->strength;
 
 	if (glow == disc->shown)
@@ -280,7 +280,7 @@ lrg_brake_glow_component_class_init (LrgBrakeGlowComponentClass *klass)
 	 *
 	 * Since: 0.48
 	 */
-	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "Strength of the emission of a disc that glows orange", 0.0f, 100.0f, 6.0f,
+	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "Strength of the emission of a disc that glows orange", 0.0f, 100.0f, 2.0f,
 	                                                G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }

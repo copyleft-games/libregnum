@@ -211,6 +211,18 @@ shape_puddle (LrgCarLeaksComponent *self,
 		turn[0] = 1.0f;
 		turn[1] = turn[2] = turn[3] = 0.0f;
 	}
+	/* each lies another way round, or a trail is seen to be one picture many times */
+	{
+		const gfloat half = 1.7f * (p->at[0] + 2.3f * p->at[2]);
+		const gfloat was[4] = { turn[0], turn[1], turn[2], turn[3] };
+		const gfloat c = cosf (half);
+		const gfloat n = sinf (half);
+
+		turn[0] = was[0] * c - was[2] * n;
+		turn[1] = was[1] * c + was[3] * n;
+		turn[2] = was[2] * c + was[0] * n;
+		turn[3] = was[3] * c - was[1] * n;
+	}
 	/* the picture is a little smaller than its square */
 	size[0] = size[2] = 2.0f * p->radius / 0.88f;
 	size[1] = DEEP * 2.0f;
@@ -222,6 +234,23 @@ shape_puddle (LrgCarLeaksComponent *self,
 		color[k] = WET * (gfloat) exp (-2.0 * deep * kind->is->absorption[k]);
 	lrg_decal_set_color (p->decal, color[0], color[1], color[2], 1.0f);
 	lrg_decal_set_opacity (p->decal, self->strength);
+}
+
+/* The smallest of the older half goes: otherwise a car that drips as it drives off would
+ * take the puddle away that it stood over. */
+static void
+make_room (LrgCarLeaksComponent *self,
+           guint                 most)
+{
+	while (self->puddles->len > most)
+	{
+		guint i, least = 0;
+
+		for (i = 1; i < (self->puddles->len + 1) / 2; i++)
+			if (g_array_index (self->puddles, Puddle, i).litres < g_array_index (self->puddles, Puddle, least).litres)
+				least = i;
+		remove_puddle (self, least);
+	}
 }
 
 static void
@@ -249,8 +278,7 @@ land (LrgCarLeaksComponent *self,
 	}
 	if (self->max_puddles == 0)
 		return;
-	while (self->puddles->len >= self->max_puddles)
-		remove_puddle (self, 0);
+	make_room (self, self->max_puddles - 1);
 	new_one.kind = kind;
 	new_one.litres = litres;
 	memcpy (new_one.at, at, sizeof new_one.at);
@@ -460,8 +488,7 @@ lrg_car_leaks_component_set_property (GObject      *object,
 		break;
 	case PROP_MAX_PUDDLES:
 		self->max_puddles = g_value_get_uint (value);
-		while (self->puddles->len > self->max_puddles)
-			remove_puddle (self, 0);
+		make_room (self, self->max_puddles);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
@@ -493,7 +520,7 @@ lrg_car_leaks_component_class_init (LrgCarLeaksComponentClass *klass)
 	/**
 	 * LrgCarLeaksComponent:max-puddles:
 	 *
-	 * How many there are at most; then the oldest goes.
+	 * How many there are at most; then the smallest of the older half goes.
 	 *
 	 * Since: 0.48
 	 */

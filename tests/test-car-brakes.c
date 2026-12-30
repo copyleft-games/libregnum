@@ -1420,7 +1420,7 @@ test_puddles (void)
 	const gdouble         sump[3] = { 1.0, 0.2, 0.0 };
 	const gdouble         bad[3] = { 1.0, 0.2, 0.5 };
 	gfloat                at[3], radius, wider;
-	gdouble               litres, more;
+	gdouble               litres, more, still;
 	guint                 most;
 
 	test_car_open (&car, NULL, "brake-fluid");
@@ -1455,6 +1455,9 @@ test_puddles (void)
 	lrg_car_leaks_set (leaks, "oil/sump", "engine-oil", sump, 0.005);
 	(void) stop_car (&car, 15.0f);
 	g_assert_cmpuint (lrg_car_leaks_component_get_n_puddles (puddles), ==, 20);
+	/* what lay under the car before it drove off is still there */
+	g_assert_true (lrg_car_leaks_component_get_puddle (puddles, 0, NULL, NULL, NULL, &still));
+	g_assert_cmpfloat (still, >=, more);
 	lrg_car_leaks_component_clear (puddles);
 	g_assert_cmpuint (lrg_car_leaks_component_get_n_puddles (puddles), ==, 0);
 
@@ -1505,7 +1508,7 @@ test_glow_shows (void)
 	g_assert_cmpfloat (lrg_material_get_emission_strength (metal), ==, cold);
 	g_object_set (glow, "strength", 1.0f, NULL);
 	test_car_play (&car, 2);
-	g_assert_cmpfloat (lrg_material_get_emission_strength (LRG_MATERIAL (now)), <, hot * 0.3f);
+	g_assert_cmpfloat (lrg_material_get_emission_strength (LRG_MATERIAL (now)), <, hot * 0.6f);
 	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (car.entity)), LRG_VEHICLE_SYSTEM_BRAKE_HEAT, LRG_SUBSTANCE_SWITCH_OFF);
 	test_car_play (&car, 2);
 	g_assert_true (lrg_mesh_renderer_component_get_material (LRG_MESH_RENDERER_COMPONENT (mesh)) == G_OBJECT (metal));
