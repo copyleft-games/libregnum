@@ -217,11 +217,11 @@ What a state costs, on an x86-64 desktop that was busy with other builds:
 | The ground | 764 kB | 767 kB |
 | A car | 6.2 kB | 130 kB |
 | The bodies | 1.7 kB | 1.7 kB |
-| A step | 3.3 ms | 3.1 ms |
-| Saving | 3.3 ms | 4.1 ms |
-| Loading | 7.9 ms | 14.3 ms |
+| A step | 2.9 ms | 3.0 ms |
+| Saving | 3.4 ms | 4.7 ms |
+| Loading | 5.2 ms | 14.6 ms |
 
-The ground is what costs. A tile that was touched is 17 kB, and it stays touched. On these numbers a rollback over two ticks takes 21 ms, which is more than a frame at 60 a second. Keep the field of a rollback game small, let it have no soil, or take a server.
+The ground is what costs. A tile that was touched is 17 kB, and it stays touched. On these numbers a rollback over two ticks takes 18 ms, which is more than a frame at 60 a second. Keep the field of a rollback game small, let it have no soil, or take a server.
 
 ** A server
 :PROPERTIES:
@@ -319,9 +319,9 @@ Measured by =tests/test-vehicle-net.c=, 20 pages a second, cars with four wheels
 | One other car in sight, all in all | 1640 |
 | Each further one | 1360 |
 | Three other cars | 4360 |
-| Three other cars that are parked, engine off | 280, which is the empty pages |
+| A parked car with its engine off | 0 |
 | The own car alone | 1540 |
-| Reports of a player | 9 bytes for each other input of the last ticks, and 18 beside |
+| Reports of a player, 30 a second while the pedals are held still | 840: 28 bytes each, and 10 more for each change that is still on its way |
 
 An engine that runs always changes something, so a car that stands costs as much as one that drives. One with its engine off and at rest costs nothing.
 
