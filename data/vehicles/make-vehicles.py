@@ -478,7 +478,7 @@ class Car(object):
 
     def lining(self) -> Shape:
         """What is seen behind the gaps and inside: dark, all round, open where panels open."""
-        inside: Shape = cut(self.skin(0.026, SKIN + 0.001), plane(0, 1, 0, self.skirt + 0.02),
+        inside: Shape = cut(self.skin(0.026, SKIN + 0.001), plane(0, 1, 0, self.skirt - 0.01),
                             grow(-0.03, self.door(1)), grow(-0.03, self.door(-1)), grow(-0.03, self.bonnet()), grow(-0.03, self.boot()),
                             grow(-0.035, self.screen_hole()), grow(-0.01, self.pane_side_box()), *self.arch_holes(0.01),
                             grow(-0.02, self.front_bumper()), grow(-0.02, self.rear_bumper()), *self.lamps(), smooth=0.012)
@@ -571,7 +571,7 @@ class Car(object):
 
     def lamp_housing(self, front: bool, s: int) -> Shape:
         region: Shape = self.lamp_front(s) if front else self.lamp_rear(s)
-        wall: Shape = cut(both(self.skin(0.075, 0.006), region), grow(-0.006, region))
+        wall: Shape = cut(both(self.skin(0.075, 0.006), region), grow(-0.014, region))
         back: Shape = both(self.skin(0.015, 0.062), region)
         parts: list[Shape] = [wall, back]
         if front:

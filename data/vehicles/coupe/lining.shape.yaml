@@ -103,7 +103,7 @@ shape:
           distance: -0.057
           children:
             - *surface
-    - {type: plane, normal: [0, 1, 0], offset: 0.22}
+    - {type: plane, normal: [0, 1, 0], offset: 0.19}
     - type: round
       distance: -0.03
       children:
