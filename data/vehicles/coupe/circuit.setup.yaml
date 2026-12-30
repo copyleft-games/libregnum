@@ -1,0 +1,17 @@
+# circuit.setup.yaml - the coupe with less body roll and more grip
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# setup-path: circuit beside vehicle-path: coupe.  On the test bench it holds 0.91 g instead
+# of 0.86: docs/modules/automotive/tuning.org
+version: 1
+name: Circuit
+vehicle: Coupe
+values:
+  axle:0/spring: 45
+  axle:0/bar: 22
+  axle:0/camber: -2.5
+  axle:1/spring: 48
+  axle:1/bar: 24
+  brakes/balance: 60

@@ -3582,7 +3582,7 @@ typedef struct
 	const gchar *method;
 	const gchar *keys[6];
 	const gchar *wrap;
-	const gchar *top[4];
+	const gchar *top[11];
 	gboolean     node;
 } M67Verb;
 

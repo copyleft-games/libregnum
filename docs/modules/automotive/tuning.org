@@ -1,0 +1,318 @@
+#+title: Tuning
+#+description: Setups for vehicles, a test bench that says what they are good for, telemetry as CSV, and a setup screen for games
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T10:00:00-05:00
+#+updated: 2026-12-30T10:00:00-05:00
+#+version: 0.1
+
+* Tuning
+:PROPERTIES:
+:CUSTOM_ID: auto-tuning
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Tuning
+#+end_quote
+
+A vehicle file says how a car was built. A setup says what somebody has changed on it since: a softer bar, a shorter final drive, more air in the tires. A test bench drives both and tells the difference. Since 0.50.
+
+| Class | What it is |
+|-------+------------|
+| =LrgVehicleSetup= | the list of all that can be set on a vehicle, with units and bounds, and what is set; a small file |
+| =LrgVehicleBench= | sprint, top speed, braking, skid pad, step steer, consumption and the pull in each gear, without a window and a level |
+| =LrgVehicleTelemetry= | 20 numbers of a vehicle and 12 of each wheel over time, as CSV |
+| =LrgVehicleSetupView= | a screen with sliders for a game, for mouse and pad |
+
+Nothing of this is there until somebody asks for it. A vehicle without a setup, and one with an empty setup, drive the same to the bit as before.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-tuning-quick
+:END:
+The coupe comes with a setup for a circuit. In a level it takes one property:
+
+#+begin_src yaml :load level
+- name: car
+  components:
+    - {type: motor-vehicle3d, props: {vehicle-path: coupe, setup-path: circuit}}
+#+end_src
+
+In the editor it is the page [[file:../../editor/vehicles.org::#editor-vehicles-tune][Tune]] of the Vehicle panel. In the shell, while the editor runs:
+
+#+begin_src bash
+lrgeditorctl vehicle bench coupe axle:1/bar=9 tests=skid-pad
+lrgeditorctl vehicle setup coupe axle:1/bar=9
+#+end_src
+
+The first one only tries it. The second one writes it to the setup file of the vehicle.
+
+** A worked example
+:PROPERTIES:
+:CUSTOM_ID: auto-tuning-example
+:END:
+What does a softer bar behind do to the coupe? In a bend a bar takes load from the inner wheel and puts it on the outer one. Two tires that share their load unevenly hold less than two that share it evenly. So the axle with the stiffer bar lets go first. The coupe has 32 N/mm in front and 18 N/mm behind, and its front lets go first: it understeers.
+
+#+begin_src c
+static gboolean
+soften_rear_bar (const gchar  *file,
+                 GError      **error)
+{
+	g_autoptr(LrgMotorVehicleDef) def = lrg_motor_vehicle_def_new_from_file (file, error);
+	g_autoptr(LrgMotorVehicleDef) soft = NULL;
+	g_autoptr(LrgVehicleSetup)    setup = NULL;
+	LrgVehicleBenchSetup          wants;
+	guint                         i;
+
+	if (def == NULL)
+		return FALSE;
+	setup = lrg_vehicle_setup_new (def);
+	if (!lrg_vehicle_setup_set_value (setup, "axle:1/bar", 9.0, error))
+		return FALSE;
+	soft = lrg_vehicle_setup_apply (setup, error);
+	if (soft == NULL)
+		return FALSE;
+
+	lrg_vehicle_bench_setup_init (&wants);
+	wants.tests = LRG_VEHICLE_BENCH_SKID_PAD;
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgVehicleBench) bench = lrg_vehicle_bench_new (i == 0 ? def : soft);
+		LrgVehicleBenchResult      is;
+
+		if (!lrg_vehicle_bench_run (bench, &wants, error))
+			return FALSE;
+		lrg_vehicle_bench_get_result (bench, &is);
+		g_print ("%.3f g, the front slips %.2f degrees more\n", is.grip, is.limit);
+	}
+	return TRUE;
+}
+#+end_src
+
+| Bar behind | Skid pad | The front slips more by |
+|------------+----------+-------------------------|
+| 9 N/mm | 0.835 g | 5.75° |
+| 18 N/mm, as in its file | 0.861 g | 5.23° |
+| 36 N/mm | 0.906 g | |
+
+Softer behind makes the rear hold better, which this car does not need, and gives the front more to do. The way to more grip is a stiffer bar behind or a softer one in front: 16 N/mm in front holds 0.904 g. Too much of it, and the rear goes first. =circuit.setup.yaml= of the coupe goes that way with both bars and stiffer springs, and holds 0.91 g.
+
+** The setup screen
+:PROPERTIES:
+:CUSTOM_ID: auto-tuning-screen
+:END:
+[[file:images/tuning-screen-mocha.png]]
+
+[[file:images/tuning-screen-latte.png]]
+
+=LrgVehicleSetupView= is a widget like any other: put it into an =LrgCanvas= or a layout of the pause menu.
+
+#+begin_src c
+static void
+on_drive (LrgVehicleSetupView      *view,
+          LrgMotorVehicleComponent *car)
+{
+	g_autoptr(GError) error = NULL;
+
+	if (!lrg_motor_vehicle_component_set_setup (car, lrg_vehicle_setup_view_get_setup (view), &error))
+		g_warning ("%s", error->message);
+}
+
+static LrgWidget *
+new_garage (LrgMotorVehicleComponent *car,
+            LrgMotorVehicleDef       *def)
+{
+	g_autoptr(LrgVehicleSetup)  setup = lrg_vehicle_setup_new (def);
+	LrgVehicleSetupView        *view = lrg_vehicle_setup_view_new (setup);
+
+	g_signal_connect_object (view, "apply", G_CALLBACK (on_drive), car, 0);
+	return LRG_WIDGET (view);
+}
+#+end_src
+
+- Groups are tabs, and each thing is a slider within its bounds. What is set shines, and its arrow puts it back. *Reset all* puts all back.
+- *Compare* sends the car of the file and this one over the bench. It works in slices of a few milliseconds a frame, so the menu goes on. When something is changed afterwards the numbers fade, for they are of another setup.
+- *Drive with it* emits =apply=. What that means is up to the game.
+- *With a pad:* up and down go through the rows and up into the tabs, left and right change a value, A puts it back. *With keys:* the arrows, and Backspace to put it back.
+- =lrg_vehicle_setup_view_set_bench()= takes other tests or another road: the friction of a wet one, or the speeds that a truck can do.
+- =lrg_vehicle_setup_view_show()= opens a group, =_get_control()= gives the slider of one thing, =_compare()=, =_is_comparing()=, =_is_current()= and =_get_result()= do the rest for a game with buttons of its own.
+
+The example [[file:../../examples/tuning.org][Tuning]] is this screen with a car.
+
+** The setup file
+:PROPERTIES:
+:CUSTOM_ID: auto-tuning-file
+:END:
+#+begin_src yaml
+version: 1
+name: Circuit
+vehicle: Coupe
+values:
+  axle:0/bar: 22
+  axle:1/bar: 24
+  axle:1/sharing: locked
+  aids/stability: off
+#+end_src
+
+- It holds only what differs from the vehicle file. All else stays as that says, also when the file is changed later.
+- =name= and =vehicle= are for people. A setup of another car is good as long as that car has all that it sets.
+- A key that the vehicle does not have, a value out of its bounds, and a word that is no choice are errors that name the key. Nothing is made to fit in silence, and a file with an error sets nothing at all.
+- =setup-path= of =motor-vehicle3d= takes a path, or a name: =circuit= is =circuit.setup.yaml= in the folder of a vehicle that =vehicle-path= names. A path counts from the level, as that of the vehicle. When the setup cannot be read the vehicle drives without, with a warning.
+
+** What can be set
+:PROPERTIES:
+:CUSTOM_ID: auto-tuning-items
+:END:
+A vehicle has only what makes sense for it: no gears without a gearbox, no differential on an axle that is not driven. =lrg_vehicle_setup_get_n_items()= and =_get_item()= list what there is, with name, group, unit, usual value, bounds and step. Bounds with an x are by the value of the file. Axles count from 0, gears from 1.
+
+| Name | Unit | Bounds | |
+|------+------+--------+-|
+| =engine/torque= | % | 50 to 150 | at all speeds |
+| =engine/low=, =engine/high= | % | 70 to 130 | the curve at low and at high revs |
+| =engine/limiter= | rpm | 0.8x to 1.2x | |
+| =motor/torque= | % | 50 to 150 | of an electric motor |
+| =motor/recover=, =motor/coast= | % | 0 to 100, 0 to 60 | how much it brakes with the pedal and without |
+| =gearbox/final= | | 0.5x to 2x | final drive; more is shorter. All driven axles change by the same share |
+| =gearbox/ratio:1=, ... | | 0.5x to 2x | each gear |
+| =gearbox/shift-time= | s | 0.3x to 2x | |
+| =centre/sharing=, =/preload=, =/lock=, =/most= | as an axle | as an axle | between driven axles; =coupling= is a choice too |
+| =axle:0/spring= | N/mm | 0.4x to 3x | at one wheel |
+| =axle:0/bump=, =axle:0/rebound= | N s/m | 0.3x to 3x | dampers |
+| =axle:0/bar= | N/mm | 0 to 3x | anti-roll bar; without one, up to one as stiff as the springs |
+| =axle:0/camber= | ° | -6 to 3 | less than 0: the tops lean in |
+| =axle:0/toe= | ° | -1.5 to 1.5 | more than 0: the fronts of the wheels point in |
+| =axle:0/pressure= | kPa | 0.4x to 1.6x | cold |
+| =axle:0/height= | mm | by its travel | more than 0: higher |
+| =axle:1/sharing= | | =open=, =limited=, =locked= | the differential of a driven axle |
+| =axle:1/preload= | N m | 0 to 8x | what a limited one holds without load |
+| =axle:1/lock= | % | 0 to 100 | and under load, of the torque that comes in |
+| =axle:1/most= | N m | 0.1x to 3x | and at most |
+| =brakes/force= | % | 50 to 150 | |
+| =brakes/balance= | % | 25 more or less | share of the first axle |
+| =steering/angle= | ° | 0.5x to 1.6x, up to 65 | at the stop |
+| =steering/time= | s | 0.3x to 3x | from stop to stop |
+| =steering/ackermann= | % | 0 to 100 | |
+| =air/front=, =air/rear= | m² | -0.5 to 3 | what presses it down, as an area |
+| =air/drag= | m² | 0.6x to 2.5x | a wing costs drag: set both |
+| =aids/anti-lock=, =traction=, =stability=, =launch= | | =off=, =on= | |
+| =aids/steer-help= | % | 0 to 100 | |
+| =aids/brake-slip=, =aids/drive-slip= | % | 3 to 50, 3 to 100 | what the aids let the wheels slip |
+| =aids/launch-rpm= | rpm | 500 to 12000 | |
+
+A value of the vehicle file that lies outside of these bounds widens them. A limited differential whose file does not give =most= holds nothing; it can be set up to three times that of a common one, 1800 N m at 1400 kg.
+
+** The test bench
+:PROPERTIES:
+:CUSTOM_ID: auto-tuning-bench
+:END:
+Each test has a flat road without an end and a vehicle of its own, and a driver who does the same each time. So the numbers are the same each time, and what differs between two of them comes from the setup.
+
+| Test | What is done | Numbers |
+|------+--------------+---------|
+| =sprint= | full throttle from standing, with the traction control of the car, or by feel without one | =sprint= s to =speed=; =quarter= s and =quarter-speed= km/h of a quarter mile |
+| =top-speed= | the same, on until it gains less than 0.05 m/s in 4 s | =top-speed= km/h |
+| =brakes= | full brakes from =speed= | =brakes= m |
+| =skid-pad= | ISO 4138: at =turn_speed= the wheel is turned slowly further | =grip= g, the most it holds for half a second; =balance= °/g, more than 0 understeers; =limit= °, how much more the front tires slip at the end |
+| =step-steer= | ISO 7401: a sudden turn to what gave 0.4 g | =response= s to 90 % of its turning; =overshoot= % |
+| =cruise= | a steady =cruise_speed= | =fuel= l and =energy= kWh for 100 km |
+
+| =LrgVehicleBenchSetup= | Over the socket, km/h | At first | Bounds |
+|------------------------+-----------------------+----------+--------|
+| =tests= | =tests= | all | |
+| =speed= | =speed= | 27.78 m/s (100 km/h) | 3 to 100 m/s |
+| =turn_speed= | =turn_speed= | 22.22 m/s (80 km/h) | 5 to 60 m/s |
+| =cruise_speed= | =cruise_speed= | 27.78 m/s (100 km/h) | 3 to 80 m/s |
+| =friction= | =friction= | 1, dry asphalt | 0.05 to 1.5 |
+
+- =lrg_vehicle_bench_run()= does all of it at once. =lrg_vehicle_bench_begin()= and =_work()= do it in slices, for a menu that is to go on.
+- A test that a vehicle cannot do, because it never gets that fast, is missing in =done=, and its numbers are 0. That is no error.
+- =lrg_vehicle_bench_get_points()= is the way of a test over time. =lrg_vehicle_bench_get_pulls()= has force and power at the wheels over the speed for one gear, from 1 to =lrg_vehicle_bench_get_n_gears()=.
+- =lrg_vehicle_bench_describe()= and =lrg_vehicle_bench_result_get()= give each number a name, a unit and whether more of it is better, for a table.
+
+What it says of the vehicles that come with the engine, and what this manual has for them from tests in a level:
+
+| | 0 to 100 km/h | Top speed | Stops from 100 | Skid pad | At 100 km/h |
+|-+---------------+-----------+----------------+----------+-------------|
+| =hatchback= | 9.1 s (8.8) | 207 km/h | 41.4 m | 0.86 g | 5.2 l |
+| =coupe= | 6.2 s (6.2) | 282 km/h | 41.7 m | 0.86 g | 6.4 l |
+| =dragster= | 2.5 s (2.2) | | | | |
+| [[file:../../guides/vehicle-recipes.org::#recipe-family][Family car]] of the recipes | 8.9 s (9) | | 42.0 m (42) | | |
+| [[file:../../guides/vehicle-recipes.org::#recipe-sports][Sports car]] of the recipes | 4.9 s (under 5) | 322 km/h | 38.0 m (38) | 1.04 g | |
+
+The dragster is slower here: its driver on the bench lifts when the nose rises more than about 11 degrees. Trucks do not get to 100 km/h; with =turn_speed= 60 km/h =truck6x4= holds 0.73 g and =truck6x6= 0.47 g.
+
+** Telemetry
+:PROPERTIES:
+:CUSTOM_ID: auto-tuning-telemetry
+:END:
+#+begin_src c
+static gboolean
+record_drive (LrgWorld3D                *world,
+              LrgMotorVehicleComponent  *car,
+              const gchar               *path,
+              GError                   **error)
+{
+	/* 20 rows a second, and at most 4 MiB */
+	g_autoptr(LrgVehicleTelemetry) tape = lrg_vehicle_telemetry_new (20.0, 4 * 1024 * 1024);
+	guint                          i;
+
+	for (i = 0; i < 60 * 30; i++)
+	{
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		/* asked each time: a setup may have replaced it */
+		(void) lrg_vehicle_telemetry_record (tape, lrg_motor_vehicle_component_get_vehicle (car), 1.0 / 60.0);
+	}
+	return lrg_vehicle_telemetry_save (tape, path, error);
+}
+#+end_src
+
+- The file is CSV with commas. The first line has the names with their units, as =speed [km/h]=, so any spreadsheet reads it. =lrg_vehicle_telemetry_new_from_file()= reads it back.
+- Of the vehicle: =time=, =way=, =x=, =y=, =z=, =speed=, =forward= and =aside= in g, =turning=, =rpm=, =gear=, =engine-torque=, =motor-torque=, =throttle=, =brake=, =clutch=, =hand-brake=, =steer=, =fuel=, =charge=.
+- Of each wheel, as =axle:0/left/load=: =steer=, =spin=, =slip=, =slip-angle=, =grip= (how much of it is used), =load=, =travel=, =drive=, =brake=, =temperature=, =pressure=, =tread=.
+- When its memory is full the oldest rows go; =lrg_vehicle_telemetry_get_n_lost()= counts them.
+- It only reads. A vehicle that is recorded drives the same to the bit. It is no part of a saved game.
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: auto-tuning-api
+:END:
+- =lrg_vehicle_setup_new()= for a vehicle file, =_new_from_file()=, =_new_from_data()=, =_copy()=; =_save()=, =_write()=.
+- =lrg_vehicle_setup_set_value()= and =_set_text()= refuse what is out of bounds with an =LRG_VEHICLE_SETUP_ERROR=: =FILE=, =KEY=, =VALUE= or =VEHICLE=. =_reset()= puts one thing back, or all with =NULL=. The signal =changed= has the name, or =NULL= for all.
+- =lrg_vehicle_setup_apply()= gives a new =LrgMotorVehicleDef=, that of the vehicle with the setup on it. The one it came from stays as it is. A setup in which each value is good and the vehicle is not is an error here.
+- =lrg_motor_vehicle_component_set_setup()= changes a vehicle that drives: it goes on with the same speed, gear, revs and fuel on other springs. =NULL= takes the setup off.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: auto-tuning-costs
+:END:
+Measured on one core of a desktop computer, release build:
+- All tests of the bench: 0.45 to 0.6 s for a car. A comparison is two of them.
+- A setup without a bench costs nothing while driving. Putting it on makes the vehicle anew, once.
+- A row of telemetry of a car has 68 numbers. 16 MiB, the usual cap, hold about ten minutes at 60 rows a second.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-tuning-limits
+:END:
+- The bounds are guesses: what a workshop could do to such a car, not what a certain one allows.
+- The bench drives with cold, new tires on a flat road without wind, and with none of the [[file:systems.org][systems]] that are off at first. A setup that is good there may be bad on bumps.
+- Ackermann, toe and camber change little on the skid pad. Their use is in tires that warm up and wear, and in how a car turns in.
+- A wing costs no drag by itself, and lowering a car does not change what its air does.
+- The setup of a trailer is that of its own file. The bench cannot drive it: a vehicle without an engine is refused.
+
+** When it does not do what you want
+:PROPERTIES:
+:CUSTOM_ID: auto-tuning-trouble
+:END:
+- *The car drives as before:* look for a warning of =motor-vehicle3d= in the log; a file with one wrong key is not used at all. In the editor the page Check says so.
+- *There is no =axle:0/sharing=:* that axle is not driven.
+- *=axle:1/lock= does nothing:* it counts for =sharing: limited= only, and up to =axle:1/most=.
+- *A number of the bench is 0:* the test is not in =done=. A truck does not reach 100 km/h; test it with a lower =speed=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-tuning-see-also
+:END:
+- [[file:file-format.org][Vehicle file]], [[file:component.org][A vehicle in a level]]
+- [[file:driveline.org][Drivelines]], [[file:tires.org][Tires]], [[file:crash-test.org][Crash test]]
+- [[file:../../guides/vehicle-recipes.org::#recipe-circuit][A setup among the recipes]]
+- [[file:../../examples/tuning.org][Tuning]], the example

@@ -828,6 +828,40 @@ test_path (void)
 	(void) g_rmdir (dir);
 }
 
+/* The one that comes with the coupe, by its name, and its number in tuning.org. */
+static void
+test_shipped (void)
+{
+	g_autofree gchar              *folder = g_test_build_filename (G_TEST_DIST, "..", "data", "vehicles", NULL);
+	g_autofree gchar              *file = g_build_filename (folder, "coupe", "coupe.vehicle.yaml", NULL);
+	g_autoptr(GError)              error = NULL;
+	g_autoptr(LrgMotorVehicleDef)  def = lrg_motor_vehicle_def_new_from_file (file, &error);
+	LrgVehicleBenchSetup           wants;
+	LrgVehicleBenchResult          is[2];
+	Road                           road;
+	guint                          i;
+
+	g_assert_no_error (error);
+	g_setenv ("LRG_VEHICLE_PATH", folder, TRUE);
+	open_road (&road, NULL, LRG_VEHICLE_PRESET_SIMPLE);
+	g_object_set (road.is, "vehicle-path", "coupe", "setup-path", "circuit", NULL);
+	play (&road, 2);
+	g_assert_nonnull (lrg_motor_vehicle_component_get_setup (road.is));
+	g_assert_cmpstr (lrg_vehicle_setup_get_name (lrg_motor_vehicle_component_get_setup (road.is)), ==, "Circuit");
+	lrg_vehicle_bench_setup_init (&wants);
+	wants.tests = LRG_VEHICLE_BENCH_SKID_PAD;
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgVehicleBench) bench = lrg_vehicle_bench_new (i == 0 ? def : lrg_motor_vehicle_component_get_def (road.is));
+
+		g_assert_true (lrg_vehicle_bench_run (bench, &wants, &error));
+		lrg_vehicle_bench_get_result (bench, &is[i]);
+	}
+	NEAR_TO (is[0].grip, 0.861, 0.01);
+	NEAR_TO (is[1].grip, 0.910, 0.01);
+	g_object_unref (road.world);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -850,6 +884,7 @@ main (int   argc,
 	g_test_add_func ("/vehicle-setup/damaged-state", test_damaged_state);
 	g_test_add_func ("/vehicle-setup/save", test_save);
 	g_test_add_func ("/vehicle-setup/path", test_path);
+	g_test_add_func ("/vehicle-setup/shipped", test_shipped);
 	out = g_test_run ();
 	lrg_engine_shutdown (lrg_engine_get_default ());
 	return out;

@@ -27,7 +27,7 @@
 #include "../../ui/lrg-vbox.h"
 
 #define STEPS      (100)         /* of the bench in a frame */
-#define LABEL_WIDE (112.0f)
+#define LABEL_WIDE (156.0f)
 #define VALUE_WIDE (74.0f)
 
 typedef struct
@@ -242,6 +242,7 @@ new_label (LrgWidget        *row,
 	LrgLabel *label = add_to (row, lrg_label_new (text));
 
 	lrg_label_set_alignment (label, align);
+	lrg_label_set_font_size (label, 12.0f);
 	lrg_label_set_ellipsize (label, TRUE);
 	lrg_widget_set_min_size (LRG_WIDGET (label), wide, 0.0f);
 	lrg_widget_set_max_size (LRG_WIDGET (label), wide, 0.0f);

@@ -617,6 +617,7 @@ lrg_procedural_audio_play (synth);
 - `docs/guides/vehicle-recipes.org` is read and driven by `tests/test-vehicle-recipes.c`: change both.
 - Models in `data/vehicles/` come from `make-vehicles.py`; `/motor-vehicle-level/hands` measures that a driver's fingers lie on the wheel.
 - A component's prefab and vehicle names are found from the level's folder, then `$LRG_VEHICLE_PATH` and the data folders. Start the engine before a level is loaded.
+- A new number of `LrgMotorVehicleSpec` that people tune gets a row in `make_list()` of `lrg-vehicle-setup.c` and a line in `docs/modules/automotive/tuning.org`; the setup screen, the page Tune and `vehicle setup` show it by themselves. A live setup replaces the `LrgMotorVehicle` of the component: never keep that pointer over a step.
 
 ### Soft Things, Living Bodies, Hair (0.45)
 

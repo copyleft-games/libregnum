@@ -53,6 +53,7 @@ drive (LrgWorld3D *world)
 | Property | Range | At first | |
 |----------+-------+----------+--|
 | =vehicle-path= | | none | a [[file:file-format.org][vehicle file]], or the name of one: =hatchback= is =vehicles/hatchback/hatchback.vehicle.yaml= in =$LRG_VEHICLE_PATH=, the data folders of the user, the program and the engine |
+| =setup-path= | | none | a [[file:tuning.org][setup]] for it, or the name of one: =circuit= is =circuit.setup.yaml= in the folder of the vehicle that =vehicle-path= names. Since 0.50 |
 | =systems= | =unsaid=, =simple=, =standard=, =full= | =unsaid= | [[file:systems.org][how much is simulated]] |
 | =aids= | | none: as the file says | =all=, =none=, or a list of =anti-lock=, =traction=, =stability=, =launch=, =steer-help= |
 | =running= | | true | whether the engine runs when the level begins |

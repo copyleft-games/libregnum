@@ -111,7 +111,8 @@ add_share (LrgVehicleSetup *self,
 {
 	const gdouble step = get_step (usual);
 
-	add (self, name, group, label, unit, usual, ceil (low * usual / step - 1e-9) * step, floor (high * usual / step + 1e-9) * step, step);
+	/* the + 0.0 makes 0 of -0 */
+	add (self, name, group, label, unit, usual, ceil (low * usual / step - 1e-9) * step + 0.0, floor (high * usual / step + 1e-9) * step, step);
 }
 
 static void
@@ -153,13 +154,23 @@ add_sharing (LrgVehicleSetup       *self,
 	g_autofree gchar *preload = g_strconcat (of, "/preload", NULL);
 	g_autofree gchar *lock = g_strconcat (of, "/lock", NULL);
 	g_autofree gchar *most = g_strconcat (of, "/most", NULL);
-	LrgMotorSharing   is = *file;
+	LrgMotorSharing   is = *file, common = *file;
 
 	fill_sharing (&is, mass);
+	common.kind = LRG_MOTOR_SPLIT_OPEN;
+	fill_sharing (&common, mass);
 	add_choice (self, kind, group, "Differential", choices, (guint) is.kind);
-	add_share (self, preload, group, "Lock without load", "N m", is.preload, 0.0, 8.0);
+	/* a limited one whose file does not say how much holds nothing: 0 stays its usual value,
+	 * and the bounds are those of a common one */
+	if (is.preload > 0.0)
+		add_share (self, preload, group, "Lock without load", "N m", is.preload, 0.0, 8.0);
+	else
+		add (self, preload, group, "Lock without load", "N m", 0.0, 0.0, 8.0 * common.preload, get_step (common.preload));
 	add (self, lock, group, "Lock under load", "%", 100.0 * is.bias, 0.0, 100.0, 1.0);
-	add_share (self, most, group, "Lock at most", "N m", is.most, 0.1, 3.0);
+	if (is.most > 0.0)
+		add_share (self, most, group, "Lock at most", "N m", is.most, 0.1, 3.0);
+	else
+		add (self, most, group, "Lock at most", "N m", 0.0, 0.0, 3.0 * common.most, get_step (common.most));
 }
 
 static const gchar *

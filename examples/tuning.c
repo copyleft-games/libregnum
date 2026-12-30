@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * A garage: the setup screen for one of the cars that come with libregnum.  Save writes a
- * file that motor-vehicle3d reads as its setup-path, --telemetry a drive as CSV.
+ * file that motor-vehicle3d reads as its setup-path.
  */
 
 #include <raylib.h>
