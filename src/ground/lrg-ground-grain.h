@@ -32,6 +32,11 @@ typedef enum
 G_GNUC_INTERNAL void _lrg_ground_make_grain (Grain   grain,
                                              guint8 *pixels);
 
+/* Starts to make all of them beside the program, once; costs nothing after that. */
+G_GNUC_INTERNAL void _lrg_ground_begin_grains (void);
+/* One of them, waited for.  It stays. */
+G_GNUC_INTERNAL const guint8 * _lrg_ground_wait_grain (Grain grain);
+
 /* m that a side of the picture is */
 G_GNUC_INTERNAL gfloat _lrg_ground_get_grain_side (Grain grain);
 

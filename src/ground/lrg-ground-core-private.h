@@ -140,7 +140,7 @@ G_GNUC_INTERNAL void _lrg_ground_core_forget (LrgGround *self);
 G_GNUC_INTERNAL void _lrg_ground_core_make_bare (LrgGround *self, gint x, gint z, Column *c, gdouble *deep);
 G_GNUC_INTERNAL Column * _lrg_ground_core_need_column (LrgGround *self, gint x, gint z);
 G_GNUC_INTERNAL gint _lrg_ground_core_get_nearest (LrgGround *self, gdouble where);
-G_GNUC_INTERNAL gboolean _lrg_ground_core_make_room (Column *c);
+G_GNUC_INTERNAL gboolean _lrg_ground_core_make_room (LrgGround *self, Column *c);
 /* Reads the layers of a column.  Returns what is wrong with them, or NULL. */
 G_GNUC_INTERNAL const gchar * _lrg_ground_core_load_column (LrgStateBuffer *buffer, guint n_soils, Column *c);
 

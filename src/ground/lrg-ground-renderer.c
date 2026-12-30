@@ -1394,6 +1394,9 @@ lrg_ground_renderer_init (LrgGroundRenderer *self)
 	self->looks[FIRM].wetness = 0.1f;
 	self->looks[FIRM].holds = 0.0f;
 	self->looks[FIRM].clods = 0.0f;
+	/* only where there is something to draw on: a server needs none */
+	if (IsWindowReady ())
+		_lrg_ground_begin_grains ();
 	lrg_prewarm_track (LRG_PREWARMABLE (self));
 }
 
@@ -2009,7 +2012,6 @@ make_grain (LrgGroundRenderer *self)
 	void (*parameter) (guint, guint, gint) = (void (*) (guint, guint, gint)) rlGetProcAddress ("glTexParameteri");
 	void (*mips) (guint) = (void (*) (guint)) rlGetProcAddress ("glGenerateMipmap");
 	BindTextureFn      bind = get_bind ();
-	g_autofree guint8 *pixels = NULL;
 	guint              layers = N_GRAINS;
 	guint              i;
 
@@ -2025,12 +2027,8 @@ make_grain (LrgGroundRenderer *self)
 	gen (1, &self->grain);
 	bind (GL_TEXTURE_2D_ARRAY, self->grain);
 	image (GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, GRAIN_SIZE, GRAIN_SIZE, (gint) layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-	pixels = g_malloc (GRAIN_SIZE * GRAIN_SIZE * 4u);
 	for (i = 0; i < N_GRAINS; i++)
-	{
-		_lrg_ground_make_grain ((Grain) i, pixels);
-		sub (GL_TEXTURE_2D_ARRAY, 0, 0, 0, (gint) i, GRAIN_SIZE, GRAIN_SIZE, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-	}
+		sub (GL_TEXTURE_2D_ARRAY, 0, 0, 0, (gint) i, GRAIN_SIZE, GRAIN_SIZE, 1, GL_RGBA, GL_UNSIGNED_BYTE, _lrg_ground_wait_grain ((Grain) i));
 	for (i = 0; i < SOILS; i++)
 		if (self->pictures[i] != NULL)
 			sub (GL_TEXTURE_2D_ARRAY, 0, 0, 0, (gint) self->layer[i], GRAIN_SIZE, GRAIN_SIZE, 1, GL_RGBA, GL_UNSIGNED_BYTE, self->pictures[i]);

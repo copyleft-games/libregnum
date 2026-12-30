@@ -3118,9 +3118,10 @@ _lrg_ground_core_get_nearest (LrgGround *self,
 }
 
 gboolean
-_lrg_ground_core_make_room (Column *c)
+_lrg_ground_core_make_room (LrgGround *self,
+                            Column    *c)
 {
-	return make_room (c);
+	return make_room (self, c);
 }
 
 /* ==== for weather ==== */

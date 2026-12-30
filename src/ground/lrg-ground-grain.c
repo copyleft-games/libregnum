@@ -264,3 +264,53 @@ _lrg_ground_make_grain (Grain   grain,
 			p[3] = (guint8) (255.0f * CLAMP (tones[k * N + i], 0.0f, 1.0f));
 		}
 }
+
+/* The pictures are the same for all ground there is: made once, on threads of their own,
+ * and kept. */
+static struct
+{
+	GMutex        lock;
+	GThread      *makes[N_GRAINS];
+	const guint8 *pixels[N_GRAINS];
+	gboolean      begun;
+} shared;
+
+static gpointer
+make_shared (gpointer data)
+{
+	guint8 *pixels = g_malloc (N * N * 4u);
+
+	_lrg_ground_make_grain ((Grain) GPOINTER_TO_UINT (data), pixels);
+	return pixels;
+}
+
+void
+_lrg_ground_begin_grains (void)
+{
+	guint i;
+
+	g_mutex_lock (&shared.lock);
+	for (i = 0; i < N_GRAINS && !shared.begun; i++)
+		/* without a thread it is made when it is asked for */
+		shared.makes[i] = g_thread_try_new ("lrg-ground-grain", make_shared, GUINT_TO_POINTER (i), NULL);
+	shared.begun = TRUE;
+	g_mutex_unlock (&shared.lock);
+}
+
+const guint8 *
+_lrg_ground_wait_grain (Grain grain)
+{
+	const guint8 *pixels;
+
+	g_mutex_lock (&shared.lock);
+	if (shared.pixels[grain] == NULL)
+	{
+		if (shared.makes[grain] != NULL)
+			shared.pixels[grain] = g_thread_join (g_steal_pointer (&shared.makes[grain]));
+		else
+			shared.pixels[grain] = make_shared (GUINT_TO_POINTER ((guint) grain));
+	}
+	pixels = shared.pixels[grain];
+	g_mutex_unlock (&shared.lock);
+	return pixels;
+}

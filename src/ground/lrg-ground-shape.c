@@ -812,7 +812,7 @@ lay (LrgGround *self,
 
 	if (c->n == 0 || c->soils[c->n - 1u] != soil)
 	{
-		if (_lrg_ground_core_make_room (c) && (c->n == 0 || c->soils[c->n - 1u] != soil))
+		if (_lrg_ground_core_make_room (self, c) && (c->n == 0 || c->soils[c->n - 1u] != soil))
 		{
 			mass = weigh (self, soil, thick);
 			if (mass <= 0)

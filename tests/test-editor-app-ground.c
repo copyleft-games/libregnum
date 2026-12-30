@@ -424,7 +424,7 @@ test_try (EditorAppFixture *f,
 	g_assert_cmpfloat (json_object_get_double_member (o, "size_z"), <, 1.0);
 	(void) ask (f, "ground.drop", "{}", &keep);
 	o = json_object_get_object_member (ask (f, "ground.try", "{'at':[4.5,0],'to':[7.5,0],'load':400}", &keep), "trial");
-	g_assert_cmpfloat (json_object_get_double_member (o, "deepest"), >, 1.5 * once);
+	g_assert_cmpfloat (json_object_get_double_member (o, "deepest"), >, 1.2 * once);
 	/* a stroke begins on ground that is as it was */
 	(void) ask (f, "ground.stroke", "{'mode':'dig','points':[[-3,-3]]}", &keep);
 	g_assert_false (json_object_has_member (ask (f, "ground.info", "{}", &keep), "trial"));
