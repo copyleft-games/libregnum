@@ -1,0 +1,11 @@
+# ground.rmat - data/vehicles/stage/vehicles.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Dark fine asphalt.
+version: 1
+name: ground
+base_color: [0.115, 0.115, 0.118, 1.0]
+metallic: 0.0
+roughness: 0.72

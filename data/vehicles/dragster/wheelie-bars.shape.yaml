@@ -1,0 +1,25 @@
+# wheelie-bars.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Bars that keep the car from going over; their small wheels hang 8 cm above the road.
+version: 1
+shape:
+  type: union
+  color: [0.55, 0.55, 0.56]
+  children:
+    - type: mirror
+      axis: z
+      children:
+        - {type: capsule, from: [0, 0, 0.3], to: [-1.18, -0.2, 0.26], radius: 0.017}
+        - {type: capsule, from: [0, 0.16, 0.3], to: [-1.18, -0.2, 0.26], radius: 0.013}
+        - {type: capsule, from: [-0.55, -0.02, 0.28], to: [-0.55, -0.093, 0.28], radius: 0.01}
+        - {type: capsule, from: [-1.18, -0.2, 0.26], to: [-1.18, -0.2, 0], radius: 0.014}
+        - type: cylinder
+          radius: 0.062
+          height: 0.035
+          round: 0.008
+          location: [-1.18, -0.2, 0.3]
+          rotation: [1.5708, 0, 0]
+          color: [0.05, 0.05, 0.05]

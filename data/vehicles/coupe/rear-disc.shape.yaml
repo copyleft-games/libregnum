@@ -1,0 +1,52 @@
+# rear-disc.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The rear brake disc.
+version: 1
+shape:
+  type: union
+  color: [0.62, 0.62, 0.63]
+  children:
+    - type: subtract
+      children:
+        - {type: cylinder, radius: 0.165, height: 0.022, round: 0.0015, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 0.1551, height: 0.007, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+        - type: mirror
+          axis: x
+          children:
+            - type: mirror
+              axis: y
+              children:
+                - type: mirror
+                  axis: y
+                  rotation: [0, 0, 0.7854]
+                  children:
+                    - type: union
+                      rotation: [0, 0, -0.7854]
+                      children:
+                        - type: mirror
+                          axis: y
+                          rotation: [0, 0, 0.3927]
+                          children:
+                            - type: union
+                              rotation: [0, 0, -0.3927]
+                              children:
+                                - type: union
+                                  rotation: [0, 0, 0.1963]
+                                  children:
+                                    - type: union
+                                      children:
+                                        - {type: cylinder, radius: 0.0035, height: 0.1, location: [0.1155, -0.0066, 0], rotation: [1.5708, 0, 0]}
+                                        - {type: cylinder, radius: 0.0035, height: 0.1, location: [0.132, 0, 0], rotation: [1.5708, 0, 0]}
+                                        - {type: cylinder, radius: 0.0035, height: 0.1, location: [0.1485, 0.0066, 0], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 0.066, height: 0.1, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.099, height: 0.022, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+    - type: cylinder
+      radius: 0.0858
+      height: 0.05
+      round: 0.004
+      location: [0, 0, 0.02]
+      rotation: [1.5708, 0, 0]
+      color: [0.3, 0.3, 0.31]

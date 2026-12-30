@@ -1,0 +1,75 @@
+# front-tire.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The front tire, 26 x 4.5 in on 15 in, about its hub.
+version: 1
+shape:
+  type: union
+  color: [0.017, 0.017, 0.018]
+  smooth: 0.004
+  children:
+    - type: subtract
+      children:
+        - {type: cylinder, radius: 0.33, height: 0.1163, round: 0.0251, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 0.1865, height: 0.228, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 0.35, height: 0.009, location: [0, 0, 0.0137], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.326, height: 0.02, location: [0, 0, 0.0137], rotation: [1.5708, 0, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 0.35, height: 0.009, location: [0, 0, 0.0376], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.326, height: 0.02, location: [0, 0, 0.0376], rotation: [1.5708, 0, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - type: mirror
+              axis: x
+              children:
+                - type: mirror
+                  axis: y
+                  children:
+                    - type: mirror
+                      axis: y
+                      rotation: [0, 0, 0.7854]
+                      children:
+                        - type: union
+                          rotation: [0, 0, -0.7854]
+                          children:
+                            - type: mirror
+                              axis: y
+                              rotation: [0, 0, 0.3927]
+                              children:
+                                - type: union
+                                  rotation: [0, 0, -0.3927]
+                                  children:
+                                    - type: mirror
+                                      axis: y
+                                      rotation: [0, 0, 0.1963]
+                                      children:
+                                        - type: union
+                                          rotation: [0, 0, -0.1963]
+                                          children:
+                                            - type: union
+                                              rotation: [0, 0, 0.0982]
+                                              children:
+                                                - type: union
+                                                  children:
+                                                    - {type: box, size: [0.0088, 0.0055, 0.0228], location: [0.33, 0, 0.0524], rotation: [0.1, 0, 0]}
+                                                    - {type: box, size: [0.0052, 0.004, 0.0171], location: [0.33, 0.013, 0.0257], rotation: [0.5, 0, 0]}
+    - type: mirror
+      axis: z
+      children:
+        - {type: torus, radius: 0.2025, radius2: 0.006, location: [0, 0, 0.0553], rotation: [1.5708, 0, 0]}
+    - type: mirror
+      axis: z
+      children:
+        - {type: torus, radius: 0.2491, radius2: 0.0045, location: [0, 0, 0.0576], rotation: [1.5708, 0, 0]}

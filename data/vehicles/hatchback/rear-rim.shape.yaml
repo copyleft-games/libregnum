@@ -1,0 +1,106 @@
+# rear-rim.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The rear rim about its hub, its face toward +Z.
+version: 1
+shape:
+  type: union
+  color: [1, 1, 1]
+  children:
+    - type: intersect
+      children:
+        - type: union
+          children:
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 0.2032, height: 0.19, round: 0.006, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.1892, height: 0.228, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+            - type: union
+              children:
+                - {type: torus, radius: 0.1992, radius2: 0.0085, location: [0, 0, 0.091], rotation: [1.5708, 0, 0]}
+                - {type: torus, radius: 0.1992, radius2: 0.0085, location: [0, 0, -0.091], rotation: [1.5708, 0, 0]}
+            - type: subtract
+              children:
+                - type: union
+                  smooth: 0.012
+                  children:
+                    - {type: cylinder, radius: 0.074, height: 0.05, round: 0.012, location: [0, 0, 0.04], rotation: [1.5708, 0, 0]}
+                    - &part0
+                      type: union
+                      children:
+                        - type: box
+                          size: [0.1801, 0.024, 0.034]
+                          round: 0.007
+                          location: [0.1136, 0.0324, 0.053]
+                          rotation: [0, -0.1543, 0.1845]
+                        - type: box
+                          size: [0.1801, 0.024, 0.034]
+                          round: 0.007
+                          location: [0.1136, -0.0324, 0.053]
+                          rotation: [0, -0.1543, -0.1845]
+                    - type: union
+                      rotation: [0, 0, 1.2566]
+                      children:
+                        - *part0
+                    - type: union
+                      rotation: [0, 0, 2.5133]
+                      children:
+                        - *part0
+                    - type: union
+                      rotation: [0, 0, 3.7699]
+                      children:
+                        - *part0
+                    - type: union
+                      rotation: [0, 0, 5.0265]
+                      children:
+                        - *part0
+                - {type: cylinder, radius: 0.0105, height: 0.05, location: [0.0545, 0, 0.072], rotation: [1.5708, 0, 0]}
+                - type: union
+                  rotation: [0, 0, 1.2566]
+                  children:
+                    - {type: cylinder, radius: 0.0105, height: 0.05, location: [0.0545, 0, 0.072], rotation: [1.5708, 0, 0]}
+                - type: union
+                  rotation: [0, 0, 2.5133]
+                  children:
+                    - {type: cylinder, radius: 0.0105, height: 0.05, location: [0.0545, 0, 0.072], rotation: [1.5708, 0, 0]}
+                - type: union
+                  rotation: [0, 0, 3.7699]
+                  children:
+                    - {type: cylinder, radius: 0.0105, height: 0.05, location: [0.0545, 0, 0.072], rotation: [1.5708, 0, 0]}
+                - type: union
+                  rotation: [0, 0, 5.0265]
+                  children:
+                    - {type: cylinder, radius: 0.0105, height: 0.05, location: [0.0545, 0, 0.072], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 0.2092, height: 1, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+    - type: cylinder
+      radius: 0.03
+      height: 0.012
+      round: 0.004
+      location: [0, 0, 0.065]
+      rotation: [1.5708, 0, 0]
+      color: [0.05, 0.05, 0.055]
+    - &part1
+      type: cylinder
+      radius: 0.0075
+      height: 0.014
+      location: [0.0545, 0, 0.053]
+      rotation: [1.5708, 0, 0]
+      color: [0.25, 0.25, 0.26]
+    - type: union
+      rotation: [0, 0, 1.2566]
+      children:
+        - *part1
+    - type: union
+      rotation: [0, 0, 2.5133]
+      children:
+        - *part1
+    - type: union
+      rotation: [0, 0, 3.7699]
+      children:
+        - *part1
+    - type: union
+      rotation: [0, 0, 5.0265]
+      children:
+        - *part1
