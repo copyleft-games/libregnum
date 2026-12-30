@@ -391,7 +391,7 @@ lay_down (LrgGroundEjecta *self,
           guint            soil,
           gint64           mass)
 {
-	const gdouble came = lrg_ground_pour (self->ground, x, z, radius, soil, (gdouble) mass / MG);
+	const gdouble came = _lrg_ground_scatter (self->ground, x, z, radius, soil, (gdouble) mass / MG);
 
 	/* all of it or nothing: whole milligrams go there and back in a double */
 	if (came <= 0.0)
@@ -404,7 +404,7 @@ static gdouble
 get_splash (const LrgGroundEjecta *self,
             const Clod            *clod)
 {
-	return 3.0 * get_radius (self->ground, clod->soil, clod->mass);
+	return 4.0 * get_radius (self->ground, clod->soil, clod->mass);
 }
 
 /* Throws @thrown (mg by soil) out of a crater at @x, @y, @z. */

@@ -28,6 +28,7 @@
 #include "lrg-ground.h"
 #include "lrg-ground-private.h"
 #include "lrg-ground-core-private.h"
+#include "../graphics/lrg-hash-noise-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -48,6 +49,7 @@
 #define STATE_VERSION (1u)
 #define STATE_WEATHER (2u)              /* the same with weather */
 #define ENOUGH        (1.03)            /* times as much as the rim of a rut has borne is no more */
+#define LIP_WITHIN    (0.15)            /* of a crater's radius that its lip reaches into it; a guess */
 #define COVERS        (0.05)            /* m of another soil from which on nothing below comes up; a guess */
 
 typedef struct
@@ -1945,17 +1947,23 @@ _lrg_ground_blow_out (LrgGround *self,
 			const gdouble dx = ix * self->cell - x;
 			const gdouble dz = iz * self->cell - z;
 			const gdouble r = sqrt (dx * dx + dz * dz);
-			const gdouble share = r < radius ? 1.0 - r * r / (radius * radius) : (far - r) / (far - radius);
+			const gdouble share = 1.0 - r * r / (radius * radius);
+			/* the lip begins within the bowl, or a bare ring would be left between them */
+			const gdouble heap = r < radius ? 1.0 - (radius - r) / (LIP_WITHIN * radius) : (far - r) / (far - radius);
 			/* shares in millionths */
 			const Flow    one = { ix, iz, 0, (gint64) (1e6 * share) };
+			const Flow    two = { ix, iz, 0, (gint64) (1e6 * heap) };
 
-			if (one.mass <= 0)
-				continue;
-			g_array_append_val (r < radius ? bowl : ring, one);
-			if (r < radius)
+			if (one.mass > 0)
+			{
+				g_array_append_val (bowl, one);
 				sum += share;
-			else
-				shares += (gdouble) one.mass;
+			}
+			if (two.mass > 0)
+			{
+				g_array_append_val (ring, two);
+				shares += (gdouble) two.mass;
+			}
 		}
 	if (bowl->len == 0)
 	{
@@ -2175,13 +2183,30 @@ pour_heap (LrgGround *self,
 	}
 }
 
-gdouble
-lrg_ground_pour (LrgGround *self,
-                 gdouble    x,
-                 gdouble    z,
-                 gdouble    radius,
-                 guint      soil,
-                 gdouble    mass)
+/* What a column gets of something that comes apart: ragged at the edge and uneven within.  Only
+ * whole numbers and sums, so that it is the same everywhere. */
+static gdouble
+find_scrap (gint    ix,
+            gint    iz,
+            gdouble dx,
+            gdouble dz,
+            gdouble radius,
+            guint   soil)
+{
+	const gdouble lobe = radius * (0.4 + 0.6 * lrg_value_noise (0x5c0u + soil, 2.6 * dx / radius + 0.37 * ix, 2.6 * dz / radius + 0.37 * iz));
+	const gdouble share = 1.0 - (dx * dx + dz * dz) / (lobe * lobe);
+
+	return share > 0.0 ? share * (0.15 + 0.85 * lrg_hash_unit (lrg_hash_2d (0x91u + soil, ix, iz))) : 0.0;
+}
+
+static gdouble
+pour (LrgGround *self,
+      gdouble    x,
+      gdouble    z,
+      gdouble    radius,
+      guint      soil,
+      gdouble    mass,
+      gboolean   ragged)
 {
 	gint64  all;
 	gint64  left;
@@ -2192,7 +2217,6 @@ lrg_ground_pour (LrgGround *self,
 	gint    ix;
 	gint    iz;
 
-	g_return_val_if_fail (LRG_IS_GROUND (self), 0.0);
 	if (soil >= self->n_soils || !(fabs (x) <= FARTHEST) || !(fabs (z) <= FARTHEST) || !(mass > 0.0))
 		return 0.0;
 	all = (gint64) floor (MIN (mass, HEAVIEST) * MG + 0.5);
@@ -2207,6 +2231,12 @@ lrg_ground_pour (LrgGround *self,
 	high[1] = nearest (self, z + radius);
 	for (pass = 0; pass < 2u; pass++)
 	{
+		if (pass == 1 && !(sum > 0.0))
+		{
+			/* too small to come apart */
+			ragged = FALSE;
+			pass = 0;
+		}
 		/* What is too steep to stay where it falls does so on its way down already, and not as
 		 * a tower that is there for a second. */
 		if (pass == 1 && self->gravity > 0.0)
@@ -2232,7 +2262,7 @@ lrg_ground_pour (LrgGround *self,
 			{
 				const gdouble dx = ix * self->cell - x;
 				const gdouble dz = iz * self->cell - z;
-				const gdouble share = 1.0 - (dx * dx + dz * dz) / (radius * radius);
+				const gdouble share = ragged ? find_scrap (ix, iz, dx, dz, radius, soil) : 1.0 - (dx * dx + dz * dz) / (radius * radius);
 				gint64        part;
 
 				if (share <= 0.0)
@@ -2260,6 +2290,29 @@ lrg_ground_pour (LrgGround *self,
 	self->books[soil].added += all;
 	self->books[soil].present += all;
 	return (gdouble) all / MG;
+}
+
+gdouble
+lrg_ground_pour (LrgGround *self,
+                 gdouble    x,
+                 gdouble    z,
+                 gdouble    radius,
+                 guint      soil,
+                 gdouble    mass)
+{
+	g_return_val_if_fail (LRG_IS_GROUND (self), 0.0);
+	return pour (self, x, z, radius, soil, mass, FALSE);
+}
+
+gdouble
+_lrg_ground_scatter (LrgGround *self,
+                     gdouble    x,
+                     gdouble    z,
+                     gdouble    radius,
+                     guint      soil,
+                     gdouble    mass)
+{
+	return pour (self, x, z, radius, soil, mass, TRUE);
 }
 
 gdouble

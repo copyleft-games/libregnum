@@ -1054,7 +1054,8 @@ make_state (LrgGroundRenderer   *self,
 		const gfloat         off = cell->density - (gfloat) is->density;
 
 		if (off < 0.0f)
-			lies = off / MAX ((gfloat) (is->density - is->loose), 1.0f);
+			/* a dusting does not make it look broken up */
+			lies = off / MAX ((gfloat) (is->density - is->loose), 1.0f) * CLAMP (cell->thickness / 0.02f, 0.0f, 1.0f);
 		else
 			lies = off / MAX ((gfloat) (is->tightest - is->density), 1.0f);
 		/* where something was taken away, what was inside is out now */

@@ -303,7 +303,7 @@ static const gchar ground_shade_glsl[] =
 	"    }\n"
 	"    float loose = (state.r * 255.0 - 128.0) / 127.0;\n"
 	/* a berm runs out in single crumbs, it has no border */
-	"    if (loose < 0.0) loose *= smoothstep(0.0, 0.028, abs(slope.b) + 0.022 * (0.5 * n2 + 0.5 * n3) - 0.010);\n"
+	"    if (loose < 0.0) loose *= smoothstep(0.0, 0.45, -loose + 0.40 * (0.5 * n2 + 0.5 * n3) - 0.18);\n"
 	"    loose += 0.10 * (n2 - 0.5);\n"
 	"    Soil s = ground_soil(clamp(first, 0, 15), at, dx, dy, loose, state.b, n3, patches);\n"
 	"    if (second >= 0 && have[1] > 0.01) {\n"

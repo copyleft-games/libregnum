@@ -1,0 +1,15 @@
+# meadow.backdrop.yaml - data/offroad.rlevel and the other levels about ground
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Fields and hills around a piece of ground that gives.
+sky: cloudy
+scenery: meadow
+foreground: false
+time-of-day: 16.2
+sun-heading: 60.0
+seed: 5
+haze: 0.35
+image-width: 2048
+light: Sun

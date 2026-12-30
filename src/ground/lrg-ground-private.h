@@ -81,6 +81,14 @@ G_GNUC_INTERNAL guint _lrg_ground_get_soil_at (LrgGround *self,
                                                gdouble    z,
                                                gdouble    depth);
 
+/* As lrg_ground_pour(), of something that breaks where it falls: ragged and uneven. */
+G_GNUC_INTERNAL gdouble _lrg_ground_scatter (LrgGround *self,
+                                             gdouble    x,
+                                             gdouble    z,
+                                             gdouble    radius,
+                                             guint      soil,
+                                             gdouble    mass);
+
 /* Lowers the ground by a bowl, @depth in its middle and @volume (m3) in all.  Of what comes out
  * @pressed goes into the soil below while that gets no tighter than it can, @lip goes round it,
  * and the rest is taken off the books and added to @thrown (mg by soil).  @deepest: m that the

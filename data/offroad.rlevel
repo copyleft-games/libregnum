@@ -1,0 +1,62 @@
+# offroad.rlevel - gravel, mud that gets deeper, and snow, for examples/offroad-run.c
+#
+# Look at it in the editor: lrgeditor -p data -l offroad.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The course goes along +X: loam where it begins, gravel from 6 m on, mud from 22 m on in three
+# beds of 0.2, 0.35 and 0.5 m, and snow from 58 m on.  The second car waits beside it.
+type: level
+name: offroad
+default_view: 3d
+environment:
+  sky: {source: equirect, path: vehicles/stage/meadow.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
+  render_quality: {level: high, exposure_compensation: 0.2}
+nodes:
+  - name: Sun
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Air
+    transform: {location: [45, 2, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 200, size-y: 10, size-z: 80, cell: 1, full-scale: 128, ears: speakers}}
+  - name: Field
+    transform: {location: [45, 0, 0]}
+    components:
+      - {type: ground3d, props: {size-x: 320, size-z: 200, cell: 0.1, soil: loam, depth: 0.7}}
+  - name: Gravel
+    transform: {location: [14, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: gravel, depth: 0.25, size-x: 18, size-z: 13, blend: 1.5}}
+  - name: Mud1
+    transform: {location: [38, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: mud, depth: 0.2, size-x: 32, size-z: 13, blend: 2}}
+  - name: Mud2
+    transform: {location: [42, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: mud, depth: 0.35, size-x: 22, size-z: 12.5, blend: 2}}
+  - name: Mud3
+    transform: {location: [46, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: mud, depth: 0.5, size-x: 13, size-z: 12, blend: 2}}
+  - name: Snow
+    transform: {location: [78, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: snow, depth: 0.45, size-x: 40, size-z: 60, blend: 3}}
+  - name: First
+    transform: {location: [0, 0, 0]}
+    prefab: {source: vehicles/offroader/offroader.rprefab, storage: reference}
+    children:
+      - name: sound-one
+        components:
+          - {type: vehicle-sound3d, props: {exhaust-length: 3.6, silencer: 0.65, seed: 1}}
+  - name: Second
+    transform: {location: [-9, 0, 9]}
+    prefab: {source: vehicles/offroader/offroader.rprefab, storage: reference}
+    children:
+      - name: sound-two
+        components:
+          - {type: vehicle-sound3d, props: {exhaust-length: 3.6, silencer: 0.65, seed: 5}}
