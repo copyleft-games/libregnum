@@ -91,15 +91,16 @@ find_in (LrgBrakeGlowComponent *self,
 		find_in (self, lrg_entity3d_get_child (entity, i), brakes);
 }
 
-/* From the first dull red to orange, by eye: what a camera sees of it hangs on its
- * exposure, so there is nothing to be exact about. */
+/* The colour is that of a black body in linear sRGB: green is 1.4 % of the red at 650 degrees
+ * and 7 % at 900, and there is no blue. How bright is by eye: iron at 900 degrees shines 300
+ * times as much as at 650, and a camera shows one of them at a time. */
 static void
 show (LrgBrakeGlowComponent *self,
       Disc                  *disc,
       gdouble                glow)
 {
-	const gfloat red[3] = { 1.0f, (gfloat) (0.03 + 0.20 * glow), (gfloat) (0.004 + 0.02 * glow) };
-	const gfloat strength = (gfloat) glow * self->strength;
+	const gfloat red[3] = { 1.0f, (gfloat) (0.004 + 0.066 * glow), 0.0f };
+	const gfloat strength = (gfloat) (glow * glow) * self->strength;
 
 	if (glow == disc->shown)
 		return;
@@ -280,7 +281,7 @@ lrg_brake_glow_component_class_init (LrgBrakeGlowComponentClass *klass)
 	 *
 	 * Since: 0.48
 	 */
-	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "Strength of the emission of a disc that glows orange", 0.0f, 100.0f, 2.0f,
+	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "Strength of the emission of a disc that glows orange", 0.0f, 100.0f, 1.5f,
 	                                                G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }

@@ -86,6 +86,7 @@
 #       driver
 #       exhaust-pipe
 #         exhaust
+#           exhaust-gas
 #     hub-front-left
 #       wheel-front-left
 #         rim-front-left
@@ -131,6 +132,8 @@ nodes:
         - {kind: box, half_extents: [0.45, 0.07, 0.55], offset: [-1.35, 1, 0], rotation: [0, 0, 23]}
     components:
       - {type: motor-vehicle3d, props: {vehicle-path: coupe}}
+      - {type: car-leaks3d}
+      - {type: brake-glow3d}
     children:
       - name: body
         guid: 9e0a0002-0000-4000-8000-000000000002
@@ -504,6 +507,12 @@ nodes:
               - name: exhaust
                 guid: 9e0a0002-0000-4000-8000-000000000047
                 transform: {location: [-2.09, 0.235, 0.4], rotation: [0, 3.1416, 0]}
+                children:
+                  - name: exhaust-gas
+                    guid: 9e0a0002-0000-4000-8000-000000001005
+                    transform: {rotation: [0, 3.1416, 0]}
+                    components:
+                      - {type: car-exhaust3d}
       - name: hub-front-left
         guid: 9e0a0002-0000-4000-8000-000000000048
         transform: {location: [1.275, 0.33, -0.79]}

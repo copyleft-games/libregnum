@@ -959,7 +959,8 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     own: str = f"vehicles/{name}/"
     paint: str = own + "paint.rmat"
     dark: str = common + "trim.rmat"
-    root: Node = Node(name, components=[{"type": "motor-vehicle3d", "props": {"vehicle-path": name}}])
+    # puddles and hot discs are there when the car has the systems that make them
+    root: Node = Node(name, components=[{"type": "motor-vehicle3d", "props": {"vehicle-path": name}}, {"type": "car-leaks3d"}, {"type": "brake-glow3d"}])
     root.physics = {"body": "dynamic", "mass": car.mass, "friction": 0.4, "shapes": [
         {"kind": "box", "half_extents": [v / 2 for v in size], "offset": at} | ({"rotation": [0, 0, turn]} if turn else {})
         for size, at, turn in car.boxes] + car.rollers}
@@ -1101,7 +1102,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     # exhaust
     pipe, end = car.exhaust
     body.add(Node("exhaust-pipe", mesh=mesh("exhaust-pipe", "Pipe, silencer and tail pipe.", pipe, cell=0.0075, simplify=0.0006), material=common + "metal.rmat").add(
-        Node("exhaust", end, (0, math.pi, 0), note="the open end; gas leaves along +X of this node")))
+        Node("exhaust", end, (0, math.pi, 0), note="the open end; gas leaves along +X of this node").add(gas())))
     car.more(body, mesh, common)
 
     # hubs: they steer and move with the suspension; wheels turn about Z
@@ -1144,6 +1145,11 @@ def car_dash(car: Car) -> Shape:
 
 
 # --- the cars ---------------------------------------------------------------
+
+def gas() -> Node:
+    """What leaves an exhaust, for the node at its open end: car-exhaust3d blows along -X."""
+    return Node("exhaust-gas", (0, 0, 0), (0, math.pi, 0), components=[{"type": "car-exhaust3d"}], since=True)
+
 
 def exhaust_pipe(points: list[tuple[float, ...]], radius: float, box_at: Any, box_size: Any, tip: float) -> tuple[Shape, tuple[float, ...]]:
     """A pipe through @points with a silencer; its end is open."""

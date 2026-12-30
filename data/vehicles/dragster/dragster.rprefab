@@ -87,6 +87,7 @@
 #       driver
 #       exhaust-pipe
 #         exhaust
+#           exhaust-gas
 #       roll-cage
 #       wheelie-bars
 #       parachute
@@ -136,6 +137,8 @@ nodes:
         - {kind: sphere, radius: 0.062, offset: [-3.2, 0.385, 0.3], friction: 0.02}
     components:
       - {type: motor-vehicle3d, props: {vehicle-path: dragster}}
+      - {type: car-leaks3d}
+      - {type: brake-glow3d}
     children:
       - name: body
         guid: 9e0a0003-0000-4000-8000-000000000002
@@ -516,6 +519,12 @@ nodes:
               - name: exhaust
                 guid: 9e0a0003-0000-4000-8000-000000000048
                 transform: {location: [-0.96, 0.17, 0.36], rotation: [0, 3.1416, 0]}
+                children:
+                  - name: exhaust-gas
+                    guid: 9e0a0003-0000-4000-8000-000000001005
+                    transform: {rotation: [0, 3.1416, 0]}
+                    components:
+                      - {type: car-exhaust3d}
           - name: roll-cage
             guid: 9e0a0003-0000-4000-8000-000000000049
             visual: {kind: mesh_asset, asset: vehicles/dragster/roll-cage.mesh.yaml, material: vehicles/common/metal.rmat}

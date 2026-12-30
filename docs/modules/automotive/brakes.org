@@ -196,7 +196,7 @@ The name holds until it is said again; 0 l/s takes it out, and =lrg_car_leaks_fo
 :PROPERTIES:
 :CUSTOM_ID: auto-brakes-glow
 :END:
-=glow= of =LrgBrakesOutput= is 0 up to 525 °C, where iron begins to be seen in the dark, and 1 from 900 °C on. =brake-glow3d= beside a =motor-vehicle3d= shows it: entities below the vehicle that are called =brake-disc-front-left= and so on, as in the [[file:models.org][shipped cars]], get a glow. Its one property is =strength= (2, from 0 to 100): the emission at a glow of 1. The material that cars share stays as it was, and comes back when the system is switched off.
+=glow= of =LrgBrakesOutput= is 0 up to 525 °C, where iron begins to be seen in the dark, and 1 from 900 °C on. =brake-glow3d= beside a =motor-vehicle3d= shows it: entities below the vehicle that are called =brake-disc-front-left= and so on, as in the [[file:models.org][shipped cars]], get a glow. Those have it already, and =car-leaks3d= too. Its one property is =strength= (1.5, from 0 to 100): the emission at a glow of 1. The material that cars share stays as it was, and comes back when the system is switched off.
 
 ** Laws
 :PROPERTIES:

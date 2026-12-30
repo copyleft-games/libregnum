@@ -87,6 +87,7 @@
 #       driver
 #       exhaust-pipe
 #         exhaust
+#           exhaust-gas
 #       snorkel
 #       roof-rack
 #       winch-drum
@@ -150,6 +151,8 @@ nodes:
         - {kind: box, half_extents: [0.4, 0.08, 0.68], offset: [0.62, 1.5, 0], rotation: [0, 0, -48]}
     components:
       - {type: motor-vehicle3d, props: {vehicle-path: offroader}}
+      - {type: car-leaks3d}
+      - {type: brake-glow3d}
     children:
       - name: body
         guid: 9e0a0004-0000-4000-8000-000000000002
@@ -522,6 +525,12 @@ nodes:
               - name: exhaust
                 guid: 9e0a0004-0000-4000-8000-00000000004a
                 transform: {location: [-1.99, 0.56, -0.6], rotation: [0, 3.1416, 0]}
+                children:
+                  - name: exhaust-gas
+                    guid: 9e0a0004-0000-4000-8000-000000001003
+                    transform: {rotation: [0, 3.1416, 0]}
+                    components:
+                      - {type: car-exhaust3d}
           - name: snorkel
             guid: 9e0a0004-0000-4000-8000-00000000004b
             transform: {location: [1.02, 1.12, 0.87]}
