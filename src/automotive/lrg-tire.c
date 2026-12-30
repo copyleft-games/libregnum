@@ -32,6 +32,7 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
 #include "lrg-tire.h"
+#include "lrg-vehicle-setup-private.h"
 
 #define STATE_VERSION 1
 #define GRAVITY       9.81
@@ -1241,5 +1242,26 @@ lrg_tire_init (LrgTire *self)
 	self->pressure = self->spec.nominal_pressure;
 	self->depth = self->spec.tread_depth;
 	self->temperature = 20.0;
+	follow (self);
+}
+
+/* ==========================================================================
+ * Another setup
+ * ========================================================================== */
+
+void
+_lrg_tire_take_over (LrgTire *self,
+                     LrgTire *was,
+                     gboolean refill)
+{
+	if (!refill)
+		self->pressure = was->pressure;
+	self->depth = MIN (was->depth, self->spec.tread_depth);
+	self->temperature = was->temperature;
+	self->wears = was->wears;
+	self->warms = was->warms;
+	self->bend[0] = was->bend[0];
+	self->bend[1] = was->bend[1];
+	self->wound = was->wound;
 	follow (self);
 }

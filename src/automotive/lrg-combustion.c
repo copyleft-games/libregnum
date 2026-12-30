@@ -24,6 +24,7 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
 #include "lrg-combustion.h"
+#include "lrg-vehicle-setup-private.h"
 
 #define STATE_VERSION 1
 #define RPM           (2.0 * G_PI / 60.0)
@@ -1144,4 +1145,16 @@ lrg_combustion_stateful_init (LrgSimStatefulInterface *iface)
 	iface->get_state_id = lrg_combustion_get_state_id;
 	iface->save_state = lrg_combustion_save_state;
 	iface->load_state = lrg_combustion_load_state;
+}
+
+/* ==========================================================================
+ * Another setup
+ * ========================================================================== */
+
+void
+_lrg_combustion_take_over (LrgCombustion *self,
+                           LrgCombustion *was)
+{
+	self->now = was->now;
+	self->last = was->last;
 }

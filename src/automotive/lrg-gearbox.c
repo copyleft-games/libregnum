@@ -23,6 +23,7 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
 #include "lrg-gearbox.h"
+#include "lrg-vehicle-setup-private.h"
 
 #define STATE_VERSION 1
 #define RPM           (2.0 * G_PI / 60.0)
@@ -1346,4 +1347,17 @@ lrg_gearbox_stateful_init (LrgSimStatefulInterface *iface)
 	iface->get_state_id = lrg_gearbox_get_state_id;
 	iface->save_state = lrg_gearbox_save_state;
 	iface->load_state = lrg_gearbox_load_state;
+}
+
+/* ==========================================================================
+ * Another setup
+ * ========================================================================== */
+
+/* A setup changes no number of gears, so the one that is in is there too. */
+void
+_lrg_gearbox_take_over (LrgGearbox *self,
+                        LrgGearbox *was)
+{
+	self->now = was->now;
+	self->last = was->last;
 }
