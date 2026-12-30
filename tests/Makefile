@@ -282,6 +282,7 @@ TEST_SOURCES := \
 	test-crumple-look.c \
 	test-crumple.c \
 	test-towing.c \
+	test-towing-level.c \
 	test-gauges.c \
 	test-car-electrics.c \
 	test-car-lamp.c \

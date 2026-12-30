@@ -32,6 +32,7 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "lrg-tow-line-private.h"
 #include "lrg-winch.h"
+#include "lrg-tow-gear-private.h"
 
 #define STATE_VERSION 1u
 #define POUND 4.4482216
@@ -318,25 +319,24 @@ lrg_winch_get_spec (LrgWinch     *self,
 	*out = self->spec;
 }
 
-gboolean
-lrg_winch_hook (LrgWinch          *self,
-                LrgDynamicsWorld  *world,
-                guint              body,
-                const gfloat      *place,
-                guint              other,
-                const gfloat      *other_place,
-                GError           **error)
+/* @anyhow: also over more than it has of rope; the state that is loaded next says how much
+ * is out */
+static gboolean
+hook (LrgWinch          *self,
+      LrgDynamicsWorld  *world,
+      guint              body,
+      const gfloat      *place,
+      guint              other,
+      const gfloat      *other_place,
+      gboolean           anyhow,
+      GError           **error)
 {
 	g_autoptr(LrgTowLine) line = NULL;
-
-	g_return_val_if_fail (LRG_IS_WINCH (self), FALSE);
-	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (world), FALSE);
-	g_return_val_if_fail (place != NULL && other_place != NULL, FALSE);
 
 	line = lrg_tow_line_new (&self->spec.rope, body, place, other, other_place, error);
 	if (line == NULL || !lrg_tow_line_tighten (line, world, 0.0, error))
 		return FALSE;
-	if (lrg_tow_line_get_length (line) > get_most_out (&self->spec))
+	if (!anyhow && lrg_tow_line_get_length (line) > get_most_out (&self->spec))
 	{
 		g_set_error (error, LRG_TOWING_ERROR, LRG_TOWING_ERROR_REACH, "It is %.1f m to there, and the winch has %.1f m of rope to give",
 		             lrg_tow_line_get_length (line) / self->spec.rope.falls, get_most_out (&self->spec) / self->spec.rope.falls);
@@ -348,6 +348,34 @@ lrg_winch_hook (LrgWinch          *self,
 	self->line = g_steal_pointer (&line);
 	self->world = g_object_ref (world);
 	return TRUE;
+}
+
+gboolean
+lrg_winch_hook (LrgWinch          *self,
+                LrgDynamicsWorld  *world,
+                guint              body,
+                const gfloat      *place,
+                guint              other,
+                const gfloat      *other_place,
+                GError           **error)
+{
+	g_return_val_if_fail (LRG_IS_WINCH (self), FALSE);
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (world), FALSE);
+	g_return_val_if_fail (place != NULL && other_place != NULL, FALSE);
+
+	return hook (self, world, body, place, other, other_place, FALSE, error);
+}
+
+gboolean
+_lrg_winch_hook_anyhow (LrgWinch          *self,
+                        LrgDynamicsWorld  *world,
+                        guint              body,
+                        const gfloat      *place,
+                        guint              other,
+                        const gfloat      *other_place,
+                        GError           **error)
+{
+	return hook (self, world, body, place, other, other_place, TRUE, error);
 }
 
 void
@@ -452,6 +480,13 @@ lrg_winch_step (LrgWinch *self,
 	holds = self->free ? FREE_DRAG : is->holds * by;
 	if (self->free)
 		speed = slope = 0.0;
+	if (self->line != NULL && (speed != 0.0 || self->free))
+	{
+		/* a rope that lies there slack would let the two sleep on */
+		(void) lrg_dynamics_world_wake_body (self->world, lrg_physics_constraint_get_body_a (LRG_PHYSICS_CONSTRAINT (self->line)), NULL);
+		if (lrg_physics_constraint_get_body_b (LRG_PHYSICS_CONSTRAINT (self->line)) != LRG_DYNAMICS_WORLD_BODY)
+			(void) lrg_dynamics_world_wake_body (self->world, lrg_physics_constraint_get_body_b (LRG_PHYSICS_CONSTRAINT (self->line)), NULL);
+	}
 	if (self->line != NULL)
 		_lrg_tow_line_reel (self->line, speed, slope, 0.5 * is->rope.falls, get_most_out (is), holds);
 

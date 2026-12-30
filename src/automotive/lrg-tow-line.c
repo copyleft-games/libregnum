@@ -595,7 +595,7 @@ lrg_tow_line_tighten (LrgTowLine        *self,
                       gdouble            tension,
                       GError           **error)
 {
-	gdouble far;
+	gdouble apart;
 
 	g_return_val_if_fail (LRG_IS_TOW_LINE (self), FALSE);
 	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (world), FALSE);
@@ -607,12 +607,12 @@ lrg_tow_line_tighten (LrgTowLine        *self,
 	}
 	if (!look_for_ends (self, world, error))
 		return FALSE;
-	far = self->spec.falls * find_way (self);
+	apart = self->spec.falls * find_way (self);
 	/* it is stretched by tension * stretch * length / strength */
-	self->length = far / (1.0 + tension * self->spec.stretch / self->spec.strength);
+	self->length = apart / (1.0 + tension * self->spec.stretch / self->spec.strength);
 	/* a very short one is as stiff as half a metre is */
 	if (self->length < 0.5)
-		self->length = far - tension * self->spec.stretch * 0.5 / self->spec.strength;
+		self->length = apart - tension * self->spec.stretch * 0.5 / self->spec.strength;
 	self->length = CLAMP (self->length, SHORTEST, LONGEST);
 	self->tension = tension;
 	self->stretched = tension / find_stiffness (self);
