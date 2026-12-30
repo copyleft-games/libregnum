@@ -767,6 +767,8 @@
 #include "automotive/lrg-crumple.h"
 #include "automotive/lrg-tow-anchor.h"
 #include "automotive/lrg-tow-line.h"
+#include "automotive/lrg-winch.h"
+#include "automotive/lrg-coupling.h"
 #include "automotive/lrg-gauge.h"
 #include "automotive/lrg-gauge-set.h"
 #include "automotive/lrg-gauge-component.h"

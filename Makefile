@@ -756,6 +756,8 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-crumple.h \
 	src/automotive/lrg-tow-anchor.h \
 	src/automotive/lrg-tow-line.h \
+	src/automotive/lrg-winch.h \
+	src/automotive/lrg-coupling.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
 	src/automotive/lrg-gauge-component.h \
@@ -2159,6 +2161,8 @@ SOURCES := \
 	src/automotive/lrg-crumple-look.c \
 	src/automotive/lrg-tow-anchor.c \
 	src/automotive/lrg-tow-line.c \
+	src/automotive/lrg-winch.c \
+	src/automotive/lrg-coupling.c \
 	src/automotive/lrg-mesh-fine.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \

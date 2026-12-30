@@ -18,6 +18,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "lrg-drive-aids.h"
+#include "lrg-coupling.h"
 #include "lrg-motor-vehicle.h"
 
 G_BEGIN_DECLS
@@ -135,6 +136,44 @@ LRG_AVAILABLE_IN_ALL
 gdouble lrg_motor_vehicle_def_get_mass (LrgMotorVehicleDef *self,
                                         gfloat             *centre,
                                         gfloat             *inertia);
+
+/**
+ * lrg_motor_vehicle_def_get_tows:
+ * @self: an #LrgMotorVehicleDef
+ * @place: (out caller-allocates) (array fixed-size=3) (optional): m from the origin of the
+ *   body to its ball, jaw or plate
+ * @kind: (out) (optional): which of these it is
+ *
+ * The part "tows" of its file.
+ *
+ * Returns: whether a trailer can hang on it
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_def_get_tows (LrgMotorVehicleDef *self,
+                                         gfloat             *place,
+                                         LrgCouplingKind    *kind);
+
+/**
+ * lrg_motor_vehicle_def_get_towed:
+ * @self: an #LrgMotorVehicleDef
+ * @place: (out caller-allocates) (array fixed-size=3) (optional): m from the origin of the
+ *   body to its head, eye or pin
+ * @coupling: (out caller-allocates) (optional): what it needs, for a vehicle ahead of twice
+ *   its mass when it hangs on a ball, and of its own otherwise; with the brakes that its
+ *   file names
+ *
+ * The part "towed" of its file.
+ *
+ * Returns: whether it is a trailer
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_def_get_towed (LrgMotorVehicleDef *self,
+                                          gfloat             *place,
+                                          LrgCouplingSpec    *coupling);
 
 /**
  * lrg_motor_vehicle_def_prepare_body:
