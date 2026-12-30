@@ -968,6 +968,8 @@ check 'power switch is an edit' "$(ctl power read Line)" 'watts: 0'
 check 'power cable' "$(ctl power cable 16 15)" 'area: 1.5'
 check 'power presets' "$(ctl power presets wire3d -o json)" 'wire3d'
 check 'power show' "$(ctl power show check overlay=volts)" 'overlay: volts'
+check 'power show with a switch' "$(ctl power show circuit draw_cable=on)" 'draw_cable: true'
+check 'power show with a switch off' "$(ctl power show circuit draw_cable=off)" 'draw_cable: false'
 
 # Vehicles.
 check 'vehicle list' "$(ctl vehicle list -o json)" '"vehicle-chassis"'
@@ -985,6 +987,10 @@ check 'vehicle state needs a level that plays' "status=${status}" 'status=1'
 ctl run play.start >/dev/null
 sleep 1
 check 'vehicle drive' "$(ctl vehicle drive Chassis throttle=0.5 mode=drive)" 'throttle: 0.5'
+check 'vehicle drive lights' "$(ctl vehicle drive Chassis lights=high wipers=2 horn=on -o json)" '"lights" : "high"'
+check 'vehicle drive lights off' "$(ctl vehicle drive Chassis lights=off -o json)" '"lights" : "off"'
+check 'vehicle fault' "$(ctl vehicle fault Chassis cooling/hose amount=0.5 -o json)" '"cooling/hose" : 0.5'
+check 'vehicle fault repair' "$(ctl vehicle fault Chassis repair=on)" 'can_break'
 check 'vehicle state' "$(ctl vehicle state Chassis -o json)" '"running"'
 ctl run play.stop >/dev/null
 check 'vehicle show' "$(ctl vehicle show engine lines=false)" 'lines: false'

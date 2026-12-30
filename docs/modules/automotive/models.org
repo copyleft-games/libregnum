@@ -45,7 +45,7 @@ A vehicle is drawn by a prefab whose nodes have names that the engine and your g
 | =door-left=, =door-right= | the front edge | about Y, left negative and right positive opens it; carries its pane and its mirror |
 | =wiper-left=, =wiper-right= | the spindle | about its own Y, negative sweeps up |
 | =bumper-front=, =bumper-rear= | its middle | falls off |
-| =windscreen=, =side-window-*=, =door-window-*=, =rear-window= | the pane | each pane breaks by itself |
+| =windscreen=, =side-window-*=, =door-window-*=, =rear-window= | the pane | each pane breaks by itself; =car-glass3d= on it draws [[file:cabin-and-glass.org][fog, frost and rain]] |
 | =gauge-speed=, =gauge-revs=, =gauge-fuel=, =gauge-water= | middle of the dial | each has a [[file:gauges.org][=gauge3d=]]; +Y looks at the driver, +X is up |
 | =headlamp-*=, =headlamp-high-*=, =daylight-*=, =indicator-front-*= | the lamp | the =car-lamp3d= of the node follows the switches of the car: =low=, =high=, =side=, =left= or =right=; =on= of its =lamp3d= lights it by hand |
 | =tail-lamp-*=, =brake-lamp-*=, =reversing-lamp-*=, =indicator-rear-*= | the lamp | the same |

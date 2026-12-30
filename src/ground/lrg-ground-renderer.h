@@ -211,9 +211,9 @@ void lrg_ground_renderer_set_rain (LrgGroundRenderer *self,
  * @half_x: half its length, m; 0: there is none
  * @half_z: half its width, m
  *
- * Within the rectangle, made larger to whole tiles, all of the ground is drawn, touched or
- * not.  So nothing else has to be drawn there.  It takes 45 kB a tile and at most 4096
- * tiles; more than that is cut off.
+ * Within the rectangle all of the ground is drawn, touched or not.  So nothing else has to
+ * be drawn there.  It takes 45 kB for each tile that it reaches and at most 4096 tiles; more
+ * than that is cut off.  Before 0.48 the tiles at its edge were drawn as a whole.
  *
  * Since: 0.47
  */

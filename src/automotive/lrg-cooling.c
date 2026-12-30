@@ -892,6 +892,7 @@ lrg_cooling_get_leaks (LrgCooling *self,
 	for (i = 0; i < 2 && n < most; i++)
 		if (holes[i] > 0.0)
 		{
+			out[n].name = i == 0 ? "cooling/radiator" : "cooling/hose";
 			out[n].liquid = "coolant";
 			memcpy (out[n].place, i == 0 ? self->spec.radiator_place : self->spec.engine_place, sizeof out[n].place);
 			out[n++].rate = self->last.leaks * holes[i] / all;

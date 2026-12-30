@@ -183,7 +183,7 @@ test_dry (void)
 	/* 0.6 sqrt (2 g 0.12 m) by 1.5 cm2 is 0.138 l/s */
 	g_assert_cmpfloat_with_epsilon (out.leaks, 0.138, 0.004);
 	g_assert_cmpuint (lrg_lubrication_get_leaks (self, leaks, 2), ==, 1);
-	g_assert_cmpstr (leaks[0].liquid, ==, "oil");
+	g_assert_cmpstr (leaks[0].liquid, ==, "engine-oil");
 	g_assert_cmpfloat_with_epsilon (leaks[0].rate, out.leaks, 1e-12);
 	was = out.level;
 	for (i = 0; i < 20000 && seized < 0.0; i++)

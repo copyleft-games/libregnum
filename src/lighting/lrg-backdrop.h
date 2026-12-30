@@ -306,6 +306,29 @@ void lrg_backdrop_set_haze (LrgBackdrop *self,
                             gfloat       haze);
 
 /**
+ * lrg_backdrop_get_snow:
+ * @self: an #LrgBackdrop
+ *
+ * Returns: the snow (0)
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_backdrop_get_snow (LrgBackdrop *self);
+
+/**
+ * lrg_backdrop_set_snow:
+ * @self: an #LrgBackdrop
+ * @snow: 0 (none) .. 1 (all white): it lies in patches first, and comes down the slopes of
+ *   mountains.  A city and a studio have none
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_backdrop_set_snow (LrgBackdrop *self,
+                            gfloat       snow);
+
+/**
  * lrg_backdrop_get_exposure:
  * @self: an #LrgBackdrop
  *

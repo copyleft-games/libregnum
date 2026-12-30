@@ -715,6 +715,21 @@ gdouble lrg_motor_vehicle_get_accessory_torque (LrgMotorVehicle   *self,
                                                 LrgMotorAccessory  accessory);
 
 /**
+ * lrg_motor_vehicle_set_battery_load:
+ * @self: an #LrgMotorVehicle
+ * @watts: W that something else than its motors takes from the drive battery, 0 or more; 0 at first
+ *
+ * For the heater and the air conditioning of an electric vehicle, which have no belt. It
+ * counts when the vehicle uses energy at all, and a vehicle without a drive battery takes no
+ * notice. It is not in the state of the vehicle: who sets it says so for each step.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_battery_load (LrgMotorVehicle *self,
+                                         gdouble          watts);
+
+/**
  * lrg_motor_vehicle_set_brake_share:
  * @self: an #LrgMotorVehicle
  * @axle: an axle

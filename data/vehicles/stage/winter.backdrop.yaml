@@ -1,0 +1,16 @@
+# winter.backdrop.yaml - data/winter.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A white valley between mountains, on a clear morning.
+sky: clear
+scenery: mountains
+foreground: false
+time-of-day: 7.6
+sun-heading: 40.0
+seed: 11
+haze: 0.45
+snow: 1.0
+image-width: 2048
+light: Sun

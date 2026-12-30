@@ -86,6 +86,7 @@
 #       driver
 #       exhaust-pipe
 #         exhaust
+#           exhaust-gas
 #     hub-front-left
 #       wheel-front-left
 #         rim-front-left
@@ -131,6 +132,8 @@ nodes:
         - {kind: box, half_extents: [0.45, 0.07, 0.55], offset: [-1.35, 1, 0], rotation: [0, 0, 23]}
     components:
       - {type: motor-vehicle3d, props: {vehicle-path: coupe}}
+      - {type: car-leaks3d}
+      - {type: brake-glow3d}
     children:
       - name: body
         guid: 9e0a0002-0000-4000-8000-000000000002
@@ -158,14 +161,20 @@ nodes:
             guid: 9e0a0002-0000-4000-8000-000000000008
             transform: {location: [0.66, 0.885, 0]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/windscreen.mesh.yaml, material: vehicles/common/glass.rmat}
+            components:
+              - {type: car-glass3d, props: {pane: windscreen, wipers: wiper-left wiper-right}}
           - name: side-window-left
             guid: 9e0a0002-0000-4000-8000-000000000009
             transform: {location: [-1.2, 0.952, -0.7]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/side-window-left.mesh.yaml, material: vehicles/common/glass-dark.rmat}
+            components:
+              - {type: car-glass3d, props: {pane: left}}
           - name: side-window-right
             guid: 9e0a0002-0000-4000-8000-00000000000a
             transform: {location: [-1.2, 0.952, 0.7]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/side-window-right.mesh.yaml, material: vehicles/common/glass-dark.rmat}
+            components:
+              - {type: car-glass3d, props: {pane: right}}
           - name: bonnet
             guid: 9e0a0002-0000-4000-8000-00000000000b
             transform: {location: [0.7, 0.87, 0]}
@@ -176,6 +185,8 @@ nodes:
             guid: 9e0a0002-0000-4000-8000-00000000000c
             transform: {location: [-0.95, 1.235, 0]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/rear-window.mesh.yaml, material: vehicles/common/glass-dark.rmat}
+            components:
+              - {type: car-glass3d, props: {pane: rear}}
           - name: boot
             guid: 9e0a0002-0000-4000-8000-00000000000d
             transform: {location: [-1.68, 0.9, 0]}
@@ -199,6 +210,8 @@ nodes:
               - name: door-window-left
                 guid: 9e0a0002-0000-4000-8000-000000000011
                 visual: {kind: mesh_asset, asset: vehicles/coupe/door-window-left.mesh.yaml, material: vehicles/common/glass.rmat}
+                components:
+                  - {type: car-glass3d, props: {pane: left}}
               - name: mirror-left
                 guid: 9e0a0002-0000-4000-8000-000000000012
                 transform: {location: [-0.29, 0.305, 0.051]}
@@ -223,6 +236,8 @@ nodes:
               - name: door-window-right
                 guid: 9e0a0002-0000-4000-8000-000000000016
                 visual: {kind: mesh_asset, asset: vehicles/coupe/door-window-right.mesh.yaml, material: vehicles/common/glass.rmat}
+                components:
+                  - {type: car-glass3d, props: {pane: right}}
               - name: mirror-right
                 guid: 9e0a0002-0000-4000-8000-000000000017
                 transform: {location: [-0.29, 0.305, -0.051]}
@@ -504,6 +519,12 @@ nodes:
               - name: exhaust
                 guid: 9e0a0002-0000-4000-8000-000000000047
                 transform: {location: [-2.09, 0.235, 0.4], rotation: [0, 3.1416, 0]}
+                children:
+                  - name: exhaust-gas
+                    guid: 9e0a0002-0000-4000-8000-000000001005
+                    transform: {rotation: [0, 3.1416, 0]}
+                    components:
+                      - {type: car-exhaust3d}
       - name: hub-front-left
         guid: 9e0a0002-0000-4000-8000-000000000048
         transform: {location: [1.275, 0.33, -0.79]}

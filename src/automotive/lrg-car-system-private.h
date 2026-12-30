@@ -26,6 +26,7 @@
 #include "../replay/lrg-state-buffer.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "lrg-car-leaks.h"
 #include "lrg-car-state.h"
 #include "lrg-motor-vehicle-def.h"
 
@@ -61,6 +62,16 @@ struct _LrgCarCase
 	gdouble                    worn;         /* 0 to 1: how far its cylinders are: it burns oil by that */
 	gdouble                    grinds;       /* 1 or more: how much faster it wears, by its oil */
 	gdouble                    heater_watts; /* W that the cabin takes out of the coolant */
+
+	/* between cabin and glass */
+	gboolean                   has_glass;    /* said in ask (): the panes tell what they took from the air of the cabin */
+	gdouble                    glass_joules; /* J, and kg of water, in this step */
+	gdouble                    glass_water;
+	gboolean                   has_cabin;    /* said in before (): what follows is so, and not a guess */
+	gdouble                    cabin_vapour; /* kg/m3 */
+	gdouble                    vent_temperature; /* K of what blows on the windscreen */
+	gdouble                    vent_vapour;  /* kg/m3 */
+	gdouble                    screen_flow;  /* kg/s */
 };
 
 struct _LrgCarSystemClass
@@ -113,6 +124,10 @@ G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_electric_class;
 G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_cooling_class;
 G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_oil_class;
 G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_wear_class;
+G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_tire_air_class;
+G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_brakes_class;
+G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_cabin_class;
+G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_glass_class;
 
 /* The rows, in the order that they are worked out. */
 G_GNUC_INTERNAL const LrgCarSystemClass * const * _lrg_car_system_list (guint *n);
@@ -157,6 +172,13 @@ G_GNUC_INTERNAL gboolean        _lrg_car_systems_load   (LrgCarSystems   *self,
 
 /* Tells the engine of->strength and of->seized, once all have said theirs: in settle (). */
 G_GNUC_INTERNAL void            _lrg_car_give_strength  (LrgCarCase *of);
+
+/* What of @names runs out now, for the car-leaks3d of the car, if there is one; the others are
+ * dry.  @is may be NULL when there are none. */
+G_GNUC_INTERNAL void            _lrg_car_tell_leaks     (LrgCarCase          *of,
+                                                         const gchar * const *names,
+                                                         const LrgCarLeak    *is,
+                                                         guint                n);
 
 /* What was read last is not in the state of a vehicle.  The systems go by it, so a component
  * that has any saves it, and gives it back with this. */

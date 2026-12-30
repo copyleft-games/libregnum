@@ -257,7 +257,7 @@ class Writer(object):
         self.dots[path] = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
     def shape(self, folder: str, name: str, comment: str, shape: Shape, cell: float,
-              simplify: float = 0.0004, sharp: bool = False, crease: float = 0.0, smooth: int = 0) -> str:
+              simplify: float = 0.0004, sharp: bool = False, crease: float = 0.0, smooth: int = 0, shading: float = 0.0) -> str:
         """A shape and its recipe; returns the name of the recipe."""
         self.add(f"{folder}/{name}.shape.yaml", comment, shape_text(shape))
         recipe: list[str] = [f"shape: {name}.shape.yaml", f"cell-size: {number(cell)}"]
@@ -267,6 +267,8 @@ class Writer(object):
             recipe.append("sharp: true")
         if simplify > 0:
             recipe.append(f"simplify: {simplify:.6f}".rstrip("0"))
+        if shading > 0:
+            recipe.append(f"simplify-shading: {number(shading)}")
         if crease > 0:
             recipe.append(f"crease: {number(crease)}")
         self.add(f"{folder}/{name}.mesh.yaml", f"See {name}.shape.yaml.", "\n".join(recipe))
@@ -306,6 +308,7 @@ class Writer(object):
 # --- what the cars are made with --------------------------------------------
 
 GAP: float = 0.0040     # between two panels
+PAINT: float = 2.0     # degrees: paint mirrors, and shows shading that is off
 EDGE: float = 0.010     # how round their edges are: hard ones would show the grid of the mesher
 SKIN: float = 0.030     # thickness of a panel
 BLACK: list[float] = [0.032, 0.032, 0.034]
@@ -945,6 +948,22 @@ FLAT: tuple[str, ...] = ("body", "bonnet", "boot", "door-left", "door-right", "w
 SIDES: tuple[tuple[str, int], ...] = (("left", -1), ("right", 1))
 
 
+def dress_glass(node: Node) -> None:
+    """What draws fog, frost and rain on the panes of a car, and moves its wipers."""
+    name: str = node.name
+    props: dict[str, Any] = {}
+    if name == "windscreen":
+        props = {"pane": "windscreen", "wipers": "wiper-left wiper-right"}
+    elif name == "rear-window":
+        props = {"pane": "rear"}
+    elif name.startswith(("door-window-", "side-window-")):
+        props = {"pane": name.rsplit("-", 1)[1]}
+    if props:
+        node.components.append({"type": "car-glass3d", "props": props})
+    for child in node.children:
+        dress_glass(child)
+
+
 def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     """All files of one car."""
 
@@ -959,13 +978,14 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     own: str = f"vehicles/{name}/"
     paint: str = own + "paint.rmat"
     dark: str = common + "trim.rmat"
-    root: Node = Node(name, components=[{"type": "motor-vehicle3d", "props": {"vehicle-path": name}}])
+    # puddles and hot discs are there when the car has the systems that make them
+    root: Node = Node(name, components=[{"type": "motor-vehicle3d", "props": {"vehicle-path": name}}, {"type": "car-leaks3d"}, {"type": "brake-glow3d"}])
     root.physics = {"body": "dynamic", "mass": car.mass, "friction": 0.4, "shapes": [
         {"kind": "box", "half_extents": [v / 2 for v in size], "offset": at} | ({"rotation": [0, 0, turn]} if turn else {})
         for size, at, turn in car.boxes] + car.rollers}
 
     # the shell with what is fixed to it
-    body: Node = Node("body", mesh=mesh("body", "The painted shell: hollow, open where doors, bonnet, boot, bumpers, lamps and panes are.", car.body(), cell=0.0085, simplify=0.00035), material=paint)
+    body: Node = Node("body", mesh=mesh("body", "The painted shell: hollow, open where doors, bonnet, boot, bumpers, lamps and panes are.", car.body(), cell=0.0085, simplify=0.00035, shading=PAINT), material=paint)
     body.add(Node("body-trim", mesh=mesh("body-trim", "Dark parts of the shell: frames of the panes, sills, the strip below the windscreen.", car.body_black(), cell=0.0075, simplify=0.0009), material=dark))
     body.add(Node("lining", mesh=mesh("lining", "What covers the shell inside, and what is seen through the gaps between the panels.", car.lining(), cell=0.0095, simplify=0.0014), material=common + "cabin-cloth.rmat"))
     body.add(Node("underbody", mesh=mesh("underbody", "Floor, wheel houses, bulkheads, cross members and tank.", car.under(), cell=0.016, simplify=0.0025), material=dark))
@@ -990,11 +1010,11 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
 
     # bonnet and boot: hinges at the windscreen and at the upper edge
     hinge: tuple[float, float, float] = (car.bonnet_plan[0], car.bonnet_hinge, 0.0)
-    bonnet: Node = Node("bonnet", hinge, mesh=mesh("bonnet", "The bonnet; it opens about Z at its rear edge, positive upwards.", cut(both(car.skin(), car.bonnet(), smooth=EDGE), *[grow(0.003, x) for x in car.lamps()], *car.bonnet_cuts, smooth=EDGE), hinge, cell=0.0080, simplify=0.00035), material=paint)
+    bonnet: Node = Node("bonnet", hinge, mesh=mesh("bonnet", "The bonnet; it opens about Z at its rear edge, positive upwards.", cut(both(car.skin(), car.bonnet(), smooth=EDGE), *[grow(0.003, x) for x in car.lamps()], *car.bonnet_cuts, smooth=EDGE), hinge, cell=0.0080, simplify=0.00035, shading=PAINT), material=paint)
     body.add(bonnet)
     aside: float = car.v.get("boot_side", 0.0)
     hinge = (car.boot_hinge[0], car.boot_hinge[1], aside)
-    boot: Node = Node("boot", hinge, mesh=mesh("boot", "The rear door; it opens about Y at its right edge, negative outwards." if aside else "Boot lid or tailgate; it opens about Z at its upper front edge, negative upwards.", car.boot_paint(), hinge, cell=0.0080, simplify=0.00035), material=paint)
+    boot: Node = Node("boot", hinge, mesh=mesh("boot", "The rear door; it opens about Y at its right edge, negative outwards." if aside else "Boot lid or tailgate; it opens about Z at its upper front edge, negative upwards.", car.boot_paint(), hinge, cell=0.0080, simplify=0.00035, shading=PAINT), material=paint)
     boot.add(Node("boot-trim", hinge, mesh=mesh("boot-trim", "Lining of the boot lid and the dark edge of its pane.", car.boot_black(), hinge, cell=0.012, simplify=0.0008), material=dark))
     (boot if car.rear_in_boot else body).add(rear)
     car.rear_door(boot, own, common)
@@ -1004,7 +1024,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     for word, s in SIDES:
         x: float = car.door_line[1][0] + 0.02
         hinge = (x, 0.6, s * (car.side_z(x, 0.6) - 0.045))
-        door: Node = Node(f"door-{word}", hinge, mesh=mesh(f"door-{word}", f"The {word} door; it opens about Y at its front edge, {'positive' if s > 0 else 'negative'} outwards.", car.door_paint(s), hinge, cell=0.0080, simplify=0.00035), material=paint)
+        door: Node = Node(f"door-{word}", hinge, mesh=mesh(f"door-{word}", f"The {word} door; it opens about Y at its front edge, {'positive' if s > 0 else 'negative'} outwards.", car.door_paint(s), hinge, cell=0.0080, simplify=0.00035, shading=PAINT), material=paint)
         door.add(Node(f"door-trim-{word}", hinge, mesh=mesh(f"door-trim-{word}", "Frame of the pane, sill, and the inside of the door.", car.door_black(s), hinge, cell=0.0075, simplify=0.0007), material=dark))
         door.add(Node(f"door-window-{word}", hinge, mesh=mesh(f"door-window-{word}", "The pane of the door.", both(car.slab(car.pane_door(), -0.009), side_of(s, 0.4)), hinge, cell=0.0075, simplify=0.0003), material=common + "glass.rmat"))
         mx, my, mz = car.mirror_at
@@ -1016,7 +1036,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     # bumpers
     for word, front in (("front", True), ("rear", False)):
         at = (car.bumper_front[-1][0] if front else car.bumper_rear[1][0], 0.45, 0.0)
-        body.add(Node(f"bumper-{word}", at, mesh=mesh(f"bumper-{word}", f"The {word} bumper.", car.bumper_paint(front), at, cell=0.0080, simplify=0.00035), material=car.v.get("bumper_material", paint)).add(
+        body.add(Node(f"bumper-{word}", at, mesh=mesh(f"bumper-{word}", f"The {word} bumper.", car.bumper_paint(front), at, cell=0.0080, simplify=0.00035, shading=PAINT), material=car.v.get("bumper_material", paint)).add(
             Node(f"bumper-trim-{word}", at, mesh=mesh(f"bumper-trim-{word}", "Grilles and the dark lower edge.", car.bumper_black(front), at, cell=0.009, simplify=0.0009), material=dark)))
 
     # lamps
@@ -1101,7 +1121,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     # exhaust
     pipe, end = car.exhaust
     body.add(Node("exhaust-pipe", mesh=mesh("exhaust-pipe", "Pipe, silencer and tail pipe.", pipe, cell=0.0075, simplify=0.0006), material=common + "metal.rmat").add(
-        Node("exhaust", end, (0, math.pi, 0), note="the open end; gas leaves along +X of this node")))
+        Node("exhaust", end, (0, math.pi, 0), note="the open end; gas leaves along +X of this node").add(gas())))
     car.more(body, mesh, common)
 
     # hubs: they steer and move with the suspension; wheels turn about Z
@@ -1126,6 +1146,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
         mesh(spec["name"] + "-disc", f"The {word_row} brake disc.", disc(spec["disc"]), cell=0.005, simplify=0.0013, sharp=True, crease=30)
         mesh(spec["name"] + "-caliper", f"The {word_row} brake caliper, at the front of the disc.", caliper(spec["disc"]), cell=0.006, simplify=0.0005)
 
+    dress_glass(root)
     comment: str = title + "\n\n" + FRAME + "\nNodes (docs/modules/automotive/models.org says what each is for):\n" + "\n".join("  " + n for n in root.names())
     lines: list[str] = ["type: prefab", f"name: {name}", "nodes:"]
     root.write(lines, 2, (0.0, 0.0, 0.0), [0, 0x1000], index)
@@ -1144,6 +1165,11 @@ def car_dash(car: Car) -> Shape:
 
 
 # --- the cars ---------------------------------------------------------------
+
+def gas() -> Node:
+    """What leaves an exhaust, for the node at its open end: car-exhaust3d blows along -X."""
+    return Node("exhaust-gas", (0, 0, 0), (0, math.pi, 0), components=[{"type": "car-exhaust3d"}], since=True)
+
 
 def exhaust_pipe(points: list[tuple[float, ...]], radius: float, box_at: Any, box_size: Any, tip: float) -> tuple[Shape, tuple[float, ...]]:
     """A pipe through @points with a silencer; its end is open."""

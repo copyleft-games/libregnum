@@ -41,3 +41,11 @@ axles:
     hand_brake: 2400
     sharing: {kind: locked}
     suspension: {kind: solid, track: 1.6, spring_base: 0.91, travel_up: 0.14, travel_down: 0.2}
+# what is seen of the panes; the arms as they stand in the prefab
+glass:
+  windscreen: {width: 1.329, height: 0.668, top: 0.92, tilt: 49}
+  rear: {width: 1.120, height: 0.335, top: 0.95, tilt: 81}
+  side: {width: 1.307, height: 0.423, top: 0.98, tilt: 79}
+  wipers:
+    - {pivot: [-0.601, -0.036], blade: [0.15, 0.50]}
+    - {pivot: [-0.050, 0.009], blade: [0.14, 0.46]}

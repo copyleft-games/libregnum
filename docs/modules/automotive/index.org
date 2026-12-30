@@ -35,6 +35,10 @@ A vehicle here is a body in an =LrgDynamicsWorld= that stands on tires. Its engi
 - [[file:sound.org][Sound]]: =vehicle-sound3d=, and the =LrgCombustionSound=, =LrgTractionSound=, =LrgTireSound= and =LrgCarSound= that it plays; =machine-sound3d= for bulldozers and excavators
 - [[file:cooling-and-wear.org][Cooling, oil and wear]]: =LrgCooling=, =LrgLubrication= and =LrgCarWear=, what breaks and how it is repaired; engines in deep water
 - [[file:exhaust.org][Exhaust]]: =car-exhaust3d=, what an engine gives to the air of a room, and how it looks
+- [[file:brakes.org][Brakes]]: =LrgBrakes=, fluid in lines that leak, booster, discs that fade and glow, air brakes; =car-leaks3d= for puddles, =brake-glow3d= for hot discs
+- [[file:faults.org][Faults]]: all that can break in a car by name, to list, break and mend
+- [[file:tire-air.org][Air in tires]]: =LrgTireAir=, slow leaks, bursts, compressor and run-flat tires
+- [[file:cabin-and-glass.org][Cabin and glass]]: =LrgCabin=, =LrgGlassPane=, =LrgWiper= and =car-glass3d=, climate, fog, frost, rain, defroster and wipers
 - [[file:marks.org][Marks and smoke]]: =tire-marks3d= and =tire-smoke3d=, what sliding tires leave behind
 
 Each part is a class that works without the others: a tire on a wheelbarrow, an engine on a pump.

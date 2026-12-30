@@ -21,7 +21,7 @@
 #include "../core/lrg-asset-cache-private.h"
 #include "../core/lrg-data-loader.h"
 #include "../core/lrg-object-yaml-private.h"
-#include "../graphics/lrg-mesh-simplify.h"
+#include "../graphics/lrg-mesh-simplify-private.h"
 #include "../scene/lrg-mesh-data-bytes-private.h"
 #include "../scene/lrg-mesh-data-private.h"
 #include "../shading/lrg-procedural-texture.h"
@@ -48,6 +48,7 @@ struct _LrgMeshRecipe
 	guint     subdivide;
 	guint     smooth;
 	gfloat    simplify;
+	gfloat    simplify_shading;
 	gfloat    texture_random;
 	gfloat    displace;
 	gfloat    displace_midlevel;
@@ -67,6 +68,7 @@ enum
 	PROP_SUBDIVIDE,
 	PROP_SMOOTH,
 	PROP_SIMPLIFY,
+	PROP_SIMPLIFY_SHADING,
 	PROP_TEXTURE_RANDOM,
 	PROP_DISPLACE,
 	PROP_DISPLACE_MIDLEVEL,
@@ -98,6 +100,7 @@ lrg_mesh_recipe_get_property (GObject    *object,
 	case PROP_SUBDIVIDE:      g_value_set_uint (value, self->subdivide); break;
 	case PROP_SMOOTH:         g_value_set_uint (value, self->smooth); break;
 	case PROP_SIMPLIFY:       g_value_set_float (value, self->simplify); break;
+	case PROP_SIMPLIFY_SHADING: g_value_set_float (value, self->simplify_shading); break;
 	case PROP_TEXTURE_RANDOM: g_value_set_float (value, self->texture_random); break;
 	case PROP_DISPLACE:       g_value_set_float (value, self->displace); break;
 	case PROP_DISPLACE_MIDLEVEL: g_value_set_float (value, self->displace_midlevel); break;
@@ -126,6 +129,7 @@ lrg_mesh_recipe_set_property (GObject      *object,
 	case PROP_SUBDIVIDE:      self->subdivide = g_value_get_uint (value); break;
 	case PROP_SMOOTH:         self->smooth = g_value_get_uint (value); break;
 	case PROP_SIMPLIFY:       self->simplify = g_value_get_float (value); break;
+	case PROP_SIMPLIFY_SHADING: self->simplify_shading = g_value_get_float (value); break;
 	case PROP_TEXTURE_RANDOM: self->texture_random = g_value_get_float (value); break;
 	case PROP_DISPLACE:       self->displace = g_value_get_float (value); break;
 	case PROP_DISPLACE_MIDLEVEL: self->displace_midlevel = g_value_get_float (value); break;
@@ -238,6 +242,21 @@ lrg_mesh_recipe_class_init (LrgMeshRecipeClass *klass)
 	 */
 	properties[PROP_SIMPLIFY] =
 		g_param_spec_float ("simplify", NULL, "Largest error of fewer triangles", 0.0f, 1e6f, 0.0f, rw);
+
+	/**
+	 * LrgMeshRecipe:simplify-shading:
+	 *
+	 * How many degrees the shading along an edge may be off after
+	 * #LrgMeshRecipe:simplify.  Without it a long triangle beside a rounded
+	 * rim carries the light of that rim far into the flat part, which is seen
+	 * as creases in paint and other surfaces that mirror.  2 is a good start
+	 * for those; it keeps more triangles.  What was off before, in cells at a
+	 * rim, may stay so.  0 does not look at the shading.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_SIMPLIFY_SHADING] =
+		g_param_spec_float ("simplify-shading", NULL, "Largest error of the shading (degrees)", 0.0f, 90.0f, 0.0f, rw);
 
 	/**
 	 * LrgMeshRecipe:texture-random:
@@ -624,6 +643,7 @@ mesh_shape (const gchar  *path,
 static gboolean
 simplify (LrgMeshData  *mesh,
           gfloat        distance,
+          gfloat        shading,
           GError      **error)
 {
 	g_autoptr(LrgMeshSimplify) simplifier = lrg_mesh_simplify_new ();
@@ -648,8 +668,8 @@ simplify (LrgMeshData  *mesh,
 	positions = lrg_mesh_data_get_positions (mesh, NULL);
 	lrg_mesh_simplify_set_target_ratio (simplifier, 0.0f);
 	lrg_mesh_simplify_set_target_error (simplifier, distance / extent);
-	if (!lrg_mesh_simplify_indices (simplifier, indices, n_indices, positions,
-	                                (gsize) lrg_mesh_data_get_n_vertices (mesh) * 3, 3, &fewer, &n_fewer, error))
+	if (!_lrg_mesh_simplify_shaded (simplifier, indices, n_indices, positions, (gsize) lrg_mesh_data_get_n_vertices (mesh) * 3, 3,
+	                                shading > 0.0f ? lrg_mesh_data_get_normals (mesh, NULL) : NULL, shading, &fewer, &n_fewer, error))
 		return FALSE;
 	/* a surface smaller than the error would be gone */
 	if (n_fewer == 0 || !lrg_mesh_data_set_indices (mesh, fewer, n_fewer))
@@ -786,7 +806,7 @@ build (LrgMeshRecipe  *self,
 	if (mesh == NULL ||
 	    (self->subdivide > 0 && !lrg_mesh_data_subdivide (mesh, self->subdivide, TRUE, 60.0f, error)) ||
 	    (self->smooth > 0 && !lrg_mesh_data_smooth_taubin (mesh, self->smooth, 0.5f, 0.53f, NULL, error)) ||
-	    (self->simplify > 0.0f && !simplify (mesh, self->simplify, error)))
+	    (self->simplify > 0.0f && !simplify (mesh, self->simplify, self->simplify_shading, error)))
 		return NULL;
 	if (self->crease > 0.0f)
 		lrg_mesh_data_compute_normals (mesh, self->crease);

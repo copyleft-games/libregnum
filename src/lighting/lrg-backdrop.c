@@ -97,6 +97,7 @@ struct _LrgBackdrop
 	gfloat             sun_heading;
 	gfloat             cloud_cover;
 	gfloat             haze;
+	gfloat             snow;
 	gfloat             stars;
 	gfloat             exposure;
 	gboolean           auto_exposure;
@@ -126,6 +127,7 @@ enum
 	PROP_SUN_HEADING,
 	PROP_CLOUD_COVER,
 	PROP_HAZE,
+	PROP_SNOW,
 	PROP_STARS,
 	PROP_EXPOSURE,
 	PROP_AUTO_EXPOSURE,
@@ -312,6 +314,28 @@ lrg_backdrop_set_haze (LrgBackdrop *self,
 		return;
 	self->haze = haze;
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_HAZE]);
+}
+
+gfloat
+lrg_backdrop_get_snow (LrgBackdrop *self)
+{
+	g_return_val_if_fail (LRG_IS_BACKDROP (self), 0.0f);
+
+	return self->snow;
+}
+
+void
+lrg_backdrop_set_snow (LrgBackdrop *self,
+                       gfloat       snow)
+{
+	g_return_if_fail (LRG_IS_BACKDROP (self));
+	g_return_if_fail (isfinite (snow));
+
+	snow = CLAMP (snow, 0.0f, 1.0f);
+	if (self->snow == snow)
+		return;
+	self->snow = snow;
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_SNOW]);
 }
 
 gfloat
@@ -798,6 +822,7 @@ lrg_backdrop_render (LrgBackdrop *self,
 	render.sky_data = lrg_hdr_image_get_data (behind, NULL);
 	lrg_parallel_rows (render.height, sky_row, &render);
 	scene = _lrg_bd_scene_new (self->scenery, self->foreground, sky, sky_behind, &render);
+	_lrg_bd_scene_set_snow (scene, self->snow);
 	render.scene = scene;
 	lrg_parallel_rows (render.height, scene_row, &render);
 	_lrg_bd_scene_free (scene);
@@ -867,6 +892,9 @@ lrg_backdrop_get_property (GObject    *object,
 	case PROP_HAZE:
 		g_value_set_float (value, self->haze);
 		break;
+	case PROP_SNOW:
+		g_value_set_float (value, self->snow);
+		break;
 	case PROP_STARS:
 		g_value_set_float (value, self->stars);
 		break;
@@ -930,6 +958,9 @@ lrg_backdrop_set_property (GObject      *object,
 		break;
 	case PROP_HAZE:
 		lrg_backdrop_set_haze (self, g_value_get_float (value));
+		break;
+	case PROP_SNOW:
+		lrg_backdrop_set_snow (self, g_value_get_float (value));
 		break;
 	case PROP_STARS:
 		if (self->stars != g_value_get_float (value))
@@ -1087,6 +1118,17 @@ lrg_backdrop_class_init (LrgBackdropClass *klass)
 	properties[PROP_HAZE] = g_param_spec_float ("haze", "Haze",
 		"From mountain air (0) to fog (1).",
 		0.0f, 1.0f, 0.3f, flags);
+	/**
+	 * LrgBackdrop:snow:
+	 *
+	 * Snow on ground, slopes and trees: 0 none, 0.5 in patches, 1 all of it.  A city and a
+	 * studio have none.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_SNOW] = g_param_spec_float ("snow", "Snow",
+		"Snow on ground, slopes and trees, from none (0) to all of it (1).",
+		0.0f, 1.0f, 0.0f, flags);
 	/**
 	 * LrgBackdrop:exposure:
 	 *

@@ -62,6 +62,7 @@ struct _LrgBdScene
 	gpointer            user_data;
 	gboolean            far_only;
 	guint32             seed;
+	gfloat              snow;                 /* 0 to 1 */
 	guint               n_layers;
 	TreeLayer           layers[MAX_LAYERS];   /* near ones first */
 };
@@ -222,6 +223,21 @@ plant_layer (LrgBdScene *scene,
 	}
 }
 
+/* How much of the ground snow covers where @noise is about -1 to 1: patches, then all of it */
+static gfloat
+snow_cover (const LrgBdScene *scene,
+            gfloat            noise)
+{
+	return bd_smooth (1.0f - 1.3f * scene->snow, 1.3f - 1.3f * scene->snow, 0.5f + 0.45f * bd_clamp (noise, -1.0f, 1.0f)) *
+	       bd_clamp (4.0f * scene->snow, 0.0f, 1.0f);
+}
+
+static LrgBdVec
+snow_color (void)
+{
+	return bd_vec (0.80f, 0.83f, 0.88f);
+}
+
 /* a leafy surface: half of the light goes round or through the leaves */
 static LrgBdVec
 foliage (const LrgBdSky *sky,
@@ -331,7 +347,11 @@ sample_tree (const LrgBdScene *scene,
 			open = bd_clamp ((0.3f + 0.7f * bd_smooth (0.1f, 0.85f, up)) *
 			                 (0.62f + 1.1f * leaf + 0.3f * best / MAX (tree->half, 1e-3f)), 0.08f, 1.15f);
 			world = bd_add (bd_add (bd_mul (right, n.x), bd_vec (0.0f, n.y, 0.0f)), bd_mul (flat, -n.z));
-			c = foliage (scene->sky, bd_mul (tree->tint, 0.9f + 0.7f * leaf + 0.15f * coarse), world, open,
+			c = bd_mul (tree->tint, 0.9f + 0.7f * leaf + 0.15f * coarse);
+			/* it lies on what looks up, not under it */
+			if (scene->snow > 0.0f)
+				c = bd_mix (c, snow_color (), 0.85f * scene->snow * bd_smooth (-0.25f, 0.55f, world.y + 0.8f * leaf));
+			c = foliage (scene->sky, c, world, open,
 			             bd_clamp (0.25f + 1.0f * open, 0.0f, 1.0f));
 			out.color = bd_mul (c, cover);
 			out.alpha = cover;
@@ -536,6 +556,19 @@ grass (const LrgBdScene *scene,
 				}
 			}
 	}
+	if (scene->snow > 0.0f)
+	{
+		const gfloat cover = snow_cover (scene, big + 0.5f * small);
+
+		if (cover > 0.0f)
+		{
+			/* blades that stand out of it, near by */
+			const gfloat out = bd_smooth (0.35f, 0.7f, blade) * (1.0f - 0.6f * scene->snow) * bd_smooth (60.0f, 15.0f, distance);
+			LrgBdVec     lies = shade (scene->sky, snow_color (), bd_normalize (bd_vec (0.10f * small, 1.0f, 0.10f * big)), 1.0f, 1.0f);
+
+			return bd_mix (shade (scene->sky, c, n, MIN (open, 1.0f), open), lies, cover * (1.0f - out));
+		}
+	}
 	/* blades stand up and catch a low sun that only grazes the ground */
 	return bd_add (shade (scene->sky, c, n, MIN (open, 1.0f), open),
 	               bd_mul (bd_had (c, scene->sky->sun_ground),
@@ -588,6 +621,13 @@ hills (const LrgBdScene *scene,
 	/* woods and hedges in dark patches */
 	c = bd_mix (c, bd_hex (0x33491f), MAX (bd_smooth (0.02f, 0.2f, dark) * 0.85f,
 	                                       trees * bd_smooth (13.0f, 7.0f, below)));
+	if (scene->snow > 0.0f)
+	{
+		/* fields are white, woods only dusted */
+		const gfloat wood = MAX (bd_smooth (0.02f, 0.2f, dark) * 0.85f, trees * bd_smooth (13.0f, 7.0f, below));
+
+		c = bd_mix (c, snow_color (), snow_cover (scene, field + 0.5f * dark) * (1.0f - 0.72f * wood));
+	}
 	right = bd_vec (-dir.z / flat, 0.0f, dir.x / flat);
 	slope = 6.0f * (ring_noise (bd_add (dir, bd_mul (right, 0.02f)), 2.2f, 3, pixel, seed) -
 	                ring_noise (dir, 2.2f, 3, pixel, seed));
@@ -725,7 +765,17 @@ mountains (const LrgBdScene *scene,
 	 * too steep to hold it */
 	wood = bd_smooth (0.35f, 0.62f, n.y + 0.25f * rock) * bd_smooth (1350.0f, 850.0f, p.y + 350.0f * rock);
 	c = bd_mix (c, bd_mix (bd_hex (0x2f4423), bd_hex (0x6f7d3c), bd_smooth (0.05f, 0.4f, rock + 0.2f)), wood);
-	snow = bd_smooth (1150.0f, 1750.0f, p.y + 600.0f * rock) * bd_smooth (0.3f, 0.5f, n.y + 0.25f * rock);
+	if (scene->snow > 0.0f)
+	{
+		/* it comes down the slopes, and what stands there is dusted */
+		const gfloat line = 1900.0f * scene->snow;
+
+		c = bd_mix (c, snow_color (), 0.45f * scene->snow * wood);
+		snow = bd_smooth (1150.0f - line, 1750.0f - line, p.y + 600.0f * rock) * (1.0f - 0.55f * wood) *
+		       bd_smooth (0.3f, 0.5f, n.y + 0.25f * rock);
+	}
+	else
+		snow = bd_smooth (1150.0f, 1750.0f, p.y + 600.0f * rock) * bd_smooth (0.3f, 0.5f, n.y + 0.25f * rock);
 	c = bd_mix (c, bd_vec (0.86f, 0.89f, 0.94f), snow);
 	c = shade (scene->sky, c, n, visible, 0.9f);
 	return solid (hazed (scene->sky, c, dir, t));
@@ -1199,6 +1249,9 @@ bare_ground (const LrgBdScene *scene,
 	gfloat small = lrg_noise_fbm2 (x * 2.0f, z * 2.0f, 6, 2.0f, 0.6f, f * 2.0f, scene->seed ^ 0x22u);
 	LrgBdVec c = bd_mix (bd_hex (0x7c7260), bd_hex (0xa0927a), bd_clamp (0.5f + big, 0.0f, 1.0f));
 
+	if (scene->snow > 0.0f)
+		return shade (scene->sky, bd_mix (bd_mul (c, 1.0f + 0.5f * small), snow_color (), snow_cover (scene, big + 0.4f * small)),
+		              bd_vec (0.0f, 1.0f, 0.0f), 1.0f, 1.0f);
 	return shade (scene->sky, bd_mul (c, 1.0f + 0.5f * small), bd_vec (0.0f, 1.0f, 0.0f), 1.0f, 1.0f);
 }
 
@@ -1383,6 +1436,13 @@ _lrg_bd_scene_new (LrgBackdropScenery  scenery,
 		break;
 	}
 	return scene;
+}
+
+void
+_lrg_bd_scene_set_snow (LrgBdScene *scene,
+                        gfloat      snow)
+{
+	scene->snow = snow;
 }
 
 void

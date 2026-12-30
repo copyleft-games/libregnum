@@ -653,7 +653,8 @@ Vehicles and roads of a level ([[file:vehicles.org][Vehicles]]; parameters in th
 | =vehicle presets [TYPE]= | =vehicle.presets= |
 | =vehicle preset NAME --node N= | =air.preset= |
 | =vehicle state [NODE]= | =vehicle.state= |
-| =vehicle drive [NODE] [throttle=0.6] [brake=0] [steer=0.1] [mode=drive]= | =vehicle.drive= |
+| =vehicle drive [NODE] [throttle=0.6] [brake=0] [steer=0.1] [mode=drive] [lights=low]= | =vehicle.drive= |
+| =vehicle fault [NODE [NAME]] [amount=1] [repair=on]= | =vehicle.fault= |
 | =vehicle show [PAGE] [lines=false]= | =vehicle.show= |
 
 **** Ground

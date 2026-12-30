@@ -541,7 +541,8 @@ lrg_lubrication_get_leaks (LrgLubrication *self,
 	for (i = 0; i < 2 && n < most; i++)
 		if (runs[i] > 0.0)
 		{
-			out[n].liquid = "oil";
+			out[n].name = i == 0 ? "oil/sump" : "oil/filter";
+			out[n].liquid = "engine-oil";
 			memcpy (out[n].place, self->spec.sump_place, sizeof out[n].place);
 			/* the filter is at the side of the block, above the sump */
 			if (i == 1)

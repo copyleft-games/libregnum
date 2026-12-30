@@ -149,15 +149,19 @@ ask (GObject    *object,
 	of->worn = is.worn;
 }
 
+static const gchar *const leaking[] = { "wear/tank", NULL };
+
 static void
 before (GObject    *object,
         LrgCarCase *of,
         gdouble     seconds)
 {
+	LrgCarLeak leaks[1];
 	LrgCarWearOutput is;
 	guint            i;
 
 	(void) seconds;
+	_lrg_car_tell_leaks (of, leaking, leaks, lrg_car_wear_get_leaks (LRG_CAR_WEAR (object), leaks, G_N_ELEMENTS (leaks)));
 	lrg_car_wear_read (LRG_CAR_WEAR (object), &is);
 	if (of->spec->power != LRG_MOTOR_POWER_ELECTRIC)
 	{
@@ -268,6 +272,7 @@ drop (GObject    *object,
 	guint          i;
 
 	(void) object;
+	_lrg_car_tell_leaks (of, leaking, NULL, 0);
 	if (engine != NULL)
 		lrg_combustion_set_strength (engine, LRG_COMBUSTION_FACTOR_WEAR, 1.0);
 	lrg_motor_vehicle_set_clutch_strength (of->vehicle, 1.0);

@@ -1672,7 +1672,7 @@ m_backdrop_bake (LrgEditorServer  *server,
                  GError          **error)
 {
 	static const gchar *const keys[] = {
-		"seed", "time_of_day", "latitude", "sun_heading", "cloud_cover", "haze", "exposure", "auto_exposure",
+		"seed", "time_of_day", "latitude", "sun_heading", "cloud_cover", "haze", "snow", "exposure", "auto_exposure",
 		"include_sun", "samples", NULL
 	};
 	static const gchar *const hdr[] = { ".hdr", NULL };

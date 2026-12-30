@@ -183,15 +183,19 @@ settle (GObject    *object,
 	lrg_cooling_step (LRG_COOLING (object), &in, seconds, &is);
 }
 
+static const gchar *const leaking[] = { "cooling/radiator", "cooling/hose", NULL };
+
 static void
 before (GObject    *object,
         LrgCarCase *of,
         gdouble     seconds)
 {
+	LrgCarLeak leaks[2];
 	LrgCombustion   *engine = lrg_motor_vehicle_get_engine (of->vehicle);
 	LrgCoolingOutput is;
 
 	(void) seconds;
+	_lrg_car_tell_leaks (of, leaking, leaks, lrg_cooling_get_leaks (LRG_COOLING (object), leaks, G_N_ELEMENTS (leaks)));
 	lrg_cooling_read (LRG_COOLING (object), &is);
 	of->reading->coolant = is.coolant;
 	if (is.warns)
@@ -223,6 +227,7 @@ drop (GObject    *object,
 	LrgCombustion *engine = lrg_motor_vehicle_get_engine (of->vehicle);
 
 	(void) object;
+	_lrg_car_tell_leaks (of, leaking, NULL, 0);
 	if (engine == NULL)
 		return;
 	lrg_combustion_set_strength (engine, LRG_COMBUSTION_FACTOR_HEAT, 1.0);

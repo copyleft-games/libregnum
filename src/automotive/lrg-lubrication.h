@@ -18,6 +18,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "lrg-car-leaks.h"
 #include "lrg-car-state.h"
 #include "lrg-combustion.h"
 

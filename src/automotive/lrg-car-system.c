@@ -27,6 +27,10 @@ static const LrgCarSystemClass *const rows[] = {
 	&_lrg_car_cooling_class,
 	&_lrg_car_oil_class,
 	&_lrg_car_wear_class,
+	&_lrg_car_tire_air_class,
+	&_lrg_car_brakes_class,
+	&_lrg_car_cabin_class,
+	&_lrg_car_glass_class,
 	&_lrg_car_crumple_row,
 	NULL
 };
@@ -558,4 +562,28 @@ _lrg_car_begin_reading (LrgCarCase *of)
 	lrg_motor_vehicle_get_aided (of->vehicle, &aided);
 	if (aided.anti_lock || aided.traction || aided.stability)
 		out->warnings |= LRG_CAR_WARNING_AIDS;
+}
+
+void
+_lrg_car_tell_leaks (LrgCarCase          *of,
+                     const gchar * const *names,
+                     const LrgCarLeak    *is,
+                     guint                n)
+{
+	static const gdouble nowhere[3] = { 0.0, 0.0, 0.0 };
+	LrgCarLeaks         *leaks = of->entity != NULL ? lrg_car_leaks_peek (G_OBJECT (of->entity)) : NULL;
+	guint                i;
+
+	if (leaks == NULL)
+		return;
+	for (; *names != NULL; names++)
+	{
+		for (i = 0; i < n; i++)
+			if (g_str_equal (is[i].name, *names))
+				break;
+		if (i < n)
+			(void) lrg_car_leaks_set (leaks, is[i].name, is[i].liquid, is[i].place, is[i].rate);
+		else
+			(void) lrg_car_leaks_set (leaks, *names, "water", nowhere, 0.0);
+	}
 }

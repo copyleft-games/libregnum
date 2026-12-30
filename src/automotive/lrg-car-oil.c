@@ -135,14 +135,18 @@ make (LrgCarCase     *of,
 	return (GObject *) self;
 }
 
+static const gchar *const leaking[] = { "oil/sump", "oil/filter", NULL };
+
 static void
 before (GObject    *object,
         LrgCarCase *of,
         gdouble     seconds)
 {
+	LrgCarLeak leaks[2];
 	LrgLubricationOutput is;
 
 	(void) seconds;
+	_lrg_car_tell_leaks (of, leaking, leaks, lrg_lubrication_get_leaks (LRG_LUBRICATION (object), leaks, G_N_ELEMENTS (leaks)));
 	if (of->spec->power == LRG_MOTOR_POWER_ELECTRIC)
 		return;
 	lrg_lubrication_read (LRG_LUBRICATION (object), &is);
@@ -189,6 +193,7 @@ drop (GObject    *object,
 	LrgCombustion *engine = lrg_motor_vehicle_get_engine (of->vehicle);
 
 	(void) object;
+	_lrg_car_tell_leaks (of, leaking, NULL, 0);
 	/* where others wear it as well, they say so again in the next step */
 	if (engine != NULL)
 		lrg_combustion_set_strength (engine, LRG_COMBUSTION_FACTOR_WEAR, 1.0);

@@ -348,6 +348,58 @@ test_field (void)
 	g_assert_cmpuint (lrg_ground_renderer_get_n_tiles (renderer), <=, 4100);
 }
 
+/* a field that ends in the middle of tiles is drawn up to there and no farther */
+static void
+test_field_edge (void)
+{
+	g_autoptr(LrgGround)         ground = make_ground (NULL);
+	g_autoptr(LrgGroundRenderer) renderer = lrg_ground_renderer_new (ground);
+	guint                        n, i, k, in = 0, out = 0;
+	gint                         column, row;
+	gboolean                     whole;
+
+	lrg_ground_renderer_set_field (renderer, 0.0, 0.0, 5.0, 4.0);
+	(void) update (renderer);
+	g_assert_cmpuint (lrg_ground_renderer_get_n_tiles (renderer), ==, 48);
+	for (n = 0; n < 48; n++)
+	{
+		g_assert_true (lrg_ground_renderer_get_tile (renderer, n, &column, &row, &whole));
+		g_assert_true (whole == (column >= -96 && column < 96 && row >= -64 && row < 64));
+		for (k = 0; k <= LRG_GROUND_TILE; k++)
+			for (i = 0; i <= LRG_GROUND_TILE; i++)
+			{
+				const gint a = ABS (column + (gint) i), b = ABS (row + (gint) k);
+				gdouble    place[3];
+				gfloat     done;
+
+				g_assert_true (lrg_ground_renderer_get_vertex (renderer, n, i, k, place, NULL, &done));
+				g_assert_cmpfloat (done, ==, a <= 100 && b <= 80 ? 1.0f : 0.0f);
+				if (done > 0.0f)
+					in++;
+				else
+					out++;
+			}
+	}
+	g_assert_cmpuint (in, >, 201u * 161u);
+	g_assert_cmpuint (out, >, 0);
+	/* what is done beside it is seen all the same */
+	dig (ground, 5.6, 0.4, 0.2, 0.05);
+	(void) update (renderer);
+	for (n = 0, whole = FALSE; n < lrg_ground_renderer_get_n_tiles (renderer); n++)
+	{
+		gdouble place[3];
+		gfloat  done;
+
+		g_assert_true (lrg_ground_renderer_get_tile (renderer, n, &column, &row, NULL));
+		if (column != 96 || row != 0)
+			continue;
+		g_assert_true (lrg_ground_renderer_get_vertex (renderer, n, 16, 8, place, NULL, &done));
+		g_assert_cmpfloat (done, ==, 1.0f);
+		whole = TRUE;
+	}
+	g_assert_true (whole);
+}
+
 static void
 test_prints (void)
 {
@@ -1630,6 +1682,7 @@ main (int    argc,
 	g_test_add_func ("/ground/render/budget", test_budget);
 	g_test_add_func ("/ground/render/reset", test_reset);
 	g_test_add_func ("/ground/render/field", test_field);
+	g_test_add_func ("/ground/render/field/edge", test_field_edge);
 	g_test_add_func ("/ground/render/prints", test_prints);
 	g_test_add_func ("/ground/render/looks", test_looks);
 	g_test_add_func ("/ground/render/only-looks", test_only_looks);

@@ -25,3 +25,11 @@ axles:
   - along: -1.30
     tire: 205/55R16
     suspension: {kind: independent, track: 1.54, camber: -0.022, anti_roll: 16000}
+# what is seen of the panes; the arms as they stand in the prefab
+glass:
+  windscreen: {width: 1.263, height: 0.745, top: 0.84, tilt: 32}
+  rear: {width: 0.968, height: 0.368, top: 0.90, tilt: 54}
+  side: {width: 1.074, height: 0.395, top: 0.59, tilt: 61}
+  wipers:
+    - {pivot: [-0.623, -0.056], blade: [0.17, 0.60]}
+    - {pivot: [-0.050, -0.008], blade: [0.14, 0.50]}

@@ -149,6 +149,67 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_motor_vehicle_component_read_car (LrgMotorVehicleComponent *self,
                                                LrgCarReading            *out);
 
+/**
+ * lrg_motor_vehicle_component_list_faults:
+ * @self: an #LrgMotorVehicleComponent
+ *
+ * What can break in this vehicle: `cooling/hose`, `brakes/front-left`, `tires/rear-right`,
+ * `electric/fuse:horn`. Only systems that are on have any.
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the names
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+gchar ** lrg_motor_vehicle_component_list_faults (LrgMotorVehicleComponent *self);
+
+/**
+ * lrg_motor_vehicle_component_get_fault:
+ * @self: an #LrgMotorVehicleComponent
+ * @name: one of lrg_motor_vehicle_component_list_faults()
+ *
+ * Returns: 0 as new to 1 as bad as it gets, whoever or whatever did it; 0 for what this
+ *   vehicle does not have
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_motor_vehicle_component_get_fault (LrgMotorVehicleComponent *self,
+                                               const gchar              *name);
+
+/**
+ * lrg_motor_vehicle_component_set_fault:
+ * @self: an #LrgMotorVehicleComponent
+ * @name: one of lrg_motor_vehicle_component_list_faults()
+ * @amount: 0 puts in a new one, 1 is as bad as it gets: a line that is cut, a tire that
+ *   bursts, a bearing that is gone
+ * @error: (nullable): return location for a #GError
+ *
+ * What runs out meanwhile is not filled in again by an @amount of 0, but for brake lines
+ * and tires, which come full. Electric things are whole below 0.5 and broken from there on.
+ *
+ * Returns: %FALSE with %LRG_MOTOR_VEHICLE_ERROR_VALUE when there is no such thing, its
+ *   system is off, or @amount is out of range
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_component_set_fault (LrgMotorVehicleComponent  *self,
+                                                const gchar               *name,
+                                                gdouble                    amount,
+                                                GError                   **error);
+
+/**
+ * lrg_motor_vehicle_component_repair:
+ * @self: an #LrgMotorVehicleComponent
+ *
+ * Mends all of these, and fills up coolant, oil, brake fluid and tires. Fuel stays as it is.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_component_repair (LrgMotorVehicleComponent *self);
+
 #define LRG_TYPE_DRIVE_SURFACE_COMPONENT (lrg_drive_surface_component_get_type ())
 
 /**

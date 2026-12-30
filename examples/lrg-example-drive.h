@@ -63,7 +63,9 @@ struct _ExampleDrive
 	Font                    small;
 	gint                    height;
 	guint                   frame;
-	gdouble                 time;
+	gdouble                 time;           /* s of the film */
+	gdouble                 clock;          /* s in the level: more, once time is lapsed */
+	guint                   lapse;          /* steps of the level for each picture; 1 at first */
 	gboolean                draws;
 };
 
@@ -275,7 +277,8 @@ example_drive_main (int                     argc,
 	gboolean                       mute = FALSE;
 	gboolean                       test = FALSE;
 	gboolean                       good = TRUE;
-	guint                          last;
+	guint                          last, k;
+	gfloat                         seen[6] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };     /* from where, and which way */
 	const GOptionEntry             entries[] = {
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film_path, "Write a film with its sound", "FILE.mp4" },
 		{ "mute", 0, 0, G_OPTION_ARG_NONE, &mute, "A film without sound", NULL },
@@ -417,8 +420,13 @@ example_drive_main (int                     argc,
 
 		if (window != NULL && film == NULL && shot == NULL && grl_window_should_close (window))
 			break;
-		show->step (&drive);
-		lrg_world3d_step (drive.world, DRIVE_STEP);
+		drive.lapse = MAX (drive.lapse, 1u);
+		for (k = 0; k == 0 || k < drive.lapse; k++)
+		{
+			show->step (&drive);
+			lrg_world3d_step (drive.world, DRIVE_STEP);
+			drive.clock += DRIVE_STEP;
+		}
 		drive.time += DRIVE_STEP;
 		show->look (&drive, eye, target, &fov);
 		{
@@ -438,6 +446,22 @@ example_drive_main (int                     argc,
 			lrg_camera3d_set_position_xyz (camera, eye[0], eye[1], eye[2]);
 			lrg_camera3d_set_target_xyz (camera, target[0], target[1], target[2]);
 			lrg_camera3d_set_fovy (camera, fov);
+			{
+				/* another view, not the same one a little further: nothing of the picture before
+				 * goes on, least of all how bright it was */
+				const gfloat way[3] = { target[0] - eye[0], target[1] - eye[1], target[2] - eye[2] };
+				const gfloat long_way = MAX (sqrtf (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]), 1e-6f);
+				const gfloat jump = hypotf (hypotf (eye[0] - seen[0], eye[1] - seen[1]), eye[2] - seen[2]);
+				const gfloat same = (way[0] * seen[3] + way[1] * seen[4] + way[2] * seen[5]) / long_way;
+
+				if (jump > 1.5f || same < 0.94f)
+					lrg_world3d_renderer_reset_history (renderer);
+				for (k = 0; k < 3u; k++)
+				{
+					seen[k] = eye[k];
+					seen[k + 3u] = way[k] / long_way;
+				}
+			}
 			grl_window_begin_drawing (window);
 			lrg_world3d_renderer_render (renderer, drive.world, camera, on, on != NULL ? 0 : width, on != NULL ? 0 : drive.height);
 			rlDrawRenderBatchActive ();

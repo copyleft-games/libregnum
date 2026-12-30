@@ -34,6 +34,8 @@ Put it on an entity below the vehicle, where the pipe ends. The gas leaves to th
           - {type: car-exhaust3d}
 #+end_src
 
+The four shipped cars have one already, as =exhaust-gas= at the end of their pipe.
+
 A litre of petrol, without any car:
 
 #+begin_src c :snippet run

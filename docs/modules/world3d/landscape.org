@@ -71,7 +71,7 @@ Units are those of the world. The middle of the land is the entity's position; i
 *** Lines
 | =kind= | |
 |--------+--|
-| =road= | Levels the ground, with a camber, gravel shoulders and ditches. Cracks, mended places, worn paint, holes and puddles are drawn where the way along the road says, so nothing repeats |
+| =road= | Levels the ground, with a camber, gravel shoulders and ditches. Cracks, mended places, worn paint, holes and puddles are drawn where the way along the road says, so nothing repeats. With =max-slope= (since 0.48) it is nowhere steeper: 0.08 rises 8 units over 100, and cuts into hills and fills hollows for that; give it a wide =blend= then |
 | =path= | Two wheel tracks |
 | =stream= | Water in a bed =depth= units deep |
 | =yard= | A flat place of gravel; the points are its outline |
@@ -134,6 +134,7 @@ All of it takes part in the depth prepass, ambient occlusion, soft shadows, refl
 | =cast-shadows= | true | |
 | =cloud-cover= / =cloud-shadow= | 0 / 0.45 | Clouds that cast shadows, and how dark these are |
 | =layer= | -1 | Render layer, -1 for the entity's |
+| =solid= | false | Other things lie and drive on the ground: a static body with a sample each 0.25 units in the middle and one for each cell farther out. Since 0.48 |
 
 =foliage-density= and =foliage-distance= of the [[file:render-quality.org][quality]] multiply the first three.
 
@@ -166,7 +167,8 @@ The ground is lit by a smaller program where no lamp and no decal reaches a squa
 :CUSTOM_ID: limits
 :END:
 - One height at a place: no overhangs, tunnels or bridges.
-- There is no collision with the land by itself; ask =lrg_landscape_component_height_at()=, or make a shape from =lrg_landscape_make_middle_heights()= for the middle and one from =lrg_landscape_make_heights()= for the rest. The two differ by some tenths of a unit at ditches and edges, so a shape of the coarse heights alone does not fit the middle.
+- The land is only a picture until =solid= is set. Then it is a body without its plants, and two flat triangles stand for each cell: with cells of 4 units on steep hills that is up to half a unit off the picture outside the middle, with cells of 1 it is hardly anything. Such a body is made in the first step and again whenever its entity moves, so do not move it in a game.
+- A [[file:../ground/index.org][=ground3d=]] whose =terrain= names the entity of a landscape lies in it like in a =terrain3d=: land and grass are left out where it draws. Trees are not, so keep them out of there with a =yard= line; and the rays of ray traced light still meet the land below a rut.
 - Swaying leaves and grass have no velocity for temporal antialiasing; with a strong wind they blur a little.
 - At most 32 individuals over all trees and stones; plants beyond that are left out with a warning. Drivers with only 16 texture units do not draw landscapes.
 - A line is at most 200000 units long, a yard has at most 256 corners, and there are at most 512 fields along a side of the land; a file that asks for more is refused.

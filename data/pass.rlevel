@@ -1,0 +1,47 @@
+# pass.rlevel - a long way down to a runaway bed, for examples/brake-failure.c
+#
+# Look at it in the editor: lrgeditor -p data -l pass.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The land is solid, so the car drives on it; the bed of deep gravel lies in it.
+type: level
+name: pass
+default_view: 3d
+environment:
+  sky: {source: equirect, path: vehicles/stage/meadow.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.42, 0.44, 0.47], intensity: 1.0}
+  render_quality: {level: high}
+nodes:
+  - name: Sun
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Air
+    components:
+      - {type: air-sound3d, props: {size-x: 260, size-y: 40, size-z: 260, cell: 1, full-scale: 101, ears: speakers}}
+  - name: Land
+    components:
+      - {type: landscape3d, props: {landscape-path: pass.landscape.yaml, solid: true}}
+  - name: Bed
+    transform: {location: [36, 0, 0]}
+    components:
+      - {type: ground3d, props: {size-x: 92, size-z: 9, cell: 0.1, soil: gravel, depth: 0.6, firmness: 0.2, terrain: Land}}
+  - name: kerb-left
+    transform: {location: [36.2, 0.02, -4.75]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/kerb.rmat, params: {size_x: 92, size_y: 0.36, size_z: 0.3}}
+  - name: kerb-right
+    transform: {location: [36.2, 0.02, 4.75]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/kerb.rmat, params: {size_x: 92, size_y: 0.36, size_z: 0.3}}
+  - name: Coupe
+    # 730 m of road above the bed
+    transform: {location: [-208.8, 56.5, 464.7], rotation: [0, 2.389, 0]}
+    prefab: {source: vehicles/coupe/coupe.rprefab, storage: reference, overrides: [components/+material-parts3d]}
+    components:
+      - {type: material-parts3d, props: {parts: "brake-fluid, brake-heat"}}
+    children:
+      - name: sound-coupe
+        components:
+          - {type: vehicle-sound3d, props: {exhaust-length: 2.8, silencer: 0.6, layout: inline, cabin-silence: 22}}
+          - {type: tire-marks3d, props: {max-pieces: 8192}}
+          - {type: tire-smoke3d}

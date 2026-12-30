@@ -19,13 +19,17 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-motor-vehicle-component.h"
+#include "lrg-tire-air-sound.h"
+#include "lrg-tire-air.h"
+#include "lrg-vehicle-systems.h"
 #include "../air/lrg-air-sound-component.h"
 #include "../audio/lrg-audio-source.h"
 #include "../core/lrg-math3d.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-car-sound.h"
-#include "lrg-motor-vehicle-component.h"
+#include "lrg-muffled-sound.h"
 #include "lrg-tire-sound.h"
 #include "lrg-traction-sound.h"
 #include "lrg-vehicle-part-private.h"
@@ -39,13 +43,15 @@
 /* what may be heard at one place */
 typedef struct
 {
-	GObject *sound;             /* NULL while it is not playing */
-	guint    voice;
-	gfloat   silent;            /* s */
+	GObject         *sound;     /* NULL while it is not playing */
+	LrgMuffledSound *wall;      /* what is between it and who sits in the vehicle; NULL: nothing ever is */
+	guint            voice;
+	gfloat           silent;    /* s */
 } Voice;
 
 enum
 {
+	VOICE_AIR,                  /* that a tire loses */
 	VOICE_ENGINE,
 	VOICE_MOTOR,
 	VOICE_WIND,
@@ -66,6 +72,7 @@ struct _LrgVehicleSoundComponent
 	gfloat                     horn_volume;
 	gfloat                     horn_pitch;
 	gfloat                     relay_volume;
+	gfloat                     cabin_silence;
 	LrgCombustionLayout        layout;
 	gfloat                     bank_angle;
 	gfloat                     exhaust_length;
@@ -78,7 +85,10 @@ struct _LrgVehicleSoundComponent
 	LrgWorld3D                *home;        /* while in it */
 	gulong                     late;
 	gboolean                   asked;       /* since the last picture */
+	gboolean                   inside;      /* who listens */
 
+	guint                      bangs;       /* of its tires, that were heard */
+	gboolean                   counted;     /* so there is a number to go by */
 	gboolean                   there;       /* a vehicle */
 	gfloat                     horn;        /* how well it works */
 	gboolean                   blinks;      /* the lamps of an indicator are lit */
@@ -99,6 +109,7 @@ enum
 	PROP_HORN_VOLUME,
 	PROP_HORN_PITCH,
 	PROP_RELAY_VOLUME,
+	PROP_CABIN_SILENCE,
 	PROP_LAYOUT,
 	PROP_BANK_ANGLE,
 	PROP_EXHAUST_LENGTH,
@@ -122,6 +133,7 @@ hush (LrgVehicleSoundComponent *self,
 		lrg_air_sound_stop (self->system, voice->voice);
 	voice->voice = 0;
 	voice->silent = 0.0f;
+	g_clear_object (&voice->wall);
 	g_clear_object (&voice->sound);
 }
 
@@ -159,14 +171,52 @@ place (LrgVehicleSoundComponent *self,
        const gfloat             *at,
        gfloat                    volume)
 {
+	/* the relay is in there too */
+	if (voice->wall == NULL && self->cabin_silence > 0.0f && voice != &self->voices[VOICE_RELAY])
+	{
+		voice->wall = _lrg_muffled_sound_new (LRG_AUDIO_SOURCE (voice->sound));
+		if (voice->voice != 0)
+			lrg_air_sound_stop (self->system, voice->voice);
+		voice->voice = 0;
+	}
+	if (voice->wall != NULL)
+		_lrg_muffled_sound_set_loss (voice->wall, self->inside ? self->cabin_silence : 0.0f);
 	if (voice->voice != 0 && lrg_air_sound_is_playing (self->system, voice->voice))
 		lrg_air_sound_move (self->system, voice->voice, at, NULL);
 	else
-		voice->voice = lrg_air_sound_play_source (self->system, LRG_AUDIO_SOURCE (voice->sound), ONE_PASCAL, at);
+		voice->voice = lrg_air_sound_play_source (self->system, voice->wall != NULL ? LRG_AUDIO_SOURCE (voice->wall) : LRG_AUDIO_SOURCE (voice->sound), ONE_PASCAL, at);
 	if (voice->voice == 0)
 		return;
 	lrg_air_sound_set_gain (self->system, voice->voice, volume);
 	self->now.n_playing++;
+}
+
+/* Whether who listens is where people sit: between the axles, or a little before the first
+ * as in a truck, not wider than the wheels stand and not higher than a cab. */
+static gboolean
+is_inside (LrgWorld3D                *world,
+           const LrgMotorVehicleSpec *spec,
+           const gfloat              *matrix)
+{
+	LrgEntity3D *listener = world != NULL ? lrg_world3d_get_audio_listener (world) : NULL;
+	gfloat       at[3];
+	gdouble      way[3];
+	gdouble      rear = G_MAXDOUBLE, front = -G_MAXDOUBLE, wide = 0.0, high = 0.0;
+	guint        i;
+
+	if (listener == NULL || spec->n_axles == 0)
+		return FALSE;
+	lrg_entity3d_get_world_position (listener, at);
+	for (i = 0; i < 3u; i++)
+		way[i] = ((gdouble) at[0] - matrix[12]) * matrix[4 * i] + ((gdouble) at[1] - matrix[13]) * matrix[4 * i + 1] + ((gdouble) at[2] - matrix[14]) * matrix[4 * i + 2];
+	for (i = 0; i < spec->n_axles; i++)
+	{
+		rear = MIN (rear, spec->axles[i].along);
+		front = MAX (front, spec->axles[i].along);
+		wide = MAX (wide, 0.55 * spec->axles[i].suspension.track);
+		high = MAX (high, spec->axles[i].height);
+	}
+	return way[0] > rear - 0.2 && way[0] < front + 0.6 && fabs (way[2]) < wide && way[1] > high - 0.2 && way[1] < high + 2.6;
 }
 
 /* ==========================================================================
@@ -420,6 +470,55 @@ play_tires (LrgVehicleSoundComponent  *self,
 	}
 }
 
+/* The hiss of the tire that loses most, and the bang when one bursts. */
+static void
+play_air (LrgVehicleSoundComponent  *self,
+          const LrgMotorVehicleSpec *spec,
+          LrgEntity3D               *car,
+          const gfloat              *matrix,
+          gfloat                     delta)
+{
+	Voice           *voice = &self->voices[VOICE_AIR];
+	LrgComponent    *is = lrg_entity3d_get_component (car, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+	GObject         *air = is != NULL ? lrg_motor_vehicle_component_get_system (LRG_MOTOR_VEHICLE_COMPONENT (is), LRG_VEHICLE_SYSTEM_TIRE_AIR) : NULL;
+	LrgTireAirOutput now;
+	LrgTireAirSpec   tires;
+	gfloat           wheel[3], at[3];
+	gboolean         bang;
+	guint            i, most = 0;
+
+	if (air == NULL)
+	{
+		self->counted = FALSE;
+		hush (self, voice);
+		return;
+	}
+	lrg_tire_air_read (LRG_TIRE_AIR (air), &now);
+	/* a save may have fewer of them, which is no bang */
+	bang = self->counted && now.bangs > self->bangs;
+	self->bangs = now.bangs;
+	self->counted = TRUE;
+	for (i = 1; i < 2 * spec->n_axles; i++)
+		if (now.leaving[i] > now.leaving[most])
+			most = i;
+	/* some 30 dB at 1 m: less is not heard beside a car */
+	if (!is_wanted (self, voice, bang || now.leaving[most] > 1e-7, self->tire_volume, delta))
+		return;
+	if (voice->sound == NULL)
+		voice->sound = G_OBJECT (lrg_tire_air_sound_new (LRG_AIR_PULSE_RATE, _lrg_vehicle_part_get_seed (car, self->seed) + 400));
+	if (bang)
+	{
+		lrg_tire_air_get_spec (LRG_TIRE_AIR (air), &tires);
+		lrg_tire_air_sound_bang (LRG_TIRE_AIR_SOUND (voice->sound), (gfloat) (tires.pressure[most / 2] * 1e3 * tires.volume[most / 2]));
+	}
+	lrg_tire_air_sound_set (LRG_TIRE_AIR_SOUND (voice->sound), (gfloat) now.leaving[most]);
+	wheel[0] = (gfloat) spec->axles[most / 2].along;
+	wheel[1] = (gfloat) spec->axles[most / 2].height;
+	wheel[2] = (gfloat) spec->axles[most / 2].suspension.track * (most % 2 == 0 ? -0.5f : 0.5f);
+	lrg_math3d_transform_point (matrix, wheel, at);
+	place (self, voice, at, self->tire_volume);
+}
+
 static void
 play_wind (LrgVehicleSoundComponent  *self,
            const LrgMotorVehicleSpec *spec,
@@ -516,8 +615,10 @@ lrg_vehicle_sound_component_update (LrgComponent *component,
 	}
 	lrg_motor_vehicle_get_spec (vehicle, &spec);
 	matrix = lrg_entity3d_peek_world_matrix (car);
+	self->inside = self->cabin_silence > 0.0f && is_inside (world, &spec, matrix);
 	self->now.n_playing = 0;
 	self->now.wind = (gfloat) lrg_motor_vehicle_get_air_speed (vehicle);
+	play_air (self, &spec, car, matrix, delta);
 	read_engine (self, vehicle, &spec);
 	read_motor (self, vehicle, &spec);
 	read_tires (self, vehicle, &spec, matrix);
@@ -616,6 +717,9 @@ lrg_vehicle_sound_component_get_property (GObject    *object,
 	case PROP_RELAY_VOLUME:
 		g_value_set_float (value, self->relay_volume);
 		break;
+	case PROP_CABIN_SILENCE:
+		g_value_set_float (value, self->cabin_silence);
+		break;
 	case PROP_LAYOUT:
 		g_value_set_enum (value, self->layout);
 		break;
@@ -672,6 +776,9 @@ lrg_vehicle_sound_component_set_property (GObject      *object,
 		break;
 	case PROP_RELAY_VOLUME:
 		self->relay_volume = g_value_get_float (value);
+		break;
+	case PROP_CABIN_SILENCE:
+		self->cabin_silence = g_value_get_float (value);
 		break;
 	case PROP_LAYOUT:
 		self->layout = g_value_get_enum (value);
@@ -767,6 +874,17 @@ lrg_vehicle_sound_component_class_init (LrgVehicleSoundComponentClass *klass)
 	 * Since: 0.48
 	 */
 	properties[PROP_RELAY_VOLUME] = g_param_spec_float ("relay-volume", NULL, "Loudness of the relay of the indicators, 1: as it is, 0: none", 0.0f, 10.0f, 1.0f, rw);
+	/**
+	 * LrgVehicleSoundComponent:cabin-silence:
+	 *
+	 * How much of the vehicle's own sounds doors, floor and glass keep from who listens in
+	 * it: dB at 500 Hz, 6 fewer for each octave below that and 6 more for each above, so that
+	 * a hum is left. 25 is a good car, 10 one with its windows open. The relay of the
+	 * indicators is inside as well, and stays as loud. 0: nothing is taken, as in an open car.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_CABIN_SILENCE] = g_param_spec_float ("cabin-silence", NULL, "What the cabin takes from sounds outside (dB at 500 Hz), 0: nothing", 0.0f, 60.0f, 0.0f, rw);
 	/**
 	 * LrgVehicleSoundComponent:layout:
 	 *
