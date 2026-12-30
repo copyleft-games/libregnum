@@ -47,4 +47,28 @@ G_GNUC_INTERNAL guint _lrg_ground_get_soil_at (LrgGround *self,
                                                gdouble    z,
                                                gdouble    depth);
 
+/* A column as it is drawn */
+typedef struct
+{
+	gfloat height;          /* m */
+	gfloat natural;         /* m, before anything touched it */
+	gfloat density;         /* kg/m3 of the layer on top, 0: firm */
+	gfloat thickness;       /* m of it */
+	guint8 soil;            /* what it is, 255: firm */
+	guint8 below;           /* what lies below it, 255: firm */
+	guint8 touched;         /* whether anything was done to it */
+	guint8 spare;
+} LrgGroundCell;
+
+/* Looks at @n_x times @n_z columns from (@column, @row) on, row by row.  Makes no tile. */
+G_GNUC_INTERNAL void _lrg_ground_read (LrgGround     *self,
+                                       gint           column,
+                                       gint           row,
+                                       guint          n_x,
+                                       guint          n_z,
+                                       LrgGroundCell *cells);
+
+/* Another number whenever anything in it is another */
+G_GNUC_INTERNAL guint _lrg_ground_get_revision (LrgGround *self);
+
 G_END_DECLS
