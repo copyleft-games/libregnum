@@ -1,10 +1,34 @@
 # Libregnum Roadmap
 
-Last updated: 2026-12-29
+Last updated: 2026-12-30
 
 ## Recently Shipped
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
+
+### v0.50.0: drivers and net
+
+Fifth and last track of the epic; all of it is released.
+
+- **Drivers** (`src/automotive/lrg-ai-driver*`): lines, drift, convoy, off-road, reversing with a trailer, digging and pushing jobs, all with wheel and pedals. Setup files, a test bench, telemetry as CSV.
+- **Net**: `LrgVehicleNet`, `LrgVehicleReplica`, `LrgGroundNet`; vehicles in rollback matches.
+- **Roads in bad weather**: aquaplaning, snow chains, lamps that dirt dims. The showcase `convoy`.
+- **Remaining**: a driver cannot reverse a drawbar trailer, traffic does not turn round, trailers are shown in the past over the net, weather is not sent.
+
+### v0.49.0: breaking and recovery
+
+Fourth track of the epic.
+
+- **Crashes** (`src/automotive/lrg-crumple*`, `-occupant*`, `-crash-test*`): a frame that yields, what a crash breaks and jams, people with belts and airbags whose loads are measured, a crash hall for vehicle files.
+- **Towing** (`lrg-tow-*`, `-winch*`, `-coupling*`): ropes, straps, winches, anchors, trailers with brakes and legs; trucks with 6 wheels, two trailers, cargo.
+- **Remaining**: an airbag that is pressed flat lets somebody without a belt through, injuries are not handed to `living3d`, no belt chime.
+
+### v0.48.0: inside
+
+Third track of the epic.
+
+- **Car systems**: 12 V, brakes with fluid, tire air, engine heat and oil, wear and repair, cabin climate, glass that fogs and freezes, gauges on the dash and on the screen; each is a switch of its own.
+- **Remaining**: one weather for a whole ground field.
 
 ### v0.47.0: ground that gives
 

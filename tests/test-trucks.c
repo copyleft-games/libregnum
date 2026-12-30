@@ -718,6 +718,13 @@ test_driver (void)
 	gfloat                    worst;
 	guint                     i, j, k, side;
 
+	if (g_getenv ("LRG_TEST_MEMCHECK") != NULL)
+	{
+		/* dressing somebody takes an hour there, and test-person does it */
+		g_test_skip ("slow under valgrind");
+		return;
+	}
+
 	for (i = 0; i < G_N_ELEMENTS (names); i++)
 	{
 		Trip                trip;
