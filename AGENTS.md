@@ -98,7 +98,7 @@ libregnum/
 │   ├── bond/                 # Bond (all exchange between air and liquid, with a ledger), Volatility, bond3d, vessel3d, pipe3d, hatch3d, dew3d, bond-source3d
 │   ├── depth/                # SeaColumn (pressure by depth), HullWall (what plates and shells hold), Hull (rooms, leaks, floods), Implosion, Ship, DepthEars
 │   ├── electric/             # Circuit (nodal, sparse), Wiring (parts by name, cables, heat, harm, .rcircuit), ControlNet, Shock; electric3d, wire3d, breaker3d, appliance3d, control3d, sensor3d, shock3d, ...
-│   ├── automotive/           # MotorVehicle (real), Tire, Suspension, Combustion, Traction (electric), Gearbox, DriveAids, VehicleDef (.vehicle.yaml), motor-vehicle3d, drive-surface3d, vehicle-sound3d, tire-marks3d
+│   ├── automotive/           # MotorVehicle (real), Tire, Suspension, Combustion, Traction (electric), Gearbox, DriveAids, VehicleDef (.vehicle.yaml), motor-vehicle3d, drive-surface3d, vehicle-sound3d, machine-sound3d, tire-marks3d
 │   ├── machine/              # DriveTrain, Hydraulics (pumps, spools, cylinders; try, find the speed, step); machine3d, shaft3d, gearbox3d, winch3d, motor3d, generator3d
 │   ├── life/                 # LrgLife (species, needs, senses, herds, routines, memory), WorldClock, Outdoors, ScentField, Ecology; life3d, creature3d, place3d, door3d, region3d
 │   ├── ocean/                # Sea (spectra), SeaPatch (wakes), Surf, Ocean (a LiquidField), OceanComponent, RaftComponent + DeckWater, Swimmer(Component), Decompression, OceanSound

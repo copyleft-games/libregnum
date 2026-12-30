@@ -22,6 +22,7 @@
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-machine-parts-component.h"
+#include "lrg-machine-parts-private.h"
 #include "lrg-motor-vehicle-component.h"
 #include "lrg-track-drive-component.h"
 
@@ -1009,6 +1010,26 @@ lrg_machine_parts_component_init (LrgMachinePartsComponent *self)
 	self->axles = g_array_new (FALSE, TRUE, sizeof (Axle));
 	self->stretched = g_array_new (FALSE, TRUE, sizeof (Stretched));
 	self->levers = g_array_new (FALSE, TRUE, sizeof (Lever));
+}
+
+gboolean
+_lrg_machine_parts_component_get_chain (LrgMachinePartsComponent *self,
+                                        gfloat                   *pitch,
+                                        guint                    *shoes)
+{
+	guint i;
+
+	for (i = 0; i < self->chains->len; i++)
+	{
+		const Chain *is = &g_array_index (self->chains, Chain, i);
+
+		if (is->n == 0)
+			continue;
+		*pitch = is->pitch;
+		*shoes = is->count;
+		return TRUE;
+	}
+	return FALSE;
 }
 
 LrgMachinePartsComponent *

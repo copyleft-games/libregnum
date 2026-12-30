@@ -193,6 +193,8 @@ back_on_the_road (LrgMotorVehicle *vehicle)
 | excavator | =stick-cylinder-barrel=, =bucket-cylinder-barrel= | =cylinder3d=: =lever= | 1 curls in, -1 opens |
 | excavator | =bucket-tool= | =ground-tool3d= | read =load=, =depth=, =force= |
 
+To hear them, add a =machine-sound3d=: see [[file:sound.org::#automotive-sound-machine][A machine on tracks]].
+
 A lever in the middle holds. =examples/example-digger.h= turns "teeth to this place" into levers, and =tests/test-machines-work.c= digs, loads, swings and empties with it, and pushes a heap with the bulldozer.
 
 - The bucket goes from 75 degrees curled in to 50 degrees open. Further in, its rocker and link would come into one line, and the cylinder could no longer turn it.
