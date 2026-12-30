@@ -202,6 +202,31 @@ _lrg_car_read_number (TerrainReader *rd,
 }
 
 gboolean
+_lrg_car_read_place (TerrainReader *rd,
+                     YamlMapping   *map,
+                     const gchar   *path,
+                     const gchar   *key,
+                     gdouble       *out)
+{
+	g_autofree gchar *place = NULL;
+	gfloat            at[3];
+	guint             n, k;
+
+	if (!yaml_mapping_has_member (map, key))
+		return TRUE;
+	place = g_strdup_printf ("%s/%s", path, key);
+	if (!_lrg_terrain_rd_numbers (rd, yaml_mapping_get_member (map, key), place, 3, 3, at, &n))
+		return FALSE;
+	for (k = 0; k < 3; k++)
+	{
+		if (!(fabsf (at[k]) <= 100.0f))
+			return _lrg_terrain_rd_fail (rd, place, "is not on any vehicle");
+		out[k] = (gdouble) at[k];
+	}
+	return TRUE;
+}
+
+gboolean
 _lrg_car_read_only (TerrainReader      *rd,
                     YamlMapping        *map,
                     const gchar        *path,
@@ -307,8 +332,14 @@ _lrg_car_systems_before (LrgCarSystems *self,
 	guint i;
 
 	for (i = 0; rows[i] != NULL; i++)
+		if (self->objects[i] != NULL && rows[i]->ask != NULL)
+			rows[i]->ask (self->objects[i], of);
+	for (i = 0; rows[i] != NULL; i++)
 		if (self->objects[i] != NULL)
 			rows[i]->before (self->objects[i], of, seconds);
+	for (i = 0; rows[i] != NULL; i++)
+		if (self->objects[i] != NULL && rows[i]->settle != NULL)
+			rows[i]->settle (self->objects[i], of, seconds);
 }
 
 void
@@ -428,6 +459,9 @@ _lrg_car_begin_reading (LrgCarCase *of)
 
 	memset (out, 0, sizeof *out);
 	memset (of->lit_by, 0, sizeof of->lit_by);
+	of->belt = of->strength = of->grinds = 1.0;
+	of->seized = FALSE;
+	of->worn = of->heater_watts = 0.0;
 	lrg_motor_vehicle_read (of->vehicle, &out->motor);
 	key = by->ignition != FALSE;
 

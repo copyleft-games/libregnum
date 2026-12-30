@@ -382,9 +382,10 @@ choose_systems (LrgMotorVehicleComponent *self)
 	if (self->systems == NULL)
 	{
 		self->systems = _lrg_car_systems_new ();
+		/* asking again must not count as a step */
 		self->aired = 0;
+		feel_air (self);
 	}
-	feel_air (self);
 	lay_out_case (self, &of, &spec, &controls, &self->reading);
 	_lrg_car_begin_reading (&of);
 	_lrg_car_systems_choose (self->systems, &of, parts);
@@ -964,6 +965,29 @@ read_switches (LrgCarSwitches  *is,
 	return TRUE;
 }
 
+static guint
+list_motor (LrgMotorReading  *is,
+            gdouble         **out)
+{
+	guint n = 0;
+
+	out[n++] = &is->speed;
+	out[n++] = &is->dial_speed;
+	out[n++] = &is->rpm;
+	out[n++] = &is->fuel;
+	out[n++] = &is->fuel_flow;
+	out[n++] = &is->engine_torque;
+	out[n++] = &is->charge;
+	out[n++] = &is->motor_torque;
+	out[n++] = &is->battery_power;
+	out[n++] = &is->steer_torque;
+	out[n++] = &is->forward;
+	out[n++] = &is->aside;
+	return n;
+}
+
+#define MOTOR_NUMBERS 12
+
 /* The weather that it last looked at, and what was read last: a step after a load is that
  * without one. */
 static void
@@ -971,6 +995,9 @@ write_air (LrgMotorVehicleComponent *self,
            LrgStateBuffer           *buffer)
 {
 	const LrgConditions *air = &self->outside;
+	LrgMotorReading      motor;
+	gdouble             *numbers[MOTOR_NUMBERS];
+	guint                i, n;
 
 	lrg_state_buffer_write_uint32 (buffer, self->aired);
 	lrg_state_buffer_write_double (buffer, self->reading.odometer);
@@ -985,6 +1012,13 @@ write_air (LrgMotorVehicleComponent *self,
 	lrg_state_buffer_write_double (buffer, air->cover);
 	lrg_state_buffer_write_double (buffer, air->indoors);
 	lrg_state_buffer_write_double (buffer, air->water);
+	lrg_motor_vehicle_read (self->vehicle, &motor);
+	n = list_motor (&motor, numbers);
+	for (i = 0; i < n; i++)
+		lrg_state_buffer_write_double (buffer, *numbers[i]);
+	lrg_state_buffer_write_int32 (buffer, motor.gear);
+	lrg_state_buffer_write_uint32 (buffer, motor.wheels_down);
+	lrg_state_buffer_write_boolean (buffer, motor.running);
 }
 
 static gboolean
@@ -992,20 +1026,32 @@ read_air (LrgMotorVehicleComponent  *self,
           LrgStateBuffer            *buffer,
           GError                   **error)
 {
-	LrgConditions air;
-	guint32       aired;
-	gdouble       metres, is[11];
-	guint         i;
+	LrgConditions   air;
+	LrgMotorReading motor;
+	guint32         aired;
+	gdouble         metres, is[11], *numbers[MOTOR_NUMBERS];
+	gboolean        sane = TRUE;
+	guint           i, n;
 
 	aired = lrg_state_buffer_read_uint32 (buffer);
 	metres = lrg_state_buffer_read_double (buffer);
 	for (i = 0; i < G_N_ELEMENTS (is); i++)
 		is[i] = lrg_state_buffer_read_double (buffer);
+	memset (&motor, 0, sizeof motor);
+	n = list_motor (&motor, numbers);
+	for (i = 0; i < n; i++)
+	{
+		*numbers[i] = lrg_state_buffer_read_double (buffer);
+		sane = sane && fabs (*numbers[i]) <= 1e12;
+	}
+	motor.gear = lrg_state_buffer_read_int32 (buffer);
+	motor.wheels_down = lrg_state_buffer_read_uint32 (buffer);
+	motor.running = lrg_state_buffer_read_boolean (buffer);
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	for (i = 0; i < G_N_ELEMENTS (is) && isfinite (is[i]); i++)
 		;
-	if (i < G_N_ELEMENTS (is) || aired >= AIRING || !(metres >= 0.0 && metres < 1e12) || !(is[0] > 0.0 && is[0] < 2000.0))
+	if (!sane || ABS (motor.gear) > 100 || motor.wheels_down > LRG_MOTOR_VEHICLE_AXLES * 2 || i < G_N_ELEMENTS (is) || aired >= AIRING || !(metres >= 0.0 && metres < 1e12) || !(is[0] > 0.0 && is[0] < 2000.0))
 	{
 		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "There is no such weather");
 		return FALSE;
@@ -1024,6 +1070,8 @@ read_air (LrgMotorVehicleComponent  *self,
 	self->outside = air;
 	self->aired = aired;
 	self->reading.odometer = metres;
+	if (self->vehicle != NULL)
+		_lrg_motor_vehicle_put_reading (self->vehicle, &motor);
 	return TRUE;
 }
 
