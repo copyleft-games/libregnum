@@ -8,14 +8,14 @@ version: 1
 shape:
   type: union
   children:
-    - {type: box, size: [0.3, 0.0229, 0.115], round: 0.01, location: [0, -0.0133, 0], color: [0.02, 0.02, 0.021]}
-    - {type: box, size: [0.3, 0.0229, 0.115], round: 0.01, location: [0, -0.0399, 0], color: [0.02, 0.02, 0.021]}
-    - {type: box, size: [0.3, 0.0229, 0.115], round: 0.01, location: [0, -0.0665, 0], color: [0.02, 0.02, 0.021]}
-    - {type: box, size: [0.3, 0.0229, 0.115], round: 0.01, location: [0, -0.0931, 0], color: [0.02, 0.02, 0.021]}
-    - {type: box, size: [0.3, 0.0229, 0.115], round: 0.01, location: [0, -0.1197, 0], color: [0.02, 0.02, 0.021]}
+    - {type: box, size: [0.3, 0.0263, 0.115], round: 0.01, location: [0, -0.0153, 0], color: [0.02, 0.02, 0.021]}
+    - {type: box, size: [0.3, 0.0263, 0.115], round: 0.01, location: [0, -0.0459, 0], color: [0.02, 0.02, 0.021]}
+    - {type: box, size: [0.3, 0.0263, 0.115], round: 0.01, location: [0, -0.0765, 0], color: [0.02, 0.02, 0.021]}
+    - {type: box, size: [0.3, 0.0263, 0.115], round: 0.01, location: [0, -0.1071, 0], color: [0.02, 0.02, 0.021]}
+    - {type: box, size: [0.3, 0.0263, 0.115], round: 0.01, location: [0, -0.1377, 0], color: [0.02, 0.02, 0.021]}
     - {type: box, size: [0.32, 0.01, 0.125], location: [0, 0, 0], color: [0.1, 0.1, 0.105]}
-    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.0266, 0], color: [0.1, 0.1, 0.105]}
-    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.0532, 0], color: [0.1, 0.1, 0.105]}
-    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.0798, 0], color: [0.1, 0.1, 0.105]}
-    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.1064, 0], color: [0.1, 0.1, 0.105]}
-    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.133, 0], color: [0.1, 0.1, 0.105]}
+    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.0306, 0], color: [0.1, 0.1, 0.105]}
+    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.0612, 0], color: [0.1, 0.1, 0.105]}
+    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.0918, 0], color: [0.1, 0.1, 0.105]}
+    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.1224, 0], color: [0.1, 0.1, 0.105]}
+    - {type: box, size: [0.32, 0.01, 0.125], location: [0, -0.153, 0], color: [0.1, 0.1, 0.105]}

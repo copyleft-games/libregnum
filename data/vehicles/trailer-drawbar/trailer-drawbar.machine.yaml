@@ -13,7 +13,7 @@ axles:
   - {node: axle-front, at: [0.5, 0.445, 0], hubs: [hub-front-left, hub-front-right], up: 0.08, down: 0.1}
   - {node: axle-rear, at: [-0.5, 0.445, 0], hubs: [hub-rear-left, hub-rear-right], up: 0.08, down: 0.1}
 stretched:
-  - {node: spring-front-left, on: body, from: [0.5, 0.655, -0.4175], to-node: axle-front, to: [0.5, 0.545, -0.4175], length: 0.11}
-  - {node: spring-front-right, on: body, from: [0.5, 0.655, 0.4175], to-node: axle-front, to: [0.5, 0.545, 0.4175], length: 0.11}
-  - {node: spring-rear-left, on: body, from: [-0.5, 0.655, -0.4175], to-node: axle-rear, to: [-0.5, 0.545, -0.4175], length: 0.11}
-  - {node: spring-rear-right, on: body, from: [-0.5, 0.655, 0.4175], to-node: axle-rear, to: [-0.5, 0.545, 0.4175], length: 0.11}
+  - {node: spring-front-left, on: body, from: [0.5, 0.7375, -0.505], to-node: axle-front, to: [0.5, 0.5475, -0.505], length: 0.19}
+  - {node: spring-front-right, on: body, from: [0.5, 0.7375, 0.505], to-node: axle-front, to: [0.5, 0.5475, 0.505], length: 0.19}
+  - {node: spring-rear-left, on: body, from: [-0.5, 0.7375, -0.505], to-node: axle-rear, to: [-0.5, 0.5475, -0.505], length: 0.19}
+  - {node: spring-rear-right, on: body, from: [-0.5, 0.7375, 0.505], to-node: axle-rear, to: [-0.5, 0.5475, 0.505], length: 0.19}

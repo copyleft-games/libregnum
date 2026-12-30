@@ -13,29 +13,22 @@ shape:
       children:
         - type: subtract
           children:
-            - {type: cylinder, radius: 2.3999, height: 0.09, location: [0, 2.3029, 0], rotation: [1.5708, 0, 0]}
-            - {type: cylinder, radius: 2.3869, height: 0.2, location: [0, 2.3029, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.3713, height: 0.08, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.3583, height: 0.2, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
         - {type: box, size: [1.24, 0.6, 0.2], location: [0, -0.2, 0]}
     - type: intersect
       children:
         - type: subtract
           children:
-            - {type: cylinder, radius: 2.4149, height: 0.09, location: [0, 2.3029, 0], rotation: [1.5708, 0, 0]}
-            - {type: cylinder, radius: 2.4019, height: 0.2, location: [0, 2.3029, 0], rotation: [1.5708, 0, 0]}
-        - {type: box, size: [0.992, 0.6, 0.2], location: [0, -0.2, 0]}
+            - {type: cylinder, radius: 1.3863, height: 0.08, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.3733, height: 0.2, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [0.9093, 0.6, 0.2], location: [0, -0.2, 0]}
     - type: intersect
       children:
         - type: subtract
           children:
-            - {type: cylinder, radius: 2.4299, height: 0.09, location: [0, 2.3029, 0], rotation: [1.5708, 0, 0]}
-            - {type: cylinder, radius: 2.4169, height: 0.2, location: [0, 2.3029, 0], rotation: [1.5708, 0, 0]}
-        - {type: box, size: [0.744, 0.6, 0.2], location: [0, -0.2, 0]}
-    - type: intersect
-      children:
-        - type: subtract
-          children:
-            - {type: cylinder, radius: 2.4449, height: 0.09, location: [0, 2.3029, 0], rotation: [1.5708, 0, 0]}
-            - {type: cylinder, radius: 2.4319, height: 0.2, location: [0, 2.3029, 0], rotation: [1.5708, 0, 0]}
-        - {type: box, size: [0.496, 0.6, 0.2], location: [0, -0.2, 0]}
-    - {type: cylinder, radius: 0.034, height: 0.096, location: [0.62, 0.004, 0], rotation: [1.5708, 0, 0]}
-    - {type: cylinder, radius: 0.034, height: 0.096, location: [-0.62, 0.004, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.4013, height: 0.08, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.3883, height: 0.2, location: [0, 1.2063, 0], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [0.5787, 0.6, 0.2], location: [0, -0.2, 0]}
+    - {type: cylinder, radius: 0.032, height: 0.084, location: [0.62, 0.004, 0], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.032, height: 0.084, location: [-0.62, 0.004, 0], rotation: [1.5708, 0, 0]}

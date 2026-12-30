@@ -13,10 +13,10 @@ axles:
     tire: 285/70R19.5
     brake: 9000
     hand_brake: 9000
-    suspension: {kind: solid, spring: leaf, rate: 280000, bump: 6000, rebound: 10000, friction: 1200, track: 2.0, spring_base: 0.835, wheel_mass: 220, travel_up: 0.08, travel_down: 0.10}
+    suspension: {kind: solid, spring: leaf, rate: 280000, bump: 6000, rebound: 10000, friction: 1200, track: 2.0, spring_base: 1.01, wheel_mass: 220, travel_up: 0.08, travel_down: 0.10}
   - along: -0.5
     tire: 285/70R19.5
     brake: 9000
     hand_brake: 9000
-    suspension: {kind: solid, spring: leaf, rate: 280000, bump: 6000, rebound: 10000, friction: 1200, track: 2.0, spring_base: 0.835, wheel_mass: 220, travel_up: 0.08, travel_down: 0.10}
+    suspension: {kind: solid, spring: leaf, rate: 280000, bump: 6000, rebound: 10000, friction: 1200, track: 2.0, spring_base: 1.01, wheel_mass: 220, travel_up: 0.08, travel_down: 0.10}
 brakes: {kind: air}

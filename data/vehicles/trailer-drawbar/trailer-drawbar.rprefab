@@ -300,11 +300,11 @@ nodes:
             visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/axle-front.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: spring-front-left
             guid: 9e0a000b-0000-4000-8000-000000000027
-            transform: {location: [0.5, 0.655, -0.4175], rotation: [0, 0, 0]}
+            transform: {location: [0.5, 0.7375, -0.505], rotation: [0, 0, 0]}
             visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/spring.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: spring-front-right
             guid: 9e0a000b-0000-4000-8000-000000000028
-            transform: {location: [0.5, 0.655, 0.4175], rotation: [0, 0, 0]}
+            transform: {location: [0.5, 0.7375, 0.505], rotation: [0, 0, 0]}
             visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/spring.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: axle-rear
             guid: 9e0a000b-0000-4000-8000-000000000029
@@ -312,11 +312,11 @@ nodes:
             visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/axle-rear.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: spring-rear-left
             guid: 9e0a000b-0000-4000-8000-00000000002a
-            transform: {location: [-0.5, 0.655, -0.4175], rotation: [0, 0, 0]}
+            transform: {location: [-0.5, 0.7375, -0.505], rotation: [0, 0, 0]}
             visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/spring.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: spring-rear-right
             guid: 9e0a000b-0000-4000-8000-00000000002b
-            transform: {location: [-0.5, 0.655, 0.4175], rotation: [0, 0, 0]}
+            transform: {location: [-0.5, 0.7375, 0.505], rotation: [0, 0, 0]}
             visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/spring.mesh.yaml, material: vehicles/common/metal.rmat}
       - name: hub-front-left
         guid: 9e0a000b-0000-4000-8000-00000000002c

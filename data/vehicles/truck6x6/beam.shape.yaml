@@ -3,7 +3,7 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# A walking beam about its end on the middle axle; +X points at its other end.
+# A walking beam about its end on the rear axle; +X points at its other end.
 version: 1
 shape:
   type: union

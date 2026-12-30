@@ -128,10 +128,10 @@
 #         hitch-point
 #       axle-front
 #       axle-2
-#         beam-left
-#         beam-right
 #         prop-shaft-rear
 #       axle-rear
+#         beam-left
+#         beam-right
 #       spring-front-left
 #       spring-front-right
 #       spring-bogie-left
@@ -770,29 +770,30 @@ nodes:
             transform: {location: [-1.3, 0.612, 0]}
             visual: {kind: mesh_asset, asset: vehicles/truck6x6/axle-2.mesh.yaml, material: vehicles/common/metal.rmat}
             children:
-              - name: beam-left
-                guid: 9e0a0008-0000-4000-8000-000000000074
-                transform: {location: [0, -0.02, -0.64], rotation: [0, 3.1416, 0]}
-                visual: {kind: mesh_asset, asset: vehicles/truck6x6/beam.mesh.yaml, material: vehicles/common/metal.rmat}
-              - name: beam-right
-                guid: 9e0a0008-0000-4000-8000-000000000075
-                transform: {location: [0, -0.02, 0.64], rotation: [0, 3.1416, 0]}
-                visual: {kind: mesh_asset, asset: vehicles/truck6x6/beam.mesh.yaml, material: vehicles/common/metal.rmat}
               - name: prop-shaft-rear
-                guid: 9e0a0008-0000-4000-8000-000000000076
+                guid: 9e0a0008-0000-4000-8000-000000000074
                 transform: {location: [-0.18, 0.03, 0], rotation: [0, 0, 3.1416]}
                 visual: {kind: mesh_asset, asset: vehicles/truck6x6/prop-shaft-rear.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: axle-rear
-            guid: 9e0a0008-0000-4000-8000-000000000077
+            guid: 9e0a0008-0000-4000-8000-000000000075
             transform: {location: [-2.7, 0.612, 0]}
             visual: {kind: mesh_asset, asset: vehicles/truck6x6/axle-rear.mesh.yaml, material: vehicles/common/metal.rmat}
+            children:
+              - name: beam-left
+                guid: 9e0a0008-0000-4000-8000-000000000076
+                transform: {location: [0, -0.02, -0.64], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x6/beam.mesh.yaml, material: vehicles/common/metal.rmat}
+              - name: beam-right
+                guid: 9e0a0008-0000-4000-8000-000000000077
+                transform: {location: [0, -0.02, 0.64], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/truck6x6/beam.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: spring-front-left
             guid: 9e0a0008-0000-4000-8000-000000000078
-            transform: {location: [2.4, 0.862, -0.4175], rotation: [0, 0, 0]}
+            transform: {location: [2.4, 0.96, -0.505], rotation: [0, 0, 0]}
             visual: {kind: mesh_asset, asset: vehicles/truck6x6/spring.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: spring-front-right
             guid: 9e0a0008-0000-4000-8000-000000000079
-            transform: {location: [2.4, 0.862, 0.4175], rotation: [0, 0, 0]}
+            transform: {location: [2.4, 0.96, 0.505], rotation: [0, 0, 0]}
             visual: {kind: mesh_asset, asset: vehicles/truck6x6/spring.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: spring-bogie-left
             guid: 9e0a0008-0000-4000-8000-00000000007a
@@ -804,7 +805,7 @@ nodes:
             visual: {kind: mesh_asset, asset: vehicles/truck6x6/spring-bogie.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: prop-shaft-front
             guid: 9e0a0008-0000-4000-8000-00000000007c
-            transform: {location: [0.64, 0.78, 0.12], rotation: [0, 0, -0.0894]}
+            transform: {location: [0.64, 0.78, 0.12], rotation: [0, 0, -0.0997]}
             visual: {kind: mesh_asset, asset: vehicles/truck6x6/prop-shaft-front.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: prop-shaft-2
             guid: 9e0a0008-0000-4000-8000-00000000007d

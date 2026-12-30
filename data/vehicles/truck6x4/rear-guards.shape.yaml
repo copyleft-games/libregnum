@@ -20,9 +20,9 @@ shape:
                   radius: 0.622
                   height: 0.62
                   round: 0.006
-                  location: [-1.45, 0.545, 0.935]
+                  location: [-1.45, 0.58, 0.935]
                   rotation: [1.5708, 0, 0]
-                - {type: cylinder, radius: 0.61, height: 0.8, location: [-1.45, 0.545, 0.935], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.61, height: 0.8, location: [-1.45, 0.58, 0.935], rotation: [1.5708, 0, 0]}
             - {type: plane, normal: [0, -1, 0], offset: -0.65}
             - {type: plane, normal: [-1, 0, 0], offset: 2.115}
         - type: intersect
@@ -33,15 +33,15 @@ shape:
                   radius: 0.622
                   height: 0.62
                   round: 0.006
-                  location: [-2.8, 0.545, 0.935]
+                  location: [-2.8, 0.58, 0.935]
                   rotation: [1.5708, 0, 0]
-                - {type: cylinder, radius: 0.61, height: 0.8, location: [-2.8, 0.545, 0.935], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.61, height: 0.8, location: [-2.8, 0.58, 0.935], rotation: [1.5708, 0, 0]}
             - {type: plane, normal: [0, -1, 0], offset: -0.65}
             - {type: plane, normal: [1, 0, 0], offset: -2.135}
-        - {type: box, size: [0.05, 0.05, 0.36], location: [-1.45, 1.105, 0.6]}
-        - {type: box, size: [0.05, 0.05, 0.36], location: [-2.8, 1.105, 0.6]}
-        - {type: box, size: [0.05, 0.16, 0.05], location: [-1.45, 1.045, 0.4175]}
-        - {type: box, size: [0.05, 0.16, 0.05], location: [-2.8, 1.045, 0.4175]}
+        - {type: box, size: [0.05, 0.04, 0.245], location: [-1.45, 1.18, 0.515]}
+        - {type: box, size: [0.05, 0.04, 0.245], location: [-2.8, 1.18, 0.515]}
+        - {type: box, size: [0.05, 0.24, 0.05], location: [-1.45, 1.08, 0.4175]}
+        - {type: box, size: [0.05, 0.24, 0.05], location: [-2.8, 1.08, 0.4175]}
     - type: mirror
       axis: z
       children:

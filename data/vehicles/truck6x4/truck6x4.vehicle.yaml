@@ -19,7 +19,7 @@ axles:
     tire: 315/80R22.5
     steer: 0.75
     brake: 15000
-    suspension: {kind: solid, spring: leaf, rate: 250000, bump: 13000, rebound: 21000, anti_roll: 100000, friction: 1500, track: 2.05, spring_base: 0.835, wheel_mass: 350, travel_up: 0.10, travel_down: 0.12}
+    suspension: {kind: solid, spring: leaf, rate: 250000, bump: 13000, rebound: 21000, anti_roll: 100000, friction: 1500, track: 2.05, spring_base: 1.01, wheel_mass: 350, travel_up: 0.10, travel_down: 0.12}
   - along: -1.45
     paired: true
     twin: 0.34

@@ -343,7 +343,7 @@ What meets the ground.
 | =axles=: =node=, =at=, =hubs= | a solid axle, its middle, and the hubs at its ends |
 | =axles=: =up=, =down= | how far it goes from the model; the same as =travel_up= and =travel_down= of the vehicle file |
 | =stretched=: =node=, =on=, =from= | a part from the body to an axle, about its end on the body |
-| =stretched=: =to-node=, =to=, =length= | its other end, and how far that is as modelled |
+| =stretched=: =to-node=, =to=, =length= | its other end, and how far that is as modelled; =to= is a place in the machine, and =to-node= an axle, or another stretched part that is not turned as modelled |
 | =stretched=: =aims= | its +X points at the other end: turn it there. Without it, it is a spring: scale it along Y by the present length through =length= |
 | =stretched=: =turns= | a shaft that turns about its X with the wheels |
 | =winch=: =drum=, =hook=, =fairlead=, =drum-radius= | the nodes, where the rope leaves, and the middle of the rope on the drum |

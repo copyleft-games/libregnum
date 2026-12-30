@@ -55,66 +55,43 @@ shape:
                                         - type: union
                                           children:
                                             - type: union
-                                              rotation: [0, 0, -0.0982]
+                                              rotation: [0, 0, 0]
                                               children:
-                                                - {type: box, size: [0.054, 0.0742, 0.128], round: 0.005, location: [0.603, 0, 0.1175], rotation: [0, 0, 0]}
+                                                - {type: box, size: [0.054, 0.0717, 0.2055], round: 0.005, location: [0.603, 0, 0.0848], rotation: [0, 0, 0]}
                                             - type: union
-                                              rotation: [0, 0, -0.0589]
+                                              rotation: [0, 0, 0]
                                               children:
-                                                - {type: box, size: [0.054, 0.0643, 0.078], round: 0.005, location: [0.603, 0, 0.046], rotation: [0.42, 0, 0]}
+                                                - {type: box, size: [0.11, 0.0717, 0.026], round: 0.005, location: [0.56, 0, 0.1685], rotation: [0, -0.34, 0]}
                                             - type: union
-                                              rotation: [0, 0, -0.0982]
+                                              rotation: [0, 0, 0.1963]
                                               children:
-                                                - &part0
-                                                  type: box
-                                                  size: [0.105, 0.0619, 0.022]
-                                                  round: 0.005
-                                                  location: [0.556, 0, 0.1675]
-                                                  rotation: [0, -0.36, 0]
+                                                - {type: box, size: [0.054, 0.0717, 0.2055], round: 0.005, location: [0.603, 0, 0.0848], rotation: [0, 0, 0]}
+                                            - type: union
+                                              rotation: [0, 0, 0.1963]
+                                              children:
+                                                - {type: box, size: [0.11, 0.0717, 0.026], round: 0.005, location: [0.56, 0, 0.1685], rotation: [0, -0.34, 0]}
+                                            - type: union
+                                              rotation: [0, 0, -0.1963]
+                                              children:
+                                                - {type: box, size: [0.054, 0.0717, 0.2055], round: 0.005, location: [0.603, 0, 0.0848], rotation: [0, 0, 0]}
+                                            - type: union
+                                              rotation: [0, 0, -0.1963]
+                                              children:
+                                                - {type: box, size: [0.11, 0.0717, 0.026], round: 0.005, location: [0.56, 0, 0.1685], rotation: [0, -0.34, 0]}
                                             - type: union
                                               rotation: [0, 0, 0.0982]
                                               children:
-                                                - {type: box, size: [0.054, 0.0742, 0.104], round: 0.005, location: [0.603, 0, 0.1295], rotation: [0, 0, 0]}
-                                            - type: union
-                                              rotation: [0, 0, 0.0589]
-                                              children:
-                                                - {type: box, size: [0.054, 0.0643, 0.078], round: 0.005, location: [0.603, 0, 0.046], rotation: [0.42, 0, 0]}
+                                                - {type: box, size: [0.054, 0.0717, 0.2055], round: 0.005, location: [0.603, 0, -0.0848], rotation: [0, 0, 0]}
                                             - type: union
                                               rotation: [0, 0, 0.0982]
                                               children:
-                                                - *part0
+                                                - {type: box, size: [0.11, 0.0717, 0.026], round: 0.005, location: [0.56, 0, -0.1685], rotation: [0, 0.34, 0]}
                                             - type: union
-                                              rotation: [0, 0, -0.1689]
+                                              rotation: [0, 0, -0.0982]
                                               children:
-                                                - {type: box, size: [0.054, 0.0742, 0.128], round: 0.005, location: [0.603, 0, -0.1175], rotation: [0, 0, 0]}
+                                                - {type: box, size: [0.054, 0.0717, 0.2055], round: 0.005, location: [0.603, 0, -0.0848], rotation: [0, 0, 0]}
                                             - type: union
-                                              rotation: [0, 0, -0.0589]
+                                              rotation: [0, 0, -0.0982]
                                               children:
-                                                - &part1
-                                                  type: box
-                                                  size: [0.054, 0.0643, 0.078]
-                                                  round: 0.005
-                                                  location: [0.603, 0, -0.046]
-                                                  rotation: [-0.42, 0, 0]
-                                            - type: union
-                                              rotation: [0, 0, -0.1689]
-                                              children:
-                                                - &part2
-                                                  type: box
-                                                  size: [0.105, 0.0619, 0.022]
-                                                  round: 0.005
-                                                  location: [0.556, 0, -0.1675]
-                                                  rotation: [0, 0.36, 0]
-                                            - type: union
-                                              rotation: [0, 0, 0.1689]
-                                              children:
-                                                - {type: box, size: [0.054, 0.0742, 0.104], round: 0.005, location: [0.603, 0, -0.1295], rotation: [0, 0, 0]}
-                                            - type: union
-                                              rotation: [0, 0, 0.0589]
-                                              children:
-                                                - *part1
-                                            - type: union
-                                              rotation: [0, 0, 0.1689]
-                                              children:
-                                                - *part2
+                                                - {type: box, size: [0.11, 0.0717, 0.026], round: 0.005, location: [0.56, 0, -0.1685], rotation: [0, 0.34, 0]}
     - {type: cylinder, radius: 0.25, height: 0.75, location: [0, 0, 0], rotation: [1.5708, 0, 0]}

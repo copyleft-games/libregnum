@@ -39,9 +39,9 @@ shape:
         - type: mirror
           axis: z
           children:
-            - {type: box, size: [0.17, 0.045, 0.13], round: 0.008, location: [2.4, 0.61, 0.4175]}
-            - {type: capsule, from: [2.334, 0.62, 0.3635], to: [2.334, 0.43, 0.3635], radius: 0.011}
-            - {type: capsule, from: [2.334, 0.62, 0.4715], to: [2.334, 0.43, 0.4715], radius: 0.011}
-            - {type: capsule, from: [2.466, 0.62, 0.3635], to: [2.466, 0.43, 0.3635], radius: 0.011}
-            - {type: capsule, from: [2.466, 0.62, 0.4715], to: [2.466, 0.43, 0.4715], radius: 0.011}
-            - {type: box, size: [0.18, 0.03, 0.14], round: 0.006, location: [2.4, 0.385, 0.4175]}
+            - {type: box, size: [0.17, 0.045, 0.13], round: 0.008, location: [2.4, 0.61, 0.505]}
+            - {type: capsule, from: [2.334, 0.665, 0.451], to: [2.334, 0.43, 0.451], radius: 0.011}
+            - {type: capsule, from: [2.334, 0.665, 0.559], to: [2.334, 0.43, 0.559], radius: 0.011}
+            - {type: capsule, from: [2.466, 0.665, 0.451], to: [2.466, 0.43, 0.451], radius: 0.011}
+            - {type: capsule, from: [2.466, 0.665, 0.559], to: [2.466, 0.43, 0.559], radius: 0.011}
+            - {type: box, size: [0.18, 0.03, 0.14], round: 0.006, location: [2.4, 0.385, 0.505]}
