@@ -321,14 +321,15 @@ paint (LrgGaugeComponent *self)
 	const gint   wide = ratio > 1.0f ? MAX ((gint) ((gfloat) self->pixels / ratio), 8) : (gint) self->pixels;
 	const gint   high = ratio > 1.0f ? (gint) self->pixels : MAX ((gint) ((gfloat) self->pixels * ratio), 8);
 	const Color  none = { 0, 0, 0, 0 };
-	GrlTexture  *texture;
+	g_autoptr(GrlTexture) texture = NULL;
 
 	if (self->set == NULL || !IsWindowReady ())
 		return FALSE;
 	if (self->target != NULL)
 	{
-		texture = grl_render_texture_get_texture (self->target);
-		if (grl_texture_get_width (texture) != wide || grl_texture_get_height (texture) != high)
+		g_autoptr(GrlTexture) was = grl_render_texture_get_texture (self->target);
+
+		if (grl_texture_get_width (was) != wide || grl_texture_get_height (was) != high)
 			g_clear_object (&self->target);
 	}
 	if (self->target == NULL)

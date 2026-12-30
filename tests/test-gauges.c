@@ -655,8 +655,9 @@ test_picture (void)
 	lrg_camera3d_set_fovy (camera, 45.0f);
 	for (round = 0; round < 2; round++)
 	{
-		g_autoptr(GrlImage) image = NULL;
-		gint                x, y;
+		g_autoptr(GrlImage)   image = NULL;
+		g_autoptr(GrlTexture) seen = NULL;
+		gint                  x, y;
 
 		for (frame = 0; frame < 40; frame++)
 		{
@@ -668,7 +669,8 @@ test_picture (void)
 			lrg_world3d_renderer_render (renderer, world, camera, canvas, 0, 0);
 			grl_window_end_drawing (window);
 		}
-		image = grl_texture_to_image (grl_render_texture_get_texture (canvas));
+		seen = grl_render_texture_get_texture (canvas);
+		image = grl_texture_to_image (seen);
 		for (y = 0; y < 256; y++)
 			for (x = 0; x < 256; x++)
 			{
