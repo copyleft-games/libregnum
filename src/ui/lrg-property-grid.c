@@ -40,8 +40,8 @@
  * numbers: LrgSpinBox (drag to scrub) inside a private frame that
  * observes the press so a scrub is one gesture and Escape cancels it;
  * booleans: LrgCheckbox; strings: LrgTextInput or LrgTextEditor
- * (multiline) or LrgComboBox (enum-strings); enums: LrgComboBox; flags:
- * a check box per flag; colours: LrgColorPicker in popup mode; vectors:
+ * (multiline) or LrgComboBox (enum-strings) or a check box per name
+ * (string-set); enums: LrgComboBox; flags: a check box per flag; colours: LrgColorPicker in popup mode; vectors:
  * LrgVectorEdit; curves: LrgCurveEdit; gradients: LrgGradientEdit;
  * references: a drop-down (or a label for objects) with pick and clear
  * buttons; arrays: an LrgExpander of element rows with move, remove and
@@ -1972,6 +1972,8 @@ static LrgWidget *factory_enum_strings (LrgPropertyRow *row, gpointer user_data)
 static LrgWidget *factory_color (LrgPropertyRow *row, gpointer user_data);
 static LrgWidget *factory_reference (LrgPropertyRow *row, gpointer user_data);
 
+static LrgWidget * factory_string_set (LrgPropertyRow *row, gpointer user_data);
+
 static LrgWidget *
 factory_string (LrgPropertyRow *row,
                 gpointer        user_data)
@@ -1984,6 +1986,8 @@ factory_string (LrgPropertyRow *row,
 	lrg_property_hint_split (hint, &kind, NULL);
 	if (g_strcmp0 (kind, "enum-strings") == 0)
 		return factory_enum_strings (row, user_data);
+	if (g_strcmp0 (kind, "string-set") == 0)
+		return factory_string_set (row, user_data);
 	if (g_strcmp0 (kind, "color") == 0)
 		return factory_color (row, user_data);
 	if (g_strcmp0 (kind, "node-ref") == 0 || g_strcmp0 (kind, "asset") == 0 || g_strcmp0 (kind, "object-ref") == 0)
@@ -2176,6 +2180,95 @@ factory_flags (LrgPropertyRow *row,
 		g_object_unref (check);
 	}
 	g_signal_connect_object (row, "sync", G_CALLBACK (flags_sync), box, G_CONNECT_SWAPPED);
+	return LRG_WIDGET (box);
+}
+
+/* ---- string-set: a list of names, a check box for each ------------------- */
+
+/* Whether the list @value has @name; "all" has every one. */
+static gboolean
+string_set_has (const gchar *value,
+                const gchar *name)
+{
+	g_auto(GStrv) names = g_strsplit_set (value, ", ", -1);
+
+	return g_strv_contains ((const gchar *const *) names, name) || g_strv_contains ((const gchar *const *) names, "all");
+}
+
+static void
+string_set_sync (LrgWidget      *box,
+                 LrgPropertyRow *row)
+{
+	g_auto(GValue)  v = G_VALUE_INIT;
+	const gchar    *text = NULL;
+	GList          *l;
+
+	if (!row->mixed && lrg_property_row_get_value (row, &v) && G_VALUE_HOLDS_STRING (&v))
+		text = g_value_get_string (&v);
+	for (l = lrg_container_get_children (LRG_CONTAINER (box)); l != NULL; l = l->next)
+	{
+		const gboolean said = text != NULL && *text != '\0';
+
+		lrg_checkbox_set_checked (LRG_CHECKBOX (l->data), said && string_set_has (text, lrg_checkbox_get_label (LRG_CHECKBOX (l->data))));
+		/* nothing is said of any */
+		lrg_checkbox_set_inconsistent (LRG_CHECKBOX (l->data), !said);
+	}
+}
+
+/* Writes the names that are checked: "all" for every one, "none" for no one. */
+static void
+on_string_set_toggled (LrgCheckbox *check,
+                       gboolean     checked,
+                       gpointer     user_data)
+{
+	LrgPropertyRow   *row = LRG_PROPERTY_ROW (user_data);
+	LrgContainer     *box = lrg_widget_get_parent (LRG_WIDGET (check));
+	g_autoptr(GString) text = g_string_new (NULL);
+	g_auto(GValue)    v = G_VALUE_INIT;
+	guint             n = 0;
+	guint             on = 0;
+	GList            *l;
+
+	if (box == NULL)
+		return;
+	for (l = lrg_container_get_children (box); l != NULL; l = l->next, n++)
+	{
+		LrgCheckbox *other = LRG_CHECKBOX (l->data);
+
+		if (other == check ? !checked : !lrg_checkbox_get_checked (other) || lrg_checkbox_get_inconsistent (other))
+			continue;
+		g_string_append_printf (text, "%s%s", on > 0 ? ", " : "", lrg_checkbox_get_label (other));
+		on++;
+	}
+	g_value_init (&v, G_TYPE_STRING);
+	g_value_set_string (&v, on == 0 ? "none" : on == n ? "all" : text->str);
+	lrg_property_row_apply_value (row, &v);
+}
+
+static LrgWidget *
+factory_string_set (LrgPropertyRow *row,
+                    gpointer        user_data)
+{
+	LrgVBox          *box = lrg_vbox_new ();
+	g_autofree gchar *arg = NULL;
+	g_auto(GStrv)     items = NULL;
+	guint             i;
+
+	lrg_property_hint_split (lrg_property_info_get_hint (row->info), NULL, &arg);
+	items = g_strsplit (arg != NULL ? arg : "", ",", -1);
+	for (i = 0; items[i] != NULL; i++)
+	{
+		LrgCheckbox *check;
+
+		if (*g_strstrip (items[i]) == '\0')
+			continue;
+		check = lrg_checkbox_new (items[i]);
+		g_signal_connect_object (check, "toggled", G_CALLBACK (on_string_set_toggled), row, 0);
+		lrg_container_add_child (LRG_CONTAINER (box), LRG_WIDGET (check));
+		g_object_unref (check);
+	}
+	lrg_property_row_set_shows_mixed (row, TRUE);
+	g_signal_connect_object (row, "sync", G_CALLBACK (string_set_sync), box, G_CONNECT_SWAPPED);
 	return LRG_WIDGET (box);
 }
 
@@ -2967,7 +3060,7 @@ hint_fits (const gchar *kind,
 		       f == G_TYPE_INT64 || f == G_TYPE_UINT64 || f == G_TYPE_LONG || f == G_TYPE_ULONG ||
 		       f == G_TYPE_CHAR || f == G_TYPE_UCHAR || vector_size (type) > 0 ||
 		       g_type_is_a (type, LRG_TYPE_KEYFRAME_CURVE);
-	if (g_strcmp0 (kind, "multiline") == 0 || g_strcmp0 (kind, "enum-strings") == 0)
+	if (g_strcmp0 (kind, "multiline") == 0 || g_strcmp0 (kind, "enum-strings") == 0 || g_strcmp0 (kind, "string-set") == 0)
 		return type == G_TYPE_STRING;
 	if (g_strcmp0 (kind, "curve") == 0)
 		return g_type_is_a (type, LRG_TYPE_KEYFRAME_CURVE);
