@@ -731,6 +731,7 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-tire.h \
 	src/automotive/lrg-drive-aids.h \
 	src/automotive/lrg-motor-vehicle.h \
+	src/automotive/lrg-track-drive.h \
 	src/ground/lrg-ground.h \
 	src/ground/lrg-ground-wheel.h \
 	src/ground/lrg-ground-tool.h \
@@ -2084,6 +2085,7 @@ SOURCES := \
 	src/automotive/lrg-tire.c \
 	src/automotive/lrg-drive-aids.c \
 	src/automotive/lrg-motor-vehicle.c \
+	src/automotive/lrg-track-drive.c \
 	src/ground/lrg-ground.c \
 	src/ground/lrg-ground-wheel.c \
 	src/ground/lrg-ground-tool.c \
