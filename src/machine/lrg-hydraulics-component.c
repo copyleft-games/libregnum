@@ -19,6 +19,7 @@
 #include "../physics/lrg-body-state-private.h"
 #include "../physics/lrg-contact-solver.h"
 #include "../physics/lrg-dynamics.h"
+#include "../physics/lrg-dynamics-private.h"
 #include "../physics/lrg-joint-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
@@ -26,6 +27,7 @@
 #include "../save/lrg-saveable.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/lrg-entity3d.h"
+#include "../world3d/lrg-look-private.h"
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-hydraulics-component.h"
@@ -37,6 +39,7 @@
 #define OPEN_AT       20e5          /* Pa across a lever at its most speed; a guess */
 #define THROUGH       0.6           /* of a hole */
 #define FROM_ENDS     0.003         /* m that it keeps off its own ends */
+#define ROUNDS        24u           /* more of the solver: a push of 40 t goes through arms of 1 t */
 #define MOST_JOINTS   4096u
 #define MOST          48u           /* cylinders of a circuit: each has two lines, a tank and a feed more */
 
@@ -314,30 +317,10 @@ static GParamSpec *cylinder_properties[N_CYLINDER_PROPS];
 /* ---- a cylinder ---- */
 
 static LrgEntity3D *
-find_in (LrgEntity3D *from,
-         const gchar *name)
-{
-	return g_strcmp0 (lrg_entity3d_get_name (from), name) == 0 ? from : lrg_entity3d_find_child (from, name, TRUE);
-}
-
-/* The entity at its other end: the nearest one of that name, so that a machine can be in a
- * level twice */
-static LrgEntity3D *
 find_other (LrgCylinderComponent *self,
             LrgWorld3D           *world)
 {
-	LrgEntity3D *above = lrg_component_get_entity (LRG_COMPONENT (self));
-
-	if (self->to == NULL || self->to[0] == '\0')
-		return NULL;
-	for (; above != NULL; above = lrg_entity3d_get_parent (above))
-	{
-		LrgEntity3D *is = find_in (above, self->to);
-
-		if (is != NULL)
-			return is;
-	}
-	return lrg_world3d_find_by_name (world, self->to);
+	return _lrg_world3d_find_near (world, lrg_component_get_entity (LRG_COMPONENT (self)), self->to);
 }
 
 static guint
@@ -578,6 +561,7 @@ add_cylinder (LrgHydraulicsComponent *self,
 	if (error == NULL)
 	{
 		(void) lrg_physics_constraint_set_bodies (LRG_PHYSICS_CONSTRAINT (is->push), is->bodies[0], is->bodies[1]);
+		_lrg_physics_constraint_set_rounds (LRG_PHYSICS_CONSTRAINT (is->push), ROUNDS);
 		(void) lrg_dynamics_world_add_constraint (self->physics, LRG_PHYSICS_CONSTRAINT (is->push), NULL, &error);
 	}
 	if (error != NULL)
@@ -793,58 +777,15 @@ client_pre_step (GObject          *client,
 	}
 }
 
-/* Its x to the other end, and its z as near as can be to where it was: that is the pin */
 static void
 put_look (LrgEntity3D  *entity,
           const gfloat *at,
           const gfloat *to)
 {
-	const gfloat right[3] = { 0.0f, 0.0f, 1.0f };
-	gfloat       q[4], x[3], y[3], z[3], size, along;
-	guint        k;
-
 	if (entity == NULL)
 		return;
-	for (k = 0; k < 3u; k++)
-		x[k] = to[k] - at[k];
-	size = sqrtf (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
-	if (!(size > 1e-5f))
-		return;
-	lrg_entity3d_get_world_rotation (entity, q);
-	turn (q, right, FALSE, z);
-	for (k = 0; k < 3u; k++)
-		x[k] /= size;
-	along = x[0] * z[0] + x[1] * z[1] + x[2] * z[2];
-	for (k = 0; k < 3u; k++)
-		z[k] -= along * x[k];
-	size = sqrtf (z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
-	if (size < 1e-3f)
-		return;
-	for (k = 0; k < 3u; k++)
-		z[k] /= size;
-	y[0] = z[1] * x[2] - z[2] * x[1];
-	y[1] = z[2] * x[0] - z[0] * x[2];
-	y[2] = z[0] * x[1] - z[1] * x[0];
-	/* the turn with those three as its axes, from its largest part */
-	{
-		const gfloat parts[4] = { 1.0f + x[0] - y[1] - z[2], 1.0f - x[0] + y[1] - z[2], 1.0f - x[0] - y[1] + z[2], 1.0f + x[0] + y[1] + z[2] };
-		const gfloat sums[4][4] = {
-			{ parts[0], y[0] + x[1], z[0] + x[2], y[2] - z[1] },
-			{ y[0] + x[1], parts[1], z[1] + y[2], z[0] - x[2] },
-			{ z[0] + x[2], z[1] + y[2], parts[2], x[1] - y[0] },
-			{ y[2] - z[1], z[0] - x[2], x[1] - y[0], parts[3] }
-		};
-		guint best = 0;
-
-		for (k = 1; k < 4u; k++)
-			if (parts[k] > parts[best])
-				best = k;
-		size = 0.5f / sqrtf (parts[best]);
-		for (k = 0; k < 4u; k++)
-			q[k] = sums[best][k] * size;
-	}
 	lrg_entity3d_set_world_position (entity, at);
-	lrg_entity3d_set_world_rotation (entity, q);
+	_lrg_entity3d_look (entity, to);
 }
 
 static void

@@ -10,7 +10,7 @@ name: bulldozer
 mass: 18000
 center: [0.12, 0.95, 0]
 joints:
-  - {node: push-frame, on: bulldozer, at: [-0.15, 0.5, 0], axis: [0, 0, 1], limits: [-0.1571, 0.3316], drive: cylinders, speed: 0.35}
+  - {node: push-frame, on: bulldozer, at: [-0.15, 0.5, 0], axis: [0, 0, 1], limits: [-0.1571, 0.3316], drive: cylinders, speed: 0.16}
   - {node: blade, on: push-frame, at: [2.46, 0.46, 0], axis: [1, 0, 0], limits: [-0.1047, 0.1047], drive: cylinders, speed: 0.12}
   - {node: ripper, on: hull, at: [-2, 0.72, 0], axis: [0, 0, 1], limits: [-0.4189, 0.384], drive: cylinders, speed: 0.35}
 cylinders:

@@ -34,6 +34,9 @@
 #define DAMPS  0.35             /* of critical, up and down; a guess */
 #define EAGER  0.12             /* s until a track has the speed that the lever says; a guess */
 #define BELT   0.06             /* of the machine's mass is in each track */
+#define LEARNS 0.2              /* part of what others do to the body that is believed each step: more
+                                 * would swing with a load that is heavier than the machine */
+#define SUDDEN 40.0             /* m/s2 and rad/s2: more than that is a blow and not a load */
 #define SOFT   0.05             /* m/s from which pressing the ground holds it back whole */
 
 /* What lies below a roller */
@@ -88,6 +91,9 @@ struct _LrgTrackDrive
 	gdouble            up[PLACES];
 	gdouble            levers[SIDES];
 	Track              tracks[SIDES];
+	gdouble            others[6];   /* m/s2, rad/s2: what joints and the like did to the body */
+	gdouble            awaits[6];   /* m/s, rad/s that it would have now without them */
+	gboolean           knows;
 
 	LrgDynamicsWorld  *world;
 	guint              body;
@@ -472,11 +478,11 @@ step_inner (LrgTrackDrive *self,
 		track->goes = goes;
 		track->watts += drive * track->belt * seconds;
 	}
-	/* and the body goes on by it */
+	/* and the body goes on by it, and by what hangs on it */
 	for (m = 0; m < 3u; m++)
 	{
-		body->speed[m] += seconds * (body->force[m] * body->light + body->gravity[m]);
-		body->spin[m] += seconds * (body->slack[3u * m] * body->torque[0] + body->slack[3u * m + 1u] * body->torque[1] + body->slack[3u * m + 2u] * body->torque[2]);
+		body->speed[m] += seconds * (body->force[m] * body->light + body->gravity[m] + self->others[m]);
+		body->spin[m] += seconds * (body->slack[3u * m] * body->torque[0] + body->slack[3u * m + 1u] * body->torque[1] + body->slack[3u * m + 2u] * body->torque[2] + self->others[3u + m]);
 	}
 	add (body->place, body->speed, seconds);
 	{
@@ -534,6 +540,26 @@ press (LrgTrackDrive *self,
 	}
 }
 
+/* A blade, an arm or a load hangs on the body by joints, which are solved after the tracks.
+ * What they do is learned from how the body moves other than the tracks alone would have it:
+ * without that a machine that stands creeps, since its tracks hold it where it never is. */
+static void
+learn (LrgTrackDrive *self,
+       const Body    *body,
+       gdouble        dt)
+{
+	guint m;
+
+	for (m = 0; m < 6u; m++)
+	{
+		const gdouble now = m < 3u ? body->speed[m] : body->spin[m - 3u];
+		const gdouble by = self->knows ? (now - self->awaits[m]) / dt : 0.0;
+
+		if (fabs (by) < SUDDEN)
+			self->others[m] = CLAMP (self->others[m] + LEARNS * by, -10.0 * SUDDEN, 10.0 * SUDDEN);
+	}
+}
+
 static void
 before_substep (LrgDynamicsWorld *world,
                 gfloat            dt,
@@ -548,7 +574,11 @@ before_substep (LrgDynamicsWorld *world,
 	guint         side, i, m;
 
 	if (!(dt > 0.0f) || (lrg_dynamics_world_get_sleeping (world, self->body, &sleeps, NULL) && sleeps) || !read_body (self, &body))
+	{
+		self->knows = FALSE;
 		return;
+	}
+	learn (self, &body, dt);
 	feel (self, &body, dt);
 	for (side = 0; side < SIDES; side++)
 	{
@@ -578,6 +608,12 @@ before_substep (LrgDynamicsWorld *world,
 		for (i = 0; i < self->n; i++)
 			self->tracks[side].places[i].load /= dt;
 	}
+	for (m = 0; m < 3u; m++)
+	{
+		self->awaits[m] = body.speed[m];
+		self->awaits[3u + m] = body.spin[m];
+	}
+	self->knows = TRUE;
 	press (self, &body, dt);
 	(void) lrg_dynamics_world_set_allow_sleep (world, self->body, self->levers[0] == 0.0 && self->levers[1] == 0.0, NULL);
 }
@@ -637,6 +673,8 @@ lrg_track_drive_attach (LrgTrackDrive     *self,
 	/* what slows any body a little is no part of a machine */
 	(void) lrg_dynamics_world_set_damping (world, body, 0.0f, 0.0f, NULL);
 	memset (self->tracks, 0, sizeof self->tracks);
+	memset (self->others, 0, sizeof self->others);
+	self->knows = FALSE;
 	return TRUE;
 }
 
@@ -787,6 +825,12 @@ lrg_track_drive_save_state (LrgSimStateful *stateful,
 			lrg_state_buffer_write_double (buffer, track->places[i].j[1]);
 		}
 	}
+	lrg_state_buffer_write_boolean (buffer, self->knows);
+	for (i = 0; i < G_N_ELEMENTS (self->others); i++)
+	{
+		lrg_state_buffer_write_double (buffer, self->others[i]);
+		lrg_state_buffer_write_double (buffer, self->knows ? self->awaits[i] : 0.0);
+	}
 }
 
 static gboolean
@@ -798,8 +842,8 @@ lrg_track_drive_load_state (LrgSimStateful  *stateful,
 	const guint32  version = lrg_state_buffer_read_uint32 (buffer);
 	const guint32  n = lrg_state_buffer_read_uint32 (buffer);
 	Track          tracks[SIDES];
-	gdouble        levers[SIDES];
-	gboolean       sane = TRUE;
+	gdouble        levers[SIDES], others[6], awaits[6];
+	gboolean       sane = TRUE, knows;
 	guint          side, i;
 
 	if (!lrg_state_buffer_check (buffer, error))
@@ -827,6 +871,13 @@ lrg_track_drive_load_state (LrgSimStateful  *stateful,
 			track->places[i].near = TRUE;
 		}
 	}
+	knows = lrg_state_buffer_read_boolean (buffer);
+	for (i = 0; i < G_N_ELEMENTS (others); i++)
+	{
+		others[i] = lrg_state_buffer_read_double (buffer);
+		awaits[i] = lrg_state_buffer_read_double (buffer);
+		sane = sane && fabs (others[i]) <= 1e4 && fabs (awaits[i]) <= 1e4;
+	}
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	if (!sane)
@@ -836,6 +887,9 @@ lrg_track_drive_load_state (LrgSimStateful  *stateful,
 	}
 	memcpy (self->tracks, tracks, sizeof tracks);
 	memcpy (self->levers, levers, sizeof levers);
+	memcpy (self->others, others, sizeof others);
+	memcpy (self->awaits, awaits, sizeof awaits);
+	self->knows = knows;
 	return TRUE;
 }
 

@@ -748,6 +748,7 @@
 #include "automotive/lrg-motor-vehicle.h"
 #include "automotive/lrg-track-drive.h"
 #include "automotive/lrg-track-drive-component.h"
+#include "automotive/lrg-machine-parts-component.h"
 #include "ground/lrg-ground.h"
 #include "ground/lrg-ground-wheel.h"
 #include "ground/lrg-ground-tool.h"

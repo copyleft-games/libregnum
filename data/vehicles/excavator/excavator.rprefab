@@ -39,7 +39,9 @@
 #       roller-right-7
 #       roller-right-8
 #     track-left
+#       shoe-left
 #     track-right
+#       shoe-right
 #     upper
 #       upper-trim
 #       counterweight
@@ -84,8 +86,11 @@
 #           stick-trim
 #           bucket-rocker
 #             bucket-cylinder-rod
+#             bucket-rocker-pin
 #           bucket
 #             bucket-link
+#             bucket-tool
+#             bucket-eye
 #           stick-cylinder-rod
 #           bucket-cylinder-barrel
 #         boom-cylinder-right-rod
@@ -100,12 +105,14 @@ nodes:
     guid: 9e0a0006-0000-4000-8000-000000000001
     physics:
       body: dynamic
-      mass: 21000
+      mass: 8500
       friction: 0.5
       shapes:
         - {kind: box, half_extents: [1.95, 0.275, 1.45], offset: [0, 0.42, 0]}
-        - {kind: box, half_extents: [1.6, 0.5, 1.35], offset: [-1, 1.65, 0]}
-        - {kind: box, half_extents: [0.9, 0.8, 0.45], offset: [0.14, 2.15, -0.97]}
+    components:
+      - {type: hydraulics3d, props: {flow: 430, pressure: 340, power: 105, tank: 240}}
+      - {type: track-drive3d, props: {length: 2.95, width: 0.6, gauge: 2.38, along: 0, rise: 0.15, rollers: 8, power: 90000, most-speed: 1.5}}
+      - {type: machine-parts3d, props: {file: excavator}}
     children:
       - name: undercarriage
         guid: 9e0a0006-0000-4000-8000-000000000002
@@ -207,231 +214,306 @@ nodes:
             guid: 9e0a0006-0000-4000-8000-00000000001a
             transform: {location: [-1.26, 0.25, 1.19]}
             visual: {kind: mesh_asset, asset: vehicles/excavator/roller.mesh.yaml, material: vehicles/common/paint-dark.rmat}
-      # empty: the shoes of this chain go here
+      # the first shoe of this chain; machine-parts3d adds the others
       - name: track-left
         guid: 9e0a0006-0000-4000-8000-00000000001b
-      # empty: the shoes of this chain go here
+        children:
+          - name: shoe-left
+            guid: 9e0a0006-0000-4000-8000-00000000001c
+            transform: {location: [-2.0147, 0.2297, -1.19], rotation: [0, 0, 2.4165]}
+            visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+      # the first shoe of this chain; machine-parts3d adds the others
       - name: track-right
-        guid: 9e0a0006-0000-4000-8000-00000000001c
-      - name: upper
         guid: 9e0a0006-0000-4000-8000-00000000001d
+        children:
+          - name: shoe-right
+            guid: 9e0a0006-0000-4000-8000-00000000001e
+            transform: {location: [-2.0147, 0.2297, 1.19], rotation: [0, 0, 2.4165]}
+            visual: {kind: mesh_asset, asset: vehicles/excavator/track-shoe.mesh.yaml, material: vehicles/common/track.rmat}
+      - name: upper
+        guid: 9e0a0006-0000-4000-8000-00000000001f
         transform: {location: [0, 1.04, 0]}
         visual: {kind: mesh_asset, asset: vehicles/excavator/upper.mesh.yaml, material: vehicles/common/paint-machine.rmat}
+        physics:
+          body: dynamic
+          mass: 8900
+          friction: 0.5
+          shapes:
+            - {kind: box, half_extents: [1.6, 0.5, 1.35], offset: [-1, 0.61, 0]}
+            - {kind: box, half_extents: [0.9, 0.8, 0.45], offset: [0.14, 1.11, -0.97]}
+        components:
+          - {type: joint3d, props: {kind: hinge, target-name: undercarriage, collide: false, axis-x: 0, axis-y: -1, axis-z: 0, motor-velocity: 0, motor-max-force: 90000}}
         children:
           - name: upper-trim
-            guid: 9e0a0006-0000-4000-8000-00000000001e
+            guid: 9e0a0006-0000-4000-8000-000000000020
             visual: {kind: mesh_asset, asset: vehicles/excavator/upper-trim.mesh.yaml, material: vehicles/common/trim.rmat}
           - name: counterweight
-            guid: 9e0a0006-0000-4000-8000-00000000001f
+            guid: 9e0a0006-0000-4000-8000-000000000021
             visual: {kind: mesh_asset, asset: vehicles/excavator/counterweight.mesh.yaml, material: vehicles/common/paint-dark.rmat}
           - name: exhaust-pipe
-            guid: 9e0a0006-0000-4000-8000-000000000020
+            guid: 9e0a0006-0000-4000-8000-000000000022
             visual: {kind: mesh_asset, asset: vehicles/excavator/exhaust-pipe.mesh.yaml, material: vehicles/common/metal.rmat}
             children:
               # the open end; gas leaves along +X of this node
               - name: exhaust
-                guid: 9e0a0006-0000-4000-8000-000000000021
+                guid: 9e0a0006-0000-4000-8000-000000000023
                 transform: {location: [-1.47, 1.85, 0.7], rotation: [0, 0, 2.36]}
           - name: cab
-            guid: 9e0a0006-0000-4000-8000-000000000022
+            guid: 9e0a0006-0000-4000-8000-000000000024
             transform: {location: [0, -1.04, 0]}
             visual: {kind: mesh_asset, asset: vehicles/excavator/cab.mesh.yaml, material: vehicles/common/paint-machine.rmat}
             children:
               - name: cab-seals
-                guid: 9e0a0006-0000-4000-8000-000000000023
+                guid: 9e0a0006-0000-4000-8000-000000000025
                 visual: {kind: mesh_asset, asset: vehicles/excavator/cab-seals.mesh.yaml, material: vehicles/common/trim.rmat}
               - name: cab-interior
-                guid: 9e0a0006-0000-4000-8000-000000000024
+                guid: 9e0a0006-0000-4000-8000-000000000026
                 visual: {kind: mesh_asset, asset: vehicles/excavator/cab-interior.mesh.yaml, material: vehicles/common/trim.rmat}
               - name: seat
-                guid: 9e0a0006-0000-4000-8000-000000000025
+                guid: 9e0a0006-0000-4000-8000-000000000027
                 transform: {location: [-0.08, 1.93, -0.97]}
                 visual: {kind: mesh_asset, asset: vehicles/common/seat.mesh.yaml, material: vehicles/common/cloth.rmat}
               # where the hips of the driver belong
               - name: driver
-                guid: 9e0a0006-0000-4000-8000-000000000026
+                guid: 9e0a0006-0000-4000-8000-000000000028
                 transform: {location: [-0.08, 1.93, -0.97]}
               - name: lever-left
-                guid: 9e0a0006-0000-4000-8000-000000000027
+                guid: 9e0a0006-0000-4000-8000-000000000029
                 transform: {location: [0.28, 2.12, -1.33], rotation: [0, 0, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/excavator/lever.mesh.yaml, material: vehicles/common/trim.rmat}
               - name: lever-right
-                guid: 9e0a0006-0000-4000-8000-000000000028
+                guid: 9e0a0006-0000-4000-8000-00000000002a
                 transform: {location: [0.28, 2.12, -0.61], rotation: [0, 0, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/excavator/lever.mesh.yaml, material: vehicles/common/trim.rmat}
               - name: monitor
-                guid: 9e0a0006-0000-4000-8000-000000000029
+                guid: 9e0a0006-0000-4000-8000-00000000002b
                 transform: {location: [0.54, 2.23, -0.64], rotation: [0, 0, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/excavator/monitor.mesh.yaml, material: vehicles/common/trim.rmat}
                 children:
                   - name: gauge-screen
-                    guid: 9e0a0006-0000-4000-8000-00000000002a
+                    guid: 9e0a0006-0000-4000-8000-00000000002c
                     transform: {location: [-0.0185, 0.0038, -0.0068], rotation: [0, 0.35, -0.2]}
                     visual: {kind: primitive, primitive: cube, material: vehicles/common/gauge.rmat, params: {size_x: 0.003, size_y: 0.135, size_z: 0.205}}
               - name: door-left
-                guid: 9e0a0006-0000-4000-8000-00000000002b
+                guid: 9e0a0006-0000-4000-8000-00000000002d
                 transform: {location: [-0.02, 2, -1.4]}
                 visual: {kind: mesh_asset, asset: vehicles/excavator/door-left.mesh.yaml, material: vehicles/common/paint-machine.rmat}
                 children:
                   - name: door-seals
-                    guid: 9e0a0006-0000-4000-8000-00000000002c
+                    guid: 9e0a0006-0000-4000-8000-00000000002e
                     visual: {kind: mesh_asset, asset: vehicles/excavator/door-seals.mesh.yaml, material: vehicles/common/trim.rmat}
                   - name: window-door
-                    guid: 9e0a0006-0000-4000-8000-00000000002d
+                    guid: 9e0a0006-0000-4000-8000-00000000002f
                     visual: {kind: mesh_asset, asset: vehicles/excavator/window-door.mesh.yaml, material: vehicles/common/glass.rmat}
                   - name: window-door-low
-                    guid: 9e0a0006-0000-4000-8000-00000000002e
+                    guid: 9e0a0006-0000-4000-8000-000000000030
                     visual: {kind: mesh_asset, asset: vehicles/excavator/window-door-low.mesh.yaml, material: vehicles/common/glass.rmat}
               - name: windscreen
-                guid: 9e0a0006-0000-4000-8000-00000000002f
+                guid: 9e0a0006-0000-4000-8000-000000000031
                 visual: {kind: mesh_asset, asset: vehicles/excavator/windscreen.mesh.yaml, material: vehicles/common/glass.rmat}
               - name: window-front-low
-                guid: 9e0a0006-0000-4000-8000-000000000030
+                guid: 9e0a0006-0000-4000-8000-000000000032
                 visual: {kind: mesh_asset, asset: vehicles/excavator/window-front-low.mesh.yaml, material: vehicles/common/glass.rmat}
               - name: window-side
-                guid: 9e0a0006-0000-4000-8000-000000000031
+                guid: 9e0a0006-0000-4000-8000-000000000033
                 visual: {kind: mesh_asset, asset: vehicles/excavator/window-side.mesh.yaml, material: vehicles/common/glass.rmat}
               - name: window-right
-                guid: 9e0a0006-0000-4000-8000-000000000032
+                guid: 9e0a0006-0000-4000-8000-000000000034
                 visual: {kind: mesh_asset, asset: vehicles/excavator/window-right.mesh.yaml, material: vehicles/common/glass.rmat}
               - name: window-rear
-                guid: 9e0a0006-0000-4000-8000-000000000033
+                guid: 9e0a0006-0000-4000-8000-000000000035
                 visual: {kind: mesh_asset, asset: vehicles/excavator/window-rear.mesh.yaml, material: vehicles/common/glass.rmat}
               - name: cab-trim
-                guid: 9e0a0006-0000-4000-8000-000000000034
+                guid: 9e0a0006-0000-4000-8000-000000000036
                 visual: {kind: mesh_asset, asset: vehicles/excavator/cab-trim.mesh.yaml, material: vehicles/common/trim.rmat}
               - name: beacon
-                guid: 9e0a0006-0000-4000-8000-000000000035
+                guid: 9e0a0006-0000-4000-8000-000000000037
                 transform: {location: [-0.62, 3.01, -1.25], rotation: [0, 0, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/excavator/beacon.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
                 components:
                   - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.45, color-b: 0.04, glow: 1}}
               - name: lamp-cab-left-housing
-                guid: 9e0a0006-0000-4000-8000-000000000036
+                guid: 9e0a0006-0000-4000-8000-000000000038
                 transform: {location: [0.86, 3.03, -1.28], rotation: [0, 0, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/excavator/lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
                 children:
                   - name: lamp-cab-left
-                    guid: 9e0a0006-0000-4000-8000-000000000037
+                    guid: 9e0a0006-0000-4000-8000-000000000039
                     transform: {rotation: [0, 0, 0]}
                     visual: {kind: mesh_asset, asset: vehicles/excavator/lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
                     components:
                       - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
                     children:
                       - name: lamp-cab-left-beam
-                        guid: 9e0a0006-0000-4000-8000-000000000038
+                        guid: 9e0a0006-0000-4000-8000-00000000003a
                         transform: {location: [0.1, 0, 0], rotation: [-0.25, -1.5708, 0]}
                         visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3, range: 30, outer-angle: 65, cast_shadows: false}}
               - name: lamp-cab-right-housing
-                guid: 9e0a0006-0000-4000-8000-000000000039
+                guid: 9e0a0006-0000-4000-8000-00000000003b
                 transform: {location: [0.86, 3.03, -0.66], rotation: [0, 0, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/excavator/lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
                 children:
                   - name: lamp-cab-right
-                    guid: 9e0a0006-0000-4000-8000-00000000003a
+                    guid: 9e0a0006-0000-4000-8000-00000000003c
                     transform: {rotation: [0, 0, 0]}
                     visual: {kind: mesh_asset, asset: vehicles/excavator/lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
                     components:
                       - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
                     children:
                       - name: lamp-cab-right-beam
-                        guid: 9e0a0006-0000-4000-8000-00000000003b
+                        guid: 9e0a0006-0000-4000-8000-00000000003d
                         transform: {location: [0.1, 0, 0], rotation: [-0.25, -1.5708, 0]}
                         visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3, range: 30, outer-angle: 65, cast_shadows: false}}
           - name: lamp-deck-housing
-            guid: 9e0a0006-0000-4000-8000-00000000003c
+            guid: 9e0a0006-0000-4000-8000-00000000003e
             transform: {location: [1.1, 0.69, 1.1], rotation: [0, 0, 0]}
             visual: {kind: mesh_asset, asset: vehicles/excavator/lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
             children:
               - name: lamp-deck
-                guid: 9e0a0006-0000-4000-8000-00000000003d
+                guid: 9e0a0006-0000-4000-8000-00000000003f
                 transform: {rotation: [0, 0, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/excavator/lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
                 components:
                   - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
                 children:
                   - name: lamp-deck-beam
-                    guid: 9e0a0006-0000-4000-8000-00000000003e
+                    guid: 9e0a0006-0000-4000-8000-000000000040
                     transform: {location: [0.1, 0, 0], rotation: [-0.25, -1.5708, 0]}
                     visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3, range: 30, outer-angle: 65, cast_shadows: false}}
           - name: boom
-            guid: 9e0a0006-0000-4000-8000-00000000003f
+            guid: 9e0a0006-0000-4000-8000-000000000041
             transform: {location: [0.15, 0.74, 0]}
             visual: {kind: mesh_asset, asset: vehicles/excavator/boom.mesh.yaml, material: vehicles/common/paint-machine.rmat}
+            physics:
+              body: dynamic
+              mass: 1700
+              friction: 0.5
+              shapes:
+                - {kind: box, half_extents: [1.35, 0.25, 0.205], offset: [0.9625, 0.8328, 0], rotation: [0, 0, 0.7336]}
+                - {kind: box, half_extents: [1.65, 0.25, 0.205], offset: [3.3874, 2.2328, 0], rotation: [0, 0, 0.3536]}
+            components:
+              - {type: joint3d, props: {kind: hinge, target-name: upper, collide: false, axis-x: 0, axis-y: 0, axis-z: -1, limits-enabled: true, limit-min: -1.1519, limit-max: 0.5585}}
             children:
               - name: boom-trim
-                guid: 9e0a0006-0000-4000-8000-000000000040
+                guid: 9e0a0006-0000-4000-8000-000000000042
                 visual: {kind: mesh_asset, asset: vehicles/excavator/boom-trim.mesh.yaml, material: vehicles/common/trim.rmat}
               - name: lamp-boom-housing
-                guid: 9e0a0006-0000-4000-8000-000000000041
+                guid: 9e0a0006-0000-4000-8000-000000000043
                 transform: {location: [2.4048, 1.7348, -0.29], rotation: [0, 0, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/excavator/lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
                 children:
                   - name: lamp-boom
-                    guid: 9e0a0006-0000-4000-8000-000000000042
+                    guid: 9e0a0006-0000-4000-8000-000000000044
                     transform: {rotation: [0, 0, 0]}
                     visual: {kind: mesh_asset, asset: vehicles/excavator/lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
                     components:
                       - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
                     children:
                       - name: lamp-boom-beam
-                        guid: 9e0a0006-0000-4000-8000-000000000043
+                        guid: 9e0a0006-0000-4000-8000-000000000045
                         transform: {location: [0.1, 0, 0], rotation: [-0.25, -1.5708, 0]}
                         visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3, range: 30, outer-angle: 65, cast_shadows: false}}
               - name: lamp-boom-bracket
-                guid: 9e0a0006-0000-4000-8000-000000000044
+                guid: 9e0a0006-0000-4000-8000-000000000046
                 visual: {kind: mesh_asset, asset: vehicles/excavator/lamp-boom-bracket.mesh.yaml, material: vehicles/common/trim.rmat}
               - name: stick
-                guid: 9e0a0006-0000-4000-8000-000000000045
+                guid: 9e0a0006-0000-4000-8000-000000000047
                 transform: {location: [4.9363, 2.85, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/excavator/stick.mesh.yaml, material: vehicles/common/paint-machine.rmat}
+                physics:
+                  body: dynamic
+                  mass: 950
+                  friction: 0.5
+                  shapes:
+                    - {kind: box, half_extents: [1.85, 0.18, 0.145], offset: [0.2032, -0.9796, 0], rotation: [0, 0, -1.3963]}
+                components:
+                  - {type: joint3d, props: {kind: hinge, target-name: boom, collide: false, axis-x: 0, axis-y: 0, axis-z: -1, limits-enabled: true, limit-min: -0.6981, limit-max: 1.2566}}
                 children:
                   - name: stick-trim
-                    guid: 9e0a0006-0000-4000-8000-000000000046
+                    guid: 9e0a0006-0000-4000-8000-000000000048
                     visual: {kind: mesh_asset, asset: vehicles/excavator/stick-trim.mesh.yaml, material: vehicles/common/trim.rmat}
                   - name: bucket-rocker
-                    guid: 9e0a0006-0000-4000-8000-000000000047
+                    guid: 9e0a0006-0000-4000-8000-000000000049
                     transform: {location: [0.4498, -2.378, 0]}
                     visual: {kind: mesh_asset, asset: vehicles/excavator/bucket-rocker.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+                    physics:
+                      body: dynamic
+                      mass: 130
+                      friction: 0.5
+                      shapes:
+                        - {kind: box, half_extents: [0.26, 0.07, 0.2], offset: [0.2576, -0.0356, 0], rotation: [0, 0, -0.1373]}
+                    components:
+                      - {type: joint3d, props: {kind: hinge, target-name: stick, collide: false, axis-x: 0, axis-y: 0, axis-z: -1}}
+                      - {type: joint3d, props: {kind: distance, target-name: bucket-eye, collide: false, anchor-x: 0.5151, anchor-y: -0.0712, limits-enabled: true, limit-min: 0.5, limit-max: 0.5}}
                     children:
                       - name: bucket-cylinder-rod
-                        guid: 9e0a0006-0000-4000-8000-000000000048
+                        guid: 9e0a0006-0000-4000-8000-00000000004a
                         transform: {location: [0.5151, -0.0712, 0], rotation: [0, 0, 1.797]}
                         visual: {kind: mesh_asset, asset: vehicles/excavator/bucket-cylinder-rod.mesh.yaml, material: vehicles/common/chrome.rmat}
+                      # where rocker, link and cylinder meet
+                      - name: bucket-rocker-pin
+                        guid: 9e0a0006-0000-4000-8000-00000000004b
+                        transform: {location: [0.5151, -0.0712, 0]}
                   - name: bucket
-                    guid: 9e0a0006-0000-4000-8000-000000000049
+                    guid: 9e0a0006-0000-4000-8000-00000000004c
                     transform: {location: [0.5071, -2.8756, 0]}
                     visual: {kind: mesh_asset, asset: vehicles/excavator/bucket.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+                    physics:
+                      body: dynamic
+                      mass: 820
+                      friction: 0.5
+                      shapes:
+                        - {kind: box, half_extents: [0.5, 0.35, 0.6], offset: [0.2052, -0.7797, 0], rotation: [0, 0, -1.8326]}
+                    components:
+                      - {type: joint3d, props: {kind: hinge, target-name: stick, collide: false, axis-x: 0, axis-y: 0, axis-z: -1, limits-enabled: true, limit-min: -1.5708, limit-max: 0.8727}}
                     children:
                       - name: bucket-link
-                        guid: 9e0a0006-0000-4000-8000-00000000004a
+                        guid: 9e0a0006-0000-4000-8000-00000000004d
                         transform: {location: [0.3939, -0.0695, 0]}
                         visual: {kind: mesh_asset, asset: vehicles/excavator/bucket-link.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+                      # the middle of the teeth, x to where they cut
+                      - name: bucket-tool
+                        guid: 9e0a0006-0000-4000-8000-00000000004e
+                        transform: {location: [-0.3779, -1.4103, 0], rotation: [3.1416, 0, 2.8798]}
+                        components:
+                          - {type: ground-tool3d, props: {width: 1.18, height: 1.05, capacity: 1700}}
+                      # the pin of the link on the bucket
+                      - name: bucket-eye
+                        guid: 9e0a0006-0000-4000-8000-00000000004f
+                        transform: {location: [0.3939, -0.0695, 0]}
                   - name: stick-cylinder-rod
-                    guid: 9e0a0006-0000-4000-8000-00000000004b
+                    guid: 9e0a0006-0000-4000-8000-000000000050
                     transform: {location: [-0.0984, 0.8458, 0], rotation: [0, 0, -2.6756]}
                     visual: {kind: mesh_asset, asset: vehicles/excavator/stick-cylinder-rod.mesh.yaml, material: vehicles/common/chrome.rmat}
                   - name: bucket-cylinder-barrel
-                    guid: 9e0a0006-0000-4000-8000-00000000004c
+                    guid: 9e0a0006-0000-4000-8000-000000000051
                     transform: {location: [0.5091, -0.4687, 0], rotation: [0, 0, -1.3446]}
                     visual: {kind: mesh_asset, asset: vehicles/excavator/bucket-cylinder-barrel.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+                    components:
+                      - {type: cylinder3d, props: {to: bucket-cylinder-rod, bore: 117, rod: 86, shortest: 1.6999, stroke: 0.682, most-speed: 0.302}}
               - name: boom-cylinder-right-rod
-                guid: 9e0a0006-0000-4000-8000-00000000004d
+                guid: 9e0a0006-0000-4000-8000-000000000052
                 transform: {location: [2.0417, 1.6637, 0.36], rotation: [0, 0, -2.168]}
                 visual: {kind: mesh_asset, asset: vehicles/excavator/boom-cylinder-right-rod.mesh.yaml, material: vehicles/common/chrome.rmat}
               - name: boom-cylinder-left-rod
-                guid: 9e0a0006-0000-4000-8000-00000000004e
+                guid: 9e0a0006-0000-4000-8000-000000000053
                 transform: {location: [2.0417, 1.6637, -0.36], rotation: [0, 0, -2.168]}
                 visual: {kind: mesh_asset, asset: vehicles/excavator/boom-cylinder-left-rod.mesh.yaml, material: vehicles/common/chrome.rmat}
               - name: stick-cylinder-barrel
-                guid: 9e0a0006-0000-4000-8000-00000000004f
+                guid: 9e0a0006-0000-4000-8000-000000000054
                 transform: {location: [1.7617, 2.1487, 0], rotation: [0, 0, 0.466]}
                 visual: {kind: mesh_asset, asset: vehicles/excavator/stick-cylinder-barrel.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+                components:
+                  - {type: cylinder3d, props: {to: stick-cylinder-rod, bore: 141, rod: 100, shortest: 2.4911, stroke: 1.4211, most-speed: 0.505}}
           - name: boom-cylinder-right-barrel
-            guid: 9e0a0006-0000-4000-8000-000000000050
+            guid: 9e0a0006-0000-4000-8000-000000000055
             transform: {location: [0.7, 0.21, 0.36], rotation: [0, 0, 0.9736]}
             visual: {kind: mesh_asset, asset: vehicles/excavator/boom-cylinder-right-barrel.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+            components:
+              - {type: cylinder3d, props: {to: boom-cylinder-right-rod, bore: 123.8, rod: 92, shortest: 1.9119, stroke: 1.1307, most-speed: 0.295}}
           - name: boom-cylinder-left-barrel
-            guid: 9e0a0006-0000-4000-8000-000000000051
+            guid: 9e0a0006-0000-4000-8000-000000000056
             transform: {location: [0.7, 0.21, -0.36], rotation: [0, 0, 0.9736]}
             visual: {kind: mesh_asset, asset: vehicles/excavator/boom-cylinder-left-barrel.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+            components:
+              - {type: cylinder3d, props: {to: boom-cylinder-left-rod, bore: 123.8, rod: 92, shortest: 1.9119, stroke: 1.1307, most-speed: 0.295}}

@@ -1743,6 +1743,23 @@ physics_find_client (LrgWorld3D *self,
 	return -1;
 }
 
+LrgEntity3D *
+_lrg_world3d_find_near (LrgWorld3D  *world,
+                        LrgEntity3D *from,
+                        const gchar *name)
+{
+	if (name == NULL || name[0] == '\0')
+		return NULL;
+	for (; from != NULL; from = lrg_entity3d_get_parent (from))
+	{
+		LrgEntity3D *is = g_strcmp0 (lrg_entity3d_get_name (from), name) == 0 ? from : lrg_entity3d_find_child (from, name, TRUE);
+
+		if (is != NULL)
+			return is;
+	}
+	return lrg_world3d_find_by_name (world, name);
+}
+
 void
 _lrg_world3d_physics_add_client (LrgWorld3D                  *self,
                                  GObject                     *client,

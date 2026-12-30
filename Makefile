@@ -735,6 +735,7 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-motor-vehicle.h \
 	src/automotive/lrg-track-drive.h \
 	src/automotive/lrg-track-drive-component.h \
+	src/automotive/lrg-machine-parts-component.h \
 	src/ground/lrg-ground.h \
 	src/ground/lrg-ground-wheel.h \
 	src/ground/lrg-ground-tool.h \
@@ -1876,6 +1877,7 @@ SOURCES := \
 	src/world3d/lrg-sector.c \
 	src/world3d/lrg-level3d.c \
 	src/world3d/lrg-entity3d.c \
+	src/world3d/lrg-look.c \
 	src/world3d/lrg-world3d.c \
 	src/world3d/lrg-world3d-presses.c \
 	src/world3d/lrg-world3d-renderer.c \
@@ -2096,6 +2098,7 @@ SOURCES := \
 	src/automotive/lrg-motor-vehicle.c \
 	src/automotive/lrg-track-drive.c \
 	src/automotive/lrg-track-drive-component.c \
+	src/automotive/lrg-machine-parts-component.c \
 	src/ground/lrg-ground.c \
 	src/ground/lrg-ground-wheel.c \
 	src/ground/lrg-ground-tool.c \

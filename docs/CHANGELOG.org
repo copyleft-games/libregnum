@@ -31,6 +31,8 @@ The second part of [[file:epics/wheels-and-ground.org][Wheels and Ground]].
 - *Three machines more* ([[file:modules/automotive/models.org][page]]): a 4x4 with solid axles, a bulldozer and an excavator, with =*.machine.yaml= for how their parts move.
 - *Heights changed in place*: =lrg_dynamics_world_set_heights()= gives a heightfield other heights, and what lies elsewhere on it sleeps on.
 - *Fix*: a shape that meets more than 64 triangles of a heightfield or a mesh lost the contacts found last, and could lean or sink on that side. Results of such scenes change; all others stay the same to the bit.
+- =joint3d= finds its target by =target-name= too, and =collide: false= keeps its two bodies from touching.
+- *Fix*: a change of =motor-velocity= or =motor-max-force= of a =joint3d= built the joint anew, so that its limits counted from where it just stood. Now only the motor changes.
 - *Fix*: a ray exactly through a corner of a heightfield's grid, or along its rim, could pass through it.
 
 ** 0.46.0

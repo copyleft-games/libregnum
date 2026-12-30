@@ -100,6 +100,7 @@ typedef struct
 	gboolean             material_set;
 	gboolean             is_plane;
 	gboolean             careful;         /* solved with more rounds than the rest */
+	gboolean             pushed;          /* the same, for this substep, by a constraint that asks */
 	guint                quiet;
 	guint                sleep_group;
 	guint                order;           /* canonical rank; the slot until a contact state is imported */
@@ -4072,6 +4073,12 @@ let_go_heavy (LrgDynamicsWorld *self)
 	g_array_set_size (self->borne, 0);
 }
 
+static gboolean
+is_careful (const DynBody *body)
+{
+	return body->careful || body->pushed;
+}
+
 /* A load that goes from the ground through a dozen joints takes a dozen rounds to arrive,
  * so somebody who stands on his own muscles (lrg-living-body.c) would feel the floor 50 ms
  * late.  What touches a body that asked for it is solved for as many rounds more; without
@@ -4080,6 +4087,7 @@ static void
 solve_careful (LrgDynamicsWorld *self,
                GPtrArray        *active,
                GArray           *ends,
+               guint             rounds,
                gfloat            dt)
 {
 	g_autoptr(GPtrArray) touch = g_ptr_array_new ();
@@ -4092,7 +4100,7 @@ solve_careful (LrgDynamicsWorld *self,
 	{
 		LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, MANIFOLD_AT (i));
 
-		if ((m->flags & LRG_DYN_MANIFOLD_ACTIVE) != 0u && (self->bodies[m->a].careful || self->bodies[m->b].careful))
+		if ((m->flags & LRG_DYN_MANIFOLD_ACTIVE) != 0u && (is_careful (&self->bodies[m->a]) || is_careful (&self->bodies[m->b])))
 			g_ptr_array_add (touch, m);
 	}
 	for (i = 0; i < active->len; i++)
@@ -4104,10 +4112,10 @@ solve_careful (LrgDynamicsWorld *self,
 
 		if (constraint_bodies (self, g_ptr_array_index (active, i), &a, &b, &sa, &sb) &&
 		    /* one end may be the world itself, which has no slot */
-		    ((sa != DYN_NO_SLOT && self->bodies[sa].careful) || (sb != DYN_NO_SLOT && self->bodies[sb].careful)))
+		    ((sa != DYN_NO_SLOT && is_careful (&self->bodies[sa])) || (sb != DYN_NO_SLOT && is_careful (&self->bodies[sb]))))
 			which[n++] = i;
 	}
-	for (it = 0; it < self->careful && (touch->len > 0 || n > 0); it++)
+	for (it = 0; it < rounds && (touch->len > 0 || n > 0); it++)
 	{
 		for (i = 0; i < touch->len; i++)
 			lrg_dyn_manifold_solve_velocity (g_ptr_array_index (touch, i), (it & 1u) != 0u);
@@ -4176,6 +4184,7 @@ substep (LrgDynamicsWorld *self,
 	GArray *ends;
 	guint i;
 	guint it;
+	guint asked = 0;
 	gint64 t_mark;
 
 	st = lrg_dyn_contact_solver_settings (self->solver);
@@ -4279,6 +4288,14 @@ substep (LrgDynamicsWorld *self,
 		g_ptr_array_add (active, c);
 		g_array_append_val (ends, a);
 		g_array_append_val (ends, b);
+		if (G_UNLIKELY (_lrg_physics_constraint_get_rounds (c) > 0))
+		{
+			asked = MAX (asked, _lrg_physics_constraint_get_rounds (c));
+			if (sa != DYN_NO_SLOT)
+				self->bodies[sa].pushed = TRUE;
+			if (sb != DYN_NO_SLOT)
+				self->bodies[sb].pushed = TRUE;
+		}
 	}
 
 	PHASE (4);
@@ -4307,8 +4324,11 @@ substep (LrgDynamicsWorld *self,
 		}
 	}
 
-	if (G_UNLIKELY (self->careful > 0))
-		solve_careful (self, active, ends, dt);
+	if (G_UNLIKELY (self->careful > 0 || asked > 0))
+		solve_careful (self, active, ends, MAX (self->careful, asked), dt);
+	if (G_UNLIKELY (asked > 0))
+		for (i = 0; i < self->n_slots; i++)
+			self->bodies[i].pushed = FALSE;
 
 	if (self->pair_func != NULL || self->bearing > 0)
 		quiet_down (self);
