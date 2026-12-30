@@ -808,11 +808,13 @@ gboolean lrg_hydraulics_try (LrgHydraulics *self,
  * @self: an #LrgHydraulics
  * @seconds: how long
  *
- * Lets the oil move, while the cylinders and machines go on with their speeds.
+ * Lets the oil move, while the cylinders and machines go on with their speeds. When the
+ * pressures are not found it goes in halves, and lrg_hydraulics_read() tells of the last
+ * of them.
  *
  * Returns: %FALSE when @seconds is not above 0 and up to 10, and nothing has changed; or
- *   when it did not find the pressures in the rounds it has, and they are close and not
- *   exact
+ *   when the pressures were not found in halves either, and they are close and not exact:
+ *   no oil is lost by that, but lrg_hydraulics_check() may miss energy
  *
  * Since: 0.47
  */

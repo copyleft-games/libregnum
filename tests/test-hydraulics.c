@@ -281,6 +281,8 @@ test_oil (void)
 	g_assert_cmpfloat (lrg_hydraulic_oil_get_viscosity (&kind, 40.0), ==, 0.0);
 	g_assert_true (G_TYPE_IS_ENUM (LRG_TYPE_HYDRAULIC_OIL_KIND));
 	g_assert_true (G_TYPE_IS_ENUM (LRG_TYPE_HYDRAULIC_VALVE_KIND));
+	g_assert_nonnull (g_enum_get_value (g_type_class_ref (LRG_TYPE_HYDRAULIC_OIL_KIND), LRG_HYDRAULIC_OIL_DOT_4));
+	g_assert_nonnull (g_enum_get_value (g_type_class_ref (LRG_TYPE_HYDRAULIC_VALVE_KIND), LRG_HYDRAULIC_VALVE_RELIEF));
 }
 
 static void
