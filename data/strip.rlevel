@@ -390,10 +390,10 @@ nodes:
       - name: sound-dragster
         components:
           - {type: vehicle-sound3d, props: {exhaust-length: 0.9, silencer: 0.05, layout: v-cross, seed: 5}}
-  - name: Coupe
+  - name: Hatchback
     transform: {location: [0, 0, 2.75]}
-    prefab: {source: vehicles/coupe/coupe.rprefab, storage: reference}
+    prefab: {source: vehicles/hatchback/hatchback.rprefab, storage: reference}
     children:
-      - name: sound-coupe
+      - name: sound-hatchback
         components:
-          - {type: vehicle-sound3d, props: {exhaust-length: 2.8, silencer: 0.45}}
+          - {type: vehicle-sound3d, props: {exhaust-length: 3.4, silencer: 0.6, seed: 3}}

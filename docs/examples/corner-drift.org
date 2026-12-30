@@ -40,7 +40,7 @@ build/release/examples/corner-drift --self-test
 | =--screenshot FILE=, =--frames N= | the picture after N of them |
 | =--from S=, =--until S= | only that part of the film |
 | =--width=, =--height= | of the picture, 1920 and 1080 at first |
-| =--self-test= | drives without a picture and checks what happened; takes 3 s, longer the first time |
+| =--self-test= | drives without a picture and checks what happened; takes some seconds |
 
 The first start makes the meshes of the cars from their shapes and keeps them.
 

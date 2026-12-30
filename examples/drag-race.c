@@ -4,10 +4,10 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * A dragster and a coupe side by side: a burnout, the lights, and 402.3 m with the pedal
+ * A dragster and a hatchback side by side: a burnout, the lights, and 402.3 m with the pedal
  * down. The dragster's nose rises because what turns the rear axle one way turns the body
  * the other way; there is no wheelie anywhere in this program, nor in the vehicle's file.
- * The coupe with the same treatment stays down: it has not got the torque.
+ * The hatchback with the same treatment stays down: it has not got the torque.
  */
 
 #include <libregnum.h>
@@ -52,10 +52,10 @@ open_race (ExampleDrive *drive)
 
 	race->runners[0].name = "Dragster";
 	race->runners[0].lane = -2.75f;
-	race->runners[1].name = "Coupe";
+	race->runners[1].name = "Hatchback";
 	race->runners[1].lane = 2.75f;
 	example_drive_find (drive, &race->runners[0].car, "Dragster", "sam");
-	example_drive_find (drive, &race->runners[1].car, "Coupe", "ada");
+	example_drive_find (drive, &race->runners[1].car, "Hatchback", "ada");
 	/* the rules of a drag strip: whoever drives does the work */
 	g_object_set (race->runners[0].car.motor, "aids", "none", NULL);
 }
@@ -112,7 +112,7 @@ step_race (ExampleDrive *drive)
 			g_object_set (car->motor, "throttle", 0.0f, "brake", 0.45f, "steer", steer, NULL);
 		else
 			/* off the pedal a little when the nose goes too high to steer, or aside */
-			g_object_set (car->motor, "throttle", CLAMP (1.0f - MAX (nose - 0.17f, 0.0f) * 7.0f - MAX (fabsf (heading) - 0.02f, 0.0f) * 8.0f, 0.25f, 1.0f),
+			g_object_set (car->motor, "throttle", CLAMP (1.0f - MAX (nose - 0.24f, 0.0f) * 7.0f - MAX (fabsf (heading) - 0.02f, 0.0f) * 8.0f, 0.25f, 1.0f),
 			              "brake", 0.0f, "steer", steer, NULL);
 		if (t < LIGHTS || lrg_motor_vehicle_component_get_vehicle (car->motor) == NULL)
 			continue;
@@ -184,7 +184,7 @@ look_race (ExampleDrive *drive,
 	else
 	{
 		/* at the line */
-		eye[0] = 414.0f; eye[1] = 1.6f; eye[2] = -6.6f;
+		eye[0] = 424.0f; eye[1] = 1.6f; eye[2] = 0.0f;
 		example_drive_place (race->runners[0].quarter > 0.0 && race->runners[0].quarter < t - LIGHTS - 1.2 ? slow : fast, 0.0f, 0.7f, 0.0f, target);
 		*fov = race->runners[0].quarter > 0.0 && race->runners[0].quarter < t - LIGHTS - 1.2 ? 24.0f : 30.0f;
 	}
@@ -208,6 +208,7 @@ write_race (ExampleDrive *drive)
 			DrawCircleV ((Vector2) { (900.0f + 60.0f * i) * unit, 90.0f * unit }, 22.0f * unit,
 			             t >= LIGHTS ? green : t > LIGHTS - 1.5 + 0.5 * i ? amber : (Color) { 60, 60, 60, 255 });
 	}
+	example_drive_panel (drive, 50.0f, 880.0f, 900.0f, 150.0f);
 	for (i = 0; i < G_N_ELEMENTS (race->runners); i++)
 	{
 		const Runner     *runner = &race->runners[i];
@@ -215,13 +216,13 @@ write_race (ExampleDrive *drive)
 		const gfloat      y = 900.0f + 80.0f * i;
 		g_autofree gchar *speed = g_strdup_printf ("%.0f km/h", 3.6 * (gdouble) fabsf (runner->car.speed[0]));
 		g_autofree gchar *engine = g_strdup_printf ("%.0f rpm, gear %d", runner->car.now.rpm, runner->car.now.gear);
-		g_autofree gchar *nose = g_strdup_printf ("nose %.0f\302\260", asin (CLAMP (runner->car.m[1], -1.0f, 1.0f)) * 57.2958);
+		g_autofree gchar *nose = g_strdup_printf ("nose %.0f\302\260", MAX (asin (CLAMP (runner->car.m[1], -1.0f, 1.0f)) * 57.2958, 0.0));
 		g_autofree gchar *slip = g_strdup_printf ("%.2f s   %.0f km/h", runner->quarter, runner->trap * 3.6);
 
 		example_drive_write (drive, FALSE, 80.0f, y, color, runner->name);
-		example_drive_write (drive, FALSE, 260.0f, y, color, speed);
-		example_drive_write (drive, FALSE, 440.0f, y, color, engine);
-		example_drive_write (drive, FALSE, 720.0f, y, color, nose);
+		example_drive_write (drive, FALSE, 290.0f, y, color, speed);
+		example_drive_write (drive, FALSE, 470.0f, y, color, engine);
+		example_drive_write (drive, FALSE, 750.0f, y, color, nose);
 		if (runner->quarter > 0.0)
 			example_drive_write (drive, TRUE, 960.0f, y - 14.0f, color, slip);
 	}
@@ -251,8 +252,8 @@ main (int   argc,
       char *argv[])
 {
 	static const ExampleDriveShow show = {
-		"drag-race", "A quarter mile of a dragster and a coupe: burnout, start, wheelie by torque alone, time slip.",
-		"strip.rlevel", 25.0, sizeof (Race), open_race, step_race, look_race, write_race, check_race
+		"drag-race", "A quarter mile of a dragster and a hatchback: burnout, start, wheelie by torque alone, time slip.",
+		"strip.rlevel", 28.0, sizeof (Race), open_race, step_race, look_race, write_race, check_race
 	};
 
 	return example_drive_main (argc, argv, &show);

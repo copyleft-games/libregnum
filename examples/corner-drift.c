@@ -230,6 +230,7 @@ write_corner (ExampleDrive *drive)
 	};
 	guint         i;
 
+	example_drive_panel (drive, 50.0f, 880.0f, 1060.0f, 150.0f);
 	for (i = 0; i < G_N_ELEMENTS (rows); i++)
 	{
 		g_autofree gchar *speed = g_strdup_printf ("%.0f km/h", 3.6 * hypot (rows[i].car->speed[0], rows[i].car->speed[2]));

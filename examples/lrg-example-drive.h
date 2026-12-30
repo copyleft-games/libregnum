@@ -157,6 +157,19 @@ example_drive_write (ExampleDrive *drive,
 	DrawTextEx (font, text, at, size, 0.0f, color);
 }
 
+/* Something dark behind words, so that they are read on anything. */
+static G_GNUC_UNUSED void
+example_drive_panel (ExampleDrive *drive,
+                     gfloat        x,
+                     gfloat        y,
+                     gfloat        width,
+                     gfloat        height)
+{
+	const gfloat unit = (gfloat) drive->height / 1080.0f;
+
+	DrawRectangleRounded ((Rectangle) { x * unit, y * unit, width * unit, height * unit }, 0.12f, 8, (Color) { 12, 14, 18, 165 });
+}
+
 /* A font of this machine with a degree sign in it, or raylib's where there is none. */
 static Font
 example_drive_font (gint size)
@@ -213,6 +226,18 @@ example_drive_hear (ExampleDrive *drive,
 		out[i] = part[i] * fade;
 	if (film != NULL)
 		example_film_add_sound (film, out, want);
+}
+
+/* Takes everything out of a level that is only seen: making the meshes takes a minute. */
+static void
+example_drive_strip (LrgNode *node)
+{
+	GPtrArray *children = lrg_node_get_children (node);
+	guint      i;
+
+	lrg_node_set_visual (node, NULL);
+	for (i = 0; children != NULL && i < children->len; i++)
+		example_drive_strip ((LrgNode *) g_ptr_array_index (children, i));
 }
 
 /*
@@ -325,7 +350,18 @@ example_drive_main (int                     argc,
 	}
 	drive.world = lrg_world3d_new ();
 	level_path = g_build_filename (drive.data, show->level, NULL);
-	level = lrg_level_load_world3d (level_path, drive.world, &error);
+	{
+		g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+
+		level = lrg_level_serializer_load_from_file (serializer, level_path, &error);
+		if (level != NULL && test)
+		{
+			lrg_level_set_environment (level, NULL);
+			example_drive_strip (lrg_level_get_root (level));
+		}
+		if (level != NULL && !lrg_level_instantiate_3d_with_base_dir (level, drive.world, NULL, drive.data, &error))
+			g_clear_object (&level);
+	}
 	if (level == NULL)
 	{
 		g_printerr ("%s: %s\n", show->name, error->message);

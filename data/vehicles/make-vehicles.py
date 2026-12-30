@@ -298,6 +298,8 @@ def side_of(s: int, inner: float) -> Shape:
 class Car(object):
     """The curves of one car and the parts cut from them."""
 
+    rollers: list[dict[str, Any]] = []
+
     def __init__(self, **values: Any) -> None:
         self.v: dict[str, Any] = values
 
@@ -920,7 +922,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     root: Node = Node(name, components=[{"type": "motor-vehicle3d", "props": {"vehicle-path": name}}])
     root.physics = {"body": "dynamic", "mass": car.mass, "friction": 0.4, "shapes": [
         {"kind": "box", "half_extents": [v / 2 for v in size], "offset": at} | ({"rotation": [0, 0, turn]} if turn else {})
-        for size, at, turn in car.boxes]}
+        for size, at, turn in car.boxes] + car.rollers}
 
     # the shell with what is fixed to it
     body: Node = Node("body", mesh=mesh("body", "The painted shell: hollow, open where doors, bonnet, boot, bumpers, lamps and panes are.", car.body(), cell=0.0085, simplify=0.00035), material=paint)
@@ -1166,6 +1168,9 @@ def coupe() -> Car:
 class Dragster(Car):
     """A drag car has a scoop, a cage, wheelie bars and a parachute."""
 
+    # the wheels of the bars, which turn freely: next to no friction
+    rollers: list[dict[str, Any]] = [{"kind": "sphere", "radius": 0.062, "offset": (-3.20, 0.385, z), "friction": 0.02} for z in (-0.30, 0.30)]
+
     def more(self, body: Any, mesh: Any, common: str) -> None:
         at: tuple[float, float, float] = (1.28, 0.93, 0.0)
         scoop: Shape = cut(union(both(box((0.62, 0.22, 0.50), (0, 0.035, 0), round_=0.06), plane(-0.42, 1, 0, 0.215), smooth=0.05),
@@ -1184,10 +1189,10 @@ class Dragster(Car):
         body.add(Node("roll-cage", mesh=mesh("roll-cage", "The cage round the driver: main hoop, front hoop, side bars, stays.", union(cage, color=[0.60, 0.60, 0.61]), cell=0.009, simplify=0.0008), material=common + "metal.rmat"))
         at = (-2.02, 0.34, 0.0)
         bars: Shape = mirror(
-            capsule((0, 0, 0.30), (-1.18, -0.20, 0.26), 0.017), capsule((0, 0.16, 0.30), (-1.18, -0.20, 0.26), 0.013),
-            capsule((-0.55, -0.02, 0.28), (-0.55, -0.093, 0.28), 0.010),
-            capsule((-1.18, -0.20, 0.26), (-1.18, -0.20, 0.0), 0.014), tube("z", 0.062, 0.035, (-1.18, -0.20, 0.30), round_=0.008, color=[0.05, 0.05, 0.05]))
-        body.add(Node("wheelie-bars", at, mesh=mesh("wheelie-bars", "Bars that keep the car from going over; their small wheels hang 8 cm above the road.", union(bars, color=[0.55, 0.55, 0.56]), cell=0.008, simplify=0.0006), material=common + "metal.rmat"))
+            capsule((0, 0, 0.30), (-1.18, 0.045, 0.26), 0.017), capsule((0, 0.16, 0.30), (-1.18, 0.045, 0.26), 0.013),
+            capsule((-0.55, 0.021, 0.28), (-0.55, 0.106, 0.28), 0.010),
+            capsule((-1.18, 0.045, 0.26), (-1.18, 0.045, 0.0), 0.014), tube("z", 0.062, 0.035, (-1.18, 0.045, 0.30), round_=0.008, color=[0.05, 0.05, 0.05]))
+        body.add(Node("wheelie-bars", at, mesh=mesh("wheelie-bars", "Bars that keep the car from going over; their small wheels hang 32 cm above the road and touch it when the nose is about 10 degrees up.", union(bars, color=[0.55, 0.55, 0.56]), cell=0.008, simplify=0.0006), material=common + "metal.rmat"))
         at = (-2.37, 0.62, 0.0)
         pack: Shape = union(box((0.20, 0.20, 0.30), (-0.02, 0, 0), round_=0.05), box((0.16, 0.03, 0.31), (-0.03, 0.02, 0), round_=0.01, color=[0.5, 0.42, 0.05]),
                             capsule((0.12, -0.08, 0), (0.28, -0.10, 0), 0.02), color=[0.05, 0.05, 0.055])

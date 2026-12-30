@@ -8,4 +8,4 @@ version: 1
 name: wet
 base_color: [0.045, 0.045, 0.048, 1.0]
 metallic: 0.0
-roughness: 0.12
+roughness: 0.28
