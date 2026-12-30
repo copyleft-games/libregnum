@@ -1,0 +1,362 @@
+#+title: How ground is drawn
+#+description: LrgGroundRenderer and LrgGroundSpray: ruts, heaps, prints of treads, and what wheels throw
+#+authors: Zach Podbielniak
+#+categories: libregnum modules ground
+#+created: 2026-12-29T22:00:00-05:00
+#+updated: 2026-12-29T22:00:00-05:00
+#+version: 0.1
+
+* How ground is drawn
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Ground]]* > How ground is drawn
+#+end_quote
+
+=LrgGroundRenderer= draws what was done to an =LrgGround=: ruts, heaps, holes, and the print of a tread in them. =LrgGroundSpray= shows the lumps and the dust that wheels and tools throw. Both only look at the ground: it is the same to the bit with them and without. Ground that nothing was done to costs nothing. Since 0.47.
+
+*Headers* - =ground/lrg-ground-renderer.h=, =ground/lrg-ground-spray.h= (through =<libregnum.h>=)
+
+[[file:images/ruts-loam.png]]
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-quick
+:END:
+A field of loam with a hole in it, drawn into =hole.png= without a window that anybody sees:
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+#include <raylib.h>
+
+static void
+cover (gdouble         x,
+       gdouble         z,
+       LrgGroundCover *out,
+       gpointer        user_data)
+{
+	out->surface = 0.03 * x;
+	out->n_layers = 1;
+	out->soils[0] = 0;
+	out->thickness[0] = 0.5;
+}
+
+int
+main (void)
+{
+	g_autoptr(GrlWindow)         window = NULL;
+	g_autoptr(LrgGround)         ground = lrg_ground_new (0.05);
+	g_autoptr(LrgGroundRenderer) renderer = NULL;
+	g_autoptr(LrgLightSet)       lights = lrg_light_set_new ();
+	g_autoptr(GrlVector3)        sun = grl_vector3_new (-0.8f, -0.4f, -0.5f);
+	const gdouble                eye[3] = { 0.0, 1.2, -2.0 };
+	LrgGroundSoil                loam;
+	Camera3D                     camera = { { 0.0f, 1.2f, -2.0f }, { 0.0f, 0.0f, 0.2f }, { 0.0f, 1.0f, 0.0f }, 45.0f, CAMERA_PERSPECTIVE };
+	RenderTexture2D              canvas;
+	Image                        image;
+
+	if (!grl_window_set_offscreen (TRUE))
+		return 0;
+	window = grl_window_new (960, 540, "hole");
+	if (!grl_window_is_ready (window))
+		return 0;
+
+	lrg_ground_soil_init (&loam, LRG_GROUND_SOIL_LOAM);
+	lrg_ground_add_soil (ground, &loam, NULL, NULL);
+	lrg_ground_set_cover_func (ground, cover, NULL, NULL);
+	renderer = lrg_ground_renderer_new (ground);
+	/* all ground within 10 m is drawn, not only what was touched */
+	lrg_ground_renderer_set_field (renderer, 0.0, 0.0, 10.0, 10.0);
+	lrg_ground_renderer_set_budget (renderer, 4096);
+	lrg_light_set_set_directional_rgb (lights, sun, 1.4f, 1.2f, 1.0f);
+
+	lrg_ground_dig (ground, 0.0, 0.3, 0.4, -0.2, NULL);
+
+	/* each picture: what has changed, the lights, and then the ground */
+	lrg_ground_renderer_update (renderer, lights, eye);
+	lrg_light_set_apply (lights, 0.0f, 1.2f, -2.0f);
+	canvas = LoadRenderTexture (960, 540);
+	BeginTextureMode (canvas);
+	ClearBackground (SKYBLUE);
+	BeginMode3D (camera);
+	lrg_ground_renderer_draw (renderer, lights);
+	EndMode3D ();
+	EndTextureMode ();
+
+	image = LoadImageFromTexture (canvas.texture);
+	ImageFlipVertical (&image);
+	ExportImage (image, "hole.png");
+	UnloadImage (image);
+	UnloadRenderTexture (canvas);
+	lrg_ground_renderer_release_gpu (renderer);
+	return 0;
+}
+#+end_src
+
+=examples/ground-look= rolls wheels over all six soils, heaps, digs, and [[file:../../examples/ground-look.org][takes pictures of it]].
+
+** What is drawn, and what is not
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-what
+:END:
+- *Only what was touched.* A tile is 32 by 32 columns. One is drawn when something was done to a column in it or beside it, and in it only the ground up to about five columns from there, with a ragged edge. There the ground is as high as by nature, so it meets the terrain at the same height.
+- *A field.* =lrg_ground_renderer_set_field()= draws a rectangle whole, touched or not. Nothing else has to be drawn there. For a yard, a pit or a track this is the simplest way.
+- *A terrain around it.* It has to leave out what is drawn here, or it covers every rut. There are three ways, the best one first.
+
+*** Cut the terrain in its shader
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-cut
+:END:
+The renderer keeps a map of where it draws, 1024 by 1024 columns with the eye in the middle (51 by 51 m at 5 cm). A shader asks it with one call. The same line decides on both sides, so there is no gap and no step. Any terrain can do that: the mesh stays as it is.
+
+#+begin_src c
+#include <raylib.h>
+
+static GrlShader *
+make_meadow_shader (GError **error)
+{
+	static const gchar vs[] =
+		"#version 330 core\n"
+		"in vec3 vertexPosition;\n"
+		"uniform mat4 mvp;\n"
+		"out vec3 fragPosition;\n"
+		"void main() { fragPosition = vertexPosition; gl_Position = mvp * vec4(vertexPosition, 1.0); }\n";
+	g_autofree gchar *fs = g_strconcat (
+		"#version 330 core\n"
+		"in vec3 fragPosition;\n"
+		"out vec4 finalColor;\n",
+		lrg_ground_renderer_get_cut_glsl (),
+		"void main() {\n"
+		"    if (lrg_ground_cut(fragPosition)) discard;\n"
+		"    finalColor = vec4(0.2, 0.4, 0.1, 1.0);\n"
+		"}\n", NULL);
+
+	return lrg_glsl_shader_new_from_memory (vs, fs, error);
+}
+
+static void
+draw_meadow (LrgGroundRenderer *renderer,
+             Mesh               mesh,
+             Material           material,
+             Matrix             place)
+{
+	/* 8: a unit that the shader has no other texture on */
+	lrg_ground_renderer_bind_cut (renderer, material.shader.id, 8);
+	DrawMesh (mesh, material, place);
+}
+#+end_src
+
+- =fragPosition= is a place in draw space, that is after the origin was taken off.
+- The shaders for shadow maps and for the depth before the picture need the same line. Else the uncut terrain throws its shadow into the rut.
+- =LrgTerrain= and =terrain3d= do not have this line yet. Give =lrg_terrain_set_shader()= a shader of your own that has it.
+
+*** Make holes into the mesh
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-holes
+:END:
+=lrg_ground_renderer_get_n_tiles()= and =lrg_ground_renderer_get_tile()= tell which tiles are drawn. A terrain that leaves out whole tiles needs them whole here, so cover them with a field.
+
+*** Do not cut at all
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-flat
+:END:
+=lrg_ground_renderer_set_flat_from (renderer, 0)= draws ruts as shades on flat ground, a little above the terrain. What stands higher, stays higher. It is also what happens by itself near the end of the map, from 18 to 23 m from the eye at 5 cm. Larger cells reach farther.
+
+** In each picture
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-each
+:END:
+#+begin_src c
+#include <raylib.h>
+
+static void
+draw_ground (LrgGroundRenderer *renderer,
+             LrgGroundSpray    *spray,
+             LrgLightSet       *lights,
+             LrgShadowRenderer *shadows,
+             const gdouble     *eye,
+             Camera3D           camera,
+             gdouble            seconds)
+{
+	guint i;
+
+	lrg_ground_spray_step (spray, seconds);
+	lrg_ground_renderer_update (renderer, lights, eye);
+	for (i = 0; i < lrg_shadow_renderer_get_pass_count (shadows); i++)
+	{
+		if (!lrg_shadow_renderer_begin_pass (shadows, i))
+			continue;
+		lrg_ground_renderer_draw_depth (renderer, shadows);
+		lrg_ground_spray_draw_depth (spray, shadows);
+		lrg_shadow_renderer_end_pass (shadows);
+	}
+	lrg_light_set_apply (lights, (gfloat) eye[0], (gfloat) eye[1], (gfloat) eye[2]);
+	BeginMode3D (camera);
+	lrg_ground_renderer_draw (renderer, lights);
+	/* last: one sees through dust */
+	lrg_ground_spray_draw (spray, lights);
+	EndMode3D ();
+}
+#+end_src
+
+Both are lit by the =LrgLightSet=, with its sun, lamps, shadows and fog. For worlds larger than floats are exact, give both the renderer and the light set the same origin.
+
+** How a soil looks
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-looks
+:END:
+Each soil gets the look of the kind that it is most like. =lrg_ground_renderer_set_look()= changes it.
+
+| Field of =LrgGroundLook= | Range | |
+|--------------------------+-------+--|
+| =grain= | a kind of soil | whose grain it has: ripples, stones, crumbs, smear, flakes |
+| =color= | 0 to 1 | as on the screen, dry, as it lies by nature |
+| =torn=, =packed= | 0 to 4 | times the colour where it lies loose, and where it is pressed |
+| =roughness= | 0 to 1 | dry |
+| =wetness= | 0 to 1 | water in it: it is darker and shines |
+| =relief= | 0 to 4 | how high its grain stands |
+| =clods= | 0 to 1 | how much of it lies in lumps when it is loose |
+| =holds= | 0 to 1 | how well a print stays in it |
+| =dust= | 0 to 1 | how much of what is thrown stays in the air |
+
+- *Loose and pressed.* It comes from the density of the layer on top. What a blade or a wheel tore up is dark and lumpy, the bottom of a rut smooth.
+- *Layers.* The soil on top shows. Where it is thinner than 3 cm, the one below comes through. Soils beside each other meet in a ragged line that follows no column.
+- *Rain.* =lrg_ground_renderer_set_wetness()= adds water to all soils.
+- *Pictures.* =lrg_ground_renderer_set_image()= gives a soil a picture of its own, which has to go on where it ends. Without one all grain is worked out when it is first drawn.
+
+#+begin_src c
+static void
+make_it_peat (LrgGroundRenderer *renderer,
+              guint              soil)
+{
+	LrgGroundLook look;
+
+	lrg_ground_look_init (&look, LRG_GROUND_SOIL_LOAM);
+	look.color[0] = 0.20f;
+	look.color[1] = 0.15f;
+	look.color[2] = 0.11f;
+	look.wetness = 0.5f;
+	lrg_ground_renderer_set_look (renderer, soil, &look);
+}
+#+end_src
+
+** Prints of treads
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-prints
+:END:
+A tread is finer than a column. So the ground does not know it, and it is drawn into the light only. Tell the renderer of each step of a wheel, after =lrg_ground_roll_wheel()= and before =lrg_ground_renderer_update()=:
+
+#+begin_src c
+static void
+print_wheel (LrgGroundRenderer      *renderer,
+             const LrgGroundWheel   *wheel,
+             const LrgGroundFooting *footing,
+             gdouble                *last,
+             gdouble                 rolled)
+{
+	const gdouble here[2] = { wheel->hub[0], wheel->hub[2] };
+
+	lrg_ground_renderer_add_print (renderer, last, here, wheel->ahead, footing->length, footing->width,
+	                               rolled, LRG_GROUND_TREAD_BLOCKS, 0.009);
+	last[0] = here[0];
+	last[1] = here[1];
+}
+#+end_src
+
+| Tread | |
+|-------+--|
+| =SMOOTH= | none: a slick, a roller |
+| =ROAD= | ribs round the tire and fine cuts across |
+| =BLOCKS= | blocks in staggered rows, for all terrain |
+| =LUGS= | tall bars that meet in a V, as on tractors |
+| =BARS= | straight bars across, as of a crawler |
+
+- =rolled= is how far the wheel has rolled, not how far it went. So the print stays in one piece, and a wheel that spins prints over itself.
+- The last print counts. A wheel that slides aside by more than a third of its way leaves none.
+- A print goes when 1.5 cm of soil lie on it or the ground falls away by 5 cm. Clay keeps it sharp, gravel hardly shows it.
+
+** Lumps and dust
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-spray
+:END:
+#+begin_src c
+static void
+throw_from_wheel (LrgGroundSpray         *spray,
+                  const LrgGroundWheel   *wheel,
+                  const LrgGroundFooting *footing,
+                  const LrgGroundTrack   *track,
+                  gdouble                 slides)
+{
+	const gdouble place[3] = { wheel->hub[0] - 0.1 * wheel->ahead[0], footing->height + 0.03, wheel->hub[2] - 0.1 * wheel->ahead[1] };
+	const gdouble velocity[3] = { -0.75 * slides * wheel->ahead[0], 0.55 * slides, -0.75 * slides * wheel->ahead[1] };
+
+	if (track->thrown > 0.0)
+		lrg_ground_spray_throw (spray, place, velocity, track->thrown, footing->soil);
+}
+#+end_src
+
+- *Lumps* fly, fall and stay where they come down, until there are more than 3000 and the oldest go. Their weight is not that of the ground: what the wheel moved lies there already.
+- *Dust* is only of soils whose look has some and that are not wet. It goes with =lrg_ground_spray_set_wind()=, and fades where it meets something. It is a particle system for each soil, 300 puffs at first.
+- =lrg_ground_spray_set_room()= changes both numbers; 0 switches one of them off.
+- The same throws with the same seed give the same picture.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-cost
+:END:
+Measured on a laptop with 20 threads and the graphics chip of its processor, while other programs kept 8 to 15 of the threads busy, so take them as upper bounds:
+
+| What | Time |
+|------+------|
+| nothing has changed | nothing: one number is compared |
+| the four wheels of a car dig, without a window | 0.5 to 0.9 ms a picture, 8 tiles and 2400 columns of them |
+| the same with sending it to the chip | 0.7 to 0.9 ms |
+| a field of 900 tiles for the first time | 70 to 120 ms, about 0.1 ms a tile |
+| 1920 by 1080 full of ground, with waiting for the chip | 6 to 8 ms |
+
+- =tests/test-ground-render --verbose= prints the second, third and last of them on your machine.
+- Only the columns round a change are made anew. The sun costs as well: when it has moved by a degree, the shades of all tiles are.
+- A tile takes 44 kB, one with prints 29 kB more, and 37 kB on the chip. The map for the cut takes 1 MB, the grain 8 MB.
+- All tiles of a page are drawn with one call for each of three grids, from 33 by 33 columns near the eye to 9 by 9 far away. Those outside of the view are left out.
+
+** Guesses
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-guesses
+:END:
+- All colours, how much darker torn soil is, and how much water darkens: set by eye, after pictures of fields and tracks.
+- The size of grain, stones and clods. They do not follow from the soil.
+- How much of a tread each soil keeps, and what makes it go.
+- How lumps are divided: sizes, spread, and how much of the soil is dust.
+- Ruts that do not go along the columns would have walls in steps. The drawn ground is made even along the wall, by up to three columns, and never across it. It is a drawing: bodies and wheels stand on the columns as they are.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-limits
+:END:
+- One height for each column: no overhang, no tunnel, and a wall is as steep as one column is wide.
+- Long walls at a small angle to the columns still show soft bulges, one for each column they step over. A finer cell makes them smaller.
+- Shade in ruts comes from the shadow map, and near a wall from the ground itself, up to 12 columns away.
+- A print only changes the light. From the side, right above the ground, one sees that it has no depth.
+- =LrgTerrain= and =terrain3d= do not cut themselves yet, and there is no component for a level here.
+- At most 64 pages of 196 tiles are drawn; a warning tells when there are more.
+- Path traced stills do not have it.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-trouble
+:END:
+- Nothing is to be seen: =lrg_ground_renderer_update()= was not called, or the terrain lies above it and is not cut.
+- Ruts are flat: the terrain has no cut and =set_flat_from= is 0, or they are beyond the map round the eye.
+- The rut is black: the terrain is not cut in the shadow pass.
+- Ground comes in piece by piece at the start: =lrg_ground_renderer_update()= does 64 tiles at a time, the nearest first. Raise =lrg_ground_renderer_set_budget()= while the level loads.
+- A stutter when the first rut appears: the shaders and the grain are made then. It implements =LrgPrewarmable=, so [[file:../core/prewarm.org][make them before]].
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: ground-drawing-see
+:END:
+- [[file:index.org][Ground]]
+- [[file:../graphics/light-set.org][Light sets]]
+- [[file:../graphics/terrain.org][Terrain]]
+- [[file:../automotive/marks.org][Marks and smoke of tires]], on ground that does not give

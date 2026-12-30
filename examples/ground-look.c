@@ -251,7 +251,6 @@ prepare (const Scene       *scene,
 typedef struct
 {
 	GrlShader *shader;
-	GrlShader *depth;
 	Mesh       mesh;
 } Meadow;
 
