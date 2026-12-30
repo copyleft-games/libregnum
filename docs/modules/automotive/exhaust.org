@@ -1,0 +1,149 @@
+#+title: Exhaust
+#+description: car-exhaust3d and lrg_car_exhaust_find(): what an engine gives to the air, and how it looks
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T04:00:00-05:00
+#+updated: 2026-12-30T04:00:00-05:00
+#+version: 0.1
+
+* Exhaust
+:PROPERTIES:
+:CUSTOM_ID: auto-exhaust
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Exhaust
+#+end_quote
+
+=car-exhaust3d= is the end of an exhaust pipe. What the engine burns goes into the air of the room that it is in, and what one would see of it is seen: white on a cold day, black from an old diesel that has to work, blue from a worn engine. =lrg_car_exhaust_find()= works the same out for anything that burns fuel. Since 0.48.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-exhaust-quick
+:END:
+Put it on an entity below the vehicle, where the pipe ends. The gas leaves to the back of the entity, along -X.
+
+#+begin_src yaml
+  - name: Car
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: motor-vehicle3d, props: {vehicle-path: coupe}}
+    children:
+      - name: Tail pipe
+        transform: {location: [-2.1, 0.3, 0.5]}
+        components:
+          - {type: car-exhaust3d}
+#+end_src
+
+A litre of petrol, without any car:
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+#include <string.h>
+
+int
+main (void)
+{
+	LrgCarExhaustInput in;
+	LrgCarExhaust      out;
+
+	/* it idles on a cold morning: 0.8 l in an hour */
+	memset (&in, 0, sizeof in);
+	in.treated = TRUE;
+	in.fuel = 0.8 * 0.745 / 3600.0;
+	in.heat = 2200.0;
+	in.load = 0.15;
+	in.coolant = 30.0;
+	in.outside = -5.0;
+	in.humidity = 0.7;
+	lrg_car_exhaust_find (&in, &out);
+	g_print ("%.2f kg of carbon dioxide a litre, %.0f °C at the end of the pipe, white %.1f\n",
+	         out.carbon_dioxide / in.fuel * 0.745, out.temperature, out.vapour);
+	return out.vapour > 0.0 ? 0 : 1;
+}
+#+end_src
+
+** Properties
+:PROPERTIES:
+:CUSTOM_ID: auto-exhaust-properties
+:END:
+| Property | Default | |
+|----------+---------+-|
+| =density= | 1 | how thick it looks; 0 draws nothing, the air gets as much as before |
+| =share= | 1 | of all that leaves by this pipe: 0.5 for each of two |
+| =radius= | 0.027 | m, of the pipe |
+| =treated= | true | it has a catalyst, and a diesel a filter; false for old cars |
+| =distance= | 120 | m from the eye at which it is gone |
+
+** What goes into the air
+:PROPERTIES:
+:CUSTOM_ID: auto-exhaust-air
+:END:
+With an [[file:../air/flow.org][=air-flow3d=]] in the level the gas goes into the room that the pipe is in: carbon dioxide and monoxide, water, soot and warmth, and the oxygen that the engine burnt is taken out. Rooms with layers get it at the height of the pipe. Outside nothing is kept.
+
+An old petrol car that idles in a closed garage of 77 m³ gives 2.3 g of carbon monoxide in two minutes, which is 26 ppm. After an hour that is some 800 ppm, which makes people dizzy at first and then unconscious. With a warm catalyst it is a sixteenth. What it does to people is up to who asks: =lrg_air_sample_get_fraction()=.
+
+The pipe does nothing else to the vehicle. An engine does not stop for want of oxygen.
+
+** What is seen
+:PROPERTIES:
+:CUSTOM_ID: auto-exhaust-look
+:END:
+| Colour | From | When |
+|--------+------+------|
+| white | water that turns to drops | below 5 °C or so, more the colder and the damper; and at any time from a [[file:cooling-and-wear.org::#auto-care-cooling][broken gasket]] |
+| black | soot | a diesel with =treated: false= under load |
+| blue | oil | a worn engine, with =mechanical-wear= |
+
+Puffs go with the wind of the =air-flow3d=. A pipe that shows nothing costs next to nothing.
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: auto-exhaust-api
+:END:
+| To | Call |
+|----+------|
+| work it out | =lrg_car_exhaust_find()= with =LrgCarExhaustInput= and =LrgCarExhaust= |
+| ask a pipe | =lrg_car_exhaust_component_read()=; =FALSE= while no engine runs |
+| change its puffs | =lrg_car_exhaust_component_get_system()= |
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: auto-exhaust-laws
+:END:
+| What | Law |
+|------+-----|
+| burning | CH_{1.85} + 1.46 O_{2} = CO_{2} + 0.93 H_{2}O; petrol with just enough air, diesel with what its load leaves over |
+| carbon monoxide, soot | 84.7 and 0.03 g by kg of petrol, 3.33 and 1.10 of diesel (EMEP/EEA guidebook, 1.A.3.b, tier 1) |
+| white | gas and air mix on a straight line, and where that lies above saturation there are drops, as in the trail of an aircraft (Schmidt, Appleman); saturation by Magnus |
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: auto-exhaust-cost
+:END:
+1.2 us a step for one pipe, on one core of a laptop, and what its puffs take while there are any (320 at the most).
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-exhaust-limits
+:END:
+- Monoxide is that of the mean car in use. An old engine with a carburettor that idles gives several times as much.
+- The air that the engine takes comes from the room that the pipe is in, not from where its nose is.
+- A pipe under water blows no bubbles.
+- Guesses: what a catalyst (6 %) and a filter (2 %) let through, that a catalyst is warm when the coolant has 50 °C, how much warmth the pipe loses, and how thick each colour looks.
+
+** When it does not do what you want
+:PROPERTIES:
+:CUSTOM_ID: auto-exhaust-trouble
+:END:
+| You see | Because | Do |
+|---------+---------+----|
+| nothing | it is a good engine on a mild day | that is so; try =treated: false= with a diesel, or a =temperature= of 265 on the =air-flow3d= |
+| smoke goes ahead of the car | the entity points to the back | turn it: its X is ahead |
+| no monoxide in the garage | the pipe is outside or in a wall, or the garage has a hole | =lrg_air_flow_sample()= at the pipe |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-exhaust-see
+:END:
+- [[file:cooling-and-wear.org][Cooling, oil and wear]], [[file:engine.org][Engines]], [[file:marks.org][Marks and smoke]]
+- [[file:../air/index.org][Air]]

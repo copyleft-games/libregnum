@@ -281,6 +281,12 @@ TEST_SOURCES := \
 	test-car-crumple.c \
 	test-crumple.c \
 	test-gauges.c \
+	test-car-electrics.c \
+	test-car-lamp.c \
+	test-car-cooling.c \
+	test-car-oil.c \
+	test-car-wear.c \
+	test-car-exhaust.c \
 	test-motor-vehicle-level.c \
 	test-vehicle-sound.c \
 	test-machine-sound.c \

@@ -751,6 +751,12 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
 	src/automotive/lrg-gauge-component.h \
+	src/automotive/lrg-car-electrics.h \
+	src/automotive/lrg-cooling.h \
+	src/automotive/lrg-lubrication.h \
+	src/automotive/lrg-car-wear.h \
+	src/automotive/lrg-car-exhaust.h \
+	src/automotive/lrg-car-exhaust-component.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
 	src/automotive/lrg-vehicle-systems.h \
@@ -758,6 +764,8 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-tire-sound.h \
 	src/automotive/lrg-traction-sound.h \
 	src/automotive/lrg-vehicle-sound-component.h \
+	src/automotive/lrg-car-lamp-component.h \
+	src/automotive/lrg-car-sound.h \
 	src/automotive/lrg-hydraulic-sound.h \
 	src/automotive/lrg-track-sound.h \
 	src/automotive/lrg-machine-sound-component.h \
@@ -2130,6 +2138,16 @@ SOURCES := \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \
 	src/automotive/lrg-gauge-component.c \
+	src/automotive/lrg-car-electrics.c \
+	src/automotive/lrg-car-electric.c \
+	src/automotive/lrg-cooling.c \
+	src/automotive/lrg-car-cooling.c \
+	src/automotive/lrg-lubrication.c \
+	src/automotive/lrg-car-oil.c \
+	src/automotive/lrg-car-wear.c \
+	src/automotive/lrg-car-wearing.c \
+	src/automotive/lrg-car-exhaust.c \
+	src/automotive/lrg-car-exhaust-component.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \
@@ -2138,10 +2156,13 @@ SOURCES := \
 	src/automotive/lrg-traction-sound.c \
 	src/automotive/lrg-vehicle-part.c \
 	src/automotive/lrg-vehicle-sound-component.c \
+	src/automotive/lrg-car-lamp-component.c \
+	src/automotive/lrg-car-sound.c \
 	src/automotive/lrg-hydraulic-sound.c \
 	src/automotive/lrg-track-sound.c \
 	src/automotive/lrg-machine-sound-component.c \
 	src/automotive/lrg-tire-marks-component.c \
+	src/automotive/lrg-smoke-draw.c \
 	src/automotive/lrg-tire-smoke-component.c \
 	src/electric/lrg-circuit-laws.c \
 	src/electric/lrg-circuit.c \
@@ -4081,8 +4102,13 @@ $(LRGMATERIAL_BIN): src/launcher/lrgmaterial.c $(LIBOUTDIR)/$(LIB_SHARED)
 	@$(MKDIR_P) $(dir $@)
 	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
 
-# lrghrtf: converts, checks and shows measured heads. Same linkage as lrgldr.
+# lrghrtf: converts, checks and shows measured heads. Same linkage as lrgldr,
+# and it draws: on Windows graylib is a DLL of its own.
 LRGHRTF_BIN := $(BUILDDIR)/lrghrtf$(EXE_EXT)
+LRGHRTF_LIBS := $(LRGLDR_LIBS)
+ifeq ($(TARGET_PLATFORM),windows)
+LRGHRTF_LIBS += -L$(GRAYLIB_BUILDDIR)/lib -lgraylib
+endif
 
 .PHONY: lrghrtf
 lrghrtf: lib-shared $(LRGHRTF_BIN)
@@ -4090,7 +4116,7 @@ lrghrtf: lib-shared $(LRGHRTF_BIN)
 $(LRGHRTF_BIN): src/launcher/lrghrtf.c $(LIBOUTDIR)/$(LIB_SHARED)
 	$(call print_link,lrghrtf)
 	@$(MKDIR_P) $(dir $@)
-	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
+	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGHRTF_LIBS)
 
 # lrgrelay: where the players of a match meet. A server program: it is linked
 # with the few objects it needs and not with the engine, so that a container

@@ -3,7 +3,7 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# What shines in the headlamp.
+# What shines in the headlamp: low beam.
 version: 1
 shape:
   type: union
@@ -117,21 +117,6 @@ shape:
                   rotation: [0, -0.55, 0]
                   children:
                     - {type: box, size: [0.56, 0.105, 0.36], round: 0.028, location: [0, 0, 0], rotation: [0.16, 0, 0]}
-            - type: union
-              children:
-                - type: union
-                  location: [1.8, 0.665, 0.68]
-                  rotation: [0, -0.55, 0]
-                  children:
-                    - type: union
-                      rotation: [0.16, 0, 0]
-                      children:
-                        - {type: cylinder, radius: 0.028, height: 0.8, location: [0, 0.008, -0.09], rotation: [0, 0, 1.5708]}
-        - type: intersect
-          smooth: 0.004
-          children:
-            - *surface
-            - *part4
             - type: union
               children:
                 - type: union

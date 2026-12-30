@@ -16,6 +16,19 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.48.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-48-0
+:END:
+The third part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: what is inside.
+- *Electrics of a car* ([[file:modules/automotive/electrics.org][page]]): =LrgCarElectrics= has battery, alternator, starter, fuses, wires and lamps, and faults by name. The switch =car-electric= puts it into a vehicle, =electrics= of the vehicle file says what there is.
+- =car-lamp3d= lights the lamps of a vehicle by its switches, with that system and without. The four cars have it, and high beam of its own; =vehicle-sound3d= has the horn and the relay of the indicators (=LrgCarSound=).
+- =lrg_motor_vehicle_set_accessory_torque()=: what hangs on the belt holds the engine back.
+- *Cooling, oil and wear* ([[file:modules/automotive/cooling-and-wear.org][page]]): =LrgCooling=, =LrgLubrication= and =LrgCarWear=, each with a switch that is off at first. Engines warm up, boil, freeze, lose their oil and seize; clutch, belt, pads and discs wear; an intake under water stops the engine. Each part has a condition and can be repaired by its name.
+- *Exhaust* ([[file:modules/automotive/exhaust.org][page]]): =car-exhaust3d= gives gas and warmth to the room that the pipe is in, and shows white, black and blue smoke.
+- =lrg_motor_vehicle_set_brake_lining()= and =lrg_motor_vehicle_set_clutch_strength()= make brakes and clutch weaker, =_get_brake_work()= and =_get_clutch_work()= count what they turn into heat.
+- Fixed: a =material-parts3d= beside a vehicle did nothing when the vehicle had a preset, although it is said to go before it.
+
 ** 0.47.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-47-0
@@ -67,7 +80,8 @@ The first part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]. The a
 - *A list of names as check boxes*: the hint =string-set= of a property grid.
 - *Fix*: a material that a prefab names is found in the project too, and not only beside the level.
 - *Three cars* ([[file:modules/automotive/models.org][how they are made]]) in =data/vehicles/=: hatchback, coupe, dragster. Guides: [[file:guides/build-a-vehicle.org][Build a vehicle]], [[file:guides/vehicle-recipes.org][ten recipes]]. Films: [[file:examples/corner-drift.org][corner-drift]], [[file:examples/drag-race.org][drag-race]].
-- *Pictures without a display*: =grl_window_set_offscreen()= of graylib draws on the graphics chip without a window system.
+- *Pictures without a display*: =grl_window_set_offscreen()= of graylib draws on the graphics chip without a window system (Linux; not on Android).
+- *Fix*: =lrghrtf= links on Windows again.
 
 ** 0.45.0
 :PROPERTIES:

@@ -24,6 +24,8 @@
 #include "../core/lrg-math3d.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "lrg-car-sound.h"
+#include "lrg-motor-vehicle-component.h"
 #include "lrg-tire-sound.h"
 #include "lrg-traction-sound.h"
 #include "lrg-vehicle-part-private.h"
@@ -31,6 +33,7 @@
 
 #define ONE_PASCAL 93.9794f     /* dB */
 #define LINGER     1.0f         /* s that a sound without anything to say stays */
+#define TRUCK      7500.0       /* kg */
 #define NEW_TREAD  0.008        /* m, a road tire: 0.3 for LrgTireSound */
 
 /* what may be heard at one place */
@@ -46,6 +49,8 @@ enum
 	VOICE_ENGINE,
 	VOICE_MOTOR,
 	VOICE_WIND,
+	VOICE_HORN,
+	VOICE_RELAY,
 	VOICE_TIRES,
 	N_VOICES = VOICE_TIRES + LRG_VEHICLE_SOUND_TIRES
 };
@@ -58,6 +63,9 @@ struct _LrgVehicleSoundComponent
 	gfloat                     motor_volume;
 	gfloat                     tire_volume;
 	gfloat                     wind_volume;
+	gfloat                     horn_volume;
+	gfloat                     horn_pitch;
+	gfloat                     relay_volume;
 	LrgCombustionLayout        layout;
 	gfloat                     bank_angle;
 	gfloat                     exhaust_length;
@@ -72,6 +80,9 @@ struct _LrgVehicleSoundComponent
 	gboolean                   asked;       /* since the last picture */
 
 	gboolean                   there;       /* a vehicle */
+	gfloat                     horn;        /* how well it works */
+	gboolean                   blinks;      /* the lamps of an indicator are lit */
+	gboolean                   clicks;      /* since just now they are, or are not */
 	LrgVehicleSoundReading     now;
 	LrgVehicleSoundTireReading tire[LRG_VEHICLE_SOUND_TIRES];
 };
@@ -85,6 +96,9 @@ enum
 	PROP_MOTOR_VOLUME,
 	PROP_TIRE_VOLUME,
 	PROP_WIND_VOLUME,
+	PROP_HORN_VOLUME,
+	PROP_HORN_PITCH,
+	PROP_RELAY_VOLUME,
 	PROP_LAYOUT,
 	PROP_BANK_ANGLE,
 	PROP_EXHAUST_LENGTH,
@@ -196,6 +210,25 @@ read_motor (LrgVehicleSoundComponent  *self,
 	lrg_motor_vehicle_read (vehicle, &car);
 	self->now.motor_rpm = (gfloat) lrg_motor_vehicle_get_motor_rpm (vehicle);
 	self->now.motor_load = (gfloat) CLAMP (car.motor_torque / MAX (spec->motor.peak_torque, 1e-3), -1.0, 1.0);
+}
+
+/* What the driver or its electrics have switched on, with that system or without. */
+static void
+read_switched (LrgVehicleSoundComponent *self,
+               LrgEntity3D              *car)
+{
+	LrgComponent *is = lrg_entity3d_get_component (car, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+	LrgCarReading now;
+	gboolean      blinks;
+
+	self->clicks = FALSE;
+	self->horn = 0.0f;
+	if (!lrg_motor_vehicle_component_read_car (LRG_MOTOR_VEHICLE_COMPONENT (is), &now))
+		return;
+	self->horn = (gfloat) now.lit[LRG_CAR_LOAD_HORN];
+	blinks = now.lit[LRG_CAR_LOAD_LEFT] > 0.0 || now.lit[LRG_CAR_LOAD_RIGHT] > 0.0;
+	self->clicks = blinks != self->blinks;
+	self->blinks = blinks;
 }
 
 /* The wheels are shared out to the sounds in rows from front to back, each with a left
@@ -409,6 +442,53 @@ play_wind (LrgVehicleSoundComponent  *self,
 }
 
 static void
+play_horn (LrgVehicleSoundComponent  *self,
+           const LrgMotorVehicleSpec *spec,
+           LrgEntity3D               *car,
+           const gfloat              *matrix,
+           gfloat                     delta)
+{
+	Voice       *voice = &self->voices[VOICE_HORN];
+	const gfloat front[3] = { (gfloat) spec->axles[0].along + 0.6f, 0.45f, 0.0f };
+	gfloat       at[3];
+	LrgMotorVehicleDef *def;
+
+	if (!is_wanted (self, voice, self->horn > 0.0f, self->horn_volume, delta))
+		return;
+	if (voice->sound == NULL)
+		voice->sound = G_OBJECT (lrg_car_sound_new (LRG_AIR_PULSE_RATE, _lrg_vehicle_part_get_seed (car, self->seed) + 300));
+	def = lrg_motor_vehicle_component_get_def (LRG_MOTOR_VEHICLE_COMPONENT (lrg_entity3d_get_component (car, LRG_TYPE_MOTOR_VEHICLE_COMPONENT)));
+	/* a guess: trucks have deeper ones */
+	lrg_car_sound_set_pitch (LRG_CAR_SOUND (voice->sound), self->horn_pitch > 0.0f ? self->horn_pitch
+	                                                       : def != NULL && lrg_motor_vehicle_def_get_mass (def, NULL, NULL) > TRUCK ? 300.0f : 400.0f);
+	lrg_car_sound_set_horn (LRG_CAR_SOUND (voice->sound), self->horn);
+	lrg_math3d_transform_point (matrix, front, at);
+	place (self, voice, at, self->horn_volume);
+}
+
+/* The relay of the indicators, behind the dashboard. */
+static void
+play_relay (LrgVehicleSoundComponent  *self,
+            const LrgMotorVehicleSpec *spec,
+            LrgEntity3D               *car,
+            const gfloat              *matrix,
+            gfloat                     delta)
+{
+	Voice       *voice = &self->voices[VOICE_RELAY];
+	const gfloat dash[3] = { (gfloat) spec->axles[0].along - 0.6f, 0.8f, 0.0f };
+	gfloat       at[3];
+
+	if (!is_wanted (self, voice, self->clicks, self->relay_volume, delta))
+		return;
+	if (voice->sound == NULL)
+		voice->sound = G_OBJECT (lrg_car_sound_new (LRG_AIR_PULSE_RATE, _lrg_vehicle_part_get_seed (car, self->seed) + 301));
+	if (self->clicks)
+		lrg_car_sound_click (LRG_CAR_SOUND (voice->sound), self->blinks);
+	lrg_math3d_transform_point (matrix, dash, at);
+	place (self, voice, at, self->relay_volume);
+}
+
+static void
 lrg_vehicle_sound_component_update (LrgComponent *component,
                                     gfloat        delta)
 {
@@ -441,10 +521,13 @@ lrg_vehicle_sound_component_update (LrgComponent *component,
 	read_engine (self, vehicle, &spec);
 	read_motor (self, vehicle, &spec);
 	read_tires (self, vehicle, &spec, matrix);
+	read_switched (self, car);
 	play_engine (self, &spec, car, matrix, delta);
 	play_motor (self, &spec, car, matrix, delta);
 	play_tires (self, &spec, car, delta);
 	play_wind (self, &spec, car, matrix, delta);
+	play_horn (self, &spec, car, matrix, delta);
+	play_relay (self, &spec, car, matrix, delta);
 }
 
 /* Who is switched off, or whose entity is, is not asked any more and cannot fall silent by
@@ -524,6 +607,15 @@ lrg_vehicle_sound_component_get_property (GObject    *object,
 	case PROP_WIND_VOLUME:
 		g_value_set_float (value, self->wind_volume);
 		break;
+	case PROP_HORN_VOLUME:
+		g_value_set_float (value, self->horn_volume);
+		break;
+	case PROP_HORN_PITCH:
+		g_value_set_float (value, self->horn_pitch);
+		break;
+	case PROP_RELAY_VOLUME:
+		g_value_set_float (value, self->relay_volume);
+		break;
 	case PROP_LAYOUT:
 		g_value_set_enum (value, self->layout);
 		break;
@@ -571,6 +663,15 @@ lrg_vehicle_sound_component_set_property (GObject      *object,
 		break;
 	case PROP_WIND_VOLUME:
 		self->wind_volume = g_value_get_float (value);
+		break;
+	case PROP_HORN_VOLUME:
+		self->horn_volume = g_value_get_float (value);
+		break;
+	case PROP_HORN_PITCH:
+		self->horn_pitch = g_value_get_float (value);
+		break;
+	case PROP_RELAY_VOLUME:
+		self->relay_volume = g_value_get_float (value);
 		break;
 	case PROP_LAYOUT:
 		self->layout = g_value_get_enum (value);
@@ -642,6 +743,31 @@ lrg_vehicle_sound_component_class_init (LrgVehicleSoundComponentClass *klass)
 	 */
 	properties[PROP_WIND_VOLUME] = g_param_spec_float ("wind-volume", NULL, "Loudness of the wind around the body, 1: as it is, 0: none", 0.0f, 10.0f, 1.0f, rw);
 	/**
+	 * LrgVehicleSoundComponent:horn-volume:
+	 *
+	 * Of the horn. 1 is as loud as it is; 0 takes the sound out.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_HORN_VOLUME] = g_param_spec_float ("horn-volume", NULL, "Loudness of the horn, 1: as it is, 0: none", 0.0f, 10.0f, 1.0f, rw);
+	/**
+	 * LrgVehicleSoundComponent:horn-pitch:
+	 *
+	 * Hz of the lower of its two tones; 0: 400, and 300 above 7.5 t.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_HORN_PITCH] = g_param_spec_float ("horn-pitch", NULL, "Hz of the lower tone of the horn, 0: by the mass of the vehicle", 0.0f, 1000.0f, 0.0f, rw);
+	/**
+	 * LrgVehicleSoundComponent:relay-volume:
+	 *
+	 * Of the relay that clicks as the indicators blink. 1 is as loud as it is; 0 takes the
+	 * sound out.
+	 *
+	 * Since: 0.48
+	 */
+	properties[PROP_RELAY_VOLUME] = g_param_spec_float ("relay-volume", NULL, "Loudness of the relay of the indicators, 1: as it is, 0: none", 0.0f, 10.0f, 1.0f, rw);
+	/**
 	 * LrgVehicleSoundComponent:layout:
 	 *
 	 * How the cylinders stand. How many there are is in the vehicle's file.
@@ -704,6 +830,8 @@ lrg_vehicle_sound_component_init (LrgVehicleSoundComponent *self)
 	self->motor_volume = 1.0f;
 	self->tire_volume = 1.0f;
 	self->wind_volume = 1.0f;
+	self->horn_volume = 1.0f;
+	self->relay_volume = 1.0f;
 	self->layout = LRG_COMBUSTION_LAYOUT_INLINE;
 	self->exhaust_length = 3.5f;
 	self->silencer = 0.8f;

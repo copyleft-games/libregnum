@@ -102,7 +102,10 @@ shape:
                 - type: union
                   rotation: [0, 0, 0]
                   children:
-                    - type: subtract
+                    - type: intersect
                       children:
-                        - {type: cylinder, radius: 0.088, height: 0.8, location: [0, 0, 0], rotation: [0, 0, 1.5708]}
-                        - {type: cylinder, radius: 0.076, height: 0.9, location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+                        - type: subtract
+                          children:
+                            - {type: cylinder, radius: 0.088, height: 0.8, location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+                            - {type: cylinder, radius: 0.076, height: 0.9, location: [0, 0, 0], rotation: [0, 0, 1.5708]}
+                        - {type: plane, normal: [0, -1, 0], offset: 0.022}

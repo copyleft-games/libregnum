@@ -135,6 +135,9 @@ A car without the component makes no sound and costs nothing. The component only
 | =motor-volume= | 0 to 10 | 1 | of the electric motor with its gear and inverter |
 | =tire-volume= | 0 to 10 | 1 | of rolling, squealing and gravel |
 | =wind-volume= | 0 to 10 | 1 | of the air around the body |
+| =horn-volume= | 0 to 10 | 1 | of the horn. Since 0.48 |
+| =horn-pitch= | 0 to 1000 | 0 | Hz of the lower of its two tones; 0: 400, and 300 above 7.5 t. Since 0.48 |
+| =relay-volume= | 0 to 10 | 1 | of the relay that clicks as the indicators blink. Since 0.48 |
 | =layout= | =inline=, =v=, =v-cross=, =flat= | =inline= | how the cylinders stand |
 | =bank-angle= | 0 to 360 | 0 | degrees, only for a V whose cylinders share crank pins |
 | =exhaust-length= | 0.3 to 12 | 3.5 | m |
@@ -154,13 +157,14 @@ What it gives the sounds, after each step:
 | rolling | what a wheel turns, not more than the car goes: one that spins on the spot does not roll, nor one that is locked |
 | slide, load | the tires; those that share a sound add their loads |
 | ground | =drive-surface3d=, see below |
+| horn, relay | what the driver has switched on, and how well it works with the [[file:electrics.org][electrics]] there are |
 | wind | the car's own speed and the wind of =lrg_motor_vehicle_set_wind()= together |
 
 A =drive-surface3d= only says how the ground grips, so what it sounds like is a guess from that. With =friction= 0.85 and more it is firm. Below that it is loose, all of it from 0.6: coarse stones at 0.6, snow at 0.3 and less. Near 0.1 it is ice, which is smooth and firm. Water explains 0.3 of what is missing, so wet asphalt with 0.7 and =wetness= 1 is firm. A ground with =firm: 1= is never loose, whatever its =friction=.
 
 An electric car has no engine, so its motor, its tires and the wind are all there is. The motor of a hybrid has no gear of its own and gives only the orders of its poles.
 
-The exhaust is 0.6 m behind the last axle, the electric motor between the wheels that it drives, the tires are at their wheels and the wind is in the middle of the car. For an engine in another place put the component on an entity of its own below the car: engine and electric motor are heard from there.
+The exhaust is 0.6 m behind the last axle, the electric motor between the wheels that it drives, the tires are at their wheels, the wind is in the middle of the car, the horn at its front and the relay behind the dashboard. For an engine in another place put the component on an entity of its own below the car: engine and electric motor are heard from there.
 
 A sound that has had nothing to say for a second is taken out, so a parked car with its engine off costs nothing. Distance, walls, Doppler, the ears and the player's choice of loudspeakers or headphones are those of the =air-sound3d=. In a film it works as all sound there does: =lrg_air_sound_set_offline()= and a mixer of your own, and the same film has the same sound each time.
 

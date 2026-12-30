@@ -836,7 +836,9 @@ const LrgCarSystemClass _lrg_car_crumple_row = {
 	NULL,
 	before,
 	NULL,
-	drop
+	drop,
+	NULL,
+	NULL
 };
 
 LrgCrumple *
