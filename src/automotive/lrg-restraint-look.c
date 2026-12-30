@@ -35,6 +35,7 @@
 #define RINGS      26         /* of the airbag, from its middle at the back to that in front */
 #define SPOKES     48
 #define CELLS      28         /* of the grid that people press into the airbag, each way */
+#define STRETCH    0.45f      /* how steep the cloth is beside a dent; a guess by eye */
 #define SIDES      24         /* places along each raised side of a seat */
 #define FREE       (1e6f)
 #define TOO_FAR    (40.0f)    /* m from the eye at which nothing is worked out anew */
@@ -725,7 +726,8 @@ put_bag (Seat                     *seat,
 	const gfloat radius = (gfloat) spec->bag_radius * (0.25f + 0.75f * open);
 	const gfloat depth = (gfloat) spec->bag_depth * MAX (full, LIMP_DEPTH);
 	const gfloat reach = (gfloat) spec->bag_radius * 1.3f;
-	gfloat       pressed[CELLS][CELLS], smooth[CELLS][CELLS];
+	const gfloat step = STRETCH * 2.0f * reach / (gfloat) CELLS;
+	gfloat       pressed[CELLS][CELLS];
 	guint        i, j, k, ring, spoke;
 
 	if (seat->bag.n == 0)
@@ -759,28 +761,24 @@ put_bag (Seat                     *seat,
 				if (a + da >= 0 && a + da < CELLS && b + db >= 0 && b + db < CELLS)
 					pressed[a + da][b + db] = MIN (pressed[a + da][b + db], high);
 	}
-	/* cloth is stretched over what presses into it: no steeper than one to one */
-	for (k = 0; k < 6; k++)
-	{
-		const gfloat step = 2.0f * reach / (gfloat) CELLS;
-
-		memcpy (smooth, pressed, sizeof smooth);
-		for (i = 0; i < CELLS; i++)
-			for (j = 0; j < CELLS; j++)
-			{
-				gfloat least = smooth[i][j];
-
-				if (i > 0)
-					least = MIN (least, smooth[i - 1][j] + step);
-				if (i + 1 < CELLS)
-					least = MIN (least, smooth[i + 1][j] + step);
-				if (j > 0)
-					least = MIN (least, smooth[i][j - 1] + step);
-				if (j + 1 < CELLS)
-					least = MIN (least, smooth[i][j + 1] + step);
-				pressed[i][j] = least;
-			}
-	}
+	/* cloth is stretched over what presses into it, over all of its face: once there and once
+	 * back gives each place the least of all others and the way to them */
+	for (i = 0; i < CELLS; i++)
+		for (j = 0; j < CELLS; j++)
+		{
+			if (i > 0)
+				pressed[i][j] = MIN (pressed[i][j], pressed[i - 1][j] + step);
+			if (j > 0)
+				pressed[i][j] = MIN (pressed[i][j], pressed[i][j - 1] + step);
+		}
+	for (i = CELLS; i-- > 0;)
+		for (j = CELLS; j-- > 0;)
+		{
+			if (i + 1 < CELLS)
+				pressed[i][j] = MIN (pressed[i][j], pressed[i + 1][j] + step);
+			if (j + 1 < CELLS)
+				pressed[i][j] = MIN (pressed[i][j], pressed[i][j + 1] + step);
+		}
 
 	for (ring = 0; ring < RINGS; ring++)
 	{
