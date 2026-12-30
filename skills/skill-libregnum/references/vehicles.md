@@ -78,3 +78,5 @@ lrgeditorctl run play.stop
 - Doors by name (`door-left`, `door-right`, `bonnet`, `boot`): `lrg_motor_vehicle_component_open_door (car, "door-left", 1.0)` gives FALSE when it is jammed.
 - Crash bench without a level that plays: `lrgeditorctl vehicle crash NODE speed=56 overlap=0.4 from=left into=wall|block|vehicle belted=off`; from C `LrgCrashTest` (`docs/modules/automotive/crash-test.org`).
 - Slow motion: smaller fixed steps of the world (1/1440 s for a 24th), not a stretched film. Example: `examples/crash-lab.c`.
+
+Off by default (0.50.1): `car-leaks3d` prop `burns: true` (fuel puddles catch fire from the level's `fire3d`), `motor-vehicle3d` props `injuries: true`, `luck: N` with the `occupants` system (signal `injured`; a `wound3d` on the person who sits there gets the wound).

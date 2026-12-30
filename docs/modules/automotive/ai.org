@@ -149,7 +149,7 @@ With =watches= it looks along its lane as far as it needs to stop, for bodies of
 :PROPERTIES:
 :CUSTOM_ID: auto-ai-reverse
 :END:
-=job: reverse= backs up along the line, whose beginning is where the back of the vehicle is. With a trailer on its [[file:towing.org][coupling]] it is the trailer that follows the line. When the two are about to fold up, it pulls ahead until they are straight and tries again. A trailer with a turning drawbar has two hinges and is not backed up by it.
+=job: reverse= backs up along the line, whose beginning is where the back of the vehicle is. With a trailer on its [[file:towing.org][coupling]] it is the trailer that follows the line. When the two are about to fold up, it pulls ahead until they are straight and tries again. Semi-trailers and trailers with a stiff drawbar, such as =trailer-drawbar=, are both backed up. A trailer whose front axle turns with its drawbar has two hinges; no vehicle here is one, and the driver could not back it up.
 
 *** Stuck
 :PROPERTIES:

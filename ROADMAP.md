@@ -6,6 +6,12 @@ Last updated: 2026-12-30
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
 
+### v0.50.1: the rest of Wheels and Ground
+
+- Soft ground under a vehicle costs half; all budgets of the epic are measured and met.
+- Fuel on the ground can burn, a crash can wound who sits in the car, towing parts are in the editor's Create menu.
+- **Remaining**: a tank does not explode, a broken neck is only told.
+
 ### v0.50.0: drivers and net
 
 Fifth and last track of the epic; all of it is released.
@@ -13,7 +19,7 @@ Fifth and last track of the epic; all of it is released.
 - **Drivers** (`src/automotive/lrg-motor-driver*`): lines, drift, convoy, off-road, reversing with a trailer, digging and pushing jobs, all with wheel and pedals. Setup files, a test bench, telemetry as CSV.
 - **Net**: `LrgVehicleNet`, `LrgVehicleReplica`, `LrgGroundNet`; vehicles in rollback matches.
 - **Roads in bad weather**: aquaplaning, snow chains, lamps that dirt dims. The showcase `convoy`.
-- **Remaining**: a driver cannot reverse a drawbar trailer, traffic does not turn round, trailers are shown in the past over the net, weather is not sent.
+- **Remaining**: traffic does not turn round, trailers are shown in the past over the net, weather is not sent.
 
 ### v0.49.0: breaking and recovery
 
@@ -21,7 +27,7 @@ Fourth track of the epic.
 
 - **Crashes** (`src/automotive/lrg-crumple*`, `-occupant*`, `-crash-test*`): a frame that yields, what a crash breaks and jams, people with belts and airbags whose loads are measured, a crash hall for vehicle files.
 - **Towing** (`lrg-tow-*`, `-winch*`, `-coupling*`): ropes, straps, winches, anchors, trailers with brakes and legs; trucks with 6 wheels, two trailers, cargo.
-- **Remaining**: an airbag that is pressed flat lets somebody without a belt through, injuries are not handed to `living3d`, no belt chime.
+- **Remaining**: an airbag that is pressed flat lets somebody without a belt through, no belt chime.
 
 ### v0.48.0: inside
 

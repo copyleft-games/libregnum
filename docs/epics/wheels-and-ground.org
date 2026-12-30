@@ -125,3 +125,4 @@ The ground took 0.93 ms before this was measured. Half of it went into edges of 
 | 3 Inside | released as 0.48.0 on 2026-12-30 |
 | 4 Breaking and recovery | released as 0.49.0 on 2026-12-30 |
 | 5 Drivers and net | released as 0.50.0 on 2026-12-30 |
+| The rest | costs, burning fuel, injuries, towing in the editor: 0.50.1 |

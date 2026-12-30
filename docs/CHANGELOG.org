@@ -16,6 +16,18 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.50.1
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-50-1
+:END:
+What was left of [[file:epics/wheels-and-ground.org][Wheels and Ground]]. All that is new is off until it is asked for.
+- *Soft ground costs half* ([[file:epics/wheels-and-ground.org::#wheels-costs][measured]]): 0.45 ms a step under a vehicle, was 0.93. Heightfields work out their edges only where something touches them. =lrg-bench= has nine scenarios for vehicles and ground.
+- *Fuel that burns* ([[file:modules/automotive/brakes.org::#auto-brakes-fire][page]]): =burns= of =car-leaks3d= lets puddles of fuel and oil catch fire from the =LrgFireSystem= of the level, burn along a trail, and burn away. =lrg_car_leaks_component_light()= is a match.
+- *Injuries of a crash* ([[file:modules/automotive/occupants.org::#occupants-injuries][page]]): =injuries= and =luck= of =motor-vehicle3d=, with the signal =injured=. Whoever sits there with a =wound3d= gets the wound.
+- *Blows* ([[file:modules/substance/wounds.org::#wounds-blows][page]]): =lrg_anatomy_injure()= and =lrg_wound_component_injure()= for wounds that no bullet made; =LRG_WOUND_OUTCOME_CLOSED= bleeds inside only.
+- *Towing in the Create menu* ([[file:editor/vehicles.org::#editor-vehicles-create][page]]): anchors, straps, ropes, winches and couplings, on what is selected.
+- Reversing with a drawbar trailer is tested; the page said that it did not work.
+
 ** 0.50.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-50-0
