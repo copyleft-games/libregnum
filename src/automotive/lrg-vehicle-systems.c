@@ -10,6 +10,7 @@
 
 #include "config.h"
 
+#include "../substance/lrg-substance-private.h"
 #include "lrg-vehicle-systems.h"
 
 typedef struct
@@ -122,6 +123,14 @@ lrg_vehicle_system_is_on (GObject          *thing,
 
 	(void) lrg_vehicle_system_list ();
 	if (own != NULL)
+	{
+		says = lrg_substance_parts_get (own, system);
+		if (says == LRG_SUBSTANCE_SWITCH_UNSAID)
+			says = lrg_substance_parts_get (own, LRG_SUBSTANCE_PARTS_ALL);
+	}
+	/* what a material-parts3d beside it says is its own as well */
+	own = thing != NULL ? _lrg_substance_parts_get_of_file (thing) : NULL;
+	if (says == LRG_SUBSTANCE_SWITCH_UNSAID && own != NULL)
 	{
 		says = lrg_substance_parts_get (own, system);
 		if (says == LRG_SUBSTANCE_SWITCH_UNSAID)
