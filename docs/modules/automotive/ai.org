@@ -282,7 +282,7 @@ All three components are =LrgSimStateful= and =LrgSaveable=. A saved game that g
 :PROPERTIES:
 :CUSTOM_ID: auto-ai-cost
 :END:
-Measured on an x86-64 laptop: a driver takes about 1 µs of a step, which is little beside the car it drives. What costs is what a level asks for besides: =watches= casts rays ahead into the world, and a way across country (=lrg_drive_line_new_route()=) looks at each cell in reach once, so ask for it when somebody sets off and not in each step.
+Measured on an x86-64 laptop: a driver takes about 1 µs of a step, which is little beside the car it drives. What costs is what a level asks for besides: =watches= asks the world for the bodies in its lane, and a way across country (=lrg_drive_line_new_route()=) looks at each cell in reach once, so ask for it when somebody sets off and not in each step.
 
 ** Where the laws come from
 :PROPERTIES:
