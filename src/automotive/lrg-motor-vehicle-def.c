@@ -104,6 +104,14 @@ static const Field engine_fields[] = {
 	END
 };
 
+static const Field motor_fields[] = {
+	WHOLE ("peak_torque"), WHOLE ("peak_power"), WHOLE ("limit_rpm"), WHOLE ("battery"),
+	NUMBER (LrgTractionSpec, inertia), NUMBER (LrgTractionSpec, loss_torque), NUMBER (LrgTractionSpec, loss_speed),
+	NUMBER (LrgTractionSpec, loss_wind), NUMBER (LrgTractionSpec, loss_still), NUMBER (LrgTractionSpec, coast), NUMBER (LrgTractionSpec, recover),
+	NUMBER (LrgTractionSpec, volts), NUMBER (LrgTractionSpec, ohms), NUMBER (LrgTractionSpec, charge_power),
+	END
+};
+
 static const Field gearbox_fields[] = {
 	WHOLE ("kind"),
 	LIST (LrgGearboxSpec, forward, n_forward), LIST (LrgGearboxSpec, reverse, n_reverse), LIST (LrgGearboxSpec, efficiency, n_forward),
@@ -132,7 +140,7 @@ static const Field axle_fields[] = {
 
 static const Field vehicle_fields[] = {
 	WHOLE ("version"), WHOLE ("name"), WHOLE ("mass"), WHOLE ("center"), WHOLE ("inertia"), WHOLE ("hertz"),
-	WHOLE ("engine"), WHOLE ("gearbox"), WHOLE ("axles"), WHOLE ("aids"), WHOLE ("centre_split"),
+	WHOLE ("engine"), WHOLE ("motor"), WHOLE ("gearbox"), WHOLE ("axles"), WHOLE ("aids"), WHOLE ("centre_split"),
 	SWITCH (LrgMotorVehicleSpec, transverse), NUMBER (LrgMotorVehicleSpec, low_ratio), NUMBER (LrgMotorVehicleSpec, shaft_inertia),
 	NUMBER (LrgMotorVehicleSpec, steer_time), NUMBER (LrgMotorVehicleSpec, ackermann), NUMBER (LrgMotorVehicleSpec, drag_area),
 	NUMBER (LrgMotorVehicleSpec, lift_front), NUMBER (LrgMotorVehicleSpec, lift_rear), NUMBER (LrgMotorVehicleSpec, tank),
@@ -309,19 +317,52 @@ read_engine (TerrainReader     *rd,
 	return read_fields (rd, node, "/engine", engine_fields, engine);
 }
 
+/* An electric motor, by itself or beside an engine. */
+static gboolean
+read_motor (TerrainReader   *rd,
+            YamlNode        *node,
+            LrgTractionSpec *motor)
+{
+	static const gchar *const needs[] = { "peak_torque", "peak_power", "limit_rpm", "battery" };
+	g_autoptr(GError)         wrong = NULL;
+	YamlMapping              *map;
+	gdouble                   says[G_N_ELEMENTS (needs)] = { 0.0 };
+	guint                     i;
+
+	if (!_lrg_terrain_rd_mapping (rd, node, "/motor", &map))
+		return FALSE;
+	for (i = 0; i < G_N_ELEMENTS (needs); i++)
+	{
+		g_autofree gchar *path = g_strdup_printf ("/motor/%s", needs[i]);
+
+		if (find (map, needs[i]) == NULL)
+			return _lrg_terrain_rd_fail (rd, path, "missing");
+		if (!read_double (rd, find (map, needs[i]), path, &says[i]))
+			return FALSE;
+	}
+	if (!lrg_traction_spec_init (motor, says[0], says[1] * 1000.0, says[2], says[3], &wrong))
+		return _lrg_terrain_rd_fail (rd, "/motor", "%s", wrong->message);
+	return read_fields (rd, node, "/motor", motor_fields, motor);
+}
+
 static gboolean
 read_gearbox (TerrainReader       *rd,
               YamlNode            *node,
               LrgMotorVehicleSpec *spec)
 {
 	YamlMapping *map;
-	gint         kind = LRG_GEARBOX_KIND_MANUAL;
+	gint         kind = spec->power == LRG_MOTOR_POWER_ELECTRIC ? LRG_GEARBOX_KIND_SINGLE : LRG_GEARBOX_KIND_MANUAL;
 	guint        i, n;
 
 	if (!_lrg_terrain_rd_mapping (rd, node, "/gearbox", &map))
 		return FALSE;
 	if (find (map, "kind") != NULL && !_lrg_terrain_rd_enum (rd, find (map, "kind"), "/gearbox/kind", LRG_TYPE_GEARBOX_KIND, &kind))
 		return FALSE;
+	/* it would stall at the first touch of the pedal, and nobody would know why */
+	if (kind == LRG_GEARBOX_KIND_SINGLE && spec->power != LRG_MOTOR_POWER_ELECTRIC)
+		return _lrg_terrain_rd_fail (rd, "/gearbox/kind", "single has no clutch, so an engine that burns fuel stalls; take sequential for a gearbox that works its own clutch");
+	if (kind != LRG_GEARBOX_KIND_SINGLE && spec->power == LRG_MOTOR_POWER_ELECTRIC)
+		return _lrg_terrain_rd_fail (rd, "/gearbox/kind", "an electric motor has one fixed gear: single");
 	lrg_gearbox_spec_init (&spec->gearbox, (LrgGearboxKind) kind);
 	lrg_gearbox_spec_fit (&spec->gearbox, &spec->engine);
 	n = spec->gearbox.n_forward;
@@ -446,6 +487,15 @@ read_vehicle (LrgMotorVehicleDef *self,
 		return FALSE;
 	if ((node = find (map, "engine")) != NULL && !read_engine (rd, node, &self->spec.engine))
 		return FALSE;
+	if (find (map, "motor") != NULL)
+	{
+		if (!read_motor (rd, find (map, "motor"), &self->spec.motor))
+			return FALSE;
+		/* beside an engine it helps, by itself it drives */
+		self->spec.power = find (map, "engine") != NULL ? LRG_MOTOR_POWER_HYBRID : LRG_MOTOR_POWER_ELECTRIC;
+		if (self->spec.power == LRG_MOTOR_POWER_ELECTRIC)
+			lrg_gearbox_spec_init (&self->spec.gearbox, LRG_GEARBOX_KIND_SINGLE);
+	}
 	/* also without a gearbox of its own: the one there is is for another engine */
 	lrg_gearbox_spec_fit (&self->spec.gearbox, &self->spec.engine);
 	if ((node = find (map, "gearbox")) != NULL && !read_gearbox (rd, node, &self->spec))

@@ -19,7 +19,7 @@ shape:
           children:
             - {type: round-cone, from: [0, -0.015, 0.04], to: [0.012, -0.002, 0.172], radius: 0.014, radius2: 0.01}
         - {type: round-cone, from: [-0.03, -0.015, 0], to: [-0.172, -0.002, 0], radius: 0.014, radius2: 0.011}
-    - {type: cylinder, radius: 0.032, height: 0.17, round: 0.01, location: [0, -0.115, 0]}
+    - {type: cylinder, radius: 0.032, height: 0.25, round: 0.01, location: [0, -0.155, 0]}
     - type: mirror
       axis: z
       children:

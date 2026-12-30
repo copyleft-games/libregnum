@@ -9,6 +9,23 @@ Libregnum's vehicle module provides arcade-style driving physics, traffic AI, an
 
 #+end_quote
 
+** Arcade or real
+:PROPERTIES:
+:CUSTOM_ID: arcade-or-real
+:END:
+There are two kinds of vehicles. Neither needs the other, and one game can have both.
+
+| | =LrgVehicle= (this page) | =motor-vehicle3d= ([[file:modules/automotive/index.org][automotive module]], since 0.46) |
+|---+---+---|
+| moves | by itself, on a flat plane | as a body in the physics, on springs and tires |
+| you set | top speed, acceleration, braking | engine, gears, tires, springs, weights: a file |
+| hits things | no | yes |
+| leans, slides, spins its wheels | no | yes |
+| cost of one | next to nothing | about 0.1 ms a step |
+| take it for | traffic far away, toys, games that want cars on rails | cars that somebody drives and looks at |
+
+=LrgVehicleController= and =LrgVehicleCamera= work with both.
+
 ** Overview
 :PROPERTIES:
 :CUSTOM_ID: overview
@@ -57,10 +74,9 @@ LrgVehicleController *controller = lrg_vehicle_controller_new ();
 lrg_vehicle_controller_set_vehicle (controller, car);
 
 /* In game loop: apply input and update */
-lrg_vehicle_controller_set_input (controller,
-                                  throttle,  /* 0-1 */
-                                  brake,     /* 0-1 */
-                                  steering); /* -1 to 1 */
+lrg_vehicle_controller_set_throttle_input (controller, throttle);   /* 0 to 1 */
+lrg_vehicle_controller_set_brake_input (controller, brake);         /* 0 to 1 */
+lrg_vehicle_controller_set_steering_input (controller, steering);   /* -1 (left) to 1 */
 lrg_vehicle_controller_update (controller, delta_time);
 lrg_vehicle_update (car, delta_time);
 
@@ -135,11 +151,11 @@ lrg_wheel_set_suspension (wheel,
 
 /* Configure grip */
 lrg_wheel_set_friction (wheel, 1.0f);
-lrg_wheel_set_grip_multiplier (wheel, 1.0f); /* reduce for ice/wet */
+wheel->grip_multiplier = 1.0f; /* reduce for ice/wet */
 
 /* Mark as drive/steering wheel */
-lrg_wheel_set_is_drive_wheel (wheel, TRUE);
-lrg_wheel_set_is_steering_wheel (wheel, TRUE);
+lrg_wheel_set_drive (wheel, TRUE);
+lrg_wheel_set_steering (wheel, TRUE);
 
 /* Add to vehicle */
 lrg_vehicle_add_wheel (car, wheel);
@@ -172,12 +188,16 @@ lrg_vehicle_controller_set_vehicle (controller, car);
 lrg_vehicle_controller_set_steering_sensitivity (controller, 1.5f);
 lrg_vehicle_controller_set_throttle_sensitivity (controller, 1.0f);
 
-/* Enable auto-centering for steering */
-lrg_vehicle_controller_set_auto_center (controller, TRUE);
-lrg_vehicle_controller_set_center_speed (controller, 5.0f);
+/* Keys jump from 0 to 1: 0 follows at once, 1 never */
+lrg_vehicle_controller_set_smoothing (controller, 0.2f);
+
+/* The brake of a standing car puts it into reverse */
+lrg_vehicle_controller_set_auto_reverse (controller, TRUE);
 
 /* Apply input each frame */
-lrg_vehicle_controller_set_input (controller, throttle, brake, steering);
+lrg_vehicle_controller_set_throttle_input (controller, throttle);
+lrg_vehicle_controller_set_brake_input (controller, brake);
+lrg_vehicle_controller_set_steering_input (controller, steering);
 lrg_vehicle_controller_update (controller, delta);
 #+end_src
 
@@ -434,7 +454,7 @@ driving_scene_new (void)
     /* Controller */
     scene->controller = lrg_vehicle_controller_new ();
     lrg_vehicle_controller_set_vehicle (scene->controller, scene->player_car);
-    lrg_vehicle_controller_set_auto_center (scene->controller, TRUE);
+    lrg_vehicle_controller_set_auto_reverse (scene->controller, TRUE);
 
     /* Camera */
     scene->camera = lrg_vehicle_camera_new ();
@@ -481,8 +501,9 @@ driving_scene_update (DrivingScene *scene,
                       gfloat        steering)
 {
     /* Update player */
-    lrg_vehicle_controller_set_input (scene->controller,
-                                      throttle, brake, steering);
+    lrg_vehicle_controller_set_throttle_input (scene->controller, throttle);
+    lrg_vehicle_controller_set_brake_input (scene->controller, brake);
+    lrg_vehicle_controller_set_steering_input (scene->controller, steering);
     lrg_vehicle_controller_update (scene->controller, delta);
     lrg_vehicle_update (scene->player_car, delta);
     lrg_vehicle_camera_update (scene->camera, delta);
@@ -518,26 +539,21 @@ driving_scene_free (DrivingScene *scene)
 :PROPERTIES:
 :CUSTOM_ID: integration-with-other-systems
 :END:
-*** With ECS
+*** With a level
 :PROPERTIES:
 :CUSTOM_ID: with-ecs
 :END:
-Attach vehicles to entities:
+=LrgVehicle= knows nothing of entities. Copy its place after each update:
 
 #+begin_src C
-LrgEntity *car_entity = lrg_entity_new ();
-
-/* Vehicle as component data */
-LrgVehicle *vehicle = lrg_vehicle_new ();
-lrg_entity_set_data (car_entity, "vehicle", vehicle);
-
-/* Transform synced from vehicle */
-void update_vehicle_entity (LrgEntity *entity, gfloat delta)
+static void
+show_vehicle (LrgVehicle  *vehicle,
+              LrgEntity3D *entity)
 {
-    LrgVehicle *v = lrg_entity_get_data (entity, "vehicle");
-    gfloat x, y, z;
-    lrg_vehicle_get_position (v, &x, &y, &z);
-    lrg_entity_set_position (entity, x, y, z);
+    gfloat at[3];
+
+    lrg_vehicle_get_position (vehicle, &at[0], &at[1], &at[2]);
+    lrg_entity3d_set_position (entity, at);
 }
 #+end_src
 
@@ -545,15 +561,7 @@ void update_vehicle_entity (LrgEntity *entity, gfloat delta)
 :PROPERTIES:
 :CUSTOM_ID: with-save-system
 :END:
-Vehicles implement serialization for save/load:
-
-#+begin_src C
-/* Serialize vehicle state */
-GBytes *save_data = lrg_vehicle_serialize (vehicle);
-
-/* Later, restore */
-lrg_vehicle_deserialize (vehicle, save_data);
-#+end_src
+It has no saving of its own: write its position, heading and speed with the rest of your game. (=motor-vehicle3d= saves itself.)
 
 ** Performance Considerations
 :PROPERTIES:

@@ -14,7 +14,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Vehicle files
 #+end_quote
 
-A =*.vehicle.yaml= says what a vehicle is: its axles, engine, gearbox, mass and aids. =LrgMotorVehicleDef= reads it. Since 0.46.
+A =*.vehicle.yaml= says what a vehicle is: its axles, engine or motor, gearbox, mass and aids. =LrgMotorVehicleDef= reads it. Since 0.46.
 
 ** Quick start
 :PROPERTIES:
@@ -79,7 +79,7 @@ A key that is not known is an error, and so is a number that cannot be. The mess
 | =inertia= | kg m² | that of a box | [about X, about Y, about Z] |
 | =hertz= | 1/s | 1.4 | how often each axle swings; fits all springs to the mass. 0: springs stay as they are |
 | =transverse= | | true | the engine lies across |
-| =engine=, =gearbox=, =centre_split=, =axles=, =aids= | | | below |
+| =engine=, =motor=, =gearbox=, =centre_split=, =axles=, =aids= | | | below |
 | =low_ratio= | | 0: none | how many times slower the low range is |
 | =shaft_inertia= | kg m² | 0.02 | of each shaft behind the gearbox |
 | =steer_time= | s | 0.8 | from one stop to the other |
@@ -101,11 +101,24 @@ A key that is not known is an error, and so is a number that cannot be. The mess
 | =curve_rpm=, =curve_torque= | | the curve itself; two lists of one length |
 | every other field of =LrgCombustionSpec= | | see [[file:engine.org][Engines]] |
 
+** =motor=
+:PROPERTIES:
+:CUSTOM_ID: auto-file-motor
+:END:
+An electric motor with its battery. Without =engine= it drives by itself, beside one it makes a hybrid.
+
+| Key | Unit | |
+|-----+------+--|
+| =peak_torque=, =limit_rpm= | N m, turns a minute | needed |
+| =peak_power= | kW | needed |
+| =battery= | kWh | needed |
+| every other field of =LrgTractionSpec= | | see [[file:electric-drive.org][Electric drive]] |
+
 ** =gearbox=
 :PROPERTIES:
 :CUSTOM_ID: auto-file-gearbox
 :END:
-=kind= is =manual=, =automatic=, =dual-clutch=, =sequential= or =single=. The gearbox is fitted to the engine: when it shifts, how much its clutch holds. =forward= and =reverse= are lists of ratios. Every other field of =LrgGearboxSpec= can be given too, see [[file:gearbox.org][Gearboxes]].
+=kind= is =manual=, =automatic=, =dual-clutch= or =sequential=. =single=, one fixed gear without a clutch, is only for electric cars, and they have no other: an engine that burns fuel would stall. The gearbox is fitted to the engine: when it shifts, how much its clutch holds. =forward= and =reverse= are lists of ratios. Every other field of =LrgGearboxSpec= can be given too, see [[file:gearbox.org][Gearboxes]].
 
 ** =axles=
 :PROPERTIES:

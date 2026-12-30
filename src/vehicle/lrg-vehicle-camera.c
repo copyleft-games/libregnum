@@ -10,6 +10,9 @@
 #include <math.h>
 
 #include "lrg-vehicle-camera.h"
+#include "../physics/lrg-dynamics.h"
+#include "../world3d/lrg-world3d.h"
+#include "../world3d/components/lrg-rigid-body-component.h"
 
 /* Default values */
 #define DEFAULT_FOLLOW_DISTANCE     8.0f
@@ -23,6 +26,11 @@ typedef struct _LrgVehicleCameraPrivate
 {
     /* Target vehicle */
     LrgVehicle *vehicle;
+    LrgEntity3D *entity;            /* weak; with a motor-vehicle3d */
+    gfloat   heading;               /* it films the entity along this */
+    gfloat   height;                /* of the entity, without its bumps */
+    gboolean settled;               /* both are known */
+    gboolean cockpit_set;
 
     /* Camera mode */
     LrgVehicleCameraMode mode;
@@ -69,6 +77,7 @@ enum
     PROP_SMOOTHING,
     PROP_LOOK_AHEAD,
     PROP_LOOK_AHEAD_DISTANCE,
+    PROP_ENTITY,
     N_PROPS
 };
 
@@ -87,6 +96,7 @@ lrg_vehicle_camera_dispose (GObject *object)
     priv = lrg_vehicle_camera_get_instance_private (self);
 
     g_clear_object (&priv->vehicle);
+    g_clear_weak_pointer (&priv->entity);
 
     G_OBJECT_CLASS (lrg_vehicle_camera_parent_class)->dispose (object);
 }
@@ -133,6 +143,9 @@ lrg_vehicle_camera_get_property (GObject    *object,
         g_value_set_float (value, priv->look_ahead_distance);
         break;
 
+    case PROP_ENTITY:
+        g_value_set_object (value, priv->entity);
+        break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -180,6 +193,9 @@ lrg_vehicle_camera_set_property (GObject      *object,
         priv->look_ahead_distance = g_value_get_float (value);
         break;
 
+    case PROP_ENTITY:
+        lrg_vehicle_camera_set_entity (self, g_value_get_object (value));
+        break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -249,6 +265,18 @@ lrg_vehicle_camera_class_init (LrgVehicleCameraClass *klass)
                             0.0f, 50.0f, DEFAULT_LOOK_AHEAD_DISTANCE,
                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
+    /**
+     * LrgVehicleCamera:entity:
+     *
+     * The entity of a `motor-vehicle3d` to film.
+     *
+     * Since: 0.46
+     */
+    properties[PROP_ENTITY] =
+        g_param_spec_object ("entity", NULL, "Entity with the vehicle to film",
+                             LRG_TYPE_ENTITY3D,
+                             G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS);
+
     g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -312,6 +340,163 @@ smooth_lerp (gfloat current,
     return current + (target - current) * rate;
 }
 
+/* Where the eyes of a sitting driver are over the hips: a guess for 1.75 m of height. */
+#define EYES_AHEAD 0.06f
+#define EYES_UP    0.68f
+
+static LrgEntity3D *
+find_below (LrgEntity3D *entity,
+            const gchar *name)
+{
+    g_autoptr(GPtrArray) children = lrg_entity3d_get_children (entity);
+    guint                i;
+
+    for (i = 0; i < children->len; i++)
+    {
+        LrgEntity3D *child = g_ptr_array_index (children, i);
+        LrgEntity3D *found;
+
+        if (g_strcmp0 (lrg_entity3d_get_name (child), name) == 0)
+            return child;
+        found = find_below (child, name);
+        if (found != NULL)
+            return found;
+    }
+    return NULL;
+}
+
+/* A point of the vehicle in the world: ahead, up and to the right of its origin. */
+static void
+place (const gfloat *m,
+       gfloat        ahead,
+       gfloat        up,
+       gfloat        right,
+       gfloat       *out)
+{
+    guint k;
+
+    for (k = 0; k < 3; k++)
+        out[k] = m[k] * ahead + m[4 + k] * up + m[8 + k] * right + m[12 + k];
+}
+
+/*
+ * film_entity:
+ *
+ * The camera for a vehicle that is a body in a level. Its frame is +X ahead, +Y up and
+ * +Z to the right; the offsets of the class are right, up and ahead.
+ */
+static void
+film_entity (LrgVehicleCamera *self,
+             gfloat            delta)
+{
+    LrgVehicleCameraPrivate *priv = lrg_vehicle_camera_get_instance_private (self);
+    LrgRigidBodyComponent   *body;
+    LrgWorld3D              *world = lrg_entity3d_get_world (priv->entity);
+    LrgDynamicsWorld        *physics = world != NULL ? lrg_world3d_get_physics (world) : NULL;
+    gfloat                   m[16], at[3], look[3], up[3] = { 0.0f, 1.0f, 0.0f }, velocity[3] = { 0.0f, 0.0f, 0.0f };
+    gfloat                   along[2], speed, len, turn;
+    guint                    id;
+    guint                    k;
+
+    lrg_entity3d_get_world_matrix (priv->entity, m);
+    body = (LrgRigidBodyComponent *) lrg_entity3d_get_component (priv->entity, LRG_TYPE_RIGID_BODY_COMPONENT);
+    id = body != NULL ? lrg_rigid_body_component_get_body_id (body) : G_MAXUINT;
+    if (body != NULL)
+        lrg_rigid_body_component_get_linear_velocity (body, velocity);
+    speed = sqrtf (velocity[0] * velocity[0] + velocity[2] * velocity[2]);
+
+    switch (priv->mode)
+    {
+    case LRG_VEHICLE_CAMERA_HOOD:
+        place (m, priv->hood_offset_z, priv->hood_offset_y, priv->hood_offset_x, at);
+        break;
+    case LRG_VEHICLE_CAMERA_COCKPIT:
+        {
+            LrgEntity3D *driver = priv->cockpit_set ? NULL : find_below (priv->entity, "driver");
+
+            if (driver != NULL)
+            {
+                gfloat seat[16];
+
+                lrg_entity3d_get_world_matrix (driver, seat);
+                place (m, EYES_AHEAD, EYES_UP, 0.0f, at);
+                for (k = 0; k < 3; k++)
+                    at[k] += seat[12 + k] - m[12 + k];
+            }
+            else
+                place (m, priv->cockpit_offset_z, priv->cockpit_offset_y, priv->cockpit_offset_x, at);
+        }
+        break;
+    case LRG_VEHICLE_CAMERA_FREE:
+        look[0] = m[12];
+        look[1] = m[13] + 1.0f;
+        look[2] = m[14];
+        at[0] = m[12] + sinf (priv->free_yaw) * cosf (priv->free_pitch) * priv->free_distance;
+        at[1] = m[13] + sinf (priv->free_pitch) * priv->free_distance;
+        at[2] = m[14] + cosf (priv->free_yaw) * cosf (priv->free_pitch) * priv->free_distance;
+        break;
+    case LRG_VEHICLE_CAMERA_FOLLOW:
+    default:
+        /* half where it points, half where it goes once it goes there */
+        along[0] = m[0];
+        along[1] = m[2];
+        len = sqrtf (along[0] * along[0] + along[1] * along[1]);
+        if (len > 1e-3f)
+        {
+            along[0] /= len;
+            along[1] /= len;
+        }
+        if (velocity[0] * along[0] + velocity[2] * along[1] > 0.0f && speed > 0.1f)
+        {
+            const gfloat share = MIN (speed / 8.0f, 1.0f) / speed;
+
+            along[0] += velocity[0] * share;
+            along[1] += velocity[2] * share;
+        }
+        turn = atan2f (along[1], along[0]);
+        if (!priv->settled)
+        {
+            priv->heading = turn;
+            priv->height = m[13];
+            priv->settled = TRUE;
+        }
+        turn = remainderf (turn - priv->heading, 2.0f * (gfloat) G_PI);
+        priv->heading += smooth_lerp (0.0f, turn, priv->smoothing, delta);
+        priv->height = smooth_lerp (priv->height, m[13], priv->smoothing, delta);
+        along[0] = cosf (priv->heading);
+        along[1] = sinf (priv->heading);
+        len = priv->follow_distance * (1.0f + 0.15f * MIN (speed / 50.0f, 1.0f));
+        at[0] = m[12] - along[0] * len;
+        at[1] = priv->height + priv->follow_height;
+        at[2] = m[14] - along[1] * len;
+        len = priv->look_ahead ? priv->look_ahead_distance * MIN (speed / 50.0f, 1.0f) : 0.0f;
+        look[0] = m[12] + along[0] * len;
+        look[1] = priv->height + 1.0f;
+        look[2] = m[14] + along[1] * len;
+        break;
+    }
+    if (priv->mode == LRG_VEHICLE_CAMERA_HOOD || priv->mode == LRG_VEHICLE_CAMERA_COCKPIT)
+        for (k = 0; k < 3; k++)
+        {
+            look[k] = at[k] + m[k] * 50.0f;
+            up[k] = m[4 + k];
+        }
+    else if (physics != NULL)
+    {
+        /* closer when a wall or a hill is between them */
+        const gfloat from[3] = { m[12], m[13] + 1.0f, m[14] };
+        const gfloat to[3] = { at[0] - from[0], at[1] - from[1], at[2] - from[2] };
+        LrgRayHit    hit;
+
+        if (lrg_dynamics_world_raycast (physics, from, to, 1.0f, G_MAXUINT32, id, &hit))
+            for (k = 0; k < 3; k++)
+                at[k] = from[k] + to[k] * MAX (hit.fraction * 0.92f, 0.1f);
+    }
+    lrg_camera3d_set_position_xyz (LRG_CAMERA3D (self), at[0], at[1], at[2]);
+    lrg_camera3d_set_target_xyz (LRG_CAMERA3D (self), look[0], look[1], look[2]);
+    lrg_camera3d_set_up_xyz (LRG_CAMERA3D (self), up[0], up[1], up[2]);
+}
+
 /*
  * lrg_vehicle_camera_real_update:
  *
@@ -332,6 +517,11 @@ lrg_vehicle_camera_real_update (LrgVehicleCamera *self,
 
     priv = lrg_vehicle_camera_get_instance_private (self);
 
+    if (priv->entity != NULL)
+    {
+        film_entity (self, delta);
+        return;
+    }
     if (priv->vehicle == NULL)
         return;
 
@@ -691,6 +881,7 @@ lrg_vehicle_camera_set_cockpit_offset (LrgVehicleCamera *self,
 
     priv = lrg_vehicle_camera_get_instance_private (self);
 
+    priv->cockpit_set = TRUE;
     priv->cockpit_offset_x = x;
     priv->cockpit_offset_y = y;
     priv->cockpit_offset_z = z;
@@ -747,4 +938,36 @@ lrg_vehicle_camera_update (LrgVehicleCamera *self,
 
     if (klass->update_camera != NULL)
         klass->update_camera (self, delta);
+}
+
+void
+lrg_vehicle_camera_set_entity (LrgVehicleCamera *self,
+                               LrgEntity3D      *entity)
+{
+    LrgVehicleCameraPrivate *priv;
+
+    g_return_if_fail (LRG_IS_VEHICLE_CAMERA (self));
+    g_return_if_fail (entity == NULL || LRG_IS_ENTITY3D (entity));
+
+    priv = lrg_vehicle_camera_get_instance_private (self);
+
+    if (!g_set_weak_pointer (&priv->entity, entity))
+        return;
+    priv->settled = FALSE;
+    /* it may have leaned with a cockpit */
+    if (entity == NULL)
+        lrg_camera3d_set_up_xyz (LRG_CAMERA3D (self), 0.0f, 1.0f, 0.0f);
+    g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ENTITY]);
+}
+
+LrgEntity3D *
+lrg_vehicle_camera_get_entity (LrgVehicleCamera *self)
+{
+    LrgVehicleCameraPrivate *priv;
+
+    g_return_val_if_fail (LRG_IS_VEHICLE_CAMERA (self), NULL);
+
+    priv = lrg_vehicle_camera_get_instance_private (self);
+
+    return priv->entity;
 }

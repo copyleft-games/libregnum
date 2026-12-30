@@ -17,7 +17,7 @@ shape:
             - type: subtract
               children:
                 - type: round
-                  distance: -0.002
+                  distance: -0.007
                   children:
                     - &surface
                       type: union
@@ -92,11 +92,11 @@ shape:
                             - *part1
                             - *part2
                 - type: round
-                  distance: -0.022
+                  distance: -0.025
                   children:
                     - *surface
             - type: round
-              distance: -0.001
+              distance: 0.009
               children:
                 - type: intersect
                   smooth: 0.03

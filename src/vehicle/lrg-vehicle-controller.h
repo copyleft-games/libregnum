@@ -19,6 +19,8 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "lrg-vehicle.h"
+#include "../lrg-types.h"
+#include "../world3d/lrg-entity3d.h"
 
 G_BEGIN_DECLS
 
@@ -70,6 +72,38 @@ lrg_vehicle_controller_set_vehicle (LrgVehicleController *self,
 LRG_AVAILABLE_IN_ALL
 LrgVehicle *
 lrg_vehicle_controller_get_vehicle (LrgVehicleController *self);
+
+/**
+ * lrg_vehicle_controller_set_entity:
+ * @self: an #LrgVehicleController
+ * @entity: (nullable): an entity with a #LrgMotorVehicleComponent
+ *
+ * Drives a vehicle of a level (`motor-vehicle3d`) in place of an #LrgVehicle. The same
+ * inputs, sensitivities, dead zone and smoothing apply. With auto-reverse the brake puts
+ * the lever of a standing vehicle into reverse and the throttle back into drive; a lever
+ * at park, neutral or manual stays where it is. The steering wheel is not turned round
+ * when it goes backward.
+ *
+ * The entity is not kept alive. While it is there, the #LrgVehicle is left alone.
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_vehicle_controller_set_entity (LrgVehicleController *self,
+                                   LrgEntity3D          *entity);
+
+/**
+ * lrg_vehicle_controller_get_entity:
+ * @self: an #LrgVehicleController
+ *
+ * Returns: (transfer none) (nullable): the entity it drives
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+LrgEntity3D *
+lrg_vehicle_controller_get_entity (LrgVehicleController *self);
 
 /* Input */
 
@@ -128,6 +162,37 @@ LRG_AVAILABLE_IN_ALL
 void
 lrg_vehicle_controller_set_handbrake_input (LrgVehicleController *self,
                                             gboolean              engaged);
+
+/**
+ * lrg_vehicle_controller_set_clutch_input:
+ * @self: an #LrgVehicleController
+ * @value: Input value (0-1), 1 parts engine and wheels
+ *
+ * Sets the clutch pedal of the entity's vehicle. An #LrgVehicle has none.
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_vehicle_controller_set_clutch_input (LrgVehicleController *self,
+                                         gfloat                value);
+
+/**
+ * lrg_vehicle_controller_shift:
+ * @self: an #LrgVehicleController
+ * @steps: gears up, or down when negative
+ *
+ * Asks the entity's vehicle for another gear. With the lever at drive its gearbox keeps
+ * to that gear for some seconds; at manual it stays there.
+ *
+ * Returns: %TRUE when the gear is there
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_vehicle_controller_shift (LrgVehicleController *self,
+                              gint                  steps);
 
 /* Sensitivity */
 

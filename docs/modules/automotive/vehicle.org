@@ -1,5 +1,5 @@
 #+title: Vehicles
-#+description: LrgMotorVehicle: a body on wheels with an engine, driven axles and brakes
+#+description: LrgMotorVehicle: a body on wheels with an engine or an electric motor, driven axles and brakes
 #+authors: Zach Podbielniak
 #+categories: libregnum automotive
 #+created: 2026-12-29T19:00:00-05:00
@@ -168,6 +168,7 @@ use_it (LrgMotorVehicle *car)
 | =lrg_motor_vehicle_set_locked()=, =_get_locked()= | a differential, or =LRG_MOTOR_VEHICLE_CENTRE= |
 | =lrg_motor_vehicle_set_low()=, =_get_low()= | the low range |
 | =lrg_motor_vehicle_set_uses_fuel()=, =_get_uses_fuel()=, =_set_fuel()= | off at first: the tank stays full |
+| =lrg_motor_vehicle_set_charge()= | the same for the battery of an electric car or a hybrid, 0 to 1; its =power= in the spec says which it is, see [[file:electric-drive.org][Electric drive]] |
 | =lrg_motor_vehicle_set_brake_share()= | how much of the pedal comes to one wheel |
 | =lrg_motor_vehicle_set_ground_func()=, =_set_feelers()=, =_set_wind()= | surroundings |
 | =lrg_motor_vehicle_read()=, =_get_wheel()=, =_get_aided()= | what it did |

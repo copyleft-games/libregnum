@@ -1,0 +1,11 @@
+# line.rmat - data/vehicles/stage
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Road paint.
+version: 1
+name: line
+base_color: [0.78, 0.78, 0.75, 1]
+metallic: 0.0
+roughness: 0.6

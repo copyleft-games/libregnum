@@ -547,6 +547,92 @@ make_bare (const gchar *folder,
 	return bare;
 }
 
+/* How far a joint is from the middle line of a steering wheel's rim. */
+static gfloat
+from_rim (LrgPersonComponent *person,
+          const gchar        *joint,
+          LrgEntity3D        *wheel,
+          gfloat              radius)
+{
+	gfloat m[16], at[3], in[3] = { 0.0f, 0.0f, 0.0f };
+	guint  i, k;
+
+	g_assert_true (lrg_person_component_get_bone_position (person, joint, at));
+	lrg_entity3d_get_world_matrix (wheel, m);
+	for (i = 0; i < 3; i++)
+		for (k = 0; k < 3; k++)
+			in[i] += (at[k] - m[12 + k]) * m[i * 4 + k];
+	return hypotf (hypotf (in[0], in[2]) - radius, in[1]);
+}
+
+/*
+ * Who drives a car that comes with the engine holds its wheel, straight and at both
+ * stops: every finger lies on the rim, which is 15 mm thick each way.  The arm is no
+ * longer than an arm: a wheel out of reach fails here.
+ */
+static void
+test_hands (void)
+{
+	static const gchar *const cars[] = { "hatchback", "coupe", "dragster" };
+	static const gchar *const joints[] = { "index1", "index3", "middle1", "middle3", "ring1", "ring3", "pinky1", "pinky3", "thumb3" };
+	static const gfloat       steer[] = { 0.0f, 1.0f, -1.0f };
+	g_autofree gchar         *data = g_test_build_filename (G_TEST_DIST, "..", "data", "vehicles", NULL);
+	g_autofree gchar         *who = g_test_build_filename (G_TEST_DIST, "..", "examples", "data", "life", "people", "bruno.person.yaml", NULL);
+	guint                     i, j, k, side;
+	gboolean                  all = TRUE;
+
+	g_setenv ("LRG_VEHICLE_PATH", data, TRUE);
+	for (i = 0; i < G_N_ELEMENTS (cars); i++)
+	{
+		g_autofree gchar             *bare = make_bare (data, cars[i]);
+		g_autofree gchar             *text = g_strdup_printf ("type: level\nname: strip\nnodes:\n"
+		                                                      "  - name: Ground\n    transform: {location: [0, -0.5, 0]}\n"
+		                                                      "    physics: {body: static, shapes: [{kind: box, half_extents: [90, 0.5, 60]}]}\n"
+		                                                      "  - name: Car\n    prefab: {source: %s, storage: reference}\n"
+		                                                      "  - name: Who\n    components:\n"
+		                                                      "      - {type: person3d, props: {person-path: %s, drives: Car, seat-time: 0.01}}\n", bare, who);
+		g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+		g_autoptr(GError)             error = NULL;
+		g_autoptr(LrgLevel)           level_of = lrg_level_serializer_load_from_data (serializer, text, -1, &error);
+		g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+		LrgEntity3D                  *wheel;
+		LrgPersonComponent           *person;
+		GObject                      *motor;
+		gfloat                        radius;
+
+		g_assert_no_error (error);
+		(void) g_unlink (bare);
+		lrg_world3d_ensure_physics (world);
+		g_assert_true (lrg_level_instantiate_3d (level_of, world, NULL, &error));
+		wheel = lrg_world3d_find_by_name (world, "steering-wheel");
+		motor = G_OBJECT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Car"), LRG_TYPE_MOTOR_VEHICLE_COMPONENT));
+		person = (LrgPersonComponent *) lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Who"), LRG_TYPE_PERSON_COMPONENT);
+		g_assert_nonnull (wheel);
+		g_object_get (person, "wheel-radius", &radius, NULL);
+		for (j = 0; j < G_N_ELEMENTS (steer); j++)
+		{
+			g_object_set (motor, "steer", steer[j], NULL);
+			for (k = 0; k < 120; k++)
+				lrg_world3d_step (world, STEP);
+			g_assert_true (lrg_person_component_is_seated (person));
+			for (side = 0; side < 2; side++)
+				for (k = 0; k < G_N_ELEMENTS (joints); k++)
+				{
+					g_autofree gchar *joint = g_strdup_printf ("%s.%c", joints[k], side == 0 ? 'L' : 'R');
+					const gfloat      far = from_rim (person, joint, wheel, radius);
+
+					if (far > 0.035f)
+					{
+						g_test_message ("%s, steering %.0f: %s is %.0f mm from the rim's middle", cars[i], (gdouble) steer[j], joint, (gdouble) far * 1000.0);
+						all = FALSE;
+					}
+				}
+		}
+	}
+	g_unsetenv ("LRG_VEHICLE_PATH");
+	g_assert_true (all);
+}
+
 /* The vehicles that come with the engine: each stands where its model does, drives, and
  * stops.  The dragster lifts its nose, which nobody tells it to. */
 static void
@@ -632,6 +718,182 @@ test_shipped (void)
 	g_unsetenv ("LRG_VEHICLE_PATH");
 }
 
+/* A player's inputs: the pedals, the lever between drive and reverse, the wheel. */
+static void
+test_controller (void)
+{
+	g_autoptr(LrgVehicleController) pad = lrg_vehicle_controller_new ();
+	g_autoptr(LrgVehicle)           toy = lrg_vehicle_new (), same = lrg_vehicle_new ();
+	Road                            road;
+	LrgGearboxMode                  mode;
+	LrgMotorReading                 now;
+	gfloat                          at[3];
+	guint                           i;
+
+	open_road (&road, TRUE);
+	lrg_vehicle_controller_set_smoothing (pad, 0.0f);
+	lrg_vehicle_controller_set_vehicle (pad, toy);
+	g_assert_false (lrg_vehicle_controller_shift (pad, 1));
+	g_object_set (pad, "entity", road.entity, NULL);
+	g_assert_true (lrg_vehicle_controller_get_entity (pad) == road.entity);
+
+	/* ahead, and a little to the right */
+	lrg_vehicle_controller_set_throttle_input (pad, 1.0f);
+	lrg_vehicle_controller_set_steering_input (pad, 0.3f);
+	for (i = 0; i < 180; i++)
+	{
+		lrg_vehicle_controller_update (pad, STEP);
+		play (&road, 1);
+	}
+	g_assert_cmpfloat (get_number (&road, "speed"), >, 5.0f);
+	g_assert_cmpfloat (get_number (&road, "throttle"), ==, 1.0f);
+	g_assert_false (lrg_vehicle_controller_is_reversing (pad));
+	lrg_entity3d_get_world_position (road.entity, at);
+	g_assert_cmpfloat (at[2], >, 0.5f);
+	/* the simple one was left alone */
+	lrg_vehicle_update (toy, 1.0f);
+	lrg_vehicle_update (same, 1.0f);
+	g_assert_cmpfloat (lrg_vehicle_get_speed (toy), ==, lrg_vehicle_get_speed (same));
+
+	/* it brakes, stands, and goes back while the brake is held */
+	lrg_vehicle_controller_set_throttle_input (pad, 0.0f);
+	lrg_vehicle_controller_set_steering_input (pad, 0.0f);
+	lrg_vehicle_controller_set_brake_input (pad, 1.0f);
+	lrg_vehicle_controller_update (pad, STEP);
+	g_assert_cmpfloat (get_number (&road, "brake"), >, 0.9f);
+	for (i = 0; i < 480; i++)
+	{
+		lrg_vehicle_controller_update (pad, STEP);
+		play (&road, 1);
+	}
+	g_assert_true (lrg_vehicle_controller_is_reversing (pad));
+	g_assert_cmpfloat (get_number (&road, "speed"), <, -1.0f);
+
+	/* the throttle brakes it first, then it drives again */
+	lrg_vehicle_controller_set_brake_input (pad, 0.0f);
+	lrg_vehicle_controller_set_throttle_input (pad, 1.0f);
+	lrg_vehicle_controller_update (pad, STEP);
+	g_assert_cmpfloat (get_number (&road, "brake"), >, 0.9f);
+	for (i = 0; i < 480; i++)
+	{
+		lrg_vehicle_controller_update (pad, STEP);
+		play (&road, 1);
+	}
+	g_assert_false (lrg_vehicle_controller_is_reversing (pad));
+	g_assert_cmpfloat (get_number (&road, "speed"), >, 3.0f);
+
+	/* gears by hand: the lever at manual is nobody else's */
+	g_object_set (road.is, "mode", LRG_GEARBOX_MODE_MANUAL, NULL);
+	play (&road, 5);
+	lrg_motor_vehicle_read (lrg_motor_vehicle_component_get_vehicle (road.is), &now);
+	g_assert_true (lrg_vehicle_controller_shift (pad, 1));
+	lrg_vehicle_controller_set_throttle_input (pad, 0.0f);
+	lrg_vehicle_controller_set_brake_input (pad, 1.0f);
+	lrg_vehicle_controller_set_clutch_input (pad, 1.0f);
+	lrg_vehicle_controller_set_handbrake_input (pad, TRUE);
+	for (i = 0; i < 480; i++)
+	{
+		lrg_vehicle_controller_update (pad, STEP);
+		play (&road, 1);
+	}
+	g_object_get (road.is, "mode", &mode, NULL);
+	g_assert_cmpint (mode, ==, LRG_GEARBOX_MODE_MANUAL);
+	g_assert_cmpfloat (get_number (&road, "clutch"), ==, 1.0f);
+	g_assert_cmpfloat (get_number (&road, "hand-brake"), ==, 1.0f);
+	g_assert_cmpfloat (fabsf (get_number (&road, "speed")), <, 0.05f);
+
+	/* the car goes away while somebody drives it */
+	g_object_unref (road.world);
+	g_assert_null (lrg_vehicle_controller_get_entity (pad));
+	lrg_vehicle_controller_set_vehicle (pad, NULL);
+	lrg_vehicle_controller_update (pad, STEP);
+}
+
+static void
+get_view (LrgVehicleCamera *camera,
+          gfloat           *at,
+          gfloat           *to,
+          gfloat           *up)
+{
+	g_autoptr(GrlVector3) a = lrg_camera3d_get_position (LRG_CAMERA3D (camera));
+	g_autoptr(GrlVector3) t = lrg_camera3d_get_target (LRG_CAMERA3D (camera));
+	g_autoptr(GrlVector3) u = lrg_camera3d_get_up (LRG_CAMERA3D (camera));
+
+	at[0] = a->x, at[1] = a->y, at[2] = a->z;
+	to[0] = t->x, to[1] = t->y, to[2] = t->z;
+	up[0] = u->x, up[1] = u->y, up[2] = u->z;
+}
+
+static void
+test_camera (void)
+{
+	g_autoptr(LrgVehicleCamera) camera = lrg_vehicle_camera_new ();
+	Road                        road;
+	LrgEntity3D                *wall;
+	LrgComponent               *part;
+	gfloat                      at[3], to[3], up[3], car[3], far, turn[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+	open_road (&road, TRUE);
+	play (&road, 60);
+	g_object_set (camera, "entity", road.entity, "follow-distance", 6.0f, "follow-height", 2.0f, NULL);
+	g_assert_true (lrg_vehicle_camera_get_entity (camera) == road.entity);
+
+	/* behind it at once, not on the way there */
+	lrg_vehicle_camera_update (camera, STEP);
+	get_view (camera, at, to, up);
+	lrg_entity3d_get_world_position (road.entity, car);
+	g_assert_cmpfloat_with_epsilon (car[0] - at[0], 6.0f, 0.05f);
+	g_assert_cmpfloat_with_epsilon (at[1] - car[1], 2.0f, 0.05f);
+	g_assert_cmpfloat (fabsf (at[2] - car[2]), <, 0.05f);
+
+	/* a wall behind the car: the camera stays before it */
+	wall = lrg_entity3d_new ();
+	lrg_entity3d_set_position_xyz (wall, car[0] - 4.0f, 1.5f, 0.0f);
+	part = g_object_new (LRG_TYPE_RIGID_BODY_COMPONENT, "body-kind", LRG_DYNAMICS_BODY_STATIC, NULL);
+	lrg_entity3d_add_component (wall, part);
+	g_object_unref (part);
+	part = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "half-extent-x", 0.1f, "half-extent-y", 1.5f, "half-extent-z", 3.0f, NULL);
+	lrg_entity3d_add_component (wall, part);
+	g_object_unref (part);
+	lrg_world3d_add_entity (road.world, wall);
+	play (&road, 2);
+	lrg_vehicle_camera_update (camera, STEP);
+	get_view (camera, at, to, up);
+	far = car[0] - at[0];
+	g_test_message ("%.2f m behind it, the wall at 3.9 m", (gdouble) far);
+	g_assert_cmpfloat (far, <, 3.9f);
+	g_assert_cmpfloat (far, >, 2.5f);
+	lrg_world3d_remove_entity (road.world, wall);
+	g_object_unref (wall);
+
+	/* the cockpit leans with the body, and stays in the car at speed */
+	lrg_vehicle_camera_set_mode (camera, LRG_VEHICLE_CAMERA_COCKPIT);
+	turn[0] = sinf (0.1f);
+	turn[3] = cosf (0.1f);
+	lrg_entity3d_set_rotation (road.entity, turn);
+	lrg_vehicle_camera_update (camera, STEP);
+	get_view (camera, at, to, up);
+	g_assert_cmpfloat_with_epsilon (fabsf (up[2]), sinf (0.2f), 0.01f);
+	turn[0] = 0.0f;
+	turn[3] = 1.0f;
+	lrg_entity3d_set_rotation (road.entity, turn);
+	lrg_vehicle_camera_set_cockpit_offset (camera, -0.35f, 1.1f, 0.2f);
+	g_object_set (road.is, "throttle", 1.0f, NULL);
+	play (&road, 300);
+	lrg_vehicle_camera_update (camera, STEP);
+	get_view (camera, at, to, up);
+	lrg_entity3d_get_world_position (road.entity, car);
+	g_assert_cmpfloat (get_number (&road, "speed"), >, 10.0f);
+	g_assert_cmpfloat_with_epsilon (at[0] - car[0], 0.2f, 0.1f);
+	g_assert_cmpfloat_with_epsilon (at[2] - car[2], -0.35f, 0.1f);
+	g_assert_cmpfloat (to[0], >, at[0] + 40.0f);
+
+	/* gone: it stands upright and still */
+	g_object_unref (road.world);
+	g_assert_null (lrg_vehicle_camera_get_entity (camera));
+	lrg_vehicle_camera_update (camera, STEP);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -652,6 +914,10 @@ main (int    argc,
 	g_test_add_func ("/motor-vehicle-level/start", test_start);
 
 	g_test_add_func ("/motor-vehicle-level/shipped", test_shipped);
+
+	g_test_add_func ("/motor-vehicle-level/hands", test_hands);
+	g_test_add_func ("/motor-vehicle-level/controller", test_controller);
+	g_test_add_func ("/motor-vehicle-level/camera", test_camera);
 
 	failed = g_test_run ();
 	lrg_engine_shutdown (lrg_engine_get_default ());

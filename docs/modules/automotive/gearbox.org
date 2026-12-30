@@ -119,7 +119,7 @@ crank --(clutch link)-- input shaft --(gear link)-- output shaft
 
 | Kind | While it shifts | Whose clutch |
 |------+-----------------+--------------|
-| =LRG_GEARBOX_KIND_MANUAL= | open clutch, no torque; the engine is brought to its next speed | yours, or its own with =automatic_clutch= |
+| =LRG_GEARBOX_KIND_MANUAL= | open clutch, no torque; the engine is brought to its next speed | its own, or yours without =automatic_clutch= |
 | =LRG_GEARBOX_KIND_AUTOMATIC= | goes on pulling, the gear link slips a little | a converter |
 | =LRG_GEARBOX_KIND_DUAL_CLUTCH= | goes on pulling, the clutch slips a little | its own |
 | =LRG_GEARBOX_KIND_SEQUENTIAL= | a short cut, clutch closed | its own, or yours for driving off |
@@ -148,7 +148,7 @@ A gear against the way the car rolls waits until that is slower than 15 rad/s of
 | =efficiency=, =efficiency_reverse= | share | 0.5 to 1 | of each gear |
 | =shift_time= | s | 0 to 10 | until the gear is all in |
 | =capacity= | N m | above 0 | of the clutch or the lock-up. By the fit: 1.6 of the most torque |
-| =automatic_clutch= | | | for manual and sequential |
+| =automatic_clutch= | | true | for manual and sequential; false: it waits for the pedal, also to get into first |
 | =start_gear= | | from 1 | trucks start in the third or so |
 | =idle_rpm=, =limit_rpm= | turns/min | | by the fit: of the engine |
 | =launch_rpm= | turns/min | 1.1 of the idle to the limit | engine speed for driving off with the pedal down |
@@ -229,7 +229,7 @@ A step takes 0.10 to 0.15 us. Engine, gearbox and a train of five shafts togethe
 | The gear does not go in | =grinds=: press the clutch. Or the car rolls the other way |
 |-------------------------+------------------------------------------------------------|
 | =lrg_gearbox_shift()= gives =FALSE= | no such gear, the engine would turn too fast, neutral, or no step since the mode was set |
-| It stays in first in drive | a manual without =automatic_clutch= waits for you |
+| It stays in neutral or in first, and the engine only gets louder | a manual with =automatic_clutch= false waits for the pedal: press it, choose a gear, let it come |
 | The engine races and the car does not move | =capacity= is too low for the engine: =lrg_gearbox_spec_fit()= |
 | Speeds are wild | the train gets =ratio= instead of one over it: use the feed |
 | It rolls away in park | =park= only asks; close a brake on the output shaft |

@@ -21,6 +21,7 @@
 #include "lrg-person-limp-private.h"
 #include "../core/lrg-data-folders-private.h"
 #include "lrg-person-private.h"
+#include "../automotive/lrg-motor-vehicle-component.h"
 #include "../animation/lrg-animation-layer.h"
 #include "../animation/lrg-animation-state-machine.h"
 #include "../animation/lrg-rig-private.h"
@@ -165,6 +166,11 @@ struct _LrgPersonComponent
 	LrgBonePose               out_of;        /* the last seat, against the entity */
 	gboolean                  sits;
 
+	gchar                    *drives;        /* a motor-vehicle3d */
+	gfloat                    braking;       /* 0: the right foot is on the throttle, 1: on the brake */
+	gfloat                    clutching;     /* 0: the left foot rests, 1: on the clutch */
+	gfloat                    levering;      /* 0: the right hand is on the wheel, 1: on the lever */
+
 	gfloat                    steering;      /* degrees, to the right */
 	gfloat                    wheel_turn[4]; /* of the wheel's entity when it is straight */
 	LrgEntity3D              *wheel_known;   /* whose; only compared */
@@ -259,6 +265,7 @@ enum
 	PROP_HIPS,
 	PROP_SHOULDERS,
 	PROP_MUSCLE,
+	PROP_DRIVES,
 	N_PROPS
 };
 
@@ -714,6 +721,29 @@ find_entity (LrgPersonComponent *self,
 	return found;
 }
 
+/* The vehicle that is driven, or NULL. */
+static LrgMotorVehicleComponent *
+find_driven (LrgPersonComponent *self)
+{
+	LrgEntity3D *car = self->drives != NULL ? find_entity (self, self->drives) : NULL;
+
+	return car != NULL ? (LrgMotorVehicleComponent *) lrg_entity3d_get_component (car, LRG_TYPE_MOTOR_VEHICLE_COMPONENT) : NULL;
+}
+
+/* What was named, or else that part of the vehicle. */
+static LrgEntity3D *
+find_place (LrgPersonComponent *self,
+            const gchar        *name,
+            const gchar        *part)
+{
+	LrgEntity3D *car;
+
+	if (name != NULL && *name != '\0')
+		return find_entity (self, name);
+	car = self->drives != NULL ? find_entity (self, self->drives) : NULL;
+	return car != NULL ? lrg_entity3d_find_child (car, part, TRUE) : NULL;
+}
+
 static void
 entity_pose (LrgEntity3D *entity,
              LrgBonePose *pose)
@@ -729,7 +759,7 @@ static gboolean
 seat_pose (LrgPersonComponent *self,
            LrgBonePose        *out)
 {
-	LrgEntity3D *seat = find_entity (self, self->seat);
+	LrgEntity3D *seat = find_place (self, self->seat, "driver");
 	const gint   hips = self->bone[BONE_HIPS];
 	LrgBonePose  below;
 
@@ -1115,6 +1145,147 @@ turn_wheel (LrgPersonComponent *self,
 	lrg_entity3d_set_rotation (wheel, q);
 }
 
+/* Turns a hand whose fingers point along @rest so that they point along @want and its
+ * palm looks to @back as well as it can.  @s: -1 for the left one. */
+static void
+turn_hand (const gfloat *rest,
+           const gfloat *want,
+           gfloat        s,
+           const gfloat *back,
+           gfloat       *q)
+{
+	gfloat palm[3] = { 0.0f, 0.0f, -s };         /* at rest the palm looks to the thigh */
+	gfloat to[3], r[4], c, d;
+	guint  k;
+
+	quat_between (rest, want, q);
+	quat_rotate (q, palm, palm);
+	/* turn it about the fingers until it looks there */
+	d = back[0] * want[0] + back[1] * want[1] + back[2] * want[2];
+	for (k = 0; k < 3; k++)
+		to[k] = back[k] - want[k] * d;
+	c = palm[0] * to[0] + palm[1] * to[1] + palm[2] * to[2];
+	d = (palm[1] * to[2] - palm[2] * to[1]) * want[0] + (palm[2] * to[0] - palm[0] * to[2]) * want[1] +
+	    (palm[0] * to[1] - palm[1] * to[0]) * want[2];
+	c = 0.5f * atan2f (d, c);
+	r[0] = want[0] * sinf (c);
+	r[1] = want[1] * sinf (c);
+	r[2] = want[2] * sinf (c);
+	r[3] = cosf (c);
+	quat_mul (r, q, q);
+}
+
+/* m: half as thick as a rim is, and as the knob of a lever */
+#define RIM_THICK  0.0155f
+#define KNOB_THICK 0.022f
+
+/*
+ * Closes a hand around a bar: @at is on its middle line, @along its direction, @thick its
+ * radius.  Each joint, from the palm outward, turns about the bar until the bone after it
+ * lies against the bar: fingers go round the side that @beyond points to, away from the
+ * palm, and the thumb round the other.  So it fits any hand and any way it was held before.
+ */
+static void
+close_hand (LrgPersonComponent *self,
+            guint               limb,
+            const gfloat       *at,
+            const gfloat       *along,
+            const gfloat       *beyond,
+            gfloat              thick,
+            gfloat              weight)
+{
+	static const gchar *const fingers[] = { "thumb", "index", "middle", "ring", "pinky" };
+	const LrgRigLimb         *l = &g_array_index (self->rig->limbs, LrgRigLimb, limb);
+	const gint                hand = (gint) l->bones[2];
+	const LrgRigBone         *bones;
+	gfloat                    u[3], v[3], len = 0.0f;
+	guint                     n, i, f, k;
+
+	if (weight <= 0.0f)
+		return;
+	/* the plane across the bar: v is @beyond in it, u = v x along */
+	{
+		const gfloat d = beyond[0] * along[0] + beyond[1] * along[1] + beyond[2] * along[2];
+
+		for (k = 0; k < 3; k++)
+		{
+			v[k] = beyond[k] - along[k] * d;
+			len += v[k] * v[k];
+		}
+	}
+	if (len < 1e-8f)
+		return;
+	for (k = 0; k < 3; k++)
+		v[k] /= sqrtf (len);
+	u[0] = v[1] * along[2] - v[2] * along[1];
+	u[1] = v[2] * along[0] - v[0] * along[2];
+	u[2] = v[0] * along[1] - v[1] * along[0];
+
+	bones = _lrg_rig_get_bones (self->rig, &n);
+	for (i = (guint) hand + 1; i < n; i++)
+	{
+		const LrgBonePose *pose = &self->world[i];
+		gfloat             bone[3], from[2] = { 0.0f, 0.0f }, way[2] = { 0.0f, 0.0f }, rest[3], inverse[4], q[4];
+		gfloat             near, far, best = 0.0f, side;
+		gint               up = bones[i].parent;
+		gboolean           thumb;
+
+		for (f = 0; f < G_N_ELEMENTS (fingers) && !g_str_has_prefix (bones[i].name, fingers[f]); f++)
+			;
+		while (up > hand)
+			up = bones[up].parent;
+		if (f == G_N_ELEMENTS (fingers) || up != hand)
+			continue;
+		thumb = f == 0;
+		for (k = 0; k < 3; k++)
+			rest[k] = bones[i].to[k] - bones[i].at[k];
+		quat_rotate (&pose->rotation_x, rest, bone);
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat d = (&pose->position_x)[k] - at[k];
+
+			from[0] += d * u[k];
+			from[1] += d * v[k];
+			way[0] += bone[k] * u[k];
+			way[1] += bone[k] * v[k];
+		}
+		far = sqrtf (from[0] * from[0] + from[1] * from[1]);
+		near = thick + CLAMP (bones[i].radius, 0.005f, 0.012f);
+		if (far < 1e-5f || way[0] * way[0] + way[1] * way[1] < 1e-10f)
+			continue;
+		/* Two tangents go from the joint to the bar with the finger's thickness around it.
+		 * Which one goes round @beyond depends on the side the palm is at, whose joints are
+		 * where the first one is. */
+		{
+			LrgBonePose *palm = &self->world[hand];
+			gfloat       across = 0.0f, middle, lean;
+
+			for (k = 0; k < 3; k++)
+				across += ((&palm->position_x)[k] - at[k]) * u[k];
+			side = (across > 0.0f ? -1.0f : 1.0f) * (thumb ? -1.0f : 1.0f);
+			middle = atan2f (-from[1], -from[0]);
+			lean = asinf (MIN (near / far, 1.0f));
+			best = remainderf (middle + side * lean - atan2f (way[1], way[0]), 2.0f * (gfloat) G_PI);
+		}
+		best = CLAMP (best, -1.7f, 1.7f) * weight * 0.5f;
+		/* u to v is a turn about u x v, which is -along or along by the hand of the frame */
+		{
+			const gfloat turn[3] = { u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0] };
+
+			for (k = 0; k < 3; k++)
+				q[k] = turn[k] * sinf (best);
+			q[3] = cosf (best);
+		}
+		quat_mul (q, &pose->rotation_x, q);
+		inverse[0] = -self->world[bones[i].parent].rotation_x;
+		inverse[1] = -self->world[bones[i].parent].rotation_y;
+		inverse[2] = -self->world[bones[i].parent].rotation_z;
+		inverse[3] = self->world[bones[i].parent].rotation_w;
+		quat_mul (inverse, q, &self->local[i].rotation_x);
+		_lrg_rig_to_world (self->rig, self->local, self->world, i);
+	}
+}
+
 /*
  * The wheel turns about the y axis of its entity, the column, which points
  * to the driver.  Hands hold it a little below its middle, go
@@ -1124,7 +1295,9 @@ static void
 update_hands (LrgPersonComponent *self)
 {
 	static const gchar *const hands[2] = { "hand.L", "hand.R" };
-	LrgEntity3D              *wheel = self->seated > 0.35f && self->sits ? find_entity (self, self->wheel) : NULL;
+	LrgEntity3D              *wheel = self->seated > 0.35f && self->sits ? find_place (self, self->wheel, "steering-wheel") : NULL;
+	LrgMotorVehicleComponent *car = wheel != NULL ? find_driven (self) : NULL;
+	gfloat                    steering = self->steering;
 	const gfloat              weight = ease ((self->seated - 0.55f) / 0.4f);
 	LrgBonePose               inverse, pose;
 	gfloat                    axis[3] = { 0.0f, -1.0f, 0.0f }, up[3] = { 0.0f, 1.0f, 0.0f }, side[3], angle, len;
@@ -1136,7 +1309,14 @@ update_hands (LrgPersonComponent *self)
 		self->wheel_known = NULL;
 		return;
 	}
-	turn_wheel (self, wheel);
+	/* a vehicle turns its wheel itself */
+	if (car != NULL)
+	{
+		self->wheel_known = NULL;
+		g_object_get (car, "wheel-angle", &steering, NULL);
+	}
+	else
+		turn_wheel (self, wheel);
 	if (weight <= 0.0f)
 		return;
 	entity_pose (wheel, &pose);
@@ -1157,14 +1337,14 @@ update_hands (LrgPersonComponent *self)
 	side[1] = axis[2] * up[0] - axis[0] * up[2];
 	side[2] = axis[0] * up[1] - axis[1] * up[0];
 	/* an arm goes along for a good quarter of a turn, softly */
-	angle = 1.2f * tanhf (self->steering * (gfloat) G_PI / 180.0f / 1.2f);
+	angle = 1.2f * tanhf (steering * (gfloat) G_PI / 180.0f / 1.2f);
 	for (i = 0; i < 2; i++)
 	{
 		const gint        limb = _lrg_rig_find_limb (self->rig, hands[i]);
 		const LrgRigLimb *l;
 		const gfloat      s = i == 0 ? -1.0f : 1.0f;
 		const gfloat      a = angle + s * 1.72f;                 /* from the top, clockwise */
-		gfloat            out[3], along[3], target[3], q[4], r[4], rest[3], palm[3], want[3], back[3], c, d;
+		gfloat            out[3], along[3], target[3], q[4], rest[3], want[3], back[3], c;
 
 		if (limb < 0)
 			continue;
@@ -1185,29 +1365,172 @@ update_hands (LrgPersonComponent *self)
 			want[k] /= len;
 			rest[k] /= c;
 		}
-		quat_between (rest, want, q);
-		/* at rest the palm looks to the thigh */
-		palm[0] = 0.0f;
-		palm[1] = 0.0f;
-		palm[2] = -s;
-		quat_rotate (q, palm, palm);
-		/* turn it about the fingers until it looks at the rim's middle */
-		d = -(out[0] * want[0] + out[1] * want[1] + out[2] * want[2]);
 		for (k = 0; k < 3; k++)
-			back[k] = -out[k] - want[k] * d;
-		c = palm[0] * back[0] + palm[1] * back[1] + palm[2] * back[2];
-		d = (palm[1] * back[2] - palm[2] * back[1]) * want[0] + (palm[2] * back[0] - palm[0] * back[2]) * want[1] +
-		    (palm[0] * back[1] - palm[1] * back[0]) * want[2];
-		c = 0.5f * atan2f (d, c);
-		r[0] = want[0] * sinf (c);
-		r[1] = want[1] * sinf (c);
-		r[2] = want[2] * sinf (c);
-		r[3] = cosf (c);
-		quat_mul (r, q, q);
+			back[k] = -out[k];
+		turn_hand (rest, want, s, back, q);
 		/* the wrist is behind the rim by most of the palm, and outside it */
 		for (k = 0; k < 3; k++)
 			target[k] = (&pose.position_x)[k] + out[k] * (self->wheel_radius + 0.022f) - want[k] * 0.075f;
 		_lrg_rig_reach (self->rig, (guint) limb, target, NULL, q, weight, self->local, self->world);
+		if (car != NULL)
+		{
+			gfloat rim[3];
+
+			for (k = 0; k < 3; k++)
+				rim[k] = (&pose.position_x)[k] + out[k] * self->wheel_radius;
+			close_hand (self, (guint) limb, rim, along, axis, RIM_THICK, i == 1 ? weight * (1.0f - self->levering) : weight);
+		}
+	}
+}
+
+/* Where an entity is and where its x axis points, in the space of the body. */
+static void
+place_of (const LrgBonePose *inverse,
+          LrgEntity3D       *entity,
+          gfloat            *at,
+          gfloat            *ahead)
+{
+	LrgBonePose pose;
+
+	entity_pose (entity, &pose);
+	pose_compose (inverse, &pose, &pose);
+	at[0] = pose.position_x;
+	at[1] = pose.position_y;
+	at[2] = pose.position_z;
+	ahead[0] = 1.0f;
+	ahead[1] = ahead[2] = 0.0f;
+	quat_rotate (&pose.rotation_x, ahead, ahead);
+}
+
+/* Puts the ball of a foot on a pedal, the sole flat on it. */
+static void
+press_pedal (LrgPersonComponent *self,
+             const gchar        *foot,
+             const gfloat       *at,
+             const gfloat       *ahead,
+             gfloat              weight)
+{
+	const gint        limb = _lrg_rig_find_limb (self->rig, foot);
+	guint             n, k;
+	const LrgRigBone *bones = _lrg_rig_get_bones (self->rig, &n);
+	const LrgRigLimb *l;
+	const gfloat      down[3] = { 0.0f, -1.0f, 0.0f };
+	gfloat            q[4], arm[3], target[3];
+
+	if (limb < 0 || weight <= 0.0f)
+		return;
+	l = &g_array_index (self->rig->limbs, LrgRigLimb, (guint) limb);
+	quat_between (down, ahead, q);           /* the sole looks where the pedal goes */
+	for (k = 0; k < 3; k++)
+		arm[k] = l->ball[k] - bones[l->bones[2]].at[k];
+	quat_rotate (q, arm, arm);
+	for (k = 0; k < 3; k++)
+		target[k] = at[k] - arm[k];
+	_lrg_rig_reach (self->rig, (guint) limb, target, NULL, q, weight, self->local, self->world);
+}
+
+/*
+ * Feet on the pedals, and the right hand on the lever while it shifts.  A foot goes
+ * from one pedal to the other in about a fifth of a second.
+ */
+static void
+update_driver (LrgPersonComponent *self,
+               gfloat              delta)
+{
+	const gfloat              weight = self->sits ? ease ((self->seated - 0.55f) / 0.4f) : 0.0f;
+	LrgMotorVehicleComponent *car = weight > 0.0f ? find_driven (self) : NULL;
+	LrgMotorVehicle          *vehicle;
+	LrgEntity3D              *entity, *throttle, *brake, *clutch, *lever;
+	LrgBonePose               inverse;
+	gfloat                    pressed[3], at[3], ahead[3];
+	gboolean                  shifts = FALSE;
+	guint                     k;
+
+	if (car == NULL)
+	{
+		self->braking = self->clutching = self->levering = 0.0f;
+		return;
+	}
+	entity = lrg_component_get_entity (LRG_COMPONENT (car));
+	throttle = lrg_entity3d_find_child (entity, "pedal-throttle", TRUE);
+	brake = lrg_entity3d_find_child (entity, "pedal-brake", TRUE);
+	clutch = lrg_entity3d_find_child (entity, "pedal-clutch", TRUE);
+	lever = lrg_entity3d_find_child (entity, "gear-lever", TRUE);
+	vehicle = lrg_motor_vehicle_component_get_vehicle (car);
+	g_object_get (car, "throttle", &pressed[0], "brake", &pressed[1], "clutch", &pressed[2], NULL);
+	if (vehicle != NULL && lever != NULL)
+	{
+		LrgGearboxSpec    spec;
+		LrgGearboxOutput  gears;
+
+		lrg_gearbox_get_spec (lrg_motor_vehicle_get_gearbox (vehicle), &spec);
+		lrg_gearbox_read (lrg_motor_vehicle_get_gearbox (vehicle), &gears);
+		shifts = gears.shifting && spec.kind == LRG_GEARBOX_KIND_MANUAL;
+	}
+	/* who presses both has the foot on the brake */
+	self->braking += ((pressed[1] > 0.02f ? 1.0f : pressed[0] > 0.02f ? 0.0f : self->braking) - self->braking) * follow (delta, 0.07f);
+	self->clutching += ((pressed[2] > 0.02f || shifts ? 1.0f : 0.0f) - self->clutching) * follow (delta, 0.07f);
+	self->levering += ((shifts ? 1.0f : 0.0f) - self->levering) * follow (delta, 0.07f);
+	pose_inverse (&self->root, &inverse);
+
+	if (throttle != NULL && brake != NULL)
+	{
+		const gfloat b = ease (self->braking);
+		gfloat       other[3], way[3], len;
+
+		place_of (&inverse, throttle, at, ahead);
+		place_of (&inverse, brake, other, way);
+		for (k = 0; k < 3; k++)
+		{
+			at[k] += (other[k] - at[k]) * b;
+			ahead[k] += (way[k] - ahead[k]) * b;
+		}
+		len = sqrtf (ahead[0] * ahead[0] + ahead[1] * ahead[1] + ahead[2] * ahead[2]);
+		for (k = 0; k < 3; k++)
+		{
+			ahead[k] /= MAX (len, 1e-6f);
+			at[k] -= ahead[k] * 0.05f * 4.0f * b * (1.0f - b);       /* it leaves the one before it gets to the other */
+		}
+		press_pedal (self, "foot.R", at, ahead, weight);
+	}
+	if (clutch != NULL)
+	{
+		place_of (&inverse, clutch, at, ahead);
+		press_pedal (self, "foot.L", at, ahead, weight * self->clutching);
+	}
+	if (lever != NULL && self->levering > 0.01f)
+	{
+		const gint        limb = _lrg_rig_find_limb (self->rig, "hand.R");
+		guint             n;
+		const LrgRigBone *bones = _lrg_rig_get_bones (self->rig, &n);
+		const gfloat      want[3] = { 0.8f, -0.6f, 0.0f }, back[3] = { 0.0f, -1.0f, 0.0f };
+		gfloat            rest[3], q[4], len = 0.0f;
+
+		if (limb < 0)
+			return;
+		{
+			const LrgRigBone *hand = &bones[g_array_index (self->rig->limbs, LrgRigLimb, (guint) limb).bones[2]];
+
+			for (k = 0; k < 3; k++)
+			{
+				rest[k] = hand->to[k] - hand->at[k];
+				len += rest[k] * rest[k];
+			}
+		}
+		for (k = 0; k < 3; k++)
+			rest[k] /= MAX (sqrtf (len), 1e-6f);
+		turn_hand (rest, want, 1.0f, back, q);
+		place_of (&inverse, lever, at, ahead);
+		for (k = 0; k < 3; k++)
+			at[k] -= want[k] * 0.075f;       /* the knob is in the palm */
+		_lrg_rig_reach (self->rig, (guint) limb, at, NULL, q, weight * ease (self->levering), self->local, self->world);
+		{
+			const gfloat across[3] = { 0.0f, 0.0f, 1.0f };
+			gfloat       knob[3];
+
+			place_of (&inverse, lever, knob, ahead);
+			close_hand (self, (guint) limb, knob, across, want, KNOB_THICK, weight * ease (self->levering));
+		}
 	}
 }
 
@@ -1864,6 +2187,7 @@ lrg_person_component_update (LrgComponent *component,
 	update_face (self, delta);
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
 	update_hands (self);
+	update_driver (self, delta);
 	update_swim (self, delta);
 	update_reaches (self, delta);
 	if (self->taken != NULL)
@@ -2016,6 +2340,7 @@ lrg_person_component_finalize (GObject *object)
 	g_free (self->file);
 	g_free (self->seat);
 	g_free (self->wheel);
+	g_free (self->drives);
 	g_free (self->wears);
 	g_free (self->look_at);
 	g_array_unref (self->words);
@@ -2038,6 +2363,7 @@ lrg_person_component_get_property (GObject    *object,
 	case PROP_PERSON_PATH:            g_value_set_string (value, self->file); break;
 	case PROP_SEAT:              g_value_set_string (value, self->seat); break;
 	case PROP_WHEEL:             g_value_set_string (value, self->wheel); break;
+	case PROP_DRIVES:            g_value_set_string (value, self->drives); break;
 	case PROP_WHEEL_RADIUS:      g_value_set_float (value, self->wheel_radius); break;
 	case PROP_STEERING:          g_value_set_float (value, self->steering); break;
 	case PROP_SEAT_TIME:         g_value_set_float (value, self->seat_time); break;
@@ -2083,6 +2409,7 @@ lrg_person_component_set_property (GObject      *object,
 		break;
 	case PROP_SEAT:              g_set_str (&self->seat, g_value_get_string (value)); break;
 	case PROP_WHEEL:             g_set_str (&self->wheel, g_value_get_string (value)); break;
+	case PROP_DRIVES:            g_set_str (&self->drives, g_value_get_string (value)); break;
 	case PROP_WHEEL_RADIUS:      self->wheel_radius = g_value_get_float (value); break;
 	case PROP_STEERING:          self->steering = g_value_get_float (value); break;
 	case PROP_SEAT_TIME:         self->seat_time = g_value_get_float (value); break;
@@ -2179,6 +2506,21 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 * Since: 0.34
 	 */
 	properties[PROP_WHEEL] = g_param_spec_string ("wheel", NULL, "Steering wheel to hold", NULL, rw);
+
+	/**
+	 * LrgPersonComponent:drives:
+	 *
+	 * The entity of a `motor-vehicle3d` to drive, named as the seat is.  Without
+	 * another #LrgPersonComponent:seat the body sits at its entity `driver`, and
+	 * without another #LrgPersonComponent:wheel it holds its `steering-wheel`.
+	 * Hands and feet do what the vehicle is told: they turn the wheel, press
+	 * `pedal-throttle`, `pedal-brake` and `pedal-clutch`, and go to `gear-lever`
+	 * to shift by hand.  #LrgPersonComponent:steering is not used then.  Whoever
+	 * drives it sets the properties of the vehicle; the person only shows it.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_DRIVES] = g_param_spec_string ("drives", NULL, "Entity with the vehicle to drive", NULL, rw);
 
 	/**
 	 * LrgPersonComponent:wheel-radius:

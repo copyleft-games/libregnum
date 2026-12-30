@@ -739,6 +739,7 @@
 /* Vehicles */
 #include "automotive/lrg-suspension.h"
 #include "automotive/lrg-combustion.h"
+#include "automotive/lrg-traction.h"
 #include "automotive/lrg-gearbox.h"
 #include "automotive/lrg-tire.h"
 #include "automotive/lrg-drive-aids.h"
@@ -748,6 +749,8 @@
 #include "automotive/lrg-motor-vehicle-component.h"
 #include "automotive/lrg-combustion-sound.h"
 #include "automotive/lrg-tire-sound.h"
+#include "automotive/lrg-vehicle-sound-component.h"
+#include "automotive/lrg-tire-marks-component.h"
 
 #include "electric/lrg-control-net.h"
 #include "electric/lrg-control-component.h"

@@ -298,6 +298,8 @@ def side_of(s: int, inner: float) -> Shape:
 class Car(object):
     """The curves of one car and the parts cut from them."""
 
+    rollers: list[dict[str, Any]] = []
+
     def __init__(self, **values: Any) -> None:
         self.v: dict[str, Any] = values
 
@@ -411,6 +413,10 @@ class Car(object):
         """The dark band of the side windows."""
         return both(outline(self.band_line, 0.03), union(side_of(1, 0.4), side_of(-1, 0.4)))
 
+    def band_rear(self) -> Shape:
+        """The part of the band behind the door; the rest is the door's own, up to its edge."""
+        return both(self.band(), plane(1, 0, 0, self.door_line[-1][0] + 0.03))
+
     def pane_door(self) -> Shape:
         return outline(self.pane_line, 0.03)
 
@@ -450,7 +456,7 @@ class Car(object):
 
     def body(self) -> Shape:
         gone: list[Shape] = [grow(GAP, self.door(1)), grow(GAP, self.door(-1)), grow(GAP, self.bonnet()), grow(GAP, self.boot()),
-                             self.front_bumper(), self.rear_bumper(), self.band(),
+                             self.front_bumper(), self.rear_bumper(), self.band_rear(),
                              self.cowl(), self.screen_hole(), plane(0, 1, 0, self.skirt)]
         if not self.rear_in_boot:
             gone.append(self.rear_hole())
@@ -464,23 +470,20 @@ class Car(object):
     def body_black(self) -> Shape:
         """Sills, the band between the windows, the strip below the windscreen, the edge of the panes."""
         doors: list[Shape] = [grow(GAP, self.door(1)), grow(GAP, self.door(-1))]
-        frames: Shape = cut(self.band(), *doors, self.pane_side())
-        rim: Shape = cut(self.screen_hole(), grow(-0.045, self.screen_hole()))
+        frames: Shape = cut(self.band_rear(), *doors, self.pane_side(), smooth=0.008)
+        rim: Shape = cut(self.screen_hole(), grow(-0.045, self.screen_hole()), smooth=0.006)
         sills: Shape = cut(plane(0, 1, 0, self.skirt - 0.002), *self.arch_holes(), grow(0.002, self.front_bumper()), grow(0.002, self.rear_bumper()))
-        middle: float = sum(self.cowl_x) / 2
-        slot: Shape = box((0.030, 0.6, 0.050), (middle, self.screen[0][1], 0.035), round_=0.004)
-        slots: Shape = mirror(slot, *[union(slot, loc=(0, 0, 0.066 * i)) for i in range(1, 9)])
-        parts: list[Shape] = [frames, rim, sills, cut(self.cowl(), self.screen_hole(), slots)]
+        parts: list[Shape] = [frames, rim, sills, cut(self.cowl(), grow(-0.002, self.screen_hole()))]
         if not self.rear_in_boot:
             parts.append(cut(self.rear_hole(), grow(-0.04, self.rear_hole())))
-        return both(self.skin(0.030, 0.0015), union(*parts), smooth=0.006, color=BLACK)
+        return both(self.skin(0.0335, 0.0015), union(*parts), smooth=0.008, color=BLACK)
 
     def lining(self) -> Shape:
         """What is seen behind the gaps and inside: dark, all round, open where panels open."""
-        inside: Shape = cut(self.skin(0.026, SKIN + 0.003), plane(0, 1, 0, self.skirt + 0.02),
+        inside: Shape = cut(self.skin(0.026, SKIN + 0.001), plane(0, 1, 0, self.skirt - 0.01),
                             grow(-0.03, self.door(1)), grow(-0.03, self.door(-1)), grow(-0.03, self.bonnet()), grow(-0.03, self.boot()),
                             grow(-0.035, self.screen_hole()), grow(-0.01, self.pane_side_box()), *self.arch_holes(0.01),
-                            grow(-0.02, self.front_bumper()), grow(-0.02, self.rear_bumper()), *self.lamps())
+                            grow(-0.02, self.front_bumper()), grow(-0.02, self.rear_bumper()), *self.lamps(), smooth=0.012)
         if not self.rear_in_boot:
             inside["children"].append(grow(-0.03, self.rear_hole()))
         return inside | {"color": BLACK}
@@ -497,10 +500,10 @@ class Car(object):
 
     def door_black(self, s: int) -> Shape:
         """The frame of the pane, the sill of the door, the card inside with its arm rest."""
-        frame: Shape = cut(self.band(), self.pane_door())
+        frame: Shape = cut(self.band(), self.pane_door(), smooth=0.008)
         sill: Shape = cut(plane(0, 1, 0, self.skirt - 0.002), *self.arch_holes())
-        outer: Shape = both(self.skin(0.030, 0.0015), self.door(s), union(frame, sill), smooth=0.006)
-        card: Shape = cut(both(self.skin(0.03, SKIN + 0.004), grow(-0.036, self.door(s))), grow(0.004, self.pane_door()), *self.arch_holes(0.02))
+        outer: Shape = both(self.skin(0.030, 0.0015), self.door(s), union(frame, sill), smooth=0.008)
+        card: Shape = cut(both(self.skin(0.034, SKIN - 0.002), grow(-0.036, self.door(s)), smooth=0.010), grow(0.004, self.pane_door()), *self.arch_holes(0.02), smooth=0.010)
         ax, az = self.arm_at
         rest: Shape = box((0.55, 0.06, 0.09), (ax, self.arm, s * az), round_=0.025)
         pull: Shape = capsule((ax + 0.2, self.arm + 0.12, s * (az + 0.01)), (ax + 0.05, self.arm + 0.13, s * (az + 0.01)), 0.012)
@@ -536,7 +539,7 @@ class Car(object):
         lip: Shape = cut(both(self.skin(0.03, 0.003), grow(-GAP, region), plane(0, 1, 0, self.skirt - 0.002)), *self.arch_holes())
         return union(back, lattice, lip, color=[0.035, 0.035, 0.038])
 
-    def slab(self, region: Shape, inset: float = 0.0035, thick: float = 0.020, sunk: float = 0.002) -> Shape:
+    def slab(self, region: Shape, inset: float = 0.0035, thick: float = 0.018, sunk: float = 0.007) -> Shape:
         """A pane: a thin sheet along the surface."""
         return both(self.skin(thick, sunk), grow(-inset, region), smooth=0.004)
 
@@ -570,7 +573,7 @@ class Car(object):
 
     def lamp_housing(self, front: bool, s: int) -> Shape:
         region: Shape = self.lamp_front(s) if front else self.lamp_rear(s)
-        wall: Shape = cut(both(self.skin(0.075, 0.006), region), grow(-0.006, region))
+        wall: Shape = cut(both(self.skin(0.075, 0.006), region), grow(-0.014, region))
         back: Shape = both(self.skin(0.015, 0.062), region)
         parts: list[Shape] = [wall, back]
         if front:
@@ -604,8 +607,30 @@ class Car(object):
             mirror(box((1.4, 0.05, 0.07), (0, self.floor + 0.025, 0.42), round_=0.015))]
         return union(shell, *below, color=[0.07, 0.07, 0.073])
 
+    def lever(self) -> tuple[float, float]:
+        """Where the gear lever leaves the console."""
+        return self.hip[0] + 0.38, self.floor + 0.275
+
+    def pedal(self, z: float, wide: float, high: float) -> tuple[Any, float, Shape]:
+        """Place, turn about Z and shape of a pedal: +X is the way it is pressed, the origin the middle of its face."""
+        dx, dy = self.dash
+        px: float = self.hip[0] + 0.80
+        py: float = max(self.hip[1] - 0.30, self.floor + 0.065 + high / 2 + 0.03)
+        turn: float = -0.40
+        # its arm goes up into the dashboard
+        ax, ay = dx + 0.10 - px, dy - 0.20 - py
+        c, n = math.cos(-turn), math.sin(-turn)
+        top: tuple[float, float, float] = (c * ax - n * ay, n * ax + c * ay, 0.0)
+        steel: list[float] = [0.42, 0.42, 0.44]
+        grooves: list[Shape] = [box((0.004, 0.004, wide + 0.02), (0.0, -high / 2 + high * (i + 1) / 5, 0)) for i in range(4)]
+        return (px, py, self.driver + z), turn, union(
+            cut(box((0.012, high, wide), (0.006, 0, 0), round_=0.004), *grooves, color=[0.05, 0.05, 0.05]),
+            box((0.006, high - 0.012, wide - 0.012), (0.014, 0, 0), color=steel),
+            capsule((0.016, high / 2 - 0.03, 0), (0.05, high / 2 + 0.05, 0), 0.007, color=steel),
+            capsule((0.05, high / 2 + 0.05, 0), top, 0.007, color=steel))
+
     def interior(self) -> Shape:
-        """Carpet tunnel, gear lever, hand brake, pedals, console, the shelf behind."""
+        """Carpet tunnel, boot of the gear lever, hand brake, console, the shelf behind."""
         floor: float = self.floor + 0.065
         dx, dy = self.dash
         zd: float = self.driver
@@ -614,20 +639,12 @@ class Car(object):
         console: Shape = union(
             box((0.50, 0.40, 0.23), (dx + 0.20, dy - 0.33, 0), rot=(0, 0, 0.16), round_=0.035),
             box((0.95, 0.24, 0.21), (hx + 0.36, floor + 0.10, 0), round_=0.035), smooth=0.05)
-        lx: float = hx + 0.52
-        ly: float = floor + 0.21
+        lx, ly = self.lever()
         parts: list[Shape] = [
             console,
             box((0.36, 0.10, 0.19), (hx + 0.05, floor + 0.24, 0), round_=0.03),
             cone((lx, ly, 0), (lx - 0.01, ly + 0.05, 0), 0.055, 0.018),
-            capsule((lx, ly, 0), (lx - 0.03, ly + 0.15, 0), 0.007, color=[0.7, 0.7, 0.72]),
-            sphere(0.026, (lx - 0.03, ly + 0.165, 0)),
-            capsule((hx + 0.22, floor + 0.23, 0.05), (hx + 0.42, floor + 0.29, 0.05), 0.013)]
-        for z, wide, y in ((-0.15, 0.06, 0.13), (-0.05, 0.075, 0.14), (0.09, 0.045, 0.12)):
-            px: float = dx + 0.33
-            parts.append(box((0.016, 0.075 if wide > 0.05 else 0.14, wide), (px, floor + y, zd + z), rot=(0, 0, 0.45),
-                             round_=0.005, color=[0.5, 0.5, 0.52]))
-            parts.append(capsule((px + 0.01, floor + y, zd + z), (px + 0.09, floor + y + 0.22, zd + z), 0.007))
+            capsule((hx + 0.20, floor + 0.23, 0.082), (hx + 0.42, floor + 0.29, 0.082), 0.013)]
         shelf: list[float] = self.shelf
         parts.append(both(box((shelf[0], 0.02, 1.7), (shelf[1], shelf[2], 0), round_=0.008), inside))
         return union(both(union(*parts), inside), color=[0.045, 0.045, 0.048])
@@ -756,8 +773,9 @@ def bench() -> Shape:
 def dashboard(zd: float, wide: float) -> Shape:
     """The dashboard about the middle of its upper rear edge; the dials stand at x = 0.036."""
     soft: list[float] = [0.045, 0.045, 0.048]
-    hood: Shape = cut(box((0.26, 0.145, 0.42), (0.075, -0.002, zd), round_=0.055),
-                      box((0.13, 0.112, 0.385), (-0.025, -0.006, zd), rot=(0, 0, -0.12), round_=0.048))
+    hood: Shape = box((0.26, 0.150, 0.44), (0.075, 0.0, zd), round_=0.035)
+    # ends right behind the dials and leans as they do
+    recess: Shape = box((0.20, 0.112, 0.385), (-0.059, 0.012, zd), rot=(0, 0, -0.12), round_=0.035)
     base: Shape = union(
         box((0.62, 0.075, wide), (0.30, -0.040, 0), rot=(0, 0, -0.03), round_=0.03),
         box((0.16, 0.20, wide), (0.10, -0.145, 0), rot=(0, 0, 0.18), round_=0.035), smooth=0.05)
@@ -768,10 +786,10 @@ def dashboard(zd: float, wide: float) -> Shape:
     face: Shape = box((0.012, 0.10, 0.215), (0.030, -0.075, 0.0), rot=(0, 0, 0.05), color=[0.012, 0.012, 0.014])
     bars: list[Shape] = [mirror(box((0.02, 0.004, 0.12), (0.030, -0.098 + 0.012 * i, wide / 2 - 0.12), color=[0.02, 0.02, 0.02])) for i in range(4)]
     vents: list[Shape] = [mirror(box((0.02, 0.003, 0.09), (0.036, -0.173 + 0.008 * i, 0.06), color=[0.02, 0.02, 0.02])) for i in range(3)]
-    bezels: list[Shape] = [ring("y", r + 0.003, 0.0035, color=[0.45, 0.45, 0.47]) | {
+    bezels: list[Shape] = [ring("y", r + 0.003, 0.0055, color=[0.30, 0.30, 0.31]) | {
         "location": [0.036, y, zd + z], "rotation": [0.0, 0.0, 1.45]} for _, r, y, z in GAUGES]
     strip: Shape = box((0.012, 0.012, wide - 0.10), (0.012, -0.128, 0), rot=(0, 0, 0.18), round_=0.004, color=[0.35, 0.35, 0.36])
-    return union(cut(union(base, hood, smooth=0.02), *holes, smooth=0.004), face, strip, *bars, *vents, *bezels, color=soft)
+    return union(cut(union(base, hood, smooth=0.02), recess, *holes, smooth=0.008), face, strip, *bars, *vents, *bezels, color=soft)
 
 
 # name, radius, height above the origin of the dashboard, sideways from the driver
@@ -784,12 +802,11 @@ def steering_wheel(sport: bool) -> Shape:
     """Round Y, which points at the driver; +X is up."""
     dark: list[float] = [0.03, 0.03, 0.032]
     grip: Shape = ring("y", 0.178, 0.0155)
-    if sport:
-        grip = union(both(grip, plane(-1, 0, 0, 0.145)), capsule((-0.145, 0, -0.103), (-0.145, 0, 0.103), 0.0155), smooth=0.01)
     pad: Shape = box((0.115, 0.042, 0.13), (-0.005, -0.012, 0), round_=0.02)
     arms: list[Shape] = [mirror(cone((0.0, -0.015, 0.04), (0.012, -0.002, 0.172), 0.014, 0.010)),
-                         cone((-0.03, -0.015, 0), (-0.155 if sport else -0.172, -0.002, 0), 0.014, 0.011)]
-    column: Shape = tube("y", 0.032, 0.17, (0, -0.115, 0), round_=0.01)
+                         *([mirror(cone((-0.03, -0.015, 0.03), (-0.155, -0.002, 0.082), 0.011, 0.009))] if sport
+                           else [cone((-0.03, -0.015, 0), (-0.172, -0.002, 0), 0.014, 0.011)])]
+    column: Shape = tube("y", 0.032, 0.25, (0, -0.155, 0), round_=0.01)
     stalks: Shape = mirror(capsule((0.01, -0.075, 0.03), (0.02, -0.068, 0.135), 0.0065))
     return union(union(grip, pad, *arms, smooth=0.016), column, stalks, color=dark)
 
@@ -905,14 +922,14 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     root: Node = Node(name, components=[{"type": "motor-vehicle3d", "props": {"vehicle-path": name}}])
     root.physics = {"body": "dynamic", "mass": car.mass, "friction": 0.4, "shapes": [
         {"kind": "box", "half_extents": [v / 2 for v in size], "offset": at} | ({"rotation": [0, 0, turn]} if turn else {})
-        for size, at, turn in car.boxes]}
+        for size, at, turn in car.boxes] + car.rollers}
 
     # the shell with what is fixed to it
-    body: Node = Node("body", mesh=mesh("body", "The painted shell: hollow, open where doors, bonnet, boot, bumpers, lamps and panes are.", car.body(), cell=0.0085, simplify=0.00015), material=paint)
-    body.add(Node("body-trim", mesh=mesh("body-trim", "Dark parts of the shell: frames of the panes, sills, the strip below the windscreen.", car.body_black(), cell=0.009), material=dark))
-    body.add(Node("lining", mesh=mesh("lining", "What covers the shell inside, and what is seen through the gaps between the panels.", car.lining(), cell=0.016, simplify=0.0015), material=common + "cloth.rmat"))
-    body.add(Node("underbody", mesh=mesh("underbody", "Floor, wheel houses, bulkheads, cross members and tank.", car.under(), cell=0.016, simplify=0.001), material=dark))
-    body.add(Node("interior", mesh=mesh("interior", "Console, tunnel, levers, pedals and the shelf behind the seats.", car.interior(), cell=0.009, simplify=0.0008), material=dark))
+    body: Node = Node("body", mesh=mesh("body", "The painted shell: hollow, open where doors, bonnet, boot, bumpers, lamps and panes are.", car.body(), cell=0.0085, simplify=0.00035), material=paint)
+    body.add(Node("body-trim", mesh=mesh("body-trim", "Dark parts of the shell: frames of the panes, sills, the strip below the windscreen.", car.body_black(), cell=0.0075, simplify=0.0007), material=dark))
+    body.add(Node("lining", mesh=mesh("lining", "What covers the shell inside, and what is seen through the gaps between the panels.", car.lining(), cell=0.0095, simplify=0.0010), material=common + "cloth.rmat"))
+    body.add(Node("underbody", mesh=mesh("underbody", "Floor, wheel houses, bulkheads, cross members and tank.", car.under(), cell=0.016, simplify=0.0018), material=dark))
+    body.add(Node("interior", mesh=mesh("interior", "Console, tunnel, hand brake and the shelf behind the seats.", car.interior(), cell=0.009, simplify=0.0008), material=dark))
     ex, ey, ez = car.engine_at
     block_: Shape = union(
         box((0.42, 0.34, 0.50), (0, 0, 0), round_=0.04), box((0.30, 0.10, 0.46), (0, 0.20, 0), round_=0.03, color=[0.05, 0.05, 0.055]),
@@ -924,19 +941,19 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
 
     # glass of the shell
     screen_at: tuple[float, float, float] = (car.screen[0][0], car.screen[0][1], 0.0)
-    body.add(Node("windscreen", screen_at, mesh=mesh("windscreen", "The windscreen, about the middle of its lower edge.", car.slab(car.screen_hole(), 0.046), screen_at, cell=0.0075, simplify=0.0003), material=common + "glass.rmat"))
+    body.add(Node("windscreen", screen_at, mesh=mesh("windscreen", "The windscreen, about the middle of its lower edge.", car.slab(car.screen_hole(), 0.036), screen_at, cell=0.0075, simplify=0.0003), material=common + "glass.rmat"))
     for word, s in SIDES:
         at: tuple[float, ...] = (car.quarter_line[0][0], car.quarter_line[0][1], s * 0.7)
-        body.add(Node(f"side-window-{word}", at, mesh=mesh(f"side-window-{word}", "The fixed pane behind the door.", both(car.slab(car.pane_side(), 0.001), side_of(s, 0.4)), at, cell=0.0075, simplify=0.0003), material=common + "glass-dark.rmat"))
+        body.add(Node(f"side-window-{word}", at, mesh=mesh(f"side-window-{word}", "The fixed pane behind the door.", both(car.slab(car.pane_side(), -0.009), side_of(s, 0.4)), at, cell=0.0075, simplify=0.0003), material=common + "glass-dark.rmat"))
     rear_at: tuple[float, float, float] = (car.rear_screen[0][0], car.rear_screen[0][1], 0.0)
-    rear: Node = Node("rear-window", rear_at, mesh=mesh("rear-window", "The rear window, about the middle of its upper edge.", car.slab(car.rear_hole(), 0.041), rear_at, cell=0.0075, simplify=0.0003), material=common + "glass-dark.rmat")
+    rear: Node = Node("rear-window", rear_at, mesh=mesh("rear-window", "The rear window, about the middle of its upper edge.", car.slab(car.rear_hole(), 0.031), rear_at, cell=0.0075, simplify=0.0003), material=common + "glass-dark.rmat")
 
     # bonnet and boot: hinges at the windscreen and at the upper edge
     hinge: tuple[float, float, float] = (car.bonnet_plan[0], car.bonnet_hinge, 0.0)
-    bonnet: Node = Node("bonnet", hinge, mesh=mesh("bonnet", "The bonnet; it opens about Z at its rear edge, positive upwards.", cut(both(car.skin(), car.bonnet(), smooth=EDGE), *[grow(0.003, x) for x in car.lamps()], *car.bonnet_cuts, smooth=EDGE), hinge, cell=0.0080, simplify=0.00015), material=paint)
+    bonnet: Node = Node("bonnet", hinge, mesh=mesh("bonnet", "The bonnet; it opens about Z at its rear edge, positive upwards.", cut(both(car.skin(), car.bonnet(), smooth=EDGE), *[grow(0.003, x) for x in car.lamps()], *car.bonnet_cuts, smooth=EDGE), hinge, cell=0.0080, simplify=0.00035), material=paint)
     body.add(bonnet)
     hinge = (car.boot_hinge[0], car.boot_hinge[1], 0.0)
-    boot: Node = Node("boot", hinge, mesh=mesh("boot", "Boot lid or tailgate; it opens about Z at its upper front edge, negative upwards.", car.boot_paint(), hinge, cell=0.0080, simplify=0.00015), material=paint)
+    boot: Node = Node("boot", hinge, mesh=mesh("boot", "Boot lid or tailgate; it opens about Z at its upper front edge, negative upwards.", car.boot_paint(), hinge, cell=0.0080, simplify=0.00035), material=paint)
     boot.add(Node("boot-trim", hinge, mesh=mesh("boot-trim", "Lining of the boot lid and the dark edge of its pane.", car.boot_black(), hinge, cell=0.012, simplify=0.0008), material=dark))
     (boot if car.rear_in_boot else body).add(rear)
     body.add(boot)
@@ -945,9 +962,9 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     for word, s in SIDES:
         x: float = car.door_line[1][0] + 0.02
         hinge = (x, 0.6, s * (car.side_z(x, 0.6) - 0.045))
-        door: Node = Node(f"door-{word}", hinge, mesh=mesh(f"door-{word}", f"The {word} door; it opens about Y at its front edge, {'positive' if s > 0 else 'negative'} outwards.", car.door_paint(s), hinge, cell=0.0080, simplify=0.00015), material=paint)
-        door.add(Node(f"door-trim-{word}", hinge, mesh=mesh(f"door-trim-{word}", "Frame of the pane, sill, and the inside of the door.", car.door_black(s), hinge, cell=0.009, simplify=0.0008), material=dark))
-        door.add(Node(f"door-window-{word}", hinge, mesh=mesh(f"door-window-{word}", "The pane of the door.", both(car.slab(car.pane_door(), 0.001), side_of(s, 0.4)), hinge, cell=0.0075, simplify=0.0003), material=common + "glass.rmat"))
+        door: Node = Node(f"door-{word}", hinge, mesh=mesh(f"door-{word}", f"The {word} door; it opens about Y at its front edge, {'positive' if s > 0 else 'negative'} outwards.", car.door_paint(s), hinge, cell=0.0080, simplify=0.00035), material=paint)
+        door.add(Node(f"door-trim-{word}", hinge, mesh=mesh(f"door-trim-{word}", "Frame of the pane, sill, and the inside of the door.", car.door_black(s), hinge, cell=0.0075, simplify=0.0007), material=dark))
+        door.add(Node(f"door-window-{word}", hinge, mesh=mesh(f"door-window-{word}", "The pane of the door.", both(car.slab(car.pane_door(), -0.009), side_of(s, 0.4)), hinge, cell=0.0075, simplify=0.0003), material=common + "glass.rmat"))
         mx, my, mz = car.mirror_at
         door.add(Node(f"mirror-{word}", (mx, my, s * mz), mesh=common + f"mirror-{word}.mesh.yaml", material=paint).add(
             Node(f"mirror-glass-{word}", (mx - 0.031, my + 0.084, s * (mz + 0.142)), rot=(0, -s * 0.12, 0),
@@ -957,15 +974,15 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     # bumpers
     for word, front in (("front", True), ("rear", False)):
         at = (car.bumper_front[-1][0] if front else car.bumper_rear[1][0], 0.45, 0.0)
-        body.add(Node(f"bumper-{word}", at, mesh=mesh(f"bumper-{word}", f"The {word} bumper.", car.bumper_paint(front), at, cell=0.0080, simplify=0.00015), material=paint).add(
-            Node(f"bumper-trim-{word}", at, mesh=mesh(f"bumper-trim-{word}", "Grilles and the dark lower edge.", car.bumper_black(front), at, cell=0.009, simplify=0.0006), material=dark)))
+        body.add(Node(f"bumper-{word}", at, mesh=mesh(f"bumper-{word}", f"The {word} bumper.", car.bumper_paint(front), at, cell=0.0080, simplify=0.00035), material=paint).add(
+            Node(f"bumper-trim-{word}", at, mesh=mesh(f"bumper-trim-{word}", "Grilles and the dark lower edge.", car.bumper_black(front), at, cell=0.009, simplify=0.0009), material=dark)))
 
     # lamps
     for word, s in SIDES:
         lx, ly, lz = car.headlamp[1]
         at = (lx, ly, s * lz)
         size: Any = car.headlamp[0]
-        body.add(Node(f"headlamp-housing-{word}", at, mesh=mesh(f"headlamp-housing-{word}", "The bowl of the front lamps.", car.lamp_housing(True, s), at, cell=0.006, simplify=0.0006), material=dark))
+        body.add(Node(f"headlamp-housing-{word}", at, mesh=mesh(f"headlamp-housing-{word}", "The bowl of the front lamps.", car.lamp_housing(True, s), at, cell=0.006, simplify=0.0014), material=dark))
         head: Node = Node(f"headlamp-{word}", at, mesh=mesh(f"headlamp-{word}", "What shines in the headlamp.", union(
             *[car.lamp_part(True, s, 0.030, 0.014, tube("x", car.projector, 0.8, (0, car.projector_y, s * z))) for z in car.projectors]), at, cell=0.006, simplify=0.0004), material=common + "lamp-white.rmat", components=lamp(1.0, 0.95, 0.86))
         head.add(Node(f"headlamp-beam-{word}", (lx + 0.32, ly, s * (lz - 0.03)), rot=(-0.022, -QUARTER, 0),
@@ -977,7 +994,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     for word, s in SIDES:
         lx, ly, lz = car.tail_lamp[1]
         at = (lx, ly, s * lz)
-        body.add(Node(f"tail-lamp-housing-{word}", at, mesh=mesh(f"tail-lamp-housing-{word}", "The bowl of the rear lamps.", car.lamp_housing(False, s), at, cell=0.006, simplify=0.0006), material=dark))
+        body.add(Node(f"tail-lamp-housing-{word}", at, mesh=mesh(f"tail-lamp-housing-{word}", "The bowl of the rear lamps.", car.lamp_housing(False, s), at, cell=0.006, simplify=0.0014), material=dark))
         for part, (text, material, tint, items) in car.rear_lights(s).items():
             node: Node = Node(f"{part}-{word}", at, mesh=mesh(f"{part}-{word}", text, car.lamp_part(False, s, 0.018, 0.012, *items), at, cell=0.005, simplify=0.0004), material=common + material, components=lamp(*tint))
             body.add(node)
@@ -991,12 +1008,20 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     # the cabin
     dx, dy = car.dash
     zd: float = car.driver
-    dash: Node = Node("dashboard", (dx, dy, 0), mesh=mesh("dashboard", "The dashboard about the middle of its upper rear edge.", both(car_dash(car), about((dx, dy, 0), grow(-0.05, car.solid()))), cell=0.007, simplify=0.0008), material=dark)
+    dash: Node = Node("dashboard", (dx, dy, 0), mesh=mesh("dashboard", "The dashboard about the middle of its upper rear edge.", both(car_dash(car), about((dx, dy, 0), grow(-0.05, car.solid()))), cell=0.0045, simplify=0.0006), material=dark)
     for gauge, r, y, z in GAUGES:
         dash.add(Node(gauge, (dx + 0.036, dy + y, zd + z), (0, 0, 1.45), visual={"kind": "primitive", "primitive": "cylinder", "material": common + "gauge.rmat", "params": {"radius": r, "height": 0.004}}))
     body.add(dash)
     wx, wy = car.wheel_at
     body.add(Node("steering-wheel", (wx, wy, zd), (0, 0, car.column), mesh=common + ("steering-wheel-sport" if car.sport else "steering-wheel") + ".mesh.yaml", material=common + "leather.rmat"))
+    # for the feet and the hand; a car with a clutch pedal adds the third
+    for word, z, wide, high in (("throttle", 0.095, 0.045, 0.13), ("brake", -0.020, 0.085, 0.06), ("clutch", -0.140, 0.062, 0.06)):
+        at, turn, shape = car.pedal(z, wide, high)
+        recipe: str = f"vehicles/{name}/" + out.shape(name, f"pedal-{word}", f"The {word} pedal about the middle of its face; +X is the way it is pressed.", shape, 0.0045, simplify=0.0004)
+        if word != "clutch":
+            body.add(Node(f"pedal-{word}", at, (0, 0, turn), mesh=recipe, material=dark))
+    lx, ly = car.lever()
+    body.add(Node("gear-lever", (lx - 0.03, ly + 0.165, 0), mesh=common + "gear-lever.mesh.yaml", material=common + "leather.rmat"))
     hx, hy = car.hip
     for word, s in SIDES:
         body.add(Node(f"seat-{word}", (hx, hy, s * abs(zd)), mesh=common + ("seat-sport" if car.sport else "seat") + ".mesh.yaml", material=common + "cloth.rmat"))
@@ -1031,9 +1056,9 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
             root.add(hub)
             if spec["strut"]:
                 root.add(Node(f"suspension-{where}", at, turned, mesh=common + f"suspension-{word_row}.mesh.yaml", material=common + "metal.rmat"))
-        mesh(spec["name"] + "-tire", f"The {word_row} tire, {spec['size']}, about its hub.", tire(*spec["tire"]), cell=spec["cells"][0], simplify=0.0006, sharp=True, crease=30)
-        mesh(spec["name"] + "-rim", f"The {word_row} rim about its hub, its face toward +Z.", rim_shape(*spec["rim"]), cell=spec["cells"][1], simplify=0.0005, sharp=True, crease=30)
-        mesh(spec["name"] + "-disc", f"The {word_row} brake disc.", disc(spec["disc"]), cell=0.005, simplify=0.0005, sharp=True, crease=30)
+        mesh(spec["name"] + "-tire", f"The {word_row} tire, {spec['size']}, about its hub.", tire(*spec["tire"]), cell=spec["cells"][0], simplify=0.0018, sharp=True, crease=30)
+        mesh(spec["name"] + "-rim", f"The {word_row} rim about its hub, its face toward +Z.", rim_shape(*spec["rim"]), cell=spec["cells"][1], simplify=0.0009, sharp=True)
+        mesh(spec["name"] + "-disc", f"The {word_row} brake disc.", disc(spec["disc"]), cell=0.005, simplify=0.0009, sharp=True, crease=30)
         mesh(spec["name"] + "-caliper", f"The {word_row} brake caliper, at the front of the disc.", caliper(spec["disc"]), cell=0.006, simplify=0.0005)
 
     comment: str = title + "\n\n" + FRAME + "\nNodes (docs/modules/automotive/models.org says what each is for):\n" + "\n".join("  " + n for n in root.names())
@@ -1069,7 +1094,7 @@ def hatchback() -> Car:
     return Car(
         # collision: size, middle, degrees about Z
         boxes=[((3.20, 0.68, 1.70), (-0.26, 0.60, 0), 0), ((0.80, 0.50, 1.50), (1.62, 0.50, 0), 0), ((1.75, 0.46, 1.24), (-0.70, 1.19, 0), 0), ((0.85, 0.16, 1.30), (0.55, 1.10, 0), -31)],
-        mass=1180, floor=0.165, soft=0.16, skirt=0.235, sport=False, across=True, well=0.52,
+        mass=1230, floor=0.165, soft=0.16, skirt=0.235, sport=False, across=True, well=0.52,
         side=(-0.05, 0.60, 0.880, 24.0, 2.4), nose=(2.11, 0.42, 1.55), tail=(-1.98, 0.55, 2.0),
         bonnet_line=((0.98, 0.975), (2.02, 0.74), 3.0), belt_line=((-2.0, 0.96), (1.2, 0.90), 8.0),
         roof=(-0.45, 1.465, 11.0, 2.7), screen=((1.02, 0.955), (0.30, 1.395), 2.8), rear_screen=((-1.66, 1.34), (-1.93, 0.93), 2.4),
@@ -1093,13 +1118,13 @@ def hatchback() -> Car:
         intakes=[box((0.6, 0.15, 1.10), (2.0, 0.345, 0), round_=0.04), box((0.6, 0.050, 0.92), (2.0, 0.600, 0), round_=0.02),
                  mirror(box((0.6, 0.12, 0.16), (1.95, 0.345, 0.69), round_=0.035))],
         slats=slats, diffuser=[box((0.4, 0.10, 0.95), (-1.98, 0.27, 0), round_=0.03)], fins=[mirror(box((0.6, 0.3, 0.010), (-1.98, 0.27, 0.08 + 0.16 * i))) for i in range(3)],
-        cabin_x=(-0.98, 0.93), engine_at=(1.42, 0.55, 0.0), shelf=(0.40, -1.55, 0.93), dash=(0.60, 0.945), driver=-0.36, hip=(-0.36, 0.52),
+        cabin_x=(-0.98, 0.93), engine_at=(1.42, 0.55, 0.0), shelf=(0.40, -1.55, 0.93), dash=(0.60, 0.945), driver=-0.36, hip=(-0.115, 0.52),
         wheel_at=(0.37, 0.88), column=1.12, rear_seat=(-1.00, 0.55, 1), mirror_in=(0.23, 1.335),
         wipers=(-0.62, -0.05), wiper_length=(0.60, 0.50),
         exhaust=exhaust_pipe([(0.9, 0.19, 0.12), (-1.0, 0.19, 0.12), (-1.35, 0.27, 0.40), (-1.99, 0.245, 0.52)], 0.022, (-1.66, 0.27, 0.40), (0.42, 0.15, 0.24), 0.030),
         rim_material="vehicles/common/alloy.rmat", caliper_material="vehicles/common/metal.rmat",
-        wheels=(dict(name="front", hub=(1.30, 0.316, 0.770), size="205/55R16", tire=(0.316, 0.205, 0.2032, 4, 0.007), rim=(0.2032, 0.190, 5, 0.048, 0.024, 0.026, 0.078), disc=0.140, inset=0.030, strut=True, cells=(0.0058, 0.0052)),
-                dict(name="rear", hub=(-1.30, 0.316, 0.770), size="205/55R16", tire=(0.316, 0.205, 0.2032, 4, 0.007), rim=(0.2032, 0.190, 5, 0.048, 0.024, 0.026, 0.078), disc=0.130, inset=0.030, strut=True, cells=(0.0058, 0.0052))))
+        wheels=(dict(name="front", hub=(1.30, 0.316, 0.770), size="205/55R16", tire=(0.316, 0.205, 0.2032, 4, 0.007), rim=(0.2032, 0.190, 5, 0.048, 0.024, 0.026, 0.078), disc=0.140, inset=0.030, strut=True, cells=(0.0068, 0.0052)),
+                dict(name="rear", hub=(-1.30, 0.316, 0.770), size="205/55R16", tire=(0.316, 0.205, 0.2032, 4, 0.007), rim=(0.2032, 0.190, 5, 0.048, 0.024, 0.026, 0.078), disc=0.130, inset=0.030, strut=True, cells=(0.0068, 0.0052))))
 
 
 def coupe() -> Car:
@@ -1107,7 +1132,7 @@ def coupe() -> Car:
     return Car(
         # collision: size, middle, degrees about Z
         boxes=[((2.75, 0.66, 1.76), (-0.68, 0.53, 0), 0), ((1.35, 0.46, 1.56), (1.36, 0.42, 0), 0), ((0.95, 0.36, 1.14), (-0.55, 1.06, 0), 0), ((0.85, 0.14, 1.24), (0.22, 0.98, 0), -24), ((0.90, 0.14, 1.10), (-1.35, 1.00, 0), 23)],
-        mass=1420, floor=0.130, soft=0.17, skirt=0.200, sport=True, across=False, well=0.54,
+        mass=1390, floor=0.130, soft=0.17, skirt=0.200, sport=True, across=False, well=0.54,
         side=(-0.35, 0.52, 0.905, 20.0, 1.8), nose=(2.14, 0.36, 1.50), tail=(-2.10, 0.62, 1.9),
         bonnet_line=((0.60, 0.90), (1.98, 0.64), 3.6), belt_line=((-2.15, 0.90), (0.9, 0.83), 9.0),
         roof=(-0.50, 1.285, 8.5, 2.5), screen=((0.66, 0.885), (-0.12, 1.235), 2.6), rear_screen=((-0.95, 1.235), (-1.78, 0.885), 3.2),
@@ -1131,17 +1156,20 @@ def coupe() -> Car:
         handle=(-0.58, 0.80, 0.893), arm=0.55, arm_at=(-0.14, 0.77), mirror_at=(0.19, 0.905, 0.79),
         intakes=[box((0.7, 0.20, 1.02), (2.0, 0.33, 0), round_=0.06), mirror(box((0.7, 0.17, 0.20), (1.95, 0.335, 0.70), rot=(0.25, 0, 0), round_=0.04))],
         slats=slats, diffuser=[box((0.5, 0.15, 1.05), (-2.05, 0.25, 0), round_=0.04)], fins=[mirror(box((0.6, 0.4, 0.010), (-2.05, 0.27, 0.09 + 0.17 * i))) for i in range(3)],
-        cabin_x=(-1.12, 0.62), engine_at=(1.05, 0.50, 0.0), shelf=(0.62, -1.42, 0.86), dash=(0.27, 0.865), driver=-0.37, hip=(-0.62, 0.42),
-        wheel_at=(0.03, 0.805), column=1.25, rear_seat=(-1.10, 0.48, 0.82), mirror_in=(-0.17, 1.165),
+        cabin_x=(-1.12, 0.62), engine_at=(1.05, 0.50, 0.0), shelf=(0.62, -1.42, 0.86), dash=(0.27, 0.865), driver=-0.35, hip=(-0.44, 0.36),
+        wheel_at=(0.045, 0.735), column=1.25, rear_seat=(-1.10, 0.48, 0.82), mirror_in=(-0.17, 1.165),
         wipers=(-0.60, -0.04), wiper_length=(0.58, 0.50),
         exhaust=exhaust_pipe([(0.6, 0.165, 0.10), (-1.0, 0.165, 0.10), (-1.45, 0.24, 0.30), (-2.08, 0.235, 0.40)], 0.030, (-1.72, 0.25, 0.34), (0.40, 0.15, 0.30), 0.044),
         rim_material="vehicles/common/rim-dark.rmat", caliper_material="vehicles/common/caliper-red.rmat",
-        wheels=(dict(name="front", hub=(1.275, 0.330, 0.790), size="225/45R18", tire=(0.330, 0.225, 0.2286, 4, 0.006), rim=(0.2286, 0.210, 10, 0.0, 0.021, 0.034, 0.088), disc=0.172, inset=0.030, strut=True, cells=(0.0058, 0.0052)),
-                dict(name="rear", hub=(-1.275, 0.331, 0.790), size="255/40R18", tire=(0.331, 0.255, 0.2286, 4, 0.006), rim=(0.2286, 0.240, 10, 0.0, 0.021, 0.046, 0.102), disc=0.165, inset=0.030, strut=True, cells=(0.0058, 0.0052))))
+        wheels=(dict(name="front", hub=(1.275, 0.330, 0.790), size="225/45R18", tire=(0.330, 0.225, 0.2286, 4, 0.006), rim=(0.2286, 0.210, 10, 0.0, 0.021, 0.034, 0.088), disc=0.172, inset=0.030, strut=True, cells=(0.0074, 0.0052)),
+                dict(name="rear", hub=(-1.275, 0.331, 0.790), size="255/40R18", tire=(0.331, 0.255, 0.2286, 4, 0.006), rim=(0.2286, 0.240, 10, 0.0, 0.021, 0.046, 0.102), disc=0.165, inset=0.030, strut=True, cells=(0.0074, 0.0052))))
 
 
 class Dragster(Car):
     """A drag car has a scoop, a cage, wheelie bars and a parachute."""
+
+    # the wheels of the bars, which turn freely: next to no friction
+    rollers: list[dict[str, Any]] = [{"kind": "sphere", "radius": 0.062, "offset": (-3.20, 0.385, z), "friction": 0.02} for z in (-0.30, 0.30)]
 
     def more(self, body: Any, mesh: Any, common: str) -> None:
         at: tuple[float, float, float] = (1.28, 0.93, 0.0)
@@ -1161,10 +1189,10 @@ class Dragster(Car):
         body.add(Node("roll-cage", mesh=mesh("roll-cage", "The cage round the driver: main hoop, front hoop, side bars, stays.", union(cage, color=[0.60, 0.60, 0.61]), cell=0.009, simplify=0.0008), material=common + "metal.rmat"))
         at = (-2.02, 0.34, 0.0)
         bars: Shape = mirror(
-            capsule((0, 0, 0.30), (-1.18, -0.20, 0.26), 0.017), capsule((0, 0.16, 0.30), (-1.18, -0.20, 0.26), 0.013),
-            capsule((-0.55, -0.02, 0.28), (-0.55, -0.093, 0.28), 0.010),
-            capsule((-1.18, -0.20, 0.26), (-1.18, -0.20, 0.0), 0.014), tube("z", 0.062, 0.035, (-1.18, -0.20, 0.30), round_=0.008, color=[0.05, 0.05, 0.05]))
-        body.add(Node("wheelie-bars", at, mesh=mesh("wheelie-bars", "Bars that keep the car from going over; their small wheels hang 8 cm above the road.", union(bars, color=[0.55, 0.55, 0.56]), cell=0.008, simplify=0.0006), material=common + "metal.rmat"))
+            capsule((0, 0, 0.30), (-1.18, 0.045, 0.26), 0.017), capsule((0, 0.16, 0.30), (-1.18, 0.045, 0.26), 0.013),
+            capsule((-0.55, 0.021, 0.28), (-0.55, 0.106, 0.28), 0.010),
+            capsule((-1.18, 0.045, 0.26), (-1.18, 0.045, 0.0), 0.014), tube("z", 0.062, 0.035, (-1.18, 0.045, 0.30), round_=0.008, color=[0.05, 0.05, 0.05]))
+        body.add(Node("wheelie-bars", at, mesh=mesh("wheelie-bars", "Bars that keep the car from going over; their small wheels hang 32 cm above the road and touch it when the nose is about 10 degrees up.", union(bars, color=[0.55, 0.55, 0.56]), cell=0.008, simplify=0.0006), material=common + "metal.rmat"))
         at = (-2.37, 0.62, 0.0)
         pack: Shape = union(box((0.20, 0.20, 0.30), (-0.02, 0, 0), round_=0.05), box((0.16, 0.03, 0.31), (-0.03, 0.02, 0), round_=0.01, color=[0.5, 0.42, 0.05]),
                             capsule((0.12, -0.08, 0), (0.28, -0.10, 0), 0.02), color=[0.05, 0.05, 0.055])
@@ -1203,8 +1231,8 @@ def dragster() -> Car:
         handle=(-0.48, 0.865, 0.885), arm=0.60, arm_at=(-0.02, 0.775), mirror_at=(0.33, 0.995, 0.80),
         intakes=[box((0.8, 0.135, 0.86), (2.1, 0.715, 0), round_=0.03), box((0.8, 0.13, 1.25), (2.1, 0.33, 0), round_=0.04)],
         slats=slats, diffuser=[box((0.5, 0.09, 0.9), (-2.25, 0.28, 0), round_=0.03)], fins=[mirror(box((0.6, 0.3, 0.010), (-2.25, 0.27, 0.10 + 0.2 * i))) for i in range(2)],
-        cabin_x=(-0.80, 0.74), engine_at=(1.28, 0.56, 0.0), shelf=(0.55, -1.32, 0.90), dash=(0.40, 0.945), driver=-0.36, hip=(-0.46, 0.46),
-        wheel_at=(0.15, 0.88), column=1.20, rear_seat=None, mirror_in=(0.05, 1.262),
+        cabin_x=(-0.80, 0.74), engine_at=(1.28, 0.56, 0.0), shelf=(0.55, -1.32, 0.90), dash=(0.40, 0.945), driver=-0.36, hip=(-0.315, 0.46),
+        wheel_at=(0.17, 0.83), column=1.20, rear_seat=None, mirror_in=(0.05, 1.262),
         wipers=(-0.61, -0.05), wiper_length=(0.56, 0.48),
         exhaust=exhaust_pipe([(0.9, 0.185, 0.30), (-0.55, 0.185, 0.36), (-0.75, 0.185, 0.36), (-0.95, 0.170, 0.36)], 0.042, (-0.25, 0.185, 0.35), (0.60, 0.11, 0.18), 0.050),
         rim_material="vehicles/common/alloy.rmat", caliper_material="vehicles/common/metal.rmat",
@@ -1226,23 +1254,25 @@ def write_common(out: Writer) -> None:
 
     mesh("seat", "A front seat about the hip point, facing +X.", seat(False), 0.011, simplify=0.0008, smooth=1)
     mesh("seat-sport", "A front seat with high sides, about the hip point, facing +X.", seat(True), 0.011, simplify=0.0008, smooth=1)
-    mesh("steering-wheel", "A steering wheel round its own Y axis, which points at the driver; +X is up.", steering_wheel(False), 0.006, simplify=0.0004)
-    mesh("steering-wheel-sport", "The same with a flat lower edge.", steering_wheel(True), 0.006, simplify=0.0004)
+    mesh("gear-lever", "A gear lever about the middle of its knob; its foot stands in the console.", union(
+        sphere(0.026, (0, 0, 0)), capsule((0, 0, 0), (0.03, -0.165, 0), 0.007, color=[0.7, 0.7, 0.72]), color=[0.03, 0.03, 0.032]), 0.005, simplify=0.0003)
+    mesh("steering-wheel", "A steering wheel round its own Y axis, which points at the driver; +X is up.", steering_wheel(False), 0.0045, simplify=0.0002)
+    mesh("steering-wheel-sport", "The same with two lower spokes.", steering_wheel(True), 0.0045, simplify=0.0002)
     for word, s in SIDES:
         mesh(f"mirror-{word}", "The shell of a door mirror about the foot of its arm.", mirror_shell(s), 0.006, simplify=0.0002)
     mesh("mirror-inside", "The shell of the inner mirror about the foot of its stem.", union(
         capsule((0.02, 0.01, 0), (0, -0.05, 0), 0.007), box((0.020, 0.062, 0.222), (0, -0.065, 0), rot=(0, 0.20, -0.10), round_=0.009), color=[0.03, 0.03, 0.032]), 0.005, simplify=0.0004)
-    mesh("suspension-front", "Strut, spring, arm and track rod of a right front wheel, about its hub.", suspension(False), 0.007, simplify=0.0008)
-    mesh("suspension-rear", "Strut, spring and arm of a right rear wheel, about its hub.", suspension(True), 0.007, simplify=0.0008)
+    mesh("suspension-front", "Strut, spring, arm and track rod of a right front wheel, about its hub.", suspension(False), 0.007, simplify=0.0013)
+    mesh("suspension-rear", "Strut, spring and arm of a right rear wheel, about its hub.", suspension(True), 0.007, simplify=0.0013)
 
     white: list[float] = [1.0, 1.0, 1.0, 1.0]
     plain: dict[str, Any] = dict(metallic=0.0, porosity=0.0)
     material(out, "common/trim.rmat", "Plastic; the colour is in the mesh.", base_color=white, roughness=0.62, **plain)
-    material(out, "common/cloth.rmat", "Seats, linings, straps; the colour is in the mesh.", base_color=white, roughness=0.88, sheen=0.25, **plain)
+    material(out, "common/cloth.rmat", "Seats, linings, straps; the colour is in the mesh.", base_color=white, roughness=0.88, **plain)
     material(out, "common/leather.rmat", "The steering wheel; the colour is in the mesh.", base_color=white, roughness=0.50, **plain)
     material(out, "common/rubber.rmat", "Tires; the colour is in the mesh.", base_color=white, roughness=0.78, **plain)
-    material(out, "common/metal.rmat", "Bare and painted metal of the running gear; the colour is in the mesh.", base_color=white, metallic=0.85, roughness=0.36, porosity=0.0)
-    material(out, "common/alloy.rmat", "Bright wheels.", base_color=[0.74, 0.75, 0.77, 1.0], metallic=1.0, roughness=0.26, porosity=0.0)
+    material(out, "common/metal.rmat", "Bare and painted metal of the running gear; the colour is in the mesh.", base_color=white, metallic=0.85, roughness=0.45, porosity=0.0)
+    material(out, "common/alloy.rmat", "Bright wheels.", base_color=[0.74, 0.75, 0.77, 1.0], metallic=1.0, roughness=0.45, porosity=0.0)
     material(out, "common/rim-dark.rmat", "Dark wheels under a clear coat.", base_color=[0.055, 0.056, 0.060, 1.0], metallic=0.6, roughness=0.35, clearcoat=0.6, clearcoat_roughness=0.08, porosity=0.0)
     material(out, "common/caliper-red.rmat", "Painted calipers.", base_color=[0.55, 0.03, 0.02, 1.0], roughness=0.30, clearcoat=0.7, clearcoat_roughness=0.06, **plain)
     material(out, "common/mirror.rmat", "Silvered glass.", base_color=[0.92, 0.93, 0.93, 1.0], metallic=1.0, roughness=0.02, porosity=0.0)

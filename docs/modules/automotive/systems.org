@@ -22,7 +22,7 @@ A vehicle drives without any of these systems. Each one is *off until somebody a
 :END:
 | Name | On | Off | In =standard= |
 |------+----+-----+---------------|
-| =fuel= | the tank gets empty, and then the engine stops | it never lacks fuel | yes |
+| =fuel= | the tank or the battery that drives it gets empty, and then it stops | it never lacks fuel | yes |
 | =tire-wear= | tires lose their tread and with it their grip on water | they stay as they are | yes |
 | =tire-heat= | tires get warm, and grip less when cold or too hot | they are always as warm as they like best | no |
 

@@ -6,4 +6,4 @@
 # See bumper-front.shape.yaml.
 shape: bumper-front.shape.yaml
 cell-size: 0.008
-simplify: 0.00015
+simplify: 0.00035

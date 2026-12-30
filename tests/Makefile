@@ -278,6 +278,7 @@ TEST_SOURCES := \
 	test-motor-vehicle-def.c \
 	test-motor-vehicle-level.c \
 	test-vehicle-sound.c \
+	test-vehicle-effects.c \
 	test-machine-level.c \
 	test-circuit-random.c \
 	test-circuit-protect.c \
@@ -285,6 +286,8 @@ TEST_SOURCES := \
 	test-control-net.c \
 	test-control-level.c \
 	test-power-recipes.c \
+	test-vehicle-recipes.c \
+	test-traction.c \
 	test-electric-heat.c \
 	test-electric-water.c \
 	test-shock.c \

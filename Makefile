@@ -726,6 +726,7 @@ PUBLIC_HEADERS := \
 	src/machine/lrg-motor-component.h \
 	src/automotive/lrg-suspension.h \
 	src/automotive/lrg-combustion.h \
+	src/automotive/lrg-traction.h \
 	src/automotive/lrg-gearbox.h \
 	src/automotive/lrg-tire.h \
 	src/automotive/lrg-drive-aids.h \
@@ -735,6 +736,8 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-vehicle-systems.h \
 	src/automotive/lrg-combustion-sound.h \
 	src/automotive/lrg-tire-sound.h \
+	src/automotive/lrg-vehicle-sound-component.h \
+	src/automotive/lrg-tire-marks-component.h \
 	src/electric/lrg-wiring.h \
 	src/electric/lrg-electric-net.h \
 	src/electric/lrg-control-net.h \
@@ -2070,6 +2073,7 @@ SOURCES := \
 	src/machine/lrg-motor-component.c \
 	src/automotive/lrg-suspension.c \
 	src/automotive/lrg-combustion.c \
+	src/automotive/lrg-traction.c \
 	src/automotive/lrg-gearbox.c \
 	src/automotive/lrg-tire.c \
 	src/automotive/lrg-drive-aids.c \
@@ -2079,6 +2083,9 @@ SOURCES := \
 	src/automotive/lrg-vehicle-systems.c \
 	src/automotive/lrg-combustion-sound.c \
 	src/automotive/lrg-tire-sound.c \
+	src/automotive/lrg-vehicle-part.c \
+	src/automotive/lrg-vehicle-sound-component.c \
+	src/automotive/lrg-tire-marks-component.c \
 	src/electric/lrg-circuit-laws.c \
 	src/electric/lrg-circuit.c \
 	src/electric/lrg-wiring.c \

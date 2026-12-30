@@ -235,7 +235,8 @@ test_stopped (void)
 	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
 	g_thread_join (thread);
 	g_test_message ("stopped after %.0f ms", (g_get_monotonic_time () - begun) / 1000.0);
-	g_assert_cmpfloat ((g_get_monotonic_time () - begun) / 1e6, <, 2.0);
+	/* a memory checker makes a frame some thirty times as long */
+	g_assert_cmpfloat ((g_get_monotonic_time () - begun) / 1e6, <, g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 120.0 : 2.0);
 }
 
 int

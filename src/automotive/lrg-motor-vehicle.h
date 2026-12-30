@@ -21,6 +21,7 @@
 #include "../machine/lrg-drive-train.h"
 #include "../physics/lrg-dynamics.h"
 #include "lrg-combustion.h"
+#include "lrg-traction.h"
 #include "lrg-gearbox.h"
 #include "lrg-drive-aids.h"
 #include "lrg-suspension.h"
@@ -108,6 +109,29 @@ typedef enum
 LRG_AVAILABLE_IN_ALL
 GType lrg_motor_split_get_type (void) G_GNUC_CONST;
 
+/**
+ * LrgMotorPower:
+ * @LRG_MOTOR_POWER_COMBUSTION: an engine that burns fuel
+ * @LRG_MOTOR_POWER_ELECTRIC: an electric motor in its place, and one fixed gear
+ * @LRG_MOTOR_POWER_HYBRID: an engine, and an electric motor on the shaft into the gearbox
+ *   that helps it and brakes the car into a battery
+ *
+ * What drives a vehicle.
+ *
+ * Since: 0.46
+ */
+typedef enum
+{
+	LRG_MOTOR_POWER_COMBUSTION,
+	LRG_MOTOR_POWER_ELECTRIC,
+	LRG_MOTOR_POWER_HYBRID
+} LrgMotorPower;
+
+#define LRG_TYPE_MOTOR_POWER (lrg_motor_power_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_motor_power_get_type (void) G_GNUC_CONST;
+
 typedef struct _LrgMotorVehicle     LrgMotorVehicle;
 typedef struct _LrgMotorSharing     LrgMotorSharing;
 typedef struct _LrgMotorAxleSpec    LrgMotorAxleSpec;
@@ -184,8 +208,10 @@ struct _LrgMotorAxleSpec
  * LrgMotorVehicleSpec:
  * @n_axles: how many of @axles there are, 1 to %LRG_MOTOR_VEHICLE_AXLES
  * @axles: from the front to the back
- * @engine: what drives it
- * @gearbox: what is behind it
+ * @power: what drives it
+ * @engine: its engine; not used by an electric one
+ * @motor: its electric motor and battery; only of an electric one and a hybrid
+ * @gearbox: what is behind it; %LRG_GEARBOX_KIND_SINGLE for an electric one
  * @transverse: whether crank and shafts lie across: then the body nods and does not lean
  *   when the engine is revved
  * @centre: between the driven axles, when there are more than one
@@ -207,7 +233,9 @@ struct _LrgMotorVehicleSpec
 {
 	guint             n_axles;
 	LrgMotorAxleSpec  axles[LRG_MOTOR_VEHICLE_AXLES];
+	LrgMotorPower     power;
 	LrgCombustionSpec engine;
+	LrgTractionSpec   motor;
 	LrgGearboxSpec    gearbox;
 	gboolean          transverse;
 	LrgMotorSharing   centre;
@@ -336,12 +364,15 @@ struct _LrgMotorWheel
  * LrgMotorReading:
  * @speed: m/s ahead over the ground, less than nothing backward
  * @dial_speed: m/s that its wheels tell a speedometer
- * @rpm: of the engine
+ * @rpm: of the engine, or of the motor of an electric one
  * @gear: 0 neutral, 1 up; less than nothing: reverse
- * @running: whether the engine runs
+ * @running: whether the engine runs; whether an electric one is ready to go
  * @fuel: l in the tank
  * @fuel_flow: kg/s
- * @engine_torque: N m of the crank
+ * @engine_torque: N m of the crank, or of the rotor of an electric one
+ * @charge: of the battery that drives it, 0 to 1; 0 without one
+ * @motor_torque: N m of its electric motor, less than nothing when that brakes
+ * @battery_power: W out of that battery, less than nothing into it
  * @steer_torque: N m by which the front wheels turn the steering column back
  * @forward: m/s2 that it gets faster by ahead
  * @aside: m/s2 to the right
@@ -361,6 +392,9 @@ struct _LrgMotorReading
 	gdouble  fuel;
 	gdouble  fuel_flow;
 	gdouble  engine_torque;
+	gdouble  charge;
+	gdouble  motor_torque;
+	gdouble  battery_power;
 	gdouble  steer_torque;
 	gdouble  forward;
 	gdouble  aside;
@@ -647,6 +681,20 @@ void lrg_motor_vehicle_set_fuel (LrgMotorVehicle *self,
                                  gdouble          litres);
 
 /**
+ * lrg_motor_vehicle_set_charge:
+ * @self: an #LrgMotorVehicle
+ * @charge: of the battery that drives it, 0 to 1
+ *
+ * Full at first. As fuel, it only changes by driving when
+ * lrg_motor_vehicle_set_uses_fuel() says so. Without such a battery nothing happens.
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_charge (LrgMotorVehicle *self,
+                                   gdouble          charge);
+
+/**
  * lrg_motor_vehicle_set_ground_func:
  * @self: an #LrgMotorVehicle
  * @func: (nullable) (scope notified) (closure user_data) (destroy destroy): says what its
@@ -709,6 +757,37 @@ gboolean lrg_motor_vehicle_get_wheel (LrgMotorVehicle *self,
                                       LrgMotorWheel   *out);
 
 /**
+ * lrg_motor_vehicle_get_ground:
+ * @self: an #LrgMotorVehicle
+ * @axle: an axle
+ * @side: 0 left, 1 right
+ * @out: (out caller-allocates): what its wheel stood on
+ *
+ * What the function of lrg_motor_vehicle_set_ground_func() said in the last step about the
+ * place under a wheel.
+ *
+ * Returns: %FALSE when there is no such wheel or it touched nothing: @out is dry asphalt then
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_get_ground (LrgMotorVehicle *self,
+                                       guint            axle,
+                                       guint            side,
+                                       LrgMotorGround  *out);
+
+/**
+ * lrg_motor_vehicle_get_air_speed:
+ * @self: an #LrgMotorVehicle
+ *
+ * Returns: m/s that the air goes past it with, by its own speed and the wind
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_motor_vehicle_get_air_speed (LrgMotorVehicle *self);
+
+/**
  * lrg_motor_vehicle_read:
  * @self: an #LrgMotorVehicle
  * @out: (out caller-allocates): what there is to know
@@ -750,6 +829,8 @@ LrgSuspension * lrg_motor_vehicle_get_suspension (LrgMotorVehicle *self,
 /**
  * lrg_motor_vehicle_get_engine:
  * @self: an #LrgMotorVehicle
+ *
+ * That of an electric one never runs: see lrg_motor_vehicle_read() for its motor.
  *
  * Returns: (transfer none): its engine
  *
