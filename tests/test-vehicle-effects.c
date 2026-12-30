@@ -307,6 +307,36 @@ test_sound_ground (void)
 	check_ground ("      - {type: drive-surface3d, props: {friction: 0.1}}\n", 0.0f, 0.1f, 0.0f, 0.3f, 0.0f);
 }
 
+/* What the components ask the vehicle for. */
+static void
+test_asked (void)
+{
+	Road             road;
+	LrgMotorVehicle *vehicle;
+	LrgMotorGround   ground;
+	const gfloat     wind[3] = { -5.0f, 0.0f, 0.0f };
+
+	open_road (&road, "", "      - {type: drive-surface3d, props: {friction: 0.7, wetness: 0.5}}\n", "");
+	play (&road, 60);
+	vehicle = lrg_motor_vehicle_component_get_vehicle (road.is);
+	g_assert_true (lrg_motor_vehicle_get_ground (vehicle, 0, 0, &ground));
+	g_assert_cmpfloat_with_epsilon (ground.friction, 0.7, 1e-4);
+	g_assert_cmpfloat_with_epsilon (ground.wetness, 0.5, 1e-4);
+	/* a wheel that it does not have stands on nothing */
+	g_assert_false (lrg_motor_vehicle_get_ground (vehicle, 7, 0, &ground));
+	g_assert_cmpfloat (ground.friction, ==, 1.0);
+	g_assert_false (lrg_motor_vehicle_get_ground (vehicle, 0, 2, &ground));
+	/* it only creeps in gear */
+	g_assert_cmpfloat (lrg_motor_vehicle_get_air_speed (vehicle), <, 2.5);
+	reach (&road, 10.0f);
+	g_assert_cmpfloat (lrg_motor_vehicle_get_air_speed (vehicle), >, 9.5);
+	g_assert_cmpfloat (lrg_motor_vehicle_get_air_speed (vehicle), <, 11.5);
+	/* against the wind there is more of it */
+	lrg_motor_vehicle_set_wind (vehicle, wind);
+	g_assert_cmpfloat (lrg_motor_vehicle_get_air_speed (vehicle), >, 14.5);
+	close_road (&road);
+}
+
 static void
 test_sound_silence (void)
 {
@@ -750,6 +780,33 @@ test_smoke_heat (void)
 		g_assert_cmpuint (smoke_out ("", "      - {type: tire-smoke3d, props: {max-puffs: 16}}\n", i + 40, NULL).n, <=, 16);
 }
 
+/* It goes with the air of the level: the wind blows to the side of the car. */
+static void
+test_smoke_wind (void)
+{
+	static const gchar blows[] =
+		"  - name: Weather\n"
+		"    components:\n"
+		"      - {type: air-flow3d, props: {size-x: 240, size-y: 12, size-z: 40, cell: 2, wind-speed: 8, wind-heading: 90}}\n";
+	gdouble aside[2];
+	guint   i;
+
+	for (i = 0; i < 2; i++)
+	{
+		Road road;
+
+		open_road (&road, i == 0 ? "" : blows, "", smokes);
+		reach (&road, 20.0f);
+		g_object_set (road.is, "throttle", 0.0f, "brake", 1.0f, NULL);
+		play (&road, 90);
+		aside[i] = see_cloud (&road).mean[2] - (gdouble) lrg_entity3d_peek_world_matrix (road.entity)[14];
+		close_road (&road);
+	}
+	g_test_message ("%.2f m aside without wind, %.2f m with it", aside[0], aside[1]);
+	g_assert_cmpfloat (fabs (aside[0]), <, 0.3);
+	g_assert_cmpfloat (aside[1], >, 0.8);
+}
+
 /* The car goes while it smokes. */
 static void
 test_smoke_goes (void)
@@ -1017,8 +1074,10 @@ main (int    argc,
 	g_test_add_func ("/vehicle-effects/marks/cap", test_marks_cap);
 	g_test_add_func ("/vehicle-effects/marks/seen", test_marks_seen);
 	g_test_add_func ("/vehicle-effects/smoke/heat", test_smoke_heat);
+	g_test_add_func ("/vehicle-effects/smoke/wind", test_smoke_wind);
 	g_test_add_func ("/vehicle-effects/smoke/goes", test_smoke_goes);
 	g_test_add_func ("/vehicle-effects/smoke/seen", test_smoke_seen);
+	g_test_add_func ("/vehicle-effects/asked", test_asked);
 	g_test_add_func ("/vehicle-effects/never-felt", test_never_felt);
 	g_test_add_func ("/vehicle-effects/properties", test_properties);
 	failed = g_test_run ();
