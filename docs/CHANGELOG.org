@@ -23,6 +23,7 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 The second part of [[file:epics/wheels-and-ground.org][Wheels and Ground]].
 - *Ground that gives* ([[file:modules/ground/index.org][ground]]): =ground3d= and =ground-patch3d= lay sand, gravel, loam, clay, mud and snow in a level, flat or over a terrain. =LrgGround= keeps them in layers, counts whole milligrams, and lets steep slopes slide.
 - *Wheels sink in* ([[file:modules/ground/tires-in-soil.org][page]]): ruts, drag, digging in, and more pull with less air. The switch =ground= takes it away from a vehicle, a level or a project.
+- *Blades and buckets* ([[file:modules/ground/tools.org][page]]): =lrg_ground_move_edge()= cuts, pushes and fills, =lrg_ground_feel_edge()= gives the force by the earthmoving equation, with the heap that is really there.
 - *Heights changed in place*: =lrg_dynamics_world_set_heights()= gives a heightfield other heights, and what lies elsewhere on it sleeps on.
 - *Fix*: a shape that meets more than 64 triangles of a heightfield or a mesh lost the contacts found last, and could lean or sink on that side. Results of such scenes change; all others stay the same to the bit.
 - *Fix*: a ray exactly through a corner of a heightfield's grid, or along its rim, could pass through it.

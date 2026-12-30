@@ -36,6 +36,7 @@
 - *Where it goes*: the part =packs= is pressed together, up to =tightest=. The rest comes out sideways and lies beside the rut.
 - *Deeper layers* get less: the load spreads by one in two on each side.
 - *Holding* (Janosi and Hanamoto): a slip of s gives 1 - exp(-s / shear) of the most, which is cohesion + pressure tan(friction).
+- *Loose is loose*: what was dug or pushed aside lies less dense and has lost its cohesion. Pressed as tight as it was, it holds again. On firm soil of its kind it is a layer of its own.
 - *Sliding*: a slope that is steeper than its friction, and higher than its cohesion holds, slides until it is not.
 
 ** Your own

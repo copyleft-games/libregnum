@@ -494,14 +494,24 @@ put (LrgGround *self,
      gint64     mass)
 {
 	const gdouble thickness = (gdouble) mass / (MG * self->area * self->soils[soil].loose);
+	guint         was;
 
 	if (mass <= 0)
 		return;
 	if (c->n > 0 && c->soils[c->n - 1u] == soil)
 	{
-		thicken (&c->layers[c->n - 1u], mass, thickness, 0.0);
-		return;
+		Layer               *top = &c->layers[c->n - 1u];
+		const LrgGroundSoil *is = &self->soils[soil];
+
+		/* Loose soil on firm soil of its kind is a layer of its own while there is room for
+		 * one: it slides and gives as what it is, not as the mean of both. */
+		if (c->n == LAYERS || (gdouble) top->mass / (MG * self->area * top->thickness) < 0.5 * (is->loose + is->density))
+		{
+			thicken (top, mass, thickness, 0.0);
+			return;
+		}
 	}
+	was = c->n;
 	if (!make_room (c))
 	{
 		const guint top = c->soils[c->n - 1u];
@@ -514,7 +524,7 @@ put (LrgGround *self,
 		thicken (&c->layers[c->n - 1u], mass, thickness, 0.0);
 		return;
 	}
-	if (c->n > 0 && c->soils[c->n - 1u] == soil)
+	if (c->n < was && c->soils[c->n - 1u] == soil)
 	{
 		/* making room brought it to the top */
 		thicken (&c->layers[c->n - 1u], mass, thickness, 0.0);
@@ -1256,6 +1266,262 @@ _lrg_ground_throw (LrgGround            *self,
 	return (gdouble) all / MG;
 }
 
+gdouble
+_lrg_ground_get_gravity (LrgGround *self)
+{
+	return self->gravity;
+}
+
+guint
+_lrg_ground_get_soil_at_height (LrgGround *self,
+                                gdouble    x,
+                                gdouble    z,
+                                gdouble    y,
+                                gdouble   *tight)
+{
+	Column        spare;
+	const Column *c = see_column (self, nearest (self, x), nearest (self, z), &spare);
+	gdouble       low = c->floor;
+	guint         i;
+
+	*tight = 1.0;
+	/* a hair below the floor is the floor's rounding */
+	if (y < low - 1e-3)
+		return G_MAXUINT;
+	for (i = 0; i < c->n; i++)
+	{
+		const Layer *layer = &c->layers[i];
+
+		low += layer->thickness;
+		if (y < low || i + 1u == c->n)
+		{
+			*tight = (gdouble) layer->mass / (MG * self->area * layer->thickness * self->soils[c->soils[i]].density);
+			return c->soils[i];
+		}
+	}
+	return G_MAXUINT;
+}
+
+/* Gives the columns of @falls their shares of @volume (m3), so that it comes to lie as a heap
+ * against the face: down from it by @slope.  Returns the sum of the shares. */
+static gdouble
+heap_up (LrgGround           *self,
+         const LrgGroundEdge *edge,
+         GArray              *falls,
+         gdouble              volume,
+         gdouble              slope)
+{
+	g_autofree gdouble *level = g_new (gdouble, falls->len);
+	gdouble             low = G_MAXDOUBLE;
+	gdouble             high = -G_MAXDOUBLE;
+	gdouble             sum = 0.0;
+	guint               i;
+	guint               pass;
+
+	/* how high the heap has to be at the face until it reaches each */
+	for (i = 0; i < falls->len; i++)
+	{
+		const Flow   *fall = &g_array_index (falls, Flow, i);
+		const gdouble along = (fall->x * self->cell - edge->at[0]) * edge->ahead[0] + (fall->z * self->cell - edge->at[2]) * edge->ahead[1];
+		Column        spare;
+
+		level[i] = top_of (see_column (self, fall->x, fall->z, &spare)) + slope * along;
+		low = MIN (low, level[i]);
+		high = MAX (high, level[i]);
+	}
+	high += volume / (self->area * falls->len);
+	for (pass = 0; pass < 24u; pass++)
+	{
+		const gdouble middle = 0.5 * (low + high);
+		gdouble       holds = 0.0;
+
+		for (i = 0; i < falls->len; i++)
+			holds += MAX (middle - level[i], 0.0);
+		if (holds * self->area < volume)
+			low = middle;
+		else
+			high = middle;
+	}
+	for (i = 0; i < falls->len; i++)
+	{
+		Flow *fall = &g_array_index (falls, Flow, i);
+
+		/* in nanometres: one step may bring very little */
+		fall->mass = (gint64) (1e9 * MAX (high - level[i], 0.0));
+		sum += (gdouble) fall->mass;
+	}
+	if (sum > 0.0)
+		return sum;
+	g_array_index (falls, Flow, 0).mass = 1;
+	return 1.0;
+}
+
+gdouble
+_lrg_ground_shift (LrgGround           *self,
+                   const LrgGroundEdge *edge,
+                   gdouble              back,
+                   gdouble              reach,
+                   gdouble              room,
+                   LrgGroundCut        *cut)
+{
+	const guint          n = (guint) CLAMP (ceil (edge->width / self->cell), 1.0, WIDEST);
+	const LrgGroundPrint print = { edge->at[0] + 0.5 * (reach - back) * edge->ahead[0], edge->at[2] + 0.5 * (reach - back) * edge->ahead[1],
+	                               edge->ahead[0], edge->ahead[1], { 0.5 * (reach + back), 0.5 * edge->width } };
+	g_autofree gint64   *lifted = g_new0 (gint64, (gsize) n * SOILS);
+	g_autoptr(GArray)    falls = g_array_new (FALSE, FALSE, sizeof (Flow));
+	g_autoptr(GArray)    behind = g_array_new (FALSE, FALSE, sizeof (Flow));
+	gint64               over[SOILS] = { 0 };
+	gint64               all = 0;
+	gint64               too_much = 0;
+	gdouble              part = 0.0;
+	guint                i;
+	guint                k;
+	gint                 low[2];
+	gint                 high[2];
+	gint                 x;
+	gint                 z;
+
+	back = MIN (back, WIDEST * self->cell);
+	find_reach (self, &print, self->cell, low, high);
+	for (z = low[1]; z <= high[1]; z++)
+		for (x = low[0]; x <= high[0]; x++)
+		{
+			const gdouble dx = x * self->cell - edge->at[0];
+			const gdouble dz = z * self->cell - edge->at[2];
+			const gdouble along = dx * edge->ahead[0] + dz * edge->ahead[1];
+			const gdouble aside = dz * edge->ahead[0] - dx * edge->ahead[1];
+			const gdouble y = edge->at[1] + aside * edge->tilt;
+			const guint   place = (guint) CLAMP ((aside / edge->width + 0.5) * n, 0.0, (gdouble) (n - 1u));
+			gdouble       above;
+			gdouble       left;
+			gboolean      any = FALSE;
+			Column        spare;
+			Column       *c;
+
+			if (fabs (aside) > 0.5 * edge->width)
+				continue;
+			if (along > 0.0)
+			{
+				/* here what is pushed comes to lie, most of it at the face */
+				if (along <= reach)
+				{
+					const Flow fall = { x, z, place, 1 };
+
+					g_array_append_val (falls, fall);
+				}
+				continue;
+			}
+			if (along < -back)
+			{
+				const Flow fall = { x, z, 0, 1 };
+
+				if (along >= -back - 1.5 * self->cell)
+					g_array_append_val (behind, fall);
+				continue;
+			}
+			if (top_of (see_column (self, x, z, &spare)) <= y + 1e-4 || see_column (self, x, z, &spare)->n == 0)
+				continue;
+			c = need_column (self, x, z);
+			left = top_of (c) - y;
+			above = left - edge->height;
+			while (c->n > 0 && left > 0.0)
+			{
+				const guint   soil = c->soils[c->n - 1u];
+				const Layer  *layer = &c->layers[c->n - 1u];
+				const gdouble thick = layer->thickness;
+				/* what flows over the face first */
+				const gdouble want = above > 0.0 ? MIN (above, left) : left;
+				const gint64  mass = want >= thick ? layer->mass : (gint64) ((gdouble) layer->mass * want / thick);
+
+				if (mass > 0)
+				{
+					if (above > 0.0)
+					{
+						over[soil] += mass;
+						too_much += mass;
+					}
+					else
+					{
+						lifted[place * SOILS + soil] += mass;
+						all += mass;
+					}
+					take (c, c->n - 1u, mass);
+					any = TRUE;
+				}
+				above -= MIN (want, thick);
+				left -= MIN (want, thick);
+			}
+			if (any)
+				touch (self, x, z);
+		}
+	if (all + too_much == 0)
+		return 0.0;
+	/* into the tool: the same part of everything */
+	if (room > 0.0 && all > 0)
+		part = MIN (room * MG / (gdouble) all, 1.0);
+	for (i = 0; i < n; i++)
+	{
+		g_autoptr(GArray) here = NULL;
+		gdouble           shares = 0.0;
+		gdouble           volume = 0.0;
+		gdouble           slope = 0.0;
+		gint64            some = 0;
+
+		for (k = 0; k < SOILS; k++)
+		{
+			gint64 *is = &lifted[i * SOILS + k];
+			gint64  goes = part >= 1.0 ? *is : (gint64) ((gdouble) *is * part);
+
+			*is -= goes;
+			some += *is;
+			if (*is > 0)
+			{
+				volume += (gdouble) *is / (MG * self->soils[k].loose);
+				slope += (gdouble) *is * lrg_det_tan (self->soils[k].angle);
+			}
+			self->books[k].taken += goes;
+			self->books[k].present -= goes;
+			cut->masses[k] += (gdouble) goes / MG;
+			cut->taken += (gdouble) goes / MG;
+		}
+		if (some == 0)
+			continue;
+		cut->pushed += (gdouble) some / MG;
+		here = g_array_new (FALSE, FALSE, sizeof (Flow));
+		for (k = 0; k < falls->len; k++)
+		{
+			const Flow *fall = &g_array_index (falls, Flow, k);
+
+			if (fall->soil != i)
+				continue;
+			g_array_append_val (here, *fall);
+		}
+		if (here->len == 0)
+		{
+			/* a slice that is narrower than a column: straight ahead */
+			const gdouble aside = ((i + 0.5) / n - 0.5) * edge->width;
+			const Flow    fall = { nearest (self, edge->at[0] + self->cell * edge->ahead[0] - aside * edge->ahead[1]),
+			                       nearest (self, edge->at[2] + self->cell * edge->ahead[1] + aside * edge->ahead[0]), i, 1 };
+
+			g_array_append_val (here, fall);
+		}
+		shares = heap_up (self, edge, here, volume, slope / (gdouble) some);
+		spread (self, here, &lifted[i * SOILS], shares);
+	}
+	if (too_much > 0)
+	{
+		cut->over += (gdouble) too_much / MG;
+		if (behind->len == 0)
+		{
+			const Flow fall = { nearest (self, edge->at[0] - (back + self->cell) * edge->ahead[0]), nearest (self, edge->at[2] - (back + self->cell) * edge->ahead[1]), 0, 1 };
+
+			g_array_append_val (behind, fall);
+		}
+		spread (self, behind, over, behind->len);
+	}
+	return (gdouble) (all + too_much) / MG;
+}
+
 /* ==== more and less of it ==== */
 
 gdouble
@@ -1391,6 +1657,13 @@ lrg_ground_dig (LrgGround *self,
 
 /* ==== sliding ==== */
 
+gdouble
+_lrg_ground_soil_get_cohesion (const LrgGroundSoil *soil,
+                               gdouble              density)
+{
+	return soil->cohesion * CLAMP ((density - soil->loose) / MAX (soil->density - soil->loose, 1.0), 0.0, 1.0);
+}
+
 /* What leaves a column in this pass; its number is @x, @z.  Returns whether it stays awake. */
 static gboolean
 slide (LrgGround *self,
@@ -1412,6 +1685,7 @@ slide (LrgGround *self,
 	gdouble              stops;
 	gdouble              starts;
 	gdouble              upright;
+	gdouble              density;
 	gdouble              top;
 	gdouble              mass;
 	gint64               gone = 0;
@@ -1423,10 +1697,11 @@ slide (LrgGround *self,
 		return FALSE;
 	layer = &c->layers[c->n - 1u];
 	soil = &self->soils[c->soils[c->n - 1u]];
+	density = (gdouble) layer->mass / (MG * self->area * layer->thickness);
 	stops = lrg_det_tan (soil->angle);
 	starts = lrg_det_tan (MIN (soil->angle + STARTS, 1.5));
 	/* Rankine: a cut stands to 4 c / (rho g) tan (45 + phi / 2) */
-	upright = self->gravity > 0.0 ? 4.0 * soil->cohesion / (soil->density * self->gravity) * lrg_det_tan (0.25 * G_PI + 0.5 * soil->angle) : 1e9;
+	upright = self->gravity > 0.0 ? 4.0 * _lrg_ground_soil_get_cohesion (soil, density) / (density * self->gravity) * lrg_det_tan (0.25 * G_PI + 0.5 * soil->angle) : 1e9;
 	top = top_of (c);
 	for (w = 0; w < 8u; w++)
 	{

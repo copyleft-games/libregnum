@@ -8,6 +8,7 @@
 #pragma once
 
 #include "lrg-ground.h"
+#include "lrg-ground-tool.h"
 
 G_BEGIN_DECLS
 
@@ -40,6 +41,31 @@ G_GNUC_INTERNAL gdouble _lrg_ground_throw (LrgGround            *self,
                                            const LrgGroundPrint *from,
                                            const LrgGroundPrint *to,
                                            gdouble               thickness);
+
+/* Moves what lies above an edge from @back m behind its face: @room kg of it into the tool,
+ * which @cut counts, the rest up to @reach m ahead, and what is higher than its face behind.
+ * Returns kg. */
+G_GNUC_INTERNAL gdouble _lrg_ground_shift (LrgGround           *self,
+                                           const LrgGroundEdge *edge,
+                                           gdouble              back,
+                                           gdouble              reach,
+                                           gdouble              room,
+                                           LrgGroundCut        *cut);
+
+/* Pa that hold it together at a density: what was dug has lost what held it, and gets it back
+ * when it is pressed as tight as it was.  That it goes in a straight line is a guess. */
+G_GNUC_INTERNAL gdouble _lrg_ground_soil_get_cohesion (const LrgGroundSoil *soil,
+                                                       gdouble              density);
+
+G_GNUC_INTERNAL gdouble _lrg_ground_get_gravity (LrgGround *self);
+
+/* The soil at a height, G_MAXUINT: the firm floor.  @tight: how dense it is there, 1 as it is
+ * by nature */
+G_GNUC_INTERNAL guint _lrg_ground_get_soil_at_height (LrgGround *self,
+                                                      gdouble    x,
+                                                      gdouble    z,
+                                                      gdouble    y,
+                                                      gdouble   *tight);
 
 /* The tops of @n_x by @n_z columns, row by row */
 G_GNUC_INTERNAL void _lrg_ground_get_tops (LrgGround *self,

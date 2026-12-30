@@ -1,0 +1,70 @@
+#+title: Blades and buckets
+#+description: An edge that cuts soil, pushes it, fills a bucket, and what it takes to move it
+#+authors: Zach Podbielniak
+#+categories: libregnum ground
+#+created: 2026-12-29T22:30:00-05:00
+#+updated: 2026-12-29T22:30:00-05:00
+#+version: 0.1
+
+* Blades and buckets
+:PROPERTIES:
+:CUSTOM_ID: ground-tools
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Ground]]* > Blades and buckets
+#+end_quote
+
+A tool is an edge that goes through the ground. =lrg_ground_feel_edge()= says what it takes, =lrg_ground_move_edge()= moves the soil. Since 0.47.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: ground-tools-quick
+:END:
+#+begin_src c
+static void
+push_a_metre (LrgGround *ground)
+{
+	/* 3 m wide, 1 m high, upright, 10 cm deep, looking along x */
+	LrgGroundEdge was = { { 0.0, -0.1, 0.0 }, { 1.0, 0.0 }, 0.0, 3.0, 1.0, 0.5 * G_PI };
+	LrgGroundEdge now = was;
+	LrgGroundHold hold;
+	LrgGroundCut  cut;
+
+	now.at[0] = 1.0;
+	(void) lrg_ground_move_edge (ground, &was, &now, 0.0, &cut);
+	if (lrg_ground_feel_edge (ground, &now, &hold))
+		g_print ("%.0f kg pushed, now it takes %.1f kN\n", cut.pushed, hold.back / 1000.0);
+}
+#+end_src
+
+** Where the soil goes
+:PROPERTIES:
+:CUSTOM_ID: ground-tools-soil
+:END:
+1. Into the tool, while there is =room= (kg). =cut.masses= has what came in, by soil; it is off the books of the ground until =lrg_ground_pour()= gives it back.
+2. The rest ahead of the face, as a heap at its angle of rest. The heap is ground like all other: it slides off past the ends and leaves a wall on each side.
+3. What stands higher than the face flows over it and lies behind.
+
+An edge that goes back takes nothing along. One long way is cut into parts of a cell, up to 32 of them.
+
+** What it takes
+:PROPERTIES:
+:CUSTOM_ID: ground-tools-force
+:END:
+In front of the edge a wedge has to break off and slide up a plane. Of 18 planes the one counts that takes the least. For flat ground that is the earthmoving equation of Reece with the factors of McKyes (1985), and =tests/test-ground-tool.c= finds both within 1 %. The heights are those that are really there, so the heap that a blade pushes makes it heavier:
+
+| 3 m wide, 0.1 m deep in loam, after | Force |
+|-------------------------------------+-------|
+| 2 m | 19 kN |
+| 4 m | 29 kN |
+| 8 m | 46 kN |
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: ground-tools-limits
+:END:
+- Soil beside a narrow tool breaks off too; that is not counted, so a small bucket takes less than it should.
+- No force from speed. At more than about 2 m/s it would count.
+- Soil slides on steel by two thirds of its own angle of friction, as is usual.
+- =down=, what it takes to press the edge in, is the law for a strip 2 cm wide. A guess.
+- The firm floor holds without end.

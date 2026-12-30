@@ -18,6 +18,7 @@
 
 - [[file:soils.org][Soils]]: what sand, gravel, loam, clay, mud and snow do, and how to make your own
 - [[file:tires-in-soil.org][Tires in soil]]: how deep a wheel sinks, what drags and what pulls
+- [[file:tools.org][Blades and buckets]]: pushing, digging, and what it takes
 
 ** Quick start
 :PROPERTIES:

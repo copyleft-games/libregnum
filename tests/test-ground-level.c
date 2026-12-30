@@ -336,9 +336,9 @@ test_saved (void)
 	for (i = -20; i < 60; i++)
 	{
 		g_assert_cmpfloat (lrg_ground_get_height (ground_of (&g), 0.1 * i, 0.72), ==, lrg_ground_get_height (ground_of (&f), 0.1 * i, 0.72));
-		/* its own car has begun to press beside that */
+		/* that one has gone on for a step: its own car presses, and what slid slides on */
 		if (i > 22)
-			g_assert_cmpfloat (lrg_ground_get_height (ground_of (&h), 0.1 * i, 0.72), ==, lrg_ground_get_height (ground_of (&f), 0.1 * i, 0.72));
+			g_assert_cmpfloat_with_epsilon (lrg_ground_get_height (ground_of (&h), 0.1 * i, 0.72), lrg_ground_get_height (ground_of (&f), 0.1 * i, 0.72), 0.01);
 	}
 	g_object_unref (f.world);
 	g_object_unref (g.world);

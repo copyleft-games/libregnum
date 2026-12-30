@@ -293,6 +293,7 @@ TEST_SOURCES := \
 	test-ground.c \
 	test-ground-collide.c \
 	test-ground-tire.c \
+	test-ground-tool.c \
 	test-ground-level.c \
 	test-vehicle-soil.c \
 	test-electric-heat.c \

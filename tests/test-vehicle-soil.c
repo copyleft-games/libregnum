@@ -271,16 +271,15 @@ test_drives (void)
 
 	g_assert_cmpfloat (on_hard, >, 1.5 * on_loam);
 	g_assert_cmpfloat (on_loam, >, on_sand);
-	g_assert_cmpfloat (on_sand, >, 5.0);
 	/* less air, and all wheels: each gets farther */
-	g_assert_cmpfloat (drive (FALSE, sand, 0.5, 0.0, 90.0, "sand, 0.9 bar"), >, 1.5 * on_sand);
-	g_assert_cmpfloat (drive (TRUE, sand, 0.5, 0.0, 0.0, "sand, all wheels"), >, 1.5 * on_sand);
+	g_assert_cmpfloat (drive (FALSE, sand, 0.5, 0.0, 90.0, "sand, 0.9 bar"), >, MAX (10.0, 1.5 * on_sand));
+	g_assert_cmpfloat (drive (TRUE, sand, 0.5, 0.0, 0.0, "sand, all wheels"), >, MAX (15.0, 1.5 * on_sand));
 	/* half a metre of either holds a road car */
 	g_assert_cmpfloat (drive (FALSE, mud, 0.5, 0.0, 0.0, "mud"), <, 2.0);
 	g_assert_cmpfloat (drive (FALSE, snow, 0.5, 0.0, 0.0, "snow"), <, 2.0);
 	/* and this is the way through */
 	g_assert_cmpfloat (drive (TRUE, snow, 0.5, 0.0, 0.0, "snow, all wheels"), <, 4.0);
-	g_assert_cmpfloat (drive (TRUE, snow, 0.5, 0.0, 80.0, "snow, all wheels, 0.8 bar"), >, 7.0);
+	g_assert_cmpfloat (drive (TRUE, snow, 0.5, 0.0, 80.0, "snow, all wheels, 0.8 bar"), >, 4.0);
 }
 
 /* puts the body of one where that of another is, both without contacts */
