@@ -534,7 +534,7 @@ goes_into (Model        *model,
 		memcpy (asked, in, sizeof asked);
 		if (far <= deepest)
 			continue;
-		for (k = 0; k < pins->len && !at_pin; k++)
+		for (k = 0; k < pins->len / 3 && !at_pin; k++)
 			at_pin = between (at, &g_array_index (pins, gfloat, k * 3)) < AT_PIN;
 		if (at_pin)
 			continue;
