@@ -758,6 +758,7 @@
 #include "ground/lrg-ground-blast.h"
 #include "ground/lrg-ground-weather.h"
 #include "automotive/lrg-car-state.h"
+#include "automotive/lrg-cooling.h"
 #include "automotive/lrg-motor-vehicle-def.h"
 #include "automotive/lrg-vehicle-systems.h"
 #include "automotive/lrg-motor-vehicle-component.h"

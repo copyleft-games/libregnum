@@ -134,6 +134,7 @@ GType lrg_car_warning_get_type (void) G_GNUC_CONST;
 
 typedef struct _LrgCarSwitches LrgCarSwitches;
 typedef struct _LrgCarReading  LrgCarReading;
+typedef struct _LrgCarLeak     LrgCarLeak;
 
 /**
  * LrgCarSwitches:
@@ -223,6 +224,25 @@ struct _LrgCarReading
 	gdouble         clearness;
 	guint           warnings;
 	gdouble         odometer;
+};
+
+/**
+ * LrgCarLeak:
+ * @liquid: what runs out: "coolant", "oil", "petrol", "diesel" and others. "oil" and
+ *   "petrol" are names of lrg_liquid_new_preset(); coolant looks like "water"
+ * @place: (array fixed-size=3): m, where, in the frame of the vehicle: +X ahead, +Y up, +Z
+ *   to the right
+ * @rate: l/s
+ *
+ * A place where a car loses something, for who shows it or lets it run into a level.
+ *
+ * Since: 0.48
+ */
+struct _LrgCarLeak
+{
+	const gchar *liquid;
+	gdouble      place[3];
+	gdouble      rate;
 };
 
 G_END_DECLS
