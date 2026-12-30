@@ -52,6 +52,63 @@ The mounts of the wheels are on the frame. A wheel that was pushed back stays th
 
 A wheel does not get shorter itself: what pushes the front of its tire pushes all of it.
 
+** What it breaks
+:PROPERTIES:
+:CUSTOM_ID: crumple-breaks
+:END:
+A line, a wire or a radiator is bolted to the frame somewhere. When the frame has moved far enough there, the part gets its [[file:faults.org][fault]]: the radiator is torn and the engine gets hot, a brake hose drips, a lamp stays dark. Only what a [[file:systems.org][system that is on]] has can break; a part of one that is off says so all the same by the signal =broke=.
+
+| What | Where | From | Gone at |
+|------+-------+------+---------|
+| =cabin/cooler=, =cooling/radiator=, =fan=, =hose= | behind the grille, going back | 0.08, 0.10, 0.15, 0.20 m | 0.20, 0.30, 0.30, 0.45 m |
+| =electric/bulb:...= | the four corners | 0.05 m | 0.15 m |
+| =electric/belt=, =electric/flat= (the battery), =oil/sump= | at the engine | 0.30, 0.25, 0.20 m | 0.45, 0.45, 0.50 m |
+| =brakes/AXLE-SIDE=, =tires/AXLE-SIDE= | at each wheel | 0.15, 0.20 m | 0.35, 0.40 m |
+| =wear/tank= | before the last axle | 0.25 m | 0.45 m |
+| =body/windscreen=, =rear-window= | by how short the front or the rear is | 0.25, 0.15 m | 0.75, 0.30 m |
+| =body/window-left=, =window-right= | by the side | 0.03 m | 0.08 m |
+| =body/bonnet=, =boot= | by the front or the rear | 0.05 m | 0.25 m |
+| =body/door-left=, =door-right= | by the side, or by the front | 0.04, 0.55 m | 0.12, 0.85 m |
+
+- Places are those of a car with its engine in front, distances are guesses. A file says better, see [[#crumple-file][below]].
+- What a garage mended while the car is bent breaks again when the frame gets worse, and not before.
+- A pane from one half on is broken: side and rear windows fall out and the wind blows in, a windscreen stays, with cracks. It takes up to 60 % of =clearness= of the [[file:gauges.org][reading]] (a guess).
+- =lrg_motor_vehicle_component_repair()= makes the frame straight as well.
+
+#+begin_src c
+static void
+on_broke (LrgMotorVehicleComponent *car,
+          const gchar              *name,
+          gpointer                  user_data)
+{
+	/* it comes again while it gets worse */
+	g_print ("%s is broken\n", name);
+}
+
+static void
+listen (LrgMotorVehicleComponent *car)
+{
+	g_signal_connect (car, "broke", G_CALLBACK (on_broke), NULL);
+}
+#+end_src
+
+** Doors
+:PROPERTIES:
+:CUSTOM_ID: crumple-doors
+:END:
+=door-left=, =door-right=, =door-rear-left=, =door-rear-right=, =bonnet= and =boot= open and shut within 0.9 s, in any car, with or without this system. Their entities have these names. One whose fault =body/NAME= is at one half or more is jammed and stays as it is; a rescuer with a tool sets the fault lower.
+
+#+begin_src c
+static void
+get_out (LrgMotorVehicleComponent *car)
+{
+	if (!lrg_motor_vehicle_component_open_door (car, "door-left", 1.0))
+		g_print ("it is jammed: %d\n", lrg_motor_vehicle_component_is_jammed (car, "door-left"));
+}
+#+end_src
+
+=lrg_motor_vehicle_component_get_door()= says how far one is open now. An open door is for the [[file:cabin-and-glass.org][cabin]] what an open window is. Nothing collides with it.
+
 ** What is seen of it
 :PROPERTIES:
 :CUSTOM_ID: crumple-look
@@ -60,6 +117,7 @@ A wheel does not get shorter itself: what pushes the front of its tire pushes al
 
 - Every mesh below the car's entity that lies where the frame moved is drawn from a copy with edges of at most 35 mm. Its vertices go where =lrg_crumple_follow()= says. No names and no special models are needed. Hubs, wheels and people stay whole.
 - Between the nodes the sheet folds. How deep, up to 22 mm, comes from how much shorter the frame got there; where the folds are is made up.
+- What has no mesh of a file is moved and turned as a whole: the light of a headlamp shines from where it is now, and to where it points. Smashed lamps are dark, also without =car-electric=.
 - The sheet goes out of the way of a tire that was pushed into it.
 - A door turns on its hinges, bent as it is. A mesh that is read later, or replaced, is bent then. When the frame gets whole again, so does the body.
 - The simulation knows nothing of it: a server or a game without a window does not do it. It costs time only while the frame changes.
@@ -75,6 +133,9 @@ crumple:
   front: {depth: 0.9, force: 420000, force_out: 170000}
   rear: {depth: 0.7, force: 375000}
   side: {depth: 0.15}
+  breaks:
+    - {what: wear/tank, at: [-0.9, 0.4, 0.3], gives: 0.2, gone: 0.35}
+    - {what: body/door-left, zone: left, gives: 0.06}
 #+end_src
 
 | Key | Unit | Range | Without it |
@@ -83,6 +144,13 @@ crumple:
 | =depth= | m | 0.05 to 5 | 24 %, 19 % and, for a side, 10 % of the length or width of the shape. Never more than 40 %, a side 30 % |
 | =force= | N at the cell, over the whole zone | 100 to 10^8 | 280, 250 and 130 N for each kg of the car |
 | =force_out= | N at the outer end | 100 to 10^8 | 113, 105 and 90 N for each kg, or in that proportion to a =force= of your own |
+
+| =breaks= | | up to 256 maps with the keys below | the [[#crumple-breaks][table above]] |
+| =what= | the name of a fault | | needed. All that is usual for that name no longer counts |
+| =at= | m in the car, =[ahead, up, right]= | | this or =zone= is needed: it breaks by how far the frame moved here |
+| =zone= | =front=, =rear=, =left= or =right= | | it breaks by how much shorter this zone is |
+| =gives= | m that do nothing yet | 0.001 to 100 | 0.1. With 100 it never breaks |
+| =gone= | m at which it is as broken as can be | more than =gives=, to 200 | twice =gives= |
 
 A zone folds from outside to inside because its outer end is the weaker one.
 
@@ -206,7 +274,7 @@ One shape cast a step for a car that is faster than 8 km/h, nothing for one that
 - The forces for each kg are a guess that gives the crush of a crash test at 56 km/h. At 80 km/h the front of a small car is used up, and what is left is hard: 80 g and more.
 - The cell never yields. Neither does a roof: a car that lands on it is stiff.
 - A car begins to crumple by its own speed or by that of another car with a frame. One that stands and is hit by a block that flies does not see it coming, and stays stiff.
-- Only models bend (=mesh= of =mesh-renderer3d=), not its primitives nor meshes given as data. Lamps shine from where they were.
+- Only models bend (=mesh= of =mesh-renderer3d=); primitives and meshes given as data are moved as a whole. Crumbs of the panes that fell out are not there.
 - At most 32 other bodies take part in a crash; the others are not felt by the frame.
 - The hull around a bent zone is convex: a pole leaves a dent in the frame and not in the shape that the physics has.
 - While it crashes the zones of a car are no part of its shape: rays and other bodies go through them until it is over, except for those that the frame touches itself.
@@ -227,5 +295,6 @@ One shape cast a step for a car that is faster than 8 km/h, nothing for one that
 :CUSTOM_ID: crumple-see
 :END:
 - [[file:systems.org][What is simulated]]
+- [[file:faults.org][Faults]]
 - [[file:vehicle.org][The vehicle]]
 - [[file:../destruction/vehicle.org][Damage of the arcade vehicle]]: dents and loose parts

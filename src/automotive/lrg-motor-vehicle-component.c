@@ -30,6 +30,7 @@
 #include "../ground/lrg-ground-component.h"
 #include "../life/lrg-life-component.h"
 #include "lrg-car-crumple-private.h"
+#include "lrg-car-doors-private.h"
 #include "lrg-crumple-look-private.h"
 #include "../person/lrg-person-component.h"
 #include "lrg-car-system-private.h"
@@ -40,6 +41,8 @@
 #define STATE_VERSION 1
 /* and with what is switched on and the systems of a car */
 #define STATE_VERSION_CAR 2
+/* and with a door that is open */
+#define STATE_VERSION_DOORS 3
 /* steps from one look at the weather to the next */
 #define AIRING 15
 #define WHEELS        (LRG_MOTOR_VEHICLE_AXLES * 2)
@@ -47,6 +50,8 @@
 #define STEERING_RATIO 15.0
 /* m, how far a pedal goes; a guess */
 #define PEDAL_TRAVEL 0.05
+/* how much of the view cracks all over a windscreen take; a guess */
+#define HIDES 0.6
 
 /* where a wheel is, beside the body */
 typedef struct
@@ -81,6 +86,8 @@ struct _LrgMotorVehicleComponent
 	LrgMotorControls    controls;
 	LrgGearboxMode      mode;
 	LrgCarSwitches      switches;
+	LrgCarSwitches      felt;        /* what the systems are told: a broken window is an open one */
+	LrgCarDoors         doors;
 	LrgConditions       air;         /* where no life3d says it */
 
 	LrgMotorVehicleDef *def;
@@ -185,6 +192,13 @@ enum
 	N_SURFACE_PROPS
 };
 
+enum
+{
+	SIGNAL_BROKE,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
 static GParamSpec *properties[N_PROPS];
 static GParamSpec *surface_properties[N_SURFACE_PROPS];
 
@@ -309,6 +323,31 @@ give_aids (LrgMotorVehicleComponent *self)
 		g_warning ("motor-vehicle3d: %s", error->message);
 }
 
+static GObject *
+get_frame (LrgMotorVehicleComponent *self)
+{
+	return self->systems != NULL ? _lrg_car_systems_get (self->systems, LRG_VEHICLE_SYSTEM_CRUMPLE) : NULL;
+}
+
+/* Where the wind blows in: windows, and also doors that are open and panes that are gone. */
+static void
+feel_openings (LrgMotorVehicleComponent *self)
+{
+	/* in the order of the windows */
+	static const gchar *const panes[LRG_CAR_WINDOWS] = { "body/window-left", "body/window-right", "body/window-left", "body/window-right" };
+	GObject *frame = get_frame (self);
+	guint    i;
+
+	self->felt = self->switches;
+	for (i = 0; i < LRG_CAR_WINDOWS; i++)
+	{
+		self->felt.windows[i] = MAX (self->felt.windows[i], self->doors.is[LRG_CAR_DOOR_LEFT + i]);
+		if (frame != NULL && _lrg_car_crumple_is_broken (frame) &&
+		    (_lrg_car_crumple_get_broken (frame, panes[i]) >= 0.5 || (i > 1 && _lrg_car_crumple_get_broken (frame, "body/rear-window") >= 0.5)))
+			self->felt.windows[i] = 1.0;
+	}
+}
+
 /* What the systems of the car see and change. */
 static void
 lay_out_case (LrgMotorVehicleComponent  *self,
@@ -326,7 +365,8 @@ lay_out_case (LrgMotorVehicleComponent  *self,
 	of->vehicle = self->vehicle;
 	of->def = self->def;
 	of->spec = spec;
-	of->switches = &self->switches;
+	feel_openings (self);
+	of->switches = &self->felt;
 	of->controls = controls;
 	of->reading = reading;
 	of->outside = self->outside;
@@ -509,6 +549,7 @@ drop_looks (LrgMotorVehicleComponent *self)
 	g_clear_weak_pointer (&self->column);
 	for (i = 0; i < G_N_ELEMENTS (self->pedals); i++)
 		g_clear_weak_pointer (&self->pedals[i]);
+	_lrg_car_doors_drop (&self->doors);
 	self->looked = self->placed = FALSE;
 }
 
@@ -529,6 +570,7 @@ find_looks (LrgMotorVehicleComponent *self,
 		g_set_weak_pointer (&self->looks[i].wheel, find_part (entity, "wheel", i / 2, n_axles, i % 2));
 		g_set_weak_pointer (&self->looks[i].tire, find_part (entity, "tire", i / 2, n_axles, i % 2));
 	}
+	_lrg_car_doors_find (&self->doors, entity);
 	g_set_weak_pointer (&self->column, lrg_entity3d_find_child (entity, "steering-wheel", TRUE));
 	if (self->column != NULL)
 		lrg_entity3d_get_rotation (self->column, self->column_rest);
@@ -649,8 +691,11 @@ static void
 put_dents (LrgMotorVehicleComponent *self,
            LrgEntity3D              *entity)
 {
+	/* in the order of the panes of the look */
+	static const gchar *const panes[LRG_CRUMPLE_PANES] = { "body/windscreen", "body/rear-window", "body/window-left", "body/window-right" };
 	LrgCrumple      *frame = lrg_motor_vehicle_component_get_crumple (self);
 	LrgCrumpleWheel  wheels[WHEELS];
+	gdouble          broken[LRG_CRUMPLE_PANES] = { 0.0, 0.0, 0.0, 0.0 };
 	guint            n = 0, i, k;
 
 	if (frame == NULL)
@@ -659,7 +704,12 @@ put_dents (LrgMotorVehicleComponent *self,
 		return;
 	}
 	if (self->dents == NULL)
+	{
+		/* it is measured with its doors shut */
+		_lrg_car_doors_drop (&self->doors);
 		self->dents = _lrg_crumple_look_new (entity, stays_whole, self);
+		_lrg_car_doors_find (&self->doors, entity);
+	}
 	for (i = 0; i < WHEELS; i++)
 	{
 		LrgTire     *tire = lrg_motor_vehicle_get_tire (self->vehicle, i / 2, i % 2);
@@ -677,7 +727,9 @@ put_dents (LrgMotorVehicleComponent *self,
 		wheels[n].radius = lrg_tire_get_radius (tire);
 		wheels[n++].half_width = 0.5 * spec.width;
 	}
-	_lrg_crumple_look_set (self->dents, frame, wheels, n);
+	for (i = 0; i < LRG_CRUMPLE_PANES && _lrg_car_crumple_is_broken (get_frame (self)); i++)
+		broken[i] = _lrg_car_crumple_get_broken (get_frame (self), panes[i]);
+	_lrg_crumple_look_set (self->dents, frame, wheels, n, broken);
 }
 
 static void
@@ -821,6 +873,33 @@ client_physics_changed (GObject          *client,
 	let_go (LRG_MOTOR_VEHICLE_COMPONENT (client));
 }
 
+/* What a crash has just torn, handed to those it belongs to.  Handlers may do anything. */
+static void
+tell_breaks (LrgMotorVehicleComponent *self)
+{
+	GObject              *frame = get_frame (self);
+	g_autoptr(GPtrArray)  names = NULL;
+	const gchar          *name;
+	gdouble               amount = 0.0;
+	guint                 i;
+
+	while ((name = _lrg_car_crumple_next_news (frame, &amount)) != NULL)
+	{
+		/* its system is off, the car has no such part, or it was worse before */
+		if (lrg_motor_vehicle_component_get_fault (self, name) < amount)
+			(void) lrg_motor_vehicle_component_set_fault (self, name, amount, NULL);
+		if (names == NULL)
+			names = g_ptr_array_new_with_free_func (g_free);
+		g_ptr_array_add (names, g_strdup (name));
+	}
+	if (names == NULL)
+		return;
+	g_object_ref (self);
+	for (i = 0; i < names->len; i++)
+		g_signal_emit (self, signals[SIGNAL_BROKE], 0, g_ptr_array_index (names, i));
+	g_object_unref (self);
+}
+
 static void
 client_pre_step (GObject          *client,
                  LrgDynamicsWorld *physics,
@@ -852,6 +931,7 @@ client_pre_step (GObject          *client,
 	ask_switches (self);
 	lrg_motor_vehicle_forget_work (self->vehicle);
 	/* seen only, so nobody saves it */
+	_lrg_car_doors_step (&self->doors, (gdouble) dt);
 	self->blinking = self->switches.hazard || self->switches.indicator != 0 ? self->blinking + (gdouble) dt : 0.0;
 	if (self->systems == NULL)
 	{
@@ -862,7 +942,10 @@ client_pre_step (GObject          *client,
 	lay_out_case (self, &of, &spec, &controls, &self->reading);
 	_lrg_car_begin_reading (&of);
 	_lrg_car_systems_before (self->systems, &of, (gdouble) dt);
+	if (get_frame (self) != NULL)
+		self->reading.clearness *= 1.0 - HIDES * _lrg_car_crumple_get_broken (get_frame (self), "body/windscreen");
 	lrg_motor_vehicle_set_controls (self->vehicle, &controls);
+	tell_breaks (self);
 }
 
 static void
@@ -909,6 +992,7 @@ client_interpolate (GObject          *client,
 		find_looks (self, entity, spec.n_axles);
 	}
 	put_dents (self, entity);
+	_lrg_car_doors_put (&self->doors);
 	body = find_body (self, &id);
 	put_looks (self, entity, body != NULL && !lrg_rigid_body_component_get_interpolate (body) ? 1.0f : alpha);
 }
@@ -1143,9 +1227,12 @@ lrg_motor_vehicle_component_save_state (LrgSimStateful *stateful,
 	const gboolean            has_body = there && get_body (self, &body);
 	const LrgCarSwitches      none = { 0 };
 	/* nothing switched on and no system: a save is as it was before there were any */
-	const gboolean            more = self->systems != NULL || memcmp (&none, &self->switches, sizeof none) != 0;
+	const gboolean            doors = _lrg_car_doors_are_any (&self->doors);
+	const gboolean            more = doors || self->systems != NULL || memcmp (&none, &self->switches, sizeof none) != 0;
 
-	lrg_state_buffer_write_uint32 (buffer, more ? STATE_VERSION_CAR : STATE_VERSION);
+	lrg_state_buffer_write_uint32 (buffer, doors ? STATE_VERSION_DOORS : more ? STATE_VERSION_CAR : STATE_VERSION);
+	if (doors)
+		_lrg_car_doors_save (&self->doors, buffer);
 	lrg_state_buffer_write_double (buffer, is->throttle);
 	lrg_state_buffer_write_double (buffer, is->brake);
 	lrg_state_buffer_write_double (buffer, is->clutch);
@@ -1243,9 +1330,13 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 	guint32                   version;
 	gboolean                  begun, there, has_body;
 	LrgBodyState              body, now;
+	LrgCarDoors               doors;
 
 	memset (&is, 0, sizeof is);
 	version = lrg_state_buffer_read_uint32 (buffer);
+	memset (&doors, 0, sizeof doors);
+	if (version == STATE_VERSION_DOORS && !_lrg_car_doors_load (&doors, buffer, error))
+		return FALSE;
 	is.throttle = lrg_state_buffer_read_double (buffer);
 	is.brake = lrg_state_buffer_read_double (buffer);
 	is.clutch = lrg_state_buffer_read_double (buffer);
@@ -1260,7 +1351,7 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 		_lrg_body_state_read (&body, buffer);
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	if (version < STATE_VERSION || version > STATE_VERSION_CAR || there != ensure_vehicle (self) || !(is.throttle >= 0.0 && is.throttle <= 1.0) || !(is.brake >= 0.0 && is.brake <= 1.0) ||
+	if (version < STATE_VERSION || version > STATE_VERSION_DOORS || there != ensure_vehicle (self) || !(is.throttle >= 0.0 && is.throttle <= 1.0) || !(is.brake >= 0.0 && is.brake <= 1.0) ||
 	    !(is.clutch >= 0.0 && is.clutch <= 1.0) || !(is.steer >= -1.0 && is.steer <= 1.0) || !(is.hand_brake >= 0.0 && is.hand_brake <= 1.0) ||
 	    (has_body && (!there || !_lrg_body_state_is_sane (&body) || !get_body (self, &now))))
 	{
@@ -1269,7 +1360,7 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 	}
 	if (there && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->vehicle), buffer, error))
 		return FALSE;
-	if (!load_car (self, version == STATE_VERSION_CAR, buffer, error))
+	if (!load_car (self, version >= STATE_VERSION_CAR, buffer, error))
 		return FALSE;
 	if (has_body)
 	{
@@ -1280,6 +1371,8 @@ lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
 	}
 	self->controls = is;
 	self->begun = begun;
+	memcpy (self->doors.wants, doors.wants, sizeof doors.wants);
+	memcpy (self->doors.is, doors.is, sizeof doors.is);
 	/* what is simulated is said here and now, not by who saved it */
 	self->asked_once = FALSE;
 	return TRUE;
@@ -2093,6 +2186,19 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	 */
 	properties[PROP_RAIN] = g_param_spec_float ("rain", NULL, "mm an hour that falls on it, where no life3d says it", 0.0f, 500.0f, 0.0f, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
+
+	/**
+	 * LrgMotorVehicleComponent::broke:
+	 * @self: the vehicle
+	 * @name: what: a name as in lrg_motor_vehicle_component_list_faults(), also when the
+	 *   system that it belongs to is off
+	 *
+	 * A crash has just broken this, or made it worse. The same name comes again while the
+	 * frame gives. Doors and panes are among it: `body/door-left`.
+	 *
+	 * Since: 0.49
+	 */
+	signals[SIGNAL_BROKE] = g_signal_new ("broke", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
 }
 
 static void
@@ -2235,6 +2341,53 @@ lrg_motor_vehicle_component_get_crumple (LrgMotorVehicleComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), NULL);
 	return self->systems != NULL ? _lrg_car_crumple_get_frame (_lrg_car_systems_get (self->systems, LRG_VEHICLE_SYSTEM_CRUMPLE)) : NULL;
+}
+
+gboolean
+lrg_motor_vehicle_component_open_door (LrgMotorVehicleComponent *self,
+                                       const gchar              *name,
+                                       gdouble                   how_far)
+{
+	guint door;
+
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), FALSE);
+	g_return_val_if_fail (name != NULL, FALSE);
+
+	door = _lrg_car_door_find (name);
+	if (door == LRG_CAR_DOOR_LAST || !(how_far >= 0.0 && how_far <= 1.0) || lrg_motor_vehicle_component_is_jammed (self, name))
+		return FALSE;
+	self->doors.wants[door] = how_far;
+	return TRUE;
+}
+
+gdouble
+lrg_motor_vehicle_component_get_door (LrgMotorVehicleComponent *self,
+                                      const gchar              *name)
+{
+	guint door;
+
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), 0.0);
+	g_return_val_if_fail (name != NULL, 0.0);
+
+	door = _lrg_car_door_find (name);
+	return door < LRG_CAR_DOOR_LAST ? self->doors.is[door] : 0.0;
+}
+
+gboolean
+lrg_motor_vehicle_component_is_jammed (LrgMotorVehicleComponent *self,
+                                       const gchar              *name)
+{
+	g_autofree gchar *fault = NULL;
+	GObject          *frame;
+
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), FALSE);
+	g_return_val_if_fail (name != NULL, FALSE);
+
+	frame = get_frame (self);
+	if (frame == NULL || _lrg_car_door_find (name) == LRG_CAR_DOOR_LAST)
+		return FALSE;
+	fault = g_strconcat ("body/", name, NULL);
+	return _lrg_car_crumple_get_broken (frame, fault) >= 0.5;
 }
 
 gboolean

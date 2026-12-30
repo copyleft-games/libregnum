@@ -356,7 +356,11 @@ static void
 test_file (void)
 {
 	static const gchar *const wrong[] = {
-		"crumple: 3\n", "crumple: {nose: {depth: 1}}\n", "crumple: {front: 2}\n", "crumple: {front: {depth: 9}}\n", "crumple: {rear: {force: 1}}\n", "crumple: {side: {soft: 1}}\n"
+		"crumple: 3\n", "crumple: {nose: {depth: 1}}\n", "crumple: {front: 2}\n", "crumple: {front: {depth: 9}}\n", "crumple: {rear: {force: 1}}\n", "crumple: {side: {soft: 1}}\n",
+		"crumple: {breaks: 3}\n", "crumple: {breaks: [{zone: front}]}\n", "crumple: {breaks: [{what: cooling/radiator}]}\n",
+		"crumple: {breaks: [{what: radiator, zone: front}]}\n", "crumple: {breaks: [{what: cooling/radiator, zone: top}]}\n",
+		"crumple: {breaks: [{what: cooling/radiator, zone: front, at: [1, 0, 0]}]}\n", "crumple: {breaks: [{what: cooling/radiator, zone: front, gives: 0.3, gone: 0.2}]}\n",
+		"crumple: {breaks: [{what: cooling/radiator, zone: front, colour: 1}]}\n"
 	};
 	TestCar car;
 	Crash   crash;
@@ -384,6 +388,183 @@ test_file (void)
 	}
 }
 
+static void
+count_break (LrgMotorVehicleComponent *car,
+             const gchar              *name,
+             GHashTable               *names)
+{
+	g_assert_true (LRG_IS_MOTOR_VEHICLE_COMPONENT (car));
+	g_hash_table_add (names, g_strdup (name));
+}
+
+static void
+hit_wall (TestCar *car,
+          gfloat   speed)
+{
+	Crash crash;
+	guint body;
+
+	(void) add_block (get_physics (car, &body), LRG_DYNAMICS_BODY_STATIC, 1.0f, 6.0f, 0.0f, 0.5f, 4.0f);
+	crash_into (car, speed, &crash);
+}
+
+/* What is in the front goes, what is behind stays; and a garage makes all of it whole. */
+static void
+test_breaks (void)
+{
+	g_autoptr(GHashTable) names = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	g_autoptr(GError)     error = NULL;
+	g_auto(GStrv)         all = NULL;
+	TestCar               car;
+	LrgCarReading         now;
+	guint                 i;
+
+	test_car_open (&car, NULL, "crumple, cooling, brake-fluid, car-electric, mechanical-wear, cabin, tire-air");
+	test_car_play (&car, 1);
+	all = lrg_motor_vehicle_component_list_faults (car.is);
+	g_assert_true (g_strv_contains ((const gchar *const *) all, "body/windscreen"));
+	g_assert_true (g_strv_contains ((const gchar *const *) all, "body/door-left"));
+	g_signal_connect (car.is, "broke", G_CALLBACK (count_break), names);
+	hit_wall (&car, 56.0f / 3.6f);
+	for (i = 0; all[i] != NULL; i++)
+		if (lrg_motor_vehicle_component_get_fault (car.is, all[i]) > 0.0)
+			g_test_message ("%s %.2f", all[i], lrg_motor_vehicle_component_get_fault (car.is, all[i]));
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_fault (car.is, "cooling/radiator"), >, 0.9);
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_fault (car.is, "electric/bulb:low:0"), ==, 1.0);
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_fault (car.is, "electric/bulb:brake:0"), ==, 0.0);
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_fault (car.is, "wear/tank"), <, 0.1);
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_fault (car.is, "body/windscreen"), >, 0.3);
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_fault (car.is, "body/rear-window"), ==, 0.0);
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_fault (car.is, "body/bonnet"), ==, 1.0);
+	g_assert_true (g_hash_table_contains (names, "cooling/radiator"));
+	g_assert_true (g_hash_table_contains (names, "body/windscreen"));
+	g_assert_false (g_hash_table_contains (names, "wear/tank"));
+	test_car_read (&car, &now);
+	g_assert_cmpfloat (now.clearness, <, 0.9);
+
+	/* a new radiator in a car that is still bent stays whole */
+	g_assert_true (lrg_motor_vehicle_component_set_fault (car.is, "cooling/radiator", 0.0, &error));
+	g_assert_no_error (error);
+	test_car_play (&car, 60);
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_fault (car.is, "cooling/radiator"), <, 0.01);
+	g_assert_true (lrg_motor_vehicle_component_set_fault (car.is, "body/rear-window", 1.0, &error));
+	g_assert_no_error (error);
+
+	lrg_motor_vehicle_component_repair (car.is);
+	test_car_play (&car, 2);
+	for (i = 0; all[i] != NULL; i++)
+		if (lrg_motor_vehicle_component_get_fault (car.is, all[i]) > 0.01)
+			g_error ("%s is still broken: %.2f", all[i], lrg_motor_vehicle_component_get_fault (car.is, all[i]));
+	g_assert_cmpfloat_with_epsilon (get_length (&car), 3.8f, 0.001f);
+	test_car_close (&car);
+
+	/* with nothing but its frame there is nobody who has a radiator, and nobody minds */
+	g_hash_table_remove_all (names);
+	test_car_open (&car, NULL, "crumple");
+	g_signal_connect (car.is, "broke", G_CALLBACK (count_break), names);
+	hit_wall (&car, 56.0f / 3.6f);
+	g_assert_true (g_hash_table_contains (names, "cooling/radiator"));
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_fault (car.is, "cooling/radiator"), ==, 0.0);
+	g_assert_false (lrg_motor_vehicle_component_set_fault (car.is, "cooling/radiator", 1.0, &error));
+	g_assert_error (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_VALUE);
+	test_car_close (&car);
+}
+
+/* A file says it for a car of its own: this one has its tank in front and doors like a safe. */
+static void
+test_own_breaks (void)
+{
+	TestCar car;
+
+	test_car_open (&car, "crumple: {breaks: [{what: wear/tank, at: [1.8, 0.4, 0], gives: 0.05, gone: 0.1}, {what: body/windscreen, zone: front, gives: 50, gone: 60}]}\n", "crumple, mechanical-wear");
+	hit_wall (&car, 56.0f / 3.6f);
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_fault (car.is, "wear/tank"), >, 0.5);
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_fault (car.is, "body/windscreen"), ==, 0.0);
+	test_car_close (&car);
+}
+
+/* Doors open, are saved while they do, let the cold in, and jam. */
+static void
+test_doors (void)
+{
+	g_autoptr(GBytes) shut = NULL;
+	g_autoptr(GBytes) half = NULL;
+	g_autoptr(GBytes) still = NULL;
+	g_autoptr(GError) error = NULL;
+	TestCar           car, other;
+	gdouble           was;
+
+	test_car_open (&car, NULL, NULL);
+	test_car_play (&car, 1);
+	shut = test_car_save (&car);
+	g_assert_false (lrg_motor_vehicle_component_open_door (car.is, "window", 1.0));
+	g_assert_false (lrg_motor_vehicle_component_open_door (car.is, "door-left", 1.5));
+	g_assert_false (lrg_motor_vehicle_component_is_jammed (car.is, "door-left"));
+	g_assert_true (lrg_motor_vehicle_component_open_door (car.is, "door-left", 1.0));
+	test_car_play (&car, 30);
+	was = lrg_motor_vehicle_component_get_door (car.is, "door-left");
+	g_assert_cmpfloat (was, >, 0.3);
+	g_assert_cmpfloat (was, <, 0.8);
+	half = test_car_save (&car);
+	test_car_play (&car, 60);
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_door (car.is, "door-left"), ==, 1.0);
+	g_assert_true (test_car_load (&car, half, &error));
+	g_assert_no_error (error);
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_door (car.is, "door-left"), ==, was);
+	g_assert_true (test_car_load (&car, shut, &error));
+	g_assert_no_error (error);
+	/* shut again it says nothing of doors, as before there were any */
+	still = test_car_save (&car);
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_door (car.is, "door-left"), ==, 0.0);
+	g_assert_cmpuint (g_bytes_get_size (still), ==, g_bytes_get_size (shut));
+	test_car_close (&car);
+
+	/* cold air comes in */
+	test_car_open (&car, NULL, "cabin");
+	test_car_open (&other, NULL, "cabin");
+	g_object_set (car.is, "air-temperature", 293.15f, NULL);
+	g_object_set (other.is, "air-temperature", 293.15f, NULL);
+	test_car_play (&car, 30);
+	test_car_play (&other, 30);
+	g_object_set (car.is, "air-temperature", 263.15f, NULL);
+	g_object_set (other.is, "air-temperature", 263.15f, NULL);
+	g_assert_true (lrg_motor_vehicle_component_open_door (car.is, "door-right", 1.0));
+	test_car_play (&car, 600);
+	test_car_play (&other, 600);
+	{
+		LrgCarReading one, two;
+
+		test_car_read (&car, &one);
+		test_car_read (&other, &two);
+		g_test_message ("open %.1f, shut %.1f C", one.cabin_temperature, two.cabin_temperature);
+		g_assert_cmpfloat (one.cabin_temperature, <, two.cabin_temperature - 1.5);
+	}
+	test_car_close (&other);
+	test_car_close (&car);
+
+	test_car_open (&car, NULL, "crumple");
+	hit_wall (&car, 90.0f / 3.6f);
+	g_assert_true (lrg_motor_vehicle_component_is_jammed (car.is, "bonnet"));
+	g_assert_true (lrg_motor_vehicle_component_is_jammed (car.is, "door-left"));
+	g_assert_false (lrg_motor_vehicle_component_open_door (car.is, "door-left", 1.0));
+	g_assert_false (lrg_motor_vehicle_component_is_jammed (car.is, "boot"));
+	g_assert_true (lrg_motor_vehicle_component_open_door (car.is, "boot", 1.0));
+	/* somebody with a crowbar */
+	g_assert_true (lrg_motor_vehicle_component_set_fault (car.is, "body/door-left", 0.3, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_motor_vehicle_component_open_door (car.is, "door-left", 1.0));
+	/* all of it is in a save */
+	g_clear_pointer (&half, g_bytes_unref);
+	half = test_car_save (&car);
+	lrg_motor_vehicle_component_repair (car.is);
+	g_assert_false (lrg_motor_vehicle_component_is_jammed (car.is, "bonnet"));
+	g_assert_true (test_car_load (&car, half, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_motor_vehicle_component_is_jammed (car.is, "bonnet"));
+	g_assert_cmpfloat (lrg_motor_vehicle_component_get_fault (car.is, "body/door-left"), ==, 0.3);
+	test_car_close (&car);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -400,5 +581,8 @@ main (int    argc,
 	g_test_add_func ("/car-crumple/state", test_state);
 	g_test_add_func ("/car-crumple/again", test_again);
 	g_test_add_func ("/car-crumple/file", test_file);
+	g_test_add_func ("/car-crumple/breaks", test_breaks);
+	g_test_add_func ("/car-crumple/own-breaks", test_own_breaks);
+	g_test_add_func ("/car-crumple/doors", test_doors);
 	return g_test_run ();
 }

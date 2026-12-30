@@ -17,6 +17,7 @@
 #include "../electric/lrg-powered.h"
 #include "../world3d/components/lrg-lamp-component.h"
 #include "../world3d/lrg-entity3d.h"
+#include "lrg-car-crumple-private.h"
 #include "lrg-car-electrics.h"
 #include "lrg-car-lamp-component.h"
 #include "lrg-motor-vehicle-component.h"
@@ -166,6 +167,7 @@ look (LrgCarLampComponent *self,
 	LrgEntity3D      *entity = NULL;
 	LrgComponent     *car;
 	LrgCarElectrics  *electrics;
+	GObject          *crumple;
 	LrgCarReading     now;
 	guint             i, led = 0;
 	gfloat            level = 0.0f;
@@ -184,6 +186,7 @@ look (LrgCarLampComponent *self,
 		lrg_car_electrics_get_spec (electrics, &spec);
 		led = spec.led;
 	}
+	crumple = lrg_motor_vehicle_component_get_system (LRG_MOTOR_VEHICLE_COMPONENT (car), LRG_VEHICLE_SYSTEM_CRUMPLE);
 	for (i = 0; i < LRG_CAR_LOAD_LAST; i++)
 	{
 		gdouble works = now.lit[i];
@@ -192,6 +195,15 @@ look (LrgCarLampComponent *self,
 			continue;
 		if (electrics != NULL && self->bulb >= 0 && (guint) self->bulb < lrg_car_electrics_count_bulbs ((LrgCarLoad) i))
 			works = lrg_car_electrics_get_bulb (electrics, (LrgCarLoad) i, (guint) self->bulb);
+		else if (electrics == NULL && works > 0.0 && self->bulb >= 0 && crumple != NULL && _lrg_car_crumple_is_broken (crumple))
+		{
+			/* nobody counts bulbs, but this one is smashed */
+			g_autoptr(GTypeClass)  type = g_type_class_ref (LRG_TYPE_CAR_LOAD);
+			g_autofree gchar      *name = g_strdup_printf ("electric/bulb:%s:%d", g_enum_get_value ((GEnumClass *) type, (gint) i)->value_nick, self->bulb);
+
+			if (_lrg_car_crumple_get_broken (crumple, name) >= 0.5)
+				works = 0.0;
+		}
 		level += self->weight[i] * (gfloat) works;
 		if (works > 0.0 && electrics != NULL && (led & (1u << i)) == 0)
 			*filament = TRUE;

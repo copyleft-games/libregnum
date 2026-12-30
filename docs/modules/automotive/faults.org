@@ -67,6 +67,8 @@ Only [[file:systems.org][systems]] that are on have any. A vehicle where all are
 
 | Name | System | At 1 |
 |------+--------+------|
+| =body/windscreen=, =rear-window=, =window-left=, =window-right= | =crumple= | the pane is [[file:crumple.org::#crumple-breaks][broken]], from one half on |
+| =body/door-left=, =door-right=, =bonnet=, =boot= | =crumple= | it is [[file:crumple.org::#crumple-doors][jammed]], from one half on |
 | =electric/fuse:LOAD=, =cut:LOAD=, =short:LOAD= | =car-electric= | the fuse has blown, the wire is cut, or touches the body |
 | =electric/bulb:LOAD:N= | =car-electric= | one bulb has burnt out |
 | =electric/belt=, =alternator=, =flat=, =old= | =car-electric= | belt torn, alternator dead, battery empty, battery worn out |
@@ -90,7 +92,7 @@ What runs out somewhere has the same name in the [[file:brakes.org][LrgCarLeaks]
 :PROPERTIES:
 :CUSTOM_ID: auto-faults-laws
 :END:
-- *0 is a new part.* What ran out stays out, but brake lines and tires come full. =lrg_motor_vehicle_component_repair()= mends everything, and fills up coolant, oil, brake fluid and tires. Fuel and the wear of the tread stay as they are.
+- *0 is a new part.* What ran out stays out, but brake lines and tires come full. =lrg_motor_vehicle_component_repair()= mends everything, and fills up coolant, oil, brake fluid and tires. A frame that [[file:crumple.org][crumpled]] is straight again. Fuel and the wear of the tread stay as they are.
 - *Things of electricity break or not.* From 0.5 on they are broken, and =get_fault()= says 0 or 1.
 - *One thing leads to another* in the steps that follow, as it does without this list: a shorted wire takes its fuse, no coolant cooks the gasket. =get_fault()= tells that too, whoever did it.
 - Faults are in saves and in rollback, because they are the state of their systems.

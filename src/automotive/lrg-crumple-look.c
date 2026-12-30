@@ -12,6 +12,9 @@
  * Sheet metal does not get shorter, it folds.  Between the nodes, which are a hand or two
  * apart, folds are added that are the deeper the shorter the frame got there.  Their depth is
  * by the length that has to go somewhere; where they are is made up.
+ *
+ * What has no mesh of a file, such as the light of a lamp, is moved and turned as a whole.
+ * Panes that broke are gone, but for the windscreen, whose film holds it: it has cracks.
  */
 
 #include "config.h"
@@ -22,8 +25,10 @@
 #include <raylib.h>
 
 #include "lrg-crumple-look-private.h"
+#include "lrg-glass-cracks-private.h"
 #include "lrg-mesh-fine-private.h"
 #include "../core/lrg-math3d.h"
+#include "../graphics/lrg-material.h"
 #include "../graphics/lrg-mesh-simplify.h"
 #include "../scene/lrg-mesh-data.h"
 #include "../world3d/components/lrg-mesh-renderer-component-private.h"
@@ -37,6 +42,9 @@
 #define ROOM     (0.015)      /* m between a tire and the sheet that it pushed away */
 #define AROUND   (0.06)       /* m beside a tire over which the sheet comes back */
 #define MOST_WHEELS 16
+#define ARM      (0.10)       /* m to each side: how what is moved whole is turned */
+#define CRACKED  (0.04)       /* worse by this much, and the cracks are drawn anew */
+#define CRACK_SLOT 1
 
 typedef struct
 {
@@ -61,11 +69,28 @@ typedef struct
 	guint64                   revision;
 	LrgMeshData              *data;        /* for those who read triangles */
 	guint64                   data_revision;
+	gint                      pane;        /* LrgCrumplePane, or -1 */
+	gdouble                   broken;      /* what it shows of that */
+	gboolean                  lined;       /* its last part is cracks */
 } Piece;
+
+/* something that is not bent */
+typedef struct
+{
+	LrgEntity3D *entity;                   /* weak */
+	gfloat       to[16];                   /* from the entity above it to the car, as built */
+	gfloat       back[16];
+	gfloat       at[3];                    /* its own, as built */
+	gfloat       turn[4];
+	gboolean     moved;
+} Rider;
 
 struct _LrgCrumpleLook
 {
 	GPtrArray *pieces;         /* Piece */
+	GArray    *riders;         /* Rider */
+	gdouble    broken[LRG_CRUMPLE_PANES];
+	LrgMaterial *cracks;
 	gdouble   *moved;          /* of each node, as it is drawn */
 	guint      n_nodes;
 	guint      changes;
@@ -86,6 +111,7 @@ drop_parts (Piece *piece)
 		g_free (part->rest);
 	}
 	g_array_set_size (piece->parts, 0);
+	piece->lined = FALSE;
 	g_clear_object (&piece->model);
 	g_clear_pointer (&piece->data, lrg_mesh_data_free);
 }
@@ -97,6 +123,8 @@ piece_free (gpointer data)
 
 	if (piece->given && piece->renderer != NULL)
 		_lrg_mesh_renderer_component_set_live (piece->renderer, NULL, NULL);
+	if (piece->pane == LRG_CRUMPLE_WINDSCREEN && piece->renderer != NULL)
+		lrg_mesh_renderer_component_set_submesh_material (piece->renderer, CRACK_SLOT, NULL);
 	g_clear_weak_pointer (&piece->renderer);
 	drop_parts (piece);
 	g_array_unref (piece->parts);
@@ -128,7 +156,7 @@ live_get_mesh (gpointer data)
 	if (piece->data != NULL && piece->data_revision == piece->revision)
 		return piece->data;
 	g_clear_pointer (&piece->data, lrg_mesh_data_free);
-	for (i = 0; i < piece->parts->len; i++)
+	for (i = 0; i < piece->parts->len - (piece->lined ? 1 : 0); i++)
 	{
 		g_autoptr(LrgMeshData) one = lrg_mesh_data_new_from_mesh (g_array_index (piece->parts, Part, i).mesh, NULL);
 
@@ -190,7 +218,7 @@ live_get_part (gpointer           data,
 
 	send (part);
 	*mesh = part->mesh;
-	*material_slot = 0;
+	*material_slot = ((Piece *) data)->lined && index + 1 == ((Piece *) data)->parts->len ? CRACK_SLOT : 0;
 	*bounds = part->bounds;
 	return TRUE;
 }
@@ -448,21 +476,82 @@ copy_model (Piece    *piece,
 	return piece->parts->len > 0;
 }
 
+/* The cracks of a windscreen, as one more part of it. */
+static void
+line_piece (Piece *piece)
+{
+	g_autoptr(LrgMeshData) pane = NULL;
+	g_autoptr(LrgMeshData) web = NULL;
+	Part                   part = { NULL };
+	Mesh                   mesh;
+	guint                  i;
+
+	if (piece->lined)
+	{
+		Part *old = &g_array_index (piece->parts, Part, piece->parts->len - 1);
+
+		g_clear_object (&old->mesh);
+		g_free (old->rest);
+		g_array_set_size (piece->parts, piece->parts->len - 1);
+		piece->lined = FALSE;
+	}
+	if (piece->parts->len == 0)
+		return;
+	/* on the pane as it is by now */
+	for (i = 0; i < piece->parts->len; i++)
+	{
+		g_autoptr(LrgMeshData) one = lrg_mesh_data_new_from_mesh (g_array_index (piece->parts, Part, i).mesh, NULL);
+
+		if (one == NULL)
+			continue;
+		if (pane == NULL)
+			pane = g_steal_pointer (&one);
+		else
+			lrg_mesh_data_append (pane, one, NULL);
+	}
+	web = pane != NULL ? _lrg_glass_cracks_make (pane, piece->broken, 7) : NULL;
+	if (web == NULL)
+		return;
+	lrg_mesh_data_compute_normals (web, 0.0f);
+	if (!lrg_mesh_data_to_raylib (web, &mesh, NULL))
+		return;
+	part.n = (guint) mesh.vertexCount;
+	part.bounds = g_array_index (piece->parts, Part, 0).bounds;
+	part.mesh = lrg_mesh_simplify_wrap_raylib_mesh (&mesh, NULL);
+	if (part.mesh == NULL)
+		return;
+	g_array_append_val (piece->parts, part);
+	piece->lined = TRUE;
+	lrg_mesh_renderer_component_set_submesh_material (piece->renderer, CRACK_SLOT, piece->of->cracks);
+}
+
 static void
 bend_piece (Piece      *piece,
             LrgCrumple *frame)
 {
-	GrlModel *model;
-	guint     i;
+	const gdouble broken = piece->pane >= 0 ? piece->of->broken[piece->pane] : 0.0;
+	GrlModel     *model;
+	guint         i;
 
 	if (piece->renderer == NULL || piece->failed)
 		return;
+	if (piece->pane > LRG_CRUMPLE_WINDSCREEN && broken >= 0.5)
+	{
+		/* small crumbs, which lie somewhere */
+		drop_parts (piece);
+		if (!piece->given)
+			_lrg_mesh_renderer_component_set_live (piece->renderer, &live, piece);
+		piece->given = TRUE;
+		piece->revision++;
+		piece->done = piece->of->changes;
+		return;
+	}
 	model = lrg_mesh_renderer_component_get_model (piece->renderer);
 	if (model == NULL)
 		return;
 	if (model != piece->model)
 	{
-		if (!piece->given && !is_moved (piece, model, frame))
+		if (!piece->given && !(broken > 0.0) && !is_moved (piece, model, frame))
 		{
 			piece->done = piece->of->changes;
 			return;
@@ -477,8 +566,13 @@ bend_piece (Piece      *piece,
 			return;
 		}
 	}
-	for (i = 0; i < piece->parts->len; i++)
+	for (i = 0; i < piece->parts->len - (piece->lined ? 1 : 0); i++)
 		bend_part (piece, &g_array_index (piece->parts, Part, i), frame);
+	if (piece->pane == LRG_CRUMPLE_WINDSCREEN && (piece->lined ? fabs (broken - piece->broken) >= CRACKED || (broken >= 1.0) != (piece->broken >= 1.0) || !(broken > 0.0) : broken > 0.0))
+	{
+		piece->broken = broken;
+		line_piece (piece);
+	}
 	piece->revision++;
 	piece->done = piece->of->changes;
 	if (!piece->given)
@@ -489,6 +583,107 @@ bend_piece (Piece      *piece,
 /* ==========================================================================
  * Of the vehicle
  * ========================================================================== */
+
+/* A mesh that can be bent: one of a file. */
+static gboolean
+bends (LrgEntity3D *entity)
+{
+	LrgComponent *renderer = lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
+
+	return renderer != NULL && lrg_mesh_renderer_component_get_mesh_asset (LRG_MESH_RENDERER_COMPONENT (renderer)) != NULL;
+}
+
+static gboolean
+bends_below (LrgEntity3D        *entity,
+             LrgCrumpleLookSkip  skip,
+             gpointer            data)
+{
+	guint i;
+
+	if (bends (entity) || (skip != NULL && skip (entity, data)))
+		return TRUE;
+	for (i = 0; i < lrg_entity3d_get_n_children (entity); i++)
+		if (bends_below (lrg_entity3d_get_child (entity, i), skip, data))
+			return TRUE;
+	return FALSE;
+}
+
+static gint
+find_pane (LrgEntity3D *entity)
+{
+	const gchar *name = lrg_entity3d_get_name (entity);
+	gboolean     side;
+
+	if (name == NULL)
+		return -1;
+	if (g_str_equal (name, "windscreen"))
+		return LRG_CRUMPLE_WINDSCREEN;
+	if (g_str_equal (name, "rear-window"))
+		return LRG_CRUMPLE_REAR_WINDOW;
+	side = g_str_has_prefix (name, "door-window-") || g_str_has_prefix (name, "side-window-");
+	if (side && strstr (name, "left") != NULL)
+		return LRG_CRUMPLE_LEFT_WINDOWS;
+	return side && strstr (name, "right") != NULL ? LRG_CRUMPLE_RIGHT_WINDOWS : -1;
+}
+
+/* Carries what is not bent along. */
+static void
+move_rider (Rider      *rider,
+            LrgCrumple *frame)
+{
+	gfloat  in_car[3], place[3], way[3], spin[4], turned[4], size;
+	gdouble point[3], off[3], one[3], other[3], round[3] = { 0.0, 0.0, 0.0 };
+	guint   k;
+
+	if (rider->entity == NULL)
+		return;
+	lrg_math3d_transform_point (rider->to, rider->at, in_car);
+	for (k = 0; k < 3; k++)
+		point[k] = (gdouble) in_car[k];
+	lrg_crumple_follow (frame, point, off);
+	if (fabs (off[0]) + fabs (off[1]) + fabs (off[2]) < LEAST)
+	{
+		if (rider->moved)
+		{
+			lrg_entity3d_set_position (rider->entity, rider->at);
+			lrg_entity3d_set_rotation (rider->entity, rider->turn);
+		}
+		rider->moved = FALSE;
+		return;
+	}
+	/* half the curl of how the frame moves round it: the turn of a stiff thing in it */
+	for (k = 0; k < 3; k++)
+	{
+		const guint next = (k + 1) % 3, last = (k + 2) % 3;
+		gdouble     beside[3];
+
+		memcpy (beside, point, sizeof beside);
+		beside[k] += ARM;
+		lrg_crumple_follow (frame, beside, one);
+		beside[k] -= 2.0 * ARM;
+		lrg_crumple_follow (frame, beside, other);
+		round[last] += 0.5 * (one[next] - other[next]) / (2.0 * ARM);
+		round[next] -= 0.5 * (one[last] - other[last]) / (2.0 * ARM);
+	}
+	for (k = 0; k < 3; k++)
+	{
+		place[k] = in_car[k] + (gfloat) off[k];
+		way[k] = (gfloat) CLAMP (round[k], -0.6, 0.6);
+	}
+	lrg_math3d_transform_point (rider->back, place, place);
+	lrg_math3d_transform_direction (rider->back, way, way);
+	size = sqrtf (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+	lrg_entity3d_set_position (rider->entity, place);
+	if (size > 1e-4f)
+	{
+		for (k = 0; k < 3; k++)
+			way[k] /= size;
+		lrg_math3d_quat_from_axis_angle (way, size, spin);
+		lrg_math3d_quat_multiply (spin, rider->turn, turned);
+		lrg_entity3d_set_rotation (rider->entity, turned);
+	}
+	rider->moved = TRUE;
+}
 
 static void
 find_pieces (LrgCrumpleLook     *self,
@@ -508,6 +703,7 @@ find_pieces (LrgCrumpleLook     *self,
 		if (lrg_math3d_invert (to, piece->back))
 		{
 			piece->of = self;
+			piece->pane = find_pane (entity);
 			piece->revision = 1;
 			piece->parts = g_array_new (FALSE, FALSE, sizeof (Part));
 			g_set_weak_pointer (&piece->renderer, LRG_MESH_RENDERER_COMPONENT (renderer));
@@ -523,10 +719,34 @@ find_pieces (LrgCrumpleLook     *self,
 
 		if (skip != NULL && skip (child, data))
 			continue;
+		if (!bends_below (child, skip, data))
+		{
+			Rider rider;
+
+			memset (&rider, 0, sizeof rider);
+			if (!lrg_math3d_invert (to, rider.back))
+				continue;
+			memcpy (rider.to, to, sizeof rider.to);
+			lrg_entity3d_get_position (child, rider.at);
+			lrg_entity3d_get_rotation (child, rider.turn);
+			g_array_append_val (self->riders, rider);
+			g_set_weak_pointer (&g_array_index (self->riders, Rider, self->riders->len - 1).entity, child);
+			continue;
+		}
 		lrg_entity3d_get_local_matrix (child, own);
 		lrg_math3d_multiply (to, own, all);
 		find_pieces (self, child, all, skip, data);
 	}
+}
+
+static guint
+count_entities (LrgEntity3D *entity)
+{
+	guint n = 1, i;
+
+	for (i = 0; i < lrg_entity3d_get_n_children (entity); i++)
+		n += count_entities (lrg_entity3d_get_child (entity, i));
+	return n;
 }
 
 LrgCrumpleLook *
@@ -538,6 +758,12 @@ _lrg_crumple_look_new (LrgEntity3D        *car,
 	LrgCrumpleLook     *self = g_new0 (LrgCrumpleLook, 1);
 
 	self->pieces = g_ptr_array_new_with_free_func (piece_free);
+	self->cracks = lrg_material_new ();
+	lrg_material_set_base_color (self->cracks, 0.80f, 0.84f, 0.84f, 1.0f);
+	lrg_material_set_roughness (self->cracks, 0.35f);
+	lrg_material_set_metallic (self->cracks, 0.0f);
+	/* weak pointers point into it, so it never grows */
+	self->riders = g_array_sized_new (FALSE, FALSE, sizeof (Rider), count_entities (car));
 	find_pieces (self, car, same, skip, data);
 	return self;
 }
@@ -545,9 +771,24 @@ _lrg_crumple_look_new (LrgEntity3D        *car,
 void
 _lrg_crumple_look_free (LrgCrumpleLook *self)
 {
+	guint i;
+
 	if (self == NULL)
 		return;
 	g_ptr_array_unref (self->pieces);
+	for (i = 0; i < self->riders->len; i++)
+	{
+		Rider *rider = &g_array_index (self->riders, Rider, i);
+
+		if (rider->entity != NULL && rider->moved)
+		{
+			lrg_entity3d_set_position (rider->entity, rider->at);
+			lrg_entity3d_set_rotation (rider->entity, rider->turn);
+		}
+		g_clear_weak_pointer (&rider->entity);
+	}
+	g_array_unref (self->riders);
+	g_clear_object (&self->cracks);
 	g_free (self->moved);
 	g_free (self);
 }
@@ -569,7 +810,8 @@ void
 _lrg_crumple_look_set (LrgCrumpleLook        *self,
                        LrgCrumple            *frame,
                        const LrgCrumpleWheel *wheels,
-                       guint                  n_wheels)
+                       guint                  n_wheels,
+                       const gdouble         *broken)
 {
 	const guint n = lrg_crumple_get_n_nodes (frame);
 	gboolean    other = FALSE;
@@ -591,14 +833,19 @@ _lrg_crumple_look_set (LrgCrumpleLook        *self,
 		for (k = 0; k < 3; k++)
 			other = other || fabs (now[k] - self->moved[i * 3 + k]) > LEAST;
 	}
+	for (i = 0; i < LRG_CRUMPLE_PANES; i++)
+		other = other || fabs (broken[i] - self->broken[i]) > 0.0;
 	if (other)
 	{
+		memcpy (self->broken, broken, sizeof self->broken);
 		for (i = 0; i < n; i++)
 			get_moved (frame, i, self->moved + i * 3);
 		self->n_wheels = MIN (n_wheels, MOST_WHEELS);
 		if (self->n_wheels > 0)
 			memcpy (self->wheels, wheels, self->n_wheels * sizeof *wheels);
 		self->changes++;
+		for (i = 0; i < self->riders->len; i++)
+			move_rider (&g_array_index (self->riders, Rider, i), frame);
 	}
 	/* also a mesh that was read after the crash */
 	for (i = 0; i < self->pieces->len; i++)

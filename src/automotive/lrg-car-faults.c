@@ -17,6 +17,7 @@
 
 #include "lrg-brakes.h"
 #include "lrg-cabin.h"
+#include "lrg-car-crumple-private.h"
 #include "lrg-car-electrics.h"
 #include "lrg-car-glass.h"
 #include "lrg-car-wear.h"
@@ -481,8 +482,42 @@ repair_glass (GObject *system)
 	(void) lrg_car_glass_fill_washer (LRG_CAR_GLASS (system), PLENTY, lrg_car_glass_get_antifreeze (LRG_CAR_GLASS (system)));
 }
 
+/* -- the body: doors that jam, panes that break -- */
+
+static void
+list_body (GObject   *system,
+           GPtrArray *names)
+{
+	const gchar *const *all = _lrg_car_crumple_get_names (system);
+	guint               i;
+
+	for (i = 0; all[i] != NULL; i++)
+		if (g_str_has_prefix (all[i], "body/"))
+			g_ptr_array_add (names, g_strdup (all[i] + 5));
+}
+
+static gdouble
+get_body (GObject     *system,
+          const gchar *part)
+{
+	g_autofree gchar *name = g_strconcat ("body/", part, NULL);
+
+	return _lrg_car_crumple_get_broken (system, name);
+}
+
+static void
+set_body (GObject     *system,
+          const gchar *part,
+          gdouble      amount)
+{
+	g_autofree gchar *name = g_strconcat ("body/", part, NULL);
+
+	_lrg_car_crumple_set_broken (system, name, amount);
+}
+
 /* in the order of the list; electrics has more than all others together, so it comes last */
 static const Kind kinds[] = {
+	{ LRG_VEHICLE_SYSTEM_CRUMPLE, NULL, "body", list_body, get_body, set_body, _lrg_car_crumple_repair },
 	{ LRG_VEHICLE_SYSTEM_BRAKE_FLUID, LRG_VEHICLE_SYSTEM_BRAKE_HEAT, "brakes", list_brakes, get_brakes, set_brakes, repair_brakes },
 	{ LRG_VEHICLE_SYSTEM_TIRE_AIR, NULL, "tires", list_tires, get_tires, set_tires, repair_tires },
 	{ LRG_VEHICLE_SYSTEM_COOLING, NULL, "cooling", list_cooling, get_cooling, set_cooling, repair_cooling },

@@ -203,7 +203,8 @@ gboolean lrg_motor_vehicle_component_set_fault (LrgMotorVehicleComponent  *self,
  * lrg_motor_vehicle_component_repair:
  * @self: an #LrgMotorVehicleComponent
  *
- * Mends all of these, and fills up coolant, oil, brake fluid and tires. Fuel stays as it is.
+ * Mends all of these, makes a frame straight that crumpled, and fills up coolant, oil, brake
+ * fluid and tires. Fuel stays as it is.
  *
  * Since: 0.48
  */
@@ -245,6 +246,54 @@ LrgDriveSurfaceComponent * lrg_drive_surface_component_new (void);
  */
 LRG_AVAILABLE_IN_ALL
 LrgCrumple * lrg_motor_vehicle_component_get_crumple (LrgMotorVehicleComponent *self);
+
+/**
+ * lrg_motor_vehicle_component_open_door:
+ * @self: an #LrgMotorVehicleComponent
+ * @name: `door-left`, `door-right`, `door-rear-left`, `door-rear-right`, `bonnet` or `boot`,
+ *   which is also the name of its entity
+ * @how_far: 0 shut to 1 open
+ *
+ * It takes a second. Air blows in where a door is open. A model without that entity has the
+ * same door, only unseen.
+ *
+ * Returns: %FALSE when it is jammed, there is no such door, or @how_far is out of range
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_component_open_door (LrgMotorVehicleComponent *self,
+                                                const gchar              *name,
+                                                gdouble                   how_far);
+
+/**
+ * lrg_motor_vehicle_component_get_door:
+ * @self: an #LrgMotorVehicleComponent
+ * @name: as for lrg_motor_vehicle_component_open_door()
+ *
+ * Returns: how far it is open now, 0 to 1
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_motor_vehicle_component_get_door (LrgMotorVehicleComponent *self,
+                                              const gchar              *name);
+
+/**
+ * lrg_motor_vehicle_component_is_jammed:
+ * @self: an #LrgMotorVehicleComponent
+ * @name: as for lrg_motor_vehicle_component_open_door()
+ *
+ * Whether a crash has jammed it: its fault `body/NAME` is at one half or more. It stays as
+ * it is then, shut or open.
+ *
+ * Returns: %FALSE also while the system `crumple` is off
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_component_is_jammed (LrgMotorVehicleComponent *self,
+                                                const gchar              *name);
 
 /**
  * lrg_motor_vehicle_component_is_crashing:

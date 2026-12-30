@@ -22,6 +22,7 @@
 #include "../physics/lrg-physics-shape.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "lrg-car-crumple-private.h"
+#include "lrg-crash-rules-private.h"
 #include "lrg-crumple-private.h"
 #include "lrg-vehicle-systems.h"
 
@@ -50,11 +51,11 @@ typedef enum
 
 enum
 {
-	FRONT,
-	REAR,
-	LEFT,
-	RIGHT,
-	N_ZONES
+	FRONT = LRG_CRASH_FRONT,
+	REAR = LRG_CRASH_REAR,
+	LEFT = LRG_CRASH_LEFT,
+	RIGHT = LRG_CRASH_RIGHT,
+	N_ZONES = LRG_CRASH_ZONES
 };
 
 /* `crumple:' of a vehicle file; numbers of 0 are found when the shape is known. */
@@ -63,7 +64,11 @@ typedef struct
 	gdouble depth[3];           /* m: front, rear, sides */
 	gdouble force[3];           /* N at the cell */
 	gdouble force_out[3];       /* N at the outer end */
+	LrgCrashRules *rules;       /* what breaks */
 } Part;
+
+/* how much worse something has to be to be told again */
+#define WORSE 0.02
 
 typedef struct
 {
@@ -95,6 +100,10 @@ struct _CarCrumple
 	gdouble           quiet;    /* s */
 	gdouble           worst;    /* N, of the last crash */
 	GArray           *made_of;  /* gdouble: where the nodes were when its shape was made */
+	gdouble          *broken;   /* 0 to 1 for each name of the rules: what the frame did to it */
+	gdouble          *doors;    /* the same of doors and panes, as a garage left them */
+	guint8           *news;     /* got worse in this step */
+	gdouble          *look;     /* room to work */
 };
 
 static void car_crumple_stateful_init (LrgSimStatefulInterface *iface);
@@ -482,29 +491,45 @@ leave_crash (CarCrumple *self)
 
 static const gchar *const zone_names[] = { "front", "rear", "side" };
 
+static void
+free_part (gpointer data)
+{
+	Part *part = data;
+
+	if (part == NULL)
+		return;
+	_lrg_crash_rules_unref (part->rules);
+	g_free (part);
+}
+
+typedef Part CrumplePart;
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (CrumplePart, free_part)
+
 static gpointer
 read_part (TerrainReader             *rd,
            YamlNode                  *node,
            const LrgMotorVehicleSpec *spec,
            gdouble                    mass)
 {
-	static const gchar *const keys[] = { "front", "rear", "side", NULL };
+	static const gchar *const keys[] = { "front", "rear", "side", "breaks", NULL };
 	static const gchar *const zone_keys[] = { "depth", "force", "force_out", NULL };
 	/* N for each kg, at the cell and at the outer end: a guess that crushes a car by 0.56 m
 	 * at 56 km/h, as crash tests do */
 	static const gdouble usual[3][2] = { { 280.0, 113.0 }, { 250.0, 105.0 }, { 130.0, 90.0 } };
-	g_autofree Part *part = g_new0 (Part, 1);
+	g_autoptr(CrumplePart) part = g_new0 (Part, 1);
 	YamlMapping     *map, *one;
 	guint            i;
 
-	(void) spec;
 	for (i = 0; i < 3; i++)
 	{
 		part->force[i] = CLAMP (usual[i][0] * mass, 100.0, 1e8);
 		part->force_out[i] = CLAMP (usual[i][1] * mass, 100.0, 1e8);
 	}
 	if (node == NULL)
+	{
+		part->rules = _lrg_crash_rules_read (rd, NULL, spec);
 		return g_steal_pointer (&part);
+	}
 	if (yaml_node_get_node_type (node) != YAML_NODE_MAPPING)
 	{
 		(void) _lrg_terrain_rd_fail (rd, "/crumple", "has to be a map");
@@ -535,6 +560,9 @@ read_part (TerrainReader             *rd,
 		if (!_lrg_car_read_number (rd, one, path, "force_out", 100.0, 1e8, &part->force_out[i]))
 			return NULL;
 	}
+	part->rules = _lrg_crash_rules_read (rd, yaml_mapping_has_member (map, "breaks") ? yaml_mapping_get_member (map, "breaks") : NULL, spec);
+	if (part->rules == NULL)
+		return NULL;
 	return g_steal_pointer (&part);
 }
 
@@ -548,6 +576,11 @@ make (LrgCarCase     *of,
 	(void) of;
 	(void) error;
 	self->part = *(const Part *) data;
+	(void) _lrg_crash_rules_ref (self->part.rules);
+	self->broken = g_new0 (gdouble, self->part.rules->n_names + 1);
+	self->doors = g_new0 (gdouble, self->part.rules->n_names + 1);
+	self->look = g_new0 (gdouble, self->part.rules->n_names + 1);
+	self->news = g_new0 (guint8, self->part.rules->n_names + 1);
 	return G_OBJECT (self);
 }
 
@@ -803,6 +836,32 @@ bend_wheels (CarCrumple *self,
 	}
 }
 
+static gboolean
+is_body (const gchar *name)
+{
+	return g_str_has_prefix (name, "body/");
+}
+
+/* What the frame tears and squeezes as it moves.  A part that a garage mended breaks again
+ * when the frame gets worse, and not by how bent it still is. */
+static void
+break_things (CarCrumple *self)
+{
+	const LrgCrashRules *rules = self->part.rules;
+	guint                i;
+
+	_lrg_crash_rules_look (rules, self->frame, self->look);
+	for (i = 0; i < rules->n_names; i++)
+	{
+		if (self->look[i] < self->broken[i] + WORSE && !(self->look[i] >= 1.0 && self->broken[i] < 1.0))
+			continue;
+		self->broken[i] = self->look[i];
+		if (is_body (rules->names[i]))
+			self->doors[i] = MAX (self->doors[i], self->look[i]);
+		self->news[i] = TRUE;
+	}
+}
+
 static void
 before (GObject    *object,
         LrgCarCase *of,
@@ -812,6 +871,8 @@ before (GObject    *object,
 
 	if (!bind (self, of) || lrg_crumple_get_n_zones (self->frame) != N_ZONES)
 		return;
+	if (self->phase == CRASHING)
+		break_things (self);
 	if (self->phase == CRASHING && self->quiet > OVER && (self->quiet > 4.0 * OVER || lrg_crumple_get_speed (self->frame) < STILL))
 	{
 		lrg_crumple_rest (self->frame);
@@ -839,7 +900,7 @@ const LrgCarSystemClass _lrg_car_crumple_row = {
 	{ LRG_VEHICLE_SYSTEM_CRUMPLE },
 	"crumple",
 	read_part,
-	g_free,
+	free_part,
 	make,
 	NULL,
 	before,
@@ -853,6 +914,111 @@ LrgCrumple *
 _lrg_car_crumple_get_frame (GObject *object)
 {
 	return CAR_IS_CRUMPLE (object) ? CAR_CRUMPLE (object)->frame : NULL;
+}
+
+const gchar *
+_lrg_car_crumple_next_news (GObject *object,
+                            gdouble *amount)
+{
+	CarCrumple *self;
+	guint       i;
+
+	if (!CAR_IS_CRUMPLE (object))
+		return NULL;
+	self = CAR_CRUMPLE (object);
+	if (self->phase == WHOLE)
+		return NULL;
+	for (i = 0; i < self->part.rules->n_names; i++)
+		if (self->news[i])
+		{
+			self->news[i] = FALSE;
+			*amount = self->broken[i];
+			return self->part.rules->names[i];
+		}
+	return NULL;
+}
+
+gboolean
+_lrg_car_crumple_is_broken (GObject *object)
+{
+	CarCrumple *self;
+	guint       i;
+
+	if (!CAR_IS_CRUMPLE (object))
+		return FALSE;
+	self = CAR_CRUMPLE (object);
+	for (i = 0; i < self->part.rules->n_names; i++)
+		if (self->broken[i] > 0.0 || self->doors[i] > 0.0)
+			return TRUE;
+	return FALSE;
+}
+
+const gchar * const *
+_lrg_car_crumple_get_names (GObject *object)
+{
+	g_return_val_if_fail (CAR_IS_CRUMPLE (object), NULL);
+
+	return (const gchar * const *) CAR_CRUMPLE (object)->part.rules->names;
+}
+
+gdouble
+_lrg_car_crumple_get_broken (GObject     *object,
+                             const gchar *name)
+{
+	CarCrumple *self;
+	gint        i;
+
+	if (!CAR_IS_CRUMPLE (object))
+		return 0.0;
+	self = CAR_CRUMPLE (object);
+	i = _lrg_crash_rules_find (self->part.rules, name);
+	if (i < 0)
+		return 0.0;
+	return is_body (name) ? self->doors[i] : self->broken[i];
+}
+
+void
+_lrg_car_crumple_set_broken (GObject     *object,
+                             const gchar *name,
+                             gdouble      amount)
+{
+	gint i;
+
+	g_return_if_fail (CAR_IS_CRUMPLE (object));
+
+	i = _lrg_crash_rules_find (CAR_CRUMPLE (object)->part.rules, name);
+	if (i >= 0)
+		CAR_CRUMPLE (object)->doors[i] = amount;
+}
+
+static void
+forget_broken (CarCrumple *self)
+{
+	const guint n = self->part.rules != NULL ? self->part.rules->n_names : 0;
+	guint       i;
+
+	for (i = 0; i < n; i++)
+	{
+		self->broken[i] = self->doors[i] = 0.0;
+		self->news[i] = FALSE;
+	}
+}
+
+/* A frame that is straight again.  Its shape and its wheels follow before the next step. */
+void
+_lrg_car_crumple_repair (GObject *object)
+{
+	CarCrumple *self;
+
+	g_return_if_fail (CAR_IS_CRUMPLE (object));
+
+	self = CAR_CRUMPLE (object);
+	lrg_crumple_reset (self->frame);
+	g_clear_pointer (&self->waiting, g_bytes_unref);
+	self->phase = WHOLE;
+	self->quiet = 0.0;
+	self->worst = 0.0;
+	forget_broken (self);
 }
 
 gboolean
@@ -874,6 +1040,8 @@ car_crumple_save_state (LrgSimStateful *stateful,
                         LrgStateBuffer *buffer)
 {
 	CarCrumple *self = CAR_CRUMPLE (stateful);
+	guint32     n = 0;
+	guint       i;
 
 	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
 	lrg_state_buffer_write_uint8 (buffer, (guint8) self->phase);
@@ -886,6 +1054,18 @@ car_crumple_save_state (LrgSimStateful *stateful,
 
 		lrg_state_buffer_write_data (buffer, g_bytes_get_data (bent, NULL), g_bytes_get_size (bent));
 	}
+	/* by name, for the file of a car may have learnt of others since */
+	for (i = 0; i < self->part.rules->n_names; i++)
+		n += self->broken[i] > 0.0 || self->doors[i] > 0.0;
+	lrg_state_buffer_write_uint32 (buffer, n);
+	for (i = 0; i < self->part.rules->n_names; i++)
+	{
+		if (!(self->broken[i] > 0.0 || self->doors[i] > 0.0))
+			continue;
+		lrg_state_buffer_write_string (buffer, self->part.rules->names[i]);
+		lrg_state_buffer_write_double (buffer, self->broken[i]);
+		lrg_state_buffer_write_double (buffer, self->doors[i]);
+	}
 }
 
 static gboolean
@@ -897,6 +1077,7 @@ car_crumple_load_state (LrgSimStateful  *stateful,
 	guint32     version = lrg_state_buffer_read_uint32 (buffer);
 	guint8      phase = lrg_state_buffer_read_uint8 (buffer);
 	gdouble     quiet = lrg_state_buffer_read_double (buffer), worst = lrg_state_buffer_read_double (buffer);
+	guint32     n, i;
 
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
@@ -929,6 +1110,29 @@ car_crumple_load_state (LrgSimStateful  *stateful,
 				return FALSE;
 		}
 	}
+	forget_broken (self);
+	n = lrg_state_buffer_read_uint32 (buffer);
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	for (i = 0; i < n; i++)
+	{
+		g_autofree gchar *name = lrg_state_buffer_read_string (buffer);
+		const gdouble     by_frame = lrg_state_buffer_read_double (buffer), now = lrg_state_buffer_read_double (buffer);
+		gint              index;
+
+		if (!lrg_state_buffer_check (buffer, error))
+			return FALSE;
+		if (name == NULL || !(by_frame >= 0.0 && by_frame <= 1.0) || !(now >= 0.0 && now <= 1.0))
+		{
+			g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "The state of a crash is damaged");
+			return FALSE;
+		}
+		index = _lrg_crash_rules_find (self->part.rules, name);
+		if (index < 0)
+			continue;
+		self->broken[index] = by_frame;
+		self->doors[index] = now;
+	}
 	self->phase = (Phase) phase;
 	self->quiet = quiet;
 	self->worst = worst;
@@ -960,7 +1164,14 @@ car_crumple_dispose (GObject *object)
 static void
 car_crumple_finalize (GObject *object)
 {
-	g_array_unref (CAR_CRUMPLE (object)->made_of);
+	CarCrumple *self = CAR_CRUMPLE (object);
+
+	g_array_unref (self->made_of);
+	_lrg_crash_rules_unref (self->part.rules);
+	g_free (self->broken);
+	g_free (self->doors);
+	g_free (self->look);
+	g_free (self->news);
 	G_OBJECT_CLASS (car_crumple_parent_class)->finalize (object);
 }
 

@@ -2153,6 +2153,9 @@ SOURCES := \
 	src/automotive/lrg-car-system.c \
 	src/automotive/lrg-car-faults.c \
 	src/automotive/lrg-car-crumple.c \
+	src/automotive/lrg-crash-rules.c \
+	src/automotive/lrg-car-doors.c \
+	src/automotive/lrg-glass-cracks.c \
 	src/automotive/lrg-crumple.c \
 	src/automotive/lrg-crumple-look.c \
 	src/automotive/lrg-mesh-fine.c \

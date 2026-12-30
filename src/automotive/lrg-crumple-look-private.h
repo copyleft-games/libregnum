@@ -32,12 +32,23 @@ typedef struct
 	gdouble half_width;
 } LrgCrumpleWheel;
 
+/* panes, in the order of @broken below */
+enum
+{
+	LRG_CRUMPLE_WINDSCREEN,
+	LRG_CRUMPLE_REAR_WINDOW,
+	LRG_CRUMPLE_LEFT_WINDOWS,
+	LRG_CRUMPLE_RIGHT_WINDOWS,
+	LRG_CRUMPLE_PANES
+};
+
 /* Before each picture; only a comparison while the frame stays as it is.  The wheels are looked
- * at when the frame has changed. */
+ * at when the frame has changed.  @broken: 0 to 1 for each pane. */
 G_GNUC_INTERNAL void             _lrg_crumple_look_set  (LrgCrumpleLook        *self,
                                                          LrgCrumple            *frame,
                                                          const LrgCrumpleWheel *wheels,
-                                                         guint                  n_wheels);
+                                                         guint                  n_wheels,
+                                                         const gdouble         *broken);
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgCrumpleLook, _lrg_crumple_look_free)
 
