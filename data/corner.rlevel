@@ -21,7 +21,7 @@ nodes:
   - name: Air
     transform: {location: [20, 2, -25]}
     components:
-      - {type: air-sound3d, props: {size-x: 200, size-y: 10, size-z: 140, cell: 1, full-scale: 118, ears: speakers}}
+      - {type: air-sound3d, props: {size-x: 200, size-y: 10, size-z: 140, cell: 1, full-scale: 128, ears: speakers}}
   - name: Ground
     transform: {location: [0, -0.05, 0]}
     visual: {kind: primitive, primitive: cube, material: vehicles/stage/ground.rmat, params: {size_x: 900, size_y: 0.1, size_z: 900}}

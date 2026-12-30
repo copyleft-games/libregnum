@@ -2239,6 +2239,19 @@ lrg_motor_vehicle_get_suspension (LrgMotorVehicle *self,
 	return axle < self->n_axles ? self->axles[axle].suspension : NULL;
 }
 
+gdouble
+lrg_motor_vehicle_get_motor_rpm (LrgMotorVehicle *self)
+{
+	LrgDriveReading shaft;
+
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), 0.0);
+
+	if (self->spec.power == LRG_MOTOR_POWER_COMBUSTION ||
+	    !lrg_drive_train_read (self->train, self->spec.power == LRG_MOTOR_POWER_ELECTRIC ? self->crank : self->input, &shaft))
+		return 0.0;
+	return fabs (shaft.speed) * 60.0 / (2.0 * G_PI);
+}
+
 LrgCombustion *
 lrg_motor_vehicle_get_engine (LrgMotorVehicle *self)
 {

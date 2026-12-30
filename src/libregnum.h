@@ -749,6 +749,7 @@
 #include "automotive/lrg-motor-vehicle-component.h"
 #include "automotive/lrg-combustion-sound.h"
 #include "automotive/lrg-tire-sound.h"
+#include "automotive/lrg-traction-sound.h"
 #include "automotive/lrg-vehicle-sound-component.h"
 #include "automotive/lrg-tire-marks-component.h"
 #include "automotive/lrg-tire-smoke-component.h"

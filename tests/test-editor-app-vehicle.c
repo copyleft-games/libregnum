@@ -440,6 +440,21 @@ test_systems (EditorAppFixture *f,
 /* ----- The panel ----- */
 
 static void
+check_sizes (LrgEditorVehiclePanel *panel)
+{
+	g_autoptr(LrgPaintList) list = lrg_paint_list_new ();
+	LrgEditorView           view;
+
+	lrg_editor_view_init_default (&view, 1280.0f, 720.0f);
+	g_assert_cmpuint (lrg_editor_vehicle_panel_paint (panel, list, lrg_theme_get_default (), &view, 0.0f, 0.0f, 1.0f), ==, 4);
+	lrg_editor_vehicle_panel_set_lines (panel, FALSE);
+	g_assert_false (lrg_editor_vehicle_panel_get_lines (panel));
+	g_assert_cmpuint (lrg_editor_vehicle_panel_paint (panel, list, lrg_theme_get_default (), &view, 0.0f, 0.0f, 1.0f), ==, 0);
+	lrg_editor_vehicle_panel_set_lines (panel, TRUE);
+	g_assert_true (lrg_editor_vehicle_panel_get_lines (panel));
+}
+
+static void
 test_panel (EditorAppFixture *f,
             gconstpointer     data)
 {
@@ -510,6 +525,20 @@ test_panel (EditorAppFixture *f,
 
 	g_assert_true (lrg_editor_app_activate_action (f->app, "vehicle.check"));
 	g_assert_cmpint (lrg_editor_vehicle_panel_get_page (panel), ==, LRG_EDITOR_VEHICLE_PAGE_CHECK);
+
+	/* the same by call, and the sizes beside the lines: two tracks, wheelbase and mass */
+	lrg_editor_vehicle_panel_set_page (panel, LRG_EDITOR_VEHICLE_PAGE_FILE);
+	g_assert_cmpint (lrg_editor_vehicle_panel_get_page (panel), ==, LRG_EDITOR_VEHICLE_PAGE_FILE);
+	efx_frames (f, 2);
+	check_sizes (panel);
+	{
+		g_autoptr(LrgEditorVehiclePanel) other = lrg_editor_vehicle_panel_new (f->app);
+
+		/* one more, that is in no window, changes nothing */
+		lrg_editor_vehicle_panel_set_page (other, LRG_EDITOR_VEHICLE_PAGE_ENGINE);
+		g_assert_true (lrg_editor_vehicle_panel_find (f->app) == panel);
+		g_assert_cmpint (lrg_editor_vehicle_panel_get_page (panel), ==, LRG_EDITOR_VEHICLE_PAGE_FILE);
+	}
 
 	/* another level, and one without a vehicle */
 	open_level (f, LEVEL ROAD);

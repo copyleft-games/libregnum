@@ -39,9 +39,12 @@ typedef struct _LrgVehicleSoundTireReading LrgVehicleSoundTireReading;
  * @load: -1 to 1, as lrg_combustion_sound_set() takes it
  * @running: whether it fires
  * @boost: bar that its turbocharger gives
+ * @motor_rpm: of the electric motor; 0 without one
+ * @motor_load: its torque as a share of the most it has, less than nothing when it brakes
  * @wind: m/s of the air past the body
  * @n_tires: how many sounds the tires have
- * @n_playing: how many sounds are heard in the level: engine, tires and wind
+ * @n_playing: how many sounds are heard in the level: engine, electric motor,
+ *   tires and wind
  *
  * What an #LrgVehicleSoundComponent last gave its sounds.
  *
@@ -53,6 +56,8 @@ struct _LrgVehicleSoundReading
 	gfloat   load;
 	gboolean running;
 	gfloat   boost;
+	gfloat   motor_rpm;
+	gfloat   motor_load;
 	gfloat   wind;
 	guint    n_tires;
 	guint    n_playing;
@@ -89,9 +94,9 @@ struct _LrgVehicleSoundTireReading
  * LrgVehicleSoundComponent:
  *
  * `vehicle-sound3d` in levels, on the entity of a #LrgMotorVehicleComponent or on one
- * below it. It plays the engine with its exhaust, the tires and the wind through the
- * `air-sound3d` of the level, as an #LrgCombustionSound and some #LrgTireSound. Without
- * an `air-sound3d` it is silent. It never changes what the vehicle does.
+ * below it. It plays the engine with its exhaust, the electric motor, the tires and
+ * the wind through the `air-sound3d` of the level, as an #LrgCombustionSound, an
+ * #LrgTractionSound and some #LrgTireSound. Without an `air-sound3d` it is silent. It never changes what the vehicle does.
  *
  * Since: 0.46
  */

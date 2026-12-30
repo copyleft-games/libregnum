@@ -95,7 +95,7 @@ The first four are needed; =lrg_traction_spec_init()= works out all others from 
 | =ohms= | ohm | from 0 | 0.1 for 60 kWh, or less |
 | =charge_power= | W | from 0 | 0.6 of =peak_power= |
 
-=LrgMotorReading= has =charge=, =motor_torque= and =battery_power= for gauges, and [[file:component.org][=motor-vehicle3d=]] the property =charge=. =lrg_motor_vehicle_set_charge()= fills or empties it.
+=LrgMotorReading= has =charge=, =motor_torque= and =battery_power= for gauges, and [[file:component.org][=motor-vehicle3d=]] the property =charge=. =lrg_motor_vehicle_set_charge()= fills or empties it, and =lrg_motor_vehicle_get_motor_rpm()= tells how fast the motor turns.
 
 ** Laws
 :PROPERTIES:
@@ -119,7 +119,6 @@ A few sums for each step; less than an engine.
 - Neither motor nor battery gets warm, and cold takes nothing from the battery.
 - It does not creep, and does not hold the car on a hill by itself.
 - Guesses: inertia, resistance, how it lets go near standstill and near full, and when a hybrid helps.
-- [[file:sound.org][=vehicle-sound3d=]] has no sound for the motor yet; tires and wind are there.
 
 ** Troubleshooting
 :PROPERTIES:
@@ -136,4 +135,5 @@ A few sums for each step; less than an engine.
 :END:
 - [[file:driveline.org][Drivelines]]
 - [[file:engine.org][Combustion engines]]
+- [[file:sound.org::#automotive-sound-motor][What the motor sounds like]]
 - [[file:../../guides/vehicle-recipes.org::#recipe-electric][A recipe for an electric car]] and [[file:../../guides/vehicle-recipes.org::#recipe-hybrid][for a hybrid]]

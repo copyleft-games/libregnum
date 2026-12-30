@@ -736,6 +736,7 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-vehicle-systems.h \
 	src/automotive/lrg-combustion-sound.h \
 	src/automotive/lrg-tire-sound.h \
+	src/automotive/lrg-traction-sound.h \
 	src/automotive/lrg-vehicle-sound-component.h \
 	src/automotive/lrg-tire-marks-component.h \
 	src/automotive/lrg-tire-smoke-component.h \
@@ -2084,6 +2085,7 @@ SOURCES := \
 	src/automotive/lrg-vehicle-systems.c \
 	src/automotive/lrg-combustion-sound.c \
 	src/automotive/lrg-tire-sound.c \
+	src/automotive/lrg-traction-sound.c \
 	src/automotive/lrg-vehicle-part.c \
 	src/automotive/lrg-vehicle-sound-component.c \
 	src/automotive/lrg-tire-marks-component.c \
