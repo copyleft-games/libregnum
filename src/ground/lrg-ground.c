@@ -1044,6 +1044,23 @@ _lrg_ground_get_pressed (LrgGround            *self,
 	return (h[0] * (1.0 - u) + h[1] * u) * (1.0 - v) + (h[2] * (1.0 - u) + h[3] * u) * v;
 }
 
+void
+_lrg_ground_get_tops (LrgGround *self,
+                      gint       x,
+                      gint       z,
+                      guint      n_x,
+                      guint      n_z,
+                      gfloat    *out)
+{
+	Column spare;
+	guint  i;
+	guint  k;
+
+	for (k = 0; k < n_z; k++)
+		for (i = 0; i < n_x; i++)
+			out[k * n_x + i] = (gfloat) top_of (see_column (self, x + (gint) i, z + (gint) k, &spare));
+}
+
 guint
 _lrg_ground_get_soil_at (LrgGround *self,
                          gdouble    x,

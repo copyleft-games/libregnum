@@ -1,0 +1,1138 @@
+/* lrg-ground-component.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Ground that gives in a level.
+ *
+ * Wheels ask the ground itself.  All other bodies meet heightfields: the area is cut into
+ * blocks, each a static body, and where a tile of the ground is another than it was its
+ * heights are changed in place.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "../physics/lrg-dynamics.h"
+#include "../physics/lrg-physics-shape.h"
+#include "../replay/lrg-sim-stateful.h"
+#include "../replay/lrg-state-buffer.h"
+#include "../save/lrg-save-context.h"
+#include "../save/lrg-saveable.h"
+#include "../substance/lrg-substance-parts.h"
+#include "../automotive/lrg-vehicle-systems.h"
+#include "../world3d/components/lrg-terrain-component-private.h"
+#include "../world3d/lrg-entity3d.h"
+#include "../world3d/lrg-world3d-physics-private.h"
+#include "../world3d/lrg-world3d.h"
+#include "lrg-ground-component.h"
+#include "lrg-ground-private.h"
+
+#define TILE        32          /* columns of a tile of LrgGround */
+#define BLOCK       64          /* columns along a side of a body, at least */
+#define MOST_BLOCKS 1024u
+#define MOST_SIDE   4096.0f     /* m */
+
+/* ==========================================================================
+ * LrgGroundPatchComponent
+ * ========================================================================== */
+
+struct _LrgGroundPatchComponent
+{
+	LrgComponent parent_instance;
+
+	LrgGroundSoilKind soil;
+	gfloat            depth;
+	gfloat            size[2];
+	gfloat            blend;
+};
+
+G_DEFINE_FINAL_TYPE (LrgGroundPatchComponent, lrg_ground_patch_component, LRG_TYPE_COMPONENT)
+
+enum
+{
+	PATCH_0,
+	PATCH_SOIL,
+	PATCH_DEPTH,
+	PATCH_SIZE_X,
+	PATCH_SIZE_Z,
+	PATCH_BLEND,
+	PATCH_N
+};
+
+static GParamSpec *patch_props[PATCH_N];
+
+static void
+lrg_ground_patch_component_get_property (GObject    *object,
+                                         guint       prop_id,
+                                         GValue     *value,
+                                         GParamSpec *pspec)
+{
+	LrgGroundPatchComponent *self = LRG_GROUND_PATCH_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PATCH_SOIL: g_value_set_enum (value, self->soil); break;
+	case PATCH_DEPTH: g_value_set_float (value, self->depth); break;
+	case PATCH_SIZE_X: g_value_set_float (value, self->size[0]); break;
+	case PATCH_SIZE_Z: g_value_set_float (value, self->size[1]); break;
+	case PATCH_BLEND: g_value_set_float (value, self->blend); break;
+	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_ground_patch_component_set_property (GObject      *object,
+                                         guint         prop_id,
+                                         const GValue *value,
+                                         GParamSpec   *pspec)
+{
+	LrgGroundPatchComponent *self = LRG_GROUND_PATCH_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PATCH_SOIL: self->soil = g_value_get_enum (value); break;
+	case PATCH_DEPTH: self->depth = g_value_get_float (value); break;
+	case PATCH_SIZE_X: self->size[0] = g_value_get_float (value); break;
+	case PATCH_SIZE_Z: self->size[1] = g_value_get_float (value); break;
+	case PATCH_BLEND: self->blend = g_value_get_float (value); break;
+	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static gboolean
+lrg_ground_patch_component_get_bounds (LrgComponent     *component,
+                                       LrgBoundingBox3D *out_local)
+{
+	LrgGroundPatchComponent *self = LRG_GROUND_PATCH_COMPONENT (component);
+
+	out_local->min.x = -0.5f * self->size[0];
+	out_local->max.x = 0.5f * self->size[0];
+	out_local->min.z = -0.5f * self->size[1];
+	out_local->max.z = 0.5f * self->size[1];
+	out_local->min.y = -self->depth;
+	out_local->max.y = 0.0f;
+	return TRUE;
+}
+
+static void
+lrg_ground_patch_component_class_init (LrgGroundPatchComponentClass *klass)
+{
+	GObjectClass     *object_class = G_OBJECT_CLASS (klass);
+	const GParamFlags rw = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS;
+
+	object_class->get_property = lrg_ground_patch_component_get_property;
+	object_class->set_property = lrg_ground_patch_component_set_property;
+	LRG_COMPONENT_CLASS (klass)->get_bounds = lrg_ground_patch_component_get_bounds;
+
+	/**
+	 * LrgGroundPatchComponent:soil:
+	 *
+	 * What it is.
+	 *
+	 * Since: 0.47
+	 */
+	patch_props[PATCH_SOIL] = g_param_spec_enum ("soil", NULL, "What it is", LRG_TYPE_GROUND_SOIL_KIND, LRG_GROUND_SOIL_MUD, rw);
+
+	/**
+	 * LrgGroundPatchComponent:depth:
+	 *
+	 * How thick it lies, in metres.
+	 *
+	 * Since: 0.47
+	 */
+	patch_props[PATCH_DEPTH] = g_param_spec_float ("depth", NULL, "How thick (m)", 0.0f, 50.0f, 0.3f, rw);
+
+	/**
+	 * LrgGroundPatchComponent:size-x:
+	 *
+	 * Metres along the x of its entity.
+	 *
+	 * Since: 0.47
+	 */
+	patch_props[PATCH_SIZE_X] = g_param_spec_float ("size-x", NULL, "Along x (m)", 0.0f, MOST_SIDE, 10.0f, rw);
+
+	/**
+	 * LrgGroundPatchComponent:size-z:
+	 *
+	 * Metres along the z of its entity.
+	 *
+	 * Since: 0.47
+	 */
+	patch_props[PATCH_SIZE_Z] = g_param_spec_float ("size-z", NULL, "Along z (m)", 0.0f, MOST_SIDE, 10.0f, rw);
+
+	/**
+	 * LrgGroundPatchComponent:blend:
+	 *
+	 * Metres inside its edge over which it gets as thick as it is.
+	 *
+	 * Since: 0.47
+	 */
+	patch_props[PATCH_BLEND] = g_param_spec_float ("blend", NULL, "Runs out over (m)", 0.0f, MOST_SIDE, 1.0f, rw);
+	g_object_class_install_properties (object_class, PATCH_N, patch_props);
+}
+
+static void
+lrg_ground_patch_component_init (LrgGroundPatchComponent *self)
+{
+	self->soil = LRG_GROUND_SOIL_MUD;
+	self->depth = 0.3f;
+	self->size[0] = self->size[1] = 10.0f;
+	self->blend = 1.0f;
+}
+
+LrgGroundPatchComponent *
+lrg_ground_patch_component_new (LrgGroundSoilKind soil,
+                                gfloat            depth)
+{
+	return g_object_new (LRG_TYPE_GROUND_PATCH_COMPONENT, "soil", soil, "depth", depth, NULL);
+}
+
+/* ==========================================================================
+ * LrgGroundComponent
+ * ========================================================================== */
+
+/* A patch as it lay when the level began */
+typedef struct
+{
+	guint   soil;
+	gdouble depth;
+	gdouble blend;
+	gdouble half[2];
+	gdouble at[2];
+	gdouble x[2];                /* where its x points, in the plane */
+	gdouble z[2];
+} Patch;
+
+typedef struct
+{
+	gint     column;
+	gint     row;
+	guint    revision;
+	gboolean seen;
+} Known;
+
+struct _LrgGroundComponent
+{
+	LrgComponent parent_instance;
+
+	/* as set */
+	gfloat            size[2];
+	gfloat            cell;
+	LrgGroundSoilKind soil;
+	gfloat            depth;
+	gchar            *terrain_name;
+	gboolean          solid;
+
+	LrgWorld3D          *world;    /* not owned */
+	LrgTerrainComponent *terrain;  /* weak */
+	LrgGround           *ground;
+	GArray              *patches;  /* Patch */
+	gdouble              height;
+	gint                 low[2];   /* of its first column */
+	gint                 high[2];  /* of its last */
+
+	guint                block;    /* columns along a side of a body */
+	guint                blocks[2];
+	GArray              *bodies;   /* guint, row by row */
+	GPtrArray           *shapes;   /* of those, or NULL */
+	gfloat               scale[2]; /* 1 / that of the terrain */
+	gfloat               stretch;  /* its scale upwards */
+	gfloat               origin[3];
+	GArray              *known;    /* Known: what the bodies have been told */
+	gboolean             refused;
+	GBytes              *saved;
+	gchar               *save_id;
+};
+
+static void lrg_ground_component_stateful_init (LrgSimStatefulInterface *iface);
+static void lrg_ground_component_saveable_init (LrgSaveableInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgGroundComponent, lrg_ground_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, lrg_ground_component_stateful_init)
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_ground_component_saveable_init))
+
+enum
+{
+	PROP_0,
+	PROP_SIZE_X,
+	PROP_SIZE_Z,
+	PROP_CELL,
+	PROP_SOIL,
+	PROP_DEPTH,
+	PROP_TERRAIN,
+	PROP_SOLID,
+	N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
+
+/* What is there by nature: the soil of the component, and the patches on it. */
+static void
+find_cover (gdouble         x,
+            gdouble         z,
+            LrgGroundCover *out,
+            gpointer        user_data)
+{
+	LrgGroundComponent *self = user_data;
+	const gdouble       more = 0.5 * lrg_ground_get_cell (self->ground);
+	gfloat              height = (gfloat) self->height;
+	guint               n = 0;
+	guint               i;
+
+	if (self->terrain != NULL)
+	{
+		LrgTerrainAsset *asset = lrg_terrain_component_get_asset (self->terrain);
+
+		/* it is not turned, or it would not have been taken: no ray is needed */
+		if (asset != NULL && lrg_terrain_asset_sample_height (asset, ((gfloat) x - self->origin[0]) * self->scale[0], ((gfloat) z - self->origin[2]) * self->scale[1], &height))
+			height = self->origin[1] + self->stretch * height;
+		else
+			height = (gfloat) self->height;
+	}
+	out->surface = height;
+	out->n_layers = 0;
+	/* past its edge there is nothing that gives */
+	if (x < self->low[0] * 2.0 * more - more || x > self->high[0] * 2.0 * more + more || z < self->low[1] * 2.0 * more - more || z > self->high[1] * 2.0 * more + more)
+		return;
+	if (self->depth > 0.0f)
+	{
+		out->soils[n] = self->soil;
+		out->thickness[n++] = self->depth;
+	}
+	for (i = 0; i < self->patches->len; i++)
+	{
+		const Patch  *patch = &g_array_index (self->patches, Patch, i);
+		const gdouble dx = x - patch->at[0];
+		const gdouble dz = z - patch->at[1];
+		const gdouble in_x = patch->half[0] - fabs (dx * patch->x[0] + dz * patch->x[1]);
+		const gdouble in_z = patch->half[1] - fabs (dx * patch->z[0] + dz * patch->z[1]);
+		const gdouble in = MIN (in_x, in_z);
+		gdouble       thick = patch->depth;
+
+		if (in <= 0.0)
+			continue;
+		if (in < patch->blend)
+		{
+			const gdouble u = in / patch->blend;
+
+			thick *= u * u * (3.0 - 2.0 * u);
+		}
+		if (thick < 1e-3)
+			continue;
+		if (n > 0 && out->soils[n - 1] == patch->soil)
+			out->thickness[n - 1] += thick;
+		else if (n < G_N_ELEMENTS (out->soils))
+		{
+			out->soils[n] = patch->soil;
+			out->thickness[n++] = thick;
+		}
+		else
+		{
+			/* no room for more kinds: it takes the place of the top one */
+			out->soils[n - 1] = patch->soil;
+			out->thickness[n - 1] += thick;
+		}
+	}
+	out->n_layers = n;
+}
+
+static gboolean
+is_wanted (LrgGroundComponent *self)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+
+	if (entity == NULL || self->refused || !lrg_component_get_enabled (LRG_COMPONENT (self)) || !lrg_entity3d_is_active_in_hierarchy (entity))
+		return FALSE;
+	/* it is there because it was put there: only a word against it switches it off */
+	return lrg_substance_part_get_state (G_OBJECT (entity), LRG_VEHICLE_SYSTEM_GROUND) != LRG_SUBSTANCE_SWITCH_OFF;
+}
+
+static void
+drop_bodies (LrgGroundComponent *self,
+             LrgDynamicsWorld   *physics)
+{
+	guint i;
+
+	if (physics != NULL && self->world != NULL)
+		for (i = 0; i < self->bodies->len; i++)
+			if (g_array_index (self->bodies, guint, i) != LRG_PHYSICS_NO_BODY)
+				_lrg_physics_body_destroy (self->world, physics, g_array_index (self->bodies, guint, i));
+	g_array_set_size (self->bodies, 0);
+	g_ptr_array_set_size (self->shapes, 0);
+	g_array_set_size (self->known, 0);
+}
+
+static void
+forget_ground (LrgGroundComponent *self)
+{
+	drop_bodies (self, self->world != NULL ? lrg_world3d_get_physics (self->world) : NULL);
+	if (self->terrain != NULL)
+		_lrg_terrain_component_set_cut (self->terrain, NULL, NULL);
+	g_clear_weak_pointer (&self->terrain);
+	g_clear_object (&self->ground);
+	g_array_set_size (self->patches, 0);
+}
+
+static void
+find_patches (LrgGroundComponent *self)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_GROUND_PATCH_COMPONENT);
+	guint                i;
+
+	for (i = 0; all != NULL && i < all->len; i++)
+	{
+		LrgGroundPatchComponent *is = g_ptr_array_index (all, i);
+		LrgEntity3D             *entity = lrg_component_get_entity (LRG_COMPONENT (is));
+		gfloat                   m[16];
+		gdouble                  sizes[2];
+		Patch                    patch;
+
+		if (entity == NULL || !lrg_component_get_enabled (LRG_COMPONENT (is)) || !lrg_entity3d_is_active_in_hierarchy (entity))
+			continue;
+		lrg_entity3d_get_world_matrix (entity, m);
+		sizes[0] = sqrt ((gdouble) m[0] * m[0] + (gdouble) m[2] * m[2]);
+		sizes[1] = sqrt ((gdouble) m[8] * m[8] + (gdouble) m[10] * m[10]);
+		if (!(sizes[0] > 1e-6) || !(sizes[1] > 1e-6))
+			continue;
+		patch.soil = is->soil;
+		patch.depth = is->depth;
+		patch.blend = is->blend;
+		patch.half[0] = 0.5 * is->size[0] * sizes[0];
+		patch.half[1] = 0.5 * is->size[1] * sizes[1];
+		patch.at[0] = m[12];
+		patch.at[1] = m[14];
+		patch.x[0] = m[0] / sizes[0];
+		patch.x[1] = m[2] / sizes[0];
+		patch.z[0] = m[8] / sizes[1];
+		patch.z[1] = m[10] / sizes[1];
+		g_array_append_val (self->patches, patch);
+	}
+}
+
+static LrgTerrainComponent *
+find_terrain (LrgGroundComponent *self)
+{
+	g_autoptr(GPtrArray) all = NULL;
+	guint                i;
+
+	if (self->terrain_name == NULL || *self->terrain_name == '\0')
+		return NULL;
+	all = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_TERRAIN_COMPONENT);
+	for (i = 0; all != NULL && i < all->len; i++)
+	{
+		LrgEntity3D *entity = lrg_component_get_entity (g_ptr_array_index (all, i));
+
+		if (entity != NULL && g_strcmp0 (lrg_entity3d_get_name (entity), self->terrain_name) == 0 &&
+		    lrg_terrain_component_get_asset (g_ptr_array_index (all, i)) != NULL)
+			return g_ptr_array_index (all, i);
+	}
+	g_warning ("ground3d: no terrain is called '%s': the ground is flat", self->terrain_name);
+	return NULL;
+}
+
+static gboolean
+ensure_ground (LrgGroundComponent *self)
+{
+	LrgTerrainComponent *terrain;
+	gfloat               place[3];
+	gdouble              low[2];
+	gdouble              high[2];
+	guint                i;
+
+	if (self->ground != NULL)
+		return TRUE;
+	if (self->world == NULL || !is_wanted (self))
+		return FALSE;
+	{
+		/* a second one would fight with the first for every wheel */
+		g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_GROUND_COMPONENT);
+
+		for (i = 0; all != NULL && i < all->len; i++)
+			if (g_ptr_array_index (all, i) != self && LRG_GROUND_COMPONENT (g_ptr_array_index (all, i))->ground != NULL)
+			{
+				g_warning ("ground3d: the level has one already");
+				self->refused = TRUE;
+				return FALSE;
+			}
+	}
+	lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (self)), place);
+	self->height = place[1];
+	for (i = 0; i < 2u; i++)
+	{
+		low[i] = place[2u * i] - 0.5 * self->size[i];
+		high[i] = place[2u * i] + 0.5 * self->size[i];
+	}
+	terrain = find_terrain (self);
+	if (terrain != NULL)
+	{
+		if (_lrg_terrain_component_set_cut (terrain, low, high))
+		{
+			gfloat m[16];
+
+			g_set_weak_pointer (&self->terrain, terrain);
+			lrg_entity3d_get_world_matrix (lrg_component_get_entity (LRG_COMPONENT (terrain)), m);
+			self->scale[0] = 1.0f / m[0];
+			self->scale[1] = 1.0f / m[10];
+			self->stretch = m[5];
+			memcpy (self->origin, m + 12, sizeof self->origin);
+		}
+		else
+			g_warning ("ground3d: the terrain '%s' is turned, or not there: the ground is flat", self->terrain_name);
+	}
+	/* 0.1 is not 0.1 in a float */
+	self->ground = lrg_ground_new (floor (self->cell * 1e6 + 0.5) * 1e-6);
+	for (i = LRG_GROUND_SOIL_SAND; i <= LRG_GROUND_SOIL_SNOW; i++)
+	{
+		LrgGroundSoil soil;
+
+		lrg_ground_soil_init (&soil, i);
+		(void) lrg_ground_add_soil (self->ground, &soil, NULL, NULL);
+	}
+	for (i = 0; i < 2u; i++)
+	{
+		self->low[i] = (gint) floor (low[i] / lrg_ground_get_cell (self->ground) + 0.5);
+		self->high[i] = MAX ((gint) floor (high[i] / lrg_ground_get_cell (self->ground) + 0.5), self->low[i] + 1);
+	}
+	find_patches (self);
+	lrg_ground_set_cover_func (self->ground, find_cover, self, NULL);
+	return TRUE;
+}
+
+/* One that could not be made has none. */
+static void
+drop_shape (gpointer shape)
+{
+	if (shape != NULL)
+		g_object_unref (shape);
+}
+
+/* ---- its bodies ---- */
+
+/* Only the rectangle that is another is told: that is what costs, and what sleeps beside it
+ * sleeps on. */
+static void
+tell_block (LrgGroundComponent *self,
+            LrgDynamicsWorld   *physics,
+            guint               body,
+            LrgPhysicsShape    *shape,
+            const gint         *first,
+            const gint         *a,
+            const gint         *b,
+            gfloat             *heights)
+{
+	const guint at[2] = { (guint) (a[0] - first[0]), (guint) (a[1] - first[1]) };
+	const guint n[2] = { (guint) (b[0] - a[0] + 1), (guint) (b[1] - a[1] + 1) };
+	guint       low[2] = { G_MAXUINT, G_MAXUINT };
+	guint       high[2] = { 0, 0 };
+	guint       x;
+	guint       z;
+
+	_lrg_ground_get_tops (self->ground, a[0], a[1], n[0], n[1], heights);
+	for (z = 0; z < n[1]; z++)
+		for (x = 0; x < n[0]; x++)
+			if (heights[z * n[0] + x] != lrg_physics_shape_get_heightfield_height (shape, at[0] + x, at[1] + z))
+			{
+				low[0] = MIN (low[0], x);
+				low[1] = MIN (low[1], z);
+				high[0] = MAX (high[0], x);
+				high[1] = MAX (high[1], z);
+			}
+	if (low[0] == G_MAXUINT)
+		return;
+	/* the rows of it one after the other */
+	for (z = low[1]; z <= high[1]; z++)
+		memmove (heights + (gsize) (z - low[1]) * (high[0] - low[0] + 1u), heights + (gsize) z * n[0] + low[0], (high[0] - low[0] + 1u) * sizeof *heights);
+	(void) lrg_dynamics_world_set_heights (physics, body, at[0] + low[0], at[1] + low[1], high[0] - low[0] + 1u, high[1] - low[1] + 1u,
+	                                       heights, (high[0] - low[0] + 1u) * (high[1] - low[1] + 1u), NULL);
+}
+
+/* Tells the bodies the heights of columns, @high too. */
+static void
+tell_heights (LrgGroundComponent *self,
+              LrgDynamicsWorld   *physics,
+              const gint         *low,
+              const gint         *high)
+{
+	const gint           side = (gint) self->block;
+	g_autofree gfloat   *heights = NULL;
+	const gint           from[2] = { MAX (low[0], self->low[0]), MAX (low[1], self->low[1]) };
+	const gint           to[2] = { MIN (high[0], self->high[0]), MIN (high[1], self->high[1]) };
+	gint                 bx;
+	gint                 bz;
+
+	if (from[0] > to[0] || from[1] > to[1] || self->bodies->len == 0)
+		return;
+	heights = g_new (gfloat, (gsize) (MIN (to[0] - from[0], side) + 1) * (MIN (to[1] - from[1], side) + 1));
+	/* a column on the edge of a block is in both */
+	for (bz = MAX (from[1] - self->low[1] - 1, 0) / side; bz < (gint) self->blocks[1] && bz * side <= to[1] - self->low[1]; bz++)
+		for (bx = MAX (from[0] - self->low[0] - 1, 0) / side; bx < (gint) self->blocks[0] && bx * side <= to[0] - self->low[0]; bx++)
+		{
+			const gint  first[2] = { self->low[0] + bx * side, self->low[1] + bz * side };
+			const gint  a[2] = { MAX (from[0], first[0]), MAX (from[1], first[1]) };
+			const gint  b[2] = { MIN (to[0], first[0] + side), MIN (to[1], first[1] + side) };
+			const guint body = g_array_index (self->bodies, guint, (guint) bz * self->blocks[0] + (guint) bx);
+
+			if (a[0] > b[0] || a[1] > b[1] || body == LRG_PHYSICS_NO_BODY)
+				continue;
+			tell_block (self, physics, body, g_ptr_array_index (self->shapes, (guint) bz * self->blocks[0] + (guint) bx), first, a, b, heights);
+		}
+}
+
+static void
+tell_tile (LrgGroundComponent *self,
+           LrgDynamicsWorld   *physics,
+           gint                column,
+           gint                row)
+{
+	const gint low[2] = { column, row };
+	const gint high[2] = { column + TILE - 1, row + TILE - 1 };
+
+	tell_heights (self, physics, low, high);
+}
+
+/* Finds the tiles that are others than the bodies know, or takes @all for such. */
+static void
+tell_changes (LrgGroundComponent *self,
+              LrgDynamicsWorld   *physics,
+              gboolean            all)
+{
+	g_autoptr(GArray) before = NULL;
+	gint              column;
+	gint              row;
+	guint             revision;
+	guint             i;
+	guint             k = 0;
+
+	if (self->bodies->len == 0)
+		return;
+	/* Both lists are in the order of z and then x. */
+	before = g_steal_pointer (&self->known);
+	self->known = g_array_new (FALSE, FALSE, sizeof (Known));
+	for (i = 0; lrg_ground_get_tile (self->ground, i, &column, &row, &revision); i++)
+	{
+		const Known now = { column, row, revision, TRUE };
+		gboolean    same = FALSE;
+
+		while (k < before->len)
+		{
+			const Known *was = &g_array_index (before, Known, k);
+
+			if (was->row > row || (was->row == row && was->column > column))
+				break;
+			k++;
+			if (was->row == row && was->column == column)
+			{
+				same = was->revision == revision && !all;
+				break;
+			}
+			/* it is natural again */
+			tell_tile (self, physics, was->column, was->row);
+		}
+		if (!same)
+			tell_tile (self, physics, column, row);
+		g_array_append_val (self->known, now);
+	}
+	for (; k < before->len; k++)
+		tell_tile (self, physics, g_array_index (before, Known, k).column, g_array_index (before, Known, k).row);
+}
+
+static void
+build_bodies (LrgGroundComponent *self,
+              LrgDynamicsWorld   *physics)
+{
+	LrgEntity3D       *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	const gfloat       turn[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	const gfloat       cell = (gfloat) lrg_ground_get_cell (self->ground);
+	g_autofree gfloat *heights = NULL;
+	LrgPhysicsBodyDesc desc;
+	guint              i;
+	guint              x;
+	guint              z;
+
+	for (self->block = BLOCK;; self->block *= 2u)
+	{
+		for (i = 0; i < 2u; i++)
+			self->blocks[i] = ((guint) (self->high[i] - self->low[i]) + self->block - 1u) / self->block;
+		if ((guint64) self->blocks[0] * self->blocks[1] <= MOST_BLOCKS)
+			break;
+	}
+	_lrg_physics_body_desc_init (&desc);
+	desc.kind = LRG_DYNAMICS_BODY_STATIC;
+	desc.friction = 0.6f;
+	heights = g_new (gfloat, (gsize) (self->block + 1u) * (self->block + 1u));
+	for (z = 0; z < self->blocks[1]; z++)
+		for (x = 0; x < self->blocks[0]; x++)
+		{
+			const gint                 first[2] = { self->low[0] + (gint) (x * self->block), self->low[1] + (gint) (z * self->block) };
+			const guint                n[2] = { MIN (self->block, (guint) (self->high[0] - first[0])) + 1u, MIN (self->block, (guint) (self->high[1] - first[1])) + 1u };
+			const gfloat               place[3] = { (gfloat) (first[0] * lrg_ground_get_cell (self->ground)), 0.0f, (gfloat) (first[1] * lrg_ground_get_cell (self->ground)) };
+			g_autoptr(LrgPhysicsShape) shape = NULL;
+			g_autoptr(GError)          error = NULL;
+			guint                      body = LRG_PHYSICS_NO_BODY;
+
+			_lrg_ground_get_tops (self->ground, first[0], first[1], n[0], n[1], heights);
+			shape = lrg_physics_shape_new_heightfield (heights, n[0] * n[1], n[0], n[1], cell, 1.0f, cell, &error);
+			if (shape != NULL)
+				body = _lrg_physics_body_create (self->world, physics, entity, shape, &desc);
+			else
+				g_warning ("ground3d: %s", error->message);
+			if (body != LRG_PHYSICS_NO_BODY)
+				(void) lrg_dynamics_world_set_pose (physics, body, place, turn, NULL);
+			g_array_append_val (self->bodies, body);
+			g_ptr_array_add (self->shapes, g_steal_pointer (&shape));
+		}
+	/* they have the heights as they are: so remember those */
+	for (i = 0;; i++)
+	{
+		Known now;
+
+		now.seen = TRUE;
+		if (!lrg_ground_get_tile (self->ground, i, &now.column, &now.row, &now.revision))
+			break;
+		g_array_append_val (self->known, now);
+	}
+}
+
+/* ---- steps ---- */
+
+static void
+put_saved (LrgGroundComponent *self)
+{
+	g_autoptr(GBytes)         bytes = g_steal_pointer (&self->saved);
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (bytes);
+	g_autoptr(GError)         error = NULL;
+
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self), buffer, &error))
+		g_warning ("ground3d: what was saved does not fit: %s", error->message);
+}
+
+static void
+client_physics_changed (GObject          *client,
+                        LrgDynamicsWorld *before,
+                        LrgDynamicsWorld *now)
+{
+	(void) now;
+	drop_bodies (LRG_GROUND_COMPONENT (client), before);
+}
+
+static void
+client_pre_step (GObject          *client,
+                 LrgDynamicsWorld *physics,
+                 gfloat            dt)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (client);
+
+	(void) dt;
+	if (!is_wanted (self))
+	{
+		if (self->ground != NULL)
+			forget_ground (self);
+		return;
+	}
+	if (!ensure_ground (self))
+		return;
+	if (self->saved != NULL)
+		put_saved (self);
+	if (self->solid && self->bodies->len == 0)
+		build_bodies (self, physics);
+	else if (!self->solid && self->bodies->len > 0)
+		drop_bodies (self, physics);
+	/* what tools and scripts did since the last step */
+	tell_changes (self, physics, FALSE);
+}
+
+static void
+client_post_step (GObject          *client,
+                  LrgDynamicsWorld *physics,
+                  gfloat            dt)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (client);
+
+	if (self->ground == NULL)
+		return;
+	(void) lrg_ground_step (self->ground, dt);
+	tell_changes (self, physics, FALSE);
+}
+
+static const LrgPhysicsClientClass ground_client = {
+	client_physics_changed,
+	client_pre_step,
+	client_post_step,
+	NULL
+};
+
+static void
+lrg_ground_component_world_entered (LrgComponent *component,
+                                    LrgWorld3D   *world)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (component);
+
+	self->world = world;
+	self->refused = FALSE;
+	_lrg_world3d_physics_add_client (world, G_OBJECT (self), LRG_PHYSICS_CLIENT_COLLIDER, &ground_client);
+}
+
+static void
+lrg_ground_component_world_exited (LrgComponent *component,
+                                   LrgWorld3D   *world)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (component);
+
+	forget_ground (self);
+	_lrg_world3d_physics_remove_client (world, G_OBJECT (self));
+	self->world = NULL;
+}
+
+/* ---- saving ---- */
+
+static const gchar *
+lrg_ground_component_get_state_id (LrgSimStateful *stateful)
+{
+	(void) stateful;
+	return "ground3d";
+}
+
+static void
+lrg_ground_component_save_state (LrgSimStateful *stateful,
+                                 LrgStateBuffer *buffer)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (stateful);
+	const gboolean      there = ensure_ground (self);
+
+	lrg_state_buffer_write_boolean (buffer, there);
+	if (there)
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->ground), buffer);
+}
+
+static gboolean
+lrg_ground_component_load_state (LrgSimStateful  *stateful,
+                                 LrgStateBuffer  *buffer,
+                                 GError         **error)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (stateful);
+	const gboolean      there = lrg_state_buffer_read_boolean (buffer);
+
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	if (there != ensure_ground (self))
+	{
+		g_set_error (error, LRG_GROUND_ERROR, LRG_GROUND_ERROR_STATE, "The ground is %s in what was saved, and here it is not so",
+		             there ? "there" : "switched off");
+		return FALSE;
+	}
+	if (!there)
+		return TRUE;
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->ground), buffer, error))
+		return FALSE;
+	if (lrg_world3d_get_physics (self->world) != NULL)
+		tell_changes (self, lrg_world3d_get_physics (self->world), TRUE);
+	return TRUE;
+}
+
+static void
+lrg_ground_component_stateful_init (LrgSimStatefulInterface *iface)
+{
+	iface->get_state_id = lrg_ground_component_get_state_id;
+	iface->save_state = lrg_ground_component_save_state;
+	iface->load_state = lrg_ground_component_load_state;
+}
+
+static const gchar *
+lrg_ground_component_get_save_id (LrgSaveable *saveable)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (saveable);
+	LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (saveable));
+
+	if (entity == NULL)
+		return "ground";
+	g_free (self->save_id);
+	self->save_id = g_strconcat ("ground-", lrg_entity3d_ensure_guid (entity), NULL);
+	return self->save_id;
+}
+
+static gboolean
+lrg_ground_component_save (LrgSaveable     *saveable,
+                           LrgSaveContext  *context,
+                           GError         **error)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (saveable);
+	g_autoptr(GBytes)   bytes = NULL;
+	g_autofree gchar   *text = NULL;
+	gconstpointer       data;
+	gsize               size;
+
+	(void) error;
+	if (self->saved != NULL)
+		bytes = g_bytes_ref (self->saved);
+	else
+	{
+		g_autoptr(LrgStateBuffer) buffer = NULL;
+
+		if (!ensure_ground (self))
+			return TRUE;
+		buffer = lrg_state_buffer_new ();
+		lrg_ground_component_save_state (LRG_SIM_STATEFUL (self), buffer);
+		bytes = lrg_state_buffer_to_bytes (buffer);
+	}
+	data = g_bytes_get_data (bytes, &size);
+	text = g_base64_encode (data, size);
+	lrg_save_context_write_string (context, "ground", text);
+	return TRUE;
+}
+
+static gboolean
+lrg_ground_component_load (LrgSaveable     *saveable,
+                           LrgSaveContext  *context,
+                           GError         **error)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (saveable);
+	const gchar        *text = lrg_save_context_read_string (context, "ground", NULL);
+	guchar             *data;
+	gsize               size;
+
+	(void) error;
+	/* a game that was saved without it finds it as it was by nature */
+	if (text == NULL)
+		return TRUE;
+	data = g_base64_decode (text, &size);
+	g_clear_pointer (&self->saved, g_bytes_unref);
+	self->saved = g_bytes_new_take (data, size);
+	return TRUE;
+}
+
+static void
+lrg_ground_component_saveable_init (LrgSaveableInterface *iface)
+{
+	iface->get_save_id = lrg_ground_component_get_save_id;
+	iface->save = lrg_ground_component_save;
+	iface->load = lrg_ground_component_load;
+}
+
+/* ---- the class ---- */
+
+static void
+lrg_ground_component_get_property (GObject    *object,
+                                   guint       prop_id,
+                                   GValue     *value,
+                                   GParamSpec *pspec)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PROP_SIZE_X: g_value_set_float (value, self->size[0]); break;
+	case PROP_SIZE_Z: g_value_set_float (value, self->size[1]); break;
+	case PROP_CELL: g_value_set_float (value, self->cell); break;
+	case PROP_SOIL: g_value_set_enum (value, self->soil); break;
+	case PROP_DEPTH: g_value_set_float (value, self->depth); break;
+	case PROP_TERRAIN: g_value_set_string (value, self->terrain_name); break;
+	case PROP_SOLID: g_value_set_boolean (value, self->solid); break;
+	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_ground_component_set_property (GObject      *object,
+                                   guint         prop_id,
+                                   const GValue *value,
+                                   GParamSpec   *pspec)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PROP_SIZE_X: self->size[0] = g_value_get_float (value); break;
+	case PROP_SIZE_Z: self->size[1] = g_value_get_float (value); break;
+	case PROP_CELL: self->cell = g_value_get_float (value); break;
+	case PROP_SOIL: self->soil = g_value_get_enum (value); break;
+	case PROP_DEPTH: self->depth = g_value_get_float (value); break;
+	case PROP_TERRAIN:
+		g_free (self->terrain_name);
+		self->terrain_name = g_value_dup_string (value);
+		break;
+	case PROP_SOLID:
+		/* the ground stays, only its bodies go */
+		self->solid = g_value_get_boolean (value);
+		return;
+	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
+	}
+	/* another ground: it is made anew */
+	self->refused = FALSE;
+	if (self->ground != NULL)
+		forget_ground (self);
+}
+
+static gboolean
+lrg_ground_component_get_bounds (LrgComponent     *component,
+                                 LrgBoundingBox3D *out_local)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (component);
+
+	out_local->min.x = -0.5f * self->size[0];
+	out_local->max.x = 0.5f * self->size[0];
+	out_local->min.z = -0.5f * self->size[1];
+	out_local->max.z = 0.5f * self->size[1];
+	out_local->min.y = -self->depth;
+	out_local->max.y = 0.0f;
+	return TRUE;
+}
+
+static void
+lrg_ground_component_finalize (GObject *object)
+{
+	LrgGroundComponent *self = LRG_GROUND_COMPONENT (object);
+
+	forget_ground (self);
+	g_array_unref (self->patches);
+	g_array_unref (self->bodies);
+	g_ptr_array_unref (self->shapes);
+	g_array_unref (self->known);
+	g_clear_pointer (&self->saved, g_bytes_unref);
+	g_free (self->terrain_name);
+	g_free (self->save_id);
+	G_OBJECT_CLASS (lrg_ground_component_parent_class)->finalize (object);
+}
+
+static void
+lrg_ground_component_class_init (LrgGroundComponentClass *klass)
+{
+	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
+	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
+	const GParamFlags  rw = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS;
+
+	object_class->get_property = lrg_ground_component_get_property;
+	object_class->set_property = lrg_ground_component_set_property;
+	object_class->finalize = lrg_ground_component_finalize;
+	component_class->world_entered = lrg_ground_component_world_entered;
+	component_class->world_exited = lrg_ground_component_world_exited;
+	component_class->get_bounds = lrg_ground_component_get_bounds;
+	(void) lrg_vehicle_system_list ();
+
+	/**
+	 * LrgGroundComponent:size-x:
+	 *
+	 * Metres along x.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_SIZE_X] = g_param_spec_float ("size-x", NULL, "Along x (m)", 1.0f, MOST_SIDE, 50.0f, rw);
+
+	/**
+	 * LrgGroundComponent:size-z:
+	 *
+	 * Metres along z.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_SIZE_Z] = g_param_spec_float ("size-z", NULL, "Along z (m)", 1.0f, MOST_SIDE, 50.0f, rw);
+
+	/**
+	 * LrgGroundComponent:cell:
+	 *
+	 * Metres between its columns: how fine ruts are.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_CELL] = g_param_spec_float ("cell", NULL, "Between columns (m)", 0.02f, 2.0f, 0.1f, rw);
+
+	/**
+	 * LrgGroundComponent:soil:
+	 *
+	 * What lies everywhere in it, below the patches.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_SOIL] = g_param_spec_enum ("soil", NULL, "What lies everywhere", LRG_TYPE_GROUND_SOIL_KIND, LRG_GROUND_SOIL_LOAM, rw);
+
+	/**
+	 * LrgGroundComponent:depth:
+	 *
+	 * How thick that is over the hard floor, in metres; 0: only what patches bring.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_DEPTH] = g_param_spec_float ("depth", NULL, "How thick (m)", 0.0f, 50.0f, 0.5f, rw);
+
+	/**
+	 * LrgGroundComponent:terrain:
+	 *
+	 * The name of the entity with the terrain that it follows; empty: it is flat.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_TERRAIN] = g_param_spec_string ("terrain", NULL, "Entity with the terrain", NULL, rw);
+
+	/**
+	 * LrgGroundComponent:solid:
+	 *
+	 * Whether it bears bodies.  Wheels find it by its bodies too.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_SOLID] = g_param_spec_boolean ("solid", NULL, "Bears bodies", TRUE, rw);
+	g_object_class_install_properties (object_class, N_PROPS, properties);
+}
+
+static void
+lrg_ground_component_init (LrgGroundComponent *self)
+{
+	self->size[0] = self->size[1] = 50.0f;
+	self->cell = 0.1f;
+	self->soil = LRG_GROUND_SOIL_LOAM;
+	self->depth = 0.5f;
+	self->solid = TRUE;
+	self->patches = g_array_new (FALSE, FALSE, sizeof (Patch));
+	self->bodies = g_array_new (FALSE, FALSE, sizeof (guint));
+	self->known = g_array_new (FALSE, FALSE, sizeof (Known));
+	self->shapes = g_ptr_array_new_with_free_func (drop_shape);
+}
+
+LrgGroundComponent *
+lrg_ground_component_new (gfloat size_x,
+                          gfloat size_z)
+{
+	return g_object_new (LRG_TYPE_GROUND_COMPONENT, "size-x", size_x, "size-z", size_z, NULL);
+}
+
+LrgGround *
+lrg_ground_component_get_ground (LrgGroundComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_GROUND_COMPONENT (self), NULL);
+	return ensure_ground (self) ? self->ground : NULL;
+}
+
+gboolean
+lrg_ground_component_get_area (LrgGroundComponent *self,
+                               gdouble            *low_x,
+                               gdouble            *low_z,
+                               gdouble            *high_x,
+                               gdouble            *high_z)
+{
+	gdouble cell;
+
+	g_return_val_if_fail (LRG_IS_GROUND_COMPONENT (self), FALSE);
+	if (!ensure_ground (self))
+		return FALSE;
+	cell = lrg_ground_get_cell (self->ground);
+	if (low_x != NULL)
+		*low_x = self->low[0] * cell;
+	if (low_z != NULL)
+		*low_z = self->low[1] * cell;
+	if (high_x != NULL)
+		*high_x = self->high[0] * cell;
+	if (high_z != NULL)
+		*high_z = self->high[1] * cell;
+	return TRUE;
+}
+
+void
+lrg_ground_component_reset (LrgGroundComponent *self)
+{
+	g_return_if_fail (LRG_IS_GROUND_COMPONENT (self));
+	if (self->ground != NULL)
+		lrg_ground_clear (self->ground);
+}

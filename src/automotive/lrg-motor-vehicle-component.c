@@ -26,6 +26,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "../world3d/lrg-world3d.h"
+#include "../ground/lrg-ground-component.h"
 #include "lrg-motor-vehicle-component.h"
 
 #define STATE_VERSION 1
@@ -58,6 +59,7 @@ struct _LrgMotorVehicleComponent
 	gchar              *path;
 	gchar              *aids;
 	LrgVehiclePreset    preset;
+	gboolean             sinks;       /* into ground that gives */
 	gboolean            running;
 	LrgMotorControls    controls;
 	LrgGearboxMode      mode;
@@ -153,6 +155,13 @@ feel_surface (LrgMotorVehicle *vehicle,
 	LrgEntity3D              *entity = self->home != NULL ? lrg_world3d_find_body_entity (self->home, hit->body) : NULL;
 
 	(void) vehicle;
+	if (entity != NULL && self->sinks)
+	{
+		LrgComponent *gives = lrg_entity3d_get_component (entity, LRG_TYPE_GROUND_COMPONENT);
+
+		if (gives != NULL)
+			ground->soil = lrg_ground_component_get_ground (LRG_GROUND_COMPONENT (gives));
+	}
 	for (; entity != NULL; entity = lrg_entity3d_get_parent (entity))
 	{
 		LrgComponent *is = lrg_entity3d_get_component (entity, LRG_TYPE_DRIVE_SURFACE_COMPONENT);
@@ -255,6 +264,17 @@ ask_switches (LrgMotorVehicleComponent *self)
 	fuel = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_FUEL);
 	wears = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_TIRE_WEAR);
 	warms = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_TIRE_HEAT);
+	{
+		/* on until somebody says no: here, or by the preset, or in the level */
+		LrgSubstanceParts *own = thing != NULL ? lrg_substance_parts_peek (thing) : NULL;
+		LrgSubstanceSwitch says = own != NULL ? lrg_substance_parts_get (own, LRG_VEHICLE_SYSTEM_GROUND) : LRG_SUBSTANCE_SWITCH_UNSAID;
+
+		if (says == LRG_SUBSTANCE_SWITCH_UNSAID)
+			says = lrg_vehicle_preset_has (self->preset, LRG_VEHICLE_SYSTEM_GROUND);
+		if (says == LRG_SUBSTANCE_SWITCH_UNSAID)
+			says = lrg_substance_part_get_state (thing, LRG_VEHICLE_SYSTEM_GROUND);
+		self->sinks = says != LRG_SUBSTANCE_SWITCH_OFF;
+	}
 	lrg_motor_vehicle_set_uses_fuel (self->vehicle, fuel);
 	lrg_motor_vehicle_get_spec (self->vehicle, &spec);
 	for (i = 0; i < spec.n_axles * 2; i++)

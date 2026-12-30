@@ -3163,12 +3163,17 @@ typedef struct
 	gfloat        n[3];
 } RayTriCtx;
 
+/* How far beside a triangle of a heightfield a ray may go when nothing else is hit, as a part
+ * of its size: what rounding does to a float some hundred cells from the origin. */
+#define HF_RAY_SLACK 2e-4f
+
 /* Two-sided Moller-Trumbore; on a closer hit stores t, the triangle and
  * the normal facing the ray. */
 static gboolean
-ray_triangle (RayTriCtx    *ctx,
-              guint         id,
-              const gfloat *v)
+ray_triangle_within (RayTriCtx    *ctx,
+                     guint         id,
+                     const gfloat *v,
+                     gfloat        slack)
 {
 	gfloat e1[3];
 	gfloat e2[3];
@@ -3190,11 +3195,11 @@ ray_triangle (RayTriCtx    *ctx,
 	inv = 1.0f / det;
 	v3_sub (s, ctx->o, &v[0]);
 	u = v3_dot (s, p) * inv;
-	if (u < 0.0f || u > 1.0f)
+	if (u < -slack || u > 1.0f + slack)
 		return FALSE;
 	v3_cross (q, s, e1);
 	w = v3_dot (ctx->d, q) * inv;
-	if (w < 0.0f || u + w > 1.0f)
+	if (w < -slack || u + w > 1.0f + slack)
 		return FALSE;
 	t = v3_dot (e2, q) * inv;
 	if (t < 0.0f || t >= ctx->best)
@@ -3209,6 +3214,14 @@ ray_triangle (RayTriCtx    *ctx,
 		ctx->n[2] = -ctx->n[2];
 	}
 	return TRUE;
+}
+
+static gboolean
+ray_triangle (RayTriCtx    *ctx,
+              guint         id,
+              const gfloat *v)
+{
+	return ray_triangle_within (ctx, id, v, 0.0f);
 }
 
 /* Slab test of a ray against an AABB: entry/exit t, FALSE on a miss. */
@@ -3319,7 +3332,10 @@ ray_mesh (LrgPhysicsShape *self,
 }
 
 /* Ray vs heightfield: walk the cells under the ray with a 2D DDA and test
- * their two triangles; the first cell with a hit holds the closest hit. */
+ * their two triangles; the first cell with a hit holds the closest hit.
+ *
+ * Rounding can put a ray that goes through a corner or an edge beside every triangle there.
+ * Such a near miss is remembered, and counts when nothing else is hit. */
 static gboolean
 ray_heightfield (LrgPhysicsShape *self,
                  RayTriCtx       *ctx)
@@ -3341,11 +3357,19 @@ ray_heightfield (LrgPhysicsShape *self,
 	guint guard;
 	gfloat sx;
 	gfloat sz;
+	RayTriCtx near_miss;
+	gboolean nearly;
 
+	nearly = FALSE;
 	v3_copy (mn, self->bmin);
 	v3_copy (mx, self->bmax);
 	mn[1] -= 1e-3f;
 	mx[1] += 1e-3f;
+	/* its rim too, or a ray could pass between two that lie side by side */
+	mn[0] -= HF_RAY_SLACK * self->hf_scale[0];
+	mx[0] += HF_RAY_SLACK * self->hf_scale[0];
+	mn[2] -= HF_RAY_SLACK * self->hf_scale[2];
+	mx[2] += HF_RAY_SLACK * self->hf_scale[2];
 	if (!ray_aabb (ctx->o, ctx->d, mn, mx, &t0, &t1, &ax))
 		return FALSE;
 	t0 = MAX (t0, 0.0f);
@@ -3375,9 +3399,15 @@ ray_heightfield (LrgPhysicsShape *self,
 		{
 			gfloat v[9];
 
-			if (hf_triangle (self, (guint)cx, (guint)cz, half, v)
-			    && ray_triangle (ctx, ((guint)cz * (self->hf_nx - 1) + (guint)cx) * 2 + half, v))
+			if (!hf_triangle (self, (guint)cx, (guint)cz, half, v))
+				continue;
+			if (ray_triangle (ctx, ((guint)cz * (self->hf_nx - 1) + (guint)cx) * 2 + half, v))
 				hit = TRUE;
+			else if (!nearly)
+			{
+				near_miss = *ctx;
+				nearly = ray_triangle_within (&near_miss, ((guint)cz * (self->hf_nx - 1) + (guint)cx) * 2 + half, v, HF_RAY_SLACK);
+			}
 		}
 		if (hit)
 			return TRUE;
@@ -3398,7 +3428,9 @@ ray_heightfield (LrgPhysicsShape *self,
 		if (cx < 0 || cz < 0 || cx > (gint)self->hf_nx - 2 || cz > (gint)self->hf_nz - 2)
 			break;
 	}
-	return FALSE;
+	if (nearly)
+		*ctx = near_miss;
+	return nearly;
 }
 
 gboolean

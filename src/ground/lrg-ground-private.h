@@ -41,6 +41,14 @@ G_GNUC_INTERNAL gdouble _lrg_ground_throw (LrgGround            *self,
                                            const LrgGroundPrint *to,
                                            gdouble               thickness);
 
+/* The tops of @n_x by @n_z columns, row by row */
+G_GNUC_INTERNAL void _lrg_ground_get_tops (LrgGround *self,
+                                           gint       x,
+                                           gint       z,
+                                           guint      n_x,
+                                           guint      n_z,
+                                           gfloat    *out);
+
 /* The soil that is @depth below the top of the nearest column, G_MAXUINT: the firm floor */
 G_GNUC_INTERNAL guint _lrg_ground_get_soil_at (LrgGround *self,
                                                gdouble    x,

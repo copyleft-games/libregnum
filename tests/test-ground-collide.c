@@ -307,6 +307,45 @@ test_wakes (void)
 	g_object_unref (scene.world);
 }
 
+/* No ray passes through a corner, an edge, or the rim of two that lie side by side. */
+static void
+test_rays (void)
+{
+	const gfloat               cell = 0.1f;
+	const gfloat               down[3] = { 0.0f, -1.0f, 0.0f };
+	const gfloat               turn[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+	g_autofree gfloat         *heights = g_new (gfloat, 65 * 65);
+	guint                      side, i, k, missed = 0;
+
+	for (side = 0; side < 2; side++)
+	{
+		const gfloat               place[3] = { -10.0f + 6.4f * side, 0.0f, 3.2f };
+		g_autoptr(LrgPhysicsShape) shape = NULL;
+		guint                      body;
+
+		for (k = 0; k < 65; k++)
+			for (i = 0; i < 65; i++)
+				heights[k * 65 + i] = 0.2f * sinf (0.4f * (i + 64 * side)) * cosf (0.3f * k);
+		shape = lrg_physics_shape_new_heightfield (heights, 65 * 65, 65, 65, cell, 1.0f, cell, NULL);
+		g_assert_nonnull (shape);
+		g_assert_true (lrg_dynamics_world_add_body (world, shape, LRG_DYNAMICS_BODY_STATIC, 0.0f, place, turn, &body, NULL));
+	}
+	for (k = 0; k <= 64; k++)
+		for (i = 0; i <= 128; i++)
+		{
+			const gfloat from[3] = { (gfloat) (-10.0 + 0.1 * i), 5.0f, (gfloat) (3.2 + 0.1 * k) };
+			const gfloat high = 0.2f * sinf (0.4f * i) * cosf (0.3f * k);
+			LrgRayHit    hit;
+
+			if (!lrg_dynamics_world_raycast (world, from, down, 10.0f, 0xffffffffu, G_MAXUINT, &hit))
+				missed++;
+			else
+				g_assert_cmpfloat_with_epsilon (hit.point[1], high, 1e-4f);
+		}
+	g_assert_cmpuint (missed, ==, 0);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -318,5 +357,6 @@ main (int    argc,
 	g_test_add_func ("/ground-collide/sinks", test_sinks);
 	g_test_add_func ("/ground-collide/fine", test_fine);
 	g_test_add_func ("/ground-collide/wakes", test_wakes);
+	g_test_add_func ("/ground-collide/rays", test_rays);
 	return g_test_run ();
 }

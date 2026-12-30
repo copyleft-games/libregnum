@@ -101,6 +101,7 @@
 #include "../electric/lrg-control-component.h"
 #include "../electric/lrg-appliance-component.h"
 #include "../automotive/lrg-motor-vehicle-component.h"
+#include "../ground/lrg-ground-component.h"
 #include "../automotive/lrg-vehicle-sound-component.h"
 #include "../automotive/lrg-tire-marks-component.h"
 #include "../automotive/lrg-tire-smoke-component.h"
@@ -683,6 +684,8 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "appliance3d",               lrg_appliance_component_get_type },
     { "motor-vehicle3d",           lrg_motor_vehicle_component_get_type },
     { "drive-surface3d",           lrg_drive_surface_component_get_type },
+    { "ground3d",                  lrg_ground_component_get_type },
+    { "ground-patch3d",            lrg_ground_patch_component_get_type },
     { "vehicle-sound3d",           lrg_vehicle_sound_component_get_type },
     { "tire-marks3d",              lrg_tire_marks_component_get_type },
     { "tire-smoke3d",              lrg_tire_smoke_component_get_type },

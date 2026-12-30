@@ -23,7 +23,8 @@ typedef struct
 static const System systems[] = {
 	{ LRG_VEHICLE_SYSTEM_FUEL, "vehicles: the tank gets empty; off: never", "nothing to speak of", TRUE },
 	{ LRG_VEHICLE_SYSTEM_TIRE_WEAR, "vehicles: tires lose their tread; off: they stay as they are", "nothing to speak of", TRUE },
-	{ LRG_VEHICLE_SYSTEM_TIRE_HEAT, "vehicles: tires get warm and grip by it; off: always as warm as they like best", "nothing to speak of", FALSE }
+	{ LRG_VEHICLE_SYSTEM_TIRE_HEAT, "vehicles: tires get warm and grip by it; off: always as warm as they like best", "nothing to speak of", FALSE },
+	{ LRG_VEHICLE_SYSTEM_GROUND, "wheels sink into ground that gives, where a level has it; off: it is hard", "0.1 ms a step for a car", TRUE }
 };
 
 GType

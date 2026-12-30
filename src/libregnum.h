@@ -749,6 +749,7 @@
 #include "automotive/lrg-motor-vehicle-def.h"
 #include "automotive/lrg-vehicle-systems.h"
 #include "automotive/lrg-motor-vehicle-component.h"
+#include "ground/lrg-ground-component.h"
 #include "automotive/lrg-combustion-sound.h"
 #include "automotive/lrg-tire-sound.h"
 #include "automotive/lrg-traction-sound.h"

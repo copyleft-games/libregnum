@@ -49,6 +49,16 @@ G_BEGIN_DECLS
 #define LRG_VEHICLE_SYSTEM_TIRE_HEAT "tire-heat"
 
 /**
+ * LRG_VEHICLE_SYSTEM_GROUND:
+ *
+ * Wheels sink into an #LrgGroundComponent. Off: it is hard for them. Such ground is only
+ * there when a level has it, so this is on until somebody says no.
+ *
+ * Since: 0.47
+ */
+#define LRG_VEHICLE_SYSTEM_GROUND "ground"
+
+/**
  * LrgVehiclePreset:
  * @LRG_VEHICLE_PRESET_UNSAID: as the level, the game or the project say; off without them
  * @LRG_VEHICLE_PRESET_SIMPLE: none of the systems

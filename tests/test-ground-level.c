@@ -1,0 +1,388 @@
+/* test-ground-level.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * ground3d and ground-patch3d: a car and boxes on ground that gives in a level, over a
+ * terrain, switched off, reset, and saved in each way.
+ */
+
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+
+#define STEP (1.0f / 60.0f)
+
+static const gchar car[] =
+	"name: Test car\n"
+	"mass: 1200\n"
+	"center: [0.0, 0.5, 0]\n"
+	"gearbox: {kind: automatic}\n"
+	"axles:\n"
+	"  - {along: 1.3, driven: true}\n"
+	"  - {along: -1.3, driven: true}\n";
+
+/* a field of loam with a bed of mud from 6 to 14 m */
+static const gchar level[] =
+	"type: level\n"
+	"name: field\n"
+	"nodes:\n"
+	"  - name: Field\n"
+	"    guid: a1000000-0000-4000-8000-000000000002\n"
+	"    transform: {location: [5, 0, 0]}\n"
+	"    components:\n"
+	"      - {type: ground3d, props: {size-x: 30, size-z: 16, soil: loam, depth: 0.4}}\n"
+	"  - name: Bed\n"
+	"    transform: {location: [10, 0, 0]}\n"
+	"    components:\n"
+	"      - {type: ground-patch3d, props: {soil: mud, depth: 0.3, size-x: 8, size-z: 6, blend: 1}}\n"
+	"  - name: Car\n"
+	"    guid: a1000000-0000-4000-8000-000000000001\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 77}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 1.9, half-extent-y: 0.4, half-extent-z: 0.8, offset-y: 0.9}}\n"
+	"      - {type: motor-vehicle3d}\n"
+	"  - name: Box\n"
+	"    guid: a1000000-0000-4000-8000-000000000003\n"
+	"    transform: {location: [-5, 0.45, 5]}\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 100}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 0.4, half-extent-y: 0.4, half-extent-z: 0.4}}\n";
+
+typedef struct
+{
+	LrgWorld3D               *world;
+	LrgEntity3D              *car;
+	LrgEntity3D              *box;
+	LrgGroundComponent       *field;
+	LrgMotorVehicleComponent *is;
+} Field;
+
+static void
+open_field (Field *f)
+{
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(GError)             error = NULL;
+	g_autoptr(LrgLevel)           from = lrg_level_serializer_load_from_data (serializer, level, -1, &error);
+	g_autoptr(LrgMotorVehicleDef) def = NULL;
+
+	g_assert_no_error (error);
+	f->world = lrg_world3d_new ();
+	lrg_world3d_ensure_physics (f->world);
+	g_assert_true (lrg_level_instantiate_3d (from, f->world, NULL, &error));
+	g_assert_no_error (error);
+	f->car = lrg_world3d_find_by_name (f->world, "Car");
+	f->box = lrg_world3d_find_by_name (f->world, "Box");
+	f->is = (LrgMotorVehicleComponent *) lrg_entity3d_get_component (f->car, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+	f->field = (LrgGroundComponent *) lrg_entity3d_get_component (lrg_world3d_find_by_name (f->world, "Field"), LRG_TYPE_GROUND_COMPONENT);
+	g_assert_nonnull (f->field);
+	def = lrg_motor_vehicle_def_new_from_data (car, -1, NULL, &error);
+	g_assert_no_error (error);
+	lrg_motor_vehicle_component_set_def (f->is, def);
+}
+
+static void
+play (Field *f,
+      guint  steps)
+{
+	while (steps-- > 0)
+		lrg_world3d_step (f->world, STEP);
+}
+
+static LrgGround *
+ground_of (Field *f)
+{
+	return lrg_ground_component_get_ground (f->field);
+}
+
+static gfloat
+height_of (LrgEntity3D *entity)
+{
+	gfloat at[3];
+
+	lrg_entity3d_get_world_position (entity, at);
+	return at[1];
+}
+
+/* the height that a body would meet there */
+static gfloat
+hit_down (LrgWorld3D *world,
+          gfloat      x,
+          gfloat      z)
+{
+	const gfloat from[3] = { x, 30.0f, z }, down[3] = { 0.0f, -1.0f, 0.0f };
+	LrgRayHit    hit;
+
+	if (!lrg_dynamics_world_raycast (lrg_world3d_get_physics (world), from, down, 100.0f, 0xffffffffu, G_MAXUINT, &hit))
+		return NAN;
+	return hit.point[1];
+}
+
+/* every column that was touched is as high for bodies as it is */
+static void
+check_bodies (Field *f)
+{
+	LrgGround *ground = ground_of (f);
+	gint       column, row;
+	guint      i, k;
+
+	for (i = 0; lrg_ground_get_tile (ground, i, &column, &row, NULL); i++)
+		for (k = 0; k < 32u * 32u; k += 37u)
+		{
+			const gdouble x = 0.1 * (column + (gint) (k % 32u)), z = 0.1 * (row + (gint) (k / 32u));
+
+			if (x > -9.9 && x < 19.9 && z > -7.9 && z < 7.9 && fabs (x) > 0.0)
+			{
+				const gfloat from[3] = { (gfloat) x, -0.9f, (gfloat) z }, up[3] = { 0.0f, 1.0f, 0.0f };
+				LrgRayHit    hit;
+
+				/* from below: the car and the box are above */
+				g_assert_true (lrg_dynamics_world_raycast (lrg_world3d_get_physics (f->world), from, up, 3.0f, 0xffffffffu, G_MAXUINT, &hit));
+				g_assert_cmpfloat_with_epsilon (hit.point[1], lrg_ground_get_height (ground, x, z), 2e-3);
+			}
+		}
+}
+
+static void
+test_field (void)
+{
+	Field          f;
+	LrgGround     *ground;
+	LrgGroundLayer layers[4];
+	LrgMotorWheel  wheel;
+	gdouble        area[4];
+	gfloat         at[3];
+
+	open_field (&f);
+	play (&f, 60);
+	ground = ground_of (&f);
+	g_assert_true (lrg_ground_component_get_area (f.field, &area[0], &area[1], &area[2], &area[3]));
+	g_assert_cmpfloat_with_epsilon (area[0], -10.0, 1e-9);
+	g_assert_cmpfloat_with_epsilon (area[3], 8.0, 1e-9);
+	/* the bed is filled into the field and does not stand on it */
+	g_assert_cmpuint (lrg_ground_get_layers (ground, 10.0, 0.0, layers), ==, 2);
+	g_assert_cmpuint (layers[1].soil, ==, LRG_GROUND_SOIL_MUD);
+	g_assert_cmpfloat_with_epsilon (layers[1].thickness, 0.3, 1e-4);
+	g_assert_cmpfloat_with_epsilon (lrg_ground_get_height (ground, 10.0, 0.0), 0.0, 1e-6);
+	g_assert_cmpuint (lrg_ground_get_layers (ground, 6.5, 0.0, layers), ==, 2);
+	g_assert_cmpfloat_with_epsilon (layers[1].thickness, 0.15, 0.01);
+	g_assert_cmpuint (lrg_ground_get_layers (ground, 2.0, 0.0, layers), ==, 1);
+	/* and there is none outside */
+	g_assert_cmpuint (lrg_ground_get_layers (ground, 25.0, 0.0, layers), ==, 0);
+
+	/* the car stands in it */
+	g_assert_true (lrg_motor_vehicle_get_wheel (lrg_motor_vehicle_component_get_vehicle (f.is), 0, 0, &wheel));
+	g_assert_cmpuint (wheel.soil, ==, LRG_GROUND_SOIL_LOAM);
+	g_assert_cmpfloat (height_of (f.car), <, -0.01f);
+	/* a box lies on it */
+	g_assert_cmpfloat_with_epsilon (height_of (f.box), 0.4f, 0.01f);
+	g_object_set (f.is, "throttle", 0.5f, NULL);
+	play (&f, 240);
+	lrg_entity3d_get_world_position (f.car, at);
+	g_test_message ("after 4 s at %.1f m, %.0f mm deep, %u tiles", at[0], -1e3 * at[1], lrg_ground_get_n_tiles (ground));
+	g_assert_cmpfloat (at[0], >, 2.0f);
+	g_assert_cmpfloat (lrg_ground_get_height (ground, 0.6, 0.72), <, -0.005);
+	g_assert_true (lrg_ground_balances (ground));
+	check_bodies (&f);
+
+	/* a hole under the box lets it fall in */
+	(void) lrg_ground_dig (ground, -5.0, 5.0, 1.0, -0.3, NULL);
+	play (&f, 120);
+	g_assert_cmpfloat (height_of (f.box), <, 0.2f);
+	check_bodies (&f);
+
+	/* and as it was */
+	lrg_ground_component_reset (f.field);
+	g_assert_cmpuint (lrg_ground_get_n_tiles (ground), ==, 0);
+	play (&f, 1);
+	g_assert_cmpfloat_with_epsilon (hit_down (f.world, 1.1f, 0.72f), 0.0f, 1e-5f);
+	g_assert_cmpfloat_with_epsilon (hit_down (f.world, -5.0f, 6.2f), 0.0f, 1e-5f);
+	g_object_unref (f.world);
+}
+
+/* "ground: off" for a car: it drives on top.  For the level: there is no such ground. */
+static void
+test_off (void)
+{
+	Field         f;
+	LrgMotorWheel wheel;
+
+	open_field (&f);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (f.car)), LRG_VEHICLE_SYSTEM_GROUND, LRG_SUBSTANCE_SWITCH_OFF);
+	play (&f, 120);
+	g_assert_true (lrg_motor_vehicle_get_wheel (lrg_motor_vehicle_component_get_vehicle (f.is), 0, 0, &wheel));
+	g_assert_true (wheel.on_ground);
+	g_assert_cmpuint (wheel.soil, ==, G_MAXUINT);
+	g_assert_cmpuint (lrg_ground_get_n_tiles (ground_of (&f)), ==, 0);
+	/* while the game runs */
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (f.car)), LRG_VEHICLE_SYSTEM_GROUND, LRG_SUBSTANCE_SWITCH_ON);
+	play (&f, 30);
+	g_assert_cmpuint (lrg_ground_get_n_tiles (ground_of (&f)), >, 0);
+	/* the preset says no too */
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (f.car)), LRG_VEHICLE_SYSTEM_GROUND, LRG_SUBSTANCE_SWITCH_UNSAID);
+	g_object_set (f.is, "systems", LRG_VEHICLE_PRESET_SIMPLE, NULL);
+	play (&f, 5);
+	g_assert_true (lrg_motor_vehicle_get_wheel (lrg_motor_vehicle_component_get_vehicle (f.is), 0, 0, &wheel));
+	g_assert_cmpuint (wheel.soil, ==, G_MAXUINT);
+
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (f.world)), LRG_VEHICLE_SYSTEM_GROUND, LRG_SUBSTANCE_SWITCH_OFF);
+	play (&f, 2);
+	g_assert_null (ground_of (&f));
+	g_assert_true (isnan (hit_down (f.world, -5.0f, -5.0f)));
+	g_object_unref (f.world);
+}
+
+/* A terrain has its own body cut out where the ground is, and gets it back. */
+static void
+test_terrain (void)
+{
+	g_autoptr(LrgWorld3D)      world = lrg_world3d_new ();
+	g_autoptr(LrgTerrainAsset) asset = lrg_terrain_asset_new (4, 4, 16.0f, 16);
+	LrgEntity3D               *hills = lrg_entity3d_new_with_name ("Hills");
+	LrgEntity3D               *place = lrg_entity3d_new_with_name ("Place");
+	LrgGroundComponent        *field = lrg_ground_component_new (20.5f, 10.0f);
+	LrgTerrainComponent       *terrain = lrg_terrain_component_new_with_asset (asset);
+	LrgGround                 *ground;
+	gdouble                    area[4];
+	const gfloat               at_place[3] = { 30.0f, 0.0f, 30.0f };
+	gfloat                     high;
+	guint                      x, z;
+
+	for (z = 0; z <= 64; z++)
+		for (x = 0; x <= 64; x++)
+			lrg_terrain_asset_set_height (asset, x, z, 0.1f * x + 0.5f * sinf (0.3f * z));
+	lrg_world3d_ensure_physics (world);
+	lrg_entity3d_add_component (hills, LRG_COMPONENT (terrain));
+	lrg_entity3d_set_position (place, at_place);
+	lrg_entity3d_add_component (place, LRG_COMPONENT (field));
+	g_object_set (field, "terrain", "Hills", "soil", LRG_GROUND_SOIL_SAND, NULL);
+	lrg_world3d_add_entity (world, hills);
+	lrg_world3d_add_entity (world, place);
+	lrg_world3d_step (world, STEP);
+	lrg_world3d_step (world, STEP);
+	ground = lrg_ground_component_get_ground (field);
+	g_assert_nonnull (ground);
+	/* it ends where cells of the terrain do */
+	g_assert_true (lrg_ground_component_get_area (field, &area[0], &area[1], &area[2], &area[3]));
+	g_assert_cmpfloat_with_epsilon (area[0], 19.0, 1e-6);
+	g_assert_cmpfloat_with_epsilon (area[2], 41.0, 1e-6);
+	/* nobody sees a seam */
+	for (x = 0; x < 300; x++)
+	{
+		const gfloat at = 15.03f + 0.1f * x;
+
+		g_assert_true (lrg_terrain_component_height_at (terrain, at, 30.4f, &high));
+		g_assert_cmpfloat_with_epsilon (hit_down (world, at, 30.4f), high, 0.03f);
+	}
+	/* a hole in it is a hole for bodies: the terrain is not in the way */
+	high = hit_down (world, 30.0f, 30.0f);
+	(void) lrg_ground_dig (ground, 30.0, 30.0, 0.8, high - 0.3, NULL);
+	lrg_world3d_step (world, STEP);
+	g_assert_cmpfloat (hit_down (world, 30.0f, 30.0f), <, high - 0.25f);
+	/* it goes, and the terrain is whole */
+	lrg_component_set_enabled (LRG_COMPONENT (field), FALSE);
+	lrg_world3d_step (world, STEP);
+	lrg_world3d_step (world, STEP);
+	g_assert_true (lrg_terrain_component_height_at (terrain, 30.0f, 30.0f, &high));
+	g_assert_cmpfloat_with_epsilon (hit_down (world, 30.0f, 30.0f), high, 0.01f);
+}
+
+/* Both ways of saving give the same ruts, for wheels and for bodies. */
+static void
+test_saved (void)
+{
+	Field                     f, g, h;
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer) again = NULL;
+	g_autoptr(LrgStateBuffer) bad = NULL;
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) from = NULL;
+	g_autofree gchar         *text = NULL;
+	g_autoptr(GBytes)         bytes = NULL;
+	g_autoptr(GBytes)         part = NULL;
+	g_autoptr(GError)         error = NULL;
+	gint                      i;
+
+	open_field (&f);
+	open_field (&g);
+	open_field (&h);
+	g_object_set (f.is, "throttle", 0.5f, NULL);
+	play (&f, 150);
+	play (&g, 3);
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (f.field), buffer);
+	bytes = lrg_state_buffer_to_bytes (buffer);
+	again = lrg_state_buffer_new_from_bytes (bytes);
+	g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (g.field), again, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_ground_get_n_tiles (ground_of (&g)), ==, lrg_ground_get_n_tiles (ground_of (&f)));
+	check_bodies (&g);
+	part = g_bytes_new_from_bytes (bytes, 0, g_bytes_get_size (bytes) / 2);
+	bad = lrg_state_buffer_new_from_bytes (part);
+	g_assert_false (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (g.field), bad, &error));
+	g_assert_nonnull (error);
+	g_clear_error (&error);
+
+	lrg_save_context_begin_section (context, "field");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (f.field), context, &error));
+	lrg_save_context_end_section (context);
+	text = lrg_save_context_to_string (context, &error);
+	from = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_save_context_enter_section (from, "field"));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (h.field), from, &error));
+	/* before its first step: the ruts are there at once */
+	play (&h, 1);
+	for (i = -20; i < 60; i++)
+	{
+		g_assert_cmpfloat (lrg_ground_get_height (ground_of (&g), 0.1 * i, 0.72), ==, lrg_ground_get_height (ground_of (&f), 0.1 * i, 0.72));
+		/* its own car has begun to press beside that */
+		if (i > 22)
+			g_assert_cmpfloat (lrg_ground_get_height (ground_of (&h), 0.1 * i, 0.72), ==, lrg_ground_get_height (ground_of (&f), 0.1 * i, 0.72));
+	}
+	g_object_unref (f.world);
+	g_object_unref (g.world);
+	g_object_unref (h.world);
+}
+
+/* What it costs; only printed. */
+static void
+test_cost (void)
+{
+	Field   f;
+	GTimer *timer = g_timer_new ();
+	gdouble with, without;
+
+	open_field (&f);
+	play (&f, 60);
+	g_object_set (f.is, "throttle", 0.5f, NULL);
+	g_timer_start (timer);
+	play (&f, 200);
+	with = g_timer_elapsed (timer, NULL) * 1e3 / 200.0;
+	g_object_unref (f.world);
+	open_field (&f);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (f.car)), LRG_VEHICLE_SYSTEM_GROUND, LRG_SUBSTANCE_SWITCH_OFF);
+	play (&f, 60);
+	g_object_set (f.is, "throttle", 0.5f, NULL);
+	g_timer_start (timer);
+	play (&f, 200);
+	without = g_timer_elapsed (timer, NULL) * 1e3 / 200.0;
+	g_test_message ("%.3f ms a step with ruts, %.3f ms without", with, without);
+	g_object_unref (f.world);
+	g_timer_destroy (timer);
+}
+
+int
+main (int    argc,
+      char **argv)
+{
+	g_test_init (&argc, &argv, NULL);
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+
+	g_test_add_func ("/ground-level/field", test_field);
+	g_test_add_func ("/ground-level/off", test_off);
+	g_test_add_func ("/ground-level/terrain", test_terrain);
+	g_test_add_func ("/ground-level/saved", test_saved);
+	g_test_add_func ("/ground-level/cost", test_cost);
+	return g_test_run ();
+}

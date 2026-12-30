@@ -32,6 +32,7 @@
 #define THROWS_FROM  (0.3)      /* m behind where it touches that this begins */
 #define ROLLS        (0.005)    /* m in a step from which on it rolls and does not stand */
 #define SPREADS      (0.35)     /* m of way that work is given back over */
+#define CLOSE 2e-5              /* m, how well the depth of a wheel is known */
 #define LONGEST      (4.0)      /* m that a wheel presses in one step; farther it jumped */
 
 static LrgGroundPrint
@@ -184,15 +185,46 @@ lrg_ground_feel_wheel (LrgGround            *self,
 		if (stands[i] > 0.0 && (i == 0 ? wheel->way < 0.0 : wheel->way > 0.0))
 			stands[i] *= MAX (1.0 - 10.0 * fabs (wheel->way), 0.0);
 	}
-	for (i = 0; i < 14u; i++)
+	/* How much deeper the ground gives than the wheel is in it: falls as it goes in, and with
+	 * all of the wheel's bulge in the ground nothing presses.  Found by a line through both
+	 * ends (Illinois), which takes about five steps where halving takes fourteen. */
 	{
-		const gdouble middle = 0.5 * (low + high);
+		gdouble over_high = -high;
+		gdouble over_low;
+		gint    kept = 0;
 
-		stand (wheel, tire, user_data, far, middle, stands, out, &foot);
-		if (top - find_height (self, wheel, 0.0, across, &foot, out->pressure, NULL) > middle)
-			low = middle;
-		else
-			high = middle;
+		stand (wheel, tire, user_data, far, 0.0, stands, out, &foot);
+		over_low = top - find_height (self, wheel, 0.0, across, &foot, out->pressure, NULL);
+		if (!(over_low > 0.0))
+			high = 0.0;
+		for (i = 0; i < 24u && high - low > CLOSE; i++)
+		{
+			gdouble at = low + (high - low) * over_low / (over_low - over_high);
+			gdouble over;
+
+			/* never so near to an end that nothing is learned */
+			at = CLAMP (at, low + 0.4 * CLOSE, high - 0.4 * CLOSE);
+			stand (wheel, tire, user_data, far, at, stands, out, &foot);
+			over = top - find_height (self, wheel, 0.0, across, &foot, out->pressure, NULL) - at;
+			if (over > 0.0)
+			{
+				low = at;
+				over_low = over;
+				if (kept == 1)
+					over_high *= 0.5;
+				kept = 1;
+			}
+			else
+			{
+				high = at;
+				over_high = over;
+				if (kept == -1)
+					over_low *= 0.5;
+				kept = -1;
+				if (over > -0.5 * CLOSE)
+					break;
+			}
+		}
 	}
 	/* the side on which the ground bears it */
 	stand (wheel, tire, user_data, far, high, stands, out, &foot);
