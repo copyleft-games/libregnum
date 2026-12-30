@@ -1,0 +1,104 @@
+#+title: Marks and smoke of tires
+#+description: tire-marks3d: the rubber that sliding tires leave on the ground
+#+authors: Zach Podbielniak
+#+categories: libregnum modules automotive
+#+created: 2026-12-29T22:00:00-05:00
+#+updated: 2026-12-29T22:00:00-05:00
+#+version: 0.1
+
+* Marks and smoke of tires
+:PROPERTIES:
+:CUSTOM_ID: auto-marks
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Marks and smoke of tires
+#+end_quote
+
+A tire that slides leaves rubber on the ground. =tire-marks3d= draws it. Since 0.46.
+
+*Headers* - =automotive/lrg-tire-marks-component.h= (through =<libregnum.h>=)
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-marks-quick
+:END:
+Put it on the entity of the vehicle, or on one below it:
+
+#+begin_src yaml
+  - name: Coupe
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 2.1, half-extent-y: 0.35, half-extent-z: 0.85, offset-y: 0.75}}
+      - {type: motor-vehicle3d, props: {vehicle-path: coupe, aids: none}}
+      - {type: tire-marks3d}
+#+end_src
+
+A car without it leaves nothing and costs nothing. It only looks at the vehicle: a drive with it and one without it are the same to the bit, and no save has any of it.
+
+** Marks
+:PROPERTIES:
+:CUSTOM_ID: auto-marks-marks
+:END:
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =strength= | 0 to 1 | 0.75 | how dark the darkest mark is; 1 is black, 0 draws none |
+| =max-pieces= | 64 to 65536 | 4096 | the most pieces that all marks of the vehicle have together |
+| =fade-time= | 0 to 86400 | 0 | seconds until a mark is gone; 0: it stays until there are too many |
+| =distance= | 1 to 10000 | 300 | m from the eye at which they are gone |
+
+- *Where.* Where a tire touches the ground, in the plane of the ground there. A slope or a crest is followed piece by piece. Marks end where the tire leaves the ground, at an edge, and on what is not a static body: what moves would drive away under them.
+- *How wide.* As wide as what touches, by the load and the pressure. A tire that is dragged sideways draws as wide as it touches along. Twin tires draw two.
+- *How dark.* By the load, and by how far the tread is dragged for each metre of the way. So a locked wheel leaves the same at any speed, one that brakes just well enough a faint mark, and one that spins on the spot a black one.
+- *On what.* On ground that holds together. Gravel, snow and ice take none, wet ground little. A =drive-surface3d= says only how the ground grips, and the rest [[file:sound.org::#automotive-sound-level][is guessed from that]].
+- *How many.* A piece is 0.2 m long, or as long as the way of one step: 0.5 m at 30 m/s. 4096 of them are some 200 m of a car with four locked wheels. The oldest go first, and the last fifth of them fades. All are in one buffer of 68 bytes a piece, are drawn with one call, and only the new ones go to the graphics chip.
+- *How it looks.* A mark multiplies what the ground shows. So it is lit as the ground is, lies in its shadows and shines when the ground is wet. Fog lies before it as before the ground.
+
+To start clean, for the next race:
+
+#+begin_src c
+static void
+sweep (LrgEntity3D *car)
+{
+	LrgComponent *marks = lrg_entity3d_get_component (car, LRG_TYPE_TIRE_MARKS_COMPONENT);
+
+	g_print ("%u pieces\n", lrg_tire_marks_component_get_n_pieces (LRG_TIRE_MARKS_COMPONENT (marks)));
+	lrg_tire_marks_component_clear (LRG_TIRE_MARKS_COMPONENT (marks));
+}
+#+end_src
+
+=lrg_tire_marks_component_get_piece()= tells the corners and the darkness of each piece, the newest first.
+
+** Guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-marks-guesses
+:END:
+- A locked wheel at the load that its tire is made for leaves three quarters of all rubber that shows: 1 - e^{-1.4}.
+- Marks begin with a slide of 0.4 m/s and are all there at 1.5 m/s. Below that the tread only creeps.
+- Water takes 85 % of them.
+- The streaks and the darker shoulders are drawn, not worked out.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: auto-marks-limits
+:END:
+- They are only in the picture of the real-time renderer. A path traced still does not have them.
+- Pieces are flat and lie 4 mm above the ground. Where it bends more than that within a piece, a part may go under.
+- A piece that a tire goes over twice is darkened twice.
+- Marks belong to the vehicle: when it leaves the level they go with it.
+- Rubber on the ground does not change its grip.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: auto-marks-trouble
+:END:
+- No marks: the aids keep the tires from sliding (=aids: none= to see it), or the =friction= of the ground is below 0.7, which counts as loose.
+- They end behind the car too soon: raise =max-pieces=.
+- Hardly to be seen: the ground is about as dark as rubber. That is so on fresh asphalt as well.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-marks-see
+:END:
+- [[file:component.org][Vehicles in a level]]
+- [[file:tires.org][Tires]]
+- [[file:sound.org][Sound]]

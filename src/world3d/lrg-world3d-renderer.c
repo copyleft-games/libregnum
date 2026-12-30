@@ -53,6 +53,7 @@
 #include "../lighting/lrg-shadow-renderer-private.h"
 #include "../groom/lrg-groom-component.h"
 #include "../landscape/lrg-landscape-component.h"
+#include "../automotive/lrg-tire-marks-component.h"
 #include "../landscape/lrg-landscape-private.h"
 #include "components/lrg-foliage-component.h"
 #include "components/lrg-particle-component.h"
@@ -5280,7 +5281,8 @@ check_prepass_item (const LrgRenderItem *item,
 	if (item->kind == LRG_RENDER_ITEM_CUSTOM &&
 	    !(item->component != NULL &&
 	      (LRG_IS_GROOM_COMPONENT (item->component) || LRG_IS_SKINNED_MODEL_COMPONENT (item->component) ||
-	       LRG_IS_FOLIAGE_COMPONENT (item->component) || LRG_IS_LANDSCAPE_COMPONENT (item->component))))
+	       LRG_IS_FOLIAGE_COMPONENT (item->component) || LRG_IS_LANDSCAPE_COMPONENT (item->component) ||
+	       LRG_IS_TIRE_MARKS_COMPONENT (item->component))))
 		*same = FALSE;
 }
 
