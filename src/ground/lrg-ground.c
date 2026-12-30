@@ -1,0 +1,1707 @@
+/* lrg-ground.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Columns in tiles of 32 by 32.  A tile is made from the cover function when something
+ * touches it; everything else is asked for and forgotten.
+ *
+ * Mass is a whole number of milligrams, so that what leaves one column arrives in others
+ * and the books are right without a tolerance.
+ *
+ * Sinking (Bekker): p = (k_c / b + k_phi) z^n for deep soil.  A layer of h over something
+ * firm gives h z / (h + z) instead: the same while z is small, and never more than there
+ * is (a guess for its form).  Each layer keeps the most it has borne; from that and from
+ * how thick it is now follows how thick it was, so a load only ever does the rest of the
+ * way, and the same load twice does nothing.
+ */
+
+#include "../config.h"
+
+#define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_CORE
+
+#include "lrg-ground.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "../core/lrg-detmath-private.h"
+#include "../lrg-log.h"
+#include "../replay/lrg-sim-stateful.h"
+#include "../replay/lrg-state-buffer.h"
+
+#define TILE          LRG_GROUND_TILE
+#define LAYERS        LRG_GROUND_LAYERS
+#define SOILS         LRG_GROUND_SOILS
+#define MG            (1e6)             /* milligrams in a kilogram */
+#define FARTHEST      (1e6)             /* m from the middle */
+#define WIDEST        (256.0)           /* cells that one tool reaches */
+#define HEAVIEST      (1e9)             /* kg in one go */
+#define THICKEST      (1e3)             /* m of a layer */
+#define STARTS        (0.07)            /* rad steeper than where it stops; a guess, as in LrgHeap */
+#define PASSES        (8u)              /* of sliding in one step */
+#define STATE_VERSION (1u)
+
+typedef struct
+{
+	gint64 mass;                    /* mg */
+	gfloat thickness;               /* m */
+	gfloat borne;                   /* Pa */
+} Layer;
+
+typedef struct
+{
+	Layer  layers[LAYERS];
+	gfloat floor;
+	gfloat natural;                 /* m, its height before anything touched it */
+	guint8 soils[LAYERS];
+	guint8 n;
+} Column;
+
+typedef struct
+{
+	gint    x;                      /* in tiles */
+	gint    z;
+	guint   revision;
+	guint32 touched[TILE];          /* a bit for each column that may not be natural */
+	guint32 awake[TILE];            /* may slide */
+	guint32 moving[TILE];           /* is sliding */
+	Column  columns[TILE * TILE];
+} Tile;
+
+typedef struct
+{
+	gint64 natural;
+	gint64 added;
+	gint64 taken;
+	gint64 present;
+} Books;
+
+typedef struct
+{
+	gint   x;                       /* the column it leaves or comes to */
+	gint   z;
+	guint  soil;
+	gint64 mass;
+} Flow;
+
+struct _LrgGround
+{
+	GObject             parent_instance;
+
+	gdouble             cell;
+	gdouble             area;
+	gdouble             gravity;
+	LrgGroundSoil       soils[SOILS];
+	guint               n_soils;
+	Books               books[SOILS];
+	LrgGroundCoverFunc  func;
+	gpointer            func_data;
+	GDestroyNotify      func_destroy;
+	GPtrArray          *tiles;      /* in order of z, x */
+	Tile               *last;       /* the one that was asked for last */
+	GArray             *leaves;     /* of Flow, while it slides */
+	GArray             *comes;
+	guint               revision;
+	guint64             work;
+};
+
+static void lrg_ground_stateful_init (LrgSimStatefulInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgGround, lrg_ground, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, lrg_ground_stateful_init))
+
+G_DEFINE_QUARK (lrg-ground-error-quark, lrg_ground_error)
+
+GType
+lrg_ground_soil_kind_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_GROUND_SOIL_SAND, "LRG_GROUND_SOIL_SAND", "sand" },
+			{ LRG_GROUND_SOIL_GRAVEL, "LRG_GROUND_SOIL_GRAVEL", "gravel" },
+			{ LRG_GROUND_SOIL_LOAM, "LRG_GROUND_SOIL_LOAM", "loam" },
+			{ LRG_GROUND_SOIL_CLAY, "LRG_GROUND_SOIL_CLAY", "clay" },
+			{ LRG_GROUND_SOIL_MUD, "LRG_GROUND_SOIL_MUD", "mud" },
+			{ LRG_GROUND_SOIL_SNOW, "LRG_GROUND_SOIL_SNOW", "snow" },
+			{ 0, NULL, NULL }
+		};
+		const GType made = g_enum_register_static ("LrgGroundSoilKind", values);
+
+		g_once_init_leave (&type, made);
+	}
+	return type;
+}
+
+/* ==== soils ==== */
+
+void
+lrg_ground_soil_init (LrgGroundSoil     *soil,
+                      LrgGroundSoilKind  kind)
+{
+	/* k_c, k_phi, n: table A2 of Abdolmohammadi et al. 2025 (arXiv 2506.22579), which
+	 * collects them: LLL dry sand, clay ("Earth"), lean clay of WES with 32 % of water, soft
+	 * snow.  Loam with its friction, cohesion and shear, and those three of clay: table VI
+	 * of arXiv 1908.00130.  Gravel: compact dry sand of the first table, a guess.  Cohesion
+	 * of mud: Vardanega and Gan 2023, where a soil begins to flow.  Densities follow
+	 * data/materials, with their water; loose, tightest, packs and what is left are guesses. */
+	static const LrgGroundSoil known[] = {
+		/* density loose tightest packs angle cohesion k_c k_phi n shear */
+		{ 1600.0, 1450.0, 1850.0, 0.35, 0.576, 0.0, 990.0, 1520e3, 1.10, 0.025 },
+		{ 1750.0, 1600.0, 1950.0, 0.30, 0.663, 0.0, 95.7e3, 3270e3, 1.15, 0.020 },
+		{ 1500.0, 1250.0, 1900.0, 0.55, 0.5061, 1700.0, 5300.0, 1515e3, 0.70, 0.025 },
+		{ 1750.0, 1450.0, 2000.0, 0.40, 0.2269, 4140.0, 13200.0, 692.2e3, 0.50, 0.010 },
+		{ 1780.0, 1700.0, 1900.0, 0.10, 0.105, 1700.0, 1520.0, 119e3, 0.15, 0.010 },
+		{ 150.0, 100.0, 550.0, 0.95, 0.344, 500.0, 6160.0, 149e3, 1.53, 0.040 },
+	};
+
+	g_return_if_fail (soil != NULL);
+	*soil = known[CLAMP ((gint) kind, 0, (gint) G_N_ELEMENTS (known) - 1)];
+}
+
+gboolean
+lrg_ground_soil_check (const LrgGroundSoil  *soil,
+                       GError              **error)
+{
+	const struct { const gchar *name; gdouble value; gdouble low; gdouble high; } bounds[] = {
+		{ "density", soil != NULL ? soil->density : NAN, 1.0, 3e4 },
+		{ "loose", soil != NULL ? soil->loose : NAN, 1.0, 3e4 },
+		{ "tightest", soil != NULL ? soil->tightest : NAN, 1.0, 3e4 },
+		{ "packs", soil != NULL ? soil->packs : NAN, 0.0, 1.0 },
+		{ "angle", soil != NULL ? soil->angle : NAN, 0.0, 1.4 },
+		{ "cohesion", soil != NULL ? soil->cohesion : NAN, 0.0, 1e8 },
+		{ "k_c", soil != NULL ? soil->k_c : NAN, 0.0, 1e12 },
+		{ "k_phi", soil != NULL ? soil->k_phi : NAN, 1.0, 1e12 },
+		{ "n", soil != NULL ? soil->n : NAN, 0.05, 5.0 },
+		{ "shear", soil != NULL ? soil->shear : NAN, 1e-5, 10.0 },
+	};
+	guint i;
+
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+	for (i = 0; i < G_N_ELEMENTS (bounds); i++)
+		if (!(bounds[i].value >= bounds[i].low && bounds[i].value <= bounds[i].high))
+		{
+			g_set_error (error, LRG_GROUND_ERROR, LRG_GROUND_ERROR_VALUE,
+			             "%s of a soil is %g, not within %g and %g", bounds[i].name, bounds[i].value, bounds[i].low, bounds[i].high);
+			return FALSE;
+		}
+	if (soil->loose > soil->density || soil->density > soil->tightest)
+	{
+		g_set_error (error, LRG_GROUND_ERROR, LRG_GROUND_ERROR_VALUE,
+		             "A soil is %g kg/m3 loose, %g as it lies and %g at its tightest: they have to rise",
+		             soil->loose, soil->density, soil->tightest);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+gdouble
+lrg_ground_soil_get_sinkage (const LrgGroundSoil *soil,
+                             gdouble              width,
+                             gdouble              pressure)
+{
+	gdouble stiffness;
+
+	g_return_val_if_fail (soil != NULL, 0.0);
+	if (!(pressure > 0.0))
+		return 0.0;
+	stiffness = soil->k_c / (width >= 1e-3 ? width : 1e-3) + soil->k_phi;
+	/* n of 0.05 makes a power of 20: kept where numbers are numbers */
+	return MIN (lrg_det_pow (MIN (pressure / stiffness, 1e6), 1.0 / soil->n), 1e6);
+}
+
+gdouble
+lrg_ground_soil_get_shear (const LrgGroundSoil *soil,
+                           gdouble              pressure,
+                           gdouble              slip)
+{
+	g_return_val_if_fail (soil != NULL, 0.0);
+	if (!(slip > 0.0))
+		return 0.0;
+	return (soil->cohesion + (pressure > 0.0 ? pressure : 0.0) * lrg_det_tan (soil->angle)) *
+	       -lrg_det_expm1 (-MIN (slip / soil->shear, 700.0));
+}
+
+/* ==== tiles and columns ==== */
+
+static gint
+floor_div (gint a,
+           gint b)
+{
+	return a >= 0 ? a / b : -((b - 1 - a) / b);
+}
+
+/* The number of the column nearest to @where */
+static gint
+nearest (const LrgGround *self,
+         gdouble          where)
+{
+	where = where >= -FARTHEST ? MIN (where, FARTHEST) : -FARTHEST;
+	return (gint) floor (where / self->cell + 0.5);
+}
+
+static gdouble
+top_of (const Column *c)
+{
+	gdouble top = c->floor;
+	guint   i;
+
+	for (i = 0; i < c->n; i++)
+		top += c->layers[i].thickness;
+	return top;
+}
+
+/* What is at a place by nature. */
+static void
+make_column (LrgGround *self,
+             gint       x,
+             gint       z,
+             Column    *c)
+{
+	LrgGroundCover cover;
+	gdouble        deep = 0.0;
+	guint          i;
+
+	memset (c, 0, sizeof *c);
+	memset (&cover, 0, sizeof cover);
+	if (self->func != NULL)
+		self->func (x * self->cell, z * self->cell, &cover, self->func_data);
+	if (!(fabs (cover.surface) <= FARTHEST))
+		cover.surface = 0.0;
+	for (i = 0; i < MIN (cover.n_layers, LAYERS); i++)
+	{
+		Layer  *layer = &c->layers[c->n];
+		gdouble thickness = cover.thickness[i];
+		gint64  mass;
+
+		if (!(thickness > 1e-4) || cover.soils[i] >= self->n_soils)
+			continue;
+		thickness = MIN (thickness, THICKEST);
+		mass = (gint64) floor (thickness * self->area * self->soils[cover.soils[i]].density * MG + 0.5);
+		if (mass <= 0)
+			continue;
+		layer->mass = mass;
+		layer->thickness = (gfloat) thickness;
+		c->soils[c->n++] = (guint8) cover.soils[i];
+		deep += layer->thickness;
+	}
+	c->floor = (gfloat) (cover.surface - deep);
+	c->natural = (gfloat) top_of (c);
+}
+
+/* Where a tile is among the others, or where it would be. */
+static guint
+place_of (LrgGround *self,
+          gint       x,
+          gint       z,
+          gboolean  *out_there)
+{
+	guint low = 0;
+	guint high = self->tiles->len;
+
+	while (low < high)
+	{
+		const guint middle = (low + high) / 2u;
+		const Tile *tile = g_ptr_array_index (self->tiles, middle);
+
+		if (tile->z < z || (tile->z == z && tile->x < x))
+			low = middle + 1u;
+		else
+			high = middle;
+	}
+	*out_there = FALSE;
+	if (low < self->tiles->len)
+	{
+		const Tile *tile = g_ptr_array_index (self->tiles, low);
+
+		*out_there = tile->x == x && tile->z == z;
+	}
+	return low;
+}
+
+static Tile *
+find_tile (LrgGround *self,
+           gint       x,
+           gint       z)
+{
+	gboolean there;
+	guint    at;
+
+	if (self->last != NULL && self->last->x == x && self->last->z == z)
+		return self->last;
+	at = place_of (self, x, z, &there);
+	if (!there)
+		return NULL;
+	self->last = g_ptr_array_index (self->tiles, at);
+	return self->last;
+}
+
+static Tile *
+need_tile (LrgGround *self,
+           gint       x,
+           gint       z)
+{
+	Tile    *tile = find_tile (self, x, z);
+	gboolean there;
+	guint    i;
+	guint    k;
+
+	if (tile != NULL)
+		return tile;
+	tile = g_new0 (Tile, 1);
+	tile->x = x;
+	tile->z = z;
+	tile->revision = ++self->revision;
+	for (i = 0; i < TILE * TILE; i++)
+	{
+		Column *c = &tile->columns[i];
+
+		make_column (self, x * TILE + (gint) (i % TILE), z * TILE + (gint) (i / TILE), c);
+		for (k = 0; k < c->n; k++)
+		{
+			self->books[c->soils[k]].natural += c->layers[k].mass;
+			self->books[c->soils[k]].present += c->layers[k].mass;
+		}
+	}
+	g_ptr_array_insert (self->tiles, (gint) place_of (self, x, z, &there), tile);
+	self->last = tile;
+	return tile;
+}
+
+/* A column to change: its tile is made if there is none. */
+static Column *
+need_column (LrgGround *self,
+             gint       x,
+             gint       z)
+{
+	const gint tx = floor_div (x, TILE);
+	const gint tz = floor_div (z, TILE);
+	Tile      *tile = need_tile (self, tx, tz);
+
+	return &tile->columns[(z - tz * TILE) * TILE + (x - tx * TILE)];
+}
+
+/* A column to look at; @spare is where a natural one is put. */
+static const Column *
+see_column (LrgGround *self,
+            gint       x,
+            gint       z,
+            Column    *spare)
+{
+	const gint tx = floor_div (x, TILE);
+	const gint tz = floor_div (z, TILE);
+	Tile      *tile = find_tile (self, tx, tz);
+
+	if (tile != NULL)
+		return &tile->columns[(z - tz * TILE) * TILE + (x - tx * TILE)];
+	make_column (self, x, z, spare);
+	return spare;
+}
+
+static void
+wake (LrgGround *self,
+      gint       x,
+      gint       z)
+{
+	const gint tx = floor_div (x, TILE);
+	const gint tz = floor_div (z, TILE);
+
+	need_tile (self, tx, tz)->awake[z - tz * TILE] |= 1u << (x - tx * TILE);
+}
+
+/* A column is another now: it is drawn again, and it and those round it may slide. */
+static void
+touch (LrgGround *self,
+       gint       x,
+       gint       z)
+{
+	const gint tx = floor_div (x, TILE);
+	const gint tz = floor_div (z, TILE);
+	Tile      *tile = need_tile (self, tx, tz);
+	gint       i;
+
+	tile->touched[z - tz * TILE] |= 1u << (x - tx * TILE);
+	tile->revision = ++self->revision;
+	for (i = 0; i < 9; i++)
+		wake (self, x + i % 3 - 1, z + i / 3 - 1);
+}
+
+/* ==== more and less of a column ==== */
+
+static void
+drop_layer (Column *c,
+            guint   which)
+{
+	guint i;
+
+	for (i = which; i + 1u < c->n; i++)
+	{
+		c->layers[i] = c->layers[i + 1u];
+		c->soils[i] = c->soils[i + 1u];
+	}
+	c->n--;
+	memset (&c->layers[c->n], 0, sizeof (Layer));
+	c->soils[c->n] = 0;
+}
+
+/* Lays @mass, @thickness high, on a layer that is there. */
+static void
+thicken (Layer  *layer,
+         gint64  mass,
+         gdouble thickness,
+         gdouble borne)
+{
+	const gdouble all = (gdouble) layer->mass + (gdouble) mass;
+
+	/* what is new on it has not borne what lies below it has */
+	layer->borne = (gfloat) ((layer->borne * (gdouble) layer->mass + borne * (gdouble) mass) / all);
+	layer->thickness = (gfloat) (layer->thickness + thickness);
+	layer->mass += mass;
+}
+
+/* Makes room for one more layer: of two layers of the same soil the upper one goes to the
+ * lower.  Returns whether there is room. */
+static gboolean
+make_room (Column *c)
+{
+	guint i;
+	guint k;
+
+	if (c->n < LAYERS)
+		return TRUE;
+	for (i = c->n; i-- > 1u;)
+		for (k = i; k-- > 0u;)
+			if (c->soils[i] == c->soils[k])
+			{
+				thicken (&c->layers[k], c->layers[i].mass, c->layers[i].thickness, c->layers[i].borne);
+				drop_layer (c, i);
+				return TRUE;
+			}
+	return FALSE;
+}
+
+/* Lets @mass of a soil fall on a column, loose.  The books of what is present are the
+ * caller's, but for soil that is mixed into another. */
+static void
+put (LrgGround *self,
+     Column    *c,
+     guint      soil,
+     gint64     mass)
+{
+	const gdouble thickness = (gdouble) mass / (MG * self->area * self->soils[soil].loose);
+
+	if (mass <= 0)
+		return;
+	if (c->n > 0 && c->soils[c->n - 1u] == soil)
+	{
+		thicken (&c->layers[c->n - 1u], mass, thickness, 0.0);
+		return;
+	}
+	if (!make_room (c))
+	{
+		const guint top = c->soils[c->n - 1u];
+
+		/* a fifth soil: it is mixed into the one on top */
+		self->books[soil].taken += mass;
+		self->books[soil].present -= mass;
+		self->books[top].added += mass;
+		self->books[top].present += mass;
+		thicken (&c->layers[c->n - 1u], mass, thickness, 0.0);
+		return;
+	}
+	if (c->n > 0 && c->soils[c->n - 1u] == soil)
+	{
+		/* making room brought it to the top */
+		thicken (&c->layers[c->n - 1u], mass, thickness, 0.0);
+		return;
+	}
+	c->soils[c->n] = (guint8) soil;
+	c->layers[c->n].mass = mass;
+	c->layers[c->n].thickness = (gfloat) thickness;
+	c->layers[c->n].borne = 0.0f;
+	c->n++;
+}
+
+/* Takes @mass off a layer, which stays as dense as it is. */
+static void
+take (Column *c,
+      guint   which,
+      gint64  mass)
+{
+	Layer *layer = &c->layers[which];
+
+	if (mass >= layer->mass)
+	{
+		drop_layer (c, which);
+		return;
+	}
+	layer->thickness = (gfloat) (layer->thickness * ((gdouble) (layer->mass - mass) / (gdouble) layer->mass));
+	layer->mass -= mass;
+	if (!(layer->thickness > 0.0f))
+		layer->thickness = G_MINFLOAT;
+}
+
+/* ==== the object ==== */
+
+static void
+forget (LrgGround *self)
+{
+	g_ptr_array_set_size (self->tiles, 0);
+	self->last = NULL;
+	memset (self->books, 0, sizeof self->books);
+	self->revision++;
+}
+
+static void
+lrg_ground_finalize (GObject *object)
+{
+	LrgGround *self = LRG_GROUND (object);
+
+	if (self->func_destroy != NULL)
+		self->func_destroy (self->func_data);
+	g_ptr_array_unref (self->tiles);
+	g_array_unref (self->leaves);
+	g_array_unref (self->comes);
+	G_OBJECT_CLASS (lrg_ground_parent_class)->finalize (object);
+}
+
+static void
+lrg_ground_class_init (LrgGroundClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = lrg_ground_finalize;
+}
+
+static void
+lrg_ground_init (LrgGround *self)
+{
+	self->cell = 0.1;
+	self->area = 0.01;
+	self->gravity = 9.80665;
+	self->tiles = g_ptr_array_new_with_free_func (g_free);
+	self->leaves = g_array_new (FALSE, FALSE, sizeof (Flow));
+	self->comes = g_array_new (FALSE, FALSE, sizeof (Flow));
+}
+
+LrgGround *
+lrg_ground_new (gdouble cell)
+{
+	LrgGround *self = g_object_new (LRG_TYPE_GROUND, NULL);
+
+	self->cell = cell >= 0.02 ? MIN (cell, 2.0) : 0.02;
+	self->area = self->cell * self->cell;
+	return self;
+}
+
+gdouble
+lrg_ground_get_cell (LrgGround *self)
+{
+	g_return_val_if_fail (LRG_IS_GROUND (self), 0.0);
+	return self->cell;
+}
+
+gboolean
+lrg_ground_add_soil (LrgGround            *self,
+                     const LrgGroundSoil  *soil,
+                     guint                *out_index,
+                     GError              **error)
+{
+	g_return_val_if_fail (LRG_IS_GROUND (self), FALSE);
+	g_return_val_if_fail (soil != NULL, FALSE);
+	if (!lrg_ground_soil_check (soil, error))
+		return FALSE;
+	if (self->n_soils >= SOILS)
+	{
+		g_set_error (error, LRG_GROUND_ERROR, LRG_GROUND_ERROR_FULL, "There are %u soils already", SOILS);
+		return FALSE;
+	}
+	self->soils[self->n_soils] = *soil;
+	if (out_index != NULL)
+		*out_index = self->n_soils;
+	self->n_soils++;
+	return TRUE;
+}
+
+guint
+lrg_ground_get_n_soils (LrgGround *self)
+{
+	g_return_val_if_fail (LRG_IS_GROUND (self), 0);
+	return self->n_soils;
+}
+
+gboolean
+lrg_ground_get_soil (LrgGround     *self,
+                     guint          index,
+                     LrgGroundSoil *out)
+{
+	g_return_val_if_fail (LRG_IS_GROUND (self), FALSE);
+	g_return_val_if_fail (out != NULL, FALSE);
+	if (index >= self->n_soils)
+		return FALSE;
+	*out = self->soils[index];
+	return TRUE;
+}
+
+void
+lrg_ground_set_cover_func (LrgGround          *self,
+                           LrgGroundCoverFunc  func,
+                           gpointer            user_data,
+                           GDestroyNotify      destroy)
+{
+	g_return_if_fail (LRG_IS_GROUND (self));
+	if (self->func_destroy != NULL)
+		self->func_destroy (self->func_data);
+	self->func = func;
+	self->func_data = user_data;
+	self->func_destroy = destroy;
+	forget (self);
+}
+
+void
+lrg_ground_set_gravity (LrgGround *self,
+                        gdouble    gravity)
+{
+	g_return_if_fail (LRG_IS_GROUND (self));
+	self->gravity = gravity >= 0.0 ? MIN (gravity, 1e4) : 0.0;
+}
+
+/* ==== looking at it ==== */
+
+gdouble
+lrg_ground_get_height (LrgGround *self,
+                       gdouble    x,
+                       gdouble    z)
+{
+	Column  spare;
+	gdouble u;
+	gdouble v;
+	gdouble h[4];
+	gint    i;
+	gint    k;
+
+	g_return_val_if_fail (LRG_IS_GROUND (self), 0.0);
+	x = (x >= -FARTHEST ? MIN (x, FARTHEST) : -FARTHEST) / self->cell;
+	z = (z >= -FARTHEST ? MIN (z, FARTHEST) : -FARTHEST) / self->cell;
+	i = (gint) floor (x);
+	k = (gint) floor (z);
+	u = x - i;
+	v = z - k;
+	h[0] = top_of (see_column (self, i, k, &spare));
+	h[1] = top_of (see_column (self, i + 1, k, &spare));
+	h[2] = top_of (see_column (self, i, k + 1, &spare));
+	h[3] = top_of (see_column (self, i + 1, k + 1, &spare));
+	return (h[0] * (1.0 - u) + h[1] * u) * (1.0 - v) + (h[2] * (1.0 - u) + h[3] * u) * v;
+}
+
+gdouble
+lrg_ground_get_floor (LrgGround *self,
+                      gdouble    x,
+                      gdouble    z)
+{
+	Column spare;
+
+	g_return_val_if_fail (LRG_IS_GROUND (self), 0.0);
+	return see_column (self, nearest (self, x), nearest (self, z), &spare)->floor;
+}
+
+guint
+lrg_ground_get_layers (LrgGround      *self,
+                       gdouble         x,
+                       gdouble         z,
+                       LrgGroundLayer *layers)
+{
+	Column        spare;
+	const Column *c;
+	guint         i;
+
+	g_return_val_if_fail (LRG_IS_GROUND (self), 0);
+	g_return_val_if_fail (layers != NULL, 0);
+	c = see_column (self, nearest (self, x), nearest (self, z), &spare);
+	memset (layers, 0, LAYERS * sizeof *layers);
+	for (i = 0; i < c->n; i++)
+	{
+		layers[i].soil = c->soils[i];
+		layers[i].thickness = c->layers[i].thickness;
+		layers[i].mass = (gdouble) c->layers[i].mass / (MG * self->area);
+		layers[i].density = layers[i].mass / layers[i].thickness;
+		layers[i].borne = c->layers[i].borne;
+	}
+	return c->n;
+}
+
+/* ==== standing on it ==== */
+
+typedef struct
+{
+	gdouble x;
+	gdouble z;
+	gdouble c;
+	gdouble s;
+	gdouble half[2];
+} Print;
+
+/* How far outside of the print a column is, m; below 0: within */
+static gdouble
+beside (const LrgGround *self,
+        const Print     *print,
+        gint             x,
+        gint             z)
+{
+	const gdouble dx = x * self->cell - print->x;
+	const gdouble dz = z * self->cell - print->z;
+	const gdouble u = fabs (dx * print->c + dz * print->s) - print->half[0];
+	const gdouble v = fabs (dz * print->c - dx * print->s) - print->half[1];
+
+	return u > 0.0 && v > 0.0 ? sqrt (u * u + v * v) : MAX (u, v);
+}
+
+/* Presses a column with @pressure over a print; @pushed: gets the mass of each soil that
+ * goes out sideways, or NULL to only ask; @changed: set when the column is another now,
+ * also when it only has borne more.  Returns m that its top goes down. */
+static gdouble
+sink (LrgGround   *self,
+      Column      *c,
+      const Print *print,
+      gdouble      pressure,
+      gint64      *pushed,
+      gboolean    *changed)
+{
+	gdouble above = 0.0;            /* m of soil that the load has spread through */
+	gdouble went = 0.0;
+	guint   i;
+
+	for (i = c->n; i-- > 0u;)
+	{
+		Layer               *layer = &c->layers[i];
+		const LrgGroundSoil *soil = &self->soils[c->soils[i]];
+		/* it spreads by one in two on each side */
+		const gdouble        long_x = 2.0 * print->half[0] + above;
+		const gdouble        long_z = 2.0 * print->half[1] + above;
+		const gdouble        p = pressure * 4.0 * print->half[0] * print->half[1] / (long_x * long_z);
+		const gdouble        now = layer->thickness;
+		gdouble              then = now;
+
+		if (p > layer->borne)
+		{
+			const gdouble width = MIN (long_x, long_z);
+			const gdouble was = lrg_ground_soil_get_sinkage (soil, width, layer->borne);
+			const gdouble deep = lrg_ground_soil_get_sinkage (soil, width, p);
+			/* how thick it was before it bore anything: now = h h / (h + was) */
+			const gdouble h = 0.5 * (now + sqrt (now * now + 4.0 * now * was));
+
+			then = MIN (h * h / (h + deep), now);
+			if (pushed != NULL)
+			{
+				const gdouble most = then * self->area * soil->tightest * MG;
+				gdouble       stays = (gdouble) layer->mass * (1.0 - (1.0 - soil->packs) * (now - then) / now);
+				gint64        goes;
+
+				stays = MIN (stays, most);
+				goes = CLAMP (layer->mass - (gint64) stays, 0, layer->mass);
+				*changed = TRUE;
+				pushed[c->soils[i]] += goes;
+				layer->borne = (gfloat) p;
+				layer->thickness = (gfloat) then;
+				layer->mass -= goes;
+				if (layer->mass <= 0 || !(layer->thickness > 0.0f))
+				{
+					/* nothing is left between what presses and what lies below */
+					pushed[c->soils[i]] += layer->mass;
+					then = 0.0;
+					drop_layer (c, i);
+				}
+			}
+			went += now - then;
+		}
+		above += then;
+	}
+	return went;
+}
+
+gdouble
+lrg_ground_press (LrgGround *self,
+                  gdouble    x,
+                  gdouble    z,
+                  gdouble    half_x,
+                  gdouble    half_z,
+                  gdouble    turn,
+                  gdouble    force)
+{
+	typedef struct { gint x; gint z; gdouble off; gdouble share; gboolean bears; } Under;
+	g_autoptr(GArray) under = NULL;
+	g_autoptr(GArray) ring = NULL;
+	gint64  pushed[SOILS] = { 0 };
+	Print   print;
+	gdouble pressure;
+	gdouble wide;
+	gdouble reach;
+	gdouble went = 0.0;
+	gdouble sum[6] = { 0.0 };
+	gdouble shares = 0.0;
+	gdouble slope[2];
+	gdouble mean;
+	guint   bears;
+	guint   i;
+	guint   pass;
+	gint    low[2];
+	gint    high[2];
+	gint    ix;
+	gint    iz;
+
+	g_return_val_if_fail (LRG_IS_GROUND (self), 0.0);
+	if (!(fabs (x) <= FARTHEST) || !(fabs (z) <= FARTHEST) || !(fabs (turn) <= 1e6) || !(half_x > 0.0) || !(half_z > 0.0) || !(force > 0.0))
+		return 0.0;
+	print.x = x;
+	print.z = z;
+	print.c = lrg_det_cos (turn);
+	print.s = lrg_det_sin (turn);
+	/* nothing is smaller than a column */
+	print.half[0] = CLAMP (half_x, 0.5 * self->cell, 0.25 * WIDEST * self->cell);
+	print.half[1] = CLAMP (half_z, 0.5 * self->cell, 0.25 * WIDEST * self->cell);
+	pressure = MIN (force, 1e12) / (4.0 * print.half[0] * print.half[1]);
+	/* what is pushed out lies as far round it as it is wide */
+	wide = MAX (2.0 * MIN (print.half[0], print.half[1]), 1.5 * self->cell);
+	reach = sqrt (lrg_det_square (print.half[0]) + lrg_det_square (print.half[1])) + wide + self->cell;
+	low[0] = nearest (self, x - reach);
+	low[1] = nearest (self, z - reach);
+	high[0] = nearest (self, x + reach);
+	high[1] = nearest (self, z + reach);
+	under = g_array_new (FALSE, FALSE, sizeof (Under));
+	ring = g_array_new (FALSE, FALSE, sizeof (Under));
+	for (iz = low[1]; iz <= high[1]; iz++)
+		for (ix = low[0]; ix <= high[0]; ix++)
+		{
+			const gdouble d = beside (self, &print, ix, iz);
+			Under         one = { ix, iz, 0.0, 0.0, TRUE };
+
+			if (d <= 1e-9)
+				g_array_append_val (under, one);
+			else if (d > 0.5 * self->cell && d < wide + 0.5 * self->cell)
+			{
+				/* most right beside it */
+				one.share = 1.0 - (d - 0.5 * self->cell) / wide;
+				shares += one.share;
+				g_array_append_val (ring, one);
+			}
+		}
+	if (under->len == 0)
+	{
+		/* turned, a print of one column can lie between them */
+		Under one = { nearest (self, x), nearest (self, z), 0.0, 0.0, TRUE };
+
+		g_array_append_val (under, one);
+	}
+
+	/* What presses lies along the ground: how far each column stands out of the plane
+	 * through all of them. */
+	for (i = 0; i < under->len; i++)
+	{
+		Under        *one = &g_array_index (under, Under, i);
+		const gdouble dx = one->x * self->cell - x;
+		const gdouble dz = one->z * self->cell - z;
+
+		one->off = top_of (need_column (self, one->x, one->z));
+		sum[0] += one->off;
+		sum[1] += dx;
+		sum[2] += dz;
+	}
+	for (i = 0; i < 3u; i++)
+		sum[i] /= under->len;
+	{
+		gdouble xx = 0.0, zz = 0.0, xz = 0.0, xh = 0.0, zh = 0.0, det;
+
+		for (i = 0; i < under->len; i++)
+		{
+			const Under  *one = &g_array_index (under, Under, i);
+			const gdouble dx = one->x * self->cell - x - sum[1];
+			const gdouble dz = one->z * self->cell - z - sum[2];
+
+			xx += dx * dx;
+			zz += dz * dz;
+			xz += dx * dz;
+			xh += dx * (one->off - sum[0]);
+			zh += dz * (one->off - sum[0]);
+		}
+		det = xx * zz - xz * xz;
+		if (det > 1e-6 * self->area * self->area)
+		{
+			slope[0] = (xh * zz - zh * xz) / det;
+			slope[1] = (zh * xx - xh * xz) / det;
+		}
+		else
+		{
+			/* they are in one line */
+			slope[0] = xx + zz > 0.0 ? xh / (xx + zz) : 0.0;
+			slope[1] = xx + zz > 0.0 ? zh / (xx + zz) : 0.0;
+		}
+	}
+	for (i = 0; i < under->len; i++)
+	{
+		Under *one = &g_array_index (under, Under, i);
+
+		one->off -= sum[0] + slope[0] * (one->x * self->cell - x - sum[1]) + slope[1] * (one->z * self->cell - z - sum[2]);
+	}
+	/* Columns that it does not come down to bear nothing; the others bear more. */
+	bears = under->len;
+	for (pass = 0; pass < 3u; pass++)
+	{
+		const gdouble p = pressure * under->len / bears;
+		guint         still = 0;
+
+		mean = 0.0;
+		for (i = 0; i < under->len; i++)
+		{
+			const Under *one = &g_array_index (under, Under, i);
+
+			if (one->bears)
+				mean += one->off - sink (self, need_column (self, one->x, one->z), &print, p, NULL, NULL);
+		}
+		mean /= bears;
+		for (i = 0; i < under->len; i++)
+		{
+			Under *one = &g_array_index (under, Under, i);
+
+			one->bears = one->bears && one->off >= mean - 1e-9;
+			still += one->bears ? 1u : 0u;
+		}
+		if (still == bears || still == 0)
+			break;
+		bears = still;
+	}
+	bears = 0;
+	for (i = 0; i < under->len; i++)
+		bears += g_array_index (under, Under, i).bears ? 1u : 0u;
+	if (bears == 0)
+		return 0.0;
+	pressure *= (gdouble) under->len / bears;
+	for (i = 0; i < under->len; i++)
+	{
+		const Under *one = &g_array_index (under, Under, i);
+		gboolean     changed = FALSE;
+
+		if (!one->bears)
+			continue;
+		went += sink (self, need_column (self, one->x, one->z), &print, pressure, pushed, &changed);
+		if (changed)
+			touch (self, one->x, one->z);
+	}
+	for (i = 0; i < SOILS; i++)
+	{
+		gint64 left = pushed[i];
+		guint  k;
+
+		for (k = 0; k < ring->len && left > 0; k++)
+		{
+			const Under *one = &g_array_index (ring, Under, k);
+			gint64       mass = (gint64) ((gdouble) pushed[i] * one->share / shares);
+
+			/* the last gets what rounding has left */
+			mass = k + 1u == ring->len ? left : MIN (mass, left);
+			if (mass <= 0)
+				continue;
+			put (self, need_column (self, one->x, one->z), i, mass);
+			touch (self, one->x, one->z);
+			left -= mass;
+		}
+	}
+	return went / bears;
+}
+
+/* ==== more and less of it ==== */
+
+gdouble
+lrg_ground_pour (LrgGround *self,
+                 gdouble    x,
+                 gdouble    z,
+                 gdouble    radius,
+                 guint      soil,
+                 gdouble    mass)
+{
+	gint64  all;
+	gint64  left;
+	gdouble sum = 0.0;
+	guint   pass;
+	gint    low[2];
+	gint    high[2];
+	gint    ix;
+	gint    iz;
+
+	g_return_val_if_fail (LRG_IS_GROUND (self), 0.0);
+	if (soil >= self->n_soils || !(fabs (x) <= FARTHEST) || !(fabs (z) <= FARTHEST) || !(mass > 0.0))
+		return 0.0;
+	all = (gint64) floor (MIN (mass, HEAVIEST) * MG + 0.5);
+	if (all <= 0)
+		return 0.0;
+	left = all;
+	/* at least the nearest column is in it */
+	radius = radius >= 0.75 * self->cell ? MIN (radius, 0.5 * WIDEST * self->cell) : 0.75 * self->cell;
+	low[0] = nearest (self, x - radius);
+	low[1] = nearest (self, z - radius);
+	high[0] = nearest (self, x + radius);
+	high[1] = nearest (self, z + radius);
+	for (pass = 0; pass < 2u; pass++)
+		for (iz = low[1]; iz <= high[1]; iz++)
+			for (ix = low[0]; ix <= high[0]; ix++)
+			{
+				const gdouble dx = ix * self->cell - x;
+				const gdouble dz = iz * self->cell - z;
+				const gdouble share = 1.0 - (dx * dx + dz * dz) / (radius * radius);
+				gint64        part;
+
+				if (share <= 0.0)
+					continue;
+				if (pass == 0)
+				{
+					sum += share;
+					continue;
+				}
+				part = MIN ((gint64) ((gdouble) all * share / sum), left);
+				if (part <= 0)
+					continue;
+				put (self, need_column (self, ix, iz), soil, part);
+				touch (self, ix, iz);
+				left -= part;
+			}
+	if (left > 0)
+	{
+		ix = nearest (self, x);
+		iz = nearest (self, z);
+		put (self, need_column (self, ix, iz), soil, left);
+		touch (self, ix, iz);
+	}
+	self->books[soil].added += all;
+	self->books[soil].present += all;
+	return (gdouble) all / MG;
+}
+
+gdouble
+lrg_ground_dig (LrgGround *self,
+                gdouble    x,
+                gdouble    z,
+                gdouble    radius,
+                gdouble    height,
+                gdouble   *masses)
+{
+	gint64 taken[SOILS] = { 0 };
+	gint64 all = 0;
+	guint  i;
+	gint   ix;
+	gint   iz;
+
+	g_return_val_if_fail (LRG_IS_GROUND (self), 0.0);
+	if (masses != NULL)
+		memset (masses, 0, SOILS * sizeof *masses);
+	if (!(fabs (x) <= FARTHEST) || !(fabs (z) <= FARTHEST) || !(radius > 0.0) || isnan (height))
+		return 0.0;
+	radius = CLAMP (radius, 0.75 * self->cell, 0.5 * WIDEST * self->cell);
+	for (iz = nearest (self, z - radius); iz <= nearest (self, z + radius); iz++)
+		for (ix = nearest (self, x - radius); ix <= nearest (self, x + radius); ix++)
+		{
+			const gdouble dx = ix * self->cell - x;
+			const gdouble dz = iz * self->cell - z;
+			Column        spare;
+			Column       *c;
+			gdouble       over;
+			gboolean      any = FALSE;
+
+			if (dx * dx + dz * dz > radius * radius)
+				continue;
+			/* what is not reached is not made */
+			if (top_of (see_column (self, ix, iz, &spare)) <= height)
+				continue;
+			c = need_column (self, ix, iz);
+			over = top_of (c) - height;
+			while (c->n > 0 && over > 0.0)
+			{
+				const guint  soil = c->soils[c->n - 1u];
+				const Layer *layer = &c->layers[c->n - 1u];
+				const gdouble thick = layer->thickness;
+				const gint64 mass = over >= thick ? layer->mass : (gint64) ((gdouble) layer->mass * over / thick);
+
+				if (mass > 0)
+				{
+					taken[soil] += mass;
+					take (c, c->n - 1u, mass);
+					any = TRUE;
+				}
+				over -= thick;
+			}
+			if (any)
+				touch (self, ix, iz);
+		}
+	for (i = 0; i < SOILS; i++)
+	{
+		self->books[i].taken += taken[i];
+		self->books[i].present -= taken[i];
+		all += taken[i];
+		if (masses != NULL)
+			masses[i] = (gdouble) taken[i] / MG;
+	}
+	return (gdouble) all / MG;
+}
+
+/* ==== sliding ==== */
+
+/* What leaves a column in this pass; its number is @x, @z.  Returns whether it stays awake. */
+static gboolean
+slide (LrgGround *self,
+       Tile      *tile,
+       gint       x,
+       gint       z,
+       gdouble    part)
+{
+	static const gint    ways[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } };
+	const gint           row = z - tile->z * TILE;
+	const guint32        bit = 1u << (x - tile->x * TILE);
+	const Column        *c = &tile->columns[row * TILE + (x - tile->x * TILE)];
+	const gdouble        thinnest = 0.004 * self->cell;
+	const LrgGroundSoil *soil;
+	const Layer         *layer;
+	gdouble              over[8];
+	gdouble              worst = 0.0;
+	gdouble              sum = 0.0;
+	gdouble              stops;
+	gdouble              starts;
+	gdouble              upright;
+	gdouble              top;
+	gdouble              mass;
+	gint64               gone = 0;
+	gboolean             begins = FALSE;
+	guint                w;
+
+	self->work++;
+	if (c->n == 0)
+		return FALSE;
+	layer = &c->layers[c->n - 1u];
+	soil = &self->soils[c->soils[c->n - 1u]];
+	stops = lrg_det_tan (soil->angle);
+	starts = lrg_det_tan (MIN (soil->angle + STARTS, 1.5));
+	/* Rankine: a cut stands to 4 c / (rho g) tan (45 + phi / 2) */
+	upright = self->gravity > 0.0 ? 4.0 * soil->cohesion / (soil->density * self->gravity) * lrg_det_tan (0.25 * G_PI + 0.5 * soil->angle) : 1e9;
+	top = top_of (c);
+	for (w = 0; w < 8u; w++)
+	{
+		const gdouble d = self->cell * (w < 4u ? 1.0 : G_SQRT2);
+		Column        spare;
+		const Column *to = see_column (self, x + ways[w][0], z + ways[w][1], &spare);
+		const gdouble drop = top - top_of (to);
+		/* as steep as it was by nature it stands */
+		const gdouble natural = (gdouble) c->natural - to->natural;
+
+		if (drop > MAX (MAX (starts * d, natural) + 2.5 * thinnest, upright))
+			begins = TRUE;
+		over[w] = MAX (drop - MAX (stops * d, natural), 0.0);
+		worst = MAX (worst, over[w]);
+		sum += over[w];
+	}
+	if (0.45 * worst < thinnest || (!begins && !((tile->moving[row] & bit) != 0 && worst > 0.01 * self->cell && upright < self->cell)))
+		return FALSE;
+	/* half of the step makes it even; what goes several ways goes to each by its share */
+	mass = (gdouble) layer->mass * MIN (0.45 * worst * part / layer->thickness, 1.0);
+	for (w = 0; w < 8u; w++)
+	{
+		Flow flow = { x + ways[w][0], z + ways[w][1], c->soils[c->n - 1u], 0 };
+
+		if (over[w] <= 0.0)
+			continue;
+		flow.mass = MIN ((gint64) (mass * over[w] / sum), layer->mass - gone);
+		if (flow.mass <= 0)
+			continue;
+		gone += flow.mass;
+		g_array_append_val (self->comes, flow);
+	}
+	if (gone == 0)
+		return FALSE;
+	{
+		const Flow flow = { x, z, c->soils[c->n - 1u], gone };
+
+		g_array_append_val (self->leaves, flow);
+	}
+	return TRUE;
+}
+
+gboolean
+lrg_ground_step (LrgGround *self,
+                 gdouble    seconds)
+{
+	g_autoptr(GPtrArray) awake = NULL;
+	gboolean any = FALSE;
+	gdouble  left;
+	guint    pass;
+	guint    i;
+	guint    row;
+
+	g_return_val_if_fail (LRG_IS_GROUND (self), FALSE);
+	if (!(seconds > 0.0) || !(self->gravity > 0.0))
+		return FALSE;
+	awake = g_ptr_array_new ();
+	/* as fast as what has slid down half a metre at 30 degrees, or a column if that is more */
+	left = MIN (seconds * sqrt (self->gravity * MAX (self->cell, 0.5)) / self->cell, (gdouble) PASSES);
+	for (pass = 0; pass < PASSES && left > 0.0; pass++)
+	{
+		const gdouble part = MIN (left, 1.0);
+
+		left -= part;
+		g_ptr_array_set_size (awake, 0);
+		for (i = 0; i < self->tiles->len; i++)
+		{
+			Tile   *tile = g_ptr_array_index (self->tiles, i);
+			guint32 bits = 0;
+
+			for (row = 0; row < TILE; row++)
+				bits |= tile->awake[row];
+			if (bits != 0)
+				g_ptr_array_add (awake, tile);
+		}
+		if (awake->len == 0)
+			break;
+		g_array_set_size (self->leaves, 0);
+		g_array_set_size (self->comes, 0);
+		/* all of them look at the ground as it is, then all of it moves: in which order
+		 * they are looked at decides nothing */
+		for (i = 0; i < awake->len; i++)
+		{
+			Tile *tile = g_ptr_array_index (awake, i);
+
+			for (row = 0; row < TILE; row++)
+			{
+				guint32 bits = tile->awake[row];
+
+				while (bits != 0)
+				{
+					const gint    at = g_bit_nth_lsf (bits, -1);
+					const guint32 bit = 1u << at;
+
+					bits &= ~bit;
+					if (slide (self, tile, tile->x * TILE + at, tile->z * TILE + (gint) row, part))
+						tile->moving[row] |= bit;
+					else
+					{
+						tile->moving[row] &= ~bit;
+						tile->awake[row] &= ~bit;
+					}
+				}
+			}
+		}
+		if (self->leaves->len == 0)
+			break;
+		any = TRUE;
+		for (i = 0; i < self->leaves->len; i++)
+		{
+			const Flow *flow = &g_array_index (self->leaves, Flow, i);
+			Column     *c = need_column (self, flow->x, flow->z);
+
+			take (c, c->n - 1u, flow->mass);
+			touch (self, flow->x, flow->z);
+		}
+		for (i = 0; i < self->comes->len; i++)
+		{
+			const Flow *flow = &g_array_index (self->comes, Flow, i);
+
+			put (self, need_column (self, flow->x, flow->z), flow->soil, flow->mass);
+			touch (self, flow->x, flow->z);
+			/* what comes sliding pushes on */
+			{
+				const gint tx = floor_div (flow->x, TILE);
+				const gint tz = floor_div (flow->z, TILE);
+
+				need_tile (self, tx, tz)->moving[flow->z - tz * TILE] |= 1u << (flow->x - tx * TILE);
+			}
+		}
+	}
+	return any;
+}
+
+/* ==== as it was ==== */
+
+/* Takes a tile out of the books and away. */
+static void
+drop_tile (LrgGround *self,
+           guint      index)
+{
+	Tile *tile = g_ptr_array_index (self->tiles, index);
+	guint i;
+	guint k;
+
+	/* all of it is natural */
+	for (i = 0; i < TILE * TILE; i++)
+		for (k = 0; k < tile->columns[i].n; k++)
+		{
+			self->books[tile->columns[i].soils[k]].natural -= tile->columns[i].layers[k].mass;
+			self->books[tile->columns[i].soils[k]].present -= tile->columns[i].layers[k].mass;
+		}
+	self->last = NULL;
+	g_ptr_array_remove_index (self->tiles, index);
+}
+
+void
+lrg_ground_reset (LrgGround *self,
+                  gdouble    x,
+                  gdouble    z,
+                  gdouble    half_x,
+                  gdouble    half_z)
+{
+	gint  low[2];
+	gint  high[2];
+	guint t;
+	guint i;
+	guint k;
+
+	g_return_if_fail (LRG_IS_GROUND (self));
+	if (!(fabs (x) <= FARTHEST) || !(fabs (z) <= FARTHEST) || !(half_x >= 0.0) || !(half_z >= 0.0))
+		return;
+	low[0] = nearest (self, x - half_x);
+	low[1] = nearest (self, z - half_z);
+	high[0] = nearest (self, x + half_x);
+	high[1] = nearest (self, z + half_z);
+	for (t = self->tiles->len; t-- > 0u;)
+	{
+		Tile   *tile = g_ptr_array_index (self->tiles, t);
+		guint32 left = 0;
+
+		if (tile->x * TILE > high[0] || tile->x * TILE + TILE - 1 < low[0] || tile->z * TILE > high[1] || tile->z * TILE + TILE - 1 < low[1])
+			continue;
+		for (i = 0; i < TILE * TILE; i++)
+		{
+			const gint    ix = tile->x * TILE + (gint) (i % TILE);
+			const gint    iz = tile->z * TILE + (gint) (i / TILE);
+			const guint32 bit = 1u << (i % TILE);
+			Column       *c = &tile->columns[i];
+
+			if (ix < low[0] || ix > high[0] || iz < low[1] || iz > high[1])
+			{
+				/* what is left beside it may slide onto it */
+				if ((tile->touched[i / TILE] & bit) != 0 && ix >= low[0] - 1 && ix <= high[0] + 1 && iz >= low[1] - 1 && iz <= high[1] + 1)
+					tile->awake[i / TILE] |= bit;
+				continue;
+			}
+			tile->awake[i / TILE] &= ~bit;
+			tile->moving[i / TILE] &= ~bit;
+			if ((tile->touched[i / TILE] & bit) == 0)
+				continue;
+			tile->touched[i / TILE] &= ~bit;
+			for (k = 0; k < c->n; k++)
+			{
+				self->books[c->soils[k]].taken += c->layers[k].mass;
+				self->books[c->soils[k]].present -= c->layers[k].mass;
+			}
+			make_column (self, ix, iz, c);
+			for (k = 0; k < c->n; k++)
+			{
+				self->books[c->soils[k]].added += c->layers[k].mass;
+				self->books[c->soils[k]].present += c->layers[k].mass;
+			}
+			tile->revision = ++self->revision;
+		}
+		for (i = 0; i < TILE; i++)
+			left |= tile->touched[i] | tile->awake[i];
+		if (left == 0)
+			drop_tile (self, t);
+	}
+}
+
+void
+lrg_ground_clear (LrgGround *self)
+{
+	g_return_if_fail (LRG_IS_GROUND (self));
+	forget (self);
+}
+
+/* ==== the books ==== */
+
+gboolean
+lrg_ground_get_ledger (LrgGround       *self,
+                       guint            soil,
+                       LrgGroundLedger *out)
+{
+	const Books *books;
+
+	g_return_val_if_fail (LRG_IS_GROUND (self), FALSE);
+	g_return_val_if_fail (out != NULL, FALSE);
+	if (soil >= self->n_soils)
+		return FALSE;
+	books = &self->books[soil];
+	out->natural = (gdouble) books->natural / MG;
+	out->added = (gdouble) books->added / MG;
+	out->taken = (gdouble) books->taken / MG;
+	out->present = (gdouble) books->present / MG;
+	return TRUE;
+}
+
+/* The mass of each soil in all columns */
+static void
+count (LrgGround *self,
+       gint64    *masses)
+{
+	guint t;
+	guint i;
+	guint k;
+
+	memset (masses, 0, SOILS * sizeof *masses);
+	for (t = 0; t < self->tiles->len; t++)
+	{
+		const Tile *tile = g_ptr_array_index (self->tiles, t);
+
+		for (i = 0; i < TILE * TILE; i++)
+			for (k = 0; k < tile->columns[i].n; k++)
+				masses[tile->columns[i].soils[k]] += tile->columns[i].layers[k].mass;
+	}
+}
+
+gboolean
+lrg_ground_balances (LrgGround *self)
+{
+	gint64 masses[SOILS];
+	guint  i;
+
+	g_return_val_if_fail (LRG_IS_GROUND (self), FALSE);
+	count (self, masses);
+	for (i = 0; i < SOILS; i++)
+	{
+		const Books *books = &self->books[i];
+
+		if (masses[i] != books->present || books->natural + books->added - books->taken != books->present)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+guint
+lrg_ground_get_n_tiles (LrgGround *self)
+{
+	g_return_val_if_fail (LRG_IS_GROUND (self), 0);
+	return self->tiles->len;
+}
+
+gboolean
+lrg_ground_get_tile (LrgGround *self,
+                     guint      index,
+                     gint      *out_column,
+                     gint      *out_row,
+                     guint     *out_revision)
+{
+	const Tile *tile;
+
+	g_return_val_if_fail (LRG_IS_GROUND (self), FALSE);
+	if (index >= self->tiles->len)
+		return FALSE;
+	tile = g_ptr_array_index (self->tiles, index);
+	if (out_column != NULL)
+		*out_column = tile->x * TILE;
+	if (out_row != NULL)
+		*out_row = tile->z * TILE;
+	if (out_revision != NULL)
+		*out_revision = tile->revision;
+	return TRUE;
+}
+
+guint64
+lrg_ground_get_work (LrgGround *self)
+{
+	g_return_val_if_fail (LRG_IS_GROUND (self), 0);
+	return self->work;
+}
+
+/* ==== saving ==== */
+
+static const gchar *
+lrg_ground_get_state_id (LrgSimStateful *stateful)
+{
+	return "ground";
+}
+
+/* Only columns that were touched: the others come from the cover function again. */
+static void
+lrg_ground_save_state (LrgSimStateful *stateful,
+                       LrgStateBuffer *buffer)
+{
+	LrgGround *self = LRG_GROUND (stateful);
+	guint      t;
+	guint      i;
+	guint      k;
+
+	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
+	lrg_state_buffer_write_double (buffer, self->cell);
+	lrg_state_buffer_write_uint32 (buffer, self->n_soils);
+	for (i = 0; i < self->n_soils; i++)
+	{
+		lrg_state_buffer_write_int64 (buffer, self->books[i].added);
+		lrg_state_buffer_write_int64 (buffer, self->books[i].taken);
+	}
+	lrg_state_buffer_write_uint32 (buffer, self->tiles->len);
+	for (t = 0; t < self->tiles->len; t++)
+	{
+		const Tile *tile = g_ptr_array_index (self->tiles, t);
+
+		lrg_state_buffer_write_int32 (buffer, tile->x);
+		lrg_state_buffer_write_int32 (buffer, tile->z);
+		for (i = 0; i < TILE; i++)
+		{
+			lrg_state_buffer_write_uint32 (buffer, tile->touched[i]);
+			lrg_state_buffer_write_uint32 (buffer, tile->awake[i]);
+			lrg_state_buffer_write_uint32 (buffer, tile->moving[i]);
+		}
+		for (i = 0; i < TILE * TILE; i++)
+		{
+			const Column *c = &tile->columns[i];
+
+			if ((tile->touched[i / TILE] & (1u << (i % TILE))) == 0)
+				continue;
+			lrg_state_buffer_write_uint8 (buffer, c->n);
+			for (k = 0; k < c->n; k++)
+			{
+				lrg_state_buffer_write_uint8 (buffer, c->soils[k]);
+				lrg_state_buffer_write_int64 (buffer, c->layers[k].mass);
+				lrg_state_buffer_write_float (buffer, c->layers[k].thickness);
+				lrg_state_buffer_write_float (buffer, c->layers[k].borne);
+			}
+		}
+	}
+}
+
+static gboolean
+bad_state (GError      **error,
+           const gchar  *what)
+{
+	g_set_error (error, LRG_GROUND_ERROR, LRG_GROUND_ERROR_STATE, "The state of the ground is damaged: %s", what);
+	return FALSE;
+}
+
+/* Reads one touched column.  Returns what is wrong with it, or NULL. */
+static const gchar *
+load_column (LrgGround      *self,
+             LrgStateBuffer *buffer,
+             Column         *c)
+{
+	const guint n = lrg_state_buffer_read_uint8 (buffer);
+	guint       k;
+
+	if (n > LAYERS)
+		return "too many layers";
+	memset (c->layers, 0, sizeof c->layers);
+	memset (c->soils, 0, sizeof c->soils);
+	c->n = (guint8) n;
+	for (k = 0; k < n; k++)
+	{
+		Layer *layer = &c->layers[k];
+
+		c->soils[k] = lrg_state_buffer_read_uint8 (buffer);
+		layer->mass = lrg_state_buffer_read_int64 (buffer);
+		layer->thickness = lrg_state_buffer_read_float (buffer);
+		layer->borne = lrg_state_buffer_read_float (buffer);
+		if (c->soils[k] >= self->n_soils)
+			return "a soil that is not there";
+		/* the limit of mass keeps the sums of all columns within 64 bits */
+		if (layer->mass <= 0 || layer->mass > (gint64) (2.0 * HEAVIEST * MG) || !(layer->thickness > 0.0f && layer->thickness <= 1e9f) ||
+		    !(layer->borne >= 0.0f && layer->borne <= 1e30f))
+			return "a layer that cannot be";
+	}
+	return NULL;
+}
+
+static gboolean
+lrg_ground_load_state (LrgSimStateful  *stateful,
+                       LrgStateBuffer  *buffer,
+                       GError         **error)
+{
+	LrgGround           *self = LRG_GROUND (stateful);
+	g_autoptr(LrgGround) next = NULL;
+	const guint32        version = lrg_state_buffer_read_uint32 (buffer);
+	const gdouble        cell = lrg_state_buffer_read_double (buffer);
+	const guint32        n_soils = lrg_state_buffer_read_uint32 (buffer);
+	gint64               masses[SOILS];
+	guint32              n;
+	guint                t;
+	guint                i;
+
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	if (version != STATE_VERSION || cell != self->cell || n_soils != self->n_soils)
+	{
+		g_set_error (error, LRG_GROUND_ERROR, LRG_GROUND_ERROR_STATE,
+		             "The state is of another ground: version %u, cells of %g m and %u soils, not %u, %g and %u",
+		             version, cell, n_soils, STATE_VERSION, self->cell, self->n_soils);
+		return FALSE;
+	}
+	/* made beside it, so that a damaged state changes nothing */
+	next = lrg_ground_new (self->cell);
+	next->cell = self->cell;
+	next->area = self->area;
+	memcpy (next->soils, self->soils, sizeof next->soils);
+	next->n_soils = self->n_soils;
+	next->func = self->func;
+	next->func_data = self->func_data;
+	next->revision = self->revision;
+	for (i = 0; i < n_soils; i++)
+	{
+		next->books[i].added = lrg_state_buffer_read_int64 (buffer);
+		next->books[i].taken = lrg_state_buffer_read_int64 (buffer);
+	}
+	n = lrg_state_buffer_read_uint32 (buffer);
+	for (t = 0; t < n; t++)
+	{
+		const gint tx = lrg_state_buffer_read_int32 (buffer);
+		const gint tz = lrg_state_buffer_read_int32 (buffer);
+		const gint far = (gint) (FARTHEST / self->cell) / TILE + 64;
+		Tile      *tile;
+
+		/* before any tile is made, or a damaged count would make them for ever */
+		if (!lrg_state_buffer_check (buffer, error))
+			return FALSE;
+		if (tx < -far || tx > far || tz < -far || tz > far)
+			return bad_state (error, "a tile that is too far away");
+		if (find_tile (next, tx, tz) != NULL)
+			return bad_state (error, "a tile that is there twice");
+		tile = need_tile (next, tx, tz);
+		for (i = 0; i < TILE; i++)
+		{
+			tile->touched[i] = lrg_state_buffer_read_uint32 (buffer);
+			tile->awake[i] = lrg_state_buffer_read_uint32 (buffer);
+			tile->moving[i] = lrg_state_buffer_read_uint32 (buffer);
+		}
+		for (i = 0; i < TILE * TILE; i++)
+		{
+			const gchar *wrong;
+
+			if ((tile->touched[i / TILE] & (1u << (i % TILE))) == 0)
+				continue;
+			wrong = load_column (next, buffer, &tile->columns[i]);
+			if (!lrg_state_buffer_check (buffer, error))
+				return FALSE;
+			if (wrong != NULL)
+				return bad_state (error, wrong);
+		}
+	}
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	count (next, masses);
+	for (i = 0; i < SOILS; i++)
+	{
+		next->books[i].present = masses[i];
+		/* as unsigned numbers: damaged ones may run over */
+		if ((guint64) next->books[i].natural + (guint64) next->books[i].added - (guint64) next->books[i].taken != (guint64) masses[i])
+			return bad_state (error, "its books are wrong, or the cover is another");
+	}
+	{
+		GPtrArray *tiles = self->tiles;
+
+		self->tiles = next->tiles;
+		next->tiles = tiles;
+	}
+	memcpy (self->books, next->books, sizeof self->books);
+	self->revision = next->revision;
+	self->last = NULL;
+	next->last = NULL;
+	return TRUE;
+}
+
+static void
+lrg_ground_stateful_init (LrgSimStatefulInterface *iface)
+{
+	iface->get_state_id = lrg_ground_get_state_id;
+	iface->save_state = lrg_ground_save_state;
+	iface->load_state = lrg_ground_load_state;
+}

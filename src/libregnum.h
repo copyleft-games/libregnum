@@ -744,6 +744,7 @@
 #include "automotive/lrg-tire.h"
 #include "automotive/lrg-drive-aids.h"
 #include "automotive/lrg-motor-vehicle.h"
+#include "ground/lrg-ground.h"
 #include "automotive/lrg-motor-vehicle-def.h"
 #include "automotive/lrg-vehicle-systems.h"
 #include "automotive/lrg-motor-vehicle-component.h"
