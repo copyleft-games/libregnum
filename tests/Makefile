@@ -282,6 +282,7 @@ TEST_SOURCES := \
 	test-crash-test.c \
 	test-vehicle-setup.c \
 	test-vehicle-bench.c \
+	test-vehicle-telemetry.c \
 	test-crumple-look.c \
 	test-crumple.c \
 	test-occupants.c \
