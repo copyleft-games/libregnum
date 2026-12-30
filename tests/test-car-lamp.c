@@ -529,6 +529,63 @@ test_vehicle (void)
 	}
 }
 
+/* The horn as loud as it is at @at, with a cabin that takes @loss. */
+static gdouble
+loud_at (const gfloat *at,
+         gfloat        loss)
+{
+	g_autoptr(LrgLevelSerializer)       serializer = lrg_level_serializer_new ();
+	g_autoptr(GError)                   error = NULL;
+	g_autoptr(LrgLevel)                 level = lrg_level_serializer_load_from_data (serializer, air, -1, &error);
+	g_autoptr(LrgAudioMixer)            mixer = lrg_audio_mixer_new (RATE, 2);
+	g_autoptr(LrgVehicleSoundComponent) sound = lrg_vehicle_sound_component_new ();
+	g_autofree gfloat                  *heard = g_new0 (gfloat, 2 * RATE / 60);
+	LrgAirSoundComponent               *ears;
+	LrgCarSwitches                      switches;
+	Lamp                                lamp;
+	gdouble                             sum = 0.0;
+	guint                               i, k;
+
+	g_assert_no_error (error);
+	open_lamp (&lamp, "low", NULL, FALSE, TRUE);
+	g_assert_true (lrg_level_instantiate_3d (level, lamp.car.world, NULL, &error));
+	ears = lrg_air_sound_component_find (lamp.car.world);
+	lrg_air_sound_set_offline (lrg_air_sound_component_get_sound (ears), TRUE);
+	lrg_air_sound_component_set_mixer (ears, mixer);
+	lrg_entity3d_set_position (lrg_component_get_entity (LRG_COMPONENT (ears)), at);
+	lrg_world3d_set_audio_listener (lamp.car.world, lrg_component_get_entity (LRG_COMPONENT (ears)));
+	g_object_set (sound, "cabin-silence", loss, "engine-volume", 0.0f, "tire-volume", 0.0f, "wind-volume", 0.0f, NULL);
+	g_assert_true (lrg_entity3d_add_component (lamp.car.entity, LRG_COMPONENT (sound)));
+	lrg_motor_vehicle_component_get_switches (lamp.car.is, &switches);
+	switches.horn = TRUE;
+	lrg_motor_vehicle_component_set_switches (lamp.car.is, &switches);
+	for (i = 0; i < 90; i++)
+	{
+		play (&lamp, 1);
+		memset (heard, 0, 2 * RATE / 60 * sizeof (gfloat));
+		lrg_audio_source_render (LRG_AUDIO_SOURCE (lrg_air_sound_component_get_sound (ears)), heard, RATE / 60, 2, RATE);
+		for (k = 0; i >= 45 && k < 2 * RATE / 60; k++)
+			sum += (gdouble) heard[k] * heard[k];
+	}
+	test_car_close (&lamp.car);
+	return 10.0 * log10 (MAX (sum, 1e-30));
+}
+
+/* Who sits in the car hears its horn through the cabin, who stands beside it does not. */
+static void
+test_cabin_silence (void)
+{
+	const gfloat inside[3] = { -0.2f, 1.1f, -0.35f };
+	const gfloat beside[3] = { 0.0f, 1.5f, 3.0f };
+	const gdouble open = loud_at (inside, 0.0f), shut = loud_at (inside, 25.0f);
+
+	g_test_message ("in it %.1f dB, through the cabin %.1f", open, shut);
+	/* 400 Hz and what is above it */
+	g_assert_cmpfloat (open - shut, >, 20.0);
+	g_assert_cmpfloat (open - shut, <, 45.0);
+	g_assert_cmpfloat (loud_at (beside, 0.0f), ==, loud_at (beside, 25.0f));
+}
+
 int
 main (int    argc,
       char **argv)
@@ -545,6 +602,7 @@ main (int    argc,
 	g_test_add_func ("/car-lamp/cost", test_cost);
 	g_test_add_func ("/car-lamp/sound/horn", test_horn);
 	g_test_add_func ("/car-lamp/sound/click", test_click);
+	g_test_add_func ("/car-lamp/sound/cabin-silence", test_cabin_silence);
 	g_test_add_func ("/car-lamp/sound/vehicle", test_vehicle);
 	return g_test_run ();
 }

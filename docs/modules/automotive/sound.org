@@ -138,6 +138,7 @@ A car without the component makes no sound and costs nothing. The component only
 | =horn-volume= | 0 to 10 | 1 | of the horn. Since 0.48 |
 | =horn-pitch= | 0 to 1000 | 0 | Hz of the lower of its two tones; 0: 400, and 300 above 7.5 t. Since 0.48 |
 | =relay-volume= | 0 to 10 | 1 | of the relay that clicks as the indicators blink. Since 0.48 |
+| =cabin-silence= | 0 to 60 | 0 | dB at 500 Hz that doors, floor and glass keep from who listens in the vehicle, 6 fewer for each octave lower and 6 more for each higher. 25 is a good car, 10 one with open windows, 0 an open car. Who listens is inside between the axles, not wider than the wheels stand. Since 0.48 |
 | =layout= | =inline=, =v=, =v-cross=, =flat= | =inline= | how the cylinders stand |
 | =bank-angle= | 0 to 360 | 0 | degrees, only for a V whose cylinders share crank pins |
 | =exhaust-length= | 0.3 to 12 | 3.5 | m |
@@ -486,7 +487,7 @@ So a car with four tires takes some 3 to 7 % of one core. An engine holds 32 KiB
 - Gears, differentials and brakes make no sound yet.
 - A machine has no fan, no reversing beeper and no blade that scrapes. Its pump rarely opens the relief valve, as it cuts itself off just below that pressure, so one rarely hears it hiss.
 - At idle nearly all of a big diesel is its firing, 40 Hz with six cylinders at 800 a minute. Small loudspeakers do not give that.
-- Doppler, distance, walls and what a cabin takes away belong to who plays it.
+- Doppler, distance and walls belong to who plays it. Of a cabin =cabin-silence= is all there is: windows that open do not change it, other vehicles and the world outside are heard as in the open, and nothing rings in it.
 - The samples are the same on one machine and build. Between machines they may differ in the last digits, so they do not belong in a checksum of a game.
 
 ** Troubleshooting

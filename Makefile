@@ -2122,6 +2122,7 @@ SOURCES := \
 	src/automotive/lrg-brakes.c \
 	src/automotive/lrg-tire-air.c \
 	src/automotive/lrg-tire-air-sound.c \
+	src/automotive/lrg-muffled-sound.c \
 	src/automotive/lrg-car-leaks.c \
 	src/automotive/lrg-car-leaks-component.c \
 	src/automotive/lrg-brake-glow-component.c \

@@ -40,4 +40,4 @@ nodes:
         visual: {kind: light, params: {light_type: point, cast_shadows: false, intensity: 0.5, range: 1.5, color: [0.86, 0.93, 1.0]}}
       - name: engine-sound
         components:
-          - {type: vehicle-sound3d, props: {exhaust-length: 3.4, silencer: 0.75, seed: 3}}
+          - {type: vehicle-sound3d, props: {exhaust-length: 3.4, silencer: 0.75, cabin-silence: 25, seed: 3}}
