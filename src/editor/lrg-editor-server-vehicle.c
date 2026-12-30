@@ -188,6 +188,32 @@ findings_to_json (LrgEditor   *editor,
 	return a;
 }
 
+/* [rpm, N m, kW] from @low to @high, of the electric motor or of the engine alone. */
+static JsonArray *
+curve_to_json (const LrgMotorVehicleSpec *spec,
+               gdouble                    low,
+               gdouble                    high,
+               gboolean                   electric)
+{
+	JsonArray *a = json_array_new ();
+	guint      i;
+
+	for (i = 0; i <= 20u; i++)
+	{
+		const gdouble rpm = low + (high - low) * i / 20.0;
+		gdouble       motor;
+		const gdouble both = editor_vehicle_torque (spec, rpm, &motor);
+		const gdouble torque = electric ? motor : both - motor;
+		JsonArray    *point = json_array_new ();
+
+		json_array_add_double_element (point, editor_vehicle_rounded (rpm));
+		json_array_add_double_element (point, editor_vehicle_rounded (torque));
+		json_array_add_double_element (point, editor_vehicle_rounded (torque * rpm * G_PI / 30000.0));
+		json_array_add_array_element (a, point);
+	}
+	return a;
+}
+
 /* What the file says. */
 static void
 file_to_json (JsonObject         *o,
@@ -207,7 +233,9 @@ file_to_json (JsonObject         *o,
 		json_array_add_double_element (a, editor_vehicle_rounded ((gdouble) centre[i]));
 	json_object_set_array_member (o, "centre", a);
 	json_object_set_string_member (o, "drives", editor_vehicle_layout (&spec));
-	set_number (o, "tank", spec.tank);
+	json_object_set_string_member (o, "power", sp_nick (LRG_TYPE_MOTOR_POWER, (gint) spec.power));
+	if (spec.power != LRG_MOTOR_POWER_ELECTRIC)
+		set_number (o, "tank", spec.tank);
 
 	a = json_array_new ();
 	for (i = 0; i < spec.n_axles; i++)
@@ -231,28 +259,29 @@ file_to_json (JsonObject         *o,
 	}
 	json_object_set_array_member (o, "axles", a);
 
-	part = json_object_new ();
-	json_object_set_string_member (part, "kind", sp_nick (LRG_TYPE_COMBUSTION_KIND, (gint) spec.engine.kind));
-	set_number (part, "displacement", spec.engine.displacement);
-	json_object_set_int_member (part, "cylinders", spec.engine.cylinders);
-	json_object_set_boolean_member (part, "turbo", spec.engine.boost > 0.0);
-	set_number (part, "idle_rpm", spec.engine.idle_rpm);
-	set_number (part, "limit_rpm", spec.engine.limit_rpm);
-	a = json_array_new ();
-	/* [rpm, N m, kW], from idling to where it is cut */
-	for (i = 0; i <= 20u; i++)
+	/* each only where there is one */
+	if (spec.power != LRG_MOTOR_POWER_ELECTRIC)
 	{
-		const gdouble rpm = spec.engine.idle_rpm + (spec.engine.limit_rpm - spec.engine.idle_rpm) * i / 20.0;
-		const gdouble torque = lrg_combustion_spec_get_torque (&spec.engine, rpm);
-		JsonArray    *point = json_array_new ();
-
-		json_array_add_double_element (point, editor_vehicle_rounded (rpm));
-		json_array_add_double_element (point, editor_vehicle_rounded (torque));
-		json_array_add_double_element (point, editor_vehicle_rounded (torque * rpm * G_PI / 30000.0));
-		json_array_add_array_element (a, point);
+		part = json_object_new ();
+		json_object_set_string_member (part, "kind", sp_nick (LRG_TYPE_COMBUSTION_KIND, (gint) spec.engine.kind));
+		set_number (part, "displacement", spec.engine.displacement);
+		json_object_set_int_member (part, "cylinders", spec.engine.cylinders);
+		json_object_set_boolean_member (part, "turbo", spec.engine.boost > 0.0);
+		set_number (part, "idle_rpm", spec.engine.idle_rpm);
+		set_number (part, "limit_rpm", spec.engine.limit_rpm);
+		json_object_set_array_member (part, "curve", curve_to_json (&spec, spec.engine.idle_rpm, spec.engine.limit_rpm, FALSE));
+		json_object_set_object_member (o, "engine", part);
 	}
-	json_object_set_array_member (part, "curve", a);
-	json_object_set_object_member (o, "engine", part);
+	if (spec.power != LRG_MOTOR_POWER_COMBUSTION)
+	{
+		part = json_object_new ();
+		set_number (part, "peak_torque", spec.motor.peak_torque);
+		set_number (part, "peak_power", spec.motor.peak_power / 1000.0);
+		set_number (part, "limit_rpm", spec.motor.limit_rpm);
+		set_number (part, "battery", spec.motor.energy);
+		json_object_set_array_member (part, "curve", curve_to_json (&spec, 0.0, spec.motor.limit_rpm, TRUE));
+		json_object_set_object_member (o, "motor", part);
+	}
 
 	part = json_object_new ();
 	json_object_set_string_member (part, "kind", sp_nick (LRG_TYPE_GEARBOX_KIND, (gint) spec.gearbox.kind));

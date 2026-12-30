@@ -43,6 +43,7 @@ lrgeditorctl run play.stop
 - Colliders go on the node of the vehicle itself, and end about as high as the floor of the car. One on a child is a wall inside of the car (`loose-collider`).
 - `vehicle-path` is a name of a vehicle folder (`hatchback`), or a path with a dot or slash in it, beside the level or in the project.
 - Wheels turn by name: `hub-front-left` steers and springs, `wheel-front-left` below it rolls. First axle `front`, last `rear`, or numbers: `hub-2-left`.
+- What drives it is in the file: `engine:`, `motor:` (electric, one fixed gear by the `ratio` of the axle, leave `gearbox` out), or both (hybrid). `vehicle state` then has `charge`, `motor_torque` and `battery_power`; an electric car has no `fuel`. The charge changes only with the system `fuel`.
 - `systems` is `unsaid`, `simple`, `standard` or `full`. A switch of the vehicle's own `material-parts3d` counts before it, the level and the project after it. `vehicle systems NODE SYSTEM on|off|unsaid` writes it.
 - `aids`: empty as the file says, `all`, `none`, or a list of `anti-lock`, `traction`, `stability`, `launch`, `steer-help`.
 - In a game set the controls as properties of the component (`throttle`, `brake`, `steer`, `clutch`, `hand-brake`, `mode`). `lrg_motor_vehicle_set_controls()` on its vehicle is overwritten before each step.

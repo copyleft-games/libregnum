@@ -361,6 +361,18 @@ words_of (gchar *name)
 	return g_strdelimit (name, "-_", ' ');
 }
 
+static gboolean
+burns (const LrgMotorVehicleSpec *spec)
+{
+	return spec->power != LRG_MOTOR_POWER_ELECTRIC;
+}
+
+static gboolean
+has_battery (const LrgMotorVehicleSpec *spec)
+{
+	return spec->power != LRG_MOTOR_POWER_COMBUSTION;
+}
+
 static void
 fill_facts (LrgEditorVehiclePanel *self,
             LrgNode               *node)
@@ -380,7 +392,7 @@ fill_facts (LrgEditorVehiclePanel *self,
 		(void) editor_rows_add (rows, "File", NULL, "%s", base);
 		(void) editor_rows_add (rows, "Mass", NULL, "%.0f kg", mass);
 		(void) editor_rows_add (rows, "Balance", NULL, "%.2f m %s, %.2f m up", fabs ((gdouble) centre[0]), centre[0] < 0.0f ? "back" : "ahead", (gdouble) centre[1]);
-		(void) editor_rows_add (rows, "Engine drives", NULL, "%s", editor_vehicle_layout (spec));
+		(void) editor_rows_add (rows, "Drives", NULL, "%s", editor_vehicle_layout (spec));
 		for (i = 0; i < spec->n_axles; i++)
 		{
 			const LrgMotorAxleSpec *axle = &spec->axles[i];
@@ -398,25 +410,38 @@ fill_facts (LrgEditorVehiclePanel *self,
 		}
 		if (spec->n_axles > 1)
 			(void) editor_rows_add (rows, "Wheelbase", NULL, "%.2f m", spec->axles[0].along - spec->axles[spec->n_axles - 1u].along);
-		(void) editor_rows_add (rows, "Engine", NULL, "%s, %.1f l%s", sp_nick (LRG_TYPE_COMBUSTION_KIND, (gint) spec->engine.kind), spec->engine.displacement,
-		                        spec->engine.boost > 0.0 ? ", turbo" : "");
-		(void) editor_rows_add (rows, "Gearbox", NULL, "%s, %u gears", sp_nick (LRG_TYPE_GEARBOX_KIND, (gint) spec->gearbox.kind), spec->gearbox.n_forward);
-		(void) editor_rows_add (rows, "Tank", NULL, "%.0f l", spec->tank);
+		if (burns (spec))
+			(void) editor_rows_add (rows, "Engine", NULL, "%s, %.1f l%s", sp_nick (LRG_TYPE_COMBUSTION_KIND, (gint) spec->engine.kind), spec->engine.displacement,
+			                        spec->engine.boost > 0.0 ? ", turbo" : "");
+		if (has_battery (spec))
+		{
+			(void) editor_rows_add (rows, "Electric motor", NULL, "%.0f N m, %.0f kW", spec->motor.peak_torque, spec->motor.peak_power / 1000.0);
+			(void) editor_rows_add (rows, "Battery", NULL, "%.*f kWh", spec->motor.energy < 10.0 ? 1 : 0, spec->motor.energy);
+		}
+		if (spec->power == LRG_MOTOR_POWER_ELECTRIC)
+			(void) editor_rows_add (rows, "Gearbox", NULL, "%s", "one fixed gear");
+		else
+			(void) editor_rows_add (rows, "Gearbox", NULL, "%s, %u gears", sp_nick (LRG_TYPE_GEARBOX_KIND, (gint) spec->gearbox.kind), spec->gearbox.n_forward);
+		if (burns (spec))
+			(void) editor_rows_add (rows, "Tank", NULL, "%.0f l", spec->tank);
 		(void) editor_rows_add (rows, "Aids", NULL, "%s", *aids != '\0' ? aids : "as the file says");
 	}
 	editor_rows_end (rows);
 
-	/* the most of the engine, found as finely as a reader wants to know it */
+	/* the most of all that drives it, found as finely as a reader wants to know it */
 	editor_rows_begin (self->peaks);
 	if (self->def != NULL)
 	{
 		gdouble best[2] = { 0.0, 0.0 };
 		gdouble where[2] = { 0.0, 0.0 };
 		gdouble rpm;
+		gdouble low;
+		gdouble high;
 
-		for (rpm = spec->engine.idle_rpm; rpm <= spec->engine.limit_rpm; rpm += 25.0)
+		editor_vehicle_revs (spec, &low, &high);
+		for (rpm = low; rpm <= high; rpm += 25.0)
 		{
-			const gdouble torque = lrg_combustion_spec_get_torque (&spec->engine, rpm);
+			const gdouble torque = editor_vehicle_torque (spec, rpm, NULL);
 			const gdouble watts = torque * rpm * G_PI / 30.0;
 
 			if (torque > best[0])
@@ -432,9 +457,10 @@ fill_facts (LrgEditorVehiclePanel *self,
 		}
 		(void) editor_rows_add (self->peaks, "Most torque", NULL, "%.0f N m at %.0f rpm", best[0], where[0]);
 		(void) editor_rows_add (self->peaks, "Most power", NULL, "%.0f kW at %.0f rpm", best[1] / 1000.0, where[1]);
-		(void) editor_rows_add (self->peaks, "Idles at", NULL, "%.0f rpm", spec->engine.idle_rpm);
-		(void) editor_rows_add (self->peaks, "Is cut at", NULL, "%.0f rpm", spec->engine.limit_rpm);
-		for (i = 0; i < spec->gearbox.n_forward; i++)
+		if (burns (spec))
+			(void) editor_rows_add (self->peaks, "Idles at", NULL, "%.0f rpm", low);
+		(void) editor_rows_add (self->peaks, "Is cut at", NULL, "%.0f rpm", high);
+		for (i = 0; burns (spec) && i < spec->gearbox.n_forward; i++)
 		{
 			g_autofree gchar *name = g_strdup_printf ("Gear %u", i + 1u);
 
@@ -505,6 +531,8 @@ fill_driving (LrgEditorVehiclePanel *self)
 	const gboolean known = self->n_past > 0 && self->def != NULL;
 	const gboolean playing = playing_world (self) != NULL;
 	gchar          gear[8];
+	gdouble        low;
+	gdouble        high;
 	guint          i;
 
 	editor_note_set (self->drive_note, playing ? known ? "" : "This vehicle does not play. Check says why."
@@ -513,9 +541,19 @@ fill_driving (LrgEditorVehiclePanel *self)
 	if (known)
 	{
 		(void) editor_rows_add (self->driving, "Speed", NULL, "%.0f km/h", self->now.speed * 3.6);
-		editor_rows_add (self->driving, "Engine", NULL, "%.0f rpm%s", self->now.rpm, self->now.running ? "" : ", off")->bar = (gfloat) (self->now.rpm / self->spec.engine.limit_rpm);
+		editor_vehicle_revs (&self->spec, &low, &high);
+		editor_rows_add (self->driving, burns (&self->spec) ? "Engine" : "Motor", NULL, "%.0f rpm%s", self->now.rpm, self->now.running ? "" : ", off")->bar = (gfloat) (self->now.rpm / high);
 		(void) editor_rows_add (self->driving, "Gear", NULL, "%s", gear_word (self->now.gear, gear, sizeof gear));
-		(void) editor_rows_add (self->driving, "Fuel", NULL, "%.1f l", self->now.fuel);
+		if (burns (&self->spec))
+			(void) editor_rows_add (self->driving, "Fuel", NULL, "%.1f l", self->now.fuel);
+		if (has_battery (&self->spec))
+		{
+			const gdouble watts = self->now.battery_power;
+
+			editor_rows_add (self->driving, "Charge", NULL, "%.1f %%", 100.0 * self->now.charge)->bar = (gfloat) self->now.charge;
+			(void) editor_rows_add (self->driving, "Motor torque", NULL, "%.0f N m%s", fabs (self->now.motor_torque), self->now.motor_torque < -0.5 ? ", brakes" : "");
+			(void) editor_rows_add (self->driving, "Battery", NULL, "%s %.1f kW", watts < 0.0 ? "takes" : "gives", fabs (watts) / 1000.0);
+		}
 	}
 	editor_rows_end (self->driving);
 	editor_rows_begin (self->wheel_rows);
@@ -668,26 +706,33 @@ plot_paint (LrgCustomWidget *widget,
 
 	if (plot->kind <= PLOT_POWER)
 	{
-		const LrgCombustionSpec *engine = &self->spec.engine;
-		const gdouble            limit = engine->limit_rpm;
-		gfloat                   values[97];
-		gfloat                   most = 0.0f;
-		const guint              n = G_N_ELEMENTS (values);
+		gdouble     low;
+		gdouble     limit;
+		gfloat      values[97];
+		gfloat      helps[97];
+		gfloat      most = 0.0f;
+		guint       step;
+		const guint n = G_N_ELEMENTS (values);
 
+		editor_vehicle_revs (&self->spec, &low, &limit);
+		/* a motor turns so fast that a line each 1000 turns is a fence */
+		step = limit > 10000.0 ? 2u : 1u;
 		field.height -= fs + 3.0f;
 		for (i = 0; i < n; i++)
 		{
-			const gdouble rpm = engine->idle_rpm + (limit - engine->idle_rpm) * i / (n - 1u);
-			const gdouble torque = lrg_combustion_spec_get_torque (engine, rpm);
+			const gdouble rpm = low + (limit - low) * i / (n - 1u);
+			const gdouble by = plot->kind == PLOT_TORQUE ? 1.0 : rpm * G_PI / 30000.0;
+			gdouble       motor;
 
-			values[i] = (gfloat) (plot->kind == PLOT_TORQUE ? torque : torque * rpm * G_PI / 30000.0);
+			values[i] = (gfloat) (editor_vehicle_torque (&self->spec, rpm, &motor) * by);
+			helps[i] = (gfloat) (motor * by);
 			most = MAX (most, values[i]);
 		}
 		field.high = MAX (most * 1.05f, 1e-3f);
-		/* a line each 1000 turns, a number where there is room for it */
-		for (i = 1; i * 1000u < limit; i++)
+		/* a line each 1000 or 2000 turns, a number where there is room for it */
+		for (i = step; i * 1000u < limit; i += step)
 		{
-			const gfloat  at = field.x + field.width * (gfloat) ((i * 1000.0 - engine->idle_rpm) / (limit - engine->idle_rpm));
+			const gfloat  at = field.x + field.width * (gfloat) ((i * 1000.0 - low) / (limit - low));
 			gchar         number[16];
 
 			if (at < field.x)
@@ -697,8 +742,16 @@ plot_paint (LrgCustomWidget *widget,
 			if (at + fs < field.x + field.width)
 				lrg_paint_list_text (list, font, number, at + 2.0f, field.y + field.height + 1.0f, fs, 0.0f, muted);
 		}
+		/* of a hybrid: both together, and what of it is the electric motor */
+		if (self->spec.power == LRG_MOTOR_POWER_HYBRID)
+		{
+			const GrlColor blue = wheel_color (0);
+
+			paint_curve (&field, helps, sizeof (gfloat), n, n, &blue);
+		}
 		paint_curve (&field, values, sizeof (gfloat), n, n, accent);
-		text = g_strdup_printf (plot->kind == PLOT_TORQUE ? "Torque in N m, up to %.0f, by 1000 rpm" : "Power in kW, up to %.0f, by 1000 rpm", (gdouble) most);
+		text = g_strdup_printf ("%s, up to %.0f, by 1000 rpm%s", plot->kind == PLOT_TORQUE ? "Torque in N m" : "Power in kW", (gdouble) most,
+		                        self->spec.power == LRG_MOTOR_POWER_HYBRID ? "; blue: the motor" : "");
 	}
 	else if (self->n_past > 0)
 	{
@@ -720,7 +773,12 @@ plot_paint (LrgCustomWidget *widget,
 			text = g_strdup_printf ("Speed, 10 s: %.0f km/h, up to %.0f", (gdouble) last->speed, (gdouble) field.high);
 			break;
 		case PLOT_REVS:
-			field.high = (gfloat) self->spec.engine.limit_rpm;
+		{
+			gdouble low;
+			gdouble high;
+
+			editor_vehicle_revs (&self->spec, &low, &high);
+			field.high = (gfloat) high;
 			/* where the gear changes, and into which */
 			for (i = 1; i < n; i++)
 			{
@@ -734,6 +792,7 @@ plot_paint (LrgCustomWidget *widget,
 			paint_curve (&field, &past[0].rpm, sizeof (Reading), n, HISTORY, accent);
 			text = g_strdup_printf ("Revs: %.0f rpm of %.0f, gear %s", (gdouble) last->rpm, (gdouble) field.high, gear_word (last->gear, gear, sizeof gear));
 			break;
+		}
 		case PLOT_LOAD:
 		case PLOT_SLIP:
 		default:
@@ -1300,7 +1359,15 @@ state_to_json (LrgNode                  *node,
 	json_object_set_int_member (o, "gear", now.gear);
 	json_object_set_boolean_member (o, "running", now.running);
 	set_number (o, "torque", now.engine_torque);
-	set_number (o, "fuel", now.fuel);
+	json_object_set_string_member (o, "power", sp_nick (LRG_TYPE_MOTOR_POWER, (gint) spec.power));
+	if (burns (&spec))
+		set_number (o, "fuel", now.fuel);
+	if (has_battery (&spec))
+	{
+		set_number (o, "charge", now.charge);
+		set_number (o, "motor_torque", now.motor_torque);
+		set_number (o, "battery_power", now.battery_power);
+	}
 	set_number (o, "forward", now.forward);
 	set_number (o, "aside", now.aside);
 

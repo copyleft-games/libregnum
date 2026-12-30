@@ -587,6 +587,77 @@ test_drive (EditorAppFixture *f,
 	g_assert_cmpstr (before, ==, after);
 }
 
+/* An electric car: charge and battery, no fuel, and the curve of its motor. A hybrid has
+ * both, and an engine with one gear is refused in words. */
+static void
+test_electric (EditorAppFixture *f,
+               gconstpointer     data)
+{
+	static const gchar electric[] =
+		"name: Electric car\nmass: 1780\ncenter: [-0.08, 0.46, 0]\n"
+		"motor: {peak_torque: 310, peak_power: 150, limit_rpm: 16000, battery: 60}\naxles:\n"
+		"  - {along: 1.3, steer: 0.6}\n  - {along: -1.3, driven: true, ratio: 9.2}\n";
+	static const gchar hybrid[] =
+		"name: Hybrid\nmass: 1400\ncenter: [0.2, 0.54, 0]\nengine: {displacement: 1.5, peak_torque: [250, 1800], peak_power: [110, 5500]}\n"
+		"motor: {peak_torque: 160, peak_power: 40, limit_rpm: 9000, battery: 1.5}\ngearbox: {kind: automatic}\naxles:\n"
+		"  - {along: 1.3, driven: true, steer: 0.6}\n  - {along: -1.3}\n";
+	static const gchar single[] =
+		"name: Wrong\nmass: 1200\ncenter: [0.2, 0.5, 0]\ngearbox: {kind: single}\naxles:\n"
+		"  - {along: 1.3, driven: true, steer: 0.6}\n  - {along: -1.3}\n";
+	g_autoptr(JsonNode)  keep = NULL;
+	g_autofree gchar    *folder = g_build_filename (f->project, "levels", NULL);
+	JsonObject          *o;
+	JsonObject          *motor;
+	JsonArray           *a;
+
+	open_level (f, LEVEL ROAD);
+	put_file (folder, "electric.vehicle.yaml", electric);
+	put_file (folder, "hybrid.vehicle.yaml", hybrid);
+	put_file (folder, "single.vehicle.yaml", single);
+
+	open_level (f, LEVEL ROAD CAR ("Car", MOVES, BOX, "vehicle-path: ./hybrid.vehicle.yaml", HUBS));
+	o = ask (f, "{'id':2,'method':'vehicle.info'}", &keep);
+	g_assert_cmpstr (json_object_get_string_member (o, "power"), ==, "hybrid");
+	g_assert_true (json_object_has_member (o, "engine"));
+	g_assert_true (json_object_has_member (o, "motor"));
+	g_assert_true (json_object_has_member (o, "tank"));
+
+	open_level (f, LEVEL ROAD CAR ("Car", MOVES, BOX, "vehicle-path: ./single.vehicle.yaml", HUBS));
+	g_assert_cmpuint (problems (f, "wrong-file"), ==, 1);
+
+	open_level (f, LEVEL ROAD CAR ("Car", MOVES, BOX, "vehicle-path: ./electric.vehicle.yaml", HUBS));
+	g_assert_cmpuint (problems (f, NULL), ==, 0);
+	o = ask (f, "{'id':3,'method':'vehicle.info'}", &keep);
+	g_assert_cmpstr (json_object_get_string_member (o, "power"), ==, "electric");
+	g_assert_false (json_object_has_member (o, "engine"));
+	g_assert_false (json_object_has_member (o, "tank"));
+	motor = json_object_get_object_member (o, "motor");
+	g_assert_cmpfloat (json_object_get_double_member (motor, "battery"), ==, 60.0);
+	g_assert_cmpfloat (json_object_get_double_member (motor, "peak_power"), ==, 150.0);
+	/* all its torque from standing on, none where it is cut */
+	a = json_object_get_array_member (motor, "curve");
+	g_assert_cmpfloat (json_array_get_double_element (json_array_get_array_element (a, 0), 0), ==, 0.0);
+	g_assert_cmpfloat (json_array_get_double_element (json_array_get_array_element (a, 0), 1), ==, 310.0);
+	g_assert_cmpfloat (json_array_get_double_element (json_array_get_array_element (a, 20), 1), <, 1.0);
+
+	/* the Engine and the Drive page draw it as well */
+	efx_ipc_ok (f, "{'id':4,'method':'vehicle.show','params':{'page':'engine'}}");
+	efx_frames (f, 2);
+	efx_ipc_ok (f, "{'id':5,'method':'vehicle.show','params':{'page':'drive'}}");
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.start"));
+	play_for (f, 30);
+	efx_ipc_ok (f, "{'id':6,'method':'vehicle.drive','params':{'throttle':1,'mode':'drive'}}");
+	play_for (f, 180);
+	o = ask (f, "{'id':7,'method':'vehicle.state'}", &keep);
+	g_assert_cmpfloat (json_object_get_double_member (o, "kmh"), >, 5.0);
+	g_assert_cmpfloat (json_object_get_double_member (o, "rpm"), >, 100.0);
+	g_assert_cmpfloat (json_object_get_double_member (o, "motor_torque"), >, 50.0);
+	g_assert_cmpfloat (json_object_get_double_member (o, "battery_power"), >, 1000.0);
+	g_assert_cmpfloat (json_object_get_double_member (o, "charge"), >, 0.9);
+	g_assert_false (json_object_has_member (o, "fuel"));
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.stop"));
+}
+
 /* ----- The Inspector ----- */
 
 static const gchar *
@@ -711,6 +782,7 @@ main (int   argc,
 	g_test_add ("/editor-app-vehicle/inspector", EditorAppFixture, NULL, efx_setup, test_inspector, efx_teardown);
 	g_test_add ("/editor-app-vehicle/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
 	g_test_add ("/editor-app-vehicle/drive", EditorAppFixture, NULL, efx_setup, test_drive, efx_teardown);
+	g_test_add ("/editor-app-vehicle/electric", EditorAppFixture, NULL, efx_setup, test_electric, efx_teardown);
 	status = g_test_run ();
 	efx_rm_rf (here);
 	return status;

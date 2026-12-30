@@ -602,6 +602,31 @@ editor_vehicle_wheel_name (guint axle,
 	return g_strdup_printf ("%u-%s", axle + 1u, word);
 }
 
+/* An electric car has an engine in its spec that never runs: nothing here asks that. */
+void
+editor_vehicle_revs (const LrgMotorVehicleSpec *spec,
+                     gdouble                   *low,
+                     gdouble                   *high)
+{
+	const gboolean electric = spec->power == LRG_MOTOR_POWER_ELECTRIC;
+
+	*low = electric ? 0.0 : spec->engine.idle_rpm;
+	*high = electric ? spec->motor.limit_rpm : spec->engine.limit_rpm;
+}
+
+/* The motor of a hybrid is on the shaft of its engine, so both are added up. */
+gdouble
+editor_vehicle_torque (const LrgMotorVehicleSpec *spec,
+                       gdouble                    rpm,
+                       gdouble                   *motor)
+{
+	const gdouble helps = spec->power != LRG_MOTOR_POWER_COMBUSTION ? lrg_traction_spec_get_torque (&spec->motor, rpm) : 0.0;
+
+	if (motor != NULL)
+		*motor = helps;
+	return helps + (spec->power != LRG_MOTOR_POWER_ELECTRIC ? lrg_combustion_spec_get_torque (&spec->engine, rpm) : 0.0);
+}
+
 const gchar *
 editor_vehicle_layout (const LrgMotorVehicleSpec *spec)
 {

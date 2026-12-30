@@ -59,15 +59,21 @@ On the right, a tab beside Life. *View > Panels > Vehicle*, or =lrgeditorctl veh
 
 | Page | |
 |------+-|
-| File | mass and its centre, axles, which wheels are driven, engine, gearbox, tank, aids, and the button for the lines in the viewport |
+| File | mass and its centre, axles, which wheels are driven, engine, electric motor and battery, gearbox, tank, aids, and the button for the lines in the viewport |
 | Systems | [[#editor-vehicles-systems][what is simulated]] |
-| Engine | torque and power at full throttle, from idling to where it is cut; the most of both; the gears |
+| Engine | torque and power at full throttle, from idling to where it is cut; the most of both; the gears. An electric motor begins at standstill. Of a hybrid the curve is engine and motor together, and a blue one the motor alone |
 | Drive | while the level plays: speed, revs, gear, fuel, and load and slip of each wheel, now and over the last ten seconds. A line in the revs is a change of gear. The colours of the wheels are beside their names, and the bar behind a name is how much of its grip is used |
 | Check | [[#editor-vehicles-check][what will not work]], and *Look Again*. A click goes there |
 
 [[file:images/vehicles-engine-latte.png]]
 
 /The engine of the hatchback./
+
+An [[file:../modules/automotive/electric-drive.org][electric car]] shows its charge, the torque of its motor, and what the battery gives or takes, and no fuel. A hybrid shows both.
+
+[[file:images/vehicles-electric.png]]
+
+/An empty chassis on the file of an electric car: all torque from standstill on, then the same power./
 
 After Stop, the graphs stay until the next play.
 

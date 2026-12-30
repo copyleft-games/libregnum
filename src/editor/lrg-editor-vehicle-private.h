@@ -55,6 +55,18 @@ G_GNUC_INTERNAL const gchar * const *   editor_vehicle_aids    (void);
 
 /* ----- One vehicle ----- */
 
+/* The turns a minute that a curve of @spec goes from and to: from idling, or from standing
+ * for an electric one, to where it is cut. */
+G_GNUC_INTERNAL void editor_vehicle_revs (const LrgMotorVehicleSpec *spec,
+                                          gdouble                   *low,
+                                          gdouble                   *high);
+
+/* The most N m at @rpm of all that drives @spec; @motor (nullable) is the part of its
+ * electric motor, 0 without one. */
+G_GNUC_INTERNAL gdouble editor_vehicle_torque (const LrgMotorVehicleSpec *spec,
+                                               gdouble                    rpm,
+                                               gdouble                   *motor);
+
 /* @node, or the nearest above it, with a motor-vehicle3d; NULL for none. */
 G_GNUC_INTERNAL LrgNode *   editor_vehicle_of        (LrgNode *node);
 /* All nodes of the level with one: (transfer container) */

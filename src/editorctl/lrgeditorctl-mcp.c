@@ -1993,7 +1993,7 @@ static const ToolSpec tools[] = {
 	{ "vehicle_list", "vehicle.list", TOOL_PASS, TRUE, FALSE,
 	  "The vehicles of the open level (nodes with a motor-vehicle3d), the things vehicle_create can add (cars with models, an empty chassis, road surfaces) and the names vehicle-path can have.", "", NULL },
 	{ "vehicle_info", "vehicle.info", TOOL_PASS, TRUE, FALSE,
-	  "What the file of one vehicle says: mass, axles, which wheels are driven, engine with torque and power over revs, gearbox; which systems are simulated and who says so; and findings: what will not work, worst first.",
+	  "What the file of one vehicle says: mass, axles, which wheels are driven, what drives it (engine, electric motor and battery, or both) with torque and power over revs, gearbox; which systems are simulated and who says so; and findings: what will not work, worst first.",
 	  "\"node\":{\"type\":\"string\",\"description\":\"Name, path or GUID of the vehicle or of a part of it; the selected or only one when absent\"}", NULL },
 	{ "vehicle_create", "vehicle.create", TOOL_PASS, FALSE, FALSE,
 	  "Add a vehicle or a road surface as a new node, and select it. A car with a model brings its files along into the vehicles folder of the project; undo takes the node away and leaves the files.",
@@ -2007,7 +2007,7 @@ static const ToolSpec tools[] = {
 	  "\"node\":{\"type\":\"string\",\"description\":\"Name, path or GUID of the vehicle or of a part of it; the selected or only one when absent\"},\"system\":{\"type\":\"string\",\"description\":\"A name from the answer without it\"}"
 	  ",\"state\":{\"type\":\"string\",\"enum\":[\"on\",\"off\",\"unsaid\"]},\"preset\":{\"type\":\"string\",\"enum\":[\"unsaid\",\"simple\",\"standard\",\"full\"]}", NULL },
 	{ "vehicle_state", "vehicle.state", TOOL_PASS, TRUE, FALSE,
-	  "What a vehicle does in the level that plays (windowed or headless editor, after play): speed, revs, gear, fuel, its controls, and load, slip and grip of each wheel.",
+	  "What a vehicle does in the level that plays (windowed or headless editor, after play): speed, revs, gear, fuel, charge, motor torque and battery power (W) of an electric car or hybrid, its controls, and load, slip and grip of each wheel.",
 	  "\"node\":{\"type\":\"string\",\"description\":\"Name, path or GUID of the vehicle or of a part of it; the selected or only one when absent\"}", NULL },
 	{ "vehicle_drive", "vehicle.drive", TOOL_PASS, FALSE, FALSE,
 	  "Set the controls of a vehicle in the level that plays; they stay until they are set again, and what is not named stays as it is. Answers like vehicle_state. The level itself does not change.",
