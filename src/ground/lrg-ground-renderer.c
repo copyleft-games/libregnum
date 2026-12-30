@@ -95,6 +95,7 @@ typedef struct
 	Rect          shade;                    /* the same of the slopes alone */
 	LrgGroundCell cells[ROW * ROW];
 	guint8        was_done[ROW * ROW];      /* those that are counted in @done */
+	Rect          edge_stale;               /* columns where @done has changed since */
 	guint8        edge[TEXELS * TEXELS];
 	Print        *prints;                   /* TEXELS squared */
 } Tile;
@@ -419,6 +420,17 @@ count_done (LrgGroundRenderer *self,
 
 			tile->done += done;
 			tile->done -= tile->was_done[(k + RIM) * ROW + i + RIM];
+			if (done != tile->was_done[(k + RIM) * ROW + i + RIM])
+			{
+				Rect *stale = &tile->edge_stale;
+
+				if (rect_is_empty (stale))
+					*stale = rect_make (i, k, i, k);
+				stale->x0 = MIN (stale->x0, i);
+				stale->z0 = MIN (stale->z0, k);
+				stale->x1 = MAX (stale->x1, i);
+				stale->z1 = MAX (stale->z1, k);
+			}
 			tile->was_done[(k + RIM) * ROW + i + RIM] = done;
 			cell->spare = done;
 		}
@@ -452,6 +464,7 @@ add_tile (LrgGroundRenderer *self,
 	tile->page = -1;
 	tile->all = rect_make (-1, -1, TEXELS - 2, TEXELS - 2);
 	tile->shade = tile->all;
+	rect_clear (&tile->edge_stale);
 	_lrg_ground_read (self->ground, x * TILE - RIM, z * TILE - RIM, ROW, ROW, tile->cells);
 	count_done (self, tile, rect_make (-RIM, -RIM, ROW - RIM - 1, ROW - RIM - 1));
 	g_ptr_array_insert (self->tiles, (gint) at, tile);
@@ -713,54 +726,88 @@ to_half (gfloat value)
 	return (guint16) (sign | MIN (bits, 0x7bffu));
 }
 
-/* How far each column is from one that something was done to: 1 beside it, 0 at 5.5 columns. */
+/* How far each column is from one that something was done to: 1 beside it, 0 at 5.5 columns.
+ * Only round the columns where that has changed.  A fifth of a column is 1, so that it is the
+ * same number for both tiles of an edge. */
 static void
 find_edge (Tile *tile)
 {
-	gfloat away[ROW * ROW];
-	gint   i;
-	gint   k;
+	gint away[ROW * ROW];
+	/* what may be another now, and what decides it */
+	Rect rect = rect_make (MAX (tile->edge_stale.x0 - RIM, -1), MAX (tile->edge_stale.z0 - RIM, -1),
+	                       MIN (tile->edge_stale.x1 + RIM, TEXELS - 2), MIN (tile->edge_stale.z1 + RIM, TEXELS - 2));
+	Rect from = rect_make (MAX (rect.x0 - RIM, -RIM), MAX (rect.z0 - RIM, -RIM),
+	                       MIN (rect.x1 + RIM, ROW - RIM - 1), MIN (rect.z1 + RIM, ROW - RIM - 1));
+	gint i;
+	gint k;
 
-	for (i = 0; i < ROW * ROW; i++)
-		away[i] = tile->cells[i].spare != 0 ? 0.0f : 99.0f;
-	if (tile->done > 0)
-	{
-		/* there and back: right to some hundredths of a column */
-		for (k = 0; k < ROW; k++)
-			for (i = 0; i < ROW; i++)
+	/* the same numbers as in the arrays */
+	from.x0 += RIM;
+	from.z0 += RIM;
+	from.x1 += RIM;
+	from.z1 += RIM;
+	for (k = from.z0; k <= from.z1; k++)
+		for (i = from.x0; i <= from.x1; i++)
+		{
+			gint least = 999;
+
+			if (tile->cells[k * ROW + i].spare != 0)
+				least = 0;
+			else
 			{
-				gfloat *at = &away[k * ROW + i];
+				const gint *up = &away[(k - 1) * ROW + i];
 
-				if (i > 0)
-					*at = MIN (*at, at[-1] + 1.0f);
-				if (k > 0)
-					*at = MIN (*at, at[-ROW] + 1.0f);
-				if (i > 0 && k > 0)
-					*at = MIN (*at, at[-ROW - 1] + 1.4f);
-				if (i < ROW - 1 && k > 0)
-					*at = MIN (*at, at[-ROW + 1] + 1.4f);
+				if (i > from.x0)
+					least = MIN (least, away[k * ROW + i - 1] + 5);
+				if (k > from.z0)
+				{
+					least = MIN (least, up[0] + 5);
+					if (i > from.x0)
+						least = MIN (least, up[-1] + 7);
+					if (i < from.x1)
+						least = MIN (least, up[1] + 7);
+				}
 			}
-		for (k = ROW; k-- > 0;)
-			for (i = ROW; i-- > 0;)
+			away[k * ROW + i] = least;
+		}
+	for (k = from.z1; k >= from.z0; k--)
+		for (i = from.x1; i >= from.x0; i--)
+		{
+			gint        least = away[k * ROW + i];
+			const gint *down = &away[(k + 1) * ROW + i];
+
+			if (least == 0)
+				continue;
+			if (i < from.x1)
+				least = MIN (least, away[k * ROW + i + 1] + 5);
+			if (k < from.z1)
 			{
-				gfloat *at = &away[k * ROW + i];
-
-				if (i < ROW - 1)
-					*at = MIN (*at, at[1] + 1.0f);
-				if (k < ROW - 1)
-					*at = MIN (*at, at[ROW] + 1.0f);
-				if (i < ROW - 1 && k < ROW - 1)
-					*at = MIN (*at, at[ROW + 1] + 1.4f);
-				if (i > 0 && k < ROW - 1)
-					*at = MIN (*at, at[ROW - 1] + 1.4f);
+				least = MIN (least, down[0] + 5);
+				if (i < from.x1)
+					least = MIN (least, down[1] + 7);
+				if (i > from.x0)
+					least = MIN (least, down[-1] + 7);
 			}
-	}
-	for (k = 0; k < TEXELS; k++)
-		for (i = 0; i < TEXELS; i++)
-			tile->edge[k * TEXELS + i] = (guint8) (255.0f * CLAMP ((5.5f - away[(k + RIM - 1) * ROW + i + RIM - 1]) / 4.5f, 0.0f, 1.0f));
+			away[k * ROW + i] = least;
+		}
+	for (k = rect.z0; k <= rect.z1; k++)
+		for (i = rect.x0; i <= rect.x1; i++)
+		{
+			const gint far = away[(k + RIM) * ROW + i + RIM];
+
+			tile->edge[(k + 1) * TEXELS + i + 1] = (guint8) (far >= 27 ? 0 : far <= 5 ? 255 : (55 - 2 * far) * 255 / 45);
+		}
+	rect_clear (&tile->edge_stale);
 }
 
-static gfloat
+/* floorf() of what is above -64, without a call */
+static inline gint
+whole_of (gfloat value)
+{
+	return (gint) (value + 64.0f) - 64;
+}
+
+static inline gfloat
 height_at (Tile *tile,
            gint  x,
            gint  z)
@@ -808,8 +855,8 @@ drawn_at (const LrgGroundRenderer *self,
 	{
 		const gfloat u = -(gfloat) i * across / size;
 		const gfloat v = (gfloat) i * along / size;
-		const gint   a = (gint) floorf (u);
-		const gint   b = (gint) floorf (v);
+		const gint   a = whole_of (u);
+		const gint   b = whole_of (v);
 		const gfloat f = u - (gfloat) a;
 		const gfloat g = v - (gfloat) b;
 
@@ -835,55 +882,80 @@ find_around (LrgGroundRenderer *self,
 		out->tiles[i] = i == 4 ? tile : find_tile (self, tile->x + (gint) (i % 3) - 1, tile->z + (gint) (i / 3) - 1);
 }
 
-/* The steepest way from a column up to what stands before the sun; 0: nothing does. */
-static gfloat
-find_shadow (const LrgGroundRenderer *self,
-             const Around            *around,
-             gint                     x,
-             gint                     z)
+/* columns round a tile that a shadow may come from, and one more for what lies between two */
+#define SHADOW_RIM ((gint) FAR_SHADOW + 3)
+#define SHADOW_ROW (TILE + 2 * SHADOW_RIM + 1)
+
+/* For each column in @rect the steepest way up to what stands before the sun; 0: nothing does.
+ * @out has a row of TEXELS for each row, from column -1 on. */
+static void
+find_shadows (const LrgGroundRenderer *self,
+              const Around            *around,
+              const Rect              *rect,
+              gfloat                  *out)
 {
 	static const gfloat ways[] = { 1.0f, 2.0f, 3.0f, 4.5f, 6.5f, 9.0f, FAR_SHADOW };
-	const gfloat        here = height_at (around->tiles[4], x, z);
-	gfloat              steep = 0.0f;
-	guint               i;
+	gfloat              heights[SHADOW_ROW * SHADOW_ROW];
+	const gfloat        far_x = self->sun[0] * FAR_SHADOW;
+	const gfloat        far_z = self->sun[1] * FAR_SHADOW;
+	const gint          n = rect->x1 - rect->x0 + 1;
+	guint               w;
+	gint                i;
+	gint                k;
 
-	for (i = 0; i < G_N_ELEMENTS (ways); i++)
+	/* the heights that may be asked for, in one piece */
+	for (k = rect->z0 + MIN (whole_of (far_z), 0); k <= rect->z1 + MAX (whole_of (far_z), 0) + 1; k++)
+		for (i = rect->x0 + MIN (whole_of (far_x), 0); i <= rect->x1 + MAX (whole_of (far_x), 0) + 1; i++)
+		{
+			gfloat     *height = &heights[(k + SHADOW_RIM) * SHADOW_ROW + i + SHADOW_RIM];
+			const gint  tx = i < 0 ? -1 : i >= TILE ? 1 : 0;
+			const gint  tz = k < 0 ? -1 : k >= TILE ? 1 : 0;
+			Tile       *tile = around->tiles[(tz + 1) * 3 + tx + 1];
+
+			/* its own rim knows most */
+			if (i >= -RIM && k >= -RIM && i < ROW - RIM && k < ROW - RIM)
+				*height = height_at (around->tiles[4], i, k);
+			else if (tile != NULL)
+				*height = height_at (tile, i - tx * TILE, k - tz * TILE);
+			else
+				*height = -1e6f;
+		}
+	for (k = rect->z0; k <= rect->z1; k++)
+		memset (out + (k + 1) * TEXELS + rect->x0 + 1, 0, (gsize) n * sizeof *out);
+	for (w = 0; w < G_N_ELEMENTS (ways); w++)
 	{
-		const gfloat u = (gfloat) x + ways[i] * self->sun[0];
-		const gfloat v = (gfloat) z + ways[i] * self->sun[1];
-		gint         a = (gint) floorf (u);
-		gint         b = (gint) floorf (v);
+		const gfloat u = ways[w] * self->sun[0];
+		const gfloat v = ways[w] * self->sun[1];
+		const gint   a = whole_of (u);
+		const gint   b = whole_of (v);
 		const gfloat f = u - (gfloat) a;
 		const gfloat g = v - (gfloat) b;
-		const gint   tx = a < 0 ? -1 : a >= TILE ? 1 : 0;
-		const gint   tz = b < 0 ? -1 : b >= TILE ? 1 : 0;
-		Tile        *tile = around->tiles[(tz + 1) * 3 + tx + 1];
-		gfloat       h;
+		const gfloat p = (1.0f - f) * (1.0f - g);
+		const gfloat q = f * (1.0f - g);
+		const gfloat r = (1.0f - f) * g;
+		const gfloat s = f * g;
+		const gfloat per = 1.0f / (ways[w] * (gfloat) self->cell);
 
-		if (tile == NULL)
+		for (k = rect->z0; k <= rect->z1; k++)
 		{
-			/* its own rim may still know */
-			if (a < -RIM || b < -RIM || a > ROW - RIM - 2 || b > ROW - RIM - 2)
-				break;
-			tile = around->tiles[4];
+			const gfloat *here = &heights[(k + SHADOW_RIM) * SHADOW_ROW + rect->x0 + SHADOW_RIM];
+			const gfloat *there = here + b * SHADOW_ROW + a;
+			gfloat       *steep = out + (k + 1) * TEXELS + rect->x0 + 1;
+
+			for (i = 0; i < n; i++)
+			{
+				const gfloat up = (there[i] * p + there[i + 1] * q + there[i + SHADOW_ROW] * r + there[i + SHADOW_ROW + 1] * s - here[i]) * per;
+
+				steep[i] = MAX (steep[i], up);
+			}
 		}
-		else
-		{
-			a -= tx * TILE;
-			b -= tz * TILE;
-		}
-		h = (height_at (tile, a, b) * (1.0f - f) + height_at (tile, a + 1, b) * f) * (1.0f - g) +
-		    (height_at (tile, a, b + 1) * (1.0f - f) + height_at (tile, a + 1, b + 1) * f) * g;
-		steep = MAX (steep, (h - here) / (ways[i] * (gfloat) self->cell));
 	}
-	return steep;
 }
 
 /* @drawn is the drawn height of the column, @row floats a row. */
-static void
+static inline void
 make_slope (LrgGroundRenderer *self,
             Tile              *tile,
-            const Around      *around,
             const gfloat      *drawn,
             gint               row,
             gint               x,
@@ -897,7 +969,6 @@ make_slope (LrgGroundRenderer *self,
 	out[0] = (up[1] - up[-1] + 2.0f * (drawn[1] - drawn[-1]) + down[1] - down[-1]) * per;
 	out[1] = (down[-1] - up[-1] + 2.0f * (down[0] - up[0]) + down[1] - up[1]) * per;
 	out[2] = drawn[0] - cell_at (tile, x, z)->natural;
-	out[3] = self->has_sun ? find_shadow (self, around, x, z) : 0.0f;
 }
 
 static guint8
@@ -1072,6 +1143,7 @@ make_texels (LrgGroundRenderer   *self,
 	guint      map;
 	guint8    *to[N_MAPS];
 	gfloat     drawn[(TEXELS + 2) * (TEXELS + 2)];
+	gfloat     steep[TEXELS * TEXELS];
 
 	rect_add (&shade, rect);
 	if (tile->prints != NULL && !rect_is_empty (&rect) && self->pages[tile->page]->maps[MAP_PRINTS] == 0)
@@ -1082,7 +1154,13 @@ make_texels (LrgGroundRenderer   *self,
 	for (map = 1; map < N_MAPS; map++)
 		to[map] = to[map - 1] + n * map_bytes[map - 1];
 
-	find_around (self, tile, &around);
+	if (self->has_sun)
+	{
+		find_around (self, tile, &around);
+		find_shadows (self, &around, &shade, steep);
+	}
+	else
+		memset (steep, 0, sizeof steep);
 	for (k = shade.z0 - 1; k <= shade.z1 + 1; k++)
 		for (i = shade.x0 - 1; i <= shade.x1 + 1; i++)
 			drawn[(k + 2) * (TEXELS + 2) + i + 2] = drawn_at (self, tile, i, k);
@@ -1093,14 +1171,16 @@ make_texels (LrgGroundRenderer   *self,
 			gfloat   slope[4];
 			guint    c;
 
-			make_slope (self, tile, &around, &drawn[(k + 2) * (TEXELS + 2) + i + 2], TEXELS + 2, i, k, slope);
+			make_slope (self, tile, &drawn[(k + 2) * (TEXELS + 2) + i + 2], TEXELS + 2, i, k, slope);
+			slope[3] = steep[(k + 1) * TEXELS + i + 1];
 			for (c = 0; c < 4; c++)
 				half[c] = to_half (slope[c]);
 		}
 	send_map (self, tile, MAP_SLOPES, &shade, to[MAP_SLOPES]);
 	if (!rect_is_empty (&rect))
 	{
-		find_edge (tile);
+		if (!rect_is_empty (&tile->edge_stale))
+			find_edge (tile);
 		for (at = 0, k = rect.z0; k <= rect.z1; k++)
 			for (i = rect.x0; i <= rect.x1; i++, at++)
 			{
@@ -1778,7 +1858,6 @@ lrg_ground_renderer_get_vertex (LrgGroundRenderer *self,
                                 gfloat            *out_done)
 {
 	Tile  *tile;
-	Around around;
 	gfloat slope[4];
 
 	g_return_val_if_fail (LRG_IS_GROUND_RENDERER (self), FALSE);
@@ -1797,8 +1876,7 @@ lrg_ground_renderer_get_vertex (LrgGroundRenderer *self,
 
 		for (n = 0; n < 9; n++)
 			drawn[n] = drawn_at (self, tile, (gint) i + n % 3 - 1, (gint) k + n / 3 - 1);
-		find_around (self, tile, &around);
-		make_slope (self, tile, &around, &drawn[4], 3, (gint) i, (gint) k, slope);
+		make_slope (self, tile, &drawn[4], 3, (gint) i, (gint) k, slope);
 		size = sqrtf (1.0f + slope[0] * slope[0] + slope[1] * slope[1]);
 		out_normal[0] = -slope[0] / size;
 		out_normal[1] = 1.0f / size;

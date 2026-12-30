@@ -13,6 +13,7 @@
 #include <rlgl.h>
 #include <math.h>
 #include <string.h>
+#include <time.h>
 
 #define CELL (0.05)
 #define SIDE (CELL * LRG_GROUND_TILE)
@@ -521,6 +522,19 @@ test_tread_type (void)
 	g_assert_cmpint (g_enum_get_value_by_nick (klass, "bars")->value, ==, LRG_GROUND_TREAD_BARS);
 }
 
+/* us that this thread has worked: what others do at the same time is not in it */
+static gint64
+worked (void)
+{
+#ifdef CLOCK_THREAD_CPUTIME_ID
+	struct timespec now;
+
+	if (clock_gettime (CLOCK_THREAD_CPUTIME_ID, &now) == 0)
+		return (gint64) now.tv_sec * 1000000 + now.tv_nsec / 1000;
+#endif
+	return g_get_monotonic_time ();
+}
+
 /* How long a car's four wheels take in each picture.  Only told: the machine may be busy. */
 static void
 test_cost (void)
@@ -552,9 +566,9 @@ test_cost (void)
 			(void) lrg_ground_dig (ground, to[0], to[1], 0.12, lrg_ground_get_height (ground, to[0], to[1]) - 0.03, NULL);
 			lrg_ground_renderer_add_print (renderer, from, to, ahead, 0.2, 0.2, x, LRG_GROUND_TREAD_ROAD, 0.01);
 		}
-		began = g_get_monotonic_time ();
+		began = worked ();
 		(void) lrg_ground_renderer_update (renderer, lights, middle);
-		took = (gdouble) (g_get_monotonic_time () - began) * 1e-3;
+		took = (gdouble) (worked () - began) * 1e-3;
 		sum += took;
 		worst = MAX (worst, took);
 	}
@@ -1180,6 +1194,7 @@ test_draw_cost (void)
 	Stage                        stage;
 	RenderTexture2D              canvas;
 	gdouble                      sent = 0.0;
+	gdouble                      busy = 0.0;
 	gdouble                      drawn = 0.0;
 	guint                        i;
 	const guint                  n = 100;
@@ -1202,11 +1217,14 @@ test_draw_cost (void)
 		guint         w;
 		gint64        began;
 		gint64        middle_time;
+		gint64        before;
 
 		for (w = 0; w < 4; w++)
 			(void) lrg_ground_dig (ground, 0.02 * i + (w / 2) * 2.6, (w % 2) * 1.5, 0.12, -0.05, NULL);
 		began = g_get_monotonic_time ();
+		before = worked ();
 		(void) lrg_ground_renderer_update (renderer, stage.lights, eye);
+		before = worked () - before;
 		middle_time = g_get_monotonic_time ();
 		(void) lrg_light_set_apply (stage.lights, eye[0], eye[1], eye[2]);
 		BeginTextureMode (canvas);
@@ -1223,11 +1241,12 @@ test_draw_cost (void)
 		}
 		if (i >= 10)
 		{
+			busy += (gdouble) before * 1e-3;
 			sent += (gdouble) (middle_time - began) * 1e-3;
 			drawn += (gdouble) (g_get_monotonic_time () - middle_time) * 1e-3;
 		}
 	}
-	g_test_message ("four wheels: %.3f ms to send; 1920 by 1080 full of ground: %.3f ms to draw, with waiting for it", sent / n, drawn / n);
+	g_test_message ("four wheels: %.3f ms to send (%.3f ms of work); 1920 by 1080 full of ground: %.3f ms to draw, with waiting for it", sent / n, busy / n, drawn / n);
 	UnloadRenderTexture (canvas);
 	lrg_ground_renderer_release_gpu (renderer);
 	stage_close (&stage);
