@@ -51,6 +51,7 @@ static const ComponentPage component_pages[] =
 	{ "generator3d", "modules/machine/motors.org" },
 	{ "motor-vehicle3d", "modules/automotive/component.org" },
 	{ "drive-surface3d", "modules/automotive/component.org" },
+	{ "vehicle-sound3d", "modules/automotive/sound.org" },
 	{ "life3d", "modules/life/creature.org" },
 	{ "creature3d", "modules/life/creature.org" },
 	{ "place3d", "modules/life/routines.org" },

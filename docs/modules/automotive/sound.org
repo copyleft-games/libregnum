@@ -1,9 +1,9 @@
 #+title: Vehicle sound: engines, exhausts, tires and wind
-#+description: LrgCombustionSound and LrgTireSound: what a vehicle sounds like, worked out from what makes the sound
+#+description: vehicle-sound3d, LrgCombustionSound and LrgTireSound: what a vehicle sounds like, worked out from what makes the sound
 #+authors: Zach Podbielniak
 #+categories: libregnum modules automotive
 #+created: 2026-12-29T18:40:00-05:00
-#+updated: 2026-12-29T18:40:00-05:00
+#+updated: 2026-12-29T21:30:00-05:00
 #+version: 0.1
 
 * Vehicle sound
@@ -14,9 +14,9 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Vehicle sound
 #+end_quote
 
-Two sounds that need no recordings. =LrgCombustionSound= is an engine with its exhaust: you say how many cylinders it has, how fast it turns and how hard it works. =LrgTireSound= is one tire on the ground: how fast it rolls, how much it slides, on what. Both work without a vehicle, a level or a window. Since 0.46.
+Two sounds that need no recordings. =LrgCombustionSound= is an engine with its exhaust: you say how many cylinders it has, how fast it turns and how hard it works. =LrgTireSound= is one tire on the ground: how fast it rolls, how much it slides, on what. Both work without a vehicle, a level or a window. In a level, =vehicle-sound3d= feeds them from a [[file:component.org][=motor-vehicle3d=]] and plays them: see [[#automotive-sound-level][In a level]]. Since 0.46.
 
-*Headers* - =automotive/lrg-combustion-sound.h=, =automotive/lrg-tire-sound.h= (through =<libregnum.h>=)
+*Headers* - =automotive/lrg-combustion-sound.h=, =automotive/lrg-tire-sound.h=, =automotive/lrg-vehicle-sound-component.h= (through =<libregnum.h>=)
 
 ** What it is for
 :PROPERTIES:
@@ -70,6 +70,74 @@ main (void)
 	}
 	g_print ("at most %.1f Pa, %.0f dB by rule\n", (gdouble) most, (gdouble) lrg_combustion_sound_get_level (engine));
 	return most > 1.0f ? 0 : 1;
+}
+#+end_src
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: automotive-sound-level
+:END:
+Put =vehicle-sound3d= on the entity of the vehicle, and one [[file:../air/sound.org][=air-sound3d=]] into the level. Without an =air-sound3d= it is silent and says nothing about it.
+
+#+begin_src yaml
+nodes:
+  - name: Air
+    transform: {location: [0, 2, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 40, size-y: 10, size-z: 40, cell: 0.5, full-scale: 60}}
+  - name: Coupe
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 2.1, half-extent-y: 0.35, half-extent-z: 0.85, offset-y: 0.75}}
+      - {type: motor-vehicle3d, props: {vehicle-path: coupe}}
+      - {type: vehicle-sound3d, props: {exhaust-length: 2.8, silencer: 0.55}}
+#+end_src
+
+A car without the component makes no sound and costs nothing. The component only reads the vehicle: a drive with it and one without it are the same to the bit.
+
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =engine-volume= | 0 to 10 | 1 | of the engine with its exhaust; 1 is as loud as it is, 0 takes the sound out |
+| =tire-volume= | 0 to 10 | 1 | of rolling, squealing and gravel |
+| =wind-volume= | 0 to 10 | 1 | of the air around the body |
+| =layout= | =inline=, =v=, =v-cross=, =flat= | =inline= | how the cylinders stand |
+| =bank-angle= | 0 to 360 | 0 | degrees, only for a V whose cylinders share crank pins |
+| =exhaust-length= | 0.3 to 12 | 3.5 | m |
+| =silencer= | 0 to 1 | 0.8 | 0 is an open pipe |
+| =tires= | 1 to 16 | 4 | how many sounds the tires share: 1 for all, 2 for the sides, 4 for each wheel of a car |
+| =seed= | whole | 0 | two cars of one name sound a little apart with two of them |
+
+What it gives the sounds, after each step:
+
+| What | From |
+|------+------|
+| cylinders, displacement, diesel | the engine in the vehicle's file |
+| =rpm=, =running= | the engine |
+| =load= | the engine: 0 to 1 with fuel, 0 while the limiter holds it, down to -1 when the wheels push it |
+| =boost= | the engine; the turbine turns 100000 times a minute at full boost with 2 l, slower with more: a guess |
+| rolling | what a wheel turns, not more than the car goes: one that spins on the spot does not roll, nor one that is locked |
+| slide, load | the tires; those that share a sound add their loads |
+| ground | =drive-surface3d=, see below |
+| wind | the car's own speed and the wind of =lrg_motor_vehicle_set_wind()= together |
+
+A =drive-surface3d= only says how the ground grips, so what it sounds like is a guess from that. With =friction= 0.85 and more it is firm. Below that it is loose, all of it from 0.6: coarse stones at 0.6, snow at 0.3 and less. Near 0.1 it is ice, which is smooth and firm. Water explains 0.3 of what is missing, so wet asphalt with 0.7 and =wetness= 1 is firm.
+
+The exhaust is 0.6 m behind the last axle, the tires are at their wheels and the wind is in the middle of the car. For an engine in another place put the component on an entity of its own below the car: the engine is heard from there.
+
+A sound that has had nothing to say for a second is taken out, so a parked car with its engine off costs nothing. Distance, walls, Doppler, the ears and the player's choice of loudspeakers or headphones are those of the =air-sound3d=. In a film it works as all sound there does: =lrg_air_sound_set_offline()= and a mixer of your own, and the same film has the same sound each time.
+
+To see what reaches the sounds:
+
+#+begin_src c
+static void
+tell (LrgWorld3D *world)
+{
+	LrgEntity3D           *car = lrg_world3d_find_by_name (world, "Coupe");
+	gpointer               sound = lrg_entity3d_get_component (car, LRG_TYPE_VEHICLE_SOUND_COMPONENT);
+	LrgVehicleSoundReading now;
+
+	if (lrg_vehicle_sound_component_read (sound, &now))
+		g_print ("%.0f a minute, load %.2f, %u sounds\n", (gdouble) now.rpm, (gdouble) now.load, now.n_playing);
 }
 #+end_src
 
@@ -163,6 +231,7 @@ Some grounds, as =roughness, looseness, wetness=:
 | Wind around the car | =lrg_tire_sound_set_wind()=, on one of the four only |
 | How loud, how much squeal | =lrg_tire_sound_get_rolling_level()=, =lrg_tire_sound_get_squeal()= |
 | Play it, begin anew | =lrg_audio_source_render()=, =lrg_audio_source_reset()= |
+| Have a level do all that | =vehicle-sound3d=; =lrg_vehicle_sound_component_read()=, =lrg_vehicle_sound_component_read_tire()= tell what it does |
 
 All of the setters may be called from any thread. One thread at a time renders. Rendering allocates nothing, locks nothing and waits for nobody.
 
@@ -254,6 +323,8 @@ So a car with four tires takes some 3 to 7 % of one core. An engine holds 32 KiB
 | The engine makes no sound | =rpm= is 0. =running= alone does not turn it |
 | Four tires sound like one | give each a =seed= of its own |
 | Wind is too loud by 6 dB | it is set on all four tires |
+| =vehicle-sound3d= is silent | no =air-sound3d= in the level, or the vehicle has no =vehicle-path= |
+| All is too quiet or cracks | =full-scale= of the =air-sound3d= is the pressure in Pa of a full sample |
 
 ** See also
 - [[file:../machine/motors.org::#machine-motors-sound][Electric motors, =LrgMotorSound=]]

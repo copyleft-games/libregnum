@@ -1988,6 +1988,40 @@ lrg_motor_vehicle_get_wheel (LrgMotorVehicle *self,
 	return TRUE;
 }
 
+gboolean
+lrg_motor_vehicle_get_ground (LrgMotorVehicle *self,
+                              guint            axle,
+                              guint            side,
+                              LrgMotorGround  *out)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), FALSE);
+	g_return_val_if_fail (out != NULL, FALSE);
+
+	out->friction = 1.0;
+	out->slide_friction = 0.0;
+	out->wetness = 0.0;
+	if (axle >= self->n_axles || side >= SIDES || !self->axles[axle].wheels[side].now.on_ground)
+		return FALSE;
+	*out = self->axles[axle].wheels[side].under.what;
+	return TRUE;
+}
+
+gdouble
+lrg_motor_vehicle_get_air_speed (LrgMotorVehicle *self)
+{
+	gfloat  speed[3] = { 0.0f, 0.0f, 0.0f };
+	gdouble past[3];
+	guint   k;
+
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), 0.0);
+
+	if (self->world != NULL && !lrg_dynamics_world_get_linear_velocity (self->world, self->body, speed, NULL))
+		memset (speed, 0, sizeof speed);
+	for (k = 0; k < 3; k++)
+		past[k] = self->wind[k] - (gdouble) speed[k];
+	return sqrt (dot (past, past));
+}
+
 void
 lrg_motor_vehicle_read (LrgMotorVehicle *self,
                         LrgMotorReading *out)

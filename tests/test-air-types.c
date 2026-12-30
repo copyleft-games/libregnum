@@ -224,7 +224,7 @@ static const gchar *const parts[] = {
 	"hull-mount3d", "ocean3d", "raft3d", "raft-part3d", "swimmer3d", "ageing3d", "fire3d",
 	"electric3d", "power-source3d", "battery3d", "switch3d", "breaker3d", "socket3d", "transformer3d", "circuit3d", "wire3d", "appliance3d",
 	"machine3d", "shaft3d", "gearbox3d", "winch3d", "motor3d", "generator3d",
-	"motor-vehicle3d", "drive-surface3d"
+	"motor-vehicle3d", "drive-surface3d", "vehicle-sound3d"
 };
 
 static GType
