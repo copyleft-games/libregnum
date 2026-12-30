@@ -30,6 +30,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-car-system-private.h"
 #include "lrg-footing-private.h"
 #include "lrg-motor-vehicle.h"
 #include "../core/lrg-detmath-private.h"
@@ -2437,6 +2438,13 @@ lrg_motor_vehicle_read (LrgMotorVehicle *self,
 	g_return_if_fail (out != NULL);
 
 	*out = self->reading;
+}
+
+void
+_lrg_motor_vehicle_put_reading (LrgMotorVehicle       *self,
+                                const LrgMotorReading *reading)
+{
+	self->reading = *reading;
 }
 
 LrgTire *

@@ -224,29 +224,28 @@ electric_before (GObject    *object,
 	guint                 i;
 
 	memset (&in, 0, sizeof in);
-	/* the first of all systems: what stands there is what the switches ask for */
+	/* the first of all systems: what stands there is what the switches ask for, and what
+	 * others have asked for in ask () */
 	for (i = 0; i < LRG_CAR_LOAD_LAST; i++)
 		in.want[i] = reading->lit[i];
 	in.ignition = of->controls->ignition != FALSE;
 	in.rpm = of->spec->power == LRG_MOTOR_POWER_ELECTRIC ? 0.0 : reading->motor.rpm;
 	in.temperature = of->outside.temperature;
 	in.drive_charge = reading->motor.charge;
+	in.belt_gone = !(of->belt > 0.0);
 	lrg_car_electrics_step (self, &in, seconds, &out);
 
 	lrg_motor_vehicle_set_starter_strength (of->vehicle, out.starter);
 	lrg_motor_vehicle_set_accessory_torque (of->vehicle, LRG_MOTOR_ACCESSORY_ALTERNATOR, out.torque);
+	/* it turns the water pump too */
+	if (lrg_car_electrics_has_fault (self, LRG_CAR_ELECTRICS_FAULT_BELT, LRG_CAR_LOAD_STARTER, 0))
+		of->belt = 0.0;
 	/* no spark and no fuel */
 	if (!out.sparks)
 		of->controls->ignition = FALSE;
 
 	for (i = 0; i < LRG_CAR_LOAD_LAST; i++)
-	{
 		reading->lit[i] = out.lit[i];
-		of->works[i] = lrg_car_electrics_get_ready (self, (LrgCarLoad) i);
-	}
-	/* these are switched by systems that come later: they say how fast they turn */
-	reading->lit[LRG_CAR_LOAD_COOLING_FAN] = 0.0;
-	reading->lit[LRG_CAR_LOAD_COMPRESSOR] = 0.0;
 	reading->volts = out.volts;
 	reading->amps = out.amps;
 	reading->battery = out.battery;
@@ -254,25 +253,6 @@ electric_before (GObject    *object,
 		reading->warnings |= LRG_CAR_WARNING_BATTERY;
 	else
 		reading->warnings &= ~(guint) LRG_CAR_WARNING_BATTERY;
-}
-
-/* What the systems behind it have switched on takes its current in the next step. */
-static void
-electric_after (GObject    *object,
-                LrgCarCase *of,
-                gdouble     seconds)
-{
-	static const LrgCarLoad theirs[] = { LRG_CAR_LOAD_COOLING_FAN, LRG_CAR_LOAD_COMPRESSOR };
-	LrgCarElectrics        *self = LRG_CAR_ELECTRICS (object);
-	guint                   i;
-
-	(void) seconds;
-	for (i = 0; i < G_N_ELEMENTS (theirs); i++)
-	{
-		const gdouble works = lrg_car_electrics_get_ready (self, theirs[i]);
-
-		lrg_car_electrics_set_demand (self, theirs[i], works > 0.01 ? of->reading->lit[theirs[i]] / works : 0.0);
-	}
 }
 
 static void
@@ -284,7 +264,7 @@ electric_drop (GObject    *object,
 	lrg_motor_vehicle_set_accessory_torque (of->vehicle, LRG_MOTOR_ACCESSORY_ALTERNATOR, 0.0);
 }
 
-const LrgCarSystemClass _lrg_car_electric_system = {
+const LrgCarSystemClass _lrg_car_electric_class = {
 	{ LRG_VEHICLE_SYSTEM_ELECTRIC, NULL, NULL },
 	"electrics",
 	electric_read_part,
@@ -292,6 +272,8 @@ const LrgCarSystemClass _lrg_car_electric_system = {
 	electric_make,
 	NULL,
 	electric_before,
-	electric_after,
-	electric_drop
+	NULL,
+	electric_drop,
+	NULL,
+	NULL
 };

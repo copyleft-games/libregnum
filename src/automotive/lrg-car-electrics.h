@@ -151,6 +151,7 @@ struct _LrgCarElectricsSpec
  * @rpm: of the engine, turns a minute
  * @temperature: K around the battery
  * @drive_charge: 0 to 1 of the battery that drives the car; only for a @converter
+ * @belt_gone: the belt of the alternator does not turn, whoever tore it
  *
  * What an #LrgCarElectrics is told for a step.
  *
@@ -163,6 +164,7 @@ struct _LrgCarElectricsInput
 	gdouble  rpm;
 	gdouble  temperature;
 	gdouble  drive_charge;
+	gboolean belt_gone;
 };
 
 /**
@@ -364,8 +366,8 @@ gdouble lrg_car_electrics_get_ready (LrgCarElectrics *self,
  * @load: a load
  * @share: 0 to 1
  *
- * Switches a load on beside what the input of a step wants, until it is changed: a
- * thermostat for the cooling fan, a compressor. It is in the state.
+ * Switches a load on beside what the input of a step wants, until it is changed: a wire
+ * put to the cooling fan, a lamp for a test. It is in the state.
  *
  * Since: 0.48
  */

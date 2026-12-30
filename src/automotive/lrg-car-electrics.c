@@ -689,7 +689,7 @@ run_alternator (LrgCarElectrics            *self,
 	else if (spec->converter)
 		most = in->drive_charge > 0.02 ? spec->alternator : 0.0;
 	else
-		most = now->belt_torn ? 0.0 : get_most_amps (spec, rpm);
+		most = now->belt_torn || in->belt_gone ? 0.0 : get_most_amps (spec, rpm);
 	set_on (self, ON_ALTERNATOR, self->alternator, most > 0.0);
 	if (!(most > 0.0))
 		return;
@@ -855,7 +855,7 @@ lrg_car_electrics_step (LrgCarElectrics            *self,
 		is.alternator = MAX (part.amps, 0.0);
 		is.alternator_watts = is.alternator * MAX (part.volts, 0.0) / (spec->converter ? CONVERTS : MAKES);
 	}
-	if (!spec->converter && spec->alternator > 0.0 && !now->belt_torn && rpm > 0.0)
+	if (!spec->converter && spec->alternator > 0.0 && !now->belt_torn && !in->belt_gone && rpm > 0.0)
 		is.torque = BELT_DRAG + is.alternator_watts / MAX (rpm * RPM, 10.0);
 	self->jump_amps = 0.0;
 	if (now->jump_volts > 0.0)
