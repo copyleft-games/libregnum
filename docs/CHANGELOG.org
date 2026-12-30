@@ -16,6 +16,24 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.46.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-46-0
+:END:
+The first part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]. The arcade =LrgVehicle= is the same to the last bit; nobody has to change.
+- *Vehicles that are worked out* ([[file:modules/automotive/index.org][automotive]]): =LrgMotorVehicle= puts a body of the physics on suspensions, tires, shafts, a gearbox and an engine. What drives a wheel pushes the body back, so a strong car lifts its nose and nobody plays that back. 1 to 8 axles, driven and steered as you say.
+- *In a level* ([[file:modules/automotive/component.org][page]]): =motor-vehicle3d= with a =*.vehicle.yaml= ([[file:modules/automotive/file-format.org][format]]); three numbers and a tire size make a car. =drive-surface3d= says how ground grips.
+- *Take what you need* ([[file:modules/automotive/systems.org][page]]): each system beyond the driving has a switch in the project, the level or the vehicle, with something simple in its place while it is off. =fuel=, =tire-wear= and =tire-heat= are there; presets =simple=, =standard= and =full=.
+- *Tires* ([[file:modules/automotive/tires.org][page]]): bristles that hold at standstill, load, slip both ways at once, pressure, wear, heat. A size as 205/55R16 is a tire.
+- *Suspensions* ([[file:modules/automotive/suspension.org][page]]): independent, solid, trailing, walking beam; coils, leaves, torsion, air.
+- *Engines, gearboxes, drivelines* ([[file:modules/automotive/engine.org][engine]], [[file:modules/automotive/gearbox.org][gearbox]], [[file:modules/automotive/driveline.org][driveline]]): petrol and diesel by what is printed of them, with stall, idle, turbo and consumption; manual, automatic with converter, dual clutch, sequential; front, rear and all-wheel drive, low range, 6x4, 6x6, 8x8.
+- *Electric cars and hybrids* ([[file:modules/automotive/electric-drive.org][page]]): =motor:= in a vehicle file, with braking back into the battery.
+- *Driver aids* ([[file:modules/automotive/aids.org][page]]): against locking and spinning, stability, launch, help with steering. All on at first, each by itself.
+- *Who drives*: =LrgVehicleController= and =LrgVehicleCamera= take both kinds of cars, and =person3d= with =drives= sits in it with hands on the wheel, feet on the pedals and a hand for the lever.
+- *Sound, marks and smoke* ([[file:modules/automotive/sound.org][sound]], [[file:modules/automotive/marks.org][marks]]): =vehicle-sound3d=, =tire-marks3d=, =tire-smoke3d=.
+- *Three cars* in =data/vehicles/=: hatchback, coupe, dragster. Guides: [[file:guides/build-a-vehicle.org][Build a vehicle]], [[file:guides/vehicle-recipes.org][ten recipes]]. Films: [[file:examples/corner-drift.org][corner-drift]], [[file:examples/drag-race.org][drag-race]].
+- *Pictures without a display*: =grl_window_set_offscreen()= of graylib draws on the graphics chip without a window system.
+
 ** 0.45.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-45-0
