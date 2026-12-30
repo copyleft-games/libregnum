@@ -633,6 +633,111 @@ lrg_ground_set_shape (LrgGround       *self,
 	return TRUE;
 }
 
+void
+_lrg_ground_compare (LrgGround       *self,
+                     LrgGroundChange *out)
+{
+	const gdouble flat = self->cell * self->cell;
+	guint         t;
+	guint         i;
+
+	memset (out, 0, sizeof *out);
+	out->low[0] = out->low[1] = FARTHEST;
+	out->high[0] = out->high[1] = -FARTHEST;
+	for (t = 0; t < self->tiles->len; t++)
+	{
+		const Tile *tile = g_ptr_array_index (self->tiles, t);
+
+		for (i = 0; i < TILE * TILE; i++)
+		{
+			const Column *c = &tile->columns[i];
+			const gint    x = tile->x * TILE + (gint) (i % TILE);
+			const gint    z = tile->z * TILE + (gint) (i / TILE);
+			Column        bare;
+			gdouble       up;
+
+			if ((tile->touched[i / TILE] & (1u << (i % TILE))) == 0)
+				continue;
+			_lrg_ground_core_make_column (self, x, z, &bare, NULL);
+			if (is_same (c, &bare))
+				continue;
+			out->columns++;
+			up = _lrg_ground_core_get_top (c) - _lrg_ground_core_get_top (&bare);
+			out->deepest = MAX (out->deepest, -up);
+			out->highest = MAX (out->highest, up);
+			if (up < 0.0)
+				out->gone -= up * flat;
+			else
+				out->risen += up * flat;
+			if (up > -0.005)
+				continue;
+			out->low[0] = MIN (out->low[0], x * self->cell);
+			out->low[1] = MIN (out->low[1], z * self->cell);
+			out->high[0] = MAX (out->high[0], x * self->cell);
+			out->high[1] = MAX (out->high[1], z * self->cell);
+		}
+	}
+}
+
+gboolean
+_lrg_ground_is_shaped (LrgGround *self,
+                       gdouble    x,
+                       gdouble    z)
+{
+	const gint ix = _lrg_ground_core_get_nearest (self, CLAMP (x, -FARTHEST, FARTHEST));
+	const gint iz = _lrg_ground_core_get_nearest (self, CLAMP (z, -FARTHEST, FARTHEST));
+	const gint tx = floor_div (ix, TILE);
+	const gint tz = floor_div (iz, TILE);
+	guint      t;
+
+	for (t = 0; self->shape != NULL && t < self->shape->tiles->len; t++)
+	{
+		const ShapeTile *tile = g_ptr_array_index (self->shape->tiles, t);
+
+		if (tile->x == tx && tile->z == tz)
+			return see_shaped (tile, (guint) ((iz - tz * TILE) * TILE + (ix - tx * TILE))) != NULL;
+	}
+	return FALSE;
+}
+
+gsize
+_lrg_ground_get_tile_bytes (void)
+{
+	return sizeof (Tile);
+}
+
+void
+_lrg_ground_weigh_shape (LrgGround *self,
+                         gdouble    before[LRG_GROUND_SOILS],
+                         gdouble    now[LRG_GROUND_SOILS])
+{
+	guint t;
+	guint i;
+	guint k;
+
+	memset (before, 0, SOILS * sizeof *before);
+	memset (now, 0, SOILS * sizeof *now);
+	for (t = 0; self->shape != NULL && t < self->shape->tiles->len; t++)
+	{
+		const ShapeTile *tile = g_ptr_array_index (self->shape->tiles, t);
+
+		for (i = 0; i < TILE * TILE; i++)
+		{
+			const Shaped *is = see_shaped (tile, i);
+			Column        bare;
+			gdouble       deep;
+
+			if (is == NULL)
+				continue;
+			for (k = 0; k < is->n; k++)
+				now[is->soils[k]] += (gdouble) is->layers[k].mass / MG;
+			_lrg_ground_core_make_bare (self, tile->x * TILE + (gint) (i % TILE), tile->z * TILE + (gint) (i / TILE), &bare, &deep);
+			for (k = 0; k < bare.n; k++)
+				before[bare.soils[k]] += (gdouble) bare.layers[k].mass / MG;
+		}
+	}
+}
+
 gboolean
 _lrg_ground_change_shape (LrgGround       *self,
                           LrgGroundShape  *shape,

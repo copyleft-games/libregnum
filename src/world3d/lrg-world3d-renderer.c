@@ -748,11 +748,14 @@ static const gchar shader_scene_vs[] =
 	"in vec3 vertexNormal;\n"
 	"uniform mat4 mvp;\n"
 	"uniform mat4 matNormal;\n"
+	"uniform mat4 matModel;\n"
 	"out vec2 fragTexCoord;\n"
 	"out vec3 fragNormal;\n"
+	"out vec3 fragPosition;\n"
 	"void main ()\n"
 	"{\n"
 	"    fragTexCoord = vertexTexCoord;\n"
+	"    fragPosition = vec3 (matModel * vec4 (vertexPosition, 1.0));\n"
 	"    fragNormal = normalize (vec3 (matNormal * vec4 (vertexNormal, 0.0)));\n"
 	"    gl_Position = mvp * vec4 (vertexPosition, 1.0);\n"
 	"}\n"
@@ -940,6 +943,20 @@ load_shader (const gchar *vs,
 	return FALSE;
 }
 
+/* load_shader() of a view without light, that leaves out of the terrain what a ground of its
+ * own draws there (lrg_ground_renderer_bind_cut()), as the lit programs do. */
+static gboolean
+load_cut_shader (const gchar *fs,
+                 Shader      *out)
+{
+	static const gchar main_line[] = "void main ()\n{\n";
+	const gchar       *at = strstr (fs, main_line);
+	g_autofree gchar  *cut = g_strdup_printf ("%.*sin vec3 fragPosition;\n%s%s    if (lrg_ground_cut (fragPosition)) discard;\n%s", (gint) (at - fs), fs,
+	                                          lrg_ground_renderer_get_cut_glsl (), main_line, at + strlen (main_line));
+
+	return load_shader (shader_scene_vs, cut, out);
+}
+
 /* ==========================================================================
  * GPU setup and teardown
  * ========================================================================== */
@@ -1038,10 +1055,10 @@ ensure_gl (LrgWorld3DRenderer *self)
 		self->loc_ambient = GetShaderLocation (self->lit, "ambient");
 		self->cur_shader = self->lit;
 	}
-	self->has_unlit = load_shader (shader_scene_vs, shader_unlit_fs, &self->unlit);
-	self->has_normals = load_shader (shader_scene_vs, shader_normals_fs, &self->normals);
+	self->has_unlit = load_cut_shader (shader_unlit_fs, &self->unlit);
+	self->has_normals = load_cut_shader (shader_normals_fs, &self->normals);
 	self->has_overdraw = load_shader (shader_scene_vs, shader_overdraw_fs, &self->overdraw);
-	self->has_uv = load_shader (shader_scene_vs, shader_uv_fs, &self->uv);
+	self->has_uv = load_cut_shader (shader_uv_fs, &self->uv);
 
 	self->has_gl = TRUE;
 	return TRUE;
@@ -2583,6 +2600,15 @@ item_ground (const LrgRenderItem *item)
  * use it for a map, and hooks that have it bind it anew. */
 #define CUT_UNIT 10
 
+/* Whether a program of a view without light can leave out what a ground draws. */
+static gboolean
+cuts_by_itself (LrgWorld3DRenderer *self,
+                guint               shader_id)
+{
+	return (self->has_unlit && shader_id == self->unlit.id) || (self->has_normals && shader_id == self->normals.id) ||
+	       (self->has_uv && shader_id == self->uv.id);
+}
+
 /* A float uniform by name (no-op when the program lacks it). */
 static void
 shader_set_float (Shader       shader,
@@ -3153,7 +3179,7 @@ replay_item (const LrgRenderItem *item,
 	/* Per item: the LOD cross-fade, and the item's layer for the lights'
 	 * layer masks (light-set shader only) */
 	bind_lod_fade (self, shader.id, lrg_lod_component_get_item_fade (item, NULL));
-	if (ground != NULL && (cut_lit || r->casters_only))
+	if (ground != NULL && (cut_lit || r->casters_only || cuts_by_itself (self, shader.id)))
 	{
 		lrg_ground_renderer_bind_cut (ground, shader.id, cut_lit ? r->cut_unit : CUT_UNIT);
 		g_hash_table_add (self->cuts, GUINT_TO_POINTER (shader.id));

@@ -235,6 +235,7 @@ struct _LrgGroundComponent
 	gfloat            depth;
 	gchar            *terrain_name;
 	gchar            *shaped;    /* file of a LrgGroundShape */
+	LrgGroundShape   *given;     /* instead of that file */
 	gboolean          solid;
 	LrgGroundDrawing  drawn;
 	gboolean          prints;
@@ -471,9 +472,12 @@ put_shape (LrgGroundComponent *self)
 	g_autoptr(LrgGroundShape) shape = NULL;
 	g_autoptr(GError)         error = NULL;
 
-	if (self->shaped == NULL || *self->shaped == '\0')
+	if (self->given != NULL)
+		shape = g_object_ref (self->given);
+	else if (self->shaped == NULL || *self->shaped == '\0')
 		return;
-	shape = lrg_ground_shape_new_from_file (self->shaped, &error);
+	else
+		shape = lrg_ground_shape_new_from_file (self->shaped, &error);
 	if (shape == NULL || !lrg_ground_set_shape (self->ground, shape, &error))
 		g_warning ("ground3d: it is not shaped: %s", error->message);
 }
@@ -1126,6 +1130,23 @@ need_drawing (LrgGroundComponent *self)
 	return self->draw;
 }
 
+void
+_lrg_ground_component_give_shape (LrgGroundComponent *self,
+                                  LrgGroundShape     *shape)
+{
+	g_set_object (&self->given, shape);
+	if (self->ground != NULL)
+		forget_ground (self);
+}
+
+LrgGroundRenderer *
+_lrg_ground_component_need_renderer (LrgGroundComponent *self)
+{
+	LrgGroundDraw *draw = need_drawing (self);
+
+	return draw != NULL ? _lrg_ground_draw_get_renderer (draw) : NULL;
+}
+
 static void
 lrg_ground_component_fixed_update (LrgComponent *component,
                                    gfloat        delta)
@@ -1189,6 +1210,7 @@ lrg_ground_component_finalize (GObject *object)
 	g_clear_pointer (&self->saved, g_bytes_unref);
 	g_free (self->terrain_name);
 	g_free (self->shaped);
+	g_clear_object (&self->given);
 	g_free (self->save_id);
 	G_OBJECT_CLASS (lrg_ground_component_parent_class)->finalize (object);
 }

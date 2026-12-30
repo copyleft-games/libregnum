@@ -8,6 +8,8 @@
 #pragma once
 
 #include "lrg-ground-component.h"
+#include "lrg-ground-renderer.h"
+#include "lrg-ground-shape.h"
 
 G_BEGIN_DECLS
 
@@ -18,5 +20,10 @@ G_GNUC_INTERNAL void  _lrg_ground_component_let_through    (LrgGroundComponent *
                                                             gboolean            through);
 /* The first of its bodies, %LRG_PHYSICS_NO_BODY for none.  Another one: they were made anew. */
 G_GNUC_INTERNAL guint _lrg_ground_component_get_first_body (LrgGroundComponent *self);
+/* For an editor: it is shaped by @shape, whatever file `shaped` names.  NULL: by that file */
+G_GNUC_INTERNAL void  _lrg_ground_component_give_shape     (LrgGroundComponent *self,
+                                                            LrgGroundShape     *shape);
+/* What draws it, NULL when it is not drawn */
+G_GNUC_INTERNAL LrgGroundRenderer * _lrg_ground_component_need_renderer (LrgGroundComponent *self);
 
 G_END_DECLS

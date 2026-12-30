@@ -24,6 +24,7 @@
 
 #include "lrg-editor-play-session.h"
 #include "lrg-editor.h"
+#include "lrg-editor-ground-private.h"
 #include "lrg-editor-sculptor-private.h"
 #include "lrg-project.h"
 #include "lrg-level.h"
@@ -896,6 +897,8 @@ instantiate_level (LrgEditorPlaySession  *self,
 		return FALSE;
 	if (!lrg_level_instantiate_3d_with_base_dir (level, self->world3d, engine (self), level_dir, error))
 		return FALSE;
+	/* what was shaped since the level was saved is played with too */
+	editor_ground_give_play (self->editor, self->world3d);
 	record_entity_baselines_3d (self);
 	return TRUE;
 }
