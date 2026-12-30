@@ -21,7 +21,7 @@
 
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
-#include "lrg-crumple.h"
+#include "lrg-crumple-private.h"
 
 /* A guess: sheet steel folds after it has given by a hundredth, and folds lie on each other
  * at a quarter of the length. */
@@ -726,65 +726,6 @@ count_steps (gdouble pace,
 	return (guint) CLAMP (ceil (seconds / pace), 1.0, 4096.0);
 }
 
-void
-lrg_crumple_step (LrgCrumple            *self,
-                  LrgCrumpleBody        *cell,
-                  const LrgCrumpleTouch *touches,
-                  LrgCrumpleBody        *others,
-                  guint                  n_others,
-                  gdouble                seconds)
-{
-	g_autofree Sum     *sums = NULL;
-	g_autofree gdouble *points = NULL;
-	guint               n, step, i, k;
-	gdouble             each, all = 0.0;
-
-	g_return_if_fail (LRG_IS_CRUMPLE (self));
-	g_return_if_fail (cell != NULL);
-	g_return_if_fail (others != NULL || n_others == 0);
-	g_return_if_fail (seconds > 0.0 && seconds <= 0.1);
-
-	wake_zones (self, touches);
-	n = self->loose > 0.0 ? count_steps (self->pace, seconds) : 1;
-	each = seconds / n;
-	if (touches != NULL)
-	{
-		for (i = 0; i < self->nodes->len; i++)
-			g_return_if_fail (touches[i].body < (gint) n_others);
-		sums = g_new (Sum, MAX (n_others, 1u));
-		points = g_new (gdouble, 3 * self->nodes->len + 1);
-		for (i = 0; i < self->nodes->len; i++)
-			memcpy (points + 3 * i, touches[i].point, 3 * sizeof (gdouble));
-	}
-	take_out (self, cell);
-	for (step = 0; step < n; step++)
-	{
-		pull (self, each);
-		if (touches != NULL)
-		{
-			memset (sums, 0, n_others * sizeof (Sum));
-			touch (self, touches, others, points, sums, each, &all);
-		}
-		move_on (self, cell, each);
-		if (touches == NULL)
-			continue;
-		/* the surfaces go along with their bodies; they turn too little to matter */
-		for (i = 0; i < self->nodes->len; i++)
-			if (touches[i].body >= 0)
-			{
-				gdouble goes[3];
-
-				speed_at (&others[touches[i].body], points + 3 * i, goes);
-				for (k = 0; k < 3; k++)
-					points[3 * i + k] += each * goes[k];
-			}
-		for (i = 0; i < n_others; i++)
-			move_body (&others[i], &sums[i], 1.0, each);
-	}
-	put_back (self, cell);
-	self->ledger.force = all / seconds;
-}
-
 /* Those that may meet within the step: a node of each. */
 typedef struct
 {
@@ -901,6 +842,119 @@ find_reach (LrgCrumple *self)
 	return most;
 }
 
+/* Two that may meet in this step. */
+typedef struct
+{
+	guint   a, b;               /* of the parties */
+	GArray *meetings;
+	gdouble reach;
+} Couple;
+
+void
+_lrg_crumple_step_all (const CrumpleParty *parties,
+                       guint               n_parties,
+                       LrgCrumpleBody     *others,
+                       guint               n_others,
+                       gdouble             seconds)
+{
+	g_autofree Sum      *sums = g_new (Sum, MAX (n_others, 1u));
+	g_autofree gdouble **points = g_new0 (gdouble *, MAX (n_parties, 1u));
+	g_autofree gdouble  *all = g_new0 (gdouble, MAX (n_parties, 1u));
+	g_autoptr(GArray)    couples = g_array_new (FALSE, FALSE, sizeof (Couple));
+	gdouble              pace = seconds, each;
+	guint                n, step, i, j, k, m;
+
+	for (i = 0; i < n_parties; i++)
+	{
+		LrgCrumple *self = parties[i].frame;
+
+		wake_zones (self, parties[i].touches);
+		take_out (self, parties[i].cell);
+		if (parties[i].touches == NULL)
+			continue;
+		points[i] = g_new (gdouble, 3 * self->nodes->len + 1);
+		for (m = 0; m < self->nodes->len; m++)
+			memcpy (points[i] + 3 * m, parties[i].touches[m].point, 3 * sizeof (gdouble));
+	}
+	for (i = 0; i < n_parties; i++)
+		for (j = i + 1; j < n_parties; j++)
+		{
+			Couple is = { i, j, NULL, 0.0 };
+
+			is.reach = MAX (find_reach (parties[i].frame), find_reach (parties[j].frame));
+			is.meetings = find_meetings (parties[i].frame, parties[j].frame, is.reach, seconds);
+			g_array_append_val (couples, is);
+		}
+	for (i = 0; i < n_parties; i++)
+		if (parties[i].frame->loose > 0.0)
+			pace = MIN (pace, parties[i].frame->pace);
+	n = count_steps (pace, seconds);
+	each = seconds / n;
+
+	for (step = 0; step < n; step++)
+	{
+		memset (sums, 0, n_others * sizeof (Sum));
+		for (i = 0; i < n_parties; i++)
+		{
+			pull (parties[i].frame, each);
+			if (parties[i].touches != NULL)
+				touch (parties[i].frame, parties[i].touches, others, points[i], sums, each, &all[i]);
+		}
+		for (i = 0; i < couples->len; i++)
+		{
+			const Couple *is = &g_array_index (couples, Couple, i);
+			gdouble       both = 0.0;
+
+			touch_pair (parties[is->a].frame, parties[is->b].frame, is->meetings, is->reach, each, &both);
+			all[is->a] += both;
+			all[is->b] += both;
+		}
+		for (i = 0; i < n_parties; i++)
+			move_on (parties[i].frame, parties[i].cell, each);
+		/* the surfaces go along with their bodies; they turn too little to matter */
+		for (i = 0; i < n_parties; i++)
+			for (m = 0; points[i] != NULL && m < parties[i].frame->nodes->len; m++)
+				if (parties[i].touches[m].body >= 0)
+				{
+					gdouble goes[3];
+
+					speed_at (&others[parties[i].touches[m].body], points[i] + 3 * m, goes);
+					for (k = 0; k < 3; k++)
+						points[i][3 * m + k] += each * goes[k];
+				}
+		for (i = 0; i < n_others; i++)
+			move_body (&others[i], &sums[i], 1.0, each);
+	}
+	for (i = 0; i < n_parties; i++)
+	{
+		put_back (parties[i].frame, parties[i].cell);
+		parties[i].frame->ledger.force = all[i] / seconds;
+		g_free (points[i]);
+	}
+	for (i = 0; i < couples->len; i++)
+		g_array_unref (g_array_index (couples, Couple, i).meetings);
+}
+
+void
+lrg_crumple_step (LrgCrumple            *self,
+                  LrgCrumpleBody        *cell,
+                  const LrgCrumpleTouch *touches,
+                  LrgCrumpleBody        *others,
+                  guint                  n_others,
+                  gdouble                seconds)
+{
+	CrumpleParty party = { self, cell, touches };
+	guint        i;
+
+	g_return_if_fail (LRG_IS_CRUMPLE (self));
+	g_return_if_fail (cell != NULL);
+	g_return_if_fail (others != NULL || n_others == 0);
+	g_return_if_fail (seconds > 0.0 && seconds <= 0.1);
+	for (i = 0; touches != NULL && i < self->nodes->len; i++)
+		g_return_if_fail (touches[i].body < (gint) n_others);
+	_lrg_crumple_step_all (&party, 1, others, n_others, seconds);
+}
+
 void
 lrg_crumple_step_pair (LrgCrumple     *a,
                        LrgCrumpleBody *cell_a,
@@ -908,33 +962,12 @@ lrg_crumple_step_pair (LrgCrumple     *a,
                        LrgCrumpleBody *cell_b,
                        gdouble         seconds)
 {
-	g_autoptr(GArray) meetings = NULL;
-	gdouble           each, all = 0.0, reach;
-	guint             n, step;
+	const CrumpleParty parties[2] = { { a, cell_a, NULL }, { b, cell_b, NULL } };
 
 	g_return_if_fail (LRG_IS_CRUMPLE (a) && LRG_IS_CRUMPLE (b) && a != b);
 	g_return_if_fail (cell_a != NULL && cell_b != NULL && cell_a != cell_b);
 	g_return_if_fail (seconds > 0.0 && seconds <= 0.1);
-
-	reach = MAX (find_reach (a), find_reach (b));
-	wake_zones (a, NULL);
-	wake_zones (b, NULL);
-	take_out (a, cell_a);
-	take_out (b, cell_b);
-	meetings = find_meetings (a, b, reach, seconds);
-	n = a->loose + b->loose > 0.0 ? count_steps (MIN (a->pace, b->pace), seconds) : 1;
-	each = seconds / n;
-	for (step = 0; step < n; step++)
-	{
-		pull (a, each);
-		pull (b, each);
-		touch_pair (a, b, meetings, reach, each, &all);
-		move_on (a, cell_a, each);
-		move_on (b, cell_b, each);
-	}
-	put_back (a, cell_a);
-	put_back (b, cell_b);
-	a->ledger.force = b->ledger.force = all / seconds;
+	_lrg_crumple_step_all (parties, 2, NULL, 0, seconds);
 }
 
 void
