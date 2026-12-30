@@ -522,6 +522,116 @@ test_start (void)
 	g_object_unref (road.world);
 }
 
+/* A copy of a car without what is only to be seen: making its meshes takes minutes. */
+static gchar *
+make_bare (const gchar *folder,
+           const gchar *name)
+{
+	g_autofree gchar *file = g_strconcat (name, ".rprefab", NULL);
+	g_autofree gchar *path = g_build_filename (folder, name, file, NULL);
+	g_autofree gchar *text = NULL;
+	g_autoptr(GString) out = g_string_new (NULL);
+	g_auto(GStrv)     lines = NULL;
+	gchar            *bare;
+	guint             i;
+	gint              fd = g_file_open_tmp ("lrg-car-XXXXXX.rprefab", &bare, NULL);
+
+	g_assert_cmpint (fd, >=, 0);
+	g_close (fd, NULL);
+	g_assert_true (g_file_get_contents (path, &text, NULL, NULL));
+	lines = g_strsplit (text, "\n", -1);
+	for (i = 0; lines[i] != NULL; i++)
+		if (strstr (lines[i], " visual: ") == NULL)
+			g_string_append_printf (out, "%s\n", lines[i]);
+	g_assert_true (g_file_set_contents (bare, out->str, -1, NULL));
+	return bare;
+}
+
+/* The vehicles that come with the engine: each stands where its model does, drives, and
+ * stops.  The dragster lifts its nose, which nobody tells it to. */
+static void
+test_shipped (void)
+{
+	static const struct { const gchar *name; gdouble soonest, latest; gboolean lifts; } cars[] = {
+		{ "hatchback", 7.0, 12.0, FALSE },
+		{ "coupe", 4.0, 6.5, FALSE },
+		{ "dragster", 1.5, 3.6, TRUE }
+	};
+	g_autofree gchar *data = g_test_build_filename (G_TEST_DIST, "..", "data", NULL);
+	g_autofree gchar *folder = g_build_filename (data, "vehicles", NULL);
+	guint             i, k, steps;
+
+	g_setenv ("LRG_VEHICLE_PATH", folder, TRUE);
+	for (i = 0; i < G_N_ELEMENTS (cars); i++)
+	{
+		g_autofree gchar             *bare = make_bare (folder, cars[i].name);
+		g_autofree gchar             *text = g_strdup_printf ("type: level\nname: strip\nnodes:\n"
+		                                                      "  - name: Ground\n    transform: {location: [0, -0.5, 0]}\n"
+		                                                      "    physics: {body: static, shapes: [{kind: box, half_extents: [900, 0.5, 60]}]}\n"
+		                                                      "  - name: Car\n    prefab: {source: %s, storage: reference}\n", bare);
+		g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+		g_autoptr(GError)             error = NULL;
+		g_autoptr(LrgLevel)           level_of = NULL;
+		Road                          road;
+		gfloat                        model[4][3], at[3], up = 0.0f;
+		LrgEntity3D                  *hubs[4];
+		gdouble                       took;
+		LrgMotorVehicle              *vehicle;
+		LrgMotorWheel                 wheel;
+
+		level_of = lrg_level_serializer_load_from_data (serializer, text, -1, &error);
+		g_assert_no_error (error);
+		road.world = lrg_world3d_new ();
+		(void) g_unlink (bare);
+		lrg_world3d_ensure_physics (road.world);
+		g_assert_true (lrg_level_instantiate_3d (level_of, road.world, NULL, &error));
+		road.entity = lrg_world3d_find_by_name (road.world, "Car");
+		road.is = (LrgMotorVehicleComponent *) lrg_entity3d_get_component (road.entity, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+		g_assert_nonnull (road.is);
+		for (k = 0; k < 4; k++)
+		{
+			g_autofree gchar *name = g_strdup_printf ("hub-%s-%s", k < 2 ? "front" : "rear", k % 2 == 0 ? "left" : "right");
+
+			hubs[k] = lrg_world3d_find_by_name (road.world, name);
+			g_assert_nonnull (hubs[k]);
+			lrg_entity3d_get_position (hubs[k], model[k]);
+		}
+		play (&road, 180);
+		vehicle = lrg_motor_vehicle_component_get_vehicle (road.is);
+		g_assert_nonnull (vehicle);
+		for (k = 0; k < 4; k++)
+		{
+			lrg_entity3d_get_position (hubs[k], at);
+			g_test_message ("%s, wheel %u: %.3f %.3f %.3f, in the model %.3f %.3f %.3f", cars[i].name, k, (gdouble) at[0], (gdouble) at[1], (gdouble) at[2],
+			                (gdouble) model[k][0], (gdouble) model[k][1], (gdouble) model[k][2]);
+			g_assert_cmpfloat_with_epsilon (at[0], model[k][0], 0.02f);
+			g_assert_cmpfloat_with_epsilon (at[1], model[k][1], 0.02f);
+			g_assert_cmpfloat_with_epsilon (at[2], model[k][2], 0.02f);
+		}
+		g_object_set (road.is, "throttle", 1.0f, NULL);
+		for (steps = 0; steps < 1200 && get_number (&road, "speed") < 100.0f / 3.6f; steps++)
+		{
+			play (&road, 1);
+			g_assert_true (lrg_motor_vehicle_get_wheel (vehicle, 0, 0, &wheel));
+			if (!wheel.on_ground)
+				up = MAX (up, wheel.position[1]);
+		}
+		took = steps / 60.0;
+		g_test_message ("%s: 0 to 100 km/h in %.1f s; front hub at most %.2f m high", cars[i].name, took, (gdouble) up);
+		g_assert_cmpfloat (took, >, cars[i].soonest);
+		g_assert_cmpfloat (took, <, cars[i].latest);
+		g_assert_cmpint (up > 0.0f, ==, cars[i].lifts);
+		g_object_set (road.is, "throttle", 0.0f, "brake", 0.8f, NULL);
+		play (&road, 480);
+		g_assert_cmpfloat (fabsf (get_number (&road, "speed")), <, 0.05f);
+		lrg_entity3d_get_world_position (road.entity, at);
+		g_assert_cmpfloat (fabsf (at[1]), <, 0.05f);
+		g_assert_cmpfloat (fabsf (at[2]), <, 2.0f);
+		g_object_unref (road.world);
+	}
+	g_unsetenv ("LRG_VEHICLE_PATH");
+}
+
 int
 main (int    argc,
       char **argv)
@@ -540,6 +650,8 @@ main (int    argc,
 	g_test_add_func ("/motor-vehicle-level/save", test_save);
 	g_test_add_func ("/motor-vehicle-level/file", test_file);
 	g_test_add_func ("/motor-vehicle-level/start", test_start);
+
+	g_test_add_func ("/motor-vehicle-level/shipped", test_shipped);
 
 	failed = g_test_run ();
 	lrg_engine_shutdown (lrg_engine_get_default ());

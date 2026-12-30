@@ -69,6 +69,18 @@ drive (LrgWorld3D *world)
 
 For everything else ask the vehicle itself: =lrg_motor_vehicle_component_get_vehicle()= gives the =LrgMotorVehicle= with its wheels, gearbox and readings. Do not call =lrg_motor_vehicle_set_controls()= on it: the component does that before each step with its own properties. =lrg_motor_vehicle_component_set_def()= takes an =LrgMotorVehicleDef= that you made without a file, and =_get_def()= gives the one in use.
 
+** Cars that come with the engine
+:PROPERTIES:
+:CUSTOM_ID: auto-level-cars
+:END:
+Each is a folder in =data/vehicles/= with a model (=.rprefab=) that has its body, colliders and =motor-vehicle3d= already. Put the prefab into a level and it drives.
+
+| Name | | 0 to 100 km/h |
+|------+--+---------------|
+| =hatchback= | compact, driven at the front, 100 kW, automatic | 8.8 s |
+| =coupe= | sports car, driven at the back, 220 kW, dual clutch | 6.2 s |
+| =dragster= | drag car on slicks, 700 kW; its front wheels lift off | 2.2 s |
+
 ** Its entities
 :PROPERTIES:
 :CUSTOM_ID: auto-level-entities
