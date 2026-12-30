@@ -383,9 +383,10 @@ choose_systems (LrgMotorVehicleComponent *self)
 	if (self->systems == NULL)
 	{
 		self->systems = _lrg_car_systems_new ();
+		/* asking again must not count as a step */
 		self->aired = 0;
+		feel_air (self);
 	}
-	feel_air (self);
 	lay_out_case (self, &of, &spec, &controls, &self->reading);
 	_lrg_car_begin_reading (&of);
 	_lrg_car_systems_choose (self->systems, &of, parts);

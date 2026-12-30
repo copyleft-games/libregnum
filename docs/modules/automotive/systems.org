@@ -35,12 +35,13 @@ A vehicle drives without any of these systems. Each one is *off until somebody a
 | =mechanical-wear= | clutch, pads and belts wear, and can be repaired. Since 0.48 | they last for ever | no |
 | =cabin= | heater, air conditioning, moisture, open windows. Since 0.48 | no climate | no |
 | =glass= | fog, frost and rain on each pane, wipers that matter. Since 0.48 | clear panes | no |
+| =crumple= | a [[file:crumple.org][frame that yields]] in a crash and stays bent. Since 0.49 | the car is stiff | no |
 
 The first three cost next to nothing; =ground= about 0.5 to 0.9 ms a step for a car that drives through soil, and nothing elsewhere.
 
 =ground= is the exception to the rule above: such ground is only there when somebody put it in the level, so it is *on until somebody says no*, by =ground: off= or by the preset =simple=. Switched off for a whole level, the ground is not made at all.
 
-Later releases add crumpling and what it does to people. Both will be off as well. Suspension, tires, engine and gearbox are the vehicle itself and have no switch. [[file:aids.org][Driver aids]] are no systems: they are on at first, and =aids= of the component switches them.
+Later releases add what a crash does to people. That will be off as well. Suspension, tires, engine and gearbox are the vehicle itself and have no switch. [[file:aids.org][Driver aids]] are no systems: they are on at first, and =aids= of the component switches them.
 
 ** Switching
 :PROPERTIES:

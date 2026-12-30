@@ -1,0 +1,216 @@
+#+title: Crumpling
+#+description: A frame that yields in a crash, takes up its energy and stays bent
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T04:00:00-05:00
+#+updated: 2026-12-30T04:00:00-05:00
+#+version: 0.1
+
+* Crumpling
+:PROPERTIES:
+:CUSTOM_ID: crumple
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Crumpling
+#+end_quote
+
+A car without this system is a stiff block: against a wall it stops within a step or two, which is 86 g at 56 km/h. With it the front folds, the car stops over half a metre and some 25 g, and it is shorter afterwards. Since 0.49.
+
+| Class | |
+|-------+-|
+| =LrgCrumple= | the frame: point masses on beams that yield, for anything that crumples |
+| =motor-vehicle3d= | has one while its system =crumple= is on |
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: crumple-start
+:END:
+Switch it on for one car, or for all of them as [[file:systems.org::#auto-systems-switch][any other system]]:
+
+#+begin_src yaml
+- name: Car
+  components:
+    - {type: rigid-body3d, props: {body-kind: dynamic}}
+    - {type: collider3d, props: {kind: box, half-extent-x: 1.9, half-extent-y: 0.4, half-extent-z: 0.8, offset-y: 0.8}}
+    - {type: motor-vehicle3d, props: {vehicle-path: coupe}}
+    - {type: material-parts3d, props: {parts: "crumple"}}
+#+end_src
+
+Nothing else is needed. The zones are found from the bounds of its collider and the forces from its mass.
+
+** What happens in a crash
+:PROPERTIES:
+:CUSTOM_ID: crumple-course
+:END:
+1. *It sees it coming.* A car that is faster than 2.2 m/s (8 km/h) casts its bounds ahead, once a step. If it closes on something faster than that along the surface it will hit, the crash begins. The road is no such thing, and slower than that the bumpers bear it.
+2. *The frame takes over.* The parts of its shape that crumple leave the physics; only the cell in the middle stays a stiff body. The nodes of the frame feel surfaces by rays and push against them. What they push goes to the cell, and to what was hit.
+3. *It is over* when nothing has pushed for 0.2 s and the frame has come to rest. The car gets a new shape: the cell, and around what is left of each zone a hull. Until the next crash it is a stiff body again, and costs what it cost before.
+
+Cars that crash into each other are worked out together, node against node, and it makes no difference which of them was made first. A free block goes along with what it was given; a wall does not.
+
+The mounts of the wheels are on the frame. A wheel that was pushed back stays there, points where its bent mount points, and the car pulls to a side. =lrg_motor_vehicle_get_bent()= tells how much.
+
+** =crumple:= in a vehicle file
+:PROPERTIES:
+:CUSTOM_ID: crumple-file
+:END:
+All of it may be left out.
+
+#+begin_src yaml
+crumple:
+  front: {depth: 0.9, force: 420000, force_out: 170000}
+  rear: {depth: 0.7, force: 375000}
+  side: {depth: 0.15}
+#+end_src
+
+| Key | Unit | Range | Without it |
+|-----+------+-------+------------|
+| =front=, =rear=, =side= | | maps with the keys below | |
+| =depth= | m | 0.05 to 5 | 24 %, 19 % and, for a side, 10 % of the length or width of the shape. Never more than 40 %, a side 30 % |
+| =force= | N at the cell, over the whole zone | 100 to 10^8 | 280, 250 and 130 N for each kg of the car |
+| =force_out= | N at the outer end | 100 to 10^8 | 113, 105 and 90 N for each kg, or in that proportion to a =force= of your own |
+
+A zone folds from outside to inside because its outer end is the weaker one.
+
+** In C
+:PROPERTIES:
+:CUSTOM_ID: crumple-c
+:END:
+#+begin_src c
+/* how far the hood of a car has moved, and whether it is in a crash */
+static void
+look_at_the_front (LrgMotorVehicleComponent *car)
+{
+	LrgCrumple   *frame = lrg_motor_vehicle_component_get_crumple (car);
+	const gdouble corner[3] = { 1.8, 0.7, -0.7 };
+	gdouble       moved[3];
+
+	if (frame == NULL)
+		return;
+	lrg_crumple_follow (frame, corner, moved);
+	g_print ("%s, %.2f m\n", lrg_motor_vehicle_component_is_crashing (car) ? "crashing" : "at rest", moved[0]);
+}
+#+end_src
+
+=lrg_crumple_follow()= gives the way of any point that is bolted to the frame: put a lamp, a door or the vertices of a body through it.
+
+The frame works without a vehicle. A bumper car, a guard rail or a ship's bow is an =LrgCrumple= with zones of your own:
+
+#+begin_src c
+/* a block of 1.5 t with a soft end, against a wall at x = 2 */
+static void
+hit_a_wall (void)
+{
+	g_autoptr(LrgCrumple)     frame = lrg_crumple_new ();
+	g_autoptr(GError)         error = NULL;
+	g_autofree LrgCrumpleTouch *touches = NULL;
+	LrgCrumpleBody            cell = { 0 };
+	LrgCrumpleLedger          ledger;
+	LrgCrumpleZone            zone = { 0 };
+	guint                     i, step;
+
+	zone.out[0] = 1.0;
+	zone.depth = 0.8;
+	zone.across[0] = 0.8;
+	zone.across[1] = 1.6;
+	zone.layers = 4;
+	zone.cells[0] = 2;
+	zone.cells[1] = 4;
+	zone.mass = 250.0;
+	zone.force = 420000.0;
+	zone.force_out = 170000.0;
+	if (lrg_crumple_add_zone (frame, &zone, &error) < 0)
+	{
+		g_printerr ("%s\n", error->message);
+		return;
+	}
+
+	cell.axes[0] = cell.axes[4] = cell.axes[8] = 1.0;
+	cell.velocity[0] = 14.0;
+	cell.inv_mass = 1.0 / 1500.0;
+	cell.inv_inertia[0] = cell.inv_inertia[4] = cell.inv_inertia[8] = 1.0 / 2000.0;
+
+	/* a wall that stands is no body: -1 is nothing at all, so it is one without a mass */
+	touches = g_new0 (LrgCrumpleTouch, lrg_crumple_get_n_nodes (frame));
+	for (i = 0; i < lrg_crumple_get_n_nodes (frame); i++)
+	{
+		touches[i].body = 0;
+		touches[i].point[0] = 2.0;
+		touches[i].normal[0] = -1.0;
+		touches[i].friction = 0.4;
+	}
+	for (step = 0; step < 30; step++)
+	{
+		LrgCrumpleBody wall = { 0 };
+
+		wall.axes[0] = wall.axes[4] = wall.axes[8] = 1.0;
+		lrg_crumple_step (frame, &cell, touches, &wall, 1, 1.0 / 60.0);
+	}
+	lrg_crumple_get_ledger (frame, &ledger);
+	g_print ("%.2f m shorter, %.0f kJ bent\n", lrg_crumple_get_crush (frame, 0), ledger.bent / 1000.0);
+}
+#+end_src
+
+| Function | |
+|----------+-|
+| =lrg_crumple_add_zone()= | a block of nodes on the cell; before the first step |
+| =lrg_crumple_step()= | one frame against surfaces, which may belong to bodies that are pushed |
+| =lrg_crumple_step_pair()= | two frames against each other |
+| =lrg_crumple_rest()= | ends the crash: takes the swing out, keeps the dents |
+| =lrg_crumple_reset()= | as it was made |
+| =lrg_crumple_get_crush()=, =lrg_crumple_get_node()=, =lrg_crumple_follow()= | what is left of it |
+| =lrg_crumple_get_ledger()= | J that bent it and that were rubbed off, N of the last step |
+
+A frame is =LrgSimStateful=, and the one of a car is saved with the car: a game that is saved in the middle of a crash goes on with it.
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: crumple-laws
+:END:
+Each zone is a block of point masses with beams along its depth and across its faces. A beam is a spring up to 1 % of strain, then it holds its force and stays shorter: the force times the way it gave is the energy that it took. At a quarter of its length the folds lie on each other and it gets stiff. One that is pulled 45 % too long tears.
+
+The step is divided finely enough for the stiffest spring, for the zones that are awake. Zones that nothing touches are a part of the cell.
+
+What comes out, beside what is known:
+
+| Case | Here | Crash tests |
+|------+------+-------------|
+| 1.5 t against a wall, 56 km/h | 0.56 m, 67 ms, 29 g | 0.5 to 0.7 m, 60 to 90 ms for a car of the middle class |
+| the same with half its front | 0.65 m, and it turns | deeper than with the whole front |
+| two equal cars | 0.40 m each | each as against a wall at its own speed |
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: crumple-cost
+:END:
+One shape cast a step for a car that is faster than 8 km/h, nothing for one that stands. While it crashes, 1.3 to 2.3 ms a step for each car, for about half a second.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: crumple-limits
+:END:
+- The forces for each kg are a guess that gives the crush of a crash test at 56 km/h. At 80 km/h the front of a small car is used up, and what is left is hard: 80 g and more.
+- The cell never yields. Neither does a roof: a car that lands on it is stiff.
+- A car begins to crumple by its own speed or by that of another car with a frame. One that stands and is hit by a block that flies does not see it coming, and stays stiff.
+- At most 32 other bodies take part in a crash; the others are not felt by the frame.
+- The hull around a bent zone is convex: a pole leaves a dent in the frame and not in the shape that the physics has.
+- While it crashes the zones of a car are no part of its shape: rays and other bodies go through them until it is over, except for those that the frame touches itself.
+
+** When something is wrong
+:PROPERTIES:
+:CUSTOM_ID: crumple-trouble
+:END:
+| What you see | Why |
+|--------------+-----|
+| it stays stiff | the system is off: =crumple= has to be in =material-parts3d= or in the preset. The preset =standard= does not have it |
+| it stays stiff although it is on | slower than 8 km/h along the surface, or its body has no collider |
+| it folds like paper, or not at all | =force= is not in N for the whole zone: some 280 for each kg |
+| only the cell is left of its shape | the crash is not over; something still pushes with more than 1.5 g |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: crumple-see
+:END:
+- [[file:systems.org][What is simulated]]
+- [[file:vehicle.org][The vehicle]]
+- [[file:../destruction/vehicle.org][Damage of the arcade vehicle]]: dents and loose parts

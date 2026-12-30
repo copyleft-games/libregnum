@@ -171,6 +171,7 @@ use_it (LrgMotorVehicle *car)
 | =lrg_motor_vehicle_set_charge()= | the same for the battery of an electric car or a hybrid, 0 to 1; its =power= in the spec says which it is, see [[file:electric-drive.org][Electric drive]] |
 | =lrg_motor_vehicle_set_brake_share()= | how much of the pedal comes to one wheel |
 | =lrg_motor_vehicle_set_ground_func()=, =_set_feelers()=, =_set_wind()= | surroundings |
+| =lrg_motor_vehicle_bend_wheel()=, =_get_bent()= | a mount that has moved, leans or points elsewhere; zeros mend it. See [[file:crumple.org][Crumpling]]. Since 0.49 |
 | =lrg_motor_vehicle_read()=, =_get_wheel()=, =_get_aided()= | what it did |
 | =lrg_motor_vehicle_get_engine()=, =_get_gearbox()=, =_get_train()=, =_get_tire()=, =_get_suspension()=, =_get_aids()= | its parts |
 

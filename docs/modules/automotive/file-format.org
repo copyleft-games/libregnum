@@ -138,6 +138,12 @@ A list from the front to the back, 1 to 8. Only =along= is needed. The keys are 
 :END:
 The fields of [[file:aids.org][Driver aids]]. *All of them are on* unless the file says something else. =aids: {anti_lock: false, traction: false, stability: false, launch: false, steer_help: 0}= has none.
 
+** =crumple=
+:PROPERTIES:
+:CUSTOM_ID: auto-file-crumple
+:END:
+How the body yields while the system =crumple= is on: see [[file:crumple.org::#crumple-file][Crumpling]]. Since 0.49.
+
 ** From C
 :PROPERTIES:
 :CUSTOM_ID: auto-file-c
