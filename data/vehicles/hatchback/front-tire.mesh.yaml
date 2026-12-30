@@ -7,5 +7,5 @@
 shape: front-tire.shape.yaml
 cell-size: 0.0058
 sharp: true
-simplify: 0.0006
+simplify: 0.0018
 crease: 30

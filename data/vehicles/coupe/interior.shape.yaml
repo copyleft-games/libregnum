@@ -3,7 +3,7 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Console, tunnel, levers, pedals and the shelf behind the seats.
+# Console, tunnel, hand brake and the shelf behind the seats.
 version: 1
 shape:
   type: union
@@ -19,31 +19,8 @@ shape:
                 - {type: box, size: [0.5, 0.4, 0.23], round: 0.035, location: [0.47, 0.535, 0], rotation: [0, 0, 0.16]}
                 - {type: box, size: [0.95, 0.24, 0.21], round: 0.035, location: [-0.26, 0.295, 0]}
             - {type: box, size: [0.36, 0.1, 0.19], round: 0.03, location: [-0.57, 0.435, 0]}
-            - {type: round-cone, from: [-0.1, 0.405, 0], to: [-0.11, 0.455, 0], radius: 0.055, radius2: 0.018}
-            - {type: capsule, from: [-0.1, 0.405, 0], to: [-0.13, 0.555, 0], radius: 0.007, color: [0.7, 0.7, 0.72]}
-            - {type: sphere, radius: 0.026, location: [-0.13, 0.57, 0]}
-            - {type: capsule, from: [-0.4, 0.425, 0.05], to: [-0.2, 0.485, 0.05], radius: 0.013}
-            - type: box
-              size: [0.016, 0.075, 0.06]
-              round: 0.005
-              location: [0.6, 0.325, -0.52]
-              rotation: [0, 0, 0.45]
-              color: [0.5, 0.5, 0.52]
-            - {type: capsule, from: [0.61, 0.325, -0.52], to: [0.69, 0.545, -0.52], radius: 0.007}
-            - type: box
-              size: [0.016, 0.075, 0.075]
-              round: 0.005
-              location: [0.6, 0.335, -0.42]
-              rotation: [0, 0, 0.45]
-              color: [0.5, 0.5, 0.52]
-            - {type: capsule, from: [0.61, 0.335, -0.42], to: [0.69, 0.555, -0.42], radius: 0.007}
-            - type: box
-              size: [0.016, 0.14, 0.045]
-              round: 0.005
-              location: [0.6, 0.315, -0.28]
-              rotation: [0, 0, 0.45]
-              color: [0.5, 0.5, 0.52]
-            - {type: capsule, from: [0.61, 0.315, -0.28], to: [0.69, 0.535, -0.28], radius: 0.007}
+            - {type: round-cone, from: [-0.24, 0.405, 0], to: [-0.25, 0.455, 0], radius: 0.055, radius2: 0.018}
+            - {type: capsule, from: [-0.42, 0.425, 0.082], to: [-0.2, 0.485, 0.082], radius: 0.013}
             - type: intersect
               children:
                 - {type: box, size: [0.62, 0.02, 1.7], round: 0.008, location: [-1.42, 0.86, 0]}

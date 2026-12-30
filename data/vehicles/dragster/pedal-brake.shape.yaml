@@ -1,0 +1,21 @@
+# pedal-brake.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The brake pedal about the middle of its face; +X is the way it is pressed.
+version: 1
+shape:
+  type: union
+  children:
+    - type: subtract
+      color: [0.05, 0.05, 0.05]
+      children:
+        - {type: box, size: [0.012, 0.06, 0.085], round: 0.004, location: [0.006, 0, 0]}
+        - {type: box, size: [0.004, 0.004, 0.105], location: [0, -0.018, 0]}
+        - {type: box, size: [0.004, 0.004, 0.105], location: [0, -0.006, 0]}
+        - {type: box, size: [0.004, 0.004, 0.105], location: [0, 0.006, 0]}
+        - {type: box, size: [0.004, 0.004, 0.105], location: [0, 0.018, 0]}
+    - {type: box, size: [0.006, 0.048, 0.073], location: [0.014, 0, 0], color: [0.42, 0.42, 0.44]}
+    - {type: capsule, from: [0.016, 0, 0], to: [0.05, 0.08, 0], radius: 0.007, color: [0.42, 0.42, 0.44]}
+    - {type: capsule, from: [0.05, 0.08, 0], to: [-0.0817, 0.4757, 0], radius: 0.007, color: [0.42, 0.42, 0.44]}
