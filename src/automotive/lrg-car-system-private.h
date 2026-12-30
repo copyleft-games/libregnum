@@ -61,6 +61,17 @@ struct _LrgCarCase
 	gdouble                    worn;         /* 0 to 1: how far its cylinders are: it burns oil by that */
 	gdouble                    grinds;       /* 1 or more: how much faster it wears, by its oil */
 	gdouble                    heater_watts; /* W that the cabin takes out of the coolant */
+
+	/* between engine, cabin and glass */
+	gdouble                    engine_watts; /* W that what hangs on the engine takes from it: add yours in before () */
+	gboolean                   has_glass;    /* said in ask (): the panes tell what they took from the air of the cabin */
+	gdouble                    glass_joules; /* J, and kg of water, in this step */
+	gdouble                    glass_water;
+	gboolean                   has_cabin;    /* said in before (): what follows is so, and not a guess */
+	gdouble                    cabin_vapour; /* kg/m3 */
+	gdouble                    vent_temperature; /* K of what blows on the windscreen */
+	gdouble                    vent_vapour;  /* kg/m3 */
+	gdouble                    screen_flow;  /* kg/s */
 };
 
 struct _LrgCarSystemClass
@@ -109,6 +120,8 @@ struct _LrgCarSystemClass
 };
 
 /* the rows, each in a file of its own */
+G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_cabin_class;
+G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_glass_class;
 
 /* The rows, in the order that they are worked out. */
 G_GNUC_INTERNAL const LrgCarSystemClass * const * _lrg_car_system_list (guint *n);

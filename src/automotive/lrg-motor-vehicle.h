@@ -658,6 +658,22 @@ void lrg_motor_vehicle_set_starter_strength (LrgMotorVehicle *self,
                                              gdouble          strength);
 
 /**
+ * lrg_motor_vehicle_set_load:
+ * @self: an #LrgMotorVehicle
+ * @watts: W that what hangs on its engine takes, 0 or more; 0 at first
+ *
+ * For an alternator, or the compressor of the air conditioning: a belt that holds the
+ * engine back. Below 500 turns a minute it holds no harder than at that speed. An electric
+ * vehicle takes it from its battery, when it uses energy at all. It is not in the state of
+ * the vehicle: who sets it says so for each step.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_load (LrgMotorVehicle *self,
+                                 gdouble          watts);
+
+/**
  * lrg_motor_vehicle_set_brake_share:
  * @self: an #LrgMotorVehicle
  * @axle: an axle

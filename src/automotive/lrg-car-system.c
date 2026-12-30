@@ -21,6 +21,8 @@
 /* The rows, in the order that they are worked out: what gives current and heat comes
  * before what uses it. */
 static const LrgCarSystemClass *const rows[] = {
+	&_lrg_car_cabin_class,
+	&_lrg_car_glass_class,
 	NULL
 };
 

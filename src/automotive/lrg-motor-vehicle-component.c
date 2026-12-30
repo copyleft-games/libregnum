@@ -799,6 +799,7 @@ client_pre_step (GObject          *client,
 	self->blinking = self->switches.hazard || self->switches.indicator != 0 ? self->blinking + (gdouble) dt : 0.0;
 	if (self->systems == NULL)
 	{
+		lrg_motor_vehicle_set_load (self->vehicle, 0.0);
 		lrg_motor_vehicle_set_controls (self->vehicle, &self->controls);
 		return;
 	}
@@ -806,6 +807,7 @@ client_pre_step (GObject          *client,
 	lay_out_case (self, &of, &spec, &controls, &self->reading);
 	_lrg_car_begin_reading (&of);
 	_lrg_car_systems_before (self->systems, &of, (gdouble) dt);
+	lrg_motor_vehicle_set_load (self->vehicle, of.engine_watts);
 	lrg_motor_vehicle_set_controls (self->vehicle, &controls);
 }
 

@@ -56,6 +56,9 @@
  * 10 to 40 mm */
 #define TRAIL 0.02
 
+/* rad/s: a belt holds no harder below 500 turns a minute */
+#define LOAD_SPEED 52.0
+
 #define SIDES 2
 #define FEELERS_ALONG 5
 #define FEELERS_ACROSS 2
@@ -162,6 +165,7 @@ struct _LrgMotorVehicle
 	gdouble             motor_pulls, motor_takes;   /* N m, and W of its battery */
 	gboolean            uses_fuel;
 	gdouble             starter_strength; /* said for each step by who knows of a battery */
+	gdouble             load;             /* W, and by who hangs on the engine */
 	gdouble             faster[3], turns_faster[3];
 	gdouble             wind[3];
 
@@ -1323,6 +1327,8 @@ run_motor (LrgMotorVehicle *self,
 		in.throttle = MAX (in.throttle, 0.05 * MIN (self->gearbox_did.throttle / 0.05, 1.0));
 	lrg_traction_spec_work (&self->spec.motor, &in, &did);
 	use_battery (self, &did, seconds);
+	if (self->load > 0.0 && self->uses_fuel)
+		self->charge = lrg_traction_spec_use (&self->spec.motor, self->charge, self->load, seconds);
 	(void) lrg_drive_train_get_shaft (self->train, self->crank, &shaft);
 	shaft.friction = 0.0;
 	(void) lrg_drive_train_set_shaft (self->train, self->crank, &shaft);
@@ -1403,6 +1409,11 @@ step_train (LrgMotorVehicle *self,
 			}
 		}
 		(void) lrg_combustion_output_feed (&self->engine_did, self->train, self->crank);
+		if (self->load > 0.0 && lrg_drive_train_get_shaft (self->train, self->crank, &shaft))
+		{
+			shaft.friction += self->load / MAX (fabs (crank), LOAD_SPEED);
+			(void) lrg_drive_train_set_shaft (self->train, self->crank, &shaft);
+		}
 		self->turns = self->engine_did.speed;
 		self->pulls = self->engine_did.torque;
 	}
@@ -2189,6 +2200,15 @@ lrg_motor_vehicle_set_starter_strength (LrgMotorVehicle *self,
 		return;
 	self->starter_strength = strength;
 	lrg_combustion_set_cranking (self->engine, self->controls.starter ? strength : 0.0);
+}
+
+void
+lrg_motor_vehicle_set_load (LrgMotorVehicle *self,
+                            gdouble          watts)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+
+	self->load = tame (watts, 0.0, 1e6);
 }
 
 void

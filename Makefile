@@ -747,6 +747,10 @@ PUBLIC_HEADERS := \
 	src/ground/lrg-ground-blast.h \
 	src/ground/lrg-ground-weather.h \
 	src/automotive/lrg-car-state.h \
+	src/automotive/lrg-cabin.h \
+	src/automotive/lrg-glass-pane.h \
+	src/automotive/lrg-wiper.h \
+	src/automotive/lrg-car-glass.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
 	src/automotive/lrg-vehicle-systems.h \
@@ -2121,6 +2125,13 @@ SOURCES := \
 	src/ground/lrg-ground-blast.c \
 	src/ground/lrg-ground-weather.c \
 	src/automotive/lrg-car-system.c \
+	src/automotive/lrg-humid-air.c \
+	src/automotive/lrg-cabin.c \
+	src/automotive/lrg-glass-pane.c \
+	src/automotive/lrg-wiper.c \
+	src/automotive/lrg-car-glass.c \
+	src/automotive/lrg-car-cabin-row.c \
+	src/automotive/lrg-car-glass-row.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \
