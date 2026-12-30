@@ -56,6 +56,7 @@ static const gchar air[] =
 	"      - {type: air-sound3d, props: {size-x: 20, size-y: 10, size-z: 20, cell: 0.5, live-cell: 0}}\n";
 static const gchar gravel[] = "      - {type: drive-surface3d, props: {friction: 0.6}}\n";
 static const gchar marks[] = "      - {type: tire-marks3d}\n";
+static const gchar smokes[] = "      - {type: tire-smoke3d}\n";
 static const gchar sounds[] = "      - {type: vehicle-sound3d}\n";
 
 typedef struct
@@ -65,6 +66,7 @@ typedef struct
 	LrgMotorVehicleComponent *is;
 	LrgVehicleSoundComponent *sound;
 	LrgTireMarksComponent    *marks;
+	LrgTireSmokeComponent    *smoke;
 	LrgAirSound              *air;
 	LrgAudioMixer            *mixer;
 } Road;
@@ -94,6 +96,7 @@ open_slope (Road        *road,
 	road->is = (LrgMotorVehicleComponent *) lrg_entity3d_get_component (road->entity, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
 	road->sound = (LrgVehicleSoundComponent *) lrg_entity3d_get_component (road->entity, LRG_TYPE_VEHICLE_SOUND_COMPONENT);
 	road->marks = (LrgTireMarksComponent *) lrg_entity3d_get_component (road->entity, LRG_TYPE_TIRE_MARKS_COMPONENT);
+	road->smoke = (LrgTireSmokeComponent *) lrg_entity3d_get_component (road->entity, LRG_TYPE_TIRE_SMOKE_COMPONENT);
 	def = lrg_motor_vehicle_def_new_from_data (car, -1, NULL, &error);
 	g_assert_no_error (error);
 	lrg_motor_vehicle_component_set_def (road->is, def);
@@ -302,6 +305,36 @@ test_sound_ground (void)
 	check_ground ("      - {type: drive-surface3d, props: {friction: 0.7, wetness: 1}}\n", 0.25f, 0.35f, 0.0f, 0.05f, 1.0f);
 	check_ground ("      - {type: drive-surface3d, props: {friction: 0.3}}\n", 0.0f, 0.1f, 0.9f, 1.0f, 0.0f);
 	check_ground ("      - {type: drive-surface3d, props: {friction: 0.1}}\n", 0.0f, 0.1f, 0.0f, 0.3f, 0.0f);
+}
+
+/* What the components ask the vehicle for. */
+static void
+test_asked (void)
+{
+	Road             road;
+	LrgMotorVehicle *vehicle;
+	LrgMotorGround   ground;
+	const gfloat     wind[3] = { -5.0f, 0.0f, 0.0f };
+
+	open_road (&road, "", "      - {type: drive-surface3d, props: {friction: 0.7, wetness: 0.5}}\n", "");
+	play (&road, 60);
+	vehicle = lrg_motor_vehicle_component_get_vehicle (road.is);
+	g_assert_true (lrg_motor_vehicle_get_ground (vehicle, 0, 0, &ground));
+	g_assert_cmpfloat_with_epsilon (ground.friction, 0.7, 1e-4);
+	g_assert_cmpfloat_with_epsilon (ground.wetness, 0.5, 1e-4);
+	/* a wheel that it does not have stands on nothing */
+	g_assert_false (lrg_motor_vehicle_get_ground (vehicle, 7, 0, &ground));
+	g_assert_cmpfloat (ground.friction, ==, 1.0);
+	g_assert_false (lrg_motor_vehicle_get_ground (vehicle, 0, 2, &ground));
+	/* it only creeps in gear */
+	g_assert_cmpfloat (lrg_motor_vehicle_get_air_speed (vehicle), <, 2.5);
+	reach (&road, 10.0f);
+	g_assert_cmpfloat (lrg_motor_vehicle_get_air_speed (vehicle), >, 9.5);
+	g_assert_cmpfloat (lrg_motor_vehicle_get_air_speed (vehicle), <, 11.5);
+	/* against the wind there is more of it */
+	lrg_motor_vehicle_set_wind (vehicle, wind);
+	g_assert_cmpfloat (lrg_motor_vehicle_get_air_speed (vehicle), >, 14.5);
+	close_road (&road);
 }
 
 static void
@@ -630,6 +663,185 @@ test_marks_cap (void)
 }
 
 /* ==========================================================================
+ * Smoke
+ * ========================================================================== */
+
+static guint
+count_puffs (Road *road)
+{
+	return lrg_particle_system_get_active_count (lrg_tire_smoke_component_get_system (road->smoke));
+}
+
+typedef struct
+{
+	gdouble mean[3];
+	gdouble highest;
+	gdouble sum;
+	guint   n;
+} Cloud;
+
+static void
+add_puff (const LrgParticle *particle,
+          gpointer           user_data)
+{
+	Cloud *cloud = user_data;
+
+	cloud->mean[0] += (gdouble) particle->position_x;
+	cloud->mean[1] += (gdouble) particle->position_y;
+	cloud->mean[2] += (gdouble) particle->position_z;
+	cloud->highest = MAX (cloud->highest, (gdouble) particle->position_y);
+	cloud->sum += (gdouble) particle->position_x * 3.0 + (gdouble) particle->position_y * 5.0 + (gdouble) particle->position_z * 7.0;
+	cloud->n++;
+}
+
+static Cloud
+see_cloud (Road *road)
+{
+	Cloud cloud;
+	guint k;
+
+	memset (&cloud, 0, sizeof cloud);
+	lrg_particle_system_foreach_active (lrg_tire_smoke_component_get_system (road->smoke), add_puff, &cloud);
+	for (k = 0; k < 3 && cloud.n > 0; k++)
+		cloud.mean[k] /= (gdouble) cloud.n;
+	return cloud;
+}
+
+/* From 20 m/s with all wheels locked. */
+static Cloud
+smoke_out (const gchar *ground,
+           const gchar *parts,
+           guint        steps,
+           gfloat      *heat)
+{
+	Road  road;
+	Cloud cloud;
+
+	open_road (&road, "", ground, parts);
+	reach (&road, 20.0f);
+	lrg_particle_system_clear (lrg_tire_smoke_component_get_system (road.smoke));
+	g_object_set (road.is, "throttle", 0.0f, "brake", 1.0f, NULL);
+	play (&road, steps);
+	if (heat != NULL)
+		*heat = lrg_tire_smoke_component_get_heat (road.smoke, 0, 0);
+	cloud = see_cloud (&road);
+	close_road (&road);
+	return cloud;
+}
+
+static void
+test_smoke_heat (void)
+{
+	Road          road;
+	LrgMotorWheel wheel;
+	Cloud         one, two;
+	gfloat        heat;
+	guint         i;
+
+	open_road (&road, "", "", smokes);
+	g_assert_nonnull (road.smoke);
+	/* who drives gently does not smoke */
+	g_object_set (road.is, "throttle", 0.15f, NULL);
+	play (&road, 400);
+	g_assert_cmpuint (count_puffs (&road), ==, 0);
+	g_assert_cmpfloat (lrg_tire_smoke_component_get_heat (road.smoke, 0, 0), <, 2000.0f);
+	/* locked tires do, near where they are, and it clears */
+	reach (&road, 20.0f);
+	g_object_set (road.is, "throttle", 0.0f, "brake", 1.0f, NULL);
+	play (&road, 60);
+	g_assert_cmpfloat (lrg_tire_smoke_component_get_heat (road.smoke, 0, 0), >, 20000.0f);
+	g_assert_cmpuint (count_puffs (&road), >, 30);
+	g_assert_true (lrg_motor_vehicle_get_wheel (lrg_motor_vehicle_component_get_vehicle (road.is), 0, 0, &wheel));
+	one = see_cloud (&road);
+	g_assert_cmpfloat (one.mean[0], <, (gdouble) wheel.contact[0]);
+	g_assert_cmpfloat (one.mean[0], >, (gdouble) wheel.contact[0] - 25.0);
+	g_assert_cmpfloat (one.mean[1], >, 0.0);
+	g_assert_cmpfloat (fabs (one.mean[2]), <, 0.4);
+	g_assert_cmpfloat (one.highest, <, 3.0);
+	play (&road, 600);
+	g_assert_cmpuint (count_puffs (&road), ==, 0);
+	g_assert_cmpfloat (lrg_tire_smoke_component_get_heat (road.smoke, 0, 0), <, 100.0f);
+	g_assert_cmpfloat (lrg_tire_smoke_component_get_heat (road.smoke, 99, 0), ==, 0.0f);
+	g_assert_cmpfloat (lrg_tire_smoke_component_get_heat (road.smoke, 0, 99), ==, 0.0f);
+	close_road (&road);
+
+	/* the same drive smokes the same */
+	one = smoke_out ("", smokes, 60, NULL);
+	two = smoke_out ("", smokes, 60, NULL);
+	g_assert_cmpuint (one.n, ==, two.n);
+	g_assert_true (one.sum == two.sum);
+
+	/* stones do not */
+	one = smoke_out (gravel, smokes, 60, &heat);
+	g_assert_cmpuint (one.n, ==, 0);
+	g_assert_cmpfloat (heat, <, 1000.0f);
+	/* and never more than were allowed */
+	for (i = 20; i < 100; i += 40)
+		g_assert_cmpuint (smoke_out ("", "      - {type: tire-smoke3d, props: {max-puffs: 16}}\n", i + 40, NULL).n, <=, 16);
+}
+
+/* It goes with the air of the level: the wind blows to the side of the car. */
+static void
+test_smoke_wind (void)
+{
+	static const gchar blows[] =
+		"  - name: Weather\n"
+		"    components:\n"
+		"      - {type: air-flow3d, props: {size-x: 240, size-y: 12, size-z: 40, cell: 2, wind-speed: 8, wind-heading: 90}}\n";
+	gdouble aside[2];
+	guint   i;
+
+	for (i = 0; i < 2; i++)
+	{
+		Road road;
+
+		open_road (&road, i == 0 ? "" : blows, "", smokes);
+		reach (&road, 20.0f);
+		g_object_set (road.is, "throttle", 0.0f, "brake", 1.0f, NULL);
+		play (&road, 90);
+		aside[i] = see_cloud (&road).mean[2] - (gdouble) lrg_entity3d_peek_world_matrix (road.entity)[14];
+		close_road (&road);
+	}
+	g_test_message ("%.2f m aside without wind, %.2f m with it", aside[0], aside[1]);
+	g_assert_cmpfloat (fabs (aside[0]), <, 0.3);
+	g_assert_cmpfloat (aside[1], >, 0.8);
+}
+
+/* The car goes while it smokes. */
+static void
+test_smoke_goes (void)
+{
+	Road               road;
+	LrgParticleSystem *system;
+
+	open_road (&road, "", "", smokes);
+	reach (&road, 20.0f);
+	g_object_set (road.is, "throttle", 0.0f, "brake", 1.0f, NULL);
+	play (&road, 60);
+	g_assert_cmpuint (count_puffs (&road), >, 30);
+	/* without its vehicle no more come, and what is there clears */
+	lrg_component_set_enabled (LRG_COMPONENT (road.is), FALSE);
+	g_object_set (road.is, "brake", 0.0f, NULL);
+	play (&road, 700);
+	g_assert_cmpuint (count_puffs (&road), ==, 0);
+	lrg_component_set_enabled (LRG_COMPONENT (road.is), TRUE);
+
+	system = g_object_ref (lrg_tire_smoke_component_get_system (road.smoke));
+	g_object_add_weak_pointer (G_OBJECT (system), (gpointer *) &system);
+	lrg_world3d_remove_entity (road.world, road.entity);
+	play (&road, 5);
+	close_road (&road);
+	/* only we hold it */
+	g_object_unref (system);
+	g_assert_null (system);
+	{
+		g_autoptr(LrgTireSmokeComponent) alone = lrg_tire_smoke_component_new ();
+
+		g_assert_nonnull (lrg_tire_smoke_component_get_system (alone));
+	}
+}
+
+/* ==========================================================================
  * On the screen
  * ========================================================================== */
 
@@ -667,16 +879,17 @@ look_down (LrgCamera3D *camera,
 	lrg_camera3d_set_fovy (camera, 40.0f);
 }
 
+static const gchar scenery[] =
+	"  - name: Sun\n"
+	"    transform: {rotation: [-1, 0.4, 0]}\n"
+	"    visual: {kind: light, params: {light_type: directional, intensity: 1.0}}\n"
+	"  - name: Floor\n"
+	"    transform: {location: [0, -0.05, 0]}\n"
+	"    visual: {kind: primitive, primitive: cube, params: {size_x: 300, size_y: 0.1, size_z: 300}}\n";
+
 static void
 test_marks_seen (void)
 {
-	static const gchar floor[] =
-		"  - name: Sun\n"
-		"    transform: {rotation: [-1, 0.4, 0]}\n"
-		"    visual: {kind: light, params: {light_type: directional, intensity: 1.0}}\n"
-		"  - name: Floor\n"
-		"    transform: {location: [0, -0.05, 0]}\n"
-		"    visual: {kind: primitive, primitive: cube, params: {size_x: 300, size_y: 0.1, size_z: 300}}\n";
 	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
 	g_autoptr(LrgCamera3D)        camera = NULL;
 	Road                          road;
@@ -688,7 +901,7 @@ test_marks_seen (void)
 		g_test_skip ("no window");
 		return;
 	}
-	open_road (&road, floor, "", marks);
+	open_road (&road, scenery, "", marks);
 	renderer = lrg_world3d_renderer_new ();
 	camera = lrg_camera3d_new ();
 	reach (&road, 10.0f);
@@ -718,6 +931,45 @@ test_marks_seen (void)
 	lrg_world3d_renderer_release (renderer);
 }
 
+/* It is seen before the ground, and gone when nobody wants it. */
+static void
+test_smoke_seen (void)
+{
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	g_autoptr(LrgCamera3D)        camera = NULL;
+	Road                          road;
+	Cloud                         cloud;
+	gdouble                       bare, on, thick;
+
+	if (window == NULL)
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	open_road (&road, scenery, "", smokes);
+	renderer = lrg_world3d_renderer_new ();
+	camera = lrg_camera3d_new ();
+	reach (&road, 20.0f);
+	g_object_set (road.is, "throttle", 0.0f, "brake", 1.0f, NULL);
+	play (&road, 100);
+	cloud = see_cloud (&road);
+	look_down (camera, (gfloat) cloud.mean[0], (gfloat) cloud.mean[2]);
+	lrg_camera3d_set_position_xyz (camera, (gfloat) cloud.mean[0], 9.0f, (gfloat) cloud.mean[2] + 0.05f);
+	(void) draw (&road, renderer, camera);
+	on = draw (&road, renderer, camera);
+	g_object_set (road.smoke, "density", 0.0f, NULL);
+	bare = draw (&road, renderer, camera);
+	g_object_set (road.smoke, "density", 6.0f, NULL);
+	thick = draw (&road, renderer, camera);
+	g_test_message ("without %.1f, with %.1f, six times as thick %.1f", bare, on, thick);
+	g_assert_cmpfloat (fabs (on - bare), >, 3.0);
+	g_assert_cmpfloat (fabs (thick - bare), >, 1.3 * fabs (on - bare));
+	g_object_set (road.smoke, "distance", 3.0f, NULL);
+	g_assert_cmpfloat (fabs (draw (&road, renderer, camera) - bare), <, 0.5);
+	close_road (&road);
+	lrg_world3d_renderer_release (renderer);
+}
+
 /* ==========================================================================
  * All of them
  * ========================================================================== */
@@ -739,6 +991,8 @@ drive_about (const gchar *nodes,
 	play (&road, 40);
 	if (road.marks != NULL)
 		g_assert_cmpuint (lrg_tire_marks_component_get_n_pieces (road.marks), >, 50);
+	if (road.smoke != NULL)
+		g_assert_cmpuint (lrg_particle_system_get_active_count (lrg_tire_smoke_component_get_system (road.smoke)), >, 10);
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (road.is), buffer);
 	close_road (&road);
 	return lrg_state_buffer_to_bytes (buffer);
@@ -747,7 +1001,7 @@ drive_about (const gchar *nodes,
 static void
 test_never_felt (void)
 {
-	g_autofree gchar  *all = g_strconcat (sounds, marks, NULL);
+	g_autofree gchar  *all = g_strconcat (sounds, marks, smokes, NULL);
 	g_autoptr(GBytes)  bare = drive_about ("", "");
 	g_autoptr(GBytes)  with = drive_about (air, all);
 
@@ -759,7 +1013,7 @@ test_never_felt (void)
 static void
 test_properties (void)
 {
-	const GType types[] = { LRG_TYPE_VEHICLE_SOUND_COMPONENT, LRG_TYPE_TIRE_MARKS_COMPONENT };
+	const GType types[] = { LRG_TYPE_VEHICLE_SOUND_COMPONENT, LRG_TYPE_TIRE_MARKS_COMPONENT, LRG_TYPE_TIRE_SMOKE_COMPONENT };
 	guint       t, i, n;
 
 	for (t = 0; t < G_N_ELEMENTS (types); t++)
@@ -819,6 +1073,11 @@ main (int    argc,
 	g_test_add_func ("/vehicle-effects/marks/ground", test_marks_ground);
 	g_test_add_func ("/vehicle-effects/marks/cap", test_marks_cap);
 	g_test_add_func ("/vehicle-effects/marks/seen", test_marks_seen);
+	g_test_add_func ("/vehicle-effects/smoke/heat", test_smoke_heat);
+	g_test_add_func ("/vehicle-effects/smoke/wind", test_smoke_wind);
+	g_test_add_func ("/vehicle-effects/smoke/goes", test_smoke_goes);
+	g_test_add_func ("/vehicle-effects/smoke/seen", test_smoke_seen);
+	g_test_add_func ("/vehicle-effects/asked", test_asked);
 	g_test_add_func ("/vehicle-effects/never-felt", test_never_felt);
 	g_test_add_func ("/vehicle-effects/properties", test_properties);
 	failed = g_test_run ();
