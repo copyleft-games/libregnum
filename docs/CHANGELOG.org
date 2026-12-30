@@ -80,7 +80,8 @@ The first part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]. The a
 - *A list of names as check boxes*: the hint =string-set= of a property grid.
 - *Fix*: a material that a prefab names is found in the project too, and not only beside the level.
 - *Three cars* ([[file:modules/automotive/models.org][how they are made]]) in =data/vehicles/=: hatchback, coupe, dragster. Guides: [[file:guides/build-a-vehicle.org][Build a vehicle]], [[file:guides/vehicle-recipes.org][ten recipes]]. Films: [[file:examples/corner-drift.org][corner-drift]], [[file:examples/drag-race.org][drag-race]].
-- *Pictures without a display*: =grl_window_set_offscreen()= of graylib draws on the graphics chip without a window system.
+- *Pictures without a display*: =grl_window_set_offscreen()= of graylib draws on the graphics chip without a window system (Linux; not on Android).
+- *Fix*: =lrghrtf= links on Windows again.
 
 ** 0.45.0
 :PROPERTIES:

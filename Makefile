@@ -4099,8 +4099,13 @@ $(LRGMATERIAL_BIN): src/launcher/lrgmaterial.c $(LIBOUTDIR)/$(LIB_SHARED)
 	@$(MKDIR_P) $(dir $@)
 	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
 
-# lrghrtf: converts, checks and shows measured heads. Same linkage as lrgldr.
+# lrghrtf: converts, checks and shows measured heads. Same linkage as lrgldr,
+# and it draws: on Windows graylib is a DLL of its own.
 LRGHRTF_BIN := $(BUILDDIR)/lrghrtf$(EXE_EXT)
+LRGHRTF_LIBS := $(LRGLDR_LIBS)
+ifeq ($(TARGET_PLATFORM),windows)
+LRGHRTF_LIBS += -L$(GRAYLIB_BUILDDIR)/lib -lgraylib
+endif
 
 .PHONY: lrghrtf
 lrghrtf: lib-shared $(LRGHRTF_BIN)
@@ -4108,7 +4113,7 @@ lrghrtf: lib-shared $(LRGHRTF_BIN)
 $(LRGHRTF_BIN): src/launcher/lrghrtf.c $(LIBOUTDIR)/$(LIB_SHARED)
 	$(call print_link,lrghrtf)
 	@$(MKDIR_P) $(dir $@)
-	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
+	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGHRTF_LIBS)
 
 # lrgrelay: where the players of a match meet. A server program: it is linked
 # with the few objects it needs and not with the engine, so that a container
