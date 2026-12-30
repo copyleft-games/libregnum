@@ -2,13 +2,19 @@
 #
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# No trailer stands behind these numbers. Tire sizes are standard ones; masses, springs,
+# dampers and brakes are guesses for a trailer of this class, tuned until it stood and rolled as tests/test-trucks.c wants it.
 version: 1
 name: Semi trailer
 mass: 7000
 center: [2.1, 1.05, 0]
+# about its middle, a guess from a flat box of its size
 inertia: [6500, 125000, 124000]
 drag_area: 2.0
+# the kingpin; without an engine the file is that of a trailer
 towed: {hitch: [7.7, 1.25, 0], kind: fifth-wheel, brake: air}
+# bags of air, as springs that do not level themselves; the axles do not share their load
 axles:
   - along: 1.31
     tire: 385/65R22.5

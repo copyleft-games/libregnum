@@ -292,7 +292,11 @@ test_speed (void)
 	}
 }
 
-/* 60 % in low range without a load, 30 % with one; the hand brake holds it there. */
+/*
+ * 60 % in low range without a load, 30 % with one; the hand brake holds it there. It keeps second
+ * gear, as a driver would: a box that picks its gears tries the next one and falls back, and how
+ * far it gets depends on when. It has to rise as fast as the engine turns at its best, 1900 rpm.
+ */
 static void
 test_climbs (void)
 {
@@ -303,7 +307,7 @@ test_climbs (void)
 	{
 		Trip    trip;
 		gfloat  from[3], to[3];
-		gdouble far, slid;
+		gdouble far, slid, best;
 
 		start (&trip, "truck6x6", (gfloat) atan (hills[i].slope), hills[i].load, -2.25, 2.07, NULL, NULL);
 		feel_load (&trip);
@@ -316,7 +320,8 @@ test_climbs (void)
 		play (&trip, 600);
 		lrg_entity3d_get_world_position (trip.entity, to);
 		slid = hypot ((gdouble) (to[0] - from[0]), (gdouble) (to[1] - from[1]));
-		g_object_set (trip.is, "throttle", 1.0f, "mode", LRG_GEARBOX_MODE_DRIVE, NULL);
+		g_object_set (trip.is, "throttle", 1.0f, "mode", LRG_GEARBOX_MODE_MANUAL, NULL);
+		g_assert_true (lrg_gearbox_select_gear (lrg_motor_vehicle_get_gearbox (get_vehicle (&trip)), 2));
 		play (&trip, 30);
 		g_object_set (trip.is, "hand-brake", 0.0f, NULL);
 		play (&trip, 900);
@@ -324,7 +329,10 @@ test_climbs (void)
 		far = (gdouble) (from[1] - to[1]);
 		g_test_message ("%.0f %% with %.0f kg: slid %.3f m in 10 s by the hand brake, then rose %.1f m in 15 s, %.1f km/h", hills[i].slope * 100.0, hills[i].load, slid, far, get_number (&trip, "speed") * 3.6);
 		g_assert_cmpfloat (slid, <, 0.05);
-		g_assert_cmpfloat (far, >, 8.0);
+		/* its ratios and the radius of its wheels, from its file */
+		best = 1900.0 * G_PI / 30.0 / (6.4 * 2.0 * 5.8) * 0.61 * 15.0 * sin (atan (hills[i].slope));
+		g_assert_cmpfloat (far, >, 0.85 * best);
+		g_assert_cmpfloat (far, <, 1.3 * best);
 		finish (&trip);
 	}
 }

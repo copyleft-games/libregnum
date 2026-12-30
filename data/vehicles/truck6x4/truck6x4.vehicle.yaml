@@ -2,11 +2,16 @@
 #
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# No truck stands behind these numbers. Tire sizes are standard ones; masses, engine, ratios,
+# springs, dampers and brakes are guesses for a truck of this class, tuned until it stood, drove,
+# climbed and stopped as tests/test-trucks.c wants it.
 version: 1
 name: Truck 6x4
 mass: 8800
 center: [0.5, 0.98, 0]
 transverse: false
+# the middle of the plate: fifth-wheel-point of the prefab
 tows: {hitch: [-2.02, 1.25, 0], kind: fifth-wheel}
 drag_area: 6.5
 tank: 400
@@ -29,6 +34,7 @@ axles:
     brake: 16000
     hand_brake: 14000
     sharing: {kind: open}
+    # bags of air, as springs that do not level themselves
     suspension: {kind: solid, rate: 400000, bump: 12000, rebound: 20000, anti_roll: 200000, track: 1.85, spring_base: 0.835, wheel_mass: 600, travel_up: 0.09, travel_down: 0.12}
   - along: -2.8
     twin: 0.34

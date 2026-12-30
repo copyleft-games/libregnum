@@ -2,11 +2,15 @@
 #
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# No trailer stands behind these numbers. Tire sizes are standard ones; masses, springs,
+# dampers and brakes are guesses for a trailer of this class, tuned until it stood and rolled as tests/test-trucks.c wants it.
 version: 1
 name: Drawbar trailer
 mass: 2500
 center: [0.30, 0.90, 0]
 drag_area: 1.5
+# the middle of the eye; without an engine the file is that of a trailer
 towed: {hitch: [4.4, 0.9, 0], kind: drawbar, brake: air}
 axles:
   - along: 0.5
