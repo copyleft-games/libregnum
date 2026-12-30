@@ -750,6 +750,8 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-cooling.h \
 	src/automotive/lrg-lubrication.h \
 	src/automotive/lrg-car-wear.h \
+	src/automotive/lrg-car-exhaust.h \
+	src/automotive/lrg-car-exhaust-component.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
 	src/automotive/lrg-vehicle-systems.h \
@@ -2130,6 +2132,8 @@ SOURCES := \
 	src/automotive/lrg-car-oil.c \
 	src/automotive/lrg-car-wear.c \
 	src/automotive/lrg-car-wearing.c \
+	src/automotive/lrg-car-exhaust.c \
+	src/automotive/lrg-car-exhaust-component.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \
@@ -2142,6 +2146,7 @@ SOURCES := \
 	src/automotive/lrg-track-sound.c \
 	src/automotive/lrg-machine-sound-component.c \
 	src/automotive/lrg-tire-marks-component.c \
+	src/automotive/lrg-smoke-draw.c \
 	src/automotive/lrg-tire-smoke-component.c \
 	src/electric/lrg-circuit-laws.c \
 	src/electric/lrg-circuit.c \

@@ -761,6 +761,8 @@
 #include "automotive/lrg-cooling.h"
 #include "automotive/lrg-lubrication.h"
 #include "automotive/lrg-car-wear.h"
+#include "automotive/lrg-car-exhaust.h"
+#include "automotive/lrg-car-exhaust-component.h"
 #include "automotive/lrg-motor-vehicle-def.h"
 #include "automotive/lrg-vehicle-systems.h"
 #include "automotive/lrg-motor-vehicle-component.h"

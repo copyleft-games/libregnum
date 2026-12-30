@@ -29,6 +29,8 @@ typedef struct
 	gfloat light[3];
 	gfloat thick;               /* what light it takes through its middle, as an exponent */
 	gfloat seed;
+	gfloat dark;                /* -1 is white as steam, 0 smoke of tires, 1 black soot */
+	gfloat blue;                /* 1 is burnt oil */
 	gfloat away;                /* for sorting */
 } SmokePuff;
 
@@ -47,6 +49,7 @@ typedef struct
 {
 	gint       held;
 	gpointer   owner;           /* the component, kept alive */
+	gpointer   draw;            /* what draws it, of the component */
 	guint64    number;          /* no two are the same */
 	guint      n_puffs;
 	guint      n_groups;
