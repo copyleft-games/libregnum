@@ -284,7 +284,7 @@ Measured on a laptop while it was busy with other work: a step takes 0.2 to 0.4 
 :PROPERTIES:
 :CUSTOM_ID: automotive-tires-limits
 :END:
-- Hard ground only. =ground_give= and =ground_drag= of the input are kept for soft ground and not read yet.
+- Hard ground only.
 - One contact: a tire over a curb or a pothole is not wrapped around it.
 - No aquaplaning, and friction does not fall with speed but by sliding. Lower =friction= yourself for water that stands deep.
 - One temperature for the whole tire. Warmth does not raise the pressure, and does not make the rubber softer.

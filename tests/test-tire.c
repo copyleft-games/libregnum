@@ -965,8 +965,6 @@ test_off (void)
 		g_assert_true (lrg_tire_step (one, &in, DT, &a));
 		in.air_temperature = -30.0;
 		in.ground_temperature = 70.0;
-		in.ground_give = 1.0;
-		in.ground_drag = 1.0;
 		g_assert_true (lrg_tire_step (two, &in, DT, &b));
 		g_assert_cmpmem (&a, sizeof a, &b, sizeof b);
 	}
