@@ -1581,6 +1581,166 @@ _lrg_ground_shift (LrgGround           *self,
 	return (gdouble) (all + too_much) / MG;
 }
 
+/* ==== for blasts ==== */
+
+gdouble
+_lrg_ground_blow_out (LrgGround *self,
+                      gdouble    x,
+                      gdouble    z,
+                      gdouble    radius,
+                      gdouble    depth,
+                      gdouble    volume,
+                      gdouble    pressed,
+                      gdouble    lip,
+                      gint64    *thrown,
+                      gdouble   *deepest)
+{
+	const gdouble     far = MAX (1.6 * radius, radius + 1.5 * self->cell);
+	g_autoptr(GArray) bowl = g_array_new (FALSE, FALSE, sizeof (Flow));
+	g_autoptr(GArray) ring = g_array_new (FALSE, FALSE, sizeof (Flow));
+	gint64            round[SOILS] = { 0 };
+	gdouble           sum = 0.0;
+	gdouble           shares = 0.0;
+	gdouble           gone = 0.0;
+	guint             i;
+	guint             k;
+	gint              ix;
+	gint              iz;
+
+	*deepest = 0.0;
+	for (iz = nearest (self, z - far); iz <= nearest (self, z + far); iz++)
+		for (ix = nearest (self, x - far); ix <= nearest (self, x + far); ix++)
+		{
+			const gdouble dx = ix * self->cell - x;
+			const gdouble dz = iz * self->cell - z;
+			const gdouble r = sqrt (dx * dx + dz * dz);
+			const gdouble share = r < radius ? 1.0 - r * r / (radius * radius) : (far - r) / (far - radius);
+			/* shares in millionths */
+			const Flow    one = { ix, iz, 0, (gint64) (1e6 * share) };
+
+			if (one.mass <= 0)
+				continue;
+			g_array_append_val (r < radius ? bowl : ring, one);
+			if (r < radius)
+				sum += share;
+			else
+				shares += (gdouble) one.mass;
+		}
+	if (bowl->len == 0)
+	{
+		/* smaller than a column */
+		const Flow one = { nearest (self, x), nearest (self, z), 0, 1000000 };
+
+		g_array_append_val (bowl, one);
+		sum = 1.0;
+	}
+	/* columns are coarse: as deep as gives the volume, but no spike */
+	depth = MIN (volume / (sum * self->area), 2.0 * depth);
+	for (i = 0; i < bowl->len; i++)
+	{
+		const Flow *one = &g_array_index (bowl, Flow, i);
+		gdouble     left = depth * (gdouble) one->mass / 1e6;
+		gdouble     went = 0.0;
+		gint64      out[SOILS] = { 0 };
+		Column      spare;
+		Column     *c;
+
+		if (see_column (self, one->x, one->z, &spare)->n == 0)
+			continue;
+		c = need_column (self, one->x, one->z);
+		while (c->n > 0 && left > 0.0)
+		{
+			const guint   soil = c->soils[c->n - 1u];
+			const Layer  *layer = &c->layers[c->n - 1u];
+			const gdouble thick = layer->thickness;
+			const gint64  mass = left >= thick ? layer->mass : (gint64) ((gdouble) layer->mass * left / thick);
+
+			went += MIN (left, thick);
+			left -= thick;
+			if (mass <= 0)
+				continue;
+			out[soil] += mass;
+			take (c, c->n - 1u, mass);
+		}
+		if (c->n > 0)
+		{
+			/* into what lies below the bowl, if it is the same soil */
+			const guint   soil = c->soils[c->n - 1u];
+			Layer        *layer = &c->layers[c->n - 1u];
+			const gdouble room = layer->thickness * self->area * self->soils[soil].tightest * MG - (gdouble) layer->mass;
+			const gint64  goes = (gint64) MIN ((gdouble) out[soil] * pressed, MAX (room, 0.0));
+
+			layer->mass += goes;
+			out[soil] -= goes;
+		}
+		for (k = 0; k < SOILS; k++)
+		{
+			const gint64 goes = ring->len > 0 ? (gint64) ((gdouble) out[k] * lip) : 0;
+
+			round[k] += goes;
+			thrown[k] += out[k] - goes;
+			self->books[k].taken += out[k] - goes;
+			self->books[k].present -= out[k] - goes;
+		}
+		*deepest = MAX (*deepest, went);
+		gone += went * self->area;
+		touch (self, one->x, one->z);
+	}
+	spread (self, ring, round, shares);
+	return gone;
+}
+
+gdouble
+_lrg_ground_loosen (LrgGround *self,
+                    gdouble    x,
+                    gdouble    z,
+                    gdouble    radius,
+                    gdouble    y,
+                    gdouble    part)
+{
+	gdouble highest = 0.0;
+	gint    ix;
+	gint    iz;
+
+	for (iz = nearest (self, z - radius); iz <= nearest (self, z + radius); iz++)
+		for (ix = nearest (self, x - radius); ix <= nearest (self, x + radius); ix++)
+		{
+			const gdouble dx = ix * self->cell - x;
+			const gdouble dz = iz * self->cell - z;
+			const gdouble share = part * (1.0 - (dx * dx + dz * dz) / (radius * radius));
+			gdouble       low;
+			gdouble       rose = 0.0;
+			Column        spare;
+			Column       *c;
+			guint         i;
+
+			if (share <= 0.0 || see_column (self, ix, iz, &spare)->n == 0)
+				continue;
+			c = need_column (self, ix, iz);
+			low = c->floor;
+			for (i = 0; i < c->n; i++)
+			{
+				Layer        *layer = &c->layers[i];
+				const gdouble thick = layer->thickness;
+				const gdouble loose = (gdouble) layer->mass / (MG * self->area * self->soils[c->soils[i]].loose);
+				const gdouble above = CLAMP ((low + thick - y) / thick, 0.0, 1.0);
+
+				low += thick;
+				if (loose <= thick || above <= 0.0)
+					continue;
+				layer->thickness = (gfloat) (thick + share * above * (loose - thick));
+				/* what is loose has to be pressed again */
+				layer->borne = 0.0f;
+				rose += layer->thickness - thick;
+			}
+			if (rose <= 0.0)
+				continue;
+			highest = MAX (highest, rose);
+			touch (self, ix, iz);
+		}
+	return highest;
+}
+
 /* ==== more and less of it ==== */
 
 gdouble
