@@ -50,6 +50,20 @@ Cars that crash into each other are worked out together, node against node, and 
 
 The mounts of the wheels are on the frame. A wheel that was pushed back stays there, points where its bent mount points, and the car pulls to a side. =lrg_motor_vehicle_get_bent()= tells how much.
 
+A wheel does not get shorter itself: what pushes the front of its tire pushes all of it.
+
+** What is seen of it
+:PROPERTIES:
+:CUSTOM_ID: crumple-look
+:END:
+[[file:../../examples/images/crash-lab.png]]
+
+- Every mesh below the car's entity that lies where the frame moved is drawn from a copy with edges of at most 35 mm. Its vertices go where =lrg_crumple_follow()= says. No names and no special models are needed. Hubs, wheels and people stay whole.
+- Between the nodes the sheet folds. How deep, up to 22 mm, comes from how much shorter the frame got there; where the folds are is made up.
+- The sheet goes out of the way of a tire that was pushed into it.
+- A door turns on its hinges, bent as it is. A mesh that is read later, or replaced, is bent then. When the frame gets whole again, so does the body.
+- The simulation knows nothing of it: a server or a game without a window does not do it. It costs time only while the frame changes.
+
 ** =crumple:= in a vehicle file
 :PROPERTIES:
 :CUSTOM_ID: crumple-file
@@ -192,6 +206,7 @@ One shape cast a step for a car that is faster than 8 km/h, nothing for one that
 - The forces for each kg are a guess that gives the crush of a crash test at 56 km/h. At 80 km/h the front of a small car is used up, and what is left is hard: 80 g and more.
 - The cell never yields. Neither does a roof: a car that lands on it is stiff.
 - A car begins to crumple by its own speed or by that of another car with a frame. One that stands and is hit by a block that flies does not see it coming, and stays stiff.
+- Only models bend (=mesh= of =mesh-renderer3d=), not its primitives nor meshes given as data. Lamps shine from where they were.
 - At most 32 other bodies take part in a crash; the others are not felt by the frame.
 - The hull around a bent zone is convex: a pole leaves a dent in the frame and not in the shape that the physics has.
 - While it crashes the zones of a car are no part of its shape: rays and other bodies go through them until it is over, except for those that the frame touches itself.

@@ -774,7 +774,8 @@ bend_wheels (CarCrumple *self,
 		const gdouble           sign = i % 2 == 0 ? -1.0 : 1.0;
 		const gdouble           mount[3] = { axle->along, axle->height, sign * 0.5 * axle->suspension.track };
 		gdouble                 moved[3], ahead[3], behind[3], above[3];
-		gdouble                 near_[3];
+		gdouble                 near_[3], front[3], back[3];
+		const gdouble           round = lrg_tire_get_radius (lrg_motor_vehicle_get_tire (of->vehicle, i / 2, i % 2));
 
 		if (self->phase == WHOLE)
 		{
@@ -791,6 +792,13 @@ bend_wheels (CarCrumple *self,
 		memcpy (near_, mount, sizeof near_);
 		near_[1] += 0.5;
 		lrg_crumple_follow (self->frame, near_, above);
+		/* a wheel does not get shorter: what pushes on its front pushes all of it */
+		memcpy (near_, mount, sizeof near_);
+		near_[0] += round;
+		lrg_crumple_follow (self->frame, near_, front);
+		near_[0] -= 2.0 * round;
+		lrg_crumple_follow (self->frame, near_, back);
+		moved[0] = MIN (moved[0], front[0]) + MAX (back[0] - MAX (moved[0], 0.0), 0.0);
 		lrg_motor_vehicle_bend_wheel (of->vehicle, i / 2, i % 2, moved, sign * (above[2] - moved[2]) / 0.5, -sign * (ahead[2] - behind[2]) / 0.5);
 	}
 }

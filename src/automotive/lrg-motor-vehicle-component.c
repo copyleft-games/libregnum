@@ -30,6 +30,8 @@
 #include "../ground/lrg-ground-component.h"
 #include "../life/lrg-life-component.h"
 #include "lrg-car-crumple-private.h"
+#include "lrg-crumple-look-private.h"
+#include "../person/lrg-person-component.h"
 #include "lrg-car-system-private.h"
 #include "lrg-drive-private.h"
 #include "lrg-motor-vehicle-component.h"
@@ -97,6 +99,7 @@ struct _LrgMotorVehicleComponent
 	LrgEntity3D        *pedals[3];   /* weak: throttle, brake, clutch */
 	gfloat              pedal_rest[3][3];
 	gdouble             steer[2];    /* of the front, before and now */
+	LrgCrumpleLook     *dents;       /* once it has a frame that yields */
 	gboolean            looked;      /* for its entities */
 	gboolean            placed;
 
@@ -495,6 +498,7 @@ drop_looks (LrgMotorVehicleComponent *self)
 {
 	guint i;
 
+	g_clear_pointer (&self->dents, _lrg_crumple_look_free);
 	for (i = 0; i < WHEELS; i++)
 	{
 		g_clear_weak_pointer (&self->looks[i].hub);
@@ -534,6 +538,20 @@ find_looks (LrgMotorVehicleComponent *self,
 		if (self->pedals[i] != NULL)
 			lrg_entity3d_get_position (self->pedals[i], self->pedal_rest[i]);
 	}
+}
+
+/* What does not bend with the body: what turns on the hubs, and people. */
+static gboolean
+stays_whole (LrgEntity3D *entity,
+             gpointer     data)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (data);
+	guint                     i;
+
+	for (i = 0; i < WHEELS; i++)
+		if (entity == self->looks[i].hub || entity == self->looks[i].wheel || entity == self->looks[i].tire)
+			return TRUE;
+	return lrg_entity3d_get_component (entity, LRG_TYPE_PERSON_COMPONENT) != NULL;
 }
 
 /* Where the wheels are after a step, beside the body. */
@@ -624,6 +642,42 @@ put_tire (LrgMotorVehicleComponent *self,
 	lrg_math3d_quat_invert (turn, back);
 	lrg_math3d_quat_rotate_vector (back, down, shape.down);
 	_lrg_tire_look_set (look->flat, &shape);
+}
+
+/* The body as its frame is now. */
+static void
+put_dents (LrgMotorVehicleComponent *self,
+           LrgEntity3D              *entity)
+{
+	LrgCrumple      *frame = lrg_motor_vehicle_component_get_crumple (self);
+	LrgCrumpleWheel  wheels[WHEELS];
+	guint            n = 0, i, k;
+
+	if (frame == NULL)
+	{
+		g_clear_pointer (&self->dents, _lrg_crumple_look_free);
+		return;
+	}
+	if (self->dents == NULL)
+		self->dents = _lrg_crumple_look_new (entity, stays_whole, self);
+	for (i = 0; i < WHEELS; i++)
+	{
+		LrgTire     *tire = lrg_motor_vehicle_get_tire (self->vehicle, i / 2, i % 2);
+		LrgTireSpec  spec;
+		gdouble      place[3];
+
+		if (tire == NULL)
+			break;
+		lrg_motor_vehicle_get_bent (self->vehicle, i / 2, i % 2, place, NULL, NULL);
+		if (fabs (place[0]) + fabs (place[2]) < 0.01)
+			continue;
+		lrg_tire_get_spec (tire, &spec);
+		for (k = 0; k < 3; k++)
+			wheels[n].at[k] = (gdouble) self->looks[i].now.at[k];
+		wheels[n].radius = lrg_tire_get_radius (tire);
+		wheels[n++].half_width = 0.5 * spec.width;
+	}
+	_lrg_crumple_look_set (self->dents, frame, wheels, n);
 }
 
 static void
@@ -854,6 +908,7 @@ client_interpolate (GObject          *client,
 		lrg_motor_vehicle_get_spec (self->vehicle, &spec);
 		find_looks (self, entity, spec.n_axles);
 	}
+	put_dents (self, entity);
 	body = find_body (self, &id);
 	put_looks (self, entity, body != NULL && !lrg_rigid_body_component_get_interpolate (body) ? 1.0f : alpha);
 }

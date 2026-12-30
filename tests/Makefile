@@ -279,6 +279,7 @@ TEST_SOURCES := \
 	test-motor-vehicle-def.c \
 	test-car-systems.c \
 	test-car-crumple.c \
+	test-crumple-look.c \
 	test-crumple.c \
 	test-gauges.c \
 	test-car-electrics.c \
