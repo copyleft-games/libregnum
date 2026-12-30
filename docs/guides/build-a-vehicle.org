@@ -1,0 +1,140 @@
+#+title: Build a vehicle
+#+description: From a model of your own to a car that drives, with somebody in it, sound and a camera, step by step
+#+authors: Zach Podbielniak
+#+categories: libregnum guides automotive
+#+created: 2026-12-29T21:00:00-05:00
+#+updated: 2026-12-29T21:00:00-05:00
+#+version: 0.46
+
+* Build a vehicle
+:PROPERTIES:
+:CUSTOM_ID: build-vehicle
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > Build a vehicle
+#+end_quote
+
+A buggy of boxes and cylinders that drives, made in five steps. Put your own meshes in their place and it is your car. The file and the level of this page are read and driven by =tests/test-vehicle-recipes.c=.
+
+You need a project with a data folder. Only want something that drives? Put =vehicles/hatchback/hatchback.rprefab= of the engine into your level and go on with step 4.
+
+** 1. Say what it is
+:PROPERTIES:
+:CUSTOM_ID: build-vehicle-file
+:END:
+Save this as =vehicles/buggy/buggy.vehicle.yaml= below the data folder. Three things have to be right: =mass=, =center= (where it balances, from the origin on the ground) and =along= of the axles. All else has a common value.
+
+#+begin_src yaml
+version: 1
+name: Buggy
+mass: 780
+center: [-0.15, 0.50, 0]
+transverse: false
+drag_area: 0.9
+engine: {displacement: 1.6, peak_torque: [150, 4000], peak_power: [80, 6300]}
+gearbox: {kind: sequential}
+axles:
+  - {along: 1.2, tire: 205/70R15, suspension: {travel_down: 0.14}}
+  - {along: -1.2, tire: 205/70R15, driven: true, ratio: 4.4, hand_brake: 2500, sharing: {kind: locked}, suspension: {travel_down: 0.14}}
+#+end_src
+
+=center= at 0.45 of its wheelbase from the back means a little more weight behind, as in a car with its engine there. All keys: [[file:../modules/automotive/file-format.org][Vehicle files]]. Other vehicles to begin with: [[file:vehicle-recipes.org][Vehicle recipes]].
+
+** 2. Put it into a level
+:PROPERTIES:
+:CUSTOM_ID: build-vehicle-level
+:END:
++X is ahead, +Y up, +Z right, and the origin of the car is on the ground between its wheels. The wheels are entities with names the vehicle knows; it moves them by itself.
+
+#+begin_src yaml :load level
+- name: Ground
+  transform: {location: [0, -0.5, 0]}
+  visual: {kind: primitive, primitive: cube, params: {size_x: 400, size_y: 1, size_z: 400}}
+  physics: {body: static, shapes: [{kind: box, half_extents: [200, 0.5, 200]}]}
+- name: Buggy
+  components:
+    - {type: rigid-body3d, props: {body-kind: dynamic}}
+    - {type: collider3d, props: {kind: box, half-extent-x: 1.5, half-extent-y: 0.25, half-extent-z: 0.6, offset-y: 0.65}}
+    - {type: motor-vehicle3d, props: {vehicle-path: buggy}}
+  children:
+    - name: tub
+      transform: {location: [0, 0.65, 0]}
+      visual: {kind: primitive, primitive: cube, params: {size_x: 3.0, size_y: 0.4, size_z: 1.1}}
+    - name: wheel-front-left
+      transform: {location: [1.2, 0.33, -0.75], rotation: [1.5708, 0, 0]}
+      visual: {kind: primitive, primitive: cylinder, params: {radius: 0.33, height: 0.2}}
+    - name: wheel-front-right
+      transform: {location: [1.2, 0.33, 0.75], rotation: [1.5708, 0, 0]}
+      visual: {kind: primitive, primitive: cylinder, params: {radius: 0.33, height: 0.2}}
+    - name: wheel-rear-left
+      transform: {location: [-1.2, 0.33, -0.75], rotation: [1.5708, 0, 0]}
+      visual: {kind: primitive, primitive: cylinder, params: {radius: 0.33, height: 0.2}}
+    - name: wheel-rear-right
+      transform: {location: [-1.2, 0.33, 0.75], rotation: [1.5708, 0, 0]}
+      visual: {kind: primitive, primitive: cylinder, params: {radius: 0.33, height: 0.2}}
+    - {name: steering-wheel, transform: {location: [0.23, 0.96, -0.3], rotation: [0, 0, 1.15]}}
+    - {name: driver, transform: {location: [-0.25, 0.6, -0.3]}}
+#+end_src
+
+- *The collider ends above the road.* Wheels are not part of it. One that touches the ground is a sledge.
+- *Entities that are not there do no harm.* A car without =steering-wheel= drives as well.
+- Other names it moves (hubs, pedals): [[file:../modules/automotive/component.org::#auto-level-entities][Its entities]].
+
+** 3. Make sure that somebody fits
+:PROPERTIES:
+:CUSTOM_ID: build-vehicle-seat
+:END:
+=driver= is where the hips are. For hands that hold the wheel and feet that reach the pedals, measured from there:
+
+| What | Ahead | Up |
+|------+-------+----|
+| middle of the steering wheel | 0.47 to 0.50 m | 0.33 to 0.38 m |
+| pedals | 0.75 to 0.85 m | -0.25 to -0.05 m |
+| knob of =gear-lever= | 0.30 to 0.40 m | 0.05 to 0.25 m |
+| roof lining | | 0.82 m or more |
+
+The Y axis of =steering-wheel= points from the wheel to the driver, and its rim is 0.18 m from the middle; say =wheel-radius= of the =person3d= when yours is another. An arm is 0.52 m from the shoulder to the wrist. A wheel 0.6 m ahead is out of reach, and the hands end in the air before it.
+
+#+begin_src yaml
+- name: Alex
+  components:
+    - {type: person3d, props: {person-path: people/alex.person.yaml, drives: Buggy, seat-time: 0}}
+#+end_src
+
+** 4. Drive it
+:PROPERTIES:
+:CUSTOM_ID: build-vehicle-drive
+:END:
+With a pad, keys and a camera: [[file:../modules/automotive/component.org::#auto-level-driver][Who drives]]. From your own code, set =throttle=, =brake=, =steer= and =hand-brake= before each step.
+
+** 5. Give it more
+:PROPERTIES:
+:CUSTOM_ID: build-vehicle-more
+:END:
+Each is on its own, and none is needed:
+
+- *Sound*: =vehicle-sound3d= on the car and one =air-sound3d= in the level, see [[file:../modules/automotive/sound.org][Sound]].
+- *Aids*: all on at first. =aids: none= on the =motor-vehicle3d= for a car that has to be caught, see [[file:../modules/automotive/aids.org][Driver aids]].
+- *Grip by ground*: =drive-surface3d= on ice, gravel or wet road.
+- *Fuel and the rest*: =systems: standard=, see [[file:../modules/automotive/systems.org][What is simulated]].
+
+** When it does not drive
+:PROPERTIES:
+:CUSTOM_ID: build-vehicle-troubles
+:END:
+| What you see | Why |
+|--------------+-----|
+| nothing moves, and =motor-vehicle3d= is not on the entity | your program loads the level before =lrg_engine_startup()=, so its components are not known yet |
+| it lies on its belly | the collider reaches the ground, or no axle is above ground at the start |
+| nose or tail hangs | =center= is not where it balances: a positive first number is ahead of the origin |
+| it stands and roars | no axle has =driven: true=, or =mode= is =neutral= or =park= |
+| it falls over in bends | the second number of =center= is too high; 0.45 to 0.6 m for a car |
+| wheels lie flat | your wheel's axle is not along Z: turn the mesh inside the entity |
+| a warning about the file | it names the key: =buggy.vehicle.yaml: /axles[1]/tire: ...= |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: build-vehicle-see
+:END:
+- [[file:../modules/automotive/index.org][Automotive]]
+- [[file:vehicle-recipes.org][Vehicle recipes]]

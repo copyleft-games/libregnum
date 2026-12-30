@@ -1,0 +1,65 @@
+#+title: Tight Turns and a Drift
+#+description: examples/corner-drift.c: one car corners with grip, another one sideways
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-29T20:00:00-05:00
+#+updated: 2026-12-29T20:00:00-05:00
+#+version: 0.46
+
+* Tight Turns and a Drift
+:PROPERTIES:
+:CUSTOM_ID: corner-drift
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Tight Turns and a Drift
+#+end_quote
+
+Two hairpins with a straight between them. The hatchback takes them on the inside with all its aids. The coupe goes round the outside with =aids= set to =none= and is held sideways, about 24 degrees through every corner, by throttle and steering wheel alone. The program only works the pedals and the wheel of each =motor-vehicle3d=; the numbers in the picture are what comes of it.
+
+[[file:images/corner-drift.png]]
+
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: corner-drift-build
+:END:
+Its vehicles are looked for in =../data= or =data=, or where =--data= says.
+
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/corner-drift
+build/release/examples/corner-drift --film corner-drift.mp4
+build/release/examples/corner-drift --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| none | plays in a window |
+| =--film FILE=, =--mute= | a film, with or without its sound; needs ffmpeg |
+| =--screenshot FILE=, =--frames N= | the picture after N of them |
+| =--from S=, =--until S= | only that part of the film |
+| =--width=, =--height= | of the picture, 1920 and 1080 at first |
+| =--self-test= | drives without a picture and checks what happened; takes some seconds |
+
+The first start makes the meshes of the cars from their shapes and keeps them.
+
+** How the drift is held
+:PROPERTIES:
+:CUSTOM_ID: corner-drift-how
+:END:
+=drive_sideways()= does what a driver does. A pull of the hand brake breaks the rear tires loose at the entry. From then on it compares how far the car points into the corner with how far it should: too little, and it gives more throttle and steers less against the slide; too much, the other way round. Outside of its line it asks for a little more angle, inside for less. The factors were found by trying some thousand sets of them on a circle; another car needs its own.
+
+** What it switches on
+:PROPERTIES:
+:CUSTOM_ID: corner-drift-systems
+:END:
+Nothing beyond a plain =motor-vehicle3d=: no fuel, no tire wear, no heat. The level is =data/corner.rlevel=. Sound comes from =vehicle-sound3d= and an =air-sound3d=, and somebody of =person3d= with =drives= sits in each car.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: corner-drift-see-also
+:END:
+- [[file:../modules/automotive/index.org][Motor vehicles]]
+- [[file:../modules/automotive/component.org][Vehicles in a level]]
+- [[file:drag-race.org][A Drag Race]]

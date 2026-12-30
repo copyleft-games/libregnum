@@ -106,7 +106,7 @@ shape:
                   children:
                     - {type: box, size: [0.4, 0.125, 0.46], round: 0.022, location: [0, 0, 0], rotation: [0, 0, 0]}
             - type: round
-              distance: -0.006
+              distance: -0.014
               children:
                 - *part3
         - type: intersect

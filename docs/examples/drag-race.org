@@ -1,0 +1,70 @@
+#+title: A Drag Race
+#+description: examples/drag-race.c: a quarter mile, and what the torque does to the body
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-29T20:00:00-05:00
+#+updated: 2026-12-29T20:00:00-05:00
+#+version: 0.46
+
+* A Drag Race
+:PROPERTIES:
+:CUSTOM_ID: drag-race
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > A Drag Race
+#+end_quote
+
+A dragster and a hatchback side by side: burnout, lights, and a quarter mile with the pedal down. The dragster's nose rises because what turns the rear axle one way turns the body the other way. There is no wheelie in this program, nor in the vehicle's file; the hatchback with the same treatment stays down, because it has not got the torque.
+
+[[file:images/drag-race.png]]
+
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: drag-race-build
+:END:
+Its vehicles are looked for in =../data= or =data=, or where =--data= says.
+
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/drag-race
+build/release/examples/drag-race --film drag-race.mp4
+build/release/examples/drag-race --self-test
+#+end_src
+
+| Option | Meaning |
+|--------+---------|
+| none | plays in a window |
+| =--film FILE=, =--mute= | a film, with or without its sound; needs ffmpeg |
+| =--screenshot FILE=, =--frames N= | the picture after N of them |
+| =--from S=, =--until S= | only that part of the film |
+| =--width=, =--height= | of the picture, 1920 and 1080 at first |
+| =--self-test= | drives without a picture and checks what happened; takes some seconds |
+
+The first start makes the meshes of the cars from their shapes and keeps them.
+
+** What happens
+:PROPERTIES:
+:CUSTOM_ID: drag-race-how
+:END:
+- *Burnout*: the dragster's rear wheels stand on a =drive-surface3d= with a friction of 0.22, the water box. Its hand brake is a line lock: in =dragster.vehicle.yaml= the =hand_brake= is on the front axle, so the front wheels hold while the rear ones spin.
+- *Start*: =aids= is =none= for the dragster. Its driver lets off a little when the nose goes too high or the car points aside, because front wheels in the air do not steer. The small wheels of the wheelie bars are spheres of its collision shape; they touch the road at about 10 degrees and hold the car there.
+- *Time slip*: measured from green, not from when the car moves.
+
+One run, as =--self-test= prints it:
+
+| | 60 ft | 1/8 mile | 1/4 mile | At the line | Nose | Front wheels in the air |
+|--+-------+----------+----------+-------------+------+--------------------------|
+| Dragster | 1.73 s | 6.15 s | 9.30 s | 253 km/h | 10 degrees | 1.6 s |
+| Hatchback | 3.03 s | 11.10 s | 16.78 s | 141 km/h | 2 degrees | never |
+
+The grip of the slicks is a guess: that of a prepared strip. The level is =data/strip.rlevel=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: drag-race-see-also
+:END:
+- [[file:../modules/automotive/index.org][Motor vehicles]]
+- [[file:../modules/automotive/component.org][Vehicles in a level]]
+- [[file:corner-drift.org][Tight Turns and a Drift]]

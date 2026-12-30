@@ -1,0 +1,11 @@
+# wall.rmat - data/vehicles/stage
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Concrete, painted long ago.
+version: 1
+name: wall
+base_color: [0.52, 0.52, 0.50, 1.0]
+metallic: 0.0
+roughness: 0.85

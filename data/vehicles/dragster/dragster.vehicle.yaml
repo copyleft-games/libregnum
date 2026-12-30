@@ -6,7 +6,8 @@
 # It belongs to dragster.rprefab beside it.  Numbers are those of common cars of this
 # kind, not of a certain one; the grip of its slicks is that of a prepared strip and a
 # guess.  Its nose lifts above about 1.8 g: the balance point is 1.02 m ahead of the rear
-# axle and 0.58 m high.
+# axle and 0.58 m high.  Its hand brake is a line lock: it holds the front wheels, so
+# that the rear ones can be spun warm.
 version: 1
 name: Dragster
 mass: 1390
@@ -22,9 +23,11 @@ axles:
   - along: 1.375
     tire: {size: 26x4.5R15, friction: 1.1}
     steer: 0.45
+    hand_brake: 3500
     suspension: {kind: independent, track: 1.55, travel_down: 0.12}
   - along: -1.375
     tire: {size: 33x14R15, friction: 2.4, rolling_resistance: 0.02}
+    hand_brake: 0
     driven: true
     ratio: 4.3
     sharing: {kind: locked}

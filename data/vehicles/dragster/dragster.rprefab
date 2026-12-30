@@ -73,6 +73,9 @@
 #         gauge-water
 #         gauge-fuel
 #       steering-wheel
+#       pedal-throttle
+#       pedal-brake
+#       gear-lever
 #       seat-left
 #       seat-right
 #       mirror-inside
@@ -125,6 +128,8 @@ nodes:
         - {kind: box, half_extents: [0.55, 0.19, 0.59], offset: [-0.47, 1.16, 0]}
         - {kind: box, half_extents: [0.38, 0.07, 0.64], offset: [0.39, 1.08, 0], rotation: [0, 0, -28]}
         - {kind: box, half_extents: [0.35, 0.07, 0.58], offset: [-1.28, 1.08, 0], rotation: [0, 0, 30]}
+        - {kind: sphere, radius: 0.062, offset: [-3.2, 0.385, -0.3], friction: 0.02}
+        - {kind: sphere, radius: 0.062, offset: [-3.2, 0.385, 0.3], friction: 0.02}
     components:
       - {type: motor-vehicle3d, props: {vehicle-path: dragster}}
     children:
@@ -398,145 +403,157 @@ nodes:
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.024, height: 0.004}}
           - name: steering-wheel
             guid: 9e0a0003-0000-4000-8000-00000000003e
-            transform: {location: [0.15, 0.88, -0.36], rotation: [0, 0, 1.2]}
+            transform: {location: [0.17, 0.83, -0.36], rotation: [0, 0, 1.2]}
             visual: {kind: mesh_asset, asset: vehicles/common/steering-wheel-sport.mesh.yaml, material: vehicles/common/leather.rmat}
-          - name: seat-left
+          - name: pedal-throttle
             guid: 9e0a0003-0000-4000-8000-00000000003f
-            transform: {location: [-0.46, 0.46, -0.36]}
+            transform: {location: [0.485, 0.31, -0.265], rotation: [0, 0, -0.4]}
+            visual: {kind: mesh_asset, asset: vehicles/dragster/pedal-throttle.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: pedal-brake
+            guid: 9e0a0003-0000-4000-8000-000000000040
+            transform: {location: [0.485, 0.275, -0.38], rotation: [0, 0, -0.4]}
+            visual: {kind: mesh_asset, asset: vehicles/dragster/pedal-brake.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: gear-lever
+            guid: 9e0a0003-0000-4000-8000-000000000041
+            transform: {location: [0.035, 0.59, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/common/gear-lever.mesh.yaml, material: vehicles/common/leather.rmat}
+          - name: seat-left
+            guid: 9e0a0003-0000-4000-8000-000000000042
+            transform: {location: [-0.315, 0.46, -0.36]}
             visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cloth.rmat}
           - name: seat-right
-            guid: 9e0a0003-0000-4000-8000-000000000040
-            transform: {location: [-0.46, 0.46, 0.36]}
+            guid: 9e0a0003-0000-4000-8000-000000000043
+            transform: {location: [-0.315, 0.46, 0.36]}
             visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cloth.rmat}
           - name: mirror-inside
-            guid: 9e0a0003-0000-4000-8000-000000000041
+            guid: 9e0a0003-0000-4000-8000-000000000044
             transform: {location: [0.05, 1.262, 0]}
             visual: {kind: mesh_asset, asset: vehicles/common/mirror-inside.mesh.yaml, material: vehicles/common/trim.rmat}
             children:
               - name: mirror-glass-inside
-                guid: 9e0a0003-0000-4000-8000-000000000042
+                guid: 9e0a0003-0000-4000-8000-000000000045
                 transform: {location: [-0.013, -0.065, 0], rotation: [0, 0.2, -0.1]}
                 visual: {kind: primitive, primitive: cube, material: vehicles/common/mirror.rmat, params: {size_x: 0.002, size_y: 0.05, size_z: 0.205}}
           # where the hips of the driver belong
           - name: driver
-            guid: 9e0a0003-0000-4000-8000-000000000043
-            transform: {location: [-0.46, 0.46, -0.36]}
+            guid: 9e0a0003-0000-4000-8000-000000000046
+            transform: {location: [-0.315, 0.46, -0.36]}
           - name: exhaust-pipe
-            guid: 9e0a0003-0000-4000-8000-000000000044
+            guid: 9e0a0003-0000-4000-8000-000000000047
             visual: {kind: mesh_asset, asset: vehicles/dragster/exhaust-pipe.mesh.yaml, material: vehicles/common/metal.rmat}
             children:
               # the open end; gas leaves along +X of this node
               - name: exhaust
-                guid: 9e0a0003-0000-4000-8000-000000000045
+                guid: 9e0a0003-0000-4000-8000-000000000048
                 transform: {location: [-0.96, 0.17, 0.36], rotation: [0, 3.1416, 0]}
           - name: roll-cage
-            guid: 9e0a0003-0000-4000-8000-000000000046
+            guid: 9e0a0003-0000-4000-8000-000000000049
             visual: {kind: mesh_asset, asset: vehicles/dragster/roll-cage.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: wheelie-bars
-            guid: 9e0a0003-0000-4000-8000-000000000047
+            guid: 9e0a0003-0000-4000-8000-00000000004a
             transform: {location: [-2.02, 0.34, 0]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/wheelie-bars.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: parachute
-            guid: 9e0a0003-0000-4000-8000-000000000048
+            guid: 9e0a0003-0000-4000-8000-00000000004b
             transform: {location: [-2.37, 0.62, 0]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/parachute.mesh.yaml, material: vehicles/common/cloth.rmat}
           - name: axle-rear
-            guid: 9e0a0003-0000-4000-8000-000000000049
+            guid: 9e0a0003-0000-4000-8000-00000000004c
             transform: {location: [-1.375, 0.419, 0]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/axle-rear.mesh.yaml, material: vehicles/common/metal.rmat}
       - name: hub-front-left
-        guid: 9e0a0003-0000-4000-8000-00000000004a
+        guid: 9e0a0003-0000-4000-8000-00000000004d
         transform: {location: [1.375, 0.33, -0.775]}
         children:
           - name: wheel-front-left
-            guid: 9e0a0003-0000-4000-8000-00000000004b
+            guid: 9e0a0003-0000-4000-8000-00000000004e
             children:
               - name: rim-front-left
-                guid: 9e0a0003-0000-4000-8000-00000000004c
+                guid: 9e0a0003-0000-4000-8000-00000000004f
                 transform: {rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/dragster/front-rim.mesh.yaml, material: vehicles/common/alloy.rmat}
               - name: tire-front-left
-                guid: 9e0a0003-0000-4000-8000-00000000004d
+                guid: 9e0a0003-0000-4000-8000-000000000050
                 transform: {rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/dragster/front-tire.mesh.yaml, material: vehicles/common/rubber.rmat}
               - name: brake-disc-front-left
-                guid: 9e0a0003-0000-4000-8000-00000000004e
+                guid: 9e0a0003-0000-4000-8000-000000000051
                 transform: {location: [0, 0, 0.03], rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/dragster/front-disc.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: caliper-front-left
-            guid: 9e0a0003-0000-4000-8000-00000000004f
+            guid: 9e0a0003-0000-4000-8000-000000000052
             transform: {location: [0, 0, 0.03], rotation: [0, 0, 3.1416]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/front-caliper.mesh.yaml, material: vehicles/common/metal.rmat}
       - name: suspension-front-left
-        guid: 9e0a0003-0000-4000-8000-000000000050
+        guid: 9e0a0003-0000-4000-8000-000000000053
         transform: {location: [1.375, 0.33, -0.775], rotation: [0, 3.1416, 0]}
         visual: {kind: mesh_asset, asset: vehicles/common/suspension-front.mesh.yaml, material: vehicles/common/metal.rmat}
       - name: hub-front-right
-        guid: 9e0a0003-0000-4000-8000-000000000051
+        guid: 9e0a0003-0000-4000-8000-000000000054
         transform: {location: [1.375, 0.33, 0.775]}
         children:
           - name: wheel-front-right
-            guid: 9e0a0003-0000-4000-8000-000000000052
+            guid: 9e0a0003-0000-4000-8000-000000000055
             children:
               - name: rim-front-right
-                guid: 9e0a0003-0000-4000-8000-000000000053
+                guid: 9e0a0003-0000-4000-8000-000000000056
                 visual: {kind: mesh_asset, asset: vehicles/dragster/front-rim.mesh.yaml, material: vehicles/common/alloy.rmat}
               - name: tire-front-right
-                guid: 9e0a0003-0000-4000-8000-000000000054
+                guid: 9e0a0003-0000-4000-8000-000000000057
                 visual: {kind: mesh_asset, asset: vehicles/dragster/front-tire.mesh.yaml, material: vehicles/common/rubber.rmat}
               - name: brake-disc-front-right
-                guid: 9e0a0003-0000-4000-8000-000000000055
+                guid: 9e0a0003-0000-4000-8000-000000000058
                 transform: {location: [0, 0, -0.03]}
                 visual: {kind: mesh_asset, asset: vehicles/dragster/front-disc.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: caliper-front-right
-            guid: 9e0a0003-0000-4000-8000-000000000056
+            guid: 9e0a0003-0000-4000-8000-000000000059
             transform: {location: [0, 0, -0.03], rotation: [0, 0, 3.1416]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/front-caliper.mesh.yaml, material: vehicles/common/metal.rmat}
       - name: suspension-front-right
-        guid: 9e0a0003-0000-4000-8000-000000000057
+        guid: 9e0a0003-0000-4000-8000-00000000005a
         transform: {location: [1.375, 0.33, 0.775]}
         visual: {kind: mesh_asset, asset: vehicles/common/suspension-front.mesh.yaml, material: vehicles/common/metal.rmat}
       - name: hub-rear-left
-        guid: 9e0a0003-0000-4000-8000-000000000058
+        guid: 9e0a0003-0000-4000-8000-00000000005b
         transform: {location: [-1.375, 0.419, -0.735]}
         children:
           - name: wheel-rear-left
-            guid: 9e0a0003-0000-4000-8000-000000000059
+            guid: 9e0a0003-0000-4000-8000-00000000005c
             children:
               - name: rim-rear-left
-                guid: 9e0a0003-0000-4000-8000-00000000005a
+                guid: 9e0a0003-0000-4000-8000-00000000005d
                 transform: {rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/dragster/rear-rim.mesh.yaml, material: vehicles/common/alloy.rmat}
               - name: tire-rear-left
-                guid: 9e0a0003-0000-4000-8000-00000000005b
+                guid: 9e0a0003-0000-4000-8000-00000000005e
                 transform: {rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/dragster/rear-tire.mesh.yaml, material: vehicles/common/rubber.rmat}
               - name: brake-disc-rear-left
-                guid: 9e0a0003-0000-4000-8000-00000000005c
+                guid: 9e0a0003-0000-4000-8000-00000000005f
                 transform: {location: [0, 0, 0.06], rotation: [0, 3.1416, 0]}
                 visual: {kind: mesh_asset, asset: vehicles/dragster/rear-disc.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: caliper-rear-left
-            guid: 9e0a0003-0000-4000-8000-00000000005d
+            guid: 9e0a0003-0000-4000-8000-000000000060
             transform: {location: [0, 0, 0.06], rotation: [0, 0, 3.1416]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/rear-caliper.mesh.yaml, material: vehicles/common/metal.rmat}
       - name: hub-rear-right
-        guid: 9e0a0003-0000-4000-8000-00000000005e
+        guid: 9e0a0003-0000-4000-8000-000000000061
         transform: {location: [-1.375, 0.419, 0.735]}
         children:
           - name: wheel-rear-right
-            guid: 9e0a0003-0000-4000-8000-00000000005f
+            guid: 9e0a0003-0000-4000-8000-000000000062
             children:
               - name: rim-rear-right
-                guid: 9e0a0003-0000-4000-8000-000000000060
+                guid: 9e0a0003-0000-4000-8000-000000000063
                 visual: {kind: mesh_asset, asset: vehicles/dragster/rear-rim.mesh.yaml, material: vehicles/common/alloy.rmat}
               - name: tire-rear-right
-                guid: 9e0a0003-0000-4000-8000-000000000061
+                guid: 9e0a0003-0000-4000-8000-000000000064
                 visual: {kind: mesh_asset, asset: vehicles/dragster/rear-tire.mesh.yaml, material: vehicles/common/rubber.rmat}
               - name: brake-disc-rear-right
-                guid: 9e0a0003-0000-4000-8000-000000000062
+                guid: 9e0a0003-0000-4000-8000-000000000065
                 transform: {location: [0, 0, -0.06]}
                 visual: {kind: mesh_asset, asset: vehicles/dragster/rear-disc.mesh.yaml, material: vehicles/common/metal.rmat}
           - name: caliper-rear-right
-            guid: 9e0a0003-0000-4000-8000-000000000063
+            guid: 9e0a0003-0000-4000-8000-000000000066
             transform: {location: [0, 0, -0.06], rotation: [0, 0, 3.1416]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/rear-caliper.mesh.yaml, material: vehicles/common/metal.rmat}

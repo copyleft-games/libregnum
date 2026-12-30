@@ -259,7 +259,7 @@ lrg_gearbox_spec_init (LrgGearboxSpec *spec,
 	spec->n_forward = G_N_ELEMENTS (by_hand);
 	spec->n_reverse = 1;
 	spec->reverse[0] = 3.6;
-	spec->automatic_clutch = kind != LRG_GEARBOX_KIND_MANUAL;
+	spec->automatic_clutch = TRUE;
 	spec->start_gear = 1;
 	spec->shift_time = 0.5;
 	if (kind == LRG_GEARBOX_KIND_AUTOMATIC)

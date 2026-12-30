@@ -286,6 +286,10 @@ TEST_SOURCES := \
 	test-control-net.c \
 	test-control-level.c \
 	test-power-recipes.c \
+	test-vehicle-recipes.c \
+	test-traction.c \
+	test-motor-vehicle-off.c \
+	test-motor-vehicle-golden.c \
 	test-electric-heat.c \
 	test-electric-water.c \
 	test-shock.c \

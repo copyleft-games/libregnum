@@ -66,6 +66,8 @@ drive (LrgWorld3D *world)
 | =rpm= | 1/min | read only | of the engine |
 | =gear= | | read only | 0 neutral, less than 0 reverse |
 | =fuel= | l | read only | in the tank |
+| =charge= | 0 to 1 | read only | of the battery that drives an electric car or a hybrid |
+| =wheel-angle= | degrees | read only | how far the steering wheel in the driver's hands is turned, to the right when positive |
 
 For everything else ask the vehicle itself: =lrg_motor_vehicle_component_get_vehicle()= gives the =LrgMotorVehicle= with its wheels, gearbox and readings. Do not call =lrg_motor_vehicle_set_controls()= on it: the component does that before each step with its own properties. =lrg_motor_vehicle_component_set_def()= takes an =LrgMotorVehicleDef= that you made without a file, and =_get_def()= gives the one in use.
 
@@ -92,8 +94,50 @@ Entities below the car move with it by their names:
 | =hub-front-left= and so on | with the suspension and the steering, but does not roll; brake calipers belong here |
 | =wheel-front-left= and so on | as the hub, and rolls about its own Z; it may stand below the hub |
 | =steering-wheel= | turns about its own Y, which points at the driver, 15 times as far as the front wheels |
+| =pedal-throttle=, =pedal-brake=, =pedal-clutch= | go 5 cm along their X when they are pressed all the way |
+| =driver= | does not move by itself: the hips of who drives, and the eyes of the cockpit camera above them |
+| =gear-lever= | does not move by itself: where the hand of who drives goes to shift |
 
 The first axle is =front= and the last one =rear=. All can also go by number from the front: =hub-2-left=. A model may leave out any of them. Where wheels are drawn never comes back into the simulation.
+
+** Who drives
+:PROPERTIES:
+:CUSTOM_ID: auto-level-driver
+:END:
+A pad or keys: =LrgVehicleController= takes the entity of a car as it takes an =LrgVehicle=. It smooths what comes in, and with =auto-reverse= the brake of a standing car puts it into reverse. =LrgVehicleCamera= films it: from behind, from the hood, from the driver's eyes, or around it.
+
+#+begin_src c
+static LrgVehicleController *pad;
+static LrgVehicleCamera     *camera;
+
+static void
+take_the_wheel (LrgEntity3D *car)
+{
+	pad = lrg_vehicle_controller_new ();
+	lrg_vehicle_controller_set_entity (pad, car);
+	camera = lrg_vehicle_camera_new ();
+	lrg_vehicle_camera_set_entity (camera, car);
+}
+
+/* before each step of the level */
+static void
+drive_on (gfloat throttle, gfloat brake, gfloat steering, gfloat delta)
+{
+	lrg_vehicle_controller_set_throttle_input (pad, throttle);
+	lrg_vehicle_controller_set_brake_input (pad, brake);
+	lrg_vehicle_controller_set_steering_input (pad, steering);
+	lrg_vehicle_controller_update (pad, delta);
+	lrg_vehicle_camera_update (camera, delta);
+}
+#+end_src
+
+Somebody to be seen: a =person3d= with =drives= sits down at =driver=, holds the wheel, presses the pedals and shifts. It shows what the car is told and tells it nothing.
+
+#+begin_src yaml
+  - name: Alex
+    components:
+      - {type: person3d, props: {person-path: people/alex.person.yaml, drives: Car, seat-time: 0}}
+#+end_src
 
 ** =drive-surface3d=
 :PROPERTIES:

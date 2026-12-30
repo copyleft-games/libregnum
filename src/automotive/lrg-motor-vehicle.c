@@ -147,6 +147,9 @@ struct _LrgMotorVehicle
 	gdouble             steer;         /* where the rack is, -1 to 1 */
 	gdouble             helped;        /* what the aids add to where the driver steers */
 	gdouble             fuel;
+	gdouble             charge;        /* of the battery that drives it, 0 without one */
+	gdouble             turns, pulls;  /* rad/s and N m of the crank, or of the rotor of an electric one */
+	gdouble             motor_pulls, motor_takes;   /* N m, and W of its battery */
 	gboolean            uses_fuel;
 	gdouble             faster[3], turns_faster[3];
 	gdouble             wind[3];
@@ -188,6 +191,25 @@ lrg_motor_split_get_type (void)
 		};
 
 		g_once_init_leave (&type, g_enum_register_static ("LrgMotorSplit", values));
+	}
+	return type;
+}
+
+GType
+lrg_motor_power_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_MOTOR_POWER_COMBUSTION, "LRG_MOTOR_POWER_COMBUSTION", "combustion" },
+			{ LRG_MOTOR_POWER_ELECTRIC, "LRG_MOTOR_POWER_ELECTRIC", "electric" },
+			{ LRG_MOTOR_POWER_HYBRID, "LRG_MOTOR_POWER_HYBRID", "hybrid" },
+			{ 0, NULL, NULL }
+		};
+
+		g_once_init_leave (&type, g_enum_register_static ("LrgMotorPower", values));
 	}
 	return type;
 }
@@ -509,7 +531,17 @@ lrg_motor_vehicle_spec_check (const LrgMotorVehicleSpec  *spec,
 			return FALSE;
 		}
 	}
-	return lrg_combustion_spec_check (&spec->engine, error) && lrg_gearbox_spec_check (&spec->gearbox, error);
+	if (!lrg_combustion_spec_check (&spec->engine, error) || !lrg_gearbox_spec_check (&spec->gearbox, error))
+		return FALSE;
+	if (spec->power == LRG_MOTOR_POWER_COMBUSTION)
+		return TRUE;
+	/* a motor needs no clutch, and an engine cannot do without */
+	if (spec->power > LRG_MOTOR_POWER_HYBRID || (spec->power == LRG_MOTOR_POWER_ELECTRIC) != (spec->gearbox.kind == LRG_GEARBOX_KIND_SINGLE))
+	{
+		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_VALUE, "An electric vehicle has a gearbox of the kind single, and a hybrid any other");
+		return FALSE;
+	}
+	return lrg_traction_spec_check (&spec->motor, error);
 }
 
 /* ==========================================================================
@@ -627,8 +659,8 @@ build_train (LrgMotorVehicle *self)
 
 	self->train = lrg_drive_train_new ();
 	self->aids = lrg_drive_aids_new ();
-	self->crank = add_shaft (self, self->spec.engine.inertia);
-	self->input = add_shaft (self, 0.01);
+	self->crank = add_shaft (self, self->spec.power == LRG_MOTOR_POWER_ELECTRIC ? self->spec.motor.inertia : self->spec.engine.inertia);
+	self->input = add_shaft (self, self->spec.power == LRG_MOTOR_POWER_HYBRID ? 0.01 + self->spec.motor.inertia : 0.01);
 	self->output = add_shaft (self, self->spec.shaft_inertia > 0.0 ? self->spec.shaft_inertia : 0.02);
 	self->lengthwise[0] = self->crank;
 	self->lengthwise[1] = self->input;
@@ -723,6 +755,7 @@ lrg_motor_vehicle_new (const LrgMotorVehicleSpec  *spec,
 	self->spec = *spec;
 	self->n_axles = spec->n_axles;
 	self->fuel = spec->tank;
+	self->charge = spec->power != LRG_MOTOR_POWER_COMBUSTION ? 1.0 : 0.0;
 	self->centre_locked = spec->centre.kind == LRG_MOTOR_SPLIT_LOCKED;
 	self->engine = lrg_combustion_new (&spec->engine, error);
 	if (self->engine == NULL)
@@ -1095,7 +1128,7 @@ ask_aids (LrgMotorVehicle *self,
 	in.aside = dot (body->speed, body->axes[2]);
 	in.turns = -dot (body->spin, body->axes[1]);
 	in.pull = dot (body->faster, body->axes[2]);
-	in.rpm = self->engine_did.rpm;
+	in.rpm = self->turns * 60.0 / (2.0 * G_PI);
 	in.wheelbase = self->spec.axles[0].along - self->turns_about;
 	in.n_wheels = 2 * self->n_axles;
 	for (i = 0; i < self->n_axles; i++)
@@ -1115,6 +1148,127 @@ ask_aids (LrgMotorVehicle *self,
 	self->helped = self->aided.steer - self->controls.steer;
 }
 
+/* What the battery gives or takes. */
+static void
+use_battery (LrgMotorVehicle         *self,
+             const LrgTractionOutput *did,
+             gdouble                  seconds)
+{
+	self->motor_pulls = did->torque;
+	self->motor_takes = did->battery_power;
+	if (self->uses_fuel)
+		self->charge = lrg_traction_spec_use (&self->spec.motor, self->charge, did->battery_power, seconds);
+}
+
+/* How much of the pedal its electric motor does: N m it is to brake with; and of the
+ * brakes of the driven wheels the share that is left for them.  Nothing of it while an
+ * aid works a brake: that has to have it for itself. */
+static gdouble
+share_brakes (LrgMotorVehicle *self,
+              gdouble          speed,
+              gdouble         *left)
+{
+	const LrgTractionSpec *motor = &self->spec.motor;
+	gdouble                asked = 0.0, ratio = 0.0, most;
+	guint                  i;
+
+	*left = 1.0;
+	if (self->spec.power == LRG_MOTOR_POWER_COMBUSTION || !(self->controls.brake > 0.0) || self->gearbox_did.gears < 1.0 || !self->controls.ignition)
+		return 0.0;
+	for (i = 0; i < 2 * self->n_axles; i++)
+		if (self->aided.share[i] < 1.0 || self->aided.more[i] > 0.0)
+			return 0.0;
+	for (i = 0; i < self->n_axles; i++)
+	{
+		if (self->axles[i].pinion == 0)
+			continue;
+		ratio = fabs (self->gearbox_did.ratio) * (self->low ? self->spec.low_ratio : 1.0) * self->spec.axles[i].ratio;
+		asked += self->controls.brake * self->spec.axles[i].brake * (self->axles[i].wheels[0].share + self->axles[i].wheels[1].share);
+	}
+	if (!(asked > 0.0 && ratio > 0.0))
+		return 0.0;
+	/* as the law of the motor has it, so that both together are what the pedal says */
+	most = motor->recover * lrg_traction_spec_get_torque (motor, speed * 60.0 / (2.0 * G_PI));
+	{
+		LrgTractionInput  in;
+		LrgTractionOutput all, coasts;
+
+		memset (&in, 0, sizeof in);
+		in.on = TRUE;
+		in.speed = speed;
+		in.ahead = speed >= 0.0;
+		in.throttle = self->controls.throttle;
+		in.charge = self->charge;
+		lrg_traction_spec_work (motor, &in, &coasts);
+		in.brake = MIN (most, asked / ratio);
+		lrg_traction_spec_work (motor, &in, &all);
+		*left = CLAMP (1.0 - (all.friction - coasts.friction) * ratio / asked, 0.0, 1.0);
+		return in.brake;
+	}
+}
+
+/* An electric motor in the place of the engine. */
+static void
+run_motor (LrgMotorVehicle *self,
+           gdouble          speed,
+           gdouble          brake,
+           gdouble          seconds)
+{
+	LrgTractionInput  in;
+	LrgTractionOutput did;
+	LrgDriveShaft     shaft;
+
+	memset (&in, 0, sizeof in);
+	/* out of gear it only turns along */
+	in.on = self->controls.ignition && (self->gearbox_did.gears > 0.0 || self->gearbox_did.gear != 0);
+	in.speed = speed;
+	in.ahead = !self->gearbox_did.backwards;
+	in.throttle = self->gearbox_did.throttle * (1.0 - CLAMP (self->aided.cut, 0.0, 1.0));
+	in.brake = brake;
+	in.charge = self->charge;
+	/* one that aids hold back does not brake for that */
+	if (self->gearbox_did.throttle > in.throttle)
+		in.throttle = MAX (in.throttle, 0.05 * MIN (self->gearbox_did.throttle / 0.05, 1.0));
+	lrg_traction_spec_work (&self->spec.motor, &in, &did);
+	use_battery (self, &did, seconds);
+	(void) lrg_drive_train_get_shaft (self->train, self->crank, &shaft);
+	shaft.friction = 0.0;
+	(void) lrg_drive_train_set_shaft (self->train, self->crank, &shaft);
+	(void) lrg_traction_output_feed (&did, self->train, self->crank);
+	self->turns = fabs (speed);
+	self->pulls = did.torque;
+}
+
+/* The motor of a hybrid, on the shaft into the gearbox.  It helps with what the pedal
+ * asks while its battery is above a third, and below a half it lets the engine fill it
+ * when that has little to do.  Both are guesses. */
+static void
+help_engine (LrgMotorVehicle *self,
+             gdouble          speed,
+             gdouble          brake,
+             gdouble          seconds)
+{
+	const gdouble     pedal = self->gearbox_did.throttle * (1.0 - CLAMP (MAX (self->aided.cut, self->gearbox_did.cut), 0.0, 1.0));
+	LrgTractionInput  in;
+	LrgTractionOutput did;
+
+	memset (&in, 0, sizeof in);
+	in.on = self->controls.ignition && self->gearbox_did.gears >= 1.0;
+	in.speed = speed;
+	in.ahead = TRUE;
+	in.throttle = pedal * CLAMP ((self->charge - 0.3) / 0.1, 0.0, 1.0);
+	in.brake = brake;
+	in.charge = self->charge;
+	/* a pedal that is down is no coasting, though the battery is too low to help */
+	if (self->gearbox_did.throttle > 0.0)
+		in.throttle = MAX (in.throttle, 0.05 * MIN (self->gearbox_did.throttle / 0.05, 1.0));
+	if (self->uses_fuel && self->engine_did.running && self->gearbox_did.throttle > 0.05 && self->gearbox_did.throttle < 0.7)
+		in.brake += 0.2 * lrg_traction_spec_get_torque (&self->spec.motor, speed * 60.0 / (2.0 * G_PI)) * CLAMP ((0.5 - self->charge) / 0.1, 0.0, 1.0);
+	lrg_traction_spec_work (&self->spec.motor, &in, &did);
+	use_battery (self, &did, seconds);
+	(void) lrg_traction_output_feed (&did, self->train, self->input);
+}
+
 /* Engine, gearbox, brakes and all shafts. */
 static void
 step_train (LrgMotorVehicle *self,
@@ -1124,7 +1278,7 @@ step_train (LrgMotorVehicle *self,
 	LrgGearboxInput in;
 	LrgDriveReading reading;
 	LrgDriveShaft   shaft;
-	gdouble         crank;
+	gdouble         crank, recovers, left;
 	guint           i, k;
 
 	(void) lrg_drive_train_read (self->train, self->crank, &reading);
@@ -1140,19 +1294,29 @@ step_train (LrgMotorVehicle *self,
 	in.clutch = self->controls.clutch;
 	lrg_gearbox_step (self->gearbox, &in, seconds, &self->gearbox_did);
 
-	lrg_combustion_set_torque_cut (self->engine, MAX (self->gearbox_did.cut, self->aided.cut));
-	lrg_combustion_step (self->engine, self->gearbox_did.throttle, crank, seconds, &self->engine_did);
-	if (self->uses_fuel)
+	recovers = share_brakes (self, self->spec.power == LRG_MOTOR_POWER_HYBRID ? in.input_speed : crank, &left);
+	if (self->spec.power == LRG_MOTOR_POWER_ELECTRIC)
+		run_motor (self, crank, recovers, seconds);
+	else
 	{
-		self->fuel -= self->engine_did.fuel_rate * seconds / (self->spec.engine.kind == LRG_COMBUSTION_KIND_DIESEL ? DIESEL : PETROL);
-		if (self->fuel <= 0.0)
+		lrg_combustion_set_torque_cut (self->engine, MAX (self->gearbox_did.cut, self->aided.cut));
+		lrg_combustion_step (self->engine, self->gearbox_did.throttle, crank, seconds, &self->engine_did);
+		if (self->uses_fuel)
 		{
-			self->fuel = 0.0;
-			lrg_combustion_set_fuel (self->engine, FALSE);
+			self->fuel -= self->engine_did.fuel_rate * seconds / (self->spec.engine.kind == LRG_COMBUSTION_KIND_DIESEL ? DIESEL : PETROL);
+			if (self->fuel <= 0.0)
+			{
+				self->fuel = 0.0;
+				lrg_combustion_set_fuel (self->engine, FALSE);
+			}
 		}
+		(void) lrg_combustion_output_feed (&self->engine_did, self->train, self->crank);
+		self->turns = self->engine_did.speed;
+		self->pulls = self->engine_did.torque;
 	}
-	(void) lrg_combustion_output_feed (&self->engine_did, self->train, self->crank);
 	(void) lrg_gearbox_output_feed (&self->gearbox_did, self->train, self->crank, self->clutch, self->input, self->gear);
+	if (self->spec.power == LRG_MOTOR_POWER_HYBRID)
+		help_engine (self, in.input_speed, recovers, seconds);
 	/* a pawl falls into its wheel only when that hardly turns */
 	(void) lrg_drive_train_set_engaged (self->train, self->pawl, self->gearbox_did.park && fabs (in.output_speed) < 15.0 ? 1.0 : 0.0);
 
@@ -1173,7 +1337,7 @@ step_train (LrgMotorVehicle *self,
 			if (wheel->brake != 0)
 			{
 				const gdouble pedal = MIN (self->controls.brake + self->aided.more[2 * i + k], 1.0) * self->aided.share[2 * i + k];
-				const gdouble asked = pedal * wheel->share * spec->brake + self->controls.hand_brake * spec->hand_brake;
+				const gdouble asked = pedal * wheel->share * spec->brake * (axle->pinion != 0 ? left : 1.0) + self->controls.hand_brake * spec->hand_brake;
 
 				(void) lrg_drive_train_set_engaged (self->train, wheel->brake, asked / wheel->holds);
 				wheel->now.brake = asked;
@@ -1201,7 +1365,7 @@ step_train (LrgMotorVehicle *self,
 			/* closed ahead of slip by the pedal, and all the way by 5 rad/s of it; a guess */
 			holds = 0.03 + 0.4 * self->controls.throttle + MAX (rear - front, 0.0) / 5.0;
 		else
-			holds = (centre->preload + centre->bias * fabs (self->engine_did.torque * self->gearbox_did.ratio)) / centre->most;
+			holds = (centre->preload + centre->bias * fabs (self->pulls * self->gearbox_did.ratio)) / centre->most;
 		(void) lrg_drive_train_set_engaged (self->train, self->joints[i], MIN (holds, 1.0));
 	}
 	(void) lrg_drive_train_step (self->train, seconds);
@@ -1546,12 +1710,15 @@ tell (LrgMotorVehicle *self,
 	reading->speed = dot (body->speed, body->axes[0]);
 	reading->dial_speed = n > 0 ? dial / n : reading->speed;
 	(void) lrg_drive_train_read (self->train, self->crank, &crank);
-	reading->rpm = crank.speed * 60.0 / (2.0 * G_PI);
+	reading->rpm = fabs (crank.speed) * 60.0 / (2.0 * G_PI);
 	reading->gear = self->gearbox_did.gear;
-	reading->running = self->engine_did.running;
+	reading->running = self->spec.power == LRG_MOTOR_POWER_ELECTRIC ? self->controls.ignition && self->charge > 0.0 : self->engine_did.running;
 	reading->fuel = self->fuel;
 	reading->fuel_flow = self->engine_did.fuel_rate;
-	reading->engine_torque = self->engine_did.torque;
+	reading->engine_torque = self->pulls;
+	reading->charge = self->charge;
+	reading->motor_torque = self->motor_pulls;
+	reading->battery_power = self->motor_takes;
 	{
 		gdouble felt[3];
 
@@ -1641,7 +1808,7 @@ before_substep (LrgDynamicsWorld *world,
 		}
 	tell (self, &body);
 	/* an engine that runs shakes its car awake */
-	(void) lrg_dynamics_world_set_allow_sleep (world, self->body, !self->engine_did.running && !self->controls.starter, NULL);
+	(void) lrg_dynamics_world_set_allow_sleep (world, self->body, !self->engine_did.running && !self->controls.starter && !(self->spec.power == LRG_MOTOR_POWER_ELECTRIC && self->controls.throttle > 0.0), NULL);
 }
 
 /* ==========================================================================
@@ -1779,6 +1946,12 @@ lrg_motor_vehicle_start (LrgMotorVehicle *self)
 
 	self->controls.ignition = TRUE;
 	lrg_combustion_set_ignition (self->engine, TRUE);
+	/* a motor only needs current */
+	if (self->spec.power == LRG_MOTOR_POWER_ELECTRIC)
+	{
+		wake (self);
+		return self->charge > 0.0;
+	}
 	if (!lrg_combustion_start (self->engine))
 		return FALSE;
 	set_speed (self, self->crank, self->spec.engine.idle_rpm * 2.0 * G_PI / 60.0);
@@ -1922,6 +2095,18 @@ lrg_motor_vehicle_set_fuel (LrgMotorVehicle *self,
 
 	self->fuel = self->reading.fuel = tame (litres, 0.0, self->spec.tank);
 	lrg_combustion_set_fuel (self->engine, !self->uses_fuel || self->fuel > 0.0);
+}
+
+void
+lrg_motor_vehicle_set_charge (LrgMotorVehicle *self,
+                              gdouble          charge)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+
+	if (self->spec.power == LRG_MOTOR_POWER_COMBUSTION)
+		return;
+	self->charge = self->reading.charge = tame (charge, 0.0, 1.0);
+	wake (self);
 }
 
 void
@@ -2119,6 +2304,11 @@ list_numbers (LrgMotorVehicle *self,
 	out[n++] = &self->steer;
 	out[n++] = &self->helped;
 	out[n++] = &self->fuel;
+	out[n++] = &self->charge;
+	out[n++] = &self->turns;
+	out[n++] = &self->pulls;
+	out[n++] = &self->motor_pulls;
+	out[n++] = &self->motor_takes;
 	for (k = 0; k < 3; k++)
 	{
 		out[n++] = &self->faster[k];
@@ -2142,7 +2332,7 @@ list_numbers (LrgMotorVehicle *self,
 	return n;
 }
 
-#define NUMBERS (17 + LRG_MOTOR_VEHICLE_AXLES * 11)
+#define NUMBERS (22 + LRG_MOTOR_VEHICLE_AXLES * 11)
 
 /* switches as bits */
 static guint32
@@ -2240,7 +2430,7 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 		return FALSE;
 	sane = sane && is_between (next->controls.throttle, 0.0, 1.0) && is_between (next->controls.brake, 0.0, 1.0) &&
 	       is_between (next->controls.clutch, 0.0, 1.0) && is_between (next->controls.steer, -1.0, 1.0) &&
-	       is_between (next->controls.hand_brake, 0.0, 1.0) && is_between (next->steer, -1.0, 1.0) && is_between (next->helped, -2.0, 2.0) && is_between (next->fuel, 0.0, self->spec.tank);
+	       is_between (next->controls.hand_brake, 0.0, 1.0) && is_between (next->steer, -1.0, 1.0) && is_between (next->helped, -2.0, 2.0) && is_between (next->fuel, 0.0, self->spec.tank) && is_between (next->charge, 0.0, 1.0);
 	for (i = 0; i < n_axles; i++)
 		for (k = 0; k < SIDES; k++)
 			sane = sane && is_between (next->axles[i].wheels[k].share, 0.0, 1.0) && fabs (next->axles[i].did.height[k]) <= 10.0;
