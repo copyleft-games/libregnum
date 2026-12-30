@@ -154,7 +154,7 @@ What it gives the sounds, after each step:
 | ground | =drive-surface3d=, see below |
 | wind | the car's own speed and the wind of =lrg_motor_vehicle_set_wind()= together |
 
-A =drive-surface3d= only says how the ground grips, so what it sounds like is a guess from that. With =friction= 0.85 and more it is firm. Below that it is loose, all of it from 0.6: coarse stones at 0.6, snow at 0.3 and less. Near 0.1 it is ice, which is smooth and firm. Water explains 0.3 of what is missing, so wet asphalt with 0.7 and =wetness= 1 is firm.
+A =drive-surface3d= only says how the ground grips, so what it sounds like is a guess from that. With =friction= 0.85 and more it is firm. Below that it is loose, all of it from 0.6: coarse stones at 0.6, snow at 0.3 and less. Near 0.1 it is ice, which is smooth and firm. Water explains 0.3 of what is missing, so wet asphalt with 0.7 and =wetness= 1 is firm. A ground with =firm: 1= is never loose, whatever its =friction=.
 
 An electric car has no engine, so its motor, its tires and the wind are all there is. The motor of a hybrid has no gear of its own and gives only the orders of its poles.
 

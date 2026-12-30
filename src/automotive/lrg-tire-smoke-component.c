@@ -10,6 +10,10 @@
  *
  * A puff is drawn as a ball of thin smoke: how much of the ball lies before what is behind
  * it decides how dense it is, so that no puff ends with a line at the ground or at the car.
+ *
+ * Glass, lamps and other smoke must come before and after it in the order from far to near,
+ * so puffs that lie together are an item of their own.  What all items need, that is light,
+ * the buffer and the depth of the picture, is made by the first that is drawn in a view.
  */
 
 #include "config.h"
@@ -33,6 +37,7 @@
 #include "../world3d/lrg-world3d-renderer.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-tire-smoke-component.h"
+#include "lrg-tire-smoke-private.h"
 #include "lrg-vehicle-part-private.h"
 #include "lrg-vehicle-sound-private.h"
 
@@ -44,17 +49,6 @@
 #define CATCHES  1.4f           /* 1/s: how fast a puff goes with the air */
 #define FIRST    0.20f          /* m, the radius of a new puff */
 #define GROWS    0.85f          /* m in the first second */
-
-/* As the shader reads it. */
-typedef struct
-{
-	gfloat place[3];
-	gfloat radius;
-	gfloat light[3];
-	gfloat thick;               /* what light it takes through its middle, as an exponent */
-	gfloat seed;
-	gfloat away;                /* for sorting */
-} Puff;
 
 struct _LrgTireSmokeComponent
 {
@@ -76,6 +70,11 @@ struct _LrgTireSmokeComponent
 
 	/* to be drawn */
 	GArray            *puffs;
+	guint64            clouds;             /* that there were */
+	guint64            ready;              /* the cloud in the buffer */
+	guint              ready_source;       /* and what it was made for */
+	Matrix             ready_view;
+	gboolean           deep;               /* there is a depth */
 	gboolean           tried;
 	gboolean           ok;
 	Shader             shader;
@@ -429,7 +428,7 @@ thin_out (const LrgParticle *particle,
 	LrgTireSmokeComponent *self = user_data;
 	const gfloat           left = particle->max_life > 0.0f ? 1.0f - particle->age / particle->max_life : 0.0f;
 	const gfloat           radius = get_radius (particle);
-	Puff                   puff;
+	SmokePuff              puff;
 
 	memset (&puff, 0, sizeof puff);
 	puff.place[0] = particle->position_x;
@@ -439,7 +438,7 @@ thin_out (const LrgParticle *particle,
 	/* the same smoke in a larger ball lets more light through; and it falls out of sight */
 	puff.thick = self->density * 0.85f * powf (FIRST / radius, 1.0f) * sound_ease (left / 0.6f) * sound_ease (particle->age / 0.05f + 0.25f);
 	puff.seed = 64.0f * particle->random + 0.35f * particle->age;
-	if (isfinite (puff.place[0] + puff.place[1] + puff.place[2]) && puff.thick > 0.003f)
+	if (isfinite (puff.place[0] + puff.place[1] + puff.place[2] + puff.radius))
 		g_array_append_val (self->puffs, puff);
 }
 
@@ -447,7 +446,7 @@ thin_out (const LrgParticle *particle,
 static void
 light_puff (GPtrArray    *lights,
             const gfloat *ambient,
-            Puff         *puff)
+            SmokePuff    *puff)
 {
 	guint i, k;
 
@@ -482,36 +481,31 @@ static gint
 by_distance (gconstpointer a,
              gconstpointer b)
 {
-	const gfloat x = ((const Puff *) a)->away;
-	const gfloat y = ((const Puff *) b)->away;
+	const gfloat x = ((const SmokePuff *) a)->away;
+	const gfloat y = ((const SmokePuff *) b)->away;
 
 	return x > y ? -1 : x < y;
 }
 
+/* All that the items of a cloud share in one view.  A mirror or another window has another
+ * view, and then it is made anew. */
 static void
-draw_smoke (const LrgRenderItem *item,
-            LrgRenderCategory    category,
-            gpointer             pass_data)
+make_ready (LrgTireSmokeComponent *self,
+            SmokeCloud            *cloud,
+            LrgWorld3D            *world,
+            GPtrArray             *lights,
+            const Matrix          *view,
+            guint                  source)
 {
-	LrgTireSmokeComponent  *self = item->user_data;
-	LrgWorld3DRenderer     *renderer = LRG_IS_WORLD3D_RENDERER (pass_data) ? LRG_WORLD3D_RENDERER (pass_data) : NULL;
-	LrgWorld3D             *world = lrg_component_get_world3d (LRG_COMPONENT (self));
-	LrgEnvironment         *environment = world != NULL ? lrg_world3d_get_environment (world) : NULL;
-	g_autoptr(GPtrArray)    lights = NULL;
-	LrgLightSet            *set;
-	LrgLightSetFogLocations fog;
-	const Matrix            view = rlGetMatrixModelview ();
-	const Matrix            projection = rlGetMatrixProjection ();
-	gfloat                  ambient[3] = { 0.03f, 0.03f, 0.03f }, sun[3] = { 0.0f, -1.0f, 0.0f }, way[3], bright[3] = { 0.0f, 0.0f, 0.0f };
-	gfloat                  screen[4];
-	guint                   source, i, k;
-	gint                    unit = 0;
+	LrgEnvironment *environment = lrg_world3d_get_environment (world);
+	gfloat          ambient[3] = { 0.03f, 0.03f, 0.03f };
+	guint           i, k;
 
-	if (renderer == NULL || category != LRG_RENDER_CATEGORY_TRANSPARENT || lrg_world3d_renderer_is_depth_pass (renderer) || world == NULL || !ensure_shader (self))
+	if (self->ready == cloud->number && self->ready_source == source && memcmp (&self->ready_view, view, sizeof *view) == 0)
 		return;
-	g_array_set_size (self->puffs, 0);
-	lrg_particle_system_foreach_active (self->system, thin_out, self);
-	lights = lrg_world3d_get_lights (world);
+	self->ready = cloud->number;
+	self->ready_source = source;
+	self->ready_view = *view;
 	if (environment != NULL)
 	{
 		gfloat color[3], strong;
@@ -520,23 +514,60 @@ draw_smoke (const LrgRenderItem *item,
 		for (k = 0; k < 3; k++)
 			ambient[k] += color[k] * strong;
 	}
-	for (i = 0; i < self->puffs->len;)
+	g_array_set_size (self->puffs, 0);
+	g_array_append_vals (self->puffs, cloud->puffs, cloud->n_puffs);
+	for (i = 0; i < cloud->n_puffs; i++)
 	{
-		Puff *puff = &g_array_index (self->puffs, Puff, i);
+		SmokePuff *puff = &g_array_index (self->puffs, SmokePuff, i);
 
-		puff->away = -(view.m2 * puff->place[0] + view.m6 * puff->place[1] + view.m10 * puff->place[2] + view.m14);
+		puff->away = -(view->m2 * puff->place[0] + view->m6 * puff->place[1] + view->m10 * puff->place[2] + view->m14);
 		puff->thick *= 1.0f - sound_ease ((puff->away / self->reach - 0.8f) / 0.2f);
 		if (puff->thick < 0.003f || puff->away + puff->radius < 0.05f)
-		{
-			g_array_remove_index_fast (self->puffs, i);
-			continue;
-		}
-		light_puff (lights, ambient, puff);
-		i++;
+			/* no pixel of it is drawn */
+			puff->thick = puff->radius = 0.0f;
+		else
+			light_puff (lights, ambient, puff);
 	}
-	if (self->puffs->len == 0)
+	for (i = 0; i < cloud->n_groups; i++)
+		qsort (&g_array_index (self->puffs, SmokePuff, cloud->groups[i].first), cloud->groups[i].n, sizeof (SmokePuff), by_distance);
+	if (self->vbo_room < cloud->n_puffs)
+	{
+		if (self->vbo != 0)
+			rlUnloadVertexBuffer (self->vbo);
+		self->vbo_room = cloud->n_puffs + cloud->n_puffs / 2;
+		self->vbo = rlLoadVertexBuffer (NULL, (gint) (self->vbo_room * sizeof (SmokePuff)), TRUE);
+	}
+	rlUpdateVertexBuffer (self->vbo, self->puffs->data, (gint) (cloud->n_puffs * sizeof (SmokePuff)), 0);
+	self->deep = _lrg_scene_copy_take (&self->scene, source, MAX (rlGetFramebufferWidth (), 1), MAX (rlGetFramebufferHeight (), 1)) && self->scene.depth != 0;
+	rlEnableFramebuffer (source);
+	rlBindFramebuffer (0x8D40, source);
+}
+
+static void
+draw_smoke (const LrgRenderItem *item,
+            LrgRenderCategory    category,
+            gpointer             pass_data)
+{
+	const SmokeItem        *part = item->user_data;
+	const SmokeGroup       *group = &part->cloud->groups[part->group];
+	LrgTireSmokeComponent  *self = part->cloud->owner;
+	LrgWorld3DRenderer     *renderer = LRG_IS_WORLD3D_RENDERER (pass_data) ? LRG_WORLD3D_RENDERER (pass_data) : NULL;
+	LrgWorld3D             *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	g_autoptr(GPtrArray)    lights = NULL;
+	LrgLightSet            *set;
+	LrgLightSetFogLocations fog;
+	const Matrix            view = rlGetMatrixModelview ();
+	const Matrix            projection = rlGetMatrixProjection ();
+	gfloat                  sun[3] = { 0.0f, -1.0f, 0.0f }, way[3], bright[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat                  screen[4];
+	guint                   i, k;
+	gint                    unit = 0;
+
+	if (renderer == NULL || category != LRG_RENDER_CATEGORY_TRANSPARENT || lrg_world3d_renderer_is_depth_pass (renderer) || world == NULL || !ensure_shader (self))
 		return;
-	g_array_sort (self->puffs, by_distance);
+	lights = lrg_world3d_get_lights (world);
+	rlDrawRenderBatchActive ();
+	make_ready (self, part->cloud, world, lights, &view, rlGetActiveFramebuffer ());
 	for (i = 0; lights != NULL && i < lights->len; i++)
 	{
 		const LrgLight3DDesc *is = g_ptr_array_index (lights, i);
@@ -554,28 +585,16 @@ draw_smoke (const LrgRenderItem *item,
 	way[1] = -(view.m1 * sun[0] + view.m5 * sun[1] + view.m9 * sun[2]);
 	way[2] = -(view.m2 * sun[0] + view.m6 * sun[1] + view.m10 * sun[2]);
 
-	rlDrawRenderBatchActive ();
 	set = lrg_world3d_renderer_get_light_set (renderer);
-	source = rlGetActiveFramebuffer ();
 	screen[0] = (gfloat) MAX (rlGetFramebufferWidth (), 1);
 	screen[1] = (gfloat) MAX (rlGetFramebufferHeight (), 1);
-	screen[2] = _lrg_scene_copy_take (&self->scene, source, (gint) screen[0], (gint) screen[1]) && self->scene.depth != 0 ? 1.0f : 0.0f;
+	screen[2] = self->deep ? 1.0f : 0.0f;
 	screen[3] = set != NULL && lrg_light_set_get_output_linear (set) ? 1.0f : 0.0f;
-	rlEnableFramebuffer (source);
-	rlBindFramebuffer (0x8D40, source);
-	if (self->vbo_room < self->puffs->len)
-	{
-		if (self->vbo != 0)
-			rlUnloadVertexBuffer (self->vbo);
-		self->vbo_room = self->puffs->len + self->puffs->len / 2;
-		self->vbo = rlLoadVertexBuffer (NULL, (gint) (self->vbo_room * sizeof (Puff)), TRUE);
-	}
-	rlUpdateVertexBuffer (self->vbo, self->puffs->data, (gint) (self->puffs->len * sizeof (Puff)), 0);
 	rlEnableVertexArray (self->vao);
 	rlEnableVertexBuffer (self->vbo);
 	for (i = 0; i < 3; i++)
 	{
-		rlSetVertexAttribute (i, i < 2 ? 4 : 1, RL_FLOAT, FALSE, sizeof (Puff), (gint) i * 16);
+		rlSetVertexAttribute (i, i < 2 ? 4 : 1, RL_FLOAT, FALSE, sizeof (SmokePuff), (gint) (group->first * sizeof (SmokePuff) + i * 16));
 		rlEnableVertexAttribute (i);
 		rlSetVertexAttributeDivisor (i, 1);
 	}
@@ -598,34 +617,25 @@ draw_smoke (const LrgRenderItem *item,
 	rlEnableColorBlend ();
 	rlDisableBackfaceCulling ();
 	rlEnableVertexArray (self->vao);
-	rlDrawVertexArrayInstanced (0, 6, (gint) self->puffs->len);
+	rlDrawVertexArrayInstanced (0, 6, (gint) group->n);
 	rlDisableVertexArray ();
 	rlDisableTexture ();
 	rlEnableBackfaceCulling ();
-	rlEnableDepthMask ();
 	rlDisableShader ();
 }
 
-typedef struct
-{
-	gfloat low[3];
-	gfloat high[3];
-} Extent;
-
 static void
-stretch (const LrgParticle *particle,
-         gpointer           user_data)
+drop_item (gpointer data)
 {
-	Extent      *all = user_data;
-	const gfloat at[3] = { particle->position_x, particle->position_y, particle->position_z };
-	const gfloat radius = get_radius (particle);
-	guint        k;
+	SmokeItem *item = data;
 
-	for (k = 0; k < 3; k++)
+	if (g_atomic_int_dec_and_test (&item->cloud->held))
 	{
-		all->low[k] = MIN (all->low[k], at[k] - radius);
-		all->high[k] = MAX (all->high[k], at[k] + radius);
+		g_object_unref (item->cloud->owner);
+		g_free (item->cloud->puffs);
+		g_free (item->cloud);
 	}
+	g_free (item);
 }
 
 static void
@@ -634,31 +644,61 @@ lrg_tire_smoke_component_collect_render (LrgComponent  *component,
 {
 	LrgTireSmokeComponent *self = LRG_TIRE_SMOKE_COMPONENT (component);
 	LrgEntity3D           *entity = lrg_component_get_entity (component);
-	Extent                 all = { { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT }, { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT } };
-	LrgBoundingBox3D       box;
-	LrgRenderItem          item;
+	SmokeItem             *all;
+	SmokeCloud            *cloud;
+	gfloat                 eye[3];
+	guint                  i;
 
 	if (entity == NULL || !(self->density > 0.0f) || lrg_particle_system_get_active_count (self->system) == 0)
 		return;
-	lrg_particle_system_foreach_active (self->system, stretch, &all);
-	lrg_render_item_init_for_entity (&item, entity, component);
-	lrg_math3d_identity (item.world_matrix);
-	box.min.x = all.low[0];
-	box.min.y = all.low[1];
-	box.min.z = all.low[2];
-	box.max.x = all.high[0];
-	box.max.y = all.high[1];
-	box.max.z = all.high[2];
-	item.kind = LRG_RENDER_ITEM_CUSTOM;
-	item.flags = (LrgRenderItemFlags) (LRG_RENDER_ITEM_FLAG_TRANSPARENT | LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED);
-	item.sort_key = ((guint64) LRG_RENDER_ITEM_CUSTOM << 56) | 0x206u;
-	lrg_render_item_set_local_bounds (&item, &box);
-	if (!lrg_render_list_accepts (list, &item))
+	g_array_set_size (self->puffs, 0);
+	self->ready = 0;
+	lrg_particle_system_foreach_active (self->system, thin_out, self);
+	if (self->puffs->len == 0)
 		return;
-	item.draw_func = draw_smoke;
-	item.user_data = g_object_ref (self);
-	item.user_data_destroy = g_object_unref;
-	lrg_render_list_add (list, &item);
+	lrg_render_list_get_eye (list, eye);
+	cloud = g_new0 (SmokeCloud, 1);
+	cloud->held = 1;
+	cloud->owner = g_object_ref (self);
+	cloud->number = ++self->clouds;
+	cloud->n_puffs = self->puffs->len;
+	cloud->puffs = g_new (SmokePuff, cloud->n_puffs);
+	cloud->n_groups = smoke_share_out ((const SmokePuff *) (gpointer) self->puffs->data, cloud->n_puffs, cloud->puffs, cloud->groups);
+	for (i = 0; i < cloud->n_groups; i++)
+	{
+		SmokeGroup      *group = &cloud->groups[i];
+		LrgBoundingBox3D box;
+		LrgRenderItem    item;
+		SmokeItem       *part;
+
+		smoke_reach_out (group, eye);
+		lrg_render_item_init_for_entity (&item, entity, component);
+		lrg_math3d_identity (item.world_matrix);
+		box.min.x = group->low[0];
+		box.min.y = group->low[1];
+		box.min.z = group->low[2];
+		box.max.x = group->high[0];
+		box.max.y = group->high[1];
+		box.max.z = group->high[2];
+		item.kind = LRG_RENDER_ITEM_CUSTOM;
+		item.flags = (LrgRenderItemFlags) (LRG_RENDER_ITEM_FLAG_TRANSPARENT | LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED);
+		item.sort_key = ((guint64) LRG_RENDER_ITEM_CUSTOM << 56) | 0x206u;
+		lrg_render_item_set_local_bounds (&item, &box);
+		if (!lrg_render_list_accepts (list, &item))
+			continue;
+		part = g_new0 (SmokeItem, 1);
+		part->cloud = cloud;
+		part->group = i;
+		g_atomic_int_inc (&cloud->held);
+		item.draw_func = draw_smoke;
+		item.user_data = part;
+		item.user_data_destroy = drop_item;
+		lrg_render_list_add (list, &item);
+	}
+	/* ours */
+	all = g_new0 (SmokeItem, 1);
+	all->cloud = cloud;
+	drop_item (all);
 }
 
 /* ==========================================================================
@@ -793,7 +833,7 @@ lrg_tire_smoke_component_init (LrgTireSmokeComponent *self)
 	self->density = 1.0f;
 	self->max_puffs = 600;
 	self->reach = 300.0f;
-	self->puffs = g_array_new (FALSE, FALSE, sizeof (Puff));
+	self->puffs = g_array_new (FALSE, FALSE, sizeof (SmokePuff));
 	g_weak_ref_init (&self->air, NULL);
 	make_system (self);
 	lrg_prewarm_track (LRG_PREWARMABLE (self));

@@ -79,11 +79,12 @@ sweep (LrgEntity3D *car)
 | =max-puffs= | 16 to 10000 | 600 | the most puffs that all wheels of the vehicle have together |
 | =distance= | 1 to 10000 | 300 | m from the eye at which it is gone |
 
-- *When.* What a tire turns into heat is its load times how fast it slides. A tire smokes from 8 kW on and smokes all it can at 45 kW. A coupe on four locked wheels at 80 km/h makes some 65 kW with each front wheel. The tread needs a quarter of a second to get that hot, and as long to cool.
+- *When.* What a tire turns into heat is its load times how fast it slides. A tire smokes from 8 kW on and smokes all it can at 45 kW. A coupe on four locked wheels at 80 km/h makes up to 80 kW with each front wheel. The tread needs a quarter of a second to get that hot, and as long to cool.
 - *On what.* On firm and dry ground. Water cools the tread, and stones roll away under it. What grips little is taken for snow or gravel; say =firm: 1= for a =drive-surface3d= that is slippery and hard, as oil on asphalt.
 - *Where to.* A puff comes from behind the tire. A wheel that spins throws it back, a car that slides drags it along for a while. Then it goes with the air, rises slowly, grows and gets thinner, and is gone after 1.4 to 3.2 seconds.
 - *Wind.* The air is that of the =air-flow3d= of the level, where the car is. Without one it stands still.
 - *How it looks.* Each puff is a ball of thin smoke. How much of it lies before what is behind it decides how dense it is, so there is no line where it meets the ground or the car. The sun, the sky, lamps and fog are in it.
+- *Glass and lamps in it.* Puffs that lie within a metre of each other are drawn together (large ones within two or four), and each such group takes its own place in the order from far to near. So a tail lamp behind the smoke is veiled and a windscreen before it is clear. A car's smoke is at most 48 groups; when there are more, small ones join the nearest large one.
 - *The same each time.* The puffs are drawn from numbers that follow from the name of the entity. The same drive gives the same smoke, in a film too.
 
 All wheels share one [[file:../particles/index.org][particle system]]. You can add modules of your own to it:
@@ -120,6 +121,7 @@ make_it_fall (LrgTireSmokeComponent *smoke)
 - A piece that a tire goes over twice is darkened twice.
 - Marks belong to the vehicle: when it leaves the level they go with it.
 - Rubber on the ground does not change its grip.
+- Glass that stands in the middle of a group is before or after all of it. That can show with a very large pane in thin smoke.
 - Smoke throws no shadow, neither on the ground nor on itself, and the sun shines on it also behind a wall. A path traced still does not have it.
 - Smoke is not in the air of =air-flow3d=: nobody smells it, and it goes through walls.
 - Tires do not wear or heat up for good: the heat here is only for the smoke.
@@ -128,7 +130,7 @@ make_it_fall (LrgTireSmokeComponent *smoke)
 :PROPERTIES:
 :CUSTOM_ID: auto-marks-trouble
 :END:
-- No marks and no smoke: the aids keep the tires from sliding (=aids: none= to see it), or the =friction= of the ground is below 0.7, which counts as loose.
+- No marks and no smoke: the aids keep the tires from sliding (=aids: none= to see it), or the =friction= of the ground is below 0.7, which counts as loose. Ground that is slippery and still firm, such as wet paint, says so with =firm: 1= in its =drive-surface3d=.
 - No smoke: the car is too slow or too light for it. A small car at 30 km/h makes 10 kW a wheel. Print =lrg_tire_smoke_component_get_heat()=.
 - They end behind the car too soon: raise =max-pieces=.
 - Hardly to be seen: the ground is about as dark as rubber. That is so on fresh asphalt as well.

@@ -14,6 +14,8 @@
 #include <rlgl.h>
 #include <libregnum.h>
 
+#include "../src/automotive/lrg-tire-smoke-private.h"
+
 #define STEP (1.0f / 60.0f)
 #define RATE 48000
 #define W    320
@@ -953,6 +955,182 @@ test_smoke_wind (void)
 	g_assert_cmpfloat (aside[1], >, 0.8);
 }
 
+/* Every one of the @n puffs of @in is in one group and only there, and in its box. */
+static void
+check_groups (const SmokePuff  *in,
+              guint             n,
+              const SmokePuff  *out,
+              const SmokeGroup *groups,
+              guint             n_groups)
+{
+	g_autofree gboolean *seen = g_new0 (gboolean, n + 1);
+	guint                at = 0, i, j, k;
+
+	g_assert_cmpuint (n_groups, <=, SMOKE_GROUPS);
+	for (i = 0; i < n_groups; i++)
+	{
+		g_assert_cmpuint (groups[i].first, ==, at);
+		g_assert_cmpuint (groups[i].n, >, 0);
+		at += groups[i].n;
+		for (j = groups[i].first; j < at; j++)
+		{
+			/* its number is in the seed */
+			const guint which = (guint) out[j].seed;
+
+			g_assert_cmpuint (which, <, n);
+			g_assert_false (seen[which]);
+			seen[which] = TRUE;
+			g_assert_cmpmem (&out[j], sizeof (SmokePuff), &in[which], sizeof (SmokePuff));
+			for (k = 0; k < 3; k++)
+			{
+				g_assert_cmpfloat (out[j].place[k] - out[j].radius, >=, groups[i].low[k]);
+				g_assert_cmpfloat (out[j].place[k] + out[j].radius, <=, groups[i].high[k]);
+			}
+		}
+	}
+	g_assert_cmpuint (at, ==, n);
+}
+
+/* Puffs become groups that the renderer can put in order. */
+static void
+test_smoke_groups (void)
+{
+	static const guint    many[] = { 0, 1, 2, 47, 48, 49, 600, 3000 };
+	g_autoptr(GRand)      rand = g_rand_new_with_seed (46);
+	g_autofree SmokePuff *in = g_new0 (SmokePuff, 3000);
+	g_autofree SmokePuff *out = g_new0 (SmokePuff, 3000);
+	g_autofree SmokePuff *again = g_new0 (SmokePuff, 3000);
+	SmokeGroup            groups[SMOKE_GROUPS], twice[SMOKE_GROUPS];
+	const gfloat          eye[3] = { 0.0f, 1.0f, 50.0f };
+	guint                 round, size, n, i, k;
+
+	/* from a dense cloud to puffs that are all far from each other */
+	for (round = 0; round < 6; round++)
+		for (size = 0; size < G_N_ELEMENTS (many); size++)
+		{
+			const gdouble wide = 0.4 * pow (4.0, round);
+
+			for (i = 0; i < many[size]; i++)
+			{
+				for (k = 0; k < 3; k++)
+					in[i].place[k] = (gfloat) g_rand_double_range (rand, -wide, wide);
+				in[i].radius = (gfloat) g_rand_double_range (rand, 0.05, 2.0);
+				in[i].thick = (gfloat) g_rand_double (rand);
+				in[i].seed = (gfloat) i;
+			}
+			n = smoke_share_out (in, many[size], out, groups);
+			g_assert_true ((n == 0) == (many[size] == 0));
+			check_groups (in, many[size], out, groups, n);
+			/* the same puffs, the same groups */
+			g_assert_cmpuint (smoke_share_out (in, many[size], again, twice), ==, n);
+			g_assert_cmpmem (again, many[size] * sizeof (SmokePuff), out, many[size] * sizeof (SmokePuff));
+			g_assert_cmpmem (twice, n * sizeof (SmokeGroup), groups, n * sizeof (SmokeGroup));
+			/* and they are all in their boxes when these reach out to the eye */
+			for (i = 0; i < n; i++)
+				smoke_reach_out (&groups[i], eye);
+			check_groups (in, many[size], out, groups, n);
+		}
+
+	/* one group for what lies together, two for what does not, and small puffs apart from
+	 * the large ones among them */
+	memset (in, 0, 4 * sizeof (SmokePuff));
+	for (i = 0; i < 4; i++)
+	{
+		in[i].place[0] = 0.2f + 0.2f * (gfloat) i;
+		in[i].radius = 0.3f;
+		in[i].seed = (gfloat) i;
+	}
+	g_assert_cmpuint (smoke_share_out (in, 4, out, groups), ==, 1);
+	in[2].place[0] = 5.5f;
+	g_assert_cmpuint (smoke_share_out (in, 4, out, groups), ==, 2);
+	in[1].radius = 1.5f;
+	g_assert_cmpuint (smoke_share_out (in, 4, out, groups), ==, 3);
+
+	/* a box ends up with its middle a radius nearer to the eye */
+	in[0].place[0] = 0.0f;
+	g_assert_cmpuint (smoke_share_out (in, 1, out, groups), ==, 1);
+	smoke_reach_out (&groups[0], eye);
+	{
+		gfloat far = 0.0f;
+
+		for (k = 0; k < 3; k++)
+			far += powf (0.5f * (groups[0].low[k] + groups[0].high[k]) - eye[k], 2.0f);
+		g_assert_cmpfloat_with_epsilon (sqrtf (far), sqrtf (1.0f + 2500.0f) - 0.3f, 1e-3f);
+	}
+	/* never beyond an eye in it, nor when the eye is its middle */
+	smoke_reach_out (&groups[0], in[0].place);
+	g_assert_true (isfinite (groups[0].low[0]) && isfinite (groups[0].high[2]));
+}
+
+/* What the renderer gets of a car that smokes: items that together have each puff once. */
+static void
+test_smoke_items (void)
+{
+	Road                     road;
+	g_autoptr(LrgRenderList) list = lrg_render_list_new ();
+	g_autoptr(LrgCamera3D)   camera = lrg_camera3d_new ();
+	const SmokeCloud        *cloud = NULL;
+	guint                    items = 0, puffs = 0, i, k;
+	gfloat                   nearest = G_MAXFLOAT, farthest = 0.0f, at[3];
+	gboolean                 got[SMOKE_GROUPS] = { FALSE };
+
+	open_road (&road, "", "", smokes);
+	reach (&road, 20.0f);
+	g_object_set (road.is, "throttle", 0.0f, "brake", 1.0f, NULL);
+	play (&road, 60);
+	lrg_world3d_set_frustum_culling (road.world, FALSE);
+	lrg_entity3d_get_world_position (road.entity, at);
+	lrg_camera3d_set_position_xyz (camera, at[0] - 25.0f, 1.5f, 5.0f);
+	lrg_camera3d_set_target_xyz (camera, at[0], 0.5f, 0.0f);
+	lrg_world3d_collect_render (road.world, LRG_CAMERA (camera), list);
+	for (i = 0; i < lrg_render_list_get_n_items (list, LRG_RENDER_CATEGORY_TRANSPARENT); i++)
+	{
+		const LrgRenderItem *item = lrg_render_list_get_item (list, LRG_RENDER_CATEGORY_TRANSPARENT, i);
+		const SmokeItem     *part = item->user_data;
+		const SmokeGroup    *group;
+		guint                j;
+
+		if (item->component != LRG_COMPONENT (road.smoke))
+			continue;
+		g_assert_true (cloud == NULL || cloud == part->cloud);
+		cloud = part->cloud;
+		g_assert_cmpuint (part->group, <, cloud->n_groups);
+		g_assert_false (got[part->group]);
+		got[part->group] = TRUE;
+		group = &cloud->groups[part->group];
+		for (j = group->first; j < group->first + group->n; j++)
+		{
+			const SmokePuff *puff = &cloud->puffs[j];
+
+			g_assert_cmpfloat (puff->place[0] - puff->radius, >=, item->bounds.min.x);
+			g_assert_cmpfloat (puff->place[0] + puff->radius, <=, item->bounds.max.x);
+			g_assert_cmpfloat (puff->place[1] - puff->radius, >=, item->bounds.min.y);
+			g_assert_cmpfloat (puff->place[1] + puff->radius, <=, item->bounds.max.y);
+			g_assert_cmpfloat (puff->place[2] - puff->radius, >=, item->bounds.min.z);
+			g_assert_cmpfloat (puff->place[2] + puff->radius, <=, item->bounds.max.z);
+		}
+		puffs += group->n;
+		items++;
+		nearest = MIN (nearest, item->view_depth);
+		farthest = MAX (farthest, item->view_depth);
+	}
+	g_assert_nonnull (cloud);
+	/* never more than the cap, and spread out in depth */
+	g_assert_cmpuint (items, >, 3);
+	g_assert_cmpuint (items, <=, SMOKE_GROUPS);
+	g_assert_cmpuint (items, ==, cloud->n_groups);
+	g_assert_cmpuint (puffs, ==, cloud->n_puffs);
+	g_assert_cmpfloat (farthest - nearest, >, 1.0f);
+	for (k = 0; k < cloud->n_groups; k++)
+		g_assert_true (got[k]);
+	/* those that are not drawn are the ones too thin to see */
+	g_assert_cmpuint (puffs, <=, count_puffs (&road));
+	g_assert_cmpuint (puffs * 2, >, count_puffs (&road));
+	/* the list may outlive the car */
+	close_road (&road);
+	lrg_render_list_clear (list);
+}
+
 /* The car goes while it smokes. */
 static void
 test_smoke_goes (void)
@@ -1223,6 +1401,8 @@ main (int    argc,
 	g_test_add_func ("/vehicle-effects/marks/seen", test_marks_seen);
 	g_test_add_func ("/vehicle-effects/smoke/heat", test_smoke_heat);
 	g_test_add_func ("/vehicle-effects/smoke/wind", test_smoke_wind);
+	g_test_add_func ("/vehicle-effects/smoke/groups", test_smoke_groups);
+	g_test_add_func ("/vehicle-effects/smoke/items", test_smoke_items);
 	g_test_add_func ("/vehicle-effects/smoke/goes", test_smoke_goes);
 	g_test_add_func ("/vehicle-effects/smoke/seen", test_smoke_seen);
 	g_test_add_func ("/vehicle-effects/asked", test_asked);
