@@ -1,0 +1,150 @@
+#+title: Vehicle files
+#+description: *.vehicle.yaml: what a vehicle is, in a file, and LrgMotorVehicleDef that reads it
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-29T19:30:00-05:00
+#+updated: 2026-12-29T19:30:00-05:00
+#+version: 0.1
+
+* Vehicle files
+:PROPERTIES:
+:CUSTOM_ID: auto-file
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Vehicle files
+#+end_quote
+
+A =*.vehicle.yaml= says what a vehicle is: its axles, engine, gearbox, mass and aids. =LrgMotorVehicleDef= reads it. Since 0.46.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-file-quick
+:END:
+Little is needed. This is a car that drives:
+
+#+begin_src yaml
+version: 1
+name: Small car
+mass: 1180                 # kg, with everything
+center: [0.22, 0.52, 0]    # m from the origin to the balance point
+engine: {displacement: 1.4, peak_torque: [200, 2500], peak_power: [92, 5000]}
+gearbox: {kind: automatic}
+axles:
+  - {along: 1.28, tire: 195/65R15, driven: true}
+  - {along: -1.28, tire: 195/65R15}
+#+end_src
+
+#+begin_src c
+static LrgMotorVehicle *
+put_on_wheels (const gchar       *path,
+               LrgDynamicsWorld  *world,
+               guint              body,
+               GError           **error)
+{
+	g_autoptr(LrgMotorVehicleDef) def = lrg_motor_vehicle_def_new_from_file (path, error);
+	g_autoptr(LrgMotorVehicle)    car = NULL;
+	LrgMotorVehicleSpec           spec;
+	LrgDriveAidsSpec              aids;
+
+	if (def == NULL || !lrg_motor_vehicle_def_prepare_body (def, world, body, error))
+		return NULL;
+	lrg_motor_vehicle_def_get_spec (def, &spec);
+	lrg_motor_vehicle_def_get_aids (def, &aids);
+	car = lrg_motor_vehicle_new (&spec, error);
+	if (car == NULL || !lrg_motor_vehicle_attach (car, world, body, error))
+		return NULL;
+	lrg_drive_aids_set_spec (lrg_motor_vehicle_get_aids (car), &aids, NULL);
+	return g_steal_pointer (&car);
+}
+#+end_src
+
+** How it is read
+:PROPERTIES:
+:CUSTOM_ID: auto-file-order
+:END:
+Some keys make a whole part: the size of a tire, the peaks of an engine, the kind of a gearbox or suspension, =hertz= for all springs. All other keys are single numbers, and *a single number has the last word*, wherever it stands. So =tire: {size: 195/65R15, friction: 0.7}= is that tire with less grip, and =suspension: {rate: 30000}= is that spring although =hertz= fitted the others.
+
+A key that is not known is an error, and so is a number that cannot be. The message names the place: =car.vehicle.yaml: /axles[1]/tire: "big" is not a size of a tire=.
+
+** The vehicle
+:PROPERTIES:
+:CUSTOM_ID: auto-file-vehicle
+:END:
+| Key | Unit | Without it | |
+|-----+------+------------+--|
+| =version= | | 1 | of the format |
+| =name= | | none | what people call it |
+| =mass= | kg | needed | 10 to 1000000, with wheels, engine and all |
+| =center= | m | needed | [ahead, up, right] from the origin of the body to its balance point |
+| =inertia= | kg m² | that of a box | [about X, about Y, about Z] |
+| =hertz= | 1/s | 1.4 | how often each axle swings; fits all springs to the mass. 0: springs stay as they are |
+| =transverse= | | true | the engine lies across |
+| =engine=, =gearbox=, =centre_split=, =axles=, =aids= | | | below |
+| =low_ratio= | | 0: none | how many times slower the low range is |
+| =shaft_inertia= | kg m² | 0.02 | of each shaft behind the gearbox |
+| =steer_time= | s | 0.8 | from one stop to the other |
+| =ackermann= | | 0.6 | 0: both wheels turn alike; 1: each to where the car turns about |
+| =drag_area= | m² | 0.65 | its front by its drag coefficient |
+| =lift_front=, =lift_rear= | m² | 0.04, 0.10 | less than 0 presses it down |
+| =tank= | l | 50 | |
+
+** =engine=
+:PROPERTIES:
+:CUSTOM_ID: auto-file-engine
+:END:
+| Key | Unit | |
+|-----+------+--|
+| =kind= | | =petrol= or =diesel= |
+| =displacement= | l | |
+| =peak_torque= | [N m, turns a minute] | with =peak_power= and =displacement=: the whole engine is made to fit |
+| =peak_power= | [kW, turns a minute] | |
+| =curve_rpm=, =curve_torque= | | the curve itself; two lists of one length |
+| every other field of =LrgCombustionSpec= | | see [[file:engine.org][Engines]] |
+
+** =gearbox=
+:PROPERTIES:
+:CUSTOM_ID: auto-file-gearbox
+:END:
+=kind= is =manual=, =automatic=, =dual-clutch=, =sequential= or =single=. The gearbox is fitted to the engine: when it shifts, how much its clutch holds. =forward= and =reverse= are lists of ratios. Every other field of =LrgGearboxSpec= can be given too, see [[file:gearbox.org][Gearboxes]].
+
+** =axles=
+:PROPERTIES:
+:CUSTOM_ID: auto-file-axles
+:END:
+A list from the front to the back, 1 to 8. Only =along= is needed. The keys are the fields in [[file:vehicle.org::#auto-vehicle-axles][Vehicles]], with these differences:
+
+- =tire= is a size as printed on a tire (=195/65R15=, =LT265/70R17=, =35x12.5R17=), or a mapping with =size= and the fields of [[file:tires.org][Tires]].
+- =suspension= is a mapping with =kind= (=independent= or =solid=), =spring= (=coil=, =leaf=, =torsion=, =air=) and the fields of [[file:suspension.org][Suspension]].
+- =sharing= has =kind= (=open=, =limited=, =locked=), =most=, =preload= and =bias=. =centre_split= of the vehicle has the same keys, and =coupling= as another kind.
+- No axle is driven unless it says =driven: true=.
+- The first axle steers, brakes and rolls like the front of a small car, all others like its back. A truck has to say more.
+
+** =aids=
+:PROPERTIES:
+:CUSTOM_ID: auto-file-aids
+:END:
+The fields of [[file:aids.org][Driver aids]]. *All of them are on* unless the file says something else. =aids: {anti_lock: false, traction: false, stability: false, launch: false, steer_help: 0}= has none.
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: auto-file-c
+:END:
+| Function | |
+|----------+--|
+| =lrg_motor_vehicle_def_new_from_file()=, =_new_from_data()= | reads one; =LRG_MOTOR_VEHICLE_ERROR_FILE= |
+| =lrg_motor_vehicle_def_get_name()=, =_get_spec()=, =_get_aids()=, =_get_mass()= | what is in it |
+| =lrg_motor_vehicle_def_prepare_body()= | gives a body its mass, balance point and inertia |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: auto-file-limits
+:END:
+- It can be read but not written yet.
+- The inertia of a box is a guess: give your own when you know it. A car with its engine in the middle has less about Y.
+- There is no way yet to take over another file and change a few numbers.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-file-see
+:END:
+- [[file:vehicle.org][Vehicles]]

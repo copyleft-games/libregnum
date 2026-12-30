@@ -1,0 +1,1287 @@
+/* lrg-motor-vehicle-component.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * It takes part in the physics of the level after the bodies: before a step it sees to it
+ * that its body is there and is on wheels, after it it remembers where the wheels are,
+ * beside the body, and for each picture it puts their entities between the last two
+ * places, as the body is.  Where wheels are drawn never comes back into the simulation.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "../core/lrg-data-folders-private.h"
+#include "../core/lrg-math3d.h"
+#include "../physics/lrg-dynamics-private.h"
+#include "../replay/lrg-sim-stateful.h"
+#include "../replay/lrg-state-buffer.h"
+#include "../save/lrg-save-context.h"
+#include "../save/lrg-saveable.h"
+#include "../world3d/components/lrg-rigid-body-component.h"
+#include "../world3d/lrg-entity3d.h"
+#include "../world3d/lrg-world3d-physics-private.h"
+#include "../world3d/lrg-world3d.h"
+#include "lrg-motor-vehicle-component.h"
+
+#define STATE_VERSION 1
+#define WHEELS        (LRG_MOTOR_VEHICLE_AXLES * 2)
+/* turns of a steering wheel by those of the front wheels, as in common cars */
+#define STEERING_RATIO 15.0
+
+/* where a wheel is, beside the body */
+typedef struct
+{
+	gfloat  at[3];
+	gfloat  turn[4];
+	gdouble rolled;
+} Place;
+
+typedef struct
+{
+	LrgEntity3D *hub;           /* weak */
+	LrgEntity3D *wheel;         /* weak */
+	Place        before;
+	Place        now;
+} Look;
+
+struct _LrgMotorVehicleComponent
+{
+	LrgComponent        parent_instance;
+
+	gchar              *path;
+	gchar              *aids;
+	LrgVehiclePreset    preset;
+	gboolean            running;
+	LrgMotorControls    controls;
+	LrgGearboxMode      mode;
+
+	LrgMotorVehicleDef *def;
+	LrgMotorVehicle    *vehicle;
+	gboolean            tried;       /* its file, and it cannot be read */
+	gboolean            begun;       /* it has been on wheels */
+	guint               refused;     /* a body that cannot have any */
+	guint               asked;       /* generation of the switches */
+	gboolean            asked_once;
+
+	LrgWorld3D         *home;        /* while in it */
+	Look                looks[WHEELS];
+	LrgEntity3D        *column;      /* weak: the steering wheel */
+	gfloat              column_rest[4];
+	gdouble             steer[2];    /* of the front, before and now */
+	gboolean            looked;      /* for its entities */
+	gboolean            placed;
+
+	gchar              *save_id;
+	GBytes             *saved;       /* waits for the body to be there */
+};
+
+struct _LrgDriveSurfaceComponent
+{
+	LrgComponent parent_instance;
+	gfloat       friction;
+	gfloat       slide_friction;
+	gfloat       wetness;
+};
+
+static void lrg_motor_vehicle_component_saveable_init (LrgSaveableInterface *iface);
+static void lrg_motor_vehicle_component_stateful_init (LrgSimStatefulInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgMotorVehicleComponent, lrg_motor_vehicle_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_motor_vehicle_component_saveable_init)
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, lrg_motor_vehicle_component_stateful_init))
+G_DEFINE_FINAL_TYPE (LrgDriveSurfaceComponent, lrg_drive_surface_component, LRG_TYPE_COMPONENT)
+
+enum
+{
+	PROP_0,
+	PROP_VEHICLE_PATH,
+	PROP_SYSTEMS,
+	PROP_AIDS,
+	PROP_RUNNING,
+	PROP_MODE,
+	PROP_THROTTLE,
+	PROP_BRAKE,
+	PROP_CLUTCH,
+	PROP_STEER,
+	PROP_HAND_BRAKE,
+	PROP_IGNITION,
+	PROP_STARTER,
+	PROP_SPEED,
+	PROP_RPM,
+	PROP_GEAR,
+	PROP_FUEL,
+	N_PROPS
+};
+
+enum
+{
+	SURFACE_PROP_0,
+	SURFACE_PROP_FRICTION,
+	SURFACE_PROP_SLIDE_FRICTION,
+	SURFACE_PROP_WETNESS,
+	N_SURFACE_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
+static GParamSpec *surface_properties[N_SURFACE_PROPS];
+
+/* ==========================================================================
+ * The ground
+ * ========================================================================== */
+
+static void
+feel_surface (LrgMotorVehicle *vehicle,
+              const LrgRayHit *hit,
+              LrgMotorGround  *ground,
+              gpointer         user_data)
+{
+	LrgMotorVehicleComponent *self = user_data;
+	LrgEntity3D              *entity = self->home != NULL ? lrg_world3d_find_body_entity (self->home, hit->body) : NULL;
+
+	(void) vehicle;
+	for (; entity != NULL; entity = lrg_entity3d_get_parent (entity))
+	{
+		LrgComponent *is = lrg_entity3d_get_component (entity, LRG_TYPE_DRIVE_SURFACE_COMPONENT);
+
+		if (is == NULL || !lrg_component_get_enabled (is))
+			continue;
+		ground->friction = (gdouble) LRG_DRIVE_SURFACE_COMPONENT (is)->friction;
+		ground->slide_friction = (gdouble) LRG_DRIVE_SURFACE_COMPONENT (is)->slide_friction;
+		ground->wetness = (gdouble) LRG_DRIVE_SURFACE_COMPONENT (is)->wetness;
+		return;
+	}
+}
+
+/* ==========================================================================
+ * The vehicle
+ * ========================================================================== */
+
+static void
+let_go (LrgMotorVehicleComponent *self)
+{
+	if (self->vehicle != NULL)
+		lrg_motor_vehicle_detach (self->vehicle);
+	self->refused = LRG_PHYSICS_NO_BODY;
+	self->placed = FALSE;
+}
+
+/* "hatchback" is one of the vehicles that come with the engine or the game */
+static gchar *
+find_file (const gchar *path)
+{
+	g_autoptr(GPtrArray) folders = NULL;
+	g_autofree gchar    *name = NULL;
+	guint                i;
+
+	if (strpbrk (path, "./\\") != NULL)
+		return g_strdup (path);
+	folders = _lrg_data_folders ("LRG_VEHICLE_PATH", "vehicles");
+	name = g_strconcat (path, ".vehicle.yaml", NULL);
+	for (i = 0; i < folders->len; i++)
+	{
+		g_autofree gchar *file = g_build_filename (g_ptr_array_index (folders, i), path, name, NULL);
+
+		if (g_file_test (file, G_FILE_TEST_IS_REGULAR))
+			return g_steal_pointer (&file);
+	}
+	return g_strdup (name);
+}
+
+/* The aids of the file, or those that the level names. */
+static void
+give_aids (LrgMotorVehicleComponent *self)
+{
+	LrgDriveAidsSpec  aids;
+	g_auto(GStrv)     names = NULL;
+	g_autoptr(GError) error = NULL;
+	guint             i;
+
+	if (self->vehicle == NULL)
+		return;
+	lrg_motor_vehicle_def_get_aids (self->def, &aids);
+	if (self->aids != NULL && *self->aids != '\0')
+	{
+		const gdouble help = aids.steer_help;
+
+		aids.anti_lock = aids.traction = aids.stability = aids.launch = FALSE;
+		aids.steer_help = 0.0;
+		names = g_strsplit_set (self->aids, ", ", -1);
+		for (i = 0; names[i] != NULL; i++)
+		{
+			const gchar   *name = names[i];
+			const gboolean all = g_str_equal (name, "all");
+
+			aids.anti_lock |= all || g_str_equal (name, "anti-lock");
+			aids.traction |= all || g_str_equal (name, "traction");
+			aids.stability |= all || g_str_equal (name, "stability");
+			aids.launch |= all || g_str_equal (name, "launch");
+			if (all || g_str_equal (name, "steer-help"))
+				aids.steer_help = help > 0.0 ? help : 1.0;
+			else if (*name != '\0' && !g_str_equal (name, "none") && !g_str_equal (name, "anti-lock") && !g_str_equal (name, "traction") &&
+			         !g_str_equal (name, "stability") && !g_str_equal (name, "launch"))
+				g_warning ("motor-vehicle3d: there is no aid '%s'", name);
+		}
+	}
+	if (!lrg_drive_aids_set_spec (lrg_motor_vehicle_get_aids (self->vehicle), &aids, &error))
+		g_warning ("motor-vehicle3d: %s", error->message);
+}
+
+/* What is simulated: asked again when anybody has said something else. */
+static void
+ask_switches (LrgMotorVehicleComponent *self)
+{
+	GObject             *thing = (GObject *) lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgMotorVehicleSpec  spec;
+	gboolean             fuel, wears, warms;
+	guint                i;
+
+	if (self->vehicle == NULL || (self->asked_once && self->asked == lrg_substance_parts_get_generation ()))
+		return;
+	fuel = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_FUEL);
+	wears = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_TIRE_WEAR);
+	warms = lrg_vehicle_system_is_on (thing, self->preset, LRG_VEHICLE_SYSTEM_TIRE_HEAT);
+	lrg_motor_vehicle_set_uses_fuel (self->vehicle, fuel);
+	lrg_motor_vehicle_get_spec (self->vehicle, &spec);
+	for (i = 0; i < spec.n_axles * 2; i++)
+	{
+		LrgTire *tire = lrg_motor_vehicle_get_tire (self->vehicle, i / 2, i % 2);
+
+		lrg_tire_set_wears (tire, wears);
+		lrg_tire_set_warms (tire, warms);
+	}
+	/* asking makes switches known, which counts as saying something */
+	self->asked = lrg_substance_parts_get_generation ();
+	self->asked_once = TRUE;
+}
+
+static gboolean
+ensure_vehicle (LrgMotorVehicleComponent *self)
+{
+	g_autoptr(GError)   error = NULL;
+	LrgMotorVehicleSpec spec;
+
+	if (self->vehicle != NULL)
+		return TRUE;
+	if (self->def == NULL && self->path != NULL && *self->path != '\0' && !self->tried)
+	{
+		g_autofree gchar *file = find_file (self->path);
+
+		self->tried = TRUE;
+		self->def = lrg_motor_vehicle_def_new_from_file (file, &error);
+		if (self->def == NULL)
+			g_warning ("motor-vehicle3d: %s", error->message);
+	}
+	if (self->def == NULL)
+		return FALSE;
+	lrg_motor_vehicle_def_get_spec (self->def, &spec);
+	self->vehicle = lrg_motor_vehicle_new (&spec, &error);
+	if (self->vehicle == NULL)
+	{
+		/* a file that was read has been checked, so this does not happen */
+		g_warning ("motor-vehicle3d: %s", error->message);
+		g_clear_object (&self->def);
+		return FALSE;
+	}
+	self->begun = FALSE;
+	self->asked_once = FALSE;
+	lrg_motor_vehicle_set_ground_func (self->vehicle, feel_surface, self, NULL);
+	lrg_gearbox_set_mode (lrg_motor_vehicle_get_gearbox (self->vehicle), self->mode);
+	give_aids (self);
+	return TRUE;
+}
+
+static void
+forget_vehicle (LrgMotorVehicleComponent *self)
+{
+	let_go (self);
+	g_clear_object (&self->vehicle);
+	g_clear_object (&self->def);
+	self->tried = FALSE;
+}
+
+/* ==========================================================================
+ * Its entities
+ * ========================================================================== */
+
+static LrgEntity3D *
+find_part (LrgEntity3D *entity,
+           const gchar *what,
+           guint        axle,
+           guint        n_axles,
+           guint        side)
+{
+	const gchar      *word = side == 0 ? "left" : "right";
+	const gchar      *row = axle == 0 ? "front" : axle == n_axles - 1 ? "rear" : NULL;
+	g_autofree gchar *numbered = g_strdup_printf ("%s-%u-%s", what, axle + 1, word);
+	g_autofree gchar *named = row != NULL ? g_strdup_printf ("%s-%s-%s", what, row, word) : NULL;
+	LrgEntity3D      *found = lrg_entity3d_find_child (entity, numbered, TRUE);
+
+	return found != NULL || named == NULL ? found : lrg_entity3d_find_child (entity, named, TRUE);
+}
+
+static void
+drop_looks (LrgMotorVehicleComponent *self)
+{
+	guint i;
+
+	for (i = 0; i < WHEELS; i++)
+	{
+		g_clear_weak_pointer (&self->looks[i].hub);
+		g_clear_weak_pointer (&self->looks[i].wheel);
+	}
+	g_clear_weak_pointer (&self->column);
+	self->looked = self->placed = FALSE;
+}
+
+static void
+find_looks (LrgMotorVehicleComponent *self,
+            LrgEntity3D              *entity,
+            guint                     n_axles)
+{
+	guint i;
+
+	if (self->looked)
+		return;
+	self->looked = TRUE;
+	for (i = 0; i < n_axles * 2; i++)
+	{
+		g_set_weak_pointer (&self->looks[i].hub, find_part (entity, "hub", i / 2, n_axles, i % 2));
+		g_set_weak_pointer (&self->looks[i].wheel, find_part (entity, "wheel", i / 2, n_axles, i % 2));
+	}
+	g_set_weak_pointer (&self->column, lrg_entity3d_find_child (entity, "steering-wheel", TRUE));
+	if (self->column != NULL)
+		lrg_entity3d_get_rotation (self->column, self->column_rest);
+}
+
+/* Where the wheels are after a step, beside the body. */
+static void
+remember_places (LrgMotorVehicleComponent *self,
+                 LrgDynamicsWorld         *physics,
+                 guint                     body)
+{
+	LrgMotorWheel wheel;
+	gfloat        at[3], turn[4], back[4], away[3];
+	guint         i, k;
+
+	if (!lrg_dynamics_world_get_position (physics, body, at, NULL) || !lrg_dynamics_world_get_orientation (physics, body, turn, NULL))
+		return;
+	lrg_math3d_quat_invert (turn, back);
+	for (i = 0; i < WHEELS && lrg_motor_vehicle_get_wheel (self->vehicle, i / 2, i % 2, &wheel); i++)
+	{
+		Look *look = &self->looks[i];
+
+		look->before = look->now;
+		for (k = 0; k < 3; k++)
+			away[k] = wheel.position[k] - at[k];
+		lrg_math3d_quat_rotate_vector (back, away, look->now.at);
+		lrg_math3d_quat_multiply (back, wheel.orientation, look->now.turn);
+		look->now.rolled = wheel.turned;
+		if (!self->placed)
+			look->before = look->now;
+		if (i == 0)
+		{
+			self->steer[0] = self->placed ? self->steer[1] : wheel.steer;
+			self->steer[1] = wheel.steer;
+		}
+	}
+	self->placed = TRUE;
+}
+
+static void
+put_looks (LrgMotorVehicleComponent *self,
+           LrgEntity3D              *entity,
+           gfloat                    alpha)
+{
+	static const gfloat axle[3] = { 0.0f, 0.0f, -1.0f }, column[3] = { 0.0f, 1.0f, 0.0f };
+	gfloat              at[3], turn[4], roll[4];
+	guint               i, k;
+
+	lrg_entity3d_get_world_position (entity, at);
+	lrg_entity3d_get_world_rotation (entity, turn);
+	for (i = 0; i < WHEELS; i++)
+	{
+		const Look *look = &self->looks[i];
+		gfloat      away[3], place[3], beside[4], whole[4], rolling[4];
+		gdouble     rolled;
+
+		if (look->hub == NULL && look->wheel == NULL)
+			continue;
+		for (k = 0; k < 3; k++)
+			away[k] = look->before.at[k] + (look->now.at[k] - look->before.at[k]) * alpha;
+		lrg_math3d_quat_rotate_vector (turn, away, place);
+		for (k = 0; k < 3; k++)
+			place[k] += at[k];
+		lrg_math3d_quat_slerp (look->before.turn, look->now.turn, alpha, beside);
+		lrg_math3d_quat_multiply (turn, beside, whole);
+		if (look->hub != NULL)
+		{
+			lrg_entity3d_set_world_position (look->hub, place);
+			lrg_entity3d_set_world_rotation (look->hub, whole);
+		}
+		if (look->wheel == NULL)
+			continue;
+		rolled = look->before.rolled + (look->now.rolled - look->before.rolled) * (gdouble) alpha;
+		lrg_math3d_quat_from_axis_angle (axle, (gfloat) fmod (rolled, 2.0 * G_PI), roll);
+		lrg_math3d_quat_multiply (whole, roll, rolling);
+		lrg_entity3d_set_world_position (look->wheel, place);
+		lrg_entity3d_set_world_rotation (look->wheel, rolling);
+	}
+	if (self->column != NULL)
+	{
+		gfloat turned[4];
+
+		/* its axis points at the driver, for whom to the right is with the clock */
+		lrg_math3d_quat_from_axis_angle (column, (gfloat) (-STEERING_RATIO * (self->steer[0] + (self->steer[1] - self->steer[0]) * (gdouble) alpha)), roll);
+		lrg_math3d_quat_multiply (self->column_rest, roll, turned);
+		lrg_entity3d_set_rotation (self->column, turned);
+	}
+}
+
+/* ==========================================================================
+ * In the physics of a level
+ * ========================================================================== */
+
+static LrgRigidBodyComponent *
+find_body (LrgMotorVehicleComponent *self,
+           guint                    *id)
+{
+	LrgEntity3D           *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgRigidBodyComponent *body = NULL;
+
+	*id = LRG_PHYSICS_NO_BODY;
+	if (entity != NULL && lrg_component_get_enabled (LRG_COMPONENT (self)))
+		body = (LrgRigidBodyComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
+	if (body != NULL)
+		*id = lrg_rigid_body_component_get_body_id (body);
+	return body;
+}
+
+static gboolean lrg_motor_vehicle_component_load_state (LrgSimStateful *stateful, LrgStateBuffer *buffer, GError **error);
+
+/* Puts @body on the wheels.  When it is only another body of the same vehicle, the
+ * wheels, the engine and all go on as they were. */
+static gboolean
+take_body (LrgMotorVehicleComponent *self,
+           LrgDynamicsWorld         *physics,
+           guint                     body)
+{
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgStateBuffer) was = NULL;
+
+	if (self->begun)
+	{
+		was = lrg_state_buffer_new ();
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->vehicle), was);
+	}
+	if (!lrg_motor_vehicle_def_prepare_body (self->def, physics, body, &error) || !lrg_motor_vehicle_attach (self->vehicle, physics, body, &error))
+	{
+		g_warning ("motor-vehicle3d: %s", error->message);
+		return FALSE;
+	}
+	if (was != NULL && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->vehicle), was, &error))
+	{
+		g_warning ("motor-vehicle3d: %s", error->message);
+		g_clear_error (&error);
+	}
+	if (!self->begun && self->running)
+		(void) lrg_motor_vehicle_start (self->vehicle);
+	self->begun = TRUE;
+	self->placed = FALSE;
+	return TRUE;
+}
+
+static void
+put_saved (LrgMotorVehicleComponent *self)
+{
+	g_autoptr(GBytes)         saved = g_steal_pointer (&self->saved);
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (saved);
+	g_autoptr(GError)         error = NULL;
+
+	if (!lrg_motor_vehicle_component_load_state (LRG_SIM_STATEFUL (self), buffer, &error))
+		g_warning ("motor-vehicle3d: what was saved does not fit: %s", error->message);
+}
+
+static void
+client_physics_changed (GObject          *client,
+                        LrgDynamicsWorld *before,
+                        LrgDynamicsWorld *now)
+{
+	(void) before;
+	(void) now;
+	let_go (LRG_MOTOR_VEHICLE_COMPONENT (client));
+}
+
+static void
+client_pre_step (GObject          *client,
+                 LrgDynamicsWorld *physics,
+                 gfloat            dt)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (client);
+	LrgDynamicsWorld         *has = NULL;
+	guint                     body;
+
+	(void) dt;
+	(void) find_body (self, &body);
+	if (body == LRG_PHYSICS_NO_BODY)
+	{
+		let_go (self);
+		return;
+	}
+	if (body == self->refused || !ensure_vehicle (self))
+		return;
+	if ((lrg_motor_vehicle_get_body (self->vehicle, &has) != body || has != physics) && !take_body (self, physics, body))
+	{
+		/* said once; another body may be better */
+		self->refused = body;
+		return;
+	}
+	if (self->saved != NULL)
+		put_saved (self);
+	ask_switches (self);
+	lrg_motor_vehicle_set_controls (self->vehicle, &self->controls);
+}
+
+static void
+client_post_step (GObject          *client,
+                  LrgDynamicsWorld *physics,
+                  gfloat            dt)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (client);
+	guint                     body;
+
+	(void) dt;
+	if (self->vehicle == NULL)
+		return;
+	body = lrg_motor_vehicle_get_body (self->vehicle, NULL);
+	if (body != LRG_PHYSICS_NO_BODY)
+		remember_places (self, physics, body);
+}
+
+static void
+client_interpolate (GObject          *client,
+                    LrgDynamicsWorld *physics,
+                    gfloat            alpha)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (client);
+	LrgEntity3D              *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgRigidBodyComponent    *body;
+	LrgMotorVehicleSpec       spec;
+	guint                     id;
+
+	(void) physics;
+	if (!self->placed || entity == NULL)
+		return;
+	if (!self->looked)
+	{
+		lrg_motor_vehicle_get_spec (self->vehicle, &spec);
+		find_looks (self, entity, spec.n_axles);
+	}
+	body = find_body (self, &id);
+	put_looks (self, entity, body != NULL && !lrg_rigid_body_component_get_interpolate (body) ? 1.0f : alpha);
+}
+
+static const LrgPhysicsClientClass vehicle_client = {
+	client_physics_changed,
+	client_pre_step,
+	client_post_step,
+	client_interpolate
+};
+
+static void
+lrg_motor_vehicle_component_world_entered (LrgComponent *component,
+                                           LrgWorld3D   *world)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (component);
+
+	self->home = world;
+	/* after the bodies and whatever holds on to them */
+	_lrg_world3d_physics_add_client (world, G_OBJECT (self), LRG_PHYSICS_CLIENT_JOINT, &vehicle_client);
+}
+
+static void
+lrg_motor_vehicle_component_world_exited (LrgComponent *component,
+                                          LrgWorld3D   *world)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (component);
+
+	_lrg_world3d_physics_remove_client (world, G_OBJECT (self));
+	let_go (self);
+	drop_looks (self);
+	self->home = NULL;
+}
+
+/* ==========================================================================
+ * Saving
+ * ========================================================================== */
+
+/* The body, exactly as the physics have it: nobody else keeps it for a rollback. */
+typedef struct
+{
+	gfloat   numbers[13];     /* middle of mass, turn, speed, spin */
+	guint32  quiet;
+	gboolean sleeping;
+	gboolean frozen;
+} BodyState;
+
+static gboolean
+get_body (LrgMotorVehicleComponent *self,
+          BodyState                *out)
+{
+	LrgDynamicsWorld *physics = NULL;
+	const guint       body = self->vehicle != NULL ? lrg_motor_vehicle_get_body (self->vehicle, &physics) : LRG_PHYSICS_NO_BODY;
+
+	return physics != NULL && lrg_dyn_get_body_exact_pose (physics, body, out->numbers, out->numbers + 3) &&
+	       lrg_dynamics_world_get_linear_velocity (physics, body, out->numbers + 7, NULL) &&
+	       lrg_dynamics_world_get_angular_velocity (physics, body, out->numbers + 10, NULL) &&
+	       lrg_dyn_get_body_rest (physics, body, &out->quiet, &out->sleeping, &out->frozen);
+}
+
+static gboolean
+is_sane (const BodyState *state)
+{
+	const gfloat *turn = state->numbers + 3;
+	const gdouble length = (gdouble) (turn[0] * turn[0] + turn[1] * turn[1] + turn[2] * turn[2] + turn[3] * turn[3]);
+	guint         k;
+
+	for (k = 0; k < G_N_ELEMENTS (state->numbers); k++)
+		if (!isfinite (state->numbers[k]) || fabsf (state->numbers[k]) > 1e9f)
+			return FALSE;
+	return length > 0.9995 && length < 1.0005;
+}
+
+static void
+put_body (LrgMotorVehicleComponent *self,
+          const BodyState          *state)
+{
+	LrgDynamicsWorld *physics = NULL;
+	const guint       body = lrg_motor_vehicle_get_body (self->vehicle, &physics);
+
+	(void) lrg_dyn_set_body_exact_pose (physics, body, state->numbers, state->numbers + 3);
+	(void) lrg_dynamics_world_set_linear_velocity (physics, body, state->numbers + 7, NULL);
+	(void) lrg_dynamics_world_set_angular_velocity (physics, body, state->numbers + 10, NULL);
+	/* last: setting speeds wakes it */
+	(void) lrg_dyn_set_body_rest (physics, body, state->quiet, state->sleeping, state->frozen);
+}
+
+static const gchar *
+lrg_motor_vehicle_component_get_state_id (LrgSimStateful *stateful)
+{
+	(void) stateful;
+	return "motor-vehicle";
+}
+
+static void
+lrg_motor_vehicle_component_save_state (LrgSimStateful *stateful,
+                                        LrgStateBuffer *buffer)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (stateful);
+	const LrgMotorControls   *is = &self->controls;
+	const gboolean            there = ensure_vehicle (self);
+	BodyState                 body;
+	const gboolean            has_body = there && get_body (self, &body);
+	guint                     k;
+
+	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
+	lrg_state_buffer_write_double (buffer, is->throttle);
+	lrg_state_buffer_write_double (buffer, is->brake);
+	lrg_state_buffer_write_double (buffer, is->clutch);
+	lrg_state_buffer_write_double (buffer, is->steer);
+	lrg_state_buffer_write_double (buffer, is->hand_brake);
+	lrg_state_buffer_write_boolean (buffer, is->ignition);
+	lrg_state_buffer_write_boolean (buffer, is->starter);
+	lrg_state_buffer_write_boolean (buffer, self->begun);
+	lrg_state_buffer_write_boolean (buffer, there);
+	lrg_state_buffer_write_boolean (buffer, has_body);
+	if (has_body)
+	{
+		for (k = 0; k < G_N_ELEMENTS (body.numbers); k++)
+			lrg_state_buffer_write_float (buffer, body.numbers[k]);
+		lrg_state_buffer_write_uint32 (buffer, body.quiet);
+		lrg_state_buffer_write_boolean (buffer, body.sleeping);
+		lrg_state_buffer_write_boolean (buffer, body.frozen);
+	}
+	if (there)
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->vehicle), buffer);
+}
+
+static gboolean
+lrg_motor_vehicle_component_load_state (LrgSimStateful  *stateful,
+                                        LrgStateBuffer  *buffer,
+                                        GError         **error)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (stateful);
+	LrgMotorControls          is;
+	guint32                   version;
+	gboolean                  begun, there, has_body;
+	BodyState                 body, now;
+	guint                     k;
+
+	memset (&is, 0, sizeof is);
+	version = lrg_state_buffer_read_uint32 (buffer);
+	is.throttle = lrg_state_buffer_read_double (buffer);
+	is.brake = lrg_state_buffer_read_double (buffer);
+	is.clutch = lrg_state_buffer_read_double (buffer);
+	is.steer = lrg_state_buffer_read_double (buffer);
+	is.hand_brake = lrg_state_buffer_read_double (buffer);
+	is.ignition = lrg_state_buffer_read_boolean (buffer);
+	is.starter = lrg_state_buffer_read_boolean (buffer);
+	begun = lrg_state_buffer_read_boolean (buffer);
+	there = lrg_state_buffer_read_boolean (buffer);
+	has_body = lrg_state_buffer_read_boolean (buffer);
+	if (has_body)
+	{
+		for (k = 0; k < G_N_ELEMENTS (body.numbers); k++)
+			body.numbers[k] = lrg_state_buffer_read_float (buffer);
+		body.quiet = lrg_state_buffer_read_uint32 (buffer);
+		body.sleeping = lrg_state_buffer_read_boolean (buffer);
+		body.frozen = lrg_state_buffer_read_boolean (buffer);
+	}
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	if (version != STATE_VERSION || there != ensure_vehicle (self) || !(is.throttle >= 0.0 && is.throttle <= 1.0) || !(is.brake >= 0.0 && is.brake <= 1.0) ||
+	    !(is.clutch >= 0.0 && is.clutch <= 1.0) || !(is.steer >= -1.0 && is.steer <= 1.0) || !(is.hand_brake >= 0.0 && is.hand_brake <= 1.0) ||
+	    (has_body && (!there || !is_sane (&body) || !get_body (self, &now))))
+	{
+		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "This is not the state of this vehicle");
+		return FALSE;
+	}
+	if (there && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->vehicle), buffer, error))
+		return FALSE;
+	if (has_body)
+		put_body (self, &body);
+	self->controls = is;
+	self->begun = begun;
+	/* what is simulated is said here and now, not by who saved it */
+	self->asked_once = FALSE;
+	return TRUE;
+}
+
+static void
+lrg_motor_vehicle_component_stateful_init (LrgSimStatefulInterface *iface)
+{
+	iface->get_state_id = lrg_motor_vehicle_component_get_state_id;
+	iface->save_state = lrg_motor_vehicle_component_save_state;
+	iface->load_state = lrg_motor_vehicle_component_load_state;
+}
+
+static const gchar *
+lrg_motor_vehicle_component_get_save_id (LrgSaveable *saveable)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (saveable);
+	LrgEntity3D              *entity = lrg_component_get_entity (LRG_COMPONENT (saveable));
+
+	if (entity == NULL)
+		return "motor-vehicle";
+	g_free (self->save_id);
+	self->save_id = g_strconcat ("motor-vehicle-", lrg_entity3d_ensure_guid (entity), NULL);
+	return self->save_id;
+}
+
+static gboolean
+lrg_motor_vehicle_component_save (LrgSaveable     *saveable,
+                                  LrgSaveContext  *context,
+                                  GError         **error)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (saveable);
+	g_autoptr(GBytes)         bytes = NULL;
+	g_autofree gchar         *text = NULL;
+	gconstpointer             data;
+	gsize                     size;
+
+	(void) error;
+	if (self->saved != NULL)
+		bytes = g_bytes_ref (self->saved);
+	else
+	{
+		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+
+		lrg_motor_vehicle_component_save_state (LRG_SIM_STATEFUL (self), buffer);
+		bytes = lrg_state_buffer_to_bytes (buffer);
+	}
+	data = g_bytes_get_data (bytes, &size);
+	text = g_base64_encode (data, size);
+	lrg_save_context_write_string (context, "vehicle", text);
+	return TRUE;
+}
+
+static gboolean
+lrg_motor_vehicle_component_load (LrgSaveable     *saveable,
+                                  LrgSaveContext  *context,
+                                  GError         **error)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (saveable);
+	const gchar              *text = lrg_save_context_read_string (context, "vehicle", NULL);
+	guchar                   *data;
+	gsize                     size;
+
+	(void) error;
+	if (text == NULL)
+		return TRUE;
+	data = g_base64_decode (text, &size);
+	g_clear_pointer (&self->saved, g_bytes_unref);
+	self->saved = g_bytes_new_take (data, size);
+	return TRUE;
+}
+
+static void
+lrg_motor_vehicle_component_saveable_init (LrgSaveableInterface *iface)
+{
+	iface->get_save_id = lrg_motor_vehicle_component_get_save_id;
+	iface->save = lrg_motor_vehicle_component_save;
+	iface->load = lrg_motor_vehicle_component_load;
+}
+
+/* ==========================================================================
+ * The class
+ * ========================================================================== */
+
+LrgMotorVehicle *
+lrg_motor_vehicle_component_get_vehicle (LrgMotorVehicleComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), NULL);
+
+	return ensure_vehicle (self) ? self->vehicle : NULL;
+}
+
+LrgMotorVehicleDef *
+lrg_motor_vehicle_component_get_def (LrgMotorVehicleComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), NULL);
+
+	return ensure_vehicle (self) ? self->def : NULL;
+}
+
+void
+lrg_motor_vehicle_component_set_def (LrgMotorVehicleComponent *self,
+                                     LrgMotorVehicleDef       *def)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self));
+	g_return_if_fail (def == NULL || LRG_IS_MOTOR_VEHICLE_DEF (def));
+
+	if (def != NULL)
+		g_object_ref (def);
+	forget_vehicle (self);
+	drop_looks (self);
+	self->def = def;
+	/* without one it is what its file says again */
+}
+
+static void
+lrg_motor_vehicle_component_get_property (GObject    *object,
+                                          guint       prop_id,
+                                          GValue     *value,
+                                          GParamSpec *pspec)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (object);
+	LrgMotorReading           now;
+
+	memset (&now, 0, sizeof now);
+	if (prop_id >= PROP_SPEED && ensure_vehicle (self))
+		lrg_motor_vehicle_read (self->vehicle, &now);
+	switch (prop_id)
+	{
+	case PROP_VEHICLE_PATH:
+		g_value_set_string (value, self->path);
+		break;
+	case PROP_SYSTEMS:
+		g_value_set_enum (value, self->preset);
+		break;
+	case PROP_AIDS:
+		g_value_set_string (value, self->aids);
+		break;
+	case PROP_RUNNING:
+		g_value_set_boolean (value, self->running);
+		break;
+	case PROP_MODE:
+		g_value_set_enum (value, self->vehicle != NULL ? lrg_gearbox_get_mode (lrg_motor_vehicle_get_gearbox (self->vehicle)) : self->mode);
+		break;
+	case PROP_THROTTLE:
+		g_value_set_float (value, (gfloat) self->controls.throttle);
+		break;
+	case PROP_BRAKE:
+		g_value_set_float (value, (gfloat) self->controls.brake);
+		break;
+	case PROP_CLUTCH:
+		g_value_set_float (value, (gfloat) self->controls.clutch);
+		break;
+	case PROP_STEER:
+		g_value_set_float (value, (gfloat) self->controls.steer);
+		break;
+	case PROP_HAND_BRAKE:
+		g_value_set_float (value, (gfloat) self->controls.hand_brake);
+		break;
+	case PROP_IGNITION:
+		g_value_set_boolean (value, self->controls.ignition);
+		break;
+	case PROP_STARTER:
+		g_value_set_boolean (value, self->controls.starter);
+		break;
+	case PROP_SPEED:
+		g_value_set_float (value, (gfloat) now.speed);
+		break;
+	case PROP_RPM:
+		g_value_set_float (value, (gfloat) now.rpm);
+		break;
+	case PROP_GEAR:
+		g_value_set_int (value, now.gear);
+		break;
+	case PROP_FUEL:
+		g_value_set_float (value, (gfloat) now.fuel);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_motor_vehicle_component_set_property (GObject      *object,
+                                          guint         prop_id,
+                                          const GValue *value,
+                                          GParamSpec   *pspec)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PROP_VEHICLE_PATH:
+		if (g_strcmp0 (self->path, g_value_get_string (value)) == 0)
+			return;
+		g_free (self->path);
+		self->path = g_value_dup_string (value);
+		forget_vehicle (self);
+		drop_looks (self);
+		break;
+	case PROP_SYSTEMS:
+		self->preset = g_value_get_enum (value);
+		self->asked_once = FALSE;
+		break;
+	case PROP_AIDS:
+		g_free (self->aids);
+		self->aids = g_value_dup_string (value);
+		give_aids (self);
+		break;
+	case PROP_RUNNING:
+		self->running = g_value_get_boolean (value);
+		break;
+	case PROP_MODE:
+		self->mode = g_value_get_enum (value);
+		if (self->vehicle != NULL)
+			lrg_gearbox_set_mode (lrg_motor_vehicle_get_gearbox (self->vehicle), self->mode);
+		break;
+	case PROP_THROTTLE:
+		self->controls.throttle = (gdouble) g_value_get_float (value);
+		break;
+	case PROP_BRAKE:
+		self->controls.brake = (gdouble) g_value_get_float (value);
+		break;
+	case PROP_CLUTCH:
+		self->controls.clutch = (gdouble) g_value_get_float (value);
+		break;
+	case PROP_STEER:
+		self->controls.steer = (gdouble) g_value_get_float (value);
+		break;
+	case PROP_HAND_BRAKE:
+		self->controls.hand_brake = (gdouble) g_value_get_float (value);
+		break;
+	case PROP_IGNITION:
+		self->controls.ignition = g_value_get_boolean (value);
+		break;
+	case PROP_STARTER:
+		self->controls.starter = g_value_get_boolean (value);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_motor_vehicle_component_dispose (GObject *object)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (object);
+
+	forget_vehicle (self);
+	drop_looks (self);
+	G_OBJECT_CLASS (lrg_motor_vehicle_component_parent_class)->dispose (object);
+}
+
+static void
+lrg_motor_vehicle_component_finalize (GObject *object)
+{
+	LrgMotorVehicleComponent *self = LRG_MOTOR_VEHICLE_COMPONENT (object);
+
+	g_free (self->path);
+	g_free (self->aids);
+	g_free (self->save_id);
+	g_clear_pointer (&self->saved, g_bytes_unref);
+	G_OBJECT_CLASS (lrg_motor_vehicle_component_parent_class)->finalize (object);
+}
+
+static void
+lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
+{
+	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
+	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
+	const GParamFlags  rw = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS;
+	const GParamFlags  ro = G_PARAM_READABLE | G_PARAM_STATIC_STRINGS;
+
+	object_class->dispose = lrg_motor_vehicle_component_dispose;
+	object_class->finalize = lrg_motor_vehicle_component_finalize;
+	object_class->get_property = lrg_motor_vehicle_component_get_property;
+	object_class->set_property = lrg_motor_vehicle_component_set_property;
+	component_class->world_entered = lrg_motor_vehicle_component_world_entered;
+	component_class->world_exited = lrg_motor_vehicle_component_world_exited;
+
+	/**
+	 * LrgMotorVehicleComponent:vehicle-path:
+	 *
+	 * A *.vehicle.yaml, or the name of a vehicle that comes with the engine.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_VEHICLE_PATH] = g_param_spec_string ("vehicle-path", NULL, "A *.vehicle.yaml, or a name as hatchback", NULL, rw);
+	/**
+	 * LrgMotorVehicleComponent:systems:
+	 *
+	 * Which systems are simulated. Single ones are switched by an
+	 * #LrgSubstancePartsComponent beside it.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_SYSTEMS] = g_param_spec_enum ("systems", NULL, "How much of it is simulated", LRG_TYPE_VEHICLE_PRESET, LRG_VEHICLE_PRESET_UNSAID, rw);
+	/**
+	 * LrgMotorVehicleComponent:aids:
+	 *
+	 * The aids that are on: any of `anti-lock`, `traction`, `stability`, `launch` and
+	 * `steer-help`, or `all`, or `none`. Without it they are as its file says: all.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_AIDS] = g_param_spec_string ("aids", NULL, "Aids that are on: all, none, or a list; empty: as the vehicle has them", NULL, rw);
+	/**
+	 * LrgMotorVehicleComponent:running:
+	 *
+	 * Whether its engine runs when the level begins.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_RUNNING] = g_param_spec_boolean ("running", NULL, "The engine runs at the start", TRUE, rw);
+	/**
+	 * LrgMotorVehicleComponent:mode:
+	 *
+	 * Where the gear lever stands.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_MODE] = g_param_spec_enum ("mode", NULL, "Where the gear lever stands", LRG_TYPE_GEARBOX_MODE, LRG_GEARBOX_MODE_DRIVE, rw);
+	/**
+	 * LrgMotorVehicleComponent:throttle:
+	 *
+	 * The pedal, 0 to 1.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_THROTTLE] = g_param_spec_float ("throttle", NULL, "Throttle pedal", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgMotorVehicleComponent:brake:
+	 *
+	 * The pedal, 0 to 1.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_BRAKE] = g_param_spec_float ("brake", NULL, "Brake pedal", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgMotorVehicleComponent:clutch:
+	 *
+	 * The pedal, 0 to 1: 1 parts the engine from the wheels.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_CLUTCH] = g_param_spec_float ("clutch", NULL, "Clutch pedal", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgMotorVehicleComponent:steer:
+	 *
+	 * The steering wheel, -1 at its left stop, 1 at its right one.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_STEER] = g_param_spec_float ("steer", NULL, "Steering wheel, -1 left to 1 right", -1.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgMotorVehicleComponent:hand-brake:
+	 *
+	 * 0 to 1.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_HAND_BRAKE] = g_param_spec_float ("hand-brake", NULL, "Hand brake", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgMotorVehicleComponent:ignition:
+	 *
+	 * Whether the engine may run.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_IGNITION] = g_param_spec_boolean ("ignition", NULL, "The engine may run", TRUE, rw);
+	/**
+	 * LrgMotorVehicleComponent:starter:
+	 *
+	 * Whether the starter turns the engine.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_STARTER] = g_param_spec_boolean ("starter", NULL, "The starter turns the engine", FALSE, rw);
+	/**
+	 * LrgMotorVehicleComponent:speed:
+	 *
+	 * m/s ahead.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_SPEED] = g_param_spec_float ("speed", NULL, "Goes ahead at (m/s)", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, ro);
+	/**
+	 * LrgMotorVehicleComponent:rpm:
+	 *
+	 * Of the engine, turns a minute.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_RPM] = g_param_spec_float ("rpm", NULL, "Turns of the engine a minute", 0.0f, G_MAXFLOAT, 0.0f, ro);
+	/**
+	 * LrgMotorVehicleComponent:gear:
+	 *
+	 * 0 neutral, 1 up, less than nothing: reverse.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_GEAR] = g_param_spec_int ("gear", NULL, "Gear it is in", -100, 100, 0, ro);
+	/**
+	 * LrgMotorVehicleComponent:fuel:
+	 *
+	 * Liters in the tank.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_FUEL] = g_param_spec_float ("fuel", NULL, "In the tank (l)", 0.0f, G_MAXFLOAT, 0.0f, ro);
+	g_object_class_install_properties (object_class, N_PROPS, properties);
+}
+
+static void
+lrg_motor_vehicle_component_init (LrgMotorVehicleComponent *self)
+{
+	self->running = TRUE;
+	self->refused = LRG_PHYSICS_NO_BODY;
+	self->controls.ignition = TRUE;
+	self->mode = LRG_GEARBOX_MODE_DRIVE;
+	/* so that levels and the editor know the names */
+	(void) lrg_vehicle_system_list ();
+}
+
+LrgMotorVehicleComponent *
+lrg_motor_vehicle_component_new (void)
+{
+	return g_object_new (LRG_TYPE_MOTOR_VEHICLE_COMPONENT, NULL);
+}
+
+/* ==========================================================================
+ * What it drives on
+ * ========================================================================== */
+
+static void
+lrg_drive_surface_component_get_property (GObject    *object,
+                                          guint       prop_id,
+                                          GValue     *value,
+                                          GParamSpec *pspec)
+{
+	LrgDriveSurfaceComponent *self = LRG_DRIVE_SURFACE_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case SURFACE_PROP_FRICTION:
+		g_value_set_float (value, self->friction);
+		break;
+	case SURFACE_PROP_SLIDE_FRICTION:
+		g_value_set_float (value, self->slide_friction);
+		break;
+	case SURFACE_PROP_WETNESS:
+		g_value_set_float (value, self->wetness);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_drive_surface_component_set_property (GObject      *object,
+                                          guint         prop_id,
+                                          const GValue *value,
+                                          GParamSpec   *pspec)
+{
+	LrgDriveSurfaceComponent *self = LRG_DRIVE_SURFACE_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case SURFACE_PROP_FRICTION:
+		self->friction = g_value_get_float (value);
+		break;
+	case SURFACE_PROP_SLIDE_FRICTION:
+		self->slide_friction = g_value_get_float (value);
+		break;
+	case SURFACE_PROP_WETNESS:
+		self->wetness = g_value_get_float (value);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_drive_surface_component_class_init (LrgDriveSurfaceComponentClass *klass)
+{
+	GObjectClass     *object_class = G_OBJECT_CLASS (klass);
+	const GParamFlags rw = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS;
+
+	object_class->get_property = lrg_drive_surface_component_get_property;
+	object_class->set_property = lrg_drive_surface_component_set_property;
+
+	/**
+	 * LrgDriveSurfaceComponent:friction:
+	 *
+	 * How it grips beside dry asphalt, which is 1.
+	 *
+	 * Since: 0.46
+	 */
+	surface_properties[SURFACE_PROP_FRICTION] = g_param_spec_float ("friction", NULL, "Grips, beside dry asphalt", 0.0f, 10.0f, 1.0f, rw);
+	/**
+	 * LrgDriveSurfaceComponent:slide-friction:
+	 *
+	 * How much of that is left when a tire slides; 0: as the tire has it.
+	 *
+	 * Since: 0.46
+	 */
+	surface_properties[SURFACE_PROP_SLIDE_FRICTION] = g_param_spec_float ("slide-friction", NULL, "Of that when a tire slides; 0: as the tire has it", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgDriveSurfaceComponent:wetness:
+	 *
+	 * How much water stands on it.
+	 *
+	 * Since: 0.46
+	 */
+	surface_properties[SURFACE_PROP_WETNESS] = g_param_spec_float ("wetness", NULL, "Water on it", 0.0f, 1.0f, 0.0f, rw);
+	g_object_class_install_properties (object_class, N_SURFACE_PROPS, surface_properties);
+}
+
+static void
+lrg_drive_surface_component_init (LrgDriveSurfaceComponent *self)
+{
+	self->friction = 1.0f;
+}
+
+LrgDriveSurfaceComponent *
+lrg_drive_surface_component_new (void)
+{
+	return g_object_new (LRG_TYPE_DRIVE_SURFACE_COMPONENT, NULL);
+}

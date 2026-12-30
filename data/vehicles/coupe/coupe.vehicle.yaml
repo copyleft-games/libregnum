@@ -1,0 +1,28 @@
+# coupe.vehicle.yaml - a sports car with rear drive
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# It belongs to coupe.rprefab beside it.  Numbers are those of common cars of this size,
+# not of a certain one.
+version: 1
+name: Coupe
+mass: 1390
+center: [0.04, 0.47, 0]
+inertia: [430, 1900, 1750]
+hertz: 1.7
+transverse: false
+drag_area: 0.60
+tank: 55
+engine: {kind: petrol, displacement: 3.0, peak_torque: [330, 4200], peak_power: [220, 6800]}
+gearbox: {kind: dual-clutch}
+axles:
+  - along: 1.275
+    tire: 225/45R18
+    steer: 0.75
+    suspension: {kind: independent, track: 1.58, camber: -0.022, anti_roll: 32000}
+  - along: -1.275
+    tire: 255/40R18
+    driven: true
+    sharing: {kind: limited, most: 1800, preload: 80, bias: 0.6}
+    suspension: {kind: independent, track: 1.58, camber: -0.026, anti_roll: 18000}

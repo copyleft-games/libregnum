@@ -1,0 +1,81 @@
+#+title: What is simulated
+#+description: Each system of a vehicle has its own switch, and something simple in its place while it is off
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-29T20:00:00-05:00
+#+updated: 2026-12-29T20:00:00-05:00
+#+version: 0.1
+
+* What is simulated
+:PROPERTIES:
+:CUSTOM_ID: auto-systems
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > What is simulated
+#+end_quote
+
+A vehicle drives without any of these systems. Each one is *off until somebody asks for it*, has something simple in its place while it is off, and needs none of the others. Since 0.46.
+
+** The systems
+:PROPERTIES:
+:CUSTOM_ID: auto-systems-list
+:END:
+| Name | On | Off | In =standard= |
+|------+----+-----+---------------|
+| =fuel= | the tank gets empty, and then the engine stops | it never lacks fuel | yes |
+| =tire-wear= | tires lose their tread and with it their grip on water | they stay as they are | yes |
+| =tire-heat= | tires get warm, and grip less when cold or too hot | they are always as warm as they like best | no |
+
+All three cost next to nothing. Later releases add more: brake fluid, air in the tires, electricity, cooling, the cabin, crumpling. They will be off as well. Suspension, tires, engine and gearbox are the vehicle itself and have no switch. [[file:aids.org][Driver aids]] are no systems: they are on at first, and =aids= of the component switches them.
+
+** Switching
+:PROPERTIES:
+:CUSTOM_ID: auto-systems-switch
+:END:
+Who is nearest to the vehicle decides:
+
+1. a =material-parts3d= beside it: ={type: material-parts3d, props: {parts: "fuel, tire-wear: off"}}=
+2. its preset: ={type: motor-vehicle3d, props: {vehicle-path: coupe, systems: standard}}=
+3. the entities above it
+4. the level: =materials: {fuel: on}= at its root
+5. the game: =lrg_substance_parts_get_default()=
+6. the project file: =materials: {fuel: on}= in =project.ryaml=
+
+The switches are those of the [[file:../substance/index.org][materials]], so the editor and scripts have them too. They can be changed while the game runs; the next step knows.
+
+A preset is only a list: =simple= has none of them, =standard= those in the table, =full= all. =unsaid= leaves it to the others.
+
+#+begin_src c
+static void
+choose (LrgWorld3D  *world,
+        LrgEntity3D *rental_car)
+{
+	const gchar * const *name;
+
+	/* all vehicles of this level */
+	lrg_vehicle_preset_apply (LRG_VEHICLE_PRESET_STANDARD, lrg_substance_parts_ensure (G_OBJECT (world)));
+	/* but this one never needs a gas station */
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (rental_car)), LRG_VEHICLE_SYSTEM_FUEL, LRG_SUBSTANCE_SWITCH_OFF);
+
+	for (name = lrg_vehicle_system_list (); *name != NULL; name++)
+		g_print ("%s: %s\n", *name, lrg_vehicle_system_is_on (G_OBJECT (rental_car), LRG_VEHICLE_PRESET_UNSAID, *name) ? "on" : "off");
+}
+#+end_src
+
+=lrg_vehicle_preset_has()= tells what a preset says about one system.
+
+** Three set-ups
+:PROPERTIES:
+:CUSTOM_ID: auto-systems-setups
+:END:
+| Game | =systems= | =aids= |
+|------+-----------+--------|
+| arcade racer | =simple= | =all= |
+| road trip | =standard= | =all= |
+| full simulation | =full= | =none=, or what the real car has |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-systems-see
+:END:
+- [[file:component.org][Vehicles in a level]]

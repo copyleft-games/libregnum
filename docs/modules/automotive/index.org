@@ -1,0 +1,40 @@
+#+title: Automotive Module
+#+description: Vehicles that are worked out: suspension, tires, engine, gearbox, driven axles and driver aids
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-29T19:00:00-05:00
+#+updated: 2026-12-29T19:00:00-05:00
+#+version: 0.1
+
+* Automotive Module: vehicles that are worked out
+:PROPERTIES:
+:CUSTOM_ID: automotive-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Automotive
+#+end_quote
+
+A vehicle here is a body in an =LrgDynamicsWorld= that stands on tires. Its engine turns shafts, the shafts turn wheels, the wheels push the ground, and all that the driver feels comes from there: a nose that dips, a back that steps out, a front that lifts. Since 0.46. =LrgVehicle= of the [[file:../../vehicle.org][vehicle module]] is the simple one: it moves itself on a flat plane. It has not changed, and it is the better choice for a game that wants no physics.
+
+- [[file:component.org][Vehicles in a level]]: =motor-vehicle3d= and =drive-surface3d=
+- [[file:systems.org][What is simulated]]: a switch for each system, and presets
+- [[file:vehicle.org][Vehicles]]: =LrgMotorVehicle= puts the parts together; two to eight axles, any of them driven or steered
+- [[file:aids.org][Driver aids]]: =LrgDriveAids=, each with a switch of its own
+- [[file:file-format.org][Vehicle files]]: =*.vehicle.yaml= and =LrgMotorVehicleDef=
+- [[file:suspension.org][Suspension]]: =LrgSuspension=, springs, dampers, stops and anti-roll bars of one axle
+- [[file:tires.org][Tires]]: =LrgTire=, grip by load, slip, pressure, heat and wear
+- [[file:engine.org][Engines]]: =LrgCombustion=, torque, fuel, idling and stalling
+- [[file:gearbox.org][Gearboxes]]: =LrgGearbox=, clutches, converters and when to shift
+- [[file:sound.org][Sound]]: =LrgCombustionSound= and =LrgTireSound=
+
+Each part is a class that works without the others: a tire on a wheelbarrow, an engine on a pump.
+
+*Headers* - =automotive/*.h= (through =<libregnum.h>=)
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: automotive-see
+:END:
+- [[file:../machine/drive-train.org][Drive trains]]: the shafts under it
+- [[file:../physics/dynamics.org][Dynamics world]]: the world it drives in
+- [[file:../../epics/wheels-and-ground.org][Wheels and Ground]]: what comes next

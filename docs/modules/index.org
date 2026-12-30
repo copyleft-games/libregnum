@@ -244,6 +244,12 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :END:
 =LrgDriveTrain= turns shafts that gears, belts, clutches, freewheels and differentials join ([[file:machine/drive-train.org][drive-train.org]]); motors draw by their load and feed when they are driven ([[file:machine/motors.org][motors.org]]).
 
+*** [[file:automotive/index.org][Automotive Module]] - Vehicles that are worked out: suspension, tires, engine, gearbox, driver aids
+:PROPERTIES:
+:CUSTOM_ID: automotive-module
+:END:
+=LrgMotorVehicle= puts a body on wheels with an engine, a gearbox and driven axles ([[file:automotive/vehicle.org][vehicle.org]]); each of its parts also works alone, and =LrgDriveAids= helps the driver ([[file:automotive/aids.org][aids.org]]).
+
 *** [[file:bond/index.org][Bond Module]] - Air and liquid joined: trapped air, pipes and tanks, steam, bubbles, burning oil
 :PROPERTIES:
 :CUSTOM_ID: bond-module

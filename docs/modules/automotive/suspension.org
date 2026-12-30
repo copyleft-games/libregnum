@@ -1,0 +1,162 @@
+#+title: Suspension
+#+description: LrgSuspension: springs, dampers, stops and an anti-roll bar between a body and the two wheels of one axle
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-29T18:30:00-05:00
+#+updated: 2026-12-29T18:30:00-05:00
+#+version: 0.1
+
+* Suspension
+:PROPERTIES:
+:CUSTOM_ID: auto-suspension
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Suspension
+#+end_quote
+
+=LrgSuspension= is what is between a body and the two wheels of one axle. It is told what the ground pushes the wheels up with and how fast the body goes up above them, and it says what the body is pushed up with, where the wheels are, and how they lean and point. It knows nothing of tires, engines or levels, so it can be used without a vehicle. Since 0.46.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-suspension-quick
+:END:
+One axle of a car whose left wheel meets a kerb of 5 cm, under a body that is held still.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+#include <string.h>
+
+int
+main (void)
+{
+	g_autoptr(LrgSuspension) axle = NULL;
+	LrgSuspensionSpec        spec;
+	LrgSuspensionInput       in;
+	LrgSuspensionOutput      out;
+	guint                    i;
+
+	/* each wheel carries 3500 N of the body, which swings 1.4 times a second on it */
+	if (!lrg_suspension_spec_init (&spec, LRG_SUSPENSION_KIND_INDEPENDENT, 3500.0, 1.4))
+		return 1;
+	spec.track = 1.52;
+	axle = lrg_suspension_new (&spec, NULL);
+
+	memset (&in, 0, sizeof in);
+	memset (&out, 0, sizeof out);
+	in.gravity = 9.81;
+	for (i = 0; i < 960; i++)
+	{
+		const gdouble rest = spec.load + spec.wheel_mass * in.gravity;
+
+		/* a tire of 200 kN/m on each side; the left one stands on the kerb */
+		in.push[0] = MAX (rest + 200000.0 * (0.05 - out.height[0]), 0.0);
+		in.push[1] = MAX (rest + 200000.0 * (0.00 - out.height[1]), 0.0);
+		lrg_suspension_step (axle, &in, 1.0 / 480.0, &out);
+	}
+	g_print ("left wheel %.0f mm up, body pushed with %.0f N there and %.0f N on the right\n",
+	         out.height[0] * 1000.0, out.force[0], out.force[1]);
+	return out.height[0] > 0.03 ? 0 : 1;
+}
+#+end_src
+
+** How it is thought of
+:PROPERTIES:
+:CUSTOM_ID: auto-suspension-concepts
+:END:
+- *Rest* is where the body stands level with its load on the springs. All heights count from there: more than nothing is a wheel that has come up into its arch.
+- *Index 0 is left, 1 is right.*
+- *At the wheel or at the spring.* Numbers of an independent suspension are those felt at the wheel: a spring that sits half way along an arm counts with a quarter of its rate. Those of a solid axle are of the spring itself, which stands at =spring_base=. That is why a truck leans more than its springs would let you think.
+- *The caller steps it finely*, 480 times a second in the vehicles here. Springs of a truck fly apart when they are worked out 60 times a second.
+
+** What it is made of
+:PROPERTIES:
+:CUSTOM_ID: auto-suspension-spec
+:END:
+=LrgSuspensionSpec=. =lrg_suspension_spec_init()= fills it from two things one knows: the load and how often the body swings. Then change what you like. =lrg_suspension_spec_check()= says whether there can be such a suspension, and which number is wrong.
+
+| Field | Unit | From =spec_init()= | May be | |
+|-------+------+--------------------+--------+-|
+| =kind= | | as asked | =INDEPENDENT=, =SOLID= | whether what lifts one wheel moves the other |
+| =spring= | | =COIL= | =COIL=, =LEAF=, =TORSION=, =AIR= | see below |
+| =track= | m | 1.5, solid 1.8 | 0.05 to 20 | between the middles of the wheels |
+| =spring_base= | m | 0 | 0 to 20 | between the springs of a solid axle; 0: 0.7 of =track= |
+| =rate= | N/m | by load and swing | 1 to 1e9 | of one spring |
+| =progression= | 1/m | 0 | 0 to 1000 | 4: twice as stiff after 25 cm |
+| =load= | N | as asked | 0 to 1e8 | on one spring at rest |
+| =friction= | N | 0 | 0 to 1e8 | that leaves rub with |
+| =bump=, =rebound= | N s/m | 0.25 and 0.42 of critical | 0 to 1e8 | one damper, wheel coming up and going down |
+| =knee=, =above= | m/s, share | 0.15, 0.5 | 0 to 100, 0 to 1 | a damper opens above this speed and gives this share |
+| =travel_up=, =travel_down= | m | 0.09 | 0.001 to 10 | to the stops |
+| =stop_rate= | N/m | 0 | 0 to 1e10 | 0: ten times =rate= |
+| =anti_roll= | N/m | 0.3 of =rate= | 0 to 1e9 | for each metre one wheel is higher than the other |
+| =wheel_mass= | kg | 0.11 of the mass on it, solid 0.16 | 0.01 to 1e6 | what travels with one wheel |
+| =roll_inertia= | kg m^{2} | 0 | 0 to 1e8 | of a solid axle; 0: that of its masses at the wheels |
+| =camber=, =camber_gain= | rad, rad/m | 0, -0.25 (solid 0) | -1 to 1, -10 to 10 | less than nothing: tops to the middle |
+| =toe=, =toe_gain= | rad, rad/m | 0, 0 | -1 to 1, -10 to 10 | more than nothing: fronts to the middle |
+
+- *Coil* stands in its seat and never pulls. *Torsion* is the same and pulls too.
+- *Leaf* rubs: below =friction= nothing moves but 2 mm of give, so an empty truck rides hard and a leaf spring needs hardly a damper.
+- *Air* gets stiffer the more it carries. Set =load= and =rate= together when the bag is filled for another load, and the body swings as often as before.
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: auto-suspension-api
+:END:
+| To | Call |
+|----+------|
+| make one | =lrg_suspension_spec_init()=, =lrg_suspension_new()= |
+| let it work | =lrg_suspension_step()= with =LrgSuspensionInput= and =LrgSuspensionOutput= |
+| change it while it drives: lower it, load it, break a bar | =lrg_suspension_get_spec()=, =lrg_suspension_set_spec()= |
+| put the wheels somewhere | =lrg_suspension_place()= |
+| draw its curve | =lrg_suspension_get_force()= |
+
+- *Two axles on a walking beam*, as most trucks with three axles have them: set =paired= and give each axle the heights of the other as =mate=. Both then carry what one is lifted by.
+- *A drive shaft that turns a solid axle*: =twist= is its torque. It presses the left wheel down and lifts the right one, which is why an old rear-driven car spins its right wheel first.
+- It is an =LrgSimStateful=: its state holds all of its data and goes on to the bit.
+- Errors are of =LRG_SUSPENSION_ERROR=: =VALUE= for a number that cannot be, =STATE= for a damaged state. Nothing is changed by either.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: auto-suspension-laws
+:END:
+| What | Law |
+|------+-----|
+| spring | =load + rate z=, and =rate progression z^2 / 2= more when pressed |
+| air | =load (h / (h - z))^1.3= with =h = 1.3 load / rate=; 1.3 lies between slow and quick pressing |
+| damper | =c v=, above =knee= only =above= of that |
+| solid axle | two heights with one mass matrix; springs at the share =1/2 + base / (2 track)= of their own wheel |
+| step | speeds at which mass, ground and springs agree at its end (backward Euler, Newton) |
+
+The frequency of a body on its springs is =sqrt(rate / m) / 2 pi=. Cars have 1.0 to 1.5 Hz, sports cars up to 2, racing cars above; trucks 1.5 to 2.5 (Milliken, /Race Car Vehicle Dynamics/, chapter 16; Gillespie, /Fundamentals of Vehicle Dynamics/, chapter 5).
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: auto-suspension-cost
+:END:
+Measured on one core of a laptop with other work on it: 0.17 us for a step of an independent axle, 0.31 us for a solid one, 1.2 us with air springs. With eight steps in a frame, two axles take 3 us.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-suspension-limits
+:END:
+- Arms and joints are not there one by one: camber and toe go straight with height. Anti-dive and anti-squat are not there.
+- Steps of 1/480 s are within 2.5 mm of steps a hundred times as fine, on roads with edges of 5 cm (=tests/test-suspension.c=).
+- Guesses: the 2 mm that leaves give before they slip, and how much the stops lose. The shares of =spec_init()= are those of usual cars.
+
+** When it does not do what you want
+:PROPERTIES:
+:CUSTOM_ID: auto-suspension-trouble
+:END:
+| You see | Because | Do |
+|---------+---------+----|
+| the body hits its stops all the time | too soft, or too little travel | more =rate= or =travel_up=; =stopped= of the output says so |
+| it goes on bouncing | too little damping | =rebound= first, then =bump= |
+| it hops over small bumps | too much damping when a wheel moves fast | a lower =above= |
+| it leans too much | springs near each other, no bar | =anti_roll=; =spring_base= |
+| an empty truck does not move on its springs | leaves hold | less =friction= |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-suspension-see
+:END:
+[[file:../../epics/wheels-and-ground.org][Wheels and Ground]], [[file:../machine/drive-train.org][drive trains]], [[file:../physics/dynamics.org][rigid bodies]].

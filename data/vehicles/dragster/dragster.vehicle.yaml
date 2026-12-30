@@ -1,0 +1,31 @@
+# dragster.vehicle.yaml - a drag car in the body of a road car
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# It belongs to dragster.rprefab beside it.  Numbers are those of common cars of this
+# kind, not of a certain one; the grip of its slicks is that of a prepared strip and a
+# guess.  Its nose lifts above about 1.8 g: the balance point is 1.02 m ahead of the rear
+# axle and 0.58 m high.
+version: 1
+name: Dragster
+mass: 1390
+center: [-0.355, 0.58, 0]
+inertia: [420, 2150, 1950]
+hertz: 1.5
+transverse: false
+drag_area: 0.75
+tank: 30
+engine: {kind: petrol, displacement: 8.9, peak_torque: [1150, 4800], peak_power: [700, 6800]}
+gearbox: {kind: automatic, forward: [2.48, 1.48, 1.0], reverse: [2.1], capacity: 2600}
+axles:
+  - along: 1.375
+    tire: {size: 26x4.5R15, friction: 1.1}
+    steer: 0.45
+    suspension: {kind: independent, track: 1.55, travel_down: 0.12}
+  - along: -1.375
+    tire: {size: 33x14R15, friction: 2.4, rolling_resistance: 0.02}
+    driven: true
+    ratio: 4.3
+    sharing: {kind: locked}
+    suspension: {kind: solid, track: 1.47, wheel_mass: 130}

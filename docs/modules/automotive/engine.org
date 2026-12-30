@@ -1,0 +1,179 @@
+* Combustion engines
+:PROPERTIES:
+:CUSTOM_ID: automotive-engine
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Combustion engines
+#+end_quote
+
+=LrgCombustion= is an engine that burns petrol or diesel: how much torque it has at its crank now, what it burns for that, and where the heat goes. It turns nothing itself; an [[file:../machine/drive-train.org][=LrgDriveTrain=]] does. =LrgEngine= is something else: the game engine. Since 0.46.
+
+** What it is for
+:PROPERTIES:
+:CUSTOM_ID: automotive-engine-for
+:END:
+- Cars and trucks, with an [[file:gearbox.org][=LrgGearbox=]] behind it.
+- Anything else that an engine turns: a generator, a pump, a boat.
+- Gauges: rpm, boost, fuel used, heat for a radiator.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: automotive-engine-quick
+:END:
+An engine is started and idles, then the pedal goes down halfway for a second.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+int
+main (void)
+{
+	g_autoptr(LrgDriveTrain) train = lrg_drive_train_new ();
+	g_autoptr(LrgCombustion) engine = NULL;
+	LrgCombustionSpec        spec;
+	LrgCombustionOutput      does;
+	LrgDriveShaft            shaft = { 0 };
+	LrgDriveReading          now;
+	guint                    crank;
+	guint                    i;
+
+	lrg_combustion_spec_init (&spec, LRG_COMBUSTION_KIND_PETROL);
+	engine = lrg_combustion_new (&spec, NULL);
+	shaft.inertia = spec.inertia;
+	crank = lrg_drive_train_add_shaft (train, &shaft, NULL);
+
+	lrg_combustion_set_cranking (engine, 1.0);
+	for (i = 0; i < 5 * 480; i++)
+	{
+		if (lrg_combustion_is_running (engine))
+			lrg_combustion_set_cranking (engine, 0.0);
+		lrg_drive_train_read (train, crank, &now);
+		lrg_combustion_step (engine, i < 4 * 480 ? 0.0 : 0.5, now.speed, 1.0 / 480.0, &does);
+		lrg_combustion_output_feed (&does, train, crank);
+		lrg_drive_train_step (train, 1.0 / 480.0);
+	}
+	g_print ("%.0f rpm, %.4f kg burned\n", does.rpm, lrg_combustion_get_used (engine));
+	return does.running && does.rpm > 3000.0 ? 0 : 1;
+}
+#+end_src
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: automotive-engine-concepts
+:END:
+- *The curve* is what is left at the flywheel with the pedal down. Friction is added to it to know what burns.
+- *The pedal* asks for a share of that. Its first 0.05 makes up for friction; at 0 the engine idles, or brakes when something drives it.
+- *Idling* is held by the engine itself, whatever hangs on it, up to half of its torque (petrol) or all of it (diesel).
+- *Overrun*: driven by the car with the pedal up it gets no fuel and brakes.
+- *It dies* below half its idle speed, without ignition and without fuel. It catches when a starter turns it above 120 rpm for 0.4 s, or something else above 0.6 of its idle.
+- *The limiter* cuts all fuel at =limit_rpm= and gives it back =limiter_band= below.
+- *A turbo* needs time. Without boost only a part of the torque is there.
+
+** What it is made of
+:PROPERTIES:
+:CUSTOM_ID: automotive-engine-spec
+:END:
+=LrgCombustionSpec=. Begin with =lrg_combustion_spec_init()= or =lrg_combustion_spec_from_peaks()= and change what you know better.
+
+| Field | Unit | Range | |
+|-------+------+-------+-|
+| =kind= | | | =LRG_COMBUSTION_KIND_PETROL= or =LRG_COMBUSTION_KIND_DIESEL= |
+| =cylinders= | | 1 to 24 | nothing here depends on it; for the sound |
+| =displacement= | l | 0.01 to 1000 | of all cylinders |
+| =inertia= | kg m^{2} | above 0 | for the shaft that you make of the crank |
+| =idle_rpm= | turns/min | 50 to 10000 | |
+| =limit_rpm= | turns/min | at least 1.2 of the idle | |
+| =limiter_band= | turns/min | 1 to half the limit | |
+| =n_points=, =curve_rpm=, =curve_torque= | turns/min, N m | 2 to 16 points | speeds must rise |
+| =friction=, =friction_1=, =friction_2= | kPa | 0 to 1000 | mean pressure: the first, and more for each 1000 rpm and for its square |
+| =pumping= | kPa | 0 to 100 | more of it with the throttle closed |
+| =boost= | kPa | 0 to 1000 | above the air; 0: no turbo |
+| =boost_wake_rpm=, =boost_full_rpm= | turns/min | the second above the first | where it begins and where all of it is there |
+| =spool_time= | s | 0 to 60 | to 0.9 of the boost |
+| =best_consumption= | g/kWh | 100 to 2000 | at =best_rpm= and =best_load= |
+| =best_rpm=, =best_load= | turns/min, share | the idle to 0.95 of the limit; 0.3 to 1 | |
+| =speed_rise=, =load_rise= | share | 0 to 5 | how much more it burns at the limit, and with the pedal down |
+| =idle_consumption= | kg/h | 0 or more | without a load; 0: worked out |
+| =heating_value= | MJ/kg | 1 to 200 | petrol 42.9, diesel 42.8 |
+| =coolant_share= | share | 0 to 1 | of the heat that is no friction |
+| =starter_torque=, =starter_rpm= | N m, turns/min | | at the crank: while it stands, and where nothing is left |
+
+A spec whose consumption cannot be, such as one that would make more than 0.65 of its fuel into work, is refused.
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: automotive-engine-c
+:END:
+| To | |
+|----+-|
+| take a common one | =lrg_combustion_spec_init()= |
+| make one from what is printed of it | =lrg_combustion_spec_from_peaks()=: litres, N m and W with their rpm. Of a range of rpm take the upper end |
+| look at one | =lrg_combustion_spec_check()=, =lrg_combustion_spec_get_torque()=, =lrg_combustion_spec_get_drag()= |
+| have it | =lrg_combustion_new()=, =lrg_combustion_get_spec()=, =lrg_combustion_set_spec()= to tune it while it runs |
+| start it | =lrg_combustion_set_cranking()= with 0 to 1 by the battery, until =lrg_combustion_is_running()=; or =lrg_combustion_start()= at once. =lrg_combustion_get_cranking()= tells what is set |
+| stop it | =lrg_combustion_set_ignition()=, =lrg_combustion_get_ignition()= |
+| let it run dry | =lrg_combustion_set_fuel()=, =lrg_combustion_get_fuel()=. It only counts what it burns, =lrg_combustion_get_used()= in kg; the tank is yours |
+| make it weaker | =lrg_combustion_set_strength()=, =lrg_combustion_get_strength()= with =LRG_COMBUSTION_FACTOR_WEAR=, =_HEAT=, =_AIR= or =_COLD= |
+| take torque away at once | =lrg_combustion_set_torque_cut()=, =lrg_combustion_get_torque_cut()=: a gear shift, a wheel that spins |
+| let time pass | =lrg_combustion_step()= before each step of the train |
+| know what it did | its =LrgCombustionOutput=, or =lrg_combustion_read()= |
+| turn the crank | =lrg_combustion_output_feed()= |
+
+=LrgCombustionOutput= has =torque= for people and =drive=, =slope= and =friction= for the solver: =torque= is =drive= less =friction= while the crank turns forward. =slope= says how =drive= changes with speed and is never above 0. The feed writes them as =drive=, =drive_speed= and =friction= of the crank and leaves =torque=, =drag= and =load= to others; a gearbox takes the first two, an alternator or a pump can be =load=.
+
+| Error | When |
+|-------+------|
+| =LRG_COMBUSTION_ERROR_VALUE= | a number out of its range, or a consumption that cannot be |
+| =LRG_COMBUSTION_ERROR_CURVE= | too few or too many points, or speeds that do not rise |
+| =LRG_COMBUSTION_ERROR_STATE= | a saved state that is damaged or of another version |
+
+It is an =LrgSimStateful= with the id =combustion=. Its state has the spec as well, and going on from it is the same to the bit.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: automotive-engine-laws
+:END:
+| What | Rule | Source |
+|------+------+--------|
+| Torque by mean pressure | =p V / (4 pi)=, four strokes | definition |
+| Friction | =a + b n + c n^2= kPa, n in 1000 rpm | the form is the usual one; for petrol, with pumping, 100 + 20 n + n^{2} fits the closed throttle of the EPA's engine |
+| Consumption | fuel = work on the pistons by a constant, and a constant power | Willans line; both constants follow from =best_consumption= and =idle_consumption= |
+| Its rise | the square of the way from =best_rpm= to the limit; a line from =best_load= to full load | a guess, held against the map |
+| Air behind the throttle | follows in =4 pi / (0.9 w)= s, w in rad/s | filling and emptying, for pipes as large as the cylinders; 0.9 is a guess |
+| Boost | follows the load in =spool_time= / 2.3 | first order, a guess |
+| Curve between peaks | falls by a power of the way, so that power is highest where it is said | follows from the two peaks |
+| Curve below its most torque | =1 - 0.68 (1 - n / n_top)^2= | fits the EPA's engine |
+| Energy | fuel + starter = work + coolant + exhaust | exact, in each step |
+
+The petrol engine of =lrg_combustion_spec_init()= is the 2.0 l of a 2014 Mazda 3: U.S. EPA, [[https://www.epa.gov/sites/production/files/2016-11/documents/procs-gen-eng-fuel-cons-map-2014-mazda-2-0l-skyact.pdf][Process for Generating Engine Fuel Consumption Map]], version 11-28-2016. In =tests/test-combustion.c= 32 points of that map are met within 4.6 % in the mean and 16 % at worst, and its closed throttle within 4.5 N m.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: automotive-engine-cost
+:END:
+A step takes about 0.1 us (one core of a laptop that had other work as well), so 8 of them in each frame are nothing beside the train.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: automotive-engine-limits
+:END:
+- The crank has one speed for the whole step: there are no single cylinders, and no shaking.
+- Guesses: inertia by size, friction and consumption of diesels, =spool_time=, starter torque, =coolant_share=, how the idle is held, when it catches and dies, half the torque at a standstill of the curve's first point.
+- =cold= adds friction up to 2.5 times and makes it slow to catch: a guess.
+- No engine brake of trucks beside friction, no knocking, no altitude: take =LRG_COMBUSTION_FACTOR_AIR= for thin air.
+- A turbo does not take longer from low rpm than from high.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: automotive-engine-trouble
+:END:
+| It does not start | no ignition, no fuel, a strength of 0, or a starter too weak to come to 120 rpm |
+|-------------------+---------------------------------------------------------------------------------|
+| It dies as the car drives off | the clutch closes too fast: more pedal, or a gearbox with =automatic_clutch= |
+| It never comes to its power | =strength=, =torque_cut= still set, or no boost yet |
+| It has no engine braking | the clutch is open, or a converter is not locked up |
+| A spec is refused | read the message; mostly =best_consumption= is too low for the friction |
+
+** See also
+- [[file:gearbox.org][Gearboxes]]
+- [[file:../machine/drive-train.org][Drive trains]]

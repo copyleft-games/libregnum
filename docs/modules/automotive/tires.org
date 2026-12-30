@@ -1,0 +1,311 @@
+* Tires
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Tires
+#+end_quote
+
+=LrgTire= is one tire: what it bears, how it grips, how it rolls, wears and warms. You tell it the load, the speed of the hub and the spin of the wheel, and it tells you the forces. It knows nothing of cars, so it can be used under anything that rolls. Since 0.46.
+
+- It bends before it slides. So a car stands on a hill without creeping, and a bend builds up over the first meter and not at once.
+- Along and across share one grip: who brakes hard in a bend has less left to turn with.
+- Pressure, load, tread and size matter by the same rules for a small car and a truck.
+- Wear and warmth are off until you ask for them.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-quick
+:END:
+A quarter of a car brakes from 100 km/h, first with a wheel that rolls at its best slip, then with a locked one.
+
+#+begin_src c :snippet run
+#include <stdio.h>
+
+/* How many metres it takes to stop. @locked: the wheel stands. */
+static gdouble
+stop_from (LrgTire  *tire,
+           gdouble   speed,
+           gboolean  locked)
+{
+	const gdouble dt = 1.0 / 480.0;
+	LrgTireInput  in;
+	LrgTireOutput out;
+	gdouble       best;
+	gdouble       way = 0.0;
+
+	lrg_tire_input_init (&in);
+	in.load = 4000.0;
+	lrg_tire_get_peak_slip (tire, in.load, &best, NULL);
+	while (speed > 0.1)
+	{
+		in.vx = speed;
+		in.spin = locked ? 0.0 : speed / (1.0 + best) / lrg_tire_get_radius (tire);
+		if (!lrg_tire_step (tire, &in, dt, &out))
+			return -1.0;
+		speed += dt * out.fx / (in.load / 9.81);
+		way += dt * speed;
+	}
+	return way;
+}
+
+int
+main (void)
+{
+	g_autoptr(GError)  error = NULL;
+	g_autoptr(LrgTire) tire = NULL;
+	LrgTireSpec        spec;
+	gdouble            rolls;
+	gdouble            slides;
+
+	if (!lrg_tire_spec_parse ("205/55R16", &spec, &error))
+	{
+		fprintf (stderr, "%s\n", error->message);
+		return 1;
+	}
+	tire = lrg_tire_new (&spec, &error);
+	if (tire == NULL)
+	{
+		fprintf (stderr, "%s\n", error->message);
+		return 1;
+	}
+	rolls = stop_from (tire, 27.8, FALSE);
+	lrg_tire_reset (tire);
+	slides = stop_from (tire, 27.8, TRUE);
+	printf ("%.1f m, and %.1f m with locked wheels\n", rolls, slides);
+	return rolls > 0.0 && rolls < slides ? 0 : 1;
+}
+#+end_src
+
+** Concepts
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-concepts
+:END:
+*** Directions and signs
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-signs
+:END:
++x is forward along the wheel, +y is across it. Whether +y is left or right is up to you, as long as =vy=, =camber= and =fy= are all taken the same way.
+
+| What | More than 0 means |
+|------+-------------------|
+| =spin= | the wheel rolls forward |
+| =fx= | the ground pushes the hub forward: it drives. Less than 0: it brakes |
+| =fy= | the ground pushes the hub to +y |
+| =mz= | the tire turns the wheel from +x to +y |
+| =camber= | the top of the wheel leans to +y; that pushes the hub to +y |
+| =slip_ratio= | the wheel turns faster than it rolls. -1: it is locked |
+| =slip_angle= | the hub moves to +y of where the wheel points |
+| =spin_torque= | the ground turns the wheel faster forward |
+
+*** Bend, slip and slide
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-bend
+:END:
+The tread that touches the road is bent against the rim, and that is the force. Slip bends it more; rolling takes bent tread out at the back and brings straight tread in at the front. When it is bent too far, it slides. =grip= says how near it is: 1 is all it has. =slide_speed= is more than 0 only while the whole tread slides, which is when it smokes, squeals and leaves a mark.
+
+*** Using the slopes
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-slopes
+:END:
+A light wheel with a stiff tread swings faster than a step can follow. So the output has slopes with it, and the spin after the step is found with them:
+
+#+begin_src c
+/* One wheel with its part of the car. @torque: of the axle and the brake. */
+static void
+turn_wheel (LrgTire      *tire,
+            LrgTireInput *in,
+            gdouble       torque,
+            gdouble       inertia,
+            gdouble       mass,
+            gdouble       dt)
+{
+	LrgTireOutput out;
+	gdouble       faster;
+
+	(void) lrg_tire_step (tire, in, dt, &out);
+	/* the torque from the ground falls by spin_slope for each rad/s more */
+	faster = dt * (torque + out.spin_torque) / (inertia + dt * out.spin_slope);
+	in->spin += faster;
+	/* and the hub gets what the wheel gave for that */
+	in->vx += dt * (out.fx + out.dfx_dspin * faster) / mass;
+	in->vy += dt * out.fy / mass;
+}
+#+end_src
+
+Do not leave out the last part. Without it a light wheel under power pushes its car some percent less than its torque says.
+
+** The spec
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-spec
+:END:
+=lrg_tire_spec_parse()= makes all of it from what is printed on the side of a tire. Change what you know better, and =lrg_tire_new()= checks it.
+
+| Size | Kind | Pressure, kPa |
+|------+------+---------------|
+| =205/55R16=, =P205/55ZR16 91V= | car | 220 |
+| =LT265/70R17=, =195/70R15C= | light truck | 350 |
+| =35x12.5R17= | off-road, in inches | 240 |
+| =315/80R22.5=, =11R22.5= | truck: a rim that ends in a half inch, from 17.5 | 700 |
+
+| Field | Unit | Range | 205/55R16 | |
+|-------+------+-------+-----------+-|
+| =width= | m | 0.02 to 2 | 0.205 | from side to side |
+| =sidewall= | m | 0.01 to 1.5 | 0.113 | from rim to tread |
+| =rim_radius= | m | 0.02 to 2 | 0.203 | with =sidewall= the free radius |
+| =tread_width= | m | 0.01 to =width= | 0.166 | that touches the road |
+| =mass= | kg | 0.1 to 10000 | 9 | without the wheel |
+| =inertia= | kg m^{2} | 1e-4 to 1e5 | 0.72 | without the wheel |
+| =nominal_load= | N | 50 to 2e6 | 4000 | that it is made to run at |
+| =nominal_pressure= | kPa | 5 to 2000 | 220 | above the air outside |
+| =air_stiffness= | N/m by kPa | 1 to 1e6 | 890 | vertical |
+| =carcass_stiffness= | N/m | 100 to 1e8 | 33800 | vertical, without air |
+| =damping= | N s/m | 0 to 1e6 | 115 | vertical |
+| =tread_stiffness= | Pa | 1e4 to 1e8 | 1.6e6 | rubber in shear |
+| =along_share= | | 0.1 to 2 | 0.75 | stiffness along by that of the tread across |
+| =yaw_stiffness= | N m/rad | 1 to 1e9 | 4200 | how hard the belt is to turn: more of it steers sharper |
+| =friction= | | 0.01 to 5 | 1.0 | greatest, along, dry asphalt |
+| =friction_across= | | 0.1 to 2 | 0.95 | across, by =friction= |
+| =load_sensitivity= | | 0 to 0.5 | 0.14 | how much grip more load costs |
+| =slide_friction= | | 0.1 to 1 | 0.78 | when all slides, by the greatest |
+| =slide_slip= | | 0.05 to 10 | 0.4 | slip at which half of that fall is done; more is easier to drift |
+| =camber_gain= | | 0 to 1 | 0.05 | slip by radian of camber |
+| =rolling_resistance= | | 0 to 0.5 | 0.010 | by load |
+| =relaxation_along=, =relaxation_across= | m | 0.005 to 10 | 0.3, 0.5 | how far it rolls until 63 % of a force is there |
+| =tread_depth= | m | 0.0005 to 0.2 | 0.008 | when new |
+| =wear_rate= | m^{3}/J | 0 to 1e-6 | 2e-11 | rubber lost by sliding |
+| =cold=, =hot= | C | -100 to 500 | 5, 100 | where it grips best is between them |
+
+There is no field for the slip of the peak: it follows from stiffness and friction. =lrg_tire_get_peak_slip()= tells it. To have it at a smaller slip, make =tread_stiffness= and =yaw_stiffness= greater.
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-c
+:END:
+| To | |
+|----+-|
+| describe a tire | =lrg_tire_spec_init()=, =lrg_tire_spec_parse()=, =lrg_tire_spec_check()= |
+| make one | =lrg_tire_new()=; =lrg_tire_get_spec()= says what it was made with |
+| let time pass | =lrg_tire_input_init()= once, then =lrg_tire_step()= |
+| find the load for it | =lrg_tire_get_load()= by how far the hub is below =lrg_tire_get_radius()=; the other way round =lrg_tire_get_deflection()=; =lrg_tire_get_stiffness()= |
+| change the air in it | =lrg_tire_set_pressure()=, =lrg_tire_get_pressure()= |
+| know how it presses on the ground | =lrg_tire_get_footprint()=: length, width, Pa |
+| know what it could hold | =lrg_tire_get_friction()=, =lrg_tire_get_slip_stiffness()=, =lrg_tire_get_peak_slip()= |
+| wear it | =lrg_tire_set_wears()=, =lrg_tire_get_wears()=, =lrg_tire_set_tread_depth()=, =lrg_tire_get_tread_depth()= |
+| warm it | =lrg_tire_set_warms()=, =lrg_tire_get_warms()=, =lrg_tire_set_temperature()=, =lrg_tire_get_temperature()= |
+| put the car elsewhere | =lrg_tire_reset()= takes the bend out |
+| save and load | =lrg_sim_stateful_save_state()=, =lrg_sim_stateful_load_state()=: all of it to the last bit, the spec too |
+
+#+begin_src c
+/* Less air for the sand: what the ground feels of it. */
+static void
+let_air_out (LrgTire *tire)
+{
+	gdouble length;
+	gdouble ground;
+
+	(void) lrg_tire_set_pressure (tire, 100.0);
+	lrg_tire_get_footprint (tire, 9000.0, &length, NULL, &ground);
+	g_print ("%.0f mm long, %.0f kPa on the ground\n", length * 1000.0, ground / 1000.0);
+}
+#+end_src
+
+=friction= of the input is the ground against dry asphalt: about 0.7 for wet asphalt, 0.6 for gravel, 0.2 for packed snow, 0.1 for ice (guesses to begin with). =wetness= says only how much the depth of the tread matters; a new tire does not mind it.
+
+| Error | When |
+|-------+------|
+| =LRG_TIRE_ERROR_VALUE= | a field of a spec that cannot be; the message names it |
+| =LRG_TIRE_ERROR_SIZE= | a size that is not written as on tires |
+| =LRG_TIRE_ERROR_STATE= | a state that is damaged or of another version; the tire stays as it was |
+
+=lrg_tire_step()= gives =FALSE= when a number of the input is none, or endless. It counts as 0, and the tire goes on.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-laws
+:END:
+| What | Formula | Source |
+|------+---------+--------|
+| Tread width | (1.03 - 0.4 sidewall / width) width | Rhyne 2005 |
+| Vertical stiffness, kg/mm | 0.00028 P (tread width x diameter)^{1/2} + 3.45, in kPa and mm | Rhyne 2005 |
+| Area on the ground | load / (P + what the carcass is worth, 38 kPa for 205/55R16) | follows from it |
+| Bend | dz/dt = s - \vert{}V\vert{} z / L | first order relaxation, as in Pacejka, chapter 7 |
+| Force | friction x load x (3 r - 3 r^{2} + r^{3}), r = z by the bend at which it slides | brush model, Pacejka, chapter 3 |
+| Stiffness of the tread by slip | 2 c a^{2} | the same; c: shear modulus x tread width / (tread depth + 4 mm) |
+| Cornering stiffness | that, in series with the belt that the aligning moment turns | the same idea; the numbers are fitted to Singh |
+| Trail | 0.5 a (1 - r)^{3} / (1 - r + r^{2}/3) | brush model, with 0.5 for its 1/3 as Pacejka says of real tires |
+| Friction by load | friction / (1 + 0.14 (load / nominal - 1)) | fitted to Singh, figure 15 |
+| Dry grip by tread | 1.7 % more for each tenth of the tread that is gone | Singh, table 3 |
+| Rolling resistance | by P^{-0.4}, and by load^{0.85} about | form of SAE J2452 |
+| Rolling radius | free radius - deflection / 3 | Pacejka, chapter 1 |
+
+- T. B. Rhyne, /Development of a Vertical Stiffness Relationship for Belted Radial Tires/, Tire Science and Technology 33(3), 2005.
+- H. B. Pacejka, /Tire and Vehicle Dynamics/.
+- K. B. Singh and S. Sivaramakrishnan, /Extended Pacejka Tire Model for Enhanced Vehicle Stability Control/, arXiv 2305.18422.
+- The book and the paper of Rhyne were not at hand: their formulas are taken as they are quoted elsewhere. The other two were read.
+- DOT report 68266 (rosap.ntl.bts.gov), with typical numbers for 11R22.5 after Fancher and others, 1986.
+
+*** Against measurements
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-measured
+:END:
+From =tests/test-tire.c=. The truck was not used to fit anything.
+
+| What | Measured | Here |
+|------+----------+------|
+| 11R22.5: vertical stiffness | 792 N/mm | 885 |
+| 11R22.5: cornering stiffness | 3090 N/deg | 3300 |
+| 11R22.5: aligning stiffness | 136 N m/deg | 134 |
+| Grip at 1/3 and 5/3 of the load, by that at all of it | 1.09, 0.91 | 1.10, 0.91 |
+| Cornering stiffness at 1/2, 3/2 and twice the load | 0.78, 1.08, 1.08 | 0.75, 1.05, 1.03 |
+| The same with 30 % of the tread, 310 kPa | 1.41 | 1.44 |
+| The same at 3/2 of the load, 310 kPa | 1.26 | 1.16: too little |
+| The same with 20 % more pressure | 1.10 | 1.02: too little |
+
+The load of the truck tire is not in the report; 18.9 kN is taken, a legal tandem axle on eight tires.
+
+** Wear and warmth
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-wear
+:END:
+Both are off at first, and then nothing of them is worked out: no number in the output differs by a bit.
+
+- =lrg_tire_set_wears()=: sliding takes tread away, by its work. A bald tire has some more grip in the dry and up to 42 % less where =wetness= is 1.
+- =lrg_tire_set_warms()=: sliding and rolling warm the tread, air and road cool it. Below =cold= and above =hot= it grips less, down to half. On a motorway it is some 12 C above the air, after a burnout above 120 C.
+- Both read =lrg_tire_set_tread_depth()= and =lrg_tire_set_temperature()=. The depth matters also while wear is off; the temperature only while the tire warms.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-cost
+:END:
+Measured on a laptop while it was busy with other work: a step takes 0.2 to 0.4 us while the tire rolls and 0.4 to 0.8 us while it slides, with wear and warmth about the same. A car with four wheels and 8 fine steps within one of 1/60 s needs 6 to 25 us for them. A step takes no memory. Wear and warmth cost one comparison each while they are off.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-limits
+:END:
+- Hard ground only. =ground_give= and =ground_drag= of the input are kept for soft ground and not read yet.
+- One contact: a tire over a curb or a pothole is not wrapped around it.
+- No aquaplaning, and friction does not fall with speed but by sliding. Lower =friction= yourself for water that stands deep.
+- One temperature for the whole tire. Warmth does not raise the pressure, and does not make the rubber softer.
+- A burnout wears no faster by work than a slow slide does; real rubber does when it is hot.
+- Guessed, and marked so in the source: nominal load, mass and inertia by size; the friction of each kind of tire; how grip falls from the peak to sliding, and with a pressure far from the nominal one; damping; camber; relaxation lengths; wear rate; all of the warmth but the heat capacity of rubber; what a tire on its rim does; loss of grip when wet and bald, which was set to give a way to stop that is 37 % longer with 1.6 mm, as is told of tests by MIRA; the report itself was not found.
+- Steps up to 1/480 s are tested, for loads from 500 N to 60 kN. A longer step does not blow up when the slopes are used, and is less exact.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: automotive-tires-trouble
+:END:
+| The wheel trembles | its spin is found without =spin_slope=: see [[#automotive-tires-slopes][Using the slopes]] |
+|--------------------+-|
+| The car pushes less than its engine | the hub does not get =dfx_dspin= |
+| The car slides to the wrong side | =vy= and =fy= are not taken the same way: with a =vy= above 0 =fy= is below 0 |
+| It jerks after it was put elsewhere | call =lrg_tire_reset()= |
+| It rocks on a hill for a second | the wheel is held and the car swings on its tires: real cars do that too |
+| It rolls down a slight slope only after a push | rolling resistance holds it below a slope of about 1 % |
+| There is no grip | =friction= of the input is 0: begin with =lrg_tire_input_init()= |
+| It does not wear or warm | both are off until switched on |
+
+** See also
+- [[file:../machine/drive-train.org][Drive trains]]: shafts, gears and clutches
+- [[file:../../epics/wheels-and-ground.org][Wheels and Ground]]: the plan that this is part of
