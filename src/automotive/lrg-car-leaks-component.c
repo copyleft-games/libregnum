@@ -10,6 +10,11 @@
  * no thinner than what a rough road holds.  It is drawn by a decal of the world, which
  * multiplies what the ground shows: by what its liquid lets through, and by the darkness
  * that all that is wet has.
+ *
+ * With "burns" what can burn does, in the LrgFireSystem of the level.  A puddle lights when
+ * the fire has made the cell above it hot enough, or when another that burns is near.  While
+ * it burns it is a heat source like a fire3d, and it gets shallower by the burning rate of pools.
+ * All of it then happens in the fixed step, for a fire is no mere look.
  */
 
 #include "config.h"
@@ -18,8 +23,11 @@
 #include <string.h>
 #include <raylib.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-decal.h"
+#include "../destruction/lrg-fire-component.h"
+#include "../destruction/lrg-fire-system.h"
 #include "../graphics/lrg-gpu-thread-private.h"
 #include "../liquid/lrg-liquid.h"
 #include "../physics/lrg-dynamics.h"
@@ -40,12 +48,38 @@
 #define DEEP       0.12f        /* m that the box of a decal reaches above and below */
 #define WET        0.55f        /* of its light: what wet asphalt still sends back, near Lekner and Dorf 1988 */
 #define PICTURE    64           /* texels of the round shape */
+#define FLAME      1200.0       /* K of the flames of a pool, near Babrauskas 1983 */
+#define ABOVE      0.05         /* m over the ground: there the fire is asked how hot it is */
+#define LEAST      1e-4         /* l: with less it goes out, and is gone */
+
+/* What can burn.  @lights: K of a cell of the fire that sets light to it; a flame fills only a
+ * part of a cell, so these are guesses, in the order of the flash points.  @rate, @grows: the
+ * burning rate of a wide pool, kg/(m2 s), and how it grows with the width, 1/m: Babrauskas,
+ * "Estimating large pool fire burning rates", 1983 (engine oil by that of transformer oil,
+ * diesel by that of heavy fuel oil, brake fluid as that oil: a guess).  @spreads: m that its
+ * flames leap to the next puddle: vapour of petrol does, the others hardly.  A guess. */
+typedef struct
+{
+	const gchar *name;
+	gdouble      lights, rate, grows, spreads;
+} Fuel;
+
+static const Fuel fuels[] = {
+	{ "petrol", 420.0, 0.055, 2.1, 0.5 },
+	{ "ethanol", 440.0, 0.015, 100.0, 0.4 },
+	{ "diesel", 560.0, 0.035, 1.7, 0.15 },
+	{ "crude-oil", 560.0, 0.034, 2.8, 0.15 },
+	{ "engine-oil", 680.0, 0.039, 0.7, 0.1 },
+	{ "oil", 680.0, 0.039, 0.7, 0.1 },
+	{ "brake-fluid", 620.0, 0.039, 0.7, 0.1 }
+};
 
 typedef struct
 {
 	gchar     *name;
 	LrgLiquid *is;
 	gdouble    angle, capillary;
+	gint       fuel;            /* of fuels[], or -1 */
 } Kind;
 
 typedef struct
@@ -61,6 +95,7 @@ typedef struct
 	gfloat    up[3];
 	gdouble   litres;
 	gfloat    radius;
+	guint     burns;            /* 1: it does; 2: from this step on, within burn() */
 	LrgDecal *decal;
 } Puddle;
 
@@ -70,6 +105,7 @@ struct _LrgCarLeaksComponent
 
 	guint        max_puddles;
 	gfloat       strength;
+	gboolean     burns;
 
 	GArray      *kinds;      /* Kind */
 	GArray      *edges;      /* Edge */
@@ -85,6 +121,7 @@ enum
 	PROP_0,
 	PROP_STRENGTH,
 	PROP_MAX_PUDDLES,
+	PROP_BURNS,
 	N_PROPS
 };
 
@@ -141,6 +178,10 @@ find_kind (LrgCarLeaksComponent *self,
 	if (kind.is == NULL)
 		return -1;
 	kind.name = g_strdup (name);
+	kind.fuel = -1;
+	for (i = 0; i < G_N_ELEMENTS (fuels); i++)
+		if (strcmp (fuels[i].name, name) == 0)
+			kind.fuel = (gint) i;
 	kind.angle = lrg_sessile_get_angle_of (kind.is, WATER_ANGLE);
 	kind.capillary = lrg_sessile_get_capillary_length (kind.is, 9.81);
 	g_array_append_val (self->kinds, kind);
@@ -190,7 +231,9 @@ shape_puddle (LrgCarLeaksComponent *self,
 
 	lrg_sessile_get_shape (volume, kind->angle, kind->capillary, &radius, NULL);
 	radius = MIN (radius, sqrt (volume / (G_PI * THINNEST)));
-	p->radius = (gfloat) MIN (radius, WIDEST);
+	radius = MIN (radius, WIDEST);
+	/* a pool that burns gets shallower and not narrower */
+	p->radius = p->burns ? MAX (p->radius, (gfloat) radius) : (gfloat) radius;
 	if (p->decal == NULL)
 		return;
 
@@ -321,9 +364,10 @@ find_edge (LrgCarLeaksComponent *self,
 	return &g_array_index (self->edges, Edge, self->edges->len - 1);
 }
 
+/* What ran out in @delta seconds falls. */
 static void
-lrg_car_leaks_component_late_update (LrgComponent *component,
-                                     gfloat        delta)
+leak_out (LrgComponent *component,
+          gfloat        delta)
 {
 	LrgCarLeaksComponent *self = LRG_CAR_LEAKS_COMPONENT (component);
 	LrgDynamicsWorld     *physics = NULL;
@@ -372,6 +416,131 @@ lrg_car_leaks_component_late_update (LrgComponent *component,
 		at[1] -= hit.fraction;
 		land (self, world, (guint) kind, at, hit.normal, falls);
 	}
+}
+
+static const Fuel *
+fuel_of (LrgCarLeaksComponent *self,
+         const Puddle         *p)
+{
+	const gint fuel = g_array_index (self->kinds, Kind, p->kind).fuel;
+
+	return fuel >= 0 ? &fuels[fuel] : NULL;
+}
+
+/* One step of all that burns. */
+static void
+burn (LrgCarLeaksComponent *self,
+      LrgFireSystem        *fire,
+      gdouble               seconds)
+{
+	guint i, k;
+
+	/* what lights in this step does so by what burned before it, whatever the order */
+	for (i = 0; i < self->puddles->len; i++)
+	{
+		Puddle       *p = &g_array_index (self->puddles, Puddle, i);
+		const Fuel   *fuel = fuel_of (self, p);
+		const gdouble at[3] = { (gdouble) p->at[0], (gdouble) p->at[1] + ABOVE, (gdouble) p->at[2] };
+
+		if (fuel == NULL || p->burns)
+			continue;
+		if (lrg_fire_system_sample_temperature (fire, at) >= fuel->lights)
+		{
+			p->burns = 2;
+			continue;
+		}
+		for (k = 0; k < self->puddles->len && p->burns == 0; k++)
+		{
+			const Puddle *other = &g_array_index (self->puddles, Puddle, k);
+			const gdouble x = (gdouble) (p->at[0] - other->at[0]), y = (gdouble) (p->at[1] - other->at[1]), z = (gdouble) (p->at[2] - other->at[2]);
+			const gdouble reach = (gdouble) (p->radius + other->radius) + fuel->spreads;
+
+			if (other->burns == 1 && x * x + y * y + z * z < reach * reach)
+				p->burns = 2;
+		}
+	}
+	for (i = self->puddles->len; i-- > 0;)
+	{
+		Puddle       *p = &g_array_index (self->puddles, Puddle, i);
+		const Fuel   *fuel = fuel_of (self, p);
+		const gdouble at[3] = { (gdouble) p->at[0], (gdouble) p->at[1] + ABOVE, (gdouble) p->at[2] };
+		const gdouble r = (gdouble) p->radius;
+		gdouble       kilograms;
+
+		if (!p->burns)
+			continue;
+		p->burns = 1;
+		(void) lrg_fire_system_ignite (fire, at, r, FLAME);
+		kilograms = fuel->rate * (1.0 - lrg_det_exp (-fuel->grows * 2.0 * r)) * G_PI * r * r * seconds;
+		p->litres -= kilograms / (gdouble) g_array_index (self->kinds, Kind, p->kind).is->density * 1e3;
+		if (p->litres < LEAST)
+			remove_puddle (self, i);
+		else
+			shape_puddle (self, p);
+	}
+}
+
+/* Without a fire these are only looks, and a picture is often enough for them. */
+static void
+lrg_car_leaks_component_late_update (LrgComponent *component,
+                                     gfloat        delta)
+{
+	if (!LRG_CAR_LEAKS_COMPONENT (component)->burns)
+		leak_out (component, delta);
+}
+
+static void
+lrg_car_leaks_component_fixed_update (LrgComponent *component,
+                                      gfloat        step)
+{
+	LrgCarLeaksComponent *self = LRG_CAR_LEAKS_COMPONENT (component);
+	LrgWorld3D           *world = lrg_component_get_world3d (component);
+	LrgFireSystem        *fire;
+
+	if (!self->burns || world == NULL || !(step > 0.0f))
+		return;
+	leak_out (component, step);
+	fire = self->puddles->len > 0 ? lrg_fire_component_find (world) : NULL;
+	if (fire != NULL)
+	{
+		g_autoptr(LrgFireSystem) keep = g_object_ref (fire);
+
+		burn (self, keep, (gdouble) step);
+	}
+}
+
+guint
+lrg_car_leaks_component_light (LrgCarLeaksComponent *self,
+                               const gfloat         *position,
+                               gfloat                radius)
+{
+	guint i, n = 0;
+
+	g_return_val_if_fail (LRG_IS_CAR_LEAKS_COMPONENT (self), 0);
+	g_return_val_if_fail (position != NULL, 0);
+
+	for (i = 0; self->burns && i < self->puddles->len; i++)
+	{
+		Puddle      *p = &g_array_index (self->puddles, Puddle, i);
+		const gfloat x = p->at[0] - position[0], y = p->at[1] - position[1], z = p->at[2] - position[2];
+
+		if (p->burns || fuel_of (self, p) == NULL || sqrtf (x * x + y * y + z * z) > p->radius + MAX (radius, 0.0f))
+			continue;
+		p->burns = 1;
+		n++;
+	}
+	return n;
+}
+
+guint
+lrg_car_leaks_component_get_n_burning (LrgCarLeaksComponent *self)
+{
+	guint i, n = 0;
+
+	g_return_val_if_fail (LRG_IS_CAR_LEAKS_COMPONENT (self), 0);
+	for (i = 0; i < self->puddles->len; i++)
+		n += g_array_index (self->puddles, Puddle, i).burns ? 1u : 0u;
+	return n;
 }
 
 guint
@@ -464,6 +633,9 @@ lrg_car_leaks_component_get_property (GObject    *object,
 	case PROP_MAX_PUDDLES:
 		g_value_set_uint (value, self->max_puddles);
 		break;
+	case PROP_BURNS:
+		g_value_set_boolean (value, self->burns);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
@@ -490,6 +662,11 @@ lrg_car_leaks_component_set_property (GObject      *object,
 		self->max_puddles = g_value_get_uint (value);
 		make_room (self, self->max_puddles);
 		break;
+	case PROP_BURNS:
+		self->burns = g_value_get_boolean (value);
+		for (i = 0; !self->burns && i < self->puddles->len; i++)
+			g_array_index (self->puddles, Puddle, i).burns = 0;
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
@@ -504,6 +681,7 @@ lrg_car_leaks_component_class_init (LrgCarLeaksComponentClass *klass)
 	object_class->finalize = lrg_car_leaks_component_finalize;
 	object_class->get_property = lrg_car_leaks_component_get_property;
 	object_class->set_property = lrg_car_leaks_component_set_property;
+	component_class->fixed_update = lrg_car_leaks_component_fixed_update;
 	component_class->late_update = lrg_car_leaks_component_late_update;
 	component_class->world_entered = lrg_car_leaks_component_world_entered;
 	component_class->world_exited = lrg_car_leaks_component_world_exited;
@@ -526,6 +704,16 @@ lrg_car_leaks_component_class_init (LrgCarLeaksComponentClass *klass)
 	 */
 	properties[PROP_MAX_PUDDLES] = g_param_spec_uint ("max-puddles", NULL, "How many puddles there are at most", 0, 512, 96,
 	                                                  G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgCarLeaksComponent:burns:
+	 *
+	 * Whether puddles of what can burn catch fire from the #LrgFireSystem of the level, and
+	 * feed it.  A level without a `fire3d` has none, and nothing burns there.
+	 *
+	 * Since: 0.50.1
+	 */
+	properties[PROP_BURNS] = g_param_spec_boolean ("burns", NULL, "Whether fuel on the ground can burn", FALSE,
+	                                               G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 

@@ -1474,6 +1474,88 @@ test_puddles (void)
 	test_car_close (&car);
 }
 
+/* Fuel on the ground burns when it is asked to, there is a fire and that is near; it lights
+ * what is beside it, and is gone when all of it has burned. */
+static void
+test_fuel_burns (void)
+{
+	static const struct { gboolean burns, fire; const gchar *liquid; gboolean lights; } cases[] = {
+		{ TRUE, TRUE, "petrol", TRUE }, { TRUE, TRUE, "diesel", TRUE }, { FALSE, TRUE, "petrol", FALSE },
+		{ TRUE, FALSE, "petrol", FALSE }, { TRUE, TRUE, "coolant", FALSE }
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		TestCar                     car;
+		g_autoptr(LrgCarLeaksComponent) puddles = lrg_car_leaks_component_new ();
+		g_autoptr(LrgFireComponent) match = lrg_fire_component_new ();
+		g_autoptr(LrgEntity3D)      torch = lrg_entity3d_new ();
+		LrgCarLeaks                *leaks;
+		const gdouble               one[3] = { 1.0, 0.2, 0.0 }, two[3] = { 1.0, 0.2, 0.9 };
+		gfloat                      at[3];
+		gdouble                     before = 0.0, after = 0.0;
+		gboolean                    said;
+
+		test_car_open (&car, NULL, "brake-fluid");
+		g_object_set (puddles, "burns", cases[i].burns, NULL);
+		g_object_get (puddles, "burns", &said, NULL);
+		g_assert_cmpint (said, ==, cases[i].burns);
+		lrg_entity3d_add_component (car.entity, LRG_COMPONENT (puddles));
+		g_object_set (car.is, "brake", 1.0f, NULL);
+		test_car_play (&car, 2);
+		leaks = lrg_car_leaks_peek (G_OBJECT (car.entity));
+		/* two puddles of 0.2 l, side by side */
+		g_assert_true (lrg_car_leaks_set (leaks, "fuel/a", cases[i].liquid, one, 0.1));
+		g_assert_true (lrg_car_leaks_set (leaks, "fuel/b", cases[i].liquid, two, 0.1));
+		test_car_play (&car, 120);
+		lrg_car_leaks_forget (leaks, "");
+		g_assert_cmpuint (lrg_car_leaks_component_get_n_puddles (puddles), ==, 2);
+		g_assert_cmpuint (lrg_car_leaks_component_get_n_burning (puddles), ==, 0);
+		g_assert_true (lrg_car_leaks_component_get_puddle (puddles, 0, NULL, at, NULL, &before));
+
+		if (cases[i].fire)
+		{
+			g_object_set (match, "radius", 0.1f, "temperature", 1300.0f, NULL);
+			lrg_entity3d_set_world_position (torch, at);
+			lrg_entity3d_add_component (torch, LRG_COMPONENT (match));
+			lrg_entity3d_add_child (lrg_world3d_get_root (car.world), torch);
+		}
+		test_car_play (&car, 120);
+		if (!cases[i].lights)
+		{
+			const guint lit = lrg_car_leaks_component_light (puddles, at, 0.1f);
+
+			/* a match lights fuel also where no fire is yet, but it does not burn away there */
+			g_assert_cmpuint (lit, ==, cases[i].burns && strcmp (cases[i].liquid, "petrol") == 0 ? 1 : 0);
+			test_car_play (&car, 60);
+			g_assert_true (lrg_car_leaks_component_get_puddle (puddles, 0, NULL, NULL, NULL, &after));
+			g_assert_cmpfloat (after, ==, before);
+		}
+		else
+		{
+			LrgFireSystem *fire = lrg_fire_component_find (car.world);
+			const gdouble  over[3] = { (gdouble) at[0], (gdouble) at[1] + 0.05, (gdouble) at[2] };
+			guint          seconds;
+
+			g_assert_cmpuint (lrg_car_leaks_component_get_n_burning (puddles), >=, 1);
+			g_object_set (match, "lit", FALSE, NULL);
+			test_car_play (&car, 60);
+			g_assert_cmpfloat (lrg_fire_system_sample_temperature (fire, over), >, 900.0);
+			g_assert_true (lrg_car_leaks_component_get_puddle (puddles, 0, NULL, NULL, NULL, &after));
+			g_assert_cmpfloat (after, <, before);
+			if (i == 0)
+				g_assert_cmpuint (lrg_car_leaks_component_get_n_burning (puddles), ==, 2);
+			for (seconds = 3; seconds < 200 && lrg_car_leaks_component_get_n_burning (puddles) > 0; seconds++)
+				test_car_play (&car, 60);
+			g_test_message ("%s: burned for %u s", cases[i].liquid, seconds);
+			g_assert_cmpuint (seconds, >, 5);
+			g_assert_cmpuint (seconds, <, 200);
+		}
+		test_car_close (&car);
+	}
+}
+
 /* A disc glows by its heat, and is as it was when the system is off. */
 static void
 test_glow_shows (void)
@@ -1549,6 +1631,7 @@ main (int   argc,
 	g_test_add_func ("/car-brakes/leak-list", test_leak_list);
 	g_test_add_func ("/car-brakes/in-a-car", test_in_a_car);
 	g_test_add_func ("/car-brakes/puddles", test_puddles);
+	g_test_add_func ("/car-brakes/fuel-burns", test_fuel_burns);
 	g_test_add_func ("/car-brakes/glow-shows", test_glow_shows);
 	g_test_add_func ("/car-brakes/files", test_files);
 	g_test_add_func ("/car-brakes/cost", test_cost);
