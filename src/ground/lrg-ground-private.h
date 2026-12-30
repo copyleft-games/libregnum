@@ -184,6 +184,10 @@ G_GNUC_INTERNAL gboolean _lrg_ground_read_damp (LrgGround         *self,
                                                 guint              n_z,
                                                 LrgGroundDampCell *cells);
 
+/* Another number whenever untouched ground lies some millimetres higher or lower than it did,
+ * from snow that fell or melted; 0 without weather */
+G_GNUC_INTERNAL guint _lrg_ground_get_lift_revision (LrgGround *self);
+
 /* Another number whenever anything in it is another */
 G_GNUC_INTERNAL guint _lrg_ground_get_revision (LrgGround *self);
 

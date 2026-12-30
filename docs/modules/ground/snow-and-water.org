@@ -14,7 +14,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Ground]]* > Snow and water
 #+end_quote
 
-Give the ground weather and rain makes mud of it, water stands in the ruts, snow falls and melts, and frost makes it hard. Wheels, tools and slopes feel that with no change to the calls that you make. Without =lrg_ground_weather_step()= nothing of this runs, and the ground saves the bytes that it always did. Since 0.47.
+Give the ground weather and rain makes mud of it, water stands in the ruts, snow falls and melts, and frost makes it hard. Wheels, tools and slopes feel that with no change to the calls that you make. It is off until you say so: then nothing of this runs, and the ground looks as it did and saves the bytes that it always did. Since 0.47.
 
 ** Quick start
 :PROPERTIES:
@@ -84,6 +84,47 @@ weather_of_now (LrgGround  *ground,
 }
 #+end_src
 
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: ground-weather-level
+:END:
+=weather: true= at the =ground3d= is all. This is a field in heavy rain, 60 times as fast as outside:
+
+#+begin_src yaml
+nodes:
+  - name: Field
+    components:
+      - type: ground3d
+        size-x: 40
+        size-z: 40
+        soil: loam
+        weather: true
+        rain: 20
+        weather-speed: 60
+#+end_src
+
+With a [[file:../life/index.org][life3d]] in the level the weather is the one of its outdoors: hour, season, showers, snow and frost, as fast as its clock goes. Then the properties below that say what falls are not asked.
+
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =weather= | | false | whether rain, sun, frost and snow work on the ground |
+| =outdoors= | | true | take the weather of the level, when there is a =life3d= |
+| =weather-speed= | 0 to 10000 | 1 | times faster than it passes; only for the ground. 0: it stands still |
+| =temperature= | 150 to 350 K | 283.15 | of the air |
+| =humidity= | 0 to 1 | 0.75 | of the air |
+| =rain= | 0 to 500 mm/h | 0 | |
+| =snowfall= | 0 to 500 mm/h | 0 | as water; new snow lies ten times as high |
+| =sun= | 0 to 1500 W/m2 | 0 | |
+| =wind= | 0 to 60 m/s | 2 | it dries and cools |
+
+- All of them may be changed while the level runs; ruts stay.
+- The snow soil and what water does to each soil are set for you, also for patches.
+- A saved game goes on as if it had not stopped, to the bit. Loaded into a level without weather, ruts and snow are there, and water and frost are gone. A game saved without weather loads into a level with it, and the weather begins.
+- Switching =weather= off does the same: ruts and snow stay, water and frost go.
+- =lrg_ground_component_reset()= takes away ruts, snow, water and frost.
+- When the clock of the =life3d= is paused, so is the weather of the ground.
+- The rain that is seen to fall is not part of this; see [[file:../weather/index.org][weather]].
+
 ** What it does
 :PROPERTIES:
 :CUSTOM_ID: ground-weather-does
@@ -118,6 +159,7 @@ Grip is what the soil holds in shear, for each newton on the wheel.
 |----------+---|
 | =lrg_ground_set_wetting()=, =lrg_ground_set_snow()= | before the weather begins; a soil without a wetting takes no water |
 | =lrg_ground_weather_step()= | seconds of weather; 0 works on what still waits |
+| =lrg_ground_set_weather_budget()= | how many columns one step may work out; for a game that steps it 60 times a second |
 | =lrg_ground_get_damp()=, =lrg_ground_get_water()= | one place |
 | =lrg_ground_get_weather_revision()= | whether a tile looks another way; -1 is the ground that nothing touched |
 | =lrg_ground_get_water_ledger()=, =lrg_ground_water_balances()= | the books, to the microgram |
@@ -162,13 +204,31 @@ Ground that nothing touched is one column for each soil on top, 34 in two second
 | 120 tiles, soaked, water running all over | 0.9 ms | 5 ms |
 | 120 tiles in snowfall | 1.3 ms | 7 ms |
 
+In one call without a budget, that is. =ground3d= has a budget of 192 columns a step, and the work of a turn is spread over as many steps as it needs. 40 tiles full of ruts, step by step, the busy machine as above; the whole step of the ground with its weather:
+
+| | on average | the worst |
+|---+---+---|
+| no weather | 0.006 ms | |
+| rain, as fast as outside | 0.008 to 0.016 ms | 0.5 ms |
+| rain, 72 times as fast | 0.05 to 0.09 ms | 0.6 ms |
+| snowfall, 72 times as fast | 0.25 to 0.54 ms | 1.3 to 2.2 ms |
+
+Snow costs the most where it lifts the bodies that wheels stand on: they are told a strip of 64 by 16 columns at a time.
+
 A wheel costs more on ground that weather has changed: =lrg_ground_feel_wheel()= took 216 µs and not 59.
 
 ** Limits and guesses
 :PROPERTIES:
 :CUSTOM_ID: ground-weather-limits
 :END:
-- One weather for the whole ground: no shade, no dry place under a roof, no drifts.
+- One weather for the whole ground: no shade, no dry place under a roof, no drifts. In a level it is taken high above the middle of the field.
+- Snow lifts the ground: at the edge of the field it stands above a terrain around it, which has none.
+- A place that has four layers of other soils gets no snow.
+- What a wheel stands on may lag behind untouched snow by up to 5 mm.
+- Far faster than outside, above some 100 times, water takes longer to come level than the rain does to fall.
+- On untouched columns of a tile with ruts, water above the film of 1 mm runs off within some 240 s. A guess.
+- Soil that slides or creeps brings none of its water along.
+- A blast breaks the ice and the frost where it throws out or loosens more than a quarter of a column. A guess.
 - Rain and sun reach 0.2 m deep. A guess. Water is one number for a column: it does not wander down through layers.
 - Untouched ground has no puddles: what it cannot take runs off. Water that crosses into a tile that is not there is gone, and stands in the ledger as =ran=.
 - Water is only levelled. It has no waves and pushes nothing; for floods there is [[file:../liquid/index.org][liquid]].
@@ -190,7 +250,8 @@ A wheel costs more on ground that weather has changed: =lrg_ground_feel_wheel()=
 | =There is weather already ...= | the same: call =lrg_ground_stop_weather()= first |
 | snow falls and there is only rain | no =lrg_ground_set_snow()= |
 | =lrg_ground_weather_step()= does nothing | the weather cannot be; ask =lrg_ground_weather_check()=. Often degrees Celsius for kelvin, or mm/h for m/s |
-| it takes hours until there is mud | as it does outside; step the weather with more seconds than the game has |
+| it takes hours until there is mud | as it does outside; step the weather with more seconds than the game has, or set =weather-speed= |
+| no puddles in the ruts of loam | it soaks up some 30 mm in the first half hour. Rain longer or harder, or use =clay= |
 | the state does not load | the soils, wettings or the snow are not those that it was saved with |
 
-=tests/test-ground-weather.c= has all of this as tests.
+=tests/test-ground-weather.c= and the cases =weather/*= of =tests/test-ground-level.c= have all of this as tests.

@@ -2023,6 +2023,8 @@ _lrg_ground_blow_out (LrgGround *self,
 		}
 		*deepest = MAX (*deepest, went);
 		gone += went * self->area;
+		if (self->weather != NULL)
+			_lrg_ground_weather_break (self, one->x, one->z, went, FALSE);
 		touch (self, one->x, one->z);
 	}
 	spread (self, ring, round, shares);
@@ -2075,6 +2077,8 @@ _lrg_ground_loosen (LrgGround *self,
 			if (rose <= 0.0)
 				continue;
 			highest = MAX (highest, rose);
+			if (self->weather != NULL)
+				_lrg_ground_weather_break (self, ix, iz, 0.0, share > 0.25);
 			touch (self, ix, iz);
 		}
 	return highest;

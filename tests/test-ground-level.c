@@ -534,6 +534,446 @@ test_charge (void)
 	g_assert_cmpfloat (pushes[2], <, 0.8 * pushes[1]);
 }
 
+/* ==== weather ==== */
+
+/* only the ground, with a bed of clay and one of snow; @more goes into its properties */
+static LrgWorld3D *
+open_yard (const gchar         *more,
+           const gchar         *nodes,
+           LrgGroundComponent **out)
+{
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(GError)             error = NULL;
+	g_autoptr(LrgLevel)           from = NULL;
+	LrgWorld3D                   *world = lrg_world3d_new ();
+	g_autofree gchar             *text = g_strdup_printf (
+		"type: level\n"
+		"name: yard\n"
+		"nodes:\n"
+		"  - name: Field\n"
+		"    guid: a1000000-0000-4000-8000-000000000002\n"
+		"    components:\n"
+		"      - {type: ground3d, props: {size-x: 24, size-z: 12, soil: loam, depth: 0.4%s}}\n"
+		"  - name: Bed\n"
+		"    transform: {location: [6, 0, 0]}\n"
+		"    components:\n"
+		"      - {type: ground-patch3d, props: {soil: clay, depth: 0.3, size-x: 5, size-z: 6, blend: 1}}\n"
+		"  - name: Drift\n"
+		"    transform: {location: [-9, 0, 0]}\n"
+		"    components:\n"
+		"      - {type: ground-patch3d, props: {soil: snow, depth: 0.2, size-x: 4, size-z: 6, blend: 1}}\n"
+		"%s", more, nodes);
+
+	from = lrg_level_serializer_load_from_data (serializer, text, -1, &error);
+	g_assert_no_error (error);
+	lrg_world3d_ensure_physics (world);
+	g_assert_true (lrg_level_instantiate_3d (from, world, NULL, &error));
+	g_assert_no_error (error);
+	*out = (LrgGroundComponent *) lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Field"), LRG_TYPE_GROUND_COMPONENT);
+	g_assert_nonnull (*out);
+	return world;
+}
+
+/* two ruts along x, all the way */
+static void
+rut (LrgGroundComponent *field)
+{
+	LrgGround *ground = lrg_ground_component_get_ground (field);
+	gint       i;
+
+	for (i = -110; i <= 110; i++)
+	{
+		(void) lrg_ground_press (ground, 0.1 * i, 0.8, 0.1, 0.1, 0.0, 90e3);
+		(void) lrg_ground_press (ground, 0.1 * i, -0.8, 0.1, 0.1, 0.0, 90e3);
+	}
+}
+
+static void
+run (LrgWorld3D *world,
+     guint       steps)
+{
+	while (steps-- > 0)
+		lrg_world3d_step (world, STEP);
+}
+
+static GBytes *
+state_of (LrgGroundComponent *field)
+{
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (field), buffer);
+	return lrg_state_buffer_to_bytes (buffer);
+}
+
+static gboolean
+put_state (LrgGroundComponent *field,
+           GBytes             *bytes)
+{
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (bytes);
+	g_autoptr(GError)         error = NULL;
+	const gboolean            done = lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (field), buffer, &error);
+
+	g_assert_true (done == (error == NULL));
+	return done;
+}
+
+/* the way that saved games go */
+static void
+hand_over (LrgGroundComponent *from,
+           LrgGroundComponent *to)
+{
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) back = NULL;
+	g_autofree gchar         *text = NULL;
+	g_autoptr(GError)         error = NULL;
+
+	lrg_save_context_begin_section (context, "field");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (from), context, &error));
+	lrg_save_context_end_section (context);
+	text = lrg_save_context_to_string (context, &error);
+	back = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_save_context_enter_section (back, "field"));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (to), back, &error));
+	g_assert_no_error (error);
+}
+
+static void
+check_same (LrgGroundComponent *a,
+            LrgGroundComponent *b,
+            gboolean            same)
+{
+	g_autoptr(GBytes) one = state_of (a);
+	g_autoptr(GBytes) two = state_of (b);
+
+	g_assert_true (g_bytes_equal (one, two) == same);
+}
+
+static void
+check_yard (LrgGroundComponent *field)
+{
+	LrgGround *ground = lrg_ground_component_get_ground (field);
+
+	g_assert_true (lrg_ground_balances (ground));
+	g_assert_true (lrg_ground_water_balances (ground));
+}
+
+/* off, it is as if there were none, whatever is said of it */
+static void
+test_weather_off (void)
+{
+	LrgGroundComponent    *a, *b;
+	g_autoptr(LrgWorld3D)  one = open_yard ("", "", &a);
+	g_autoptr(LrgWorld3D)  two = open_yard (", rain: 100, snowfall: 50, temperature: 260, wind: 9, sun: 500, weather-speed: 100",
+	                                        "  - name: Life\n    components:\n      - {type: life3d, props: {date: \"2026-01-15\", climate: arctic}}\n", &b);
+	LrgGroundDamp          damp;
+
+	rut (a);
+	rut (b);
+	run (one, 120);
+	run (two, 120);
+	check_same (a, b, TRUE);
+	g_assert_false (lrg_ground_has_weather (lrg_ground_component_get_ground (b)));
+	g_assert_false (lrg_ground_get_damp (lrg_ground_component_get_ground (b), 0.0, 0.8, &damp));
+}
+
+static void
+test_weather_rain (void)
+{
+	LrgGroundComponent   *field;
+	g_autoptr(LrgWorld3D) world = open_yard (", weather: true, rain: 60, weather-speed: 60", "", &field);
+	LrgGround            *ground = lrg_ground_component_get_ground (field);
+	LrgGroundWaterLedger  books;
+	LrgGroundDamp         damp;
+	gdouble               wet;
+	gdouble               stood;
+
+	rut (field);
+	/* an hour and a half of heavy rain, 90 mm */
+	run (world, 5400);
+	check_yard (field);
+	/* it stands in the rut and not beside it */
+	g_test_message ("%.1f mm in loam, %.1f mm in clay", 1e3 * lrg_ground_get_water (ground, 0.0, 0.8), 1e3 * lrg_ground_get_water (ground, 6.0, 0.8));
+	g_assert_cmpfloat (lrg_ground_get_water (ground, 0.0, 0.8), >, 0.005);
+	g_assert_cmpfloat (lrg_ground_get_water (ground, 6.0, 0.8), >, 0.005);
+	g_assert_cmpfloat (lrg_ground_get_water (ground, 0.0, 2.5), <, 0.006);
+	g_assert_true (lrg_ground_get_water_ledger (ground, &books));
+	/* each tile had 90 mm but for its last turn */
+	g_assert_cmpfloat_with_epsilon (books.rained / (lrg_ground_get_n_tiles (ground) * 10.24), 90.0, 3.0);
+	g_assert_true (lrg_ground_get_damp (ground, 0.0, 2.5, &damp));
+	wet = damp.wetness;
+	stood = lrg_ground_get_water (ground, 0.0, 0.8);
+	/* five days of sun and wind while the game runs */
+	g_object_set (field, "rain", 0.0f, "sun", 400.0f, "temperature", 300.0f, "wind", 6.0f, "humidity", 0.3f, "weather-speed", 7200.0f, NULL);
+	run (world, 3600);
+	check_yard (field);
+	g_assert_true (lrg_ground_get_damp (ground, 0.0, 2.5, &damp));
+	g_test_message ("wet %.2f, five days later %.2f; %.1f mm in the rut", wet, damp.wetness, 1e3 * lrg_ground_get_water (ground, 0.0, 0.8));
+	g_assert_cmpfloat (damp.wetness, <, 0.7 * wet);
+	g_assert_cmpfloat (damp.water, ==, 0.0);
+	g_assert_cmpfloat (lrg_ground_get_water (ground, 0.0, 0.8), <, 0.7 * stood);
+	/* and made whole: all of it begins anew */
+	lrg_ground_component_reset (field);
+	g_assert_cmpuint (lrg_ground_get_n_tiles (ground), ==, 0);
+	g_assert_false (lrg_ground_has_weather (ground));
+	run (world, 2);
+	g_assert_true (lrg_ground_has_weather (ground));
+	/* switched off ruts stay */
+	rut (field);
+	run (world, 60);
+	wet = lrg_ground_get_height (ground, 0.0, 0.8);
+	g_object_set (field, "weather", FALSE, NULL);
+	run (world, 60);
+	g_assert_false (lrg_ground_has_weather (ground));
+	g_assert_cmpfloat_with_epsilon (lrg_ground_get_height (ground, 0.0, 0.8), wet, 0.005);
+	g_assert_true (lrg_ground_balances (ground));
+}
+
+static void
+test_weather_saved (void)
+{
+	const gchar *const    more = ", weather: true, rain: 40, weather-speed: 60";
+	LrgGroundComponent   *a, *b, *c, *dry;
+	g_autoptr(LrgWorld3D) one = open_yard (more, "", &a);
+	g_autoptr(LrgWorld3D) two = open_yard (more, "", &b);
+	g_autoptr(LrgWorld3D) three = open_yard (more, "", &c);
+	g_autoptr(LrgWorld3D) off = open_yard ("", "", &dry);
+	g_autoptr(GBytes)     early = NULL;
+	gint                  i;
+
+	rut (a);
+	/* what was saved without weather begins to have some */
+	early = state_of (a);
+	run (one, 613);
+	/* in the middle of the turn of a tile, most likely */
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(GBytes) bytes = state_of (a);
+
+		g_assert_true (put_state (b, bytes));
+		check_same (a, b, TRUE);
+		hand_over (a, c);
+		g_object_set (a, "temperature", i == 0 ? 263.0f : 288.0f, "rain", 0.0f, "snowfall", i == 0 ? 20.0f : 0.0f, NULL);
+		g_object_set (b, "temperature", i == 0 ? 263.0f : 288.0f, "rain", 0.0f, "snowfall", i == 0 ? 20.0f : 0.0f, NULL);
+		g_object_set (c, "temperature", i == 0 ? 263.0f : 288.0f, "rain", 0.0f, "snowfall", i == 0 ? 20.0f : 0.0f, NULL);
+		/* and all go on as one that never stopped */
+		run (one, 307);
+		run (two, 307);
+		run (three, 307);
+		check_same (a, b, TRUE);
+		check_same (a, c, TRUE);
+		check_yard (c);
+	}
+
+	/* into a level without weather: ruts and snow stay, and are at rest */
+	{
+		g_autoptr(GBytes) bytes = state_of (a);
+		const gdouble     high = lrg_ground_get_height (lrg_ground_component_get_ground (a), 0.0, 0.8);
+
+		run (off, 2);
+		g_assert_true (put_state (dry, bytes));
+		g_assert_false (lrg_ground_has_weather (lrg_ground_component_get_ground (dry)));
+		g_assert_cmpfloat_with_epsilon (lrg_ground_get_height (lrg_ground_component_get_ground (dry), 0.0, 0.8), high, 1e-6);
+		run (off, 120);
+		g_assert_true (lrg_ground_balances (lrg_ground_component_get_ground (dry)));
+		hand_over (a, dry);
+		run (off, 10);
+		g_assert_false (lrg_ground_has_weather (lrg_ground_component_get_ground (dry)));
+		g_assert_true (lrg_ground_balances (lrg_ground_component_get_ground (dry)));
+	}
+	/* and the other way round */
+	g_assert_true (put_state (b, early));
+	g_assert_false (lrg_ground_has_weather (lrg_ground_component_get_ground (b)));
+	run (two, 200);
+	g_assert_true (lrg_ground_has_weather (lrg_ground_component_get_ground (b)));
+	check_yard (b);
+	/* half of a state changes nothing */
+	{
+		g_autoptr(GBytes) all = state_of (a);
+		g_autoptr(GBytes) half = g_bytes_new_from_bytes (all, 0, g_bytes_get_size (all) / 2);
+		g_autoptr(GBytes) was = state_of (b);
+		g_autoptr(GBytes) is = NULL;
+
+		g_assert_false (put_state (b, half));
+		is = state_of (b);
+		g_assert_true (g_bytes_equal (was, is));
+	}
+}
+
+/* snow lifts what nothing touched, and bodies stand on it */
+static void
+test_weather_snow (void)
+{
+	LrgGroundComponent   *field, *later;
+	g_autoptr(LrgWorld3D) world = open_yard (", weather: true, temperature: 265, snowfall: 20, weather-speed: 60", "", &field);
+	g_autoptr(LrgWorld3D) other = open_yard (", weather: true, temperature: 265", "", &later);
+	LrgGround            *ground = lrg_ground_component_get_ground (field);
+	g_autoptr(GBytes)     bytes = NULL;
+	gdouble               high;
+
+	rut (field);
+	run (world, 2400);
+	high = lrg_ground_get_height (ground, 0.0, 4.0);
+	g_test_message ("%.3f m of snow", high);
+	g_assert_cmpfloat (high, >, 0.08);
+	g_assert_cmpfloat_with_epsilon (hit_down (world, 0.0f, 4.0f), high, 0.012);
+	g_assert_cmpfloat_with_epsilon (hit_down (world, 11.5f, -5.5f), high, 0.012);
+	g_assert_cmpfloat_with_epsilon (hit_down (world, 0.0f, 0.8f), lrg_ground_get_height (ground, 0.0, 0.8), 0.012);
+	/* loaded, at once */
+	run (other, 2);
+	bytes = state_of (field);
+	g_assert_true (put_state (later, bytes));
+	g_assert_cmpfloat_with_epsilon (hit_down (other, 0.0f, 4.0f), high, 1e-4);
+	/* it thaws */
+	g_object_set (field, "temperature", 285.0f, "snowfall", 0.0f, "sun", 300.0f, "weather-speed", 1000.0f, NULL);
+	run (world, 3600);
+	g_assert_cmpfloat_with_epsilon (lrg_ground_get_height (ground, 0.0, 4.0), 0.0, 1e-3);
+	g_assert_cmpfloat_with_epsilon (hit_down (world, 0.0f, 4.0f), 0.0, 0.012);
+	check_yard (field);
+}
+
+/* by the hour and the season of the level */
+static void
+test_weather_level (void)
+{
+	const gchar *const    life = "  - name: Life\n    components:\n      - {type: life3d, props: {date: \"2026-01-15\", hour: 2, day-length: 240, climate: arctic, changing: true, seed: 3}}\n";
+	LrgGroundComponent   *field, *own;
+	g_autoptr(LrgWorld3D) world = open_yard (", weather: true", life, &field);
+	g_autoptr(LrgWorld3D) other = open_yard (", weather: true, outdoors: false", life, &own);
+	LrgWorldClock        *clock;
+	LrgGroundDamp         damp;
+	guint64               work;
+
+	rut (field);
+	rut (own);
+	/* a quarter of a day in a minute */
+	run (world, 3600);
+	run (other, 3600);
+	g_assert_true (lrg_ground_get_damp (lrg_ground_component_get_ground (field), 0.0, 0.8, &damp));
+	g_test_message ("%.3f m of frost", damp.frost);
+	g_assert_cmpfloat (damp.frost, >, 0.02);
+	g_assert_true (lrg_ground_get_damp (lrg_ground_component_get_ground (own), 0.0, 0.8, &damp));
+	g_assert_cmpfloat (damp.frost, ==, 0.0);
+	check_yard (field);
+	/* when the clock stands nothing goes on */
+	clock = lrg_life_component_get_clock (lrg_life_component_find (world));
+	lrg_world_clock_set_paused (clock, TRUE);
+	run (world, 300);
+	work = lrg_ground_get_weather_work (lrg_ground_component_get_ground (field));
+	run (world, 600);
+	g_assert_cmpuint (lrg_ground_get_weather_work (lrg_ground_component_get_ground (field)), ==, work);
+}
+
+/* nothing that is said breaks it */
+static void
+test_weather_wrong (void)
+{
+	static const gchar *const names[] = { "temperature", "humidity", "rain", "snowfall", "sun", "wind", "weather-speed" };
+	LrgGroundComponent       *field;
+	g_autoptr(LrgWorld3D)     world = open_yard (", weather: true", "", &field);
+	guint                     i, k;
+
+	rut (field);
+	run (world, 5);
+	for (i = 0; i < G_N_ELEMENTS (names); i++)
+	{
+		const gfloat values[] = { -1e30f, -1.0f, 1e30f, INFINITY, -INFINITY, NAN };
+		gfloat       was;
+
+		g_object_get (field, names[i], &was, NULL);
+		for (k = 0; k < G_N_ELEMENTS (values); k++)
+		{
+			gfloat is;
+
+			/* refused, all of them */
+			g_test_expect_message ("GLib-GObject", G_LOG_LEVEL_CRITICAL, "*out of range*");
+			g_object_set (field, names[i], values[k], NULL);
+			g_test_assert_expected_messages ();
+			g_object_get (field, names[i], &is, NULL);
+			g_assert_cmpfloat (is, ==, was);
+			run (world, 3);
+			check_yard (field);
+		}
+		g_object_set (field, names[i], was, NULL);
+	}
+	run (world, 60);
+	check_yard (field);
+	g_assert_true (isfinite (lrg_ground_get_height (lrg_ground_component_get_ground (field), 0.0, 0.8)));
+}
+
+/* a charge in ground that is frozen, and in ground under water */
+static void
+test_weather_blast (void)
+{
+	static const gchar *const skies[] = { ", weather: true, temperature: 255, weather-speed: 600", ", weather: true, rain: 60, weather-speed: 60",
+	                                      ", weather: true, temperature: 262, snowfall: 30, weather-speed: 60" };
+	guint                     i;
+
+	for (i = 0; i < G_N_ELEMENTS (skies); i++)
+	{
+		LrgGroundComponent   *field, *again;
+		g_autoptr(LrgWorld3D) world = open_yard (skies[i], "", &field);
+		g_autoptr(LrgWorld3D) other = open_yard (skies[i], "", &again);
+		LrgGround            *ground = lrg_ground_component_get_ground (field);
+		const gdouble         at[3] = { 0.0, 0.0, 0.0 };
+		g_autoptr(GBytes)     bytes = NULL;
+		LrgGroundDamp         damp;
+		LrgGroundCrater       crater;
+
+		rut (field);
+		run (world, 600);
+		g_assert_true (lrg_ground_component_blast (field, at, 1.0, &crater));
+		g_assert_true (lrg_ground_get_damp (ground, 0.0, 0.0, &damp));
+		if (i == 0)
+			g_assert_cmpfloat (damp.frozen, <, 0.01);
+		run (world, 90);
+		check_yard (field);
+		bytes = state_of (field);
+		g_assert_true (put_state (again, bytes));
+		run (world, 300);
+		run (other, 300);
+		check_yard (field);
+		check_same (field, again, TRUE);
+	}
+}
+
+/* no step stands out, also when days go by in minutes */
+static void
+test_weather_cost (void)
+{
+	static const gchar *const skies[] = { "", ", weather: true, rain: 10", ", weather: true, rain: 10, weather-speed: 72", ", weather: true, snowfall: 5, temperature: 268, weather-speed: 72" };
+	GTimer                   *timer = g_timer_new ();
+	guint                     i, k;
+
+	for (i = 0; i < G_N_ELEMENTS (skies); i++)
+	{
+		LrgGroundComponent   *field;
+		g_autoptr(LrgWorld3D) world = open_yard (skies[i], "", &field);
+		gdouble               sum = 0.0, worst = 0.0;
+		guint64               work = 0, most = 0;
+
+		rut (field);
+		run (world, 300);
+		for (k = 0; k < 1200u; k++)
+		{
+			const guint64 was = lrg_ground_get_weather_work (lrg_ground_component_get_ground (field));
+			gdouble       took;
+
+			g_timer_start (timer);
+			run (world, 1);
+			took = g_timer_elapsed (timer, NULL) * 1e3;
+			sum += took;
+			worst = MAX (worst, took);
+			work = lrg_ground_get_weather_work (lrg_ground_component_get_ground (field)) - was;
+			most = MAX (most, work);
+		}
+		g_test_message ("'%s': %.3f ms a step, %.2f at worst; %" G_GUINT64_FORMAT " columns at worst", skies[i], sum / 1200.0, worst, most);
+		/* a row, a pass of mud and a pass of water may each begin just before the end */
+		g_assert_cmpuint (most, <, 192u + 8u * 32u + 1024u + 192u + 1024u + 8u * 34u);
+	}
+	g_timer_destroy (timer);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -549,5 +989,13 @@ main (int    argc,
 	g_test_add_func ("/ground-level/blast", test_blast);
 	g_test_add_func ("/ground-level/charge", test_charge);
 	g_test_add_func ("/ground-level/cost", test_cost);
+	g_test_add_func ("/ground-level/weather/off", test_weather_off);
+	g_test_add_func ("/ground-level/weather/rain", test_weather_rain);
+	g_test_add_func ("/ground-level/weather/saved", test_weather_saved);
+	g_test_add_func ("/ground-level/weather/snow", test_weather_snow);
+	g_test_add_func ("/ground-level/weather/level", test_weather_level);
+	g_test_add_func ("/ground-level/weather/wrong", test_weather_wrong);
+	g_test_add_func ("/ground-level/weather/blast", test_weather_blast);
+	g_test_add_func ("/ground-level/weather/cost", test_weather_cost);
 	return g_test_run ();
 }
