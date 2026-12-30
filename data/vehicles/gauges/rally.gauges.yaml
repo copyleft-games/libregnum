@@ -1,0 +1,14 @@
+# What a rally driver looks at: one large rev counter, and the rest as numbers.
+size: [14, 5]
+style: rally
+back: [0.02, 0.02, 0.02, 0.92]
+corner: 0.3
+gauges:
+  - {name: revs, shows: rpm, at: [4.6, 0.2, 4.6, 4.6]}
+  - {name: gear, shows: gear, at: [9.5, 0.4, 1.8, 2.3]}
+  - {name: speed, shows: speed, shape: number, at: [11.5, 0.4, 2.2, 2.3]}
+  - {name: water, shows: coolant, at: [0.3, 0.3, 2.0, 2.0]}
+  - {name: oil, shows: oil-pressure, at: [2.4, 0.3, 2.0, 2.0]}
+  - {name: fuel, shows: fuel, at: [0.3, 2.6, 2.0, 2.0]}
+  - {name: volts, shows: volts, at: [2.4, 2.6, 2.0, 2.0]}
+  - {name: warnings, shows: warnings, at: [9.5, 2.9, 4.2, 1.7]}

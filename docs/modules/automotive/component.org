@@ -70,6 +70,50 @@ drive (LrgWorld3D *world)
 | =wheel-angle= | degrees | read only | how far the steering wheel in the driver's hands is turned, to the right when positive |
 | =tires-give= | | true | whether tires are drawn flat where they stand, see [[file:tires.org::#automotive-tires-look][How it looks]] |
 
+What a driver switches besides driving (since 0.48). All of it is off at first. Without any of the systems in [[file:systems.org][What is simulated]] lamps, horn and motors just work; with them they do as well as the battery lets them.
+
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =lights= | =off=, =side=, =low=, =high= | =off= | the light switch |
+| =indicator= | -1 to 1 | 0 | -1 left, 1 right |
+| =hazard= | | false | both sides blink, also without ignition |
+| =horn= | | false | it is pressed |
+| =wipers= | 0 to 3 | 0 | 1 now and then, 2 slow, 3 fast |
+| =washer= | | false | water on the windscreen |
+| =blower= | 0 to 1 | 0 | the fan of the heater |
+| =warmth= | 0 to 1 | 0 | how much of its air goes through the heater |
+| =screen= | 0 to 1 | 0 | how much of it blows on the windscreen; the rest goes into the cabin |
+| =recirculate= | | false | it takes the air of the cabin and none from outside |
+| =cooler= | | false | air conditioning |
+| =rear-heater= | | false | the wires in the rear window |
+| =window-front-left=, =window-front-right=, =window-rear-left=, =window-rear-right= | 0 to 1 | 0 | 1 is open |
+
+The air around it. When the level has a =life3d= with weather, that counts instead, asked four times a second.
+
+| Property | Range | At first | |
+|----------+-------+----------+--|
+| =air-temperature= | K, 150 to 350 | 283.15 | |
+| =air-humidity= | 0 to 1 | 0.75 | |
+| =rain= | mm/h, 0 to 500 | 0 | |
+
+=lrg_motor_vehicle_component_set_switches()= sets all switches at once from an =LrgCarSwitches=, and =_get_switches()= reads them. =lrg_motor_vehicle_component_read_car()= fills an =LrgCarReading= with all that [[file:gauges.org][gauges]] show: volts, pressures, temperatures, warnings, how well each lamp and motor works. A system that is off leaves there what is usual for a car that is well.
+
+#+begin_src c
+static void
+dusk (LrgMotorVehicleComponent *car)
+{
+	LrgCarSwitches is;
+	LrgCarReading  now;
+
+	lrg_motor_vehicle_component_get_switches (car, &is);
+	is.lights = LRG_CAR_LIGHTS_LOW;
+	is.wipers = 1;
+	lrg_motor_vehicle_component_set_switches (car, &is);
+	if (lrg_motor_vehicle_component_read_car (car, &now))
+		g_print ("%.1f V, low beam at %.0f %%\n", now.volts, 100.0 * now.lit[LRG_CAR_LOAD_LOW]);
+}
+#+end_src
+
 For everything else ask the vehicle itself: =lrg_motor_vehicle_component_get_vehicle()= gives the =LrgMotorVehicle= with its wheels, gearbox and readings. Do not call =lrg_motor_vehicle_set_controls()= on it: the component does that before each step with its own properties. =lrg_motor_vehicle_component_set_def()= takes an =LrgMotorVehicleDef= that you made without a file, and =_get_def()= gives the one in use.
 
 ** Cars that come with the engine

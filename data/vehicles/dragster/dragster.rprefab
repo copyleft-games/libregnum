@@ -144,13 +144,13 @@ nodes:
             visual: {kind: mesh_asset, asset: vehicles/dragster/body-trim.mesh.yaml, material: vehicles/common/trim.rmat}
           - name: lining
             guid: 9e0a0003-0000-4000-8000-000000000004
-            visual: {kind: mesh_asset, asset: vehicles/dragster/lining.mesh.yaml, material: vehicles/common/cloth.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/dragster/lining.mesh.yaml, material: vehicles/common/cabin-cloth.rmat}
           - name: underbody
             guid: 9e0a0003-0000-4000-8000-000000000005
             visual: {kind: mesh_asset, asset: vehicles/dragster/underbody.mesh.yaml, material: vehicles/common/trim.rmat}
           - name: interior
             guid: 9e0a0003-0000-4000-8000-000000000006
-            visual: {kind: mesh_asset, asset: vehicles/dragster/interior.mesh.yaml, material: vehicles/common/trim.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/dragster/interior.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
           - name: engine
             guid: 9e0a0003-0000-4000-8000-000000000007
             transform: {location: [1.28, 0.56, 0]}
@@ -403,52 +403,60 @@ nodes:
           - name: dashboard
             guid: 9e0a0003-0000-4000-8000-000000000039
             transform: {location: [0.4, 0.945, 0]}
-            visual: {kind: mesh_asset, asset: vehicles/dragster/dashboard.mesh.yaml, material: vehicles/common/trim.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/dragster/dashboard.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
             children:
               - name: gauge-revs
                 guid: 9e0a0003-0000-4000-8000-00000000003a
                 transform: {location: [0.036, 0, -0.422], rotation: [0, 0, 1.45]}
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.046, height: 0.004}}
+                components:
+                  - {type: gauge3d, props: {shows: rpm, style: rally, width: 0.092, height: 0.092, lift: 0.0025}}
               - name: gauge-speed
                 guid: 9e0a0003-0000-4000-8000-00000000003b
                 transform: {location: [0.036, 0, -0.298], rotation: [0, 0, 1.45]}
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.046, height: 0.004}}
+                components:
+                  - {type: gauge3d, props: {shows: speed, style: rally, width: 0.092, height: 0.092, lift: 0.0025, most: 400, major: 40}}
               - name: gauge-water
                 guid: 9e0a0003-0000-4000-8000-00000000003c
                 transform: {location: [0.036, -0.014, -0.506], rotation: [0, 0, 1.45]}
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.024, height: 0.004}}
+                components:
+                  - {type: gauge3d, props: {shows: coolant, style: rally, width: 0.048, height: 0.048, lift: 0.0025, pixels: 256}}
               - name: gauge-fuel
                 guid: 9e0a0003-0000-4000-8000-00000000003d
                 transform: {location: [0.036, -0.014, -0.214], rotation: [0, 0, 1.45]}
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.024, height: 0.004}}
+                components:
+                  - {type: gauge3d, props: {shows: fuel, style: rally, width: 0.048, height: 0.048, lift: 0.0025, pixels: 256}}
           - name: steering-wheel
             guid: 9e0a0003-0000-4000-8000-00000000003e
             transform: {location: [0.17, 0.83, -0.36], rotation: [0, 0, 1.2]}
-            visual: {kind: mesh_asset, asset: vehicles/common/steering-wheel-sport.mesh.yaml, material: vehicles/common/leather.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/common/steering-wheel-sport.mesh.yaml, material: vehicles/common/cabin-leather.rmat}
           - name: pedal-throttle
             guid: 9e0a0003-0000-4000-8000-00000000003f
             transform: {location: [0.485, 0.31, -0.265], rotation: [0, 0, -0.4]}
-            visual: {kind: mesh_asset, asset: vehicles/dragster/pedal-throttle.mesh.yaml, material: vehicles/common/trim.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/dragster/pedal-throttle.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
           - name: pedal-brake
             guid: 9e0a0003-0000-4000-8000-000000000040
             transform: {location: [0.485, 0.275, -0.38], rotation: [0, 0, -0.4]}
-            visual: {kind: mesh_asset, asset: vehicles/dragster/pedal-brake.mesh.yaml, material: vehicles/common/trim.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/dragster/pedal-brake.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
           - name: gear-lever
             guid: 9e0a0003-0000-4000-8000-000000000041
             transform: {location: [0.035, 0.59, 0]}
-            visual: {kind: mesh_asset, asset: vehicles/common/gear-lever.mesh.yaml, material: vehicles/common/leather.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/common/gear-lever.mesh.yaml, material: vehicles/common/cabin-leather.rmat}
           - name: seat-left
             guid: 9e0a0003-0000-4000-8000-000000000042
             transform: {location: [-0.315, 0.46, -0.36]}
-            visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cloth.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cabin-cloth.rmat}
           - name: seat-right
             guid: 9e0a0003-0000-4000-8000-000000000043
             transform: {location: [-0.315, 0.46, 0.36]}
-            visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cloth.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cabin-cloth.rmat}
           - name: mirror-inside
             guid: 9e0a0003-0000-4000-8000-000000000044
             transform: {location: [0.05, 1.262, 0]}
-            visual: {kind: mesh_asset, asset: vehicles/common/mirror-inside.mesh.yaml, material: vehicles/common/trim.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/common/mirror-inside.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
             children:
               - name: mirror-glass-inside
                 guid: 9e0a0003-0000-4000-8000-000000000045

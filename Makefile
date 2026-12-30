@@ -748,6 +748,8 @@ PUBLIC_HEADERS := \
 	src/ground/lrg-ground-weather.h \
 	src/automotive/lrg-car-state.h \
 	src/automotive/lrg-gauge.h \
+	src/automotive/lrg-gauge-set.h \
+	src/automotive/lrg-gauge-component.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
 	src/automotive/lrg-vehicle-systems.h \
@@ -2123,6 +2125,8 @@ SOURCES := \
 	src/ground/lrg-ground-weather.c \
 	src/automotive/lrg-car-system.c \
 	src/automotive/lrg-gauge.c \
+	src/automotive/lrg-gauge-set.c \
+	src/automotive/lrg-gauge-component.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \
@@ -4413,7 +4417,7 @@ endif
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies
 	$(INSTALL_DATA) data/creatures/bodies/* $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies/
 	# Cars, each in a folder with its model
-	for d in common coupe dragster bulldozer excavator offroader hatchback; do \
+	for d in common gauges coupe dragster bulldozer excavator offroader hatchback; do \
 		$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d; \
 		$(INSTALL_DATA) data/vehicles/$$d/* $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d/ || exit 1; \
 	done

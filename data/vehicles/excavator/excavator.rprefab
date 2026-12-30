@@ -268,11 +268,11 @@ nodes:
                 visual: {kind: mesh_asset, asset: vehicles/excavator/cab-seals.mesh.yaml, material: vehicles/common/trim.rmat}
               - name: cab-interior
                 guid: 9e0a0006-0000-4000-8000-000000000026
-                visual: {kind: mesh_asset, asset: vehicles/excavator/cab-interior.mesh.yaml, material: vehicles/common/trim.rmat}
+                visual: {kind: mesh_asset, asset: vehicles/excavator/cab-interior.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
               - name: seat
                 guid: 9e0a0006-0000-4000-8000-000000000027
                 transform: {location: [-0.08, 1.93, -0.97]}
-                visual: {kind: mesh_asset, asset: vehicles/common/seat.mesh.yaml, material: vehicles/common/cloth.rmat}
+                visual: {kind: mesh_asset, asset: vehicles/common/seat.mesh.yaml, material: vehicles/common/cabin-cloth.rmat}
               # where the hips of the driver belong
               - name: driver
                 guid: 9e0a0006-0000-4000-8000-000000000028
@@ -280,15 +280,15 @@ nodes:
               - name: lever-left
                 guid: 9e0a0006-0000-4000-8000-000000000029
                 transform: {location: [0.28, 2.12, -1.33], rotation: [0, 0, 0]}
-                visual: {kind: mesh_asset, asset: vehicles/excavator/lever.mesh.yaml, material: vehicles/common/trim.rmat}
+                visual: {kind: mesh_asset, asset: vehicles/excavator/lever.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
               - name: lever-right
                 guid: 9e0a0006-0000-4000-8000-00000000002a
                 transform: {location: [0.28, 2.12, -0.61], rotation: [0, 0, 0]}
-                visual: {kind: mesh_asset, asset: vehicles/excavator/lever.mesh.yaml, material: vehicles/common/trim.rmat}
+                visual: {kind: mesh_asset, asset: vehicles/excavator/lever.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
               - name: monitor
                 guid: 9e0a0006-0000-4000-8000-00000000002b
                 transform: {location: [0.54, 2.23, -0.64], rotation: [0, 0, 0]}
-                visual: {kind: mesh_asset, asset: vehicles/excavator/monitor.mesh.yaml, material: vehicles/common/trim.rmat}
+                visual: {kind: mesh_asset, asset: vehicles/excavator/monitor.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
                 children:
                   - name: gauge-screen
                     guid: 9e0a0006-0000-4000-8000-00000000002c

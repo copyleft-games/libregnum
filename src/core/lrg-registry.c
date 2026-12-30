@@ -106,6 +106,7 @@
 #include "../automotive/lrg-track-drive-component.h"
 #include "../automotive/lrg-machine-parts-component.h"
 #include "../machine/lrg-hydraulics-component.h"
+#include "../automotive/lrg-gauge-component.h"
 #include "../automotive/lrg-vehicle-sound-component.h"
 #include "../automotive/lrg-machine-sound-component.h"
 #include "../automotive/lrg-tire-marks-component.h"
@@ -693,6 +694,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "ground-patch3d",            lrg_ground_patch_component_get_type },
     { "ground-tool3d",             lrg_ground_tool_component_get_type },
     { "track-drive3d",             lrg_track_drive_component_get_type },
+    { "gauge3d",                   lrg_gauge_component_get_type },
     { "machine-parts3d",           lrg_machine_parts_component_get_type },
     { "hydraulics3d",              lrg_hydraulics_component_get_type },
     { "cylinder3d",                lrg_cylinder_component_get_type },

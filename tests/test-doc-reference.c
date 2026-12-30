@@ -57,6 +57,7 @@ static const ComponentPage component_pages[] =
 	{ "ground-patch3d", "modules/ground/index.org" },
 	{ "ground-tool3d", "modules/ground/tools.org" },
 	{ "track-drive3d", "modules/automotive/tracks.org" },
+	{ "gauge3d", "modules/automotive/gauges.org" },
 	{ "machine-parts3d", "modules/automotive/models.org" },
 	{ "vehicle-sound3d", "modules/automotive/sound.org" },
 	{ "machine-sound3d", "modules/automotive/sound.org" },

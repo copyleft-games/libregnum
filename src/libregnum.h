@@ -759,6 +759,8 @@
 #include "ground/lrg-ground-weather.h"
 #include "automotive/lrg-car-state.h"
 #include "automotive/lrg-gauge.h"
+#include "automotive/lrg-gauge-set.h"
+#include "automotive/lrg-gauge-component.h"
 #include "automotive/lrg-motor-vehicle-def.h"
 #include "automotive/lrg-vehicle-systems.h"
 #include "automotive/lrg-motor-vehicle-component.h"
