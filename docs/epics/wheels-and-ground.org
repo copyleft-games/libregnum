@@ -103,5 +103,7 @@ Motorcycles, trains, aircraft, farming tools; overhangs and tunnels in ground th
 |-------+-------|
 | 0 Preparation | done 2026-12-29 |
 | 1 Drive | released as 0.46.0 on 2026-12-30 |
-| 2 Ground | on =feat/ground= |
-| 3 to 5 | not begun |
+| 2 Ground | released as 0.47.0 on 2026-12-30 |
+| 3 Inside | on =feat/car-systems= |
+| 4 Breaking and recovery | on =feat/crash-tow= |
+| 5 Drivers and net | not begun |

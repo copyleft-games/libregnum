@@ -471,10 +471,11 @@ copy_model (LrgTireLook *self,
 	{
 		const Mesh       *is = &from->meshes[i];
 		const gsize       n = (gsize) MAX (is->vertexCount, 0);
-		Part              part = { NULL };
+		Part              part;
 		Mesh              mesh;
 		g_autoptr(GError) error = NULL;
 
+		memset (&part, 0, sizeof part);
 		if (n == 0 || n > 65535 || is->vertices == NULL || is->normals == NULL)
 			return FALSE;
 		/* one with more than a tire of ours has: as it is */
