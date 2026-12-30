@@ -1,0 +1,107 @@
+#+title: Faults
+#+description: All that can break in a car, by name, with how badly: list, break, mend
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T05:00:00-05:00
+#+updated: 2026-12-30T05:00:00-05:00
+#+version: 0.1
+
+* Faults
+:PROPERTIES:
+:CUSTOM_ID: auto-faults
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Faults
+#+end_quote
+
+Each system of a car has parts that wear, leak or break, and calls of its own for them. Here all of them are one list of names, and each fault is one number: 0 as new, 1 as bad as it gets. Take it for a garage, a sabotage, a crash, a console or a random breakdown. Since 0.48.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-faults-quick
+:END:
+#+begin_src c
+static gboolean
+sabotage (LrgMotorVehicleComponent *car)
+{
+	g_autoptr(GError) error = NULL;
+
+	/* a line that drips, and a radiator that is torn open */
+	if (!lrg_motor_vehicle_component_set_fault (car, "brakes/front-left", 0.1, &error) ||
+	    !lrg_motor_vehicle_component_set_fault (car, "cooling/radiator", 1.0, &error))
+	{
+		g_printerr ("%s\n", error->message);
+		return FALSE;
+	}
+	return TRUE;
+}
+#+end_src
+
+What a garage would read to the driver, and then mend:
+
+#+begin_src c
+static void
+inspect (LrgMotorVehicleComponent *car)
+{
+	g_auto(GStrv) names = lrg_motor_vehicle_component_list_faults (car);
+	guint         i;
+
+	for (i = 0; names[i] != NULL; i++)
+	{
+		const gdouble amount = lrg_motor_vehicle_component_get_fault (car, names[i]);
+
+		if (amount > 0.05)
+			g_print ("%s: %.0f %%\n", names[i], 100.0 * amount);
+	}
+	lrg_motor_vehicle_component_repair (car);
+}
+#+end_src
+
+In the editor they are on the page [[file:../../editor/vehicles.org::#editor-vehicles-faults][Faults]], and =lrgeditorctl vehicle fault= does the same from a shell.
+
+** Names
+:PROPERTIES:
+:CUSTOM_ID: auto-faults-names
+:END:
+Only [[file:systems.org][systems]] that are on have any. A vehicle where all are off has an empty list, and breaking something of it fails with =LRG_MOTOR_VEHICLE_ERROR_VALUE= and says which system is off.
+
+| Name | System | At 1 |
+|------+--------+------|
+| =electric/fuse:LOAD=, =cut:LOAD=, =short:LOAD= | =car-electric= | the fuse has blown, the wire is cut, or touches the body |
+| =electric/bulb:LOAD:N= | =car-electric= | one bulb has burnt out |
+| =electric/belt=, =alternator=, =flat=, =old= | =car-electric= | belt torn, alternator dead, battery empty, battery worn out |
+| =cooling/radiator=, =hose= | =cooling= | a hole of 20 mm² |
+| =cooling/pump=, =fan=, =cap=, =thermostat= | =cooling= | does nothing any more; a thermostat stays where it is |
+| =cooling/gasket=, =block= | =cooling= | gone; without its block the engine has seized |
+| =oil/sump=, =filter= | =oil= | a hole of 30 mm²; below one half it does not leak yet |
+| =oil/pump=, =bearings= | =oil= | no pressure; the engine has seized |
+| =wear/engine=, =plugs=, =belt=, =clutch=, =tank= | =mechanical-wear= | worn out, or torn; a tank leaks from one half on |
+| =wear/pads-AXLE=, =discs-AXLE= | =mechanical-wear= | gone |
+| =brakes/circuit-1=, =circuit-2=, =AXLE-SIDE= | =brake-fluid= | the line is cut: 5 mm². The hole grows with the square, so 0.1 only drips |
+| =tires/AXLE-SIDE= | =tire-air= | it has burst. Less is a hole, up to 100 mm², by the square too: 0.1 is a nail that was pulled out |
+
+=LOAD= is the nick of an =LrgCarLoad=, such as =low=, =brake= or =horn=. =AXLE= is =front=, =rear=, or =axle-2= for those between. =SIDE= is =left= or =right=.
+
+What runs out somewhere has the same name in the [[file:brakes.org][LrgCarLeaks]] of the vehicle, so a puddle can be told to its fault.
+
+** What it does
+:PROPERTIES:
+:CUSTOM_ID: auto-faults-laws
+:END:
+- *0 is a new part.* What ran out stays out, but brake lines and tires come full. =lrg_motor_vehicle_component_repair()= mends everything, and fills up coolant, oil, brake fluid and tires. Fuel and the wear of the tread stay as they are.
+- *Things of electricity break or not.* From 0.5 on they are broken, and =get_fault()= says 0 or 1.
+- *One thing leads to another* in the steps that follow, as it does without this list: a shorted wire takes its fuse, no coolant cooks the gasket. =get_fault()= tells that too, whoever did it.
+- Faults are in saves and in rollback, because they are the state of their systems.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: auto-faults-limits
+:END:
+- The list is made anew at each call. Ask for it when it is shown, not for each car in each step.
+- Not in it: water in brake fluid, air in a line, a wheel off its rim, a drowned engine. Their systems have calls for them, and =repair()= mends them.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-faults-see
+:END:
+[[file:systems.org][What is simulated]], [[file:electrics.org][Electrics]], [[file:cooling-and-wear.org][Cooling and wear]], [[file:brakes.org][Brakes]], [[file:tire-air.org][Air in tires]]

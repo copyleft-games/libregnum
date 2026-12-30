@@ -33,17 +33,18 @@
 #include "../../ui/lrg-label.h"
 #include "../../ui/lrg-scroll-box.h"
 #include "../../ui/lrg-vbox.h"
+#include "../../ui/lrg-wrap-box.h"
 
 #define PANEL_KEY "lrg-editor-vehicle-panel"
-#define N_PAGES   5
+#define N_PAGES   6
 #define STILL_FOR (200000)       /* us without a change before the vehicle is looked at again */
 #define READ_US   (50000)        /* us between two readings */
 #define HISTORY   200u           /* readings: ten seconds */
 #define WHEELS    (LRG_MOTOR_VEHICLE_AXLES * 2u)
 #define CORNERS   32u            /* of a wheel drawn as a line */
 
-static const gchar *const page_names[N_PAGES] = { "file", "systems", "engine", "drive", "check" };
-static const gchar *const page_labels[N_PAGES] = { "File", "Systems", "Engine", "Drive", "Check" };
+static const gchar *const page_names[N_PAGES] = { "file", "systems", "engine", "drive", "check", "faults" };
+static const gchar *const page_labels[N_PAGES] = { "File", "Systems", "Engine", "Drive", "Check", "Faults" };
 
 typedef enum
 {
@@ -130,6 +131,10 @@ struct _LrgEditorVehiclePanel
 	LrgWidget             *wheel_rows;
 	LrgWidget             *plots[N_PLOTS];
 	LrgWidget             *problems;
+	LrgWidget             *fault_note;
+	LrgWidget             *mend;
+	LrgWidget             *faults;
+	gchar                **fault_names;  /* what the rows are about, NULL for none */
 };
 
 G_DEFINE_FINAL_TYPE (LrgEditorVehiclePanel, lrg_editor_vehicle_panel, LRG_TYPE_CONTAINER)
@@ -147,6 +152,7 @@ lrg_editor_vehicle_page_get_type (void)
 			{ LRG_EDITOR_VEHICLE_PAGE_ENGINE, "LRG_EDITOR_VEHICLE_PAGE_ENGINE", "engine" },
 			{ LRG_EDITOR_VEHICLE_PAGE_DRIVE, "LRG_EDITOR_VEHICLE_PAGE_DRIVE", "drive" },
 			{ LRG_EDITOR_VEHICLE_PAGE_CHECK, "LRG_EDITOR_VEHICLE_PAGE_CHECK", "check" },
+			{ LRG_EDITOR_VEHICLE_PAGE_FAULTS, "LRG_EDITOR_VEHICLE_PAGE_FAULTS", "faults" },
 			{ 0, NULL, NULL }
 		};
 
@@ -576,6 +582,103 @@ fill_driving (LrgEditorVehiclePanel *self)
 		lrg_widget_set_visible (self->plots[i], known);
 }
 
+/* the one that plays of the vehicle that is shown, or NULL */
+static LrgMotorVehicleComponent *
+playing_one (LrgEditorVehiclePanel *self)
+{
+	LrgWorld3D               *world = playing_world (self);
+	LrgMotorVehicleComponent *component = world != NULL && self->guid != NULL ? editor_vehicle_playing (world, self->guid) : NULL;
+
+	return component != NULL && lrg_motor_vehicle_component_get_def (component) != NULL ? component : NULL;
+}
+
+/* Each part that can break, by its system.  They are of the vehicle that plays: the level
+ * has no broken cars. */
+static void
+fill_faults (LrgEditorVehiclePanel *self)
+{
+	LrgMotorVehicleComponent *component = playing_one (self);
+	const gchar              *last = "";
+	gsize                     size = 0;
+	guint                     broken = 0;
+	guint                     i;
+
+	g_clear_pointer (&self->fault_names, g_strfreev);
+	if (component != NULL)
+		self->fault_names = lrg_motor_vehicle_component_list_faults (component);
+	editor_rows_begin (self->faults);
+	for (i = 0; self->fault_names != NULL && self->fault_names[i] != NULL; i++)
+	{
+		const gchar      *name = self->fault_names[i];
+		const gchar      *part = strchr (name, '/') + 1;
+		const gdouble     amount = lrg_motor_vehicle_component_get_fault (component, name);
+		g_autofree gchar *text = NULL;
+		EditorRow        *row;
+
+		if (strncmp (last, name, size) != 0 || size == 0)
+		{
+			g_autofree gchar *system = g_strndup (name, (gsize) (part - name) - 1);
+
+			system[0] = g_ascii_toupper (system[0]);
+			(void) editor_rows_add (self->faults, system, NULL, "%s", "");
+			last = name;
+			size = (gsize) (part - name);
+		}
+		text = g_strconcat ("   ", part, NULL);
+		if (amount > 0.001)
+			row = editor_rows_add (self->faults, text, NULL, "%.0f %%", 100.0 * amount);
+		else
+			row = editor_rows_add (self->faults, text, NULL, "%s", "well");
+		/* 0 is a heading */
+		row->id = i + 1;
+		row->dot = editor_ramp (0.33 + 0.67 * amount);
+		row->bar = amount > 0.001 ? (gfloat) amount : -1.0f;
+		broken += amount > 0.001 ? 1 : 0;
+	}
+	editor_rows_end (self->faults);
+	lrg_widget_set_enabled (self->mend, component != NULL && i > 0);
+	if (component == NULL)
+		editor_note_set (self->fault_note, "Play the level: then every part that can break is listed here, and a click breaks it.");
+	else if (i == 0)
+		editor_note_set (self->fault_note, "Nothing of this vehicle can break: switch its systems on at the page Systems.");
+	else
+	{
+		g_autofree gchar *text = g_strdup_printf ("%u of %u broken. A click breaks a part a little, another one all of it, a third puts in a new one. The level itself stays as it is.", broken, i);
+
+		editor_note_set (self->fault_note, text);
+	}
+}
+
+static void
+on_fault (guint    id,
+          gpointer user_data)
+{
+	LrgEditorVehiclePanel    *self = user_data;
+	LrgMotorVehicleComponent *component = playing_one (self);
+	const gchar              *name;
+	gdouble                   amount;
+
+	if (component == NULL || id == 0 || self->fault_names == NULL || id > g_strv_length (self->fault_names))
+		return;
+	name = self->fault_names[id - 1];
+	amount = lrg_motor_vehicle_component_get_fault (component, name);
+	/* what breaks at once, as a fuse, has no middle */
+	(void) lrg_motor_vehicle_component_set_fault (component, name, amount < 0.001 ? 0.6 : amount < 0.99 ? 1.0 : 0.0, NULL);
+	fill_faults (self);
+}
+
+static void
+on_mend (LrgWidget *chip,
+         gpointer   user_data)
+{
+	LrgEditorVehiclePanel    *self = user_data;
+	LrgMotorVehicleComponent *component = playing_one (self);
+
+	if (component != NULL)
+		lrg_motor_vehicle_component_repair (component);
+	fill_faults (self);
+}
+
 static void
 sync_widgets (LrgEditorVehiclePanel *self)
 {
@@ -610,6 +713,8 @@ sync_widgets (LrgEditorVehiclePanel *self)
 			lrg_widget_set_visible (self->plots[i], self->def != NULL);
 	}
 	fill_driving (self);
+	if (self->page == LRG_EDITOR_VEHICLE_PAGE_FAULTS)
+		fill_faults (self);
 }
 
 /* ==========================================================================
@@ -1328,6 +1433,79 @@ set_number (JsonObject  *o,
 	json_object_set_double_member (o, key, editor_vehicle_rounded (v));
 }
 
+/* what the driver has switched on, beside the pedals: the name of the parameter, the
+ * property, and its range; one from 0 to -1 is true or false */
+static const struct { const gchar *key; const gchar *property; gdouble least; gdouble most; gboolean whole; } knobs[] = {
+	{ "hazard", "hazard", 0.0, -1.0, FALSE }, { "horn", "horn", 0.0, -1.0, FALSE }, { "washer", "washer", 0.0, -1.0, FALSE },
+	{ "recirculate", "recirculate", 0.0, -1.0, FALSE }, { "cooler", "cooler", 0.0, -1.0, FALSE }, { "rear_heater", "rear-heater", 0.0, -1.0, FALSE },
+	{ "indicator", "indicator", -1.0, 1.0, TRUE }, { "wipers", "wipers", 0.0, 3.0, TRUE },
+	{ "blower", "blower", 0.0, 1.0, FALSE }, { "warmth", "warmth", 0.0, 1.0, FALSE }, { "screen", "screen", 0.0, 1.0, FALSE }
+};
+
+static void
+knobs_to_json (JsonObject               *with,
+               LrgMotorVehicleComponent *component)
+{
+	guint i;
+	gint  lights;
+
+	g_object_get (component, "lights", &lights, NULL);
+	json_object_set_string_member (with, "lights", sp_nick (LRG_TYPE_CAR_LIGHTS, lights));
+	for (i = 0; i < G_N_ELEMENTS (knobs); i++)
+	{
+		g_auto(GValue) is = G_VALUE_INIT;
+
+		if (knobs[i].most < knobs[i].least)
+		{
+			g_value_init (&is, G_TYPE_BOOLEAN);
+			g_object_get_property (G_OBJECT (component), knobs[i].property, &is);
+			json_object_set_boolean_member (with, knobs[i].key, g_value_get_boolean (&is));
+			continue;
+		}
+		g_value_init (&is, G_TYPE_DOUBLE);
+		g_object_get_property (G_OBJECT (component), knobs[i].property, &is);
+		if (knobs[i].whole)
+			json_object_set_int_member (with, knobs[i].key, (gint64) g_value_get_double (&is));
+		else
+			set_number (with, knobs[i].key, g_value_get_double (&is));
+	}
+}
+
+/* What the gauges show, also of systems that are off. */
+static JsonObject *
+gauges_to_json (LrgMotorVehicleComponent *component)
+{
+	JsonObject    *o = json_object_new ();
+	JsonArray     *a = json_array_new ();
+	LrgCarReading  is;
+	guint          i;
+
+	if (lrg_motor_vehicle_component_read_car (component, &is))
+	{
+		g_autoptr(GFlagsClass) names = g_type_class_ref (LRG_TYPE_CAR_WARNING);
+
+		set_number (o, "volts", is.volts);
+		set_number (o, "battery", is.battery);
+		set_number (o, "coolant", is.coolant);
+		set_number (o, "oil_temperature", is.oil_temperature);
+		set_number (o, "oil_pressure", is.oil_pressure);
+		set_number (o, "brake_fluid", is.brake_fluid);
+		set_number (o, "brake_heat", is.brake_heat);
+		set_number (o, "cabin", is.cabin_temperature);
+		set_number (o, "outside", is.outside_temperature);
+		set_number (o, "clearness", is.clearness);
+		for (i = 0; i < is.n_tires; i++)
+			json_array_add_double_element (a, editor_vehicle_rounded (is.tire_pressure[i]));
+		json_object_set_array_member (o, "tires", a);
+		a = json_array_new ();
+		for (i = 0; i < names->n_values; i++)
+			if (names->values[i].value != 0 && (is.warnings & names->values[i].value) == names->values[i].value)
+				json_array_add_string_element (a, names->values[i].value_nick);
+	}
+	json_object_set_array_member (o, "warnings", a);
+	return o;
+}
+
 static JsonNode *
 state_to_json (LrgNode                  *node,
                LrgMotorVehicleComponent *component)
@@ -1381,7 +1559,9 @@ state_to_json (LrgNode                  *node,
 	json_object_set_boolean_member (with, "ignition", ignition);
 	json_object_set_boolean_member (with, "starter", starter);
 	json_object_set_string_member (with, "mode", sp_nick (LRG_TYPE_GEARBOX_MODE, mode));
+	knobs_to_json (with, component);
 	json_object_set_object_member (o, "controls", with);
+	json_object_set_object_member (o, "gauges", gauges_to_json (component));
 
 	for (i = 0; i < spec.n_axles * 2u && lrg_motor_vehicle_get_wheel (vehicle, i / 2u, i % 2u, &wheel); i++)
 	{
@@ -1415,8 +1595,8 @@ m_state (LrgEditorServer  *server,
 	return component != NULL ? state_to_json (node, component) : NULL;
 }
 
-/* vehicle.drive {node?, throttle?, brake?, clutch?, steer?, hand_brake?, ignition?, starter?, mode?}:
- * what is not named stays as it is */
+/* vehicle.drive {node?, throttle?, brake?, clutch?, steer?, hand_brake?, ignition?, starter?, mode?, lights?,
+ * and those of knobs}: what is not named stays as it is */
 static JsonNode *
 m_drive (LrgEditorServer  *server,
          JsonObject       *params,
@@ -1432,7 +1612,9 @@ m_drive (LrgEditorServer  *server,
 	LrgMotorVehicleComponent  *component = self != NULL ? playing_of (self, params, &node, error) : NULL;
 	gdouble                    v[G_N_ELEMENTS (pedals)] = { 0.0 };
 	gboolean                   on[G_N_ELEMENTS (keys)] = { FALSE };
+	gdouble                    turned[G_N_ELEMENTS (knobs)] = { 0.0 };
 	gint                       mode = 0;
+	gint                       lights = 0;
 	guint                      i;
 
 	if (component == NULL)
@@ -1444,7 +1626,26 @@ m_drive (LrgEditorServer  *server,
 	for (i = 0; i < G_N_ELEMENTS (keys); i++)
 		if (!sp_bool (params, keys[i], &on[i], error))
 			return NULL;
+	for (i = 0; i < G_N_ELEMENTS (knobs); i++)
+	{
+		gboolean yes = FALSE;
+
+		if (knobs[i].most < knobs[i].least ? !sp_bool (params, knobs[i].key, &yes, error) : !sp_num (params, knobs[i].key, knobs[i].least, knobs[i].most, &turned[i], error))
+			return NULL;
+		if (knobs[i].most < knobs[i].least)
+			turned[i] = yes ? 1.0 : 0.0;
+		else if (knobs[i].whole && turned[i] != floor (turned[i]))
+		{
+			sp_bad (error, knobs[i].key, "a whole number");
+			return NULL;
+		}
+	}
 	if (!sp_enum (params, "mode", LRG_TYPE_GEARBOX_MODE, &mode, error))
+		return NULL;
+	/* lights=off is false to lrgeditorctl; true is what one drives with at night */
+	if (sp_has (params, "lights") && json_node_get_value_type (json_object_get_member (params, "lights")) == G_TYPE_BOOLEAN)
+		lights = json_object_get_boolean_member (params, "lights") ? LRG_CAR_LIGHTS_LOW : LRG_CAR_LIGHTS_OFF;
+	else if (!sp_enum (params, "lights", LRG_TYPE_CAR_LIGHTS, &lights, error))
 		return NULL;
 	for (i = 0; i < G_N_ELEMENTS (pedals); i++)
 		if (sp_has (params, pedals[i].key))
@@ -1454,7 +1655,78 @@ m_drive (LrgEditorServer  *server,
 			g_object_set (component, keys[i], on[i], NULL);
 	if (sp_has (params, "mode"))
 		g_object_set (component, "mode", mode, NULL);
+	if (sp_has (params, "lights"))
+		g_object_set (component, "lights", lights, NULL);
+	for (i = 0; i < G_N_ELEMENTS (knobs); i++)
+		if (sp_has (params, knobs[i].key))
+		{
+			g_auto(GValue) to = G_VALUE_INIT;
+
+			g_value_init (&to, knobs[i].most < knobs[i].least ? G_TYPE_BOOLEAN : G_TYPE_DOUBLE);
+			if (G_VALUE_HOLDS_BOOLEAN (&to))
+				g_value_set_boolean (&to, turned[i] > 0.5);
+			else
+				g_value_set_double (&to, turned[i]);
+			g_object_set_property (G_OBJECT (component), knobs[i].property, &to);
+		}
 	return state_to_json (node, component);
+}
+
+/* vehicle.fault {node?, name?, amount?: 1, repair?}: breaks or mends a part of the vehicle
+ * that plays, and tells all that is broken; repair comes first */
+static JsonNode *
+m_fault (LrgEditorServer  *server,
+         JsonObject       *params,
+         gpointer          user_data,
+         GError          **error)
+{
+	LrgEditorVehiclePanel    *self = panel_of (user_data, error);
+	LrgNode                  *node = NULL;
+	LrgMotorVehicleComponent *component = self != NULL ? playing_of (self, params, &node, error) : NULL;
+	g_autoptr(GError)         local = NULL;
+	g_auto(GStrv)             names = NULL;
+	const gchar              *name;
+	gdouble                   amount = 1.0;
+	gboolean                  repair = FALSE;
+	JsonObject               *o;
+	JsonObject               *broken;
+	JsonArray                *a;
+	guint                     i;
+
+	if (component == NULL || !sp_str (params, "name", FALSE, &name, error) || !sp_num (params, "amount", 0.0, 1.0, &amount, error) || !sp_bool (params, "repair", &repair, error))
+		return NULL;
+	if (name == NULL && sp_has (params, "amount"))
+	{
+		sp_bad (error, "name", "given with amount");
+		return NULL;
+	}
+	names = lrg_motor_vehicle_component_list_faults (component);
+	/* a wrong name changes nothing, also with repair */
+	if (name != NULL && !g_strv_contains ((const gchar * const *) names, name))
+	{
+		(void) lrg_motor_vehicle_component_set_fault (component, name, amount, &local);
+		return sp_fail (error, local);
+	}
+	if (repair)
+		lrg_motor_vehicle_component_repair (component);
+	if (name != NULL && !lrg_motor_vehicle_component_set_fault (component, name, amount, &local))
+		return sp_fail (error, local);
+	o = json_object_new ();
+	json_object_set_string_member (o, "node", lrg_node_get_guid (node));
+	json_object_set_string_member (o, "name", lrg_node_get_name (node));
+	broken = json_object_new ();
+	a = json_array_new ();
+	for (i = 0; names[i] != NULL; i++)
+	{
+		const gdouble is = lrg_motor_vehicle_component_get_fault (component, names[i]);
+
+		if (is > 0.001)
+			set_number (broken, names[i], is);
+		json_array_add_string_element (a, names[i]);
+	}
+	json_object_set_object_member (o, "broken", broken);
+	json_object_set_array_member (o, "can_break", a);
+	return sp_node (o);
 }
 
 /* ==========================================================================
@@ -1504,6 +1776,7 @@ static void
 lrg_editor_vehicle_panel_finalize (GObject *object)
 {
 	g_array_unref (LRG_EDITOR_VEHICLE_PANEL (object)->systems);
+	g_strfreev (LRG_EDITOR_VEHICLE_PANEL (object)->fault_names);
 	G_OBJECT_CLASS (lrg_editor_vehicle_panel_parent_class)->finalize (object);
 }
 
@@ -1632,6 +1905,10 @@ build_pages (LrgEditorVehiclePanel *self,
 	self->plots[PLOT_SLIP] = new_plot (self, self->pages[3], PLOT_SLIP);
 	(void) add_to (new_row (self->pages[4], 2.0f), editor_chip_new ("vehicle-check", LRG_ICON_REFRESH, "Look Again", on_check, self));
 	self->problems = add_to (self->pages[4], editor_rows_new (self->app, "vehicle-problems", "Nothing is wrong with any vehicle", TRUE));
+	self->fault_note = add_to (self->pages[5], editor_note_new ("vehicle-fault-note", ""));
+	self->mend = add_to (new_row (self->pages[5], 2.0f), editor_chip_new ("vehicle-mend", LRG_ICON_REFRESH, "Repair Everything", on_mend, self));
+	self->faults = add_to (self->pages[5], editor_rows_new (self->app, "vehicle-faults", "", FALSE));
+	editor_rows_set_clicked (self->faults, on_fault, self);
 }
 
 static void
@@ -1704,7 +1981,10 @@ lrg_editor_vehicle_panel_new (LrgEditorApp *app)
 	self->top = LRG_WIDGET (lrg_vbox_new ());
 	lrg_container_set_spacing (LRG_CONTAINER (self->top), 4.0f);
 	lrg_widget_set_margin (self->top, &pad);
-	row = new_row (self->top, 2.0f);
+	/* six do not fit beside each other in a narrow panel */
+	row = add_to (self->top, lrg_wrap_box_new ());
+	lrg_container_set_spacing (LRG_CONTAINER (row), 2.0f);
+	lrg_wrap_box_set_line_spacing (LRG_WRAP_BOX (row), 2.0f);
 	for (i = 0; i < N_PAGES; i++)
 	{
 		g_autofree gchar *name = g_strconcat ("vehicle-page-", page_names[i], NULL);
@@ -1737,6 +2017,7 @@ lrg_editor_vehicle_panel_new (LrgEditorApp *app)
 		lrg_editor_server_register_method (app->server, "vehicle.show", m_show, app, NULL);
 		lrg_editor_server_register_method (app->server, "vehicle.state", m_state, app, NULL);
 		lrg_editor_server_register_method (app->server, "vehicle.drive", m_drive, app, NULL);
+		lrg_editor_server_register_method (app->server, "vehicle.fault", m_fault, app, NULL);
 	}
 	sync_widgets (self);
 	return self;

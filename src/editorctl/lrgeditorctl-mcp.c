@@ -2012,7 +2012,12 @@ static const ToolSpec tools[] = {
 	{ "vehicle_drive", "vehicle.drive", TOOL_PASS, FALSE, FALSE,
 	  "Set the controls of a vehicle in the level that plays; they stay until they are set again, and what is not named stays as it is. Answers like vehicle_state. The level itself does not change.",
 	  "\"node\":{\"type\":\"string\",\"description\":\"Name, path or GUID of the vehicle or of a part of it; the selected or only one when absent\"},\"throttle\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1},\"brake\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1},\"steer\":{\"type\":\"number\",\"minimum\":-1,\"maximum\":1},\"clutch\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1},\"hand_brake\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1}"
-	  ",\"mode\":{\"type\":\"string\",\"enum\":[\"park\",\"reverse\",\"neutral\",\"drive\",\"manual\"]},\"ignition\":{\"type\":\"boolean\"},\"starter\":{\"type\":\"boolean\"}", NULL },
+	  ",\"mode\":{\"type\":\"string\",\"enum\":[\"park\",\"reverse\",\"neutral\",\"drive\",\"manual\"]},\"ignition\":{\"type\":\"boolean\"},\"starter\":{\"type\":\"boolean\"}"
+	  ",\"lights\":{\"type\":\"string\",\"enum\":[\"off\",\"side\",\"low\",\"high\"]},\"indicator\":{\"type\":\"integer\",\"minimum\":-1,\"maximum\":1,\"description\":\"-1 left, 1 right\"},\"hazard\":{\"type\":\"boolean\"},\"horn\":{\"type\":\"boolean\"},\"wipers\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":3},\"washer\":{\"type\":\"boolean\"}"
+	  ",\"blower\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1},\"warmth\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1},\"screen\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1,\"description\":\"Share of the air that goes on the windscreen\"},\"recirculate\":{\"type\":\"boolean\"},\"cooler\":{\"type\":\"boolean\"},\"rear_heater\":{\"type\":\"boolean\"}", NULL },
+	{ "vehicle_fault", "vehicle.fault", TOOL_PASS, FALSE, FALSE,
+	  "Break or mend a part of a vehicle in the level that plays, such as cooling/hose, brakes/front-left, tires/rear-right or electric/fuse:horn. Without a name it only answers: broken (name and how badly, 0 to 1) and can_break (all names; only systems that are on have any, see vehicle_systems). The level itself does not change.",
+	  "\"node\":{\"type\":\"string\",\"description\":\"Name, path or GUID of the vehicle or of a part of it; the selected or only one when absent\"},\"name\":{\"type\":\"string\",\"description\":\"One of can_break\"},\"amount\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1,\"description\":\"0 puts in a new one, 1 breaks it all; 1 when absent\"},\"repair\":{\"type\":\"boolean\",\"description\":\"Mend and refill everything first\"}", NULL },
 	{ "vehicle_presets", "vehicle.presets", TOOL_PASS, TRUE, FALSE,
 	  "Names of presets for motor-vehicle3d and drive-surface3d.",
 	  "\"type\":{\"type\":\"string\",\"enum\":[\"motor-vehicle3d\",\"drive-surface3d\"]}", NULL },
@@ -2022,7 +2027,7 @@ static const ToolSpec tools[] = {
 	  "[\"node\",\"name\"]" },
 	{ "vehicle_show", "vehicle.show", TOOL_PASS, FALSE, FALSE,
 	  "Raise the Vehicle panel at a page, and show or hide the axles, wheels and centre of mass of the selected vehicle as lines in the viewport.",
-	  "\"page\":{\"type\":\"string\",\"enum\":[\"file\",\"systems\",\"engine\",\"drive\",\"check\"]},\"lines\":{\"type\":\"boolean\"}", NULL },
+	  "\"page\":{\"type\":\"string\",\"enum\":[\"file\",\"systems\",\"engine\",\"drive\",\"check\",\"faults\"]},\"lines\":{\"type\":\"boolean\"}", NULL },
 	{ "ground_info", "ground.info", TOOL_PASS, TRUE, FALSE,
 	  "The ground that gives of the open level (ground3d): area, width of its columns, soil and depth, beds (ground-patch3d), what it costs in memory, the file that holds what was shaped, kg of each soil before and now, a dry run that is shown, and findings: what will not work.",
 	  "", NULL },

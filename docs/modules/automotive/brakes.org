@@ -186,11 +186,11 @@ drip_oil (LrgEntity3D *car,
 
 	/* nobody shows leaks: nobody has to be told */
 	if (leaks != NULL)
-		lrg_car_leaks_set (leaks, "oil/sump", "engine-oil", sump, litres_per_second);
+		lrg_car_leaks_set (leaks, "game/oil", "engine-oil", sump, litres_per_second);
 }
 #+end_src
 
-The name holds until it is said again; 0 l/s takes it out, and =lrg_car_leaks_forget()= takes out all that begin with =oil/=. The liquid is a [[file:../liquid/liquids.org::#liquid-presets][preset]]; =brake-fluid=, =coolant=, =engine-oil= and =diesel= are new for this. A list holds =LRG_CAR_LEAKS_MOST= (64) and is not saved: who leaks says it again.
+The name holds until it is said again; 0 l/s takes it out, and =lrg_car_leaks_forget()= takes out all that begin with =game/=. Take a name of your own: =brakes/=, =cooling/=, =oil/= and =wear/= are said by the systems in each step, also that nothing runs out there. The liquid is a [[file:../liquid/liquids.org::#liquid-presets][preset]]; =brake-fluid=, =coolant=, =engine-oil= and =diesel= are new for this. A list holds =LRG_CAR_LEAKS_MOST= (64) and is not saved: who leaks says it again.
 
 ** Discs that glow
 :PROPERTIES:
@@ -263,4 +263,4 @@ One step of a car on one core of a laptop, with other work on it: 1 us with the 
 :PROPERTIES:
 :CUSTOM_ID: auto-brakes-see
 :END:
-[[file:systems.org][What is simulated]], [[file:tire-air.org][Air in tires]], [[file:aids.org][Driver aids]], [[file:../machine/hydraulics.org][Hydraulics]], [[file:../liquid/liquids.org][Liquids]].
+[[file:systems.org][What is simulated]], [[file:faults.org][Faults]], [[file:tire-air.org][Air in tires]], [[file:aids.org][Driver aids]], [[file:../machine/hydraulics.org][Hydraulics]], [[file:../liquid/liquids.org][Liquids]].

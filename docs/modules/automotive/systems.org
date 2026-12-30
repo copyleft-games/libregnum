@@ -94,3 +94,4 @@ choose (LrgWorld3D  *world,
 :END:
 - [[file:component.org][Vehicles in a level]]
 - [[file:gauges.org][Gauges]] show all of it
+- [[file:faults.org][Faults]] break it

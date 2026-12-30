@@ -411,13 +411,14 @@ repair_tires (GObject *system)
 	lrg_tire_air_repair (LRG_TIRE_AIR (system));
 }
 
+/* in the order of the list; electrics has more than all others together, so it comes last */
 static const Kind kinds[] = {
-	{ LRG_VEHICLE_SYSTEM_ELECTRIC, NULL, "electric", list_electrics, get_electrics, set_electrics, repair_electrics },
+	{ LRG_VEHICLE_SYSTEM_BRAKE_FLUID, LRG_VEHICLE_SYSTEM_BRAKE_HEAT, "brakes", list_brakes, get_brakes, set_brakes, repair_brakes },
+	{ LRG_VEHICLE_SYSTEM_TIRE_AIR, NULL, "tires", list_tires, get_tires, set_tires, repair_tires },
 	{ LRG_VEHICLE_SYSTEM_COOLING, NULL, "cooling", list_cooling, get_cooling, set_cooling, repair_cooling },
 	{ LRG_VEHICLE_SYSTEM_OIL, NULL, "oil", list_oil, get_oil, set_oil, repair_oil },
 	{ LRG_VEHICLE_SYSTEM_WEAR, NULL, "wear", list_wear, get_wear, set_wear, repair_wear },
-	{ LRG_VEHICLE_SYSTEM_BRAKE_FLUID, LRG_VEHICLE_SYSTEM_BRAKE_HEAT, "brakes", list_brakes, get_brakes, set_brakes, repair_brakes },
-	{ LRG_VEHICLE_SYSTEM_TIRE_AIR, NULL, "tires", list_tires, get_tires, set_tires, repair_tires }
+	{ LRG_VEHICLE_SYSTEM_ELECTRIC, NULL, "electric", list_electrics, get_electrics, set_electrics, repair_electrics }
 };
 
 /* what works out @kind in this car, or NULL while it is off */

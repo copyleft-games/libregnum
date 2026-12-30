@@ -269,7 +269,9 @@ static const gchar *description =
 	"                                   creatures: what they need and do and why, places, regions, the time of day\n"
 	"  vehicle list|info [NODE]|create KIND [location=[x,y,z]]|problems [NODE]|presets [TYPE]|preset NAME --node N|\n"
 	"      systems [NODE [SYSTEM on|off|unsaid]] [preset=unsaid|simple|standard|full]|state [NODE]|\n"
-	"      drive [NODE] [throttle=0..1] [brake=0..1] [steer=-1..1] [clutch=0..1] [hand_brake=0..1] [mode=drive] [ignition=false]|\n"
+	"      drive [NODE] [throttle=0..1] [brake=0..1] [steer=-1..1] [clutch=0..1] [hand_brake=0..1] [mode=drive] [ignition=false]\n"
+	"            [lights=off|side|low|high] [indicator=-1..1] [hazard=on] [horn=on] [wipers=0..3] [blower=0..1] [warmth=0..1]|\n"
+	"      fault [NODE [cooling/hose]] [amount=0..1] [repair=on]|\n"
 	"      show [PAGE] [lines=false]\n"
 	"                                   vehicles: what they are made of, what is simulated, driving them while the level plays\n"
 	"  ground info|probe [X,Z]|problems|items|create KIND [location=[x,y,z]]|presets [TYPE]|preset NAME --node N|\n"
@@ -4132,6 +4134,7 @@ static const M67Verb m67_vehicle_verbs[] = {
 	{ "preset", "air.preset", { "name", NULL }, NULL, { NULL }, TRUE },
 	{ "state", "vehicle.state", { "node", NULL }, NULL, { NULL }, TRUE },
 	{ "drive", "vehicle.drive", { "node", NULL }, NULL, { NULL }, TRUE },
+	{ "fault", "vehicle.fault", { "node", "name", NULL }, NULL, { NULL }, TRUE },
 	{ "show", "vehicle.show", { "page", NULL }, NULL, { NULL }, FALSE },
 };
 

@@ -28,6 +28,9 @@ The third part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: what 
 - *Exhaust* ([[file:modules/automotive/exhaust.org][page]]): =car-exhaust3d= gives gas and warmth to the room that the pipe is in, and shows white, black and blue smoke.
 - =lrg_motor_vehicle_set_brake_lining()= and =lrg_motor_vehicle_set_clutch_strength()= make brakes and clutch weaker, =_get_brake_work()= and =_get_clutch_work()= count what they turn into heat.
 - Fixed: a level or project that names a vehicle system before there is a vehicle no longer says that nobody knows the part.
+- *Faults* ([[file:modules/automotive/faults.org][page]]): all that can break in a car is one list of names, each from 0 to 1: =lrg_motor_vehicle_component_list_faults()=, =_get_fault()=, =_set_fault()=, =_repair()=. In the editor it is a page of the Vehicle panel, =vehicle.fault= over IPC, =lrgeditorctl vehicle fault=, and the tool =vehicle_fault=.
+- =vehicle.drive= also sets lights, indicators, horn, wipers and the climate, and =vehicle.state= tells what the gauges show.
+- Fixed: =lrgeditorctl power show draw_cable=on= and =life time paused=on= were refused, although the help names them. Where a method wants true or false, =on= and =off= do now too.
 - Fixed: a =material-parts3d= beside a vehicle did nothing when the vehicle had a preset, although it is said to go before it.
 - *Brakes* ([[file:modules/automotive/brakes.org][page]]): =LrgBrakes= has pedal, booster, two circuits, lines that leak, air and boiling fluid, discs that fade, and the air brakes of trucks. Switches =brake-fluid= and =brake-heat=, key =brakes= of the vehicle file.
 - The shipped cars have =car-exhaust3d=, =car-leaks3d= and =brake-glow3d=. Coolant, oil and fuel that run out are in the same =LrgCarLeaks= as brake fluid.

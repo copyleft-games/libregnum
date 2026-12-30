@@ -145,6 +145,19 @@ The selected vehicle shows its axles, its wheels as circles, its tracks and its 
 | =no-wheels= | info | no node is called =hub-front-left= or the like, so no wheel is seen to turn |
 | =held= | info | it does not go at first: the lever is in park or neutral, or the hand brake is on |
 
+** Faults
+:PROPERTIES:
+:CUSTOM_ID: editor-vehicles-faults
+:END:
+While the level plays, the page *Faults* lists every part of the vehicle that can break, with how badly it is broken. Only [[file:../modules/automotive/systems.org][systems]] that are on have parts.
+
+- One click breaks a part a little, the next one all of it, and a third puts in a new one. A fuse or a bulb has no middle.
+- *Repair Everything* mends all of it, and fills up coolant, oil, brake fluid and tires. Fuel stays as it is.
+- What broke by itself is there too: a tire that burst, a belt that tore.
+- It is all about the car that plays. When the level stops, nothing of it is left.
+
+[[file:images/vehicles-faults.png]]
+
 ** From the shell
 :PROPERTIES:
 :CUSTOM_ID: editor-vehicles-shell
@@ -157,9 +170,13 @@ lrgeditorctl vehicle systems coupe tire-heat on
 lrgeditorctl vehicle systems coupe preset=full
 lrgeditorctl vehicle preset 'For drifting' --node coupe
 lrgeditorctl vehicle problems
+# while the level plays
+lrgeditorctl vehicle fault coupe brakes/front-left
+lrgeditorctl vehicle fault coupe cooling/radiator amount=0.3
+lrgeditorctl vehicle fault coupe repair=on
 #+end_src
 
-=vehicle drive= and =vehicle state= need a level that plays. What =vehicle drive= sets stays until it is set again. The level itself does not change. Methods and answers are in the [[file:ipc-protocol.org::#ipc-vehicle][IPC protocol]].
+=vehicle drive=, =vehicle state= and =vehicle fault= need a level that plays. What =vehicle drive= sets stays until it is set again. The level itself does not change. Methods and answers are in the [[file:ipc-protocol.org::#ipc-vehicle][IPC protocol]].
 
 ** Actions
 :PROPERTIES:
