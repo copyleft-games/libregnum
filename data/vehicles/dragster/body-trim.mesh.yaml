@@ -6,4 +6,4 @@
 # See body-trim.shape.yaml.
 shape: body-trim.shape.yaml
 cell-size: 0.0075
-simplify: 0.0007
+simplify: 0.0009

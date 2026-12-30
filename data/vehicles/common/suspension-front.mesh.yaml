@@ -6,4 +6,4 @@
 # See suspension-front.shape.yaml.
 shape: suspension-front.shape.yaml
 cell-size: 0.007
-simplify: 0.0013
+simplify: 0.002
