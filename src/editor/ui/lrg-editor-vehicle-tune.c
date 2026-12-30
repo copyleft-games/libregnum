@@ -479,10 +479,15 @@ is_same_vehicle (LrgMotorVehicleDef *a,
                  LrgMotorVehicleDef *b)
 {
 	LrgMotorVehicleSpec one, other;
+	LrgDriveAidsSpec    aids, others;
 
+	memset (&aids, 0, sizeof aids);
+	memset (&others, 0, sizeof others);
 	lrg_motor_vehicle_def_get_spec (a, &one);
 	lrg_motor_vehicle_def_get_spec (b, &other);
-	return memcmp (&one, &other, sizeof one) == 0;
+	lrg_motor_vehicle_def_get_aids (a, &aids);
+	lrg_motor_vehicle_def_get_aids (b, &others);
+	return memcmp (&one, &other, sizeof one) == 0 && memcmp (&aids, &others, sizeof aids) == 0;
 }
 
 void
