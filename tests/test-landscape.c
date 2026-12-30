@@ -1730,9 +1730,9 @@ add_ground (LrgWorld3D *world,
             gfloat      x,
             gfloat      z)
 {
-	LrgEntity3D        *place = lrg_entity3d_new_with_name ("Bed");
-	LrgGroundComponent *field = lrg_ground_component_new (16.0f, 8.0f);
-	const gfloat        at[3] = { x, 0.0f, z };
+	g_autoptr(LrgEntity3D)        place = lrg_entity3d_new_with_name ("Bed");
+	g_autoptr(LrgGroundComponent) field = lrg_ground_component_new (16.0f, 8.0f);
+	const gfloat                  at[3] = { x, 0.0f, z };
 
 	lrg_entity3d_set_position (place, at);
 	g_object_set (field, "terrain", "Land", "soil", LRG_GROUND_SOIL_GRAVEL, "depth", 0.6f, NULL);
