@@ -573,7 +573,7 @@ from_rim (LrgPersonComponent *person,
 static void
 test_hands (void)
 {
-	static const gchar *const cars[] = { "hatchback", "coupe", "dragster" };
+	static const gchar *const cars[] = { "hatchback", "coupe", "dragster", "offroader" };
 	static const gchar *const joints[] = { "index1", "index3", "middle1", "middle3", "ring1", "ring3", "pinky1", "pinky3", "thumb3" };
 	static const gfloat       steer[] = { 0.0f, 1.0f, -1.0f };
 	g_autofree gchar         *data = g_test_build_filename (G_TEST_DIST, "..", "data", "vehicles", NULL);

@@ -1465,7 +1465,7 @@ class Machine(object):
         self.extra: list[str] = []
 
     def part(self, parent: str, name: str, comment: str, shape: Any, material: str, at: Any = (0.0, 0.0, 0.0), cell: float = 0.014,
-             simplify: float = 0.0008, sharp: bool = True, file: str = "", rot: Any = None, note: str = "", components: Any = None) -> Node:
+             simplify: float = 0.0008, sharp: bool = True, file: str = "", rot: Any = None, note: str = "", components: Any = None, crease: int = 0) -> Node:
         """A node with its mesh; @shape stands where it is in the machine, or is about the node when @rot is given."""
         mesh: str = ""
         if shape is not None:
@@ -1473,7 +1473,7 @@ class Machine(object):
             if material == "paint-dark.rmat" and "color" not in shape:
                 shape = shape | {"color": STEEL}
             body: Shape = shape if rot is not None else about(at, shape)
-            mesh = f"vehicles/{self.name}/" + self.out.shape(self.name, file or name, comment, body, cell, simplify=simplify, sharp=sharp, crease=30 if sharp else 0)
+            mesh = f"vehicles/{self.name}/" + self.out.shape(self.name, file or name, comment, body, cell, simplify=simplify, sharp=sharp, crease=30 if sharp else crease)
         elif file:
             mesh = file if "/" in file else f"vehicles/{self.name}/{file}.mesh.yaml"
         node: Node = Node(name, at, rot, mesh=mesh, material=material if "/" in material else f"vehicles/common/{material}", components=components, note=note)
@@ -1668,7 +1668,7 @@ def make_cab(m: Machine, parent: str, cab: Cab, floor: float, seat_at: Point3, d
         m.part("cab", "door-left", "The door; it opens about Y at its hinges.", cab.door_paint(), "paint-machine.rmat", door_hinge, 0.012, 0.0008)
         m.part("door-left", "door-seals", "The rubber round the panes of the door, and its handle.", union(cab.seals(True), color=BLACK), "trim.rmat", door_hinge, 0.011, 0.0012)
     for name, hole in cab.panes:
-        m.part("door-left" if "door" in name else "cab", name, "A pane.", cab.pane(hole), glass, door_hinge if "door" in name else (0.0, 0.0, 0.0), 0.011, 0.0003, sharp=False)
+        m.part("door-left" if "door" in name else "cab", name, "A pane.", cab.pane(hole), glass, door_hinge if "door" in name else (0.0, 0.0, 0.0), 0.0055, 0.0003, sharp=False, crease=30)
 
 
 def work_lamp(m: Machine, parent: str, name: str, at: Point3, turn: float) -> None:

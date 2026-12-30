@@ -5,5 +5,6 @@
 #
 # See window-rear.shape.yaml.
 shape: window-rear.shape.yaml
-cell-size: 0.011
+cell-size: 0.0055
 simplify: 0.0003
+crease: 30

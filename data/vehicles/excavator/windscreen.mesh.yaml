@@ -5,5 +5,6 @@
 #
 # See windscreen.shape.yaml.
 shape: windscreen.shape.yaml
-cell-size: 0.011
+cell-size: 0.0055
 simplify: 0.0003
+crease: 30
