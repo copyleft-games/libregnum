@@ -32,6 +32,8 @@
 #define WHEELS        (LRG_MOTOR_VEHICLE_AXLES * 2)
 /* turns of a steering wheel by those of the front wheels, as in common cars */
 #define STEERING_RATIO 15.0
+/* m, how far a pedal goes; a guess */
+#define PEDAL_TRAVEL 0.05
 
 /* where a wheel is, beside the body */
 typedef struct
@@ -72,6 +74,9 @@ struct _LrgMotorVehicleComponent
 	Look                looks[WHEELS];
 	LrgEntity3D        *column;      /* weak: the steering wheel */
 	gfloat              column_rest[4];
+	gfloat              wheel_angle; /* it is drawn at this, in degrees */
+	LrgEntity3D        *pedals[3];   /* weak: throttle, brake, clutch */
+	gfloat              pedal_rest[3][3];
 	gdouble             steer[2];    /* of the front, before and now */
 	gboolean            looked;      /* for its entities */
 	gboolean            placed;
@@ -115,6 +120,7 @@ enum
 	PROP_RPM,
 	PROP_GEAR,
 	PROP_FUEL,
+	PROP_WHEEL_ANGLE,
 	N_PROPS
 };
 
@@ -335,6 +341,8 @@ drop_looks (LrgMotorVehicleComponent *self)
 		g_clear_weak_pointer (&self->looks[i].wheel);
 	}
 	g_clear_weak_pointer (&self->column);
+	for (i = 0; i < G_N_ELEMENTS (self->pedals); i++)
+		g_clear_weak_pointer (&self->pedals[i]);
 	self->looked = self->placed = FALSE;
 }
 
@@ -343,7 +351,8 @@ find_looks (LrgMotorVehicleComponent *self,
             LrgEntity3D              *entity,
             guint                     n_axles)
 {
-	guint i;
+	static const gchar *const pedals[] = { "pedal-throttle", "pedal-brake", "pedal-clutch" };
+	guint                     i;
 
 	if (self->looked)
 		return;
@@ -356,6 +365,12 @@ find_looks (LrgMotorVehicleComponent *self,
 	g_set_weak_pointer (&self->column, lrg_entity3d_find_child (entity, "steering-wheel", TRUE));
 	if (self->column != NULL)
 		lrg_entity3d_get_rotation (self->column, self->column_rest);
+	for (i = 0; i < G_N_ELEMENTS (pedals); i++)
+	{
+		g_set_weak_pointer (&self->pedals[i], lrg_entity3d_find_child (entity, pedals[i], TRUE));
+		if (self->pedals[i] != NULL)
+			lrg_entity3d_get_position (self->pedals[i], self->pedal_rest[i]);
+	}
 }
 
 /* Where the wheels are after a step, beside the body. */
@@ -430,6 +445,21 @@ put_looks (LrgMotorVehicleComponent *self,
 		lrg_math3d_quat_multiply (whole, roll, rolling);
 		lrg_entity3d_set_world_position (look->wheel, place);
 		lrg_entity3d_set_world_rotation (look->wheel, rolling);
+	}
+	self->wheel_angle = (gfloat) (STEERING_RATIO * (self->steer[0] + (self->steer[1] - self->steer[0]) * (gdouble) alpha) * 180.0 / G_PI);
+	for (i = 0; i < G_N_ELEMENTS (self->pedals); i++)
+	{
+		const gdouble pressed = i == 0 ? self->controls.throttle : i == 1 ? self->controls.brake : self->controls.clutch;
+		gfloat        way[3] = { (gfloat) (PEDAL_TRAVEL * pressed), 0.0f, 0.0f }, turned[4];
+		guint         k;
+
+		if (self->pedals[i] == NULL)
+			continue;
+		lrg_entity3d_get_rotation (self->pedals[i], turned);
+		lrg_math3d_quat_rotate_vector (turned, way, way);
+		for (k = 0; k < 3; k++)
+			way[k] += self->pedal_rest[i][k];
+		lrg_entity3d_set_position (self->pedals[i], way);
 	}
 	if (self->column != NULL)
 	{
@@ -933,6 +963,9 @@ lrg_motor_vehicle_component_get_property (GObject    *object,
 	case PROP_FUEL:
 		g_value_set_float (value, (gfloat) now.fuel);
 		break;
+	case PROP_WHEEL_ANGLE:
+		g_value_set_float (value, self->wheel_angle);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -1166,6 +1199,15 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	 * Since: 0.46
 	 */
 	properties[PROP_FUEL] = g_param_spec_float ("fuel", NULL, "In the tank (l)", 0.0f, G_MAXFLOAT, 0.0f, ro);
+	/**
+	 * LrgMotorVehicleComponent:wheel-angle:
+	 *
+	 * How far the steering wheel in the driver's hands is turned, in degrees, to the right
+	 * when positive.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_WHEEL_ANGLE] = g_param_spec_float ("wheel-angle", NULL, "Turn of the steering wheel (degrees)", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, ro);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 

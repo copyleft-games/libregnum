@@ -156,7 +156,7 @@ typedef struct _LrgGearboxOutput LrgGearboxOutput;
  * @efficiency_reverse: the same backward
  * @shift_time: s from asking for a gear until it is all in
  * @capacity: N m that its clutch, or the lock-up of its converter, holds
- * @automatic_clutch: whether it works the clutch itself; matters for
+ * @automatic_clutch: whether it works the clutch itself, as it does at first; matters for
  *   %LRG_GEARBOX_KIND_MANUAL and %LRG_GEARBOX_KIND_SEQUENTIAL
  * @start_gear: the gear it stands in, from 1
  * @idle_rpm: of the engine

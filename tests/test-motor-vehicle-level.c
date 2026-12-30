@@ -547,6 +547,92 @@ make_bare (const gchar *folder,
 	return bare;
 }
 
+/* How far a joint is from the middle line of a steering wheel's rim. */
+static gfloat
+from_rim (LrgPersonComponent *person,
+          const gchar        *joint,
+          LrgEntity3D        *wheel,
+          gfloat              radius)
+{
+	gfloat m[16], at[3], in[3] = { 0.0f, 0.0f, 0.0f };
+	guint  i, k;
+
+	g_assert_true (lrg_person_component_get_bone_position (person, joint, at));
+	lrg_entity3d_get_world_matrix (wheel, m);
+	for (i = 0; i < 3; i++)
+		for (k = 0; k < 3; k++)
+			in[i] += (at[k] - m[12 + k]) * m[i * 4 + k];
+	return hypotf (hypotf (in[0], in[2]) - radius, in[1]);
+}
+
+/*
+ * Who drives a car that comes with the engine holds its wheel, straight and at both
+ * stops: every finger lies on the rim, which is 15 mm thick each way.  The arm is no
+ * longer than an arm: a wheel out of reach fails here.
+ */
+static void
+test_hands (void)
+{
+	static const gchar *const cars[] = { "hatchback", "coupe", "dragster" };
+	static const gchar *const joints[] = { "index1", "index3", "middle1", "middle3", "ring1", "ring3", "pinky1", "pinky3", "thumb3" };
+	static const gfloat       steer[] = { 0.0f, 1.0f, -1.0f };
+	g_autofree gchar         *data = g_test_build_filename (G_TEST_DIST, "..", "data", "vehicles", NULL);
+	g_autofree gchar         *who = g_test_build_filename (G_TEST_DIST, "..", "examples", "data", "life", "people", "bruno.person.yaml", NULL);
+	guint                     i, j, k, side;
+	gboolean                  all = TRUE;
+
+	g_setenv ("LRG_VEHICLE_PATH", data, TRUE);
+	for (i = 0; i < G_N_ELEMENTS (cars); i++)
+	{
+		g_autofree gchar             *bare = make_bare (data, cars[i]);
+		g_autofree gchar             *text = g_strdup_printf ("type: level\nname: strip\nnodes:\n"
+		                                                      "  - name: Ground\n    transform: {location: [0, -0.5, 0]}\n"
+		                                                      "    physics: {body: static, shapes: [{kind: box, half_extents: [90, 0.5, 60]}]}\n"
+		                                                      "  - name: Car\n    prefab: {source: %s, storage: reference}\n"
+		                                                      "  - name: Who\n    components:\n"
+		                                                      "      - {type: person3d, props: {person-path: %s, drives: Car, seat-time: 0.01}}\n", bare, who);
+		g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+		g_autoptr(GError)             error = NULL;
+		g_autoptr(LrgLevel)           level_of = lrg_level_serializer_load_from_data (serializer, text, -1, &error);
+		g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+		LrgEntity3D                  *wheel;
+		LrgPersonComponent           *person;
+		GObject                      *motor;
+		gfloat                        radius;
+
+		g_assert_no_error (error);
+		(void) g_unlink (bare);
+		lrg_world3d_ensure_physics (world);
+		g_assert_true (lrg_level_instantiate_3d (level_of, world, NULL, &error));
+		wheel = lrg_world3d_find_by_name (world, "steering-wheel");
+		motor = G_OBJECT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Car"), LRG_TYPE_MOTOR_VEHICLE_COMPONENT));
+		person = (LrgPersonComponent *) lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Who"), LRG_TYPE_PERSON_COMPONENT);
+		g_assert_nonnull (wheel);
+		g_object_get (person, "wheel-radius", &radius, NULL);
+		for (j = 0; j < G_N_ELEMENTS (steer); j++)
+		{
+			g_object_set (motor, "steer", steer[j], NULL);
+			for (k = 0; k < 120; k++)
+				lrg_world3d_step (world, STEP);
+			g_assert_true (lrg_person_component_is_seated (person));
+			for (side = 0; side < 2; side++)
+				for (k = 0; k < G_N_ELEMENTS (joints); k++)
+				{
+					g_autofree gchar *joint = g_strdup_printf ("%s.%c", joints[k], side == 0 ? 'L' : 'R');
+					const gfloat      far = from_rim (person, joint, wheel, radius);
+
+					if (far > 0.035f)
+					{
+						g_test_message ("%s, steering %.0f: %s is %.0f mm from the rim's middle", cars[i], (gdouble) steer[j], joint, (gdouble) far * 1000.0);
+						all = FALSE;
+					}
+				}
+		}
+	}
+	g_unsetenv ("LRG_VEHICLE_PATH");
+	g_assert_true (all);
+}
+
 /* The vehicles that come with the engine: each stands where its model does, drives, and
  * stops.  The dragster lifts its nose, which nobody tells it to. */
 static void
@@ -829,6 +915,7 @@ main (int    argc,
 
 	g_test_add_func ("/motor-vehicle-level/shipped", test_shipped);
 
+	g_test_add_func ("/motor-vehicle-level/hands", test_hands);
 	g_test_add_func ("/motor-vehicle-level/controller", test_controller);
 	g_test_add_func ("/motor-vehicle-level/camera", test_camera);
 
