@@ -109,6 +109,7 @@ struct _LrgCarSystemClass
 };
 
 /* the rows, each in a file of its own */
+G_GNUC_INTERNAL extern const LrgCarSystemClass _lrg_car_brakes_class;
 
 /* The rows, in the order that they are worked out. */
 G_GNUC_INTERNAL const LrgCarSystemClass * const * _lrg_car_system_list (guint *n);

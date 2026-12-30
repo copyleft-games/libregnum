@@ -727,6 +727,8 @@ PUBLIC_HEADERS := \
 	src/machine/lrg-machine-parts.h \
 	src/machine/lrg-motor-component.h \
 	src/automotive/lrg-suspension.h \
+	src/automotive/lrg-brakes.h \
+	src/automotive/lrg-car-leaks.h \
 	src/automotive/lrg-combustion.h \
 	src/automotive/lrg-traction.h \
 	src/automotive/lrg-gearbox.h \
@@ -2097,6 +2099,8 @@ SOURCES := \
 	src/machine/lrg-machine-parts.c \
 	src/machine/lrg-motor-component.c \
 	src/automotive/lrg-suspension.c \
+	src/automotive/lrg-brakes.c \
+	src/automotive/lrg-car-leaks.c \
 	src/automotive/lrg-combustion.c \
 	src/automotive/lrg-traction.c \
 	src/automotive/lrg-gearbox.c \
@@ -2121,6 +2125,7 @@ SOURCES := \
 	src/ground/lrg-ground-blast.c \
 	src/ground/lrg-ground-weather.c \
 	src/automotive/lrg-car-system.c \
+	src/automotive/lrg-car-brakes.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \
