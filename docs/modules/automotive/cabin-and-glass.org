@@ -28,7 +28,7 @@ Switch both on for a car that comes with the engine:
 
 #+begin_src yaml
 - name: Hatchback
-  prefab: {source: vehicles/hatchback/hatchback.rprefab, storage: reference}
+  prefab: {source: vehicles/hatchback/hatchback.rprefab, storage: reference, overrides: [components/+material-parts3d]}
   components:
     - {type: material-parts3d, props: {parts: "cabin, glass"}}
 #+end_src

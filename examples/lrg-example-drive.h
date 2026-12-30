@@ -63,7 +63,9 @@ struct _ExampleDrive
 	Font                    small;
 	gint                    height;
 	guint                   frame;
-	gdouble                 time;
+	gdouble                 time;           /* s of the film */
+	gdouble                 clock;          /* s in the level: more, once time is lapsed */
+	guint                   lapse;          /* steps of the level for each picture; 1 at first */
 	gboolean                draws;
 };
 
@@ -275,7 +277,7 @@ example_drive_main (int                     argc,
 	gboolean                       mute = FALSE;
 	gboolean                       test = FALSE;
 	gboolean                       good = TRUE;
-	guint                          last;
+	guint                          last, k;
 	const GOptionEntry             entries[] = {
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film_path, "Write a film with its sound", "FILE.mp4" },
 		{ "mute", 0, 0, G_OPTION_ARG_NONE, &mute, "A film without sound", NULL },
@@ -417,8 +419,13 @@ example_drive_main (int                     argc,
 
 		if (window != NULL && film == NULL && shot == NULL && grl_window_should_close (window))
 			break;
-		show->step (&drive);
-		lrg_world3d_step (drive.world, DRIVE_STEP);
+		drive.lapse = MAX (drive.lapse, 1u);
+		for (k = 0; k == 0 || k < drive.lapse; k++)
+		{
+			show->step (&drive);
+			lrg_world3d_step (drive.world, DRIVE_STEP);
+			drive.clock += DRIVE_STEP;
+		}
 		drive.time += DRIVE_STEP;
 		show->look (&drive, eye, target, &fov);
 		{

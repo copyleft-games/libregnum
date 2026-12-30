@@ -264,7 +264,8 @@ static const gchar glass_fs[] =
 	"        if (w == 0) lay(sum, white * 0.80, fog * 0.92);\n"
 	"        else if (w == 1) lay(sum, frosty * (0.62 + 0.42 * cry2), rime);\n"
 	"        else if (w == 2) { lay(sum, water.rgb, water.a); lay(sum, white * 0.55, film * 0.30); }\n"
-	"        else if (w == 3) lay(sum, frosty * (0.62 + 0.42 * cry), frost);\n"
+	/* from inside the light comes through it: the thick feathers are the dark ones */
+	"        else if (w == 3) lay(sum, frosty * (outside ? 0.62 + 0.42 * cry : 0.82 - 0.50 * cry), frost);\n"
 	"        else if (w == 4) lay(sum, frosty * (0.7 + 0.2 * grain), B.x * (0.22 + 0.25 * smoothstep(0.62, 0.8, noise(q * 95.0))));\n"
 	"        else if (w == 5) lay(sum, white * (0.80 + 0.20 * lumps), snow);\n"
 	"        else lay(sum, earth, dirt);\n"

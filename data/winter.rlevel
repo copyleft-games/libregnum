@@ -1,0 +1,43 @@
+# winter.rlevel - a car that stood outside in a night of -9 °C, for examples/winter-start.c
+#
+# Look at it in the editor: lrgeditor -p data -l winter.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# All systems that the cold matters to are switched on in the car, and nowhere else.
+type: level
+name: winter
+default_view: 3d
+environment:
+  sky: {source: equirect, path: vehicles/stage/winter.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
+  render_quality: {level: high, exposure_compensation: -0.4}
+nodes:
+  - name: Sun
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Air
+    transform: {location: [20, 2, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 160, size-y: 10, size-z: 80, cell: 1, full-scale: 100, ears: speakers}}
+  - name: Field
+    transform: {location: [30, 0, 0]}
+    components:
+      - {type: ground3d, props: {size-x: 200, size-z: 160, cell: 0.1, soil: gravel, depth: 0.2}}
+  - name: Snow
+    transform: {location: [30, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: snow, depth: 0.06, size-x: 210, size-z: 170, blend: 2}}
+  - name: Hatchback
+    prefab: {source: vehicles/hatchback/hatchback.rprefab, storage: reference, overrides: [components/+material-parts3d]}
+    components:
+      - {type: material-parts3d, props: {parts: "car-electric, cooling, oil, cabin, glass"}}
+    children:
+      # the light that comes in through white panes, for whoever sits inside
+      - name: Cabin-light
+        transform: {location: [-0.25, 1.22, 0]}
+        visual: {kind: light, params: {light_type: point, cast_shadows: false, intensity: 0.5, range: 1.5, color: [0.86, 0.93, 1.0]}}
+      - name: engine-sound
+        components:
+          - {type: vehicle-sound3d, props: {exhaust-length: 3.4, silencer: 0.75, seed: 3}}
