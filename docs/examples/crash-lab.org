@@ -22,8 +22,8 @@ Six crashes one after the other, each first at the speed it has and then at a 24
 | the same, with and without a frame that yields | side by side: 25 g against 317 g |
 | 50 km/h, two fifths of the front | 34 g; the left door is jammed afterwards, the right one opens |
 | two cars at 50 km/h, head on | 17 g for the coupe and 20 g for the lighter hatchback |
-| 56 km/h, with a belt | belt and airbag share the work: HIC 148, chest 26 g, a risk of 2 % for a serious injury |
-| 56 km/h, without a belt | the car stops just as well, the driver does not: HIC 745, the chest pressed in by 78 mm, 84 % |
+| 56 km/h, with a belt | belt and airbag share the work: HIC 185, chest 28 g, a risk of 2 % for a serious injury |
+| 56 km/h, without a belt | the car stops just as well, the driver does not: the airbag saves the head (HIC 361), the wheel presses the chest in, 81 % |
 
 [[file:images/crash-lab.png]]
 

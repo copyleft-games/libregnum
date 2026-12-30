@@ -112,7 +112,7 @@ occupants:
 | =rise= | degrees that it points up, and back | -90 to 90 | =column= | 6 |
 | =time= | ms until it is full | 5 to 200 | 30 | 40 |
 | =pressure= | kPa above the air, with all of its gas in it | 0 to 200 | 25 | 18 |
-| =vent= | cm² of its holes | 0 to 500 | 38 | 65 |
+| =vent= | cm² of its holes | 0 to 500 | 28 | 65 |
 
 ** What happens
 :PROPERTIES:
@@ -149,9 +149,9 @@ Against real tests at 56 km/h into a wall, with belt and airbag:
 
 | | Here, driver | Here, passenger | Dummies of four tests |
 |-+--------------+-----------------+-----------------------|
-| HIC15 | 351 | 268 | 205 to 460 |
-| Chest, 3 ms | 34 g | 33 g | 43 to 48 g |
-| Chest, deflection | 22.5 mm | 20.3 mm | 19 to 25 mm |
+| HIC15 | 435 | 268 | 205 to 460 |
+| Chest, 3 ms | 37 g | 33 g | 43 to 48 g |
+| Chest, deflection | 24.1 mm | 20.3 mm | 19 to 25 mm |
 | Each thigh | 1.1 kN | 1.1 kN | 0.7 to 2.8 kN |
 | Airbag fires after | 18 ms | 18 ms | 10 to 20 ms is usual |
 
@@ -159,8 +159,8 @@ The pulse is a trapezoid of 17.2 m/s in 85 ms. The tests are a 2024 Crosstrek, E
 
 | The same crash | HIC15 | Risk of a serious injury |
 |----------------+-------+--------------------------|
-| belt and airbag | 351 | 4 % |
-| airbag only | 905 | 93 %, most of it the chest |
+| belt and airbag | 435 | 6 % |
+| airbag only | 594 | 91 %, most of it the chest |
 | belt only | 2196 | far worse than in reality: the head meets the wheel |
 | nothing | 3396 | 100 % |
 
@@ -278,7 +278,7 @@ Nothing while the system is off. 0.02 us a step for each person in a car that do
 - The belt alone is too hard on the head: there is no curtain, and a head without an airbag meets a wheel that does not turn away.
 - There are two seats, both in front, and no side airbags. Nobody leaves the car, and nobody hits another.
 - A dashboard that the crash pushes in does not come closer to them.
-- An airbag is a cloth over its base that people press in. Somebody who presses it flat, which takes no belt and a hard crash, comes through it with the tip of the nose.
+- An airbag is a cloth over its base that people press in. Somebody who presses it flat, which takes no belt and a hard crash, comes through it with the tip of the nose. The crown of a head that is bowed deep into the bag may be seen through the rim of the wheel.
 - A neck criterion that adds bending to pull (Nij) is not worked out; only the pull is judged.
 
 ** When something is wrong
