@@ -1057,6 +1057,113 @@ test_drives (void)
 	stage_end (&s);
 }
 
+/* What the car gives to a picture: belts, their rings and buckles, airbags. */
+static guint
+count_items (LrgMotorVehicleComponent *motor)
+{
+	g_autoptr(LrgRenderList) list = lrg_render_list_new ();
+
+	LRG_COMPONENT_GET_CLASS (motor)->collect_render (LRG_COMPONENT (motor), list);
+	return lrg_render_list_get_n_items (list, LRG_RENDER_CATEGORY_OPAQUE);
+}
+
+/* The car crashes: whoever sits in it is thrown forward as the dummy of its system is, lets go
+ * of the wheel, and all of that is there again after a load. */
+static void
+test_crash (void)
+{
+	static const gchar file[] =
+		"version: 1\nmass: 1200\ncenter: [0, 0.5, 0]\ngearbox: {kind: manual}\n"
+		"axles:\n  - {along: 1.3, driven: true}\n  - {along: -1.3}\n";
+	static const gdouble           felt[3] = { -200.0, 9.81, 0.0 };
+	Stage                          s;
+	g_autoptr(GError)              error = NULL;
+	g_autoptr(LrgMotorVehicleDef)  def = lrg_motor_vehicle_def_new_from_data (file, -1, NULL, &error);
+	g_autoptr(LrgStateBuffer)      state = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer)      from = NULL;
+	g_autoptr(GBytes)              saved = NULL;
+	LrgEntity3D                   *ground, *car, *wheel;
+	LrgComponent                  *part;
+	LrgMotorVehicleComponent      *motor;
+	LrgOccupant                   *driver;
+	LrgOccupantReading             rest, now;
+	gfloat                         sat[3], thrown[3], again[3];
+
+	g_assert_no_error (error);
+	stage_begin (&s);
+	lrg_world3d_ensure_physics (s.world);
+	ground = add_entity (s.world, "Ground", 0.0f, -0.5f, 0.0f);
+	part = g_object_new (LRG_TYPE_RIGID_BODY_COMPONENT, "body-kind", LRG_DYNAMICS_BODY_STATIC, NULL);
+	lrg_entity3d_add_component (ground, part);
+	g_object_unref (part);
+	part = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "half-extent-x", 400.0f, "half-extent-z", 400.0f, NULL);
+	lrg_entity3d_add_component (ground, part);
+	g_object_unref (part);
+	car = add_entity (s.world, "Car", 0.0f, 0.0f, 0.0f);
+	part = g_object_new (LRG_TYPE_RIGID_BODY_COMPONENT, "body-kind", LRG_DYNAMICS_BODY_DYNAMIC, NULL);
+	lrg_entity3d_add_component (car, part);
+	g_object_unref (part);
+	part = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "half-extent-x", 1.9f, "half-extent-y", 0.3f, "half-extent-z", 0.8f, "offset-y", 0.8f, NULL);
+	lrg_entity3d_add_component (car, part);
+	g_object_unref (part);
+	motor = lrg_motor_vehicle_component_new ();
+	lrg_entity3d_add_component (car, LRG_COMPONENT (motor));
+	add_part (car, "driver", -0.3f, 0.55f, -0.36f, 0.0f);
+	wheel = add_part (car, "steering-wheel", 0.18f, 0.9f, -0.36f, 1.1f);
+	lrg_motor_vehicle_component_set_def (motor, def);
+	g_object_set (s.person, "drives", "Car", "seat-time", 0.1, NULL);
+	g_assert_cmpuint (count_items (motor), ==, 0);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (car)), LRG_VEHICLE_SYSTEM_OCCUPANTS, LRG_SUBSTANCE_SWITCH_ON);
+	run (&s, 2.0f, 0.0f);
+	driver = lrg_motor_vehicle_component_get_occupant (motor, LRG_OCCUPANT_SEAT_DRIVER);
+	g_assert_nonnull (driver);
+	lrg_occupant_read (driver, &rest);
+	g_assert_cmpfloat (fabs (rest.pelvis[0] + 0.3), <, 0.1);
+	lrg_person_component_get_bone_position (s.person, "head", sat);
+	g_assert_cmpuint (count_items (motor), ==, gpu_ready ? 2 : 0);
+
+	lrg_occupant_step (driver, felt, 0.075);
+	/* two steps: the first is drawn between before and after */
+	run (&s, 2.0f / 60.0f, 0.0f);
+	lrg_occupant_read (driver, &now);
+	g_assert_true (now.moves);
+	g_assert_true (now.bag_fired);
+	g_assert_false (now.holds[0]);
+	lrg_person_component_get_bone_position (s.person, "head", thrown);
+	g_test_message ("the head went %.3f m ahead, the dummy's %.3f; %.3f and %.3f m down", (gdouble) (thrown[0] - sat[0]), now.head[0] - rest.head[0],
+	                (gdouble) (sat[1] - thrown[1]), rest.head[1] - now.head[1]);
+	g_assert_cmpfloat (thrown[0] - sat[0], >, 0.15f);
+	g_assert_cmpfloat (fabs ((gdouble) (thrown[0] - sat[0]) - (now.head[0] - rest.head[0])), <, 0.12);
+	g_assert_cmpuint (count_items (motor), ==, gpu_ready ? 3 : 0);
+
+	/* saved like this, put right, and loaded */
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (motor), state);
+	saved = lrg_state_buffer_to_bytes (state);
+	lrg_occupant_reset (driver);
+	run (&s, 1.5f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "head", again);
+	g_assert_cmpfloat (fabsf (again[0] - sat[0]), <, 0.03f);
+	g_assert_cmpfloat (apart (s.person, "hand.L", wheel), <, 0.35f);
+	g_assert_cmpuint (count_items (motor), ==, gpu_ready ? 2 : 0);
+	from = lrg_state_buffer_new_from_bytes (saved);
+	g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (motor), from, &error));
+	g_assert_no_error (error);
+	run (&s, 1.0f / 60.0f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "head", again);
+	g_assert_cmpfloat (fabsf (again[0] - thrown[0]), <, 0.08f);
+	g_assert_cmpuint (count_items (motor), ==, gpu_ready ? 3 : 0);
+
+	/* who gets out takes the belt off, and nobody is asked for any more */
+	g_object_set (s.person, "drives", NULL, NULL);
+	run (&s, 1.0f, 0.0f);
+	g_assert_cmpuint (count_items (motor), ==, gpu_ready ? 3 : 0);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (car)), LRG_VEHICLE_SYSTEM_OCCUPANTS, LRG_SUBSTANCE_SWITCH_OFF);
+	run (&s, 0.1f, 0.0f);
+	g_assert_cmpuint (count_items (motor), ==, 0);
+	g_object_unref (motor);
+	stage_end (&s);
+}
+
 /* A machine without a wheel: a hand on each lever, that goes along when the lever leans */
 static void
 test_levers (void)
@@ -1991,6 +2098,7 @@ main (int   argc,
 	g_test_add_func ("/person/swim", test_swim);
 	g_test_add_func ("/person/seat", test_seat);
 	g_test_add_func ("/person/drives", test_drives);
+	g_test_add_func ("/person/crash", test_crash);
 	g_test_add_func ("/person/levers", test_levers);
 	g_test_add_func ("/person/face", test_face);
 	g_test_add_func ("/person/gaze", test_gaze);

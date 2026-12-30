@@ -930,7 +930,7 @@ _lrg_restraint_look_collect (LrgRestraintLook         *self,
 	if (self->webbing == NULL)
 	{
 		self->webbing = make_material (0.030f, 0.031f, 0.034f, 0.62f, 0.25f);
-		self->cloth = make_material (0.86f, 0.85f, 0.82f, 0.92f, 0.35f);
+		self->cloth = make_material (0.60f, 0.595f, 0.58f, 0.92f, 0.20f);
 		self->plastic = make_material (0.02f, 0.02f, 0.022f, 0.45f, 0.0f);
 	}
 	lrg_occupant_get_spec (occupant, &spec);

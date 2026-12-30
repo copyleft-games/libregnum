@@ -149,7 +149,7 @@ Against real tests at 56 km/h into a wall, with belt and airbag:
 
 | | Here, driver | Here, passenger | Dummies of four tests |
 |-+--------------+-----------------+-----------------------|
-| HIC15 | 354 | 264 | 205 to 460 |
+| HIC15 | 351 | 268 | 205 to 460 |
 | Chest, 3 ms | 34 g | 33 g | 43 to 48 g |
 | Chest, deflection | 22.5 mm | 20.3 mm | 19 to 25 mm |
 | Each thigh | 1.1 kN | 1.1 kN | 0.7 to 2.8 kN |
@@ -159,10 +159,10 @@ The pulse is a trapezoid of 17.2 m/s in 85 ms. The tests are a 2024 Crosstrek, E
 
 | The same crash | HIC15 | Risk of a serious injury |
 |----------------+-------+--------------------------|
-| belt and airbag | 354 | 4 % |
-| airbag only | 909 | 93 %, most of it the chest |
-| belt only | 2239 | far worse than in reality: the head meets the wheel |
-| nothing | 3421 | 100 % |
+| belt and airbag | 351 | 4 % |
+| airbag only | 905 | 93 %, most of it the chest |
+| belt only | 2196 | far worse than in reality: the head meets the wheel |
+| nothing | 3396 | 100 % |
 
 ** In C
 :PROPERTIES:
