@@ -401,27 +401,27 @@ nodes:
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.024, height: 0.004}}
           - name: steering-wheel
             guid: 9e0a0003-0000-4000-8000-00000000003e
-            transform: {location: [0.15, 0.88, -0.36], rotation: [0, 0, 1.2]}
+            transform: {location: [0.17, 0.83, -0.36], rotation: [0, 0, 1.2]}
             visual: {kind: mesh_asset, asset: vehicles/common/steering-wheel-sport.mesh.yaml, material: vehicles/common/leather.rmat}
           - name: pedal-throttle
             guid: 9e0a0003-0000-4000-8000-00000000003f
-            transform: {location: [0.39, 0.31, -0.265], rotation: [0, 0, -0.4]}
+            transform: {location: [0.485, 0.31, -0.265], rotation: [0, 0, -0.4]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/pedal-throttle.mesh.yaml, material: vehicles/common/trim.rmat}
           - name: pedal-brake
             guid: 9e0a0003-0000-4000-8000-000000000040
-            transform: {location: [0.39, 0.275, -0.38], rotation: [0, 0, -0.4]}
+            transform: {location: [0.485, 0.275, -0.38], rotation: [0, 0, -0.4]}
             visual: {kind: mesh_asset, asset: vehicles/dragster/pedal-brake.mesh.yaml, material: vehicles/common/trim.rmat}
           - name: gear-lever
             guid: 9e0a0003-0000-4000-8000-000000000041
-            transform: {location: [-0.11, 0.59, 0]}
+            transform: {location: [0.035, 0.59, 0]}
             visual: {kind: mesh_asset, asset: vehicles/common/gear-lever.mesh.yaml, material: vehicles/common/leather.rmat}
           - name: seat-left
             guid: 9e0a0003-0000-4000-8000-000000000042
-            transform: {location: [-0.46, 0.46, -0.36]}
+            transform: {location: [-0.315, 0.46, -0.36]}
             visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cloth.rmat}
           - name: seat-right
             guid: 9e0a0003-0000-4000-8000-000000000043
-            transform: {location: [-0.46, 0.46, 0.36]}
+            transform: {location: [-0.315, 0.46, 0.36]}
             visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cloth.rmat}
           - name: mirror-inside
             guid: 9e0a0003-0000-4000-8000-000000000044
@@ -435,7 +435,7 @@ nodes:
           # where the hips of the driver belong
           - name: driver
             guid: 9e0a0003-0000-4000-8000-000000000046
-            transform: {location: [-0.46, 0.46, -0.36]}
+            transform: {location: [-0.315, 0.46, -0.36]}
           - name: exhaust-pipe
             guid: 9e0a0003-0000-4000-8000-000000000047
             visual: {kind: mesh_asset, asset: vehicles/dragster/exhaust-pipe.mesh.yaml, material: vehicles/common/metal.rmat}
