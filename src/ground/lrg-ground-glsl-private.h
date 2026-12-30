@@ -13,7 +13,8 @@
 
 /* Where the ground ends and what lies around it goes on: a ragged line that both sides find
  * in the same way.  @c is in columns.  What it is made of repeats after 1024 of them, as
- * the map does. */
+ * the map does.  The ground goes some 2 cm farther than the cut, as meshes around it are
+ * coarser and lie a little higher or lower. */
 #define GROUND_EDGE_GLSL \
 	"float lrg_ground_hash(ivec2 p) {\n" \
 	"    uvec2 q = uvec2(p & ivec2(1023)) * uvec2(1597334673u, 3812015801u);\n" \
@@ -30,7 +31,9 @@
 	"               mix(lrg_ground_hash(i + ivec2(0, 1)), lrg_ground_hash(i + ivec2(1, 1)), f.x), f.y);\n" \
 	"}\n" \
 	"float lrg_ground_edge(vec2 c) {\n" \
-	"    return 0.15 + 0.55 * (0.45 * lrg_ground_noise(c * 0.25) + 0.35 * lrg_ground_noise(c + 37.0) + 0.20 * lrg_ground_noise(c * 4.0));\n" \
+	"    float t = 0.35 * lrg_ground_noise(c * 0.25) + 0.40 * lrg_ground_noise(c + 37.0) + 0.25 * lrg_ground_noise(c * 4.0);\n" \
+	"    t = clamp((t - 0.30) * 2.4, 0.0, 1.0);\n" \
+	"    return 0.72 - 0.55 * t * t;\n" \
 	"}\n"
 
 #define GROUND_CUT_GLSL \
@@ -102,7 +105,7 @@ static const gchar ground_depth_fs[] =
 	"uniform vec4 groundLight;\n"
 	"out vec4 finalColor;\n"
 	"void main() {\n"
-	"    if (whole < 0.5 && textureLod(groundState, (slot.xy + cell + 1.5) / 512.0, 0.0).a <= lrg_ground_edge(slot.zw + cell)) discard;\n"
+	"    if (whole < 0.5 && textureLod(groundState, (slot.xy + cell + 1.5) / 512.0, 0.0).a <= lrg_ground_edge(slot.zw + cell) - 0.07) discard;\n"
 	"    if (groundPass == 0) {\n"
 	"        vec3 n = mat3(view) * normalize(cross(dFdy(fragPosition), dFdx(fragPosition)));\n"
 	"        if (dot(n, (view * vec4(fragPosition, 1.0)).xyz) > 0.0) n = -n;\n"
@@ -161,7 +164,9 @@ static const gchar ground_shade_glsl[] =
 	"    }\n"
 	"    s.color = A.rgb;\n"
 	"    if (C.z >= 0.0) s.color *= lrg_to_linear(textureGrad(groundGrain, vec3(w * C.w, C.z), dx * C.w, dy * C.w).rgb);\n"
-	"    s.color *= (0.66 + 0.68 * tone) * mix(1.0, B.x, loose) * mix(1.0, B.y, tight);\n"
+	/* no two stones are of one rock */
+	"    if (D.z > 0.0) s.color *= mix(vec3(0.93, 0.98, 1.06), vec3(1.10, 1.0, 0.86), fract(tone * 7.3));\n"
+	"    s.color *= (mix(0.66, 0.34, D.z) + mix(0.68, 1.25, D.z) * tone) * mix(1.0, B.x, loose) * mix(1.0, B.y, tight);\n"
 	/* between crumbs it is dark */
 	"    s.occ = mix(1.0, 0.55 + 0.6 * s.high, clamp(B.w, 0.0, 1.0) * mix(1.0, 0.5, tight));\n"
 	/* water: what lies low has more */
@@ -245,13 +250,31 @@ static const gchar ground_shade_glsl[] =
 	"    vec2 uv = (slot.xy + cell + 1.5) / 512.0;\n"
 	"    vec4 state = textureLod(groundState, uv, 0.0);\n"
 	"    vec2 col = slot.zw + cell;\n"
-	"    if (whole < 0.5 && state.a <= lrg_ground_edge(col)) discard;\n"
+	"    if (whole < 0.5 && state.a <= lrg_ground_edge(col) - 0.07) discard;\n"
 	"    vec4 slope = textureLod(groundSlopes, uv, 0.0);\n"
 	"    vec2 w = col * groundFrame.x;\n"
 	"    vec2 dx = dFdx(w), dy = dFdy(w);\n"
+	"    float wide = max(length(dx), length(dy));\n"
 	"    float n1 = lrg_ground_noise(w * 1.7), n2 = lrg_ground_noise(w * 5.3 + 9.0), n3 = lrg_ground_noise(w * 19.0 + 3.0);\n"
 	"    float patches = smoothstep(0.38, 0.62, 0.6 * n1 + 0.4 * n2);\n"
 	/* which soils: from the four columns round a place that wanders a little */
+	/* on a wall the grain lies in the wall; where the two meet, meets nothing straight */
+	"    vec3 ng = normalize(vec3(-slope.x, 1.0, -slope.y));\n"
+	"    vec3 t1 = vec3(1.0, 0.0, 0.0), t2 = vec3(0.0, 0.0, 1.0);\n"
+	"    vec2 at = w;\n"
+	"    bool wall = length(slope.xy) > 1.0 + 0.7 * (n3 - 0.5);\n"
+	"    bool along_x = abs(slope.y) > abs(slope.x);\n"
+	"    vec2 at_x = vec2(w.x, fragPosition.y + 0.37 * w.y), at_z = vec2(w.y, fragPosition.y + 0.37 * w.x);\n"
+	"    vec2 wx = dFdx(along_x ? at_x : at_z), wy = dFdy(along_x ? at_x : at_z);\n"
+	"    if (wall) {\n"
+	"        at = along_x ? at_x : at_z;\n"
+	/* a pixel beside one of another side has the difference of two worlds */
+	"        dx = clamp(wx, vec2(-3.0 * wide - 0.002), vec2(3.0 * wide + 0.002));\n"
+	"        dy = clamp(wy, vec2(-3.0 * wide - 0.002), vec2(3.0 * wide + 0.002));\n"
+	"        t1 = along_x ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);\n"
+	"        t1 = normalize(t1 - ng * dot(ng, t1));\n"
+	"        t2 = normalize(vec3(0.0, 1.0, 0.0) - ng * ng.y);\n"
+	"    }\n"
 	"    vec2 q = cell + 0.85 * vec2(n3 + 0.6 * n2 - 0.8, lrg_ground_noise(w * 17.0 + 40.0) + 0.6 * lrg_ground_noise(w * 6.1 + 70.0) - 0.8);\n"
 	"    q = clamp(q, vec2(-1.0), vec2(32.999));\n"
 	"    ivec2 c0 = ivec2(floor(q));\n"
@@ -278,10 +301,13 @@ static const gchar ground_shade_glsl[] =
 	"        if (sum > have[0]) { second = first; have[1] = have[0]; first = id[i]; have[0] = sum; }\n"
 	"        else if (sum > have[1]) { second = id[i]; have[1] = sum; }\n"
 	"    }\n"
-	"    float loose = (state.r * 255.0 - 128.0) / 127.0 + 0.10 * (n2 - 0.5);\n"
-	"    Soil s = ground_soil(clamp(first, 0, 15), w, dx, dy, loose, state.b, n3, patches);\n"
+	"    float loose = (state.r * 255.0 - 128.0) / 127.0;\n"
+	/* a berm runs out in single crumbs, it has no border */
+	"    if (loose < 0.0) loose *= smoothstep(0.0, 0.028, abs(slope.b) + 0.022 * (0.5 * n2 + 0.5 * n3) - 0.010);\n"
+	"    loose += 0.10 * (n2 - 0.5);\n"
+	"    Soil s = ground_soil(clamp(first, 0, 15), at, dx, dy, loose, state.b, n3, patches);\n"
 	"    if (second >= 0 && have[1] > 0.01) {\n"
-	"        Soil t = ground_soil(clamp(second, 0, 15), w, dx, dy, loose, state.b, n3, patches);\n"
+	"        Soil t = ground_soil(clamp(second, 0, 15), at, dx, dy, loose, state.b, n3, patches);\n"
 	/* what stands higher of the two shows first */
 	"        float b = have[1] / (have[0] + have[1]);\n"
 	"        float m = smoothstep(-0.13, 0.13, (b - 0.5) * 1.25 + 0.42 * (t.high - s.high));\n"
@@ -293,24 +319,24 @@ static const gchar ground_shade_glsl[] =
 	"    }\n"
 	"    s.color *= 0.90 + 0.20 * (0.6 * n1 + 0.4 * lrg_ground_noise(w * 0.31 + 5.0));\n"
 	/* the print, for as long as a pixel is finer than it */
-	"    float wide = max(length(dx), length(dy));\n"
 	"    float sharp = 1.0 - smoothstep(0.006, 0.022, wide);\n"
 	"    vec3 print = vec3(0.0);\n"
-	"    if (sharp > 0.0) {\n"
+	"    if (sharp > 0.0 && !wall) {\n"
 	"        ivec2 pc = ivec2(floor(min(cell, vec2(31.999))));\n"
 	"        print = ground_print(ivec2(slot.xy) + 1 + pc, cell - vec2(pc), sharp);\n"
 	"    }\n"
 	"    s.bump = s.bump * (1.0 - 0.55 * print.z) + print.xy;\n"
 	"    s.color *= 1.0 - 0.13 * print.z;\n"
 	/* no film of water stands on a slope */
-	"    vec3 ng = normalize(vec3(-slope.x, 1.0, -slope.y));\n"
-	"    vec3 n = normalize(vec3(-slope.x - s.bump.x, 1.0, -slope.y - s.bump.y));\n"
+	"    vec3 n = wall ? normalize(ng - 1.3 * (t1 * s.bump.x + t2 * s.bump.y)) : normalize(vec3(-slope.x - s.bump.x, 1.0, -slope.y - s.bump.y));\n"
 	"    LrgSurface surface;\n"
 	"    surface.albedo = vec4(s.color, 1.0);\n"
 	"    surface.normal = n;\n"
 	"    surface.metallic = 0.0;\n"
 	"    surface.roughness = clamp(s.rough + 0.5 * s.film * smoothstep(0.10, 0.45, length(slope.xy)), 0.05, 1.0);\n"
-	"    surface.occlusion = s.occ * state.g;\n"
+	/* the sky is brighter where the sun is: in the shade too one side is lighter */
+	"    float sky = dot(n, normalize(vec3(-sunDirection.x, 1.0, -sunDirection.z)));\n"
+	"    surface.occlusion = s.occ * state.g * (0.45 + 0.62 * clamp(0.5 + 0.5 * sky, 0.0, 1.0));\n"
 	"    surface.emission = vec3(0.0);\n"
 	/* what stands between it and the sun nearby, finer than a shadow map has it */
 	"    float level = max(length(sunDirection.xz), 1e-4);\n"

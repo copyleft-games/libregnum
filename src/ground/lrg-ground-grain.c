@@ -100,8 +100,8 @@ find_stone (guint32  seed,
 			const guint   ci = (guint) (i + di + (gint) cells) % cells;
 			const guint   ck = (guint) (k + dk + (gint) cells) % cells;
 			const guint32 h = lrg_hash_mix (seed ^ lrg_hash_mix (ci * 7919u + ck * 104729u));
-			const gfloat  dx = (gfloat) (i + di) + 0.12f + 0.76f * lrg_hash_unit (h) - x;
-			const gfloat  dy = (gfloat) (k + dk) + 0.12f + 0.76f * lrg_hash_unit (lrg_hash_mix (h + 1u)) - y;
+			const gfloat  dx = (gfloat) (i + di) + 0.02f + 0.96f * lrg_hash_unit (h) - x;
+			const gfloat  dy = (gfloat) (k + dk) + 0.02f + 0.96f * lrg_hash_unit (lrg_hash_mix (h + 1u)) - y;
 			const gfloat  d = dx * dx + dy * dy;
 
 			if (d < first)
@@ -130,9 +130,10 @@ lay_stones (guint32  seed,
             gfloat   v,
             gfloat  *height,
             gfloat  *tone,
-            gfloat   tones)
+            gfloat   tones,
+            gboolean round)
 {
-	const gfloat bend = 0.35f / (gfloat) cells;
+	const gfloat bend = 0.60f / (gfloat) cells;
 	Stone        s;
 	gfloat       top;
 
@@ -145,6 +146,9 @@ lay_stones (guint32  seed,
 	if (s.chance[0] > many)
 		return;
 	top = high * (0.45f + 0.55f * s.chance[1]) * powf (ease (s.gap / edge), 0.6f) * (1.0f - 0.30f * MIN (s.near * s.near * 2.0f, 1.0f));
+	/* worn by water: a dome, with room to the next one */
+	if (round)
+		top = high * (0.5f + 0.5f * s.chance[1]) * powf (MAX (1.0f - s.near * s.near / 0.30f, 0.0f), 0.42f) * ease (s.gap / 0.10f);
 	if (top > *height)
 	{
 		*height = top;
@@ -179,33 +183,30 @@ get_height (Grain   grain,
 		*tone = rough (7u, 64u, 3u, u, v);
 		h = 0.0025f * *tone;
 		*tone = 0.25f + 0.3f * *tone;
-		lay_stones (20u, 64u, 0.95f, 0.007f, 0.22f, u, v, &h, tone, 0.55f);
-		lay_stones (21u, 36u, 0.75f, 0.012f, 0.18f, u, v, &h, tone, 0.60f);
-		lay_stones (22u, 21u, 0.45f, 0.018f, 0.16f, u, v, &h, tone, 0.65f);
+		lay_stones (24u, 110u, 0.95f, 0.0040f, 0.35f, u, v, &h, tone, 0.55f, TRUE);
+		lay_stones (20u, 60u, 0.75f, 0.0070f, 0.30f, u, v, &h, tone, 0.65f, TRUE);
+		lay_stones (21u, 38u, 0.55f, 0.0110f, 0.28f, u, v, &h, tone, 0.75f, TRUE);
+		lay_stones (22u, 23u, 0.33f, 0.0160f, 0.26f, u, v, &h, tone, 0.80f, TRUE);
 		h += 0.0012f * rough (23u, 90u, 2u, u, v);
 		break;
 	case GRAIN_CRUMBS:
 		*tone = 0.30f + 0.40f * rough (30u, 40u, 3u, u, v);
-		h = 0.0050f * rough (31u, 12u, 5u, u, v);
+		h = 0.0055f * rough (31u, 9u, 6u, u, v);
 		{
 			const gfloat base = h;
 			gfloat       on = 0.0f;
 
-			lay_stones (32u, 90u, 0.55f, 0.0030f, 0.5f, u, v, &on, tone, 0.20f);
-			lay_stones (33u, 48u, 0.35f, 0.0055f, 0.5f, u, v, &on, tone, 0.24f);
-			lay_stones (34u, 24u, 0.16f, 0.0090f, 0.5f, u, v, &on, tone, 0.24f);
+			lay_stones (32u, 100u, 0.30f, 0.0018f, 0.5f, u, v, &on, tone, 0.20f, FALSE);
+			lay_stones (33u, 56u, 0.16f, 0.0036f, 0.5f, u, v, &on, tone, 0.24f, FALSE);
+			lay_stones (34u, 30u, 0.07f, 0.0065f, 0.5f, u, v, &on, tone, 0.24f, FALSE);
 			h = base + on + 0.0012f * rough (35u, 128u, 2u, u, v) * ease (on / 0.002f);
 		}
 		break;
 	case GRAIN_SMEAR:
 		*tone = 0.35f + 0.30f * rough (40u, 9u, 5u, u, v);
 		h = 0.0100f * rough (41u, 6u, 3u, u, v) + 0.0016f * rough (42u, 60u, 3u, u, v);
-		{
-			gfloat on = 0.0f;
-
-			lay_stones (43u, 30u, 0.12f, 0.0050f, 0.6f, u, v, &on, tone, 0.16f);
-			h += on;
-		}
+		/* torn and pressed smooth again */
+		h += 0.0030f * ease ((rough (43u, 22u, 4u, u, v) - 0.45f) / 0.15f);
 		break;
 	case GRAIN_SNOW:
 		h = 0.0100f * rough (50u, 5u, 3u, u, v) + 0.0014f * rough (51u, 80u, 2u, u, v) + 0.0006f * noise (52u, 256u, u, v);
@@ -217,9 +218,9 @@ get_height (Grain   grain,
 	default:
 		*tone = 0.32f + 0.30f * rough (60u, 30u, 4u, u, v);
 		h = 0.0070f * rough (61u, 10u, 4u, u, v);
-		lay_stones (62u, 44u, 0.80f, 0.014f, 0.45f, u, v, &h, tone, 0.22f);
-		lay_stones (63u, 25u, 0.55f, 0.026f, 0.45f, u, v, &h, tone, 0.24f);
-		lay_stones (64u, 13u, 0.32f, 0.044f, 0.42f, u, v, &h, tone, 0.24f);
+		lay_stones (62u, 44u, 0.80f, 0.014f, 0.45f, u, v, &h, tone, 0.22f, FALSE);
+		lay_stones (63u, 25u, 0.55f, 0.026f, 0.45f, u, v, &h, tone, 0.24f, FALSE);
+		lay_stones (64u, 13u, 0.32f, 0.044f, 0.42f, u, v, &h, tone, 0.24f, FALSE);
 		/* broken, not rolled */
 		h += 0.0080f * rough (65u, 36u, 4u, u, v);
 		break;

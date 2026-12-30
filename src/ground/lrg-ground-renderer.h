@@ -196,7 +196,7 @@ void lrg_ground_renderer_set_wetness (LrgGroundRenderer *self,
  * @half_z: half its width, m
  *
  * Within the rectangle, made larger to whole tiles, all of the ground is drawn, touched or
- * not.  So nothing else has to be drawn there.  It takes 40 kB a tile and at most 4096
+ * not.  So nothing else has to be drawn there.  It takes 45 kB a tile and at most 4096
  * tiles; more than that is cut off.
  *
  * Since: 0.47
@@ -419,7 +419,7 @@ gboolean lrg_ground_renderer_get_tile (LrgGroundRenderer *self,
  * @out_normal: (out caller-allocates) (array fixed-size=3) (optional): its normal, of
  *   length 1
  * @out_done: (out) (optional): 0 to 1, how near something was done to the ground; it is
- *   drawn from somewhere between 0.15 and 0.7 on
+ *   drawn from somewhere between 0.17 and 0.72 on
  *
  * What it draws, as of the last lrg_ground_renderer_update().
  *

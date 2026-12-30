@@ -39,7 +39,7 @@
 #include "lrg-ground-renderer-private.h"
 
 #define TILE       ((gint) LRG_GROUND_TILE)
-#define RIM        (3)                          /* columns of the neighbours, before; one more after */
+#define RIM        (6)                          /* columns of the neighbours, before; one more after */
 #define ROW        (TILE + 2 * RIM + 1)         /* columns that a tile knows, from -RIM on */
 #define TEXELS     (TILE + 3)                   /* of a tile, from column -1 on */
 #define PITCH      (TEXELS + 1)
@@ -54,8 +54,9 @@
 #define SOILS      ((guint) LRG_GROUND_SOILS)
 #define FIRM       (SOILS - 1u)                 /* the look of the firm floor */
 #define FAR_SHADOW (12.0f)                      /* cells that a rut's own shadow goes */
-#define REACH      (4)                          /* columns that what was done shows beyond itself */
+#define REACH      (6)                          /* columns that what was done shows beyond itself */
 #define PRINT_FULL (0.05f)                      /* m, the deepest print */
+#define PRINT_BURIED (0.015f)                   /* m of soil that hide a print */
 #define PRINT_WRAP (1.2)                        /* m, after which every tread repeats */
 
 typedef struct
@@ -225,9 +226,9 @@ lrg_ground_look_init (LrgGroundLook     *look,
 		/* grain, colour, torn, packed, roughness, wetness, relief, clods, holds, dust */
 		{ LRG_GROUND_SOIL_SAND, { 0.80f, 0.69f, 0.51f }, 0.94f, 0.94f, 0.95f, 0.0f, 1.0f, 0.0f, 0.45f, 0.7f },
 		{ LRG_GROUND_SOIL_GRAVEL, { 0.60f, 0.57f, 0.53f }, 0.88f, 1.0f, 0.88f, 0.0f, 1.0f, 0.0f, 0.10f, 0.4f },
-		{ LRG_GROUND_SOIL_LOAM, { 0.46f, 0.35f, 0.25f }, 0.62f, 0.86f, 0.95f, 0.12f, 1.0f, 1.0f, 0.75f, 0.35f },
-		{ LRG_GROUND_SOIL_CLAY, { 0.60f, 0.42f, 0.29f }, 0.68f, 0.88f, 0.85f, 0.30f, 0.8f, 0.9f, 1.0f, 0.1f },
-		{ LRG_GROUND_SOIL_MUD, { 0.36f, 0.28f, 0.21f }, 0.85f, 0.95f, 0.80f, 0.85f, 0.9f, 0.45f, 0.80f, 0.0f },
+		{ LRG_GROUND_SOIL_LOAM, { 0.44f, 0.36f, 0.28f }, 0.62f, 0.86f, 0.95f, 0.12f, 1.0f, 1.0f, 0.75f, 0.2f },
+		{ LRG_GROUND_SOIL_CLAY, { 0.57f, 0.45f, 0.35f }, 0.68f, 0.88f, 0.85f, 0.30f, 0.8f, 0.9f, 1.0f, 0.1f },
+		{ LRG_GROUND_SOIL_MUD, { 0.37f, 0.31f, 0.25f }, 0.85f, 0.95f, 0.80f, 0.85f, 0.9f, 0.45f, 0.80f, 0.0f },
 		{ LRG_GROUND_SOIL_SNOW, { 0.93f, 0.95f, 0.98f }, 0.98f, 0.95f, 0.75f, 0.0f, 0.7f, 0.35f, 0.95f, 0.9f },
 	};
 
@@ -514,7 +515,7 @@ spread (LrgGroundRenderer *self,
 				if (any)
 					count_done (self, other);
 			}
-			/* slopes take a column on each side, light and edge three */
+			/* the edge goes farthest, and what is drawn even takes five columns */
 			rect_add (&other->all, rect_make (there.x0 - RIM, there.z0 - RIM, there.x1 + RIM, there.z1 + RIM));
 			if (moved && self->has_sun)
 			{
@@ -677,7 +678,7 @@ to_half (gfloat value)
 	return (guint16) (sign | MIN (bits, 0x7bffu));
 }
 
-/* How far each column is from one that something was done to, as 1 - (d - 1) / 3. */
+/* How far each column is from one that something was done to: 1 beside it, 0 at 5.5 columns. */
 static void
 find_edge (Tile *tile)
 {
@@ -721,7 +722,7 @@ find_edge (Tile *tile)
 	}
 	for (k = 0; k < TEXELS; k++)
 		for (i = 0; i < TEXELS; i++)
-			tile->edge[k * TEXELS + i] = (guint8) (255.0f * CLAMP ((4.0f - away[(k + RIM - 1) * ROW + i + RIM - 1]) / 3.0f, 0.0f, 1.0f));
+			tile->edge[k * TEXELS + i] = (guint8) (255.0f * CLAMP ((5.5f - away[(k + RIM - 1) * ROW + i + RIM - 1]) / 4.5f, 0.0f, 1.0f));
 }
 
 static gfloat
@@ -730,6 +731,57 @@ height_at (Tile *tile,
            gint  z)
 {
 	return tile->cells[(z + RIM) * ROW + x + RIM].height;
+}
+
+/* How high a column is drawn.  A rut that does not go along the columns has a wall in steps;
+ * it is made even along the wall, never across it, and only where something was done. */
+static gfloat
+drawn_at (const LrgGroundRenderer *self,
+          Tile                    *tile,
+          gint                     x,
+          gint                     z)
+{
+	static const gfloat shares[7] = { 0.0625f, 0.125f, 0.1875f, 0.25f, 0.1875f, 0.125f, 0.0625f };
+	const gfloat here = height_at (tile, x, z);
+	gfloat       along = 0.0f;
+	gfloat       across = 0.0f;
+	gfloat       size;
+	gfloat       share;
+	gfloat       sum = 0.0f;
+	guint        done = 0;
+	gint         i;
+	gint         k;
+
+	for (k = -1; k <= 1; k++)
+		for (i = -1; i <= 1; i++)
+			done += cell_at (tile, x + i, z + k)->spare;
+	if (done == 0)
+		return here;
+	for (i = -2; i <= 2; i++)
+	{
+		const gfloat weight = (gfloat) (3 - ABS (i));
+
+		along += weight * (2.0f * (height_at (tile, x + 2, z + i) - height_at (tile, x - 2, z + i)) + height_at (tile, x + 1, z + i) - height_at (tile, x - 1, z + i));
+		across += weight * (2.0f * (height_at (tile, x + i, z + 2) - height_at (tile, x + i, z - 2)) + height_at (tile, x + i, z + 1) - height_at (tile, x + i, z - 1));
+	}
+	size = hypotf (along, across);
+	/* 90 of it is one column of height for each column */
+	share = CLAMP ((size / (90.0f * (gfloat) self->cell) - 0.15f) / 0.35f, 0.0f, 1.0f);
+	if (!(share > 0.0f))
+		return here;
+	for (i = -3; i <= 3; i++)
+	{
+		const gfloat u = -(gfloat) i * across / size;
+		const gfloat v = (gfloat) i * along / size;
+		const gint   a = (gint) floorf (u);
+		const gint   b = (gint) floorf (v);
+		const gfloat f = u - (gfloat) a;
+		const gfloat g = v - (gfloat) b;
+
+		sum += shares[i + 3] * ((height_at (tile, x + a, z + b) * (1.0f - f) + height_at (tile, x + a + 1, z + b) * f) * (1.0f - g) +
+		                        (height_at (tile, x + a, z + b + 1) * (1.0f - f) + height_at (tile, x + a + 1, z + b + 1) * f) * g);
+	}
+	return here + share * (sum - here);
 }
 
 typedef struct
@@ -792,23 +844,24 @@ find_shadow (const LrgGroundRenderer *self,
 	return steep;
 }
 
+/* @drawn is the drawn height of the column, @row floats a row. */
 static void
 make_slope (LrgGroundRenderer *self,
             Tile              *tile,
             const Around      *around,
+            const gfloat      *drawn,
+            gint               row,
             gint               x,
             gint               z,
             gfloat            *out)
 {
-	const gfloat per = 1.0f / (8.0f * (gfloat) self->cell);
-	const gfloat a = height_at (tile, x - 1, z - 1), b = height_at (tile, x, z - 1), c = height_at (tile, x + 1, z - 1);
-	const gfloat d = height_at (tile, x - 1, z), f = height_at (tile, x + 1, z);
-	const gfloat g = height_at (tile, x - 1, z + 1), h = height_at (tile, x, z + 1), i = height_at (tile, x + 1, z + 1);
-	const LrgGroundCell *cell = cell_at (tile, x, z);
+	const gfloat  per = 1.0f / (8.0f * (gfloat) self->cell);
+	const gfloat *up = drawn - row;
+	const gfloat *down = drawn + row;
 
-	out[0] = (c - a + 2.0f * (f - d) + i - g) * per;
-	out[1] = (g - a + 2.0f * (h - b) + i - c) * per;
-	out[2] = cell->height - cell->natural;
+	out[0] = (up[1] - up[-1] + 2.0f * (drawn[1] - drawn[-1]) + down[1] - down[-1]) * per;
+	out[1] = (down[-1] - up[-1] + 2.0f * (down[0] - up[0]) + down[1] - up[1]) * per;
+	out[2] = drawn[0] - cell_at (tile, x, z)->natural;
 	out[3] = self->has_sun ? find_shadow (self, around, x, z) : 0.0f;
 }
 
@@ -834,12 +887,9 @@ make_state (LrgGroundRenderer   *self,
 	gfloat               far;
 	gfloat               hollow;
 	gfloat               lies = 0.0f;
-	gint                 far_x[2] = { MAX (x - 3, -RIM), MIN (x + 3, ROW - RIM - 1) };
-	gint                 far_z[2] = { MAX (z - 3, -RIM), MIN (z + 3, ROW - RIM - 1) };
 
 	near = 0.25f * (height_at (tile, x - 1, z) + height_at (tile, x + 1, z) + height_at (tile, x, z - 1) + height_at (tile, x, z + 1)) - here;
-	/* the texels that a tile only has for its neighbour know less far, and are not seen */
-	far = 0.25f * (height_at (tile, far_x[0], z) + height_at (tile, far_x[1], z) + height_at (tile, x, far_z[0]) + height_at (tile, x, far_z[1])) - here;
+	far = 0.25f * (height_at (tile, x - 3, z) + height_at (tile, x + 3, z) + height_at (tile, x, z - 3) + height_at (tile, x, z + 3)) - here;
 	hollow = (near + 0.45f * far) / (gfloat) self->cell;
 
 	soil[0] = cell->soil < SOILS ? cell->soil : (guint8) FIRM;
@@ -877,6 +927,7 @@ make_print (LrgGroundRenderer *self,
 {
 	const LrgGroundCell *cell = cell_at (tile, x, z);
 	Print               *print = &tile->prints[(z + 1) * TEXELS + x + 1];
+	gfloat               rise;
 
 	memset (out, 0, 4 * sizeof *out);
 	if (print->deep == 0)
@@ -886,13 +937,14 @@ make_print (LrgGroundRenderer *self,
 		print->height = cell->height;
 		print->fresh = FALSE;
 	}
-	else if (cell->height - print->height > 0.006f || cell->height - print->height < -0.05f)
+	rise = cell->height - print->height;
+	if (rise > PRINT_BURIED || rise < -0.05f)
 	{
 		/* something lies on it, or it has gone down */
 		print->deep = 0;
 		return;
 	}
-	soil[3] = to_byte ((gfloat) print->deep / 255.0f * self->looks[soil[0]].holds);
+	soil[3] = to_byte ((gfloat) print->deep / 255.0f * self->looks[soil[0]].holds * (1.0f - MAX (rise, 0.0f) / PRINT_BURIED));
 	out[0] = to_half (print->angle);
 	out[1] = to_half (print->along);
 	out[2] = to_half (print->across);
@@ -984,6 +1036,7 @@ make_texels (LrgGroundRenderer   *self,
 	gint       k;
 	guint      map;
 	guint8    *to[N_MAPS];
+	gfloat     drawn[(TEXELS + 2) * (TEXELS + 2)];
 
 	rect_add (&shade, rect);
 	if (tile->prints != NULL && !rect_is_empty (&rect) && self->pages[tile->page]->maps[MAP_PRINTS] == 0)
@@ -995,6 +1048,9 @@ make_texels (LrgGroundRenderer   *self,
 		to[map] = to[map - 1] + n * map_bytes[map - 1];
 
 	find_around (self, tile, &around);
+	for (k = shade.z0 - 1; k <= shade.z1 + 1; k++)
+		for (i = shade.x0 - 1; i <= shade.x1 + 1; i++)
+			drawn[(k + 2) * (TEXELS + 2) + i + 2] = drawn_at (self, tile, i, k);
 	for (at = 0, k = shade.z0; k <= shade.z1; k++)
 		for (i = shade.x0; i <= shade.x1; i++, at++)
 		{
@@ -1002,7 +1058,7 @@ make_texels (LrgGroundRenderer   *self,
 			gfloat   slope[4];
 			guint    c;
 
-			make_slope (self, tile, &around, i, k, slope);
+			make_slope (self, tile, &around, &drawn[(k + 2) * (TEXELS + 2) + i + 2], TEXELS + 2, i, k, slope);
 			for (c = 0; c < 4; c++)
 				half[c] = to_half (slope[c]);
 		}
@@ -1013,7 +1069,7 @@ make_texels (LrgGroundRenderer   *self,
 		for (at = 0, k = rect.z0; k <= rect.z1; k++)
 			for (i = rect.x0; i <= rect.x1; i++, at++)
 			{
-				((gfloat *) (gpointer) to[MAP_HEIGHTS])[at] = height_at (tile, i, k);
+				((gfloat *) (gpointer) to[MAP_HEIGHTS])[at] = drawn[(k + 2) * (TEXELS + 2) + i + 2];
 				make_state (self, soils, tile, i, k, to[MAP_SOILS] + at * 4u, to[MAP_STATE] + at * 4u);
 				if (tile->prints != NULL)
 					make_print (self, tile, i, k, to[MAP_SOILS] + at * 4u, (guint16 *) (gpointer) (to[MAP_PRINTS] + at * 8u));
@@ -1696,14 +1752,18 @@ lrg_ground_renderer_get_vertex (LrgGroundRenderer *self,
 		return FALSE;
 	tile = g_ptr_array_index (self->shown, index);
 	out_position[0] = (tile->x * TILE + (gint) i) * self->cell;
-	out_position[1] = height_at (tile, (gint) i, (gint) k);
+	out_position[1] = drawn_at (self, tile, (gint) i, (gint) k);
 	out_position[2] = (tile->z * TILE + (gint) k) * self->cell;
 	if (out_normal != NULL)
 	{
+		gfloat drawn[9];
 		gfloat size;
+		gint   n;
 
+		for (n = 0; n < 9; n++)
+			drawn[n] = drawn_at (self, tile, (gint) i + n % 3 - 1, (gint) k + n / 3 - 1);
 		find_around (self, tile, &around);
-		make_slope (self, tile, &around, (gint) i, (gint) k, slope);
+		make_slope (self, tile, &around, &drawn[4], 3, (gint) i, (gint) k, slope);
 		size = sqrtf (1.0f + slope[0] * slope[0] + slope[1] * slope[1]);
 		out_normal[0] = -slope[0] / size;
 		out_normal[1] = 1.0f / size;
@@ -2143,7 +2203,8 @@ _lrg_ground_renderer_set_looks (LrgGroundRenderer *self,
 		c[i][3] = 1.0f / self->size[i];
 		d[i][0] = look->clods;
 		d[i][1] = look->grain == LRG_GROUND_SOIL_SNOW ? 1.0f : 0.0f;
-		d[i][2] = d[i][3] = 0.0f;
+		d[i][2] = look->grain == LRG_GROUND_SOIL_GRAVEL ? 1.0f : 0.0f;
+		d[i][3] = 0.0f;
 	}
 	rlSetUniform (rlGetLocationUniform (id, "groundLookA"), a, RL_SHADER_UNIFORM_VEC4, (gint) SOILS);
 	rlSetUniform (rlGetLocationUniform (id, "groundLookB"), b, RL_SHADER_UNIFORM_VEC4, (gint) SOILS);
