@@ -1,0 +1,12 @@
+# gauge.rmat - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A blank dial; a game draws on it or gives it a picture.
+version: 1
+name: gauge
+base_color: [0.025, 0.026, 0.028, 1]
+roughness: 0.55
+metallic: 0
+porosity: 0

@@ -1,0 +1,103 @@
+# tail-lamp-lens-left.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The cover of the rear lamps.
+version: 1
+shape:
+  type: union
+  location: [1.86, -0.85, 0.7]
+  children:
+    - type: intersect
+      smooth: 0.004
+      children:
+        - type: subtract
+          children:
+            - type: round
+              distance: -0.0005
+              children:
+                - &surface
+                  type: union
+                  smooth: 0.035
+                  children:
+                    - type: union
+                      smooth: 0.05
+                      children:
+                        - type: subtract
+                          smooth: 0.04
+                          children:
+                            - type: intersect
+                              smooth: 0.16
+                              children:
+                                - type: intersect
+                                  children:
+                                    - {type: torus, radius: 21.6, radius2: 2.4, location: [-0.05, 0.6, -23.12]}
+                                    - {type: torus, radius: 21.6, radius2: 2.4, location: [-0.05, 0.6, 23.12]}
+                                - type: union
+                                  smooth: 0.12
+                                  children:
+                                    - type: intersect
+                                      children:
+                                        - {type: sphere, radius: 3, location: [0.8493, -2.0222, 0]}
+                                        - {type: plane, normal: [-1, 0, 0], offset: 0}
+                                    - type: intersect
+                                      smooth: 0.1
+                                      children:
+                                        - {type: sphere, radius: 8, location: [-0.5469, -6.9069, 0]}
+                                        - {type: plane, normal: [1, 0, 0], offset: 0.6}
+                                - &part1
+                                  type: union
+                                  children:
+                                    - {type: sphere, radius: 1.55, location: [0.56, 0.42, 0]}
+                                    - {type: plane, normal: [1, 0, 0], offset: 1.1025}
+                                - &part2
+                                  type: union
+                                  children:
+                                    - {type: sphere, radius: 2, location: [0.02, 0.55, 0]}
+                                    - {type: plane, normal: [-1, 0, 0], offset: 0.68}
+                                - {type: plane, normal: [0, -1, 0], offset: -0.165}
+                            - {type: mirror, axis: z, children: [{type: torus, radius: 16, radius2: 0.2, location: [-0.05, 0.5, 17.0499]}]}
+                        - type: intersect
+                          smooth: 0.09
+                          children:
+                            - {type: sphere, radius: 2.8, location: [-0.7834, -1.1869, 0]}
+                            - {type: torus, radius: 8.3, radius2: 2.7, location: [-0.45, -9.535, 0], rotation: [1.5708, 0, 0]}
+                            - {type: sphere, radius: 2.4, location: [0.1989, -0.1781, 0]}
+                            - {type: torus, radius: 13.8, radius2: 2.2, location: [-0.2, 0.2809, -15.0958]}
+                            - {type: torus, radius: 13.8, radius2: 2.2, location: [-0.2, 0.2809, 15.0958]}
+                            - {type: plane, normal: [0, -1, 0], offset: -0.6}
+                    - type: intersect
+                      smooth: 0.02
+                      children:
+                        - type: union
+                          children:
+                            - type: intersect
+                              smooth: 0.02
+                              children:
+                                - {type: cylinder, radius: 0.403, height: 2.4, location: [1.3, 0.316, 0], rotation: [1.5708, 0, 0]}
+                                - &part3
+                                  type: intersect
+                                  children:
+                                    - {type: torus, radius: 21.6, radius2: 2.4, location: [-0.05, 0.6, -23.106]}
+                                    - {type: torus, radius: 21.6, radius2: 2.4, location: [-0.05, 0.6, 23.106]}
+                            - type: intersect
+                              smooth: 0.02
+                              children:
+                                - {type: cylinder, radius: 0.403, height: 2.4, location: [-1.3, 0.316, 0], rotation: [1.5708, 0, 0]}
+                                - *part3
+                        - {type: plane, normal: [0, -1, 0], offset: -0.165}
+                        - *part1
+                        - *part2
+            - type: round
+              distance: -0.0125
+              children:
+                - *surface
+        - type: round
+          distance: -0.0005
+          children:
+            - type: union
+              location: [-1.86, 0.85, -0.7]
+              rotation: [0, -0.5, 0]
+              children:
+                - {type: box, size: [0.42, 0.17, 0.34], round: 0.022, location: [0, 0, 0], rotation: [0.1, 0, 0]}

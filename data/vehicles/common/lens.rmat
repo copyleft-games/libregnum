@@ -1,0 +1,16 @@
+# lens.rmat - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The clear cover of the front lamps.
+version: 1
+name: lens
+base_color: [0.97, 0.98, 0.98, 1]
+metallic: 0
+roughness: 0.02
+transmission: 1
+ior: 1.52
+thin_walled: true
+porosity: 0
+rain_drops: 1

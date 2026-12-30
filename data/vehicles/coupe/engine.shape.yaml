@@ -1,0 +1,26 @@
+# engine.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The engine as far as one sees it with the bonnet open.
+version: 1
+shape:
+  type: union
+  rotation: [0, 0, 0]
+  children:
+    - type: union
+      color: [0.42, 0.42, 0.43]
+      children:
+        - {type: box, size: [0.42, 0.34, 0.5], round: 0.04, location: [0, 0, 0]}
+        - {type: box, size: [0.3, 0.1, 0.46], round: 0.03, location: [0, 0.2, 0], color: [0.05, 0.05, 0.055]}
+        - {type: box, size: [0.1, 0.2, 0.3], round: 0.04, location: [0.24, 0.05, 0]}
+        - {type: cylinder, radius: 0.1, height: 0.26, location: [-0.3, -0.04, 0], rotation: [0, 0, 1.5708]}
+        - {type: capsule, from: [0.22, 0.06, -0.18], to: [0.1, 0.2, -0.18], radius: 0.024}
+        - {type: capsule, from: [0.22, 0.06, -0.06], to: [0.1, 0.2, -0.06], radius: 0.024}
+        - {type: capsule, from: [0.22, 0.06, 0.06], to: [0.1, 0.2, 0.06], radius: 0.024}
+        - {type: capsule, from: [0.22, 0.06, 0.18], to: [0.1, 0.2, 0.18], radius: 0.024}
+        - type: mirror
+          axis: z
+          children:
+            - {type: cylinder, radius: 0.05, height: 0.05, location: [0, -0.08, 0.27], rotation: [1.5708, 0, 0]}
