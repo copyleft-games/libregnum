@@ -743,6 +743,7 @@
 #include "automotive/lrg-brakes.h"
 #include "automotive/lrg-tire-air.h"
 #include "automotive/lrg-tire-air-sound.h"
+#include "automotive/lrg-crumple-sound.h"
 #include "automotive/lrg-car-leaks.h"
 #include "automotive/lrg-car-leaks-component.h"
 #include "automotive/lrg-brake-glow-component.h"

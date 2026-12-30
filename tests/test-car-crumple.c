@@ -565,6 +565,122 @@ test_doors (void)
 	test_car_close (&car);
 }
 
+static gdouble
+hear (LrgCrumpleSound *sound,
+      gfloat          *into,
+      gdouble         *peak)
+{
+	gdouble sum = 0.0;
+	guint   i;
+
+	memset (into, 0, 48000 * sizeof (gfloat));
+	for (i = 0; i < 48000; i += 480)
+		g_assert_true (lrg_audio_source_render (LRG_AUDIO_SOURCE (sound), into + i, 480, 1, 48000));
+	*peak = 0.0;
+	for (i = 0; i < 48000; i++)
+	{
+		g_assert_true (isfinite (into[i]));
+		sum += (gdouble) into[i] * (gdouble) into[i];
+		*peak = MAX (*peak, fabs ((gdouble) into[i]));
+	}
+	return sum > 0.0 ? 10.0 * log10 (sum / 48000.0 / 4e-10) : 0.0;
+}
+
+static void
+test_sound (void)
+{
+	g_autoptr(LrgCrumpleSound) sound = lrg_crumple_sound_new (48000, 7);
+	g_autofree gfloat         *heard = g_new (gfloat, 48000);
+	gdouble                    peak, one, ten;
+
+	g_assert_cmpfloat (hear (sound, heard, &peak), ==, 0.0);
+	lrg_crumple_sound_set (sound, 1.0e5f);
+	(void) hear (sound, heard, &peak);
+	one = hear (sound, heard, &peak);
+	lrg_crumple_sound_set (sound, 1.0e6f);
+	(void) hear (sound, heard, &peak);
+	ten = hear (sound, heard, &peak);
+	g_test_message ("0.1 MW %.0f dB, 1 MW %.0f dB at 1 m, peak %.0f", one, ten, 20.0 * log10 (peak / 2e-5));
+	/* 1 MW: 3e-5 of it over a sphere of 1 m */
+	g_assert_cmpfloat_with_epsilon (ten, 124.0, 3.0);
+	g_assert_cmpfloat_with_epsilon (ten - one, 10.0, 2.0);
+	lrg_crumple_sound_set (sound, NAN);
+	(void) hear (sound, heard, &peak);
+	g_assert_cmpfloat (hear (sound, heard, &peak), <, 40.0);
+	lrg_crumple_sound_shatter (sound, 0.7f);
+	one = hear (sound, heard, &peak);
+	g_test_message ("a pane %.0f dB, peak %.0f", one, 20.0 * log10 (peak / 2e-5));
+	g_assert_cmpfloat (one, >, 75.0);
+	g_assert_cmpfloat (one, <, 105.0);
+	/* the crumbs are soon down */
+	(void) hear (sound, heard, &peak);
+	(void) hear (sound, heard, &peak);
+	(void) hear (sound, heard, &peak);
+	(void) hear (sound, heard, &peak);
+	g_assert_cmpfloat (hear (sound, heard, &peak), ==, 0.0);
+	lrg_crumple_sound_shatter (sound, 0.7f);
+	lrg_audio_source_reset (LRG_AUDIO_SOURCE (sound));
+	g_assert_cmpfloat (hear (sound, heard, &peak), ==, 0.0);
+}
+
+/* With a vehicle-sound3d and ears in the level a crash is one more voice. */
+static void
+test_heard_in_a_car (void)
+{
+	TestCar                             car;
+	g_autoptr(LrgEntity3D)              ears = lrg_entity3d_new ();
+	g_autoptr(LrgAirSoundComponent)     system = g_object_new (LRG_TYPE_AIR_SOUND_COMPONENT, "size-x", 20.0f, "size-y", 10.0f, "size-z", 20.0f, "cell", 0.5f, "live-cell", 0.0f, NULL);
+	g_autoptr(LrgVehicleSoundComponent) sound = lrg_vehicle_sound_component_new ();
+	LrgVehicleSoundReading              now;
+	guint                               i, k, most[2] = { 0, 0 };
+	gfloat                              volume = 0.0f;
+	gboolean                            crashed = FALSE;
+
+	for (k = 0; k < 2; k++)
+	{
+		guint body;
+
+		test_car_open (&car, NULL, "crumple");
+		if (k == 0)
+		{
+			lrg_entity3d_add_component (ears, LRG_COMPONENT (system));
+			lrg_entity3d_add_component (car.entity, LRG_COMPONENT (sound));
+			lrg_world3d_add_entity (car.world, ears);
+		}
+		else
+		{
+			g_autoptr(LrgEntity3D)              other = lrg_entity3d_new ();
+			g_autoptr(LrgAirSoundComponent)     hears = g_object_new (LRG_TYPE_AIR_SOUND_COMPONENT, "size-x", 20.0f, "size-y", 10.0f, "size-z", 20.0f, "cell", 0.5f, "live-cell", 0.0f, NULL);
+			g_autoptr(LrgVehicleSoundComponent) mute = lrg_vehicle_sound_component_new ();
+
+			g_object_set (mute, "crash-volume", 0.0f, NULL);
+			g_object_get (mute, "crash-volume", &volume, NULL);
+			g_assert_cmpfloat (volume, ==, 0.0f);
+			lrg_entity3d_add_component (other, LRG_COMPONENT (hears));
+			lrg_entity3d_add_component (car.entity, LRG_COMPONENT (mute));
+			lrg_world3d_add_entity (car.world, other);
+			g_set_object (&sound, mute);
+		}
+		(void) add_block (get_physics (&car, &body), LRG_DYNAMICS_BODY_STATIC, 1.0f, 6.0f, 0.0f, 0.5f, 4.0f);
+		test_car_play (&car, 60);
+		push_off (&car, 15.0f);
+		for (i = 0; i < 40; i++)
+		{
+			test_car_play (&car, 1);
+			lrg_vehicle_sound_component_read (sound, &now);
+			if (lrg_motor_vehicle_component_is_crashing (car.is))
+			{
+				crashed = TRUE;
+				most[k] = MAX (most[k], now.n_playing);
+			}
+		}
+		test_car_close (&car);
+	}
+	g_assert_true (crashed);
+	g_test_message ("voices in a crash: %u, without it %u", most[0], most[1]);
+	g_assert_cmpuint (most[0], >, most[1]);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -584,5 +700,7 @@ main (int    argc,
 	g_test_add_func ("/car-crumple/breaks", test_breaks);
 	g_test_add_func ("/car-crumple/own-breaks", test_own_breaks);
 	g_test_add_func ("/car-crumple/doors", test_doors);
+	g_test_add_func ("/car-crumple/sound", test_sound);
+	g_test_add_func ("/car-crumple/heard-in-a-car", test_heard_in_a_car);
 	return g_test_run ();
 }

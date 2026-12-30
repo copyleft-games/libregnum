@@ -730,6 +730,7 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-brakes.h \
 	src/automotive/lrg-tire-air.h \
 	src/automotive/lrg-tire-air-sound.h \
+	src/automotive/lrg-crumple-sound.h \
 	src/automotive/lrg-car-leaks.h \
 	src/automotive/lrg-car-leaks-component.h \
 	src/automotive/lrg-brake-glow-component.h \
@@ -2123,6 +2124,7 @@ SOURCES := \
 	src/automotive/lrg-brakes.c \
 	src/automotive/lrg-tire-air.c \
 	src/automotive/lrg-tire-air-sound.c \
+	src/automotive/lrg-crumple-sound.c \
 	src/automotive/lrg-muffled-sound.c \
 	src/automotive/lrg-car-leaks.c \
 	src/automotive/lrg-car-leaks-component.c \

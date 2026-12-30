@@ -122,6 +122,14 @@ get_out (LrgMotorVehicleComponent *car)
 - A door turns on its hinges, bent as it is. A mesh that is read later, or replaced, is bent then. When the frame gets whole again, so does the body.
 - The simulation knows nothing of it: a server or a game without a window does not do it. It costs time only while the frame changes.
 
+** What is heard of it
+:PROPERTIES:
+:CUSTOM_ID: crumple-sound
+:END:
+[[file:sound.org][=vehicle-sound3d=]] plays it, by its =crash-volume=. It is an =LrgCrumpleSound=, an audio source of its own that works without a vehicle too: =lrg_crumple_sound_set()= takes the watts that bend the metal, =lrg_crumple_sound_shatter()= the area of a pane that bursts.
+
+Metal gives in many short blows, more and harder ones the more power goes in, and each lets the panels ring. Three parts in 100000 of the work become sound, a guess that makes a wall at 56 km/h 120 to 125 dB at 1 m. The windscreen, which stays in its frame, makes no sound of its own.
+
 ** =crumple:= in a vehicle file
 :PROPERTIES:
 :CUSTOM_ID: crumple-file
