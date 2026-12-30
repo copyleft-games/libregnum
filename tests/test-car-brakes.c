@@ -1478,6 +1478,7 @@ test_puddles (void)
 static void
 test_glow_shows (void)
 {
+	gfloat                 strength;
 	TestCar                     car;
 	g_autoptr(LrgEntity3D)      disc = lrg_entity3d_new ();
 	g_autoptr(LrgComponent)     mesh = LRG_COMPONENT (lrg_mesh_renderer_component_new ());
@@ -1506,9 +1507,11 @@ test_glow_shows (void)
 	hot = lrg_material_get_emission_strength (LRG_MATERIAL (now));
 	g_assert_cmpfloat (hot, >, cold + 0.5f);
 	g_assert_cmpfloat (lrg_material_get_emission_strength (metal), ==, cold);
-	g_object_set (glow, "strength", 1.0f, NULL);
+	/* it follows the property: half of it is half as bright, but for what the disc cools in two steps */
+	g_object_get (glow, "strength", &strength, NULL);
+	g_object_set (glow, "strength", 0.5f * strength, NULL);
 	test_car_play (&car, 2);
-	g_assert_cmpfloat (lrg_material_get_emission_strength (LRG_MATERIAL (now)), <, hot * 0.6f);
+	g_assert_cmpfloat_with_epsilon (lrg_material_get_emission_strength (LRG_MATERIAL (now)), 0.5f * hot, 0.03f * hot);
 	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (car.entity)), LRG_VEHICLE_SYSTEM_BRAKE_HEAT, LRG_SUBSTANCE_SWITCH_OFF);
 	test_car_play (&car, 2);
 	g_assert_true (lrg_mesh_renderer_component_get_material (LRG_MESH_RENDERER_COMPONENT (mesh)) == G_OBJECT (metal));
