@@ -29,6 +29,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "../world3d/lrg-world3d.h"
+#include "lrg-ground-blast.h"
 #include "lrg-ground-component-private.h"
 #include "lrg-ground-draw-private.h"
 #include "lrg-ground-private.h"
@@ -240,6 +241,7 @@ struct _LrgGroundComponent
 	LrgWorld3D          *world;    /* not owned */
 	LrgTerrainComponent *terrain;  /* weak */
 	LrgGround           *ground;
+	LrgGroundEjecta     *ejecta;   /* NULL until something blew up */
 	LrgGroundDraw       *draw;     /* NULL until something is to be seen */
 	GArray              *patches;  /* Patch */
 	gdouble              height;
@@ -396,6 +398,7 @@ forget_ground (LrgGroundComponent *self)
 	if (self->terrain != NULL)
 		_lrg_terrain_component_set_cut (self->terrain, NULL, NULL);
 	g_clear_weak_pointer (&self->terrain);
+	g_clear_object (&self->ejecta);
 	g_clear_object (&self->ground);
 	g_array_set_size (self->patches, 0);
 }
@@ -802,6 +805,8 @@ client_post_step (GObject          *client,
 
 	if (self->ground == NULL)
 		return;
+	if (self->ejecta != NULL)
+		(void) lrg_ground_ejecta_step (self->ejecta, dt);
 	(void) lrg_ground_step (self->ground, dt);
 	tell_changes (self, physics, FALSE);
 }
@@ -852,8 +857,13 @@ lrg_ground_component_save_state (LrgSimStateful *stateful,
 	const gboolean      there = ensure_ground (self);
 
 	lrg_state_buffer_write_boolean (buffer, there);
-	if (there)
-		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->ground), buffer);
+	if (!there)
+		return;
+	/* what flies comes first: it can be read without changing anything */
+	lrg_state_buffer_write_boolean (buffer, self->ejecta != NULL);
+	if (self->ejecta != NULL)
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->ejecta), buffer);
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->ground), buffer);
 }
 
 static gboolean
@@ -863,6 +873,7 @@ lrg_ground_component_load_state (LrgSimStateful  *stateful,
 {
 	LrgGroundComponent *self = LRG_GROUND_COMPONENT (stateful);
 	const gboolean      there = lrg_state_buffer_read_boolean (buffer);
+	g_autoptr(LrgGroundEjecta) ejecta = NULL;
 
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
@@ -874,8 +885,15 @@ lrg_ground_component_load_state (LrgSimStateful  *stateful,
 	}
 	if (!there)
 		return TRUE;
-	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->ground), buffer, error))
+	if (lrg_state_buffer_read_boolean (buffer))
+	{
+		ejecta = lrg_ground_ejecta_new (self->ground);
+		if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (ejecta), buffer, error))
+			return FALSE;
+	}
+	if (!lrg_state_buffer_check (buffer, error) || !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->ground), buffer, error))
 		return FALSE;
+	g_set_object (&self->ejecta, ejecta);
 	if (lrg_world3d_get_physics (self->world) != NULL)
 		tell_changes (self, lrg_world3d_get_physics (self->world), TRUE);
 	return TRUE;
@@ -1321,10 +1339,64 @@ lrg_ground_component_get_area (LrgGroundComponent *self,
 	return TRUE;
 }
 
+gboolean
+lrg_ground_component_blast (LrgGroundComponent *self,
+                            const gdouble      *at,
+                            gdouble             charge,
+                            LrgGroundCrater    *out)
+{
+	LrgGroundBlast  blast;
+	LrgGroundCrater crater;
+	guint64         bits;
+	guint           i;
+
+	g_return_val_if_fail (LRG_IS_GROUND_COMPONENT (self), FALSE);
+	g_return_val_if_fail (at != NULL, FALSE);
+	memset (&crater, 0, sizeof crater);
+	if (out != NULL)
+		*out = crater;
+	if (self->world == NULL || !ensure_ground (self))
+		return FALSE;
+	/* the same charge at the same place throws the same clods, on every machine */
+	blast.seed = 0x9e3779b97f4a7c15u;
+	for (i = 0; i < 4; i++)
+	{
+		const gdouble value = i < 3 ? at[i] : charge;
+
+		memcpy (&bits, &value, sizeof bits);
+		blast.seed = (blast.seed ^ bits) * 0xbf58476d1ce4e5b9u;
+		blast.seed ^= blast.seed >> 31;
+		if (i < 3)
+			blast.at[i] = value;
+	}
+	blast.charge = charge;
+	if (self->ejecta == NULL)
+		self->ejecta = lrg_ground_ejecta_new (self->ground);
+	if (!lrg_ground_ejecta_fire (self->ejecta, &blast, &crater))
+	{
+		if (out != NULL)
+			*out = crater;
+		return FALSE;
+	}
+	if (out != NULL)
+		*out = crater;
+	if (self->draw != NULL && self->spray > 0.0f)
+		_lrg_ground_draw_burst (self->draw, self->ejecta, &blast, &crater, self->spray);
+	return TRUE;
+}
+
+LrgGroundEjecta *
+lrg_ground_component_get_ejecta (LrgGroundComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_GROUND_COMPONENT (self), NULL);
+	return self->ejecta;
+}
+
 void
 lrg_ground_component_reset (LrgGroundComponent *self)
 {
 	g_return_if_fail (LRG_IS_GROUND_COMPONENT (self));
+	g_clear_object (&self->ejecta);
 	if (self->ground != NULL)
 		lrg_ground_clear (self->ground);
 	/* what was thrown lies where nothing was thrown */

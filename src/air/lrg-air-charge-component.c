@@ -20,7 +20,9 @@
 #include "lrg-air-surface-component.h"
 #include "../audio/lrg-audio-dsp-private.h"
 #include "../world3d/lrg-world3d.h"
+#include "../core/lrg-detmath-private.h"
 #include "../graphics/lrg-material.h"
+#include "../ground/lrg-ground-component.h"
 #include "../world3d/components/lrg-light-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
@@ -271,6 +273,44 @@ end_flash (LrgAirChargeComponent *self,
 	g_clear_object (&self->flash);
 }
 
+/* The crater, where the level has ground that gives.  What is buried pushes the air from the
+ * surface, and with less: @at and @tnt are those of its wave afterwards. */
+static gboolean
+dig_crater (LrgAirChargeComponent *self,
+            LrgWorld3D            *world,
+            gfloat                *at,
+            gdouble               *tnt)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_GROUND_COMPONENT);
+	guint                i;
+
+	for (i = 0; all != NULL && i < all->len; i++)
+	{
+		LrgGroundComponent *is = g_ptr_array_index (all, i);
+		LrgGround          *ground = lrg_ground_component_get_ground (is);
+		gdouble             middle[3] = { (gdouble) at[0], (gdouble) at[1], (gdouble) at[2] };
+		const gdouble       root = lrg_det_cbrt (*tnt);
+		gdouble             surface;
+
+		if (ground == NULL)
+			continue;
+		surface = lrg_ground_get_height (ground, middle[0], middle[2]);
+		/* one that lies there is a ball with its middle above */
+		if (self->on_ground && middle[1] > surface - 0.02)
+			middle[1] += 0.053 * root;
+		if (!lrg_ground_component_blast (is, middle, *tnt, NULL))
+			continue;
+		if (middle[1] < surface)
+		{
+			/* how much of the wave gets out is a guess: a third from 0.5 m/kg^(1/3) */
+			*tnt *= lrg_det_exp (-2.2 * (surface - middle[1]) / root);
+			at[1] = (gfloat) surface + (self->on_ground ? 0.0f : LIFT);
+		}
+		return TRUE;
+	}
+	return FALSE;
+}
+
 static void
 explode (LrgAirChargeComponent *self,
          LrgWorld3D            *world,
@@ -283,11 +323,15 @@ explode (LrgAirChargeComponent *self,
 	g_autoptr(GPtrArray)      sounds = NULL;
 	gfloat                    at[3];
 	gfloat                    ear[3];
+	gboolean                  on_ground;
+	gdouble                   worth;
 	guint                     i;
 
 	self->armed = FALSE;
 	self->gone = TRUE;
 	lrg_entity3d_get_world_position (entity, at);
+	worth = tnt;
+	on_ground = dig_crater (self, world, at, &tnt) || self->on_ground;
 	if (self->on_ground)
 		at[1] += LIFT;
 	/* first: its own shape would be a wall all round it */
@@ -300,7 +344,7 @@ explode (LrgAirChargeComponent *self,
 	self->field = lrg_blast_field_new (place);
 	if (body != NULL)
 		lrg_blast_field_ignore_body (self->field, lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)));
-	lrg_blast_field_add_charge (self->field, at, tnt, self->on_ground ? LRG_BLAST_BURST_GROUND : LRG_BLAST_BURST_AIR, self->when);
+	lrg_blast_field_add_charge (self->field, at, tnt, on_ground ? LRG_BLAST_BURST_GROUND : LRG_BLAST_BURST_AIR, self->when);
 
 	/* only TNT is as strong as TNT */
 	if (g_strcmp0 (self->explosive, "tnt") != 0 && self->explosive != NULL && *self->explosive != '\0'
@@ -322,7 +366,7 @@ explode (LrgAirChargeComponent *self,
 	if (!_lrg_air_net_is_guest (world))
 		doom_panes (self, world, at, tnt);
 	stir (self, world, at, tnt);
-	g_signal_emit (self, signals[SIGNAL_EXPLODED], 0, tnt, self->when);
+	g_signal_emit (self, signals[SIGNAL_EXPLODED], 0, worth, self->when);
 }
 
 static void
@@ -520,6 +564,7 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 * LrgAirChargeComponent:on-ground:
 	 *
 	 * Whether it lies on the ground, which sends its wave back up at once.
+	 * An entity below a `ground3d` is buried in it, whatever this says.
 	 *
 	 * Since: 0.36
 	 */

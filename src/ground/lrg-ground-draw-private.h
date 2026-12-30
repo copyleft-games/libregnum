@@ -11,6 +11,7 @@
 #pragma once
 
 #include "../world3d/lrg-world3d.h"
+#include "lrg-ground-blast.h"
 #include "lrg-ground-renderer.h"
 #include "lrg-ground-spray.h"
 
@@ -28,6 +29,12 @@ G_GNUC_INTERNAL void _lrg_ground_draw_follow (LrgGroundDraw *self,
                                               LrgWorld3D    *world,
                                               gboolean       prints,
                                               gfloat         spray);
+/* What a blast throws, as far as it is only seen: lumps and dust. @ejecta has its clods last. */
+G_GNUC_INTERNAL void _lrg_ground_draw_burst (LrgGroundDraw         *self,
+                                             LrgGroundEjecta       *ejecta,
+                                             const LrgGroundBlast  *blast,
+                                             const LrgGroundCrater *crater,
+                                             gfloat                 much);
 /* For each picture, before it is collected. */
 G_GNUC_INTERNAL void _lrg_ground_draw_advance (LrgGroundDraw *self,
                                                gdouble        seconds);

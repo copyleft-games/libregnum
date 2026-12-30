@@ -409,6 +409,131 @@ test_cost (void)
 	g_timer_destroy (timer);
 }
 
+/* The deepest place within 2 m of a point. */
+static gdouble
+lowest (Field   *f,
+        gdouble  x,
+        gdouble  z)
+{
+	gdouble low = 0.0;
+	gint    i;
+	gint    k;
+
+	for (k = -20; k <= 20; k++)
+		for (i = -20; i <= 20; i++)
+			low = MIN (low, lrg_ground_get_height (ground_of (f), x + 0.1 * i, z + 0.1 * k));
+	return low;
+}
+
+/* A charge of the game: a crater, what flies is saved too, and a reset takes it all back. */
+static void
+test_blast (void)
+{
+	const gdouble             at[3] = { 0.0, -0.2, -4.0 };
+	const gdouble             high[3] = { 0.0, 30.0, -4.0 };
+	Field                     f, g;
+	LrgGroundCrater           crater;
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer) again = NULL;
+	g_autoptr(GBytes)         bytes = NULL;
+	g_autoptr(GError)         error = NULL;
+	gint                      i;
+
+	open_field (&f);
+	open_field (&g);
+	play (&f, 2);
+	play (&g, 2);
+	g_assert_null (lrg_ground_component_get_ejecta (f.field));
+	g_assert_false (lrg_ground_component_blast (f.field, high, 1.0, &crater));
+	g_assert_cmpfloat (crater.radius, <=, 0.0);
+	g_assert_true (lrg_ground_component_blast (f.field, at, 1.0, &crater));
+	g_assert_cmpfloat (lowest (&f, 0.0, -4.0), <, -0.15);
+	g_assert_cmpfloat (crater.thrown, >, 20.0);
+	g_assert_cmpuint (lrg_ground_ejecta_get_n_clods (lrg_ground_component_get_ejecta (f.field)), ==, crater.clods);
+	play (&f, 10);
+	g_assert_cmpuint (lrg_ground_ejecta_get_n_clods (lrg_ground_component_get_ejecta (f.field)), >, 0);
+
+	/* in the middle of it to another one, which then has the same come down */
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (f.field), buffer);
+	bytes = lrg_state_buffer_to_bytes (buffer);
+	for (i = 1; i < 16; i++)
+	{
+		g_autoptr(GBytes)         part = g_bytes_new_from_bytes (bytes, 0, g_bytes_get_size (bytes) * (gsize) i / 16u);
+		g_autoptr(LrgStateBuffer) bad = lrg_state_buffer_new_from_bytes (part);
+
+		g_assert_false (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (g.field), bad, &error));
+		g_assert_nonnull (error);
+		g_clear_error (&error);
+		g_assert_null (lrg_ground_component_get_ejecta (g.field));
+	}
+	again = lrg_state_buffer_new_from_bytes (bytes);
+	g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (g.field), again, &error));
+	g_assert_no_error (error);
+	play (&f, 300);
+	play (&g, 300);
+	g_assert_cmpuint (lrg_ground_ejecta_get_n_clods (lrg_ground_component_get_ejecta (f.field)), ==, 0);
+	for (i = -40; i <= 40; i++)
+		g_assert_cmpfloat (lrg_ground_get_height (ground_of (&g), 0.1 * i, -4.0), ==, lrg_ground_get_height (ground_of (&f), 0.1 * i, -4.0));
+	g_assert_true (lrg_ground_balances (ground_of (&f)));
+	check_bodies (&f);
+
+	lrg_ground_component_reset (f.field);
+	g_assert_null (lrg_ground_component_get_ejecta (f.field));
+	g_assert_cmpfloat (lowest (&f, 0.0, -4.0), >, -1e-6);
+	g_object_unref (f.world);
+	g_object_unref (g.world);
+}
+
+/* air-charge3d digs too, and what is buried is less of a wave. */
+static void
+test_charge (void)
+{
+	gdouble pushes[3];
+	gdouble depths[3];
+	guint   i;
+
+	for (i = 0; i < 3; i++)
+	{
+		/* in the air, on the ground, in it */
+		const gfloat                     at[3] = { 0.0f, i == 0 ? 3.0f : i == 1 ? 0.0f : -0.3f, -4.0f };
+		const gfloat                     beside[3] = { 3.0f, 0.42f, -4.0f };
+		LrgRigidBodyComponent           *body;
+		g_autoptr(LrgEntity3D)           entity = lrg_entity3d_new ();
+		g_autoptr(LrgAirChargeComponent) charge = lrg_air_charge_component_new (1.0, "tnt");
+		Field                            f;
+		guint                            k;
+
+		open_field (&f);
+		body = LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (f.box, LRG_TYPE_RIGID_BODY_COMPONENT));
+		lrg_entity3d_set_position (f.box, beside);
+		lrg_entity3d_set_name (entity, "Charge");
+		lrg_entity3d_set_position (entity, at);
+		g_object_set (charge, "on-ground", i != 0, "walls", 0.0, NULL);
+		(void) lrg_entity3d_add_component (entity, LRG_COMPONENT (charge));
+		lrg_world3d_add_entity (f.world, entity);
+		play (&f, 2);
+		g_assert_true (lrg_air_charge_component_detonate (charge, 0.0));
+		pushes[i] = 0.0;
+		for (k = 0; k < 6; k++)
+		{
+			gfloat v[3];
+
+			play (&f, 1);
+			lrg_rigid_body_component_get_linear_velocity (body, v);
+			pushes[i] = MAX (pushes[i], (gdouble) hypotf (v[0], v[2]));
+		}
+		depths[i] = -lowest (&f, 0.0, -4.0);
+		g_object_unref (f.world);
+	}
+	g_test_message ("in the air %.2f m and %.2f m/s, on the ground %.2f m and %.2f m/s, in it %.2f m and %.2f m/s",
+	                depths[0], pushes[0], depths[1], pushes[1], depths[2], pushes[2]);
+	g_assert_cmpfloat (depths[0], <, 1e-6);
+	g_assert_cmpfloat (depths[1], >, 0.05);
+	g_assert_cmpfloat (depths[2], >, 1.5 * depths[1]);
+	g_assert_cmpfloat (pushes[1], >, 0.0);
+	g_assert_cmpfloat (pushes[2], <, 0.8 * pushes[1]);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -421,6 +546,8 @@ main (int    argc,
 	g_test_add_func ("/ground-level/terrain", test_terrain);
 	g_test_add_func ("/ground-level/saved", test_saved);
 	g_test_add_func ("/ground-level/made", test_made);
+	g_test_add_func ("/ground-level/blast", test_blast);
+	g_test_add_func ("/ground-level/charge", test_charge);
 	g_test_add_func ("/ground-level/cost", test_cost);
 	return g_test_run ();
 }

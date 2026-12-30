@@ -17,6 +17,7 @@
 #include "../lrg-types.h"
 #include "../lrg-version.h"
 #include "lrg-ground.h"
+#include "lrg-ground-blast.h"
 #include "lrg-ground-renderer.h"
 #include "lrg-ground-spray.h"
 
@@ -135,6 +136,40 @@ gboolean lrg_ground_component_get_area (LrgGroundComponent *self,
                                         gdouble            *low_z,
                                         gdouble            *high_x,
                                         gdouble            *high_z);
+
+/**
+ * lrg_ground_component_blast:
+ * @self: an #LrgGroundComponent
+ * @at: (array fixed-size=3): m in the world, the middle of the charge
+ * @charge: kg of TNT
+ * @out: (out caller-allocates) (optional): the crater
+ *
+ * A charge goes off: a crater, a lip around it, and clods that fly and come down again.
+ * Only the ground; an #LrgAirChargeComponent does this and has the wave, the sound and the
+ * flash as well.  Call it from a fixed step.
+ *
+ * Returns: %FALSE when nothing happened to the ground
+ *
+ * Since: 0.47
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_ground_component_blast (LrgGroundComponent *self,
+                                     const gdouble      *at,
+                                     gdouble             charge,
+                                     LrgGroundCrater    *out);
+
+/**
+ * lrg_ground_component_get_ejecta:
+ * @self: an #LrgGroundComponent
+ *
+ * What flies, so that it can hurt somebody.
+ *
+ * Returns: (transfer none) (nullable): %NULL when nothing has blown up yet
+ *
+ * Since: 0.47
+ */
+LRG_AVAILABLE_IN_ALL
+LrgGroundEjecta * lrg_ground_component_get_ejecta (LrgGroundComponent *self);
 
 /**
  * lrg_ground_component_reset:

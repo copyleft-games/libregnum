@@ -16,6 +16,7 @@
 #include "../world3d/lrg-item-shader-private.h"
 #include "../world3d/lrg-world3d-renderer.h"
 #include "lrg-ground-draw-private.h"
+#include "lrg-ground-spray-private.h"
 
 /* A wheel that was farther away than this in the step before was put there. */
 #define LEAPS 1.0
@@ -190,6 +191,26 @@ _lrg_ground_draw_follow (LrgGroundDraw *self,
 	for (i = self->feet->len; i-- > 0u;)
 		if (!g_array_index (self->feet, Foot, i).seen)
 			g_array_remove_index_fast (self->feet, i);
+}
+
+void
+_lrg_ground_draw_burst (LrgGroundDraw         *self,
+                        LrgGroundEjecta       *ejecta,
+                        const LrgGroundBlast  *blast,
+                        const LrgGroundCrater *crater,
+                        gfloat                 much)
+{
+	const guint n = lrg_ground_ejecta_get_n_clods (ejecta);
+	guint       i;
+
+	for (i = n - MIN (crater->clods, n); i < n; i++)
+	{
+		LrgGroundClod clod;
+
+		if (lrg_ground_ejecta_get_clod (ejecta, i, &clod))
+			_lrg_ground_spray_burst (self->spray, clod.at, clod.velocity, (gfloat) clod.radius, clod.soil, crater->clods, much);
+	}
+	_lrg_ground_spray_cloud (self->spray, blast->at, crater->masses, crater->radius, much);
 }
 
 void

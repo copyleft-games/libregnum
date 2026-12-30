@@ -29,7 +29,7 @@
 #include "lrg-ground-glsl-private.h"
 #include "lrg-ground-private.h"
 #include "lrg-ground-renderer-private.h"
-#include "lrg-ground-spray.h"
+#include "lrg-ground-spray-private.h"
 
 #define SOILS    ((guint) LRG_GROUND_SOILS)
 #define CORNERS  (42)
@@ -406,6 +406,83 @@ lrg_ground_spray_throw (LrgGroundSpray *self,
 			make_dust (self, soil);
 		for (; self->dust_owed[soil] >= 1.0; self->dust_owed[soil] -= 1.0)
 			(void) lrg_particle_system_spawn (self->dust[soil], from, goes, 1);
+	}
+}
+
+void
+_lrg_ground_spray_burst (LrgGroundSpray *self,
+                         const gdouble  *place,
+                         const gdouble  *velocity,
+                         gfloat          radius,
+                         guint           soil,
+                         guint           of,
+                         gfloat          much)
+{
+	LrgGroundLook look;
+	const gfloat  fast = (gfloat) sqrt (velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]);
+	guint         n;
+	guint         i;
+	guint         k;
+
+	if (self->room == 0 || !lrg_ground_renderer_get_look (self->renderer, soil, &look))
+		return;
+	if (self->lumps == NULL)
+		self->lumps = g_new0 (Lump, self->room);
+	/* two blasts of the largest kind fit in */
+	n = (guint) (much * (gfloat) CLAMP (self->room / (2u * MAX (of, 1u)), 1u, 24u) + 0.5f);
+	for (i = 0; i < n; i++)
+	{
+		const guint  at = self->next;
+		const gfloat chance = lrg_particle_rng_next_float (&self->rng);
+		/* few large ones: a third of the clod at most, and never below what is seen from afar */
+		const gfloat size = CLAMP (radius * (0.05f + 0.30f * chance * chance * chance), 0.012f, 0.25f);
+		/* what is behind in the jet is slower */
+		const gfloat pace = between (self, 0.55f, 1.0f);
+
+		throw_lump (self, place, velocity, size, soil, &pieces[look.grain]);
+		for (k = 0; k < 3; k++)
+			self->lumps[at].velocity[k] = (gfloat) velocity[k] * pace + fast * between (self, -0.07f, 0.07f);
+	}
+}
+
+void
+_lrg_ground_spray_cloud (LrgGroundSpray *self,
+                         const gdouble  *place,
+                         const gdouble  *masses,
+                         gdouble         radius,
+                         gfloat          much)
+{
+	gdouble all = 0.0;
+	guint   soil;
+	guint   i;
+
+	for (soil = 0; soil < SOILS; soil++)
+		all += masses[soil];
+	for (soil = 0; soil < SOILS && all > 0.0; soil++)
+	{
+		LrgGroundLook look;
+		guint         n;
+
+		if (!(masses[soil] > 0.0) || !lrg_ground_renderer_get_look (self->renderer, soil, &look))
+			continue;
+		/* wet ground too: smoke and steam carry some of it */
+		n = MIN ((guint) (much * MAX (look.dust, 0.25f) * masses[soil] / all * MIN (60.0 + 60.0 * radius, 260.0)), self->puff_room);
+		if (n > 0 && self->dust[soil] == NULL)
+			make_dust (self, soil);
+		for (i = 0; i < n; i++)
+		{
+			const gfloat turn = between (self, 0.0f, 6.2832f);
+			const gfloat out = (gfloat) radius * sqrtf (lrg_particle_rng_next_float (&self->rng));
+			const gfloat up = between (self, 0.3f, 1.0f);
+			const gfloat from[3] = { (gfloat) place[0] + out * cosf (turn), (gfloat) place[1] + 0.2f, (gfloat) place[2] + out * sinf (turn) };
+			/* a column in the middle, a ring that rolls along the ground around it */
+			const gfloat goes[3] = {
+				(1.0f - up) * 5.0f * cosf (turn), up * (2.0f + 3.0f * sqrtf ((gfloat) radius)) * (1.0f - 0.7f * out / (gfloat) MAX (radius, 0.01)),
+				(1.0f - up) * 5.0f * sinf (turn)
+			};
+
+			(void) lrg_particle_system_spawn (self->dust[soil], from, goes, 1);
+		}
 	}
 }
 

@@ -61,6 +61,40 @@ main (int    argc,
 
 It says =2.4 m wide, 0.4 m deep, 905 kg up in 191 clods=.
 
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: ground-blasts-level
+:END:
+An =air-charge3d= over, on or in a =ground3d= leaves its crater there by itself, with the sound, the flash and the pressure wave it has anyway. Lower the entity below the ground to bury it.
+
+#+begin_src yaml
+  - name: Field
+    components:
+      - {type: ground3d, props: {size-x: 60, size-z: 40, soil: loam, depth: 3}}
+  - name: Charge
+    transform: {location: [0, -0.8, 0]}
+    components:
+      - {type: air-charge3d, props: {mass: 5, fuse: 2}}
+#+end_src
+
+What is buried pushes the air less: a third is left at 0.5 m/kg^(1/3), which is a guess. The clods and the dust are drawn as =spray= of the =ground3d= says; what is seen to fly is many small lumps for each clod that is worked out. A reset of the ground takes away what flies too, and a game saved in the middle goes on with it.
+
+From code, without a wave and a sound:
+
+#+begin_src c
+static void
+dig_with_powder (LrgGroundComponent *field)
+{
+	const gdouble   at[3] = { 4.0, -0.5, 0.0 };
+	LrgGroundCrater crater;
+
+	if (lrg_ground_component_blast (field, at, 2.0, &crater))
+		g_print ("%.1f m deep\n", crater.depth);
+	/* what flies, for whoever stands in its way */
+	g_print ("%u clods\n", lrg_ground_ejecta_get_n_clods (lrg_ground_component_get_ejecta (field)));
+}
+#+end_src
+
 ** How high the charge lies
 :PROPERTIES:
 :CUSTOM_ID: ground-blasts-height
