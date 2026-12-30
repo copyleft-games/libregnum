@@ -61,6 +61,15 @@ typedef struct
 
 typedef struct
 {
+	gdouble place[3];
+	gfloat  turn[4];
+	gfloat  size;
+	gfloat  seed;
+	guint   soil;
+} Carried;
+
+typedef struct
+{
 	gfloat place[4];                /* and radius */
 	gfloat light[4];                /* and how thick */
 	gfloat color[4];                /* and seed */
@@ -87,6 +96,7 @@ struct _LrgGroundSpray
 	LrgParticleSystem *cloud[SOILS];        /* that of blasts: larger puffs, and slower */
 	LrgParticleModule *winds[SOILS];
 	gfloat             wind[3];
+	GArray            *carried;             /* Carried */
 
 	gboolean           tried;
 	gboolean           ok;
@@ -157,6 +167,7 @@ lrg_ground_spray_finalize (GObject *object)
 	g_free (self->lumps);
 	g_array_unref (self->instances);
 	g_array_unref (self->puffs);
+	g_array_unref (self->carried);
 	g_clear_object (&self->renderer);
 	G_OBJECT_CLASS (lrg_ground_spray_parent_class)->finalize (object);
 }
@@ -176,6 +187,7 @@ lrg_ground_spray_init (LrgGroundSpray *self)
 	lrg_particle_rng_seed (&self->rng, self->seed);
 	self->instances = g_array_new (FALSE, FALSE, sizeof (LumpInstance));
 	self->puffs = g_array_new (FALSE, FALSE, sizeof (Puff));
+	self->carried = g_array_new (FALSE, FALSE, sizeof (Carried));
 	lrg_prewarm_track (LRG_PREWARMABLE (self));
 }
 
@@ -495,6 +507,88 @@ _lrg_ground_spray_cloud (LrgGroundSpray *self,
 			(void) lrg_particle_system_spawn (self->cloud[soil], from, goes, 1);
 		}
 	}
+}
+
+void
+_lrg_ground_spray_fall (LrgGroundSpray *self,
+                        const gdouble  *place,
+                        gdouble         mass,
+                        guint           soil)
+{
+	/* guesses: 1.5 to 6 cm, and a quarter of it is seen as lumps */
+	static const gdouble velocity[3] = { 0.0, -0.8, 0.0 };
+	LrgGround    *ground = lrg_ground_renderer_get_ground (self->renderer);
+	LrgGroundLook look;
+	LrgGroundSoil is;
+	guint         n;
+
+	if (!(mass > 0.0) || !isfinite (place[0] + place[1] + place[2]) || !lrg_ground_get_soil (ground, soil, &is) ||
+	    !lrg_ground_renderer_get_look (self->renderer, soil, &look))
+		return;
+	if (self->room > 0)
+	{
+		if (self->lumps == NULL)
+			self->lumps = g_new0 (Lump, self->room);
+		self->owed[soil] = MIN (self->owed[soil] + 0.25 * mass, 3.0);
+		for (n = 0; n < AT_ONCE && self->owed[soil] > 0.0; n++)
+		{
+			const gfloat  chance = lrg_particle_rng_next_float (&self->rng);
+			const gfloat  size = 0.015f + 0.045f * chance * chance * chance;
+			const gdouble from[3] = { place[0] + (gdouble) between (self, -0.12f, 0.12f), place[1] + (gdouble) between (self, -0.06f, 0.06f), place[2] + (gdouble) between (self, -0.12f, 0.12f) };
+
+			self->owed[soil] -= 4.19 * (gdouble) (size * size * size) * is.density;
+			throw_lump (self, from, velocity, size, soil, &pieces[look.grain]);
+		}
+	}
+	if (self->puff_room > 0 && look.dust > 0.0f)
+	{
+		self->dust_owed[soil] = MIN (self->dust_owed[soil] + mass * (gdouble) look.dust * 0.08, 2.0);
+		if (self->dust_owed[soil] >= 1.0)
+		{
+			gfloat from[3], goes[3];
+
+			from[0] = (gfloat) place[0] + between (self, -0.4f, 0.4f);
+			from[2] = (gfloat) place[2] + between (self, -0.4f, 0.4f);
+			from[1] = (gfloat) lrg_ground_get_height (ground, (gdouble) from[0], (gdouble) from[2]) + 0.05f;
+			goes[0] = 1.5f * (from[0] - (gfloat) place[0]);
+			goes[1] = 0.1f;
+			goes[2] = 1.5f * (from[2] - (gfloat) place[2]);
+			if (self->dust[soil] == NULL)
+				make_dust (self, soil, FALSE);
+			(void) lrg_particle_system_spawn (self->dust[soil], from, goes, 1);
+			self->dust_owed[soil] -= 1.0;
+		}
+	}
+}
+
+guint
+_lrg_ground_spray_get_carried (LrgGroundSpray *self)
+{
+	return self->carried->len;
+}
+
+void
+_lrg_ground_spray_carry_none (LrgGroundSpray *self)
+{
+	g_array_set_size (self->carried, 0);
+}
+
+void
+_lrg_ground_spray_carry (LrgGroundSpray *self,
+                         const gdouble  *place,
+                         const gfloat   *turn,
+                         gfloat          size,
+                         guint           soil,
+                         gfloat          seed)
+{
+	Carried one;
+
+	memcpy (one.place, place, sizeof one.place);
+	memcpy (one.turn, turn, sizeof one.turn);
+	one.size = size;
+	one.seed = seed;
+	one.soil = soil;
+	g_array_append_val (self->carried, one);
 }
 
 static void
@@ -953,6 +1047,15 @@ send_lumps (LrgGroundSpray *self)
 		}
 		g_array_append_val (self->instances, one);
 	}
+	for (i = 0; i < self->carried->len; i++)
+	{
+		const Carried *is = &g_array_index (self->carried, Carried, i);
+		LumpInstance   one = { { 0.0f, 0.0f, 0.0f, is->size }, { is->turn[0], is->turn[1], is->turn[2], is->turn[3] }, { (gfloat) is->soil, is->seed, 0.0f, 0.0f } };
+
+		for (k = 0; k < 3; k++)
+			one.place[k] = (gfloat) (is->place[k] - origin[k]);
+		g_array_append_val (self->instances, one);
+	}
 	if (self->instances->len == 0)
 		return FALSE;
 	if (self->instances->len > self->stream_room)
@@ -1154,7 +1257,7 @@ lrg_ground_spray_draw (LrgGroundSpray *self,
 	g_return_if_fail (LRG_IS_GROUND_SPRAY (self));
 	g_return_if_fail (LRG_IS_LIGHT_SET (lights));
 	lrg_ground_spray_count (self, NULL, NULL, &puffs);
-	if ((self->flying + self->lying + puffs == 0) || !ensure_gpu (self))
+	if ((self->flying + self->lying + puffs + self->carried->len == 0) || !ensure_gpu (self))
 		return;
 	rlDrawRenderBatchActive ();
 	if (self->lights != lights)
@@ -1200,7 +1303,7 @@ lrg_ground_spray_draw_depth (LrgGroundSpray    *self,
 	guint  id;
 
 	g_return_if_fail (LRG_IS_GROUND_SPRAY (self));
-	if (self->flying + self->lying == 0 || !ensure_gpu (self))
+	if (self->flying + self->lying + self->carried->len == 0 || !ensure_gpu (self))
 		return;
 	if (shadows != NULL)
 	{

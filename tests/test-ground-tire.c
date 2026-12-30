@@ -514,7 +514,13 @@ test_covered (void)
 		}
 		g_assert_true (lrg_ground_balances (ground));
 		g_assert_true (lrg_ground_get_ledger (ground, cases[k].below, &ledger));
-		g_assert_cmpfloat_with_epsilon (ledger.present, ledger.natural, 1e-6);
+		/* some of one may be mixed into the other for want of a layer, but none is lost */
+		{
+			const gdouble gained = ledger.present - ledger.natural;
+
+			g_assert_true (lrg_ground_get_ledger (ground, cases[k].above, &ledger));
+			g_assert_cmpfloat_with_epsilon (ledger.present + gained, ledger.natural, 1e-6);
+		}
 	}
 }
 

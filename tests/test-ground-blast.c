@@ -79,8 +79,8 @@ load (gpointer   what,
 }
 
 /* The books of the ground are right, and with what flies and is gone there is as much as by
- * nature: of all together, and of each soil where there are so few that none is mixed into
- * another for want of a layer. */
+ * nature: of all together, and of each soil where there is only one: of several, some is mixed
+ * into another for want of a layer. */
 static void
 check_mass (LrgGroundEjecta *ejecta)
 {
@@ -99,7 +99,7 @@ check_mass (LrgGroundEjecta *ejecta)
 		g_assert_true (lrg_ground_get_ledger (ground, i, &books));
 		kinds += books.natural > 0.0 ? 1u : 0u;
 	}
-	mixes = kinds >= LRG_GROUND_LAYERS;
+	mixes = kinds > 1u;
 	for (i = 0; i < lrg_ground_get_n_soils (ground); i++)
 	{
 		LrgGroundLedger books;

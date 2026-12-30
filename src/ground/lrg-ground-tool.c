@@ -174,8 +174,15 @@ lrg_ground_feel_edge (LrgGround           *self,
 		out->back += find_wedge (heights, step, wide, tight * soil.density * gravity, _lrg_ground_soil_get_cohesion (&soil, tight * soil.density),
 		                         soil.angle, edge->rake, &up);
 		out->up += up;
-		/* as a strip that is as wide as the edge is thick (Bekker) */
-		out->down += (soil.k_c / THIN + soil.k_phi) * lrg_det_pow (deep, soil.n) * THIN * wide;
+		/* As a strip that is as wide as the edge is thick (Bekker).  It stands on the floor
+		 * that it cut, not at the foot of what it pushes: only what is behind it too is
+		 * what it has to be pressed through. */
+		{
+			const gdouble through = MIN (lrg_ground_get_height (self, x - first * edge->ahead[0], z - first * edge->ahead[1]) - y, deep);
+
+			if (through > 0.0)
+				out->down += (soil.k_c / THIN + soil.k_phi) * lrg_det_pow (through, soil.n) * THIN * wide;
+		}
 	}
 	return out->depth > 0.0;
 }

@@ -1,0 +1,33 @@
+# bulldozer.rlevel - a crawler tractor that pushes earth to a heap, for examples/bulldozer.c
+#
+# Look at it in the editor: lrgeditor -p data -l bulldozer.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+type: level
+name: bulldozer
+default_view: 3d
+environment:
+  sky: {source: equirect, path: vehicles/stage/meadow.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
+  render_quality: {level: high, exposure_compensation: 0.2}
+nodes:
+  - name: Sun
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Air
+    transform: {location: [8, 2, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 80, size-y: 10, size-z: 60, cell: 1, full-scale: 113, ears: speakers}}
+  - name: Field
+    transform: {location: [8, 0, 0]}
+    components:
+      - {type: ground3d, props: {size-x: 160, size-z: 120, cell: 0.1, soil: clay, depth: 5}}
+  - name: Top
+    transform: {location: [8, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: loam, depth: 0.5, size-x: 160, size-z: 120, blend: 0}}
+  - name: Machine
+    transform: {location: [0, 0, 0]}
+    prefab: {source: vehicles/bulldozer/bulldozer.rprefab, storage: reference}

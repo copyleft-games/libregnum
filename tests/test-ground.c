@@ -520,6 +520,40 @@ test_mixed (void)
 	g_assert_cmpfloat_with_epsilon (layers[0].mass + layers[1].mass + layers[2].mass + layers[3].mass, 1500.0, 1e-3);
 }
 
+/* Dug soil of two kinds on top of each other runs out as a heap: a film of one does not hold
+ * up a wall of the other, and what comes on top does not get below the firm soil. */
+static void
+test_spoil (void)
+{
+	Place place = { 2, { LRG_GROUND_SOIL_CLAY, LRG_GROUND_SOIL_LOAM }, { 0.6, 0.5 }, 0.0, 0 };
+	g_autoptr(LrgGround) ground = make (0.1, &place);
+	LrgGroundLayer layers[LRG_GROUND_LAYERS];
+	guint          i;
+	gint           x;
+
+	for (i = 0; i < 40u; i++)
+	{
+		lrg_ground_pour (ground, 0.0, 0.0, 0.3, i % 2u != 0 ? LRG_GROUND_SOIL_CLAY : LRG_GROUND_SOIL_LOAM, i % 2u != 0 ? 1e-4 : 40.0);
+		lrg_ground_pour (ground, 0.1, 0.0, 0.3, i % 3u != 0 ? LRG_GROUND_SOIL_CLAY : LRG_GROUND_SOIL_LOAM, 20.0);
+		lrg_ground_step (ground, 1.0 / 60.0);
+	}
+	for (i = 0; i < 2000u && lrg_ground_step (ground, 1.0 / 60.0); i++)
+		;
+	g_assert_cmpuint (i, <, 2000);
+	g_assert_true (lrg_ground_balances (ground));
+	g_assert_cmpfloat (lrg_ground_get_height (ground, 0.0, 0.0), >, 0.4);
+	for (x = -25; x < 25; x++)
+	{
+		const gdouble step = lrg_ground_get_height (ground, 0.1 * x, 0.0) - lrg_ground_get_height (ground, 0.1 * (x + 1), 0.0);
+
+		g_assert_cmpfloat (fabs (step), <, 0.16);
+		g_assert_cmpuint (lrg_ground_get_layers (ground, 0.1 * x, 0.0, layers), >=, 2);
+		/* the firm ones lie as they did */
+		g_assert_cmpfloat_with_epsilon (layers[0].thickness, 0.6, 1e-3);
+		g_assert_cmpfloat_with_epsilon (layers[1].thickness, 0.5, 1e-3);
+	}
+}
+
 /* One thing after another, anywhere near the middle */
 static void
 anything (LrgGround *ground,
@@ -753,6 +787,7 @@ main (int    argc,
 	g_test_add_func ("/ground/stands", test_stands);
 	g_test_add_func ("/ground/dig", test_dig);
 	g_test_add_func ("/ground/mixed", test_mixed);
+	g_test_add_func ("/ground/spoil", test_spoil);
 	g_test_add_func ("/ground/books", test_books);
 	g_test_add_func ("/ground/edges", test_edges);
 	g_test_add_func ("/ground/reset", test_reset);

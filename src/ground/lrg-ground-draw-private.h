@@ -38,6 +38,9 @@ G_GNUC_INTERNAL void _lrg_ground_draw_burst (LrgGroundDraw         *self,
 /* For each picture, before it is collected. */
 G_GNUC_INTERNAL void _lrg_ground_draw_advance (LrgGroundDraw *self,
                                                gdouble        seconds);
+/* For each picture, once everything has its place in it: what lies in buckets. */
+G_GNUC_INTERNAL void _lrg_ground_draw_carry (LrgGroundDraw *self,
+                                             LrgWorld3D    *world);
 G_GNUC_INTERNAL void _lrg_ground_draw_collect (LrgGroundDraw       *self,
                                                LrgRenderList       *list,
                                                const LrgRenderItem *base);

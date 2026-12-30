@@ -68,6 +68,7 @@ nodes:
 | =width= | m | 0.05 to 20 | 3 | length of the edge |
 | =height= | m | 0.05 to 10 | 1 | height of the face |
 | =capacity= | kg | 0 to 1,000,000 | 0 | what a bucket carries; 0 is a blade |
+| =arms= | | 0 to 4 | 0 | so many bodies further up go through the ground too: the push frame of a blade, which follows it into its slot. Soil does not hold them |
 | =load= | kg | read only | | what is in it |
 | =force= | N | read only | | soil holds it back by this now |
 | =depth= | m | read only | | soil that stands at the edge |
@@ -107,9 +108,13 @@ In front of the edge a wedge has to break off and slide up a plane. Of 18 planes
 - Soil beside a narrow tool breaks off too; that is not counted, so a small bucket takes less than it should.
 - No force from speed. At more than about 2 m/s it would count.
 - Soil slides on steel by two thirds of its own angle of friction, as is usual.
-- =down=, what it takes to press the edge in, is the law for a strip 2 cm wide. A guess.
+- =down=, what it takes to press the edge in, is the law for a strip 2 cm wide. It counts from the lower of the two sides: an edge stands on the floor it cut and not on the heap before it. A guess.
 - The firm floor holds with 10 MN in a level, and without end in =lrg_ground_feel_edge()=.
 - Sideways an edge is held by half of what holds it back. A guess.
 - A full bucket runs empty in one second. A guess. What falls is on the ground at once, not in the air.
-- The load weighs in the middle of the bucket: half its height up from the edge and 0.3 of it ahead of the face. A guess. It adds no inertia.
+- The load weighs in the middle of the bucket: half its height up from the edge and 0.35 of it behind the mouth. A guess. It adds no inertia.
 - Only the edge feels soil: the back and the sides of a bucket do not.
+
+** What is seen of a load
+
+With =drawn= of =ground3d= on, a bucket shows lumps of the soils in it, heaped as far as it is full. What runs out falls as lumps with a little dust where it lands; =spray= of =ground3d= sets how much, 0 is none. Both are only the picture: the mass is at once where =lrg_ground_pour()= puts it. The lumps lie as in the bucket of the excavator, with the entity of =ground-tool3d= at the teeth, y toward the pin; in a very different one they may stick out.

@@ -1890,7 +1890,7 @@ def bulldozer(out: Writer) -> Machine:
     m.body("push-frame", 900, [((2.4, 0.22, 0.12), (1.10, 0.46, 1.345), 0), ((2.4, 0.22, 0.12), (1.10, 0.46, -1.345), 0), ((0.17, 0.22, 2.6), (2.30, 0.42, 0), 0)])
     m.body("blade", 1600, [((0.25, 1.30, 2 * wide), (2.74, 0.78, 0), 0)])
     m.add("blade", Node("blade-tool", (2.905, 0.0, 0.0), note="the middle of the cutting edge, x to where it cuts",
-                        components=[{"type": "ground-tool3d", "props": {"width": 2 * wide, "height": 1.40}}]))
+                        components=[{"type": "ground-tool3d", "props": {"width": 2 * wide, "height": 1.40, "arms": 1}}]))
     m.hinges({"push-frame": "hull", "blade": "push-frame"}, 0.0)
     m.root.components += [{"type": "hydraulics3d", "props": {"flow": 280, "pressure": 210, "power": 75, "tank": 120}},
                           {"type": "track-drive3d", "props": {"length": 2.45, "width": 0.56, "gauge": 1.88, "along": 0.02, "rise": 0.12, "rollers": 7, "sag": 0.008, "power": 115000, "most-speed": 2.9}}]

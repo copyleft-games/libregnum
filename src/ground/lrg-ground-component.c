@@ -1140,6 +1140,7 @@ lrg_ground_component_collect_render (LrgComponent  *component,
 	/* a hole, and a heap */
 	item.bounds.min.y -= MIN (self->depth, 5.0f);
 	item.bounds.max.y += 3.0f;
+	_lrg_ground_draw_carry (self->draw, self->world);
 	_lrg_ground_draw_collect (self->draw, list, &item);
 }
 

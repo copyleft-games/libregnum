@@ -21,7 +21,7 @@ nodes:
   - name: Air
     transform: {location: [45, 2, 0]}
     components:
-      - {type: air-sound3d, props: {size-x: 200, size-y: 10, size-z: 80, cell: 1, full-scale: 22, ears: speakers}}
+      - {type: air-sound3d, props: {size-x: 200, size-y: 10, size-z: 80, cell: 1, full-scale: 113, ears: speakers}}
   - name: Field
     transform: {location: [45, 0, 0]}
     components:

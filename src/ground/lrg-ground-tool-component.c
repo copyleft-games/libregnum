@@ -29,18 +29,20 @@
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-ground-component-private.h"
-#include "lrg-ground-tool-component.h"
+#include "lrg-ground-tool-component-private.h"
 
 #define STATE_VERSION 1u
 #define ROWS    3u
 #define FIRM    1e7             /* N that the firm floor holds with */
 #define ASIDE   0.5             /* sideways it is held by this part of what holds it back; a guess */
 #define LOAD_UP  0.5            /* of its height, from the edge: where a load has its middle; a guess */
-#define LOAD_IN  0.3            /* the same, ahead of the face; a guess */
+#define LOAD_IN  0.35           /* the same, behind the mouth; a guess */
 #define SPILLS  1.0             /* s in which a full bucket runs empty; a guess */
 #define STEEP   0.5             /* sine of how far its mouth looks down when it begins to spill, */
 #define EMPTY   0.95            /* and when nothing stays */
 #define NOTHING 0.01            /* kg */
+
+#define MOST_ARMS 4u
 
 /* ==== what the soil does to the body ==== */
 
@@ -223,6 +225,9 @@ struct _LrgGroundToolComponent
 	guint               body;
 	LrgGroundComponent *through;     /* weak: whose bodies let it through */
 	guint               through_first;
+	guint               arms;        /* bodies above that go through too */
+	guint               more[MOST_ARMS];
+	gdouble             fallen[LRG_GROUND_SOILS];   /* kg, for the picture */
 
 	gchar              *save_id;
 	GBytes             *saved;
@@ -244,6 +249,7 @@ enum
 	PROP_LOAD,
 	PROP_FORCE,
 	PROP_DEPTH,
+	PROP_ARMS,
 	N_PROPS
 };
 
@@ -252,11 +258,17 @@ static GParamSpec *properties[N_PROPS];
 static void
 stop_through (LrgGroundToolComponent *self)
 {
+	guint i;
+
 	if (self->through != NULL)
 	{
 		_lrg_ground_component_let_through (self->through, self->body, FALSE);
+		for (i = 0; i < MOST_ARMS; i++)
+			_lrg_ground_component_let_through (self->through, self->more[i], FALSE);
 		g_clear_weak_pointer (&self->through);
 	}
+	for (i = 0; i < MOST_ARMS; i++)
+		self->more[i] = LRG_PHYSICS_NO_BODY;
 	self->through_first = LRG_PHYSICS_NO_BODY;
 }
 
@@ -297,6 +309,26 @@ find_body (LrgGroundToolComponent  *self,
 		}
 	}
 	return LRG_PHYSICS_NO_BODY;
+}
+
+/* What carries the tool goes where it goes: the frame of a blade in its slot */
+static void
+take_arms (LrgGroundToolComponent *self,
+           LrgEntity3D            *of)
+{
+	LrgEntity3D *entity = lrg_entity3d_get_parent (of);
+	guint        n = 0;
+
+	for (; entity != NULL && n < self->arms; entity = lrg_entity3d_get_parent (entity))
+	{
+		LrgComponent *body = lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
+
+		if (body == NULL)
+			continue;
+		self->more[n] = lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body));
+		_lrg_ground_component_let_through (self->through, self->more[n], TRUE);
+		n++;
+	}
 }
 
 static LrgGroundComponent *
@@ -469,6 +501,7 @@ client_pre_step (GObject          *client,
 			g_set_weak_pointer (&self->through, ground);
 			self->through_first = _lrg_ground_component_get_first_body (ground);
 			_lrg_ground_component_let_through (ground, body, TRUE);
+			take_arms (self, of);
 		}
 	}
 	self->in_soil = FALSE;
@@ -509,7 +542,7 @@ client_pre_step (GObject          *client,
 		for (k = 0; k < 3u; k++)
 		{
 			back[k] = (gdouble) -q[k];
-			out[k] = (gdouble) self->height * (LOAD_UP * axes[1][k] + LOAD_IN * axes[0][k]);
+			out[k] = (gdouble) self->height * (LOAD_UP * axes[1][k] - LOAD_IN * axes[0][k]);
 		}
 		back[3] = (gdouble) q[3];
 		turn (back, out, in);
@@ -554,11 +587,41 @@ spill (LrgGroundToolComponent *self,
 		fell = lrg_ground_pour (ground, edge->at[0] + 0.25 * edge->height * edge->ahead[0], edge->at[2] + 0.25 * edge->height * edge->ahead[1],
 		                        0.4 * edge->width, i, part * self->masses[i]);
 		self->masses[i] = MAX (self->masses[i] - fell, 0.0);
+		self->fallen[i] = MIN (self->fallen[i] + fell, 2000.0);
 		if (part == 1.0 && self->masses[i] < 1e-3)
 			self->masses[i] = 0.0;
 		load += self->masses[i];
 	}
 	self->load = load;
+}
+
+const gdouble *
+_lrg_ground_tool_component_get_masses (LrgGroundToolComponent *self,
+                                       LrgGround              *ground,
+                                       gdouble                *load)
+{
+	*load = self->capacity > 0.0f ? self->load / (gdouble) self->capacity : 0.0;
+	if (!(*load > 0.0) || self->through == NULL || lrg_ground_component_get_ground (self->through) != ground)
+		return NULL;
+	return self->masses;
+}
+
+gboolean
+_lrg_ground_tool_component_take_fallen (LrgGroundToolComponent *self,
+                                        LrgGround              *ground,
+                                        gdouble                *masses)
+{
+	gdouble all = 0.0;
+	guint   i;
+
+	if (self->through == NULL || lrg_ground_component_get_ground (self->through) != ground)
+		return FALSE;
+	for (i = 0; i < LRG_GROUND_SOILS; i++)
+	{
+		all += masses[i] = self->fallen[i];
+		self->fallen[i] = 0.0;
+	}
+	return all > 0.0;
 }
 
 /* After it: the soil goes where the edge went */
@@ -829,6 +892,9 @@ lrg_ground_tool_component_get_property (GObject    *object,
 	case PROP_DEPTH:
 		g_value_set_float (value, (gfloat) self->hold.depth);
 		break;
+	case PROP_ARMS:
+		g_value_set_uint (value, self->arms);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -852,6 +918,10 @@ lrg_ground_tool_component_set_property (GObject      *object,
 		break;
 	case PROP_CAPACITY:
 		self->capacity = g_value_get_float (value);
+		break;
+	case PROP_ARMS:
+		stop_through (self);
+		self->arms = g_value_get_uint (value);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -938,6 +1008,16 @@ lrg_ground_tool_component_class_init (LrgGroundToolComponentClass *klass)
 	 * Since: 0.47
 	 */
 	properties[PROP_DEPTH] = g_param_spec_float ("depth", NULL, "Soil at the edge (m)", 0.0f, G_MAXFLOAT, 0.0f, ro);
+
+	/**
+	 * LrgGroundToolComponent:arms:
+	 *
+	 * How many bodies further up do not collide with the ground either: the push frame of a
+	 * blade, which follows it into its slot.
+	 *
+	 * Since: 0.47
+	 */
+	properties[PROP_ARMS] = g_param_spec_uint ("arms", NULL, "Bodies above that go through the ground too", 0, MOST_ARMS, 0, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -947,6 +1027,7 @@ lrg_ground_tool_component_init (LrgGroundToolComponent *self)
 	self->width = 3.0f;
 	self->height = 1.0f;
 	self->body = self->through_first = LRG_PHYSICS_NO_BODY;
+	self->more[0] = self->more[1] = self->more[2] = self->more[3] = LRG_PHYSICS_NO_BODY;
 }
 
 LrgGroundToolComponent *

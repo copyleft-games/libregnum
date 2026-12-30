@@ -44,6 +44,7 @@
 #define THICKEST      (1e3)             /* m of a layer */
 #define STARTS        (0.07)            /* rad steeper than where it stops; a guess, as in LrgHeap */
 #define PASSES        (8u)              /* of sliding in one step */
+#define POST          (1.0)             /* a lone column stands no higher than this times its width; a guess */
 #define LUMPS         (0.7)             /* m of a heap that what is left of cohesion holds; a guess
                                          * by which loose loam lies at 37 degrees and clay at 33 */
 #define STATE_VERSION (1u)
@@ -436,27 +437,6 @@ thicken (Layer  *layer,
 	layer->mass += mass;
 }
 
-/* Makes room for one more layer: of two layers of the same soil the upper one goes to the
- * lower.  Returns whether there is room. */
-static gboolean
-make_room (Column *c)
-{
-	guint i;
-	guint k;
-
-	if (c->n < LAYERS)
-		return TRUE;
-	for (i = c->n; i-- > 1u;)
-		for (k = i; k-- > 0u;)
-			if (c->soils[i] == c->soils[k])
-			{
-				thicken (&c->layers[k], c->layers[i].mass, c->layers[i].thickness, c->layers[i].borne);
-				drop_layer (c, i);
-				return TRUE;
-			}
-	return FALSE;
-}
-
 /* Whether a layer is nearer to how it lies when it was dug than to how it was by nature */
 static gboolean
 is_loose (const LrgGround *self,
@@ -467,6 +447,41 @@ is_loose (const LrgGround *self,
 	const Layer         *layer = &c->layers[which];
 
 	return (gdouble) layer->mass / (MG * self->area * layer->thickness) < 0.5 * (soil->loose + soil->density);
+}
+
+/* Makes room for one more layer: of two layers of the same soil the upper one goes to the
+ * lower.  Returns whether there is room.
+ *
+ * Loose soil only goes down past loose soil.  Below firm soil it would lift that, which then
+ * stands as a wall where a heap has to run out. */
+static gboolean
+make_room (const LrgGround *self,
+           Column          *c)
+{
+	guint i;
+	guint k;
+
+	if (c->n < LAYERS)
+		return TRUE;
+	for (i = c->n; i-- > 1u && is_loose (self, c, i);)
+		for (k = i; k-- > 0u && is_loose (self, c, k);)
+			if (c->soils[i] == c->soils[k])
+			{
+				thicken (&c->layers[k], c->layers[i].mass, c->layers[i].thickness, c->layers[i].borne);
+				drop_layer (c, i);
+				return TRUE;
+			}
+	if (is_loose (self, c, c->n - 1u))
+		return FALSE;
+	for (i = c->n; i-- > 1u;)
+		for (k = i; k-- > 0u;)
+			if (c->soils[i] == c->soils[k])
+			{
+				thicken (&c->layers[k], c->layers[i].mass, c->layers[i].thickness, c->layers[i].borne);
+				drop_layer (c, i);
+				return TRUE;
+			}
+	return FALSE;
 }
 
 /* Lets @mass of a soil fall on a column, loose.  The books of what is present are the
@@ -489,7 +504,7 @@ put (LrgGround *self,
 		thicken (&c->layers[c->n - 1u], mass, thickness, 0.0);
 		return;
 	}
-	room = make_room (c);
+	room = make_room (self, c);
 	/* without room, or when making room brought loose soil of its kind to the top */
 	if (c->n > 0 && c->soils[c->n - 1u] == soil && (!room || is_loose (self, c, c->n - 1u)))
 	{
@@ -498,14 +513,29 @@ put (LrgGround *self,
 	}
 	if (!room)
 	{
+		Layer      *layer = &c->layers[c->n - 1u];
 		const guint top = c->soils[c->n - 1u];
 
-		/* a fifth soil: it is mixed into the one on top */
-		self->books[soil].taken += mass;
-		self->books[soil].present -= mass;
-		self->books[top].added += mass;
-		self->books[top].present += mass;
-		thicken (&c->layers[c->n - 1u], mass, thickness, 0.0);
+		/* it is mixed with the one on top, and is then what most of it is */
+		if (layer->mass < mass)
+		{
+			self->books[top].taken += layer->mass;
+			self->books[top].present -= layer->mass;
+			self->books[soil].added += layer->mass;
+			self->books[soil].present += layer->mass;
+			c->soils[c->n - 1u] = (guint8) soil;
+			layer->thickness = (gfloat) ((gdouble) layer->mass / (MG * self->area * self->soils[soil].loose));
+			thicken (layer, mass, thickness, 0.0);
+		}
+		else
+		{
+			self->books[soil].taken += mass;
+			self->books[soil].present -= mass;
+			self->books[top].added += mass;
+			self->books[top].present += mass;
+			/* as loose as that lies: denser, the mixture would count as half firm */
+			thicken (layer, mass, (gdouble) mass / (MG * self->area * self->soils[top].loose), 0.0);
+		}
 		return;
 	}
 	c->soils[c->n] = (guint8) soil;
@@ -2407,6 +2437,7 @@ slide (LrgGround *self,
 	LrgGroundSoil        now;
 	const Layer         *layer;
 	gdouble              over[8];
+	gdouble              drops[8];
 	gdouble              worst = 0.0;
 	gdouble              sum = 0.0;
 	gdouble              stops;
@@ -2418,6 +2449,7 @@ slide (LrgGround *self,
 	gint64               gone = 0;
 	gboolean             begins = FALSE;
 	guint                w;
+	guint                steepest;
 
 	self->work++;
 	if (c->n == 0)
@@ -2440,10 +2472,20 @@ slide (LrgGround *self,
 	top = top_of (c);
 	for (w = 0; w < 8u; w++)
 	{
+		Column spare;
+
+		drops[w] = top - top_of (see_column (self, x + ways[w][0], z + ways[w][1], &spare));
+	}
+	/* That is for a cut with ground behind it.  A post, which stands out to all sides, has
+	 * nothing to lean on: how high it can be for its width is a guess. */
+	if (MIN (MIN (MIN (drops[0], drops[1]), MIN (drops[2], drops[3])), MIN (MIN (drops[4], drops[5]), MIN (drops[6], drops[7]))) > POST * self->cell)
+		upright = MIN (upright, POST * self->cell);
+	for (w = 0; w < 8u; w++)
+	{
 		const gdouble d = self->cell * (w < 4u ? 1.0 : G_SQRT2);
 		Column        spare;
 		const Column *to = see_column (self, x + ways[w][0], z + ways[w][1], &spare);
-		const gdouble drop = top - top_of (to);
+		const gdouble drop = drops[w];
 		/* as steep as it was by nature it stands */
 		const gdouble natural = (gdouble) c->natural - to->natural;
 
@@ -2469,8 +2511,19 @@ slide (LrgGround *self,
 		gone += flow.mass;
 		g_array_append_val (self->comes, flow);
 	}
-	if (gone == 0)
-		return FALSE;
+	if (gone == 0 || (layer->thickness < thinnest && gone < layer->mass))
+	{
+		/* A film, too thin to go several ways: all that is left of it goes the steepest.
+		 * Else it would lie on what it covers for ever, and that could not slide. */
+		Flow flow = { 0, 0, c->soils[c->n - 1u], layer->mass - gone };
+
+		for (w = 1, steepest = 0; w < 8u; w++)
+			steepest = over[w] > over[steepest] ? w : steepest;
+		flow.x = x + ways[steepest][0];
+		flow.z = z + ways[steepest][1];
+		g_array_append_val (self->comes, flow);
+		gone = layer->mass;
+	}
 	{
 		const Flow flow = { x, z, c->soils[c->n - 1u], gone };
 

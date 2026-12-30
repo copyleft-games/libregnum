@@ -16,9 +16,13 @@
 #include "../world3d/lrg-item-shader-private.h"
 #include "../world3d/lrg-world3d-renderer.h"
 #include "lrg-ground-draw-private.h"
+#include "lrg-ground-tool-component-private.h"
 #include "lrg-ground-spray-private.h"
 
 /* A wheel that was farther away than this in the step before was put there. */
+#define STREAMS 5u               /* places along an edge from which soil falls */
+#define ACROSS  15u              /* lumps of a load, along its edge and from there to the pin */
+#define ALONG   14u
 #define LEAPS 1.0
 
 /* where a wheel or a track was printed last */
@@ -150,6 +154,123 @@ follow_one (LrgGroundDraw    *self,
 	}
 }
 
+/* What buckets let fall, all along their edges */
+static void
+show_fallen (LrgGroundDraw *self,
+             LrgWorld3D    *world,
+             gfloat         spray)
+{
+	g_autoptr(GPtrArray) tools = lrg_world3d_get_components_of_type (world, LRG_TYPE_GROUND_TOOL_COMPONENT);
+	gdouble              masses[LRG_GROUND_SOILS];
+	guint                i, k, soil;
+
+	for (i = 0; tools != NULL && i < tools->len; i++)
+	{
+		LrgEntity3D *entity = lrg_component_get_entity (g_ptr_array_index (tools, i));
+		gfloat       width;
+
+		if (entity == NULL || !_lrg_ground_tool_component_take_fallen (g_ptr_array_index (tools, i), lrg_ground_renderer_get_ground (self->renderer), masses))
+			continue;
+		g_object_get (g_ptr_array_index (tools, i), "width", &width, NULL);
+		for (k = 0; k < STREAMS; k++)
+		{
+			const gfloat  local[3] = { -0.04f, 0.05f, width * (((gfloat) k + 0.5f) / (gfloat) STREAMS - 0.5f) };
+			gfloat        at[3];
+			gdouble       place[3];
+
+			lrg_entity3d_transform_point (entity, local, at);
+			for (soil = 0; soil < 3u; soil++)
+				place[soil] = (gdouble) at[soil];
+			for (soil = 0; soil < LRG_GROUND_SOILS; soil++)
+				if (masses[soil] > 0.0)
+					_lrg_ground_spray_fall (self->spray, place, masses[soil] * (gdouble) spray / STREAMS, soil);
+		}
+	}
+}
+
+/* A number from 0 to 1 that a lump always has */
+static gfloat
+own (guint which,
+     guint of)
+{
+	guint32 h = (which * 2654435761u) ^ (of * 40503u + 0x9e3779b9u);
+
+	h ^= h >> 15;
+	h *= 0x85ebca6bu;
+	h ^= h >> 13;
+	return (gfloat) (h & 0xffffu) / 65535.0f;
+}
+
+/* Only its upper side is made: a sheet of lumps over the mouth, two deep, higher in the
+ * middle.  The shape of the bucket is that of the excavator's; others are near it. */
+void
+_lrg_ground_draw_carry (LrgGroundDraw *self,
+                        LrgWorld3D    *world)
+{
+	g_autoptr(GPtrArray) tools = world != NULL ? lrg_world3d_get_components_of_type (world, LRG_TYPE_GROUND_TOOL_COMPONENT) : NULL;
+	guint                i, k, n;
+
+	_lrg_ground_spray_carry_none (self->spray);
+	for (i = 0; tools != NULL && i < tools->len; i++)
+	{
+		LrgEntity3D   *entity = lrg_component_get_entity (g_ptr_array_index (tools, i));
+		gdouble        fill, all = 0.0;
+		const gdouble *masses = entity != NULL ? _lrg_ground_tool_component_get_masses (g_ptr_array_index (tools, i), lrg_ground_renderer_get_ground (self->renderer), &fill) : NULL;
+		gfloat         width, height, size;
+
+		if (masses == NULL || fill < 0.03)
+			continue;
+		g_object_get (g_ptr_array_index (tools, i), "width", &width, "height", &height, NULL);
+		fill = MIN (fill, 1.0);
+		for (k = 0; k < LRG_GROUND_SOILS; k++)
+			all += masses[k];
+		width -= 0.06f;
+		size = 0.75f * MAX (width / (gfloat) ACROSS, 1.1f * height / (gfloat) ALONG);
+		for (n = 0; n < ACROSS * ALONG * 2u; n++)
+		{
+			const guint  layer = n / (ACROSS * ALONG);
+			const gfloat u = ((gfloat) (n % ACROSS) + 0.2f + 0.6f * own (n, 1)) / (gfloat) ACROSS;
+			const gfloat v = ((gfloat) (n / ACROSS % ALONG) + 0.2f + 0.6f * own (n, 2)) / (gfloat) ALONG;
+			const gfloat along = 1.12f * v;          /* of the height, from the teeth to the pin */
+			const gfloat floor_at = MIN (MIN (1.3f * (along - 0.10f), 0.72f), 3.0f * (1.14f - along));
+			const gfloat hump = 0.20f * (gfloat) fill * (1.0f - (2.0f * u - 1.0f) * (2.0f * u - 1.0f)) * sinf ((gfloat) G_PI * v);
+			const gfloat deep = 0.62f * (1.0f - (gfloat) fill) - hump + 0.06f * own (n, 3) + 0.07f * (gfloat) layer;
+			const gfloat local[3] = { -height * deep, height * along, (u - 0.5f) * (width - size) };
+			gfloat       turn[4], long_ = 0.0f, at[3];
+			gdouble      place[3], pick = (gdouble) own (n, 4) * all;
+			guint        soil;
+
+			/* below its bottom there is none */
+			if (deep > floor_at)
+				continue;
+			for (k = 0; k < 4u; k++)
+			{
+				turn[k] = own (n, 5u + k) - 0.5f;
+				long_ += turn[k] * turn[k];
+			}
+			for (k = 0; k < 4u; k++)
+				turn[k] = long_ > 1e-4f ? turn[k] / sqrtf (long_) : (k == 3u ? 1.0f : 0.0f);
+			/* and as the bucket turns */
+			{
+				gfloat q[4], r[4];
+
+				lrg_entity3d_get_world_rotation (entity, q);
+				r[0] = q[3] * turn[0] + q[0] * turn[3] + q[1] * turn[2] - q[2] * turn[1];
+				r[1] = q[3] * turn[1] - q[0] * turn[2] + q[1] * turn[3] + q[2] * turn[0];
+				r[2] = q[3] * turn[2] + q[0] * turn[1] - q[1] * turn[0] + q[2] * turn[3];
+				r[3] = q[3] * turn[3] - q[0] * turn[0] - q[1] * turn[1] - q[2] * turn[2];
+				memcpy (turn, r, sizeof turn);
+			}
+			lrg_entity3d_transform_point (entity, local, at);
+			for (k = 0; k < 3u; k++)
+				place[k] = (gdouble) at[k];
+			for (soil = 0; soil + 1u < LRG_GROUND_SOILS && pick >= masses[soil]; soil++)
+				pick -= masses[soil];
+			_lrg_ground_spray_carry (self->spray, place, turn, size * (0.75f + 0.5f * own (n, 9)), soil, 100.0f * own (n, 10));
+		}
+	}
+}
+
 void
 _lrg_ground_draw_follow (LrgGroundDraw *self,
                          LrgWorld3D    *world,
@@ -187,6 +308,8 @@ _lrg_ground_draw_follow (LrgGroundDraw *self,
 			if (_lrg_track_drive_get_footing (drive, side, &in))
 				follow_one (self, drive, side, &in, prints, spray);
 	}
+	if (spray > 0.0f)
+		show_fallen (self, world, spray);
 	/* in the air, on a road or gone: its next print begins anew */
 	for (i = self->feet->len; i-- > 0u;)
 		if (!g_array_index (self->feet, Foot, i).seen)
@@ -293,7 +416,7 @@ _lrg_ground_draw_collect (LrgGroundDraw       *self,
 	item.sort_key = ((guint64) LRG_RENDER_ITEM_CUSTOM << 56) | G_GUINT64_CONSTANT (0x400);
 	lrg_render_list_add (list, &item);
 	lrg_ground_spray_count (self->spray, &flying, &lying, &puffs);
-	if (flying + lying + puffs == 0u)
+	if (flying + lying + puffs + _lrg_ground_spray_get_carried (self->spray) == 0u)
 		return;
 	item.draw_func = draw_spray;
 	item.flags = LRG_RENDER_ITEM_FLAG_TRANSPARENT | LRG_RENDER_ITEM_FLAG_NO_CULL | LRG_RENDER_ITEM_FLAG_CHANGES;
