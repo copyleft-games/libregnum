@@ -2256,6 +2256,7 @@ factory_string_set (LrgPropertyRow *row,
 
 	lrg_property_hint_split (lrg_property_info_get_hint (row->info), NULL, &arg);
 	items = g_strsplit (arg != NULL ? arg : "", ",", -1);
+	lrg_container_set_spacing (LRG_CONTAINER (box), 6.0f);
 	for (i = 0; items[i] != NULL; i++)
 	{
 		LrgCheckbox *check;
