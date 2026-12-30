@@ -140,9 +140,9 @@ ground_settings_class_init (GroundSettingsClass *klass)
 		{ SET_DEPTH, "depth", "Depth (m)", 0.001, 10.0, 0.1, "range:0.01,2,0.01" },
 		{ SET_CHARGE, "charge", "TNT (kg)", 0.001, 10000.0, 1.0, "range:0.1,100,0.1" },
 		{ SET_BURIED, "buried", "Buried (m)", -100.0, 100.0, 0.3, "range:-2,5,0.05" },
-		{ SET_LOAD, "load", "Stands on it (kg)", 1.0, 1e6, 400.0, "range:10,10000,10" },
-		{ SET_WIDTH, "width", "Tire width (m)", 0.02, 5.0, 0.2, "range:0.02,2,0.01" },
-		{ SET_PRESSURE, "pressure", "Tire pressure (bar)", 0.05, 50.0, 2.0, "range:0.2,10,0.1" }
+		{ SET_LOAD, "load", "Load (kg)", 1.0, 1e6, 400.0, "range:10,10000,10" },
+		{ SET_WIDTH, "width", "Width (m)", 0.02, 5.0, 0.2, "range:0.02,2,0.01" },
+		{ SET_PRESSURE, "pressure", "Pressure (bar)", 0.05, 50.0, 2.0, "range:0.2,10,0.1" }
 	};
 	GObjectClass     *object_class = G_OBJECT_CLASS (klass);
 	const GParamFlags rw = G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_STATIC_STRINGS;
@@ -1471,9 +1471,9 @@ build_pages (LrgEditorGroundPanel *self,
 	self->here = add_to (self->pages[1], editor_rows_new (self->app, "ground-here", "", FALSE));
 
 	add_tools (self, self->pages[2], LRG_EDITOR_GROUND_TOOL_CHARGE, LRG_EDITOR_GROUND_TOOL_WHEEL);
-	self->grids[1] = new_grid (self, self->pages[2], "ground-trial-settings", SET_CHARGE, SET_PASSES);
 	self->trial = add_to (self->pages[2], editor_rows_new (self->app, "ground-trial", "Nothing is tried", FALSE));
 	(void) add_to (new_row (self->pages[2]), editor_chip_new ("ground-drop", LRG_ICON_TRASH, "Drop It", on_drop, self));
+	self->grids[1] = new_grid (self, self->pages[2], "ground-trial-settings", SET_CHARGE, SET_PASSES);
 
 	row = new_row (self->pages[3]);
 	(void) add_to (row, editor_chip_new ("ground-create", LRG_ICON_PLUS, "Add", on_create, self));

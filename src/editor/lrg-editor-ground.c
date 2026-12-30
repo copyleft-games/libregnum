@@ -60,7 +60,7 @@ static const Item items[] = {
 	{ { "ground-yard", "Ground with Beds", "40 x 40 m of loam, with beds of sand, mud and gravel in it" }, "Ground", EDITOR_GROUND_TYPE ":size-x=40;size-z=40" },
 	{ { "ground-field", "Ground", "40 x 40 m of loam that gives" }, "Ground", EDITOR_GROUND_TYPE ":size-x=40;size-z=40" },
 	{ { NULL, NULL, NULL }, NULL, NULL },
-	{ { "ground-bed-sand", "Sand Bed", "0.4 m of sand on what lies there" }, "Sand Bed", BED ("sand") ";depth=0.4;blend=1.5" },
+	{ { "ground-bed-sand", "Sand Bed", "0.4 m of sand" }, "Sand Bed", BED ("sand") ";depth=0.4;blend=1.5" },
 	{ { "ground-bed-gravel", "Gravel Bed", "0.3 m of gravel" }, "Gravel Bed", BED ("gravel") ";depth=0.3;blend=1" },
 	{ { "ground-bed-loam", "Loam Bed", "0.5 m of loam" }, "Loam Bed", BED ("loam") ";depth=0.5;blend=1" },
 	{ { "ground-bed-clay", "Clay Bed", "0.5 m of clay" }, "Clay Bed", BED ("clay") ";depth=0.5;blend=1" },
