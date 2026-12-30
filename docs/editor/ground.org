@@ -1,0 +1,171 @@
+#+title: Ground in the Editor
+#+description: Create ground that gives, shape it with a brush, look into it, try charges and wheels, the Ground panel, the .rground file
+#+authors: Zach Podbielniak
+#+categories: libregnum editor ground
+
+* Ground in the Editor
+:PROPERTIES:
+:CUSTOM_ID: editor-ground
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:overview.org][Editor Module]]* > Ground
+#+end_quote
+
+Put [[file:../modules/ground/index.org][ground that gives]] into a level, shape it with a brush, see what lies under the pointer, and try how deep a wheel or a charge goes. Since 0.47.
+
+[[file:images/ground.png]]
+
+/A yard with beds of sand, mud and gravel, a bank, a heap and a ditch. The ring is the brush; beside it is what lies there./
+
+** Start
+:PROPERTIES:
+:CUSTOM_ID: editor-ground-start
+:END:
+1. Save the level once. What you shape becomes a file beside it.
+2. *Create > Ground > Ground with Beds*.
+3. *Tools > Ground > Dig*, and draw a ditch in the viewport with the left button.
+4. *Tools > Ground > Pour*, soil Sand, and hold the button: a heap.
+5. *Tools > Ground > Try a Wheel*, and drag across the ditch. Escape drops the rut.
+6. Save, and play.
+
+The same from the shell:
+
+#+begin_src bash
+lrgeditorctl ground create ground-yard
+lrgeditorctl ground stroke dig '[[-6,3],[-1,4]]' radius=1.2 depth=0.2
+lrgeditorctl ground stroke pour '[[5,-5]]' radius=0.8 strength=1 depth=1 soil=sand
+lrgeditorctl ground probe '[0,0]'
+lrgeditorctl ground try '[2,2]' charge=2 buried=0.4
+lrgeditorctl ground drop
+#+end_src
+
+** Add ground
+:PROPERTIES:
+:CUSTOM_ID: editor-ground-create
+:END:
+*Create > Ground*, *Add* on the page Ground of the panel, or =lrgeditorctl ground create KIND=.
+
+| Kind | |
+|------+-|
+| =ground-yard= | a =ground3d= with beds of sand, mud and gravel in it |
+| =ground-field= | a =ground3d= alone. When the level has a terrain it follows that |
+| =ground-bed-sand=, =-gravel=, =-loam=, =-clay=, =-mud=, =-snow= | a =ground-patch3d=, let into the ground. It brings a =ground3d= along when there is none |
+
+A level has one =ground3d=. The Inspector shows its properties with sliders, and presets for both components.
+
+** The brush
+:PROPERTIES:
+:CUSTOM_ID: editor-ground-brush
+:END:
+A tool selects the ground, and the left button is its. It is put away when you select something else, choose *Select*, or press Escape. Alt navigates as ever.
+
+| Tool | |
+|------+-|
+| Raise | lays soil on it, as firm as it is by nature |
+| Pour | lets loose soil fall, which runs into a heap |
+| Dig | takes soil away, down to the hard floor |
+| Flatten | as high as where the stroke began: what is above is pressed and taken away, what is below is filled with its own soil |
+| Smooth | evens out what lies side by side |
+| Paint | makes the top another soil, as thick as Depth, and leaves its height |
+| Restore | as its component and beds say |
+
+| Setting | |
+|---------+-|
+| Soil | what Raise, Pour and Paint lay |
+| Radius, Strength, Depth | how wide; how much of it one dab does; what a whole dab lays or takes, in metres |
+| Slides to rest | what is steeper than its soil can stand slides, while you paint and at the end of the stroke. Off, a wall stays as it was dug until something in the game touches it |
+
+| Key | |
+|-----+-|
+| Ctrl | Raise and Pour dig, Dig raises |
+| Shift | smooths |
+| =[= =]= | radius; with Shift, strength |
+| Escape | cancels the stroke; then drops what was tried; then puts the tool away |
+
+A stroke is one undo step. While the button is held in one place it goes on.
+
+** The file
+:PROPERTIES:
+:CUSTOM_ID: editor-ground-file
+:END:
+The first stroke gives =ground3d= the property =shaped=, a name such as =yard.rground=. The file is written beside the level when the level is saved, and holds only the columns that you shaped. A name that is taken is left alone; it becomes =yard-2.rground=. When the file cannot be written, the level is not saved either.
+
+- What is shaped is the nature of the ground. A reset in the game goes back to it, and the books begin with it.
+- Play uses what you see, saved or not.
+- *Tools > Ground > Clear Its Shape* takes the property away. Undo brings it back. The file stays on the disk.
+- Autosave does not hold strokes that were not saved.
+- Save As in the same folder gives two levels that share one file. In another folder it takes a copy along, and refuses when a different file has that name there.
+
+More in [[file:../modules/ground/index.org::#ground-shaped][shaped ground]].
+
+** The panel
+:PROPERTIES:
+:CUSTOM_ID: editor-ground-panel
+:END:
+On the right, a tab beside Terrain. *View > Panels > Ground*, or =lrgeditorctl ground show PAGE=.
+
+| Page | |
+|------+-|
+| Brush | the tools, the soil and the settings |
+| Here | what lies under the pointer: the layers from the top with thickness and density, the hard floor, the height, at which pressure it gives way, and how far a foot and the wheel of a car sink |
+| Try | [[#editor-ground-try][charges and wheels]] |
+| Ground | area, columns, memory now and when all of it was driven on, the file, the beds, and how much of each soil lies where it was shaped, now and before |
+| Check | [[#editor-ground-check][what will not work]]. A click goes there |
+
+[[file:images/ground-latte.png]]
+
+/What the ground is made of, and what it costs./
+
+What sinks is worked out for one plate on flat ground: a boot with 75 kg, and a tire with 350 kg at 2 bar. It is there to compare places. In mud a foot sinks less than you may think: by its [[file:../modules/ground/soils.org][numbers]] it holds up to about 70 kPa, and then hardly at all.
+
+*Outlines* shows where the ground and its beds end, each bed in the colour of its soil. A bed that is selected has a second line, where it is as thick as it gets.
+
+** Try something
+:PROPERTIES:
+:CUSTOM_ID: editor-ground-try
+:END:
+Nothing here changes the level, and there is nothing to undo. *Drop It*, Escape or the next stroke takes it away. A second try adds to the first.
+
+- *Charge*: a click fires so many kilograms of TNT, so deep under the surface.
+- *Wheel*: a drag rolls a wheel with that load, width and pressure from where you press to where you let go, as many times as Passes says.
+
+[[file:images/ground-try.png]]
+
+/Two kilograms, 0.4 m deep in the mud./
+
+Hole is the size of all that lies lower than before by more than half a centimetre, with places where a clod hit. The wheel only rolls: it does not drive, brake or steer, and has no tread. Clods and dust are not seen to fly; the clods that landed are there.
+
+** Check
+:PROPERTIES:
+:CUSTOM_ID: editor-ground-check
+:END:
+| Kind | |
+|------+-|
+| =none= | a bed without a =ground3d= in the level |
+| =second= | more than one =ground3d=: only the first counts |
+| =shape= | the file of =shaped= is missing, damaged, or made for another =cell=. The ground is there without it, and nothing can be shaped until that is put right or cleared. As a warning: some of what was shaped lies outside of the ground |
+| =terrain= | the terrain that it follows is not there, is turned, or cannot be read |
+| =off= | =materials:= of the project, the level or a node switches it off |
+| =bed= | a bed outside of the ground, or one without size or thickness |
+| =firm= | no thickness and no beds: nothing gives |
+| =drawn= | it is not drawn |
+| =cost= | many columns, and how much memory they would take |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: editor-ground-limits
+:END:
+- What was shaped stays at its place in the world when you move the =ground3d= along x or z.
+- To change =cell= after shaping, clear the shape first.
+- Ground that has [[file:../modules/ground/snow-and-water.org][weather]] is shaped as it is without it; what rain and frost do is not kept in the file.
+- A heap that is poured at the edge may run beyond it.
+- A click on the ground does not select it; choose it in the Hierarchy, or take a tool.
+- The first time that ground is drawn takes a moment, while the grain of its soils is made.
+- Views without light show the ground lit.
+- It follows a terrain that is a terrain node, not one that is only a =terrain3d= component.
+
+** From a program
+:PROPERTIES:
+:CUSTOM_ID: editor-ground-ipc
+:END:
+=ground.*= in the [[file:ipc-protocol.org::#ipc-ground][IPC protocol]], =lrgeditorctl ground= in [[file:lrgeditorctl.org::#verbs-ground][lrgeditorctl]], the =ground_*= tools over MCP, and the actions =ground.show=, =.check=, =.lines=, =.settle=, =.drop=, =.clear=, =.tool-TOOL=, =.soil-SOIL= and =.create-KIND=, which can have shortcuts.

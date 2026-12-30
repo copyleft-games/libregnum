@@ -22,6 +22,7 @@
 - [[file:blasts.org][Blasts]]: craters, their lips, and what flies out of them
 - [[file:snow-and-water.org][Snow and water]]: rain, mud, puddles, snow, ice and frost
 - [[file:drawing.org][Drawing]]: how ruts, prints and what flies from the wheels are drawn
+- [[file:../../editor/ground.org][In the editor]]: shape it with a brush, look into it, try charges and wheels
 
 ** Quick start
 :PROPERTIES:
@@ -77,6 +78,7 @@ One in a level. Its entity is the middle; it lies along the axes of the world an
 | =soil= | =sand=, =gravel=, =loam=, =clay=, =mud=, =snow= | =loam= | what lies everywhere |
 | =depth= | 0 to 50 m | 0.5 | how thick, over a hard floor; 0: only what patches bring |
 | =terrain= | | none | the name of an entity with a =terrain3d= that it follows |
+| =shaped= | | none | a =.rground= file beside the level with what was [[#ground-shaped][shaped]] |
 | =solid= | | true | whether it bears bodies. Wheels find it by its bodies, so without them it is only for your own code |
 | =drawn= | =none=, =touched=, =all= | =all= | how much of it is drawn, see [[file:drawing.org::#ground-drawing-level][in a level]] |
 | =prints= | | true | whether treads and tracks leave their pattern |
@@ -100,6 +102,51 @@ Another soil in a part of it. Patches are filled in and do not raise the ground:
 | =blend= | 0 to 4096 m | 1 | over which length inside its edge it runs out |
 
 A later patch lies on an earlier one. A place has four layers at most; what would be a fifth takes the place of the top one. They are read when the ground is made: moving one afterwards does nothing until =ground3d= is made anew.
+
+** Shaped ground
+:PROPERTIES:
+:CUSTOM_ID: ground-shaped
+:END:
+=shaped= names a file with heaps, ditches and soils that somebody made in the [[file:../../editor/ground.org][editor]]. It is loaded before the first step and counts as the nature of the ground: =lrg_ground_component_reset()= goes back to it, and the ledger begins with its masses. Without =shaped= the ground is what it was before 0.47, to the bit.
+
+The file holds only the columns that differ from what the component and its beds say, with all their layers. It is refused, with a warning, when a bit of it is wrong or when it was made for another =cell=; the ground is then there without it. Its columns have places in the world: they do not go along when the entity is moved along x or z. Their heights count from the ground around them, so they go along with a terrain that is raised.
+
+From code, with =LrgGroundShape= and =LrgGroundBrush=:
+
+#+begin_src c
+static gboolean
+make_a_ditch (LrgGround    *ground,
+              const gchar  *path,
+              GError      **error)
+{
+	g_autoptr(LrgGroundShape) shape = NULL;
+	LrgGroundBrush            brush;
+	guint                     i;
+
+	lrg_ground_brush_init (&brush);
+	brush.mode = LRG_GROUND_BRUSH_DIG;
+	brush.radius = 1.0;
+	brush.strength = 1.0;
+	brush.depth = 0.3;
+	for (i = 0; i < 10u; i++)
+		(void) lrg_ground_dab (ground, &brush, 0.5 * i, 0.0);
+	/* what is steep slides, 1/60 s at a time */
+	for (i = 0; i < 600u && lrg_ground_step (ground, 1.0 / 60.0); i++)
+		;
+	shape = lrg_ground_shape_new_from_ground (ground, error);
+	if (shape == NULL)
+		return FALSE;
+	/* from now on it is the nature of this ground */
+	return lrg_ground_set_shape (ground, shape, error) && lrg_ground_shape_save_to_file (shape, path, error);
+}
+#+end_src
+
+| Call | |
+|------+--|
+| =lrg_ground_dab()= | one dab of a brush: raise, pour, dig, flatten, smooth, paint, restore |
+| =lrg_ground_shape_new_from_ground()= | what differs from the cover now |
+| =lrg_ground_set_shape()= | makes that its nature, and forgets what was done to it since |
+| =lrg_ground_shape_save_to_file()=, =_new_from_file()= | a =.rground= file; the same shape gives the same bytes |
 
 ** Switching it off
 :PROPERTIES:
@@ -160,7 +207,7 @@ walk_on_it (void)
 :PROPERTIES:
 :CUSTOM_ID: ground-saving
 :END:
-The component is an =LrgSaveable= and an =LrgSimStateful=. Only touched tiles are written. A saved game without the ground loads into one with it (untouched), and the other way round.
+The component is an =LrgSaveable= and an =LrgSimStateful=. Only touched tiles are written. A saved game without the ground loads into one with it (untouched), and the other way round. One that was made with another =shaped= is refused.
 
 ** What it costs
 :PROPERTIES:
@@ -191,3 +238,4 @@ The component is an =LrgSaveable= and an =LrgSimStateful=. Only touched tiles ar
 | =no terrain is called ...= | =terrain= is the name of the entity, not a file |
 | a patch does nothing | it lies outside of the ground, is thinner than 1 mm, or came after the level began |
 | ruts are coarse | =cell= is wider than a third of the tire |
+| what was shaped is not there | the =.rground= file is missing or damaged, or =cell= was changed since; there is a warning that says which |

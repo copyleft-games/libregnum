@@ -656,6 +656,28 @@ Vehicles and roads of a level ([[file:vehicles.org][Vehicles]]; parameters in th
 | =vehicle drive [NODE] [throttle=0.6] [brake=0] [steer=0.1] [mode=drive]= | =vehicle.drive= |
 | =vehicle show [PAGE] [lines=false]= | =vehicle.show= |
 
+**** Ground
+:PROPERTIES:
+:CUSTOM_ID: verbs-ground
+:END:
+Ground that gives ([[file:ground.org][Ground]]; parameters in the [[file:ipc-protocol.org::#ipc-ground][IPC protocol]]). Since 0.47.
+
+| Command | Method |
+|---------+--------|
+| =ground info= | =ground.info= |
+| =ground probe [X,Z]= | =ground.probe= |
+| =ground problems= | =ground.problems= |
+| =ground items= | =ground.items= |
+| =ground create KIND [location=[x,y,z]]= | =ground.create= |
+| =ground presets [TYPE]= | =ground.presets= |
+| =ground preset NAME --node N= | =air.preset= |
+| =ground stroke MODE [[X,Z],...] [radius=1] [strength=0.5] [depth=0.1] [soil=sand] [height=Y] [settle=false]= | =ground.stroke= |
+| =ground clear= | =ground.clear= |
+| =ground try [X,Z] charge=KG [buried=0.3]= | =ground.try= |
+| =ground try [X,Z] to=[X,Z] load=KG [width=0.2] [pressure=2] [passes=1]= | =ground.try= |
+| =ground drop= | =ground.drop= |
+| =ground show [PAGE] [tool=dig] [soil=sand] [radius=1] [lines=false]= | =ground.show= |
+
 ** Life verbs
 :PROPERTIES:
 :CUSTOM_ID: verbs-life
