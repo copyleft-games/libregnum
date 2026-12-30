@@ -754,6 +754,8 @@ PUBLIC_HEADERS := \
 	src/ground/lrg-ground-weather.h \
 	src/automotive/lrg-car-state.h \
 	src/automotive/lrg-crumple.h \
+	src/automotive/lrg-tow-anchor.h \
+	src/automotive/lrg-tow-line.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
 	src/automotive/lrg-gauge-component.h \
@@ -2155,6 +2157,8 @@ SOURCES := \
 	src/automotive/lrg-car-crumple.c \
 	src/automotive/lrg-crumple.c \
 	src/automotive/lrg-crumple-look.c \
+	src/automotive/lrg-tow-anchor.c \
+	src/automotive/lrg-tow-line.c \
 	src/automotive/lrg-mesh-fine.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \
