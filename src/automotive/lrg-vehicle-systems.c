@@ -34,7 +34,8 @@ static const System systems[] = {
 	{ LRG_VEHICLE_SYSTEM_OIL, "vehicles: oil with pressure, lost or used up; off: there is always enough", "", FALSE, FALSE },
 	{ LRG_VEHICLE_SYSTEM_WEAR, "vehicles: clutch, pads, belts and engine wear; off: they last for ever", "", FALSE, FALSE },
 	{ LRG_VEHICLE_SYSTEM_CABIN, "vehicles: warmth and moisture in the cabin; off: no climate", "", FALSE, FALSE },
-	{ LRG_VEHICLE_SYSTEM_GLASS, "vehicles: fog, frost and rain on the panes; off: clear ones", "", FALSE, FALSE }
+	{ LRG_VEHICLE_SYSTEM_GLASS, "vehicles: fog, frost and rain on the panes; off: clear ones", "", FALSE, FALSE },
+	{ LRG_VEHICLE_SYSTEM_CRUMPLE, "vehicles: the body crumples in a crash and takes up its energy; off: it is stiff", "nothing while it drives, 1.5 ms a step for a car that crashes", FALSE, FALSE }
 };
 
 GType

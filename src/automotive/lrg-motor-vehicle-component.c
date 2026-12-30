@@ -29,6 +29,7 @@
 #include "../world3d/lrg-world3d.h"
 #include "../ground/lrg-ground-component.h"
 #include "../life/lrg-life-component.h"
+#include "lrg-car-crumple-private.h"
 #include "lrg-car-system-private.h"
 #include "lrg-drive-private.h"
 #include "lrg-motor-vehicle-component.h"
@@ -2123,4 +2124,18 @@ LrgDriveSurfaceComponent *
 lrg_drive_surface_component_new (void)
 {
 	return g_object_new (LRG_TYPE_DRIVE_SURFACE_COMPONENT, NULL);
+}
+
+LrgCrumple *
+lrg_motor_vehicle_component_get_crumple (LrgMotorVehicleComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), NULL);
+	return self->systems != NULL ? _lrg_car_crumple_get_frame (_lrg_car_systems_get (self->systems, LRG_VEHICLE_SYSTEM_CRUMPLE)) : NULL;
+}
+
+gboolean
+lrg_motor_vehicle_component_is_crashing (LrgMotorVehicleComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE_COMPONENT (self), FALSE);
+	return self->systems != NULL && _lrg_car_crumple_is_crashing (_lrg_car_systems_get (self->systems, LRG_VEHICLE_SYSTEM_CRUMPLE));
 }

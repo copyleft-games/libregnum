@@ -14,6 +14,7 @@
 
 #include "../core/lrg-detmath-private.h"
 #include "../replay/lrg-sim-stateful.h"
+#include "lrg-car-crumple-private.h"
 #include "lrg-car-system-private.h"
 
 /* of the names of a save, more than there will be */
@@ -22,6 +23,7 @@
 /* The rows, in the order that they are worked out: what gives current and heat comes
  * before what uses it. */
 static const LrgCarSystemClass *const rows[] = {
+	&_lrg_car_crumple_row,
 	NULL
 };
 

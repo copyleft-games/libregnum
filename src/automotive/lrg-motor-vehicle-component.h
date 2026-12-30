@@ -18,6 +18,7 @@
 
 #include "../lrg-version.h"
 #include "../ecs/lrg-component.h"
+#include "lrg-crumple.h"
 #include "lrg-car-state.h"
 #include "lrg-motor-vehicle.h"
 #include "lrg-motor-vehicle-def.h"
@@ -170,5 +171,29 @@ G_DECLARE_FINAL_TYPE (LrgDriveSurfaceComponent, lrg_drive_surface_component, LRG
  */
 LRG_AVAILABLE_IN_ALL
 LrgDriveSurfaceComponent * lrg_drive_surface_component_new (void);
+
+/**
+ * lrg_motor_vehicle_component_get_crumple:
+ * @self: an #LrgMotorVehicleComponent
+ *
+ * The frame that yields in a crash, to see how it is bent.  Do not step it: its crash does.
+ *
+ * Returns: (transfer none) (nullable): it, or %NULL while its system is off
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+LrgCrumple * lrg_motor_vehicle_component_get_crumple (LrgMotorVehicleComponent *self);
+
+/**
+ * lrg_motor_vehicle_component_is_crashing:
+ * @self: an #LrgMotorVehicleComponent
+ *
+ * Returns: whether its frame is bending now
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_component_is_crashing (LrgMotorVehicleComponent *self);
 
 G_END_DECLS

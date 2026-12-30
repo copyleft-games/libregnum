@@ -604,7 +604,7 @@ press (LrgCrumple    *self,
 static void
 touch (LrgCrumple            *self,
        const LrgCrumpleTouch *touches,
-       const LrgCrumpleBody  *others,
+       LrgCrumpleBody *const *others,
        const gdouble         *points,
        Sum                   *sums,
        gdouble                seconds,
@@ -625,7 +625,7 @@ touch (LrgCrumple            *self,
 		depth = node->radius - dot (way, is->normal);
 		if (depth <= 0.0)
 			continue;
-		speed_at (&others[is->body], node->p, relative);
+		speed_at (others[is->body], node->p, relative);
 		for (k = 0; k < 3; k++)
 			relative[k] = node->v[k] - relative[k];
 		up = press (self, node, depth, TOUCH * node->stiffness, is->friction, is->normal, relative, seconds, force);
@@ -634,7 +634,7 @@ touch (LrgCrumple            *self,
 		*all += up * seconds;
 		for (k = 0; k < 3; k++)
 			node->f[k] += force[k];
-		add_push (&sums[is->body], &others[is->body], node->p, force, -1.0);
+		add_push (&sums[is->body], others[is->body], node->p, force, -1.0);
 	}
 }
 
@@ -687,13 +687,14 @@ hold_off (LrgCrumple           *self,
 static void
 move_on (LrgCrumple     *self,
          LrgCrumpleBody *cell,
+         const Sum      *pushed,
          gdouble         seconds)
 {
 	const gdouble share = cell->inv_mass > 0.0 ? MAX (1.0 - self->loose * cell->inv_mass, 0.1) : 1.0;
 	Sum           sum;
 	guint         z, i, k;
 
-	memset (&sum, 0, sizeof sum);
+	sum = *pushed;
 	hold_off (self, cell, seconds, &sum);
 	for (z = 0; z < self->zones->len; z++)
 	{
@@ -857,13 +858,18 @@ _lrg_crumple_step_all (const CrumpleParty *parties,
                        guint               n_others,
                        gdouble             seconds)
 {
-	g_autofree Sum      *sums = g_new (Sum, MAX (n_others, 1u));
+	/* the other bodies, then the cells */
+	const guint          n_bodies = n_others + n_parties;
+	g_autofree Sum      *sums = g_new (Sum, n_bodies + 1);
+	g_autofree LrgCrumpleBody **bodies = g_new (LrgCrumpleBody *, n_bodies + 1);
 	g_autofree gdouble **points = g_new0 (gdouble *, MAX (n_parties, 1u));
 	g_autofree gdouble  *all = g_new0 (gdouble, MAX (n_parties, 1u));
 	g_autoptr(GArray)    couples = g_array_new (FALSE, FALSE, sizeof (Couple));
 	gdouble              pace = seconds, each;
 	guint                n, step, i, j, k, m;
 
+	for (i = 0; i < n_bodies; i++)
+		bodies[i] = i < n_others ? &others[i] : parties[i - n_others].cell;
 	for (i = 0; i < n_parties; i++)
 	{
 		LrgCrumple *self = parties[i].frame;
@@ -893,12 +899,12 @@ _lrg_crumple_step_all (const CrumpleParty *parties,
 
 	for (step = 0; step < n; step++)
 	{
-		memset (sums, 0, n_others * sizeof (Sum));
+		memset (sums, 0, n_bodies * sizeof (Sum));
 		for (i = 0; i < n_parties; i++)
 		{
 			pull (parties[i].frame, each);
 			if (parties[i].touches != NULL)
-				touch (parties[i].frame, parties[i].touches, others, points[i], sums, each, &all[i]);
+				touch (parties[i].frame, parties[i].touches, bodies, points[i], sums, each, &all[i]);
 		}
 		for (i = 0; i < couples->len; i++)
 		{
@@ -910,7 +916,7 @@ _lrg_crumple_step_all (const CrumpleParty *parties,
 			all[is->b] += both;
 		}
 		for (i = 0; i < n_parties; i++)
-			move_on (parties[i].frame, parties[i].cell, each);
+			move_on (parties[i].frame, parties[i].cell, &sums[n_others + i], each);
 		/* the surfaces go along with their bodies; they turn too little to matter */
 		for (i = 0; i < n_parties; i++)
 			for (m = 0; points[i] != NULL && m < parties[i].frame->nodes->len; m++)
@@ -918,7 +924,7 @@ _lrg_crumple_step_all (const CrumpleParty *parties,
 				{
 					gdouble goes[3];
 
-					speed_at (&others[parties[i].touches[m].body], points[i] + 3 * m, goes);
+					speed_at (bodies[parties[i].touches[m].body], points[i] + 3 * m, goes);
 					for (k = 0; k < 3; k++)
 						points[i][3 * m + k] += each * goes[k];
 				}
@@ -999,6 +1005,50 @@ lrg_crumple_reset (LrgCrumple *self)
 }
 
 /* ==== what it tells ==== */
+
+void
+_lrg_crumple_get_range (LrgCrumple *self,
+                        guint       zone,
+                        guint      *first,
+                        guint      *count)
+{
+	*first = ZONE (self, zone)->first;
+	*count = ZONE (self, zone)->n;
+}
+
+gboolean
+_lrg_crumple_get_facing (LrgCrumple *self,
+                         guint       node,
+                         gdouble    *out)
+{
+	guint z, k;
+
+	memset (out, 0, 3 * sizeof (gdouble));
+	if (NODE (self, node)->radius <= 0.0)
+		return FALSE;
+	for (z = 0; z < self->zones->len && node >= ZONE (self, z)->first + ZONE (self, z)->n; z++)
+		;
+	if (node >= ZONE (self, z)->outer)
+		memcpy (out, ZONE (self, z)->is.out, 3 * sizeof (gdouble));
+	else
+	{
+		/* the side of the zone that it is on; an edge takes the wider one */
+		const LrgCrumpleZone *is = &ZONE (self, z)->is;
+		const guint           along = is->out[0] != 0.0 ? 0 : is->out[1] != 0.0 ? 1 : 2;
+		const guint           axes[2] = { along == 0 ? 1 : 0, along == 2 ? 1 : 2 };
+
+		for (k = 2; k-- > 0;)
+		{
+			const gdouble off = NODE (self, node)->first[axes[k]] - is->base[axes[k]];
+
+			if (fabs (fabs (off) - 0.5 * is->across[k]) > 1e-6)
+				continue;
+			out[axes[k]] = off > 0.0 ? 1.0 : -1.0;
+			break;
+		}
+	}
+	return TRUE;
+}
 
 guint
 lrg_crumple_get_n_zones (LrgCrumple *self)
