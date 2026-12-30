@@ -31,6 +31,7 @@
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-hydraulics-component.h"
+#include "lrg-hydraulics-private.h"
 
 #define STATE_VERSION 1u
 #define BAR           1e5
@@ -265,6 +266,7 @@ struct _LrgHydraulicsComponent
 	LrgHydraulics    *circuit;
 	guint             pump;
 	guint             feed;
+	guint             relief;
 	GPtrArray        *cylinders;        /* borrowed; they are told when they leave */
 	GArray           *changes;          /* guint, @change of each */
 	gboolean          stale;
@@ -608,7 +610,7 @@ make_circuit (LrgHydraulicsComponent *self,
 	relief.to = from;
 	relief.area = MAX (pump.displacement * SHAFT / 60.0, 1e-6);
 	relief.opens = (gdouble) self->pressure * BAR;
-	(void) lrg_hydraulics_add_valve (self->circuit, &relief, NULL);
+	self->relief = lrg_hydraulics_add_valve (self->circuit, &relief, NULL);
 	for (i = 0; i < those->len; i++)
 	{
 		LrgCylinderComponent *is = g_ptr_array_index (those, i);
@@ -1141,6 +1143,36 @@ lrg_hydraulics_component_get_circuit (LrgHydraulicsComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_HYDRAULICS_COMPONENT (self), NULL);
 	return self->circuit;
+}
+
+gboolean
+_lrg_hydraulics_component_read_pump (LrgHydraulicsComponent *self,
+                                     HydraulicsPumpState    *out)
+{
+	LrgHydraulicReading now;
+	guint               i;
+
+	memset (out, 0, sizeof *out);
+	out->running = self->running;
+	out->most = 1e3 * (gdouble) self->power;
+	if (self->circuit == NULL)
+		return FALSE;
+	if (lrg_hydraulics_read (self->circuit, self->pump, &now))
+		out->watts = MAX (now.watts, 0.0);
+	if (lrg_hydraulics_read (self->circuit, self->relief, &now))
+		out->relief = MAX (now.heat, 0.0);
+	for (i = 0; i < self->cylinders->len; i++)
+	{
+		LrgCylinderComponent *is = g_ptr_array_index (self->cylinders, i);
+
+		if (is->lever == 0.0f)
+			continue;
+		out->asked = TRUE;
+		/* the side that it goes to */
+		if (is->owner == self && lrg_hydraulics_read (self->circuit, is->hose[is->lever > 0.0f ? 0 : 1], &now))
+			out->needs = MAX (out->needs, now.pressure);
+	}
+	return TRUE;
 }
 
 static void

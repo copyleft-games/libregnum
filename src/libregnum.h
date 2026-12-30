@@ -767,6 +767,7 @@
 #include "automotive/lrg-vehicle-sound-component.h"
 #include "automotive/lrg-hydraulic-sound.h"
 #include "automotive/lrg-track-sound.h"
+#include "automotive/lrg-machine-sound-component.h"
 #include "automotive/lrg-tire-marks-component.h"
 #include "automotive/lrg-tire-smoke-component.h"
 
