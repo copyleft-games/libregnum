@@ -1629,6 +1629,224 @@ test_progress_cancel (Fixture       *f,
 	g_assert_cmpuint (lrg_entity3d_get_n_children (lrg_world3d_get_root (world)), >, 0);
 }
 
+/* The steepest piece of a road over hills, 10 units at a time. */
+static gdouble
+steepest (gdouble most)
+{
+	g_autofree gchar        *line = g_strdup_printf ("lines:\n  - {kind: road, width: 6, ditch: 0, blend: 40, max-slope: %g, points: \"-450 0, 0 0, 450 0\"}\n", most);
+	g_autofree gchar        *text = g_strconcat ("type: landscape\nseed: 5\ncells: 512\ncell-size: 2\nhills: 90\nhill-size: 300\nrim: 0\n"
+	                                             "calm: 40\ncalm-border: 60\nfield-size: 0\nwoods: 0\n", line, NULL);
+	g_autoptr(GError)        error = NULL;
+	g_autoptr(LrgLandscape)  land = lrg_landscape_new_from_data (text, -1, &error);
+	g_autofree gfloat       *heights = NULL;
+	gfloat                   spacing = 0.0f;
+	guint                    n = 0, x;
+	gdouble                  found = 0.0;
+
+	g_assert_no_error (error);
+	heights = lrg_landscape_make_heights (land, &n, &spacing);
+	g_assert_cmpfloat (spacing, ==, 2.0f);
+	/* the flat middle stays flat */
+	g_assert_cmpfloat (fabsf (heights[(gsize) (n / 2) * n + n / 2]), <, 0.03f);
+	for (x = n / 2 - 210; x + 5 < n / 2 + 210; x++)
+		found = MAX (found, fabs (heights[(gsize) (n / 2) * n + x + 5] - heights[(gsize) (n / 2) * n + x]) / 10.0);
+	return found;
+}
+
+/* A road with max-slope cuts and fills. */
+static void
+test_max_slope (void)
+{
+	const gdouble as_it_is = steepest (0.0), eased = steepest (0.06);
+
+	g_test_message ("%.3f as the ground is, %.3f with 0.06", as_it_is, eased);
+	g_assert_cmpfloat (as_it_is, >, 0.1);
+	g_assert_cmpfloat (eased, <, 0.063);
+	g_assert_cmpfloat (eased, >, 0.05);
+}
+
+/* the height that a body would meet there */
+static gfloat
+hit_down (LrgWorld3D *world,
+          gfloat      x,
+          gfloat      z)
+{
+	const gfloat from[3] = { x, 90.0f, z }, down[3] = { 0.0f, -1.0f, 0.0f };
+	LrgRayHit    hit;
+
+	if (!lrg_dynamics_world_raycast (lrg_world3d_get_physics (world), from, down, 300.0f, 0xffffffffu, G_MAXUINT, &hit))
+		return NAN;
+	return hit.point[1];
+}
+
+/* Bodies meet what is seen: in the middle and far out, and on the seam between both. */
+static void
+test_solid (Fixture       *f,
+            gconstpointer  data)
+{
+	LrgLandscapeComponent *land = NULL;
+	g_autoptr(LrgWorld3D)  world = load (f, &land);
+	LrgEntity3D           *entity = lrg_component_get_entity (LRG_COMPONENT (land));
+	const gfloat           moved[3] = { 90.0f, 5.0f, 3.0f };
+	gfloat                 high;
+	gdouble                started;
+	guint                  i;
+
+	lrg_world3d_ensure_physics (world);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	/* not asked for: only a picture */
+	g_assert_true (isnan (hit_down (world, 130.0f, -25.0f)));
+	g_object_set (land, "solid", TRUE, NULL);
+	started = g_get_monotonic_time () / 1e3;
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_test_message ("its bodies took %.0f ms", g_get_monotonic_time () / 1e3 - started);
+	for (i = 0; i < 4000; i++)
+	{
+		const gfloat x = 100.0f - 480.0f + 0.2401f * i, z = 60.0f * sinf (0.01f * i);
+
+		g_assert_true (lrg_landscape_component_height_at (land, x, z, &high));
+		/* out there two flat triangles stand for a cell of 4 m */
+		g_assert_cmpfloat_with_epsilon (hit_down (world, x, z), high, fabsf (x - 100.0f) < 126.0f ? 0.03f : 0.5f);
+	}
+	/* it goes where its entity goes */
+	lrg_entity3d_set_position (entity, moved);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_true (lrg_landscape_component_height_at (land, 95.0f, 20.0f, &high));
+	g_assert_cmpfloat_with_epsilon (hit_down (world, 95.0f, 20.0f), high, 0.03f);
+	/* off, and out of the world */
+	lrg_component_set_enabled (LRG_COMPONENT (land), FALSE);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_true (isnan (hit_down (world, 95.0f, 20.0f)));
+	lrg_component_set_enabled (LRG_COMPONENT (land), TRUE);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_false (isnan (hit_down (world, 95.0f, 20.0f)));
+	g_assert_true (lrg_entity3d_remove_component (entity, LRG_COMPONENT (land)));
+	g_assert_true (isnan (hit_down (world, 95.0f, 20.0f)));
+}
+
+/* A field of soil in the middle of @world, which holds a solid landscape. */
+static LrgGroundComponent *
+add_ground (LrgWorld3D *world,
+            gfloat      x,
+            gfloat      z)
+{
+	g_autoptr(LrgEntity3D)        place = lrg_entity3d_new_with_name ("Bed");
+	g_autoptr(LrgGroundComponent) field = lrg_ground_component_new (16.0f, 8.0f);
+	const gfloat                  at[3] = { x, 0.0f, z };
+
+	lrg_entity3d_set_position (place, at);
+	g_object_set (field, "terrain", "Land", "soil", LRG_GROUND_SOIL_GRAVEL, "depth", 0.6f, NULL);
+	lrg_entity3d_add_component (place, LRG_COMPONENT (field));
+	lrg_world3d_add_entity (world, place);
+	return field;
+}
+
+/* Ground that gives lies in it as in a terrain: no seam, and a hole is a hole. */
+static void
+test_ground (Fixture       *f,
+             gconstpointer  data)
+{
+	const gfloat places[2][2] = { { 130.0f, -25.0f }, { 420.0f, 90.0f } };   /* in the middle, and far out */
+	guint        k, i;
+
+	for (k = 0; k < 2; k++)
+	{
+		LrgLandscapeComponent *land = NULL;
+		g_autoptr(LrgWorld3D)  world = load (f, &land);
+		LrgGroundComponent    *field;
+		LrgGround             *ground;
+		gfloat                 high = 0.0f;
+
+		lrg_world3d_ensure_physics (world);
+		g_object_set (land, "solid", TRUE, NULL);
+		field = add_ground (world, places[k][0], places[k][1]);
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		ground = lrg_ground_component_get_ground (field);
+		g_assert_nonnull (ground);
+		/* nothing falls through anywhere */
+		for (i = 0; i < 400; i++)
+		{
+			const gfloat x = places[k][0] - 15.0f + 0.0751f * i, z = places[k][1] + 7.0f * sinf (0.05f * i);
+
+			g_assert_true (lrg_landscape_component_height_at (land, x, z, &high));
+			g_assert_cmpfloat_with_epsilon (hit_down (world, x, z), high, k == 0 ? 0.06f : 0.5f);
+		}
+		high = hit_down (world, places[k][0], places[k][1]);
+		(void) lrg_ground_dig (ground, places[k][0], places[k][1], 0.8, high - 0.3, NULL);
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		g_assert_cmpfloat (hit_down (world, places[k][0], places[k][1]), <, high - 0.25f);
+		/* it goes, and the land is whole */
+		lrg_component_set_enabled (LRG_COMPONENT (field), FALSE);
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		g_assert_true (lrg_landscape_component_height_at (land, places[k][0], places[k][1], &high));
+		g_assert_cmpfloat_with_epsilon (hit_down (world, places[k][0], places[k][1]), high, k == 0 ? 0.02f : 0.5f);
+	}
+	/* beyond its edge there is nothing to lie in */
+	{
+		LrgLandscapeComponent *land = NULL;
+		g_autoptr(LrgWorld3D)  world = load (f, &land);
+
+		lrg_world3d_ensure_physics (world);
+		(void) add_ground (world, 610.0f, 0.0f);
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*does not reach so far*");
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		g_test_assert_expected_messages ();
+	}
+}
+
+/* Where that ground is drawn the land is not, nor its grass; without it the picture is as before. */
+static void
+test_ground_drawn (Fixture       *f,
+                   gconstpointer  data)
+{
+	const gfloat                  above[3] = { 130.0f, 40.0f, -24.5f }, down[3] = { 130.0f, 0.0f, -25.0f };
+	LrgLandscapeComponent        *land = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	g_autoptr(GrlRenderTexture)   a = NULL, b = NULL, c = NULL, e = NULL;
+	LrgGroundComponent           *field;
+	Image                         earlier, before, with, after;
+	gdouble                       grass[3], soil[3], beside[3];
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	world = load (f, &land);
+	lrg_world3d_ensure_physics (world);
+	renderer = lrg_world3d_renderer_new ();
+	e = draw (renderer, world, above, down, &earlier);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	a = draw (renderer, world, above, down, &before);
+	field = add_ground (world, 130.0f, -25.0f);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	b = draw (renderer, world, above, down, &with);
+	mean_of (&before, 150, 80, 170, 100, grass);
+	mean_of (&with, 150, 80, 170, 100, soil);
+	mean_of (&with, 150, 5, 170, 20, beside);
+	g_test_message ("grass %.0f %.0f %.0f, soil %.0f %.0f %.0f, beside %.0f %.0f %.0f", grass[0], grass[1], grass[2],
+	                soil[0], soil[1], soil[2], beside[0], beside[1], beside[2]);
+	g_assert_cmpfloat (grass[1] - soil[1], !=, 0.0);
+	/* gravel is grey, grass is not */
+	g_assert_cmpfloat (fabs (soil[1] - soil[2]) / soil[1], <, 0.5 * (grass[1] - grass[2]) / grass[1]);
+	g_assert_cmpfloat ((beside[1] - beside[2]) / beside[1], >, 0.6 * (grass[1] - grass[2]) / grass[1]);
+	g_assert_true (lrg_entity3d_remove_component (lrg_component_get_entity (LRG_COMPONENT (field)), LRG_COMPONENT (field)));
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	c = draw (renderer, world, above, down, &after);
+	/* the grass goes on moving meanwhile, as it does without */
+	g_test_message ("%.3f with it, %.3f after it, %.3f by itself", difference (&before, &with), difference (&before, &after), difference (&earlier, &before));
+	g_assert_cmpfloat (difference (&before, &after), <, 1.5 * difference (&earlier, &before) + 0.02);
+	UnloadImage (earlier);
+	UnloadImage (before);
+	UnloadImage (with);
+	UnloadImage (after);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1652,6 +1870,7 @@ main (int   argc,
 	g_test_add_func ("/landscape/tree/picture", test_tree_picture);
 	g_test_add_func ("/landscape/heights", test_heights);
 	g_test_add_func ("/landscape/mistakes", test_mistakes);
+	g_test_add_func ("/landscape/max-slope", test_max_slope);
 	g_test_add ("/landscape/save", Fixture, NULL, set_up, test_save, tear_down);
 	g_test_add ("/landscape/component", Fixture, NULL, set_up, test_component, tear_down);
 	g_test_add ("/landscape/nowhere", Fixture, NULL, set_up, test_nowhere, tear_down);
@@ -1673,6 +1892,9 @@ main (int   argc,
 	g_test_add ("/landscape/gpu/mirror-nearest", Fixture, NULL, set_up, test_mirror_nearest, tear_down);
 	g_test_add ("/landscape/gpu/draw", Fixture, NULL, set_up, test_draw, tear_down);
 	g_test_add ("/landscape/gpu/gust", Fixture, NULL, set_up, test_gust, tear_down);
+	g_test_add ("/landscape/solid", Fixture, NULL, set_up, test_solid, tear_down);
+	g_test_add ("/landscape/ground", Fixture, NULL, set_up, test_ground, tear_down);
+	g_test_add ("/landscape/gpu/ground", Fixture, NULL, set_up, test_ground_drawn, tear_down);
 	g_test_add ("/landscape/trace", Fixture, NULL, set_up, test_trace, tear_down);
 	g_test_add ("/landscape/trace-memory", Fixture, NULL, set_up, test_trace_memory, tear_down);
 	g_test_add ("/landscape/made", Fixture, NULL, set_up, test_made, tear_down);

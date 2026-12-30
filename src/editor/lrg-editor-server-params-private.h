@@ -111,6 +111,7 @@ sp_int (JsonObject   *p,
 	return TRUE;
 }
 
+/* "on" and "off" are as good: that is what one types at a shell */
 static inline gboolean
 sp_bool (JsonObject   *p,
          const gchar  *key,
@@ -122,6 +123,12 @@ sp_bool (JsonObject   *p,
 	if (!sp_has (p, key))
 		return TRUE;
 	n = json_object_get_member (p, key);
+	if (JSON_NODE_HOLDS_VALUE (n) && json_node_get_value_type (n) == G_TYPE_STRING &&
+	    (g_str_equal (json_node_get_string (n), "on") || g_str_equal (json_node_get_string (n), "off")))
+	{
+		*inout = g_str_equal (json_node_get_string (n), "on");
+		return TRUE;
+	}
 	if (!JSON_NODE_HOLDS_VALUE (n) || json_node_get_value_type (n) != G_TYPE_BOOLEAN)
 		return sp_bad (error, key, "true or false");
 	*inout = json_node_get_boolean (n);

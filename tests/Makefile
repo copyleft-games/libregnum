@@ -277,6 +277,20 @@ TEST_SOURCES := \
 	test-drive-aids.c \
 	test-motor-vehicle.c \
 	test-motor-vehicle-def.c \
+	test-car-systems.c \
+	test-gauges.c \
+	test-car-electrics.c \
+	test-car-lamp.c \
+	test-car-cooling.c \
+	test-car-oil.c \
+	test-car-wear.c \
+	test-car-exhaust.c \
+	test-car-brakes.c \
+	test-car-faults.c \
+	test-tire-air.c \
+	test-car-cabin.c \
+	test-glass-pane.c \
+	test-car-glass.c \
 	test-motor-vehicle-level.c \
 	test-vehicle-sound.c \
 	test-machine-sound.c \

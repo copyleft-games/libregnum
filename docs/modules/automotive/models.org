@@ -45,9 +45,9 @@ A vehicle is drawn by a prefab whose nodes have names that the engine and your g
 | =door-left=, =door-right= | the front edge | about Y, left negative and right positive opens it; carries its pane and its mirror |
 | =wiper-left=, =wiper-right= | the spindle | about its own Y, negative sweeps up |
 | =bumper-front=, =bumper-rear= | its middle | falls off |
-| =windscreen=, =side-window-*=, =door-window-*=, =rear-window= | the pane | each pane breaks by itself |
-| =gauge-speed=, =gauge-revs=, =gauge-fuel=, =gauge-water= | middle of the dial | blank discs; +Y looks at the driver, +X is up |
-| =headlamp-*=, =daylight-*=, =indicator-front-*= | the lamp | =on= of the =lamp3d= of the node |
+| =windscreen=, =side-window-*=, =door-window-*=, =rear-window= | the pane | each pane breaks by itself; =car-glass3d= on it draws [[file:cabin-and-glass.org][fog, frost and rain]] |
+| =gauge-speed=, =gauge-revs=, =gauge-fuel=, =gauge-water= | middle of the dial | each has a [[file:gauges.org][=gauge3d=]]; +Y looks at the driver, +X is up |
+| =headlamp-*=, =headlamp-high-*=, =daylight-*=, =indicator-front-*= | the lamp | the =car-lamp3d= of the node follows the switches of the car: =low=, =high=, =side=, =left= or =right=; =on= of its =lamp3d= lights it by hand |
 | =tail-lamp-*=, =brake-lamp-*=, =reversing-lamp-*=, =indicator-rear-*= | the lamp | the same |
 | =seat-left=, =seat-right=, =driver= | the hips | =driver= has no mesh: it is where somebody sits |
 | =exhaust= | the end of the pipe | +X is the way the gas goes |
@@ -171,7 +171,7 @@ back_on_the_road (LrgMotorVehicle *vehicle)
 | =track-left=, =track-right= | empty: the shoes of a chain go here |
 | =sprocket-*=, =idler-*=, =roller-*-1=, =carrier-*-1= and so on | roll about Z |
 | =cab=, =door-left=, =seat=, =driver=, =lever-left=, =lever-right= | the cab; =driver= has no mesh |
-| =gauge-screen= | a blank screen |
+| =gauge-screen= | the screen; =gauge-machine= on it is the [[file:gauges.org][=gauge3d=]] with speed, pressure and lean |
 | =lamp-*=, =beacon= | lamps with a =lamp3d= |
 | =exhaust= | the end of the pipe |
 | bulldozer: =push-frame= > =blade=, =ripper= | what digs |

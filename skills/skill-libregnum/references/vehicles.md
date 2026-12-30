@@ -33,6 +33,10 @@ lrgeditorctl run play.start
 lrgeditorctl vehicle drive hatchback throttle=0.6 steer=0.1   # stays until it is set again
 lrgeditorctl vehicle state hatchback                          # speed, revs, gear, load and slip of each wheel
 lrgeditorctl vehicle drive hatchback throttle=0 brake=1
+lrgeditorctl vehicle drive hatchback lights=low wipers=2 horn=on
+lrgeditorctl vehicle fault hatchback                          # what is broken, and all that can break
+lrgeditorctl vehicle fault hatchback brakes/front-left amount=0.6
+lrgeditorctl vehicle fault hatchback repair=on
 lrgeditorctl run play.stop
 ```
 

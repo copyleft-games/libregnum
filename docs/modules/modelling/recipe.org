@@ -24,7 +24,8 @@ displace: 1                 # the relief as deep as the texture says
 | =shape= or =mesh= | | the file to start from, relative to this one |
 | =cell-size= | 0 | size of the triangles of a shape; 0 is a 96th of its longest side |
 | =uv-size= | 0 | texture coordinates for a picture that repeats every so many units, laid on from the six sides of a box: bricks on a wall made as a shape. Materials, colours and layers stay. 0 leaves the coordinates alone |
-| =simplify= | 0 | how far the surface may move to save triangles; flat parts then have few. 0 keeps them all. Not for glass and polished metal, whose reflections show large triangles |
+| =simplify= | 0 | how far the surface may move to save triangles; flat parts then have few. 0 keeps them all. Glass, paint and polished metal show large triangles in what they mirror: keep all, or set =simplify-shading= |
+| =simplify-shading= | 0 | how many degrees the shading may be off after =simplify= (0.48). 2 keeps paint free of creases beside its rounded edges, for more triangles. 0 does not look at it |
 | =sharp= | no | keep the hard edges of the shape |
 | =crease= | 0 | degrees between two triangles from which on their edge is a hard line in the shading; 0 keeps the normals of the shape. 30 gives panes and boxes flat reflections up to their rims |
 | =subdivide=, =smooth= | 0 | rounds of subdivision, each with four times the triangles; smoothing passes |

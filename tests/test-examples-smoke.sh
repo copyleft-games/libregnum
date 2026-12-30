@@ -76,6 +76,8 @@ CASES=(
 	'cushions|--license|'
 	'springs|--license|'
 	'corner-drift|--self-test||examples'
+	'winter-start|--self-test||examples'
+	'brake-failure|--self-test||examples'
 	'drag-race|--self-test||examples'
 	'offroad-run|--self-test||examples'
 	'bulldozer|--self-test||examples'

@@ -1,0 +1,221 @@
+#+title: Gauges
+#+description: Dials, bars, numbers and warning lamps for a dashboard in a level and for a HUD
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T03:00:00-05:00
+#+updated: 2026-12-30T03:00:00-05:00
+#+version: 0.1
+
+* Gauges
+:PROPERTIES:
+:CUSTOM_ID: gauges
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Gauges
+#+end_quote
+
+A gauge is a needle that follows a number, and a picture of it. The same gauge works on a screen and on the dashboard of a car in a level. It shows what a car reads at that moment, or a number that your game gives it. Since 0.48.
+
+[[file:images/gauges.png]]
+
+From top to bottom: =classic=, =modern=, =digital=, =rally=, =truck=.
+
+| Class | |
+|-------+-|
+| =LrgGauge= | one gauge |
+| =LrgGaugeSet= | gauges with places, by hand or from a =.gauges.yaml= |
+| =LrgGaugePanel= | a widget with a set, for a HUD on an =LrgCanvas= |
+| =LrgGaugeComponent=, =gauge3d= | a set or one gauge on a dashboard in a level |
+
+No system has to be on for them. A system that is off leaves in the reading what is usual for a car that is well: 14.2 V while the engine runs, 90 °C of water. See [[file:systems.org][What is simulated]].
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: gauges-start
+:END:
+The cars that come with the engine have working dials. In a car of your own, put a =gauge3d= on the node of each dial:
+
+[[file:images/dashboard.png]]
+
+#+begin_src yaml
+- name: gauge-speed
+  transform: {location: [0.63, 0.94, -0.30], rotation: [0, 0, 1.45]}
+  components:
+    - {type: gauge3d, props: {shows: speed, style: classic, most: 280, major: 40, width: 0.092, height: 0.092}}
+#+end_src
+
+A HUD without widgets, drawn after the level:
+
+#+begin_src c
+static void
+draw_hud (LrgGaugeSet              *gauges,
+          LrgPaintList             *list,
+          LrgMotorVehicleComponent *car,
+          gdouble                   seconds)
+{
+    LrgCarReading now;
+
+    if (lrg_motor_vehicle_component_read_car (car, &now))
+        lrg_gauge_set_set_reading (gauges, &now);
+    lrg_gauge_set_step (gauges, seconds);
+    lrg_paint_list_clear (list);
+    lrg_gauge_set_paint (gauges, list, 560.0f, 800.0f, 800.0f, 260.0f);
+    lrg_paint_renderer_render (lrg_paint_renderer_get_default (), list);
+}
+#+end_src
+
+With widgets, give the set to an =LrgGaugePanel= and add that to a canvas: the canvas moves the needles and paints. Only the reading is yours to give, each frame.
+
+#+begin_src c
+g_autoptr(GError)      error = NULL;
+g_autoptr(LrgGaugeSet) gauges = lrg_gauge_set_new_from_file ("data/vehicles/gauges/rally.gauges.yaml", &error);
+LrgGaugePanel         *panel = lrg_gauge_panel_new (gauges);
+
+lrg_widget_set_width (LRG_WIDGET (panel), 700.0f);
+lrg_widget_set_height (LRG_WIDGET (panel), 250.0f);
+#+end_src
+
+** What a gauge shows
+:PROPERTIES:
+:CUSTOM_ID: gauges-shows
+:END:
+The numbers are those of =LrgCarReading=. A gauge multiplies them by its =scale= and adds its =offset=.
+
+| =shows= | The reading | As usual shown |
+|---------+-------------+----------------|
+| =value= | what =lrg_gauge_set_value()= says | 0 to 100 |
+| =speed= | m/s as the driven wheels have it | 0 to 220 km/h |
+| =rpm= | turns a minute | 0 to 7 thousand; =gauge3d= makes it fit the engine |
+| =fuel= | 0 to 1 of the tank, or of the battery of an electric car | E to F |
+| =coolant= | °C | C to H, 50 to 130 |
+| =oil-pressure= | kPa | 0 to 8 bar |
+| =oil-temperature= | °C | 40 to 160 |
+| =volts= | V | 10 to 16 |
+| =amps= | A into the battery | -60 to 60 |
+| =boost= | kPa above the air | 0 to 2 bar |
+| =tire-pressure= | kPa in the tire with the least | 0 to 4 bar |
+| =brake-pressure= | kPa in the first circuit | 0 to 120 bar |
+| =brake-air= | kPa in the tanks of air brakes | 0 to 12 bar |
+| =brake-heat= | °C of the hottest disc | 0 to 800 |
+| =gear= | -1, 0 and up | R, N, 1 and up |
+| =pitch= | degrees that the nose is up | -40 to 40 |
+| =roll= | degrees that it leans to the right | -40 to 40 |
+| =power= | kW from the battery of an electric car | -50 to 150 |
+| =hydraulics= | kPa behind the pump of a [[file:../machine/hydraulics.org][=hydraulics3d=]] | 0 to 400 bar |
+| =cabin-temperature=, =outside-temperature= | °C | a dial |
+| =odometer= | m | km as a number |
+| =warnings= | the bits of =LrgCarWarning= | nine lamps |
+| =lamps= | indicators, high and low beam | four lamps |
+
+mph is =scale: 2.237, unit: mph=; °F is =scale: 1.8, offset: 32=; psi is =scale: 0.145=.
+
+** =.gauges.yaml=
+:PROPERTIES:
+:CUSTOM_ID: gauges-file
+:END:
+#+begin_src yaml
+size: [8, 4]
+style: rally
+back: [0.02, 0.02, 0.02, 0.9]
+corner: 0.3
+gauges:
+  - {name: revs, shows: rpm, at: [0, 0, 4, 4], most: 9, red_above: 8.2}
+  - {name: speed, shows: speed, shape: number, at: [4.2, 0.2, 3.6, 2.2], scale: 2.237, unit: mph}
+  - {name: warnings, shows: warnings, at: [4.2, 2.6, 3.6, 1.2]}
+#+end_src
+
+| Key | |
+|-----+-|
+| =size= | width and height of the whole, in units of your own; required |
+| =style= | of all gauges that do not name one: =classic=, =modern=, =digital=, =rally=, =truck= |
+| =back= | red, green, blue and how dense, 0 to 1: a plate behind them; without it there is none |
+| =corner= | the radius of the corners of that plate, in units |
+| =gauges= | 1 to 64 of them; required |
+
+Each gauge:
+
+| Key | Default | |
+|-----+---------+-|
+| =shows= | | see [[#gauges-shows][above]]; required |
+| =at= | | left, upper, width and height, in units; required |
+| =name= | | for =lrg_gauge_set_find()= |
+| =style= | that of the set | |
+| =shape= | by what it shows | =round=, =bar=, =number=, =icons=; the last only for lamps and warnings |
+| =scale=, =offset= | by what it shows | from the reading to what is shown |
+| =least=, =most= | by what it shows | the ends of the scale, as shown |
+| =red_below=, =red_above= | by what it shows | where red begins, as shown |
+| =major= | some eight numbers | from number to number |
+| =minor= | 4 | parts between two numbers, 1 to 20 |
+| =start=, =sweep= | -135, 270 | degrees clockwise from the top; a negative =sweep= goes the other way |
+| =digits= | 0 | after the point, 0 to 3 |
+| =lag= | 0.15 | s until the needle is nearly there; 2 for fuel, which swims |
+| =unit= | by what it shows | a word of at most 15 bytes |
+| =ends= | | two words in place of the first and last number, 7 bytes each |
+
+An unknown key is an error that names the gauge. Seven sets come with the engine, in =vehicles/gauges=: =street=, =modern=, =digital=, =rally=, =truck=, =offroad=, and =machine= for bulldozers and excavators.
+
+** =gauge3d=
+:PROPERTIES:
+:CUSTOM_ID: gauges-component
+:END:
+It belongs to the =motor-vehicle3d= on its entity or on the nearest one above. Without one it reads a machine: the speed from the nearest =track-drive3d= above, the pressure from its =hydraulics3d=, and how it leans. It lies in the plane of X and Z, is seen from +Y, and +X is up in its picture.
+
+| Property | Range | Default | |
+|----------+-------+---------+-|
+| =file= | | | a =.gauges.yaml=, or the name of one in =vehicles/gauges=; it says all, and what follows up to =scale= is not used |
+| =gauge= | | | one gauge of the file, by name; empty for all |
+| =shows= | | =speed= | see [[#gauges-shows][above]] |
+| =style= | | =classic= | |
+| =shape= | | =round= | =round= takes what is usual for what it shows |
+| =unit= | | | the word on it; unset takes the usual one |
+| =least=, =most= | -1e6 to 1e6 | 0 | the ends of the scale; =most= not above =least= takes the usual ones |
+| =red-below=, =red-above= | -1e6 to 1e6 | 0 | 0 takes the usual ones |
+| =major= | 0 to 1e6 | 0 | 0 divides the scale by itself |
+| =scale= | -1e6 to 1e6 | 0 | 0 takes the usual one |
+| =width=, =height= | 0.001 to 100 | 0.1 | m |
+| =lift= | -1 to 1 | 0 | m above the origin, to lie on something |
+| =pixels= | 16 to 4096 | 512 | of the longer side of its picture |
+| =glow= | 0 to 20 | 1 | how brightly its lamps shine |
+
+A rev counter fits the engine: it ends a little after the rev limit and is red from there on.
+
+=classic=, =rally= and =truck= are printed dials. The light around them shows them by day, and lamps behind them by night, when the side lights are on. =modern= and =digital= are screens: they shine by themselves, less at night, and are dark without ignition or below 7 V. Without ignition the needles fall back; the speedometer goes on.
+
+=lrg_gauge_component_get_set()= gives its gauges, for a dial that shows a =value= of the game. They are others after a property was changed.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: gauges-cost
+:END:
+- A picture is painted anew only when a needle has moved by a third of a degree, a digit has changed, or the light has, and only when the dial was to be drawn in the last picture.
+- One dial of 512 pixels takes 1.4 MB of texture with its smaller copies.
+- Nothing of it is in a save, in the state of a simulation or on the net: a car with a dashboard has the same state as one without, to the bit (=tests/test-gauges.c=).
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: gauges-limits
+:END:
+- The text uses the system's sans-serif font (=lrg_paint_font_get_system_default()=), so dials differ a little from machine to machine.
+- Needles are flat on their face and throw no shadow on it but a painted one.
+- The usual ranges, the lags and the limits of red are guesses from what cars have, not from one car.
+
+** When something is wrong
+:PROPERTIES:
+:CUSTOM_ID: gauges-trouble
+:END:
+| | |
+|-+-|
+| nothing is seen | +Y of the entity must look at the camera; the dial has no back. Give it some =lift= when it lies in a face |
+| it stands on its side | +X of the entity is up |
+| =gauge3d: ...= in the log | the file is not found or wrong; the line says where |
+| the needle rests at its lower end | there is neither a =motor-vehicle3d= nor a machine above it, or the ignition is off |
+| it is blurred from nearby | more =pixels= |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: gauges-see
+:END:
+- [[file:../../guides/dashboard.org][Build a dashboard]], step by step
+- [[file:component.org][Vehicles in a level]]
+- [[file:models.org][Models of vehicles]]
+- [[file:../../guides/build-a-vehicle.org][Build a vehicle]]

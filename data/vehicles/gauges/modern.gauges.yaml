@@ -1,0 +1,10 @@
+# A slim HUD: a ring for the revs with the gear in it, the speed as a number.
+size: [12, 4]
+style: modern
+gauges:
+  - {name: revs, shows: rpm, at: [0, 0, 4, 4]}
+  - {name: gear, shows: gear, at: [4.2, 0.5, 1.2, 1.6]}
+  - {name: speed, shows: speed, shape: number, at: [5.6, 0.5, 3.0, 1.6]}
+  - {name: fuel, shows: fuel, shape: bar, at: [4.2, 2.3, 4.4, 1.0]}
+  - {name: lamps, shows: lamps, at: [8.8, 0.5, 3.2, 0.8]}
+  - {name: warnings, shows: warnings, at: [8.8, 1.4, 3.2, 1.9]}

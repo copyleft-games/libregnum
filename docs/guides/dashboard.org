@@ -1,0 +1,153 @@
+#+title: Build a dashboard
+#+description: Dials in a car of your own, a HUD on the screen, and gauges for numbers of your game
+#+authors: Zach Podbielniak
+#+categories: libregnum guides automotive
+#+created: 2026-12-30T04:00:00-05:00
+#+updated: 2026-12-30T04:00:00-05:00
+#+version: 0.48
+
+* Build a dashboard
+:PROPERTIES:
+:CUSTOM_ID: dashboard
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > Build a dashboard
+#+end_quote
+
+Dials that show what a car really does, in its cabin and on the screen. You need a car that drives: one that comes with the engine, or your own from [[file:build-a-vehicle.org][Build a vehicle]]. The file and the level of this page are read by =tests/test-gauges.c=.
+
+** 1. One dial
+:PROPERTIES:
+:CUSTOM_ID: dashboard-one
+:END:
+A dial is a flat disc on an entity below the car. It is seen from its +Y, and +X is up on it. In a car +X is ahead, so the disc has to be tipped up towards the driver: =rotation: [0, 0, 1.45]= does that and leans it back a little, as real ones do.
+
+#+begin_src yaml :load level
+- name: Ground
+  transform: {location: [0, -0.5, 0]}
+  physics: {body: static, shapes: [{kind: box, half_extents: [200, 0.5, 200]}]}
+- name: Car
+  components:
+    - {type: rigid-body3d, props: {body-kind: dynamic}}
+    - {type: collider3d, props: {kind: box, half-extent-x: 1.8, half-extent-y: 0.3, half-extent-z: 0.75, offset-y: 0.7}}
+    - {type: motor-vehicle3d, props: {vehicle-path: hatchback}}
+  children:
+    - name: dial-revs
+      transform: {location: [0.62, 0.95, -0.46], rotation: [0, 0, 1.45]}
+      components: [{type: gauge3d, props: {shows: rpm, style: classic, width: 0.10, height: 0.10}}]
+    - name: dial-speed
+      transform: {location: [0.62, 0.95, -0.34], rotation: [0, 0, 1.45]}
+      components: [{type: gauge3d, props: {shows: speed, style: classic, most: 240, width: 0.10, height: 0.10}}]
+#+end_src
+
+The rev counter needs no numbers: it takes the rev limit of the engine. The speedometer does, for the engine does not know what is printed on yours.
+
+** 2. A whole cluster
+:PROPERTIES:
+:CUSTOM_ID: dashboard-cluster
+:END:
+A screen with several gauges is one entity with one file. Save this as =vehicles/gauges/mine.gauges.yaml= below your data folder:
+
+#+begin_src yaml
+size: [12, 5]
+style: modern
+back: [0.01, 0.01, 0.015, 1]
+corner: 0.3
+gauges:
+  - {name: revs, shows: rpm, at: [0.2, 0.2, 4.6, 4.6]}
+  - {name: speed, shows: speed, at: [7.2, 0.2, 4.6, 4.6], most: 240}
+  - {name: gear, shows: gear, at: [5.2, 0.4, 1.6, 1.8]}
+  - {name: fuel, shows: fuel, shape: bar, at: [4.9, 2.6, 2.2, 0.8]}
+  - {name: warnings, shows: warnings, at: [4.7, 3.8, 2.6, 0.9]}
+#+end_src
+
+=size= is in units that you choose, and =at= is in the same. Show it with ={type: gauge3d, props: {file: mine, width: 0.36, height: 0.15}}=. Keep =width= to =height= as in =size=, or the picture has a border.
+
+** 3. On the screen
+:PROPERTIES:
+:CUSTOM_ID: dashboard-hud
+:END:
+The same file makes a HUD. Paint it after the level is drawn:
+
+#+begin_src c
+static LrgGaugeSet  *gauges;
+static LrgPaintList *list;
+
+static void
+open_hud (const gchar *path)
+{
+	g_autoptr(GError) error = NULL;
+
+	gauges = lrg_gauge_set_new_from_file (path, &error);
+	if (gauges == NULL)
+		g_printerr ("%s\n", error->message);
+	list = lrg_paint_list_new ();
+}
+
+static void
+draw_hud (LrgMotorVehicleComponent *car,
+          gdouble                   seconds)
+{
+	LrgCarReading now;
+
+	if (gauges == NULL)
+		return;
+	if (lrg_motor_vehicle_component_read_car (car, &now))
+		lrg_gauge_set_set_reading (gauges, &now);
+	lrg_gauge_set_step (gauges, seconds);
+	lrg_paint_list_clear (list);
+	lrg_gauge_set_paint (gauges, list, 1300.0f, 830.0f, 580.0f, 240.0f);
+	lrg_paint_renderer_render (lrg_paint_renderer_get_default (), list);
+}
+#+end_src
+
+A game that has its screens as widgets takes an =LrgGaugePanel= and leaves stepping and painting to the canvas.
+
+** 4. A number of your own
+:PROPERTIES:
+:CUSTOM_ID: dashboard-value
+:END:
+A gauge with =shows: value= shows what you give it: heat of a boiler, oxygen, how angry the police are.
+
+#+begin_src c
+static void
+show_oxygen (LrgGaugeSet *set,
+             gdouble      left)
+{
+	LrgGauge *gauge = lrg_gauge_set_find (set, "oxygen");
+
+	if (gauge != NULL)
+		lrg_gauge_set_value (gauge, left);
+}
+#+end_src
+
+With ={name: oxygen, shows: value, scale: 100, most: 100, red_below: 20, unit: OXYGEN %, at: [0, 0, 3, 3]}= in the file, 0.35 is shown as 35.
+
+** 5. Make it more real
+:PROPERTIES:
+:CUSTOM_ID: dashboard-more
+:END:
+Each of these is a switch, and a dashboard works without all of them: ={type: material-parts3d, props: {parts: "car-electric, cooling, oil"}}= beside the =motor-vehicle3d=.
+
+| Switch | What the dials do then |
+|--------+------------------------|
+| none | revs, speed, gear and fuel are those of the car; the others show a car that is well |
+| =fuel= | the needle sinks |
+| =car-electric= | the voltmeter dips when it is started, and dials grow dark with a weak battery |
+| =cooling= | water is cold at first, and red when a radiator leaks |
+| =oil= | pressure comes with the revs, and is gone with the oil |
+| =tire-air= | the tire with the least is shown |
+
+** When something is wrong
+:PROPERTIES:
+:CUSTOM_ID: dashboard-trouble
+:END:
+See [[file:../modules/automotive/gauges.org::#gauges-trouble][the table of the module]].
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: dashboard-see
+:END:
+- [[file:../modules/automotive/gauges.org][Gauges]]: all that they show, all keys and properties
+- [[file:../modules/automotive/systems.org][What is simulated]]
+- [[file:build-a-vehicle.org][Build a vehicle]]

@@ -211,9 +211,9 @@ void lrg_ground_renderer_set_rain (LrgGroundRenderer *self,
  * @half_x: half its length, m; 0: there is none
  * @half_z: half its width, m
  *
- * Within the rectangle, made larger to whole tiles, all of the ground is drawn, touched or
- * not.  So nothing else has to be drawn there.  It takes 45 kB a tile and at most 4096
- * tiles; more than that is cut off.
+ * Within the rectangle all of the ground is drawn, touched or not.  So nothing else has to
+ * be drawn there.  It takes 45 kB for each tile that it reaches and at most 4096 tiles; more
+ * than that is cut off.  Before 0.48 the tiles at its edge were drawn as a whole.
  *
  * Since: 0.47
  */
@@ -409,7 +409,7 @@ guint lrg_ground_renderer_get_n_tiles (LrgGroundRenderer *self);
  * @index: which, in the order of z and then x
  * @out_column: (out) (optional): the number of its first column along x
  * @out_row: (out) (optional): the same along z
- * @out_whole: (out) (optional): whether all of it is drawn: it is in the field.  Else it is
+ * @out_whole: (out) (optional): whether all of it is drawn: all of it is in the field.  Else it is
  *   drawn only where something was done to it, and a little beyond
  *
  * Which tiles are drawn, for a terrain that rather makes holes into its mesh.

@@ -458,7 +458,7 @@ static void
 test_panel (EditorAppFixture *f,
             gconstpointer     data)
 {
-	static const gchar *const pages[] = { "file", "systems", "engine", "drive", "check" };
+	static const gchar *const pages[] = { "file", "systems", "engine", "drive", "check", "faults" };
 	const gchar              *first = lrg_vehicle_system_list ()[0];
 	g_autofree gchar         *box = g_strconcat ("vehicle-system-", first, NULL);
 	g_autofree gchar         *clear = g_strconcat ("vehicle-clear-", first, NULL);
@@ -612,6 +612,96 @@ test_drive (EditorAppFixture *f,
 	efx_frames (f, 3);
 	/* the graphs stay to be read, the level is as it was */
 	g_assert_cmpuint (lrg_editor_vehicle_panel_get_n_readings (panel), >=, n);
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+}
+
+/* The page of faults: what is off cannot break, a click breaks, and the level stays. */
+static void
+test_faults (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	g_autoptr(JsonNode)  keep = NULL;
+	g_autofree gchar    *before = NULL;
+	g_autofree gchar    *after = NULL;
+	JsonObject          *o;
+	LrgWidget           *rows;
+	LrgWidget           *mend;
+	JsonArray           *names;
+	g_autofree gchar    *first = NULL;
+	gfloat               x, y, w, h;
+	guint                all, i, n_rows;
+
+	open_level (f, DRIVE);
+	lrg_editor_select (f->editor, node (f, "Car"), FALSE);
+	refuses (f, "vehicle.fault", "{'name':'cooling/hose'}", "play");
+	/* nothing is on */
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.start"));
+	play_for (f, 5);
+	o = ask (f, "{'id':2,'method':'vehicle.fault'}", &keep);
+	g_assert_cmpuint (json_array_get_length (json_object_get_array_member (o, "can_break")), ==, 0);
+	refuses (f, "vehicle.fault", "{'name':'cooling/hose'}", "is off");
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.stop"));
+	efx_frames (f, 3);
+
+	efx_ipc_ok (f, "{'id':3,'method':'vehicle.systems','params':{'preset':'full'}}");
+	before = lrg_editor_serialize (f->editor);
+	efx_ipc_ok (f, "{'id':4,'method':'vehicle.show','params':{'page':'faults'}}");
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.start"));
+	play_for (f, 5);
+	o = ask (f, "{'id':5,'method':'vehicle.fault'}", &keep);
+	all = json_array_get_length (json_object_get_array_member (o, "can_break"));
+	g_assert_cmpuint (all, >, 40);
+	g_assert_cmpuint (json_object_get_size (json_object_get_object_member (o, "broken")), ==, 0);
+	rows = efx_find (f, "vehicle-faults");
+	/* a click on the second row: the first is the heading of the first system */
+	efx_rect_of (rows, &x, &y, &w, &h);
+	names = json_object_get_array_member (o, "can_break");
+	n_rows = all;
+	for (i = 0; i < all; i++)
+	{
+		const gchar *name = json_array_get_string_element (names, i);
+		const gchar *last = i > 0 ? json_array_get_string_element (names, i - 1) : "";
+		const gsize  size = (gsize) (strchr (name, '/') - name) + 1;
+
+		n_rows += strncmp (last, name, size) != 0 ? 1 : 0;
+	}
+	first = g_strdup (json_array_get_string_element (names, 0));
+	efx_click (f, x + 0.3f * w, y + 0.5f * h / (gfloat) n_rows);
+	o = ask (f, "{'id':20,'method':'vehicle.fault'}", &keep);
+	g_assert_cmpuint (json_object_get_size (json_object_get_object_member (o, "broken")), ==, 0);
+	efx_click (f, x + 0.3f * w, y + 1.5f * h / (gfloat) n_rows);
+	o = ask (f, "{'id':21,'method':'vehicle.fault'}", &keep);
+	g_assert_cmpuint (json_object_get_size (json_object_get_object_member (o, "broken")), ==, 1);
+	g_assert_true (json_object_has_member (json_object_get_object_member (o, "broken"), first));
+	efx_click_widget (f, efx_find (f, "vehicle-mend"));
+	o = ask (f, "{'id':22,'method':'vehicle.fault'}", &keep);
+	g_assert_cmpuint (json_object_get_size (json_object_get_object_member (o, "broken")), ==, 0);
+
+	o = ask (f, "{'id':6,'method':'vehicle.fault','params':{'name':'cooling/hose','amount':0.4}}", &keep);
+	g_assert_cmpfloat_with_epsilon (json_object_get_double_member (json_object_get_object_member (o, "broken"), "cooling/hose"), 0.4, 1e-3);
+	refuses (f, "vehicle.fault", "{'name':'cooling/hosepipe'}", "hosepipe");
+	refuses (f, "vehicle.fault", "{'name':'cooling/hosepipe','repair':true}", "hosepipe");
+	refuses (f, "vehicle.fault", "{'name':'cooling/hose','amount':2}", "amount");
+	refuses (f, "vehicle.fault", "{'amount':1}", "name");
+	o = ask (f, "{'id':7,'method':'vehicle.fault'}", &keep);
+	g_assert_cmpuint (json_object_get_size (json_object_get_object_member (o, "broken")), ==, 1);
+	mend = efx_find (f, "vehicle-mend");
+	g_assert_true (lrg_widget_get_enabled (mend));
+	o = ask (f, "{'id':8,'method':'vehicle.fault','params':{'repair':true}}", &keep);
+	g_assert_cmpuint (json_object_get_size (json_object_get_object_member (o, "broken")), ==, 0);
+
+	/* what the driver switches, and what the gauges show */
+	o = ask (f, "{'id':9,'method':'vehicle.drive','params':{'lights':'high','wipers':2,'horn':true,'blower':0.5}}", &keep);
+	g_assert_cmpstr (json_object_get_string_member (json_object_get_object_member (o, "controls"), "lights"), ==, "high");
+	g_assert_cmpint (json_object_get_int_member (json_object_get_object_member (o, "controls"), "wipers"), ==, 2);
+	g_assert_true (json_object_get_boolean_member (json_object_get_object_member (o, "controls"), "horn"));
+	g_assert_cmpfloat (json_object_get_double_member (json_object_get_object_member (o, "gauges"), "volts"), >, 9.0);
+	refuses (f, "vehicle.drive", "{'wipers':1.5}", "wipers");
+	refuses (f, "vehicle.drive", "{'lights':'disco'}", "lights");
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.stop"));
+	efx_frames (f, 3);
+	g_assert_false (lrg_widget_get_enabled (mend));
 	after = lrg_editor_serialize (f->editor);
 	g_assert_cmpstr (before, ==, after);
 }
@@ -811,6 +901,7 @@ main (int   argc,
 	g_test_add ("/editor-app-vehicle/inspector", EditorAppFixture, NULL, efx_setup, test_inspector, efx_teardown);
 	g_test_add ("/editor-app-vehicle/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
 	g_test_add ("/editor-app-vehicle/drive", EditorAppFixture, NULL, efx_setup, test_drive, efx_teardown);
+	g_test_add ("/editor-app-vehicle/faults", EditorAppFixture, NULL, efx_setup, test_faults, efx_teardown);
 	g_test_add ("/editor-app-vehicle/electric", EditorAppFixture, NULL, efx_setup, test_electric, efx_teardown);
 	status = g_test_run ();
 	efx_rm_rf (here);

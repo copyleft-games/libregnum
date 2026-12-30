@@ -106,9 +106,15 @@
 #include "../automotive/lrg-track-drive-component.h"
 #include "../automotive/lrg-machine-parts-component.h"
 #include "../machine/lrg-hydraulics-component.h"
+#include "../automotive/lrg-gauge-component.h"
 #include "../automotive/lrg-vehicle-sound-component.h"
+#include "../automotive/lrg-car-lamp-component.h"
 #include "../automotive/lrg-machine-sound-component.h"
+#include "../automotive/lrg-car-glass-component.h"
 #include "../automotive/lrg-tire-marks-component.h"
+#include "../automotive/lrg-car-exhaust-component.h"
+#include "../automotive/lrg-car-leaks-component.h"
+#include "../automotive/lrg-brake-glow-component.h"
 #include "../automotive/lrg-tire-smoke-component.h"
 #include "../machine/lrg-machine-component.h"
 #include "../machine/lrg-machine-parts.h"
@@ -693,13 +699,19 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "ground-patch3d",            lrg_ground_patch_component_get_type },
     { "ground-tool3d",             lrg_ground_tool_component_get_type },
     { "track-drive3d",             lrg_track_drive_component_get_type },
+    { "gauge3d",                   lrg_gauge_component_get_type },
     { "machine-parts3d",           lrg_machine_parts_component_get_type },
     { "hydraulics3d",              lrg_hydraulics_component_get_type },
     { "cylinder3d",                lrg_cylinder_component_get_type },
     { "vehicle-sound3d",           lrg_vehicle_sound_component_get_type },
+    { "car-lamp3d",                lrg_car_lamp_component_get_type },
     { "machine-sound3d",           lrg_machine_sound_component_get_type },
+    { "car-glass3d",               lrg_car_glass_component_get_type },
     { "tire-marks3d",              lrg_tire_marks_component_get_type },
+    { "car-leaks3d",               lrg_car_leaks_component_get_type },
+    { "brake-glow3d",              lrg_brake_glow_component_get_type },
     { "tire-smoke3d",              lrg_tire_smoke_component_get_type },
+    { "car-exhaust3d",             lrg_car_exhaust_component_get_type },
     { "machine3d",                 lrg_machine_component_get_type },
     { "shaft3d",                   lrg_shaft_component_get_type },
     { "gearbox3d",                 lrg_gearbox_component_get_type },

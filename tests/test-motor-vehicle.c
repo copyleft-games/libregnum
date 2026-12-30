@@ -1005,6 +1005,69 @@ test_brake_share (void)
 	end_rig (&rig);
 }
 
+/* What is braked is counted, as much as the car had, and a worn lining brakes less. */
+static void
+test_worn (void)
+{
+	LrgMotorVehicleSpec spec;
+	LrgMotorReading     now;
+	Rig                 rig;
+	gdouble             whole, work, had;
+	guint               i;
+
+	lrg_motor_vehicle_spec_init (&spec);
+	start_rig (&rig, &spec, 1300.0, 0.26, 0.55, NULL);
+	go (&rig, 0.5);
+	push_off (&rig, 20.0);
+	hold (&rig, 0.0, 0.2, 0.0, 0.0);
+	lrg_motor_vehicle_forget_work (rig.car);
+	had = 0.5 * 1300.0 * look (&rig).speed * look (&rig).speed;
+	go (&rig, 1.0);
+	whole = wheel (&rig, 0, 0).brake;
+	now = look (&rig);
+	work = lrg_motor_vehicle_get_brake_work (rig.car, 0) + lrg_motor_vehicle_get_brake_work (rig.car, 1);
+	had -= 0.5 * 1300.0 * now.speed * now.speed;
+	g_test_message ("lost %.1f kJ, the brakes took %.1f", had / 1e3, work / 1e3);
+	/* the air and the tires have the rest */
+	g_assert_cmpfloat (work, <, had);
+	g_assert_cmpfloat (work, >, 0.75 * had);
+	lrg_motor_vehicle_set_brake_lining (rig.car, 0, 0.4);
+	go (&rig, 0.1);
+	g_assert_cmpfloat_with_epsilon (wheel (&rig, 0, 0).brake / whole, 0.4, 1e-9);
+	lrg_motor_vehicle_set_brake_lining (rig.car, 0, 1.0);
+	go (&rig, 0.1);
+	g_assert_cmpfloat_with_epsilon (wheel (&rig, 0, 0).brake / whole, 1.0, 1e-9);
+	lrg_motor_vehicle_forget_work (rig.car);
+	g_assert_cmpfloat (lrg_motor_vehicle_get_brake_work (rig.car, 0), ==, 0.0);
+	g_assert_cmpfloat (lrg_motor_vehicle_get_clutch_work (rig.car), ==, 0.0);
+	end_rig (&rig);
+
+	/* a clutch that slips: slower, and hot */
+	{
+		gdouble far[2], hot[2];
+
+		for (i = 0; i < 2; i++)
+		{
+			lrg_motor_vehicle_spec_init (&spec);
+			lrg_gearbox_spec_init (&spec.gearbox, LRG_GEARBOX_KIND_DUAL_CLUTCH);
+			lrg_gearbox_spec_fit (&spec.gearbox, &spec.engine);
+			start_rig (&rig, &spec, 1300.0, 0.26, 0.55, NULL);
+			lrg_motor_vehicle_set_clutch_strength (rig.car, i == 0 ? 1.0 : 0.2);
+			hold (&rig, 0.0, 0.0, 0.0, 0.0);
+			go (&rig, 0.5);
+			drive_off (&rig);
+			hold (&rig, 1.0, 0.0, 0.0, 0.0);
+			go (&rig, 5.0);
+			far[i] = look (&rig).speed;
+			hot[i] = lrg_motor_vehicle_get_clutch_work (rig.car);
+			end_rig (&rig);
+		}
+		g_test_message ("clutch: %.1f m/s and %.0f kJ, worn %.1f and %.0f", far[0], hot[0] / 1e3, far[1], hot[1] / 1e3);
+		g_assert_cmpfloat (far[1], <, 0.7 * far[0]);
+		g_assert_cmpfloat (hot[1], >, 3.0 * hot[0]);
+	}
+}
+
 static GBytes *
 save (gpointer it)
 {
@@ -1257,6 +1320,73 @@ test_electric (void)
 	g_assert_false (lrg_motor_vehicle_spec_check (&spec, NULL));
 }
 
+/* A heater takes from the drive battery what it is worth, also at a stand, and nothing when
+ * the car does not use its battery. */
+static void
+test_battery_load (void)
+{
+	LrgMotorVehicleSpec spec;
+	gdouble             was;
+	Rig                 rig;
+
+	make_electric (&spec);
+	start_rig (&rig, &spec, 1300.0, 0.26, 0.55, NULL);
+	g_assert_true (lrg_motor_vehicle_start (rig.car));
+	go (&rig, 1.0);
+	lrg_motor_vehicle_set_charge (rig.car, 0.5);
+	lrg_motor_vehicle_set_battery_load (rig.car, 6000.0);
+	go (&rig, 10.0);
+	g_assert_cmpfloat (look (&rig).charge, ==, 0.5);
+	lrg_motor_vehicle_set_uses_fuel (rig.car, TRUE);
+	lrg_motor_vehicle_set_battery_load (rig.car, 0.0);
+	go (&rig, 60.0);
+	was = look (&rig).charge;
+	lrg_motor_vehicle_set_battery_load (rig.car, 6000.0);
+	go (&rig, 60.0);
+	g_assert_cmpfloat_with_epsilon ((was - look (&rig).charge) * 60.0 * 3.6e6, 6000.0 * 60.0, 0.01 * 6000.0 * 60.0);
+	/* less than nothing is nothing */
+	was = look (&rig).charge;
+	lrg_motor_vehicle_set_battery_load (rig.car, -5000.0);
+	go (&rig, 10.0);
+	g_assert_cmpfloat (look (&rig).charge, <=, was);
+	g_assert_cmpfloat_with_epsilon (look (&rig).charge, was, 1e-6);
+	end_rig (&rig);
+}
+
+/* A weak battery turns the starter with less, and an empty one not at all. */
+static void
+test_starter_strength (void)
+{
+	LrgMotorControls    controls;
+	LrgMotorVehicleSpec spec;
+	LrgCombustion      *engine;
+	Rig                 rig;
+
+	make_car (&spec);
+	start_rig (&rig, &spec, 1300.0, 0.26, 0.55, NULL);
+	engine = lrg_motor_vehicle_get_engine (rig.car);
+	lrg_motor_vehicle_get_controls (rig.car, &controls);
+	lrg_motor_vehicle_set_starter_strength (rig.car, 0.0);
+	g_assert_cmpfloat (lrg_combustion_get_cranking (engine), ==, 0.0);
+	controls.starter = TRUE;
+	controls.clutch = 1.0;
+	lrg_motor_vehicle_set_controls (rig.car, &controls);
+	go (&rig, 2.0);
+	g_assert_cmpfloat (look (&rig).rpm, <, 1.0);
+	g_assert_false (look (&rig).running);
+	/* it counts while the key is held */
+	lrg_motor_vehicle_set_starter_strength (rig.car, 0.4);
+	g_assert_cmpfloat (lrg_combustion_get_cranking (engine), ==, 0.4);
+	lrg_motor_vehicle_set_starter_strength (rig.car, 7.0);
+	g_assert_cmpfloat (lrg_combustion_get_cranking (engine), ==, 1.0);
+	go (&rig, 2.0);
+	g_assert_true (look (&rig).running);
+	controls.starter = FALSE;
+	lrg_motor_vehicle_set_controls (rig.car, &controls);
+	g_assert_cmpfloat (lrg_combustion_get_cranking (engine), ==, 0.0);
+	end_rig (&rig);
+}
+
 /* In town, there and to a stand again and again: l that it burnt, and its charge */
 static gdouble
 drive_in_town (const LrgMotorVehicleSpec *spec,
@@ -1427,12 +1557,15 @@ main (int    argc,
 	g_test_add_func ("/motor-vehicle/fuel", test_fuel);
 	g_test_add_func ("/motor-vehicle/air", test_air);
 	g_test_add_func ("/motor-vehicle/brake-share", test_brake_share);
+	g_test_add_func ("/motor-vehicle/worn", test_worn);
 	g_test_add_func ("/motor-vehicle/aids", test_aids);
 	g_test_add_func ("/motor-vehicle/state", test_state);
 	g_test_add_func ("/motor-vehicle/wild", test_wild);
 	g_test_add_func ("/motor-vehicle/detach", test_detach);
 
 	g_test_add_func ("/motor-vehicle/electric", test_electric);
+	g_test_add_func ("/motor-vehicle/battery-load", test_battery_load);
+	g_test_add_func ("/motor-vehicle/starter-strength", test_starter_strength);
 	g_test_add_func ("/motor-vehicle/hybrid", test_hybrid);
 	return g_test_run ();
 }

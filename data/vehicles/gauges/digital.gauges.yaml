@@ -1,0 +1,13 @@
+# One screen in place of all dials.
+size: [14, 5]
+style: digital
+back: [0.012, 0.02, 0.022, 1]
+corner: 0.4
+gauges:
+  - {name: speed, shows: speed, at: [0.2, 0.2, 4.6, 4.6]}
+  - {name: revs, shows: rpm, at: [9.2, 0.2, 4.6, 4.6]}
+  - {name: gear, shows: gear, at: [6.3, 0.3, 1.4, 1.5]}
+  - {name: fuel, shows: fuel, shape: bar, at: [5.0, 1.95, 4.0, 0.85]}
+  - {name: water, shows: coolant, shape: bar, at: [5.0, 2.85, 4.0, 0.85], unit: WATER °C}
+  - {name: lamps, shows: lamps, at: [5.0, 0.3, 1.2, 1.2]}
+  - {name: warnings, shows: warnings, at: [5.0, 3.8, 4.0, 1.0]}

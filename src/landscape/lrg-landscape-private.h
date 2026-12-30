@@ -83,6 +83,7 @@ struct _LrgLandscapeLine
 	gfloat  shoulder;
 	gfloat  ditch;
 	gfloat  blend;
+	gfloat  max_slope;
 	gfloat  depth;
 	gfloat  spacing;
 };

@@ -200,6 +200,8 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:examples/bulldozer.org][A Bulldozer Cuts a Slot]]* - Three passes with a blade: a slot, a heap, and the force that it takes (0.47)
 - *[[file:examples/excavator.org][An Excavator Digs a Hole]]* - Four buckets by levers and oil; what is in the bucket weighs, shows and runs out (0.47)
 - *[[file:examples/tnt-craters.org][Craters]]* - Four charges of TNT, on the ground and in it, and the soil that comes down again (0.47)
+- *[[file:examples/winter-start.org][A Winter Morning]]* - A weak battery, a frozen windscreen, and how both get better (0.48)
+- *[[file:examples/brake-failure.org][Brakes That Fail]]* - Old fluid boils on a long way down, a line breaks, and a bed of gravel stops the car (0.48)
 - *[[file:examples/drag-race.org][A Drag Race]]* - Burnout, lights, a quarter mile, and a nose that the torque lifts (0.46)
 - *[[file:examples/springs.org][What Bends Springs Back]]* - Bars, coil springs, blocks, a cushion, a pressed ball and a hundred curled strands (0.45)
 - *[[file:examples/softspeed.org][How Long a Soft Level Takes]]* - Measures a step of a level with soft things, by the clock, by threads and in instructions (0.45)
@@ -319,6 +321,7 @@ User shaders are =.rshader= assets ([[file:modules/graphics/shader-asset.org][Lr
 - [[file:guides/living-world.org][A living world]] - One deer, a herd, a wolf that the wind betrays, and a land full of animals that costs next to nothing (0.43)
 - [[file:guides/npc-day.org][A baker's day]] - A person who keeps hours: bed, oven, stall, a door, a light, what makes them drop it all and what they say (0.43)
 - [[file:guides/build-a-vehicle.org][Build a vehicle]] - From a model of your own to a car that drives, with somebody in it, sound and a camera (0.46)
+- [[file:guides/dashboard.org][Build a dashboard]] - Dials in a car of your own, a HUD on the screen, and gauges for numbers of your game (0.48)
 - [[file:guides/vehicle-recipes.org][Vehicle recipes]] - Ten vehicle files to start from: family, electric, hybrid, sports, drift, all-wheel and drag car, 4x4, trucks 6x4 and 6x6 (0.46)
 - *[[file:guides/offroad-level.org][A level to drive off the road]]* - Gravel, mud and snow, how hard to make them, and air in the tires
 - *[[file:guides/earthmoving.org][Moving earth]]* - Work a bulldozer and an excavator, or give your own machine a blade or a bucket

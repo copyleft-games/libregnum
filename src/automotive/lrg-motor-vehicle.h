@@ -83,6 +83,28 @@ LRG_AVAILABLE_IN_ALL
 GQuark lrg_motor_vehicle_error_quark (void);
 
 /**
+ * LrgMotorAccessory:
+ * @LRG_MOTOR_ACCESSORY_ALTERNATOR: makes the current of the car
+ * @LRG_MOTOR_ACCESSORY_FAN: a fan at the radiator that hangs on a belt
+ * @LRG_MOTOR_ACCESSORY_COOLER: the compressor of an air conditioning
+ * @LRG_MOTOR_ACCESSORY_AIR: the compressor for air brakes
+ * @LRG_MOTOR_ACCESSORY_LAST: how many there are
+ *
+ * What hangs on the belts of an engine and holds its crank back, see
+ * lrg_motor_vehicle_set_accessory_torque().
+ *
+ * Since: 0.48
+ */
+typedef enum
+{
+	LRG_MOTOR_ACCESSORY_ALTERNATOR,
+	LRG_MOTOR_ACCESSORY_FAN,
+	LRG_MOTOR_ACCESSORY_COOLER,
+	LRG_MOTOR_ACCESSORY_AIR,
+	LRG_MOTOR_ACCESSORY_LAST
+} LrgMotorAccessory;
+
+/**
  * LrgMotorSplit:
  * @LRG_MOTOR_SPLIT_OPEN: a differential: both sides get the same torque, and so both no
  *   more than the one with less grip can take
@@ -104,6 +126,11 @@ typedef enum
 	LRG_MOTOR_SPLIT_LOCKED,
 	LRG_MOTOR_SPLIT_COUPLING
 } LrgMotorSplit;
+
+#define LRG_TYPE_MOTOR_ACCESSORY (lrg_motor_accessory_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_motor_accessory_get_type (void) G_GNUC_CONST;
 
 #define LRG_TYPE_MOTOR_SPLIT (lrg_motor_split_get_type ())
 
@@ -644,6 +671,65 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_motor_vehicle_get_low (LrgMotorVehicle *self);
 
 /**
+ * lrg_motor_vehicle_set_starter_strength:
+ * @self: an #LrgMotorVehicle
+ * @strength: 0 to 1; 1 at first
+ *
+ * What the starter does when it is asked to turn: 1 with a full battery, less with a weak
+ * one, 0 with none. It is not in the state of the vehicle: who sets it says so for each step.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_starter_strength (LrgMotorVehicle *self,
+                                             gdouble          strength);
+
+/**
+ * lrg_motor_vehicle_set_accessory_torque:
+ * @self: an #LrgMotorVehicle
+ * @accessory: which one
+ * @torque: N m that it takes at the crank, 0 to 1000; 0 at first
+ *
+ * What a belt takes from the engine. It only holds the crank back and never turns it. It is
+ * not in the state of the vehicle: who sets it says so for each step. A vehicle without a
+ * combustion engine has no belts and takes no notice.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_accessory_torque (LrgMotorVehicle   *self,
+                                             LrgMotorAccessory  accessory,
+                                             gdouble            torque);
+
+/**
+ * lrg_motor_vehicle_get_accessory_torque:
+ * @self: an #LrgMotorVehicle
+ * @accessory: which one
+ *
+ * Returns: N m that it takes at the crank
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_motor_vehicle_get_accessory_torque (LrgMotorVehicle   *self,
+                                                LrgMotorAccessory  accessory);
+
+/**
+ * lrg_motor_vehicle_set_battery_load:
+ * @self: an #LrgMotorVehicle
+ * @watts: W that something else than its motors takes from the drive battery, 0 or more; 0 at first
+ *
+ * For the heater and the air conditioning of an electric vehicle, which have no belt. It
+ * counts when the vehicle uses energy at all, and a vehicle without a drive battery takes no
+ * notice. It is not in the state of the vehicle: who sets it says so for each step.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_battery_load (LrgMotorVehicle *self,
+                                         gdouble          watts);
+
+/**
  * lrg_motor_vehicle_set_brake_share:
  * @self: an #LrgMotorVehicle
  * @axle: an axle
@@ -660,6 +746,79 @@ void lrg_motor_vehicle_set_brake_share (LrgMotorVehicle *self,
                                         guint            axle,
                                         guint            side,
                                         gdouble          share);
+
+/**
+ * lrg_motor_vehicle_set_brake_lining:
+ * @self: an #LrgMotorVehicle
+ * @axle: an axle
+ * @strength: how much of what it is asked for its brakes hold, 0 to 1; 1 at first
+ *
+ * For what is worn: pads that are gone hold less, whoever presses them. It multiplies with
+ * lrg_motor_vehicle_set_brake_share(). It is not in the state of the vehicle: who sets it
+ * says so for each step.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_brake_lining (LrgMotorVehicle *self,
+                                         guint            axle,
+                                         gdouble          strength);
+
+/**
+ * lrg_motor_vehicle_get_brake_work:
+ * @self: an #LrgMotorVehicle
+ * @axle: an axle
+ *
+ * What pads and discs of both sides have made warm, with the hand brake and without what
+ * an electric motor took. No state has it: look after a step, not before one.
+ *
+ * Returns: J since lrg_motor_vehicle_forget_work()
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_motor_vehicle_get_brake_work (LrgMotorVehicle *self,
+                                          guint            axle);
+
+/**
+ * lrg_motor_vehicle_set_clutch_strength:
+ * @self: an #LrgMotorVehicle
+ * @strength: how much of its capacity its clutch, or the lock-up of its converter, holds,
+ *   0 to 1; 1 at first
+ *
+ * For a lining that is worn, burnt or oily: it slips when more is asked of it. It is not in
+ * the state of the vehicle: who sets it says so for each step.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_clutch_strength (LrgMotorVehicle *self,
+                                            gdouble          strength);
+
+/**
+ * lrg_motor_vehicle_get_clutch_work:
+ * @self: an #LrgMotorVehicle
+ *
+ * What its clutch has made warm by slipping. It is counted as that of the brakes is.
+ *
+ * Returns: J since lrg_motor_vehicle_forget_work()
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_motor_vehicle_get_clutch_work (LrgMotorVehicle *self);
+
+/**
+ * lrg_motor_vehicle_forget_work:
+ * @self: an #LrgMotorVehicle
+ *
+ * Begins to count anew what clutch and brakes make warm. A motor-vehicle3d does so ahead of
+ * each step of the physics.
+ *
+ * Since: 0.48
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_forget_work (LrgMotorVehicle *self);
 
 /**
  * lrg_motor_vehicle_set_uses_fuel:

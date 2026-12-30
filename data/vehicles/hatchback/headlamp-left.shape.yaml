@@ -3,7 +3,7 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# What shines in the headlamp.
+# What shines in the headlamp: low beam.
 version: 1
 shape:
   type: union
@@ -14,13 +14,12 @@ shape:
         - type: intersect
           smooth: 0.004
           children:
-            - &surface
-              type: subtract
+            - type: subtract
               children:
                 - type: round
                   distance: -0.03
                   children:
-                    - &part1
+                    - &surface
                       type: union
                       smooth: 0.035
                       children:
@@ -49,12 +48,12 @@ shape:
                                           children:
                                             - {type: sphere, radius: 8, location: [-0.5469, -6.9069, 0]}
                                             - {type: plane, normal: [1, 0, 0], offset: 0.6}
-                                    - &part2
+                                    - &part1
                                       type: union
                                       children:
                                         - {type: sphere, radius: 1.55, location: [0.56, 0.42, 0]}
                                         - {type: plane, normal: [1, 0, 0], offset: 1.1025}
-                                    - &part3
+                                    - &part2
                                       type: union
                                       children:
                                         - {type: sphere, radius: 2, location: [0.02, 0.55, 0]}
@@ -79,7 +78,7 @@ shape:
                                   smooth: 0.02
                                   children:
                                     - {type: cylinder, radius: 0.403, height: 2.4, location: [1.3, 0.316, 0], rotation: [1.5708, 0, 0]}
-                                    - &part4
+                                    - &part3
                                       type: intersect
                                       children:
                                         - {type: torus, radius: 21.6, radius2: 2.4, location: [-0.05, 0.6, -23.106]}
@@ -88,16 +87,15 @@ shape:
                                   smooth: 0.02
                                   children:
                                     - {type: cylinder, radius: 0.403, height: 2.4, location: [-1.3, 0.316, 0], rotation: [1.5708, 0, 0]}
-                                    - *part4
+                                    - *part3
                             - {type: plane, normal: [0, -1, 0], offset: -0.165}
+                            - *part1
                             - *part2
-                            - *part3
                 - type: round
                   distance: -0.044
                   children:
-                    - *part1
-            - &part5
-              type: round
+                    - *surface
+            - type: round
               distance: -0.008
               children:
                 - type: union
@@ -105,21 +103,6 @@ shape:
                   rotation: [0, 0.45, 0]
                   children:
                     - {type: box, size: [0.5, 0.135, 0.36], round: 0.028, location: [0, 0, 0], rotation: [-0.12, 0, 0]}
-            - type: union
-              children:
-                - type: union
-                  location: [1.86, 0.735, -0.66]
-                  rotation: [0, 0.45, 0]
-                  children:
-                    - type: union
-                      rotation: [-0.12, 0, 0]
-                      children:
-                        - {type: cylinder, radius: 0.04, height: 0.8, location: [0, 0.01, 0.07], rotation: [0, 0, 1.5708]}
-        - type: intersect
-          smooth: 0.004
-          children:
-            - *surface
-            - *part5
             - type: union
               children:
                 - type: union

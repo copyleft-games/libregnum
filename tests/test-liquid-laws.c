@@ -46,6 +46,13 @@ test_viscosity (void)
 		{ "oil", "olive oil, 25 to 55 degrees", 55.0, 21.03e-3, 0.02 },
 		{ "tar", "bitumen 70/100, EN 12596", 135.0, 0.33, 0.02 },
 		{ "tar", "softening point, Heukelom", 47.0, 1300.0, 0.02 },
+		{ "coolant", "ASHRAE, 50 % ethylene glycol", -20.0, 22.07e-3, 0.06 },
+		{ "coolant", "ASHRAE, 50 % ethylene glycol", 40.0, 2.26e-3, 0.06 },
+		{ "coolant", "ASHRAE, 50 % ethylene glycol", 90.0, 0.83e-3, 0.06 },
+		{ "engine-oil", "SAE 5W-30, 11 mm2/s", 100.0, 8.8e-3, 0.03 },
+		{ "engine-oil", "SAE 5W-30, 61.7 mm2/s", 40.0, 51.7e-3, 0.03 },
+		{ "diesel", "EN 590, 2.7 mm2/s", 40.0, 2.21e-3, 0.03 },
+		{ "brake-fluid", "FMVSS 116, 2.2 mm2/s", 100.0, 2.17e-3, 0.03 },
 		{ "lava", "Giordano, Russell and Dingwell 2008", 1176.85, 147.0, 0.02 },
 		{ "lava", "Giordano, Russell and Dingwell 2008", 1126.85, 395.6, 0.02 },
 	};

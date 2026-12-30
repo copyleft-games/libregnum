@@ -727,6 +727,12 @@ PUBLIC_HEADERS := \
 	src/machine/lrg-machine-parts.h \
 	src/machine/lrg-motor-component.h \
 	src/automotive/lrg-suspension.h \
+	src/automotive/lrg-brakes.h \
+	src/automotive/lrg-tire-air.h \
+	src/automotive/lrg-tire-air-sound.h \
+	src/automotive/lrg-car-leaks.h \
+	src/automotive/lrg-car-leaks-component.h \
+	src/automotive/lrg-brake-glow-component.h \
 	src/automotive/lrg-combustion.h \
 	src/automotive/lrg-traction.h \
 	src/automotive/lrg-gearbox.h \
@@ -746,6 +752,20 @@ PUBLIC_HEADERS := \
 	src/ground/lrg-ground-spray.h \
 	src/ground/lrg-ground-blast.h \
 	src/ground/lrg-ground-weather.h \
+	src/automotive/lrg-car-state.h \
+	src/automotive/lrg-gauge.h \
+	src/automotive/lrg-gauge-set.h \
+	src/automotive/lrg-gauge-component.h \
+	src/automotive/lrg-car-electrics.h \
+	src/automotive/lrg-cooling.h \
+	src/automotive/lrg-lubrication.h \
+	src/automotive/lrg-car-wear.h \
+	src/automotive/lrg-car-exhaust.h \
+	src/automotive/lrg-car-exhaust-component.h \
+	src/automotive/lrg-cabin.h \
+	src/automotive/lrg-glass-pane.h \
+	src/automotive/lrg-wiper.h \
+	src/automotive/lrg-car-glass.h \
 	src/automotive/lrg-motor-vehicle-def.h \
 	src/automotive/lrg-motor-vehicle-component.h \
 	src/automotive/lrg-vehicle-systems.h \
@@ -753,9 +773,12 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-tire-sound.h \
 	src/automotive/lrg-traction-sound.h \
 	src/automotive/lrg-vehicle-sound-component.h \
+	src/automotive/lrg-car-lamp-component.h \
+	src/automotive/lrg-car-sound.h \
 	src/automotive/lrg-hydraulic-sound.h \
 	src/automotive/lrg-track-sound.h \
 	src/automotive/lrg-machine-sound-component.h \
+	src/automotive/lrg-car-glass-component.h \
 	src/automotive/lrg-tire-marks-component.h \
 	src/automotive/lrg-tire-smoke-component.h \
 	src/electric/lrg-wiring.h \
@@ -2096,6 +2119,13 @@ SOURCES := \
 	src/machine/lrg-machine-parts.c \
 	src/machine/lrg-motor-component.c \
 	src/automotive/lrg-suspension.c \
+	src/automotive/lrg-brakes.c \
+	src/automotive/lrg-tire-air.c \
+	src/automotive/lrg-tire-air-sound.c \
+	src/automotive/lrg-muffled-sound.c \
+	src/automotive/lrg-car-leaks.c \
+	src/automotive/lrg-car-leaks-component.c \
+	src/automotive/lrg-brake-glow-component.c \
 	src/automotive/lrg-combustion.c \
 	src/automotive/lrg-traction.c \
 	src/automotive/lrg-gearbox.c \
@@ -2119,6 +2149,30 @@ SOURCES := \
 	src/ground/lrg-ground-draw.c \
 	src/ground/lrg-ground-blast.c \
 	src/ground/lrg-ground-weather.c \
+	src/automotive/lrg-car-system.c \
+	src/automotive/lrg-car-faults.c \
+	src/automotive/lrg-gauge.c \
+	src/automotive/lrg-gauge-set.c \
+	src/automotive/lrg-gauge-component.c \
+	src/automotive/lrg-car-electrics.c \
+	src/automotive/lrg-car-electric.c \
+	src/automotive/lrg-cooling.c \
+	src/automotive/lrg-car-cooling.c \
+	src/automotive/lrg-lubrication.c \
+	src/automotive/lrg-car-oil.c \
+	src/automotive/lrg-car-wear.c \
+	src/automotive/lrg-car-wearing.c \
+	src/automotive/lrg-car-exhaust.c \
+	src/automotive/lrg-car-exhaust-component.c \
+	src/automotive/lrg-car-brakes.c \
+	src/automotive/lrg-car-tire-air.c \
+	src/automotive/lrg-humid-air.c \
+	src/automotive/lrg-cabin.c \
+	src/automotive/lrg-glass-pane.c \
+	src/automotive/lrg-wiper.c \
+	src/automotive/lrg-car-glass.c \
+	src/automotive/lrg-car-cabin-row.c \
+	src/automotive/lrg-car-glass-row.c \
 	src/automotive/lrg-motor-vehicle-def.c \
 	src/automotive/lrg-motor-vehicle-component.c \
 	src/automotive/lrg-vehicle-systems.c \
@@ -2127,10 +2181,14 @@ SOURCES := \
 	src/automotive/lrg-traction-sound.c \
 	src/automotive/lrg-vehicle-part.c \
 	src/automotive/lrg-vehicle-sound-component.c \
+	src/automotive/lrg-car-lamp-component.c \
+	src/automotive/lrg-car-sound.c \
 	src/automotive/lrg-hydraulic-sound.c \
 	src/automotive/lrg-track-sound.c \
 	src/automotive/lrg-machine-sound-component.c \
+	src/automotive/lrg-car-glass-component.c \
 	src/automotive/lrg-tire-marks-component.c \
+	src/automotive/lrg-smoke-draw.c \
 	src/automotive/lrg-tire-smoke-component.c \
 	src/electric/lrg-circuit-laws.c \
 	src/electric/lrg-circuit.c \
@@ -4414,7 +4472,7 @@ endif
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies
 	$(INSTALL_DATA) data/creatures/bodies/* $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies/
 	# Cars, each in a folder with its model
-	for d in common coupe dragster bulldozer excavator offroader hatchback; do \
+	for d in common gauges coupe dragster bulldozer excavator offroader hatchback; do \
 		$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d; \
 		$(INSTALL_DATA) data/vehicles/$$d/* $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d/ || exit 1; \
 	done

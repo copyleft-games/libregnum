@@ -1,0 +1,328 @@
+#+title: Cooling, oil and wear
+#+description: LrgCooling, LrgLubrication and LrgCarWear: what keeps an engine alive, what breaks it, and how it is repaired
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T04:00:00-05:00
+#+updated: 2026-12-30T04:00:00-05:00
+#+version: 0.1
+
+* Cooling, oil and wear
+:PROPERTIES:
+:CUSTOM_ID: auto-care
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Cooling, oil and wear
+#+end_quote
+
+Three systems, each with a switch of its own, that work alone or together. Since 0.48.
+
+| Class | Switch | Key of the vehicle file | On | Off |
+|-------+--------+-------------------------+----+-----|
+| =LrgCooling= | =cooling= | =cooling:= | an engine warms up, boils, freezes | it is always at 90 °C |
+| =LrgLubrication= | =oil= | =oil:= | oil has a warmth, a pressure and a level | there is always enough |
+| =LrgCarWear= | =mechanical-wear= | =wear:= | engine, plugs, belt, clutch, pads and discs wear; water in the intake and a hole in the tank count | they last for ever, and water does nothing |
+
+Each class knows nothing of cars or levels: it is told what an engine does and says what comes of it.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-care-quick
+:END:
+In a level, on a car of its own file:
+
+#+begin_src yaml
+  - name: Car
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: motor-vehicle3d, props: {vehicle-path: coupe}}
+      - {type: material-parts3d, props: {parts: "cooling, oil, mechanical-wear"}}
+#+end_src
+
+A used car, in its vehicle file. Nothing here is needed; what is left out fits the size of the engine and the car.
+
+#+begin_src yaml
+cooling: {antifreeze: 0.2, fan: electric}
+oil: {grade: 15W-40, level: 0.6, quality: 0.3}
+wear: {speed: 50, begin: {engine: 0.6, pads: 0.3, belt: 0.1}}
+#+end_src
+
+Without a car: an engine that loses its fan in a traffic jam.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+#include <string.h>
+
+int
+main (void)
+{
+	g_autoptr(LrgCooling) cooling = NULL;
+	LrgCombustionSpec     engine;
+	LrgCoolingSpec        spec;
+	LrgCoolingInput       in;
+	LrgCoolingOutput      out;
+	guint                 i;
+
+	lrg_combustion_spec_init (&engine, LRG_COMBUSTION_KIND_PETROL);
+	lrg_cooling_spec_init (&spec, &engine);
+	cooling = lrg_cooling_new (&spec, 90.0, NULL);
+	lrg_cooling_set_condition (cooling, LRG_COOLING_PART_FAN, 0.0);
+
+	/* 6 kW into the coolant at 900 turns a minute; the car stands on hot asphalt */
+	memset (&in, 0, sizeof in);
+	memset (&out, 0, sizeof out);
+	in.heat = 6000.0;
+	in.rpm = 900.0;
+	in.belt = 1.0;
+	in.running = TRUE;
+	in.fan_power = 1.0;
+	in.outside = 35.0;
+	for (i = 0; i < 60 * 60 * 10 && !out.boils; i++)
+		lrg_cooling_step (cooling, &in, 0.1, &out);
+	g_print ("it boils at %.0f °C after %.0f minutes\n", out.coolant, i / 600.0);
+	return out.boils ? 0 : 1;
+}
+#+end_src
+
+** Cooling
+:PROPERTIES:
+:CUSTOM_ID: auto-care-cooling
+:END:
+Heat of the engine goes into its metal, from there into the coolant that the pump moves, and past the thermostat to the radiator, through which the car's speed or the fan blows.
+
+| Too much of it | What happens |
+|----------------+--------------|
+| =hot= | the lamp: =LRG_CAR_WARNING_COOLANT= |
+| above the boiling point under the cap | steam leaves and takes coolant along; what is missing no longer cools |
+| metal above =gasket_limit= | the engine loses power, and the head gasket goes: coolant burns with the fuel, white from the [[file:exhaust.org][exhaust]] |
+| metal above =block_limit= | it seizes |
+
+| Too little | What happens |
+|------------+--------------|
+| metal below 60 °C | =LRG_COMBUSTION_FACTOR_COLD=: less power, more friction. A diesel loses more, and below about -30 °C it does not start: its fuel is wax |
+| below the freezing point | the radiator stops up; further below that ice bursts it |
+
+*** Keys of =cooling:=
+:PROPERTIES:
+:CUSTOM_ID: auto-care-cooling-keys
+:END:
+| Key | Unit | Default for a petrol engine of 2.0 l | May be | |
+|-----+------+--------------------------------------+--------+-|
+| =coolant= | l | 6.5: 3.25 for each l | 0.5 to 500 | all of it |
+| =tank= | l | 0.12 of =coolant= | 0 to 200 | may be lost before the pump draws air |
+| =antifreeze= | | 0.5 | 0 to 0.7 | share of glycol; 0.5 freezes at -37 °C |
+| =block= | J/K | 45 000 | 100 to 1e9 | metal that gets warm |
+| =pump= | kg/s | 14 K of difference with all power | 0 to 200 | at the limit of the revs |
+| =opens=, =full_open= | °C | 87, 100; trucks 82, 95 | -50 to 250 | of the thermostat |
+| =radiator= | W/K | by the power | 0 to 1e7 | with 5 m/s of air |
+| =area= | m² | by the power | 0 to 100 | its front |
+| =ram= | | 0.2 | 0 to 1 | share of the speed that goes through it |
+| =fan= | | =electric=; trucks =belt= | also =none= | |
+| =fan_speed= | m/s | 3; trucks 9 | 0 to 50 | of the air by the fan alone |
+| =fan_on=, =fan_off= | °C | 98, 93; trucks 95, 90 | -50 to 250 | |
+| =cap= | kPa | 110 | 0 to 500 | that it holds above the air |
+| =hot= | °C | 112 | 0 to 300 | where the lamp comes on |
+| =gasket_limit=, =block_limit= | °C | 150, 220 | 0 to 500, 1 to 1000 | of the metal |
+| =begin= | °C | as outside, or warm when it runs | -60 to 150 | |
+| =radiator_at=, =engine_at= | m | ahead of the front axle | | [ahead, up, right], where it leaks |
+
+An electric car has the same loop for its battery and motor in a simple form. It never breaks: above =gasket_limit= it gives less, and nothing at =block_limit=.
+
+The electric fan asks for current. With =car-electric= on, a flat battery or a blown fuse stops it.
+
+** Oil
+:PROPERTIES:
+:CUSTOM_ID: auto-care-oil
+:END:
+The pump turns with the engine and presses oil through narrow bearings. Thick oil gives more pressure, so a cold engine has the most, and one that is too hot loses it. Below half of 69 kPa for each 1000 turns a minute bearings wear; without any they are gone in two minutes at 3000 turns, and the engine seizes. The lamp is =LRG_CAR_WARNING_OIL=, at 40 kPa. It says pressure, not level: an engine that is a litre short is fine until a fast bend takes the oil from the pump.
+
+*** Keys of =oil:=
+:PROPERTIES:
+:CUSTOM_ID: auto-care-oil-keys
+:END:
+| Key | Unit | Default for 2.0 l | May be | |
+|-----+------+-------------------+--------+-|
+| =litres= | l | 4.2 | 0.2 to 500 | at the upper mark |
+| =low= | l | 0.24 of =litres= | 0 to 200 | between the marks |
+| =grade= | | =5W-30=; trucks =15W-40= | =0W-20=, =5W-30=, =5W-40=, =10W-40=, =15W-40=, =20W-50= | |
+| =viscosity= | mm²/s | of the grade | [4 to 5000, 2 to 1000] | at 40 and at 100 °C |
+| =idle_pressure= | kPa | 100 | 0 to 2000 | with oil of 100 °C |
+| =relief= | kPa | 450 | 10 to 3000 | where the valve opens |
+| =consumption= | kg/kg | 0.0007 | 0 to 0.1 | by the fuel, of a new engine |
+| =life= | turns | 3.3e7, or 15 000 km | 1e3 to 1e12 | until it is used up; old oil makes cylinders wear faster |
+| =begin= | °C | as =cooling:= | -60 to 200 | |
+| =level=, =quality= | | 1, 1 | 0 to 1.1, 0 to 1 | that it begins with |
+| =sump_at= | m | under the engine | | [ahead, up, right] |
+
+** Wear
+:PROPERTIES:
+:CUSTOM_ID: auto-care-wear
+:END:
+Each part has a condition, 1 as new to 0 as gone.
+
+| Part | Wears by | When it is worn |
+|------+----------+-----------------|
+| =ENGINE= | turns; five times as fast cold, up to ten times too hot, more with bad oil and under load | up to 35 % less power, burns oil, smokes blue. Lamp =LRG_CAR_WARNING_ENGINE= |
+| =PLUGS= (injectors of a diesel) | turns | below 0.3 it misfires |
+| =BELT= | turns | it holds until 0, then it is torn: no water pump, no alternator. Lamp =LRG_CAR_WARNING_BATTERY= |
+| =CLUTCH= | what it slips; up to a hundred times as fast above 250 °C | below 0.3 it slips under load. Hot it holds less, and more again when it is cold |
+| =TANK= | nothing by itself | below 0.5 it leaks |
+| =PADS= | what they brake, by axle; faster above 300 °C | nothing is felt until 0.05; the lamp =LRG_CAR_WARNING_BRAKES= comes at 0.17 |
+| =DISCS= | the same, half as fast; twenty times that without pads | up to 20 % less |
+
+=speed= makes everything wear that many times as fast. With 1 nobody will see a pad wear out in a game; with 200 a set lasts 250 km.
+
+*Deep water.* When the intake is under water the engine stops at once. Below 1500 turns a minute it can be dried: fifteen seconds on the starter out of the water, an hour of waiting, or =lrg_car_wear_dry()=. Above that a rod bends and only a new engine helps. The water is that of =liquid3d= and =ocean3d= at the place of the intake, or how much of the car the conditions say is under water.
+
+*** Keys of =wear:=
+:PROPERTIES:
+:CUSTOM_ID: auto-care-wear-keys
+:END:
+| Key | Unit | Default for 1300 kg | May be | |
+|-----+------+---------------------+--------+-|
+| =speed= | | 1 | 0 to 1e6 | 0: nothing wears |
+| =engine= | turns | 6.6e8: 300 000 km; trucks 1.6e9 | 1e3 to 1e15 | |
+| =plugs= | turns | 1.3e8: 60 000 km; diesel 4.4e8 | the same | |
+| =belt= | turns | 2.2e8: 100 000 km | the same | |
+| =clutch= | J | 3e9: 150 000 starts | the same | by the mass of the car |
+| =pads= | J | 4.2e9 for each axle | the same | 50 000 stops from 50 km/h in front |
+| =discs= | J | twice =pads= | the same | |
+| =intake=, =intake_along= | m | 0.65 with tires of 0.31 m, 0.4 ahead of the front axle | -10 to 100, -100 to 100 | where it draws air; a snorkel is =intake: 1.7= |
+| =tank_at= | m | ahead of the rear axle | | [ahead, up, right] |
+| =begin= | | all 1 | 0 to 1 | a map of =engine=, =plugs=, =belt=, =clutch=, =tank=, =pads=, =discs= |
+
+An electric car has only pads and discs.
+
+** Leaks and repair
+:PROPERTIES:
+:CUSTOM_ID: auto-care-repair
+:END:
+All three work alike. Take the object of a car, then ask or change it.
+
+#+begin_src c
+static void
+visit_workshop (LrgMotorVehicleComponent *car)
+{
+	LrgCooling     *cooling = (LrgCooling *) lrg_motor_vehicle_component_get_system (car, LRG_VEHICLE_SYSTEM_COOLING);
+	LrgLubrication *oil = (LrgLubrication *) lrg_motor_vehicle_component_get_system (car, LRG_VEHICLE_SYSTEM_OIL);
+	LrgCarWear     *wear = (LrgCarWear *) lrg_motor_vehicle_component_get_system (car, LRG_VEHICLE_SYSTEM_WEAR);
+
+	/* each is NULL while its system is off */
+	if (cooling != NULL && lrg_cooling_get_condition (cooling, LRG_COOLING_PART_RADIATOR) < 1.0)
+	{
+		lrg_cooling_repair (cooling, LRG_COOLING_PART_RADIATOR);
+		(void) lrg_cooling_fill (cooling, 10.0, 0.5, 20.0);
+	}
+	if (oil != NULL)
+		lrg_lubrication_change (oil);
+	if (wear != NULL)
+	{
+		g_print ("pads in front: %.0f %%\n", 100.0 * lrg_car_wear_get_condition (wear, LRG_CAR_WEAR_PART_PADS, 0));
+		/* new ones on all axles */
+		lrg_car_wear_repair (wear, LRG_CAR_WEAR_PART_PADS, LRG_CAR_WEAR_AXLES);
+	}
+}
+
+/* A stone through the radiator: 20 mm2. */
+static void
+hit_radiator (LrgCooling *cooling)
+{
+	LrgCarLeak leaks[4];
+	guint      n, i;
+
+	(void) lrg_cooling_set_leak (cooling, LRG_COOLING_PART_RADIATOR, 20e-6);
+	n = lrg_cooling_get_leaks (cooling, leaks, G_N_ELEMENTS (leaks));
+	for (i = 0; i < n; i++)
+		g_print ("%s, %.1f ml/s, %.1f m ahead\n", leaks[i].liquid, leaks[i].rate * 1000.0, leaks[i].place[0]);
+}
+#+end_src
+
+| To | Cooling | Oil | Wear |
+|----+---------+-----+------|
+| make one | =lrg_cooling_spec_init()=, =_spec_init_electric()=, =_new()= | =lrg_lubrication_spec_init()=, =_spec_set_grade()=, =_new()= | =lrg_car_wear_spec_init()=, =_new()= |
+| check its numbers | =lrg_cooling_spec_check()= | =lrg_lubrication_spec_check()= | =lrg_car_wear_spec_check()= |
+| let it work | =lrg_cooling_step()= | =lrg_lubrication_step()= | =lrg_car_wear_step()=, =_rub()= |
+| look | =lrg_cooling_read()= | =lrg_lubrication_read()= | =lrg_car_wear_read()= |
+| make a hole | =lrg_cooling_set_leak()= | =lrg_lubrication_set_leak()= | =lrg_car_wear_set_leak()= |
+| see what runs out | =lrg_cooling_get_leaks()= | =lrg_lubrication_get_leaks()= | =lrg_car_wear_get_leaks()= |
+| fill up | =lrg_cooling_fill()= | =lrg_lubrication_fill()=, =_change()= | =lrg_motor_vehicle_set_fuel()= |
+| condition of a part | =_get_condition()=, =_set_condition()= | the same | the same, with an axle |
+| repair one, or all with =LAST= | =lrg_cooling_repair()= | =lrg_lubrication_repair()= | =lrg_car_wear_repair()= |
+| other faults | =lrg_cooling_set_stuck()= the thermostat | =lrg_lubrication_set_quality()= | =lrg_car_wear_set_speed()=, =_dry()= |
+
+- A leak names its liquid (=coolant=, =oil=, =petrol=, =diesel=), its place in the frame of the vehicle and l/s.
+- All of them are =LrgSimStateful=, and the state of a =motor-vehicle3d= has them. Errors are =VALUE= and =STATE= of =LRG_COOLING_ERROR=, =LRG_LUBRICATION_ERROR= and =LRG_CAR_WEAR_ERROR=.
+- For a system of your own on an =LrgMotorVehicle=: =lrg_motor_vehicle_set_brake_lining()= and =_set_clutch_strength()= make them weaker, =_get_brake_work()= and =_get_clutch_work()= count what they made warm since =_forget_work()=.
+
+** What was measured
+:PROPERTIES:
+:CUSTOM_ID: auto-care-numbers
+:END:
+A petrol engine of 2.0 l, with the defaults, from the tests:
+
+| What | Here | Said elsewhere |
+|------+------+----------------|
+| to 80 °C in town, from 20 °C | 9.0 min | 5 to 10 |
+| the same from -10 °C | 15.7 min | 15 to 20 |
+| idling, from 20 and -10 °C | 23 and 39 min | "do not warm it up standing" |
+| steady | 87 °C | thermostat of 87 |
+| uphill, 46 kW at 90 km/h, 35 °C | coolant 92 °C, metal 107 | |
+| in a jam at 35 °C | the fan comes on 7 times in 20 min | |
+| in a jam without a fan | boils at 129 °C after 19 min, gasket gone after 74 | |
+| oil at 100 °C, 750 and 3000 turns | 94 and 364 kPa | 100 and 200 to 450 |
+| cold, 20 °C at 750, 0 °C at 3000 | 449 and 447 kPa | the valve |
+| oil at 3000 and 6000 turns | 93 and 122 °C | 90 to 130 |
+| drain plug lost at speed | lamp after 37 s, seized after 156 | |
+| oil in 1000 km, new and worn out | 0.04 and 1.6 l | up to 0.5 is usual |
+| clutch slipped with 40 kW for half a minute | 306 °C | smells from 250 to 300 |
+| stop from 90 km/h without pads | 47 m, 33 with | |
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: auto-care-laws
+:END:
+| What | Law |
+|------+-----|
+| radiator | effectiveness by NTU for air that crosses; its conductance goes with the air speed |
+| boiling, freezing | tables of ASHRAE for ethylene glycol, by the pressure under the cap |
+| a hole | =0.6 A sqrt(2 p / rho)=, by the pressure of what is behind it |
+| thickness of oil | Walther, =log log (v + 0.7) = A - B log T= (ASTM D341), through 40 and 100 °C |
+| pressure of oil | flow of the pump by its speed, through bearings: speed times thickness, until the valve opens |
+| what bearings want | 10 psi for 1000 turns a minute, an old rule of engine builders |
+| wear | Archard: what is lost goes with the work of rubbing |
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: auto-care-cost
+:END:
+On one core of a laptop: cooling 0.65 us a step, wear less than 0.1 us. All three together add less than 1 us to a car that takes 42.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-care-limits
+:END:
+- *A seized engine does not lock the wheels.* It gives no power, and its friction brakes as before.
+- *Fuel that runs out does not burn.* The leak is told, the level of the tank falls when =fuel= is on, but nothing gives it to an =LrgFireSystem=.
+- Pads and discs wear by axle, not by wheel. More than 8 axles do not wear.
+- Water goes only into the engine: not into the gearbox, the lamps or the cabin.
+- Without =oil= the cylinders wear as with good oil; without =cooling= as warm ones.
+- Guesses: how much metal takes part, how fast a gasket goes, how much power each worn part takes, the 1500 turns for a bent rod, and all lives. Lives are those of service books with 2200 turns and 60 km/h as the mean. Comments in the sources mark each guess.
+
+** When it does not do what you want
+:PROPERTIES:
+:CUSTOM_ID: auto-care-trouble
+:END:
+| You see | Because | Do |
+|---------+---------+----|
+| nothing wears | =speed= is 1 | =wear: {speed: 200}= |
+| =get_system()= gives =NULL= | the system is off, or the car has not taken a step yet | [[file:systems.org::#auto-systems-switch][switch it on]] |
+| the engine is weak at first | it is cold | that is so; =cooling: {begin: 85}= |
+| it gets too hot after a stone | the coolant is gone | the reading has =LRG_CAR_WARNING_COOLANT=; repair, then fill |
+| the lamp of the battery burns | the belt is torn | repair =LRG_CAR_WEAR_PART_BELT= |
+| it stands in a ford | the intake is in the water | =wear: {intake: 1.2}=, or drive through slower water |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-care-see
+:END:
+- [[file:exhaust.org][Exhaust]], [[file:engine.org][Engines]], [[file:gearbox.org][Gearboxes]]
+- [[file:systems.org][What is simulated]], [[file:file-format.org][Vehicle files]]

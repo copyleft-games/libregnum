@@ -140,6 +140,8 @@ static const GroomField lrg_landscape_line_fields[] = {
 	{ "shoulder", GROOM_FIELD_FLOAT, F (shoulder), 0, 20, 0.7, 0, 0, NULL, "Width of the gravel on each side of a road" },
 	{ "ditch", GROOM_FIELD_FLOAT, F (ditch), 0, 5, 0.3, 0, 0, NULL, "Depth of the ditches of a road" },
 	{ "blend", GROOM_FIELD_FLOAT, F (blend), 0, 500, 18, 0, 0, NULL, "How far beside it the ground still follows" },
+	{ "max-slope", GROOM_FIELD_FLOAT, F (max_slope), 0, 2, 0, 0, 0, NULL,
+	  "The most a road rises over its way, by cutting and filling; 0: as the ground does" },
 	{ "depth", GROOM_FIELD_FLOAT, F (depth), 0, 50, 1.1, 0, 0, NULL, "How deep a stream has cut in" },
 	{ "spacing", GROOM_FIELD_FLOAT, F (spacing), 0.1, 1000, 3, 0, 0, NULL, "Units from one plant of a row to the next" },
 };
@@ -977,6 +979,64 @@ _lrg_land_height (const LandData *land,
 	return TRUE;
 }
 
+/* Lowers @above to what can be reached from each place at a slope of @most, and lifts @below. */
+static void
+reach_down (const Chain *c,
+            gfloat       most,
+            gfloat      *above,
+            gfloat      *below)
+{
+	guint k;
+
+	for (k = 1; k < 2 * c->n - 1; k++)
+	{
+		const guint  to = k < c->n ? k : 2 * c->n - 2 - k, from = k < c->n ? to - 1 : to + 1;
+		const gfloat rise = most * hypotf (c->x[to] - c->x[from], c->z[to] - c->z[from]);
+
+		above[to] = MAX (above[to], above[from] - rise);
+		below[to] = MIN (below[to], below[from] + rise);
+	}
+}
+
+/* Makes a line nowhere steeper than @most: halfway between the lowest such line above it and the
+ * highest below it, so that as much is cut as is filled.  Within @calm of the middle it stays on
+ * the ground, and rises from there. */
+static void
+ease_slope (Making *m,
+            Chain  *c,
+            gfloat  most)
+{
+	const gint         window = 5;
+	g_autofree gfloat *above = g_memdup2 (c->y, c->n * sizeof (gfloat));
+	g_autofree gfloat *below = g_memdup2 (c->y, c->n * sizeof (gfloat));
+	g_autofree gfloat *low = g_new (gfloat, c->n);
+	g_autofree gfloat *high = g_new (gfloat, c->n);
+	guint              k;
+
+	for (k = 0; k < c->n; k++)
+	{
+		const gboolean held = hypotf (c->x[k], c->z[k]) < m->self->calm;
+		const gfloat   raw = hill_at (m, c->x[k], c->z[k]);
+
+		low[k] = held ? raw : -1e6f;
+		high[k] = held ? raw : 1e6f;
+	}
+	reach_down (c, most, above, below);
+	reach_down (c, most, low, high);
+	for (k = 0; k < c->n; k++)
+		above[k] = CLAMP (0.5f * (above[k] + below[k]), low[k], MAX (low[k], high[k]));
+	/* no kink where it begins to rise */
+	for (k = 0; k < c->n; k++)
+	{
+		gfloat total = 0.0f;
+		gint   j;
+
+		for (j = -window; j <= window; j++)
+			total += above[CLAMP ((gint) k + j, 0, (gint) c->n - 1)];
+		c->y[k] = total / (gfloat) (2 * window + 1);
+	}
+}
+
 /* The lines' own heights: the ground they cross, evened out. */
 static void
 level_chains (Making *m)
@@ -1007,6 +1067,11 @@ level_chains (Making *m)
 				sum[k] = total / (gfloat) (2 * window + 1);
 			}
 			memcpy (c->y, sum, c->n * sizeof (gfloat));
+		}
+		if (line->kind == LRG_LANDSCAPE_LINE_ROAD && line->max_slope > 0.0f)
+		{
+			ease_slope (m, c, line->max_slope);
+			continue;
 		}
 		/* what is flat already stays at its height */
 		for (k = 0; k < c->n; k++)

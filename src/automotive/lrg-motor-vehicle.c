@@ -30,6 +30,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-car-system-private.h"
 #include "lrg-footing-private.h"
 #include "lrg-motor-vehicle.h"
 #include "../core/lrg-detmath-private.h"
@@ -105,6 +106,8 @@ typedef struct
 	guint               lock;      /* the clutch between its wheels, 0 without one */
 	gboolean            locked;
 	gdouble             twist;     /* N m of its shaft at a solid axle */
+	gdouble             lining;    /* of its brakes, 1 as made; said for each step */
+	gdouble             rubbed;    /* J of both brakes since they were forgotten */
 } Axle;
 
 /* the body as the vehicle goes through a step */
@@ -160,6 +163,11 @@ struct _LrgMotorVehicle
 	gdouble             turns, pulls;  /* rad/s and N m of the crank, or of the rotor of an electric one */
 	gdouble             motor_pulls, motor_takes;   /* N m, and W of its battery */
 	gboolean            uses_fuel;
+	gdouble             starter_strength; /* said for each step by who knows of a battery */
+	gdouble             accessories[LRG_MOTOR_ACCESSORY_LAST]; /* N m at the crank, said for each step too */
+	gdouble             clutch_strength;  /* and by who knows of its lining */
+	gdouble             clutch_work;      /* J, as well */
+	gdouble             battery_load;     /* W, and by who takes from the drive battery besides its motors */
 	gdouble             faster[3], turns_faster[3];
 	gdouble             wind[3];
 
@@ -200,6 +208,26 @@ lrg_motor_split_get_type (void)
 		};
 
 		g_once_init_leave (&type, g_enum_register_static ("LrgMotorSplit", values));
+	}
+	return type;
+}
+
+GType
+lrg_motor_accessory_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_MOTOR_ACCESSORY_ALTERNATOR, "LRG_MOTOR_ACCESSORY_ALTERNATOR", "alternator" },
+			{ LRG_MOTOR_ACCESSORY_FAN, "LRG_MOTOR_ACCESSORY_FAN", "fan" },
+			{ LRG_MOTOR_ACCESSORY_COOLER, "LRG_MOTOR_ACCESSORY_COOLER", "cooler" },
+			{ LRG_MOTOR_ACCESSORY_AIR, "LRG_MOTOR_ACCESSORY_AIR", "air" },
+			{ 0, NULL, NULL }
+		};
+
+		g_once_init_leave (&type, g_enum_register_static ("LrgMotorAccessory", values));
 	}
 	return type;
 }
@@ -741,6 +769,7 @@ lrg_motor_vehicle_class_init (LrgMotorVehicleClass *klass)
 static void
 lrg_motor_vehicle_init (LrgMotorVehicle *self)
 {
+	self->starter_strength = self->clutch_strength = 1.0;
 	self->body = G_MAXUINT;
 	self->along = FEELERS_ALONG;
 	self->across = 1;
@@ -778,6 +807,7 @@ lrg_motor_vehicle_new (const LrgMotorVehicleSpec  *spec,
 		Axle             *axle = &self->axles[i];
 
 		axle->twins = with->twin > 0.0 ? 2.0 : 1.0;
+		axle->lining = 1.0;
 		axle->mass = with->suspension.wheel_mass;
 		axle->suspension = lrg_suspension_new (&with->suspension, error);
 		if (axle->suspension == NULL)
@@ -1272,7 +1302,7 @@ share_brakes (LrgMotorVehicle *self,
 		if (self->axles[i].pinion == 0)
 			continue;
 		ratio = fabs (self->gearbox_did.ratio) * (self->low ? self->spec.low_ratio : 1.0) * self->spec.axles[i].ratio;
-		asked += self->controls.brake * self->spec.axles[i].brake * (self->axles[i].wheels[0].share + self->axles[i].wheels[1].share);
+		asked += self->controls.brake * self->spec.axles[i].brake * self->axles[i].lining * (self->axles[i].wheels[0].share + self->axles[i].wheels[1].share);
 	}
 	if (!(asked > 0.0 && ratio > 0.0))
 		return 0.0;
@@ -1320,6 +1350,8 @@ run_motor (LrgMotorVehicle *self,
 		in.throttle = MAX (in.throttle, 0.05 * MIN (self->gearbox_did.throttle / 0.05, 1.0));
 	lrg_traction_spec_work (&self->spec.motor, &in, &did);
 	use_battery (self, &did, seconds);
+	if (self->battery_load > 0.0 && self->uses_fuel)
+		self->charge = lrg_traction_spec_use (&self->spec.motor, self->charge, self->battery_load, seconds);
 	(void) lrg_drive_train_get_shaft (self->train, self->crank, &shaft);
 	shaft.friction = 0.0;
 	(void) lrg_drive_train_set_shaft (self->train, self->crank, &shaft);
@@ -1359,6 +1391,18 @@ help_engine (LrgMotorVehicle *self,
 }
 
 /* Engine, gearbox, brakes and all shafts. */
+/* The engine onto its shaft, with what its belts hold it back by. */
+static void
+feed_engine (LrgMotorVehicle *self)
+{
+	LrgCombustionOutput did = self->engine_did;
+	guint               i;
+
+	for (i = 0; i < LRG_MOTOR_ACCESSORY_LAST; i++)
+		did.friction += self->accessories[i];
+	(void) lrg_combustion_output_feed (&did, self->train, self->crank);
+}
+
 static void
 step_train (LrgMotorVehicle *self,
             const gdouble   *spins,
@@ -1399,11 +1443,13 @@ step_train (LrgMotorVehicle *self,
 				lrg_combustion_set_fuel (self->engine, FALSE);
 			}
 		}
-		(void) lrg_combustion_output_feed (&self->engine_did, self->train, self->crank);
+		feed_engine (self);
 		self->turns = self->engine_did.speed;
 		self->pulls = self->engine_did.torque;
 	}
 	(void) lrg_gearbox_output_feed (&self->gearbox_did, self->train, self->crank, self->clutch, self->input, self->gear);
+	if (self->clutch_strength < 1.0)
+		(void) lrg_drive_train_set_engaged (self->train, self->clutch, self->gearbox_did.clutch * self->clutch_strength);
 	if (self->spec.power == LRG_MOTOR_POWER_HYBRID)
 		help_engine (self, in.input_speed, recovers, seconds);
 	/* a pawl falls into its wheel only when that hardly turns */
@@ -1426,7 +1472,7 @@ step_train (LrgMotorVehicle *self,
 			if (wheel->brake != 0)
 			{
 				const gdouble pedal = MIN (self->controls.brake + self->aided.more[2 * i + k], 1.0) * self->aided.share[2 * i + k];
-				const gdouble asked = pedal * wheel->share * spec->brake * (axle->pinion != 0 ? left : 1.0) + self->controls.hand_brake * spec->hand_brake;
+				const gdouble asked = (pedal * wheel->share * spec->brake * (axle->pinion != 0 ? left : 1.0) + self->controls.hand_brake * spec->hand_brake) * axle->lining;
 
 				(void) lrg_drive_train_set_engaged (self->train, wheel->brake, asked / wheel->holds);
 				wheel->now.brake = asked;
@@ -1458,6 +1504,18 @@ step_train (LrgMotorVehicle *self,
 		(void) lrg_drive_train_set_engaged (self->train, self->joints[i], MIN (holds, 1.0));
 	}
 	(void) lrg_drive_train_step (self->train, seconds);
+
+	/* what slipped: only looked at where something can */
+	if (self->gearbox_did.clutch > 0.0 && self->spec.gearbox.kind != LRG_GEARBOX_KIND_SINGLE && lrg_drive_train_read (self->train, self->clutch, &reading))
+		self->clutch_work += MAX (reading.heat, 0.0) * seconds;
+	for (i = 0; i < self->n_axles; i++)
+		for (k = 0; k < SIDES; k++)
+		{
+			const Wheel *wheel = &self->axles[i].wheels[k];
+
+			if (wheel->brake != 0 && wheel->now.brake > 0.0 && lrg_drive_train_read (self->train, wheel->brake, &reading))
+				self->axles[i].rubbed += MAX (reading.heat, 0.0) * seconds;
+		}
 }
 
 /* One step of about 1/480 s. */
@@ -1921,8 +1979,8 @@ before_substep (LrgDynamicsWorld *world,
 			(void) lrg_dynamics_world_apply_impulse (world, under->body, push, turn, NULL);
 		}
 	tell (self, &body);
-	/* an engine that runs shakes its car awake */
-	(void) lrg_dynamics_world_set_allow_sleep (world, self->body, !self->engine_did.running && !self->controls.starter && !(self->spec.power == LRG_MOTOR_POWER_ELECTRIC && self->controls.throttle > 0.0), NULL);
+	/* an engine that runs shakes its car awake, and what takes from the battery has to be counted */
+	(void) lrg_dynamics_world_set_allow_sleep (world, self->body, !self->engine_did.running && !self->controls.starter && !(self->spec.power == LRG_MOTOR_POWER_ELECTRIC && (self->controls.throttle > 0.0 || (self->battery_load > 0.0 && self->uses_fuel))), NULL);
 }
 
 /* ==========================================================================
@@ -2099,7 +2157,7 @@ lrg_motor_vehicle_set_controls (LrgMotorVehicle        *self,
 		return;
 	self->controls = next;
 	lrg_combustion_set_ignition (self->engine, next.ignition);
-	lrg_combustion_set_cranking (self->engine, next.starter);
+	lrg_combustion_set_cranking (self->engine, next.starter ? self->starter_strength : 0.0);
 	wake (self);
 }
 
@@ -2176,6 +2234,52 @@ lrg_motor_vehicle_get_low (LrgMotorVehicle *self)
 }
 
 void
+lrg_motor_vehicle_set_starter_strength (LrgMotorVehicle *self,
+                                        gdouble          strength)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+
+	strength = tame (strength, 0.0, 1.0);
+	if (strength == self->starter_strength)
+		return;
+	self->starter_strength = strength;
+	lrg_combustion_set_cranking (self->engine, self->controls.starter ? strength : 0.0);
+}
+
+void
+lrg_motor_vehicle_set_accessory_torque (LrgMotorVehicle   *self,
+                                        LrgMotorAccessory  accessory,
+                                        gdouble            torque)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+	g_return_if_fail ((guint) accessory < LRG_MOTOR_ACCESSORY_LAST);
+
+	self->accessories[accessory] = tame (torque, 0.0, 1000.0);
+}
+
+gdouble
+lrg_motor_vehicle_get_accessory_torque (LrgMotorVehicle   *self,
+                                        LrgMotorAccessory  accessory)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), 0.0);
+	g_return_val_if_fail ((guint) accessory < LRG_MOTOR_ACCESSORY_LAST, 0.0);
+
+	return self->accessories[accessory];
+}
+
+void
+lrg_motor_vehicle_set_battery_load (LrgMotorVehicle *self,
+                                    gdouble          watts)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+
+	watts = tame (watts, 0.0, 1e6);
+	if (watts > 0.0 && self->battery_load <= 0.0)
+		wake (self);
+	self->battery_load = watts;
+}
+
+void
 lrg_motor_vehicle_set_brake_share (LrgMotorVehicle *self,
                                    guint            axle,
                                    guint            side,
@@ -2188,12 +2292,64 @@ lrg_motor_vehicle_set_brake_share (LrgMotorVehicle *self,
 }
 
 void
+lrg_motor_vehicle_set_brake_lining (LrgMotorVehicle *self,
+                                    guint            axle,
+                                    gdouble          strength)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+	g_return_if_fail (axle < self->n_axles);
+
+	self->axles[axle].lining = tame (strength, 0.0, 1.0);
+}
+
+gdouble
+lrg_motor_vehicle_get_brake_work (LrgMotorVehicle *self,
+                                  guint            axle)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), 0.0);
+	g_return_val_if_fail (axle < self->n_axles, 0.0);
+
+	return self->axles[axle].rubbed;
+}
+
+void
+lrg_motor_vehicle_set_clutch_strength (LrgMotorVehicle *self,
+                                       gdouble          strength)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+
+	self->clutch_strength = tame (strength, 0.0, 1.0);
+}
+
+gdouble
+lrg_motor_vehicle_get_clutch_work (LrgMotorVehicle *self)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), 0.0);
+
+	return self->clutch_work;
+}
+
+void
+lrg_motor_vehicle_forget_work (LrgMotorVehicle *self)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+
+	self->clutch_work = 0.0;
+	for (i = 0; i < self->n_axles; i++)
+		self->axles[i].rubbed = 0.0;
+}
+
+void
 lrg_motor_vehicle_set_uses_fuel (LrgMotorVehicle *self,
                                  gboolean         uses)
 {
 	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
 
 	self->uses_fuel = uses != FALSE;
+	if (self->uses_fuel && self->battery_load > 0.0)
+		wake (self);
 	lrg_combustion_set_fuel (self->engine, !self->uses_fuel || self->fuel > 0.0);
 }
 
@@ -2368,6 +2524,13 @@ lrg_motor_vehicle_read (LrgMotorVehicle *self,
 	g_return_if_fail (out != NULL);
 
 	*out = self->reading;
+}
+
+void
+_lrg_motor_vehicle_put_reading (LrgMotorVehicle       *self,
+                                const LrgMotorReading *reading)
+{
+	self->reading = *reading;
 }
 
 LrgTire *

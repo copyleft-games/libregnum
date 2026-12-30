@@ -155,7 +155,7 @@ draw_meadow (LrgGroundRenderer *renderer,
 :PROPERTIES:
 :CUSTOM_ID: ground-drawing-holes
 :END:
-=lrg_ground_renderer_get_n_tiles()= and =lrg_ground_renderer_get_tile()= tell which tiles are drawn. A terrain that leaves out whole tiles needs them whole here, so cover them with a field.
+=lrg_ground_renderer_get_n_tiles()= and =lrg_ground_renderer_get_tile()= tell which tiles are drawn. A terrain that leaves out whole tiles needs them whole here, so cover them with a field that begins and ends where tiles do (each 32 columns): since 0.48 a field is drawn up to its edge, before that to the end of its last tiles.
 
 *** Do not cut at all
 :PROPERTIES:
@@ -425,7 +425,7 @@ Measured on a laptop with 20 threads and the graphics chip of its processor, whi
 - A print only changes the light. From the side, right above the ground, one sees that it has no depth.
 - In a level the terrain is cut in the lit picture, in the depth before it, in shadows and for the cover from rain. In the views of the editor without light (wireframe, normals, UV) it is not, and hides what lies lower.
 - Tires, glass and lamps stay clean.
-- Grass of a =terrain3d= goes on growing in a rut.
+- Grass of a =terrain3d= goes on growing in a rut; that of a =landscape3d= does not grow where the ground is.
 - At most 64 pages of 196 tiles are drawn; a warning tells when there are more.
 - Path traced stills do not have it.
 - Water shows the sky and the lights, not what stands beside it. It has no waves but the rings.

@@ -162,11 +162,14 @@ test_how_much (void)
 	LrgGroundRenderer    *renderer = lrg_ground_component_get_renderer (field);
 	gint                  column, row;
 	gboolean              whole;
-	guint                 n;
+	guint                 n, all = 0;
 
 	(void) lrg_ground_renderer_update (renderer, NULL, eye);
+	/* those at the rim reach over it, and are drawn up to it */
 	for (n = 0; lrg_ground_renderer_get_tile (renderer, n, &column, &row, &whole); n++)
-		g_assert_true (whole);
+		all += whole ? 1 : 0;
+	g_assert_cmpuint (all, >=, 24);
+	g_assert_cmpuint (all, <, n);
 	/* 300 by 160 columns are 10 by 5 tiles of 32, and one more where they do not begin with one */
 	g_assert_cmpuint (n, >=, 50);
 	g_assert_cmpuint (n, <=, 66);

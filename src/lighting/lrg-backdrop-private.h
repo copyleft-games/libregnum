@@ -176,6 +176,10 @@ typedef struct _LrgBdScene LrgBdScene;
 typedef LrgBdVec (*LrgBdSkyFunc) (LrgBdVec dir,
                                   gpointer user_data);
 
+/* snow on the ground and on trees, 0 to 1; 0 is the picture without it to the bit */
+G_GNUC_INTERNAL void _lrg_bd_scene_set_snow (LrgBdScene *scene,
+                                             gfloat      snow);
+
 LrgBdScene * _lrg_bd_scene_new    (LrgBackdropScenery  scenery,
                                    gboolean            foreground,
                                    const LrgBdSky     *sky,

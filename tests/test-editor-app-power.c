@@ -631,7 +631,7 @@ test_switch (EditorAppFixture *f,
              gconstpointer     data)
 {
 	static const gchar *const refused[] = {
-		"{'node':'Box','closed':true}", "{'node':'Nobody','closed':true}", "{'node':'Button'}", "{'closed':true}", "{'node':'Button','closed':'on'}"
+		"{'node':'Box','closed':true}", "{'node':'Nobody','closed':true}", "{'node':'Button'}", "{'closed':true}", "{'node':'Button','closed':'maybe'}"
 	};
 	g_autofree gchar *before = NULL;
 	g_autofree gchar *after = NULL;

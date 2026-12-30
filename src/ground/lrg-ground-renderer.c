@@ -96,6 +96,7 @@ typedef struct
 	guint         revision;
 	guint8        sim;                      /* the ground has it */
 	guint8        field;
+	guint8        part;                     /* of a field, and some of its columns are not */
 	guint8        seen;                     /* in this update */
 	guint8        sent;                     /* its texels are made */
 	guint8        told;                     /* its neighbours know what is done in it */
@@ -184,6 +185,7 @@ struct _LrgGroundRenderer
 	gdouble        origin[3];
 	gdouble        eye[3];
 	gint           field[4];                /* tiles, both ends in it */
+	gint           inside[4];               /* the same in columns: tiles at its rim reach over it */
 
 	GPtrArray     *tiles;                   /* in order of z, x */
 	GPtrArray     *shown;                   /* those of them that are drawn */
@@ -1066,6 +1068,21 @@ to_half (gfloat value)
 	return (guint16) (sign | MIN (bits, 0x7bffu));
 }
 
+/* How much of a column is drawn: all of what is in a field, and what something was done to. */
+static inline guint8
+get_share (const LrgGroundRenderer *self,
+           const Tile              *tile,
+           gint                     x,
+           gint                     z)
+{
+	const gint a = tile->x * TILE + x;
+	const gint b = tile->z * TILE + z;
+
+	if (tile->field && (!tile->part || (a >= self->inside[0] && b >= self->inside[1] && a <= self->inside[2] && b <= self->inside[3])))
+		return 255;
+	return tile->edge[(z + 1) * TEXELS + x + 1];
+}
+
 /* How far each column is from one that something was done to: 1 beside it, 0 at 5.5 columns.
  * Only round the columns where that has changed.  A fifth of a column is 1, so that it is the
  * same number for both tiles of an edge. */
@@ -1422,7 +1439,7 @@ make_state (LrgGroundRenderer   *self,
 	state[0] = (guint8) lrintf (128.0f + 127.0f * CLAMP (lies, -1.0f, 1.0f));
 	state[1] = to_byte (1.0f - 0.75f * CLAMP (hollow, 0.0f, 1.2f) / 1.2f);
 	state[2] = to_byte (0.5f + 0.7f * hollow);
-	state[3] = tile->edge[(z + 1) * TEXELS + x + 1];
+	state[3] = tile->part ? get_share (self, tile, x, z) : tile->edge[(z + 1) * TEXELS + x + 1];
 }
 
 /* The print of a column, if it is still there. */
@@ -1675,16 +1692,20 @@ send_cut (LrgGroundRenderer *self,
 	{
 		const Tile *before[2] = { find_tile (self, x - 1, z), find_tile (self, x, z - 1) };
 
-		memset (texels, 255, sizeof texels);
+		gint        i;
+
+		for (k = 0; k < TILE; k++)
+			for (i = 0; i < TILE; i++)
+				texels[k * TILE + i] = get_share (self, tile, i, k);
 		/* Its mesh begins at its first column, and between that and the one before it, which
 		 * is no part of it, the map goes from nothing to all.  With as little as this there
 		 * the cut begins behind that column and not before it. */
 		for (k = 0; k < TILE; k++)
 		{
 			if (before[0] == NULL || !is_shown (before[0]))
-				texels[k * TILE] = FIELD_RIM;
+				texels[k * TILE] = MIN (texels[k * TILE], FIELD_RIM);
 			if (before[1] == NULL || !is_shown (before[1]))
-				texels[k] = FIELD_RIM;
+				texels[k] = MIN (texels[k], FIELD_RIM);
 		}
 	}
 	for (k = 0; k < TILE * TILE; k++)
@@ -1943,6 +1964,10 @@ lrg_ground_renderer_set_field (LrgGroundRenderer *self,
 	{
 		half_x = MIN (half_x, 1e4);
 		half_z = MIN (half_z, 1e4);
+		self->inside[0] = (gint) ceil ((x - half_x) / self->cell - 1e-6);
+		self->inside[1] = (gint) ceil ((z - half_z) / self->cell - 1e-6);
+		self->inside[2] = (gint) floor ((x + half_x) / self->cell + 1e-6);
+		self->inside[3] = (gint) floor ((z + half_z) / self->cell + 1e-6);
 		self->field[0] = (gint) floor ((x - half_x) / side + 1e-6);
 		self->field[1] = (gint) floor ((z - half_z) / side + 1e-6);
 		self->field[2] = MAX ((gint) ceil ((x + half_x) / side - 1e-6) - 1, self->field[0]);
@@ -1969,6 +1994,11 @@ lrg_ground_renderer_set_field (LrgGroundRenderer *self,
 		Tile *tile = g_ptr_array_index (self->tiles, t);
 
 		tile->field = in_field (self, tile->x, tile->z);
+		/* with its last column, which is the first one of the next */
+		tile->part = tile->field && (tile->x * TILE < self->inside[0] || tile->z * TILE < self->inside[1] ||
+		                             (tile->x + 1) * TILE > self->inside[2] || (tile->z + 1) * TILE > self->inside[3]);
+		tile->sent = FALSE;
+		tile->all = rect_make (-1, -1, TEXELS - 2, TEXELS - 2);
 	}
 	self->known = FALSE;
 	self->placed = FALSE;
@@ -2327,7 +2357,7 @@ lrg_ground_renderer_get_tile (LrgGroundRenderer *self,
 	if (out_row != NULL)
 		*out_row = tile->z * TILE;
 	if (out_whole != NULL)
-		*out_whole = tile->field;
+		*out_whole = tile->field && !tile->part;
 	return TRUE;
 }
 
@@ -2366,7 +2396,7 @@ lrg_ground_renderer_get_vertex (LrgGroundRenderer *self,
 		out_normal[2] = -slope[1] / size;
 	}
 	if (out_done != NULL)
-		*out_done = tile->field ? 1.0f : (gfloat) tile->edge[(k + 1u) * TEXELS + i + 1u] / 255.0f;
+		*out_done = (gfloat) get_share (self, tile, (gint) i, (gint) k) / 255.0f;
 	return TRUE;
 }
 
@@ -2754,7 +2784,7 @@ choose (LrgGroundRenderer *self,
 				/* noise and grain go on over tiles, and floats are exact enough so far */
 				one.more[0] = (gfloat) ((tile->x * TILE) & 0xffff);
 				one.more[1] = (gfloat) ((tile->z * TILE) & 0xffff);
-				one.more[2] = tile->field ? 1.0f : 0.0f;
+				one.more[2] = tile->part ? 0.75f : tile->field ? 1.0f : 0.0f;
 				one.more[3] = tile->damp != NULL ? 1.0f : 0.0f;
 				g_array_append_val (self->instances, one);
 			}

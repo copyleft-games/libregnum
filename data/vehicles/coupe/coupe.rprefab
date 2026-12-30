@@ -7,8 +7,8 @@
 #
 # +X is forward, +Y up, +Z right; metres; the origin is on the ground midway
 # between the axles. A node's origin is its hinge, spindle or hub. Hubs steer
-# about Y and move with the suspension, wheels turn about Z. Lamps are switched
-# by "on" of their lamp3d component.
+# about Y and move with the suspension, wheels turn about Z. Lamps follow
+# the switches of the car by their car-lamp3d; "on" of their lamp3d lights one by hand.
 #
 # Nodes (docs/modules/automotive/models.org says what each is for):
 #   coupe
@@ -42,12 +42,16 @@
 #       headlamp-housing-left
 #       headlamp-left
 #         headlamp-beam-left
+#       headlamp-high-left
+#         headlamp-high-beam-left
 #       daylight-left
 #       indicator-front-left
 #       headlamp-lens-left
 #       headlamp-housing-right
 #       headlamp-right
 #         headlamp-beam-right
+#       headlamp-high-right
+#         headlamp-high-beam-right
 #       daylight-right
 #       indicator-front-right
 #       headlamp-lens-right
@@ -82,6 +86,7 @@
 #       driver
 #       exhaust-pipe
 #         exhaust
+#           exhaust-gas
 #     hub-front-left
 #       wheel-front-left
 #         rim-front-left
@@ -127,6 +132,8 @@ nodes:
         - {kind: box, half_extents: [0.45, 0.07, 0.55], offset: [-1.35, 1, 0], rotation: [0, 0, 23]}
     components:
       - {type: motor-vehicle3d, props: {vehicle-path: coupe}}
+      - {type: car-leaks3d}
+      - {type: brake-glow3d}
     children:
       - name: body
         guid: 9e0a0002-0000-4000-8000-000000000002
@@ -139,13 +146,13 @@ nodes:
             visual: {kind: mesh_asset, asset: vehicles/coupe/body-trim.mesh.yaml, material: vehicles/common/trim.rmat}
           - name: lining
             guid: 9e0a0002-0000-4000-8000-000000000004
-            visual: {kind: mesh_asset, asset: vehicles/coupe/lining.mesh.yaml, material: vehicles/common/cloth.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/coupe/lining.mesh.yaml, material: vehicles/common/cabin-cloth.rmat}
           - name: underbody
             guid: 9e0a0002-0000-4000-8000-000000000005
             visual: {kind: mesh_asset, asset: vehicles/coupe/underbody.mesh.yaml, material: vehicles/common/trim.rmat}
           - name: interior
             guid: 9e0a0002-0000-4000-8000-000000000006
-            visual: {kind: mesh_asset, asset: vehicles/coupe/interior.mesh.yaml, material: vehicles/common/trim.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/coupe/interior.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
           - name: engine
             guid: 9e0a0002-0000-4000-8000-000000000007
             transform: {location: [1.05, 0.5, 0]}
@@ -154,14 +161,20 @@ nodes:
             guid: 9e0a0002-0000-4000-8000-000000000008
             transform: {location: [0.66, 0.885, 0]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/windscreen.mesh.yaml, material: vehicles/common/glass.rmat}
+            components:
+              - {type: car-glass3d, props: {pane: windscreen, wipers: wiper-left wiper-right}}
           - name: side-window-left
             guid: 9e0a0002-0000-4000-8000-000000000009
             transform: {location: [-1.2, 0.952, -0.7]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/side-window-left.mesh.yaml, material: vehicles/common/glass-dark.rmat}
+            components:
+              - {type: car-glass3d, props: {pane: left}}
           - name: side-window-right
             guid: 9e0a0002-0000-4000-8000-00000000000a
             transform: {location: [-1.2, 0.952, 0.7]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/side-window-right.mesh.yaml, material: vehicles/common/glass-dark.rmat}
+            components:
+              - {type: car-glass3d, props: {pane: right}}
           - name: bonnet
             guid: 9e0a0002-0000-4000-8000-00000000000b
             transform: {location: [0.7, 0.87, 0]}
@@ -172,6 +185,8 @@ nodes:
             guid: 9e0a0002-0000-4000-8000-00000000000c
             transform: {location: [-0.95, 1.235, 0]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/rear-window.mesh.yaml, material: vehicles/common/glass-dark.rmat}
+            components:
+              - {type: car-glass3d, props: {pane: rear}}
           - name: boot
             guid: 9e0a0002-0000-4000-8000-00000000000d
             transform: {location: [-1.68, 0.9, 0]}
@@ -195,6 +210,8 @@ nodes:
               - name: door-window-left
                 guid: 9e0a0002-0000-4000-8000-000000000011
                 visual: {kind: mesh_asset, asset: vehicles/coupe/door-window-left.mesh.yaml, material: vehicles/common/glass.rmat}
+                components:
+                  - {type: car-glass3d, props: {pane: left}}
               - name: mirror-left
                 guid: 9e0a0002-0000-4000-8000-000000000012
                 transform: {location: [-0.29, 0.305, 0.051]}
@@ -219,6 +236,8 @@ nodes:
               - name: door-window-right
                 guid: 9e0a0002-0000-4000-8000-000000000016
                 visual: {kind: mesh_asset, asset: vehicles/coupe/door-window-right.mesh.yaml, material: vehicles/common/glass.rmat}
+                components:
+                  - {type: car-glass3d, props: {pane: right}}
               - name: mirror-right
                 guid: 9e0a0002-0000-4000-8000-000000000017
                 transform: {location: [-0.29, 0.305, -0.051]}
@@ -260,23 +279,38 @@ nodes:
             visual: {kind: mesh_asset, asset: vehicles/coupe/headlamp-left.mesh.yaml, material: vehicles/common/lamp-white.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
+              - {type: car-lamp3d, props: {loads: low, bulb: 0}}
             children:
               - name: headlamp-beam-left
                 guid: 9e0a0002-0000-4000-8000-00000000001f
                 transform: {location: [0.32, 0, 0.03], rotation: [-0.022, -1.5708, 0]}
                 visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3.4, range: 45, outer-angle: 50, cast_shadows: true}}
+          - name: headlamp-high-left
+            guid: 9e0a0002-0000-4000-8000-000000001001
+            transform: {location: [1.8, 0.665, -0.68]}
+            visual: {kind: mesh_asset, asset: vehicles/coupe/headlamp-high-left.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
+              - {type: car-lamp3d, props: {loads: high, bulb: 0}}
+            children:
+              - name: headlamp-high-beam-left
+                guid: 9e0a0002-0000-4000-8000-000000001002
+                transform: {location: [0.32, 0, 0.03], rotation: [-0.004, -1.5708, 0]}
+                visual: {kind: light, params: {light_type: spot, beam: full, intensity: 4, range: 120, outer-angle: 40, cast_shadows: true}}
           - name: daylight-left
             guid: 9e0a0002-0000-4000-8000-000000000020
             transform: {location: [1.8, 0.665, -0.68]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/daylight-left.mesh.yaml, material: vehicles/common/lamp-white.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.98, color-b: 0.95, glow: 0.5}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 0}}
           - name: indicator-front-left
             guid: 9e0a0002-0000-4000-8000-000000000021
             transform: {location: [1.8, 0.665, -0.68]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/indicator-front-left.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
             components:
-              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.45, color-b: 0.04, glow: 1}}
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.6}}
+              - {type: car-lamp3d, props: {loads: left, bulb: 0}}
           - name: headlamp-lens-left
             guid: 9e0a0002-0000-4000-8000-000000000022
             transform: {location: [1.8, 0.665, -0.68]}
@@ -291,23 +325,38 @@ nodes:
             visual: {kind: mesh_asset, asset: vehicles/coupe/headlamp-right.mesh.yaml, material: vehicles/common/lamp-white.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
+              - {type: car-lamp3d, props: {loads: low, bulb: 1}}
             children:
               - name: headlamp-beam-right
                 guid: 9e0a0002-0000-4000-8000-000000000025
                 transform: {location: [0.32, 0, -0.03], rotation: [-0.022, -1.5708, 0]}
                 visual: {kind: light, params: {light_type: spot, beam: dipped, intensity: 3.4, range: 45, outer-angle: 50, cast_shadows: true}}
+          - name: headlamp-high-right
+            guid: 9e0a0002-0000-4000-8000-000000001003
+            transform: {location: [1.8, 0.665, 0.68]}
+            visual: {kind: mesh_asset, asset: vehicles/coupe/headlamp-high-right.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.86, glow: 1}}
+              - {type: car-lamp3d, props: {loads: high, bulb: 1}}
+            children:
+              - name: headlamp-high-beam-right
+                guid: 9e0a0002-0000-4000-8000-000000001004
+                transform: {location: [0.32, 0, -0.03], rotation: [-0.004, -1.5708, 0]}
+                visual: {kind: light, params: {light_type: spot, beam: full, intensity: 4, range: 120, outer-angle: 40, cast_shadows: true}}
           - name: daylight-right
             guid: 9e0a0002-0000-4000-8000-000000000026
             transform: {location: [1.8, 0.665, 0.68]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/daylight-right.mesh.yaml, material: vehicles/common/lamp-white.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.98, color-b: 0.95, glow: 0.5}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 1}}
           - name: indicator-front-right
             guid: 9e0a0002-0000-4000-8000-000000000027
             transform: {location: [1.8, 0.665, 0.68]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/indicator-front-right.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
             components:
-              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.45, color-b: 0.04, glow: 1}}
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.6}}
+              - {type: car-lamp3d, props: {loads: right, bulb: 0}}
           - name: headlamp-lens-right
             guid: 9e0a0002-0000-4000-8000-000000000028
             transform: {location: [1.8, 0.665, 0.68]}
@@ -322,24 +371,28 @@ nodes:
             visual: {kind: mesh_asset, asset: vehicles/coupe/tail-lamp-left.mesh.yaml, material: vehicles/common/lamp-red.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.03, color-b: 0.015, glow: 0.3}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 2}}
           - name: brake-lamp-left
             guid: 9e0a0002-0000-4000-8000-00000000002b
             transform: {location: [-1.99, 0.775, -0.6]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/brake-lamp-left.mesh.yaml, material: vehicles/common/lamp-red.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.03, color-b: 0.015, glow: 1}}
+              - {type: car-lamp3d, props: {loads: brake, bulb: 0}}
           - name: indicator-rear-left
             guid: 9e0a0002-0000-4000-8000-00000000002c
             transform: {location: [-1.99, 0.775, -0.6]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/indicator-rear-left.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
             components:
-              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.45, color-b: 0.04, glow: 1}}
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.35}}
+              - {type: car-lamp3d, props: {loads: left, bulb: 1}}
           - name: reversing-lamp-left
             guid: 9e0a0002-0000-4000-8000-00000000002d
             transform: {location: [-1.99, 0.775, -0.6]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/reversing-lamp-left.mesh.yaml, material: vehicles/common/lamp-white.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.98, color-b: 0.95, glow: 0.4}}
+              - {type: car-lamp3d, props: {loads: reverse, bulb: 0}}
           - name: tail-lamp-lens-left
             guid: 9e0a0002-0000-4000-8000-00000000002e
             transform: {location: [-1.99, 0.775, -0.6]}
@@ -354,24 +407,28 @@ nodes:
             visual: {kind: mesh_asset, asset: vehicles/coupe/tail-lamp-right.mesh.yaml, material: vehicles/common/lamp-red.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.03, color-b: 0.015, glow: 0.3}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 3}}
           - name: brake-lamp-right
             guid: 9e0a0002-0000-4000-8000-000000000031
             transform: {location: [-1.99, 0.775, 0.6]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/brake-lamp-right.mesh.yaml, material: vehicles/common/lamp-red.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.03, color-b: 0.015, glow: 1}}
+              - {type: car-lamp3d, props: {loads: brake, bulb: 1}}
           - name: indicator-rear-right
             guid: 9e0a0002-0000-4000-8000-000000000032
             transform: {location: [-1.99, 0.775, 0.6]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/indicator-rear-right.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
             components:
-              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.45, color-b: 0.04, glow: 1}}
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.35}}
+              - {type: car-lamp3d, props: {loads: right, bulb: 1}}
           - name: reversing-lamp-right
             guid: 9e0a0002-0000-4000-8000-000000000033
             transform: {location: [-1.99, 0.775, 0.6]}
             visual: {kind: mesh_asset, asset: vehicles/coupe/reversing-lamp-right.mesh.yaml, material: vehicles/common/lamp-white.rmat}
             components:
               - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.98, color-b: 0.95, glow: 0.4}}
+              - {type: car-lamp3d, props: {loads: reverse, bulb: 1}}
           - name: tail-lamp-lens-right
             guid: 9e0a0002-0000-4000-8000-000000000034
             transform: {location: [-1.99, 0.775, 0.6]}
@@ -387,56 +444,64 @@ nodes:
           - name: dashboard
             guid: 9e0a0002-0000-4000-8000-000000000037
             transform: {location: [0.27, 0.865, 0]}
-            visual: {kind: mesh_asset, asset: vehicles/coupe/dashboard.mesh.yaml, material: vehicles/common/trim.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/coupe/dashboard.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
             children:
               - name: gauge-revs
                 guid: 9e0a0002-0000-4000-8000-000000000038
                 transform: {location: [0.036, 0, -0.412], rotation: [0, 0, 1.45]}
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.046, height: 0.004}}
+                components:
+                  - {type: gauge3d, props: {shows: rpm, style: classic, width: 0.092, height: 0.092, lift: 0.0025}}
               - name: gauge-speed
                 guid: 9e0a0002-0000-4000-8000-000000000039
                 transform: {location: [0.036, 0, -0.288], rotation: [0, 0, 1.45]}
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.046, height: 0.004}}
+                components:
+                  - {type: gauge3d, props: {shows: speed, style: classic, width: 0.092, height: 0.092, lift: 0.0025, most: 280, major: 40}}
               - name: gauge-water
                 guid: 9e0a0002-0000-4000-8000-00000000003a
                 transform: {location: [0.036, -0.014, -0.496], rotation: [0, 0, 1.45]}
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.024, height: 0.004}}
+                components:
+                  - {type: gauge3d, props: {shows: coolant, style: classic, width: 0.048, height: 0.048, lift: 0.0025, pixels: 256}}
               - name: gauge-fuel
                 guid: 9e0a0002-0000-4000-8000-00000000003b
                 transform: {location: [0.036, -0.014, -0.204], rotation: [0, 0, 1.45]}
                 visual: {kind: primitive, primitive: cylinder, material: vehicles/common/gauge.rmat, params: {radius: 0.024, height: 0.004}}
+                components:
+                  - {type: gauge3d, props: {shows: fuel, style: classic, width: 0.048, height: 0.048, lift: 0.0025, pixels: 256}}
           - name: steering-wheel
             guid: 9e0a0002-0000-4000-8000-00000000003c
             transform: {location: [0.045, 0.735, -0.35], rotation: [0, 0, 1.25]}
-            visual: {kind: mesh_asset, asset: vehicles/common/steering-wheel-sport.mesh.yaml, material: vehicles/common/leather.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/common/steering-wheel-sport.mesh.yaml, material: vehicles/common/cabin-leather.rmat}
           - name: pedal-throttle
             guid: 9e0a0002-0000-4000-8000-00000000003d
             transform: {location: [0.36, 0.29, -0.255], rotation: [0, 0, -0.4]}
-            visual: {kind: mesh_asset, asset: vehicles/coupe/pedal-throttle.mesh.yaml, material: vehicles/common/trim.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/coupe/pedal-throttle.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
           - name: pedal-brake
             guid: 9e0a0002-0000-4000-8000-00000000003e
             transform: {location: [0.36, 0.255, -0.37], rotation: [0, 0, -0.4]}
-            visual: {kind: mesh_asset, asset: vehicles/coupe/pedal-brake.mesh.yaml, material: vehicles/common/trim.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/coupe/pedal-brake.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
           - name: gear-lever
             guid: 9e0a0002-0000-4000-8000-00000000003f
             transform: {location: [-0.09, 0.57, 0]}
-            visual: {kind: mesh_asset, asset: vehicles/common/gear-lever.mesh.yaml, material: vehicles/common/leather.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/common/gear-lever.mesh.yaml, material: vehicles/common/cabin-leather.rmat}
           - name: seat-left
             guid: 9e0a0002-0000-4000-8000-000000000040
             transform: {location: [-0.44, 0.36, -0.35]}
-            visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cloth.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cabin-cloth.rmat}
           - name: seat-right
             guid: 9e0a0002-0000-4000-8000-000000000041
             transform: {location: [-0.44, 0.36, 0.35]}
-            visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cloth.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/common/seat-sport.mesh.yaml, material: vehicles/common/cabin-cloth.rmat}
           - name: seat-rear
             guid: 9e0a0002-0000-4000-8000-000000000042
             transform: {location: [-1.1, 0.48, 0]}
-            visual: {kind: mesh_asset, asset: vehicles/coupe/seat-rear.mesh.yaml, material: vehicles/common/cloth.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/coupe/seat-rear.mesh.yaml, material: vehicles/common/cabin-cloth.rmat}
           - name: mirror-inside
             guid: 9e0a0002-0000-4000-8000-000000000043
             transform: {location: [-0.17, 1.165, 0]}
-            visual: {kind: mesh_asset, asset: vehicles/common/mirror-inside.mesh.yaml, material: vehicles/common/trim.rmat}
+            visual: {kind: mesh_asset, asset: vehicles/common/mirror-inside.mesh.yaml, material: vehicles/common/cabin-trim.rmat}
             children:
               - name: mirror-glass-inside
                 guid: 9e0a0002-0000-4000-8000-000000000044
@@ -454,6 +519,12 @@ nodes:
               - name: exhaust
                 guid: 9e0a0002-0000-4000-8000-000000000047
                 transform: {location: [-2.09, 0.235, 0.4], rotation: [0, 3.1416, 0]}
+                children:
+                  - name: exhaust-gas
+                    guid: 9e0a0002-0000-4000-8000-000000001005
+                    transform: {rotation: [0, 3.1416, 0]}
+                    components:
+                      - {type: car-exhaust3d}
       - name: hub-front-left
         guid: 9e0a0002-0000-4000-8000-000000000048
         transform: {location: [1.275, 0.33, -0.79]}

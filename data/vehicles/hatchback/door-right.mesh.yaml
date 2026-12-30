@@ -7,3 +7,4 @@
 shape: door-right.shape.yaml
 cell-size: 0.008
 simplify: 0.00035
+simplify-shading: 2
