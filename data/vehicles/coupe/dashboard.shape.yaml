@@ -7,6 +7,7 @@
 version: 1
 shape:
   type: intersect
+  color: [0.045, 0.045, 0.048]
   children:
     - type: union
       color: [0.045, 0.045, 0.048]

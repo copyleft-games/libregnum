@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Four crashes in one hall. Each is seen at its own speed until just before the blow, and
+ * Six crashes in one hall. Each is seen at its own speed until just before the blow, and
  * then slower: not a film that is stretched, but a world that takes smaller steps, so there
  * is a new picture of the metal every half a millisecond.
  *
@@ -17,8 +17,9 @@
 
 #include "lrg-example-drive.h"
 
-#define CARS   6
-#define TAKES  4
+#define CARS   8
+#define TAKES  6
+#define INSIDE 4                /* from this take on the camera looks at who sits in it */
 #define CURVE  600
 #define SHOWN  0.14             /* s of a curve */
 
@@ -46,14 +47,18 @@ static const Runner runners[CARS] = {
 	{ "Stiff", "bruno", "without", 56.0f, 1 },
 	{ "Offset", "ada", "hatchback", 50.0f, 2 },
 	{ "East", "bruno", "coupe", 50.0f, 3 },
-	{ "West", "ada", "hatchback", 50.0f, 3 }
+	{ "West", "ada", "hatchback", 50.0f, 3 },
+	{ "Belted", "tom", "with a belt", 56.0f, 4 },
+	{ "Loose", "tom", "without a belt", 56.0f, 5 }
 };
 
 static const Take takes[TAKES] = {
 	{ "56 km/h against a wall", 0.0, 0.0, 1.0f, -2.4f },
 	{ "The same, with and without a frame that yields", 4.0, 10.6, 24.0f, -2.4f },
 	{ "50 km/h, two fifths of the front", 12.0, 19.0, 24.0f, -2.4f },
-	{ "Two cars at 50 km/h", 22.0, 29.0, 24.0f, -2.5f }
+	{ "Two cars at 50 km/h", 22.0, 29.0, 24.0f, -2.5f },
+	{ "56 km/h, with a belt", 31.0, 39.0, 24.0f, -2.4f },
+	{ "56 km/h, without a belt", 40.5, 48.5, 24.0f, -2.4f }
 };
 
 typedef struct
@@ -71,6 +76,7 @@ typedef struct
 	gboolean   opened[2];
 	GString   *broken;              /* what the crash of now has broken */
 	guint      lines;
+	guint      seen;                /* the take whose car was opened */
 } Lab;
 
 static gfloat
@@ -89,7 +95,7 @@ on_broke (LrgMotorVehicleComponent *motor,
 	(void) motor;
 	/* there are many bulbs in a car */
 	if (g_str_has_prefix (name, "electric/bulb:"))
-		name = "electric/bulb:...";
+		name = "electric/lamps";
 	found = strstr (lab->broken->str, name);
 	if (found != NULL || lab->lines > 9)
 		return;
@@ -108,9 +114,10 @@ open_lab (ExampleDrive *drive)
 	for (i = 0; i < CARS; i++)
 	{
 		example_drive_find (drive, &lab->cars[i], runners[i].name, runners[i].who);
-		if (i != 2 && i != 5)
+		if (runners[i].take < INSIDE && i != 2 && i != 5)
 			g_signal_connect (lab->cars[i].motor, "broke", G_CALLBACK (on_broke), lab);
 	}
+	g_object_set (lab->cars[7].motor, "unbelted", "driver", NULL);
 	/* a picture takes 16 ms, and a car is stopped within 80 */
 	lrg_world3d_set_fixed_step (drive->world, 1.0f / 480.0f);
 	lrg_world3d_set_max_substeps (drive->world, 16);
@@ -153,6 +160,30 @@ begin_take (Lab  *lab,
 			lab->pulled[i] = TRUE;
 }
 
+/* Leaves out what is between the camera and the seats. */
+static void
+open_body (Lab  *lab,
+           guint take)
+{
+	static const gchar *const out[] = { "body-trim", "lining", "windscreen", "side-window-left", "side-window-right", "door-left", "door-right", "rear-window",
+		                                "mirror-inside", "wiper-left", "wiper-right", "bonnet", "gear-lever" };
+	LrgEntity3D              *car = lab->cars[take + 2].entity, *body = lrg_entity3d_find_child (car, "body", TRUE);
+	LrgComponent             *skin = body != NULL ? lrg_entity3d_get_component (body, LRG_TYPE_MESH_RENDERER_COMPONENT) : NULL;
+	guint                     i;
+
+	/* everything else hangs on it: only its own sheet goes */
+	lab->seen = take;
+	if (skin != NULL)
+		lrg_component_set_enabled (skin, FALSE);
+	for (i = 0; i < G_N_ELEMENTS (out); i++)
+	{
+		LrgEntity3D *part = lrg_entity3d_find_child (car, out[i], TRUE);
+
+		if (part != NULL)
+			lrg_entity3d_set_visible (part, FALSE);
+	}
+}
+
 static void
 step_lab (ExampleDrive *drive)
 {
@@ -170,6 +201,8 @@ step_lab (ExampleDrive *drive)
 	/* the cables let go of all of them just before the first one gets there */
 	for (i = 0; i < CARS; i++)
 		within = within || (runners[i].take == lab->take && fabsf (lab->cars[i].m[12]) < fabsf (is->meets) + 0.1f);
+	if (within && take >= INSIDE && lab->take == take && lab->seen != take)
+		open_body (lab, take);
 	for (i = 0; i < CARS; i++)
 	{
 		ExampleCar *car = &lab->cars[i];
@@ -236,7 +269,9 @@ look_lab (ExampleDrive *drive,
 		{ -1.5f, 1.3f, 6.2f, -1.2f, 0.7f, 0.0f, 42.0f },
 		{ -6.0f, 4.6f, 0.0f, -1.3f, 0.2f, 0.0f, 50.0f },
 		{ -2.2f, 3.4f, -4.4f, -1.2f, 0.6f, -0.2f, 42.0f },
-		{ 0.4f, 3.4f, 5.6f, 0.2f, 0.25f, 0.0f, 48.0f }
+		{ 0.4f, 3.4f, 5.6f, 0.2f, 0.25f, 0.0f, 48.0f },
+		{ -3.4f, 1.5f, -5.6f, -2.4f, 0.6f, 0.0f, 46.0f },
+		{ -3.4f, 1.5f, -5.6f, -2.4f, 0.6f, 0.0f, 46.0f }
 	};
 	const guint   take = get_take (drive->time);
 	const gfloat *view = views[take];
@@ -251,6 +286,14 @@ look_lab (ExampleDrive *drive,
 	target[1] = view[4];
 	target[2] = view[5] + lane;
 	*fov = view[6];
+	if (take >= INSIDE && ((const Lab *) drive->own)->seen == take)
+	{
+		ExampleCar *car = &((Lab *) drive->own)->cars[take + 2];
+
+		example_drive_place (car, 0.75f, 1.25f, -2.1f, eye);
+		example_drive_place (car, -0.18f, 0.66f, 0.0f, target);
+		*fov = 40.0f;
+	}
 	if (take == 2 && drive->time > takes[2].quick)
 	{
 		const gfloat turn = 0.9f + 0.28f * (gfloat) (drive->time - takes[2].quick);
@@ -303,6 +346,8 @@ write_lab (ExampleDrive *drive)
 	g_autofree gchar *text = NULL;
 	guint             i, row = 0;
 
+	/* the walls are bright */
+	example_drive_panel (drive, 40.0f, 36.0f, MAX (620.0f, 60.0f + 24.0f * (gfloat) strlen (takes[take].title)), take == 1 || take == 3 ? 230.0f : 188.0f);
 	example_drive_write (drive, TRUE, 60.0f, 50.0f, RAYWHITE, takes[take].title);
 	if (drive->slow > 1.0f)
 		text = g_strdup_printf ("1/%.0f of the speed", (gdouble) drive->slow);
@@ -318,6 +363,22 @@ write_lab (ExampleDrive *drive)
 		is = g_strdup_printf ("%s  %.0f km/h, %.2f m shorter", runners[i].says, (gdouble) MAX (3.6f * fabsf (get_ahead (&lab->cars[i])), 0.0f),
 		                      frame != NULL ? lrg_crumple_get_crush (frame, 0) : 0.0);
 		example_drive_write (drive, FALSE, 60.0f, 172.0f + 42.0f * (gfloat) row++, RAYWHITE, is);
+	}
+	if (take >= INSIDE && lab->hit[take + 2] > 0.0)
+	{
+		LrgOccupantLoads  loads;
+		LrgOccupantRisks  risks;
+		g_autofree gchar *head = NULL, *chest = NULL, *risk = NULL;
+
+		lrg_occupant_get_loads (lrg_motor_vehicle_component_get_occupant (lab->cars[take + 2].motor, LRG_OCCUPANT_SEAT_DRIVER), &loads);
+		lrg_occupant_loads_get_risks (&loads, &risks);
+		head = g_strdup_printf ("head: HIC %.0f", loads.hic15);
+		chest = g_strdup_printf ("chest: %.0f g, %.0f mm in", loads.chest, 1000.0 * loads.deflection);
+		risk = g_strdup_printf ("serious injury: %.0f %%", 100.0 * risks.any);
+		example_drive_panel (drive, 40.0f, 860.0f, 480.0f, 160.0f);
+		example_drive_write (drive, FALSE, 60.0f, 875.0f, RAYWHITE, head);
+		example_drive_write (drive, FALSE, 60.0f, 921.0f, RAYWHITE, chest);
+		example_drive_write (drive, FALSE, 60.0f, 967.0f, risks.any > 0.2 ? (Color) { 255, 120, 90, 255 } : (Color) { 150, 230, 140, 255 }, risk);
 	}
 	if (lab->broken->len > 0)
 	{
@@ -373,6 +434,18 @@ check_lab (ExampleDrive *drive)
 	/* a frame that yields is what makes the difference */
 	if (lab->hardest[1] > 45.0f || lab->hardest[2] < 1.8f * lab->hardest[1] || shorter[1] < 0.3 || shorter[2] > 0.0)
 		return FALSE;
+	for (i = 0; i < 2; i++)
+	{
+		LrgOccupantLoads loads;
+		LrgOccupantRisks risks;
+
+		lrg_occupant_get_loads (lrg_motor_vehicle_component_get_occupant (lab->cars[6 + i].motor, LRG_OCCUPANT_SEAT_DRIVER), &loads);
+		lrg_occupant_loads_get_risks (&loads, &risks);
+		g_print ("%-7s HIC %.0f, chest %.0f g, risk %.2f\n", runners[6 + i].name, loads.hic15, loads.chest, risks.any);
+		/* the belt is what saves them */
+		if (i == 0 ? risks.any > 0.1 : risks.any < 0.3)
+			return FALSE;
+	}
 	/* the same crash in steps of another length */
 	if (fabs (shorter[0] - shorter[1]) > 0.08)
 		return FALSE;
@@ -385,8 +458,8 @@ main (int   argc,
       char *argv[])
 {
 	static const ExampleDriveShow show = {
-		"crash-lab", "Cars run against walls and into each other: the crumple system of motor-vehicle3d.",
-		"crash-lab.rlevel", 32.0, sizeof (Lab), open_lab, step_lab, look_lab, write_lab, check_lab
+		"crash-lab", "Cars run against walls and into each other: the systems crumple and occupants of motor-vehicle3d.",
+		"crash-lab.rlevel", 50.5, sizeof (Lab), open_lab, step_lab, look_lab, write_lab, check_lab
 	};
 
 	return example_drive_main (argc, argv, &show);

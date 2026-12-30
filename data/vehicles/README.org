@@ -18,8 +18,8 @@ Three cars, a 4x4, two trucks with trailers and cargo, a bulldozer and an excava
 | =common/= | seats, steering wheels, gear lever, mirrors, suspension and materials that the cars share |
 | =truck/= | cab, axles and lamps that the trucks and trailers share |
 | =cargo/= | logs, crates, a concrete block and a pallet, each with a body and a mass |
-| =stage/= | levels for pictures: =vehicles.rlevel= has the three cars, =machines.rlevel= the others; not installed |
-| =make-vehicles.py= | writes all of it but the =.vehicle.yaml= files and what is in =stage/= beside =machines.rlevel=; =--check= compares |
+| =stage/= | levels for pictures: =vehicles.rlevel= has the three cars, =machines.rlevel= the others; walls, cones and rocks for the examples; not installed |
+| =make-vehicles.py= | writes all of it but the =.vehicle.yaml= files and what is in =stage/= beside =machines.rlevel= and the rocks; =--check= compares |
 
 Files name each other from the folder above this one (=vehicles/coupe/body.mesh.yaml=): that folder must be a search path of the asset manager, the project, or the current folder. In =lrgeditor=, /Create > Vehicles/ copies a car with its files into the project. To open the stage here: =cd data && lrgeditor -p . -l vehicles/stage/vehicles.rlevel=.
 

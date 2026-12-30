@@ -1,0 +1,42 @@
+# rock-high.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A rock of 0.42 m. About where it comes out of the ground.
+version: 1
+shape:
+  type: displace
+  amplitude: 0.028
+  frequency: 5
+  octaves: 6
+  seed: 11
+  color: [0.33, 0.318, 0.29]
+  children:
+    - type: intersect
+      color: [0.33, 0.318, 0.29]
+      smooth: 0.012
+      children:
+        - type: union
+          color: [0.33, 0.318, 0.29]
+          smooth: 0.12
+          children:
+            - {type: ellipsoid, radii: [0.66, 0.44, 0.56], location: [0, -0.01, 0], color: [0.33, 0.318, 0.29]}
+            - {type: ellipsoid, radii: [0.42, 0.33, 0.44], location: [-0.36, -0.02, -0.18], color: [0.4, 0.385, 0.35]}
+        - {type: plane, normal: [0.8323, 0.5538, -0.0238], offset: 0.559}
+        - {type: plane, normal: [-0.6234, 0.5071, 0.5952], offset: 0.5058}
+        - {type: plane, normal: [-0.0873, 0.5107, -0.8553], offset: 0.527}
+        - {type: plane, normal: [0.4561, 0.1347, 0.8797], offset: 0.4895}
+        - {type: plane, normal: [-0.6259, 0.7787, 0.0442], offset: 0.5152}
+        - {type: plane, normal: [0.2381, 0.934, -0.2664], offset: 0.4301}
+        - {type: plane, normal: [-0.277, 0.604, 0.7473], offset: 0.4302}
+        - {type: plane, normal: [-0.5923, 0.5255, -0.6108], offset: 0.5807}
+        - {type: plane, normal: [0.9505, 0.2677, 0.1576], offset: 0.5163}
+        - {type: plane, normal: [-0.8195, 0.4465, 0.3592], offset: 0.5816}
+        - {type: plane, normal: [0.3385, 0.6263, -0.7023], offset: 0.4579}
+        - {type: plane, normal: [0.1819, 0.4616, 0.8682], offset: 0.451}
+        - {type: plane, normal: [-0.22, 0.9461, -0.2376], offset: 0.4177}
+        - {type: plane, normal: [0.9387, 0.3337, -0.0863], offset: 0.53}
+        - {type: plane, normal: [-0.4643, 0.1132, 0.8784], offset: 0.5312}
+        - {type: plane, normal: [-0.1095, 0.8119, -0.5734], offset: 0.4266}
+        - {type: plane, normal: [0.327, 0.8126, 0.4825], offset: 0.3915}

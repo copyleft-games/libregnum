@@ -178,7 +178,7 @@ unhitch (LrgCouplingComponent *coupling)
 | =free= | | false | the drum is let off its gears, and the rope runs out |
 | =target-guid=, =from-x= to =to-z= | m | 0 | its two ends |
 | =pull= | 0 to 1e7 N | 0: 35600 | on the first layer; rope, drum, brake and motor go with it |
-| =hydraulic= | | false | by oil: as fast under load, and no current |
+| =hydraulic= | | false | by oil: as fast under load, and no current. The pump is at the engine of its vehicle: without that it only holds |
 | =rope-length= | 0 to 500 m | 0: 30.5 | 1.1 m of it stays on the drum |
 | =rope-kind= | as =kind= above, without =bar= | =steel= | |
 | =falls= | 1 to 16 | 1 | |

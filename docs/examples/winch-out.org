@@ -1,0 +1,65 @@
+#+title: Winched out of the Mud
+#+description: examples/winch-out.c: a truck pulls a 4x4 out of the mud with its winch, and then crawls over rocks
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-30T21:00:00-05:00
+#+updated: 2026-12-30T21:00:00-05:00
+#+version: 0.49
+
+* Winched out of the Mud
+:PROPERTIES:
+:CUSTOM_ID: winch-out
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Winched out of the Mud
+#+end_quote
+
+A 4x4 with its tires as hard as on a road drives into deep mud and stops after 23 m. A truck with three driven axles stands on gravel in front of it. Its rope is hooked on and its winch pulls the car out, with 5 kN most of the way and 11 kN where the mud is worst. Then the same truck crawls over rocks of up to 42 cm, and its axles lean against each other by up to 12 degrees.
+
+[[file:images/winch-out.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: winch-out-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/winch-out
+build/release/examples/winch-out --film winch-out.mp4
+build/release/examples/winch-out --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]].
+
+** How it comes about
+:PROPERTIES:
+:CUSTOM_ID: winch-out-how
+:END:
+- *The winch* is a =vehicle-winch3d= on a node at the bumper of the truck. The program sets =hooked= and =drive= and nothing else; what the rope pulls with is what the mud holds back. It is turned by oil, so the engine of the truck has to run.
+- *The truck* stands by its hand brake. On mud of its own it would pull itself towards the car.
+- *The rocks* are meshes, and what is drawn is what a tire feels: the program hands the triangles of each one to its =collider3d=, which works without a window too.
+- *Over the rocks* the truck has its low range in, its three differentials and both shafts between its axles locked, and stays in first gear. A gearbox that picks its gears by itself hunts between first and second here.
+- *Time* runs six times as fast while the winch works: it winds in 17 cm a second.
+
+** What it switches on
+:PROPERTIES:
+:CUSTOM_ID: winch-out-systems
+:END:
+The switch =ground= for both, and the winch; all else is a plain =motor-vehicle3d=. The level is =data/recovery.rlevel=.
+
+** Try this
+:PROPERTIES:
+:CUSTOM_ID: winch-out-try
+:END:
+- =hydraulic: false= and the system =car-electric=: the winch lives on the battery.
+- =falls: 2=: twice the pull at half the speed.
+- Hook on to a =tow-anchor3d= of kind =pickets= instead of the car, with the truck in the mud, and see which comes first.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: winch-out-see-also
+:END:
+- [[file:../modules/automotive/towing.org][Towing]]
+- [[file:offroad-run.org][Off the Road]]
+- [[file:../modules/ground/tires-in-soil.org][Tires in soil]]

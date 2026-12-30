@@ -157,6 +157,20 @@ take_current (LrgVehicleWinchComponent *self,
 	}
 }
 
+/* Oil comes from a pump at the engine of its vehicle; on something that is none there is always some. */
+static gboolean
+has_oil (LrgVehicleWinchComponent *self)
+{
+	LrgMotorVehicleComponent *component = _lrg_tow_gear_find_vehicle (lrg_component_get_entity (LRG_COMPONENT (self)));
+	LrgMotorVehicle          *vehicle = component != NULL ? lrg_motor_vehicle_component_get_vehicle (component) : NULL;
+	LrgMotorReading           reading;
+
+	if (vehicle == NULL)
+		return TRUE;
+	lrg_motor_vehicle_read (vehicle, &reading);
+	return reading.running;
+}
+
 static void
 drop (LrgVehicleWinchComponent *self)
 {
@@ -299,7 +313,7 @@ client_pre_step (GObject          *client,
 	electrics = spec.volts > 0.0 ? find_electrics (self, &volts) : NULL;
 	/* without a battery that is simulated there is always a good one */
 	if (electrics == NULL)
-		volts = spec.volts;
+		volts = spec.volts > 0.0 ? spec.volts : has_oil (self) ? 1.0 : 0.0;
 	lrg_winch_set_drive (self->winch, (gdouble) self->drive);
 	lrg_winch_set_free (self->winch, self->free);
 	lrg_winch_step (self->winch, volts, (gdouble) dt);

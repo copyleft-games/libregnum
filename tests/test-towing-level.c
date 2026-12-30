@@ -461,6 +461,32 @@ test_current (void)
 	g_object_unref (yard.world);
 }
 
+/* one that is turned by oil pulls while the engine runs, and holds when it does not */
+static void
+test_oil (void)
+{
+	Yard   yard;
+	gfloat out;
+
+	open_yard (&yard, open_one, winched);
+	g_object_set (yard.winch, "target-guid", "", "to-x", 26.0f, "to-y", 0.5f, "rope-length", 40.0f, "hydraulic", TRUE, NULL);
+	g_object_set (yard.drives, "running", TRUE, "mode", LRG_GEARBOX_MODE_NEUTRAL, "hand-brake", 0.0f, "brake", 0.0f, NULL);
+	play (&yard, 60);
+	out = get_number (yard.winch, "out");
+	g_object_set (yard.winch, "drive", 1.0f, NULL);
+	play (&yard, 180);
+	g_test_message ("%.2f m of rope, then %.2f", out, get_number (yard.winch, "out"));
+	g_assert_cmpfloat (get_number (yard.winch, "out"), <, out - 0.15f);
+	g_assert_cmpfloat (get_number (yard.winch, "rope-speed"), >, 0.05f);
+	g_assert_cmpfloat (get_number (yard.winch, "amps"), ==, 0.0f);
+	g_object_set (yard.drives, "ignition", FALSE, NULL);
+	play (&yard, 120);
+	out = get_number (yard.winch, "out");
+	play (&yard, 60);
+	g_assert_cmpfloat_with_epsilon (get_number (yard.winch, "out"), out, 1e-4f);
+	g_object_unref (yard.world);
+}
+
 /* ==== saving ==== */
 
 static guint
@@ -746,6 +772,7 @@ main (int   argc,
 	g_test_add_func ("/towing-level/strap", test_strap);
 	g_test_add_func ("/towing-level/winch", test_winch);
 	g_test_add_func ("/towing-level/current", test_current);
+	g_test_add_func ("/towing-level/oil", test_oil);
 	g_test_add_func ("/towing-level/state", test_state);
 	g_test_add_func ("/towing-level/save", test_save);
 	g_test_add_func ("/towing-level/off", test_off);

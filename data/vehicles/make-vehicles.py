@@ -18,6 +18,7 @@
 
 import math
 import os
+import random
 import struct
 import sys
 import zlib
@@ -1088,7 +1089,7 @@ def write_car(out: Writer, index: int, name: str, title: str, car: Car) -> None:
     # the cabin
     dx, dy = car.dash
     zd: float = car.driver
-    dash: Node = Node("dashboard", (dx, dy, 0), mesh=mesh("dashboard", "The dashboard about the middle of its upper rear edge.", both(car_dash(car), about((dx, dy, 0), grow(-0.05, car.solid()))), cell=0.0045, simplify=0.0006), material=common + "cabin-trim.rmat")
+    dash: Node = Node("dashboard", (dx, dy, 0), mesh=mesh("dashboard", "The dashboard about the middle of its upper rear edge.", both(car_dash(car), about((dx, dy, 0), grow(-0.05, car.solid())), color=[0.045, 0.045, 0.048]), cell=0.0045, simplify=0.0006, shading=8), material=common + "cabin-trim.rmat")
     for gauge, r, y, z in GAUGES:
         shows: dict[str, Any] = {"shows": GAUGE_SHOWS[gauge], "style": car.dials, "width": 2 * r, "height": 2 * r, "lift": 0.0025}
         if gauge == "gauge-speed":
@@ -3479,6 +3480,32 @@ def cargo(out: Writer) -> None:
         out.add(f"cargo/{name}.rprefab", f"{title}\n{number(mass)} kg: {why}.\nIts origin is its middle: put it half its height above what it lies on.", "\n".join(lines))
 
 
+def rocks(out: Writer) -> None:
+    """Rocks to drive over, bedded in the ground: the origin is where they come out of it."""
+    material(out, "stage/rock.rmat", "Weathered rock; the colours are those of the mesh.", base_color=[1.0, 1.0, 1.0, 1.0], metallic=0.0, roughness=0.92)
+    grey: list[float] = [0.330, 0.318, 0.290]
+    pale: list[float] = [0.400, 0.385, 0.350]
+    things: list[tuple[str, str, list[tuple[tuple[float, float, float], tuple[float, float, float]]], int]] = [
+        ("rock-low", "A flat rock, 0.25 m high.", [((0.62, 0.27, 0.50), (0.0, 0.0, 0.0)), ((0.40, 0.22, 0.42), (0.34, -0.01, 0.16))], 3),
+        ("rock-high", "A rock of 0.42 m.", [((0.66, 0.44, 0.56), (0.0, -0.01, 0.0)), ((0.42, 0.33, 0.44), (-0.36, -0.02, -0.18))], 11),
+        ("rock-long", "A ridge of rock, 0.33 m high and as long as a car is wide.", [((0.52, 0.34, 0.95), (0.0, 0.0, 0.0)), ((0.44, 0.28, 0.60), (0.12, 0.0, 0.62))], 23)]
+    for name, title, lumps, seed in things:
+        body: Shape = union(*[ellipsoid(radii, at, color=grey if i == 0 else pale) for i, (radii, at) in enumerate(lumps)], smooth=0.12, color=grey)
+        # broken faces: planes that cut a little off all round, more of them upwards; then the weather
+        dice: random.Random = random.Random(seed)
+        cuts: list[Shape] = []
+        for k in range(17):
+            turn: float = 2.399963 * k + dice.uniform(-0.3, 0.3)
+            up: float = dice.uniform(0.05, 0.95)
+            flat: float = math.sqrt(1.0 - up * up)
+            way: tuple[float, float, float] = (flat * math.cos(turn), up, flat * math.sin(turn))
+            # how far the lumps reach that way
+            reach: float = max(sum(w * a for w, a in zip(way, at)) + math.sqrt(sum((w * r) ** 2 for w, r in zip(way, radii))) for radii, at in lumps)
+            cuts.append(make("plane", normal=list(way), offset=reach * dice.uniform(0.80, 0.95)))
+        out.shape("stage", name, title + " About where it comes out of the ground.",
+                  make("displace", children=[both(body, *cuts, smooth=0.012, color=grey)], amplitude=0.028, frequency=5.0, octaves=6, seed=seed, color=grey), 0.018, simplify=0.0008, shading=12)
+
+
 # --- shared parts and materials ---------------------------------------------
 
 def material(out: Writer, path: str, comment: str, **values: Any) -> None:
@@ -3592,6 +3619,7 @@ def main() -> int:
     truck6x4(out)
     trailer_semi(out)
     trailer_drawbar(out)
+    rocks(out)
     cargo(out)
     write_stage(out, [(bulldozer(out), 0.0), (excavator(out), -4.9)], 3.6)
     return out.finish("--check" in sys.argv[1:])
