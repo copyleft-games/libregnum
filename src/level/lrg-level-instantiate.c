@@ -512,10 +512,13 @@ resolve_vehicle (Instantiate3D *ctx,
                  GObject       *comp)
 {
 	g_autofree gchar *path = NULL;
+	g_autofree gchar *setup = NULL;
 
-	g_object_get (comp, "vehicle-path", &path, NULL);
+	g_object_get (comp, "vehicle-path", &path, "setup-path", &setup, NULL);
 	if (path != NULL && strpbrk (path, "./\\") != NULL)
 		resolve_component_file (ctx, comp, "vehicle-path");
+	if (setup != NULL && strpbrk (setup, "./\\") != NULL)
+		resolve_component_file (ctx, comp, "setup-path");
 }
 
 /* Makes the files a component names absolute, so that it can load them

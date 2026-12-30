@@ -760,6 +760,136 @@ test_crash (EditorAppFixture *f,
 	g_assert_cmpstr (before, ==, after);
 }
 
+/* A setup: over the socket, on the page Tune, on the bench, and on a vehicle that plays.
+ * Without one the level does not change. */
+static void
+test_tune (EditorAppFixture *f,
+           gconstpointer     data)
+{
+	g_autoptr(JsonNode)  keep = NULL;
+	g_autofree gchar    *before = NULL;
+	g_autofree gchar    *after = NULL;
+	g_autofree gchar    *file = NULL;
+	g_autofree gchar    *text = NULL;
+	JsonObject          *o, *was, *is;
+	LrgWidget           *slider;
+	LrgWidget           *save;
+	guint                i;
+
+	open_level (f, DRIVE);
+	lrg_editor_select (f->editor, node (f, "Car"), FALSE);
+	before = lrg_editor_serialize (f->editor);
+	file = g_build_filename (f->project, "setups", "car.setup.yaml", NULL);
+
+	/* asking and testing write nothing */
+	o = ask (f, "{'id':2,'method':'vehicle.setup'}", &keep);
+	g_assert_cmpint (json_object_get_int_member (o, "n_set"), ==, 0);
+	g_assert_cmpstr (json_object_get_string_member (o, "file"), ==, "");
+	g_assert_cmpuint (json_array_get_length (json_object_get_array_member (o, "items")), >, 20);
+	o = ask (f, "{'id':3,'method':'vehicle.bench','params':{'tests':['brakes','skid-pad'],'friction':0.6}}", &keep);
+	g_assert_false (json_object_has_member (o, "setup"));
+	was = json_object_get_object_member (o, "file");
+	g_assert_true (json_object_has_member (was, "brakes"));
+	g_assert_false (json_object_has_member (was, "sprint"));
+	o = ask (f, "{'id':4,'method':'vehicle.bench','params':{'tests':'brakes, sprint','curves':true,'set':{'brakes/force':60}}}", &keep);
+	was = json_object_get_object_member (o, "file");
+	is = json_object_get_object_member (o, "setup");
+	g_assert_cmpfloat (json_object_get_double_member (is, "brakes"), >, json_object_get_double_member (was, "brakes"));
+	g_assert_cmpuint (json_array_get_length (json_object_get_array_member (is, "gears")), >, 0);
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+	g_assert_false (g_file_test (file, G_FILE_TEST_EXISTS));
+
+	refuses (f, "vehicle.setup", "{'set':{'axle:0/spring':1e9}}", "axle:0/spring");
+	refuses (f, "vehicle.setup", "{'set':{'axle:0/spring':30,'wings':1}}", "wings");
+	refuses (f, "vehicle.setup", "{'set':{'axle:0/spring':[1]}}", "axle:0/spring");
+	refuses (f, "vehicle.setup", "{'set':3}", "set");
+	refuses (f, "vehicle.setup", "{'reset':'wings'}", "reset");
+	refuses (f, "vehicle.setup", "{'reset':1}", "reset");
+	refuses (f, "vehicle.setup", "{'reset':[]}", "reset");
+	refuses (f, "vehicle.setup", "{'file':'a.yaml'}", "file");
+	refuses (f, "vehicle.bench", "{'tests':'flying'}", "tests");
+	refuses (f, "vehicle.bench", "{'tests':[]}", "tests");
+	refuses (f, "vehicle.bench", "{'tests':[3]}", "tests");
+	refuses (f, "vehicle.bench", "{'speed':5}", "speed");
+	refuses (f, "vehicle.bench", "{'friction':0}", "friction");
+	refuses (f, "vehicle.bench", "{'curves':1}", "curves");
+	g_assert_false (g_file_test (file, G_FILE_TEST_EXISTS));
+
+	/* a value that is set makes the file, and one undo step in the level */
+	o = ask (f, "{'id':5,'method':'vehicle.setup','params':{'set':{'axle:0/spring':30}}}", &keep);
+	g_assert_cmpint (json_object_get_int_member (o, "n_set"), ==, 1);
+	g_assert_cmpstr (json_object_get_string_member (o, "file"), ==, "setups/car.setup.yaml");
+	g_assert_false (json_object_get_boolean_member (o, "playing"));
+	g_assert_true (g_file_get_contents (file, &text, NULL, NULL));
+	g_assert_nonnull (strstr (text, "axle:0/spring"));
+	lrg_editor_undo (f->editor);
+	g_free (after);
+	after = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (before, ==, after);
+	lrg_editor_redo (f->editor);
+
+	/* the page: a slider, the bench, and Save */
+	efx_ipc_ok (f, "{'id':6,'method':'vehicle.show','params':{'page':'tune'}}");
+	efx_frames (f, 3);
+	lrg_combo_box_set_selected (LRG_COMBO_BOX (efx_find (f, "vehicle-tune-group")), 0);
+	efx_frames (f, 2);
+	for (i = 0; i < 20 && efx_find (f, "vehicle-tune-axle:0/spring") == NULL; i++)
+	{
+		lrg_combo_box_set_selected (LRG_COMBO_BOX (efx_find (f, "vehicle-tune-group")), (gint) i);
+		efx_frames (f, 1);
+	}
+	slider = efx_find (f, "vehicle-tune-axle:0/spring");
+	save = efx_find (f, "vehicle-tune-save");
+	g_assert_cmpfloat_with_epsilon (lrg_slider_get_value (LRG_SLIDER (slider)), 30.0, 1e-9);
+	g_assert_false (lrg_widget_get_enabled (save));
+	lrg_slider_set_value (LRG_SLIDER (slider), 40.0);
+	efx_frames (f, 2);
+	g_assert_true (lrg_widget_get_enabled (save));
+	/* looking at the level again keeps what is not saved */
+	lrg_editor_select (f->editor, NULL, FALSE);
+	lrg_editor_select (f->editor, node (f, "Car"), FALSE);
+	efx_frames (f, 3);
+	g_assert_cmpfloat_with_epsilon (lrg_slider_get_value (LRG_SLIDER (efx_find (f, "vehicle-tune-axle:0/spring"))), 40.0, 1e-9);
+	g_assert_false (lrg_widget_get_visible (efx_find (f, "vehicle-tune-plot")));
+	efx_click_widget (f, efx_find (f, "vehicle-tune-compare"));
+	for (i = 0; i < 2000 && !lrg_widget_get_visible (efx_find (f, "vehicle-tune-plot")); i++)
+		efx_frames (f, 1);
+	g_assert_true (lrg_widget_get_visible (efx_find (f, "vehicle-tune-plot")));
+	efx_click_widget (f, efx_find (f, "vehicle-tune-save"));
+	efx_frames (f, 2);
+	g_assert_false (lrg_widget_get_enabled (efx_find (f, "vehicle-tune-save")));
+	g_clear_pointer (&text, g_free);
+	g_assert_true (g_file_get_contents (file, &text, NULL, NULL));
+	g_assert_nonnull (strstr (text, "axle:0/spring: 40"));
+
+	/* a vehicle that plays has it at once */
+	g_assert_false (lrg_widget_get_enabled (efx_find (f, "vehicle-tune-drive")));
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.start"));
+	efx_frames (f, 5);
+	g_assert_true (lrg_widget_get_enabled (efx_find (f, "vehicle-tune-drive")));
+	efx_click_widget (f, efx_find (f, "vehicle-tune-drive"));
+	o = ask (f, "{'id':7,'method':'vehicle.setup','params':{'reset':'axle:0/spring','set':{'brakes/force':90}}}", &keep);
+	g_assert_true (json_object_get_boolean_member (o, "playing"));
+	g_assert_cmpint (json_object_get_int_member (o, "n_set"), ==, 1);
+	efx_frames (f, 5);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "play.stop"));
+	efx_frames (f, 3);
+
+	/* a damaged file: the check says so, and so do the methods; resetting begins anew */
+	g_assert_true (g_file_set_contents (file, "version: 1\nvalues: {wings: 3}\n", -1, NULL));
+	o = ask (f, "{'id':8,'method':'vehicle.problems'}", &keep);
+	{
+		g_autofree gchar *found = json_to_string (keep, FALSE);
+
+		g_assert_nonnull (strstr (found, "wrong-setup"));
+	}
+	refuses (f, "vehicle.setup", "{}", "wings");
+	refuses (f, "vehicle.bench", "{}", "wings");
+	o = ask (f, "{'id':9,'method':'vehicle.setup','params':{'reset':true}}", &keep);
+	g_assert_cmpint (json_object_get_int_member (o, "n_set"), ==, 0);
+}
+
 /* An electric car: charge and battery, no fuel, and the curve of its motor. A hybrid has
  * both, and an engine with one gear is refused in words. */
 static void
@@ -1110,6 +1240,7 @@ main (int   argc,
 	g_test_add ("/editor-app-vehicle/drive", EditorAppFixture, NULL, efx_setup, test_drive, efx_teardown);
 	g_test_add ("/editor-app-vehicle/faults", EditorAppFixture, NULL, efx_setup, test_faults, efx_teardown);
 	g_test_add ("/editor-app-vehicle/crash", EditorAppFixture, NULL, efx_setup, test_crash, efx_teardown);
+	g_test_add ("/editor-app-vehicle/tune", EditorAppFixture, NULL, efx_setup, test_tune, efx_teardown);
 	g_test_add ("/editor-app-vehicle/electric", EditorAppFixture, NULL, efx_setup, test_electric, efx_teardown);
 	status = g_test_run ();
 	efx_rm_rf (here);

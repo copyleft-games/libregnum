@@ -984,6 +984,11 @@ check 'vehicle presets' "$(ctl vehicle presets)" 'Packed snow'
 ctl vehicle preset 'Ready to drive' --node Chassis >/dev/null
 "${ctl}" vehicle state Chassis >/dev/null 2>&1 && status=0 || status=$?
 check 'vehicle crash' "$(ctl vehicle crash Chassis speed=40 overlap=0.4 from=right belted=off -o json)" '"hardest_g"'
+check 'vehicle setup' "$(ctl vehicle setup Chassis axle:0/spring=30 gearbox/final=3.7)" 'n_set: 2'
+check 'vehicle setup names its file' "$(ctl vehicle setup Chassis reset=gearbox/final -o json)" '"file" : "setups/chassis.setup.yaml"'
+check 'vehicle bench' "$(ctl vehicle bench Chassis tests=brakes,skid-pad friction=0.6 axle:0/bar=20 -o json)" '"setup"'
+check 'vehicle setup is as it was' "$(ctl vehicle setup Chassis)" 'n_set: 1'
+check 'vehicle setup back' "$(ctl vehicle setup Chassis reset=true)" 'n_set: 0'
 check 'vehicle state needs a level that plays' "status=${status}" 'status=1'
 ctl run play.start >/dev/null
 sleep 1
@@ -1079,6 +1084,8 @@ else
 	check 'mcp power tools' "${out}" '"name":"power_connect"'
 	check 'mcp vehicle tools' "${out}" '"name":"vehicle_drive"'
 	check 'mcp vehicle crash' "${out}" '"name":"vehicle_crash"'
+	check 'mcp vehicle setup' "${out}" '"name":"vehicle_setup"'
+	check 'mcp vehicle bench' "${out}" '"name":"vehicle_bench"'
 	check 'mcp ground tools' "${out}" '"name":"ground_stroke"'
 	check 'mcp life tools' "${out}" '"name":"life_read"'
 	check 'mcp tilemap tools' "${out}" '"name":"paint_tiles"'

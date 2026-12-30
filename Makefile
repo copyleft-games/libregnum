@@ -3106,6 +3106,7 @@ SOURCES += \
 	src/editor/lrg-editor-vehicle.c \
 	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-server-vehicle.c \
+	src/editor/lrg-editor-server-vehicle-setup.c \
 	src/editor/lrg-editor-life.c \
 	src/editor/lrg-editor-server-life.c \
 	src/editor/lrg-editor-bench.c \
@@ -3275,6 +3276,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-rows.c \
 	src/editor/ui/lrg-editor-power-panel.c \
 	src/editor/ui/lrg-editor-vehicle-panel.c \
+	src/editor/ui/lrg-editor-vehicle-tune.c \
 	src/editor/ui/lrg-editor-ground-panel.c \
 	src/editor/ui/lrg-editor-life-panel.c \
 	src/editor/ui/lrg-editor-materials-panel.c \

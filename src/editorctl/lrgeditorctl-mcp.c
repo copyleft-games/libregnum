@@ -2023,6 +2023,14 @@ static const ToolSpec tools[] = {
 	  "\"node\":{\"type\":\"string\",\"description\":\"Name, path or GUID of the vehicle or of a part of it; the selected or only one when absent\"},\"speed\":{\"type\":\"number\",\"minimum\":9,\"maximum\":216,\"description\":\"km/h, 56\"},\"side\":{\"type\":\"string\",\"enum\":[\"front\",\"rear\",\"left\",\"right\"]}"
 	  ",\"overlap\":{\"type\":\"number\",\"minimum\":0.1,\"maximum\":1,\"description\":\"How much of that side is hit, 1\"},\"from\":{\"type\":\"string\",\"enum\":[\"left\",\"right\"],\"description\":\"Which part of it, with overlap\"},\"into\":{\"type\":\"string\",\"enum\":[\"wall\",\"block\",\"vehicle\"],\"description\":\"vehicle: the same one, coming as fast\"}"
 	  ",\"mass\":{\"type\":\"number\",\"description\":\"kg of a block, 1500\"},\"yields\":{\"type\":\"boolean\",\"description\":\"With a frame that crumples, true\"},\"belted\":{\"type\":\"boolean\",\"description\":\"true\"},\"seconds\":{\"type\":\"number\",\"minimum\":0.1,\"maximum\":5}", NULL },
+	{ "vehicle_setup", "vehicle.setup", TOOL_PASS, FALSE, FALSE,
+	  "What can be tuned on a vehicle (gears, springs, bars, tire pressure, differentials, engine, brakes, aids): each item with its group, unit, bounds, step, usual value and value now. set and reset change it: they write the *.setup.yaml of the vehicle, make one in setups/ when it has none, and a vehicle that plays has it at once. Undo does not bring back what was in the file.",
+	  "\"node\":{\"type\":\"string\",\"description\":\"Name, path or GUID of the vehicle or of a part of it; the selected or only one when absent\"},\"set\":{\"type\":\"object\",\"description\":\"Names and values, as {\\\"axle:1/bar\\\":9,\\\"gearbox/final\\\":3.9}; a word for one with choices\"},\"reset\":{\"type\":[\"string\",\"boolean\"],\"description\":\"A name, or true for all; comes before set\"},\"file\":{\"type\":\"string\",\"description\":\"Write to this *.setup.yaml of the project instead, and use that from now on\"}", NULL },
+	{ "vehicle_bench", "vehicle.bench", TOOL_PASS, TRUE, FALSE,
+	  "Test bench for a vehicle of the level, without the level: sprint, quarter mile, top speed, braking, skid pad (g), step steer, consumption. Answers file (as the vehicle was built) and setup (with its setup and what set adds, which is not written). Takes about a second.",
+	  "\"node\":{\"type\":\"string\",\"description\":\"Name, path or GUID of the vehicle or of a part of it; the selected or only one when absent\"},\"set\":{\"type\":\"object\",\"description\":\"Names and values, as {\\\"axle:1/bar\\\":9,\\\"gearbox/final\\\":3.9}; a word for one with choices\"},\"reset\":{\"type\":[\"string\",\"boolean\"],\"description\":\"A name, or true for all; comes before set\"}"
+	  ",\"tests\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"enum\":[\"sprint\",\"top-speed\",\"brakes\",\"skid-pad\",\"step-steer\",\"cruise\",\"all\"]}},\"speed\":{\"type\":\"number\",\"description\":\"km/h to sprint to and brake from, 100\"},\"turn_speed\":{\"type\":\"number\",\"description\":\"km/h in the bend, 80\"},\"cruise_speed\":{\"type\":\"number\",\"description\":\"km/h, 100\"}"
+	  ",\"friction\":{\"type\":\"number\",\"minimum\":0.05,\"maximum\":1.5,\"description\":\"Of the road: 1 dry, 0.6 wet\"},\"curves\":{\"type\":\"boolean\",\"description\":\"The pull and the power at the wheels for each gear too\"}", NULL },
 	{ "vehicle_presets", "vehicle.presets", TOOL_PASS, TRUE, FALSE,
 	  "Names of presets for motor-vehicle3d, drive-surface3d and what hangs on vehicles: tow-anchor3d, tow-line3d, vehicle-winch3d, coupling3d.",
 	  "\"type\":{\"type\":\"string\",\"enum\":[\"motor-vehicle3d\",\"drive-surface3d\",\"tow-anchor3d\",\"tow-line3d\",\"vehicle-winch3d\",\"coupling3d\"]}", NULL },
@@ -2032,7 +2040,7 @@ static const ToolSpec tools[] = {
 	  "[\"node\",\"name\"]" },
 	{ "vehicle_show", "vehicle.show", TOOL_PASS, FALSE, FALSE,
 	  "Raise the Vehicle panel at a page, and show or hide the axles, wheels and centre of mass of the selected vehicle as lines in the viewport.",
-	  "\"page\":{\"type\":\"string\",\"enum\":[\"file\",\"systems\",\"engine\",\"drive\",\"check\",\"faults\",\"crash\"]},\"lines\":{\"type\":\"boolean\"}", NULL },
+	  "\"page\":{\"type\":\"string\",\"enum\":[\"file\",\"systems\",\"engine\",\"drive\",\"check\",\"faults\",\"crash\",\"tune\"]},\"lines\":{\"type\":\"boolean\"}", NULL },
 	{ "ground_info", "ground.info", TOOL_PASS, TRUE, FALSE,
 	  "The ground that gives of the open level (ground3d): area, width of its columns, soil and depth, beds (ground-patch3d), what it costs in memory, the file that holds what was shaped, kg of each soil before and now, a dry run that is shown, and findings: what will not work.",
 	  "", NULL },

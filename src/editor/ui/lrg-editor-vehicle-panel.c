@@ -21,10 +21,12 @@
 #include "lrg-editor-app-private.h"
 #include "lrg-editor-console-panel.h"
 #include "lrg-editor-rows-private.h"
+#include "lrg-editor-vehicle-tune-private.h"
 #include "../lrg-editor-vehicle-private.h"
 #include "../lrg-editor-server-params-private.h"
 #include "../lrg-editor-server-private.h"
 #include "../lrg-editor-server-vehicle-private.h"
+#include "../lrg-editor-vehicle-setup-private.h"
 #include "../../core/lrg-math3d.h"
 #include "../../ui/lrg-checkbox.h"
 #include "../../ui/lrg-combo-box.h"
@@ -37,15 +39,15 @@
 #include "../../ui/lrg-wrap-box.h"
 
 #define PANEL_KEY "lrg-editor-vehicle-panel"
-#define N_PAGES   7
+#define N_PAGES   8
 #define STILL_FOR (200000)       /* us without a change before the vehicle is looked at again */
 #define READ_US   (50000)        /* us between two readings */
 #define HISTORY   200u           /* readings: ten seconds */
 #define WHEELS    (LRG_MOTOR_VEHICLE_AXLES * 2u)
 #define CORNERS   32u            /* of a wheel drawn as a line */
 
-static const gchar *const page_names[N_PAGES] = { "file", "systems", "engine", "drive", "check", "faults", "crash" };
-static const gchar *const page_labels[N_PAGES] = { "File", "Systems", "Engine", "Drive", "Check", "Faults", "Crash" };
+static const gchar *const page_names[N_PAGES] = { "file", "systems", "engine", "drive", "check", "faults", "crash", "tune" };
+static const gchar *const page_labels[N_PAGES] = { "File", "Systems", "Engine", "Drive", "Check", "Faults", "Crash", "Tune" };
 
 typedef enum
 {
@@ -152,6 +154,8 @@ struct _LrgEditorVehiclePanel
 	LrgWidget             *crash_go;
 	LrgWidget             *crash_note;
 	LrgWidget             *crash_rows;
+
+	EditorVehicleTune     *tune;         /* the page Tune; it goes with that */
 };
 
 G_DEFINE_FINAL_TYPE (LrgEditorVehiclePanel, lrg_editor_vehicle_panel, LRG_TYPE_CONTAINER)
@@ -171,6 +175,7 @@ lrg_editor_vehicle_page_get_type (void)
 			{ LRG_EDITOR_VEHICLE_PAGE_CHECK, "LRG_EDITOR_VEHICLE_PAGE_CHECK", "check" },
 			{ LRG_EDITOR_VEHICLE_PAGE_FAULTS, "LRG_EDITOR_VEHICLE_PAGE_FAULTS", "faults" },
 			{ LRG_EDITOR_VEHICLE_PAGE_CRASH, "LRG_EDITOR_VEHICLE_PAGE_CRASH", "crash" },
+			{ LRG_EDITOR_VEHICLE_PAGE_TUNE, "LRG_EDITOR_VEHICLE_PAGE_TUNE", "tune" },
 			{ 0, NULL, NULL }
 		};
 
@@ -276,6 +281,7 @@ look_at (LrgEditorVehiclePanel *self,
 			self->trouble = g_strdup (error->message);
 	}
 	self->findings = editor_vehicle_check (editor_of (self), project, NULL);
+	editor_vehicle_tune_look (self->tune, node, self->def, FALSE);
 	queue_viewports (self);
 }
 
@@ -347,6 +353,7 @@ editor_vehicle_panel_tick (LrgEditorApp *app)
 		self->filled = FALSE;
 	}
 	world = playing_world (self);
+	editor_vehicle_tune_step (self->tune, world != NULL && self->guid != NULL ? editor_vehicle_playing (world, self->guid) : NULL);
 	if (world == NULL)
 	{
 		/* what it did last stays to be read until it plays again */
@@ -1903,6 +1910,30 @@ m_crash (LrgEditorServer  *server,
 	return sp_node (o);
 }
 
+/* vehicle.setup as the server has it; the page Tune reads the file again, and the vehicle
+ * that plays has the setup too */
+static JsonNode *
+m_setup (LrgEditorServer  *server,
+         JsonObject       *params,
+         gpointer          user_data,
+         GError          **error)
+{
+	LrgEditorVehiclePanel      *self = panel_of (user_data, error);
+	LrgWorld3D                 *world = self != NULL ? playing_world (self) : NULL;
+	LrgNode                    *node = NULL;
+	g_autoptr(LrgVehicleSetup)  setup = NULL;
+	JsonNode                   *answer = self != NULL ? editor_vehicle_setup_method (server, params, &node, &setup, error) : NULL;
+	LrgMotorVehicleComponent   *playing;
+
+	if (answer == NULL || setup == NULL)
+		return answer;
+	if (self->def != NULL && g_strcmp0 (self->guid, lrg_node_get_guid (node)) == 0)
+		editor_vehicle_tune_look (self->tune, node, self->def, TRUE);
+	playing = world != NULL ? editor_vehicle_playing (world, lrg_node_get_guid (node)) : NULL;
+	json_object_set_boolean_member (json_node_get_object (answer), "playing", playing != NULL && lrg_motor_vehicle_component_set_setup (playing, setup, NULL));
+	return answer;
+}
+
 /* vehicle.fault {node?, name?, amount?: 1, repair?}: breaks or mends a part of the vehicle
  * that plays, and tells all that is broken; repair comes first */
 static JsonNode *
@@ -2221,6 +2252,7 @@ build_pages (LrgEditorVehiclePanel *self,
 	self->faults = add_to (self->pages[5], editor_rows_new (self->app, "vehicle-faults", "", FALSE));
 	editor_rows_set_clicked (self->faults, on_fault, self);
 	build_crash (self, self->pages[6]);
+	self->tune = editor_vehicle_tune_new (self->app, self->pages[7]);
 }
 
 static void
@@ -2293,7 +2325,7 @@ lrg_editor_vehicle_panel_new (LrgEditorApp *app)
 	self->top = LRG_WIDGET (lrg_vbox_new ());
 	lrg_container_set_spacing (LRG_CONTAINER (self->top), 4.0f);
 	lrg_widget_set_margin (self->top, &pad);
-	/* seven do not fit beside each other in a narrow panel */
+	/* eight do not fit beside each other in a narrow panel */
 	row = add_to (self->top, lrg_wrap_box_new ());
 	lrg_container_set_spacing (LRG_CONTAINER (row), 2.0f);
 	lrg_wrap_box_set_line_spacing (LRG_WRAP_BOX (row), 2.0f);
@@ -2331,6 +2363,7 @@ lrg_editor_vehicle_panel_new (LrgEditorApp *app)
 		lrg_editor_server_register_method (app->server, "vehicle.drive", m_drive, app, NULL);
 		lrg_editor_server_register_method (app->server, "vehicle.fault", m_fault, app, NULL);
 		lrg_editor_server_register_method (app->server, "vehicle.crash", m_crash, app, NULL);
+		lrg_editor_server_register_method (app->server, "vehicle.setup", m_setup, app, NULL);
 	}
 	sync_widgets (self);
 	return self;

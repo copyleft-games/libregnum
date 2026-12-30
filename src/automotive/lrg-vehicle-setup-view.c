@@ -29,6 +29,7 @@
 #include "../ui/lrg-ui-event.h"
 #include "../ui/lrg-vbox.h"
 #include "lrg-vehicle-setup-view.h"
+#include "lrg-vehicle-setup-view-private.h"
 
 #define N_RUNS     (2)          /* the file, and the setup */
 #define STEPS      (100)        /* of the bench in a frame: 5 to 10 ms */
@@ -85,10 +86,9 @@ static guint       apply_signal;
  * Rows
  * ========================================================================== */
 
-/* As many decimals as a step has. */
-static gchar *
-write_value (const LrgVehicleSetupItem *item,
-             gdouble                    value)
+gchar *
+_lrg_vehicle_setup_write_value (const LrgVehicleSetupItem *item,
+                                gdouble                    value)
 {
 	const gint decimals = item->step >= 0.999 ? 0 : item->step >= 0.0999 ? 1 : item->step >= 0.00999 ? 2 : 3;
 
@@ -112,7 +112,7 @@ show_row (Row *row)
 	self->in_sync = TRUE;
 	lrg_slider_set_value (row->control, value);
 	self->in_sync = FALSE;
-	text = write_value (&item, value);
+	text = _lrg_vehicle_setup_write_value (&item, value);
 	lrg_label_set_text (row->value, text);
 	/* what is as the file has it stays quiet */
 	lrg_widget_set_opacity (LRG_WIDGET (row->value), is_set ? 1.0f : 0.6f);
@@ -245,15 +245,60 @@ count_decimals (gdouble value)
 	return fabs (value) >= 99.95 ? 0 : fabs (value) >= 19.995 ? 1 : 2;
 }
 
-/* The pull at the wheels over the speed, a line for each gear. */
-static void
-paint_pulls (LrgVehicleSetupView *self,
-             LrgPaintList        *list,
-             LrgTheme            *theme,
-             gfloat               x,
-             gfloat               y,
-             gfloat               width,
-             gfloat               height)
+gchar *
+_lrg_vehicle_bench_write_label (const LrgVehicleBenchRow *row,
+                                gdouble                   speed)
+{
+	if (g_str_equal (row->name, "sprint"))
+		return g_strdup_printf ("0 to %.0f km/h, s", speed * 3.6);
+	if (g_str_equal (row->name, "brakes"))
+		return g_strdup_printf ("Stops from %.0f km/h, m", speed * 3.6);
+	return g_strdup_printf ("%s, %s", row->label, row->unit);
+}
+
+gboolean
+_lrg_vehicle_bench_is_shown (const LrgVehicleBenchRow    *row,
+                             guint                        i,
+                             const LrgVehicleBenchResult  results[2])
+{
+	gdouble        values[2];
+	const gboolean first = lrg_vehicle_bench_result_get (&results[0], i, &values[0]);
+	const gboolean second = lrg_vehicle_bench_result_get (&results[1], i, &values[1]);
+
+	/* a car that burns nothing, or takes nothing out of a socket */
+	return (first || second) && (values[0] > 0.0 || values[1] > 0.0 || row->test != LRG_VEHICLE_BENCH_CRUISE);
+}
+
+gchar *
+_lrg_vehicle_bench_write_number (gdouble value)
+{
+	return g_strdup_printf ("%.*f", count_decimals (value), value);
+}
+
+gchar *
+_lrg_vehicle_bench_write_change (const LrgVehicleBenchRow *row,
+                                 gdouble                   from,
+                                 gdouble                   to,
+                                 gint                     *good)
+{
+	const gint decimals = count_decimals (from);
+
+	*good = 0;
+	/* what rounds to nothing is no change */
+	if (fabs (to - from) < 0.5 * pow (10.0, -decimals))
+		return g_strdup ("=");
+	*good = to > from ? row->better : -row->better;
+	return g_strdup_printf ("%+.*f", decimals, to - from);
+}
+
+void
+_lrg_vehicle_bench_paint_pulls (LrgVehicleBench *const  benches[2],
+                                LrgPaintList           *list,
+                                LrgTheme               *theme,
+                                gfloat                  x,
+                                gfloat                  y,
+                                gfloat                  width,
+                                gfloat                  height)
 {
 	const GrlColor   *muted = lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT_MUTED);
 	const GrlColor   *colors[N_RUNS];
@@ -267,9 +312,9 @@ paint_pulls (LrgVehicleSetupView *self,
 	colors[0] = muted;
 	colors[1] = lrg_theme_get_color (theme, LRG_THEME_COLOR_ACCENT);
 	for (k = 0; k < N_RUNS; k++)
-		for (gear = 1; gear <= lrg_vehicle_bench_get_n_gears (self->done[k]); gear++)
+		for (gear = 1; gear <= lrg_vehicle_bench_get_n_gears (benches[k]); gear++)
 		{
-			const LrgVehicleBenchPull *pulls = lrg_vehicle_bench_get_pulls (self->done[k], gear, &n);
+			const LrgVehicleBenchPull *pulls = lrg_vehicle_bench_get_pulls (benches[k], gear, &n);
 
 			for (i = 0; i < n; i++)
 			{
@@ -288,9 +333,9 @@ paint_pulls (LrgVehicleSetupView *self,
 	height -= 3.2f * size;
 	lrg_paint_list_line (list, x, y + height, x + width, y + height, 1.0f, lrg_theme_get_color (theme, LRG_THEME_COLOR_BORDER));
 	for (k = 0; k < N_RUNS; k++)
-		for (gear = 1; gear <= lrg_vehicle_bench_get_n_gears (self->done[k]); gear++)
+		for (gear = 1; gear <= lrg_vehicle_bench_get_n_gears (benches[k]); gear++)
 		{
-			const LrgVehicleBenchPull *pulls = lrg_vehicle_bench_get_pulls (self->done[k], gear, &n);
+			const LrgVehicleBenchPull *pulls = lrg_vehicle_bench_get_pulls (benches[k], gear, &n);
 
 			for (i = 1; i < n; i++)
 				lrg_paint_list_line (list,
@@ -309,16 +354,17 @@ paint_numbers (LrgCustomWidget *widget,
                gfloat           height,
                gpointer         user_data)
 {
-	LrgVehicleSetupView *self = LRG_VEHICLE_SETUP_VIEW (user_data);
-	LrgTheme            *theme = lrg_widget_get_theme (LRG_WIDGET (widget));
-	GrlFont             *font = lrg_theme_get_ui_font (theme);
-	const GrlColor      *text = lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT);
-	const GrlColor      *muted = lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT_MUTED);
-	const gfloat         size = lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE);
-	const gfloat         ends[3] = { width - 160.0f, width - 80.0f, width };
-	const gchar         *note = "Compare: the test bench drives both.";
-	LrgVehicleBenchRow   row;
-	guint                i;
+	LrgVehicleSetupView   *self = LRG_VEHICLE_SETUP_VIEW (user_data);
+	LrgTheme              *theme = lrg_widget_get_theme (LRG_WIDGET (widget));
+	GrlFont               *font = lrg_theme_get_ui_font (theme);
+	const GrlColor        *text = lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT);
+	const GrlColor        *muted = lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT_MUTED);
+	const gfloat           size = lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE);
+	const gfloat           ends[3] = { width - 160.0f, width - 80.0f, width };
+	const gchar           *note = "Compare: the test bench drives both.";
+	LrgVehicleBenchResult  results[N_RUNS];
+	LrgVehicleBenchRow     row;
+	guint                  i;
 
 	write_text (list, font, "Test bench", x, y, size, FALSE, text);
 	write_text (list, font, "File", x + ends[0], y, size, TRUE, muted);
@@ -340,53 +386,41 @@ paint_numbers (LrgCustomWidget *widget,
 
 	if (self->done[0] == NULL)
 		return;
+	for (i = 0; i < N_RUNS; i++)
+		lrg_vehicle_bench_get_result (self->done[i], &results[i]);
 	/* numbers of another setup are there, but dim */
 	lrg_paint_list_push_opacity (list, self->old || self->running[0] != NULL ? 0.5f : 1.0f);
 	for (i = 0; lrg_vehicle_bench_describe (i, &row); i++)
 	{
-		LrgVehicleBenchResult results[N_RUNS];
-		gdouble               values[N_RUNS];
-		gboolean              there[N_RUNS];
-		g_autofree gchar     *label = g_str_equal (row.name, "sprint") ? g_strdup_printf ("0 to %.0f km/h, s", self->speed * 3.6) :
-		                              g_str_equal (row.name, "brakes") ? g_strdup_printf ("Stops from %.0f km/h, m", self->speed * 3.6) :
-		                              g_strdup_printf ("%s, %s", row.label, row.unit);
-		guint                 k;
+		g_autofree gchar *label = NULL;
+		gdouble           values[N_RUNS] = { 0.0, 0.0 };
+		gboolean          both = TRUE;
+		guint             k;
 
-		for (k = 0; k < N_RUNS; k++)
-		{
-			lrg_vehicle_bench_get_result (self->done[k], &results[k]);
-			there[k] = lrg_vehicle_bench_result_get (&results[k], i, &values[k]);
-		}
-		/* a car that burns nothing, or takes nothing out of a socket */
-		if ((!there[0] && !there[1]) || (values[0] <= 0.0 && values[1] <= 0.0 && row.test == LRG_VEHICLE_BENCH_CRUISE))
+		if (!_lrg_vehicle_bench_is_shown (&row, i, results))
 			continue;
+		label = _lrg_vehicle_bench_write_label (&row, self->speed);
 		write_text (list, font, label, x, y, size, FALSE, text);
 		for (k = 0; k < N_RUNS; k++)
 		{
-			g_autofree gchar *number = there[k] ? g_strdup_printf ("%.*f", count_decimals (values[k]), values[k]) : g_strdup ("-");
+			const gboolean    there = lrg_vehicle_bench_result_get (&results[k], i, &values[k]);
+			g_autofree gchar *number = there ? _lrg_vehicle_bench_write_number (values[k]) : g_strdup ("-");
 
 			write_text (list, font, number, x + ends[k], y, size, TRUE, text);
+			both = both && there;
 		}
-		if (there[0] && there[1])
+		if (both)
 		{
-			const gint        decimals = count_decimals (values[0]);
-			const gdouble     change = values[1] - values[0];
-			g_autofree gchar *number = g_strdup_printf ("%+.*f", decimals, change);
-			const GrlColor   *color = muted;
+			gint              good;
+			g_autofree gchar *number = _lrg_vehicle_bench_write_change (&row, values[0], values[1], &good);
 
-			/* what rounds to nothing is no change */
-			if (fabs (change) < 0.5 * pow (10.0, -decimals))
-				(void) g_strlcpy (number, "=", 2);
-			else if (row.better != 0)
-				color = lrg_theme_get_color (theme, change * row.better > 0.0 ? LRG_THEME_COLOR_SUCCESS : LRG_THEME_COLOR_DANGER);
-			else
-				color = text;
-			write_text (list, font, number, x + ends[2], y, size, TRUE, color);
+			write_text (list, font, number, x + ends[2], y, size, TRUE,
+			            good == 0 ? muted : lrg_theme_get_color (theme, good > 0 ? LRG_THEME_COLOR_SUCCESS : LRG_THEME_COLOR_DANGER));
 		}
 		y += ROW_HIGH;
 		height -= ROW_HIGH;
 	}
-	paint_pulls (self, list, theme, x, y + 10.0f, width, MIN (height - 10.0f, 260.0f));
+	_lrg_vehicle_bench_paint_pulls (self->done, list, theme, x, y + 10.0f, width, MIN (height - 10.0f, 260.0f));
 	lrg_paint_list_pop_opacity (list);
 }
 
