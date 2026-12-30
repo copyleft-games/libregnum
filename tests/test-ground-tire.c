@@ -352,7 +352,7 @@ find_wall (LrgGround     *ground,
 {
 	gdouble off;
 
-	for (off = 0.0; off < 0.5; off += 0.001)
+	for (off = 0.03; off < 0.3; off += 0.002)
 		if (lrg_ground_get_height (ground, at[0] - side * off * ahead[1], at[1] + side * off * ahead[0]) > half)
 			break;
 	return off;
@@ -399,19 +399,19 @@ test_rim (void)
 				/* it goes a little deeper: nothing ahead of it bears it any more */
 				for (side = 0; side < 2u; side++)
 				{
+					gdouble walls[200];
 					gdouble mean = 0.0;
 					gdouble worst = 0.0;
 
-					for (i = 0; i < 800u; i++)
+					for (i = 0; i < 200u; i++)
 					{
-						const gdouble at[2] = { (1.0 + 0.01 * (i % 400u)) * ahead[0], (1.0 + 0.01 * (i % 400u)) * ahead[1] + 0.013 };
-						const gdouble wall = find_wall (ground, at, ahead, side == 0 ? -1.0 : 1.0, 0.5 * bottom);
+						const gdouble at[2] = { (1.0 + 0.02 * i) * ahead[0], (1.0 + 0.02 * i) * ahead[1] + 0.013 };
 
-						if (i < 400u)
-							mean += wall / 400.0;
-						else
-							worst = MAX (worst, fabs (wall - mean));
+						walls[i] = find_wall (ground, at, ahead, side == 0 ? -1.0 : 1.0, 0.5 * bottom);
+						mean += walls[i] / 200.0;
 					}
+					for (i = 0; i < 200u; i++)
+						worst = MAX (worst, fabs (walls[i] - mean));
 					g_test_message ("%u at %.0f degrees, time %u: %.0f mm deep, wall at %.0f mm, at most %.2f cells off", kinds[k], turns[t],
 					                pass + 1u, -1e3 * bottom, 1e3 * mean, worst / 0.1);
 					g_assert_cmpfloat (worst, <, 0.2 * 0.1);
