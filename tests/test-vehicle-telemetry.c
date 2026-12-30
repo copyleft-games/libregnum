@@ -246,7 +246,7 @@ test_file (void)
 	g_assert_no_error (error);
 	back = lrg_vehicle_telemetry_new_from_file (path, 0, &error);
 	g_assert_no_error (error);
-	g_assert_cmpuint (lrg_vehicle_telemetry_get_n_rows (back), ==, 100);
+	g_assert_cmpuint (lrg_vehicle_telemetry_get_n_rows (back), ==, 101);
 	g_assert_cmpuint (lrg_vehicle_telemetry_get_n_channels (back), ==, 68);
 	for (c = 0; c < 68; c++)
 	{
@@ -254,7 +254,7 @@ test_file (void)
 
 		g_assert_cmpstr (lrg_vehicle_telemetry_get_channel (back, c, &same), ==, lrg_vehicle_telemetry_get_channel (into, c, &unit));
 		g_assert_cmpstr (same, ==, unit);
-		for (i = 0; i < 100; i++)
+		for (i = 0; i < 101; i++)
 			g_assert_cmpfloat (lrg_vehicle_telemetry_get_value (back, i, c), ==, lrg_vehicle_telemetry_get_value (into, i, c));
 	}
 	text = lrg_vehicle_telemetry_write (into);
