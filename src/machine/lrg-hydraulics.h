@@ -237,8 +237,9 @@ struct _LrgHydraulicValve
  * @lap: share of its way in the middle in which nothing opens, 0 to 0.9
  * @leak: m3/s for each Pa from @a and from @b to the tank, at 40 degrees, however it
  *   stands: a load that it holds sinks by it
- * @check: whether oil can go back to the pump's line through it; %TRUE: it cannot, and
- *   so no load falls while the pump is too weak
+ * @check: whether it has a load check, so that no oil goes back to the pump's line
+ *   through it, and no load falls while the pump is too weak. Its spring takes up to
+ *   50 kPa
  *
  * A lever: a proportional valve that is closed in its middle. It begins there:
  * lrg_hydraulics_set_opening().
@@ -788,7 +789,10 @@ void lrg_hydraulics_get_heating (LrgHydraulics       *self,
  * What lrg_hydraulics_step() would do: lrg_hydraulics_read() tells of it afterwards, and
  * no oil has moved. Take `force`, `by_speed` and `by_length` of a cylinder from it to
  * find its new speed, say that with lrg_hydraulics_set_cylinder(), and then make the
- * step: so what hangs on stiff oil does not shake.
+ * step: so what hangs on stiff oil does not shake. A slope is good for a small change
+ * only. Where a cylinder comes to its end, or a relief valve opens, say the new speed and
+ * try again, once or twice, each time from the speed that it had before the step; or let
+ * a joint have the ends and keep the cylinder off its own.
  *
  * Returns: %FALSE when @seconds is not above 0 and up to 10, or it did not find the
  *   pressures in the rounds it has

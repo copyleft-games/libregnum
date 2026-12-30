@@ -194,26 +194,50 @@ typedef struct
 
 /* One step of a circuit and of all that hangs on it, as the documentation says it. */
 static void
+move_well (LrgHydraulics *oil,
+           Load          *loads,
+           guint          n,
+           gdouble        seconds,
+           guint          tries)
+{
+	gdouble speeds[4];
+	guint   i;
+	guint   k;
+
+	g_assert_cmpuint (n, <=, G_N_ELEMENTS (speeds));
+	for (i = 0; i < n; i++)
+	{
+		speeds[i] = loads[i].speed;
+		g_assert_true (lrg_hydraulics_set_cylinder (oil, loads[i].id, loads[i].length, speeds[i]));
+	}
+	for (k = 0; k < tries; k++)
+	{
+		g_assert_true (lrg_hydraulics_try (oil, seconds));
+		for (i = 0; i < n; i++)
+		{
+			const Load               *load = &loads[i];
+			const LrgHydraulicReading now = read_part (oil, load->id);
+
+			/* m (v - v0) / t = F + F' (v - v1) + what is on it */
+			speeds[i] = (load->mass * load->speed + seconds * (now.force - now.by_speed * speeds[i] + load->load)) / (load->mass - seconds * now.by_speed);
+			g_assert_true (lrg_hydraulics_set_cylinder (oil, load->id, load->length, speeds[i]));
+		}
+	}
+	for (i = 0; i < n; i++)
+	{
+		loads[i].speed = speeds[i];
+		loads[i].length += seconds * speeds[i];
+	}
+	g_assert_true (lrg_hydraulics_step (oil, seconds));
+}
+
+static void
 move (LrgHydraulics *oil,
       Load          *loads,
       guint          n,
       gdouble        seconds)
 {
-	guint i;
-
-	for (i = 0; i < n; i++)
-		g_assert_true (lrg_hydraulics_set_cylinder (oil, loads[i].id, loads[i].length, loads[i].speed));
-	g_assert_true (lrg_hydraulics_try (oil, seconds));
-	for (i = 0; i < n; i++)
-	{
-		Load                     *load = &loads[i];
-		const LrgHydraulicReading now = read_part (oil, load->id);
-
-		load->speed += seconds * (now.force + load->load) / (load->mass - seconds * now.by_speed);
-		g_assert_true (lrg_hydraulics_set_cylinder (oil, load->id, load->length, load->speed));
-		load->length += seconds * load->speed;
-	}
-	g_assert_true (lrg_hydraulics_step (oil, seconds));
+	move_well (oil, loads, n, seconds, 1);
 }
 
 static void
@@ -354,8 +378,12 @@ test_relief (void)
 	g_assert_cmpfloat (now.pressure, <, 275.0 * BAR);
 	/* all of the pump's power is warmth now */
 	near (now.heat, read_part (oil, pump).watts, 0.01 * now.heat);
-	/* tight: Q = Cd A x sqrt (2 p / rho), x = (p - 250 bar) / 25 bar */
-	near (0.611 * 5e-5 * (now.pressure - 250.0 * BAR) / (25.0 * BAR) * sqrt (2.0 * now.pressure / 870.0), 1e-3, 1e-8);
+	/* tight: Q = Cd A x^2 (3 - 2 x) sqrt (2 p / rho), x = (p - 250 bar) / 25 bar */
+	{
+		const gdouble way = (now.pressure - 250.0 * BAR) / (25.0 * BAR);
+
+		near (0.611 * 5e-5 * way * way * (3.0 - 2.0 * way) * sqrt (2.0 * now.pressure / 870.0), 1e-3, 1e-8);
+	}
 	check_books (oil);
 }
 
@@ -491,13 +519,12 @@ test_hold (void)
 	for (i = 0; i < 600; i++)
 		move (oil, &load, 1, DT);
 	{
-		/* `b` is torn, as nothing fills it: the weight and the air on the rod's side
-		 * are on the oil of `a`.  What is left of an atmosphere there is 2 % of one */
-		const gdouble pressure = (49050.0 + 0.98 * 101325.0 * G_PI / 4.0 * (0.0144 - 0.0064)) / (G_PI / 4.0 * 0.0144);
+		/* `b` is torn, as nothing fills it, and pulls with 98 % of an atmosphere on the
+		 * area around the rod: the oil of `a` has that much less to bear */
+		const gdouble pressure = (49050.0 - 0.98 * 101325.0 * G_PI / 4.0 * (0.0144 - 0.0064)) / (G_PI / 4.0 * 0.0144);
 		const gdouble speed = 5e-12 * pressure / (G_PI / 4.0 * 0.0144);
 
-		g_message ("a %g b %g f %g tank %g", read_part (oil, a).pressure, read_part (oil, b).pressure, read_part (oil, load.id).force, read_part (oil, tank).pressure);
-		physics_check ("hydraulics", "5 t on a worn lever, 5e-12 m3/s Pa", "flow by pressure and area", "mm/s", -1000.0 * speed, 1000.0 * load.speed, 20.0 * speed);
+		physics_check ("hydraulics", "5 t on a worn lever, 5e-12 m3/s Pa", "flow by pressure and area", "mm/s", -1000.0 * speed, 1000.0 * load.speed, 5.0 * speed);
 	}
 	/* a piston that is not tight does not let it sink: oil has no room on the smaller
 	 * side.  It holds at more pressure, on the area of the rod */
@@ -904,8 +931,8 @@ test_torn (void)
 		g_assert_true (lrg_hydraulics_set_cylinder (oil, id, 0.2 + i * 0.01, 0.6));
 		g_assert_true (lrg_hydraulics_step (oil, DT));
 	}
-	near (read_part (oil, line).pressure, -0.98 * 101325.0, 2.0);
-	near (read_part (oil, id).force, -0.98 * 101325.0 * area, 0.1);
+	near (read_part (oil, line).pressure, -0.98 * 101325.0, 100.0);
+	near (read_part (oil, id).force, -0.98 * 101325.0 * area, 1.0);
 	/* and back: it closes without a trace */
 	for (i = 30; i > 0; i--)
 	{
@@ -932,7 +959,7 @@ test_ends (void)
 	load.length = 0.499;
 	(void) lrg_hydraulics_add_oil (oil, a, 1e-4);
 	for (i = 0; i < 300; i++)
-		move (oil, &load, 1, DT);
+		move_well (oil, &load, 1, DT, 3);
 	/* some tenths of a millimetre, whatever the pressure */
 	g_assert_cmpfloat (load.length, >, 0.4999);
 	g_assert_cmpfloat (load.length, <, 0.502);
@@ -1205,6 +1232,834 @@ test_ledger (void)
 	g_object_unref (digger.oil);
 }
 
+/* Circuits that nobody would build: any parts, joined by lot, with sizes that are far
+ * apart. */
+static void
+test_random (void)
+{
+	const guint rounds = g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 20 : 1000;
+	guint       lost = 0;
+	guint       seed;
+
+	for (seed = 0; seed < rounds; seed++)
+	{
+		g_autoptr(GRand)         rand = g_rand_new_with_seed (1000 + seed);
+		g_autoptr(LrgHydraulics) oil = lrg_hydraulics_new ();
+		const gint               nodes = g_rand_int_range (rand, 2, 12);
+		const gint               joints = g_rand_int_range (rand, 1, 25);
+		guint                    ids[40];
+		guint                    n = 0;
+		gint                     i;
+		guint                    k;
+
+		(void) add_tank (oil, pow (10.0, draw (rand, -2.0, 0.0)), draw (rand, 0.0, 0.2));
+		for (i = 1; i < nodes; i++)
+		{
+			LrgHydraulicAccumulator bladder;
+			LrgHydraulicLine        line;
+
+			memset (&line, 0, sizeof line);
+			line.volume = pow (10.0, draw (rand, -6.0, -2.0));
+			line.give = g_rand_boolean (rand) ? 0.0 : pow (10.0, draw (rand, -15.0, -11.0));
+			line.pressure = g_rand_boolean (rand) ? 0.0 : draw (rand, 0.0, 400.0 * BAR);
+			memset (&bladder, 0, sizeof bladder);
+			bladder.volume = line.volume;
+			bladder.gas = pow (10.0, draw (rand, -5.0, -2.0));
+			bladder.precharge = draw (rand, 0.0, 200.0 * BAR);
+			bladder.pressure = line.pressure;
+			k = g_rand_int_range (rand, 0, 5) == 0 ? lrg_hydraulics_add_accumulator (oil, &bladder, NULL) : lrg_hydraulics_add_line (oil, &line, NULL);
+			g_assert_cmpuint (k, ==, i + 1);
+			if (g_rand_int_range (rand, 0, 4) == 0)
+				g_assert_true (lrg_hydraulics_set_air (oil, k, draw (rand, 0.0, 0.3) * line.volume));
+			if (g_rand_int_range (rand, 0, 4) == 0)
+				g_assert_true (lrg_hydraulics_set_leak (oil, k, pow (10.0, draw (rand, -10.0, -4.0))));
+		}
+		for (i = 0; i < joints; i++)
+		{
+			const guint          a = (guint) g_rand_int_range (rand, 1, nodes + 1);
+			const guint          b = (guint) g_rand_int_range (rand, 1, nodes + 1);
+			const guint          c = (guint) g_rand_int_range (rand, 1, nodes + 1);
+			const guint          d = (guint) g_rand_int_range (rand, 1, nodes + 1);
+			LrgHydraulicValve    valve;
+			LrgHydraulicSpool    spool;
+			LrgHydraulicMachine  machine;
+			LrgHydraulicCylinder cylinder;
+			LrgHydraulicMaster   master;
+
+			memset (&valve, 0, sizeof valve);
+			memset (&spool, 0, sizeof spool);
+			memset (&machine, 0, sizeof machine);
+			memset (&cylinder, 0, sizeof cylinder);
+			memset (&master, 0, sizeof master);
+			/* not all of them can be: the ends may be the same */
+			switch (g_rand_int_range (rand, 0, 6))
+			{
+			case 0:
+			case 1:
+				valve.kind = (LrgHydraulicValveKind) g_rand_int_range (rand, 0, 3);
+				valve.from = a;
+				valve.to = b;
+				valve.area = pow (10.0, draw (rand, -9.0, -3.0));
+				valve.opens = draw (rand, 0.0, 300.0 * BAR);
+				ids[n] = lrg_hydraulics_add_valve (oil, &valve, NULL);
+				break;
+			case 2:
+				spool.pump = a;
+				spool.tank = b;
+				spool.a = c;
+				spool.b = d;
+				spool.area = pow (10.0, draw (rand, -8.0, -3.0));
+				spool.leak = 1e-12;
+				spool.check = g_rand_boolean (rand);
+				ids[n] = lrg_hydraulics_add_spool (oil, &spool, NULL);
+				break;
+			case 3:
+				machine.motor = g_rand_boolean (rand);
+				machine.from = a;
+				machine.to = b;
+				machine.displacement = pow (10.0, draw (rand, -7.0, -4.0));
+				machine.efficiency = draw (rand, 0.5, 1.0);
+				machine.cut_off = g_rand_boolean (rand) ? 0.0 : 300.0 * BAR;
+				machine.most = g_rand_boolean (rand) ? 0.0 : draw (rand, 1.0, 500.0);
+				machine.leak = 1e-12;
+				ids[n] = lrg_hydraulics_add_machine (oil, &machine, NULL);
+				break;
+			case 4:
+				cylinder.a = a;
+				cylinder.b = g_rand_boolean (rand) ? 0 : b;
+				cylinder.bore = draw (rand, 0.01, 0.2);
+				cylinder.rod = cylinder.bore * draw (rand, 0.0, 0.9);
+				cylinder.stroke = draw (rand, 0.05, 2.0);
+				cylinder.length = cylinder.stroke * draw (rand, 0.0, 1.0);
+				cylinder.friction = draw (rand, 0.0, 1000.0);
+				cylinder.leak = 1e-13;
+				ids[n] = lrg_hydraulics_add_cylinder (oil, &cylinder, NULL);
+				break;
+			default:
+				master.line = a;
+				master.tank = g_rand_boolean (rand) ? 0 : b;
+				master.bore = draw (rand, 0.01, 0.05);
+				master.stroke = draw (rand, 0.01, 0.1);
+				master.spring = draw (rand, 100.0, 1e5);
+				ids[n] = lrg_hydraulics_add_master (oil, &master, NULL);
+				break;
+			}
+			if (ids[n] != 0)
+				n++;
+		}
+		g_assert_true (lrg_hydraulics_check (oil, NULL, NULL));
+		for (i = 0; i < 60; i++)
+		{
+			for (k = 0; k < n && i % 10 == 0; k++)
+			{
+				const LrgHydraulicReading now = read_part (oil, ids[k]);
+
+				/* whatever of these it is */
+				(void) lrg_hydraulics_set_opening (oil, ids[k], draw (rand, -1.0, 1.0));
+				(void) lrg_hydraulics_set_speed (oil, ids[k], draw (rand, -300.0, 300.0));
+				(void) lrg_hydraulics_set_cylinder (oil, ids[k], now.length, draw (rand, -0.2, 0.2));
+				(void) lrg_hydraulics_set_force (oil, ids[k], draw (rand, 0.0, 5000.0));
+			}
+			if (!lrg_hydraulics_step (oil, DT))
+				lost++;
+		}
+		check_books (oil);
+	}
+	g_message ("%u steps of %u not found", lost, rounds * 60);
+	g_assert_cmpuint (lost, ==, 0);
+}
+
+/* The same circuit with the same levers in 60 steps a second and in 6000; all thousand
+ * seeds with -m slow. */
+static void
+test_small_steps (void)
+{
+	const guint rounds = g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 5 : g_test_slow () ? 1000 : 200;
+	gdouble     worst = 0.0;
+	gdouble     worst_oil = 0.0;
+	gdouble     sum = 0.0;
+	guint       count = 0;
+	guint       far = 0;
+	guint       seed;
+
+	for (seed = 0; seed < rounds; seed++)
+	{
+		gdouble pressures[2][5];
+		gdouble tanks[2];
+		gdouble gone[2];
+		guint   way;
+		guint   i;
+
+		for (way = 0; way < 2; way++)
+		{
+			g_autoptr(GRand) rand = g_rand_new_with_seed (seed);
+			const guint      parts = way == 0 ? 1 : 100;
+			LrgHydraulicsLedger all;
+			Digger           digger;
+			gdouble          lengths[2] = {0.6, 0.725};
+			guint            phase;
+
+			build_digger (&digger, 2);
+			for (phase = 0; phase < 2; phase++)
+			{
+				gdouble speeds[2];
+				guint   k;
+
+				g_assert_true (lrg_hydraulics_set_speed (digger.oil, digger.pump, draw (rand, 50.0, 220.0)));
+				for (k = 0; k < 2; k++)
+				{
+					const gdouble open = draw (rand, 0.05, 1.0);
+
+					/* mostly it goes where its lever sends it, as a load would */
+					speeds[k] = draw (rand, 0.0, 0.25) * (g_rand_int_range (rand, 0, 8) == 0 ? -1.0 : 1.0);
+					if (g_rand_boolean (rand))
+						speeds[k] = -speeds[k];
+					g_assert_true (lrg_hydraulics_set_opening (digger.oil, digger.levers[k], speeds[k] < 0.0 ? -open : open));
+				}
+				g_assert_true (lrg_hydraulics_set_leak (digger.oil, digger.lines[g_rand_int_range (rand, 0, 4)], draw (rand, 0.0, 5e-6)));
+				for (i = 0; i < 20 * parts; i++)
+				{
+					for (k = 0; k < 2; k++)
+					{
+						g_assert_true (lrg_hydraulics_set_cylinder (digger.oil, digger.cylinders[k], lengths[k], speeds[k]));
+						lengths[k] += speeds[k] * DT / parts;
+					}
+					g_assert_true (lrg_hydraulics_step (digger.oil, DT / parts));
+				}
+			}
+			pressures[way][0] = read_part (digger.oil, digger.line).pressure;
+			for (i = 0; i < 4; i++)
+				pressures[way][i + 1] = read_part (digger.oil, digger.lines[i]).pressure;
+			tanks[way] = read_part (digger.oil, digger.tank).oil;
+			lrg_hydraulics_get_ledger (digger.oil, &all);
+			gone[way] = all.leaked;
+			check_books (digger.oil);
+			g_object_unref (digger.oil);
+		}
+		for (i = 0; i < 5; i++)
+		{
+			const gdouble off = fabs (pressures[0][i] - pressures[1][i]) / (fabs (pressures[1][i]) + 10.0 * BAR);
+
+			worst = MAX (worst, off);
+			sum += off;
+			far += off > 0.05 ? 1 : 0;
+			count++;
+		}
+		worst_oil = MAX (worst_oil, fabs (tanks[0] - tanks[1]));
+		worst_oil = MAX (worst_oil, fabs (gone[0] - gone[1]));
+	}
+	g_message ("%u circuits, steps of 1/60 s beside 1/6000 s: pressures %.3g off in the mean, %.3g at worst, %u of %u by more than 0.05; oil %.3g l at worst",
+	           rounds, sum / count, worst, far, count, 1000.0 * worst_oil);
+	g_assert_cmpfloat (sum / count, <, 0.01);
+	/* where a line is just torn or just full again, a moment makes much */
+	g_assert_cmpuint (100 * far, <=, 2 * count);
+	g_assert_cmpfloat (worst, <, 0.5);
+	g_assert_cmpfloat (worst_oil, <, 5e-5);
+}
+
+/* The laws written down a second time, and taken in steps so small that nothing has to be
+ * solved: a pump, a relief valve, a lever, a cylinder that moves, a hole. */
+static void
+test_other_way (void)
+{
+	g_autoptr(GRand) rand = g_rand_new_with_seed (11);
+	const guint      rounds = g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 1 : 12;
+	guint            round;
+
+	for (round = 0; round < rounds; round++)
+	{
+		g_autoptr(LrgHydraulics) oil = lrg_hydraulics_new ();
+		const guint              tank = add_tank (oil, 0.3, 0.2);
+		const guint              p = add_line (oil, 2e-3, 0.0);
+		const guint              a = add_line (oil, 1e-3, 0.0);
+		const guint              b = add_line (oil, 1e-3, 0.0);
+		const gdouble            pump = draw (rand, 50.0, 200.0);
+		const gdouble            open = draw (rand, 0.1, 1.0);
+		const gdouble            speed = draw (rand, 0.02, 0.2);
+		const gdouble            hole = draw (rand, 0.0, 3e-6);
+		const guint              lever = add_spool (oil, p, tank, a, b, 5e-5, TRUE);
+		const guint              id = add_cylinder (oil, a, b, 0.1, 0.06, 1.0, 0.3);
+		const gdouble            area_a = G_PI / 4.0 * 0.01;
+		const gdouble            area_b = G_PI / 4.0 * 0.0064;
+		const gdouble            root = sqrt (2.0 / 870.0);
+		const gdouble            h = 1e-6;
+		const guint              n = 300000;
+		gdouble                  at_p = 0.0;
+		gdouble                  at_a = 0.0;
+		gdouble                  at_b = 0.0;
+		gdouble                  oil_p = 2e-3;
+		gdouble                  oil_a;
+		gdouble                  oil_b;
+		gdouble                  length = 0.3;
+		guint                    i;
+
+		(void) add_pump (oil, tank, p, 1e-5, pump);
+		(void) add_valve (oil, LRG_HYDRAULIC_VALVE_RELIEF, p, tank, 5e-5, 200.0 * BAR);
+		g_assert_true (lrg_hydraulics_set_opening (oil, lever, open));
+		g_assert_true (lrg_hydraulics_set_leak (oil, a, hole));
+		g_assert_true (lrg_hydraulics_set_cylinder (oil, id, 0.3, speed));
+		for (i = 0; i < 3000; i++)
+			g_assert_true (lrg_hydraulics_step (oil, 1e-4));
+
+		/* 2 % of its stroke is behind the piston at each end */
+		oil_a = 1e-3 + area_a * 0.31;
+		oil_b = 1e-3 + area_b * 0.71;
+		for (i = 0; i < n; i++)
+		{
+			const gdouble back = 0.2 / 0.3 * 870.0 * 9.80665;      /* the depth of the tank */
+			gdouble       in = 1e-5 * pump;
+			gdouble       over = 0.0;
+			gdouble       feed = 0.0;
+			gdouble       out;
+			gdouble       lost = at_a > 0.0 ? 0.611 * hole * root * sqrt (at_a) : 0.0;
+
+			if (at_p - back > 200.0 * BAR)
+			{
+				const gdouble way = MIN ((at_p - back - 200.0 * BAR) / (20.0 * BAR), 1.0);
+
+				over = 0.611 * 5e-5 * way * way * (3.0 - 2.0 * way) * root * sqrt (at_p - back);
+			}
+			if (at_p > at_a)
+			{
+				const gdouble way = MIN ((at_p - at_a) / (0.5 * BAR), 1.0);
+
+				feed = 0.611 * 5e-5 * open * way * way * (3.0 - 2.0 * way) * root * sqrt (at_p - at_a);
+			}
+			out = 0.611 * 5e-5 * open * root * sqrt (fabs (at_b - back)) * (at_b > back ? 1.0 : -1.0);
+			length += h * speed;
+			oil_p += h * (in - over - feed);
+			oil_a += h * (feed - lost);
+			oil_b -= h * out;
+			at_p = 1.6e9 * log (oil_p / 2e-3);
+			at_a = MAX (1.6e9 * log (oil_a / (1e-3 + area_a * (length + 0.01))), -0.98 * 101325.0);
+			at_b = MAX (1.6e9 * log (oil_b / (1e-3 + area_b * (1.01 - length))), -0.98 * 101325.0);
+		}
+		near (read_part (oil, p).pressure, at_p, 0.005 * fabs (at_p) + 0.1 * BAR);
+		near (read_part (oil, a).pressure, at_a, 0.005 * fabs (at_a) + 0.1 * BAR);
+		near (read_part (oil, b).pressure, at_b, 0.005 * fabs (at_b) + 0.1 * BAR);
+		near (read_part (oil, id).force, at_a * area_a - at_b * area_b, 0.005 * fabs (at_a * area_a) + 200.0);
+	}
+}
+
+/* 5 t on a cylinder at 60 Hz, one try for each step: up, held, down, let go at once; and
+ * with oil that is as hard as it gets. */
+static void
+test_stable (void)
+{
+	static const gdouble rooms[] = {1e-2, 1e-3, 1e-4, 1e-6};
+	guint                k;
+
+	for (k = 0; k < G_N_ELEMENTS (rooms); k++)
+	{
+		g_autoptr(LrgHydraulics) oil = lrg_hydraulics_new ();
+		const guint              tank = add_tank (oil, 0.3, 0.2);
+		const guint              p = add_line (oil, 2e-3, 0.0);
+		const guint              a = add_line (oil, rooms[k], 0.0);
+		const guint              b = add_line (oil, rooms[k], 0.0);
+		const guint              lever = add_spool (oil, p, tank, a, b, 5e-5, TRUE);
+		Load                     load;
+		gdouble                  before;
+		guint                    i;
+
+		(void) add_pump (oil, tank, p, 1e-5, 200.0);
+		(void) add_valve (oil, LRG_HYDRAULIC_VALVE_RELIEF, p, tank, 5e-5, 250.0 * BAR);
+		(void) add_valve (oil, LRG_HYDRAULIC_VALVE_CHECK, tank, b, 2e-4, 0.0);
+		memset (&load, 0, sizeof load);
+		load.id = add_cylinder (oil, a, b, 0.12, 0.08, 1.2, 0.1);
+		load.mass = 5000.0;
+		load.load = -5000.0 * 9.81;
+		load.length = 0.1;
+		for (i = 0; i < 900; i++)
+		{
+			const gdouble was = load.speed;
+
+			g_assert_true (lrg_hydraulics_set_opening (oil, lever, i < 60 ? 0.0 : i < 200 ? 1.0 : i < 500 ? 0.0 : i < 600 ? -0.3 : 0.0));
+			move (oil, &load, 1, DT);
+			/* no shaking: between the levers' moves its speed does not turn round and round */
+			if ((i > 30 && i < 60) || (i > 260 && i < 500) || i > 700)
+				g_assert_cmpfloat (fabs (load.speed), <, 5e-3);
+			if (i > 100 && i < 200)
+				near (load.speed, 2e-3 / (G_PI / 4.0 * 0.0144), 0.003);
+			if (i > 100 && i < 200)
+				near (load.speed, was, 1e-3);
+			if (i > 540 && i < 600)
+				g_assert_cmpfloat (load.speed, <, -0.02);
+		}
+		before = load.length;
+		for (i = 0; i < 600; i++)
+			move (oil, &load, 1, DT);
+		near (load.length, before, 1e-4);
+		check_books (oil);
+	}
+}
+
+/* What a try says of force and slope is what another speed brings. */
+static void
+test_slopes (void)
+{
+	g_autoptr(GRand) rand = g_rand_new_with_seed (5);
+	guint            round;
+
+	for (round = 0; round < 200; round++)
+	{
+		Digger              digger;
+		LrgHydraulicReading now;
+		LrgHydraulicReading more;
+		LrgHydraulicReading less;
+		LrgHydraulicReading turned[3];
+		const gdouble       speed = draw (rand, -0.3, 0.3);
+		const gdouble       turns = draw (rand, 20.0, 60.0);
+		guint               i;
+
+		build_digger (&digger, 5);
+		for (i = 0; i < 5; i++)
+			g_assert_true (lrg_hydraulics_set_opening (digger.oil, digger.levers[i], draw (rand, 0.1, 1.0) * (i == 0 && speed < 0.0 ? -1.0 : 1.0)));
+		g_assert_true (lrg_hydraulics_set_cylinder (digger.oil, digger.cylinders[0], 0.6, speed));
+		g_assert_true (lrg_hydraulics_set_speed (digger.oil, digger.motors[0], turns));
+		run (digger.oil, 0.2, 12);
+		now = read_part (digger.oil, digger.cylinders[0]);
+		g_assert_true (lrg_hydraulics_set_cylinder (digger.oil, digger.cylinders[0], now.length, speed + 1e-6));
+		g_assert_true (lrg_hydraulics_try (digger.oil, DT));
+		more = read_part (digger.oil, digger.cylinders[0]);
+		g_assert_true (lrg_hydraulics_set_cylinder (digger.oil, digger.cylinders[0], now.length, speed - 1e-6));
+		g_assert_true (lrg_hydraulics_try (digger.oil, DT));
+		less = read_part (digger.oil, digger.cylinders[0]);
+		g_assert_true (lrg_hydraulics_set_cylinder (digger.oil, digger.cylinders[0], now.length, speed));
+		g_assert_true (lrg_hydraulics_try (digger.oil, DT));
+		now = read_part (digger.oil, digger.cylinders[0]);
+		near (now.by_speed, (more.force - less.force) / 2e-6, 0.02 * fabs (now.by_speed) + 10.0);
+		g_assert_cmpfloat (now.by_speed, <=, 0.0);
+		near (now.by_length * DT, now.by_speed, 1e-6 * fabs (now.by_speed));
+		/* the motor, and nothing has moved meanwhile */
+		for (i = 0; i < 3; i++)
+		{
+			g_assert_true (lrg_hydraulics_set_speed (digger.oil, digger.motors[0], turns + (i == 1 ? 1e-3 : i == 2 ? -1e-3 : 0.0)));
+			g_assert_true (lrg_hydraulics_try (digger.oil, DT));
+			turned[i] = read_part (digger.oil, digger.motors[0]);
+		}
+		near (turned[0].by_speed, (turned[1].force - turned[2].force) / 2e-3, 0.02 * fabs (turned[0].by_speed) + 1e-3);
+		/* and the pump, whose torque its engine wants to know */
+		for (i = 0; i < 3; i++)
+		{
+			g_assert_true (lrg_hydraulics_set_speed (digger.oil, digger.pump, 100.0 + (i == 1 ? 1e-3 : i == 2 ? -1e-3 : 0.0)));
+			g_assert_true (lrg_hydraulics_try (digger.oil, DT));
+			turned[i] = read_part (digger.oil, digger.pump);
+		}
+		near (turned[0].by_speed, (turned[1].force - turned[2].force) / 2e-3, 0.02 * fabs (turned[0].by_speed) + 1e-2);
+		check_books (digger.oil);
+		g_object_unref (digger.oil);
+	}
+}
+
+/* ==========================================================================
+ * State
+ * ========================================================================== */
+
+/* Everything there is, in the middle of its work. */
+static void
+build_all (Digger *digger,
+           guint  *pedal,
+           guint   seed)
+{
+	g_autoptr(GRand)        rand = g_rand_new_with_seed (seed);
+	LrgHydraulicAccumulator bladder;
+	LrgHydraulicHeating     heating;
+	LrgHydraulicMaster      master;
+	guint                   line;
+	guint                   i;
+
+	build_digger (digger, 7);
+	memset (&bladder, 0, sizeof bladder);
+	bladder.volume = 1e-4;
+	bladder.gas = 1e-3;
+	bladder.precharge = 30.0 * BAR;
+	i = lrg_hydraulics_add_accumulator (digger->oil, &bladder, NULL);
+	(void) add_valve (digger->oil, LRG_HYDRAULIC_VALVE_CHECK, digger->line, i, 1e-6, 0.0);
+	line = add_line (digger->oil, 5e-5, 0.0);
+	memset (&master, 0, sizeof master);
+	master.line = line;
+	master.tank = digger->tank;
+	master.bore = 0.022;
+	master.stroke = 0.035;
+	master.spring = 2000.0;
+	*pedal = lrg_hydraulics_add_master (digger->oil, &master, NULL);
+	g_assert_cmpuint (*pedal, !=, 0);
+	memset (&heating, 0, sizeof heating);
+	heating.on = TRUE;
+	heating.celsius = 55.0;
+	heating.ambient = 10.0;
+	heating.metal = 1e4;
+	heating.cooler = 300.0;
+	g_assert_true (lrg_hydraulics_set_heating (digger->oil, &heating));
+	g_assert_true (lrg_hydraulics_set_force (digger->oil, *pedal, 500.0));
+	g_assert_true (lrg_hydraulics_set_leak (digger->oil, digger->lines[3], 1e-6));
+	g_assert_true (lrg_hydraulics_set_air (digger->oil, digger->lines[5], 1e-4));
+	for (i = 0; i < 7; i++)
+		g_assert_true (lrg_hydraulics_set_opening (digger->oil, digger->levers[i], draw (rand, -1.0, 1.0)));
+	for (i = 0; i < 4; i++)
+		g_assert_true (lrg_hydraulics_set_cylinder (digger->oil, digger->cylinders[i], 0.25, draw (rand, -0.1, 0.1)));
+	for (i = 0; i < 3; i++)
+		g_assert_true (lrg_hydraulics_set_speed (digger->oil, digger->motors[i], draw (rand, -30.0, 30.0)));
+	run (digger->oil, 0.5, 30);
+}
+
+static void
+go_on (LrgHydraulics *oil,
+       guint          pedal,
+       guint          n)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+	{
+		g_assert_true (lrg_hydraulics_set_force (oil, pedal, 100.0 * (i % 13)));
+		if (i % 3 == 0)
+			g_assert_true (lrg_hydraulics_try (oil, DT));
+		g_assert_true (lrg_hydraulics_step (oil, DT));
+	}
+}
+
+static void
+test_state (void)
+{
+	guint k;
+
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgHydraulics)  other = lrg_hydraulics_new ();
+		g_autoptr(LrgStateBuffer) state = lrg_state_buffer_new ();
+		g_autoptr(GError)         error = NULL;
+		Digger                    digger;
+		LrgHydraulicReading       now;
+		LrgHydraulicReading       then;
+		guint                     pedal;
+		guint                     i;
+
+		build_all (&digger, &pedal, 3 + k);
+		/* also between a try and its step */
+		if (k == 1)
+			g_assert_true (lrg_hydraulics_try (digger.oil, DT));
+		g_assert_cmpstr (lrg_sim_stateful_get_state_id (LRG_SIM_STATEFUL (digger.oil)), ==, "hydraulics");
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (digger.oil), state);
+		lrg_state_buffer_rewind (state);
+		/* it is what it was, whatever was in it */
+		(void) add_line (other, 1e-3, 0.0);
+		g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (other), state, &error));
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (other)), ==, lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (digger.oil)));
+		for (i = 1; lrg_hydraulics_read (digger.oil, i, &now); i++)
+		{
+			g_assert_true (lrg_hydraulics_read (other, i, &then));
+			g_assert_cmpmem (&now, sizeof now, &then, sizeof then);
+		}
+		check_books (other);
+		go_on (digger.oil, pedal, 200);
+		go_on (other, pedal, 200);
+		g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (other)), ==, lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (digger.oil)));
+		check_books (other);
+		g_object_unref (digger.oil);
+	}
+}
+
+static void
+test_damaged (void)
+{
+	g_autoptr(GRand)          rand = g_rand_new_with_seed (99);
+	g_autoptr(LrgStateBuffer) state = lrg_state_buffer_new ();
+	const guint               rounds = g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 200 : 8000;
+	const guint8             *data;
+	Digger                    digger;
+	Digger                    kept;
+	gsize                     size;
+	guint64                   sum;
+	guint                     pedal;
+	guint                     refused = 0;
+	guint                     round;
+
+	build_all (&digger, &pedal, 1);
+	build_all (&kept, &pedal, 2);
+	sum = lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (kept.oil));
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (digger.oil), state);
+	data = lrg_state_buffer_get_data (state, &size);
+	for (round = 0; round < rounds; round++)
+	{
+		g_autofree guint8        *copy = g_memdup2 (data, size);
+		g_autoptr(LrgStateBuffer) damaged = NULL;
+		g_autoptr(LrgHydraulics)  into = NULL;
+		g_autoptr(GError)         error = NULL;
+		static const gdouble      odd[] = {NAN, INFINITY, -INFINITY, -1.0, 0.0, 1e300, 1e-300, 1e59, -1e59, 1e9};
+		gsize                     length = size;
+		guint                     n = (guint) g_rand_int_range (rand, 1, 4);
+		guint                     i;
+
+		if (round % 4 == 0)
+			length = (gsize) g_rand_int_range (rand, 0, (gint32) size);
+		for (i = 0; i < n && round % 4 != 0; i++)
+		{
+			const gsize at = (gsize) g_rand_int_range (rand, 0, (gint32) size - 8);
+
+			if (round % 4 == 1)
+				copy[at] ^= (guint8) (1u << g_rand_int_range (rand, 0, 8));
+			else if (round % 4 == 2)
+				memcpy (copy + at, &odd[g_rand_int_range (rand, 0, G_N_ELEMENTS (odd))], 8);
+			else
+				copy[at] = (guint8) g_rand_int (rand);
+		}
+		damaged = lrg_state_buffer_new_from_data (copy, length);
+		if (round % 2 == 0)
+			into = g_object_ref (kept.oil);
+		else
+			into = lrg_hydraulics_new ();
+		if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (into), damaged, &error))
+		{
+			g_assert_nonnull (error);
+			refused++;
+			/* all or nothing */
+			if (into == kept.oil)
+				g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (into)), ==, sum);
+			continue;
+		}
+		g_assert_no_error (error);
+		/* what it took it can go on with, whatever it is */
+		for (i = 0; i < 3; i++)
+			(void) lrg_hydraulics_step (into, DT);
+		for (i = 1; i < 90; i++)
+		{
+			LrgHydraulicReading now;
+
+			if (lrg_hydraulics_read (into, i, &now))
+				g_assert_true (isfinite (now.pressure) && isfinite (now.force) && isfinite (now.heat));
+		}
+		if (into == kept.oil)
+		{
+			g_object_unref (kept.oil);
+			build_all (&kept, &pedal, 2);
+		}
+	}
+	g_message ("%u of %u damaged states refused", refused, rounds);
+	g_assert_cmpuint (refused, >, rounds / 3);
+	/* of another version */
+	{
+		g_autofree guint8        *copy = g_memdup2 (data, size);
+		g_autoptr(LrgStateBuffer) damaged = NULL;
+		g_autoptr(GError)         error = NULL;
+
+		copy[0] ^= 0x40;
+		damaged = lrg_state_buffer_new_from_data (copy, size);
+		g_assert_false (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (kept.oil), damaged, &error));
+		g_assert_error (error, LRG_HYDRAULICS_ERROR, LRG_HYDRAULICS_ERROR_STATE);
+	}
+	g_object_unref (digger.oil);
+	g_object_unref (kept.oil);
+}
+
+#define REFUSED(call, code) \
+	G_STMT_START { \
+		g_autoptr(GError) refusal = NULL; \
+		GError          **error = &refusal; \
+		g_assert_cmpuint ((call), ==, 0); \
+		g_assert_error (refusal, LRG_HYDRAULICS_ERROR, (code)); \
+	} G_STMT_END
+
+static void
+test_refused (void)
+{
+	g_autoptr(LrgHydraulics) oil = lrg_hydraulics_new ();
+	LrgHydraulicTank         tank;
+	LrgHydraulicLine         line;
+	LrgHydraulicAccumulator  bladder;
+	LrgHydraulicValve        valve;
+	LrgHydraulicSpool        spool;
+	LrgHydraulicMachine      machine;
+	LrgHydraulicCylinder     cylinder;
+	LrgHydraulicMaster       master;
+	LrgHydraulicOil          kind;
+	LrgHydraulicHeating      heating;
+	LrgHydraulicReading      now;
+	guint                    ends[4];
+	guint                    ids[5];
+	guint64                  sum;
+	guint                    i;
+
+	memset (&tank, 0, sizeof tank);
+	memset (&line, 0, sizeof line);
+	memset (&bladder, 0, sizeof bladder);
+	memset (&valve, 0, sizeof valve);
+	memset (&spool, 0, sizeof spool);
+	memset (&machine, 0, sizeof machine);
+	memset (&cylinder, 0, sizeof cylinder);
+	memset (&master, 0, sizeof master);
+	g_assert_true (LRG_HYDRAULICS_ERROR == lrg_hydraulics_error_quark ());
+
+	/* nothing in it: it steps all the same */
+	g_assert_true (lrg_hydraulics_step (oil, DT));
+	g_assert_true (lrg_hydraulics_check (oil, NULL, NULL));
+	g_assert_false (lrg_hydraulics_step (oil, 0.0));
+	g_assert_false (lrg_hydraulics_step (oil, -1.0));
+	g_assert_false (lrg_hydraulics_step (oil, NAN));
+	g_assert_false (lrg_hydraulics_try (oil, 11.0));
+	g_assert_false (lrg_hydraulics_read (oil, 0, &now));
+	g_assert_false (lrg_hydraulics_read (oil, 1, &now));
+
+	lrg_hydraulics_get_oil (oil, &kind);
+	near (kind.density, 870.0, 1e-12);
+	kind.bulk_modulus = 0.0;
+	g_assert_false (lrg_hydraulics_set_oil (oil, &kind));
+
+	/* zeros are no parts */
+	REFUSED (lrg_hydraulics_add_tank (oil, &tank, error), LRG_HYDRAULICS_ERROR_VALUE);
+	REFUSED (lrg_hydraulics_add_line (oil, &line, error), LRG_HYDRAULICS_ERROR_VALUE);
+	REFUSED (lrg_hydraulics_add_accumulator (oil, &bladder, error), LRG_HYDRAULICS_ERROR_VALUE);
+	REFUSED (lrg_hydraulics_add_machine (oil, &machine, error), LRG_HYDRAULICS_ERROR_VALUE);
+	REFUSED (lrg_hydraulics_add_cylinder (oil, &cylinder, error), LRG_HYDRAULICS_ERROR_VALUE);
+	REFUSED (lrg_hydraulics_add_master (oil, &master, error), LRG_HYDRAULICS_ERROR_VALUE);
+	valve.area = NAN;
+	REFUSED (lrg_hydraulics_add_valve (oil, &valve, error), LRG_HYDRAULICS_ERROR_VALUE);
+	spool.lap = 1.0;
+	REFUSED (lrg_hydraulics_add_spool (oil, &spool, error), LRG_HYDRAULICS_ERROR_VALUE);
+	valve.area = spool.area = 1e-5;
+	spool.lap = 0.1;
+	machine.displacement = 1e-5;
+	cylinder.bore = 0.1;
+	cylinder.stroke = 1.0;
+	master.bore = 0.02;
+	master.stroke = 0.03;
+	master.spring = 1000.0;
+	cylinder.length = 1.5;
+	REFUSED (lrg_hydraulics_add_cylinder (oil, &cylinder, error), LRG_HYDRAULICS_ERROR_VALUE);
+	cylinder.length = 0.5;
+
+	/* nothing to be joined with */
+	REFUSED (lrg_hydraulics_add_valve (oil, &valve, error), LRG_HYDRAULICS_ERROR_END);
+	REFUSED (lrg_hydraulics_add_spool (oil, &spool, error), LRG_HYDRAULICS_ERROR_END);
+	REFUSED (lrg_hydraulics_add_machine (oil, &machine, error), LRG_HYDRAULICS_ERROR_END);
+	REFUSED (lrg_hydraulics_add_cylinder (oil, &cylinder, error), LRG_HYDRAULICS_ERROR_END);
+	REFUSED (lrg_hydraulics_add_master (oil, &master, error), LRG_HYDRAULICS_ERROR_END);
+	ends[0] = add_tank (oil, 0.1, 0.1);
+	for (i = 1; i < 4; i++)
+		ends[i] = add_line (oil, 1e-3, 0.0);
+	valve.from = valve.to = ends[1];
+	REFUSED (lrg_hydraulics_add_valve (oil, &valve, error), LRG_HYDRAULICS_ERROR_END);
+	cylinder.a = ends[0];
+	REFUSED (lrg_hydraulics_add_cylinder (oil, &cylinder, error), LRG_HYDRAULICS_ERROR_END);
+	valve.to = ends[0];
+	ids[0] = lrg_hydraulics_add_valve (oil, &valve, NULL);
+	valve.from = ids[0];
+	REFUSED (lrg_hydraulics_add_valve (oil, &valve, error), LRG_HYDRAULICS_ERROR_END);
+	spool.pump = ends[1];
+	spool.tank = ends[0];
+	spool.a = spool.b = ends[2];
+	REFUSED (lrg_hydraulics_add_spool (oil, &spool, error), LRG_HYDRAULICS_ERROR_END);
+	spool.b = ends[3];
+	ids[1] = lrg_hydraulics_add_spool (oil, &spool, NULL);
+	machine.from = ends[0];
+	machine.to = ends[1];
+	ids[2] = lrg_hydraulics_add_machine (oil, &machine, NULL);
+	cylinder.a = ends[2];
+	ids[3] = lrg_hydraulics_add_cylinder (oil, &cylinder, NULL);
+	master.line = ends[3];
+	ids[4] = lrg_hydraulics_add_master (oil, &master, NULL);
+	REFUSED (lrg_hydraulics_add_master (oil, &master, error), LRG_HYDRAULICS_ERROR_END);
+
+	(void) lrg_hydraulic_oil_init (&kind, LRG_HYDRAULIC_OIL_ISO_32);
+	g_assert_false (lrg_hydraulics_set_oil (oil, &kind));
+	sum = lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (oil));
+	g_assert_false (lrg_hydraulics_set_opening (oil, ids[0], -0.5));
+	g_assert_false (lrg_hydraulics_set_opening (oil, ids[1], -1.5));
+	g_assert_false (lrg_hydraulics_set_opening (oil, ids[3], 0.5));
+	g_assert_false (lrg_hydraulics_set_speed (oil, ids[2], INFINITY));
+	g_assert_false (lrg_hydraulics_set_speed (oil, ids[1], 1.0));
+	g_assert_false (lrg_hydraulics_set_cylinder (oil, ids[3], NAN, 0.0));
+	g_assert_false (lrg_hydraulics_set_cylinder (oil, ids[2], 0.1, 0.0));
+	g_assert_false (lrg_hydraulics_set_force (oil, ids[4], -1.0));
+	g_assert_false (lrg_hydraulics_set_force (oil, ids[3], 1.0));
+	g_assert_false (lrg_hydraulics_set_wear (oil, ids[1], -1e-12));
+	g_assert_false (lrg_hydraulics_set_wear (oil, ids[0], 1e-12));
+	g_assert_false (lrg_hydraulics_set_leak (oil, ids[0], 1e-6));
+	g_assert_false (lrg_hydraulics_set_leak (oil, ends[1], 1.0));
+	g_assert_false (lrg_hydraulics_set_air (oil, ends[0], 1e-4));
+	g_assert_false (lrg_hydraulics_set_air (oil, ends[1], -1e-4));
+	near (lrg_hydraulics_add_oil (oil, ids[0], 1.0), 0.0, 1e-300);
+	near (lrg_hydraulics_add_oil (oil, ends[0], NAN), 0.0, 1e-300);
+	lrg_hydraulics_get_heating (oil, &heating);
+	heating.celsius = -300.0;
+	g_assert_false (lrg_hydraulics_set_heating (oil, &heating));
+	g_assert_cmpuint (lrg_sim_stateful_checksum (LRG_SIM_STATEFUL (oil)), ==, sum);
+
+	/* full of nodes, and then of parts; as large as it can be it still works */
+	line.volume = 1e-3;
+	for (i = 4; i < LRG_HYDRAULICS_MOST_NODES; i++)
+	{
+		const guint next = add_line (oil, 1e-3, 1e5 * (i % 7));
+
+		(void) add_valve (oil, LRG_HYDRAULIC_VALVE_ORIFICE, next, next - 2 > ends[3] + 5 ? next - 2 : ends[1], 1e-6, 0.0);
+	}
+	REFUSED (lrg_hydraulics_add_line (oil, &line, error), LRG_HYDRAULICS_ERROR_FULL);
+	tank.area = 1.0;
+	REFUSED (lrg_hydraulics_add_tank (oil, &tank, error), LRG_HYDRAULICS_ERROR_FULL);
+	valve.from = ends[1];
+	while (lrg_hydraulics_add_valve (oil, &valve, NULL) != 0)
+		;
+	REFUSED (lrg_hydraulics_add_valve (oil, &valve, error), LRG_HYDRAULICS_ERROR_FULL);
+	g_assert_true (lrg_hydraulics_read (oil, LRG_HYDRAULICS_MOST, &now));
+	g_assert_false (lrg_hydraulics_read (oil, LRG_HYDRAULICS_MOST + 1, &now));
+	run (oil, 1.0, 60);
+	check_books (oil);
+}
+
+/* What one step of an excavator costs, with its try. */
+static void
+test_cost (void)
+{
+	Digger       digger;
+	Load         loads[4];
+	gdouble      times[7];
+	gdouble      load = 0.0;
+	const guint  n = 2000;
+	guint        i;
+	guint        k;
+	FILE        *file = fopen ("/proc/loadavg", "r");
+
+	if (file != NULL)
+	{
+		if (fscanf (file, "%lf", &load) != 1)
+			load = 0.0;
+		fclose (file);
+	}
+	build_digger (&digger, 7);
+	memset (loads, 0, sizeof loads);
+	for (i = 0; i < 4; i++)
+	{
+		static const gdouble lengths[4] = {0.6, 0.725, 0.5, 0.25};
+
+		loads[i].id = digger.cylinders[i];
+		loads[i].mass = 3000.0;
+		loads[i].load = -30000.0;
+		loads[i].length = lengths[i];
+	}
+	for (k = 0; k < G_N_ELEMENTS (times); k++)
+	{
+		const gint64 start = g_get_monotonic_time ();
+
+		for (i = 0; i < n; i++)
+		{
+			guint lever;
+
+			if (i % 40 == 0)
+				for (lever = 0; lever < 7; lever++)
+					g_assert_true (lrg_hydraulics_set_opening (digger.oil, digger.levers[lever], (i / 40 + lever) % 2 == 0 ? 0.6 : -0.6));
+			move (digger.oil, loads, 4, DT);
+		}
+		times[k] = (gdouble) (g_get_monotonic_time () - start) / n;
+	}
+	for (k = 1; k < G_N_ELEMENTS (times); k++)
+		times[0] = MIN (times[0], times[k]);
+	g_message ("an excavator: 16 nodes, %u parts, try and step in %.1f us at best of 7 (load of the machine %.0f on %u cores)", 48u, times[0], load, g_get_num_processors ());
+	g_assert_cmpfloat (times[0], <, 5000.0);
+	check_books (digger.oil);
+	g_object_unref (digger.oil);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1230,5 +2085,14 @@ main (int   argc,
 	g_test_add_func ("/hydraulics/friction", test_friction);
 	g_test_add_func ("/hydraulics/warm", test_warm);
 	g_test_add_func ("/hydraulics/ledger", test_ledger);
+	g_test_add_func ("/hydraulics/random", test_random);
+	g_test_add_func ("/hydraulics/small-steps", test_small_steps);
+	g_test_add_func ("/hydraulics/other-way", test_other_way);
+	g_test_add_func ("/hydraulics/stable", test_stable);
+	g_test_add_func ("/hydraulics/slopes", test_slopes);
+	g_test_add_func ("/hydraulics/state", test_state);
+	g_test_add_func ("/hydraulics/damaged", test_damaged);
+	g_test_add_func ("/hydraulics/refused", test_refused);
+	g_test_add_func ("/hydraulics/cost", test_cost);
 	return g_test_run ();
 }

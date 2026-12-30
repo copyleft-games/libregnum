@@ -31,6 +31,9 @@
 #define STATE_VERSION 1
 #define ROUNDS        100
 #define HALVINGS      5
+#define STRIDES       12
+#define HALVED        4                 /* times that a step is */
+#define MOST_ENDS     4
 
 #define AIR           101325.0          /* Pa: the standard atmosphere, ISO 2533 */
 #define GRAVITY       9.80665           /* m/s2: the same */
@@ -38,9 +41,12 @@
 /* Pa over that of the air at which oil tears: it boils far below 1 Pa, and lets its air
  * go before; how much is left is a guess */
 #define TEARS         (-0.98 * AIR)
-/* a torn line gives way by all of its room within 1 Pa: a number to reckon with, and
- * not one of nature */
-#define VOID_PASCAL   1.0
+/* a torn line gives way by all of its room within 100 Pa: a number to reckon with, and
+ * not one of nature.  Less would drown in the rounding of the pressure */
+#define VOID_PASCAL   100.0
+/* Pa, less than any line has: all of it is torn, also when a piston is well beyond its
+ * end and has made more room than there should be */
+#define EMPTIEST      (TEARS - 10.0 * VOID_PASCAL)
 /* of a sharp edge: von Mises (1917), pi / (pi + 2) = 0.611 */
 #define CONTRACTION   0.611
 /* below this Reynolds number a hole's flow goes by its pressure and not by its root:
@@ -653,11 +659,18 @@ find_rooms (LrgHydraulics *self,
 	}
 }
 
+static guint list_ends (Part   *part,
+                        guint **out);
+
 /* What hangs on the parts and is not saved. */
 static void
 find_places (LrgHydraulics *self)
 {
-	guint i;
+	guint  joined[LRG_HYDRAULICS_MOST_NODES];
+	guint *ends[MOST_ENDS];
+	guint  n;
+	guint  i;
+	guint  k;
 
 	self->n_nodes = 0;
 	for (i = 1; i < self->parts->len; i++)
@@ -667,10 +680,35 @@ find_places (LrgHydraulics *self)
 		if (!is_node (part))
 			continue;
 		part->place = self->n_nodes;
+		joined[self->n_nodes] = 0;
 		part->master = 0;
 		part->most = part->which == TANK ? 0.0 : get_volume (part) + (part->which == ACCUMULATOR ? part->is.accumulator.gas : 0.0);
 		self->nodes[self->n_nodes++] = i;
 	}
+	/* those with the most joints come last, the tank and the line of the pump: then most
+	 * of the matrix stays empty */
+	for (i = 1; i < self->parts->len; i++)
+	{
+		n = list_ends (PART (self, i), ends);
+		for (k = 0; k < n; k++)
+			if (*ends[k] != 0)
+				joined[PART (self, *ends[k])->place]++;
+	}
+	for (i = 1; i < self->n_nodes; i++)
+	{
+		const guint node = self->nodes[i];
+		const guint all = joined[i];
+
+		for (k = i; k > 0 && joined[k - 1] > all; k--)
+		{
+			self->nodes[k] = self->nodes[k - 1];
+			joined[k] = joined[k - 1];
+		}
+		self->nodes[k] = node;
+		joined[k] = all;
+	}
+	for (i = 0; i < self->n_nodes; i++)
+		NODE (self, i)->place = i;
 	for (i = 1; i < self->parts->len; i++)
 	{
 		const Part *part = PART (self, i);
@@ -698,7 +736,7 @@ settle (LrgHydraulics *self,
 {
 	Part   *part = NODE (self, place);
 	gdouble rooms[LRG_HYDRAULICS_MOST_NODES];
-	gdouble low = TEARS - 2.0 * VOID_PASCAL;
+	gdouble low = EMPTIEST;
 	gdouble high = 30.0 * self->oil.bulk_modulus;
 	gdouble slope;
 	gdouble dense;
@@ -799,8 +837,8 @@ has_ends (LrgHydraulics *self,
 		return has_line (self, part->is.cylinder.a) && (part->is.cylinder.b == 0 || has_line (self, part->is.cylinder.b)) &&
 		       part->is.cylinder.a != part->is.cylinder.b;
 	case MASTER:
-		return has_line (self, part->is.master.line) && (part->is.master.tank == 0 || has_node (self, part->is.master.tank)) &&
-		       part->is.master.line != part->is.master.tank;
+		return has_line (self, part->is.master.line) && (part->is.master.tank == 0 ||
+		       (has_node (self, part->is.master.tank) && PART (self, part->is.master.tank)->which == TANK));
 	case NOTHING:
 	case TANK:
 	case LINE:
@@ -960,6 +998,7 @@ add_joint (LrgHydraulics  *self,
 	if (part == NULL)
 		return 0;
 	*part = *pattern;
+	find_places (self);
 	return id;
 }
 
@@ -1056,7 +1095,6 @@ lrg_hydraulics_add_cylinder (LrgHydraulics               *self,
 	id = add_joint (self, &part, "cylinder", error);
 	if (id == 0)
 		return 0;
-	find_places (self);
 	fill (self, cylinder->a, get_area (cylinder, FALSE) * get_side (cylinder->stroke, cylinder->length, &by));
 	if (cylinder->b != 0)
 		fill (self, cylinder->b, get_area (cylinder, TRUE) * get_side (cylinder->stroke, cylinder->stroke - cylinder->length, &by));
@@ -1090,7 +1128,6 @@ lrg_hydraulics_add_master (LrgHydraulics             *self,
 	id = add_joint (self, &part, "master cylinder", error);
 	if (id == 0)
 		return 0;
-	find_places (self);
 	fill (self, master->line, QUARTER_PI * master->bore * master->bore * master->stroke);
 	self->base += get_all_energy (self) - before;
 	return id;
@@ -1391,8 +1428,11 @@ find_ducts (LrgHydraulics *self)
 			{
 				Duct *hole = add_hole (self, i, PLACE (self, is->pump), PLACE (self, fed), is->area * open, viscosity);
 
-				if (hole != NULL)
-					hole->one_way = is->check;
+				if (hole != NULL && is->check)
+				{
+					hole->one_way = TRUE;
+					hole->band = CHECK_BAND;
+				}
 			}
 			if (open > 0.0 && other != 0)
 				(void) add_hole (self, i, PLACE (self, other), PLACE (self, is->tank), (is->back > 0.0 ? is->back : is->area) * open, viscosity);
@@ -1453,9 +1493,10 @@ find_share (LrgHydraulics *self,
 		if (is->cut_off > 0.0)
 		{
 			const gdouble band = is->band > 0.0 ? is->band : 0.05 * is->cut_off;
-			const gdouble left = CLAMP ((is->cut_off - more) / band, 0.0, 1.0);
+			const gdouble way = CLAMP ((is->cut_off - more) / band, 0.0, 1.0);
+			const gdouble left = way * way * (3.0 - 2.0 * way);
 
-			by_more = by_more * left - (left > 0.0 && left < 1.0 ? share / band : 0.0);
+			by_more = by_more * left - share * 6.0 * way * (1.0 - way) / band;
 			share *= left;
 		}
 	}
@@ -1524,9 +1565,12 @@ find_flow (LrgHydraulics *self,
 	}
 	if (duct->band > 0.0 && more < duct->opens + duct->band)
 	{
-		const gdouble open = (more - duct->opens) / duct->band;
+		const gdouble way = (more - duct->opens) / duct->band;
+		const gdouble open = way * way * (3.0 - 2.0 * way);
 
-		slope = slope * open + flow / duct->band;
+		/* it begins and ends to open softly: at a corner the slopes of two lines that
+		 * hang together would point nowhere */
+		slope = slope * open + flow * 6.0 * way * (1.0 - way) / duct->band;
 		flow *= open;
 	}
 	if (duct->kind == PORT)
@@ -1537,7 +1581,7 @@ find_flow (LrgHydraulics *self,
 		const gdouble travel = get_travel (master, MAX (self->p[duct->from], self->p[duct->to]), &by);
 		const gdouble open = MAX (1.0 - travel / closes, 0.0);
 
-		if (more > 0.0 && open > 0.0)
+		if (open > 0.0)
 			extra = -by / closes * flow;
 		flow *= open;
 		slope *= open;
@@ -1545,8 +1589,12 @@ find_flow (LrgHydraulics *self,
 	/* nothing comes out of what is empty */
 	in = more >= 0.0 ? duct->from : duct->to;
 	duct->flow = flow * self->has[in];
-	duct->by_from = (slope + extra) * self->has[in] + (in == duct->from ? flow * self->has_slope[in] : 0.0);
-	duct->by_to = -slope * self->has[in] + (in == duct->to ? flow * self->has_slope[in] : 0.0);
+	duct->by_from = slope * self->has[in];
+	duct->by_to = -duct->by_from;
+	if (more >= 0.0)
+		duct->by_from += extra * self->has[in] + flow * self->has_slope[in];
+	else
+		duct->by_to += extra * self->has[in] + flow * self->has_slope[in];
 }
 
 /* ==========================================================================
@@ -1635,7 +1683,7 @@ sweep (LrgHydraulics *self,
 
 	for (i = 0; i < self->n_nodes; i++)
 	{
-		gdouble low = TEARS - 2.0 * VOID_PASCAL;
+		gdouble low = EMPTIEST;
 		gdouble high = 30.0 * self->oil.bulk_modulus;
 		gdouble slope;
 		gdouble off = look_at (self, i, seconds, &slope);
@@ -1668,6 +1716,8 @@ factorise (LrgHydraulics *self,
 {
 	const guint n = self->n_nodes;
 	gdouble    *m = self->matrix;
+	guint       filled[LRG_HYDRAULICS_MOST_NODES];
+	guint       n_filled;
 	guint       i;
 	guint       j;
 	guint       k;
@@ -1687,6 +1737,11 @@ factorise (LrgHydraulics *self,
 		m[duct->to * n + duct->to] -= seconds * duct->by_to;
 	}
 	for (k = 0; k < n; k++)
+	{
+		n_filled = 0;
+		for (j = k + 1; j < n; j++)
+			if (m[k * n + j] != 0.0)
+				filled[n_filled++] = j;
 		for (i = k + 1; i < n; i++)
 		{
 			gdouble share;
@@ -1695,9 +1750,10 @@ factorise (LrgHydraulics *self,
 				continue;
 			share = m[i * n + k] / m[k * n + k];
 			m[i * n + k] = share;
-			for (j = k + 1; j < n; j++)
-				m[i * n + j] -= share * m[k * n + j];
+			for (j = 0; j < n_filled; j++)
+				m[i * n + filled[j]] -= share * m[k * n + filled[j]];
 		}
+	}
 }
 
 static void
@@ -1715,6 +1771,8 @@ solve (const LrgHydraulics *self,
 				x[i] -= m[i * n + k] * x[k];
 	for (k = n; k-- > 0;)
 	{
+		if (x[k] == 0.0)
+			continue;
 		x[k] /= m[k * n + k];
 		for (i = 0; i < k; i++)
 			x[i] -= m[i * n + k] * x[k];
@@ -1733,66 +1791,113 @@ get_worst (LrgHydraulics *self)
 	return worst;
 }
 
+/* Goes @share of the way that the slopes point from @from on.  Returns what is missing
+ * there. */
+static gdouble
+go (LrgHydraulics *self,
+    const gdouble *from,
+    const gdouble *way,
+    gdouble        share,
+    gdouble        seconds)
+{
+	const gdouble most = 30.0 * self->oil.bulk_modulus;
+	guint         i;
+
+	for (i = 0; i < self->n_nodes; i++)
+		self->p[i] = CLAMP (from[i] + share * way[i], EMPTIEST, most);
+	return look (self, seconds);
+}
+
+/* Where the slopes point from where it is. */
+static void
+point (LrgHydraulics *self,
+       gdouble       *from,
+       gdouble       *way,
+       gdouble        seconds)
+{
+	guint i;
+
+	factorise (self, seconds);
+	for (i = 0; i < self->n_nodes; i++)
+	{
+		from[i] = self->p[i];
+		way[i] = -self->off[i];
+	}
+	solve (self, way);
+}
+
 static gboolean
 find_pressures (LrgHydraulics *self,
                 gdouble        seconds)
 {
-	const guint   n = self->n_nodes;
-	/* no line is under it: all of it would be torn */
-	const gdouble least = TEARS - 2.0 * VOID_PASCAL;
-	const gdouble most = 30.0 * self->oil.bulk_modulus;
-	gdouble       from[LRG_HYDRAULICS_MOST_NODES];
-	gdouble       way[LRG_HYDRAULICS_MOST_NODES];
-	gdouble       now;
-	gboolean      close = FALSE;
-	guint         round;
-	guint         i;
+	const guint n = self->n_nodes;
+	gdouble     from[LRG_HYDRAULICS_MOST_NODES];
+	gdouble     way[LRG_HYDRAULICS_MOST_NODES];
+	gdouble     best[LRG_HYDRAULICS_MOST_NODES];
+	gdouble     now;
+	gdouble     then;
+	gboolean    swept = FALSE;
+	guint       halvings = HALVINGS;
+	guint       round;
+	guint       i;
+	guint       k;
 
 	for (i = 0; i < n; i++)
 		self->p[i] = self->guessed ? NODE (self, i)->guess : NODE (self, i)->pressure;
 	now = look (self, seconds);
 	for (round = 0; round < ROUNDS; round++)
 	{
-		gdouble  share = 1.0;
-		gdouble  then = now;
 		gboolean better = FALSE;
-		guint    k;
+		gdouble  share = 1.0;
 
 		if (now == 0.0)
 			return TRUE;
-		factorise (self, seconds);
-		for (i = 0; i < n; i++)
+		point (self, from, way, seconds);
+		if (get_worst (self) <= 1e-12)
 		{
-			from[i] = self->p[i];
-			way[i] = -self->off[i];
+			/* one more, and then what is left is rounding */
+			if (!(go (self, from, way, 1.0, seconds) < now))
+				(void) go (self, from, way, 0.0, seconds);
+			return TRUE;
 		}
-		solve (self, way);
-		for (k = 0; k < HALVINGS && !better; k++)
+		for (k = 0; k < halvings && !better; k++)
 		{
-			for (i = 0; i < n; i++)
-				self->p[i] = CLAMP (from[i] + share * way[i], least, most);
-			then = look (self, seconds);
+			then = go (self, from, way, share, seconds);
 			/* much better: through a hole a whole step comes out on the other side, as
 			 * far off as before */
 			better = then < now * (1.0 - 0.2 * share);
 			share *= 0.5;
-			/* one more round after it was close, and then what is left is rounding */
-			if (close)
-				break;
+		}
+		if (better && k <= HALVINGS)
+		{
+			now = then;
+			continue;
+		}
+		if (!better)
+			then = go (self, from, way, 0.0, seconds);
+		now = then;
+		if (swept && get_worst (self) <= 1e-9)
+			return TRUE;
+
+		/* Oil that goes round in a ring of pumps and valves is a narrow valley with a
+		 * bend: each whole step leaves it, and yet they come to its end. */
+		memcpy (best, self->p, n * sizeof *best);
+		for (better = FALSE, k = 0; k < STRIDES && !better; k++)
+		{
+			point (self, from, way, seconds);
+			then = go (self, from, way, 1.0, seconds);
+			better = then < 0.5 * now;
 		}
 		if (!better)
 		{
-			memcpy (self->p, from, n * sizeof *from);
-			now = look (self, seconds);
-			if (close || get_worst (self) <= 1e-9)
-				return TRUE;
+			then = go (self, best, way, 0.0, seconds);
 			sweep (self, seconds);
+			swept = TRUE;
 			then = look (self, seconds);
+			/* where one node by itself does not get far, all go together by small steps */
+			halvings = then > 0.5 * now ? 8 * HALVINGS : HALVINGS;
 		}
 		now = then;
-		if (close)
-			return TRUE;
-		close = get_worst (self) <= 1e-12;
 	}
 	return get_worst (self) <= 1e-9;
 }
@@ -2067,6 +2172,40 @@ take (LrgHydraulics *self,
 	}
 }
 
+/* Takes a step, and in halves when the whole is too much to be found. */
+static gboolean
+advance (LrgHydraulics *self,
+         gdouble        seconds,
+         guint          halved)
+{
+	gdouble  speeds[LRG_HYDRAULICS_MOST + 1];
+	gboolean found = work_out (self, seconds);
+	guint    i;
+
+	self->guessed = FALSE;
+	if (found || halved >= HALVED)
+	{
+		take (self, seconds);
+		return found;
+	}
+	for (i = 1; i < self->parts->len; i++)
+	{
+		Part *part = PART (self, i);
+
+		speeds[i] = part->speed;
+		if (part->which != CYLINDER)
+			continue;
+		/* all of its way, evenly */
+		part->speed = (part->at + part->speed * seconds - part->reach) / seconds;
+		part->at = part->reach;
+	}
+	found = advance (self, 0.5 * seconds, halved + 1);
+	found = advance (self, 0.5 * seconds, halved + 1) && found;
+	for (i = 1; i < self->parts->len; i++)
+		PART (self, i)->speed = speeds[i];
+	return found;
+}
+
 static gboolean
 is_step (gdouble seconds)
 {
@@ -2096,16 +2235,9 @@ gboolean
 lrg_hydraulics_step (LrgHydraulics *self,
                      gdouble        seconds)
 {
-	gboolean found;
-
 	g_return_val_if_fail (LRG_IS_HYDRAULICS (self), FALSE);
 
-	if (!is_step (seconds))
-		return FALSE;
-	found = work_out (self, seconds);
-	take (self, seconds);
-	self->guessed = FALSE;
-	return found;
+	return is_step (seconds) && advance (self, seconds, 0);
 }
 
 gboolean
@@ -2176,7 +2308,6 @@ lrg_hydraulics_get_state_id (LrgSimStateful *stateful)
 }
 
 #define MOST_NUMBERS 40
-#define MOST_ENDS    4
 
 /* The numbers of a part that are kept, one after the other. */
 static guint
@@ -2382,7 +2513,7 @@ static gboolean
 is_part_sane (LrgHydraulics *self,
               const Part    *part)
 {
-	const gdouble least = TEARS - 3.0 * VOID_PASCAL;
+	const gdouble least = EMPTIEST - VOID_PASCAL;
 	const gdouble most = 30.0 * self->oil.bulk_modulus;
 
 	if (is_node (part))
