@@ -25,22 +25,24 @@ A front-heavy test car of 1300 kg with 2.2 bar, two driven wheels and half throt
 | Ground | Way | Rear wheel is in |
 |--------+-----+------------------|
 | hard | 78 m | |
-| loam | 24 m | 46 mm |
-| sand | 1.5 m | 70 mm: stuck |
-| sand, tires at 0.9 bar | 22 m | 67 mm |
-| sand, all wheels driven | 31 m | 75 mm |
-| deep mud | 0 m | 0.5 m: stuck |
-| deep snow | 0.9 m | 0.47 m: stuck |
-| deep snow, all wheels | 2 m | 0.3 m |
-| deep snow, all wheels, 0.8 bar | 6 m | 0.25 m |
+| loam | 39 m | 37 mm |
+| sand | 33 m | 75 mm |
+| sand, tires at 0.9 bar | 42 m | 69 mm |
+| sand, all wheels driven | 47 m | 73 mm |
+| deep mud | 0.4 m | 0.29 m: stuck |
+| deep snow | 0.1 m | 0.50 m: stuck |
+| deep snow, all wheels | 2.5 m | 0.26 m |
+| deep snow, all wheels, 0.8 bar | 3.5 m | 0.27 m |
+
+In deep snow with all wheels driven the car spins all the way: 2.5 to 4 m, and it changes with a few kPa more or less.
 
 ** How it works
 :PROPERTIES:
 :CUSTOM_ID: ground-tires-how
 :END:
 1. *Depth*: the tire is a spring with a footprint that grows with its load. The depth is where the ground below the footprint gives as much as the wheel is in it.
-2. *Drag*: what it takes to press the rut. A wheel that rolls leans on the ground that it has yet to press, not on what slid in behind it.
-3. *Pull*: the ground holds by cohesion and friction over the length of the footprint, and only after some slip. The lugs decide which layer holds.
+2. *Drag*: what it takes to press the rut, which is as wide as the tire wherever it lies between the columns. A wheel that rolls leans on the ground that it has yet to press, not on what slid in behind it.
+3. *Pull*: the ground holds by cohesion and friction over the length of the footprint, and only after some slip. The lugs decide which layer holds: they reach down from the bottom of the rut, so on deep snow they hold on to snow.
 4. *Spinning* digs: soil goes out behind, up to what the slip carries, and the wheel follows.
 5. *Less air*: a longer footprint, less pressure, less deep, less drag, more to hold on to. =tire-pressure= of the vehicle file, or =lrg_tire_set_pressure()=.
 
@@ -78,7 +80,7 @@ stand_on (LrgGround *ground)
 :PROPERTIES:
 :CUSTOM_ID: ground-tires-good
 :END:
-- Drag at walking speed against the work of Bekker's law, by hand: loam 531 to 521 N, sand 817 to 789, snow 258 to 251.
+- Drag at walking speed against the work of Bekker's law, by hand: loam 532 to 521 N, sand 817 to 785, snow 252 to 247. Wherever the rut lies between the columns, drag stays within 9 % of it.
 - Pull against Janosi and Hanamoto: within 10 % of the most that the soil holds.
-- Guesses: how much of the footprint lies ahead of the hub, how much a spinning wheel digs and throws. A wheel that spins in clay digs 0.44 m in 8 s, which nobody has checked against a real one.
+- Guesses: how much of the footprint lies ahead of the hub, how much a spinning wheel digs and throws. A wheel that spins in clay digs 0.35 m in 8 s, which nobody has checked against a real one.
 - Not there: the wall of a rut does not hold a tire that slides sideways, and tread does not clog.

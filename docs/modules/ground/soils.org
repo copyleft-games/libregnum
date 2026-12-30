@@ -33,11 +33,13 @@
 :END:
 - *Sinking* (Bekker): a plate b wide has sunk by z when it presses with (k_c / b + k_phi) z^n. A layer that is only h thick cannot give more than it has: it gives h z / (h + z).
 - *It remembers*: up to the highest pressure it has borne it does not give again. A second car in the same rut hardly sinks.
-- *Where it goes*: the part =packs= is pressed together, up to =tightest=. The rest comes out sideways and lies beside the rut.
+- *Where it goes*: the part =packs= is pressed together, up to =tightest=. The rest comes out sideways and lies beside the rut. It comes from the layers that the wheel goes through, from the top on: below 5 cm of another soil nothing comes up, it is pressed together or gives way below.
 - *Deeper layers* get less: the load spreads by one in two on each side.
 - *Holding* (Janosi and Hanamoto): a slip of s gives 1 - exp(-s / shear) of the most, which is cohesion + pressure tan(friction).
-- *Loose is loose*: what was dug or pushed aside lies less dense and has lost its cohesion. Pressed as tight as it was, it holds again. On firm soil of its kind it is a layer of its own.
-- *Sliding*: a slope that is steeper than its friction, and higher than its cohesion holds, slides until it is not.
+- *At the rim*: a column that a tire, a track or a blade covers in part is pressed or cut by that part. So a wall at an angle to the columns is a line, and going there again changes nothing.
+- *Loose is loose*: what was dug, poured, thrown or pushed aside lies less dense and has lost most of its cohesion. The density of its layer tells. Pressed as tight as it was, it holds again. On firm soil of its kind it is a layer of its own.
+- *Heaps*: loose soil comes to rest where the tangent of its slope is tan(friction) + cohesion / (weight of 0.7 m of it), at most 45 degrees: loam 37, clay 33, mud 14, snow 45, sand 33, gravel 38. What is poured in one place lies like that at once.
+- *Sliding*: a slope of firm soil that is steeper than its friction, and higher than its cohesion holds, slides until it is not.
 
 ** Your own
 :PROPERTIES:
@@ -74,5 +76,5 @@ add_moon_dust (LrgGround *ground)
 - k_c, k_phi and n of sand, clay, mud (lean clay with 32 % of water) and snow: table A2 of Abdolmohammadi et al. 2025, arXiv 2506.22579. Loam, and friction, cohesion and shear of loam and clay: table VI of arXiv 1908.00130.
 - Gravel: the numbers of compact dry sand. A guess.
 - Cohesion of mud: where a soil begins to flow (Vardanega and Gan 2023).
-- Guesses: how loose each lies when dug, how tight it gets, how much packs, and the form of the law for thin layers.
+- Guesses: how loose each lies when dug, how tight it gets, how much packs, the form of the law for thin layers, the 0.7 m by which loose soil heaps up, and the 5 cm that keep down what is below.
 - Published values for one soil differ by several times from place to place. Take these as one place each.
