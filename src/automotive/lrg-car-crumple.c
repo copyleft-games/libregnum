@@ -33,9 +33,12 @@
 /* m, how far beyond a step it looks, and behind a node for the surface it is in */
 #define AHEAD     0.06
 #define BEHIND    0.45
-/* s without a push until it is over, and m/s that the frame may still shake */
+/* s without a push until it is over, and m/s that the frame may still shake then: it shakes
+ * for as long as the springs of the wheels do, so after four times that it is over anyway */
 #define OVER      0.2
 #define STILL     0.6
+/* m/s2 that a push may give it when a crash is over */
+#define LEANS     15.0
 #define MOST_OTHERS 32
 
 typedef enum
@@ -135,16 +138,25 @@ read_body (LrgDynamicsWorld *world,
 	return TRUE;
 }
 
+/* What came of the step.  The physics moves a body on by the speed that it has at the end;
+ * it went with a higher one before, and has to come to where the frame has it. */
 static void
-write_speed (LrgDynamicsWorld     *world,
-             guint                 id,
-             const LrgCrumpleBody *is)
+write_body (LrgDynamicsWorld     *world,
+            guint                 id,
+            const gdouble        *was,
+            const LrgCrumpleBody *is,
+            gdouble               seconds)
 {
+	gfloat       by[3];
+	guint        k;
 	const gfloat speed[3] = { (gfloat) is->velocity[0], (gfloat) is->velocity[1], (gfloat) is->velocity[2] };
 	const gfloat spin[3] = { (gfloat) is->spin[0], (gfloat) is->spin[1], (gfloat) is->spin[2] };
 
 	if (is->inv_mass <= 0.0)
 		return;
+	for (k = 0; k < 3; k++)
+		by[k] = (gfloat) (is->position[k] - was[k] - seconds * is->velocity[k]);
+	lrg_dyn_shift_body (world, id, by);
 	(void) lrg_dynamics_world_set_linear_velocity (world, id, speed, NULL);
 	(void) lrg_dynamics_world_set_angular_velocity (world, id, spin, NULL);
 }
@@ -275,7 +287,32 @@ find_car (Crash *crash,
 	return NULL;
 }
 
-/* For each node on the outside the surface before it. */
+/* The surface that a node at @place would come to in the direction @local of the car. */
+static gboolean
+look_from (CarCrumple           *self,
+           const LrgCrumpleBody *cell,
+           const gdouble        *place,
+           const gdouble        *local,
+           gdouble               reach,
+           LrgRayHit            *hit)
+{
+	gfloat from[3], way[3];
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+	{
+		const gdouble out = cell->axes[k] * local[0] + cell->axes[3 + k] * local[1] + cell->axes[6 + k] * local[2];
+
+		from[k] = (gfloat) (place[k] - BEHIND * out);
+		way[k] = (gfloat) ((BEHIND + reach) * out);
+	}
+	/* one that is in something from the side has no surface there */
+	return lrg_dynamics_world_raycast (self->world, from, way, 1.0f, G_MAXUINT32, self->body, hit) && hit->body != LRG_PHYSICS_NO_BODY &&
+	       hit->fraction > 0.0f && hit->normal[0] * way[0] + hit->normal[1] * way[1] + hit->normal[2] * way[2] < 0.0f;
+}
+
+/* For each node the surface before it: where its zone looks, or the inner layers would fold
+ * through what the outer one rests on, and else to its side. */
 static LrgCrumpleTouch *
 feel (CarCrumple           *self,
       const LrgCrumpleBody *cell,
@@ -293,25 +330,19 @@ feel (CarCrumple           *self,
 	for (i = 0; i < n; i++)
 	{
 		LrgCrumpleTouch *touch = &touches[i];
-		gdouble          at[3], radius, local[3], out[3], place[3], speed[3], reach;
-		gfloat           from[3], way[3], material[2];
+		gdouble          at[3], radius, out[3], side[3], place[3], speed[3], reach;
+		gfloat           material[2];
 		LrgRayHit        hit;
 		CarCrumple      *other;
 
 		touch->body = -1;
-		if (!_lrg_crumple_get_facing (self->frame, i, local) || !lrg_crumple_get_node (self->frame, i, at, NULL, &radius))
+		if (!_lrg_crumple_get_facing (self->frame, i, out, side) || !lrg_crumple_get_node (self->frame, i, at, NULL, &radius))
 			continue;
 		to_world (cell, at, place);
 		speed_of (cell, place, speed);
-		for (k = 0; k < 3; k++)
-			out[k] = cell->axes[k] * local[0] + cell->axes[3 + k] * local[1] + cell->axes[6 + k] * local[2];
 		reach = AHEAD + radius + 1.5 * seconds * sqrt (speed[0] * speed[0] + speed[1] * speed[1] + speed[2] * speed[2]);
-		for (k = 0; k < 3; k++)
-		{
-			from[k] = (gfloat) (place[k] - BEHIND * out[k]);
-			way[k] = (gfloat) ((BEHIND + reach) * out[k]);
-		}
-		if (!lrg_dynamics_world_raycast (self->world, from, way, 1.0f, G_MAXUINT32, self->body, &hit) || hit.body == LRG_PHYSICS_NO_BODY)
+		if (!look_from (self, cell, place, out, reach, &hit) &&
+		    (side[0] * side[0] + side[1] * side[1] + side[2] * side[2] <= 0.0 || !look_from (self, cell, place, side, reach, &hit)))
 			continue;
 		other = find_car (crash, hit.body);
 		if (other != NULL && other->phase == CRASHING)
@@ -353,6 +384,7 @@ on_substep (LrgDynamicsWorld *world,
 	g_autoptr(GPtrArray)       parties = NULL;
 	g_autofree LrgCrumpleBody *cells = NULL;
 	g_autofree CrumpleParty   *all = NULL;
+	g_autofree gdouble        *places = NULL;
 	LrgCrumpleBody             others[MOST_OTHERS];
 	guint                      ids[MOST_OTHERS], n_others = 0, i, k;
 
@@ -388,20 +420,24 @@ on_substep (LrgDynamicsWorld *world,
 		for (k = 0; k < lrg_crumple_get_n_nodes (all[i].frame); k++)
 			if (all[i].touches[k].body >= MOST_OTHERS)
 				((LrgCrumpleTouch *) all[i].touches)[k].body += (gint) n_others - MOST_OTHERS;
+	places = g_new (gdouble, 3 * (n_others + parties->len));
+	for (i = 0; i < n_others + parties->len; i++)
+		memcpy (places + 3 * i, i < n_others ? others[i].position : cells[i - n_others].position, 3 * sizeof (gdouble));
 	_lrg_crumple_step_all (all, parties->len, others, n_others, (gdouble) seconds);
 	for (i = 0; i < parties->len; i++)
 	{
 		CarCrumple      *car = (CarCrumple *) g_ptr_array_index (parties, i);
 		LrgCrumpleLedger ledger;
 
-		write_speed (world, car->body, &cells[i]);
+		write_body (world, car->body, places + 3 * (n_others + i), &cells[i], (gdouble) seconds);
 		lrg_crumple_get_ledger (car->frame, &ledger);
-		car->quiet = ledger.force > 0.0 || lrg_crumple_get_speed (car->frame) > STILL ? 0.0 : car->quiet + (gdouble) seconds;
+		/* a gearbox that creeps may lean on the wall for ever */
+		car->quiet = ledger.force * cells[i].inv_mass > LEANS ? 0.0 : car->quiet + (gdouble) seconds;
 		car->worst = MAX (car->worst, ledger.force);
 		g_free ((gpointer) all[i].touches);
 	}
 	for (i = 0; i < n_others; i++)
-		write_speed (world, ids[i], &others[i]);
+		write_body (world, ids[i], places + 3 * i, &others[i], (gdouble) seconds);
 }
 
 static void
@@ -725,6 +761,40 @@ look_ahead (CarCrumple *self,
 		begin (car);
 }
 
+/* The wheels hang on the frame. */
+static void
+bend_wheels (CarCrumple *self,
+             LrgCarCase *of)
+{
+	guint i;
+
+	for (i = 0; i < of->spec->n_axles * 2; i++)
+	{
+		const LrgMotorAxleSpec *axle = &of->spec->axles[i / 2];
+		const gdouble           sign = i % 2 == 0 ? -1.0 : 1.0;
+		const gdouble           mount[3] = { axle->along, axle->height, sign * 0.5 * axle->suspension.track };
+		gdouble                 moved[3], ahead[3], behind[3], above[3];
+		gdouble                 near_[3];
+
+		if (self->phase == WHOLE)
+		{
+			lrg_motor_vehicle_bend_wheel (of->vehicle, i / 2, i % 2, NULL, 0.0, 0.0);
+			continue;
+		}
+		lrg_crumple_follow (self->frame, mount, moved);
+		/* its arms are half a metre apart, and the strut is as long */
+		memcpy (near_, mount, sizeof near_);
+		near_[0] += 0.25;
+		lrg_crumple_follow (self->frame, near_, ahead);
+		near_[0] -= 0.5;
+		lrg_crumple_follow (self->frame, near_, behind);
+		memcpy (near_, mount, sizeof near_);
+		near_[1] += 0.5;
+		lrg_crumple_follow (self->frame, near_, above);
+		lrg_motor_vehicle_bend_wheel (of->vehicle, i / 2, i % 2, moved, sign * (above[2] - moved[2]) / 0.5, -sign * (ahead[2] - behind[2]) / 0.5);
+	}
+}
+
 static void
 before (GObject    *object,
         LrgCarCase *of,
@@ -734,11 +804,13 @@ before (GObject    *object,
 
 	if (!bind (self, of) || lrg_crumple_get_n_zones (self->frame) != N_ZONES)
 		return;
-	if (self->phase == CRASHING && self->quiet > OVER)
+	if (self->phase == CRASHING && self->quiet > OVER && (self->quiet > 4.0 * OVER || lrg_crumple_get_speed (self->frame) < STILL))
 	{
 		lrg_crumple_rest (self->frame);
 		self->phase = CRUSHED;
 	}
+	if (self->phase != WHOLE || self->shaped != WHOLE)
+		bend_wheels (self, of);
 	fit_shape (self);
 	if (self->phase != CRASHING)
 		look_ahead (self, seconds);
@@ -748,9 +820,11 @@ static void
 drop (GObject    *object,
       LrgCarCase *of)
 {
-	(void) of;
-	if (object != NULL)
-		let_go (CAR_CRUMPLE (object));
+	if (object == NULL)
+		return;
+	CAR_CRUMPLE (object)->phase = WHOLE;
+	bend_wheels (CAR_CRUMPLE (object), of);
+	let_go (CAR_CRUMPLE (object));
 }
 
 const LrgCarSystemClass _lrg_car_crumple_row = {

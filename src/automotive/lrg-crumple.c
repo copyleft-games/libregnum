@@ -1019,33 +1019,30 @@ _lrg_crumple_get_range (LrgCrumple *self,
 gboolean
 _lrg_crumple_get_facing (LrgCrumple *self,
                          guint       node,
-                         gdouble    *out)
+                         gdouble    *out,
+                         gdouble    *side)
 {
-	guint z, k;
+	const LrgCrumpleZone *is;
+	guint                 z, k, along;
 
-	memset (out, 0, 3 * sizeof (gdouble));
 	if (NODE (self, node)->radius <= 0.0)
 		return FALSE;
 	for (z = 0; z < self->zones->len && node >= ZONE (self, z)->first + ZONE (self, z)->n; z++)
 		;
-	if (node >= ZONE (self, z)->outer)
-		memcpy (out, ZONE (self, z)->is.out, 3 * sizeof (gdouble));
-	else
+	is = &ZONE (self, z)->is;
+	along = is->out[0] != 0.0 ? 0 : is->out[1] != 0.0 ? 1 : 2;
+	memcpy (out, is->out, 3 * sizeof (gdouble));
+	memset (side, 0, 3 * sizeof (gdouble));
+	/* an edge takes the second of them, which for a front is left or right */
+	for (k = 0; k < 2; k++)
 	{
-		/* the side of the zone that it is on; an edge takes the wider one */
-		const LrgCrumpleZone *is = &ZONE (self, z)->is;
-		const guint           along = is->out[0] != 0.0 ? 0 : is->out[1] != 0.0 ? 1 : 2;
-		const guint           axes[2] = { along == 0 ? 1 : 0, along == 2 ? 1 : 2 };
+		const guint   axis = k == 0 ? (along == 0 ? 1 : 0) : (along == 2 ? 1 : 2);
+		const gdouble off = NODE (self, node)->first[axis] - is->base[axis];
 
-		for (k = 2; k-- > 0;)
-		{
-			const gdouble off = NODE (self, node)->first[axes[k]] - is->base[axes[k]];
-
-			if (fabs (fabs (off) - 0.5 * is->across[k]) > 1e-6)
-				continue;
-			out[axes[k]] = off > 0.0 ? 1.0 : -1.0;
-			break;
-		}
+		if (fabs (fabs (off) - 0.5 * is->across[k]) > 1e-6)
+			continue;
+		memset (side, 0, 3 * sizeof (gdouble));
+		side[axis] = off > 0.0 ? 1.0 : -1.0;
 	}
 	return TRUE;
 }

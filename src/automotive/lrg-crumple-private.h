@@ -34,9 +34,11 @@ G_GNUC_INTERNAL void    _lrg_crumple_get_range (LrgCrumple *self,
                                                 guint      *first,
                                                 guint      *count);
 
-/* Where a node on the outside looks, in the frame of the cell; FALSE for the others. */
+/* Where the zone of a node that touches looks, and @side: the side of it that the node is on,
+ * or zeros; in the frame of the cell.  FALSE for the others. */
 G_GNUC_INTERNAL gboolean _lrg_crumple_get_facing (LrgCrumple *self,
                                                   guint       node,
-                                                  gdouble    *out);
+                                                  gdouble    *out,
+                                                  gdouble    *side);
 
 G_END_DECLS

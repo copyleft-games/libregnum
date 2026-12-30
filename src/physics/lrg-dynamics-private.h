@@ -365,4 +365,9 @@ G_GNUC_INTERNAL gfloat   lrg_dyn_world_get_coming_speed   (LrgDynamicsWorld *sel
                                                            guint             body_a,
                                                            guint             body_b);
 
+/* Moves a dynamic body by a little without making it another place: its contacts, its rest
+ * and what is drawn between the steps stay.  For what works out the way of a body itself, from
+ * "pre-substep". */
+G_GNUC_INTERNAL void lrg_dyn_shift_body (LrgDynamicsWorld *self, guint body_id, const gfloat *by);
+
 G_END_DECLS

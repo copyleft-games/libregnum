@@ -38,6 +38,9 @@
 #include "../replay/lrg-sim-stateful.h"
 
 #define STATE_VERSION 1u
+/* m and rad: more is no wheel of this vehicle any more */
+#define MOST_BENT    2.0
+#define MOST_TWISTED 0.8
 
 /* s: the longest step that springs and tires of a truck bear with room to spare */
 #define SOIL_LEAN (0.01)       /* m that a wheel moves until soil holds against it; a guess */
@@ -90,6 +93,7 @@ typedef struct
 	Under         under;
 	LrgGroundTrack track;          /* what it remembers of soil */
 	gdouble       leans;           /* m that it is pushed against soil, -SOIL_LEAN to that */
+	gdouble       bent[5];         /* m that its mount has moved ahead, up and right; rad of camber and toe */
 	gdouble       slid[2];         /* m that its tread went over soil in this step */
 	LrgMotorWheel now;
 } Wheel;
@@ -963,6 +967,9 @@ feel_ground (LrgMotorVehicle *self,
 				from[m] = (gfloat) start[m];
 			if (!lrg_dynamics_world_raycast (self->world, from, down, (gfloat) (1.8 * radius + reach), self->layers, self->body, &hit))
 				continue;
+			/* that place is within a wall */
+			if (!(hit.fraction > 0.0f))
+				continue;
 			in = feel_hit (&hit, hub, radius, way, &faces[k]);
 			/* the side of a wall is no ground */
 			if (!isfinite (in) || dot (way, up) < 0.05)
@@ -1112,11 +1119,12 @@ find_place (LrgMotorVehicle *self,
 	const Axle             *axle = &self->axles[i];
 	const gdouble           sign = side == 0 ? -1.0 : 1.0;
 	/* both count to the middle: that is to the right of the left wheel */
-	const gdouble           points = axle->wheels[side].angle - sign * axle->did.toe[side];
-	const gdouble           leans = sign * axle->did.camber[side];
+	const gdouble          *bent = axle->wheels[side].bent;
+	const gdouble           points = axle->wheels[side].angle - sign * (axle->did.toe[side] + bent[4]);
+	const gdouble           leans = sign * (axle->did.camber[side] + bent[3]);
 	guint                   k;
 
-	find_arm (body, spec->along, spec->height + axle->did.height[side], sign * 0.5 * spec->suspension.track, place->arm);
+	find_arm (body, spec->along + bent[0], spec->height + axle->did.height[side] + bent[1], sign * 0.5 * spec->suspension.track + bent[2], place->arm);
 	for (k = 0; k < 3; k++)
 		place->hub[k] = body->place[k] + place->arm[k];
 	/* right, turned to where it points, and down as its top leans to the right */
@@ -2287,6 +2295,49 @@ lrg_motor_vehicle_set_wind (LrgMotorVehicle *self,
 		self->wind[k] = wind != NULL ? tame (wind[k], -200.0, 200.0) : 0.0;
 }
 
+void
+lrg_motor_vehicle_bend_wheel (LrgMotorVehicle *self,
+                              guint            axle,
+                              guint            side,
+                              const gdouble   *place,
+                              gdouble          camber,
+                              gdouble          toe)
+{
+	gdouble *bent;
+	guint    k;
+
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+	g_return_if_fail (axle < self->n_axles && side < SIDES);
+
+	bent = self->axles[axle].wheels[side].bent;
+	for (k = 0; k < 3; k++)
+		bent[k] = place != NULL ? tame (place[k], -MOST_BENT, MOST_BENT) : 0.0;
+	bent[3] = tame (camber, -MOST_TWISTED, MOST_TWISTED);
+	bent[4] = tame (toe, -MOST_TWISTED, MOST_TWISTED);
+}
+
+void
+lrg_motor_vehicle_get_bent (LrgMotorVehicle *self,
+                            guint            axle,
+                            guint            side,
+                            gdouble         *place,
+                            gdouble         *camber,
+                            gdouble         *toe)
+{
+	const gdouble *bent;
+
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+	g_return_if_fail (axle < self->n_axles && side < SIDES);
+
+	bent = self->axles[axle].wheels[side].bent;
+	if (place != NULL)
+		memcpy (place, bent, 3 * sizeof (gdouble));
+	if (camber != NULL)
+		*camber = bent[3];
+	if (toe != NULL)
+		*toe = bent[4];
+}
+
 /* ==========================================================================
  * Looking at it
  * ========================================================================== */
@@ -2539,6 +2590,20 @@ list_tracks (LrgMotorVehicle *self,
 
 #define TRACKS (LRG_MOTOR_VEHICLE_AXLES * SIDES * 5)
 
+/* Mounts that are bent: only written while one is. */
+static gboolean
+is_bent (LrgMotorVehicle *self)
+{
+	guint i, k, m;
+
+	for (i = 0; i < self->n_axles; i++)
+		for (k = 0; k < SIDES; k++)
+			for (m = 0; m < 5; m++)
+				if (self->axles[i].wheels[k].bent[m] != 0.0)
+					return TRUE;
+	return FALSE;
+}
+
 static guint32
 get_tracks (LrgMotorVehicle *self)
 {
@@ -2566,6 +2631,7 @@ get_switches (LrgMotorVehicle *self)
 	for (i = 0; i < self->n_axles; i++)
 		bits |= self->axles[i].locked ? 256u << i : 0u;
 	bits |= get_tracks (self) != 0 ? 32u : 0u;
+	bits |= is_bent (self) ? 64u : 0u;
 	return bits;
 }
 
@@ -2615,6 +2681,9 @@ lrg_motor_vehicle_save_state (LrgSimStateful *stateful,
 		for (i = 0; i < n; i++)
 			lrg_state_buffer_write_double (buffer, *tracks[i]);
 	}
+	if (is_bent (self))
+		for (i = 0; i < self->n_axles * SIDES * 5; i++)
+			lrg_state_buffer_write_double (buffer, self->axles[i / (SIDES * 5)].wheels[i / 5 % SIDES].bent[i % 5]);
 	n = list_parts (self, parts);
 	for (i = 0; i < n; i++)
 		lrg_sim_stateful_save_state (parts[i], buffer);
@@ -2668,6 +2737,14 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 			for (k = 0; k < SIDES; k++)
 				next->axles[i].wheels[k].track.on = (on >> (SIDES * i + k) & 1u) != 0;
 	}
+	if ((bits & 64u) != 0)
+		for (i = 0; i < n_axles * SIDES * 5; i++)
+		{
+			gdouble *bent = &next->axles[i / (SIDES * 5)].wheels[i / 5 % SIDES].bent[i % 5];
+
+			*bent = lrg_state_buffer_read_double (buffer);
+			sane = sane && fabs (*bent) <= (i % 5 < 3 ? MOST_BENT : MOST_TWISTED);
+		}
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	sane = sane && is_between (next->controls.throttle, 0.0, 1.0) && is_between (next->controls.brake, 0.0, 1.0) &&
@@ -2676,7 +2753,7 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 	for (i = 0; i < n_axles; i++)
 		for (k = 0; k < SIDES; k++)
 			sane = sane && is_between (next->axles[i].wheels[k].share, 0.0, 1.0) && fabs (next->axles[i].did.height[k]) <= 10.0;
-	if (!sane || (bits & ~(63u | (((1u << n_axles) - 1u) << 8))) != 0)
+	if (!sane || (bits & ~(127u | (((1u << n_axles) - 1u) << 8))) != 0)
 	{
 		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "The state of a vehicle is damaged");
 		return FALSE;
@@ -2695,6 +2772,7 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 		{
 			self->axles[i].wheels[k].track = next->axles[i].wheels[k].track;
 			self->axles[i].wheels[k].leans = next->axles[i].wheels[k].leans;
+			memcpy (self->axles[i].wheels[k].bent, next->axles[i].wheels[k].bent, sizeof self->axles[i].wheels[k].bent);
 		}
 	self->controls.ignition = (bits & 1u) != 0;
 	self->controls.starter = (bits & 2u) != 0;

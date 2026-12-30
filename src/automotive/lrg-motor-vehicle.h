@@ -770,6 +770,49 @@ void lrg_motor_vehicle_set_wind (LrgMotorVehicle *self,
                                  const gfloat    *wind);
 
 /**
+ * lrg_motor_vehicle_bend_wheel:
+ * @self: an #LrgMotorVehicle
+ * @axle: from the front
+ * @side: 0 left, 1 right
+ * @place: (array fixed-size=3) (nullable): m by which its mount has moved ahead, up and to
+ *   the right, up to 2 each; %NULL: it is where it belongs
+ * @camber: rad by which its top leans further out, up to 0.8
+ * @toe: rad by which it points further in, up to 0.8
+ *
+ * A mount that is bent: the vehicle pulls to a side and wears that tire.  Zeros mend it.
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_bend_wheel (LrgMotorVehicle *self,
+                                   guint            axle,
+                                   guint            side,
+                                   const gdouble   *place,
+                                   gdouble          camber,
+                                   gdouble          toe);
+
+/**
+ * lrg_motor_vehicle_get_bent:
+ * @self: an #LrgMotorVehicle
+ * @axle: from the front
+ * @side: 0 left, 1 right
+ * @place: (out caller-allocates) (array fixed-size=3) (optional): m
+ * @camber: (out) (optional): rad
+ * @toe: (out) (optional): rad
+ *
+ * Reads what lrg_motor_vehicle_bend_wheel() has set.
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_get_bent (LrgMotorVehicle *self,
+                                 guint            axle,
+                                 guint            side,
+                                 gdouble         *place,
+                                 gdouble         *camber,
+                                 gdouble         *toe);
+
+/**
  * lrg_motor_vehicle_get_wheel:
  * @self: an #LrgMotorVehicle
  * @axle: an axle

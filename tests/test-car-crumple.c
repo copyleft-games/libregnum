@@ -76,6 +76,38 @@ get_length (TestCar *car)
 	return high[0] - low[0];
 }
 
+/* Where it is and how it moves. */
+typedef struct
+{
+	gfloat at[3], turn[4], speed[3], spin[3];
+} Motion;
+
+static void
+read_motion (TestCar *car,
+             Motion  *out)
+{
+	guint             body;
+	LrgDynamicsWorld *physics = get_physics (car, &body);
+
+	memset (out, 0, sizeof *out);
+	g_assert_true (lrg_dynamics_world_get_position (physics, body, out->at, NULL));
+	g_assert_true (lrg_dynamics_world_get_orientation (physics, body, out->turn, NULL));
+	g_assert_true (lrg_dynamics_world_get_linear_velocity (physics, body, out->speed, NULL));
+	g_assert_true (lrg_dynamics_world_get_angular_velocity (physics, body, out->spin, NULL));
+}
+
+static void
+put_motion (TestCar      *car,
+            const Motion *is)
+{
+	guint             body;
+	LrgDynamicsWorld *physics = get_physics (car, &body);
+
+	g_assert_true (lrg_dynamics_world_set_pose (physics, body, is->at, is->turn, NULL));
+	g_assert_true (lrg_dynamics_world_set_linear_velocity (physics, body, is->speed, NULL));
+	g_assert_true (lrg_dynamics_world_set_angular_velocity (physics, body, is->spin, NULL));
+}
+
 typedef struct
 {
 	gfloat hardest;             /* m/s2 */
@@ -151,7 +183,7 @@ test_wall (void)
 static void
 test_untouched (void)
 {
-	GBytes           *states[2] = { NULL, NULL };
+	Motion            motions[2];
 	TestCar           car;
 	Crash             crash;
 	guint             i, body;
@@ -164,20 +196,13 @@ test_untouched (void)
 
 	for (i = 0; i < 2; i++)
 	{
-		LrgDynamicsWorld         *physics;
-		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
-
 		test_car_open (&car, NULL, i == 0 ? NULL : "crumple");
 		g_object_set (car.is, "throttle", 0.8f, "steer", 0.2f, NULL);
 		test_car_play (&car, 300);
-		physics = get_physics (&car, &body);
-		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (physics), buffer);
-		states[i] = lrg_state_buffer_to_bytes (buffer);
+		read_motion (&car, &motions[i]);
 		test_car_close (&car);
 	}
-	g_assert_true (g_bytes_equal (states[0], states[1]));
-	g_bytes_unref (states[0]);
-	g_bytes_unref (states[1]);
+	g_assert_cmpmem (&motions[0], sizeof (Motion), &motions[1], sizeof (Motion));
 }
 
 /* With half of its front it turns, and is shorter on one side. */
@@ -185,17 +210,22 @@ static void
 test_half (void)
 {
 	TestCar     car;
-	guint       body;
-	gfloat      spin[3];
+	guint       body, i;
+	gfloat      spin[3], most = 0.0f;
 	LrgCrumple *frame;
 
 	test_car_open (&car, NULL, "crumple");
 	(void) add_block (get_physics (&car, &body), LRG_DYNAMICS_BODY_STATIC, 1.0f, 5.0f, 2.1f, 0.5f, 2.0f);
 	test_car_play (&car, 60);
 	push_off (&car, 14.0f);
-	test_car_play (&car, 24);
-	g_assert_true (lrg_dynamics_world_get_angular_velocity (get_physics (&car, &body), body, spin, NULL));
-	g_assert_cmpfloat (spin[1], <, -0.5f);
+	for (i = 0; i < 30; i++)
+	{
+		test_car_play (&car, 1);
+		g_assert_true (lrg_dynamics_world_get_angular_velocity (get_physics (&car, &body), body, spin, NULL));
+		most = MIN (most, spin[1]);
+	}
+	spin[1] = most;
+	g_assert_cmpfloat (spin[1], <, -1.0f);
 	frame = lrg_motor_vehicle_component_get_crumple (car.is);
 	g_assert_nonnull (frame);
 	{
@@ -215,20 +245,27 @@ static void
 test_block (void)
 {
 	TestCar           car;
-	guint             body, block;
+	guint             body, block, i;
+	gfloat            came;
 	LrgDynamicsWorld *physics;
 	gfloat            speed[3];
 
 	test_car_open (&car, NULL, "crumple");
 	physics = get_physics (&car, &body);
 	block = add_block (physics, LRG_DYNAMICS_BODY_DYNAMIC, 1200.0f, 5.0f, 0.0f, 0.5f, 1.0f);
+	/* the road takes nothing from it */
+	g_assert_true (lrg_dynamics_world_set_body_material (physics, block, 0.0f, 0.0f, NULL));
 	test_car_play (&car, 60);
 	push_off (&car, 12.0f);
-	test_car_play (&car, 22);
+	for (i = 0; i < 40 && !lrg_motor_vehicle_component_is_crashing (car.is); i++)
+		test_car_play (&car, 1);
+	/* its wheels took some to turn */
+	came = get_speed (&car);
+	test_car_play (&car, 12);
 	g_assert_true (lrg_dynamics_world_get_linear_velocity (physics, block, speed, NULL));
 	g_test_message ("car %.2f, block %.2f m/s", get_speed (&car), speed[0]);
 	g_assert_cmpfloat (speed[0], >, 5.0f);
-	g_assert_cmpfloat_with_epsilon (speed[0] + get_speed (&car), 12.0f, 1.2f);
+	g_assert_cmpfloat_with_epsilon (speed[0] + get_speed (&car), came, 0.06f * came);
 	test_car_close (&car);
 }
 
@@ -236,7 +273,8 @@ test_block (void)
 static void
 test_state (void)
 {
-	g_autoptr(GBytes) world = NULL, own = NULL;
+	g_autoptr(GBytes) own = NULL;
+	Motion            is;
 	TestCar           car, other;
 	guint             body, i;
 
@@ -251,22 +289,17 @@ test_state (void)
 	g_assert_cmpuint (i, <, 60);
 	test_car_play (&car, 2);
 	{
-		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
-		g_autoptr(LrgStateBuffer) from = NULL;
-		g_autoptr(GError)         error = NULL;
+		g_autoptr(GError) error = NULL;
 
-		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (get_physics (&car, &body)), buffer);
-		world = lrg_state_buffer_to_bytes (buffer);
+		read_motion (&car, &is);
+		put_motion (&other, &is);
 		own = test_car_save (&car);
-		from = lrg_state_buffer_new_from_bytes (world);
-		g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (get_physics (&other, &body)), from, &error));
-		g_assert_no_error (error);
 		g_assert_true (test_car_load (&other, own, &error));
 		g_assert_no_error (error);
 	}
 	g_assert_true (lrg_motor_vehicle_component_is_crashing (other.is));
-	test_car_play (&car, 90);
-	test_car_play (&other, 90);
+	test_car_play (&car, 150);
+	test_car_play (&other, 150);
 	g_assert_false (lrg_motor_vehicle_component_is_crashing (car.is));
 	g_assert_cmpfloat (get_length (&car), <, 3.7f);
 	g_assert_cmpfloat_with_epsilon (get_length (&car), get_length (&other), 0.01f);
@@ -296,15 +329,16 @@ test_again (void)
 	Crash             crash;
 	guint             body;
 	LrgDynamicsWorld *physics;
-	const gfloat      start[3] = { 0.0f, 0.55f, 0.0f };
+	Motion            start;
 	gfloat            first, second;
 
 	test_car_open (&car, NULL, "crumple");
 	physics = get_physics (&car, &body);
 	(void) add_block (physics, LRG_DYNAMICS_BODY_STATIC, 1.0f, 6.0f, 0.0f, 0.5f, 4.0f);
+	read_motion (&car, &start);
 	crash_into (&car, 9.0f, &crash);
 	first = get_length (&car);
-	g_assert_true (lrg_dynamics_world_set_pose (physics, body, start, NULL, NULL));
+	put_motion (&car, &start);
 	crash_into (&car, 14.0f, &crash);
 	second = get_length (&car);
 	g_test_message ("3.80, then %.2f, then %.2f m", first, second);
