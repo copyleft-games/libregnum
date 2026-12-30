@@ -369,6 +369,198 @@ test_any (void)
 	}
 }
 
+/* ==== across country ==== */
+
+typedef struct
+{
+	gdouble  gate;          /* m, where the wall at x = 50 has its hole of 10 m */
+	gdouble  mud;           /* what a metre of the mud at 20 < x < 40, z < 15 costs */
+	gdouble  slope;
+	gboolean shut;
+} Country;
+
+static gdouble
+ask (gdouble   x,
+     gdouble   z,
+     gdouble  *height,
+     gpointer  user_data)
+{
+	const Country *country = (const Country *) user_data;
+
+	*height = country->slope * z;
+	if (fabs (x - 50.0) < 1.5 && (country->shut || fabs (z - country->gate) > 5.0))
+		return -1.0;
+	return x > 20.0 && x < 40.0 && z < 15.0 ? country->mud : 1.0;
+}
+
+/* the way that is found against Dijkstra without a sense of direction, on a coarse grid */
+static gdouble
+walk_all (const Country *country)
+{
+	static gdouble far_along[120][120];
+	gboolean       better = TRUE;
+	gint           i, j, a, b;
+
+	for (i = 0; i < 120; i++)
+		for (j = 0; j < 120; j++)
+			far_along[i][j] = G_MAXDOUBLE;
+	far_along[10][60] = 0.0;
+	while (better)
+	{
+		better = FALSE;
+		for (i = 1; i < 119; i++)
+			for (j = 1; j < 119; j++)
+				for (a = -1; a <= 1; a++)
+					for (b = -1; b <= 1; b++)
+					{
+						gdouble       high[2], is[2], step, slope;
+
+						if ((a == 0 && b == 0) || far_along[i + a][j + b] == G_MAXDOUBLE)
+							continue;
+						is[0] = ask (i - 10.0, j - 60.0, &high[0], (gpointer) country);
+						is[1] = ask (i + a - 10.0, j + b - 60.0, &high[1], (gpointer) country);
+						step = hypot (a, b);
+						slope = (high[0] - high[1]) / step;
+						if (is[0] < 0.0 || is[1] < 0.0)
+							continue;
+						step *= 0.5 * (is[0] + is[1]) + 4.0 * MAX (slope, 0.0);
+						if (far_along[i + a][j + b] + step < far_along[i][j] - 1e-9)
+						{
+							far_along[i][j] = far_along[i + a][j + b] + step;
+							better = TRUE;
+						}
+					}
+	}
+	return far_along[90][60];
+}
+
+static void
+test_route (void)
+{
+	static const Country countries[] = { { 0.0, 1.0, 0.0, FALSE }, { 30.0, 1.0, 0.0, FALSE }, { 0.0, 6.0, 0.0, FALSE }, { -20.0, 6.0, 0.1, FALSE } };
+	const gdouble        from[3] = { 0.0, 0.0, 0.0 }, to[3] = { 80.0, 0.0, 0.0 };
+	guint                k, i;
+
+	for (k = 0; k < G_N_ELEMENTS (countries); k++)
+	{
+		g_autoptr(GError)       error = NULL;
+		g_autoptr(LrgDriveLine) line = lrg_drive_line_new_route (from, to, 1.0, 45.0, 1.0, ask, (gpointer) &countries[k], &error);
+		g_autoptr(LrgDriveLine) wide = NULL;
+		gdouble                 costs = 0.0, length, nearest = 1e9;
+		LrgDriveLinePoint       a, b;
+
+		g_assert_no_error (error);
+		length = lrg_drive_line_get_length (line);
+		for (i = 0; i < 2000; i++)
+		{
+			gdouble high[2], is;
+
+			lrg_drive_line_sample (line, length * i / 2000.0, &a);
+			lrg_drive_line_sample (line, length * (i + 1) / 2000.0, &b);
+			is = ask (a.position[0], a.position[2], &high[0], (gpointer) &countries[k]);
+			(void) ask (b.position[0], b.position[2], &high[1], (gpointer) &countries[k]);
+			g_assert_cmpfloat (is, >, 0.0);
+			costs += is * length / 2000.0 + 4.0 * MAX (high[1] - high[0], 0.0);
+		}
+		g_test_message ("country %u: %.1f m that cost %.1f, %.1f by all ways of the grid", k, length, costs, walk_all (&countries[k]));
+		/* pulled straight it is no dearer than along the grid, though that keeps no metre from the wall */
+		g_assert_cmpfloat (costs, <, 1.05 * walk_all (&countries[k]));
+		lrg_drive_line_sample (line, 0.0, &a);
+		g_assert_cmpfloat (fabs (a.position[0]) + fabs (a.position[2]), <, 1e-3);
+		lrg_drive_line_sample (line, length, &a);
+		g_assert_cmpfloat (fabs (a.position[0] - 80.0) + fabs (a.position[2]), <, 1e-3);
+
+		/* 3 m to each side: through the middle of the hole */
+		wide = lrg_drive_line_new_route (from, to, 1.0, 45.0, 3.0, ask, (gpointer) &countries[k], &error);
+		g_assert_no_error (error);
+		for (i = 0; i <= 1000; i++)
+		{
+			lrg_drive_line_sample (wide, lrg_drive_line_get_length (wide) * i / 1000.0, &a);
+			if (fabs (a.position[0] - 50.0) < 1.5)
+				nearest = MIN (nearest, 5.0 - fabs (a.position[2] - countries[k].gate));
+		}
+		g_assert_cmpfloat (nearest, >, 2.4);
+		g_assert_cmpfloat (a.width, ==, 6.0);
+	}
+}
+
+static void
+test_route_wrong (void)
+{
+	Country       country = { 0.0, 1.0, 0.0, TRUE };
+	const gdouble from[3] = { 0.0, 0.0, 0.0 }, to[3] = { 80.0, 0.0, 0.0 }, wall[3] = { 50.0, 0.0, 0.0 }, none[3] = { NAN, 0.0, 0.0 };
+	const struct { const gdouble *to; gdouble cell, around, clearance; LrgDriveRouteError code; } cases[] = {
+		{ to, 1.0, 10.0, 0.0, LRG_DRIVE_ROUTE_ERROR_NO_WAY },
+		{ wall, 1.0, 10.0, 0.0, LRG_DRIVE_ROUTE_ERROR_BLOCKED },
+		{ none, 1.0, 10.0, 0.0, LRG_DRIVE_ROUTE_ERROR_BOUNDS },
+		{ to, 0.0, 10.0, 0.0, LRG_DRIVE_ROUTE_ERROR_BOUNDS },
+		{ to, 1.0, -1.0, 0.0, LRG_DRIVE_ROUTE_ERROR_BOUNDS },
+		{ to, 1.0, 10.0, NAN, LRG_DRIVE_ROUTE_ERROR_BOUNDS },
+		{ to, 0.25, 9000.0, 0.0, LRG_DRIVE_ROUTE_ERROR_BOUNDS }
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autoptr(GError) error = NULL;
+
+		g_assert_null (lrg_drive_line_new_route (from, cases[i].to, cases[i].cell, cases[i].around, cases[i].clearance, ask, &country, &error));
+		g_assert_error (error, LRG_DRIVE_ROUTE_ERROR, (gint) cases[i].code);
+	}
+	/* too steep everywhere */
+	country.shut = FALSE;
+	country.slope = 0.9;
+	{
+		const gdouble     up[3] = { 0.0, 0.0, 30.0 };
+		g_autoptr(GError) error = NULL;
+
+		g_assert_null (lrg_drive_line_new_route (from, up, 1.0, 10.0, 0.0, ask, &country, &error));
+		g_assert_error (error, LRG_DRIVE_ROUTE_ERROR, LRG_DRIVE_ROUTE_ERROR_NO_WAY);
+	}
+}
+
+/* mud half a metre deep for x > 10, sand in between, and firm ground before */
+static void
+lay (gdouble         x,
+     gdouble         z,
+     LrgGroundCover *cover,
+     gpointer        user_data)
+{
+	(void) z;
+	(void) user_data;
+	if (x < 0.0)
+		return;
+	cover->n_layers = 1u;
+	cover->soils[0] = x > 10.0 ? 1u : 0u;
+	cover->thickness[0] = 0.5;
+}
+
+/* the softer the tire the cheaper; a firm rut costs little */
+static void
+test_ground (void)
+{
+	g_autoptr(LrgGround) ground = lrg_ground_new (0.1);
+	LrgGroundSoil        soil;
+	guint                id;
+	gdouble              hard, soft, mud, deep;
+
+	lrg_ground_soil_init (&soil, LRG_GROUND_SOIL_SAND);
+	g_assert_true (lrg_ground_add_soil (ground, &soil, &id, NULL));
+	lrg_ground_soil_init (&soil, LRG_GROUND_SOIL_MUD);
+	g_assert_true (lrg_ground_add_soil (ground, &soil, &id, NULL));
+	lrg_ground_set_cover_func (ground, lay, NULL, NULL);
+	g_assert_cmpfloat (lrg_ground_get_drive_cost (ground, -5.0, 0.0, 2e5, 0.25), ==, 1.0);
+	hard = lrg_ground_get_drive_cost (ground, 5.0, 0.0, 2.4e5, 0.25);
+	soft = lrg_ground_get_drive_cost (ground, 5.0, 0.0, 1.0e5, 0.30);
+	mud = lrg_ground_get_drive_cost (ground, 15.0, 0.0, 1.0e5, 0.30);
+	deep = lrg_ground_get_drive_cost (ground, 15.0, 0.0, 2.4e5, 0.25);
+	g_test_message ("sand %.2f with hard tires, %.2f with soft ones; mud %.2f with soft ones, %.2f with hard ones", hard, soft, mud, deep);
+	g_assert_cmpfloat (soft, >, 1.0);
+	g_assert_true (hard < 0.0 || hard > soft);
+	g_assert_true (mud < 0.0 || mud > soft);
+	g_assert_cmpfloat (deep, <, 0.0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -383,5 +575,8 @@ main (int   argc,
 	g_test_add_func ("/drive-line/limit", test_limit);
 	g_test_add_func ("/drive-line/wrong", test_wrong);
 	g_test_add_func ("/drive-line/any", test_any);
+	g_test_add_func ("/drive-route/country", test_route);
+	g_test_add_func ("/drive-route/wrong", test_route_wrong);
+	g_test_add_func ("/drive-route/ground", test_ground);
 	return g_test_run ();
 }

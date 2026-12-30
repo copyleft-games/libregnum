@@ -772,6 +772,7 @@
 #include "automotive/lrg-tow-line.h"
 #include "automotive/lrg-winch.h"
 #include "automotive/lrg-drive-line.h"
+#include "automotive/lrg-drive-route.h"
 #include "automotive/lrg-motor-driver.h"
 #include "automotive/lrg-tow-anchor-component.h"
 #include "automotive/lrg-tow-line-component.h"
