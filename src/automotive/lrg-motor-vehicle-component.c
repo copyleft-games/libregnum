@@ -64,6 +64,7 @@ struct _LrgMotorVehicleComponent
 	LrgMotorVehicle    *vehicle;
 	gboolean            tried;       /* its file, and it cannot be read */
 	gboolean            begun;       /* it has been on wheels */
+	guint               refused;     /* a body that cannot have any */
 	guint               asked;       /* generation of the switches */
 	gboolean            asked_once;
 
@@ -165,6 +166,7 @@ let_go (LrgMotorVehicleComponent *self)
 {
 	if (self->vehicle != NULL)
 		lrg_motor_vehicle_detach (self->vehicle);
+	self->refused = LRG_PHYSICS_NO_BODY;
 	self->placed = FALSE;
 }
 
@@ -530,13 +532,12 @@ client_pre_step (GObject          *client,
 		let_go (self);
 		return;
 	}
-	if (!ensure_vehicle (self))
+	if (body == self->refused || !ensure_vehicle (self))
 		return;
 	if ((lrg_motor_vehicle_get_body (self->vehicle, &has) != body || has != physics) && !take_body (self, physics, body))
 	{
-		/* nothing with wheels; say so once */
-		g_clear_object (&self->vehicle);
-		g_clear_object (&self->def);
+		/* said once; another body may be better */
+		self->refused = body;
 		return;
 	}
 	if (self->saved != NULL)
@@ -1172,6 +1173,7 @@ static void
 lrg_motor_vehicle_component_init (LrgMotorVehicleComponent *self)
 {
 	self->running = TRUE;
+	self->refused = LRG_PHYSICS_NO_BODY;
 	self->controls.ignition = TRUE;
 	self->mode = LRG_GEARBOX_MODE_DRIVE;
 	/* so that levels and the editor know the names */
