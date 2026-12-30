@@ -280,6 +280,7 @@ TEST_SOURCES := \
 	test-car-systems.c \
 	test-car-cabin.c \
 	test-glass-pane.c \
+	test-car-glass.c \
 	test-motor-vehicle-level.c \
 	test-vehicle-sound.c \
 	test-machine-sound.c \

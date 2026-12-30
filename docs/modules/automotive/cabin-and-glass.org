@@ -1,0 +1,261 @@
+#+title: Cabin and glass
+#+description: LrgCabin, LrgGlassPane, LrgWiper and car-glass3d: warmth and moisture in a cabin, fog, frost, rain and snow on panes, and what clears them
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T04:30:00-05:00
+#+updated: 2026-12-30T04:30:00-05:00
+#+version: 0.1
+
+* Cabin and glass
+:PROPERTIES:
+:CUSTOM_ID: auto-cabin
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > Cabin and glass
+#+end_quote
+
+People in a car breathe out water. It settles on cold glass, and then somebody has to do something: turn the fan to the windscreen, switch the air conditioning on, open a window. Frost has to melt from the vents upward, rain has to be wiped away. This page is about the two systems that do that, =cabin= and =glass=, and about =car-glass3d=, which draws it. Neither needs the other, and the classes work without a vehicle: =LrgGlassPane= is as good for the window of a house. Since 0.48.
+
+[[file:images/glass-defrost.png]]
+
+/After three minutes with the fan on the windscreen at -8 °C. The two clear places are above the two vents./
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: auto-cabin-quick
+:END:
+Switch both on for a car that comes with the engine:
+
+#+begin_src yaml
+- name: Hatchback
+  prefab: {source: vehicles/hatchback/hatchback.rprefab, storage: reference}
+  components:
+    - {type: material-parts3d, props: {parts: "cabin, glass"}}
+#+end_src
+
+The switches of the driver are properties of =motor-vehicle3d=: =wipers=, =washer=, =blower=, =warmth=, =screen=, =recirculate=, =cooler=, =rear-heater= and the four =window-*=. The weather is that of a =life3d=, or =air-temperature=, =air-humidity= and =rain= of the vehicle where there is none.
+
+And without any car: a windscreen in a frosty night, and warm air from below.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+int
+main (void)
+{
+	g_autoptr(LrgGlassPane) pane = NULL;
+	LrgGlassSpec            spec;
+	LrgGlassInput           in;
+	LrgGlassOutput          out;
+	guint                   i;
+
+	/* 1.3 m wide, 0.75 m high, two vents along its lower edge */
+	if (!lrg_glass_spec_init (&spec, 1.3, 0.75))
+		return 1;
+	spec.tilt = 32.0 * G_PI / 180.0;
+	spec.vents = 2;
+	pane = lrg_glass_pane_new (&spec, 268.0, NULL);
+	lrg_glass_pane_add (pane, LRG_GLASS_LAYER_FROST, 0.05);
+
+	lrg_glass_input_init (&in);
+	in.temperature = 268.0;             /* outside, K */
+	in.inside = 275.0;
+	in.vapour = 0.003;                  /* kg/m3 in the air of the room */
+	in.vent_temperature = 320.0;
+	in.vent_vapour = 0.003;
+	in.vent_flow = 0.08;                /* m3/s of all vents */
+	for (i = 0; i < 10 * 60 * 10; i++)
+		lrg_glass_pane_step (pane, &in, 0.1, &out);
+	g_print ("above a vent %.2f of the light comes through, for the driver %.2f\n",
+	         lrg_glass_pane_get_clearness_at (pane, -0.3, 0.1), out.view);
+	return lrg_glass_pane_get_clearness_at (pane, -0.3, 0.1) > 0.5 ? 0 : 1;
+}
+#+end_src
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: auto-cabin-level
+:END:
+=car-glass3d= goes beside the mesh of a pane. It draws what is on the pane over the glass that is there, from inside and from outside, and it turns the wiper arms.
+
+| Property | Default | |
+|----------+---------+-|
+| =pane= | =own= | =windscreen=, =rear=, =left=, =right= of the vehicle above it; =own=: a pane that belongs to no vehicle |
+| =wipers= | none | the entities of the vehicle that are its arms, with spaces between them, in the order of the file |
+| =inside-temperature= | 20 | °C of the room behind an =own= pane |
+| =inside-humidity= | 0.5 | 0 to 1, of the same |
+| =wire-watts= | 0 | W of wires in an =own= pane; say it before the first step |
+| =flip= | false | outside is the other side |
+
+- *It finds out by itself how the pane lies.* The main plane of the mesh is the glass. On a vehicle outside is away from the middle of the cabin; elsewhere it is where +Z of the entity looks, or +X when that is along the glass. Up is up.
+- *An arm* stands parked in the model. Its +Y points out of the glass.
+- *The switch is off*: the panes are clear, and the arms still move when the wipers are on.
+- The renderer draws small beads on every wet glass. Where a pane is worked out it leaves that to this component.
+
+A window of a house over a kitchen:
+
+#+begin_src yaml
+- name: Kitchen window
+  visual: {kind: primitive, primitive: cube, material: glass.rmat, params: {size_x: 1.2, size_y: 0.9, size_z: 0.006}}
+  components:
+    - {type: car-glass3d, props: {inside-temperature: 24, inside-humidity: 0.8}}
+#+end_src
+
+=lrg_car_glass_component_get_pane()= gives the pane for reading, scraping and wiping. =lrg_car_glass_component_find_point()= says where on the pane a point of the world is, for a hand with a scraper or a cloth:
+
+#+begin_src c
+static void
+scrape_here (LrgCarGlassComponent *glass,
+             const gfloat         *hand,
+             const gfloat         *hand_before)
+{
+	LrgGlassPane *pane = lrg_car_glass_component_get_pane (glass);
+	gdouble       x[2], y[2];
+
+	if (pane != NULL && lrg_car_glass_component_find_point (glass, hand_before, &x[0], &y[0]) &&
+	    lrg_car_glass_component_find_point (glass, hand, &x[1], &y[1]))
+		(void) lrg_glass_pane_scrape (pane, x[0], y[0], x[1], y[1], 0.1);
+}
+#+end_src
+
+[[file:images/glass-rain.png]]
+
+/Rain, and the two sectors of the wipers of the hatchback./
+
+[[file:images/glass-frost.png]]
+
+/Frost outside, before anybody did something about it./
+
+** In the vehicle file
+:PROPERTIES:
+:CUSTOM_ID: auto-cabin-file
+:END:
+All keys may be left out: a cabin and panes for the size of the vehicle are made. A key that nobody knows is a mistake.
+
+=cabin:=
+| Key | Unit | Range | For a cabin of 3 m^{3} | |
+|-----+------+-------+------------------------+-|
+| =volume= | m^{3} | 0.2 to 200 | by the size of the vehicle | air in it; all other defaults go by it |
+| =people= |  | 0 to 100 | 1 | who breathe in it |
+| =trim= | J/K | 1000 to 1e8 | 40000 | of the skin of seats and dashboard, which the sun warms first |
+| =body= | J/K | 1000 to 1e9 | 110000 | of all that is behind that |
+| =walls= | W/K | 0 to 100000 | 22 | through roof, doors and floor |
+| =glass= | m^{2} | 0 to 500 | 2.8 | of all panes |
+| =sun= | m^{2} | 0 to 500 | 1.1 | of black surface that would take as much sun |
+| =blower= | m^{3}/s | 0 to 10 | 0.086 | of the fan at full speed |
+| =heater= | W | 0 to 1e6 | 6500 | at 90 °C water and 0 °C air |
+| =cooler= | W | 0 to 1e6 | 5000 | that the air conditioning takes away |
+| =leaks= | 1/h | 0 to 1000 | 0.5 | changes of air with all closed |
+| =window= | m^{2} | 0 to 10 | 0.35 | of one open window |
+| =begin= | °C | -60 to 100 | that of the air outside; 21 when the engine runs already | when the level starts |
+| =humidity= | | 0 to 1 | that of the air outside; 0.45 | with =begin= |
+
+=glass:=
+| Key | Unit | Range | Default | |
+|-----+------+-------+---------+-|
+| =windscreen=, =rear=, =side= | | | | =none=, or a mapping as below; =side= is for both |
+| =wipers= | | | two, side by side | =none=, or a list of arms, 1 to 3 |
+| =wiper_rate= | 1/s | 0.05 to 10 | 1.17 | sweeps up and down at full speed |
+| =wiper_pause= | s | 0 to 3600 | 4 | between two when they only wipe now and then |
+| =driver= | | =left=, =right= | =left= | where the driver looks through; =right= turns the arms round, too |
+| =washer= | l | 0 to 1000 | 3 | in the tank |
+| =washer_pump= | l/s | 0 to 10 | 0.03 | |
+| =antifreeze= | | 0 to 1 | 0.2 | share of alcohol in it |
+| =wires= | W | 0 to 100000 | 120 to 200 by size | of the rear window |
+
+Each pane: =width=, =height= (m), =top= (width of the upper edge by the lower one), =tilt= (degrees from lying flat), =thickness= (m), =columns=, =rows= (4 to 96), =vents= (0 to 8 along the lower edge), =wires= (0 to 64 lines), =view= (=[x, y, width, height]= of what the driver looks through; the middle of it, m from the middle of the lower edge).
+
+Each arm: =pivot= (=[x, y]= in m from the middle of the lower edge, right as seen from inside), =blade= (=[from, to]= m from the pivot), =park= and =sweep= (degrees against the clock, seen from inside, 0 is to the right). A sweep below 0 goes the other way, for arms that park at the right.
+
+#+begin_src yaml
+cabin: {volume: 3.2, people: 2}
+glass:
+  windscreen: {width: 1.263, height: 0.745, top: 0.84, tilt: 32}
+  rear: none
+  wipers:
+    - {pivot: [-0.623, -0.056], blade: [0.17, 0.60]}
+    - {pivot: [-0.050, -0.008], blade: [0.14, 0.50]}
+#+end_src
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: auto-cabin-api
+:END:
+| To | Call |
+|----+------|
+| make a cabin | =lrg_cabin_spec_init()= from its m^{3}, =lrg_cabin_new()= |
+| let it work | =lrg_cabin_step()= with =LrgCabinInput= and =LrgCabinOutput=; =lrg_cabin_read()= |
+| let somebody get in | =lrg_cabin_set_people()= |
+| spill, or dry | =lrg_cabin_add_water()=, =lrg_cabin_exchange()= for what panes take and give |
+| break it | =lrg_cabin_set_fault()=: a clogged heater, filter, lost refrigerant, torn seals; =lrg_cabin_repair()= |
+| know when glass fogs | =lrg_cabin_get_dew_point()= |
+| make a pane | =lrg_glass_spec_init()=, =lrg_glass_pane_new()=, =lrg_glass_pane_step()= |
+| put something on it | =lrg_glass_pane_add()=, =lrg_glass_pane_spray()= |
+| take it away | =lrg_glass_pane_wipe()=, =lrg_glass_pane_scrape()=, =lrg_glass_pane_clean()= |
+| ask it | =lrg_glass_pane_get_clearness_at()=, =_get_at()=, =_get_temperature_at()=, =_get_total()= |
+| move blades | =lrg_wiper_spec_init()=, =lrg_wiper_new()=, =lrg_wiper_step()=, =lrg_wiper_set_wear()= |
+| all panes of a car at once | =LrgCarGlass= |
+
+The driver sees =clearness= of =LrgCarReading=, and =cabin_temperature= and =cabin_humidity= are there as well. A dirty blade or a worn one (=lrg_wiper_set_wear()=, 0 to 1) leaves streaks. Blades frozen to the glass do not start; scrape first, or wait for the defroster.
+
+All four are =LrgSimStateful=: a state goes on to the bit, and a damaged one is refused with =LRG_CABIN_ERROR_STATE=, =LRG_GLASS_ERROR_STATE= and changes nothing. =VALUE= is a number that cannot be.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: auto-cabin-laws
+:END:
+| What | Law |
+|------+-----|
+| water that air can hold | Magnus, with the numbers of Alduchov and Eskridge (1996), over water and over ice |
+| fog that comes and goes | the difference of vapour at the glass and in the air by the film of air between them (Chilton and Colburn 1934); it gives off and takes 2.5 MJ/kg, 2.8 as frost |
+| people | 1.2 met, 0.0052 l/s of carbon dioxide each (ASHRAE) |
+| wind on glass | McAdams (1954) |
+| sky at night | Swinbank (1963); clouds are as warm as the air; what a pane sees of it by its slope (Walton 1983, as in EnergyPlus). So a windscreen gets frost while the side windows stay clear |
+| air of a vent | a jet along a wall loses speed and warmth with the root of its way (Rajaratnam 1976) |
+| snow | melts from below; insulates by its density (Sturm et al. 1997) |
+| rain that a driving car meets | the way of the drops, 6.5 m/s down (Gunn and Kinzer 1949) |
+| open windows | air changes of a car that drives, after measurements by Ott, Klepeis and Switzer (2008) |
+| compressor | what it cools by =cooler_gain=; it turns with the engine, which feels it |
+
+Water is counted: what falls on a pane, freezes, runs down, is wiped, and dries into the cabin adds up (=lrg_glass_pane_get_flows()=, =lrg_cabin_get_water()=).
+
+*Beside numbers.* A cabin of -10 °C, with cooling water that takes 8 minutes to 85 °C, has 7.9 °C after 5 minutes, 18.6 after 10 and 26 after 20; a guide of MAHLE for workshops gives 18 °C after 20 minutes from -20 °C with an electric heater beside an engine that is cold at first. Four people with the windows closed have 8226 parts of carbon dioxide in a million after 20 minutes, by hand 8089. A car in the sun gets from 30 to 51 °C in an hour. The swept sectors have 0.34 m^{2}, as the geometry says.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: auto-cabin-cost
+:END:
+Measured on one core of a laptop with other work on it: a cabin 0.6 us a step; four panes of a car with 2300 cells together 20 us, and 30 us when it wipes in the rain, 83 us at most. The state of the panes is 45 kB. Each pane is one more draw, and a wet or icy one needs a copy of the picture behind it.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: auto-cabin-limits
+:END:
+- The cabin is one volume of air: it is as warm at the feet as at the head.
+- Until the engine has a cooling system, its water is always 90 °C: the heater is warm from the first minute.
+- Guesses: how much fog, frost and dirt hide how much; when drops begin to run; the shape of the jet of a vent; the walls and leaks of the cabin. They are fitted so that known times come out.
+- Only rain and snow fall on the rear window and the sides; no spray of the wheels comes there yet.
+- Blades do not wear by themselves: =lrg_wiper_set_wear()= is for whoever counts.
+- Two panes of a side share =side= of the file, and doors and rear side windows of a side show the same pane.
+- A pane with =pane: own= is not saved with the level. =lrg_car_glass_component_get_pane()= can be saved as any =LrgSimStateful=. Those of a vehicle are in its saves.
+- Drops and crystals are drawn from the grid by the shader; the single drop is a picture, not a thing.
+
+** When it does not do what you want
+:PROPERTIES:
+:CUSTOM_ID: auto-cabin-trouble
+:END:
+| You see | Because | Do |
+|---------+---------+----|
+| nothing on the panes | =glass= is off, or no =car-glass3d= there | [[file:systems.org::#auto-systems-switch][switch it on]] |
+| fog on the wrong side, arms that sweep into the bonnet | outside was not found | =flip=; look at +Y of the arm |
+| the wiped sector is not where the blade is | the file has another windscreen than the mesh | =width=, =height=, =pivot= and =blade= as the model has them |
+| the windscreen fogs more with the fan on | =recirculate= is on: the breath stays inside | switch it off, or =cooler= on |
+| fog does not go although it is warm | the air is humid | =cooler= dries it; open a window |
+| the washer freezes on the glass | too cold for its =antifreeze= | more of it |
+| the wipers do not start | frozen, or a heap of snow | =lrg_glass_pane_scrape()=, or wait |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: auto-cabin-see
+:END:
+[[file:systems.org][What is simulated]], [[file:../substance/drops.org][drops on surfaces]], [[file:models.org][models of vehicles]], [[file:../life/creature.org][life3d and its weather]].

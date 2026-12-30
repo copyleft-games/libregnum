@@ -205,6 +205,11 @@ static const gchar glass_fs[] =
 	"    float grain = noise(q * 900.0);\n"
 	"    grain = mix(grain, 0.5, smoothstep(0.0006, 0.002, pixel));\n"
 
+	"    float fog = 1.0 - (1.0 - A.x) * (1.0 - A.x);\n"
+	"    fog *= 0.93 + 0.07 * grain;\n"
+	"    float rime = grown(A.y, cry2, rim) * 0.97;\n"
+	"    vec3 frosty = white * vec3(0.90, 0.95, 1.0);\n"
+
 	/* water and ice bend what is behind them */
 	"    vec3 slope = vec3(0.0);\n"
 	"    float film = 0.0;\n"
@@ -233,6 +238,8 @@ static const gchar glass_fs[] =
 	"        float f = 0.02 + 0.98 * pow(1.0 - nv, 5.0);\n"
 	"        if (pane.y > 0.5) seen = scene(clamp(on_screen(at + d * (outside ? pane.z : 6.0)), vec2(0.002), vec2(0.998)));\n"
 	"        else seen = lrg_env_active() ? lrg_env_specular(d, d, 0.2) : lrg_to_linear(ambientColor);\n"
+	/* the picture behind has no fog of this pane in it yet */
+	"        if (outside) seen = mix(mix(seen, white * 0.80, fog * 0.92), frosty * (0.62 + 0.42 * cry2), rime);\n"
 	/* the sun, as a point on the round side */
 	"        vec3 l = -sunDirection;\n"
 	"        float shine = outside ? pow(max(dot(reflect(-v, m), l), 0.0), 180.0) * 5.0 : pow(max(dot(d, l), 0.0), 60.0) * 1.2;\n"
@@ -245,11 +252,7 @@ static const gchar glass_fs[] =
 
 	/* from the far side to the near one */
 	"    vec4 sum = vec4(0.0);\n"
-	"    float fog = 1.0 - (1.0 - A.x) * (1.0 - A.x);\n"
-	"    fog *= 0.93 + 0.07 * grain;\n"
-	"    float rime = grown(A.y, cry2, rim) * 0.97;\n"
 	"    float frost = grown(A.w, cry, rim) * 0.97;\n"
-	"    vec3 frosty = white * vec3(0.90, 0.95, 1.0);\n"
 	"    float lumps = noise(q * 45.0) * 0.6 + noise(q * 130.0) * 0.4;\n"
 	"    float snow = smoothstep(0.32, 0.60, B.y + 0.28 * (lumps - 0.5));\n"
 	"    float dirt = (1.0 - (1.0 - B.z) * (1.0 - B.z)) * (0.45 + 0.75 * noise(q * 38.0) * noise(q * 7.0 + 2.0) + 0.25 * grain);\n"

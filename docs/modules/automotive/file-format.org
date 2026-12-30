@@ -132,6 +132,12 @@ A list from the front to the back, 1 to 8. Only =along= is needed. The keys are 
 - No axle is driven unless it says =driven: true=.
 - The first axle steers, brakes and rolls like the front of a small car, all others like its back. A truck has to say more.
 
+** =cabin= and =glass=
+:PROPERTIES:
+:CUSTOM_ID: auto-file-cabin
+:END:
+The cabin with its heater and air conditioning, and the panes with wipers, washer and wires. All of it may be left out. The keys are in [[file:cabin-and-glass.org::#auto-cabin-file][Cabin and glass]]. Since 0.48.
+
 ** =aids=
 :PROPERTIES:
 :CUSTOM_ID: auto-file-aids

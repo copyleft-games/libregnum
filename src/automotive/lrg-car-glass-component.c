@@ -44,7 +44,7 @@
 #define PRESSURE   101325.0     /* Pa at sea level */
 #define WATER      1000.0       /* kg/m3: rain is in m/s */
 #define JETS       2            /* of the washer */
-#define JET_PARTS  10
+#define JET_PARTS  20
 #define NOZZLE     0.05f        /* m below the pane that they are */
 #define FACE       0.5f         /* cosine: a vertex that leans further is on the rim */
 
@@ -767,7 +767,6 @@ lrg_car_glass_component_fixed_update (LrgComponent *component,
 	LrgMotorVehicleComponent *is;
 	LrgCarGlass              *glass;
 	LrgCarReading             now;
-	LrgCarGlassOutput         did;
 	LrgEntity3D              *car = NULL;
 	gdouble                   speed, goes;
 
@@ -792,9 +791,7 @@ lrg_car_glass_component_fixed_update (LrgComponent *component,
 	{
 		find_arms (self, car);
 		step_arms (self, is, glass, &now, dt);
-		if (glass != NULL)
-			lrg_car_glass_read (glass, &did);
-		self->sprays = now.lit[LRG_CAR_LOAD_WASHER] > 0.0 && (glass == NULL || did.washed > 0.0);
+		self->sprays = now.lit[LRG_CAR_LOAD_WASHER] > 0.0 && (glass == NULL || lrg_car_glass_get_washer (glass) > 0.0);
 	}
 	/* how fast drops run: down by their weight, back and up by the wind of driving; the
 	 * numbers are a guess after films of side windows */
@@ -1047,15 +1044,15 @@ draw_jets (LrgCarGlassComponent *self,
 	rlBegin (RL_TRIANGLES);
 	for (j = 0; j < JETS; j++)
 	{
-		const gfloat x = (j == 0 ? -0.24f : 0.24f) * f->width;
-		gfloat       was[2][3];
+		const gfloat x = (j == 0 ? -0.225f : 0.225f) * f->width;
+		gfloat       was[3][3], thick = 0.0f;
 
 		for (i = 0; i <= JET_PARTS; i++)
 		{
 			const gfloat s = (gfloat) i / JET_PARTS;
-			const gfloat up = -NOZZLE + s * (0.55f * f->height + NOZZLE), off = 0.02f + 0.16f * f->height * 4.0f * s * (1.0f - s) * (1.0f - 0.35f * s);
-			const gfloat wide = 0.0012f + 0.007f * s * s;
-			gfloat       at[3], here[3], way[3], look[3], aside[3], edge[2][3];
+			const gfloat up = -NOZZLE + s * (0.6f * f->height + NOZZLE), off = 0.02f + 0.16f * f->height * 4.0f * s * (1.0f - s) * (1.0f - 0.35f * s);
+			const gfloat wide = 0.0018f + 0.016f * s * s, now = 0.6f * (1.0f - s) * (1.0f - s) + 0.18f * (1.0f - s);
+			gfloat       at[3], here[3], way[3], look[3], aside[3], is[3][3];
 
 			for (k = 0; k < 3; k++)
 				at[k] = f->middle[k] + x * f->right[k] + up * f->up[k] + off * (1.0f - s * s * s) * f->out[k];
@@ -1067,20 +1064,30 @@ draw_jets (LrgCarGlassComponent *self,
 			(void) make_unit (aside);
 			for (k = 0; k < 3; k++)
 			{
-				edge[0][k] = here[k] - wide * aside[k];
-				edge[1][k] = here[k] + wide * aside[k];
+				is[0][k] = here[k] - wide * aside[k];
+				is[1][k] = here[k];
+				is[2][k] = here[k] + wide * aside[k];
 			}
-			if (i > 0)
+			/* full in its middle, nothing at both edges and where it has spread */
+			for (k = 0; i > 0 && k < 2; k++)
 			{
-				rlColor4f (tint[0], tint[1], tint[2], 0.55f - 0.25f * s);
-				rlVertex3f (was[0][0], was[0][1], was[0][2]);
-				rlVertex3f (was[1][0], was[1][1], was[1][2]);
-				rlVertex3f (edge[1][0], edge[1][1], edge[1][2]);
-				rlVertex3f (was[0][0], was[0][1], was[0][2]);
-				rlVertex3f (edge[1][0], edge[1][1], edge[1][2]);
-				rlVertex3f (edge[0][0], edge[0][1], edge[0][2]);
+				const gfloat a = k == 0 ? 0.0f : 1.0f, b = 1.0f - a;
+
+				rlColor4f (tint[0], tint[1], tint[2], a * thick);
+				rlVertex3f (was[k][0], was[k][1], was[k][2]);
+				rlColor4f (tint[0], tint[1], tint[2], b * thick);
+				rlVertex3f (was[k + 1][0], was[k + 1][1], was[k + 1][2]);
+				rlColor4f (tint[0], tint[1], tint[2], b * now);
+				rlVertex3f (is[k + 1][0], is[k + 1][1], is[k + 1][2]);
+				rlColor4f (tint[0], tint[1], tint[2], a * thick);
+				rlVertex3f (was[k][0], was[k][1], was[k][2]);
+				rlColor4f (tint[0], tint[1], tint[2], b * now);
+				rlVertex3f (is[k + 1][0], is[k + 1][1], is[k + 1][2]);
+				rlColor4f (tint[0], tint[1], tint[2], a * now);
+				rlVertex3f (is[k][0], is[k][1], is[k][2]);
 			}
-			memcpy (was, edge, sizeof was);
+			memcpy (was, is, sizeof was);
+			thick = now;
 		}
 	}
 	rlEnd ();

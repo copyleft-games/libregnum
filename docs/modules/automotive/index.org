@@ -29,6 +29,7 @@ A vehicle here is a body in an =LrgDynamicsWorld= that stands on tires. Its engi
 - [[file:gearbox.org][Gearboxes]]: =LrgGearbox=, clutches, converters and when to shift
 - [[file:electric-drive.org][Electric drive]]: electric cars and hybrids
 - [[file:driveline.org][Drivelines]]: front, rear and all-wheel drive, 4x4, 6x4, 6x6, and what differentials do
+- [[file:cabin-and-glass.org][Cabin and glass]]: =LrgCabin=, =LrgGlassPane=, =LrgWiper= and =car-glass3d=, climate, fog, frost, rain, defroster and wipers
 - [[file:sound.org][Sound]]: =vehicle-sound3d=, and the =LrgCombustionSound=, =LrgTractionSound= and =LrgTireSound= that it plays; =machine-sound3d= for bulldozers and excavators
 - [[file:marks.org][Marks and smoke]]: =tire-marks3d= and =tire-smoke3d=, what sliding tires leave behind
 

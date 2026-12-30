@@ -26,3 +26,11 @@ axles:
     driven: true
     sharing: {kind: limited, most: 1800, preload: 80, bias: 0.6}
     suspension: {kind: independent, track: 1.58, camber: -0.026, anti_roll: 18000}
+# what is seen of the panes; the arms as they stand in the prefab
+glass:
+  windscreen: {width: 1.201, height: 0.747, top: 0.80, tilt: 24}
+  rear: {width: 1.036, height: 0.621, top: 0.88, tilt: 21}
+  side: {width: 0.895, height: 0.314, top: 0.57, tilt: 49}
+  wipers:
+    - {pivot: [-0.603, -0.051], blade: [0.17, 0.58]}
+    - {pivot: [-0.040, -0.017], blade: [0.14, 0.50]}
