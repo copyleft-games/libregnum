@@ -16,6 +16,7 @@
 
 #include "automotive/lrg-combustion-sound.h"
 #include "automotive/lrg-tire-sound.h"
+#include "automotive/lrg-traction-sound.h"
 
 #define RATE    48000u
 #define SECONDS 3u
@@ -750,6 +751,39 @@ test_clean (void)
 	g_assert_cmpfloat (best, <, get_level (NULL) - 40.0);
 }
 
+/* A game may say everything with every picture: what stays the same is not heard. */
+static void
+test_again (void)
+{
+	g_autoptr(LrgCombustionSound) once = lrg_combustion_sound_new (RATE, 7);
+	g_autoptr(LrgCombustionSound) often = lrg_combustion_sound_new (RATE, 7);
+	g_autofree gfloat            *first = g_new0 (gfloat, FRAMES);
+	guint                         i;
+
+	memset (heard, 0, FRAMES * sizeof (gfloat));
+	for (i = 0; i < FRAMES; i += 800)
+	{
+		if (i == 0)
+		{
+			lrg_combustion_sound_set_engine (once, 6, 0.003f, LRG_COMBUSTION_LAYOUT_V, 90.0f, FALSE);
+			lrg_combustion_sound_set_exhaust (once, 2.8f, 0.55f);
+			lrg_combustion_sound_set (once, 3000.0f, 0.8f, TRUE);
+		}
+		lrg_combustion_sound_set_engine (often, 6, 0.003f, LRG_COMBUSTION_LAYOUT_V, 90.0f, FALSE);
+		lrg_combustion_sound_set_exhaust (often, 2.8f, 0.55f);
+		lrg_combustion_sound_set (often, 3000.0f, 0.8f, TRUE);
+		lrg_audio_source_render (LRG_AUDIO_SOURCE (once), first + i, 800, 1, RATE);
+		lrg_audio_source_render (LRG_AUDIO_SOURCE (often), heard + i, 800, 1, RATE);
+	}
+	g_assert_cmpmem (first, FRAMES * sizeof (gfloat), heard, FRAMES * sizeof (gfloat));
+	/* another displacement alone is another engine */
+	lrg_combustion_sound_set_engine (often, 6, 0.0031f, LRG_COMBUSTION_LAYOUT_V, 90.0f, FALSE);
+	listen (often);
+	memset (first, 0, FRAMES * sizeof (gfloat));
+	lrg_audio_source_render (LRG_AUDIO_SOURCE (once), first, FRAMES, 1, RATE);
+	g_assert_cmpint (memcmp (first, heard, FRAMES * sizeof (gfloat)), !=, 0);
+}
+
 static void
 test_silence (void)
 {
@@ -908,6 +942,149 @@ test_types (void)
 	g_assert_cmpfloat (get_level (NULL), >, 80.0);
 }
 
+/* ========================================================================== */
+
+/* The tones of an electric motor go with its rotor. */
+static void
+test_motor_orders (void)
+{
+	static const gfloat speeds[] = { 1500.0f, 4000.0f, 9000.0f };
+	static const guint  orders[] = { 8, 24, 27, 48, 54 };
+	guint               i, k;
+
+	for (i = 0; i < G_N_ELEMENTS (speeds); i++)
+	{
+		g_autoptr(LrgTractionSound) sound = lrg_traction_sound_new (RATE, 5);
+		const gdouble               turn = (gdouble) speeds[i] / 60.0;
+
+		lrg_traction_sound_set (sound, speeds[i], 1.0f);
+		listen (sound);
+		for (k = 0; k < G_N_ELEMENTS (orders); k++)
+		{
+			const gdouble tone = get_tone (orders[k] * turn);
+
+			/* a clear line, with nothing half a turn beside it */
+			g_assert_cmpfloat (tone, >, 35.0);
+			g_assert_cmpfloat (tone, >, get_tone ((orders[k] + 0.5) * turn) + 30.0);
+		}
+		/* the inverter, twice the current's frequency beside 10 kHz: 4 periods a turn */
+		g_assert_cmpfloat (get_tone (10000.0 - 8.0 * turn), >, 35.0);
+		g_assert_cmpfloat (get_tone (10000.0 + 8.0 * turn), >, 35.0);
+		g_assert_cmpfloat (get_tone (10000.0 + 1.5 * turn), <, 10.0);
+
+		/* three pairs of poles and no gear: other orders, and no teeth */
+		lrg_traction_sound_set_motor (sound, 1e5f, 3, 0);
+		listen (sound);
+		g_assert_cmpfloat (get_tone (18.0 * turn), >, 40.0);
+		g_assert_cmpfloat (get_tone (27.0 * turn), <, 10.0);
+		g_assert_cmpfloat (get_tone (8.0 * turn), <, 10.0);
+	}
+}
+
+static gdouble
+get_motor_level (gfloat watts,
+                 gfloat rpm,
+                 gfloat load)
+{
+	g_autoptr(LrgTractionSound) sound = lrg_traction_sound_new (RATE, 5);
+
+	lrg_traction_sound_set_motor (sound, watts, 4, 27);
+	lrg_traction_sound_set (sound, rpm, load);
+	listen (sound);
+	return get_level (NULL);
+}
+
+static void
+test_motor_level (void)
+{
+	const gdouble full = get_motor_level (1e5f, 6000.0f, 1.0f);
+	const gdouble half = get_motor_level (1e5f, 6000.0f, 0.5f);
+	const gdouble none = get_motor_level (1e5f, 6000.0f, 0.0f);
+
+	g_test_message ("%.1f dB with all torque, %.1f with half, %.1f with none; %.1f at 1500 rpm", full, half, none, get_motor_level (1e5f, 1500.0f, 1.0f));
+	g_assert_cmpfloat (full, >, 64.0);
+	g_assert_cmpfloat (full, <, 76.0);
+	g_assert_cmpfloat (full, >, half + 4.0);
+	g_assert_cmpfloat (half, >, none + 10.0);
+	/* braking is as loud as pulling, and backward as ahead */
+	g_assert_cmpfloat (get_motor_level (1e5f, 6000.0f, -1.0f), ==, full);
+	g_assert_cmpfloat (get_motor_level (1e5f, -6000.0f, 1.0f), ==, full);
+	g_assert_cmpfloat (get_motor_level (1e6f, 6000.0f, 1.0f), >, full + 9.0);
+	g_assert_cmpfloat (full, >, get_motor_level (1e5f, 1500.0f, 1.0f) + 5.0);
+	/* one that stands is silent, though it pulls */
+	(void) get_motor_level (1e5f, 0.0f, 1.0f);
+	{
+		gdouble most;
+
+		(void) get_level (&most);
+		g_assert_cmpfloat (most, ==, 0.0);
+	}
+}
+
+/* No clicks, nothing folded down, the same samples in whatever pieces, and rubbish does no harm. */
+static void
+test_motor_clean (void)
+{
+	g_autoptr(LrgTractionSound) sound = lrg_traction_sound_new (RATE, 7);
+	g_autoptr(LrgTractionSound) twin = lrg_traction_sound_new (RATE, 7);
+	g_autofree gfloat          *again = g_new0 (gfloat, FRAMES);
+	const gfloat                odd[] = { NAN, INFINITY, -INFINITY, 1e30f, -1e30f, 0.0f };
+	gdouble                     steady, most;
+	guint                       i, k;
+
+	/* 30000 a minute: 48 and 54 a turn are 24 and 27 kHz, which this rate does not have */
+	lrg_traction_sound_set (sound, 30000.0f, 1.0f);
+	listen (sound);
+	g_assert_cmpfloat (get_tone (48000.0 - 27000.0), <, 0.0);
+	g_assert_cmpfloat (get_tone (24.0 * 500.0), >, 40.0);
+
+	memset (heard, 0, FRAMES * sizeof (gfloat));
+	lrg_traction_sound_set (sound, 12000.0f, 1.0f);
+	go_on (sound, 0);
+	go_on (sound, 1);
+	steady = get_step (RATE / 2, RATE);
+	lrg_traction_sound_set (sound, 0.0f, 0.0f);
+	go_on (sound, 2);
+	lrg_traction_sound_set (sound, 12000.0f, -1.0f);
+	go_on (sound, 3);
+	lrg_traction_sound_set (sound, 300.0f, 1.0f);
+	go_on (sound, 4);
+	lrg_traction_sound_set (sound, 12000.0f, 1.0f);
+	go_on (sound, 5);
+	g_assert_cmpfloat (get_step (RATE, FRAMES), <, 1.5 * steady);
+
+	lrg_audio_source_reset (LRG_AUDIO_SOURCE (sound));
+	lrg_traction_sound_set (twin, 12000.0f, 1.0f);
+	listen (sound);
+	for (i = 0; i < FRAMES; i += 77)
+		lrg_audio_source_render (LRG_AUDIO_SOURCE (twin), again + i, MIN (77, FRAMES - i), 1, RATE);
+	g_assert_cmpmem (heard, FRAMES * sizeof (gfloat), again, FRAMES * sizeof (gfloat));
+
+	for (i = 0; i < G_N_ELEMENTS (odd); i++)
+		for (k = 0; k < G_N_ELEMENTS (odd); k++)
+		{
+			lrg_traction_sound_set_motor (sound, odd[i], i * 1000, k * 1000);
+			lrg_traction_sound_set (sound, odd[k], odd[i]);
+			go_on (sound, 0);
+		}
+	lrg_traction_sound_set_motor (sound, 1e5f, 4, 27);
+	lrg_traction_sound_set (sound, 0.0f, 1.0f);
+	listen (sound);
+	(void) get_level (&most);
+	g_assert_cmpfloat (most, ==, 0.0);
+	{
+		gint64 begin = g_get_monotonic_time (), busy, idle;
+
+		listen (sound);
+		idle = g_get_monotonic_time () - begin;
+		lrg_traction_sound_set (sound, 6000.0f, 1.0f);
+		begin = g_get_monotonic_time ();
+		listen (sound);
+		busy = g_get_monotonic_time () - begin;
+		g_test_message ("a second costs %.2f ms, silence %.3f ms", (gdouble) busy / 1000.0 / SECONDS, (gdouble) idle / 1000.0 / SECONDS);
+	}
+}
+
 int
 main (int    argc,
       char **argv)
@@ -927,9 +1104,13 @@ main (int    argc,
 	g_test_add_func ("/vehicle-sound/tire/grounds", test_grounds);
 	g_test_add_func ("/vehicle-sound/tire/squeal", test_squeal);
 	g_test_add_func ("/vehicle-sound/tire/wind", test_wind);
+	g_test_add_func ("/vehicle-sound/motor/orders", test_motor_orders);
+	g_test_add_func ("/vehicle-sound/motor/level", test_motor_level);
+	g_test_add_func ("/vehicle-sound/motor/clean", test_motor_clean);
 	g_test_add_func ("/vehicle-sound/same", test_same);
 	g_test_add_func ("/vehicle-sound/jumps", test_jumps);
 	g_test_add_func ("/vehicle-sound/clean", test_clean);
+	g_test_add_func ("/vehicle-sound/again", test_again);
 	g_test_add_func ("/vehicle-sound/silence", test_silence);
 	g_test_add_func ("/vehicle-sound/nonsense", test_nonsense);
 	g_test_add_func ("/vehicle-sound/threads", test_threads);

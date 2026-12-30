@@ -25,6 +25,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-tire-sound.h"
+#include "lrg-traction-sound.h"
 #include "lrg-vehicle-part-private.h"
 #include "lrg-vehicle-sound-component.h"
 
@@ -43,6 +44,7 @@ typedef struct
 enum
 {
 	VOICE_ENGINE,
+	VOICE_MOTOR,
 	VOICE_WIND,
 	VOICE_TIRES,
 	N_VOICES = VOICE_TIRES + LRG_VEHICLE_SOUND_TIRES
@@ -53,6 +55,7 @@ struct _LrgVehicleSoundComponent
 	LrgComponent               parent_instance;
 
 	gfloat                     engine_volume;
+	gfloat                     motor_volume;
 	gfloat                     tire_volume;
 	gfloat                     wind_volume;
 	LrgCombustionLayout        layout;
@@ -79,6 +82,7 @@ enum
 {
 	PROP_0,
 	PROP_ENGINE_VOLUME,
+	PROP_MOTOR_VOLUME,
 	PROP_TIRE_VOLUME,
 	PROP_WIND_VOLUME,
 	PROP_LAYOUT,
@@ -175,6 +179,23 @@ read_engine (LrgVehicleSoundComponent  *self,
 		self->now.load = -(gfloat) CLAMP ((does.rpm - engine->idle_rpm) / MAX (0.6 * (engine->limit_rpm - engine->idle_rpm), 1.0), 0.0, 1.0);
 	else if (!does.limited)
 		self->now.load = (gfloat) CLAMP (does.load, 0.0, 1.0);
+}
+
+/* The electric motor of an electric car or a hybrid. */
+static void
+read_motor (LrgVehicleSoundComponent  *self,
+            LrgMotorVehicle           *vehicle,
+            const LrgMotorVehicleSpec *spec)
+{
+	LrgMotorReading car;
+
+	self->now.motor_rpm = 0.0f;
+	self->now.motor_load = 0.0f;
+	if (spec->power == LRG_MOTOR_POWER_COMBUSTION)
+		return;
+	lrg_motor_vehicle_read (vehicle, &car);
+	self->now.motor_rpm = (gfloat) lrg_motor_vehicle_get_motor_rpm (vehicle);
+	self->now.motor_load = (gfloat) CLAMP (car.motor_torque / MAX (spec->motor.peak_torque, 1e-3), -1.0, 1.0);
 }
 
 /* The wheels are shared out to the sounds in rows from front to back, each with a left
@@ -294,6 +315,46 @@ play_engine (LrgVehicleSoundComponent  *self,
 }
 
 static void
+play_motor (LrgVehicleSoundComponent  *self,
+            const LrgMotorVehicleSpec *spec,
+            LrgEntity3D               *car,
+            const gfloat              *matrix,
+            gfloat                     delta)
+{
+	Voice            *voice = &self->voices[VOICE_MOTOR];
+	LrgEntity3D      *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgTractionSound *sound;
+	gfloat            at[3];
+
+	if (!is_wanted (self, voice, self->now.motor_rpm > 5.0f, self->motor_volume, delta))
+		return;
+	if (voice->sound == NULL)
+		voice->sound = G_OBJECT (lrg_traction_sound_new (LRG_AIR_PULSE_RATE, _lrg_vehicle_part_get_seed (car, self->seed) + 200));
+	sound = LRG_TRACTION_SOUND (voice->sound);
+	/* that of a hybrid sits on the shaft of the gearbox and has no gear of its own */
+	lrg_traction_sound_set_motor (sound, (gfloat) spec->motor.peak_power, 4, spec->power == LRG_MOTOR_POWER_ELECTRIC ? 27 : 0);
+	lrg_traction_sound_set (sound, self->now.motor_rpm, self->now.motor_load);
+	if (entity != car)
+		lrg_entity3d_get_world_position (entity, at);
+	else
+	{
+		/* between the wheels that it drives */
+		gfloat middle[3] = { 0.0f, 0.35f, 0.0f };
+		guint  i, n = 0;
+
+		for (i = 0; i < spec->n_axles; i++)
+			if (spec->axles[i].driven)
+			{
+				middle[0] += (gfloat) spec->axles[i].along;
+				n++;
+			}
+		middle[0] /= (gfloat) MAX (n, 1);
+		lrg_math3d_transform_point (matrix, middle, at);
+	}
+	place (self, voice, at, self->motor_volume);
+}
+
+static void
 play_tires (LrgVehicleSoundComponent  *self,
             const LrgMotorVehicleSpec *spec,
             LrgEntity3D               *car,
@@ -378,8 +439,10 @@ lrg_vehicle_sound_component_update (LrgComponent *component,
 	self->now.n_playing = 0;
 	self->now.wind = (gfloat) lrg_motor_vehicle_get_air_speed (vehicle);
 	read_engine (self, vehicle, &spec);
+	read_motor (self, vehicle, &spec);
 	read_tires (self, vehicle, &spec, matrix);
 	play_engine (self, &spec, car, matrix, delta);
+	play_motor (self, &spec, car, matrix, delta);
 	play_tires (self, &spec, car, delta);
 	play_wind (self, &spec, car, matrix, delta);
 }
@@ -452,6 +515,9 @@ lrg_vehicle_sound_component_get_property (GObject    *object,
 	case PROP_ENGINE_VOLUME:
 		g_value_set_float (value, self->engine_volume);
 		break;
+	case PROP_MOTOR_VOLUME:
+		g_value_set_float (value, self->motor_volume);
+		break;
 	case PROP_TIRE_VOLUME:
 		g_value_set_float (value, self->tire_volume);
 		break;
@@ -496,6 +562,9 @@ lrg_vehicle_sound_component_set_property (GObject      *object,
 	{
 	case PROP_ENGINE_VOLUME:
 		self->engine_volume = g_value_get_float (value);
+		break;
+	case PROP_MOTOR_VOLUME:
+		self->motor_volume = g_value_get_float (value);
 		break;
 	case PROP_TIRE_VOLUME:
 		self->tire_volume = g_value_get_float (value);
@@ -548,6 +617,14 @@ lrg_vehicle_sound_component_class_init (LrgVehicleSoundComponentClass *klass)
 	 * Since: 0.46
 	 */
 	properties[PROP_ENGINE_VOLUME] = g_param_spec_float ("engine-volume", NULL, "Loudness of engine and exhaust, 1: as it is, 0: none", 0.0f, 10.0f, 1.0f, rw);
+	/**
+	 * LrgVehicleSoundComponent:motor-volume:
+	 *
+	 * Of the electric motor of an electric car or a hybrid, with its gear and inverter.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_MOTOR_VOLUME] = g_param_spec_float ("motor-volume", NULL, "Loudness of the electric motor, 1: as it is, 0: none", 0.0f, 10.0f, 1.0f, rw);
 	/**
 	 * LrgVehicleSoundComponent:tire-volume:
 	 *
@@ -624,6 +701,7 @@ static void
 lrg_vehicle_sound_component_init (LrgVehicleSoundComponent *self)
 {
 	self->engine_volume = 1.0f;
+	self->motor_volume = 1.0f;
 	self->tire_volume = 1.0f;
 	self->wind_volume = 1.0f;
 	self->layout = LRG_COMBUSTION_LAYOUT_INLINE;

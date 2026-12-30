@@ -337,6 +337,138 @@ test_asked (void)
 	close_road (&road);
 }
 
+/* Another vehicle in the place of the test car. */
+static void
+swap_car (Road        *road,
+          const gchar *text)
+{
+	g_autoptr(GError)             error = NULL;
+	g_autoptr(LrgMotorVehicleDef) def = lrg_motor_vehicle_def_new_from_data (text, -1, NULL, &error);
+
+	g_assert_no_error (error);
+	lrg_motor_vehicle_component_set_def (road->is, def);
+}
+
+/* How much of a tone that goes with the motor is in the left ear, picture by picture for a
+ * second: it gets higher all the time while the car gets faster. */
+static gdouble
+hear_tone (Road   *road,
+           gdouble order)
+{
+	gdouble all = 0.0;
+	guint   i, k;
+
+	for (i = 0; i < 60; i++)
+	{
+		g_autofree gfloat     *part = NULL;
+		LrgVehicleSoundReading now;
+		gdouble                c = 0.0, s = 0.0;
+		gsize                  n;
+
+		play (road, 1);
+		g_assert_true (lrg_vehicle_sound_component_read (road->sound, &now));
+		part = lrg_audio_mixer_render (road->mixer, RATE / 60, &n);
+		for (k = 0; k + 1 < n; k += 2)
+		{
+			const gdouble phase = G_PI * k * order * (gdouble) now.motor_rpm / 60.0 / RATE;
+			const gdouble window = 0.5 - 0.5 * cos (2.0 * G_PI * k / (gdouble) n);
+
+			c += window * (gdouble) part[k] * cos (phase);
+			s += window * (gdouble) part[k] * sin (phase);
+		}
+		all += c * c + s * s;
+	}
+	return sqrt (all);
+}
+
+static void
+test_sound_electric (void)
+{
+	static const gchar     electric[] =
+		"version: 1\nname: Electric\nmass: 1600\ncenter: [0.0, 0.45, 0]\n"
+		"motor: {peak_torque: 310, peak_power: 150, limit_rpm: 16000, battery: 60}\n"
+		"axles:\n  - {along: 1.3, steer: 0.6}\n  - {along: -1.3, driven: true, ratio: 9.2}\n";
+	Road                   road;
+	LrgVehicleSoundReading now;
+	LrgMotorWheel          wheel;
+	gdouble                tone, beside;
+
+	open_road (&road, air, "", sounds);
+	swap_car (&road, electric);
+	/* a full battery takes nothing */
+	lrg_motor_vehicle_set_charge (lrg_motor_vehicle_component_get_vehicle (road.is), 0.6);
+	(void) hear (&road, 120, NULL);
+	/* it stands: no engine, no motor */
+	g_assert_true (lrg_vehicle_sound_component_read (road.sound, &now));
+	g_assert_cmpfloat (now.rpm, ==, 0.0f);
+	g_assert_false (now.running);
+	g_assert_cmpfloat (now.motor_rpm, <, 5.0f);
+	g_assert_cmpuint (now.n_playing, ==, 0);
+
+	g_object_set (road.sound, "tire-volume", 0.0f, "wind-volume", 0.0f, NULL);
+	g_object_set (road.is, "throttle", 0.6f, NULL);
+	(void) hear (&road, 90, NULL);
+	g_assert_true (lrg_vehicle_sound_component_read (road.sound, &now));
+	g_assert_true (lrg_motor_vehicle_get_wheel (lrg_motor_vehicle_component_get_vehicle (road.is), 1, 0, &wheel));
+	g_assert_cmpfloat_with_epsilon ((gdouble) now.motor_rpm, wheel.spin * 9.2 * 60.0 / (2.0 * G_PI), 0.03 * (gdouble) now.motor_rpm);
+	g_assert_cmpfloat (now.motor_load, >, 0.3f);
+	g_assert_cmpfloat (now.motor_load, <, 1.0f);
+	/* only the motor is heard, by its own orders */
+	g_assert_cmpuint (now.n_playing, ==, 1);
+	tone = hear_tone (&road, 24.0);
+	beside = hear_tone (&road, 20.5);
+	g_test_message ("24 a turn: %.2e, beside it %.2e", tone, beside);
+	g_assert_cmpfloat (tone, >, 5.0 * beside);
+	/* it brakes into the battery, and that is heard as well */
+	g_object_set (road.is, "throttle", 0.0f, "brake", 0.3f, NULL);
+	(void) hear (&road, 20, NULL);
+	g_assert_true (lrg_vehicle_sound_component_read (road.sound, &now));
+	g_assert_cmpfloat (now.motor_load, <, -0.1f);
+	g_assert_cmpuint (now.n_playing, ==, 1);
+	/* who does not want it does not have it */
+	g_object_set (road.sound, "motor-volume", 0.0f, NULL);
+	(void) hear (&road, 2, NULL);
+	g_assert_true (lrg_vehicle_sound_component_read (road.sound, &now));
+	g_assert_cmpuint (now.n_playing, ==, 0);
+	close_road (&road);
+}
+
+static void
+test_sound_hybrid (void)
+{
+	static const gchar     hybrid[] =
+		"version: 1\nname: Hybrid\nmass: 1400\ncenter: [0.0, 0.5, 0]\n"
+		"engine: {displacement: 1.5, peak_torque: [250, 1800], peak_power: [110, 5500]}\n"
+		"motor: {peak_torque: 160, peak_power: 40, limit_rpm: 9000, battery: 1.5}\n"
+		"gearbox: {kind: automatic}\n"
+		"axles:\n  - {along: 1.3, steer: 0.6}\n  - {along: -1.3, driven: true}\n";
+	Road                   road;
+	LrgVehicleSoundReading now;
+
+	open_road (&road, air, "", sounds);
+	/* one with an engine alone has no motor */
+	g_object_set (road.is, "throttle", 0.5f, NULL);
+	(void) hear (&road, 60, NULL);
+	g_assert_true (lrg_vehicle_sound_component_read (road.sound, &now));
+	g_assert_cmpfloat (now.motor_rpm, ==, 0.0f);
+	g_assert_cmpfloat (lrg_motor_vehicle_get_motor_rpm (lrg_motor_vehicle_component_get_vehicle (road.is)), ==, 0.0);
+	close_road (&road);
+
+	open_road (&road, air, "", sounds);
+	swap_car (&road, hybrid);
+	g_object_set (road.sound, "tire-volume", 0.0f, "wind-volume", 0.0f, NULL);
+	g_object_set (road.is, "throttle", 0.7f, NULL);
+	(void) hear (&road, 180, NULL);
+	g_assert_true (lrg_vehicle_sound_component_read (road.sound, &now));
+	/* both are heard; the motor turns with the gearbox, which the engine drives */
+	g_assert_true (now.running);
+	g_assert_cmpfloat (now.motor_rpm, >, 800.0f);
+	g_assert_cmpfloat (now.motor_rpm, <, 1.1f * now.rpm);
+	g_assert_cmpfloat (now.motor_load, >, 0.1f);
+	g_assert_cmpuint (now.n_playing, ==, 2);
+	close_road (&road);
+}
+
 static void
 test_sound_silence (void)
 {
@@ -359,13 +491,25 @@ test_sound_silence (void)
 	open_road (&road, air, "", sounds);
 	g_object_set (road.is, "brake", 1.0f, NULL);
 	(void) hear (&road, 120, NULL);
-	idle = hear (&road, 60, NULL);
+	{
+		/* an engine that begins anew with every picture pushes steadily to one side */
+		g_autoptr(GArray) all = g_array_new (FALSE, FALSE, sizeof (gfloat));
+		gdouble           push = 0.0;
+		guint             i;
+
+		idle = hear (&road, 60, all);
+		for (i = 0; i < all->len; i++)
+			push += (gdouble) g_array_index (all, gfloat, i);
+		g_assert_cmpfloat (fabs (push / all->len), <, 0.05 * idle);
+	}
 	g_assert_true (lrg_vehicle_sound_component_read (road.sound, &now));
 	g_assert_cmpuint (now.n_playing, ==, 1);
 	g_assert_cmpfloat (idle, >, 1e-5);
 	/* louder at work, with tires and wind */
 	g_object_set (road.is, "throttle", 1.0f, "brake", 0.0f, NULL);
-	g_assert_cmpfloat (hear (&road, 240, NULL), >, 2.0 * idle);
+	/* while it is still near: the ear stays where it is */
+	g_assert_cmpfloat (hear (&road, 60, NULL), >, 2.0 * idle);
+	(void) hear (&road, 180, NULL);
 	g_assert_true (lrg_vehicle_sound_component_read (road.sound, &now));
 	g_assert_cmpuint (now.n_playing, ==, 6);
 	g_assert_cmpuint (lrg_air_sound_get_n_playing (road.air), ==, 6);
@@ -1067,6 +1211,8 @@ main (int    argc,
 	g_test_add_func ("/vehicle-effects/sound/below", test_sound_below);
 	g_test_add_func ("/vehicle-effects/sound/again", test_sound_again);
 	g_test_add_func ("/vehicle-effects/sound/goes-away", test_sound_goes_away);
+	g_test_add_func ("/vehicle-effects/sound/electric", test_sound_electric);
+	g_test_add_func ("/vehicle-effects/sound/hybrid", test_sound_hybrid);
 	g_test_add_func ("/vehicle-effects/marks/sliding", test_marks_sliding);
 	g_test_add_func ("/vehicle-effects/marks/sideways", test_marks_sideways);
 	g_test_add_func ("/vehicle-effects/marks/slope", test_marks_slope);

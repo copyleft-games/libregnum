@@ -313,12 +313,21 @@ static void
 publish (LrgCombustionSound *self,
          const gfloat       *at,
          const guint8       *to,
-         guint               n)
+         guint               n,
+         gboolean            changed)
 {
 	gdouble sum[2] = { 0.0, 0.0 };
 	gdouble square[2] = { 0.0, 0.0 };
 	guint   i;
 	guint   k;
+
+	/* the same engine once more, as from a game that says it with every picture: another
+	 * revision would fade it out and in again */
+	changed = changed || g_atomic_int_get (&self->revision) == 0 || (guint) g_atomic_int_get (&self->cylinders) != n;
+	for (i = 0; i < n && !changed; i++)
+		changed = sound_get (&self->firing[i]) != at[i] || g_atomic_int_get (&self->bank[i]) != to[i];
+	if (!changed)
+		return;
 
 	/* pulses that run into each other swing less: how much is counted out once */
 	for (k = 0; k < 720; k++)
@@ -364,13 +373,17 @@ lrg_combustion_sound_set_engine (LrgCombustionSound *self,
 	gfloat              at[MOST];
 	guint8              to[MOST];
 	gfloat              later;
+	gfloat              had;
+	gboolean            changed;
 	guint               i;
 
 	g_return_if_fail (LRG_IS_COMBUSTION_SOUND (self));
 
 	cylinders = CLAMP (cylinders, 1u, MOST);
 	angle = isfinite (angle) ? CLAMP (angle, 0.0f, 360.0f) : 0.0f;
+	had = sound_get (&self->displacement);
 	sound_put (&self->displacement, displacement, 1e-6f, 1.0f, 0.002f);
+	changed = sound_get (&self->displacement) != had || g_atomic_int_get (&self->diesel) != (diesel ? 1 : 0);
 	g_atomic_int_set (&self->diesel, diesel ? 1 : 0);
 
 	/* the second bank fires its angle after the first, or a turn later if that lies
@@ -399,7 +412,7 @@ lrg_combustion_sound_set_engine (LrgCombustionSound *self,
 				at[i] = ((gfloat) (i / 2) + (i % 2 ? later : 0.0f)) / (gfloat) (cylinders / 2);
 		}
 	}
-	publish (self, at, to, cylinders);
+	publish (self, at, to, cylinders, changed);
 }
 
 gboolean
@@ -433,7 +446,7 @@ lrg_combustion_sound_set_firing (LrgCombustionSound *self,
 		to[i] = banks != NULL && banks[i] != 0 ? 1 : 0;
 		far += (gdouble) intervals[i];
 	}
-	publish (self, at, to, n_intervals);
+	publish (self, at, to, n_intervals, FALSE);
 	return TRUE;
 }
 

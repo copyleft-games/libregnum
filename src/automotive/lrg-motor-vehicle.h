@@ -827,6 +827,19 @@ LrgSuspension * lrg_motor_vehicle_get_suspension (LrgMotorVehicle *self,
                                                   guint            axle);
 
 /**
+ * lrg_motor_vehicle_get_motor_rpm:
+ * @self: an #LrgMotorVehicle
+ *
+ * How fast its electric motor turns: that of a hybrid as the shaft into the gearbox does.
+ *
+ * Returns: turns a minute, never less than nothing; 0 without such a motor
+ *
+ * Since: 0.46
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_motor_vehicle_get_motor_rpm (LrgMotorVehicle *self);
+
+/**
  * lrg_motor_vehicle_get_engine:
  * @self: an #LrgMotorVehicle
  *
