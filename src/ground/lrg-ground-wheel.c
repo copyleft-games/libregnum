@@ -17,6 +17,7 @@
 #include "../config.h"
 
 #include "lrg-ground-wheel.h"
+#include "lrg-ground-weather.h"
 #include "lrg-ground-private.h"
 
 #include <math.h>
@@ -33,6 +34,8 @@
 #define ROLLS        (0.005)    /* m in a step from which on it rolls and does not stand */
 #define SPREADS      (0.35)     /* m of way that work is given back over */
 #define CLOSE 2e-5              /* m, how well the depth of a wheel is known */
+#define WATER        (1000.0)   /* kg/m3 */
+#define WADES        (1.0)      /* how water holds back a wheel, by its front below it; a guess */
 #define LONGEST      (4.0)      /* m that a wheel presses in one step; farther it jumped */
 
 static LrgGroundPrint
@@ -241,11 +244,10 @@ lrg_ground_feel_wheel (LrgGround            *self,
 	out->normal[2] /= size;
 
 	/* the tread holds on to what its lugs reach */
-	out->soil = _lrg_ground_get_soil_at (self, wheel->hub[0], wheel->hub[2], wheel->lug + out->sunk);
 	{
 		LrgGroundSoil soil;
 
-		if (out->load > 0.0 && lrg_ground_get_soil (self, out->soil, &soil))
+		if (out->load > 0.0 && _lrg_ground_get_tread (self, wheel->hub[0], wheel->hub[2], wheel->lug + out->sunk, &out->soil, &soil))
 		{
 			out->shear = soil.cohesion / out->pressure + lrg_det_tan (soil.angle);
 			out->give = soil.shear;
@@ -324,6 +326,13 @@ lrg_ground_roll_wheel (LrgGround              *self,
 	given = track->work * far / (far + SPREADS);
 	track->drag = far > 1e-9 ? given / far : track->work / SPREADS;
 	track->work -= given;
+	{
+		/* the water that it has to push aside */
+		const gdouble water = lrg_ground_get_water (self, wheel->hub[0], wheel->hub[2]);
+
+		if (water > 0.0)
+			track->drag += 0.5 * WATER * WADES * footing->width * MIN (water, wheel->radius) * lrg_det_square (far / seconds);
+	}
 
 	slide = sqrt (slide_ahead * slide_ahead + slide_aside * slide_aside);
 	{
