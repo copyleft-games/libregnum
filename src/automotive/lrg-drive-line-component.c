@@ -128,7 +128,7 @@ gather (LrgDriveLineComponent *self)
 	}
 	else
 	{
-		GPtrArray *below = lrg_entity3d_get_children (entity);
+		g_autoptr(GPtrArray) below = lrg_entity3d_get_children (entity);
 
 		for (i = 0; below != NULL && i < below->len; i++)
 		{

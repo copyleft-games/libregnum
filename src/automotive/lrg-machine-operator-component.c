@@ -256,8 +256,8 @@ forget_machine (LrgMachineOperatorComponent *self)
 static LrgEntity3D *
 find_tool (LrgEntity3D *entity)
 {
-	GPtrArray *below = lrg_entity3d_get_children (entity);
-	guint      i;
+	g_autoptr(GPtrArray) below = lrg_entity3d_get_children (entity);
+	guint                i;
 
 	if (lrg_entity3d_get_component (entity, LRG_TYPE_GROUND_TOOL_COMPONENT) != NULL)
 		return entity;
@@ -304,9 +304,9 @@ static void
 find_cylinders (LrgEntity3D *entity,
                 GPtrArray   *out)
 {
-	GPtrArray    *below = lrg_entity3d_get_children (entity);
-	LrgComponent *is = lrg_entity3d_get_component (entity, LRG_TYPE_CYLINDER_COMPONENT);
-	guint         i;
+	g_autoptr(GPtrArray)  below = lrg_entity3d_get_children (entity);
+	LrgComponent         *is = lrg_entity3d_get_component (entity, LRG_TYPE_CYLINDER_COMPONENT);
+	guint                 i;
 
 	if (is != NULL)
 		g_ptr_array_add (out, is);

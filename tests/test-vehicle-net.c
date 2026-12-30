@@ -1032,11 +1032,13 @@ damage (GRand  *random,
 static void
 test_fuzz (void)
 {
-	guint seed, refused = 0, taken = 0;
+	/* one game says as much to valgrind as six, in a sixth of the hour */
+	const guint games = g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 1 : 6;
+	guint       seed, refused = 0, taken = 0;
 
 	preset = LRG_VEHICLE_PRESET_FULL;
 	noise = TRUE;
-	for (seed = 0; seed < 6; seed++)
+	for (seed = 0; seed < games; seed++)
 	{
 		Game             *game = game_make (1000 + seed, 2);
 		g_autoptr(GRand)  random = g_rand_new_with_seed (seed);
