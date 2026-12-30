@@ -539,11 +539,14 @@ test_wrong (void)
 		case 10: zone.force_out = 0.0; break;
 		default: zone.depth = NAN; break;
 		}
+		g_assert_false (lrg_crumple_zone_check (&zone, NULL));
 		g_assert_cmpint (lrg_crumple_add_zone (car, &zone, &error), ==, -1);
 		g_assert_error (error, LRG_CRUMPLE_ERROR, LRG_CRUMPLE_ERROR_ZONE);
 	}
 	g_assert_cmpuint (lrg_crumple_get_n_zones (car), ==, 0);
 	g_assert_cmpuint (lrg_crumple_get_n_nodes (car), ==, 0);
+	g_assert_true (lrg_crumple_zone_check (&good, &full));
+	g_assert_no_error (full);
 	while (lrg_crumple_add_zone (car, &good, &full) >= 0)
 		;
 	g_assert_error (full, LRG_CRUMPLE_ERROR, LRG_CRUMPLE_ERROR_FULL);

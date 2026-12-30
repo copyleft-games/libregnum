@@ -278,6 +278,35 @@ test_box (void)
 	g_assert_true (g_type_is_a (LRG_TYPE_CRASH_OBSTACLE, G_TYPE_ENUM));
 }
 
+/* All that is shipped can be crashed, and who sits in it has a seat there. */
+static void
+test_shipped (void)
+{
+	static const gchar *const names[] = { "hatchback", "coupe", "dragster", "offroader", "truck6x6", "truck6x4", "trailer-semi", "trailer-drawbar" };
+	guint                     i;
+
+	for (i = 0; i < G_N_ELEMENTS (names); i++)
+	{
+		g_autoptr(LrgCrashTest) hall = make (names[i]);
+		LrgCrashTestSetup       setup;
+		LrgCrashTestResult      is;
+
+		lrg_crash_test_setup_init (&setup);
+		setup.speed = 50.0 / 3.6;
+		crash (hall, &setup, &is, names[i]);
+		g_assert_cmpfloat (is.hardest, >, 8.0);
+		g_assert_cmpfloat (is.hardest, <, 80.0);
+		g_assert_cmpfloat (is.crush[0], >, 0.2);
+		g_assert_cmpfloat (is.crush[0], <, 1.2);
+		/* a trailer has nobody in it, and neither bonnet nor radiator */
+		g_assert_true ((is.people[0].hic15 > 0.0) == (i < 6));
+		g_assert_true (g_strv_contains (lrg_crash_test_get_broken (hall), "body/bonnet") == (i < 6));
+		g_assert_true (g_strv_contains (lrg_crash_test_get_broken (hall), "cooling/radiator") == (i < 6));
+		/* with belts and at this speed most walk away */
+		g_assert_cmpfloat (is.risk[0], <, 0.3);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -290,5 +319,6 @@ main (int   argc,
 	g_test_add_func ("/crash-test/obstacles", test_obstacles);
 	g_test_add_func ("/crash-test/wrong", test_wrong);
 	g_test_add_func ("/crash-test/box", test_box);
+	g_test_add_func ("/crash-test/shipped", test_shipped);
 	return g_test_run ();
 }

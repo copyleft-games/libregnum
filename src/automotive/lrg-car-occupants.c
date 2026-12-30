@@ -323,7 +323,7 @@ place_seat (const Part      *part,
 
 /* ==== steps ==== */
 
-/* People get in and out, and put their belts on. */
+/* People get in and out, and put their belts on.  Nobody rides on a trailer. */
 static void
 seat_people (CarOccupants *self,
              LrgCarCase   *of)
@@ -332,7 +332,7 @@ seat_people (CarOccupants *self,
 
 	for (i = 0; i < SEATS; i++)
 	{
-		if ((of->people & (1u << i)) == 0)
+		if ((of->people & (1u << i)) == 0 || of->spec->power == LRG_MOTOR_POWER_NONE)
 			g_clear_object (&self->seats[i]);
 		else if (self->seats[i] == NULL)
 		{

@@ -97,6 +97,18 @@ add_rule (GArray      *rules,
 	g_array_append_val (rules, rule);
 }
 
+/* A trailer has only the lamps at its end, and an electric car no oil, belt or tank. */
+static gboolean
+has_it (const LrgMotorVehicleSpec *spec,
+        const Usual               *one)
+{
+	if (spec->power == LRG_MOTOR_POWER_NONE)
+		return one->axle == 1 && g_str_has_prefix (one->name, "electric/");
+	if (spec->power == LRG_MOTOR_POWER_ELECTRIC)
+		return !g_str_has_prefix (one->name, "oil/") && strcmp (one->name, "electric/belt") != 0 && strcmp (one->name, "wear/tank") != 0;
+	return TRUE;
+}
+
 static void
 add_usual (GArray                    *rules,
            const LrgMotorVehicleSpec *spec)
@@ -107,6 +119,8 @@ add_usual (GArray                    *rules,
 	{
 		const Usual *one = &usual[i];
 
+		if (!has_it (spec, one))
+			continue;
 		add_rule (rules, one->name, one->zone, spec->axles[one->axle == 0 ? 0 : spec->n_axles - 1].along + one->at[0], one->at[1], one->at[2], one->gives, one->gone);
 	}
 	/* brake hoses and rims go with their wheels */

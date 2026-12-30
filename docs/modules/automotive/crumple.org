@@ -70,6 +70,7 @@ A line, a wire or a radiator is bolted to the frame somewhere. When the frame ha
 | =body/bonnet=, =boot= | by the front or the rear | 0.05 m | 0.25 m |
 | =body/door-left=, =door-right= | by the side, or by the corner of the front before it | 0.04, 0.42 m | 0.12, 0.68 m |
 
+- An electric car has no belt, sump and tank to break, and a trailer only hoses, tires and rear lamps.
 - Places are those of a car with its engine in front, distances are guesses. A file says better, see [[#crumple-file][below]].
 - What a garage mended while the car is bent breaks again when the frame gets worse, and not before.
 - A pane from one half on is broken: side and rear windows fall out and the wind blows in, a windscreen stays, with cracks. It takes up to 60 % of =clearness= of the [[file:gauges.org][reading]] (a guess).

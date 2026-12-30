@@ -112,7 +112,7 @@ A run takes about a tenth of a second. It blocks who calls it, so a game does it
 :CUSTOM_ID: crash-test-limits
 :END:
 - The body is a box about the axles, not the collider of your prefab: give =half= and =middle= when the vehicle is much longer or higher than that.
-- The seats are those of =occupants:= in the file. Without that they are usual ones of a car, which do not fit a truck.
+- The seats are those of =occupants:= in the file. Without that they are usual ones of a car, which do not fit a truck. A trailer has none.
 - A stiff block is hard on the car, but the dummies only feel it through seat, belt and airbag, and nothing comes into the cabin. So their risk is too low there.
 - It is no tool to judge a real car: the strength of the frames is set by published tests of cars of the class, not of one model.
 

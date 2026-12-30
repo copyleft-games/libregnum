@@ -54,3 +54,11 @@ glass:
   wipers:
     - {pivot: [-0.860, -0.016], blade: [0.17, 0.62]}
     - {pivot: [-0.020, -0.016], blade: [0.17, 0.62]}
+# who sits in it as it crashes, and what is before them: hips, steering wheel, the upper edge
+# of the dashboard, the lower edge of the windscreen and its slope, and the lining of the roof
+occupants:
+  tilt: 70
+  roof: 2.57
+  dash: [1.15, 1.8]
+  screen: [1.49, 1.895]
+  driver: {hip: [0.44, 1.62, -0.5], wheel: [0.865, 1.925, -0.5], column: 54.5}

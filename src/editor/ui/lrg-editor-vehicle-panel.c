@@ -731,6 +731,9 @@ fill_crash (LrgEditorVehiclePanel *self)
 				(void) editor_rows_add (rows, sides[i], NULL, "%.2f m shorter", is.crush[i]);
 		for (i = 0; i < LRG_OCCUPANT_SEAT_LAST; i++)
 		{
+			/* a trailer has nobody in it */
+			if (!(is.people[i].hic15 > 0.0))
+				continue;
 			row = editor_rows_add (rows, seats[i], NULL, "risk %.0f %%, HIC %.0f, chest %.0f g", 100.0 * is.risk[i], is.people[i].hic15, is.people[i].chest);
 			row->dot = editor_ramp (0.33 + 0.67 * is.risk[i]);
 		}
