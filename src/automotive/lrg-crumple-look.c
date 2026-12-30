@@ -41,6 +41,7 @@
 #define DEEPEST  (0.022)      /* m to each side */
 #define ROOM     (0.015)      /* m between a tire and the sheet that it pushed away */
 #define AROUND   (0.06)       /* m beside a tire over which the sheet comes back */
+#define FACE     (0.12)       /* m outside of a wheel that the sheet leaves free */
 #define MOST_WHEELS 16
 #define ARM      (0.10)       /* m to each side: how what is moved whole is turned */
 #define CRACKED  (0.04)       /* worse by this much, and the cracks are drawn anew */
@@ -229,9 +230,12 @@ static const LrgMeshLive live = { live_get_mesh, live_get_revision, live_get_bou
  * Bending
  * ========================================================================== */
 
-/* Out of the way of the tires that are where the sheet was. */
+/* Out of the way of the tires that are where the sheet was.  @built is the place of the point
+ * in the whole car: what was before the wheel stays before it, or a sheet of which one end goes
+ * around it in front and the other behind would lie across it. */
 static void
 make_room (const LrgCrumpleLook *self,
+           const gdouble        *built,
            gdouble              *point)
 {
 	guint i;
@@ -240,17 +244,24 @@ make_room (const LrgCrumpleLook *self,
 	{
 		const LrgCrumpleWheel *wheel = &self->wheels[i];
 		const gdouble          x = point[0] - wheel->at[0], y = point[1] - wheel->at[1];
-		const gdouble          beside = fabs (point[2] - wheel->at[2]) - wheel->half_width;
-		const gdouble          far = sqrt (x * x + y * y);
-		const gdouble          deep = wheel->radius + ROOM - far;
-		gdouble                share;
+		const gdouble          out = (point[2] - wheel->at[2]) * (wheel->at[2] < 0.0 ? -1.0 : 1.0);
+		/* the arch gathers around the wheel and does not slide over its face */
+		const gdouble          beside = out > 0.0 ? out - wheel->half_width - FACE : -out - wheel->half_width;
+		const gdouble          deep = wheel->radius + ROOM - sqrt (x * x + y * y);
+		gdouble                way[2] = { built[0] - wheel->first[0], built[1] - wheel->first[1] };
+		gdouble                share, size;
 
-		if (deep <= 0.0 || beside >= AROUND || far < 1e-6)
+		if (deep <= 0.0 || beside >= AROUND)
+			continue;
+		size = sqrt (way[0] * way[0] + way[1] * way[1]);
+		if (size < 1e-6)
 			continue;
 		share = 1.0 - MAX (beside, 0.0) / AROUND;
 		share *= share * (3.0 - 2.0 * share);
-		point[0] += x / far * deep * share;
-		point[1] += y / far * deep * share;
+		/* what only touches the tire stays about where it is */
+		share *= MIN (deep / ROOM, 1.0);
+		point[0] += share * (way[0] / size * (wheel->radius + ROOM) - x);
+		point[1] += share * (way[1] / size * (wheel->radius + ROOM) - y);
 	}
 }
 
@@ -262,7 +273,7 @@ carry (const LrgCrumpleLook *self,
        const gdouble        *normal,
        gdouble              *out)
 {
-	gdouble off[3], near[3], beside[3], shorter = 0.0, wave;
+	gdouble off[3], next[3], beside[3], shorter = 0.0, wave;
 	guint   k, axis;
 
 	lrg_crumple_follow (frame, point, off);
@@ -277,8 +288,8 @@ carry (const LrgCrumpleLook *self,
 
 			memcpy (beside, point, sizeof beside);
 			beside[axis] += 0.05;
-			lrg_crumple_follow (frame, beside, near);
-			by = (off[axis] - near[axis]) / 0.05;
+			lrg_crumple_follow (frame, beside, next);
+			by = (off[axis] - next[axis]) / 0.05;
 			shorter = MAX (shorter, by * (1.0 - fabs (normal[axis])));
 		}
 		if (shorter > 0.02)
@@ -292,7 +303,7 @@ carry (const LrgCrumpleLook *self,
 				out[k] += normal[k] * wave;
 		}
 	}
-	make_room (self, out);
+	make_room (self, point, out);
 }
 
 static void
@@ -453,12 +464,13 @@ copy_model (Piece    *piece,
 	for (i = 0; from != NULL && i < from->meshCount; i++)
 	{
 		const Mesh       *is = &from->meshes[i];
-		Part              part = { NULL };
+		Part              part;
 		Mesh              mesh;
 		g_autoptr(GError) error = NULL;
 
 		if (is->vertexCount <= 0 || is->vertexCount > 65535 || is->vertices == NULL || is->normals == NULL)
 			return FALSE;
+		memset (&part, 0, sizeof part);
 		_lrg_mesh_copy_fine (is, EDGE, MOST_VERTICES, &mesh);
 		part.n = (guint) mesh.vertexCount;
 		part.rest = g_new (gfloat, (gsize) part.n * 6);
@@ -482,10 +494,11 @@ line_piece (Piece *piece)
 {
 	g_autoptr(LrgMeshData) pane = NULL;
 	g_autoptr(LrgMeshData) web = NULL;
-	Part                   part = { NULL };
+	Part                   part;
 	Mesh                   mesh;
 	guint                  i;
 
+	memset (&part, 0, sizeof part);
 	if (piece->lined)
 	{
 		Part *old = &g_array_index (piece->parts, Part, piece->parts->len - 1);

@@ -417,7 +417,7 @@ lrg_crumple_add_zone (LrgCrumple            *self,
 
 /* ==== steps ==== */
 
-/* Slower than this, and with nothing near, a zone is stiff. */
+/* Slower than this, and with nothing close, a zone is stiff. */
 #define STILL 0.02
 
 static gdouble
@@ -900,19 +900,19 @@ find_overlap (const Meeting *is,
 	const gdouble way[3] = { one->p[0] - two->p[0], one->p[1] - two->p[1], one->p[2] - two->p[2] };
 	const gdouble ahead = dot (way, is->facing), far2 = dot (way, way);
 	const gdouble near2 = ahead * ahead / (is->thin * is->thin) + MAX (far2 - ahead * ahead, 0.0) / (reach * reach);
-	gdouble       steep, near;
+	gdouble       steep, within;
 	guint         k;
 
 	if (near2 >= 1.0 || near2 < 1e-12)
 		return 1.0;
-	near = sqrt (near2);
+	within = sqrt (near2);
 	for (k = 0; k < 3; k++)
 		normal[k] = is->facing[k] * ahead / (is->thin * is->thin) + (way[k] - ahead * is->facing[k]) / (reach * reach);
 	steep = sqrt (dot (normal, normal));
 	for (k = 0; k < 3; k++)
 		normal[k] /= steep;
-	*depth = (1.0 - near) * near / steep;
-	return near;
+	*depth = (1.0 - within) * within / steep;
+	return within;
 }
 
 /* Where the zone of a node looks, in the world. */
@@ -967,7 +967,7 @@ find_meetings (LrgCrumple           *a,
 		{
 			const Node   *two = NODE (b, j);
 			Meeting       is;
-			gdouble       way[3], relative[3], facing[2][3], near, size;
+			gdouble       way[3], relative[3], facing[2][3], within, size;
 
 			if (two->radius <= 0.0 || two->mass <= 0.0 || two->hangs)
 				continue;
@@ -977,8 +977,8 @@ find_meetings (LrgCrumple           *a,
 				relative[k] = one->v[k] - two->v[k];
 			}
 			/* they may gain some speed on the way */
-			near = reach + 1.5 * seconds * sqrt (dot (relative, relative)) + 0.05;
-			if (dot (way, way) > near * near)
+			within = reach + 1.5 * seconds * sqrt (dot (relative, relative)) + 0.05;
+			if (dot (way, way) > within * within)
 				continue;
 			memset (&is, 0, sizeof is);
 			is.one = i;

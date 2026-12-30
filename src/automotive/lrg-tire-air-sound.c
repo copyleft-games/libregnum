@@ -78,7 +78,7 @@ lrg_tire_air_sound_render (LrgAudioSource *source,
 {
 	LrgTireAirSound *self = LRG_TIRE_AIR_SOUND (source);
 	const gfloat     step = 1.0f / (gfloat) self->rate;
-	const gfloat     near = 1.0f - expf (-step / SMOOTH);
+	const gfloat     share = 1.0f - expf (-step / SMOOTH);
 	/* one pole at 3 kHz: what is below it is taken away */
 	const gfloat     pole = 1.0f - expf (-SOUND_TAU * 3000.0f * step);
 	const gfloat     dull = 1.0f - expf (-SOUND_TAU * 900.0f * step);
@@ -110,7 +110,7 @@ lrg_tire_air_sound_render (LrgAudioSource *source,
 		const gfloat noise = sound_random (&self->random);
 		gfloat       is;
 
-		self->hiss += (goal - self->hiss) * near;
+		self->hiss += (goal - self->hiss) * share;
 		self->low += (noise - self->low) * pole;
 		/* noise from -1 to 1 is 1/sqrt 3 strong */
 		is = 1.732f * self->hiss * (noise - self->low);

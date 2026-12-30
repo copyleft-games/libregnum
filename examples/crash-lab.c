@@ -162,14 +162,14 @@ step_lab (ExampleDrive *drive)
 	const gfloat seconds = DRIVE_STEP / MAX (drive->slow, 1.0f);
 	guint        i;
 	gfloat       slow = 1.0f;
-	gboolean     near = FALSE;
+	gboolean     within = FALSE;
 
 	/* they stand on their wheels first */
 	if (take != lab->take && drive->time >= is->begins + 0.2)
 		begin_take (lab, take);
 	/* the cables let go of all of them just before the first one gets there */
 	for (i = 0; i < CARS; i++)
-		near = near || (runners[i].take == lab->take && fabsf (lab->cars[i].m[12]) < fabsf (is->meets) + 0.1f);
+		within = within || (runners[i].take == lab->take && fabsf (lab->cars[i].m[12]) < fabsf (is->meets) + 0.1f);
 	for (i = 0; i < CARS; i++)
 	{
 		ExampleCar *car = &lab->cars[i];
@@ -185,7 +185,7 @@ step_lab (ExampleDrive *drive)
 		}
 		if (lab->pulled[i])
 		{
-			lab->pulled[i] = !near;
+			lab->pulled[i] = !within;
 			if (lab->pulled[i])
 				pull (lab, i);
 			else
@@ -206,7 +206,7 @@ step_lab (ExampleDrive *drive)
 				lab->curve[i][n] = lab->pull[i];
 			lab->hardest[i] = MAX (lab->hardest[i], lab->pull[i]);
 		}
-		if (is->slow > 1.0f && drive->time < is->quick && near)
+		if (is->slow > 1.0f && drive->time < is->quick && within)
 			slow = is->slow;
 		/* everybody brakes once it is over */
 		g_object_set (car->motor, "brake", lab->hit[i] > 0.0 ? 1.0f : 0.0f, NULL);

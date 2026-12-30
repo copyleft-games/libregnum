@@ -28,6 +28,7 @@ G_GNUC_INTERNAL void             _lrg_crumple_look_free (LrgCrumpleLook *self);
 typedef struct
 {
 	gdouble at[3];             /* m, its middle in the car */
+	gdouble first[2];          /* m along and up, where that was when the car was built */
 	gdouble radius;
 	gdouble half_width;
 } LrgCrumpleWheel;

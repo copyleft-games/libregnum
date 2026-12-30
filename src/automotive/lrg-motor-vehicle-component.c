@@ -697,6 +697,7 @@ put_dents (LrgMotorVehicleComponent *self,
 	LrgCrumpleWheel  wheels[WHEELS];
 	gdouble          broken[LRG_CRUMPLE_PANES] = { 0.0, 0.0, 0.0, 0.0 };
 	guint            n = 0, i, k;
+	LrgMotorVehicleSpec built;
 
 	if (frame == NULL)
 	{
@@ -710,6 +711,7 @@ put_dents (LrgMotorVehicleComponent *self,
 		self->dents = _lrg_crumple_look_new (entity, stays_whole, self);
 		_lrg_car_doors_find (&self->doors, entity);
 	}
+	lrg_motor_vehicle_get_spec (self->vehicle, &built);
 	for (i = 0; i < WHEELS; i++)
 	{
 		LrgTire     *tire = lrg_motor_vehicle_get_tire (self->vehicle, i / 2, i % 2);
@@ -724,6 +726,8 @@ put_dents (LrgMotorVehicleComponent *self,
 		lrg_tire_get_spec (tire, &spec);
 		for (k = 0; k < 3; k++)
 			wheels[n].at[k] = (gdouble) self->looks[i].now.at[k];
+		wheels[n].first[0] = built.axles[i / 2].along;
+		wheels[n].first[1] = built.axles[i / 2].height;
 		wheels[n].radius = lrg_tire_get_radius (tire);
 		wheels[n++].half_width = 0.5 * spec.width;
 	}
