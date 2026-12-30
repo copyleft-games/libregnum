@@ -182,6 +182,12 @@ test_wrong (void)
 		{ SMALL "gearbox: {forward: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]}\n", "/gearbox/forward" },
 		{ SMALL "gearbox: {up_rpm: [1000]}\n", "/gearbox/up_rpm" },
 		{ SMALL "gearbox: {kind: single}\n", "/gearbox/kind" },
+		{ SMALL "motor: {peak_torque: 300, peak_power: 150, limit_rpm: 16000}\n", "/motor/battery" },
+		{ SMALL "motor: {peak_torque: 300, peak_power: 150, limit_rpm: 100, battery: 60}\n", "/motor" },
+		{ SMALL "motor: {peak_torque: 300, peak_power: 150, limit_rpm: 16000, battery: 60, colour: red}\n", "/motor/colour" },
+		{ SMALL "motor: {peak_torque: 300, peak_power: 150, limit_rpm: 16000, battery: 60, coast: 2}\n", "/" },
+		{ SMALL "motor: {peak_torque: 300, peak_power: 150, limit_rpm: 16000, battery: 60}\ngearbox: {kind: manual}\n", "/gearbox/kind" },
+		{ SMALL "motor: {peak_torque: 300, peak_power: 150, limit_rpm: 16000, battery: 60}\nengine: {displacement: 2}\ngearbox: {kind: single}\n", "/gearbox/kind" },
 		{ "- 1\n", "" },
 		{ "mass: [\n", "" }
 	};

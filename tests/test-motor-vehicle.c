@@ -1114,6 +1114,225 @@ test_state (void)
 	end_rig (&rig);
 }
 
+/* The same car with an electric motor of 150 kW, and its mass as it was. */
+static void
+make_electric (LrgMotorVehicleSpec *spec)
+{
+	g_autoptr(GError) error = NULL;
+
+	make_car (spec);
+	spec->power = LRG_MOTOR_POWER_ELECTRIC;
+	g_assert_true (lrg_traction_spec_init (&spec->motor, 310.0, 150e3, 16000.0, 60.0, &error));
+	lrg_gearbox_spec_init (&spec->gearbox, LRG_GEARBOX_KIND_SINGLE);
+	spec->axles[0].driven = FALSE;
+	spec->axles[1].driven = TRUE;
+	spec->axles[1].ratio = 9.0;
+	g_assert_true (lrg_motor_vehicle_spec_check (spec, &error));
+	g_assert_no_error (error);
+}
+
+/* m that it takes to stop from @speed, with this much in the battery */
+static gdouble
+stop_from (Rig    *rig,
+           gdouble speed,
+           gdouble pedal,
+           gdouble charge)
+{
+	gfloat  from[3], to[3];
+	guint   i;
+
+	lrg_motor_vehicle_set_charge (rig->car, charge);
+	hold (rig, 0.0, 0.0, 0.0, 0.0);
+	push_off (rig, (gfloat) speed);
+	go (rig, 0.2);
+	g_assert_true (lrg_dynamics_world_get_position (rig->world, rig->body, from, NULL));
+	hold (rig, 0.0, pedal, 0.0, 0.0);
+	for (i = 0; i < 1200 && look (rig).speed > 0.1; i++)
+		go (rig, 1.0 / 60.0);
+	g_assert_true (lrg_dynamics_world_get_position (rig->world, rig->body, to, NULL));
+	return to[0] - from[0];
+}
+
+/* An electric car: pulls as by hand, brakes as far with its motor as without and gets
+ * most of it back, goes backward, and stands when its battery is empty. */
+static void
+test_electric (void)
+{
+	g_autoptr(GBytes)   was = NULL;
+	g_autoptr(GBytes)   one = NULL;
+	g_autoptr(GBytes)   two = NULL;
+	LrgMotorVehicleSpec spec;
+	gdouble             full, half, moves, got;
+	Rig                 rig, twin;
+
+	make_electric (&spec);
+	start_rig (&rig, &spec, 1300.0, 0.26, 0.55, NULL);
+	g_assert_cmpfloat (look (&rig).charge, ==, 1.0);
+	g_assert_true (lrg_motor_vehicle_start (rig.car));
+	lrg_gearbox_set_mode (lrg_motor_vehicle_get_gearbox (rig.car), LRG_GEARBOX_MODE_DRIVE);
+	go (&rig, 1.0);
+	/* no creeping, no idling */
+	g_assert_cmpfloat (fabs (look (&rig).speed), <, 0.02);
+	g_assert_cmpfloat (look (&rig).rpm, <, 2.0);
+	g_assert_true (look (&rig).running);
+
+	/* 0.4 of 310 N m by 9 at 0.31 m push 1300 kg, and what turns: 52 kg for the rotor and
+	 * 45 for the wheels; 150 N go for rolling */
+	hold (&rig, 0.4, 0.0, 0.0, 0.0);
+	go (&rig, 2.0);
+	g_assert_cmpfloat_with_epsilon (look (&rig).forward, (0.4 * 310.0 * 9.0 * 0.96 / 0.31 - 150.0) / 1397.0, 0.15);
+	g_assert_cmpfloat (look (&rig).motor_torque, ==, look (&rig).engine_torque);
+	/* it does not use its battery until it is told to */
+	g_assert_cmpfloat (look (&rig).battery_power, >, 1000.0);
+	g_assert_cmpfloat (look (&rig).charge, ==, 1.0);
+
+	/* into a full battery it cannot brake: then the brakes do it all */
+	full = stop_from (&rig, 25.0, 0.3, 1.0);
+	half = stop_from (&rig, 25.0, 0.3, 0.5);
+	g_test_message ("stops from 90 km/h in %.1f m without its motor, in %.1f m with it", full, half);
+	/* coasting is on top of the pedal, so somewhat shorter */
+	g_assert_cmpfloat (half, <, full);
+	spec.motor.coast = 0.0;
+	end_rig (&rig);
+	start_rig (&rig, &spec, 1300.0, 0.26, 0.55, NULL);
+	g_assert_true (lrg_motor_vehicle_start (rig.car));
+	lrg_gearbox_set_mode (lrg_motor_vehicle_get_gearbox (rig.car), LRG_GEARBOX_MODE_DRIVE);
+	go (&rig, 1.0);
+	full = stop_from (&rig, 25.0, 0.3, 1.0);
+	half = stop_from (&rig, 25.0, 0.3, 0.5);
+	g_assert_cmpfloat_with_epsilon (half, full, 0.02 * full);
+
+	/* half its brakes sit on driven wheels here; of what it moved with that much and
+	 * less what is lost on the way comes back */
+	lrg_motor_vehicle_set_uses_fuel (rig.car, TRUE);
+	(void) stop_from (&rig, 25.0, 0.3, 0.5);
+	moves = 0.5 * 1300.0 * 25.0 * 25.0;
+	got = (look (&rig).charge - 0.5) * 60.0 * 3.6e6;
+	g_test_message ("gets back %.0f %% of what it moved with", 100.0 * got / moves);
+	g_assert_cmpfloat (got, >, 0.15 * moves);
+	g_assert_cmpfloat (got, <, 0.4 * moves);
+
+	/* backward the motor turns the other way */
+	lrg_gearbox_set_mode (lrg_motor_vehicle_get_gearbox (rig.car), LRG_GEARBOX_MODE_REVERSE);
+	hold (&rig, 0.3, 0.0, 0.0, 0.0);
+	go (&rig, 2.0);
+	g_assert_cmpint (look (&rig).gear, ==, -1);
+	g_assert_cmpfloat (look (&rig).speed, <, -3.0);
+	g_assert_cmpfloat (look (&rig).rpm, >, 500.0);
+
+	/* saved on the way it goes on to the bit */
+	was = save (rig.car);
+	start_rig (&twin, &spec, 1300.0, 0.26, 0.55, NULL);
+	go (&twin, 0.5);
+	same_place (&rig, &rig);
+	same_place (&twin, &rig);
+	g_assert_true (load (twin.car, was, NULL));
+	go (&rig, 2.0);
+	go (&twin, 2.0);
+	one = save (rig.car);
+	two = save (twin.car);
+	g_assert_true (g_bytes_equal (one, two));
+	end_rig (&twin);
+
+	/* empty */
+	lrg_motor_vehicle_set_charge (rig.car, 0.0);
+	hold (&rig, 1.0, 1.0, 0.0, 0.0);
+	go (&rig, 4.0);
+	hold (&rig, 1.0, 0.0, 0.0, 0.0);
+	go (&rig, 2.0);
+	g_assert_cmpfloat (fabs (look (&rig).speed), <, 0.05);
+	g_assert_false (look (&rig).running);
+	g_assert_false (lrg_motor_vehicle_start (rig.car));
+	/* its fuel is no matter of it */
+	lrg_motor_vehicle_set_charge (rig.car, 7.0);
+	g_assert_cmpfloat (look (&rig).charge, ==, 1.0);
+	end_rig (&rig);
+
+	/* what does not go together */
+	lrg_gearbox_spec_init (&spec.gearbox, LRG_GEARBOX_KIND_AUTOMATIC);
+	g_assert_false (lrg_motor_vehicle_spec_check (&spec, NULL));
+	spec.power = LRG_MOTOR_POWER_HYBRID;
+	g_assert_true (lrg_motor_vehicle_spec_check (&spec, NULL));
+	spec.motor.energy = -1.0;
+	g_assert_false (lrg_motor_vehicle_spec_check (&spec, NULL));
+}
+
+/* In town, there and to a stand again and again: l that it burnt, and its charge */
+static gdouble
+drive_in_town (const LrgMotorVehicleSpec *spec,
+               gdouble                   *charge,
+               gdouble                   *metres)
+{
+	gdouble used;
+	gfloat  at[3];
+	guint   i, k;
+	Rig     rig;
+
+	start_rig (&rig, spec, 1300.0, 0.26, 0.55, NULL);
+	drive_off (&rig);
+	lrg_motor_vehicle_set_charge (rig.car, 0.6);
+	lrg_motor_vehicle_set_uses_fuel (rig.car, TRUE);
+	for (i = 0; i < 6; i++)
+	{
+		/* to 50 km/h, and hold that: both cars drive the same */
+		for (k = 0; k < 15 * 60; k++)
+		{
+			hold (&rig, CLAMP ((MIN (1.5 * k / 60.0, 14.0) - look (&rig).speed) * 0.4 + 0.12, 0.0, 1.0), 0.0, 0.0, 0.0);
+			go (&rig, 1.0 / 60.0);
+		}
+		hold (&rig, 0.0, 0.2, 0.0, 0.0);
+		go (&rig, 9.0);
+		g_assert_cmpfloat (fabs (look (&rig).speed), <, 0.1);
+	}
+	used = 50.0 - look (&rig).fuel;
+	*charge = look (&rig).charge;
+	g_assert_true (lrg_dynamics_world_get_position (rig.world, rig.body, at, NULL));
+	*metres = at[0];
+	end_rig (&rig);
+	return used;
+}
+
+/* A hybrid pulls harder and burns less in town, also when what its battery gave is
+ * counted as fuel.  It is not much: its engine never stops. */
+static void
+test_hybrid (void)
+{
+	LrgMotorVehicleSpec plain, helped;
+	gdouble             burnt, less, charge, none, far, as_far, slow, fast;
+	Rig                 rig;
+
+	make_car (&plain);
+	helped = plain;
+	helped.power = LRG_MOTOR_POWER_HYBRID;
+	g_assert_true (lrg_traction_spec_init (&helped.motor, 160.0, 40e3, 9000.0, 1.5, NULL));
+	start_rig (&rig, &plain, 1300.0, 0.26, 0.55, NULL);
+	drive_off (&rig);
+	g_assert_cmpfloat (look (&rig).charge, ==, 0.0);
+	lrg_motor_vehicle_set_charge (rig.car, 0.5);
+	g_assert_cmpfloat (look (&rig).charge, ==, 0.0);
+	hold (&rig, 0.5, 0.0, 0.0, 0.0);
+	go (&rig, 6.0);
+	slow = look (&rig).speed;
+	end_rig (&rig);
+	start_rig (&rig, &helped, 1300.0, 0.26, 0.55, NULL);
+	drive_off (&rig);
+	hold (&rig, 0.5, 0.0, 0.0, 0.0);
+	go (&rig, 6.0);
+	fast = look (&rig).speed;
+	end_rig (&rig);
+
+	burnt = drive_in_town (&plain, &none, &far);
+	less = drive_in_town (&helped, &charge, &as_far);
+	/* 1.5 kWh, by an engine that burns 260 g for each, 745 g to the liter */
+	less += (0.6 - charge) * 1.5 * 260.0 / 745.0;
+	g_test_message ("half a pedal for 6 s: %.0f km/h, %.0f with its motor; in town %.1f and %.1f l/100 km, charge 0.60 to %.2f", slow * 3.6, fast * 3.6,
+	                burnt / far * 1e5, less / as_far * 1e5, charge);
+	g_assert_cmpfloat (fast, >, 1.1 * slow);
+	g_assert_cmpfloat_with_epsilon (as_far, far, 0.05 * far);
+	g_assert_cmpfloat (less / as_far, <, 0.97 * burnt / far);
+	g_assert_cmpfloat (charge, >, 0.3);
+}
+
 /* Anything a driver can do, for minutes: it stays in the world. */
 static void
 test_wild (void)
@@ -1213,5 +1432,7 @@ main (int    argc,
 	g_test_add_func ("/motor-vehicle/wild", test_wild);
 	g_test_add_func ("/motor-vehicle/detach", test_detach);
 
+	g_test_add_func ("/motor-vehicle/electric", test_electric);
+	g_test_add_func ("/motor-vehicle/hybrid", test_hybrid);
 	return g_test_run ();
 }

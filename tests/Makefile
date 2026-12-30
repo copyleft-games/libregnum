@@ -287,6 +287,7 @@ TEST_SOURCES := \
 	test-control-level.c \
 	test-power-recipes.c \
 	test-vehicle-recipes.c \
+	test-traction.c \
 	test-electric-heat.c \
 	test-electric-water.c \
 	test-shock.c \

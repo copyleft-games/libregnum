@@ -120,6 +120,7 @@ enum
 	PROP_RPM,
 	PROP_GEAR,
 	PROP_FUEL,
+	PROP_CHARGE,
 	PROP_WHEEL_ANGLE,
 	N_PROPS
 };
@@ -963,6 +964,9 @@ lrg_motor_vehicle_component_get_property (GObject    *object,
 	case PROP_FUEL:
 		g_value_set_float (value, (gfloat) now.fuel);
 		break;
+	case PROP_CHARGE:
+		g_value_set_float (value, (gfloat) now.charge);
+		break;
 	case PROP_WHEEL_ANGLE:
 		g_value_set_float (value, self->wheel_angle);
 		break;
@@ -1199,6 +1203,14 @@ lrg_motor_vehicle_component_class_init (LrgMotorVehicleComponentClass *klass)
 	 * Since: 0.46
 	 */
 	properties[PROP_FUEL] = g_param_spec_float ("fuel", NULL, "In the tank (l)", 0.0f, G_MAXFLOAT, 0.0f, ro);
+	/**
+	 * LrgMotorVehicleComponent:charge:
+	 *
+	 * Of the battery that drives an electric car or a hybrid, 0 to 1.
+	 *
+	 * Since: 0.46
+	 */
+	properties[PROP_CHARGE] = g_param_spec_float ("charge", NULL, "Battery that drives it", 0.0f, 1.0f, 0.0f, ro);
 	/**
 	 * LrgMotorVehicleComponent:wheel-angle:
 	 *

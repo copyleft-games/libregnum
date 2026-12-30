@@ -114,7 +114,7 @@ In the cost of a [[file:vehicle.org::#auto-vehicle-cost][vehicle]]: the shafts a
 :END:
 - Shafts do not twist. A long one of a truck winds up and lets go in reality.
 - A =coupling= closes with the pedal and with 5 rad/s of slip: a guess.
-- Only engines that burn fuel. Motors at the wheels, hybrids and electric cars are not there yet.
+- One [[file:electric-drive.org][electric motor]] in the place of the engine or beside it; none at single wheels or for each axle.
 - No separate lock for a pair of rear axles: =centre_split= locks all axles at once.
 
 ** Troubleshooting

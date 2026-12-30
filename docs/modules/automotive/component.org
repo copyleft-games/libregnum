@@ -66,6 +66,7 @@ drive (LrgWorld3D *world)
 | =rpm= | 1/min | read only | of the engine |
 | =gear= | | read only | 0 neutral, less than 0 reverse |
 | =fuel= | l | read only | in the tank |
+| =charge= | 0 to 1 | read only | of the battery that drives an electric car or a hybrid |
 | =wheel-angle= | degrees | read only | how far the steering wheel in the driver's hands is turned, to the right when positive |
 
 For everything else ask the vehicle itself: =lrg_motor_vehicle_component_get_vehicle()= gives the =LrgMotorVehicle= with its wheels, gearbox and readings. Do not call =lrg_motor_vehicle_set_controls()= on it: the component does that before each step with its own properties. =lrg_motor_vehicle_component_set_def()= takes an =LrgMotorVehicleDef= that you made without a file, and =_get_def()= gives the one in use.

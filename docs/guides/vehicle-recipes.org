@@ -36,6 +36,45 @@ axles:
   - {along: -1.32, tire: 205/55R16}
 #+end_src
 
+*** An electric car
+:PROPERTIES:
+:CUSTOM_ID: recipe-electric
+:END:
+=motor= in the place of =engine=, and the =ratio= of the driven axle is its only gear. The battery lies in the floor: heavy, and low. 0 to 100 km/h in 7.7 s, back to a stand in 45 m, and at a steady 100 km/h it takes 17 kWh for 100 km, so 350 km with a full battery. See [[file:../modules/automotive/electric-drive.org][Electric drive]].
+
+#+begin_src yaml
+version: 1
+name: Electric car
+mass: 1780
+center: [-0.08, 0.46, 0]
+transverse: true
+drag_area: 0.56
+motor: {peak_torque: 310, peak_power: 150, limit_rpm: 16000, battery: 60}
+axles:
+  - {along: 1.38, tire: 215/55R17}
+  - {along: -1.38, tire: 215/55R17, driven: true, ratio: 9.2}
+#+end_src
+
+*** A hybrid
+:PROPERTIES:
+:CUSTOM_ID: recipe-hybrid
+:END:
+The family car with a =motor= beside its engine and 80 kg more. 0 to 100 km/h in 7.6 s, and not in 8.9 s.
+
+#+begin_src yaml
+version: 1
+name: Hybrid
+mass: 1400
+center: [0.20, 0.54, 0]
+transverse: true
+engine: {displacement: 1.5, peak_torque: [250, 1800], peak_power: [110, 5500]}
+motor: {peak_torque: 160, peak_power: 40, limit_rpm: 9000, battery: 1.5}
+gearbox: {kind: automatic}
+axles:
+  - {along: 1.32, tire: 205/55R16, driven: true}
+  - {along: -1.32, tire: 205/55R16}
+#+end_src
+
 *** A sports car
 :PROPERTIES:
 :CUSTOM_ID: recipe-sports

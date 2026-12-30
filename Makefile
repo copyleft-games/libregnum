@@ -726,6 +726,7 @@ PUBLIC_HEADERS := \
 	src/machine/lrg-motor-component.h \
 	src/automotive/lrg-suspension.h \
 	src/automotive/lrg-combustion.h \
+	src/automotive/lrg-traction.h \
 	src/automotive/lrg-gearbox.h \
 	src/automotive/lrg-tire.h \
 	src/automotive/lrg-drive-aids.h \
@@ -2072,6 +2073,7 @@ SOURCES := \
 	src/machine/lrg-motor-component.c \
 	src/automotive/lrg-suspension.c \
 	src/automotive/lrg-combustion.c \
+	src/automotive/lrg-traction.c \
 	src/automotive/lrg-gearbox.c \
 	src/automotive/lrg-tire.c \
 	src/automotive/lrg-drive-aids.c \

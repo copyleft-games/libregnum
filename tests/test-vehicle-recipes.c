@@ -201,6 +201,49 @@ test_family (void)
 	end (drive);
 }
 
+/* As quick as its watts say; and how far it goes at a steady 100 km/h. */
+static void
+test_electric (void)
+{
+	Drive          *drive = begin ("recipe-electric", 0.0);
+	const gdouble   quick = sprint (drive, 100.0, 40.0);
+	gdouble         watts = 0.0, needs;
+	gdouble         far;
+	LrgMotorReading now;
+	guint           i;
+
+	for (i = 0; i < 900; i++)
+	{
+		lrg_motor_vehicle_read (drive->car, &now);
+		(void) go (drive, CLAMP ((27.78 - now.speed) * 0.2 + 0.08, 0.0, 1.0), 0.0);
+		watts += i >= 600 ? now.battery_power / 300.0 : 0.0;
+	}
+	g_assert_cmpfloat_with_epsilon (now.speed, 27.78, 0.8);
+	needs = watts / now.speed * 1e5 / 3.6e6;
+	far = stop (drive);
+	TELL ("0 to 100 km/h in %.1f s, stops from it in %.0f m, takes %.1f kWh for 100 km at 100 km/h", quick, far, needs);
+	g_assert_cmpfloat (quick, >, 6.0);
+	g_assert_cmpfloat (quick, <, 9.0);
+	g_assert_cmpfloat (far, <, 48.0);
+	g_assert_cmpfloat (needs, >, 11.0);
+	g_assert_cmpfloat (needs, <, 19.0);
+	end (drive);
+}
+
+static void
+test_hybrid (void)
+{
+	Drive        *drive = begin ("recipe-hybrid", 0.0);
+	Drive        *plain = begin ("recipe-family", 0.0);
+	const gdouble quick = sprint (drive, 100.0, 40.0);
+	const gdouble slow = sprint (plain, 100.0, 40.0);
+
+	TELL ("0 to 100 km/h in %.1f s, and without its motor in %.1f s", quick, slow);
+	g_assert_cmpfloat (quick, <, slow - 0.8);
+	end (plain);
+	end (drive);
+}
+
 static void
 test_sports (void)
 {
@@ -460,6 +503,8 @@ main (int   argc,
 	if (!lrg_engine_startup (lrg_engine_get_default (), NULL))
 		return 1;
 	g_test_add_func ("/vehicle-recipes/family", test_family);
+	g_test_add_func ("/vehicle-recipes/electric", test_electric);
+	g_test_add_func ("/vehicle-recipes/hybrid", test_hybrid);
 	g_test_add_func ("/vehicle-recipes/sports", test_sports);
 	g_test_add_func ("/vehicle-recipes/drift", test_drift);
 	g_test_add_func ("/vehicle-recipes/awd", test_awd);
