@@ -143,6 +143,8 @@ GType lrg_motor_split_get_type (void) G_GNUC_CONST;
  * @LRG_MOTOR_POWER_ELECTRIC: an electric motor in its place, and one fixed gear
  * @LRG_MOTOR_POWER_HYBRID: an engine, and an electric motor on the shaft into the gearbox
  *   that helps it and brakes the car into a battery
+ * @LRG_MOTOR_POWER_NONE: nothing: a trailer.  It never starts; its ignition says whether it
+ *   gets current and air from what pulls it. Since 0.49
  *
  * What drives a vehicle.
  *
@@ -152,7 +154,8 @@ typedef enum
 {
 	LRG_MOTOR_POWER_COMBUSTION,
 	LRG_MOTOR_POWER_ELECTRIC,
-	LRG_MOTOR_POWER_HYBRID
+	LRG_MOTOR_POWER_HYBRID,
+	LRG_MOTOR_POWER_NONE
 } LrgMotorPower;
 
 #define LRG_TYPE_MOTOR_POWER (lrg_motor_power_get_type ())
@@ -207,6 +210,9 @@ struct _LrgMotorSharing
  * @ratio: turns of its shaft for one of its wheels
  * @sharing: between its wheels
  * @roll_centre: m above the ground where its arms hold the body against leaning
+ * @housing: m, how thick what is in its middle is, from the axis down: the differential, or
+ *   the bare tube.  It rubs on rocks and hangs up in deep ruts.  0: nothing is there, as at
+ *   first.  Since 0.49
  * @paired: whether it shares its springs with the axle after it, on a walking beam
  *
  * An axle and its wheels.
@@ -230,6 +236,7 @@ struct _LrgMotorAxleSpec
 	LrgMotorSharing   sharing;
 	gdouble           roll_centre;
 	gboolean          paired;
+	gdouble           housing;
 };
 
 /**
@@ -477,6 +484,31 @@ gboolean lrg_motor_vehicle_spec_fit (LrgMotorVehicleSpec  *spec,
                                      gdouble               ahead,
                                      gdouble               hertz,
                                      GError              **error);
+
+/**
+ * lrg_motor_vehicle_spec_fit_towed:
+ * @spec: (inout): a trailer
+ * @mass: kg, all together
+ * @ahead: m that its balance point is ahead of the origin
+ * @hitch: m that its hitch is ahead of the origin
+ * @hertz: how often each axle swings in a second; 0: leaves the springs as they are
+ * @error: (nullable): return location for a #GError
+ *
+ * As lrg_motor_vehicle_spec_fit() for what rests on the vehicle ahead with a part of its
+ * weight: a trailer with one axle, or a semi-trailer with all of them at its end.  Its axles
+ * bear alike.
+ *
+ * Returns: %FALSE when it would not stand; nothing is changed then
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_spec_fit_towed (LrgMotorVehicleSpec  *spec,
+                                           gdouble               mass,
+                                           gdouble               ahead,
+                                           gdouble               hitch,
+                                           gdouble               hertz,
+                                           GError              **error);
 
 /**
  * lrg_motor_vehicle_spec_check:
@@ -913,6 +945,92 @@ void lrg_motor_vehicle_set_feelers (LrgMotorVehicle *self,
 LRG_AVAILABLE_IN_ALL
 void lrg_motor_vehicle_set_wind (LrgMotorVehicle *self,
                                  const gfloat    *wind);
+
+/**
+ * lrg_motor_vehicle_set_feels_others:
+ * @self: an #LrgMotorVehicle
+ * @feels: whether it counts what others do to its body; it does not at first
+ *
+ * For a vehicle that something hangs on, lies on, or that lies on something itself: a
+ * trailer, a cargo, a rope, a rock under its floor.  The world works these out after the
+ * vehicle, and without this its tires do not know of them until later: it would creep with
+ * its brakes on.  With it a vehicle counts in its own steps what steadily pushed its body in
+ * the last two steps of the world.  coupling3d and winch components switch it on.  It is in
+ * the state of the vehicle, and one without it keeps every bit.
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_set_feels_others (LrgMotorVehicle *self,
+                                         gboolean         feels);
+
+/**
+ * lrg_motor_vehicle_get_feels_others:
+ * @self: an #LrgMotorVehicle
+ *
+ * Returns: whether it counts what others do to its body
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_motor_vehicle_get_feels_others (LrgMotorVehicle *self);
+
+/**
+ * lrg_motor_vehicle_get_housing_load:
+ * @self: an #LrgMotorVehicle
+ * @axle: which axle
+ *
+ * Returns: N with which the middle of that axle lies on the ground; 0 when it is free, or
+ *   has no housing
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_motor_vehicle_get_housing_load (LrgMotorVehicle *self,
+                                            guint            axle);
+
+/**
+ * lrg_motor_vehicle_bend_wheel:
+ * @self: an #LrgMotorVehicle
+ * @axle: from the front
+ * @side: 0 left, 1 right
+ * @place: (array fixed-size=3) (nullable): m by which its mount has moved ahead, up and to
+ *   the right, up to 2 each; %NULL: it is where it belongs
+ * @camber: rad by which its top leans further out, up to 0.8
+ * @toe: rad by which it points further in, up to 0.8
+ *
+ * A mount that is bent: the vehicle pulls to a side and wears that tire.  Zeros mend it.
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_bend_wheel (LrgMotorVehicle *self,
+                                   guint            axle,
+                                   guint            side,
+                                   const gdouble   *place,
+                                   gdouble          camber,
+                                   gdouble          toe);
+
+/**
+ * lrg_motor_vehicle_get_bent:
+ * @self: an #LrgMotorVehicle
+ * @axle: from the front
+ * @side: 0 left, 1 right
+ * @place: (out caller-allocates) (array fixed-size=3) (optional): m
+ * @camber: (out) (optional): rad
+ * @toe: (out) (optional): rad
+ *
+ * Reads what lrg_motor_vehicle_bend_wheel() has set.
+ *
+ * Since: 0.49
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_motor_vehicle_get_bent (LrgMotorVehicle *self,
+                                 guint            axle,
+                                 guint            side,
+                                 gdouble         *place,
+                                 gdouble         *camber,
+                                 gdouble         *toe);
 
 /**
  * lrg_motor_vehicle_get_wheel:

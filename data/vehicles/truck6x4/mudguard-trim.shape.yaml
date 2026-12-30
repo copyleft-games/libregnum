@@ -1,0 +1,52 @@
+# mudguard-trim.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The rubber lips of the mudguards, their inside, and the bowls of the lamps.
+version: 1
+shape:
+  type: union
+  location: [0, -0.15, 0]
+  children:
+    - type: mirror
+      axis: z
+      color: [0.032, 0.032, 0.034]
+      children:
+        - type: intersect
+          children:
+            - type: subtract
+              children:
+                - type: cylinder
+                  radius: 0.693
+                  height: 0.068
+                  round: 0.01
+                  location: [2.4, 0.715, 1.217]
+                  rotation: [1.5708, 0, 0]
+                - {type: cylinder, radius: 0.655, height: 0.4, location: [2.4, 0.715, 1.217], rotation: [1.5708, 0, 0]}
+            - {type: plane, normal: [0, -1, 0], offset: -0.965}
+        - type: intersect
+          children:
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 0.669, height: 0.62, location: [2.4, 0.715, 0.915], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.653, height: 0.8, location: [2.4, 0.715, 0.915], rotation: [1.5708, 0, 0]}
+            - {type: plane, normal: [0, -1, 0], offset: -0.985}
+        - type: subtract
+          children:
+            - {type: box, size: [0.13, 0.215, 0.42], round: 0.018, location: [3.225, 1.18, 0.94]}
+            - {type: cylinder, radius: 0.0865, height: 0.3, location: [3.24, 1.198, 0.838], rotation: [0, 0, 1.5708]}
+            - {type: cylinder, radius: 0.0865, height: 0.3, location: [3.24, 1.198, 1.028], rotation: [0, 0, 1.5708]}
+            - {type: box, size: [0.09, 0.022, 0.355], round: 0.006, location: [3.285, 1.092, 0.933]}
+            - {type: box, size: [0.09, 0.15, 0.024], round: 0.006, location: [3.285, 1.205, 1.134]}
+        - type: union
+          color: [0.66, 0.67, 0.69]
+          children:
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 0.0868, height: 0.08, location: [3.225, 1.198, 0.838], rotation: [0, 0, 1.5708]}
+                - {type: round-cone, from: [3.2, 1.198, 0.838], to: [3.275, 1.198, 0.838], radius: 0.044, radius2: 0.088}
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 0.0868, height: 0.08, location: [3.225, 1.198, 1.028], rotation: [0, 0, 1.5708]}
+                - {type: round-cone, from: [3.2, 1.198, 1.028], to: [3.275, 1.198, 1.028], radius: 0.044, radius2: 0.088}

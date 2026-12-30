@@ -39,6 +39,9 @@
 #include "../replay/lrg-sim-stateful.h"
 
 #define STATE_VERSION 1u
+/* m and rad: more is no wheel of this vehicle any more */
+#define MOST_BENT    2.0
+#define MOST_TWISTED 0.8
 
 /* s: the longest step that springs and tires of a truck bear with room to spare */
 #define SOIL_LEAN (0.01)       /* m that a wheel moves until soil holds against it; a guess */
@@ -55,6 +58,15 @@
 /* m that the axis a wheel is steered about meets the ground ahead of it; common cars have
  * 10 to 40 mm */
 #define TRAIL 0.02
+
+/* The middle of an axle on the ground: N/m that it is hard with, how much of a swing it
+ * swallows, what steel rubs with on rock and in soil, and m that it moves until that holds.
+ * All are guesses; the soil itself is that of the ground */
+#define HOUSING_HARD   2.0e6
+#define HOUSING_SWALLOWS 1.5e4
+#define HOUSING_ROCK   0.5
+#define HOUSING_SOIL   0.8
+#define HOUSING_LEAN   0.01
 
 #define SIDES 2
 #define FEELERS_ALONG 5
@@ -91,14 +103,31 @@ typedef struct
 	Under         under;
 	LrgGroundTrack track;          /* what it remembers of soil */
 	gdouble       leans;           /* m that it is pushed against soil, -SOIL_LEAN to that */
+	gdouble       bent[5];         /* m that its mount has moved ahead, up and right; rad of camber and toe */
 	gdouble       slid[2];         /* m that its tread went over soil in this step */
 	LrgMotorWheel now;
 } Wheel;
+
+/* what is in the middle of an axle, and the ground under it for one step of the world */
+typedef struct
+{
+	gboolean        near;
+	gdouble         point[3];
+	gdouble         normal[3];
+	gdouble         moves[3];
+	guint           body;
+	LrgGroundSoil   soil;
+	gboolean        in_soil;
+	gdouble         leans[2];      /* m ahead and to the right that it is pushed against what holds it */
+	gdouble         push[3];       /* N s that the ground has from it in this step */
+	gdouble         load;          /* N */
+} Housing;
 
 typedef struct
 {
 	LrgSuspension      *suspension;
 	LrgSuspensionOutput did;
+	Housing             housing;
 	Wheel               wheels[SIDES];
 	gdouble             twins;     /* tires on a side */
 	gdouble             mass;      /* kg of one wheel with what travels with it */
@@ -126,7 +155,20 @@ typedef struct
 	gdouble torque[3];
 	gdouble faster[3];             /* m/s2 and rad/s2 of the one before */
 	gdouble turns_faster[3];
+	gdouble held[3];               /* m/s2 and rad/s2 that others give it, see feel_others() */
+	gdouble turned[3];
 } Body;
+
+/* What others did to the body, for a vehicle that is asked to count it */
+typedef struct
+{
+	gboolean on;
+	gboolean knows;                /* whether speed and spin below are those of the step before */
+	gdouble  speed[3];             /* that the body would have now if there were nobody else */
+	gdouble  spin[3];
+	gdouble  last[2][3];           /* m/s2 of the last step and of the one before, */
+	gdouble  turns[2][3];          /* and rad/s2 */
+} Others;
 
 struct _LrgMotorVehicle
 {
@@ -170,6 +212,7 @@ struct _LrgMotorVehicle
 	gdouble             battery_load;     /* W, and by who takes from the drive battery besides its motors */
 	gdouble             faster[3], turns_faster[3];
 	gdouble             wind[3];
+	Others              others;
 
 	guint               along, across;
 	guint32             layers;
@@ -243,6 +286,7 @@ lrg_motor_power_get_type (void)
 			{ LRG_MOTOR_POWER_COMBUSTION, "LRG_MOTOR_POWER_COMBUSTION", "combustion" },
 			{ LRG_MOTOR_POWER_ELECTRIC, "LRG_MOTOR_POWER_ELECTRIC", "electric" },
 			{ LRG_MOTOR_POWER_HYBRID, "LRG_MOTOR_POWER_HYBRID", "hybrid" },
+			{ LRG_MOTOR_POWER_NONE, "LRG_MOTOR_POWER_NONE", "none" },
 			{ 0, NULL, NULL }
 		};
 
@@ -402,6 +446,81 @@ lrg_motor_vehicle_spec_init (LrgMotorVehicleSpec *spec)
 	(void) lrg_motor_vehicle_spec_fit (spec, 1300.0, 0.26, 1.3, NULL);
 }
 
+/* The springs of one axle, for the N that one side of it bears */
+static gboolean
+fit_axle (const LrgMotorAxleSpec  *axle,
+          guint                    i,
+          gdouble                  bears,
+          gdouble                  mass,
+          gdouble                  ahead,
+          gdouble                  hertz,
+          LrgSuspensionSpec       *fit,
+          GError                 **error)
+{
+	const gdouble load = bears - axle->suspension.wheel_mass * 9.80665;
+
+	if (!(load > 0.0))
+	{
+		g_set_error (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_BALANCE,
+		             "A vehicle of %.0f kg with its balance point %.2f m ahead does not stand on axle %u", mass, ahead, i);
+		return FALSE;
+	}
+	*fit = axle->suspension;
+	if (hertz > 0.0)
+	{
+		LrgSuspensionSpec by;
+
+		if (!lrg_suspension_spec_init (&by, fit->kind, load, hertz))
+		{
+			g_set_error (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_VALUE, "There are no springs for %.0f N on axle %u", load, i);
+			return FALSE;
+		}
+		fit->rate = by.rate;
+		fit->bump = by.bump;
+		fit->rebound = by.rebound;
+		fit->anti_roll = by.anti_roll;
+	}
+	fit->load = load;
+	return TRUE;
+}
+
+gboolean
+lrg_motor_vehicle_spec_fit_towed (LrgMotorVehicleSpec  *spec,
+                                  gdouble               mass,
+                                  gdouble               ahead,
+                                  gdouble               hitch,
+                                  gdouble               hertz,
+                                  GError              **error)
+{
+	LrgSuspensionSpec fits[LRG_MOTOR_VEHICLE_AXLES];
+	gdouble           middle = 0.0, bears;
+	guint             i;
+
+	g_return_val_if_fail (spec != NULL, FALSE);
+
+	if (!(mass > 0.0 && mass <= 1e6) || !isfinite (ahead) || !isfinite (hitch) || !(hertz >= 0.0 && hertz <= 20.0) || spec->n_axles < 1 || spec->n_axles > LRG_MOTOR_VEHICLE_AXLES)
+	{
+		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_VALUE, "A trailer cannot be fitted to such numbers");
+		return FALSE;
+	}
+	for (i = 0; i < spec->n_axles; i++)
+		middle += spec->axles[i].along / spec->n_axles;
+	/* a beam on the hitch and on the middle of its axles, which share alike */
+	if (!(hitch > middle + 0.1) || !(ahead < hitch))
+	{
+		g_set_error (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_BALANCE,
+		             "A trailer has its hitch ahead of its axles and of its load: %.2f m, %.2f m and %.2f m", hitch, middle, ahead);
+		return FALSE;
+	}
+	bears = 0.5 * mass * 9.80665 * (hitch - ahead) / (hitch - middle) / spec->n_axles;
+	for (i = 0; i < spec->n_axles; i++)
+		if (!fit_axle (&spec->axles[i], i, bears, mass, ahead, hertz, &fits[i], error))
+			return FALSE;
+	for (i = 0; i < spec->n_axles; i++)
+		spec->axles[i].suspension = fits[i];
+	return TRUE;
+}
+
 gboolean
 lrg_motor_vehicle_spec_fit (LrgMotorVehicleSpec  *spec,
                             gdouble               mass,
@@ -437,38 +556,18 @@ lrg_motor_vehicle_spec_fit (LrgMotorVehicleSpec  *spec,
 	level = det > 1e-9 ? (weight * xx - moment * x) / det : weight / n;
 	tilt = det > 1e-9 ? (n * moment - x * weight) / det : 0.0;
 	for (i = 0; i < spec->n_axles; i++)
-	{
-		const LrgMotorAxleSpec *axle = &spec->axles[i];
-		LrgSuspensionSpec      *fit = &fits[i];
-		const gdouble           bears = 0.5 * (level + tilt * axle->along);
-		const gdouble           load = bears - axle->suspension.wheel_mass * g;
-
-		if (!(load > 0.0))
-		{
-			g_set_error (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_BALANCE,
-			             "A vehicle of %.0f kg with its balance point %.2f m ahead does not stand on axle %u", mass, ahead, i);
+		if (!fit_axle (&spec->axles[i], i, 0.5 * (level + tilt * spec->axles[i].along), mass, ahead, hertz, &fits[i], error))
 			return FALSE;
-		}
-		*fit = axle->suspension;
-		if (hertz > 0.0)
-		{
-			LrgSuspensionSpec by;
-
-			if (!lrg_suspension_spec_init (&by, fit->kind, load, hertz))
-			{
-				g_set_error (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_VALUE, "There are no springs for %.0f N on axle %u", load, i);
-				return FALSE;
-			}
-			fit->rate = by.rate;
-			fit->bump = by.bump;
-			fit->rebound = by.rebound;
-			fit->anti_roll = by.anti_roll;
-		}
-		fit->load = load;
-	}
 	for (i = 0; i < spec->n_axles; i++)
 		spec->axles[i].suspension = fits[i];
 	return TRUE;
+}
+
+/* An electric motor with its battery, by itself or beside an engine. */
+static gboolean
+has_motor (const LrgMotorVehicleSpec *spec)
+{
+	return spec->power == LRG_MOTOR_POWER_ELECTRIC || spec->power == LRG_MOTOR_POWER_HYBRID;
 }
 
 static gboolean
@@ -513,6 +612,8 @@ find_wrong_axle (const LrgMotorAxleSpec *axle)
 		return "sharing";
 	if (!is_between (axle->roll_centre, -1.0, 3.0))
 		return "roll_centre";
+	if (!is_between (axle->housing, 0.0, 1.0))
+		return "housing";
 	return NULL;
 }
 
@@ -570,7 +671,7 @@ lrg_motor_vehicle_spec_check (const LrgMotorVehicleSpec  *spec,
 	}
 	if (!lrg_combustion_spec_check (&spec->engine, error) || !lrg_gearbox_spec_check (&spec->gearbox, error))
 		return FALSE;
-	if (spec->power == LRG_MOTOR_POWER_COMBUSTION)
+	if (spec->power == LRG_MOTOR_POWER_COMBUSTION || spec->power == LRG_MOTOR_POWER_NONE)
 		return TRUE;
 	/* a motor needs no clutch, and an engine cannot do without */
 	if (spec->power > LRG_MOTOR_POWER_HYBRID || (spec->power == LRG_MOTOR_POWER_ELECTRIC) != (spec->gearbox.kind == LRG_GEARBOX_KIND_SINGLE))
@@ -793,7 +894,7 @@ lrg_motor_vehicle_new (const LrgMotorVehicleSpec  *spec,
 	self->spec = *spec;
 	self->n_axles = spec->n_axles;
 	self->fuel = spec->tank;
-	self->charge = spec->power != LRG_MOTOR_POWER_COMBUSTION ? 1.0 : 0.0;
+	self->charge = has_motor (spec) ? 1.0 : 0.0;
 	self->centre_locked = spec->centre.kind == LRG_MOTOR_SPLIT_LOCKED;
 	self->engine = lrg_combustion_new (&spec->engine, error);
 	if (self->engine == NULL)
@@ -991,6 +1092,9 @@ feel_ground (LrgMotorVehicle *self,
 				from[m] = (gfloat) start[m];
 			if (!lrg_dynamics_world_raycast (self->world, from, down, (gfloat) (1.8 * radius + reach), self->layers, self->body, &hit))
 				continue;
+			/* that place is within a wall */
+			if (!(hit.fraction > 0.0f))
+				continue;
 			in = feel_hit (&hit, hub, radius, way, &faces[k]);
 			/* the side of a wall is no ground */
 			if (!isfinite (in) || dot (way, up) < 0.05)
@@ -1086,6 +1190,177 @@ feel_ground (LrgMotorVehicle *self,
 }
 
 /* ==========================================================================
+ * The underside of an axle
+ * ========================================================================== */
+
+/* where the middle of an axle is, from the balance point; that of an independent one is
+ * bolted to the body */
+static void
+find_housing (LrgMotorVehicle *self,
+              const Body      *body,
+              guint            i,
+              gdouble         *arm)
+{
+	const LrgMotorAxleSpec *spec = &self->spec.axles[i];
+	const Axle             *axle = &self->axles[i];
+	const gboolean          solid = spec->suspension.kind == LRG_SUSPENSION_KIND_SOLID;
+
+	find_arm (body, spec->along, spec->height + (solid ? 0.5 * (axle->did.height[0] + axle->did.height[1]) : 0.0), 0.0, arm);
+}
+
+static void
+feel_housing (LrgMotorVehicle *self,
+              const Body      *body,
+              guint            i,
+              gdouble          dt)
+{
+	Housing       *housing = &self->axles[i].housing;
+	const gdouble  radius = self->spec.axles[i].housing;
+	LrgMotorGround what;
+	LrgSolverBody  other;
+	LrgRayHit      hit;
+	gdouble        arm[3];
+	gfloat         from[3], down[3];
+	guint          m;
+
+	housing->near = housing->in_soil = FALSE;
+	memset (housing->push, 0, sizeof housing->push);
+	memset (housing->moves, 0, sizeof housing->moves);
+	find_housing (self, body, i, arm);
+	for (m = 0; m < 3; m++)
+	{
+		from[m] = (gfloat) (body->place[m] + arm[m] + body->axes[1][m] * radius);
+		down[m] = (gfloat) -body->axes[1][m];
+	}
+	if (!lrg_dynamics_world_raycast (self->world, from, down, (gfloat) (2.0 * radius + 0.05 + dt * sqrt (dot (body->speed, body->speed))), self->layers, self->body, &hit) ||
+	    !(hit.fraction > 0.0f))
+		return;
+	housing->near = TRUE;
+	housing->body = hit.body;
+	for (m = 0; m < 3; m++)
+	{
+		housing->point[m] = hit.point[m];
+		housing->normal[m] = hit.normal[m];
+	}
+	if (hit.body != G_MAXUINT && lrg_dynamics_world_get_solver_body (self->world, hit.body, &other, NULL))
+	{
+		gdouble turns[3];
+
+		for (m = 0; m < 3; m++)
+		{
+			arm[m] = housing->point[m] - other.position[m];
+			turns[m] = other.angular_velocity[m];
+		}
+		cross (turns, arm, housing->moves);
+		for (m = 0; m < 3; m++)
+			housing->moves[m] += other.linear_velocity[m];
+	}
+	if (self->ground == NULL)
+		return;
+	memset (&what, 0, sizeof what);
+	what.friction = 1.0;
+	self->ground (self, &hit, &what, self->ground_data);
+	if (LRG_IS_GROUND (what.soil))
+	{
+		guint soil = 0, k;
+
+		/* that of its wheels: nothing but a wheel is told which lies where */
+		for (k = 0; k < SIDES; k++)
+			if (self->axles[i].wheels[k].under.stands.load > 0.0)
+				soil = self->axles[i].wheels[k].under.stands.soil;
+		housing->in_soil = lrg_ground_get_soil (what.soil, soil, &housing->soil);
+	}
+}
+
+/* It is a ball as thick as the housing.  Rock holds it like a stiff spring; soil gives until
+ * as much of the ball is in it as it takes to bear the load, after Bekker as under a tire
+ * (docs/modules/ground), and then has to be ploughed. */
+static void
+step_housing (LrgMotorVehicle *self,
+              Body            *body,
+              guint            i,
+              gdouble          seconds)
+{
+	Axle          *axle = &self->axles[i];
+	Housing       *housing = &axle->housing;
+	const gdouble  radius = self->spec.axles[i].housing;
+	const gboolean solid = self->spec.axles[i].suspension.kind == LRG_SUSPENSION_KIND_SOLID;
+	gdouble        arm[3], goes[3], from[3], force[3] = { 0.0, 0.0, 0.0 }, ahead[3], aside[3], deep, sinks, load, most, rubs, size;
+	guint          k, m;
+
+	housing->load = 0.0;
+	if (!housing->near)
+		return;
+	find_housing (self, body, i, arm);
+	for (m = 0; m < 3; m++)
+		from[m] = body->place[m] + arm[m] - housing->point[m];
+	deep = radius - dot (from, housing->normal);
+	if (!(deep > 0.0) || deep > 3.0 * radius)
+	{
+		housing->leans[0] = housing->leans[1] = 0.0;
+		return;
+	}
+	find_speed (body, arm, goes);
+	if (solid)
+		add (goes, body->axes[1], 0.5 * (axle->did.speed[0] + axle->did.speed[1]));
+	add (goes, housing->moves, -1.0);
+	sinks = -dot (goes, housing->normal);
+	load = MAX (HOUSING_HARD * deep + HOUSING_SWALLOWS * sinks, 0.0);
+	rubs = HOUSING_ROCK;
+	if (housing->in_soil)
+	{
+		const gdouble in = MIN (deep, radius);
+		/* Pa of a plate as wide as the ball, on the circle that it cuts out of the ground */
+		const gdouble bears = (housing->soil.k_c / (2.0 * radius) + housing->soil.k_phi) * lrg_det_pow (in, housing->soil.n);
+
+		most = bears * G_PI * in * (2.0 * radius - in);
+		/* it does not spring back out of soil */
+		load = MIN (load, sinks > -0.02 ? most : most * MAX (1.0 + (sinks + 0.02) / 0.1, 0.0));
+		rubs = HOUSING_SOIL;
+	}
+	housing->load = load;
+	if (!(load > 0.0))
+		return;
+
+	cross (housing->normal, body->axes[2], ahead);
+	if (!make_unit (ahead))
+		return;
+	cross (ahead, housing->normal, aside);
+	housing->leans[0] += seconds * dot (goes, ahead);
+	housing->leans[1] += seconds * dot (goes, aside);
+	size = sqrt (housing->leans[0] * housing->leans[0] + housing->leans[1] * housing->leans[1]);
+	if (size > HOUSING_LEAN)
+	{
+		housing->leans[0] *= HOUSING_LEAN / size;
+		housing->leans[1] *= HOUSING_LEAN / size;
+	}
+	add (force, housing->normal, load);
+	{
+		/* at rest it only holds; the part by speed damps, and together they are not more */
+		gdouble holds[2];
+
+		holds[0] = housing->leans[0] / HOUSING_LEAN + SOIL_STILL * dot (goes, ahead);
+		holds[1] = housing->leans[1] / HOUSING_LEAN + SOIL_STILL * dot (goes, aside);
+		size = MAX (sqrt (holds[0] * holds[0] + holds[1] * holds[1]), 1.0);
+		add (force, ahead, -rubs * load * holds[0] / size);
+		add (force, aside, -rubs * load * holds[1] / size);
+	}
+	add (housing->push, force, -seconds);
+	if (!solid)
+	{
+		push_body (body, arm, force);
+		return;
+	}
+	/* an axle that is lifted in its middle lifts both wheels, and its springs the body */
+	for (k = 0; k < SIDES; k++)
+	{
+		axle->wheels[k].push += 0.5 * dot (force, body->axes[1]);
+		axle->wheels[k].flat[0] += 0.5 * dot (force, body->axes[0]);
+		axle->wheels[k].flat[1] += 0.5 * dot (force, body->axes[2]);
+	}
+}
+
+/* ==========================================================================
  * Steering
  * ========================================================================== */
 
@@ -1140,11 +1415,12 @@ find_place (LrgMotorVehicle *self,
 	const Axle             *axle = &self->axles[i];
 	const gdouble           sign = side == 0 ? -1.0 : 1.0;
 	/* both count to the middle: that is to the right of the left wheel */
-	const gdouble           points = axle->wheels[side].angle - sign * axle->did.toe[side];
-	const gdouble           leans = sign * axle->did.camber[side];
+	const gdouble          *bent = axle->wheels[side].bent;
+	const gdouble           points = axle->wheels[side].angle - sign * (axle->did.toe[side] + bent[4]);
+	const gdouble           leans = sign * (axle->did.camber[side] + bent[3]);
 	guint                   k;
 
-	find_arm (body, spec->along, spec->height + axle->did.height[side], sign * 0.5 * spec->suspension.track, place->arm);
+	find_arm (body, spec->along + bent[0], spec->height + axle->did.height[side] + bent[1], sign * 0.5 * spec->suspension.track + bent[2], place->arm);
 	for (k = 0; k < 3; k++)
 		place->hub[k] = body->place[k] + place->arm[k];
 	/* right, turned to where it points, and down as its top leans to the right */
@@ -1292,7 +1568,7 @@ share_brakes (LrgMotorVehicle *self,
 	guint                  i;
 
 	*left = 1.0;
-	if (self->spec.power == LRG_MOTOR_POWER_COMBUSTION || !(self->controls.brake > 0.0) || self->gearbox_did.gears < 1.0 || !self->controls.ignition)
+	if (!has_motor (&self->spec) || !(self->controls.brake > 0.0) || self->gearbox_did.gears < 1.0 || !self->controls.ignition)
 		return 0.0;
 	for (i = 0; i < 2 * self->n_axles; i++)
 		if (self->aided.share[i] < 1.0 || self->aided.more[i] > 0.0)
@@ -1565,6 +1841,8 @@ step_inner (LrgMotorVehicle *self,
 			if (wheel->now.on_ground)
 				add (body->torque, turned, 1.0);
 		}
+		if (self->spec.axles[i].housing > 0.0)
+			step_housing (self, body, i, seconds);
 	}
 
 	/* shafts, and what they do to the wheels */
@@ -1721,6 +1999,11 @@ step_inner (LrgMotorVehicle *self,
 	{
 		body->faster[m] = body->force[m] * body->light + body->gravity[m];
 		body->turns_faster[m] = body->slack[3 * m] * body->torque[0] + body->slack[3 * m + 1] * body->torque[1] + body->slack[3 * m + 2] * body->torque[2];
+	}
+	if (self->others.on)
+	{
+		add (body->faster, body->held, 1.0);
+		add (body->turns_faster, body->turned, 1.0);
 	}
 	for (m = 0; m < 3; m++)
 	{
@@ -1894,6 +2177,75 @@ press_soil (Wheel   *wheel,
 	wheel->now.thrown = wheel->track.thrown;
 }
 
+/* What a trailer, a cargo or a rope do to the body is worked out by the world after all steps
+ * of the vehicle.  In those it would move as if there were none, and its tires would hold
+ * against a way that it never goes: a car with a trailer would creep down a hill with its
+ * brakes on.  So it takes what it had from others in the step before, which is what its speed
+ * has become beside what it was to be.  A blow is over by then: only what both of the last
+ * two steps have counts. */
+static void
+feel_others (LrgMotorVehicle *self,
+             Body            *body,
+             gdouble          dt)
+{
+	Others *others = &self->others;
+	guint   m;
+
+	memcpy (others->last[1], others->last[0], sizeof others->last[1]);
+	memcpy (others->turns[1], others->turns[0], sizeof others->turns[1]);
+	for (m = 0; m < 3; m++)
+	{
+		const gdouble *by = &others->last[0][m], *turns = &others->turns[0][m];
+
+		others->last[0][m] = others->knows ? (body->speed[m] - others->speed[m]) / dt : 0.0;
+		others->turns[0][m] = others->knows ? (body->spin[m] - others->spin[m]) / dt : 0.0;
+		body->held[m] = *by * others->last[1][m] > 0.0 ? (fabs (*by) < fabs (others->last[1][m]) ? *by : others->last[1][m]) : 0.0;
+		body->turned[m] = *turns * others->turns[1][m] > 0.0 ? (fabs (*turns) < fabs (others->turns[1][m]) ? *turns : others->turns[1][m]) : 0.0;
+	}
+}
+
+/* What the body would be like after this step, when nobody else touched it */
+static void
+expect_speed (LrgMotorVehicle *self,
+              const Body      *body,
+              const gdouble   *speed,
+              const gdouble   *spin,
+              const gdouble   *slack,
+              const gdouble   *force,
+              const gdouble   *torque,
+              gdouble          dt)
+{
+	Others *others = &self->others;
+	guint   m;
+
+	for (m = 0; m < 3; m++)
+	{
+		others->speed[m] = speed[m] + dt * (body->gravity[m] + body->light * force[m]);
+		others->spin[m] = spin[m] + dt * (slack[3 * m] * torque[0] + slack[3 * m + 1] * torque[1] + slack[3 * m + 2] * torque[2]);
+	}
+	others->knows = TRUE;
+}
+
+static void
+push_back (LrgDynamicsWorld *world,
+           guint             body,
+           const gdouble    *by,
+           const gdouble    *where)
+{
+	LrgDynamicsBodyKind kind;
+	gfloat              push[3], at[3];
+	guint               m;
+
+	if (dot (by, by) <= 0.0 || !lrg_dynamics_world_get_body_kind (world, body, &kind, NULL) || kind != LRG_DYNAMICS_BODY_DYNAMIC)
+		return;
+	for (m = 0; m < 3; m++)
+	{
+		push[m] = (gfloat) by[m];
+		at[m] = (gfloat) where[m];
+	}
+	(void) lrg_dynamics_world_apply_impulse (world, body, push, at, NULL);
+}
+
 static void
 before_substep (LrgDynamicsWorld *world,
                 gfloat            dt,
@@ -1904,11 +2256,17 @@ before_substep (LrgDynamicsWorld *world,
 	gdouble       force[3] = { 0.0, 0.0, 0.0 }, torque[3] = { 0.0, 0.0, 0.0 }, moves, goal;
 	gfloat        push[3], turn[3];
 	gboolean      sleeps = FALSE;
-	Body          body;
+	Body          body, was;
 	guint         i, k, m;
 
 	if (!(dt > 0.0f) || (lrg_dynamics_world_get_sleeping (world, self->body, &sleeps, NULL) && sleeps) || !read_body (self, &body))
+	{
+		self->others.knows = FALSE;
 		return;
+	}
+	was = body;
+	if (self->others.on)
+		feel_others (self, &body, dt);
 
 	/* the wheel is turned as fast as arms can */
 	moves = self->spec.steer_time > 0.0 ? 2.0 * dt / self->spec.steer_time : 2.0;
@@ -1937,6 +2295,9 @@ before_substep (LrgDynamicsWorld *world,
 			wheel->slid[0] = wheel->slid[1] = 0.0;
 			wheel->now.soil = wheel->under.stands.load > 0.0 ? wheel->under.stands.soil : G_MAXUINT;
 		}
+	for (i = 0; i < self->n_axles; i++)
+		if (self->spec.axles[i].housing > 0.0)
+			feel_housing (self, &body, i, dt);
 
 	for (i = 0; i < n; i++)
 	{
@@ -1955,6 +2316,8 @@ before_substep (LrgDynamicsWorld *world,
 		self->turns_faster[m] = body.turns_faster[m];
 	}
 	lrg_dyn_world_add_quiet_force (world, self->body, push, turn);
+	if (self->others.on)
+		expect_speed (self, &body, was.speed, was.spin, was.slack, force, torque, dt);
 
 	/* the ground keeps what they did to it */
 	for (i = 0; i < self->n_axles; i++)
@@ -1963,21 +2326,19 @@ before_substep (LrgDynamicsWorld *world,
 
 	/* what moves under the wheels is pushed back */
 	for (i = 0; i < self->n_axles; i++)
+	{
+		const Housing *housing = &self->axles[i].housing;
+
 		for (k = 0; k < SIDES; k++)
 		{
-			const Under        *under = &self->axles[i].wheels[k].under;
-			LrgDynamicsBodyKind kind;
+			const Under *under = &self->axles[i].wheels[k].under;
 
-			if (!under->near || dot (under->push, under->push) <= 0.0 || !lrg_dynamics_world_get_body_kind (world, under->body, &kind, NULL) ||
-			    kind != LRG_DYNAMICS_BODY_DYNAMIC)
-				continue;
-			for (m = 0; m < 3; m++)
-			{
-				push[m] = (gfloat) under->push[m];
-				turn[m] = (gfloat) under->point[m];
-			}
-			(void) lrg_dynamics_world_apply_impulse (world, under->body, push, turn, NULL);
+			if (under->near)
+				push_back (world, under->body, under->push, under->point);
 		}
+		if (self->spec.axles[i].housing > 0.0 && housing->near)
+			push_back (world, housing->body, housing->push, housing->point);
+	}
 	tell (self, &body);
 	/* an engine that runs shakes its car awake, and what takes from the battery has to be counted */
 	(void) lrg_dynamics_world_set_allow_sleep (world, self->body, !self->engine_did.running && !self->controls.starter && !(self->spec.power == LRG_MOTOR_POWER_ELECTRIC && (self->controls.throttle > 0.0 || (self->battery_load > 0.0 && self->uses_fuel))), NULL);
@@ -2064,6 +2425,9 @@ lrg_motor_vehicle_settle (LrgMotorVehicle *self)
 	memset (self->turns_faster, 0, sizeof self->turns_faster);
 	lrg_drive_aids_reset (self->aids);
 	self->helped = 0.0;
+	self->others.knows = FALSE;
+	memset (self->others.last, 0, sizeof self->others.last);
+	memset (self->others.turns, 0, sizeof self->others.turns);
 	moves = read_body (self, &body);
 	for (i = 0; i < self->n_axles; i++)
 	{
@@ -2082,6 +2446,7 @@ lrg_motor_vehicle_settle (LrgMotorVehicle *self)
 			rolls = dot (speed, body.axes[0]) / lrg_tire_get_radius (axle->wheels[0].tire);
 		}
 		memset (&axle->did, 0, sizeof axle->did);
+		memset (&axle->housing, 0, sizeof axle->housing);
 		lrg_suspension_place (axle->suspension, 0.0, 0.0, up);
 		axle->twist = 0.0;
 		for (k = 0; k < SIDES; k++)
@@ -2121,6 +2486,8 @@ lrg_motor_vehicle_start (LrgMotorVehicle *self)
 	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), FALSE);
 
 	self->controls.ignition = TRUE;
+	if (self->spec.power == LRG_MOTOR_POWER_NONE)
+		return FALSE;
 	lrg_combustion_set_ignition (self->engine, TRUE);
 	/* a motor only needs current */
 	if (self->spec.power == LRG_MOTOR_POWER_ELECTRIC)
@@ -2156,8 +2523,11 @@ lrg_motor_vehicle_set_controls (LrgMotorVehicle        *self,
 	if (memcmp (&next, &self->controls, sizeof next) == 0)
 		return;
 	self->controls = next;
-	lrg_combustion_set_ignition (self->engine, next.ignition);
-	lrg_combustion_set_cranking (self->engine, next.starter ? self->starter_strength : 0.0);
+	if (self->spec.power != LRG_MOTOR_POWER_NONE)
+	{
+		lrg_combustion_set_ignition (self->engine, next.ignition);
+		lrg_combustion_set_cranking (self->engine, next.starter ? self->starter_strength : 0.0);
+	}
 	wake (self);
 }
 
@@ -2377,7 +2747,7 @@ lrg_motor_vehicle_set_charge (LrgMotorVehicle *self,
 {
 	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
 
-	if (self->spec.power == LRG_MOTOR_POWER_COMBUSTION)
+	if (!has_motor (&self->spec))
 		return;
 	self->charge = self->reading.charge = tame (charge, 0.0, 1.0);
 	wake (self);
@@ -2426,6 +2796,49 @@ lrg_motor_vehicle_set_wind (LrgMotorVehicle *self,
 
 	for (k = 0; k < 3; k++)
 		self->wind[k] = wind != NULL ? tame (wind[k], -200.0, 200.0) : 0.0;
+}
+
+void
+lrg_motor_vehicle_bend_wheel (LrgMotorVehicle *self,
+                              guint            axle,
+                              guint            side,
+                              const gdouble   *place,
+                              gdouble          camber,
+                              gdouble          toe)
+{
+	gdouble *bent;
+	guint    k;
+
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+	g_return_if_fail (axle < self->n_axles && side < SIDES);
+
+	bent = self->axles[axle].wheels[side].bent;
+	for (k = 0; k < 3; k++)
+		bent[k] = place != NULL ? tame (place[k], -MOST_BENT, MOST_BENT) : 0.0;
+	bent[3] = tame (camber, -MOST_TWISTED, MOST_TWISTED);
+	bent[4] = tame (toe, -MOST_TWISTED, MOST_TWISTED);
+}
+
+void
+lrg_motor_vehicle_get_bent (LrgMotorVehicle *self,
+                            guint            axle,
+                            guint            side,
+                            gdouble         *place,
+                            gdouble         *camber,
+                            gdouble         *toe)
+{
+	const gdouble *bent;
+
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+	g_return_if_fail (axle < self->n_axles && side < SIDES);
+
+	bent = self->axles[axle].wheels[side].bent;
+	if (place != NULL)
+		memcpy (place, bent, 3 * sizeof (gdouble));
+	if (camber != NULL)
+		*camber = bent[3];
+	if (toe != NULL)
+		*toe = bent[4];
 }
 
 /* ==========================================================================
@@ -2559,7 +2972,7 @@ lrg_motor_vehicle_get_motor_rpm (LrgMotorVehicle *self)
 
 	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), 0.0);
 
-	if (self->spec.power == LRG_MOTOR_POWER_COMBUSTION ||
+	if (!has_motor (&self->spec) ||
 	    !lrg_drive_train_read (self->train, self->spec.power == LRG_MOTOR_POWER_ELECTRIC ? self->crank : self->input, &shaft))
 		return 0.0;
 	return fabs (shaft.speed) * 60.0 / (2.0 * G_PI);
@@ -2605,6 +3018,35 @@ lrg_motor_vehicle_get_train (LrgMotorVehicle *self)
 	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), NULL);
 
 	return self->train;
+}
+
+void
+lrg_motor_vehicle_set_feels_others (LrgMotorVehicle *self,
+                                    gboolean         feels)
+{
+	g_return_if_fail (LRG_IS_MOTOR_VEHICLE (self));
+
+	if (self->others.on == (feels != FALSE))
+		return;
+	memset (&self->others, 0, sizeof self->others);
+	self->others.on = feels != FALSE;
+}
+
+gboolean
+lrg_motor_vehicle_get_feels_others (LrgMotorVehicle *self)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), FALSE);
+
+	return self->others.on;
+}
+
+gdouble
+lrg_motor_vehicle_get_housing_load (LrgMotorVehicle *self,
+                                    guint            axle)
+{
+	g_return_val_if_fail (LRG_IS_MOTOR_VEHICLE (self), 0.0);
+
+	return axle < self->n_axles && self->spec.axles[axle].housing > 0.0 ? self->axles[axle].housing.load : 0.0;
 }
 
 /* ==========================================================================
@@ -2687,6 +3129,53 @@ list_tracks (LrgMotorVehicle *self,
 
 #define TRACKS (LRG_MOTOR_VEHICLE_AXLES * SIDES * 5)
 
+/* Mounts that are bent: only written while one is. */
+static gboolean
+is_bent (LrgMotorVehicle *self)
+{
+	guint i, k, m;
+
+	for (i = 0; i < self->n_axles; i++)
+		for (k = 0; k < SIDES; k++)
+			for (m = 0; m < 5; m++)
+				if (self->axles[i].wheels[k].bent[m] != 0.0)
+					return TRUE;
+	return FALSE;
+}
+
+/* What it knows of others: only written while it is to feel them. */
+static guint
+list_others (LrgMotorVehicle *self,
+             gdouble        **out)
+{
+	guint n = 0, m;
+
+	for (m = 0; m < 3; m++)
+	{
+		out[n++] = &self->others.speed[m];
+		out[n++] = &self->others.spin[m];
+		out[n++] = &self->others.last[0][m];
+		out[n++] = &self->others.last[1][m];
+		out[n++] = &self->others.turns[0][m];
+		out[n++] = &self->others.turns[1][m];
+	}
+	return n;
+}
+
+#define OTHERS 18
+
+/* Axles whose middle lies on something: only written while one does. */
+static gboolean
+is_hung_up (LrgMotorVehicle *self)
+{
+	guint i;
+
+	for (i = 0; i < self->n_axles; i++)
+		if (self->axles[i].housing.leans[0] != 0.0 || self->axles[i].housing.leans[1] != 0.0)
+			return TRUE;
+	return FALSE;
+}
+
 static guint32
 get_tracks (LrgMotorVehicle *self)
 {
@@ -2714,6 +3203,10 @@ get_switches (LrgMotorVehicle *self)
 	for (i = 0; i < self->n_axles; i++)
 		bits |= self->axles[i].locked ? 256u << i : 0u;
 	bits |= get_tracks (self) != 0 ? 32u : 0u;
+	bits |= is_bent (self) ? 64u : 0u;
+	bits |= self->others.on ? 1u << 16 : 0u;
+	bits |= self->others.on && self->others.knows ? 1u << 17 : 0u;
+	bits |= is_hung_up (self) ? 1u << 18 : 0u;
 	return bits;
 }
 
@@ -2763,6 +3256,20 @@ lrg_motor_vehicle_save_state (LrgSimStateful *stateful,
 		for (i = 0; i < n; i++)
 			lrg_state_buffer_write_double (buffer, *tracks[i]);
 	}
+	if (is_bent (self))
+		for (i = 0; i < self->n_axles * SIDES * 5; i++)
+			lrg_state_buffer_write_double (buffer, self->axles[i / (SIDES * 5)].wheels[i / 5 % SIDES].bent[i % 5]);
+	if (self->others.on)
+	{
+		gdouble *others[OTHERS];
+
+		n = list_others (self, others);
+		for (i = 0; i < n; i++)
+			lrg_state_buffer_write_double (buffer, *others[i]);
+	}
+	if (is_hung_up (self))
+		for (i = 0; i < self->n_axles * 2; i++)
+			lrg_state_buffer_write_double (buffer, self->axles[i / 2].housing.leans[i % 2]);
 	n = list_parts (self, parts);
 	for (i = 0; i < n; i++)
 		lrg_sim_stateful_save_state (parts[i], buffer);
@@ -2816,6 +3323,37 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 			for (k = 0; k < SIDES; k++)
 				next->axles[i].wheels[k].track.on = (on >> (SIDES * i + k) & 1u) != 0;
 	}
+	if ((bits & 64u) != 0)
+		for (i = 0; i < n_axles * SIDES * 5; i++)
+		{
+			gdouble *bent = &next->axles[i / (SIDES * 5)].wheels[i / 5 % SIDES].bent[i % 5];
+
+			*bent = lrg_state_buffer_read_double (buffer);
+			sane = sane && fabs (*bent) <= (i % 5 < 3 ? MOST_BENT : MOST_TWISTED);
+		}
+	if ((bits & 1u << 16) != 0)
+	{
+		gdouble *others[OTHERS];
+
+		n = list_others (next, others);
+		for (i = 0; i < n; i++)
+		{
+			*others[i] = lrg_state_buffer_read_double (buffer);
+			sane = sane && fabs (*others[i]) <= 1e6;
+		}
+		next->others.on = TRUE;
+		next->others.knows = (bits & 1u << 17) != 0;
+	}
+	else
+		sane = sane && (bits & 1u << 17) == 0;
+	if ((bits & 1u << 18) != 0)
+		for (i = 0; i < n_axles * 2; i++)
+		{
+			gdouble *leans = &next->axles[i / 2].housing.leans[i % 2];
+
+			*leans = lrg_state_buffer_read_double (buffer);
+			sane = sane && fabs (*leans) <= 2.0 * HOUSING_LEAN && (*leans == 0.0 || self->spec.axles[i / 2].housing > 0.0);
+		}
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	sane = sane && is_between (next->controls.throttle, 0.0, 1.0) && is_between (next->controls.brake, 0.0, 1.0) &&
@@ -2824,7 +3362,7 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 	for (i = 0; i < n_axles; i++)
 		for (k = 0; k < SIDES; k++)
 			sane = sane && is_between (next->axles[i].wheels[k].share, 0.0, 1.0) && fabs (next->axles[i].did.height[k]) <= 10.0;
-	if (!sane || (bits & ~(63u | (((1u << n_axles) - 1u) << 8))) != 0)
+	if (!sane || (bits & ~(127u | 7u << 16 | (((1u << n_axles) - 1u) << 8))) != 0)
 	{
 		g_set_error_literal (error, LRG_MOTOR_VEHICLE_ERROR, LRG_MOTOR_VEHICLE_ERROR_STATE, "The state of a vehicle is damaged");
 		return FALSE;
@@ -2843,7 +3381,11 @@ lrg_motor_vehicle_load_state (LrgSimStateful  *stateful,
 		{
 			self->axles[i].wheels[k].track = next->axles[i].wheels[k].track;
 			self->axles[i].wheels[k].leans = next->axles[i].wheels[k].leans;
+			memcpy (self->axles[i].wheels[k].bent, next->axles[i].wheels[k].bent, sizeof self->axles[i].wheels[k].bent);
 		}
+	for (i = 0; i < n_axles; i++)
+		memcpy (self->axles[i].housing.leans, next->axles[i].housing.leans, sizeof self->axles[i].housing.leans);
+	self->others = next->others;
 	self->controls.ignition = (bits & 1u) != 0;
 	self->controls.starter = (bits & 2u) != 0;
 	self->centre_locked = (bits & 4u) != 0;

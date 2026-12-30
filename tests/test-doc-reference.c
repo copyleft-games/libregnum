@@ -64,6 +64,10 @@ static const ComponentPage component_pages[] =
 	{ "machine-sound3d", "modules/automotive/sound.org" },
 	{ "car-glass3d", "modules/automotive/cabin-and-glass.org" },
 	{ "tire-marks3d", "modules/automotive/marks.org" },
+	{ "tow-line3d", "modules/automotive/towing.org" },
+	{ "vehicle-winch3d", "modules/automotive/towing.org" },
+	{ "tow-anchor3d", "modules/automotive/towing.org" },
+	{ "coupling3d", "modules/automotive/towing.org" },
 	{ "car-leaks3d", "modules/automotive/brakes.org" },
 	{ "brake-glow3d", "modules/automotive/brakes.org" },
 	{ "tire-smoke3d", "modules/automotive/marks.org" },
@@ -95,7 +99,7 @@ static const MethodPage method_pages[] =
 /* Pages whose links and levels are checked; folders count for all in them */
 static const gchar *const checked_pages[] =
 {
-	"modules/audio/binaural.org", "modules/audio/hrtf-profiles.org", "guides/headphones-and-vr.org", "examples/binaural-demo.org", "examples/hrtf-fitting.org", "modules/bond", "modules/electric", "modules/machine", "modules/life", "modules/automotive", "modules/ground", "guides/wiring-a-building.org", "guides/power-recipes.org", "examples/power-house.org", "examples/workshop-machines.org", "editor/power.org", "editor/life.org", "editor/ground.org", "modules/net", "modules/replay", "guides/multiplayer.org", "guides/hosting-a-relay.org", "examples/relay-demo.org", "modules/air/multiplayer.org", "epics/living-world.org"
+	"modules/audio/binaural.org", "modules/audio/hrtf-profiles.org", "guides/headphones-and-vr.org", "examples/binaural-demo.org", "examples/crash-dummies.org", "examples/hrtf-fitting.org", "modules/bond", "modules/electric", "modules/machine", "modules/life", "modules/automotive", "modules/ground", "guides/wiring-a-building.org", "guides/power-recipes.org", "examples/power-house.org", "examples/workshop-machines.org", "editor/power.org", "editor/life.org", "editor/ground.org", "modules/net", "modules/replay", "guides/multiplayer.org", "guides/hosting-a-relay.org", "examples/relay-demo.org", "modules/air/multiplayer.org", "epics/living-world.org"
 };
 
 static gchar *

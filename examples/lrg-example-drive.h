@@ -66,6 +66,7 @@ struct _ExampleDrive
 	gdouble                 time;           /* s of the film */
 	gdouble                 clock;          /* s in the level: more, once time is lapsed */
 	guint                   lapse;          /* steps of the level for each picture; 1 at first */
+	gfloat                  slow;           /* 8: an eighth of the speed, with the fixed step of the world to match; 1 at first */
 	gboolean                draws;
 };
 
@@ -421,11 +422,12 @@ example_drive_main (int                     argc,
 		if (window != NULL && film == NULL && shot == NULL && grl_window_should_close (window))
 			break;
 		drive.lapse = MAX (drive.lapse, 1u);
+		drive.slow = MAX (drive.slow, 1.0f);
 		for (k = 0; k == 0 || k < drive.lapse; k++)
 		{
 			show->step (&drive);
-			lrg_world3d_step (drive.world, DRIVE_STEP);
-			drive.clock += DRIVE_STEP;
+			lrg_world3d_step (drive.world, DRIVE_STEP / drive.slow);
+			drive.clock += DRIVE_STEP / drive.slow;
 		}
 		drive.time += DRIVE_STEP;
 		show->look (&drive, eye, target, &fov);

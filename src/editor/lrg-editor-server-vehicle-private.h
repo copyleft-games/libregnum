@@ -10,6 +10,7 @@
 #include <json-glib/json-glib.h>
 
 #include "lrg-editor-vehicle-private.h"
+#include "../automotive/lrg-crash-test.h"
 
 G_BEGIN_DECLS
 
@@ -20,5 +21,13 @@ G_GNUC_INTERNAL LrgNode * editor_vehicle_named   (LrgEditor   *editor,
                                                   GError     **error);
 /* As numbers are said: four digits. */
 G_GNUC_INTERNAL gdouble   editor_vehicle_rounded (gdouble      v);
+
+/* What "speed" (km/h), "side", "overlap", "from", "into", "mass", "yields", "belted" and
+ * "seconds" say; what is absent stays as it is in @setup. */
+G_GNUC_INTERNAL gboolean     editor_vehicle_read_crash    (JsonObject         *params,
+                                                           LrgCrashTestSetup  *setup,
+                                                           GError            **error);
+/* What came out, with the curve and what broke. */
+G_GNUC_INTERNAL JsonObject * editor_vehicle_crash_to_json (LrgCrashTest       *hall);
 
 G_END_DECLS

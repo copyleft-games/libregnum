@@ -1,0 +1,15 @@
+# air-bag.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A bag of air about its upper end; scaled along Y it gives.
+version: 1
+shape:
+  type: union
+  color: [0.02, 0.02, 0.021]
+  children:
+    - {type: cylinder, radius: 0.145, height: 0.19, round: 0.055, location: [0, -0.11, 0]}
+    - {type: cylinder, radius: 0.13, height: 0.12, round: 0.035, location: [0, -0.235, 0]}
+    - {type: cylinder, radius: 0.09, height: 0.1, location: [0, -0.292, 0], color: [0.1, 0.1, 0.105]}
+    - {type: cylinder, radius: 0.11, height: 0.014, location: [0, -0.008, 0], color: [0.1, 0.1, 0.105]}

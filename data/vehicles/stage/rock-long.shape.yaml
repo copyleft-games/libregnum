@@ -1,0 +1,42 @@
+# rock-long.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A ridge of rock, 0.33 m high and as long as a car is wide. About where it comes out of the ground.
+version: 1
+shape:
+  type: displace
+  amplitude: 0.028
+  frequency: 5
+  octaves: 6
+  seed: 23
+  color: [0.33, 0.318, 0.29]
+  children:
+    - type: intersect
+      color: [0.33, 0.318, 0.29]
+      smooth: 0.012
+      children:
+        - type: union
+          color: [0.33, 0.318, 0.29]
+          smooth: 0.12
+          children:
+            - {type: ellipsoid, radii: [0.52, 0.34, 0.95], location: [0, 0, 0], color: [0.33, 0.318, 0.29]}
+            - {type: ellipsoid, radii: [0.44, 0.28, 0.6], location: [0.12, 0, 0.62], color: [0.4, 0.385, 0.35]}
+        - {type: plane, normal: [0.4142, 0.9037, 0.1079], offset: 0.4064}
+        - {type: plane, normal: [-0.4448, 0.5828, 0.68], offset: 0.7334}
+        - {type: plane, normal: [0.1039, 0.1673, -0.9804], offset: 0.7747}
+        - {type: plane, normal: [0.6145, 0.2489, 0.7486], offset: 0.9262}
+        - {type: plane, normal: [-0.9859, 0.1272, 0.109], offset: 0.4757}
+        - {type: plane, normal: [0.7025, 0.5114, -0.495], offset: 0.5646}
+        - {type: plane, normal: [-0.1762, 0.1018, 0.9791], offset: 1.0818}
+        - {type: plane, normal: [-0.3165, 0.6421, -0.6982], offset: 0.6408}
+        - {type: plane, normal: [0.7472, 0.3765, 0.5477], offset: 0.828}
+        - {type: plane, normal: [-0.7356, 0.5648, 0.3739], offset: 0.5106}
+        - {type: plane, normal: [0.318, 0.1272, -0.9395], offset: 0.7916}
+        - {type: plane, normal: [0.1402, 0.5815, 0.8013], offset: 0.8888}
+        - {type: plane, normal: [-0.8003, 0.2138, -0.5601], offset: 0.5618}
+        - {type: plane, normal: [0.5884, 0.7843, -0.1965], offset: 0.3705}
+        - {type: plane, normal: [-0.3686, 0.1387, 0.9192], offset: 0.8879}
+        - {type: plane, normal: [-0.2148, 0.5655, -0.7962], offset: 0.7278}
+        - {type: plane, normal: [0.7631, 0.3827, 0.5207], offset: 0.7467}

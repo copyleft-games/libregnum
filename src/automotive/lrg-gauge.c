@@ -192,7 +192,7 @@ lrg_gauge_spec_init (LrgGaugeSpec  *spec,
 		{ 1.0, -10.0, 50.0, -1e9, 1e9, 20.0, 4, 0, "\302\260C" },
 		{ 1.0, -40.0, 50.0, -1e9, 1e9, 30.0, 3, 0, "\302\260C" },
 		{ 0.001, 0.0, 999999.0, -1e9, 1e9, 999999.0, 1, 0, "km" },
-		{ 1.0, 0.0, 511.0, -1e9, 1e9, 511.0, 1, 0, "" },
+		{ 1.0, 0.0, 1023.0, -1e9, 1e9, 1023.0, 1, 0, "" },
 		{ 1.0, 0.0, 15.0, -1e9, 1e9, 15.0, 1, 0, "" }
 	};
 
@@ -1121,6 +1121,17 @@ draw_warning (const Icon *icon,
 		ink (icon, 0.8f, -0.05f, 0.8f, 0.45f);
 		ink (icon, 0.55f, 0.2f, 0.8f, 0.2f);
 		break;
+	case LRG_CAR_WARNING_BELT:
+		/* somebody with a strap across */
+		lrg_paint_list_circle (icon->list, icon->x, icon->y - 0.58f * icon->r, 0.2f * icon->r, &icon->color);
+		ink (icon, -0.42f, -0.2f, 0.42f, -0.2f);
+		ink (icon, -0.42f, -0.2f, -0.42f, 0.42f);
+		ink (icon, 0.42f, -0.2f, 0.42f, 0.42f);
+		ink (icon, -0.42f, 0.42f, 0.42f, 0.42f);
+		ink (icon, 0.42f, -0.2f, -0.42f, 0.42f);
+		ink (icon, -0.6f, 0.75f, 0.6f, 0.75f);
+		break;
+	case LRG_CAR_WARNING_AIR:
 	default:
 		draw_text (icon->list, "AIR", icon->x, icon->y - 0.15f * icon->r, 0.75f * icon->r, &icon->color);
 		ink (icon, -0.6f, 0.5f, 0.6f, 0.5f);
@@ -1138,7 +1149,7 @@ paint_icons (LrgGauge     *self,
 {
 	static const GrlColor red = { 255, 46, 40, 255 }, amber = { 255, 172, 24, 255 }, green = { 60, 230, 90, 255 }, blue = { 70, 130, 255, 255 };
 	const gboolean        lamps = self->spec.shows == LRG_GAUGE_SHOWS_LAMPS;
-	const guint           n = lamps ? 4 : 9, bits = (guint) MAX (self->at + 0.5, 0.0);
+	const guint           n = lamps ? 4 : 10, bits = (guint) MAX (self->at + 0.5, 0.0);
 	/* in one row, or in as many as it takes */
 	guint                 rows = 1, i;
 	gfloat                box = 0.0f, best = 0.0f;
@@ -1161,7 +1172,7 @@ paint_icons (LrgGauge     *self,
 	{
 		const guint     across = (n + rows - 1) / rows;
 		const gboolean  on = (bits & (1u << i)) != 0;
-		const GrlColor *of = lamps ? (i < 2 ? &green : i == 2 ? &blue : &green) : i < 4 || i == 8 ? &red : &amber;
+		const GrlColor *of = lamps ? (i < 2 ? &green : i == 2 ? &blue : &green) : i < 4 || i >= 8 ? &red : &amber;
 
 		icon.x = x + 0.5f * width + ((gfloat) (i % across) - 0.5f * (gfloat) (across - 1)) * box;
 		icon.y = y + 0.5f * height + ((gfloat) (i / across) - 0.5f * (gfloat) (rows - 1)) * box;

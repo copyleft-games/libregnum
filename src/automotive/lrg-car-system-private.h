@@ -52,6 +52,8 @@ struct _LrgCarCase
 	LrgCarReading             *reading;    /* of this step; write yours */
 	LrgConditions              outside;    /* K, W/m2, m/s, kg/m2s, at the vehicle */
 	gdouble                    pressure;   /* Pa of the air outside */
+	guint                      people;     /* a bit for each LrgOccupantSeat with somebody on it */
+	guint                      unbelted;   /* and for each without a belt on */
 	gboolean                   lit_by[LRG_CAR_LOAD_LAST]; /* what is switched on, whether or not it works */
 
 	/* What systems do to each other that no gauge shows.  Before a step it is that of a car

@@ -14,6 +14,8 @@
 
 #include "../core/lrg-detmath-private.h"
 #include "../replay/lrg-sim-stateful.h"
+#include "lrg-car-crumple-private.h"
+#include "lrg-car-occupants-private.h"
 #include "lrg-car-system-private.h"
 
 /* of the names of a save, more than there will be */
@@ -30,6 +32,8 @@ static const LrgCarSystemClass *const rows[] = {
 	&_lrg_car_brakes_class,
 	&_lrg_car_cabin_class,
 	&_lrg_car_glass_class,
+	&_lrg_car_crumple_row,
+	&_lrg_car_occupants_row,
 	NULL
 };
 
@@ -116,6 +120,7 @@ lrg_car_warning_get_type (void)
 			{ LRG_CAR_WARNING_ENGINE, "LRG_CAR_WARNING_ENGINE", "engine" },
 			{ LRG_CAR_WARNING_AIDS, "LRG_CAR_WARNING_AIDS", "aids" },
 			{ LRG_CAR_WARNING_AIR, "LRG_CAR_WARNING_AIR", "air" },
+			{ LRG_CAR_WARNING_BELT, "LRG_CAR_WARNING_BELT", "belt" },
 			{ 0, NULL, NULL }
 		};
 		GType made = g_flags_register_static (g_intern_static_string ("LrgCarWarning"), values);
@@ -515,7 +520,7 @@ _lrg_car_begin_reading (LrgCarCase *of)
 	on[LRG_CAR_LOAD_WASHER] = key && is->washer;
 	on[LRG_CAR_LOAD_BLOWER] = key && is->blower > 0.0;
 	on[LRG_CAR_LOAD_REAR_HEATER] = key && is->rear_heater;
-	on[LRG_CAR_LOAD_FUEL_PUMP] = key && of->spec->power != LRG_MOTOR_POWER_ELECTRIC;
+	on[LRG_CAR_LOAD_FUEL_PUMP] = key && of->spec->power != LRG_MOTOR_POWER_ELECTRIC && of->spec->power != LRG_MOTOR_POWER_NONE;
 
 	/* it all works as made */
 	for (i = 0; i < LRG_CAR_LOAD_LAST; i++)

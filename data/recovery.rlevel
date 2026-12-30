@@ -1,0 +1,145 @@
+# recovery.rlevel - deep mud, a truck with a winch, and rocks, for examples/winch-out.c
+#
+# Look at it in the editor: lrgeditor -p data -l recovery.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The 4x4 comes along +X and sinks into the mud between 12 and 34 m.  The truck stands on
+# gravel behind the mud and looks at it.  The rocks lie in a lane of their own, 40 m beside.
+type: level
+name: recovery
+default_view: 3d
+environment:
+  sky: {source: equirect, path: vehicles/stage/meadow.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
+  render_quality: {level: high, exposure_compensation: 0.2}
+nodes:
+  - name: Sun
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Air
+    transform: {location: [25, 2, 20]}
+    components:
+      - {type: air-sound3d, props: {size-x: 120, size-y: 10, size-z: 90, cell: 1, full-scale: 113, ears: speakers}}
+  - name: Field
+    transform: {location: [25, 0, 20]}
+    components:
+      - {type: ground3d, props: {size-x: 260, size-z: 220, cell: 0.1, soil: loam, depth: 0.7}}
+  - name: Mud
+    transform: {location: [23, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: mud, depth: 0.5, size-x: 22, size-z: 14, blend: 2.5}}
+  - name: Gravel
+    transform: {location: [47, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: gravel, depth: 0.2, size-x: 24, size-z: 14, blend: 1.5}}
+  - name: Bed
+    transform: {location: [12, 0, 40]}
+    components:
+      - {type: ground-patch3d, props: {soil: gravel, depth: 0.12, size-x: 26, size-z: 9, blend: 1.5}}
+  - name: Rock1
+    transform: {location: [6.0, 0, 38.95], rotation: [0, 0.3, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Rock2
+    transform: {location: [7.7, 0, 41], rotation: [0, 2.1, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Rock3
+    transform: {location: [9.6, 0, 38.9], rotation: [0, 1.2, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Rock4
+    transform: {location: [10.9, 0, 40.95], rotation: [0, 4.0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Rock5
+    transform: {location: [12.9, 0, 41.05], rotation: [0, 3.6, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Rock6
+    transform: {location: [14.0, 0, 39.1], rotation: [0, 5.3, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Rock7
+    transform: {location: [15.9, 0, 39.25], rotation: [0, 0.1, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Rock8
+    transform: {location: [18.0, 0, 41.1], rotation: [0, 0.7, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Rock9
+    transform: {location: [18.4, 0, 38.85], rotation: [0, 2.7, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Rock10
+    transform: {location: [8.4, 0, 42.9], rotation: [0, 1.0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Rock11
+    transform: {location: [5.2, 0, 37], rotation: [0, 2.0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Rock12
+    transform: {location: [12.0, 0, 36.7], rotation: [0, 1.4, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Rock13
+    transform: {location: [16.6, 0, 43.2], rotation: [0, 5.0, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Rock14
+    transform: {location: [20.4, 0, 42.6], rotation: [0, 0.6, 0]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.8}}
+  - name: Stuck
+    guid: 4c0f0000-0000-4000-8000-000000000001
+    transform: {location: [0, 0, 0]}
+    prefab: {source: vehicles/offroader/offroader.rprefab, storage: reference}
+    children:
+      - name: sound-stuck
+        components:
+          - {type: vehicle-sound3d, props: {exhaust-length: 3.6, silencer: 0.65, seed: 1}}
+  - name: Truck
+    transform: {location: [47, 0, 0], rotation: [0, 3.14159265, 0]}
+    prefab: {source: vehicles/truck6x6/truck6x6.rprefab, storage: reference}
+    children:
+      - name: sound-truck
+        components:
+          - {type: vehicle-sound3d, props: {exhaust-length: 4.5, silencer: 0.6, seed: 3}}
+      # hooked on when the program says so; its other end is at the front bumper of the 4x4
+      - name: Winch
+        transform: {location: [3.6, 0.915, 0]}
+        components:
+          - {type: mesh-renderer}
+          - {type: vehicle-winch3d, props: {target-guid: 4c0f0000-0000-4000-8000-000000000001, to-x: 2.05, to-y: 0.62, pull: 80000, hydraulic: true, radius: 0.009}}

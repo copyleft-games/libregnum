@@ -1,0 +1,28 @@
+# truck6x4.machine.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# How the parts of the machine move. The format is in docs/modules/automotive/models.org.
+# All points are in the frame of the machine, metres, with every part as it is modelled.
+version: 1
+name: truck6x4
+mass: 8800
+center: [0.5, 0.98, 0]
+axles:
+  - {node: axle-front, at: [2.4, 0.53, 0], hubs: [hub-front-left, hub-front-right], up: 0.1, down: 0.12}
+  - {node: axle-2, at: [-1.45, 0.53, 0], hubs: [hub-2-left, hub-2-right], up: 0.09, down: 0.12}
+  - {node: axle-rear, at: [-2.8, 0.53, 0], hubs: [hub-rear-left, hub-rear-right], up: 0.09, down: 0.12}
+stretched:
+  - {node: spring-front-left, on: body, from: [2.4, 0.8275, -0.505], to-node: axle-front, to: [2.4, 0.6325, -0.505], length: 0.195}
+  - {node: spring-front-right, on: body, from: [2.4, 0.8275, 0.505], to-node: axle-front, to: [2.4, 0.6325, 0.505], length: 0.195}
+  - {node: arm-2-left, on: body, from: [-0.85, 0.515, -0.4175], to-node: axle-2, to: [-1.45, 0.425, -0.4175], length: 0.6067, aims: true}
+  - {node: air-bag-2-left, on: body, from: [-1.77, 0.705, -0.4175], to-node: axle-2, to: [-1.77, 0.455, -0.4175], length: 0.25}
+  - {node: arm-2-right, on: body, from: [-0.85, 0.515, 0.4175], to-node: axle-2, to: [-1.45, 0.425, 0.4175], length: 0.6067, aims: true}
+  - {node: air-bag-2-right, on: body, from: [-1.77, 0.705, 0.4175], to-node: axle-2, to: [-1.77, 0.455, 0.4175], length: 0.25}
+  - {node: arm-rear-left, on: body, from: [-2.2, 0.515, -0.4175], to-node: axle-rear, to: [-2.8, 0.425, -0.4175], length: 0.6067, aims: true}
+  - {node: air-bag-rear-left, on: body, from: [-3.12, 0.705, -0.4175], to-node: axle-rear, to: [-3.12, 0.455, -0.4175], length: 0.25}
+  - {node: arm-rear-right, on: body, from: [-2.2, 0.515, 0.4175], to-node: axle-rear, to: [-2.8, 0.425, 0.4175], length: 0.6067, aims: true}
+  - {node: air-bag-rear-right, on: body, from: [-3.12, 0.705, 0.4175], to-node: axle-rear, to: [-3.12, 0.455, 0.4175], length: 0.25}
+  - {node: prop-shaft-2, on: body, from: [0.7, 0.8, 0], to-node: axle-2, to: [-1.07, 0.56, 0], length: 1.7862, aims: true, turns: true}
+  - {node: prop-shaft-rear, on: axle-2, from: [-1.63, 0.56, 0], to-node: axle-rear, to: [-2.42, 0.56, 0], length: 0.79, aims: true, turns: true}

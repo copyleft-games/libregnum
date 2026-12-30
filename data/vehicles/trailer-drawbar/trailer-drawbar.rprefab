@@ -1,0 +1,390 @@
+# trailer-drawbar.rprefab - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A trailer with two axles close together, a stiff drawbar and a bed with sides: bed 5.4 m long and 2.45 m wide, the eye of its drawbar at 4.40 m, tires 285/70R19.5.
+#
+# +X is forward, +Y up, +Z right; metres; the origin is on the ground below the
+# middle of the axles. A node's origin is its hinge, spindle or hub. Hubs move
+# with the suspension, wheels turn about Z. Lamps follow the switches by their
+# car-lamp3d. Axles and springs follow the hubs by machine-parts3d.
+#
+# Nodes (docs/modules/automotive/models.org says what each is for):
+#   trailer-drawbar
+#     body
+#       drawbar-eye
+#         drawbar-point
+#       jockey-wheel
+#       air-tank
+#       bed
+#         bed-floor
+#         bed-frame
+#         side-left-front
+#           side-left-front-trim
+#         side-left-rear
+#           side-left-rear-trim
+#         side-right-front
+#           side-right-front-trim
+#         side-right-rear
+#           side-right-rear-trim
+#         tailgate
+#           tailgate-trim
+#         marker-1-left
+#         marker-1-right
+#         marker-2-left
+#         marker-2-right
+#         marker-3-left
+#         marker-3-right
+#       mudguards
+#       tail-lamp-housing-left
+#       indicator-rear-left
+#       tail-lamp-left
+#       brake-lamp-left
+#       reversing-lamp-left
+#       tail-lamp-housing-right
+#       indicator-rear-right
+#       tail-lamp-right
+#       brake-lamp-right
+#       reversing-lamp-right
+#       lamp-carrier
+#       axle-front
+#       spring-front-left
+#       spring-front-right
+#       axle-rear
+#       spring-rear-left
+#       spring-rear-right
+#     hub-front-left
+#       wheel-front-left
+#         rim-front-left
+#         tire-front-left
+#         brake-drum-front-left
+#     hub-front-right
+#       wheel-front-right
+#         rim-front-right
+#         tire-front-right
+#         brake-drum-front-right
+#     hub-rear-left
+#       wheel-rear-left
+#         rim-rear-left
+#         tire-rear-left
+#         brake-drum-rear-left
+#     hub-rear-right
+#       wheel-rear-right
+#         rim-rear-right
+#         tire-rear-right
+#         brake-drum-rear-right
+type: prefab
+name: trailer-drawbar
+nodes:
+  - name: trailer-drawbar
+    guid: 9e0a000b-0000-4000-8000-000000000001
+    physics:
+      body: dynamic
+      mass: 2500
+      friction: 0.5
+      shapes:
+        - {kind: box, half_extents: [2.7, 0.12, 1.225], offset: [0.05, 1.03, 0]}
+        - {kind: box, half_extents: [0.03, 0.475, 1.225], offset: [2.72, 1.62, 0]}
+        - {kind: box, half_extents: [2.65, 0.23, 0.025], offset: [0.05, 1.38, 1.205]}
+        - {kind: box, half_extents: [2.65, 0.23, 0.025], offset: [0.05, 1.38, -1.205]}
+        - {kind: box, half_extents: [0.025, 0.23, 1.2], offset: [-2.62, 1.38, 0]}
+        - {kind: box, half_extents: [0.8, 0.08, 0.15], offset: [3.45, 0.88, 0]}
+    components:
+      - {type: motor-vehicle3d, props: {vehicle-path: trailer-drawbar}}
+      - {type: machine-parts3d, props: {file: trailer-drawbar}}
+    children:
+      - name: body
+        guid: 9e0a000b-0000-4000-8000-000000000002
+        visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/body.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+        children:
+          - name: drawbar-eye
+            guid: 9e0a000b-0000-4000-8000-000000000003
+            transform: {location: [4.4, 0.9, 0], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/drawbar-eye.mesh.yaml, material: vehicles/common/metal.rmat}
+            children:
+              # the middle of the eye
+              - name: drawbar-point
+                guid: 9e0a000b-0000-4000-8000-000000000004
+                transform: {rotation: [0, 0, 0]}
+          - name: jockey-wheel
+            guid: 9e0a000b-0000-4000-8000-000000000005
+            transform: {location: [3.55, 0.47, -0.29], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/jockey-wheel.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: air-tank
+            guid: 9e0a000b-0000-4000-8000-000000000006
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/air-tank.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: bed
+            guid: 9e0a000b-0000-4000-8000-000000000007
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/bed.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+            children:
+              - name: bed-floor
+                guid: 9e0a000b-0000-4000-8000-000000000008
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/bed-floor.mesh.yaml, material: vehicles/common/cloth.rmat}
+              - name: bed-frame
+                guid: 9e0a000b-0000-4000-8000-000000000009
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/bed-frame.mesh.yaml, material: vehicles/truck6x6/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
+              # folds down about its own X, positive outwards
+              - name: side-left-front
+                guid: 9e0a000b-0000-4000-8000-00000000000a
+                transform: {location: [1.3975, 1.172, -1.205], rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/bed-side.mesh.yaml, material: vehicles/truck6x6/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
+                children:
+                  - name: side-left-front-trim
+                    guid: 9e0a000b-0000-4000-8000-00000000000b
+                    transform: {rotation: [0, 0, 0]}
+                    visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/bed-side-trim.mesh.yaml, material: vehicles/common/trim.rmat}
+              - name: side-left-rear
+                guid: 9e0a000b-0000-4000-8000-00000000000c
+                transform: {location: [-1.2915, 1.172, -1.205], rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/bed-side.mesh.yaml, material: vehicles/truck6x6/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
+                children:
+                  - name: side-left-rear-trim
+                    guid: 9e0a000b-0000-4000-8000-00000000000d
+                    transform: {rotation: [0, 0, 0]}
+                    visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/bed-side-trim.mesh.yaml, material: vehicles/common/trim.rmat}
+              - name: side-right-front
+                guid: 9e0a000b-0000-4000-8000-00000000000e
+                transform: {location: [1.3975, 1.172, 1.205], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/bed-side.mesh.yaml, material: vehicles/truck6x6/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
+                children:
+                  - name: side-right-front-trim
+                    guid: 9e0a000b-0000-4000-8000-00000000000f
+                    transform: {rotation: [0, 0, 0]}
+                    visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/bed-side-trim.mesh.yaml, material: vehicles/common/trim.rmat}
+              - name: side-right-rear
+                guid: 9e0a000b-0000-4000-8000-000000000010
+                transform: {location: [-1.2915, 1.172, 1.205], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/bed-side.mesh.yaml, material: vehicles/truck6x6/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
+                children:
+                  - name: side-right-rear-trim
+                    guid: 9e0a000b-0000-4000-8000-000000000011
+                    transform: {rotation: [0, 0, 0]}
+                    visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/bed-side-trim.mesh.yaml, material: vehicles/common/trim.rmat}
+              - name: tailgate
+                guid: 9e0a000b-0000-4000-8000-000000000012
+                transform: {location: [-2.6125, 1.172, 0], rotation: [0, -1.5708, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/bed-tail.mesh.yaml, material: vehicles/truck6x6/paint.rmat}
+                components:
+                  - {type: condition3d, props: {material: mild-steel, thickness: 0.0008, grain: 0.015}}
+                children:
+                  - name: tailgate-trim
+                    guid: 9e0a000b-0000-4000-8000-000000000013
+                    transform: {rotation: [0, 0, 0]}
+                    visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/bed-tail-trim.mesh.yaml, material: vehicles/common/trim.rmat}
+              - name: marker-1-left
+                guid: 9e0a000b-0000-4000-8000-000000000014
+                transform: {location: [2.45, 1.092, -1.233], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/marker.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+                components:
+                  - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.4, color-b: 0.03, glow: 0.35}}
+                  - {type: car-lamp3d, props: {loads: side, bulb: 0}}
+              - name: marker-1-right
+                guid: 9e0a000b-0000-4000-8000-000000000015
+                transform: {location: [2.45, 1.092, 1.233], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/marker.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+                components:
+                  - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.4, color-b: 0.03, glow: 0.35}}
+                  - {type: car-lamp3d, props: {loads: side, bulb: 1}}
+              - name: marker-2-left
+                guid: 9e0a000b-0000-4000-8000-000000000016
+                transform: {location: [0.05, 1.092, -1.233], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/marker.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+                components:
+                  - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.4, color-b: 0.03, glow: 0.35}}
+                  - {type: car-lamp3d, props: {loads: side, bulb: 0}}
+              - name: marker-2-right
+                guid: 9e0a000b-0000-4000-8000-000000000017
+                transform: {location: [0.05, 1.092, 1.233], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/marker.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+                components:
+                  - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.4, color-b: 0.03, glow: 0.35}}
+                  - {type: car-lamp3d, props: {loads: side, bulb: 1}}
+              - name: marker-3-left
+                guid: 9e0a000b-0000-4000-8000-000000000018
+                transform: {location: [-2.53, 1.092, -1.233], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/marker.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+                components:
+                  - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.4, color-b: 0.03, glow: 0.35}}
+                  - {type: car-lamp3d, props: {loads: side, bulb: 0}}
+              - name: marker-3-right
+                guid: 9e0a000b-0000-4000-8000-000000000019
+                transform: {location: [-2.53, 1.092, 1.233], rotation: [0, 0, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/marker.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+                components:
+                  - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.4, color-b: 0.03, glow: 0.35}}
+                  - {type: car-lamp3d, props: {loads: side, bulb: 1}}
+          - name: mudguards
+            guid: 9e0a000b-0000-4000-8000-00000000001a
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/mudguards.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: tail-lamp-housing-left
+            guid: 9e0a000b-0000-4000-8000-00000000001b
+            transform: {location: [-2.69, 0.93, -0.9], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tail-lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: indicator-rear-left
+            guid: 9e0a000b-0000-4000-8000-00000000001c
+            transform: {location: [-2.72, 0.93, -1.0512], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tail-lamp.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.7}}
+              - {type: car-lamp3d, props: {loads: left, bulb: 1}}
+          - name: tail-lamp-left
+            guid: 9e0a000b-0000-4000-8000-00000000001d
+            transform: {location: [-2.72, 0.93, -0.9504], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tail-lamp.mesh.yaml, material: vehicles/common/lamp-red.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.02, color-b: 0.008, glow: 0.35}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 2}}
+          - name: brake-lamp-left
+            guid: 9e0a000b-0000-4000-8000-00000000001e
+            transform: {location: [-2.72, 0.93, -0.8496], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tail-lamp.mesh.yaml, material: vehicles/common/lamp-red.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.02, color-b: 0.008, glow: 1}}
+              - {type: car-lamp3d, props: {loads: brake, bulb: 0}}
+          - name: reversing-lamp-left
+            guid: 9e0a000b-0000-4000-8000-00000000001f
+            transform: {location: [-2.72, 0.93, -0.7488], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tail-lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.88, glow: 0.6}}
+              - {type: car-lamp3d, props: {loads: reverse, bulb: 0}}
+          - name: tail-lamp-housing-right
+            guid: 9e0a000b-0000-4000-8000-000000000020
+            transform: {location: [-2.69, 0.93, 0.9], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tail-lamp-housing.mesh.yaml, material: vehicles/common/trim.rmat}
+          - name: indicator-rear-right
+            guid: 9e0a000b-0000-4000-8000-000000000021
+            transform: {location: [-2.72, 0.93, 1.0512], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tail-lamp.mesh.yaml, material: vehicles/common/lamp-amber.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.2, color-b: 0.01, glow: 0.7}}
+              - {type: car-lamp3d, props: {loads: right, bulb: 1}}
+          - name: tail-lamp-right
+            guid: 9e0a000b-0000-4000-8000-000000000022
+            transform: {location: [-2.72, 0.93, 0.9504], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tail-lamp.mesh.yaml, material: vehicles/common/lamp-red.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.02, color-b: 0.008, glow: 0.35}}
+              - {type: car-lamp3d, props: {loads: side, bulb: 3}}
+          - name: brake-lamp-right
+            guid: 9e0a000b-0000-4000-8000-000000000023
+            transform: {location: [-2.72, 0.93, 0.8496], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tail-lamp.mesh.yaml, material: vehicles/common/lamp-red.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.02, color-b: 0.008, glow: 1}}
+              - {type: car-lamp3d, props: {loads: brake, bulb: 1}}
+          - name: reversing-lamp-right
+            guid: 9e0a000b-0000-4000-8000-000000000024
+            transform: {location: [-2.72, 0.93, 0.7488], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tail-lamp.mesh.yaml, material: vehicles/common/lamp-white.rmat}
+            components:
+              - {type: lamp3d, props: {on: false, color-r: 1, color-g: 0.95, color-b: 0.88, glow: 0.6}}
+              - {type: car-lamp3d, props: {loads: reverse, bulb: 1}}
+          - name: lamp-carrier
+            guid: 9e0a000b-0000-4000-8000-000000000025
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/lamp-carrier.mesh.yaml, material: vehicles/common/paint-dark.rmat}
+          - name: axle-front
+            guid: 9e0a000b-0000-4000-8000-000000000026
+            transform: {location: [0.5, 0.445, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/axle-front.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: spring-front-left
+            guid: 9e0a000b-0000-4000-8000-000000000027
+            transform: {location: [0.5, 0.7375, -0.505], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/spring.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: spring-front-right
+            guid: 9e0a000b-0000-4000-8000-000000000028
+            transform: {location: [0.5, 0.7375, 0.505], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/spring.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: axle-rear
+            guid: 9e0a000b-0000-4000-8000-000000000029
+            transform: {location: [-0.5, 0.445, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/axle-rear.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: spring-rear-left
+            guid: 9e0a000b-0000-4000-8000-00000000002a
+            transform: {location: [-0.5, 0.7375, -0.505], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/spring.mesh.yaml, material: vehicles/common/metal.rmat}
+          - name: spring-rear-right
+            guid: 9e0a000b-0000-4000-8000-00000000002b
+            transform: {location: [-0.5, 0.7375, 0.505], rotation: [0, 0, 0]}
+            visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/spring.mesh.yaml, material: vehicles/common/metal.rmat}
+      - name: hub-front-left
+        guid: 9e0a000b-0000-4000-8000-00000000002c
+        transform: {location: [0.5, 0.445, -1]}
+        children:
+          - name: wheel-front-left
+            guid: 9e0a000b-0000-4000-8000-00000000002d
+            children:
+              - name: rim-front-left
+                guid: 9e0a000b-0000-4000-8000-00000000002e
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/rim.mesh.yaml, material: vehicles/common/rim-dark.rmat}
+              - name: tire-front-left
+                guid: 9e0a000b-0000-4000-8000-00000000002f
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tire.mesh.yaml, material: vehicles/common/rubber.rmat}
+              - name: brake-drum-front-left
+                guid: 9e0a000b-0000-4000-8000-000000000030
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/brake-drum.mesh.yaml, material: vehicles/common/metal.rmat}
+      - name: hub-front-right
+        guid: 9e0a000b-0000-4000-8000-000000000031
+        transform: {location: [0.5, 0.445, 1]}
+        children:
+          - name: wheel-front-right
+            guid: 9e0a000b-0000-4000-8000-000000000032
+            children:
+              - name: rim-front-right
+                guid: 9e0a000b-0000-4000-8000-000000000033
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/rim.mesh.yaml, material: vehicles/common/rim-dark.rmat}
+              - name: tire-front-right
+                guid: 9e0a000b-0000-4000-8000-000000000034
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tire.mesh.yaml, material: vehicles/common/rubber.rmat}
+              - name: brake-drum-front-right
+                guid: 9e0a000b-0000-4000-8000-000000000035
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/brake-drum.mesh.yaml, material: vehicles/common/metal.rmat}
+      - name: hub-rear-left
+        guid: 9e0a000b-0000-4000-8000-000000000036
+        transform: {location: [-0.5, 0.445, -1]}
+        children:
+          - name: wheel-rear-left
+            guid: 9e0a000b-0000-4000-8000-000000000037
+            children:
+              - name: rim-rear-left
+                guid: 9e0a000b-0000-4000-8000-000000000038
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/rim.mesh.yaml, material: vehicles/common/rim-dark.rmat}
+              - name: tire-rear-left
+                guid: 9e0a000b-0000-4000-8000-000000000039
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tire.mesh.yaml, material: vehicles/common/rubber.rmat}
+              - name: brake-drum-rear-left
+                guid: 9e0a000b-0000-4000-8000-00000000003a
+                transform: {rotation: [0, 3.1416, 0]}
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/brake-drum.mesh.yaml, material: vehicles/common/metal.rmat}
+      - name: hub-rear-right
+        guid: 9e0a000b-0000-4000-8000-00000000003b
+        transform: {location: [-0.5, 0.445, 1]}
+        children:
+          - name: wheel-rear-right
+            guid: 9e0a000b-0000-4000-8000-00000000003c
+            children:
+              - name: rim-rear-right
+                guid: 9e0a000b-0000-4000-8000-00000000003d
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/rim.mesh.yaml, material: vehicles/common/rim-dark.rmat}
+              - name: tire-rear-right
+                guid: 9e0a000b-0000-4000-8000-00000000003e
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/tire.mesh.yaml, material: vehicles/common/rubber.rmat}
+              - name: brake-drum-rear-right
+                guid: 9e0a000b-0000-4000-8000-00000000003f
+                visual: {kind: mesh_asset, asset: vehicles/trailer-drawbar/brake-drum.mesh.yaml, material: vehicles/common/metal.rmat}

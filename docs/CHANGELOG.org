@@ -16,6 +16,28 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.49.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-49-0
+:END:
+The fourth part of [[file:epics/wheels-and-ground.org][Wheels and Ground]]: breaking and recovery.
+- *Crumpling* ([[file:modules/automotive/crumple.org][page]]): the switch =crumple= gives a car a frame that yields. It takes up the energy of a crash, stays bent with the wheels that hang on it, and all meshes of the body follow it. =LrgCrumple= works for other things too. Key =crumple:= of a vehicle file.
+- *What a crash breaks* ([[file:modules/automotive/crumple.org::#crumple-breaks][page]]): radiator, hoses, lamps, tank, panes and doors break by where they are, as [[file:modules/automotive/faults.org][faults]] =body/...= and of the other systems; the signal =broke= of =motor-vehicle3d= tells it. =lrg_motor_vehicle_component_repair()= makes the frame straight too.
+- =LrgCrumpleSound=: sheet metal that folds and glass that bursts; =vehicle-sound3d= plays it by its new =crash-volume=.
+- *Doors* ([[file:modules/automotive/crumple.org::#crumple-doors][page]]): =lrg_motor_vehicle_component_open_door()=, =_get_door()= and =_is_jammed()= for doors, bonnet and boot of the shipped cars and of all models with these names.
+- *People in a crash* ([[file:modules/automotive/occupants.org][page]]): =LrgOccupant= is a dummy on a seat with belt, airbag and a sensor that goes by the crash and not by the speed. It gives HIC15, chest, neck and thigh loads and the chance of an injury by the curves of the American crash-test stars. The switch =occupants=, off at first, puts driver and passenger into a vehicle; =occupants= of the vehicle file says where things are.
+- *Crash test* ([[file:modules/automotive/crash-test.org][page]]): =LrgCrashTest= drives a vehicle file into a wall, a block or its like, by any side and with any overlap, and tells what slowed it down, how much shorter it is, how badly the people are hurt and what broke. In the editor it is the page [[file:editor/vehicles.org::#editor-vehicles-crash][Crash]] of the Vehicle panel, in the shell =lrgeditorctl vehicle crash=, and for agents =vehicle_crash=.
+- =motor-vehicle3d= has =people= and =unbelted=, and =lrg_motor_vehicle_component_get_occupant()=. The gauges have a tenth warning lamp, =LRG_CAR_WARNING_BELT=.
+- A =person3d= in such a seat moves with the crash. Belts lie on their clothes, airbags unfold, are pressed in and sag.
+- Demos: [[file:examples/crash-lab.org][crash lab]], [[file:examples/crash-dummies.org][crash dummies]], and [[file:examples/winch-out.org][a truck that winches a 4x4 out of the mud]].
+- *Trucks* ([[file:modules/automotive/models.org::#auto-models-trucks][page]]): =truck6x6= for forest and mud with a walking beam, a winch and a bed with sides, and =truck6x4=, a road tractor with twin tires and a fifth wheel. =trailer-semi=, =trailer-drawbar= and =vehicles/cargo= (logs, crates, a concrete block, a pallet) go with them. New dials =heavy-truck=.
+- =LRG_MOTOR_POWER_NONE=: a vehicle without an engine. A vehicle file with =towed= and neither =engine= nor =motor= is that of a trailer.
+- =LrgTireShape= has =twin=: tires side by side are pressed flat each by itself.
+- =machine-parts3d=: a stretched part may stand on another stretched part, as a spring on a walking beam.
+- *Towing* ([[file:modules/automotive/towing.org][page]]): =LrgTowLine= is a rope, strap, chain, lashing or bar that stretches and breaks at its load, =LrgWinch= pulls less with each layer on its drum, stalls and draws current, =LrgTowAnchor= is a tree, rock, pickets or a buried log that comes out of its soil, =LrgCoupling= is a ball, drawbar or fifth wheel with the ends of its angles. In a level: =tow-line3d=, =vehicle-winch3d=, =tow-anchor3d=, =coupling3d=, with fields, presets, checks and lines in the editor.
+- *Trailers* are vehicles without an engine: =towed= of a vehicle file says where they hang on and how they brake (overrun, electric or air), =tows= where something hangs on. They sway and jack-knife by themselves.
+- A trailer with =legs= stands on them alone and drives with them up. A blow of a moment does not tear a coupling, a pull that lasts 0.05 s does. =housing= of an axle lets its differential rub on rocks and hang up. =lrg_motor_vehicle_set_feels_others()= and =feels-others= of =motor-vehicle3d= count what others do to a vehicle in its small steps. All of this is off at first.
+
 ** 0.48.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-48-0

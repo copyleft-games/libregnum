@@ -202,7 +202,7 @@ test_systems (void)
 		/* ground that gives is only where somebody put it */
 		g_assert_cmpint (lrg_vehicle_system_is_on (NULL, LRG_VEHICLE_PRESET_UNSAID, names[n]), ==, g_str_equal (names[n], LRG_VEHICLE_SYSTEM_GROUND));
 	}
-	g_assert_cmpuint (n, ==, 13);
+	g_assert_cmpuint (n, ==, 15);
 	g_assert_cmpint (lrg_vehicle_preset_has (LRG_VEHICLE_PRESET_FULL, "weight"), ==, LRG_SUBSTANCE_SWITCH_UNSAID);
 
 	open_road (&road, TRUE);
@@ -581,6 +581,13 @@ test_hands (void)
 	g_autofree gchar         *who = g_test_build_filename (G_TEST_DIST, "..", "examples", "data", "life", "people", "bruno.person.yaml", NULL);
 	guint                     i, j, k, side;
 	gboolean                  all = TRUE;
+
+	if (g_getenv ("LRG_TEST_MEMCHECK") != NULL)
+	{
+		/* dressing somebody takes an hour there, and test-person does it */
+		g_test_skip ("slow under valgrind");
+		return;
+	}
 
 	g_setenv ("LRG_VEHICLE_PATH", data, TRUE);
 	for (i = 0; i < G_N_ELEMENTS (cars); i++)

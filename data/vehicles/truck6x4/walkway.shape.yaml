@@ -1,0 +1,118 @@
+# walkway.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Tread plate behind the cab, and the end of the frame.
+version: 1
+shape:
+  type: union
+  color: [0.55, 0.55, 0.56]
+  children:
+    - {type: box, size: [0.62, 0.016, 1.1], round: 0.004, location: [-0.84, 0.99, 0]}
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, -0.5]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, -0.45]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, -0.4]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, -0.35]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, -0.3]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, -0.25]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, -0.2]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, -0.15]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, -0.1]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, -0.05]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, 0]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, 0.05]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, 0.1]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, 0.15]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, 0.2]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, 0.25]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, 0.3]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, 0.35]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, 0.4]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, 0.45]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - type: box
+      size: [0.6, 0.006, 0.01]
+      location: [-0.84, 1.001, 0.5]
+      rotation: [0, 0, 0]
+      color: [0.42, 0.42, 0.43]
+    - {type: box, size: [0.1, 0.016, 0.76], location: [-3.36, 0.985, 0]}

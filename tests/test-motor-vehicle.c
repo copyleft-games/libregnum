@@ -1103,6 +1103,63 @@ same_place (Rig *to,
 	g_assert_true (lrg_dynamics_world_set_angular_velocity (to->world, to->body, spins, NULL));
 }
 
+/* A bent mount pulls the car to a side, stays so in a saved state, and zeros mend it. */
+static void
+test_bent (void)
+{
+	const gdouble       back[3] = { -0.08, 0.02, 0.03 }, wild[3] = { -9.0, NAN, 9.0 };
+	LrgMotorVehicleSpec spec;
+	gdouble             aside[3], place[3], camber, toe;
+	guint               i;
+
+	lrg_motor_vehicle_spec_init (&spec);
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(GBytes) state = NULL;
+		g_autoptr(GError) error = NULL;
+		gfloat            at[3];
+		Rig               rig, other;
+
+		start_rig (&rig, &spec, 1300.0, 0.26, 0.55, NULL);
+		go (&rig, 0.5);
+		lrg_motor_vehicle_bend_wheel (rig.car, 0, 0, i > 0 ? back : NULL, 0.0, i > 0 ? 0.05 : 0.0);
+		if (i == 2)
+			lrg_motor_vehicle_bend_wheel (rig.car, 0, 0, NULL, 0.0, 0.0);
+		lrg_motor_vehicle_get_bent (rig.car, 0, 0, place, &camber, &toe);
+		g_assert_cmpfloat (place[0], ==, i == 1 ? back[0] : 0.0);
+		g_assert_cmpfloat (toe, ==, i == 1 ? 0.05 : 0.0);
+		push_off (&rig, 15.0);
+		go (&rig, 3.0);
+		g_assert_true (lrg_dynamics_world_get_position (rig.world, rig.body, at, NULL));
+		aside[i] = (gdouble) at[2];
+
+		state = save (rig.car);
+		start_rig (&other, &spec, 1300.0, 0.26, 0.55, NULL);
+		g_assert_true (load (other.car, state, &error));
+		g_assert_no_error (error);
+		lrg_motor_vehicle_get_bent (other.car, 0, 0, place, &camber, &toe);
+		g_assert_cmpfloat (place[2], ==, i == 1 ? back[2] : 0.0);
+		g_assert_cmpfloat (toe, ==, i == 1 ? 0.05 : 0.0);
+		end_rig (&other);
+		if (i == 1)
+		{
+			lrg_motor_vehicle_bend_wheel (rig.car, 1, 1, wild, -5.0, NAN);
+			lrg_motor_vehicle_get_bent (rig.car, 1, 1, place, &camber, &toe);
+			g_assert_cmpfloat (place[0], ==, -2.0);
+			g_assert_true (isfinite (place[1]) && isfinite (toe));
+			g_assert_cmpfloat (place[2], ==, 2.0);
+			g_assert_cmpfloat (camber, ==, -0.8);
+			lrg_motor_vehicle_get_bent (rig.car, 1, 1, NULL, NULL, NULL);
+		}
+		end_rig (&rig);
+	}
+	g_test_message ("after 45 m: %.2f m aside, bent %.2f m, mended %.2f m", aside[0], aside[1], aside[2]);
+	/* a left wheel that points in points to the right */
+	g_assert_cmpfloat (fabs (aside[0]), <, 0.05);
+	g_assert_cmpfloat (aside[1], >, 0.5);
+	g_assert_cmpfloat (aside[2], ==, aside[0]);
+}
+
 /* Saved while it drives a bend, it goes on to the bit; what is damaged is refused whole. */
 static void
 test_state (void)
@@ -1558,6 +1615,7 @@ main (int    argc,
 	g_test_add_func ("/motor-vehicle/air", test_air);
 	g_test_add_func ("/motor-vehicle/brake-share", test_brake_share);
 	g_test_add_func ("/motor-vehicle/worn", test_worn);
+	g_test_add_func ("/motor-vehicle/bent", test_bent);
 	g_test_add_func ("/motor-vehicle/aids", test_aids);
 	g_test_add_func ("/motor-vehicle/state", test_state);
 	g_test_add_func ("/motor-vehicle/wild", test_wild);

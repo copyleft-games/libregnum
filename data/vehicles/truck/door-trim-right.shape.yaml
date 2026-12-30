@@ -1,0 +1,154 @@
+# door-trim-right.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Rubber round the pane, handle, rail, and the inside of the door.
+version: 1
+shape:
+  type: union
+  location: [-1.4, -1.6, -1.075]
+  children:
+    - type: union
+      color: [0.032, 0.032, 0.034]
+      children:
+        - type: intersect
+          children:
+            - type: subtract
+              children:
+                - type: round
+                  distance: -0.004
+                  children:
+                    - &part0
+                      type: intersect
+                      children:
+                        - type: intersect
+                          smooth: 0.055
+                          children:
+                            - type: intersect
+                              children:
+                                - {type: plane, normal: [0, -1, 0], offset: -1.24}
+                                - {type: plane, normal: [0.994, -0.1089, 0], offset: 1.2963}
+                                - {type: plane, normal: [0.9389, 0.3443, 0], offset: 2.1053}
+                                - {type: plane, normal: [0.606, 0.7954, 0], offset: 2.9181}
+                                - {type: plane, normal: [0, 1, 0], offset: 2.8}
+                                - {type: plane, normal: [-1, 0, 0], offset: 0.1}
+                            - {type: plane, normal: [0, 0, 1], offset: 1.1}
+                            - {type: plane, normal: [0, 0, -1], offset: 1.1}
+                            - {type: plane, normal: [0, 0.0998, 0.995], offset: 1.2912}
+                            - {type: plane, normal: [0, 0.0998, -0.995], offset: 1.2912}
+                        - {type: box, size: [1.62, 1.56, 2.2], location: [0.71, 2.02, 0]}
+                - type: round
+                  distance: -0.07
+                  children:
+                    - *part0
+            - type: subtract
+              children:
+                - type: round
+                  distance: 0.001
+                  children:
+                    - &part1
+                      type: intersect
+                      children:
+                        - &part2
+                          type: intersect
+                          children:
+                            - type: intersect
+                              smooth: 0.05
+                              children:
+                                - {type: plane, normal: [0, -1, 0], offset: -2.025}
+                                - {type: plane, normal: [0.929, 0.37, 0], offset: 1.9895}
+                                - {type: plane, normal: [0, 1, 0], offset: 2.59}
+                                - {type: plane, normal: [-1, 0, 0], offset: -0.365}
+                            - type: union
+                              children:
+                                - {type: plane, normal: [0, 0, -1], offset: -0.6}
+                                - {type: plane, normal: [0, 0, 1], offset: -0.6}
+                        - {type: plane, normal: [0, 0, -1], offset: -0.6}
+                - type: round
+                  distance: -0.024
+                  children:
+                    - *part1
+        - type: intersect
+          children:
+            - type: subtract
+              color: [0.06, 0.06, 0.063]
+              children:
+                - type: intersect
+                  children:
+                    - type: subtract
+                      children:
+                        - type: round
+                          distance: -0.046
+                          children:
+                            - *part0
+                        - type: round
+                          distance: -0.066
+                          children:
+                            - *part0
+                    - type: round
+                      distance: -0.008
+                      children:
+                        - type: intersect
+                          children:
+                            - type: intersect
+                              smooth: 0.05
+                              children:
+                                - {type: plane, normal: [0, -1, 0], offset: -1.3}
+                                - {type: plane, normal: [0.9944, -0.1055, 0], offset: 1.2103}
+                                - {type: plane, normal: [0.9382, 0.346, 0], offset: 2.0152}
+                                - {type: plane, normal: [0, 1, 0], offset: 2.665}
+                                - {type: plane, normal: [-1, 0, 0], offset: -0.28}
+                            - {type: plane, normal: [0, 0, -1], offset: -0.94}
+                - type: round
+                  distance: 0.004
+                  children:
+                    - type: intersect
+                      children:
+                        - type: intersect
+                          smooth: 0.06
+                          children:
+                            - {type: plane, normal: [0, -1, 0], offset: -2.045}
+                            - {type: plane, normal: [0, 0.122, 0.9925], offset: 1.2123}
+                            - {type: plane, normal: [0, 1, 0], offset: 2.655}
+                            - {type: plane, normal: [0, 0.122, -0.9925], offset: 1.2123}
+                        - {type: plane, normal: [-1, 0, 0], offset: -0.9}
+                - type: round
+                  distance: 0.004
+                  children:
+                    - *part2
+                - type: round
+                  distance: 0.004
+                  children:
+                    - type: intersect
+                      children:
+                        - type: intersect
+                          smooth: 0.05
+                          children:
+                            - {type: plane, normal: [0, -1, 0], offset: -2.26}
+                            - {type: plane, normal: [0, 0, 1], offset: 0.62}
+                            - {type: plane, normal: [0, 1, 0], offset: 2.62}
+                            - {type: plane, normal: [0, 0, -1], offset: 0.62}
+                        - {type: plane, normal: [1, 0, 0], offset: 0.2}
+            - {type: plane, normal: [0, 0, -1], offset: -0.6}
+        - {type: box, size: [0.17, 0.026, 0.022], round: 0.008, location: [0.41, 1.8, 1.112]}
+        - {type: box, size: [0.05, 0.05, 0.03], round: 0.008, location: [0.335, 1.8, 1.103]}
+        - type: union
+          children:
+            - {type: box, size: [0.1, 0.045, 0.014], round: 0.004, location: [1.3, 1.36, 1.104]}
+            - {type: cylinder, radius: 0.014, height: 0.075, location: [1.372, 1.36, 1.108]}
+        - type: union
+          children:
+            - {type: box, size: [0.1, 0.045, 0.014], round: 0.004, location: [1.3, 1.7, 1.104]}
+            - {type: cylinder, radius: 0.014, height: 0.075, location: [1.372, 1.7, 1.108]}
+        - {type: box, size: [0.62, 0.065, 0.085], round: 0.025, location: [0.78, 1.84, 1.005]}
+        - type: box
+          size: [0.7, 0.18, 0.05]
+          round: 0.02
+          location: [0.86, 1.43, 1.015]
+          color: [0.045, 0.045, 0.047]
+        - type: box
+          size: [0.13, 0.022, 0.018]
+          round: 0.006
+          location: [1.12, 1.92, 1.018]
+          color: [0.32, 0.32, 0.33]

@@ -1,0 +1,48 @@
+# rear-guards.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Black mudguards over the rear wheels.
+version: 1
+shape:
+  type: union
+  color: [0.032, 0.032, 0.034]
+  children:
+    - type: mirror
+      axis: z
+      children:
+        - type: intersect
+          children:
+            - type: subtract
+              children:
+                - type: cylinder
+                  radius: 0.622
+                  height: 0.62
+                  round: 0.006
+                  location: [-1.45, 0.58, 0.935]
+                  rotation: [1.5708, 0, 0]
+                - {type: cylinder, radius: 0.61, height: 0.8, location: [-1.45, 0.58, 0.935], rotation: [1.5708, 0, 0]}
+            - {type: plane, normal: [0, -1, 0], offset: -0.65}
+            - {type: plane, normal: [-1, 0, 0], offset: 2.115}
+        - type: intersect
+          children:
+            - type: subtract
+              children:
+                - type: cylinder
+                  radius: 0.622
+                  height: 0.62
+                  round: 0.006
+                  location: [-2.8, 0.58, 0.935]
+                  rotation: [1.5708, 0, 0]
+                - {type: cylinder, radius: 0.61, height: 0.8, location: [-2.8, 0.58, 0.935], rotation: [1.5708, 0, 0]}
+            - {type: plane, normal: [0, -1, 0], offset: -0.65}
+            - {type: plane, normal: [1, 0, 0], offset: -2.135}
+        - {type: box, size: [0.05, 0.04, 0.245], location: [-1.45, 1.18, 0.515]}
+        - {type: box, size: [0.05, 0.04, 0.245], location: [-2.8, 1.18, 0.515]}
+        - {type: box, size: [0.05, 0.24, 0.05], location: [-1.45, 1.08, 0.4175]}
+        - {type: box, size: [0.05, 0.24, 0.05], location: [-2.8, 1.08, 0.4175]}
+    - type: mirror
+      axis: z
+      children:
+        - {type: box, size: [0.012, 0.4, 0.6], round: 0.004, location: [-3.435, 0.46, 0.935]}

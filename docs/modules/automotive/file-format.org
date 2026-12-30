@@ -90,6 +90,7 @@ A key that is not known is an error, and so is a number that cannot be. The mess
 | =electrics= | | fits the engine | battery, alternator, loads, fuses and faults, for the system =car-electric=: [[file:electrics.org::#auto-electrics-file][Electrics]]. Since 0.48 |
 | =cooling=, =oil=, =wear= | | by the size of the engine and the mass | for the systems of that name: [[file:cooling-and-wear.org][Cooling, oil and wear]]. Read in any case, used while they are on |
 | =brakes= | | fits =brake= of the axles | fluid, circuits, discs and air brakes, for =brake-fluid= and =brake-heat=: [[file:brakes.org::#auto-brakes-file][Brakes]]. Since 0.48 |
+| =tows=, =towed= | | none | where something hangs on, and where this hangs on something: [[file:towing.org::#auto-towing-file][Towing]]. With =towed= it is a trailer, which nobody starts. Since 0.49 |
 | =tire_air= | | fits the tires | pressure, compressor and run-flat tires, for =tire-air=: [[file:tire-air.org::#auto-tire-air-file][Air in tires]]. Since 0.48 |
 
 ** =engine=
@@ -133,6 +134,7 @@ A list from the front to the back, 1 to 8. Only =along= is needed. The keys are 
 - =tire= is a size as printed on a tire (=195/65R15=, =LT265/70R17=, =35x12.5R17=), or a mapping with =size= and the fields of [[file:tires.org][Tires]].
 - =suspension= is a mapping with =kind= (=independent= or =solid=), =spring= (=coil=, =leaf=, =torsion=, =air=) and the fields of [[file:suspension.org][Suspension]].
 - =sharing= has =kind= (=open=, =limited=, =locked=), =most=, =preload= and =bias=. =centre_split= of the vehicle has the same keys, and =coupling= as another kind.
+- =housing= is how thick its differential is, in m, and rubs on rocks; 0 at first: [[file:towing.org::#auto-towing-housing][Axles that hang up]]. Since 0.49.
 - No axle is driven unless it says =driven: true=.
 - The first axle steers, brakes and rolls like the front of a small car, all others like its back. A truck has to say more.
 
@@ -147,6 +149,18 @@ The cabin with its heater and air conditioning, and the panes with wipers, washe
 :CUSTOM_ID: auto-file-aids
 :END:
 The fields of [[file:aids.org][Driver aids]]. *All of them are on* unless the file says something else. =aids: {anti_lock: false, traction: false, stability: false, launch: false, steer_help: 0}= has none.
+
+** =crumple=
+:PROPERTIES:
+:CUSTOM_ID: auto-file-crumple
+:END:
+How the body yields while the system =crumple= is on: see [[file:crumple.org::#crumple-file][Crumpling]]. Since 0.49.
+
+** =occupants=
+:PROPERTIES:
+:CUSTOM_ID: auto-file-occupants
+:END:
+Seats, belts, airbags and what is before them, for the system =occupants=: see [[file:occupants.org::#occupants-file][People in a crash]]. Since 0.49.
 
 ** From C
 :PROPERTIES:

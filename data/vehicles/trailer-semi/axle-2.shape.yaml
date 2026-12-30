@@ -1,0 +1,38 @@
+# axle-2.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The middle axle about its middle: it goes up and down and leans about X with its wheels.
+version: 1
+shape:
+  type: union
+  location: [0, -0.535, 0]
+  children:
+    - type: union
+      color: [0.085, 0.085, 0.09]
+      children:
+        - {type: cylinder, radius: 0.062, height: 1.6, location: [0, 0.535, 0], rotation: [1.5708, 0, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - type: cylinder
+              radius: 0.115
+              height: 0.05
+              round: 0.01
+              location: [0, 0.535, 0.78]
+              rotation: [1.5708, 0, 0]
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.17, 0.045, 0.13], round: 0.008, location: [0, 0.615, 0.5]}
+            - {type: capsule, from: [-0.066, 0.625, 0.446], to: [-0.066, 0.435, 0.446], radius: 0.011}
+            - {type: capsule, from: [-0.066, 0.625, 0.554], to: [-0.066, 0.435, 0.554], radius: 0.011}
+            - {type: capsule, from: [0.066, 0.625, 0.446], to: [0.066, 0.435, 0.446], radius: 0.011}
+            - {type: capsule, from: [0.066, 0.625, 0.554], to: [0.066, 0.435, 0.554], radius: 0.011}
+            - {type: box, size: [0.18, 0.03, 0.14], round: 0.006, location: [0, 0.463, 0.5]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: box, size: [0.44, 0.04, 0.08], round: 0.008, location: [-0.19, 0.615, 0.5]}
+            - {type: box, size: [0.2, 0.02, 0.2], round: 0.008, location: [-0.34, 0.637, 0.5]}

@@ -154,6 +154,83 @@ back_on_the_road (LrgMotorVehicle *vehicle)
 }
 #+end_src
 
+** The trucks
+:PROPERTIES:
+:CUSTOM_ID: auto-models-trucks
+:END:
+[[file:images/truck6x6.png]]
+
+[[file:images/truck-interior.png]]
+
+=truck6x6= is a truck for forest and mud, 10 t empty and made for 10 t more; =truck6x4= is a road tractor with twin tires and a fifth wheel. They share the cab, its inside, the frame and the axles. Both have the nodes of the cars, and besides:
+
+- =axle-front=, =axle-2=, =axle-rear= are solid axles; hubs, wheels and tires of the middle one are =hub-2-left= and so on.
+- =beam-left= and =beam-right= of the 6x6 go from the rear axle to the middle one: a walking beam. =spring-bogie-*= press on them. The 6x4 has =arm-*= and =air-bag-*= there.
+- =bed= has the sides =side-left-front=, =side-left-rear=, =side-right-front=, =side-right-rear= and =tailgate=. Each turns about its lower edge.
+- =winch-drum=, =winch-hook= and =winch-fairlead= are at the front of the 6x6.
+- A driver needs =wheel-radius: 0.22= of =person3d=: the steering wheel is larger than that of a car.
+- The dials are =heavy-truck= ([[file:gauges.org][Gauges]]), with a rev counter to 3000.
+
+All three differentials and the centre of the 6x6 are locked in its file. On the road let them go, as with the 4x4 above, there for three axles. Both trucks have air brakes: they need air before they roll, and =motor-vehicle3d= starts them with full tanks.
+
+What lies on a truck must be able to push it: set =feels-others= of =motor-vehicle3d=, or call =lrg_motor_vehicle_set_feels_others (vehicle, TRUE)=. Without it a heavy load holds the truck back or slides.
+
+| | =truck6x6= | with 10 t | =truck6x4= |
+|-+------------+-----------+------------|
+| 0 to 60 km/h | 12.2 s | 20.4 s | 13.1 s |
+| Fastest | 89 km/h | 91 km/h | 96 km/h |
+| Stops from 60 km/h | 22.0 m | 22.8 m | 18.7 m |
+| Turning circle, outer front wheel | 17.5 m | | 14.6 m |
+
+The 6x6 climbs 60 % empty and 30 % with 10 t, in low range and second gear, and its hand brake holds it there. =tests/test-trucks.c= measures all of this. No real truck was measured; the numbers of the files are guesses for the class.
+
+** Trailers and cargo
+:PROPERTIES:
+:CUSTOM_ID: auto-models-trailers
+:END:
+[[file:images/truck6x4.png]]
+
+[[file:images/trailer-drawbar.png]]
+
+=trailer-semi= is flat, 13.6 m long, with three axles, 7 t; =trailer-drawbar= has two axles and sides that fold, 2.5 t. They are vehicles without an engine: the file has =towed= and neither =engine= nor =motor=, and =motor-vehicle3d= works as for a truck.
+
+Where things hang on, in the frame of each vehicle. The nodes are empty; their notes in the prefab say the same:
+
+| Vehicle | Node | Place | What |
+|---------+------+-------+------|
+| =truck6x6= | =hitch-point= | -4.115, 0.900, 0 | pin of the jaw, for the eye of a drawbar |
+| =truck6x6= | =winch-fairlead= | 3.600, 0.915, 0 | where the rope comes out |
+| =truck6x4= | =fifth-wheel-point= | -2.020, 1.250, 0 | middle of the upper side of the plate |
+| =trailer-semi= | =kingpin-point= | 7.700, 1.250, 0 | goes on =fifth-wheel-point= |
+| =trailer-drawbar= | =drawbar-point= | 4.400, 0.900, 0 | goes on =hitch-point= |
+
+[[file:towing.org][Towing]] says how to hang one on. Behind =truck6x4= at the origin =trailer-semi= stands at -9.72, and behind =truck6x6= =trailer-drawbar= at -8.515:
+
+#+begin_src yaml
+- name: Truck
+  prefab: {source: vehicles/truck6x4/truck6x4.rprefab, storage: reference, overrides: [components/+coupling3d]}
+  components:
+    - {type: coupling3d, props: {target-guid: b1000000-0000-4000-8000-000000000002}}
+- name: Trailer
+  guid: b1000000-0000-4000-8000-000000000002
+  transform: {location: [-9.72, 0, 0]}
+  prefab: {source: vehicles/trailer-semi/trailer-semi.rprefab, storage: reference}
+#+end_src
+
+Lash what lies on a trailer, with =tow-line3d=. A block of 15 t that was only laid on slid into the headboard at a full brake and tore the kingpin off.
+
+| At a full brake from 80 km/h, out of a swerve | Stops in | Bends by |
+|-----------------------------------------------+----------+----------|
+| =truck6x4= and =trailer-semi= | 34.1 m | 6.8 degrees |
+| the same with 15 t | 35.8 m | 4.5 degrees |
+| =truck6x6= and =trailer-drawbar= | 38.2 m | 5.1 degrees |
+
+=landing-legs= of the semi trailer is raised: move the node 0.39 m down for the look of one that is parked. Its boxes for collisions reach down to 0.10 m while the trailer stands alone, so that its nose stays near enough to be hung on again. A =coupling3d= lifts them by 0.29 m as it locks, and lets boxes and feet down as it opens: see =towed/legs= in [[file:towing.org::#auto-towing-file][Towing]]. =jockey-wheel= of the other moves along its own Y.
+
+[[file:images/cargo.png]]
+
+=vehicles/cargo= has things to load, each a prefab with a body, a shape and a mass: =log-long= (520 kg), =log-short= (160 kg), =crate-large= (450 kg), =crate-small= (90 kg), =concrete-block= (2300 kg) and =pallet= (22 kg). The origin is the middle. Put each half its height above what it lies on. Logs and concrete weigh what their volume does; the crates are guesses.
+
 ** The machines
 :PROPERTIES:
 :CUSTOM_ID: auto-models-machines
@@ -343,7 +420,7 @@ What meets the ground.
 | =axles=: =node=, =at=, =hubs= | a solid axle, its middle, and the hubs at its ends |
 | =axles=: =up=, =down= | how far it goes from the model; the same as =travel_up= and =travel_down= of the vehicle file |
 | =stretched=: =node=, =on=, =from= | a part from the body to an axle, about its end on the body |
-| =stretched=: =to-node=, =to=, =length= | its other end, and how far that is as modelled |
+| =stretched=: =to-node=, =to=, =length= | its other end, and how far that is as modelled; =to= is a place in the machine, and =to-node= an axle, or another stretched part that is not turned as modelled |
 | =stretched=: =aims= | its +X points at the other end: turn it there. Without it, it is a spring: scale it along Y by the present length through =length= |
 | =stretched=: =turns= | a shaft that turns about its X with the wheels |
 | =winch=: =drum=, =hook=, =fairlead=, =drum-radius= | the nodes, where the rope leaves, and the middle of the rope on the drum |

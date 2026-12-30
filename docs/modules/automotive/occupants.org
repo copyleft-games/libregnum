@@ -1,0 +1,303 @@
+#+title: People in a crash
+#+description: Belts, airbags, and the loads on driver and passenger as crash-test dummies measure them
+#+authors: Zach Podbielniak
+#+categories: libregnum automotive
+#+created: 2026-12-30T08:00:00-05:00
+#+updated: 2026-12-30T08:00:00-05:00
+#+version: 0.1
+
+* People in a crash
+:PROPERTIES:
+:CUSTOM_ID: occupants
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Automotive]]* > People in a crash
+#+end_quote
+
+Without this system whoever sits in a car is only seen, and nothing happens to them. With it a hard crash throws driver and passenger forward, belt and airbag catch them, and the loads on head, neck, chest and thighs are measured as on a crash-test dummy. Since 0.49.
+
+| Class | |
+|-------+-|
+| =LrgOccupant= | somebody on a seat: pelvis, chest, head and two hands, held by seat, belt and airbag. Needs no level |
+| =motor-vehicle3d= | has one for each person in it while its system =occupants= is on |
+| =person3d= | whoever sits where one of them does moves with it |
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: occupants-start
+:END:
+Switch it on, and =crumple= with it: a car that does not fold stops at once, and then nobody can be helped.
+
+#+begin_src yaml
+- name: Car
+  components:
+    - {type: rigid-body3d, props: {body-kind: dynamic}}
+    - {type: collider3d, props: {kind: box, half-extent-x: 1.9, half-extent-y: 0.4, half-extent-z: 0.8, offset-y: 0.8}}
+    - {type: motor-vehicle3d, props: {vehicle-path: coupe, people: "driver, passenger", unbelted: "none"}}
+    - {type: material-parts3d, props: {parts: "crumple, occupants"}}
+#+end_src
+
+| Property | | Without it |
+|----------+-+------------|
+| =people= | who is in it: =driver=, =passenger=, both, or =none= | =driver= |
+| =unbelted= | who of them wears no belt | =none= |
+
+Both can be changed while the game runs, and are saved with the car. While the ignition is on and the driver wears no belt, the lamp =belt= of the [[file:gauges.org][gauges]] is lit (=LRG_CAR_WARNING_BELT=).
+
+A =person3d= with =drives: Car= is moved by the driver's place without another word. For somebody beside them, put an entity where their hips are and give its name to their =seat=:
+
+#+begin_src yaml
+- name: Car
+  # its components as above
+  children:
+    - name: passenger-seat
+      transform: {location: [-0.44, 0.36, 0.35]}
+- name: Ida
+  components:
+    - {type: person3d, props: {person-path: people/ida.person.yaml, seat: passenger-seat}}
+#+end_src
+
+They are taken for the passenger because they sit within 0.3 m of that place.
+
+[[file:../../examples/images/crash-dummies.png]]
+
+=examples/crash-dummies.c= shows it slowed down 24 times, with body and glass left out: =build/release/examples/crash-dummies=.
+
+** =occupants:= in a vehicle file
+:PROPERTIES:
+:CUSTOM_ID: occupants-file
+:END:
+All of it may be left out. A place that is not given is taken from the entity of that name below the car: =driver= (hips), =steering-wheel=, =dashboard=, =windscreen=. Without that too, it is where it usually is as seen from the hips. The passenger sits as the driver does, on the other side.
+
+#+begin_src yaml
+occupants:
+  tilt: 32
+  roof: 1.38
+  driver:
+    mass: 78
+    belt: {slack: 0.025, limit: 4000, pull: 1800}
+    airbag: {volume: 60, time: 30}
+  passenger:
+    airbag: {volume: 0}
+#+end_src
+
+| Key | Unit | Range | Without it |
+|-----+------+-------+------------|
+| =dash= | [x, y] in m of the car: the upper edge of the dashboard towards the people | at least 0.2 before the hips | =dashboard=, or 0.71 before and 0.45 above the hips |
+| =screen= | [x, y] in m: the lower edge of the windscreen | | =windscreen=, or 1.12 and 0.48 |
+| =tilt= | degrees that the windscreen rises from the horizontal | 6 to 90 | 29 |
+| =roof= | m above the ground: its lining | -100 to 100, above the head | 0.90 above the hips |
+| =driver=, =passenger= | maps with the keys below | | |
+| =hip= | [x, y, z] in m: between the hip joints | | =driver=, or -0.10, 0.50, -0.36 |
+| =wheel= | [x, y, z] in m: the middle of the steering wheel | | =steering-wheel=, or 0.485 before and 0.365 above the hips |
+| =column= | degrees that its axis rises towards the driver | -10 to 80 | as =steering-wheel= stands, or 23 |
+| =radius= | m of the steering wheel | 0.05 to 0.4 | 0.18 |
+| =mass= | kg of the person | 30 to 200 | 78 |
+| =recline= | degrees that the back leans back | 0 to 50 | 25 |
+| =knees= | m from the knees to what is before them | 0 to 1 | 0.11 |
+| =door= | m from the chest to the door | 0 to 2 | 0.16 |
+
+| Key of =belt= | Unit | Range | Without it |
+|---------------+------+-------+------------|
+| =slack= | m that it is too long when it locks | 0 to 0.3 | 0.025 |
+| =limit= | N at which the belt over the shoulder gives way; 0: never | 0 to 20000 | 4000 |
+| =pull= | N with which it is pulled tight as the airbag is fired; 0: it is not | 0 to 5000 | 1800 |
+
+| Key of =airbag= | Unit | Range | Driver | Passenger |
+|-----------------+------+-------+--------+-----------|
+| =volume= | l; 0: there is none | 0 to 400 | 60 | 120 |
+| =depth= | m | 0.05 to 0.8 | 0.33 | 0.55 |
+| =radius= | m | 0.05 to 0.6 | 0.33 | 0.36 |
+| =at= | [x, y, z] in m: where it comes out | | =wheel= | =dash=, before the hips |
+| =rise= | degrees that it points up, and back | -90 to 90 | =column= | 6 |
+| =time= | ms until it is full | 5 to 200 | 30 | 40 |
+| =pressure= | kPa above the air, with all of its gas in it | 0 to 200 | 25 | 18 |
+| =vent= | cm² of its holes | 0 to 500 | 28 | 65 |
+
+** What happens
+:PROPERTIES:
+:CUSTOM_ID: occupants-course
+:END:
+1. Nothing, until the car is pushed by more than 3 g beyond its weight. A person at rest is not worked out.
+2. *The sensor* adds up the part of the braking above 4 g. At 2 m/s of that it fires airbags and tightens belts. It knows nothing of the speed of the car: a wall at 25 km/h fires it, a kerb or a parked car touched at walking pace does not, nor does a crash from behind or from the side.
+3. *The belt* locks, uses up its slack, and lets the chest go on as soon as it pulls with its limit.
+4. *The airbag* unfolds, and lets its gas out through holes while somebody presses on it. Who is already in its way is hit by it. It fires once; =lrg_occupant_reset()= puts a new one in.
+5. *Who is not held* goes on until something stops them: knees and dashboard, chest and steering wheel, head and windscreen.
+6. It is over when they have been still for 0.4 s and the airbag is empty. Who was thrown out of their place stays there; who sits nearly as before sits as before.
+
+A hit from behind presses them into seat and headrest, one from the side against door or console.
+
+** What is measured
+:PROPERTIES:
+:CUSTOM_ID: occupants-loads
+:END:
+=lrg_occupant_get_loads()= has the worst since the last reset, =lrg_occupant_loads_get_risks()= what that means.
+
+| Load | | Limit in tests (FMVSS 208) | Risk | Curve |
+|------+-+----------------------------+------+-------|
+| =hic15= | the head injury criterion over at most 15 ms, by its definition | 700 | =head=: AIS 3 or worse | Φ((ln HIC - 7.45231) / 0.73998) |
+| =head= | g for 3 ms | | | |
+| =chest= | g for 3 ms | 60 | | |
+| =deflection= | m that the ribs gave in | 0.063 | =chest=: AIS 3 or worse | 1 / (1 + exp(10.5456 - 1.568 mm^0.4612)) |
+| =neck_tension=, =neck_compression= | N | 4170, 4000 | =neck=: AIS 3 or worse | 1 / (1 + exp(10.9745 - 2.375 kN)) |
+| =femur= | N for each thigh | 10008 | =femur=: AIS 2 or worse | 1 / (1 + exp(5.795 - 0.5196 kN)) |
+| =shoulder_belt= | N | | | |
+
+The curves are those of the American crash-test stars since 2008 (Federal Register 73, 40016). The notice prints its formulas as pictures: the one of the head was compared with a second document of the NHTSA, the numbers of chest, neck and thigh were not and may be off. AIS 3 is a serious injury, one that is hardly ever deadly by itself. =any= is the chance of at least one of them, as if they had nothing to do with each other, as the stars count it.
+
+Against real tests at 56 km/h into a wall, with belt and airbag:
+
+| | Here, driver | Here, passenger | Dummies of four tests |
+|-+--------------+-----------------+-----------------------|
+| HIC15 | 435 | 268 | 205 to 460 |
+| Chest, 3 ms | 37 g | 33 g | 43 to 48 g |
+| Chest, deflection | 24.1 mm | 20.3 mm | 19 to 25 mm |
+| Each thigh | 1.1 kN | 1.1 kN | 0.7 to 2.8 kN |
+| Airbag fires after | 18 ms | 18 ms | 10 to 20 ms is usual |
+
+The pulse is a trapezoid of 17.2 m/s in 85 ms. The tests are a 2024 Crosstrek, Envision and Santa Fe and a 2016 ES 350, from the reports of the NHTSA. The chest is softer here than in all four.
+
+| The same crash | HIC15 | Risk of a serious injury |
+|----------------+-------+--------------------------|
+| belt and airbag | 435 | 6 % |
+| airbag only | 594 | 91 %, most of it the chest |
+| belt only | 2196 | far worse than in reality: the head meets the wheel |
+| nothing | 3396 | 100 % |
+
+** In C
+:PROPERTIES:
+:CUSTOM_ID: occupants-c
+:END:
+What a game does after a crash:
+
+#+begin_src c
+/* how bad was it for the driver? */
+static void
+ask_the_driver (LrgMotorVehicleComponent *car)
+{
+	LrgOccupant      *driver = lrg_motor_vehicle_component_get_occupant (car, LRG_OCCUPANT_SEAT_DRIVER);
+	LrgOccupantLoads  loads;
+	LrgOccupantRisks  risks;
+
+	if (driver == NULL)
+		return;     /* the system is off, or nobody drives */
+	lrg_occupant_get_loads (driver, &loads);
+	lrg_occupant_loads_get_risks (&loads, &risks);
+	g_print ("HIC %.0f, chest %.0f g: a serious injury with %.0f %%\n", loads.hic15, loads.chest, 100.0 * risks.any);
+}
+#+end_src
+
+Without a car, a dummy on a seat of your own:
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+/* 56 km/h into a wall, once with a belt and once without */
+int
+main (void)
+{
+	const gdouble braking[3] = { -200.0, 9.81, 0.0 };     /* m/s2: what the seat does, and that it stands */
+	const gdouble standing[3] = { 0.0, 9.81, 0.0 };
+	guint         belted, step;
+
+	for (belted = 0; belted < 2; belted++)
+	{
+		LrgOccupantSpec        spec;
+		LrgOccupantLoads       loads;
+		g_autoptr(LrgOccupant) dummy = NULL;
+		g_autoptr(GError)      error = NULL;
+
+		lrg_occupant_spec_init (&spec, LRG_OCCUPANT_SEAT_DRIVER, NULL);
+		dummy = lrg_occupant_new (&spec, &error);
+		if (dummy == NULL)
+			g_error ("%s", error->message);
+		lrg_occupant_set_belted (dummy, belted != 0);
+		for (step = 0; step < 300; step++)
+			lrg_occupant_step (dummy, step < 78 ? braking : standing, 0.001);
+		lrg_occupant_get_loads (dummy, &loads);
+		g_print ("%s: HIC15 %.0f, chest %.0f mm\n", belted != 0 ? "belt" : "no belt", loads.hic15, 1000.0 * loads.deflection);
+	}
+	return 0;
+}
+#+end_src
+
+| Function | |
+|----------+-|
+| =lrg_occupant_spec_init()= | a usual seat about these hips |
+| =lrg_occupant_new()=, =_get_spec()= | |
+| =lrg_occupant_set_belted()=, =_get_belted()= | taking a belt off in the middle of a crash does nothing until it is over |
+| =lrg_occupant_step()= | goes on by some time; what the seat feels is its acceleration and the weight, in the axes of the car: x ahead, y up, z to the right |
+| =lrg_occupant_read()= | where they are, what holds them, how full the airbag is |
+| =lrg_occupant_get_loads()=, =lrg_occupant_loads_get_risks()= | the worst of it, and what it means |
+| =lrg_occupant_fire_bag()= | as if the sensor had |
+| =lrg_occupant_reset()= | sits as at first, with a new belt and airbag |
+| =lrg_occupant_get_ledger()= | J given by the crash, and where they went |
+| =lrg_head_injury_criterion()= | of any row of numbers in g |
+| =lrg_motor_vehicle_component_get_occupant()= | who sits in a car; =NULL= while the system is off |
+
+An =LrgOccupant= is =LrgSimStateful= and is saved with its car in both kinds of save: a game that is saved in the middle of a crash goes on with it.
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: occupants-laws
+:END:
+Five point masses, in steps of 0.25 ms, in the frame of the car. The masses are those of the 50th percentile dummy (49 CFR 572 E), in proportion to =mass=.
+
+- *Spine and neck* are stiff rods that bend. The neck gets stiff near 70 degrees forward and 80 back, with the 88 and 47 N m that the corridors of that dummy ask for.
+- *The ribs* are a spring and a damper that give in by 63 to 73 mm under the pendulum test of the same dummy (23.4 kg at 6.7 m/s). A belt or an airbag does not press on the breastbone alone. That a belt does 1.46 times as much as a wide load is measured (Kent, Lessley and Sherwood, Stapp Car Crash Journal 48, 2004).
+- *What yields* (dashboard, wheel, windscreen, seat, knees) is a spring up to a force, holds it for some way, and gives back little. The steering column yields below the 11.1 kN of FMVSS 203, the dashboard so that a head stays near the 80 g of FMVSS 201.
+- *The airbag* holds gas: pressure times room, less what people take of it. Holes let it out by the law of an orifice, 0.7 of what they could. It presses on 0.095 m² of the chest and 0.045 m² of the head.
+- *Energy* is counted: what the crash gives is what moves, bends and rubs. The ledger closes to 10^-6 of it.
+
+** What is seen
+:PROPERTIES:
+:CUSTOM_ID: occupants-look
+:END:
+- Hips, back, neck and head of the =person3d= go where the dummy's do. The feet stay on the floor. Hands let go of the wheel at 400 N and fly; when all is over they go back to it.
+- The belt lies on the clothes, whoever sits there: it takes the shortest way over them, from its ring behind the shoulder to the buckle, and from there over the lap. Who wears none has it hanging beside the seat.
+- The airbag is a white cushion that people press in. Later it sags, and hangs from the wheel or the dashboard until the car is repaired.
+- Between two steps all of it is drawn in between, so slow motion is smooth.
+
+Nothing of it is drawn, or worked out, without a window.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: occupants-cost
+:END:
+Nothing while the system is off. 0.02 us a step for each person in a car that does not crash. 0.14 ms a step for each during a crash and about five seconds after it, until the airbag is empty. Belts are laid anew for each picture within 40 m of the eye.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: occupants-limits
+:END:
+- *Nobody is wounded by it.* The [[file:../physics/living.org][living body]] leaves whoever sits alone, and [[file:../substance/wounds.org][wounds]] know only the tracks of bullets: neither has a fitting entry for a crash. The loads are there for the game to decide.
+- The shares of a belt's and a bag's force that the breastbone feels (0.21 and 0.145) are set so that a normal crash gives the deflection of the tests above. So that row of the table is no proof; that the other rows fit is one.
+- The sensor's 4 g and 2 m/s are guesses, set by when real airbags fire: always above some 25 km/h into a wall (owner's manuals), half of them at a change of speed of 20 km/h (BASt F143).
+- The coefficients for chest, neck and thigh are written from memory of that rule, not copied from it. The one for the head was checked against a second report of the NHTSA.
+- Stiffness of seat, hips, arms, glass, door and roof are guesses, as is how fast an airbag goes limp.
+- The belt alone is too hard on the head: there is no curtain, and a head without an airbag meets a wheel that does not turn away.
+- There are two seats, both in front, and no side airbags. Nobody leaves the car, and nobody hits another.
+- A dashboard that the crash pushes in does not come closer to them.
+- An airbag is a cloth over its base that people press in. Somebody who presses it flat, which takes no belt and a hard crash, comes through it with the tip of the nose. The crown of a head that is bowed deep into the bag may be seen through the rim of the wheel.
+- A neck criterion that adds bending to pull (Nij) is not worked out; only the pull is judged.
+
+** When something is wrong
+:PROPERTIES:
+:CUSTOM_ID: occupants-trouble
+:END:
+| What you see | Why |
+|--------------+-----|
+| nothing happens | the system is off: =occupants= has to be in =material-parts3d= or in the preset. =standard= does not have it |
+| everybody dies at 30 km/h | =crumple= is off: the car stops within a step |
+| the airbag does not come | the crash is too soft, or from behind or the side. =sensor= has no key; =lrg_occupant_fire_bag()= fires it |
+| it does not come a second time | there is one a car: =lrg_occupant_reset()= |
+| the passenger does not move | their seat is more than 0.3 m from =hip=, or not below the car, or =people= does not have them |
+| the belt goes through the seat | the seat is wider than 0.54 m, or =hip= is not between the hips |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: occupants-see
+:END:
+- [[file:crumple.org][Crumpling]] makes the crash softer
+- [[file:systems.org][What is simulated]]
+- [[file:../person/index.org][People]]

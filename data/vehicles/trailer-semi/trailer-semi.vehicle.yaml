@@ -1,0 +1,36 @@
+# trailer-semi.vehicle.yaml - a flat semi trailer with three axles
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# No trailer stands behind these numbers. Tire sizes are standard ones; masses, springs,
+# dampers and brakes are guesses for a trailer of this class, tuned until it stood and rolled as tests/test-trucks.c wants it.
+version: 1
+name: Semi trailer
+mass: 7000
+center: [2.1, 1.05, 0]
+# about its middle, a guess from a flat box of its size
+inertia: [6500, 125000, 124000]
+drag_area: 2.0
+# the kingpin; without an engine the file is that of a trailer
+# strength: the rule of the coupling (8 g T R / (T + R)) for 32 t laden behind 8.8 t; cargo is a body
+# of its own, so without it only the empty 7 t would count
+towed: {hitch: [7.7, 1.25, 0], kind: fifth-wheel, brake: air, strength: 540000, legs: {shapes: [3, 4], up: 0.29}}
+# bags of air, as springs that do not level themselves; the axles do not share their load
+axles:
+  - along: 1.31
+    tire: 385/65R22.5
+    brake: 16000
+    hand_brake: 0
+    suspension: {kind: solid, rate: 470000, bump: 14000, rebound: 24000, anti_roll: 150000, track: 2.04, spring_base: 1.0, wheel_mass: 380, travel_up: 0.09, travel_down: 0.12}
+  - along: 0
+    tire: 385/65R22.5
+    brake: 16000
+    hand_brake: 14000
+    suspension: {kind: solid, rate: 470000, bump: 14000, rebound: 24000, anti_roll: 150000, track: 2.04, spring_base: 1.0, wheel_mass: 380, travel_up: 0.09, travel_down: 0.12}
+  - along: -1.31
+    tire: 385/65R22.5
+    brake: 16000
+    hand_brake: 14000
+    suspension: {kind: solid, rate: 470000, bump: 14000, rebound: 24000, anti_roll: 150000, track: 2.04, spring_base: 1.0, wheel_mass: 380, travel_up: 0.09, travel_down: 0.12}
+brakes: {kind: air}

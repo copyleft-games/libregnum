@@ -32,19 +32,20 @@
 #include "../../ui/lrg-hbox.h"
 #include "../../ui/lrg-label.h"
 #include "../../ui/lrg-scroll-box.h"
+#include "../../ui/lrg-spin-box.h"
 #include "../../ui/lrg-vbox.h"
 #include "../../ui/lrg-wrap-box.h"
 
 #define PANEL_KEY "lrg-editor-vehicle-panel"
-#define N_PAGES   6
+#define N_PAGES   7
 #define STILL_FOR (200000)       /* us without a change before the vehicle is looked at again */
 #define READ_US   (50000)        /* us between two readings */
 #define HISTORY   200u           /* readings: ten seconds */
 #define WHEELS    (LRG_MOTOR_VEHICLE_AXLES * 2u)
 #define CORNERS   32u            /* of a wheel drawn as a line */
 
-static const gchar *const page_names[N_PAGES] = { "file", "systems", "engine", "drive", "check", "faults" };
-static const gchar *const page_labels[N_PAGES] = { "File", "Systems", "Engine", "Drive", "Check", "Faults" };
+static const gchar *const page_names[N_PAGES] = { "file", "systems", "engine", "drive", "check", "faults", "crash" };
+static const gchar *const page_labels[N_PAGES] = { "File", "Systems", "Engine", "Drive", "Check", "Faults", "Crash" };
 
 typedef enum
 {
@@ -54,6 +55,7 @@ typedef enum
 	PLOT_REVS,
 	PLOT_LOAD,
 	PLOT_SLIP,
+	PLOT_CRASH,
 	N_PLOTS
 } PlotKind;
 
@@ -135,6 +137,21 @@ struct _LrgEditorVehiclePanel
 	LrgWidget             *mend;
 	LrgWidget             *faults;
 	gchar                **fault_names;  /* what the rows are about, NULL for none */
+
+	/* the crash hall */
+	LrgCrashTestSetup      setup;
+	LrgCrashTest          *hall;         /* after a test of this vehicle, else NULL */
+	GArray                *before;       /* gfloat: the curve of the test before, NULL for none */
+	LrgSpinBox            *crash_speed;
+	LrgSpinBox            *crash_overlap;
+	LrgComboBox           *crash_side;
+	LrgComboBox           *crash_from;
+	LrgComboBox           *crash_into;
+	LrgWidget             *crash_yields;
+	LrgWidget             *crash_belted;
+	LrgWidget             *crash_go;
+	LrgWidget             *crash_note;
+	LrgWidget             *crash_rows;
 };
 
 G_DEFINE_FINAL_TYPE (LrgEditorVehiclePanel, lrg_editor_vehicle_panel, LRG_TYPE_CONTAINER)
@@ -153,6 +170,7 @@ lrg_editor_vehicle_page_get_type (void)
 			{ LRG_EDITOR_VEHICLE_PAGE_DRIVE, "LRG_EDITOR_VEHICLE_PAGE_DRIVE", "drive" },
 			{ LRG_EDITOR_VEHICLE_PAGE_CHECK, "LRG_EDITOR_VEHICLE_PAGE_CHECK", "check" },
 			{ LRG_EDITOR_VEHICLE_PAGE_FAULTS, "LRG_EDITOR_VEHICLE_PAGE_FAULTS", "faults" },
+			{ LRG_EDITOR_VEHICLE_PAGE_CRASH, "LRG_EDITOR_VEHICLE_PAGE_CRASH", "crash" },
 			{ 0, NULL, NULL }
 		};
 
@@ -240,7 +258,11 @@ look_at (LrgEditorVehiclePanel *self,
 	g_autoptr(GError)  error = NULL;
 
 	if (g_strcmp0 (guid, self->guid) != 0)
+	{
 		self->n_past = 0;
+		g_clear_object (&self->hall);
+		g_clear_pointer (&self->before, g_array_unref);
+	}
 	forget (self);
 	self->guid = g_steal_pointer (&guid);
 	self->known_of = self->changed;
@@ -370,13 +392,13 @@ words_of (gchar *name)
 static gboolean
 burns (const LrgMotorVehicleSpec *spec)
 {
-	return spec->power != LRG_MOTOR_POWER_ELECTRIC;
+	return spec->power != LRG_MOTOR_POWER_ELECTRIC && spec->power != LRG_MOTOR_POWER_NONE;
 }
 
 static gboolean
 has_battery (const LrgMotorVehicleSpec *spec)
 {
-	return spec->power != LRG_MOTOR_POWER_COMBUSTION;
+	return spec->power == LRG_MOTOR_POWER_ELECTRIC || spec->power == LRG_MOTOR_POWER_HYBRID;
 }
 
 static void
@@ -426,6 +448,8 @@ fill_facts (LrgEditorVehiclePanel *self,
 		}
 		if (spec->power == LRG_MOTOR_POWER_ELECTRIC)
 			(void) editor_rows_add (rows, "Gearbox", NULL, "%s", "one fixed gear");
+		else if (spec->power == LRG_MOTOR_POWER_NONE)
+			(void) editor_rows_add (rows, "Engine", NULL, "%s", "none: a trailer");
 		else
 			(void) editor_rows_add (rows, "Gearbox", NULL, "%s, %u gears", sp_nick (LRG_TYPE_GEARBOX_KIND, (gint) spec->gearbox.kind), spec->gearbox.n_forward);
 		if (burns (spec))
@@ -578,7 +602,7 @@ fill_driving (LrgEditorVehiclePanel *self)
 		row->bar = (gfloat) CLAMP (wheel->grip, 0.0, 1.0);
 	}
 	editor_rows_end (self->wheel_rows);
-	for (i = PLOT_SPEED; i < N_PLOTS; i++)
+	for (i = PLOT_SPEED; i <= PLOT_SLIP; i++)
 		lrg_widget_set_visible (self->plots[i], known);
 }
 
@@ -679,6 +703,138 @@ on_mend (LrgWidget *chip,
 	fill_faults (self);
 }
 
+/* What the last crash test says: how hard, how much shorter, who is hurt, what broke. */
+static void
+fill_crash (LrgEditorVehiclePanel *self)
+{
+	static const gchar *const sides[4] = { "Front", "Rear", "Left", "Right" };
+	static const gchar *const seats[LRG_OCCUPANT_SEAT_LAST] = { "Driver", "Passenger" };
+	const gchar * const      *broken;
+	LrgWidget                *rows = self->crash_rows;
+	LrgCrashTestResult        is;
+	EditorRow                *row;
+	guint                     i;
+
+	lrg_widget_set_enabled (self->crash_go, self->def != NULL);
+	lrg_widget_set_enabled (LRG_WIDGET (self->crash_from), self->setup.overlap < 1.0);
+	lrg_widget_set_visible (self->plots[PLOT_CRASH], self->hall != NULL);
+	editor_rows_begin (rows);
+	if (self->hall != NULL)
+	{
+		lrg_crash_test_get_result (self->hall, &is);
+		(void) editor_rows_add (rows, "Hardest", NULL, "%.0f g", is.hardest);
+		(void) editor_rows_add (rows, "On average", NULL, "%.0f g for %.0f ms", is.mean, 1000.0 * is.lasted);
+		if (fabs (is.back) >= 0.1)
+			(void) editor_rows_add (rows, is.back > 0.0 ? "Comes back with" : "Goes on with", NULL, "%.0f km/h", 3.6 * fabs (is.back));
+		for (i = 0; i < 4; i++)
+			if (fabs (is.crush[i]) >= 0.005)
+				(void) editor_rows_add (rows, sides[i], NULL, "%.2f m shorter", is.crush[i]);
+		for (i = 0; i < LRG_OCCUPANT_SEAT_LAST; i++)
+		{
+			/* a trailer has nobody in it */
+			if (!(is.people[i].hic15 > 0.0))
+				continue;
+			row = editor_rows_add (rows, seats[i], NULL, "risk %.0f %%, HIC %.0f, chest %.0f g", 100.0 * is.risk[i], is.people[i].hic15, is.people[i].chest);
+			row->dot = editor_ramp (0.33 + 0.67 * is.risk[i]);
+		}
+		broken = lrg_crash_test_get_broken (self->hall);
+		for (i = 0; broken[i] != NULL; i++)
+		{
+			const gdouble     amount = lrg_crash_test_get_amount (self->hall, broken[i]);
+			const gchar      *part = strchr (broken[i], '/');
+			g_autofree gchar *name = words_of (g_strdup (part != NULL ? part + 1 : broken[i]));
+
+			name[0] = g_ascii_toupper (name[0]);
+			row = editor_rows_add (rows, name, NULL, "%.0f %% broken", 100.0 * amount);
+			row->dot = editor_ramp (0.33 + 0.67 * amount);
+		}
+	}
+	editor_rows_end (rows);
+}
+
+static gboolean
+crash_it (LrgMotorVehicleDef       *def,
+          const LrgCrashTestSetup  *setup,
+          LrgCrashTest            **out,
+          GError                  **error)
+{
+	g_autoptr(LrgCrashTest) hall = lrg_crash_test_new (def);
+
+	if (!lrg_crash_test_run (hall, setup, error))
+		return FALSE;
+	*out = g_steal_pointer (&hall);
+	return TRUE;
+}
+
+/* Takes @hall; the test before stays to be compared with. */
+static void
+keep_crash (LrgEditorVehiclePanel *self,
+            LrgCrashTest          *hall)
+{
+	const gfloat *was;
+	guint         n = 0;
+
+	g_clear_pointer (&self->before, g_array_unref);
+	was = self->hall != NULL ? lrg_crash_test_get_curve (self->hall, &n) : NULL;
+	if (was != NULL)
+	{
+		self->before = g_array_new (FALSE, FALSE, sizeof (gfloat));
+		g_array_append_vals (self->before, was, n);
+	}
+	g_clear_object (&self->hall);
+	self->hall = hall;
+}
+
+static void
+on_crash_go (LrgWidget *chip,
+             gpointer   user_data)
+{
+	LrgEditorVehiclePanel *self = user_data;
+	LrgCrashTest          *hall = NULL;
+	g_autoptr(GError)      error = NULL;
+
+	if (self->def == NULL)
+		return;
+	if (crash_it (self->def, &self->setup, &hall, &error))
+	{
+		keep_crash (self, hall);
+		editor_note_set (self->crash_note, self->before != NULL ? "Pale: the test before this one." : "");
+	}
+	else
+		editor_note_set (self->crash_note, error->message);
+	fill_crash (self);
+}
+
+/* The widgets show the setup, after somebody else changed it. */
+static void
+show_setup (LrgEditorVehiclePanel *self)
+{
+	self->syncing = TRUE;
+	lrg_spin_box_set_value (self->crash_speed, self->setup.speed * 3.6);
+	lrg_spin_box_set_value (self->crash_overlap, 100.0 * self->setup.overlap);
+	lrg_combo_box_set_selected (self->crash_side, (gint) self->setup.side);
+	lrg_combo_box_set_selected (self->crash_from, self->setup.from_right ? 1 : 0);
+	lrg_combo_box_set_selected (self->crash_into, (gint) self->setup.obstacle);
+	lrg_checkbox_set_checked (LRG_CHECKBOX (self->crash_yields), self->setup.yields);
+	lrg_checkbox_set_checked (LRG_CHECKBOX (self->crash_belted), self->setup.belted);
+	self->syncing = FALSE;
+}
+
+/* Swapped: the widgets tell it with different arguments. */
+static void
+on_setup (LrgEditorVehiclePanel *self)
+{
+	if (self->syncing || self->crash_belted == NULL)
+		return;
+	self->setup.speed = lrg_spin_box_get_value (self->crash_speed) / 3.6;
+	self->setup.overlap = CLAMP (lrg_spin_box_get_value (self->crash_overlap) / 100.0, 0.1, 1.0);
+	self->setup.side = (LrgCrashSide) MAX (lrg_combo_box_get_selected (self->crash_side), 0);
+	self->setup.from_right = lrg_combo_box_get_selected (self->crash_from) == 1;
+	self->setup.obstacle = (LrgCrashObstacle) MAX (lrg_combo_box_get_selected (self->crash_into), 0);
+	self->setup.yields = lrg_checkbox_get_checked (LRG_CHECKBOX (self->crash_yields));
+	self->setup.belted = lrg_checkbox_get_checked (LRG_CHECKBOX (self->crash_belted));
+}
+
 static void
 sync_widgets (LrgEditorVehiclePanel *self)
 {
@@ -715,6 +871,8 @@ sync_widgets (LrgEditorVehiclePanel *self)
 	fill_driving (self);
 	if (self->page == LRG_EDITOR_VEHICLE_PAGE_FAULTS)
 		fill_faults (self);
+	if (self->page == LRG_EDITOR_VEHICLE_PAGE_CRASH)
+		fill_crash (self);
 }
 
 /* ==========================================================================
@@ -731,7 +889,7 @@ plot_measure (LrgCustomWidget     *widget,
 	const Plot *plot = user_data;
 
 	size->width = 160.0f;
-	size->height = plot->kind <= PLOT_POWER ? 104.0f : 76.0f;
+	size->height = plot->kind <= PLOT_POWER || plot->kind == PLOT_CRASH ? 104.0f : 76.0f;
 }
 
 typedef struct
@@ -857,6 +1015,40 @@ plot_paint (LrgCustomWidget *widget,
 		paint_curve (&field, values, sizeof (gfloat), n, n, accent);
 		text = g_strdup_printf ("%s, up to %.0f, by 1000 rpm%s", plot->kind == PLOT_TORQUE ? "Torque in N m" : "Power in kW", (gdouble) most,
 		                        self->spec.power == LRG_MOTOR_POWER_HYBRID ? "; blue: the motor" : "");
+	}
+	else if (plot->kind == PLOT_CRASH)
+	{
+		const gfloat *curve = NULL;
+		guint         n = 0;
+		guint         shown;
+		guint         was = self->before != NULL ? self->before->len : 0;
+
+		if (self->hall == NULL || (curve = lrg_crash_test_get_curve (self->hall, &n)) == NULL)
+			return;
+		/* the blow, not the rest of the day */
+		shown = MIN (n, LRG_CRASH_TEST_RATE * 3u / 10u);
+		was = MIN (was, shown);
+		field.height -= fs + 3.0f;
+		field.high = 10.0f;
+		for (i = 0; i < shown; i++)
+			field.high = MAX (field.high, curve[i] * 1.05f);
+		for (i = 0; i < was; i++)
+			field.high = MAX (field.high, g_array_index (self->before, gfloat, i) * 1.05f);
+		for (i = 1; i * LRG_CRASH_TEST_RATE / 20u < shown; i++)
+		{
+			const gfloat at = field.x + field.width * (gfloat) (i * LRG_CRASH_TEST_RATE / 20u) / (gfloat) (shown - 1u);
+			gchar        number[16];
+
+			lrg_paint_list_line (list, at, field.y, at, field.y + field.height, 1.0f, &grid);
+			g_snprintf (number, sizeof number, "%u", i * 50u);
+			if (at + 2.0f * fs < field.x + field.width)
+				lrg_paint_list_text (list, font, number, at + 2.0f, field.y + field.height + 1.0f, fs, 0.0f, muted);
+		}
+		grid.a = (guint8) (grid.a * 2);
+		if (was > 1)
+			paint_curve (&field, &g_array_index (self->before, gfloat, 0), sizeof (gfloat), was, shown, &grid);
+		paint_curve (&field, curve, sizeof (gfloat), shown, shown, accent);
+		text = g_strdup_printf ("What slows it down in g, up to %.0f, by 50 ms", (gdouble) field.high / 1.05);
 	}
 	else if (self->n_past > 0)
 	{
@@ -1016,8 +1208,12 @@ lrg_editor_vehicle_panel_record_overlay (LrgEditorVehiclePanel *self,
 	g_return_val_if_fail (LRG_IS_DEBUG_DRAW (draw), 0);
 
 	lrg_debug_draw_clear (draw);
+	/* what hangs on what is seen without any vehicle selected, but not in a level that plays:
+	 * there it is seen by itself */
+	if (self->lines && playing_world (self) == NULL)
+		editor_towing_draw (editor_of (self), draw);
 	if (!frame_of (self, m))
-		return 0;
+		return lrg_debug_draw_get_count (draw);
 	lrg_debug_draw_push (draw);
 	/* they are inside of the car */
 	lrg_debug_draw_set_depth_test (draw, FALSE);
@@ -1066,7 +1262,7 @@ on_runtime_draw_overlay (GObject  *runtime,
 {
 	LrgEditorVehiclePanel *self = LRG_EDITOR_VEHICLE_PANEL (user_data);
 
-	if (!self->lines || self->def == NULL)
+	if (!self->lines)
 		return;
 	if (lrg_editor_vehicle_panel_record_overlay (self, self->draw) > 0)
 		lrg_debug_draw_draw_3d (self->draw);
@@ -1672,6 +1868,41 @@ m_drive (LrgEditorServer  *server,
 	return state_to_json (node, component);
 }
 
+/* vehicle.crash as the server has it (lrg-editor-server-vehicle.c), but that of the vehicle
+ * that is shown here can be seen here too */
+static JsonNode *
+m_crash (LrgEditorServer  *server,
+         JsonObject       *params,
+         gpointer          user_data,
+         GError          **error)
+{
+	LrgEditorVehiclePanel         *self = panel_of (user_data, error);
+	LrgNode                       *node = self != NULL ? editor_vehicle_named (editor_of (self), params, error) : NULL;
+	g_autoptr(LrgMotorVehicleDef)  def = NULL;
+	g_autoptr(LrgCrashTest)        hall = NULL;
+	g_autoptr(GError)              local = NULL;
+	LrgCrashTestSetup              setup;
+	JsonObject                    *o;
+
+	lrg_crash_test_setup_init (&setup);
+	if (node == NULL || !editor_vehicle_read_crash (params, &setup, error))
+		return NULL;
+	def = editor_vehicle_load (editor_of (self), editor_app_base_dir (self->app), node, NULL, &local);
+	if (def == NULL || !crash_it (def, &setup, &hall, &local))
+		return sp_fail (error, local);
+	o = editor_vehicle_crash_to_json (hall);
+	json_object_set_string_member (o, "node", lrg_node_get_guid (node));
+	json_object_set_string_member (o, "name", lrg_node_get_name (node));
+	if (g_strcmp0 (self->guid, lrg_node_get_guid (node)) == 0)
+	{
+		self->setup = setup;
+		show_setup (self);
+		keep_crash (self, g_steal_pointer (&hall));
+		editor_note_set (self->crash_note, self->before != NULL ? "Pale: the test before this one." : "");
+	}
+	return sp_node (o);
+}
+
 /* vehicle.fault {node?, name?, amount?: 1, repair?}: breaks or mends a part of the vehicle
  * that plays, and tells all that is broken; repair comes first */
 static JsonNode *
@@ -1768,6 +1999,8 @@ lrg_editor_vehicle_panel_dispose (GObject *object)
 	g_clear_weak_pointer (&self->app);
 	g_clear_object (&self->draw);
 	forget (self);
+	g_clear_object (&self->hall);
+	g_clear_pointer (&self->before, g_array_unref);
 	self->scroll = NULL;
 	G_OBJECT_CLASS (lrg_editor_vehicle_panel_parent_class)->dispose (object);
 }
@@ -1793,6 +2026,7 @@ static void
 lrg_editor_vehicle_panel_init (LrgEditorVehiclePanel *self)
 {
 	self->draw = lrg_debug_draw_new ();
+	lrg_crash_test_setup_init (&self->setup);
 	self->systems = g_array_new (FALSE, TRUE, sizeof (SystemRow));
 	self->lines = TRUE;
 	self->changed = 1;
@@ -1867,7 +2101,7 @@ new_plot (LrgEditorVehiclePanel *self,
           PlotKind               kind)
 {
 	static const LrgCustomWidgetFuncs funcs = { plot_measure, plot_paint, NULL, NULL, { NULL } };
-	static const gchar *const         names[N_PLOTS] = { "vehicle-torque", "vehicle-power", "vehicle-speed", "vehicle-revs", "vehicle-load", "vehicle-slip" };
+	static const gchar *const         names[N_PLOTS] = { "vehicle-torque", "vehicle-power", "vehicle-speed", "vehicle-revs", "vehicle-load", "vehicle-slip", "vehicle-crash" };
 	Plot                             *plot = g_new0 (Plot, 1);
 	LrgWidget                        *widget = add_to (page, lrg_custom_widget_new ());
 
@@ -1876,6 +2110,83 @@ new_plot (LrgEditorVehiclePanel *self,
 	lrg_widget_set_name (widget, names[kind]);
 	lrg_custom_widget_set_funcs (LRG_CUSTOM_WIDGET (widget), &funcs, plot, g_free);
 	return widget;
+}
+
+/* Two of them share a row: the page has to leave room for what comes out. */
+#define CRASH_LABEL 48.0f
+
+static LrgSpinBox *
+new_number (LrgEditorVehiclePanel *self,
+            gpointer               row,
+            const gchar           *name,
+            const gchar           *title,
+            gdouble                least,
+            gdouble                most,
+            gdouble                step)
+{
+	LrgWidget  *label = add_to (row, lrg_label_new (title));
+	LrgSpinBox *box = lrg_spin_box_new_with_range (least, most, step);
+
+	lrg_widget_set_valign (label, LRG_ALIGN_CENTER);
+	lrg_widget_set_min_size (label, CRASH_LABEL, 0.0f);
+	lrg_spin_box_set_digits (box, 0);
+	lrg_widget_set_name (LRG_WIDGET (box), name);
+	lrg_widget_set_fill_weight (LRG_WIDGET (box), 1.0f);
+	g_signal_connect_object (box, "value-changed", G_CALLBACK (on_setup), self, G_CONNECT_SWAPPED);
+	return add_to (row, box);
+}
+
+static LrgComboBox *
+new_choice (LrgEditorVehiclePanel *self,
+            gpointer               row,
+            const gchar           *name,
+            const gchar           *title,
+            const gchar *const    *choices)
+{
+	LrgWidget   *label = add_to (row, lrg_label_new (title));
+	LrgComboBox *box = lrg_combo_box_new ();
+	guint        i;
+
+	lrg_widget_set_valign (label, LRG_ALIGN_CENTER);
+	lrg_widget_set_min_size (label, CRASH_LABEL, 0.0f);
+	for (i = 0; choices[i] != NULL; i++)
+		lrg_combo_box_append (box, choices[i]);
+	lrg_widget_set_name (LRG_WIDGET (box), name);
+	lrg_widget_set_fill_weight (LRG_WIDGET (box), 1.0f);
+	g_signal_connect_object (box, "changed", G_CALLBACK (on_setup), self, G_CONNECT_SWAPPED);
+	return add_to (row, box);
+}
+
+static void
+build_crash (LrgEditorVehiclePanel *self,
+             gpointer               page)
+{
+	/* in the orders of LrgCrashSide and LrgCrashObstacle */
+	static const gchar *const sides[] = { "Front", "Rear", "Left side", "Right side", NULL };
+	static const gchar *const froms[] = { "Left", "Right", NULL };
+	static const gchar *const into[] = { "A wall", "A block that is free", "The same vehicle, coming", NULL };
+	LrgWidget                *row;
+
+	(void) add_to (page, editor_note_new ("vehicle-crash-title", "Its file is crashed in a hall of its own; the level stays as it is."));
+	row = new_row (page, 8.0f);
+	self->crash_speed = new_number (self, row, "vehicle-crash-speed", "km/h", 9.0, 216.0, 1.0);
+	self->crash_overlap = new_number (self, row, "vehicle-crash-overlap", "% of it", 10.0, 100.0, 5.0);
+	row = new_row (page, 8.0f);
+	self->crash_side = new_choice (self, row, "vehicle-crash-side", "Hits by", sides);
+	self->crash_from = new_choice (self, row, "vehicle-crash-from", "Part", froms);
+	self->crash_into = new_choice (self, new_row (page, 8.0f), "vehicle-crash-into", "Into", into);
+	row = new_row (page, 8.0f);
+	self->crash_go = add_to (row, editor_chip_new ("vehicle-crash-go", LRG_ICON_PLAY, "Crash It", on_crash_go, self));
+	self->crash_yields = add_to (row, lrg_checkbox_new ("Frame yields"));
+	lrg_widget_set_name (self->crash_yields, "vehicle-crash-yields");
+	self->crash_belted = add_to (row, lrg_checkbox_new ("Belts on"));
+	lrg_widget_set_name (self->crash_belted, "vehicle-crash-belted");
+	g_signal_connect_object (self->crash_yields, "toggled", G_CALLBACK (on_setup), self, G_CONNECT_SWAPPED);
+	g_signal_connect_object (self->crash_belted, "toggled", G_CALLBACK (on_setup), self, G_CONNECT_SWAPPED);
+	self->plots[PLOT_CRASH] = new_plot (self, page, PLOT_CRASH);
+	self->crash_note = add_to (page, editor_note_new ("vehicle-crash-note", ""));
+	self->crash_rows = add_to (page, editor_rows_new (self->app, "vehicle-crash-rows", "Nothing was crashed yet", FALSE));
+	show_setup (self);
 }
 
 static void
@@ -1909,6 +2220,7 @@ build_pages (LrgEditorVehiclePanel *self,
 	self->mend = add_to (new_row (self->pages[5], 2.0f), editor_chip_new ("vehicle-mend", LRG_ICON_REFRESH, "Repair Everything", on_mend, self));
 	self->faults = add_to (self->pages[5], editor_rows_new (self->app, "vehicle-faults", "", FALSE));
 	editor_rows_set_clicked (self->faults, on_fault, self);
+	build_crash (self, self->pages[6]);
 }
 
 static void
@@ -1981,7 +2293,7 @@ lrg_editor_vehicle_panel_new (LrgEditorApp *app)
 	self->top = LRG_WIDGET (lrg_vbox_new ());
 	lrg_container_set_spacing (LRG_CONTAINER (self->top), 4.0f);
 	lrg_widget_set_margin (self->top, &pad);
-	/* six do not fit beside each other in a narrow panel */
+	/* seven do not fit beside each other in a narrow panel */
 	row = add_to (self->top, lrg_wrap_box_new ());
 	lrg_container_set_spacing (LRG_CONTAINER (row), 2.0f);
 	lrg_wrap_box_set_line_spacing (LRG_WRAP_BOX (row), 2.0f);
@@ -2018,6 +2330,7 @@ lrg_editor_vehicle_panel_new (LrgEditorApp *app)
 		lrg_editor_server_register_method (app->server, "vehicle.state", m_state, app, NULL);
 		lrg_editor_server_register_method (app->server, "vehicle.drive", m_drive, app, NULL);
 		lrg_editor_server_register_method (app->server, "vehicle.fault", m_fault, app, NULL);
+		lrg_editor_server_register_method (app->server, "vehicle.crash", m_crash, app, NULL);
 	}
 	sync_widgets (self);
 	return self;

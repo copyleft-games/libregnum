@@ -5418,6 +5418,20 @@ lrg_dynamics_world_set_pose (LrgDynamicsWorld *self,
 	return TRUE;
 }
 
+void
+lrg_dyn_shift_body (LrgDynamicsWorld *self,
+                    guint             body_id,
+                    const gfloat     *by)
+{
+	DynBody *body = alive_known (self, body_id, NULL);
+	guint    k;
+
+	if (body == NULL || body->kind != LRG_DYNAMICS_BODY_DYNAMIC || !finite3 (by))
+		return;
+	for (k = 0; k < 3u; k++)
+		body->sb.position[k] += by[k];
+}
+
 gboolean
 lrg_dynamics_world_get_position (LrgDynamicsWorld *self,
                                  guint             body_id,

@@ -1,0 +1,30 @@
+# bed.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What carries the bed: two long beams and eight across.
+version: 1
+shape:
+  type: union
+  color: [0.06, 0.06, 0.064]
+  children:
+    - type: mirror
+      axis: z
+      children:
+        - {type: box, size: [5.3, 0.3, 0.07], round: 0.006, location: [0.05, 0.86, 0.4175]}
+    - {type: box, size: [0.06, 0.09, 2.39], location: [2.59, 1.045, 0]}
+    - {type: box, size: [0.06, 0.09, 2.39], location: [1.8643, 1.045, 0]}
+    - {type: box, size: [0.06, 0.09, 2.39], location: [1.1386, 1.045, 0]}
+    - {type: box, size: [0.06, 0.09, 2.39], location: [0.4129, 1.045, 0]}
+    - {type: box, size: [0.06, 0.09, 2.39], location: [-0.3129, 1.045, 0]}
+    - {type: box, size: [0.06, 0.09, 2.39], location: [-1.0386, 1.045, 0]}
+    - {type: box, size: [0.06, 0.09, 2.39], location: [-1.7643, 1.045, 0]}
+    - {type: box, size: [0.06, 0.09, 2.39], location: [-2.49, 1.045, 0]}
+    - type: mirror
+      axis: z
+      children:
+        - {type: box, size: [0.16, 0.26, 0.012], location: [2.21, 0.65, 0.468]}
+        - {type: box, size: [0.16, 0.26, 0.012], location: [1.022, 0.65, 0.468]}
+        - {type: box, size: [0.16, 0.26, 0.012], location: [-0.274, 0.65, 0.468]}
+        - {type: box, size: [0.16, 0.26, 0.012], location: [-1.894, 0.65, 0.468]}

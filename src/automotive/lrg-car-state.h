@@ -111,6 +111,7 @@ GType lrg_car_load_get_type (void) G_GNUC_CONST;
  * @LRG_CAR_WARNING_ENGINE: something else is wrong with the engine
  * @LRG_CAR_WARNING_AIDS: a driver aid is at work
  * @LRG_CAR_WARNING_AIR: the air for the brakes of a truck is low
+ * @LRG_CAR_WARNING_BELT: the driver has no belt on. Since: 0.49
  *
  * Lamps on the dashboard. Each is a bit.
  *
@@ -126,7 +127,8 @@ typedef enum
 	LRG_CAR_WARNING_FUEL = 1 << 5,
 	LRG_CAR_WARNING_ENGINE = 1 << 6,
 	LRG_CAR_WARNING_AIDS = 1 << 7,
-	LRG_CAR_WARNING_AIR = 1 << 8
+	LRG_CAR_WARNING_AIR = 1 << 8,
+	LRG_CAR_WARNING_BELT = 1 << 9
 } LrgCarWarning;
 
 LRG_AVAILABLE_IN_ALL

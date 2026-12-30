@@ -19,6 +19,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-car-crumple-private.h"
+#include "lrg-crumple-sound.h"
 #include "lrg-motor-vehicle-component.h"
 #include "lrg-tire-air-sound.h"
 #include "lrg-tire-air.h"
@@ -57,6 +59,7 @@ enum
 	VOICE_WIND,
 	VOICE_HORN,
 	VOICE_RELAY,
+	VOICE_CRASH,
 	VOICE_TIRES,
 	N_VOICES = VOICE_TIRES + LRG_VEHICLE_SOUND_TIRES
 };
@@ -72,6 +75,7 @@ struct _LrgVehicleSoundComponent
 	gfloat                     horn_volume;
 	gfloat                     horn_pitch;
 	gfloat                     relay_volume;
+	gfloat                     crash_volume;
 	gfloat                     cabin_silence;
 	LrgCombustionLayout        layout;
 	gfloat                     bank_angle;
@@ -89,6 +93,9 @@ struct _LrgVehicleSoundComponent
 
 	guint                      bangs;       /* of its tires, that were heard */
 	gboolean                   counted;     /* so there is a number to go by */
+	gdouble                    bent;        /* J that went into its frame, that were heard */
+	guint                      panes;       /* bits of those that are gone */
+	gboolean                   weighed;     /* so there are numbers to go by */
 	gboolean                   there;       /* a vehicle */
 	gfloat                     horn;        /* how well it works */
 	gboolean                   blinks;      /* the lamps of an indicator are lit */
@@ -109,6 +116,7 @@ enum
 	PROP_HORN_VOLUME,
 	PROP_HORN_PITCH,
 	PROP_RELAY_VOLUME,
+	PROP_CRASH_VOLUME,
 	PROP_CABIN_SILENCE,
 	PROP_LAYOUT,
 	PROP_BANK_ANGLE,
@@ -519,6 +527,60 @@ play_air (LrgVehicleSoundComponent  *self,
 	place (self, voice, at, self->tire_volume);
 }
 
+/* What bends in a crash, and the panes that burst. */
+static void
+play_crash (LrgVehicleSoundComponent  *self,
+            const LrgMotorVehicleSpec *spec,
+            LrgEntity3D               *car,
+            const gfloat              *matrix,
+            gfloat                     delta)
+{
+	/* a windscreen cracks and stays; the areas are those of common cars */
+	static const gchar *const panes[] = { "body/rear-window", "body/window-left", "body/window-right" };
+	static const gfloat       areas[] = { 0.8f, 0.7f, 0.7f };
+	Voice            *voice = &self->voices[VOICE_CRASH];
+	LrgComponent     *is = lrg_entity3d_get_component (car, LRG_TYPE_MOTOR_VEHICLE_COMPONENT);
+	GObject          *system = lrg_motor_vehicle_component_get_system (LRG_MOTOR_VEHICLE_COMPONENT (is), LRG_VEHICLE_SYSTEM_CRUMPLE);
+	LrgCrumpleLedger  ledger;
+	gfloat            watts = 0.0f, area = 0.0f, front[3] = { 0.0f, 0.6f, 0.0f }, at[3];
+	guint             gone = 0, i;
+
+	if (system == NULL)
+	{
+		self->weighed = FALSE;
+		hush (self, voice);
+		return;
+	}
+	lrg_crumple_get_ledger (_lrg_car_crumple_get_frame (system), &ledger);
+	for (i = 0; i < G_N_ELEMENTS (panes); i++)
+		if (_lrg_car_crumple_get_broken (system, panes[i]) >= 0.5)
+		{
+			gone |= 1u << i;
+			if ((self->panes & (1u << i)) == 0)
+				area += areas[i];
+		}
+	/* a save may have been in another crash */
+	if (self->weighed && ledger.bent > self->bent && delta > 0.0f)
+		watts = (gfloat) ((ledger.bent - self->bent) / (gdouble) delta);
+	if (!self->weighed)
+		area = 0.0f;
+	self->bent = ledger.bent;
+	self->panes = gone;
+	self->weighed = TRUE;
+	if (!is_wanted (self, voice, watts > 1.0f || area > 0.0f, self->crash_volume, delta))
+		return;
+	if (voice->sound == NULL)
+		voice->sound = G_OBJECT (lrg_crumple_sound_new (LRG_AIR_PULSE_RATE, _lrg_vehicle_part_get_seed (car, self->seed) + 500));
+	lrg_crumple_sound_set (LRG_CRUMPLE_SOUND (voice->sound), watts);
+	if (area > 0.0f)
+		lrg_crumple_sound_shatter (LRG_CRUMPLE_SOUND (voice->sound), area);
+	/* at the end that is shorter */
+	front[0] = lrg_crumple_get_crush (_lrg_car_crumple_get_frame (system), 0) >= lrg_crumple_get_crush (_lrg_car_crumple_get_frame (system), 1)
+	           ? (gfloat) spec->axles[0].along : (gfloat) spec->axles[spec->n_axles - 1].along;
+	lrg_math3d_transform_point (matrix, front, at);
+	place (self, voice, at, self->crash_volume);
+}
+
 static void
 play_wind (LrgVehicleSoundComponent  *self,
            const LrgMotorVehicleSpec *spec,
@@ -619,6 +681,7 @@ lrg_vehicle_sound_component_update (LrgComponent *component,
 	self->now.n_playing = 0;
 	self->now.wind = (gfloat) lrg_motor_vehicle_get_air_speed (vehicle);
 	play_air (self, &spec, car, matrix, delta);
+	play_crash (self, &spec, car, matrix, delta);
 	read_engine (self, vehicle, &spec);
 	read_motor (self, vehicle, &spec);
 	read_tires (self, vehicle, &spec, matrix);
@@ -717,6 +780,9 @@ lrg_vehicle_sound_component_get_property (GObject    *object,
 	case PROP_RELAY_VOLUME:
 		g_value_set_float (value, self->relay_volume);
 		break;
+	case PROP_CRASH_VOLUME:
+		g_value_set_float (value, self->crash_volume);
+		break;
 	case PROP_CABIN_SILENCE:
 		g_value_set_float (value, self->cabin_silence);
 		break;
@@ -776,6 +842,9 @@ lrg_vehicle_sound_component_set_property (GObject      *object,
 		break;
 	case PROP_RELAY_VOLUME:
 		self->relay_volume = g_value_get_float (value);
+		break;
+	case PROP_CRASH_VOLUME:
+		self->crash_volume = g_value_get_float (value);
 		break;
 	case PROP_CABIN_SILENCE:
 		self->cabin_silence = g_value_get_float (value);
@@ -875,6 +944,15 @@ lrg_vehicle_sound_component_class_init (LrgVehicleSoundComponentClass *klass)
 	 */
 	properties[PROP_RELAY_VOLUME] = g_param_spec_float ("relay-volume", NULL, "Loudness of the relay of the indicators, 1: as it is, 0: none", 0.0f, 10.0f, 1.0f, rw);
 	/**
+	 * LrgVehicleSoundComponent:crash-volume:
+	 *
+	 * Loudness of the body that folds and of panes that burst, while the vehicle has the
+	 * system `crumple`: 1 as it is, 0 none.
+	 *
+	 * Since: 0.49
+	 */
+	properties[PROP_CRASH_VOLUME] = g_param_spec_float ("crash-volume", NULL, "Loudness of a body that folds and of panes that burst, 1: as it is, 0: none", 0.0f, 10.0f, 1.0f, rw);
+	/**
 	 * LrgVehicleSoundComponent:cabin-silence:
 	 *
 	 * How much of the vehicle's own sounds doors, floor and glass keep from who listens in
@@ -950,6 +1028,7 @@ lrg_vehicle_sound_component_init (LrgVehicleSoundComponent *self)
 	self->wind_volume = 1.0f;
 	self->horn_volume = 1.0f;
 	self->relay_volume = 1.0f;
+	self->crash_volume = 1.0f;
 	self->layout = LRG_COMBUSTION_LAYOUT_INLINE;
 	self->exhaust_length = 3.5f;
 	self->silencer = 0.8f;

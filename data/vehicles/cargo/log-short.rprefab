@@ -1,0 +1,21 @@
+# log-short.rprefab - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A trunk of spruce, 2.4 m long and 0.32 m thick.
+# 160 kg: 830 kg to the cubic metre: fresh spruce.
+# Its origin is its middle: put it half its height above what it lies on.
+type: prefab
+name: log-short
+nodes:
+  - name: log-short
+    guid: 9e0a000d-0000-4000-8000-000000000001
+    visual: {kind: mesh_asset, asset: vehicles/cargo/log-short.mesh.yaml, material: vehicles/cargo/bark.rmat}
+    physics:
+      body: dynamic
+      mass: 160
+      friction: 0.6
+      linear_damping: 0
+      shapes:
+        - {kind: cylinder, radius: 0.16, half_height: 1.2, rotation: [0, 0, 90]}

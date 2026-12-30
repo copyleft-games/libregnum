@@ -1,0 +1,89 @@
+# lashing-rings.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Rings to lash a load to.
+version: 1
+shape:
+  type: mirror
+  axis: z
+  children:
+    - type: torus
+      radius: 0.03
+      radius2: 0.007
+      location: [8.8, 1.37, 1.279]
+      rotation: [0, 0, 1.5708]
+      color: [0.4, 0.4, 0.41]
+    - type: torus
+      radius: 0.03
+      radius2: 0.007
+      location: [7.75, 1.37, 1.279]
+      rotation: [0, 0, 1.5708]
+      color: [0.4, 0.4, 0.41]
+    - type: torus
+      radius: 0.03
+      radius2: 0.007
+      location: [6.7, 1.37, 1.279]
+      rotation: [0, 0, 1.5708]
+      color: [0.4, 0.4, 0.41]
+    - type: torus
+      radius: 0.03
+      radius2: 0.007
+      location: [5.65, 1.37, 1.279]
+      rotation: [0, 0, 1.5708]
+      color: [0.4, 0.4, 0.41]
+    - type: torus
+      radius: 0.03
+      radius2: 0.007
+      location: [4.6, 1.37, 1.279]
+      rotation: [0, 0, 1.5708]
+      color: [0.4, 0.4, 0.41]
+    - type: torus
+      radius: 0.03
+      radius2: 0.007
+      location: [3.55, 1.37, 1.279]
+      rotation: [0, 0, 1.5708]
+      color: [0.4, 0.4, 0.41]
+    - type: torus
+      radius: 0.03
+      radius2: 0.007
+      location: [2.5, 1.37, 1.279]
+      rotation: [0, 0, 1.5708]
+      color: [0.4, 0.4, 0.41]
+    - type: torus
+      radius: 0.03
+      radius2: 0.007
+      location: [1.45, 1.37, 1.279]
+      rotation: [0, 0, 1.5708]
+      color: [0.4, 0.4, 0.41]
+    - type: torus
+      radius: 0.03
+      radius2: 0.007
+      location: [0.4, 1.37, 1.279]
+      rotation: [0, 0, 1.5708]
+      color: [0.4, 0.4, 0.41]
+    - type: torus
+      radius: 0.03
+      radius2: 0.007
+      location: [-0.65, 1.37, 1.279]
+      rotation: [0, 0, 1.5708]
+      color: [0.4, 0.4, 0.41]
+    - type: torus
+      radius: 0.03
+      radius2: 0.007
+      location: [-1.7, 1.37, 1.279]
+      rotation: [0, 0, 1.5708]
+      color: [0.4, 0.4, 0.41]
+    - type: torus
+      radius: 0.03
+      radius2: 0.007
+      location: [-2.75, 1.37, 1.279]
+      rotation: [0, 0, 1.5708]
+      color: [0.4, 0.4, 0.41]
+    - type: torus
+      radius: 0.03
+      radius2: 0.007
+      location: [-3.8, 1.37, 1.279]
+      rotation: [0, 0, 1.5708]
+      color: [0.4, 0.4, 0.41]

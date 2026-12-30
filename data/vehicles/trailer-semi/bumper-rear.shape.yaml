@@ -1,0 +1,13 @@
+# bumper-rear.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bar at the end that keeps cars out.
+version: 1
+shape:
+  type: union
+  color: [0.055, 0.055, 0.06]
+  children:
+    - {type: box, size: [0.1, 0.12, 2.4], round: 0.01, location: [-4.2, 0.52, 0]}
+    - {type: mirror, axis: z, children: [{type: box, size: [0.08, 0.5, 0.07], location: [-4.2, 0.78, 0.5]}]}

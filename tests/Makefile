@@ -278,6 +278,13 @@ TEST_SOURCES := \
 	test-motor-vehicle.c \
 	test-motor-vehicle-def.c \
 	test-car-systems.c \
+	test-car-crumple.c \
+	test-crash-test.c \
+	test-crumple-look.c \
+	test-crumple.c \
+	test-occupants.c \
+	test-towing.c \
+	test-towing-level.c \
 	test-gauges.c \
 	test-car-electrics.c \
 	test-car-lamp.c \
@@ -292,6 +299,7 @@ TEST_SOURCES := \
 	test-glass-pane.c \
 	test-car-glass.c \
 	test-motor-vehicle-level.c \
+	test-trucks.c \
 	test-vehicle-sound.c \
 	test-machine-sound.c \
 	test-vehicle-effects.c \

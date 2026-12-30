@@ -730,6 +730,8 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-brakes.h \
 	src/automotive/lrg-tire-air.h \
 	src/automotive/lrg-tire-air-sound.h \
+	src/automotive/lrg-crumple-sound.h \
+	src/automotive/lrg-crash-test.h \
 	src/automotive/lrg-car-leaks.h \
 	src/automotive/lrg-car-leaks-component.h \
 	src/automotive/lrg-brake-glow-component.h \
@@ -753,6 +755,16 @@ PUBLIC_HEADERS := \
 	src/ground/lrg-ground-blast.h \
 	src/ground/lrg-ground-weather.h \
 	src/automotive/lrg-car-state.h \
+	src/automotive/lrg-crumple.h \
+	src/automotive/lrg-occupant.h \
+	src/automotive/lrg-tow-anchor.h \
+	src/automotive/lrg-tow-line.h \
+	src/automotive/lrg-winch.h \
+	src/automotive/lrg-tow-anchor-component.h \
+	src/automotive/lrg-tow-line-component.h \
+	src/automotive/lrg-vehicle-winch-component.h \
+	src/automotive/lrg-coupling-component.h \
+	src/automotive/lrg-coupling.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
 	src/automotive/lrg-gauge-component.h \
@@ -2122,6 +2134,8 @@ SOURCES := \
 	src/automotive/lrg-brakes.c \
 	src/automotive/lrg-tire-air.c \
 	src/automotive/lrg-tire-air-sound.c \
+	src/automotive/lrg-crumple-sound.c \
+	src/automotive/lrg-crash-test.c \
 	src/automotive/lrg-muffled-sound.c \
 	src/automotive/lrg-car-leaks.c \
 	src/automotive/lrg-car-leaks-component.c \
@@ -2151,6 +2165,25 @@ SOURCES := \
 	src/ground/lrg-ground-weather.c \
 	src/automotive/lrg-car-system.c \
 	src/automotive/lrg-car-faults.c \
+	src/automotive/lrg-car-crumple.c \
+	src/automotive/lrg-crash-rules.c \
+	src/automotive/lrg-car-doors.c \
+	src/automotive/lrg-glass-cracks.c \
+	src/automotive/lrg-car-occupants.c \
+	src/automotive/lrg-crumple.c \
+	src/automotive/lrg-occupant.c \
+	src/automotive/lrg-crumple-look.c \
+	src/automotive/lrg-restraint-look.c \
+	src/automotive/lrg-tow-anchor.c \
+	src/automotive/lrg-tow-line.c \
+	src/automotive/lrg-winch.c \
+	src/automotive/lrg-tow-gear.c \
+	src/automotive/lrg-tow-anchor-component.c \
+	src/automotive/lrg-tow-line-component.c \
+	src/automotive/lrg-vehicle-winch-component.c \
+	src/automotive/lrg-coupling-component.c \
+	src/automotive/lrg-coupling.c \
+	src/automotive/lrg-mesh-fine.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \
 	src/automotive/lrg-gauge-component.c \
@@ -3063,6 +3096,7 @@ SOURCES += \
 	src/editor/lrg-editor-ground.c \
 	src/editor/lrg-editor-server-ground.c \
 	src/editor/lrg-editor-vehicle.c \
+	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-server-vehicle.c \
 	src/editor/lrg-editor-life.c \
 	src/editor/lrg-editor-server-life.c \
@@ -4472,7 +4506,7 @@ endif
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies
 	$(INSTALL_DATA) data/creatures/bodies/* $(DESTDIR)$(DATADIR)/libregnum/creatures/bodies/
 	# Cars, each in a folder with its model
-	for d in common gauges coupe dragster bulldozer excavator offroader hatchback; do \
+	for d in common gauges coupe dragster bulldozer excavator offroader hatchback truck truck6x6 truck6x4 trailer-semi trailer-drawbar cargo; do \
 		$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d; \
 		$(INSTALL_DATA) data/vehicles/$$d/* $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d/ || exit 1; \
 	done

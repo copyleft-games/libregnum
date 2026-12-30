@@ -1,0 +1,21 @@
+# mudflaps.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Rubber behind and before the wheels.
+version: 1
+shape:
+  type: mirror
+  axis: z
+  children:
+    - type: union
+      color: [0.02, 0.02, 0.021]
+      children:
+        - {type: box, size: [0.012, 0.72, 0.46], round: 0.004, location: [2.73, 0.64, 1]}
+        - {type: box, size: [0.016, 0.03, 0.46], location: [2.73, 0.98, 1]}
+    - type: union
+      color: [0.02, 0.02, 0.021]
+      children:
+        - {type: box, size: [0.012, 0.98, 0.46], round: 0.004, location: [-2.51, 0.51, 1]}
+        - {type: box, size: [0.016, 0.03, 0.46], location: [-2.51, 0.98, 1]}

@@ -1,0 +1,82 @@
+# tire.shape.yaml - written by data/vehicles/make-vehicles.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A tire 285/70R19.5, round Z.
+version: 1
+shape:
+  type: union
+  color: [0.017, 0.017, 0.018]
+  children:
+    - type: subtract
+      children:
+        - type: union
+          smooth: 0.02
+          children:
+            - type: intersect
+              children:
+                - {type: cylinder, radius: 0.4472, height: 0.2807, round: 0.026, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.4472, height: 0.2565, round: 0.012, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+            - type: union
+              children:
+                - {type: torus, radius: 0.3352, radius2: 0.09, location: [0, 0, 0.0525], rotation: [1.5708, 0, 0]}
+                - {type: torus, radius: 0.3352, radius2: 0.09, location: [0, 0, -0.0525], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.4252, height: 0.105, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 0.244, height: 0.57, location: [0, 0, 0], rotation: [1.5708, 0, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 0.4672, height: 0.012, location: [0, 0, 0.0299], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.4342, height: 0.02, location: [0, 0, 0.0299], rotation: [1.5708, 0, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 0.4672, height: 0.012, location: [0, 0, 0.0855], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 0.4342, height: 0.02, location: [0, 0, 0.0855], rotation: [1.5708, 0, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - type: mirror
+              axis: x
+              children:
+                - type: mirror
+                  axis: y
+                  children:
+                    - type: mirror
+                      axis: y
+                      rotation: [0, 0, 0.7854]
+                      children:
+                        - type: union
+                          rotation: [0, 0, -0.7854]
+                          children:
+                            - type: mirror
+                              axis: y
+                              rotation: [0, 0, 0.3927]
+                              children:
+                                - type: union
+                                  rotation: [0, 0, -0.3927]
+                                  children:
+                                    - type: mirror
+                                      axis: y
+                                      rotation: [0, 0, 0.1963]
+                                      children:
+                                        - type: union
+                                          rotation: [0, 0, -0.1963]
+                                          children:
+                                            - type: union
+                                              rotation: [0, 0, 0.0982]
+                                              children:
+                                                - type: union
+                                                  children:
+                                                    - {type: box, size: [0.026, 0.008, 0.0485], location: [0.4472, 0, 0.1126], rotation: [0.12, 0, 0]}
+                                                    - {type: box, size: [0.0156, 0.005, 0.0485], location: [0.4472, 0.0263, 0.057], rotation: [0.45, 0, 0]}
+    - type: mirror
+      axis: z
+      children:
+        - {type: torus, radius: 0.27, radius2: 0.01, location: [0, 0, 0.1197], rotation: [1.5708, 0, 0]}
+        - {type: torus, radius: 0.3352, radius2: 0.0045, location: [0, 0, 0.1425], rotation: [1.5708, 0, 0]}

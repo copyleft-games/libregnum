@@ -41,7 +41,7 @@ typedef struct
 	LrgWorld3D *world;
 } Model;
 
-static const gchar *const machines[] = { "bulldozer", "excavator", "offroader" };
+static const gchar *const machines[] = { "bulldozer", "excavator", "offroader", "truck6x6", "truck6x4", "trailer-semi", "trailer-drawbar" };
 
 static void
 part_free (gpointer data)

@@ -4122,7 +4122,7 @@ static const M67Verb m67_power_verbs[] = {
 	{ "show", "power.show", { "page", NULL }, NULL, { NULL }, FALSE },
 };
 
-/* vehicle list|info|create|problems|systems|presets|preset|state|drive|show (0.46; the
+/* vehicle list|info|create|problems|systems|presets|preset|state|drive|fault|crash|show (0.46; the
  * vehicle.* methods of lrg-editor-server-vehicle.c and the Vehicle panel) */
 static const M67Verb m67_vehicle_verbs[] = {
 	{ "list", "vehicle.list", { NULL }, NULL, { NULL }, FALSE },
@@ -4135,6 +4135,7 @@ static const M67Verb m67_vehicle_verbs[] = {
 	{ "state", "vehicle.state", { "node", NULL }, NULL, { NULL }, TRUE },
 	{ "drive", "vehicle.drive", { "node", NULL }, NULL, { NULL }, TRUE },
 	{ "fault", "vehicle.fault", { "node", "name", NULL }, NULL, { NULL }, TRUE },
+	{ "crash", "vehicle.crash", { "node", NULL }, NULL, { NULL }, TRUE },
 	{ "show", "vehicle.show", { "page", NULL }, NULL, { NULL }, FALSE },
 };
 
