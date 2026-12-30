@@ -175,6 +175,10 @@ struct _LrgCarSwitches
 /**
  * LrgCarReading:
  * @motor: speed, revs, gear and fuel, as lrg_motor_vehicle_read() has them
+ * @fuel: 0 to 1 of the tank, or of the battery of an electric car
+ * @boost: kPa of the turbo above the air
+ * @pitch: degrees that the nose is up
+ * @roll: degrees that it leans to the right
  * @volts: V in the car
  * @amps: A into the battery; less than 0 out of it
  * @battery: 0 to 1, how full it is
@@ -187,6 +191,7 @@ struct _LrgCarSwitches
  * @brake_fluid: 0 to 1 of what the reservoir holds
  * @brake_air: kPa in the tanks of air brakes; 0 without
  * @brake_heat: °C of the hottest disc
+ * @n_tires: how many of @tire_pressure there are
  * @tire_pressure: (array fixed-size=16): kPa over the air, by axle and side
  * @cabin_temperature: °C
  * @cabin_humidity: 0 to 1
@@ -204,6 +209,10 @@ struct _LrgCarSwitches
 struct _LrgCarReading
 {
 	LrgMotorReading motor;
+	gdouble         fuel;
+	gdouble         boost;
+	gdouble         pitch;
+	gdouble         roll;
 	gdouble         volts;
 	gdouble         amps;
 	gdouble         battery;
@@ -215,6 +224,7 @@ struct _LrgCarReading
 	gdouble         brake_fluid;
 	gdouble         brake_air;
 	gdouble         brake_heat;
+	guint           n_tires;
 	gdouble         tire_pressure[LRG_MOTOR_VEHICLE_AXLES * 2];
 	gdouble         cabin_temperature;
 	gdouble         cabin_humidity;

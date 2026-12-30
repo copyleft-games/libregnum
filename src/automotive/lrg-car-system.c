@@ -12,6 +12,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "lrg-car-system-private.h"
 
@@ -414,6 +415,22 @@ _lrg_car_systems_load (LrgCarSystems   *self,
  * Stand-ins
  * ========================================================================== */
 
+/* How it stands, as a gauge for slopes has it. */
+static void
+find_lean (LrgCarCase    *of,
+           LrgCarReading *out)
+{
+	LrgDynamicsWorld *physics = NULL;
+	const guint       body = lrg_motor_vehicle_get_body (of->vehicle, &physics);
+	gfloat            at[16];
+
+	if (physics == NULL || body == LRG_PHYSICS_NO_BODY || !lrg_dynamics_world_get_transform (physics, body, at, NULL))
+		return;
+	/* how much of its X points up, and of its Z down */
+	out->pitch = lrg_det_asin (CLAMP ((gdouble) at[1], -1.0, 1.0)) * (180.0 / G_PI);
+	out->roll = lrg_det_asin (CLAMP (-(gdouble) at[9], -1.0, 1.0)) * (180.0 / G_PI);
+}
+
 void
 _lrg_car_begin_reading (LrgCarCase *of)
 {
@@ -465,6 +482,16 @@ _lrg_car_begin_reading (LrgCarCase *of)
 	out->outside_temperature = of->outside.temperature - 273.15;
 	out->outside_humidity = of->outside.humidity;
 	out->brake_heat = out->outside_temperature;
+	out->fuel = of->spec->power == LRG_MOTOR_POWER_ELECTRIC ? out->motor.charge : of->spec->tank > 0.0 ? out->motor.fuel / of->spec->tank : 1.0;
+	if (of->spec->power != LRG_MOTOR_POWER_ELECTRIC)
+	{
+		LrgCombustionOutput engine;
+
+		lrg_combustion_read (lrg_motor_vehicle_get_engine (of->vehicle), &engine);
+		out->boost = engine.boost;
+	}
+	find_lean (of, out);
+	out->n_tires = of->spec->n_axles * 2;
 	for (i = 0; i < of->spec->n_axles * 2; i++)
 		out->tire_pressure[i] = lrg_tire_get_pressure (lrg_motor_vehicle_get_tire (of->vehicle, i / 2, i % 2));
 	out->cabin_temperature = 21.0;
