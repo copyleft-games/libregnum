@@ -7,12 +7,13 @@
 version: 1
 shape:
   type: subtract
+  smooth: 0.012
   color: [0.032, 0.032, 0.034]
   children:
     - type: subtract
       children:
         - type: round
-          distance: -0.033
+          distance: -0.031
           children:
             - &surface
               type: union
@@ -87,7 +88,7 @@ shape:
                     - *part1
                     - *part2
         - type: round
-          distance: -0.059
+          distance: -0.057
           children:
             - *surface
     - {type: plane, normal: [0, 1, 0], offset: 0.255}

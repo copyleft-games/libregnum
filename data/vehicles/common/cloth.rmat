@@ -8,6 +8,5 @@ version: 1
 name: cloth
 base_color: [1, 1, 1, 1]
 roughness: 0.88
-sheen: 0.25
 metallic: 0
 porosity: 0

@@ -15,7 +15,7 @@ shape:
         - type: subtract
           children:
             - type: round
-              distance: -0.002
+              distance: -0.007
               children:
                 - &surface
                   type: union
@@ -102,11 +102,11 @@ shape:
                         - {type: box, size: [0.16, 0.03, 1.24], round: 0.012, location: [-2, 0.915, 0], rotation: [0, 0, -0.16]}
                         - {type: sphere, radius: 1.93, location: [-0.2, 0.62, 0]}
             - type: round
-              distance: -0.022
+              distance: -0.025
               children:
                 - *surface
         - type: round
-          distance: -0.041
+          distance: -0.031
           children:
             - type: intersect
               children:

@@ -8,7 +8,7 @@ version: 1
 shape:
   type: intersect
   color: [0.032, 0.032, 0.034]
-  smooth: 0.006
+  smooth: 0.008
   children:
     - type: subtract
       children:
@@ -88,27 +88,31 @@ shape:
                     - *part1
                     - *part2
         - type: round
-          distance: -0.0315
+          distance: -0.035
           children:
             - *surface
     - type: union
       children:
         - type: subtract
+          smooth: 0.008
           children:
             - type: intersect
               children:
                 - type: intersect
-                  smooth: 0.03
                   children:
-                    - {type: plane, normal: [-0.0183, -0.9998, 0], offset: -0.9581}
-                    - {type: plane, normal: [0.5321, 0.8467, 0], offset: 1.2117}
-                    - {type: plane, normal: [0.0201, 0.9998, 0], offset: 1.3262}
-                    - {type: plane, normal: [-0.0424, 0.9991, 0], offset: 1.3534}
-                    - {type: plane, normal: [-0.8215, 0.5702, 0], offset: 1.761}
-                - type: union
-                  children:
-                    - {type: plane, normal: [0, 0, -1], offset: -0.4}
-                    - {type: plane, normal: [0, 0, 1], offset: -0.4}
+                    - type: intersect
+                      smooth: 0.03
+                      children:
+                        - {type: plane, normal: [-0.0183, -0.9998, 0], offset: -0.9581}
+                        - {type: plane, normal: [0.5321, 0.8467, 0], offset: 1.2117}
+                        - {type: plane, normal: [0.0201, 0.9998, 0], offset: 1.3262}
+                        - {type: plane, normal: [-0.0424, 0.9991, 0], offset: 1.3534}
+                        - {type: plane, normal: [-0.8215, 0.5702, 0], offset: 1.761}
+                    - type: union
+                      children:
+                        - {type: plane, normal: [0, 0, -1], offset: -0.4}
+                        - {type: plane, normal: [0, 0, 1], offset: -0.4}
+                - {type: plane, normal: [1, 0, 0], offset: -0.43}
             - type: round
               distance: 0.004
               children:
@@ -142,6 +146,7 @@ shape:
                 - {type: plane, normal: [-0.043, 0.9991, 0], offset: 1.3232}
                 - {type: plane, normal: [-0.8408, 0.5414, 0], offset: 1.6734}
         - type: subtract
+          smooth: 0.006
           children:
             - &part5
               type: intersect
@@ -196,40 +201,7 @@ shape:
                 - {type: plane, normal: [0, 0, 1], offset: 0.7}
                 - {type: plane, normal: [0, 0, -1], offset: 0.7}
                 - {type: plane, normal: [0, -1, 0], offset: -0.7}
-            - *part5
-            - type: mirror
-              axis: z
+            - type: round
+              distance: -0.002
               children:
-                - {type: box, size: [0.03, 0.6, 0.05], round: 0.004, location: [0.995, 0.955, 0.035]}
-                - type: union
-                  location: [0, 0, 0.066]
-                  children:
-                    - {type: box, size: [0.03, 0.6, 0.05], round: 0.004, location: [0.995, 0.955, 0.035]}
-                - type: union
-                  location: [0, 0, 0.132]
-                  children:
-                    - {type: box, size: [0.03, 0.6, 0.05], round: 0.004, location: [0.995, 0.955, 0.035]}
-                - type: union
-                  location: [0, 0, 0.198]
-                  children:
-                    - {type: box, size: [0.03, 0.6, 0.05], round: 0.004, location: [0.995, 0.955, 0.035]}
-                - type: union
-                  location: [0, 0, 0.264]
-                  children:
-                    - {type: box, size: [0.03, 0.6, 0.05], round: 0.004, location: [0.995, 0.955, 0.035]}
-                - type: union
-                  location: [0, 0, 0.33]
-                  children:
-                    - {type: box, size: [0.03, 0.6, 0.05], round: 0.004, location: [0.995, 0.955, 0.035]}
-                - type: union
-                  location: [0, 0, 0.396]
-                  children:
-                    - {type: box, size: [0.03, 0.6, 0.05], round: 0.004, location: [0.995, 0.955, 0.035]}
-                - type: union
-                  location: [0, 0, 0.462]
-                  children:
-                    - {type: box, size: [0.03, 0.6, 0.05], round: 0.004, location: [0.995, 0.955, 0.035]}
-                - type: union
-                  location: [0, 0, 0.528]
-                  children:
-                    - {type: box, size: [0.03, 0.6, 0.05], round: 0.004, location: [0.995, 0.955, 0.035]}
+                - *part5
