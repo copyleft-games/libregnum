@@ -385,16 +385,19 @@ add_ball (FlameLevel   *self,
 	box->kind = LRG_FLAME_KIND_OIL;
 	lrg_flame_fuel_init (&box->fuel, box->kind);
 	box->fuel.heat = 1.0e7;
-	box->fuel.smoke = 0.06;
-	box->fuel.glow = 1.4;
-	box->fuel.smoke_color[0] = box->fuel.smoke_color[1] = box->fuel.smoke_color[2] = 0.07f;
+	box->fuel.smoke = 0.10;
+	box->fuel.glow = 1.0;
+	box->fuel.smoke_color[0] = box->fuel.smoke_color[1] = box->fuel.smoke_color[2] = 0.13f;
 	box->is_burst = TRUE;
-	box->bright = box->shine = 1.0f;
+	box->bright = 1.0f;
+	box->shine = 0.3f;       /* its walls are thick: most of its light stays within (a guess) */
 	box->rng = (guint64) (self->round * 7919u + self->boxes->len + 1u);
 	box->keys = g_ptr_array_new ();
 	box->number = self->round % 8u;
 	box->burst_left = 0.07f;
-	box->bursts = tnt / (gdouble) box->burst_left;
+	/* a third of it: the rest burns while the wave still runs through it (a guess, after the 0.45 s
+	 * that the ball of 1 kg is seen) */
+	box->bursts = 0.33 * tnt / (gdouble) box->burst_left;
 	box->watts = 1.0e7 * box->bursts;
 	memcpy (box->burst_at, at, sizeof box->burst_at);
 	memcpy (box->middle, at, sizeof box->middle);
@@ -817,19 +820,21 @@ fume (FlameLevel          *self,
 	if (flow != NULL && _lrg_air_flow_sample_coarse (flow, out.at, &air) && !air.outside)
 		return;
 	/* as fast as such a plume is where it leaves (McCaffrey 1979) */
-	out.up = (gfloat) (1.1 * pow (MAX (box->now * 1e-3, 0.0), 1.0 / 3.0) * pow (MAX ((gdouble) (box->high[1] - box->low[1]), 0.2), -1.0 / 3.0));
-	/* it leans, and may leave through the side */
-	goes = MAX (box->high[1] - out.at[1], 0.0f) / MAX (out.up, 0.3f);
+	out.up = (gfloat) (1.1 * pow (MAX (MAX (box->now, state->out_watts) * 1e-3, 0.0), 1.0 / 3.0) * pow (MAX ((gdouble) (box->high[1] - box->low[1]), 0.2), -1.0 / 3.0));
+	/* it leans, and may leave through the side; the first puff lies within, so that there is no gap */
+	goes = MAX (0.82f * (box->high[1] - box->low[1]) + box->low[1] - out.at[1], 0.0f) / MAX (out.up, 0.3f);
 	for (k = 0; k < 3; k += 2)
 		if (fabsf (wind[k]) > 0.01f)
 			rest = MIN (rest, ((wind[k] > 0.0f ? box->high[k] : box->low[k]) - out.at[k]) / wind[k]);
-	goes = MIN (goes, MAX (rest, 0.0f));
+	goes = MIN (goes, 0.85f * MAX (rest, 0.0f));
 	out.at[0] += wind[0] * goes;
 	out.at[1] = MIN (out.at[1] + out.up * goes, box->high[1]);
 	out.at[2] += wind[2] * goes;
-	out.radius = 0.12f * (out.at[1] - box->low[1]) + 0.05f * blows * goes + 0.35f * (gfloat) sqrt (MAX (box->now, 0.0) / 1e6) + 0.08f;
+	out.radius = 0.09f * (out.at[1] - box->low[1]) + 0.05f * blows * goes + 0.15f * (gfloat) sqrt (MAX (box->now, 0.0) / 1e6) + 0.05f;
+	if (box->is_burst)
+		out.radius = MAX (out.radius, 1.5f * box->burst_wide);
 	out.smoke = state->smoke;
-	out.watts = MIN (state->out_watts, 0.7 * box->now);
+	out.watts = box->is_burst ? state->out_watts : MIN (state->out_watts, 0.7 * box->now);
 	memcpy (out.color, box->fuel.smoke_color, sizeof out.color);
 	if (self->plume == NULL)
 	{

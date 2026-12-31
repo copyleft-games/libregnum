@@ -160,13 +160,14 @@ collect_render (LrgComponent  *component,
 	for (i = 0; i < self->puffs->len; i++)
 	{
 		const Puff  *one = &g_array_index (self->puffs, Puff, i);
-		const gfloat in = CLAMP (one->age / 0.5f, 0.0f, 1.0f), out = CLAMP ((LASTS - one->age) / 15.0f, 0.0f, 1.0f);
+		const gfloat in = CLAMP (one->age / 0.15f, 0.0f, 1.0f), out = CLAMP ((LASTS - one->age) / 15.0f, 0.0f, 1.0f);
 		SmokePuff    puff;
 
 		memset (&puff, 0, sizeof puff);
 		memcpy (puff.place, one->at, sizeof puff.place);
 		puff.radius = 1.25f * one->radius;
-		puff.thick = MIN (one->thick, 3.0f) * in * out;
+		/* a puff is thinner beside its middle than there: together as much as the plume has */
+		puff.thick = MIN (1.7f * one->thick, 4.0f) * in * out;
 		puff.dark = one->dark;
 		puff.seed = one->seed + 0.12f * one->age;
 		_lrg_smoke_draw_add (self->draw, &puff);
