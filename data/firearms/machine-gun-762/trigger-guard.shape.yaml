@@ -1,0 +1,42 @@
+# trigger-guard.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Trigger guard.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      smooth: 0.8
+      children:
+        - type: intersect
+          smooth: 1
+          children:
+            - {type: box, size: [13, 39.5, 64], location: [0, -7.75, -68]}
+            - type: intersect
+              smooth: 4.5
+              children:
+                - {type: box, size: [13, 39.5, 64], location: [0, -7.75, -68]}
+                - {type: plane, normal: [0, 0, -1], offset: 96}
+                - {type: plane, normal: [0, -0.7761, -0.6306], offset: 73.7308}
+                - {type: plane, normal: [0, -1, 0], offset: 23.5}
+                - {type: plane, normal: [0, -0.8944, 0.4472], offset: -4.9193}
+                - {type: plane, normal: [0, 0, 1], offset: -40}
+                - {type: plane, normal: [0, 1, 0], offset: 8}
+        - type: intersect
+          children:
+            - {type: box, size: [800, 48.3, 57.6], location: [0, -0.15, -67.8]}
+            - type: intersect
+              smooth: 3.5
+              children:
+                - {type: box, size: [800, 48.3, 57.6], location: [0, -0.15, -67.8]}
+                - {type: plane, normal: [0, 0, -1], offset: 92.6}
+                - {type: plane, normal: [0, -0.8029, -0.5961], offset: 67.5637}
+                - {type: plane, normal: [0, -1, 0], offset: 20.3}
+                - {type: plane, normal: [0, -0.8877, 0.4605], offset: -9.1486}
+                - {type: plane, normal: [0, 0, 1], offset: -43}
+                - {type: plane, normal: [0, 1, 0], offset: 20}
+    - {type: plane, normal: [0, 1, 0], offset: 5}

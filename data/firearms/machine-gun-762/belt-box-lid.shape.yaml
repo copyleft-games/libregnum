@@ -1,0 +1,23 @@
+# belt-box-lid.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its lid.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [-315, -108, -244]
+  rotation: [0, 0, -0.86]
+  children:
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - {type: box, size: [14, 236, 106], round: 3, location: [3, -118, 0]}
+            - {type: box, size: [16.4, 231, 101], round: 2, location: [-0.8, -118, 0]}
+        - type: subtract
+          children:
+            - {type: box, size: [15, 84, 18], round: 4, location: [16.5, -118, 0]}
+            - {type: box, size: [19, 70, 40], round: 3, location: [9.5, -118, 0]}

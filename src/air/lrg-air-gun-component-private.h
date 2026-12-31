@@ -87,6 +87,7 @@ typedef struct
 	gfloat       length;
 	LrgEntity3D *look;            /* its head at the origin, looking along -Z */
 	gfloat       smokes;          /* s that a thread of smoke comes out of it */
+	gboolean     link;            /* a piece of bent sheet steel, and no case */
 } AirGunCase;
 
 G_GNUC_INTERNAL void     _lrg_air_gun_component_throw      (LrgAirGunComponent *self,

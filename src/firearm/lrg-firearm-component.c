@@ -22,6 +22,7 @@
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/lrg-world3d.h"
 #include "../liquid/lrg-liquid-component-private.h"
+#include "lrg-firearm-belt-private.h"
 #include "lrg-firearm-component-private.h"
 #include "lrg-firearm-look-private.h"
 #include "lrg-firearm-systems.h"
@@ -47,6 +48,7 @@ typedef struct
 	LrgEntity3D *entity;
 	LrgEntity3D *whole;        /* case and bullet */
 	LrgEntity3D *spent;        /* the empty case */
+	LrgEntity3D *tip;          /* paint of a tracer out of a belt, or NULL */
 } Shown;
 
 enum { SHOWN_CASE, SHOWN_ROUND, SHOWN_TOP, N_SHOWN };
@@ -71,6 +73,11 @@ struct _LrgFirearmComponent
 	LrgAirGunComponent  *muzzle;        /* weak */
 	gfloat               chamber[3];    /* in our frame */
 	gfloat               port[3];
+	gfloat               port_turn[4];  /* which way it throws, and whether that is another than to the right */
+	gboolean             port_turned;
+	gfloat               link_port[3];
+	gfloat               slot[3];       /* where the head of the next cartridge of a belt lies */
+	FirearmBelt         *belt;          /* or NULL */
 	LrgMeshData         *pieces[4];     /* by LrgCartridgePiece */
 	LrgMaterial         *metal;
 	LrgMaterial         *copper;
@@ -132,6 +139,7 @@ enum
 	SIGNAL_THROWN,
 	SIGNAL_JAMMED,
 	SIGNAL_HANDLED,
+	SIGNAL_UNLINKED,
 	N_SIGNALS
 };
 
@@ -155,13 +163,14 @@ forget_model (LrgFirearmComponent *self)
 		lrg_entity3d_remove_child (lrg_entity3d_get_parent (self->rod), self->rod);
 	g_clear_object (&self->rod);
 	g_clear_object (&self->wisp);
+	g_clear_pointer (&self->belt, _lrg_firearm_belt_free);
 
 	for (i = 0; i < N_SHOWN; i++)
 	{
 		if (self->shown[i].entity != NULL && lrg_entity3d_get_parent (self->shown[i].entity) != NULL)
 			lrg_entity3d_remove_child (lrg_entity3d_get_parent (self->shown[i].entity), self->shown[i].entity);
 		g_clear_object (&self->shown[i].entity);
-		self->shown[i].whole = self->shown[i].spent = NULL;
+		self->shown[i].whole = self->shown[i].spent = self->shown[i].tip = NULL;
 	}
 	for (i = 0; i < G_N_ELEMENTS (self->pieces); i++)
 		g_clear_pointer (&self->pieces[i], lrg_mesh_data_free);
@@ -266,6 +275,47 @@ make_look (LrgFirearmComponent *self,
 	return look;
 }
 
+/* Hangs the belt on the line that "Belt0", "Belt1" and so on give, or over the left side. */
+static void
+bind_belt (LrgFirearmComponent    *self,
+           LrgEntity3D            *entity,
+           const LrgActionSpec    *action,
+           const LrgCartridgeSpec *round)
+{
+	gfloat       points[3u * FIREARM_BELT_POINTS];
+	LrgEntity3D *named;
+	guint        n = 0;
+
+	for (n = 0; n < FIREARM_BELT_POINTS; n++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("Belt%u", n);
+
+		named = find_named (entity, name);
+		if (named == NULL)
+			break;
+		place_in (entity, named, points + 3u * n);
+	}
+	if (n < 2u)
+	{
+		static const gfloat by[4][2] = { { 0.0f, 0.0f }, { -0.045f, 0.0f }, { -0.075f, -0.025f }, { -0.08f, -0.28f } };
+
+		for (n = 0; n < G_N_ELEMENTS (by); n++)
+		{
+			points[3u * n] = self->chamber[0] + by[n][0];
+			points[3u * n + 1u] = self->chamber[1] + (gfloat) (1.9 * round->case_width) + by[n][1];
+			points[3u * n + 2u] = self->chamber[2] + (gfloat) MIN (action->feeds - 0.002, 1.25 * round->case_length + 0.012);
+		}
+	}
+	memcpy (self->slot, points, sizeof self->slot);
+	memcpy (self->link_port, points, sizeof self->link_port);
+	self->link_port[0] += (gfloat) (2.5 * round->case_width);
+	self->link_port[2] -= (gfloat) (0.25 * round->case_length);
+	named = find_named (entity, "LinkPort");
+	if (named != NULL)
+		place_in (entity, named, self->link_port);
+	self->belt = _lrg_firearm_belt_new (entity, self->firearm, points, n, self->metal, self->copper);
+}
+
 /* Finds the muzzle and all that moves. */
 static void
 bind_model (LrgFirearmComponent *self,
@@ -314,8 +364,18 @@ bind_model (LrgFirearmComponent *self,
 	self->port[0] += (gfloat) (0.8 * round.case_width);
 	self->port[1] += (gfloat) (0.5 * round.case_width);
 	named = find_named (entity, "Port");
+	self->port_turned = FALSE;
 	if (named != NULL)
+	{
+		gfloat turn[4], back[4], own[4];
+
 		place_in (entity, named, self->port);
+		lrg_entity3d_get_world_rotation (entity, turn);
+		lrg_entity3d_get_world_rotation (named, own);
+		lrg_math3d_quat_invert (turn, back);
+		lrg_math3d_quat_multiply (back, own, self->port_turn);
+		self->port_turned = fabsf (self->port_turn[0]) + fabsf (self->port_turn[1]) + fabsf (self->port_turn[2]) > 1e-3f;
+	}
 	for (i = 0; lrg_firearm_get_part (self->firearm, i, &part); i++)
 	{
 		Moves one;
@@ -356,6 +416,17 @@ bind_model (LrgFirearmComponent *self,
 		lrg_entity3d_add_child (shown->entity, spent);
 		lrg_entity3d_set_visible (shown->entity, FALSE);
 		lrg_entity3d_add_child (entity, shown->entity);
+	}
+	if (!action.belt)
+		return;
+	bind_belt (self, entity, &action, &round);
+	for (i = 0; i < SHOWN_TOP; i++)
+	{
+		g_autoptr(LrgEntity3D) tip = _lrg_firearm_belt_make_tip (self->belt);
+
+		if (tip != NULL)
+			lrg_entity3d_add_child (self->shown[i].whole, tip);
+		self->shown[i].tip = tip;
 	}
 }
 
@@ -441,6 +512,8 @@ pose (LrgFirearmComponent *self)
 	{
 		for (i = 0; i < N_SHOWN; i++)
 			lrg_entity3d_set_visible (self->shown[i].entity, FALSE);
+		if (self->belt != NULL)
+			_lrg_firearm_belt_pose (self->belt, &now, TRUE);
 		return;
 	}
 	{
@@ -451,10 +524,27 @@ pose (LrgFirearmComponent *self)
 		const gfloat feeds = (gfloat) MIN (action.feeds - 0.002, 1.25 * round.case_length + 0.012);
 		const gfloat up = (gfloat) now.round_up;
 
-		if (now.jam == LRG_ACTION_JAM_STOVEPIPE)
+		if (now.jam == LRG_ACTION_JAM_STOVEPIPE && self->port_turned)
+			show (&self->shown[SHOWN_CASE], TRUE, TRUE, self->port[0], self->port[1] + 0.4f * width, self->port[2], -1.25f, 0.2f);
+		else if (now.jam == LRG_ACTION_JAM_STOVEPIPE)
 			show (&self->shown[SHOWN_CASE], TRUE, TRUE, self->port[0] - 0.3f * width, c[1] + 0.35f * width, c[2] - 0.25f * length, 1.25f, -0.35f);
 		else
 			show (&self->shown[SHOWN_CASE], now.case_back > 0.0 || now.loaded || now.spent, now.spent || (now.case_back > 0.0 && !now.loaded), c[0], c[1], c[2] + (gfloat) now.case_back, 0.0f, 0.0f);
+		if (self->belt != NULL)
+		{
+			/* out of its link, and with its nose down to the chamber */
+			const gfloat down = MIN (up * 1.4f, 1.0f);
+			const gfloat start = self->slot[2] - c[2];
+
+			show (&self->shown[SHOWN_ROUND], up > 0.0f, FALSE, c[0] + (self->slot[0] - c[0]) * (1.0f - down), c[1] + (self->slot[1] - c[1]) * (1.0f - down),
+			      c[2] + (gfloat) now.slide * MIN (start / (gfloat) action.feeds, 1.0f), -0.22f * sinf ((gfloat) G_PI * down), 0.0f);
+			show (&self->shown[SHOWN_TOP], FALSE, FALSE, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+			for (i = 0; i < SHOWN_TOP; i++)
+				if (self->shown[i].tip != NULL)
+					lrg_entity3d_set_visible (self->shown[i].tip, lrg_firearm_is_tracer (self->firearm, now.left));
+			_lrg_firearm_belt_pose (self->belt, &now, FALSE);
+			return;
+		}
 		/* up the ramp with its nose first, and flat again as it goes in */
 		show (&self->shown[SHOWN_ROUND], up > 0.0f, FALSE, c[0], c[1] - low * (1.0f - MIN (up * 1.6f, 1.0f)), c[2] + (gfloat) now.slide * MIN (feeds / (gfloat) action.feeds, 1.0f),
 		      0.42f * sinf ((gfloat) G_PI * MIN (up * 1.15f, 1.0f)), 0.0f);
@@ -601,6 +691,15 @@ fire (LrgFirearmComponent *self,
 
 		memset (&out, 0, sizeof out);
 		lrg_firearm_get_bullet (self->firearm, &out.body);
+		if (lrg_firearm_get_tracer_every (self->firearm) > 1u)
+		{
+			LrgActionReading now;
+
+			/* those that come after it are still where they were */
+			lrg_action_read (self->action, &now);
+			if (!lrg_firearm_is_tracer (self->firearm, now.left))
+				out.body.tracer = 0.0;
+		}
 		lrg_firearm_get_handling (self->firearm, &handling);
 		out.speed = shot.speed;
 		out.pellets = round.n_pellets;
@@ -642,6 +741,56 @@ fire (LrgFirearmComponent *self,
 	g_signal_emit (self, signals[SIGNAL_FIRED], 0, shot.speed, time);
 }
 
+/* 0 to 1, another for each cartridge: what comes out of a belt one after the other does not fly
+ * all the same way */
+static gfloat
+find_luck (guint left,
+           guint which)
+{
+	guint32 x = (left * 4u + which) * 2654435761u;
+
+	x ^= x >> 15;
+	x *= 2246822519u;
+	return (gfloat) ((x >> 8) & 0xffffu) / 65535.0f;
+}
+
+/* the link that the belt has pushed out of the tray: it falls to the right */
+static void
+throw_link (LrgFirearmComponent *self,
+            LrgEntity3D         *entity)
+{
+	g_autoptr(LrgEntity3D) look = NULL;
+	LrgActionReading       now;
+	AirGunCase             what;
+	gfloat                 m[16], root[3], turn[4], way[3];
+	guint                  k;
+
+	if (self->muzzle == NULL || self->belt == NULL)
+		return;
+	lrg_action_read (self->action, &now);
+	lrg_entity3d_get_world_position (entity, root);
+	lrg_entity3d_get_world_rotation (entity, turn);
+	lrg_math3d_quat_to_matrix (turn, m);
+	memset (&what, 0, sizeof what);
+	look = _lrg_firearm_belt_make_link (self->belt, &what.radius, &what.length);
+	what.radius *= 0.5f;
+	what.look = look;
+	what.link = TRUE;
+	what.mass = 0.0042f;      /* 100 of the common ones weigh some 420 g */
+	/* a guess: a little faster than the belt that pushes it */
+	way[0] = 0.9f + 0.18f * (gfloat) fabs (now.speed) + 0.5f * find_luck (now.left, 0u);
+	way[1] = 0.1f + 0.4f * find_luck (now.left, 1u);
+	way[2] = 0.5f * (find_luck (now.left, 2u) - 0.3f);
+	for (k = 0; k < 3u; k++)
+	{
+		what.at[k] = root[k] + m[k] * self->link_port[0] + m[4 + k] * self->link_port[1] + m[8 + k] * self->link_port[2];
+		what.velocity[k] = m[k] * way[0] + m[4 + k] * way[1] + m[8 + k] * way[2];
+		what.spin[k] = -m[8 + k] * (15.0f + 25.0f * find_luck (now.left, 3u)) + m[4 + k] * 12.0f * (find_luck (now.left, 1u) - 0.5f);
+	}
+	memcpy (what.turn, turn, sizeof what.turn);
+	_lrg_air_gun_component_throw (self->muzzle, &what);
+}
+
 /* a case, or a cartridge, out of the port */
 static void
 throw_out (LrgFirearmComponent *self,
@@ -674,6 +823,28 @@ throw_out (LrgFirearmComponent *self,
 			what.velocity[k] = m[k] * 0.72f * fast + m[4 + k] * 0.62f * fast + m[8 + k] * 0.30f * fast;
 			/* it tumbles end over end, and a little about itself */
 			what.spin[k] = -m[4 + k] * (gfloat) thrown.spin * 0.6f + m[k] * (gfloat) thrown.spin * 0.25f + m[8 + k] * 9.0f;
+		}
+		if (self->port_turned || self->belt != NULL)
+		{
+			gfloat           p[16];
+			gfloat           way[3];
+			gfloat           own[3] = { 0.72f * fast, 0.62f * fast, 0.30f * fast };
+			LrgActionReading now;
+
+			if (self->belt != NULL)
+			{
+				lrg_action_read (self->action, &now);
+				for (k = 0; k < 3; k++)
+					own[k] *= 0.8f + 0.4f * find_luck (now.left, k);
+			}
+			if (self->port_turned)
+				lrg_math3d_quat_to_matrix (self->port_turn, p);
+			else
+				lrg_math3d_identity (p);
+			for (k = 0; k < 3; k++)
+				way[k] = p[k] * own[0] + p[4 + k] * own[1] + p[8 + k] * own[2];
+			for (k = 0; k < 3; k++)
+				what.velocity[k] = m[k] * way[0] + m[4 + k] * way[1] + m[8 + k] * way[2];
 		}
 		memcpy (what.turn, turn, sizeof what.turn);
 		what.mass = (gfloat) (round.case_mass + (thrown.live ? round.bullet_mass + round.gas : 0.0));
@@ -1089,6 +1260,11 @@ lrg_firearm_component_fixed_update (LrgComponent *component,
 			if (!told || !self->case_out || now.hand != LRG_ACTION_HAND_NONE)
 				throw_out (self, entity);
 			self->case_out = TRUE;
+		}
+		if (events & LRG_ACTION_EVENT_LINK)
+		{
+			throw_link (self, entity);
+			g_signal_emit (self, signals[SIGNAL_UNLINKED], 0);
 		}
 		if (events & LRG_ACTION_EVENT_JAMMED)
 		{
@@ -1723,6 +1899,15 @@ lrg_firearm_component_class_init (LrgFirearmComponentClass *klass)
 	 * Since: 0.52
 	 */
 	signals[SIGNAL_HANDLED] = g_signal_new ("handled", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
+	/**
+	 * LrgFirearmComponent::unlinked:
+	 * @self: the gun
+	 *
+	 * An empty link of its belt has fallen out of the feed tray.
+	 *
+	 * Since: 0.55
+	 */
+	signals[SIGNAL_UNLINKED] = g_signal_new ("unlinked", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }
 
 static void

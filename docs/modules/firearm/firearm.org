@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum firearm
 #+created: 2026-12-31T04:00:00-05:00
-#+updated: 2026-12-31T04:00:00-05:00
-#+version: 0.52
+#+updated: 2026-12-31T19:00:00-05:00
+#+version: 0.55
 
 * Guns in files and levels
 :PROPERTIES:
@@ -78,6 +78,7 @@ pull (LrgWorld3D *world,
 | =thrown (live, speed)= | a case, or a cartridge that is =live=, left the port |
 | =jammed (jam)= | see [[file:action.org::#firearm-action-jams][what goes wrong]] |
 | =handled= | hands are done |
+| =unlinked= | an empty link of the belt has fallen out of the tray. Since 0.55 |
 
 - An =air-gun3d= on an entity below it is the muzzle: sound, flame, holes and bullets come from there. Without one the gun moves and shoots nothing.
 - =lrg_firearm_component_get_flying()= tells where each bullet in the air is.
@@ -98,6 +99,8 @@ pull (LrgWorld3D *world,
 | =kind= | | | =blowback=, =recoil=, =gas=, =bolt=, =pump=, =revolver= |
 | =capacity= | | | cartridges in the magazine |
 | =holds-open=, =full-auto= | | | =true= or =false= |
+| =open-bolt=, =belt= | | | =true= or =false=, =false= when left out: [[file:action.org::#firearm-action-belt][belts and open bolts]]. Since 0.55 |
+| =pulls= | 0 | 1e3 | N that the belt hangs with. Since 0.55 |
 | =moving=, =along= | 0 | 50 | kg of slide or bolt, and of what goes with it at first |
 | =locked=, =travel= | 0 | 0.1, 0.5 | m until the barrel lets go, and in all |
 | =ejects=, =feeds= | 0 | 0.5 | m back at which a case leaves, and a cartridge comes up |
@@ -124,6 +127,7 @@ pull (LrgWorld3D *world,
 | =mass=, =diameter= | 1e-6, 1e-4 | 1, 0.1 | those of the cartridge when left out |
 | =length= | 0 | 0.5 | |
 | =tracer=, =burns=, =dark= | 0 | 0.1, 30, 10 | kg, s it burns, s before it is seen |
+| =tracer-every= | 1 | 200 | 5: only every fifth has that tracer, counted from the end of the belt or magazine; 1 when left out. Another =cartridge= in a =firearm3d= brings its own bullets, all alike. Since 0.55 |
 
 | =handling= | From | To | |
 |------------+------+----+-|
@@ -157,8 +161,48 @@ parts:
 | =drum= | the drum of a revolver |
 | =magazine= | out and in; hidden while it is in nobody's hand |
 | =catch= | what holds the slide open |
+| =handle= | a handle that only hands pull back, and that stays in front while it fires. Since 0.55 |
+| =cover= | the cover over a belt: open while hands lay one in or take it out. Since 0.55 |
 
 A part that is not in the model is left out. The muzzle points along -Z.
+
+** The belt
+:PROPERTIES:
+:CUSTOM_ID: firearm-file-belt
+:END:
+#+caption: =machine-gun-762.rprefab=: every fifth bullet is a tracer and has a red tip
+[[file:images/machine-gun-762.png]]
+
+Since 0.55. The belt of a gun with =belt: true= is drawn by the engine: cartridges in links on a line through the entities =Belt0=, =Belt1= and so on, up to 16 of them. The head of the next cartridge lies at =Belt0=, and from the last on nothing is seen: put that into the box. At most 48 are drawn. It moves on as the bolt pulls it and gets shorter once fewer are left than fit on the line. Without these entities it hangs over the left side.
+
+| Entity | |
+|--------+-|
+| =Port= | where cases leave. One that is turned throws them that way: to the right and up as it is, down with a turn of -2.05 about Z |
+| =LinkPort= | where links leave, to the right. Without it: beside =Belt0= |
+
+- Links are bodies like cases, and =max-casings= of the =air-gun3d= counts both: a belt of 100 makes 200.
+- The line does not swing or bend: it is a picture. What the belt weighs is =pulls=.
+
+** The machine gun
+:PROPERTIES:
+:CUSTOM_ID: firearm-file-machine-gun
+:END:
+#+caption: =machine-gun-762-cutaway.rprefab=, ready to fire: the bolt is held at the back
+[[file:images/machine-gun-762-cutaway.png]]
+
+=machine-gun-762= is a belt-fed general purpose machine gun in 7.62x51 of no maker. Since 0.55.
+
+| Prefab in =data/firearms/= | Origin | =firearm3d= is on |
+|----------------------------+--------+-----------------|
+| =machine-gun-762= | the hand, 0.268 m over the ground that bipod and box stand on | the instance |
+| =machine-gun-762-cutaway= | the same | the instance |
+| =machine-gun-762-tripod= | on the ground; the barrel is 1.11 m high | its child =MachineGun762= |
+
+- Some 800 rounds a minute and 845 m/s; armies publish 650 to 950 and 840. The rate follows from the bolt, its spring and the gas. 100 to a belt.
+- Pull the trigger and hold it: the first shot comes a tenth of a second later. To fire five, let go at the fifth =fired=, not after a time.
+- On its bipod nothing holds the butt. Use the tripod where nobody lies behind the gun. The gun does not shake on either: a =shooter3d= is what kicks.
+- A =shooter3d= can hold it standing. The belt box is part of the gun and hangs in the air beside it then: hide =BeltBox=, or film it lying.
+- Weight of bolt and piston, springs and the size of the gas port are guesses that give that rate.
 
 ** Taking it apart
 :PROPERTIES:

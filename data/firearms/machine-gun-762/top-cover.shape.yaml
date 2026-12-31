@@ -1,0 +1,68 @@
+# top-cover.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The cover over the feed tray, shut.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -91, 318]
+  children:
+    - type: subtract
+      children:
+        - type: union
+          smooth: 0.6
+          children:
+            - type: union
+              smooth: 2
+              children:
+                - type: union
+                  smooth: 3
+                  children:
+                    - type: intersect
+                      smooth: 2.2
+                      children:
+                        - {type: box, size: [49, 29.6, 149], location: [0, 95.2, -256.5]}
+                        - type: intersect
+                          smooth: 4
+                          children:
+                            - {type: box, size: [49, 29.6, 149], location: [0, 95.2, -256.5]}
+                            - {type: plane, normal: [0, 0, -1], offset: 327}
+                            - {type: plane, normal: [0, 0.8222, -0.5692], offset: 264.2399}
+                            - {type: plane, normal: [0, 0.9998, -0.0182], offset: 109.691}
+                            - {type: plane, normal: [0, 0.9138, 0.4061], offset: 14.0118}
+                            - {type: plane, normal: [0, 0, 1], offset: -186}
+                            - {type: plane, normal: [0, -1, 0], offset: -84.4}
+                    - type: intersect
+                      smooth: 2.2
+                      children:
+                        - {type: box, size: [49, 22.6, 110], location: [0, 91.7, -159]}
+                        - type: intersect
+                          smooth: 4
+                          children:
+                            - {type: box, size: [49, 22.6, 110], location: [0, 91.7, -159]}
+                            - {type: plane, normal: [0, 0, -1], offset: 210}
+                            - {type: plane, normal: [0, 0.9999, 0.017], offset: 95.4066}
+                            - {type: plane, normal: [0, 0.907, 0.4211], offset: 37.0578}
+                            - {type: plane, normal: [0, 0, 1], offset: -108}
+                            - {type: plane, normal: [0, -1, 0], offset: -84.4}
+                - type: intersect
+                  smooth: 1.8
+                  children:
+                    - {type: box, size: [67, 25.6, 109], location: [-1.5, 94.2, -243.5]}
+                    - type: intersect
+                      smooth: 3
+                      children:
+                        - {type: box, size: [67, 25.6, 109], location: [-1.5, 94.2, -243.5]}
+                        - {type: plane, normal: [0, 0.494, -0.8695], offset: 297.8086}
+                        - {type: plane, normal: [0, 1, 0], offset: 103}
+                        - {type: plane, normal: [0, 0.5941, 0.8044], offset: -104.5036}
+                        - {type: plane, normal: [0, -1, 0], offset: -85.4}
+                - {type: box, size: [14, 12.5, 100], round: 2.2, location: [0, 102.25, -254]}
+            - type: union
+              children:
+                - {type: cylinder, radius: 5, height: 55, round: 1, location: [0, 91, -318], rotation: [0, 0, 1.5708]}
+                - {type: cylinder, radius: 4, height: 59, round: 1.2, location: [0, 90, -116], rotation: [0, 0, 1.5708]}
+        - {type: box, size: [800, 30, 96], round: 0.5, location: [0, 75, -244]}

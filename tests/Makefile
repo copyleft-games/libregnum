@@ -507,6 +507,7 @@ TEST_SOURCES := \
 	test-ui-dock-overflow.c \
 	test-binding-catalog.c \
 	test-action-bar.c \
+	test-action-belt.c \
 	test-dialog.c \
 	test-dialog-yaml.c \
 	test-quest.c \

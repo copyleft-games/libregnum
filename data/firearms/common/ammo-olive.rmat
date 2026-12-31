@@ -1,0 +1,13 @@
+# ammo-olive.rmat - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Boxes for belts: sheet steel with olive paint.
+version: 1
+name: ammo-olive
+base_color: [0.17, 0.19, 0.1, 1]
+metallic: 0
+roughness: 0.62
+porosity: 0
+rain_drops: 1

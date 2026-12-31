@@ -145,12 +145,15 @@ static const Preset presets[] = {
 	{ "pistol-9mm-suppressed", { 150.0, 210.0, 0.7, 70.0, 6.0, 0.0, 1.0,
 	    9.5, 9.01, 16.5, 300.0, 900.0, 1.0, 0.0, 3.9, 9.6, 19.0, 0.35, 0.35, 4.0, 48.0, 1000.0, 17.0, 100.0, 250.0, 0.0 } },
 	{ "rifle-556-suppressed", { 330.0, 480.0, 1.0, 110.0, 8.0, 0.0, 1.0,
-	    4.0, 5.70, 23.0, 930.0, 950.0, 1.0, 0.0, 6.0, 9.6, 44.7, 0.45, 0.30, 6.0, 55.0, 800.0, 30.0, 100.0, 178.0, 0.0 } }
+	    4.0, 5.70, 23.0, 930.0, 950.0, 1.0, 0.0, 6.0, 9.6, 44.7, 0.45, 0.30, 6.0, 55.0, 800.0, 30.0, 100.0, 178.0, 0.0 } },
+	/* the cartridge of rifle-308 out of a heavier gun with a longer barrel, whose bolt is heard */
+	{ "machine-gun-762", { 4400.0, 7300.0, 0.65, 900.0, 20.0, 0.0, 1.0,
+	    9.5, 7.82, 29.0, 840.0, 1100.0, 1.0, 0.0, 11.5, 11.9, 51.2, 0.45, 1.2, 8.0, 60.0, 750.0, 100.0, 100.0, 305.0, 0.0 } }
 };
 
 static const gchar *const preset_names[] = {
 	"pistol-9mm", "pistol-45", "revolver-357", "rifle-556", "rifle-308", "shotgun-12", "pistol-9mm-suppressed",
-	"rifle-556-suppressed", NULL
+	"rifle-556-suppressed", "machine-gun-762", NULL
 };
 
 enum

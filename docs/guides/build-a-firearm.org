@@ -14,7 +14,7 @@
 *[[file:../index.org][Home]]* > Guides > A gun of your own
 #+end_quote
 
-Seven guns come with the engine, in =data/firearms/=. This is how to add one to your game: numbers in a file, a model, and names that join them. Everything here is game data: weights, ways and forces that make a model move and sound right. Both files below are read and fired by =/firearm/guide= in =tests/test-firearm-level.c=.
+Eight guns come with the engine, in =data/firearms/=. This is how to add one to your game: numbers in a file, a model, and names that join them. Everything here is game data: weights, ways and forces that make a model move and sound right. Both files below are read and fired by =/firearm/guide= in =tests/test-firearm-level.c=.
 
 ** 1. The numbers
 :PROPERTIES:
@@ -113,6 +113,21 @@ Nothing is set to work or to jam: that follows from your numbers.
 | it hits high or low | =sight= and =zero=; bullets rise to the line of sight and fall below it again |
 
 A cartridge of your own is a [[file:../modules/firearm/cartridge.org::#firearm-cartridge-files][file]] too, and a bullet [[file:../modules/firearm/cartridge.org::#firearm-cartridge-projectile][another]].
+
+** 5. A belt instead of a magazine
+:PROPERTIES:
+:CUSTOM_ID: guide-gun-belt
+:END:
+Four keys of the =action= make a belt-fed gun that fires from an open bolt:
+
+#+begin_src yaml
+action: {kind: gas, open-bolt: true, belt: true, full-auto: true, capacity: 100, pulls: 45}
+#+end_src
+
+Then empty entities say where things are: =Belt0= the next cartridge, =Belt1= and on the line that the belt lies on, =LinkPort= where links fall out. Details are in [[file:../modules/firearm/firearm.org::#firearm-file-belt][the belt]], and =data/firearms/machine-gun-762.rprefab= has all of them.
+
+- It fires too fast or too slowly: change =piston= first, then =moving= and =spring=.
+- It clicks after one shot: the bolt does not get behind the next cartridge. More =piston=, or less =pulls=.
 
 ** See also
 :PROPERTIES:

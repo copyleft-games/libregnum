@@ -61,6 +61,7 @@ typedef struct
 	guint        body;         /* its body, once the contact sounds know it */
 	gboolean     known;
 	gboolean     rested;       /* has been on something */
+	gfloat       link[2];      /* m, width and length of a link; 0 for a case */
 } Casing;
 
 struct _LrgAirGunComponent
@@ -1976,6 +1977,13 @@ introduce_casings (LrgAirGunComponent *self,
 		as.size = lrg_shot_profile_get (self->profile, "casing-diameter") * 1e-3;
 		as.length = lrg_shot_profile_get (self->profile, "casing-length") * 1e-3;
 		as.wall = lrg_shot_profile_get (self->profile, "casing-wall") * 1e-3;
+		if (casing->link[0] > 0.0f)
+		{
+			lrg_impact_init (&as, LRG_IMPACT_BODY_CASING, LRG_IMPACT_MATERIAL_METAL, LRG_IMPACT_MATERIAL_CONCRETE);
+			as.size = (gdouble) casing->link[0];
+			as.length = (gdouble) casing->link[1];
+			as.wall = 0.6e-3;
+		}
 		lrg_contact_sounds_set_body (lrg_contact_sounds_get (world), casing->body, &as);
 	}
 }
@@ -2957,7 +2965,12 @@ _lrg_air_gun_component_throw (LrgAirGunComponent *self,
 	for (k = 0; k < 3; k++)
 		at[k] = what->at[k] - 0.5f * what->length * m[8 + k];
 	casing = g_new0 (Casing, 1);
-	casing->entity = lrg_entity3d_new_with_name ("Casing");
+	casing->entity = lrg_entity3d_new_with_name (what->link ? "Link" : "Casing");
+	if (what->link)
+	{
+		casing->link[0] = 2.0f * what->radius;
+		casing->link[1] = what->length;
+	}
 	lrg_entity3d_set_position (casing->entity, at);
 	lrg_entity3d_set_rotation (casing->entity, turn);
 	lrg_entity3d_set_position (what->look, middle);

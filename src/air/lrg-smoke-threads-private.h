@@ -15,7 +15,7 @@
 
 G_BEGIN_DECLS
 
-#define SMOKE_THREADS 24u
+#define SMOKE_THREADS 32u
 
 typedef struct
 {
@@ -51,10 +51,10 @@ G_GNUC_INTERNAL void     _lrg_smoke_threads_upload (GArray       *self,
  * wakeC: how far it swings, and its seed. */
 #define SMOKE_THREADS_GLSL \
 	"uniform int wakes;\n" \
-	"uniform vec4 wakeA[24];\n" \
-	"uniform vec4 wakeB[24];\n" \
-	"uniform vec4 wakeC[24];\n" \
-	"int near_wakes[24];\n" \
+	"uniform vec4 wakeA[32];\n" \
+	"uniform vec4 wakeB[32];\n" \
+	"uniform vec4 wakeC[32];\n" \
+	"int near_wakes[32];\n" \
 	"float wake_cleared, wake_since;\n" \
 	"int cut_threads(vec3 rd) {\n" \
 	"    int n = 0;\n" \

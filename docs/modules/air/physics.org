@@ -793,6 +793,8 @@ runs the tests that have some.  Do not edit between the two marks.
 | their fall at 300 yards | the same, zeroed at 100 | -16 | -15.56 | +0.44 | 0.8 | in |
 | 3.6 g of 5.56 in 4.5 m/s of wind, at 300 m | Didion's rule | 0.3646 | 0.3646 | -1e-06 | 0.01 | m |
 | slide of a pistol in .45 | high speed films, 20 to 25 ft/s | 6.8 | 6.583 | -0.22 | 0.9 | m/s |
+| rate of a machine gun in 7.62x51 | army manuals of such guns, 650 to 950 rounds a minute | 750 | 804.3 | +54 | 100 | 1/min |
+| speed out of a machine gun in 7.62x51 | army manuals, ball out of 630 mm | 840 | 845.1 | +5.1 | 20 | m/s |
 | a carbine after 540 rounds without a pause | US Army, M4: it failed at 1360 F | 738 | 773.9 | +36 | 80 | C |
 | a pistol in .45 in two hands goes up by | films of shooters, 10 to 15 degrees | 12.5 | 12.49 | -0.0089 | 3.5 | deg |
 | and in one hand by | the same, 20 to 30 degrees | 25 | 26.65 | +1.7 | 7 | deg |
@@ -1994,6 +1996,18 @@ runs the tests that have some.  Do not edit between the two marks.
 | 9 mm hollow point in gelatine | makers and testers: 30 to 38 cm (quoted) | 33 | 36 | +3 | 5 | cm |
 | .45 hollow point in gelatine | makers and testers: 29 to 36 cm (quoted) | 32 | 34.12 | +2.1 | 5 | cm |
 | 9 mm at 448 m/s into a soft vest, in clay | NIJ 0101.06 allows 44; 30 to 42 are common (quoted; fitted to it) | 36 | 35.77 | -0.23 | 6 | mm |
+
+** Fire
+:PROPERTIES:
+:CUSTOM_ID: checks-fire
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| how slowly acrylic catches fire (TRP) | Tewarson, SFPE Handbook (quoted) | 274 | 257.2 | -17 | 70 | kW s^1/2/m2 |
+| how slowly polyethylene catches fire (TRP) | Tewarson, SFPE Handbook (quoted) | 454 | 490.4 | +36 | 1.2e+02 | kW s^1/2/m2 |
+| how slowly pine catches fire (TRP) | Tewarson, SFPE Handbook, for fir (quoted) | 138 | 124.3 | -14 | 35 | kW s^1/2/m2 |
+| under the ceiling when 20 kW/m2 reach the furniture | 500 to 700 C in tests of rooms (Drysdale, quoted) | 600 | 592.8 | -7.2 | 1e+02 | C |
 
 ** Wounds
 :PROPERTIES:

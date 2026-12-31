@@ -83,7 +83,7 @@ GType lrg_action_jam_get_type (void) G_GNUC_CONST;
  *   it forward again
  * @LRG_ACTION_HAND_TAP: hits the magazine from below
  * @LRG_ACTION_HAND_PUSH: pushes the slide the last bit forward
- * @LRG_ACTION_HAND_DROP: takes the magazine out
+ * @LRG_ACTION_HAND_DROP: takes the magazine, or the belt, out
  * @LRG_ACTION_HAND_INSERT: puts a full one in
  * @LRG_ACTION_HAND_RELEASE: lets a slide go that is held open
  * @LRG_ACTION_HAND_POUND: hits the butt on the ground while it pulls: for a case that sticks
@@ -123,6 +123,7 @@ GType lrg_action_hand_get_type (void) G_GNUC_CONST;
  * @LRG_ACTION_EVENT_HELD_OPEN: the magazine is empty, and it stays open
  * @LRG_ACTION_EVENT_JAMMED: it has stopped where it should not
  * @LRG_ACTION_EVENT_HAND: hands are done with what they were told
+ * @LRG_ACTION_EVENT_LINK: a link of the belt has fallen out of the feed tray (Since: 0.55)
  *
  * What happened in a step.
  *
@@ -140,7 +141,8 @@ typedef enum
 	LRG_ACTION_EVENT_CLOSED    = 1 << 7,
 	LRG_ACTION_EVENT_HELD_OPEN = 1 << 8,
 	LRG_ACTION_EVENT_JAMMED    = 1 << 9,
-	LRG_ACTION_EVENT_HAND      = 1 << 10
+	LRG_ACTION_EVENT_HAND      = 1 << 10,
+	LRG_ACTION_EVENT_LINK      = 1 << 11
 } LrgActionEvent;
 
 LRG_AVAILABLE_IN_ALL
@@ -174,6 +176,11 @@ typedef struct _LrgActionSpec LrgActionSpec;
  * @full_auto: whether it goes on firing while the trigger is held
  * @hand: s for a hand to work it once
  * @gap: m² between drum and barrel
+ * @open_bolt: whether the bolt waits at the back: the trigger lets it go, and it fires as
+ *   soon as it has closed (Since: 0.55)
+ * @belt: whether cartridges hang in a belt that the bolt pulls on, one for each time that it
+ *   goes back; @capacity is how many a new one has (Since: 0.55)
+ * @pulls: N that the belt hangs with (Since: 0.55)
  *
  * The parts of a gun by their weights, ways and forces.
  *
@@ -204,6 +211,9 @@ struct _LrgActionSpec
 	gboolean      full_auto;
 	gdouble       hand;
 	gdouble       gap;
+	gboolean      open_bolt;
+	gboolean      belt;
+	gdouble       pulls;
 };
 
 /**
@@ -292,6 +302,9 @@ typedef struct _LrgActionReading LrgActionReading;
  * @jam: what is wrong
  * @hand: what hands do
  * @hand_part: 0 to 1, how much of that is done
+ * @belt: how far the next cartridge of a belt is from where it is taken out: 1 for all of the
+ *   way from one to the next, 0 for there; 0 without a belt (Since: 0.55)
+ * @link: whether an empty link lies in the feed tray (Since: 0.55)
  *
  * Where all its parts are: what a model of it is moved by.
  *
@@ -316,6 +329,8 @@ struct _LrgActionReading
 	LrgActionJam  jam;
 	LrgActionHand hand;
 	gdouble       hand_part;
+	gdouble       belt;
+	gboolean      link;
 };
 
 typedef struct _LrgActionThrown LrgActionThrown;

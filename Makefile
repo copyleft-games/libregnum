@@ -2299,6 +2299,7 @@ SOURCES := \
 	src/firearm/lrg-firearm.c \
 	src/firearm/lrg-muzzle-flash.c \
 	src/firearm/lrg-firearm-look.c \
+	src/firearm/lrg-firearm-belt.c \
 	src/firearm/lrg-firearm-systems.c \
 	src/firearm/lrg-aim.c \
 	src/firearm/lrg-firearm-component.c \
@@ -4653,7 +4654,7 @@ endif
 		$(INSTALL_DATA) data/vehicles/$$d/* $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d/ || exit 1; \
 	done
 	# Guns, each with a folder of its meshes, and what they are loaded with
-	for d in common pistol-1911 pistol-9mm revolver-357 rifle-308 rifle-50 rifle-556 shotgun-12; do \
+	for d in common machine-gun-762 pistol-1911 pistol-9mm revolver-357 rifle-308 rifle-50 rifle-556 shotgun-12; do \
 		$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/firearms/$$d; \
 		$(INSTALL_DATA) data/firearms/$$d/* $(DESTDIR)$(DATADIR)/libregnum/firearms/$$d/ || exit 1; \
 	done

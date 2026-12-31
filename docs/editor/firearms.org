@@ -38,6 +38,7 @@ lrgeditorctl firearm list                       # the guns of the level, and tho
 lrgeditorctl firearm info Pistol                # pressure, speed, and the way of the bullet
 lrgeditorctl firearm info firearm=rifle-308     # without a node
 lrgeditorctl firearm fire firearm=rifle-556 shots=90 rate=300 distance=100
+lrgeditorctl firearm fire firearm=machine-gun-762 shots=100 rate=300   # full-auto guns are pulled once for each shot here
 lrgeditorctl firearm strike firearm=rifle-308 cartridge=7-62x51-ap distance=100   # what it goes through
 lrgeditorctl firearm strike target='boron-carbide 8 mm, aramid-cloth 17 mm'
 lrgeditorctl firearm give revolver-357 --node Thing

@@ -1,0 +1,36 @@
+# bipod-leg-left.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A leg of the bipod, hanging down.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: union
+      smooth: 1
+      children:
+        - type: union
+          smooth: 1
+          children:
+            - {type: cylinder, radius: 6.4, height: 170, round: 0.8, location: [0, -85, 0]}
+            - {type: cylinder, radius: 7.8, height: 22, round: 1, location: [0, -171, 0]}
+            - {type: box, size: [8, 23, 12.8], round: 2, location: [0, -4.5, 0]}
+        - {type: cylinder, radius: 4.9, height: 144, location: [0, -232, 0]}
+    - type: union
+      location: [0, -310, 0]
+      rotation: [0, 0, 0.4093]
+      children:
+        - type: union
+          children:
+            - {type: box, size: [34, 3.2, 42], round: 1.5, location: [0, 0, 0]}
+            - type: intersect
+              smooth: 0.4
+              children:
+                - {type: box, size: [20, 15, 13], location: [0, -3.5, -17.5]}
+                - {type: plane, normal: [0, 0, -1], offset: 20}
+                - {type: plane, normal: [0, -0.5812, 0.8137], offset: -12.206}
+                - {type: plane, normal: [0, 1, 0], offset: 0}
+    - {type: sphere, radius: 8, location: [0, -303, 0]}

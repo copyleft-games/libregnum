@@ -141,7 +141,7 @@ nodes:
   - name: Wind
     transform: {location: [0, -0.1, 0]}
     components:
-      - {type: air-flow3d, props: {size-x: 40, size-y: 16, size-z: 40, cell: 0.5, wind-speed: 2.0, wind-heading: 0, turbulence: 0.6, seed: 9}}
+      - {type: air-flow3d, props: {size-x: 40, size-y: 16, size-z: 40, cell: 0.5, wind-speed: 0.9, wind-heading: 0, turbulence: 0.5, seed: 9}}
   - name: Air
     transform: {location: [0, 6, 0]}
     components:
@@ -155,12 +155,9 @@ nodes:
     transform: {location: [0, -0.05, 0]}
     components:
       - {type: landscape3d, props: {landscape-path: range.landscape.yaml}}
-  - name: Rifle
-    transform: {location: [0.4, 1.18, 4.2]}
-    prefab: {source: firearms/rifle-308.rprefab, storage: reference}
-  - name: Post
-    transform: {location: [0.4, 0.565, 4.215]}
-    visual: {kind: primitive, primitive: cylinder, material: firearms/common/dark-steel.rmat, params: {radius: 0.012, height: 1.13}}
+  - name: Gun
+    transform: {location: [0.4, 0, 5.4]}
+    prefab: {source: firearms/machine-gun-762-tripod.rprefab, storage: reference}
   - name: SmokeGrenade
     transform: {location: [-6.4, 1.7, 3.4], rotation: [0.4, 0, 1.1]}
     prefab: {source: explosives/smoke-grenade.rprefab, storage: reference}
