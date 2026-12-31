@@ -146,10 +146,8 @@ add_row (LrgEditorFirearmPanel   *self,
 
 /* what it goes through at 25 m */
 static void
-look_at_targets (LrgEditorFirearmPanel *self,
-                 LrgComponentDesc      *desc)
+look_at_targets (LrgEditorFirearmPanel *self)
 {
-	g_autoptr(LrgFirearm) loaded = NULL;
 	g_autoptr(GArray)     all = NULL;
 	gdouble               speed = 0.0;
 	guint                 i;
@@ -157,8 +155,7 @@ look_at_targets (LrgEditorFirearmPanel *self,
 	g_list_store_remove_all (self->struck);
 	if (!self->strikes || self->firearm == NULL)
 		return;
-	loaded = editor_firearm_with (self->firearm, desc != NULL ? editor_air_word (desc, "cartridge", "") : NULL, NULL);
-	all = editor_firearm_strike (loaded != NULL ? loaded : self->firearm, 25.0, NULL, &speed, NULL);
+	all = editor_firearm_strike (self->firearm, 25.0, NULL, &speed, NULL);
 	for (i = 0; all != NULL && i < all->len; i++)
 	{
 		const EditorFirearmTarget *one = &g_array_index (all, EditorFirearmTarget, i);
@@ -265,7 +262,20 @@ look (LrgEditorFirearmPanel *self)
 		lrg_widget_set_enabled (self->chips[i], node != NULL && lrg_node_get_parent (node) != NULL);
 	}
 	if (desc != NULL)
+	{
 		self->firearm = editor_firearm_load (lrg_editor_app_get_project_dir (self->app), is, NULL);
+		if (self->firearm != NULL)
+		{
+			/* with the bullet that the node says */
+			LrgFirearm *loaded = editor_firearm_loaded (self->firearm, desc, NULL);
+
+			if (loaded != NULL)
+			{
+				g_object_unref (self->firearm);
+				self->firearm = loaded;
+			}
+		}
+	}
 	if (self->firearm != NULL)
 	{
 		g_autoptr(GArray) lines = editor_firearm_table (self->firearm);
@@ -279,7 +289,7 @@ look (LrgEditorFirearmPanel *self)
 		self->curve = lrg_interior_get_curve (lrg_firearm_get_cartridge (self->firearm), &setup, 90);
 	}
 	lrg_widget_set_enabled (self->fire, self->firearm != NULL);
-	look_at_targets (self, desc);
+	look_at_targets (self);
 	say (self, node);
 	lrg_widget_queue_layout (LRG_WIDGET (self));
 }
@@ -410,11 +420,10 @@ on_against (LrgWidget *button,
             gpointer   user_data)
 {
 	LrgEditorFirearmPanel *self = user_data;
-	LrgNode               *node = current (self);
 
 	self->strikes = !self->strikes;
 	editor_chip_set_checked (button, self->strikes);
-	look_at_targets (self, node != NULL ? editor_firearm_desc (node, NULL) : NULL);
+	look_at_targets (self);
 	lrg_widget_queue_layout (LRG_WIDGET (self));
 }
 

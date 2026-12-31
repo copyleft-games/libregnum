@@ -193,6 +193,27 @@ LrgCartridge * lrg_cartridge_new (const LrgCartridgeSpec  *spec,
                                   GError                 **error);
 
 /**
+ * lrg_cartridge_with_bullet:
+ * @self: an #LrgCartridge
+ * @grains: what its bullet shall weigh, each pellet of many; 0 for as much as now
+ * @speed: m/s out of its test barrel; 0 for what follows from the weight
+ * @error: return location for an error
+ *
+ * The same cartridge with a heavier, lighter, faster or slower bullet.  Without @speed the
+ * charge burns so that the highest pressure stays what it is, as loads of one cartridge are
+ * made: a heavier bullet comes out slower, with about the same energy.
+ *
+ * Returns: (transfer full) (nullable): the cartridge, or %NULL when there can be no such one
+ *
+ * Since: 0.53
+ */
+LRG_AVAILABLE_IN_ALL
+LrgCartridge * lrg_cartridge_with_bullet (LrgCartridge  *self,
+                                          gdouble        grains,
+                                          gdouble        speed,
+                                          GError       **error);
+
+/**
  * lrg_cartridge_new_from_data:
  * @data: the text of a *.cartridge.yaml
  * @length: its length, or -1

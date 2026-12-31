@@ -1,0 +1,16 @@
+# 9mm-jhp-147.projectile.yaml - 9 mm, 147 gr JHP
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weight, speed and ballistic coefficient as published for such loads; how the weight is shared and the measures inside are guessed.
+name: 9 mm, 147 gr JHP
+curve: g1
+coefficient: 0.21
+grains: 147
+diameter: 0.00902
+length: 0.0172
+parts:
+  - {part: core, material: lead, grains: 118}
+  - {part: jacket, material: copper, grains: 29}
+  - {part: hollow, width: 0.0052, length: 0.006}

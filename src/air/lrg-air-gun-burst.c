@@ -32,9 +32,10 @@
 #define SHELLS  (12u)       /* of a flash, inside each other */
 #define SHELL_UP (12u)
 #define SHELL_ROUND (20u)
-#define JETS    (150u)      /* of water in a splash */
+#define DROPS   (1200u)     /* of one splash */
+#define ROUND   (14u)       /* corners round a hollow */
 #define BUBBLES (0.012)     /* m between the bubbles of a wake */
-#define MOST    (400u)      /* bubbles of one wake */
+#define MOST    (2500u)     /* bubbles of one wake */
 #define RISES   (0.25)      /* m/s of bubbles of some millimetres (Clift, Grace and Weber 1978) */
 #define FALLS   (9.81)      /* m/s2 */
 
@@ -51,15 +52,36 @@ typedef struct
 	gfloat size;       /* m */
 	gfloat fast;       /* m/s upwards */
 	gfloat sways;      /* radians */
+	gdouble born;      /* s of the level */
 } Bubble;
+
+/* a place on the way of a bullet through water */
+typedef struct
+{
+	gfloat  at[3];
+	gfloat  wide;      /* m, the radius that the hollow opens to there */
+	gdouble time;      /* s of the level, when it came by */
+} Knot;
+
+/* of a splash */
+typedef struct
+{
+	gfloat off[3];     /* m from where it went in */
+	gfloat velocity[3];
+	gfloat size;       /* m */
+	gfloat late;       /* s after the bullet */
+} Drop;
 
 struct _AirGunBurst
 {
 	BurstKind                 kind;
 	GArray                   *bubbles;     /* Bubble */
 	LrgMeshRendererComponent *foam;
+	GArray                   *knots;       /* Knot */
+	GArray                   *drops;       /* Drop */
+	LrgMeshRendererComponent *hollow;
 	gfloat                    surface;     /* m, height of the liquid */
-	gfloat                    up;          /* m/s that a splash begins with */
+	gfloat                    origin[3];   /* where it went in */
 	LrgWorld3D        *world;       /* weak */
 	LrgEntity3D       *entity;
 	LrgEntity3D       *ball;
@@ -268,6 +290,19 @@ make_foam (void)
 	return material;
 }
 
+/* air in water shines */
+static LrgMaterial *
+make_hollow (void)
+{
+	LrgMaterial *material = lrg_material_new ();
+
+	lrg_material_set_base_color (material, 0.80f, 0.88f, 0.92f, 1.0f);
+	lrg_material_set_roughness (material, 0.12f);
+	lrg_material_set_metallic (material, 0.45f);
+	lrg_material_set_double_sided (material, TRUE);
+	return material;
+}
+
 /* an entity at the origin of the level that is only seen */
 static AirGunBurst *
 begin (LrgWorld3D  *world,
@@ -290,40 +325,6 @@ begin (LrgWorld3D  *world,
 	return self;
 }
 
-/* jets of water that go up in a narrow crown, 1 m high: drops at their ends, thin below */
-static LrgMeshData *
-make_crown (guint32 luck)
-{
-	g_autofree gfloat  *points = g_new (gfloat, JETS * 12u);
-	g_autofree guint32 *corners = g_new (guint32, JETS * 6u);
-	guint               i, k;
-
-	for (i = 0; i < JETS; i++)
-	{
-		const gfloat  round = 2.0f * (gfloat) G_PI * lrg_hash_unit (lrg_hash_2d (luck, i, 21));
-		/* most of it close to the middle, a few far out */
-		const gfloat  lean = 0.04f + 0.45f * powf (lrg_hash_unit (lrg_hash_2d (luck, i, 22)), 2.2f);
-		const gfloat  high = (0.25f + 0.75f * lrg_hash_unit (lrg_hash_2d (luck, i, 23))) * (1.0f - 0.9f * lean);
-		const gfloat  low = high * (0.45f + 0.45f * lrg_hash_unit (lrg_hash_2d (luck, i, 24)));
-		const gfloat  wide = 0.004f + 0.010f * lrg_hash_unit (lrg_hash_2d (luck, i, 25));
-		const gfloat  way[3] = { lean * cosf (round), 1.0f, lean * sinf (round) };
-		const gfloat  turn = 2.0f * (gfloat) G_PI * lrg_hash_unit (lrg_hash_2d (luck, i, 26));
-		const gfloat  side[3] = { cosf (turn), 0.0f, sinf (turn) };
-		const guint32 a = 4u * i;
-		const guint32 two[6] = { a, a + 1u, a + 2u, a + 2u, a + 1u, a + 3u };
-
-		for (k = 0; k < 3; k++)
-		{
-			points[12u * i + k] = low * way[k] - 0.3f * wide * side[k];
-			points[12u * i + 3u + k] = low * way[k] + 0.3f * wide * side[k];
-			points[12u * i + 6u + k] = high * way[k] - wide * side[k];
-			points[12u * i + 9u + k] = high * way[k] + wide * side[k];
-		}
-		memcpy (corners + 6u * i, two, sizeof two);
-	}
-	return lrg_mesh_data_new_from_triangles (points, JETS * 12u, corners, JETS * 6u, NULL);
-}
-
 AirGunBurst *
 _lrg_air_gun_splash_new (LrgWorld3D   *world,
                          const gfloat *at,
@@ -332,22 +333,169 @@ _lrg_air_gun_splash_new (LrgWorld3D   *world,
                          gdouble       time)
 {
 	/* as high as films show it: some 60 cm for a pistol, 1.4 m for a rifle, 2.7 for .50 (guesses) */
-	const gdouble                       high = MIN (0.045 * pow (MAX (energy, 1.0), 0.42), 10.0);
-	const gdouble                       up = sqrt (2.0 * FALLS * high);
-	AirGunBurst                        *self = begin (world, BURST_SPLASH, "Splash", time, 2.0 * up / FALLS);
-	g_autoptr(LrgMeshData)              mesh = make_crown (luck);
-	g_autoptr(LrgMeshRendererComponent) jets = NULL;
+	const gdouble high = MIN (0.045 * pow (MAX (energy, 1.0), 0.42), 10.0);
+	const gfloat  up = (gfloat) sqrt (2.0 * FALLS * high);
+	const guint   n = CLAMP ((guint) (250.0 + 8.0 * sqrt (MAX (energy, 0.0))), 250u, DROPS);
+	AirGunBurst  *self = begin (world, BURST_SPLASH, "Splash", time, 0.1 + 2.2 * (gdouble) up / FALLS);
+	guint         i, k;
 
-	self->up = (gfloat) up;
-	lrg_entity3d_set_position (self->entity, at);
-	if (mesh != NULL)
+	memcpy (self->origin, at, sizeof self->origin);
+	self->drops = g_array_sized_new (FALSE, FALSE, sizeof (Drop), n);
+	for (i = 0; i < n; i++)
 	{
-		jets = lrg_mesh_renderer_component_new_mesh_data (mesh);
-		self->sparks = add_look (self, jets, self->shine);
+		const gfloat round = 2.0f * (gfloat) G_PI * lrg_hash_unit (lrg_hash_2d (luck, i, 21));
+		/* a thick jet in the middle, a crown round it, a few far out */
+		const gfloat lean = 0.02f + 0.45f * powf (lrg_hash_unit (lrg_hash_2d (luck, i, 22)), 2.6f);
+		const gfloat fast = up * (0.22f + 0.78f * powf (lrg_hash_unit (lrg_hash_2d (luck, i, 23)), 1.6f)) * (1.0f - 0.7f * lean);
+		const gfloat luck_of = lrg_hash_unit (lrg_hash_2d (luck, i, 25));
+		Drop         one;
+
+		one.velocity[0] = fast * lean * cosf (round);
+		one.velocity[1] = fast;
+		one.velocity[2] = fast * lean * sinf (round);
+		/* many small ones, few large */
+		one.size = 0.0022f + 0.011f * luck_of * luck_of * luck_of;
+		one.late = 0.035f * lrg_hash_unit (lrg_hash_2d (luck, i, 24));
+		for (k = 0; k < 3; k += 2)
+			one.off[k] = 0.02f * (lrg_hash_unit (lrg_hash_2d (luck, i, 26 + k)) - 0.5f);
+		one.off[1] = 0.0f;
+		g_array_append_val (self->drops, one);
 	}
+	self->foam = lrg_mesh_renderer_component_new ();
+	self->ball = add_look (self, self->foam, self->shine);
 	lrg_world3d_add_entity (world, self->entity);
 	(void) _lrg_air_gun_burst_step (self, time);
 	return self;
+}
+
+/* Eight faces round @at, @r wide, and @along (nullable) longer. */
+static void
+add_drop (GArray       *points,
+          GArray       *corners,
+          const gfloat *at,
+          gfloat        r,
+          const gfloat *along)
+{
+	static const guint32 faces[24] = { 0, 2, 4, 2, 1, 4, 1, 3, 4, 3, 0, 4, 2, 0, 5, 1, 2, 5, 3, 1, 5, 0, 3, 5 };
+	const guint32        first = points->len / 3u;
+	const gfloat         up[3] = { along != NULL ? along[0] : 0.0f, 0.8f * r + (along != NULL ? along[1] : 0.0f), along != NULL ? along[2] : 0.0f };
+	const gfloat         six[18] = {
+		at[0] - r, at[1], at[2], at[0] + r, at[1], at[2], at[0], at[1], at[2] + r, at[0], at[1], at[2] - r,
+		at[0] + up[0], at[1] + up[1], at[2] + up[2], at[0] - up[0], at[1] - up[1], at[2] - up[2]
+	};
+	guint                k;
+
+	g_array_append_vals (points, six, 18);
+	for (k = 0; k < 24u; k++)
+	{
+		const guint32 c = first + faces[k];
+
+		g_array_append_val (corners, c);
+	}
+}
+
+static void
+show (LrgEntity3D              *look,
+      LrgMeshRendererComponent *renderer,
+      GArray                   *points,
+      GArray                   *corners)
+{
+	g_autoptr(LrgMeshData) mesh = NULL;
+
+	lrg_entity3d_set_visible (look, corners->len > 0);
+	if (corners->len == 0)
+		return;
+	mesh = lrg_mesh_data_new_from_triangles ((const gfloat *) (gpointer) points->data, points->len, (const guint32 *) (gpointer) corners->data, corners->len, NULL);
+	if (mesh == NULL)
+		return;
+	lrg_mesh_data_compute_normals (mesh, 180.0f);
+	lrg_mesh_renderer_component_set_mesh_data (renderer, mesh);
+}
+
+/* each drop on its own way up and down again */
+static void
+draw_splash (AirGunBurst *self,
+             gdouble      age)
+{
+	g_autoptr(GArray) points = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GArray) corners = g_array_new (FALSE, FALSE, sizeof (guint32));
+	guint             i, k;
+
+	for (i = 0; i < self->drops->len; i++)
+	{
+		const Drop  *one = &g_array_index (self->drops, Drop, i);
+		const gfloat t = (gfloat) age - one->late;
+		/* air slows the small ones */
+		const gfloat slows = 0.0035f / one->size;
+		const gfloat gone = t > 0.0f ? (1.0f - expf (-slows * t)) / slows : 0.0f;
+		gfloat       at[3], along[3];
+
+		if (!(t > 0.0f))
+			continue;
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat falls = k == 1 ? (gfloat) FALLS : 0.0f;
+
+			at[k] = self->origin[k] + one->off[k] + one->velocity[k] * gone - 0.5f * falls * t * t;
+			/* what is fast is drawn out, as threads are that have not broken yet */
+			along[k] = 0.5f * one->size * CLAMP ((one->velocity[k] * expf (-slows * t) - falls * t) * 0.9f, -4.0f, 4.0f);
+		}
+		if (at[1] < self->origin[1])
+			continue;
+		add_drop (points, corners, at, 0.5f * one->size, along);
+	}
+	show (self->ball, self->foam, points, corners);
+}
+
+/* s that a hollow in water takes to open and fall in, by its radius: twice what Rayleigh found
+ * for the latter, under one atmosphere */
+static gfloat
+hollow_lasts (gfloat wide)
+{
+	return MAX (0.183f * wide, 1e-3f);
+}
+
+/* the bubbles that a piece of the hollow falls to */
+static void
+add_wake (AirGunBurst  *self,
+          const gfloat *from,
+          const gfloat *to,
+          gfloat        wide,
+          guint32       luck,
+          gdouble       time)
+{
+	const gfloat length = sqrtf ((to[0] - from[0]) * (to[0] - from[0]) + (to[1] - from[1]) * (to[1] - from[1]) + (to[2] - from[2]) * (to[2] - from[2]));
+	const guint  n = MIN (1u + (guint) (length / (gfloat) BUBBLES * (1.0f + wide / 0.02f)), MOST - MIN (self->bubbles->len, MOST));
+	Knot         knot;
+	guint        i, k;
+
+	if (self->knots->len == 0)
+	{
+		memcpy (knot.at, from, sizeof knot.at);
+		knot.wide = wide;
+		knot.time = time;
+		g_array_append_val (self->knots, knot);
+	}
+	memcpy (knot.at, to, sizeof knot.at);
+	knot.wide = wide;
+	knot.time = time;
+	g_array_append_val (self->knots, knot);
+	for (i = 0; i < n; i++)
+	{
+		const gfloat by = ((gfloat) i + lrg_hash_unit (lrg_hash_2d (luck, i, 31))) / (gfloat) n;
+		const gfloat small = lrg_hash_unit (lrg_hash_2d (luck, i, 36));
+		Bubble       one;
+
+		for (k = 0; k < 3; k++)
+			one.at[k] = from[k] + by * (to[k] - from[k]) + 1.1f * wide * (lrg_hash_unit (lrg_hash_2d (luck, i, 32 + k)) - 0.5f);
+		one.size = 0.002f + 0.008f * small * small;
+		one.born = time + 0.6 * (gdouble) hollow_lasts (wide);
+		/* large ones rise faster */
+		one.fast = (gfloat) RISES * (0.4f + 0.9f * small);
+		one.sways = 6.28f * lrg_hash_unit (lrg_hash_2d (luck, i, 38));
+		g_array_append_val (self->bubbles, one);
+	}
+	self->ends = MAX (self->ends, time + 1.0 + MAX ((gdouble) (self->surface - MIN (from[1], to[1])), 0.0) / (0.4 * RISES));
 }
 
 AirGunBurst *
@@ -359,73 +507,135 @@ _lrg_air_gun_wake_new (LrgWorld3D   *world,
                        guint32       luck,
                        gdouble       time)
 {
-	const gdouble length = sqrt ((gdouble) ((to[0] - from[0]) * (to[0] - from[0]) + (to[1] - from[1]) * (to[1] - from[1]) + (to[2] - from[2]) * (to[2] - from[2])));
-	const guint   n = CLAMP ((guint) (length / BUBBLES), 1u, MOST);
-	AirGunBurst  *self = begin (world, BURST_WAKE, "Wake", time, 1.0 + MAX ((gdouble) (surface - MIN (from[1], to[1])), 0.0) / (0.6 * RISES));
-	guint         i, k;
+	AirGunBurst *self = begin (world, BURST_WAKE, "Wake", time, 1.0);
 
 	self->surface = surface;
-	self->bubbles = g_array_sized_new (FALSE, FALSE, sizeof (Bubble), n);
-	for (i = 0; i < n; i++)
-	{
-		const gfloat by = ((gfloat) i + lrg_hash_unit (lrg_hash_2d (luck, i, 31))) / (gfloat) n;
-		Bubble       one;
-
-		for (k = 0; k < 3; k++)
-			one.at[k] = from[k] + by * (to[k] - from[k]) + wide * (lrg_hash_unit (lrg_hash_2d (luck, i, 32 + k)) - 0.5f);
-		/* the hollow behind the bullet falls to bubbles, narrower to its end */
-		one.size = (0.25f + 0.75f * lrg_hash_unit (lrg_hash_2d (luck, i, 36))) * 0.6f * wide * (1.0f - 0.6f * by);
-		/* large ones rise faster */
-		one.fast = (gfloat) RISES * (0.6f + 0.6f * lrg_hash_unit (lrg_hash_2d (luck, i, 37)));
-		one.sways = 6.28f * lrg_hash_unit (lrg_hash_2d (luck, i, 38));
-		g_array_append_val (self->bubbles, one);
-	}
+	self->bubbles = g_array_new (FALSE, FALSE, sizeof (Bubble));
+	self->knots = g_array_new (FALSE, FALSE, sizeof (Knot));
+	add_wake (self, from, to, wide, luck, time);
 	self->foam = lrg_mesh_renderer_component_new ();
 	self->ball = add_look (self, self->foam, self->shine);
+	self->glow = make_hollow ();
+	self->hollow = lrg_mesh_renderer_component_new ();
+	self->sparks = add_look (self, self->hollow, self->glow);
 	lrg_world3d_add_entity (world, self->entity);
 	(void) _lrg_air_gun_burst_step (self, time);
 	return self;
 }
 
-/* all bubbles that are under water still, eight faces each */
+gboolean
+_lrg_air_gun_wake_add (AirGunBurst  *self,
+                       const gfloat *from,
+                       const gfloat *to,
+                       gfloat        wide,
+                       guint32       luck,
+                       gdouble       time)
+{
+	const Knot *last;
+
+	if (self->kind != BURST_WAKE || self->knots->len == 0)
+		return FALSE;
+	last = &g_array_index (self->knots, Knot, self->knots->len - 1u);
+	if (fabsf (last->at[0] - from[0]) + fabsf (last->at[1] - from[1]) + fabsf (last->at[2] - from[2]) > 1e-3f || self->knots->len > 4000u)
+		return FALSE;
+	add_wake (self, from, to, wide, luck, time);
+	return TRUE;
+}
+
+static gboolean
+make_unit (gfloat *v)
+{
+	const gfloat size = sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+	guint        k;
+
+	if (!(size > 1e-9f))
+		return FALSE;
+	for (k = 0; k < 3; k++)
+		v[k] /= size;
+	return TRUE;
+}
+
+static void
+cross (const gfloat *a,
+       const gfloat *b,
+       gfloat       *out)
+{
+	out[0] = a[1] * b[2] - a[2] * b[1];
+	out[1] = a[2] * b[0] - a[0] * b[2];
+	out[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+/* The hollow behind the bullet, and all bubbles that are under water still. */
 static void
 draw_wake (AirGunBurst *self,
-           gdouble      age)
+           gdouble      time)
 {
-	g_autoptr(GArray)      points = g_array_new (FALSE, FALSE, sizeof (gfloat));
-	g_autoptr(GArray)      corners = g_array_new (FALSE, FALSE, sizeof (guint32));
-	g_autoptr(LrgMeshData) mesh = NULL;
-	guint                  i, k;
+	g_autoptr(GArray) points = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GArray) corners = g_array_new (FALSE, FALSE, sizeof (guint32));
+	g_autoptr(GArray) skin = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GArray) rims = g_array_new (FALSE, FALSE, sizeof (guint32));
+	const Knot       *knots = (const Knot *) (gpointer) self->knots->data;
+	const guint       n = self->knots->len;
+	gfloat            way[3], side[3], up[3];
+	gfloat            before = 0.0f;
+	guint             i, k;
 
 	for (i = 0; i < self->bubbles->len; i++)
 	{
-		static const guint32 faces[24] = { 0, 2, 4, 2, 1, 4, 1, 3, 4, 3, 0, 4, 2, 0, 5, 1, 2, 5, 3, 1, 5, 0, 3, 5 };
-		const Bubble        *one = &g_array_index (self->bubbles, Bubble, i);
-		/* they are there at once, and then they wobble upwards */
-		const gfloat         y = one->at[1] + one->fast * (gfloat) MAX (age - 0.02, 0.0);
-		const gfloat         x = one->at[0] + 0.004f * sinf (one->sways + 14.0f * (gfloat) age), z = one->at[2] + 0.004f * cosf (one->sways + 11.0f * (gfloat) age);
-		const gfloat         r = 0.5f * one->size;
-		const gfloat         six[18] = { x - r, y, z, x + r, y, z, x, y, z + r, x, y, z - r, x, y + 0.8f * r, z, x, y - 0.8f * r, z };
-		const guint32        first = points->len / 3u;
+		const Bubble *one = &g_array_index (self->bubbles, Bubble, i);
+		const gfloat  age = (gfloat) (time - one->born);
+		gfloat        at[3];
 
-		if (y > self->surface)
+		if (!(age > 0.0f))
 			continue;
-		g_array_append_vals (points, six, 18);
-		for (k = 0; k < 24u; k++)
-		{
-			const guint32 c = first + faces[k];
+		/* they are there at once, and then they wobble upwards */
+		at[0] = one->at[0] + 0.004f * sinf (one->sways + 14.0f * age);
+		at[1] = one->at[1] + one->fast * age;
+		at[2] = one->at[2] + 0.004f * cosf (one->sways + 11.0f * age);
+		if (at[1] <= self->surface - 0.5f * one->size)
+			add_drop (points, corners, at, 0.5f * one->size * MIN (age / 0.002f, 1.0f), NULL);
+	}
+	show (self->ball, self->foam, points, corners);
 
-			g_array_append_val (corners, c);
+	/* one tube along its way */
+	for (k = 0; k < 3; k++)
+		way[k] = knots[n - 1u].at[k] - knots[0].at[k];
+	if (make_unit (way))
+	{
+		const gfloat any[3] = { fabsf (way[1]) > 0.9f ? 1.0f : 0.0f, fabsf (way[1]) > 0.9f ? 0.0f : 1.0f, 0.0f };
+
+		cross (way, any, side);
+		(void) make_unit (side);
+		cross (side, way, up);
+		for (i = 0; i < n; i++)
+		{
+			const gfloat of = (gfloat) (time - knots[i].time) / hollow_lasts (knots[i].wide);
+			/* not out of the water */
+			const gfloat r = MIN (knots[i].wide * (of > 0.0f && of < 1.0f ? sinf ((gfloat) G_PI * of) : 0.0f), MAX (self->surface - knots[i].at[1], 0.0f));
+			const guint32 first = skin->len / 3u;
+			guint         m;
+
+			for (m = 0; m < ROUND; m++)
+			{
+				const gfloat turn = 2.0f * (gfloat) G_PI * (gfloat) m / (gfloat) ROUND;
+				gfloat       point[3];
+
+				for (k = 0; k < 3; k++)
+					point[k] = knots[i].at[k] + r * (cosf (turn) * side[k] + sinf (turn) * up[k]);
+				g_array_append_vals (skin, point, 3);
+			}
+			if (i > 0 && MAX (r, before) > 1e-4f)
+				for (m = 0; m < ROUND; m++)
+				{
+					const guint32 a = first - ROUND + m, b = first - ROUND + (m + 1u) % ROUND;
+					const guint32 six[6] = { a, b, a + ROUND, a + ROUND, b, b + ROUND };
+
+					g_array_append_vals (rims, six, 6);
+				}
+			before = r;
 		}
 	}
-	lrg_entity3d_set_visible (self->ball, corners->len > 0);
-	if (corners->len == 0)
-		return;
-	mesh = lrg_mesh_data_new_from_triangles ((const gfloat *) (gpointer) points->data, points->len, (const guint32 *) (gpointer) corners->data, corners->len, NULL);
-	if (mesh == NULL)
-		return;
-	lrg_mesh_data_compute_normals (mesh, 180.0f);
-	lrg_mesh_renderer_component_set_mesh_data (self->foam, mesh);
+	show (self->sparks, self->hollow, skin, rims);
 }
 
 gboolean
@@ -440,19 +650,12 @@ _lrg_air_gun_burst_step (AirGunBurst *self,
 		return FALSE;
 	if (self->kind == BURST_WAKE)
 	{
-		draw_wake (self, age);
+		draw_wake (self, time);
 		return TRUE;
 	}
 	if (self->kind == BURST_SPLASH)
 	{
-		/* thrown up, and it falls back */
-		const gfloat high = MAX ((gfloat) ((gdouble) self->up * age - 0.5 * FALLS * age * age), 0.01f);
-		const gfloat most = self->up * self->up / (2.0f * (gfloat) FALLS);
-
-		scale[1] = high;
-		scale[0] = scale[2] = most * (0.35f + 0.65f * (gfloat) MIN (age * FALLS / (gdouble) self->up, 1.5));
-		if (self->sparks != NULL)
-			lrg_entity3d_set_scale (self->sparks, scale);
+		draw_splash (self, age);
 		return TRUE;
 	}
 	/* there at once, and out within some hundredths */
@@ -495,6 +698,9 @@ _lrg_air_gun_burst_free (AirGunBurst *self)
 	g_clear_object (&self->glow);
 	g_clear_object (&self->shine);
 	g_clear_object (&self->foam);
+	g_clear_object (&self->hollow);
 	g_clear_pointer (&self->bubbles, g_array_unref);
+	g_clear_pointer (&self->knots, g_array_unref);
+	g_clear_pointer (&self->drops, g_array_unref);
 	g_free (self);
 }

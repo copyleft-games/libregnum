@@ -107,146 +107,146 @@ nodes:
       - {type: liquid-source3d, props: {fill: 0.575}}
   - name: TankBottom
     transform: {location: [1.5, 0.0625, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.68, 0.70, 1], roughness: 0.9}, params: {size_x: 3.25, size_y: 0.125, size_z: 1.25}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.13, 0.20, 0.24, 1], roughness: 0.9}, params: {size_x: 3.25, size_y: 0.125, size_z: 1.25}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.625, 0.0625, 0.625]}]}
   - name: TankBack
     transform: {location: [1.5, 0.75, -0.5625]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.68, 0.70, 1], roughness: 0.9}, params: {size_x: 3.25, size_y: 1.25, size_z: 0.125}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.13, 0.20, 0.24, 1], roughness: 0.9}, params: {size_x: 3.25, size_y: 1.25, size_z: 0.125}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.625, 0.625, 0.0625]}]}
   - name: TankLeft
     transform: {location: [-0.0625, 0.75, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.68, 0.70, 1], roughness: 0.9}, params: {size_x: 0.125, size_y: 1.25, size_z: 1}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.13, 0.20, 0.24, 1], roughness: 0.9}, params: {size_x: 0.125, size_y: 1.25, size_z: 1}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.0625, 0.625, 0.5]}]}
   - name: TankRight
     transform: {location: [3.0625, 0.75, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.68, 0.70, 1], roughness: 0.9}, params: {size_x: 0.125, size_y: 1.25, size_z: 1}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.13, 0.20, 0.24, 1], roughness: 0.9}, params: {size_x: 0.125, size_y: 1.25, size_z: 1}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.0625, 0.625, 0.5]}]}
   - name: TankFront
     transform: {location: [1.5, 0.75, 0.5625]}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.625, 0.625, 0.0625]}]}
   - name: Water
     transform: {location: [1.5, 0.625, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.22, 0.45, 0.50, 0.30], roughness: 0.06, alpha_mode: blend}, params: {size_x: 2.998, size_y: 0.998, size_z: 0.998}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.16, 0.36, 0.42, 0.22], roughness: 0.06, alpha_mode: blend}, params: {size_x: 2.998, size_y: 0.998, size_z: 0.998}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark1
     transform: {location: [0.1, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark2
     transform: {location: [0.2, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark3
     transform: {location: [0.3, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark4
     transform: {location: [0.4, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark5
     transform: {location: [0.5, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.09, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.09, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark6
     transform: {location: [0.6, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark7
     transform: {location: [0.7, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark8
     transform: {location: [0.8, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark9
     transform: {location: [0.9, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark10
     transform: {location: [1, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.09, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.09, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark11
     transform: {location: [1.1, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark12
     transform: {location: [1.2, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark13
     transform: {location: [1.3, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark14
     transform: {location: [1.4, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark15
     transform: {location: [1.5, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.09, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.09, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark16
     transform: {location: [1.6, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark17
     transform: {location: [1.7, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark18
     transform: {location: [1.8, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark19
     transform: {location: [1.9, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark20
     transform: {location: [2, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.09, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.09, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark21
     transform: {location: [2.1, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark22
     transform: {location: [2.2, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark23
     transform: {location: [2.3, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark24
     transform: {location: [2.4, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark25
     transform: {location: [2.5, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.09, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.09, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark26
     transform: {location: [2.6, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark27
     transform: {location: [2.7, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark28
     transform: {location: [2.8, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark29
     transform: {location: [2.9, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.05, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   - name: Mark30
     transform: {location: [3, 1.19, 0.5]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.09, size_z: 0.004}}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.85, 0.80, 1], roughness: 0.9}, params: {size_x: 0.004, size_y: 0.09, size_z: 0.004}}
     components: [{type: air-surface3d, props: {solid: false}}]
   # sand in a frame of wood
   - name: Beach

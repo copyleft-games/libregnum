@@ -157,6 +157,15 @@ test_methods (EditorAppFixture *f,
 		g_assert_true (json_object_get_boolean_member (gone, "only_core"));
 		g_assert_cmpfloat (number (hard, "speed"), <, 800.0);
 	}
+	/* the same cartridge with a heavier bullet, and with a faster one */
+	{
+		g_autoptr(JsonNode) heavy = efx_ipc_result (f, "{'id':36,'method':'firearm.info','params':{'firearm':'pistol-9mm','cartridge':'9x19-fmj','grains':147}}");
+		g_autoptr(JsonNode) fast = efx_ipc_result (f, "{'id':37,'method':'firearm.info','params':{'firearm':'pistol-9mm','cartridge':'9x19-fmj','grains':115,'speed':420}}");
+
+		g_assert_cmpfloat_with_epsilon (number (heavy, "grains"), 147.0, 0.01);
+		g_assert_cmpfloat (number (heavy, "speed"), <, number (fast, "speed") - 60.0);
+	}
+	refused (f, "{'id':38,'method':'firearm.info','params':{'firearm':'pistol-9mm','grains':-3}}", "grains");
 	refused (f, "{'id':33,'method':'firearm.strike','params':{'target':'moonstone 5 mm'}}", "moonstone");
 	refused (f, "{'id':34,'method':'firearm.strike','params':{'firearm':'rifle-308','cartridge':'45-acp-fmj'}}", "error");
 	refused (f, "{'id':35,'method':'firearm.strike','params':{'distance':-1}}", "distance");

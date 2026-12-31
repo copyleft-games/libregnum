@@ -1417,9 +1417,9 @@ Guns on paper and in the level ([[file:firearms.org][Firearms]]). A node may be 
 | Method | Parameters | Result |
 |--------+------------+--------|
 | =firearm.list= |  | ={in_level: [{node, name, firearm}], firearms: [NAME]}= |
-| =firearm.info= | =node?=, or =firearm?= | ={firearm, name, action, capacity, mass, barrel, zero, bullet_g, pellets, speed, energy, pressure_mpa, muzzle_mpa, in_barrel_ms, recoil_ns, flight: [{distance, time, speed, energy, high_cm, wind_cm}]}= |
+| =firearm.info= | =node?=, or =firearm?=; =cartridge?= of its size, =grains?=, =speed?= m/s out of a test barrel (these three also for =fire= and =strike=, since 0.53) | ={firearm, name, action, capacity, mass, barrel, zero, bullet_g, grains, pellets, speed, energy, pressure_mpa, muzzle_mpa, in_barrel_ms, recoil_ns, flight: [{distance, time, speed, energy, high_cm, wind_cm}]}= |
 | =firearm.fire= | =node?=, or =firearm?=; =shots?= (1 to 300, 10), =rate?= a minute (1 to 1200, 30), =distance?= m (1 to 2000, 25) | ={firearm, shots, distance, seconds, speed, speed_deviation, group_cm, barrel_celsius, jams, jam_kinds: {KIND: n}, hits: [{right_cm, high_cm, speed, celsius}]}=; changes nothing |
-| =firearm.strike= | =node?=, or =firearm?=; =cartridge?= of its size, =distance?= m (0 to 2000, 25), =target?= layers with the front first, like =mild-steel 10 mm=; without it twelve common ones | ={firearm, cartridge, distance, speed, targets: [{target, thick_mm, through, depth_mm, speed_behind, clay_mm, only_core, core_broken}]}=; changes nothing; since 0.53 |
+| =firearm.strike= | =node?=, or =firearm?=; =cartridge?= of its size, =distance?= m (0 to 2000, 25), =target?= layers with the front first, like =mild-steel 10 mm=; without it twelve common ones | ={firearm, cartridge, grains, distance, speed, targets: [{target, thick_mm, through, depth_mm, speed_behind, clay_mm, only_core, core_broken}]}=; changes nothing; since 0.53 |
 | =firearm.give= | =firearm=, =node?= | ={node, firearm}=; adds a =firearm3d= to a node that has none |
 | =firearm.problems= | =node?= (without it all) | ={findings: [{severity, kind, text, node}]}=, the worst first |
 

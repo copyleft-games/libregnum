@@ -132,11 +132,18 @@ read_part (TerrainReader     *rd,
 			g_free ((gpointer) one->material);
 			one->material = g_strdup (text);
 		}
-		else if (g_str_equal (key, "mass") || g_str_equal (key, "width") || g_str_equal (key, "length"))
+		else if (g_str_equal (key, "mass") || g_str_equal (key, "grains") || g_str_equal (key, "width") || g_str_equal (key, "length"))
 		{
-			if (!_lrg_terrain_rd_number (rd, value, full, 0.0, 1.0, &number))
+			const gboolean grains = key[0] == 'g';
+
+			if (!_lrg_terrain_rd_number (rd, value, full, 0.0, grains ? 15432.0f : 1.0f, &number))
 				return FALSE;
-			*(key[0] == 'm' ? &one->mass : key[0] == 'w' ? &one->width : &one->length) = (gdouble) number;
+			if ((grains || key[0] == 'm') && one->mass > 0.0)
+				return _lrg_terrain_rd_fail (rd, full, "its weight is said twice");
+			if (grains)
+				one->mass = (gdouble) number * LRG_GRAIN;
+			else
+				*(key[0] == 'm' ? &one->mass : key[0] == 'w' ? &one->width : &one->length) = (gdouble) number;
 		}
 		else
 			return _lrg_terrain_rd_fail (rd, full, "unknown key");
@@ -230,6 +237,18 @@ lrg_projectile_new_from_data (const gchar  *data,
 					return NULL;
 				sum += one.mass;
 			}
+			continue;
+		}
+		if ((g_str_equal (key, "grains") || g_str_equal (key, "mass")) && self->body.mass > 0.0)
+		{
+			(void) _lrg_terrain_rd_fail (&rd, path, "its weight is said twice");
+			return NULL;
+		}
+		if (g_str_equal (key, "grains"))
+		{
+			if (!_lrg_terrain_rd_number (&rd, node, path, 0.0155f, 15432.0f, &number))
+				return NULL;
+			self->body.mass = (gdouble) number * LRG_GRAIN;
 			continue;
 		}
 		for (k = 0; k < G_N_ELEMENTS (numbers); k++)
@@ -342,6 +361,61 @@ lrg_projectile_get_part (LrgProjectile     *self,
 		return FALSE;
 	*out = g_array_index (self->parts, LrgProjectilePart, index);
 	return TRUE;
+}
+
+gdouble
+lrg_projectile_get_grains (LrgProjectile *self)
+{
+	g_return_val_if_fail (LRG_IS_PROJECTILE (self), 0.0);
+	return self->body.mass / LRG_GRAIN;
+}
+
+LrgProjectile *
+lrg_projectile_with_grains (LrgProjectile  *self,
+                            gdouble         grains,
+                            GError        **error)
+{
+	g_autoptr(LrgProjectile) made = NULL;
+	gdouble                  by, gives = 0.0, stays = 0.0, scale;
+	guint                    i;
+
+	g_return_val_if_fail (LRG_IS_PROJECTILE (self), NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	by = grains * LRG_GRAIN / self->body.mass;
+	for (i = 0; i < self->parts->len; i++)
+	{
+		const LrgProjectilePart *one = &g_array_index (self->parts, LrgProjectilePart, i);
+
+		if (one->piece == LRG_PROJECTILE_PIECE_PENETRATOR || one->piece == LRG_PROJECTILE_PIECE_PAYLOAD)
+			stays += one->mass;
+		else
+			gives += one->mass;
+	}
+	scale = gives > 0.0 ? (by * (gives + stays) - stays) / gives : by;
+	if (!(by >= 0.5 && by <= 2.0) || !(scale > 0.1))
+	{
+		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_SPEC, "a bullet of %.0f grains cannot be made one of %g", self->body.mass / LRG_GRAIN, grains);
+		return NULL;
+	}
+	made = g_object_new (LRG_TYPE_PROJECTILE, NULL);
+	made->name = self->name != NULL ? g_strdup_printf ("%s, made %.0f gr", self->name, grains) : NULL;
+	made->body = self->body;
+	made->body.mass *= by;
+	made->body.length *= by;
+	made->body.coefficient *= by;
+	for (i = 0; i < self->parts->len; i++)
+	{
+		LrgProjectilePart one = g_array_index (self->parts, LrgProjectilePart, i);
+
+		one.material = g_strdup (one.material);
+		if (one.piece != LRG_PROJECTILE_PIECE_PENETRATOR && one.piece != LRG_PROJECTILE_PIECE_PAYLOAD)
+			one.mass *= scale;
+		if (made->body.length > 0.0)
+			one.length = MIN (one.length, made->body.length);
+		g_array_append_val (made->parts, one);
+	}
+	return g_steal_pointer (&made);
 }
 
 /* a number of @material, or @otherwise when nobody knows it */

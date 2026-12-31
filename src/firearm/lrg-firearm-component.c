@@ -83,6 +83,8 @@ struct _LrgFirearmComponent
 	gboolean             traces;        /* its bullets are tracers */
 	LrgFirearmPreset     systems;
 	gchar               *cartridge;     /* another than the gun says, or NULL */
+	gfloat               grains;        /* that its bullet weighs, or 0 */
+	gfloat               bullet_speed;  /* m/s out of the test barrel, or 0 */
 	gfloat               suppressor;    /* dB; 0 for none */
 	LrgEntity3D         *tube;          /* of it, below the muzzle */
 	LrgEntity3D         *rod;           /* that is pushed through the barrel */
@@ -110,6 +112,8 @@ enum
 	PROP_SYSTEMS,
 	PROP_SUPPRESSOR,
 	PROP_CARTRIDGE,
+	PROP_BULLET_GRAINS,
+	PROP_BULLET_SPEED,
 	PROP_APART,
 	PROP_ROUNDS,
 	PROP_JAM,
@@ -484,6 +488,22 @@ ensure_firearm (LrgFirearmComponent *self)
 		if (loaded == NULL)
 		{
 			/* its own ones, then */
+			g_warning ("firearm3d: %s", error->message);
+			g_clear_error (&error);
+		}
+		else
+		{
+			g_object_unref (self->firearm);
+			self->firearm = loaded;
+		}
+	}
+	if (self->grains > 0.0f || self->bullet_speed > 0.0f)
+	{
+		g_autoptr(LrgCartridge) other = lrg_cartridge_with_bullet (lrg_firearm_get_cartridge (self->firearm), (gdouble) self->grains, (gdouble) self->bullet_speed, &error);
+		LrgFirearm             *loaded = other != NULL ? lrg_firearm_with_cartridge (self->firearm, other, &error) : NULL;
+
+		if (loaded == NULL)
+		{
 			g_warning ("firearm3d: %s", error->message);
 			g_clear_error (&error);
 		}
@@ -1293,6 +1313,8 @@ lrg_firearm_component_get_property (GObject    *object,
 	case PROP_SYSTEMS:   g_value_set_enum (value, self->systems); break;
 	case PROP_SUPPRESSOR: g_value_set_float (value, self->suppressor); break;
 	case PROP_CARTRIDGE: g_value_set_string (value, self->cartridge); break;
+	case PROP_BULLET_GRAINS: g_value_set_float (value, self->grains); break;
+	case PROP_BULLET_SPEED: g_value_set_float (value, self->bullet_speed); break;
 	case PROP_APART: g_value_set_float (value, (gfloat) find_apart (self)); break;
 	case PROP_ROUNDS:    g_value_set_uint (value, now.left + (now.loaded ? 1u : 0u)); break;
 	case PROP_JAM:       g_value_set_enum (value, now.jam); break;
@@ -1325,6 +1347,14 @@ lrg_firearm_component_set_property (GObject      *object,
 	case PROP_CARTRIDGE:
 		g_free (self->cartridge);
 		self->cartridge = g_value_dup_string (value);
+		self->stale = TRUE;
+		break;
+	case PROP_BULLET_GRAINS:
+		self->grains = g_value_get_float (value);
+		self->stale = TRUE;
+		break;
+	case PROP_BULLET_SPEED:
+		self->bullet_speed = g_value_get_float (value);
 		self->stale = TRUE;
 		break;
 	case PROP_SUPPRESSOR:
@@ -1413,6 +1443,24 @@ lrg_firearm_component_class_init (LrgFirearmComponentClass *klass)
 	 * Since: 0.52
 	 */
 	properties[PROP_CARTRIDGE] = g_param_spec_string ("cartridge", NULL, "Name or file of another cartridge", NULL, rw);
+	/**
+	 * LrgFirearmComponent:bullet-grains:
+	 *
+	 * What its bullet weighs, in grains; 0 for as much as that of its cartridge.  Its speed
+	 * follows, unless #LrgFirearmComponent:bullet-speed says it: lrg_cartridge_with_bullet().
+	 *
+	 * Since: 0.53
+	 */
+	properties[PROP_BULLET_GRAINS] = g_param_spec_float ("bullet-grains", NULL, "Weight of its bullet, in grains", 0.0f, 15432.0f, 0.0f, rw);
+	/**
+	 * LrgFirearmComponent:bullet-speed:
+	 *
+	 * How fast its bullet leaves the barrel that its cartridge was measured with, in m/s; 0 for
+	 * what follows.  Out of this gun it is faster or slower, by the length of the barrel.
+	 *
+	 * Since: 0.53
+	 */
+	properties[PROP_BULLET_SPEED] = g_param_spec_float ("bullet-speed", NULL, "Speed out of a test barrel, in m/s", 0.0f, 2000.0f, 0.0f, rw);
 	/**
 	 * LrgFirearmComponent:apart:
 	 *

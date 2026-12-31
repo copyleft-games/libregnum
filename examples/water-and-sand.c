@@ -24,6 +24,8 @@
 #define FAST    (400.0f)    /* times slower, while it is in the water */
 #define COMES   (60.0f)
 #define AFTER   (12.0f)     /* while water and sand fly */
+#define FALLS_IN (0.030)   /* s that a hollow in water takes to open and close */
+#define SEEN    (150.0f)
 #define FLIES   (0.55)      /* s in the level that they do */
 
 enum { PISTOL, RIFLE_556, RIFLE_308, RIFLE_50, N_GUNS };
@@ -219,7 +221,7 @@ step_pool (ExampleDrive *drive)
 	if (part->sand && pool->still >= 0.0 && drive->clock - pool->still > FLIES)
 		pool->hole[pool->part] = measure_hole (pool, part);
 	if (pool->still >= 0.0)
-		drive->slow = drive->clock - pool->still < FLIES ? AFTER : 1.0f;
+		drive->slow = !part->sand && drive->clock - pool->still < FALLS_IN ? SEEN : drive->clock - pool->still < FLIES ? AFTER : 1.0f;
 	else if (wet && !part->sand)
 		drive->slow = FAST;
 	else if (t >= BEFORE - 0.01)
@@ -239,11 +241,11 @@ look_pool (ExampleDrive *drive,
 
 	if (!part->sand)
 	{
-		eye[0] = 1.15f;
-		eye[1] = 1.35f;
-		eye[2] = 3.1f;
-		target[0] = 1.15f;
-		target[1] = 0.88f;
+		eye[0] = 1.30f;
+		eye[1] = 1.32f;
+		eye[2] = 2.75f;
+		target[0] = 1.30f;
+		target[1] = 0.98f;
 		target[2] = 0.0f;
 		*fov = 44.0f;
 	}

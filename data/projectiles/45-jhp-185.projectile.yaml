@@ -1,0 +1,16 @@
+# 45-jhp-185.projectile.yaml - .45, 185 gr JHP
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weight, speed and ballistic coefficient as published for such loads; how the weight is shared and the measures inside are guessed.
+name: .45, 185 gr JHP
+curve: g1
+coefficient: 0.143
+grains: 185
+diameter: 0.01148
+length: 0.0145
+parts:
+  - {part: core, material: lead, grains: 150}
+  - {part: jacket, material: copper, grains: 35}
+  - {part: hollow, width: 0.0062, length: 0.006}

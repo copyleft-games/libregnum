@@ -409,6 +409,68 @@ lrg_cartridge_new (const LrgCartridgeSpec  *spec,
 	return self;
 }
 
+/* The speed that @spec has with its own bullet when all else is like @self. */
+static gdouble
+speed_by_weight (LrgCartridge           *self,
+                 const LrgCartridgeSpec *spec)
+{
+	LrgInteriorSetup setup;
+	LrgInteriorShot  shot;
+
+	lrg_interior_setup_init (&setup, spec->barrel);
+	(void) find_quickness (spec, &setup, self->burn.grows, 5.0, 50e3, &shot);
+	return CLAMP (shot.speed, 30.0, 2000.0);
+}
+
+LrgCartridge *
+lrg_cartridge_with_bullet (LrgCartridge  *self,
+                           gdouble        grains,
+                           gdouble        speed,
+                           GError       **error)
+{
+	g_autoptr(LrgProjectile) bullet = NULL;
+	LrgCartridge            *made;
+	LrgCartridgeSpec         spec;
+	const gdouble            old = LRG_IS_CARTRIDGE (self) ? self->spec.bullet_mass : 0.0;
+
+	g_return_val_if_fail (LRG_IS_CARTRIDGE (self), NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	if (!isfinite (grains) || !isfinite (speed) || grains < 0.0 || speed < 0.0)
+	{
+		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_SPEC, "no bullet of %g grains flies at %g m/s", grains, speed);
+		return NULL;
+	}
+	spec = self->spec;
+	if (grains > 0.0)
+	{
+		const gdouble one = self->projectile != NULL ? lrg_projectile_get_grains (self->projectile) * LRG_GRAIN : spec.bullet_mass / spec.n_pellets;
+
+		if (self->projectile != NULL)
+		{
+			bullet = lrg_projectile_with_grains (self->projectile, grains, error);
+			if (bullet == NULL)
+				return NULL;
+		}
+		/* a wad stays what it is */
+		spec.bullet_mass += (grains * LRG_GRAIN - one) * spec.n_pellets;
+	}
+	else if (self->projectile != NULL)
+		bullet = g_object_ref (self->projectile);
+	if (!lrg_cartridge_spec_check (&spec, error))
+		return NULL;
+	if (speed > 0.0)
+		spec.speed = speed;
+	else if (fabs (spec.bullet_mass - old) > 1e-9)
+		spec.speed = speed_by_weight (self, &spec);
+	made = lrg_cartridge_new (&spec, error);
+	if (made == NULL)
+		return NULL;
+	made->name = g_strdup (self->name);
+	made->projectile = g_steal_pointer (&bullet);
+	return made;
+}
+
 /* one key of a file into @spec */
 static gboolean
 read_key (LrgCartridgeSpec *spec,
@@ -462,6 +524,8 @@ lrg_cartridge_new_from_data (const gchar  *data,
 	TerrainReader           rd;
 	YamlMapping            *map;
 	gint                    kind = LRG_CARTRIDGE_KIND_9X19;
+	gdouble                 usual;
+	gfloat                  grains = 0.0f;
 	guint                   i;
 
 	g_return_val_if_fail (data != NULL, NULL);
@@ -499,6 +563,18 @@ lrg_cartridge_new_from_data (const gchar  *data,
 		kind = known->value;
 	}
 	lrg_cartridge_spec_init (&spec, (LrgCartridgeKind) kind);
+	usual = spec.bullet_mass;
+	if (yaml_mapping_has_member (map, "bullet-grains"))
+	{
+		if (yaml_mapping_has_member (map, "bullet-mass"))
+		{
+			(void) _lrg_terrain_rd_fail (&rd, "/bullet-grains", "its weight is said twice");
+			return NULL;
+		}
+		if (!_lrg_terrain_rd_number (&rd, yaml_mapping_get_member (map, "bullet-grains"), "/bullet-grains", 1.6f, 15432.0f, &grains))
+			return NULL;
+		spec.bullet_mass = (gdouble) grains * LRG_GRAIN;
+	}
 	/* it weighs what the projectile does, unless the file says more */
 	if (yaml_mapping_has_member (map, "projectile"))
 	{
@@ -517,6 +593,18 @@ lrg_cartridge_new_from_data (const gchar  *data,
 			g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "%s: /projectile: %s", rd.source, wrong->message);
 			return NULL;
 		}
+		if (grains > 0.0f)
+		{
+			LrgProjectile *other = lrg_projectile_with_grains (projectile, (gdouble) grains, &wrong);
+
+			if (other == NULL)
+			{
+				g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "%s: /bullet-grains: %s", rd.source, wrong->message);
+				return NULL;
+			}
+			g_object_unref (projectile);
+			projectile = other;
+		}
 		lrg_projectile_get_body (projectile, &body);
 		spec.bullet_mass = body.mass * spec.n_pellets;
 	}
@@ -526,7 +614,7 @@ lrg_cartridge_new_from_data (const gchar  *data,
 		YamlNode         *node = yaml_mapping_get_value (map, i);
 		g_autofree gchar *path = g_strconcat ("/", key, NULL);
 
-		if (g_str_equal (key, "like") || g_str_equal (key, "projectile"))
+		if (g_str_equal (key, "like") || g_str_equal (key, "projectile") || g_str_equal (key, "bullet-grains"))
 			continue;
 		if (g_str_equal (key, "name"))
 		{
@@ -535,6 +623,17 @@ lrg_cartridge_new_from_data (const gchar  *data,
 		}
 		else if (!read_key (&spec, &rd, key, path, node))
 			return NULL;
+	}
+	/* another weight and nothing about its speed: that follows */
+	if (!yaml_mapping_has_member (map, "speed") && fabs (spec.bullet_mass - usual) > 0.005 * usual && lrg_cartridge_spec_check (&spec, NULL))
+	{
+		g_autoptr(LrgCartridge) as_usual = NULL;
+		LrgCartridgeSpec        before = spec;
+
+		before.bullet_mass = usual;
+		as_usual = lrg_cartridge_new (&before, NULL);
+		if (as_usual != NULL)
+			spec.speed = speed_by_weight (as_usual, &spec);
 	}
 	self = lrg_cartridge_new (&spec, &wrong);
 	if (self == NULL)

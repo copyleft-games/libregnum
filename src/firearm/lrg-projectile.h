@@ -196,6 +196,46 @@ gboolean lrg_projectile_get_part (LrgProjectile     *self,
                                   LrgProjectilePart *out);
 
 /**
+ * LRG_GRAIN:
+ *
+ * One grain in kg: bullets are sold by it.
+ *
+ * Since: 0.53
+ */
+#define LRG_GRAIN (6.479891e-5)
+
+/**
+ * lrg_projectile_get_grains:
+ * @self: an #LrgProjectile
+ *
+ * Returns: what it weighs, in grains of 64.8 mg
+ *
+ * Since: 0.53
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_projectile_get_grains (LrgProjectile *self);
+
+/**
+ * lrg_projectile_with_grains:
+ * @self: an #LrgProjectile
+ * @grains: what it shall weigh
+ * @error: return location for an error
+ *
+ * The same kind of bullet, heavier or lighter: as wide, and longer or shorter by its weight.
+ * Core and jacket take up the difference, a penetrator and a payload stay what they are.  Its
+ * ballistic coefficient goes with the weight, as it does for one shape.
+ *
+ * Returns: (transfer full) (nullable): the bullet, or %NULL when it would be less than half or
+ *   more than twice as heavy, or have no core left (%LRG_FIREARM_ERROR_SPEC)
+ *
+ * Since: 0.53
+ */
+LRG_AVAILABLE_IN_ALL
+LrgProjectile * lrg_projectile_with_grains (LrgProjectile  *self,
+                                            gdouble         grains,
+                                            GError        **error);
+
+/**
  * lrg_projectile_make_load:
  * @self: an #LrgProjectile
  * @speed: m/s

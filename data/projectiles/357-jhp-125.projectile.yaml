@@ -1,0 +1,16 @@
+# 357-jhp-125.projectile.yaml - .357, 125 gr JHP
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weight, speed and ballistic coefficient as published for such loads; how the weight is shared and the measures inside are guessed.
+name: .357, 125 gr JHP
+curve: g1
+coefficient: 0.125
+grains: 125
+diameter: 0.00907
+length: 0.0145
+parts:
+  - {part: core, material: lead, grains: 102}
+  - {part: jacket, material: copper, grains: 23}
+  - {part: hollow, width: 0.005, length: 0.0055}

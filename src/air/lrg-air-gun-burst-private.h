@@ -28,13 +28,20 @@ G_GNUC_INTERNAL AirGunBurst * _lrg_air_gun_splash_new (LrgWorld3D   *world,
                                                        gdouble       energy,
                                                        guint32       luck,
                                                        gdouble       time);
-/* The bubbles that one leaves on its way from @from to @to, @wide m across, and that rise to
- * @surface. */
+/* The hollow that one tears on its way from @from to @to, @wide m in radius, and the bubbles that it
+ * falls to and that rise to @surface. */
 G_GNUC_INTERNAL AirGunBurst * _lrg_air_gun_wake_new   (LrgWorld3D   *world,
                                                        const gfloat *from,
                                                        const gfloat *to,
                                                        gfloat        wide,
                                                        gfloat        surface,
+                                                       guint32       luck,
+                                                       gdouble       time);
+/* The next piece of the same way.  FALSE when @self does not end at @from. */
+G_GNUC_INTERNAL gboolean      _lrg_air_gun_wake_add   (AirGunBurst  *self,
+                                                       const gfloat *from,
+                                                       const gfloat *to,
+                                                       gfloat        wide,
                                                        guint32       luck,
                                                        gdouble       time);
 /* FALSE: it is over */

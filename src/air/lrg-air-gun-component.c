@@ -742,8 +742,20 @@ swim (LrgAirGunComponent  *self,
 	memcpy (from, shot->from, sizeof from);
 	for (k = 0; k < 3; k++)
 		shot->from[k] += d[k] * (gfloat) went;
-	if (went > 0.005)
-		add_burst (self, _lrg_air_gun_wake_new (world, from, shot->from, 3.0f * (gfloat) load.diameter, surface, (guint32) lrg_dsp_rng_next (&self->rng), shot->time));
+	if (went > 1e-4)
+	{
+		/* what it loses pushes the water aside, against the weight of the air */
+		const gdouble lost = 0.5 * MAX (shot->flight.load.mass * before * before - load.mass * load.speed * load.speed, 0.0) / went;
+		const gfloat  wide = (gfloat) CLAMP (sqrt (lost / (G_PI * 101325.0)), (gdouble) load.diameter, 0.5);
+		const guint32 luck = (guint32) lrg_dsp_rng_next (&self->rng);
+		guint         i;
+
+		for (i = self->bursts != NULL ? self->bursts->len : 0u; i > 0; i--)
+			if (_lrg_air_gun_wake_add (g_ptr_array_index (self->bursts, i - 1u), from, shot->from, wide, luck, shot->time))
+				break;
+		if (i == 0)
+			add_burst (self, _lrg_air_gun_wake_new (world, from, shot->from, wide, surface, luck, shot->time));
+	}
 	take_parts (&shot->flight, &load);
 	_lrg_flight_set_shape (&shot->flight, load.mass, load.diameter, load.length);
 	shot->flight.load.speed = load.speed > 30.0 ? load.speed : 0.0;

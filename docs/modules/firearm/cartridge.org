@@ -64,6 +64,7 @@ pressure: 150.0e+6
 | =projectile= | | | name or file of [[#firearm-cartridge-projectile][what is shot out]]; =bullet-mass= is then its mass |
 | =bore= | m | 0.002 to 0.05 | of the barrel, over the grooves |
 | =bullet-mass= | kg | 0.0001 to 1 | all that is shot out |
+| =bullet-grains= | gr | 1.6 to 15432 | instead of it, in grains of 64.8 mg; of one pellet when there is a =projectile=. Since 0.53 |
 | =pellets= | | 1 to 1000 | how many that are |
 | =seated= | m | 0 to 0.2 | of the bullet that are in the case |
 | =case-length=, =case-width=, =case-mass= | m, m, kg | | the case |
@@ -71,7 +72,7 @@ pressure: 150.0e+6
 | =room= | m³ | 1e-8 to 1e-3 | behind the bullet |
 | =gas= | kg | 1e-6 to 0.5 | that it makes |
 | =pressure= | Pa | 1e6 to 7e8 | the highest, in the test barrel |
-| =speed= | m/s | 30 to 2000 | out of that |
+| =speed= | m/s | 30 to 2000 | out of that. Left out with another weight than that of =like=, it [[file:projectiles.org::#firearm-projectiles-grains][follows from the weight]] |
 | =barrel= | m | 0.02 to 5 | from the breech face to the muzzle, of that |
 | =grip= | Pa | 0 to 1e8 | that press the bullet into the rifling |
 | =varies= | | 0 to 0.2 | the standard deviation of the charge from one to the next, by the charge; 0.012 when left out |
@@ -85,7 +86,7 @@ A name is looked for in the folders of =LRG_CARTRIDGE_PATH=, then =data/cartridg
 | =45-acp-fmj= | 230 grains, full metal jacket, 255 m/s |
 | =45-acp-jhp= | 230 grains, hollow point, 265 m/s |
 | =5-56x45-tracer= | burns red from 0.06 s on for 1.8 s |
-| 13 more since 0.53 | [[file:projectiles.org::#firearm-projectiles-kinds][armour piercing, incendiary, soft points and others]] |
+| 19 more since 0.53 | [[file:projectiles.org::#firearm-projectiles-kinds][armour piercing, incendiary, soft points and others]] |
 
 A gun is loaded with one by =cartridge= of its [[file:firearm.org::#firearm-file-component][=firearm3d=]], or by =lrg_firearm_with_cartridge()=. It has to fit the chamber.
 
@@ -112,6 +113,7 @@ parts:
 | =curve= | | =g1=, =g7=, =ball=, =rough= | how its [[file:trajectory.org][drag]] goes with the speed |
 | =coefficient= | lb/in² | 0 to 10 | ballistic coefficient, as makers print it |
 | =mass= | kg | 1e-6 to 1 | that of the parts together when left out; may differ from it by 3 % |
+| =grains= | gr | 0.0155 to 15432 | instead of =mass=, for the whole and for each part; since 0.53 |
 | =diameter=, =length= | m | 1e-4 to 0.1, 0 to 0.5 | |
 | =tracer=, =burns=, =dark= | kg, s, s | 0 to 0.1, 30, 10 | what burns, how long, and how long after the muzzle it begins |
 | =parts= | | | what it is made of |

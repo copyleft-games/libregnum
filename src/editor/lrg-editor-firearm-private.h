@@ -92,11 +92,17 @@ typedef struct
 	gdouble  broken;             /* how much of the core broke, 0 to 1 */
 } EditorFirearmTarget;
 
-/* The gun with @cartridge in it, or @firearm as it is when that is NULL or empty.
- * (transfer full) */
+/* The gun with @cartridge in it, NULL or empty: its own; and a bullet of @grains with @speed, 0: as
+ * it is.  (transfer full) */
 G_GNUC_INTERNAL LrgFirearm *       editor_firearm_with     (LrgFirearm   *firearm,
                                                             const gchar  *cartridge,
+                                                            gdouble       grains,
+                                                            gdouble       speed,
                                                             GError      **error);
+/* The same with what the component @desc says */
+G_GNUC_INTERNAL LrgFirearm *       editor_firearm_loaded   (LrgFirearm       *firearm,
+                                                            LrgComponentDesc *desc,
+                                                            GError          **error);
 /* What its bullet, with all its parts, does at @distance to @made_of, layers as lrg_layers_new_from_text()
  * reads them, the front first; NULL: to what stands on a range.  @speed: m/s that it comes with.
  * (transfer full) (nullable) (element-type EditorFirearmTarget) */

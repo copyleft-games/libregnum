@@ -1,0 +1,9 @@
+# 5-56x45-otm-77.cartridge.yaml - 5.56x45 77 gr open tip
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+name: 5.56x45 77 gr open tip
+like: 5.56x45
+projectile: 5-56-otm-77
+speed: 838
