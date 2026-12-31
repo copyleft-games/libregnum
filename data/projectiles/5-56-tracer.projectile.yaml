@@ -1,0 +1,18 @@
+# 5-56-tracer.projectile.yaml - 5.56 mm with a tracer
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# After the tracers of the armies, that burn to some 800 m.  Shares of the mass are guesses.
+name: 5.56 mm tracer
+curve: g7
+coefficient: 0.12
+diameter: 0.00569
+length: 0.0293
+tracer: 0.00035
+burns: 1.8
+dark: 0.06
+parts:
+  - {part: core, material: lead, mass: 0.0023}
+  - {part: jacket, material: copper, mass: 0.0015}
+  - {part: payload, material: magnesium, mass: 0.00035}

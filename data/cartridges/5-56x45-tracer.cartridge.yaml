@@ -1,0 +1,9 @@
+# 5-56x45-tracer.cartridge.yaml - 5.56x45 with a tracer
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+name: 5.56x45 tracer
+like: 5.56x45
+projectile: 5-56-tracer
+speed: 905

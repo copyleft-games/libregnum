@@ -80,6 +80,7 @@ struct _LrgFirearmComponent
 	gboolean             on_fouling;
 	gboolean             traces;        /* its bullets are tracers */
 	LrgFirearmPreset     systems;
+	gchar               *cartridge;     /* another than the gun says, or NULL */
 	gfloat               suppressor;    /* dB; 0 for none */
 	LrgEntity3D         *tube;          /* of it, below the muzzle */
 	FirearmLook         *look;
@@ -103,6 +104,7 @@ enum
 	PROP_CHAMBERED,
 	PROP_SYSTEMS,
 	PROP_SUPPRESSOR,
+	PROP_CARTRIDGE,
 	PROP_ROUNDS,
 	PROP_JAM,
 	N_PROPS
@@ -443,6 +445,23 @@ ensure_firearm (LrgFirearmComponent *self)
 	{
 		g_warning ("firearm3d: %s", error->message);
 		return FALSE;
+	}
+	if (self->cartridge != NULL && *self->cartridge != '\0')
+	{
+		g_autoptr(LrgCartridge) other = lrg_cartridge_find (self->cartridge, &error);
+		LrgFirearm             *loaded = other != NULL ? lrg_firearm_with_cartridge (self->firearm, other, &error) : NULL;
+
+		if (loaded == NULL)
+		{
+			/* its own ones, then */
+			g_warning ("firearm3d: %s", error->message);
+			g_clear_error (&error);
+		}
+		else
+		{
+			g_object_unref (self->firearm);
+			self->firearm = loaded;
+		}
 	}
 	lrg_firearm_get_action (self->firearm, &parts);
 	self->action = lrg_action_new (&parts, lrg_firearm_get_cartridge (self->firearm), &error);
@@ -1069,6 +1088,7 @@ lrg_firearm_component_finalize (GObject *object)
 	g_array_unref (self->moves);
 	g_clear_pointer (&self->saved, g_bytes_unref);
 	g_free (self->save_id);
+	g_free (self->cartridge);
 	g_free (self->name);
 	G_OBJECT_CLASS (lrg_firearm_component_parent_class)->finalize (object);
 }
@@ -1093,6 +1113,7 @@ lrg_firearm_component_get_property (GObject    *object,
 	case PROP_CHAMBERED: g_value_set_boolean (value, self->chambered); break;
 	case PROP_SYSTEMS:   g_value_set_enum (value, self->systems); break;
 	case PROP_SUPPRESSOR: g_value_set_float (value, self->suppressor); break;
+	case PROP_CARTRIDGE: g_value_set_string (value, self->cartridge); break;
 	case PROP_ROUNDS:    g_value_set_uint (value, now.left + (now.loaded ? 1u : 0u)); break;
 	case PROP_JAM:       g_value_set_enum (value, now.jam); break;
 	default:
@@ -1120,6 +1141,11 @@ lrg_firearm_component_set_property (GObject      *object,
 	case PROP_SYSTEMS:
 		self->systems = g_value_get_enum (value);
 		self->asked = FALSE;
+		break;
+	case PROP_CARTRIDGE:
+		g_free (self->cartridge);
+		self->cartridge = g_value_dup_string (value);
+		self->stale = TRUE;
 		break;
 	case PROP_SUPPRESSOR:
 		self->suppressor = g_value_get_float (value);
@@ -1198,6 +1224,15 @@ lrg_firearm_component_class_init (LrgFirearmComponentClass *klass)
 	 * Since: 0.52
 	 */
 	properties[PROP_SUPPRESSOR] = g_param_spec_float ("suppressor", NULL, "Suppressor, in dB", 0.0f, 50.0f, 0.0f, rw);
+	/**
+	 * LrgFirearmComponent:cartridge:
+	 *
+	 * What it is loaded with instead of the cartridge that its file names: a name as for
+	 * lrg_cartridge_find().  One that does not go into its chamber is told of and left out.
+	 *
+	 * Since: 0.52
+	 */
+	properties[PROP_CARTRIDGE] = g_param_spec_string ("cartridge", NULL, "Name or file of another cartridge", NULL, rw);
 	/**
 	 * LrgFirearmComponent:rounds:
 	 *

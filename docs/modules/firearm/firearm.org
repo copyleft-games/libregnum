@@ -65,6 +65,7 @@ pull (LrgWorld3D *world,
 | =hands= | =true= | whether jams are cleared and magazines changed by themselves |
 | =chambered= | =true= | whether a cartridge is in the chamber at first |
 | =systems= | =unsaid= | =simple=, =standard= or =full=: [[file:systems.org::#firearm-systems-presets][a list of systems]], whatever the level says |
+| =cartridge= | | another [[file:cartridge.org::#firearm-cartridge-files][cartridge]] than its file says, such as =45-acp-jhp=; one that does not fit gives a warning and is left out |
 | =suppressor= | 0 | dB that a tube on the muzzle takes, 0 to 50; 0 for none |
 | =rounds=, =jam= | to read | cartridges in it, and what is wrong |
 
@@ -172,6 +173,7 @@ A part that is not in the model is left out. The muzzle points along -Z.
 | Function | |
 |----------+-|
 | =lrg_firearm_find()= | a gun by its name or file; =lrg_firearm_list()= names all |
+| =lrg_firearm_with_cartridge()= | the same gun with other cartridges; =LRG_FIREARM_ERROR_SPEC= when they do not fit |
 | =lrg_firearm_new_from_file()= | one file; =lrg_firearm_new_from_data()= takes its text |
 | =lrg_firearm_get_name()= | =lrg_firearm_get_cartridge()=, =lrg_firearm_get_sound()=: what it is called, shoots and sounds like |
 | =lrg_firearm_get_action()= | =lrg_firearm_get_barrel()=, =lrg_firearm_get_bullet()=: its numbers, for [[file:action.org][the parts alone]] |

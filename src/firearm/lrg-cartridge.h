@@ -16,6 +16,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "lrg-projectile.h"
 #include "../scene/lrg-mesh-data.h"
 
 G_BEGIN_DECLS
@@ -220,6 +221,44 @@ LrgCartridge * lrg_cartridge_new_from_data (const gchar  *data,
 LRG_AVAILABLE_IN_ALL
 LrgCartridge * lrg_cartridge_new_from_file (const gchar  *path,
                                             GError      **error);
+
+/**
+ * lrg_cartridge_find:
+ * @name: a kind that the engine knows (`45-acp`), a file, or the name of one in a folder
+ *   `cartridges` of the project or the engine (`45-acp-jhp`)
+ * @error: return location for an error
+ *
+ * Returns: (transfer full) (nullable): the cartridge, or %NULL
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+LrgCartridge * lrg_cartridge_find (const gchar  *name,
+                                   GError      **error);
+
+/**
+ * lrg_cartridge_list:
+ *
+ * The kinds that #LrgCartridgeKind has are not in it.
+ *
+ * Returns: (transfer full) (array zero-terminated=1): names of files that
+ *   lrg_cartridge_find() knows
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+gchar ** lrg_cartridge_list (void);
+
+/**
+ * lrg_cartridge_get_projectile:
+ * @self: an #LrgCartridge
+ *
+ * Returns: (transfer none) (nullable): what it shoots, when its file says it
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+LrgProjectile * lrg_cartridge_get_projectile (LrgCartridge *self);
 
 /**
  * lrg_cartridge_get_name:

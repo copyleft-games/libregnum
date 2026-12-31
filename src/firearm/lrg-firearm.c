@@ -12,9 +12,11 @@
 
 #include "../core/lrg-data-folders-private.h"
 #include "../graphics/lrg-terrain-asset-private.h"
+#include "lrg-cartridge-private.h"
 #include "lrg-firearm.h"
 
 #define ENDING ".firearm.yaml"
+#define FITS   (0.15e-3)    /* m by which a cartridge may differ and still go in */
 
 typedef struct
 {
@@ -308,39 +310,24 @@ read_parts (LrgFirearm    *self,
 	return TRUE;
 }
 
-/* "45-acp" is one that the engine knows, "my-load" one of a folder, "a/b.cartridge.yaml" a
- * file beside @source */
-static LrgCartridge *
-find_cartridge (const gchar  *text,
-                const gchar  *source,
-                GError      **error)
+/* what its cartridge shoots: as its file says, else what is common for the size */
+static void
+set_bullet (LrgFirearm *self)
 {
-	g_autoptr(GEnumClass) kinds = g_type_class_ref (LRG_TYPE_CARTRIDGE_KIND);
-	g_autofree gchar     *nick = g_strdelimit (g_strdup (text), ".", '-');
-	const GEnumValue     *kind = g_enum_get_value_by_nick (kinds, nick);
-	g_autofree gchar     *path = NULL;
+	LrgProjectile   *projectile = lrg_cartridge_get_projectile (self->cartridge);
+	LrgCartridgeSpec round;
 
-	if (kind != NULL)
+	if (projectile != NULL)
 	{
-		LrgCartridgeSpec spec;
-
-		lrg_cartridge_spec_init (&spec, (LrgCartridgeKind) kind->value);
-		return lrg_cartridge_new (&spec, error);
+		lrg_projectile_get_body (projectile, &self->bullet);
+		return;
 	}
-	if (g_str_has_suffix (text, ".yaml"))
-	{
-		g_autofree gchar *folder = source != NULL ? g_path_get_dirname (source) : NULL;
-
-		path = folder != NULL && !g_path_is_absolute (text) ? g_build_filename (folder, text, NULL) : g_strdup (text);
-	}
-	else
-		path = _lrg_data_find ("LRG_CARTRIDGE_PATH", "cartridges", text, ".cartridge.yaml");
-	if (path == NULL)
-	{
-		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "there is no cartridge \"%s\"", text);
-		return NULL;
-	}
-	return lrg_cartridge_new_from_file (path, error);
+	lrg_cartridge_get_spec (self->cartridge, &round);
+	memset (&self->bullet, 0, sizeof self->bullet);
+	self->bullet.mass = round.bullet_mass / round.n_pellets;
+	self->bullet.diameter = round.n_pellets > 1u ? 8.4e-3 : round.bore;
+	self->bullet.length = round.n_pellets > 1u ? 0.0 : 1.5 * round.bore;
+	self->bullet.curve = round.n_pellets > 1u ? LRG_DRAG_CURVE_BALL : LRG_DRAG_CURVE_G1;
 }
 
 /* what a gun of that action and cartridge is like when its file does not say more */
@@ -357,10 +344,7 @@ set_usual (LrgFirearm *self)
 	self->barrel.twist = round.n_pellets > 1u ? 0.0 : 35.0 * round.bore;
 	self->barrel.spread = round.n_pellets > 1u ? 0.02 : 5e-4;
 	self->barrel.free = 0.5;
-	self->bullet.mass = round.bullet_mass / round.n_pellets;
-	self->bullet.diameter = round.n_pellets > 1u ? 8.4e-3 : round.bore;
-	self->bullet.length = round.n_pellets > 1u ? 0.0 : 1.5 * round.bore;
-	self->bullet.curve = round.n_pellets > 1u ? LRG_DRAG_CURVE_BALL : LRG_DRAG_CURVE_G1;
+	set_bullet (self);
 	self->handling.mass = 1.0;
 	self->handling.above = 0.04;
 	self->handling.behind = 0.03;
@@ -406,7 +390,7 @@ lrg_firearm_new_from_data (const gchar  *data,
 	/* what all else is measured by comes first */
 	if (yaml_mapping_has_member (map, "cartridge") && !_lrg_terrain_rd_string (&rd, yaml_mapping_get_member (map, "cartridge"), "/cartridge", &round))
 		return NULL;
-	self->cartridge = find_cartridge (round, source, &wrong);
+	self->cartridge = _lrg_cartridge_find_beside (round, source, &wrong);
 	if (self->cartridge == NULL)
 	{
 		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "%s: /cartridge: %s", rd.source, wrong->message);
@@ -513,40 +497,50 @@ lrg_firearm_find (const gchar  *name,
 	return lrg_firearm_new_from_file (path, error);
 }
 
-static gint
-compare_names (gconstpointer a,
-               gconstpointer b)
-{
-	return g_strcmp0 (*(const gchar *const *) a, *(const gchar *const *) b);
-}
-
 gchar **
 lrg_firearm_list (void)
 {
-	g_autoptr(GPtrArray)  folders = _lrg_data_folders ("LRG_FIREARM_PATH", "firearms");
-	g_autoptr(GHashTable) known = g_hash_table_new (g_str_hash, g_str_equal);
-	GPtrArray            *names = g_ptr_array_new ();
+	return _lrg_data_list ("LRG_FIREARM_PATH", "firearms", ENDING);
+}
+
+LrgFirearm *
+lrg_firearm_with_cartridge (LrgFirearm    *self,
+                            LrgCartridge  *cartridge,
+                            GError       **error)
+{
+	g_autoptr(LrgFirearm) made = NULL;
+	LrgCartridgeSpec      own, other;
 	guint                 i;
 
-	for (i = 0; i < folders->len; i++)
+	g_return_val_if_fail (LRG_IS_FIREARM (self), NULL);
+	g_return_val_if_fail (LRG_IS_CARTRIDGE (cartridge), NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	lrg_cartridge_get_spec (self->cartridge, &own);
+	lrg_cartridge_get_spec (cartridge, &other);
+	if (fabs (own.bore - other.bore) > FITS || fabs (own.case_width - other.case_width) > FITS || fabs (own.case_length - other.case_length) > FITS)
 	{
-		g_autoptr(GDir) folder = g_dir_open (g_ptr_array_index (folders, i), 0, NULL);
-		const gchar    *file;
-
-		while (folder != NULL && (file = g_dir_read_name (folder)) != NULL)
-			if (g_str_has_suffix (file, ENDING))
-			{
-				gchar *name = g_strndup (file, strlen (file) - strlen (ENDING));
-
-				if (g_hash_table_add (known, name))
-					g_ptr_array_add (names, name);
-				else
-					g_free (name);
-			}
+		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_SPEC, "a cartridge of %.2f by %.1f mm does not go into a chamber for %.2f by %.1f mm",
+		             other.bore * 1e3, other.case_length * 1e3, own.bore * 1e3, own.case_length * 1e3);
+		return NULL;
 	}
-	g_ptr_array_sort (names, compare_names);
-	g_ptr_array_add (names, NULL);
-	return (gchar **) g_ptr_array_free (names, FALSE);
+	made = g_object_new (LRG_TYPE_FIREARM, NULL);
+	made->name = g_strdup (self->name);
+	made->sound = g_strdup (self->sound);
+	made->cartridge = g_object_ref (cartridge);
+	made->action = self->action;
+	made->barrel = self->barrel;
+	made->handling = self->handling;
+	set_bullet (made);
+	for (i = 0; i < self->parts->len; i++)
+	{
+		Part one = g_array_index (self->parts, Part, i);
+
+		one.node = g_strdup (one.node);
+		one.part.node = one.node;
+		g_array_append_val (made->parts, one);
+	}
+	return g_steal_pointer (&made);
 }
 
 /* ==========================================================================

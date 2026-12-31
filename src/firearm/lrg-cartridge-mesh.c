@@ -137,7 +137,8 @@ draw_hull (LrgMeshProfile         *profile,
 
 static void
 draw_bullet (LrgMeshProfile         *profile,
-             const LrgCartridgeSpec *spec)
+             const LrgCartridgeSpec *spec,
+             const LrgProjectilePart *hollow)
 {
 	const gdouble wide = 0.5 * spec->bore;
 	const gdouble base = spec->case_length - 0.3e-3;
@@ -150,10 +151,25 @@ draw_bullet (LrgMeshProfile         *profile,
 	add (profile, wide, base, FALSE);
 	for (i = 1; i <= 8u; i++)
 	{
+		/* a nose with a hole ends in a rim around that */
+		const gdouble mouth = hollow != NULL ? 0.5 * hollow->width : 0.0;
 		const gdouble by = i / 8.0;
 		const gdouble radius = slender ? wide * (1.0 - 0.9 * by * by) : wide * sqrt (1.0 - 0.96 * by * by * by);
 
+		if (radius <= mouth + 0.3e-3)
+			break;
 		add (profile, radius, base + out * (slender ? 0.25 + 0.75 * by : 0.2 + 0.8 * by), FALSE);
+	}
+	if (hollow != NULL)
+	{
+		const gdouble mouth = 0.5 * hollow->width;
+		const gdouble deep = MIN (hollow->length, 0.8 * out);
+
+		add (profile, mouth + 0.3e-3, base + out, FALSE);
+		add (profile, mouth, base + out, FALSE);
+		add (profile, 0.7 * mouth, base + out - 0.8 * deep, FALSE);
+		add (profile, 0.0, base + out - deep, FALSE);
+		return;
 	}
 	add (profile, 0.0, base + out, FALSE);
 }
@@ -178,7 +194,16 @@ lrg_cartridge_make_mesh (LrgCartridge      *self,
 		return NULL;
 	profile = lrg_mesh_profile_new (FALSE);
 	if (piece == LRG_CARTRIDGE_PIECE_BULLET)
-		draw_bullet (profile, &spec);
+	{
+		LrgProjectile    *projectile = lrg_cartridge_get_projectile (self);
+		LrgProjectilePart part;
+		gboolean          found = FALSE;
+		guint             i;
+
+		for (i = 0; !found && projectile != NULL && lrg_projectile_get_part (projectile, i, &part); i++)
+			found = part.piece == LRG_PROJECTILE_PIECE_HOLLOW;
+		draw_bullet (profile, &spec, found ? &part : NULL);
+	}
 	else if (piece != LRG_CARTRIDGE_PIECE_CASE)
 		draw_hull (profile, &spec, piece == LRG_CARTRIDGE_PIECE_OPEN);
 	else if (shell)

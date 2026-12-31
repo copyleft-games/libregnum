@@ -782,6 +782,7 @@ PUBLIC_HEADERS := \
 	src/foot/lrg-footstep-sound.h \
 	src/foot/lrg-effort.h \
 	src/foot/lrg-walker-component.h \
+	src/firearm/lrg-projectile.h \
 	src/firearm/lrg-cartridge.h \
 	src/firearm/lrg-trajectory.h \
 	src/firearm/lrg-action.h \
@@ -2234,6 +2235,7 @@ SOURCES := \
 	src/foot/lrg-effort.c \
 	src/foot/lrg-walker-component.c \
 	src/foot/lrg-sole-marks.c \
+	src/firearm/lrg-projectile.c \
 	src/firearm/lrg-cartridge.c \
 	src/firearm/lrg-cartridge-mesh.c \
 	src/firearm/lrg-trajectory.c \
@@ -4587,6 +4589,15 @@ endif
 		$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d; \
 		$(INSTALL_DATA) data/vehicles/$$d/* $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d/ || exit 1; \
 	done
+	# Guns, each with a folder of its meshes, and what they are loaded with
+	for d in common pistol-1911 pistol-9mm revolver-357 rifle-308 rifle-50 rifle-556 shotgun-12; do \
+		$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/firearms/$$d; \
+		$(INSTALL_DATA) data/firearms/$$d/* $(DESTDIR)$(DATADIR)/libregnum/firearms/$$d/ || exit 1; \
+	done
+	$(INSTALL_DATA) data/firearms/*.firearm.yaml data/firearms/*.rprefab $(DESTDIR)$(DATADIR)/libregnum/firearms/
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/cartridges $(DESTDIR)$(DATADIR)/libregnum/projectiles
+	$(INSTALL_DATA) data/cartridges/*.cartridge.yaml $(DESTDIR)$(DATADIR)/libregnum/cartridges/
+	$(INSTALL_DATA) data/projectiles/*.projectile.yaml $(DESTDIR)$(DATADIR)/libregnum/projectiles/
 	@$(MAKE) --no-print-directory lrgrelay
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
 	$(INSTALL_PROGRAM) $(LRGRELAY_BIN) $(DESTDIR)$(BINDIR)/

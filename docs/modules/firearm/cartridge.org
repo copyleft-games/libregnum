@@ -61,6 +61,7 @@ pressure: 150.0e+6
 | Key | Unit | Between | What |
 |-----+------+---------+------|
 | =name=, =like= | | | for people; the kind it starts from, without it =9x19= |
+| =projectile= | | | name or file of [[#firearm-cartridge-projectile][what is shot out]]; =bullet-mass= is then its mass |
 | =bore= | m | 0.002 to 0.05 | of the barrel, over the grooves |
 | =bullet-mass= | kg | 0.0001 to 1 | all that is shot out |
 | =pellets= | | 1 to 1000 | how many that are |
@@ -76,6 +77,59 @@ pressure: 150.0e+6
 | =varies= | | 0 to 0.2 | the standard deviation of the charge from one to the next, by the charge; 0.012 when left out |
 
 Errors are =LRG_FIREARM_ERROR_FILE= with file and key, and =LRG_FIREARM_ERROR_SPEC= for a cartridge that cannot be.
+
+A name is looked for in the folders of =LRG_CARTRIDGE_PATH=, then =data/cartridges= beside the program and of the installation. Shipped are:
+
+| Name | |
+|------+-|
+| =45-acp-fmj= | 230 grains, full metal jacket, 255 m/s |
+| =45-acp-jhp= | 230 grains, hollow point, 265 m/s |
+| =5-56x45-tracer= | burns red from 0.06 s on for 1.8 s |
+
+A gun is loaded with one by =cartridge= of its [[file:firearm.org::#firearm-file-component][=firearm3d=]], or by =lrg_firearm_with_cartridge()=. It has to fit the chamber.
+
+** Projectiles
+:PROPERTIES:
+:CUSTOM_ID: firearm-cartridge-projectile
+:END:
+A =*.projectile.yaml= says how a bullet flies and what it is made of:
+
+#+begin_src yaml
+name: .45, 230 gr JHP
+curve: g1
+coefficient: 0.188
+diameter: 0.01148
+length: 0.0168
+parts:
+  - {part: core, material: lead, mass: 0.0121}
+  - {part: jacket, material: copper, mass: 0.0028}
+  - {part: hollow, width: 0.0062, length: 0.0065}
+#+end_src
+
+| Key | Unit | Between | What |
+|-----+------+---------+------|
+| =curve= | | =g1=, =g7=, =ball=, =rough= | how its [[file:trajectory.org][drag]] goes with the speed |
+| =coefficient= | lb/in² | 0 to 10 | ballistic coefficient, as makers print it |
+| =mass= | kg | 1e-6 to 1 | that of the parts together when left out; may differ from it by 3 % |
+| =diameter=, =length= | m | 1e-4 to 0.1, 0 to 0.5 | |
+| =tracer=, =burns=, =dark= | kg, s, s | 0 to 0.1, 30, 10 | what burns, how long, and how long after the muzzle it begins |
+| =parts= | | | what it is made of |
+
+| Key of a part | |
+|---------------+-|
+| =part= | =core=, =jacket=, =penetrator=, =tip=, =hollow= or =payload= |
+| =material=, =mass= | a [[file:../substance/index.org][material]] and kg; a =hollow= has neither |
+| =width=, =length= | m, not more than those of the whole; a =hollow= has both, and is drawn |
+
+*In 0.52 only mass, shape and drag count.* Parts are read, checked and handed out, but a hollow point does not open yet and a penetrator goes through no more than its weight does: walls and bodies see one lump, as before.
+
+| Function | |
+|----------+-|
+| =lrg_projectile_find()= | one by its name or file; =lrg_projectile_list()= names all |
+| =lrg_projectile_new_from_file()= | one file; =lrg_projectile_new_from_data()= takes its text |
+| =lrg_projectile_get_name()= | what its file calls it |
+| =lrg_projectile_get_body()= | how it flies |
+| =lrg_projectile_get_part()= | what it is made of; =FALSE= after the last part |
 
 ** What a barrel does
 :PROPERTIES:
@@ -121,6 +175,8 @@ Beside published numbers, none of them fitted: recoil of .45 ACP 4.3 N s, of 7.6
 | Function | |
 |----------+-|
 | =lrg_cartridge_new_from_file()= | a =*.cartridge.yaml=; =lrg_cartridge_new_from_data()= takes its text |
+| =lrg_cartridge_find()= | one by its name or file; =lrg_cartridge_list()= names the files |
+| =lrg_cartridge_get_projectile()= | what it shoots, or =NULL= when no file says it |
 | =lrg_cartridge_spec_check()= | whether there can be such a one |
 | =lrg_cartridge_get_name()= | what its file calls it |
 | =lrg_cartridge_make_mesh()= | a piece of it as a mesh, the head at the origin, along -Z; a fired case is hollow |

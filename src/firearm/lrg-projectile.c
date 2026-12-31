@@ -1,0 +1,341 @@
+/* lrg-projectile.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "../core/lrg-data-folders-private.h"
+#include "../graphics/lrg-terrain-asset-private.h"
+#include "lrg-cartridge.h"
+#include "lrg-projectile.h"
+
+#define ENDING ".projectile.yaml"
+#define AGREES (0.03)      /* by which the parts may weigh more or less than the whole */
+
+struct _LrgProjectile
+{
+	GObject           parent_instance;
+	gchar            *name;
+	LrgTrajectoryBody body;
+	GArray           *parts;      /* LrgProjectilePart, whose material is owned */
+};
+
+G_DEFINE_FINAL_TYPE (LrgProjectile, lrg_projectile, G_TYPE_OBJECT)
+
+GType
+lrg_projectile_piece_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_PROJECTILE_PIECE_CORE, "LRG_PROJECTILE_PIECE_CORE", "core" },
+			{ LRG_PROJECTILE_PIECE_JACKET, "LRG_PROJECTILE_PIECE_JACKET", "jacket" },
+			{ LRG_PROJECTILE_PIECE_PENETRATOR, "LRG_PROJECTILE_PIECE_PENETRATOR", "penetrator" },
+			{ LRG_PROJECTILE_PIECE_TIP, "LRG_PROJECTILE_PIECE_TIP", "tip" },
+			{ LRG_PROJECTILE_PIECE_HOLLOW, "LRG_PROJECTILE_PIECE_HOLLOW", "hollow" },
+			{ LRG_PROJECTILE_PIECE_PAYLOAD, "LRG_PROJECTILE_PIECE_PAYLOAD", "payload" },
+			{ 0, NULL, NULL }
+		};
+		const GType made = g_enum_register_static ("LrgProjectilePiece", values);
+
+		g_once_init_leave (&type, made);
+	}
+	return type;
+}
+
+/* ==========================================================================
+ * Files
+ * ========================================================================== */
+
+static const struct { const gchar *key; gsize offset; gdouble least; gdouble most; } numbers[] = {
+	{ "mass", G_STRUCT_OFFSET (LrgTrajectoryBody, mass), 1e-6, 1.0 },
+	{ "diameter", G_STRUCT_OFFSET (LrgTrajectoryBody, diameter), 1e-4, 0.1 },
+	{ "length", G_STRUCT_OFFSET (LrgTrajectoryBody, length), 0.0, 0.5 },
+	{ "coefficient", G_STRUCT_OFFSET (LrgTrajectoryBody, coefficient), 0.0, 10.0 },
+	{ "tracer", G_STRUCT_OFFSET (LrgTrajectoryBody, tracer), 0.0, 0.1 },
+	{ "burns", G_STRUCT_OFFSET (LrgTrajectoryBody, burns), 0.0, 30.0 },
+	{ "dark", G_STRUCT_OFFSET (LrgTrajectoryBody, dark), 0.0, 10.0 }
+};
+
+/* the mapping at @path as one part; @one is empty at first and owns its material */
+static gboolean
+read_part (TerrainReader     *rd,
+           YamlNode          *node,
+           const gchar       *path,
+           LrgProjectilePart *one)
+{
+	YamlMapping *map;
+	gboolean     said = FALSE;
+	guint        i;
+
+	if (!_lrg_terrain_rd_mapping (rd, node, path, &map))
+		return FALSE;
+	for (i = 0; i < yaml_mapping_get_size (map); i++)
+	{
+		const gchar      *key = yaml_mapping_get_key (map, i);
+		YamlNode         *value = yaml_mapping_get_value (map, i);
+		g_autofree gchar *full = g_strconcat (path, "/", key, NULL);
+		const gchar      *text;
+		gfloat            number;
+		gint              piece;
+
+		if (g_str_equal (key, "part"))
+		{
+			if (!_lrg_terrain_rd_enum (rd, value, full, LRG_TYPE_PROJECTILE_PIECE, &piece))
+				return FALSE;
+			one->piece = (LrgProjectilePiece) piece;
+			said = TRUE;
+		}
+		else if (g_str_equal (key, "material"))
+		{
+			if (!_lrg_terrain_rd_string (rd, value, full, &text))
+				return FALSE;
+			g_free ((gpointer) one->material);
+			one->material = g_strdup (text);
+		}
+		else if (g_str_equal (key, "mass") || g_str_equal (key, "width") || g_str_equal (key, "length"))
+		{
+			if (!_lrg_terrain_rd_number (rd, value, full, 0.0, 1.0, &number))
+				return FALSE;
+			*(key[0] == 'm' ? &one->mass : key[0] == 'w' ? &one->width : &one->length) = (gdouble) number;
+		}
+		else
+			return _lrg_terrain_rd_fail (rd, full, "unknown key");
+	}
+	if (!said)
+		return _lrg_terrain_rd_fail (rd, path, "it has to say which part it is");
+	if (one->piece == LRG_PROJECTILE_PIECE_HOLLOW)
+	{
+		if (one->material != NULL || one->mass > 0.0)
+			return _lrg_terrain_rd_fail (rd, path, "a hollow has neither material nor mass");
+		if (!(one->width > 0.0) || !(one->length > 0.0))
+			return _lrg_terrain_rd_fail (rd, path, "a hollow has a width and a length");
+	}
+	else if (one->material == NULL || !(one->mass > 0.0))
+		return _lrg_terrain_rd_fail (rd, path, "a part has a material and a mass");
+	return TRUE;
+}
+
+LrgProjectile *
+lrg_projectile_new_from_data (const gchar  *data,
+                              gssize        length,
+                              const gchar  *source,
+                              GError      **error)
+{
+	g_autoptr(YamlParser)    parser = yaml_parser_new ();
+	g_autoptr(LrgProjectile) self = NULL;
+	g_autoptr(GError)        wrong = NULL;
+	TerrainReader            rd;
+	YamlMapping             *map;
+	gdouble                  sum = 0.0;
+	guint                    i, k;
+
+	g_return_val_if_fail (data != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	rd.source = source != NULL ? source : "<data>";
+	rd.domain = LRG_FIREARM_ERROR;
+	rd.code = LRG_FIREARM_ERROR_FILE;
+	rd.error = error;
+	if (!yaml_parser_load_from_data (parser, data, length, &wrong))
+	{
+		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "%s: %s", rd.source, wrong->message);
+		return NULL;
+	}
+	if (!_lrg_terrain_rd_mapping (&rd, yaml_parser_get_root (parser), "", &map))
+		return NULL;
+	self = g_object_new (LRG_TYPE_PROJECTILE, NULL);
+	for (i = 0; i < yaml_mapping_get_size (map); i++)
+	{
+		const gchar      *key = yaml_mapping_get_key (map, i);
+		YamlNode         *node = yaml_mapping_get_value (map, i);
+		g_autofree gchar *path = g_strconcat ("/", key, NULL);
+		const gchar      *text;
+		gfloat            number;
+		gint              curve;
+
+		if (g_str_equal (key, "name"))
+		{
+			if (!_lrg_terrain_rd_string (&rd, node, path, &text))
+				return NULL;
+			g_free (self->name);
+			self->name = g_strdup (text);
+			continue;
+		}
+		if (g_str_equal (key, "curve"))
+		{
+			if (!_lrg_terrain_rd_enum (&rd, node, path, LRG_TYPE_DRAG_CURVE, &curve))
+				return NULL;
+			self->body.curve = (LrgDragCurve) curve;
+			continue;
+		}
+		if (g_str_equal (key, "parts"))
+		{
+			YamlSequence *all;
+
+			if (!_lrg_terrain_rd_sequence (&rd, node, path, &all))
+				return NULL;
+			for (k = 0; k < yaml_sequence_get_length (all); k++)
+			{
+				g_autofree gchar *full = g_strdup_printf ("/parts/%u", k);
+				LrgProjectilePart one;
+				gboolean          good;
+
+				memset (&one, 0, sizeof one);
+				good = read_part (&rd, yaml_sequence_get_element (all, k), full, &one);
+				/* the array frees what it says, also when it is no good */
+				g_array_append_val (self->parts, one);
+				if (!good)
+					return NULL;
+				sum += one.mass;
+			}
+			continue;
+		}
+		for (k = 0; k < G_N_ELEMENTS (numbers); k++)
+			if (g_str_equal (key, numbers[k].key))
+				break;
+		if (k == G_N_ELEMENTS (numbers))
+		{
+			(void) _lrg_terrain_rd_fail (&rd, path, "unknown key");
+			return NULL;
+		}
+		if (!_lrg_terrain_rd_number (&rd, node, path, numbers[k].least, numbers[k].most, &number))
+			return NULL;
+		G_STRUCT_MEMBER (gdouble, &self->body, numbers[k].offset) = (gdouble) number;
+	}
+	/* it weighs what its parts do */
+	if (!(self->body.mass > 0.0))
+		self->body.mass = sum;
+	if (!(self->body.mass > 0.0) || !(self->body.diameter > 0.0))
+	{
+		(void) _lrg_terrain_rd_fail (&rd, self->body.mass > 0.0 ? "/diameter" : "/mass", "a projectile has a mass, or parts that have one, and a diameter");
+		return NULL;
+	}
+	if (sum > 0.0 && fabs (sum - self->body.mass) > AGREES * self->body.mass)
+	{
+		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "%s: /mass: its parts weigh %g kg and it %g", rd.source, sum, self->body.mass);
+		return NULL;
+	}
+	for (i = 0; i < self->parts->len; i++)
+	{
+		const LrgProjectilePart *one = &g_array_index (self->parts, LrgProjectilePart, i);
+
+		if (one->width > self->body.diameter || (self->body.length > 0.0 && one->length > self->body.length))
+		{
+			g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "%s: /parts/%u: it is larger than the whole", rd.source, i);
+			return NULL;
+		}
+	}
+	return g_steal_pointer (&self);
+}
+
+LrgProjectile *
+lrg_projectile_new_from_file (const gchar  *path,
+                              GError      **error)
+{
+	g_autofree gchar *data = NULL;
+	gsize             length;
+
+	g_return_val_if_fail (path != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	if (!g_file_get_contents (path, &data, &length, error))
+		return NULL;
+	return lrg_projectile_new_from_data (data, (gssize) length, path, error);
+}
+
+LrgProjectile *
+lrg_projectile_find (const gchar  *name,
+                     GError      **error)
+{
+	g_autofree gchar *path = NULL;
+
+	g_return_val_if_fail (name != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	if (g_str_has_suffix (name, ".yaml"))
+		return lrg_projectile_new_from_file (name, error);
+	path = _lrg_data_find ("LRG_PROJECTILE_PATH", "projectiles", name, ENDING);
+	if (path == NULL)
+	{
+		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "there is no projectile \"%s\"", name);
+		return NULL;
+	}
+	return lrg_projectile_new_from_file (path, error);
+}
+
+gchar **
+lrg_projectile_list (void)
+{
+	return _lrg_data_list ("LRG_PROJECTILE_PATH", "projectiles", ENDING);
+}
+
+/* ==========================================================================
+ * Asking
+ * ========================================================================== */
+
+const gchar *
+lrg_projectile_get_name (LrgProjectile *self)
+{
+	g_return_val_if_fail (LRG_IS_PROJECTILE (self), NULL);
+	return self->name;
+}
+
+void
+lrg_projectile_get_body (LrgProjectile     *self,
+                         LrgTrajectoryBody *out)
+{
+	g_return_if_fail (LRG_IS_PROJECTILE (self));
+	g_return_if_fail (out != NULL);
+	*out = self->body;
+}
+
+gboolean
+lrg_projectile_get_part (LrgProjectile     *self,
+                         guint              index,
+                         LrgProjectilePart *out)
+{
+	g_return_val_if_fail (LRG_IS_PROJECTILE (self), FALSE);
+	g_return_val_if_fail (out != NULL, FALSE);
+	if (index >= self->parts->len)
+		return FALSE;
+	*out = g_array_index (self->parts, LrgProjectilePart, index);
+	return TRUE;
+}
+
+static void
+clear_part (gpointer data)
+{
+	g_free ((gpointer) ((LrgProjectilePart *) data)->material);
+}
+
+static void
+lrg_projectile_finalize (GObject *object)
+{
+	LrgProjectile *self = LRG_PROJECTILE (object);
+
+	g_free (self->name);
+	g_array_unref (self->parts);
+	G_OBJECT_CLASS (lrg_projectile_parent_class)->finalize (object);
+}
+
+static void
+lrg_projectile_class_init (LrgProjectileClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = lrg_projectile_finalize;
+}
+
+static void
+lrg_projectile_init (LrgProjectile *self)
+{
+	self->parts = g_array_new (FALSE, TRUE, sizeof (LrgProjectilePart));
+	g_array_set_clear_func (self->parts, clear_part);
+}

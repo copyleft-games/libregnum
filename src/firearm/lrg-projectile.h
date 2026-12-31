@@ -1,0 +1,174 @@
+/* lrg-projectile.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * What is shot out: how it flies, and what it is made of.
+ */
+
+#pragma once
+
+#if !defined(LIBREGNUM_INSIDE) && !defined(LIBREGNUM_COMPILATION)
+#error "Only <libregnum.h> can be included directly."
+#endif
+
+#include <glib-object.h>
+#include "../lrg-version.h"
+#include "lrg-trajectory.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LrgProjectilePiece:
+ * @LRG_PROJECTILE_PIECE_CORE: what most of its weight is
+ * @LRG_PROJECTILE_PIECE_JACKET: the skin around it
+ * @LRG_PROJECTILE_PIECE_PENETRATOR: something hard in front of the core or within it
+ * @LRG_PROJECTILE_PIECE_TIP: what the nose is closed with
+ * @LRG_PROJECTILE_PIECE_HOLLOW: a hole in the nose; it has no material and weighs nothing
+ * @LRG_PROJECTILE_PIECE_PAYLOAD: what burns or bursts
+ *
+ * What a piece of a projectile is for.
+ *
+ * Since: 0.52
+ */
+typedef enum
+{
+	LRG_PROJECTILE_PIECE_CORE,
+	LRG_PROJECTILE_PIECE_JACKET,
+	LRG_PROJECTILE_PIECE_PENETRATOR,
+	LRG_PROJECTILE_PIECE_TIP,
+	LRG_PROJECTILE_PIECE_HOLLOW,
+	LRG_PROJECTILE_PIECE_PAYLOAD
+} LrgProjectilePiece;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_projectile_piece_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_PROJECTILE_PIECE (lrg_projectile_piece_get_type ())
+
+typedef struct _LrgProjectilePart LrgProjectilePart;
+
+/**
+ * LrgProjectilePart:
+ * @piece: what it is for
+ * @material: (nullable): the name of its #LrgSubstance; %NULL for a hollow
+ * @mass: kg
+ * @width: m across; 0 when nobody said it
+ * @length: m along; 0 when nobody said it
+ *
+ * One part of a projectile.
+ *
+ * Since: 0.52
+ */
+struct _LrgProjectilePart
+{
+	LrgProjectilePiece piece;
+	const gchar       *material;
+	gdouble            mass;
+	gdouble            width;
+	gdouble            length;
+};
+
+#define LRG_TYPE_PROJECTILE (lrg_projectile_get_type ())
+
+/**
+ * LrgProjectile:
+ *
+ * A kind of bullet.  It never changes once it is made.
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+G_DECLARE_FINAL_TYPE (LrgProjectile, lrg_projectile, LRG, PROJECTILE, GObject)
+
+/**
+ * lrg_projectile_new_from_data:
+ * @data: the text of a *.projectile.yaml
+ * @length: its length, or -1
+ * @source: (nullable): what errors call it
+ * @error: return location for an error
+ *
+ * Returns: (transfer full) (nullable): the projectile, or %NULL (%LRG_FIREARM_ERROR)
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+LrgProjectile * lrg_projectile_new_from_data (const gchar  *data,
+                                              gssize        length,
+                                              const gchar  *source,
+                                              GError      **error);
+
+/**
+ * lrg_projectile_new_from_file:
+ * @path: a *.projectile.yaml
+ * @error: return location for an error
+ *
+ * Returns: (transfer full) (nullable): the projectile, or %NULL
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+LrgProjectile * lrg_projectile_new_from_file (const gchar  *path,
+                                              GError      **error);
+
+/**
+ * lrg_projectile_find:
+ * @name: a file, or the name of one in a folder `projectiles` of the project or the engine
+ * @error: return location for an error
+ *
+ * Returns: (transfer full) (nullable): the projectile, or %NULL
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+LrgProjectile * lrg_projectile_find (const gchar  *name,
+                                     GError      **error);
+
+/**
+ * lrg_projectile_list:
+ *
+ * Returns: (transfer full) (array zero-terminated=1): names that lrg_projectile_find() knows
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+gchar ** lrg_projectile_list (void);
+
+/**
+ * lrg_projectile_get_name:
+ * @self: an #LrgProjectile
+ *
+ * Returns: (nullable): what its file calls it
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * lrg_projectile_get_name (LrgProjectile *self);
+
+/**
+ * lrg_projectile_get_body:
+ * @self: an #LrgProjectile
+ * @out: (out caller-allocates): how it flies
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_projectile_get_body (LrgProjectile     *self,
+                              LrgTrajectoryBody *out);
+
+/**
+ * lrg_projectile_get_part:
+ * @self: an #LrgProjectile
+ * @index: which
+ * @out: (out caller-allocates): what it is made of; @material belongs to @self
+ *
+ * Returns: %FALSE after the last one
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_projectile_get_part (LrgProjectile     *self,
+                                  guint              index,
+                                  LrgProjectilePart *out);
+
+G_END_DECLS

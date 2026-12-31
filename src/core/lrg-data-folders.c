@@ -78,3 +78,41 @@ _lrg_data_find (const gchar *variable,
 	}
 	return NULL;
 }
+
+static gint
+compare_names (gconstpointer a,
+               gconstpointer b)
+{
+	return g_strcmp0 (*(const gchar *const *) a, *(const gchar *const *) b);
+}
+
+gchar **
+_lrg_data_list (const gchar *variable,
+                const gchar *folder,
+                const gchar *ending)
+{
+	g_autoptr(GPtrArray)  folders = _lrg_data_folders (variable, folder);
+	g_autoptr(GHashTable) known = g_hash_table_new (g_str_hash, g_str_equal);
+	GPtrArray            *names = g_ptr_array_new ();
+	guint                 i;
+
+	for (i = 0; i < folders->len; i++)
+	{
+		g_autoptr(GDir) dir = g_dir_open (g_ptr_array_index (folders, i), 0, NULL);
+		const gchar    *file;
+
+		while (dir != NULL && (file = g_dir_read_name (dir)) != NULL)
+			if (g_str_has_suffix (file, ending))
+			{
+				gchar *name = g_strndup (file, strlen (file) - strlen (ending));
+
+				if (g_hash_table_add (known, name))
+					g_ptr_array_add (names, name);
+				else
+					g_free (name);
+			}
+	}
+	g_ptr_array_sort (names, compare_names);
+	g_ptr_array_add (names, NULL);
+	return (gchar **) g_ptr_array_free (names, FALSE);
+}

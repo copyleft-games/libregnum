@@ -457,6 +457,38 @@ test_presets (void)
 	shut_range (&range);
 }
 
+/* A level loads it with what it likes; what does not go in is told of, and its own stay. */
+static void
+test_load (void)
+{
+	static const gchar *const props[3] = { "firearm: pistol-1911", "firearm: pistol-1911, cartridge: 45-acp-jhp", "firearm: pistol-1911, cartridge: 9x19" };
+	gdouble                   speed[3];
+	guint                     i;
+
+	for (i = 0; i < 3u; i++)
+	{
+		g_autofree gchar *loaded = NULL;
+		Range             range;
+
+		if (i == 2)
+			g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*does not go into a chamber*");
+		open_range (&range, "", props[i], 20.0);
+		wait (&range, 0.1);
+		if (i == 2)
+			g_test_assert_expected_messages ();
+		lrg_firearm_component_set_trigger (range.gun, TRUE);
+		wait (&range, 0.3);
+		g_assert_cmpuint (range.fired, ==, 1);
+		speed[i] = range.speed;
+		g_object_get (range.gun, "cartridge", &loaded, NULL);
+		g_assert_cmpstr (loaded, ==, i == 0 ? NULL : i == 1 ? "45-acp-jhp" : "9x19");
+		shut_range (&range);
+	}
+	g_test_message ("%.1f m/s, %.1f with a hollow point, %.1f", speed[0], speed[1], speed[2]);
+	g_assert_cmpfloat (speed[1], >, speed[0] + 5.0);
+	g_assert_cmpfloat_with_epsilon (speed[2], speed[0], 1e-9);
+}
+
 static void
 on_bang (LrgAirSoundBus *bus,
          LrgAirPulse    *sound,
@@ -840,6 +872,7 @@ main (int   argc,
 	g_test_add_func ("/firearm/stopped", test_stopped);
 	g_test_add_func ("/firearm/case", test_case);
 	g_test_add_func ("/firearm/presets", test_presets);
+	g_test_add_func ("/firearm/load", test_load);
 	g_test_add_func ("/firearm/suppressor", test_suppressor);
 	g_test_add_func ("/firearm/shines", test_shines);
 	g_test_add_func ("/firearm/save", test_save);

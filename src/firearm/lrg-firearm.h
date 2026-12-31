@@ -161,6 +161,25 @@ LrgFirearm * lrg_firearm_find (const gchar  *name,
                                GError      **error);
 
 /**
+ * lrg_firearm_with_cartridge:
+ * @self: an #LrgFirearm
+ * @cartridge: another cartridge of the same size
+ * @error: return location for an error
+ *
+ * The same gun with other cartridges: it shoots the bullet of @cartridge, and its action
+ * moves by the pressure of that.
+ *
+ * Returns: (transfer full) (nullable): the gun, or %NULL when they do not go into its
+ *   chamber (%LRG_FIREARM_ERROR_SPEC)
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+LrgFirearm * lrg_firearm_with_cartridge (LrgFirearm    *self,
+                                         LrgCartridge  *cartridge,
+                                         GError       **error);
+
+/**
  * lrg_firearm_list:
  *
  * Returns: (transfer full) (array zero-terminated=1): names that lrg_firearm_find() knows

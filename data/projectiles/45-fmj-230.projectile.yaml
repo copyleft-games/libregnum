@@ -1,0 +1,14 @@
+# 45-fmj-230.projectile.yaml - .45, 230 grains, full metal jacket
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Mass and coefficient as makers print them; how it is shared between core and jacket is a guess.
+name: .45, 230 gr FMJ
+curve: g1
+coefficient: 0.195
+diameter: 0.01148
+length: 0.0165
+parts:
+  - {part: core, material: lead, mass: 0.0122}
+  - {part: jacket, material: copper, mass: 0.0027}

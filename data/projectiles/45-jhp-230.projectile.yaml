@@ -1,0 +1,15 @@
+# 45-jhp-230.projectile.yaml - .45, 230 grains, hollow point
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Mass and coefficient as makers print them; the hollow and how the mass is shared are guesses.
+name: .45, 230 gr JHP
+curve: g1
+coefficient: 0.188
+diameter: 0.01148
+length: 0.0168
+parts:
+  - {part: core, material: lead, mass: 0.0121}
+  - {part: jacket, material: copper, mass: 0.0028}
+  - {part: hollow, width: 0.0062, length: 0.0065}

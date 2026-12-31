@@ -17,9 +17,10 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-data-folders-private.h"
 #include "../core/lrg-detmath-private.h"
 #include "../graphics/lrg-terrain-asset-private.h"
-#include "lrg-cartridge.h"
+#include "lrg-cartridge-private.h"
 
 #define ENERGY    (1.0e6)     /* J/kg, the force of smokeless powder: 0.95 to 1.15 */
 #define FLAME     (2900.0)    /* K, as it burns */
@@ -49,6 +50,7 @@ struct _LrgCartridge
 	gchar           *name;
 	LrgCartridgeSpec spec;
 	Burn             burn;
+	LrgProjectile   *projectile;
 };
 
 G_DEFINE_FINAL_TYPE (LrgCartridge, lrg_cartridge, G_TYPE_OBJECT)
@@ -453,7 +455,8 @@ lrg_cartridge_new_from_data (const gchar  *data,
 {
 	g_autoptr(YamlParser)   parser = yaml_parser_new ();
 	g_autoptr(GError)       wrong = NULL;
-	g_autoptr(LrgCartridge) self = NULL;
+	g_autoptr(LrgCartridge)  self = NULL;
+	g_autoptr(LrgProjectile) projectile = NULL;
 	const gchar            *name = NULL;
 	LrgCartridgeSpec        spec;
 	TerrainReader           rd;
@@ -496,13 +499,34 @@ lrg_cartridge_new_from_data (const gchar  *data,
 		kind = known->value;
 	}
 	lrg_cartridge_spec_init (&spec, (LrgCartridgeKind) kind);
+	/* it weighs what the projectile does, unless the file says more */
+	if (yaml_mapping_has_member (map, "projectile"))
+	{
+		g_autofree gchar *folder = source != NULL ? g_path_get_dirname (source) : NULL;
+		g_autofree gchar *path = NULL;
+		const gchar      *text;
+		LrgTrajectoryBody body;
+
+		if (!_lrg_terrain_rd_string (&rd, yaml_mapping_get_member (map, "projectile"), "/projectile", &text))
+			return NULL;
+		if (g_str_has_suffix (text, ".yaml") && folder != NULL && !g_path_is_absolute (text))
+			path = g_build_filename (folder, text, NULL);
+		projectile = lrg_projectile_find (path != NULL ? path : text, &wrong);
+		if (projectile == NULL)
+		{
+			g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "%s: /projectile: %s", rd.source, wrong->message);
+			return NULL;
+		}
+		lrg_projectile_get_body (projectile, &body);
+		spec.bullet_mass = body.mass * spec.n_pellets;
+	}
 	for (i = 0; i < yaml_mapping_get_size (map); i++)
 	{
 		const gchar      *key = yaml_mapping_get_key (map, i);
 		YamlNode         *node = yaml_mapping_get_value (map, i);
 		g_autofree gchar *path = g_strconcat ("/", key, NULL);
 
-		if (g_str_equal (key, "like"))
+		if (g_str_equal (key, "like") || g_str_equal (key, "projectile"))
 			continue;
 		if (g_str_equal (key, "name"))
 		{
@@ -519,7 +543,65 @@ lrg_cartridge_new_from_data (const gchar  *data,
 		return NULL;
 	}
 	self->name = g_strdup (name);
+	self->projectile = g_steal_pointer (&projectile);
 	return g_steal_pointer (&self);
+}
+
+/* "45-acp" is one that the engine knows, "my-load" one of a folder, "a/b.cartridge.yaml" a
+ * file beside @source */
+LrgCartridge *
+_lrg_cartridge_find_beside (const gchar  *name,
+                            const gchar  *source,
+                            GError      **error)
+{
+	g_autoptr(GEnumClass) kinds = g_type_class_ref (LRG_TYPE_CARTRIDGE_KIND);
+	g_autofree gchar     *nick = g_strdelimit (g_strdup (name), ".", '-');
+	const GEnumValue     *kind = g_enum_get_value_by_nick (kinds, nick);
+	g_autofree gchar     *path = NULL;
+
+	if (kind != NULL)
+	{
+		LrgCartridgeSpec spec;
+
+		lrg_cartridge_spec_init (&spec, (LrgCartridgeKind) kind->value);
+		return lrg_cartridge_new (&spec, error);
+	}
+	if (g_str_has_suffix (name, ".yaml"))
+	{
+		g_autofree gchar *folder = source != NULL ? g_path_get_dirname (source) : NULL;
+
+		path = folder != NULL && !g_path_is_absolute (name) ? g_build_filename (folder, name, NULL) : g_strdup (name);
+	}
+	else
+		path = _lrg_data_find ("LRG_CARTRIDGE_PATH", "cartridges", name, ".cartridge.yaml");
+	if (path == NULL)
+	{
+		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "there is no cartridge \"%s\"", name);
+		return NULL;
+	}
+	return lrg_cartridge_new_from_file (path, error);
+}
+
+LrgCartridge *
+lrg_cartridge_find (const gchar  *name,
+                    GError      **error)
+{
+	g_return_val_if_fail (name != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+	return _lrg_cartridge_find_beside (name, NULL, error);
+}
+
+gchar **
+lrg_cartridge_list (void)
+{
+	return _lrg_data_list ("LRG_CARTRIDGE_PATH", "cartridges", ".cartridge.yaml");
+}
+
+LrgProjectile *
+lrg_cartridge_get_projectile (LrgCartridge *self)
+{
+	g_return_val_if_fail (LRG_IS_CARTRIDGE (self), NULL);
+	return self->projectile;
 }
 
 LrgCartridge *
@@ -559,6 +641,7 @@ lrg_cartridge_finalize (GObject *object)
 	LrgCartridge *self = LRG_CARTRIDGE (object);
 
 	g_free (self->name);
+	g_clear_object (&self->projectile);
 	G_OBJECT_CLASS (lrg_cartridge_parent_class)->finalize (object);
 }
 
