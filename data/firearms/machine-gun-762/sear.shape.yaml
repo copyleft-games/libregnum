@@ -1,0 +1,28 @@
+# sear.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What holds the bolt back.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -13, 98]
+  children:
+    - type: union
+      children:
+        - type: intersect
+          smooth: 0.8
+          children:
+            - {type: box, size: [10, 19.5, 48], location: [0, 14.75, -84]}
+            - type: intersect
+              smooth: 1.2
+              children:
+                - {type: box, size: [10, 19.5, 48], location: [0, 14.75, -84]}
+                - {type: plane, normal: [0, 0, -1], offset: 104}
+                - {type: plane, normal: [0, 0.9872, -0.1597], offset: 31.4152}
+                - {type: plane, normal: [0, 1, 0], offset: 20.5}
+                - {type: plane, normal: [0, 0, 1], offset: -64}
+                - {type: plane, normal: [0, -0.9972, 0.0748], offset: -16.7529}
+        - {type: cylinder, radius: 3.4, height: 16, location: [0, 13, -98], rotation: [0, 0, 1.5708]}

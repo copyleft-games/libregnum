@@ -1,0 +1,29 @@
+# locking-lever.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The lever that locks the bolt.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -57, 212]
+  children:
+    - type: union
+      children:
+        - type: intersect
+          smooth: 0.8
+          children:
+            - {type: box, size: [12, 31, 82], location: [0, 51.5, -183]}
+            - type: intersect
+              smooth: 2
+              children:
+                - {type: box, size: [12, 31, 82], location: [0, 51.5, -183]}
+                - {type: plane, normal: [0, 0, -1], offset: 220}
+                - {type: plane, normal: [0, 0.9981, -0.0624], offset: 75.6025}
+                - {type: plane, normal: [0, 0.9758, 0.2187], offset: 16.8576}
+                - {type: plane, normal: [0, 0, 1], offset: -146}
+                - {type: plane, normal: [0, -1, 0], offset: -40}
+                - {type: plane, normal: [0, -0.9825, -0.1863], offset: -9.1134}
+        - {type: cylinder, radius: 4, height: 18, round: 0.4, location: [0, 57, -212], rotation: [0, 0, 1.5708]}

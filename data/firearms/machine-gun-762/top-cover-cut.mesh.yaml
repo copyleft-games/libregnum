@@ -1,0 +1,12 @@
+# top-cover-cut.mesh.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See top-cover-cut.shape.yaml.
+shape: top-cover-cut.shape.yaml
+cell-size: 0.5
+sharp: true
+simplify: 0.03
+simplify-shading: 3
+scale: 0.001

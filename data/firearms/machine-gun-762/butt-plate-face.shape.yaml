@@ -1,0 +1,59 @@
+# butt-plate-face.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its plate, with a strap over the shoulder. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: union
+      children:
+        - type: intersect
+          smooth: 0.8
+          children:
+            - type: intersect
+              smooth: 1
+              children:
+                - {type: box, size: [41, 143.5, 27], location: [0, 12.75, 290.5]}
+                - type: intersect
+                  smooth: 2
+                  children:
+                    - {type: box, size: [41, 143.5, 27], location: [0, 12.75, 290.5]}
+                    - {type: plane, normal: [0, 1, 0], offset: 80.5}
+                    - {type: plane, normal: [0, 0.1703, 0.9854], offset: 297.5026}
+                    - {type: plane, normal: [0, 0.0574, 0.9984], offset: 296.8091}
+                    - {type: plane, normal: [0, -0.7071, 0.7071], offset: 245.3661}
+                    - {type: plane, normal: [0, -0.8575, -0.5145], offset: -103.0706}
+                    - {type: plane, normal: [0, 0.0109, -0.9999], offset: -287.5482}
+                    - {type: plane, normal: [0, -0.1703, -0.9854], offset: -290.6048}
+            - type: intersect
+              children:
+                - {type: box, size: [49, 143.5, 40], location: [0, 12.75, 290]}
+                - type: intersect
+                  smooth: 6
+                  children:
+                    - {type: box, size: [49, 143.5, 40], location: [0, 12.75, 290]}
+                    - {type: plane, normal: [-0.9487, 0.3162, 0], offset: 37.7892}
+                    - {type: plane, normal: [0, 1, 0], offset: 80.5}
+                    - {type: plane, normal: [0.9487, 0.3162, 0], offset: 37.7892}
+                    - {type: plane, normal: [0.9996, -0.0265, 0], offset: 18.9535}
+                    - {type: plane, normal: [0, -1, 0], offset: 55}
+                    - {type: plane, normal: [-0.9996, -0.0265, 0], offset: 18.9535}
+        - type: union
+          children:
+            - type: intersect
+              smooth: 1
+              children:
+                - {type: box, size: [29, 19.6, 61], location: [0, 75.8, 260.5]}
+                - type: intersect
+                  smooth: 2
+                  children:
+                    - {type: box, size: [29, 19.6, 61], location: [0, 75.8, 260.5]}
+                    - {type: plane, normal: [0, 0, -1], offset: -234}
+                    - {type: plane, normal: [0, 0.9999, -0.0115], offset: 78.2948}
+                    - {type: plane, normal: [0, 0.0859, 0.9963], offset: 291.9517}
+                    - {type: plane, normal: [0, -1, 0], offset: -70}
+    - {type: box, size: [1, 460, 1330], location: [0, -70, -345]}

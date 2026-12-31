@@ -1,0 +1,12 @@
+# tripod-head.mesh.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See tripod-head.shape.yaml.
+shape: tripod-head.shape.yaml
+cell-size: 0.9
+sharp: true
+simplify: 0.04
+simplify-shading: 5
+scale: 0.001

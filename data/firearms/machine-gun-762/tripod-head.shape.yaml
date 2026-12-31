@@ -1,0 +1,72 @@
+# tripod-head.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Cradle, post and hub of the tripod.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: union
+      smooth: 2
+      children:
+        - type: union
+          children:
+            - type: subtract
+              children:
+                - {type: box, size: [66, 34, 60], round: 3, location: [0, 9, -330]}
+                - {type: box, size: [50.8, 31.3, 100], location: [0, 24.35, -330]}
+            - type: mirror
+              axis: x
+              children:
+                - {type: cylinder, radius: 6, height: 15, round: 1.5, location: [32.5, 17, -330], rotation: [0, 0, 1.5708]}
+        - type: union
+          smooth: 3
+          children:
+            - {type: box, size: [28, 58, 32], round: 4, location: [0, -29, -330]}
+            - {type: cylinder, radius: 12, height: 44, round: 2, location: [0, -40, -330], rotation: [0, 0, 1.5708]}
+        - type: union
+          smooth: 2
+          children:
+            - {type: cylinder, radius: 17, height: 414, round: 1, location: [0, -263, -330]}
+            - {type: cylinder, radius: 23, height: 34, round: 3, location: [0, -75, -330]}
+            - {type: cylinder, radius: 27, height: 68, round: 4, location: [0, -296, -330]}
+    - type: union
+      children:
+        - type: union
+          location: [0, 0, -330]
+          rotation: [0, 3.1416, 0]
+          children:
+            - {type: box, size: [18, 54, 28], round: 3, location: [0, -299, 32]}
+        - type: union
+          location: [0, 0, -330]
+          rotation: [0, 1.0472, 0]
+          children:
+            - {type: box, size: [18, 54, 28], round: 3, location: [0, -299, 32]}
+        - type: union
+          location: [0, 0, -330]
+          rotation: [0, -1.0472, 0]
+          children:
+            - {type: box, size: [18, 54, 28], round: 3, location: [0, -299, 32]}
+    - type: union
+      location: [0, 0, -330]
+      rotation: [0, 3.1416, 0]
+      children:
+        - {type: capsule, from: [0, -462, 14], to: [0, -560, 208], radius: 3.6}
+    - type: union
+      location: [0, 0, -330]
+      rotation: [0, 1.0472, 0]
+      children:
+        - {type: capsule, from: [0, -462, 14], to: [0, -560, 208], radius: 3.6}
+    - type: union
+      location: [0, 0, -330]
+      rotation: [0, -1.0472, 0]
+      children:
+        - {type: capsule, from: [0, -462, 14], to: [0, -560, 208], radius: 3.6}
+    - type: union
+      smooth: 2
+      children:
+        - {type: capsule, from: [-17, -190, -320], to: [-17, 2, -152], radius: 6}
+        - {type: box, size: [36, 11.6, 26], round: 2, location: [0, -2.2, -151]}

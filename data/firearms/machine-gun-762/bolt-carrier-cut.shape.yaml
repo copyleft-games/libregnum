@@ -1,0 +1,64 @@
+# bolt-carrier-cut.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Piston, rod and the post under the bolt. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -62, 300]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - type: subtract
+              children:
+                - type: union
+                  smooth: 1
+                  children:
+                    - type: union
+                      smooth: 2
+                      children:
+                        - type: subtract
+                          children:
+                            - type: union
+                              children:
+                                - {type: cylinder, radius: 9.5, height: 26, round: 0.8, location: [0, 32, -639], rotation: [1.5708, 0, 0]}
+                                - {type: cylinder, radius: 7, height: 310, location: [0, 32, -475], rotation: [1.5708, 0, 0]}
+                            - type: subtract
+                              children:
+                                - {type: cylinder, radius: 14, height: 2.4, location: [0, 32, -644.8], rotation: [1.5708, 0, 0]}
+                                - {type: cylinder, radius: 8.7, height: 4.4, location: [0, 32, -644.8], rotation: [1.5708, 0, 0]}
+                            - type: subtract
+                              children:
+                                - {type: cylinder, radius: 14, height: 2.4, location: [0, 32, -639.8], rotation: [1.5708, 0, 0]}
+                                - {type: cylinder, radius: 8.7, height: 4.4, location: [0, 32, -639.8], rotation: [1.5708, 0, 0]}
+                            - type: subtract
+                              children:
+                                - {type: cylinder, radius: 14, height: 2.4, location: [0, 32, -634.8], rotation: [1.5708, 0, 0]}
+                                - {type: cylinder, radius: 8.7, height: 4.4, location: [0, 32, -634.8], rotation: [1.5708, 0, 0]}
+                        - {type: box, size: [21, 17.5, 152], round: 1.4, location: [0, 31.75, -258]}
+                    - type: intersect
+                      smooth: 0.8
+                      children:
+                        - {type: box, size: [15, 33, 60], location: [0, 44.5, -234]}
+                        - type: intersect
+                          smooth: 2
+                          children:
+                            - {type: box, size: [15, 33, 60], location: [0, 44.5, -234]}
+                            - {type: plane, normal: [0, 0.2334, -0.9724], offset: 260.2886}
+                            - {type: plane, normal: [0, 1, 0], offset: 57}
+                            - {type: plane, normal: [0, 0.5391, 0.8423], offset: -157.9427}
+                            - {type: plane, normal: [0, -1, 0], offset: -32}
+                - type: intersect
+                  children:
+                    - {type: box, size: [800, 16.5, 28], location: [0, 22.25, -250]}
+                    - {type: plane, normal: [0, 0, -1], offset: 260}
+                    - {type: plane, normal: [0, 1, 0], offset: 26.5}
+                    - {type: plane, normal: [0, 0.6854, 0.7282], offset: -162.4314}
+                    - {type: plane, normal: [0, -1, 0], offset: -18}
+            - {type: cylinder, radius: 7.4, height: 56, location: [0, 32, -198], rotation: [1.5708, 0, 0]}
+        - {type: plane, normal: [1, 0, 0], offset: -0.5}

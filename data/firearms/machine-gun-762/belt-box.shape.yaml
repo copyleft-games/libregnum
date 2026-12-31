@@ -1,0 +1,31 @@
+# belt-box.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A box for a belt, open.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: subtract
+      children:
+        - type: union
+          smooth: 1
+          children:
+            - type: subtract
+              smooth: 1.5
+              children:
+                - {type: box, size: [236, 168, 100], round: 6, location: [-188, -184, -244]}
+                - {type: box, size: [200, 110, 14], round: 3, location: [-188, -189, -300]}
+                - {type: box, size: [200, 110, 14], round: 3, location: [-188, -189, -188]}
+            - type: subtract
+              children:
+                - {type: box, size: [240, 7, 104], round: 2, location: [-188, -108.5, -244]}
+                - {type: box, size: [232, 177, 96], round: 3, location: [-188, -179.5, -244]}
+        - {type: box, size: [231, 205.5, 95], round: 4, location: [-188, -162.75, -244]}
+    - type: union
+      children:
+        - {type: box, size: [5, 58, 24], round: 1.2, location: [-68.5, -143, -244]}
+        - {type: cylinder, radius: 3, height: 30, round: 0.8, location: [-66, -170, -244], rotation: [1.5708, 0, 0]}

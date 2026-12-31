@@ -1,0 +1,12 @@
+# front-sight.mesh.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See front-sight.shape.yaml.
+shape: front-sight.shape.yaml
+cell-size: 0.4
+sharp: true
+simplify: 0.02
+simplify-shading: 4
+scale: 0.001
