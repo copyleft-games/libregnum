@@ -332,6 +332,12 @@ static const gchar *curl_source =
 	"	imageStore (o_a, c, ring (c) ? vec4 (0.0) : vec4 (w, length (w)));\n"
 	"}\n";
 
+/* m/s, of each of the finer and finer eddies in the air round a fire: on a calm day, and for each
+ * m/s of wind.  The first is set so that a pool fire of 60 kW has the plume of McCaffrey; the
+ * second is about how gusty wind is over open ground. */
+#define STIRS_CALM (0.18f)
+#define STIRS_WIND (0.10f)
+
 static const gchar *push_source =
 	HEAD V_MAP W_MAP S_MAP K_MAP BURNERS OUT16
 	"uniform float u_swirl;\n"
@@ -341,6 +347,21 @@ static const gchar *push_source =
 	"uniform float u_over;\n"        /* m of cell 0 over the ground */
 	"uniform int u_bursts;\n"        /* the last ones of the burners push outwards */
 	"float profile (int y) { return pow (clamp ((float (y) + 0.5) * u_h / 2.0, 0.02, 4.0), 0.16); }\n"
+	"uniform float u_time;\n"
+	"uniform float u_stirs;\n"
+	/* The air that comes in is never still.  Without its small eddies a flame stands as one
+	 * smooth column, twice as high as real ones and three times as hot on its axis. */
+	"vec3 stirs (vec3 p) {\n"
+	"	vec3 s = vec3 (0.0);\n"
+	"	float a = u_stirs, f = 5.0;\n"
+	"	for (int i = 0; i < 3; i++) {\n"
+	"		vec3 q = p * f + float (i) * vec3 (1.7, 4.1, 2.9);\n"
+	"		float t = u_time * (1.1 + 0.9 * float (i));\n"
+	"		s += a * vec3 (sin (q.y + 1.3 * t) + cos (q.z - t), sin (q.z + 0.8 * t) + cos (q.x + 1.2 * t), sin (q.x - 1.1 * t) + cos (q.y + 0.9 * t));\n"
+	"		a *= 0.7; f *= 1.9;\n"
+	"	}\n"
+	"	return s;\n"
+	"}\n"
 	"vec3 swirl (ivec3 c) {\n"
 	"	vec4 w = texelFetch (u_w, c, 0);\n"
 	"	vec3 n = vec3 (texelFetch (u_w, c + AX[0], 0).w - texelFetch (u_w, c - AX[0], 0).w, texelFetch (u_w, c + AX[1], 0).w - texelFetch (u_w, c - AX[1], 0).w,\n"
@@ -350,7 +371,7 @@ static const gchar *push_source =
 	"bool shut (ivec3 c) { return c.y <= 0 || texelFetch (u_solid, c, 0).x > 0.5; }\n"
 	"void main () {\n" CELL
 	"	vec3 v = texelFetch (u_v, c, 0).xyz;\n"
-	"	vec3 blows = u_wind * profile (c.y);\n"
+	"	vec3 blows = (u_wind + stirs (vec3 (c) * u_h)) * profile (c.y);\n"
 	"	if (any (equal (c, ivec3 (0)))) { imageStore (o_a, c, vec4 (blows * vec3 (c.y > 0), 0.0)); return; }\n"
 	"	vec3 here = ring (c) ? vec3 (0.0) : swirl (c);\n"
 	"	for (int k = 0; k < 3; k++) {\n"
@@ -1215,8 +1236,10 @@ step_once (LrgFlame *self,
 	lrg_gpu_texture3d_bind_image (self->x, 0, TRUE);
 	lrg_gpu_program_set_int (self->program[P_PUSH], "u_burners", (gint) n_burners);
 	lrg_gpu_program_set_int (self->program[P_PUSH], "u_bursts", (gint) bursts);
-	lrg_gpu_program_set_float (self->program[P_PUSH], "u_swirl", 0.35f);
+	lrg_gpu_program_set_float (self->program[P_PUSH], "u_swirl", 0.8f);
 	lrg_gpu_program_set_floats (self->program[P_PUSH], "u_gust", gust, 3);
+	lrg_gpu_program_set_float (self->program[P_PUSH], "u_time", (gfloat) fmod (self->time, 3600.0));
+	lrg_gpu_program_set_float (self->program[P_PUSH], "u_stirs", STIRS_CALM + STIRS_WIND * hypotf (self->wind[0], self->wind[2]));
 	lrg_gpu_program_set_floats (self->program[P_PUSH], "u_wind", self->wind, 3);
 	run (self, P_PUSH);
 	swap (&self->v, &self->x);
