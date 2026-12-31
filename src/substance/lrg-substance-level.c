@@ -21,7 +21,8 @@
 void
 _lrg_substance_level_enter (LrgWorld3D        *world,
                             const gchar       *manifest,
-                            LrgSubstanceParts *parts)
+                            LrgSubstanceParts *parts,
+                            gboolean           aside)
 {
 	const gchar      *called = manifest != NULL ? manifest : "project.ryaml of the pack";
 	g_autofree gchar *said = lrg_substance_parts_get_text (parts);
@@ -34,10 +35,12 @@ _lrg_substance_level_enter (LrgWorld3D        *world,
 	/* units of what is set have to be known before a file is read */
 	_lrg_failure_settings_learn ();
 	_lrg_failure_settings_enter_project (world, text, called);
-	_lrg_weight_settings_enter_project (text, called);
+	if (!aside)
+		_lrg_weight_settings_enter_project (text, called);
 	_lrg_condition_enter_project (world, text, called);
 	_lrg_wound_settings_enter_project (world, text, called);
-	_lrg_substance_parts_enter_project (text, called);
+	if (!aside)
+		_lrg_substance_parts_enter_project (text, called);
 	/* one that says nothing leaves what another level of this world said */
 	if (*said != '\0')
 		_lrg_substance_parts_set_of_file (G_OBJECT (world), parts);

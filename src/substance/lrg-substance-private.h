@@ -429,11 +429,13 @@ void _lrg_substance_parts_read_project (const gchar *manifest);
 
 /* What a project and a level say of all parts and their constants, before any entity
  * asks.  @manifest: the project.ryaml, NULL for that of the pack a game was handed out in,
- * should there be one; @parts: what the file of the level says. */
+ * should there be one; @parts: what the file of the level says.  @aside: the level is only
+ * looked at, on a thread of its own: what counts for the whole program stays as it is. */
 G_GNUC_INTERNAL
 void _lrg_substance_level_enter (LrgWorld3D        *world,
                                  const gchar       *manifest,
-                                 LrgSubstanceParts *parts);
+                                 LrgSubstanceParts *parts,
+                                 gboolean           aside);
 /* @world was emptied: what files said of it and what its things have been through goes,
  * what code said of it stays */
 G_GNUC_INTERNAL

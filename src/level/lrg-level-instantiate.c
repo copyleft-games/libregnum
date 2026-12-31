@@ -2314,6 +2314,7 @@ static gboolean
 instantiate_level (LrgLevel              *level,
                    LrgWorld3D            *world,
                    LrgEngine             *engine,
+                   LrgAssetManager       *aside,
                    const gchar           *base_dir,
                    LrgLevelPrepare       *prepare,
                    LrgLevelProgressFunc   func,
@@ -2326,8 +2327,10 @@ instantiate_level (LrgLevel              *level,
 
 	instantiate_3d_init (&ctx, world, engine);
 	ctx.base_dir = base_dir;
+	if (aside != NULL)
+		ctx.assets = aside;
 	/* where materials of the level are, should anybody ask for one */
-	if (base_dir != NULL)
+	if (base_dir != NULL && aside == NULL)
 		_lrg_substance_library_note_level (base_dir);
 	world_root = lrg_world3d_get_root (world);
 
@@ -2354,8 +2357,11 @@ instantiate_level (LrgLevel              *level,
 
 	/* The look first, so probe components entering the world find the
 	 * environment to register with. */
-	apply_level_look (&ctx, level);
-	apply_level_lighting (&ctx, level);
+	if (aside == NULL)
+	{
+		apply_level_look (&ctx, level);
+		apply_level_lighting (&ctx, level);
+	}
 
 	/* the project's physics settings before any body is made */
 	apply_project_physics (&ctx);
@@ -2363,20 +2369,23 @@ instantiate_level (LrgLevel              *level,
 	{
 		g_autofree gchar *manifest = find_manifest (&ctx);
 
-		_lrg_substance_level_enter (world, manifest, lrg_level_get_material_parts (level));
+		_lrg_substance_level_enter (world, manifest, lrg_level_get_material_parts (level), aside != NULL);
 	}
 
 	/* The level's implicit root is not an entity: its children are the
 	 * world's top-level entities. */
 	instantiate_children_3d (&ctx, lrg_level_get_root (level), world_root, 0);
-	apply_backdrop_light (&ctx, level);
+	if (aside == NULL)
+	{
+		apply_backdrop_light (&ctx, level);
 
-	/* navigation last: a bake on load needs the geometry */
-	apply_level_navigation (&ctx, level);
+		/* navigation last: a bake on load needs the geometry */
+		apply_level_navigation (&ctx, level);
+	}
 	lrg_asset_cache_release (cache);
 
 	/* a named mixer replaces the manager's; a missing name does not */
-	if (!apply_level_mixer (&ctx, level, error))
+	if (aside == NULL && !apply_level_mixer (&ctx, level, error))
 	{
 		g_hash_table_unref (ctx.used_guids);
 		return FALSE;
@@ -2398,7 +2407,7 @@ lrg_level_instantiate_3d_with_base_dir (LrgLevel     *level,
 	g_return_val_if_fail (engine == NULL || LRG_IS_ENGINE (engine), FALSE);
 	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 
-	return instantiate_level (level, world, engine, base_dir, NULL, NULL, NULL, error);
+	return instantiate_level (level, world, engine, NULL, base_dir, NULL, NULL, NULL, error);
 }
 
 LrgLevelPrepare *
@@ -2417,7 +2426,17 @@ _lrg_level_instantiate_3d_prepared (LrgLevel         *level,
                                     LrgLevelPrepare  *prepare,
                                     GError          **error)
 {
-	return instantiate_level (level, world, NULL, base_dir, prepare, NULL, NULL, error);
+	return instantiate_level (level, world, NULL, NULL, base_dir, prepare, NULL, NULL, error);
+}
+
+gboolean
+_lrg_level_instantiate_3d_aside (LrgLevel         *level,
+                                 LrgWorld3D       *world,
+                                 LrgAssetManager  *assets,
+                                 const gchar      *base_dir,
+                                 GError          **error)
+{
+	return instantiate_level (level, world, NULL, assets, base_dir, NULL, NULL, NULL, error);
 }
 
 /*
@@ -2488,7 +2507,7 @@ lrg_level_load_world3d_with_progress (const gchar           *path,
 	if (level == NULL)
 		return NULL;
 	dir = g_path_get_dirname (path);
-	if (!instantiate_level (level, world, NULL, dir, NULL, func, user_data, error))
+	if (!instantiate_level (level, world, NULL, NULL, dir, NULL, func, user_data, error))
 		return NULL;
 	return g_steal_pointer (&level);
 }
