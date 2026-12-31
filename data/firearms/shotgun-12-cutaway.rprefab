@@ -202,10 +202,10 @@ nodes:
                 visual: {kind: mesh_asset, asset: firearms/shotgun-12/action-bars-face.mesh.yaml, material: firearms/common/cut-face.rmat}
           - name: GripLeft
             guid: 9e0b0122-0000-4000-8000-000000000026
-            transform: {location: [0, 0.001, -0.44], rotation: [-1.570796, 0, 1.570796]}
+            transform: {location: [0, 0.001, -0.405], rotation: [-1.570796, 0, 1.570796]}
           - name: GripSlide
             guid: 9e0b0122-0000-4000-8000-000000000027
-            transform: {location: [0, 0.001, -0.44], rotation: [-1.570796, 0, 1.570796]}
+            transform: {location: [0, 0.001, -0.405], rotation: [-1.570796, 0, 1.570796]}
           - name: ForeEndFace
             guid: 9e0b0122-0000-4000-8000-000000000028
             visual: {kind: mesh_asset, asset: firearms/shotgun-12/fore-end-face.mesh.yaml, material: firearms/common/cut-face.rmat}

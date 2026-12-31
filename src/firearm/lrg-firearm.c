@@ -103,7 +103,8 @@ static const Number bullet_numbers[] = {
 static const Number handling_numbers[] = {
 	{ "mass", G_STRUCT_OFFSET (LrgFirearmHandling, mass), 0.05, 100.0 }, { "above", G_STRUCT_OFFSET (LrgFirearmHandling, above), -0.5, 0.5 },
 	{ "behind", G_STRUCT_OFFSET (LrgFirearmHandling, behind), -1.0, 2.0 }, { "inertia", G_STRUCT_OFFSET (LrgFirearmHandling, inertia), 1e-5, 100.0 },
-	{ "sight", G_STRUCT_OFFSET (LrgFirearmHandling, sight), 0.0, 0.3 }, { "zero", G_STRUCT_OFFSET (LrgFirearmHandling, zero), 1.0, 2000.0 }
+	{ "sight", G_STRUCT_OFFSET (LrgFirearmHandling, sight), 0.0, 0.3 }, { "zero", G_STRUCT_OFFSET (LrgFirearmHandling, zero), 1.0, 2000.0 },
+	{ "butt", G_STRUCT_OFFSET (LrgFirearmHandling, butt), 0.05, 1.0 }
 };
 
 /* @key into @what when it is one of @numbers; FALSE with no error: it is none of them */
@@ -367,6 +368,7 @@ set_usual (LrgFirearm *self)
 	self->handling.sight = 0.02;
 	self->handling.zero = 25.0;
 	self->handling.hands = 2;
+	self->handling.butt = 0.28;
 	self->handling.stock = !drum && self->action.kind != LRG_ACTION_KIND_RECOIL;
 }
 

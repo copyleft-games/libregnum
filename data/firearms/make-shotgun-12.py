@@ -364,8 +364,8 @@ class Shotgun12(long.Stocked):
 			pump: Any = Node("Pump").add(
 				Node("ForeEnd", mesh=f["fore-end" + part], material="stock-walnut.rmat", turn=ALONG),
 				m.node(open_, "ActionBars", "action-bars", "blued-matte.rmat"),
-				Node("GripLeft", (0.0, t - 2.0, -440.0), euler=long.UNDER_HAND),
-				Node("GripSlide", (0.0, t - 2.0, -440.0), euler=long.UNDER_HAND))
+				Node("GripLeft", (0.0, t - 2.0, -405.0), euler=long.UNDER_HAND),
+				Node("GripSlide", (0.0, t - 2.0, -405.0), euler=long.UNDER_HAND))
 			if open_:
 				pump.add(Node("ForeEndFace", mesh=f["fore-end-face"], material="cut-face.rmat"))
 			bolt: Any = m.node(open_, "Bolt", "bolt", "bare-steel.rmat", breech)

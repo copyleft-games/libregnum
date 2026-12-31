@@ -19,7 +19,7 @@ action:
 barrel: {length: 0.610, width: 0.0205, twist: 0.305, spread: 1.5e-4, free: 1}
 bullet: {curve: g7, coefficient: 0.200, length: 0.029}
 # the axis of the sight is 41 mm above that of the barrel
-handling: {mass: 3.9, above: 0.035, behind: 0.18, inertia: 0.24, sight: 0.041, zero: 100, hands: 2, stock: true}
+handling: {mass: 3.9, above: 0.035, behind: 0.18, inertia: 0.24, sight: 0.041, zero: 100, hands: 2, stock: true, butt: 0.276}
 parts:
   # the handle comes up first, then all of the bolt goes back
   - {node: BoltTurn, motion: unlock, turn: [0, 0, 1.4]}

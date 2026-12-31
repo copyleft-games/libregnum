@@ -78,6 +78,7 @@ typedef struct
 	gboolean finger;         /* the index finger is on a trigger at @trigger */
 	gfloat   trigger[3];
 	gfloat   upright[3];  /* along the trigger */
+	gfloat   elbow[3];    /* where the elbow points; 0, 0, 0: as it likes */
 } PersonGrip;
 
 /* Only from within a function of _lrg_person_component_set_arms(). @side: 0 the left hand */

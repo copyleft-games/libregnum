@@ -82,6 +82,7 @@ typedef struct _LrgFirearmHandling LrgFirearmHandling;
  * @inertia: kg m² about an axis across
  * @sight: m that the sight is above the barrel
  * @zero: m at which it hits where it looks
+ * @butt: m from the hand to the end of its stock
  * @hands: 1 or 2
  * @stock: whether it goes to the shoulder
  *
@@ -97,6 +98,7 @@ struct _LrgFirearmHandling
 	gdouble  inertia;
 	gdouble  sight;
 	gdouble  zero;
+	gdouble  butt;
 	guint    hands;
 	gboolean stock;
 };

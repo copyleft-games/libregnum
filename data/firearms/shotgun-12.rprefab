@@ -106,10 +106,10 @@ nodes:
             visual: {kind: mesh_asset, asset: firearms/shotgun-12/action-bars.mesh.yaml, material: firearms/common/blued-matte.rmat}
           - name: GripLeft
             guid: 9e0b0121-0000-4000-8000-000000000013
-            transform: {location: [0, 0.001, -0.44], rotation: [-1.570796, 0, 1.570796]}
+            transform: {location: [0, 0.001, -0.405], rotation: [-1.570796, 0, 1.570796]}
           - name: GripSlide
             guid: 9e0b0121-0000-4000-8000-000000000014
-            transform: {location: [0, 0.001, -0.44], rotation: [-1.570796, 0, 1.570796]}
+            transform: {location: [0, 0.001, -0.405], rotation: [-1.570796, 0, 1.570796]}
       - name: Bolt
         guid: 9e0b0121-0000-4000-8000-000000000015
         transform: {location: [0, 0.032, -0.227]}

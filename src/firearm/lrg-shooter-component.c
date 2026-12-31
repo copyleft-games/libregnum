@@ -23,6 +23,8 @@
 #include "lrg-shooter-component.h"
 
 #define RAISES (0.35f)     /* s from low to the eye */
+#define BLADED (0.62f)     /* radians that who has a long gun turns away from the target */
+#define POCKET (0.05f)     /* m from the joint of the shoulder to its front, where the butt lies */
 
 struct _LrgShooterComponent
 {
@@ -416,6 +418,15 @@ hold (LrgPersonComponent *person,
 	{
 		const gfloat across[3] = { 0.0f, 0.0f, -1.0f };
 
+		if (handling.stock)
+		{
+			/* the left shoulder goes ahead: the butt lies in the right one, and the
+			 * left arm gets as far as the fore-end */
+			const gfloat above[3] = { 0.0f, 1.0f, 0.0f };
+
+			turn_bone (rig, "spine", above, -0.5f * BLADED * high, local, world);
+			turn_bone (rig, "chest", above, -0.5f * BLADED * high, local, world);
+		}
 		turn_bone (rig, "spine", across, 0.07f * high, local, world);
 		turn_bone (rig, "neck", across, (handling.stock ? 0.16f : 0.05f) * high, local, world);
 	}
@@ -477,7 +488,22 @@ hold (LrgPersonComponent *person,
 		gfloat       q[4], r[16];
 
 		lower = (gfloat) (handling.sight + handling.above) + 0.24f * (1.0f - high);
-		far = handling.stock ? 0.30f : 0.41f;
+		far = 0.41f;
+		if (handling.stock)
+		{
+			const gint limb = _lrg_rig_find_limb (rig, "hand.R");
+			gfloat     joint[3];
+
+			/* the butt lies before the joint of the shoulder */
+			far = 0.20f;
+			if (limb >= 0)
+			{
+				to_world (root, scale, &world[g_array_index (rig->limbs, LrgRigLimb, (guint) limb).bones[0]].position_x, FALSE, joint);
+				far = (gfloat) handling.butt + POCKET;
+				for (k = 0; k < 3; k++)
+					far += (joint[k] - eye[k]) * ahead[k];
+			}
+		}
 		far *= 0.72f + 0.28f * high;
 		memset (m, 0, sizeof m);
 		m[15] = 1.0f;
@@ -520,6 +546,7 @@ hold (LrgPersonComponent *person,
 
 	/* and the hands to it */
 	{
+		const gfloat *const elbows = handling.stock ? up : NULL;
 		const guint  busy = action.kind == LRG_ACTION_KIND_BOLT ? 1u : 0u;
 		LrgEntity3D *trigger = lrg_entity3d_find_child (gun, "TriggerPoint", TRUE);
 		PersonGrip   grip;
@@ -537,12 +564,16 @@ hold (LrgPersonComponent *person,
 				lend_hand (gun, &now, root, scale, &action, 1u, &grip);
 				grip.finger = grip.finger && now.hand == LRG_ACTION_HAND_NONE;
 			}
+			for (k = 0; elbows != NULL && k < 3; k++)
+				grip.elbow[k] = 0.8f * right[k] - elbows[k];
 			_lrg_person_component_grip (person, 1u, &grip);
 		}
 		if (body.hands > 1u && find_grip (gun, "GripLeft", 0u, handling.stock ? 0.024f : 0.030f, &grip))
 		{
 			if (busy == 0u || now.hand == LRG_ACTION_HAND_DROP || now.hand == LRG_ACTION_HAND_INSERT || now.hand == LRG_ACTION_HAND_TAP)
 				lend_hand (gun, &now, root, scale, &action, 0u, &grip);
+			for (k = 0; elbows != NULL && k < 3; k++)
+				grip.elbow[k] = -0.35f * right[k] - elbows[k];
 			_lrg_person_component_grip (person, 0u, &grip);
 		}
 	}

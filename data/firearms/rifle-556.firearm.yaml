@@ -19,7 +19,7 @@ action:
   holds-open: true
 barrel: {length: 0.508, width: 0.0186, twist: 0.178, spread: 2.0e-4, free: 0.9}
 bullet: {curve: g7, coefficient: 0.151, length: 0.023}
-handling: {mass: 3.4, above: 0.03, behind: 0.10, inertia: 0.16, sight: 0.065, zero: 100, hands: 2, stock: true}
+handling: {mass: 3.4, above: 0.03, behind: 0.10, inertia: 0.16, sight: 0.065, zero: 100, hands: 2, stock: true, butt: 0.276}
 parts:
   - {node: BoltCarrier, motion: slide, move: [0, 0, 0.095]}
   - {node: Bolt, motion: unlock, turn: [0, 0, 0.39]}

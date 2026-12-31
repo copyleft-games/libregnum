@@ -3520,7 +3520,13 @@ _lrg_person_component_grip (LrgPersonComponent *self,
 	/* the palm lies against the bar, the wrist most of a palm behind it */
 	for (k = 0; k < 3; k++)
 		target[k] = bar[k] - want[k] * 0.075f - palm[k] * (grip->thick + 0.018f);
-	_lrg_rig_reach (self->rig, (guint) limb, target, NULL, q, grip->weight, self->local, self->world);
+	{
+		const gboolean told = grip->elbow[0] != 0.0f || grip->elbow[1] != 0.0f || grip->elbow[2] != 0.0f;
+		gfloat         pole[3];
+
+		quat_rotate (&inverse.rotation_x, grip->elbow, pole);
+		_lrg_rig_reach (self->rig, (guint) limb, target, told ? pole : NULL, q, grip->weight, self->local, self->world);
+	}
 	close_hand (self, (guint) limb, bar, along, want, grip->thick, grip->weight, grip->finger ? ALL_FINGERS & ~INDEX_FINGER : ALL_FINGERS);
 	if (grip->finger)
 	{

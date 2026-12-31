@@ -18,7 +18,7 @@ action:
 # as wide as it is before the fore-end; the ring of the magazine holds it near the muzzle
 barrel: {length: 0.470, width: 0.0222, twist: 0, spread: 0.02, free: 0.5}
 # the bead stands 18 mm above the axis of the barrel
-handling: {mass: 3.3, above: 0.035, behind: 0.15, inertia: 0.2, sight: 0.018, zero: 25, hands: 2, stock: true}
+handling: {mass: 3.3, above: 0.035, behind: 0.15, inertia: 0.2, sight: 0.018, zero: 25, hands: 2, stock: true, butt: 0.283}
 parts:
   # fore-end and bolt are one behind the other on the same bars
   - {node: Pump, motion: slide, move: [0, 0, 0.095]}
