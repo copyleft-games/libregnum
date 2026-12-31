@@ -19,7 +19,7 @@ nodes:
   - name: Wind
     transform: {location: [0, -0.1, 0]}
     components:
-      - {type: air-flow3d, props: {size-x: 40, size-y: 16, size-z: 40, cell: 0.5, wind-speed: 0.7, wind-heading: 20, turbulence: 0.6, seed: 9}}
+      - {type: air-flow3d, props: {size-x: 40, size-y: 16, size-z: 40, cell: 0.5, wind-speed: 1.1, wind-heading: -28, turbulence: 0.6, seed: 9}}
   - name: Air
     transform: {location: [0, 6, 0]}
     components:
@@ -46,26 +46,26 @@ nodes:
     transform: {location: [-4.2, 1.7, 4.4], rotation: [0.2, 0, 0.6]}
     prefab: {source: explosives/frag-grenade.rprefab, storage: reference}
   - name: Board0
-    transform: {location: [5.6, 1.02, 0.1], rotation: [0, 0.0, 0]}
-    visual: {kind: primitive, primitive: cube, material: explosives/crate-wood.rmat, params: {size_x: 0.018, size_y: 1.7, size_z: 1.5}}
+    transform: {location: [6.2, 1.02, 0.1], rotation: [0, 0.0, 0]}
+    visual: {kind: primitive, primitive: cube, material: explosives/board-white.rmat, params: {size_x: 0.018, size_y: 1.7, size_z: 1.5}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.009, 0.85, 0.75]}]}
     components:
       - {type: failure-panel3d, props: {made-of: plywood, detail: 3, max-pieces: 160, inside-color: "#b08a58"}}
   - name: Stake0a
-    transform: {location: [5.645, 0.88, -0.560], rotation: [0, 0.0, 0]}
+    transform: {location: [6.245, 0.88, -0.560], rotation: [0, 0.0, 0]}
     visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.8, size_z: 0.05}}
   - name: Stake0b
-    transform: {location: [5.645, 0.88, 0.760], rotation: [0, 0.0, 0]}
+    transform: {location: [6.245, 0.88, 0.760], rotation: [0, 0.0, 0]}
     visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.8, size_z: 0.05}}
   - name: Board1
-    transform: {location: [3.1, 1.02, -2.6], rotation: [0, 0.9, 0]}
-    visual: {kind: primitive, primitive: cube, material: explosives/crate-wood.rmat, params: {size_x: 0.018, size_y: 1.7, size_z: 1.5}}
+    transform: {location: [3.9, 1.02, 2.9], rotation: [0, -0.62, 0]}
+    visual: {kind: primitive, primitive: cube, material: explosives/board-white.rmat, params: {size_x: 0.018, size_y: 1.7, size_z: 1.5}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.009, 0.85, 0.75]}]}
     components:
       - {type: failure-panel3d, props: {made-of: plywood, detail: 3, max-pieces: 160, inside-color: "#b08a58"}}
   - name: Stake1a
-    transform: {location: [2.628, 0.88, -3.010], rotation: [0, 0.9, 0]}
+    transform: {location: [4.328, 0.88, 2.363], rotation: [0, -0.62, 0]}
     visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.8, size_z: 0.05}}
   - name: Stake1b
-    transform: {location: [3.662, 0.88, -2.190], rotation: [0, 0.9, 0]}
+    transform: {location: [3.562, 0.88, 3.437], rotation: [0, -0.62, 0]}
     visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.8, size_z: 0.05}}

@@ -36,6 +36,7 @@ typedef struct
 	gdouble              bangs;          /* the same in the level */
 	gdouble              after;          /* s of the film since when nothing is slow any more */
 	guint                holes[2];
+	guint                through;        /* of the shots, the board behind the smoke */
 	gdouble              most;           /* kg/s of smoke that went over the edge of its box */
 	gfloat               at[3];          /* where the second one lay */
 } Screen;
@@ -100,7 +101,7 @@ throw_it (LrgGrenadeComponent *grenade,
 static void
 step_screen (ExampleDrive *drive)
 {
-	static const gfloat first[3] = { 3.1f, 2.6f, -2.6f }, second[3] = { 4.2f, 3.0f, -3.4f };
+	static const gfloat first[3] = { 2.7f, 2.6f, -2.6f }, second[3] = { 4.4f, 3.0f, -2.3f };
 	Screen             *screen = (Screen *) drive->own;
 	const gdouble       clock = drive->clock;
 
@@ -111,6 +112,7 @@ step_screen (ExampleDrive *drive)
 	}
 	if (!screen->thrown[1] && clock >= SECOND)
 	{
+		screen->through = screen->holes[0];
 		throw_it (screen->round, second);
 		screen->thrown[1] = TRUE;
 	}
@@ -171,17 +173,14 @@ look_screen (ExampleDrive *drive,
              gfloat       *target,
              gfloat       *fov)
 {
-	/* where the thrower stands; over the cloud; at the side that the bullets go in; wide; the board */
-	static const gfloat hand[7] = { -5.2f, 1.7f, 5.4f, 0.0f, 0.6f, 0.3f, 46.0f }, cloud[7] = { -2.6f, 1.55f, 6.2f, 0.7f, 1.05f, 0.0f, 44.0f };
-	static const gfloat side[7] = { -3.3f, 1.62f, 2.0f, 0.5f, 1.10f, 0.0f, 40.0f }, wide[7] = { -4.4f, 2.1f, 8.2f, 0.9f, 1.10f, -0.6f, 46.0f };
-	static const gfloat board[7] = { 0.9f, 1.35f, -0.55f, 3.1f, 1.05f, -2.6f, 40.0f };
+	/* where the thrower stands; the side that the bullets go in; wide; and the board */
+	static const gfloat hand[7] = { -5.6f, 1.7f, 6.4f, 0.0f, 0.7f, 0.3f, 46.0f }, side[7] = { -4.3f, 1.62f, 4.3f, -0.2f, 1.12f, 0.0f, 38.0f };
+	static const gfloat wide[7] = { -3.4f, 1.9f, 8.6f, 1.2f, 1.15f, 0.6f, 46.0f }, board[7] = { 2.35f, 1.30f, 1.95f, 3.9f, 1.02f, 2.9f, 44.0f };
 	const Screen       *screen = (const Screen *) drive->own;
 	const gdouble       clock = drive->clock;
 
-	if (clock < 11.0)
-		mix_views (hand, cloud, ease ((clock - 2.5) / 5.0), eye, target, fov);
-	else if (clock < 21.0)
-		mix_views (cloud, side, ease ((clock - 11.0) / 1.6), eye, target, fov);
+	if (clock < 21.0)
+		mix_views (hand, side, ease ((clock - 6.0) / 5.0), eye, target, fov);
 	else if (screen->bang <= 0.0 || clock < screen->bangs + 7.0)
 		mix_views (side, wide, ease ((clock - 21.0) / 3.0), eye, target, fov);
 	else
@@ -226,9 +225,9 @@ check_screen (ExampleDrive *drive)
 {
 	const Screen *screen = (const Screen *) drive->own;
 
-	g_print ("%u shots, %u of them through the board behind the smoke; the grenade went off at %.1f s and %.1f %.1f %.1f, %u of its pieces hit the board beside it\n", screen->shot, screen->holes[0],
+	g_print ("%u shots, %u of them through the board behind the smoke; the grenade went off at %.1f s and %.1f %.1f %.1f, %u of its pieces hit the board beside it\n", screen->shot, screen->through,
 	         screen->bangs, (gdouble) screen->at[0], (gdouble) screen->at[1], (gdouble) screen->at[2], screen->holes[1]);
-	return lrg_grenade_component_has_gone_off (screen->tin) && screen->shot == SHOTS && screen->holes[0] >= SHOTS - 1u && screen->bang > 0.0 && screen->holes[1] >= 2u;
+	return lrg_grenade_component_has_gone_off (screen->tin) && screen->shot == SHOTS && screen->through >= SHOTS - 1u && screen->bang > 0.0 && screen->holes[1] >= 2u;
 }
 
 int

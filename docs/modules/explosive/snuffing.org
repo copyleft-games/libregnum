@@ -1,0 +1,88 @@
+#+title: Blowing Fires Out
+#+description: Why a blast puts out a fire, worked out honestly
+#+authors: Zach Podbielniak
+#+categories: libregnum explosive
+#+created: 2026-12-31T16:00:00-05:00
+#+updated: 2026-12-31T16:00:00-05:00
+#+version: 0.55
+
+* Blowing Fires Out
+:PROPERTIES:
+:CUSTOM_ID: explosive-snuffing
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Explosives]]* > Blowing fires out
+#+end_quote
+
+A blast puts out a fire as a breath puts out a candle. Three things happen, and only the first two matter much:
+
+1. The *wind behind the front* takes the flames off their fuel. New fuel comes, but nothing lights it.
+2. The *burnt gas* of the charge fills the place of the air within a ball of 1.75 m for each cube root of a kilogram.
+3. It *uses oxygen*: 0.74 kg for a kilogram of TNT, which is that of 2.7 m3 of air. A fire outdoors has more than that a moment later.
+
+So a charge that is too small or too far off fails, and [[file:blowout.org][hot steel]] lights the fuel again.
+
+** How it is worked out
+:PROPERTIES:
+:CUSTOM_ID: explosive-snuffing-how
+:END:
+=lrg_snuff_blast()= asks two things of the wave where the fire is (=LrgSnuffing=):
+
+| Asked | Law | |
+|-------+-----+-|
+| =speed= of the wind | Rankine and Hugoniot, from the peak of Kingery and Bulmash | |
+| =needs_speed= | one and a half times as fast as the flames rise: 1.9 Q^(1/5) m/s with Q in kW (McCaffrey 1979) | the factor is a guess |
+| =way= that the air goes | Friedlander's curve added up, or to the edge of the fireball | |
+| =needs_way= | half of what the fuel comes from, and a tenth of the height of the flames (Heskestad 1983) | the tenth is a guess |
+
+Both have to be enough. That the wind moves the flame off its source is what tests in shock tubes found; how far it has to go is set here so that well fires take the charges that are told of them.
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	LrgSnuffFire well;
+	LrgSnuffing  what;
+
+	lrg_snuff_fire_init (&well, 300e6, 0.2);
+	/* a wheelbarrow full, three metres off */
+	g_assert_true (lrg_snuff_blast (&well, 110.0, 3.0, LRG_BLAST_BURST_GROUND, &what));
+	/* the same from across the road */
+	g_assert_false (lrg_snuff_blast (&well, 110.0, 20.0, LRG_BLAST_BURST_GROUND, &what));
+	/* and when the pipe still glows */
+	well.hottest = 900.0;
+	g_assert_false (lrg_snuff_blast (&well, 110.0, 3.0, LRG_BLAST_BURST_GROUND, &what));
+	g_assert_true (what.again);
+	return 0;
+}
+#+end_src
+
+kg of TNT that just do it (=lrg_snuff_get_charge()=), on the ground:
+
+| Fire | 1 m | 3 m | 10 m |
+|------+-----+-----+------|
+| candle, 80 W | 0.003 | 0.012 | 0.07 |
+| camp fire, 60 kW | 0.4 | 3.9 | 10 |
+| pool, 5 MW | 2.9 | 17 | 280 |
+| well, 300 MW | 20 | 57 | 480 |
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: explosive-snuffing-level
+:END:
+Every =air-charge3d= and every grenade does it by itself:
+
+- =flame3d= and =blowout3d= go out when it is enough for them, and emit =went-out=. Walls between count, as they do for the wave.
+- The cells of a =fire3d= go out as far as it reaches, where =flames= is on.
+- Where =air-outdoors= is on, a cloud without oxygen stays behind ([[file:../flame/rooms.org::#flame-rooms-open][LrgOpenAir]]).
+- With =flames= on it has a [[file:../flame/flames.org][ball of burning gas]] instead of a bright sphere, and all gas round it is thrown aside. That is only seen.
+
+In a game over the net the host says which fires go out.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: explosive-snuffing-limits
+:END:
+- A fire is one thing: it goes out or it does not. Half of a pool is not blown out.
+- Embers of wood do not light it again by themselves; what stands beside it and burns does, as always.
+- Two charges at the same moment are two blasts, not one larger one.

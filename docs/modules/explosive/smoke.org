@@ -1,0 +1,49 @@
+#+title: Smoke without Fire
+#+description: Smoke grenades and signals; bullets and blasts in smoke
+#+authors: Zach Podbielniak
+#+categories: libregnum explosive
+#+created: 2026-12-31T16:00:00-05:00
+#+updated: 2026-12-31T16:00:00-05:00
+#+version: 0.55
+
+* Smoke without Fire
+:PROPERTIES:
+:CUSTOM_ID: explosive-smoke
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Explosives]]* > Smoke
+#+end_quote
+
+=smoke3d= (=LrgSmokeComponent=, =lrg_smoke_component_new()=) gives off smoke that is worked out as [[file:../flame/flames.org][flames]] are, without the fire: it spreads over the ground, goes round what stands there and drifts with the wind of the level.
+
+| Property | Default | Unit | |
+|----------+---------+------+-|
+| =rate= | 3 | g/s | of what is seen: 3 for a coloured hand grenade, 8 for one that screens |
+| =lasts= | 60 | s | 0 for ever |
+| =color= | "#d8d8d8" | | |
+| =radius= | 0.15 | m | of where it comes out |
+| =span-x=, =span-y=, =span-z= | 10, 4, 10 | m | that it is worked out for; beyond, it goes on as a [[file:../flame/flames.org::#flame-plume][plume]] |
+| =cell= | 0 | m | 0 for one that the card can do, some 10 cm for the usual size |
+| =smoking= | true | | |
+
+=lrg_smoke_component_start()= and =lrg_smoke_component_stop()= do as they say, =lrg_smoke_component_get_rate()= is what comes now, the signal =ended= comes when its time is over. In code, =lrg_flame_fuel_init_smoke()= makes the fuel of an =LrgFlame= that only smokes.
+
+** Bullets
+:PROPERTIES:
+:CUSTOM_ID: explosive-smoke-threads
+:END:
+A bullet leaves a clear thread. It is much finer than the cells, so it is drawn into them: some calibres wide at once, 15 cm after a second, then it has closed. The inside lies in shadow, or nobody would see a hole in thick smoke. The air that it drags along is in the flow. Every gun of a level does that while =flames= is on; in code it is =lrg_flame_wake()= and =lrg_air_smoke_wake()= (=lrg_air_smoke_get_n_wakes()=).
+
+** Blasts
+:PROPERTIES:
+:CUSTOM_ID: explosive-smoke-blasts
+:END:
+Hot gas swells and throws the smoke aside, then cools and draws some of it back. =lrg_flame_push()= does it in flames and =smoke3d=, =lrg_air_smoke_burst()= in the smoke of an =air-flow3d=: 22 m3 for a kilogram of TNT, of which 3 stay.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: explosive-smoke-limits
+:END:
+- It is only seen. An AI that shall not see through it needs to be told; nothing of the graphics card is asked for what decides a game.
+- One colour a cloud; two tins of the same colour near each other share one.
+- How light scatters within is a sum over six steps to the sun, not a path tracer.

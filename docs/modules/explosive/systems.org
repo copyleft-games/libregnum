@@ -1,0 +1,27 @@
+#+title: What Can Be Switched Off
+#+description: Switches of explosives, and what takes their place
+#+authors: Zach Podbielniak
+#+categories: libregnum explosive
+#+created: 2026-12-31T16:00:00-05:00
+#+updated: 2026-12-31T16:00:00-05:00
+#+version: 0.55
+
+* What Can Be Switched Off
+:PROPERTIES:
+:CUSTOM_ID: explosive-systems
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Explosives]]* > Switches
+#+end_quote
+
+| Part | Off | On |
+|------+-----+----|
+| =fragments= | a casing is only blast | [[file:grenades.org::#explosive-casing][its pieces fly]] and do what bullets do |
+| =flames= | a charge is a bright ball for a moment, and leaves smoke and the cells of a =fire3d= as they are | [[file:snuffing.org::#explosive-snuffing-level][burning gas]]; it blows cells out, tears smoke apart, and bullets leave threads |
+| =air-outdoors= | there is always enough oxygen outside | a charge leaves a cloud without any |
+
+=fragments= (=LRG_EXPLOSIVE_SYSTEM_FRAGMENTS=) counts for charges that name a =casing=; it is on unless a level says =off=. The other two are those of [[file:../flame/systems.org][fire]], and off unless a level says =on=.
+
+=grenade3d=, =smoke3d=, =blowout3d= and what fights fires ask for no switch: a level that does not have them has none of it.
+
+A level without any of these words is what it was in 0.54, to the bit.

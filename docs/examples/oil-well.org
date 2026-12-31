@@ -1,0 +1,41 @@
+#+title: Oil Well
+#+description: examples/oil-well.c: a well that blows out, burns for hours, and is blown out
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-31T16:00:00-05:00
+#+updated: 2026-12-31T16:00:00-05:00
+#+version: 0.55
+
+* Oil Well
+:PROPERTIES:
+:CUSTOM_ID: oil-well
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Oil Well
+#+end_quote
+
+Oil and gas shoot out of a broken well head with 40 m/s. Something lights them, and four hours later they still burn. Water cools the steel. A charge of 6 kg moves the flames by 30 cm: not enough. What a wheelbarrow holds moves them by five metres; the fire is out, and the oil still comes.
+
+[[file:images/oil-well.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: oil-well-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/oil-well
+build/release/examples/oil-well --film oil-well.mp4
+build/release/examples/oil-well --self-test
+#+end_src
+
+** What to look at
+:PROPERTIES:
+:CUSTOM_ID: oil-well-look
+:END:
+- =data/oil-well.rlevel=: =blowout3d=, two =air-charge3d=, a =liquid3d= of crude oil that takes what falls.
+- =step_well()=: only lights it, lets hours go by with =lrg_blowout_component_set_state()=, and sets the charges off. Whether the flames go out is worked out by the engine, and =check_well()= fails if the small one does it or the large one does not.
+- The words on the picture are the numbers of =lrg_snuff_blast()=.
+
+See [[file:../modules/explosive/blowout.org][Wells]] and [[file:../modules/explosive/snuffing.org][Blowing fires out]].

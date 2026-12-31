@@ -1291,7 +1291,7 @@ pack_burners (LrgFlame *self,
 		/* smoke that comes without a fire is luke-warm when it is out of its tin (a guess) */
 		if (!(self->fuel.heat > 0.0))
 		{
-			to[10] = 25.0f;
+			to[10] = 14.0f;
 			to[11] = (gfloat) self->fuel.smoke;
 		}
 		n++;

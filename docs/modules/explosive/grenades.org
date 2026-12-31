@@ -1,0 +1,69 @@
+#+title: Grenades and Casings
+#+description: Things that are thrown and go off, and pieces that fly
+#+authors: Zach Podbielniak
+#+categories: libregnum explosive
+#+created: 2026-12-31T16:00:00-05:00
+#+updated: 2026-12-31T16:00:00-05:00
+#+version: 0.55
+
+* Grenades and Casings
+:PROPERTIES:
+:CUSTOM_ID: explosive-grenades
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Explosives]]* > Grenades
+#+end_quote
+
+=grenade3d= (=LrgGrenadeComponent=) stands beside a =rigid-body3d=. =lrg_grenade_component_arm()= lights its fuse, =lrg_grenade_component_throw()= does so and gives it a speed; the signal =goes-off= tells the rest of the game.
+
+| Property | Default | Unit | |
+|----------+---------+------+-|
+| =kind= | fragmentation | | see below |
+| =fuse= | 4 | s | from when it is armed |
+| =impact= | false | | a blow of more than 3 m/s sets it off as well |
+| =color= | "#dbdbdb" | | of the smoke |
+| =armed= | false | | for one that is lit when the level begins |
+
+| =kind= | What it does |
+|--------+--------------|
+| =fragmentation= | 0.18 kg in a casing of steel: blast, and 1400 pieces of which the heaviest 260 fly |
+| =smoke= | 5 g/s of [[file:smoke.org][smoke]] for a minute |
+| =flash= | light and 170 dB: =lrg_grenade_get_flash()= says for how long somebody is blind and deaf |
+| =thermite= | 80 kW of white fire for 35 s; =lrg_grenade_component_get_melted()= says how deep it got into steel |
+| =incendiary= | seven burning puddles where it breaks |
+
+It puts what it needs on its own entity in the first step (an =air-charge3d=, a =smoke3d=, a =flame3d=), so a saved game finds them there. =lrg_grenade_component_new()= makes one, =lrg_grenade_component_has_gone_off()= asks.
+
+** Pieces of a casing
+:PROPERTIES:
+:CUSTOM_ID: explosive-casing
+:END:
+Any =air-charge3d= breaks a casing when its =casing= says so: ="hand-grenade"=, ="shell-105"=. Each piece is a bullet of the [[file:../firearm/projectiles.org][projectile]] code: it slows down in the air, goes through boards, glances off steel and wounds. The part =fragments= switches that off.
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	LrgCasing   casing;
+	LrgFragment pieces[20];
+	guint       all;
+
+	g_assert_true (lrg_casing_init (&casing, "hand-grenade"));
+	g_assert_cmpuint (lrg_casing_break (&casing, "comp-b", 0.18, 7, pieces, G_N_ELEMENTS (pieces), &all), ==, 20);
+	g_print ("%u pieces, the heaviest %.1f g with %.0f m/s\n", all, 1e3 * pieces[0].mass, pieces[0].speed);
+	return 0;
+}
+#+end_src
+
+- How fast: =lrg_casing_get_speed()=, Gurney 1943, with the constants of Cooper 1996.
+- How many of each weight: Mott 1943. The mean of each casing is set by hand.
+- How far: drag of a tumbling chunk, 1.2 on one and a half times the face of a cube.
+- 260 of them are followed, none below 0.02 g. What is lighter stops within some metres.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: explosive-grenades-limits
+:END:
+- Pieces fly straight and at once; they do not fall. Within 50 m that is a hand's breadth.
+- Thermite does not cut a hole into what it lies on: ask for =get_melted()= and open the door yourself.
+- What a flash does to a player is for the game to show: the numbers are guesses after reports.

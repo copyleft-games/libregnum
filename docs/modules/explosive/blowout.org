@@ -1,0 +1,97 @@
+#+title: Wells that Blow Out
+#+description: Oil and gas out of a pipe, burning or not
+#+authors: Zach Podbielniak
+#+categories: libregnum explosive
+#+created: 2026-12-31T16:00:00-05:00
+#+updated: 2026-12-31T16:00:00-05:00
+#+version: 0.55
+
+* Wells that Blow Out
+:PROPERTIES:
+:CUSTOM_ID: explosive-blowout
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Explosives]]* > Wells
+#+end_quote
+
+=blowout3d= (=LrgBlowoutComponent=, =lrg_blowout_component_new()=) is a pipe that oil and gas come out of, along Y of its entity.
+
+[[file:../../examples/images/oil-well.png]]
+
+#+begin_src yaml
+- name: Well
+  transform: {location: [0, 1.3, 0]}
+  components:
+    - {type: blowout3d, props: {barrels: 7000, gas: 90, bore: 0.20, shine: 0.1}}
+#+end_src
+
+| Property | Default | Unit | |
+|----------+---------+------+-|
+| =barrels= | 5000 | a day | of oil; one is 159 l |
+| =gas= | 100 | m3 for each m3 of oil | at the pressure of the air; it drives the oil and tears it into mist |
+| =bore= | 0.18 | m | |
+| =store= | 0 | m3 | of oil until it has no pressure left; 0 for no end |
+| =metal= | 900 | kg | of steel at its mouth |
+| =lit= | false | | |
+| =wide=, =high=, =cell= | 0 | m | of the gas that is worked out; 0 for what it needs |
+| =brightness=, =shine=, =loudness= | 1 | | flames, their light on the level (0.1 by day), its roar |
+
+- =lrg_blowout_component_light()=, =lrg_blowout_component_put_out()=; signals =caught= (with whether its own steel lit it) and =went-out=.
+- =lrg_blowout_component_cool()=: kg/s of water on its steel.
+- =lrg_blowout_component_get_state()=, =lrg_blowout_component_set_state()=: for a well that has burnt for hours when the game begins. =lrg_blowout_component_get_spec()= is the well as numbers.
+
+** What happens
+:PROPERTIES:
+:CUSTOM_ID: explosive-blowout-how
+:END:
+=lrg_blowout_get_jet()= works out what comes (=LrgBlowoutJet=) from the well (=LrgBlowoutSpec=, =lrg_blowout_spec_init()=) and how far it is (=LrgBlowoutState=, =lrg_blowout_state_init()=); =lrg_blowout_step()= goes on.
+
+| What | Law |
+|------+-----|
+| speed at the mouth | oil and gas go together, no faster than sound does in such a mixture (Wood 1930) |
+| height of the column | an air jet of the same push: 6.2 u d / z in its middle, up to where drops of some millimetres fall back |
+| drops | 12 sigma / (rho u2) (Pilch and Erdman 1987) |
+| how much is mist | half at drops of 0.4 mm (a guess) |
+| flames | 0.235 Q^(2/5) m (Heskestad 1983), lifted by 50 nu u / S2 (Kalghatgi 1984) |
+| steel | 150 kW/m2 from the flames; its own shine, the oil and water cool it |
+| lights again | 180 K over what lights the gas in a closed vessel (API RP 2216), and not within the first two seconds |
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	LrgBlowoutSpec  well;
+	LrgBlowoutState state;
+	LrgBlowoutJet   jet;
+	guint           i;
+
+	lrg_blowout_spec_init (&well);
+	lrg_blowout_state_init (&state);
+	lrg_blowout_get_jet (&well, &state, &jet);
+	g_print ("%.0f m/s, %.0f m high, %.0f MW when it burns\n", jet.speed, jet.height, 1e-6 * jet.watts);
+	state.lit = TRUE;
+	for (i = 0; i < 300; i++)
+		(void) lrg_blowout_step (&state, &well, 1.0);
+	g_print ("after five minutes its steel has %.0f C\n", state.kelvin - 273.15);
+	return 0;
+}
+#+end_src
+
+What is not mist rains down round the well: into the =liquid3d= of the level, where it runs off, and into a pool at its foot that burns while the well does.
+
+** To put it out
+:PROPERTIES:
+:CUSTOM_ID: explosive-blowout-out
+:END:
+1. Cool the steel first: after some minutes of fire it lights the oil again.
+2. Then a [[file:snuffing.org][blast]] near its mouth that is large enough.
+3. The oil still comes: that is for the game to close.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: explosive-blowout-limits
+:END:
+- The drops that are seen are not those that fall into the flood: those are worked out as one lump a step.
+- The flames do not heat what stands round them, but for its own steel.
+- A box of 26 by 52 m with cells of 26 cm takes far longer than a frame on a small card: for films. In a game leave =cell= at 0.
+- Gas that drifts away unburnt does not explode later.

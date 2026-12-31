@@ -264,6 +264,13 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 
 =LrgFlame= burns gas in a flow on the graphics card ([[file:flame/flames.org][flames.org]]); =flame3d= puts it in a level, where it catches fire, grows and starves by =LrgBurnState= ([[file:flame/burning.org][burning.org]]) with the air of its room ([[file:flame/rooms.org][rooms.org]]).
 
+*** [[file:explosive/index.org][Explosives and Fire Fighting]] - Blasts on smoke and flames, grenades, burning wells, hoses
+:PROPERTIES:
+:CUSTOM_ID: explosive-module
+:END:
+
+A blast [[file:explosive/snuffing.org][blows fires out]], or fails to; casings [[file:explosive/grenades.org][break into pieces that fly]]; =smoke3d= and threads of bullets in [[file:explosive/smoke.org][smoke]]; =blowout3d=, a [[file:explosive/blowout.org][well]] that burns; and [[file:explosive/firefighting.org][what fights fires]].
+
 *** [[file:firearm/index.org][Firearms]] - Guns whose parts are moved by the shot
 :PROPERTIES:
 :CUSTOM_ID: firearm-module

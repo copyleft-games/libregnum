@@ -6,6 +6,16 @@ Last updated: 2026-12-31
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
 
+### v0.55.0: explosives and fire fighting
+
+Fifth track of the epic "Boots, Bullets and Fire" (`docs/epics/boots-bullets-fire.org`).
+
+- **Blasts** (`src/explosive/`): they blow fires out by the wind behind the front, or fail to (`LrgSnuffFire`); balls of burning gas; smoke that is torn apart.
+- **Grenades**: `grenade3d` of five kinds, casings by Gurney and Mott whose pieces are projectiles; `smoke3d`; threads of bullets in smoke.
+- **Wells**: `blowout3d`, a two-phase jet that burns, rains, and lights again by hot steel. Examples `smoke-screen`, `oil-well`.
+- **Fire fighting**: water, powder, foam, carbon dioxide, sand.
+- **Remaining**: smoke does not hide anybody from an AI yet, and nothing of this goes over the net but the blast (0.56); shaped charges; thermite does not cut holes.
+
 ### v0.54.0: fire and smoke
 
 - **Flames** (`src/flame/`): `LrgFlame` burns gas in a flow with changing density on the GPU, by kind or by material; `flame3d` with light, smoke, embers and sound; `fire3d` burns with it while `flames` is on.

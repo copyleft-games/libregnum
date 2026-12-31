@@ -52,6 +52,7 @@ def props() -> None:
     paint("valve-red", "Paint of a hand wheel.", (0.42, 0.035, 0.025), 0.1, 0.45)
     paint("barrow-green", "Paint of a wheelbarrow.", (0.045, 0.16, 0.075), 0.15, 0.42)
     paint("crate-wood", "Boards of a box.", (0.46, 0.33, 0.185), 0.0, 0.80)
+    paint("board-white", "Plywood that was painted.", (0.70, 0.69, 0.64), 0.0, 0.72)
     paint("handle-wood", "Ash that hands have polished.", (0.42, 0.27, 0.13), 0.0, 0.50)
     paint("tyre", "Rubber.", (0.028, 0.028, 0.030), 0.0, 0.85)
     fuze: str = ("    - {type: cylinder, radius: 0.0105, height: 0.022, round: 0.002, location: [0, %s, 0]}\n"
@@ -136,7 +137,7 @@ nodes:
   - name: Wind
     transform: {location: [0, -0.1, 0]}
     components:
-      - {type: air-flow3d, props: {size-x: 40, size-y: 16, size-z: 40, cell: 0.5, wind-speed: 0.7, wind-heading: 20, turbulence: 0.6, seed: 9}}
+      - {type: air-flow3d, props: {size-x: 40, size-y: 16, size-z: 40, cell: 0.5, wind-speed: 1.1, wind-heading: -28, turbulence: 0.6, seed: 9}}
   - name: Air
     transform: {location: [0, 6, 0]}
     components:
@@ -164,9 +165,9 @@ nodes:
     prefab: {source: explosives/frag-grenade.rprefab, storage: reference}
 """
     # boards behind the smoke that show what came through, and one beside it for the pieces of the grenade
-    for i, (x, z, turn) in enumerate(((5.6, 0.1, 0.0), (3.1, -2.6, 0.9))):
+    for i, (x, z, turn) in enumerate(((6.2, 0.1, 0.0), (3.9, 2.9, -0.62))):
         out += (f"  - name: Board{i}\n    transform: {{location: [{x}, 1.02, {z}], rotation: [0, {turn}, 0]}}\n"
-                "    visual: {kind: primitive, primitive: cube, material: explosives/crate-wood.rmat, params: {size_x: 0.018, size_y: 1.7, size_z: 1.5}}\n"
+                "    visual: {kind: primitive, primitive: cube, material: explosives/board-white.rmat, params: {size_x: 0.018, size_y: 1.7, size_z: 1.5}}\n"
                 "    physics: {body: static, shapes: [{kind: box, half_extents: [0.009, 0.85, 0.75]}]}\n"
                 "    components:\n      - {type: failure-panel3d, props: {made-of: plywood, detail: 3, max-pieces: 160, inside-color: \"#b08a58\"}}\n")
         for s in (-1, 1):
