@@ -219,6 +219,67 @@ test_wind (void)
 	g_assert_cmpfloat (blown, >, still + 0.10);
 }
 
+/* What only smokes gives as much smoke as it is told, and hardly any heat. */
+static void
+test_smoke (void)
+{
+	g_autoptr(LrgFlame) self = make_pool (0.0, 0.05f, NULL);
+	const gfloat        grey[3] = { 0.7f, 0.7f, 0.7f }, at[3] = { 0.0f, 0.1f, 0.0f }, from[3] = { -5.0f, 0.4f, 0.0f }, to[3] = { 5.0f, 0.4f, 0.0f };
+	LrgFlameFuel        fuel;
+	LrgFlameState       state;
+	gdouble             soot, before, after;
+	guint               i;
+
+	lrg_flame_fuel_init_smoke (&fuel, grey, 7.0);
+	g_assert_cmpfloat (fuel.smoke, ==, 0.5);
+	lrg_flame_fuel_init_smoke (&fuel, grey, 0.2);
+	g_assert_cmpfloat (fuel.heat, ==, 0.0);
+	if (self == NULL)
+		return;
+	for (i = 0; i < 9; i++)
+		(void) lrg_flame_set_burner (self, i, at, 0.0f, NULL, 0.0);
+	lrg_flame_set_fuel (self, &fuel);
+	g_assert_true (lrg_flame_set_burner (self, 20, at, 0.1f, NULL, 0.010));
+	run (self, 0.5);
+	look (self, &soot, &before, NULL);
+	g_test_message ("%.2f g of smoke after half a second, 1.00 came out", 1e3 * soot);
+	g_assert_cmpfloat (soot, >, 0.75e-3);
+	g_assert_cmpfloat (soot, <, 1.15e-3);
+	lrg_flame_get_state (self, &state);
+	g_assert_cmpfloat (state.watts, <, 100.0);
+	/* a bullet drags the air along */
+	lrg_flame_wake (self, from, to, 0.006f);
+	lrg_flame_wake (self, from, to, NAN);
+	lrg_flame_step (self, DT);
+	look (self, NULL, &after, NULL);
+	g_assert_cmpfloat (after, >, before + 0.3);
+	run (self, 2.0);
+}
+
+/* Gas that is not lit does not burn, not even beside what is hot; lit, the flame runs through it. */
+static void
+test_lit (void)
+{
+	g_autoptr(LrgFlame) self = make_pool (60e3, 0.05f, NULL);
+	LrgFlameState       state;
+
+	if (self == NULL)
+		return;
+	lrg_flame_set_lit (self, FALSE);
+	run (self, 1.5);
+	lrg_flame_get_state (self, &state);
+	g_assert_cmpfloat (state.watts, ==, 0.0);
+	lrg_flame_set_lit (self, TRUE);
+	run (self, 2.0);
+	lrg_flame_get_state (self, &state);
+	g_test_message ("%.1f kW of 60", 1e-3 * state.watts);
+	g_assert_cmpfloat (state.watts, >, 35e3);
+	lrg_flame_set_lit (self, FALSE);
+	run (self, 0.3);
+	lrg_flame_get_state (self, &state);
+	g_assert_cmpfloat (state.watts, ==, 0.0);
+}
+
 /* The box goes on, the gas stays where it is in the world. */
 static void
 test_move (void)
@@ -381,6 +442,8 @@ main (int   argc,
 	g_test_add_func ("/flame/pool", test_pool);
 	g_test_add_func ("/flame/wind", test_wind);
 	g_test_add_func ("/flame/move", test_move);
+	g_test_add_func ("/flame/smoke", test_smoke);
+	g_test_add_func ("/flame/lit", test_lit);
 	g_test_add_func ("/flame/closed", test_closed);
 	g_test_add_func ("/flame/push", test_push);
 	return g_test_run ();

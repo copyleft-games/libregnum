@@ -558,6 +558,76 @@ test_card (void)
 	}
 }
 
+/* A burst throws smoke aside, on both backends alike; in a closed room, where nothing can go
+ * anywhere, nothing blows up.  And a bullet leaves a thread that is gone after a while. */
+static void
+test_burst (void)
+{
+	g_autoptr(LrgGpuCompute) compute = lrg_gpu_compute_new_windowless (NULL);
+	guint                    k, closed;
+
+	for (closed = 0; closed < 2u; closed++)
+		for (k = 0; k < (compute != NULL ? 2u : 1u); k++)
+		{
+			const gfloat           min[3] = { -4.0f, 0.0f, -4.0f }, extent[3] = { 8.0f, 6.0f, 8.0f };
+			g_autoptr(LrgAirGrid)  grid = NULL;
+			g_autoptr(LrgAirFlow)  flow = NULL;
+			g_autoptr(LrgAirSmoke) smoke = NULL;
+			g_autoptr(GError)      error = NULL;
+			const gfloat           center[3] = { closed != 0 ? 2.0f : 0.0f, 1.5f, closed != 0 ? 2.0f : 0.0f }, size[3] = { 5.0f, 4.0f, 5.0f };
+			const gfloat           at[3] = { center[0], 1.0f, center[2] }, from[3] = { center[0] - 9.0f, 1.0f, center[2] }, to[3] = { center[0] + 9.0f, 1.0f, center[2] };
+			gdouble                wide[2] = { 0.0, 0.0 }, kg[2];
+			guint                  when, n[3], i;
+
+			if (closed != 0)
+				flow = hall (4.0f, 3.0f, 4.0f, 0.25f, &grid);
+			else
+			{
+				grid = lrg_air_grid_new (min, extent, 0.25f);
+				flow = lrg_air_flow_new (grid);
+			}
+			smoke = lrg_air_smoke_new (flow, center, size, 0, k == 0 ? LRG_AIR_BACKEND_CPU : LRG_AIR_BACKEND_GPU, k == 0 ? NULL : compute, &error);
+			g_assert_no_error (error);
+			lrg_air_smoke_puff (smoke, at, 0.6f, NULL, 0.01f, 0.0f);
+			lrg_air_smoke_step (smoke, 1.0f / 60.0f);
+			for (when = 0; when < 2u; when++)
+			{
+				g_autofree gfloat *f = lrg_air_smoke_read (smoke, n);
+				gdouble            sum = 0.0;
+
+				kg[when] = total (smoke, NULL);
+				for (i = 0; i < n[0] * n[1] * n[2]; i++)
+				{
+					const gdouble x = (gdouble) (i % n[0]) - 0.5 * n[0], z = (gdouble) (i / (n[0] * n[1])) - 0.5 * n[2];
+
+					g_assert_true (isfinite (f[5u * i]) && isfinite (f[5u * i + 4u]));
+					g_assert_cmpfloat (fabsf (f[5u * i]) + fabsf (f[5u * i + 1u]) + fabsf (f[5u * i + 2u]), <, 400.0f);
+					sum += (gdouble) f[5u * i + 4u];
+					wide[when] += (gdouble) f[5u * i + 4u] * sqrt (x * x + z * z);
+				}
+				wide[when] *= 0.25 / MAX (sum, 1e-12);
+				if (when == 1u)
+					break;
+				lrg_air_smoke_burst (smoke, at, 0.7f, 5.0f, 0.1f);
+				lrg_air_smoke_burst (smoke, at, 0.7f, NAN, 0.1f);
+				lrg_air_smoke_wake (smoke, from, to, 0.004f);
+				lrg_air_smoke_wake (smoke, from, from, 0.004f);
+				g_assert_cmpuint (lrg_air_smoke_get_n_wakes (smoke), ==, 1);
+				for (i = 0; i < 12u; i++)
+					lrg_air_smoke_step (smoke, 1.0f / 60.0f);
+			}
+			g_test_message ("%s, %s: the smoke is %.2f m wide, after the burst %.2f; %.2f g of %.2f", closed != 0 ? "closed" : "open", k == 0 ? "processor" : "card", wide[0], wide[1], 1e3 * kg[1], 1e3 * kg[0]);
+			/* 5 m3 move the edge of a ball of 0.6 m to 1.1 m */
+			if (closed == 0)
+				g_assert_cmpfloat (wide[1], >, 1.5 * wide[0]);
+			else
+				g_assert_cmpfloat (fabs (kg[1] / kg[0] - 1.0), <, 0.02);
+			for (i = 0; i < 100u; i++)
+				lrg_air_smoke_step (smoke, 1.0f / 60.0f);
+			g_assert_cmpuint (lrg_air_smoke_get_n_wakes (smoke), ==, 0);
+		}
+}
+
 /* A box so large that its ring is more than the card is told at once: the wind is in
  * all of it after the first step. */
 static void
@@ -792,6 +862,7 @@ main (int   argc,
 	g_test_add_func ("/air-smoke/kept", test_kept);
 	g_test_add_func ("/air-smoke/front", test_front);
 	g_test_add_func ("/air-smoke/blasts", test_blasts);
+	g_test_add_func ("/air-smoke/burst", test_burst);
 	g_test_add_func ("/air-smoke/gale", test_gale);
 	g_test_add_func ("/air-smoke/plume", test_plume);
 	g_test_add_func ("/air-smoke/draft", test_draft);

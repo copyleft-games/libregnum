@@ -109,6 +109,7 @@ libregnum/
 │   ├── groom/                # Groom (.rgroom), GroomLayer, Feather, GroomCoat, GroomComponent, Scatter, InstanceSet; HairStyle (.hair.yaml), GroomMotion (hair that swings), coat-water3d
 │   ├── soft/                 # SoftWorld: SoftRods, SoftBody, SoftSpring, SoftFilling, SoftFluff, SoftNet; rod3d, spring3d, softbody3d, cushion3d, inflatable3d
 │   ├── generate/             # AssetGenerator interface (mock, HTTP, ai-glib), AssetRequest, AssetCleanup, validation
+│   ├── explosive/            # LrgSnuffFire (blasts that blow fires out), LrgCasing (fragments), grenade3d, smoke3d, LrgBlowoutSpec + blowout3d (burning wells), fire fighting
 │   ├── scene/                # Scene, SceneObject, SceneSerializer interface
 │   ├── mod/                  # ModManifest, Mod, ModLoader, Modable interface, Providers
 │   ├── debug/                # Profiler, DebugConsole, DebugOverlay, Inspector
@@ -668,6 +669,17 @@ Docs: `docs/modules/firearm/projectiles.org`, `docs/modules/substance/gelatin.or
 - `LrgAirGas:radiation` is off by default and must stay so: goldens of the air depend on it. With it walls are stepped with the air, not every 0.1 s, or the pressure pumps.
 - Editor: `src/editor/lrg-editor-fire.c`, `-fire-run.c` (a job that steps a copy of the level on its thread, made with `_lrg_level_instantiate_3d_aside()`; a component that a fire needs goes into `stay[]` there), panel `src/editor/ui/lrg-editor-fire-panel.c`, test `test-editor-app-fire`.
 - `--mute` and `--self-test` of an example take the entity called `Air` away (it carries sound): never put an `air-flow3d` on it.
+
+### Explosives and Fire Fighting (0.55)
+
+`src/explosive/`; docs: `docs/modules/explosive/`, `docs/guides/grenades.org`; tests `test-snuff`, `test-explosives`, `test-quench`; examples `smoke-screen`, `oil-well` (`data/make-explosives.py --check` must be clean).
+
+- Scope: effects and published numbers for a game. Never add how such things are made.
+- Whether a fire goes out is asked of `lrg_snuff_blast()` only; `_lrg_flame_level_burst()` is the picture of it and decides nothing.
+- A fire that only smokes has `LrgFlameFuel.heat` 0; unburnt oil that is seen has `mist`. `lrg_flame_set_lit()` keeps gas from burning: a snuffed well feeds hot remains with new gas otherwise.
+- Threads of bullets are drawn into smoke by `lrg-smoke-threads.c`, for both solvers. A hole in thick smoke is seen only because its inside is shaded.
+- Lamps of the engine do not fall off by the square: `shine` of large fires by day is 0.1.
+- A test level needs `shapes` on its floor (grenades), and a floor at all (else waves go under walls).
 
 ### Firearms (0.52)
 

@@ -1,0 +1,22 @@
+# boom.rlevel - tests/test-scripting-boom.c: a grenade and a well
+type: level
+name: boom
+default_view: 3d
+nodes:
+  - name: Floor
+    transform: {location: [0, -0.5, 0]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [30, 0.5, 30]}]}
+  - name: Grenade
+    transform: {location: [0, 1.5, 0]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 0.5}}
+      - {type: collider3d, props: {kind: sphere, radius: 0.04}}
+      - {type: grenade3d, props: {kind: smoke, fuse: 1}}
+  - name: Well
+    transform: {location: [20, 1, 0]}
+    components:
+      - {type: blowout3d, props: {barrels: 5000}}
+  - name: Tin
+    transform: {location: [-5, 0.1, 0]}
+    components:
+      - {type: smoke3d, props: {rate: 4, lasts: 60}}
