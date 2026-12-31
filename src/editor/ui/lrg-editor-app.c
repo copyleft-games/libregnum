@@ -44,6 +44,7 @@
 #include "lrg-editor-weight-panel.h"
 #include "lrg-editor-firearm-panel.h"
 #include "lrg-editor-fire-panel.h"
+#include "lrg-editor-explosives-panel.h"
 #include "lrg-editor-foot-panel.h"
 #include "lrg-editor-bench-panel.h"
 #include "lrg-editor-hair-panel-private.h"
@@ -301,6 +302,7 @@ create_panels (LrgEditorApp *self)
 	make_panel (self, LRG_EDITOR_VEHICLE_PANEL_ID, "Vehicle", "gear", LRG_WIDGET (lrg_editor_vehicle_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_FIREARM_PANEL_ID, "Firearms", "search", LRG_WIDGET (lrg_editor_firearm_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_FIRE_PANEL_ID, "Fire", "star", LRG_WIDGET (lrg_editor_fire_panel_new (self)), TRUE);
+	make_panel (self, LRG_EDITOR_EXPLOSIVES_PANEL_ID, "Explosives", "warning", LRG_WIDGET (lrg_editor_explosives_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_FOOT_PANEL_ID, "On Foot", "user", LRG_WIDGET (lrg_editor_foot_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_GROUND_PANEL_ID, "Ground", "edit", LRG_WIDGET (lrg_editor_ground_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_MATERIALS_PANEL_ID, "Materials", "list", LRG_WIDGET (lrg_editor_materials_panel_new (self)), TRUE);
@@ -391,6 +393,7 @@ dock_default (LrgEditorApp *self,
 		{ "foot", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "firearm", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "fire", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
+		{ "explosives", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "bench", "viewport", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "hair", "viewport", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "sources", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
@@ -432,7 +435,7 @@ editor_app_reset_layout (LrgEditorApp *self)
 		"viewport", "hierarchy", "inspector", "assets", "console", "problems", "history",
 		"timeline", "sequencer", "profiler", "frame", "code", "debug", "memory", "network",
 		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "voxels", "sculpt", "destruction", "render",
-		"air", "power", "life", "vehicle", "foot", "firearm", "fire", "ground", "materials", "weight", "bench", "hair", "sources",
+		"air", "power", "life", "vehicle", "foot", "firearm", "fire", "explosives", "ground", "materials", "weight", "bench", "hair", "sources",
 		"inspector-2", "vcs", "game-view", "scenes", NULL
 	};
 	LrgDockArea   *dock = lrg_editor_window_get_dock (self->window);

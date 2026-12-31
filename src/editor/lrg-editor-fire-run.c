@@ -208,16 +208,19 @@ typedef struct
 	gboolean     on;
 } Switch;
 
+static const gchar *const fire_stays[] = {
+	"flame3d", "fire3d", "air3d", "air-flow3d", "air-pane3d", "air-surface3d", "air-vent3d", "air-tank3d", "air-source3d", "material-parts3d", "rigid-body3d", "collider3d",
+	"joint3d", "landscape3d", "terrain3d", "destructible3d", "destructible-mesh3d", "destructible-terrain3d", NULL
+};
+
 /* What a fire has to do with stays, all else goes: nobody walks, shoots or speaks in there, and no
- * code of a game runs beside the editor.  Nothing is heard and nothing is drawn. */
+ * code of a game runs beside the editor.  Nothing is heard and nothing is drawn.  @user_data: the
+ * types that stay. */
 static gboolean
 strip_node (LrgNode  *node,
             gpointer  user_data)
 {
-	static const gchar *const stay[] = {
-		"flame3d", "fire3d", "air3d", "air-flow3d", "air-pane3d", "air-surface3d", "air-vent3d", "air-tank3d", "air-source3d", "material-parts3d", "rigid-body3d", "collider3d",
-		"joint3d", "landscape3d", "terrain3d", "destructible3d", "destructible-mesh3d", "destructible-terrain3d", NULL
-	};
+	const gchar *const *stay = user_data;
 	/* these are for the ear and the eye, and take most of the time */
 	static const Switch switches[] = {
 		{ "air-flow3d", "smoke", FALSE }, { "air3d", "smoke", FALSE }, { "air3d", "sound", FALSE }, { "air3d", "background", FALSE }, { "fire3d", "draws", FALSE }
@@ -227,7 +230,6 @@ strip_node (LrgNode  *node,
 	LrgNode       *above;
 	guint          i;
 
-	(void) user_data;
 	for (i = components->len; i-- > 0;)
 	{
 		const gchar *type = lrg_component_desc_get_type_name (g_ptr_array_index (components, i));
@@ -261,9 +263,16 @@ strip_node (LrgNode  *node,
 	return TRUE;
 }
 
-/* Something that finds files as the engine does, for the thread alone */
-static LrgAssetManager *
-copy_assets (const gchar *project_dir)
+void
+editor_fire_strip (LrgLevel           *level,
+                   const gchar *const *stay)
+{
+	if (lrg_level_get_root (level) != NULL)
+		lrg_node_foreach (lrg_level_get_root (level), strip_node, (gpointer) stay);
+}
+
+LrgAssetManager *
+editor_fire_copy_assets (const gchar *project_dir)
 {
 	LrgAssetManager *out = lrg_asset_manager_new ();
 	LrgAssetManager *all = lrg_engine_get_asset_manager (lrg_engine_get_default ());
@@ -285,11 +294,10 @@ copy_assets (const gchar *project_dir)
 	return out;
 }
 
-/* The materials beside the level are to be known before the thread asks for them, for it changes
- * nothing that counts for all.  What is noted now stays where it is of the open project. */
-static void
-note_level (const gchar *dir,
-            const gchar *project_dir)
+/* What is noted now stays where it is of the open project. */
+void
+editor_fire_note_level (const gchar *dir,
+                        const gchar *project_dir)
 {
 	SubstanceNotes notes;
 
@@ -887,10 +895,9 @@ editor_fire_run (LrgEditor    *editor,
 		run_free (run);
 		return NULL;
 	}
-	if (lrg_level_get_root (run->level) != NULL)
-		lrg_node_foreach (lrg_level_get_root (run->level), strip_node, NULL);
-	note_level (run->dir, project_dir);
-	run->assets = copy_assets (project_dir);
+	editor_fire_strip (run->level, fire_stays);
+	editor_fire_note_level (run->dir, project_dir);
+	run->assets = editor_fire_copy_assets (project_dir);
 	run->light = fire != NULL ? g_strdup (lrg_node_get_guid (fire)) : NULL;
 	run->seconds = CLAMP (seconds, 1.0, EDITOR_FIRE_MOST_SECONDS);
 	run->every = CLAMP (every, 1.0, 60.0);

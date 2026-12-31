@@ -20,4 +20,16 @@ nodes:
 - `smoke3d`: `rate` 3 g/s for a coloured tin, 8 to screen; `span-x/y/z` is the box that is worked out.
 - The floor needs `physics: {body: static, shapes: [...]}` or grenades fall through it.
 - Smoke is only seen: AI does not know of it.
-- Docs: `docs/modules/explosive/`, `docs/guides/grenades.org`.
+- In the editor (panel Explosives): see what follows without playing the level:
+
+```bash
+lrgeditorctl blast give charge-10kg --node Crate   # frag smoke smoke-red smoke-green flash thermite incendiary charge-1kg charge-100kg well
+lrgeditorctl blast info Charge                 # radii, pieces, which fires go out and how much TNT is lacking or to spare
+lrgeditorctl blast info mass=3                 # without a node
+lrgeditorctl blast run Charge burns=20 --wait  # events: panes, panels struck, fires out and again, bodies thrown
+lrgeditorctl blast run Grenade 'throw=[12,8,0]' --wait
+lrgeditorctl blast problems                    # fix these first
+```
+
+- `blast info` is in the open; `blast run` has walls. `burns` lights all fires and wells so many seconds before: a well whose steel is hot lights again. Over MCP: `blast_run`, then `job_status`.
+- Docs: `docs/editor/explosives.org`, `docs/modules/explosive/`, `docs/guides/grenades.org`.

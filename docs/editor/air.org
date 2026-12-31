@@ -148,7 +148,7 @@ A selected part shows what it does and has handles to pull; each pull is one und
 |------+-------+---------|
 | =air3d=, =air-flow3d=, =air-sound3d=, =liquid3d= | the box, and the box of smoke | its size |
 | =air-gun3d= | the line of fire, the name of the weapon | |
-| =air-charge3d= | how far eardrums (35 kPa) and windows (5 kPa) are in danger in the open | how far around it walls count |
+| =air-charge3d= | ball of fire, and how far eardrums and half of all windows break in the open ([[file:explosives.org][Explosives]]) | how far around it walls count |
 | =air-pane3d= | the pane and the pressure that breaks it | its size |
 | =air-vent3d= | the grille, the jet, m^{3}/s and m/s | radius, depth |
 | =air-tank3d=, =air-source3d=, =air-smoke3d= | what comes out | radius |

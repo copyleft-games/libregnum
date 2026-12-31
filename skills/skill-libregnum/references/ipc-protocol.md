@@ -174,3 +174,10 @@ Registered on every server by `src/editor/lrg-editor-fire.c`; full table: `docs/
 - `fire.give {thing, node?}`: candle, torch, log, dustbin, armchair, sofa, car; one undo step.
 - `fire.run {light?, seconds?=180, every?=5}` -> a job; result {fires: [{name, caught?, starved?, burnt_out?, peak_watts, phase}], panes: [{name, broke?}], flashover? | no_flashover (why), rooms, events: [{time, kind, text}], samples: [{time, watts, rooms: [{room, high, low, oxygen}]}]}.
 - `fire.problems {node?}` -> {findings: [{severity, kind, text, node}]}, the worst first.
+
+## Explosives (0.55)
+Registered on every server by `src/editor/lrg-editor-blast.c`; full table: `docs/editor/ipc-protocol.org#ipc-blast`.
+- `blast.list {}` -> {in_level: [{node, name, type, what, kind?, tnt?, fuse?, rate?, lit?}], things}; `blast.info {node? | mass?, explosive?, casing?, on_ground?}` -> tnt, ball, windows, eardrums, lungs (m), effects, pieces?, fires [{name, distance, out, needs_tnt?, spare_tnt?, again_after?}]; of a well oil_kg_s, height, flames, megawatts, hot_after?, tnt_from_3m?
+- `blast.give {thing, node?}`: frag, smoke, smoke-red, smoke-green, flash, thermite, incendiary, charge-1kg, charge-10kg, charge-100kg, well; one undo step.
+- `blast.run {node?, throw?, burns?=0, seconds?=10}` -> a job; result {went_off, panes: [{name, broke?}], struck: [{name, hits, through}], fires: [{name, burnt, burns, out?, again?}], thrown: [{name, speed}], debris, events: [{time, kind, text}]}.
+- `blast.problems {node?}` -> {findings: [{severity, kind, text, node}]}, the worst first.
