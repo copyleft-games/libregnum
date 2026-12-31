@@ -628,7 +628,7 @@ lrg_ground_new (gdouble cell)
 {
 	LrgGround *self = g_object_new (LRG_TYPE_GROUND, NULL);
 
-	self->cell = cell >= 0.02 ? MIN (cell, 2.0) : 0.02;
+	self->cell = cell >= 0.005 ? MIN (cell, 2.0) : 0.005;
 	self->area = self->cell * self->cell;
 	return self;
 }
@@ -1184,6 +1184,211 @@ sink (LrgGround   *self,
 		above += then;
 	}
 	return went;
+}
+
+/* A column under a shape */
+typedef struct
+{
+	gint    x;
+	gint    z;
+	gdouble share;          /* of it that is under the shape */
+	gdouble gap;            /* m that the shape has to go down until it touches */
+	gdouble now;            /* m of its uppermost layer, */
+	gdouble whole;          /* and before it bore anything */
+	gdouble stiffness;
+	gdouble n;
+	gdouble borne;
+} Below;
+
+/* What a column bears when the shape has gone @by into it, Pa */
+static gdouble
+find_bearing (LrgGround   *self,
+              const Below *one,
+              gdouble      by)
+{
+	gdouble then;
+
+	if (!(by > 0.0) || !(one->now > 0.0))
+		return 0.0;
+	then = MAX (one->now - by, 0.02 * one->now);
+	return MAX (one->stiffness * find_power (self, one->whole * one->whole / then - one->whole, one->n), one->borne);
+}
+
+#define SHAPE_RIM  (0.03)       /* m round a shape where what it pushes out comes to lie; a guess */
+
+gdouble
+lrg_ground_press_shape (LrgGround          *self,
+                        gdouble             x,
+                        gdouble             z,
+                        gdouble             half_x,
+                        gdouble             half_z,
+                        gdouble             turn,
+                        gdouble             tilt,
+                        LrgGroundShapeFunc  func,
+                        gpointer            user_data,
+                        gdouble             force)
+{
+	g_autoptr(GArray)  below = NULL;
+	g_autoptr(GArray)  sides = NULL;
+	g_autofree guint8 *under = NULL;
+	Pushed             pushed;
+	Print              print;
+	gdouble            steep;
+	gdouble            first = -G_MAXDOUBLE;
+	gdouble            least = 0.0;
+	gdouble            most;
+	gdouble            shares = 0.0;
+	gdouble            reach;
+	gint               rim;
+	gint               low[2];
+	gint               high[2];
+	gint               wide;
+	gint               ix;
+	gint               iz;
+	guint              i;
+
+	g_return_val_if_fail (LRG_IS_GROUND (self), 0.0);
+	g_return_val_if_fail (func != NULL, 0.0);
+	if (!(fabs (x) <= FARTHEST) || !(fabs (z) <= FARTHEST) || !(fabs (turn) <= 1e6) || !(fabs (tilt) <= 1.5) || !(half_x > 0.0) || !(half_z > 0.0) || !(force > 0.0))
+		return 0.0;
+	force = MIN (force, 1e12);
+	memset (&pushed, 0, sizeof pushed);
+	print.x = x;
+	print.z = z;
+	print.c = lrg_det_cos (turn);
+	print.s = lrg_det_sin (turn);
+	print.half[0] = MIN (half_x, 0.25 * WIDEST * self->cell);
+	print.half[1] = MIN (half_z, 0.25 * WIDEST * self->cell);
+	steep = lrg_det_tan (tilt);
+	rim = (gint) CLAMP (ceil (SHAPE_RIM / self->cell), 1.0, 8.0);
+	reach = sqrt (lrg_det_square (print.half[0]) + lrg_det_square (print.half[1])) + rim * self->cell;
+	low[0] = nearest (self, x - reach);
+	low[1] = nearest (self, z - reach);
+	high[0] = nearest (self, x + reach);
+	high[1] = nearest (self, z + reach);
+	wide = high[0] - low[0] + 1;
+	under = g_malloc0 ((gsize) wide * (gsize) (high[1] - low[1] + 1));
+	below = g_array_new (FALSE, FALSE, sizeof (Below));
+
+	for (iz = low[1]; iz <= high[1]; iz++)
+		for (ix = low[0]; ix <= high[0]; ix++)
+		{
+			Below         one = { ix, iz, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+			const Column *c;
+			gdouble       sum = 0.0;
+			guint         k;
+			guint         in = 0;
+
+			/* four looks at each */
+			for (k = 0; k < 4u; k++)
+			{
+				const gdouble dx = (ix + (k % 2u ? 0.25 : -0.25)) * self->cell - x;
+				const gdouble dz = (iz + (k / 2u ? 0.25 : -0.25)) * self->cell - z;
+				const gdouble along = dx * print.c + dz * print.s;
+				const gdouble aside = dz * print.c - dx * print.s;
+				gdouble       height = 0.0;
+
+				if (fabs (along) > half_x || fabs (aside) > half_z || !func (along, aside, &height, user_data) || !isfinite (height))
+					continue;
+				sum += height + along * steep;
+				in++;
+			}
+			if (in == 0)
+				continue;
+			under[(iz - low[1]) * wide + ix - low[0]] = 1;
+			c = need_column (self, ix, iz);
+			one.share = 0.25 * in;
+			/* how high it would have to stand for the shape to touch it: turned round below */
+			one.gap = top_of (c) - sum / in;
+			if (c->n > 0)
+			{
+				const Layer         *layer = &c->layers[c->n - 1u];
+				const LrgGroundSoil *soil = &self->soils[c->soils[c->n - 1u]];
+				const gdouble        was = find_sinkage (self, soil, 2.0 * print.half[1], layer->borne);
+
+				one.now = layer->thickness;
+				one.whole = 0.5 * (one.now + sqrt (one.now * one.now + 4.0 * one.now * was));
+				one.stiffness = soil->k_c / MAX (2.0 * print.half[1], 1e-3) + soil->k_phi;
+				one.n = soil->n;
+				one.borne = layer->borne;
+			}
+			/* a column that is half under it went half the way: it says nothing of where the
+			 * shape touches */
+			if (in == 4u)
+				first = MAX (first, one.gap);
+			g_array_append_val (below, one);
+		}
+	if (below->len == 0)
+		return 0.0;
+	for (i = 0; first == -G_MAXDOUBLE && i < below->len; i++)
+		first = MAX (first, g_array_index (below, Below, i).gap);
+	most = 0.0;
+	for (i = 0; i < below->len; i++)
+	{
+		Below *one = &g_array_index (below, Below, i);
+
+		one->gap = MAX (first - one->gap, 0.0);
+		most = MAX (most, one->gap + one->now);
+	}
+	/* down until all that it touches bears it; the deeper the more does */
+	for (i = 0; i < 24u; i++)
+	{
+		const gdouble by = 0.5 * (least + most);
+		gdouble       bears = 0.0;
+		guint         k;
+
+		for (k = 0; k < below->len && bears < force; k++)
+		{
+			const Below *one = &g_array_index (below, Below, k);
+
+			/* the firm floor bears anything */
+			bears += by <= one->gap ? 0.0 : one->now > 0.0 ? one->share * self->area * find_bearing (self, one, by - one->gap) : G_MAXDOUBLE;
+		}
+		if (bears < force)
+			least = by;
+		else
+			most = by;
+	}
+	for (i = 0; i < below->len; i++)
+	{
+		const Below *one = &g_array_index (below, Below, i);
+		gboolean     changed = FALSE;
+
+		if (most <= one->gap || !(one->now > 0.0))
+			continue;
+		(void) sink (self, need_column (self, one->x, one->z), &print, find_bearing (self, one, most - one->gap), 1.0, one->share, &pushed, &changed, NULL);
+		if (changed)
+			touch (self, one->x, one->z);
+	}
+	if (pushed.all <= 0)
+		return most;
+	/* what was pushed out stands up round it, most of it close by */
+	sides = g_array_new (FALSE, FALSE, sizeof (Flow));
+	for (iz = low[1]; iz <= high[1]; iz++)
+		for (ix = low[0]; ix <= high[0]; ix++)
+		{
+			gdouble near = G_MAXDOUBLE;
+			gint    a;
+			gint    b;
+
+			if (under[(iz - low[1]) * wide + ix - low[0]])
+				continue;
+			for (b = MAX (iz - rim, low[1]); b <= MIN (iz + rim, high[1]); b++)
+				for (a = MAX (ix - rim, low[0]); a <= MIN (ix + rim, high[0]); a++)
+					if (under[(b - low[1]) * wide + a - low[0]])
+						near = MIN (near, sqrt ((gdouble) ((a - ix) * (a - ix) + (b - iz) * (b - iz))));
+			if (near <= rim)
+			{
+				const Flow side = { ix, iz, 0, (gint64) (1e6 * (1.0 - (near - 0.5) / (rim + 0.5))) };
+
+				if (side.mass <= 0)
+					continue;
+				shares += (gdouble) side.mass;
+				g_array_append_val (sides, side);
+			}
+		}
+	spread_pushed (self, sides, &pushed, shares);
+	return most;
 }
 
 gdouble

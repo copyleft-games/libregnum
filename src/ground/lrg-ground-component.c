@@ -1475,7 +1475,7 @@ lrg_ground_component_class_init (LrgGroundComponentClass *klass)
 	 *
 	 * Since: 0.47
 	 */
-	properties[PROP_CELL] = g_param_spec_float ("cell", NULL, "Between columns (m)", 0.02f, 2.0f, 0.1f, rw);
+	properties[PROP_CELL] = g_param_spec_float ("cell", NULL, "Between columns (m)", 0.005f, 2.0f, 0.1f, rw);
 
 	/**
 	 * LrgGroundComponent:soil:

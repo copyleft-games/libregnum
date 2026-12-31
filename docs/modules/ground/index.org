@@ -75,7 +75,7 @@ One in a level. Its entity is the middle; it lies along the axes of the world an
 | Property | Range | At first | |
 |----------+-------+----------+--|
 | =size-x=, =size-z= | 1 to 4096 m | 50 | how far it goes |
-| =cell= | 0.02 to 2 m | 0.1 | from one column to the next: how fine ruts are |
+| =cell= | 0.005 to 2 m | 0.1 | from one column to the next: how fine ruts are; 0.005 shows the tread of a boot, and is far too fine for vehicles |
 | =soil= | =sand=, =gravel=, =loam=, =clay=, =mud=, =snow= | =loam= | what lies everywhere |
 | =depth= | 0 to 50 m | 0.5 | how thick, over a hard floor; 0: only what patches bring |
 | =firmness= | 0.001 to 1000 | 1 | how well =soil= bears beside [[file:soils.org][what is usual]]. Since 0.48 |
@@ -207,6 +207,7 @@ walk_on_it (void)
 | Call | |
 |------+--|
 | =lrg_ground_press()= | presses a plate into it |
+| =lrg_ground_press_shape()= | presses something with a shape into it, such as the sole of a boot; since 0.51 |
 | =lrg_ground_dig()=, =lrg_ground_pour()= | takes soil away above a height, brings some |
 | =lrg_ground_step()= | lets slides go on; TRUE while something moves |
 | =lrg_ground_get_height()=, =_get_floor()=, =_get_layers()= | what is there |
