@@ -142,6 +142,7 @@
 #include "../explosive/lrg-smoke-component.h"
 #include "../explosive/lrg-grenade-component.h"
 #include "../explosive/lrg-blowout-component.h"
+#include "../explosive/lrg-sprayer-component.h"
 #include "../life/lrg-life-component.h"
 #include "../depth/lrg-hull-component.h"
 #include "../depth/lrg-hull-mount-component.h"
@@ -706,6 +707,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "smoke3d",                   lrg_smoke_component_get_type },
     { "grenade3d",                 lrg_grenade_component_get_type },
     { "blowout3d",                 lrg_blowout_component_get_type },
+    { "sprayer3d",                 lrg_sprayer_component_get_type },
     { "shooter3d",                 lrg_shooter_component_get_type },
     { "door3d",                    lrg_door_component_get_type },
     { "power-source3d",            lrg_power_source_component_get_type },

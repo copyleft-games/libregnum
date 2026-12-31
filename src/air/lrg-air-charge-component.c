@@ -64,6 +64,7 @@ struct _LrgAirChargeComponent
 	LrgEntity3D    *flash;
 	gdouble         flash_until;
 	gchar          *casing;
+	gdouble         jet;
 	guint           flame_round;
 };
 
@@ -90,6 +91,7 @@ enum
 	PROP_ECHO,
 	PROP_LIT,
 	PROP_CASING,
+	PROP_JET,
 	N_PROPS
 };
 
@@ -459,6 +461,15 @@ explode (LrgAirChargeComponent *self,
 		if (lrg_component_get_entity (LRG_COMPONENT (self)) != entity || lrg_entity3d_get_world (entity) != world)
 			return;
 	}
+	if (self->jet > 0.0 && !_lrg_air_net_is_guest (world) && lrg_substance_part_get_state (G_OBJECT (entity), LRG_EXPLOSIVE_SYSTEM_FRAGMENTS) != LRG_SUBSTANCE_SWITCH_OFF)
+	{
+		gfloat turn[4];
+
+		lrg_entity3d_get_world_rotation (entity, turn);
+		(void) _lrg_casing_throw_jet (world, self->jet, at, turn, body != NULL ? lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)) : G_MAXUINT, self->when);
+		if (lrg_component_get_entity (LRG_COMPONENT (self)) != entity || lrg_entity3d_get_world (entity) != world)
+			return;
+	}
 	g_signal_emit (self, signals[SIGNAL_EXPLODED], 0, worth, self->when);
 }
 
@@ -581,6 +592,7 @@ lrg_air_charge_component_get_property (GObject    *object,
 	case PROP_MASS:      g_value_set_double (value, self->mass); break;
 	case PROP_EXPLOSIVE: g_value_set_string (value, self->explosive); break;
 	case PROP_CASING:    g_value_set_string (value, self->casing); break;
+	case PROP_JET:       g_value_set_double (value, self->jet); break;
 	case PROP_ON_GROUND: g_value_set_boolean (value, self->on_ground); break;
 	case PROP_FUSE:      g_value_set_double (value, self->fuse); break;
 	case PROP_DAMAGE:    g_value_set_double (value, self->damage); break;
@@ -607,6 +619,7 @@ lrg_air_charge_component_set_property (GObject      *object,
 		g_free (self->explosive);
 		self->explosive = g_value_dup_string (value);
 		break;
+	case PROP_JET:       self->jet = g_value_get_double (value); break;
 	case PROP_CASING:
 	{
 		LrgCasing known;
@@ -669,6 +682,16 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 * Since: 0.55
 	 */
 	properties[PROP_CASING] = g_param_spec_string ("casing", NULL, "What it is in", NULL, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirChargeComponent:jet:
+	 *
+	 * A shaped charge: metres of armour steel that its jet goes through, along -Z of its node; 0
+	 * for none.  See lrg_casing_init_jet().  The part `fragments` switches it off.
+	 *
+	 * Since: 0.55
+	 */
+	properties[PROP_JET] = g_param_spec_double ("jet", NULL, "m of armour steel that its jet goes through", 0.0, 2.0, 0.0, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
 	/**
 	 * LrgAirChargeComponent:explosive:

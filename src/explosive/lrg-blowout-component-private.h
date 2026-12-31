@@ -16,4 +16,8 @@ G_BEGIN_DECLS
 G_GNUC_INTERNAL gboolean _lrg_blowout_component_describe (LrgBlowoutComponent *self,
                                                           LrgSnuffFire        *out);
 
+/* @kg of water hit its steel in this step. */
+G_GNUC_INTERNAL void     _lrg_blowout_component_wet      (LrgBlowoutComponent *self,
+                                                          gdouble              kg);
+
 G_END_DECLS

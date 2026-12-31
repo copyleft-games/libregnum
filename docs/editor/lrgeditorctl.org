@@ -412,6 +412,20 @@ Fire ([[file:fire.org][Fire]]; parameters in the [[file:ipc-protocol.org::#ipc-f
 | =fire run [NODE] [seconds=N] [every=N] [--wait]= | =fire.run= |
 | =fire problems [NODE]= | =fire.problems= |
 
+*** Explosives
+:PROPERTIES:
+:CUSTOM_ID: verbs-blast
+:END:
+Explosives ([[file:explosives.org][Explosives]]; parameters in the [[file:ipc-protocol.org::#ipc-blast][IPC protocol]]). Since 0.55.
+
+| Command | Method |
+|---------+--------|
+| =blast list= | =blast.list= |
+| =blast info [NODE] [mass=KG] [explosive=NAME] [casing=NAME] [on_ground=on]= | =blast.info= |
+| =blast give THING [--node NODE]= | =blast.give= |
+| =blast run [NODE] [burns=N] [throw=[X,Y,Z]] [seconds=N] [--wait]= | =blast.run= |
+| =blast problems [NODE]= | =blast.problems= |
+
 *** Foot
 :PROPERTIES:
 :CUSTOM_ID: verbs-foot

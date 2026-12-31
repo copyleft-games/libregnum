@@ -798,6 +798,8 @@ PUBLIC_HEADERS := \
 	src/explosive/lrg-smoke-component.h \
 	src/explosive/lrg-grenade-component.h \
 	src/explosive/lrg-blowout-component.h \
+	src/explosive/lrg-quench.h \
+	src/explosive/lrg-sprayer-component.h \
 	src/flame/lrg-flame-sound.h \
 	src/firearm/lrg-cartridge.h \
 	src/firearm/lrg-trajectory.h \
@@ -2277,6 +2279,8 @@ SOURCES := \
 	src/explosive/lrg-casing-level.c \
 	src/explosive/lrg-grenade-component.c \
 	src/explosive/lrg-blowout-component.c \
+	src/explosive/lrg-quench.c \
+	src/explosive/lrg-sprayer-component.c \
 	src/flame/lrg-flame-sound.c \
 	src/firearm/lrg-cartridge.c \
 	src/firearm/lrg-cartridge-mesh.c \
@@ -3209,6 +3213,8 @@ SOURCES += \
 	src/editor/lrg-editor-firearm.c \
 	src/editor/lrg-editor-fire.c \
 	src/editor/lrg-editor-fire-run.c \
+	src/editor/lrg-editor-blast.c \
+	src/editor/lrg-editor-blast-run.c \
 	src/editor/lrg-editor-foot.c \
 	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-drivers.c \
@@ -3313,6 +3319,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-weight-panel.h \
 	src/editor/ui/lrg-editor-firearm-panel.h \
 	src/editor/ui/lrg-editor-fire-panel.h \
+	src/editor/ui/lrg-editor-explosives-panel.h \
 	src/editor/ui/lrg-editor-foot-panel.h \
 	src/editor/ui/lrg-editor-bench-panel.h \
 	src/editor/ui/lrg-editor-hair-panel.h \
@@ -3393,6 +3400,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-firearm-panel.c \
 	src/editor/ui/lrg-editor-fire-panel.c \
+	src/editor/ui/lrg-editor-explosives-panel.c \
 	src/editor/ui/lrg-editor-foot-panel.c \
 	src/editor/ui/lrg-editor-bench-panel.c \
 	src/editor/ui/lrg-editor-hair-panel.c \

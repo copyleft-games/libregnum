@@ -322,6 +322,7 @@ TEST_SOURCES := \
 	test-flame-room.c \
 	test-snuff.c \
 	test-explosives.c \
+	test-quench.c \
 	test-flame-level.c \
 	test-aim.c \
 	test-effort.c \
@@ -683,6 +684,7 @@ TEST_SOURCES := \
 	test-editor-app-vehicle.c \
 	test-editor-app-firearm.c \
 	test-editor-app-fire.c \
+	test-editor-app-blast.c \
 	test-editor-app-foot.c \
 	test-editor-app-ground.c \
 	test-editor-app-life.c \

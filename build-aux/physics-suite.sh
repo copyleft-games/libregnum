@@ -562,6 +562,8 @@ test-flame-room /flame-room/flashover
 test-snuff /snuff/charge
 test-explosives /explosives/casing
 test-explosives /explosives/blowout
+test-quench /quench/cribs
+test-quench /quench/liquids
 test-wound /wound/gelatine
 test-wound /wound/before
 test-blood /blood/drops

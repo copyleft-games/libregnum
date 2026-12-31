@@ -680,6 +680,7 @@ Docs: `docs/modules/firearm/projectiles.org`, `docs/modules/substance/gelatin.or
 - Threads of bullets are drawn into smoke by `lrg-smoke-threads.c`, for both solvers. A hole in thick smoke is seen only because its inside is shaded.
 - Lamps of the engine do not fall off by the square: `shine` of large fires by day is 0.1.
 - A test level needs `shapes` on its floor (grenades), and a floor at all (else waves go under walls).
+- Editor: `src/editor/lrg-editor-blast.c`, `-blast-run.c` (a job, as that of fire: what a blast needs goes into `stays[]` there), panel `src/editor/ui/lrg-editor-explosives-panel.c`, test `test-editor-app-blast`. What a `grenade3d` puts on its entity is written down again in `fill_grenade()`; the rings are in `draw_blast()` of `lrg-editor-air.c`.
 
 ### Firearms (0.52)
 

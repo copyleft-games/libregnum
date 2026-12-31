@@ -14,6 +14,7 @@
 #include <glib-object.h>
 
 #include "../lrg-version.h"
+#include "../substance/lrg-failure.h"
 
 G_BEGIN_DECLS
 
@@ -140,5 +141,23 @@ guint lrg_casing_break (const LrgCasing *self,
                         LrgFragment     *out,
                         guint            n_out,
                         guint           *out_all);
+
+/**
+ * lrg_casing_init_jet:
+ * @load: (out caller-allocates): what flies
+ * @steel: m of armour steel that it goes through; 0.001 to 2
+ *
+ * What a shaped charge throws, for a game: how deep it gets is said, not worked out from the
+ * charge.  It is a slug that never breaks, just as heavy as the law for bullets needs for that
+ * depth; in all else it goes as deep as that law says.  A real jet is thinner and faster and leaves
+ * a narrower hole.
+ *
+ * Returns: %FALSE for a depth that cannot be, or when `armour-steel` is not in the library
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_casing_init_jet (LrgLoad *load,
+                              gdouble  steel);
 
 G_END_DECLS

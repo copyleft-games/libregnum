@@ -62,6 +62,7 @@ typedef struct
 	gfloat             gust_left;    /* s */
 	gdouble            bursts;       /* kg/s of gas that a charge gives */
 	gfloat             burst_left;   /* s */
+	gfloat             age;          /* s, of a burst */
 	gfloat             burst_at[3];
 	gfloat             burst_wide;
 	gboolean           is_burst;
@@ -1152,6 +1153,14 @@ _lrg_flame_level_step (FlameLevel *self,
 		}
 		if (box->now > 0.0)
 			lrg_flame_set_lit (box->flame, box->burning || box->is_burst);
+		if (box->is_burst)
+		{
+			/* What a charge leaves starts at 3000 K and more, but a cell holds 2100 at the most.
+			 * So a young ball is drawn as much brighter as eyes would see it, which is white; it
+			 * is as cool as its cells after a tenth of a second (a guess). */
+			box->age += dt;
+			lrg_flame_set_look (box->flame, 1.0f + 14.0f * expf (-box->age / 0.035f), 0.7f, 96);
+		}
 		lrg_flame_step (box->flame, dt);
 		shine (self, box, dt);
 		crackle (self, box, wind, dt);

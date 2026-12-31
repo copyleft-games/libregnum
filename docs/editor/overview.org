@@ -115,6 +115,7 @@ The window is an =LrgEditorWindow=: an =LrgMenuBar= (File, Edit, Create, Node, V
 | Life | right (tab beside Power) | What each creature needs, notices and does, and why; places, regions, the time of day, what is wrong (0.43) | [[file:life.org::#editor-life-panel][Life panel]] |
 | Firearms | bottom (tab beside On Foot) | Which gun a node is, its pressure curve, the way of its bullet, a series on the bench, and what it does while the level plays (0.52) | [[file:firearms.org][Firearms]] |
 | Fire | bottom (tab beside Firearms) | What burns in the level and what lights it, what happens when it is lit: rooms, panes and flashover over time, and what is wrong (0.54) | [[file:fire.org][Fire]] |
+| Explosives | bottom (tab beside Fire) | Charges, grenades, smoke and wells: how far they get, which fires they put out, what happens when one goes off, and what is wrong (0.55) | [[file:explosives.org][Explosives]] |
 | On Foot | bottom (tab beside Weight) | What somebody wears, the sole from below, how it sinks, holds and sounds on each ground, and what the feet do while the level plays (0.51) | [[file:on-foot.org][On Foot]] |
 | Vehicle | right (tab beside Life) | What the file of a vehicle says, which systems are simulated, curves of its engine, graphs while it drives, what is wrong (0.46) | [[file:vehicles.org::#editor-vehicles-panel][Vehicle panel]] |
 | Ground | right (tab beside Terrain) | Brushes that shape ground that gives, what lies under the pointer, charges and wheels that leave nothing, masses and cost, what is wrong (0.47) | [[file:ground.org::#editor-ground-panel][Ground panel]] |
@@ -307,6 +308,7 @@ The Fedora packages the application needs beyond the base build are listed in [[
 - [[file:power.org][Power in the Editor]]: the Power panel, its overlays and its cable tool, Create > Electricity and Machines, presets, =power.*= IPC
 - [[file:firearms.org][Firearms in the Editor]]: the panel Firearms with its bench, =firearm.*= IPC
 - [[file:fire.org][Fire in the Editor]]: the panel Fire, what happens when something is lit, =fire.*= IPC
+- [[file:explosives.org][Explosives in the Editor]]: the panel Explosives, what happens when something is set off, =blast.*= IPC
 - [[file:on-foot.org][People on Foot in the Editor]]: the panel On Foot, =foot.*= IPC
 - [[file:vehicles.org][Vehicles in the Editor]]: the Vehicle panel and its lines, Create > Vehicles, presets, =vehicle.*= IPC
 - [[file:ground.org][Ground in the Editor]]: the Ground panel and its brush, Create > Ground, the =.rground= file, dry runs, =ground.*= IPC
