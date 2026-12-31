@@ -1,0 +1,48 @@
+/* lrg-air-gun-component-private.h - a gun that something else works
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#pragma once
+
+#include "lrg-air-gun-component.h"
+#include "../firearm/lrg-trajectory.h"
+
+G_BEGIN_DECLS
+
+/* One round out of the muzzle. */
+typedef struct
+{
+	LrgTrajectoryBody body;       /* of one of its bullets */
+	gdouble           speed;      /* m/s */
+	guint             pellets;
+	gdouble           spread;     /* radians: the farthest from the middle */
+	gdouble           up;         /* radians that the barrel looks above and to the left of the line */
+	gdouble           left;
+	gdouble           twist;      /* m for a turn */
+	gboolean          flies;      /* in time: it falls and drifts; else straight and at once */
+} AirGunRound;
+
+/* A bullet on its way. */
+typedef struct
+{
+	LrgTrajectory now;
+	gfloat        was[3];         /* where it was a step ago */
+	gboolean      glows;          /* its tracer burns */
+} AirGunFlying;
+
+/* It fires only when it is told to, and throws no cases out. */
+G_GNUC_INTERNAL void     _lrg_air_gun_component_set_driven (LrgAirGunComponent *self,
+                                                            gboolean            driven);
+/* Fires @round at @time of the level; the muzzle is where its entity is.  FALSE: the level,
+ * or the gun, went away over it. */
+G_GNUC_INTERNAL gboolean _lrg_air_gun_component_shoot      (LrgAirGunComponent *self,
+                                                            const AirGunRound  *round,
+                                                            gdouble             time);
+G_GNUC_INTERNAL guint    _lrg_air_gun_component_get_flying (LrgAirGunComponent *self,
+                                                            guint               index,
+                                                            AirGunFlying       *out);
+
+G_END_DECLS

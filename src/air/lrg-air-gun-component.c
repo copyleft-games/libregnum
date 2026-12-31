@@ -26,6 +26,7 @@
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-destruction-world.h"
+#include "lrg-air-gun-component-private.h"
 #include "lrg-air-net-private.h"
 #include "lrg-air-save-private.h"
 #include "../substance/lrg-failure-component.h"
@@ -83,6 +84,9 @@ struct _LrgAirGunComponent
 	LrgBallistics  *rules;           /* of @rules_in, as they were at @rules_of; or NULL */
 	guint           rules_of;
 	LrgWorld3D     *rules_in;        /* weak */
+	gboolean        driven;          /* by a firearm3d: that has the trigger and the cases */
+	const AirGunRound *round;        /* while it fires one of that */
+	GArray         *flying;          /* Flying, or NULL */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirGunComponent, lrg_air_gun_component, LRG_TYPE_COMPONENT)
@@ -418,8 +422,22 @@ typedef struct
 	guint     bounces;
 	gboolean  whole;           /* not a fragment */
 	gboolean  heard;
+	gboolean  ended;           /* it lies somewhere, or is in something */
 } Shot;
 
+/* One that takes its time. */
+typedef struct
+{
+	Shot              shot;
+	LrgTrajectoryBody body;
+	LrgTrajectory     now;
+	gfloat            was[3];
+	gdouble           left;    /* m */
+	guint             shooter; /* a body that it does not meet at first */
+	gboolean          glows;
+} Flying;
+
+#define MOST_FLYING (512u)     /* of one gun, with their fragments */
 #define MOST_LEGS (64u)        /* of all that one bullet becomes */
 #define WATER_DRAG (0.35)      /* of a bullet in water, by the area it shows (a pistol bullet's nose) */
 
@@ -606,6 +624,7 @@ let_fly (LrgAirGunComponent  *self,
 	const guint       most = (guint) lrg_ballistics_get_constant (rules, "bounces");
 	const gboolean    guest = _lrg_air_net_is_guest (world);
 	Shot              shot = g_array_index (shots, Shot, index);
+	gboolean          flown = FALSE;             /* as far as it was to, with nothing in the way */
 	guint             hits = 0;
 	guint             behind_it = G_MAXUINT;     /* it has just come through this body */
 
@@ -626,6 +645,7 @@ let_fly (LrgAirGunComponent  *self,
 		gdouble                 normal[3];
 		gdouble                 along = 0.0;
 		gdouble                 radius = 0.0;
+		gdouble                 gone = 0.0;
 		gdouble                 wet;
 		gdouble                 into;
 		gdouble                 thick = 0.0;
@@ -640,7 +660,10 @@ let_fly (LrgAirGunComponent  *self,
 		/* until it is too slow, were it to fly nose first */
 		shot.left = MIN (shot.left, shot.reach * log (shot.flight.load.speed / SLOWEST));
 		if (!(shot.left > 1e-3))
+		{
+			flown = TRUE;
 			break;
+		}
 		met = cast (world, physics, shot.from, d, shot.left, shot.whole && hits == 0 ? shooter : G_MAXUINT, &hit);
 		hits++;
 		/* the physics has bodies of 2 mm and more; what is thinner has one that is thicker
@@ -700,8 +723,9 @@ let_fly (LrgAirGunComponent  *self,
 				return FALSE;
 			if (index == 0 && *first == self->range)
 				*first = MIN (length, wet);
-			shot.time += lrg_flight_advance (&shot.flight, MIN (length, wet), shot.reach, LRG_FLIGHT_AIR, rules);
-			shot.left -= MIN (length, wet);
+			gone = MIN (length, wet);
+			shot.time += lrg_flight_advance (&shot.flight, gone, shot.reach, LRG_FLIGHT_AIR, rules);
+			shot.left -= gone;
 			if (!(shot.flight.load.speed > SLOWEST))
 				break;
 		}
@@ -754,7 +778,12 @@ let_fly (LrgAirGunComponent  *self,
 			continue;
 		}
 		if (!met)
+		{
+			flown = TRUE;
+			for (k = 0; k < 3; k++)
+				shot.from[k] += d[k] * (gfloat) gone;
 			break;
+		}
 
 		lrg_flight_make_load (&shot.flight, &load);
 		before = load;
@@ -989,6 +1018,9 @@ let_fly (LrgAirGunComponent  *self,
 				whine (bus, &blow, &shot.flight, rules, shot.from, shot.time);
 		}
 	}
+	/* for who lets it fly on from here */
+	shot.ended = !flown || !(shot.flight.load.speed > SLOWEST);
+	g_array_index (shots, Shot, index) = shot;
 	return still_there (self, world, entity);
 }
 
@@ -1010,6 +1042,20 @@ rules_for (LrgAirGunComponent *self,
 		g_set_weak_pointer (&self->rules_in, world);
 	}
 	return lrg_ballistics_is_on (self->rules) ? self->rules : NULL;
+}
+
+/* Bullets that take their time keep their balance too, whether the part is on or not. */
+static const LrgBallistics *
+rules_anyway (LrgAirGunComponent *self,
+              LrgWorld3D         *world)
+{
+	if (rules_for (self, world) == NULL && self->rules == NULL)
+	{
+		self->rules = lrg_ballistics_new_for (G_OBJECT (world));
+		self->rules_of = lrg_substance_parts_get_generation ();
+		g_set_weak_pointer (&self->rules_in, world);
+	}
+	return self->rules;
 }
 
 /* fly() with the part on */
@@ -1085,6 +1131,38 @@ fly (LrgAirGunComponent *self,
 	/* a blank */
 	if (v < 1.0)
 		return 0.0;
+	if (self->round != NULL && self->round->flies)
+	{
+		Flying one;
+
+		memset (&one, 0, sizeof one);
+		one.body = self->round->body;
+		one.shot.whole = TRUE;
+		one.shot.heard = heard;
+		one.shot.time = time;
+		one.left = self->range;
+		one.shooter = shooter;
+		memcpy (one.was, muzzle, sizeof one.was);
+		{
+			const gdouble way[3] = { direction[0], direction[1], direction[2] };
+			const gdouble at[3] = { muzzle[0], muzzle[1], muzzle[2] };
+			const gdouble velocity[3] = { v * way[0], v * way[1], v * way[2] };
+
+			lrg_trajectory_init (&one.now, &one.body, at, velocity, self->round->twist);
+			lrg_flight_init (&one.shot.flight, &load, way, self->round->twist, lrg_shot_profile_get (self->profile, "barrel-wear"), rules_anyway (self, world),
+			                 lrg_dsp_rng_next (&self->rng));
+		}
+		if (self->flying == NULL)
+			self->flying = g_array_new (FALSE, FALSE, sizeof (Flying));
+		if (self->flying->len < MOST_FLYING)
+			g_array_append_val (self->flying, one);
+		/* how far it is to the first thing, for its crack */
+		{
+			LrgRayHit hit;
+
+			return cast (world, physics, muzzle, direction, self->range, shooter, &hit) ? (gdouble) hit.fraction : self->range;
+		}
+	}
 	if (rules_for (self, world) != NULL)
 		return fly_balanced (self, world, entity, bus, self->rules, &load, muzzle, direction, time, shooter, heard);
 	memcpy (from, muzzle, sizeof from);
@@ -1278,6 +1356,147 @@ fly (LrgAirGunComponent *self,
 		}
 	}
 	return first;
+}
+
+/* Bullets that take their time go on for @step seconds, through all that a bullet meets.
+ * FALSE: the level, or the gun, went away over it. */
+static gboolean
+let_go_on (LrgAirGunComponent *self,
+           LrgWorld3D         *world,
+           LrgEntity3D        *entity,
+           gdouble             time,
+           gdouble             step)
+{
+	LrgAirSoundBus      *bus = lrg_air_sound_bus_get (world);
+	LrgAirFlowComponent *flow = lrg_air_flow_component_find (world);
+	const LrgBallistics *rules = rules_anyway (self, world);
+	const guint          n = self->flying->len;
+	guint                i;
+
+	for (i = 0; i < n; i++)
+	{
+		g_autoptr(GArray) shots = NULL;
+		Flying            one = g_array_index (self->flying, Flying, i);
+		LrgTrajectoryAir  air;
+		LrgTrajectory     then = one.now;
+		const gdouble     begins = MAX (time - step, one.shot.time);
+		gdouble           way[3];
+		gdouble           far = 0.0;
+		gdouble           first = self->range;
+		guint             legs = 0;
+		guint             k;
+
+		if (one.shot.ended || !(time - begins > 1e-9))
+			continue;
+		lrg_trajectory_air_init (&air);
+		if (flow != NULL)
+		{
+			const gfloat at[3] = { (gfloat) one.now.position[0], (gfloat) one.now.position[1], (gfloat) one.now.position[2] };
+			gfloat       wind[3] = { 0.0f, 0.0f, 0.0f };
+
+			if (lrg_air_flow_component_get_flow (flow) != NULL)
+				lrg_air_flow_get_velocity (at, wind, lrg_air_flow_component_get_flow (flow));
+			for (k = 0; k < 3; k++)
+				air.wind[k] = (gdouble) wind[k];
+		}
+		one.glows = lrg_trajectory_step (&then, &one.body, &air, time - begins);
+		for (k = 0; k < 3; k++)
+		{
+			one.was[k] = (gfloat) one.now.position[k];
+			way[k] = then.position[k] - one.now.position[k];
+			far += way[k] * way[k];
+		}
+		far = sqrt (far);
+		if (!(far > 1e-6))
+		{
+			one.shot.ended = TRUE;
+			g_array_index (self->flying, Flying, i) = one;
+			continue;
+		}
+		for (k = 0; k < 3; k++)
+		{
+			way[k] /= far;
+			/* its nose goes the way that it goes */
+			one.shot.flight.axis[k] += way[k] - one.shot.flight.way[k];
+			one.shot.flight.way[k] = way[k];
+			one.shot.from[k] = one.was[k];
+		}
+		{
+			const gdouble size = sqrt (one.shot.flight.axis[0] * one.shot.flight.axis[0] + one.shot.flight.axis[1] * one.shot.flight.axis[1] + one.shot.flight.axis[2] * one.shot.flight.axis[2]);
+
+			for (k = 0; k < 3; k++)
+				one.shot.flight.axis[k] = size > 1e-6 ? one.shot.flight.axis[k] / size : way[k];
+		}
+		one.shot.flight.load.speed = sqrt (then.velocity[0] * then.velocity[0] + then.velocity[1] * then.velocity[1] + then.velocity[2] * then.velocity[2]);
+		one.shot.time = begins;
+		/* what the air takes is in the trajectory already */
+		one.shot.reach = 1e9;
+		one.shot.left = far;
+		one.left -= far;
+		shots = g_array_new (FALSE, FALSE, sizeof (Shot));
+		g_array_append_val (shots, one.shot);
+		{
+			const gdouble before = one.shot.flight.load.speed;
+			const guint   bounces = one.shot.bounces;
+			const gdouble mass = one.shot.flight.load.mass;
+
+			if (!let_fly (self, world, entity, bus, rules, shots, 0, one.now.time <= 0.0 ? one.shooter : G_MAXUINT, &legs, &first))
+				return FALSE;
+			/* a handler may have taken all of them away */
+			if (self->flying == NULL || i >= self->flying->len)
+				return TRUE;
+			one.shot = g_array_index (shots, Shot, 0);
+			one.now = then;
+			if (one.shot.flight.load.speed != before || one.shot.bounces != bounces || one.shot.flight.load.mass != mass)
+				/* it met something: on from there */
+				for (k = 0; k < 3; k++)
+				{
+					one.now.position[k] = (gdouble) one.shot.from[k];
+					one.now.velocity[k] = one.shot.flight.way[k] * one.shot.flight.load.speed;
+				}
+			if (one.shot.flight.load.mass != mass)
+			{
+				one.body.mass = one.now.mass = one.shot.flight.load.mass;
+				one.body.coefficient = 0.0;
+				one.body.diameter = MAX (one.shot.flight.load.diameter, 1e-4);
+				one.body.curve = LRG_DRAG_CURVE_ROUGH;
+			}
+		}
+		one.shot.time = time;
+		one.shot.ended = one.shot.ended || !(one.left > 0.0) || one.now.position[1] < -1e4;
+		g_array_index (self->flying, Flying, i) = one;
+		/* its fragments fly on by themselves */
+		for (k = 1; k < shots->len && self->flying->len < MOST_FLYING; k++)
+		{
+			Flying        piece = one;
+			const Shot   *shot = &g_array_index (shots, Shot, k);
+			const gdouble at[3] = { shot->from[0], shot->from[1], shot->from[2] };
+			gdouble       velocity[3];
+			guint         c;
+
+			piece.shot = *shot;
+			piece.shot.ended = FALSE;
+			piece.shot.time = time;
+			piece.body.mass = shot->flight.load.mass;
+			piece.body.diameter = MAX (shot->flight.load.diameter, 1e-4);
+			piece.body.length = 0.0;
+			piece.body.curve = LRG_DRAG_CURVE_ROUGH;
+			piece.body.coefficient = 0.0;
+			piece.body.tracer = 0.0;
+			piece.glows = FALSE;
+			for (c = 0; c < 3; c++)
+				velocity[c] = shot->flight.way[c] * shot->flight.load.speed;
+			lrg_trajectory_init (&piece.now, &piece.body, at, velocity, 0.0);
+			/* not the muzzle any more */
+			piece.now.time = 1e-6;
+			piece.left = MIN (one.left, 200.0);
+			g_array_append_val (self->flying, piece);
+		}
+	}
+	for (i = self->flying->len; i > 0; i--)
+		if (g_array_index (self->flying, Flying, i - 1u).shot.ended)
+			g_array_remove_index_fast (self->flying, i - 1u);
+	return TRUE;
 }
 
 static void
@@ -1542,7 +1761,12 @@ shoot (LrgAirGunComponent *self,
 		gdouble flown;
 
 		for (k = 0; k < 3; k++)
+		{
 			d[k] = ahead[k] + (gfloat) (tan (r) * cos (a)) * right[k] + (gfloat) (tan (r) * sin (a)) * up[k];
+			/* where the barrel looks beside the line of the muzzle */
+			if (self->round != NULL)
+				d[k] += (gfloat) tan (self->round->up) * up[k] - (gfloat) tan (self->round->left) * right[k];
+		}
 		if (!make_unit (d))
 			return;      /* scaled to nothing: it points nowhere */
 		/* a load of shot hits as one: three of its sounds are enough */
@@ -1561,7 +1785,8 @@ shoot (LrgAirGunComponent *self,
 		return;
 
 	show_flash (self, entity, time);
-	eject (self, world, entity);
+	if (!self->driven)
+		eject (self, world, entity);
 	{
 		LrgAirFlowComponent *air = lrg_air_flow_component_find (world);
 		const gdouble        v = lrg_shot_profile_get (self->profile, "bullet-speed");
@@ -1624,6 +1849,8 @@ lrg_air_gun_component_fixed_update (LrgComponent *component,
 		self->ready = TRUE;
 	}
 	time = lrg_world3d_get_fixed_time (world);
+	if (self->flying != NULL && self->flying->len > 0 && !let_go_on (self, world, entity, time, (gdouble) step))
+		return;
 	introduce_casings (self, world);
 	lift_casings (self, world);
 	/* a clock that began anew: another level, or the same once more */
@@ -1657,7 +1884,7 @@ lrg_air_gun_component_fixed_update (LrgComponent *component,
 	}
 	if (self->trigger && self->next < time)
 		self->next = time;
-	while (self->trigger && self->next < time + step)
+	while (self->trigger && !self->driven && self->next < time + step)
 	{
 		if (self->rounds == 0)
 		{
@@ -1709,6 +1936,7 @@ lrg_air_gun_component_world_exited (LrgComponent *component,
 		lrg_entity3d_set_visible (LRG_AIR_GUN_COMPONENT (component)->flash_entity, FALSE);
 	}
 	g_queue_clear_full (&LRG_AIR_GUN_COMPONENT (component)->casings, (GDestroyNotify) free_casing);
+	g_clear_pointer (&LRG_AIR_GUN_COMPONENT (component)->flying, g_array_unref);
 }
 
 static void
@@ -1720,6 +1948,7 @@ lrg_air_gun_component_finalize (GObject *object)
 	g_clear_weak_pointer (&self->rules_in);
 	g_queue_clear_full (&self->casings, (GDestroyNotify) free_casing);
 	g_clear_object (&self->flash_entity);
+	g_clear_pointer (&self->flying, g_array_unref);
 	g_clear_object (&self->profile);
 	g_free (self->preset);
 	g_free (self->file);
@@ -2118,4 +2347,59 @@ _lrg_air_gun_component_set_state (LrgAirGunComponent *self,
 	self->count = state->count;
 	self->first_shot = state->first;
 	self->rng = state->luck;
+}
+
+void
+_lrg_air_gun_component_set_driven (LrgAirGunComponent *self,
+                                   gboolean            driven)
+{
+	self->driven = driven;
+	if (driven)
+		self->trigger = FALSE;
+}
+
+gboolean
+_lrg_air_gun_component_shoot (LrgAirGunComponent *self,
+                              const AirGunRound  *round,
+                              gdouble             time)
+{
+	LrgEntity3D                  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D                   *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
+	g_autoptr(LrgAirGunComponent) keep = g_object_ref (self);
+	g_autoptr(LrgEntity3D)        keep_entity = NULL;
+	g_autoptr(LrgWorld3D)         keep_world = NULL;
+
+	if (world == NULL)
+		return FALSE;
+	keep_entity = g_object_ref (entity);
+	keep_world = g_object_ref (world);
+	load_profile (self);
+	/* sound, blows and holes go by what really comes out */
+	lrg_shot_profile_set (self->profile, "bullet-speed", round->speed);
+	lrg_shot_profile_set (self->profile, "bullet-mass", round->body.mass * 1e3);
+	lrg_shot_profile_set (self->profile, "bullet-diameter", round->body.diameter * 1e3);
+	lrg_shot_profile_set (self->profile, "pellets", round->pellets);
+	lrg_shot_profile_set (self->profile, "spread", round->spread * 180.0 / G_PI);
+	self->round = round;
+	shoot (self, world, entity, time, NULL);
+	self->round = NULL;
+	return still_there (self, world, entity);
+}
+
+guint
+_lrg_air_gun_component_get_flying (LrgAirGunComponent *self,
+                                   guint               index,
+                                   AirGunFlying       *out)
+{
+	const guint n = self->flying != NULL ? self->flying->len : 0u;
+
+	if (out != NULL && index < n)
+	{
+		const Flying *one = &g_array_index (self->flying, Flying, index);
+
+		out->now = one->now;
+		out->glows = one->glows;
+		memcpy (out->was, one->was, sizeof out->was);
+	}
+	return n;
 }
