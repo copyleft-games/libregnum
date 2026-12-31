@@ -165,14 +165,14 @@ heat_of (gdouble watts)
 	return watts >= 1e6 ? g_strdup_printf ("%.1f MW", 1e-6 * watts) : watts >= 1e3 ? g_strdup_printf ("%.0f kW", 1e-3 * watts) : g_strdup_printf ("%.0f W", watts);
 }
 
-static void tell (Run         *run,
+static void say (Run         *run,
                   const gchar *kind,
                   const gchar *guid,
                   const gchar *format,
                   ...) G_GNUC_PRINTF (4, 5);
 
 static void
-tell (Run         *run,
+say (Run         *run,
       const gchar *kind,
       const gchar *guid,
       const gchar *format,
@@ -342,9 +342,9 @@ on_caught (LrgFlameComponent *flame,
 	if (thing == NULL)
 		return;
 	if (thing->was == LRG_BURN_PHASE_STARVED)
-		tell (run, "flared", thing->guid, "%s has air again and burns on", thing->name);
+		say (run, "flared", thing->guid, "%s has air again and burns on", thing->name);
 	else
-		tell (run, "caught", thing->guid, "%s catches fire", thing->name);
+		say (run, "caught", thing->guid, "%s catches fire", thing->name);
 	if (isnan (thing->caught))
 		thing->caught = run->time;
 	thing->was = LRG_BURN_PHASE_BURNING;
@@ -363,12 +363,12 @@ on_out (LrgFlameComponent *flame,
 	if (burnt)
 	{
 		thing->burnt_out = run->time;
-		tell (run, "burnt-out", thing->guid, "%s is burnt out", thing->name);
+		say (run, "burnt-out", thing->guid, "%s is burnt out", thing->name);
 		return;
 	}
 	if (isnan (thing->starved))
 		thing->starved = run->time;
-	tell (run, "starved", thing->guid, "%s has no air left for flames and glows", thing->name);
+	say (run, "starved", thing->guid, "%s has no air left for flames and glows", thing->name);
 }
 
 static void
@@ -386,7 +386,7 @@ on_broke (LrgAirPaneComponent *pane,
 		if (one->pane != pane)
 			continue;
 		one->broke = run->time;
-		tell (run, "broke", one->guid, "%s breaks", one->name);
+		say (run, "broke", one->guid, "%s breaks", one->name);
 	}
 }
 
@@ -453,14 +453,14 @@ light_up (Run *run)
 		if (thing->was != LRG_BURN_PHASE_BURNING)
 			continue;
 		thing->caught = 0.0;
-		tell (run, "lit", thing->guid, meant ? "%s is lit" : "%s burns from the start", thing->name);
+		say (run, "lit", thing->guid, meant ? "%s is lit" : "%s burns from the start", thing->name);
 	}
 	if (cells != NULL && lrg_entity3d_get_component (entity, LRG_TYPE_FLAME_COMPONENT) == NULL)
 	{
 		g_autofree gchar *name = name_of (entity);
 
 		g_object_set (cells, "lit", TRUE, NULL);
-		tell (run, "lit", run->light, "%s is lit", name);
+		say (run, "lit", run->light, "%s is lit", name);
 	}
 }
 
@@ -619,7 +619,7 @@ look_for_flashover (Run *run)
 		return;
 	run->flashover = run->time;
 	run->flashed = run->most_flux_on;
-	tell (run, "flashover", run->flashed->guid, "Flashover: 20 kW/m2 of smoke on %s", run->flashed->name);
+	say (run, "flashover", run->flashed->guid, "Flashover: 20 kW/m2 of smoke on %s", run->flashed->name);
 }
 
 /* Why there was no flashover */
