@@ -4141,6 +4141,14 @@ static const M67Verb m67_vehicle_verbs[] = {
 	{ "show", "vehicle.show", { "page", NULL }, NULL, { NULL }, FALSE },
 };
 
+/* foot list|info|wear|problems (0.51; the foot.* methods of lrg-editor-foot.c) */
+static const M67Verb m67_foot_verbs[] = {
+	{ "list", "foot.list", { NULL }, NULL, { NULL }, FALSE },
+	{ "info", "foot.info", { "node", NULL }, NULL, { NULL }, TRUE },
+	{ "wear", "foot.wear", { "footwear", NULL }, NULL, { NULL }, TRUE },
+	{ "problems", "foot.problems", { "node", NULL }, NULL, { NULL }, TRUE },
+};
+
 /* ground info|probe|problems|items|create|presets|preset|stroke|clear|try|drop|show (0.47; the
  * ground.* methods of lrg-editor-server-ground.c and the Ground panel) */
 static const M67Verb m67_ground_verbs[] = {
@@ -4306,6 +4314,7 @@ static const struct
 	{ "power", m67_power_verbs, G_N_ELEMENTS (m67_power_verbs) },
 	{ "life", m67_life_verbs, G_N_ELEMENTS (m67_life_verbs) },
 	{ "vehicle", m67_vehicle_verbs, G_N_ELEMENTS (m67_vehicle_verbs) },
+	{ "foot", m67_foot_verbs, G_N_ELEMENTS (m67_foot_verbs) },
 	{ "ground", m67_ground_verbs, G_N_ELEMENTS (m67_ground_verbs) },
 	{ "substance", m67_substance_verbs, G_N_ELEMENTS (m67_substance_verbs) },
 	{ "hair", m67_hair_verbs, G_N_ELEMENTS (m67_hair_verbs) },

@@ -1408,6 +1408,19 @@ Electricity and machines of the open level ([[file:power.org][Power]]). =power.s
 
 PART is ={name, kind, node?, from?, to?, control?, volts, amps, watts, closed}=, and where it applies =bears_amps= and =kelvin= (cables), =astray= (amperes that do not come back), =level= (batteries, 0 to 1), =broken= and =harm=.
 
+** Foot methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-foot
+:END:
+Who walks on planted feet ([[file:on-foot.org][People on foot]]). A node may be left out when it is selected or the only one.
+
+| Method | Parameters | Result |
+|--------+------------+--------|
+| =foot.list= |  | ={in_level: [{node, name, footwear}], footwear: [KIND]}= |
+| =foot.info= | =node?=, or =footwear?= (a kind, a name, a file) | ={footwear, mass, length, width, tread_depth, hardness, shoe_mass, touches_cm2, grounds: [{ground, sinks_mm?, holds, walk_db, sneak_db, walk_watts}]}=; no =sinks_mm= on hard floors |
+| =foot.wear= | =footwear=, =node?= | ={node, footwear}=; adds a =walker3d= to who has none |
+| =foot.problems= | =node?= (without it all) | ={findings: [{severity, kind, text, node}]}=, the worst first |
+
 ** Vehicle methods
 :PROPERTIES:
 :CUSTOM_ID: ipc-vehicle

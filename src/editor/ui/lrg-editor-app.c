@@ -42,6 +42,7 @@
 #include "lrg-editor-vehicle-panel.h"
 #include "lrg-editor-materials-panel.h"
 #include "lrg-editor-weight-panel.h"
+#include "lrg-editor-foot-panel.h"
 #include "lrg-editor-bench-panel.h"
 #include "lrg-editor-hair-panel-private.h"
 #include "../../substance/lrg-substance-private.h"
@@ -296,6 +297,7 @@ create_panels (LrgEditorApp *self)
 	make_panel (self, LRG_EDITOR_POWER_PANEL_ID, "Power", "gear", LRG_WIDGET (lrg_editor_power_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_LIFE_PANEL_ID, "Life", "clock", LRG_WIDGET (lrg_editor_life_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_VEHICLE_PANEL_ID, "Vehicle", "gear", LRG_WIDGET (lrg_editor_vehicle_panel_new (self)), TRUE);
+	make_panel (self, LRG_EDITOR_FOOT_PANEL_ID, "On Foot", "user", LRG_WIDGET (lrg_editor_foot_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_GROUND_PANEL_ID, "Ground", "edit", LRG_WIDGET (lrg_editor_ground_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_MATERIALS_PANEL_ID, "Materials", "list", LRG_WIDGET (lrg_editor_materials_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_WEIGHT_PANEL_ID, "Weight", "download", LRG_WIDGET (lrg_editor_weight_panel_new (self)), TRUE);
@@ -382,6 +384,7 @@ dock_default (LrgEditorApp *self,
 		{ "ground", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "materials", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "weight", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
+		{ "foot", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "bench", "viewport", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "hair", "viewport", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "sources", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
@@ -423,7 +426,7 @@ editor_app_reset_layout (LrgEditorApp *self)
 		"viewport", "hierarchy", "inspector", "assets", "console", "problems", "history",
 		"timeline", "sequencer", "profiler", "frame", "code", "debug", "memory", "network",
 		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "voxels", "sculpt", "destruction", "render",
-		"air", "power", "life", "vehicle", "ground", "materials", "weight", "bench", "hair", "sources",
+		"air", "power", "life", "vehicle", "foot", "ground", "materials", "weight", "bench", "hair", "sources",
 		"inspector-2", "vcs", "game-view", "scenes", NULL
 	};
 	LrgDockArea   *dock = lrg_editor_window_get_dock (self->window);

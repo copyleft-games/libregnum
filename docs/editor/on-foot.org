@@ -1,0 +1,51 @@
+#+title: People on Foot in the Editor
+#+description: The panel On Foot: footwear, what a sole does on each ground, what will not work, and the feet while the level plays
+#+authors: Zach Podbielniak
+#+categories: libregnum editor
+#+created: 2026-12-30T23:40:00-05:00
+#+updated: 2026-12-30T23:40:00-05:00
+#+version: 0.51
+
+* People on foot in the editor
+:PROPERTIES:
+:CUSTOM_ID: editor-foot
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:overview.org][Editor]]* > People on foot
+#+end_quote
+
+The panel *On Foot* (bottom, a tab beside Weight; =foot.show-panel= in the palette) is about [[file:../modules/foot/walker.org][=walker3d=]]: whose feet are planted, slip, sink, leave prints and are heard.
+
+#+caption: Boots on somebody of 80 kg, in the dark theme
+[[file:images/on-foot.png]]
+
+- *Footwear.* Select somebody and click what they wear. A node without a =walker3d= gets one. One step to undo. Files of your own ([[file:../modules/foot/footwear.org::#footwear-files][=*.footwear.yaml=]], in the folder =footwear= of the project) are typed into =footwear= in the inspector.
+- *The sole* from below: dark touches a floor, pale is higher.
+- *The table* has a line for each ground: how deep the foot goes in, what it holds by the weight, how loud a walk at 1.3 m/s and a careful step are at 1 m, and what the walk costs. The numbers are for the =mass= of the walker, and a new, clean sole.
+- *Under it* stands what will not work. While the level plays it tells what the feet do: speed, slips, load, hold, what is on the soles, and pulse and breath where =effort= is on.
+
+** From outside
+:PROPERTIES:
+:CUSTOM_ID: editor-foot-cli
+:END:
+#+begin_src bash
+lrgeditorctl foot list                    # who walks, and the kinds of footwear
+lrgeditorctl foot info Sam                # a sole, and what it does on each ground
+lrgeditorctl foot info footwear=snowshoe  # without anybody
+lrgeditorctl foot wear boot --node Sam
+lrgeditorctl foot problems
+#+end_src
+
+The methods are in the [[file:ipc-protocol.org::#ipc-foot][IPC protocol]]; over MCP they are =foot_list=, =foot_info=, =foot_wear= and =foot_problems=.
+
+** What is found
+:PROPERTIES:
+:CUSTOM_ID: editor-foot-problems
+:END:
+| Kind | Severity | What |
+|------+----------+------|
+| =footwear= | error | the footwear cannot be read: they go barefoot |
+| =load= | error, warning | they carry all that they weigh, or more than eight tenths of themselves |
+| =four-legs= | error | a =gait3d= is there too, which walks on four |
+| =nobody= | info | no =person3d=: feet work, and no legs are seen |
+| =no-fall= | info | no =living3d=: a fall is only told |

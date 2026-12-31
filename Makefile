@@ -3141,6 +3141,7 @@ SOURCES += \
 	src/editor/lrg-editor-ground.c \
 	src/editor/lrg-editor-server-ground.c \
 	src/editor/lrg-editor-vehicle.c \
+	src/editor/lrg-editor-foot.c \
 	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-drivers.c \
 	src/editor/lrg-editor-server-vehicle.c \
@@ -3242,6 +3243,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-life-panel.h \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
+	src/editor/ui/lrg-editor-foot-panel.h \
 	src/editor/ui/lrg-editor-bench-panel.h \
 	src/editor/ui/lrg-editor-hair-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
@@ -3319,6 +3321,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-life-panel.c \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
+	src/editor/ui/lrg-editor-foot-panel.c \
 	src/editor/ui/lrg-editor-bench-panel.c \
 	src/editor/ui/lrg-editor-hair-panel.c \
 	src/editor/ui/lrg-editor-bench-plot.c \

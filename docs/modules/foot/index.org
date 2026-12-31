@@ -20,5 +20,6 @@
 - [[file:footsteps.org][Footsteps]]: =LrgFootstep=, the sound of a step from sole, ground and force
 - [[file:effort.org][Effort]]: what walking costs, and =LrgEffort=, who gets tired
 - [[file:scripting.org][Scripts]]: the same from Python, JavaScript and Lua
+- [[file:../../editor/on-foot.org][In the editor]]: the panel On Foot
 
 More comes with 0.51: [[file:../../epics/boots-bullets-fire.org][the plan]].
