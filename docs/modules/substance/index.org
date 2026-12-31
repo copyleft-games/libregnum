@@ -144,5 +144,8 @@ Off, each costs one comparison where it would be asked. On, by step of 1/60 s, a
 | =glass= | 20 to 30 us a step for a car, 45 kB |
 | =crumple= | nothing while it drives, 1.5 ms a step for a car that crashes |
 | =occupants= | nothing while it drives, 0.1 ms a step for each while it crashes |
+| =footing= | 4 us a step for each on a hard floor, 70 on soft ground, and up to 4 ms for a footprint |
+| =effort= | nothing to speak of |
+| =footsteps= | 1 to 2 ms for each step that is taken |
 
-The last ones, from =fuel= on, are the [[file:../automotive/systems.org][systems of a vehicle]].
+The last three are those of [[file:../foot/index.org][people on foot]], the ones from =fuel= to =occupants= the [[file:../automotive/systems.org][systems of a vehicle]].

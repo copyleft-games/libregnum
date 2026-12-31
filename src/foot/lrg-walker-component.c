@@ -614,7 +614,7 @@ void
 _lrg_foot_systems_know (void)
 {
 	lrg_substance_part_register (LRG_FOOT_SYSTEM_FOOTING, "people with a walker3d: feet are planted, slip, sink and leave prints; off: the animation has them");
-	lrg_substance_part_set_cost (LRG_FOOT_SYSTEM_FOOTING, "some us a step for each, and some ms for a footprint");
+	lrg_substance_part_set_cost (LRG_FOOT_SYSTEM_FOOTING, "4 us a step for each on a hard floor, 70 on soft ground, and up to 4 ms for a footprint");
 	lrg_substance_part_register (LRG_FOOT_SYSTEM_EFFORT, "people with a walker3d: who climbs, runs or carries gets tired; off: never");
 	lrg_substance_part_set_cost (LRG_FOOT_SYSTEM_EFFORT, "nothing to speak of");
 	lrg_substance_part_register (LRG_FOOT_SYSTEM_FOOTSTEPS, "people with a walker3d: steps sound by sole, ground and force; off: silent, the game plays its own");
