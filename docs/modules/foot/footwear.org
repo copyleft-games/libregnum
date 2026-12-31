@@ -87,26 +87,26 @@ Errors are =LRG_FOOTWEAR_ERROR_FILE= with the file and the key, and =LRG_FOOTWEA
 | =lrg_footwear_get_film()= | water goes into the grooves; what stays wets the floor. Give it to =LrgTouchSide.water= | a guess |
 | =lrg_footwear_get_friction()= | =grip= times the friction of rubber; points bite into ice | guesses |
 | =lrg_footwear_sink()= | each part of the sole bears by its own depth: first the lugs, then what is between them | Bekker |
-| =lrg_footwear_get_hold()= | lugs that are in the soil make it break within itself, over the area that is in it; a smooth sole slides at two thirds of the angle | Mohr and Coulomb; Janosi and Hanamoto |
+| =lrg_footwear_get_hold()= | lugs that are in the soil make it break within itself, over the area that is in it; a smooth sole slides at two thirds of the angle, and teeth of 0.6 mm bite half as well as deep ones | Mohr and Coulomb; Janosi and Hanamoto; the 0.6 mm are a guess |
 
 80 kg on one foot, beside the weight, after a long slip:
 
 | Soil | Boot | Tennis shoe | Dress shoe |
 |------+------+-------------+------------|
-| dry sand | 0.65 | 0.65 | 0.40 |
-| loam | 0.60 | 0.61 | 0.35 |
-| clay | 0.34 | 0.36 | 0.15 |
-| mud | 0.15 | 0.11 | 0.07 |
-| snow | 0.38 | 0.37 | 0.23 |
+| dry sand | 0.63 | 0.60 | 0.40 |
+| loam | 0.58 | 0.56 | 0.35 |
+| clay | 0.32 | 0.32 | 0.15 |
+| mud | 0.14 | 0.10 | 0.07 |
+| snow | 0.36 | 0.35 | 0.23 |
 
-*New and clean, a tennis shoe holds as well as a boot* in most of them: its tread is shallow, but it is all in. What makes the difference is =LrgSoleState=: grooves full of mud (=packed= 1) are none, and fine ones fill up first.
+*New and clean, a tennis shoe holds nearly as well as a boot* in most of them: its tread is shallow, but it is all in. What makes the difference is =LrgSoleState=: grooves full of mud (=packed= 1) are none, and fine ones fill up first.
 
 ** Limits and guesses
 :PROPERTIES:
 :CUSTOM_ID: footwear-limits
 :END:
 - The weight rests evenly on the sole. Heel first and pushing off with the toes comes with the stride.
-- The ground is flat, deep and of one soil here. Layers and slopes are the ground's business.
+- The ground is flat, deep and of one soil here. Layers and slopes come with [[file:stride.org][the stride]].
 - =stiffness=, =height= and =proof= are only stored so far; =hardness= makes [[file:footsteps.org][the sound]].
 - Points hold in ice from 3 mm on, with 0.7 of the weight: a guess.
 - Sizes are for a foot of 27 cm. For another, say =length= and =width=.

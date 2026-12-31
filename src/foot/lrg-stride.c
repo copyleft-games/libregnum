@@ -24,6 +24,7 @@
 
 #define G             (9.80665)
 #define STATE_VERSION (1u)
+#define REACHES       (0.015)   /* m that a sole has to go beyond a soil until what lies under it bears all; a guess */
 #define SLOW          (0.06)    /* m/s for a leg of 1 m: that is standing */
 #define RUNS          (0.5)     /* v2 / (g leg) where a walk goes over into a run (Alexander) */
 #define WALKS         (0.4)     /* and back */
@@ -47,6 +48,8 @@
 #define GIVES_MUD     (0.32)    /* of the mud on a sole stays on a hard floor with each step; a guess, a trail of 6 to 10 */
 #define GIVES_WATER   (0.40)    /* of the water; the same */
 #define DRIES         (240.0)   /* s until a third of the water on a sole is left */
+#define BURIED        (0.5)     /* of the grooves are full: from there on mud comes over the lugs; a guess */
+#define MUDDY         (0.20)    /* friction of a hard floor under a sole full of mud; a guess */
 #define WEARS         (1.0e-10) /* m of tread for each J rubbed into it and each m2 of it; a guess */
 
 typedef struct
@@ -305,13 +308,34 @@ find_hold (LrgStride *self,
 	}
 	if (foot->ground.soft)
 	{
-		foot->sunk = MAX (foot->sunk, lrg_footwear_sink (shoe, &foot->sole, &foot->ground.soil, foot->load));
+		const gdouble thick = foot->ground.thickness;
 		/* it was put down with some slip, which is what makes soil hold */
-		return lrg_footwear_get_hold (shoe, &foot->sole, &foot->ground.soil, foot->load, 0.02 + foot->slid);
+		const gdouble slip = 0.02 + foot->slid;
+		gdouble       sink = lrg_footwear_sink (shoe, &foot->sole, &foot->ground.soil, foot->load);
+		gdouble       hold = lrg_footwear_get_hold (shoe, &foot->sole, &foot->ground.soil, foot->load, slip);
+
+		if (thick > 0.0 && sink > thick)
+		{
+			/* it goes through, and what lies below bears it: lugs reach that */
+			const gdouble through = MIN ((sink - thick) / REACHES, 1.0);
+
+			sink = thick;
+			if (foot->ground.under_soft)
+			{
+				sink += through * lrg_footwear_sink (shoe, &foot->sole, &foot->ground.under, foot->load);
+				hold = mix (hold, lrg_footwear_get_hold (shoe, &foot->sole, &foot->ground.under, foot->load, slip), through);
+			}
+		}
+		foot->sunk = MAX (foot->sunk, sink);
+		return hold;
 	}
 	{
 		const gdouble film = lrg_footwear_get_film (shoe, &foot->sole, foot->ground.water);
-		const gdouble rubber = mix (foot->ground.friction, foot->ground.friction_wet, film);
+		gdouble       rubber = mix (foot->ground.friction, foot->ground.friction_wet, film);
+
+		/* a tread that is full of mud has it on its face too, and then mud lies on the floor
+		 * and not rubber; lugs that stand out of it still reach the floor */
+		rubber = mix (rubber, MIN (rubber, MUDDY), foot->sole.mud * ease ((foot->sole.packed - BURIED) / (1.0 - BURIED)));
 
 		foot->sunk = 0.0;
 		return lrg_footwear_get_friction (shoe, rubber, foot->ground.ice) * (slides ? SLIDING : 1.0) * foot->load;
@@ -376,6 +400,8 @@ lift (LrgStride *self,
 		const gdouble sticks = CLAMP (1.0 - foot->ground.soil.angle / 0.5, 0.0, 1.0);
 
 		foot->sole.packed += (1.0 - foot->sole.packed) * MIN (CLOGS * fine * sticks, 1.0);
+		/* a sole that bends throws it out again, best from between wide lugs */
+		foot->sole.packed -= foot->sole.packed * MIN (SHEDS / fine, 1.0);
 		foot->sole.mud = MAX (foot->sole.mud, MIN (0.35 + sticks, 1.0));
 		foot->sole.water = MAX (foot->sole.water, 0.6 * sticks);
 	}
@@ -949,6 +975,8 @@ lrg_stride_set_ground (LrgStride           *self,
  * State
  * ========================================================================== */
 
+#define FOOT_NUMBERS (57u)
+
 /* All of a foot but its ground, which is asked for again, in one order. */
 static void
 list_foot (Foot     *foot,
@@ -961,14 +989,14 @@ list_foot (Foot     *foot,
 		/* the ground that it was put down on: it stays that one until it is lifted */
 		&foot->ground.height, &foot->ground.normal[0], &foot->ground.normal[1], &foot->ground.normal[2], &foot->ground.friction, &foot->ground.friction_wet,
 		&foot->ground.water, &foot->ground.soil.density, &foot->ground.soil.loose, &foot->ground.soil.tightest, &foot->ground.soil.packs, &foot->ground.soil.angle,
-		&foot->ground.soil.cohesion, &foot->ground.soil.k_c, &foot->ground.soil.k_phi, &foot->ground.soil.n, &foot->ground.soil.shear
+		&foot->ground.soil.cohesion, &foot->ground.soil.k_c, &foot->ground.soil.k_phi, &foot->ground.soil.n, &foot->ground.soil.shear, &foot->ground.thickness,
+		&foot->ground.under.density, &foot->ground.under.loose, &foot->ground.under.tightest, &foot->ground.under.packs, &foot->ground.under.angle,
+		&foot->ground.under.cohesion, &foot->ground.under.k_c, &foot->ground.under.k_phi, &foot->ground.under.n, &foot->ground.under.shear
 	};
 
-	G_STATIC_ASSERT (G_N_ELEMENTS (list) == 46);
+	G_STATIC_ASSERT (G_N_ELEMENTS (list) == FOOT_NUMBERS);
 	memcpy (out, list, sizeof list);
 }
-
-#define FOOT_NUMBERS (46u)
 
 static void
 list_body (LrgStride *self,
@@ -991,6 +1019,8 @@ get_flags (LrgStride *self)
 
 	for (i = 0; i < 2u; i++)
 		flags |= ((self->feet[i].down ? 1u : 0u) | (self->feet[i].felt ? 2u : 0u) | (self->feet[i].ground.ice ? 4u : 0u) | (self->feet[i].ground.soft ? 8u : 0u)) << (4u + 4u * i);
+	for (i = 0; i < 2u; i++)
+		flags |= self->feet[i].ground.under_soft ? 1u << (12u + i) : 0u;
 	return flags;
 }
 
@@ -1056,7 +1086,7 @@ lrg_stride_load_state (LrgSimStateful  *stateful,
 		}
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	if (version != STATE_VERSION || !good || !(body[10] > 0.0) || (flags >> 12u) != 0u)
+	if (version != STATE_VERSION || !good || !(body[10] > 0.0) || (flags >> 14u) != 0u)
 	{
 		g_set_error (error, LRG_FOOTWEAR_ERROR, LRG_FOOTWEAR_ERROR_FILE, "this is no state of a stride");
 		return FALSE;
@@ -1075,6 +1105,7 @@ lrg_stride_load_state (LrgSimStateful  *stateful,
 		self->feet[k].felt = (own & 2u) != 0;
 		self->feet[k].ground.ice = (own & 4u) != 0;
 		self->feet[k].ground.soft = (own & 8u) != 0;
+		self->feet[k].ground.under_soft = ((flags >> (12u + k)) & 1u) != 0;
 	}
 	self->placed = (flags & 1u) != 0;
 	self->runs = (flags & 2u) != 0;

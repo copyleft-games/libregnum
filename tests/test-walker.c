@@ -323,6 +323,53 @@ test_soft (void)
 	}
 }
 
+/* Ground that takes the place of a landscape is what one stands on, though the hill still
+ * tells its height there; and after a reset nobody has walked on it. */
+static void
+test_landscape (void)
+{
+	g_autofree gchar   *path = g_build_filename (g_get_tmp_dir (), "lrg-test-walker.landscape.yaml", NULL);
+	g_autofree gchar   *nodes = NULL;
+	g_autoptr(GError)   error = NULL;
+	Course              course;
+	LrgGroundComponent *field;
+	LrgSoleState        sole;
+	guint               t;
+
+	g_assert_true (g_file_set_contents (path, "type: landscape\nname: test\nseed: 5\ncells: 256\ncell-size: 1\nhills: 8\nhill-size: 90\nrim: 0\ncalm: 0\n", -1, &error));
+	g_assert_no_error (error);
+	nodes = g_strdup_printf ("  - name: Land\n"
+	                         "    components:\n"
+	                         "      - {type: landscape3d, props: {landscape-path: %s, solid: true}}\n"
+	                         "  - name: Field\n"
+	                         "    transform: {location: [40, 0, 0]}\n"
+	                         "    components:\n"
+	                         "      - {type: ground3d, props: {size-x: 20, size-z: 6, soil: mud, depth: 0.3, terrain: Land}}\n", path);
+	open_course (&course, FALSE, "mass: 80, footwear: boot", nodes);
+	for (t = 0; t < 420; t++)
+	{
+		const gfloat x = 36.0f + 1.0f * t * DT;
+		gfloat       height;
+
+		g_assert_true (lrg_landscape_component_height_at (LRG_LANDSCAPE_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (course.world, "Land"),
+		                                                                                                      LRG_TYPE_LANDSCAPE_COMPONENT)), x, 0.0f, &height));
+		move_to (&course, x, height);
+	}
+	/* mud all the way: they never got clean between two steps */
+	g_assert_true (lrg_stride_get_sole (lrg_walker_component_get_stride (course.walker), 0, &sole));
+	g_test_message ("%.2f of the tread is full", sole.packed);
+	g_assert_cmpfloat (sole.packed, >, 0.45);
+	g_assert_cmpfloat (sole.mud, ==, 1.0);
+	field = LRG_GROUND_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (course.world, "Field"), LRG_TYPE_GROUND_COMPONENT));
+	g_assert_nonnull (lrg_ground_component_get_soles (field));
+	lrg_ground_component_reset (field);
+	g_assert_null (lrg_ground_component_get_soles (field));
+	for (t = 0; t < 60; t++)
+		move_to (&course, 43.0f + 1.0f * t * DT, 0.0f);
+	close_course (&course);
+	(void) g_remove (path);
+}
+
 /* Prints lie where the feet were, in columns of their own; the ground of the wheels is as it
  * was, and what a tool does to it wipes them out. */
 static void
@@ -740,6 +787,7 @@ main (int   argc,
 	g_test_add_func ("/walker/off", test_off);
 	g_test_add_func ("/walker/signals", test_signals);
 	g_test_add_func ("/walker/soft", test_soft);
+	g_test_add_func ("/walker/landscape", test_landscape);
 	g_test_add_func ("/walker/prints", test_prints);
 	g_test_add_func ("/walker/steps-sound", test_steps_sound);
 	g_test_add_func ("/walker/effort", test_effort);

@@ -24,6 +24,7 @@
 #define FILM       (0.2e-3)         /* m of water that wet a floor by half; a guess */
 #define BITES      (0.7)            /* friction of points in ice; a guess */
 #define BITES_FROM (0.003)          /* m of points that hold as well as longer ones; a guess */
+#define SHALLOW   (0.0006)  /* m: teeth of that depth bite half as well as deep ones; a guess */
 #define ON_SOIL    (2.0 / 3.0)      /* a smooth sole slides on soil by this part of its angle, as steel does */
 #define LAYERS     (64u)
 
@@ -684,7 +685,7 @@ lrg_footwear_get_hold (LrgFootwear         *self,
 	/* points are teeth too */
 	teeth = MAX (depth, self->spec.spikes);
 	if (teeth > 1e-9)
-		in = MIN ((self->spec.spikes > depth ? sunk + self->spec.spikes : sunk) / teeth, 1.0);
+		in = MIN ((self->spec.spikes > depth ? sunk + self->spec.spikes : sunk) / teeth, 1.0) * teeth / (teeth + SHALLOW);
 	/* the soil breaks within itself, over all that is in it */
 	within = soil->cohesion * lrg_footwear_get_area (self, state, sunk) + load * lrg_det_tan (soil->angle);
 	/* or the sole slides over it */

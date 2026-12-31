@@ -213,6 +213,7 @@ walk_on_it (void)
 | =lrg_ground_step()= | lets slides go on; TRUE while something moves |
 | =lrg_ground_get_height()=, =_get_floor()=, =_get_layers()= | what is there |
 | =lrg_ground_get_ledger()=, =lrg_ground_balances()= | the books of each soil, in whole milligrams |
+| =lrg_ground_component_reset()= | all of it with footprints, thrown soil and what the weather did, as it was by nature |
 | =lrg_ground_reset()=, =lrg_ground_clear()= | a rectangle, or everything, as it was by nature |
 | =lrg_ground_get_tile()= | tiles that were touched, each with a number that changes when it does |
 

@@ -28,6 +28,8 @@ typedef struct
 	gboolean ice;
 	gint     soil;          /* or -1 */
 	gboolean hole;
+	gdouble  thickness;     /* of the soil; 0: no end */
+	gint     under;         /* the soil under it, 0: firm */
 } Land;
 
 static gboolean
@@ -53,6 +55,10 @@ find_land (gdouble          x,
 	{
 		ground->soft = TRUE;
 		lrg_ground_soil_init (&ground->soil, (LrgGroundSoilKind) land->soil);
+		ground->thickness = land->thickness;
+		ground->under_soft = land->under > 0;
+		if (land->under > 0)
+			lrg_ground_soil_init (&ground->under, (LrgGroundSoilKind) land->under);
 	}
 	return TRUE;
 }
@@ -188,7 +194,7 @@ test_flat (void)
 static void
 test_stairs (void)
 {
-	Land                 land = { 0.0, 0.30, 0.17, 0.0, FALSE, -1, FALSE };
+	Land                 land = { 0.0, 0.30, 0.17, 0.0, FALSE, -1, FALSE, 0.0, 0 };
 	g_autoptr(LrgStride) stride = make (LRG_FOOTWEAR_KIND_BOOT, &land);
 	LrgStrideFoot        foot;
 	gdouble              x = 0.15, y;
@@ -280,11 +286,11 @@ walk_over (LrgFootwearKind   kind,
 static void
 test_slips (void)
 {
-	Land             ice = { 0.0, 0.0, 0.0, 0.10, TRUE, -1, FALSE };
-	Land             mud = { 0.0, 0.0, 0.0, 0.0, FALSE, LRG_GROUND_SOIL_MUD, FALSE };
-	Land             snow = { 0.0, 0.0, 0.0, 0.0, FALSE, LRG_GROUND_SOIL_SNOW, FALSE };
-	Land             roof = { 0.45, 0.0, 0.0, 0.40, FALSE, -1, FALSE };
-	Land             hill = { 0.25, 0.0, 0.0, 0.0, FALSE, -1, FALSE };
+	Land             ice = { 0.0, 0.0, 0.0, 0.10, TRUE, -1, FALSE, 0.0, 0 };
+	Land             mud = { 0.0, 0.0, 0.0, 0.0, FALSE, LRG_GROUND_SOIL_MUD, FALSE, 0.0, 0 };
+	Land             snow = { 0.0, 0.0, 0.0, 0.0, FALSE, LRG_GROUND_SOIL_SNOW, FALSE, 0.0, 0 };
+	Land             roof = { 0.45, 0.0, 0.0, 0.40, FALSE, -1, FALSE, 0.0, 0 };
+	Land             hill = { 0.25, 0.0, 0.0, 0.0, FALSE, -1, FALSE, 0.0, 0 };
 	LrgStrideReading a, b;
 
 	/* small steps on ice */
@@ -313,11 +319,70 @@ test_slips (void)
 	g_assert_true (a.falls);
 }
 
+/* Nobody goes deeper than there is snow, and what lies under it holds. */
+static void
+test_layers (void)
+{
+	Land                 deep = { 0.0, 0.0, 0.0, 0.0, FALSE, LRG_GROUND_SOIL_SNOW, FALSE, 0.0, 0 };
+	Land                 floor = deep, field = deep;
+	const Land          *lands[3];
+	gdouble              sunk[3], holds[3];
+	guint                i, t;
+
+	floor.thickness = field.thickness = 0.10;
+	field.under = LRG_GROUND_SOIL_LOAM;
+	lands[0] = &deep;
+	lands[1] = &floor;
+	lands[2] = &field;
+	for (i = 0; i < 3; i++)
+	{
+		Land                 land = *lands[i];
+		g_autoptr(LrgStride) stride = make (LRG_FOOTWEAR_KIND_BOOT, &land);
+		LrgStrideFoot        foot;
+
+		sunk[i] = holds[i] = 0.0;
+		for (t = 0; t < 240; t++)
+		{
+			lrg_stride_step (stride, 1.0 * t * DT, 0.0, 0.0, 0.0, DT);
+			g_assert_true (lrg_stride_get_foot (stride, 0, &foot));
+			sunk[i] = MAX (sunk[i], foot.sunk);
+			if (foot.load > 0.9 * MASS * 9.80665)
+				holds[i] = MAX (holds[i], foot.holds / foot.load);
+		}
+		g_test_message ("snow %u: %.3f m deep, holds %.2f", i, sunk[i], holds[i]);
+	}
+	g_assert_cmpfloat (sunk[0], >, 0.2);
+	g_assert_cmpfloat_with_epsilon (sunk[1], 0.10, 1e-9);
+	g_assert_cmpfloat (sunk[2], >, 0.10);
+	g_assert_cmpfloat (sunk[2], <, 0.12);
+	g_assert_cmpfloat (holds[2], >, 1.5 * holds[1]);
+}
+
+/* A road is slick under who comes out of the mud, until it has fallen off. */
+static void
+test_muddy (void)
+{
+	Land                 road = { 0.0, 0.0, 0.0, 0.0, FALSE, -1, FALSE, 0.0, 0 };
+	const LrgSoleState   full = { 0.0, 1.0, 1.0, 0.0 }, half = { 0.0, 0.4, 1.0, 0.0 };
+	g_autoptr(LrgStride) clogged = make (LRG_FOOTWEAR_KIND_BOOT, &road);
+	g_autoptr(LrgStride) open = make (LRG_FOOTWEAR_KIND_BOOT, &road);
+	LrgStrideFoot        a, b;
+
+	lrg_stride_set_sole (clogged, 0, &full);
+	lrg_stride_set_sole (open, 0, &half);
+	lrg_stride_step (clogged, 0.0, 0.0, 0.0, 0.0, DT);
+	lrg_stride_step (open, 0.0, 0.0, 0.0, 0.0, DT);
+	g_assert_true (lrg_stride_get_foot (clogged, 0, &a) && lrg_stride_get_foot (open, 0, &b));
+	g_test_message ("a road holds %.2f with a full tread, %.2f with one that is half full", a.holds / a.load, b.holds / b.load);
+	g_assert_cmpfloat (a.holds / a.load, <, 0.25);
+	g_assert_cmpfloat (b.holds / b.load, >, 0.6);
+}
+
 /* Mud stays between the lugs and falls out on a road; a tread wears where it slides. */
 static void
 test_soles (void)
 {
-	Land                 land = { 0.0, 0.0, 0.0, 0.0, FALSE, LRG_GROUND_SOIL_CLAY, FALSE };
+	Land                 land = { 0.0, 0.0, 0.0, 0.0, FALSE, LRG_GROUND_SOIL_CLAY, FALSE, 0.0, 0 };
 	g_autoptr(LrgStride) stride = make (LRG_FOOTWEAR_KIND_BOOT, &land);
 	const LrgSoleState   wild = { NAN, 7.0, -1.0, NAN };
 	LrgSoleState         sole;
@@ -469,7 +534,7 @@ count_free (gpointer data)
 static void
 test_wild (void)
 {
-	Land                 hole = { 0.0, 0.0, 0.0, 0.0, FALSE, -1, TRUE };
+	Land                 hole = { 0.0, 0.0, 0.0, 0.0, FALSE, -1, TRUE, 0.0, 0 };
 	g_autoptr(LrgStride) stride = make (LRG_FOOTWEAR_KIND_BOOT, &hole);
 	LrgStrideFoot        foot, was;
 	guint                freed = 0;
@@ -509,7 +574,7 @@ test_wild (void)
 static void
 test_state (void)
 {
-	Land                      land = { 0.05, 0.0, 0.0, 0.0, FALSE, LRG_GROUND_SOIL_MUD, FALSE };
+	Land                      land = { 0.05, 0.0, 0.0, 0.0, FALSE, LRG_GROUND_SOIL_MUD, FALSE, 0.002, LRG_GROUND_SOIL_LOAM };
 	g_autoptr(LrgStride)      one = make (LRG_FOOTWEAR_KIND_TENNIS, &land);
 	g_autoptr(LrgStride)      two = make (LRG_FOOTWEAR_KIND_TENNIS, &land);
 	g_autoptr(GRand)          rand = g_rand_new_with_seed (7);
@@ -592,6 +657,8 @@ main (int   argc,
 	g_test_add_func ("/stride/stairs", test_stairs);
 	g_test_add_func ("/stride/stand", test_stand);
 	g_test_add_func ("/stride/slips", test_slips);
+	g_test_add_func ("/stride/layers", test_layers);
+	g_test_add_func ("/stride/muddy", test_muddy);
 	g_test_add_func ("/stride/soles", test_soles);
 	g_test_add_func ("/stride/lift", test_lift);
 	g_test_add_func ("/stride/ways", test_ways);

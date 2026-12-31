@@ -255,6 +255,8 @@ find_soil (LrgWalkerComponent *self,
 		/* ground3d has the soils that the engine knows, in their order */
 		self->sounds = layers[n - 1u].soil < G_N_ELEMENTS (sounds) ? sounds[layers[n - 1u].soil] : LRG_FOOTSTEP_GROUND_SOIL;
 		ground->soft = TRUE;
+		ground->thickness = layers[n - 1u].thickness;
+		ground->under_soft = n > 1u && lrg_ground_get_soil (is, layers[n - 2u].soil, &ground->under);
 	}
 }
 
@@ -335,7 +337,9 @@ find_ground (gdouble          x,
 			continue;
 		}
 		height = (gdouble) (from[1] - hit.fraction);
-		if (land && ground->height > height)
+		is = what != NULL ? lrg_entity3d_get_component (what, LRG_TYPE_GROUND_COMPONENT) : NULL;
+		/* a landscape has no surface where ground takes its place, though it still tells a height */
+		if (land && ground->height > height && !(is != NULL && lrg_component_get_enabled (is) && _lrg_ground_component_is_in_landscape (LRG_GROUND_COMPONENT (is))))
 			break;
 		if (!(hit.normal[1] > 0.0f))
 			break;
@@ -346,7 +350,6 @@ find_ground (gdouble          x,
 		self->sounds = LRG_FOOTSTEP_GROUND_STONE;
 		if (what == NULL)
 			return TRUE;
-		is = lrg_entity3d_get_component (what, LRG_TYPE_GROUND_COMPONENT);
 		if (is != NULL && lrg_component_get_enabled (is))
 		{
 			find_soil (self, LRG_GROUND_COMPONENT (is), x, z, ground);

@@ -92,7 +92,9 @@ Return =FALSE= where there is nothing to stand on. A foot is not put higher or l
 | Push along the ground | the force points to a place 2.3 legs up over the hips; so set that a walk needs 0.2 | Redfern et al. 2001 have 0.17 to 0.22 |
 | A slip | what the ground cannot hold moves 0.35 of the body | a guess |
 | Felt, and a fall | from 3 cm; from 10 cm at more than 0.5 m/s | Strandberg 1983 |
-| Mud in the tread | a third of the room between lugs of 2 cm with each step, more in fine grooves | a guess |
+| Mud in the tread | a third of the room between lugs of 2 cm with each step, more in fine grooves; as it bends the sole throws some out again, best from between wide lugs. A boot stays about 0.6 full, a tennis shoe 0.93 | guesses |
+| Mud on a hard floor | from a tread that is half full on mud comes over the lugs; when it is full the floor holds 0.2 | guesses |
+| Layers | nobody sinks deeper than a soil is thick (=thickness=) but into what lies =under= it, and lugs that get there hold as they do in that | geometry |
 
 These are lines of =make physics=: [[file:../air/physics.org::#checks-walking][walking]].
 
@@ -102,7 +104,7 @@ What follows from them, nothing of it written anywhere:
 |-----------------+--|
 | ice, 1.4 m/s | 42 slips, and a fall |
 | ice, 0.35 m/s with care | none |
-| mud, 1.3 m/s, tennis shoes | 22 slips: the fine tread is full after two steps |
+| mud, 1.3 m/s, tennis shoes | 31 slips: the fine tread is full after two steps |
 | mud, 1.3 m/s, boots | none |
 | deep snow, boots | 0.30 of the speed is left |
 | deep snow, snowshoes | 0.78 |

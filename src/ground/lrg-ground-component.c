@@ -1871,10 +1871,21 @@ lrg_ground_component_get_ejecta (LrgGroundComponent *self)
 	return self->ejecta;
 }
 
+gboolean
+_lrg_ground_component_is_in_landscape (LrgGroundComponent *self)
+{
+	return self->landscape != NULL;
+}
+
 void
 lrg_ground_component_reset (LrgGroundComponent *self)
 {
 	g_return_if_fail (LRG_IS_GROUND_COMPONENT (self));
+	/* the prints of feet are finer ground of their own */
+	g_clear_pointer (&self->saved_soles, g_bytes_unref);
+	if (self->draw != NULL)
+		_lrg_ground_draw_set_fine (self->draw, NULL);
+	g_clear_pointer (&self->soles, _lrg_ground_soles_free);
 	g_clear_object (&self->ejecta);
 	if (self->ground != NULL)
 	{

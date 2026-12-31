@@ -37,4 +37,7 @@ G_GNUC_INTERNAL gdouble _lrg_ground_component_tread (LrgGroundComponent *self,
 /* What draws it, NULL when it is not drawn */
 G_GNUC_INTERNAL LrgGroundRenderer * _lrg_ground_component_need_renderer (LrgGroundComponent *self);
 
+/* Whether it takes the place of a landscape, which then has no surface there */
+G_GNUC_INTERNAL gboolean _lrg_ground_component_is_in_landscape (LrgGroundComponent *self);
+
 G_END_DECLS

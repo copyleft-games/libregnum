@@ -33,6 +33,9 @@ typedef struct _LrgStrideGround LrgStrideGround;
  * @ice: whether it is ice
  * @soft: whether feet go into it; then @soil says how
  * @soil: what it is made of when it is @soft
+ * @thickness: m of that soil; 0 when it has no end
+ * @under_soft: whether what lies under it is @under; else that is firm
+ * @under: the soil under it
  *
  * The ground at one place, as feet have it.
  *
@@ -48,6 +51,9 @@ struct _LrgStrideGround
 	gboolean      ice;
 	gboolean      soft;
 	LrgGroundSoil soil;
+	gdouble       thickness;
+	gboolean      under_soft;
+	LrgGroundSoil under;
 };
 
 /**

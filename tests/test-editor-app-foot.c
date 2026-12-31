@@ -179,6 +179,14 @@ test_panel (EditorAppFixture *f,
 	g_assert_false (lrg_editor_foot_panel_wear (panel, "socks", &error));
 	g_clear_error (&error);
 
+	/* one of one's own shows the same */
+	{
+		LrgEditorFootPanel *other = g_object_ref_sink (lrg_editor_foot_panel_new (f->app));
+
+		g_assert_cmpstr (lrg_editor_foot_panel_get_advice (other), ==, lrg_editor_foot_panel_get_advice (panel));
+		g_object_unref (other);
+	}
+
 	/* while it plays the feet are told of */
 	lrg_editor_select (f->editor, node (f, "Ann"), FALSE);
 	efx_ipc_ok (f, "{'id':20,'method':'play.start'}");

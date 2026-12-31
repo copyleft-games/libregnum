@@ -63,7 +63,7 @@ Move the entity as before. Its y should go smoothly up stairs, as a controller d
 - *A thing with =made-of=* (=weight3d=, =failure3d=, here or above it in the tree): the friction of rubber on that material, dry and wet, from the [[file:../substance/pairs.org][pairs]]. =ice= is ice.
 - *=drive-surface3d=*: its =friction= beside a dry road, and its water.
 - *=ground3d=*: the uppermost layer there, as a soil; its water; ice where the ground is frozen over.
-- *Land* (=landscape3d=): its height and slope.
+- *Land* (=landscape3d=): its height and slope. Where a =ground3d= takes its place (=terrain=), that is what they stand on, with its layers.
 - Anything else is a dry, hard floor.
 
 A foot that is down goes on feeling its ground: a floor that gets wet holds less, and a lift takes the feet up.
