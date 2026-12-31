@@ -1,0 +1,438 @@
+/* test-firearm-level.c - guns in a level: files, shots, cases, flying bullets, heat and jams
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+
+#define DT (1.0f / 60.0f)
+
+typedef struct
+{
+	LrgWorld3D          *world;
+	LrgLevel            *level;
+	LrgEntity3D         *entity;
+	LrgFirearmComponent *gun;
+	LrgAirGunComponent  *muzzle;
+	guint                fired;
+	guint                clicked;
+	guint                thrown;
+	guint                live;
+	guint                jammed;
+	guint                handled;
+	guint                hits;
+	gdouble              hit_time;
+	gfloat               hit_at[3];
+	gdouble              speed;
+	gdouble              fired_time;
+} Range;
+
+static void
+on_fired (LrgFirearmComponent *gun,
+          gdouble              speed,
+          gdouble              time,
+          Range               *range)
+{
+	(void) gun;
+	range->fired++;
+	range->speed = speed;
+	range->fired_time = time;
+}
+
+static void
+on_clicked (LrgFirearmComponent *gun,
+            Range               *range)
+{
+	(void) gun;
+	range->clicked++;
+}
+
+static void
+on_thrown (LrgFirearmComponent *gun,
+           gboolean             live,
+           gdouble              speed,
+           Range               *range)
+{
+	(void) gun;
+	g_assert_cmpfloat (speed, >, 0.0);
+	range->thrown++;
+	range->live += live ? 1u : 0u;
+}
+
+static void
+on_jammed (LrgFirearmComponent *gun,
+           LrgActionJam         jam,
+           Range               *range)
+{
+	(void) gun;
+	g_assert_cmpint (jam, !=, LRG_ACTION_JAM_NONE);
+	range->jammed++;
+}
+
+static void
+on_handled (LrgFirearmComponent *gun,
+            Range               *range)
+{
+	(void) gun;
+	range->handled++;
+}
+
+static void
+on_hit (LrgAirGunComponent *muzzle,
+        const LrgImpact    *blow,
+        const gfloat       *at,
+        const gfloat       *normal,
+        guint               body,
+        gdouble             time,
+        Range              *range)
+{
+	(void) muzzle;
+	(void) blow;
+	(void) normal;
+	(void) body;
+	if (range->hits++ > 0)
+		return;
+	range->hit_time = time;
+	memcpy (range->hit_at, at, sizeof range->hit_at);
+}
+
+/* A gun 1.5 m over a floor, that looks along -Z at a wall @far away. */
+static void
+open_range (Range       *range,
+            const gchar *materials,
+            const gchar *props,
+            gdouble      far)
+{
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(GError)             error = NULL;
+	g_autofree gchar             *yaml = g_strdup_printf (
+		"type: level\n"
+		"name: range\n"
+		"materials: {%s}\n"
+		"nodes:\n"
+		"  - name: Floor\n"
+		"    transform: {location: [0, -1, 0]}\n"
+		"    physics: {body: static, shapes: [{kind: box, half_extents: [400, 1, 400]}]}\n"
+		"  - name: Wall\n"
+		"    transform: {location: [0, 5, %g]}\n"
+		"    physics: {body: static, shapes: [{kind: box, half_extents: [20, 5, 0.5]}]}\n"
+		"  - name: Gun\n"
+		"    transform: {location: [0, 1.5, 0]}\n"
+		"    components:\n"
+		"      - {type: firearm3d, props: {%s}}\n"
+		"    children:\n"
+		"      - name: Muzzle\n"
+		"        transform: {location: [0, 0, -0.127]}\n"
+		"        components:\n"
+		"          - {type: air-gun3d, props: {range: 900}}\n"
+		"      - name: Slide\n"
+		"      - name: Hammer\n",
+		materials, -far - 0.5, props);
+
+	memset (range, 0, sizeof *range);
+	range->level = lrg_level_serializer_load_from_data (serializer, yaml, -1, &error);
+	g_assert_no_error (error);
+	range->world = lrg_world3d_new ();
+	(void) lrg_world3d_ensure_physics (range->world);
+	g_assert_true (lrg_level_instantiate_3d (range->level, range->world, NULL, &error));
+	g_assert_no_error (error);
+	range->entity = lrg_world3d_find_by_name (range->world, "Gun");
+	range->gun = LRG_FIREARM_COMPONENT (lrg_entity3d_get_component (range->entity, LRG_TYPE_FIREARM_COMPONENT));
+	range->muzzle = LRG_AIR_GUN_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (range->world, "Muzzle"), LRG_TYPE_AIR_GUN_COMPONENT));
+	g_assert_nonnull (range->gun);
+	g_assert_nonnull (range->muzzle);
+	g_signal_connect (range->gun, "fired", G_CALLBACK (on_fired), range);
+	g_signal_connect (range->gun, "clicked", G_CALLBACK (on_clicked), range);
+	g_signal_connect (range->gun, "thrown", G_CALLBACK (on_thrown), range);
+	g_signal_connect (range->gun, "jammed", G_CALLBACK (on_jammed), range);
+	g_signal_connect (range->gun, "handled", G_CALLBACK (on_handled), range);
+	g_signal_connect (range->muzzle, "hit", G_CALLBACK (on_hit), range);
+}
+
+static void
+shut_range (Range *range)
+{
+	g_clear_object (&range->world);
+	g_clear_object (&range->level);
+}
+
+static void
+wait (Range  *range,
+      gdouble seconds)
+{
+	guint i;
+
+	for (i = 0; i < (guint) (seconds / (gdouble) DT + 0.5); i++)
+		lrg_world3d_step (range->world, DT);
+}
+
+static void
+pull (Range *range)
+{
+	lrg_firearm_component_set_trigger (range->gun, TRUE);
+	wait (range, 0.1);
+	lrg_firearm_component_set_trigger (range->gun, FALSE);
+	wait (range, 0.15);
+}
+
+/* Eight shots, a new magazine by itself, eight cases, and a slide that moves. */
+static void
+test_pistol (void)
+{
+	g_autoptr(GPtrArray) bodies = NULL;
+	Range        range;
+	guint        i, rounds, lies = 0;
+	gfloat       at[3], back = 0.0f;
+	LrgActionJam jam;
+
+	open_range (&range, "", "firearm: pistol-1911", 20.0);
+	wait (&range, 0.2);
+	g_object_get (range.gun, "rounds", &rounds, "jam", &jam, NULL);
+	g_assert_cmpuint (rounds, ==, 7);
+	g_assert_cmpint (jam, ==, LRG_ACTION_JAM_NONE);
+	g_assert_cmpstr (lrg_firearm_get_name (lrg_firearm_component_get_firearm (range.gun)), !=, NULL);
+	for (i = 0; i < 7u; i++)
+	{
+		guint t;
+
+		lrg_firearm_component_set_trigger (range.gun, TRUE);
+		for (t = 0; t < 8u; t++)
+		{
+			wait (&range, (gdouble) DT);
+			lrg_entity3d_get_position (lrg_world3d_find_by_name (range.world, "Slide"), at);
+			back = MAX (back, at[2]);
+		}
+		lrg_firearm_component_set_trigger (range.gun, FALSE);
+		wait (&range, 0.15);
+	}
+	g_assert_cmpuint (range.fired, ==, 7);
+	g_assert_cmpuint (range.thrown, ==, 7);
+	g_assert_cmpuint (range.live, ==, 0);
+	g_assert_cmpuint (range.hits, ==, 7);
+	g_assert_cmpfloat (range.speed, >, 245.0);
+	g_assert_cmpfloat (back, >, 0.02f);
+	g_assert_cmpfloat (back, <, 0.0521f);
+	/* the first eight hundredth of a second: the others come at once */
+	g_assert_cmpfloat_with_epsilon (range.hit_at[1], 1.5f, 0.05f);
+	/* a new magazine */
+	wait (&range, 3.0);
+	g_assert_cmpuint (range.handled, ==, 3);
+	g_object_get (range.gun, "rounds", &rounds, NULL);
+	g_assert_cmpuint (rounds, ==, 7);
+	/* the cases lie on the floor, to its right */
+	bodies = lrg_world3d_find_with_component (range.world, LRG_TYPE_RIGID_BODY_COMPONENT);
+	for (i = 0; i < bodies->len; i++)
+	{
+		LrgEntity3D *one = g_ptr_array_index (bodies, i);
+
+		if (g_strcmp0 (lrg_entity3d_get_name (one), "Casing") != 0)
+			continue;
+		lrg_entity3d_get_world_position (one, at);
+		g_assert_cmpfloat (at[1], <, 0.05f);
+		g_assert_cmpfloat (at[1], >, 0.0f);
+		g_assert_cmpfloat (at[0], >, 0.1f);
+		lies++;
+	}
+	g_assert_cmpuint (lies, ==, 7);
+	shut_range (&range);
+}
+
+/* With the switch a bullet takes its time and falls, and hits where the sight was zeroed. */
+static void
+test_flight (void)
+{
+	Range          range;
+	LrgTrajectory  now;
+	guint          most = 0, t;
+
+	open_range (&range, "trajectory: true", "firearm: pistol-1911", 100.0);
+	wait (&range, 0.2);
+	lrg_firearm_component_set_trigger (range.gun, TRUE);
+	for (t = 0; t < 400u; t++)
+	{
+		wait (&range, (gdouble) DT);
+		/* what breaks off at the wall comes later */
+		if (range.hits == 0)
+			most = MAX (most, lrg_firearm_component_get_n_flying (range.gun));
+		if (t == 10u)
+		{
+			g_assert_true (lrg_firearm_component_get_flying (range.gun, 0, &now));
+			g_assert_cmpfloat (now.position[2], <, -20.0);
+			g_assert_cmpfloat (now.position[2], >, -60.0);
+		}
+	}
+	g_assert_false (lrg_firearm_component_get_flying (range.gun, 99, &now));
+	g_assert_cmpuint (most, ==, 1);
+	/* and its pieces the floor */
+	g_assert_cmpuint (range.hits, >=, 1);
+	g_test_message ("100 m in %.3f s, %.2f m lower", range.hit_time - range.fired_time, 1.5 - (gdouble) range.hit_at[1]);
+	/* 0.80 m of fall in 0.405 s, 0.27 of them taken back by a sight that is zeroed at 25 m;
+	 * and it strays by 0.09 m at the most */
+	g_assert_cmpfloat_with_epsilon (range.hit_time - range.fired_time, 0.41, 0.02);
+	g_assert_cmpfloat_with_epsilon (1.5 - (gdouble) range.hit_at[1], 0.53, 0.1);
+	g_assert_cmpuint (lrg_firearm_component_get_n_flying (range.gun), ==, 0);
+	shut_range (&range);
+	/* and without it is there at once, and straight */
+	open_range (&range, "", "firearm: pistol-1911", 100.0);
+	wait (&range, 0.2);
+	pull (&range);
+	g_assert_cmpuint (range.hits, ==, 1);
+	g_assert_cmpfloat_with_epsilon (range.hit_at[1], 1.5f, 0.2f);
+	g_assert_cmpuint (lrg_firearm_component_get_n_flying (range.gun), ==, 0);
+	shut_range (&range);
+}
+
+/* Sand in it, a weak cartridge, and hands that do or do not put it right. */
+static void
+test_jams (void)
+{
+	Range          range;
+	LrgFirearmDirt dirt;
+	const gdouble  strengths[] = { 0.35, 1.0, 1.0, 1.0, 1.0 };
+	LrgActionJam   jam;
+
+	open_range (&range, "fouling: true", "firearm: pistol-1911, hands: false", 20.0);
+	wait (&range, 0.2);
+	pull (&range);
+	g_assert_cmpuint (range.fired, ==, 1);
+	lrg_firearm_component_get_dirt (range.gun, &dirt);
+	g_assert_cmpfloat (dirt.carbon, >, 0.0);
+	lrg_action_load (lrg_firearm_component_get_action (range.gun), strengths, 5);
+	pull (&range);
+	pull (&range);
+	g_assert_cmpuint (range.jammed, ==, 1);
+	g_object_get (range.gun, "jam", &jam, NULL);
+	g_assert_cmpint (jam, ==, LRG_ACTION_JAM_STOVEPIPE);
+	pull (&range);
+	g_assert_cmpuint (range.fired, ==, 3);
+	g_object_set (range.gun, "hands", TRUE, NULL);
+	wait (&range, 1.5);
+	pull (&range);
+	g_assert_cmpuint (range.fired, ==, 4);
+	/* three grams of sand */
+	dirt.sand = 0.003;
+	lrg_firearm_component_set_dirt (range.gun, &dirt);
+	pull (&range);
+	g_assert_cmpuint (range.jammed, >=, 2);
+	shut_range (&range);
+}
+
+/* Hot barrels: only with the switch, and a cartridge that goes off by itself. */
+static void
+test_heat (void)
+{
+	Range         range;
+	LrgBarrelHeat heat;
+	guint         i;
+
+	open_range (&range, "barrel-heat: true", "firearm: pistol-1911", 20.0);
+	wait (&range, 0.2);
+	pull (&range);
+	lrg_firearm_component_get_heat (range.gun, &heat);
+	g_assert_cmpfloat (heat.kelvin[0], >, 293.2);
+	for (i = 0; i < LRG_BARREL_LAYERS; i++)
+		heat.kelvin[i] = 640.0;
+	lrg_firearm_component_set_heat (range.gun, &heat);
+	wait (&range, 0.5);
+	g_assert_cmpuint (range.fired, >=, 2);
+	shut_range (&range);
+	open_range (&range, "", "firearm: pistol-1911", 20.0);
+	pull (&range);
+	lrg_firearm_component_get_heat (range.gun, &heat);
+	g_assert_cmpfloat (heat.kelvin[0], ==, 293.15);
+	shut_range (&range);
+}
+
+static void
+test_files (void)
+{
+	static const struct { const gchar *text; const gchar *says; } wrong[] = {
+		{ "colour: red\n", "unknown key" }, { "cartridge: none-such\n", "there is no cartridge" }, { "action: {kind: magic}\n", "/action/kind" },
+		{ "action: {travel: 9}\n", "/action/travel" }, { "action: {travel: 0.02}\n", "/action" }, { "barrel: {width: 0.004}\n", "/barrel/width" },
+		{ "parts: [{motion: slide}]\n", "needs a node" }, { "parts: [{node: A, motion: jump}]\n", "/parts/0/motion" }, { "parts: [{node: A, move: [1, 2]}]\n", "/parts/0/move" },
+		{ "bullet: {curve: g8}\n", "/bullet/curve" }, { "handling: {hands: 3}\n", "/handling/hands" }, { "- 1\n", "" }, { "name: [\n", "" },
+	};
+	g_autoptr(LrgFirearm) gun = NULL;
+	g_autoptr(LrgFirearm) none = NULL;
+	g_autoptr(GError)     error = NULL;
+	g_auto(GStrv)         names = lrg_firearm_list ();
+	LrgFirearmPart        part;
+	LrgFirearmHandling    handling;
+	LrgTrajectoryBody     bullet;
+	LrgBarrelSpec         barrel;
+	LrgActionSpec         action;
+	LrgActionReading      now;
+	guint                 i;
+
+	g_assert_true (g_strv_contains ((const gchar *const *) names, "pistol-1911"));
+	gun = lrg_firearm_find ("pistol-1911", &error);
+	g_assert_no_error (error);
+	g_assert_cmpstr (lrg_firearm_get_sound (gun), ==, "pistol-45");
+	lrg_firearm_get_handling (gun, &handling);
+	lrg_firearm_get_bullet (gun, &bullet);
+	lrg_firearm_get_barrel (gun, &barrel);
+	lrg_firearm_get_action (gun, &action);
+	g_assert_cmpfloat_with_epsilon (handling.mass, 1.1, 1e-6);
+	g_assert_cmpfloat_with_epsilon (bullet.mass, 14.9e-3, 1e-6);
+	g_assert_cmpfloat_with_epsilon (barrel.length, action.barrel, 1e-9);
+	g_assert_cmpuint (action.capacity, ==, 7);
+	g_assert_true (lrg_firearm_get_part (gun, 0, &part));
+	g_assert_cmpstr (part.node, ==, "Slide");
+	g_assert_false (lrg_firearm_get_part (gun, 99, &part));
+	memset (&now, 0, sizeof now);
+	now.slide = 0.026;
+	now.hand = LRG_ACTION_HAND_DROP;
+	now.hand_part = 0.25;
+	g_assert_cmpfloat_with_epsilon (lrg_firearm_get_motion (gun, LRG_FIREARM_MOTION_SLIDE, &now), 0.5, 1e-6);
+	g_assert_cmpfloat_with_epsilon (lrg_firearm_get_motion (gun, LRG_FIREARM_MOTION_MAGAZINE, &now), 0.25, 1e-6);
+	none = lrg_firearm_find ("no-such-gun", &error);
+	g_assert_null (none);
+	g_assert_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE);
+	for (i = 0; i < G_N_ELEMENTS (wrong); i++)
+	{
+		g_autoptr(GError)     told = NULL;
+		g_autoptr(LrgFirearm) made = lrg_firearm_new_from_data (wrong[i].text, -1, "x.firearm.yaml", &told);
+
+		g_assert_null (made);
+		g_assert_error (told, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE);
+		if (strstr (told->message, wrong[i].says) == NULL)
+			g_error ("%s: %s", wrong[i].text, told->message);
+	}
+	/* pieces of cartridges have the sizes of them */
+	{
+		gfloat                  low[3], high[3];
+		g_autoptr(LrgMeshData)  mesh = lrg_cartridge_make_mesh (lrg_firearm_get_cartridge (gun), LRG_CARTRIDGE_PIECE_CASE);
+
+		g_assert_null (lrg_cartridge_make_mesh (lrg_firearm_get_cartridge (gun), LRG_CARTRIDGE_PIECE_HULL));
+		g_assert_true (lrg_mesh_data_get_bounds (mesh, low, high));
+		g_assert_cmpfloat_with_epsilon (low[2], -0.0228f, 1e-4f);
+		g_assert_cmpfloat_with_epsilon (high[2], 0.0f, 1e-4f);
+		g_assert_cmpfloat_with_epsilon (high[0], 0.006f, 2e-4f);
+	}
+	g_assert_cmpuint (LRG_TYPE_CARTRIDGE_PIECE, !=, LRG_TYPE_FIREARM_MOTION);
+	{
+		g_autoptr(LrgFirearmComponent) alone = lrg_firearm_component_new (NULL);
+
+		g_object_ref_sink (alone);
+		g_assert_null (lrg_firearm_component_get_firearm (alone));
+		g_assert_null (lrg_firearm_component_get_action (alone));
+	}
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+	g_test_add_func ("/firearm/files", test_files);
+	g_test_add_func ("/firearm/pistol", test_pistol);
+	g_test_add_func ("/firearm/flight", test_flight);
+	g_test_add_func ("/firearm/jams", test_jams);
+	g_test_add_func ("/firearm/heat", test_heat);
+	return g_test_run ();
+}

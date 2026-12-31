@@ -314,6 +314,7 @@ TEST_SOURCES := \
 	test-trajectory.c \
 	test-action.c \
 	test-barrel.c \
+	test-firearm-level.c \
 	test-effort.c \
 	test-car-cabin.c \
 	test-glass-pane.c \

@@ -786,6 +786,8 @@ PUBLIC_HEADERS := \
 	src/firearm/lrg-trajectory.h \
 	src/firearm/lrg-action.h \
 	src/firearm/lrg-barrel.h \
+	src/firearm/lrg-firearm.h \
+	src/firearm/lrg-firearm-component.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
 	src/automotive/lrg-gauge-component.h \
@@ -2230,9 +2232,12 @@ SOURCES := \
 	src/foot/lrg-walker-component.c \
 	src/foot/lrg-sole-marks.c \
 	src/firearm/lrg-cartridge.c \
+	src/firearm/lrg-cartridge-mesh.c \
 	src/firearm/lrg-trajectory.c \
 	src/firearm/lrg-action.c \
 	src/firearm/lrg-barrel.c \
+	src/firearm/lrg-firearm.c \
+	src/firearm/lrg-firearm-component.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \
 	src/automotive/lrg-gauge-component.c \

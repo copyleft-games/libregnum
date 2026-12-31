@@ -16,6 +16,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "../scene/lrg-mesh-data.h"
 
 G_BEGIN_DECLS
 
@@ -239,6 +240,45 @@ const gchar * lrg_cartridge_get_name (LrgCartridge *self);
 LRG_AVAILABLE_IN_ALL
 void lrg_cartridge_get_spec (LrgCartridge     *self,
                              LrgCartridgeSpec *out);
+
+/**
+ * LrgCartridgePiece:
+ * @LRG_CARTRIDGE_PIECE_CASE: the metal of the case; of a shell its head
+ * @LRG_CARTRIDGE_PIECE_HULL: the plastic of a shell, folded shut in front
+ * @LRG_CARTRIDGE_PIECE_OPEN: the same after it was fired
+ * @LRG_CARTRIDGE_PIECE_BULLET: what looks out of the case
+ *
+ * What a cartridge is seen as.
+ *
+ * Since: 0.52
+ */
+typedef enum
+{
+	LRG_CARTRIDGE_PIECE_CASE,
+	LRG_CARTRIDGE_PIECE_HULL,
+	LRG_CARTRIDGE_PIECE_OPEN,
+	LRG_CARTRIDGE_PIECE_BULLET
+} LrgCartridgePiece;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_cartridge_piece_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_CARTRIDGE_PIECE (lrg_cartridge_piece_get_type ())
+
+/**
+ * lrg_cartridge_make_mesh:
+ * @self: an #LrgCartridge
+ * @piece: which piece of it
+ *
+ * Turned on a lathe by its sizes: the head is at the origin, and it looks along -Z, as
+ * guns do.  A fired case is hollow.
+ *
+ * Returns: (transfer full) (nullable): the mesh; %NULL for a piece that it does not have
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshData * lrg_cartridge_make_mesh (LrgCartridge      *self,
+                                       LrgCartridgePiece  piece);
 
 typedef struct _LrgInteriorSetup LrgInteriorSetup;
 

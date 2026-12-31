@@ -1,0 +1,956 @@
+/* lrg-firearm-component.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "../air/lrg-air-gun-component-private.h"
+#include "../core/lrg-math3d.h"
+#include "../graphics/lrg-material.h"
+#include "../replay/lrg-sim-stateful.h"
+#include "../substance/lrg-substance-parts.h"
+#include "../world3d/components/lrg-mesh-renderer-component.h"
+#include "../world3d/lrg-world3d.h"
+#include "lrg-firearm-component.h"
+#include "lrg-firearm-systems-private.h"
+
+#define MOMENT (5.0e-4)     /* s: how finely it is known when it fires and throws */
+#define AMBIENT (293.15)
+
+/* An entity that a part of the file moves. */
+typedef struct
+{
+	LrgFirearmPart part;
+	LrgEntity3D   *entity;     /* of our own tree */
+	gfloat         at[3];      /* where it rests */
+	gfloat         turn[4];
+} Moves;
+
+/* A cartridge, or what is left of one, that is seen in the gun. */
+typedef struct
+{
+	LrgEntity3D *entity;
+	LrgEntity3D *whole;        /* case and bullet */
+	LrgEntity3D *spent;        /* the empty case */
+} Shown;
+
+enum { SHOWN_CASE, SHOWN_ROUND, SHOWN_TOP, N_SHOWN };
+
+struct _LrgFirearmComponent
+{
+	LrgComponent         parent_instance;
+	gchar               *name;
+	LrgFirearm          *firearm;
+	LrgAction           *action;
+	LrgBarrelHeat        heat;
+	LrgFirearmDirt       dirt;
+	gboolean             stale;
+	gboolean             trigger;
+	gboolean             hands;
+	gboolean             chambered;     /* the first cartridge was brought up */
+	gdouble              cooks;         /* s that a cartridge has lain in a chamber that is too hot */
+
+	GArray              *moves;         /* Moves */
+	Shown                shown[N_SHOWN];
+	gboolean             bound;
+	LrgAirGunComponent  *muzzle;        /* weak */
+	gfloat               chamber[3];    /* in our frame */
+	gfloat               port[3];
+	LrgMeshData         *pieces[4];     /* by LrgCartridgePiece */
+	LrgMaterial         *metal;
+	LrgMaterial         *copper;
+	LrgMaterial         *plastic;
+
+	guint                said;
+	gboolean             asked;
+	gboolean             on_trajectory;
+	gboolean             on_heat;
+	gboolean             on_fouling;
+};
+
+G_DEFINE_FINAL_TYPE (LrgFirearmComponent, lrg_firearm_component, LRG_TYPE_COMPONENT)
+
+enum
+{
+	PROP_0,
+	PROP_FIREARM,
+	PROP_TRIGGER,
+	PROP_HANDS,
+	PROP_CHAMBERED,
+	PROP_ROUNDS,
+	PROP_JAM,
+	N_PROPS
+};
+
+enum
+{
+	SIGNAL_FIRED,
+	SIGNAL_CLICKED,
+	SIGNAL_THROWN,
+	SIGNAL_JAMMED,
+	SIGNAL_HANDLED,
+	N_SIGNALS
+};
+
+static GParamSpec *properties[N_PROPS];
+static guint       signals[N_SIGNALS];
+
+void
+_lrg_firearm_systems_know (void)
+{
+	lrg_substance_part_register (LRG_FIREARM_SYSTEM_TRAJECTORY, "bullets of a firearm3d take their time, fall and drift; off: straight and at once");
+	lrg_substance_part_set_cost (LRG_FIREARM_SYSTEM_TRAJECTORY, "some 3 us a step for each bullet in the air");
+	lrg_substance_part_register (LRG_FIREARM_SYSTEM_BARREL_HEAT, "barrels of a firearm3d get hot: groups open, cartridges go off by themselves; off: always cold");
+	lrg_substance_part_set_cost (LRG_FIREARM_SYSTEM_BARREL_HEAT, "some 2 us a step for each");
+	lrg_substance_part_register (LRG_FIREARM_SYSTEM_FOULING, "a firearm3d gets dirty and wears, and jams by it; off: always clean");
+	lrg_substance_part_set_cost (LRG_FIREARM_SYSTEM_FOULING, "nothing to speak of");
+}
+
+/* ==========================================================================
+ * Its model
+ * ========================================================================== */
+
+static void
+forget_model (LrgFirearmComponent *self)
+{
+	guint i;
+
+	for (i = 0; i < N_SHOWN; i++)
+	{
+		if (self->shown[i].entity != NULL && lrg_entity3d_get_parent (self->shown[i].entity) != NULL)
+			lrg_entity3d_remove_child (lrg_entity3d_get_parent (self->shown[i].entity), self->shown[i].entity);
+		g_clear_object (&self->shown[i].entity);
+		self->shown[i].whole = self->shown[i].spent = NULL;
+	}
+	for (i = 0; i < G_N_ELEMENTS (self->pieces); i++)
+		g_clear_pointer (&self->pieces[i], lrg_mesh_data_free);
+	g_array_set_size (self->moves, 0);
+	if (self->muzzle != NULL)
+		_lrg_air_gun_component_set_driven (self->muzzle, FALSE);
+	g_clear_weak_pointer (&self->muzzle);
+	self->bound = FALSE;
+}
+
+/* the first entity of that name below @from */
+static LrgEntity3D *
+find_named (LrgEntity3D *from,
+            const gchar *name)
+{
+	guint i;
+
+	for (i = 0; i < lrg_entity3d_get_n_children (from); i++)
+	{
+		LrgEntity3D *child = lrg_entity3d_get_child (from, i);
+		LrgEntity3D *below;
+
+		if (g_strcmp0 (lrg_entity3d_get_name (child), name) == 0)
+			return child;
+		below = find_named (child, name);
+		if (below != NULL)
+			return below;
+	}
+	return NULL;
+}
+
+static LrgAirGunComponent *
+find_muzzle (LrgEntity3D *from)
+{
+	LrgComponent *own = lrg_entity3d_get_component (from, LRG_TYPE_AIR_GUN_COMPONENT);
+	guint         i;
+
+	for (i = 0; own == NULL && i < lrg_entity3d_get_n_children (from); i++)
+		own = (LrgComponent *) find_muzzle (lrg_entity3d_get_child (from, i));
+	return (LrgAirGunComponent *) own;
+}
+
+/* where @entity is in the frame of @root */
+static void
+place_in (LrgEntity3D *root,
+          LrgEntity3D *entity,
+          gfloat      *out)
+{
+	gfloat at[3];
+	gfloat turn[4];
+	gfloat back[4];
+	gfloat m[16];
+	guint  k;
+
+	lrg_entity3d_get_world_position (entity, out);
+	lrg_entity3d_get_world_position (root, at);
+	lrg_entity3d_get_world_rotation (root, turn);
+	lrg_math3d_quat_invert (turn, back);
+	lrg_math3d_quat_to_matrix (back, m);
+	for (k = 0; k < 3; k++)
+		at[k] = out[k] - at[k];
+	for (k = 0; k < 3; k++)
+		out[k] = m[k] * at[0] + m[4 + k] * at[1] + m[8 + k] * at[2];
+}
+
+static LrgMaterial *
+make_metal (gfloat r,
+            gfloat g,
+            gfloat b,
+            gfloat metallic,
+            gfloat roughness)
+{
+	LrgMaterial *made = lrg_material_new ();
+
+	lrg_material_set_base_color (made, r, g, b, 1.0f);
+	lrg_material_set_metallic (made, metallic);
+	lrg_material_set_roughness (made, roughness);
+	return made;
+}
+
+/* an entity with pieces of a cartridge */
+static LrgEntity3D *
+make_look (LrgFirearmComponent *self,
+           gboolean             spent)
+{
+	LrgEntity3D *look = lrg_entity3d_new_with_name (spent ? "Empty case" : "Cartridge");
+	guint        i;
+
+	for (i = 0; i < G_N_ELEMENTS (self->pieces); i++)
+	{
+		g_autoptr(LrgMeshRendererComponent) mesh = NULL;
+		g_autoptr(LrgEntity3D)              piece = NULL;
+
+		if (self->pieces[i] == NULL || (spent && (i == LRG_CARTRIDGE_PIECE_BULLET || i == LRG_CARTRIDGE_PIECE_HULL)) || (!spent && i == LRG_CARTRIDGE_PIECE_OPEN))
+			continue;
+		piece = lrg_entity3d_new_with_name ("Piece");
+		mesh = lrg_mesh_renderer_component_new_mesh_data (self->pieces[i]);
+		lrg_mesh_renderer_component_set_material (mesh, G_OBJECT (i == LRG_CARTRIDGE_PIECE_CASE ? self->metal : i == LRG_CARTRIDGE_PIECE_BULLET ? self->copper : self->plastic));
+		lrg_entity3d_add_component (piece, LRG_COMPONENT (mesh));
+		lrg_entity3d_add_child (look, piece);
+	}
+	return look;
+}
+
+/* Finds the muzzle and all that moves. */
+static void
+bind_model (LrgFirearmComponent *self,
+            LrgEntity3D         *entity)
+{
+	LrgFirearmPart     part;
+	LrgActionSpec      action;
+	LrgBarrelSpec      barrel;
+	LrgCartridgeSpec   round;
+	LrgEntity3D       *named;
+	LrgAirGunComponent *muzzle;
+	gfloat             at[3] = { 0.0f, 0.0f, 0.0f };
+	guint              i;
+
+	forget_model (self);
+	self->bound = TRUE;
+	lrg_firearm_get_action (self->firearm, &action);
+	lrg_firearm_get_barrel (self->firearm, &barrel);
+	lrg_cartridge_get_spec (lrg_firearm_get_cartridge (self->firearm), &round);
+	muzzle = find_muzzle (entity);
+	if (muzzle == NULL)
+		g_warning ("firearm3d: \"%s\" has no air-gun3d for its muzzle: it moves and does not shoot", lrg_entity3d_get_name (entity) != NULL ? lrg_entity3d_get_name (entity) : "");
+	else
+	{
+		const gchar    *sound = lrg_firearm_get_sound (self->firearm);
+		LrgShotProfile *profile;
+
+		g_set_weak_pointer (&self->muzzle, muzzle);
+		_lrg_air_gun_component_set_driven (muzzle, TRUE);
+		g_object_set (muzzle, g_str_has_suffix (sound, ".yaml") ? "profile-path" : "profile", sound, NULL);
+		profile = lrg_air_gun_component_get_shot_profile (muzzle);
+		lrg_shot_profile_set (profile, "casing-mass", round.case_mass * 1e3);
+		lrg_shot_profile_set (profile, "casing-diameter", round.case_width * 1e3);
+		lrg_shot_profile_set (profile, "casing-length", round.case_length * 1e3);
+		lrg_shot_profile_set (profile, "action-mass", action.kind <= LRG_ACTION_KIND_GAS ? action.moving : 0.0);
+		lrg_shot_profile_set (profile, "twist", barrel.twist * 1e3);
+		place_in (entity, lrg_component_get_entity (LRG_COMPONENT (muzzle)), at);
+	}
+	/* the breech face is a barrel behind the muzzle, unless the model says it */
+	memcpy (self->chamber, at, sizeof at);
+	self->chamber[2] += (gfloat) barrel.length;
+	named = find_named (entity, "Chamber");
+	if (named != NULL)
+		place_in (entity, named, self->chamber);
+	memcpy (self->port, self->chamber, sizeof self->port);
+	self->port[0] += (gfloat) (0.8 * round.case_width);
+	self->port[1] += (gfloat) (0.5 * round.case_width);
+	named = find_named (entity, "Port");
+	if (named != NULL)
+		place_in (entity, named, self->port);
+	for (i = 0; lrg_firearm_get_part (self->firearm, i, &part); i++)
+	{
+		Moves one;
+
+		memset (&one, 0, sizeof one);
+		one.part = part;
+		one.entity = find_named (entity, part.node);
+		if (one.entity == NULL)
+			continue;
+		lrg_entity3d_get_position (one.entity, one.at);
+		lrg_entity3d_get_rotation (one.entity, one.turn);
+		g_array_append_val (self->moves, one);
+	}
+	for (i = 0; i < G_N_ELEMENTS (self->pieces); i++)
+		self->pieces[i] = lrg_cartridge_make_mesh (lrg_firearm_get_cartridge (self->firearm), (LrgCartridgePiece) i);
+	if (self->metal == NULL)
+	{
+		self->metal = make_metal (0.83f, 0.60f, 0.25f, 0.95f, 0.28f);
+		self->copper = make_metal (0.80f, 0.45f, 0.27f, 0.95f, 0.30f);
+		self->plastic = make_metal (0.55f, 0.03f, 0.03f, 0.0f, 0.45f);
+	}
+	for (i = 0; i < N_SHOWN; i++)
+	{
+		Shown                 *shown = &self->shown[i];
+		g_autoptr(LrgEntity3D) whole = make_look (self, FALSE);
+		g_autoptr(LrgEntity3D) spent = make_look (self, TRUE);
+
+		shown->entity = lrg_entity3d_new_with_name ("Shown");
+		shown->whole = whole;
+		shown->spent = spent;
+		lrg_entity3d_add_child (shown->entity, whole);
+		lrg_entity3d_add_child (shown->entity, spent);
+		lrg_entity3d_set_visible (shown->entity, FALSE);
+		lrg_entity3d_add_child (entity, shown->entity);
+	}
+}
+
+/* Puts one of the cartridges there, @pitch radians nose up, or takes it away. */
+static void
+show (Shown   *shown,
+      gboolean there,
+      gboolean spent,
+      gfloat   x,
+      gfloat   y,
+      gfloat   z,
+      gfloat   pitch,
+      gfloat   roll)
+{
+	const gfloat at[3] = { x, y, z };
+	const gfloat turn[3] = { pitch, 0.0f, roll };
+
+	lrg_entity3d_set_visible (shown->entity, there);
+	if (!there)
+		return;
+	lrg_entity3d_set_visible (shown->whole, !spent);
+	lrg_entity3d_set_visible (shown->spent, spent);
+	lrg_entity3d_set_position (shown->entity, at);
+	lrg_entity3d_set_rotation_euler (shown->entity, turn);
+}
+
+/* all parts to where the action has them */
+static void
+pose (LrgFirearmComponent *self)
+{
+	LrgActionReading now;
+	LrgActionSpec    action;
+	LrgCartridgeSpec round;
+	const gfloat    *c = self->chamber;
+	guint            i;
+	guint            k;
+
+	lrg_action_read (self->action, &now);
+	lrg_firearm_get_action (self->firearm, &action);
+	lrg_cartridge_get_spec (lrg_firearm_get_cartridge (self->firearm), &round);
+	for (i = 0; i < self->moves->len; i++)
+	{
+		const Moves  *one = &g_array_index (self->moves, Moves, i);
+		const gdouble much = lrg_firearm_get_motion (self->firearm, one->part.motion, &now);
+		gfloat        at[3];
+		gfloat        q[4];
+		gfloat        by[4];
+
+		for (k = 0; k < 3; k++)
+			at[k] = one->at[k] + (gfloat) (one->part.move[k] * much);
+		lrg_entity3d_set_position (one->entity, at);
+		if (one->part.turn[0] != 0.0 || one->part.turn[1] != 0.0 || one->part.turn[2] != 0.0)
+		{
+			const gdouble size = sqrt (one->part.turn[0] * one->part.turn[0] + one->part.turn[1] * one->part.turn[1] + one->part.turn[2] * one->part.turn[2]);
+			const gfloat  axis[3] = { (gfloat) (one->part.turn[0] / size), (gfloat) (one->part.turn[1] / size), (gfloat) (one->part.turn[2] / size) };
+
+			lrg_math3d_quat_from_axis_angle (axis, (gfloat) (size * much), by);
+			lrg_math3d_quat_multiply (one->turn, by, q);
+			lrg_entity3d_set_rotation (one->entity, q);
+		}
+	}
+	if (action.kind == LRG_ACTION_KIND_REVOLVER)
+		return;
+	{
+		const gfloat width = (gfloat) round.case_width;
+		const gfloat length = (gfloat) round.case_length;
+		/* the magazine holds the next one just below the way of the bolt */
+		const gfloat low = 0.92f * width;
+		const gfloat feeds = (gfloat) MIN (action.feeds - 0.002, 1.25 * round.case_length + 0.012);
+		const gfloat up = (gfloat) now.round_up;
+
+		if (now.jam == LRG_ACTION_JAM_STOVEPIPE)
+			show (&self->shown[SHOWN_CASE], TRUE, TRUE, self->port[0] - 0.3f * width, c[1] + 0.35f * width, c[2] - 0.25f * length, 1.25f, -0.35f);
+		else
+			show (&self->shown[SHOWN_CASE], now.case_back > 0.0 || now.loaded || now.spent, now.spent || (now.case_back > 0.0 && !now.loaded), c[0], c[1], c[2] + (gfloat) now.case_back, 0.0f, 0.0f);
+		/* up the ramp with its nose first, and flat again as it goes in */
+		show (&self->shown[SHOWN_ROUND], up > 0.0f, FALSE, c[0], c[1] - low * (1.0f - MIN (up * 1.6f, 1.0f)), c[2] + (gfloat) now.slide * MIN (feeds / (gfloat) action.feeds, 1.0f),
+		      0.42f * sinf ((gfloat) G_PI * MIN (up * 1.15f, 1.0f)), 0.0f);
+		show (&self->shown[SHOWN_TOP], now.magazine && now.left > 0, FALSE, c[0], c[1] - low - (now.slide < action.feeds ? 0.25f * width : 0.0f), c[2] + feeds, 0.03f, 0.0f);
+	}
+}
+
+/* ==========================================================================
+ * Shots
+ * ========================================================================== */
+
+static gboolean
+ensure_firearm (LrgFirearmComponent *self)
+{
+	g_autoptr(GError) error = NULL;
+	LrgActionSpec     parts;
+
+	if (!self->stale)
+		return self->firearm != NULL;
+	self->stale = FALSE;
+	forget_model (self);
+	g_clear_object (&self->action);
+	g_clear_object (&self->firearm);
+	if (self->name == NULL || *self->name == '\0')
+		return FALSE;
+	self->firearm = lrg_firearm_find (self->name, &error);
+	if (self->firearm == NULL)
+	{
+		g_warning ("firearm3d: %s", error->message);
+		return FALSE;
+	}
+	lrg_firearm_get_action (self->firearm, &parts);
+	self->action = lrg_action_new (&parts, lrg_firearm_get_cartridge (self->firearm), &error);
+	if (self->action == NULL)
+	{
+		g_warning ("firearm3d: %s", error->message);
+		g_clear_object (&self->firearm);
+		return FALSE;
+	}
+	if (self->chambered && parts.kind != LRG_ACTION_KIND_REVOLVER)
+	{
+		/* somebody has done that before the level began */
+		(void) lrg_action_do (self->action, LRG_ACTION_HAND_RACK);
+		(void) lrg_action_step (self->action, 1.0);
+		(void) lrg_action_step (self->action, 1.0);
+	}
+	return TRUE;
+}
+
+static void
+fire (LrgFirearmComponent *self,
+      gdouble              time)
+{
+	LrgInteriorShot  shot;
+	LrgActionSpec    parts;
+	LrgBarrelSpec    barrel;
+	LrgCartridgeSpec round;
+
+	(void) lrg_action_get_shot (self->action, &shot);
+	lrg_firearm_get_action (self->firearm, &parts);
+	lrg_firearm_get_barrel (self->firearm, &barrel);
+	lrg_cartridge_get_spec (lrg_firearm_get_cartridge (self->firearm), &round);
+	if (self->on_heat)
+		lrg_barrel_heat_fire (&self->heat, &barrel, &shot);
+	if (self->on_fouling)
+		lrg_firearm_dirt_fire (&self->dirt, &parts, &round, &shot);
+	if (shot.stuck)
+		/* a pop, and nothing comes out */
+		return;
+	if (self->muzzle != NULL)
+	{
+		LrgFirearmHandling handling;
+		LrgTrajectoryAir   air;
+		AirGunRound        out;
+
+		memset (&out, 0, sizeof out);
+		lrg_firearm_get_bullet (self->firearm, &out.body);
+		lrg_firearm_get_handling (self->firearm, &handling);
+		out.speed = shot.speed;
+		out.pellets = round.n_pellets;
+		/* within the farthest circle lie half of them where the spread says it */
+		out.spread = 1.4142 * (self->on_heat ? lrg_barrel_heat_get_spread (&self->heat, &barrel) : barrel.spread);
+		out.up = self->on_heat ? lrg_barrel_heat_get_bend (&self->heat, &barrel) : 0.0;
+		out.twist = barrel.twist;
+		out.flies = self->on_trajectory;
+		if (self->on_trajectory)
+		{
+			gdouble aside = 0.0;
+			gdouble zero;
+
+			/* the muzzle looks where the sight does: the barrel a little above that */
+			lrg_trajectory_air_init (&air);
+			zero = lrg_trajectory_find_elevation (&out.body, &air, shot.speed, barrel.twist, handling.sight, handling.zero, &aside);
+			if (isfinite (zero))
+			{
+				out.up += zero;
+				out.left += aside;
+			}
+		}
+		if (!_lrg_air_gun_component_shoot (self->muzzle, &out, time))
+			return;
+	}
+	g_signal_emit (self, signals[SIGNAL_FIRED], 0, shot.speed, time);
+}
+
+/* a case, or a cartridge, out of the port */
+static void
+throw_out (LrgFirearmComponent *self,
+           LrgEntity3D         *entity)
+{
+	LrgActionThrown        thrown;
+	LrgCartridgeSpec       round;
+	g_autoptr(LrgEntity3D) look = NULL;
+	AirGunCase             what;
+	gfloat                 turn[4];
+	gfloat                 m[16];
+	gfloat                 root[3];
+	guint                  k;
+
+	if (!lrg_action_get_thrown (self->action, &thrown))
+		return;
+	if (self->muzzle != NULL)
+	{
+		const gfloat fast = (gfloat) thrown.speed;
+
+		lrg_cartridge_get_spec (lrg_firearm_get_cartridge (self->firearm), &round);
+		lrg_entity3d_get_world_position (entity, root);
+		lrg_entity3d_get_world_rotation (entity, turn);
+		lrg_math3d_quat_to_matrix (turn, m);
+		memset (&what, 0, sizeof what);
+		for (k = 0; k < 3; k++)
+		{
+			what.at[k] = root[k] + m[k] * self->port[0] + m[4 + k] * self->port[1] + m[8 + k] * self->port[2];
+			/* the ejector strikes it low on the left: to the right, up, and with the slide */
+			what.velocity[k] = m[k] * 0.72f * fast + m[4 + k] * 0.62f * fast + m[8 + k] * 0.30f * fast;
+			/* it tumbles end over end, and a little about itself */
+			what.spin[k] = -m[4 + k] * (gfloat) thrown.spin * 0.6f + m[k] * (gfloat) thrown.spin * 0.25f + m[8 + k] * 9.0f;
+		}
+		memcpy (what.turn, turn, sizeof what.turn);
+		what.mass = (gfloat) (round.case_mass + (thrown.live ? round.bullet_mass + round.gas : 0.0));
+		what.radius = 0.5f * (gfloat) round.case_width;
+		what.length = (gfloat) round.case_length;
+		look = make_look (self, !thrown.live);
+		what.look = look;
+		_lrg_air_gun_component_throw (self->muzzle, &what);
+	}
+	g_signal_emit (self, signals[SIGNAL_THROWN], 0, thrown.live, thrown.speed);
+}
+
+/* what dirt and heat do to its parts now */
+static void
+tell_state (LrgFirearmComponent *self)
+{
+	LrgActionState   state;
+	LrgActionSpec    parts;
+	LrgCartridgeSpec round;
+
+	lrg_action_state_init (&state);
+	lrg_firearm_get_action (self->firearm, &parts);
+	lrg_cartridge_get_spec (lrg_firearm_get_cartridge (self->firearm), &round);
+	if (self->on_fouling)
+		lrg_firearm_dirt_get_state (&self->dirt, self->on_heat ? &self->heat : NULL, &parts, &round, &state);
+	else if (self->on_heat)
+		state.wall = self->heat.kelvin[0];
+	lrg_action_set_state (self->action, &state);
+}
+
+static void
+get_warm (LrgFirearmComponent *self,
+          gdouble              seconds)
+{
+	const LrgBarrelAir air = { AMBIENT, 0.0, 0.0 };
+	LrgBarrelSpec      barrel;
+	LrgActionReading   now;
+
+	lrg_firearm_get_barrel (self->firearm, &barrel);
+	(void) lrg_barrel_heat_step (&self->heat, &barrel, &air, seconds);
+	lrg_action_read (self->action, &now);
+	/* a cartridge that lies in it takes up its heat */
+	if (now.loaded && now.slide <= 0.0)
+		self->cooks += seconds / lrg_barrel_heat_get_cook_off (&self->heat);
+	else
+		self->cooks = 0.0;
+	if (self->cooks >= 1.0)
+	{
+		self->cooks = 0.0;
+		lrg_action_cook_off (self->action);
+	}
+}
+
+static void
+ask_switches (LrgFirearmComponent *self,
+              LrgEntity3D         *entity)
+{
+	if (self->asked && self->said == lrg_substance_parts_get_generation ())
+		return;
+	self->asked = TRUE;
+	self->said = lrg_substance_parts_get_generation ();
+	self->on_trajectory = lrg_substance_part_get_state (G_OBJECT (entity), LRG_FIREARM_SYSTEM_TRAJECTORY) == LRG_SUBSTANCE_SWITCH_ON;
+	self->on_heat = lrg_substance_part_get_state (G_OBJECT (entity), LRG_FIREARM_SYSTEM_BARREL_HEAT) == LRG_SUBSTANCE_SWITCH_ON;
+	self->on_fouling = lrg_substance_part_get_state (G_OBJECT (entity), LRG_FIREARM_SYSTEM_FOULING) == LRG_SUBSTANCE_SWITCH_ON;
+	if (!self->on_heat)
+		lrg_barrel_heat_init (&self->heat, AMBIENT);
+}
+
+static void
+lrg_firearm_component_fixed_update (LrgComponent *component,
+                                    gfloat        step)
+{
+	LrgFirearmComponent           *self = LRG_FIREARM_COMPONENT (component);
+	LrgEntity3D                   *entity = lrg_component_get_entity (component);
+	LrgWorld3D                    *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
+	g_autoptr(LrgFirearmComponent) keep = NULL;
+	g_autoptr(LrgEntity3D)         keep_entity = NULL;
+	gdouble                        time;
+	gdouble                        at;
+
+	if (world == NULL || !(step > 0.0f) || !ensure_firearm (self))
+		return;
+	keep = g_object_ref (self);
+	keep_entity = g_object_ref (entity);
+	ask_switches (self, entity);
+	if (!self->bound)
+		bind_model (self, entity);
+	tell_state (self);
+	lrg_action_set_trigger (self->action, self->trigger);
+	if (self->hands && !self->trigger)
+	{
+		const LrgActionHand next = lrg_action_get_remedy (self->action);
+
+		if (next != LRG_ACTION_HAND_NONE)
+			(void) lrg_action_do (self->action, next);
+	}
+	time = lrg_world3d_get_fixed_time (world);
+	for (at = 0.0; at < (gdouble) step - 1e-9; at += MOMENT)
+	{
+		const LrgActionEvent events = lrg_action_step (self->action, MIN (MOMENT, (gdouble) step - at));
+
+		if (events == 0)
+			continue;
+		if (events & LRG_ACTION_EVENT_FIRED)
+			fire (self, time + at);
+		if (events & LRG_ACTION_EVENT_CLICK)
+			g_signal_emit (self, signals[SIGNAL_CLICKED], 0);
+		if (events & LRG_ACTION_EVENT_EJECTED)
+			throw_out (self, entity);
+		if (events & LRG_ACTION_EVENT_JAMMED)
+		{
+			LrgActionReading now;
+
+			lrg_action_read (self->action, &now);
+			g_signal_emit (self, signals[SIGNAL_JAMMED], 0, now.jam);
+		}
+		if (events & LRG_ACTION_EVENT_HAND)
+			g_signal_emit (self, signals[SIGNAL_HANDLED], 0);
+		/* a handler may have taken it out of the level, or made it another gun */
+		if (lrg_component_get_entity (component) != entity || lrg_entity3d_get_world (entity) != world || self->stale || self->action == NULL)
+			return;
+	}
+	if (self->on_heat)
+		get_warm (self, (gdouble) step);
+	if (self->on_fouling)
+		lrg_firearm_dirt_step (&self->dirt, self->on_heat ? self->heat.kelvin[LRG_BARREL_LAYERS - 1] : AMBIENT, (gdouble) step);
+	pose (self);
+}
+
+/* ==========================================================================
+ * Asking
+ * ========================================================================== */
+
+LrgFirearm *
+lrg_firearm_component_get_firearm (LrgFirearmComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_FIREARM_COMPONENT (self), NULL);
+	return ensure_firearm (self) ? self->firearm : NULL;
+}
+
+LrgAction *
+lrg_firearm_component_get_action (LrgFirearmComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_FIREARM_COMPONENT (self), NULL);
+	return ensure_firearm (self) ? self->action : NULL;
+}
+
+void
+lrg_firearm_component_set_trigger (LrgFirearmComponent *self,
+                                   gboolean             pulled)
+{
+	g_return_if_fail (LRG_IS_FIREARM_COMPONENT (self));
+	pulled = !!pulled;
+	if (self->trigger == pulled)
+		return;
+	self->trigger = pulled;
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_TRIGGER]);
+}
+
+void
+lrg_firearm_component_get_heat (LrgFirearmComponent *self,
+                                LrgBarrelHeat       *out)
+{
+	g_return_if_fail (LRG_IS_FIREARM_COMPONENT (self));
+	g_return_if_fail (out != NULL);
+	*out = self->heat;
+}
+
+void
+lrg_firearm_component_set_heat (LrgFirearmComponent *self,
+                                const LrgBarrelHeat *heat)
+{
+	g_return_if_fail (LRG_IS_FIREARM_COMPONENT (self));
+	g_return_if_fail (heat != NULL);
+	self->heat = *heat;
+}
+
+void
+lrg_firearm_component_get_dirt (LrgFirearmComponent *self,
+                                LrgFirearmDirt      *out)
+{
+	g_return_if_fail (LRG_IS_FIREARM_COMPONENT (self));
+	g_return_if_fail (out != NULL);
+	*out = self->dirt;
+}
+
+void
+lrg_firearm_component_set_dirt (LrgFirearmComponent  *self,
+                                const LrgFirearmDirt *dirt)
+{
+	g_return_if_fail (LRG_IS_FIREARM_COMPONENT (self));
+	g_return_if_fail (dirt != NULL);
+	self->dirt = *dirt;
+}
+
+guint
+lrg_firearm_component_get_n_flying (LrgFirearmComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_FIREARM_COMPONENT (self), 0);
+	return self->muzzle != NULL ? _lrg_air_gun_component_get_flying (self->muzzle, 0, NULL) : 0u;
+}
+
+gboolean
+lrg_firearm_component_get_flying (LrgFirearmComponent *self,
+                                  guint                index,
+                                  LrgTrajectory       *out)
+{
+	AirGunFlying one;
+
+	g_return_val_if_fail (LRG_IS_FIREARM_COMPONENT (self), FALSE);
+	g_return_val_if_fail (out != NULL, FALSE);
+	if (self->muzzle == NULL || index >= _lrg_air_gun_component_get_flying (self->muzzle, index, &one))
+		return FALSE;
+	*out = one.now;
+	return TRUE;
+}
+
+/* ==========================================================================
+ * GObject
+ * ========================================================================== */
+
+static void
+lrg_firearm_component_world_exited (LrgComponent *component,
+                                    LrgWorld3D   *world)
+{
+	(void) world;
+	forget_model (LRG_FIREARM_COMPONENT (component));
+}
+
+static void
+lrg_firearm_component_dispose (GObject *object)
+{
+	forget_model (LRG_FIREARM_COMPONENT (object));
+	G_OBJECT_CLASS (lrg_firearm_component_parent_class)->dispose (object);
+}
+
+static void
+lrg_firearm_component_finalize (GObject *object)
+{
+	LrgFirearmComponent *self = LRG_FIREARM_COMPONENT (object);
+
+	g_clear_object (&self->action);
+	g_clear_object (&self->firearm);
+	g_clear_object (&self->metal);
+	g_clear_object (&self->copper);
+	g_clear_object (&self->plastic);
+	g_array_unref (self->moves);
+	g_free (self->name);
+	G_OBJECT_CLASS (lrg_firearm_component_parent_class)->finalize (object);
+}
+
+static void
+lrg_firearm_component_get_property (GObject    *object,
+                                    guint       id,
+                                    GValue     *value,
+                                    GParamSpec *pspec)
+{
+	LrgFirearmComponent *self = LRG_FIREARM_COMPONENT (object);
+	LrgActionReading     now;
+
+	memset (&now, 0, sizeof now);
+	if ((id == PROP_ROUNDS || id == PROP_JAM) && ensure_firearm (self))
+		lrg_action_read (self->action, &now);
+	switch (id)
+	{
+	case PROP_FIREARM:   g_value_set_string (value, self->name); break;
+	case PROP_TRIGGER:   g_value_set_boolean (value, self->trigger); break;
+	case PROP_HANDS:     g_value_set_boolean (value, self->hands); break;
+	case PROP_CHAMBERED: g_value_set_boolean (value, self->chambered); break;
+	case PROP_ROUNDS:    g_value_set_uint (value, now.left + (now.loaded ? 1u : 0u)); break;
+	case PROP_JAM:       g_value_set_enum (value, now.jam); break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
+	}
+}
+
+static void
+lrg_firearm_component_set_property (GObject      *object,
+                                    guint         id,
+                                    const GValue *value,
+                                    GParamSpec   *pspec)
+{
+	LrgFirearmComponent *self = LRG_FIREARM_COMPONENT (object);
+
+	switch (id)
+	{
+	case PROP_FIREARM:
+		g_free (self->name);
+		self->name = g_value_dup_string (value);
+		self->stale = TRUE;
+		break;
+	case PROP_TRIGGER:   lrg_firearm_component_set_trigger (self, g_value_get_boolean (value)); break;
+	case PROP_HANDS:     self->hands = g_value_get_boolean (value); break;
+	case PROP_CHAMBERED:
+		self->chambered = g_value_get_boolean (value);
+		self->stale = TRUE;
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
+	}
+}
+
+static void
+lrg_firearm_component_class_init (LrgFirearmComponentClass *klass)
+{
+	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
+	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
+	const GParamFlags  rw = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS;
+
+	object_class->dispose = lrg_firearm_component_dispose;
+	object_class->finalize = lrg_firearm_component_finalize;
+	object_class->get_property = lrg_firearm_component_get_property;
+	object_class->set_property = lrg_firearm_component_set_property;
+	component_class->fixed_update = lrg_firearm_component_fixed_update;
+	component_class->world_exited = lrg_firearm_component_world_exited;
+
+	/**
+	 * LrgFirearmComponent:firearm:
+	 *
+	 * What gun it is: a name as for lrg_firearm_find(), or a *.firearm.yaml.
+	 *
+	 * Since: 0.52
+	 */
+	properties[PROP_FIREARM] = g_param_spec_string ("firearm", NULL, "Name or file of the gun", NULL, rw);
+	/**
+	 * LrgFirearmComponent:trigger:
+	 *
+	 * Whether a finger pulls it.
+	 *
+	 * Since: 0.52
+	 */
+	properties[PROP_TRIGGER] = g_param_spec_boolean ("trigger", NULL, "Whether the trigger is pulled", FALSE, rw);
+	/**
+	 * LrgFirearmComponent:hands:
+	 *
+	 * Whether hands do by themselves what lrg_action_get_remedy() says, while the trigger
+	 * is let go: work a bolt, clear a jam, change the magazine.  Off: the game does it.
+	 *
+	 * Since: 0.52
+	 */
+	properties[PROP_HANDS] = g_param_spec_boolean ("hands", NULL, "Whether jams are cleared and magazines changed", TRUE, rw);
+	/**
+	 * LrgFirearmComponent:chambered:
+	 *
+	 * Whether it is ready to fire when the level begins.
+	 *
+	 * Since: 0.52
+	 */
+	properties[PROP_CHAMBERED] = g_param_spec_boolean ("chambered", NULL, "Whether a cartridge is in the chamber at first", TRUE, rw);
+	/**
+	 * LrgFirearmComponent:rounds:
+	 *
+	 * Cartridges in it.
+	 *
+	 * Since: 0.52
+	 */
+	properties[PROP_ROUNDS] = g_param_spec_uint ("rounds", NULL, "Cartridges in it", 0, G_MAXUINT, 0, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+	/**
+	 * LrgFirearmComponent:jam:
+	 *
+	 * What is wrong with it.
+	 *
+	 * Since: 0.52
+	 */
+	properties[PROP_JAM] = g_param_spec_enum ("jam", NULL, "What is wrong", LRG_TYPE_ACTION_JAM, LRG_ACTION_JAM_NONE, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+	g_object_class_install_properties (object_class, N_PROPS, properties);
+
+	/**
+	 * LrgFirearmComponent::fired:
+	 * @self: the gun
+	 * @speed: m/s of the bullet
+	 * @time: s of the level
+	 *
+	 * Since: 0.52
+	 */
+	signals[SIGNAL_FIRED] = g_signal_new ("fired", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_DOUBLE, G_TYPE_DOUBLE);
+	/**
+	 * LrgFirearmComponent::clicked:
+	 * @self: the gun
+	 *
+	 * The hammer fell and nothing came.
+	 *
+	 * Since: 0.52
+	 */
+	signals[SIGNAL_CLICKED] = g_signal_new ("clicked", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
+	/**
+	 * LrgFirearmComponent::thrown:
+	 * @self: the gun
+	 * @live: whether it was a cartridge and not an empty case
+	 * @speed: m/s out of the port
+	 *
+	 * Since: 0.52
+	 */
+	signals[SIGNAL_THROWN] = g_signal_new ("thrown", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_BOOLEAN, G_TYPE_DOUBLE);
+	/**
+	 * LrgFirearmComponent::jammed:
+	 * @self: the gun
+	 * @jam: what is wrong
+	 *
+	 * Since: 0.52
+	 */
+	signals[SIGNAL_JAMMED] = g_signal_new ("jammed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LRG_TYPE_ACTION_JAM);
+	/**
+	 * LrgFirearmComponent::handled:
+	 * @self: the gun
+	 *
+	 * Hands are done with what they were told.
+	 *
+	 * Since: 0.52
+	 */
+	signals[SIGNAL_HANDLED] = g_signal_new ("handled", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
+}
+
+static void
+lrg_firearm_component_init (LrgFirearmComponent *self)
+{
+	self->moves = g_array_new (FALSE, FALSE, sizeof (Moves));
+	self->hands = self->chambered = TRUE;
+	lrg_barrel_heat_init (&self->heat, AMBIENT);
+	lrg_firearm_dirt_init (&self->dirt);
+}
+
+LrgFirearmComponent *
+lrg_firearm_component_new (const gchar *firearm)
+{
+	return g_object_new (LRG_TYPE_FIREARM_COMPONENT, "firearm", firearm, NULL);
+}

@@ -9,6 +9,7 @@
 
 #include "lrg-air-gun-component.h"
 #include "../firearm/lrg-trajectory.h"
+#include "../world3d/lrg-entity3d.h"
 
 G_BEGIN_DECLS
 
@@ -44,5 +45,21 @@ G_GNUC_INTERNAL gboolean _lrg_air_gun_component_shoot      (LrgAirGunComponent *
 G_GNUC_INTERNAL guint    _lrg_air_gun_component_get_flying (LrgAirGunComponent *self,
                                                             guint               index,
                                                             AirGunFlying       *out);
+
+/* A case that is thrown out: a body with its own look and its own way. */
+typedef struct
+{
+	gfloat       at[3];
+	gfloat       turn[4];         /* of the gun: its case looks along -Z of that */
+	gfloat       velocity[3];
+	gfloat       spin[3];         /* radians a second */
+	gfloat       mass;
+	gfloat       radius;
+	gfloat       length;
+	LrgEntity3D *look;            /* its head at the origin, looking along -Z */
+} AirGunCase;
+
+G_GNUC_INTERNAL void     _lrg_air_gun_component_throw      (LrgAirGunComponent *self,
+                                                            const AirGunCase   *what);
 
 G_END_DECLS

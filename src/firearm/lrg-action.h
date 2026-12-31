@@ -432,6 +432,18 @@ void lrg_action_set_trigger (LrgAction *self,
                              gboolean   pulled);
 
 /**
+ * lrg_action_cook_off:
+ * @self: an #LrgAction
+ *
+ * The chamber is so hot that the cartridge in it goes off, whether somebody pulls the
+ * trigger or not.  Nothing when there is none, or when it is open.
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_action_cook_off (LrgAction *self);
+
+/**
  * lrg_action_do:
  * @self: an #LrgAction
  * @what: what hands do next; it is done over the following steps

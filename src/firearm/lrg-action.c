@@ -72,6 +72,8 @@ typedef struct
 	guint32  has_shot;
 	guint32  has_thrown;
 	guint32  at;            /* chamber of the drum before the barrel */
+	guint32  cooks;         /* it goes off by itself with the next step */
+	guint32  spare;
 } Now;
 
 struct _LrgAction
@@ -370,7 +372,7 @@ strike (LrgAction      *self,
 			jam (self, LRG_ACTION_JAM_NO_FIRE, events);
 		return;
 	}
-	if (hits < self->state.primer || now->chamber_strength <= 0.0)
+	if ((hits < self->state.primer && !now->cooks) || now->chamber_strength <= 0.0)
 	{
 		*events |= LRG_ACTION_EVENT_CLICK;
 		/* the next chamber of a drum is as good as any */
@@ -391,6 +393,7 @@ strike (LrgAction      *self,
 	now->chamber = CHAMBER_SPENT;
 	if (self->spec.kind == LRG_ACTION_KIND_REVOLVER)
 		self->strengths[now->at] = -1.0;
+	now->cooks = FALSE;
 	*events |= LRG_ACTION_EVENT_FIRED;
 	now->bullet = self->shot.stuck;
 	if (self->shot.stuck)
@@ -785,6 +788,17 @@ use_hands (LrgAction      *self,
 		finish_hand (self, events);
 }
 
+void
+lrg_action_cook_off (LrgAction *self)
+{
+	g_return_if_fail (LRG_IS_ACTION (self));
+	if (self->now.chamber != CHAMBER_LIVE || self->now.x > 0.0 || !(self->now.chamber_strength > 0.0))
+		return;
+	self->now.jam = LRG_ACTION_JAM_NONE;
+	self->now.cooks = TRUE;
+	self->now.falling = 0.0;
+}
+
 gboolean
 lrg_action_do (LrgAction     *self,
                LrgActionHand  what)
@@ -1087,7 +1101,7 @@ lrg_action_new (const LrgActionSpec  *spec,
  * ========================================================================== */
 
 #define NOW_NUMBERS (12u)
-#define NOW_WORDS   (18u)
+#define NOW_WORDS   (20u)
 
 static const gchar *
 lrg_action_get_state_id (LrgSimStateful *stateful)

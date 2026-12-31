@@ -26,6 +26,7 @@
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-destruction-world.h"
+#include "../core/lrg-math3d.h"
 #include "lrg-air-gun-component-private.h"
 #include "lrg-air-net-private.h"
 #include "lrg-air-save-private.h"
@@ -1447,8 +1448,8 @@ let_go_on (LrgAirGunComponent *self,
 				return TRUE;
 			one.shot = g_array_index (shots, Shot, 0);
 			one.now = then;
-			if (one.shot.flight.load.speed != before || one.shot.bounces != bounces || one.shot.flight.load.mass != mass)
-				/* it met something: on from there */
+			/* the routine rounds a little: only what is more than that is something it met */
+			if (fabs (one.shot.flight.load.speed - before) > 1e-5 * before || one.shot.bounces != bounces || one.shot.flight.load.mass != mass)
 				for (k = 0; k < 3; k++)
 				{
 					one.now.position[k] = (gdouble) one.shot.from[k];
@@ -1499,6 +1500,22 @@ let_go_on (LrgAirGunComponent *self,
 	return TRUE;
 }
 
+/* takes the oldest casings away when there are too many */
+static void
+make_room (LrgAirGunComponent *self,
+           LrgWorld3D         *world)
+{
+	while (g_queue_get_length (&self->casings) >= self->max_casings)
+	{
+		Casing *oldest = g_queue_pop_head (&self->casings);
+
+		if (oldest->known)
+			lrg_contact_sounds_set_body (lrg_contact_sounds_get (world), oldest->body, NULL);
+		(void) lrg_world3d_remove_entity (world, oldest->entity);
+		free_casing (oldest);
+	}
+}
+
 static void
 eject (LrgAirGunComponent *self,
        LrgWorld3D         *world,
@@ -1522,15 +1539,7 @@ eject (LrgAirGunComponent *self,
 
 	if (mass <= 0.0f || self->max_casings == 0)
 		return;
-	while (g_queue_get_length (&self->casings) >= self->max_casings)
-	{
-		Casing *oldest = g_queue_pop_head (&self->casings);
-
-		if (oldest->known)
-			lrg_contact_sounds_set_body (lrg_contact_sounds_get (world), oldest->body, NULL);
-		(void) lrg_world3d_remove_entity (world, oldest->entity);
-		free_casing (oldest);
-	}
+	make_room (self, world);
 
 	lrg_entity3d_get_world_position (entity, at);
 	lrg_entity3d_get_right (entity, right);
@@ -2402,4 +2411,56 @@ _lrg_air_gun_component_get_flying (LrgAirGunComponent *self,
 		memcpy (out->was, one->was, sizeof out->was);
 	}
 	return n;
+}
+
+void
+_lrg_air_gun_component_throw (LrgAirGunComponent *self,
+                              const AirGunCase   *what)
+{
+	LrgEntity3D                      *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D                       *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
+	g_autoptr(LrgColliderComponent3D) collider = NULL;
+	g_autoptr(LrgRigidBodyComponent)  body = NULL;
+	Casing                           *casing;
+	/* a cylinder stands along Y, a cartridge looks along -Z */
+	static const gfloat               across[3] = { 1.0f, 0.0f, 0.0f };
+	const gfloat                      middle[3] = { 0.0f, -0.5f * what->length, 0.0f };
+	gfloat                            lies[4];
+	gfloat                            stands[4];
+	gfloat                            turn[4];
+	gfloat                            m[16];
+	gfloat                            at[3];
+	guint                             k;
+
+	if (world == NULL || self->max_casings == 0 || !(what->mass > 0.0f))
+		return;
+	make_room (self, world);
+	lrg_math3d_quat_from_axis_angle (across, (gfloat) (0.5 * G_PI), stands);
+	lrg_math3d_quat_from_axis_angle (across, (gfloat) (-0.5 * G_PI), lies);
+	lrg_math3d_quat_multiply (what->turn, lies, turn);
+	lrg_math3d_quat_to_matrix (what->turn, m);
+	for (k = 0; k < 3; k++)
+		at[k] = what->at[k] - 0.5f * what->length * m[8 + k];
+	casing = g_new0 (Casing, 1);
+	casing->entity = lrg_entity3d_new_with_name ("Casing");
+	lrg_entity3d_set_position (casing->entity, at);
+	lrg_entity3d_set_rotation (casing->entity, turn);
+	lrg_entity3d_set_position (what->look, middle);
+	lrg_entity3d_set_rotation (what->look, stands);
+	lrg_entity3d_add_child (casing->entity, what->look);
+	collider = lrg_collider_component3d_new (LRG_COLLIDER3D_CYLINDER);
+	lrg_collider_component3d_set_radius (collider, what->radius);
+	lrg_collider_component3d_set_half_height (collider, 0.5f * what->length);
+	body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+	lrg_rigid_body_component_set_mass (body, what->mass);
+	lrg_rigid_body_component_set_friction (body, 0.35f);
+	lrg_rigid_body_component_set_restitution (body, 0.45f);
+	lrg_rigid_body_component_set_damping (body, 0.1f, 2.0f);      /* rolls to a stop */
+	lrg_rigid_body_component_set_ccd (body, TRUE);
+	lrg_entity3d_add_component (casing->entity, LRG_COMPONENT (collider));
+	lrg_entity3d_add_component (casing->entity, LRG_COMPONENT (body));
+	lrg_world3d_add_entity (world, casing->entity);
+	lrg_rigid_body_component_set_linear_velocity (body, what->velocity);
+	lrg_rigid_body_component_set_angular_velocity (body, what->spin);
+	g_queue_push_tail (&self->casings, casing);
 }

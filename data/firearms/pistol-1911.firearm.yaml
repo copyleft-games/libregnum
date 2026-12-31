@@ -1,0 +1,32 @@
+# pistol-1911.firearm.yaml - a single action pistol in .45 with a tilting barrel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weights, ways and springs are those of common pistols of the pattern of 1911, five inches long.
+name: Pistol in .45, pattern of 1911
+cartridge: 45-acp
+sound: pistol-45
+action:
+  kind: recoil
+  moving: 0.37
+  along: 0.10
+  locked: 0.0035
+  travel: 0.052
+  ejects: 0.038
+  feeds: 0.046
+  spring: 790
+  preload: 30
+  capacity: 7
+  holds-open: true
+barrel: {length: 0.127, width: 0.0147, twist: 0.406, spread: 6.0e-4, free: 0.6}
+bullet: {curve: g1, coefficient: 0.195, length: 0.0165}
+handling: {mass: 1.1, above: 0.045, behind: 0.035, inertia: 0.0062, sight: 0.019, zero: 25, hands: 2, stock: false}
+parts:
+  - {node: Slide, motion: slide, move: [0, 0, 0.052]}
+  - {node: Barrel, motion: barrel, move: [0, 0, 0.0056]}
+  - {node: Tilt, motion: unlock, turn: [0.021, 0, 0]}
+  - {node: Hammer, motion: hammer, turn: [0.95, 0, 0]}
+  - {node: Trigger, motion: trigger, move: [0, 0, 0.0035]}
+  - {node: Magazine, motion: magazine, move: [0, -0.16, 0.045]}
+  - {node: SlideStop, motion: catch, turn: [0.18, 0, 0]}
