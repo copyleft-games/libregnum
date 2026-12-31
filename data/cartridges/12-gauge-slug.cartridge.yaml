@@ -1,0 +1,12 @@
+# 12-gauge-slug.cartridge.yaml - 12 gauge, a slug of one ounce
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+name: 12 gauge slug
+like: 12-gauge
+pellets: 1
+projectile: 12-gauge-slug-437
+speed: 475
+barrel: 0.70
+pressure: 75e6

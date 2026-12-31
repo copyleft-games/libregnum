@@ -86,7 +86,7 @@ A name is looked for in the folders of =LRG_CARTRIDGE_PATH=, then =data/cartridg
 | =45-acp-fmj= | 230 grains, full metal jacket, 255 m/s |
 | =45-acp-jhp= | 230 grains, hollow point, 265 m/s |
 | =5-56x45-tracer= | burns red from 0.06 s on for 1.8 s |
-| 19 more since 0.53 | [[file:projectiles.org::#firearm-projectiles-kinds][armour piercing, incendiary, soft points and others]] |
+| 21 more since 0.53 | [[file:projectiles.org::#firearm-projectiles-kinds][armour piercing, incendiary, soft points and others]] |
 
 A gun is loaded with one by =cartridge= of its [[file:firearm.org::#firearm-file-component][=firearm3d=]], or by =lrg_firearm_with_cartridge()=. It has to fit the chamber.
 

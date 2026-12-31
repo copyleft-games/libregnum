@@ -1,0 +1,14 @@
+# 12-gauge-slug-437.projectile.yaml - 12 gauge, a slug of one ounce
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weight as published for rifled slugs; the coefficient is that of such short ones, the shape a guess.
+name: 12 gauge, 437 gr slug
+curve: g1
+coefficient: 0.075
+grains: 437.5
+diameter: 0.0182
+length: 0.0165
+parts:
+  - {part: core, material: lead, grains: 437.5}

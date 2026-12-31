@@ -1,0 +1,14 @@
+# 9mm-frangible-100.projectile.yaml - 9 mm, 100 gr, goes to dust on steel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weight as published for such bullets of pressed copper; the rest is guessed.
+name: 9 mm, 100 gr frangible
+curve: g1
+coefficient: 0.120
+grains: 100
+diameter: 0.00902
+length: 0.0158
+parts:
+  - {part: core, material: pressed-copper, grains: 100}

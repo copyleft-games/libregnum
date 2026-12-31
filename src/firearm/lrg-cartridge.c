@@ -563,6 +563,9 @@ lrg_cartridge_new_from_data (const gchar  *data,
 		kind = known->value;
 	}
 	lrg_cartridge_spec_init (&spec, (LrgCartridgeKind) kind);
+	/* what one bullet weighs is what all do, once it is known how many there are */
+	if (yaml_mapping_has_member (map, "pellets") && !read_key (&spec, &rd, "pellets", "/pellets", yaml_mapping_get_member (map, "pellets")))
+		return NULL;
 	usual = spec.bullet_mass;
 	if (yaml_mapping_has_member (map, "bullet-grains"))
 	{

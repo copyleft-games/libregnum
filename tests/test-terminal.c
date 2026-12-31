@@ -271,6 +271,29 @@ test_ceramic_sheet (void)
 	}
 }
 
+/* Pressed powder is a bullet like others until it meets steel; a slug is heavy and goes on. */
+static void
+test_powder_and_slug (void)
+{
+	const LrgLoad  dust = make ("9mm-frangible-100", 380.0);
+	const LrgLoad  ball = make ("9mm-fmj-115", 360.0);
+	const LrgLoad  slug = make ("12-gauge-slug-437", 475.0);
+	LrgFailureMark mark;
+
+	mark = strike (&ball, "mild-steel", 0.003);
+	g_assert_true (mark.through);
+	mark = strike (&dust, "mild-steel", 0.003);
+	g_assert_false (mark.through);
+	g_assert_cmpfloat (mark.broken, >, 0.4);
+	g_assert_cmpfloat (mark.mass_out, <, 0.7 * dust.mass);
+	mark = strike (&dust, "pine", 0.05);
+	g_assert_true (mark.through);
+	g_assert_cmpfloat (mark.broken, ==, 0.0);
+	mark = strike (&slug, "mild-steel", 0.003);
+	g_assert_true (mark.through);
+	g_assert_cmpfloat (mark.speed_out, >, 300.0);
+}
+
 /* Whatever comes: nothing gets faster, heavier or hotter than it was, and no number is none. */
 static void
 test_any (void)
@@ -659,6 +682,7 @@ main (int   argc,
 	g_test_add_func ("/terminal/steel", test_steel);
 	g_test_add_func ("/terminal/parts", test_parts);
 	g_test_add_func ("/terminal/any", test_any);
+	g_test_add_func ("/terminal/powder-and-slug", test_powder_and_slug);
 	g_test_add_func ("/terminal/lump", test_lump);
 	g_test_add_func ("/terminal/gelatine", test_gelatine);
 	g_test_add_func ("/terminal/armour", test_armour);

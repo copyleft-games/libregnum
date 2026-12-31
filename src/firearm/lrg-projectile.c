@@ -437,6 +437,7 @@ lrg_projectile_make_load (LrgProjectile *self,
 {
 	const LrgTrajectoryBody *body;
 	gdouble                  heaviest = 0.0;
+	const gchar             *brittle = NULL;
 	guint                    i;
 
 	g_return_if_fail (LRG_IS_PROJECTILE (self));
@@ -459,6 +460,7 @@ lrg_projectile_make_load (LrgProjectile *self,
 
 				heaviest = one->mass;
 				out->strength = MAX (yields, LEAD);
+				brittle = ask_material (one->material, "toughness", G_MAXDOUBLE) < 1e7 ? one->material : NULL;
 			}
 			break;
 		case LRG_PROJECTILE_PIECE_PENETRATOR:
@@ -488,6 +490,15 @@ lrg_projectile_make_load (LrgProjectile *self,
 		default:
 			break;
 		}
+	}
+	/* pressed powder: whole in what is soft, and dust on what is harder than itself */
+	if (brittle != NULL && !(out->core_mass > 0.0))
+	{
+		out->core_mass = out->mass;
+		out->core_diameter = out->diameter;
+		out->core_length = out->length;
+		out->core_hardness = ask_material (brittle, "hardness", 5e8);
+		out->core_strength = ask_material (brittle, "compressive-strength", 2e8);
 	}
 }
 

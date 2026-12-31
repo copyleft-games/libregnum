@@ -43,6 +43,7 @@ It works with an =air-gun3d= that has a =firearm3d= above it, and with nothing e
 | Part | What it does |
 |------+--------------|
 | =core= of lead | flattens on what is harder; its =yield-strength= is what it bears |
+| =core= of =pressed-copper= | a frangible bullet: whole in wood and gelatine, crumbs on steel from 3 mm on. Any brittle material does that |
 | =penetrator= | goes on alone when the layer presses harder than the shell bears, =shell-holds= times. On what is as hard as itself it breaks, on what is much harder it crumbles |
 | =hollow= | the nose opens from some 215 m/s on in gelatine, tissue and water; wider, slower, less deep |
 | =payload= with =acts: burns= | on something hard: a flash, sparks, heat for the =fire3d= of the level |
@@ -53,6 +54,8 @@ It works with an =air-gun3d= that has a =firearm3d= above it, and with nothing e
 | =9x19-fmj=, =9x19-jhp=, =45-acp-fmj=, =45-acp-jhp=, =357-magnum-jsp= | pistols |
 | =5-56x45-fmj=, =5-56x45-steel-tip=, =5-56x45-tracer= | rifles |
 | =7-62x51-fmj=, =-steel-tip=, =-ap=, =-api=, =-otm= | the same rifle, five bullets |
+| =9x19-frangible= | pressed copper, 100 grains |
+| =12-gauge-slug= | one of 437 grains instead of nine pellets |
 | =50-bmg-ball=, =-api=, =-heiap= | |
 
 Masses and speeds are as published. What a core measures inside is not printed anywhere, and is a guess in most of the files; each says so.
