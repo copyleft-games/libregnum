@@ -32,6 +32,6 @@ can_see (LrgWorld3D   *world,
 #+end_src
 
 - =lrg_smoke_veil_get_reach()=: how far one sees in a direction.
-- =lrg_smoke_veil_add()=, =push()=, =step()=, =get_count()=: for a cloud of one's own (=lrg_smoke_veil_new()=); that of a level steps by itself, in tenths of a second, whoever asks.
+- =lrg_smoke_veil_add()=, =lrg_smoke_veil_push()=, =lrg_smoke_veil_step()=, =lrg_smoke_veil_get_count()=: for a cloud of one's own (=lrg_smoke_veil_new()=); that of a level steps by itself, in tenths of a second, whoever asks.
 - It is an =LrgSimStateful=: register it for rollback, or let [[file:../../guides/boots-net.org][the net]] send it.
 - Limits: walls do not hold it back, it knows one wind for all, and bullets make no holes in it.

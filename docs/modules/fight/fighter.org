@@ -20,7 +20,7 @@
 :PROPERTIES:
 :CUSTOM_ID: fight-does
 :END:
-The first question that has an answer decides (=LrgFighterDoes=, property =does=):
+The first question that has an answer decides (=LrgFighterDoes=, =lrg_fighter_does_get_type()=, property =does=):
 
 | They | when |
 |------+------|
@@ -68,7 +68,7 @@ They look for it twice a second, in 16 directions at 1.5, 3, 5 and 8 m, low down
 | =range= | m | 300 | 0 to 5000 | no shots from there on |
 | =does= | | | | read only |
 
-=lrg_fighter_component_get_nature()= has these and the speeds, =get_mind()= and =get_view()= what goes on in them.
+=lrg_fighter_component_get_nature()= has these and the speeds, =lrg_fighter_component_get_mind()= and =lrg_fighter_component_get_view()= what goes on in them. =lrg_fighter_component_new()= makes one of a team.
 
 ** The mind alone
 :PROPERTIES:
