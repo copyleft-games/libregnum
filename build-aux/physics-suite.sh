@@ -224,6 +224,7 @@ test-trajectory /trajectory/table
 test-trajectory /trajectory/wind
 test-action /action/pistol
 test-barrel /barrel/heat
+test-aim /aim/recoil
 test-tire /tire/published
 test-tire-air /tire-air/warm
 test-tire-air /tire-air/hole

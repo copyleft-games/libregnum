@@ -1,0 +1,65 @@
+# slide-stop.shape.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Slide stop with its pin.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -14.5, 92]
+  children:
+    - type: union
+      children:
+        - {type: cylinder, radius: 2.5, height: 21.4, round: 0.4, location: [-0.25, 14.5, -92], rotation: [0, 0, 1.5708]}
+        - type: union
+          smooth: 1.5
+          children:
+            - {type: cylinder, radius: 4.4, height: 2.6, round: 0.4, location: [-11.25, 14.5, -92], rotation: [0, 0, 1.5708]}
+            - type: intersect
+              smooth: 0.6
+              children:
+                - {type: box, size: [2.6, 14.8, 39], location: [-11.25, 14.3, -76.5]}
+                - type: intersect
+                  smooth: 1.4
+                  children:
+                    - {type: box, size: [2.6, 14.8, 39], location: [-11.25, 14.3, -76.5]}
+                    - {type: plane, normal: [0, 0, -1], offset: 92}
+                    - {type: plane, normal: [0, -0.9995, 0.0321], offset: -13.85}
+                    - {type: plane, normal: [0, -0.6402, 0.7682], offset: -56.7203}
+                    - {type: plane, normal: [0, 0.9285, 0.3714], offset: -8.3563}
+                    - {type: plane, normal: [0, 1, 0], offset: 17.4}
+                    - {type: plane, normal: [0, 0.9994, 0.0333], offset: 14.6252}
+        - type: intersect
+          smooth: 0.3
+          children:
+            - {type: box, size: [1.65, 13.75, 14], location: [-10.775, 16.875, -77.5]}
+            - {type: plane, normal: [0, 0.1378, -0.9905], offset: 81.6612}
+            - {type: plane, normal: [0, 1, 0], offset: 19.75}
+            - {type: plane, normal: [0, 0.2835, 0.959], offset: -67.4737}
+            - {type: plane, normal: [0, -1, 0], offset: -14}
+        - type: subtract
+          children:
+            - type: intersect
+              smooth: 0.9
+              children:
+                - {type: box, size: [3.45, 14.9, 23], location: [-13.675, 15.25, -68]}
+                - type: intersect
+                  smooth: 2
+                  children:
+                    - {type: box, size: [3.45, 14.9, 23], location: [-13.675, 15.25, -68]}
+                    - {type: plane, normal: [0, 0.4402, -0.8979], offset: 73.7792}
+                    - {type: plane, normal: [0, 1, 0], offset: 18.7}
+                    - {type: plane, normal: [0, 0.3916, 0.9202], offset: -50.1876}
+                    - {type: plane, normal: [0, -0.7507, 0.6606], offset: -50.478}
+                    - {type: plane, normal: [0, -1, 0], offset: -11.8}
+                    - {type: plane, normal: [0, -0.8115, -0.5843], offset: 33.0781}
+            - {type: box, size: [0.8, 12, 0.8], location: [-15.4, 15.4, -72], rotation: [0, 0.7854, 0]}
+            - {type: box, size: [0.8, 12, 0.8], location: [-15.4, 15.4, -70.65], rotation: [0, 0.7854, 0]}
+            - {type: box, size: [0.8, 12, 0.8], location: [-15.4, 15.4, -69.3], rotation: [0, 0.7854, 0]}
+            - {type: box, size: [0.8, 12, 0.8], location: [-15.4, 15.4, -67.95], rotation: [0, 0.7854, 0]}
+            - {type: box, size: [0.8, 12, 0.8], location: [-15.4, 15.4, -66.6], rotation: [0, 0.7854, 0]}
+            - {type: box, size: [0.8, 12, 0.8], location: [-15.4, 15.4, -65.25], rotation: [0, 0.7854, 0]}
+            - {type: box, size: [0.8, 12, 0.8], location: [-15.4, 15.4, -63.9], rotation: [0, 0.7854, 0]}
+            - {type: box, size: [0.8, 12, 0.8], location: [-15.4, 15.4, -62.55], rotation: [0, 0.7854, 0]}

@@ -1,0 +1,13 @@
+# magazine-steel.rmat - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Sheet steel of magazines.
+version: 1
+name: magazine-steel
+base_color: [0.36, 0.36, 0.37, 1]
+metallic: 1
+roughness: 0.36
+porosity: 0
+rain_drops: 1

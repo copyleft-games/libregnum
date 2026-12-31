@@ -787,6 +787,7 @@ PUBLIC_HEADERS := \
 	src/firearm/lrg-action.h \
 	src/firearm/lrg-barrel.h \
 	src/firearm/lrg-firearm.h \
+	src/firearm/lrg-aim.h \
 	src/firearm/lrg-firearm-component.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
@@ -2237,6 +2238,7 @@ SOURCES := \
 	src/firearm/lrg-action.c \
 	src/firearm/lrg-barrel.c \
 	src/firearm/lrg-firearm.c \
+	src/firearm/lrg-aim.c \
 	src/firearm/lrg-firearm-component.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \

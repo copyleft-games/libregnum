@@ -1,0 +1,13 @@
+# blued-matte.rmat - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Blued steel that was sand blasted: grip safeties, housings.
+version: 1
+name: blued-matte
+base_color: [0.15, 0.155, 0.17, 1]
+metallic: 1
+roughness: 0.5
+porosity: 0
+rain_drops: 1

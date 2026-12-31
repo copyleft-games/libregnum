@@ -1,0 +1,195 @@
+# pistol-1911.rprefab - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A pistol of the pattern of 1911. It looks along -Z; the origin is where the web of the hand holds it.
+#
+# Nodes:
+#   Pistol1911
+#       Frame
+#           MainspringHousing
+#           Pins
+#           SpringGuide
+#           GripLeft
+#           CheckeringLeft
+#           GripRight
+#           CheckeringRight
+#           Screw1
+#           Screw2
+#           Screw3
+#           Screw4
+#       Slide
+#           Sights
+#           Bushing
+#           SpringPlug
+#           Port
+#           FiringPinStop
+#       Barrel
+#           Tilt
+#               Link
+#       Hammer
+#       Trigger
+#       Magazine
+#           Follower
+#       SlideStop
+#       ThumbSafety
+#       GripSafety
+#       RecoilSpring
+#           Coil1
+#           Coil2
+#           Coil3
+#           Coil4
+#           Coil5
+#           Coil6
+#           Coil7
+#       Chamber
+#       Muzzle
+type: prefab
+name: pistol-1911
+nodes:
+  - name: Pistol1911
+    guid: 9e0b0001-0000-4000-8000-000000000001
+    children:
+      - name: Frame
+        guid: 9e0b0001-0000-4000-8000-000000000002
+        visual: {kind: mesh_asset, asset: firearms/pistol-1911/frame.mesh.yaml, material: firearms/common/blued.rmat}
+        children:
+          - name: MainspringHousing
+            guid: 9e0b0001-0000-4000-8000-000000000003
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/housing.mesh.yaml, material: firearms/common/blued-matte.rmat}
+          - name: Pins
+            guid: 9e0b0001-0000-4000-8000-000000000004
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/pins.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: SpringGuide
+            guid: 9e0b0001-0000-4000-8000-000000000005
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/spring-guide.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: GripLeft
+            guid: 9e0b0001-0000-4000-8000-000000000006
+            transform: {location: [0, -0.004, -0.0355], rotation: [-0.314159, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/grip-left.mesh.yaml, material: firearms/common/walnut.texture.yaml}
+          - name: CheckeringLeft
+            guid: 9e0b0001-0000-4000-8000-000000000007
+            transform: {location: [0, -0.004, -0.0355], rotation: [-0.314159, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/grip-left-checkered.mesh.yaml, material: firearms/common/walnut-checkered.texture.yaml}
+          - name: GripRight
+            guid: 9e0b0001-0000-4000-8000-000000000008
+            transform: {location: [0, -0.004, -0.0355], rotation: [-0.314159, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/grip-right.mesh.yaml, material: firearms/common/walnut.texture.yaml}
+          - name: CheckeringRight
+            guid: 9e0b0001-0000-4000-8000-000000000009
+            transform: {location: [0, -0.004, -0.0355], rotation: [-0.314159, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/grip-right-checkered.mesh.yaml, material: firearms/common/walnut-checkered.texture.yaml}
+          - name: Screw1
+            guid: 9e0b0001-0000-4000-8000-00000000000a
+            transform: {location: [-0.0157, 0.004536, -0.035119], rotation: [0, 3.141593, 0]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/grip-screw.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: Screw2
+            guid: 9e0b0001-0000-4000-8000-00000000000b
+            transform: {location: [-0.0157, -0.069171, -0.01117], rotation: [0, 3.141593, 0]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/grip-screw.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: Screw3
+            guid: 9e0b0001-0000-4000-8000-00000000000c
+            transform: {location: [0.0157, 0.004536, -0.035119]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/grip-screw.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: Screw4
+            guid: 9e0b0001-0000-4000-8000-00000000000d
+            transform: {location: [0.0157, -0.069171, -0.01117]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/grip-screw.mesh.yaml, material: firearms/common/dark-steel.rmat}
+      - name: Slide
+        guid: 9e0b0001-0000-4000-8000-00000000000e
+        visual: {kind: mesh_asset, asset: firearms/pistol-1911/slide.mesh.yaml, material: firearms/common/blued.rmat}
+        children:
+          - name: Sights
+            guid: 9e0b0001-0000-4000-8000-00000000000f
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/sights.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: Bushing
+            guid: 9e0b0001-0000-4000-8000-000000000010
+            transform: {location: [0, 0.032, -0.197]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/bushing.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: SpringPlug
+            guid: 9e0b0001-0000-4000-8000-000000000011
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/spring-plug.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: Port
+            guid: 9e0b0001-0000-4000-8000-000000000012
+            transform: {location: [0.0117, 0.037, -0.086]}
+          - name: FiringPinStop
+            guid: 9e0b0001-0000-4000-8000-000000000013
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/firing-pin-stop.mesh.yaml, material: firearms/common/dark-steel.rmat}
+      - name: Barrel
+        guid: 9e0b0001-0000-4000-8000-000000000014
+        transform: {location: [0, 0.032, -0.07]}
+        children:
+          - name: Tilt
+            guid: 9e0b0001-0000-4000-8000-000000000015
+            transform: {location: [0, 0, -0.124]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/barrel.mesh.yaml, material: firearms/common/bare-steel.rmat}
+            children:
+              - name: Link
+                guid: 9e0b0001-0000-4000-8000-000000000016
+                visual: {kind: mesh_asset, asset: firearms/pistol-1911/link.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Hammer
+        guid: 9e0b0001-0000-4000-8000-000000000017
+        transform: {location: [0, 0.01, -0.0085]}
+        visual: {kind: mesh_asset, asset: firearms/pistol-1911/hammer.mesh.yaml, material: firearms/common/dark-steel.rmat}
+      - name: Trigger
+        guid: 9e0b0001-0000-4000-8000-000000000018
+        transform: {location: [0, -0.002, -0.066]}
+        visual: {kind: mesh_asset, asset: firearms/pistol-1911/trigger.mesh.yaml, material: firearms/common/dark-steel.rmat}
+      - name: Magazine
+        guid: 9e0b0001-0000-4000-8000-000000000019
+        transform: {location: [0, -0.004, -0.0355]}
+        visual: {kind: mesh_asset, asset: firearms/pistol-1911/magazine.mesh.yaml, material: firearms/common/magazine-steel.rmat}
+        children:
+          - name: Follower
+            guid: 9e0b0001-0000-4000-8000-00000000001a
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/follower.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: SlideStop
+        guid: 9e0b0001-0000-4000-8000-00000000001b
+        transform: {location: [0, 0.0145, -0.092]}
+        visual: {kind: mesh_asset, asset: firearms/pistol-1911/slide-stop.mesh.yaml, material: firearms/common/dark-steel.rmat}
+      - name: ThumbSafety
+        guid: 9e0b0001-0000-4000-8000-00000000001c
+        transform: {location: [0, 0.0106, -0.0018]}
+        visual: {kind: mesh_asset, asset: firearms/pistol-1911/thumb-safety.mesh.yaml, material: firearms/common/dark-steel.rmat}
+      - name: GripSafety
+        guid: 9e0b0001-0000-4000-8000-00000000001d
+        transform: {location: [0, 0.0106, -0.0018]}
+        visual: {kind: mesh_asset, asset: firearms/pistol-1911/grip-safety.mesh.yaml, material: firearms/common/blued-matte.rmat}
+      - name: RecoilSpring
+        guid: 9e0b0001-0000-4000-8000-00000000001e
+        transform: {location: [0, 0.0178, -0.1946]}
+        children:
+          - name: Coil1
+            guid: 9e0b0001-0000-4000-8000-00000000001f
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: Coil2
+            guid: 9e0b0001-0000-4000-8000-000000000020
+            transform: {location: [0, 0, 0.0127]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: Coil3
+            guid: 9e0b0001-0000-4000-8000-000000000021
+            transform: {location: [0, 0, 0.0254]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: Coil4
+            guid: 9e0b0001-0000-4000-8000-000000000022
+            transform: {location: [0, 0, 0.0381]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: Coil5
+            guid: 9e0b0001-0000-4000-8000-000000000023
+            transform: {location: [0, 0, 0.0508]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: Coil6
+            guid: 9e0b0001-0000-4000-8000-000000000024
+            transform: {location: [0, 0, 0.0635]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: Coil7
+            guid: 9e0b0001-0000-4000-8000-000000000025
+            transform: {location: [0, 0, 0.0762]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Chamber
+        guid: 9e0b0001-0000-4000-8000-000000000026
+        transform: {location: [0, 0.032, -0.07]}
+      - name: Muzzle
+        guid: 9e0b0001-0000-4000-8000-000000000027
+        transform: {location: [0, 0.032, -0.197]}

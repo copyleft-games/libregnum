@@ -1,0 +1,12 @@
+# housing-cut.mesh.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See housing-cut.shape.yaml.
+shape: housing-cut.shape.yaml
+cell-size: 0.4
+sharp: true
+simplify: 0.012
+simplify-shading: 4
+scale: 0.001

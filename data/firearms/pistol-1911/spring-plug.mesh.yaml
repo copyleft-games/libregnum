@@ -1,0 +1,12 @@
+# spring-plug.mesh.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See spring-plug.shape.yaml.
+shape: spring-plug.shape.yaml
+cell-size: 0.35
+sharp: true
+simplify: 0.012
+simplify-shading: 4
+scale: 0.001

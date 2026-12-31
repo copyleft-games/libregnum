@@ -1,0 +1,25 @@
+# walnut.texture.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Oiled walnut; one picture covers 60 mm, the grain runs along v.
+version: 1
+name: oiled walnut
+seed: 3
+height_scale: 0.0006
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: long, type: transform, inputs: {position: here.position, scale: [1, 0.12, 1]}}
+  - {id: bend, type: warp, params: {octaves: 3, seed: 2}, inputs: {position: long.out, amount: 0.12, scale: 2.2}}
+  - {id: bands, type: fbm, params: {octaves: 4, seed: 8}, inputs: {position: bend.out, scale: 6}}
+  - {id: thin, type: transform, inputs: {position: here.position, scale: [1, 0.05, 1]}}
+  - {id: pores, type: noise_simplex, params: {seed: 4}, inputs: {position: thin.out, scale: 130}}
+  - {id: pore, type: smoothstep, inputs: {edge0: 0.72, edge1: 0.9, x: pores.out}}
+  - {id: tone, type: ramp, inputs: {t: bands.out}, params: {interpolation: smooth, stops: [{at: 0.25, color: "#2e1a10"}, {at: 0.45, color: "#5a3420"}, {at: 0.6, color: "#744628"}, {at: 0.8, color: "#432616"}]}}
+  - {id: dark, type: lerp, inputs: {a: 1.0, b: 0.45, t: pore.out}}
+  - {id: colour, type: mul, inputs: {a: tone.rgb, b: dark.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.42, b: 0.7, t: pore.out}}
+  - {id: high, type: one_minus, inputs: {in: pore.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: rough.out, height: high.out}}

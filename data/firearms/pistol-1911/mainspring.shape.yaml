@@ -1,0 +1,207 @@
+# mainspring.shape.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Strut and mainspring of the hammer.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: capsule, from: [0, 6.5, -4], to: [0, -28.1161, 0.3047], radius: 1}
+    - type: union
+      location: [0, -4, -35.5]
+      rotation: [-0.3142, 0, 0]
+      children:
+        - {type: cylinder, radius: 3.1, height: 5, round: 0.6, location: [0, -36.5, 26.6]}
+    - type: union
+      location: [0, -4, -35.5]
+      rotation: [-0.3142, 0, 0]
+      children:
+        - type: union
+          location: [0, -39, 26.6]
+          rotation: [1.5708, 0, 0]
+          children:
+            - type: union
+              children:
+                - {type: capsule, from: [2.5, 0, 0], to: [2.1651, 1.25, 0.1833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 0.1833], to: [1.25, 2.1651, 0.3667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 0.3667], to: [0, 2.5, 0.55], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 0.55], to: [-1.25, 2.1651, 0.7333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 0.7333], to: [-2.1651, 1.25, 0.9167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 0.9167], to: [-2.5, 0, 1.1], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 1.1], to: [-2.1651, -1.25, 1.2833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 1.2833], to: [-1.25, -2.1651, 1.4667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 1.4667], to: [0, -2.5, 1.65], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 1.65], to: [1.25, -2.1651, 1.8333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 1.8333], to: [2.1651, -1.25, 2.0167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 2.0167], to: [2.5, 0, 2.2], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 2.2], to: [2.1651, 1.25, 2.3833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 2.3833], to: [1.25, 2.1651, 2.5667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 2.5667], to: [0, 2.5, 2.75], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 2.75], to: [-1.25, 2.1651, 2.9333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 2.9333], to: [-2.1651, 1.25, 3.1167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 3.1167], to: [-2.5, 0, 3.3], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 3.3], to: [-2.1651, -1.25, 3.4833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 3.4833], to: [-1.25, -2.1651, 3.6667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 3.6667], to: [0, -2.5, 3.85], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 3.85], to: [1.25, -2.1651, 4.0333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 4.0333], to: [2.1651, -1.25, 4.2167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 4.2167], to: [2.5, 0, 4.4], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 4.4], to: [2.1651, 1.25, 4.5833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 4.5833], to: [1.25, 2.1651, 4.7667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 4.7667], to: [0, 2.5, 4.95], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 4.95], to: [-1.25, 2.1651, 5.1333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 5.1333], to: [-2.1651, 1.25, 5.3167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 5.3167], to: [-2.5, 0, 5.5], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 5.5], to: [-2.1651, -1.25, 5.6833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 5.6833], to: [-1.25, -2.1651, 5.8667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 5.8667], to: [0, -2.5, 6.05], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 6.05], to: [1.25, -2.1651, 6.2333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 6.2333], to: [2.1651, -1.25, 6.4167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 6.4167], to: [2.5, 0, 6.6], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 6.6], to: [2.1651, 1.25, 6.7833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 6.7833], to: [1.25, 2.1651, 6.9667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 6.9667], to: [0, 2.5, 7.15], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 7.15], to: [-1.25, 2.1651, 7.3333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 7.3333], to: [-2.1651, 1.25, 7.5167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 7.5167], to: [-2.5, 0, 7.7], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 7.7], to: [-2.1651, -1.25, 7.8833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 7.8833], to: [-1.25, -2.1651, 8.0667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 8.0667], to: [0, -2.5, 8.25], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 8.25], to: [1.25, -2.1651, 8.4333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 8.4333], to: [2.1651, -1.25, 8.6167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 8.6167], to: [2.5, 0, 8.8], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 8.8], to: [2.1651, 1.25, 8.9833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 8.9833], to: [1.25, 2.1651, 9.1667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 9.1667], to: [0, 2.5, 9.35], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 9.35], to: [-1.25, 2.1651, 9.5333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 9.5333], to: [-2.1651, 1.25, 9.7167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 9.7167], to: [-2.5, 0, 9.9], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 9.9], to: [-2.1651, -1.25, 10.0833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 10.0833], to: [-1.25, -2.1651, 10.2667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 10.2667], to: [0, -2.5, 10.45], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 10.45], to: [1.25, -2.1651, 10.6333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 10.6333], to: [2.1651, -1.25, 10.8167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 10.8167], to: [2.5, 0, 11], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 11], to: [2.1651, 1.25, 11.1833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 11.1833], to: [1.25, 2.1651, 11.3667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 11.3667], to: [0, 2.5, 11.55], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 11.55], to: [-1.25, 2.1651, 11.7333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 11.7333], to: [-2.1651, 1.25, 11.9167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 11.9167], to: [-2.5, 0, 12.1], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 12.1], to: [-2.1651, -1.25, 12.2833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 12.2833], to: [-1.25, -2.1651, 12.4667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 12.4667], to: [0, -2.5, 12.65], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 12.65], to: [1.25, -2.1651, 12.8333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 12.8333], to: [2.1651, -1.25, 13.0167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 13.0167], to: [2.5, 0, 13.2], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 13.2], to: [2.1651, 1.25, 13.3833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 13.3833], to: [1.25, 2.1651, 13.5667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 13.5667], to: [0, 2.5, 13.75], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 13.75], to: [-1.25, 2.1651, 13.9333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 13.9333], to: [-2.1651, 1.25, 14.1167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 14.1167], to: [-2.5, 0, 14.3], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 14.3], to: [-2.1651, -1.25, 14.4833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 14.4833], to: [-1.25, -2.1651, 14.6667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 14.6667], to: [0, -2.5, 14.85], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 14.85], to: [1.25, -2.1651, 15.0333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 15.0333], to: [2.1651, -1.25, 15.2167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 15.2167], to: [2.5, 0, 15.4], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 15.4], to: [2.1651, 1.25, 15.5833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 15.5833], to: [1.25, 2.1651, 15.7667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 15.7667], to: [0, 2.5, 15.95], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 15.95], to: [-1.25, 2.1651, 16.1333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 16.1333], to: [-2.1651, 1.25, 16.3167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 16.3167], to: [-2.5, 0, 16.5], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 16.5], to: [-2.1651, -1.25, 16.6833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 16.6833], to: [-1.25, -2.1651, 16.8667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 16.8667], to: [0, -2.5, 17.05], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 17.05], to: [1.25, -2.1651, 17.2333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 17.2333], to: [2.1651, -1.25, 17.4167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 17.4167], to: [2.5, 0, 17.6], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 17.6], to: [2.1651, 1.25, 17.7833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 17.7833], to: [1.25, 2.1651, 17.9667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 17.9667], to: [0, 2.5, 18.15], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 18.15], to: [-1.25, 2.1651, 18.3333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 18.3333], to: [-2.1651, 1.25, 18.5167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 18.5167], to: [-2.5, 0, 18.7], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 18.7], to: [-2.1651, -1.25, 18.8833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 18.8833], to: [-1.25, -2.1651, 19.0667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 19.0667], to: [0, -2.5, 19.25], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 19.25], to: [1.25, -2.1651, 19.4333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 19.4333], to: [2.1651, -1.25, 19.6167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 19.6167], to: [2.5, 0, 19.8], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 19.8], to: [2.1651, 1.25, 19.9833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 19.9833], to: [1.25, 2.1651, 20.1667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 20.1667], to: [0, 2.5, 20.35], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 20.35], to: [-1.25, 2.1651, 20.5333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 20.5333], to: [-2.1651, 1.25, 20.7167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 20.7167], to: [-2.5, 0, 20.9], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 20.9], to: [-2.1651, -1.25, 21.0833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 21.0833], to: [-1.25, -2.1651, 21.2667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 21.2667], to: [0, -2.5, 21.45], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 21.45], to: [1.25, -2.1651, 21.6333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 21.6333], to: [2.1651, -1.25, 21.8167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 21.8167], to: [2.5, 0, 22], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 22], to: [2.1651, 1.25, 22.1833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 22.1833], to: [1.25, 2.1651, 22.3667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 22.3667], to: [0, 2.5, 22.55], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 22.55], to: [-1.25, 2.1651, 22.7333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 22.7333], to: [-2.1651, 1.25, 22.9167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 22.9167], to: [-2.5, 0, 23.1], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 23.1], to: [-2.1651, -1.25, 23.2833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 23.2833], to: [-1.25, -2.1651, 23.4667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 23.4667], to: [0, -2.5, 23.65], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 23.65], to: [1.25, -2.1651, 23.8333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 23.8333], to: [2.1651, -1.25, 24.0167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 24.0167], to: [2.5, 0, 24.2], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 24.2], to: [2.1651, 1.25, 24.3833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 24.3833], to: [1.25, 2.1651, 24.5667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 24.5667], to: [0, 2.5, 24.75], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 24.75], to: [-1.25, 2.1651, 24.9333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 24.9333], to: [-2.1651, 1.25, 25.1167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 25.1167], to: [-2.5, 0, 25.3], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 25.3], to: [-2.1651, -1.25, 25.4833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 25.4833], to: [-1.25, -2.1651, 25.6667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 25.6667], to: [0, -2.5, 25.85], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 25.85], to: [1.25, -2.1651, 26.0333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 26.0333], to: [2.1651, -1.25, 26.2167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 26.2167], to: [2.5, 0, 26.4], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 26.4], to: [2.1651, 1.25, 26.5833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 26.5833], to: [1.25, 2.1651, 26.7667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 26.7667], to: [0, 2.5, 26.95], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 26.95], to: [-1.25, 2.1651, 27.1333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 27.1333], to: [-2.1651, 1.25, 27.3167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 27.3167], to: [-2.5, 0, 27.5], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 27.5], to: [-2.1651, -1.25, 27.6833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 27.6833], to: [-1.25, -2.1651, 27.8667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 27.8667], to: [0, -2.5, 28.05], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 28.05], to: [1.25, -2.1651, 28.2333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 28.2333], to: [2.1651, -1.25, 28.4167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 28.4167], to: [2.5, 0, 28.6], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 28.6], to: [2.1651, 1.25, 28.7833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 28.7833], to: [1.25, 2.1651, 28.9667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 28.9667], to: [0, 2.5, 29.15], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 29.15], to: [-1.25, 2.1651, 29.3333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 29.3333], to: [-2.1651, 1.25, 29.5167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 29.5167], to: [-2.5, 0, 29.7], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 29.7], to: [-2.1651, -1.25, 29.8833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 29.8833], to: [-1.25, -2.1651, 30.0667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 30.0667], to: [0, -2.5, 30.25], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 30.25], to: [1.25, -2.1651, 30.4333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 30.4333], to: [2.1651, -1.25, 30.6167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 30.6167], to: [2.5, 0, 30.8], radius: 0.5}
+                - {type: capsule, from: [2.5, 0, 30.8], to: [2.1651, 1.25, 30.9833], radius: 0.5}
+                - {type: capsule, from: [2.1651, 1.25, 30.9833], to: [1.25, 2.1651, 31.1667], radius: 0.5}
+                - {type: capsule, from: [1.25, 2.1651, 31.1667], to: [0, 2.5, 31.35], radius: 0.5}
+                - {type: capsule, from: [0, 2.5, 31.35], to: [-1.25, 2.1651, 31.5333], radius: 0.5}
+                - {type: capsule, from: [-1.25, 2.1651, 31.5333], to: [-2.1651, 1.25, 31.7167], radius: 0.5}
+                - {type: capsule, from: [-2.1651, 1.25, 31.7167], to: [-2.5, 0, 31.9], radius: 0.5}
+                - {type: capsule, from: [-2.5, 0, 31.9], to: [-2.1651, -1.25, 32.0833], radius: 0.5}
+                - {type: capsule, from: [-2.1651, -1.25, 32.0833], to: [-1.25, -2.1651, 32.2667], radius: 0.5}
+                - {type: capsule, from: [-1.25, -2.1651, 32.2667], to: [0, -2.5, 32.45], radius: 0.5}
+                - {type: capsule, from: [0, -2.5, 32.45], to: [1.25, -2.1651, 32.6333], radius: 0.5}
+                - {type: capsule, from: [1.25, -2.1651, 32.6333], to: [2.1651, -1.25, 32.8167], radius: 0.5}
+                - {type: capsule, from: [2.1651, -1.25, 32.8167], to: [2.5, 0, 33], radius: 0.5}

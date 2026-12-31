@@ -1,0 +1,87 @@
+# follower.shape.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Follower and spring of the magazine.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, 4, 35.5]
+  children:
+    - type: union
+      children:
+        - type: intersect
+          smooth: 0.3
+          children:
+            - {type: box, size: [9.8, 9.8, 37], location: [0, 19.9, -45]}
+            - {type: plane, normal: [0, 0.7433, -0.669], offset: 53.926}
+            - {type: plane, normal: [0, 1, 0], offset: 20.8}
+            - {type: plane, normal: [0, 0, 1], offset: -30.5}
+            - {type: plane, normal: [0, -1, 0.0075], offset: -19.8296}
+            - {type: plane, normal: [0, -0.9874, 0.158], offset: -28.1618}
+        - type: union
+          location: [0, -4, -35.5]
+          rotation: [-0.3142, 0, 0]
+          children:
+            - {type: box, size: [10, 16, 1], round: 0.2, location: [0, 16, -14.3]}
+        - type: intersect
+          children:
+            - type: union
+              location: [0, -4, -35.5]
+              rotation: [-0.3142, 0, 0]
+              children:
+                - {type: capsule, from: [3.6, 21, 13.5], to: [3.6, 15.2, -13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, 21, 13.5], to: [-3.6, 15.2, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, 15.2, -13.5], to: [3.6, 9.4, 13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, 15.2, -13.5], to: [-3.6, 9.4, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, 9.4, 13.5], to: [3.6, 3.6, -13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, 9.4, 13.5], to: [-3.6, 3.6, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, 3.6, -13.5], to: [3.6, -2.2, 13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, 3.6, -13.5], to: [-3.6, -2.2, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -2.2, 13.5], to: [3.6, -8, -13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, -2.2, 13.5], to: [-3.6, -8, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -8, -13.5], to: [3.6, -13.8, 13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, -8, -13.5], to: [-3.6, -13.8, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -13.8, 13.5], to: [3.6, -19.6, -13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, -13.8, 13.5], to: [-3.6, -19.6, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -19.6, -13.5], to: [3.6, -25.4, 13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, -19.6, -13.5], to: [-3.6, -25.4, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -25.4, 13.5], to: [3.6, -31.2, -13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, -25.4, 13.5], to: [-3.6, -31.2, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -31.2, -13.5], to: [3.6, -37, 13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, -31.2, -13.5], to: [-3.6, -37, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -37, 13.5], to: [3.6, -42.8, -13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, -37, 13.5], to: [-3.6, -42.8, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -42.8, -13.5], to: [3.6, -48.6, 13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, -42.8, -13.5], to: [-3.6, -48.6, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -48.6, 13.5], to: [3.6, -54.4, -13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, -48.6, 13.5], to: [-3.6, -54.4, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -54.4, -13.5], to: [3.6, -60.2, 13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, -54.4, -13.5], to: [-3.6, -60.2, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -60.2, 13.5], to: [3.6, -66, -13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, -60.2, 13.5], to: [-3.6, -66, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -66, -13.5], to: [3.6, -71.8, 13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, -66, -13.5], to: [-3.6, -71.8, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -71.8, 13.5], to: [3.6, -77.6, -13.5], radius: 0.55}
+                - {type: capsule, from: [-3.6, -71.8, 13.5], to: [-3.6, -77.6, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, 21, 13.5], to: [-3.6, 21, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, 15.2, -13.5], to: [-3.6, 15.2, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, 9.4, 13.5], to: [-3.6, 9.4, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, 3.6, -13.5], to: [-3.6, 3.6, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -2.2, 13.5], to: [-3.6, -2.2, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -8, -13.5], to: [-3.6, -8, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -13.8, 13.5], to: [-3.6, -13.8, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -19.6, -13.5], to: [-3.6, -19.6, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -25.4, 13.5], to: [-3.6, -25.4, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -31.2, -13.5], to: [-3.6, -31.2, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -37, 13.5], to: [-3.6, -37, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -42.8, -13.5], to: [-3.6, -42.8, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -48.6, 13.5], to: [-3.6, -48.6, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -54.4, -13.5], to: [-3.6, -54.4, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -60.2, 13.5], to: [-3.6, -60.2, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -66, -13.5], to: [-3.6, -66, -13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -71.8, 13.5], to: [-3.6, -71.8, 13.5], radius: 0.55}
+                - {type: capsule, from: [3.6, -77.6, -13.5], to: [-3.6, -77.6, -13.5], radius: 0.55}
+            - {type: plane, normal: [0, 1, 0], offset: 19.6}

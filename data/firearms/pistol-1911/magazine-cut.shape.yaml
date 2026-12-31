@@ -1,0 +1,56 @@
+# magazine-cut.shape.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Magazine for seven rounds. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, 4, 35.5]
+  children:
+    - type: intersect
+      children:
+        - type: union
+          children:
+            - type: subtract
+              smooth: 0.4
+              children:
+                - type: intersect
+                  children:
+                    - type: union
+                      location: [0, -4, -35.5]
+                      rotation: [-0.3142, 0, 0]
+                      children:
+                        - type: subtract
+                          children:
+                            - {type: box, size: [13.7, 126, 33.9], round: 2, location: [0, -18, 0.05]}
+                            - {type: box, size: [11.9, 125.5, 32.1], round: 1.4, location: [0, -16.75, 0.05]}
+                            - {type: cylinder, radius: 1.5, height: 120, location: [0, -66, 8.5], rotation: [0, 0, 1.5708]}
+                            - {type: cylinder, radius: 1.5, height: 120, location: [0, -53.8, 8.5], rotation: [0, 0, 1.5708]}
+                            - {type: cylinder, radius: 1.5, height: 120, location: [0, -41.6, 8.5], rotation: [0, 0, 1.5708]}
+                            - {type: cylinder, radius: 1.5, height: 120, location: [0, -29.4, 8.5], rotation: [0, 0, 1.5708]}
+                            - {type: cylinder, radius: 1.5, height: 120, location: [0, -17.2, 8.5], rotation: [0, 0, 1.5708]}
+                            - {type: cylinder, radius: 1.5, height: 120, location: [0, -5, 8.5], rotation: [0, 0, 1.5708]}
+                            - {type: cylinder, radius: 1.5, height: 120, location: [0, 7.2, 8.5], rotation: [0, 0, 1.5708]}
+                    - {type: plane, normal: [0, 1, 0], offset: 23.4}
+                - {type: box, size: [120, 23, 38], location: [0, 28.5, -71]}
+            - type: intersect
+              children:
+                - type: union
+                  location: [0, -4, -35.5]
+                  rotation: [-0.3142, 0, 0]
+                  children:
+                    - type: subtract
+                      children:
+                        - {type: box, size: [13.7, 126, 33.9], round: 2, location: [0, -18, 0.05]}
+                        - {type: box, size: [8.8, 140, 33.5], location: [0, -20, -3.25]}
+                - {type: box, size: [13.7, 1.4, 80], location: [0, 22.7, -40]}
+                - {type: plane, normal: [0, 0, -1], offset: 49}
+            - type: union
+              location: [0, -4, -35.5]
+              rotation: [-0.3142, 0, 0]
+              children:
+                - {type: box, size: [15.2, 2.25, 38.8], round: 0.7, location: [0, -81.875, -1]}
+        - {type: plane, normal: [1, 0, 0], offset: -0.5}
