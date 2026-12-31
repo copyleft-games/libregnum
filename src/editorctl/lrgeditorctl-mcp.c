@@ -2183,9 +2183,9 @@ static const ToolSpec tools[] = {
 	  "\"creature\":{\"type\":\"string\"},\"need\":{\"type\":\"string\",\"enum\":[\"food\",\"water\",\"sleep\"]},\"hours\":{\"type\":\"number\",\"minimum\":0}",
 	  "[\"creature\",\"need\",\"hours\"]" },
 	{ "life_show", "life.show", TOOL_PASS, FALSE, FALSE,
-	  "Raise the Life panel at a page, choose the creature it is about, and what the viewport shows: wants (what each does and where it goes), senses, scent, or land (places, herds, homes, regions). Take a screenshot afterwards.",
+	  "Raise the Life panel at a page, choose the creature it is about, and what the viewport shows: wants (what each does and where it goes), senses, scent, land (places, herds, homes, regions) or fight (who fights, their prints, smoke; range, cover and foe of the selected one). Take a screenshot afterwards.",
 	  "\"page\":{\"type\":\"string\",\"enum\":[\"level\",\"creatures\",\"places\",\"land\",\"check\"]}"
-	  ",\"overlay\":{\"type\":\"string\",\"enum\":[\"none\",\"wants\",\"senses\",\"scent\",\"land\"]},\"creature\":{\"type\":\"string\"}"
+	  ",\"overlay\":{\"type\":\"string\",\"enum\":[\"none\",\"wants\",\"senses\",\"scent\",\"land\",\"fight\"]},\"creature\":{\"type\":\"string\"}"
 	  ",\"hour\":{\"type\":\"number\",\"minimum\":0,\"maximum\":24,\"description\":\"Look at this hour; not while it plays\"}", NULL },
 	{ "render_still", "render.still", TOOL_PASS, FALSE, FALSE,
 	  "Path trace a photoreal picture of the open level (or of level) to a .png or .hdr, from a camera node, \"viewport\" (windowed editor), or position and target. Default: the level's active camera. Starts a job: ask job_status with the returned job until state is done, then read result.",

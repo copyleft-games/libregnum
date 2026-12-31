@@ -42,5 +42,6 @@ ration: 2
 remembers: 365
 talks: 3
 food: [food, meat]
-fears: {}
+# what is not named here is feared as by everybody
+fears: {shot: 0, blast: 0}
 call: shout

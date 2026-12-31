@@ -499,6 +499,29 @@ name_foe (EditorFightLook *look,
 	one->foe_guid = entity != NULL ? keep (look, lrg_entity3d_get_guid (entity)) : NULL;
 }
 
+/* A creature fears what its species does and what has hurt it, whatever the fighter wants */
+static void
+read_dread (EditorFightLook *look,
+            EditorFighter   *one,
+            LrgWorld3D      *world,
+            LrgLife         *life)
+{
+	LrgLifePercept all[PERCEPTS];
+	const guint    n = MIN (lrg_life_get_percepts (life, one->id, all, PERCEPTS), PERCEPTS);
+	gdouble        most = 0.0;
+	guint          i;
+
+	for (i = 0; i < n; i++)
+	{
+		LrgEntity3D *entity = find_creature (world, all[i].who);
+
+		if (!(all[i].fear > most))
+			continue;
+		most = all[i].fear;
+		one->dread = keep (look, entity_name (entity) != NULL ? entity_name (entity) : all[i].kind);
+	}
+}
+
 static void
 read_senses (EditorFightLook *look,
              EditorFighter   *one,
@@ -508,6 +531,7 @@ read_senses (EditorFightLook *look,
 	LrgLifePercept is;
 
 	name_foe (look, one, world, life);
+	read_dread (look, one, world, life);
 	if (one->view.hears)
 		one->heard = keep (look, find_percept (life, one->id, one->view.heard, FALSE, &is) ? is.kind : "something");
 	if (one->view.danger)
@@ -639,7 +663,10 @@ say_why (EditorFightLook     *look,
 		return keep (look, "is dead");
 	/* what a creature learns to fear it runs from, whatever it was told */
 	if (one->now.action == LRG_LIFE_ACTION_FLEE)
-		return keep (look, "runs away in fear of what hurt them: a creature does that, whatever the fighter wants");
+	{
+		g_string_append_printf (s, "runs away in fear of %s: the creature does that, whatever the fighter wants", one->dread != NULL ? one->dread : "something");
+		return keep (look, s->str);
+	}
 	switch (mind->does)
 	{
 	case LRG_FIGHTER_DOES_WAIT:

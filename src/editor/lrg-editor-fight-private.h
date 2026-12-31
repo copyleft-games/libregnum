@@ -96,6 +96,7 @@ typedef struct
 	const gchar      *foe_guid;
 	const gchar      *heard;        /* "shot", "step"; NULL for nothing */
 	const gchar      *danger;       /* "fire", "gas" or "grenade" */
+	const gchar      *dread;        /* what the creature fears most, NULL for nothing */
 
 	gboolean          armed;        /* there is a gun, and then: */
 	guint             rounds;

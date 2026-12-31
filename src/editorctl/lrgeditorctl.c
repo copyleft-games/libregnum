@@ -265,7 +265,7 @@ static const gchar *description =
 	"                                   electricity and machines: what each part gets, faults, cables\n"
 	"  life info [HOUR] [seconds=2]|items|create KIND [location=[x,y,z]]|presets [TYPE]|preset NAME --node N|read CREATURE|\n"
 	"      time [HOUR] [skip=H] [paused=on] [day_length=S]|send CREATURE [location=[x,y,z]] [pace=M/S]|need CREATURE NEED HOURS|\n"
-	"      show [PAGE] [overlay=none|wants|senses|scent|land] [creature=C] [hour=H]\n"
+	"      show [PAGE] [overlay=none|wants|senses|scent|land|fight] [creature=C] [hour=H]\n"
 	"                                   creatures: what they need and do and why, places, regions, the time of day\n"
 	"  vehicle list|info [NODE]|create KIND [location=[x,y,z]]|problems [NODE]|presets [TYPE]|preset NAME --node N|\n"
 	"      systems [NODE [SYSTEM on|off|unsaid]] [preset=unsaid|simple|standard|full]|state [NODE]|\n"

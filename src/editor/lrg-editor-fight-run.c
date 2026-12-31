@@ -426,7 +426,7 @@ look_at (Run                 *run,
 	if (now->now.action == LRG_LIFE_ACTION_FLEE)
 	{
 		if (run->time - one->panicked > AGAIN)
-			tell (run, run->time, "panics", one->guid, NULL, "%s runs away in fear of what hurt them", one->name);
+			tell (run, run->time, "panics", one->guid, NULL, "%s runs away in fear of %s", one->name, now->dread != NULL ? now->dread : "something");
 		one->panicked = run->time;
 		return;
 	}
