@@ -1,0 +1,67 @@
+#+title: A Hike in Two Pairs of Shoes
+#+description: examples/hike.c: a trail over gravel, mud, wet rock and snow in tennis shoes, then in boots
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-30T23:30:00-05:00
+#+updated: 2026-12-30T23:30:00-05:00
+#+version: 0.51
+
+* A Hike in Two Pairs of Shoes
+:PROPERTIES:
+:CUSTOM_ID: hike
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > A Hike in Two Pairs of Shoes
+#+end_quote
+
+Gravel, earth, mud, a slab of wet slate and snow, 45 m and 5 m up. In tennis shoes the mud fills the tread, and the slab behind it is where that shows. Then the trail is made whole again, and the same person goes once more in boots with lugs. In the end both go side by side from the earth to the snow.
+
+[[file:images/hike.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: hike-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/hike
+build/release/examples/hike --film hike.mp4
+build/release/examples/hike --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]].
+
+** How it comes about
+:PROPERTIES:
+:CUSTOM_ID: hike-how
+:END:
+Both want 1.35 m/s, and 0.95 on the slab. The program moves them at =lrg_walker_component_get_speed()= and does nothing else: no slip, no fall, no print and no sound is written anywhere.
+
+| | Tennis shoes | Boots |
+|-+--------------+-------|
+| tread full after the mud | 0.93 | 0.58 |
+| slips | @TS | 0 |
+| falls | @TF | 0 |
+| time | @TT s | @BT s |
+
+- *In the mud* both hold little, 0.10 and 0.14 of the weight. It lies on a level place; on a hill nobody would get through.
+- *On the slab* a full tread has mud where rubber should be ([[file:../modules/foot/stride.org][stride]]). Lugs that stand out of it still reach the rock.
+- *In the snow* both sink through 12 cm to the earth, slow down and leave deep prints. Shoes make no difference there.
+- *Sound*: the number is the level of the last step at 1 m. Gravel is loudest.
+
+The self-test wants five slips more in tennis shoes, a shorter time in boots, and nobody in boots on the ground.
+
+** What it switches on
+:PROPERTIES:
+:CUSTOM_ID: hike-systems
+:END:
+=walker3d= for both, with =living=, =friction= and =effort= in =materials:=. The level is =data/hike.rlevel=: a =landscape3d=, a =ground3d= that lies in it with =terrain=, and three =ground-patch3d=. The shoes are two shapes in =examples/data/hike/=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: hike-see-also
+:END:
+- [[file:../guides/footwear.org][Shoes that matter]]
+- [[file:../modules/foot/index.org][On foot]]
+- [[file:offroad-run.org][Off the Road]], the same for tires

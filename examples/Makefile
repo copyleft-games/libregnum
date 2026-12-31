@@ -198,6 +198,7 @@ EXAMPLES += corner-drift
 EXAMPLES += winter-start
 EXAMPLES += brake-failure
 EXAMPLES += offroad-run
+EXAMPLES += hike
 EXAMPLES += winch-out
 EXAMPLES += convoy
 EXAMPLES += tuning
@@ -472,6 +473,10 @@ $(EXAMPLES_BUILDDIR)/brake-failure$(EXE_EXT): brake-failure.c lrg-example-drive.
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/offroad-run$(EXE_EXT): offroad-run.c lrg-example-drive.h lrg-example-film.h | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/hike$(EXE_EXT): hike.c lrg-example-drive.h lrg-example-film.h | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

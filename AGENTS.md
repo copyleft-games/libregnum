@@ -88,6 +88,7 @@ libregnum/
 │   ├── world3d/              # Level3D, Octree, Sector, Portal, Trigger3D, SpawnPoint3D
 │   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
 │   ├── person/               # LrgPerson (.person.yaml: body, clothes, hair), LrgPersonComponent (walk, sit, drive, look, speak); Headwear (headwear3d), Flesh (flesh3d)
+│   ├── foot/                 # Footwear, Stride (planted feet, slips), walker3d, SoleMarks, Footstep (sound), Effort
 │   ├── air/                  # AirGrid (solid and open cells, rooms, openings), AirSnapshot, AirMaterial, AirWave (low-frequency sound), AirPaths, AirResponses (bakes), AirSound (sound through a level, an AudioSource)
 │   ├── substance/            # What things are made of; all parts are off until "materials:" of a project, level or thing says so (LrgSubstanceParts)
 │   │                         # LrgSubstance (*.material.yaml: sources, guesses, curves), library, pairs, bridge to the older material types, LrgMadeOf
@@ -644,6 +645,16 @@ lrg_procedural_audio_play (synth);
 - Noticing is quadratic in creatures; `_lrg_life_notice()` leaves out species nobody minds before it measures. Benches: `lrg-bench -s life-near|life-mid|life-regions`.
 - The recipes and guides are tests: `tests/test-life-recipes.c` reads their levels by `CUSTOM_ID`.
 - `LrgGait` only draws (floats, libm allowed); nothing in the simulation may read it.
+
+### On Foot (0.51)
+
+`src/foot/`; docs: `docs/modules/foot/`, `docs/guides/footwear.org`; example `examples/hike.c`.
+
+- `LrgStride` (pure logic, `lrg_det_*` only) decides where feet are, what force they take and whether they slip; `walker3d` asks the level for ground, gives legs to a `person3d`, presses prints, makes marks and sound. Whoever moves the entity goes on doing so, at `lrg_walker_component_get_speed()`.
+- A walker's ground comes from `find_ground()` in `lrg-walker-component.c`: bodies by ray, a landscape by its height. A `ground3d` that lies in a landscape wins over it; they are millimetres apart.
+- `LrgStrideGround` has two layers (`soil` with `thickness`, `under`). Any new field that a foot stands on goes into `list_foot()` and `STATE_VERSION`.
+- Prints are a second, fine `LrgGround` (`src/ground/lrg-ground-soles.c`) above the coarse one that wheels use; what changes the coarse one calls `_lrg_ground_soles_follow()`.
+- The triangles of a `mesh_asset` only come from the GPU model: a headless run that needs its body calls `lrg_collider_component3d_set_mesh_data()` (`harden_slab()` in the example).
 
 ### Electricity and Machines (0.42)
 

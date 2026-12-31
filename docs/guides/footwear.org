@@ -1,0 +1,111 @@
+#+title: Shoes that matter
+#+description: From somebody who floats over a hill to one who leaves prints, slips in the wrong shoes and is heard
+#+authors: Zach Podbielniak
+#+categories: libregnum guides foot
+#+created: 2026-12-30T23:30:00-05:00
+#+updated: 2026-12-30T23:30:00-05:00
+#+version: 0.51
+
+* Shoes that matter
+:PROPERTIES:
+:CUSTOM_ID: guide-footwear
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > Shoes that matter
+#+end_quote
+
+Somebody walks through a level, and what they wear decides how that goes. The whole of it is [[file:../examples/hike.org][A Hike in Two Pairs of Shoes]]; the parts are in [[file:../modules/foot/index.org][On foot]].
+
+** 1. Feet
+:PROPERTIES:
+:CUSTOM_ID: guide-footwear-feet
+:END:
+One component is enough. It needs nothing else: without a =person3d= the feet work and no legs are seen, without =ground3d= every floor is hard.
+
+#+begin_src yaml
+type: level
+name: walk
+nodes:
+  - name: Air
+    components:
+      - {type: air-sound3d, props: {size-x: 60, size-y: 10, size-z: 60, cell: 1}}     # steps are heard
+  - name: Field
+    components:
+      - {type: ground3d, props: {size-x: 60, size-z: 60, soil: loam, depth: 0.5}}     # and leave prints
+  - name: Puddle
+    transform: {location: [8, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: mud, depth: 0.2, size-x: 6, size-z: 6, blend: 1}}
+  - name: Sam
+    components:
+      - {type: person3d, props: {person-path: people/sam.person.yaml}}
+      - {type: living3d}                                                                # they can fall
+      - {type: walker3d, props: {footwear: tennis, mass: 80}}
+#+end_src
+
+** 2. Move them
+:PROPERTIES:
+:CUSTOM_ID: guide-footwear-move
+:END:
+Your game moves the entity as it always did. Ask how fast they get on, and go that fast: mud, snow, slopes, load and breath are in that number.
+
+#+begin_src c
+/* each fixed step: somebody who wants to go ahead at @wants m/s */
+static void
+walk_on (LrgEntity3D *sam,
+         gfloat       wants,
+         gfloat       seconds)
+{
+	LrgWalkerComponent *feet = LRG_WALKER_COMPONENT (lrg_entity3d_get_component (sam, LRG_TYPE_WALKER_COMPONENT));
+	const gdouble       speed = lrg_walker_component_get_speed (feet, (gdouble) wants);
+	gfloat              at[3];
+
+	lrg_entity3d_get_position (sam, at);
+	at[0] += (gfloat) speed * seconds;
+	lrg_entity3d_set_position (sam, at);
+}
+#+end_src
+
+While somebody lies on the ground =living3d= has their body, so leave the entity alone then: =lrg_living_component_get_body()= is not =NULL=.
+
+** 3. Choose the shoes
+:PROPERTIES:
+:CUSTOM_ID: guide-footwear-choose
+:END:
+| Where | Good | Bad, and why |
+|-------+------+--------------|
+| dry road, floor | any; =tennis= costs the least effort and is quiet | =crampon=: loud |
+| wet stone, tiles | =boot=, =tennis= | =dress=: no grooves for the water to go into |
+| mud | =boot=, =rubber=: wide lugs throw it out | =tennis=: full after two steps, and slick on the next hard floor |
+| deep snow | =snowshoe=: 0.78 of the speed | anything else: 0.3 of it |
+| ice | =crampon= | all others, but for small steps with =care= |
+
+A pair of your own is a file that says what is different. Put it into =footwear/= of the project and name it in =footwear=:
+
+#+begin_src yaml
+# footwear/worn.footwear.yaml
+name: Worn trail boots
+like: boot
+depth: 0.002
+#+end_src
+
+=lrgeditorctl foot info footwear=worn= tells how they sink, hold and sound on each ground, before anybody walks in them.
+
+** 4. Make it harder or easier
+:PROPERTIES:
+:CUSTOM_ID: guide-footwear-tune
+:END:
+- *Sneaking*: =care= 1 puts feet down softly. It is quieter because the blow is smaller, so gravel still gives somebody away and grass does not.
+- *A trap*: mud before a wet slab on a slope. The mud does nothing; the slab does.
+- *Nobody shall fall*: leave out =living3d=. The signal =fell= still comes.
+- *No tiredness*: that is how it is until the level says =materials: {effort: true}=.
+- *Only the looks*: =materials: {footing: false}= leaves clips as they are; =footsteps: false= when the game has sounds of its own.
+
+** When it does not work
+:PROPERTIES:
+:CUSTOM_ID: guide-footwear-trouble
+:END:
+- No prints: the ground is no =ground3d=, or its =sole-cell= is 0. Floors only show what muddy or wet soles leave.
+- No sound: there is no =air-sound3d=, or somebody is outside of its box.
+- They slip on a hill that looks easy: look at the slope. 0.2 of the weight goes along the ground on the flat already, and a hill of 13 % adds 0.13; mud holds 0.14.
+- They hover or sink: see [[file:../modules/foot/walker.org][Walkers in a level]].

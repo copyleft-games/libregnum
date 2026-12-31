@@ -3657,6 +3657,114 @@ power_teardown (gpointer state)
 }
 
 /* --------------------------------------------------------------------------
+ * walkers: people on planted feet (0.51), one step of 1/60 s a frame, 1.3 m/s to and fro.
+ *   walker-none     twenty entities that are moved, without feet: take it off the others
+ *   walker-one      one of them with feet on a hard floor
+ *   walker-twenty   twenty
+ *   walker-soil     one through loam, with a print at each step
+ * -------------------------------------------------------------------------- */
+
+/* also that of the vehicles */
+static const gchar vehicle_floor[] =
+	"  - name: Floor\n    transform: {location: [0, -0.5, 0]}\n    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 400, half-extent-y: 0.5, half-extent-z: 400}}\n";
+
+#define WALKERS (20u)
+
+typedef struct
+{
+	PowerBenchState *level;
+	LrgEntity3D     *who[WALKERS];
+	guint            n_steps;
+} WalkerBenchState;
+
+static void
+walker_frame (gpointer state,
+              guint    index)
+{
+	WalkerBenchState *st = state;
+	/* 12 m there, 12 m back */
+	const gfloat      way = fmodf (1.3f * (gfloat) st->n_steps++ / 60.0f, 24.0f);
+	guint             i;
+
+	for (i = 0; i < WALKERS; i++)
+		if (st->who[i] != NULL)
+		{
+			const gfloat turn[3] = { 0.0f, way < 12.0f ? 0.0f : (gfloat) G_PI, 0.0f };
+
+			lrg_entity3d_set_rotation_euler (st->who[i], turn);
+			lrg_entity3d_set_position_xyz (st->who[i], way < 12.0f ? way : 24.0f - way, 0.0f, (gfloat) i);
+		}
+	power_idle_frame (st->level, index);
+}
+
+static gpointer
+walker_setup (guint        n,
+              gboolean     feet,
+              const gchar *floor)
+{
+	g_autoptr(GString) text = g_string_new ("type: level\nname: walkers\nnodes:\n");
+	WalkerBenchState  *st = g_new0 (WalkerBenchState, 1);
+	guint              i;
+
+	g_string_append (text, floor);
+	for (i = 0; i < n; i++)
+		g_string_append_printf (text, "  - name: Who%u\n%s", i, feet ? "    components:\n      - {type: walker3d, props: {footwear: boot, mass: 80}}\n" : "");
+	st->level = power_bench_load (text->str);
+	for (i = 0; i < n; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("Who%u", i);
+
+		st->who[i] = lrg_world3d_find_by_name (st->level->world, name);
+	}
+	for (i = 0; i < 120; i++)
+		walker_frame (st, i);
+	return st;
+}
+
+/* says what the feet did, so that a bench of people who float is noticed */
+static void
+walker_teardown (gpointer state)
+{
+	WalkerBenchState *st = state;
+	LrgComponent     *walker = lrg_entity3d_get_component (st->who[0], LRG_TYPE_WALKER_COMPONENT);
+	LrgStrideReading  now;
+
+	if (walker != NULL)
+	{
+		lrg_stride_read (lrg_walker_component_get_stride (LRG_WALKER_COMPONENT (walker)), &now);
+		g_printerr ("    the first goes %.2f m/s, %.2f m a stride\n", now.speed, now.stride);
+	}
+	power_teardown (st->level);
+	g_free (st);
+}
+
+static gpointer
+walker_none_setup (void)
+{
+	return walker_setup (WALKERS, FALSE, vehicle_floor);
+}
+
+static gpointer
+walker_one_setup (void)
+{
+	return walker_setup (1, TRUE, vehicle_floor);
+}
+
+static gpointer
+walker_twenty_setup (void)
+{
+	return walker_setup (WALKERS, TRUE, vehicle_floor);
+}
+
+static gpointer
+walker_soil_setup (void)
+{
+	return walker_setup (1, TRUE, "  - name: Field\n    components:\n      - {type: ground3d, props: {size-x: 60, size-z: 20, soil: loam, depth: 0.5}}\n");
+}
+
+/* --------------------------------------------------------------------------
  * vehicles: a level with motor vehicles (0.46 to 0.50), one step of 1/60 s a frame.
  * All of them drive the same oval, and all systems are on.
  *   vehicle-none      the level without a car: take it off the others
@@ -3675,11 +3783,6 @@ power_teardown (gpointer state)
 static const gchar vehicle_oval[] =
 	"  - name: Road\n    guid: " VEHICLE_ROAD "\n    components:\n"
 	"      - {type: drive-line3d, props: {closed: true, width: 8, points: \"0 0 0; 30 0 0; 60 0 0; 78 0 18; 60 0 36; 30 0 36; 0 0 36; -18 0 18\"}}\n";
-static const gchar vehicle_floor[] =
-	"  - name: Floor\n    transform: {location: [0, -0.5, 0]}\n    components:\n"
-	"      - {type: rigid-body3d, props: {body-kind: static}}\n"
-	"      - {type: collider3d, props: {kind: box, half-extent-x: 400, half-extent-y: 0.5, half-extent-z: 400}}\n";
-
 static void
 vehicle_bench_add (GString     *text,
                    const gchar *guid,
@@ -4576,6 +4679,14 @@ static const BenchScenario scenarios[] = {
 	  vehicle_dozer_setup, power_idle_frame, vehicle_teardown },
 	{ "vehicle-crash", "a car that hits a wall once in 1000 frames (see the most)",
 	  vehicle_crash_setup, power_idle_frame, vehicle_teardown },
+	{ "walker-none", "twenty entities moved about without feet",
+	  walker_none_setup, walker_frame, walker_teardown },
+	{ "walker-one", "somebody in boots over a hard floor, one step a frame",
+	  walker_one_setup, walker_frame, walker_teardown },
+	{ "walker-twenty", "twenty people in boots over a hard floor, one step a frame",
+	  walker_twenty_setup, walker_frame, walker_teardown },
+	{ "walker-soil", "somebody in boots through loam, with prints, one step a frame",
+	  walker_soil_setup, walker_frame, walker_teardown },
 	{ "ground-redraw", "the ground four wheels pressed down in a frame, sent to the GPU",
 	  ground_redraw_setup, ground_redraw_frame, ground_redraw_teardown },
 	{ "music-ogg", "3 ms frames, a streamed Vorbis track (LrgMusicTrack)",

@@ -1,0 +1,63 @@
+# hike.rlevel - a trail over gravel, earth, mud, wet rock and snow, for examples/hike.c
+#
+# Look at it in the editor: lrgeditor -p data -l hike.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The trail climbs along +X from 232, over grass to 238 m, gravel to 246, earth to 256, mud to 264, a slab of wet
+# rock to 270 and snow from 272 on.
+type: level
+name: hike
+default_view: 3d
+materials: {living: true, friction: true, effort: true}
+environment:
+  sky: {source: equirect, path: vehicles/stage/meadow.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
+  render_quality: {level: high, exposure_compensation: -0.15}
+nodes:
+  - name: Sun
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Air
+    transform: {location: [260, 14, 60]}
+    components:
+      - {type: air-sound3d, props: {size-x: 80, size-y: 24, size-z: 40, cell: 1, full-scale: 76, ears: speakers}}
+  - name: Land
+    components:
+      - {type: landscape3d, props: {landscape-path: hike.landscape.yaml, solid: true}}
+  - name: Trail
+    transform: {location: [265, 0, 60]}
+    components:
+      - {type: ground3d, props: {size-x: 54, size-z: 4.4, cell: 0.1, soil: loam, depth: 0.5, terrain: Land, drawn: all, spray: 0}}
+  - name: Gravel
+    transform: {location: [240, 0, 60]}
+    components:
+      - {type: ground-patch3d, props: {soil: gravel, depth: 0.15, size-x: 12, size-z: 9, blend: 1.2}}
+  - name: Mud
+    transform: {location: [260, 0, 60]}
+    components:
+      - {type: ground-patch3d, props: {soil: mud, depth: 0.25, size-x: 8, size-z: 9, blend: 1}}
+  - name: Snow
+    transform: {location: [282, 0, 60]}
+    components:
+      - {type: ground-patch3d, props: {soil: snow, depth: 0.12, size-x: 20, size-z: 9, blend: 1.5}}
+  - name: Slab
+    transform: {location: [267.5, 9.24, 60], rotation: [0, 0, 0.12]}
+    visual: {kind: mesh_asset, asset: ../examples/data/hike/slab.mesh.yaml, material: ../examples/data/hike/slab.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: mesh, friction: 0.6}}
+      - {type: drive-surface3d, props: {friction: 0.6, wetness: 1}}
+  - name: Tennis
+    transform: {location: [232, 4.8, 60]}
+    components:
+      - {type: person3d, props: {person-path: ../examples/data/hike/tennis.person.yaml, look-weight: 0}}
+      - {type: living3d}
+      - {type: walker3d, props: {footwear: tennis, mass: 84, load: 4, fitness: 40}}
+  - name: Hiker
+    transform: {location: [228, 4.5, 60]}
+    components:
+      - {type: person3d, props: {person-path: ../examples/data/hike/hiker.person.yaml, look-weight: 0}}
+      - {type: living3d}
+      - {type: walker3d, props: {footwear: boot, mass: 84, load: 4, fitness: 40}}

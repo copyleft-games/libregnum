@@ -63,6 +63,8 @@ bench/build/release/bench/lrg-bench -l           # list scenarios
 | =vehicle-none=, =vehicle-one=, =vehicle-ten=, =vehicle-truck= | a level with no vehicle, a car, ten cars, a 6x6 truck with a trailer, with all systems on, one step a frame (see [[file:epics/wheels-and-ground.org::#wheels-costs][their costs]]) |
 | =vehicle-hard=, =vehicle-soil=, =vehicle-dozer= | an offroader over a hard floor, and through loam: the ground costs the difference; a bulldozer that pushes dirt |
 | =vehicle-crash= | a car hits a wall once in 1000 frames: read the maximum |
+| =walker-none=, =walker-one=, =walker-twenty= | twenty entities that are moved, then one and twenty of them with feet on a hard floor (see [[file:modules/foot/walker.org::#walker-cost][their cost]]) |
+| =walker-soil= | one through loam, with a print at each step |
 | =ground-redraw= | the ground that four wheels pressed down in a frame, sent to the GPU |
 | =machines= | a level of 40 motors that drive 80 shafts over 80 belts, one step a frame |
 | =fracture-build= | a 40-chunk box fracture built a frame, a new seed each (see [[file:modules/destruction/performance.org][destruction performance]]) |
