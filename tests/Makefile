@@ -804,7 +804,7 @@ TEST_SOURCES += test-scripting-life.c
 TEST_SOURCES += test-scripting-substance.c
 TEST_SOURCES += test-scripting-drops.c
 TEST_SOURCES += test-scripting-wound.c
-TEST_SOURCES += test-scripting-vehicle.c
+TEST_SOURCES += test-scripting-vehicle.c test-scripting-walk.c
 
 # Match the optional scripting sources selected by the library build.
 ifeq ($(HAS_LUAJIT),1)

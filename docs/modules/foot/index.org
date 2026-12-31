@@ -19,5 +19,6 @@
 - [[file:walker.org][Walkers in a level]]: =walker3d=, feet for a =person3d= on stairs, slopes and any floor
 - [[file:footsteps.org][Footsteps]]: =LrgFootstep=, the sound of a step from sole, ground and force
 - [[file:effort.org][Effort]]: what walking costs, and =LrgEffort=, who gets tired
+- [[file:scripting.org][Scripts]]: the same from Python, JavaScript and Lua
 
 More comes with 0.51: [[file:../../epics/boots-bullets-fire.org][the plan]].

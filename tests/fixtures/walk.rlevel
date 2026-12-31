@@ -1,0 +1,19 @@
+# walk.rlevel - somebody on a field with a floor beside it, for tests/test-scripting-walk.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: level
+name: walk
+materials: {effort: true}
+nodes:
+  - name: Field
+    transform: {location: [-3, 0, 0]}
+    components:
+      - {type: ground3d, props: {size-x: 6, size-z: 4, soil: mud, depth: 0.5}}
+  - name: Floor
+    transform: {location: [15, -1, 0]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [14.94, 1, 4]}]}
+  - name: Sam
+    transform: {location: [-3, 0, 0]}
+    components:
+      - {type: walker3d, props: {footwear: boot, mass: 95, load: 15}}
