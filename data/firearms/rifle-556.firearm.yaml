@@ -9,7 +9,6 @@ cartridge: 5-56x45
 sound: rifle-556
 action:
   kind: gas
-  barrel: 0.508
   port: 0.33
   moving: 0.42
   locked: 0.006
@@ -30,13 +29,12 @@ parts:
   - {node: BoltCatch, motion: catch, turn: [0, 0, 0.09]}
   # only the cutaway has these: the buffer goes with the carrier, and the spring closes up from the front
   - {node: Buffer, motion: slide, move: [0, 0, 0.095]}
-  - {node: Coil1, motion: slide, move: [0, 0, 0.095]}
-  - {node: Coil2, motion: slide, move: [0, 0, 0.0855]}
-  - {node: Coil3, motion: slide, move: [0, 0, 0.076]}
-  - {node: Coil4, motion: slide, move: [0, 0, 0.0665]}
-  - {node: Coil5, motion: slide, move: [0, 0, 0.057]}
-  - {node: Coil6, motion: slide, move: [0, 0, 0.0475]}
-  - {node: Coil7, motion: slide, move: [0, 0, 0.038]}
-  - {node: Coil8, motion: slide, move: [0, 0, 0.0285]}
-  - {node: Coil9, motion: slide, move: [0, 0, 0.019]}
-  - {node: Coil10, motion: slide, move: [0, 0, 0.0095]}
+  - {node: Coil1, motion: slide, move: [0, 0, 0.09500]}
+  - {node: Coil2, motion: slide, move: [0, 0, 0.08444]}
+  - {node: Coil3, motion: slide, move: [0, 0, 0.07389]}
+  - {node: Coil4, motion: slide, move: [0, 0, 0.06333]}
+  - {node: Coil5, motion: slide, move: [0, 0, 0.05278]}
+  - {node: Coil6, motion: slide, move: [0, 0, 0.04222]}
+  - {node: Coil7, motion: slide, move: [0, 0, 0.03167]}
+  - {node: Coil8, motion: slide, move: [0, 0, 0.02111]}
+  - {node: Coil9, motion: slide, move: [0, 0, 0.01056]}

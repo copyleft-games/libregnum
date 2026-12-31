@@ -77,6 +77,8 @@ name: rifle-50-cutaway
 nodes:
   - name: Rifle50Cutaway
     guid: 9e0b5002-0000-4000-8000-000000000001
+    components:
+      - {type: firearm3d, props: {firearm: rifle-50}}
     children:
       - name: Receiver
         guid: 9e0b5002-0000-4000-8000-000000000002
@@ -159,7 +161,7 @@ nodes:
                 visual: {kind: mesh_asset, asset: firearms/rifle-50/grip-screw.mesh.yaml, material: firearms/common/phosphate-black.rmat}
               - name: GripRight
                 guid: 9e0b5002-0000-4000-8000-000000000019
-                transform: {location: [0, -0.034023, -0.00429]}
+                transform: {location: [0, -0.034023, -0.00429], rotation: [-0.418879, 0, 0]}
           - name: ButtPlate
             guid: 9e0b5002-0000-4000-8000-00000000001a
             visual: {kind: mesh_asset, asset: firearms/rifle-50/butt-plate-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
@@ -194,7 +196,7 @@ nodes:
                 visual: {kind: mesh_asset, asset: firearms/rifle-50/leg-left.mesh.yaml, material: firearms/common/phosphate-black.rmat}
           - name: GripLeft
             guid: 9e0b5002-0000-4000-8000-000000000023
-            transform: {location: [0, 0.014, -0.33]}
+            transform: {location: [0, 0.014, -0.33], rotation: [-1.570796, 0, 1.570796]}
           - name: Buffer
             guid: 9e0b5002-0000-4000-8000-000000000024
             visual: {kind: mesh_asset, asset: firearms/rifle-50/buffer.mesh.yaml, material: firearms/common/phosphate-black.rmat}
@@ -221,14 +223,14 @@ nodes:
       - name: BoltCarrier
         guid: 9e0b5002-0000-4000-8000-00000000002a
         transform: {location: [0, 0.074, -0.254]}
-        visual: {kind: mesh_asset, asset: firearms/rifle-50/bolt-carrier-cut.mesh.yaml, material: firearms/common/bare-steel.rmat}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/bolt-carrier-cut.mesh.yaml, material: firearms/common/magazine-steel.rmat}
         children:
           - name: BoltCarrierFace
             guid: 9e0b5002-0000-4000-8000-00000000002b
             visual: {kind: mesh_asset, asset: firearms/rifle-50/bolt-carrier-face.mesh.yaml, material: firearms/common/cut-face.rmat}
           - name: GripSlide
             guid: 9e0b5002-0000-4000-8000-00000000002c
-            transform: {location: [0.05, 0, 0.162]}
+            transform: {location: [0.05, 0, 0.162], rotation: [-1.570796, 1.570796, 0]}
           - name: Bolt
             guid: 9e0b5002-0000-4000-8000-00000000002d
             visual: {kind: mesh_asset, asset: firearms/rifle-50/bolt.mesh.yaml, material: firearms/common/bare-steel.rmat}
@@ -310,3 +312,5 @@ nodes:
       - name: Muzzle
         guid: 9e0b5002-0000-4000-8000-000000000042
         transform: {location: [0, 0.074, -1.188]}
+        components:
+          - {type: air-gun3d, props: {range: 2500}}

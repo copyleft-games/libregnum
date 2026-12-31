@@ -24,10 +24,10 @@ shape:
                 - type: mirror
                   axis: x
                   children:
-                    - {type: box, size: [2, 62, 11], round: 0.9, location: [18.6, -27, -223.5]}
-                    - {type: box, size: [2, 62, 11], round: 0.9, location: [18.6, -27, -187.5]}
-                    - {type: box, size: [2, 62, 11], round: 0.9, location: [18.6, -27, -151.5]}
-                    - {type: box, size: [2, 62, 11], round: 0.9, location: [18.6, -27, -127.5]}
+                    - {type: box, size: [2, 62, 11], round: 0.9, location: [18.6, -27, -226.5]}
+                    - {type: box, size: [2, 62, 11], round: 0.9, location: [18.6, -27, -193]}
+                    - {type: box, size: [2, 62, 11], round: 0.9, location: [18.6, -27, -159.5]}
+                    - {type: box, size: [2, 62, 11], round: 0.9, location: [18.6, -27, -126]}
             - {type: box, size: [34.4, 127, 147.2], round: 1.6, location: [0, -4.5, -176]}
             - {type: box, size: [300, 68, 35], round: 3, location: [0, 56, -234.5]}
         - type: subtract

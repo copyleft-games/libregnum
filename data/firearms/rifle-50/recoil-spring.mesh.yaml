@@ -5,8 +5,8 @@
 #
 # See recoil-spring.shape.yaml.
 shape: recoil-spring.shape.yaml
-cell-size: 0.5
+cell-size: 0.6
 sharp: true
-simplify: 0.05
-simplify-shading: 14
+simplify: 0.15
+simplify-shading: 40
 scale: 0.001

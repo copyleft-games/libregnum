@@ -7,6 +7,6 @@
 shape: flash-hider.shape.yaml
 cell-size: 0.35
 sharp: true
-simplify: 0.012
-simplify-shading: 1.5
+simplify: 0.02
+simplify-shading: 4
 scale: 0.001

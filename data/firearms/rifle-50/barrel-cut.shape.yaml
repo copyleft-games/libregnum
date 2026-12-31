@@ -3,14 +3,14 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# The barrel, fluted. Its left half.
+# The barrel, fluted. Its rear end is cut open.
 # Millimetres.
 version: 1
 shape:
   type: union
   location: [0, -74, 254]
   children:
-    - type: intersect
+    - type: subtract
       children:
         - type: subtract
           children:
@@ -48,15 +48,15 @@ shape:
                   axis: z
                   angle: 0.016491
                   children:
-                    - {type: cylinder, radius: 1.9, height: 728, location: [5, 0, -730], rotation: [1.5708, 0, 0]}
-                    - {type: cylinder, radius: 1.9, height: 728, location: [3.5355, 3.5355, -730], rotation: [1.5708, 0, 0]}
-                    - {type: cylinder, radius: 1.9, height: 728, location: [0, 5, -730], rotation: [1.5708, 0, 0]}
-                    - {type: cylinder, radius: 1.9, height: 728, location: [-3.5355, 3.5355, -730], rotation: [1.5708, 0, 0]}
-                    - {type: cylinder, radius: 1.9, height: 728, location: [-5, 0, -730], rotation: [1.5708, 0, 0]}
-                    - {type: cylinder, radius: 1.9, height: 728, location: [-3.5355, -3.5355, -730], rotation: [1.5708, 0, 0]}
-                    - {type: cylinder, radius: 1.9, height: 728, location: [0, -5, -730], rotation: [1.5708, 0, 0]}
-                    - {type: cylinder, radius: 1.9, height: 728, location: [3.5355, -3.5355, -730], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 52, location: [5, 0, -392], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 52, location: [3.5355, 3.5355, -392], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 52, location: [0, 5, -392], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 52, location: [-3.5355, 3.5355, -392], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 52, location: [-5, 0, -392], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 52, location: [-3.5355, -3.5355, -392], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 52, location: [0, -5, -392], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 52, location: [3.5355, -3.5355, -392], rotation: [1.5708, 0, 0]}
             - {type: cone, radius: 9, radius2: 10.2, height: 77, location: [0, 74, -291.5], rotation: [1.5708, 0, 0]}
             - {type: cone, radius: 7.1, radius2: 9, height: 8, location: [0, 74, -334], rotation: [1.5708, 0, 0]}
             - {type: cylinder, radius: 7.1, height: 17, location: [0, 74, -345.5], rotation: [1.5708, 0, 0]}
-        - {type: plane, normal: [1, 0, 0], offset: -0.5}
+        - {type: box, size: [90.5, 450, 704], location: [44.75, -15, -52]}

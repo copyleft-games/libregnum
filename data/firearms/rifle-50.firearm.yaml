@@ -4,20 +4,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Weights and ways are about those of common rifles of this pattern with a barrel of 29 inches;
-# the recoil spring pushes with 120 N closed and 400 N open.
+# the recoil spring pushes with 120 N closed and 240 N open: with 400 N the carrier, which gets no
+# help from the barrel here, would stop before it is behind the next cartridge.
 name: Rifle in .50, recoiling barrel
 cartridge: 50-bmg
 sound: rifle-308
 action:
   kind: recoil
-  barrel: 0.838
   moving: 1.9
   along: 5.0
   locked: 0.025
   travel: 0.19
   ejects: 0.13
   feeds: 0.165
-  spring: 1475
+  spring: 630
   preload: 120
   rubs: 10
   strips: 60
@@ -37,13 +37,12 @@ parts:
   - {node: Magazine, motion: magazine, move: [0, -0.20, 0]}
   # only the cutaway has these: the hammer, and the recoil spring that closes up from the front
   - {node: Hammer, motion: hammer, turn: [1.42, 0, 0]}
-  - {node: Coil1, motion: slide, move: [0, 0, 0.19]}
-  - {node: Coil2, motion: slide, move: [0, 0, 0.171]}
-  - {node: Coil3, motion: slide, move: [0, 0, 0.152]}
-  - {node: Coil4, motion: slide, move: [0, 0, 0.133]}
-  - {node: Coil5, motion: slide, move: [0, 0, 0.114]}
-  - {node: Coil6, motion: slide, move: [0, 0, 0.095]}
-  - {node: Coil7, motion: slide, move: [0, 0, 0.076]}
-  - {node: Coil8, motion: slide, move: [0, 0, 0.057]}
-  - {node: Coil9, motion: slide, move: [0, 0, 0.038]}
-  - {node: Coil10, motion: slide, move: [0, 0, 0.019]}
+  - {node: Coil1, motion: slide, move: [0, 0, 0.19000]}
+  - {node: Coil2, motion: slide, move: [0, 0, 0.16889]}
+  - {node: Coil3, motion: slide, move: [0, 0, 0.14778]}
+  - {node: Coil4, motion: slide, move: [0, 0, 0.12667]}
+  - {node: Coil5, motion: slide, move: [0, 0, 0.10556]}
+  - {node: Coil6, motion: slide, move: [0, 0, 0.08444]}
+  - {node: Coil7, motion: slide, move: [0, 0, 0.06333]}
+  - {node: Coil8, motion: slide, move: [0, 0, 0.04222]}
+  - {node: Coil9, motion: slide, move: [0, 0, 0.02111]}

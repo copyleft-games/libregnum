@@ -6,7 +6,7 @@
 # Sheet steel with a grey manganese phosphate: receivers of heavy rifles.
 version: 1
 name: parkerized
-base_color: [0.225, 0.23, 0.225, 1]
+base_color: [0.2, 0.2, 0.198, 1]
 metallic: 0.85
 roughness: 0.55
 porosity: 0

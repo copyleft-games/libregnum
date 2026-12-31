@@ -76,6 +76,8 @@ name: rifle-556-cutaway
 nodes:
   - name: Rifle556Cutaway
     guid: 9e0b5562-0000-4000-8000-000000000001
+    components:
+      - {type: firearm3d, props: {firearm: rifle-556}}
     children:
       - name: Receiver
         guid: 9e0b5562-0000-4000-8000-000000000002
@@ -100,7 +102,7 @@ nodes:
                 children:
                   - name: GripSlide
                     guid: 9e0b5562-0000-4000-8000-000000000008
-                    transform: {location: [0, 0.0656, 0.016]}
+                    transform: {location: [0, 0.0656, 0.016], rotation: [1.570796, 0, -1.570796]}
               - name: Handguard
                 guid: 9e0b5562-0000-4000-8000-000000000009
                 visual: {kind: mesh_asset, asset: firearms/rifle-556/handguard-cut.mesh.yaml, material: firearms/common/anodized-black.rmat}
@@ -117,7 +119,7 @@ nodes:
                         visual: {kind: mesh_asset, asset: firearms/rifle-556/guard-rail-face.mesh.yaml, material: firearms/common/cut-face.rmat}
                   - name: GripLeft
                     guid: 9e0b5562-0000-4000-8000-00000000000d
-                    transform: {location: [0, 0.046, -0.385]}
+                    transform: {location: [0, 0.046, -0.385], rotation: [-1.570796, 0, 1.570796]}
                   - name: FrontSight
                     guid: 9e0b5562-0000-4000-8000-00000000000e
                     visual: {kind: mesh_asset, asset: firearms/rifle-556/front-sight-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
@@ -153,7 +155,7 @@ nodes:
                 visual: {kind: mesh_asset, asset: firearms/rifle-556/grip-screw.mesh.yaml, material: firearms/common/phosphate-black.rmat}
               - name: GripRight
                 guid: 9e0b5562-0000-4000-8000-000000000018
-                transform: {location: [0, -0.040023, -0.00429]}
+                transform: {location: [0, -0.040023, -0.00429], rotation: [-0.418879, 0, 0]}
           - name: Stock
             guid: 9e0b5562-0000-4000-8000-000000000019
             visual: {kind: mesh_asset, asset: firearms/rifle-556/stock-cut.mesh.yaml, material: firearms/common/polymer-black.rmat}
@@ -251,7 +253,7 @@ nodes:
             visual: {kind: mesh_asset, asset: firearms/rifle-556/magazine-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
           - name: GripMagazine
             guid: 9e0b5562-0000-4000-8000-000000000033
-            transform: {location: [0, -0.143838, -0.029254]}
+            transform: {location: [0, -0.143838, -0.029254], rotation: [0.424242, 0, 0]}
       - name: BoltCatch
         guid: 9e0b5562-0000-4000-8000-000000000034
         transform: {location: [-0.0146, 0.031, -0.088]}
@@ -306,3 +308,5 @@ nodes:
       - name: Muzzle
         guid: 9e0b5562-0000-4000-8000-000000000041
         transform: {location: [0, 0.048, -0.716]}
+        components:
+          - {type: air-gun3d, props: {range: 1500}}

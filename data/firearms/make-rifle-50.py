@@ -66,7 +66,7 @@ ring = rifle.ring
 
 
 def write_common(w: Any) -> None:
-	w.material("parkerized", "Sheet steel with a grey manganese phosphate: receivers of heavy rifles.", base_color=[0.225, 0.23, 0.225, 1], metallic=0.85, roughness=0.55, porosity=0, rain_drops=1)
+	w.material("parkerized", "Sheet steel with a grey manganese phosphate: receivers of heavy rifles.", base_color=[0.20, 0.20, 0.198, 1], metallic=0.85, roughness=0.55, porosity=0, rain_drops=1)
 	w.material("rubber-black", "Butt pads, cheek pads and the rings of sights.", base_color=[0.024, 0.024, 0.025, 1], metallic=0, roughness=0.8, porosity=0, rain_drops=1)
 	w.material("lens-coated", "Coated glass of a telescopic sight, seen from outside.", base_color=[0.10, 0.045, 0.12, 1], metallic=1, roughness=0.04, porosity=0, rain_drops=1)
 
@@ -115,7 +115,7 @@ class Rifle50(object):
 		solid: Shape = union(box, rim, cheek, smooth=0.6)
 		solid = union(solid, block((-13, 13), (self.roof - 2, self.top - 6.0), (-452, 6), 0.8))
 		holes: list[Shape] = [
-			block((-w + 3, w - 3), (0, self.roof - 3), (n - 1, r + 1), 1.0),
+			front([(-w + 3, 0), (-w + 3, self.roof - 10.4), (-w + 9.4, self.roof - 3), (w - 9.4, self.roof - 3), (w - 3, self.roof - 10.4), (w - 3, 0)], (n - 1, r + 1)),
 			# the slot in which the handle of the carrier moves
 			block((0, WIDE), (b - 6.5, b + 6.5), (-130, self.handle + self.travel + 9), 5.0),
 		]
@@ -261,7 +261,7 @@ class Rifle50(object):
 			angle = 2 * math.pi * i / 3 + 0.52
 			holes.append(make("box", size=[13.0, 8, 24], loc=(18.4 * math.sin(angle), b + 18.4 * math.cos(angle), e + 20), rot=(0, 0, -angle)))
 		if inside:
-			lands: list[Shape] = [rod("z", 1.9, m - 2, e - 112, at=(5.0 * math.cos(math.pi / 4 * i), 5.0 * math.sin(math.pi / 4 * i))) for i in range(8)]
+			lands: list[Shape] = [rod("z", 1.9, e - 164, e - 112, at=(5.0 * math.cos(math.pi / 4 * i), 5.0 * math.sin(math.pi / 4 * i))) for i in range(8)]
 			holes += [union(twist(2 * math.pi / 381, *lands), loc=(0, b, 0)),
 			          funnel(9.0, 10.2, e - 76, e + 1, at=(0, b)), funnel(7.1, 9.0, e - 84, e - 76, at=(0, b)), rod("z", 7.1, e - 100, e - 83, at=(0, b))]
 		return cut(cut(solid, *flutes, smooth=0.6), *holes)
@@ -281,17 +281,17 @@ class Rifle50(object):
 			reach: float = (46.0 - 9.0) / k
 			ports.append(plan([(first, 9), (first + reach, 46), (last + reach, 46), (last, 9)], (b - 15.0, b + 15.0), 0.0, 2.0))
 		collar: Shape = rod("z", 21.0, f + 58, self.muzzle + 46, at=(0, b), round_=1.4)
-		neck: Shape = block((-16, 16), (b - 21.5, b + 21.5), (f + 40, f + 116), 2.0)
+		neck: Shape = block((-16, 16), (b - 20.6, b + 20.6), (f + 60, f + 116), 2.0)
 		solid: Shape = union(*heads, union(collar, neck, smooth=3.0))
 		solid = cut(solid, mirror(*ports), smooth=0.8)
-		clamp: list[Shape] = [cut(rod("x", 4.4, 11, 21.5, at=(b - 17.5, z), round_=0.6), rod("x", 2.2, 19.5, 23, at=(b - 17.5, z))) for z in (self.muzzle + 14, self.muzzle + 34)]
+		clamp: list[Shape] = [cut(rod("x", 4.4, 11, 21.5, at=(b - 17.5, z), round_=0.6), rod("x", 2.2, 19.5, 23, at=(b - 17.5, z))) for z in (self.muzzle + 21, self.muzzle + 36)]
 		lug: Shape = block((-14, 14), (b - 24.5, b - 12), (self.muzzle + 5, self.muzzle + 43), 2.0)
 		solid = union(solid, lug, smooth=1.5)
 		return union(cut(solid, rod("z", 8.6, f - 1, self.muzzle + 2, at=(0, b)), rod("z", 11.0, f + 13, self.muzzle - 6, at=(0, b), round_=2.0), rod("z", 16.6, self.muzzle - 0.2, self.muzzle + 60, at=(0, b)),
 		                 block((-0.8, 0.8), (b - 30, b - 15), (self.muzzle + 3, self.muzzle + 50))), *clamp)
 
 	def barrel_spring(self) -> Shape:
-		return union(coil(3.6, 0.7, 4.2, 44, 0.0, (0, 0), 12), rod("z", 2.0, -6, 196))
+		return union(coil(3.6, 0.7, 6.2, 30, 0.0, (0, 0), 10), rod("z", 2.0, -6, 196))
 
 	# --- carrier and bolt ---
 
@@ -348,7 +348,7 @@ class Rifle50(object):
 		b: float = self.bore
 		hub: Shape = rod("x", 8.0, -7.0, 7.0, at=(y, z), round_=0.6)
 		arm: Shape = prism([(z - 6.2, y), (z - 6.2, b + 6), (z - 4.6, b + 8.5), (z + 5, b + 7.0), (z + 12, b - 5), (z + 12, b - 13), (z + 6, y)], (-5.6, 5.6), 1.0, 1.6)
-		spring: Shape = mirror(union(coil(8.6, 1.1, 2.5, 2, 0.0, (0, 0), 16), rot=(0, QUARTER, 0), loc=(7.4, y, z)), capsule((11.4, y - 8.6, z), (11.4, y - 11.0, z + 26), 1.1))
+		spring: Shape = mirror(union(coil(8.6, 1.1, 2.5, 2, 0.0, (0, 0), 16), rot=(0, QUARTER, 0), loc=(7.4, y, z)))
 		return union(cut(union(hub, arm, smooth=2.5), rod("x", 2.6, -9, 9, at=(y, z))), spring)
 
 	def buffer(self, inside: bool) -> Shape:
@@ -365,7 +365,7 @@ class Rifle50(object):
 		top: float = 50.0
 		tube: Shape = both(block((-18.6, 18.6), (y, top + 6), (z0, z1), 2.6), plane(0, 1, 0, top))
 		# pressed panels on the sides, a thick rim on the floor
-		ribs: list[Shape] = [block((17.6, 19.6), (y + 12, 4), (z, z + 11.0), 0.9) for z in (z0 + 22, z0 + 58, z0 + 94, z0 + 126 - 8)]
+		ribs: list[Shape] = [block((17.6, 19.6), (y + 12, 4), (z, z + 11.0), 0.9) for z in (z0 + 19, z0 + 52.5, z0 + 86, z0 + 119.5)]
 		box: Shape = cut(union(tube, mirror(*ribs), smooth=0.8), block((-17.2, 17.2), (y + 2, top + 9), (z0 + 1.4, z1 - 1.4), 1.6), block((-WIDE, WIDE), (22, 90), (z0 - 1, z0 + 34), 3.0))
 		lips: Shape = cut(block((-18.4, 18.4), (top - 6, top + 3.0), (z0 + 38, z1 - 0.4), 2.0), block((-9.6, 9.6), (0, 90), (z0, z1 + 5)), block((-17.0, 17.0), (0, top + 1.6), (z0, z1 - 2), 1.0))
 		floor: Shape = block((-20.4, 20.4), (y - 5, y + 2.2), (z0 - 1.6, z1 + 1.6), 1.6)
@@ -410,7 +410,7 @@ class Rifle50(object):
 		lower: Shape = capsule(at(0.5), at(0.93), 5.6)
 		collar: Shape = capsule(at(0.565), at(0.615), 9.6)
 		latch: Shape = capsule(at(0.15), at(0.19), 9.2)
-		foot: Shape = union(horn(at(0.925), at(0.955), 9.5, 11.5), horn(at(0.955), at(1.0), 8.0, 1.6), smooth=2.0)
+		foot: Shape = union(horn(at(0.925), at(0.95), 8.5, 10.5), horn(at(0.955), at(1.05), 8.5, 1.4), smooth=2.0)
 		return union(union(hinge, upper, smooth=2.5), collar, latch, lower, foot, smooth=0.8)
 
 	# --- telescopic sight ---
@@ -434,7 +434,7 @@ class Rifle50(object):
 		solid: Shape = union(tube, zoom, saddle, caps)
 		solid = cut(solid, rod("z", 28.4, -340, -322, at=axis), rod("z", 19.6, 22, 40, at=axis))
 		if inside:
-			solid = cut(solid, rod("z", 28.4, -318, -288, at=axis), funnel(28.0, 13.2, -288.5, -246, at=axis), rod("z", 13.2, -247, -50, at=axis), funnel(13.2, 19.6, -51, -28, at=axis), rod("z", 19.6, -28.5, 18, at=axis))
+			solid = cut(solid, rod("z", 28.4, -324, -288, at=axis), funnel(28.0, 13.2, -288.5, -246, at=axis), rod("z", 13.2, -247, -50, at=axis), funnel(13.2, 19.6, -51, -28, at=axis), rod("z", 19.6, -28.5, 24, at=axis))
 		return solid
 
 	def lenses(self, inside: bool) -> Shape:
@@ -476,55 +476,55 @@ class Rifle50(object):
 		m.part("Rail", "Upper", "rail", "The rail for the sight.", lambda inside: rail(self.top, (-450, 4), -444.0, 0.0), "anodized-black", 0.6, simplify=0.02, shading=3.0)
 		m.part("FrontPlate", "Upper", "front-plate", "The plate in front, in which the barrel moves.", self.front_plate, steel, 0.5)
 		m.empty("Port", "Upper", (self.half, b + 1.0, self.breech + 66.0))
-		m.part("Hardware", "Receiver", "hardware", "Pins, rivets, safety, catch of the magazine.", self.hardware(), steel, 0.5, how="half")
+		m.part("Hardware", "Receiver", "hardware", "Pins, rivets, safety, catch of the magazine.", self.hardware(), steel, 0.5, how="half", simplify=0.03, shading=7.0)
 		m.part("TriggerGuard", "Receiver", "trigger-guard", "Trigger guard.", self.trigger_guard(), steel, 0.5)
-		m.part("Grip", "Receiver", "grip", "Pistol grip.", lambda inside: union(self.small.grip(inside), loc=lift), "polymer-black", 0.45, simplify=0.02, shading=3.0)
+		m.part("Grip", "Receiver", "grip", "Pistol grip.", lambda inside: union(self.small.grip(inside), loc=lift), "polymer-black", 0.5, simplify=0.04, shading=7.0)
 		m.part("GripScrew", "Grip", "grip-screw", "The screw that holds the grip.", union(self.small.grip_screw(), loc=lift), steel, 0.4, how="inside")
 		y, z = self.small.on_grip(-46.0, 0.0)
-		m.empty("GripRight", "Grip", (0.0, y + 6.0, z))
+		m.empty("GripRight", "Grip", (0.0, y + 6.0, z), (-self.small.lean, 0.0, 0.0))
 		m.part("ButtPlate", "Receiver", "butt-plate", "The plate behind the receivers.", self.butt_plate(), steel, 0.6)
 		m.part("ButtPad", "Receiver", "butt-pad", "Rubber pad.", self.butt(), "rubber-black", 0.6, simplify=0.02, shading=2.0)
 		m.part("CheekPad", "Upper", "cheek-pad", "Pad for the cheek.", self.cheek(), "rubber-black", 0.6)
-		m.part("CarryHandle", "Upper", "carry-handle", "Handle for carrying, folded down on the left.", self.carry_handle(), steel, 0.5, how="keep", simplify=0.02, shading=3.0)
+		m.part("CarryHandle", "Upper", "carry-handle", "Handle for carrying, folded down on the left.", self.carry_handle(), steel, 0.5, how="keep", simplify=0.04, shading=10.0)
 		m.part("Monopod", "Receiver", "monopod", "The leg under the butt.", self.monopod, steel, 0.5)
 		m.part("Yoke", "Receiver", "yoke", "What the legs hang on.", self.yoke, steel, 0.5)
 		pin: Vector = (0.0, *self.legs)
-		m.part("LegRight", "Yoke", "leg-right", "Right leg of the bipod.", self.leg(1), steel, 0.6, pin, "gone")
-		m.part("LegLeft", "Yoke", "leg-left", "Left leg of the bipod.", self.leg(-1), steel, 0.6, pin, "keep")
-		m.empty("GripLeft", "Receiver", (0.0, 14.0, -330.0))
+		m.part("LegRight", "Yoke", "leg-right", "Right leg of the bipod.", self.leg(1), steel, 0.6, pin, "gone", simplify=0.04, shading=9.0)
+		m.part("LegLeft", "Yoke", "leg-left", "Left leg of the bipod.", self.leg(-1), steel, 0.6, pin, "keep", simplify=0.04, shading=9.0)
+		m.empty("GripLeft", "Receiver", (0.0, 14.0, -330.0), rifle.UNDER_HAND)
 
-		m.part("Telescope", "Upper", "telescope", "Telescopic sight.", self.telescope, "anodized-black", 0.5, simplify=0.02, shading=2.5)
+		m.part("Telescope", "Upper", "telescope", "Telescopic sight.", self.telescope, "anodized-black", 0.5, simplify=0.03, shading=6.0)
 		m.part("Lenses", "Telescope", "lenses", "Its glass.", self.lenses, "lens-coated", 0.5, how="half", shading=1.0)
 		m.part("MountFront", "Telescope", "mount", "A ring that holds the sight.", self.mount(-215.0), steel, 0.5, (0.0, self.top, -215.0), "half")
 		m.again("MountRear", "Telescope", "mount", steel, (0.0, self.top, -75.0), "half")
 
-		m.part("Barrel", "", "barrel", "The barrel, fluted.", self.barrel, steel, 0.55, breech, window=self.breech - 150.0, simplify=0.025, shading=3.0)
-		m.part("Brake", "Barrel", "brake", "Muzzle brake.", self.brake, steel, 0.5, simplify=0.02, shading=1.5)
-		m.part("BarrelSpring", "", "barrel-spring", "The spring that brings the barrel forward.", self.barrel_spring(), "bare-steel", 0.5, (0.0, 0.0, 0.0), "inside", simplify=0.08, shading=25.0)
+		m.part("Barrel", "", "barrel", "The barrel, fluted.", self.barrel, steel, 0.55, breech, window=self.breech - 150.0, simplify=0.03, shading=6.0)
+		m.part("Brake", "Barrel", "brake", "Muzzle brake.", self.brake, steel, 0.5, simplify=0.03, shading=4.0)
+		m.part("BarrelSpring", "", "barrel-spring", "The spring that brings the barrel forward.", self.barrel_spring(), "bare-steel", 0.7, (0.0, 0.0, 0.0), "inside", simplify=0.12, shading=40.0)
 		m.parts[-1] = (*m.parts[-1][:2], (0.0, 53.0, self.nose + 8.0), *m.parts[-1][3:])
 
-		m.part("BoltCarrier", "", "bolt-carrier", "The carrier of the bolt.", self.carrier, "bare-steel", 0.5, breech, simplify=0.02, shading=1.5)
+		m.part("BoltCarrier", "", "bolt-carrier", "The carrier of the bolt.", self.carrier, "magazine-steel", 0.5, breech, simplify=0.02, shading=1.5)
 		m.part("ChargingHandle", "BoltCarrier", "charging-handle", "The handle on the carrier.", self.charging_handle(), steel, 0.45, how="gone")
-		m.empty("GripSlide", "BoltCarrier", (50.0, b, self.handle))
+		m.empty("GripSlide", "BoltCarrier", (50.0, b, self.handle), rifle.BEHIND_HAND)
 		m.part("Bolt", "BoltCarrier", "bolt", "The bolt with its three lugs.", self.bolt(), "bare-steel", 0.4, breech, "keep")
 		m.part("FiringPin", "BoltCarrier", "firing-pin", "The firing pin.", self.firing_pin(), "bare-steel", 0.4, breech, "inside")
-		m.part("Hammer", "", "hammer", "The hammer, fallen, with its spring.", self.hammer_shape(), steel, 0.45, hammer, "inside", simplify=0.02, shading=6.0)
+		m.part("Hammer", "", "hammer", "The hammer, fallen, with its spring.", self.hammer_shape(), steel, 0.45, hammer, "inside", simplify=0.02, shading=9.0)
 		m.part("Trigger", "", "trigger", "The trigger.", union(self.small.trigger_shape(), loc=(0.0, 6.0, 4.0)), steel, 0.35, trigger, "keep")
 		m.empty("TriggerPoint", "Trigger", (0.0, 1.5, self.trigger[1] - 5.6))
 		m.part("Magazine", "", "magazine", "Magazine for ten rounds.", self.magazine(), sheet, 0.55, well, simplify=0.02, shading=1.5)
 		m.part("Follower", "Magazine", "follower", "Follower of the magazine.", self.follower(), "dark-steel", 0.55, well, "keep", simplify=0.03, shading=6.0)
-		m.part("MagazineSpring", "Magazine", "magazine-spring", "Spring of the magazine.", self.magazine_spring(), "bare-steel", 0.5, well, "inside", simplify=0.08, shading=25.0)
+		m.part("MagazineSpring", "Magazine", "magazine-spring", "Spring of the magazine.", self.magazine_spring(), "bare-steel", 0.5, well, "inside", simplify=0.12, shading=40.0)
 		m.empty("GripMagazine", "Magazine", (0.0, self.base_ - 5.0, well[2]))
 
 		m.part("Buffer", "Receiver", "buffer", "Guide of the recoil spring, and the plate that it stands on.", self.buffer, steel, 0.5, how="inside")
 		start: float = -60.5
 		length: float = self.rear - 9.5 - start
 		pitch: float = length / self.coils / 4
-		m.shape("recoil-spring", "Four turns of the recoil spring; there are several of these in a row.", coil(12.6, 1.45, pitch, 4, 0.0, (0, 0), 16), "inside", 0.6, (0.0, 0.0, 0.0), simplify=0.1, shading=25.0)
+		m.shape("recoil-spring", "Four turns of the recoil spring; there are several of these in a row.", coil(12.6, 1.45, pitch, 4, 0.0, (0, 0), 16), "inside", 0.6, (0.0, 0.0, 0.0), simplify=0.15, shading=40.0)
 		for i in range(self.coils):
 			m.again(f"Coil{i + 1}", "", "recoil-spring", "bare-steel", (0.0, b, start + length * i / self.coils), "inside")
 		m.empty("Chamber", "", breech)
-		m.empty("Muzzle", "", (0.0, b, self.mouth))
+		m.empty("Muzzle", "", (0.0, b, self.mouth), component=rifle.SHOOTS % 2500)
 
 		m.gun.prefab("rifle-50", "A heavy self-loading rifle in .50 whose barrel recoils. It looks along -Z; the origin is where the web of the hand holds it.", m.tree("Rifle50", False))
 		m.gun.prefab("rifle-50-cutaway", "The same rifle with its right half cut away, as in teaching.", m.tree("Rifle50Cutaway", True))

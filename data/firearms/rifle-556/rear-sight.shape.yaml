@@ -14,17 +14,15 @@ shape:
         - type: subtract
           children:
             - type: intersect
+              smooth: 0.7
               children:
-                - type: intersect
-                  smooth: 0.7
-                  children:
-                    - {type: box, size: [34, 20.6, 26], location: [0, 78.2, -14]}
-                    - {type: plane, normal: [0, -1, 0], offset: -71.9}
-                    - {type: plane, normal: [1, 0, 0], offset: 13}
-                    - {type: plane, normal: [0.8192, 0.5735, 0], offset: 55.6668}
-                    - {type: plane, normal: [0, 1, 0], offset: 84.5}
-                    - {type: plane, normal: [-0.8192, 0.5735, 0], offset: 55.6668}
-                    - {type: plane, normal: [-1, 0, 0], offset: 13}
+                - {type: box, size: [34, 20.6, 26], location: [0, 78.2, -14]}
+                - {type: plane, normal: [0, -1, 0], offset: -71.9}
+                - {type: plane, normal: [1, 0, 0], offset: 13}
+                - {type: plane, normal: [0.8192, 0.5735, 0], offset: 55.6668}
+                - {type: plane, normal: [0, 1, 0], offset: 84.5}
+                - {type: plane, normal: [-0.8192, 0.5735, 0], offset: 55.6668}
+                - {type: plane, normal: [-1, 0, 0], offset: 13}
             - type: intersect
               children:
                 - {type: box, size: [29.6, 20.05, 32], location: [0, 72.525, -14]}

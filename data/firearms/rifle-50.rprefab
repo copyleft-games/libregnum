@@ -47,6 +47,8 @@ name: rifle-50
 nodes:
   - name: Rifle50
     guid: 9e0b5001-0000-4000-8000-000000000001
+    components:
+      - {type: firearm3d, props: {firearm: rifle-50}}
     children:
       - name: Receiver
         guid: 9e0b5001-0000-4000-8000-000000000002
@@ -98,7 +100,7 @@ nodes:
             children:
               - name: GripRight
                 guid: 9e0b5001-0000-4000-8000-000000000010
-                transform: {location: [0, -0.034023, -0.00429]}
+                transform: {location: [0, -0.034023, -0.00429], rotation: [-0.418879, 0, 0]}
           - name: ButtPlate
             guid: 9e0b5001-0000-4000-8000-000000000011
             visual: {kind: mesh_asset, asset: firearms/rifle-50/butt-plate.mesh.yaml, material: firearms/common/phosphate-black.rmat}
@@ -122,7 +124,7 @@ nodes:
                 visual: {kind: mesh_asset, asset: firearms/rifle-50/leg-left.mesh.yaml, material: firearms/common/phosphate-black.rmat}
           - name: GripLeft
             guid: 9e0b5001-0000-4000-8000-000000000017
-            transform: {location: [0, 0.014, -0.33]}
+            transform: {location: [0, 0.014, -0.33], rotation: [-1.570796, 0, 1.570796]}
       - name: Barrel
         guid: 9e0b5001-0000-4000-8000-000000000018
         transform: {location: [0, 0.074, -0.254]}
@@ -135,7 +137,7 @@ nodes:
       - name: BoltCarrier
         guid: 9e0b5001-0000-4000-8000-00000000001a
         transform: {location: [0, 0.074, -0.254]}
-        visual: {kind: mesh_asset, asset: firearms/rifle-50/bolt-carrier.mesh.yaml, material: firearms/common/bare-steel.rmat}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/bolt-carrier.mesh.yaml, material: firearms/common/magazine-steel.rmat}
         children:
           - name: ChargingHandle
             guid: 9e0b5001-0000-4000-8000-00000000001b
@@ -143,7 +145,7 @@ nodes:
             visual: {kind: mesh_asset, asset: firearms/rifle-50/charging-handle.mesh.yaml, material: firearms/common/phosphate-black.rmat}
           - name: GripSlide
             guid: 9e0b5001-0000-4000-8000-00000000001c
-            transform: {location: [0.05, 0, 0.162]}
+            transform: {location: [0.05, 0, 0.162], rotation: [-1.570796, 1.570796, 0]}
           - name: Bolt
             guid: 9e0b5001-0000-4000-8000-00000000001d
             visual: {kind: mesh_asset, asset: firearms/rifle-50/bolt.mesh.yaml, material: firearms/common/bare-steel.rmat}
@@ -172,3 +174,5 @@ nodes:
       - name: Muzzle
         guid: 9e0b5001-0000-4000-8000-000000000024
         transform: {location: [0, 0.074, -1.188]}
+        components:
+          - {type: air-gun3d, props: {range: 2500}}

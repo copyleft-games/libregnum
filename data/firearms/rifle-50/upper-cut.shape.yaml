@@ -42,7 +42,15 @@ shape:
                     - {type: box, size: [56.8, 6.8, 848], round: 0.8, location: [0, 49.6, -168]}
                     - {type: box, size: [57.6, 45, 28], round: 1.2, location: [0, 76.5, -270]}
                 - {type: box, size: [26, 7, 458], round: 0.8, location: [0, 109.5, -223]}
-            - {type: box, size: [48, 105, 866], round: 1, location: [0, 52.5, -174]}
+            - type: intersect
+              children:
+                - {type: box, size: [56, 113, 866], location: [0, 52.5, -174]}
+                - {type: plane, normal: [-1, 0, 0], offset: 24}
+                - {type: plane, normal: [-0.7564, 0.6542, 0], offset: 81.9979}
+                - {type: plane, normal: [0, 1, 0], offset: 105}
+                - {type: plane, normal: [0.7564, 0.6542, 0], offset: 81.9979}
+                - {type: plane, normal: [1, 0, 0], offset: 24}
+                - {type: plane, normal: [0, -1, 0], offset: 0}
             - {type: box, size: [150, 13, 237], round: 5, location: [75, 74, -11.5]}
             - {type: box, size: [300, 15, 42], round: 7, location: [0, 74, -557]}
             - {type: box, size: [300, 15, 42], round: 7, location: [0, 74, -501]}

@@ -63,7 +63,7 @@ shape:
                           smooth: 3
                           children:
                             - {type: cylinder, radius: 21, height: 84, round: 1.4, location: [0, 74, -1088], rotation: [1.5708, 0, 0]}
-                            - {type: box, size: [32, 43, 76], round: 2, location: [0, 74, -1110]}
+                            - {type: box, size: [32, 41.2, 56], round: 2, location: [0, 74, -1100]}
                     - type: mirror
                       axis: x
                       children:
@@ -102,10 +102,10 @@ shape:
             - {type: box, size: [1.6, 15, 47], location: [0, 51.5, -1065.5]}
         - type: subtract
           children:
-            - {type: cylinder, radius: 4.4, height: 10.5, round: 0.6, location: [16.25, 56.5, -1078], rotation: [0, 0, 1.5708]}
-            - {type: cylinder, radius: 2.2, height: 3.5, location: [21.25, 56.5, -1078], rotation: [0, 0, 1.5708]}
+            - {type: cylinder, radius: 4.4, height: 10.5, round: 0.6, location: [16.25, 56.5, -1071], rotation: [0, 0, 1.5708]}
+            - {type: cylinder, radius: 2.2, height: 3.5, location: [21.25, 56.5, -1071], rotation: [0, 0, 1.5708]}
         - type: subtract
           children:
-            - {type: cylinder, radius: 4.4, height: 10.5, round: 0.6, location: [16.25, 56.5, -1058], rotation: [0, 0, 1.5708]}
-            - {type: cylinder, radius: 2.2, height: 3.5, location: [21.25, 56.5, -1058], rotation: [0, 0, 1.5708]}
+            - {type: cylinder, radius: 4.4, height: 10.5, round: 0.6, location: [16.25, 56.5, -1056], rotation: [0, 0, 1.5708]}
+            - {type: cylinder, radius: 2.2, height: 3.5, location: [21.25, 56.5, -1056], rotation: [0, 0, 1.5708]}
     - {type: box, size: [1, 450, 1500], location: [0, -15, -450]}

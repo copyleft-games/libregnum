@@ -539,9 +539,9 @@ class Pistol9mm(object):
 				Node("SlideStop", stop, done["slide-stop" + part], "dark-steel.rmat"),
 				spring,
 				Node("Chamber", breech),
-				Node("Muzzle", muzzle),
-				place("GripRight", -34.0, 6.0, turn=-self.lean),
-				place("GripLeft", -36.0, -4.0, -6.0, -self.lean))
+				Node("Muzzle", muzzle).has("{type: air-gun3d, props: {range: 900}}"),
+				Node("GripRight", (0.0, -25.0, -19.5), turn=-self.lean),
+				Node("GripLeft", (-3.0, -33.0, -25.0), euler=(-0.3493, -0.4453, 0.1556))).has("{type: firearm3d, props: {firearm: pistol-9mm}}")
 
 		gun.prefab("pistol-9mm", "A service pistol in 9x19 with a polymer frame. It looks along -Z; the origin is where the web of the hand holds it.", tree("Pistol9mm", False))
 		gun.prefab("pistol-9mm-cutaway", "The same pistol with its right half cut away, as in teaching.", tree("Pistol9mmCutaway", True))

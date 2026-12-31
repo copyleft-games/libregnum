@@ -5,8 +5,8 @@
 #
 # See magazine-spring.shape.yaml.
 shape: magazine-spring.shape.yaml
-cell-size: 0.45
+cell-size: 0.6
 sharp: true
-simplify: 0.05
-simplify-shading: 16
+simplify: 0.1
+simplify-shading: 40
 scale: 0.001

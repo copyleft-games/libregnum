@@ -8,5 +8,5 @@ shape: hammer.shape.yaml
 cell-size: 0.45
 sharp: true
 simplify: 0.02
-simplify-shading: 6
+simplify-shading: 9
 scale: 0.001

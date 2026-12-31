@@ -46,6 +46,8 @@ name: pistol-9mm
 nodes:
   - name: Pistol9mm
     guid: 9e0b0901-0000-4000-8000-000000000001
+    components:
+      - {type: firearm3d, props: {firearm: pistol-9mm}}
     children:
       - name: Frame
         guid: 9e0b0901-0000-4000-8000-000000000002
@@ -161,9 +163,11 @@ nodes:
       - name: Muzzle
         guid: 9e0b0901-0000-4000-8000-000000000021
         transform: {location: [0, 0.029, -0.174]}
+        components:
+          - {type: air-gun3d, props: {range: 900}}
       - name: GripRight
         guid: 9e0b0901-0000-4000-8000-000000000022
-        transform: {location: [0, -0.033897, -0.024033], rotation: [-0.349066, 0, 0]}
+        transform: {location: [0, -0.025, -0.0195], rotation: [-0.349066, 0, 0]}
       - name: GripLeft
         guid: 9e0b0901-0000-4000-8000-000000000023
-        transform: {location: [-0.006, -0.039197, -0.032746], rotation: [-0.349066, 0, 0]}
+        transform: {location: [-0.003, -0.033, -0.025], rotation: [-0.3493, -0.4453, 0.1556]}

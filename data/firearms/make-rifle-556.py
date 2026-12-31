@@ -121,6 +121,14 @@ def ring(radius: float, inner: float, start: float, end: float, at: Point, round
 	return cut(rod("z", radius, start, end, at=at, round_=round_), rod("z", inner, start - 1, end + 1, at=at))
 
 
+# how hands lie: under a fore-end with the thumb to the muzzle, over a charging handle, behind a
+# handle that stands out on the right
+UNDER_HAND: Vector = (-QUARTER, 0.0, QUARTER)
+OVER_HAND: Vector = (QUARTER, 0.0, -QUARTER)
+BEHIND_HAND: Vector = (-QUARTER, QUARTER, 0.0)
+SHOOTS: str = "{type: air-gun3d, props: {range: %d}}"
+
+
 class Model(object):
 	"""Parts by name, from which come a whole gun and one that is cut open.
 
@@ -133,10 +141,14 @@ class Model(object):
 		self.reach: tuple[Point, Point] = reach         # (y, z) limits of the gun
 		self.parts: list[tuple[str, str, Vector, str, str, str]] = []
 		self.meshes: dict[str, str] = {}
+		self.lies: dict[str, Vector] = {}               # how hands lie on the empty entities
+		self.does: dict[str, str] = {}                  # components of entities
 
 	def shape(self, name: str, comment: str, form: Form, how: str, cell: float, origin: Vector, window: float | None = None, **more: Any) -> None:
 		"""With @window only what is behind that z is cut away, the rest stays whole."""
 		solid: Callable[[bool], Shape] = form if callable(form) else lambda inside: form
+		more.setdefault("simplify", 0.02)
+		more.setdefault("shading", 4.0)
 		if how not in ("inside", "opened"):
 			self.meshes[name] = self.gun.mesh(name, comment, solid(False), cell, origin, **more)
 		if how in ("keep", "gone"):
@@ -154,7 +166,7 @@ class Model(object):
 			self.meshes[name + "-cut"] = self.gun.mesh(name + "-cut", comment + " Its left half.", both(solid(True), plane(1, 0, 0, limit)), cell, origin, **more)
 		if how != "half":
 			self.meshes[name + "-face"] = self.gun.mesh(name + "-face", comment + " The face where it was cut.",
-			                                            both(solid(True), block((-0.5, 0.5), y, z)), cell, origin)
+			                                            both(solid(True), block((-0.5, 0.5), y, z)), cell, origin, simplify=0.03, shading=4.0)
 
 	def part(self, node: str, parent: str, mesh: str, comment: str, form: Form, material: str, cell: float = 0.5, origin: Vector = (0.0, 0.0, 0.0),
 	         how: str = "cut", **more: Any) -> None:
@@ -165,17 +177,22 @@ class Model(object):
 		"""A mesh that was made before, in another place."""
 		self.parts.append((node, parent, at, mesh, material + ".rmat", how))
 
-	def empty(self, node: str, parent: str, at: Vector) -> None:
+	def empty(self, node: str, parent: str, at: Vector, euler: Vector = (0.0, 0.0, 0.0), component: str = "") -> None:
+		self.lies[node] = euler
+		if component:
+			self.does[node] = component
 		self.parts.append((node, parent, at, "", "", "keep"))
 
 	def tree(self, name: str, open_: bool) -> Any:
-		root: Any = Node(name)
+		root: Any = Node(name).has(f"{{type: firearm3d, props: {{firearm: {self.gun.name}}}}}")
 		nodes: dict[str, Any] = {"": root}
 		for node, parent, at, mesh, material, how in self.parts:
 			if parent not in nodes or (open_ and how == "gone") or (not open_ and how in ("inside", "opened")):
 				continue
 			halved: bool = open_ and how in ("cut", "half", "opened")
-			new: Any = Node(node, at, self.meshes[mesh + ("-cut" if halved else "")] if mesh else "", material)
+			new: Any = Node(node, at, self.meshes[mesh + ("-cut" if halved else "")] if mesh else "", material, euler=self.lies.get(node, (0.0, 0.0, 0.0)))
+			if node in self.does:
+				new.has(self.does[node])
 			if halved and how != "half":
 				new.add(Node(node + "Face", at, self.meshes[mesh + "-face"], "cut-face.rmat"))
 			nodes[parent].add(new)
@@ -267,7 +284,6 @@ class Rifle556(object):
 			rod("x", 3.2, -WIDE, WIDE, at=(28.5, 0)),
 		]
 		port: Shape = block((9, WIDE), (b - 8.0, b + 7.6), (-158.5, -102.5), 2.6)
-		# shallow facets that a finger finds on the left side
 		return cut(cut(solid, *holes), port, smooth=0.7)
 
 	def assist_button(self) -> Shape:
@@ -376,8 +392,7 @@ class Rifle556(object):
 		b: float = self.bore
 		hub: Shape = rod("x", 6.0, -5.5, 5.5, at=(y, z), round_=0.4)
 		arm: Shape = prism([(z - 5.4, y), (z - 5.4, b + 5.0), (z - 4.0, b + 7.5), (z + 3.5, b + 5.5), (z + 9.0, b - 3.0), (z + 9.0, b - 8.0), (z + 4.4, y)], (-4.4, 4.4), 0.8, 1.2)
-		spring: Shape = mirror(union(coil(6.4, 0.75, 1.75, 2, 0.0, (0, 0), 16), rot=(0, QUARTER, 0), loc=(5.6, y, z)),
-		                       capsule((8.2, y - 6.4, z), (8.2, y - 9.0, z + 22), 0.75))
+		spring: Shape = mirror(union(coil(6.4, 0.75, 1.75, 2, 0.0, (0, 0), 16), rot=(0, QUARTER, 0), loc=(5.6, y, z)))
 		return union(cut(union(hub, arm, smooth=2.0), rod("x", 2.0, -7, 7, at=(y, z))), spring)
 
 	# --- barrel ---
@@ -400,7 +415,7 @@ class Rifle556(object):
 			lugs.append(make("box", size=[4.0, 4.2, 9.5], loc=(9.6 * math.sin(angle), b + 9.6 * math.cos(angle), e + 5.5), rot=(0, 0, -angle)))
 		holes: list[Shape] = [rod("z", 2.85, m - 1, e, at=(0, b)), funnel(4.2, 2.85, m - 0.1, m + 1.4, at=(0, b)), rod("z", 8.4, e + 0.7, e + 9, at=(0, b))] + lugs
 		if inside:
-			lands: list[Shape] = [rod("z", 0.9, m - 2, e - 48, at=(2.35 * math.cos(math.pi / 3 * i), 2.35 * math.sin(math.pi / 3 * i))) for i in range(6)]
+			lands: list[Shape] = [rod("z", 0.9, e - 84, e - 48, at=(2.35 * math.cos(math.pi / 3 * i), 2.35 * math.sin(math.pi / 3 * i))) for i in range(6)]
 			holes += [
 				union(twist(2 * math.pi / 178, *lands), loc=(0, b, 0)),
 				# the chamber: body, shoulder and neck
@@ -537,7 +552,7 @@ class Rifle556(object):
 		# fine lines on front and back, a rough field on each side
 		lines: list[Shape] = [make("box", size=[60, 0.9, 0.9], loc=(0, -42.0 - 2.4 * i, side), rot=(QUARTER / 2, 0, 0)) for i in range(21) for side in (-24.0, 22.0)]
 		field: Shape = prism([(-13.5, -84), (13.5, -84), (13.5, -26), (3, -16), (-13.5, -22)], (10.0, WIDE), 0.0, 5.0)
-		cuts: Shape = both(union(*[make("box", size=[1.0, 160, 1.0], loc=(14.4, -50, 2.6 * i), rot=(turn, 0, 0)) for i in range(-22, 23) for turn in (0.62, -0.62)]), field)
+		cuts: Shape = both(union(*[make("box", size=[1.1, 160, 1.1], loc=(14.4, -50, 3.2 * i), rot=(turn, 0, 0)) for i in range(-18, 19) for turn in (0.62, -0.62)]), field)
 		world = cut(world, self.leaning(*lines), self.leaning(mirror(cuts)))
 		if inside:
 			world = cut(world, self.leaning(block((-9.6, 9.6), (-110, -22), (-17.5, 17.5), 4.0), rod("y", 4.6, -24, -10, at=(0, 0)), rod("y", 2.6, -12, 40, at=(0, 0))))
@@ -599,8 +614,7 @@ class Rifle556(object):
 
 	def sight_base(self, z0: float, z1: float) -> Shape:
 		t: float = self.top
-		body: Shape = front([(-13.2, t - 4.0), (-11.2, t - 6.8), (-8.6, t - 6.8), (-8.6, t + 5.0), (8.6, t + 5.0), (11.6, t + 1.0), (13.2, t - 4.0)], (z0, z1), 0.6)
-		body = both(front([(-13.0, t - 6.6), (13.0, t - 6.6), (13.0, t), (8.8, t + 6.0), (-8.8, t + 6.0), (-13.0, t)], (z0, z1), 0.7))
+		body: Shape = front([(-13.0, t - 6.6), (13.0, t - 6.6), (13.0, t), (8.8, t + 6.0), (-8.8, t + 6.0), (-13.0, t)], (z0, z1), 0.7)
 		body = cut(body, front([(-7.6, t - 12), (7.6, t - 12), (10.8, t - 4.1), (10.8, t - 2.6), (8.0, t + 0.05), (-8.0, t + 0.05), (-10.8, t - 2.6), (-10.8, t - 4.1)], (z0 - 3, z1 + 3)))
 		middle: float = (z0 + z1) / 2
 		screw: Shape = cut(rod("x", 3.4, 12.6, 15.0, at=(t - 2.8, middle), round_=0.4), block((14.2, 16), (t - 3.3, t - 2.3), (middle - 5, middle + 5)))
@@ -713,18 +727,18 @@ class Rifle556(object):
 		m.part("DustCover", "Upper", "dust-cover", "Cover of the port, hanging open.", self.cover(), steel, 0.35, how="gone")
 		m.empty("Port", "Upper", (17.0, b, self.breech + 38.0))
 		m.part("ChargingHandle", "Upper", "charging-handle", "Charging handle with its latch.", self.charging_handle(), alloy, 0.4, how="keep")
-		m.empty("GripSlide", "ChargingHandle", (0.0, b + 17.6, self.rear + 6.0))
-		m.part("Handguard", "Upper", "handguard", "Handguard with slots and a rail.", self.handguard, alloy, 0.6, simplify=0.03, shading=3.0)
+		m.empty("GripSlide", "ChargingHandle", (0.0, b + 17.6, self.rear + 6.0), OVER_HAND)
+		m.part("Handguard", "Upper", "handguard", "Handguard with slots and a rail.", self.handguard, alloy, 0.6, simplify=0.03, shading=5.0)
 		m.part("GuardRail", "Handguard", "guard-rail", "The rail on the handguard.", self.guard_rail, alloy, 0.5, simplify=0.02, shading=3.0)
-		m.empty("GripLeft", "Handguard", (0.0, b - 2.0, -385.0))
+		m.empty("GripLeft", "Handguard", (0.0, b - 2.0, -385.0), UNDER_HAND)
 		m.part("FrontSight", "Handguard", "front-sight", "Front sight: a post between wings.", self.front_sight(), steel, 0.4, how="half")
 		m.part("RearSight", "Upper", "rear-sight", "Rear sight with an aperture.", self.rear_sight(), steel, 0.4, how="half")
 		m.part("BarrelNut", "Upper", "barrel-nut", "The nut that holds the barrel.", self.nut(), steel, 0.5, how="cut")
 		m.part("TriggerGuard", "Receiver", "trigger-guard", "Trigger guard.", self.trigger_guard(), alloy, 0.4)
 		m.part("Controls", "Receiver", "controls", "Ends of the pins, button of the magazine, selector.", self.fire_controls(), steel, 0.35, how="half")
-		m.part("Grip", "Receiver", "grip", "Pistol grip.", self.grip, plastic, 0.45, simplify=0.02, shading=3.0)
+		m.part("Grip", "Receiver", "grip", "Pistol grip.", self.grip, plastic, 0.5, simplify=0.04, shading=7.0)
 		m.part("GripScrew", "Grip", "grip-screw", "The screw that holds the grip.", self.grip_screw(), steel, 0.4, how="inside")
-		m.empty("GripRight", "Grip", (0.0, *self.on_grip(-46.0, 0.0)))
+		m.empty("GripRight", "Grip", (0.0, *self.on_grip(-46.0, 0.0)), (-self.lean, 0.0, 0.0))
 		m.part("Stock", "Receiver", "stock", "Fixed stock.", self.stock, plastic, 0.6, simplify=0.02, shading=1.0)
 		m.part("ButtPlate", "Stock", "butt-plate", "Butt plate.", self.butt_plate(), plastic, 0.45)
 		m.part("Swivel", "Stock", "swivel", "Loop for a sling.", self.swivel(), steel, 0.45, how="half")
@@ -744,20 +758,21 @@ class Rifle556(object):
 		m.empty("TriggerPoint", "Trigger", (0.0, -4.5, self.trigger[1] - 5.6))
 		m.part("Magazine", "", "magazine", "Magazine for thirty rounds.", self.magazine(), "magazine-alloy", 0.45, well, simplify=0.02, shading=2.0)
 		m.part("Follower", "Magazine", "follower", "Follower of the magazine.", self.follower(), "dark-steel", 0.45, well, "keep", simplify=0.03, shading=6.0)
-		m.part("MagazineSpring", "Magazine", "magazine-spring", "Spring of the magazine.", self.magazine_spring(), "bare-steel", 0.45, well, "inside", simplify=0.08, shading=25.0)
+		m.part("MagazineSpring", "Magazine", "magazine-spring", "Spring of the magazine.", self.magazine_spring(), "bare-steel", 0.6, well, "inside", simplify=0.1, shading=40.0)
 		y, z = self.on_magazine(self.knee - self.depth, 0.0)
-		m.empty("GripMagazine", "Magazine", (0.0, y, z))
+		# the magazine leans the other way there
+		m.empty("GripMagazine", "Magazine", (0.0, y, z), ((self.knee - self.depth) / self.bend, 0.0, 0.0))
 		m.part("BoltCatch", "", "bolt-catch", "Bolt catch, left.", self.bolt_catch(), steel, 0.35, catch, "keep")
 
 		m.part("Buffer", "", "buffer", "The buffer that the carrier pushes back.", self.buffer(), "bare-steel", 0.4, breech, "inside")
 		start: float = self.rear + 3.2
 		length: float = 257.6 - start
 		pitch: float = length / self.coils / 4
-		m.shape("recoil-spring", "Four turns of the recoil spring; there are several of these in a row.", coil(11.8, 0.85, pitch, 4, 0.0, (0, 0), 16), "inside", 0.45, (0.0, 0.0, 0.0), simplify=0.08, shading=25.0)
+		m.shape("recoil-spring", "Four turns of the recoil spring; there are several of these in a row.", coil(11.8, 0.85, pitch, 4, 0.0, (0, 0), 16), "inside", 0.45, (0.0, 0.0, 0.0), simplify=0.1, shading=40.0)
 		for i in range(self.coils):
 			m.again(f"Coil{i + 1}", "", "recoil-spring", "bare-steel", (0.0, b, start + length * i / self.coils), "inside")
 		m.empty("Chamber", "", breech)
-		m.empty("Muzzle", "", (0.0, b, self.mouth))
+		m.empty("Muzzle", "", (0.0, b, self.mouth), component=SHOOTS % 1500)
 
 		m.gun.prefab("rifle-556", "A self-loading rifle of the AR-15 pattern in 5.56 mm. It looks along -Z; the origin is where the web of the hand holds it.", m.tree("Rifle556", False))
 		m.gun.prefab("rifle-556-cutaway", "The same rifle with its right half cut away, as in teaching.", m.tree("Rifle556Cutaway", True))

@@ -41,6 +41,8 @@ name: revolver-357-cutaway
 nodes:
   - name: Revolver357Cutaway
     guid: 9e0b0359-0000-4000-8000-000000000001
+    components:
+      - {type: firearm3d, props: {firearm: revolver-357}}
     children:
       - name: Frame
         guid: 9e0b0359-0000-4000-8000-000000000002
@@ -141,9 +143,11 @@ nodes:
       - name: Muzzle
         guid: 9e0b0359-0000-4000-8000-00000000001c
         transform: {location: [0, 0.04, -0.173]}
+        components:
+          - {type: air-gun3d, props: {range: 900}}
       - name: GripRight
         guid: 9e0b0359-0000-4000-8000-00000000001d
-        transform: {location: [0, -0.036, 0.003], rotation: [-0.541052, 0, 0]}
+        transform: {location: [0, -0.032, 0.014], rotation: [-0.541052, 0, 0]}
       - name: GripLeft
         guid: 9e0b0359-0000-4000-8000-00000000001e
-        transform: {location: [-0.006, -0.038, -0.006], rotation: [-0.541052, 0, 0]}
+        transform: {location: [-0.003, -0.04, 0.009], rotation: [-0.3493, -0.4453, 0.1556]}

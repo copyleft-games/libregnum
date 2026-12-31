@@ -419,9 +419,9 @@ class Revolver357(object):
 				Node("Trigger", trigger, done["trigger"], "magazine-steel.rmat").add(Node("TriggerPoint", (0.0, -10.0, -59.6))),
 				Node("Chamber", breech),
 				Node("Port", (-14.0, self.axis, self.shield)),
-				Node("Muzzle", bore),
-				Node("GripRight", (0.0, -36.0, 3.0), turn=-self.lean),
-				Node("GripLeft", (-6.0, -38.0, -6.0), turn=-self.lean))
+				Node("Muzzle", bore).has("{type: air-gun3d, props: {range: 900}}"),
+				Node("GripRight", (0.0, -32.0, 14.0), turn=-self.lean),
+				Node("GripLeft", (-3.0, -40.0, 9.0), euler=(-0.3493, -0.4453, 0.1556))).has("{type: firearm3d, props: {firearm: revolver-357}}")
 
 		gun.prefab("revolver-357", "A double action revolver in .357 Magnum for six. It looks along -Z; the origin is where the web of the hand holds it.", tree("Revolver357", False))
 		gun.prefab("revolver-357-cutaway", "The same revolver with its right half cut away, as in teaching.", tree("Revolver357Cutaway", True))

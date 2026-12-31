@@ -130,9 +130,9 @@ shape:
                     - {type: cylinder, radius: 1, height: 25, location: [-37.5, 169.698, -150.8009], rotation: [0, 0, 1.5708]}
             - {type: cylinder, radius: 28.4, height: 18, location: [0, 158, -331], rotation: [1.5708, 0, 0]}
             - {type: cylinder, radius: 19.6, height: 18, location: [0, 158, 31], rotation: [1.5708, 0, 0]}
-        - {type: cylinder, radius: 28.4, height: 30, location: [0, 158, -303], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 28.4, height: 36, location: [0, 158, -306], rotation: [1.5708, 0, 0]}
         - {type: cone, radius: 28, radius2: 13.2, height: 42.5, location: [0, 158, -267.25], rotation: [1.5708, 0, 0]}
         - {type: cylinder, radius: 13.2, height: 197, location: [0, 158, -148.5], rotation: [1.5708, 0, 0]}
         - {type: cone, radius: 13.2, radius2: 19.6, height: 23, location: [0, 158, -39.5], rotation: [1.5708, 0, 0]}
-        - {type: cylinder, radius: 19.6, height: 46.5, location: [0, 158, -5.25], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 19.6, height: 52.5, location: [0, 158, -2.25], rotation: [1.5708, 0, 0]}
     - {type: plane, normal: [1, 0, 0], offset: -0.5}

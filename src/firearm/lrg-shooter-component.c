@@ -530,6 +530,7 @@ hold (LrgPersonComponent *person,
 			{
 				grip.finger = TRUE;
 				lrg_entity3d_get_world_position (trigger, grip.trigger);
+				lrg_entity3d_get_up (gun, grip.upright);
 			}
 			if (busy == 1u)
 			{

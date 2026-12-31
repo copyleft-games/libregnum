@@ -27,5 +27,5 @@ shape:
         - type: union
           smooth: 2
           children:
-            - {type: round-cone, from: [-99.7, -196.05, -590.05], to: [-102.22, -202.83, -590.83], radius: 9.5, radius2: 11.5}
-            - {type: round-cone, from: [-102.22, -202.83, -590.83], to: [-106, -213, -592], radius: 8, radius2: 1.6}
+            - {type: round-cone, from: [-99.7, -196.05, -590.05], to: [-101.8, -201.7, -590.7], radius: 8.5, radius2: 10.5}
+            - {type: round-cone, from: [-102.22, -202.83, -590.83], to: [-110.2, -224.3, -593.3], radius: 8.5, radius2: 1.4}

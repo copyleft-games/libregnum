@@ -77,6 +77,7 @@ typedef struct
 	gfloat   weight;         /* 0 to 1 */
 	gboolean finger;         /* the index finger is on a trigger at @trigger */
 	gfloat   trigger[3];
+	gfloat   upright[3];  /* along the trigger */
 } PersonGrip;
 
 /* Only from within a function of _lrg_person_component_set_arms(). @side: 0 the left hand */

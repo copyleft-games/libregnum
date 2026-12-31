@@ -7,6 +7,6 @@
 shape: leg-left.shape.yaml
 cell-size: 0.6
 sharp: true
-simplify: 0.012
-simplify-shading: 1.5
+simplify: 0.04
+simplify-shading: 9
 scale: 0.001

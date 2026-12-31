@@ -1470,6 +1470,71 @@ turn_hand (const gfloat *rest,
 	quat_mul (r, q, q);
 }
 
+/* Lifts the first bone of the index finger until it points at the height of @at, seen along
+ * the bar: what bends the finger afterwards turns it about @along and keeps that height. */
+static void
+lift_index (LrgPersonComponent *self,
+            guint               limb,
+            const gfloat       *at,
+            const gfloat       *along,
+            gfloat              weight)
+{
+	const gint        hand = (gint) g_array_index (self->rig->limbs, LrgRigLimb, limb).bones[2];
+	const LrgRigBone *bones;
+	guint             n, i, k;
+
+	bones = _lrg_rig_get_bones (self->rig, &n);
+	for (i = (guint) hand + 1; i < n; i++)
+	{
+		const LrgBonePose *pose = &self->world[i];
+		gfloat             rest[3], bone[3], flat[3], axis[3], q[4], inverse[4];
+		gfloat             up = 0.0f, high = 0.0f, far = 0.0f, size = 0.0f, turn;
+		gint               parent = bones[i].parent;
+
+		while (parent > hand)
+			parent = bones[parent].parent;
+		if (parent != hand || !g_str_has_prefix (bones[i].name, "index"))
+			continue;
+		for (k = 0; k < 3; k++)
+			rest[k] = bones[i].to[k] - bones[i].at[k];
+		quat_rotate (&pose->rotation_x, rest, bone);
+		for (k = 0; k < 3; k++)
+		{
+			up += bone[k] * along[k];
+			high += (at[k] - (&pose->position_x)[k]) * along[k];
+		}
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat d = at[k] - (&pose->position_x)[k] - high * along[k];
+
+			flat[k] = bone[k] - up * along[k];
+			size += flat[k] * flat[k];
+			far += d * d;
+		}
+		if (size < 1e-10f || far < 1e-8f)
+			return;
+		/* as far as a finger goes to the side */
+		turn = CLAMP (atan2f (high, sqrtf (far)), -0.5f, 0.5f) - atan2f (up, sqrtf (size));
+		turn *= weight * 0.5f;
+		for (k = 0; k < 3; k++)
+			flat[k] /= sqrtf (size);
+		axis[0] = flat[1] * along[2] - flat[2] * along[1];
+		axis[1] = flat[2] * along[0] - flat[0] * along[2];
+		axis[2] = flat[0] * along[1] - flat[1] * along[0];
+		for (k = 0; k < 3; k++)
+			q[k] = axis[k] * sinf (turn);
+		q[3] = cosf (turn);
+		quat_mul (q, &pose->rotation_x, q);
+		inverse[0] = -self->world[bones[i].parent].rotation_x;
+		inverse[1] = -self->world[bones[i].parent].rotation_y;
+		inverse[2] = -self->world[bones[i].parent].rotation_z;
+		inverse[3] = self->world[bones[i].parent].rotation_w;
+		quat_mul (inverse, q, &self->local[i].rotation_x);
+		_lrg_rig_to_world (self->rig, self->local, self->world, i);
+		return;
+	}
+}
+
 /* m: half as thick as a rim is, and as the knob of a lever */
 #define RIM_THICK  0.0155f
 #define KNOB_THICK 0.022f
@@ -3463,6 +3528,9 @@ _lrg_person_component_grip (LrgPersonComponent *self,
 		at.rotation_x = at.rotation_y = at.rotation_z = 0.0f;
 		at.rotation_w = 1.0f;
 		pose_compose (&inverse, &at, &at);
+		/* a trigger stands up in the gun, whatever way the grip leans */
+		quat_rotate (&inverse.rotation_x, grip->upright, along);
+		lift_index (self, (guint) limb, &at.position_x, along, grip->weight);
 		close_hand (self, (guint) limb, &at.position_x, along, want, 0.004f, grip->weight, INDEX_FINGER);
 	}
 }
