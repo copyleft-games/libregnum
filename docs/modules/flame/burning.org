@@ -81,7 +81,7 @@ A =flame3d= has such a life as soon as it is given one of these:
 #+end_src
 
 - Signals: =caught=; =went-out= with whether nothing is left of it.
-- =lrg_flame_component_light()=, =_put_out()=, =_get_phase()=, =_get_heat()= (watts, the flux on it, its share of air, kg burnt).
+- =lrg_flame_component_light()=, =_put_out()=, =lrg_flame_component_get_phase()= (an =LrgBurnPhase=), =_get_heat()= (watts, the flux on it, its share of air, kg burnt).
 - What stands between two fires keeps the heat off, if it is solid for physics.
 - It is an =LrgSimStateful= and an =LrgSaveable=.
 

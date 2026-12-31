@@ -83,6 +83,21 @@ Then =lrg_flame_step()= in each step and =lrg_flame_render()= in each picture; =
 :END:
 Wood throws sparks: they are only seen. One in thirty is a brand that still glows when it comes down with the wind, and what it falls on is [[file:burning.org::#flame-burning-brands][nearer to burning]].
 
+** Threads of smoke
+:PROPERTIES:
+:CUSTOM_ID: flame-wisps
+:END:
+=wisp3d= (=LrgWispComponent=, =lrg_wisp_component_new()=) is a thin thread: a cigarette, a candle that was blown out. It rises smoothly, curls, and drifts with the wind; nothing has to compute for it.
+
+| Property | Default | Unit | |
+|----------+---------+------+-|
+| =strength= | 0.7 | 0 to 1 | how thick |
+| =lasts= | 0 | s | until it has died away; 0 for never |
+| =radius= | 0.003 | m | where it begins |
+| =rises= | 0.3 | m/s | in still air |
+
+With =barrel-heat= on, empty cases and the muzzle of a =firearm3d= have one after a shot. =lrg_wisp_component_get_length()= is how far it reaches.
+
 ** Sound
 :PROPERTIES:
 :CUSTOM_ID: flame-sound

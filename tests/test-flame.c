@@ -274,6 +274,15 @@ test_push (void)
 	lrg_flame_push (self, at, 0.2f, 20.0f, 0.0f);
 	run (self, 0.05);
 	look (self, NULL, &after, NULL);
+	{
+		/* there is no window to draw into */
+		static const gfloat one[16] = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
+		const gfloat        around[3] = { 0.1f, 0.1f, 0.1f };
+		g_autoptr(GError)   error = NULL;
+
+		g_assert_false (lrg_flame_render (self, 0, 64, 64, one, one, NULL, around, &error));
+		g_assert_error (error, LRG_ENVIRONMENT_ERROR, LRG_ENVIRONMENT_ERROR_GPU);
+	}
 	g_assert_cmpfloat (after, >, before + 2.0);
 	run (self, 2.0);
 	look (self, NULL, &after, NULL);

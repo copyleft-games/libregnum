@@ -88,7 +88,7 @@ libregnum/
 │   ├── world3d/              # Level3D, Octree, Sector, Portal, Trigger3D, SpawnPoint3D
 │   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
 │   ├── person/               # LrgPerson (.person.yaml: body, clothes, hair), LrgPersonComponent (walk, sit, drive, look, speak); Headwear (headwear3d), Flesh (flesh3d)
-│   ├── flame/                # LrgFlame (burning gas on the GPU), flame3d, LrgBurn (ignition, growth: decides), rooms (flashover, backdraft), LrgOpenAir, shimmer3d
+│   ├── flame/                # LrgFlame (burning gas on the GPU), flame3d, LrgBurn (ignition, growth: decides), rooms (flashover, backdraft), LrgOpenAir, shimmer3d, wisp3d
 │   ├── firearm/              # Cartridge (interior ballistics), Action (slides, bolts, jams), BarrelHeat, Dirt, Trajectory, firearm3d, shooter3d, Aim
 │   ├── foot/                 # Footwear, Stride (planted feet, slips), walker3d, SoleMarks, Footstep (sound), Effort
 │   ├── air/                  # AirGrid (solid and open cells, rooms, openings), AirSnapshot, AirMaterial, AirWave (low-frequency sound), AirPaths, AirResponses (bakes), AirSound (sound through a level, an AudioSource)

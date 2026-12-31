@@ -387,6 +387,39 @@ test_decides (void)
 	g_assert_cmpmem (results[0], sizeof results[0], results[1], sizeof results[1]);
 }
 
+/* A thread of smoke rises, dies away, and is seen. */
+static void
+test_wisp (void)
+{
+	LrgWorld3D       *world = load ("", "  - name: Candle\n    transform: {location: [0, 0.4, 0]}\n    components:\n      - {type: wisp3d, props: {lasts: 4, radius: 0.01, strength: 1}}\n");
+	LrgWispComponent *wisp = LRG_WISP_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Candle"), LRG_TYPE_WISP_COMPONENT));
+	g_autoptr(LrgWispComponent) other = lrg_wisp_component_new (2.0f);
+	gfloat            lasts;
+
+	g_object_get (other, "lasts", &lasts, NULL);
+	g_assert_cmpfloat (lasts, ==, 2.0f);
+	g_assert_cmpfloat (lrg_wisp_component_get_length (wisp), ==, 0.0f);
+	run (world, 1.0);
+	if (g_getenv ("DISPLAY") != NULL && ensure_window ())
+	{
+		g_autofree guint8 *picture = draw (world);
+		guint              i, n = 0;
+
+		/* brighter than the night beside it */
+		for (i = 0; i < WIDE * HIGH; i++)
+			n += picture[4u * i] > picture[0] + 2 ? 1u : 0u;
+		g_assert_cmpuint (n, >, 20);
+		g_assert_cmpuint (n, <, 2000);
+	}
+	run (world, 1.5);
+	/* 0.3 m/s */
+	g_assert_cmpfloat (lrg_wisp_component_get_length (wisp), >, 0.4f);
+	g_assert_cmpfloat (lrg_wisp_component_get_length (wisp), <, 1.2f);
+	run (world, 6.0);
+	g_assert_cmpfloat (lrg_wisp_component_get_length (wisp), ==, 0.0f);
+	g_object_unref (world);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -401,6 +434,7 @@ main (int   argc,
 	g_test_add_func ("/flame-level/own", test_own);
 	g_test_add_func ("/flame-level/shimmer", test_shimmer);
 	g_test_add_func ("/flame-level/switch", test_switch);
+	g_test_add_func ("/flame-level/wisp", test_wisp);
 	result = g_test_run ();
 	g_clear_object (&window);
 	return result;
