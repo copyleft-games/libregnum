@@ -1,0 +1,203 @@
+# machine-gun-762.rprefab - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A belt-fed general purpose machine gun in 7.62 mm on its bipod, with its belt box beside it.
+# It looks along -Z; the origin is where the web of the hand holds it,
+# and its feet and the box stand 268 mm below that. Its butt has to rest on something.
+#
+# Nodes:
+#   MachineGun762
+#       Receiver
+#           FeedTray
+#           RearSight
+#           TriggerGuard
+#           Controls
+#           Grip
+#               GripRight
+#           GripLeft
+#           Port
+#           LinkPort
+#       Belt0
+#       Belt1
+#       Belt2
+#       Belt3
+#       Belt4
+#       Belt5
+#       Belt6
+#       Belt7
+#       Belt8
+#       Belt9
+#       TopCover
+#       ChargingHandle
+#           GripSlide
+#       Barrel
+#           CarryingHandle
+#           FlashHider
+#           FrontSight
+#       GasTube
+#       BoltCarrier
+#           Bolt
+#       Trigger
+#           TriggerPoint
+#       Butt
+#           ButtPlate
+#       Bipod
+#       BeltBox
+#           BeltBoxLid
+#       Chamber
+#       Muzzle
+#       BipodLeft
+#       BipodRight
+type: prefab
+name: machine-gun-762
+nodes:
+  - name: MachineGun762
+    guid: 9e0b7621-0000-4000-8000-000000000001
+    components:
+      - {type: firearm3d, props: {firearm: machine-gun-762}}
+    children:
+      - name: Receiver
+        guid: 9e0b7621-0000-4000-8000-000000000002
+        visual: {kind: mesh_asset, asset: firearms/machine-gun-762/receiver.mesh.yaml, material: firearms/common/parkerized.rmat}
+        children:
+          - name: FeedTray
+            guid: 9e0b7621-0000-4000-8000-000000000003
+            visual: {kind: mesh_asset, asset: firearms/machine-gun-762/feed-tray.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: RearSight
+            guid: 9e0b7621-0000-4000-8000-000000000004
+            visual: {kind: mesh_asset, asset: firearms/machine-gun-762/rear-sight.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: TriggerGuard
+            guid: 9e0b7621-0000-4000-8000-000000000005
+            visual: {kind: mesh_asset, asset: firearms/machine-gun-762/trigger-guard.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: Controls
+            guid: 9e0b7621-0000-4000-8000-000000000006
+            visual: {kind: mesh_asset, asset: firearms/machine-gun-762/controls.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: Grip
+            guid: 9e0b7621-0000-4000-8000-000000000007
+            visual: {kind: mesh_asset, asset: firearms/machine-gun-762/grip.mesh.yaml, material: firearms/common/polymer-black.rmat}
+            children:
+              - name: GripRight
+                guid: 9e0b7621-0000-4000-8000-000000000008
+                transform: {location: [0, -0.040023, -0.00429], rotation: [-0.418879, 0, 0]}
+          - name: GripLeft
+            guid: 9e0b7621-0000-4000-8000-000000000009
+            transform: {location: [0, 0.006, -0.345], rotation: [-1.570796, 0, 1.570796]}
+          - name: Port
+            guid: 9e0b7621-0000-4000-8000-00000000000a
+            transform: {location: [0, 0, -0.226], rotation: [0, 0, -2.05]}
+          - name: LinkPort
+            guid: 9e0b7621-0000-4000-8000-00000000000b
+            transform: {location: [0.043, 0.083, -0.224]}
+      - name: Belt0
+        guid: 9e0b7621-0000-4000-8000-00000000000c
+        transform: {location: [0, 0.082, -0.208]}
+      - name: Belt1
+        guid: 9e0b7621-0000-4000-8000-00000000000d
+        transform: {location: [-0.022, 0.082, -0.208]}
+      - name: Belt2
+        guid: 9e0b7621-0000-4000-8000-00000000000e
+        transform: {location: [-0.046, 0.079, -0.208]}
+      - name: Belt3
+        guid: 9e0b7621-0000-4000-8000-00000000000f
+        transform: {location: [-0.068, 0.058, -0.208]}
+      - name: Belt4
+        guid: 9e0b7621-0000-4000-8000-000000000010
+        transform: {location: [-0.08, 0.012, -0.208]}
+      - name: Belt5
+        guid: 9e0b7621-0000-4000-8000-000000000011
+        transform: {location: [-0.086, -0.04, -0.208]}
+      - name: Belt6
+        guid: 9e0b7621-0000-4000-8000-000000000012
+        transform: {location: [-0.096, -0.11, -0.208]}
+      - name: Belt7
+        guid: 9e0b7621-0000-4000-8000-000000000013
+        transform: {location: [-0.122, -0.17, -0.208]}
+      - name: Belt8
+        guid: 9e0b7621-0000-4000-8000-000000000014
+        transform: {location: [-0.17, -0.18, -0.208]}
+      - name: Belt9
+        guid: 9e0b7621-0000-4000-8000-000000000015
+        transform: {location: [-0.286, -0.178, -0.208]}
+      - name: TopCover
+        guid: 9e0b7621-0000-4000-8000-000000000016
+        transform: {location: [0, 0.091, -0.318]}
+        visual: {kind: mesh_asset, asset: firearms/machine-gun-762/top-cover.mesh.yaml, material: firearms/common/parkerized.rmat}
+      - name: ChargingHandle
+        guid: 9e0b7621-0000-4000-8000-000000000017
+        transform: {location: [0, 0.062, -0.3]}
+        visual: {kind: mesh_asset, asset: firearms/machine-gun-762/charging-handle.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+        children:
+          - name: GripSlide
+            guid: 9e0b7621-0000-4000-8000-000000000018
+            transform: {location: [0.053, 0, 0.104], rotation: [-1.570796, 1.570796, 0]}
+      - name: Barrel
+        guid: 9e0b7621-0000-4000-8000-000000000019
+        transform: {location: [0, 0.062, -0.3]}
+        visual: {kind: mesh_asset, asset: firearms/machine-gun-762/barrel.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+        children:
+          - name: CarryingHandle
+            guid: 9e0b7621-0000-4000-8000-00000000001a
+            transform: {location: [0, -0.062, 0.3]}
+            visual: {kind: mesh_asset, asset: firearms/machine-gun-762/carrying-handle.mesh.yaml, material: firearms/common/polymer-black.rmat}
+          - name: FlashHider
+            guid: 9e0b7621-0000-4000-8000-00000000001b
+            transform: {location: [0, -0.062, 0.3]}
+            visual: {kind: mesh_asset, asset: firearms/machine-gun-762/flash-hider.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: FrontSight
+            guid: 9e0b7621-0000-4000-8000-00000000001c
+            transform: {location: [0, -0.062, 0.3]}
+            visual: {kind: mesh_asset, asset: firearms/machine-gun-762/front-sight.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: GasTube
+        guid: 9e0b7621-0000-4000-8000-00000000001d
+        visual: {kind: mesh_asset, asset: firearms/machine-gun-762/gas-tube.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: BoltCarrier
+        guid: 9e0b7621-0000-4000-8000-00000000001e
+        transform: {location: [0, 0.062, -0.3]}
+        visual: {kind: mesh_asset, asset: firearms/machine-gun-762/bolt-carrier.mesh.yaml, material: firearms/common/bare-steel.rmat}
+        children:
+          - name: Bolt
+            guid: 9e0b7621-0000-4000-8000-00000000001f
+            visual: {kind: mesh_asset, asset: firearms/machine-gun-762/bolt.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Trigger
+        guid: 9e0b7621-0000-4000-8000-000000000020
+        transform: {location: [0, 0.0165, -0.054]}
+        visual: {kind: mesh_asset, asset: firearms/machine-gun-762/trigger.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+        children:
+          - name: TriggerPoint
+            guid: 9e0b7621-0000-4000-8000-000000000021
+            transform: {location: [0, -0.021, -0.0056]}
+      - name: Butt
+        guid: 9e0b7621-0000-4000-8000-000000000022
+        visual: {kind: mesh_asset, asset: firearms/machine-gun-762/butt.mesh.yaml, material: firearms/common/polymer-black.rmat}
+        children:
+          - name: ButtPlate
+            guid: 9e0b7621-0000-4000-8000-000000000023
+            visual: {kind: mesh_asset, asset: firearms/machine-gun-762/butt-plate.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: Bipod
+        guid: 9e0b7621-0000-4000-8000-000000000024
+        visual: {kind: mesh_asset, asset: firearms/machine-gun-762/bipod-head.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: BeltBox
+        guid: 9e0b7621-0000-4000-8000-000000000025
+        visual: {kind: mesh_asset, asset: firearms/machine-gun-762/belt-box.mesh.yaml, material: firearms/common/ammo-olive.rmat}
+        children:
+          - name: BeltBoxLid
+            guid: 9e0b7621-0000-4000-8000-000000000026
+            visual: {kind: mesh_asset, asset: firearms/machine-gun-762/belt-box-lid.mesh.yaml, material: firearms/common/ammo-olive.rmat}
+      - name: Chamber
+        guid: 9e0b7621-0000-4000-8000-000000000027
+        transform: {location: [0, 0.062, -0.3]}
+      - name: Muzzle
+        guid: 9e0b7621-0000-4000-8000-000000000028
+        transform: {location: [0, 0.062, -0.982]}
+        components:
+          - {type: air-gun3d, props: {range: 1800, max-casings: 220}}
+      - name: BipodLeft
+        guid: 9e0b7621-0000-4000-8000-000000000029
+        transform: {location: [-0.023, 0.018, -0.64], rotation: [0, 0, -0.40925]}
+        visual: {kind: mesh_asset, asset: firearms/machine-gun-762/bipod-leg-left.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: BipodRight
+        guid: 9e0b7621-0000-4000-8000-00000000002a
+        transform: {location: [0.023, 0.018, -0.64], rotation: [0, 0, 0.40925]}
+        visual: {kind: mesh_asset, asset: firearms/machine-gun-762/bipod-leg-right.mesh.yaml, material: firearms/common/phosphate-black.rmat}

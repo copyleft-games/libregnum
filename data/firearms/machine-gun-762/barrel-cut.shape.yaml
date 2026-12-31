@@ -1,0 +1,42 @@
+# barrel-cut.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The barrel, 630 mm. Its rear end is cut open.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -62, 300]
+  children:
+    - type: subtract
+      children:
+        - type: subtract
+          children:
+            - type: union
+              children:
+                - {type: cylinder, radius: 17.5, height: 25, round: 0.8, location: [0, 62, -401.5], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 14.6, height: 98, round: 0.6, location: [0, 62, -349], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 14.4, height: 112, round: 0.8, location: [0, 62, -464], rotation: [1.5708, 0, 0]}
+                - {type: cone, radius: 11.6, radius2: 14.4, height: 40, location: [0, 62, -540], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 11.6, height: 101, location: [0, 62, -609.5], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 10.4, height: 252, location: [0, 62, -786], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 7.8, height: 20, round: 0.8, location: [0, 62, -920], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 3.9, height: 632, location: [0, 62, -615], rotation: [1.5708, 0, 0]}
+            - {type: cone, radius: 5.2, radius2: 3.9, height: 1.5, location: [0, 62, -929.35], rotation: [1.5708, 0, 0]}
+            - {type: box, size: [6, 5, 14], location: [18.6, 62, -401], rotation: [0, 0, 0]}
+            - {type: box, size: [6, 5, 14], location: [15.0477, 72.9328, -401], rotation: [0, 0, 0.6283]}
+            - {type: box, size: [6, 5, 14], location: [5.7477, 79.6897, -401], rotation: [0, 0, 1.2566]}
+            - {type: box, size: [6, 5, 14], location: [-5.7477, 79.6897, -401], rotation: [0, 0, 1.885]}
+            - {type: box, size: [6, 5, 14], location: [-15.0477, 72.9328, -401], rotation: [0, 0, 2.5133]}
+            - {type: box, size: [6, 5, 14], location: [-18.6, 62, -401], rotation: [0, 0, 3.1416]}
+            - {type: box, size: [6, 5, 14], location: [-15.0477, 51.0672, -401], rotation: [0, 0, 3.7699]}
+            - {type: box, size: [6, 5, 14], location: [-5.7477, 44.3103, -401], rotation: [0, 0, 4.3982]}
+            - {type: box, size: [6, 5, 14], location: [5.7477, 44.3103, -401], rotation: [0, 0, 5.0265]}
+            - {type: box, size: [6, 5, 14], location: [15.0477, 51.0672, -401], rotation: [0, 0, 5.6549]}
+            - {type: cone, radius: 5.75, radius2: 6, height: 40, location: [0, 62, -319], rotation: [1.5708, 0, 0]}
+            - {type: cone, radius: 4.35, radius2: 5.75, height: 4.5, location: [0, 62, -341.25], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 4.35, height: 8, location: [0, 62, -347], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.6, height: 14, location: [0, 55, -660]}
+        - {type: box, size: [90.5, 460, 710], location: [44.75, -70, -35]}

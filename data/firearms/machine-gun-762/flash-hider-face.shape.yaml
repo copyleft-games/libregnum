@@ -1,0 +1,50 @@
+# flash-hider-face.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Flash hider with five slots. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      smooth: 0.3
+      children:
+        - type: union
+          smooth: 1
+          children:
+            - {type: cylinder, radius: 11.2, height: 66, round: 1.4, location: [0, 62, -949], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 12.6, height: 10, round: 0.8, location: [0, 62, -919], rotation: [1.5708, 0, 0]}
+        - type: union
+          location: [0, 62, 0]
+          rotation: [0, 0, 0.3]
+          children:
+            - {type: box, size: [4, 17, 40], round: 1.9, location: [0, 11.5, -955]}
+        - type: union
+          location: [0, 62, 0]
+          rotation: [0, 0, 1.5566]
+          children:
+            - {type: box, size: [4, 17, 40], round: 1.9, location: [0, 11.5, -955]}
+        - type: union
+          location: [0, 62, 0]
+          rotation: [0, 0, 2.8133]
+          children:
+            - {type: box, size: [4, 17, 40], round: 1.9, location: [0, 11.5, -955]}
+        - type: union
+          location: [0, 62, 0]
+          rotation: [0, 0, 4.0699]
+          children:
+            - {type: box, size: [4, 17, 40], round: 1.9, location: [0, 11.5, -955]}
+        - type: union
+          location: [0, 62, 0]
+          rotation: [0, 0, 5.3265]
+          children:
+            - {type: box, size: [4, 17, 40], round: 1.9, location: [0, 11.5, -955]}
+        - type: union
+          children:
+            - {type: cone, radius: 8.2, radius2: 5.6, height: 50.1, location: [0, 62, -957.05], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 5.6, height: 4, location: [0, 62, -931], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 7.7, height: 18, location: [0, 62, -921], rotation: [1.5708, 0, 0]}
+    - {type: box, size: [1, 460, 1330], location: [0, -70, -345]}

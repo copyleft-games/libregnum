@@ -1,0 +1,56 @@
+# tripod-legs.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The legs of the tripod.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: union
+      location: [0, 0, -330]
+      rotation: [0, 3.1416, 0]
+      children:
+        - type: union
+          smooth: 1.5
+          children:
+            - {type: capsule, from: [0, -296, 36], to: [0, -700, 300], radius: 13}
+            - {type: capsule, from: [0, -680, 287], to: [0, -1034, 517], radius: 9.5}
+            - {type: capsule, from: [0, -668, 279], to: [0, -712, 308], radius: 16}
+        - type: union
+          smooth: 3
+          children:
+            - {type: cylinder, radius: 30, height: 5, round: 2, location: [0, -1047.5, 522]}
+            - {type: sphere, radius: 14, location: [0, -1035, 518]}
+    - type: union
+      location: [0, 0, -330]
+      rotation: [0, 1.0472, 0]
+      children:
+        - type: union
+          smooth: 1.5
+          children:
+            - {type: capsule, from: [0, -296, 36], to: [0, -700, 300], radius: 13}
+            - {type: capsule, from: [0, -680, 287], to: [0, -1034, 517], radius: 9.5}
+            - {type: capsule, from: [0, -668, 279], to: [0, -712, 308], radius: 16}
+        - type: union
+          smooth: 3
+          children:
+            - {type: cylinder, radius: 30, height: 5, round: 2, location: [0, -1047.5, 522]}
+            - {type: sphere, radius: 14, location: [0, -1035, 518]}
+    - type: union
+      location: [0, 0, -330]
+      rotation: [0, -1.0472, 0]
+      children:
+        - type: union
+          smooth: 1.5
+          children:
+            - {type: capsule, from: [0, -296, 36], to: [0, -700, 300], radius: 13}
+            - {type: capsule, from: [0, -680, 287], to: [0, -1034, 517], radius: 9.5}
+            - {type: capsule, from: [0, -668, 279], to: [0, -712, 308], radius: 16}
+        - type: union
+          smooth: 3
+          children:
+            - {type: cylinder, radius: 30, height: 5, round: 2, location: [0, -1047.5, 522]}
+            - {type: sphere, radius: 14, location: [0, -1035, 518]}

@@ -1,0 +1,47 @@
+# front-sight.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Front sight, a post between wings.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: union
+      smooth: 2.5
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 14.8, height: 26, round: 1, location: [0, 62, -884], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 10.3, height: 30, location: [0, 62, -884], rotation: [1.5708, 0, 0]}
+        - type: intersect
+          smooth: 0.9
+          children:
+            - {type: box, size: [11, 48, 30], location: [0, 92, -884]}
+            - type: intersect
+              smooth: 1.5
+              children:
+                - {type: box, size: [11, 48, 30], location: [0, 92, -884]}
+                - {type: plane, normal: [0, -1, 0], offset: -72}
+                - {type: plane, normal: [0, 0.1483, 0.9889], offset: -852.6609}
+                - {type: plane, normal: [0, 1, 0], offset: 112}
+                - {type: plane, normal: [0, 0.1483, -0.9889], offset: 895.7785}
+    - type: mirror
+      axis: x
+      children:
+        - type: intersect
+          smooth: 0.7
+          children:
+            - {type: box, size: [2.4, 33, 22], location: [7.4, 116.5, -884]}
+            - type: intersect
+              smooth: 2.5
+              children:
+                - {type: box, size: [2.4, 33, 22], location: [7.4, 116.5, -884]}
+                - {type: plane, normal: [0, -1, 0], offset: -104}
+                - {type: plane, normal: [0, 0.1191, 0.9929], offset: -858.3619}
+                - {type: plane, normal: [0, 1, 0], offset: 129}
+                - {type: plane, normal: [0, 0.1191, -0.9929], offset: 897.0444}
+    - {type: box, size: [17.2, 5, 14], round: 1, location: [0, 106.5, -884]}
+    - {type: cylinder, radius: 1.1, height: 16, location: [0, 116, -884]}

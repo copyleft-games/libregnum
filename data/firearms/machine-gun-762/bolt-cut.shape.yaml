@@ -1,0 +1,37 @@
+# bolt-cut.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bolt. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -62, 300]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - type: subtract
+              children:
+                - type: union
+                  children:
+                    - type: union
+                      smooth: 1
+                      children:
+                        - {type: cylinder, radius: 11, height: 97.2, round: 0.6, location: [0, 62, -250.6], rotation: [1.5708, 0, 0]}
+                        - {type: box, size: [27, 10, 76], round: 1, location: [0, 61, -240]}
+                    - type: union
+                      smooth: 0.8
+                      children:
+                        - {type: box, size: [11, 7, 32], round: 0.8, location: [0, 71.5, -224]}
+                        - {type: cylinder, radius: 4.2, height: 7, round: 0.6, location: [0, 75.5, -220]}
+                    - {type: box, size: [7.1, 5.6, 33.4], round: 0.7, location: [9.05, 65.8, -282.7]}
+                    - {type: box, size: [6, 8.5, 39.2], round: 0.7, location: [0, 73.25, -279.6]}
+                - {type: cylinder, radius: 6.2, height: 1.8, location: [0, 62, -299.1], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 1.1, height: 9, location: [0, 62, -296.5], rotation: [1.5708, 0, 0]}
+                - {type: box, size: [16.6, 64, 44], round: 0.5, location: [0, 32, -240]}
+            - {type: cylinder, radius: 3, height: 54, location: [0, 62, -267], rotation: [1.5708, 0, 0]}
+        - {type: plane, normal: [1, 0, 0], offset: -0.5}
