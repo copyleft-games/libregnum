@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * Fire in lrgeditor, frame by frame without a window: the fire.* methods, a house that is burnt
- * down on another thread, and what is found wrong.
+ * down on another thread, what is found wrong, and the panel Fire.
  */
 
 #include "editor-app-fixture.h"
@@ -430,6 +430,163 @@ test_house (EditorAppFixture *f,
 	g_assert_cmpuint (json_array_get_length (json_object_get_array_member (json_node_get_object (out), "rooms")), >=, 2);
 }
 
+static LrgEditorFirePanel *
+panel_of (EditorAppFixture *f)
+{
+	LrgDockPanel *dock = lrg_dock_area_get_panel (lrg_editor_app_get_dock (f->app), LRG_EDITOR_FIRE_PANEL_ID);
+
+	g_assert_nonnull (dock);
+	return LRG_EDITOR_FIRE_PANEL (lrg_dock_panel_get_child (dock));
+}
+
+static guint
+rows_of (EditorAppFixture *f,
+         const gchar      *table)
+{
+	return g_list_model_get_n_items (lrg_table_get_model (LRG_TABLE (efx_find (f, table))));
+}
+
+static gboolean
+act (EditorAppFixture *f,
+     const gchar      *action)
+{
+	const gboolean done = lrg_editor_actions_activate (lrg_editor_app_get_actions (f->app), action);
+
+	efx_frames (f, 2);
+	return done;
+}
+
+static void
+says (EditorAppFixture *f,
+      const gchar      *words)
+{
+	const gchar *text = lrg_editor_fire_panel_get_advice (panel_of (f));
+
+	if (strstr (text, words) == NULL)
+		g_error ("'%s' is not in: %s", words, text);
+}
+
+static void
+test_panel (EditorAppFixture *f,
+            gconstpointer     data)
+{
+	static const gchar *const gives[] = { "fire.give-candle", "fire.give-torch", "fire.give-log", "fire.give-dustbin", "fire.give-armchair", "fire.give-sofa", "fire.give-car" };
+	static const gdouble      watts[] = { 80.0, 4e3, 15e3, 150e3, 700e3, 1.7e6, 5e6 };
+	LrgEditorFirePanel       *panel = panel_of (f);
+	g_autoptr(JsonNode)       done = NULL;
+	g_autoptr(GError)         error = NULL;
+	guint                     i;
+
+	(void) data;
+	open_text (f, LEVEL);
+	g_assert_true (act (f, "fire.show-panel"));
+	says (f, "Select a fire");
+	g_assert_cmpuint (rows_of (f, "fire-table"), ==, 2);
+	g_assert_false (lrg_editor_fire_panel_give (panel, "log", &error));
+	g_assert_nonnull (error);
+	g_clear_error (&error);
+
+	/* each button makes the selected node burn like that, and each is a step */
+	lrg_editor_select (f->editor, node (f, "Thing"), FALSE);
+	efx_frames (f, 20);
+	says (f, "No flame3d yet");
+	for (i = 0; i < G_N_ELEMENTS (gives); i++)
+	{
+		g_assert_true (act (f, gives[i]));
+		g_assert_cmpfloat (g_value_get_double (lrg_component_desc_get_value (fire (f, "Thing"), "watts")), ==, watts[i]);
+	}
+	g_assert_cmpuint (rows_of (f, "fire-table"), ==, 3);
+	says (f, "Catches fire above");
+	g_test_message ("%s", lrg_editor_fire_panel_get_advice (panel));
+	for (i = 0; i < G_N_ELEMENTS (gives); i++)
+		lrg_editor_undo (f->editor);
+	g_assert_null (fire (f, "Thing"));
+	efx_click_widget (f, efx_find (f, "fire-is-sofa"));
+	efx_frames (f, 2);
+	g_assert_cmpfloat (g_value_get_double (lrg_component_desc_get_value (fire (f, "Thing"), "watts")), ==, 1.7e6);
+	g_assert_false (lrg_editor_fire_panel_give (panel, "volcano", &error));
+	g_clear_error (&error);
+	/* lit, and put out again */
+	g_assert_true (act (f, "fire.light"));
+	g_assert_true (g_value_get_boolean (lrg_component_desc_get_value (fire (f, "Thing"), "lit")));
+	g_assert_true (act (f, "fire.light"));
+	g_assert_false (g_value_get_boolean (lrg_component_desc_get_value (fire (f, "Thing"), "lit")));
+	lrg_editor_undo (f->editor);
+	lrg_editor_undo (f->editor);
+	lrg_editor_undo (f->editor);
+	g_assert_null (fire (f, "Thing"));
+
+	/* what is wrong; who clicks it is taken to its node */
+	g_assert_true (act (f, "fire.problems"));
+	g_assert_cmpuint (rows_of (f, "fire-words"), ==, 2);
+	g_assert_true (lrg_widget_get_visible (efx_find (f, "fire-words")));
+	g_assert_false (lrg_widget_get_visible (efx_find (f, "fire-chart")));
+	lrg_table_select (LRG_TABLE (efx_find (f, "fire-words")), 0);
+	efx_frames (f, 2);
+	says (f, "There is no air-flow3d");
+
+	/* before there is anything to tell of */
+	g_assert_true (act (f, "fire.events"));
+	says (f, "press Run");
+	lrg_editor_select (f->editor, node (f, "Bale"), FALSE);
+	g_assert_true (lrg_editor_fire_panel_run (panel, 120.0, &error));
+	g_assert_no_error (error);
+	g_assert_false (lrg_editor_fire_panel_run (panel, 120.0, &error));
+	g_assert_nonnull (error);
+	g_clear_error (&error);
+	done = wait_for_job (f);
+	g_assert_cmpstr (json_object_get_string_member (json_node_get_object (done), "state"), ==, "done");
+	efx_frames (f, 40);
+	says (f, "There is no air-flow3d, so there are no rooms");
+	/* pyre and bale burn, and burn out */
+	g_assert_cmpuint (rows_of (f, "fire-words"), ==, 4);
+	g_assert_true (lrg_widget_get_visible (efx_find (f, "fire-chart")));
+	/* the first line is about the pyre */
+	lrg_table_select (LRG_TABLE (efx_find (f, "fire-words")), 0);
+	g_assert_true (lrg_editor_selection_get_primary (lrg_editor_get_selection (f->editor)) == node (f, "Pyre"));
+	efx_click_widget (f, efx_find (f, "fire-view-fires"));
+	efx_frames (f, 2);
+	g_assert_cmpstr (lrg_table_get_cell_text (LRG_TABLE (efx_find (f, "fire-table")), 0, 4), ==, "0:00");
+
+	/* by the button, which stops it, too */
+	lrg_spin_box_set_value (LRG_SPIN_BOX (efx_find (f, "fire-seconds")), 1800.0);
+	efx_click_widget (f, efx_find (f, "fire-run"));
+	efx_frames (f, 20);
+	g_assert_true (act (f, "fire.run"));
+	json_node_unref (wait_for_job (f));
+	efx_frames (f, 40);
+	g_test_message ("%s", lrg_editor_fire_panel_get_advice (panel));
+
+	/* one of one's own */
+	{
+		LrgEditorFirePanel *other = g_object_ref_sink (lrg_editor_fire_panel_new (f->app));
+
+		g_assert_nonnull (lrg_editor_fire_panel_get_advice (other));
+		g_object_unref (other);
+	}
+
+	/* while it plays it is told of, and can be lit there */
+	lrg_editor_select (f->editor, node (f, "Pyre"), FALSE);
+	efx_ipc_ok (f, "{'id':20,'method':'play.start'}");
+	efx_frames (f, 60);
+	says (f, "It burns: ");
+	g_test_message ("%s", lrg_editor_fire_panel_get_advice (panel));
+	g_assert_true (act (f, "fire.light"));
+	says (f, "It does not burn");
+	/* the level that is made is not touched by that */
+	g_assert_null (lrg_component_desc_get_value (fire (f, "Pyre"), "lit"));
+	efx_ipc_ok (f, "{'id':21,'method':'play.stop'}");
+	efx_frames (f, 30);
+	g_assert_null (strstr (lrg_editor_fire_panel_get_advice (panel), "It does not burn"));
+
+	/* another level has no such fire */
+	open_text (f, "type: level\nname: yard\ndefault_view: 3d\nnodes:\n  - name: Thing\n");
+	efx_frames (f, 20);
+	g_assert_cmpuint (rows_of (f, "fire-table"), ==, 0);
+	g_assert_true (act (f, "fire.events"));
+	says (f, "press Run");
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -439,6 +596,7 @@ main (int   argc,
 	g_test_add ("/editor-app-fire/give", EditorAppFixture, NULL, efx_setup, test_give, efx_teardown);
 	g_test_add ("/editor-app-fire/problems", EditorAppFixture, NULL, efx_setup, test_problems, efx_teardown);
 	g_test_add ("/editor-app-fire/yard", EditorAppFixture, NULL, efx_setup, test_yard, efx_teardown);
+	g_test_add ("/editor-app-fire/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
 	g_test_add ("/editor-app-fire/house", EditorAppFixture, NULL, efx_setup, test_house, efx_teardown);
 	return g_test_run ();
 }

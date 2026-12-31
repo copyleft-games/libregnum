@@ -3292,6 +3292,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
 	src/editor/ui/lrg-editor-firearm-panel.h \
+	src/editor/ui/lrg-editor-fire-panel.h \
 	src/editor/ui/lrg-editor-foot-panel.h \
 	src/editor/ui/lrg-editor-bench-panel.h \
 	src/editor/ui/lrg-editor-hair-panel.h \
@@ -3371,6 +3372,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-firearm-panel.c \
+	src/editor/ui/lrg-editor-fire-panel.c \
 	src/editor/ui/lrg-editor-foot-panel.c \
 	src/editor/ui/lrg-editor-bench-panel.c \
 	src/editor/ui/lrg-editor-hair-panel.c \
