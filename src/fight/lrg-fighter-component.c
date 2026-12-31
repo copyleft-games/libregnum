@@ -295,6 +295,8 @@ look_for_cover (LrgFighterComponent *self,
  * What they know
  * ========================================================================== */
 
+static LrgFirearmComponent * find_gun (LrgEntity3D *entity);
+
 /* By how near it goes by their head, and only when it comes from somebody else. */
 static void
 on_flies (LrgAirGunComponent *gun,
@@ -306,13 +308,15 @@ on_flies (LrgAirGunComponent *gun,
 {
 	LrgFighterComponent *self = user_data;
 	LrgEntity3D         *mine = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgFirearmComponent *held = mine != NULL ? find_gun (mine) : NULL;
 	LrgEntity3D         *entity;
 	gdouble              off[3], along = 0.0, square = 0.0;
 	guint                k;
 
 	(void) time;
 	for (entity = lrg_component_get_entity (LRG_COMPONENT (gun)); entity != NULL; entity = lrg_entity3d_get_parent (entity))
-		if (entity == mine)
+		/* what a shooter3d holds is not below them */
+		if (entity == mine || (held != NULL && entity == lrg_component_get_entity (LRG_COMPONENT (held))))
 			return;
 	if (mine == NULL || flight->load.speed < 60.0)
 		return;
@@ -417,7 +421,9 @@ perceive (LrgFighterComponent *self,
 			nearest = far;
 			view->sees = TRUE;
 			memcpy (view->foe, one->position, sizeof view->foe);
-			view->foe[1] += (gdouble) CHEST;
+			/* a creature is seen at the middle of its body, a thing where somebody put it */
+			if (one->who == 0 || !lrg_life_read (life, one->who, &them))
+				view->foe[1] += (gdouble) CHEST;
 			if (one->who != 0 && lrg_life_read (life, one->who, &them))
 				memcpy (view->foe_speed, them.velocity, sizeof view->foe_speed);
 		}
@@ -549,6 +555,14 @@ look_at_gun (LrgFighterComponent *self,
 	self->view.busy = now.hand != LRG_ACTION_HAND_NONE;
 	self->view.jammed = now.jam != LRG_ACTION_JAM_NONE;
 	self->view.rounds = spec.kind == LRG_ACTION_KIND_REVOLVER ? now.left : now.loaded ? now.left + 1u : 0u;
+	/* between two shots the chamber is empty, and an open bolt waits with it empty: no hand is needed */
+	if (!now.loaded && !self->view.jammed && !self->view.busy)
+	{
+		if (now.held_open && spec.open_bolt)
+			self->view.rounds = now.left;
+		else if (!now.held_open && spec.kind != LRG_ACTION_KIND_REVOLVER && (now.slide > 1e-4 || now.speed != 0.0))
+			self->view.rounds = MAX (now.left, 1u);
+	}
 	/* working the bolt is part of the shot */
 	if ((spec.kind == LRG_ACTION_KIND_BOLT || spec.kind == LRG_ACTION_KIND_PUMP) && !now.loaded && now.left > 0 && !self->view.jammed)
 	{

@@ -531,6 +531,39 @@ test_fight (void)
 	g_assert_true (loads > 0 || left < 29);
 }
 
+/* What a shooter3d holds is no part of them: their own bullets do not frighten them; they aim at the
+ * body, and between two shots the gun is not empty. */
+static void
+test_held (void)
+{
+	g_autoptr(LrgWorld3D) world = load ("materials: {trajectory: on}\n",
+	                                    "  - name: A\n    components:\n      - {type: creature3d, props: {species: soldier}}\n      - {type: fighter3d, props: {team: red}}\n"
+	                                    "      - {type: shooter3d, props: {gun: Rifle}}\n" SOLDIER ("B", "0", "-25", "blue")
+	                                    "  - name: Rifle\n    transform: {location: [0, 1.4, -0.4]}\n    components:\n      - {type: firearm3d, props: {firearm: rifle-556}}\n"
+	                                    "    children:\n      - name: Muzzle\n        transform: {location: [0, 0.03, -0.6]}\n        components:\n          - {type: air-gun3d, props: {profile: rifle-556}}\n");
+	LrgFirearmComponent  *gun = part (world, "Rifle", LRG_TYPE_FIREARM_COMPONENT);
+	LrgFighterMind        mind;
+	LrgFighterView        view;
+	LrgActionReading      now;
+	guint                 i;
+
+	lrg_action_read (lrg_firearm_component_get_action (gun), &now);
+	for (i = 0; i < 180; i++)
+	{
+		lrg_world3d_step (world, DT);
+		lrg_fighter_component_get_mind (part (world, "A", LRG_TYPE_FIGHTER_COMPONENT), &mind);
+		lrg_fighter_component_get_view (part (world, "A", LRG_TYPE_FIGHTER_COMPONENT), &view);
+		g_assert_cmpfloat (mind.fear, ==, 0.0);
+		g_assert_cmpint (mind.does, !=, LRG_FIGHTER_DOES_RELOAD);
+		if (view.sees)
+			g_assert_cmpfloat (fabs (view.foe[1] - 1.1), <, 0.4);
+	}
+	i = now.left;
+	lrg_action_read (lrg_firearm_component_get_action (gun), &now);
+	g_test_message ("%u rounds in 3 s", i - now.left);
+	g_assert_cmpuint (i - now.left, >, 1);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -544,6 +577,7 @@ main (int   argc,
 	g_test_add_func ("/fighter/grenade", test_grenade);
 	g_test_add_func ("/fighter/tracking", test_tracking);
 	g_test_add_func ("/fighter/state", test_state);
+	g_test_add_func ("/fighter/held", test_held);
 	g_test_add_func ("/fighter/fight", test_fight);
 	return g_test_run ();
 }
