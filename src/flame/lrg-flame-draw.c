@@ -504,7 +504,7 @@ lrg_flame_render (LrgFlame      *self,
 	set_vec (d->march, "time", &when, SHADER_UNIFORM_FLOAT);
 	set_int (d->march, "steps", (gint) self->steps);
 	/* flames have their own light; what is only smoke lives by its shadows */
-	set_int (d->march, "shades", self->fuel.heat > 0.0 ? 0 : 6);
+	set_int (d->march, "shades", self->fuel.heat > 0.0 && !self->shaded ? 0 : 6);
 	{
 		/* m2 for a kg: soot (Mulholland 2000), and the droplets and dye of smoke that screens (3 to 4: Shettle and Fenn) */
 		const gfloat takes = self->fuel.heat > 0.0 ? 8700.0f : 3500.0f;

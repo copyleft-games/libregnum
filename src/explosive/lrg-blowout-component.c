@@ -57,6 +57,7 @@ struct _LrgBlowoutComponent
 	gfloat          cell;
 	gfloat          loudness;
 	gfloat          brightness;
+	gfloat          shine;
 	gdouble         pool;        /* kg of oil that lie round it and may burn */
 	guint32         steps;
 	guint           round;
@@ -95,6 +96,7 @@ enum
 	PROP_CELL,
 	PROP_LOUDNESS,
 	PROP_BRIGHTNESS,
+	PROP_SHINE,
 	N_PROPS
 };
 
@@ -347,14 +349,14 @@ give_gas (LrgBlowoutComponent *self,
 	/* 3 / (2 rho d) m2 for a kg of drops */
 	giver.fuel.mist = MIN (1.5 / (self->spec.density * jet->drop), 12.0);
 	/* a jet has more air in it than a pool */
-	giver.fuel.smoke = 0.05;
+	giver.fuel.smoke = 0.014;
 	/* as wide as air with the push of the jet would be */
 	wide = sqrt (jet->push / (LRG_DET_PI * 1.2)) / MAX (jet->speed, 1.0);
 	giver.radius = (gfloat) MAX (wide, 0.05);
 	giver.watts = giver.most = jet->watts;
 	giver.cell = self->cell;
 	giver.bright = self->brightness;
-	giver.shine = 1.0f;
+	giver.shine = self->shine;
 	giver.loud = self->loudness;
 	giver.span[0] = giver.span[2] = self->span[0] > 0.0f ? self->span[0] : (gfloat) CLAMP (0.75 * jet->flame, 6.0, 60.0);
 	giver.span[1] = self->span[1] > 0.0f ? self->span[1] : (gfloat) CLAMP (1.35 * jet->flame, 10.0, 100.0);
@@ -629,6 +631,7 @@ lrg_blowout_component_get_property (GObject    *object,
 	case PROP_CELL:       g_value_set_float (value, self->cell); break;
 	case PROP_LOUDNESS:   g_value_set_float (value, self->loudness); break;
 	case PROP_BRIGHTNESS: g_value_set_float (value, self->brightness); break;
+	case PROP_SHINE:      g_value_set_float (value, self->shine); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
@@ -658,6 +661,7 @@ lrg_blowout_component_set_property (GObject      *object,
 	case PROP_CELL:       self->cell = g_value_get_float (value); break;
 	case PROP_LOUDNESS:   self->loudness = g_value_get_float (value); break;
 	case PROP_BRIGHTNESS: self->brightness = g_value_get_float (value); break;
+	case PROP_SHINE:      self->shine = g_value_get_float (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
@@ -776,6 +780,14 @@ lrg_blowout_component_class_init (LrgBlowoutComponentClass *klass)
 	 * Since: 0.55
 	 */
 	properties[PROP_BRIGHTNESS] = g_param_spec_float ("brightness", NULL, "Of its flames", 0.0f, 100.0f, 1.0f, rw);
+	/**
+	 * LrgBlowoutComponent:shine:
+	 *
+	 * Of the light that its flames throw on the level: 1 suits a night, 0.1 a day.
+	 *
+	 * Since: 0.55
+	 */
+	properties[PROP_SHINE] = g_param_spec_float ("shine", NULL, "Of the light on the level", 0.0f, 100.0f, 1.0f, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 
 	/**
@@ -804,7 +816,7 @@ lrg_blowout_component_init (LrgBlowoutComponent *self)
 {
 	lrg_blowout_spec_init (&self->spec);
 	lrg_blowout_state_init (&self->state);
-	self->loudness = self->brightness = 1.0f;
+	self->loudness = self->brightness = self->shine = 1.0f;
 	self->drops = g_array_new (FALSE, FALSE, sizeof (Drop));
 	g_weak_ref_init (&self->air, NULL);
 	lrg_prewarm_track (LRG_PREWARMABLE (self));

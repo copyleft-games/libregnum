@@ -87,6 +87,7 @@ struct _LrgFlame
 	gboolean         fresh;          /* nothing was in it yet */
 	gboolean         offline;
 	gboolean         unlit;
+	gboolean         shaded;         /* its smoke throws shadows on itself: large clouds by day */
 	gfloat           spreads;        /* s that the flame still runs through what was there */
 
 	LrgGpuTexture3D *v;              /* through the lower faces of each cell, m/s */

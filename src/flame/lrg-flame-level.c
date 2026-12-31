@@ -370,6 +370,7 @@ make_box (FlameLevel   *self,
 	box->fuel = one->fuel;
 	lrg_flame_set_fuel (box->flame, &one->fuel);
 	lrg_flame_set_look (box->flame, one->bright, 0.7f, 96);
+	box->flame->shaded = one->blows;
 	lrg_flame_set_wind (box->flame, wind);
 	g_ptr_array_add (self->boxes, box);
 	return box;
@@ -412,7 +413,7 @@ add_ball (FlameLevel   *self,
 	box->fuel.smoke_color[0] = box->fuel.smoke_color[1] = box->fuel.smoke_color[2] = 0.13f;
 	box->is_burst = TRUE;
 	box->bright = 1.0f;
-	box->shine = 0.3f;       /* its walls are thick: most of its light stays within (a guess) */
+	box->shine = 0.12f;       /* its walls are thick: most of its light stays within (a guess) */
 	box->rng = (guint64) (self->round * 7919u + self->boxes->len + 1u);
 	box->keys = g_ptr_array_new ();
 	box->number = self->round % 8u;
@@ -427,6 +428,7 @@ add_ball (FlameLevel   *self,
 	lrg_flame_set_offline (box->flame, self->offline);
 	lrg_flame_set_fuel (box->flame, &box->fuel);
 	lrg_flame_set_look (box->flame, 1.0f, 0.7f, 96);
+	box->flame->shaded = TRUE;
 	/* what its products are hot with at once: half of the 4.6 MJ/kg goes into the wave (a guess) */
 	lrg_flame_push (box->flame, at, 0.6f * ball, 60.0f, 2.3e6 * tnt);
 	g_ptr_array_add (self->boxes, box);
@@ -757,7 +759,9 @@ shine (FlameLevel *self,
 	lrg_entity3d_set_position (box->entity, at);
 	kilowatts = 1e-3 * gather_light (self, box);
 	lrg_entity3d_set_active (box->entity, kilowatts > 0.0);
-	lrg_light_component_set_intensity (box->light, box->shine * _lrg_flame_get_lamp (1e3 * kilowatts));
+	/* a lamp of the engine does not get weaker by the square of the way: a house that burns lights all
+	 * that is near it as much as anything can */
+	lrg_light_component_set_intensity (box->light, box->shine * MIN (_lrg_flame_get_lamp (1e3 * kilowatts), 14.0f));
 	lrg_light_component_set_range (box->light, (gfloat) CLAMP (4.0 + 2.2 * pow (MAX (kilowatts, 0.0), 0.42), 4.0, 120.0));
 }
 
