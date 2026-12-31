@@ -42,11 +42,11 @@ nodes:
   - name: Well
     transform: {location: [0, 1.28, 0]}
     components:
-      - {type: blowout3d, props: {barrels: 7000, gas: 90, bore: 0.20, shine: 0.10, wide: 26, high: 52, cell: 0.26}}
+      - {type: blowout3d, props: {barrels: 7000, gas: 90, bore: 0.20, shine: 0.035, wide: 26, high: 52, cell: 0.26}}
   - name: Oil
     transform: {location: [0, -0.1, 0]}
     components:
-      - {type: liquid3d, props: {liquid: crude-oil, size-x: 44, size-y: 2, size-z: 44, cell: 0.5, roughness: 0.04}}
+      - {type: liquid3d, props: {liquid: crude-oil, size-x: 44, size-y: 2, size-z: 44, cell: 0.25, roughness: 0.04}}
   - name: Pipe0
     transform: {location: [4.300, 0.096, 0.686], rotation: [1.5708, 0.455, 0.027]}
     visual: {kind: mesh_asset, asset: explosives/bent-pipe.mesh.yaml, material: explosives/rusty-steel.rmat}

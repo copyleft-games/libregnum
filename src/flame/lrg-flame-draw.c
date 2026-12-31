@@ -183,7 +183,7 @@ static const gchar *march_body =
 	"        float dense = 1.2 * 293.15 / kelvin;\n"
 	"        float drops = mist * dense * m.y * soft;\n"
 	"        float sigma = takes * dense * m.w * soft + drops;\n"
-	"        vec3 shade = mix(tint, vec3(0.050, 0.034, 0.020), drops / max(sigma, 1e-6));\n"
+	"        vec3 shade = mix(tint, vec3(0.016, 0.0105, 0.006), drops / max(sigma, 1e-6));\n"
 	"        if (threads > 0) sigma *= clear_thread(threads, rd, t, dt);\n"
 	"        float st = exp(-sigma * dt);\n"
 	/* a cell mixes flame and air: the flame in it is hotter than their mean, and where gas

@@ -212,11 +212,11 @@ nodes:
   - name: Well
     transform: {location: [0, 1.28, 0]}
     components:
-      - {type: blowout3d, props: {barrels: 7000, gas: 90, bore: 0.20, shine: 0.10, wide: 26, high: 52, cell: 0.26}}
+      - {type: blowout3d, props: {barrels: 7000, gas: 90, bore: 0.20, shine: 0.035, wide: 26, high: 52, cell: 0.26}}
   - name: Oil
     transform: {location: [0, -0.1, 0]}
     components:
-      - {type: liquid3d, props: {liquid: crude-oil, size-x: 44, size-y: 2, size-z: 44, cell: 0.5, roughness: 0.04}}
+      - {type: liquid3d, props: {liquid: crude-oil, size-x: 44, size-y: 2, size-z: 44, cell: 0.25, roughness: 0.04}}
 """
     for i in range(9):
         a: float = 2.0 * math.pi * (i + 0.7 * rng.random()) / 9.0

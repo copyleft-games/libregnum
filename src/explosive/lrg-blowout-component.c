@@ -179,7 +179,7 @@ add_streak (GArray       *points,
 	guint                i, k;
 
 	for (k = 0; k < 3; k++)
-		back[k] = one->at[k] - 1.2f * dt * one->velocity[k];
+		back[k] = one->at[k] - 0.6f * dt * one->velocity[k];
 	back[1] -= one->size;
 	for (i = 0; i < 2u; i++)
 	{
@@ -234,7 +234,7 @@ rain (LrgBlowoutComponent *self,
 			one.velocity[k] = fast * (own[0] * m[k] + own[1] * m[4u + k] + own[2] * m[8u + k]);
 			one.at[k] = m[12u + k] + one.velocity[k] * dt * luck (self, 4);
 		}
-		one.size = 0.010f + 0.030f * luck (self, 5) * luck (self, 5);
+		one.size = 0.005f + 0.013f * luck (self, 5) * luck (self, 5);
 		one.falls = 6.0f + 4.0f * luck (self, 6);
 		one.burns = self->state.lit ? 0.4f + 3.0f * luck (self, 7) : 0.0f;
 		g_array_append_val (self->drops, one);

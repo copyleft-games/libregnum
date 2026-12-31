@@ -84,6 +84,10 @@ _lrg_flame_plume_give (LrgFlamePlume   *self,
 	puff.dark = shade < 0.75f ? (1.0f - shade / 0.86f) / 0.95f : -0.5f * (shade - 0.75f) / 0.25f;
 	puff.dark = CLAMP (puff.dark, -0.5f, 1.0f);
 	puff.seed = 64.0f * luck (self);
+	/* what comes out of a wide side does not come out of one point */
+	puff.at[0] += 1.1f * puff.radius * (luck (self) - 0.5f);
+	puff.at[1] += 0.7f * puff.radius * (luck (self) - 0.5f);
+	puff.at[2] += 1.1f * puff.radius * (luck (self) - 0.5f);
 	puff.sway[0] = 2.0f * luck (self) - 1.0f;
 	puff.sway[1] = 2.0f * luck (self) - 1.0f;
 	if (self->puffs->len >= MOST)
@@ -167,7 +171,7 @@ collect_render (LrgComponent  *component,
 		memcpy (puff.place, one->at, sizeof puff.place);
 		puff.radius = 1.25f * one->radius;
 		/* a puff is thinner beside its middle than there: together as much as the plume has */
-		puff.thick = MIN (1.7f * one->thick, one->dark < 0.2f ? 1.3f : 2.2f) * in * out;
+		puff.thick = MIN (1.7f * one->thick, one->dark < 0.2f ? 1.3f : 1.7f) * in * out;
 		puff.dark = one->dark;
 		puff.seed = one->seed + 0.12f * one->age;
 		_lrg_smoke_draw_add (self->draw, &puff);

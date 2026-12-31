@@ -183,7 +183,7 @@ look_well (ExampleDrive *drive,
 	/* eye, target, view: near the pipe; far off; over the barrow; far off again; low, at the oil that runs */
 	static const gfloat views[][7] = {
 		{ 7.0f, 1.7f, 9.5f, 0.0f, 3.4f, 0.0f, 52.0f }, { 24.0f, 3.2f, 44.0f, 0.0f, 13.5f, 0.0f, 50.0f }, { 34.0f, 2.4f, 38.0f, 0.0f, 15.5f, 0.0f, 50.0f },
-		{ -21.0f, 1.9f, 6.4f, -9.5f, 2.6f, 0.0f, 54.0f }, { -20.0f, 2.2f, 40.0f, 0.0f, 12.0f, 0.0f, 50.0f }, { 6.0f, 1.5f, 11.5f, 0.0f, 2.6f, 0.0f, 54.0f }
+		{ -21.0f, 1.9f, 6.4f, -9.5f, 2.6f, 0.0f, 54.0f }, { -15.0f, 1.9f, 27.0f, 0.0f, 8.0f, 0.0f, 54.0f }, { 6.0f, 1.5f, 11.5f, 0.0f, 2.6f, 0.0f, 54.0f }
 	};
 	static const struct { gdouble from, till; guint a, b; } cuts[] = {
 		{ 0.0, 5.0, 0, 0 }, { 5.0, 9.0, 0, 1 }, { 9.0, LATER, 1, 1 }, { LATER, 40.0, 2, 2 }, { 40.0, 52.5, 3, 3 }, { 52.5, 78.0, 4, 4 }, { 78.0, 84.0, 4, 5 }, { 84.0, 1000.0, 5, 5 }
