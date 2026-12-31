@@ -294,6 +294,15 @@ read_parts (LrgFirearm    *self,
 				for (c = 0; good && c < 3u; c++)
 					(key[0] == 'm' ? one.part.move : one.part.turn)[c] = (gdouble) three[c];
 			}
+			else if (g_str_equal (key, "strip"))
+			{
+				good = _lrg_terrain_rd_numbers (rd, value, full, 3, 3, three, NULL);
+				for (c = 0; good && c < 3u; c++)
+					one.part.strip[c] = (gdouble) three[c];
+				one.part.step = MAX (one.part.step, 1u);
+			}
+			else if (g_str_equal (key, "step"))
+				good = _lrg_terrain_rd_uint (rd, value, full, 1, 16, &one.part.step);
 			else
 				good = _lrg_terrain_rd_fail (rd, full, "unknown key");
 			if (!good)

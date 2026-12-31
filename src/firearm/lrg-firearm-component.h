@@ -156,6 +156,24 @@ void lrg_firearm_component_set_dirt (LrgFirearmComponent  *self,
                                      const LrgFirearmDirt *dirt);
 
 /**
+ * lrg_firearm_component_clean:
+ * @self: an #LrgFirearmComponent
+ * @seconds: how long that takes, from 1 on
+ *
+ * Takes it apart, cleans and oils it, and puts it together again: what helps when it is so
+ * dirty that no hand moves it any more.  The parts of the model that the file of the gun
+ * gives a `strip` lie beside it meanwhile.  It does not fire until it is whole.  Then
+ * nothing is in the chamber, the cartridges are back in the magazine, and `handled` tells.
+ *
+ * Returns: %FALSE while it is already being cleaned, or when it is no gun
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_firearm_component_clean (LrgFirearmComponent *self,
+                                      gdouble              seconds);
+
+/**
  * lrg_firearm_component_get_n_flying:
  * @self: an #LrgFirearmComponent
  *

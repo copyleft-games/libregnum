@@ -83,6 +83,9 @@ struct _LrgFirearmComponent
 	gchar               *cartridge;     /* another than the gun says, or NULL */
 	gfloat               suppressor;    /* dB; 0 for none */
 	LrgEntity3D         *tube;          /* of it, below the muzzle */
+	LrgEntity3D         *rod;           /* that is pushed through the barrel */
+	gdouble              cleaned;       /* s that it is being cleaned, of */
+	gdouble              cleans;        /* s that that takes; 0: it is not */
 	FirearmLook         *look;
 	GBytes              *saved;         /* to be put in with the first step */
 	gchar               *save_id;
@@ -105,6 +108,7 @@ enum
 	PROP_SYSTEMS,
 	PROP_SUPPRESSOR,
 	PROP_CARTRIDGE,
+	PROP_APART,
 	PROP_ROUNDS,
 	PROP_JAM,
 	N_PROPS
@@ -136,6 +140,9 @@ forget_model (LrgFirearmComponent *self)
 	if (self->tube != NULL && lrg_entity3d_get_parent (self->tube) != NULL)
 		lrg_entity3d_remove_child (lrg_entity3d_get_parent (self->tube), self->tube);
 	g_clear_object (&self->tube);
+	if (self->rod != NULL && lrg_entity3d_get_parent (self->rod) != NULL)
+		lrg_entity3d_remove_child (lrg_entity3d_get_parent (self->rod), self->rod);
+	g_clear_object (&self->rod);
 
 	for (i = 0; i < N_SHOWN; i++)
 	{
@@ -363,6 +370,15 @@ show (Shown   *shown,
 	lrg_entity3d_set_rotation_euler (shown->entity, turn);
 }
 
+/* how far it is taken apart, 0 to 1: a third of the time for that, and one to put it together */
+static gdouble
+find_apart (LrgFirearmComponent *self)
+{
+	const gdouble by = self->cleans > 0.0 ? self->cleaned / self->cleans : 0.0;
+
+	return CLAMP (3.0 * MIN (by, 1.0 - by), 0.0, 1.0);
+}
+
 /* all parts to where the action has them */
 static void
 pose (LrgFirearmComponent *self)
@@ -371,6 +387,8 @@ pose (LrgFirearmComponent *self)
 	LrgActionSpec    action;
 	LrgCartridgeSpec round;
 	const gfloat    *c = self->chamber;
+	const gdouble    apart = find_apart (self);
+	guint            steps = 1;
 	guint            i;
 	guint            k;
 
@@ -378,19 +396,23 @@ pose (LrgFirearmComponent *self)
 	lrg_firearm_get_action (self->firearm, &action);
 	lrg_cartridge_get_spec (lrg_firearm_get_cartridge (self->firearm), &round);
 	for (i = 0; i < self->moves->len; i++)
+		steps = MAX (steps, g_array_index (self->moves, Moves, i).part.step);
+	for (i = 0; i < self->moves->len; i++)
 	{
 		const Moves  *one = &g_array_index (self->moves, Moves, i);
-		const gdouble much = lrg_firearm_get_motion (self->firearm, one->part.motion, &now);
+		/* what lies on the bench is at rest */
+		const gdouble much = (1.0 - apart) * lrg_firearm_get_motion (self->firearm, one->part.motion, &now);
+		gdouble       off = one->part.step > 0u ? CLAMP (apart * steps - (one->part.step - 1.0), 0.0, 1.0) : 0.0;
 		gfloat        at[3];
 		gfloat        q[4];
 		gfloat        by[4];
 
 		for (k = 0; k < 3; k++)
-			at[k] = one->at[k] + (gfloat) (one->part.move[k] * much);
+			at[k] = one->at[k] + (gfloat) (one->part.move[k] * much + one->part.strip[k] * off * off * (3.0 - 2.0 * off));
 		lrg_entity3d_set_position (one->entity, at);
 		/* a magazine that nobody has in a hand is in a pocket */
 		if (one->part.motion == LRG_FIREARM_MOTION_MAGAZINE)
-			lrg_entity3d_set_visible (one->entity, now.magazine || now.hand == LRG_ACTION_HAND_DROP || now.hand == LRG_ACTION_HAND_INSERT);
+			lrg_entity3d_set_visible (one->entity, apart > 0.0 || now.magazine || now.hand == LRG_ACTION_HAND_DROP || now.hand == LRG_ACTION_HAND_INSERT);
 		if (one->part.turn[0] != 0.0 || one->part.turn[1] != 0.0 || one->part.turn[2] != 0.0)
 		{
 			const gdouble size = sqrt (one->part.turn[0] * one->part.turn[0] + one->part.turn[1] * one->part.turn[1] + one->part.turn[2] * one->part.turn[2]);
@@ -403,6 +425,12 @@ pose (LrgFirearmComponent *self)
 	}
 	if (action.kind == LRG_ACTION_KIND_REVOLVER)
 		return;
+	if (apart > 0.0)
+	{
+		for (i = 0; i < N_SHOWN; i++)
+			lrg_entity3d_set_visible (self->shown[i].entity, FALSE);
+		return;
+	}
 	{
 		const gfloat width = (gfloat) round.case_width;
 		const gfloat length = (gfloat) round.case_length;
@@ -471,6 +499,7 @@ ensure_firearm (LrgFirearmComponent *self)
 		g_clear_object (&self->firearm);
 		return FALSE;
 	}
+	self->cleans = 0.0;
 	{
 		/* two guns of a level differ, and the same level is the same each time */
 		LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
@@ -679,6 +708,75 @@ fit_tube (LrgFirearmComponent *self)
 		lrg_entity3d_set_visible (self->tube, self->suppressor > 0.0f);
 }
 
+/* a brass rod from the muzzle to the chamber and back, while hands push one through */
+static void
+show_rod (LrgFirearmComponent *self,
+          LrgEntity3D         *entity)
+{
+	LrgActionReading now;
+	LrgBarrelSpec    barrel;
+	gfloat           at[3];
+	gdouble          length;
+
+	lrg_action_read (self->action, &now);
+	if (now.hand != LRG_ACTION_HAND_ROD)
+	{
+		if (self->rod != NULL)
+			lrg_entity3d_set_visible (self->rod, FALSE);
+		return;
+	}
+	lrg_firearm_get_barrel (self->firearm, &barrel);
+	length = barrel.length + 0.12;
+	if (self->rod == NULL)
+	{
+		g_autoptr(LrgMeshRendererComponent) mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CYLINDER);
+		const gfloat                        turn[3] = { (gfloat) (0.5 * G_PI), 0.0f, 0.0f };
+
+		self->rod = lrg_entity3d_new_with_name ("Rod");
+		g_object_set (mesh, "radius", (gfloat) (0.33 * barrel.bore), "height", (gfloat) length, NULL);
+		lrg_mesh_renderer_component_set_material (mesh, G_OBJECT (self->metal));
+		lrg_entity3d_add_component (self->rod, LRG_COMPONENT (mesh));
+		lrg_entity3d_set_rotation_euler (self->rod, turn);
+		lrg_entity3d_add_child (entity, self->rod);
+	}
+	memcpy (at, self->chamber, sizeof at);
+	at[2] -= (gfloat) (barrel.length * (1.0 - sin (G_PI * now.hand_part)) + 0.5 * length);
+	lrg_entity3d_set_position (self->rod, at);
+	lrg_entity3d_set_visible (self->rod, TRUE);
+}
+
+/* It lies in pieces on the bench, or is on its way there or back. */
+static void
+clean_on (LrgFirearmComponent *self,
+          gdouble              seconds)
+{
+	const gdouble before = self->cleaned;
+	const gdouble middle = 0.5 * self->cleans;
+
+	self->cleaned += seconds;
+	if (before < middle && self->cleaned >= middle)
+	{
+		LrgActionReading     now;
+		LrgActionSpec        parts;
+		g_autoptr(LrgAction) fresh = NULL;
+
+		lrg_firearm_dirt_clean (&self->dirt, 1.0, TRUE);
+		/* what was in the chamber goes back into the magazine */
+		lrg_action_read (self->action, &now);
+		lrg_firearm_get_action (self->firearm, &parts);
+		fresh = lrg_action_new (&parts, lrg_firearm_get_cartridge (self->firearm), NULL);
+		lrg_action_set_seed (fresh, (guint64) now.left + 1u);
+		lrg_action_load (fresh, NULL, now.left + (now.loaded ? 1u : 0u));
+		g_set_object (&self->action, fresh);
+	}
+	if (self->cleaned >= self->cleans - 1e-9)
+	{
+		self->cleans = 0.0;
+		self->cleaned = 0.0;
+		g_signal_emit (self, signals[SIGNAL_HANDLED], 0);
+	}
+}
+
 /* what shines: tracers on their way, and a barrel that is hot enough */
 static void
 shine (LrgFirearmComponent *self,
@@ -745,7 +843,7 @@ lrg_firearm_component_fixed_update (LrgComponent *component,
 	}
 	tell_state (self);
 	lrg_action_set_trigger (self->action, self->trigger);
-	if (self->hands && !self->trigger)
+	if (self->hands && !self->trigger && !(self->cleans > 0.0))
 	{
 		const LrgActionHand next = lrg_action_get_remedy (self->action);
 
@@ -753,7 +851,15 @@ lrg_firearm_component_fixed_update (LrgComponent *component,
 			(void) lrg_action_do (self->action, next);
 	}
 	time = lrg_world3d_get_fixed_time (world);
-	for (at = 0.0; at < (gdouble) step - 1e-9; at += MOMENT)
+	/* nobody shoots what is in pieces */
+	if (self->cleans > 0.0)
+	{
+		clean_on (self, (gdouble) step);
+		if (lrg_component_get_entity (component) != entity || lrg_entity3d_get_world (entity) != world || self->stale || self->action == NULL)
+			return;
+		time = G_MAXDOUBLE;
+	}
+	for (at = 0.0; time < G_MAXDOUBLE && at < (gdouble) step - 1e-9; at += MOMENT)
 	{
 		const LrgActionEvent events = lrg_action_step (self->action, MIN (MOMENT, (gdouble) step - at));
 
@@ -784,6 +890,7 @@ lrg_firearm_component_fixed_update (LrgComponent *component,
 		lrg_firearm_dirt_step (&self->dirt, self->on_heat ? self->heat.kelvin[LRG_BARREL_LAYERS - 1] : AMBIENT, (gdouble) step);
 	pose (self);
 	fit_tube (self);
+	show_rod (self, entity);
 	shine (self, entity, world);
 }
 
@@ -853,6 +960,19 @@ lrg_firearm_component_set_dirt (LrgFirearmComponent  *self,
 	self->dirt = *dirt;
 }
 
+gboolean
+lrg_firearm_component_clean (LrgFirearmComponent *self,
+                             gdouble              seconds)
+{
+	g_return_val_if_fail (LRG_IS_FIREARM_COMPONENT (self), FALSE);
+	g_return_val_if_fail (seconds >= 1.0, FALSE);
+	if (self->cleans > 0.0 || !ensure_firearm (self))
+		return FALSE;
+	self->cleaned = 0.0;
+	self->cleans = seconds;
+	return TRUE;
+}
+
 guint
 lrg_firearm_component_get_n_flying (LrgFirearmComponent *self)
 {
@@ -902,10 +1022,12 @@ list_numbers (LrgFirearmComponent *self,
 	*out++ = &self->dirt.sand;
 	*out++ = &self->dirt.mud;
 	*out++ = &self->dirt.water;
-	*out = &self->dirt.oil;
+	*out++ = &self->dirt.oil;
+	*out++ = &self->cleaned;
+	*out = &self->cleans;
 }
 
-#define NUMBERS (LRG_BARREL_LAYERS + 8)
+#define NUMBERS (LRG_BARREL_LAYERS + 10)
 
 static void
 lrg_firearm_component_save_state (LrgSimStateful *stateful,
@@ -1114,6 +1236,7 @@ lrg_firearm_component_get_property (GObject    *object,
 	case PROP_SYSTEMS:   g_value_set_enum (value, self->systems); break;
 	case PROP_SUPPRESSOR: g_value_set_float (value, self->suppressor); break;
 	case PROP_CARTRIDGE: g_value_set_string (value, self->cartridge); break;
+	case PROP_APART: g_value_set_float (value, (gfloat) find_apart (self)); break;
 	case PROP_ROUNDS:    g_value_set_uint (value, now.left + (now.loaded ? 1u : 0u)); break;
 	case PROP_JAM:       g_value_set_enum (value, now.jam); break;
 	default:
@@ -1233,6 +1356,14 @@ lrg_firearm_component_class_init (LrgFirearmComponentClass *klass)
 	 * Since: 0.52
 	 */
 	properties[PROP_CARTRIDGE] = g_param_spec_string ("cartridge", NULL, "Name or file of another cartridge", NULL, rw);
+	/**
+	 * LrgFirearmComponent:apart:
+	 *
+	 * How far it is taken apart for cleaning: 0 whole, 1 in pieces.
+	 *
+	 * Since: 0.52
+	 */
+	properties[PROP_APART] = g_param_spec_float ("apart", NULL, "How far it is taken apart", 0.0f, 1.0f, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 	/**
 	 * LrgFirearmComponent:rounds:
 	 *

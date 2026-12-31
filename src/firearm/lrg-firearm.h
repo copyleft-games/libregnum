@@ -59,6 +59,8 @@ typedef struct _LrgFirearmPart LrgFirearmPart;
  * @motion: what moves it
  * @move: (array fixed-size=3): m that it goes from where it is, for all of @motion
  * @turn: (array fixed-size=3): radians that it turns, about its own origin
+ * @strip: (array fixed-size=3): m that it lies away from there when the gun is taken apart
+ * @step: 1 for what comes off first, 2 for what comes after that; 0 for what stays
  *
  * A part of a model that moves.
  *
@@ -70,6 +72,8 @@ struct _LrgFirearmPart
 	LrgFirearmMotion motion;
 	gdouble          move[3];
 	gdouble          turn[3];
+	gdouble          strip[3];
+	guint            step;
 };
 
 typedef struct _LrgFirearmHandling LrgFirearmHandling;

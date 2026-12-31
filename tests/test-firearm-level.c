@@ -604,6 +604,107 @@ test_shines (void)
 	g_assert_cmpint (g_rmdir (folder), ==, 0);
 }
 
+/* So much sand that no hand gets it going: taken apart it is clean, and shoots again. */
+static void
+test_clean (void)
+{
+	g_auto(GStrv)  names = lrg_firearm_list ();
+	Range          range, other;
+	LrgFirearmDirt dirt;
+	LrgFirearmPart part;
+	gfloat         apart = 0.0f, most = 0.0f;
+	gboolean       rod = FALSE;
+	const gdouble  strengths[] = { 0.02, 1.0, 1.0, 1.0 };
+	guint          i, k, before;
+
+	open_range (&range, "fouling: true", "firearm: pistol-1911", 20.0);
+	wait (&range, 0.2);
+	lrg_firearm_component_get_dirt (range.gun, &dirt);
+	dirt.sand = 0.003;
+	lrg_firearm_component_set_dirt (range.gun, &dirt);
+	pull (&range);
+	wait (&range, 5.0);
+	pull (&range);
+	g_assert_cmpuint (range.fired, ==, 1);
+	g_assert_cmpuint (range.jammed, >=, 1);
+	before = range.handled;
+	g_assert_true (lrg_firearm_component_clean (range.gun, 6.0));
+	g_assert_false (lrg_firearm_component_clean (range.gun, 6.0));
+	for (i = 0; i < 330u; i++)
+	{
+		/* it does not matter who pulls */
+		lrg_firearm_component_set_trigger (range.gun, i % 40u < 10u);
+		wait (&range, (gdouble) DT);
+		g_object_get (range.gun, "apart", &apart, NULL);
+		most = MAX (most, apart);
+		if (i == 180u)
+		{
+			gfloat at[3];
+
+			lrg_entity3d_get_position (lrg_world3d_find_by_name (range.world, "Slide"), at);
+			g_assert_cmpfloat_with_epsilon (at[2], -0.20f, 1e-4f);
+			/* saved in pieces, it is in pieces when it is loaded */
+			{
+				g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+				g_autoptr(GBytes)         bytes = NULL;
+				g_autoptr(LrgStateBuffer) from = NULL;
+				gfloat                    there;
+
+				lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (range.gun), buffer);
+				bytes = lrg_state_buffer_to_bytes (buffer);
+				from = lrg_state_buffer_new_from_bytes (bytes);
+				open_range (&other, "fouling: true", "firearm: pistol-1911", 20.0);
+				wait (&other, 0.1);
+				g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (other.gun), from, NULL));
+				g_object_get (other.gun, "apart", &there, NULL);
+				g_assert_cmpfloat (there, ==, apart);
+				shut_range (&other);
+			}
+		}
+	}
+	g_assert_cmpfloat (most, ==, 1.0f);
+	g_assert_cmpuint (range.fired, ==, 1);
+	lrg_firearm_component_set_trigger (range.gun, FALSE);
+	wait (&range, 2.0);
+	g_object_get (range.gun, "apart", &apart, NULL);
+	g_assert_cmpfloat (apart, ==, 0.0f);
+	g_assert_cmpuint (range.handled, >, before);
+	lrg_firearm_component_get_dirt (range.gun, &dirt);
+	g_assert_cmpfloat (dirt.sand, ==, 0.0);
+	g_assert_cmpfloat (dirt.oil, ==, 1.0);
+	pull (&range);
+	g_assert_cmpuint (range.fired, ==, 2);
+
+	/* a bullet that stays in the barrel: a rod is seen */
+	lrg_action_load (lrg_firearm_component_get_action (range.gun), strengths, 4);
+	pull (&range);
+	pull (&range);
+	for (i = 0; i < 600u; i++)
+	{
+		LrgEntity3D *one = lrg_world3d_find_by_name (range.world, "Rod");
+
+		wait (&range, (gdouble) DT);
+		rod = rod || (one != NULL && lrg_entity3d_get_visible (one));
+	}
+	g_assert_true (rod);
+	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (range.world, "Rod")));
+	i = range.fired;
+	pull (&range);
+	g_assert_cmpuint (range.fired, ==, i + 1u);
+	shut_range (&range);
+
+	/* all that are shipped can be taken apart */
+	for (i = 0; names[i] != NULL; i++)
+	{
+		g_autoptr(LrgFirearm) gun = lrg_firearm_find (names[i], NULL);
+		guint                 steps = 0;
+
+		for (k = 0; lrg_firearm_get_part (gun, k, &part); k++)
+			steps = MAX (steps, part.step);
+		g_assert_cmpuint (steps, >, 0);
+	}
+}
+
 /* A gun that was saved with a bullet in the air and half way through its cycle goes on as if
  * nothing had been, and what is damaged changes nothing. */
 static void
@@ -875,6 +976,7 @@ main (int   argc,
 	g_test_add_func ("/firearm/load", test_load);
 	g_test_add_func ("/firearm/suppressor", test_suppressor);
 	g_test_add_func ("/firearm/shines", test_shines);
+	g_test_add_func ("/firearm/clean", test_clean);
 	g_test_add_func ("/firearm/save", test_save);
 	g_test_add_func ("/firearm/shooter", test_shooter);
 	return g_test_run ();
