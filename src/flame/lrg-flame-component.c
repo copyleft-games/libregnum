@@ -23,6 +23,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../air/lrg-air-flow-component-private.h"
 #include "../air/lrg-air-flow-private.h"
+#include "../air/lrg-air-gas.h"
 #include "../replay/lrg-replay.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../save/lrg-save-context.h"
@@ -75,12 +76,22 @@ struct _LrgFlameComponent
 	gdouble      owed;           /* brands that are still to be thrown */
 	gdouble      thrown;         /* and those that were */
 	gchar       *save_id;
+
+	/* who fights it: with nobody all of it is as if it were not there */
+	LrgQuenchFuel  fuel_class;
+	LrgQuenchState quench;
+	gboolean       fought;
+	gdouble        spilt;        /* kg of burning liquid that is still to come down */
+	guint          puddles;      /* that it made */
+
 	GWeakRef     flow;           /* LrgAirFlowComponent */
 	guint        flow_wait;
 };
 
 #define LOOKS_EVERY 12u          /* steps; how hot it is round it changes slowly */
 #define SEES        (12.0)       /* m */
+#define PUDDLES_MOST 6u
+#define PUDDLE_KG    (0.12)
 
 static void lrg_flame_component_stateful_init (LrgSimStatefulInterface *iface);
 static void lrg_flame_component_saveable_init (LrgSaveableInterface    *iface);
@@ -113,6 +124,7 @@ enum
 	PROP_MASS,
 	PROP_PHASE,
 	PROP_CHARS,
+	PROP_FUEL_CLASS,
 	N_PROPS
 };
 
@@ -441,6 +453,154 @@ blacken (LrgFlameComponent *self)
 	lrg_mesh_renderer_component_set_color (mesh, self->plain[0] * keeps, self->plain[1] * keeps, self->plain[2] * keeps, self->plain[3]);
 }
 
+static LrgQuenchFuel
+class_of (LrgFlameComponent *self)
+{
+	if (self->fuel_class != LRG_QUENCH_FUEL_AUTO)
+		return self->fuel_class;
+	switch (self->own ? self->own_kind : self->kind)
+	{
+	case LRG_FLAME_KIND_GAS:
+	case LRG_FLAME_KIND_METHANE:
+		return LRG_QUENCH_FUEL_GAS;
+	case LRG_FLAME_KIND_ALCOHOL:
+	case LRG_FLAME_KIND_PETROL:
+		return LRG_QUENCH_FUEL_LIQUID;
+	case LRG_FLAME_KIND_OIL:
+		return g_strcmp0 (self->material, "tallow") == 0 ? LRG_QUENCH_FUEL_FAT : LRG_QUENCH_FUEL_OIL;
+	default:
+		return LRG_QUENCH_FUEL_SOLIDS;
+	}
+}
+
+gboolean
+_lrg_flame_component_as_fought (LrgFlameComponent *self,
+                                LrgQuenchFire     *out_fire,
+                                gdouble           *out_wide)
+{
+	const gdouble thick = 2.0 * (gdouble) self->radius, wide = MAX (thick, (gdouble) self->length);
+
+	if (!lrg_component_get_enabled (LRG_COMPONENT (self)) || !self->begun)
+		return FALSE;
+	lrg_quench_fire_init (out_fire, class_of (self), self->spec.watts, thick);
+	/* long ones are as large as their slit */
+	if (wide > thick && out_fire->fuel != LRG_QUENCH_FUEL_SOLIDS)
+		out_fire->area = wide * thick;
+	out_fire->flux = self->flux;
+	*out_wide = wide;
+	return TRUE;
+}
+
+const LrgQuenchState *
+_lrg_flame_component_peek_fought (LrgFlameComponent *self)
+{
+	return &self->quench;
+}
+
+/* Whether it burns, or would if it had air or nobody fought it */
+static gboolean
+is_alight (LrgFlameComponent *self)
+{
+	if (self->begun && (self->catches || self->growth > 0.0 || self->mass > 0.0))
+		return self->state.phase == LRG_BURN_PHASE_BURNING || self->state.phase == LRG_BURN_PHASE_STARVED;
+	return self->lit;
+}
+
+static void
+begin_fight (LrgFlameComponent *self)
+{
+	if (self->fought)
+		return;
+	self->fought = TRUE;
+	/* what does not burn gets wet all the same */
+	self->quench.down = self->quench.dead = !is_alight (self);
+}
+
+/* Burning liquid that water has thrown out: puddles beside it */
+static void
+spill (LrgFlameComponent *self,
+       LrgWorld3D        *world,
+       const gfloat      *at,
+       gdouble            kg)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_ensure_physics (world);
+
+	self->spilt += kg;
+	while (self->spilt >= PUDDLE_KG && self->puddles < PUDDLES_MOST)
+	{
+		const guint64                luck = lrg_destruction_mix64 ((guint64) self->puddles + 0x9e3779b97f4a7c15u * (guint64) (gint64) (1000.0f * (at[0] + 7.0f * at[2])));
+		const gdouble                round = 2.0 * LRG_DET_PI * ((gdouble) self->puddles + 0.6 * (gdouble) (luck & 0xffffu) / 65536.0) / (gdouble) PUDDLES_MOST;
+		const gdouble                far = MAX ((gdouble) self->radius, 0.5 * (gdouble) self->length) + 0.3 + 0.8 * (gdouble) ((luck >> 16) & 0xffffu) / 65536.0;
+		g_autoptr(LrgEntity3D)       puddle = lrg_entity3d_new_with_name ("BurningPuddle");
+		g_autoptr(LrgFlameComponent) flame = lrg_flame_component_new (self->own ? self->own_kind : self->kind, 9e4);
+		gfloat                       there[3] = { at[0] + (gfloat) (far * lrg_det_cos (round)), at[1] + 0.4f, at[2] + (gfloat) (far * lrg_det_sin (round)) };
+		const gfloat                 down[3] = { 0.0f, -6.0f, 0.0f };
+		LrgRayHit                    hit;
+
+		self->spilt -= PUDDLE_KG;
+		self->puddles++;
+		/* not through a wall */
+		if (!is_free (world, at, there, self->radius, 0.0f))
+			continue;
+		if (physics != NULL && lrg_dynamics_world_raycast (physics, there, down, 1.0f, G_MAXUINT32, G_MAXUINT, &hit))
+			there[1] -= 6.0f * hit.fraction;
+		else
+			there[1] = at[1];
+		/* some twenty seconds of it, no longer hot enough to spit */
+		g_object_set (flame, "radius", 0.25f, "mass", PUDDLE_KG, "fuel-class", LRG_QUENCH_FUEL_LIQUID, NULL);
+		flame->puddles = PUDDLES_MOST;
+		lrg_entity3d_add_component (puddle, LRG_COMPONENT (flame));
+		lrg_entity3d_set_position (puddle, there);
+		lrg_world3d_add_entity (world, puddle);
+	}
+	if (self->puddles >= PUDDLES_MOST)
+		self->spilt = 0.0;
+}
+
+/* A step of the fight against it.  Returns how much of @want, what it would give by itself, it
+ * gives. */
+static gdouble
+fight (LrgFlameComponent *self,
+       LrgWorld3D        *world,
+       LrgAirFlow        *flow,
+       const gfloat      *at,
+       gdouble            want,
+       gdouble            dt)
+{
+	LrgQuenchFire fire;
+	LrgQuenching  what;
+	gdouble       wide;
+	gboolean      was_dead = self->quench.dead;
+
+	if (!_lrg_flame_component_as_fought (self, &fire, &wide))
+		return 1.0;
+	if (want > 0.0)
+		fire.watts = want;
+	/* embers and hot fat do not light in air that is too thin */
+	if (self->quench.down && flow != NULL && _lrg_room_fire_ask (flow, at) < 0.6)
+		self->quench.gas = MAX (self->quench.gas, 0.5);
+	(void) lrg_quench_step (&self->quench, &fire, dt, &what);
+	if (what.steam > 0.0 && flow != NULL)
+		_lrg_room_fire_release (flow, at, LRG_AIR_WATER_VAPOUR, what.steam * dt, 373.0);
+	if (what.spilt > 0.0)
+		spill (self, world, at, what.spilt * dt);
+	if (self->quench.dead && !was_dead)
+	{
+		const gdouble burnt = self->state.burnt;
+
+		self->lit = FALSE;
+		lrg_burn_state_init (&self->state, FALSE);
+		self->state.burnt = burnt;
+	}
+	else if (was_dead && !(self->quench.cool > 0.0) && !(self->quench.cover > 0.0) && self->quench.foam < 1e-3 && self->quench.gas < 1e-3)
+	{
+		/* dry again */
+		lrg_quench_state_init (&self->quench);
+		self->fought = FALSE;
+	}
+	return what.flames;
+}
+
 /* How much of it burns in this step.  W */
 static gdouble
 live (LrgFlameComponent *self,
@@ -454,7 +614,8 @@ live (LrgFlameComponent *self,
 	LrgFireSystem       *cells;
 	LrgAirSample         sample;
 	gfloat               near[3];
-	gdouble              want;
+	gdouble              want, flux;
+	LrgQuenchEvent       event = LRG_QUENCH_EVENT_NONE;
 
 	if (!self->begun)
 	{
@@ -470,7 +631,7 @@ live (LrgFlameComponent *self,
 	if (self->wait == 0)
 	{
 		self->wait = LOOKS_EVERY;
-		if (lives)
+		if (lives || self->fought)
 			self->flux = feel_heat (self, world, cells, flow, at);
 		/* and what can burn there, burns */
 		if (cells != NULL && self->gives > 1e3)
@@ -488,6 +649,18 @@ live (LrgFlameComponent *self,
 	}
 	else
 		want = self->lit ? self->spec.watts : 0.0;
+	flux = self->flux;
+	if (self->fought)
+	{
+		const gdouble share = fight (self, world, flow, at, want, dt);
+
+		event = self->quench.event;
+		if (event == LRG_QUENCH_EVENT_DOWN || event == LRG_QUENCH_EVENT_AGAIN)
+			self->lit = event == LRG_QUENCH_EVENT_AGAIN;
+		want *= share;
+		/* what is wet or covered does not get hot */
+		flux *= (1.0 - self->quench.cool) * (1.0 - self->quench.cover) * (1.0 - self->quench.foam);
+	}
 	self->air = 1.0;
 	if (flow != NULL && want > 0.0)
 		self->air = _lrg_room_fire_burn (flow, at, want * dt, self->fuel.smoke * 13.1e6 / MAX (self->fuel.heat, 1e6), lives);
@@ -496,15 +669,32 @@ live (LrgFlameComponent *self,
 	if (want > 0.0 && lrg_substance_part_get_state (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), LRG_FLAME_SYSTEM_AIR_OUTDOORS) == LRG_SUBSTANCE_SWITCH_ON
 	    && !(flow != NULL && _lrg_room_fire_find (flow, at, TRUE, near, &sample)))
 		self->air *= breathe (self, world, at, want * self->air, dt);
-	if (lives)
+	if (event == LRG_QUENCH_EVENT_DOWN || event == LRG_QUENCH_EVENT_AGAIN)
+	{
+		self->gives = want * self->air;
+		g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_PHASE]);
+		if (event == LRG_QUENCH_EVENT_AGAIN)
+			g_signal_emit (self, signals[SIGNAL_CAUGHT], 0);
+		else
+			g_signal_emit (self, signals[SIGNAL_WENT_OUT], 0, FALSE);
+		return self->gives;
+	}
+	/* embers that somebody has put the flames out of use up next to nothing */
+	if (lives && !(self->fought && self->quench.down && !self->quench.dead))
 	{
 		const LrgBurnPhase was = self->state.phase;
 
-		if (lrg_burn_step (&self->state, &self->spec, self->flux, self->air, dt))
+		if (lrg_burn_step (&self->state, &self->spec, flux, self->air, dt))
 		{
 			const gboolean now = self->state.phase == LRG_BURN_PHASE_BURNING;
 
 			self->lit = now;
+			/* it burns in spite of the water */
+			if (now && self->fought && self->quench.dead)
+			{
+				lrg_quench_state_init (&self->quench);
+				self->fought = FALSE;
+			}
 			self->gives = want * self->air;
 			g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_PHASE]);
 			if (now)
@@ -572,6 +762,13 @@ set_lit (LrgFlameComponent *self,
          gboolean           lit)
 {
 	self->lit = lit;
+	if (self->fought)
+	{
+		if (lit)
+			lrg_quench_state_init (&self->quench);
+		self->fought = !lit;
+		self->quench.down = self->quench.dead = !lit;
+	}
 	if (!self->begun)
 		return;
 	if (lit)
@@ -626,10 +823,47 @@ _lrg_flame_component_blow_out (LrgFlameComponent *self)
 		g_signal_emit (self, signals[SIGNAL_WENT_OUT], 0, FALSE);
 }
 
+void
+lrg_flame_component_quench (LrgFlameComponent *self,
+                            LrgQuenchAgent     agent,
+                            gdouble            kg)
+{
+	g_return_if_fail (LRG_IS_FLAME_COMPONENT (self));
+	g_return_if_fail ((guint) agent < LRG_QUENCH_N_AGENTS);
+	if (!(kg > 0.0) || !isfinite (kg))
+		return;
+	begin_fight (self);
+	lrg_quench_give (&self->quench, agent, kg);
+}
+
+void
+lrg_flame_component_cover (LrgFlameComponent *self,
+                           gdouble            share)
+{
+	g_return_if_fail (LRG_IS_FLAME_COMPONENT (self));
+	if (!self->fought && !(share > 0.0))
+		return;
+	begin_fight (self);
+	lrg_quench_cover (&self->quench, share);
+}
+
+gboolean
+lrg_flame_component_get_fought (LrgFlameComponent *self,
+                                LrgQuenchState    *out_state)
+{
+	g_return_val_if_fail (LRG_IS_FLAME_COMPONENT (self), FALSE);
+	if (out_state != NULL)
+		*out_state = self->quench;
+	return self->fought;
+}
+
 LrgBurnPhase
 lrg_flame_component_get_phase (LrgFlameComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_FLAME_COMPONENT (self), LRG_BURN_PHASE_COLD);
+	/* no flames, but embers or fat that light again */
+	if (self->fought && self->quench.down && !self->quench.dead)
+		return LRG_BURN_PHASE_STARVED;
 	if (!self->begun || !(self->catches || self->growth > 0.0 || self->mass > 0.0))
 		return self->lit ? LRG_BURN_PHASE_BURNING : LRG_BURN_PHASE_COLD;
 	return self->state.phase;
@@ -655,8 +889,31 @@ lrg_flame_component_get_heat (LrgFlameComponent *self,
  * Saving
  * ========================================================================== */
 
-#define STATE_VERSION 1u
+/* 2 is what somebody fights, or fought; all others are still written as 1 */
+#define STATE_VERSION 2u
 #define NUMBERS       9u
+#define FOUGHT        (LRG_QUENCH_N_AGENTS + 9u)
+
+/* those of @quench, and what is still to come down */
+static void
+list_fought (LrgQuenchState  *quench,
+             gdouble         *spilt,
+             gdouble        **out)
+{
+	guint i;
+
+	for (i = 0; i < LRG_QUENCH_N_AGENTS; i++)
+		out[i] = &quench->gets[i];
+	out[i++] = &quench->cool;
+	out[i++] = &quench->foam;
+	out[i++] = &quench->cover;
+	out[i++] = &quench->back;
+	out[i++] = &quench->gas;
+	out[i++] = &quench->hot;
+	out[i++] = &quench->splash;
+	out[i++] = &quench->waits;
+	out[i] = spilt;
+}
 
 static void
 list_numbers (LrgFlameComponent *self,
@@ -686,14 +943,25 @@ lrg_flame_component_save_state (LrgSimStateful *stateful,
 {
 	LrgFlameComponent *self = LRG_FLAME_COMPONENT (stateful);
 	gdouble           *numbers[NUMBERS];
+	const gboolean     more = self->fought || self->puddles > 0 || self->spilt > 0.0;
 	guint              i;
 
 	list_numbers (self, numbers);
-	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
+	lrg_state_buffer_write_uint32 (buffer, more ? STATE_VERSION : 1u);
 	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->lit ? 1u : 0u) | (self->begun ? 2u : 0u) | ((guint) self->state.phase << 2)));
 	lrg_state_buffer_write_uint32 (buffer, self->wait);
 	for (i = 0; i < NUMBERS; i++)
 		lrg_state_buffer_write_double (buffer, *numbers[i]);
+	if (more)
+	{
+		gdouble *fought[FOUGHT];
+
+		list_fought (&self->quench, &self->spilt, fought);
+		lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->fought ? 1u : 0u) | (self->quench.down ? 2u : 0u) | (self->quench.dead ? 4u : 0u) | (self->quench.wild ? 8u : 0u) | ((guint) self->quench.event << 4)));
+		lrg_state_buffer_write_uint32 (buffer, self->puddles);
+		for (i = 0; i < FOUGHT; i++)
+			lrg_state_buffer_write_double (buffer, *fought[i]);
+	}
 }
 
 static gboolean
@@ -707,17 +975,38 @@ lrg_flame_component_load_state (LrgSimStateful  *stateful,
 	const guint32      wait = lrg_state_buffer_read_uint32 (buffer);
 	gdouble            values[NUMBERS];
 	gdouble           *numbers[NUMBERS];
-	gboolean           good = version == STATE_VERSION && flags < 16u && wait <= LOOKS_EVERY;
+	gboolean           known = version == 1u || version == STATE_VERSION;
+	gboolean           good = known && flags < 16u && wait <= LOOKS_EVERY;
+	LrgQuenchState     quench;
+	gdouble            spilt = 0.0;
+	guint8             how = 0;
+	guint32            puddles = 0;
 	guint              i;
 
 	for (i = 0; i < NUMBERS; i++)
 		good = isfinite (values[i] = lrg_state_buffer_read_double (buffer)) && values[i] >= 0.0 && good;
+	lrg_quench_state_init (&quench);
+	if (version == STATE_VERSION)
+	{
+		gdouble *fought[FOUGHT];
+
+		list_fought (&quench, &spilt, fought);
+		how = lrg_state_buffer_read_uint8 (buffer);
+		puddles = lrg_state_buffer_read_uint32 (buffer);
+		for (i = 0; i < FOUGHT; i++)
+			good = isfinite (*fought[i] = lrg_state_buffer_read_double (buffer)) && *fought[i] >= 0.0 && good;
+		good = good && how < 64u && puddles <= PUDDLES_MOST && quench.cool <= 1.0 && quench.foam <= 1.0 && quench.cover <= 1.0 && quench.back <= 1.0;
+		quench.down = (how & 2u) != 0;
+		quench.dead = (how & 4u) != 0;
+		quench.wild = (how & 8u) != 0;
+		quench.event = (LrgQuenchEvent) (how >> 4);
+	}
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	/* doses and shares go from 0 to 1 */
 	if (!good || values[0] > 1.0 || values[1] > 1.0 || values[5] > 1.0)
 	{
-		g_set_error (error, LRG_REPLAY_ERROR, version == STATE_VERSION ? LRG_REPLAY_ERROR_PARSE : LRG_REPLAY_ERROR_VERSION, "this is no state of a flame3d");
+		g_set_error (error, LRG_REPLAY_ERROR, known ? LRG_REPLAY_ERROR_PARSE : LRG_REPLAY_ERROR_VERSION, "this is no state of a flame3d");
 		return FALSE;
 	}
 	list_numbers (self, numbers);
@@ -727,6 +1016,10 @@ lrg_flame_component_load_state (LrgSimStateful  *stateful,
 	self->begun = (flags & 2u) != 0;
 	self->state.phase = (LrgBurnPhase) (flags >> 2);
 	self->wait = wait;
+	self->quench = quench;
+	self->fought = (how & 1u) != 0;
+	self->spilt = spilt;
+	self->puddles = puddles;
 	return TRUE;
 }
 
@@ -858,6 +1151,7 @@ lrg_flame_component_get_property (GObject    *object,
 	case PROP_CHARS:      g_value_set_boolean (value, self->chars); break;
 	case PROP_GROWTH:     g_value_set_double (value, self->growth); break;
 	case PROP_MASS:       g_value_set_double (value, self->mass); break;
+	case PROP_FUEL_CLASS: g_value_set_enum (value, (gint) self->fuel_class); break;
 	case PROP_PHASE:      g_value_set_enum (value, (gint) lrg_flame_component_get_phase (self)); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
@@ -892,6 +1186,7 @@ lrg_flame_component_set_property (GObject      *object,
 	case PROP_CHARS:      self->chars = g_value_get_boolean (value); break;
 	case PROP_GROWTH:     self->growth = g_value_get_double (value); break;
 	case PROP_MASS:       self->mass = g_value_get_double (value); break;
+	case PROP_FUEL_CLASS: self->fuel_class = (LrgQuenchFuel) g_value_get_enum (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
@@ -1088,6 +1383,15 @@ lrg_flame_component_class_init (LrgFlameComponentClass *klass)
 	 */
 	properties[PROP_CHARS] = g_param_spec_boolean ("chars", NULL, "Its mesh gets black", FALSE, rw);
 	/**
+	 * LrgFlameComponent:fuel-class:
+	 *
+	 * What it is to who fights it.  %LRG_QUENCH_FUEL_AUTO goes by its kind or material: `tallow` is fat,
+	 * other oil is diesel.  A pan in a kitchen is `fat`.
+	 *
+	 * Since: 0.55
+	 */
+	properties[PROP_FUEL_CLASS] = g_param_spec_enum ("fuel-class", NULL, "What it is to who fights it", LRG_TYPE_QUENCH_FUEL, LRG_QUENCH_FUEL_AUTO, rw);
+	/**
 	 * LrgFlameComponent:phase:
 	 *
 	 * What it does now.
@@ -1121,6 +1425,7 @@ lrg_flame_component_init (LrgFlameComponent *self)
 	self->watts = 20000.0;
 	self->stale = TRUE;
 	self->air = 1.0;
+	lrg_quench_state_init (&self->quench);
 	g_weak_ref_init (&self->flow, NULL);
 	g_weak_ref_init (&self->skin, NULL);
 	lrg_prewarm_track (LRG_PREWARMABLE (self));

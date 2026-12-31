@@ -321,6 +321,7 @@ TEST_SOURCES := \
 	test-flame.c \
 	test-flame-room.c \
 	test-snuff.c \
+	test-quench.c \
 	test-flame-level.c \
 	test-aim.c \
 	test-effort.c \

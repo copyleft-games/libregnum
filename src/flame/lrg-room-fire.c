@@ -90,6 +90,27 @@ _lrg_room_fire_burn (LrgAirFlow   *flow,
 	return got / joules;
 }
 
+gboolean
+_lrg_room_fire_release (LrgAirFlow   *flow,
+                        const gfloat *at,
+                        LrgAirSpecies what,
+                        gdouble       kg,
+                        gdouble       kelvin)
+{
+	LrgAirSample  air;
+	LrgAirLayers *layers;
+	gfloat        near[3];
+
+	if (!_lrg_room_fire_find (flow, at, TRUE, near, &air))
+		return FALSE;
+	layers = lrg_air_flow_get_layers (flow);
+	if (layers != NULL)
+		(void) lrg_air_layers_release (layers, air.room, (gdouble) near[1], what, kg, kelvin);
+	else
+		(void) lrg_air_gas_release (lrg_air_flow_get_gas (flow), air.room, what, kg, kelvin);
+	return TRUE;
+}
+
 gdouble
 _lrg_room_fire_ask (LrgAirFlow   *flow,
                     const gfloat *at)
