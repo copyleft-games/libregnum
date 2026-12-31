@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "lrg-editor-air-private.h"
+#include "lrg-editor-blast-private.h"
 #include "lrg-editor-life-private.h"
 #include "lrg-editor-ground-private.h"
 #include "lrg-editor-vehicle-private.h"
@@ -1722,29 +1723,6 @@ box_of (LrgComponentDesc *desc,
 	return size[0] > 0.0f && size[1] > 0.0f && size[2] > 0.0f;
 }
 
-/* How far from a charge its wave still has @pascal. */
-static gfloat
-reach_of_wave (gdouble  tnt,
-               gboolean on_ground,
-               gdouble  pascal)
-{
-	gdouble near = 0.5 * cbrt (tnt);
-	gdouble far = 400.0 * cbrt (tnt);
-	guint   i;
-
-	for (i = 0; i < 24; i++)
-	{
-		const gdouble middle = sqrt (near * far);
-		LrgBlastWave  wave;
-
-		if (lrg_blast_wave_init (&wave, tnt, middle, on_ground ? LRG_BLAST_BURST_GROUND : LRG_BLAST_BURST_AIR) && wave.peak > pascal)
-			near = middle;
-		else
-			far = middle;
-	}
-	return (gfloat) near;
-}
-
 gboolean
 editor_air_is_part (LrgNode *node)
 {
@@ -1836,32 +1814,6 @@ draw_part (LrgComponentDesc *desc,
 			if (stray > 0.0f)
 				ring (draw, end, p->ahead, stray * far, &c);
 			label (draw, p->at, &c, "%s", editor_air_word (desc, "profile", "pistol-9mm"));
-		}
-	}
-	else if (strcmp (type, "air-charge3d") == 0)
-	{
-		const GrlColor c = tint (255, 80, 60, selected);
-		const gdouble  tnt = editor_air_number (desc, "mass") * lrg_blast_get_equivalence (editor_air_word (desc, "explosive", "tnt"));
-
-		ring (draw, p->at, upward, 0.15f, &c);
-		if (selected && tnt > 0.0)
-		{
-			/* eardrums begin to go at 35 kPa, ordinary windows at 5 or so */
-			static const gdouble levels[] = { 35000.0, 5000.0 };
-			static const gchar  *const what[] = { "eardrums", "windows" };
-			const gboolean       ground = editor_air_number (desc, "on-ground") != 0.0;
-			guint                i;
-
-			for (i = 0; i < 2; i++)
-			{
-				const gfloat r = reach_of_wave (tnt, ground, levels[i]);
-				gfloat       edge[3];
-
-				ring (draw, p->at, upward, r, &c);
-				memcpy (edge, p->at, sizeof edge);
-				edge[0] += r;
-				label (draw, edge, &c, "%s, %.0f kPa at %.1f m", what[i], levels[i] * 1e-3, (gdouble) r);
-			}
 		}
 	}
 	else if (strcmp (type, "air-vent3d") == 0)
@@ -2115,6 +2067,60 @@ draw_part (LrgComponentDesc *desc,
 	}
 }
 
+/* How far a charge or a grenade gets, and how high a well gushes */
+static void
+draw_blast (LrgNode      *node,
+            const Place  *p,
+            LrgDebugDraw *draw,
+            gboolean      selected)
+{
+	static const gfloat upward[3] = { 0.0f, 1.0f, 0.0f };
+	const GrlColor      c = tint (255, 80, 60, selected);
+	const GrlColor      hot = tint (255, 170, 60, selected);
+	EditorBlastThing    thing;
+	gdouble             tnt;
+	guint               i;
+
+	if (!editor_blast_read (node, &thing) || thing.kind == EDITOR_BLAST_SMOKE)
+		return;
+	ring (draw, p->at, upward, 0.15f, &c);
+	if (thing.kind == EDITOR_BLAST_WELL)
+	{
+		LrgBlowoutState state;
+		LrgBlowoutJet   jet;
+		gfloat          top[3];
+		GrlVector3      a = vec (p->at);
+		GrlVector3      b;
+
+		lrg_blowout_state_init (&state);
+		lrg_blowout_get_jet (&thing.well, &state, &jet);
+		along (p->at, p->up, (gfloat) (thing.lit ? jet.lift + jet.flame : jet.height), top);
+		b = vec (top);
+		lrg_debug_draw_line (draw, &a, &b, &c, 0.0f);
+		if (selected && jet.oil > 0.0)
+			label (draw, top, &c, thing.lit ? "flames of %.0f m" : "oil, %.0f m high", thing.lit ? jet.flame : jet.height);
+		return;
+	}
+	tnt = thing.mass * lrg_blast_get_equivalence (thing.explosive);
+	if (!selected || !(tnt > 0.0))
+		return;
+	{
+		const gdouble             ears = lrg_blast_get_effect_pressure ("eardrum-1");
+		const gdouble             reach[3] = { 1.75 * cbrt (tnt), editor_blast_reach (tnt, thing.burst, ears), editor_blast_panes_to (tnt, thing.burst) };
+		static const gchar *const what[3] = { "ball of fire", "eardrums", "half of all windows" };
+
+		for (i = 0; i < 3; i++)
+		{
+			gfloat edge[3];
+
+			ring (draw, p->at, upward, (gfloat) reach[i], i == 0 ? &hot : &c);
+			memcpy (edge, p->at, sizeof edge);
+			edge[0] += (gfloat) reach[i];
+			label (draw, edge, i == 0 ? &hot : &c, "%s, %.1f m", what[i], reach[i]);
+		}
+	}
+}
+
 void
 editor_air_draw_node (LrgNode      *node,
                       LrgDebugDraw *draw,
@@ -2127,6 +2133,7 @@ editor_air_draw_node (LrgNode      *node,
 	place_of (node, &p);
 	for (i = 0; i < components->len; i++)
 		draw_part (g_ptr_array_index (components, i), &p, draw, selected);
+	draw_blast (node, &p, draw, selected);
 }
 
 static void

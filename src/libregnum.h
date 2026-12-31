@@ -1146,6 +1146,7 @@
 #include "editor/ui/lrg-editor-weight-panel.h"
 #include "editor/ui/lrg-editor-firearm-panel.h"
 #include "editor/ui/lrg-editor-fire-panel.h"
+#include "editor/ui/lrg-editor-explosives-panel.h"
 #include "editor/ui/lrg-editor-foot-panel.h"
 #include "editor/ui/lrg-editor-bench-panel.h"
 #include "editor/ui/lrg-editor-hair-panel.h"
