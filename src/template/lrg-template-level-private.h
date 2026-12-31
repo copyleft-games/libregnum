@@ -88,6 +88,7 @@ typedef struct
 	/* feet */
 	LrgCharacterController      *controller;
 	gfloat                       way[2];         /* m/s along x and z */
+	gfloat                       grip;           /* m/s2 that the ground lets them push with */
 	gfloat                       low;            /* 0 upright to 1 crouched */
 	gfloat                       climbs;         /* m that the body is still below its feet's step */
 	gfloat                       lies;           /* s that they have lain, over 0 after a fall */

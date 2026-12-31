@@ -190,6 +190,7 @@ _lrg_template_level_init (LrgTemplateLevel            *self,
 	self->rolls = rolls;
 	self->steps_level = TRUE;
 	self->view_kick = 0.5f;
+	self->grip = BRAKE;
 }
 
 void
@@ -857,6 +858,34 @@ _lrg_template_level_can_stand (LrgTemplateLevel *self,
 	return lrg_character_controller_can_stand (ensure_controller (self, physics), pos, UPRIGHT);
 }
 
+/* What soles and ground hold: on ice nobody sets out, turns or stops at once.  While both feet
+ * are in the air it is that of the last one. */
+static gfloat
+find_grip (LrgTemplateLevel *self)
+{
+	LrgStride *stride = self->walker != NULL ? lrg_walker_component_get_stride (self->walker) : NULL;
+	gdouble    holds = 0.0;
+	gfloat     mass = 75.0f;
+	guint      i, n = 0;
+
+	if (stride == NULL)
+		return BRAKE;
+	for (i = 0; i < 2u; i++)
+	{
+		LrgStrideFoot foot;
+
+		if (!lrg_stride_get_foot (stride, i, &foot) || !foot.down)
+			continue;
+		holds += foot.holds;
+		n++;
+	}
+	if (n == 0)
+		return self->grip;
+	g_object_get (self->walker, "mass", &mass, NULL);
+	/* clothes hold better than soles that slide */
+	return MAX ((gfloat) holds / mass, self->lies > 0.0f ? 2.5f : 0.3f);
+}
+
 /* a step on the feet of the level */
 static void
 take_steps (LrgTemplateLevel *self,
@@ -881,7 +910,9 @@ take_steps (LrgTemplateLevel *self,
 	for (k = 0; k < 2; k++)
 		more[k] = (wanted > 1e-4f ? wish[k] / wanted * gets : 0.0f) - self->way[k];
 	size = hypotf (more[0], more[1]);
-	most = (!was ? 1.0f : gets < hypotf (self->way[0], self->way[1]) ? BRAKE : PACE) * delta;
+	if (was)
+		self->grip = find_grip (self);
+	most = (!was ? 1.0f : MIN (gets < hypotf (self->way[0], self->way[1]) ? BRAKE : PACE, self->grip)) * delta;
 	for (k = 0; k < 2; k++)
 		self->way[k] += more[k] * (size > most ? most / size : 1.0f);
 	*fall = was && *fall <= 0.0f ? -gravity * delta : *fall - gravity * delta;

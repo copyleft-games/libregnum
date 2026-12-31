@@ -646,6 +646,7 @@ TEST_SOURCES := \
 	test-object-pool.c \
 	test-template-2d.c \
 	test-template-3d.c \
+	test-template-level.c \
 	test-template.c \
 	test-interpolation.c \
 	test-wave-director.c \
