@@ -1,0 +1,12 @@
+# handguard-cut.mesh.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See handguard-cut.shape.yaml.
+shape: handguard-cut.shape.yaml
+cell-size: 0.6
+sharp: true
+simplify: 0.03
+simplify-shading: 5
+scale: 0.001

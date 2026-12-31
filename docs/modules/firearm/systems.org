@@ -1,0 +1,72 @@
+#+title: What can be switched off
+#+description: The four switches of firearms and what takes their place
+#+authors: Zach Podbielniak
+#+categories: libregnum firearm
+#+created: 2026-12-31T04:00:00-05:00
+#+updated: 2026-12-31T04:00:00-05:00
+#+version: 0.52
+
+* What can be switched off
+:PROPERTIES:
+:CUSTOM_ID: firearm-systems
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Firearms]]* > Switches
+#+end_quote
+
+All are off until =materials:= of a project, a level or a thing [[file:../substance/parts.org][says so]], each by itself.
+
+| Switch | Off | On | Cost |
+|--------+-----+----+------|
+| =trajectory= | straight, and there at once | [[file:trajectory.org][drag, drop, wind, time]] | some 3 us a step for each bullet in the air |
+| =barrel-heat= | always cold | [[file:barrel.org::#firearm-barrel-heat][groups open, cartridges go off by themselves]] | some 2 us a step for each gun |
+| =fouling= | always clean | [[file:barrel.org::#firearm-barrel-dirt][dirt and wear, and jams by them]] | nothing to speak of |
+| =handling= | the gun stays where it is aimed | [[file:shooter.org][kicks and sways]] | nothing to speak of |
+
+#+begin_src yaml
+materials: {trajectory: true, barrel-heat: true, fouling: true, handling: true}
+#+end_src
+
+The action itself is always worked out: it is what moves the model. An =air-gun3d= without a =firearm3d= does what it did before 0.52, whatever is switched on.
+
+** All at once
+:PROPERTIES:
+:CUSTOM_ID: firearm-systems-presets
+:END:
+=systems= of a =firearm3d= or a =shooter3d= names a list instead:
+
+| =systems= | =trajectory= | =handling= | =barrel-heat= | =fouling= |
+|-----------+--------------+------------+---------------+-----------|
+| =unsaid= | as the level says | as the level says | as the level says | as the level says |
+| =simple= | off | off | off | off |
+| =standard= | on | on | off | off |
+| =full= | on | on | on | on |
+
+#+begin_src yaml
+components:
+  - {type: firearm3d, firearm: rifle-556, systems: standard}
+#+end_src
+
+Who says something first is heard: =materials:= of the entity itself, then =systems= of its component, then the level, then the project. A =firearm3d= asks for heat, dirt and trajectory, a =shooter3d= for handling.
+
+| Function | |
+|----------+-|
+| =lrg_firearm_system_list()= | the names of the switches |
+| =lrg_firearm_preset_has()= | what a list says about one |
+| =lrg_firearm_preset_apply()= | puts a list into the switches of a level, a thing or everything |
+| =lrg_firearm_system_is_on()= | what counts in the end for one entity |
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: firearm-systems-cost
+:END:
+=lrg-bench -s firearm-idle -s firearm-rate -s firearm-bullets=, a step of 1/60 s on the machine of the author, with all switches but =handling= on:
+
+| | Middle | Most |
+|-+--------+------|
+| a rifle that nobody fires | 0.005 ms | 0.02 ms |
+| the same at twelve shots a second | 0.013 ms | 0.8 ms, in the step of a shot |
+| a hundred bullets in the air | 0.26 ms | 0.4 ms |
+
+- Cases are bodies like others: thirty that jostle on the floor cost 0.3 ms, at rest nothing. =max-casings= of the =air-gun3d= is how many there are.
+- A bang takes some 4 ms to make, in the step of the shot, when there is an =air-sound3d= to hear it.

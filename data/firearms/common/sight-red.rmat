@@ -1,0 +1,12 @@
+# sight-red.rmat - written by data/firearms/make-revolver-357.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Red plastic in the ramp of a front sight.
+version: 1
+name: sight-red
+base_color: [0.55, 0.02, 0.01, 1]
+metallic: 0
+roughness: 0.35
+porosity: 0

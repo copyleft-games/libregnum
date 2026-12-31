@@ -1,0 +1,46 @@
+# crane.shape.yaml - written by data/firearms/make-revolver-357.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The crane that the drum turns on.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [3.2, -3.2, 82]
+  children:
+    - type: subtract
+      children:
+        - type: union
+          children:
+            - type: intersect
+              smooth: 0.6
+              children:
+                - type: union
+                  children:
+                    - {type: cylinder, radius: 5.1, height: 10.3, round: 0.5, location: [0, 27.3, -76.7], rotation: [1.5708, 0, 0]}
+                    - {type: box, size: [11.55, 27.05, 10.3], round: 0.8, location: [-1.425, 14.275, -76.7]}
+                - type: intersect
+                  children:
+                    - type: intersect
+                      children:
+                        - {type: box, size: [120, 65.5, 154.4], location: [0, 25.55, -66.8]}
+                        - type: intersect
+                          smooth: 5
+                          children:
+                            - {type: box, size: [120, 65.5, 154.4], location: [0, 25.55, -66.8]}
+                            - {type: plane, normal: [0, 0, -1], offset: 140}
+                            - {type: plane, normal: [0, 1, 0], offset: 54.3}
+                            - {type: plane, normal: [0, 0.8824, 0.4706], offset: 35.6765}
+                            - {type: plane, normal: [0, 0.6247, 0.7809], offset: 17.6476}
+                            - {type: plane, normal: [0, 0.5021, 0.8648], offset: 12.9997}
+                            - {type: plane, normal: [0, 0.2717, 0.9624], offset: 9.0123}
+                            - {type: plane, normal: [0, -0.3498, 0.9368], offset: 2.3234}
+                            - {type: plane, normal: [0, -0.8112, 0.5848], offset: -0.3282}
+                            - {type: plane, normal: [0, -1, 0], offset: 3.2}
+                    - {type: plane, normal: [0, 0, -1], offset: 82}
+                    - {type: plane, normal: [0, -0.3145, -0.9493], offset: 73.1211}
+            - {type: cylinder, radius: 4.2, height: 27, location: [0, 27.3, -58.5], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 2.2, height: 17, location: [-3.2, 3.2, -68.5], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 2.95, height: 83, location: [0, 27.3, -41.5], rotation: [1.5708, 0, 0]}

@@ -1,0 +1,75 @@
+# rail-face.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The rail for the sight. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      smooth: 0.3
+      children:
+        - type: union
+          children:
+            - type: intersect
+              smooth: 0.25
+              children:
+                - {type: box, size: [29.2, 14.9, 454], location: [0, 115.55, -223]}
+                - {type: plane, normal: [0, 1, 0], offset: 119}
+                - {type: plane, normal: [0.7071, 0.7071, 0], offset: 89.7319}
+                - {type: plane, normal: [1, 0, 0], offset: 10.6}
+                - {type: plane, normal: [0.7071, -0.7071, 0], offset: -73.7512}
+                - {type: plane, normal: [0, -1, 0], offset: -112.1}
+                - {type: plane, normal: [-0.7071, -0.7071, 0], offset: -73.7512}
+                - {type: plane, normal: [-1, 0, 0], offset: 10.6}
+                - {type: plane, normal: [-0.7071, 0.7071, 0], offset: 89.7319}
+            - {type: box, size: [15.6, 2, 454], location: [0, 113, -223]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -444]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -434]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -424]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -414]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -404]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -394]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -384]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -374]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -364]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -354]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -344]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -334]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -324]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -314]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -304]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -294]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -284]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -274]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -264]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -254]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -244]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -234]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -224]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -214]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -204]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -194]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -184]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -174]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -164]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -154]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -144]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -134]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -124]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -114]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -104]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -94]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -84]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -74]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -64]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -54]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -44]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -34]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -24]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -14]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 120, -4]}
+    - {type: box, size: [1, 450, 1500], location: [0, -15, -450]}

@@ -1,0 +1,71 @@
+#+title: Five Jams and a Hot Barrel
+#+description: examples/dirty-gun.c: what stops a gun, what clears it, a rifle in pieces, and groups that open with the heat
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-31T08:00:00-05:00
+#+updated: 2026-12-31T08:00:00-05:00
+#+version: 0.52
+
+* Five Jams and a Hot Barrel
+:PROPERTIES:
+:CUSTOM_ID: dirty-gun
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Five Jams and a Hot Barrel
+#+end_quote
+
+A pistol of the pattern of 1911 in .45 gets a weak cartridge, a dud, sand in its chamber and a cartridge with hardly any powder. Hands clear each of them. A rifle gets a gram of sand and has to be taken apart. Then another one fires 320 rounds without a pause.
+
+[[file:images/dirty-gun.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: dirty-gun-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/dirty-gun
+build/release/examples/dirty-gun --film dirty-gun.mp4
+build/release/examples/dirty-gun --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]].
+
+** What it does, and what comes of it
+:PROPERTIES:
+:CUSTOM_ID: dirty-gun-jams
+:END:
+The program never says that something jams. It gives the gun this, and the [[file:../modules/firearm/action.org::#firearm-action-jams][action]] does the rest:
+
+| What is done | What happens | What clears it |
+|--------------+--------------+----------------|
+| a cartridge at 0.35 of its strength | the slide comes back too slowly, and the case stands in the port: a stovepipe | rack it |
+| one at 0 | the hammer falls, and nothing comes | rack it; the dud flies out whole |
+| 1.5 g of sand | the case stays in the chamber, and the next cartridge runs into it: a double feed | the magazine out, pull hard, a full one in, rack |
+| one at 0.02 | the bullet stays in the barrel | the magazine out, a rod, a full one in, rack |
+| 1 g of sand in the rifle | the bolt stops with a cartridge half way in, again and again | [[file:../modules/firearm/firearm.org::#firearm-file-clean][taking it apart]] |
+
+** The hot barrel
+:PROPERTIES:
+:CUSTOM_ID: dirty-gun-heat
+:END:
+- The first ten shots and the last ten are drawn as holes at 100 m. They are where the bullets hit the wall at 25 m, times four. The spread grows with heat and wear, and the barrel bends upwards.
+- Nobody pulls the trigger after the 320th. The [[file:../modules/firearm/barrel.org][chamber]] is so hot that the cartridges left in the magazine go off by themselves, each after a second or two.
+- The barrel glows from 517 °C on.
+- The middle part runs five times faster.
+
+The self-test wants just these jams, shots after each, a rifle that was in pieces, more than 450 °C, a group at least half as large again, and a shot that nobody pulled the trigger for.
+
+** What it switches on
+:PROPERTIES:
+:CUSTOM_ID: dirty-gun-systems
+:END:
+All four [[file:../modules/firearm/systems.org][switches]], in =materials:= of =data/dirty-gun.rlevel=. A game that wants the looks without the trouble leaves =fouling= out.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: dirty-gun-see-also
+:END:
+- [[file:brass.org][Seven Guns at Work]]
+- [[file:../guides/shooting-range.org][A shooting range]]

@@ -1,0 +1,13 @@
+# parkerized.rmat - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Sheet steel with a grey manganese phosphate: receivers of heavy rifles.
+version: 1
+name: parkerized
+base_color: [0.2, 0.2, 0.198, 1]
+metallic: 0.85
+roughness: 0.55
+porosity: 0
+rain_drops: 1

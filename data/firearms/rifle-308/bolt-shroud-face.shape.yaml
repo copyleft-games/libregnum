@@ -1,0 +1,39 @@
+# bolt-shroud-face.shape.yaml - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The end of the bolt. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -28, 225]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - type: union
+              children:
+                - type: subtract
+                  smooth: 0.4
+                  children:
+                    - type: intersect
+                      smooth: 1.5
+                      children:
+                        - type: union
+                          smooth: 1
+                          children:
+                            - {type: cylinder, radius: 10.6, height: 49, location: [0, 28, -64.5], rotation: [1.5708, 0, 0]}
+                            - {type: box, size: [15, 9.6, 49], round: 1, location: [0, 23.2, -64.5]}
+                        - {type: plane, normal: [0, 0, -1], offset: 84}
+                        - {type: ellipsoid, radii: [11, 11, 39], location: [0, 28, -84]}
+                    - type: subtract
+                      children:
+                        - {type: cylinder, radius: 14, height: 0.8, location: [0, 28, -80.4], rotation: [1.5708, 0, 0]}
+                        - {type: cylinder, radius: 10, height: 9, location: [0, 28, -79.5], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 5, height: 56, location: [0, 28, -28], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 4.1, height: 17, round: 1.2, location: [0, 28, -51.5], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 4.4, height: 30, location: [0, 28, -73], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [1, 360, 1220], location: [0, -20, -290]}

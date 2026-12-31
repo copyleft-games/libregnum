@@ -1,0 +1,153 @@
+# shotgun-12.rprefab - written by data/firearms/make-shotgun-12.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A pump action shotgun in 12 gauge. It looks along -Z; the origin is where the web of the hand holds it.
+#
+# Nodes:
+#   Shotgun12
+#       Receiver
+#           Stock
+#           Checkering
+#           ButtPad
+#           MagazineTube
+#           MagazineCap
+#           MagazineFollower
+#           TriggerGuard
+#           Safety
+#           ButtSpacer
+#           Pins
+#       Barrel
+#           BeadFoot
+#           Bead
+#       Pump
+#           ForeEnd
+#           ActionBars
+#           GripLeft
+#           GripSlide
+#       Bolt
+#       Carrier
+#       Hammer
+#       Trigger
+#           TriggerPoint
+#       Magazine
+#           GripMagazine
+#       Chamber
+#       Port
+#       Muzzle
+#       GripRight
+type: prefab
+name: shotgun-12
+nodes:
+  - name: Shotgun12
+    guid: 9e0b0121-0000-4000-8000-000000000001
+    components:
+      - {type: firearm3d, props: {firearm: shotgun-12}}
+    children:
+      - name: Receiver
+        guid: 9e0b0121-0000-4000-8000-000000000002
+        visual: {kind: mesh_asset, asset: firearms/shotgun-12/receiver.mesh.yaml, material: firearms/common/blued.rmat}
+        children:
+          - name: Stock
+            guid: 9e0b0121-0000-4000-8000-000000000003
+            transform: {rotation: [-1.570796, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/stock.mesh.yaml, material: firearms/common/stock-walnut.rmat}
+          - name: Checkering
+            guid: 9e0b0121-0000-4000-8000-000000000004
+            transform: {rotation: [-1.570796, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/stock-checkered.mesh.yaml, material: firearms/common/walnut-checkered.rmat}
+          - name: ButtPad
+            guid: 9e0b0121-0000-4000-8000-000000000005
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/butt-pad.mesh.yaml, material: firearms/common/butt-rubber.rmat}
+          - name: MagazineTube
+            guid: 9e0b0121-0000-4000-8000-000000000006
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/magazine-tube.mesh.yaml, material: firearms/common/blued.rmat}
+          - name: MagazineCap
+            guid: 9e0b0121-0000-4000-8000-000000000007
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/magazine-cap.mesh.yaml, material: firearms/common/blued-matte.rmat}
+          - name: MagazineFollower
+            guid: 9e0b0121-0000-4000-8000-000000000008
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/magazine-follower.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: TriggerGuard
+            guid: 9e0b0121-0000-4000-8000-000000000009
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/trigger-guard.mesh.yaml, material: firearms/common/blued-matte.rmat}
+          - name: Safety
+            guid: 9e0b0121-0000-4000-8000-00000000000a
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/safety.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: ButtSpacer
+            guid: 9e0b0121-0000-4000-8000-00000000000b
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/butt-spacer.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: Pins
+            guid: 9e0b0121-0000-4000-8000-00000000000c
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/pins.mesh.yaml, material: firearms/common/dark-steel.rmat}
+      - name: Barrel
+        guid: 9e0b0121-0000-4000-8000-00000000000d
+        transform: {location: [0, 0.032, -0.227]}
+        visual: {kind: mesh_asset, asset: firearms/shotgun-12/barrel.mesh.yaml, material: firearms/common/blued.rmat}
+        children:
+          - name: BeadFoot
+            guid: 9e0b0121-0000-4000-8000-00000000000e
+            transform: {location: [0, -0.032, 0.227]}
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/bead-foot.mesh.yaml, material: firearms/common/blued.rmat}
+          - name: Bead
+            guid: 9e0b0121-0000-4000-8000-00000000000f
+            transform: {location: [0, -0.032, 0.227]}
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/bead.mesh.yaml, material: firearms/common/bead-brass.rmat}
+      - name: Pump
+        guid: 9e0b0121-0000-4000-8000-000000000010
+        children:
+          - name: ForeEnd
+            guid: 9e0b0121-0000-4000-8000-000000000011
+            transform: {rotation: [-1.570796, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/fore-end.mesh.yaml, material: firearms/common/stock-walnut.rmat}
+          - name: ActionBars
+            guid: 9e0b0121-0000-4000-8000-000000000012
+            visual: {kind: mesh_asset, asset: firearms/shotgun-12/action-bars.mesh.yaml, material: firearms/common/blued-matte.rmat}
+          - name: GripLeft
+            guid: 9e0b0121-0000-4000-8000-000000000013
+            transform: {location: [0, 0.001, -0.405], rotation: [-1.570796, 0, 1.570796]}
+          - name: GripSlide
+            guid: 9e0b0121-0000-4000-8000-000000000014
+            transform: {location: [0, 0.001, -0.405], rotation: [-1.570796, 0, 1.570796]}
+      - name: Bolt
+        guid: 9e0b0121-0000-4000-8000-000000000015
+        transform: {location: [0, 0.032, -0.227]}
+        visual: {kind: mesh_asset, asset: firearms/shotgun-12/bolt.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Carrier
+        guid: 9e0b0121-0000-4000-8000-000000000016
+        transform: {location: [0, -0.007, -0.076]}
+        visual: {kind: mesh_asset, asset: firearms/shotgun-12/carrier.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Hammer
+        guid: 9e0b0121-0000-4000-8000-000000000017
+        transform: {location: [0, -0.004, -0.118]}
+        visual: {kind: mesh_asset, asset: firearms/shotgun-12/hammer.mesh.yaml, material: firearms/common/dark-steel.rmat}
+      - name: Trigger
+        guid: 9e0b0121-0000-4000-8000-000000000018
+        transform: {location: [0, -0.011, -0.067]}
+        visual: {kind: mesh_asset, asset: firearms/shotgun-12/trigger.mesh.yaml, material: firearms/common/blued-matte.rmat}
+        children:
+          - name: TriggerPoint
+            guid: 9e0b0121-0000-4000-8000-000000000019
+            transform: {location: [0, -0.017, -0.0074]}
+      - name: Magazine
+        guid: 9e0b0121-0000-4000-8000-00000000001a
+        transform: {location: [0, -0.014, -0.186]}
+        children:
+          - name: GripMagazine
+            guid: 9e0b0121-0000-4000-8000-00000000001b
+            transform: {location: [0, -0.004, 0], rotation: [-1.570796, 0, 1.570796]}
+      - name: Chamber
+        guid: 9e0b0121-0000-4000-8000-00000000001c
+        transform: {location: [0, 0.032, -0.227]}
+      - name: Port
+        guid: 9e0b0121-0000-4000-8000-00000000001d
+        transform: {location: [0.0165, 0.034, -0.188]}
+      - name: Muzzle
+        guid: 9e0b0121-0000-4000-8000-00000000001e
+        transform: {location: [0, 0.032, -0.697]}
+        components:
+          - {type: air-gun3d, props: {range: 300}}
+      - name: GripRight
+        guid: 9e0b0121-0000-4000-8000-00000000001f
+        transform: {location: [0, -0.026, -0.002], rotation: [-0.72, 0, 0]}

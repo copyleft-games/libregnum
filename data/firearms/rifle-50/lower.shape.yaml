@@ -1,0 +1,87 @@
+# lower.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The lower receiver.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  smooth: 0.3
+  children:
+    - type: union
+      smooth: 1.5
+      children:
+        - type: union
+          smooth: 0.8
+          children:
+            - type: union
+              smooth: 1.5
+              children:
+                - type: union
+                  children:
+                    - type: intersect
+                      smooth: 1.2
+                      children:
+                        - {type: box, size: [50.8, 43.75, 871], location: [0, 27.875, -173.5]}
+                        - type: intersect
+                          smooth: 2.5
+                          children:
+                            - {type: box, size: [50.8, 43.75, 871], location: [0, 27.875, -173.5]}
+                            - {type: plane, normal: [0, 0, -1], offset: 605}
+                            - {type: plane, normal: [0, -0.9454, -0.326], offset: 168.8632}
+                            - {type: plane, normal: [0, -0.9995, -0.0318], offset: -1.6552}
+                            - {type: plane, normal: [0, -1, 0], offset: -10}
+                            - {type: plane, normal: [0, -1, 0], offset: -10}
+                            - {type: plane, normal: [0, 0, 1], offset: 258}
+                            - {type: plane, normal: [0, 1, 0], offset: 45.75}
+                    - type: intersect
+                      smooth: 1.2
+                      children:
+                        - {type: box, size: [50.8, 40, 154], location: [0, 8, 185]}
+                        - type: intersect
+                          smooth: 4
+                          children:
+                            - {type: box, size: [50.8, 40, 154], location: [0, 8, 185]}
+                            - {type: plane, normal: [0, 0, -1], offset: -112}
+                            - {type: plane, normal: [0, -0.9778, -0.2095], offset: -33.2453}
+                            - {type: plane, normal: [0, -1, 0], offset: 8}
+                            - {type: plane, normal: [0, 0, 1], offset: 258}
+                            - {type: plane, normal: [0, 1, 0], offset: 24}
+                - type: intersect
+                  smooth: 1
+                  children:
+                    - {type: box, size: [47, 29, 178], location: [0, 9.5, -173]}
+                    - type: intersect
+                      smooth: 1.6
+                      children:
+                        - {type: box, size: [47, 29, 178], location: [0, 9.5, -173]}
+                        - {type: plane, normal: [0, 0, -1], offset: 258}
+                        - {type: plane, normal: [0, -0.7071, -0.7071], offset: 181.0193}
+                        - {type: plane, normal: [0, -1, 0], offset: 1}
+                        - {type: plane, normal: [0, -0.7071, 0.7071], offset: -67.8823}
+                        - {type: plane, normal: [0, -0.2822, 0.9594], offset: -90.0675}
+                        - {type: plane, normal: [0, 1, 0], offset: 20}
+            - type: mirror
+              axis: x
+              children:
+                - {type: cylinder, radius: 8, height: 3.6, round: 0.8, location: [25.2, 35, -588], rotation: [0, 0, 1.5708]}
+                - {type: cylinder, radius: 8, height: 3.6, round: 0.8, location: [25.2, 32, -276], rotation: [0, 0, 1.5708]}
+                - {type: cylinder, radius: 8, height: 3.6, round: 0.8, location: [25.2, 33, 236], rotation: [0, 0, 1.5708]}
+        - type: mirror
+          axis: x
+          children:
+            - type: union
+              children:
+                - {type: capsule, from: [24.8, 31, -540], to: [24.8, 31, -290], radius: 2.4}
+                - {type: capsule, from: [24.8, 26, 40], to: [24.8, 26, 205], radius: 2.4}
+    - type: intersect
+      children:
+        - {type: box, size: [44.8, 55, 857], round: 1, location: [0, 52.5, -173.5]}
+        - {type: plane, normal: [0, 0, -1], offset: 600}
+    - {type: box, size: [44.8, 67, 294], round: 1, location: [0, 46.5, -409]}
+    - {type: box, size: [44.8, 67, 347], round: 1, location: [0, 46.5, 81.5]}
+    - {type: box, size: [38.8, 120, 152.4], round: 1.5, location: [0, 20, -176]}
+    - {type: box, size: [7.6, 45, 23], location: [0, 17.5, -52.5]}
+    - {type: box, size: [44.8, 34.5, 105], round: 1, location: [0, 12.75, 202.5]}

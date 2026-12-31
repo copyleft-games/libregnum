@@ -1,0 +1,32 @@
+# charging-handle.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The handle on the carrier.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  smooth: 1
+  children:
+    - {type: cylinder, radius: 5.2, height: 23, round: 0.5, location: [28.5, 74, -92], rotation: [0, 0, 1.5708]}
+    - type: subtract
+      children:
+        - {type: cylinder, radius: 9.2, height: 26, round: 2.4, location: [49, 74, -92], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 83.7, -92], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 82.9616, -88.288], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 80.8589, -85.1411], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 77.712, -83.0384], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 74, -82.3], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 70.288, -83.0384], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 67.1411, -85.1411], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 65.0384, -88.288], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 64.3, -92], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 65.0384, -95.712], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 67.1411, -98.8589], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 70.288, -100.9616], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 74, -101.7], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 77.712, -100.9616], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 80.8589, -98.8589], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.3, height: 40, location: [50, 82.9616, -95.712], rotation: [0, 0, 1.5708]}

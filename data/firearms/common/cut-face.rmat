@@ -1,0 +1,12 @@
+# cut-face.rmat - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Where a teaching model is cut open.
+version: 1
+name: cut-face
+base_color: [0.36, 0.14, 0.09, 1]
+metallic: 0
+roughness: 0.55
+porosity: 0

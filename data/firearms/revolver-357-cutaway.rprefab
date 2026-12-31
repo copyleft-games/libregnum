@@ -1,0 +1,153 @@
+# revolver-357-cutaway.rprefab - written by data/firearms/make-revolver-357.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The same revolver with its right half cut away, as in teaching.
+#
+# Nodes:
+#   Revolver357Cutaway
+#       Frame
+#           FrameFace
+#           Grip
+#               GripFace
+#           Checkering
+#           RearSight
+#           Latch
+#           GripScrewLeft
+#           Lockwork
+#           Mainspring
+#       Barrel
+#           BarrelFace
+#           FrontSight
+#           FrontInsert
+#       Crane
+#           Drum
+#               DrumFace
+#               EjectorRod
+#           Magazine
+#               GripMagazine
+#       Hammer
+#           GripSlide
+#       Trigger
+#           TriggerPoint
+#       Chamber
+#       Port
+#       Muzzle
+#       GripRight
+#       GripLeft
+type: prefab
+name: revolver-357-cutaway
+nodes:
+  - name: Revolver357Cutaway
+    guid: 9e0b0359-0000-4000-8000-000000000001
+    components:
+      - {type: firearm3d, props: {firearm: revolver-357}}
+    children:
+      - name: Frame
+        guid: 9e0b0359-0000-4000-8000-000000000002
+        visual: {kind: mesh_asset, asset: firearms/revolver-357/frame-cut.mesh.yaml, material: firearms/common/stainless.rmat}
+        children:
+          - name: FrameFace
+            guid: 9e0b0359-0000-4000-8000-000000000003
+            visual: {kind: mesh_asset, asset: firearms/revolver-357/frame-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Grip
+            guid: 9e0b0359-0000-4000-8000-000000000004
+            transform: {location: [0, -0.046, 0.006], rotation: [-0.541052, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/revolver-357/grip-cut.mesh.yaml, material: firearms/common/walnut.rmat}
+            children:
+              - name: GripFace
+                guid: 9e0b0359-0000-4000-8000-000000000005
+                visual: {kind: mesh_asset, asset: firearms/revolver-357/grip-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Checkering
+            guid: 9e0b0359-0000-4000-8000-000000000006
+            transform: {location: [0, -0.046, 0.006], rotation: [-0.541052, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/revolver-357/grip-checkered-cut.mesh.yaml, material: firearms/common/walnut-checkered.rmat}
+          - name: RearSight
+            guid: 9e0b0359-0000-4000-8000-000000000007
+            visual: {kind: mesh_asset, asset: firearms/revolver-357/rear-sight-cut.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: Latch
+            guid: 9e0b0359-0000-4000-8000-000000000008
+            visual: {kind: mesh_asset, asset: firearms/revolver-357/latch.mesh.yaml, material: firearms/common/stainless.rmat}
+          - name: GripScrewLeft
+            guid: 9e0b0359-0000-4000-8000-000000000009
+            transform: {location: [-0.0146, -0.046, 0.008], rotation: [0, 3.141593, 0]}
+            visual: {kind: mesh_asset, asset: firearms/revolver-357/grip-screw.mesh.yaml, material: firearms/common/stainless.rmat}
+          - name: Lockwork
+            guid: 9e0b0359-0000-4000-8000-00000000000a
+            visual: {kind: mesh_asset, asset: firearms/revolver-357/lockwork.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: Mainspring
+            guid: 9e0b0359-0000-4000-8000-00000000000b
+            visual: {kind: mesh_asset, asset: firearms/revolver-357/mainspring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Barrel
+        guid: 9e0b0359-0000-4000-8000-00000000000c
+        transform: {location: [0, 0.04, -0.173]}
+        visual: {kind: mesh_asset, asset: firearms/revolver-357/barrel-cut.mesh.yaml, material: firearms/common/stainless.rmat}
+        children:
+          - name: BarrelFace
+            guid: 9e0b0359-0000-4000-8000-00000000000d
+            visual: {kind: mesh_asset, asset: firearms/revolver-357/barrel-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: FrontSight
+            guid: 9e0b0359-0000-4000-8000-00000000000e
+            transform: {location: [0, -0.04, 0.173]}
+            visual: {kind: mesh_asset, asset: firearms/revolver-357/front-sight-cut.mesh.yaml, material: firearms/common/stainless.rmat}
+          - name: FrontInsert
+            guid: 9e0b0359-0000-4000-8000-00000000000f
+            transform: {location: [0, -0.04, 0.173]}
+            visual: {kind: mesh_asset, asset: firearms/revolver-357/front-insert.mesh.yaml, material: firearms/common/sight-red.rmat}
+      - name: Crane
+        guid: 9e0b0359-0000-4000-8000-000000000010
+        transform: {location: [-0.0032, 0.0032, -0.082]}
+        visual: {kind: mesh_asset, asset: firearms/revolver-357/crane.mesh.yaml, material: firearms/common/stainless.rmat}
+        children:
+          - name: Drum
+            guid: 9e0b0359-0000-4000-8000-000000000011
+            transform: {location: [0.0032, 0.0241, 0.052]}
+            visual: {kind: mesh_asset, asset: firearms/revolver-357/drum-cut.mesh.yaml, material: firearms/common/stainless.rmat}
+            children:
+              - name: DrumFace
+                guid: 9e0b0359-0000-4000-8000-000000000012
+                visual: {kind: mesh_asset, asset: firearms/revolver-357/drum-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+              - name: EjectorRod
+                guid: 9e0b0359-0000-4000-8000-000000000013
+                visual: {kind: mesh_asset, asset: firearms/revolver-357/ejector.mesh.yaml, material: firearms/common/stainless.rmat}
+          - name: Magazine
+            guid: 9e0b0359-0000-4000-8000-000000000014
+            transform: {location: [0.0032, 0.0241, 0.052]}
+            children:
+              - name: GripMagazine
+                guid: 9e0b0359-0000-4000-8000-000000000015
+                transform: {location: [0, 0, 0.006], rotation: [1.570796, 0, 0]}
+      - name: Hammer
+        guid: 9e0b0359-0000-4000-8000-000000000016
+        transform: {location: [0, 0.011, -0.013]}
+        visual: {kind: mesh_asset, asset: firearms/revolver-357/hammer.mesh.yaml, material: firearms/common/magazine-steel.rmat}
+        children:
+          - name: GripSlide
+            guid: 9e0b0359-0000-4000-8000-000000000017
+            transform: {location: [0, 0.039, 0.014]}
+      - name: Trigger
+        guid: 9e0b0359-0000-4000-8000-000000000018
+        transform: {location: [0, 0.004, -0.046]}
+        visual: {kind: mesh_asset, asset: firearms/revolver-357/trigger.mesh.yaml, material: firearms/common/magazine-steel.rmat}
+        children:
+          - name: TriggerPoint
+            guid: 9e0b0359-0000-4000-8000-000000000019
+            transform: {location: [0, -0.014, -0.0136]}
+      - name: Chamber
+        guid: 9e0b0359-0000-4000-8000-00000000001a
+        transform: {location: [0, 0.04, -0.03]}
+      - name: Port
+        guid: 9e0b0359-0000-4000-8000-00000000001b
+        transform: {location: [-0.014, 0.0273, -0.03]}
+      - name: Muzzle
+        guid: 9e0b0359-0000-4000-8000-00000000001c
+        transform: {location: [0, 0.04, -0.173]}
+        components:
+          - {type: air-gun3d, props: {range: 900}}
+      - name: GripRight
+        guid: 9e0b0359-0000-4000-8000-00000000001d
+        transform: {location: [0, -0.032, 0.014], rotation: [-0.541052, 0, 0]}
+      - name: GripLeft
+        guid: 9e0b0359-0000-4000-8000-00000000001e
+        transform: {location: [-0.003, -0.04, 0.009], rotation: [-0.3493, -0.4453, 0.1556]}

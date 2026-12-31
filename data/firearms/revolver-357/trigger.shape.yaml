@@ -1,0 +1,43 @@
+# trigger.shape.yaml - written by data/firearms/make-revolver-357.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Trigger.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -4, 46]
+  children:
+    - type: subtract
+      children:
+        - type: subtract
+          smooth: 0.9
+          children:
+            - type: intersect
+              smooth: 1
+              children:
+                - {type: box, size: [7.8, 37.2, 31], location: [0, -6.2, -52.5]}
+                - type: intersect
+                  smooth: 1.6
+                  children:
+                    - {type: box, size: [7.8, 37.2, 31], location: [0, -6.2, -52.5]}
+                    - {type: plane, normal: [0, 0.1476, -0.989], offset: 60.5531}
+                    - {type: plane, normal: [0, 0.9085, -0.4179], offset: 26.855}
+                    - {type: plane, normal: [0, 0.7507, 0.6606], offset: -24.0829}
+                    - {type: plane, normal: [0, -0.3511, 0.9363], offset: -39.794}
+                    - {type: plane, normal: [0, -0.6217, 0.7833], offset: -31.9781}
+                    - {type: plane, normal: [0, -0.7894, 0.6139], offset: -20.0495}
+                    - {type: plane, normal: [0, -1, 0], offset: 20.8}
+                    - {type: plane, normal: [0, -0.5369, -0.8437], offset: 63.9802}
+            - {type: cylinder, radius: 14, height: 120, location: [0, -8.6, -73.4], rotation: [0, 0, 1.5708]}
+            - {type: cylinder, radius: 13, height: 120, location: [0, -19.2, -40.4], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.8, height: 10, location: [0, 4, -46], rotation: [0, 0, 1.5708]}
+        - {type: box, size: [0.42, 14, 0.42], location: [-2.4, -10, -59.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.42, 14, 0.42], location: [-1.6, -10, -59.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.42, 14, 0.42], location: [-0.8, -10, -59.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.42, 14, 0.42], location: [0, -10, -59.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.42, 14, 0.42], location: [0.8, -10, -59.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.42, 14, 0.42], location: [1.6, -10, -59.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.42, 14, 0.42], location: [2.4, -10, -59.4], rotation: [0, 0.7854, 0]}

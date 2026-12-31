@@ -1,0 +1,12 @@
+# slab.rmat - the slab of the shooting range
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its pictures are baked from slab.texture.yaml:
+#   lrgeditorctl texture bake firearms/stage/slab.texture.yaml OUT name=slab size=512 --wait
+version: 1
+name: range-slab
+metallic: 1
+roughness: 1
+textures: {albedo: slab-albedo.png, normal: slab-normal.png, orm: slab-orm.png}

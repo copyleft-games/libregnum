@@ -1,0 +1,102 @@
+#+title: Heat, dirt and wear
+#+description: LrgBarrelHeat and LrgFirearmDirt: how hot a barrel gets, when a cartridge goes off by itself, and what soot, sand and water do
+#+authors: Zach Podbielniak
+#+categories: libregnum firearm
+#+created: 2026-12-31T02:00:00-05:00
+#+updated: 2026-12-31T02:00:00-05:00
+#+version: 0.52
+
+* Heat, dirt and wear
+:PROPERTIES:
+:CUSTOM_ID: firearm-barrel
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Firearms]]* > Barrels
+#+end_quote
+
+Two plain values beside an [[file:action.org][action]]: how hot the barrel is, in six rings from the bore outwards, and how dirty the gun is, in kilograms.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: firearm-barrel-start
+:END:
+#+begin_src c
+/* after each shot, and then every step */
+static void
+warm_up (LrgAction           *action,
+         const LrgBarrelSpec *barrel,
+         LrgBarrelHeat       *heat,
+         LrgFirearmDirt      *dirt,
+         gboolean             fired,
+         gdouble              seconds)
+{
+	const LrgBarrelAir air = { 293.15, 0.0, 0.0 };
+	LrgCartridgeSpec   round;
+	LrgActionSpec      parts;
+	LrgActionState     state;
+	LrgInteriorShot    shot;
+
+	lrg_action_get_spec (action, &parts);
+	lrg_cartridge_get_spec (lrg_action_get_cartridge (action), &round);
+	if (fired && lrg_action_get_shot (action, &shot))
+	{
+		lrg_barrel_heat_fire (heat, barrel, &shot);
+		lrg_firearm_dirt_fire (dirt, &parts, &round, &shot);
+	}
+	lrg_barrel_heat_step (heat, barrel, &air, seconds);
+	lrg_action_state_init (&state);
+	lrg_firearm_dirt_get_state (dirt, heat, &parts, &round, &state);
+	lrg_action_set_state (action, &state);
+}
+#+end_src
+
+** Heat
+:PROPERTIES:
+:CUSTOM_ID: firearm-barrel-heat
+:END:
+A carbine barrel of 0.7 kg, 800 rounds a minute with 4 s for each new magazine:
+
+| Rounds | Outside | |
+|--------+---------+--|
+| 30 | 90 °C | too hot to hold |
+| 60 | 160 °C | =lrg_barrel_heat_get_cook_off()=: minutes |
+| 150 | 340 °C | a cartridge in the chamber goes off at once |
+| 540 | 770 °C | red, and shot out; the army's carbines failed at 740 °C |
+
+- =lrg_barrel_heat_get_spread()= and =_get_bend()=: groups open and climb.
+- =LrgBarrelAir=: wind cools, water cools most.
+- =lrg_barrel_heat_step()= returns the watts that go into the air, for heat shimmer.
+
+** Dirt
+:PROPERTIES:
+:CUSTOM_ID: firearm-barrel-dirt
+:END:
+| Field | Comes from | Does |
+|-------+------------+------|
+| =carbon= | each shot, three times as much in a gas gun | drag, cases stick |
+| =copper= | jackets | bullets rub |
+| =sand= | the game: a fall, a storm | the worst: 2 g stop a rifle |
+| =mud= | the game | drag, and a blocked barrel |
+| =water= | the game: under water | a blocked barrel until it dries |
+| =oil= | burns away | without it soot rubs twice as much |
+
+A rifle with a gas action begins to fail after some 1000 rounds without cleaning. =lrg_firearm_dirt_clean()= takes a share of it out.
+
+** Laws, and what is guessed
+:PROPERTIES:
+:CUSTOM_ID: firearm-barrel-laws
+:END:
+- Heat goes through rings of steel by conduction, and away by still air, wind (Hilpert) and rays. The ends and the steel round the chamber are not in it, so a real one is a little cooler.
+- Cook-off: 10 s at 230 °C, some minutes at 180; an estimate after army tests. Never less than 1.5 s, for the case has to get warm first; estimated from its heat capacity and the area that touches.
+- Spread, bend, wear and all that dirt does are guesses, set to when guns are known to fail.
+
+** More functions
+:PROPERTIES:
+:CUSTOM_ID: firearm-barrel-functions
+:END:
+| Function | |
+|----------+-|
+| =lrg_barrel_heat_init()= | a new barrel, as warm as the air |
+| =lrg_barrel_heat_get_bend()= | radians that it shoots higher than cold |
+| =lrg_firearm_dirt_init()= | clean and oiled |
+| =lrg_firearm_dirt_step()= | water dries, and mud with it |

@@ -1,0 +1,63 @@
+# trigger-guard-face.shape.yaml - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Floor plate and trigger guard. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      children:
+        - type: union
+          smooth: 3
+          children:
+            - type: intersect
+              children:
+                - type: union
+                  smooth: 1
+                  children:
+                    - type: intersect
+                      smooth: 1
+                      children:
+                        - {type: box, size: [27.2, 4.5, 209], round: 0.6, location: [0, -19.75, -138.5]}
+                        - {type: cylinder, radius: 40, height: 60, location: [0, -30, -206]}
+                    - {type: intersect, children: [{type: box, size: [27.2, 4.5, 115], round: 0.6, location: [0, -19.75, -157.5]}]}
+                    - {type: box, size: [15.2, 4.5, 68], round: 0.6, location: [0, -19.75, -76]}
+                - {type: union, smooth: 3, children: [{type: plane, normal: [0, 0, 1], offset: -104}, {type: plane, normal: [1, 0, 0], offset: 7.6}]}
+                - {type: union, smooth: 3, children: [{type: plane, normal: [0, 0, 1], offset: -104}, {type: plane, normal: [-1, 0, 0], offset: 7.6}]}
+            - type: subtract
+              smooth: 1.2
+              children:
+                - type: intersect
+                  smooth: 1.4
+                  children:
+                    - {type: box, size: [13.2, 42.5, 89], location: [0, -34.25, -78.5]}
+                    - type: intersect
+                      smooth: 9
+                      children:
+                        - {type: box, size: [13.2, 42.5, 89], location: [0, -34.25, -78.5]}
+                        - {type: plane, normal: [0, -0.2957, -0.9553], offset: 118.7056}
+                        - {type: plane, normal: [0, -0.7071, -0.7071], offset: 106.4196}
+                        - {type: plane, normal: [0, -1, 0], offset: 51.5}
+                        - {type: plane, normal: [0, -0.7727, 0.6347], offset: 4.25}
+                        - {type: plane, normal: [0, -0.1713, 0.9852], offset: -34.5252}
+                        - {type: plane, normal: [0, 1, 0], offset: -17}
+                - type: intersect
+                  children:
+                    - {type: box, size: [120, 34.6, 70], location: [0, -35.1, -80]}
+                    - type: intersect
+                      smooth: 8
+                      children:
+                        - {type: box, size: [120, 34.6, 70], location: [0, -35.1, -80]}
+                        - {type: plane, normal: [0, -0.2676, -0.9635], offset: 112.7851}
+                        - {type: plane, normal: [0, -0.7105, -0.7037], offset: 101.944}
+                        - {type: plane, normal: [0, -1, 0], offset: 48.4}
+                        - {type: plane, normal: [0, -0.7311, 0.6823], offset: -4.1914}
+                        - {type: plane, normal: [0, 0, 1], offset: -49}
+                        - {type: plane, normal: [0, 1, 0], offset: -21.8}
+        - {type: box, size: [24.4, 60, 78], round: 0.8, location: [0, -30, -174.5]}
+        - {type: box, size: [6.4, 30, 26], round: 0.5, location: [0, -15, -73]}
+    - {type: box, size: [1, 360, 1220], location: [0, -20, -290]}

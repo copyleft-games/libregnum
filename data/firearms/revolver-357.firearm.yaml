@@ -1,0 +1,23 @@
+# revolver-357.firearm.yaml - a double action revolver in .357 Magnum, for six
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weights and ways are those of common revolvers of middle size with a barrel of four inches.
+name: Revolver in .357 Magnum
+cartridge: 357-magnum
+sound: revolver-357
+action:
+  kind: revolver
+  capacity: 6
+# from the breech face: the drum is part of its length
+barrel: {length: 0.143, width: 0.0174, twist: 0.476, spread: 5.0e-4, free: 0.9}
+bullet: {curve: g1, coefficient: 0.206, length: 0.0175}
+handling: {mass: 1.2, above: 0.058, behind: 0.03, inertia: 0.0075, sight: 0.0198, zero: 25, hands: 2, stock: false}
+# strip is where a part lies when the gun is taken apart, step the order
+parts:
+  - {node: Hammer, motion: hammer, turn: [0.62, 0, 0]}
+  - {node: Trigger, motion: trigger, turn: [-0.36, 0, 0]}
+  - {node: Drum, motion: drum, turn: [0, 0, 6.283185]}
+  # the crane swings the drum out to the left while it is loaded
+  - {node: Crane, motion: magazine, turn: [0, 0, 1.5], strip: [-0.06, -0.03, -0.02], step: 1}

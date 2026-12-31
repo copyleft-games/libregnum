@@ -1,0 +1,42 @@
+# magazine-cut.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Magazine for ten rounds. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, 0, 176]
+  children:
+    - type: intersect
+      children:
+        - type: union
+          children:
+            - type: subtract
+              children:
+                - type: union
+                  smooth: 0.8
+                  children:
+                    - type: intersect
+                      children:
+                        - {type: box, size: [37.2, 126, 150], round: 2.6, location: [0, -7, -176]}
+                        - {type: plane, normal: [0, 1, 0], offset: 50}
+                    - type: mirror
+                      axis: x
+                      children:
+                        - {type: box, size: [2, 62, 11], round: 0.9, location: [18.6, -27, -226.5]}
+                        - {type: box, size: [2, 62, 11], round: 0.9, location: [18.6, -27, -193]}
+                        - {type: box, size: [2, 62, 11], round: 0.9, location: [18.6, -27, -159.5]}
+                        - {type: box, size: [2, 62, 11], round: 0.9, location: [18.6, -27, -126]}
+                - {type: box, size: [34.4, 127, 147.2], round: 1.6, location: [0, -4.5, -176]}
+                - {type: box, size: [300, 68, 35], round: 3, location: [0, 56, -234.5]}
+            - type: subtract
+              children:
+                - {type: box, size: [36.8, 9, 111.6], round: 2, location: [0, 48.5, -157.2]}
+                - {type: box, size: [19.2, 90, 155], location: [0, 45, -173.5]}
+                - {type: box, size: [34, 51.6, 148], round: 1, location: [0, 25.8, -177]}
+            - {type: box, size: [40.8, 7.2, 153.2], round: 1.6, location: [0, -71.4, -176]}
+            - {type: box, size: [14, 6, 4], round: 0.8, location: [0, 3, -100]}
+        - {type: plane, normal: [1, 0, 0], offset: -0.5}

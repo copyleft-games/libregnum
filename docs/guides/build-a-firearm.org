@@ -1,0 +1,122 @@
+#+title: A gun of your own
+#+description: From two boxes that shoot to a model whose parts move, that somebody holds and that can be taken apart
+#+authors: Zach Podbielniak
+#+categories: libregnum guides firearm
+#+created: 2026-12-31T08:00:00-05:00
+#+updated: 2026-12-31T08:00:00-05:00
+#+version: 0.52
+
+* A gun of your own
+:PROPERTIES:
+:CUSTOM_ID: guide-gun
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > A gun of your own
+#+end_quote
+
+Seven guns come with the engine, in =data/firearms/=. This is how to add one to your game: numbers in a file, a model, and names that join them. Everything here is game data: weights, ways and forces that make a model move and sound right. Both files below are read and fired by =/firearm/guide= in =tests/test-firearm-level.c=.
+
+** 1. The numbers
+:PROPERTIES:
+:CUSTOM_ID: guide-gun-numbers
+:END:
+A carbine in 9 mm whose case pushes the bolt back. Save it as =firearms/carbine.firearm.yaml= in your project:
+
+#+begin_src yaml
+name: Carbine in 9 mm
+cartridge: 9x19
+sound: pistol-9mm
+action: {kind: blowback, moving: 0.62, travel: 0.09, spring: 260, preload: 25, capacity: 20, full-auto: false}
+barrel: {length: 0.40, width: 0.018, twist: 0.25, spread: 6.0e-4}
+handling: {mass: 2.6, above: 0.04, behind: 0.16, inertia: 0.12, sight: 0.05, zero: 50, stock: true}
+parts:
+  - {node: Bolt, motion: slide, move: [0, 0, 0.09], strip: [0, 0.08, 0.14], step: 2}
+  - {node: Trigger, motion: trigger, turn: [-0.2, 0, 0]}
+  - {node: Magazine, motion: magazine, move: [0, -0.18, 0], strip: [0, -0.18, 0], step: 1}
+#+end_src
+
+Start with the =kind= and leave out what you do not know: each kind has the numbers of a common gun. All keys with their units are in [[file:../modules/firearm/firearm.org::#firearm-file-keys][the file]].
+
+** 2. Something to look at
+:PROPERTIES:
+:CUSTOM_ID: guide-gun-model
+:END:
+The gun is an entity with =firearm3d=, looks along *-Z*, and has its origin where the hand holds it. Below it are entities with the names that the file says. Boxes will do at first:
+
+#+begin_src yaml
+type: level
+name: carbine
+materials: {trajectory: true}
+nodes:
+  - name: Carbine
+    transform: {location: [0, 1.4, 0]}
+    components:
+      - {type: firearm3d, props: {firearm: firearms/carbine.firearm.yaml}}
+    children:
+      - name: Receiver
+        transform: {location: [0, 0.04, -0.10]}
+        visual: {kind: primitive, primitive: cube, params: {size_x: 0.04, size_y: 0.05, size_z: 0.30}}
+      - name: Bolt
+        transform: {location: [0.02, 0.05, -0.12]}
+        visual: {kind: primitive, primitive: cube, params: {size_x: 0.02, size_y: 0.02, size_z: 0.08}}
+      - name: Trigger
+        transform: {location: [0, 0, -0.05]}
+      - name: Magazine
+        transform: {location: [0, -0.06, -0.16]}
+        visual: {kind: primitive, primitive: cube, params: {size_x: 0.025, size_y: 0.16, size_z: 0.03}}
+      - name: Chamber
+        transform: {location: [0, 0.05, -0.16]}
+      - name: Port
+        transform: {location: [0.02, 0.055, -0.14]}
+      - name: GripRight
+        transform: {location: [0, -0.03, 0]}
+      - name: GripLeft
+        transform: {location: [0, 0.01, -0.32]}
+      - name: Muzzle
+        transform: {location: [0, 0.05, -0.56]}
+        components:
+          - {type: air-gun3d, props: {range: 400}}
+#+end_src
+
+| Entity | What it is for |
+|--------+----------------|
+| =Muzzle= with an =air-gun3d= | sound, flame, holes and bullets; without it the parts move and nothing comes out |
+| =Chamber= | the breech face: cartridges are drawn from there on. Without it: as far behind the muzzle as the barrel is long |
+| =Port= | where cases leave |
+| =GripRight=, =GripLeft= | where [[file:../modules/firearm/shooter.org::#firearm-shooter-grips][hands go]] |
+
+Then put meshes in the place of the boxes, one for each part that moves on its own. The slide of a pistol and its sights are one part; barrel and slide are two.
+
+** 3. Let it move
+:PROPERTIES:
+:CUSTOM_ID: guide-gun-moves
+:END:
+- =move= is how far a part goes for *all* of its =motion=. For =slide= that is =travel=, or your bolt is somewhere else than the action thinks.
+- =turn= is about the origin of the part, so that has to be on its pin.
+- One mass can move several parts: each coil of a spring with a little less than the one before it makes a spring that closes up.
+- =strip= and =step= say where a part lies when the gun is [[file:../modules/firearm/firearm.org::#firearm-file-clean][taken apart]], and what comes off first.
+
+Look at it slowly: the bench of the editor's [[file:../editor/firearms.org][panel Firearms]] fires it, and =lrgeditorctl firearm problems= names parts that the model does not have.
+
+** 4. Does it work?
+:PROPERTIES:
+:CUSTOM_ID: guide-gun-works
+:END:
+Nothing is set to work or to jam: that follows from your numbers.
+
+| What you see | What to change |
+|--------------+----------------|
+| the case stands in the port, or stays in | the slide comes back too slowly: less =spring= or =moving= |
+| it stops with a cartridge half way | it has too little left to push it in: more =spring= |
+| it fires twice as fast as it should | the bolt is too light: more =moving= |
+| =/action: ...= when it is loaded | the way does not fit the cartridge: =ejects= and =feeds= have to be longer than it is and shorter than =travel= |
+| it hits high or low | =sight= and =zero=; bullets rise to the line of sight and fall below it again |
+
+A cartridge of your own is a [[file:../modules/firearm/cartridge.org::#firearm-cartridge-files][file]] too, and a bullet [[file:../modules/firearm/cartridge.org::#firearm-cartridge-projectile][another]].
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: guide-gun-see-also
+:END:
+- [[file:shooting-range.org][A shooting range]]: somebody who holds it, and something to shoot at
+- [[file:../modules/firearm/index.org][Firearms]]

@@ -1,0 +1,29 @@
+# rifle-308.firearm.yaml - a bolt action rifle in 7.62x51 with a telescopic sight
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weights and ways are those of common hunting rifles with a barrel of 24 inches.
+name: Bolt action rifle in 7.62x51
+cartridge: 7.62x51
+sound: rifle-308
+action:
+  kind: bolt
+  moving: 0.35
+  travel: 0.088
+  ejects: 0.075
+  feeds: 0.080
+  capacity: 5
+  hand: 1.1
+# as wide as it is on average between receiver and muzzle; it touches no wood
+barrel: {length: 0.610, width: 0.0205, twist: 0.305, spread: 1.5e-4, free: 1}
+bullet: {curve: g7, coefficient: 0.200, length: 0.029}
+# the axis of the sight is 41 mm above that of the barrel
+handling: {mass: 3.9, above: 0.035, behind: 0.18, inertia: 0.24, sight: 0.041, zero: 100, hands: 2, stock: true, butt: 0.276}
+# strip is where a part lies when the gun is taken apart, step the order
+parts:
+  # the handle comes up first, then all of the bolt goes back
+  - {node: BoltTurn, motion: unlock, turn: [0, 0, 1.4]}
+  - {node: Bolt, motion: slide, move: [0, 0, 0.088], strip: [0, 0.03, 0.24], step: 2}
+  - {node: Trigger, motion: trigger, turn: [-0.12, 0, 0]}
+  - {node: Magazine, motion: magazine, move: [0, -0.12, 0], strip: [0, -0.11, 0], step: 1}

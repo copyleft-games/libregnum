@@ -16,6 +16,24 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.52.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-52-0
+:END:
+The second part of [[file:epics/boots-bullets-fire.org][Boots, Bullets and Fire]]: firearms. A level without a =firearm3d= is as it was.
+- *Cartridges* ([[file:modules/firearm/cartridge.org][page]]): =LrgCartridge= and =*.cartridge.yaml=: 9x19, .45 ACP, .357 Magnum, 5.56x45, 7.62x51, 12 gauge and .50 BMG. Pressure and speed follow from the charge and the length of the barrel.
+- *Projectiles* ([[file:modules/firearm/cartridge.org::#firearm-cartridge-projectile][page]]): =LrgProjectile= and =*.projectile.yaml=: mass, shape, drag, and the parts it is made of. .45 ACP as full metal jacket and hollow point, 5.56 mm with a tracer. =cartridge= of =firearm3d= loads a gun with another.
+- *Actions* ([[file:modules/firearm/action.org][page]]): =LrgAction= moves slide, bolt, barrel, hammer and drum as masses on springs: blowback, recoil, gas, bolt, pump and revolver. Seven kinds of jam follow from weak cartridges, dirt, heat and wear, each with what clears it.
+- *Barrels* ([[file:modules/firearm/barrel.org][page]]): heat through six rings of steel, cook-off, groups that open and climb, soot, copper, sand, mud, water, oil.
+- *Trajectories* ([[file:modules/firearm/trajectory.org][page]]): bullets take their time, with drag by G1 and G7, wind, drift by spin, and tracers.
+- *Guns in levels* ([[file:modules/firearm/firearm.org][page]]): =firearm3d= and =*.firearm.yaml=; seven unbranded guns in =data/firearms/=, whole and cut open.
+- *Shooters* ([[file:modules/firearm/shooter.org][page]]): =shooter3d= puts a gun in somebody's hands, with sights before the eye, the butt in the shoulder, a finger on the trigger, recoil and sway, and hands that change magazines and work bolts.
+- *Switches* ([[file:modules/firearm/systems.org][page]]): =trajectory=, =barrel-heat=, =fouling= and =handling=, each off until it is asked for, or all at once with =systems: simple=, =standard= or =full=.
+- *Suppressors, tracers and hot barrels* ([[file:modules/firearm/firearm.org::#firearm-file-component][page]]): =suppressor= of =firearm3d= in dB; tracers draw streaks, and a barrel above 517 °C glows.
+- *Cleaning* ([[file:modules/firearm/firearm.org::#firearm-file-clean][page]]): =lrg_firearm_component_clean()= takes a gun apart, piece by piece, and puts it together clean. A rod is seen when a bullet is stuck.
+- *In the editor* ([[file:editor/firearms.org][page]]): the panel Firearms with a bench, =lrgeditorctl firearm=, and =firearm_list=, =firearm_info=, =firearm_fire=, =firearm_give=, =firearm_problems= over MCP.
+- Demos: [[file:examples/brass.org][seven guns at work]], [[file:examples/dirty-gun.org][five jams and a hot barrel]]. Guides: [[file:guides/build-a-firearm.org][a gun of your own]], [[file:guides/shooting-range.org][a shooting range]].
+
 ** 0.51.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-51-0

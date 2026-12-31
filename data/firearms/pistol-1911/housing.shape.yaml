@@ -1,0 +1,44 @@
+# housing.shape.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Housing of the mainspring.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: intersect
+      smooth: 0.9
+      children:
+        - type: intersect
+          smooth: 6
+          children:
+            - type: intersect
+              smooth: 9
+              children:
+                - {type: box, size: [19.6, 125.5, 90], location: [0, -17.75, 5]}
+                - {type: plane, normal: [0, 0, -1], offset: 20.6}
+            - {type: plane, normal: [0, 0, 1], offset: 31}
+        - type: round
+          distance: -0.1
+          children:
+            - type: intersect
+              children:
+                - {type: box, size: [120, 61.5, 32], location: [0, -63.25, 33]}
+                - {type: plane, normal: [0, 0.0467, -0.9989], offset: -25.1781}
+                - {type: plane, normal: [0, -1, 0], offset: 90}
+                - {type: plane, normal: [0, 0, 1], offset: 45}
+                - {type: plane, normal: [0, 1, 0], offset: -36.5}
+    - {type: box, size: [0.75, 37, 0.75], location: [-6, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [-4.8, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [-3.6, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [-2.4, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [-1.2, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [0, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [1.2, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [2.4, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [3.6, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [4.8, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [6, -58.5, 31], rotation: [0, 0.7854, 0]}

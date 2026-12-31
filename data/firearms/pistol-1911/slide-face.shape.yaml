@@ -1,0 +1,90 @@
+# slide-face.shape.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The slide. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: union
+      children:
+        - type: subtract
+          smooth: 0.9
+          children:
+            - type: subtract
+              children:
+                - type: union
+                  smooth: 0.6
+                  children:
+                    - type: subtract
+                      smooth: 0.8
+                      children:
+                        - type: intersect
+                          smooth: 0.9
+                          children:
+                            - type: union
+                              children:
+                                - {type: cylinder, radius: 11.7, height: 194.8, location: [0, 32.4, -102.4], rotation: [1.5708, 0, 0]}
+                                - {type: box, size: [23.4, 17.4, 194.8], location: [0, 23.7, -102.4]}
+                            - {type: plane, normal: [0, 0, -1], offset: 195.8}
+                            - {type: plane, normal: [0, 0, 1], offset: -9}
+                            - {type: plane, normal: [0, -1, 0], offset: -20.06}
+                        - {type: box, size: [120, 24, 49.3], round: 3.5, location: [0, 12, -180.15]}
+                    - type: intersect
+                      smooth: 0.9
+                      children:
+                        - type: union
+                          children:
+                            - {type: cylinder, radius: 7.9, height: 45.8, location: [0, 17.8, -176.9], rotation: [1.5708, 0, 0]}
+                            - {type: box, size: [15.8, 9.2, 45.8], location: [0, 22.4, -176.9]}
+                        - {type: plane, normal: [0, 0, -1], offset: 195.8}
+                - {type: cylinder, radius: 8.9, height: 11.3, location: [0, 32, -191.15], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 8.8, height: 116.1, location: [0, 32, -127.95], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 6.45, height: 43.8, location: [0, 17.8, -174.9], rotation: [1.5708, 0, 0]}
+                - {type: box, size: [16.4, 28, 84.11], location: [0, 14, -111.955]}
+                - {type: box, size: [16.4, 24.6, 71], location: [0, 12.3, -35.5]}
+                - {type: box, size: [11.2, 25.4, 71], location: [0, 12.7, -35.5]}
+                - {type: box, size: [19.2, 2, 155], location: [0, 23, -77.5]}
+                - {type: box, size: [9.8, 14.6, 1.35], location: [0, 31.3, -8.675]}
+                - {type: box, size: [52, 6.2, 6.5], round: 0.5, location: [-34, 20.1, -131.25]}
+                - {type: cylinder, radius: 3.4, height: 52, location: [-34, 20, -92], rotation: [0, 0, 1.5708]}
+                - {type: box, size: [51, 5.2, 4.5], round: 0.5, location: [-34.5, 19.6, -26.75]}
+                - type: intersect
+                  children:
+                    - {type: cylinder, radius: 10.1, height: 5.2, location: [0, 32, -131.5], rotation: [1.5708, 0, 0]}
+                    - {type: plane, normal: [0, -1, 0], offset: -33.5}
+                - type: intersect
+                  children:
+                    - {type: cylinder, radius: 10.1, height: 5.2, location: [0, 32, -121.5], rotation: [1.5708, 0, 0]}
+                    - {type: plane, normal: [0, -1, 0], offset: -33.5}
+                - type: mirror
+                  axis: x
+                  children:
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -44.8], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -43.2], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -41.6], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -40], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -38.4], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -36.8], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -35.2], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -33.6], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -32], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -30.4], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -28.8], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -27.2], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -25.6], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -24], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -22.4], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -20.8], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -19.2], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -17.6], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -16], rotation: [0, 0.7854, 0]}
+                    - {type: box, size: [0.95, 22, 0.95], location: [11.75, 30, -14.4], rotation: [0, 0.7854, 0]}
+                - {type: cylinder, radius: 2.7, height: 59, location: [0, 32, -37.5], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 1.1, height: 5, location: [0, 32, -68.5], rotation: [1.5708, 0, 0]}
+            - {type: box, size: [62.5, 29.5, 47.6], round: 2.2, location: [28.75, 45.25, -93.2]}
+        - {type: box, size: [1.9, 3.8, 3.6], round: 0.4, location: [7.25, 31.7, -69.8]}
+    - {type: box, size: [1, 230, 340], location: [0, -25, -90]}

@@ -1,0 +1,48 @@
+# magazine-spring.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Spring of the magazine.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, 0, 176]
+  children:
+    - type: union
+      children:
+        - {type: capsule, from: [-10, 29, -240], to: [-10, 20.8, -112], radius: 1.1}
+        - {type: capsule, from: [10, 29, -240], to: [10, 20.8, -112], radius: 1.1}
+        - {type: capsule, from: [-10, 20.8, -112], to: [-10, 12.6, -240], radius: 1.1}
+        - {type: capsule, from: [10, 20.8, -112], to: [10, 12.6, -240], radius: 1.1}
+        - {type: capsule, from: [-10, 12.6, -240], to: [-10, 4.4, -112], radius: 1.1}
+        - {type: capsule, from: [10, 12.6, -240], to: [10, 4.4, -112], radius: 1.1}
+        - {type: capsule, from: [-10, 4.4, -112], to: [-10, -3.8, -240], radius: 1.1}
+        - {type: capsule, from: [10, 4.4, -112], to: [10, -3.8, -240], radius: 1.1}
+        - {type: capsule, from: [-10, -3.8, -240], to: [-10, -12, -112], radius: 1.1}
+        - {type: capsule, from: [10, -3.8, -240], to: [10, -12, -112], radius: 1.1}
+        - {type: capsule, from: [-10, -12, -112], to: [-10, -20.2, -240], radius: 1.1}
+        - {type: capsule, from: [10, -12, -112], to: [10, -20.2, -240], radius: 1.1}
+        - {type: capsule, from: [-10, -20.2, -240], to: [-10, -28.4, -112], radius: 1.1}
+        - {type: capsule, from: [10, -20.2, -240], to: [10, -28.4, -112], radius: 1.1}
+        - {type: capsule, from: [-10, -28.4, -112], to: [-10, -36.6, -240], radius: 1.1}
+        - {type: capsule, from: [10, -28.4, -112], to: [10, -36.6, -240], radius: 1.1}
+        - {type: capsule, from: [-10, -36.6, -240], to: [-10, -44.8, -112], radius: 1.1}
+        - {type: capsule, from: [10, -36.6, -240], to: [10, -44.8, -112], radius: 1.1}
+        - {type: capsule, from: [-10, -44.8, -112], to: [-10, -53, -240], radius: 1.1}
+        - {type: capsule, from: [10, -44.8, -112], to: [10, -53, -240], radius: 1.1}
+        - {type: capsule, from: [-10, -53, -240], to: [-10, -61.2, -112], radius: 1.1}
+        - {type: capsule, from: [10, -53, -240], to: [10, -61.2, -112], radius: 1.1}
+        - {type: capsule, from: [-10, 29, -240], to: [10, 29, -240], radius: 1.1}
+        - {type: capsule, from: [-10, 20.8, -112], to: [10, 20.8, -112], radius: 1.1}
+        - {type: capsule, from: [-10, 12.6, -240], to: [10, 12.6, -240], radius: 1.1}
+        - {type: capsule, from: [-10, 4.4, -112], to: [10, 4.4, -112], radius: 1.1}
+        - {type: capsule, from: [-10, -3.8, -240], to: [10, -3.8, -240], radius: 1.1}
+        - {type: capsule, from: [-10, -12, -112], to: [10, -12, -112], radius: 1.1}
+        - {type: capsule, from: [-10, -20.2, -240], to: [10, -20.2, -240], radius: 1.1}
+        - {type: capsule, from: [-10, -28.4, -112], to: [10, -28.4, -112], radius: 1.1}
+        - {type: capsule, from: [-10, -36.6, -240], to: [10, -36.6, -240], radius: 1.1}
+        - {type: capsule, from: [-10, -44.8, -112], to: [10, -44.8, -112], radius: 1.1}
+        - {type: capsule, from: [-10, -53, -240], to: [10, -53, -240], radius: 1.1}
+        - {type: capsule, from: [-10, -61.2, -112], to: [10, -61.2, -112], radius: 1.1}

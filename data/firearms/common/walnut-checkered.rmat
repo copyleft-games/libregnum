@@ -1,0 +1,12 @@
+# walnut-checkered.rmat - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its pictures are baked from walnut-checkered.texture.yaml.
+version: 1
+name: walnut-checkered
+metallic: 1
+roughness: 1
+porosity: 0.2
+textures: {albedo: walnut-checkered-albedo.png, normal: walnut-checkered-normal.png, orm: walnut-checkered-orm.png}

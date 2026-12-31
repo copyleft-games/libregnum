@@ -1,0 +1,12 @@
+# magazine-face.mesh.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See magazine-face.shape.yaml.
+shape: magazine-face.shape.yaml
+cell-size: 0.45
+sharp: true
+simplify: 0.03
+simplify-shading: 4
+scale: 0.001

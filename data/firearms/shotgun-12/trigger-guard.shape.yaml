@@ -1,0 +1,51 @@
+# trigger-guard.shape.yaml - written by data/firearms/make-shotgun-12.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Trigger plate and guard.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  smooth: 0.3
+  children:
+    - type: union
+      smooth: 3
+      children:
+        - type: subtract
+          children:
+            - {type: box, size: [18.8, 7.2, 95], round: 1.2, location: [0, -12.2, -91.5]}
+            - {type: box, size: [12, 13, 88], round: 0.6, location: [0, -6.5, -90]}
+        - type: subtract
+          smooth: 1.4
+          children:
+            - type: intersect
+              smooth: 1.6
+              children:
+                - {type: box, size: [13.6, 44, 90], location: [0, -29, -83]}
+                - type: intersect
+                  smooth: 9
+                  children:
+                    - {type: box, size: [13.6, 44, 90], location: [0, -29, -83]}
+                    - {type: plane, normal: [0, -0.3032, -0.9529], offset: 121.498}
+                    - {type: plane, normal: [0, -0.7071, -0.7071], offset: 106.066}
+                    - {type: plane, normal: [0, -1, 0], offset: 47}
+                    - {type: plane, normal: [0, -0.7372, 0.6757], offset: -4.5458}
+                    - {type: plane, normal: [0, -0.158, 0.9874], offset: -39.7346}
+                    - {type: plane, normal: [0, 1, 0], offset: -11}
+            - type: intersect
+              children:
+                - {type: box, size: [120, 35.6, 70.5], location: [0, -29.8, -84.25]}
+                - type: intersect
+                  smooth: 8
+                  children:
+                    - {type: box, size: [120, 35.6, 70.5], location: [0, -29.8, -84.25]}
+                    - {type: plane, normal: [0, -0.2559, -0.9667], offset: 115.7487}
+                    - {type: plane, normal: [0, -0.7495, -0.662], offset: 98.2185}
+                    - {type: plane, normal: [0, -1, 0], offset: 43.6}
+                    - {type: plane, normal: [0, -0.6775, 0.7355], offset: -14.5948}
+                    - {type: plane, normal: [0, 0, 1], offset: -53}
+                    - {type: plane, normal: [0, 1, 0], offset: -16}
+    - {type: box, size: [6.6, 30, 26], round: 0.5, location: [0, -15, -73]}
+    - {type: cylinder, radius: 3.6, height: 120, location: [0, -18, -48.6], rotation: [0, 0, 1.5708]}

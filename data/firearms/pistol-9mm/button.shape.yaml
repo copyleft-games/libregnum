@@ -1,0 +1,22 @@
+# button.shape.yaml - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Button of the magazine catch.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  children:
+    - {type: cylinder, radius: 3.9, height: 28.4, round: 0.7, location: [0, -8.0538, -55.3615], rotation: [0, 0, 1.5708]}
+    - {type: box, size: [0.6, 0.6, 12], location: [-14.3, -10.6538, -55.3615], rotation: [0, 0, 0.7854]}
+    - {type: box, size: [0.6, 0.6, 12], location: [-14.3, -9.3538, -55.3615], rotation: [0, 0, 0.7854]}
+    - {type: box, size: [0.6, 0.6, 12], location: [-14.3, -8.0538, -55.3615], rotation: [0, 0, 0.7854]}
+    - {type: box, size: [0.6, 0.6, 12], location: [-14.3, -6.7538, -55.3615], rotation: [0, 0, 0.7854]}
+    - {type: box, size: [0.6, 0.6, 12], location: [-14.3, -5.4538, -55.3615], rotation: [0, 0, 0.7854]}
+    - {type: box, size: [0.6, 0.6, 12], location: [14.3, -10.6538, -55.3615], rotation: [0, 0, 0.7854]}
+    - {type: box, size: [0.6, 0.6, 12], location: [14.3, -9.3538, -55.3615], rotation: [0, 0, 0.7854]}
+    - {type: box, size: [0.6, 0.6, 12], location: [14.3, -8.0538, -55.3615], rotation: [0, 0, 0.7854]}
+    - {type: box, size: [0.6, 0.6, 12], location: [14.3, -6.7538, -55.3615], rotation: [0, 0, 0.7854]}
+    - {type: box, size: [0.6, 0.6, 12], location: [14.3, -5.4538, -55.3615], rotation: [0, 0, 0.7854]}

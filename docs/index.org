@@ -197,6 +197,8 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:examples/corner-drift.org][Tight Turns and a Drift]]* - One car corners with grip, another one sideways, by pedals and wheel alone (0.46)
 - *[[file:examples/ground-look.org][Ruts, Heaps and Holes]]* - Wheels in sand, gravel, loam, clay, mud and snow, and pictures of what they leave (0.47)
 - *[[file:examples/hike.org][A Hike in Two Pairs of Shoes]]* - Gravel, mud, wet rock and snow in tennis shoes and in boots: prints, slips, falls and the sound of each step (0.51)
+- *[[file:examples/brass.org][Seven Guns at Work]]* - Slides, bolts, drums and brass of seven guns, in slow motion and cut open (0.52)
+- *[[file:examples/dirty-gun.org][Five Jams and a Hot Barrel]]* - What stops a gun, what clears it, a rifle in pieces, and groups that open with the heat (0.52)
 - *[[file:examples/offroad-run.org][Off the Road]]* - A 4x4 digs itself in on hard tires, and gets through mud and snow on soft ones (0.47)
 - *[[file:examples/bulldozer.org][A Bulldozer Cuts a Slot]]* - Three passes with a blade: a slot, a heap, and the force that it takes (0.47)
 - *[[file:examples/excavator.org][An Excavator Digs a Hole]]* - Four buckets by levers and oil; what is in the bucket weighs, shows and runs out (0.47)
@@ -340,6 +342,8 @@ User shaders are =.rshader= assets ([[file:modules/graphics/shader-asset.org][Lr
 - [[file:CHANGELOG.org][Changelog]] - Release notes
 - [[file:guides/editor-migration-0-8-1.org][Editor 0.8.1 Migration]] - Embeddings, settings, prefab instances and assets from the 0.8.0 editor
 - [[file:guides/footwear.org][Shoes that matter]] - People who leave prints, slip in the wrong shoes and are heard (0.51)
+- [[file:guides/build-a-firearm.org][A gun of your own]] - Numbers, a model, and names that join them (0.52)
+- [[file:guides/shooting-range.org][A shooting range]] - Somebody with a gun, a wall, and what of it to leave out (0.52)
 - [[file:guides/implementing-saveable.org][Implementing Saveable]] - Save/load support
 - [[file:guides/template-best-practices.org][Template Best Practices]] - Coordinate spaces, async resize, common pitfalls
 - [[file:guides/2d.org][2D games]] - Tileset assets, rule tiles, isometric/hexagonal maps, .rsprite frame animations, 2D lights with shadows

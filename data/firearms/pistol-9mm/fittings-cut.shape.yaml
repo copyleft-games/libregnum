@@ -1,0 +1,26 @@
+# fittings-cut.shape.yaml - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The plate at the rear end of the slide, left half.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - {type: box, size: [2.65, 4.8, 29], round: 0.5, location: [11.325, 28.6, -56.6]}
+            - {type: box, size: [47.95, 10, 1.2], round: 0.2, location: [36.025, 29, -50.4]}
+        - {type: box, size: [4.55, 4, 5.2], round: 0.5, location: [9.875, 28.6, -71.6]}
+        - type: subtract
+          children:
+            - {type: box, size: [17, 16.6, 1.18], round: 0.35, location: [0, 27.9, 3.89]}
+            - {type: cylinder, radius: 1.5, height: 1.5, location: [0, 27.6, 4.75], rotation: [1.5708, 0, 0]}
+            - {type: box, size: [13, 0.5, 0.5], location: [0, 21.6, 4.5], rotation: [0.7854, 0, 0]}
+            - {type: box, size: [13, 0.5, 0.5], location: [0, 22.8, 4.5], rotation: [0.7854, 0, 0]}
+            - {type: box, size: [13, 0.5, 0.5], location: [0, 24, 4.5], rotation: [0.7854, 0, 0]}
+    - {type: plane, normal: [1, 0, 0], offset: 0.5}

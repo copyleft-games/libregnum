@@ -1,0 +1,307 @@
+# handguard.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Handguard with slots and a rail.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: subtract
+      smooth: 0.5
+      children:
+        - type: union
+          smooth: 2
+          children:
+            - type: union
+              smooth: 2.5
+              children:
+                - {type: cylinder, radius: 21.6, height: 367, round: 0.9, location: [0, 48, -376.5], rotation: [1.5708, 0, 0]}
+                - {type: box, size: [16.8, 11.9, 366.2], round: 0.4, location: [0, 65.95, -376.1]}
+            - {type: box, size: [19, 9.6, 31.4], round: 1.6, location: [0, 28.2, -209.3]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 0.7854]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -510]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 0.7854]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -470]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 0.7854]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -430]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 0.7854]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -390]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 0.7854]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -350]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 0.7854]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -310]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 0.7854]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -270]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 0.7854]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -230]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 1.5708]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -530]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 1.5708]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -490]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 1.5708]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -450]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 1.5708]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -410]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 1.5708]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -370]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 1.5708]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -330]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 1.5708]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -290]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 1.5708]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -250]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 2.3562]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -510]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 2.3562]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -470]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 2.3562]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -430]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 2.3562]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -390]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 2.3562]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -350]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 2.3562]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -310]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 2.3562]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -270]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 2.3562]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -230]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.1416]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -530]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.1416]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -490]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.1416]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -450]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.1416]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -410]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.1416]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -370]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.1416]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -330]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.1416]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -290]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.1416]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -250]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.927]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -510]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.927]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -470]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.927]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -430]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.927]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -390]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.927]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -350]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.927]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -310]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.927]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -270]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 3.927]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -230]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 4.7124]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -530]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 4.7124]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -490]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 4.7124]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -450]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 4.7124]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -410]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 4.7124]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -370]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 4.7124]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -330]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 4.7124]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -290]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 4.7124]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -250]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 5.4978]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -510]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 5.4978]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -470]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 5.4978]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -430]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 5.4978]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -390]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 5.4978]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -350]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 5.4978]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -310]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 5.4978]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -270]}
+        - type: union
+          location: [0, 48, 0]
+          rotation: [0, 0, 5.4978]
+          children:
+            - {type: box, size: [7, 28, 31], round: 3.2, location: [0, 26, -230]}
+    - {type: cylinder, radius: 18.6, height: 369, location: [0, 48, -376.5], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 1.9, height: 11.8, location: [14.1, 26.4, -202], rotation: [0, 0, 1.5708]}
+    - {type: cylinder, radius: 1.9, height: 11.8, location: [14.1, 26.4, -217], rotation: [0, 0, 1.5708]}
+    - {type: cylinder, radius: 19.4, height: 2.2, location: [0, 48, -559.9], rotation: [1.5708, 0, 0]}

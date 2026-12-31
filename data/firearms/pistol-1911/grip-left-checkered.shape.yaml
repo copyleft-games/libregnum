@@ -1,0 +1,65 @@
+# grip-left-checkered.shape.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The checkered part of the panel.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: round
+      distance: -0.15
+      children:
+        - type: subtract
+          smooth: 0.8
+          children:
+            - type: intersect
+              smooth: 2.2
+              children:
+                - type: intersect
+                  children:
+                    - {type: box, size: [6.55, 105, 42.7], location: [-13.125, -29, 3.15]}
+                    - type: intersect
+                      smooth: 4
+                      children:
+                        - {type: box, size: [6.55, 105, 42.7], location: [-13.125, -29, 3.15]}
+                        - {type: plane, normal: [0, -1, 0], offset: 77.5}
+                        - {type: plane, normal: [0, 0, 1], offset: 20.5}
+                        - {type: plane, normal: [0, 0.5944, 0.8042], offset: 17.6744}
+                        - {type: plane, normal: [0, 0.9748, 0.2232], offset: 15.8381}
+                        - {type: plane, normal: [0, 0, -1], offset: 14.2}
+                - {type: cylinder, radius: 44, height: 200, location: [27.8, -30, 3]}
+            - {type: cylinder, radius: 5.6, height: 120, location: [0, -3.5, -15.2], rotation: [0, 0, 1.5708]}
+            - {type: cylinder, radius: 9, height: 120, location: [0, 4.2228, 35.5446], rotation: [0, 0, 1.5708]}
+    - type: subtract
+      children:
+        - type: intersect
+          children:
+            - {type: box, size: [47.6, 98.8, 37.1], location: [-36.2, -29.4, 3.15]}
+            - type: intersect
+              smooth: 3
+              children:
+                - {type: box, size: [47.6, 98.8, 37.1], location: [-36.2, -29.4, 3.15]}
+                - {type: plane, normal: [0, -1, 0], offset: 74.8}
+                - {type: plane, normal: [0, 0, 1], offset: 17.7}
+                - {type: plane, normal: [0, 0.5946, 0.804], offset: 14.8255}
+                - {type: plane, normal: [0, 0.9712, 0.2384], offset: 12.8212}
+                - {type: plane, normal: [0, 0, -1], offset: 11.4}
+        - type: intersect
+          children:
+            - {type: box, size: [120, 37, 27], location: [0, 8, 3]}
+            - {type: plane, normal: [0, -0.548, -0.8365], offset: 1.0528}
+            - {type: plane, normal: [0, -0.548, 0.8365], offset: 6.0716}
+            - {type: plane, normal: [0, 0.548, 0.8365], offset: 14.84}
+            - {type: plane, normal: [0, 0.548, -0.8365], offset: 9.8212}
+        - type: intersect
+          children:
+            - {type: box, size: [120, 37, 27], location: [0, -69.5, 3]}
+            - {type: plane, normal: [0, -0.548, -0.8365], offset: 43.5248}
+            - {type: plane, normal: [0, -0.548, 0.8365], offset: 48.5436}
+            - {type: plane, normal: [0, 0.548, 0.8365], offset: -27.6321}
+            - {type: plane, normal: [0, 0.548, -0.8365], offset: -32.6508}
+        - {type: cylinder, radius: 8, height: 120, location: [0, -3.5, -15.2], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 11.8, height: 120, location: [0, 4.2228, 35.5446], rotation: [0, 0, 1.5708]}

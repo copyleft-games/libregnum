@@ -1,0 +1,16 @@
+# buffer-tube-face.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The tube in the stock in which buffer and spring move. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      children:
+        - {type: cylinder, radius: 14.9, height: 252.5, round: 0.6, location: [0, 48, 135.75], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 13.2, height: 258, location: [0, 48, 129], rotation: [1.5708, 0, 0]}
+    - {type: box, size: [1, 320, 1030], location: [0, -30, -215]}

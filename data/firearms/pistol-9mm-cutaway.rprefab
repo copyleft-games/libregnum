@@ -1,0 +1,203 @@
+# pistol-9mm-cutaway.rprefab - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The same pistol with its right half cut away, as in teaching.
+#
+# Nodes:
+#   Pistol9mmCutaway
+#       Frame
+#           FrameFace
+#           GripField
+#           Rails
+#           Pins
+#           MagazineButton
+#           Takedown
+#           SpringGuide
+#           Lockwork
+#       Slide
+#           SlideFace
+#           Sights
+#           SightDots
+#           Fittings
+#           Port
+#           GripSlide
+#           Striker
+#           StrikerSpring
+#       Barrel
+#           Tilt
+#       Trigger
+#           TriggerBlade
+#           TriggerPoint
+#       Magazine
+#           MagazineFace
+#           MagazineFloor
+#               MagazineFloorFace
+#           Follower
+#           MagazineSpring
+#           GripMagazine
+#       SlideStop
+#       RecoilSpring
+#           Coil1
+#           Coil2
+#           Coil3
+#           Coil4
+#           Coil5
+#       Chamber
+#       Muzzle
+#       GripRight
+#       GripLeft
+type: prefab
+name: pistol-9mm-cutaway
+nodes:
+  - name: Pistol9mmCutaway
+    guid: 9e0b0902-0000-4000-8000-000000000001
+    components:
+      - {type: firearm3d, props: {firearm: pistol-9mm}}
+    children:
+      - name: Frame
+        guid: 9e0b0902-0000-4000-8000-000000000002
+        visual: {kind: mesh_asset, asset: firearms/pistol-9mm/frame-cut.mesh.yaml, material: firearms/common/gun-polymer.rmat}
+        children:
+          - name: FrameFace
+            guid: 9e0b0902-0000-4000-8000-000000000003
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/frame-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: GripField
+            guid: 9e0b0902-0000-4000-8000-000000000004
+            transform: {location: [0, -0.004, -0.0413], rotation: [-0.349066, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/grip-field-cut.mesh.yaml, material: firearms/common/gun-polymer-grip.rmat}
+          - name: Rails
+            guid: 9e0b0902-0000-4000-8000-000000000005
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/rails-cut.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: Pins
+            guid: 9e0b0902-0000-4000-8000-000000000006
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/pins-cut.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: MagazineButton
+            guid: 9e0b0902-0000-4000-8000-000000000007
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/button-cut.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: Takedown
+            guid: 9e0b0902-0000-4000-8000-000000000008
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/takedown.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: SpringGuide
+            guid: 9e0b0902-0000-4000-8000-000000000009
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/spring-guide.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: Lockwork
+            guid: 9e0b0902-0000-4000-8000-00000000000a
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/lockwork.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Slide
+        guid: 9e0b0902-0000-4000-8000-00000000000b
+        visual: {kind: mesh_asset, asset: firearms/pistol-9mm/slide-cut.mesh.yaml, material: firearms/common/nitrided.rmat}
+        children:
+          - name: SlideFace
+            guid: 9e0b0902-0000-4000-8000-00000000000c
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/slide-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Sights
+            guid: 9e0b0902-0000-4000-8000-00000000000d
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/sights-cut.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: SightDots
+            guid: 9e0b0902-0000-4000-8000-00000000000e
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/sight-dots-cut.mesh.yaml, material: firearms/common/sight-white.rmat}
+          - name: Fittings
+            guid: 9e0b0902-0000-4000-8000-00000000000f
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/fittings-cut.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: Port
+            guid: 9e0b0902-0000-4000-8000-000000000010
+            transform: {location: [0.01275, 0.032, -0.084]}
+          - name: GripSlide
+            guid: 9e0b0902-0000-4000-8000-000000000011
+            transform: {location: [0, 0.029, -0.013], rotation: [1.570796, 0, 0]}
+          - name: Striker
+            guid: 9e0b0902-0000-4000-8000-000000000012
+            transform: {location: [0, 0.029, -0.012]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/striker.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: StrikerSpring
+            guid: 9e0b0902-0000-4000-8000-000000000013
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/striker-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Barrel
+        guid: 9e0b0902-0000-4000-8000-000000000014
+        transform: {location: [0, 0.029, -0.072]}
+        children:
+          - name: Tilt
+            guid: 9e0b0902-0000-4000-8000-000000000015
+            transform: {location: [0, 0, -0.102]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/barrel.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Trigger
+        guid: 9e0b0902-0000-4000-8000-000000000016
+        transform: {location: [0, 0.01, -0.08]}
+        visual: {kind: mesh_asset, asset: firearms/pistol-9mm/trigger.mesh.yaml, material: firearms/common/gun-polymer.rmat}
+        children:
+          - name: TriggerBlade
+            guid: 9e0b0902-0000-4000-8000-000000000017
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/trigger-blade.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: TriggerPoint
+            guid: 9e0b0902-0000-4000-8000-000000000018
+            transform: {location: [0, -0.015, 0.0028]}
+      - name: Magazine
+        guid: 9e0b0902-0000-4000-8000-000000000019
+        transform: {location: [0, -0.004, -0.0413]}
+        visual: {kind: mesh_asset, asset: firearms/pistol-9mm/magazine-cut.mesh.yaml, material: firearms/common/magazine-steel.rmat}
+        children:
+          - name: MagazineFace
+            guid: 9e0b0902-0000-4000-8000-00000000001a
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/magazine-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: MagazineFloor
+            guid: 9e0b0902-0000-4000-8000-00000000001b
+            transform: {rotation: [-0.349066, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/magazine-floor-cut.mesh.yaml, material: firearms/common/gun-polymer.rmat}
+            children:
+              - name: MagazineFloorFace
+                guid: 9e0b0902-0000-4000-8000-00000000001c
+                visual: {kind: mesh_asset, asset: firearms/pistol-9mm/magazine-floor-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Follower
+            guid: 9e0b0902-0000-4000-8000-00000000001d
+            transform: {rotation: [-0.349066, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/follower.mesh.yaml, material: firearms/common/gun-polymer.rmat}
+          - name: MagazineSpring
+            guid: 9e0b0902-0000-4000-8000-00000000001e
+            transform: {rotation: [-0.349066, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/magazine-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: GripMagazine
+            guid: 9e0b0902-0000-4000-8000-00000000001f
+            transform: {location: [0, -0.075175, 0.027362]}
+      - name: SlideStop
+        guid: 9e0b0902-0000-4000-8000-000000000020
+        transform: {location: [0, 0.0126, -0.086]}
+        visual: {kind: mesh_asset, asset: firearms/pistol-9mm/slide-stop-cut.mesh.yaml, material: firearms/common/dark-steel.rmat}
+      - name: RecoilSpring
+        guid: 9e0b0902-0000-4000-8000-000000000021
+        transform: {location: [0, 0.0166, -0.168]}
+        children:
+          - name: Coil1
+            guid: 9e0b0902-0000-4000-8000-000000000022
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: Coil2
+            guid: 9e0b0902-0000-4000-8000-000000000023
+            transform: {location: [0, 0, 0.01288]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: Coil3
+            guid: 9e0b0902-0000-4000-8000-000000000024
+            transform: {location: [0, 0, 0.02576]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: Coil4
+            guid: 9e0b0902-0000-4000-8000-000000000025
+            transform: {location: [0, 0, 0.03864]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: Coil5
+            guid: 9e0b0902-0000-4000-8000-000000000026
+            transform: {location: [0, 0, 0.05152]}
+            visual: {kind: mesh_asset, asset: firearms/pistol-9mm/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Chamber
+        guid: 9e0b0902-0000-4000-8000-000000000027
+        transform: {location: [0, 0.029, -0.072]}
+      - name: Muzzle
+        guid: 9e0b0902-0000-4000-8000-000000000028
+        transform: {location: [0, 0.029, -0.174]}
+        components:
+          - {type: air-gun3d, props: {range: 900}}
+      - name: GripRight
+        guid: 9e0b0902-0000-4000-8000-000000000029
+        transform: {location: [0, -0.025, -0.0195], rotation: [-0.349066, 0, 0]}
+      - name: GripLeft
+        guid: 9e0b0902-0000-4000-8000-00000000002a
+        transform: {location: [-0.003, -0.033, -0.025], rotation: [-0.3493, -0.4453, 0.1556]}

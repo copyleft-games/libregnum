@@ -1,0 +1,62 @@
+# barrel-cut.shape.yaml - written by data/firearms/make-revolver-357.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Barrel with its rib, the lug below and the rifling. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -40, 173]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - type: union
+              children:
+                - type: intersect
+                  smooth: 1.2
+                  children:
+                    - type: union
+                      smooth: 1.8
+                      children:
+                        - {type: cylinder, radius: 8.7, height: 97.1, location: [0, 40, -130.45], rotation: [1.5708, 0, 0]}
+                        - {type: box, size: [9.4, 14.3, 97.1], round: 0.5, location: [0, 47.15, -130.45]}
+                        - type: union
+                          children:
+                            - {type: cylinder, radius: 7, height: 97.1, location: [0, 27.1, -130.45], rotation: [1.5708, 0, 0]}
+                            - {type: box, size: [14, 12.7, 97.1], location: [0, 33.65, -130.45]}
+                    - {type: plane, normal: [0, 0, -1], offset: 172.4}
+                    - {type: plane, normal: [0, -0.5039, -0.8638], offset: 133.6554}
+                - {type: cylinder, radius: 7.6, height: 3, round: 0.5, location: [0, 40, -171.5], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 7.3, height: 12.5, round: 0.4, location: [0, 40, -77.65], rotation: [1.5708, 0, 0]}
+            - {type: box, size: [0.6, 0.6, 130], location: [-3, 54.3, -127], rotation: [0, 0, 0.7854]}
+            - {type: box, size: [0.6, 0.6, 130], location: [-2, 54.3, -127], rotation: [0, 0, 0.7854]}
+            - {type: box, size: [0.6, 0.6, 130], location: [-1, 54.3, -127], rotation: [0, 0, 0.7854]}
+            - {type: box, size: [0.6, 0.6, 130], location: [0, 54.3, -127], rotation: [0, 0, 0.7854]}
+            - {type: box, size: [0.6, 0.6, 130], location: [1, 54.3, -127], rotation: [0, 0, 0.7854]}
+            - {type: box, size: [0.6, 0.6, 130], location: [2, 54.3, -127], rotation: [0, 0, 0.7854]}
+            - {type: box, size: [0.6, 0.6, 130], location: [3, 54.3, -127], rotation: [0, 0, 0.7854]}
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 4.55, height: 174, location: [0, 40, -87], rotation: [1.5708, 0, 0]}
+                - type: union
+                  location: [0, 40, 0]
+                  children:
+                    - type: twist
+                      axis: z
+                      angle: -0.013200
+                      children:
+                        - {type: cylinder, radius: 0.75, height: 175, location: [4.75, 0, -87.5], rotation: [1.5708, 0, 0]}
+                        - {type: cylinder, radius: 0.75, height: 175, location: [2.375, 4.1136, -87.5], rotation: [1.5708, 0, 0]}
+                        - {type: cylinder, radius: 0.75, height: 175, location: [-2.375, 4.1136, -87.5], rotation: [1.5708, 0, 0]}
+                        - {type: cylinder, radius: 0.75, height: 175, location: [-4.75, 0, -87.5], rotation: [1.5708, 0, 0]}
+                        - {type: cylinder, radius: 0.75, height: 175, location: [-2.375, -4.1136, -87.5], rotation: [1.5708, 0, 0]}
+                        - {type: cylinder, radius: 0.75, height: 175, location: [2.375, -4.1136, -87.5], rotation: [1.5708, 0, 0]}
+            - {type: cone, radius: 6.2, radius2: 4.4, height: 1.4, location: [0, 40, -172.8], rotation: [1.5708, 0, 0]}
+            - {type: cone, radius: 4.4, radius2: 5.6, height: 9, location: [0, 40, -75.7], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 3.9, height: 113, round: 0.5, location: [0, 27.3, -56.5], rotation: [1.5708, 0, 0]}
+            - {type: box, size: [60, 7.8, 113], round: 0.5, location: [-30, 27.3, -56.5]}
+        - {type: plane, normal: [1, 0, 0], offset: -0.5}

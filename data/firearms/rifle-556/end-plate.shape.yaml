@@ -1,0 +1,13 @@
+# end-plate.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Ring between receiver and stock.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  children:
+    - {type: union, children: [{type: cylinder, radius: 17.2, height: 1.7, round: 0.3, location: [0, 48, 20.75], rotation: [1.5708, 0, 0]}]}
+    - {type: cylinder, radius: 14.8, height: 20, location: [0, 48, 20], rotation: [1.5708, 0, 0]}

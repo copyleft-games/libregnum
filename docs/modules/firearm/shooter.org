@@ -1,0 +1,127 @@
+#+title: Shooters
+#+description: The shooter3d component and LrgAim: hands on a gun, recoil and sway
+#+authors: Zach Podbielniak
+#+categories: libregnum firearm
+#+created: 2026-12-31T04:00:00-05:00
+#+updated: 2026-12-31T04:00:00-05:00
+#+version: 0.52
+
+* Shooters
+:PROPERTIES:
+:CUSTOM_ID: firearm-shooter
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Firearms]]* > Shooters
+#+end_quote
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: firearm-shooter-start
+:END:
+#+begin_src yaml
+materials: {handling: true}
+nodes:
+  - {name: Target, transform: {location: [25, 1.4, 0]}}
+  - name: Sam
+    components:
+      - {type: person3d, props: {person-path: people/sam.person.yaml}}
+      - {type: shooter3d, props: {gun: Pistol, target: Target, skill: 0.7}}
+  - name: Pistol
+    prefab: {source: firearms/pistol-1911.rprefab, storage: reference}
+#+end_src
+
+The gun is put where the sights are between eye and target, the hands go to the gun, and the arms follow. In a game somebody aims at a place:
+
+#+begin_src c
+static void
+shoot_at (LrgShooterComponent *shooter,
+          const gfloat         place[3],
+          gboolean             pulled)
+{
+	LrgFirearmComponent *gun = lrg_shooter_component_get_gun (shooter);
+
+	lrg_shooter_component_aim_at (shooter, place);
+	if (gun != NULL)
+		lrg_firearm_component_set_trigger (gun, pulled);
+}
+#+end_src
+
+** =shooter3d=
+:PROPERTIES:
+:CUSTOM_ID: firearm-shooter-component
+:END:
+| Property | | |
+|----------+-+-|
+| =gun= | | name of the entity with the =firearm3d= |
+| =target= | | name of the entity they aim at; =lrg_shooter_component_aim_at()= sets a place instead |
+| =raised= | =true= | =false= lowers it |
+| =stance= | =standing= | =hip=, =standing=, =kneeling=, =prone=, =rest=: how steadily; the pose of the legs is that of the person |
+| =skill= | 0.5 | 0 to 1 |
+| =strength= | 1 | 0.2 to 3 |
+| =hands= | 2 | 1 or 2 |
+| =holds-breath= | =false= | steadier for 8 s, then worse |
+| =systems= | =unsaid= | [[file:systems.org::#firearm-systems-presets][a list of systems]]: whether what they hold kicks and sways |
+
+** Where hands go
+:PROPERTIES:
+:CUSTOM_ID: firearm-shooter-grips
+:END:
+Entities of the model with these names. The hand closes round what is there.
+
+| Entity | |
+|--------+-|
+| =GripRight=, =GripLeft= | the hands while it is aimed |
+| =TriggerPoint= | the first finger of the right hand |
+| =GripSlide= | the left hand that works slide or bolt |
+| =GripMagazine= | the left hand that changes the magazine, below the part that moves with =magazine= |
+
+A new magazine comes from the belt with the hand, and the slide goes home when the action says so.
+
+** Recoil and sway alone
+:PROPERTIES:
+:CUSTOM_ID: firearm-shooter-aim
+:END:
+=LrgAim= is a plain value and works without a level:
+
+#+begin_src c
+static void
+kick_and_settle (LrgFirearm *pistol,
+                 gdouble     push)
+{
+	LrgFirearmHandling gun;
+	LrgAimBody         body;
+	LrgAim             aim;
+	gdouble            up, left;
+	guint              i;
+
+	lrg_firearm_get_handling (pistol, &gun);
+	lrg_aim_body_init (&body);
+	body.skill = 0.8;
+	lrg_aim_init (&aim, 7);
+	lrg_aim_kick (&aim, &gun, &body, push);
+	for (i = 0; i < 30; i++)
+	{
+		lrg_aim_step (&aim, &gun, &body, 1.0 / 60.0);
+		lrg_aim_get_sway (&aim, &gun, &body, &up, &left);
+		g_print ("%.1f mrad up\n", 1e3 * (aim.up + up));
+	}
+}
+#+end_src
+
+** Laws, and what is guessed
+:PROPERTIES:
+:CUSTOM_ID: firearm-shooter-laws
+:END:
+- The push of a shot is that of bullet and gas ([[file:cartridge.org][cartridges]]). It turns the gun about the hands by how high the barrel lies above them; Sam's pistol in .45 goes up by some 12 degrees in a quick magazine.
+- Sway in the mean: 2.6 mrad standing with a rifle, 0.12 at rest, twice that for a pistol; trainers that follow a barrel report 1 to 4 mrad standing.
+- How fast arms bring it back, what a second hand, skill and strength change, breath and heartbeat are guesses.
+- One seed gives one sway; the maths are the same on all machines.
+
+** More functions
+:PROPERTIES:
+:CUSTOM_ID: firearm-shooter-functions
+:END:
+| Function | |
+|----------+-|
+| =lrg_shooter_component_new()= | a component |
+| =lrg_shooter_component_get_aim()= | where recoil and arms have the gun now, as an =LrgAim= |

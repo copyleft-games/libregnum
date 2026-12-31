@@ -1,0 +1,53 @@
+# receiver-cut.shape.yaml - written by data/firearms/make-shotgun-12.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The receiver. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      smooth: 0.9
+      children:
+        - type: subtract
+          smooth: 0.6
+          children:
+            - type: subtract
+              children:
+                - type: intersect
+                  smooth: 1.8
+                  children:
+                    - type: union
+                      children:
+                        - {type: cylinder, radius: 16.5, height: 231, location: [0, 32.5, -147.5], rotation: [1.5708, 0, 0]}
+                        - {type: box, size: [33, 51.5, 231], location: [0, 6.75, -147.5]}
+                    - {type: plane, normal: [0, 0, -1], offset: 258}
+                    - {type: plane, normal: [0, 0, 1], offset: -37}
+                    - {type: plane, normal: [0, -1, 0], offset: 14}
+                    - type: intersect
+                      smooth: 9
+                      children:
+                        - {type: plane, normal: [0, 1, 0], offset: 49}
+                        - {type: plane, normal: [0, 0.773, 0.6344], offset: -3.993}
+                - type: intersect
+                  smooth: 1
+                  children:
+                    - type: union
+                      children:
+                        - {type: cylinder, radius: 13.35, height: 210, location: [0, 32, -147], rotation: [1.5708, 0, 0]}
+                        - {type: box, size: [26.7, 44, 210], location: [0, 10, -147]}
+                    - {type: round, distance: -3.4, children: [{type: plane, normal: [0, 0.773, 0.6344], offset: -3.993}]}
+                - {type: cylinder, radius: 13.15, height: 11, location: [0, 32, -253.5], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 12.85, height: 11, location: [0, 3, -253.5], rotation: [1.5708, 0, 0]}
+                - {type: box, size: [30.7, 10, 208], location: [0, 3, -155]}
+                - {type: box, size: [22.8, 30, 91], round: 3, location: [0, -15, -185.5]}
+                - {type: box, size: [19.4, 30, 107], location: [0, -15, -96.5]}
+            - type: intersect
+              children:
+                - {type: box, size: [26.4, 20, 94], round: 3, location: [0, -20, -186]}
+                - {type: plane, normal: [0, 1, 0], offset: -12.8}
+        - {type: box, size: [54, 19, 75.4], round: 3, location: [33, 33, -188.7]}
+    - {type: plane, normal: [1, 0, 0], offset: -0.5}

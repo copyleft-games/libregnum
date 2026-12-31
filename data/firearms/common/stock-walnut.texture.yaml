@@ -1,0 +1,28 @@
+# stock-walnut.texture.yaml - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Walnut with a figure; one picture covers 280 mm, the grain runs along v.
+version: 1
+name: walnut of a stock
+seed: 11
+height_scale: 0.0002
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: long, type: transform, inputs: {position: here.position, scale: [1, 0.16, 1]}}
+  - {id: bend, type: warp, params: {octaves: 3, seed: 5}, inputs: {position: long.out, amount: 0.16, scale: 1.7}}
+  - {id: bands, type: fbm, params: {octaves: 5, seed: 8}, inputs: {position: bend.out, scale: 9}}
+  - {id: fine, type: transform, inputs: {position: bend.out, scale: [1, 0.4, 1]}}
+  - {id: lines, type: fbm, params: {octaves: 3, seed: 21}, inputs: {position: fine.out, scale: 48}}
+  - {id: both, type: lerp, inputs: {a: bands.out, b: lines.out, t: 0.3}}
+  - {id: thin, type: transform, inputs: {position: here.position, scale: [1, 0.06, 1]}}
+  - {id: pores, type: noise_simplex, params: {seed: 4}, inputs: {position: thin.out, scale: 260}}
+  - {id: pore, type: smoothstep, inputs: {edge0: 0.7, edge1: 0.92, x: pores.out}}
+  - {id: tone, type: ramp, inputs: {t: both.out}, params: {interpolation: smooth, stops: [{at: 0.28, color: "#1c110b"}, {at: 0.42, color: "#362216"}, {at: 0.55, color: "#4a2f1e"}, {at: 0.68, color: "#573a26"}, {at: 0.8, color: "#2c1a11"}]}}
+  - {id: dark, type: lerp, inputs: {a: 1.0, b: 0.55, t: pore.out}}
+  - {id: colour, type: mul, inputs: {a: tone.rgb, b: dark.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.4, b: 0.62, t: pore.out}}
+  - {id: high, type: one_minus, inputs: {in: pore.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: rough.out, height: high.out}}

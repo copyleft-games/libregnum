@@ -1,0 +1,13 @@
+# screw.shape.yaml - written by data/firearms/make-revolver-357.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A screw of the frame.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  children:
+    - {type: cylinder, radius: 2.6, height: 2, round: 0.3, location: [-1, 0, 0], rotation: [0, 0, 1.5708]}
+    - {type: box, size: [1.7, 10, 0.8], location: [0.15, 0, 0]}

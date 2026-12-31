@@ -1,0 +1,12 @@
+# trigger-guard.mesh.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See trigger-guard.shape.yaml.
+shape: trigger-guard.shape.yaml
+cell-size: 0.5
+sharp: true
+simplify: 0.02
+simplify-shading: 4
+scale: 0.001

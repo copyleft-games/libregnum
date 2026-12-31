@@ -1,0 +1,13 @@
+# stock-checkered-cut.mesh.yaml - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See stock-checkered-cut.shape.yaml.
+shape: stock-checkered-cut.shape.yaml
+cell-size: 0.7
+sharp: true
+simplify: 0.02
+simplify-shading: 1.5
+scale: 0.001
+uv-size: 0.015

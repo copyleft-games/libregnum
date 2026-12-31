@@ -1,0 +1,97 @@
+# magazine-face.shape.yaml - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Magazine for seventeen rounds. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, 4, 41.3]
+  children:
+    - type: intersect
+      children:
+        - type: union
+          children:
+            - type: subtract
+              smooth: 0.4
+              children:
+                - type: intersect
+                  children:
+                    - type: union
+                      location: [0, -4, -41.3]
+                      rotation: [-0.3491, 0, 0]
+                      children:
+                        - type: subtract
+                          children:
+                            - type: intersect
+                              smooth: 1.2
+                              children:
+                                - type: intersect
+                                  smooth: 4
+                                  children:
+                                    - type: intersect
+                                      smooth: 8
+                                      children:
+                                        - {type: box, size: [22.2, 140.5, 120], location: [0, -10.25, 0]}
+                                        - {type: plane, normal: [0, 0, -1], offset: 16.4}
+                                    - {type: plane, normal: [0, 0, 1], offset: 16.4}
+                                - {type: plane, normal: [-0.963, 0.2696, 0], offset: 12.8459}
+                                - {type: plane, normal: [0.963, 0.2696, 0], offset: 12.8459}
+                            - type: intersect
+                              children:
+                                - type: intersect
+                                  smooth: 4
+                                  children:
+                                    - type: intersect
+                                      smooth: 8
+                                      children:
+                                        - {type: box, size: [20.4, 140, 120], location: [0, -9, 0]}
+                                        - {type: plane, normal: [0, 0, -1], offset: 15.5}
+                                    - {type: plane, normal: [0, 0, 1], offset: 15.5}
+                                - {type: round, distance: -0.9, children: [{type: plane, normal: [-0.963, 0.2696, 0], offset: 12.8459}]}
+                                - {type: round, distance: -0.9, children: [{type: plane, normal: [0.963, 0.2696, 0], offset: 12.8459}]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [-5, -62, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [5, -57.3, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [-5, -52.5, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [5, -47.8, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [-5, -43, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [5, -38.3, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [-5, -33.5, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [5, -28.8, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [-5, -24, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [5, -19.3, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [-5, -14.5, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [5, -9.8, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [-5, -5, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: cylinder, radius: 1.4, height: 35, location: [5, -0.3, 22.5], rotation: [1.5708, 0, 0]}
+                            - {type: mirror, axis: x, children: [{type: box, size: [52, 6, 8.4], location: [34, -0.6, -14.2]}]}
+                    - {type: plane, normal: [0, 1, 0], offset: 24}
+                - {type: box, size: [120, 21, 32], location: [0, 29.5, -74]}
+            - type: intersect
+              children:
+                - type: union
+                  location: [0, -4, -41.3]
+                  rotation: [-0.3491, 0, 0]
+                  children:
+                    - type: subtract
+                      children:
+                        - type: intersect
+                          smooth: 1.2
+                          children:
+                            - type: intersect
+                              smooth: 4
+                              children:
+                                - type: intersect
+                                  smooth: 8
+                                  children:
+                                    - {type: box, size: [22.2, 140.5, 120], location: [0, -10.25, 0]}
+                                    - {type: plane, normal: [0, 0, -1], offset: 16.4}
+                                - {type: plane, normal: [0, 0, 1], offset: 16.4}
+                            - {type: plane, normal: [-0.963, 0.2696, 0], offset: 12.8459}
+                            - {type: plane, normal: [0.963, 0.2696, 0], offset: 12.8459}
+                        - {type: box, size: [8, 170, 44.4], location: [0, -5, -7.8]}
+                - {type: box, size: [18, 1.2, 80], location: [0, 23.4, -40]}
+                - {type: plane, normal: [0, 0, -1], offset: 55}
+        - {type: box, size: [1, 230, 340], location: [0, -25, -90]}

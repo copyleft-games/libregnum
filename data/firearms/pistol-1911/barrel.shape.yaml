@@ -1,0 +1,59 @@
+# barrel.shape.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Barrel with hood, two locking lugs, foot, rifling.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -32, 194]
+  children:
+    - type: subtract
+      children:
+        - type: union
+          children:
+            - {type: cylinder, radius: 7.35, height: 77, round: 0.6, location: [0, 32, -158.5], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 8.45, height: 69.4, round: 0.6, location: [0, 32, -106.3], rotation: [1.5708, 0, 0]}
+            - type: intersect
+              children:
+                - {type: cylinder, radius: 8.45, height: 19.9, location: [0, 32, -80.05], rotation: [1.5708, 0, 0]}
+                - {type: box, size: [11.2, 16, 19.9], location: [0, 42, -80.05]}
+            - type: intersect
+              children:
+                - {type: cylinder, radius: 9.75, height: 4.2, round: 0.3, location: [0, 32, -131.5], rotation: [1.5708, 0, 0]}
+                - {type: plane, normal: [0, -1, 0], offset: -33.8}
+            - type: intersect
+              children:
+                - {type: cylinder, radius: 9.75, height: 4.2, round: 0.3, location: [0, 32, -121.5], rotation: [1.5708, 0, 0]}
+                - {type: plane, normal: [0, -1, 0], offset: -33.8}
+            - type: intersect
+              smooth: 0.7
+              children:
+                - {type: box, size: [8.6, 15.2, 32], location: [0, 23.4, -91]}
+                - {type: plane, normal: [0, -0.2425, -0.9701], offset: 93.3762}
+                - {type: plane, normal: [0, -0.9662, -0.2577], offset: 5.8618}
+                - {type: plane, normal: [0, -1, 0], offset: -19.8}
+                - {type: plane, normal: [0, -0.8824, 0.4706], offset: -58.4118}
+                - {type: plane, normal: [0, -0.4472, 0.8944], offset: -82.7345}
+                - {type: plane, normal: [0, 1, 0], offset: 27}
+        - {type: cylinder, radius: 5.6, height: 108, location: [0, 32, -144], rotation: [1.5708, 0, 0]}
+        - type: union
+          location: [0, 32, 0]
+          children:
+            - type: twist
+              axis: z
+              angle: 0.015476
+              children:
+                - {type: cylinder, radius: 1.6, height: 107, location: [4.2, 0, -145.5], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 1.6, height: 107, location: [2.1, 3.6373, -145.5], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 1.6, height: 107, location: [-2.1, 3.6373, -145.5], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 1.6, height: 107, location: [-4.2, 0, -145.5], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 1.6, height: 107, location: [-2.1, -3.6373, -145.5], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 1.6, height: 107, location: [2.1, -3.6373, -145.5], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 6.1, height: 24, location: [0, 32, -81], rotation: [1.5708, 0, 0]}
+        - {type: cone, radius: 7, radius2: 5.6, height: 1.45, location: [0, 32, -196.975], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 6.3, height: 20, location: [0, 25.6, -69.5], rotation: [2.1908, 0, 0]}
+        - {type: box, size: [6.6, 5.4, 4.4], location: [8.7, 31.7, -71.2]}
+        - {type: box, size: [3.4, 8.6, 13], round: 0.5, location: [0, 21.3, -91.5]}

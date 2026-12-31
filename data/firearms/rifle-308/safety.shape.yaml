@@ -1,0 +1,48 @@
+# safety.shape.yaml - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Lever of the safety.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: union
+      smooth: 1.5
+      children:
+        - {type: cylinder, radius: 5, height: 1.7, round: 0.4, location: [12.15, 22.5, -76], rotation: [0, 0, 1.5708]}
+        - type: intersect
+          smooth: 0.4
+          children:
+            - {type: box, size: [1.7, 23.5, 28], location: [12.15, 26.75, -69]}
+            - type: intersect
+              smooth: 1
+              children:
+                - {type: box, size: [1.7, 23.5, 28], location: [12.15, 26.75, -69]}
+                - {type: plane, normal: [0, -0.7071, -0.7071], offset: 38.8909}
+                - {type: plane, normal: [0, -0.7809, 0.6247], offset: -61.0639}
+                - {type: plane, normal: [0, 0.4961, 0.8682], offset: -35.846}
+                - {type: plane, normal: [0, 0.8638, -0.5039], offset: 60.5365}
+    - type: subtract
+      children:
+        - type: intersect
+          smooth: 0.8
+          children:
+            - {type: box, size: [5.7, 15.2, 19.5], location: [14.15, 32.6, -59.25]}
+            - type: intersect
+              smooth: 1.6
+              children:
+                - {type: box, size: [5.7, 15.2, 19.5], location: [14.15, 32.6, -59.25]}
+                - {type: plane, normal: [0, 0.9823, -0.1871], offset: 45.7583}
+                - {type: plane, normal: [0, 0.1821, 0.9833], offset: -46.9972}
+                - {type: plane, normal: [0, -0.9806, 0.1961], offset: -40.6941}
+                - {type: plane, normal: [0, -0.4333, -0.9013], offset: 43.7627}
+        - {type: box, size: [9, 0.9, 0.9], location: [14, 35, -63], rotation: [0.7854, 0, 0]}
+        - {type: box, size: [9, 0.9, 0.9], location: [14, 35.27, -61.5], rotation: [0.7854, 0, 0]}
+        - {type: box, size: [9, 0.9, 0.9], location: [14, 35.54, -60], rotation: [0.7854, 0, 0]}
+        - {type: box, size: [9, 0.9, 0.9], location: [14, 35.81, -58.5], rotation: [0.7854, 0, 0]}
+        - {type: box, size: [9, 0.9, 0.9], location: [14, 36.08, -57], rotation: [0.7854, 0, 0]}
+        - {type: box, size: [9, 0.9, 0.9], location: [14, 36.35, -55.5], rotation: [0.7854, 0, 0]}
+    - {type: cylinder, radius: 1.8, height: 1.6, round: 0.3, location: [12.8, 22.5, -76], rotation: [0, 0, 1.5708]}

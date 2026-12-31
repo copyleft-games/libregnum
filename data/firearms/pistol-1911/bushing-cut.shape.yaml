@@ -1,0 +1,27 @@
+# bushing-cut.shape.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Bushing, its left half.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -32, 197]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          smooth: 1
+          children:
+            - type: union
+              children:
+                - type: union
+                  smooth: 1.5
+                  children:
+                    - {type: cylinder, radius: 9.3, height: 1.6, round: 0.4, location: [0, 32, -195.95], rotation: [1.5708, 0, 0]}
+                    - {type: box, size: [9.2, 10.6, 1.6], round: 0.4, location: [0, 26.7, -195.95]}
+                - {type: cylinder, radius: 8.8, height: 10.5, location: [0, 32, -191], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 7.5, height: 13, location: [0, 32, -191.25], rotation: [1.5708, 0, 0]}
+        - {type: plane, normal: [1, 0, 0], offset: 0.5}

@@ -1,0 +1,12 @@
+# gun-polymer-grip.rmat - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its pictures are baked from gun-polymer-grip.texture.yaml.
+version: 1
+name: gun-polymer-grip
+metallic: 1
+roughness: 1
+porosity: 0
+textures: {albedo: gun-polymer-grip-albedo.png, normal: gun-polymer-grip-normal.png, orm: gun-polymer-grip-orm.png}

@@ -1,0 +1,41 @@
+# pistol-9mm.firearm.yaml - a service pistol in 9x19 with a striker and a tilting barrel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weights, ways and springs are those of common service pistols with a polymer frame.
+name: Service pistol in 9x19
+cartridge: 9x19
+sound: pistol-9mm
+action:
+  kind: recoil
+  moving: 0.35
+  along: 0.10
+  locked: 0.003
+  travel: 0.045
+  ejects: 0.032
+  feeds: 0.040
+  spring: 1110
+  preload: 30
+  capacity: 17
+  holds-open: true
+barrel: {length: 0.102, width: 0.0143, twist: 0.25, spread: 6.0e-4, free: 0.6}
+bullet: {curve: g1, coefficient: 0.145, length: 0.0149}
+handling: {mass: 0.72, above: 0.045, behind: 0.035, inertia: 0.0042, sight: 0.016, zero: 25, hands: 2, stock: false}
+# strip is where a part lies when the gun is taken apart, step the order
+parts:
+  - {node: Slide, motion: slide, move: [0, 0, 0.045], strip: [0, 0.045, -0.18], step: 2}
+  - {node: Barrel, motion: barrel, move: [0, 0, 0.0048], strip: [0, -0.005, -0.18], step: 2}
+  - {node: Tilt, motion: unlock, turn: [0.028, 0, 0]}
+  - {node: Trigger, motion: trigger, turn: [-0.20, 0, 0]}
+  - {node: Magazine, motion: magazine, move: [0, -0.16, 0.0582], strip: [0, -0.15, 0.0524], step: 1}
+  - {node: SlideStop, motion: catch, turn: [-0.07, 0, 0]}
+  # only the cutaway shows the striker; its spring stands still
+  - {node: Striker, motion: hammer, move: [0, 0, 0.006]}
+  # the recoil spring closes up from the front
+  - {node: Coil1, motion: slide, move: [0, 0, 0.045]}
+  - {node: Coil2, motion: slide, move: [0, 0, 0.036]}
+  - {node: Coil3, motion: slide, move: [0, 0, 0.027]}
+  - {node: Coil4, motion: slide, move: [0, 0, 0.018]}
+  - {node: Coil5, motion: slide, move: [0, 0, 0.009]}
+  - {node: RecoilSpring, strip: [0, -0.045, -0.14], step: 2}

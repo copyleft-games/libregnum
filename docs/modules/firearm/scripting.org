@@ -1,0 +1,130 @@
+#+title: Firearms from scripts
+#+description: Shooting, heat, dirt and bullets in flight from Python, JavaScript and Lua
+#+authors: Zach Podbielniak
+#+categories: libregnum firearm scripting
+#+created: 2026-12-31T05:00:00-05:00
+#+updated: 2026-12-31T05:00:00-05:00
+#+version: 0.52
+
+* Firearms from scripts
+:PROPERTIES:
+:CUSTOM_ID: firearm-scripting
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Firearms]]* > Scripts
+#+end_quote
+
+Python and JavaScript reach all of it through GObject introspection; Lua sees the properties of =firearm3d=. The parts below are from =tests/fixtures/shoot.py=, =shoot.js= and =shoot.lua=, which =tests/test-scripting-shoot.c= runs.
+
+** Python
+:PROPERTIES:
+:CUSTOM_ID: firearm-scripting-python
+:END:
+Three shots:
+
+#+begin_src python
+gun = pistol.get_component(Lrg.FirearmComponent.__gtype__)
+speeds = []
+gun.connect("fired", lambda who, speed, time: speeds.append(speed))
+
+
+def wait(seconds):
+    for _ in range(round(seconds / STEP)):
+        world.step(STEP)
+
+
+wait(0.1)
+assert gun.props.rounds == 7
+for _ in range(3):
+    gun.set_trigger(True)
+    wait(0.15)
+    gun.set_trigger(False)
+    wait(0.25)
+assert len(speeds) == 3 and all(240.0 < speed < 275.0 for speed in speeds)
+assert gun.props.rounds == 4 and gun.props.jam == Lrg.ActionJam.NONE
+#+end_src
+
+How hot and how dirty it is:
+
+#+begin_src python
+heat = gun.get_heat()
+dirt = gun.get_dirt()
+assert heat.kelvin[0] > 293.2 and dirt.carbon > 0.0
+#+end_src
+
+Sand in it, and nobody who clears it:
+
+#+begin_src python
+dirt.sand = 0.004
+gun.set_dirt(dirt)
+jams = []
+gun.connect("jammed", lambda who, jam: jams.append(jam))
+gun.props.hands = False
+for _ in range(4):
+    gun.set_trigger(True)
+    wait(0.15)
+    gun.set_trigger(False)
+    wait(0.25)
+assert len(jams) > 0 and gun.props.rounds > 0
+#+end_src
+
+What a longer barrel gives, without a level:
+
+#+begin_src python
+nine = Lrg.Cartridge.new(Lrg.CartridgeSpec.init(getattr(Lrg.CartridgeKind, "9X19")))
+speeds = []
+for length in (0.10, 0.25):
+    speeds.append(Lrg.interior_fire(nine, Lrg.InteriorSetup.init(length)).speed)
+assert speeds[1] > speeds[0] + 30.0
+assert "pistol-1911" in Lrg.Firearm.list()
+#+end_src
+
+** JavaScript
+:PROPERTIES:
+:CUSTOM_ID: firearm-scripting-js
+:END:
+Follow a bullet on its way to a wall 50 m away:
+
+#+begin_src js
+const gun = world.find_by_name('Pistol').get_component(Lrg.FirearmComponent.$gtype);
+world.step(STEP);
+gun.trigger = true;
+let lowest = 9;
+let seen = 0;
+for (let i = 0; i < 20; i++) {
+    world.step(STEP);
+    const [flies, bullet] = gun.get_flying(0);
+    if (flies) {
+        lowest = Math.min(lowest, bullet.position[1]);
+        seen++;
+    }
+}
+check(seen > 5, `seen ${seen} times`);
+check(lowest < 1.5 && lowest > 1.2, `down to ${lowest} m`);
+#+end_src
+
+A gun of one's own:
+
+#+begin_src js
+const own = Lrg.Firearm.new_from_data('name: Long one\ncartridge: 45-acp\naction: {kind: recoil}\nbarrel: {length: 0.4}\n', -1, null);
+check(own.get_name() === 'Long one', own.get_name());
+check(Math.abs(own.get_barrel().length - 0.4) < 1e-6, `${own.get_barrel().length} m`);
+#+end_src
+
+** Lua
+:PROPERTIES:
+:CUSTOM_ID: firearm-scripting-lua
+:END:
+#+begin_src lua
+local time = 0
+
+function update(delta)
+  time = time + delta
+  gun.trigger = time > 0.5 and time % 0.4 < 0.15   -- two and a half shots a second
+  if time > 2.0 and not shoot_done then
+    assert(gun.rounds < 7)
+    gun.trigger = false
+    shoot_done = true
+  end
+end
+#+end_src

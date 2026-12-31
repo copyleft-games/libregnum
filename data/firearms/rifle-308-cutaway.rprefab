@@ -1,0 +1,191 @@
+# rifle-308-cutaway.rprefab - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The same rifle with its right half cut away, as in teaching.
+#
+# Nodes:
+#   Rifle308Cutaway
+#       Receiver
+#           ReceiverFace
+#           Stock
+#           Checkering
+#           ButtPad
+#               ButtPadFace
+#           StockFace
+#           SlingStuds
+#           TriggerGuard
+#               TriggerGuardFace
+#           MagazineCatch
+#           ScopeMounts
+#               ScopeMountsFace
+#           Scope
+#               ScopeFace
+#               ScopeLenses
+#           Lockwork
+#           BeddingScrews
+#       Barrel
+#           BarrelFace
+#       Bolt
+#           BoltTurn
+#               BoltTurnFace
+#               BoltHandle
+#               GripSlide
+#           BoltShroud
+#               BoltShroudFace
+#           FiringPin
+#       Trigger
+#           TriggerPoint
+#       Magazine
+#           MagazineFace
+#           Follower
+#           GripMagazine
+#       Chamber
+#       Port
+#       Muzzle
+#       GripRight
+#       GripLeft
+type: prefab
+name: rifle-308-cutaway
+nodes:
+  - name: Rifle308Cutaway
+    guid: 9e0b030a-0000-4000-8000-000000000001
+    components:
+      - {type: firearm3d, props: {firearm: rifle-308}}
+    children:
+      - name: Receiver
+        guid: 9e0b030a-0000-4000-8000-000000000002
+        visual: {kind: mesh_asset, asset: firearms/rifle-308/receiver-cut.mesh.yaml, material: firearms/common/blued.rmat}
+        children:
+          - name: ReceiverFace
+            guid: 9e0b030a-0000-4000-8000-000000000003
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/receiver-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Stock
+            guid: 9e0b030a-0000-4000-8000-000000000004
+            transform: {rotation: [-1.570796, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/stock-cut.mesh.yaml, material: firearms/common/stock-walnut.rmat}
+          - name: Checkering
+            guid: 9e0b030a-0000-4000-8000-000000000005
+            transform: {rotation: [-1.570796, 0, 0]}
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/stock-checkered-cut.mesh.yaml, material: firearms/common/walnut-checkered.rmat}
+          - name: ButtPad
+            guid: 9e0b030a-0000-4000-8000-000000000006
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/butt-pad-cut.mesh.yaml, material: firearms/common/butt-rubber.rmat}
+            children:
+              - name: ButtPadFace
+                guid: 9e0b030a-0000-4000-8000-000000000007
+                visual: {kind: mesh_asset, asset: firearms/rifle-308/butt-pad-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: StockFace
+            guid: 9e0b030a-0000-4000-8000-000000000008
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/stock-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: SlingStuds
+            guid: 9e0b030a-0000-4000-8000-000000000009
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/studs.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: TriggerGuard
+            guid: 9e0b030a-0000-4000-8000-00000000000a
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/trigger-guard-cut.mesh.yaml, material: firearms/common/blued.rmat}
+            children:
+              - name: TriggerGuardFace
+                guid: 9e0b030a-0000-4000-8000-00000000000b
+                visual: {kind: mesh_asset, asset: firearms/rifle-308/trigger-guard-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: MagazineCatch
+            guid: 9e0b030a-0000-4000-8000-00000000000c
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/magazine-catch.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: ScopeMounts
+            guid: 9e0b030a-0000-4000-8000-00000000000d
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/scope-mounts-cut.mesh.yaml, material: firearms/common/blued.rmat}
+            children:
+              - name: ScopeMountsFace
+                guid: 9e0b030a-0000-4000-8000-00000000000e
+                visual: {kind: mesh_asset, asset: firearms/rifle-308/scope-mounts-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Scope
+            guid: 9e0b030a-0000-4000-8000-00000000000f
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/scope-cut.mesh.yaml, material: firearms/common/scope-black.rmat}
+            children:
+              - name: ScopeFace
+                guid: 9e0b030a-0000-4000-8000-000000000010
+                visual: {kind: mesh_asset, asset: firearms/rifle-308/scope-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+              - name: ScopeLenses
+                guid: 9e0b030a-0000-4000-8000-000000000011
+                visual: {kind: mesh_asset, asset: firearms/rifle-308/scope-glass-cut.mesh.yaml, material: firearms/common/scope-glass.rmat}
+          - name: Lockwork
+            guid: 9e0b030a-0000-4000-8000-000000000012
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/lockwork.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: BeddingScrews
+            guid: 9e0b030a-0000-4000-8000-000000000013
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/bedding-screws.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Barrel
+        guid: 9e0b030a-0000-4000-8000-000000000014
+        transform: {location: [0, 0.028, -0.225]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-308/barrel-cut.mesh.yaml, material: firearms/common/blued.rmat}
+        children:
+          - name: BarrelFace
+            guid: 9e0b030a-0000-4000-8000-000000000015
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/barrel-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+      - name: Bolt
+        guid: 9e0b030a-0000-4000-8000-000000000016
+        transform: {location: [0, 0.028, -0.225]}
+        children:
+          - name: BoltTurn
+            guid: 9e0b030a-0000-4000-8000-000000000017
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/bolt-body-cut.mesh.yaml, material: firearms/common/bare-steel.rmat}
+            children:
+              - name: BoltTurnFace
+                guid: 9e0b030a-0000-4000-8000-000000000018
+                visual: {kind: mesh_asset, asset: firearms/rifle-308/bolt-body-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+              - name: BoltHandle
+                guid: 9e0b030a-0000-4000-8000-000000000019
+                visual: {kind: mesh_asset, asset: firearms/rifle-308/bolt-handle.mesh.yaml, material: firearms/common/blued.rmat}
+              - name: GripSlide
+                guid: 9e0b030a-0000-4000-8000-00000000001a
+                transform: {location: [0.041988, -0.037806, 0.1575], rotation: [0, 0, -0.5]}
+          - name: BoltShroud
+            guid: 9e0b030a-0000-4000-8000-00000000001b
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/bolt-shroud-cut.mesh.yaml, material: firearms/common/blued.rmat}
+            children:
+              - name: BoltShroudFace
+                guid: 9e0b030a-0000-4000-8000-00000000001c
+                visual: {kind: mesh_asset, asset: firearms/rifle-308/bolt-shroud-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: FiringPin
+            guid: 9e0b030a-0000-4000-8000-00000000001d
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/firing-pin.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Trigger
+        guid: 9e0b030a-0000-4000-8000-00000000001e
+        transform: {location: [0, -0.011, -0.067]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-308/trigger.mesh.yaml, material: firearms/common/bare-steel.rmat}
+        children:
+          - name: TriggerPoint
+            guid: 9e0b030a-0000-4000-8000-00000000001f
+            transform: {location: [0, -0.02, -0.0074]}
+      - name: Magazine
+        guid: 9e0b030a-0000-4000-8000-000000000020
+        transform: {location: [0, -0.022, -0.1745]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-308/magazine-cut.mesh.yaml, material: firearms/common/magazine-steel.rmat}
+        children:
+          - name: MagazineFace
+            guid: 9e0b030a-0000-4000-8000-000000000021
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/magazine-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Follower
+            guid: 9e0b030a-0000-4000-8000-000000000022
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/follower.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: GripMagazine
+            guid: 9e0b030a-0000-4000-8000-000000000023
+            transform: {location: [0, -0.006, 0]}
+      - name: Chamber
+        guid: 9e0b030a-0000-4000-8000-000000000024
+        transform: {location: [0, 0.028, -0.225]}
+      - name: Port
+        guid: 9e0b030a-0000-4000-8000-000000000025
+        transform: {location: [0.0172, 0.032, -0.174]}
+      - name: Muzzle
+        guid: 9e0b030a-0000-4000-8000-000000000026
+        transform: {location: [0, 0.028, -0.835]}
+        components:
+          - {type: air-gun3d, props: {range: 900}}
+      - name: GripRight
+        guid: 9e0b030a-0000-4000-8000-000000000027
+        transform: {location: [0, -0.031, -0.008], rotation: [-0.5, 0, 0]}
+      - name: GripLeft
+        guid: 9e0b030a-0000-4000-8000-000000000028
+        transform: {location: [0, 0.003, -0.375], rotation: [-1.570796, 0, 1.570796]}

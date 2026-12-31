@@ -1,0 +1,19 @@
+# guard-screws.shape.yaml - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Screws in the floor plate.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: subtract
+      children:
+        - {type: cylinder, radius: 4.4, height: 4, round: 0.3, location: [0, -20.4, -232]}
+        - {type: box, size: [18, 1.4, 1.2], location: [0, -22.4, -232]}
+    - type: subtract
+      children:
+        - {type: cylinder, radius: 4, height: 4, round: 0.3, location: [0, -20.4, -122.5]}
+        - {type: box, size: [18, 1.4, 1.1], location: [0, -22.4, -122.5]}

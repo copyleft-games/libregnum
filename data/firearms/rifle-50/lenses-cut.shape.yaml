@@ -1,0 +1,34 @@
+# lenses-cut.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its glass. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: union
+      children:
+        - type: intersect
+          smooth: 0.3
+          children:
+            - {type: cylinder, radius: 28.6, height: 12, location: [0, 158, -324], rotation: [1.5708, 0, 0]}
+            - {type: sphere, radius: 90, location: [0, 158, -237.5]}
+        - type: intersect
+          smooth: 0.3
+          children:
+            - {type: cylinder, radius: 19.8, height: 9, location: [0, 158, 21.5], rotation: [1.5708, 0, 0]}
+            - {type: sphere, radius: 60, location: [0, 158, -35]}
+        - type: intersect
+          children:
+            - {type: cylinder, radius: 13.4, height: 14, location: [0, 158, -97], rotation: [1.5708, 0, 0]}
+            - {type: sphere, radius: 26, location: [0, 158, -79]}
+            - {type: sphere, radius: 26, location: [0, 158, -115]}
+        - type: intersect
+          children:
+            - {type: cylinder, radius: 13.4, height: 14, location: [0, 158, -207], rotation: [1.5708, 0, 0]}
+            - {type: sphere, radius: 26, location: [0, 158, -189]}
+            - {type: sphere, radius: 26, location: [0, 158, -225]}
+    - {type: plane, normal: [1, 0, 0], offset: 0}

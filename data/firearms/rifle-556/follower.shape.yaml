@@ -1,0 +1,23 @@
+# follower.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Follower of the magazine.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, 0, 127]
+  children:
+    - type: union
+      children:
+        - type: union
+          smooth: 1
+          children:
+            - {type: box, size: [19.2, 4.5, 56], round: 1, location: [0, 26.25, -127]}
+            - {type: cylinder, radius: 4.6, height: 51, round: 1, location: [-3.2, 28.4, -125.5], rotation: [1.5708, 0, 0]}
+        - type: union
+          children:
+            - {type: box, size: [18, 24, 2.5], round: 0.6, location: [0, 16, -153.75]}
+            - {type: box, size: [18, 18, 2.5], round: 0.6, location: [0, 19, -100.25]}

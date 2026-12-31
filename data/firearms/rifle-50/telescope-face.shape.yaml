@@ -1,0 +1,138 @@
+# telescope-face.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Telescopic sight. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      children:
+        - type: subtract
+          children:
+            - type: union
+              children:
+                - type: union
+                  smooth: 2
+                  children:
+                    - {type: cylinder, radius: 30.5, height: 52, round: 1.6, location: [0, 158, -310], rotation: [1.5708, 0, 0]}
+                    - {type: cone, radius: 30.2, radius2: 15.2, height: 41, location: [0, 158, -264.5], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 15, height: 222, location: [0, 158, -139], rotation: [1.5708, 0, 0]}
+                    - {type: cone, radius: 15.2, radius2: 21.6, height: 26, location: [0, 158, -39], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 21.8, height: 57, round: 1.4, location: [0, 158, 1.5], rotation: [1.5708, 0, 0]}
+                - type: subtract
+                  children:
+                    - {type: cylinder, radius: 23, height: 16, round: 1, location: [0, 158, -16], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [23.6, 158, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [23.0083, 163.2515, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [21.2629, 168.2397, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [18.4512, 172.7144, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [14.7144, 176.4512, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [10.2397, 179.2629, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [5.2515, 181.0083, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [0, 181.6, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [-5.2515, 181.0083, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [-10.2397, 179.2629, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [-14.7144, 176.4512, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [-18.4512, 172.7144, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [-21.2629, 168.2397, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [-23.0083, 163.2515, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [-23.6, 158, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [-23.0083, 152.7485, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [-21.2629, 147.7603, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [-18.4512, 143.2856, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [-14.7144, 139.5488, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [-10.2397, 136.7371, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [-5.2515, 134.9917, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [0, 134.4, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [5.2515, 134.9917, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [10.2397, 136.7371, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [14.7144, 139.5488, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [18.4512, 143.2856, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [21.2629, 147.7603, -15], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.4, height: 30, location: [23.0083, 152.7485, -15], rotation: [1.5708, 0, 0]}
+                - type: union
+                  smooth: 2
+                  children:
+                    - {type: intersect, children: [{type: cylinder, radius: 18.5, height: 38, round: 2, location: [0, 158, -147], rotation: [1.5708, 0, 0]}]}
+                    - {type: cylinder, radius: 12.5, height: 21, round: 1, location: [0, 168.5, -147]}
+                    - {type: cylinder, radius: 12.5, height: 21, round: 1, location: [10.5, 158, -147], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 12.5, height: 20, round: 1, location: [-10, 158, -147], rotation: [0, 0, 1.5708]}
+                - type: subtract
+                  children:
+                    - type: union
+                      children:
+                        - {type: cylinder, radius: 11.8, height: 17.4, round: 1.2, location: [0, 188.3, -147]}
+                        - {type: cylinder, radius: 11.8, height: 17.4, round: 1.2, location: [30.3, 158, -147], rotation: [0, 0, 1.5708]}
+                        - {type: cylinder, radius: 11.8, height: 14.4, round: 1.2, location: [-27.8, 158, -147], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [12.3, 196.5, -147]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 170.3, -147], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 170.3, -147], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [11.698, 196.5, -143.1991]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 169.698, -143.1991], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 169.698, -143.1991], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [9.9509, 196.5, -139.7702]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 167.9509, -139.7702], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 167.9509, -139.7702], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [7.2298, 196.5, -137.0491]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 165.2298, -137.0491], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 165.2298, -137.0491], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [3.8009, 196.5, -135.302]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 161.8009, -135.302], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 161.8009, -135.302], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [0, 196.5, -134.7]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 158, -134.7], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 158, -134.7], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [-3.8009, 196.5, -135.302]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 154.1991, -135.302], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 154.1991, -135.302], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [-7.2298, 196.5, -137.0491]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 150.7702, -137.0491], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 150.7702, -137.0491], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [-9.9509, 196.5, -139.7702]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 148.0491, -139.7702], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 148.0491, -139.7702], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [-11.698, 196.5, -143.1991]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 146.302, -143.1991], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 146.302, -143.1991], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [-12.3, 196.5, -147]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 145.7, -147], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 145.7, -147], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [-11.698, 196.5, -150.8009]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 146.302, -150.8009], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 146.302, -150.8009], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [-9.9509, 196.5, -154.2298]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 148.0491, -154.2298], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 148.0491, -154.2298], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [-7.2298, 196.5, -156.9509]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 150.7702, -156.9509], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 150.7702, -156.9509], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [-3.8009, 196.5, -158.698]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 154.1991, -158.698], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 154.1991, -158.698], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [0, 196.5, -159.3]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 158, -159.3], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 158, -159.3], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [3.8009, 196.5, -158.698]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 161.8009, -158.698], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 161.8009, -158.698], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [7.2298, 196.5, -156.9509]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 165.2298, -156.9509], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 165.2298, -156.9509], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [9.9509, 196.5, -154.2298]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 167.9509, -154.2298], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 167.9509, -154.2298], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 23, location: [11.698, 196.5, -150.8009]}
+                    - {type: cylinder, radius: 1, height: 23, location: [38.5, 169.698, -150.8009], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 1, height: 25, location: [-37.5, 169.698, -150.8009], rotation: [0, 0, 1.5708]}
+            - {type: cylinder, radius: 28.4, height: 18, location: [0, 158, -331], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 19.6, height: 18, location: [0, 158, 31], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 28.4, height: 36, location: [0, 158, -306], rotation: [1.5708, 0, 0]}
+        - {type: cone, radius: 28, radius2: 13.2, height: 42.5, location: [0, 158, -267.25], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 13.2, height: 197, location: [0, 158, -148.5], rotation: [1.5708, 0, 0]}
+        - {type: cone, radius: 13.2, radius2: 19.6, height: 23, location: [0, 158, -39.5], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 19.6, height: 52.5, location: [0, 158, -2.25], rotation: [1.5708, 0, 0]}
+    - {type: box, size: [1, 450, 1500], location: [0, -15, -450]}

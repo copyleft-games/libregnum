@@ -1,0 +1,79 @@
+# stock-face.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Fixed stock. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      children:
+        - type: subtract
+          smooth: 1
+          children:
+            - type: intersect
+              smooth: 0.8
+              children:
+                - type: union
+                  smooth: 5
+                  children:
+                    - type: intersect
+                      smooth: 4.5
+                      children:
+                        - type: intersect
+                          children:
+                            - {type: box, size: [38, 136.8, 262.7], location: [0, 1.4, 147.65]}
+                            - type: intersect
+                              smooth: 1.5
+                              children:
+                                - {type: box, size: [38, 136.8, 262.7], location: [0, 1.4, 147.65]}
+                                - {type: plane, normal: [0, 0, -1], offset: -20.3}
+                                - {type: plane, normal: [0, -0.93, -0.3676], offset: -39.5464}
+                                - {type: plane, normal: [0, -1, 0], offset: 63}
+                                - {type: plane, normal: [0, 0, 1], offset: 275}
+                                - {type: plane, normal: [0, 1, 0.0008], offset: 65.8159}
+                        - type: union
+                          children:
+                            - {type: cylinder, radius: 18.6, height: 296, location: [0, 47.4, 148], rotation: [1.5708, 0, 0]}
+                            - type: intersect
+                              children:
+                                - {type: box, size: [45.2, 131.5, 296], location: [0, -15.25, 148]}
+                                - {type: plane, normal: [0, 1, 0], offset: 46.5}
+                                - {type: plane, normal: [0.9998, -0.0194, 0], offset: 17.693}
+                                - {type: plane, normal: [0, -1, 0], offset: 77}
+                                - {type: plane, normal: [-0.9998, -0.0194, 0], offset: 17.693}
+                    - {type: cone, radius: 18, radius2: 13, height: 104.7, location: [0, 48, 72.65], rotation: [1.5708, 0, 0]}
+                - {type: plane, normal: [0, 0, -1], offset: -20.3}
+                - {type: plane, normal: [0, 0, 1], offset: 275}
+            - type: mirror
+              axis: x
+              children:
+                - type: intersect
+                  children:
+                    - {type: box, size: [73, 61, 142], location: [53.5, -5.5, 179]}
+                    - type: intersect
+                      smooth: 8
+                      children:
+                        - {type: box, size: [73, 61, 142], location: [53.5, -5.5, 179]}
+                        - {type: plane, normal: [0, -0.9346, -0.3557], offset: -57.5964}
+                        - {type: plane, normal: [0, 0, 1], offset: 246}
+                        - {type: plane, normal: [0, 0.9999, -0.0149], offset: 17.3264}
+        - {type: cylinder, radius: 15.4, height: 262, location: [0, 48, 131], rotation: [1.5708, 0, 0]}
+        - type: intersect
+          children:
+            - type: intersect
+              children:
+                - {type: box, size: [26, 87, 190], location: [0, -13.5, 189]}
+                - type: intersect
+                  smooth: 4
+                  children:
+                    - {type: box, size: [26, 87, 190], location: [0, -13.5, 189]}
+                    - {type: plane, normal: [0, 0, -1], offset: -98}
+                    - {type: plane, normal: [0, -0.9156, -0.402], offset: -56.7923}
+                    - {type: plane, normal: [0, -1, 0], offset: 53}
+                    - {type: plane, normal: [0, 0, 1], offset: 280}
+                    - {type: plane, normal: [0, 1, 0], offset: 26}
+    - {type: box, size: [1, 320, 1030], location: [0, -30, -215]}

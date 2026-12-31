@@ -1,0 +1,36 @@
+# barrel.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The barrel, 508 mm.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -48, 165]
+  children:
+    - type: subtract
+      children:
+        - type: union
+          children:
+            - type: union
+              children:
+                - {type: cylinder, radius: 12.6, height: 33.5, round: 0.4, location: [0, 48, -174.25], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 14.6, height: 3, round: 0.4, location: [0, 48, -191.7], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 12.4, height: 42, round: 1.2, location: [0, 48, -210], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 10.4, height: 283, round: 0.6, location: [0, 48, -366.5], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 9.3, height: 164, round: 0.6, location: [0, 48, -577], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 6.3, height: 16, round: 0.8, location: [0, 48, -665], rotation: [1.5708, 0, 0]}
+            - {type: cone, radius: 10.4, radius2: 12.4, height: 8, location: [0, 48, -235], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 2.85, height: 509, location: [0, 48, -419.5], rotation: [1.5708, 0, 0]}
+        - {type: cone, radius: 4.2, radius2: 2.85, height: 1.5, location: [0, 48, -672.35], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 8.4, height: 8.3, location: [0, 48, -160.15], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [4, 4.2, 9.5], location: [0, 57.6, -159.5], rotation: [0, 0, 0]}
+        - {type: box, size: [4, 4.2, 9.5], location: [6.7882, 54.7882, -159.5], rotation: [0, 0, -0.7854]}
+        - {type: box, size: [4, 4.2, 9.5], location: [9.6, 48, -159.5], rotation: [0, 0, -1.5708]}
+        - {type: box, size: [4, 4.2, 9.5], location: [6.7882, 41.2118, -159.5], rotation: [0, 0, -2.3562]}
+        - {type: box, size: [4, 4.2, 9.5], location: [0, 38.4, -159.5], rotation: [0, 0, -3.1416]}
+        - {type: box, size: [4, 4.2, 9.5], location: [-6.7882, 41.2118, -159.5], rotation: [0, 0, -3.927]}
+        - {type: box, size: [4, 4.2, 9.5], location: [-9.6, 48, -159.5], rotation: [0, 0, -4.7124]}
+        - {type: box, size: [4, 4.2, 9.5], location: [-6.7882, 54.7882, -159.5], rotation: [0, 0, -5.4978]}

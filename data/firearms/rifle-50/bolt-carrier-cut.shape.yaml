@@ -1,0 +1,47 @@
+# bolt-carrier-cut.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The carrier of the bolt. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -74, 254]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          smooth: 0.5
+          children:
+            - type: union
+              children:
+                - type: intersect
+                  smooth: 1.5
+                  children:
+                    - {type: box, size: [44, 50, 210], round: 1.6, location: [0, 77, -119]}
+                    - type: intersect
+                      children:
+                        - {type: box, size: [53, 59.5, 250], location: [0, 76.75, -129]}
+                        - {type: plane, normal: [-0.837, -0.5472, 0], offset: -16.1921}
+                        - {type: plane, normal: [0, -1, 0], offset: -51}
+                        - {type: plane, normal: [0.837, -0.5472, 0], offset: -16.1921}
+                        - {type: plane, normal: [1, 0, 0], offset: 22.5}
+                        - {type: plane, normal: [0.7657, 0.6432, 0], offset: 75.1156}
+                        - {type: plane, normal: [0, 1, 0], offset: 102.5}
+                        - {type: plane, normal: [-0.7657, 0.6432, 0], offset: 75.1156}
+                        - {type: plane, normal: [-1, 0, 0], offset: 22.5}
+                - {type: cylinder, radius: 19.6, height: 12.5, round: 1, location: [0, 74, -220.25], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 9, height: 8.4, round: 1, location: [19.2, 74, -92], rotation: [0, 0, 1.5708]}
+            - type: mirror
+              axis: x
+              children:
+                - {type: box, size: [11.4, 14, 60], round: 3.5, location: [24.3, 74, -162]}
+                - {type: box, size: [11.4, 14, 44], round: 3.5, location: [24.3, 74, -50]}
+            - {type: box, size: [12.8, 84, 77], round: 0.8, location: [0, 42, -51.5]}
+            - {type: box, size: [9.6, 114, 30], round: 4.6, location: [0, 143, -193]}
+            - {type: cylinder, radius: 15.4, height: 100, location: [0, 74, -204], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 4.4, height: 74, location: [0, 74, -127], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 15.2, height: 49, location: [0, 74, -37.5], rotation: [1.5708, 0, 0]}
+        - {type: plane, normal: [1, 0, 0], offset: -0.5}

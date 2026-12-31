@@ -1,0 +1,12 @@
+# 45-acp-jhp.cartridge.yaml - .45 ACP, 230 gr hollow point
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A little faster than the full metal jacket, as makers print it.
+name: .45 ACP 230 gr JHP
+like: 45-acp
+projectile: 45-jhp-230
+speed: 265
+pressure: 135.0e+6
+gas: 0.36e-3

@@ -1,0 +1,49 @@
+# scope-glass-cut.shape.yaml - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The lenses of the sight, cut in half.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: union
+      children:
+        - type: intersect
+          children:
+            - {type: cylinder, radius: 21.6, height: 14, location: [0, 69, -343], rotation: [1.5708, 0, 0]}
+            - {type: sphere, radius: 107.1364, location: [0, 69, -239.3636]}
+            - {type: sphere, radius: 107.1364, location: [0, 69, -446.6364]}
+        - type: intersect
+          children:
+            - {type: cylinder, radius: 21.6, height: 10, location: [0, 69, -333], rotation: [1.5708, 0, 0]}
+            - {type: sphere, radius: 167.3286, location: [0, 69, -168.1714]}
+            - {type: sphere, radius: 167.3286, location: [0, 69, -497.8286]}
+        - type: intersect
+          children:
+            - {type: cylinder, radius: 6.4, height: 8, location: [0, 69, -192], rotation: [1.5708, 0, 0]}
+            - {type: sphere, radius: 23.2056, location: [0, 69, -170.7944]}
+            - {type: sphere, radius: 23.2056, location: [0, 69, -213.2056]}
+        - type: intersect
+          children:
+            - {type: cylinder, radius: 6.4, height: 9, location: [0, 69, -150], rotation: [1.5708, 0, 0]}
+            - {type: sphere, radius: 23.2056, location: [0, 69, -129.0444]}
+            - {type: sphere, radius: 23.2056, location: [0, 69, -170.9556]}
+        - type: intersect
+          children:
+            - {type: cylinder, radius: 6.4, height: 8, location: [0, 69, -124], rotation: [1.5708, 0, 0]}
+            - {type: sphere, radius: 23.2056, location: [0, 69, -102.7944]}
+            - {type: sphere, radius: 23.2056, location: [0, 69, -145.2056]}
+        - type: intersect
+          children:
+            - {type: cylinder, radius: 18.4, height: 12, location: [0, 69, -60], rotation: [1.5708, 0, 0]}
+            - {type: sphere, radius: 106.6, location: [0, 69, 43.6]}
+            - {type: sphere, radius: 106.6, location: [0, 69, -163.6]}
+        - type: intersect
+          children:
+            - {type: cylinder, radius: 18.4, height: 12, location: [0, 69, -48], rotation: [1.5708, 0, 0]}
+            - {type: sphere, radius: 106.6, location: [0, 69, 55.6]}
+            - {type: sphere, radius: 106.6, location: [0, 69, -151.6]}
+    - {type: plane, normal: [1, 0, 0], offset: 0.4}

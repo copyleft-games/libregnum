@@ -1,0 +1,36 @@
+# ejector.shape.yaml - written by data/firearms/make-revolver-357.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Rod of the ejector.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -27.3, 30]
+  children:
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 3.45, height: 9.5, round: 0.7, location: [0, 27.3, -105.75], rotation: [1.5708, 0, 0]}
+            - {type: box, size: [0.5, 0.5, 7], location: [3.5, 27.3, -105.5], rotation: [0, 0, 0.7854]}
+            - {type: box, size: [0.5, 0.5, 7], location: [3.2889, 28.4971, -105.5], rotation: [0, 0, 1.1345]}
+            - {type: box, size: [0.5, 0.5, 7], location: [2.6812, 29.5498, -105.5], rotation: [0, 0, 1.4835]}
+            - {type: box, size: [0.5, 0.5, 7], location: [1.75, 30.3311, -105.5], rotation: [0, 0, 1.8326]}
+            - {type: box, size: [0.5, 0.5, 7], location: [0.6078, 30.7468, -105.5], rotation: [0, 0, 2.1817]}
+            - {type: box, size: [0.5, 0.5, 7], location: [-0.6078, 30.7468, -105.5], rotation: [0, 0, 2.5307]}
+            - {type: box, size: [0.5, 0.5, 7], location: [-1.75, 30.3311, -105.5], rotation: [0, 0, 2.8798]}
+            - {type: box, size: [0.5, 0.5, 7], location: [-2.6812, 29.5498, -105.5], rotation: [0, 0, 3.2289]}
+            - {type: box, size: [0.5, 0.5, 7], location: [-3.2889, 28.4971, -105.5], rotation: [0, 0, 3.5779]}
+            - {type: box, size: [0.5, 0.5, 7], location: [-3.5, 27.3, -105.5], rotation: [0, 0, 3.927]}
+            - {type: box, size: [0.5, 0.5, 7], location: [-3.2889, 26.1029, -105.5], rotation: [0, 0, 4.2761]}
+            - {type: box, size: [0.5, 0.5, 7], location: [-2.6812, 25.0502, -105.5], rotation: [0, 0, 4.6251]}
+            - {type: box, size: [0.5, 0.5, 7], location: [-1.75, 24.2689, -105.5], rotation: [0, 0, 4.9742]}
+            - {type: box, size: [0.5, 0.5, 7], location: [-0.6078, 23.8532, -105.5], rotation: [0, 0, 5.3233]}
+            - {type: box, size: [0.5, 0.5, 7], location: [0.6078, 23.8532, -105.5], rotation: [0, 0, 5.6723]}
+            - {type: box, size: [0.5, 0.5, 7], location: [1.75, 24.2689, -105.5], rotation: [0, 0, 6.0214]}
+            - {type: box, size: [0.5, 0.5, 7], location: [2.6812, 25.0502, -105.5], rotation: [0, 0, 6.3705]}
+            - {type: box, size: [0.5, 0.5, 7], location: [3.2889, 26.1029, -105.5], rotation: [0, 0, 6.7195]}
+        - {type: cylinder, radius: 2.7, height: 34.8, location: [0, 27.3, -84.6], rotation: [1.5708, 0, 0]}

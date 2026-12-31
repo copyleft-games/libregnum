@@ -1,0 +1,33 @@
+# walnut-checkered.texture.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Checkered walnut: one picture covers 15 mm, ten by seven diamonds.
+version: 1
+name: checkered walnut
+seed: 3
+plane_size: 1
+height_scale: 0.034
+samples: 2
+nodes:
+  - {id: here, type: uv}
+  - {id: place, type: position}
+  - {id: parts, type: split, inputs: {in: here.uv}}
+  - {id: u, type: mul, inputs: {a: parts.x, b: 10}}
+  - {id: v, type: mul, inputs: {a: parts.y, b: 7}}
+  - {id: one, type: add, inputs: {a: u.out, b: v.out}}
+  - {id: two, type: sub, inputs: {a: u.out, b: v.out}}
+  - {id: f1, type: fract, inputs: {in: one.out}}
+  - {id: f2, type: fract, inputs: {in: two.out}}
+  - {id: c1, type: sub, inputs: {a: f1.out, b: 0.5}}
+  - {id: c2, type: sub, inputs: {a: f2.out, b: 0.5}}
+  - {id: a1, type: abs, inputs: {in: c1.out}}
+  - {id: a2, type: abs, inputs: {in: c2.out}}
+  - {id: far, type: max, inputs: {a: a1.out, b: a2.out}}
+  - {id: high, type: remap, inputs: {in: far.out, in_min: 0.0, in_max: 0.5, out_min: 1.0, out_max: 0.0}}
+  - {id: grain, type: fbm, params: {octaves: 4, seed: 8}, inputs: {position: place.position, scale: 4}}
+  - {id: tone, type: ramp, inputs: {t: high.out}, params: {stops: [{at: 0, color: "#100906"}, {at: 0.3, color: "#301d12"}, {at: 0.9, color: "#553622"}]}}
+  - {id: shade, type: remap, inputs: {in: grain.out, in_min: 0.2, in_max: 0.8, out_min: 0.8, out_max: 1.15}}
+  - {id: colour, type: mul, inputs: {a: tone.rgb, b: shade.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: 0.55, height: high.out}}

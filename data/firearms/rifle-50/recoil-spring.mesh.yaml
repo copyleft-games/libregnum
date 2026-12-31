@@ -1,0 +1,12 @@
+# recoil-spring.mesh.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See recoil-spring.shape.yaml.
+shape: recoil-spring.shape.yaml
+cell-size: 0.6
+sharp: true
+simplify: 0.15
+simplify-shading: 40
+scale: 0.001

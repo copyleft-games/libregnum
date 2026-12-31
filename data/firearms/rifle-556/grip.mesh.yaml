@@ -1,0 +1,12 @@
+# grip.mesh.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See grip.shape.yaml.
+shape: grip.shape.yaml
+cell-size: 0.5
+sharp: true
+simplify: 0.04
+simplify-shading: 7
+scale: 0.001

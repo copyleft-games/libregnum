@@ -971,6 +971,13 @@ check 'power show' "$(ctl power show check overlay=volts)" 'overlay: volts'
 check 'power show with a switch' "$(ctl power show circuit draw_cable=on)" 'draw_cable: true'
 check 'power show with a switch off' "$(ctl power show circuit draw_cable=off)" 'draw_cable: false'
 
+# Firearms.
+check 'firearm give' "$(ctl firearm give pistol-1911 --node Line)" 'firearm: pistol-1911'
+check 'firearm list' "$(ctl firearm list -o json)" '"rifle-308"'
+check 'firearm info' "$(ctl firearm info firearm=rifle-308 -o json)" '"high_cm"'
+check 'firearm fire' "$(ctl firearm fire firearm=pistol-9mm shots=5 -o json)" '"group_cm"'
+check 'firearm problems' "$(ctl firearm problems)" 'kind: no-muzzle'
+
 # People on foot.
 check 'foot wear' "$(ctl foot wear boot --node Line)" 'footwear: boot'
 check 'foot list' "$(ctl foot list -o json)" '"snowshoe"'

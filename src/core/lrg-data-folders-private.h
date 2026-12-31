@@ -26,4 +26,11 @@ gchar * _lrg_data_find (const gchar *variable,
                         const gchar *name,
                         const gchar *ending);
 
+/* The names of all files in them that end so, sorted, each once.  Free it with
+ * g_strfreev(). */
+G_GNUC_INTERNAL
+gchar ** _lrg_data_list (const gchar *variable,
+                         const gchar *folder,
+                         const gchar *ending);
+
 G_END_DECLS

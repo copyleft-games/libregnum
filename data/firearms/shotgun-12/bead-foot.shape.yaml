@@ -1,0 +1,17 @@
+# bead-foot.shape.yaml - written by data/firearms/make-shotgun-12.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What the bead stands on.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: intersect
+      smooth: 0.6
+      children:
+        - {type: box, size: [4.4, 6.6, 14], round: 0.6, location: [0, 44.3, -686]}
+        - {type: plane, normal: [0, 0.9685, 0.249], offset: -126.4852}
+    - {type: cylinder, radius: 1, height: 5, location: [0, 46.5, -688]}

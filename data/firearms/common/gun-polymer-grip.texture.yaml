@@ -1,0 +1,18 @@
+# gun-polymer-grip.texture.yaml - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Moulded grip: blunt grains close together; one picture covers 16 mm.
+version: 1
+name: gun polymer grip
+seed: 5
+height_scale: 0.03
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: grains, type: cellular, params: {seed: 3}, inputs: {position: here.position, scale: 21, jitter: 0.5}}
+  - {id: high, type: smoothstep, inputs: {edge0: 0.03, edge1: 0.42, x: grains.edge}}
+  - {id: tone, type: blend, inputs: {a: "#0f0f10", b: "#262728", t: high.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.8, b: 0.56, t: high.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: rough.out, height: high.out}}

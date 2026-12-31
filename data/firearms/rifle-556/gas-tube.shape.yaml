@@ -1,0 +1,13 @@
+# gas-tube.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The tube for the gas.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  children:
+    - {type: union, children: [{type: cylinder, radius: 2.3, height: 349, round: 0.3, location: [0, 61.6, -328.5], rotation: [1.5708, 0, 0]}]}
+    - {type: cylinder, radius: 1.4, height: 347, location: [0, 61.6, -326.5], rotation: [1.5708, 0, 0]}

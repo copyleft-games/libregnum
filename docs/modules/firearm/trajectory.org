@@ -1,0 +1,93 @@
+#+title: Bullets in the air
+#+description: LrgTrajectory: drag by G1 and G7, gravity, wind, drift of the spin, tracers, and how to zero a gun
+#+authors: Zach Podbielniak
+#+categories: libregnum firearm
+#+created: 2026-12-31T02:00:00-05:00
+#+updated: 2026-12-31T02:00:00-05:00
+#+version: 0.52
+
+* Bullets in the air
+:PROPERTIES:
+:CUSTOM_ID: firearm-trajectory
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Firearms]]* > Trajectory
+#+end_quote
+
+A bullet as a point with a mass, a drag and a spin. It is a plain value that you step, copy and save.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: firearm-trajectory-start
+:END:
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+int
+main (void)
+{
+	/* 168 grains of .308, as its maker prints it */
+	const LrgTrajectoryBody body = { 10.9e-3, 7.82e-3, 30.9e-3, LRG_DRAG_CURVE_G7, 0.218, 0.0, 0.0, 0.0 };
+	const gdouble           muzzle[3] = { 0.0, 0.0, 0.0 };
+	const gdouble           way[3] = { 808.0, 1.0, 0.0 };
+	LrgTrajectoryAir        air;
+	LrgTrajectory           now;
+
+	lrg_trajectory_air_init (&air);
+	air.wind[2] = 4.0;                                    /* from the left */
+	lrg_trajectory_init (&now, &body, muzzle, way, 0.305);  /* one turn in 12 inches */
+	while (now.position[0] < 300.0)
+		lrg_trajectory_step (&now, &body, &air, 1.0 / 240.0);
+	g_print ("%.2f s, %.2f m lower, %.2f m aside\n", now.time, -now.position[1], now.position[2]);
+	return 0;
+}
+#+end_src
+
+** Zeroing
+:PROPERTIES:
+:CUSTOM_ID: firearm-trajectory-zero
+:END:
+=lrg_trajectory_find_elevation()= gives the angle between barrel and sight for a distance, and with =out_aside= the one that takes back the drift. It is =NAN= when a bullet does not reach that far.
+
+** Shapes
+:PROPERTIES:
+:CUSTOM_ID: firearm-trajectory-shapes
+:END:
+| =LrgDragCurve= | For | Source |
+|----------------+-----+--------|
+| =g1= | pistol bullets, flat bases | standard projectile, McCoy |
+| =g7= | rifle bullets with a boat tail | the same |
+| =ball= | shot | Miller and Bailey 1979 |
+| =rough= | splinters | McCleskey 1988 |
+
+=coefficient= is what makers print, in pounds a square inch. With 0 the body has the drag of the curve by its own mass and diameter, which is right for balls and splinters.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: firearm-trajectory-laws
+:END:
+| What | Law | Checked against |
+|------+-----+-----------------|
+| speed and drop | drag by the Mach number, Runge and Kutta in steps of 5 ms at the most | .308, 168 grains: 2061 feet a second and -15.6 inches at 300 yards; makers print 2100 and -16 |
+| wind | drag goes against the air | Didion's rule, to the millimetre at 300 m |
+| drift | 1.25 (S + 1.2) t^1.83 inches | Litz: 7 to 10 inches at 1000 yards; here 12 with S at 1.7 at the muzzle |
+| stability S | Miller's rule | - |
+| tracer | it loses its mass, and hot gas fills the pull behind it by 0.3 | a guess, 0.2 to 0.5 are measured |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: firearm-trajectory-limits
+:END:
+- The nose always points ahead. What turns over, and what glances off, is the business of [[file:../substance/ballistics.org][balance and ricochets]].
+- The earth does not turn.
+
+** More functions
+:PROPERTIES:
+:CUSTOM_ID: firearm-trajectory-functions
+:END:
+| Function | |
+|----------+-|
+| =lrg_drag_curve_get()= | the drag coefficient of a standard projectile at a Mach number |
+| =lrg_trajectory_air_set_weather()= | density and speed of sound by °C, Pa and humidity |
+| =lrg_trajectory_get_mach()= | its speed against the air, by that of sound |
+| =lrg_trajectory_get_stability()= | by Miller's rule: above 1 the nose stays in front, from 1.4 on it does so well |

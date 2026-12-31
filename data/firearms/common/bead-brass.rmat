@@ -1,0 +1,12 @@
+# bead-brass.rmat - written by data/firearms/make-shotgun-12.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bead of a shotgun.
+version: 1
+name: bead-brass
+base_color: [0.86, 0.62, 0.28, 1]
+metallic: 1
+roughness: 0.25
+porosity: 0

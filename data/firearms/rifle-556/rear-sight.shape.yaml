@@ -1,0 +1,108 @@
+# rear-sight.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Rear sight with an aperture.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - type: intersect
+              smooth: 0.7
+              children:
+                - {type: box, size: [34, 20.6, 26], location: [0, 78.2, -14]}
+                - {type: plane, normal: [0, -1, 0], offset: -71.9}
+                - {type: plane, normal: [1, 0, 0], offset: 13}
+                - {type: plane, normal: [0.8192, 0.5735, 0], offset: 55.6668}
+                - {type: plane, normal: [0, 1, 0], offset: 84.5}
+                - {type: plane, normal: [-0.8192, 0.5735, 0], offset: 55.6668}
+                - {type: plane, normal: [-1, 0, 0], offset: 13}
+            - type: intersect
+              children:
+                - {type: box, size: [29.6, 20.05, 32], location: [0, 72.525, -14]}
+                - {type: plane, normal: [0, -1, 0], offset: -66.5}
+                - {type: plane, normal: [0.9268, -0.3754, 0], offset: -17.9222}
+                - {type: plane, normal: [1, 0, 0], offset: 10.8}
+                - {type: plane, normal: [0.6874, 0.7263, 0], offset: 62.5494}
+                - {type: plane, normal: [0, 1, 0], offset: 78.55}
+                - {type: plane, normal: [-0.6874, 0.7263, 0], offset: 62.5494}
+                - {type: plane, normal: [-1, 0, 0], offset: 10.8}
+                - {type: plane, normal: [-0.9268, -0.3754, 0], offset: -17.9222}
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 3.4, height: 2.4, round: 0.4, location: [13.8, 75.7, -14], rotation: [0, 0, 1.5708]}
+            - {type: box, size: [1.8, 1, 10], location: [15.1, 75.7, -14]}
+        - {type: cylinder, radius: 2.4, height: 1.6, round: 0.4, location: [-13.4, 75.7, -14], rotation: [0, 0, 1.5708]}
+    - type: subtract
+      smooth: 0.2
+      children:
+        - type: union
+          children:
+            - type: intersect
+              smooth: 0.6
+              children:
+                - {type: box, size: [24, 47.5, 5.2], location: [0, 100.25, -14]}
+                - type: intersect
+                  smooth: 3
+                  children:
+                    - {type: box, size: [24, 47.5, 5.2], location: [0, 100.25, -14]}
+                    - {type: plane, normal: [0, -1, 0], offset: -80.5}
+                    - {type: plane, normal: [1, 0, 0], offset: 8}
+                    - {type: plane, normal: [0.9912, 0.1322, 0], offset: 22.2035}
+                    - {type: plane, normal: [0, 1, 0], offset: 120}
+                    - {type: plane, normal: [-0.9912, 0.1322, 0], offset: 22.2035}
+                    - {type: plane, normal: [-1, 0, 0], offset: 8}
+            - type: mirror
+              axis: x
+              children:
+                - type: intersect
+                  smooth: 0.6
+                  children:
+                    - {type: box, size: [2.2, 47, 24], location: [8.7, 102, -14]}
+                    - type: intersect
+                      smooth: 3
+                      children:
+                        - {type: box, size: [2.2, 47, 24], location: [8.7, 102, -14]}
+                        - {type: plane, normal: [0, -1, 0], offset: -82.5}
+                        - {type: plane, normal: [0, 0.097, 0.9953], offset: 2.0289}
+                        - {type: plane, normal: [0, 1, 0], offset: 121.5}
+                        - {type: plane, normal: [0, 0.097, -0.9953], offset: 29.8969}
+        - type: intersect
+          children:
+            - {type: box, size: [17.2, 23.5, 18], location: [0, 97.25, -14]}
+            - type: intersect
+              smooth: 2
+              children:
+                - {type: box, size: [17.2, 23.5, 18], location: [0, 97.25, -14]}
+                - {type: plane, normal: [0, -1, 0], offset: -89.5}
+                - {type: plane, normal: [1, 0, 0], offset: 4.6}
+                - {type: plane, normal: [0, 1, 0], offset: 105}
+                - {type: plane, normal: [-1, 0, 0], offset: 4.6}
+        - {type: cylinder, radius: 2.1, height: 18, location: [0, 113, -14], rotation: [1.5708, 0, 0]}
+        - {type: cone, radius: 2.1, radius2: 5, height: 2.8, location: [0, 113, -12.2], rotation: [1.5708, 0, 0]}
+    - type: subtract
+      children:
+        - {type: cylinder, radius: 5.4, height: 3.8, round: 0.5, location: [11.5, 88, -14], rotation: [0, 0, 1.5708]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 88, -8.6], rotation: [0.7854, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 90.0665, -9.0111], rotation: [0.3927, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 91.8184, -10.1816], rotation: [0, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 92.9889, -11.9335], rotation: [-0.3927, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 93.4, -14], rotation: [-0.7854, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 92.9889, -16.0665], rotation: [-1.1781, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 91.8184, -17.8184], rotation: [-1.5708, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 90.0665, -18.9889], rotation: [-1.9635, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 88, -19.4], rotation: [-2.3562, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 85.9335, -18.9889], rotation: [-2.7489, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 84.1816, -17.8184], rotation: [-3.1416, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 83.0111, -16.0665], rotation: [-3.5343, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 82.6, -14], rotation: [-3.927, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 83.0111, -11.9335], rotation: [-4.3197, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 84.1816, -10.1816], rotation: [-4.7124, 0, 0]}
+        - {type: box, size: [12, 0.9, 0.9], location: [14, 85.9335, -9.0111], rotation: [-5.1051, 0, 0]}
+    - {type: cylinder, radius: 2, height: 3.4, round: 0.4, location: [-8.7, 88, -14], rotation: [0, 0, 1.5708]}

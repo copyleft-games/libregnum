@@ -1,0 +1,17 @@
+# firing-pin-stop.shape.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The plate at the rear end of the slide, the firing pin in it, and the end of the extractor.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: subtract
+      children:
+        - {type: box, size: [9.3, 12.8, 0.95], round: 0.3, location: [0, 31.9, -9.525]}
+        - {type: cylinder, radius: 1.75, height: 1.6, location: [0, 32, -8.8], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 1.25, height: 1.45, round: 0.3, location: [0, 32, -9.275], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 2.4, height: 1.12, round: 0.2, location: [7.4, 33.5, -9.44], rotation: [1.5708, 0, 0]}

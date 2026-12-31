@@ -1,0 +1,77 @@
+# hammer.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The hammer, fallen, with its spring.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -25.5, 75]
+  children:
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - type: union
+              smooth: 2
+              children:
+                - {type: cylinder, radius: 6, height: 11, round: 0.4, location: [0, 25.5, -75], rotation: [0, 0, 1.5708]}
+                - type: intersect
+                  smooth: 0.8
+                  children:
+                    - {type: box, size: [8.8, 38, 22.4], location: [0, 40.5, -73.2]}
+                    - type: intersect
+                      smooth: 1.2
+                      children:
+                        - {type: box, size: [8.8, 38, 22.4], location: [0, 40.5, -73.2]}
+                        - {type: plane, normal: [0, 0, -1], offset: 80.4}
+                        - {type: plane, normal: [0, 0.4886, -0.8725], offset: 96.0455}
+                        - {type: plane, normal: [0, 0.9662, 0.2577], offset: 33.2707}
+                        - {type: plane, normal: [0, 0.5433, 0.8396], offset: -30.9653}
+                        - {type: plane, normal: [0, 0, 1], offset: -66}
+                        - {type: plane, normal: [0, -0.3024, 0.9532], offset: -75.0058}
+                        - {type: plane, normal: [0, -1, 0], offset: -25.5}
+            - {type: cylinder, radius: 2, height: 14, location: [0, 25.5, -75], rotation: [0, 0, 1.5708]}
+        - type: mirror
+          axis: x
+          children:
+            - type: union
+              location: [5.6, 25.5, -75]
+              rotation: [0, 1.5708, 0]
+              children:
+                - type: union
+                  children:
+                    - {type: capsule, from: [6.4, 0, 0], to: [5.9128, 2.4492, 0.1094], radius: 0.75}
+                    - {type: capsule, from: [5.9128, 2.4492, 0.1094], to: [4.5255, 4.5255, 0.2188], radius: 0.75}
+                    - {type: capsule, from: [4.5255, 4.5255, 0.2188], to: [2.4492, 5.9128, 0.3281], radius: 0.75}
+                    - {type: capsule, from: [2.4492, 5.9128, 0.3281], to: [0, 6.4, 0.4375], radius: 0.75}
+                    - {type: capsule, from: [0, 6.4, 0.4375], to: [-2.4492, 5.9128, 0.5469], radius: 0.75}
+                    - {type: capsule, from: [-2.4492, 5.9128, 0.5469], to: [-4.5255, 4.5255, 0.6562], radius: 0.75}
+                    - {type: capsule, from: [-4.5255, 4.5255, 0.6562], to: [-5.9128, 2.4492, 0.7656], radius: 0.75}
+                    - {type: capsule, from: [-5.9128, 2.4492, 0.7656], to: [-6.4, 0, 0.875], radius: 0.75}
+                    - {type: capsule, from: [-6.4, 0, 0.875], to: [-5.9128, -2.4492, 0.9844], radius: 0.75}
+                    - {type: capsule, from: [-5.9128, -2.4492, 0.9844], to: [-4.5255, -4.5255, 1.0938], radius: 0.75}
+                    - {type: capsule, from: [-4.5255, -4.5255, 1.0938], to: [-2.4492, -5.9128, 1.2031], radius: 0.75}
+                    - {type: capsule, from: [-2.4492, -5.9128, 1.2031], to: [0, -6.4, 1.3125], radius: 0.75}
+                    - {type: capsule, from: [0, -6.4, 1.3125], to: [2.4492, -5.9128, 1.4219], radius: 0.75}
+                    - {type: capsule, from: [2.4492, -5.9128, 1.4219], to: [4.5255, -4.5255, 1.5312], radius: 0.75}
+                    - {type: capsule, from: [4.5255, -4.5255, 1.5312], to: [5.9128, -2.4492, 1.6406], radius: 0.75}
+                    - {type: capsule, from: [5.9128, -2.4492, 1.6406], to: [6.4, 0, 1.75], radius: 0.75}
+                    - {type: capsule, from: [6.4, 0, 1.75], to: [5.9128, 2.4492, 1.8594], radius: 0.75}
+                    - {type: capsule, from: [5.9128, 2.4492, 1.8594], to: [4.5255, 4.5255, 1.9688], radius: 0.75}
+                    - {type: capsule, from: [4.5255, 4.5255, 1.9688], to: [2.4492, 5.9128, 2.0781], radius: 0.75}
+                    - {type: capsule, from: [2.4492, 5.9128, 2.0781], to: [0, 6.4, 2.1875], radius: 0.75}
+                    - {type: capsule, from: [0, 6.4, 2.1875], to: [-2.4492, 5.9128, 2.2969], radius: 0.75}
+                    - {type: capsule, from: [-2.4492, 5.9128, 2.2969], to: [-4.5255, 4.5255, 2.4062], radius: 0.75}
+                    - {type: capsule, from: [-4.5255, 4.5255, 2.4062], to: [-5.9128, 2.4492, 2.5156], radius: 0.75}
+                    - {type: capsule, from: [-5.9128, 2.4492, 2.5156], to: [-6.4, 0, 2.625], radius: 0.75}
+                    - {type: capsule, from: [-6.4, 0, 2.625], to: [-5.9128, -2.4492, 2.7344], radius: 0.75}
+                    - {type: capsule, from: [-5.9128, -2.4492, 2.7344], to: [-4.5255, -4.5255, 2.8438], radius: 0.75}
+                    - {type: capsule, from: [-4.5255, -4.5255, 2.8438], to: [-2.4492, -5.9128, 2.9531], radius: 0.75}
+                    - {type: capsule, from: [-2.4492, -5.9128, 2.9531], to: [0, -6.4, 3.0625], radius: 0.75}
+                    - {type: capsule, from: [0, -6.4, 3.0625], to: [2.4492, -5.9128, 3.1719], radius: 0.75}
+                    - {type: capsule, from: [2.4492, -5.9128, 3.1719], to: [4.5255, -4.5255, 3.2812], radius: 0.75}
+                    - {type: capsule, from: [4.5255, -4.5255, 3.2812], to: [5.9128, -2.4492, 3.3906], radius: 0.75}
+                    - {type: capsule, from: [5.9128, -2.4492, 3.3906], to: [6.4, 0, 3.5], radius: 0.75}

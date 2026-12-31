@@ -1,0 +1,68 @@
+# bolt-carrier-cut.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The carrier of the bolt. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -48, 165]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          smooth: 0.3
+          children:
+            - type: union
+              children:
+                - type: subtract
+                  smooth: 0.6
+                  children:
+                    - {type: intersect, children: [{type: cylinder, radius: 12.5, height: 164, round: 0.8, location: [0, 48, -73.5], rotation: [1.5708, 0, 0]}]}
+                    - type: subtract
+                      children:
+                        - {type: cylinder, radius: 20, height: 55.5, location: [0, 48, -51.25], rotation: [1.5708, 0, 0]}
+                        - {type: cylinder, radius: 11.9, height: 57.5, location: [0, 48, -51.25], rotation: [1.5708, 0, 0]}
+                - type: intersect
+                  children:
+                    - type: union
+                      smooth: 0.8
+                      children:
+                        - {type: box, size: [7.8, 4.6, 45], round: 0.6, location: [0, 60.3, -104.5]}
+                        - {type: cylinder, radius: 3.9, height: 38, round: 0.5, location: [0, 61.6, -128], rotation: [1.5708, 0, 0]}
+                    - {type: plane, normal: [0, 1, 0], offset: 65.5}
+                - type: subtract
+                  children:
+                    - {type: cylinder, radius: 2.5, height: 4.2, round: 0.4, location: [0, 63.1, -101]}
+                    - {type: cylinder, radius: 1.3, height: 2.4, location: [0, 64.8, -101]}
+                - type: subtract
+                  children:
+                    - {type: cylinder, radius: 2.5, height: 4.2, round: 0.4, location: [0, 63.1, -90]}
+                    - {type: cylinder, radius: 1.3, height: 2.4, location: [0, 64.8, -90]}
+            - {type: box, size: [180, 37.4, 88], location: [0, 18.7, -121]}
+            - {type: box, size: [11.2, 53.5, 90.5], round: 0.8, location: [0, 26.75, -35.75]}
+            - {type: box, size: [180, 40.5, 26], round: 2, location: [0, 20.25, -38.5]}
+            - {type: cylinder, radius: 2.4, height: 28, location: [0, 61.6, -141], rotation: [1.5708, 0, 0]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -103], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -100.4], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -97.8], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -95.2], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -92.6], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -90], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -87.4], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -84.8], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -82.2], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -79.6], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -77], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -74.4], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -71.8], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -69.2], rotation: [0, 0, -0.29]}
+            - {type: box, size: [2.6, 9, 1.2], location: [12, 51.6, -66.6], rotation: [0, 0, -0.29]}
+            - {type: cylinder, radius: 1.8, height: 5, location: [11.5, 49, -138], rotation: [0, 0, 1.5708]}
+            - {type: cylinder, radius: 1.8, height: 5, location: [11.5, 49, -131], rotation: [0, 0, 1.5708]}
+            - {type: cylinder, radius: 6.9, height: 45, location: [0, 48, -142.5], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 3.3, height: 50, location: [0, 48, -100], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 9.4, height: 51, location: [0, 48, -16], rotation: [1.5708, 0, 0]}
+        - {type: plane, normal: [1, 0, 0], offset: -0.5}

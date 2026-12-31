@@ -1,0 +1,12 @@
+# bead.shape.yaml - written by data/firearms/make-shotgun-12.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bead.
+# Millimetres.
+version: 1
+shape:
+  type: sphere
+  radius: 1.8
+  location: [0, 50, -688]

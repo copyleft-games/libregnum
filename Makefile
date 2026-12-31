@@ -782,6 +782,16 @@ PUBLIC_HEADERS := \
 	src/foot/lrg-footstep-sound.h \
 	src/foot/lrg-effort.h \
 	src/foot/lrg-walker-component.h \
+	src/firearm/lrg-projectile.h \
+	src/firearm/lrg-cartridge.h \
+	src/firearm/lrg-trajectory.h \
+	src/firearm/lrg-action.h \
+	src/firearm/lrg-barrel.h \
+	src/firearm/lrg-firearm.h \
+	src/firearm/lrg-aim.h \
+	src/firearm/lrg-firearm-systems.h \
+	src/firearm/lrg-firearm-component.h \
+	src/firearm/lrg-shooter-component.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
 	src/automotive/lrg-gauge-component.h \
@@ -2225,6 +2235,19 @@ SOURCES := \
 	src/foot/lrg-effort.c \
 	src/foot/lrg-walker-component.c \
 	src/foot/lrg-sole-marks.c \
+	src/firearm/lrg-projectile.c \
+	src/firearm/lrg-cartridge.c \
+	src/firearm/lrg-cartridge-mesh.c \
+	src/firearm/lrg-trajectory.c \
+	src/firearm/lrg-action.c \
+	src/firearm/lrg-barrel.c \
+	src/firearm/lrg-firearm.c \
+	src/firearm/lrg-muzzle-flash.c \
+	src/firearm/lrg-firearm-look.c \
+	src/firearm/lrg-firearm-systems.c \
+	src/firearm/lrg-aim.c \
+	src/firearm/lrg-firearm-component.c \
+	src/firearm/lrg-shooter-component.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \
 	src/automotive/lrg-gauge-component.c \
@@ -3141,6 +3164,7 @@ SOURCES += \
 	src/editor/lrg-editor-ground.c \
 	src/editor/lrg-editor-server-ground.c \
 	src/editor/lrg-editor-vehicle.c \
+	src/editor/lrg-editor-firearm.c \
 	src/editor/lrg-editor-foot.c \
 	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-drivers.c \
@@ -3243,6 +3267,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-life-panel.h \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
+	src/editor/ui/lrg-editor-firearm-panel.h \
 	src/editor/ui/lrg-editor-foot-panel.h \
 	src/editor/ui/lrg-editor-bench-panel.h \
 	src/editor/ui/lrg-editor-hair-panel.h \
@@ -3321,6 +3346,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-life-panel.c \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
+	src/editor/ui/lrg-editor-firearm-panel.c \
 	src/editor/ui/lrg-editor-foot-panel.c \
 	src/editor/ui/lrg-editor-bench-panel.c \
 	src/editor/ui/lrg-editor-hair-panel.c \
@@ -4463,6 +4489,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/machine/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/automotive/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/foot/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/firearm/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/soft/*.h)) \
@@ -4562,6 +4589,15 @@ endif
 		$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d; \
 		$(INSTALL_DATA) data/vehicles/$$d/* $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d/ || exit 1; \
 	done
+	# Guns, each with a folder of its meshes, and what they are loaded with
+	for d in common pistol-1911 pistol-9mm revolver-357 rifle-308 rifle-50 rifle-556 shotgun-12; do \
+		$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/firearms/$$d; \
+		$(INSTALL_DATA) data/firearms/$$d/* $(DESTDIR)$(DATADIR)/libregnum/firearms/$$d/ || exit 1; \
+	done
+	$(INSTALL_DATA) data/firearms/*.firearm.yaml data/firearms/*.rprefab $(DESTDIR)$(DATADIR)/libregnum/firearms/
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/cartridges $(DESTDIR)$(DATADIR)/libregnum/projectiles
+	$(INSTALL_DATA) data/cartridges/*.cartridge.yaml $(DESTDIR)$(DATADIR)/libregnum/cartridges/
+	$(INSTALL_DATA) data/projectiles/*.projectile.yaml $(DESTDIR)$(DATADIR)/libregnum/projectiles/
 	@$(MAKE) --no-print-directory lrgrelay
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
 	$(INSTALL_PROGRAM) $(LRGRELAY_BIN) $(DESTDIR)$(BINDIR)/

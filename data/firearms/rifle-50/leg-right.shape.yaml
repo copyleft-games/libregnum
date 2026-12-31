@@ -1,0 +1,34 @@
+# leg-right.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Right leg of the bipod.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -14, 566]
+  children:
+    - type: union
+      smooth: 0.8
+      children:
+        - type: union
+          smooth: 2.5
+          children:
+            - type: union
+              children:
+                - {type: cylinder, radius: 9.5, height: 9.5, round: 1.2, location: [21.25, 13, -566], rotation: [0, 0, 1.5708]}
+                - type: subtract
+                  children:
+                    - {type: cylinder, radius: 5.4, height: 5, round: 0.8, location: [27.5, 13, -566], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 2.7, height: 3.5, location: [30.25, 13, -566], rotation: [0, 0, 1.5708]}
+            - {type: capsule, from: [23.68, 8.48, -566.52], to: [72.4, -122.6, -581.6], radius: 7.8}
+        - {type: capsule, from: [69.46, -114.69, -580.69], to: [73.66, -125.99, -581.99], radius: 9.6}
+        - {type: capsule, from: [34.6, -20.9, -569.9], to: [37.96, -29.94, -570.94], radius: 9.2}
+        - {type: capsule, from: [64, -100, -579], to: [100.12, -197.18, -590.18], radius: 5.6}
+        - type: union
+          smooth: 2
+          children:
+            - {type: round-cone, from: [99.7, -196.05, -590.05], to: [101.8, -201.7, -590.7], radius: 8.5, radius2: 10.5}
+            - {type: round-cone, from: [102.22, -202.83, -590.83], to: [110.2, -224.3, -593.3], radius: 8.5, radius2: 1.4}

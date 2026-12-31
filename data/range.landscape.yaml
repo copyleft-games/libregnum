@@ -1,0 +1,32 @@
+# range.landscape.yaml - a meadow with woods behind it, round the shooting range of examples/brass.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+type: landscape
+name: range
+seed: 41
+cells: 768
+cell-size: 1
+hills: 30
+hill-size: 380
+rim: 36
+calm: 26
+calm-border: 60
+clearing: 34
+field-size: 0
+woods: 0.8
+wood-size: 160
+grass: 0.18
+wetness: 0.1
+grounds:
+  - {kind: grass, texture: ../examples/data/photoreal-game/turf.texture.yaml, size: 2.6}
+  - {kind: earth, texture: ../examples/data/photoreal-game/earth.texture.yaml, size: 2.8}
+  - {kind: gravel, texture: ../examples/data/photoreal-game/gravel.texture.yaml, size: 3.2}
+  - {kind: rock, texture: ../examples/data/photoreal-game/rock.texture.yaml, size: 6.0}
+lines:
+  # gravel round the slab, and down to the targets
+  - {kind: yard, points: "-5 -5, 27 -5, 27 7, -5 7"}
+plants:
+  - {name: spruce, tree: ../examples/data/photoreal-game/spruce.tree.yaml, place: woods, share: 4, spacing: 6.0, scale-min: 0.6, scale-max: 1.3}
+  - {name: birch, tree: ../examples/data/photoreal-game/birch.tree.yaml, place: woods, share: 2, spacing: 6.5, scale-min: 0.7, scale-max: 1.15}

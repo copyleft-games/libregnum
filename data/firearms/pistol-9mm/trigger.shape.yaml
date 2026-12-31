@@ -1,0 +1,34 @@
+# trigger.shape.yaml - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Trigger.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -10, 80]
+  children:
+    - type: subtract
+      children:
+        - type: subtract
+          smooth: 0.7
+          children:
+            - type: intersect
+              smooth: 0.9
+              children:
+                - {type: box, size: [7.8, 37.8, 25], location: [0, -1.9, -76]}
+                - type: intersect
+                  smooth: 1.2
+                  children:
+                    - {type: box, size: [7.8, 37.8, 25], location: [0, -1.9, -76]}
+                    - {type: plane, normal: [0, 0, -1], offset: 84.5}
+                    - {type: plane, normal: [0, 1, 0], offset: 13}
+                    - {type: plane, normal: [0, 0.26, 0.9656], offset: -65.1791}
+                    - {type: plane, normal: [0, -0.3855, 0.9227], offset: -62.2824}
+                    - {type: plane, normal: [0, -0.7372, 0.6757], offset: -38.9709}
+                    - {type: plane, normal: [0, -1, 0], offset: 16.8}
+                    - {type: plane, normal: [0, -0.9285, -0.3714], offset: 45.6811}
+            - {type: cylinder, radius: 17, height: 120, location: [0, -5, -94.2], rotation: [0, 0, 1.5708]}
+        - {type: box, size: [2.7, 14.1, 17.5], round: 0.2, location: [0, -3.55, -81.25]}

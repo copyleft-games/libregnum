@@ -1,0 +1,22 @@
+# spring-plug-cut.shape.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The plug in front of the recoil spring. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 6.3, height: 42, round: 0.7, location: [0, 17.8, -175.3], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 5.75, height: 41.4, location: [0, 17.8, -174], rotation: [1.5708, 0, 0]}
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 4.6, height: 1.6, location: [0, 17.8, -196.5], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 3.4, height: 4, location: [0, 17.8, -196.3], rotation: [1.5708, 0, 0]}
+    - {type: plane, normal: [1, 0, 0], offset: -0.5}

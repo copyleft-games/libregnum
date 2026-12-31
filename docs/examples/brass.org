@@ -1,0 +1,59 @@
+#+title: Seven Guns at Work
+#+description: examples/brass.c: slides, bolts, drums and cases of seven guns, in slow motion and cut open
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-31T06:00:00-05:00
+#+updated: 2026-12-31T06:00:00-05:00
+#+version: 0.52
+
+* Seven Guns at Work
+:PROPERTIES:
+:CUSTOM_ID: brass
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Seven Guns at Work
+#+end_quote
+
+A pistol of the pattern of 1911 in .45 empties its magazine, stays open and is loaded again. Then it is seen cut open, and after it a 9 mm pistol, a revolver, a self-loading rifle, a bolt-action rifle, a pump shotgun and a rifle in .50. In the end the cases fall on the floor.
+
+[[file:images/brass.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: brass-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/brass
+build/release/examples/brass --film brass.mp4
+build/release/examples/brass --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]]. The first start takes some minutes: the guns are shapes, and their meshes are made then and kept in the user's cache.
+
+** How it comes about
+:PROPERTIES:
+:CUSTOM_ID: brass-how
+:END:
+The program pulls triggers, says who holds what, and lets time go slower. Nothing is an animation:
+
+- *What moves* is the [[file:../modules/firearm/action.org][action]]: masses on springs, pushed by the pressure of the shot. The file of each gun says which part of the model follows which mass ([[file:../modules/firearm/firearm.org::#firearm-file-parts][parts that move]]).
+- *Slow motion* is a smaller step of the level: at fifty times slower a picture is a third of a millisecond. The number on the right is the time since the trigger was pulled.
+- *Cases* leave with the speed that slide and ejector give them, fall by physics and ring by what they and the floor are made of.
+- *Hands* go to places on the model ([[file:../modules/firearm/shooter.org::#firearm-shooter-grips][where hands go]]), and to the bolt, the fore-end or the magazine when the action says that a hand is needed.
+
+The self-test wants a shot of each gun, a pistol that stays open after its last one, 20 cases and no jam.
+
+** What it switches on
+:PROPERTIES:
+:CUSTOM_ID: brass-systems
+:END:
+=trajectory=, =barrel-heat= and =handling= in =materials:= of =data/brass.rlevel=. The guns are prefabs in =data/firearms/=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: brass-see-also
+:END:
+- [[file:../modules/firearm/index.org][Firearms]]
+- [[file:hike.org][A Hike in Two Pairs of Shoes]]

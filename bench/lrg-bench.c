@@ -3769,6 +3769,103 @@ walker_soil_setup (void)
 }
 
 /* --------------------------------------------------------------------------
+ * firearms (0.52), one step of 1/60 s a frame.
+ *   firearm-idle      a rifle that nobody fires
+ *   firearm-rate      the same, fired twelve times a second, magazines and all
+ *   firearm-bullets   a hundred bullets in the air: ten rifles that fired ten each
+ * Without cases: thirty of them that jostle on the floor cost 0.3 ms of physics.
+ * -------------------------------------------------------------------------- */
+
+#define FIREARMS (10u)
+
+typedef struct
+{
+	PowerBenchState     *level;
+	LrgFirearmComponent *guns[FIREARMS];
+	guint                n_guns;
+	gboolean             fires;
+	guint                n_steps;
+} FirearmBenchState;
+
+static void
+firearm_frame (gpointer state,
+               guint    index)
+{
+	FirearmBenchState *st = state;
+	guint              i;
+
+	for (i = 0; i < st->n_guns; i++)
+		lrg_firearm_component_set_trigger (st->guns[i], st->fires && st->n_steps % 5u < 3u);
+	st->n_steps++;
+	power_idle_frame (st->level, index);
+}
+
+static gpointer
+firearm_setup (guint    n,
+               gboolean fires,
+               guint    shots)
+{
+	g_autoptr(GString) text = g_string_new ("type: level\nname: firearms\nmaterials: {trajectory: true, barrel-heat: true, fouling: true}\nnodes:\n");
+	FirearmBenchState *st = g_new0 (FirearmBenchState, 1);
+	guint              i;
+
+	g_string_append (text, vehicle_floor);
+	for (i = 0; i < n; i++)
+		g_string_append_printf (text,
+			"  - name: Gun%u\n    transform: {location: [%u, 1.5, 0], rotation: [%g, 0, 0]}\n    components:\n"
+			"      - {type: firearm3d, props: {firearm: rifle-556}}\n"
+			"    children:\n      - name: Muzzle\n        transform: {location: [0, 0, -0.5]}\n        components:\n"
+			"          - {type: air-gun3d, props: {range: %u, max-casings: 0}}\n", i, i, shots > 0 ? 0.9 : 0.05, shots > 0 ? 9000u : 300u);
+	st->level = power_bench_load (text->str);
+	(void) lrg_world3d_ensure_physics (st->level->world);
+	for (i = 0; i < n; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("Gun%u", i);
+
+		st->guns[i] = LRG_FIREARM_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (st->level->world, name), LRG_TYPE_FIREARM_COMPONENT));
+	}
+	st->n_guns = n;
+	st->fires = shots > 0;
+	for (i = 0; i < MAX (5u * shots, 30u); i++)
+		firearm_frame (st, i);
+	st->fires = fires;
+	return st;
+}
+
+/* says what flew, so that a bench of guns that jammed is noticed */
+static void
+firearm_teardown (gpointer state)
+{
+	FirearmBenchState *st = state;
+	guint              flying = 0, left = 0, i;
+
+	for (i = 0; i < st->n_guns; i++)
+		flying += lrg_firearm_component_get_n_flying (st->guns[i]);
+	g_object_get (st->guns[0], "rounds", &left, NULL);
+	g_printerr ("    %u bullets in the air at the end, %u cartridges in the first\n", flying, left);
+	power_teardown (st->level);
+	g_free (st);
+}
+
+static gpointer
+firearm_idle_setup (void)
+{
+	return firearm_setup (1, FALSE, 0);
+}
+
+static gpointer
+firearm_rate_setup (void)
+{
+	return firearm_setup (1, TRUE, 0);
+}
+
+static gpointer
+firearm_bullets_setup (void)
+{
+	return firearm_setup (FIREARMS, FALSE, 10);
+}
+
+/* --------------------------------------------------------------------------
  * vehicles: a level with motor vehicles (0.46 to 0.50), one step of 1/60 s a frame.
  * All of them drive the same oval, and all systems are on.
  *   vehicle-none      the level without a car: take it off the others
@@ -4691,6 +4788,12 @@ static const BenchScenario scenarios[] = {
 	  walker_twenty_setup, walker_frame, walker_teardown },
 	{ "walker-soil", "somebody in boots through loam, with prints, one step a frame",
 	  walker_soil_setup, walker_frame, walker_teardown },
+	{ "firearm-idle", "a rifle that nobody fires, one step a frame",
+	  firearm_idle_setup, firearm_frame, firearm_teardown },
+	{ "firearm-rate", "a rifle fired twelve times a second, one step a frame",
+	  firearm_rate_setup, firearm_frame, firearm_teardown },
+	{ "firearm-bullets", "a hundred rifle bullets in the air, one step a frame",
+	  firearm_bullets_setup, firearm_frame, firearm_teardown },
 	{ "ground-redraw", "the ground four wheels pressed down in a frame, sent to the GPU",
 	  ground_redraw_setup, ground_redraw_frame, ground_redraw_teardown },
 	{ "music-ogg", "3 ms frames, a streamed Vorbis track (LrgMusicTrack)",

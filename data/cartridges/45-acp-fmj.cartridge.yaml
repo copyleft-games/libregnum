@@ -1,0 +1,8 @@
+# 45-acp-fmj.cartridge.yaml - .45 ACP, 230 gr full metal jacket
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+name: .45 ACP 230 gr FMJ
+like: 45-acp
+projectile: 45-fmj-230

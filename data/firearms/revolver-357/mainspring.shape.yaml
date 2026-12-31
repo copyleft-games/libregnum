@@ -1,0 +1,27 @@
+# mainspring.shape.yaml - written by data/firearms/make-revolver-357.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Leaf spring of the hammer.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: union
+      smooth: 0.15
+      children:
+        - {type: box, size: [7, 11.3772, 1.4], round: 0.3, location: [0, -72.75, 18.25], rotation: [-0.5248, 0, 0]}
+        - {type: box, size: [7, 14.0473, 1.4], round: 0.3, location: [0, -62, 12.25], rotation: [-0.4964, 0, 0]}
+        - {type: box, size: [7, 14.7178, 1.4], round: 0.3, location: [0, -49.5, 6], rotation: [-0.4324, 0, 0]}
+        - {type: box, size: [7, 14.0015, 1.4], round: 0.3, location: [0, -36.5, 1], rotation: [-0.2985, 0, 0]}
+        - {type: box, size: [7, 14.6394, 1.4], round: 0.3, location: [0, -23, -2.3], rotation: [-0.1836, 0, 0]}
+        - {type: box, size: [7, 12.4416, 1.4], round: 0.3, location: [0, -10, -4.1], rotation: [-0.0831, 0, 0]}
+        - {type: box, size: [7, 9.4089, 1.4], round: 0.3, location: [0, 0.5, -4.4], rotation: [0.0444, 0, 0]}
+        - {type: box, size: [7, 4.6379, 1.4], round: 0.3, location: [0, 7, -4.9], rotation: [-0.3367, 0, 0]}
+    - {type: capsule, from: [0, 9, -5.6], to: [0, 14.5, -8.4], radius: 1}
+    - type: union
+      children:
+        - {type: capsule, from: [0, -59, 4], to: [0, -56.6, 8.6], radius: 1.7}
+        - {type: capsule, from: [0, -60.6, 1.2], to: [0, -59, 4], radius: 2.4}

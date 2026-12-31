@@ -1,0 +1,31 @@
+# trigger.shape.yaml - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Trigger.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, 2, 66]
+  children:
+    - type: subtract
+      smooth: 0.5
+      children:
+        - type: intersect
+          smooth: 0.8
+          children:
+            - {type: box, size: [6.4, 22.9, 21.5], location: [0, -2.95, -63.25]}
+            - {type: plane, normal: [0, 0.1701, -0.9854], offset: 67.38}
+            - {type: plane, normal: [0, 1, 0], offset: 4.5}
+            - {type: plane, normal: [0, 0, 1], offset: -56.5}
+            - {type: plane, normal: [0, -0.9662, 0.2577], offset: -7.0213}
+            - {type: plane, normal: [0, -0.954, 0.2998], offset: -9.5672}
+            - {type: plane, normal: [0, -0.9806, -0.1961], offset: 22.9456}
+        - {type: cylinder, radius: 15, height: 120, location: [0, -1.6, -81.8], rotation: [0, 0, 1.5708]}
+        - {type: box, size: [0.45, 11, 0.45], location: [-2.1, -2.5, -66.8], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.45, 11, 0.45], location: [-1.05, -2.5, -66.8], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.45, 11, 0.45], location: [0, -2.5, -66.8], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.45, 11, 0.45], location: [1.05, -2.5, -66.8], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.45, 11, 0.45], location: [2.1, -2.5, -66.8], rotation: [0, 0.7854, 0]}

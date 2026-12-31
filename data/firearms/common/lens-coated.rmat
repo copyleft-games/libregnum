@@ -1,0 +1,13 @@
+# lens-coated.rmat - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Coated glass of a telescopic sight, seen from outside.
+version: 1
+name: lens-coated
+base_color: [0.1, 0.045, 0.12, 1]
+metallic: 1
+roughness: 0.04
+porosity: 0
+rain_drops: 1

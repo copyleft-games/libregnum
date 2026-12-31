@@ -1,0 +1,54 @@
+#+title: Firearms in the Editor
+#+description: The panel Firearms: which gun a node is, its pressure curve, where it hits, and a series on the bench
+#+authors: Zach Podbielniak
+#+categories: libregnum editor firearm
+#+created: 2026-12-31T06:30:00-05:00
+#+updated: 2026-12-31T06:30:00-05:00
+#+version: 0.52
+
+* Firearms in the Editor
+:PROPERTIES:
+:CUSTOM_ID: editor-firearms
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:overview.org][Editor]]* > Firearms
+#+end_quote
+
+The panel *Firearms* (bottom, a tab beside On Foot; =firearm.show-panel= in the palette) is about [[file:../modules/firearm/firearm.org][=firearm3d=]].
+
+#+caption: Ten shots with the pistol in .45, in the dark theme
+[[file:images/firearms.png]]
+
+- *The guns.* Select a node and click what it shall be. A node without a =firearm3d= gets one. One step to undo. That is the component alone: a gun with model and muzzle is a prefab, =data/firearms/*.rprefab=. Files of your own ([[file:../modules/firearm/firearm.org::#firearm-file-keys][=*.firearm.yaml=]]) are typed into =firearm= in the inspector.
+- *The curve* is the pressure behind the bullet until it leaves.
+- *The table* is the way of the bullet with the sights set as =zero= says: time, speed, energy, how high it is against the line of sight, and how far a wind of 5 m/s from the side carries it.
+- *Fire 10* (=firearm.fire=) shoots a series at the target, one a second, with heat and dirt. The level is not changed. The rings are a round number that all hits are in, and half of it. Under the table stand group, speeds with their standard deviation, jams, and how warm the barrel got.
+- *Under it* stands otherwise what will not work. While the level plays it tells what is in magazine and chamber, where the slide is, and how hot and dirty the gun is.
+
+** From outside
+:PROPERTIES:
+:CUSTOM_ID: editor-firearms-cli
+:END:
+#+begin_src bash
+lrgeditorctl firearm list                       # the guns of the level, and those that there are
+lrgeditorctl firearm info Pistol                # pressure, speed, and the way of the bullet
+lrgeditorctl firearm info firearm=rifle-308     # without a node
+lrgeditorctl firearm fire firearm=rifle-556 shots=90 rate=300 distance=100
+lrgeditorctl firearm give revolver-357 --node Thing
+lrgeditorctl firearm problems
+#+end_src
+
+The methods are in the [[file:ipc-protocol.org::#ipc-firearm][IPC protocol]]; over MCP they are =firearm_list=, =firearm_info=, =firearm_fire=, =firearm_give= and =firearm_problems=.
+
+** What is found
+:PROPERTIES:
+:CUSTOM_ID: editor-firearms-problems
+:END:
+| Kind | Severity | What |
+|------+----------+------|
+| =firearm= | error | there is no such gun, or its file has an error |
+| =no-muzzle= | error | no =air-gun3d= below it: its parts move, and nothing comes out |
+| =parts= | info | the model has no entity of that name |
+| =grips= | info | no =GripRight= and =GripLeft= for a =shooter3d= |
+
+The meshes of a gun are made when it is first seen, which takes the editor some seconds, and are kept in the cache.

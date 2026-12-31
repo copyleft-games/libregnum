@@ -219,6 +219,8 @@ struct _LrgPersonComponent
 	gboolean                  limp_failed;
 	LrgPersonFeetFunc         feet;          /* nullable: a walker has the legs */
 	gpointer                  feet_data;
+	LrgPersonFeetFunc         arms;          /* a shooter3d */
+	gpointer                  arms_data;
 	LrgPersonTakeFunc         taken;         /* nullable: a living body has it */
 	gpointer                  taken_data;
 	LrgComponent             *upright;       /* the body it walked about in, switched off */
@@ -1468,15 +1470,85 @@ turn_hand (const gfloat *rest,
 	quat_mul (r, q, q);
 }
 
+/* Lifts the first bone of the index finger until it points at the height of @at, seen along
+ * the bar: what bends the finger afterwards turns it about @along and keeps that height. */
+static void
+lift_index (LrgPersonComponent *self,
+            guint               limb,
+            const gfloat       *at,
+            const gfloat       *along,
+            gfloat              weight)
+{
+	const gint        hand = (gint) g_array_index (self->rig->limbs, LrgRigLimb, limb).bones[2];
+	const LrgRigBone *bones;
+	guint             n, i, k;
+
+	bones = _lrg_rig_get_bones (self->rig, &n);
+	for (i = (guint) hand + 1; i < n; i++)
+	{
+		const LrgBonePose *pose = &self->world[i];
+		gfloat             rest[3], bone[3], flat[3], axis[3], q[4], inverse[4];
+		gfloat             up = 0.0f, high = 0.0f, far = 0.0f, size = 0.0f, turn;
+		gint               parent = bones[i].parent;
+
+		while (parent > hand)
+			parent = bones[parent].parent;
+		if (parent != hand || !g_str_has_prefix (bones[i].name, "index"))
+			continue;
+		for (k = 0; k < 3; k++)
+			rest[k] = bones[i].to[k] - bones[i].at[k];
+		quat_rotate (&pose->rotation_x, rest, bone);
+		for (k = 0; k < 3; k++)
+		{
+			up += bone[k] * along[k];
+			high += (at[k] - (&pose->position_x)[k]) * along[k];
+		}
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat d = at[k] - (&pose->position_x)[k] - high * along[k];
+
+			flat[k] = bone[k] - up * along[k];
+			size += flat[k] * flat[k];
+			far += d * d;
+		}
+		if (size < 1e-10f || far < 1e-8f)
+			return;
+		/* as far as a finger goes to the side */
+		turn = CLAMP (atan2f (high, sqrtf (far)), -0.5f, 0.5f) - atan2f (up, sqrtf (size));
+		turn *= weight * 0.5f;
+		for (k = 0; k < 3; k++)
+			flat[k] /= sqrtf (size);
+		axis[0] = flat[1] * along[2] - flat[2] * along[1];
+		axis[1] = flat[2] * along[0] - flat[0] * along[2];
+		axis[2] = flat[0] * along[1] - flat[1] * along[0];
+		for (k = 0; k < 3; k++)
+			q[k] = axis[k] * sinf (turn);
+		q[3] = cosf (turn);
+		quat_mul (q, &pose->rotation_x, q);
+		inverse[0] = -self->world[bones[i].parent].rotation_x;
+		inverse[1] = -self->world[bones[i].parent].rotation_y;
+		inverse[2] = -self->world[bones[i].parent].rotation_z;
+		inverse[3] = self->world[bones[i].parent].rotation_w;
+		quat_mul (inverse, q, &self->local[i].rotation_x);
+		_lrg_rig_to_world (self->rig, self->local, self->world, i);
+		return;
+	}
+}
+
 /* m: half as thick as a rim is, and as the knob of a lever */
 #define RIM_THICK  0.0155f
 #define KNOB_THICK 0.022f
+
+/* bits of close_hand(): thumb, index, and so on */
+#define ALL_FINGERS  (0x1fu)
+#define INDEX_FINGER (1u << 1)
 
 /*
  * Closes a hand around a bar: @at is on its middle line, @along its direction, @thick its
  * radius.  Each joint, from the palm outward, turns about the bar until the bone after it
  * lies against the bar: fingers go round the side that @beyond points to, away from the
  * palm, and the thumb round the other.  So it fits any hand and any way it was held before.
+ * @which fingers do.
  */
 static void
 close_hand (LrgPersonComponent *self,
@@ -1485,7 +1557,8 @@ close_hand (LrgPersonComponent *self,
             const gfloat       *along,
             const gfloat       *beyond,
             gfloat              thick,
-            gfloat              weight)
+            gfloat              weight,
+            guint               which)
 {
 	static const gchar *const fingers[] = { "thumb", "index", "middle", "ring", "pinky" };
 	const LrgRigLimb         *l = &g_array_index (self->rig->limbs, LrgRigLimb, limb);
@@ -1527,7 +1600,7 @@ close_hand (LrgPersonComponent *self,
 			;
 		while (up > hand)
 			up = bones[up].parent;
-		if (f == G_N_ELEMENTS (fingers) || up != hand)
+		if (f == G_N_ELEMENTS (fingers) || up != hand || (which & 1u << f) == 0)
 			continue;
 		thumb = f == 0;
 		for (k = 0; k < 3; k++)
@@ -1671,7 +1744,7 @@ update_hands (LrgPersonComponent *self)
 
 			for (k = 0; k < 3; k++)
 				rim[k] = (&pose.position_x)[k] + out[k] * self->wheel_radius;
-			close_hand (self, (guint) limb, rim, along, axis, RIM_THICK, (1.0f - ease (self->torn[i])) * (i == 1 ? weight * (1.0f - self->levering) : weight));
+			close_hand (self, (guint) limb, rim, along, axis, RIM_THICK, (1.0f - ease (self->torn[i])) * (i == 1 ? weight * (1.0f - self->levering) : weight), ALL_FINGERS);
 		}
 	}
 }
@@ -1822,7 +1895,7 @@ update_driver (LrgPersonComponent *self,
 			gfloat       knob[3];
 
 			place_of (&inverse, lever, knob, ahead);
-			close_hand (self, (guint) limb, knob, across, want, KNOB_THICK, weight * ease (self->levering));
+			close_hand (self, (guint) limb, knob, across, want, KNOB_THICK, weight * ease (self->levering), ALL_FINGERS);
 		}
 	}
 }
@@ -1879,7 +1952,7 @@ update_levers (LrgPersonComponent *self)
 		for (k = 0; k < 3; k++)
 			target[k] = knob[k] - want[k] * 0.075f - back[k] * (KNOB_THICK + 0.018f);
 		_lrg_rig_reach (self->rig, (guint) limb, target, NULL, q, weight, self->local, self->world);
-		close_hand (self, (guint) limb, knob, up, want, KNOB_THICK, weight);
+		close_hand (self, (guint) limb, knob, up, want, KNOB_THICK, weight, ALL_FINGERS);
 	}
 }
 
@@ -2542,6 +2615,8 @@ lrg_person_component_update (LrgComponent *component,
 	update_swim (self, delta);
 	if (self->feet != NULL && self->swim_share <= 0.0f)
 		self->feet (self, self->rig, &self->root, scale_of (entity), delta, self->local, self->world, self->feet_data);
+	if (self->arms != NULL && self->swim_share <= 0.0f)
+		self->arms (self, self->rig, &self->root, scale_of (entity), delta, self->local, self->world, self->arms_data);
 	update_reaches (self, delta);
 	if (self->taken != NULL)
 	{
@@ -3397,6 +3472,73 @@ _lrg_person_component_set_feet (LrgPersonComponent *self,
 {
 	self->feet = func;
 	self->feet_data = data;
+}
+
+void
+_lrg_person_component_set_arms (LrgPersonComponent *self,
+                                LrgPersonFeetFunc   func,
+                                gpointer            data)
+{
+	self->arms = func;
+	self->arms_data = data;
+}
+
+void
+_lrg_person_component_grip (LrgPersonComponent *self,
+                            guint               side,
+                            const PersonGrip   *grip)
+{
+	const gint        limb = _lrg_rig_find_limb (self->rig, side == 0 ? "hand.L" : "hand.R");
+	const gfloat      s = side == 0 ? -1.0f : 1.0f;
+	LrgBonePose       inverse;
+	LrgBonePose       at;
+	const LrgRigBone *hand;
+	guint             n;
+	guint             k;
+	gfloat            along[3], want[3], palm[3], rest[3], target[3], bar[3], q[4], len = 0.0f;
+
+	if (limb < 0 || !(grip->weight > 0.0f))
+		return;
+	/* into the space of the body */
+	pose_inverse (&self->root, &inverse);
+	lrg_bone_pose_set_identity (&at);
+	memcpy (&at.position_x, grip->at, 3 * sizeof (gfloat));
+	pose_compose (&inverse, &at, &at);
+	memcpy (bar, &at.position_x, sizeof bar);
+	quat_rotate (&inverse.rotation_x, grip->along, along);
+	quat_rotate (&inverse.rotation_x, grip->want, want);
+	quat_rotate (&inverse.rotation_x, grip->palm, palm);
+	hand = &_lrg_rig_get_bones (self->rig, &n)[g_array_index (self->rig->limbs, LrgRigLimb, (guint) limb).bones[2]];
+	for (k = 0; k < 3; k++)
+	{
+		rest[k] = hand->to[k] - hand->at[k];
+		len += rest[k] * rest[k];
+	}
+	for (k = 0; k < 3; k++)
+		rest[k] /= MAX (sqrtf (len), 1e-6f);
+	turn_hand (rest, want, s, palm, q);
+	/* the palm lies against the bar, the wrist most of a palm behind it */
+	for (k = 0; k < 3; k++)
+		target[k] = bar[k] - want[k] * 0.075f - palm[k] * (grip->thick + 0.018f);
+	{
+		const gboolean told = grip->elbow[0] != 0.0f || grip->elbow[1] != 0.0f || grip->elbow[2] != 0.0f;
+		gfloat         pole[3];
+
+		quat_rotate (&inverse.rotation_x, grip->elbow, pole);
+		_lrg_rig_reach (self->rig, (guint) limb, target, told ? pole : NULL, q, grip->weight, self->local, self->world);
+	}
+	close_hand (self, (guint) limb, bar, along, want, grip->thick, grip->weight, grip->finger ? ALL_FINGERS & ~INDEX_FINGER : ALL_FINGERS);
+	if (grip->finger)
+	{
+		memcpy (&at.position_x, grip->trigger, 3 * sizeof (gfloat));
+		at.rotation_x = at.rotation_y = at.rotation_z = 0.0f;
+		at.rotation_w = 1.0f;
+		pose_compose (&inverse, &at, &at);
+		/* a trigger stands up in the gun, whatever way the grip leans */
+		quat_rotate (&inverse.rotation_x, grip->upright, along);
+		lift_index (self, (guint) limb, &at.position_x, along, grip->weight);
+		close_hand (self, (guint) limb, &at.position_x, along, want, 0.004f, grip->weight, INDEX_FINGER);
+	}
 }
 
 void
