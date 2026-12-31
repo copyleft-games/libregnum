@@ -61,7 +61,8 @@ _lrg_smoke_threads_add (GArray       *self,
 		one.to[k] = from[k] + last * (to[k] - from[k]);
 	}
 	one.radius = MIN (radius, 0.1f);
-	one.seed = 17.0f * from[0] + 31.0f * from[1] + 0.37f * (gfloat) self->len;
+	/* the parts of one way, a step each, have the same one */
+	one.seed = fmodf (17.0f * (to[0] - from[0]) + 31.0f * (to[1] - from[1]) + 13.0f * from[1], 60.0f);
 	if (self->len >= SMOKE_THREADS)
 		g_array_remove_index (self, 0);
 	g_array_append_val (self, one);
@@ -115,7 +116,7 @@ _lrg_smoke_threads_upload (GArray       *self,
 		}
 		a[i][3] = 7.0f * one->radius + 0.15f * sqrtf (one->age);
 		b[i][3] = 0.95f * left * left;
-		c[i][0] = 0.006f + 0.08f * one->age;
+		c[i][0] = 0.004f + 0.07f * one->age;
 		c[i][1] = 1.7f * one->seed + 1.5f * one->age;
 		c[i][2] = c[i][3] = 0.0f;
 	}

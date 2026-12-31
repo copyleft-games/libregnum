@@ -167,7 +167,7 @@ collect_render (LrgComponent  *component,
 		memcpy (puff.place, one->at, sizeof puff.place);
 		puff.radius = 1.25f * one->radius;
 		/* a puff is thinner beside its middle than there: together as much as the plume has */
-		puff.thick = MIN (1.7f * one->thick, 2.2f) * in * out;
+		puff.thick = MIN (1.7f * one->thick, one->dark < 0.2f ? 1.3f : 2.2f) * in * out;
 		puff.dark = one->dark;
 		puff.seed = one->seed + 0.12f * one->age;
 		_lrg_smoke_draw_add (self->draw, &puff);

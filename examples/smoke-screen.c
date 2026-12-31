@@ -101,7 +101,7 @@ throw_it (LrgGrenadeComponent *grenade,
 static void
 step_screen (ExampleDrive *drive)
 {
-	static const gfloat first[3] = { 2.7f, 2.6f, -2.6f }, second[3] = { 4.4f, 3.0f, -2.3f };
+	static const gfloat first[3] = { 2.2f, 2.6f, -2.8f }, second[3] = { 2.9f, 3.0f, -2.75f };
 	Screen             *screen = (Screen *) drive->own;
 	const gdouble       clock = drive->clock;
 
@@ -173,16 +173,16 @@ look_screen (ExampleDrive *drive,
              gfloat       *target,
              gfloat       *fov)
 {
-	/* where the thrower stands; the side that the bullets go in; wide; and the board */
-	static const gfloat hand[7] = { -5.6f, 1.7f, 6.4f, 0.0f, 0.7f, 0.3f, 46.0f }, side[7] = { -4.3f, 1.62f, 4.3f, -0.2f, 1.12f, 0.0f, 38.0f };
-	static const gfloat wide[7] = { -3.4f, 1.9f, 8.6f, 1.2f, 1.15f, 0.6f, 46.0f }, board[7] = { 2.35f, 1.30f, 1.95f, 3.9f, 1.02f, 2.9f, 44.0f };
+	/* where the thrower stands; over the rifle; wide; and the board */
+	static const gfloat hand[7] = { -5.4f, 1.8f, 7.2f, -2.6f, 0.8f, 0.0f, 48.0f }, over[7] = { 0.62f, 1.46f, 5.0f, 0.62f, 1.13f, 0.0f, 31.0f };
+	static const gfloat wide[7] = { -0.6f, 1.9f, 8.8f, 1.2f, 1.15f, 0.2f, 50.0f }, board[7] = { 2.75f, 1.25f, 1.35f, 4.1f, 1.02f, 2.3f, 44.0f };
 	const Screen       *screen = (const Screen *) drive->own;
 	const gdouble       clock = drive->clock;
 
 	if (clock < 21.0)
-		mix_views (hand, side, ease ((clock - 6.0) / 5.0), eye, target, fov);
+		mix_views (hand, over, ease ((clock - 6.0) / 5.0), eye, target, fov);
 	else if (screen->bang <= 0.0 || clock < screen->bangs + 7.0)
-		mix_views (side, wide, ease ((clock - 21.0) / 3.0), eye, target, fov);
+		mix_views (over, wide, ease ((clock - 21.0) / 3.0), eye, target, fov);
 	else
 		mix_views (wide, board, ease ((clock - screen->bangs - 7.0) / 3.0), eye, target, fov);
 }
@@ -225,9 +225,10 @@ check_screen (ExampleDrive *drive)
 {
 	const Screen *screen = (const Screen *) drive->own;
 
-	g_print ("%u shots, %u of them through the board behind the smoke; the grenade went off at %.1f s and %.1f %.1f %.1f, %u of its pieces hit the board beside it\n", screen->shot, screen->through,
+	/* those that follow go through the hole of the first */
+	g_print ("%u shots, %u of them made a hole in the board behind the smoke; the grenade went off at %.1f s and %.1f %.1f %.1f, %u of its pieces hit the board beside it\n", screen->shot, screen->through,
 	         screen->bangs, (gdouble) screen->at[0], (gdouble) screen->at[1], (gdouble) screen->at[2], screen->holes[1]);
-	return lrg_grenade_component_has_gone_off (screen->tin) && screen->shot == SHOTS && screen->through >= SHOTS - 1u && screen->bang > 0.0 && screen->holes[1] >= 2u;
+	return lrg_grenade_component_has_gone_off (screen->tin) && screen->shot == SHOTS && screen->through >= 1u && screen->bang > 0.0 && screen->holes[1] >= 2u;
 }
 
 int

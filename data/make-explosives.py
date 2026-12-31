@@ -132,12 +132,12 @@ def smoke_screen() -> str:
     out: str = """materials: {trajectory: on, projectiles: on, breaking: on, flames: on, fragments: on}
 nodes:
   - name: Sun
-    transform: {rotation: [0.95, 2.3, 0]}
-    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.7, color: [1.0, 0.95, 0.86]}}
+    transform: {rotation: [-0.85, 0.75, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 2.1, color: [1.0, 0.95, 0.86]}}
   - name: Wind
     transform: {location: [0, -0.1, 0]}
     components:
-      - {type: air-flow3d, props: {size-x: 40, size-y: 16, size-z: 40, cell: 0.5, wind-speed: 1.1, wind-heading: -28, turbulence: 0.6, seed: 9}}
+      - {type: air-flow3d, props: {size-x: 40, size-y: 16, size-z: 40, cell: 0.5, wind-speed: 2.0, wind-heading: 0, turbulence: 0.6, seed: 9}}
   - name: Air
     transform: {location: [0, 6, 0]}
     components:
@@ -152,20 +152,20 @@ nodes:
     components:
       - {type: landscape3d, props: {landscape-path: range.landscape.yaml}}
   - name: Rifle
-    transform: {location: [-5.2, 1.18, 0.1], rotation: [0, -1.570796, 0]}
+    transform: {location: [0.4, 1.18, 4.2]}
     prefab: {source: firearms/rifle-308.rprefab, storage: reference}
   - name: Post
-    transform: {location: [-5.215, 0.565, 0.1]}
+    transform: {location: [0.4, 0.565, 4.215]}
     visual: {kind: primitive, primitive: cylinder, material: firearms/common/dark-steel.rmat, params: {radius: 0.012, height: 1.13}}
   - name: SmokeGrenade
-    transform: {location: [-4.0, 1.7, 3.2], rotation: [0.4, 0, 1.1]}
+    transform: {location: [-6.4, 1.7, 3.4], rotation: [0.4, 0, 1.1]}
     prefab: {source: explosives/smoke-grenade.rprefab, storage: reference}
   - name: FragGrenade
-    transform: {location: [-4.2, 1.7, 4.4], rotation: [0.2, 0, 0.6]}
+    transform: {location: [-1.6, 1.7, 5.6], rotation: [0.2, 0, 0.6]}
     prefab: {source: explosives/frag-grenade.rprefab, storage: reference}
 """
     # boards behind the smoke that show what came through, and one beside it for the pieces of the grenade
-    for i, (x, z, turn) in enumerate(((6.2, 0.1, 0.0), (3.9, 2.9, -0.62))):
+    for i, (x, z, turn) in enumerate(((0.4, -4.6, 1.570796), (4.1, 2.3, -0.55))):
         out += (f"  - name: Board{i}\n    transform: {{location: [{x}, 1.02, {z}], rotation: [0, {turn}, 0]}}\n"
                 "    visual: {kind: primitive, primitive: cube, material: explosives/board-white.rmat, params: {size_x: 0.018, size_y: 1.7, size_z: 1.5}}\n"
                 "    physics: {body: static, shapes: [{kind: box, half_extents: [0.009, 0.85, 0.75]}]}\n"

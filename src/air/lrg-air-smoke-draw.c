@@ -134,7 +134,7 @@ static const gchar *march_body =
 	"        vec3 side = min(uvw, 1.0 - uvw) * boxSize;\n"
 	"        float soft = clamp(min(side.x, min(side.y, side.z)) / (2.0 * cell), 0.0, 1.0) * clamp((len - t) / (1.5 * cell), 0.0, 1.0);\n"
 	"        float sigma = m.r * soft;\n"
-	"        if (threads > 0) sigma *= clear_thread(threads, t, dt);\n"
+	"        if (threads > 0) sigma *= clear_thread(threads, rd, t, dt);\n"
 	"        if (sigma < 1e-4) continue;\n"
 	"        float st = exp(-sigma * dt);\n"
 	"        float vis = m.b > 0.01 ? lrg_sun_shadow_f(p, vec3(0.0), 0) * m.b : 0.0;\n"
@@ -142,7 +142,7 @@ static const gchar *march_body =
 	/* a black body of m.g kelvin over 293, as far as eyes see it */
 	"        float hot = clamp((m.g - 480.0) / 900.0, 0.0, 1.5);\n"
 	"        l += vec3(4.0, 1.3, 0.25) * hot * hot * hot;\n"
-	"        if (threads > 0) l *= shade_thread(threads, t);\n"
+	"        if (threads > 0) l *= shade_thread();\n"
 	"        light += left * (1.0 - st) * l;\n"
 	"        left *= st;\n"
 	"    }\n"
