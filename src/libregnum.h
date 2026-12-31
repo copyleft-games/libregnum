@@ -800,6 +800,7 @@
 #include "firearm/lrg-firearm.h"
 #include "firearm/lrg-aim.h"
 #include "firearm/lrg-firearm-component.h"
+#include "firearm/lrg-shooter-component.h"
 #include "automotive/lrg-gauge.h"
 #include "automotive/lrg-gauge-set.h"
 #include "automotive/lrg-gauge-component.h"

@@ -13,14 +13,13 @@ shape:
     - type: union
       children:
         - type: intersect
-          smooth: 0.3
+          smooth: 0.5
           children:
-            - {type: box, size: [9.8, 9.8, 37], location: [0, 19.9, -45]}
-            - {type: plane, normal: [0, 0.7433, -0.669], offset: 53.926}
-            - {type: plane, normal: [0, 1, 0], offset: 20.8}
-            - {type: plane, normal: [0, 0, 1], offset: -30.5}
-            - {type: plane, normal: [0, -1, 0.0075], offset: -19.8296}
-            - {type: plane, normal: [0, -0.9874, 0.158], offset: -28.1618}
+            - {type: box, size: [9.8, 9.9, 37], location: [0, 20.35, -45.5]}
+            - {type: plane, normal: [0, 0.725, -0.6887], offset: 55.39}
+            - {type: plane, normal: [0, 1, 0], offset: 21.3}
+            - {type: plane, normal: [0, 0, 1], offset: -31}
+            - {type: plane, normal: [0, -1, 0], offset: -19.4}
         - type: union
           location: [0, -4, -35.5]
           rotation: [-0.3142, 0, 0]

@@ -6,7 +6,7 @@
 # Blued steel that was sand blasted: grip safeties, housings.
 version: 1
 name: blued-matte
-base_color: [0.15, 0.155, 0.17, 1]
+base_color: [0.28, 0.285, 0.3, 1]
 metallic: 1
 roughness: 0.5
 porosity: 0

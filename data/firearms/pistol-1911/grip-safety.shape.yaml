@@ -14,7 +14,7 @@ shape:
       smooth: 0.5
       children:
         - type: intersect
-          smooth: 0.4
+          smooth: 0.9
           children:
             - type: union
               smooth: 5
@@ -32,10 +32,10 @@ shape:
                               smooth: 6
                               children:
                                 - type: intersect
-                                  smooth: 11
+                                  smooth: 9
                                   children:
                                     - {type: box, size: [19.6, 125.5, 90], location: [0, -17.75, 5]}
-                                    - {type: plane, normal: [0, 0, -1], offset: 19.4}
+                                    - {type: plane, normal: [0, 0, -1], offset: 20.6}
                                 - {type: plane, normal: [0, 0, 1], offset: 31}
                         - {type: plane, normal: [0, 1, 0], offset: 9}
                     - type: intersect
@@ -44,30 +44,30 @@ shape:
                         - type: intersect
                           smooth: 1.6
                           children:
-                            - {type: box, size: [19.6, 25.5, 38.5], location: [0, 2.75, 5.25]}
+                            - {type: box, size: [19.6, 25.5, 37.3], location: [0, 2.75, 4.65]}
                             - type: intersect
                               smooth: 3
                               children:
-                                - {type: box, size: [19.6, 25.5, 38.5], location: [0, 2.75, 5.25]}
+                                - {type: box, size: [19.6, 25.5, 37.3], location: [0, 2.75, 4.65]}
                                 - {type: plane, normal: [0, 0.9909, 0.1345], offset: 10.0507}
-                                - {type: plane, normal: [0, 0.9662, 0.2577], offset: 10.3065}
-                                - {type: plane, normal: [0, 0.9986, -0.0533], offset: 6.4974}
-                                - {type: plane, normal: [0, -0.1544, 0.988], offset: 19.081}
-                                - {type: plane, normal: [0, -0.8423, 0.5391], offset: 7.0751}
+                                - {type: plane, normal: [0, 0.9578, 0.2873], offset: 10.3445}
+                                - {type: plane, normal: [0, 0.9985, -0.0547], offset: 6.5327}
+                                - {type: plane, normal: [0, -0.124, 0.9923], offset: 18.2083}
+                                - {type: plane, normal: [0, -0.7731, 0.6343], offset: 8.5871}
                                 - {type: plane, normal: [0, -0.9422, 0.335], offset: 3.8945}
                                 - {type: plane, normal: [0, -0.9701, 0.2425], offset: 3.3955}
                                 - {type: plane, normal: [0, 0, -1], offset: 10}
                         - type: union
                           children:
-                            - {type: cylinder, radius: 9.6, height: 40, location: [0, 0, 9.6]}
-                            - {type: box, size: [19.6, 40, 29.6], location: [0, 0, -5.2]}
+                            - {type: cylinder, radius: 9.8, height: 40, location: [0, 0, 9]}
+                            - {type: box, size: [19.6, 40, 29], location: [0, 0, -5.5]}
                 - type: union
                   location: [0, -4, -35.5]
                   rotation: [-0.3142, 0, 0]
                   children:
-                    - {type: ellipsoid, radii: [7, 13, 3.6], location: [0, -26, 30.2]}
+                    - {type: ellipsoid, radii: [7, 13, 3], location: [0, -25, 30.2]}
             - type: round
-              distance: -0.12
+              distance: -0.1
               children:
                 - type: intersect
                   children:

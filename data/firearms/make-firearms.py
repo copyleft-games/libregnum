@@ -235,7 +235,7 @@ class Node(object):
 		self.at: Vector = at
 		self.mesh: str = mesh
 		self.material: str = material
-		self.turn: float = turn         # about X, radians; only for nodes without children
+		self.turn: float = turn         # about X, radians; what hangs on it must be where it is
 		self.half_turn: bool = half_turn        # about Y: what was made for the right side stands on the left
 		self.children: list["Node"] = []
 
@@ -254,7 +254,7 @@ class Gun(object):
 		self.count: int = 0
 
 	def mesh(self, name: str, comment: str, shape: Shape, cell: float = 0.45, origin: Vector = (0.0, 0.0, 0.0),
-	         simplify: float = 0.012, shading: float = 4.0, uv: float = 0.0) -> str:
+	         simplify: float = 0.012, shading: float = 1.5, uv: float = 0.0) -> str:
 		"""A shape given where it is in the gun, and its recipe; @origin becomes the origin of the mesh."""
 		if origin != (0.0, 0.0, 0.0):
 			shape = union(shape, loc=[-v for v in origin])
@@ -306,12 +306,12 @@ class Gun(object):
 # --- what the guns are made with ---------------------------------------------
 
 def write_common(w: Writer) -> None:
-	w.material("blued", "Blued steel: slides and frames.", base_color=[0.16, 0.17, 0.195, 1], metallic=1, roughness=0.34, porosity=0, rain_drops=1)
-	w.material("blued-matte", "Blued steel that was sand blasted: grip safeties, housings.", base_color=[0.15, 0.155, 0.17, 1], metallic=1, roughness=0.5, porosity=0, rain_drops=1)
-	w.material("dark-steel", "Hammers, catches and sights.", base_color=[0.11, 0.112, 0.12, 1], metallic=1, roughness=0.42, porosity=0, rain_drops=1)
-	w.material("bare-steel", "Barrels, bushings and springs.", base_color=[0.72, 0.71, 0.69, 1], metallic=1, roughness=0.28, porosity=0, rain_drops=1)
+	w.material("blued", "Blued steel: slides and frames.", base_color=[0.30, 0.31, 0.335, 1], metallic=1, roughness=0.36, porosity=0, rain_drops=1)
+	w.material("blued-matte", "Blued steel that was sand blasted: grip safeties, housings.", base_color=[0.28, 0.285, 0.30, 1], metallic=1, roughness=0.5, porosity=0, rain_drops=1)
+	w.material("dark-steel", "Hammers, catches and sights.", base_color=[0.235, 0.235, 0.24, 1], metallic=1, roughness=0.42, porosity=0, rain_drops=1)
+	w.material("bare-steel", "Barrels, bushings and springs.", base_color=[0.64, 0.63, 0.61, 1], metallic=1, roughness=0.3, porosity=0, rain_drops=1)
 	w.material("magazine-steel", "Sheet steel of magazines.", base_color=[0.36, 0.36, 0.37, 1], metallic=1, roughness=0.36, porosity=0, rain_drops=1)
-	w.material("cut-face", "Where a teaching model is cut open.", base_color=[0.50, 0.13, 0.08, 1], metallic=0, roughness=0.55, porosity=0)
+	w.material("cut-face", "Where a teaching model is cut open.", base_color=[0.36, 0.14, 0.09, 1], metallic=0, roughness=0.55, porosity=0)
 	w.add("common/walnut.texture.yaml", "Oiled walnut; one picture covers 60 mm, the grain runs along v.", """version: 1
 name: oiled walnut
 seed: 3
@@ -325,7 +325,7 @@ nodes:
   - {id: thin, type: transform, inputs: {position: here.position, scale: [1, 0.05, 1]}}
   - {id: pores, type: noise_simplex, params: {seed: 4}, inputs: {position: thin.out, scale: 130}}
   - {id: pore, type: smoothstep, inputs: {edge0: 0.72, edge1: 0.9, x: pores.out}}
-  - {id: tone, type: ramp, inputs: {t: bands.out}, params: {interpolation: smooth, stops: [{at: 0.25, color: "#2e1a10"}, {at: 0.45, color: "#5a3420"}, {at: 0.6, color: "#744628"}, {at: 0.8, color: "#432616"}]}}
+  - {id: tone, type: ramp, inputs: {t: bands.out}, params: {interpolation: smooth, stops: [{at: 0.25, color: "#22150d"}, {at: 0.45, color: "#452b1b"}, {at: 0.6, color: "#5a3a24"}, {at: 0.8, color: "#331f13"}]}}
   - {id: dark, type: lerp, inputs: {a: 1.0, b: 0.45, t: pore.out}}
   - {id: colour, type: mul, inputs: {a: tone.rgb, b: dark.out}}
   - {id: rough, type: lerp, inputs: {a: 0.42, b: 0.7, t: pore.out}}
@@ -339,6 +339,7 @@ height_scale: 0.034
 samples: 2
 nodes:
   - {id: here, type: uv}
+  - {id: place, type: position}
   - {id: parts, type: split, inputs: {in: here.uv}}
   - {id: u, type: mul, inputs: {a: parts.x, b: 10}}
   - {id: v, type: mul, inputs: {a: parts.y, b: 7}}
@@ -352,8 +353,8 @@ nodes:
   - {id: a2, type: abs, inputs: {in: c2.out}}
   - {id: far, type: max, inputs: {a: a1.out, b: a2.out}}
   - {id: high, type: remap, inputs: {in: far.out, in_min: 0.0, in_max: 0.5, out_min: 1.0, out_max: 0.0}}
-  - {id: grain, type: fbm, params: {octaves: 4, seed: 8}, inputs: {position: here.uv, scale: 4}}
-  - {id: tone, type: ramp, inputs: {t: high.out}, params: {stops: [{at: 0, color: "#140a06"}, {at: 0.3, color: "#3f2415"}, {at: 0.9, color: "#6d4227"}]}}
+  - {id: grain, type: fbm, params: {octaves: 4, seed: 8}, inputs: {position: place.position, scale: 4}}
+  - {id: tone, type: ramp, inputs: {t: high.out}, params: {stops: [{at: 0, color: "#100906"}, {at: 0.3, color: "#301d12"}, {at: 0.9, color: "#553622"}]}}
   - {id: shade, type: remap, inputs: {in: grain.out, in_min: 0.2, in_max: 0.8, out_min: 0.8, out_max: 1.15}}
   - {id: colour, type: mul, inputs: {a: tone.rgb, b: shade.out}}
   - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: 0.55, height: high.out}}""")
@@ -379,6 +380,7 @@ class Pistol1911(object):
 	stop: Point = (14.5, -92.0)     # (y, z) of the pin of the slide stop
 	hammer: Point = (10.0, -8.5)    # (y, z) of the pin of the hammer
 	tilt: Vector = (0.0, 32.0, -194.0)
+	lugs: Point = (-131.5, -121.5)  # z of the locking lugs on the barrel
 	turns: int = 7                  # pieces of the recoil spring
 
 	def __init__(self, gun: Gun) -> None:
@@ -404,7 +406,7 @@ class Pistol1911(object):
 		front: float = self.muzzle + 1.2
 		long: Point = (front - 4, self.rear + 4)
 		around: Shape = union(rod("z", w, *long, at=(0, b + 0.4)), block((-w, w), (self.seam - 5, b + 0.4), long))
-		ends: list[Shape] = [plane(0, 0, -1, -front), plane(0, 0, 1, self.rear), plane(0, -1, 0, -self.seam - 0.15)]
+		ends: list[Shape] = [plane(0, 0, -1, -front), plane(0, 0, 1, self.rear), plane(0, -1, 0, -self.seam - 0.06)]
 		body: Shape = both(around, *ends, smooth=0.9)
 		# in front the sides end higher, and the tunnel of the spring shows
 		body = cut(body, block((-WIDE, WIDE), (0, 24.0), (front - 9, self.dust - 1.5), 3.5), smooth=0.8)
@@ -421,8 +423,6 @@ class Pistol1911(object):
 			block((-5.6, 5.6), (0, 25.4), (self.breech - 1, 0)),
 			# the grooves that run on the rails of the frame
 			block((-9.6, 9.6), (22.0, 24.0), (self.dust - 1, 0)),
-			# ejection port
-			block((-2.5, WIDE), (b - 1.5, WIDE), (self.breech - 33.5, self.breech + 0.6), 1.6),
 			# where the bed of the firing pin stop is
 			block((-4.9, 4.9), (24, 38.6), (self.rear - 0.35, self.rear + 1)),
 			# notches for the slide stop: to hold it, and to take it out
@@ -432,24 +432,26 @@ class Pistol1911(object):
 			block((-WIDE, -9.0), (self.seam - 3, 22.2), (-29.0, -24.5), 0.5),
 		]
 		# the locking lugs of the barrel go here
-		for z in (-109.5, -99.5):
+		for z in self.lugs:
 			holes.append(both(rod("z", 10.1, z - 2.6, z + 2.6, at=(0, b)), plane(0, -1, 0, -b - 1.5)))
 		# serrations, 1.6 mm apart
-		teeth: list[Shape] = grooves((w + 0.05, 30.0, -45.5), (0, 0, 1.6), 20, (0.95, 22, 0.95), (0, math.pi / 4, 0))
+		teeth: list[Shape] = grooves((w + 0.05, 30.0, -44.8), (0, 0, 1.6), 20, (0.95, 22, 0.95), (0, math.pi / 4, 0))
 		holes.append(mirror(*teeth))
 		if inside:
 			holes.append(rod("z", 2.7, self.breech + 3, self.rear + 1, at=(0, b)))
 			holes.append(rod("z", 1.1, self.breech - 1, self.breech + 4, at=(0, b)))
-		solid = cut(solid, *holes, smooth=0.25)
+		# the edge of the ejection port is broken, the other cuts are sharp
+		port: Shape = block((-2.5, WIDE), (b - 1.5, WIDE), (self.breech - 47.0, self.breech + 0.6), 2.2)
+		solid = cut(cut(solid, *holes), port, smooth=0.9)
 		# the claw of the extractor beside the face of the breech
 		claw: Shape = block((6.3, 8.2), (b - 2.2, b + 1.6), (self.breech - 1.6, self.breech + 2), 0.4)
 		return union(solid, claw)
 
 	def sights(self) -> Shape:
 		top: float = self.bore + 0.4 + self.half
-		front: Shape = prism([(-190, top - 1.2), (-190, top + 1.5), (-187.5, top + 5.6), (-182.5, top + 5.6), (-179.5, top + 2.5), (-179.5, top - 1.2)], (-1.3, 1.3), 0.35)
-		rear: Shape = prism([(-23.5, top - 1.6), (-23.5, top + 1.2), (-18.5, top + 6.4), (-13.2, top + 6.4), (-13.2, top - 1.6)], (-8.2, 8.2), 0.5)
-		rear = cut(rear, block((-1.6, 1.6), (top + 3.4, 60), (-30, -5)))
+		front: Shape = prism([(-190, top - 1.2), (-190, top + 1.2), (-188.3, top + 4.4), (-183.0, top + 4.8), (-178.5, top + 1.0), (-178.5, top + 0.5), (-179.5, top - 1.2)], (-1.3, 1.3), 0.35)
+		rear: Shape = prism([(-23.5, top - 1.6), (-22.5, top + 0.8), (-17.8, top + 5.2), (-13.4, top + 5.2), (-13.4, top - 1.6)], (-8.0, 8.0), 0.5)
+		rear = cut(rear, block((-1.6, 1.6), (top + 2.5, 60), (-30, -5)))
 		return union(front, rear)
 
 	def firing_pin_stop(self) -> Shape:
@@ -464,12 +466,12 @@ class Pistol1911(object):
 		collar: Shape = union(rod("z", 9.3, front, front + 1.6, at=(0, b), round_=0.4),
 		                      block((-4.6, 4.6), (self.spring + 3.6, b), (front, front + 1.6), 0.4), smooth=1.5)
 		tube: Shape = rod("z", 8.8, front + 0.5, front + 11, at=(0, b))
-		return cut(union(collar, tube), rod("z", 7.5, front - 1, front + 12, at=(0, b)), smooth=0.4)
+		return cut(union(collar, tube), rod("z", 7.5, front - 1, front + 12, at=(0, b)), smooth=1.0)
 
 	def plug(self) -> Shape:
 		front: float = self.muzzle + 0.7
 		cup: Shape = cut(rod("z", 6.3, front, front + 42, at=(0, self.spring), round_=0.7), rod("z", 5.75, front + 1.6, front + 43, at=(0, self.spring)))
-		ring: Shape = cut(rod("z", 4.4, front - 1, front + 0.35, at=(0, self.spring)), rod("z", 3.8, front - 2, front + 2, at=(0, self.spring)))
+		ring: Shape = cut(rod("z", 4.6, front - 1, front + 0.6, at=(0, self.spring)), rod("z", 3.4, front - 2, front + 2, at=(0, self.spring)))
 		return cut(cup, ring)
 
 	# barrel
@@ -478,55 +480,59 @@ class Pistol1911(object):
 		b: float = self.bore
 		m: float = self.muzzle
 		e: float = self.breech
-		tube: Shape = rod("z", 7.35, m, -100, at=(0, b), round_=0.6)
-		chamber: Shape = rod("z", 8.45, -118, e - 1.6, at=(0, b), round_=0.4)
+		tube: Shape = rod("z", 7.35, m, -120, at=(0, b), round_=0.6)
+		chamber: Shape = rod("z", 8.45, -141, e - 1.6, at=(0, b), round_=0.6)
 		hood: Shape = both(rod("z", 8.45, -90, e - 0.1, at=(0, b)), block((-5.6, 5.6), (b + 2, 50), (-90, e - 0.1)))
-		lugs: list[Shape] = [both(rod("z", 9.75, z - 2.1, z + 2.1, at=(0, b), round_=0.3), plane(0, -1, 0, -b - 1.8)) for z in (-109.5, -99.5)]
-		foot: Shape = prism([(-103, 27), (-101.5, 20.2), (-97, 19.4), (-86, 19.4), (-81, 23), (-79, 27)], (-4.3, 4.3), 0.7)
+		lugs: list[Shape] = [both(rod("z", 9.75, z - 2.1, z + 2.1, at=(0, b), round_=0.3), plane(0, -1, 0, -b - 1.8)) for z in self.lugs]
+		foot: Shape = prism([(-103, 27), (-101.5, 21.0), (-97, 19.8), (-87, 19.8), (-81, 23), (-79, 27)], (-4.3, 4.3), 0.7)
 		solid: Shape = union(tube, chamber, hood, *lugs, foot)
 		lands: list[Shape] = []
 		for i in range(6):
 			angle: float = 2 * math.pi * i / 6
-			lands.append(rod("z", 1.35, m - 2, e - 22, at=(4.62 * math.cos(angle), 4.62 * math.sin(angle))))
+			lands.append(rod("z", 1.6, m - 2, e - 22, at=(4.2 * math.cos(angle), 4.2 * math.sin(angle))))
 		rifling: Shape = union(twist(2 * math.pi / 406, *lands), loc=(0, b, 0))
 		return cut(solid, rod("z", 5.6, m - 1, e - 20, at=(0, b)), rifling, rod("z", 6.1, e - 23, e + 1, at=(0, b)),
 		           funnel(7.0, 5.6, m - 0.7, m + 0.75, at=(0, b)),
 		           # the ramp for the cartridges, the place of the extractor, the slot of the link
 		           make("cylinder", radius=6.3, height=20.0, loc=(0, 25.6, e + 0.5), rot=(QUARTER + 0.62, 0, 0)),
 		           block((5.4, 12), (b - 3, b + 2.4), (e - 3.4, e + 1)),
-		           block((-1.7, 1.7), (17, 23.4), (-98, -85), 0.5))
+		           block((-1.7, 1.7), (17, 25.6), (-98, -85), 0.5))
 
 	def link(self) -> Shape:
 		y, z = self.stop
-		plate: Shape = union(rod("x", 3.9, -1.5, 1.5, at=(y, z)), rod("x", 3.2, -1.5, 1.5, at=(21.5, z)), block((-1.5, 1.5), (y, 21.5), (z - 3.0, z + 3.0)), smooth=0.6)
-		return union(cut(plate, rod("x", 2.75, -3, 3, at=(y, z))), rod("x", 1.4, -4.4, 4.4, at=(21.5, z)))
+		plate: Shape = union(rod("x", 3.9, -1.5, 1.5, at=(y, z)), rod("x", 2.8, -1.5, 1.5, at=(y + 9, z)), block((-1.5, 1.5), (y, y + 9), (z - 3.0, z + 3.0)), smooth=0.6)
+		return union(cut(plate, rod("x", 2.75, -3, 3, at=(y, z))), rod("x", 1.4, -4.4, 4.4, at=(y + 9, z)))
 
 	# frame
 
 	def grip_body(self) -> Shape:
 		"""The outer form of the grip with housing and grip safety, without the tang."""
+		return self.leaning(self.grip_block())
+
+	def grip_block(self) -> Shape:
+		"""The same in the coordinates of the grip."""
 		slab: Shape = block((-self.frame, self.frame), (-80.5, 45), (-40, 50))
-		front: Shape = both(slab, plane(0, 0, -1, 19.4), smooth=11)
-		return self.leaning(both(front, plane(0, 0, 1, 31.0), smooth=6))
+		front: Shape = both(slab, plane(0, 0, -1, 20.6), smooth=9)
+		return both(front, plane(0, 0, 1, 31.0), smooth=6)
 
 	def safety_region(self) -> list[Point]:
 		return [(2.5, 14), (-7, 1.5), (-1.6, -33), (40, -20), (40, 14)]
 
 	def housing_region(self) -> list[Point]:
-		return [self.world(-36.5, 23.5), self.world(-90, 21.0), self.world(-90, 45), self.world(-36.5, 45)]
+		"""In the coordinates of the grip, as (v, h)."""
+		return [(23.5, -36.5), (21.0, -90), (45, -90), (45, -36.5)]
 
 	def frame_solid(self) -> Shape:
 		w: float = self.frame
 		s: float = self.seam
-		cover: Shape = both(union(rod("z", w, self.dust, -88, at=(0, self.spring)), block((-w, w), (self.spring, s), (self.dust, -88))),
-		                    plane(0, 0, -1, -self.dust), smooth=0.8)
-		upper: Shape = prism([(-104, s), (-104, 10.5), (-96, 7.0), (-50, 6.0), (4, -4), (9, 7), (9, s)], (-w, w), 0.8)
-		upper = cut(upper, rod("x", 16.5, -WIDE, WIDE, at=(25.4, 8.6)), smooth=0.8)
+		cover: Shape = both(block((-w, w), (7.9, s + 20), (self.dust - 20, -75), 5.0), plane(0, 0, -1, -self.dust), plane(0, 0, 1, -95), smooth=0.8)
+		upper: Shape = both(block((-w, w), (6.3, s + 20), (-125, 30), 4.5), plane(0, -9, -3.1, 3.1 * 108 - 9 * 9.4), plane(0, 0, 1, 9), smooth=0.8)
+		upper = cut(upper, rod("x", 16.5, -WIDE, WIDE, at=(27.3, 8.5)), smooth=0.8)
 		guard: Shape = cut(prism([(-108.5, 12), (-105.5, -10), (-94, -23.0), (-46, -23.4), (-46, 12)], (-6.4, 6.4), 2.0, 9.0),
 		                   prism([(-101, 6.3), (-99.5, -9), (-91, -18.6), (-52.5, -18.6), (-59, 6.3)], (-WIDE, WIDE), 0, 7.0), smooth=1.6)
-		grip: Shape = both(self.grip_body(), plane(0, 1, 0, s))
-		grip = cut(grip, rod("x", 16.5, -WIDE, WIDE, at=(25.4, 8.6)), smooth=0.8)
-		return union(both(cover, plane(0, 1, 0, s)), upper, union(guard, grip, smooth=5.0), smooth=1.2)
+		grip: Shape = both(self.grip_body(), plane(0, 1, 0, 9.0))
+		grip = cut(grip, rod("x", 16.5, -WIDE, WIDE, at=(27.3, 8.5)), smooth=0.8)
+		return both(union(cover, upper, union(guard, grip, smooth=5.0)), plane(0, 1, 0, s))
 
 	def frame_mesh(self, inside: bool) -> Shape:
 		s: float = self.seam
@@ -539,46 +545,52 @@ class Pistol1911(object):
 			# bed of the slide's tunnel, of the barrel and of its foot
 			union(rod("z", 8.25, self.dust - 1, -104, at=(0, self.spring)), block((-8.25, 8.25), (self.spring, 40), (self.dust - 1, -104))),
 			rod("z", 8.7, -106, -62, at=(0, self.bore - 2.8)),
-			block((-5.0, 5.0), (10.5, 40), (-104.5, -79)),
+			block((-5.0, 5.0), (10.5, 40), (-104.5, -71)),
 			make("cylinder", radius=6.6, height=22.0, loc=(0, 25.0, -66.0), rot=(QUARTER + 0.62, 0, 0)),
 			# the well of the magazine
-			self.leaning(block((-7.15, 7.15), (-95, 45), (-17.4, 17.5), 1.0)),
+			self.leaning(self.well(0.3, (-95, 45))),
 			self.leaning(prism([(19.5, -83.0), (-19.4, -83.0), (-17.2, -78.0), (17.3, -78.0)], (-8.0, 8.0), 0, 0)),
 			# trigger, slide stop, hammer
 			block((-3.45, 3.45), (-8.4, 5.0), (-64, -45), 0.4),
 			rod("x", 2.6, -WIDE, WIDE, at=self.stop),
 			block((-4.5, 4.5), (1.5, 40), (-21, 30)),
-			# the grip safety and the housing of the mainspring stand here
-			prism(self.safety_region(), (-WIDE, WIDE)),
-			prism(self.housing_region(), (-WIDE, WIDE)),
 			# button of the magazine
-			rod("x", 4.4, -WIDE, WIDE, at=self.button()),
+			rod("x", 4.4, -WIDE, 0, at=self.button()),
+			rod("x", 3.7, -1, WIDE, at=self.button()),
 		]
 		if inside:
 			holes.append(block((-6, 6), (-16, 18), (-22, -5), 1.0))
-		return cut(solid, *holes, smooth=0.3)
+		# the grip safety and the housing of the mainspring stand here
+		solid = cut(solid, prism(self.safety_region(), (-WIDE, WIDE)), self.leaning(prism(self.housing_region(), (-WIDE, WIDE))), smooth=0.9)
+		return cut(solid, *holes)
+
+	def well(self, more: float, h: Point) -> Shape:
+		"""The outer form of the magazine, round in front, made larger by @more."""
+		tube: Shape = block((-6.85 - more, 6.85 + more), h, (-60, 17.0 + more))
+		return both(tube, plane(0, 0, -1, 16.9 + more), smooth=8.0)
 
 	def button(self) -> Point:
-		z, y = self.world(-3.5, -14.6)
+		z, y = self.world(-3.5, -15.2)
 		return (y, z)
 
 	def housing(self, inside: bool) -> Shape:
+		"""In the coordinates of the grip, for its lines run along it."""
 		region: Shape = prism(self.housing_region(), (-WIDE, WIDE))
-		body: Shape = both(self.grip_body(), grow(-0.12, region), smooth=0.4)
-		lines: list[Shape] = [self.leaning(make("box", size=[0.75, 38.0, 0.75], loc=(-6.0 + 1.2 * i, -58.0, 31.0), rot=(0, math.pi / 4, 0))) for i in range(11)]
+		body: Shape = both(self.grip_block(), grow(-0.1, region), smooth=0.9)
+		lines: list[Shape] = [make("box", size=[0.75, 37.0, 0.75], loc=(-6.0 + 1.2 * i, -58.5, 31.0), rot=(0, math.pi / 4, 0)) for i in range(11)]
 		holes: list[Shape] = lines
 		if inside:
-			holes = lines + [self.leaning(rod("y", 3.6, -76, -30, at=(0, 26.6)))]
+			holes = lines + [rod("y", 3.6, -76, -30, at=(0, 26.6))]
 		return cut(body, *holes)
 
 	def grip_safety(self) -> Shape:
 		region: Shape = prism(self.safety_region(), (-WIDE, WIDE))
-		tang: Shape = both(prism([(-10, 11.5), (4, 9.6), (13, 7.2), (20.5, 7.6), (20.0, 4.4), (15, 1.2), (6, -2), (-10, -6)], (-self.frame, self.frame), 1.6, 3.0),
-		                   union(rod("y", 9.6, -20, 20, at=(0, 9.6)), block((-9.8, 9.8), (-20, 20), (-20, 9.6))), smooth=2.0)
-		bump: Shape = self.leaning(make("ellipsoid", radii=[7.0, 13.0, 3.6], loc=(0, -26, 30.2)))
+		tang: Shape = both(prism([(-10, 11.5), (4, 9.6), (12, 7.2), (19.3, 7.6), (18.9, 4.4), (15, 1.2), (6, -2), (-10, -6)], (-self.frame, self.frame), 1.6, 3.0),
+		                   union(rod("y", self.frame, -20, 20, at=(0, 9.0)), block((-self.frame, self.frame), (-20, 20), (-20, 9.0))), smooth=2.0)
+		bump: Shape = self.leaning(make("ellipsoid", radii=[7.0, 13.0, 3.0], loc=(0, -25, 30.2)))
 		body: Shape = union(both(self.grip_body(), plane(0, 1, 0, 9)), tang, smooth=9.0)
 		body = union(body, bump, smooth=5.0)
-		body = both(body, grow(-0.12, region), smooth=0.4)
+		body = both(body, grow(-0.1, region), smooth=0.9)
 		return cut(body, block((-4.7, 4.7), (6.6, 40), (-30, 12.5), 0.6), rod("x", 13.0, -4.7, 4.7, at=(20.3, 13.0)), smooth=0.5)
 
 	def pins(self) -> Shape:
@@ -587,7 +599,7 @@ class Pistol1911(object):
 		w: float = self.frame
 		parts: list[Shape] = [
 			mirror(rod("x", 1.6, w - 1, w + 0.25, at=(9.6, -17.5), round_=0.25), rod("x", 1.9, w - 1, w + 0.25, at=self.hammer, round_=0.25)),
-			cut(rod("x", 4.2, 4, w + 0.2, at=(y, z), round_=0.3), block((w - 0.6, w + 2), (y - 4.4, y + 4.4), (z - 0.5, z + 0.5))),
+			cut(rod("x", 3.5, 4, w + 0.2, at=(y, z), round_=0.3), block((w - 0.6, w + 2), (y - 4.4, y + 4.4), (z - 0.5, z + 0.5))),
 		]
 		button: Shape = rod("x", 4.2, -w - 2.6, -4, at=(y, z), round_=0.7)
 		cuts: list[Shape] = []
@@ -610,7 +622,7 @@ class Pistol1911(object):
 		by, bz = self.button()
 		dy: float = by - self.middle[1]
 		dz: float = bz - self.middle[0]
-		cuts: list[Shape] = [rod("x", 6.2, -WIDE, WIDE, at=(dy * c - dz * s, dy * s + dz * c))]
+		cuts: list[Shape] = [rod("x", 5.6, -WIDE, WIDE, at=(dy * c - dz * s, dy * s + dz * c))]
 		if side < 0:
 			# room for the thumb safety
 			dy, dz = 11.0 - self.middle[1], -3.0 - self.middle[0]
@@ -629,7 +641,7 @@ class Pistol1911(object):
 		by, bz = self.button()
 		dy: float = by - self.middle[1]
 		dz: float = bz - self.middle[0]
-		diamonds.append(rod("x", 9.0, -WIDE, WIDE, at=(dy * c - dz * s, dy * s + dz * c)))
+		diamonds.append(rod("x", 8.0, -WIDE, WIDE, at=(dy * c - dz * s, dy * s + dz * c)))
 		if side < 0:
 			dy, dz = 11.0 - self.middle[1], -3.0 - self.middle[0]
 			diamonds.append(rod("x", 11.8, -WIDE, WIDE, at=(dy * c - dz * s, dy * s + dz * c)))
@@ -671,7 +683,7 @@ class Pistol1911(object):
 		return union(plate, shelf, pin, rod("x", 1.7, -w - 2.75, -w, at=(y, z - 1.5), round_=0.3))
 
 	def trigger(self) -> Shape:
-		shoe: Shape = prism([(-70.0, -9.4), (-67.6, 4.5), (-47, 4.5), (-47, -7.8), (-58, -7.8), (-65, -10.4)], (-3.2, 3.2), 0.8)
+		shoe: Shape = prism([(-70.0, -9.4), (-67.6, 4.5), (-56.5, 4.5), (-56.5, -7.8), (-58, -8.2), (-65, -10.4)], (-3.2, 3.2), 0.8)
 		return cut(shoe, rod("x", 15.0, -WIDE, WIDE, at=(-1.6, -81.8)),
 		           *grooves((-2.1, -2.5, -66.8), (1.05, 0, 0), 5, (0.45, 11, 0.45), (0, math.pi / 4, 0)), smooth=0.5)
 
@@ -683,16 +695,16 @@ class Pistol1911(object):
 
 		foot: Shape = rod("x", 5.6, -4, 4, at=(y, z + 0.6), round_=0.4)
 		body: Shape = prism(at([(-0.35, 0), (-0.35, 23.0), (1.2, 24.6), (5.4, 23.4), (7.0, 17), (6.2, 0)]), (-4.0, 4.0), 0.8)
-		spur: Shape = prism(at([(1.0, 24.4), (6.5, 23.4), (14.2, 24.6), (15.0, 22.6), (11.5, 19.6), (4.0, 15.5)]), (-3.6, 3.6), 1.0, 1.6)
+		spur: Shape = prism(at([(1.0, 24.6), (13.6, 24.6), (15.4, 22.6), (14.6, 21.0), (11.0, 18.9), (4.0, 15.5)]), (-3.7, 3.7), 1.0, 2.0)
 		solid: Shape = union(foot, body, spur, smooth=2.5)
 		return cut(solid, rod("x", 2.0, -5, 5, at=(y, z)),
-		           *[make("box", size=[9, 0.7, 0.7], loc=(0, y + 23.75 + 0.13 * i * 1.2, z + 7.6 + 1.2 * i), rot=(math.pi / 4, 0, 0)) for i in range(6)], smooth=0.2)
+		           *[make("box", size=[9, 0.7, 0.7], loc=(0, y + 24.75, z + 7.6 + 1.2 * i), rot=(math.pi / 4, 0, 0)) for i in range(6)], smooth=0.2)
 
 	# magazine
 
 	def magazine(self) -> Shape:
-		tube: Shape = block((-6.85, 6.85), (-81.0, 45), (-16.9, 17.0), 2.0)
-		hollow: Shape = block((-5.95, 5.95), (-79.5, 46), (-16.0, 16.1), 1.4)
+		tube: Shape = self.well(0.0, (-81.0, 45))
+		hollow: Shape = self.well(-0.9, (-79.5, 46))
 		dots: list[Shape] = [rod("x", 1.5, -WIDE, WIDE, at=(-66.0 + 12.2 * i, 8.5)) for i in range(7)]
 		box: Shape = both(self.leaning(cut(tube, hollow, *dots)), plane(0, 1, 0, 23.4))
 		# lips that close over the cartridges
@@ -702,7 +714,7 @@ class Pistol1911(object):
 		return union(cut(box, block((-WIDE, WIDE), (17.0, 40), (-90, -52.0)), smooth=0.4), lips, floor)
 
 	def follower(self) -> Shape:
-		plate: Shape = prism([(-59.5, 19.0), (-57.5, 20.8), (-30.5, 20.8), (-30.5, 19.6), (-57, 19.4)], (-4.9, 4.9), 0.3)
+		plate: Shape = prism([(-60, 19.4), (-58, 21.3), (-31, 21.3), (-31, 19.4)], (-4.9, 4.9), 0.5)
 		leg: Shape = self.leaning(block((-5.0, 5.0), (8.0, 24.0), (-14.8, -13.8), 0.2))
 		wire: list[Vector] = []
 		for i in range(18):
@@ -759,10 +771,10 @@ class Pistol1911(object):
 
 		mesh("sights", "Front and rear sight.", self.sights(), 0.4)
 		mesh("firing-pin-stop", "The plate at the rear end of the slide, the firing pin in it, and the end of the extractor.", self.firing_pin_stop(), 0.3)
-		mesh("bushing", "It holds the muzzle in the slide, and the plug of the spring.", self.bushing(), 0.4, (0.0, self.bore, self.muzzle))
-		mesh("barrel", "Barrel with hood, two locking lugs, foot, rifling.", self.barrel(), 0.4, self.tilt)
-		mesh("link", "The link under the barrel.", self.link(), 0.3, self.tilt)
-		mesh("grip-safety", "Grip safety with its tang.", self.grip_safety(), 0.45, safety)
+		mesh("bushing", "It holds the muzzle in the slide, and the plug of the spring.", self.bushing(), 0.3, (0.0, self.bore, self.muzzle))
+		mesh("barrel", "Barrel with hood, two locking lugs, foot, rifling.", self.barrel(), 0.35, self.tilt)
+		mesh("link", "The link under the barrel.", self.link(), 0.3, stop)
+		mesh("grip-safety", "Grip safety with its tang.", self.grip_safety(), 0.4, safety)
 		mesh("pins", "Ends of the pins, button of the magazine.", self.pins(), 0.3)
 		mesh("grip-screw", "A slotted screw.", self.screw(), 0.25)
 		for side, name in ((1, "right"), (-1, "left")):
@@ -779,17 +791,20 @@ class Pistol1911(object):
 		mesh("recoil-spring", "Three turns of the recoil spring; a gun has several of these in a row.",
 		     coil(5.0, 0.52, pitch, 3, 0.0, (0, 0)), 0.3, simplify=0.03, shading=14.0)
 		whole: list[tuple[str, str, Callable[[bool], Shape], float, Vector]] = [
-			("slide", "The slide.", self.slide, 0.45, (0.0, 0.0, 0.0)),
-			("frame", "The frame.", self.frame_mesh, 0.45, (0.0, 0.0, 0.0)),
-			("housing", "Housing of the mainspring.", self.housing, 0.4, (0.0, 0.0, 0.0)),
-			("spring-plug", "The plug in front of the recoil spring.", lambda inside: self.plug(), 0.35, (0.0, 0.0, 0.0)),
+			("slide", "The slide.", self.slide, 0.4, (0.0, 0.0, 0.0)),
+			("frame", "The frame.", self.frame_mesh, 0.4, (0.0, 0.0, 0.0)),
+			("spring-plug", "The plug in front of the recoil spring.", lambda inside: self.plug(), 0.3, (0.0, 0.0, 0.0)),
 			("magazine", "Magazine for seven rounds.", lambda inside: self.magazine(), 0.4, grip),
 		]
+		# the housing is made in the coordinates of the grip
+		whole.append(("housing", "Housing of the mainspring.", self.housing, 0.4, (0.0, 0.0, 0.0)))
 		for name, comment, make_, cell, origin in whole:
-			mesh(name, comment, make_(False), cell, origin)
+			# large flat sides show the smallest fault in the shading
+			fine: float = 0.4 if name in ("slide", "frame") else 1.5
+			mesh(name, comment, make_(False), cell, origin, shading=fine)
 			# what is left of it in the cutaway, and the painted layer where it was cut
 			solid: Shape = make_(True)
-			mesh(f"{name}-cut", comment + " Its left half.", both(solid, plane(1, 0, 0, -0.5)), cell, origin)
+			mesh(f"{name}-cut", comment + " Its left half.", both(solid, plane(1, 0, 0, -0.5)), cell, origin, shading=fine)
 			mesh(f"{name}-face", comment + " The face where it was cut.", both(solid, block((-0.5, 0.5), (-140, 90), (-260, 80))), cell, origin)
 		mesh("grip-safety-cut", "Grip safety, its left half.", both(self.grip_safety(), plane(1, 0, 0, -0.5)), 0.45, safety)
 		mesh("grip-safety-face", "Grip safety, the face where it was cut.", both(self.grip_safety(), block((-0.5, 0.5), (-140, 90), (-260, 80))), 0.45, safety)
@@ -801,11 +816,11 @@ class Pistol1911(object):
 		mesh("mainspring", "Strut and mainspring of the hammer.", self.mainspring(), 0.35, simplify=0.03, shading=12.0)
 
 		def tree(name: str, open_: bool) -> Node:
-			def halves(node: str, mesh_: str, material: str, at: Vector = (0.0, 0.0, 0.0)) -> Node:
+			def halves(node: str, mesh_: str, material: str, at: Vector = (0.0, 0.0, 0.0), turn: float = 0.0) -> Node:
 				"""A part as it is, or its left half with a painted face."""
 				if not open_:
-					return Node(node, at, both_[mesh_], material)
-				return Node(node, at, both_[mesh_ + "-cut"], material).add(Node(node + "Face", at, both_[mesh_ + "-face"], "cut-face.rmat"))
+					return Node(node, at, both_[mesh_], material, turn)
+				return Node(node, at, both_[mesh_ + "-cut"], material, turn).add(Node(node + "Face", at, both_[mesh_ + "-face"], "cut-face.rmat"))
 
 			part: str = "-cut" if open_ else ""
 			slide: Node = halves("Slide", "slide", "blued.rmat").add(
@@ -816,7 +831,7 @@ class Pistol1911(object):
 			slide.add(Node("FiringPin", mesh=both_["firing-pin"], material="bare-steel.rmat") if open_ else
 			          Node("FiringPinStop", mesh=both_["firing-pin-stop"], material="dark-steel.rmat"))
 			frame: Node = halves("Frame", "frame", "blued.rmat").add(
-				halves("MainspringHousing", "housing", "blued-matte.rmat"),
+				halves("MainspringHousing", "housing", "blued-matte.rmat", grip, -self.lean),
 				Node("Pins", mesh=both_["pins" + part], material="dark-steel.rmat"),
 				Node("SpringGuide", mesh=both_["spring-guide"], material="bare-steel.rmat"))
 			for side, word in ((-1, "left"), (1, "right")):
@@ -837,7 +852,8 @@ class Pistol1911(object):
 			magazine: Node = halves("Magazine", "magazine", "magazine-steel.rmat", grip).add(Node("Follower", grip, both_["follower"], "bare-steel.rmat"))
 			return Node(name).add(
 				frame, slide,
-				Node("Barrel", breech).add(Node("Tilt", self.tilt, both_["barrel"], "bare-steel.rmat").add(Node("Link", self.tilt, both_["link"], "bare-steel.rmat"))),
+				Node("Barrel", breech).add(Node("Tilt", self.tilt, both_["barrel"], "bare-steel.rmat")),
+				Node("Link", stop, both_["link"], "bare-steel.rmat"),
 				Node("Hammer", pin, both_["hammer"], "dark-steel.rmat"),
 				Node("Trigger", shoe, both_["trigger"], "dark-steel.rmat"),
 				magazine,

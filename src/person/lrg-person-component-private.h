@@ -61,6 +61,29 @@ G_GNUC_INTERNAL
 void          _lrg_person_component_set_feet          (LrgPersonComponent *self,
                                                        LrgPersonFeetFunc   func,
                                                        gpointer            data);
+/* The same for arms, after the legs: a shooter3d holds a gun with them. */
+G_GNUC_INTERNAL
+void          _lrg_person_component_set_arms          (LrgPersonComponent *self,
+                                                       LrgPersonFeetFunc   func,
+                                                       gpointer            data);
+/* A hand round a bar, all in the world. */
+typedef struct
+{
+	gfloat   at[3];          /* on the middle line of the bar, where the middle of the hand is */
+	gfloat   along[3];       /* of the bar, towards the thumb */
+	gfloat   want[3];        /* where the fingers point before they close */
+	gfloat   palm[3];        /* where the palm looks */
+	gfloat   thick;          /* m, half of the bar */
+	gfloat   weight;         /* 0 to 1 */
+	gboolean finger;         /* the index finger is on a trigger at @trigger */
+	gfloat   trigger[3];
+} PersonGrip;
+
+/* Only from within a function of _lrg_person_component_set_arms(). @side: 0 the left hand */
+G_GNUC_INTERNAL
+void          _lrg_person_component_grip              (LrgPersonComponent *self,
+                                                       guint               side,
+                                                       const PersonGrip   *grip);
 /* Somebody else has the body: called with each update, after the animation and before
  * hair and skirts, to write into @local and @root what is to be seen.  @local comes as the
  * animation wants it.  Strength that goes is theirs then too.  NULL: nobody. */

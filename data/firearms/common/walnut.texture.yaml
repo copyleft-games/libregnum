@@ -17,7 +17,7 @@ nodes:
   - {id: thin, type: transform, inputs: {position: here.position, scale: [1, 0.05, 1]}}
   - {id: pores, type: noise_simplex, params: {seed: 4}, inputs: {position: thin.out, scale: 130}}
   - {id: pore, type: smoothstep, inputs: {edge0: 0.72, edge1: 0.9, x: pores.out}}
-  - {id: tone, type: ramp, inputs: {t: bands.out}, params: {interpolation: smooth, stops: [{at: 0.25, color: "#2e1a10"}, {at: 0.45, color: "#5a3420"}, {at: 0.6, color: "#744628"}, {at: 0.8, color: "#432616"}]}}
+  - {id: tone, type: ramp, inputs: {t: bands.out}, params: {interpolation: smooth, stops: [{at: 0.25, color: "#22150d"}, {at: 0.45, color: "#452b1b"}, {at: 0.6, color: "#5a3a24"}, {at: 0.8, color: "#331f13"}]}}
   - {id: dark, type: lerp, inputs: {a: 1.0, b: 0.45, t: pore.out}}
   - {id: colour, type: mul, inputs: {a: tone.rgb, b: dark.out}}
   - {id: rough, type: lerp, inputs: {a: 0.42, b: 0.7, t: pore.out}}

@@ -219,6 +219,8 @@ struct _LrgPersonComponent
 	gboolean                  limp_failed;
 	LrgPersonFeetFunc         feet;          /* nullable: a walker has the legs */
 	gpointer                  feet_data;
+	LrgPersonFeetFunc         arms;          /* a shooter3d */
+	gpointer                  arms_data;
 	LrgPersonTakeFunc         taken;         /* nullable: a living body has it */
 	gpointer                  taken_data;
 	LrgComponent             *upright;       /* the body it walked about in, switched off */
@@ -1472,11 +1474,16 @@ turn_hand (const gfloat *rest,
 #define RIM_THICK  0.0155f
 #define KNOB_THICK 0.022f
 
+/* bits of close_hand(): thumb, index, and so on */
+#define ALL_FINGERS  (0x1fu)
+#define INDEX_FINGER (1u << 1)
+
 /*
  * Closes a hand around a bar: @at is on its middle line, @along its direction, @thick its
  * radius.  Each joint, from the palm outward, turns about the bar until the bone after it
  * lies against the bar: fingers go round the side that @beyond points to, away from the
  * palm, and the thumb round the other.  So it fits any hand and any way it was held before.
+ * @which fingers do.
  */
 static void
 close_hand (LrgPersonComponent *self,
@@ -1485,7 +1492,8 @@ close_hand (LrgPersonComponent *self,
             const gfloat       *along,
             const gfloat       *beyond,
             gfloat              thick,
-            gfloat              weight)
+            gfloat              weight,
+            guint               which)
 {
 	static const gchar *const fingers[] = { "thumb", "index", "middle", "ring", "pinky" };
 	const LrgRigLimb         *l = &g_array_index (self->rig->limbs, LrgRigLimb, limb);
@@ -1527,7 +1535,7 @@ close_hand (LrgPersonComponent *self,
 			;
 		while (up > hand)
 			up = bones[up].parent;
-		if (f == G_N_ELEMENTS (fingers) || up != hand)
+		if (f == G_N_ELEMENTS (fingers) || up != hand || (which & 1u << f) == 0)
 			continue;
 		thumb = f == 0;
 		for (k = 0; k < 3; k++)
@@ -1671,7 +1679,7 @@ update_hands (LrgPersonComponent *self)
 
 			for (k = 0; k < 3; k++)
 				rim[k] = (&pose.position_x)[k] + out[k] * self->wheel_radius;
-			close_hand (self, (guint) limb, rim, along, axis, RIM_THICK, (1.0f - ease (self->torn[i])) * (i == 1 ? weight * (1.0f - self->levering) : weight));
+			close_hand (self, (guint) limb, rim, along, axis, RIM_THICK, (1.0f - ease (self->torn[i])) * (i == 1 ? weight * (1.0f - self->levering) : weight), ALL_FINGERS);
 		}
 	}
 }
@@ -1822,7 +1830,7 @@ update_driver (LrgPersonComponent *self,
 			gfloat       knob[3];
 
 			place_of (&inverse, lever, knob, ahead);
-			close_hand (self, (guint) limb, knob, across, want, KNOB_THICK, weight * ease (self->levering));
+			close_hand (self, (guint) limb, knob, across, want, KNOB_THICK, weight * ease (self->levering), ALL_FINGERS);
 		}
 	}
 }
@@ -1879,7 +1887,7 @@ update_levers (LrgPersonComponent *self)
 		for (k = 0; k < 3; k++)
 			target[k] = knob[k] - want[k] * 0.075f - back[k] * (KNOB_THICK + 0.018f);
 		_lrg_rig_reach (self->rig, (guint) limb, target, NULL, q, weight, self->local, self->world);
-		close_hand (self, (guint) limb, knob, up, want, KNOB_THICK, weight);
+		close_hand (self, (guint) limb, knob, up, want, KNOB_THICK, weight, ALL_FINGERS);
 	}
 }
 
@@ -2542,6 +2550,8 @@ lrg_person_component_update (LrgComponent *component,
 	update_swim (self, delta);
 	if (self->feet != NULL && self->swim_share <= 0.0f)
 		self->feet (self, self->rig, &self->root, scale_of (entity), delta, self->local, self->world, self->feet_data);
+	if (self->arms != NULL && self->swim_share <= 0.0f)
+		self->arms (self, self->rig, &self->root, scale_of (entity), delta, self->local, self->world, self->arms_data);
 	update_reaches (self, delta);
 	if (self->taken != NULL)
 	{
@@ -3397,6 +3407,64 @@ _lrg_person_component_set_feet (LrgPersonComponent *self,
 {
 	self->feet = func;
 	self->feet_data = data;
+}
+
+void
+_lrg_person_component_set_arms (LrgPersonComponent *self,
+                                LrgPersonFeetFunc   func,
+                                gpointer            data)
+{
+	self->arms = func;
+	self->arms_data = data;
+}
+
+void
+_lrg_person_component_grip (LrgPersonComponent *self,
+                            guint               side,
+                            const PersonGrip   *grip)
+{
+	const gint        limb = _lrg_rig_find_limb (self->rig, side == 0 ? "hand.L" : "hand.R");
+	const gfloat      s = side == 0 ? -1.0f : 1.0f;
+	LrgBonePose       inverse;
+	LrgBonePose       at;
+	const LrgRigBone *hand;
+	guint             n;
+	guint             k;
+	gfloat            along[3], want[3], palm[3], rest[3], target[3], bar[3], q[4], len = 0.0f;
+
+	if (limb < 0 || !(grip->weight > 0.0f))
+		return;
+	/* into the space of the body */
+	pose_inverse (&self->root, &inverse);
+	lrg_bone_pose_set_identity (&at);
+	memcpy (&at.position_x, grip->at, 3 * sizeof (gfloat));
+	pose_compose (&inverse, &at, &at);
+	memcpy (bar, &at.position_x, sizeof bar);
+	quat_rotate (&inverse.rotation_x, grip->along, along);
+	quat_rotate (&inverse.rotation_x, grip->want, want);
+	quat_rotate (&inverse.rotation_x, grip->palm, palm);
+	hand = &_lrg_rig_get_bones (self->rig, &n)[g_array_index (self->rig->limbs, LrgRigLimb, (guint) limb).bones[2]];
+	for (k = 0; k < 3; k++)
+	{
+		rest[k] = hand->to[k] - hand->at[k];
+		len += rest[k] * rest[k];
+	}
+	for (k = 0; k < 3; k++)
+		rest[k] /= MAX (sqrtf (len), 1e-6f);
+	turn_hand (rest, want, s, palm, q);
+	/* the palm lies against the bar, the wrist most of a palm behind it */
+	for (k = 0; k < 3; k++)
+		target[k] = bar[k] - want[k] * 0.075f - palm[k] * (grip->thick + 0.018f);
+	_lrg_rig_reach (self->rig, (guint) limb, target, NULL, q, grip->weight, self->local, self->world);
+	close_hand (self, (guint) limb, bar, along, want, grip->thick, grip->weight, grip->finger ? ALL_FINGERS & ~INDEX_FINGER : ALL_FINGERS);
+	if (grip->finger)
+	{
+		memcpy (&at.position_x, grip->trigger, 3 * sizeof (gfloat));
+		at.rotation_x = at.rotation_y = at.rotation_z = 0.0f;
+		at.rotation_w = 1.0f;
+		pose_compose (&inverse, &at, &at);
+		close_hand (self, (guint) limb, &at.position_x, along, want, 0.004f, grip->weight, INDEX_FINGER);
+	}
 }
 
 void

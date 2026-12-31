@@ -8,5 +8,5 @@ shape: grip-safety-cut.shape.yaml
 cell-size: 0.45
 sharp: true
 simplify: 0.012
-simplify-shading: 4
+simplify-shading: 1.5
 scale: 0.001

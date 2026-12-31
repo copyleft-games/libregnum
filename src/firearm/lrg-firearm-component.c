@@ -19,6 +19,7 @@
 #include "../world3d/lrg-world3d.h"
 #include "lrg-firearm-component.h"
 #include "lrg-firearm-systems-private.h"
+#include "lrg-shooter-component.h"
 
 #define MOMENT (5.0e-4)     /* s: how finely it is known when it fires and throws */
 #define AMBIENT (293.15)
@@ -110,6 +111,8 @@ _lrg_firearm_systems_know (void)
 	lrg_substance_part_set_cost (LRG_FIREARM_SYSTEM_BARREL_HEAT, "some 2 us a step for each");
 	lrg_substance_part_register (LRG_FIREARM_SYSTEM_FOULING, "a firearm3d gets dirty and wears, and jams by it; off: always clean");
 	lrg_substance_part_set_cost (LRG_FIREARM_SYSTEM_FOULING, "nothing to speak of");
+	lrg_substance_part_register (LRG_FIREARM_SYSTEM_HANDLING, "guns kick and sway in the hands of a shooter3d; off: they stay where they are aimed");
+	lrg_substance_part_set_cost (LRG_FIREARM_SYSTEM_HANDLING, "nothing to speak of");
 }
 
 /* ==========================================================================

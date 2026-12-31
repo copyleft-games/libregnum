@@ -27,7 +27,7 @@
 #           FiringPinStop
 #       Barrel
 #           Tilt
-#               Link
+#       Link
 #       Hammer
 #       Trigger
 #       Magazine
@@ -57,6 +57,7 @@ nodes:
         children:
           - name: MainspringHousing
             guid: 9e0b0001-0000-4000-8000-000000000003
+            transform: {location: [0, -0.004, -0.0355], rotation: [-0.314159, 0, 0]}
             visual: {kind: mesh_asset, asset: firearms/pistol-1911/housing.mesh.yaml, material: firearms/common/blued-matte.rmat}
           - name: Pins
             guid: 9e0b0001-0000-4000-8000-000000000004
@@ -124,10 +125,10 @@ nodes:
             guid: 9e0b0001-0000-4000-8000-000000000015
             transform: {location: [0, 0, -0.124]}
             visual: {kind: mesh_asset, asset: firearms/pistol-1911/barrel.mesh.yaml, material: firearms/common/bare-steel.rmat}
-            children:
-              - name: Link
-                guid: 9e0b0001-0000-4000-8000-000000000016
-                visual: {kind: mesh_asset, asset: firearms/pistol-1911/link.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Link
+        guid: 9e0b0001-0000-4000-8000-000000000016
+        transform: {location: [0, 0.0145, -0.092]}
+        visual: {kind: mesh_asset, asset: firearms/pistol-1911/link.mesh.yaml, material: firearms/common/bare-steel.rmat}
       - name: Hammer
         guid: 9e0b0001-0000-4000-8000-000000000017
         transform: {location: [0, 0.01, -0.0085]}

@@ -8,7 +8,7 @@
 version: 1
 shape:
   type: union
-  location: [0, -32, 194]
+  location: [0, -14.5, 92]
   children:
     - type: union
       children:
@@ -18,7 +18,7 @@ shape:
               smooth: 0.6
               children:
                 - {type: cylinder, radius: 3.9, height: 3, location: [0, 14.5, -92], rotation: [0, 0, 1.5708]}
-                - {type: cylinder, radius: 3.2, height: 3, location: [0, 21.5, -92], rotation: [0, 0, 1.5708]}
-                - {type: box, size: [3, 7, 6], location: [0, 18, -92]}
+                - {type: cylinder, radius: 2.8, height: 3, location: [0, 23.5, -92], rotation: [0, 0, 1.5708]}
+                - {type: box, size: [3, 9, 6], location: [0, 19, -92]}
             - {type: cylinder, radius: 2.75, height: 6, location: [0, 14.5, -92], rotation: [0, 0, 1.5708]}
-        - {type: cylinder, radius: 1.4, height: 8.8, location: [0, 21.5, -92], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.4, height: 8.8, location: [0, 23.5, -92], rotation: [0, 0, 1.5708]}

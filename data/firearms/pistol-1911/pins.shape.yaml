@@ -16,22 +16,22 @@ shape:
         - {type: cylinder, radius: 1.9, height: 1.25, round: 0.25, location: [9.425, 10, -8.5], rotation: [0, 0, 1.5708]}
     - type: subtract
       children:
-        - {type: cylinder, radius: 4.2, height: 6, round: 0.3, location: [7, -11.8403, -48.3039], rotation: [0, 0, 1.5708]}
-        - {type: box, size: [2.6, 8.8, 1], location: [10.5, -11.8403, -48.3039]}
+        - {type: cylinder, radius: 3.5, height: 6, round: 0.3, location: [7, -12.0258, -48.8745], rotation: [0, 0, 1.5708]}
+        - {type: box, size: [2.6, 8.8, 1], location: [10.5, -12.0258, -48.8745]}
     - type: subtract
       children:
-        - {type: cylinder, radius: 4.2, height: 8.4, round: 0.7, location: [-8.2, -11.8403, -48.3039], rotation: [0, 0, 1.5708]}
-        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -11.8403, -51.6039], rotation: [0, 0.7854, 0]}
-        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -15.1403, -48.3039], rotation: [0, 0, 0.7854]}
-        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -11.8403, -50.5039], rotation: [0, 0.7854, 0]}
-        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -14.0403, -48.3039], rotation: [0, 0, 0.7854]}
-        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -11.8403, -49.4039], rotation: [0, 0.7854, 0]}
-        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -12.9403, -48.3039], rotation: [0, 0, 0.7854]}
-        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -11.8403, -48.3039], rotation: [0, 0.7854, 0]}
-        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -11.8403, -48.3039], rotation: [0, 0, 0.7854]}
-        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -11.8403, -47.2039], rotation: [0, 0.7854, 0]}
-        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -10.7403, -48.3039], rotation: [0, 0, 0.7854]}
-        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -11.8403, -46.1039], rotation: [0, 0.7854, 0]}
-        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -9.6403, -48.3039], rotation: [0, 0, 0.7854]}
-        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -11.8403, -45.0039], rotation: [0, 0.7854, 0]}
-        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -8.5403, -48.3039], rotation: [0, 0, 0.7854]}
+        - {type: cylinder, radius: 4.2, height: 8.4, round: 0.7, location: [-8.2, -12.0258, -48.8745], rotation: [0, 0, 1.5708]}
+        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -12.0258, -52.1745], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -15.3258, -48.8745], rotation: [0, 0, 0.7854]}
+        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -12.0258, -51.0745], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -14.2258, -48.8745], rotation: [0, 0, 0.7854]}
+        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -12.0258, -49.9745], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -13.1258, -48.8745], rotation: [0, 0, 0.7854]}
+        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -12.0258, -48.8745], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -12.0258, -48.8745], rotation: [0, 0, 0.7854]}
+        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -12.0258, -47.7745], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -10.9258, -48.8745], rotation: [0, 0, 0.7854]}
+        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -12.0258, -46.6745], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -9.8258, -48.8745], rotation: [0, 0, 0.7854]}
+        - {type: box, size: [0.6, 9, 0.6], location: [-12.4, -12.0258, -45.5745], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.6, 0.6, 9], location: [-12.4, -8.7258, -48.8745], rotation: [0, 0, 0.7854]}

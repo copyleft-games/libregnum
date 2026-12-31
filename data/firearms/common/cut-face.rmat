@@ -6,7 +6,7 @@
 # Where a teaching model is cut open.
 version: 1
 name: cut-face
-base_color: [0.5, 0.13, 0.08, 1]
+base_color: [0.36, 0.14, 0.09, 1]
 metallic: 0
 roughness: 0.55
 porosity: 0

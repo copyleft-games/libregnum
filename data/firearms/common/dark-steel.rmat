@@ -6,7 +6,7 @@
 # Hammers, catches and sights.
 version: 1
 name: dark-steel
-base_color: [0.11, 0.112, 0.12, 1]
+base_color: [0.235, 0.235, 0.24, 1]
 metallic: 1
 roughness: 0.42
 porosity: 0

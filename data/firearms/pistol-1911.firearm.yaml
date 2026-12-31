@@ -24,9 +24,9 @@ bullet: {curve: g1, coefficient: 0.195, length: 0.0165}
 handling: {mass: 1.1, above: 0.045, behind: 0.035, inertia: 0.0062, sight: 0.019, zero: 25, hands: 2, stock: false}
 parts:
   - {node: Slide, motion: slide, move: [0, 0, 0.052]}
-  - {node: Barrel, motion: barrel, move: [0, 0, 0.0056]}
+  - {node: Barrel, motion: barrel, move: [0, 0, 0.0066]}
   - {node: Tilt, motion: unlock, turn: [0.021, 0, 0]}
   - {node: Hammer, motion: hammer, turn: [0.95, 0, 0]}
   - {node: Trigger, motion: trigger, move: [0, 0, 0.0035]}
-  - {node: Magazine, motion: magazine, move: [0, -0.16, 0.045]}
-  - {node: SlideStop, motion: catch, turn: [0.18, 0, 0]}
+  - {node: Magazine, motion: magazine, move: [0, -0.16, 0.052]}
+  - {node: SlideStop, motion: catch, turn: [-0.13, 0, 0]}

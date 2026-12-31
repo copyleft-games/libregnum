@@ -8,5 +8,5 @@ shape: firing-pin-stop.shape.yaml
 cell-size: 0.3
 sharp: true
 simplify: 0.012
-simplify-shading: 4
+simplify-shading: 1.5
 scale: 0.001

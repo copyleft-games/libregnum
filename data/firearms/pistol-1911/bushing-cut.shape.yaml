@@ -13,7 +13,7 @@ shape:
     - type: intersect
       children:
         - type: subtract
-          smooth: 0.4
+          smooth: 1
           children:
             - type: union
               children:

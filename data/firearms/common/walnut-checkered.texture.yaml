@@ -12,6 +12,7 @@ height_scale: 0.034
 samples: 2
 nodes:
   - {id: here, type: uv}
+  - {id: place, type: position}
   - {id: parts, type: split, inputs: {in: here.uv}}
   - {id: u, type: mul, inputs: {a: parts.x, b: 10}}
   - {id: v, type: mul, inputs: {a: parts.y, b: 7}}
@@ -25,8 +26,8 @@ nodes:
   - {id: a2, type: abs, inputs: {in: c2.out}}
   - {id: far, type: max, inputs: {a: a1.out, b: a2.out}}
   - {id: high, type: remap, inputs: {in: far.out, in_min: 0.0, in_max: 0.5, out_min: 1.0, out_max: 0.0}}
-  - {id: grain, type: fbm, params: {octaves: 4, seed: 8}, inputs: {position: here.uv, scale: 4}}
-  - {id: tone, type: ramp, inputs: {t: high.out}, params: {stops: [{at: 0, color: "#140a06"}, {at: 0.3, color: "#3f2415"}, {at: 0.9, color: "#6d4227"}]}}
+  - {id: grain, type: fbm, params: {octaves: 4, seed: 8}, inputs: {position: place.position, scale: 4}}
+  - {id: tone, type: ramp, inputs: {t: high.out}, params: {stops: [{at: 0, color: "#100906"}, {at: 0.3, color: "#301d12"}, {at: 0.9, color: "#553622"}]}}
   - {id: shade, type: remap, inputs: {in: grain.out, in_min: 0.2, in_max: 0.8, out_min: 0.8, out_max: 1.15}}
   - {id: colour, type: mul, inputs: {a: tone.rgb, b: shade.out}}
   - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: 0.55, height: high.out}}

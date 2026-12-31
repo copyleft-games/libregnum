@@ -8,5 +8,5 @@ shape: housing-cut.shape.yaml
 cell-size: 0.4
 sharp: true
 simplify: 0.012
-simplify-shading: 4
+simplify-shading: 1.5
 scale: 0.001

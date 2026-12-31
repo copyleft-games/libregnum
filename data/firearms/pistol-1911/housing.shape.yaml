@@ -10,83 +10,35 @@ shape:
   type: subtract
   children:
     - type: intersect
-      smooth: 0.4
+      smooth: 0.9
       children:
-        - type: union
-          location: [0, -4, -35.5]
-          rotation: [-0.3142, 0, 0]
+        - type: intersect
+          smooth: 6
           children:
             - type: intersect
-              smooth: 6
+              smooth: 9
               children:
-                - type: intersect
-                  smooth: 11
-                  children:
-                    - {type: box, size: [19.6, 125.5, 90], location: [0, -17.75, 5]}
-                    - {type: plane, normal: [0, 0, -1], offset: 19.4}
-                - {type: plane, normal: [0, 0, 1], offset: 31}
+                - {type: box, size: [19.6, 125.5, 90], location: [0, -17.75, 5]}
+                - {type: plane, normal: [0, 0, -1], offset: 20.6}
+            - {type: plane, normal: [0, 0, 1], offset: 31}
         - type: round
-          distance: -0.12
+          distance: -0.1
           children:
             - type: intersect
               children:
-                - {type: box, size: [120, 66.2979, 44.9801], location: [0, -53.9568, 16.619]}
-                - {type: plane, normal: [0, -0.2643, -0.9644], offset: 10.1168}
-                - {type: plane, normal: [0, -0.9511, 0.309], offset: 82.8341}
-                - {type: plane, normal: [0, 0.309, 0.9511], offset: 10.0014}
-                - {type: plane, normal: [0, 0.9511, -0.309], offset: -29.3341}
-    - type: union
-      location: [0, -4, -35.5]
-      rotation: [-0.3142, 0, 0]
-      children:
-        - {type: box, size: [0.75, 38, 0.75], location: [-6, -58, 31], rotation: [0, 0.7854, 0]}
-    - type: union
-      location: [0, -4, -35.5]
-      rotation: [-0.3142, 0, 0]
-      children:
-        - {type: box, size: [0.75, 38, 0.75], location: [-4.8, -58, 31], rotation: [0, 0.7854, 0]}
-    - type: union
-      location: [0, -4, -35.5]
-      rotation: [-0.3142, 0, 0]
-      children:
-        - {type: box, size: [0.75, 38, 0.75], location: [-3.6, -58, 31], rotation: [0, 0.7854, 0]}
-    - type: union
-      location: [0, -4, -35.5]
-      rotation: [-0.3142, 0, 0]
-      children:
-        - {type: box, size: [0.75, 38, 0.75], location: [-2.4, -58, 31], rotation: [0, 0.7854, 0]}
-    - type: union
-      location: [0, -4, -35.5]
-      rotation: [-0.3142, 0, 0]
-      children:
-        - {type: box, size: [0.75, 38, 0.75], location: [-1.2, -58, 31], rotation: [0, 0.7854, 0]}
-    - type: union
-      location: [0, -4, -35.5]
-      rotation: [-0.3142, 0, 0]
-      children:
-        - {type: box, size: [0.75, 38, 0.75], location: [0, -58, 31], rotation: [0, 0.7854, 0]}
-    - type: union
-      location: [0, -4, -35.5]
-      rotation: [-0.3142, 0, 0]
-      children:
-        - {type: box, size: [0.75, 38, 0.75], location: [1.2, -58, 31], rotation: [0, 0.7854, 0]}
-    - type: union
-      location: [0, -4, -35.5]
-      rotation: [-0.3142, 0, 0]
-      children:
-        - {type: box, size: [0.75, 38, 0.75], location: [2.4, -58, 31], rotation: [0, 0.7854, 0]}
-    - type: union
-      location: [0, -4, -35.5]
-      rotation: [-0.3142, 0, 0]
-      children:
-        - {type: box, size: [0.75, 38, 0.75], location: [3.6, -58, 31], rotation: [0, 0.7854, 0]}
-    - type: union
-      location: [0, -4, -35.5]
-      rotation: [-0.3142, 0, 0]
-      children:
-        - {type: box, size: [0.75, 38, 0.75], location: [4.8, -58, 31], rotation: [0, 0.7854, 0]}
-    - type: union
-      location: [0, -4, -35.5]
-      rotation: [-0.3142, 0, 0]
-      children:
-        - {type: box, size: [0.75, 38, 0.75], location: [6, -58, 31], rotation: [0, 0.7854, 0]}
+                - {type: box, size: [120, 61.5, 32], location: [0, -63.25, 33]}
+                - {type: plane, normal: [0, 0.0467, -0.9989], offset: -25.1781}
+                - {type: plane, normal: [0, -1, 0], offset: 90}
+                - {type: plane, normal: [0, 0, 1], offset: 45}
+                - {type: plane, normal: [0, 1, 0], offset: -36.5}
+    - {type: box, size: [0.75, 37, 0.75], location: [-6, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [-4.8, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [-3.6, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [-2.4, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [-1.2, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [0, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [1.2, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [2.4, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [3.6, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [4.8, -58.5, 31], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.75, 37, 0.75], location: [6, -58.5, 31], rotation: [0, 0.7854, 0]}
