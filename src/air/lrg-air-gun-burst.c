@@ -187,10 +187,11 @@ gboolean
 _lrg_air_gun_burst_step (AirGunBurst *self,
                          gdouble      time)
 {
-	const gdouble age = time - self->begins;
+	/* a bullet that is there at once hits later than the step that it is worked out in */
+	const gdouble age = MAX (time - self->begins, 0.0);
 	gfloat        bright, wide, far, scale[3];
 
-	if (self->world == NULL || !(age >= 0.0) || time > self->ends)
+	if (self->world == NULL || !(time <= self->ends))
 		return FALSE;
 	/* there at once, and out within some hundredths */
 	bright = (gfloat) exp (-age / BRIGHT);
