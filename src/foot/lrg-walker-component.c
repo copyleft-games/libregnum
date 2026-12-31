@@ -42,7 +42,8 @@
 #include "../world3d/lrg-world3d.h"
 #include "lrg-foot-systems-private.h"
 #include "lrg-sole-marks-private.h"
-#include "lrg-walker-component.h"
+#include "../fight/lrg-trail.h"
+#include "lrg-walker-component-private.h"
 
 #define LEG       (0.915)   /* m: of somebody without bones to measure */
 #define UP        (0.75)    /* legs over the feet: from there it looks down */
@@ -797,6 +798,62 @@ take_step (LrgWalkerComponent     *self,
 	g_free (samples);
 	if (pulse != NULL)
 		lrg_air_sound_bus_emit (lrg_air_sound_bus_get (world), pulse);
+}
+
+void
+_lrg_walker_component_leave_print (LrgWalkerComponent *self,
+                                   guint               side,
+                                   guint               who)
+{
+	/* how clear a print is, and the hours in which half of that is gone, with no weather: guesses.
+	 * On hard floors there is what the sole brings along. */
+	static const struct
+	{
+		gfloat clear, hours;
+	} all[] = {
+		{ 0.0f, 2.0f }, { 0.0f, 2.0f }, { 0.0f, 2.0f }, { 0.0f, 2.0f }, { 0.0f, 2.0f }, { 0.35f, 0.5f }, { 0.30f, 1.0f },
+		{ 0.55f, 6.0f }, { 0.80f, 2.0f }, { 0.12f, 6.0f }, { 0.95f, 12.0f }, { 1.0f, 48.0f }, { 0.0f, 2.0f }
+	};
+	LrgWorld3D     *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	LrgStrideFoot   foot;
+	LrgSoleState sole;
+	LrgFootwearSpec spec;
+	LrgTrailPrint   print;
+	gdouble         clear, hours;
+
+	if (world == NULL || self->stride == NULL || side > 1u || (guint) self->last.ground >= G_N_ELEMENTS (all))
+		return;
+	(void) lrg_stride_get_foot (self->stride, side, &foot);
+	(void) lrg_stride_get_sole (self->stride, side, &sole);
+	lrg_footwear_get_spec (lrg_stride_get_footwear (self->stride), &spec);
+	clear = (gdouble) all[self->last.ground].clear;
+	hours = (gdouble) all[self->last.ground].hours;
+	if (0.7 * sole.mud > clear)
+		clear = 0.7 * sole.mud;
+	else if (0.5 * sole.water > clear)
+	{
+		/* it dries */
+		clear = 0.5 * sole.water;
+		hours = 0.05;
+	}
+	/* under water nobody sees it */
+	if (self->last.water > 0.02 || !(clear > 0.0))
+		return;
+	memset (&print, 0, sizeof print);
+	memcpy (print.at, foot.at, sizeof print.at);
+	print.way = foot.turn;
+	print.clear = MIN (clear, 1.0);
+	print.fades = 3600.0 * hours;
+	print.time = lrg_world3d_get_fixed_time (world);
+	print.sole = 1u + ((guint32) spec.tread * 73856093u ^ (guint32) (1000.0 * spec.length + 0.5) * 19349663u ^ (guint32) (1000.0 * spec.width + 0.5) * 83492791u) % 0x7ffffffeu;
+	if (who == 0)
+	{
+		const gchar *name = lrg_entity3d_get_name (lrg_component_get_entity (LRG_COMPONENT (self)));
+
+		who = 0x80000000u | g_str_hash (name != NULL ? name : "");
+	}
+	print.who = who;
+	(void) lrg_trail_add (lrg_trail_of (world), &print);
 }
 
 /* A foot has gone too far and too fast.  Somebody with a living body falls with it: it takes

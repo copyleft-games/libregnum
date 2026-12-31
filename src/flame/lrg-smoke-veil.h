@@ -103,7 +103,7 @@ void lrg_smoke_veil_add (LrgSmokeVeil *self,
  * @point: (array fixed-size=3): m
  * @tnt: kg
  *
- * A charge goes off: what is within its ball of fire is gone, what is round it is thrown aside.
+ * A charge goes off and clears a hole, 5.5 m to each side for 1 kg: what was in it lies round it.
  *
  * Since: 0.56
  */

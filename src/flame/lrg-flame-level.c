@@ -25,6 +25,7 @@
 #include "lrg-flame-component.h"
 #include "lrg-flame-embers-private.h"
 #include "lrg-flame-level-private.h"
+#include "../fight/lrg-trail.h"
 #include "lrg-smoke-veil.h"
 #include "lrg-flame-plume-private.h"
 #include "lrg-flame-private.h"
@@ -173,6 +174,8 @@ _lrg_flame_systems_know (void)
 	lrg_substance_part_set_cost (LRG_FLAME_SYSTEM_FLAMES, "4 to 40 ms of the graphics card a step for each fire, by its cells");
 	lrg_substance_part_register (LRG_EXPLOSIVE_SYSTEM_FRAGMENTS, "the casing of a charge or grenade breaks into pieces that fly and hit as bullets do; off: blast only");
 	lrg_substance_part_set_cost (LRG_EXPLOSIVE_SYSTEM_FRAGMENTS, "some 2 ms once, for 260 pieces");
+	lrg_substance_part_register (LRG_FIGHT_SYSTEM_TRACKING, "creatures hear each step of a walker3d as loudly as it is, and its prints can be followed; off: steps are silent to them");
+	lrg_substance_part_set_cost (LRG_FIGHT_SYSTEM_TRACKING, "some microseconds for each step that somebody takes");
 	lrg_substance_part_register (LRG_FLAME_SYSTEM_SMOKE_HIDES, "creatures do not see through smoke, and lrg_smoke_veil_of() knows of all that smokes; off: they see through it");
 	lrg_substance_part_set_cost (LRG_FLAME_SYSTEM_SMOKE_HIDES, "2 us for each look through 100 puffs");
 	lrg_substance_part_register (LRG_FLAME_SYSTEM_AIR_OUTDOORS, "fires and charges use up the oxygen of the open air, and the wind brings more; off: outside of rooms there is always enough");

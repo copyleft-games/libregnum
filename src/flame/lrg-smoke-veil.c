@@ -140,7 +140,8 @@ lrg_smoke_veil_push (LrgSmokeVeil *self,
 	g_return_if_fail (LRG_IS_SMOKE_VEIL (self) && point != NULL);
 	if (!(tnt > 0.0) || !(tnt < 1e9) || !isfinite (point[0] + point[1] + point[2]))
 		return;
-	ball = 1.75 * lrg_det_cbrt (tnt);
+	/* as far as what is seen of it is cleared: CLEARS of the boxes of flames */
+	ball = 5.5 * lrg_det_cbrt (tnt);
 	for (i = 0; i < self->n; i++)
 	{
 		Puff    one = self->puffs[i];
@@ -157,9 +158,9 @@ lrg_smoke_veil_push (LrgSmokeVeil *self,
 		if (far > 1e-6)
 			for (k = 0; k < 3; k++)
 				one.at[k] += way[k] / far * goes;
-		/* what was stretched over a larger sphere is thinner; and in the fire soot burns, dye does */
+		/* what was stretched over a larger sphere is thinner; and in the fire, a third as wide, soot burns, dye does */
 		one.radius += 0.5 * goes;
-		one.cover *= 1.0 - 0.8 * lrg_det_exp (-far * far / (ball * ball));
+		one.cover *= 1.0 - 0.8 * lrg_det_exp (-far * far / (0.1 * ball * ball));
 		if (thickest (&one) > THIN)
 			self->puffs[n++] = one;
 	}

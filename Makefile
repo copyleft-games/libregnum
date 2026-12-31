@@ -792,6 +792,9 @@ PUBLIC_HEADERS := \
 	src/flame/lrg-shimmer-component.h \
 	src/flame/lrg-wisp-component.h \
 	src/flame/lrg-smoke-veil.h \
+	src/fight/lrg-trail.h \
+	src/fight/lrg-fighter.h \
+	src/fight/lrg-fighter-component.h \
 	src/explosive/lrg-snuff.h \
 	src/explosive/lrg-casing.h \
 	src/explosive/lrg-blowout.h \
@@ -2271,6 +2274,9 @@ SOURCES := \
 	src/flame/lrg-wisp-component.c \
 	src/flame/lrg-flame-plume.c \
 	src/flame/lrg-smoke-veil.c \
+	src/fight/lrg-trail.c \
+	src/fight/lrg-fighter.c \
+	src/fight/lrg-fighter-component.c \
 	src/explosive/lrg-snuff.c \
 	src/explosive/lrg-casing.c \
 	src/explosive/lrg-blowout.c \
