@@ -115,3 +115,12 @@ kick_and_settle (LrgFirearm *pistol,
 - Sway in the mean: 2.6 mrad standing with a rifle, 0.12 at rest, twice that for a pistol; trainers that follow a barrel report 1 to 4 mrad standing.
 - How fast arms bring it back, what a second hand, skill and strength change, breath and heartbeat are guesses.
 - One seed gives one sway; the maths are the same on all machines.
+
+** More functions
+:PROPERTIES:
+:CUSTOM_ID: firearm-shooter-functions
+:END:
+| Function | |
+|----------+-|
+| =lrg_shooter_component_new()= | a component |
+| =lrg_shooter_component_get_aim()= | where recoil and arms have the gun now, as an =LrgAim= |

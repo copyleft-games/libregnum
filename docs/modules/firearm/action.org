@@ -103,3 +103,14 @@ A slide that gets back to the ejector and not behind the magazine closes on an e
 - A slide in .45 goes 6.6 m/s; 6 to 7.6 are measured.
 - The forces to strip and to close, the energy of the hammer, how an ejector throws, and how fast cartridges come up are guesses.
 - Steps inside are 50 us, so the size of yours changes nothing. It is an =LrgSimStateful=, 0.02 ms a step while it moves and nothing at rest.
+
+** More functions
+:PROPERTIES:
+:CUSTOM_ID: firearm-action-functions
+:END:
+| Function | |
+|----------+-|
+| =lrg_action_spec_check()= | whether there can be such a one |
+| =lrg_action_load()= | fills the magazine or drum; a strength for each cartridge: 1 good, 0 a dud |
+| =lrg_action_cook_off()= | the cartridge in a hot chamber goes off, trigger or not |
+| =lrg_action_get_thrown()= | what the port threw out last |

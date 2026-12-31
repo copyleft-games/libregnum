@@ -80,3 +80,14 @@ main (void)
 :END:
 - The nose always points ahead. What turns over, and what glances off, is the business of [[file:../substance/ballistics.org][balance and ricochets]].
 - The earth does not turn.
+
+** More functions
+:PROPERTIES:
+:CUSTOM_ID: firearm-trajectory-functions
+:END:
+| Function | |
+|----------+-|
+| =lrg_drag_curve_get()= | the drag coefficient of a standard projectile at a Mach number |
+| =lrg_trajectory_air_set_weather()= | density and speed of sound by °C, Pa and humidity |
+| =lrg_trajectory_get_mach()= | its speed against the air, by that of sound |
+| =lrg_trajectory_get_stability()= | by Miller's rule: above 1 the nose stays in front, from 1.4 on it does so well |

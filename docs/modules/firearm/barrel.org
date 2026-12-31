@@ -89,3 +89,14 @@ A rifle with a gas action begins to fail after some 1000 rounds without cleaning
 - Heat goes through rings of steel by conduction, and away by still air, wind (Hilpert) and rays. The ends and the steel round the chamber are not in it, so a real one is a little cooler.
 - Cook-off: 10 s at 230 °C, some minutes at 180; an estimate after army tests.
 - Spread, bend, wear and all that dirt does are guesses, set to when guns are known to fail.
+
+** More functions
+:PROPERTIES:
+:CUSTOM_ID: firearm-barrel-functions
+:END:
+| Function | |
+|----------+-|
+| =lrg_barrel_heat_init()= | a new barrel, as warm as the air |
+| =lrg_barrel_heat_get_bend()= | radians that it shoots higher than cold |
+| =lrg_firearm_dirt_init()= | clean and oiled |
+| =lrg_firearm_dirt_step()= | water dries, and mud with it |

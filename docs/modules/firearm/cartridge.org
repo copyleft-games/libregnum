@@ -112,3 +112,15 @@ Beside published numbers, none of them fitted: recoil of .45 ACP 4.3 N s, of 7.6
 - One lump: there are no waves in the gas.
 - What does not burn in the barrel is only counted (=burnt=).
 - Nothing bursts by itself: what a gun does at too high a pressure is for its owner to say.
+
+** More functions
+:PROPERTIES:
+:CUSTOM_ID: firearm-cartridge-functions
+:END:
+| Function | |
+|----------+-|
+| =lrg_cartridge_new_from_file()= | a =*.cartridge.yaml=; =lrg_cartridge_new_from_data()= takes its text |
+| =lrg_cartridge_spec_check()= | whether there can be such a one |
+| =lrg_cartridge_get_name()= | what its file calls it |
+| =lrg_cartridge_make_mesh()= | a piece of it as a mesh, the head at the origin, along -Z; a fired case is hollow |
+| =lrg_interior_get_curve()= | pressure over time, as a test barrel records it |

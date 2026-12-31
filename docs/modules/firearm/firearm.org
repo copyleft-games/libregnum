@@ -158,3 +158,19 @@ A part that is not in the model is left out. The muzzle points along -Z.
 - /there is no firearm "x"/: folders of =LRG_FIREARM_PATH=, then =data/firearms= beside the program and of the installation are looked in.
 - An error names the key: =/action/travel=. Nothing of a file with an error is used.
 - It fires once and stops: let the trigger go, or it is jammed: read =jam=.
+
+** More functions
+:PROPERTIES:
+:CUSTOM_ID: firearm-firearm-functions
+:END:
+| Function | |
+|----------+-|
+| =lrg_firearm_find()= | a gun by its name or file; =lrg_firearm_list()= names all |
+| =lrg_firearm_new_from_file()= | one file; =lrg_firearm_new_from_data()= takes its text |
+| =lrg_firearm_get_name()= | =lrg_firearm_get_cartridge()=, =lrg_firearm_get_sound()=: what it is called, shoots and sounds like |
+| =lrg_firearm_get_action()= | =lrg_firearm_get_barrel()=, =lrg_firearm_get_bullet()=: its numbers, for [[file:action.org][the parts alone]] |
+| =lrg_firearm_get_part()= | a part that moves; =FALSE= after the last |
+| =lrg_firearm_get_motion()= | how far a =motion= is, 0 to 1, or turns of a drum |
+| =lrg_firearm_component_new()= | a component; =lrg_firearm_component_get_firearm()= and =lrg_firearm_component_get_action()= are the kind of gun and the action of this one |
+| =lrg_firearm_component_get_heat()= | =lrg_firearm_component_get_dirt()=, =lrg_firearm_component_set_dirt()=: how it is now |
+| =lrg_firearm_component_get_n_flying()= | how many bullets are in the air |
