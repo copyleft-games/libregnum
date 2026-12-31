@@ -65,6 +65,9 @@ bench/build/release/bench/lrg-bench -l           # list scenarios
 | =vehicle-crash= | a car hits a wall once in 1000 frames: read the maximum |
 | =walker-none=, =walker-one=, =walker-twenty= | twenty entities that are moved, then one and twenty of them with feet on a hard floor (see [[file:modules/foot/walker.org::#walker-cost][their cost]]) |
 | =walker-soil= | one through loam, with a print at each step |
+| =firearm-idle= | a rifle that nobody fires |
+| =firearm-rate= | the same, fired twelve times a second |
+| =firearm-bullets= | a hundred rifle bullets in the air |
 | =ground-redraw= | the ground that four wheels pressed down in a frame, sent to the GPU |
 | =machines= | a level of 40 motors that drive 80 shafts over 80 belts, one step a frame |
 | =fracture-build= | a 40-chunk box fracture built a frame, a new seed each (see [[file:modules/destruction/performance.org][destruction performance]]) |
