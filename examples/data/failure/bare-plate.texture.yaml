@@ -1,0 +1,21 @@
+# bare-plate.texture.yaml - examples/hard-targets.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Cold-rolled sheet: fine lines of the rolls, darker than sheet, with mill scale.
+version: 1
+name: bare-plate
+seed: 3
+plane_size: 1
+height_scale: 0.0001
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: long, type: transform, inputs: {position: here.position, scale: [1.5, 260, 1]}}
+  - {id: rolled, type: fbm, params: {octaves: 4, seed: 3}, inputs: {position: long.out, scale: 2}}
+  - {id: broad, type: fbm, params: {octaves: 4, seed: 9}, inputs: {position: here.position, scale: 4}}
+  - {id: metal, type: blend, inputs: {a: "#4d4f53", b: "#6e7175", t: rolled.out}}
+  - {id: tone, type: blend, params: {mode: overlay}, inputs: {a: metal.out, b: broad.out, t: 0.10}}
+  - {id: gloss, type: lerp, inputs: {a: 0.42, b: 0.58, t: rolled.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: gloss.out, metallic: 0.35, height: rolled.out}}

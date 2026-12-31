@@ -225,7 +225,8 @@ look_hard (ExampleDrive *drive,
 	}
 	eye[2] += z;
 	target[2] += z;
-	*fov = views[view][6];
+	/* a hole in steel is as wide as the core: closer */
+	*fov = view > 1u && hard->target >= 4 ? 17.0f : views[view][6];
 }
 
 static void

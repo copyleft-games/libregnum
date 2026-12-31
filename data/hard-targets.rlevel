@@ -138,7 +138,7 @@ nodes:
     visual: {kind: primitive, primitive: cube, material: firearms/common/dark-steel.rmat, params: {size_x: 0.24, size_y: 0.90, size_z: 0.34}}
   - name: Target4
     transform: {location: [0, 1.15, -7.2]}
-    visual: {kind: primitive, primitive: cube, material: ../examples/data/failure/plate.texture.yaml, params: {size_x: 0.015, size_y: 0.5, size_z: 0.5}}
+    visual: {kind: primitive, primitive: cube, material: ../examples/data/failure/bare-plate.texture.yaml, params: {size_x: 0.015, size_y: 0.5, size_z: 0.5}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.0075, 0.25, 0.25]}]}
     components:
       - {type: failure-panel3d, props: {made-of: mild-steel, detail: 3, max-pieces: 160, inside-color: "#b9bcc0"}}
@@ -147,7 +147,7 @@ nodes:
     visual: {kind: primitive, primitive: cube, material: firearms/common/dark-steel.rmat, params: {size_x: 0.24, size_y: 0.90, size_z: 0.34}}
   - name: Target5
     transform: {location: [0, 1.15, -9]}
-    visual: {kind: primitive, primitive: cube, material: ../examples/data/failure/plate.texture.yaml, params: {size_x: 0.015, size_y: 0.5, size_z: 0.5}}
+    visual: {kind: primitive, primitive: cube, material: ../examples/data/failure/bare-plate.texture.yaml, params: {size_x: 0.015, size_y: 0.5, size_z: 0.5}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.0075, 0.25, 0.25]}]}
     components:
       - {type: failure-panel3d, props: {made-of: mild-steel, detail: 3, max-pieces: 160, inside-color: "#b9bcc0"}}
@@ -156,7 +156,7 @@ nodes:
     visual: {kind: primitive, primitive: cube, material: firearms/common/dark-steel.rmat, params: {size_x: 0.24, size_y: 0.90, size_z: 0.34}}
   - name: Target6
     transform: {location: [0, 1.15, -10.8]}
-    visual: {kind: primitive, primitive: cube, material: ../examples/data/failure/plate.texture.yaml, params: {size_x: 0.015, size_y: 0.5, size_z: 0.5}}
+    visual: {kind: primitive, primitive: cube, material: ../examples/data/failure/bare-plate.texture.yaml, params: {size_x: 0.015, size_y: 0.5, size_z: 0.5}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.0075, 0.25, 0.25]}]}
     components:
       - {type: failure-panel3d, props: {made-of: mild-steel, detail: 3, max-pieces: 160, inside-color: "#b9bcc0"}}
@@ -165,7 +165,7 @@ nodes:
     visual: {kind: primitive, primitive: cube, material: firearms/common/dark-steel.rmat, params: {size_x: 0.24, size_y: 0.90, size_z: 0.34}}
   - name: Target7
     transform: {location: [0, 1.15, -12.6]}
-    visual: {kind: primitive, primitive: cube, material: ../examples/data/failure/plate.texture.yaml, params: {size_x: 0.015, size_y: 0.5, size_z: 0.5}}
+    visual: {kind: primitive, primitive: cube, material: ../examples/data/failure/bare-plate.texture.yaml, params: {size_x: 0.015, size_y: 0.5, size_z: 0.5}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.0075, 0.25, 0.25]}]}
     components:
       - {type: failure-panel3d, props: {made-of: mild-steel, detail: 3, max-pieces: 160, inside-color: "#b9bcc0"}}

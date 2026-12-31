@@ -29,6 +29,9 @@
 #define BRIGHT  (0.012)     /* s that the flash is at its brightest: films of incendiary hits show one to three hundredths */
 #define LASTS   (0.35)      /* s until the last spark is out */
 #define HOT     (2800.0)    /* K of burning magnesium and its oxides */
+#define SHELLS  (12u)       /* of a flash, inside each other */
+#define SHELL_UP (12u)
+#define SHELL_ROUND (20u)
 #define JETS    (150u)      /* of water in a splash */
 #define BUBBLES (0.012)     /* m between the bubbles of a wake */
 #define MOST    (400u)      /* bubbles of one wake */
@@ -104,6 +107,47 @@ make_sparks (guint32 luck)
 	return lrg_mesh_data_new_from_triangles (points, SPARKS * 12u, corners, SPARKS * 6u, NULL);
 }
 
+/* A flash has no edge: uneven shells inside each other, each of which adds a little, so that
+ * the middle is white and the rim is thin.  1 m across. */
+static LrgMeshData *
+make_flash (guint32 luck)
+{
+	const guint         n = SHELLS * (SHELL_UP + 1u) * SHELL_ROUND;
+	g_autofree gfloat  *points = g_new (gfloat, n * 3u);
+	g_autofree guint32 *corners = g_new (guint32, SHELLS * SHELL_UP * SHELL_ROUND * 6u);
+	guint               shell, i, k, at = 0;
+
+	for (shell = 0; shell < SHELLS; shell++)
+	{
+		const guint32 first = shell * (SHELL_UP + 1u) * SHELL_ROUND;
+		const gfloat  r = 0.5f * powf ((gfloat) (shell + 1u) / (gfloat) SHELLS, 1.3f);
+
+		for (i = 0; i <= SHELL_UP; i++)
+			for (k = 0; k < SHELL_ROUND; k++)
+			{
+				const gfloat up = (gfloat) G_PI * (gfloat) i / (gfloat) SHELL_UP, round = 2.0f * (gfloat) G_PI * (gfloat) k / (gfloat) SHELL_ROUND;
+				/* tongues, the longer the further out; a pole is one point */
+				const guint32 which = i == 0 || i == SHELL_UP ? 0u : k;
+				const gfloat own = r * (1.0f + (0.15f + 0.55f * r) * (lrg_hash_unit (lrg_hash_2d (luck + shell, i, 41 + which)) - 0.5f));
+				gfloat      *point = points + 3u * (first + i * SHELL_ROUND + k);
+
+				point[0] = own * sinf (up) * cosf (round);
+				point[1] = own * cosf (up);
+				point[2] = own * sinf (up) * sinf (round);
+			}
+		for (i = 0; i < SHELL_UP; i++)
+			for (k = 0; k < SHELL_ROUND; k++)
+			{
+				const guint32 a = first + i * SHELL_ROUND + k, b = first + i * SHELL_ROUND + (k + 1u) % SHELL_ROUND;
+				const guint32 six[6] = { a, b, a + SHELL_ROUND, a + SHELL_ROUND, b, b + SHELL_ROUND };
+
+				memcpy (corners + at, six, sizeof six);
+				at += 6u;
+			}
+	}
+	return lrg_mesh_data_new_from_triangles (points, n * 3u, corners, at, NULL);
+}
+
 static LrgMaterial *
 make_glow (gfloat r,
            gfloat g,
@@ -144,7 +188,8 @@ _lrg_air_gun_burst_new (LrgWorld3D   *world,
 {
 	AirGunBurst                        *self = g_new0 (AirGunBurst, 1);
 	g_autoptr(LrgAirSurfaceComponent)   surface = lrg_air_surface_component_new (NULL);
-	g_autoptr(LrgMeshRendererComponent) ball = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_UV_SPHERE);
+	g_autoptr(LrgMeshRendererComponent) ball = NULL;
+	g_autoptr(LrgMeshData)              flash = make_flash (luck);
 	g_autoptr(LrgMeshRendererComponent) streaks = NULL;
 	g_autoptr(LrgMeshData)              mesh = make_sparks (luck);
 	LrgFireSystem                      *fire = lrg_fire_component_find (world);
@@ -182,8 +227,11 @@ _lrg_air_gun_burst_new (LrgWorld3D   *world,
 	lrg_entity3d_add_component (self->entity, LRG_COMPONENT (self->light));
 	self->glow = make_glow (1.0f, 0.9f, 0.7f);
 	self->shine = make_glow (1.0f, 0.72f, 0.36f);
-	g_object_set (ball, "radius", 0.5f, NULL);
-	self->ball = add_look (self, ball, self->glow);
+	if (flash != NULL)
+	{
+		ball = lrg_mesh_renderer_component_new_mesh_data (flash);
+		self->ball = add_look (self, ball, self->glow);
+	}
 	if (mesh != NULL)
 	{
 		streaks = lrg_mesh_renderer_component_new_mesh_data (mesh);
@@ -412,9 +460,13 @@ _lrg_air_gun_burst_step (AirGunBurst *self,
 	wide = self->size * (0.45f + 0.55f * (gfloat) (1.0 - exp (-age / 0.004)));
 	lrg_light_component_set_intensity (self->light, self->bright * bright);
 	scale[0] = scale[1] = scale[2] = wide;
-	lrg_entity3d_set_scale (self->ball, scale);
-	lrg_entity3d_set_visible (self->ball, bright > 0.02f);
-	lrg_material_set_base_color (self->glow, bright, 0.9f * bright, 0.7f * bright * bright, 1.0f);
+	if (self->ball != NULL)
+	{
+		lrg_entity3d_set_scale (self->ball, scale);
+		lrg_entity3d_set_visible (self->ball, bright > 0.02f);
+	}
+	/* one shell of many, and each is seen twice */
+	lrg_material_set_base_color (self->glow, 0.13f * bright, 0.095f * bright, 0.055f * bright * bright, 1.0f);
 	if (self->sparks != NULL)
 	{
 		const gfloat dies = (gfloat) MAX (1.0 - age / LASTS, 0.0);

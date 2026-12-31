@@ -237,6 +237,40 @@ wear (const gchar *name)
 	return outfit;
 }
 
+/* A plate of ceramic in a level holds an armour piercing bullet once, not beside that hit,
+ * and again further away; the ceramic has to be in front. */
+static void
+test_ceramic_sheet (void)
+{
+	LrgSubstanceLibrary       *library = lrg_substance_library_get_default ();
+	LrgSubstance              *hard = lrg_substance_library_get (library, "boron-carbide", NULL);
+	LrgSubstance              *cloth = lrg_substance_library_get (library, "aramid-cloth", NULL);
+	const LrgLoad              load = make ("7-62-ap-166", 878.0);
+	static const gdouble       places[3] = { 0.0, 0.02, -0.09 };
+	const gdouble              way[3] = { 0.0, 0.0, -1.0 };
+	g_autoptr(LrgFailureSheet) sheet = lrg_failure_sheet_new ("plate", 0.3, 0.3, 0.008, (LrgSubstanceAskFunc) lrg_substance_ask, hard);
+	g_autoptr(LrgFailureSheet) turned = lrg_failure_sheet_new ("turned", 0.3, 0.3, 0.017, (LrgSubstanceAskFunc) lrg_substance_ask, cloth);
+	guint                      i;
+
+	(void) lrg_failure_sheet_add_layer (sheet, 0.0, 0.017, (LrgSubstanceAskFunc) lrg_substance_ask, cloth);
+	for (i = 0; i < 3u; i++)
+	{
+		const gdouble  at[3] = { places[i], 0.0, 0.0 };
+		LrgFailureMark mark;
+
+		g_assert_true (lrg_failure_sheet_strike (sheet, &load, at, way, &mark));
+		g_assert_cmpint (mark.through, ==, i == 1u);
+	}
+	(void) lrg_failure_sheet_add_layer (turned, 0.0, 0.008, (LrgSubstanceAskFunc) lrg_substance_ask, hard);
+	{
+		const gdouble  at[3] = { 0.0, 0.0, 0.0 };
+		LrgFailureMark mark;
+
+		g_assert_true (lrg_failure_sheet_strike (turned, &load, at, way, &mark));
+		g_assert_true (mark.through);
+	}
+}
+
 /* What each level holds and what it does not, how deep it is pushed in, and a second shot
  * beside the first. */
 static void
@@ -572,6 +606,7 @@ main (int   argc,
 	g_test_add_func ("/terminal/lump", test_lump);
 	g_test_add_func ("/terminal/gelatine", test_gelatine);
 	g_test_add_func ("/terminal/armour", test_armour);
+	g_test_add_func ("/terminal/armour/ceramic-sheet", test_ceramic_sheet);
 	g_test_add_func ("/terminal/goes-off", test_goes_off);
 	g_test_add_func ("/terminal/water", test_water);
 	g_test_add_func ("/terminal/sand", test_sand);
