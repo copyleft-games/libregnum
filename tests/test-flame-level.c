@@ -151,6 +151,38 @@ count_bright (const guint8 *picture,
 #define FIRE(name, x, more) "  - name: " name "\n    transform: {location: [" x ", 0.1, 0]}\n    components:\n" \
 	"      - {type: flame3d, props: {watts: 30000, radius: 0.15, cell: 0.06, " more "}}\n"
 
+/* The mean light of a small picture by the path tracer */
+static gdouble
+trace (LrgWorld3D *world,
+       gboolean    flames)
+{
+	g_autoptr(LrgPathTracer) tracer = lrg_path_tracer_new ();
+	g_autoptr(LrgCamera3D)   camera = lrg_camera3d_new ();
+	g_autoptr(GError)        error = NULL;
+	gdouble                  sum = 0.0;
+	guint                    x, y;
+
+	lrg_path_tracer_settings_set_size (lrg_path_tracer_get_settings (tracer), 48, 36);
+	g_object_set (lrg_path_tracer_get_settings (tracer), "samples", 8u, "denoise", FALSE, "threads", 4u, NULL);
+	lrg_camera3d_set_position_xyz (camera, 0.0f, 0.8f, 2.6f);
+	lrg_camera3d_set_target_xyz (camera, 0.0f, 0.7f, 0.0f);
+	lrg_camera3d_set_fovy (camera, 45.0f);
+	lrg_path_tracer_set_camera (tracer, camera, NULL);
+	if (flames)
+		lrg_path_tracer_add_flame (tracer, lrg_flame_component_get_flame (flame_of (world, "A")));
+	g_assert_true (lrg_path_tracer_render (tracer, NULL, &error));
+	g_assert_no_error (error);
+	for (y = 0; y < 36; y++)
+		for (x = 0; x < 48; x++)
+		{
+			gfloat c[4];
+
+			lrg_hdr_canvas_get_pixel (lrg_path_tracer_get_canvas (tracer, LRG_PATH_TRACER_OUTPUT_RAW), x, y, c);
+			sum += (gdouble) (c[0] + c[1] + c[2]) / (3.0 * 36.0 * 48.0);
+		}
+	return sum;
+}
+
 /* Fires of one stuff share a box, others have their own; what is seen is yellow, and with copper
  * in it green. */
 static void
@@ -176,6 +208,13 @@ test_boxes (void)
 	yellow = draw (world);
 	g_assert_cmpuint (count_bright (yellow, mean), >, 300);
 	g_assert_cmpfloat (mean[0], >, mean[2] + 30.0);
+	{
+		/* the path tracer sees them, too: once all of the level, once without its flames */
+		gdouble with = trace (world, TRUE), without = trace (world, FALSE);
+
+		g_test_message ("a fire of %.4f, without it %.4f", with, without);
+		g_assert_cmpfloat (with, >, 3.0 * without + 0.001);
+	}
 	g_assert_true (lrg_flame_component_light (flame_of (world, "C")));
 	run (world, 0.2);
 	g_assert_nonnull (lrg_flame_component_get_flame (flame_of (world, "C")));

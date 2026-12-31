@@ -13,6 +13,8 @@
 #include "../substance/lrg-substance-library.h"
 #include "../substance/lrg-substance-parts.h"
 #include "../core/lrg-detmath-private.h"
+#include "../core/lrg-prewarm.h"
+#include "../core/lrg-prewarmable.h"
 #include "../destruction/lrg-destruction-private.h"
 #include "../destruction/lrg-fire-component.h"
 #include "../destruction/lrg-fire-system-private.h"
@@ -76,10 +78,12 @@ struct _LrgFlameComponent
 
 static void lrg_flame_component_stateful_init (LrgSimStatefulInterface *iface);
 static void lrg_flame_component_saveable_init (LrgSaveableInterface    *iface);
+static void lrg_flame_component_prewarmable_init (LrgPrewarmableInterface *iface);
 
 G_DEFINE_FINAL_TYPE_WITH_CODE (LrgFlameComponent, lrg_flame_component, LRG_TYPE_COMPONENT,
                                G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, lrg_flame_component_stateful_init)
-                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_flame_component_saveable_init))
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_flame_component_saveable_init)
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_PREWARMABLE, lrg_flame_component_prewarmable_init))
 
 enum
 {
@@ -819,6 +823,21 @@ lrg_flame_component_finalize (GObject *object)
 	G_OBJECT_CLASS (lrg_flame_component_parent_class)->finalize (object);
 }
 
+/* what nobody has put into a level yet has nothing to prepare */
+static gboolean
+lrg_flame_component_prewarm (LrgPrewarmable *prewarmable)
+{
+	LrgWorld3D *world = lrg_component_get_world3d (LRG_COMPONENT (prewarmable));
+
+	return world == NULL || _lrg_flame_level_prewarm (_lrg_flame_level_of (world, TRUE));
+}
+
+static void
+lrg_flame_component_prewarmable_init (LrgPrewarmableInterface *iface)
+{
+	iface->prewarm = lrg_flame_component_prewarm;
+}
+
 static void
 lrg_flame_component_class_init (LrgFlameComponentClass *klass)
 {
@@ -1008,6 +1027,7 @@ lrg_flame_component_init (LrgFlameComponent *self)
 	self->stale = TRUE;
 	self->air = 1.0;
 	g_weak_ref_init (&self->flow, NULL);
+	lrg_prewarm_track (LRG_PREWARMABLE (self));
 	self->burning = 1.0f;
 	self->radius = 0.1f;
 	self->lit = TRUE;

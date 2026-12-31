@@ -25,6 +25,7 @@
 #include "lrg-flame-component.h"
 #include "lrg-flame-embers-private.h"
 #include "lrg-flame-level-private.h"
+#include "lrg-flame-private.h"
 #include "lrg-flame-sound.h"
 #include "lrg-open-air.h"
 
@@ -74,6 +75,7 @@ struct _FlameLevel
 	GArray        *givers;           /* FlameGiver */
 	GPtrArray     *boxes;            /* FlameBox */
 	LrgGpuCompute *compute;
+	FlamePrograms *programs;         /* held, so that they stay when no fire burns */
 	gboolean       tried;
 	gboolean       offline;
 	GWeakRef       air;
@@ -107,6 +109,7 @@ level_free (gpointer data)
 	/* the level goes, and with it whatever carries lights */
 	g_ptr_array_unref (self->boxes);
 	g_array_unref (self->givers);
+	g_clear_pointer (&self->programs, _lrg_flame_programs_unref);
 	g_clear_object (&self->compute);
 	g_weak_ref_clear (&self->air);
 	g_free (self);
@@ -655,6 +658,14 @@ _lrg_flame_level_works (FlameLevel *self)
 			g_log (FLAME_LOG_DOMAIN, G_LOG_LEVEL_DEBUG, "no flames of burning gas here: %s", error->message);
 	}
 	return self->compute != NULL;
+}
+
+gboolean
+_lrg_flame_level_prewarm (FlameLevel *self)
+{
+	if (self->programs == NULL && _lrg_flame_level_works (self))
+		self->programs = _lrg_flame_programs_ref (self->compute, NULL);
+	return TRUE;
 }
 
 static const LrgAirRoom *

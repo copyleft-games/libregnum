@@ -645,6 +645,77 @@ swap (LrgGpuTexture3D **a,
 	*b = t;
 }
 
+static GQuark
+programs_quark (void)
+{
+	static GQuark quark = 0;
+
+	if (quark == 0)
+		quark = g_quark_from_static_string ("lrg-flame-programs");
+	return quark;
+}
+
+/* The programs of a card: compiled once, and there as long as somebody holds them.  A box more
+ * would else stop the game for 20 to 300 ms. */
+FlamePrograms *
+_lrg_flame_programs_ref (LrgGpuCompute  *compute,
+                         GError        **error)
+{
+	const gchar   *source[N_PROGRAMS];
+	FlamePrograms *self = g_object_get_qdata (G_OBJECT (compute), programs_quark ());
+	guint          i;
+
+	if (self != NULL)
+	{
+		self->refs++;
+		return self;
+	}
+	source[P_FACES] = faces_source;
+	source[P_COARSER] = coarser_source;
+	source[P_CARRY_V] = carry_v_source;
+	source[P_BACK_V] = back_v_source;
+	source[P_CARRY_S] = carry_s_source;
+	source[P_BACK_S] = back_s_source;
+	source[P_REACT] = react_source;
+	source[P_CURL] = curl_source;
+	source[P_PUSH] = push_source;
+	source[P_OUTFLOW] = outflow_source;
+	source[P_SMOOTH] = smooth_source;
+	source[P_RESTRICT] = restrict_source;
+	source[P_PROLONG] = prolong_source;
+	source[P_CORRECT] = correct_source;
+	source[P_LAYERS] = layers_source;
+	source[P_READ] = read_source;
+	self = g_new0 (FlamePrograms, 1);
+	self->refs = 1;
+	self->compute = g_object_ref (compute);
+	g_object_set_qdata (G_OBJECT (compute), programs_quark (), self);
+	for (i = 0; i < N_PROGRAMS; i++)
+	{
+		self->program[i] = lrg_gpu_program_new (compute, "flame", source[i], NULL, error);
+		if (self->program[i] == NULL)
+		{
+			_lrg_flame_programs_unref (self);
+			return NULL;
+		}
+	}
+	return self;
+}
+
+void
+_lrg_flame_programs_unref (FlamePrograms *self)
+{
+	guint i;
+
+	if (self == NULL || --self->refs > 0)
+		return;
+	g_object_set_qdata (G_OBJECT (self->compute), programs_quark (), NULL);
+	for (i = 0; i < N_PROGRAMS; i++)
+		g_clear_object (&self->program[i]);
+	g_object_unref (self->compute);
+	g_free (self);
+}
+
 LrgFlame *
 lrg_flame_new (const gfloat   *corner,
                const gfloat   *size,
@@ -652,7 +723,6 @@ lrg_flame_new (const gfloat   *corner,
                LrgGpuCompute  *compute,
                GError        **error)
 {
-	const gchar        *source[N_PROGRAMS];
 	g_autoptr(LrgFlame) self = NULL;
 	gint                n[3];
 	guint               i, k;
@@ -683,27 +753,10 @@ lrg_flame_new (const gfloat   *corner,
 		for (k = 0; k < 3; k++)
 			n[k] = (n[k] + 1) / 2;
 	}
-	source[P_FACES] = faces_source;
-	source[P_COARSER] = coarser_source;
-	source[P_CARRY_V] = carry_v_source;
-	source[P_BACK_V] = back_v_source;
-	source[P_CARRY_S] = carry_s_source;
-	source[P_BACK_S] = back_s_source;
-	source[P_REACT] = react_source;
-	source[P_CURL] = curl_source;
-	source[P_PUSH] = push_source;
-	source[P_OUTFLOW] = outflow_source;
-	source[P_SMOOTH] = smooth_source;
-	source[P_RESTRICT] = restrict_source;
-	source[P_PROLONG] = prolong_source;
-	source[P_CORRECT] = correct_source;
-	source[P_LAYERS] = layers_source;
-	source[P_READ] = read_source;
+	self->programs = _lrg_flame_programs_ref (compute, error);
+	good = self->programs != NULL;
 	for (i = 0; i < N_PROGRAMS && good; i++)
-	{
-		self->program[i] = lrg_gpu_program_new (compute, "flame", source[i], NULL, error);
-		good = self->program[i] != NULL;
-	}
+		self->program[i] = self->programs->program[i];
 #define FIELD(name) \
 	if (good) { self->name = lrg_gpu_texture3d_new (compute, LRG_GPU_TEXEL_RGBA16F, (guint) self->n[0], (guint) self->n[1], (guint) self->n[2], error); good = self->name != NULL; }
 #define BUFFER(name, bytes) \
@@ -1415,11 +1468,9 @@ static void
 lrg_flame_finalize (GObject *object)
 {
 	LrgFlame *self = LRG_FLAME (object);
-	guint     i;
 
 	_lrg_flame_draw_free (self);
-	for (i = 0; i < N_PROGRAMS; i++)
-		g_clear_object (&self->program[i]);
+	g_clear_pointer (&self->programs, _lrg_flame_programs_unref);
 	g_clear_object (&self->v);
 	g_clear_object (&self->w);
 	g_clear_object (&self->x);

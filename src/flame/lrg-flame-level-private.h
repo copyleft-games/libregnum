@@ -54,6 +54,8 @@ G_GNUC_INTERNAL void         _lrg_flame_level_step    (FlameLevel       *self,
                                                        gfloat            dt);
 /* Whether flames can be worked out here; asks the first time */
 G_GNUC_INTERNAL gboolean     _lrg_flame_level_works   (FlameLevel       *self);
+/* Compiles what flames need, so that the first fire does not stop the game */
+G_GNUC_INTERNAL gboolean     _lrg_flame_level_prewarm (FlameLevel       *self);
 /* Whether a place lies in one of the boxes, so that nobody else draws fire there. */
 G_GNUC_INTERNAL gboolean     _lrg_flame_level_has     (FlameLevel       *self,
                                                        const gfloat     *point);

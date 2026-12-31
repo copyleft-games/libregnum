@@ -49,12 +49,25 @@ typedef struct
 	gdouble joules;
 } FlamePush;
 
+/* What all flames of one card share */
+typedef struct
+{
+	guint          refs;
+	LrgGpuCompute *compute;
+	LrgGpuProgram *program[20];
+} FlamePrograms;
+
+G_GNUC_INTERNAL FlamePrograms * _lrg_flame_programs_ref   (LrgGpuCompute  *compute,
+                                                           GError        **error);
+G_GNUC_INTERNAL void            _lrg_flame_programs_unref (FlamePrograms  *self);
+
 struct _LrgFlame
 {
 	GObject          parent_instance;
 
 	LrgGpuCompute   *compute;
-	LrgGpuProgram   *program[20];
+	FlamePrograms   *programs;
+	LrgGpuProgram   *program[20];    /* theirs */
 	gfloat           corner[3];
 	gfloat           h;
 	gint             n[3];

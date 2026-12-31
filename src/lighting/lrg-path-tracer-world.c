@@ -17,6 +17,7 @@
 #include <string.h>
 #include <glib/gstdio.h>
 
+#include "../flame/lrg-flame-level-private.h"
 #include "lrg-path-tracer-private.h"
 #include "../core/lrg-asset-manager.h"
 #include "../ecs/lrg-component.h"
@@ -947,6 +948,16 @@ lrg_path_tracer_add_world (LrgPathTracer *self,
 	/* where LrgAirFlowComponent leaves it */
 	if (g_object_get_data (G_OBJECT (world), "lrg-air-smoke") != NULL)
 		lrg_path_tracer_set_smoke (self, g_object_get_data (G_OBJECT (world), "lrg-air-smoke"));
+	{
+		FlameLevel          *fires = _lrg_flame_level_of (world, FALSE);
+		g_autoptr(GPtrArray) flames = g_ptr_array_new ();
+		guint                k;
+
+		if (fires != NULL)
+			_lrg_flame_level_list (fires, flames);
+		for (k = 0; k < flames->len; k++)
+			lrg_path_tracer_add_flame (self, g_ptr_array_index (flames, k));
+	}
 	{
 		g_autoptr(GPtrArray) wet = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_PARTICLES_COMPONENT);
 		guint                k;

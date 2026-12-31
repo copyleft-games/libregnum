@@ -395,6 +395,7 @@ typedef struct
 	gfloat  most;                /* the largest extinction */
 	gfloat  tint[3];             /* the share of the light that it scatters */
 	gboolean within;             /* in liquid, not in the air */
+	gfloat   flame;              /* of an LrgFlame: how bright; 0 for smoke */
 } PtSmoke;
 
 G_GNUC_INTERNAL void     _lrg_pt_smoke_unref         (PtSmoke       *self);
