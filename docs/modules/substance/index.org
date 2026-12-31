@@ -147,5 +147,9 @@ Off, each costs one comparison where it would be asked. On, by step of 1/60 s, a
 | =footing= | 4 us a step for each on a hard floor, 70 on soft ground, and up to 4 ms for a footprint |
 | =effort= | nothing to speak of |
 | =footsteps= | 1 to 2 ms for each step that is taken |
+| =trajectory= | some 3 us a step for each bullet in the air |
+| =barrel-heat= | some 2 us a step for each |
+| =fouling= | nothing to speak of |
+| =handling= | nothing to speak of |
 
-The last three are those of [[file:../foot/index.org][people on foot]], the ones from =fuel= to =occupants= the [[file:../automotive/systems.org][systems of a vehicle]].
+The last four are those of [[file:../firearm/systems.org][firearms]], the three before them those of [[file:../foot/index.org][people on foot]], the ones from =fuel= to =occupants= the [[file:../automotive/systems.org][systems of a vehicle]].

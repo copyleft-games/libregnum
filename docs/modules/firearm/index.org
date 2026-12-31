@@ -1,0 +1,27 @@
+#+title: Firearms
+#+description: Guns whose parts are moved by the shot: cartridges, actions, barrels, bullets in flight, and who holds them
+#+authors: Zach Podbielniak
+#+categories: libregnum firearm
+#+created: 2026-12-31T04:00:00-05:00
+#+updated: 2026-12-31T04:00:00-05:00
+#+version: 0.52
+
+* Firearms
+:PROPERTIES:
+:CUSTOM_ID: firearm
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Firearms
+#+end_quote
+
+A shot is worked out once, and everything else follows from it: how fast the bullet leaves, how far the slide goes, whether the next cartridge comes up, how hard the hands are pushed.
+
+- [[file:cartridge.org][Cartridges]]: =LrgCartridge=, pressure and speed by the length of the barrel
+- [[file:action.org][Actions]]: =LrgAction=, slides, bolts and drums as masses on springs, and how they jam
+- [[file:barrel.org][Heat, dirt and wear]]: =LrgBarrelHeat= and =LrgFirearmDirt=
+- [[file:trajectory.org][Trajectories]]: drag, drop, wind and tracers
+- [[file:firearm.org][Guns in files and levels]]: =*.firearm.yaml= and =firearm3d=
+- [[file:shooter.org][Shooters]]: =shooter3d=, hands on the gun, recoil and sway, and =LrgAim=
+- [[file:systems.org][What can be switched off]]: four switches, and what takes their place
+
+What a bullet does to what it hits is in [[file:../substance/ballistics.org][ballistics]] and [[file:../substance/wounds.org][wounds]]. This is for games: names and numbers are those that makers and armies publish, and nothing here tells how to make a gun or ammunition.

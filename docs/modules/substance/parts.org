@@ -35,6 +35,10 @@ Every part of the material system is off until you switch it on. A game that say
 | =footing= | [[file:../foot/walker.org][feet of people]] with a =walker3d= are planted, slip, sink and leave prints |
 | =footsteps= | their [[file:../foot/footsteps.org][steps]] sound by sole, ground and force |
 | =effort= | who climbs, runs or carries [[file:../foot/effort.org][gets tired]]; off until it is asked for |
+| =trajectory= | bullets of a =firearm3d= [[file:../firearm/trajectory.org][take their time, fall and drift]] |
+| =barrel-heat= | its [[file:../firearm/barrel.org][barrel gets hot]]: groups open, cartridges go off by themselves |
+| =fouling= | it gets [[file:../firearm/barrel.org::#firearm-barrel-dirt][dirty and wears]], and jams by it |
+| =handling= | it [[file:../firearm/shooter.org][kicks and sways]] in the hands of a =shooter3d= |
 
 What each costs says the page /Switches/ of [[file:bench.org][the test bench]], =lrgeditorctl substance parts= and =lrg_substance_part_describe_cost()=; a part of your own gets its line with =lrg_substance_part_set_cost()=.
 

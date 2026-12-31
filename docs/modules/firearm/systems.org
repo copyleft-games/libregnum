@@ -1,0 +1,30 @@
+#+title: What can be switched off
+#+description: The four switches of firearms and what takes their place
+#+authors: Zach Podbielniak
+#+categories: libregnum firearm
+#+created: 2026-12-31T04:00:00-05:00
+#+updated: 2026-12-31T04:00:00-05:00
+#+version: 0.52
+
+* What can be switched off
+:PROPERTIES:
+:CUSTOM_ID: firearm-systems
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Firearms]]* > Switches
+#+end_quote
+
+All are off until =materials:= of a project, a level or a thing [[file:../substance/parts.org][says so]], each by itself.
+
+| Switch | Off | On | Cost |
+|--------+-----+----+------|
+| =trajectory= | straight, and there at once | [[file:trajectory.org][drag, drop, wind, time]] | some 3 us a step for each bullet in the air |
+| =barrel-heat= | always cold | [[file:barrel.org::#firearm-barrel-heat][groups open, cartridges go off by themselves]] | some 2 us a step for each gun |
+| =fouling= | always clean | [[file:barrel.org::#firearm-barrel-dirt][dirt and wear, and jams by them]] | nothing to speak of |
+| =handling= | the gun stays where it is aimed | [[file:shooter.org][kicks and sways]] | nothing to speak of |
+
+#+begin_src yaml
+materials: {trajectory: true, barrel-heat: true, fouling: true, handling: true}
+#+end_src
+
+The action itself is always worked out: it is what moves the model. An =air-gun3d= without a =firearm3d= does what it did before 0.52, whatever is switched on.

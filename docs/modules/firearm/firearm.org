@@ -1,0 +1,160 @@
+#+title: Guns in files and levels
+#+description: The *.firearm.yaml format and the firearm3d component
+#+authors: Zach Podbielniak
+#+categories: libregnum firearm
+#+created: 2026-12-31T04:00:00-05:00
+#+updated: 2026-12-31T04:00:00-05:00
+#+version: 0.52
+
+* Guns in files and levels
+:PROPERTIES:
+:CUSTOM_ID: firearm-file
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Firearms]]* > Guns
+#+end_quote
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: firearm-file-start
+:END:
+A gun with its model, its muzzle and its sound is a prefab:
+
+#+begin_src yaml
+materials: {trajectory: true, barrel-heat: true, fouling: true}
+nodes:
+  - name: Pistol
+    transform: {location: [0, 1.4, 0]}
+    prefab: {source: firearms/pistol-1911.rprefab, storage: reference}
+#+end_src
+
+It fires while its trigger is pulled, once for each pull unless it is =full-auto=:
+
+#+begin_src c
+static void
+on_jammed (LrgFirearmComponent *gun,
+           LrgActionJam         jam,
+           gpointer             user_data)
+{
+	(void) gun;
+	(void) user_data;
+	g_print ("jam %d\n", (gint) jam);
+}
+
+static void
+pull (LrgWorld3D *world,
+      gboolean    pulled)
+{
+	LrgEntity3D         *pistol = lrg_world3d_find_by_name (world, "Pistol");
+	LrgFirearmComponent *gun = LRG_FIREARM_COMPONENT (lrg_entity3d_get_component (pistol, LRG_TYPE_FIREARM_COMPONENT));
+
+	if (g_signal_handler_find (gun, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, on_jammed, NULL) == 0)
+		g_signal_connect (gun, "jammed", G_CALLBACK (on_jammed), NULL);
+	lrg_firearm_component_set_trigger (gun, pulled);
+}
+#+end_src
+
+** =firearm3d=
+:PROPERTIES:
+:CUSTOM_ID: firearm-file-component
+:END:
+| Property | | |
+|----------+-+-|
+| =firearm= | | name of a gun in =data/firearms=, or a file that ends in =.yaml= |
+| =trigger= | =false= | whether it is pulled |
+| =hands= | =true= | whether jams are cleared and magazines changed by themselves |
+| =chambered= | =true= | whether a cartridge is in the chamber at first |
+| =rounds=, =jam= | to read | cartridges in it, and what is wrong |
+
+| Signal | When |
+|--------+------|
+| =fired (speed, time)= | a bullet left; m/s and s of the level |
+| =clicked= | the hammer fell and nothing came |
+| =thrown (live, speed)= | a case, or a cartridge that is =live=, left the port |
+| =jammed (jam)= | see [[file:action.org::#firearm-action-jams][what goes wrong]] |
+| =handled= | hands are done |
+
+- An =air-gun3d= on an entity below it is the muzzle: sound, flame, holes and bullets come from there. Without one the gun moves and shoots nothing.
+- =lrg_firearm_component_get_flying()= tells where each bullet in the air is.
+- =lrg_firearm_component_set_heat()= and =_set_dirt()= start with a hot or a filthy gun.
+- It is an =LrgSimStateful= and an =LrgSaveable=: a gun that was saved in the middle of a shot goes on with its bullets in the air, to the bit. A damaged state is refused and changes nothing.
+
+** The file
+:PROPERTIES:
+:CUSTOM_ID: firearm-file-keys
+:END:
+=cartridge= is the name of one or a =*.cartridge.yaml=, =sound= that of a shot profile. What is left out is that of a common gun of the same =kind=. Units are metres, kilograms, seconds, newtons and radians.
+
+| =action= | From | To | |
+|----------+------+----+-|
+| =kind= | | | =blowback=, =recoil=, =gas=, =bolt=, =pump=, =revolver= |
+| =capacity= | | | cartridges in the magazine |
+| =holds-open=, =full-auto= | | | =true= or =false= |
+| =moving=, =along= | 0 | 50 | kg of slide or bolt, and of what goes with it at first |
+| =locked=, =travel= | 0 | 0.1, 0.5 | m until the barrel lets go, and in all |
+| =ejects=, =feeds= | 0 | 0.5 | m back at which a case leaves, and a cartridge comes up |
+| =spring=, =preload= | 0 | 1e5, 5e3 | N/m, N |
+| =rubs=, =strips=, =holds= | 0 | 1e3, 1e3, 1e4 | N: friction, a cartridge out of the magazine, the extractor |
+| =port=, =piston= | 0 | 5, 0.01 | m from the chamber, m²: guns with a gas action |
+| =closes=, =hammer= | 0 | 100 | J to close, J on the primer |
+| =falls= | 0 | 1 | s from trigger to primer |
+| =hand= | 0.05 | 10 | s to work it by hand |
+| =gap= | 0 | 0.001 | m between drum and barrel |
+
+| =barrel= | From | To | |
+|----------+------+----+-|
+| =length= | 0.02 | 5 | |
+| =width= | 0.003 | 0.3 | outside |
+| =twist= | -10 | 10 | m for one turn; below 0 to the left |
+| =spread= | 0 | 0.5 | radians of a cold group |
+| =free= | 0 | 1 | share of it that air gets at |
+
+| =bullet= | From | To | |
+|----------+------+----+-|
+| =curve= | | | =g1=, =g7=, =ball=, =rough= |
+| =coefficient= | 0 | 10 | ballistic coefficient, lb/in² |
+| =mass=, =diameter= | 1e-6, 1e-4 | 1, 0.1 | those of the cartridge when left out |
+| =length= | 0 | 0.5 | |
+| =tracer=, =burns=, =dark= | 0 | 0.1, 30, 10 | kg, s it burns, s before it is seen |
+
+| =handling= | From | To | |
+|------------+------+----+-|
+| =mass= | 0.05 | 100 | with an empty magazine |
+| =above= | -0.5 | 0.5 | m of the barrel above the hand, or the shoulder with a =stock= |
+| =behind= | -1 | 2 | m of its middle of mass before the hand |
+| =inertia= | 1e-5 | 100 | kg m² about an axis across |
+| =sight= | 0 | 0.3 | m above the barrel |
+| =zero= | 1 | 2000 | m at which it hits where it looks |
+| =hands=, =stock= | | | 1 or 2; =true= or =false= |
+
+** Parts that move
+:PROPERTIES:
+:CUSTOM_ID: firearm-file-parts
+:END:
+=parts= says which entities of the model go where. =move= is in metres and =turn= in radians for all of the =motion=, from where the model has them:
+
+#+begin_src yaml
+parts:
+  - {node: Slide, motion: slide, move: [0, 0, 0.052]}
+  - {node: Hammer, motion: hammer, turn: [0.95, 0, 0]}
+#+end_src
+
+| =motion= | Goes with |
+|----------+-----------|
+| =slide= | slide or bolt |
+| =barrel= | the barrel, as far as it goes along |
+| =unlock= | barrel or bolt head as it lets go: tilts, turns, links |
+| =hammer=, =trigger= | hammer or striker; the trigger |
+| =drum= | the drum of a revolver |
+| =magazine= | out and in; hidden while it is in nobody's hand |
+| =catch= | what holds the slide open |
+
+A part that is not in the model is left out. The muzzle points along -Z.
+
+** When something is wrong
+:PROPERTIES:
+:CUSTOM_ID: firearm-file-trouble
+:END:
+- /there is no firearm "x"/: folders of =LRG_FIREARM_PATH=, then =data/firearms= beside the program and of the installation are looked in.
+- An error names the key: =/action/travel=. Nothing of a file with an error is used.
+- It fires once and stops: let the trigger go, or it is jammed: read =jam=.
