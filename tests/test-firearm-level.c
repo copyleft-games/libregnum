@@ -377,6 +377,41 @@ test_stopped (void)
 	shut_range (&range);
 }
 
+/* The case of a shot lies on the floor in the end, and not in it, and it was heard. */
+static void
+on_sound (LrgAirSoundBus *bus,
+          LrgAirPulse    *sound,
+          guint          *rings)
+{
+	(void) bus;
+	if (lrg_air_pulse_get_kind (sound) == LRG_AIR_PULSE_CONTACT)
+		(*rings)++;
+}
+
+static void
+test_case (void)
+{
+	Range        range;
+	LrgEntity3D *casing;
+	gfloat       at[3];
+	guint        rings = 0;
+
+	open_range (&range, "", "firearm: pistol-1911", 20.0);
+	g_signal_connect (lrg_air_sound_bus_get (range.world), "sound", G_CALLBACK (on_sound), &rings);
+	wait (&range, 0.1);
+	lrg_firearm_component_set_trigger (range.gun, TRUE);
+	wait (&range, 5.0);
+	g_assert_cmpuint (range.thrown, ==, 1);
+	casing = lrg_world3d_find_by_name (range.world, "Casing");
+	g_assert_nonnull (casing);
+	lrg_entity3d_get_world_position (casing, at);
+	g_test_message ("%.1f mm above the floor, %.2f m away, heard %u times", 1e3 * (gdouble) at[1], hypot ((gdouble) at[0], (gdouble) at[2]), rings);
+	/* 12 mm thick */
+	g_assert_cmpfloat (at[1], >, 0.003f);
+	g_assert_cmpfloat (at[1], <, 0.013f);
+	shut_range (&range);
+}
+
 /* A gun that was saved with a bullet in the air and half way through its cycle goes on as if
  * nothing had been, and what is damaged changes nothing. */
 static void
@@ -643,6 +678,7 @@ main (int   argc,
 	g_test_add_func ("/firearm/jams", test_jams);
 	g_test_add_func ("/firearm/heat", test_heat);
 	g_test_add_func ("/firearm/stopped", test_stopped);
+	g_test_add_func ("/firearm/case", test_case);
 	g_test_add_func ("/firearm/save", test_save);
 	g_test_add_func ("/firearm/shooter", test_shooter);
 	return g_test_run ();

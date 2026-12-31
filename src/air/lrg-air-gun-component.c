@@ -29,6 +29,7 @@
 #include "../core/lrg-math3d.h"
 #include "../firearm/lrg-muzzle-flash-private.h"
 #include "lrg-air-gun-component-private.h"
+#include "lrg-air-sound-bus-private.h"
 #include "lrg-air-net-private.h"
 #include "lrg-air-save-private.h"
 #include "../substance/lrg-failure-component.h"
@@ -538,7 +539,7 @@ whine (LrgAirSoundBus      *bus,
 	gfloat       *samples;
 	guint         n;
 
-	if (!(turning > lrg_ballistics_get_constant (rules, "whines-from")) || !lrg_flight_is_tumbling (flight, LRG_FLIGHT_AIR, rules))
+	if (!_lrg_air_sound_bus_is_heard (bus) || !(turning > lrg_ballistics_get_constant (rules, "whines-from")) || !lrg_flight_is_tumbling (flight, LRG_FLIGHT_AIR, rules))
 		return;
 	samples = lrg_impact_make_whine (blow, flight->load.speed, turning, &n);
 	emit_samples (bus, LRG_AIR_PULSE_RICOCHET, samples, n, at, time);
@@ -806,7 +807,7 @@ let_fly (LrgAirGunComponent  *self,
 		blow.length = load.length;
 		blow.speed = load.speed;
 		blow.seed = (self->first_shot + self->count) * 64u + hits + (lrg_dsp_rng_next (&self->rng) & 31u);
-		if (shot.heard)
+		if (shot.heard && _lrg_air_sound_bus_is_heard (bus))
 		{
 			gfloat *samples = lrg_impact_synthesize (&blow, &n);
 
@@ -1223,7 +1224,7 @@ fly (LrgAirGunComponent *self,
 		blow.length = load.length;
 		blow.speed = v;
 		blow.seed = (self->first_shot + self->count) * 64u + bounce + (lrg_dsp_rng_next (&self->rng) & 31u);
-		if (heard)
+		if (heard && _lrg_air_sound_bus_is_heard (bus))
 		{
 			gfloat *samples = lrg_impact_synthesize (&blow, &n);
 
@@ -1348,7 +1349,7 @@ fly (LrgAirGunComponent *self,
 			out[k] = d[k] + hit.normal[k] * (gfloat) (into * 1.5);
 		(void) make_unit (out);
 		v *= 0.7;
-		if (heard)
+		if (heard && _lrg_air_sound_bus_is_heard (bus))
 		{
 			gfloat *samples = lrg_impact_make_ricochet (&blow, v, &n);
 
@@ -1597,6 +1598,7 @@ introduce_casings (LrgAirGunComponent *self,
 		Casing       *casing = l->data;
 		LrgComponent *body;
 		LrgImpact     as;
+		gfloat        at[3];
 
 		if (casing->known)
 			break;
@@ -1604,6 +1606,9 @@ introduce_casings (LrgAirGunComponent *self,
 		if (body == NULL || lrg_rigid_body_component_get_physics (LRG_RIGID_BODY_COMPONENT (body)) == NULL)
 			continue;
 		casing->body = lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body));
+		/* one that was thrown in this very step has none before the next */
+		if (!lrg_dynamics_world_get_position (lrg_rigid_body_component_get_physics (LRG_RIGID_BODY_COMPONENT (body)), casing->body, at, NULL))
+			continue;
 		casing->known = TRUE;
 		lrg_impact_init (&as, LRG_IMPACT_BODY_CASING, LRG_IMPACT_MATERIAL_BRASS, LRG_IMPACT_MATERIAL_CONCRETE);
 		as.size = lrg_shot_profile_get (self->profile, "casing-diameter") * 1e-3;
@@ -1840,9 +1845,11 @@ shoot (LrgAirGunComponent *self,
 			range = flown;
 	}
 	listens = lrg_air_sound_bus_get_listener (bus, ear);
-	sounds = lrg_shot_profile_make_sounds (self->profile, at, ahead, range, listens ? ear : NULL, time,
-	                                       self->first_shot + self->count);
-	for (i = 0; i < sounds->len; i++)
+	/* a bang takes milliseconds to make */
+	if (_lrg_air_sound_bus_is_heard (bus))
+		sounds = lrg_shot_profile_make_sounds (self->profile, at, ahead, range, listens ? ear : NULL, time,
+		                                       self->first_shot + self->count);
+	for (i = 0; sounds != NULL && i < sounds->len; i++)
 		lrg_air_sound_bus_emit (bus, g_ptr_array_index (sounds, i));
 	if (!still_there (self, world, entity))
 		return;
@@ -2510,9 +2517,9 @@ _lrg_air_gun_component_throw (LrgAirGunComponent *self,
 	lrg_collider_component3d_set_half_height (collider, 0.5f * what->length);
 	body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
 	lrg_rigid_body_component_set_mass (body, what->mass);
-	lrg_rigid_body_component_set_friction (body, 0.35f);
+	lrg_rigid_body_component_set_friction (body, 0.55f);
 	lrg_rigid_body_component_set_restitution (body, 0.45f);
-	lrg_rigid_body_component_set_damping (body, 0.1f, 2.0f);      /* rolls to a stop */
+	lrg_rigid_body_component_set_damping (body, 0.1f, 6.0f);      /* a rough floor and an open mouth: it does not roll far */
 	lrg_rigid_body_component_set_ccd (body, TRUE);
 	lrg_entity3d_add_component (casing->entity, LRG_COMPONENT (collider));
 	lrg_entity3d_add_component (casing->entity, LRG_COMPONENT (body));

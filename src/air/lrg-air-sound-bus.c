@@ -10,7 +10,7 @@
 #include <math.h>
 #include <string.h>
 
-#include "lrg-air-sound-bus.h"
+#include "lrg-air-sound-bus-private.h"
 
 struct _LrgAirSoundBus
 {
@@ -82,6 +82,12 @@ lrg_air_sound_bus_get (LrgWorld3D *world)
 		g_object_set_data_full (G_OBJECT (world), "lrg-air-sound-bus", self, g_object_unref);
 	}
 	return self;
+}
+
+gboolean
+_lrg_air_sound_bus_is_heard (LrgAirSoundBus *self)
+{
+	return self->field != NULL || g_signal_has_handler_pending (self, signals[SIGNAL_SOUND], 0, TRUE);
 }
 
 void

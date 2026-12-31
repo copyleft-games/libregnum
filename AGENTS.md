@@ -655,7 +655,6 @@ lrg_procedural_audio_play (synth);
 - What moves in a model is where the masses of `LrgAction` are. Never pose a part by hand: name it under `parts:` in the `*.firearm.yaml`.
 - `let_fly()` marks a shot as ended at its start and says otherwise only at its end: every early return means that something stopped it.
 - The gun is placed first (sights between eye and target, butt in the shoulder), then the hands go to `GripRight`, `GripLeft`, `GripSlide`, `GripMagazine`; look at a new gun with `shooter3d` before calling it done.
-- `make -C tests` builds no meshes of guns: tests that load a gun's prefab in a window take minutes on an empty cache.
 
 ### On Foot (0.51)
 

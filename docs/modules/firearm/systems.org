@@ -28,3 +28,18 @@ materials: {trajectory: true, barrel-heat: true, fouling: true, handling: true}
 #+end_src
 
 The action itself is always worked out: it is what moves the model. An =air-gun3d= without a =firearm3d= does what it did before 0.52, whatever is switched on.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: firearm-systems-cost
+:END:
+=lrg-bench -s firearm-idle -s firearm-rate -s firearm-bullets=, a step of 1/60 s on the machine of the author, with all switches but =handling= on:
+
+| | Middle | Most |
+|-+--------+------|
+| a rifle that nobody fires | 0.005 ms | 0.02 ms |
+| the same at twelve shots a second | 0.013 ms | 0.8 ms, in the step of a shot |
+| a hundred bullets in the air | 0.26 ms | 0.4 ms |
+
+- Cases are bodies like others: thirty that jostle on the floor cost 0.3 ms, at rest nothing. =max-casings= of the =air-gun3d= is how many there are.
+- A bang takes some 4 ms to make, in the step of the shot, when there is an =air-sound3d= to hear it.

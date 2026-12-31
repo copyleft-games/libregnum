@@ -3773,6 +3773,7 @@ walker_soil_setup (void)
  *   firearm-idle      a rifle that nobody fires
  *   firearm-rate      the same, fired twelve times a second, magazines and all
  *   firearm-bullets   a hundred bullets in the air: ten rifles that fired ten each
+ * Without cases: thirty of them that jostle on the floor cost 0.3 ms of physics.
  * -------------------------------------------------------------------------- */
 
 #define FIREARMS (10u)
@@ -3814,7 +3815,7 @@ firearm_setup (guint    n,
 			"  - name: Gun%u\n    transform: {location: [%u, 1.5, 0], rotation: [%g, 0, 0]}\n    components:\n"
 			"      - {type: firearm3d, props: {firearm: rifle-556}}\n"
 			"    children:\n      - name: Muzzle\n        transform: {location: [0, 0, -0.5]}\n        components:\n"
-			"          - {type: air-gun3d, props: {range: 9000}}\n", i, i, shots > 0 ? 0.9 : 0.05);
+			"          - {type: air-gun3d, props: {range: %u, max-casings: 0}}\n", i, i, shots > 0 ? 0.9 : 0.05, shots > 0 ? 9000u : 300u);
 	st->level = power_bench_load (text->str);
 	(void) lrg_world3d_ensure_physics (st->level->world);
 	for (i = 0; i < n; i++)
