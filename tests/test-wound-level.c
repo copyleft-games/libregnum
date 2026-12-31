@@ -323,6 +323,50 @@ test_gun (void)
 	close_street (&street);
 }
 
+/* The same with a firearm3d whose bullets take their time: it hits once and comes out behind. */
+static void
+test_firearm (void)
+{
+	Street                         street;
+	g_autoptr(LrgEntity3D)         entity = lrg_entity3d_new_with_name ("gun");
+	g_autoptr(LrgEntity3D)         end = lrg_entity3d_new_with_name ("Muzzle");
+	g_autoptr(LrgAirGunComponent)  muzzle = lrg_air_gun_component_new ("pistol-45");
+	g_autoptr(LrgFirearmComponent) gun = lrg_firearm_component_new ("pistol-1911");
+	const gfloat                   at[3] = { 4.0f, 1.300f, -0.282f };
+	const gfloat                   turn[4] = { 0.0f, 0.70710678f, 0.0f, 0.70710678f };
+	const LrgWoundTrack           *track;
+	LrgTrajectory                  one;
+	const gdouble                  strengths[1] = { 1.0 };
+	guint                          i, k, behind = 0;
+
+	open_street (&street, 1, TRUE);
+	g_object_set (gun, "chambered", FALSE, "hands", FALSE, NULL);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (street.world)), LRG_FIREARM_SYSTEM_TRAJECTORY, LRG_SUBSTANCE_SWITCH_ON);
+	lrg_entity3d_add_component (end, LRG_COMPONENT (muzzle));
+	lrg_entity3d_add_child (entity, end);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (gun));
+	lrg_entity3d_set_position (entity, at);
+	lrg_entity3d_set_rotation (entity, turn);
+	lrg_world3d_add_entity (street.world, entity);
+	let_go_on (&street, 0.1, 1.0 / 60.0);
+	lrg_action_load (lrg_firearm_component_get_action (gun), strengths, 1);
+	lrg_action_do (lrg_firearm_component_get_action (gun), LRG_ACTION_HAND_RACK);
+	let_go_on (&street, 1.5, 1.0 / 60.0);
+	lrg_firearm_component_set_trigger (gun, TRUE);
+	for (i = 0; i < 30u; i++)
+	{
+		let_go_on (&street, 1.0 / 60.0, 1.0 / 60.0);
+		for (k = 0; lrg_firearm_component_get_flying (gun, k, &one); k++)
+			if (one.position[0] < -1.0)
+				behind++;
+	}
+	g_assert_cmpuint (street.hits, ==, 1);
+	track = lrg_bleeding_get_track (lrg_wound_component_get_bleeding (street.who[0]), 0);
+	g_assert_cmpint (track->outcome, ==, LRG_WOUND_OUTCOME_THROUGH);
+	g_assert_cmpuint (behind, >, 0);
+	close_street (&street);
+}
+
 /* Forty people hit within a second or two; levels that come and go. */
 static void
 test_street (void)
@@ -867,6 +911,7 @@ main (int    argc,
 	g_test_add_func ("/wound-level/save", test_save);
 	g_test_add_func ("/wound-level/players", test_players);
 	g_test_add_func ("/wound-level/gun", test_gun);
+	g_test_add_func ("/wound-level/firearm", test_firearm);
 	g_test_add_func ("/wound-level/steps", test_steps);
 	g_test_add_func ("/wound-level/changes", test_changes);
 	g_test_add_func ("/wound-level/street", test_street);
