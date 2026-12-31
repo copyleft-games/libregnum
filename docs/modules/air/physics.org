@@ -749,6 +749,31 @@ runs the tests that have some.  Do not edit between the two marks.
 | Current of a motor that is held | = maxon data sheet RE 40, 148867 | 80.2 | 80.27 | +0.068 | 0.1 | A |
 | Torque of a motor that is held | maxon data sheet RE 40, 148867 | 2.42 | 2.424 | +0.0041 | 0.01 | N m |
 
+** Walking
+:PROPERTIES:
+:CUSTOM_ID: checks-walking
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| 80 kg on one smooth sole sink into dry sand | = Bekker, by its area | 31.59 | 31.59 | +0 | 0.32 | mm |
+| 80 kg on one smooth sole sink into loam | = Bekker, by its area | 4.235 | 4.235 | +0 | 0.042 | mm |
+| 80 kg on one smooth sole sink into snow | = Bekker, by its area | 304.9 | 304.9 | +0 | 3 | mm |
+| Stride of a stroll, 0.68 m/s | our animation, made by eye | 0.816 | 0.8645 | +0.049 | 0.049 | m |
+| Stride of a walk, 1.30 m/s | our animation, made by eye | 1.326 | 1.275 | -0.051 | 0.08 | m |
+| Stride of a run, 2.70 m/s | our animation, made by eye | 1.944 | 1.977 | +0.033 | 0.12 | m |
+| Peak of the force on a foot, 1.3 m/s | force plates, 1.1 to 1.2 | 1.13 | 1.111 | -0.019 | 0.08 | of the weight |
+| What a walk needs of friction, 1.3 m/s | Redfern et al. 2001 | 0.2 | 0.2031 | +0.0031 | 0.03 |  |
+| Peak of the force on a foot, 2.7 m/s | Alexander, pi / (4 duty) | 2.244 | 2.229 | -0.015 | 0.1 | of the weight |
+| Blow of a heel at 1.3 m/s | = mass by speed | 0.9165 | 0.9165 | +0 | 0.002 | N s |
+| A tone of 60 dB and 1 kHz, weighted as ears hear | IEC 61672 | 60 | 59.51 | -0.49 | 1 | dB |
+| The same of 100 Hz | IEC 61672, 19.1 dB less | 40.9 | 40.35 | -0.55 | 1 | dB |
+| Walking at 4.0 km/h | Ainsworth et al. 2011 | 3.489 | 3.375 | -0.11 | 0.42 | W/kg |
+| Walking at 4.8 km/h | Ainsworth et al. 2011 | 4.071 | 4.197 | +0.13 | 0.49 | W/kg |
+| Walking at 5.6 km/h | Ainsworth et al. 2011 | 5.001 | 5.174 | +0.17 | 0.6 | W/kg |
+| Running at 9.7 km/h | Ainsworth et al. 2011 | 11.4 | 11.16 | -0.24 | 1.4 | W/kg |
+| Running at 12.9 km/h | Ainsworth et al. 2011 | 13.72 | 14.37 | +0.65 | 1.6 | W/kg |
+
 ** Tire
 :PROPERTIES:
 :CUSTOM_ID: checks-tire
