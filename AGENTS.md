@@ -670,6 +670,16 @@ Docs: `docs/modules/firearm/projectiles.org`, `docs/modules/substance/gelatin.or
 - Editor: `src/editor/lrg-editor-fire.c`, `-fire-run.c` (a job that steps a copy of the level on its thread, made with `_lrg_level_instantiate_3d_aside()`; a component that a fire needs goes into `stay[]` there), panel `src/editor/ui/lrg-editor-fire-panel.c`, test `test-editor-app-fire`.
 - `--mute` and `--self-test` of an example take the entity called `Air` away (it carries sound): never put an `air-flow3d` on it.
 
+### Fighters, Trails, Smoke That Hides (0.56)
+
+`src/fight/`, `src/flame/lrg-smoke-veil.[ch]`; docs: `docs/modules/fight/`; tests `test-fighter`, `test-smoke-veil`, `test-boots-net`, `test-template-level`; examples `night-patrol` (`data/make-night-patrol.py --check`), `training-yard`.
+
+- `lrg_fighter_think()` is pure: view in, order out. Everything that needs a level is in `lrg-fighter-component.c`. Seeing and hearing are the creature's (`LrgLife`), never the fighter's own ray casts: else it sees what it cannot.
+- A `fighter3d` always sends its creature somewhere (`lrg_life_send()`); that only holds with a species whose `shy` is 0, others run from shots.
+- A gun held by a `shooter3d` is no child of the person: use `find_gun()` / `find_carrier()`, not parents alone.
+- `LrgSmokeVeil` and `LrgTrail` are one per level (`*_of (world)`), deterministic, and never read from the GPU. The veil steps in tenths of a second, whoever asks. What clears smoke that is drawn (`CLEARS` in `lrg-flame-level.c`) and in the veil have to be the same number.
+- To see why somebody does what they do: `lrg_life_explain()` for the creature, `get_mind()` / `get_view()` for the fighter.
+
 ### Explosives and Fire Fighting (0.55)
 
 `src/explosive/`; docs: `docs/modules/explosive/`, `docs/guides/grenades.org`; tests `test-snuff`, `test-explosives`, `test-quench`; examples `smoke-screen`, `oil-well` (`data/make-explosives.py --check` must be clean).

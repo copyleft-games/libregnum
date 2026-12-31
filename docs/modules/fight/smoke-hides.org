@@ -1,0 +1,37 @@
+#+title: Smoke That Hides
+#+description: LrgSmokeVeil: one coarse cloud, the same on every machine, for all that decides something
+#+authors: Zach Podbielniak
+#+categories: libregnum fight life
+#+created: 2026-12-31T19:00:00-05:00
+#+updated: 2026-12-31T19:00:00-05:00
+#+version: 0.56
+
+* Smoke That Hides
+:PROPERTIES:
+:CUSTOM_ID: fight-smoke
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Fighters]]* > Smoke that hides
+#+end_quote
+
+The [[file:../explosive/smoke.org][smoke that is drawn]] lives on the graphics card and is a little different on each. What hides somebody must not be. With the part =smoke-hides= on, all that smokes in a level also gives to an =LrgSmokeVeil=: at most 256 round puffs that drift, rise, widen and thin out.
+
+- =smoke3d=, =grenade3d=, =flame3d=, a burning =fire3d= and =blowout3d= give to it: m² of light that they stop, 3.5 for a gram of smoke, 8.7 for a gram of soot (Mulholland and Croarkin 2000).
+- A charge clears a hole in it, as wide as the one that is seen.
+- Creatures see as far as a twentieth of the contrast is left (Koschmieder 1924): from then on nobody is there.
+
+#+begin_src c
+static gboolean
+can_see (LrgWorld3D   *world,
+         const gfloat *from,
+         const gfloat *to)
+{
+	/* the light that comes through is exp (-depth) */
+	return lrg_smoke_veil_get_depth (lrg_smoke_veil_of (world), from, to) < 3.0;
+}
+#+end_src
+
+- =lrg_smoke_veil_get_reach()=: how far one sees in a direction.
+- =lrg_smoke_veil_add()=, =push()=, =step()=, =get_count()=: for a cloud of one's own (=lrg_smoke_veil_new()=); that of a level steps by itself, in tenths of a second, whoever asks.
+- It is an =LrgSimStateful=: register it for rollback, or let [[file:../../guides/boots-net.org][the net]] send it.
+- Limits: walls do not hold it back, it knows one wind for all, and bullets make no holes in it.

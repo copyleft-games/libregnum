@@ -1,0 +1,125 @@
+#+title: Fighters
+#+description: fighter3d: what somebody with a gun knows, decides and does
+#+authors: Zach Podbielniak
+#+categories: libregnum fight life
+#+created: 2026-12-31T19:00:00-05:00
+#+updated: 2026-12-31T19:00:00-05:00
+#+version: 0.56
+
+* Fighters
+:PROPERTIES:
+:CUSTOM_ID: fight-fighter
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Fighters]]* > Fighters
+#+end_quote
+
+=fighter3d= (=LrgFighterComponent=) stands beside a =creature3d=. In each step it collects what its creature has noticed (=LrgFighterView=), asks =lrg_fighter_think()=, and has the creature walk, the shooter aim and the hands work.
+
+** What they do
+:PROPERTIES:
+:CUSTOM_ID: fight-does
+:END:
+The first question that has an answer decides (=LrgFighterDoes=, property =does=):
+
+| They | when |
+|------+------|
+| =flee= | something burns within 3.5 m, or a grenade that is armed lies within 14 m: 11 m away from it, and flat on the ground until it is over |
+| =clear=, =reload= | the gun is jammed or empty; in cover, if somebody was there in the last 4 s. What hands do is what =lrg_action_get_remedy()= says |
+| =hide= | bullets went by their head: into cover, or flat where there is none |
+| =fight= | they have seen somebody for longer than =reaction=: bursts, shorter the farther it is, once the gun points there |
+| =watch= | they have noticed something: 1.2 s, to make sure |
+| =track= | they see a footprint, and it has been quiet for 4 s |
+| =search= | they go to where somebody was last, for as long as =patience= |
+| =wait= | none of these: they are at their post, or go there (=lrg_fighter_component_set_post()=; moved from place to place it is a patrol) |
+
+** Fear
+:PROPERTIES:
+:CUSTOM_ID: fight-fear
+:END:
+A bullet that goes by adds to their fear, by the square of how near: all of it at the ear, nothing from 5 m on. From 0.6 on they are down, and up again below 0.25; half of it is gone in 2.5 s. With =courage= 0 two close ones do it, with 1 it takes five. A wound counts three times its share of their health. Their own bullets do not count. All these numbers are guesses.
+
+** Cover
+:PROPERTIES:
+:CUSTOM_ID: fight-cover
+:END:
+They look for it twice a second, in 16 directions at 1.5, 3, 5 and 8 m, low down, and keep to what they have chosen while it is good. A place counts when what lies between stops a bullet of a rifle (9.5 g at 800 m/s): how thick it is there comes from the physics, how thick it would have to be from what it is [[file:../substance/index.org][made of]], by the same laws that [[file:../substance/failure.org][make the holes]]. So brick is cover and a board is not. Of what nobody has said what it is made of, 12 cm do. =lrg_fighter_component_stops()= asks the same.
+
+** Friends and foes
+:PROPERTIES:
+:CUSTOM_ID: fight-teams
+:END:
+- =team=: they fight every other =fighter3d= of another team, and nobody of their own.
+- =foes=: kinds that they fight besides, with commas between them: species, or what =lrg_life_set_thing()= was told.
+- A shot or a step of somebody unknown makes them look, not shoot.
+- =lrg_fighter_component_tell()=: somebody tells them where a foe is.
+
+** Properties
+:PROPERTIES:
+:CUSTOM_ID: fight-properties
+:END:
+| Property | Unit | Usual | Range | |
+|----------+------+-------+-------+-|
+| =team= | | none | | |
+| =foes= | | none | | |
+| =reaction= | s | 0.4 | 0 to 10 | from seeing to acting |
+| =courage= | | 0.5 | 0 to 1 | |
+| =patience= | s | 25 | 0 to 36000 | |
+| =range= | m | 300 | 0 to 5000 | no shots from there on |
+| =does= | | | | read only |
+
+=lrg_fighter_component_get_nature()= has these and the speeds, =get_mind()= and =get_view()= what goes on in them.
+
+** The mind alone
+:PROPERTIES:
+:CUSTOM_ID: fight-mind
+:END:
+It needs no level. Same mind, same view, same order, on every machine:
+
+#+begin_src c
+static void
+test_one (void)
+{
+	LrgFighterMind   mind;
+	LrgFighterNature nature;
+	LrgFighterView   view;
+	LrgFighterOrder  order;
+
+	lrg_fighter_mind_init (&mind, 7);
+	lrg_fighter_nature_init (&nature);
+	memset (&view, 0, sizeof view);
+	view.rounds = 30;
+	view.misses = 2.0;
+	lrg_fighter_think (&mind, &nature, &view, 1.0 / 60.0, &order);
+	g_assert_cmpint (mind.does, ==, LRG_FIGHTER_DOES_HIDE);
+	g_assert_cmpint (order.stance, ==, LRG_AIM_STANCE_PRONE);
+}
+#+end_src
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: fight-saving
+:END:
+It is an =LrgSimStateful= and an =LrgSaveable=. The state has what they know, fear and chose; what they saw is found again in the next step.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: fight-limits
+:END:
+- They go round what is in the way by looking 2 m ahead. Out of a yard with one gate they need a =nav-agent=, which is used when there is one.
+- They do not act together: no covering fire, no words between them but =tell()=.
+- They throw no grenades and use no doors.
+- The species should be =soldier=, or another one whose number =shy= is 0. A =person= runs from shots, whatever the fighter wants.
+- What is too low to hide somebody who kneels (55 cm) is no cover.
+
+** When it does not work
+:PROPERTIES:
+:CUSTOM_ID: fight-trouble
+:END:
+| What one sees | Why |
+|---------------+-----|
+| they do nothing | no =life3d= in the level, or no =creature3d= beside them |
+| they look at the player and do not shoot | the kind of the player is not in =foes= |
+| they run away | the species fears shots: take =soldier= |
+| they aim and do not shoot | the gun never points there: =skill= of the =shooter3d=, or something holds it |
+| they walk past footprints | =tracking= is off, or it is snowed over, wet, or older than it lasts |

@@ -6,6 +6,17 @@ Last updated: 2026-12-31
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
 
+### v0.56.0: minds and net
+
+Sixth and last track of the epic "Boots, Bullets and Fire" (`docs/epics/boots-bullets-fire.org`).
+
+- **Fighters** (`src/fight/`): `fighter3d` and `LrgFighterMind`: cover by what stops a bullet, fear by near misses, reloading, jams, grenades, search and tracking. Species `soldier`.
+- **Trails and steps** (`tracking`): `LrgTrail`, `lrg_footstep_get_loudness()`.
+- **Smoke that hides** (`smoke-hides`): `LrgSmokeVeil`, deterministic, in rollback and over the net.
+- **Net**: `LrgAirNet:things`, late joiners, `LrgWorldTime`, `lrg_lag_compensator_fly()`.
+- **Templates**: players of the FPS and third person templates in a level. Examples `night-patrol`, `training-yard`.
+- **Remaining**: fighters do not act together, throw nothing and use no doors; weather does not cover prints; walls do not hold back the smoke that hides; guests do not predict.
+
 ### v0.55.0: explosives and fire fighting
 
 Fifth track of the epic "Boots, Bullets and Fire" (`docs/epics/boots-bullets-fire.org`).

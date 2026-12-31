@@ -39,6 +39,8 @@ Somebody walks from gravel into mud and is heard, slips, sinks and leaves prints
 | =flames= | billboards | burning gas in the flow | 0.54 |
 | =air-outdoors= | endless oxygen | oxygen is used and blown away | 0.54 |
 | =fragments= | blast only | the casing breaks up | 0.55 |
+| =tracking= | steps are silent to creatures | steps are heard, prints can be followed | 0.56 |
+| =smoke-hides= | creatures see through smoke | they do not | 0.56 |
 
 * Phases
 :PROPERTIES:

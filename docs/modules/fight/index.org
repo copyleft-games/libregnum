@@ -1,0 +1,49 @@
+#+title: Fighters
+#+description: People with guns who see, hear, track, take cover and lose sight in smoke
+#+authors: Zach Podbielniak
+#+categories: libregnum fight life
+#+created: 2026-12-31T19:00:00-05:00
+#+updated: 2026-12-31T19:00:00-05:00
+#+version: 0.56
+
+* Fighters
+:PROPERTIES:
+:CUSTOM_ID: fight
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Fighters
+#+end_quote
+
+Somebody with a gun, as a creature of [[file:../life/index.org][life]]: it sees and hears as all of them do, walks where it wants to go, and holds a [[file:../firearm/firearm.org][gun]] that has to be loaded and cleared. Nothing in here knows what it could not know: no foe behind smoke, no step that is too quiet, no cover that a bullet goes through.
+
+- [[file:fighter.org][Fighters]]: =fighter3d=, what they do and why (=LrgFighterMind=)
+- [[file:tracking.org][Steps and trails]]: how loud a step is, and prints that others follow (=LrgTrail=)
+- [[file:smoke-hides.org][Smoke that hides]]: one coarse cloud for all that decides something (=LrgSmokeVeil=)
+- [[file:systems.org][What can be switched off]]
+- [[file:../../editor/fighters.org][In the editor]]
+- [[file:../../guides/boots-net.org][In multiplayer]]
+- Example: [[file:../../examples/night-patrol.org][night-patrol]]
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: fight-start
+:END:
+#+begin_src yaml
+materials: {trajectory: on, tracking: on, smoke-hides: on}
+nodes:
+  - name: Life
+    components:
+      - {type: life3d}
+  - name: Guard
+    transform: {location: [0, 0, 0]}
+    components:
+      - {type: creature3d, props: {species: soldier, facing: 90}}
+      - {type: person3d, props: {person-path: sam.person.yaml, wait: false}}
+      - {type: walker3d, props: {footwear: boot, mass: 88}}
+      - {type: shooter3d, props: {gun: Rifle, raised: false, skill: 0.6}}
+      - {type: fighter3d, props: {team: camp, foes: "player, wolf"}}
+  - name: Rifle
+    prefab: {source: firearms/rifle-556.rprefab, storage: reference}
+#+end_src
+
+A player who is no creature is told to the life of the level with =lrg_life_set_thing()= and the kind =player=. Without =person3d=, =walker3d= and =shooter3d= it works as well: then the gun is a =firearm3d= below the node, and points where that points.
