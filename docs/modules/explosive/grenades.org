@@ -55,6 +55,7 @@ main (void)
 }
 #+end_src
 
+- Shapes are an =LrgCasingShape= (=lrg_casing_shape_get_type()=), kinds of grenades an =LrgGrenadeKind= (=lrg_grenade_kind_get_type()=).
 - How fast: =lrg_casing_get_speed()=, Gurney 1943, with the constants of Cooper 1996.
 - How many of each weight: Mott 1943. The mean of each casing is set by hand.
 - How far: drag of a tumbling chunk, 1.2 on one and a half times the face of a cube.
