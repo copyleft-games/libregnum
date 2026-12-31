@@ -11,7 +11,7 @@
 :CUSTOM_ID: firefighting
 :END:
 #+begin_quote
-*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Explosives > Fire fighting
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Explosives]]* > Fire fighting
 #+end_quote
 
 A =sprayer3d= is a nozzle: a hand extinguisher, a hose, a shovel. What it throws reaches the fires in its way, and each of them shrinks, goes out, lights again or gets worse by what burns there. All of that is worked out on the processor and is the same on every machine; the spray that one sees changes nothing. Without a sprayer in the level, and without a call of the functions below, every fire burns as before 0.55, to the bit.
