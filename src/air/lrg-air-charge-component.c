@@ -235,6 +235,13 @@ stir (LrgAirChargeComponent *self,
 	                     (gfloat) MIN (343.2 * 5.0 / 7.0 * strength / sqrt (1.0 + 6.0 / 7.0 * strength), 300.0),
 	                     (gfloat) MAX (2.0 * wave.duration, 0.02));
 	_lrg_air_flow_component_burst (air, at, (gfloat) (1.75 * size), NULL, (gfloat) (0.05 * tnt), (gfloat) joules);
+	/* its hot gas pushes smoke away, and draws some of it back as it cools: 22 m3 for a kg, 3 of them
+	 * for good */
+	if (lrg_air_flow_component_get_smoke (air) != NULL && _lrg_flames_are_on (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self)))))
+	{
+		lrg_air_smoke_burst (lrg_air_flow_component_get_smoke (air), at, (gfloat) (1.2 * size), (gfloat) (22.0 * tnt), 0.08f);
+		lrg_air_smoke_burst (lrg_air_flow_component_get_smoke (air), at, (gfloat) (1.75 * size), (gfloat) (-19.0 * tnt), (gfloat) (1.2 * MAX (size, 0.5)));
+	}
 }
 
 /* What hills and woods far off send back: noise as low as the wave is long, that swells and dies.

@@ -18,7 +18,7 @@
 #include "../automotive/lrg-smoke-draw-private.h"
 #include "lrg-flame-plume-private.h"
 
-#define MOST     420u
+#define MOST     600u
 #define SOURCES  8u
 #define LASTS    70.0f        /* s */
 #define REACH    900.0f       /* m that it is seen from */
@@ -63,8 +63,8 @@ _lrg_flame_plume_give (LrgFlamePlume   *self,
                        gfloat           dt)
 {
 	const gfloat shade = 0.3f * fume->color[0] + 0.6f * fume->color[1] + 0.1f * fume->color[2];
-	/* a puff a third as long as the plume is wide */
-	const gfloat every = CLAMP (0.7f * fume->radius / MAX (fume->up, 0.5f), 0.05f, 0.6f);
+	/* a puff a sixth as long as the plume is wide */
+	const gfloat every = CLAMP (0.35f * fume->radius / MAX (fume->up, 0.5f), 0.04f, 0.3f);
 	Puff         puff;
 
 	source = MIN (source, SOURCES - 1u);
@@ -167,7 +167,7 @@ collect_render (LrgComponent  *component,
 		memcpy (puff.place, one->at, sizeof puff.place);
 		puff.radius = 1.25f * one->radius;
 		/* a puff is thinner beside its middle than there: together as much as the plume has */
-		puff.thick = MIN (1.7f * one->thick, 4.0f) * in * out;
+		puff.thick = MIN (1.7f * one->thick, 2.2f) * in * out;
 		puff.dark = one->dark;
 		puff.seed = one->seed + 0.12f * one->age;
 		_lrg_smoke_draw_add (self->draw, &puff);

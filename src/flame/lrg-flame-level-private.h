@@ -36,6 +36,8 @@ typedef struct
 	gfloat        embers;       /* how many, 1 for as many as such a fire has */
 	gboolean      own;          /* it has a fuel, not that of its kind */
 	LrgFlameFuel  fuel;
+	gdouble       rate;         /* kg/s of gas, of what smokes without a fire (fuel.heat is 0) */
+	gfloat        span[3];      /* m, how large the box of that is; 0 for 10 x 4 x 10 */
 } FlameGiver;
 
 /* That of @world, made when there is none and @make */
@@ -55,6 +57,11 @@ G_GNUC_INTERNAL void         _lrg_flame_level_burst   (FlameLevel       *self,
                                                        const gfloat     *at,
                                                        gdouble           tnt,
                                                        gdouble           shows);
+/* A bullet of @radius went from @from to @to in this step. */
+G_GNUC_INTERNAL void         _lrg_flame_level_thread  (FlameLevel       *self,
+                                                       const gfloat     *from,
+                                                       const gfloat     *to,
+                                                       gfloat            radius);
 /* Everything that was given burns for @dt s. */
 G_GNUC_INTERNAL void         _lrg_flame_level_step    (FlameLevel       *self,
                                                        gfloat            dt);

@@ -792,6 +792,7 @@ PUBLIC_HEADERS := \
 	src/flame/lrg-shimmer-component.h \
 	src/flame/lrg-wisp-component.h \
 	src/explosive/lrg-snuff.h \
+	src/explosive/lrg-smoke-component.h \
 	src/flame/lrg-flame-sound.h \
 	src/firearm/lrg-cartridge.h \
 	src/firearm/lrg-trajectory.h \
@@ -2103,6 +2104,7 @@ SOURCES := \
 	src/air/lrg-air-smoke.c \
 	src/air/lrg-air-smoke-gpu.c \
 	src/air/lrg-air-smoke-draw.c \
+	src/air/lrg-smoke-threads.c \
 	src/air/lrg-air-flow-component.c \
 	src/air/lrg-air-smoke-component.c \
 	src/air/lrg-air-pane-component.c \
@@ -2263,6 +2265,7 @@ SOURCES := \
 	src/flame/lrg-flame-plume.c \
 	src/explosive/lrg-snuff.c \
 	src/explosive/lrg-snuff-level.c \
+	src/explosive/lrg-smoke-component.c \
 	src/flame/lrg-flame-sound.c \
 	src/firearm/lrg-cartridge.c \
 	src/firearm/lrg-cartridge-mesh.c \

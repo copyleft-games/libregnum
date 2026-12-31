@@ -94,6 +94,22 @@ void lrg_flame_fuel_init (LrgFlameFuel *self,
                           LrgFlameKind  kind);
 
 /**
+ * lrg_flame_fuel_init_smoke:
+ * @self: (out caller-allocates): a fuel
+ * @color: (array fixed-size=3): of the smoke, linear
+ * @share: kg of what is seen in each kg of the gas, up to 0.5
+ *
+ * Gas that does not burn (its heat is 0): that of a smoke grenade, of dry ice, of dust that hangs
+ * in the air.  The rate of a burner is that of all of the gas.
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_flame_fuel_init_smoke (LrgFlameFuel *self,
+                                const gfloat *color,
+                                gdouble       share);
+
+/**
  * lrg_flame_fuel_init_from_substance:
  * @self: (out caller-allocates): a fuel
  * @substance: what burns
@@ -123,6 +139,7 @@ typedef struct _LrgFlameState LrgFlameState;
  * @middle: (array fixed-size=3): the middle of the light of it
  * @smoke: kg/s that leave through the top and the sides
  * @out_watts: heat that leaves with it
+ * @out_middle: (array fixed-size=3): the middle of where the smoke leaves, in the world
  * @out_height: m above the floor of the box, where it leaves in the mean
  * @out_top: how much of it leaves through the top, 0 to 1
  *
@@ -139,6 +156,7 @@ struct _LrgFlameState
 	gdouble out_watts;
 	gdouble out_height;
 	gdouble out_top;
+	gdouble out_middle[3];
 };
 
 #define LRG_TYPE_FLAME (lrg_flame_get_type ())
@@ -288,6 +306,23 @@ void lrg_flame_push (LrgFlame     *self,
                      gfloat        radius,
                      gfloat        speed,
                      gdouble       joules);
+
+/**
+ * lrg_flame_wake:
+ * @self: an #LrgFlame
+ * @from: (array fixed-size=3): where it came from in this step
+ * @to: (array fixed-size=3): and where it is
+ * @radius: metres, of the bullet
+ *
+ * As lrg_air_smoke_wake(): a bullet leaves a clear thread in the smoke.
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_flame_wake (LrgFlame     *self,
+                     const gfloat *from,
+                     const gfloat *to,
+                     gfloat        radius);
 
 /**
  * lrg_flame_step:

@@ -11,6 +11,7 @@
 
 #include <math.h>
 
+#include "../air/lrg-smoke-threads-private.h"
 #include "lrg-flame.h"
 
 G_BEGIN_DECLS
@@ -78,6 +79,7 @@ struct _LrgFlame
 	GArray          *burners;        /* FlameBurner */
 	GArray          *solids;         /* FlameSolid */
 	GArray          *pushes;         /* FlamePush */
+	GArray          *threads;        /* SmokeThread */
 	gboolean         solids_new;
 	guint8          *shut;           /* of each cell: 0 for air */
 	gfloat           wind[3];

@@ -183,6 +183,56 @@ void lrg_air_smoke_puff (LrgAirSmoke  *self,
                          gfloat        joules);
 
 /**
+ * lrg_air_smoke_burst:
+ * @self: an #LrgAirSmoke
+ * @point: (array fixed-size=3): the middle of it
+ * @radius: metres
+ * @volume: m3 that come into being there; below 0 so much goes
+ * @seconds: for how long
+ *
+ * Gas that swells pushes the smoke round it away, and thins that within.  A kg of TNT makes a ball
+ * of 22 m3, of which 3 are left when it has cooled.
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_smoke_burst (LrgAirSmoke  *self,
+                          const gfloat *point,
+                          gfloat        radius,
+                          gfloat        volume,
+                          gfloat        seconds);
+
+/**
+ * lrg_air_smoke_wake:
+ * @self: an #LrgAirSmoke
+ * @from: (array fixed-size=3): where it came from in this step
+ * @to: (array fixed-size=3): and where it is
+ * @radius: metres, of the bullet
+ *
+ * Something small and fast went through the smoke: it leaves a clear thread that twists, gets
+ * wider and closes within a second or so.  That is finer than the cells of the box, so it is
+ * drawn into them; the air that it drags along is in the flow.
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_smoke_wake (LrgAirSmoke  *self,
+                         const gfloat *from,
+                         const gfloat *to,
+                         gfloat        radius);
+
+/**
+ * lrg_air_smoke_get_n_wakes:
+ * @self: an #LrgAirSmoke
+ *
+ * Returns: how many threads there still are
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_air_smoke_get_n_wakes (LrgAirSmoke *self);
+
+/**
  * lrg_air_smoke_set_fire:
  * @self: an #LrgAirSmoke
  * @fire: (nullable): a fire

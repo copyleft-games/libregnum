@@ -803,6 +803,7 @@
 #include "flame/lrg-shimmer-component.h"
 #include "flame/lrg-wisp-component.h"
 #include "explosive/lrg-snuff.h"
+#include "explosive/lrg-smoke-component.h"
 #include "flame/lrg-flame-sound.h"
 #include "firearm/lrg-cartridge.h"
 #include "firearm/lrg-trajectory.h"
