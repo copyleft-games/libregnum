@@ -26,6 +26,7 @@ The fifth part of [[file:epics/boots-bullets-fire.org][Boots, Bullets and Fire]]
 - *Smoke* ([[file:modules/explosive/smoke.org][page]]): =smoke3d=; bullets leave threads in smoke, blasts tear it apart; thick smoke shades itself.
 - *Wells* ([[file:modules/explosive/blowout.org][page]]): =blowout3d=, oil and gas that shoot out of a pipe, burn, rain down, and light again by their hot steel.
 - *Fire fighting* ([[file:modules/explosive/firefighting.org][page]]): =sprayer3d= with water, powder, foam, carbon dioxide or sand, as a hose or a bottle; =lrg_flame_component_cover()= for a lid. Water makes burning fat and oil worse, embers light again, carbon dioxide takes the air of a room.
+- *In the editor* ([[file:editor/explosives.org][page]]): the panel /Explosives/ makes a node a grenade, a charge or a well, says how far it breaks windows and eardrums and which fires it puts out, and works out in a copy of the level what happens when it goes off. The same as =blast.*= over IPC, =lrgeditorctl blast= and MCP. The viewport shows the ball of fire, eardrums and windows round a selected charge; the ring of windows is now where half of all panes of 1 m² break, it was 5 kPa.
 - =LrgFlameFuel= has a new member =mist=, =LrgFlameState= has =out_middle=: code that fills them in by hand has to be compiled anew.
 
 ** 0.54.0
