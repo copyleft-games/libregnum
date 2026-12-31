@@ -399,6 +399,60 @@ test_each (void)
 	}
 }
 
+/* The clock goes back, and takes nothing that is none. */
+static void
+test_clock (void)
+{
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	g_autoptr(LrgWorldTime)   time = lrg_world_time_new (world);
+	g_autoptr(GBytes)         then = NULL, now = NULL;
+	g_autoptr(LrgStateBuffer) back = NULL;
+	guint                     i, k;
+
+	g_assert_true (lrg_world_time_get_world (time) == world);
+	g_assert_cmpstr (lrg_sim_stateful_get_state_id (LRG_SIM_STATEFUL (time)), ==, "world-time");
+	for (i = 0; i < 10; i++)
+		lrg_world3d_step (world, 0.013f);
+	then = state_of (time);
+	{
+		const gdouble was = lrg_world3d_get_fixed_time (world);
+
+		for (i = 0; i < 10; i++)
+			lrg_world3d_step (world, 0.013f);
+		g_assert_cmpfloat (lrg_world3d_get_fixed_time (world), >, was);
+		back = lrg_state_buffer_new_from_bytes (then);
+		g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (time), back, NULL));
+		g_assert_cmpfloat (lrg_world3d_get_fixed_time (world), ==, was);
+	}
+	now = state_of (time);
+	g_assert_true (g_bytes_equal (then, now));
+	for (i = 0; i < g_bytes_get_size (then); i++)
+	{
+		g_autoptr(GBytes)         cut = g_bytes_new_from_bytes (then, 0, i);
+		g_autoptr(LrgStateBuffer) in = lrg_state_buffer_new_from_bytes (cut);
+
+		g_assert_false (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (time), in, NULL));
+	}
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgStateBuffer) in = lrg_state_buffer_new (), from = NULL;
+		g_autoptr(GBytes)         bytes = NULL;
+		g_autoptr(GError)         error = NULL;
+
+		lrg_state_buffer_write_uint32 (in, k == 0 ? 1u : 9u);
+		lrg_state_buffer_write_double (in, k == 0 ? NAN : 1.0);
+		lrg_state_buffer_write_double (in, 1.0);
+		lrg_state_buffer_write_float (in, 0.0f);
+		bytes = lrg_state_buffer_to_bytes (in);
+		from = lrg_state_buffer_new_from_bytes (bytes);
+		g_assert_false (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (time), from, &error));
+		g_assert_error (error, LRG_REPLAY_ERROR, (gint) (k == 0 ? LRG_REPLAY_ERROR_PARSE : LRG_REPLAY_ERROR_VERSION));
+	}
+	g_clear_pointer (&now, g_bytes_unref);
+	now = state_of (time);
+	g_assert_true (g_bytes_equal (then, now));
+}
+
 /* That those matches had something in them. */
 static void
 test_arena (void)
@@ -1364,6 +1418,7 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	lrg_engine_startup (lrg_engine_get_default (), NULL);
 	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
+	g_test_add_func ("/boots-net/rollback/clock", test_clock);
 	g_test_add_func ("/boots-net/rollback/arena", test_arena);
 	g_test_add_func ("/boots-net/rollback/each", test_each);
 	g_test_add_func ("/boots-net/rollback/session", test_rollback);

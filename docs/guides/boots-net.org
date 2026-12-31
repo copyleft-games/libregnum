@@ -1,0 +1,296 @@
+#+title: Feet, Guns, Fire and Smoke in Multiplayer
+#+description: Steps, shots, jams, flames, grenades and smoke for a host and its guests, in a rollback session, and on a server that judges bullets by their flight
+#+authors: Zach Podbielniak
+#+categories: libregnum guide
+#+created: 2026-12-31T20:00:00-05:00
+#+updated: 2026-12-31T20:00:00-05:00
+#+version: 0.56
+
+* Feet, Guns, Fire and Smoke in Multiplayer
+:PROPERTIES:
+:CUSTOM_ID: boots-net
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *Guides* > Feet, guns, fire and smoke in multiplayer
+#+end_quote
+
+[[file:multiplayer.org][Shipping a multiplayer game]] says which of the three ways a game takes. This page is about =walker3d=, =firearm3d=, =flame3d=, =smoke3d=, =sprayer3d=, =grenade3d= and =blowout3d= in each of them. Since 0.56.
+
+| Way | What to do |
+|-----+------------|
+| A host and guests | [[#boots-net-guests][=LrgAirNet= with =things= on]] |
+| Rollback, two to four players | [[#boots-net-rollback][register each of them, and =LrgWorldTime=]] |
+| A server that decides | the first, and [[#boots-net-server][=lrg_lag_compensator_fly()= for bullets]] |
+
+** A host and its guests
+:PROPERTIES:
+:CUSTOM_ID: boots-net-guests
+:END:
+[[file:../modules/air/multiplayer.org][=LrgAirNet=]] sends shots of plain =air-gun3d=, explosions and panes. With its property =things= on it sends feet, guns, fires and smoke as well, with calls of their own. Both sides set it before the first step.
+
+#+begin_src c
+/* on the host, after each lrg_world3d_step() */
+static void
+tell_guests (LrgAirNet    *host,
+             guint         step,
+             LrgNetServer *server)
+{
+	g_autoptr(GBytes)    events = lrg_air_net_take_events (host);
+	g_autoptr(GPtrArray) things = lrg_air_net_take_things (host, 1200);
+	g_autoptr(GPtrArray) states = step % 60 == 0 ? lrg_air_net_make_things (host, FALSE, 1200) : NULL;
+
+	/* send all of it so that it arrives, in this order */
+	(void) server;
+	(void) events;
+	(void) things;
+	(void) states;
+}
+
+/* for a guest who is new, or who says that it needs it */
+static GPtrArray *
+welcome (LrgAirNet *host)
+{
+	return lrg_air_net_make_things (host, TRUE, 1200);
+}
+
+/* on a guest, for each message; TRUE: ask the host for a welcome */
+static gboolean
+hear (LrgAirNet *guest,
+      GBytes    *message)
+{
+	g_autoptr(GError) error = NULL;
+
+	if (!lrg_air_net_apply (guest, message, &error))
+		g_warning ("%s", error->message);
+	return lrg_air_net_needs_things (guest);
+}
+
+static void
+begin (LrgWorld3D *world,
+       gboolean    is_host)
+{
+	LrgAirNet *net = lrg_air_net_new (world, is_host);
+
+	g_object_set (net, "things", TRUE, NULL);
+}
+#+end_src
+
+| Call | When | What is in it |
+|------+------+---------------|
+| =lrg_air_net_take_things()= | each step | steps, shots, a trigger pulled or let go, jams and what hands do about them, grenades that are armed or go off, flames that catch or go out, smoke, hoses and wells that begin or end |
+| =lrg_air_net_make_things (, FALSE, )= | once a second or so | the state of each that is another than it was sent last, the smoke that hides, the air that fires used up |
+| =lrg_air_net_make_things (, TRUE, )= | for one guest | everything, with marks on floors, bullets in the air and what has burnt away |
+
+*** Who decides
+:PROPERTIES:
+:CUSTOM_ID: boots-net-decides
+:END:
+| | Host | Guest |
+|-+------+-------|
+| Shots, jams, hands, cleaning | decides | the trigger and =hands= of its own =firearm3d= do nothing, =lrg_firearm_component_clean()= returns =FALSE=; the slide moves by itself between two words of the host, and throws the case out |
+| Steps, slips, falls | says when a foot comes down | feet go by where the game puts the entity; =stepped=, sound and mark come with the host's word |
+| Grenades | says when they go off | waits; the fire of a bottle falls in the same places |
+| Flames, wells, smoke, hoses | sends each change at once | works them out too, and is put right |
+| Holes, dents, scars in panels | | [[file:../modules/substance/failure.org][=LrgFailureNet=]] sends them |
+| Prints in soft ground, ruts | | [[file:../modules/ground/net.org][=LrgGroundNet=]] sends the ground |
+| Where somebody stands and what they aim at | | your game sends it, as before |
+
+Signals come on a guest as they do on the host: =fired=, =jammed=, =handled=, =stepped=, =caught=, =went-out=, =ended=, =goes-off=. A guest hears them =delay= later, or at the same fixed time with =shared-clock=, as [[file:../modules/air/multiplayer.org::#air-multiplayer-code][all of LrgAirNet]]. A guest's wish to shoot goes to the host with your own message; there is no prediction.
+
+*** Loss
+:PROPERTIES:
+:CUSTOM_ID: boots-net-loss
+:END:
+Messages to all are counted. A guest that misses one goes on with what comes after it, and =lrg_air_net_needs_things()= is =TRUE= until it has a whole welcome. One that comes twice, or late, is left alone. A welcome is only whole when all its messages came in their order.
+
+Apply a welcome after the guest's level has made its first step. A =grenade3d= gets its =smoke3d= or =flame3d= in that step, and what is said of a component that is not there is passed over.
+
+*** The messages
+:PROPERTIES:
+:CUSTOM_ID: boots-net-wire
+:END:
+The head is that of all messages of =LrgAirNet=, with version 2 and kind 3. Kinds 1 and 2 are version 1 still, the same to the byte, but for one thing: with =things= on a =firearm3d= tells of its shots here and not as shots of its =air-gun3d=. A build before 0.56, or a guest with =things= off, refuses kind 3 with =G_IO_ERROR_NOT_SUPPORTED=. All numbers are little endian.
+
+| Bytes | |
+|-------+-|
+| 4, 4 | ="LAIR"=, version 2 |
+| 1, 1, 1 | how many species, switches and weather numbers this build has |
+| 1 | 3 |
+| 8 | fixed time of the host, a double |
+| 4 | number of the last message to all, this one included |
+| 4, 4 | part and parts of a welcome; for all: 0 parts |
+| then, until the end: | |
+| 1 | what: 0 =walker3d=, 1 =firearm3d=, 2 =flame3d=, 3 =smoke3d=, 4 =sprayer3d=, 5 =grenade3d=, 6 =blowout3d=, 7 =LrgSmokeVeil=, 8 =LrgOpenAir= |
+| 1 | how: 0 it is so since then; 1 it was so just before something came of it, a step, a shot, a grenade that goes off; 2 marks of a =walker3d= |
+| 4 + n, 4 + n | GUID and name of its entity |
+| 8 | when, by the host |
+| 4, 4, 4 + n | size of the whole state, where this piece begins, the piece |
+
+The state is that of the component's =LrgSimStateful=. A shot has nine floats before it: place, way and up of the muzzle. A state that does not fit into a message goes on in the next one. 600 bytes (=LRG_AIR_NET_LEAST=) is the least that a message may have, 1 MiB the most that a state may have.
+
+Nothing in a message is believed. It is read to its end, each state is tried on its component, which gets its own back, and only then is anything kept: =lrg_air_net_apply()= returns =FALSE= with =G_IO_ERROR_INVALID_DATA= and nothing has changed.
+
+*** What it costs
+:PROPERTIES:
+:CUSTOM_ID: boots-net-cost
+:END:
+Sizes of a state: a pistol 0.6 kB and 0.4 kB more for each bullet in the air, which only a welcome has; a walker 1.2 kB; a flame 81 bytes, smoke 13, a hose 22, a grenade 53, a well 49; 48 bytes for each cloud of smoke that hides, 256 of them at most. GUID, name and the like are some 80 bytes more.
+
+The camp of =tests/test-boots-net.c= has one of each: somebody who walks, a pistol whose trigger is pulled 17 times, two fires, a tin, a hose, two grenades and a well. In 7 s it sends 47 kB as things happen and 69 kB of states, once a second. Most of the second is smoke: send states every two or three seconds where that is too much.
+
+** Smoke that hides
+:PROPERTIES:
+:CUSTOM_ID: boots-net-smoke
+:END:
+What the graphics card draws differs from machine to machine. =LrgSmokeVeil= does not: a few round clouds, worked out with the same maths everywhere. It knows of all that smokes with the part =smoke-hides= on. With =things= on guests get it from the host with each =lrg_air_net_make_things()=. With =shared-clock= it is equal to the bit after that; otherwise as old as it was there.
+
+Let who decides ask it: the host, or in a rollback game everybody in the tick.
+
+#+begin_src c
+static gboolean
+sees (LrgWorld3D   *world,
+      const gfloat *eye,
+      const gfloat *target)
+{
+	/* one in twenty of the light comes through: that is what hides */
+	return lrg_smoke_veil_get_depth (lrg_smoke_veil_of (world), eye, target) < 3.0;
+}
+#+end_src
+
+** Rollback
+:PROPERTIES:
+:CUSTOM_ID: boots-net-rollback
+:END:
+Everybody computes the whole level, and nothing of the above is needed. Register, in the same order on every machine:
+
+#+begin_src c
+static void
+setup (LrgSimulation       *simulation,
+       LrgWorld3D          *world,
+       LrgWalkerComponent  *walker,
+       LrgFirearmComponent *gun,
+       LrgFlameComponent   *fire,
+       LrgSmokeComponent   *tin)
+{
+	g_autoptr(LrgWorldTime)     time = lrg_world_time_new (world);
+	g_autoptr(LrgDynamicsState) bodies = NULL;
+
+	/* bodies and muzzles are there after the first step */
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	bodies = lrg_dynamics_state_new (lrg_world3d_get_physics (world));
+	/* the clock first, bodies last */
+	lrg_simulation_add_object (simulation, G_OBJECT (time));
+	lrg_simulation_add_object (simulation, G_OBJECT (walker));
+	lrg_simulation_add_object (simulation, G_OBJECT (gun));
+	lrg_simulation_add_object (simulation, G_OBJECT (fire));
+	lrg_simulation_add_object (simulation, G_OBJECT (tin));
+	lrg_simulation_add_object (simulation, G_OBJECT (lrg_smoke_veil_of (world)));
+	lrg_simulation_add_object (simulation, G_OBJECT (lrg_open_air_of (world)));
+	lrg_simulation_add_object (simulation, G_OBJECT (bodies));
+}
+
+/* the tick: inputs, the level, and the smoke to the end of it */
+static void
+tick (LrgSimulation       *simulation,
+      LrgWorld3D          *world,
+      LrgFirearmComponent *gun)
+{
+	lrg_firearm_component_set_trigger (gun, lrg_simulation_is_down (simulation, 0, "fire"));
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	(void) lrg_smoke_veil_of (world);
+	(void) lrg_open_air_of (world);
+}
+#+end_src
+
+- =LrgWorldTime= is the clock of the level. Without it the clock of who has gone back runs ahead, and bullets that have just left the muzzle, smoke and used-up air come out another way.
+- Ask for the smoke and the air once at the end of each tick. They go on when somebody asks, and a machine that draws asks more often than one that does not.
+- Where people stand is your game's to register, as ever.
+- =max-casings: 0= on each =air-gun3d= when there is an =LrgDynamicsState=. Cases that are thrown out are bodies, and a state with other bodies than there are now is refused. =thrown= still comes: draw cases of your own.
+- Marks, light, sound, burning gas, cases and the smoke of a muzzle are only seen or heard, and are in no state. They come again when a tick is played again.
+- What makes new entities is not safe to go back over: a =grenade3d= of the kind =incendiary=, and fat or oil that water spills.
+- =shooter3d= poses the gun with the pictures, and with their time. In a rollback game place the gun yourself, from the input, and give the person who is seen another one.
+
+=tests/test-boots-net.c= plays three people with pistols that jam, two fires, a tin and a box that bullets push over a network with latency, jitter and loss, a third of the matches with somebody who comes late, and compares every checksum with a run without a network.
+
+** A server that judges bullets
+:PROPERTIES:
+:CUSTOM_ID: boots-net-server
+:END:
+[[file:../modules/net/lag-compensation.org][=LrgLagCompensator=]] tests a shot at one moment. The bullet of a rifle needs 0.2 s for 150 m, and somebody who runs goes a metre in that time. =lrg_lag_compensator_fly()= lets an =LrgTrajectory= fly in time, with drag, drop and drift, and in each of its steps looks at the others as late as the shooter sees them. Who leads a target rightly on their own screen hits.
+
+#+begin_src c
+typedef struct
+{
+	LrgTrajectory     now;
+	LrgTrajectoryBody body;
+	LrgLagQuery       query;
+} Bullet;
+
+/* a shot arrives */
+static void
+begin_shot (LrgLagCompensator *lag,
+            LrgFirearm        *firearm,
+            gdouble            now,
+            gdouble            round_trip,
+            gdouble            says,
+            guint64            shooter,
+            const gdouble     *muzzle,
+            const gdouble     *velocity,
+            Bullet            *out)
+{
+	LrgBarrelSpec barrel;
+
+	memset (out, 0, sizeof *out);
+	lrg_firearm_get_bullet (firearm, &out->body);
+	lrg_firearm_get_barrel (firearm, &barrel);
+	lrg_trajectory_init (&out->now, &out->body, muzzle, velocity, barrel.twist);
+	out->query.now = now;
+	out->query.view_time = lrg_lag_compensator_resolve_view_time (lag, now, round_trip, 0.1, says, 0.05);
+	out->query.ignore = shooter;
+	out->query.has_ignore = TRUE;
+}
+
+/* in each step of the server, after everybody was recorded; FALSE: it does not fly any more */
+static gboolean
+step_shot (LrgLagCompensator *lag,
+           Bullet            *bullet,
+           gdouble            step)
+{
+	LrgLagHit hit;
+
+	bullet->query.now += step;
+	bullet->query.view_time += step;
+	switch (lrg_lag_compensator_fly (lag, &bullet->now, &bullet->body, NULL, &bullet->query, step, &hit))
+	{
+	case LRG_LAG_FLIGHT_FLIES:
+		return bullet->now.time < 5.0;
+	case LRG_LAG_FLIGHT_HIT:
+		g_print ("%" G_GUINT64_FORMAT " is hit after %.2f s\n", hit.entity, bullet->now.time);
+		return FALSE;
+	case LRG_LAG_FLIGHT_STOPPED:
+	default:
+		return FALSE;
+	}
+}
+#+end_src
+
+- Muzzle and velocity are a claim of the client: check them against where the server has that player, and take the speed from the server's own gun.
+- It stops at the first that it meets. What goes on behind a hit is a new =LrgTrajectory= from there.
+- With =things= on, the bullets that guests see are those of the host's =firearm3d=. A server that judges with =lrg_lag_compensator_fly()= has to give those no damage of their own.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: boots-net-limits
+:END:
+- Nothing is sent less often to who is far away. Send a welcome or states only to those who are near, by a host that has more than some dozens of these things.
+- Puddles of burning liquid, and other entities that a component makes while the level runs, have the same name on all machines when they are made in the same order, and are not there for who comes late.
+- A guest of whom the host switched a component off, or whose level is another, gets what fits by name.
+- A guest without =shared-clock= is within a step of the host's time: a case may fly out 16 ms early or late.
+- The aim of a =shooter3d= is not sent.
+
+** See also
+- [[file:multiplayer.org][Shipping a multiplayer game]]
+- [[file:../modules/air/multiplayer.org][The air in multiplayer]]
+- [[file:../modules/replay/rollback.org][Rollback sessions]]
+- [[file:../modules/net/lag-compensation.org][Lag compensation]]
+- Modules: [[file:../modules/foot/index.org][feet]], [[file:../modules/firearm/index.org][firearms]], [[file:../modules/flame/index.org][fire and smoke]], [[file:../modules/explosive/index.org][explosives]]

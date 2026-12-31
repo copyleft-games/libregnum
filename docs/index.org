@@ -350,6 +350,7 @@ User shaders are =.rshader= assets ([[file:modules/graphics/shader-asset.org][Lr
 - [[file:guides/footwear.org][Shoes that matter]] - People who leave prints, slip in the wrong shoes and are heard (0.51)
 - [[file:guides/fire-and-smoke.org][Fire and smoke]] - From a candle to a house that burns down (0.54)
 - [[file:guides/build-a-firearm.org][A gun of your own]] - Numbers, a model, and names that join them (0.52)
+- [[file:guides/boots-net.org][Feet, guns, fire and smoke in multiplayer]] - A host with guests, a rollback session, and a server that judges bullets by their flight (0.56)
 - [[file:guides/shooting-range.org][A shooting range]] - Somebody with a gun, a wall, and what of it to leave out (0.52)
 - [[file:guides/implementing-saveable.org][Implementing Saveable]] - Save/load support
 - [[file:guides/template-best-practices.org][Template Best Practices]] - Coordinate spaces, async resize, common pitfalls

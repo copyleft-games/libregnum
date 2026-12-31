@@ -24,6 +24,7 @@
 #include "../world3d/components/lrg-light-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
+#include "../core/lrg-detmath-private.h"
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-destruction-world.h"
 #include "../core/lrg-math3d.h"
@@ -341,7 +342,7 @@ meet_panel (LrgFailureComponent *panel,
 		if (!make_unit (side))
 			memcpy (side, hit->normal, sizeof side);
 		for (k = 0; k < 3; k++)
-			d[k] = (gfloat) cos (mark.turn) * d[k] + (gfloat) sin (mark.turn) * side[k];
+			d[k] = (gfloat) lrg_det_cos (mark.turn) * d[k] + (gfloat) lrg_det_sin (mark.turn) * side[k];
 		if (!make_unit (d) || d[0] * hit->normal[0] + d[1] * hit->normal[1] + d[2] * hit->normal[2] <= 0.0f)
 			memcpy (d, hit->normal, sizeof side);
 		for (k = 0; k < 3; k++)
@@ -888,7 +889,7 @@ let_fly (LrgAirGunComponent  *self,
 		if (!make_unit (d))
 			break;
 		/* until it is too slow, were it to fly nose first */
-		shot.left = MIN (shot.left, shot.reach * log (shot.flight.load.speed / SLOWEST));
+		shot.left = MIN (shot.left, shot.reach * lrg_det_log (shot.flight.load.speed / SLOWEST));
 		if (!(shot.left > 1e-3))
 		{
 			flown = TRUE;
@@ -964,7 +965,7 @@ let_fly (LrgAirGunComponent  *self,
 				if (load.speed != before.speed || load.mass != before.mass)
 				{
 					/* deep: what it lost says that, by the ram pressure of flesh on its nose */
-					const gdouble deep = MIN (through, 2.0 * before.mass / (1060.0 * 0.35 * 0.25 * G_PI * before.diameter * before.diameter) * log (MAX (before.speed / MAX (load.speed, 1.0), 1.0 + 1e-6)));
+					const gdouble deep = MIN (through, 2.0 * before.mass / (1060.0 * 0.35 * 0.25 * G_PI * before.diameter * before.diameter) * lrg_det_log (MAX (before.speed / MAX (load.speed, 1.0), 1.0 + 1e-6)));
 
 					take_parts (&shot.flight, &load);
 					_lrg_flight_set_shape (&shot.flight, load.mass, load.diameter, load.length);
@@ -1045,7 +1046,7 @@ let_fly (LrgAirGunComponent  *self,
 			under = MIN (under, 50.0);
 			for (k = 0; k < 3; k++)
 				shot.from[k] = point[k] + d[k] * (gfloat) MAX (under - 1e-3, 0.0);
-			load.speed *= exp (-0.5 * density * WATER_DRAG * lrg_flight_get_shown (&shot.flight) / load.mass * under);
+			load.speed *= lrg_det_exp (-0.5 * density * WATER_DRAG * lrg_flight_get_shown (&shot.flight) / load.mass * under);
 			if (!met || !(load.speed > SLOWEST))
 				break;
 			leave (&shot, &load, point, up, before.speed, NULL, density, rules);
@@ -2195,10 +2196,10 @@ shoot (LrgAirGunComponent *self,
 
 		for (k = 0; k < 3; k++)
 		{
-			d[k] = ahead[k] + (gfloat) (tan (r) * cos (a)) * right[k] + (gfloat) (tan (r) * sin (a)) * up[k];
+			d[k] = ahead[k] + (gfloat) (lrg_det_tan (r) * lrg_det_cos (a)) * right[k] + (gfloat) (lrg_det_tan (r) * lrg_det_sin (a)) * up[k];
 			/* where the barrel looks beside the line of the muzzle */
 			if (self->round != NULL)
-				d[k] += (gfloat) tan (self->round->up) * up[k] - (gfloat) tan (self->round->left) * right[k];
+				d[k] += (gfloat) lrg_det_tan (self->round->up) * up[k] - (gfloat) lrg_det_tan (self->round->left) * right[k];
 		}
 		if (!make_unit (d))
 			return;      /* scaled to nothing: it points nowhere */

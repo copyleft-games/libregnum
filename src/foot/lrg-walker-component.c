@@ -634,7 +634,7 @@ read_entity (LrgEntity3D *entity,
 	at[0] = (gdouble) m[12];
 	at[1] = (gdouble) m[13];
 	at[2] = (gdouble) m[14];
-	*turn = atan2 ((gdouble) -m[2], (gdouble) m[0]);
+	*turn = lrg_det_atan2 ((gdouble) -m[2], (gdouble) m[0]);
 }
 
 /* from the ground to the hip */
