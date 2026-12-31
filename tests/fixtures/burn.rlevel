@@ -1,0 +1,13 @@
+# burn.rlevel - tests/test-scripting-burn.c: a fire, and hay beside it that does not burn yet
+type: level
+name: burn
+default_view: 3d
+nodes:
+  - name: Fire
+    transform: {location: [0, 0.2, 0]}
+    components:
+      - {type: flame3d, props: {material: pine, watts: 500000, radius: 0.4}}
+  - name: Hay
+    transform: {location: [1.6, 0.2, 0]}
+    components:
+      - {type: flame3d, props: {material: straw, watts: 300000, radius: 0.4, lit: false, catches: true, growth: 20, mass: 5}}

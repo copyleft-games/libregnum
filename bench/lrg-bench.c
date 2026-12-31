@@ -3866,6 +3866,62 @@ firearm_bullets_setup (void)
 }
 
 /* --------------------------------------------------------------------------
+ * fire (0.54), the part that decides, one step of 1/60 s a frame; no graphics card.
+ *   fire-things       fifty things in a field, one of them burns
+ *   fire-room         three things in a room with layers, a minute after the first was lit
+ * -------------------------------------------------------------------------- */
+
+static gpointer
+fire_things_setup (void)
+{
+	g_autoptr(GString) text = g_string_new ("type: level\nname: fires\nnodes:\n");
+	PowerBenchState   *st;
+	guint              i;
+
+	g_string_append (text, vehicle_floor);
+	for (i = 0; i < 50; i++)
+		g_string_append_printf (text, "  - name: F%u\n    transform: {location: [%u, 0.3, %u]}\n    components:\n"
+		                              "      - {type: flame3d, props: {material: pine, watts: 100000, radius: 0.3, lit: %s, catches: true, growth: 100, mass: 20}}\n",
+		                        i, 2u * (i % 10u), 2u * (i / 10u), i == 25 ? "true" : "false");
+	st = power_bench_load (text->str);
+	(void) lrg_world3d_ensure_physics (st->world);
+	for (i = 0; i < 600; i++)
+		power_idle_frame (st, i);
+	return st;
+}
+
+static gpointer
+fire_room_setup (void)
+{
+	static const gdouble walls[6][6] = {
+		{ -2.2, -0.2, -2.2, 2.2, 0.0, 2.2 }, { -2.2, 2.4, -2.2, 2.2, 2.6, 2.2 }, { -2.2, 0.0, -2.2, -2.0, 2.4, 2.2 },
+		{ 2.0, 0.0, -2.2, 2.2, 2.4, 1.0 }, { -2.0, 0.0, -2.2, 2.0, 2.4, -2.0 }, { -2.0, 0.0, 2.0, 2.0, 2.4, 2.2 }
+	};
+	g_autoptr(GString) text = g_string_new ("type: level\nname: fires\nmaterials: {flames: true}\nnodes:\n  - name: Wind\n    transform: {location: [0, -1, 0]}\n    components:\n"
+	                                        "      - {type: air-flow3d, props: {size-x: 8, size-y: 6, size-z: 8, cell: 0.2, layers: true}}\n");
+	PowerBenchState   *st;
+	guint              i;
+
+	for (i = 0; i < 6; i++)
+	{
+		const gdouble *w = walls[i];
+
+		g_string_append_printf (text, "  - name: W%u\n    transform: {location: [%.3f, %.3f, %.3f]}\n    visual: {kind: primitive, primitive: cube, params: {size_x: %.3f, size_y: %.3f, size_z: %.3f}}\n"
+		                              "    components:\n      - {type: air-surface3d, props: {material: concrete}}\n",
+		                        i, 0.5 * (w[0] + w[3]), 0.5 * (w[1] + w[4]), 0.5 * (w[2] + w[5]), w[3] - w[0], w[4] - w[1], w[5] - w[2]);
+	}
+	for (i = 0; i < 3; i++)
+		g_string_append_printf (text, "  - name: F%u\n    transform: {location: [%g, 0.4, 0]}\n    components:\n"
+		                              "      - {type: flame3d, props: {material: pine, watts: 500000, radius: 0.4, lit: %s, catches: true, growth: 60, mass: 200}}\n",
+		                        i, -1.4 + 1.4 * i, i == 0 ? "true" : "false");
+	st = power_bench_load (text->str);
+	(void) lrg_world3d_ensure_physics (st->world);
+	for (i = 0; i < 3600; i++)
+		power_idle_frame (st, i);
+	return st;
+}
+
+/* --------------------------------------------------------------------------
  * vehicles: a level with motor vehicles (0.46 to 0.50), one step of 1/60 s a frame.
  * All of them drive the same oval, and all systems are on.
  *   vehicle-none      the level without a car: take it off the others
@@ -4794,6 +4850,10 @@ static const BenchScenario scenarios[] = {
 	  firearm_rate_setup, firearm_frame, firearm_teardown },
 	{ "firearm-bullets", "a hundred rifle bullets in the air, one step a frame",
 	  firearm_bullets_setup, firearm_frame, firearm_teardown },
+	{ "fire-things", "fifty things of which some burn, one step a frame",
+	  fire_things_setup, power_idle_frame, power_teardown },
+	{ "fire-room", "a room that burns, with layers of smoke, one step a frame",
+	  fire_room_setup, power_idle_frame, power_teardown },
 	{ "ground-redraw", "the ground four wheels pressed down in a frame, sent to the GPU",
 	  ground_redraw_setup, ground_redraw_frame, ground_redraw_teardown },
 	{ "music-ogg", "3 ms frames, a streamed Vorbis track (LrgMusicTrack)",

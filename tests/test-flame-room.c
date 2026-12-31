@@ -11,6 +11,7 @@
 #include <string.h>
 #include <glib/gstdio.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 #define DT (1.0f / 60.0f)
 
@@ -173,19 +174,26 @@ static void
 test_flashover (void)
 {
 	Room    room;
-	gdouble at_20 = 0.0, caught = 0.0;
+	gdouble at_20 = 0.0, caught = 0.0, hot = 0.0;
 	guint   i;
 
 	make_room (&room, TRUE, "on", 45.0);
 	for (i = 0; i < 15; i++)
 	{
 		gdouble flux;
+		guint   k;
 
-		run (&room, 10.0);
+		for (k = 0; k < 20; k++)
+		{
+			run (&room, 0.5);
+			(void) lrg_flame_component_get_heat (room.chair, &flux, NULL, NULL);
+			if (at_20 == 0.0 && flux > 20e3)
+			{
+				at_20 = lrg_world3d_get_fixed_time (room.world);
+				hot = (gdouble) air_at (&room, 2.3f).temperature - 273.15;
+			}
+		}
 		say (&room);
-		(void) lrg_flame_component_get_heat (room.chair, &flux, NULL, NULL);
-		if (at_20 == 0.0 && flux > 20e3)
-			at_20 = lrg_world3d_get_fixed_time (room.world);
 		if (caught == 0.0 && room.caught > 0)
 			caught = lrg_world3d_get_fixed_time (room.world);
 		if (i == 5)
@@ -197,6 +205,7 @@ test_flashover (void)
 		}
 	}
 	g_test_message ("20 kW/m2 at %.0f s, the first caught by %.0f, window at %.0f", at_20, caught, room.broke);
+	physics_check ("fire", "under the ceiling when 20 kW/m2 reach the furniture", "500 to 700 C in tests of rooms (Drysdale, quoted)", "C", 600.0, hot, 100.0);
 	g_assert_cmpfloat (at_20, >, 60.0);
 	g_assert_cmpfloat (at_20, <, 130.0);
 	g_assert_cmpfloat (caught, >, 0.0);
@@ -379,16 +388,18 @@ test_burn (void)
 
 	g_assert_true (lrg_burn_spec_init (&spec, lrg_substance_library_get (lrg_substance_library_get_default (), "acrylic", NULL), 1e5, 0.0));
 	/* within a quarter of what Tewarson measured for acrylic and polyethylene */
-	g_assert_cmpfloat_with_epsilon (spec.response, 274e3, 70e3);
+	physics_check ("fire", "how slowly acrylic catches fire (TRP)", "Tewarson, SFPE Handbook (quoted)", "kW s^1/2/m2", 274.0, 1e-3 * spec.response, 70.0);
 	g_assert_true (isinf (lrg_burn_spec_get_ignition_time (&spec, 5e3)));
 	/* cone calorimeter, 50 kW/m2: some 30 to 40 s (quoted) */
 	g_assert_cmpfloat (lrg_burn_spec_get_ignition_time (&spec, 50e3), >, 20.0);
 	g_assert_cmpfloat (lrg_burn_spec_get_ignition_time (&spec, 50e3), <, 50.0);
 	g_assert_true (lrg_burn_spec_init (&spec, lrg_substance_library_get (lrg_substance_library_get_default (), "polyethylene", NULL), 1e5, 0.0));
-	g_assert_cmpfloat_with_epsilon (spec.response, 454e3, 115e3);
+	physics_check ("fire", "how slowly polyethylene catches fire (TRP)", "Tewarson, SFPE Handbook (quoted)", "kW s^1/2/m2", 454.0, 1e-3 * spec.response, 115.0);
 	g_assert_false (lrg_burn_spec_init (&spec, lrg_substance_library_get (lrg_substance_library_get_default (), "granite", NULL), 1e5, 0.0));
 
 	/* steps reach what the formula says */
+	g_assert_true (lrg_burn_spec_init (&spec, lrg_substance_library_get (lrg_substance_library_get_default (), "pine", NULL), 1e5, 0.0));
+	physics_check ("fire", "how slowly pine catches fire (TRP)", "Tewarson, SFPE Handbook, for fir (quoted)", "kW s^1/2/m2", 138.0, 1e-3 * spec.response, 35.0);
 	g_assert_true (lrg_burn_spec_init (&spec, NULL, 1e5, 0.0));
 	lrg_burn_state_init (&state, FALSE);
 	g_assert_cmpfloat (lrg_burn_want (&state, &spec, 30e3), ==, 0.0);

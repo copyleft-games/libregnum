@@ -26,6 +26,7 @@ A game that has no graphics card, a server, a replay: the first half is all ther
 - [[file:rooms.org][Rooms and air]]: oxygen, flashover, backdraft, windows, =LrgOpenAir=
 - [[file:shimmer.org][Shimmer]]: =shimmer3d=
 - [[file:systems.org][What can be switched off]]: two switches, and what takes their place
+- [[file:scripting.org][Scripts]]: the same from Python, JavaScript and Lua
 - [[file:../../guides/fire-and-smoke.org][Guide]]: from a candle to a house
 - Examples: [[file:../../examples/campfire.org][campfire]], [[file:../../examples/house-fire.org][house-fire]]
 
