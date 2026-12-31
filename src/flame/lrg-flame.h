@@ -292,6 +292,24 @@ void lrg_flame_set_wind (LrgFlame     *self,
                          const gfloat *velocity);
 
 /**
+ * lrg_flame_clear:
+ * @self: an #LrgFlame
+ * @point: (array fixed-size=3): the middle of it
+ * @radius: m that are free of smoke in the end
+ * @seconds: until then
+ *
+ * What smokes is thrown aside: the air within is clear, and what was there lies in a shell round it.
+ * The wind and what still smokes close it again.
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_flame_clear (LrgFlame     *self,
+                      const gfloat *point,
+                      gfloat        radius,
+                      gfloat        seconds);
+
+/**
  * lrg_flame_push:
  * @self: an #LrgFlame
  * @point: (array fixed-size=3): the middle of it

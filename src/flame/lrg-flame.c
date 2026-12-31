@@ -49,6 +49,7 @@ enum
 	P_LAYERS,
 	P_READ,
 	P_SHIFT,
+	P_CLEAR,
 	N_PROGRAMS
 };
 
@@ -648,6 +649,26 @@ static const gchar *shift_source =
 	"	imageStore (o_a, c, in_ ? texelFetch (u_s, from, 0) : new_);\n"
 	"}\n";
 
+/* A blast throws the smoke outwards: each shell goes to where as much air lies within it as before
+ * and the hole besides, so none is lost.  The hole is no ball but ragged, as they are. */
+static const gchar *clear_source =
+	HEAD S_MAP K_MAP OUT16
+	"uniform vec4 u_hole;\n"         /* cells: its middle, and how wide it is now */
+	"uniform float u_was;\n"         /* and was */
+	"void main () {\n" CELL
+	"	vec4 now = texelFetch (u_s, c, 0);\n"
+	"	vec3 d = vec3 (c) + 0.5 - u_hole.xyz;\n"
+	"	float r = max (length (d), 1e-3);\n"
+	"	vec3 n = d / r * 2.3;\n"
+	"	float rough = 1.0 + 0.16 * sin (n.x * 1.9 + 1.0) * sin (n.y * 2.3 + 2.0) + 0.13 * sin (n.z * 3.7 + n.x * 2.1) + 0.07 * sin (n.y * 7.1 + n.z * 5.3) * sin (n.x * 6.1);\n"
+	"	float old = u_was * rough, wide = u_hole.w * rough;\n"
+	"	float cube = r * r * r - wide * wide * wide + old * old * old;\n"
+	"	vec4 from = vec4 (0.0, 0.0, 1.0, 0.0);\n"
+	"	if (cube > 0.0 && texelFetch (u_solid, c, 0).x < 0.5) from = texture (u_s, (u_hole.xyz + d / r * pow (cube, 1.0 / 3.0)) / vec3 (u_n));\n"
+	/* the heat stays: that is what lrg_flame_push() is for */
+	"	imageStore (o_a, c, ring (c) ? now : vec4 (now.x, from.yzw));\n"
+	"}\n";
+
 /* ==========================================================================
  * The box
  * ========================================================================== */
@@ -723,6 +744,7 @@ _lrg_flame_programs_ref (LrgGpuCompute  *compute,
 	source[P_LAYERS] = layers_source;
 	source[P_READ] = read_source;
 	source[P_SHIFT] = shift_source;
+	source[P_CLEAR] = clear_source;
 	self = g_new0 (FlamePrograms, 1);
 	self->refs = 1;
 	self->compute = g_object_ref (compute);
@@ -980,6 +1002,25 @@ lrg_flame_set_wind (LrgFlame     *self,
 	g_return_if_fail (velocity != NULL);
 	for (k = 0; k < 3; k++)
 		self->wind[k] = isfinite (velocity[k]) ? CLAMP (velocity[k], -60.0f, 60.0f) : 0.0f;
+}
+
+void
+lrg_flame_clear (LrgFlame     *self,
+                 const gfloat *point,
+                 gfloat        radius,
+                 gfloat        seconds)
+{
+	FlameHole one;
+
+	g_return_if_fail (LRG_IS_FLAME (self));
+	g_return_if_fail (point != NULL);
+	if (!(radius > 0.0f) || !isfinite (radius + point[0] + point[1] + point[2]) || !(seconds >= 0.0f) || !isfinite (seconds) || self->holes->len >= 16u)
+		return;
+	memcpy (one.point, point, sizeof one.point);
+	one.radius = radius;
+	one.lasts = MAX (seconds, 1e-3f);
+	one.age = 0.0f;
+	g_array_append_val (self->holes, one);
 }
 
 void
@@ -1417,6 +1458,36 @@ begin_fields (LrgFlame *self)
 }
 
 static void
+clear_holes (LrgFlame *self,
+             gfloat    dt)
+{
+	LrgGpuProgram *program = self->program[P_CLEAR];
+	guint          i, k;
+
+	for (i = self->holes->len; i-- > 0u;)
+	{
+		FlameHole   *hole = &g_array_index (self->holes, FlameHole, i);
+		const gfloat was = hole->age / hole->lasts, now = MIN (hole->age + dt, hole->lasts) / hole->lasts;
+		gfloat       at[4];
+
+		for (k = 0; k < 3; k++)
+			at[k] = (hole->point[k] - self->corner[k]) / self->h;
+		/* a blast is fast at first: its front goes by the root of the time */
+		at[3] = hole->radius / self->h * sqrtf (now);
+		lrg_gpu_program_set_floats (program, "u_hole", at, 4);
+		lrg_gpu_program_set_float (program, "u_was", hole->radius / self->h * sqrtf (was));
+		lrg_gpu_texture3d_bind_sampler (self->s, 2);
+		lrg_gpu_texture3d_bind_sampler (self->solid, 5);
+		lrg_gpu_texture3d_bind_image (self->q, 0, TRUE);
+		run (self, P_CLEAR);
+		swap (&self->s, &self->q);
+		hole->age += dt;
+		if (hole->age >= hole->lasts)
+			g_array_remove_index (self->holes, i);
+	}
+}
+
+static void
 step_once (LrgFlame *self,
            gfloat    dt,
            guint     n_burners,
@@ -1438,6 +1509,7 @@ step_once (LrgFlame *self,
 		self->wind_was[k] = self->wind[k];
 	}
 
+	clear_holes (self, dt);
 	/* the gas goes along with the flow */
 	lrg_gpu_texture3d_bind_sampler (self->v, 0);
 	lrg_gpu_texture3d_bind_sampler (self->s, 2);
@@ -1655,6 +1727,7 @@ lrg_flame_finalize (GObject *object)
 	g_array_unref (self->solids);
 	g_free (self->shut);
 	g_array_unref (self->pushes);
+	g_array_unref (self->holes);
 	g_array_unref (self->threads);
 	G_OBJECT_CLASS (lrg_flame_parent_class)->finalize (object);
 }
@@ -1671,6 +1744,7 @@ lrg_flame_init (LrgFlame *self)
 	self->burners = g_array_new (FALSE, FALSE, sizeof (FlameBurner));
 	self->solids = g_array_new (FALSE, FALSE, sizeof (FlameSolid));
 	self->pushes = g_array_new (FALSE, FALSE, sizeof (FlamePush));
+	self->holes = g_array_new (FALSE, FALSE, sizeof (FlameHole));
 	self->threads = _lrg_smoke_threads_new ();
 	lrg_flame_fuel_init (&self->fuel, LRG_FLAME_KIND_WOOD);
 	self->brightness = 1.0f;

@@ -210,6 +210,7 @@ nodes:
   - name: WellHead
     transform: {location: [0, 0, 0]}
     visual: {kind: mesh_asset, asset: explosives/well-head.mesh.yaml, material: explosives/rusty-steel.rmat}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.28, 1.2, 0.28]}]}
   - name: HandWheel
     transform: {location: [0.80, 0.66, 0], rotation: [0, 0, 1.5708]}
     visual: {kind: mesh_asset, asset: explosives/hand-wheel.mesh.yaml, material: explosives/valve-red.rmat}
@@ -241,7 +242,7 @@ nodes:
         turn: float = math.atan2(x, z)
         out += (f"  - name: Cannon{i}\n    transform: {{location: [{x}, 0.70, {z}], rotation: [0, {turn:.4f}, 0]}}\n"
                 "    visual: {kind: mesh_asset, asset: explosives/water-cannon.mesh.yaml, material: explosives/valve-red.rmat}\n"
-                f"    children:\n      - name: Nozzle{i}\n        transform: {{location: [0, 0.0, -0.58], rotation: [0.16, 0, 0]}}\n        components:\n"
+                f"    children:\n      - name: Nozzle{i}\n        transform: {{location: [0, 0.0, -0.58], rotation: [0.115, 0, 0]}}\n        components:\n"
                 "          - {type: sprayer3d, props: {preset: hose, rate: 10, left: -1, speed: 24, reach: 22, spread: 1.6, on: false}}\n")
     out += "  - name: SmallCharge\n    transform: {location: [-4.5, 0.35, 1.5]}\n    components:\n      - {type: air-charge3d, props: {mass: 6, on-ground: true, walls: 0, echo: 0.8}}\n"
     return level("oil-well", "A well that blows out, burns, and is blown out, for examples/oil-well.c.", env, out)
