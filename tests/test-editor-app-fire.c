@@ -315,7 +315,7 @@ test_yard (EditorAppFixture *f,
            gconstpointer     data)
 {
 	g_autoptr(JsonNode)  out = NULL, again = NULL, stopped = NULL;
-	g_autofree gchar    *before = NULL, *after = NULL;
+	g_autofree gchar    *before = NULL, *after = NULL, *text = NULL;
 	JsonObject          *pyre, *bale;
 
 	(void) data;
@@ -325,7 +325,8 @@ test_yard (EditorAppFixture *f,
 	out = run_fire (f, "{'seconds':120,'every':12}");
 	pyre = called (out, "fires", "Pyre");
 	bale = called (out, "fires", "BaleFire");
-	g_test_message ("%s", json_to_string (out, FALSE));
+	text = json_to_string (out, FALSE);
+	g_test_message ("%s", text);
 	g_assert_cmpfloat (number (out, "seconds"), ==, 120.0);
 	g_assert_cmpuint (json_array_get_length (json_object_get_array_member (json_node_get_object (out), "samples")), ==, 11);
 	g_assert_cmpfloat (json_object_get_double_member (pyre, "caught"), ==, 0.0);
@@ -344,6 +345,16 @@ test_yard (EditorAppFixture *f,
 	json_object_remove_member (json_node_get_object (out), "took");
 	json_object_remove_member (json_node_get_object (again), "took");
 	g_assert_true (json_node_equal (out, again));
+	/* also while the same level plays in the editor */
+	{
+		g_autoptr(JsonNode) beside = NULL;
+
+		efx_ipc_ok (f, "{'id':20,'method':'play.start'}");
+		beside = run_fire (f, "{'seconds':120,'every':12}");
+		efx_ipc_ok (f, "{'id':21,'method':'play.stop'}");
+		json_object_remove_member (json_node_get_object (beside), "took");
+		g_assert_true (json_node_equal (out, beside));
+	}
 
 	/* one at a time, and it can be stopped */
 	efx_ipc_ok (f, "{'id':3,'method':'fire.run','params':{'light':'Bale','seconds':1800}}");
