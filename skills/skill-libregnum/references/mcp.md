@@ -127,6 +127,8 @@ Terrain: terrain_get (ro), terrain_brush, terrain_stroke, terrain_sample (ro), t
 Air (0.36): air_info (ro), air_materials (ro), air_material, air_breathe, air_items (ro), air_create, air_presets (ro), air_preset, air_sounds (ro), air_heads (ro, 0.41), air_bake *, air_show, air_slice. Start with `air_info`: its findings say what is wrong. See `references/air.md`.
 Power (0.42): power_info (ro), power_items (ro), power_create, power_connect, power_cable (ro), power_presets (ro), power_preset, power_read (ro), power_switch, power_show. After each change ask `power_info`: its findings say what is wrong. See `references/electric.md`.
 
+Firearms (0.52): firearm_list (ro), firearm_info (ro), firearm_fire (ro: a series on paper), firearm_give, firearm_problems (ro).
+
 On foot (0.51): foot_list (ro), foot_info (ro), foot_wear, foot_problems (ro).
 
 Vehicles (0.46): vehicle_list (ro), vehicle_info (ro), vehicle_create, vehicle_problems (ro), vehicle_systems, vehicle_state (ro), vehicle_drive, vehicle_fault (0.48), vehicle_presets (ro), vehicle_preset, vehicle_show. After each change ask `vehicle_problems`. See `references/vehicles.md`.

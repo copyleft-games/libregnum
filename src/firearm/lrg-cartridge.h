@@ -112,6 +112,7 @@ typedef struct _LrgCartridgeSpec LrgCartridgeSpec;
  * @speed: m/s out of that
  * @barrel: m, how long that is, from the breech face to the muzzle
  * @grip: Pa that it takes to press the bullet into the barrel
+ * @varies: how much the charge differs from one to the next: the standard deviation, by it
  *
  * One cartridge, by published numbers.  @gas is what sets recoil, flash and heat; it is
  * fitted to those numbers like the rest, and nothing to load a cartridge by.
@@ -134,6 +135,7 @@ struct _LrgCartridgeSpec
 	gdouble         speed;
 	gdouble         barrel;
 	gdouble         grip;
+	gdouble         varies;
 };
 
 /**

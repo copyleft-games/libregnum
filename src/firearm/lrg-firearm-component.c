@@ -446,6 +446,14 @@ ensure_firearm (LrgFirearmComponent *self)
 		g_clear_object (&self->firearm);
 		return FALSE;
 	}
+	{
+		/* two guns of a level differ, and the same level is the same each time */
+		LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+		const gchar *called = entity != NULL ? lrg_entity3d_get_name (entity) : NULL;
+
+		lrg_action_set_seed (self->action, called != NULL ? g_str_hash (called) : 0u);
+		lrg_action_load (self->action, NULL, parts.capacity);
+	}
 	if (self->chambered && parts.kind != LRG_ACTION_KIND_REVOLVER)
 	{
 		/* somebody has done that before the level began */

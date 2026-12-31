@@ -4141,6 +4141,15 @@ static const M67Verb m67_vehicle_verbs[] = {
 	{ "show", "vehicle.show", { "page", NULL }, NULL, { NULL }, FALSE },
 };
 
+/* firearm list|info|fire|give|problems (0.52; the firearm.* methods of lrg-editor-firearm.c) */
+static const M67Verb m67_firearm_verbs[] = {
+	{ "list", "firearm.list", { NULL }, NULL, { NULL }, FALSE },
+	{ "info", "firearm.info", { "node", NULL }, NULL, { NULL }, TRUE },
+	{ "fire", "firearm.fire", { "node", NULL }, NULL, { NULL }, TRUE },
+	{ "give", "firearm.give", { "firearm", NULL }, NULL, { NULL }, TRUE },
+	{ "problems", "firearm.problems", { "node", NULL }, NULL, { NULL }, TRUE },
+};
+
 /* foot list|info|wear|problems (0.51; the foot.* methods of lrg-editor-foot.c) */
 static const M67Verb m67_foot_verbs[] = {
 	{ "list", "foot.list", { NULL }, NULL, { NULL }, FALSE },
@@ -4314,6 +4323,7 @@ static const struct
 	{ "power", m67_power_verbs, G_N_ELEMENTS (m67_power_verbs) },
 	{ "life", m67_life_verbs, G_N_ELEMENTS (m67_life_verbs) },
 	{ "vehicle", m67_vehicle_verbs, G_N_ELEMENTS (m67_vehicle_verbs) },
+	{ "firearm", m67_firearm_verbs, G_N_ELEMENTS (m67_firearm_verbs) },
 	{ "foot", m67_foot_verbs, G_N_ELEMENTS (m67_foot_verbs) },
 	{ "ground", m67_ground_verbs, G_N_ELEMENTS (m67_ground_verbs) },
 	{ "substance", m67_substance_verbs, G_N_ELEMENTS (m67_substance_verbs) },

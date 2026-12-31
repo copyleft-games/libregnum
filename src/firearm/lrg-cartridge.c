@@ -108,16 +108,17 @@ lrg_cartridge_spec_init (LrgCartridgeSpec *spec,
 {
 	/* Sizes, pressures and speeds as C.I.P., SAAMI and the armies publish them, pressures a
 	 * little below the highest that is allowed, as cartridges are made; room and gas are
-	 * fitted to them. */
+	 * fitted to them.  How much charges vary is a guess after the deviations of speeds that
+	 * chronographs show for ammunition of factories, some 3 to 6 m/s. */
 	static const LrgCartridgeSpec known[] = {
-		/* bore bullet pellets seated case: length width mass rim | room gas pressure speed barrel grip */
-		{ 9.02e-3, 7.45e-3, 1, 5.5e-3, 19.15e-3, 9.9e-3, 4.0e-3, LRG_CARTRIDGE_RIM_NONE, 0.57e-6, 0.40e-3, 220e6, 370.0, 0.105, 18e6 },
-		{ 11.48e-3, 14.9e-3, 1, 7.0e-3, 22.8e-3, 12.0e-3, 5.7e-3, LRG_CARTRIDGE_RIM_NONE, 0.93e-6, 0.33e-3, 125e6, 255.0, 0.127, 8e6 },
-		{ 9.07e-3, 10.2e-3, 1, 8.5e-3, 32.8e-3, 9.6e-3, 5.1e-3, LRG_CARTRIDGE_RIM_WIDE, 1.05e-6, 0.95e-3, 235e6, 378.0, 0.125, 18e6 },
-		{ 5.69e-3, 4.0e-3, 1, 5.0e-3, 44.7e-3, 9.55e-3, 6.1e-3, LRG_CARTRIDGE_RIM_NONE, 1.75e-6, 1.70e-3, 370e6, 930.0, 0.508, 35e6 },
-		{ 7.82e-3, 9.5e-3, 1, 7.5e-3, 51.2e-3, 11.9e-3, 11.0e-3, LRG_CARTRIDGE_RIM_NONE, 3.25e-6, 2.95e-3, 360e6, 840.0, 0.600, 35e6 },
-		{ 18.5e-3, 34.0e-3, 9, 45.0e-3, 70.0e-3, 20.6e-3, 7.5e-3, LRG_CARTRIDGE_RIM_WIDE, 3.40e-6, 1.85e-3, 72e6, 400.0, 0.470, 3e6 },
-		{ 12.95e-3, 42.8e-3, 1, 15.0e-3, 99.3e-3, 20.4e-3, 55.0e-3, LRG_CARTRIDGE_RIM_NONE, 17.5e-6, 15.2e-3, 370e6, 887.0, 1.140, 35e6 },
+		/* bore bullet pellets seated case: length width mass rim | room gas pressure speed barrel grip varies */
+		{ 9.02e-3, 7.45e-3, 1, 5.5e-3, 19.15e-3, 9.9e-3, 4.0e-3, LRG_CARTRIDGE_RIM_NONE, 0.57e-6, 0.40e-3, 220e6, 370.0, 0.105, 18e6, 0.012 },
+		{ 11.48e-3, 14.9e-3, 1, 7.0e-3, 22.8e-3, 12.0e-3, 5.7e-3, LRG_CARTRIDGE_RIM_NONE, 0.93e-6, 0.33e-3, 125e6, 255.0, 0.127, 8e6, 0.012 },
+		{ 9.07e-3, 10.2e-3, 1, 8.5e-3, 32.8e-3, 9.6e-3, 5.1e-3, LRG_CARTRIDGE_RIM_WIDE, 1.05e-6, 0.95e-3, 235e6, 378.0, 0.125, 18e6, 0.012 },
+		{ 5.69e-3, 4.0e-3, 1, 5.0e-3, 44.7e-3, 9.55e-3, 6.1e-3, LRG_CARTRIDGE_RIM_NONE, 1.75e-6, 1.70e-3, 370e6, 930.0, 0.508, 35e6, 0.012 },
+		{ 7.82e-3, 9.5e-3, 1, 7.5e-3, 51.2e-3, 11.9e-3, 11.0e-3, LRG_CARTRIDGE_RIM_NONE, 3.25e-6, 2.95e-3, 360e6, 840.0, 0.600, 35e6, 0.012 },
+		{ 18.5e-3, 34.0e-3, 9, 45.0e-3, 70.0e-3, 20.6e-3, 7.5e-3, LRG_CARTRIDGE_RIM_WIDE, 3.40e-6, 1.85e-3, 72e6, 400.0, 0.470, 3e6, 0.012 },
+		{ 12.95e-3, 42.8e-3, 1, 15.0e-3, 99.3e-3, 20.4e-3, 55.0e-3, LRG_CARTRIDGE_RIM_NONE, 17.5e-6, 15.2e-3, 370e6, 887.0, 1.140, 35e6, 0.012 },
 	};
 
 	g_return_if_fail (spec != NULL);
@@ -137,7 +138,8 @@ static const struct { const gchar *name; gsize offset; gdouble least; gdouble mo
 	{ "pressure", G_STRUCT_OFFSET (LrgCartridgeSpec, pressure), 1e6, 700e6 },
 	{ "speed", G_STRUCT_OFFSET (LrgCartridgeSpec, speed), 30.0, 2000.0 },
 	{ "barrel", G_STRUCT_OFFSET (LrgCartridgeSpec, barrel), 0.02, 5.0 },
-	{ "grip", G_STRUCT_OFFSET (LrgCartridgeSpec, grip), 0.0, 100e6 }
+	{ "grip", G_STRUCT_OFFSET (LrgCartridgeSpec, grip), 0.0, 100e6 },
+	{ "varies", G_STRUCT_OFFSET (LrgCartridgeSpec, varies), 0.0, 0.2 }
 };
 
 gboolean

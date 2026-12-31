@@ -73,6 +73,7 @@ pressure: 150.0e+6
 | =speed= | m/s | 30 to 2000 | out of that |
 | =barrel= | m | 0.02 to 5 | from the breech face to the muzzle, of that |
 | =grip= | Pa | 0 to 1e8 | that press the bullet into the rifling |
+| =varies= | | 0 to 0.2 | the standard deviation of the charge from one to the next, by the charge; 0.012 when left out |
 
 Errors are =LRG_FIREARM_ERROR_FILE= with file and key, and =LRG_FIREARM_ERROR_SPEC= for a cartridge that cannot be.
 

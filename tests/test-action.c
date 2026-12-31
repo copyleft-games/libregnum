@@ -363,6 +363,59 @@ test_specs (void)
 	g_assert_cmpuint (LRG_TYPE_ACTION_HAND, !=, LRG_TYPE_ACTION_EVENT);
 }
 
+/* Cartridges differ a little; one seed gives the same ones, and a saved action goes on with
+ * those that would have come. */
+static void
+test_varies (void)
+{
+	g_autoptr(LrgAction) one = NULL, other = NULL, third = NULL;
+	LrgAction           *all[3];
+	LrgCartridgeSpec     round;
+	LrgActionSpec        parts;
+	g_autoptr(LrgCartridge) cartridge = NULL;
+	gdouble              speeds[3][40];
+	gdouble              mean = 0.0, squares = 0.0;
+	guint                i, k;
+
+	lrg_cartridge_spec_init (&round, LRG_CARTRIDGE_KIND_45_ACP);
+	cartridge = lrg_cartridge_new (&round, NULL);
+	lrg_action_spec_init (&parts, LRG_ACTION_KIND_RECOIL);
+	parts.capacity = 40;
+	for (k = 0; k < 3u; k++)
+	{
+		all[k] = lrg_action_new (&parts, cartridge, NULL);
+		lrg_action_set_seed (all[k], k < 2u ? 5u : 6u);
+		lrg_action_load (all[k], NULL, 40);
+		(void) lrg_action_do (all[k], LRG_ACTION_HAND_RACK);
+		for (i = 0; i < 4u; i++)
+			(void) lrg_action_step (all[k], 0.5);
+		for (i = 0; i < 40u; i++)
+		{
+			LrgInteriorShot shot;
+
+			lrg_action_set_trigger (all[k], TRUE);
+			(void) lrg_action_step (all[k], 0.2);
+			lrg_action_set_trigger (all[k], FALSE);
+			(void) lrg_action_step (all[k], 0.2);
+			g_assert_true (lrg_action_get_shot (all[k], &shot));
+			speeds[k][i] = shot.speed;
+		}
+	}
+	one = all[0];
+	other = all[1];
+	third = all[2];
+	g_assert_cmpmem (speeds[0], sizeof speeds[0], speeds[1], sizeof speeds[1]);
+	g_assert_cmpfloat (speeds[0][3], !=, speeds[2][3]);
+	for (i = 0; i < 40u; i++)
+	{
+		mean += speeds[0][i] / 40.0;
+		squares += speeds[0][i] * speeds[0][i] / 40.0;
+	}
+	g_test_message ("%.1f m/s, standard deviation %.2f", mean, sqrt (squares - mean * mean));
+	g_assert_cmpfloat (sqrt (squares - mean * mean), >, 1.0);
+	g_assert_cmpfloat (sqrt (squares - mean * mean), <, 7.0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -375,5 +428,6 @@ main (int   argc,
 	g_test_add_func ("/action/by-hand", test_by_hand);
 	g_test_add_func ("/action/automatic", test_automatic);
 	g_test_add_func ("/action/state", test_state);
+	g_test_add_func ("/action/varies", test_varies);
 	return g_test_run ();
 }

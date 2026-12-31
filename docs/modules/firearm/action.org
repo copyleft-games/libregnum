@@ -111,6 +111,7 @@ A slide that gets back to the ejector and not behind the magazine closes on an e
 | Function | |
 |----------+-|
 | =lrg_action_spec_check()= | whether there can be such a one |
+| =lrg_action_set_seed()= | which cartridges come next: no two have quite the same charge |
 | =lrg_action_load()= | fills the magazine or drum; a strength for each cartridge: 1 good, 0 a dud |
 | =lrg_action_cook_off()= | the cartridge in a hot chamber goes off, trigger or not |
 | =lrg_action_get_thrown()= | what the port threw out last |

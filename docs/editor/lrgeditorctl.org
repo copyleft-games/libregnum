@@ -384,6 +384,20 @@ lrgeditorctl physasset exclude chars/hero.rphysasset thigh_l thigh_r
 lrgeditorctl physasset simulate chars/hero.rphysasset advance=2; lrgeditorctl physasset save chars/hero.rphysasset
 #+end_src
 
+*** Firearm
+:PROPERTIES:
+:CUSTOM_ID: verbs-firearm
+:END:
+Guns ([[file:firearms.org][Firearms]]; parameters in the [[file:ipc-protocol.org::#ipc-firearm][IPC protocol]]). Since 0.52.
+
+| Command | Method |
+|---------+--------|
+| =firearm list= | =firearm.list= |
+| =firearm info [NODE] [firearm=NAME]= | =firearm.info= |
+| =firearm fire [NODE] [firearm=NAME] [shots=N] [rate=N] [distance=M]= | =firearm.fire= |
+| =firearm give NAME [--node NODE]= | =firearm.give= |
+| =firearm problems [NODE]= | =firearm.problems= |
+
 *** Foot
 :PROPERTIES:
 :CUSTOM_ID: verbs-foot

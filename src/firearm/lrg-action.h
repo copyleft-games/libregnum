@@ -405,10 +405,24 @@ void lrg_action_set_state (LrgAction            *self,
                            const LrgActionState *state);
 
 /**
+ * lrg_action_set_seed:
+ * @self: an #LrgAction
+ * @seed: the same one gives the same cartridges
+ *
+ * No two cartridges have quite the same charge (@varies of #LrgCartridgeSpec).  This is
+ * for those that are put in from now on.
+ *
+ * Since: 0.52
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_action_set_seed (LrgAction *self,
+                          guint64    seed);
+
+/**
  * lrg_action_load:
  * @self: an #LrgAction
  * @strengths: (array length=n) (nullable): of each cartridge from the first on, 1 for one as
- *   it should be, 0 for a dud; %NULL for good ones
+ *   it should be, 0 for a dud; %NULL for good ones, no two of which are quite the same
  * @n: how many; no more than fit go in
  *
  * Fills the magazine, or the drum, and puts it in.  What is in the chamber stays.

@@ -15,6 +15,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../audio/lrg-audio-dsp-private.h"
 #include "../core/lrg-detmath-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "lrg-action.h"
@@ -85,6 +86,7 @@ struct _LrgAction
 	LrgActionState   state;
 	Now              now;
 	gdouble          strengths[MOST];   /* in the magazine from the top; in the drum by chamber, below 0 spent */
+	guint64          luck;              /* the dice for what is put in next */
 	LrgInteriorShot  shot;
 	LrgActionThrown  thrown;
 };
@@ -637,6 +639,20 @@ find_time (LrgAction     *self,
 	}
 }
 
+/* a cartridge as they come out of the box: twelve dice make a bell */
+static gdouble
+draw_strength (LrgAction *self)
+{
+	gdouble sum = -6.0;
+	guint   i;
+
+	if (!(self->round.varies > 0.0))
+		return 1.0;
+	for (i = 0; i < 12u; i++)
+		sum += lrg_dsp_rng_unit (&self->luck);
+	return CLAMP (1.0 + self->round.varies * sum, 0.0, 2.0);
+}
+
 static void
 fill (LrgAction     *self,
       const gdouble *strengths,
@@ -646,7 +662,7 @@ fill (LrgAction     *self,
 
 	n = MIN (n, self->spec.capacity);
 	for (i = 0; i < self->spec.capacity; i++)
-		self->strengths[i] = i < n ? (strengths != NULL && isfinite (strengths[i]) ? CLAMP (strengths[i], 0.0, 2.0) : 1.0) : -1.0;
+		self->strengths[i] = i < n ? (strengths != NULL && isfinite (strengths[i]) ? CLAMP (strengths[i], 0.0, 2.0) : draw_strength (self)) : -1.0;
 	self->now.left = n;
 	self->now.magazine = TRUE;
 }
@@ -1057,6 +1073,15 @@ lrg_action_set_state (LrgAction            *self,
 }
 
 void
+lrg_action_set_seed (LrgAction *self,
+                     guint64    seed)
+{
+	g_return_if_fail (LRG_IS_ACTION (self));
+	/* its dice do not roll from 0 */
+	self->luck = seed ^ G_GUINT64_CONSTANT (0x9e3779b97f4a7c15);
+}
+
+void
 lrg_action_load (LrgAction     *self,
                  const gdouble *strengths,
                  guint          n)
@@ -1090,6 +1115,7 @@ lrg_action_new (const LrgActionSpec  *spec,
 	self->spec = *spec;
 	self->cartridge = g_object_ref (cartridge);
 	lrg_cartridge_get_spec (cartridge, &self->round);
+	lrg_action_set_seed (self, 0);
 	fill (self, NULL, spec->capacity);
 	/* the first chamber of a drum comes with the first pull */
 	self->now.at = spec->capacity - 1u;
@@ -1148,6 +1174,7 @@ lrg_action_save_state (LrgSimStateful *stateful,
 	list_numbers (self, others);
 	for (i = 0; i < G_N_ELEMENTS (others); i++)
 		lrg_state_buffer_write_double (buffer, *others[i]);
+	lrg_state_buffer_write_uint64 (buffer, self->luck);
 	lrg_state_buffer_write_uint8 (buffer, (self->shot.stuck ? 1u : 0u) | (self->thrown.live ? 2u : 0u));
 }
 
@@ -1163,6 +1190,7 @@ lrg_action_load_state (LrgSimStateful  *stateful,
 	gdouble       others[23];
 	gdouble      *to[23];
 	guint32       words[NOW_WORDS];
+	guint64       luck;
 	guint8        flags;
 	Now           now;
 	gboolean      good = version == STATE_VERSION;
@@ -1176,6 +1204,7 @@ lrg_action_load_state (LrgSimStateful  *stateful,
 		good = isfinite (strengths[i] = lrg_state_buffer_read_double (buffer)) && good;
 	for (i = 0; i < G_N_ELEMENTS (others); i++)
 		good = isfinite (others[i] = lrg_state_buffer_read_double (buffer)) && good;
+	luck = lrg_state_buffer_read_uint64 (buffer);
 	flags = lrg_state_buffer_read_uint8 (buffer);
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
@@ -1194,6 +1223,7 @@ lrg_action_load_state (LrgSimStateful  *stateful,
 	list_numbers (self, to);
 	for (i = 0; i < G_N_ELEMENTS (others); i++)
 		*to[i] = others[i];
+	self->luck = luck;
 	self->shot.stuck = (flags & 1u) != 0;
 	self->thrown.live = (flags & 2u) != 0;
 	return TRUE;

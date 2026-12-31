@@ -1,0 +1,27 @@
+# Firearms (0.52)
+
+`firearm3d` is a gun whose parts are moved by the shot: pressure pushes slide, bolt or barrel against springs, and jams follow from weak cartridges, dirt, heat and wear. `shooter3d` puts it in the hands of a `person3d`. Reference: `docs/modules/firearm/index.org`.
+
+```yaml
+materials: {trajectory: true, barrel-heat: true, fouling: true, handling: true}   # each off until asked for
+nodes:
+  - {name: Target, transform: {location: [25, 1.4, 0]}}
+  - name: Sam
+    components:
+      - {type: person3d, props: {person-path: people/sam.person.yaml}}
+      - {type: shooter3d, props: {gun: Pistol, target: Target, skill: 0.7}}
+  - name: Pistol
+    prefab: {source: firearms/pistol-1911.rprefab, storage: reference}
+```
+
+- Guns: pistol-1911, pistol-9mm, revolver-357, rifle-556, rifle-308, shotgun-12, rifle-50, each also as `*-cutaway.rprefab`; or a `*.firearm.yaml`.
+- Fire with `lrg_firearm_component_set_trigger()`; let go between shots. `hands: true` (default) clears jams and changes magazines.
+- Signals of `firearm3d`: `fired (speed, time)`, `clicked`, `thrown (live, speed)`, `jammed (jam)`, `handled`.
+- The muzzle is an `air-gun3d` on an entity below it, looking along -Z. Without it nothing comes out.
+- Moving parts are named under `parts:` in the `*.firearm.yaml`; never pose them by hand.
+
+```bash
+lrgeditorctl firearm info firearm=rifle-308        # speed, pressure, drop and drift by distance
+lrgeditorctl firearm fire firearm=rifle-556 shots=90 rate=300 distance=100   # group, heat, jams
+lrgeditorctl firearm problems
+```
