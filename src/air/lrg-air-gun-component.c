@@ -631,6 +631,8 @@ let_fly (LrgAirGunComponent  *self,
 	guint             hits = 0;
 	guint             behind_it = G_MAXUINT;     /* it has just come through this body */
 
+	/* whoever leaves early has stopped it; the end of this function says otherwise */
+	g_array_index (shots, Shot, index).ended = TRUE;
 	while (shot.flight.load.speed > SLOWEST && (*legs)++ < MOST_LEGS)
 	{
 		g_autoptr(LrgSubstance) made = NULL;

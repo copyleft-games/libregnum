@@ -347,6 +347,36 @@ test_heat (void)
 	shut_range (&range);
 }
 
+/* What stops a bullet, or a piece of one, has stopped it: none is ever behind the wall or
+ * under the floor, and after a while none is left. */
+static void
+test_stopped (void)
+{
+	Range         range;
+	LrgTrajectory one;
+	guint         i, k, most = 0;
+
+	open_range (&range, "trajectory: true", "firearm: pistol-1911", 50.0);
+	wait (&range, 0.1);
+	lrg_firearm_component_set_trigger (range.gun, TRUE);
+	for (i = 0; i < 180u; i++)
+	{
+		const guint n = lrg_firearm_component_get_n_flying (range.gun);
+
+		wait (&range, (gdouble) DT);
+		most = MAX (most, n);
+		for (k = 0; lrg_firearm_component_get_flying (range.gun, k, &one); k++)
+		{
+			g_assert_cmpfloat (one.position[2], >, -50.1);
+			g_assert_cmpfloat (one.position[1], >, -0.1);
+		}
+	}
+	g_assert_cmpuint (range.fired, ==, 1);
+	g_assert_cmpuint (most, >, 0);
+	g_assert_cmpuint (lrg_firearm_component_get_n_flying (range.gun), ==, 0);
+	shut_range (&range);
+}
+
 /* A gun that was saved with a bullet in the air and half way through its cycle goes on as if
  * nothing had been, and what is damaged changes nothing. */
 static void
@@ -612,6 +642,7 @@ main (int   argc,
 	g_test_add_func ("/firearm/flight", test_flight);
 	g_test_add_func ("/firearm/jams", test_jams);
 	g_test_add_func ("/firearm/heat", test_heat);
+	g_test_add_func ("/firearm/stopped", test_stopped);
 	g_test_add_func ("/firearm/save", test_save);
 	g_test_add_func ("/firearm/shooter", test_shooter);
 	return g_test_run ();
