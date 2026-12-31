@@ -1003,8 +1003,10 @@ check 'fight list' "$(ctl fight list -o json)" '"presets"'
 check 'fight info' "$(ctl fight info Line -o json)" '"does"'
 check 'fight run --wait' "$(ctl fight run seconds=1 --wait -o json)" '"sides"'
 check 'fight run with smoke' "$(ctl fight run seconds=1 'smoke=[3,0,0]' --wait -o json)" '"fighters"'
-check 'fight problems' "$(ctl fight problems)" 'kind: gun'
+check 'fight problems' "$(ctl fight problems)" 'kind: sides'
 check 'life show fighters' "$(ctl life show fighters overlay=fight)" 'page: fighters'
+# the life that came with them would be somebody more for the checks of life below
+check 'undo fight give' "$(ctl undo)" ''
 
 # People on foot.
 check 'foot wear' "$(ctl foot wear boot --node Line)" 'footwear: boot'

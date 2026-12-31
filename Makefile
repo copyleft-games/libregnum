@@ -3409,6 +3409,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-vehicle-tune.c \
 	src/editor/ui/lrg-editor-ground-panel.c \
 	src/editor/ui/lrg-editor-life-panel.c \
+	src/editor/ui/lrg-editor-fight-view.c \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-firearm-panel.c \
