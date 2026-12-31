@@ -444,7 +444,7 @@ main (int   argc,
 {
 	static const ExampleDriveShow show = {
 		"hike", "A trail over grass, gravel, mud, wet rock and snow: once in tennis shoes, once in boots.",
-		"hike.rlevel", 130.0, sizeof (Hike), open_hike, step_hike, look_hike, write_hike, check_hike
+		"hike.rlevel", 121.0, sizeof (Hike), open_hike, step_hike, look_hike, write_hike, check_hike
 	};
 
 	return example_drive_main (argc, argv, &show);
