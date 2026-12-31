@@ -271,6 +271,47 @@ test_ceramic_sheet (void)
 	}
 }
 
+/* Whatever comes: nothing gets faster, heavier or hotter than it was, and no number is none. */
+static void
+test_any (void)
+{
+	static const gchar *const materials[] = { "mild-steel", "concrete", "alumina", "pine", "gelatine", "sand", "aramid-cloth", "bottle-glass", "hardened-armour-steel", "boron-carbide" };
+	const LrgLoad             plain = make ("7-62-ap-166", 850.0);
+	guint                     i;
+
+	for (i = 0; i < 2000u; i++)
+	{
+		LrgLoad        load = plain;
+		LrgFailureMark mark;
+		LrgLoad        after;
+
+		load.speed = pow (10.0, g_test_rand_double_range (0.5, 3.5));
+		load.mass = pow (10.0, g_test_rand_double_range (-4.0, -1.0));
+		load.diameter = 0.0012 * pow (10.0, g_test_rand_double_range (0.0, 1.2));
+		load.length = load.diameter * g_test_rand_double_range (0.5, 6.0);
+		load.core_mass = load.mass * g_test_rand_double_range (0.0, 1.0);
+		load.core_diameter = load.diameter * g_test_rand_double_range (0.05, 1.0);
+		load.core_length = load.length * g_test_rand_double_range (0.05, 1.0);
+		load.core_hardness = pow (10.0, g_test_rand_double_range (8.0, 10.6));
+		load.core_strength = load.core_hardness / 3.0;
+		load.hollow = i % 3u == 0 ? 0.5 * load.diameter : 0.0;
+		load.angle = i % 2u == 0 ? 0.0 : g_test_rand_double_range (0.0, 1.4);
+		mark = strike (&load, materials[i % G_N_ELEMENTS (materials)], pow (10.0, g_test_rand_double_range (-4.0, 0.0)));
+		g_assert_true (isfinite (mark.speed_out) && isfinite (mark.mass_out) && isfinite (mark.depth) && isfinite (mark.diameter_out) && isfinite (mark.broken));
+		g_assert_cmpfloat (mark.speed_out, <=, load.speed * (1.0 + 1e-9));
+		g_assert_cmpfloat (mark.mass_out, <=, load.mass * (1.0 + 1e-9));
+		g_assert_cmpfloat (mark.broken, >=, 0.0);
+		g_assert_cmpfloat (mark.broken, <=, 1.0);
+		g_assert_cmpfloat_with_epsilon (mark.energy_in, mark.energy_layer + mark.energy_projectile + mark.energy_pieces + mark.energy_out, 1e-6 * mark.energy_in);
+		if (!mark.through)
+			continue;
+		after = load;
+		lrg_load_follow (&after, &mark);
+		g_assert_cmpfloat (lrg_load_get_energy (&after), <=, lrg_load_get_energy (&load) * (1.0 + 1e-9));
+		g_assert_cmpfloat (after.core_mass, <=, after.mass * (1.0 + 1e-9));
+	}
+}
+
 /* What each level holds and what it does not, how deep it is pushed in, and a second shot
  * beside the first. */
 static void
@@ -531,6 +572,20 @@ test_water (void)
 	}
 	/* 13 g of water before 15 g of lead */
 	g_assert_cmpfloat (left[2], <, 0.9 * left[3]);
+	/* the same law without a level: in two halves it is as far as in one */
+	{
+		LrgLoad whole = make ("45-fmj-230", 256.0), halves = whole;
+		gdouble yaw = 0.02, went;
+
+		went = lrg_load_go_through_liquid (&whole, NULL, 1000.0, 0.3, &yaw);
+		g_assert_cmpfloat_with_epsilon (went, 0.3, 1e-9);
+		g_assert_cmpfloat (whole.speed, <, 200.0);
+		yaw = 0.02;
+		(void) lrg_load_go_through_liquid (&halves, NULL, 1000.0, 0.15, &yaw);
+		(void) lrg_load_go_through_liquid (&halves, NULL, 1000.0, 0.15, &yaw);
+		g_assert_cmpfloat_with_epsilon (halves.speed, whole.speed, 0.05 * whole.speed);
+		g_assert_cmpfloat (lrg_load_go_through_liquid (&whole, NULL, 1000.0, 50.0, NULL), <, 3.0);
+	}
 }
 
 /* Sand flies, and there is a hole; without the switch the ground stays as it was. */
@@ -603,6 +658,7 @@ main (int   argc,
 	(void) lrg_engine_startup (lrg_engine_get_default (), NULL);
 	g_test_add_func ("/terminal/steel", test_steel);
 	g_test_add_func ("/terminal/parts", test_parts);
+	g_test_add_func ("/terminal/any", test_any);
 	g_test_add_func ("/terminal/lump", test_lump);
 	g_test_add_func ("/terminal/gelatine", test_gelatine);
 	g_test_add_func ("/terminal/armour", test_armour);

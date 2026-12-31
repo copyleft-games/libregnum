@@ -56,4 +56,14 @@ for length in (0.10, 0.25):
     speeds.append(Lrg.interior_fire(nine, Lrg.InteriorSetup.init(length)).speed)
 assert speeds[1] > speeds[0] + 30.0
 assert "pistol-1911" in Lrg.Firearm.list()
+
+# -- two bullets in gelatine
+block = Lrg.Gelatin.new(0.15, 0.15, 0.6)
+depths = []
+for name, speed in (("45-fmj-230", 255.0), ("45-jhp-230", 265.0)):
+    bullet = Lrg.Projectile.find(name).make_load(speed)
+    track, *rest = block.shoot(None, [0, 0, 0.3], [0, 0, -1], 0.0, bullet, 0.02)
+    found, what = block.get_track(track)
+    depths.append(what.depth)
+assert depths[0] > depths[1] + 0.05 and block.get_n_tracks() == 2
 shoot_done = True

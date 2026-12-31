@@ -166,7 +166,7 @@ look_at_targets (LrgEditorFirearmPanel *self,
 
 		row->cells[0] = g_strdup (one->made_of);
 		row->cells[1] = g_strdup (one->through ? "through" : "holds");
-		row->cells[2] = one->depth >= 0.1 ? g_strdup_printf ("%.0f cm", 1e2 * one->depth) : g_strdup_printf ("%.0f mm", 1e3 * one->depth);
+		row->cells[2] = one->depth < 5e-4 ? g_strdup ("") : one->depth >= 0.1 ? g_strdup_printf ("%.0f cm", 1e2 * one->depth) : g_strdup_printf ("%.0f mm", 1e3 * one->depth);
 		row->cells[3] = one->through ? g_strdup_printf ("%.0f m/s", one->speed) : g_strdup ("");
 		row->cells[4] = one->dent > 0.0 ? g_strdup_printf ("%.0f mm", 1e3 * one->dent) : g_strdup ("");
 		row->cells[5] = g_strdup (one->broken > 0.5 ? "broken" : one->bare ? "alone" : "");

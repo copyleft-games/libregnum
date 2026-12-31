@@ -147,7 +147,7 @@ void lrg_gelatin_get_size (LrgGelatin *self,
  * @from: (array fixed-size=3): m from its middle: a place on the way of the bullet
  * @way: (array fixed-size=3): where it flies
  * @time: s, for lrg_gelatin_get_hollow()
- * @load: (inout): the bullet; behind the block what is left of it
+ * @load: the bullet; it is changed to what is left of it behind the block
  * @yaw: (inout) (optional): radians that it is turned by
  *
  * Returns: the number of its track, or -1 for a miss; the pieces that break off follow it

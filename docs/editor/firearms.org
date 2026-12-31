@@ -19,6 +19,9 @@ The panel *Firearms* (bottom, a tab beside On Foot; =firearm.show-panel= in the 
 #+caption: Ten shots with the pistol in .45, in the dark theme
 [[file:images/firearms.png]]
 
+#+caption: What the same pistol goes through
+[[file:images/firearm-targets.png]]
+
 - *The guns.* Select a node and click what it shall be. A node without a =firearm3d= gets one. One step to undo. That is the component alone: a gun with model and muzzle is a prefab, =data/firearms/*.rprefab=. Files of your own ([[file:../modules/firearm/firearm.org::#firearm-file-keys][=*.firearm.yaml=]]) are typed into =firearm= in the inspector.
 - *The curve* is the pressure behind the bullet until it leaves.
 - *The table* is the way of the bullet with the sights set as =zero= says: time, speed, energy, how high it is against the line of sight, and how far a wind of 5 m/s from the side carries it.

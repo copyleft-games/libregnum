@@ -61,7 +61,7 @@ LrgGelatin * lrg_gelatin_component_get_gelatin (LrgGelatinComponent *self);
  * @self: an #LrgGelatinComponent
  * @from: (array fixed-size=3): a place on the way of the bullet, in the world
  * @way: (array fixed-size=3): where it flies, in the world
- * @load: (inout): the bullet; behind the block what is left of it
+ * @load: the bullet; it is changed to what is left of it behind the block
  * @yaw: (inout) (optional): radians that it is turned by
  *
  * What guns do; for bullets of a game's own.
