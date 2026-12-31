@@ -1,0 +1,128 @@
+# stock-checkered.shape.yaml - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The checkered fields of the stock.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  rotation: [1.5708, 0, 0]
+  children:
+    - type: intersect
+      children:
+        - type: round
+          distance: -0.12
+          children:
+            - type: intersect
+              smooth: 1.6
+              children:
+                - type: intersect
+                  smooth: 24
+                  children:
+                    - type: union
+                      smooth: 20
+                      children:
+                        - type: intersect
+                          children:
+                            - {type: box, size: [80, 200, 880], location: [0, -60, -120]}
+                            - type: union
+                              smooth: 12
+                              children:
+                                - type: intersect
+                                  smooth: 8
+                                  children:
+                                    - {type: plane, normal: [0, -0.9988, -0.0496], offset: 31.3727}
+                                    - {type: plane, normal: [0, -1, 0], offset: 20.5}
+                                - {type: plane, normal: [0, -0.9379, -0.347], offset: 23.1183}
+                        - type: intersect
+                          children:
+                            - {type: box, size: [80, 100, 99], location: [0, -46, -1.5]}
+                            - {type: plane, normal: [0, -0.2023, -0.9793], offset: 46.0287}
+                            - {type: plane, normal: [0, -1, 0], offset: 92}
+                            - {type: plane, normal: [0, -0.2747, 0.9615], offset: 48.3509}
+                            - {type: plane, normal: [0, 0.5369, 0.8437], offset: 25.3098}
+                            - {type: plane, normal: [0, 1, 0], offset: 0}
+                    - type: intersect
+                      smooth: 5
+                      children:
+                        - {type: plane, normal: [0.9999, 0, -0.0147], offset: 25.8314}
+                        - {type: plane, normal: [1, 0, 0], offset: 22.6}
+                        - type: union
+                          smooth: 5
+                          children:
+                            - {type: plane, normal: [0.9991, 0, 0.0418], offset: 17.7663}
+                            - {type: plane, normal: [0.9998, 0, -0.0186], offset: 16.053}
+                    - type: union
+                      smooth: 14
+                      children:
+                        - {type: plane, normal: [0.9578, 0.2873, 0], offset: 13.218}
+                        - {type: plane, normal: [0, 0, 1], offset: 34}
+                    - type: intersect
+                      smooth: 5
+                      children:
+                        - {type: plane, normal: [-0.9999, 0, -0.0147], offset: 25.8314}
+                        - {type: plane, normal: [-1, 0, 0], offset: 22.6}
+                        - type: union
+                          smooth: 5
+                          children:
+                            - {type: plane, normal: [-0.9991, 0, 0.0418], offset: 17.7663}
+                            - {type: plane, normal: [-0.9998, 0, -0.0186], offset: 16.053}
+                    - type: union
+                      smooth: 14
+                      children:
+                        - {type: plane, normal: [-0.9578, 0.2873, 0], offset: 13.218}
+                        - {type: plane, normal: [0, 0, 1], offset: 34}
+                    - type: union
+                      smooth: 14
+                      children:
+                        - {type: plane, normal: [0, 0.9662, 0.258], offset: -2.3169}
+                        - type: intersect
+                          smooth: 12
+                          children:
+                            - {type: plane, normal: [0, 0.8298, -0.558], offset: -15.2949}
+                            - {type: plane, normal: [0, 0.9996, 0.0276], offset: 11.5463}
+                    - {type: plane, normal: [0, -0.2425, -0.9701], offset: 514.1755}
+                - type: union
+                  smooth: 4
+                  children:
+                    - {type: plane, normal: [0, -0.9858, 0.1678], offset: 60.5126}
+                    - {type: plane, normal: [0, 0, -1], offset: -50}
+                - {type: plane, normal: [0, 1, 0], offset: 23}
+                - {type: plane, normal: [0, 0, 1], offset: 254}
+        - type: mirror
+          axis: x
+          children:
+            - type: round
+              distance: -0.02
+              children:
+                - type: intersect
+                  children:
+                    - {type: box, size: [51, 59.5, 73], location: [34.5, -31.25, -10.5]}
+                    - type: intersect
+                      smooth: 3
+                      children:
+                        - {type: box, size: [51, 59.5, 73], location: [34.5, -31.25, -10.5]}
+                        - {type: plane, normal: [0, -0.3604, -0.9328], offset: 44.7955}
+                        - {type: plane, normal: [0, -0.9935, 0.1135], offset: 53.6792}
+                        - {type: plane, normal: [0, -0.6549, 0.7557], offset: 41.5125}
+                        - {type: plane, normal: [0, 0.2425, 0.9701], offset: 12.1268}
+                        - {type: plane, normal: [0, 0.9417, 0.3363], offset: -11.2336}
+                        - {type: plane, normal: [0, 0.9578, -0.2873], offset: -0.0958}
+            - type: round
+              distance: -0.02
+              children:
+                - type: intersect
+                  children:
+                    - {type: box, size: [51, 31, 208], location: [34.5, 3, -406]}
+                    - type: intersect
+                      smooth: 3
+                      children:
+                        - {type: box, size: [51, 31, 208], location: [34.5, 3, -406]}
+                        - {type: plane, normal: [0, 0.8844, -0.4668], offset: 240.6018}
+                        - {type: plane, normal: [0, 1, 0], offset: 14.5}
+                        - {type: plane, normal: [0, 0.9533, 0.3019], offset: -87.6122}
+                        - {type: plane, normal: [0, -0.9119, 0.4104], offset: -130.1312}
+                        - {type: plane, normal: [0, -0.9998, -0.0197], offset: 15.1286}
+                        - {type: plane, normal: [0, -0.8638, -0.5039], offset: 250.6398}

@@ -169,6 +169,47 @@ turn_bone (LrgRig       *rig,
 	_lrg_rig_to_world (rig, local, world, (guint) bone);
 }
 
+/* turns the head so that the face looks along @ahead of the world, a part of it with the neck */
+static void
+face (LrgRig            *rig,
+      const LrgBonePose *root,
+      const gfloat      *ahead,
+      gfloat             weight,
+      LrgBonePose       *local,
+      LrgBonePose       *world)
+{
+	static const gchar *const bones[2] = { "neck", "head" };
+	const gint                head = lrg_rig_find_bone (rig, "head");
+	gfloat                    back[4], m[16], want[3];
+	guint                     i, k;
+
+	if (head < 0)
+		return;
+	memcpy (back, &root->rotation_x, sizeof back);
+	lrg_math3d_quat_invert (back, back);
+	lrg_math3d_quat_to_matrix (back, m);
+	for (k = 0; k < 3; k++)
+		want[k] = m[k] * ahead[0] + m[4 + k] * ahead[1] + m[8 + k] * ahead[2];
+	for (i = 0; i < 2; i++)
+	{
+		gfloat axis[3], now[3], size, angle;
+
+		/* at rest a face looks along +X */
+		lrg_math3d_quat_to_matrix (&world[head].rotation_x, m);
+		for (k = 0; k < 3; k++)
+			now[k] = m[k];
+		cross (now, want, axis);
+		size = sqrtf (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+		if (size < 1e-5f)
+			return;
+		angle = atan2f (size, now[0] * want[0] + now[1] * want[1] + now[2] * want[2]);
+		for (k = 0; k < 3; k++)
+			axis[k] /= size;
+		/* nobody turns their head further than that */
+		turn_bone (rig, bones[i], axis, CLAMP (angle, 0.0f, 1.2f) * (i == 0 ? 0.4f : 1.0f) * weight, local, world);
+	}
+}
+
 /* a place, or with @way a direction, of the body in the world */
 static void
 to_world (const LrgBonePose *root,
@@ -364,14 +405,25 @@ hold (LrgPersonComponent *person,
 	/* the head goes to where the sights are, the back leans into it */
 	{
 		const gfloat across[3] = { 0.0f, 0.0f, -1.0f };
-		const gfloat along[3] = { 1.0f, 0.0f, 0.0f };
 
 		turn_bone (rig, "spine", across, 0.07f * high, local, world);
 		turn_bone (rig, "neck", across, (handling.stock ? 0.16f : 0.05f) * high, local, world);
-		turn_bone (rig, "head", along, (handling.stock ? 0.20f : 0.04f) * high, local, world);
 	}
 	to_world (root, scale, &world[eye_bone].position_x, FALSE, eye);
 	find_target (self, entity, root, eye, target);
+	for (k = 0; k < 3; k++)
+		ahead[k] = target[k] - eye[k];
+	normalize (ahead);
+	face (rig, root, ahead, high, local, world);
+	if (handling.stock)
+	{
+		/* the cheek goes to the stock */
+		const gfloat along[3] = { 1.0f, 0.0f, 0.0f };
+
+		turn_bone (rig, "head", along, 0.20f * high, local, world);
+	}
+	/* the eye has moved with the head */
+	to_world (root, scale, &world[eye_bone].position_x, FALSE, eye);
 	for (k = 0; k < 3; k++)
 		ahead[k] = target[k] - eye[k];
 	normalize (ahead);
@@ -415,7 +467,7 @@ hold (LrgPersonComponent *person,
 		gfloat       q[4], r[16];
 
 		lower = (gfloat) (handling.sight + handling.above) + 0.24f * (1.0f - high);
-		far = handling.stock ? 0.30f : 0.47f;
+		far = handling.stock ? 0.30f : 0.41f;
 		far *= 0.72f + 0.28f * high;
 		memset (m, 0, sizeof m);
 		m[15] = 1.0f;

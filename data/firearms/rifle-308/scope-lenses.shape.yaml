@@ -1,0 +1,21 @@
+# scope-lenses.shape.yaml - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its first and its last lens.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: intersect
+      children:
+        - {type: cylinder, radius: 21.5, height: 10, location: [0, 69, -344.5], rotation: [1.5708, 0, 0]}
+        - {type: sphere, radius: 145.2531, location: [0, 69, -201.7469]}
+        - {type: sphere, radius: 145.2531, location: [0, 69, -487.2531]}
+    - type: intersect
+      children:
+        - {type: cylinder, radius: 18.4, height: 10, location: [0, 69, -47.5], rotation: [1.5708, 0, 0]}
+        - {type: sphere, radius: 121.6143, location: [0, 69, 71.6143]}
+        - {type: sphere, radius: 121.6143, location: [0, 69, -166.6143]}

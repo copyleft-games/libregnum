@@ -1,0 +1,56 @@
+# charging-handle.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Charging handle with its latch.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: subtract
+      children:
+        - type: union
+          rotation: [0, 0, 1.5708]
+          children:
+            - type: intersect
+              smooth: 0.9
+              children:
+                - {type: box, size: [7.2, 51, 17.1], location: [65.6, 0, 14.95]}
+                - type: intersect
+                  smooth: 1.6
+                  children:
+                    - {type: box, size: [7.2, 51, 17.1], location: [65.6, 0, 14.95]}
+                    - {type: plane, normal: [0, 0, -1], offset: -10.4}
+                    - {type: plane, normal: [0, -0.9952, -0.0976], offset: 19.8851}
+                    - {type: plane, normal: [0, -0.3881, 0.9216], offset: 22.6286}
+                    - {type: plane, normal: [0, 0, 1], offset: 19.5}
+                    - {type: plane, normal: [0, 0.3881, 0.9216], offset: 22.6286}
+                    - {type: plane, normal: [0, 0.9952, -0.0976], offset: 19.8851}
+        - {type: box, size: [0.8, 12, 0.8], location: [-13.4, 65.6, 10.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.8, 12, 0.8], location: [-14.9, 65.6, 10.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.8, 12, 0.8], location: [-16.4, 65.6, 10.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.8, 12, 0.8], location: [-17.9, 65.6, 10.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.8, 12, 0.8], location: [-19.4, 65.6, 10.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.8, 12, 0.8], location: [13.4, 65.6, 10.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.8, 12, 0.8], location: [14.9, 65.6, 10.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.8, 12, 0.8], location: [16.4, 65.6, 10.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.8, 12, 0.8], location: [17.9, 65.6, 10.4], rotation: [0, 0.7854, 0]}
+        - {type: box, size: [0.8, 12, 0.8], location: [19.4, 65.6, 10.4], rotation: [0, 0.7854, 0]}
+    - type: union
+      rotation: [0, 0, 1.5708]
+      children:
+        - type: intersect
+          smooth: 0.6
+          children:
+            - {type: box, size: [5.2, 17.3, 23.6], location: [65.6, 20.85, 8.8]}
+            - {type: plane, normal: [0, -0.991, 0.1342], offset: -15.9193}
+            - {type: plane, normal: [0, -0.6, 0.8], offset: -2.02}
+            - {type: plane, normal: [0, 1, 0], offset: 25.5}
+            - {type: plane, normal: [0, 0.8231, -0.5679], offset: 14.7414}
+            - {type: plane, normal: [0, 0, -1], offset: -1}
+    - type: subtract
+      children:
+        - {type: box, size: [9.6, 3.8, 175], round: 0.4, location: [0, 63.9, -75.5]}
+        - {type: box, size: [6.8, 11.4, 154], location: [0, 58.7, -81]}

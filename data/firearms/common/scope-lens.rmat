@@ -1,0 +1,15 @@
+# scope-lens.rmat - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Coated lenses of a sight, as they look from outside: dark, with a coloured mirror image.
+version: 1
+name: scope-lens
+base_color: [0.1, 0.05, 0.16, 1]
+metallic: 0.75
+roughness: 0.03
+clearcoat: 1
+clearcoat_roughness: 0.02
+porosity: 0
+rain_drops: 1

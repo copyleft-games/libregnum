@@ -1,0 +1,13 @@
+# polymer-black.rmat - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Moulded polymer: stocks and grips of rifles.
+version: 1
+name: polymer-black
+base_color: [0.032, 0.032, 0.034, 1]
+metallic: 0
+roughness: 0.55
+porosity: 0
+rain_drops: 1

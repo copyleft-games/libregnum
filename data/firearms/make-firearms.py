@@ -230,14 +230,20 @@ class Node(object):
 	"""An entity of a prefab. @at is its place in the gun, in millimetres."""
 
 	def __init__(self, name: str, at: Vector = (0.0, 0.0, 0.0), mesh: str = "", material: str = "", turn: float = 0.0,
-	             half_turn: bool = False) -> None:
+	             half_turn: bool = False, euler: Vector = (0.0, 0.0, 0.0)) -> None:
 		self.name: str = name
 		self.at: Vector = at
 		self.mesh: str = mesh
 		self.material: str = material
 		self.turn: float = turn         # about X, radians; what hangs on it must be where it is
 		self.half_turn: bool = half_turn        # about Y: what was made for the right side stands on the left
+		self.euler: Vector = euler      # the whole rotation, for empty entities that say how a hand lies
+		self.components: list[str] = [] # as they stand in a file: "{type: firearm3d, props: {...}}"
 		self.children: list["Node"] = []
+
+	def has(self, *components: str) -> "Node":
+		self.components.extend(components)
+		return self
 
 	def add(self, *children: "Node") -> "Node":
 		self.children.extend(children)
@@ -288,12 +294,17 @@ class Gun(object):
 			values: dict[str, Any] = {}
 			if any(abs(v) > 1e-9 for v in place):
 				values["location"] = [v / 1000 for v in place]
-			if node.turn or node.half_turn:
+			if any(node.euler):
+				values["rotation"] = list(node.euler)
+			elif node.turn or node.half_turn:
 				values["rotation"] = [node.turn, math.pi if node.half_turn else 0, 0]
 			if values:
 				lines.append(f"{pad}  transform: {flow(values, 6)}")
 			if node.mesh:
 				lines.append(f"{pad}  visual: {{kind: mesh_asset, asset: {node.mesh}, material: firearms/common/{node.material}}}")
+			if node.components:
+				lines.append(f"{pad}  components:")
+				lines.extend(f"{pad}    - {component}" for component in node.components)
 			if node.children:
 				lines.append(f"{pad}  children:")
 				for child in node.children:
@@ -843,7 +854,7 @@ class Pistol1911(object):
 				if open_ and side > 0:
 					continue
 				title: str = word.capitalize()
-				frame.add(Node(f"Grip{title}", grip, both_[f"grip-{word}"], "walnut.rmat", -self.lean),
+				frame.add(Node(f"Panel{title}", grip, both_[f"grip-{word}"], "walnut.rmat", -self.lean),
 				          Node(f"Checkering{title}", grip, both_[f"grip-{word}-checkered"], "walnut-checkered.rmat", -self.lean))
 			for i, (side, (h, v)) in enumerate([(s, p) for s in ((-1,) if open_ else (-1, 1)) for p in self.screws]):
 				z, y = self.world(h, v)
@@ -855,19 +866,24 @@ class Pistol1911(object):
 			for i in range(self.turns):
 				spring.add(Node(f"Coil{i + 1}", (0.0, self.spring, self.muzzle + 2.4 + length * i / self.turns), both_["recoil-spring"], "bare-steel.rmat"))
 			magazine: Node = halves("Magazine", "magazine", "magazine-steel.rmat", grip).add(Node("Follower", grip, both_["follower"], "bare-steel.rmat"))
+			magazine.add(Node("GripMagazine", (0.0, -108.0, 2.0), euler=(1.5708, 0.0, 0.0)))
+			# a hand over the top of the slide
+			slide.add(Node("GripSlide", (0.0, self.bore - 2.0, -29.0), euler=(1.5708, 0.0, -1.5708)))
 			return Node(name).add(
 				frame, slide,
 				Node("Barrel", breech).add(Node("Tilt", self.tilt, both_["barrel"], "bare-steel.rmat")),
 				Node("Link", stop, both_["link"], "bare-steel.rmat"),
 				Node("Hammer", pin, both_["hammer"], "dark-steel.rmat"),
-				Node("Trigger", shoe, both_["trigger"], "dark-steel.rmat"),
+				Node("Trigger", shoe, both_["trigger"], "dark-steel.rmat").add(Node("TriggerPoint", (0.0, -4.0, -68.5))),
 				magazine,
 				Node("SlideStop", stop, both_["slide-stop"], "dark-steel.rmat"),
 				Node("ThumbSafety", safety, both_["thumb-safety"], "dark-steel.rmat"),
 				halves("GripSafety", "grip-safety", "blued-matte.rmat", safety),
 				spring,
+				Node("GripRight", (0.0, -25.0, -19.5), turn=-self.lean),
+				Node("GripLeft", (-3.0, -33.0, -25.0), euler=(-0.3493, -0.4453, 0.1556)),
 				Node("Chamber", breech),
-				Node("Muzzle", (0.0, self.bore, self.muzzle)))
+				Node("Muzzle", (0.0, self.bore, self.muzzle)).has("{type: air-gun3d, props: {range: 900}}")).has("{type: firearm3d, props: {firearm: pistol-1911}}")
 
 		gun.prefab("pistol-1911", "A pistol of the pattern of 1911. It looks along -Z; the origin is where the web of the hand holds it.", tree("Pistol1911", False))
 		gun.prefab("pistol-1911-cutaway", "The same pistol with its right half cut away, as in teaching.", tree("Pistol1911Cutaway", True))

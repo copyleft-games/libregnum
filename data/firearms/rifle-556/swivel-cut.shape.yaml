@@ -1,0 +1,19 @@
+# swivel-cut.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Loop for a sling. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - {type: box, size: [34, 14.5, 3.6], round: 1.7, location: [0, -60.25, 250]}
+            - {type: box, size: [26.8, 7.4, 18], round: 1, location: [0, -60.3, 250]}
+        - {type: box, size: [10, 12, 10], round: 1.5, location: [0, -50, 250]}
+    - {type: plane, normal: [1, 0, 0], offset: 0}

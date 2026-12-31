@@ -1,0 +1,69 @@
+# grip-field.shape.yaml - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The rough parts of the grip, in its coordinates.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: intersect
+      children:
+        - type: round
+          distance: -0.12
+          children:
+            - type: intersect
+              smooth: 13
+              children:
+                - type: intersect
+                  smooth: 11
+                  children:
+                    - type: intersect
+                      smooth: 6
+                      children:
+                        - {type: box, size: [29.4, 140, 110], location: [0, -25, 5]}
+                        - {type: plane, normal: [-0.9992, 0.04, 0], offset: 13.3893}
+                        - {type: plane, normal: [0.9992, 0.04, 0], offset: 13.3893}
+                    - {type: plane, normal: [0, 0, -1], offset: 19.5}
+                - {type: cylinder, radius: 346.5, height: 120, location: [0, 16.0977, -307.7947], rotation: [0, 0, 1.5708]}
+        - type: union
+          children:
+            - type: subtract
+              children:
+                - type: intersect
+                  children:
+                    - {type: box, size: [120, 72.5, 43.5], location: [0, -41.25, 7.25]}
+                    - type: intersect
+                      smooth: 3
+                      children:
+                        - {type: box, size: [120, 72.5, 43.5], location: [0, -41.25, 7.25]}
+                        - {type: plane, normal: [0, -1, 0], offset: 73.5}
+                        - {type: plane, normal: [0, -0.1168, 0.9932], offset: 29.9406}
+                        - {type: plane, normal: [0, -0.0208, 0.9998], offset: 25.4945}
+                        - {type: plane, normal: [0, 0.4706, 0.8824], offset: 10.7647}
+                        - {type: plane, normal: [0, 0.9165, -0.3999], offset: -15.0479}
+                        - {type: plane, normal: [0, 0, -1], offset: 10.5}
+                - {type: box, size: [18, 160, 120], location: [0, -20, 0]}
+            - type: union
+              children:
+                - {type: box, size: [14.8, 44.5, 60], round: 1.5, location: [0, -51.25, -30]}
+                - {type: box, size: [15.2, 51.5, 60], round: 1.5, location: [0, -47.75, 30]}
+    - type: round
+      distance: -1
+      children:
+        - type: intersect
+          smooth: 13
+          children:
+            - type: intersect
+              smooth: 11
+              children:
+                - type: intersect
+                  smooth: 6
+                  children:
+                    - {type: box, size: [29.4, 140, 110], location: [0, -25, 5]}
+                    - {type: plane, normal: [-0.9992, 0.04, 0], offset: 13.3893}
+                    - {type: plane, normal: [0.9992, 0.04, 0], offset: 13.3893}
+                - {type: plane, normal: [0, 0, -1], offset: 19.5}
+            - {type: cylinder, radius: 346.5, height: 120, location: [0, 16.0977, -307.7947], rotation: [0, 0, 1.5708]}

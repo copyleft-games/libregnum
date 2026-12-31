@@ -1,0 +1,13 @@
+# nitrided.rmat - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Steel with a black nitrided skin: slides of service pistols.
+version: 1
+name: nitrided
+base_color: [0.155, 0.157, 0.165, 1]
+metallic: 1
+roughness: 0.42
+porosity: 0
+rain_drops: 1

@@ -1,0 +1,29 @@
+# striker.shape.yaml - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Striker, fallen.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -29, 12]
+  children:
+    - type: union
+      children:
+        - type: union
+          children:
+            - {type: cylinder, radius: 0.85, height: 11.2, round: 0.4, location: [0, 29, -67.6], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 2, height: 43, round: 0.3, location: [0, 29, -41.5], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 3.6, height: 12, round: 0.4, location: [0, 29, -18], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 3.4, height: 4, round: 0.4, location: [0, 29, -61], rotation: [1.5708, 0, 0]}
+        - type: intersect
+          smooth: 0.3
+          children:
+            - {type: box, size: [3.8, 16.6, 14.5], location: [0, 24.7, -17.75]}
+            - {type: plane, normal: [0, 0, -1], offset: 21}
+            - {type: plane, normal: [0, -0.9285, -0.3714], offset: -11.8845}
+            - {type: plane, normal: [0, -1, 0], offset: -20.4}
+            - {type: plane, normal: [0, -0.1155, 0.9933], offset: -17.7525}
+            - {type: plane, normal: [0, 1, 0], offset: 29}

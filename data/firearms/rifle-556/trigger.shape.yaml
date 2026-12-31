@@ -1,0 +1,51 @@
+# trigger.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The trigger.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -16.5, 54]
+  children:
+    - type: union
+      smooth: 1.5
+      children:
+        - type: subtract
+          smooth: 0.4
+          children:
+            - type: union
+              smooth: 1
+              children:
+                - type: intersect
+                  smooth: 0.7
+                  children:
+                    - {type: box, size: [6, 35, 20.2], location: [0, -0.5, -57.1]}
+                    - {type: plane, normal: [0, -0.2467, -0.9691], offset: 56.8772}
+                    - {type: plane, normal: [0, 0.2659, -0.964], offset: 57.6002}
+                    - {type: plane, normal: [0, -0.6823, -0.7311], offset: 54.7317}
+                    - {type: plane, normal: [0, -0.9545, 0.2983], offset: -5.0707}
+                    - {type: plane, normal: [0, -0.3008, 0.9537], offset: -51.9763}
+                    - {type: plane, normal: [0, -0.26, 0.9656], offset: -52.6261}
+                    - {type: plane, normal: [0, 1, 0], offset: 13}
+                - type: intersect
+                  smooth: 0.5
+                  children:
+                    - {type: box, size: [6, 22, 20], location: [0, 5, -56]}
+                    - {type: plane, normal: [0, -0.2095, -0.9778], offset: 58.1094}
+                    - {type: plane, normal: [0, -1, 0], offset: 2}
+                    - {type: plane, normal: [0, -0.3363, 0.9417], offset: -51.1231}
+                    - {type: plane, normal: [0, 1, 0], offset: 12}
+            - {type: cylinder, radius: 13, height: 180, location: [0, -4.6, -72.6], rotation: [0, 0, 1.5708]}
+        - type: intersect
+          smooth: 0.6
+          children:
+            - {type: box, size: [7.2, 16.4, 52], location: [0, 15.8, -55]}
+            - {type: plane, normal: [0, 0, -1], offset: 77}
+            - {type: plane, normal: [0, -1, 0], offset: -11.6}
+            - {type: plane, normal: [0, 0, 1], offset: -33}
+            - {type: plane, normal: [0, 0.9662, 0.2577], offset: 6.9569}
+            - {type: plane, normal: [0, 1, 0], offset: 20}
+            - {type: plane, normal: [0, 0.9563, -0.2925], offset: 36.6755}

@@ -1,0 +1,40 @@
+# bolt.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bolt, turned by the carrier.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -48, 165]
+  children:
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - type: union
+              children:
+                - type: union
+                  children:
+                    - {type: cylinder, radius: 7.4, height: 6.7, round: 0.4, location: [0, 48, -160.75], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 6.6, height: 32, round: 0.4, location: [0, 48, -143], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 3.2, height: 22, round: 0.4, location: [0, 48, -118], rotation: [1.5708, 0, 0]}
+                    - {type: box, size: [3.4, 3.8, 6.6], round: 0.5, location: [0, 55.9, -160.8], rotation: [0, 0, 0]}
+                    - {type: box, size: [3.4, 3.8, 6.6], round: 0.5, location: [5.5861, 53.5861, -160.8], rotation: [0, 0, -0.7854]}
+                    - {type: box, size: [3.4, 3.8, 6.6], round: 0.5, location: [5.5861, 42.4139, -160.8], rotation: [0, 0, -2.3562]}
+                    - {type: box, size: [3.4, 3.8, 6.6], round: 0.5, location: [0, 40.1, -160.8], rotation: [0, 0, -3.1416]}
+                    - {type: box, size: [3.4, 3.8, 6.6], round: 0.5, location: [-5.5861, 42.4139, -160.8], rotation: [0, 0, -3.927]}
+                    - {type: box, size: [3.4, 3.8, 6.6], round: 0.5, location: [-7.9, 48, -160.8], rotation: [0, 0, -4.7124]}
+                    - {type: box, size: [3.4, 3.8, 6.6], round: 0.5, location: [-5.5861, 53.5861, -160.8], rotation: [0, 0, -5.4978]}
+                - type: union
+                  children:
+                    - {type: cylinder, radius: 6.85, height: 1.1, location: [0, 48, -131.45], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 6.85, height: 1.1, location: [0, 48, -130.05], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 6.85, height: 1.1, location: [0, 48, -128.65], rotation: [1.5708, 0, 0]}
+                - {type: box, size: [3.6, 5.2, 21.3], round: 0.6, location: [7.2, 48, -153.65]}
+            - {type: cylinder, radius: 4.85, height: 1.8, location: [0, 48, -164.1], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 0.95, height: 7, location: [0, 48, -162.5], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 1.2, height: 2.3, round: 0.3, location: [-3, 49, -163.15], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 3.6, height: 11.4, round: 0.5, location: [0, 53.7, -141]}

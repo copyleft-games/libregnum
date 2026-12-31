@@ -1,0 +1,12 @@
+# sight-white.rmat - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# White paint in the dots of sights.
+version: 1
+name: sight-white
+base_color: [0.86, 0.87, 0.84, 1]
+metallic: 0
+roughness: 0.45
+porosity: 0

@@ -1,0 +1,33 @@
+# studs.shape.yaml - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Studs for a sling.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: union
+      children:
+        - {type: cylinder, radius: 4.2, height: 4.6, round: 0.5, location: [0, -6.6, -478]}
+        - type: subtract
+          children:
+            - type: union
+              smooth: 1
+              children:
+                - {type: cylinder, radius: 4.2, height: 4.4, round: 0.8, location: [0, -14.3, -478], rotation: [0, 0, 1.5708]}
+                - {type: box, size: [4.4, 7, 6.4], round: 0.6, location: [0, -10.8, -478]}
+            - {type: cylinder, radius: 1.9, height: 18, location: [0, -14.3, -478], rotation: [0, 0, 1.5708]}
+    - type: union
+      children:
+        - {type: cylinder, radius: 4.2, height: 4.6, round: 0.5, location: [0, -100.8, 212]}
+        - type: subtract
+          children:
+            - type: union
+              smooth: 1
+              children:
+                - {type: cylinder, radius: 4.2, height: 4.4, round: 0.8, location: [0, -108.5, 212], rotation: [0, 0, 1.5708]}
+                - {type: box, size: [4.4, 7, 6.4], round: 0.6, location: [0, -105, 212]}
+            - {type: cylinder, radius: 1.9, height: 18, location: [0, -108.5, 212], rotation: [0, 0, 1.5708]}

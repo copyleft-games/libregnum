@@ -1,0 +1,295 @@
+# rifle-556-cutaway.rprefab - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The same rifle with its right half cut away, as in teaching.
+#
+# Nodes:
+#   Rifle556Cutaway
+#       Receiver
+#           ReceiverFace
+#           Upper
+#               UpperFace
+#               Port
+#               ChargingHandle
+#                   GripSlide
+#               Handguard
+#                   HandguardFace
+#                   GripLeft
+#                   FrontSight
+#               RearSight
+#               BarrelNut
+#                   BarrelNutFace
+#           TriggerGuard
+#               TriggerGuardFace
+#           Controls
+#           Grip
+#               GripFace
+#               GripScrew
+#               GripRight
+#           Stock
+#               StockFace
+#               ButtPlate
+#                   ButtPlateFace
+#               Swivel
+#           EndPlate
+#           BufferTube
+#               BufferTubeFace
+#       Barrel
+#           BarrelFace
+#           GasBlock
+#               GasBlockFace
+#           GasTube
+#           FlashHider
+#               FlashHiderFace
+#       BoltCarrier
+#           BoltCarrierFace
+#           Bolt
+#           FiringPin
+#       Hammer
+#       Trigger
+#           TriggerPoint
+#       Magazine
+#           MagazineFace
+#           Follower
+#           GripMagazine
+#       BoltCatch
+#       Buffer
+#       Coil1
+#       Coil2
+#       Coil3
+#       Coil4
+#       Coil5
+#       Coil6
+#       Coil7
+#       Coil8
+#       Coil9
+#       Coil10
+#       Chamber
+#       Muzzle
+type: prefab
+name: rifle-556-cutaway
+nodes:
+  - name: Rifle556Cutaway
+    guid: 9e0b5562-0000-4000-8000-000000000001
+    children:
+      - name: Receiver
+        guid: 9e0b5562-0000-4000-8000-000000000002
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/lower-cut.mesh.yaml, material: firearms/common/anodized-black.rmat}
+        children:
+          - name: ReceiverFace
+            guid: 9e0b5562-0000-4000-8000-000000000003
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/lower-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Upper
+            guid: 9e0b5562-0000-4000-8000-000000000004
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/upper-cut.mesh.yaml, material: firearms/common/anodized-black.rmat}
+            children:
+              - name: UpperFace
+                guid: 9e0b5562-0000-4000-8000-000000000005
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/upper-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+              - name: Port
+                guid: 9e0b5562-0000-4000-8000-000000000006
+                transform: {location: [0.017, 0.048, -0.127]}
+              - name: ChargingHandle
+                guid: 9e0b5562-0000-4000-8000-000000000007
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/charging-handle.mesh.yaml, material: firearms/common/anodized-black.rmat}
+                children:
+                  - name: GripSlide
+                    guid: 9e0b5562-0000-4000-8000-000000000008
+                    transform: {location: [0, 0.0656, 0.016]}
+              - name: Handguard
+                guid: 9e0b5562-0000-4000-8000-000000000009
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/handguard-cut.mesh.yaml, material: firearms/common/anodized-black.rmat}
+                children:
+                  - name: HandguardFace
+                    guid: 9e0b5562-0000-4000-8000-00000000000a
+                    visual: {kind: mesh_asset, asset: firearms/rifle-556/handguard-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+                  - name: GripLeft
+                    guid: 9e0b5562-0000-4000-8000-00000000000b
+                    transform: {location: [0, 0.046, -0.385]}
+                  - name: FrontSight
+                    guid: 9e0b5562-0000-4000-8000-00000000000c
+                    visual: {kind: mesh_asset, asset: firearms/rifle-556/front-sight-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+              - name: RearSight
+                guid: 9e0b5562-0000-4000-8000-00000000000d
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/rear-sight-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+              - name: BarrelNut
+                guid: 9e0b5562-0000-4000-8000-00000000000e
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/barrel-nut-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+                children:
+                  - name: BarrelNutFace
+                    guid: 9e0b5562-0000-4000-8000-00000000000f
+                    visual: {kind: mesh_asset, asset: firearms/rifle-556/barrel-nut-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: TriggerGuard
+            guid: 9e0b5562-0000-4000-8000-000000000010
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/trigger-guard-cut.mesh.yaml, material: firearms/common/anodized-black.rmat}
+            children:
+              - name: TriggerGuardFace
+                guid: 9e0b5562-0000-4000-8000-000000000011
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/trigger-guard-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Controls
+            guid: 9e0b5562-0000-4000-8000-000000000012
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/controls-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: Grip
+            guid: 9e0b5562-0000-4000-8000-000000000013
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/grip-cut.mesh.yaml, material: firearms/common/polymer-black.rmat}
+            children:
+              - name: GripFace
+                guid: 9e0b5562-0000-4000-8000-000000000014
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/grip-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+              - name: GripScrew
+                guid: 9e0b5562-0000-4000-8000-000000000015
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/grip-screw.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+              - name: GripRight
+                guid: 9e0b5562-0000-4000-8000-000000000016
+                transform: {location: [0, -0.040023, -0.00429]}
+          - name: Stock
+            guid: 9e0b5562-0000-4000-8000-000000000017
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/stock-cut.mesh.yaml, material: firearms/common/polymer-black.rmat}
+            children:
+              - name: StockFace
+                guid: 9e0b5562-0000-4000-8000-000000000018
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/stock-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+              - name: ButtPlate
+                guid: 9e0b5562-0000-4000-8000-000000000019
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/butt-plate-cut.mesh.yaml, material: firearms/common/polymer-black.rmat}
+                children:
+                  - name: ButtPlateFace
+                    guid: 9e0b5562-0000-4000-8000-00000000001a
+                    visual: {kind: mesh_asset, asset: firearms/rifle-556/butt-plate-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+              - name: Swivel
+                guid: 9e0b5562-0000-4000-8000-00000000001b
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/swivel-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: EndPlate
+            guid: 9e0b5562-0000-4000-8000-00000000001c
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/end-plate-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: BufferTube
+            guid: 9e0b5562-0000-4000-8000-00000000001d
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/buffer-tube-cut.mesh.yaml, material: firearms/common/anodized-black.rmat}
+            children:
+              - name: BufferTubeFace
+                guid: 9e0b5562-0000-4000-8000-00000000001e
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/buffer-tube-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+      - name: Barrel
+        guid: 9e0b5562-0000-4000-8000-00000000001f
+        transform: {location: [0, 0.048, -0.165]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/barrel-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+        children:
+          - name: BarrelFace
+            guid: 9e0b5562-0000-4000-8000-000000000020
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/barrel-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: GasBlock
+            guid: 9e0b5562-0000-4000-8000-000000000021
+            transform: {location: [0, -0.048, 0.165]}
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/gas-block-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+            children:
+              - name: GasBlockFace
+                guid: 9e0b5562-0000-4000-8000-000000000022
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/gas-block-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: GasTube
+            guid: 9e0b5562-0000-4000-8000-000000000023
+            transform: {location: [0, -0.048, 0.165]}
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/gas-tube.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: FlashHider
+            guid: 9e0b5562-0000-4000-8000-000000000024
+            transform: {location: [0, -0.048, 0.165]}
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/flash-hider-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+            children:
+              - name: FlashHiderFace
+                guid: 9e0b5562-0000-4000-8000-000000000025
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/flash-hider-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+      - name: BoltCarrier
+        guid: 9e0b5562-0000-4000-8000-000000000026
+        transform: {location: [0, 0.048, -0.165]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/bolt-carrier-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+        children:
+          - name: BoltCarrierFace
+            guid: 9e0b5562-0000-4000-8000-000000000027
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/bolt-carrier-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Bolt
+            guid: 9e0b5562-0000-4000-8000-000000000028
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/bolt.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: FiringPin
+            guid: 9e0b5562-0000-4000-8000-000000000029
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/firing-pin.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Hammer
+        guid: 9e0b5562-0000-4000-8000-00000000002a
+        transform: {location: [0, 0.0255, -0.075]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/hammer.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: Trigger
+        guid: 9e0b5562-0000-4000-8000-00000000002b
+        transform: {location: [0, 0.0165, -0.054]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/trigger.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+        children:
+          - name: TriggerPoint
+            guid: 9e0b5562-0000-4000-8000-00000000002c
+            transform: {location: [0, -0.021, -0.0056]}
+      - name: Magazine
+        guid: 9e0b5562-0000-4000-8000-00000000002d
+        transform: {location: [0, 0, -0.127]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/magazine-cut.mesh.yaml, material: firearms/common/magazine-alloy.rmat}
+        children:
+          - name: MagazineFace
+            guid: 9e0b5562-0000-4000-8000-00000000002e
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/magazine-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Follower
+            guid: 9e0b5562-0000-4000-8000-00000000002f
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/follower.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: GripMagazine
+            guid: 9e0b5562-0000-4000-8000-000000000030
+            transform: {location: [0, -0.143838, -0.029254]}
+      - name: BoltCatch
+        guid: 9e0b5562-0000-4000-8000-000000000031
+        transform: {location: [-0.0146, 0.031, -0.088]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/bolt-catch.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: Buffer
+        guid: 9e0b5562-0000-4000-8000-000000000032
+        transform: {location: [0, 0.048, -0.165]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/buffer.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil1
+        guid: 9e0b5562-0000-4000-8000-000000000033
+        transform: {location: [0, 0.048, 0.0132]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil2
+        guid: 9e0b5562-0000-4000-8000-000000000034
+        transform: {location: [0, 0.048, 0.03764]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil3
+        guid: 9e0b5562-0000-4000-8000-000000000035
+        transform: {location: [0, 0.048, 0.06208]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil4
+        guid: 9e0b5562-0000-4000-8000-000000000036
+        transform: {location: [0, 0.048, 0.08652]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil5
+        guid: 9e0b5562-0000-4000-8000-000000000037
+        transform: {location: [0, 0.048, 0.11096]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil6
+        guid: 9e0b5562-0000-4000-8000-000000000038
+        transform: {location: [0, 0.048, 0.1354]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil7
+        guid: 9e0b5562-0000-4000-8000-000000000039
+        transform: {location: [0, 0.048, 0.15984]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil8
+        guid: 9e0b5562-0000-4000-8000-00000000003a
+        transform: {location: [0, 0.048, 0.18428]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil9
+        guid: 9e0b5562-0000-4000-8000-00000000003b
+        transform: {location: [0, 0.048, 0.20872]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil10
+        guid: 9e0b5562-0000-4000-8000-00000000003c
+        transform: {location: [0, 0.048, 0.23316]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Chamber
+        guid: 9e0b5562-0000-4000-8000-00000000003d
+        transform: {location: [0, 0.048, -0.165]}
+      - name: Muzzle
+        guid: 9e0b5562-0000-4000-8000-00000000003e
+        transform: {location: [0, 0.048, -0.716]}

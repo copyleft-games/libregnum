@@ -1,0 +1,72 @@
+# follower.shape.yaml - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Follower and spring of the magazine.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, 22, 174.5]
+  children:
+    - type: union
+      children:
+        - type: union
+          smooth: 1
+          children:
+            - type: intersect
+              smooth: 0.6
+              children:
+                - {type: box, size: [9.5, 11.8, 76], location: [-3.25, 10.1, -173]}
+                - {type: plane, normal: [0, 0, -1], offset: 207}
+                - {type: plane, normal: [0, 1, 0], offset: 12}
+                - {type: plane, normal: [0, 0, 1], offset: -139}
+                - {type: plane, normal: [0, -1, 0], offset: -8.2}
+            - type: intersect
+              smooth: 0.6
+              children:
+                - {type: box, size: [19, 10.3, 76], location: [0, 7.65, -173]}
+                - {type: plane, normal: [0, 0, -1], offset: 207}
+                - {type: plane, normal: [0, 1, 0], offset: 8.8}
+                - {type: plane, normal: [0, 0, 1], offset: -139}
+                - {type: plane, normal: [0, -1, 0], offset: -6.5}
+        - type: intersect
+          children:
+            - {type: box, size: [14, 14.9, 60], location: [0, 3.45, -173]}
+            - {type: plane, normal: [0, 0, -1], offset: 199}
+            - {type: plane, normal: [0, 0.9936, 0.1127], offset: -15.5789}
+            - {type: plane, normal: [0, 0, 1], offset: -147}
+            - {type: plane, normal: [0, -0.9936, -0.1127], offset: 16.5725}
+        - type: intersect
+          children:
+            - {type: box, size: [14, 16, 60], location: [0, -3, -173]}
+            - {type: plane, normal: [0, 0, -1], offset: 199}
+            - {type: plane, normal: [0, 0.9911, -0.1334], offset: 20.6026}
+            - {type: plane, normal: [0, 0, 1], offset: -147}
+            - {type: plane, normal: [0, -0.9911, 0.1334], offset: -19.6116}
+        - type: intersect
+          children:
+            - {type: box, size: [14, 16, 60], location: [0, -10, -173]}
+            - {type: plane, normal: [0, 0, -1], offset: 199}
+            - {type: plane, normal: [0, 0.9911, 0.1334], offset: -32.4954}
+            - {type: plane, normal: [0, 0, 1], offset: -147}
+            - {type: plane, normal: [0, -0.9911, -0.1334], offset: 33.4864}
+        - type: intersect
+          children:
+            - {type: box, size: [14, 16, 60], location: [0, -17, -173]}
+            - {type: plane, normal: [0, 0, -1], offset: 199}
+            - {type: plane, normal: [0, 0.9911, -0.1334], offset: 6.7278}
+            - {type: plane, normal: [0, 0, 1], offset: -147}
+            - {type: plane, normal: [0, -0.9911, 0.1334], offset: -5.7367}
+        - type: intersect
+          children:
+            - {type: box, size: [14, 11.5, 57], location: [0, -21.75, -174.5]}
+            - {type: plane, normal: [0, 0, -1], offset: 199}
+            - {type: plane, normal: [0, 0.9987, 0.051], offset: -30.1139}
+            - {type: plane, normal: [0, 0, 1], offset: -150}
+            - {type: plane, normal: [0, -0.9987, -0.051], offset: 31.1126}
+        - {type: cylinder, radius: 1.2, height: 14, location: [0, 0.5, -147], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.2, height: 14, location: [0, -6.5, -199], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.2, height: 14, location: [0, -13.5, -147], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 1.2, height: 14, location: [0, -20.5, -199], rotation: [0, 0, 1.5708]}

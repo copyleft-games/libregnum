@@ -1,0 +1,12 @@
+# butt-rubber.rmat - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Rubber of butt pads.
+version: 1
+name: butt-rubber
+base_color: [0.028, 0.027, 0.026, 1]
+metallic: 0
+roughness: 0.75
+porosity: 0

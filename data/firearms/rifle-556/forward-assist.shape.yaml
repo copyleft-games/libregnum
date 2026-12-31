@@ -1,0 +1,27 @@
+# forward-assist.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Button of the forward assist.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [19, 51.4, -27]
+  rotation: [0, 0.2443, 0]
+  children:
+    - type: subtract
+      children:
+        - type: union
+          children:
+            - {type: cylinder, radius: 6.7, height: 4.8, round: 0.9, location: [0, 0, 2.8], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 4.6, height: 7, location: [0, 0, -2.5], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [20, 0.7, 0.7], location: [0, -5.6, 5.4], rotation: [0.7854, 0, 0]}
+        - {type: box, size: [20, 0.7, 0.7], location: [0, -4, 5.4], rotation: [0.7854, 0, 0]}
+        - {type: box, size: [20, 0.7, 0.7], location: [0, -2.4, 5.4], rotation: [0.7854, 0, 0]}
+        - {type: box, size: [20, 0.7, 0.7], location: [0, -0.8, 5.4], rotation: [0.7854, 0, 0]}
+        - {type: box, size: [20, 0.7, 0.7], location: [0, 0.8, 5.4], rotation: [0.7854, 0, 0]}
+        - {type: box, size: [20, 0.7, 0.7], location: [0, 2.4, 5.4], rotation: [0.7854, 0, 0]}
+        - {type: box, size: [20, 0.7, 0.7], location: [0, 4, 5.4], rotation: [0.7854, 0, 0]}
+        - {type: box, size: [20, 0.7, 0.7], location: [0, 5.6, 5.4], rotation: [0.7854, 0, 0]}

@@ -1,0 +1,27 @@
+# bolt-handle.shape.yaml - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Swept handle with its knob.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -28, 225]
+  children:
+    - type: union
+      smooth: 3
+      children:
+        - type: intersect
+          smooth: 0.8
+          children:
+            - {type: union, children: [{type: round-cone, from: [2.9726, 25.3235, -91], to: [12.6335, 16.6248, -91], radius: 6.4, radius2: 5.6}]}
+            - {type: cylinder, radius: 60, height: 13.2, location: [0, 28, -90.8], rotation: [1.5708, 0, 0]}
+        - type: union
+          smooth: 2.5
+          children:
+            - {type: round-cone, from: [8.9177, 19.9704, -91], to: [18.5786, 11.2717, -89.5], radius: 5.4, radius2: 4.5}
+            - {type: round-cone, from: [18.5786, 11.2717, -89.5], to: [27.4964, 3.2422, -83.5], radius: 4.5, radius2: 4}
+            - {type: round-cone, from: [27.4964, 3.2422, -83.5], to: [37.1572, -5.4565, -72.5], radius: 4, radius2: 4.4}
+        - {type: sphere, radius: 9.4, location: [41.9877, -9.8059, -67.5]}

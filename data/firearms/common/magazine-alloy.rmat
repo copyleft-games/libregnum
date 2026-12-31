@@ -1,0 +1,13 @@
+# magazine-alloy.rmat - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Magazines of sheet aluminium with a grey dry film on it.
+version: 1
+name: magazine-alloy
+base_color: [0.215, 0.22, 0.225, 1]
+metallic: 0.8
+roughness: 0.5
+porosity: 0
+rain_drops: 1

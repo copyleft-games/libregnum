@@ -1,0 +1,20 @@
+# gun-polymer.texture.yaml - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Black glass filled polymer as it comes out of an eroded mould; one picture covers 20 mm.
+version: 1
+name: gun polymer
+seed: 5
+height_scale: 0.0011
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: grain, type: noise_simplex, params: {seed: 4}, inputs: {position: here.position, scale: 60}}
+  - {id: fine, type: noise_simplex, params: {seed: 9}, inputs: {position: here.position, scale: 110}}
+  - {id: high, type: lerp, inputs: {a: grain.out, b: fine.out, t: 0.4}}
+  - {id: broad, type: fbm, params: {octaves: 3, seed: 8}, inputs: {position: here.position, scale: 3}}
+  - {id: rough, type: lerp, inputs: {a: 0.52, b: 0.62, t: broad.out}}
+  - {id: tone, type: blend, inputs: {a: "#1c1c1e", b: "#222325", t: high.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: rough.out, height: high.out}}

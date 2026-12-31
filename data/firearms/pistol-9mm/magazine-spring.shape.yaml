@@ -1,0 +1,57 @@
+# magazine-spring.shape.yaml - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Spring of the magazine, in the coordinates of the grip.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: capsule, from: [-7.2, 12.6, 13.4], to: [-7.2, 6.55, -13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, 12.6, 13.4], to: [7.2, 6.55, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, 6.55, -13.4], to: [-7.2, 0.5, 13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, 6.55, -13.4], to: [7.2, 0.5, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, 0.5, 13.4], to: [-7.2, -5.55, -13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, 0.5, 13.4], to: [7.2, -5.55, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -5.55, -13.4], to: [-7.2, -11.6, 13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, -5.55, -13.4], to: [7.2, -11.6, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -11.6, 13.4], to: [-7.2, -17.65, -13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, -11.6, 13.4], to: [7.2, -17.65, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -17.65, -13.4], to: [-7.2, -23.7, 13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, -17.65, -13.4], to: [7.2, -23.7, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -23.7, 13.4], to: [-7.2, -29.75, -13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, -23.7, 13.4], to: [7.2, -29.75, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -29.75, -13.4], to: [-7.2, -35.8, 13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, -29.75, -13.4], to: [7.2, -35.8, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -35.8, 13.4], to: [-7.2, -41.85, -13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, -35.8, 13.4], to: [7.2, -41.85, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -41.85, -13.4], to: [-7.2, -47.9, 13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, -41.85, -13.4], to: [7.2, -47.9, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -47.9, 13.4], to: [-7.2, -53.95, -13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, -47.9, 13.4], to: [7.2, -53.95, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -53.95, -13.4], to: [-7.2, -60, 13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, -53.95, -13.4], to: [7.2, -60, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -60, 13.4], to: [-7.2, -66.05, -13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, -60, 13.4], to: [7.2, -66.05, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -66.05, -13.4], to: [-7.2, -72.1, 13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, -66.05, -13.4], to: [7.2, -72.1, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -72.1, 13.4], to: [-7.2, -78.15, -13.4], radius: 0.6}
+    - {type: capsule, from: [7.2, -72.1, 13.4], to: [7.2, -78.15, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, 12.6, 13.4], to: [7.2, 12.6, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, 6.55, -13.4], to: [7.2, 6.55, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, 0.5, 13.4], to: [7.2, 0.5, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -5.55, -13.4], to: [7.2, -5.55, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -11.6, 13.4], to: [7.2, -11.6, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -17.65, -13.4], to: [7.2, -17.65, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -23.7, 13.4], to: [7.2, -23.7, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -29.75, -13.4], to: [7.2, -29.75, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -35.8, 13.4], to: [7.2, -35.8, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -41.85, -13.4], to: [7.2, -41.85, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -47.9, 13.4], to: [7.2, -47.9, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -53.95, -13.4], to: [7.2, -53.95, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -60, 13.4], to: [7.2, -60, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -66.05, -13.4], to: [7.2, -66.05, -13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -72.1, 13.4], to: [7.2, -72.1, 13.4], radius: 0.6}
+    - {type: capsule, from: [-7.2, -78.15, -13.4], to: [7.2, -78.15, -13.4], radius: 0.6}

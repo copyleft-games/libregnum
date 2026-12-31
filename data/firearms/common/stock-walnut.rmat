@@ -1,0 +1,14 @@
+# stock-walnut.rmat - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Walnut of long stocks, oiled and rubbed. Its pictures are baked from stock-walnut.texture.yaml.
+version: 1
+name: stock-walnut
+metallic: 1
+roughness: 1
+clearcoat: 0.35
+clearcoat_roughness: 0.22
+porosity: 0.15
+textures: {albedo: stock-walnut-albedo.png, normal: stock-walnut-normal.png, orm: stock-walnut-orm.png}

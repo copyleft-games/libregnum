@@ -1,0 +1,22 @@
+# follower.shape.yaml - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Follower of the magazine, in the coordinates of the grip.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: intersect
+      smooth: 0.7
+      children:
+        - {type: box, size: [12.8, 25, 37], location: [0, 14.5, -0.1]}
+        - {type: plane, normal: [0, 0.4961, -0.8682], offset: 20.0192}
+        - {type: plane, normal: [0, 0.98, -0.1989], offset: 19.8345}
+        - {type: plane, normal: [0, 0.2941, 0.9558], offset: 19.7626}
+        - {type: plane, normal: [0, 0, 1], offset: 14.4}
+        - {type: plane, normal: [0, -0.9976, 0.0688], offset: -6.9903}
+        - {type: plane, normal: [0, 0, -1], offset: 14.6}
+    - {type: box, size: [10, 12.5, 25], round: 0.5, location: [0, 6.25, 0]}

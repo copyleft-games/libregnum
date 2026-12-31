@@ -1,0 +1,14 @@
+# scope-glass.rmat - written by data/firearms/make-rifle-308.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Lenses in a sight that is cut open.
+version: 1
+name: scope-glass
+base_color: [0.9, 0.95, 0.97, 1]
+metallic: 0
+roughness: 0.02
+transmission: 1
+ior: 1.55
+porosity: 0

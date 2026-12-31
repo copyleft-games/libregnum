@@ -1,0 +1,32 @@
+# takedown.shape.yaml - written by data/firearms/make-pistol-9mm.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Takedown lever.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: union
+      children:
+        - {type: cylinder, radius: 2.9, height: 22.8, round: 0.3, location: [-2.4, 10.6, -103], rotation: [0, 0, 1.5708]}
+        - type: intersect
+          smooth: 0.5
+          children:
+            - {type: box, size: [2, 15.6, 25.3], location: [-13.7, 10.6, -98.15]}
+            - type: intersect
+              smooth: 2
+              children:
+                - {type: box, size: [2, 15.6, 25.3], location: [-13.7, 10.6, -98.15]}
+                - {type: plane, normal: [0, 0, -1], offset: 106.8}
+                - {type: plane, normal: [0, 0.9987, 0.0512], offset: 8.9114}
+                - {type: plane, normal: [0, 0.9742, 0.2256], offset: -8.6962}
+                - {type: plane, normal: [0, 0, 1], offset: -89.5}
+                - {type: plane, normal: [0, -0.9921, 0.1253], offset: -19.1531}
+                - {type: plane, normal: [0, -1, 0], offset: -6.8}
+    - {type: box, size: [0.8, 12, 0.8], location: [-14.8, 9.6, -95.6], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.8, 12, 0.8], location: [-14.8, 9.6, -94], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.8, 12, 0.8], location: [-14.8, 9.6, -92.4], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.8, 12, 0.8], location: [-14.8, 9.6, -90.8], rotation: [0, 0.7854, 0]}

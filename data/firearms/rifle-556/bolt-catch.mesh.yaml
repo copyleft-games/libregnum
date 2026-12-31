@@ -1,0 +1,12 @@
+# bolt-catch.mesh.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See bolt-catch.shape.yaml.
+shape: bolt-catch.shape.yaml
+cell-size: 0.35
+sharp: true
+simplify: 0.012
+simplify-shading: 1.5
+scale: 0.001

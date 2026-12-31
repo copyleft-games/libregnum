@@ -1,0 +1,174 @@
+# rifle-556.rprefab - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A self-loading rifle of the AR-15 pattern in 5.56 mm. It looks along -Z; the origin is where the web of the hand holds it.
+#
+# Nodes:
+#   Rifle556
+#       Receiver
+#           Upper
+#               ForwardAssist
+#               DustCover
+#               Port
+#               ChargingHandle
+#                   GripSlide
+#               Handguard
+#                   GripLeft
+#                   FrontSight
+#               RearSight
+#               BarrelNut
+#           TriggerGuard
+#           Controls
+#           Grip
+#               GripRight
+#           Stock
+#               ButtPlate
+#               Swivel
+#           EndPlate
+#       Barrel
+#           GasBlock
+#           GasTube
+#           FlashHider
+#       BoltCarrier
+#           Bolt
+#       Hammer
+#       Trigger
+#           TriggerPoint
+#       Magazine
+#           Follower
+#           GripMagazine
+#       BoltCatch
+#       Chamber
+#       Muzzle
+type: prefab
+name: rifle-556
+nodes:
+  - name: Rifle556
+    guid: 9e0b5561-0000-4000-8000-000000000001
+    children:
+      - name: Receiver
+        guid: 9e0b5561-0000-4000-8000-000000000002
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/lower.mesh.yaml, material: firearms/common/anodized-black.rmat}
+        children:
+          - name: Upper
+            guid: 9e0b5561-0000-4000-8000-000000000003
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/upper.mesh.yaml, material: firearms/common/anodized-black.rmat}
+            children:
+              - name: ForwardAssist
+                guid: 9e0b5561-0000-4000-8000-000000000004
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/forward-assist.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+              - name: DustCover
+                guid: 9e0b5561-0000-4000-8000-000000000005
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/dust-cover.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+              - name: Port
+                guid: 9e0b5561-0000-4000-8000-000000000006
+                transform: {location: [0.017, 0.048, -0.127]}
+              - name: ChargingHandle
+                guid: 9e0b5561-0000-4000-8000-000000000007
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/charging-handle.mesh.yaml, material: firearms/common/anodized-black.rmat}
+                children:
+                  - name: GripSlide
+                    guid: 9e0b5561-0000-4000-8000-000000000008
+                    transform: {location: [0, 0.0656, 0.016]}
+              - name: Handguard
+                guid: 9e0b5561-0000-4000-8000-000000000009
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/handguard.mesh.yaml, material: firearms/common/anodized-black.rmat}
+                children:
+                  - name: GripLeft
+                    guid: 9e0b5561-0000-4000-8000-00000000000a
+                    transform: {location: [0, 0.046, -0.385]}
+                  - name: FrontSight
+                    guid: 9e0b5561-0000-4000-8000-00000000000b
+                    visual: {kind: mesh_asset, asset: firearms/rifle-556/front-sight.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+              - name: RearSight
+                guid: 9e0b5561-0000-4000-8000-00000000000c
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/rear-sight.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+              - name: BarrelNut
+                guid: 9e0b5561-0000-4000-8000-00000000000d
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/barrel-nut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: TriggerGuard
+            guid: 9e0b5561-0000-4000-8000-00000000000e
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/trigger-guard.mesh.yaml, material: firearms/common/anodized-black.rmat}
+          - name: Controls
+            guid: 9e0b5561-0000-4000-8000-00000000000f
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/controls.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: Grip
+            guid: 9e0b5561-0000-4000-8000-000000000010
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/grip.mesh.yaml, material: firearms/common/polymer-black.rmat}
+            children:
+              - name: GripRight
+                guid: 9e0b5561-0000-4000-8000-000000000011
+                transform: {location: [0, -0.040023, -0.00429]}
+          - name: Stock
+            guid: 9e0b5561-0000-4000-8000-000000000012
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/stock.mesh.yaml, material: firearms/common/polymer-black.rmat}
+            children:
+              - name: ButtPlate
+                guid: 9e0b5561-0000-4000-8000-000000000013
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/butt-plate.mesh.yaml, material: firearms/common/polymer-black.rmat}
+              - name: Swivel
+                guid: 9e0b5561-0000-4000-8000-000000000014
+                visual: {kind: mesh_asset, asset: firearms/rifle-556/swivel.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: EndPlate
+            guid: 9e0b5561-0000-4000-8000-000000000015
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/end-plate.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: Barrel
+        guid: 9e0b5561-0000-4000-8000-000000000016
+        transform: {location: [0, 0.048, -0.165]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/barrel.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+        children:
+          - name: GasBlock
+            guid: 9e0b5561-0000-4000-8000-000000000017
+            transform: {location: [0, -0.048, 0.165]}
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/gas-block.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: GasTube
+            guid: 9e0b5561-0000-4000-8000-000000000018
+            transform: {location: [0, -0.048, 0.165]}
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/gas-tube.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: FlashHider
+            guid: 9e0b5561-0000-4000-8000-000000000019
+            transform: {location: [0, -0.048, 0.165]}
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/flash-hider.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: BoltCarrier
+        guid: 9e0b5561-0000-4000-8000-00000000001a
+        transform: {location: [0, 0.048, -0.165]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/bolt-carrier.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+        children:
+          - name: Bolt
+            guid: 9e0b5561-0000-4000-8000-00000000001b
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/bolt.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Hammer
+        guid: 9e0b5561-0000-4000-8000-00000000001c
+        transform: {location: [0, 0.0255, -0.075]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/hammer.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: Trigger
+        guid: 9e0b5561-0000-4000-8000-00000000001d
+        transform: {location: [0, 0.0165, -0.054]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/trigger.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+        children:
+          - name: TriggerPoint
+            guid: 9e0b5561-0000-4000-8000-00000000001e
+            transform: {location: [0, -0.021, -0.0056]}
+      - name: Magazine
+        guid: 9e0b5561-0000-4000-8000-00000000001f
+        transform: {location: [0, 0, -0.127]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/magazine.mesh.yaml, material: firearms/common/magazine-alloy.rmat}
+        children:
+          - name: Follower
+            guid: 9e0b5561-0000-4000-8000-000000000020
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/follower.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: GripMagazine
+            guid: 9e0b5561-0000-4000-8000-000000000021
+            transform: {location: [0, -0.143838, -0.029254]}
+      - name: BoltCatch
+        guid: 9e0b5561-0000-4000-8000-000000000022
+        transform: {location: [-0.0146, 0.031, -0.088]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-556/bolt-catch.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: Chamber
+        guid: 9e0b5561-0000-4000-8000-000000000023
+        transform: {location: [0, 0.048, -0.165]}
+      - name: Muzzle
+        guid: 9e0b5561-0000-4000-8000-000000000024
+        transform: {location: [0, 0.048, -0.716]}

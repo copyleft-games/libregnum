@@ -1,0 +1,18 @@
+# dust-cover.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Cover of the port, hanging open.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  smooth: 0.4
+  children:
+    - {type: box, size: [1.4, 19.4, 68], round: 0.4, location: [18.3, 26.7, -127]}
+    - {type: box, size: [1.5, 13.5, 61], round: 0.5, location: [17.45, 26.25, -127]}
+    - {type: box, size: [2.8, 6, 8], round: 0.6, location: [16.6, 25, -127]}
+    - {type: cylinder, radius: 2.1, height: 9, round: 0.3, location: [18.9, 36.4, -156.5], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 2.1, height: 9, round: 0.3, location: [18.9, 36.4, -127], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 2.1, height: 9, round: 0.3, location: [18.9, 36.4, -97.5], rotation: [1.5708, 0, 0]}
