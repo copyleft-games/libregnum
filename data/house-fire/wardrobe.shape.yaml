@@ -1,0 +1,12 @@
+# wardrobe.shape.yaml - written by make-house-fire.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [1.1, 1.95, 0.55], location: [0, 0.995, 0], round: 0.012, color: [0.62, 0.44, 0.27]}
+    - {type: box, size: [0.006, 1.8, 0.02], location: [0, 1.0, 0.272], round: 0.002, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.02, 0.16, 0.03], location: [-0.05, 1.0, 0.29], round: 0.006, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.02, 0.16, 0.03], location: [0.05, 1.0, 0.29], round: 0.006, color: [0.30, 0.20, 0.13]}

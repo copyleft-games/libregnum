@@ -1,0 +1,18 @@
+# armchair.shape.yaml - written by make-house-fire.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [0.95, 0.24, 0.86], location: [0, 0.2, 0], round: 0.05, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.95, 0.62, 0.24], location: [0, 0.52, -0.33], round: 0.09, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.2, 0.5, 0.86], location: [-0.375, 0.36, 0], round: 0.08, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.2, 0.5, 0.86], location: [0.375, 0.36, 0], round: 0.08, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.515, 0.17, 0.62], location: [0.0, 0.4, 0.08], round: 0.06, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.5, 0.4, 0.18], location: [0.0, 0.66, -0.2], round: 0.07, color: [0.42, 0.16, 0.13], rotation: [-0.16, 0, 0]}
+    - {type: box, size: [0.06, 0.1, 0.06], location: [-0.355, 0.05, -0.34], round: 0.01, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.06, 0.1, 0.06], location: [-0.355, 0.05, 0.34], round: 0.01, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.06, 0.1, 0.06], location: [0.355, 0.05, -0.34], round: 0.01, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.06, 0.1, 0.06], location: [0.355, 0.05, 0.34], round: 0.01, color: [0.30, 0.20, 0.13]}

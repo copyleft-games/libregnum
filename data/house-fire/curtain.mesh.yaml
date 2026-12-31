@@ -1,0 +1,8 @@
+# curtain.mesh.yaml - written by make-house-fire.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+shape: curtain.shape.yaml
+cell-size: 0.012
+simplify: 0.00048
+simplify-shading: 12

@@ -206,6 +206,7 @@ EXAMPLES += hard-targets
 EXAMPLES += armor-test
 EXAMPLES += water-and-sand
 EXAMPLES += campfire
+EXAMPLES += house-fire
 EXAMPLES += winch-out
 EXAMPLES += convoy
 EXAMPLES += tuning
@@ -512,6 +513,10 @@ $(EXAMPLES_BUILDDIR)/water-and-sand$(EXE_EXT): water-and-sand.c lrg-example-driv
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/campfire$(EXE_EXT): campfire.c lrg-example-drive.h lrg-example-film.h | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/house-fire$(EXE_EXT): house-fire.c lrg-example-drive.h lrg-example-film.h | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

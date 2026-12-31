@@ -211,7 +211,7 @@ test_flashover (void)
 
 /* Shut in it starves, glows and gives off gas.  The door that is opened then lets in air. */
 static void
-test_backdraft (void)
+test_starved (void)
 {
 	Room         room;
 	LrgAirSample air;
@@ -241,7 +241,51 @@ test_backdraft (void)
 	}
 	g_test_message ("%.0f K before the door was opened, up to %.0f after", before, hottest);
 	g_assert_true (again);
-	g_assert_cmpfloat (hottest, >, 900.0);
+	g_assert_cmpfloat (hottest, >, before + 200.0);
+	g_object_unref (room.world);
+}
+
+/* A room full of hot gas that finds no air, and something that glows in it: the door lets air in
+ * below, and where both meet it goes off. */
+static void
+test_backdraft (void)
+{
+	Room          room;
+	LrgAirLayers *layers;
+	guint         i, number;
+	gdouble       hottest = 0.0, fastest = 0.0, was;
+	LrgAirSample  air;
+
+	make_room (&room, FALSE, "on", 10000.0);
+	run (&room, 170.0);
+	g_assert_cmpint (lrg_flame_component_get_phase (room.sofa), ==, LRG_BURN_PHASE_STARVED);
+	layers = lrg_air_flow_get_layers (room.flow);
+	number = air_at (&room, 1.2f).room;
+	/* what a smouldering bed gives off in an hour */
+	for (i = 0; i < lrg_air_layers_get_n_layers (layers, number); i++)
+	{
+		gdouble low, high;
+
+		g_assert_true (lrg_air_layers_get_layer (layers, number, i, NULL, &low, &high, NULL));
+		(void) lrg_air_layers_release (layers, number, 0.5 * (low + high), LRG_AIR_CARBON_MONOXIDE, 1.0, 700.0);
+		(void) lrg_air_layers_release (layers, number, 0.5 * (low + high), LRG_AIR_METHANE, 0.5, 700.0);
+	}
+	lrg_world3d_remove_entity (room.world, lrg_world3d_find_by_name (room.world, "Wall 11"));
+	run (&room, 1.0);
+	was = (gdouble) air_at (&room, 1.2f).temperature;
+	for (i = 0; i < 40 * 4; i++)
+	{
+		run (&room, 0.25);
+		air = air_at (&room, 1.2f);
+		if (i % 8u == 0)
+			say (&room);
+		hottest = MAX (hottest, (gdouble) air.temperature);
+		fastest = MAX (fastest, ((gdouble) air.temperature - was) / 0.25);
+		was = (gdouble) air.temperature;
+	}
+	g_test_message ("up to %.0f K, by %.0f K/s", hottest, fastest);
+	g_assert_cmpfloat (hottest, >, 1100.0);
+	g_assert_cmpfloat (fastest, >, 300.0);
 	g_object_unref (room.world);
 }
 
@@ -558,6 +602,7 @@ main (int   argc,
 	g_test_add_func ("/flame-room/burn", test_burn);
 	g_test_add_func ("/flame-room/light", test_light);
 	g_test_add_func ("/flame-room/flashover", test_flashover);
+	g_test_add_func ("/flame-room/starved", test_starved);
 	g_test_add_func ("/flame-room/backdraft", test_backdraft);
 	g_test_add_func ("/flame-room/off", test_off);
 	g_test_add_func ("/flame-room/save", test_save);

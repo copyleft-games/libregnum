@@ -1,0 +1,16 @@
+# wall.texture.yaml - written by make-house-fire.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+name: wall
+seed: 45
+plane_size: 1
+height_scale: 0.0010
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: fine, type: fbm, params: {octaves: 6, seed: 3}, inputs: {position: here.position, scale: 30}}
+  - {id: broad, type: fbm, params: {octaves: 5, seed: 6}, inputs: {position: here.position, scale: 2.4}}
+  - {id: tone, type: blend, inputs: {a: "#b9b2a0", b: "#c9c3b2", t: broad.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: 0.92, height: fine.out}}

@@ -188,7 +188,7 @@ lrg_burn_step (LrgBurnState      *self,
 		{
 			self->dose = 1.0;
 			/* in air that no flame burns in it only chars */
-			self->phase = air > STARVES ? LRG_BURN_PHASE_BURNING : LRG_BURN_PHASE_STARVED;
+			self->phase = air > STARVES * (1.0 - 0.9 * CLAMP (flux / 25e3, 0.0, 1.0)) ? LRG_BURN_PHASE_BURNING : LRG_BURN_PHASE_STARVED;
 		}
 		break;
 	case LRG_BURN_PHASE_BURNING:
@@ -212,12 +212,15 @@ lrg_burn_step (LrgBurnState      *self,
 		}
 		if (self->phase == LRG_BURN_PHASE_BURNING)
 		{
-			/* it takes some breaths until flames let go */
-			self->starved = air < STARVES ? self->starved + dt : 0.0;
+			/* It takes some breaths until flames let go.  In the heat they hold on to much less:
+			 * the oxygen that a flame needs falls to nothing where the gas round it is some
+			 * 700 C hot (Beyler, SFPE Handbook, flammability limits), which shines about 25
+			 * kW/m2. */
+			self->starved = air < STARVES * (1.0 - 0.9 * CLAMP (flux / 25e3, 0.0, 1.0)) ? self->starved + dt : 0.0;
 			if (self->starved > 3.0)
 				self->phase = LRG_BURN_PHASE_STARVED;
 		}
-		else if (air > FLARES)
+		else if (air > FLARES * (1.0 - 0.75 * CLAMP (flux / 25e3, 0.0, 1.0)))
 		{
 			self->phase = LRG_BURN_PHASE_BURNING;
 			self->starved = 0.0;

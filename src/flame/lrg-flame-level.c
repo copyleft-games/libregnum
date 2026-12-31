@@ -626,6 +626,74 @@ _lrg_flame_level_works (FlameLevel *self)
 	return self->compute != NULL;
 }
 
+static const LrgAirRoom *
+room_of (LrgAirSnapshot *snapshot,
+         guint           id)
+{
+	guint i;
+
+	for (i = 0; i < lrg_air_snapshot_get_n_rooms (snapshot); i++)
+	{
+		const LrgAirRoom *room = lrg_air_snapshot_get_room (snapshot, i);
+
+		if (room != NULL && room->id == id)
+			return room;
+	}
+	return NULL;
+}
+
+/* A room that burns with too little air sends its gas out of the window, and there it burns: what
+ * goes through each opening to the outside in this step, with what is in it. */
+static void
+give_openings (FlameLevel *self,
+               LrgAirFlow *flow)
+{
+	LrgAirLayers             *layers = lrg_air_flow_get_layers (flow);
+	g_autoptr(LrgAirSnapshot) snapshot = NULL;
+	guint                     i, k;
+
+	if (layers == NULL)
+		return;
+	snapshot = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow));
+	for (i = 0; snapshot != NULL && i < lrg_air_snapshot_get_n_openings (snapshot); i++)
+	{
+		const LrgAirOpening *opening = lrg_air_snapshot_get_opening (snapshot, i);
+		const LrgAirRoom    *a = opening != NULL ? room_of (snapshot, opening->room_a) : NULL;
+		const LrgAirRoom    *b = opening != NULL ? room_of (snapshot, opening->room_b) : NULL;
+		const gboolean       from_a = b != NULL && b->outside;
+		gdouble              ab = 0.0, ba = 0.0, out, watts;
+		LrgAirSample         air;
+		FlameGiver           giver;
+		gfloat               wide;
+
+		if (a == NULL || b == NULL || a->outside == b->outside || !lrg_air_layers_get_flow (layers, i, &ab, &ba, NULL))
+			continue;
+		out = from_a ? ab : ba;
+		if (!(out > 0.0) || !lrg_air_layers_get_at (layers, from_a ? a->id : b->id, (gdouble) opening->max[1] - 0.1, &air) || !(air.density > 0.0f) || air.temperature < 550.0f)
+			continue;
+		/* J/kg: NIST Chemistry WebBook */
+		watts = out * (10.1e6 * (gdouble) air.content[LRG_AIR_CARBON_MONOXIDE] + 50.0e6 * (gdouble) air.content[LRG_AIR_METHANE]) / (gdouble) air.density;
+		if (watts < 2e4)
+			continue;
+		memset (&giver, 0, sizeof giver);
+		giver.key = GUINT_TO_POINTER (i + 1u);
+		giver.kind = LRG_FLAME_KIND_PLASTIC;
+		giver.own = TRUE;
+		lrg_flame_fuel_init (&giver.fuel, LRG_FLAME_KIND_PLASTIC);
+		wide = fabsf (opening->normal[0]) > 0.5f ? opening->max[2] - opening->min[2] : opening->max[0] - opening->min[0];
+		for (k = 0; k < 3; k++)
+			giver.at[k] = opening->center[k] + (from_a ? 0.35f : -0.35f) * opening->normal[k];
+		giver.at[1] = opening->max[1] - 0.15f * (opening->max[1] - opening->min[1]);
+		/* along the opening, in its upper half */
+		giver.along[fabsf (opening->normal[0]) > 0.5f ? 2 : 0] = 0.4f * wide;
+		giver.radius = CLAMP (0.22f * (opening->max[1] - opening->min[1]), 0.05f, 0.6f);
+		giver.watts = MIN (watts, 2e7);
+		giver.most = MAX (giver.watts, 1e6 * (gdouble) opening->area);
+		giver.bright = giver.shine = giver.loud = 1.0f;
+		g_array_append_val (self->givers, giver);
+	}
+}
+
 void
 _lrg_flame_level_step (FlameLevel *self,
                        gfloat      dt)
@@ -642,6 +710,8 @@ _lrg_flame_level_step (FlameLevel *self,
 	}
 	air = _lrg_air_flow_component_seek (&self->air, &self->air_wait, self->world);
 	flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+	if (flow != NULL && _lrg_flames_are_on (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (air)))))
+		give_openings (self, flow);
 	taken = g_new0 (guint8, self->givers->len + 1u);
 	for (b = 0; b < self->boxes->len; b++)
 	{

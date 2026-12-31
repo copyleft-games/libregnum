@@ -1,0 +1,15 @@
+# curtain.shape.yaml - written by make-house-fire.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: union
+  children:
+    - {type: cylinder, radius: 0.045, height: 1.75, location: [-0.24, 0.0, -0.012], color: [0.66, 0.58, 0.46]}
+    - {type: cylinder, radius: 0.045, height: 1.75, location: [-0.16, 0.0, 0.012], color: [0.66, 0.58, 0.46]}
+    - {type: cylinder, radius: 0.045, height: 1.75, location: [-0.08, 0.0, -0.012], color: [0.66, 0.58, 0.46]}
+    - {type: cylinder, radius: 0.045, height: 1.75, location: [0.0, 0.0, 0.012], color: [0.66, 0.58, 0.46]}
+    - {type: cylinder, radius: 0.045, height: 1.75, location: [0.08, 0.0, -0.012], color: [0.66, 0.58, 0.46]}
+    - {type: cylinder, radius: 0.045, height: 1.75, location: [0.16, 0.0, 0.012], color: [0.66, 0.58, 0.46]}
+    - {type: cylinder, radius: 0.045, height: 1.75, location: [0.24, 0.0, -0.012], color: [0.66, 0.58, 0.46]}

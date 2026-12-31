@@ -1,0 +1,76 @@
+# shelf.shape.yaml - written by make-house-fire.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [0.03, 1.8, 0.3], location: [-0.56, 0.9, 0], round: 0.004, color: [0.62, 0.44, 0.27]}
+    - {type: box, size: [0.03, 1.8, 0.3], location: [0.56, 0.9, 0], round: 0.004, color: [0.62, 0.44, 0.27]}
+    - {type: box, size: [1.12, 0.025, 0.3], location: [0, 0.06, 0], round: 0.004, color: [0.62, 0.44, 0.27]}
+    - {type: box, size: [1.12, 0.025, 0.3], location: [0, 0.42, 0], round: 0.004, color: [0.62, 0.44, 0.27]}
+    - {type: box, size: [1.12, 0.025, 0.3], location: [0, 0.78, 0], round: 0.004, color: [0.62, 0.44, 0.27]}
+    - {type: box, size: [1.12, 0.025, 0.3], location: [0, 1.14, 0], round: 0.004, color: [0.62, 0.44, 0.27]}
+    - {type: box, size: [1.12, 0.025, 0.3], location: [0, 1.5, 0], round: 0.004, color: [0.62, 0.44, 0.27]}
+    - {type: box, size: [1.12, 0.025, 0.3], location: [0, 1.79, 0], round: 0.004, color: [0.62, 0.44, 0.27]}
+    - {type: box, size: [1.12, 1.78, 0.012], location: [0, 0.9, -0.145], round: 0.002, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.028, 0.2, 0.18], location: [-0.51, 0.5325, -0.02], round: 0.003, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.04, 0.25, 0.18], location: [-0.464, 0.5575, -0.02], round: 0.003, color: [0.20, 0.32, 0.22]}
+    - {type: box, size: [0.036, 0.24, 0.18], location: [-0.418, 0.5525, -0.02], round: 0.003, color: [0.72, 0.66, 0.50]}
+    - {type: box, size: [0.032, 0.23, 0.18], location: [-0.372, 0.5475, -0.02], round: 0.003, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.04, 0.21, 0.18], location: [-0.28, 0.5375, -0.02], round: 0.003, color: [0.24, 0.34, 0.46]}
+    - {type: box, size: [0.036, 0.2, 0.18], location: [-0.234, 0.5325, -0.02], round: 0.003, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.032, 0.25, 0.18], location: [-0.188, 0.5575, -0.02], round: 0.003, color: [0.20, 0.32, 0.22]}
+    - {type: box, size: [0.028, 0.24, 0.18], location: [-0.142, 0.5525, -0.02], round: 0.003, color: [0.72, 0.66, 0.50]}
+    - {type: box, size: [0.04, 0.23, 0.18], location: [-0.096, 0.5475, -0.02], round: 0.003, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.036, 0.22, 0.18], location: [-0.05, 0.5425, -0.02], round: 0.003, color: [0.66, 0.58, 0.46]}
+    - {type: box, size: [0.032, 0.21, 0.18], location: [-0.004, 0.5375, -0.02], round: 0.003, color: [0.24, 0.34, 0.46]}
+    - {type: box, size: [0.028, 0.2, 0.18], location: [0.042, 0.5325, -0.02], round: 0.003, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.036, 0.24, 0.18], location: [0.134, 0.5525, -0.02], round: 0.003, color: [0.72, 0.66, 0.50]}
+    - {type: box, size: [0.032, 0.23, 0.18], location: [0.18, 0.5475, -0.02], round: 0.003, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.028, 0.22, 0.18], location: [0.226, 0.5425, -0.02], round: 0.003, color: [0.66, 0.58, 0.46]}
+    - {type: box, size: [0.04, 0.21, 0.18], location: [0.272, 0.5375, -0.02], round: 0.003, color: [0.24, 0.34, 0.46]}
+    - {type: box, size: [0.036, 0.2, 0.18], location: [0.318, 0.5325, -0.02], round: 0.003, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.032, 0.25, 0.18], location: [0.364, 0.5575, -0.02], round: 0.003, color: [0.20, 0.32, 0.22]}
+    - {type: box, size: [0.028, 0.24, 0.18], location: [0.41, 0.5525, -0.02], round: 0.003, color: [0.72, 0.66, 0.50]}
+    - {type: box, size: [0.04, 0.23, 0.18], location: [0.456, 0.5475, -0.02], round: 0.003, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.032, 0.21, 0.18], location: [-0.464, 0.8975, -0.02], round: 0.003, color: [0.24, 0.34, 0.46]}
+    - {type: box, size: [0.028, 0.2, 0.18], location: [-0.418, 0.8925, -0.02], round: 0.003, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.04, 0.25, 0.18], location: [-0.372, 0.9175, -0.02], round: 0.003, color: [0.20, 0.32, 0.22]}
+    - {type: box, size: [0.036, 0.24, 0.18], location: [-0.326, 0.9125, -0.02], round: 0.003, color: [0.72, 0.66, 0.50]}
+    - {type: box, size: [0.032, 0.23, 0.18], location: [-0.28, 0.9075, -0.02], round: 0.003, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.028, 0.22, 0.18], location: [-0.234, 0.9025, -0.02], round: 0.003, color: [0.66, 0.58, 0.46]}
+    - {type: box, size: [0.04, 0.21, 0.18], location: [-0.188, 0.8975, -0.02], round: 0.003, color: [0.24, 0.34, 0.46]}
+    - {type: box, size: [0.036, 0.2, 0.18], location: [-0.142, 0.8925, -0.02], round: 0.003, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.028, 0.24, 0.18], location: [-0.05, 0.9125, -0.02], round: 0.003, color: [0.72, 0.66, 0.50]}
+    - {type: box, size: [0.04, 0.23, 0.18], location: [-0.004, 0.9075, -0.02], round: 0.003, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.036, 0.22, 0.18], location: [0.042, 0.9025, -0.02], round: 0.003, color: [0.66, 0.58, 0.46]}
+    - {type: box, size: [0.032, 0.21, 0.18], location: [0.088, 0.8975, -0.02], round: 0.003, color: [0.24, 0.34, 0.46]}
+    - {type: box, size: [0.028, 0.2, 0.18], location: [0.134, 0.8925, -0.02], round: 0.003, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.04, 0.25, 0.18], location: [0.18, 0.9175, -0.02], round: 0.003, color: [0.20, 0.32, 0.22]}
+    - {type: box, size: [0.036, 0.24, 0.18], location: [0.226, 0.9125, -0.02], round: 0.003, color: [0.72, 0.66, 0.50]}
+    - {type: box, size: [0.032, 0.23, 0.18], location: [0.272, 0.9075, -0.02], round: 0.003, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.04, 0.21, 0.18], location: [0.364, 0.8975, -0.02], round: 0.003, color: [0.24, 0.34, 0.46]}
+    - {type: box, size: [0.036, 0.2, 0.18], location: [0.41, 0.8925, -0.02], round: 0.003, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.032, 0.25, 0.18], location: [0.456, 0.9175, -0.02], round: 0.003, color: [0.20, 0.32, 0.22]}
+    - {type: box, size: [0.028, 0.24, 0.18], location: [-0.51, 1.2725, -0.02], round: 0.003, color: [0.72, 0.66, 0.50]}
+    - {type: box, size: [0.04, 0.23, 0.18], location: [-0.464, 1.2675, -0.02], round: 0.003, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.036, 0.22, 0.18], location: [-0.418, 1.2625, -0.02], round: 0.003, color: [0.66, 0.58, 0.46]}
+    - {type: box, size: [0.032, 0.21, 0.18], location: [-0.372, 1.2575, -0.02], round: 0.003, color: [0.24, 0.34, 0.46]}
+    - {type: box, size: [0.028, 0.2, 0.18], location: [-0.326, 1.2525, -0.02], round: 0.003, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.036, 0.24, 0.18], location: [-0.234, 1.2725, -0.02], round: 0.003, color: [0.72, 0.66, 0.50]}
+    - {type: box, size: [0.032, 0.23, 0.18], location: [-0.188, 1.2675, -0.02], round: 0.003, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.028, 0.22, 0.18], location: [-0.142, 1.2625, -0.02], round: 0.003, color: [0.66, 0.58, 0.46]}
+    - {type: box, size: [0.04, 0.21, 0.18], location: [-0.096, 1.2575, -0.02], round: 0.003, color: [0.24, 0.34, 0.46]}
+    - {type: box, size: [0.036, 0.2, 0.18], location: [-0.05, 1.2525, -0.02], round: 0.003, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.032, 0.25, 0.18], location: [-0.004, 1.2775, -0.02], round: 0.003, color: [0.20, 0.32, 0.22]}
+    - {type: box, size: [0.028, 0.24, 0.18], location: [0.042, 1.2725, -0.02], round: 0.003, color: [0.72, 0.66, 0.50]}
+    - {type: box, size: [0.04, 0.23, 0.18], location: [0.088, 1.2675, -0.02], round: 0.003, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.032, 0.21, 0.18], location: [0.18, 1.2575, -0.02], round: 0.003, color: [0.24, 0.34, 0.46]}
+    - {type: box, size: [0.028, 0.2, 0.18], location: [0.226, 1.2525, -0.02], round: 0.003, color: [0.42, 0.16, 0.13]}
+    - {type: box, size: [0.04, 0.25, 0.18], location: [0.272, 1.2775, -0.02], round: 0.003, color: [0.20, 0.32, 0.22]}
+    - {type: box, size: [0.036, 0.24, 0.18], location: [0.318, 1.2725, -0.02], round: 0.003, color: [0.72, 0.66, 0.50]}
+    - {type: box, size: [0.032, 0.23, 0.18], location: [0.364, 1.2675, -0.02], round: 0.003, color: [0.30, 0.20, 0.13]}
+    - {type: box, size: [0.028, 0.22, 0.18], location: [0.41, 1.2625, -0.02], round: 0.003, color: [0.66, 0.58, 0.46]}
+    - {type: box, size: [0.04, 0.21, 0.18], location: [0.456, 1.2575, -0.02], round: 0.003, color: [0.24, 0.34, 0.46]}

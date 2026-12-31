@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../flame/lrg-flame-level-private.h"
 #include "lrg-air-flow-component-private.h"
 #include "lrg-air-flow-private.h"
 #include "lrg-air-follow.h"
@@ -162,6 +163,8 @@ apply_settings (LrgAirFlowComponent *self)
 		lrg_air_sample_init_standard (&air, self->pressure, self->temperature, self->humidity);
 		lrg_air_gas_set_outside (lrg_air_flow_get_gas (self->flow), &air);
 		g_object_set (lrg_air_flow_get_gas (self->flow), "gravity", (gdouble) self->gravity, NULL);
+		if (lrg_component_get_entity (LRG_COMPONENT (self)) != NULL)
+			g_object_set (lrg_air_flow_get_gas (self->flow), "radiation", _lrg_flames_are_on (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self)))), NULL);
 	}
 	if (self->layered != (lrg_air_flow_get_layers (self->flow) != NULL))
 	{

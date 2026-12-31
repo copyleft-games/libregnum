@@ -2740,7 +2740,7 @@ lrg_air_layers_burn (LrgAirLayers *self,
 	layer = layer_of (self, found, layer_at (self, found, height));
 	memcpy (mass, layer->mass, sizeof mass);
 	energy = layer->energy;
-	joules = _lrg_air_burn_solid (layer->mass, &layer->energy, joules, soot);
+	joules = _lrg_air_burn_solid (layer->mass, &layer->energy, joules, soot, _lrg_air_gas_get_least (self->gas, layer->temperature));
 	/* into the books before it leaves the layer */
 	_lrg_air_gas_burnt_in (self->gas, mass, energy, layer->mass, layer->energy);
 	for (s = 0; s < LRG_AIR_N_SPECIES; s++)

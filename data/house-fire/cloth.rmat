@@ -1,0 +1,9 @@
+# cloth.rmat - written by make-house-fire.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+name: furniture
+base_color: [1, 1, 1, 1]
+metallic: 0
+roughness: 0.86
