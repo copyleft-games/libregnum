@@ -166,7 +166,7 @@ nodes:
     prefab: {source: explosives/frag-grenade.rprefab, storage: reference}
 """
     # boards behind the smoke that show what came through, and one beside it for the pieces of the grenade
-    for i, (x, z, turn) in enumerate(((0.4, -4.6, 1.570796), (1.95, 1.5, -0.75))):
+    for i, (x, z, turn) in enumerate(((0.4, -4.6, 1.570796), (4.1, 2.3, -0.55))):
         out += (f"  - name: Board{i}\n    transform: {{location: [{x}, 1.02, {z}], rotation: [0, {turn}, 0]}}\n"
                 "    visual: {kind: primitive, primitive: cube, material: explosives/board-white.rmat, params: {size_x: 0.018, size_y: 1.7, size_z: 1.5}}\n"
                 "    physics: {body: static, shapes: [{kind: box, half_extents: [0.009, 0.85, 0.75]}]}\n"
