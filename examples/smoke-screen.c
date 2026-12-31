@@ -101,7 +101,7 @@ throw_it (LrgGrenadeComponent *grenade,
 static void
 step_screen (ExampleDrive *drive)
 {
-	static const gfloat first[3] = { 2.2f, 2.6f, -2.8f }, second[3] = { 2.9f, 3.0f, -2.75f };
+	static const gfloat first[3] = { 4.3f, 2.8f, -2.8f }, second[3] = { 2.6f, 3.0f, -2.95f };
 	Screen             *screen = (Screen *) drive->own;
 	const gdouble       clock = drive->clock;
 

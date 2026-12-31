@@ -884,6 +884,7 @@ fume (FlameLevel          *self,
 	out.smoke = state->smoke * (box->fuel.heat > 0.0 ? 1.0 : 0.4);
 	out.watts = box->is_burst ? state->out_watts : MIN (state->out_watts, 0.7 * box->now);
 	memcpy (out.color, box->fuel.smoke_color, sizeof out.color);
+	out.pale = !(box->fuel.heat > 0.0);
 	if (self->plume == NULL)
 	{
 		self->plume = _lrg_flame_plume_new ();

@@ -132,8 +132,8 @@ def smoke_screen() -> str:
     out: str = """materials: {trajectory: on, projectiles: on, breaking: on, flames: on, fragments: on}
 nodes:
   - name: Sun
-    transform: {rotation: [-0.85, 0.75, 0]}
-    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 2.1, color: [1.0, 0.95, 0.86]}}
+    transform: {rotation: [-0.80, -0.85, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 2.0, color: [1.0, 0.95, 0.86]}}
   - name: Wind
     transform: {location: [0, -0.1, 0]}
     components:

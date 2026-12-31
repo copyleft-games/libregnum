@@ -83,6 +83,9 @@ _lrg_flame_plume_give (LrgFlamePlume   *self,
 	/* what is drawn is as light as smoke of tires, 0.86, less 0.95 of @dark; mist is whiter */
 	puff.dark = shade < 0.75f ? (1.0f - shade / 0.86f) / 0.95f : -0.5f * (shade - 0.75f) / 0.25f;
 	puff.dark = CLAMP (puff.dark, -0.5f, 1.0f);
+	/* light goes from drop to drop in such smoke, and all of it comes out again */
+	if (fume->pale)
+		puff.dark = -MIN (shade / 0.86f, 1.0f);
 	puff.seed = 64.0f * luck (self);
 	/* what comes out of a wide side does not come out of one point */
 	puff.at[0] += 1.1f * puff.radius * (luck (self) - 0.5f);
