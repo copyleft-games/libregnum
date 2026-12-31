@@ -2519,3 +2519,107 @@ _lrg_air_gun_component_throw (LrgAirGunComponent *self,
 	lrg_rigid_body_component_set_angular_velocity (body, what->spin);
 	g_queue_push_tail (&self->casings, casing);
 }
+
+/* all numbers of a bullet in the air, in one order */
+#define FLYING_NUMBERS (43u)
+
+static void
+list_flying (Flying   *one,
+             gdouble **out)
+{
+	LrgLoad       *load = &one->shot.flight.load;
+	gdouble *const list[] = {
+		&load->mass, &load->diameter, &load->length, &load->speed, &load->angle, &load->strength, &load->yaw, &load->axis[0], &load->axis[1], &load->axis[2],
+		&one->shot.flight.way[0], &one->shot.flight.way[1], &one->shot.flight.way[2], &one->shot.flight.axis[0], &one->shot.flight.axis[1], &one->shot.flight.axis[2],
+		&one->shot.flight.momentum[0], &one->shot.flight.momentum[1], &one->shot.flight.momentum[2], &one->shot.time, &one->shot.left, &one->shot.reach,
+		&one->body.mass, &one->body.diameter, &one->body.length, &one->body.coefficient, &one->body.tracer, &one->body.burns, &one->body.dark,
+		&one->now.position[0], &one->now.position[1], &one->now.position[2], &one->now.velocity[0], &one->now.velocity[1], &one->now.velocity[2],
+		&one->now.spin, &one->now.time, &one->now.mass, &one->left, &load->pressure, &load->duration, &load->flux, &load->force
+	};
+
+	G_STATIC_ASSERT (G_N_ELEMENTS (list) == FLYING_NUMBERS);
+	memcpy (out, list, sizeof list);
+}
+
+void
+_lrg_air_gun_component_save_flying (LrgAirGunComponent *self,
+                                    LrgStateBuffer     *buffer)
+{
+	const guint n = self->flying != NULL ? self->flying->len : 0u;
+	guint       i;
+	guint       k;
+
+	lrg_state_buffer_write_uint64 (buffer, self->rng);
+	lrg_state_buffer_write_uint32 (buffer, self->count);
+	lrg_state_buffer_write_uint32 (buffer, self->first_shot);
+	lrg_state_buffer_write_uint32 (buffer, n);
+	for (i = 0; i < n; i++)
+	{
+		Flying   one = g_array_index (self->flying, Flying, i);
+		gdouble *numbers[FLYING_NUMBERS];
+
+		list_flying (&one, numbers);
+		for (k = 0; k < FLYING_NUMBERS; k++)
+			lrg_state_buffer_write_double (buffer, *numbers[k]);
+		lrg_state_buffer_write_uint64 (buffer, one.shot.flight.load.seed);
+		lrg_state_buffer_write_uint64 (buffer, one.shot.flight.luck);
+		lrg_state_buffer_write_uint32 (buffer, one.shot.bounces);
+		lrg_state_buffer_write_uint32 (buffer, (guint32) one.shot.flight.load.kind | (guint32) one.shot.flight.load.nose << 8u | (guint32) one.body.curve << 16u |
+		                                               (one.shot.whole ? 1u << 24u : 0u) | (one.shot.heard ? 1u << 25u : 0u));
+	}
+}
+
+gboolean
+_lrg_air_gun_component_load_flying (LrgAirGunComponent *self,
+                                    LrgStateBuffer     *buffer)
+{
+	g_autoptr(GArray) flying = g_array_new (FALSE, FALSE, sizeof (Flying));
+	const guint64     rng = lrg_state_buffer_read_uint64 (buffer);
+	const guint32     count = lrg_state_buffer_read_uint32 (buffer);
+	const guint32     first = lrg_state_buffer_read_uint32 (buffer);
+	const guint32     n = lrg_state_buffer_read_uint32 (buffer);
+	guint             i;
+	guint             k;
+
+	if (n > MOST_FLYING)
+		return FALSE;
+	for (i = 0; i < n; i++)
+	{
+		Flying   one;
+		gdouble *numbers[FLYING_NUMBERS];
+		guint32  kinds;
+
+		memset (&one, 0, sizeof one);
+		list_flying (&one, numbers);
+		for (k = 0; k < FLYING_NUMBERS; k++)
+		{
+			*numbers[k] = lrg_state_buffer_read_double (buffer);
+			if (!isfinite (*numbers[k]))
+				return FALSE;
+		}
+		one.shot.flight.load.seed = lrg_state_buffer_read_uint64 (buffer);
+		one.shot.flight.luck = lrg_state_buffer_read_uint64 (buffer);
+		one.shot.bounces = lrg_state_buffer_read_uint32 (buffer);
+		kinds = lrg_state_buffer_read_uint32 (buffer);
+		if ((kinds & 0xffu) > (guint32) LRG_LOAD_SQUEEZE || (kinds >> 8u & 0xffu) > (guint32) LRG_LOAD_NOSE_POINTED ||
+		    (kinds >> 16u & 0xffu) > (guint32) LRG_DRAG_CURVE_ROUGH || !(one.body.mass > 0.0) || !(one.body.diameter > 0.0) || !(one.now.mass > 0.0))
+			return FALSE;
+		one.shot.flight.load.kind = (LrgLoadKind) (kinds & 0xffu);
+		one.shot.flight.load.nose = (LrgLoadNose) (kinds >> 8u & 0xffu);
+		one.body.curve = (LrgDragCurve) (kinds >> 16u & 0xffu);
+		one.shot.whole = (kinds & 1u << 24u) != 0;
+		one.shot.heard = (kinds & 1u << 25u) != 0;
+		one.shooter = G_MAXUINT;
+		for (k = 0; k < 3; k++)
+			one.was[k] = one.shot.from[k] = (gfloat) one.now.position[k];
+		g_array_append_val (flying, one);
+	}
+	if (!lrg_state_buffer_check (buffer, NULL))
+		return FALSE;
+	self->rng = rng;
+	self->count = count;
+	self->first_shot = first;
+	g_clear_pointer (&self->flying, g_array_unref);
+	self->flying = g_steal_pointer (&flying);
+	return TRUE;
+}

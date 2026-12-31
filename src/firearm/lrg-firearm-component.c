@@ -14,6 +14,8 @@
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-material.h"
 #include "../replay/lrg-sim-stateful.h"
+#include "../save/lrg-save-context.h"
+#include "../save/lrg-saveable.h"
 #include "../substance/lrg-substance-parts.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/lrg-world3d.h"
@@ -24,6 +26,7 @@
 
 #define MOMENT (5.0e-4)     /* s: how finely it is known when it fires and throws */
 #define AMBIENT (293.15)
+#define STATE_VERSION (1u)
 
 /* An entity that a part of the file moves. */
 typedef struct
@@ -74,9 +77,16 @@ struct _LrgFirearmComponent
 	gboolean             on_trajectory;
 	gboolean             on_heat;
 	gboolean             on_fouling;
+	GBytes              *saved;         /* to be put in with the first step */
+	gchar               *save_id;
 };
 
-G_DEFINE_FINAL_TYPE (LrgFirearmComponent, lrg_firearm_component, LRG_TYPE_COMPONENT)
+static void lrg_firearm_component_stateful_init (LrgSimStatefulInterface *iface);
+static void lrg_firearm_component_saveable_init (LrgSaveableInterface    *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgFirearmComponent, lrg_firearm_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, lrg_firearm_component_stateful_init)
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_firearm_component_saveable_init))
 
 enum
 {
@@ -622,6 +632,15 @@ lrg_firearm_component_fixed_update (LrgComponent *component,
 	ask_switches (self, entity);
 	if (!self->bound)
 		bind_model (self, entity);
+	if (self->saved != NULL)
+	{
+		g_autoptr(GBytes)         bytes = g_steal_pointer (&self->saved);
+		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (bytes);
+		g_autoptr(GError)         error = NULL;
+
+		if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self), buffer, &error))
+			g_warning ("firearm3d: what was saved does not fit: %s", error->message);
+	}
 	tell_state (self);
 	lrg_action_set_trigger (self->action, self->trigger);
 	if (self->hands && !self->trigger)
@@ -753,6 +772,187 @@ lrg_firearm_component_get_flying (LrgFirearmComponent *self,
 }
 
 /* ==========================================================================
+ * Saving
+ * ========================================================================== */
+
+static const gchar *
+lrg_firearm_component_get_state_id (LrgSimStateful *stateful)
+{
+	(void) stateful;
+	return "firearm3d";
+}
+
+/* the numbers of its barrel and its dirt, in one order */
+static void
+list_numbers (LrgFirearmComponent *self,
+              gdouble            **out)
+{
+	guint i;
+
+	for (i = 0; i < LRG_BARREL_LAYERS; i++)
+		*out++ = &self->heat.kelvin[i];
+	*out++ = &self->heat.worn;
+	*out++ = &self->cooks;
+	*out++ = &self->dirt.carbon;
+	*out++ = &self->dirt.copper;
+	*out++ = &self->dirt.sand;
+	*out++ = &self->dirt.mud;
+	*out++ = &self->dirt.water;
+	*out = &self->dirt.oil;
+}
+
+#define NUMBERS (LRG_BARREL_LAYERS + 8)
+
+static void
+lrg_firearm_component_save_state (LrgSimStateful *stateful,
+                                  LrgStateBuffer *buffer)
+{
+	LrgFirearmComponent *self = LRG_FIREARM_COMPONENT (stateful);
+	gdouble             *numbers[NUMBERS];
+	const gboolean       there = ensure_firearm (self);
+	guint                i;
+
+	list_numbers (self, numbers);
+	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
+	lrg_state_buffer_write_uint8 (buffer, (there ? 1u : 0u) | (self->muzzle != NULL ? 2u : 0u) | (self->trigger ? 4u : 0u));
+	for (i = 0; i < NUMBERS; i++)
+		lrg_state_buffer_write_double (buffer, *numbers[i]);
+	if (there)
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->action), buffer);
+	if (self->muzzle != NULL)
+		_lrg_air_gun_component_save_flying (self->muzzle, buffer);
+}
+
+/* reads it; what it changed before something was wrong is changed */
+static gboolean
+read_state (LrgFirearmComponent  *self,
+            LrgStateBuffer       *buffer,
+            GError              **error)
+{
+	const guint32 version = lrg_state_buffer_read_uint32 (buffer);
+	const guint8  flags = lrg_state_buffer_read_uint8 (buffer);
+	const gboolean there = ensure_firearm (self);
+	gdouble       values[NUMBERS];
+	gdouble      *numbers[NUMBERS];
+	gboolean      good = version == STATE_VERSION && (flags & 0xf8u) == 0 && ((flags & 1u) != 0) == there && ((flags & 2u) != 0) == (self->muzzle != NULL);
+	guint         i;
+
+	for (i = 0; i < NUMBERS; i++)
+		good = isfinite (values[i] = lrg_state_buffer_read_double (buffer)) && good;
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	if (good && there && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->action), buffer, error))
+		return FALSE;
+	good = good && (self->muzzle == NULL || _lrg_air_gun_component_load_flying (self->muzzle, buffer));
+	if (!good)
+	{
+		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "this is no state of such a gun");
+		return FALSE;
+	}
+	list_numbers (self, numbers);
+	for (i = 0; i < NUMBERS; i++)
+		*numbers[i] = values[i];
+	self->trigger = (flags & 4u) != 0;
+	return TRUE;
+}
+
+static gboolean
+lrg_firearm_component_load_state (LrgSimStateful  *stateful,
+                                  LrgStateBuffer  *buffer,
+                                  GError         **error)
+{
+	LrgFirearmComponent      *self = LRG_FIREARM_COMPONENT (stateful);
+	g_autoptr(LrgStateBuffer) before = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer) back = NULL;
+	g_autoptr(GBytes)         bytes = NULL;
+
+	lrg_firearm_component_save_state (stateful, before);
+	if (read_state (self, buffer, error))
+		return TRUE;
+	/* as if nothing had been */
+	bytes = lrg_state_buffer_to_bytes (before);
+	back = lrg_state_buffer_new_from_bytes (bytes);
+	(void) read_state (self, back, NULL);
+	return FALSE;
+}
+
+static void
+lrg_firearm_component_stateful_init (LrgSimStatefulInterface *iface)
+{
+	iface->get_state_id = lrg_firearm_component_get_state_id;
+	iface->save_state = lrg_firearm_component_save_state;
+	iface->load_state = lrg_firearm_component_load_state;
+}
+
+static const gchar *
+lrg_firearm_component_get_save_id (LrgSaveable *saveable)
+{
+	LrgFirearmComponent *self = LRG_FIREARM_COMPONENT (saveable);
+	LrgEntity3D         *entity = lrg_component_get_entity (LRG_COMPONENT (saveable));
+
+	if (entity == NULL)
+		return "firearm";
+	g_free (self->save_id);
+	self->save_id = g_strconcat ("firearm-", lrg_entity3d_ensure_guid (entity), NULL);
+	return self->save_id;
+}
+
+static gboolean
+lrg_firearm_component_save (LrgSaveable     *saveable,
+                            LrgSaveContext  *context,
+                            GError         **error)
+{
+	LrgFirearmComponent *self = LRG_FIREARM_COMPONENT (saveable);
+	g_autoptr(GBytes)    bytes = NULL;
+	g_autofree gchar    *text = NULL;
+	gconstpointer        data;
+	gsize                size;
+
+	(void) error;
+	if (self->saved != NULL)
+		bytes = g_bytes_ref (self->saved);
+	else
+	{
+		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+
+		lrg_firearm_component_save_state (LRG_SIM_STATEFUL (self), buffer);
+		bytes = lrg_state_buffer_to_bytes (buffer);
+	}
+	data = g_bytes_get_data (bytes, &size);
+	text = g_base64_encode (data, size);
+	lrg_save_context_write_string (context, "firearm", text);
+	return TRUE;
+}
+
+static gboolean
+lrg_firearm_component_load (LrgSaveable     *saveable,
+                            LrgSaveContext  *context,
+                            GError         **error)
+{
+	LrgFirearmComponent *self = LRG_FIREARM_COMPONENT (saveable);
+	const gchar         *text = lrg_save_context_read_string (context, "firearm", NULL);
+	guchar              *data;
+	gsize                size;
+
+	(void) error;
+	if (text == NULL)
+		return TRUE;
+	data = g_base64_decode (text, &size);
+	g_clear_pointer (&self->saved, g_bytes_unref);
+	/* its muzzle is only known when it is in the level */
+	self->saved = g_bytes_new_take (data, size);
+	return TRUE;
+}
+
+static void
+lrg_firearm_component_saveable_init (LrgSaveableInterface *iface)
+{
+	iface->get_save_id = lrg_firearm_component_get_save_id;
+	iface->save = lrg_firearm_component_save;
+	iface->load = lrg_firearm_component_load;
+}
+
+/* ==========================================================================
  * GObject
  * ========================================================================== */
 
@@ -782,6 +982,8 @@ lrg_firearm_component_finalize (GObject *object)
 	g_clear_object (&self->copper);
 	g_clear_object (&self->plastic);
 	g_array_unref (self->moves);
+	g_clear_pointer (&self->saved, g_bytes_unref);
+	g_free (self->save_id);
 	g_free (self->name);
 	G_OBJECT_CLASS (lrg_firearm_component_parent_class)->finalize (object);
 }

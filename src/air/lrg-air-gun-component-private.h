@@ -9,6 +9,7 @@
 
 #include "lrg-air-gun-component.h"
 #include "../firearm/lrg-trajectory.h"
+#include "../replay/lrg-sim-stateful.h"
 #include "../world3d/lrg-entity3d.h"
 
 G_BEGIN_DECLS
@@ -46,6 +47,12 @@ G_GNUC_INTERNAL gboolean _lrg_air_gun_component_shoot      (LrgAirGunComponent *
 G_GNUC_INTERNAL guint    _lrg_air_gun_component_get_flying (LrgAirGunComponent *self,
                                                             guint               index,
                                                             AirGunFlying       *out);
+
+/* The bullets in the air and the dice of the gun, for who saves it. */
+G_GNUC_INTERNAL void     _lrg_air_gun_component_save_flying (LrgAirGunComponent *self,
+                                                             LrgStateBuffer     *buffer);
+G_GNUC_INTERNAL gboolean _lrg_air_gun_component_load_flying (LrgAirGunComponent *self,
+                                                             LrgStateBuffer     *buffer);
 
 /* A case that is thrown out: a body with its own look and its own way. */
 typedef struct

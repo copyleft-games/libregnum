@@ -347,6 +347,184 @@ test_heat (void)
 	shut_range (&range);
 }
 
+/* A gun that was saved with a bullet in the air and half way through its cycle goes on as if
+ * nothing had been, and what is damaged changes nothing. */
+static void
+test_save (void)
+{
+	Range                     a, b;
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer) from = NULL;
+	g_autoptr(LrgSaveContext) context = NULL;
+	g_autoptr(GBytes)         bytes = NULL;
+	g_autoptr(GError)         error = NULL;
+	LrgTrajectory             one, other;
+	guint                     i;
+
+	open_range (&a, "trajectory: true, fouling: true, barrel-heat: true", "firearm: pistol-1911", 100.0);
+	open_range (&b, "trajectory: true, fouling: true, barrel-heat: true", "firearm: pistol-1911", 100.0);
+	wait (&a, 0.2);
+	wait (&b, 0.2);
+	lrg_firearm_component_set_trigger (a.gun, TRUE);
+	wait (&a, 5.0 / 60.0);
+	wait (&b, 5.0 / 60.0);
+	g_assert_cmpuint (a.fired, ==, 1);
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (a.gun), buffer);
+	bytes = lrg_state_buffer_to_bytes (buffer);
+	for (i = 0; i < g_bytes_get_size (bytes); i += 31u)
+	{
+		g_autoptr(GBytes)         part = g_bytes_new_from_bytes (bytes, 0, i);
+		g_autoptr(LrgStateBuffer) cut = lrg_state_buffer_new_from_bytes (part);
+		g_autoptr(GError)         told = NULL;
+
+		g_assert_false (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (b.gun), cut, &told));
+		g_assert_nonnull (told);
+	}
+	g_assert_cmpuint (lrg_firearm_component_get_n_flying (b.gun), ==, 0);
+	from = lrg_state_buffer_new_from_bytes (bytes);
+	g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (b.gun), from, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_firearm_component_get_n_flying (b.gun), ==, 1);
+	for (i = 0; i < 12u; i++)
+	{
+		wait (&a, 1.0 / 60.0);
+		wait (&b, 1.0 / 60.0);
+		g_assert_true (lrg_firearm_component_get_flying (a.gun, 0, &one));
+		g_assert_true (lrg_firearm_component_get_flying (b.gun, 0, &other));
+		g_assert_cmpmem (&one, sizeof one, &other, sizeof other);
+	}
+	wait (&a, 1.0);
+	wait (&b, 1.0);
+	g_assert_cmpfloat (a.hit_at[1], ==, b.hit_at[1]);
+	shut_range (&b);
+	/* into a save game and out of it, before the level has made a step */
+	context = lrg_save_context_new_for_save ();
+	lrg_save_context_begin_section (context, "gun");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (a.gun), context, &error));
+	lrg_save_context_end_section (context);
+	g_assert_no_error (error);
+	{
+		g_autofree gchar *text = lrg_save_context_to_string (context, &error);
+		guint             left, right;
+
+		g_assert_no_error (error);
+		g_clear_object (&context);
+		context = lrg_save_context_new_for_load (text, &error);
+		g_assert_no_error (error);
+		open_range (&b, "trajectory: true, fouling: true, barrel-heat: true", "firearm: pistol-1911", 100.0);
+		g_assert_true (lrg_save_context_enter_section (context, "gun"));
+		g_assert_true (lrg_saveable_load (LRG_SAVEABLE (b.gun), context, &error));
+		g_assert_no_error (error);
+		wait (&b, 1.0 / 60.0);
+		g_object_get (a.gun, "rounds", &left, NULL);
+		g_object_get (b.gun, "rounds", &right, NULL);
+		g_assert_cmpuint (left, ==, right);
+		g_assert_cmpstr (lrg_saveable_get_save_id (LRG_SAVEABLE (b.gun)), !=, NULL);
+	}
+	shut_range (&a);
+	shut_range (&b);
+}
+
+/* Somebody holds it: the sights are between their eye and the target, their hand is at the
+ * grip, a shot pushes it up when that is asked for, and they change the magazine. */
+static void
+test_shooter (void)
+{
+	static const gchar *const materials[2] = { "", "handling: true" };
+	guint                     i;
+
+	for (i = 0; i < 2u; i++)
+	{
+		g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+		g_autoptr(GError)             error = NULL;
+		g_autoptr(LrgLevel)           level = NULL;
+		g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+		g_autofree gchar             *pistol = g_canonicalize_filename ("../data/firearms/pistol-1911.rprefab", NULL);
+		g_autofree gchar             *yaml = g_strdup_printf (
+			"type: level\n"
+			"name: shooter\n"
+			"materials: {%s}\n"
+			"nodes:\n"
+			"  - {name: Target, transform: {location: [30, 1.4, 2]}}\n"
+			"  - name: Sam\n"
+			"    components:\n"
+			"      - {type: person3d, props: {person-path: ../examples/data/photoreal-game/people/sam.person.yaml}}\n"
+			"      - {type: shooter3d, props: {gun: Pistol, target: Target}}\n"
+			"  - name: Pistol\n"
+			"    prefab: {source: %s, storage: reference}\n", materials[i], pistol);
+		LrgShooterComponent *shooter;
+		LrgFirearmComponent *gun;
+		LrgPersonComponent  *person;
+		LrgAim               aim;
+		gfloat               hand[3], grip[3], ahead[3], at[3], off = 0.0f, most = 0.0f;
+		guint                t, k, left;
+
+		level = lrg_level_serializer_load_from_data (serializer, yaml, -1, &error);
+		g_assert_no_error (error);
+		(void) lrg_world3d_ensure_physics (world);
+		g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, world, NULL, "../data", &error));
+		g_assert_no_error (error);
+		shooter = LRG_SHOOTER_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Sam"), LRG_TYPE_SHOOTER_COMPONENT));
+		person = LRG_PERSON_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Sam"), LRG_TYPE_PERSON_COMPONENT));
+		for (t = 0; t < 60u; t++)
+			lrg_world3d_step (world, DT);
+		gun = lrg_shooter_component_get_gun (shooter);
+		g_assert_nonnull (gun);
+		lrg_entity3d_get_world_position (lrg_world3d_find_by_name (world, "GripRight"), grip);
+		g_assert_true (lrg_person_component_get_bone_position (person, "hand.R", hand));
+		for (k = 0; k < 3; k++)
+			off += (hand[k] - grip[k]) * (hand[k] - grip[k]);
+		g_test_message ("the wrist is %.0f mm from the grip", 1e3 * sqrt ((gdouble) off));
+		g_assert_cmpfloat (sqrtf (off), <, 0.12f);
+		/* along the line to the target */
+		lrg_entity3d_get_forward (lrg_component_get_entity (LRG_COMPONENT (gun)), ahead);
+		lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (gun)), at);
+		g_assert_cmpfloat_with_epsilon (at[1] + ahead[1] * (30.0f - at[0]) / ahead[0], 1.4f, i == 0 ? 0.08f : 0.6f);
+		g_assert_cmpfloat_with_epsilon (at[2] + ahead[2] * (30.0f - at[0]) / ahead[0], 2.0f, i == 0 ? 0.08f : 0.6f);
+		/* all of a magazine */
+		for (t = 0; t < 240u; t++)
+		{
+			lrg_firearm_component_set_trigger (gun, t < 210u && t % 30u < 8u);
+			lrg_world3d_step (world, DT);
+			lrg_shooter_component_get_aim (shooter, &aim);
+			most = MAX (most, (gfloat) aim.up);
+		}
+		g_test_message ("it goes up by %.1f degrees", (gdouble) most * 180.0 / G_PI);
+		if (i == 0)
+			g_assert_cmpfloat (most, ==, 0.0f);
+		else
+		{
+			g_assert_cmpfloat (most, >, 0.12f);
+			g_assert_cmpfloat (most, <, 0.45f);
+		}
+		for (t = 0; t < 180u; t++)
+			lrg_world3d_step (world, DT);
+		g_object_get (gun, "rounds", &left, NULL);
+		g_assert_cmpuint (left, ==, 7);
+		/* at another place, and down */
+		{
+			const gfloat there[3] = { 20.0f, 6.0f, -3.0f };
+
+			lrg_shooter_component_aim_at (shooter, there);
+			for (t = 0; t < 30u; t++)
+				lrg_world3d_step (world, DT);
+			lrg_entity3d_get_forward (lrg_component_get_entity (LRG_COMPONENT (gun)), ahead);
+			g_assert_cmpfloat (ahead[1], >, 0.12f);
+			g_object_set (shooter, "raised", FALSE, NULL);
+			for (t = 0; t < 60u; t++)
+				lrg_world3d_step (world, DT);
+			lrg_entity3d_get_forward (lrg_component_get_entity (LRG_COMPONENT (gun)), ahead);
+			g_assert_cmpfloat (ahead[1], <, -0.2f);
+		}
+	}
+	{
+		g_autoptr(LrgShooterComponent) alone = lrg_shooter_component_new ();
+
+		g_object_ref_sink (alone);
+		g_assert_null (lrg_shooter_component_get_gun (alone));
+	}
+}
+
 static void
 test_files (void)
 {
@@ -434,5 +612,7 @@ main (int   argc,
 	g_test_add_func ("/firearm/flight", test_flight);
 	g_test_add_func ("/firearm/jams", test_jams);
 	g_test_add_func ("/firearm/heat", test_heat);
+	g_test_add_func ("/firearm/save", test_save);
+	g_test_add_func ("/firearm/shooter", test_shooter);
 	return g_test_run ();
 }
