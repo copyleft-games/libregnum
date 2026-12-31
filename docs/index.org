@@ -198,6 +198,7 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:examples/ground-look.org][Ruts, Heaps and Holes]]* - Wheels in sand, gravel, loam, clay, mud and snow, and pictures of what they leave (0.47)
 - *[[file:examples/hike.org][A Hike in Two Pairs of Shoes]]* - Gravel, mud, wet rock and snow in tennis shoes and in boots: prints, slips, falls and the sound of each step (0.51)
 - *[[file:examples/brass.org][Seven Guns at Work]]* - Slides, bolts, drums and brass of seven guns, in slow motion and cut open (0.52)
+- *[[file:examples/training-yard.org][A Training Yard]]* - A first and a third person game made from templates, whose player walks, shoots and throws in one level (0.56)
 - *[[file:examples/dirty-gun.org][Five Jams and a Hot Barrel]]* - What stops a gun, what clears it, a rifle in pieces, and groups that open with the heat (0.52)
 - *[[file:examples/gel-test.org][Seven Bullets in Gelatine]]* - .45, 9 mm, 5.56 and .308 in a clear block, 800 times slower, and the bullets taken out of it (0.53)
 - *[[file:examples/hard-targets.org][Hard Targets]]* - Ball, steel tip, armour piercing and incendiary against concrete and mild steel (0.53)
@@ -351,6 +352,7 @@ User shaders are =.rshader= assets ([[file:modules/graphics/shader-asset.org][Lr
 - [[file:guides/fire-and-smoke.org][Fire and smoke]] - From a candle to a house that burns down (0.54)
 - [[file:guides/build-a-firearm.org][A gun of your own]] - Numbers, a model, and names that join them (0.52)
 - [[file:guides/boots-net.org][Feet, guns, fire and smoke in multiplayer]] - A host with guests, a rollback session, and a server that judges bullets by their flight (0.56)
+- [[file:guides/template-player.org][A player from a template]] - A first or third person game whose player is somebody in a level (0.56)
 - [[file:guides/shooting-range.org][A shooting range]] - Somebody with a gun, a wall, and what of it to leave out (0.52)
 - [[file:guides/implementing-saveable.org][Implementing Saveable]] - Save/load support
 - [[file:guides/template-best-practices.org][Template Best Practices]] - Coordinate spaces, async resize, common pitfalls

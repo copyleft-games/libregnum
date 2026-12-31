@@ -85,6 +85,8 @@ CASES=(
 	'hike|--self-test||examples'
 	'brass|--self-test||examples'
 	'dirty-gun|--self-test||examples'
+	'training-yard|--self-test||examples'
+	'training-yard|--self-test --view third||examples'
 	'winch-out|--self-test||examples'
 	'convoy|--self-test||examples'
 	'tuning|--self-test||examples'

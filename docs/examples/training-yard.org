@@ -1,0 +1,58 @@
+#+title: A Training Yard
+#+description: examples/training-yard.c: a first and a third person game made from templates, whose player walks through mud, shoots and throws in one level
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-31T18:00:00-05:00
+#+updated: 2026-12-31T18:00:00-05:00
+#+version: 0.56
+
+* A Training Yard
+:PROPERTIES:
+:CUSTOM_ID: training-yard
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > A Training Yard
+#+end_quote
+
+One level and two games: a subclass of =LrgFPSTemplate= and one of =LrgThirdPersonTemplate=, both [[file:../modules/template/level.org][bound to the level]]. The player goes over gravel and through mud, shoots at boards of plywood, and has two grenades.
+
+#+caption: In first person, with the sights on the middle board after three shots
+[[file:images/training-yard.png]]
+
+#+caption: The same moment in third person, with a case on its way
+[[file:images/training-yard-third.png]]
+
+#+caption: Through the mud, with the gun carried low
+[[file:images/training-yard-walk.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: training-yard-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/training-yard
+build/release/examples/training-yard --view third
+build/release/examples/training-yard --self-test
+build/release/examples/training-yard --screenshot yard.png --frames 445
+#+end_src
+
+| Key | |
+|-----+-|
+| WASD, Shift, Alt, C, Space | walk, run, sneak, crouch, jump; left Control rolls in third person |
+| right and left mouse button | aim and shoot; Shift while aiming holds the breath |
+| R | a full magazine, or clear what has jammed |
+| G | take a grenade; let go to throw it, or shoot to let its lever go first |
+| 1, 2 | rifle, pistol |
+
+** How it is made
+:PROPERTIES:
+:CUSTOM_ID: training-yard-how
+:END:
+- =make_game()= sets speeds of people and turns on the switches; =take_gun()= calls =set_level()= with the name of a gun.
+- The classes have hardly anything: the level is drawn in =pre_draw=, and the grid of the template is not.
+- The script of =--self-test= and =--screenshot= overrides actions of the input map. The templates do not know that nobody presses keys.
+- The level is =data/training-yard.rlevel=. Sam's grenades are children of Sam.
+
+The self-test wants 5 to 8 m of walking in seven steps or more, prints in the ground, three shots that are three holes in the middle board, a view that kicked, a full magazine and one in the chamber after reloading, and one grenade thrown of two.

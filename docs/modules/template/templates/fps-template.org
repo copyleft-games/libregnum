@@ -373,6 +373,12 @@ my_fps_on_land (LrgFPSTemplate *fps, gfloat fall_velocity)
 }
 #+end_src
 
+** In a Level
+:PROPERTIES:
+:CUSTOM_ID: in-a-level
+:END:
+Since 0.56 the player can be somebody in an =LrgWorld3D=: =lrg_fps_template_set_level()= names their entity and their gun, and the switches =level-steps=, =level-guns=, =level-grenades= say what of the level is used. All are off at first, and then nothing changes. See [[file:../level.org][A template's player in a level]] and the guide [[file:../../../guides/template-player.org][A player from a template]].
+
 ** Related Documentation
 :PROPERTIES:
 :CUSTOM_ID: related-documentation

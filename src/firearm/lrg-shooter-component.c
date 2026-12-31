@@ -21,7 +21,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-firearm-systems.h"
-#include "lrg-shooter-component.h"
+#include "lrg-shooter-component-private.h"
 
 #define RAISES (0.35f)     /* s from low to the eye */
 #define BLADED (0.62f)     /* radians that who has a long gun turns away from the target */
@@ -43,6 +43,7 @@ struct _LrgShooterComponent
 	LrgPersonComponent  *person;      /* weak */
 	LrgFirearmComponent *gun;         /* weak */
 	gulong               fired;
+	gfloat               axis;        /* m that its barrel is above where its entity is; under 0: unknown */
 	LrgAim               aim;
 	gfloat               high;        /* 0 low to 1 at the eye */
 	gboolean             has_point;
@@ -496,7 +497,8 @@ hold (LrgPersonComponent *person,
 		const gfloat turns[3] = { (gfloat) (self->aim.up + sway[0]), (gfloat) (self->aim.left + sway[1]), (gfloat) self->aim.roll };
 		gfloat       q[4], r[16];
 
-		lower = (gfloat) (handling.sight + handling.above) + 0.24f * (1.0f - high);
+		/* the line of sight goes through the eye */
+		lower = (gfloat) handling.sight + (self->axis >= 0.0f ? self->axis : (gfloat) handling.above) + 0.24f * (1.0f - high);
 		far = 0.41f;
 		if (handling.stock)
 		{
@@ -623,6 +625,16 @@ look_around (LrgShooterComponent *self,
 		_lrg_person_component_set_arms (self->person, hold, self);
 	if (is != NULL)
 		self->fired = g_signal_connect (is, "fired", G_CALLBACK (on_fired), self);
+	self->axis = -1.0f;
+	if (is != NULL && lrg_entity3d_find_child (gun, "Chamber", TRUE) != NULL)
+	{
+		gfloat at[3];
+
+		/* now, while it is closed: a barrel that tilts takes this along */
+		lrg_entity3d_get_world_position (lrg_entity3d_find_child (gun, "Chamber", TRUE), at);
+		lrg_entity3d_inverse_transform_point (gun, at, at);
+		self->axis = at[1];
+	}
 }
 
 static void
@@ -670,6 +682,12 @@ lrg_shooter_component_get_aim (LrgShooterComponent *self,
 	g_return_if_fail (LRG_IS_SHOOTER_COMPONENT (self));
 	g_return_if_fail (out != NULL);
 	*out = self->aim;
+}
+
+gfloat
+_lrg_shooter_component_get_high (LrgShooterComponent *self)
+{
+	return self->high;
 }
 
 static void

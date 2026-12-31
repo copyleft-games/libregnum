@@ -1,0 +1,99 @@
+# training-yard.rlevel - gravel, mud, boards to shoot at and somebody with a gun, for examples/training-yard.c
+#
+# Look at it in the editor: lrgeditor -p data -l training-yard.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The yard lies along +X.  Sam stands at 0 on gravel, mud goes from 2.5 to 8.5 m, the boards are 16 m away and
+# the wall 25 m.  What Sam carries (two grenades) are children of their node.
+type: level
+name: training-yard
+default_view: 3d
+materials: {trajectory: true, handling: true, projectiles: true, breaking: true, flames: true, fragments: true, effort: true}
+environment:
+  sky: {source: equirect, path: vehicles/stage/meadow.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
+  render_quality: {level: high}
+nodes:
+  - name: Sun
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Air
+    transform: {location: [10, 6, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 60, size-y: 14, size-z: 40, cell: 1, full-scale: 126}}
+  - name: Wind
+    transform: {location: [10, -0.1, 0]}
+    components:
+      - {type: air-flow3d, props: {size-x: 40, size-y: 12, size-z: 24, cell: 0.5, wind-speed: 1.2, wind-heading: 90, turbulence: 0.5, seed: 4}}
+  - name: Land
+    components:
+      - {type: landscape3d, props: {landscape-path: range.landscape.yaml, solid: true}}
+  - name: Yard
+    transform: {location: [10, 0, 0]}
+    components:
+      - {type: ground3d, props: {size-x: 28, size-z: 9, cell: 0.1, soil: gravel, depth: 0.4, terrain: Land, drawn: all, spray: 0}}
+  - name: Mud
+    transform: {location: [5.5, 0, 0]}
+    components:
+      - {type: ground-patch3d, props: {soil: mud, depth: 0.25, size-x: 6, size-z: 12, blend: 0.8}}
+  - name: Wall
+    transform: {location: [25.5, 1.6, 0]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 0.6, size_y: 3.4, size_z: 14}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.3, 1.7, 7]}]}
+  - name: Board0
+    transform: {location: [15.0, 1.02, -2.6]}
+    visual: {kind: primitive, primitive: cube, material: explosives/board-white.rmat, params: {size_x: 0.018, size_y: 1.7, size_z: 1.1}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.009, 0.85, 0.55]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: plywood, detail: 3, max-pieces: 160, inside-color: "#b08a58"}}
+  - name: Stake0a
+    transform: {location: [15.04, 0.80, -3.02]}
+    visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.96, size_z: 0.05}}
+  - name: Stake0b
+    transform: {location: [15.04, 0.80, -2.18]}
+    visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.96, size_z: 0.05}}
+  - name: Board1
+    transform: {location: [16.0, 1.02, 0.0]}
+    visual: {kind: primitive, primitive: cube, material: explosives/board-white.rmat, params: {size_x: 0.018, size_y: 1.7, size_z: 1.1}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.009, 0.85, 0.55]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: plywood, detail: 3, max-pieces: 160, inside-color: "#b08a58"}}
+  - name: Stake1a
+    transform: {location: [16.04, 0.80, -0.42]}
+    visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.96, size_z: 0.05}}
+  - name: Stake1b
+    transform: {location: [16.04, 0.80, 0.42]}
+    visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.96, size_z: 0.05}}
+  - name: Board2
+    transform: {location: [15.0, 1.02, 2.6]}
+    visual: {kind: primitive, primitive: cube, material: explosives/board-white.rmat, params: {size_x: 0.018, size_y: 1.7, size_z: 1.1}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.009, 0.85, 0.55]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: plywood, detail: 3, max-pieces: 160, inside-color: "#b08a58"}}
+  - name: Stake2a
+    transform: {location: [15.04, 0.80, 2.18]}
+    visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.96, size_z: 0.05}}
+  - name: Stake2b
+    transform: {location: [15.04, 0.80, 3.02]}
+    visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.96, size_z: 0.05}}
+  - name: Sam
+    components:
+      - {type: person3d, props: {person-path: ../examples/data/photoreal-game/people/sam.person.yaml, look-weight: 0}}
+      - {type: walker3d, props: {footwear: boot, mass: 88, load: 8}}
+      - {type: shooter3d, props: {gun: Rifle, skill: 0.7}}
+    children:
+      - name: Smoke
+        transform: {location: [0, 1, 0]}
+        prefab: {source: explosives/smoke-grenade.rprefab, storage: reference}
+      - name: Frag
+        transform: {location: [0, 1, 0]}
+        prefab: {source: explosives/frag-grenade.rprefab, storage: reference}
+  # in Sam's hands, one at a time
+  - name: Rifle
+    transform: {location: [0.6, 1.4, 0], rotation: [0, -1.570796, 0]}
+    prefab: {source: firearms/rifle-556.rprefab, storage: reference}
+  - name: Pistol
+    transform: {location: [0.6, 1.4, 0], rotation: [0, -1.570796, 0]}
+    prefab: {source: firearms/pistol-1911.rprefab, storage: reference}

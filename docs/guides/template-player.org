@@ -1,0 +1,118 @@
+#+title: A player from a template
+#+description: A first or third person game whose player walks, shoots and throws in a level, step by step, and what to leave out
+#+authors: Zach Podbielniak
+#+categories: libregnum guides template
+#+created: 2026-12-31T18:00:00-05:00
+#+updated: 2026-12-31T18:00:00-05:00
+#+version: 0.56
+
+* A player from a template
+:PROPERTIES:
+:CUSTOM_ID: guide-player
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > A player from a template
+#+end_quote
+
+A game made from =LrgFPSTemplate= or =LrgThirdPersonTemplate=, with a level round it. What each switch does in full is on the [[file:../modules/template/level.org][page about it]].
+
+** 1. The level
+:PROPERTIES:
+:CUSTOM_ID: guide-player-level
+:END:
+#+begin_src yaml
+type: level
+name: yard
+materials: {handling: true, trajectory: true, effort: true}
+nodes:
+  - name: Air                                     # steps and shots are heard
+    components:
+      - {type: air-sound3d, props: {size-x: 60, size-y: 14, size-z: 40, cell: 1}}
+  - name: Floor
+    transform: {location: [0, -0.5, 0]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [30, 0.5, 30]}]}
+  - name: Sam
+    components:
+      - {type: person3d, props: {person-path: people/sam.person.yaml, look-weight: 0}}
+      - {type: walker3d, props: {footwear: boot, mass: 84}}
+      - {type: shooter3d, props: {gun: Rifle}}
+    children:                                     # what Sam carries
+      - {name: Smoke, prefab: {source: explosives/smoke-grenade.rprefab, storage: reference}}
+  - name: Rifle
+    prefab: {source: firearms/rifle-556.rprefab, storage: reference}
+#+end_src
+
+Without =person3d= there are no arms, and the eye is where the template has it: that is enough for a server or a test.
+
+** 2. The game
+:PROPERTIES:
+:CUSTOM_ID: guide-player-game
+:END:
+Walking people do 1.4 m/s and run 4. The defaults of the templates are for games without a level.
+
+#+begin_src c
+static LrgGameTemplate *
+make_game (LrgWorld3D *world)
+{
+	LrgThirdPersonTemplate *game = g_object_new (LRG_TYPE_THIRD_PERSON_TEMPLATE,
+	                                             "title", "Yard",
+	                                             "move-speed", 1.6f,
+	                                             "run-multiplier", 2.5f,
+	                                             "jump-height", 0.45f,
+	                                             "gravity", 9.81f,
+	                                             "level-steps", TRUE,
+	                                             "level-guns", TRUE,
+	                                             "level-grenades", TRUE,
+	                                             "level-body", TRUE,
+	                                             NULL);
+
+	lrg_third_person_template_set_level (game, world, "Sam", NULL);
+	return LRG_GAME_TEMPLATE (game);
+}
+#+end_src
+
+** 3. The picture
+:PROPERTIES:
+:CUSTOM_ID: guide-player-picture
+:END:
+Subclass the template. The renderer of worlds has a 3D mode of its own, so the level is drawn in =pre_draw=, before the template begins one. Without a camera it takes the active one, which is the template's.
+
+#+begin_src c
+static LrgWorld3DRenderer *renderer;
+static LrgWorld3D         *world;
+
+static void
+draw_level (LrgGameTemplate *game)
+{
+	gint width, height;
+
+	lrg_game_template_get_window_size (game, &width, &height);
+	lrg_world3d_renderer_render (renderer, world, NULL, NULL, width, height);
+	LRG_GAME_TEMPLATE_CLASS (g_type_class_peek (LRG_TYPE_THIRD_PERSON_TEMPLATE))->pre_draw (game);
+}
+#+end_src
+
+Give the class an empty =draw_world= as well, or there is a grid on the ground.
+
+** 4. Choose what counts
+:PROPERTIES:
+:CUSTOM_ID: guide-player-choose
+:END:
+| Your game | Turn on |
+|-----------+---------|
+| an arena, as fast as ever | nothing, or =level-guns= with =systems: simple= at the gun |
+| most shooters | =level-steps=, =level-guns= with =systems: standard=, =view-kick= 0.3 |
+| a simulation | all, =systems: full=, =effort= in =materials:=, and =hands: false= at the gun |
+
+** When something does not work
+:PROPERTIES:
+:CUSTOM_ID: guide-player-trouble
+:END:
+| What | Why |
+|------+-----|
+| nothing is different | all switches are off, or the entity has another name: =get_player()= is =NULL= |
+| the player falls for ever | the floor has no =shapes=; a =landscape3d= needs =solid: true= |
+| no recoil | =handling= is not on in =materials:= |
+| steps are not heard | no =air-sound3d= in the level |
+| all runs at twice the speed | the game steps the level too: turn =step-level= off, or leave it to the template |
+| a grenade is not found | it has to be below the player's entity in the tree |
