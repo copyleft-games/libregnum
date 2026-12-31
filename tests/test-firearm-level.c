@@ -894,6 +894,19 @@ test_shooter (void)
 			off += (hand[k] - grip[k]) * (hand[k] - grip[k]);
 		g_test_message ("the wrist is %.0f mm from the grip", 1e3 * sqrt ((gdouble) off));
 		g_assert_cmpfloat (sqrtf (off), <, 0.12f);
+		if (i == 0)
+		{
+			/* the sights are 17.3 mm above the barrel, and that line goes through the eye */
+			gfloat eye[3], bore[3];
+
+			g_assert_true (lrg_person_component_get_bone_position (person, "eye.R", eye));
+			lrg_entity3d_inverse_transform_point (lrg_component_get_entity (LRG_COMPONENT (gun)), eye, eye);
+			lrg_entity3d_get_world_position (lrg_world3d_find_by_name (world, "Chamber"), bore);
+			lrg_entity3d_inverse_transform_point (lrg_component_get_entity (LRG_COMPONENT (gun)), bore, bore);
+			g_test_message ("the eye is %.1f mm above the barrel and %.1f mm aside", 1e3 * (gdouble) (eye[1] - bore[1]), 1e3 * (gdouble) eye[0]);
+			g_assert_cmpfloat_with_epsilon (eye[1] - bore[1], 0.0173f, 0.002f);
+			g_assert_cmpfloat_with_epsilon (eye[0], 0.0f, 0.002f);
+		}
 		/* along the line to the target */
 		lrg_entity3d_get_forward (lrg_component_get_entity (LRG_COMPONENT (gun)), ahead);
 		lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (gun)), at);

@@ -974,6 +974,9 @@ lrg_third_person_template_real_update_camera_orbit (LrgThirdPersonTemplate *self
         distance = priv->aim_distance;
         shoulder_x = priv->shoulder_offset_x;
         shoulder_y = priv->shoulder_offset_y;
+        /* In a level the right shoulder is the one on the right (0.56) */
+        if (_lrg_template_level_is_on (&priv->level))
+            shoulder_x = -shoulder_x;
     }
 
     /* Calculate camera position behind player */
