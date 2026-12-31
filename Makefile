@@ -3226,6 +3226,8 @@ SOURCES += \
 	src/editor/lrg-editor-fire-run.c \
 	src/editor/lrg-editor-blast.c \
 	src/editor/lrg-editor-blast-run.c \
+	src/editor/lrg-editor-fight.c \
+	src/editor/lrg-editor-fight-run.c \
 	src/editor/lrg-editor-foot.c \
 	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-drivers.c \
