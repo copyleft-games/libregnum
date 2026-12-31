@@ -19,4 +19,11 @@ G_GNUC_INTERNAL gboolean _lrg_smoke_veil_is_used   (LrgWorld3D *world);
 G_GNUC_INTERNAL void     _lrg_smoke_veil_move_time (LrgSmokeVeil *self,
                                                     gdouble     seconds);
 
+/* Puff @index of those there are now: its middle, one sigma and the optical depth through it */
+G_GNUC_INTERNAL gboolean _lrg_smoke_veil_peek      (LrgSmokeVeil *self,
+                                                    guint         index,
+                                                    gdouble      *out_at,
+                                                    gdouble      *out_radius,
+                                                    gdouble      *out_depth);
+
 G_END_DECLS

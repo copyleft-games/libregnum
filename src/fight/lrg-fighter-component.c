@@ -31,6 +31,7 @@
 #include "../substance/lrg-substance-parts.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "lrg-fight-private.h"
 #include "lrg-fighter-component.h"
 #include "lrg-trail.h"
 
@@ -128,20 +129,28 @@ find_stopping (LrgFighterComponent *self,
 	return low;
 }
 
-gboolean
-lrg_fighter_component_stops (LrgFighterComponent *self,
-                             const gfloat        *from,
-                             const gfloat        *to)
+/* the stronger of two that both do not stop it */
+static void
+keep_stronger (FighterShield       *best,
+               const FighterShield *one)
 {
-	LrgWorld3D        *world;
-	LrgDynamicsWorld  *physics;
+	if (best->what == NULL || one->thick * best->needs > best->thick * one->needs)
+		*best = *one;
+}
+
+gboolean
+_lrg_fighter_component_ask_shield (LrgFighterComponent *self,
+                                   const gfloat        *from,
+                                   const gfloat        *to,
+                                   FighterShield       *out)
+{
+	LrgWorld3D        *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	LrgDynamicsWorld  *physics = world != NULL ? lrg_world3d_get_physics (world) : NULL;
 	g_autoptr(GArray)  there = NULL, back = NULL;
 	gfloat             way[3], home[3];
 	guint              i, j, k;
 
-	g_return_val_if_fail (LRG_IS_FIGHTER_COMPONENT (self) && from != NULL && to != NULL, FALSE);
-	world = lrg_component_get_world3d (LRG_COMPONENT (self));
-	physics = world != NULL ? lrg_world3d_get_physics (world) : NULL;
+	memset (out, 0, sizeof *out);
 	if (physics == NULL)
 		return FALSE;
 	for (k = 0; k < 3; k++)
@@ -159,50 +168,82 @@ lrg_fighter_component_stops (LrgFighterComponent *self,
 		LrgEntity3D         *what = lrg_world3d_find_body_entity (world, in->body);
 		g_autoptr(LrgMadeOf) made = NULL;
 		gdouble              thick = -1.0;
+		FighterShield        one;
 
 		/* people are no cover */
 		if (what == NULL || lrg_entity3d_get_component (what, LRG_TYPE_CREATURE_COMPONENT) != NULL)
 			continue;
 		for (j = 0; back != NULL && j < back->len; j++)
 		{
-			const LrgRayHit *out = &g_array_index (back, LrgRayHit, j);
+			const LrgRayHit *far = &g_array_index (back, LrgRayHit, j);
 			gdouble          square = 0.0;
 
-			if (out->body != in->body)
+			if (far->body != in->body)
 				continue;
 			for (k = 0; k < 3; k++)
-				square += (gdouble) ((out->point[k] - in->point[k]) * (out->point[k] - in->point[k]));
+				square += (gdouble) ((far->point[k] - in->point[k]) * (far->point[k] - in->point[k]));
 			thick = MAX (thick, sqrt (square));
 		}
+		one.what = what;
+		one.made = NULL;
 		/* ground goes on */
 		if (thick < 0.0)
+		{
+			one.thick = INFINITY;
+			one.needs = 0.0;
+			*out = one;
 			return TRUE;
+		}
 		made = lrg_made_of_find (what);
+		one.made = made != NULL ? lrg_made_of_get_main (made) : NULL;
+		one.thick = 1e3 * thick;
 		/* of what nobody has said what it is: as a wall of brick would */
-		if (made == NULL || lrg_made_of_get_main (made) == NULL ? thick > 0.12 : 1e3 * thick >= (gdouble) find_stopping (self, lrg_made_of_get_main (made)))
+		one.needs = one.made == NULL ? 120.0 : (gdouble) find_stopping (self, one.made);
+		if (one.made == NULL ? thick > 0.12 : one.thick >= one.needs)
+		{
+			*out = one;
 			return TRUE;
+		}
+		keep_stronger (out, &one);
 	}
 	return FALSE;
 }
 
+gboolean
+lrg_fighter_component_stops (LrgFighterComponent *self,
+                             const gfloat        *from,
+                             const gfloat        *to)
+{
+	FighterShield shield;
+
+	g_return_val_if_fail (LRG_IS_FIGHTER_COMPONENT (self) && from != NULL && to != NULL, FALSE);
+	return _lrg_fighter_component_ask_shield (self, from, to, &shield);
+}
+
 /* The nearest place where, low down, something is between them and @foe, and that one can walk to. */
-static void
-look_for_cover (LrgFighterComponent *self,
-                LrgWorld3D          *world,
-                guint                body,
-                const gdouble       *foe)
+void
+_lrg_fighter_component_find_cover (LrgFighterComponent *self,
+                                   const gdouble       *at,
+                                   const gdouble       *foe,
+                                   FighterCover        *out)
 {
 	static const gfloat rings[] = { 1.5f, 3.0f, 5.0f, 8.0f };
-	LrgDynamicsWorld   *physics = lrg_world3d_get_physics (world);
+	LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D         *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	LrgDynamicsWorld   *physics = world != NULL ? lrg_world3d_get_physics (world) : NULL;
+	LrgComponent       *part = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT) : NULL;
+	const guint         body = part != NULL ? lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (part)) : G_MAXUINT;
 	const gfloat        eye[3] = { (gfloat) foe[0], (gfloat) foe[1] + 0.3f, (gfloat) foe[2] };
-	const gfloat        here[3] = { (gfloat) self->view.at[0], (gfloat) self->view.at[1] + LOW, (gfloat) self->view.at[2] };
+	const gfloat        here[3] = { (gfloat) at[0], (gfloat) at[1] + LOW, (gfloat) at[2] };
 	guint               r, i;
 
-	self->has_cover = FALSE;
-	self->covered = lrg_fighter_component_stops (self, eye, here);
-	if (physics == NULL || self->covered)
+	memset (out, 0, sizeof *out);
+	out->covered = _lrg_fighter_component_ask_shield (self, eye, here, &out->shield);
+	if (physics == NULL || out->covered)
 		return;
-	for (r = 0; r < G_N_ELEMENTS (rings) && !self->has_cover; r++)
+	out->weak = out->shield;
+	memset (&out->shield, 0, sizeof out->shield);
+	for (r = 0; r < G_N_ELEMENTS (rings) && !out->has; r++)
 	{
 		gdouble best = -G_MAXDOUBLE;
 
@@ -211,22 +252,43 @@ look_for_cover (LrgFighterComponent *self,
 			const gdouble round = 2.0 * LRG_DET_PI * i / WAYS;
 			const gfloat  step[3] = { rings[r] * (gfloat) lrg_det_cos (round), 0.0f, rings[r] * (gfloat) lrg_det_sin (round) };
 			const gfloat  place[3] = { here[0] + step[0], here[1], here[2] + step[2] };
+			FighterShield shield;
 			gdouble       away;
 			LrgRayHit     hit;
 
 			/* with room for the shoulders */
-			if (lrg_dynamics_world_raycast (physics, here, step, 1.0f + 0.3f / rings[r], G_MAXUINT32, body, &hit) || !lrg_fighter_component_stops (self, eye, place))
+			if (lrg_dynamics_world_raycast (physics, here, step, 1.0f + 0.3f / rings[r], G_MAXUINT32, body, &hit))
 				continue;
+			if (!_lrg_fighter_component_ask_shield (self, eye, place, &shield))
+			{
+				if (shield.what != NULL)
+					keep_stronger (&out->weak, &shield);
+				continue;
+			}
 			away = hypot ((gdouble) place[0] - foe[0], (gdouble) place[2] - foe[2]);
 			if (away <= best || away < 3.0)
 				continue;
 			best = away;
-			self->has_cover = TRUE;
-			self->cover[0] = (gdouble) place[0];
-			self->cover[1] = self->view.at[1];
-			self->cover[2] = (gdouble) place[2];
+			out->has = TRUE;
+			out->shield = shield;
+			out->place[0] = (gdouble) place[0];
+			out->place[1] = at[1];
+			out->place[2] = (gdouble) place[2];
 		}
 	}
+}
+
+static void
+look_for_cover (LrgFighterComponent *self,
+                const gdouble       *foe)
+{
+	FighterCover cover;
+
+	_lrg_fighter_component_find_cover (self, self->view.at, foe, &cover);
+	self->covered = cover.covered;
+	self->has_cover = cover.has;
+	if (cover.has)
+		memcpy (self->cover, cover.place, sizeof self->cover);
 }
 
 /* ==========================================================================
@@ -578,7 +640,7 @@ lrg_fighter_component_fixed_update (LrgComponent *component,
 	LrgWorld3D          *world = lrg_component_get_world3d (component);
 	LrgEntity3D         *entity = lrg_component_get_entity (component);
 	LrgComponent        *creature = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_CREATURE_COMPONENT) : NULL;
-	LrgComponent        *shooter, *body;
+	LrgComponent        *shooter;
 	LrgFirearmComponent *gun;
 	LrgFighterDoes       did = self->mind.does;
 	LrgFighterOrder      order;
@@ -600,7 +662,6 @@ lrg_fighter_component_fixed_update (LrgComponent *component,
 		return;
 	}
 	shooter = lrg_entity3d_get_component (entity, LRG_TYPE_SHOOTER_COMPONENT);
-	body = lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
 	listen (self, world);
 
 	{
@@ -639,7 +700,7 @@ lrg_fighter_component_fixed_update (LrgComponent *component,
 	{
 		self->wait = LOOKS;
 		if (self->mind.knows || self->view.sees)
-			look_for_cover (self, world, body != NULL ? lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)) : G_MAXUINT, self->view.sees ? self->view.foe : self->mind.last);
+			look_for_cover (self, self->view.sees ? self->view.foe : self->mind.last);
 		else
 			self->has_cover = self->covered = FALSE;
 		look_for_prints (self, world);

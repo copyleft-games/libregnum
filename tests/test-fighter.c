@@ -360,8 +360,8 @@ static void
 test_cover (void)
 {
 	g_autoptr(LrgWorld3D) world = load ("", SOLDIER ("A", "0", "0", "red")
-	                                    "  - name: Brick\n    transform: {location: [5, 1, 0]}\n    components:\n      - {type: made-of3d, props: {made-of: brick}}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.12, 1, 2]}]}\n"
-	                                    "  - name: Board\n    transform: {location: [-5, 1, 0]}\n    components:\n      - {type: made-of3d, props: {made-of: plywood}}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.01, 1, 2]}]}\n");
+	                                    "  - name: Brick\n    transform: {location: [5, 1, 0]}\n    components:\n      - {type: weight3d, props: {made-of: brick}}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.12, 1, 2]}]}\n"
+	                                    "  - name: Board\n    transform: {location: [-5, 1, 0]}\n    components:\n      - {type: weight3d, props: {made-of: plywood}}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.01, 1, 2]}]}\n");
 	LrgFighterComponent  *a = part (world, "A", LRG_TYPE_FIGHTER_COMPONENT);
 	const gfloat          here[3] = { 0.0f, 1.0f, 0.0f }, brick[3] = { 9.0f, 1.0f, 0.0f }, board[3] = { -9.0f, 1.0f, 0.0f }, open[3] = { 0.0f, 1.0f, 9.0f }, down[3] = { 0.0f, -3.0f, 6.0f };
 
