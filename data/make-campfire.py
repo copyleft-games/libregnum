@@ -71,6 +71,12 @@ def log(name: str, a: tuple[float, float, float], b: tuple[float, float, float],
     return node(name, middle, (tip, 0.0, roll), rest)
 
 
+def stub(name: str, at: tuple[float, float, float], turn: tuple[float, float, float], radius: float, length: float) -> str:
+    """What is left of a log in the morning"""
+    return (f"      - name: {name}\n        transform: {{location: [{at[0]:.4f}, {at[1]:.4f}, {at[2]:.4f}], rotation: [{turn[0]:.3f}, {turn[1]:.3f}, {turn[2]:.3f}]}}\n"
+            f"        visual: {{kind: primitive, primitive: cylinder, material: fire/coal.texture.yaml, params: {{radius: {radius:.4f}, height: {length:.4f}}}}}\n")
+
+
 def write() -> str:
     rng = random.Random(11)
     out: str = HEAD
@@ -82,6 +88,22 @@ def write() -> str:
         foot = (0.26 * math.cos(turn), 0.04, 0.26 * math.sin(turn))
         top = (-0.05 * math.cos(turn + 0.5), 0.46 + 0.05 * rng.random(), -0.05 * math.sin(turn + 0.5))
         out += log(f"Log{i + 2}", foot, top, 0.032 + 0.010 * rng.random(), 13000)
+    # hours later, which the example shows instead of the logs
+    out += ("  - name: Embers\n    transform: {location: [0, -5, 0]}\n    children:\n"
+            "      - name: Bed\n        transform: {location: [0, 0.012, 0], scale: [0.66, 0.05, 0.60]}\n        visual: {kind: primitive, primitive: cylinder, material: fire/ash.texture.yaml, params: {radius: 0.5, height: 0.5}}\n")
+    for i in range(34):
+        turn = 6.2832 * rng.random()
+        far = 0.24 * math.sqrt(rng.random())
+        size = 0.035 + 0.04 * rng.random()
+        out += (f"      - name: Coal{i}\n        transform: {{location: [{far * math.cos(turn):.4f}, {0.022 + 0.02 * rng.random():.4f}, {far * math.sin(turn):.4f}], rotation: [{3 * rng.random():.3f}, {6 * rng.random():.3f}, 0], "
+                f"scale: [{size:.3f}, {size:.3f}, {size:.3f}]}}\n        visual: {{kind: mesh_asset, asset: vehicles/stage/rock-{('low', 'high', 'long')[i % 3]}.mesh.yaml, material: fire/coal.texture.yaml}}\n")
+    for i in range(6):
+        turn = 2.0 * math.pi * (i + 0.6 * rng.random()) / 6.0
+        far: float = 0.10 + 0.10 * rng.random()
+        out += stub(f"Stub{i}", (far * math.cos(turn), 0.045 + 0.012 * rng.random(), far * math.sin(turn)), (1.45 + 0.2 * rng.random(), -turn + 0.4 * rng.random(), 0.0), 0.022 + 0.014 * rng.random(), 0.16 + 0.12 * rng.random())
+    out += ("      - name: LastFire\n        transform: {location: [0.03, 0.07, 0]}\n        components:\n"
+            "          - {type: flame3d, props: {material: pine, moisture: 0.35, watts: 2500, radius: 0.09, lit: false, cell: 0.02, embers: 0.5}}\n"
+            "      - name: Glow\n        transform: {location: [0, 0.16, 0]}\n        visual: {kind: light, params: {light_type: point, intensity: 0.0, range: 2.5, color: [1.0, 0.30, 0.08]}}\n")
     out += "  # stones round them\n"
     for i in range(11):
         turn = 2.0 * math.pi * (i + 0.25 * rng.random()) / 11.0

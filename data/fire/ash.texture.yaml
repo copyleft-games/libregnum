@@ -1,0 +1,17 @@
+# ash.texture.yaml - the bed of ash below a camp fire
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+name: fire-ash
+seed: 5
+plane_size: 0.5
+height_scale: 0.006
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: broad, type: fbm, params: {octaves: 4, seed: 2}, inputs: {position: here.position, scale: 4}}
+  - {id: fine, type: fbm, params: {octaves: 6, seed: 7}, inputs: {position: here.position, scale: 40}}
+  - {id: grey, type: blend, inputs: {a: "#4a4744", b: "#a19c95", t: fine.out}}
+  - {id: tone, type: blend, inputs: {a: "#141312", b: grey.out, t: broad.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: 1.0, metallic: 0.0, height: fine.out}}

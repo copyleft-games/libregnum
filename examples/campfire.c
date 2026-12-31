@@ -27,13 +27,48 @@ typedef struct
 	gfloat               heading;        /* degrees from X to Z */
 	gdouble              leans[2];       /* m that the light is off the middle: before the wind, and in it */
 	guint                counted[2];
+	gboolean             morning;
 } Camp;
 
 /* When the wind is what: it turns between them. */
 static const struct { gdouble time; gfloat speed, heading; } winds[] = {
 	{ 0.0, 0.5f, 0.0f }, { 12.0, 0.5f, 0.0f }, { 15.0, 2.2f, 0.0f }, { 24.0, 2.2f, 0.0f }, { 30.0, 2.2f, 180.0f }, { 38.0, 2.4f, 180.0f }, { 42.0, 4.5f, 235.0f },
-	{ 48.0, 4.5f, 260.0f }, { 52.0, 0.5f, 260.0f }, { 64.0, 0.4f, 260.0f }
+	{ 48.0, 4.5f, 260.0f }, { 52.0, 0.5f, 260.0f }, { 62.0, 0.4f, 260.0f }, { 63.0, 0.9f, 330.0f }, { 90.0, 0.9f, 350.0f }
 };
+
+/* When it gets dark for a second, and hours go by */
+#define NIGHT_ENDS (62.0)
+
+/* The logs are gone, what glows is there, and the sky gets light. */
+static void
+make_morning (ExampleDrive *drive)
+{
+	static const gfloat up[3] = { 0.0f, 0.0f, 0.0f }, zenith[3] = { 0.16f, 0.24f, 0.42f }, horizon[3] = { 0.62f, 0.46f, 0.36f }, ground[3] = { 0.07f, 0.07f, 0.07f };
+	static const gfloat around[3] = { 0.42f, 0.44f, 0.52f };
+	LrgEnvironment     *sky = lrg_world3d_get_environment (drive->world);
+	LrgLightComponent  *sun = LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (drive->world, "Sun"), LRG_TYPE_LIGHT_COMPONENT));
+	const gfloat        low[3] = { 0.24f, 0.9f, 0.0f };
+	guint               i;
+
+	for (i = 0; i < 7; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("Log%u", i), *fire = g_strdup_printf ("Log%uFire", i);
+
+		lrg_flame_component_put_out (LRG_FLAME_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (drive->world, fire), LRG_TYPE_FLAME_COMPONENT)));
+		lrg_entity3d_set_active (lrg_world3d_find_by_name (drive->world, name), FALSE);
+	}
+	lrg_entity3d_set_position (lrg_world3d_find_by_name (drive->world, "Embers"), up);
+	(void) lrg_flame_component_light (LRG_FLAME_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (drive->world, "LastFire"), LRG_TYPE_FLAME_COMPONENT)));
+	lrg_light_component_set_intensity (LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (drive->world, "Glow"), LRG_TYPE_LIGHT_COMPONENT)), 0.5f);
+	lrg_light_component_set_color (sun, 1.0f, 0.72f, 0.48f);
+	lrg_light_component_set_intensity (sun, 0.9f);
+	lrg_entity3d_set_rotation_euler (lrg_world3d_find_by_name (drive->world, "Sun"), low);
+	if (sky != NULL)
+	{
+		lrg_environment_set_gradient (sky, zenith, horizon, ground);
+		lrg_environment_set_ambient (sky, around, 1.0f);
+	}
+}
 
 static void
 open_camp (ExampleDrive *drive)
@@ -53,6 +88,11 @@ step_camp (ExampleDrive *drive)
 	LrgFlameState state;
 	guint         i;
 
+	if (!camp->morning && drive->time > NIGHT_ENDS)
+	{
+		make_morning (drive);
+		camp->morning = TRUE;
+	}
 	for (i = 0; i + 2u < G_N_ELEMENTS (winds) && drive->time > winds[i + 1u].time; i++)
 		;
 	{
@@ -99,6 +139,17 @@ look_camp (ExampleDrive *drive,
 	target[1] = 0.62f - 0.12f * closer;
 	target[2] = 0.0f;
 	*fov = 44.0f;
+	if (t > (gfloat) NIGHT_ENDS)
+	{
+		/* near, and low */
+		const gfloat on = t - (gfloat) NIGHT_ENDS;
+
+		eye[0] = 1.75f * cosf (1.1f + 0.02f * on);
+		eye[1] = 0.75f - 0.006f * on;
+		eye[2] = 1.75f * sinf (1.1f + 0.02f * on);
+		target[1] = 0.22f;
+		*fov = 40.0f;
+	}
 }
 
 static void
@@ -110,8 +161,17 @@ write_camp (ExampleDrive *drive)
 	/* where it blows, as the camera sees it */
 	const gfloat      way = camp->heading * (gfloat) G_PI / 180.0f;
 
+	/* a second of dark before the morning, and one after */
+	{
+		const gfloat dark = 1.0f - fabsf ((gfloat) (drive->time - NIGHT_ENDS)) / 1.3f;
+
+		if (dark > 0.0f)
+			DrawRectangle (0, 0, 7680, 4320, Fade (BLACK, CLAMP (1.5f * dark, 0.0f, 1.0f)));
+	}
 	if (drive->frame < 3)
 		return;
+	if (camp->morning && drive->time < NIGHT_ENDS + 6.0)
+		example_drive_write (drive, TRUE, 80.0f, 80.0f, white, "Seven hours later");
 	example_drive_panel (drive, 50.0f, 936.0f, 420.0f, 90.0f);
 	example_drive_write (drive, FALSE, 150.0f, 958.0f, white, wind);
 	{
@@ -146,7 +206,7 @@ main (int   argc,
 {
 	static const ExampleDriveShow show = {
 		"campfire", "A camp fire at night, and a wind that turns.",
-		"campfire.rlevel", 64.0, sizeof (Camp), open_camp, step_camp, look_camp, write_camp, check_camp
+		"campfire.rlevel", 80.0, sizeof (Camp), open_camp, step_camp, look_camp, write_camp, check_camp
 	};
 
 	return example_drive_main (argc, argv, &show);

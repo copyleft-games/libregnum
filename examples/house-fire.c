@@ -49,6 +49,9 @@ static void
 open_house (ExampleDrive *drive)
 {
 	lrg_flame_component_set_offline (drive->world, TRUE);
+	/* the smoke that is seen decides nothing, and without a graphics card it takes minutes */
+	if (!drive->draws)
+		g_object_set (lrg_entity3d_get_component (lrg_world3d_find_by_name (drive->world, "Wind"), LRG_TYPE_AIR_FLOW_COMPONENT), "smoke", FALSE, NULL);
 	g_signal_connect (lrg_entity3d_get_component (lrg_world3d_find_by_name (drive->world, "Window"), LRG_TYPE_AIR_PANE_COMPONENT), "broke", G_CALLBACK (on_broke), drive);
 }
 

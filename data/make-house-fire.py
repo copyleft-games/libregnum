@@ -88,7 +88,7 @@ nodes:
   - name: Wind
     transform: {location: [-0.4, -0.1, -2]}
     components:
-      - {type: air-flow3d, props: {size-x: 18, size-y: 9, size-z: 12, cell: 0.1, wind-speed: 0.8, wind-heading: 180, turbulence: 0.5, layers: true, seed: 3}}
+      - {type: air-flow3d, props: {size-x: 18, size-y: 9, size-z: 12, cell: 0.1, wind-speed: 0.8, wind-heading: 180, turbulence: 0.5, layers: true, smoke: true, smoke-size-x: 11, smoke-size-y: 6, smoke-size-z: 8, seed: 3}}
   - name: Air
     transform: {location: [-0.4, 1.5, 0]}
     components:
@@ -127,7 +127,7 @@ def thing(name: str, mesh: str, at: tuple[float, float, float], turn: float, bod
     """Furniture: what is seen, what stops the air, and what burns on top of it."""
     return (f"  - name: {name}\n    transform: {{location: [{at[0]}, {at[1]}, {at[2]}], rotation: [0, {turn}, 0]}}\n"
             f"    visual: {{kind: mesh_asset, asset: {NAME}/{mesh}.mesh.yaml, material: {NAME}/cloth.rmat}}\n"
-            f"    children:\n      - name: {name}Fire\n        transform: {{location: [0, {body[1]}, 0]}}\n        components:\n          - {{type: flame3d, props: {{{fire}, shine: 0.07, brightness: 1.8}}}}\n")
+            f"    children:\n      - name: {name}Fire\n        transform: {{location: [0, {body[1]}, 0]}}\n        components:\n          - {{type: flame3d, props: {{{fire}, chars: true, shine: 0.07, brightness: 1.8}}}}\n")
 
 
 def write() -> dict[str, str]:

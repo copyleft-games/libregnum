@@ -73,6 +73,7 @@ A =flame3d= has such a life as soon as it is given one of these:
 | =catches= | false | | catches fire by what other fires and hot smoke shine on it, and by brands |
 | =growth= | 0 | s | until all of it burns, with the square of time: 75 curtains, 150 a chair, 300 solid wood |
 | =mass= | 0 | kg | that can burn; 0 for without end |
+| =chars= | false | | the mesh it is on, or that of the node above, gets black as it burns |
 | =phase= | | | read only: =cold=, =burning=, =starved=, =out= |
 
 #+begin_src yaml
@@ -119,6 +120,12 @@ Burning wood of more than 20 kW throws brands, one each second for 100 kW. They 
 - A fire shines a third of its heat evenly on all sides, 60 kW/m2 at most.
 - Flames go out where less than a third of the gas finds air, and later where it is hot: with 25 kW/m2 round them they need next to none (Beyler).
 - Guesses: how fast a warm face cools, how a fire dies down over the last third of its fuel, all about brands, half an hour of embers without air.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: flame-burning-cost
+:END:
+Fifty things with =catches=, a step of 1/60 s on the machine of the author, without a picture: 0.04 ms while one burns, 0.1 ms when all do. =lrg-bench -s fire-things -s fire-room= measures it with its flames on the graphics card.
 
 ** What it does not do
 :PROPERTIES:

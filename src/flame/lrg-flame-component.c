@@ -19,6 +19,7 @@
 #include "../destruction/lrg-fire-component.h"
 #include "../destruction/lrg-fire-system-private.h"
 #include "../physics/lrg-dynamics.h"
+#include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../air/lrg-air-flow-component-private.h"
 #include "../replay/lrg-replay.h"
@@ -57,6 +58,10 @@ struct _LrgFlameComponent
 
 	/* what decides, on the processor */
 	gboolean     catches;
+	gboolean     chars;
+	gfloat       plain[4];       /* colour of what it is on, before it burnt */
+	gfloat       black;          /* how black that is now, 0 to 1 */
+	GWeakRef     skin;           /* LrgMeshRendererComponent */
 	gdouble      growth;
 	gdouble      mass;
 	LrgBurnSpec  spec;
@@ -106,6 +111,7 @@ enum
 	PROP_GROWTH,
 	PROP_MASS,
 	PROP_PHASE,
+	PROP_CHARS,
 	N_PROPS
 };
 
@@ -381,6 +387,56 @@ breathe (LrgFlameComponent *self,
 	return CLAMP ((share - 0.62) / 0.38, 0.0, 1.0);
 }
 
+/* The mesh that burns: on the same entity, or on the nearest above it */
+static LrgMeshRendererComponent *
+find_skin (LrgFlameComponent *self)
+{
+	LrgEntity3D              *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgMeshRendererComponent *mesh = g_weak_ref_get (&self->skin);
+	guint                     i;
+
+	if (mesh != NULL)
+	{
+		/* the entity holds it */
+		g_object_unref (mesh);
+		return mesh;
+	}
+	for (i = 0; i < 3 && entity != NULL; i++, entity = lrg_entity3d_get_parent (entity))
+	{
+		mesh = LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT));
+		if (mesh != NULL)
+		{
+			g_weak_ref_set (&self->skin, mesh);
+			lrg_mesh_renderer_component_get_color (mesh, self->plain);
+			return mesh;
+		}
+	}
+	return NULL;
+}
+
+/* What burns gets black: by how much of it has burnt, and at once where flames are.  Only seen. */
+static void
+blacken (LrgFlameComponent *self)
+{
+	LrgMeshRendererComponent *mesh;
+	gfloat                    black = (gfloat) self->state.grown;
+	gfloat                    keeps;
+
+	if (self->mass > 0.0)
+		black = MAX (black, (gfloat) MIN (4.0 * self->state.burnt / self->mass, 1.0));
+	/* a face that is about to catch fire is brown */
+	black = MAX (black, 0.35f * (gfloat) (self->state.phase == LRG_BURN_PHASE_COLD ? self->state.dose * self->state.dose : 1.0));
+	if (fabsf (black - self->black) < 0.01f)
+		return;
+	mesh = find_skin (self);
+	if (mesh == NULL)
+		return;
+	/* what was black stays so when it is put out */
+	self->black = MAX (black, self->state.phase == LRG_BURN_PHASE_COLD ? self->black : 0.0f);
+	keeps = 1.0f - 0.94f * self->black;
+	lrg_mesh_renderer_component_set_color (mesh, self->plain[0] * keeps, self->plain[1] * keeps, self->plain[2] * keeps, self->plain[3]);
+}
+
 /* How much of it burns in this step.  W */
 static gdouble
 live (LrgFlameComponent *self,
@@ -486,6 +542,8 @@ lrg_flame_component_fixed_update (LrgComponent *component,
 	giver.radius = self->radius;
 	giver.most = self->watts;
 	giver.watts = self->gives = live (self, world, m + 12, (gdouble) step);
+	if (self->chars && self->begun)
+		blacken (self);
 	/* who heard of it may have taken it away */
 	if (lrg_component_get_world3d (component) != world || lrg_component_get_entity (component) != entity)
 		return;
@@ -771,6 +829,7 @@ lrg_flame_component_get_property (GObject    *object,
 	case PROP_MOISTURE:   g_value_set_double (value, self->moisture); break;
 	case PROP_SALT:       g_value_set_string (value, self->salt); break;
 	case PROP_CATCHES:    g_value_set_boolean (value, self->catches); break;
+	case PROP_CHARS:      g_value_set_boolean (value, self->chars); break;
 	case PROP_GROWTH:     g_value_set_double (value, self->growth); break;
 	case PROP_MASS:       g_value_set_double (value, self->mass); break;
 	case PROP_PHASE:      g_value_set_enum (value, (gint) lrg_flame_component_get_phase (self)); break;
@@ -804,6 +863,7 @@ lrg_flame_component_set_property (GObject      *object,
 	case PROP_MOISTURE:   self->moisture = g_value_get_double (value); self->stale = TRUE; break;
 	case PROP_SALT:       g_free (self->salt); self->salt = g_value_dup_string (value); self->stale = TRUE; break;
 	case PROP_CATCHES:    self->catches = g_value_get_boolean (value); break;
+	case PROP_CHARS:      self->chars = g_value_get_boolean (value); break;
 	case PROP_GROWTH:     self->growth = g_value_get_double (value); break;
 	case PROP_MASS:       self->mass = g_value_get_double (value); break;
 	default:
@@ -820,6 +880,7 @@ lrg_flame_component_finalize (GObject *object)
 	g_free (self->salt);
 	g_free (self->save_id);
 	g_weak_ref_clear (&self->flow);
+	g_weak_ref_clear (&self->skin);
 	G_OBJECT_CLASS (lrg_flame_component_parent_class)->finalize (object);
 }
 
@@ -993,6 +1054,14 @@ lrg_flame_component_class_init (LrgFlameComponentClass *klass)
 	 */
 	properties[PROP_MASS] = g_param_spec_double ("mass", NULL, "kg that can burn", 0.0, 1e9, 0.0, rw);
 	/**
+	 * LrgFlameComponent:chars:
+	 *
+	 * Whether the mesh of its entity, or of the one above it, gets black as it burns.
+	 *
+	 * Since: 0.54
+	 */
+	properties[PROP_CHARS] = g_param_spec_boolean ("chars", NULL, "Its mesh gets black", FALSE, rw);
+	/**
 	 * LrgFlameComponent:phase:
 	 *
 	 * What it does now.
@@ -1027,6 +1096,7 @@ lrg_flame_component_init (LrgFlameComponent *self)
 	self->stale = TRUE;
 	self->air = 1.0;
 	g_weak_ref_init (&self->flow, NULL);
+	g_weak_ref_init (&self->skin, NULL);
 	lrg_prewarm_track (LRG_PREWARMABLE (self));
 	self->burning = 1.0f;
 	self->radius = 0.1f;

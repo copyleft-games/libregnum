@@ -457,7 +457,7 @@ lrg_flame_render (LrgFlame      *self,
 	set_vec (d->march, "bright", &self->brightness, SHADER_UNIFORM_FLOAT);
 	set_vec (d->march, "detail", &self->detail, SHADER_UNIFORM_FLOAT);
 	/* what glows hides the blue below it */
-	blue = (gfloat) (1.0 / (1.0 + 3.0 * self->fuel.glow));
+	blue = (gfloat) exp (-3.0 * self->fuel.glow);
 	set_vec (d->march, "blueness", &blue, SHADER_UNIFORM_FLOAT);
 	{
 		/* as bright as the lamp of a level that stands for it: _lrg_flame_get_lamp () */

@@ -14,7 +14,7 @@
 *[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Camp Fire
 #+end_quote
 
-Seven logs with a =flame3d= each, which burn in one box. The program only turns the wind of the level: it rises, turns round, blows hard and drops. Flames, smoke, embers, light and sound follow.
+Seven logs with a =flame3d= each, which burn in one box. The program only turns the wind of the level: it rises, turns round, blows hard and drops. Flames, smoke, embers, light and sound follow. Then it is morning: what is left of the logs glows, and smokes a little.
 
 [[file:images/campfire.png]]
 
