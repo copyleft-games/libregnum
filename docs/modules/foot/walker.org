@@ -44,6 +44,7 @@ Move the entity as before. Its y should go smoothly up stairs, as a controller d
 | =care= | | 0 to 1 | 0 | how softly feet are put down: sneaking |
 | =load= | kg | 0 to 500 | 0 | how much of =mass= is carried, for [[file:effort.org][effort]] |
 | =fitness= | ml/min/kg | 15 to 95 | 45 | oxygen at the most: 30 unfit, 70 an athlete |
+| =max-marks= | | 0 to 1000 | 60 | the most [[#walker-marks][marks]] of dirty and wet soles on hard floors; 0: none |
 | =ground-mask= | | | all | layers of the physics that feet stand on |
 
 | Signal | With | When |
@@ -83,6 +84,19 @@ In =ground3d= feet leave prints with the outline and the tread of the sole. A st
 - What is pushed out stands up round the print, as far as the foot is deep, and settles at once: dry sand runs back, mud and snow keep the shape. Nothing is lost.
 - A print costs 1 to 5 ms when it is made and nothing after, and some 0.7 MB. Prints stay until the level ends.
 - They are not saved yet, and weather does not change them.
+
+** Dirty and wet soles
+:PROPERTIES:
+:CUSTOM_ID: walker-marks
+:END:
+#+caption: Out of mud onto a pale floor: each step leaves less
+[[file:images/marks.png]]
+
+- Mud, clay and moist earth stay on a sole, and snow makes it wet. On a hard floor each step leaves a third of the mud and four tenths of the water that are on it: a trail of six to ten marks, in the colour of the soil. The shares are guesses.
+- Water on a floor dries within some minutes. Mud stays until there are more marks than =max-marks=.
+- Standing water washes soles, and leaves them wet.
+- =lrg_walker_component_get_n_marks()= and =lrg_walker_component_get_mark()= have the marks, for a game in which somebody follows them. =lrg_stride_get_sole()= has what is on a sole.
+- They are decals of the level, two for a mark at the most.
 
 ** The switch
 :PROPERTIES:

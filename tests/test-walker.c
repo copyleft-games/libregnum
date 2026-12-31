@@ -485,6 +485,63 @@ test_effort (void)
 	g_assert_cmpfloat (speeds[1], <, 0.7);
 }
 
+/* Out of mud onto a floor: marks that get fainter with each step; water dries. */
+static void
+test_marks (void)
+{
+	Course      course;
+	LrgSoleMark mark, other;
+	LrgSoleState sole;
+	guint       n, i, t, most;
+	gdouble     last[2] = { 2.0, 2.0 };
+
+	open_course (&course, FALSE, "mass: 80, footwear: boot, max-marks: 12",
+	             "  - name: Field\n"
+	             "    transform: {location: [-3, 0, 0]}\n"
+	             "    components:\n"
+	             "      - {type: ground3d, props: {size-x: 6, size-z: 4, soil: mud, depth: 0.5}}\n"
+	             "  - name: Floor\n"
+	             "    transform: {location: [10, -1, 0]}\n"
+	             "    physics: {body: static, shapes: [{kind: box, half_extents: [9.94, 1, 4]}]}\n");
+	for (t = 0; t < 120; t++)
+		move_to (&course, -3.6f + 1.2f * t * DT, 0.0f);
+	g_assert_cmpuint (lrg_walker_component_get_n_marks (course.walker), ==, 0);
+	g_assert_false (lrg_walker_component_get_mark (course.walker, 0, &mark));
+	g_assert_true (lrg_stride_get_sole (lrg_walker_component_get_stride (course.walker), 0, &sole));
+	g_assert_cmpfloat (sole.mud, >, 0.9);
+	for (; t < 420; t++)
+		move_to (&course, -3.6f + 1.2f * t * DT, 0.0f);
+	n = lrg_walker_component_get_n_marks (course.walker);
+	g_test_message ("%u marks", n);
+	g_assert_cmpuint (n, >=, 5);
+	g_assert_cmpuint (n, <=, 12);
+	for (i = 0; i < n; i++)
+	{
+		g_assert_true (lrg_walker_component_get_mark (course.walker, i, &mark));
+		g_test_message ("mark %u at %.2f m: mud %.2f, water %.2f", i, mark.at[0], mark.mud, mark.water);
+		g_assert_cmpfloat (mark.at[0], >, 0.0);
+		g_assert_cmpfloat (mark.at[1], ==, 0.0);
+		g_assert_cmpfloat (mark.mud, <, last[mark.side]);
+		g_assert_cmpfloat (mark.color[0], >, mark.color[2]);
+		g_assert_cmpfloat (mark.length, ==, 0.31);
+		last[mark.side] = mark.mud;
+	}
+	/* stands still: the water dries and the mud stays */
+	g_assert_true (lrg_walker_component_get_mark (course.walker, n - 1, &mark));
+	for (t = 0; t < 3600; t++)
+		move_to (&course, 4.8f, 0.0f);
+	g_assert_true (lrg_walker_component_get_mark (course.walker, n - 1, &other));
+	g_assert_cmpfloat (other.mud, ==, mark.mud);
+	g_assert_cmpfloat (other.water, <, 0.6 * mark.water);
+	g_object_get (course.walker, "max-marks", &most, NULL);
+	g_assert_cmpuint (most, ==, 12);
+	g_object_set (course.walker, "max-marks", 2, NULL);
+	g_assert_cmpuint (lrg_walker_component_get_n_marks (course.walker), ==, 2);
+	g_object_set (course.walker, "max-marks", 0, NULL);
+	g_assert_cmpuint (lrg_walker_component_get_n_marks (course.walker), ==, 0);
+	close_course (&course);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -500,5 +557,6 @@ main (int   argc,
 	g_test_add_func ("/walker/prints", test_prints);
 	g_test_add_func ("/walker/steps-sound", test_steps_sound);
 	g_test_add_func ("/walker/effort", test_effort);
+	g_test_add_func ("/walker/marks", test_marks);
 	return g_test_run ();
 }

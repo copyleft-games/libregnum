@@ -147,7 +147,7 @@ static void
 test_state (void)
 {
 	g_autoptr(LrgFootwear) boot = make (LRG_FOOTWEAR_KIND_BOOT);
-	const LrgSoleState     gone = { 0.006, 0.0 }, full = { 0.0, 1.0 }, half = { 0.003, 0.0 };
+	const LrgSoleState     gone = { 0.006, 0.0, 0.0, 0.0 }, full = { 0.0, 1.0, 0.0, 0.0 }, half = { 0.003, 0.0, 0.0, 0.0 };
 	LrgGroundSoil          mud;
 
 	g_assert_cmpfloat_with_epsilon (lrg_footwear_get_area (boot, &gone, 0.0), lrg_footwear_get_area (boot, &full, 0.0), 1e-12);
@@ -163,7 +163,7 @@ test_wet (void)
 {
 	g_autoptr(LrgFootwear) boot = make (LRG_FOOTWEAR_KIND_BOOT);
 	g_autoptr(LrgFootwear) dress = make (LRG_FOOTWEAR_KIND_DRESS);
-	const LrgSoleState     gone = { 0.01, 0.0 };
+	const LrgSoleState     gone = { 0.01, 0.0, 0.0, 0.0 };
 	gdouble                last = 0.0;
 	guint                  i;
 
@@ -275,7 +275,7 @@ test_random (void)
 	for (i = 0; i < 1000; i++)
 	{
 		g_autoptr(LrgFootwear) shoe = make ((LrgFootwearKind) g_rand_int_range (rand, 0, 7));
-		const LrgSoleState     state = { g_rand_double_range (rand, -0.01, 0.01), g_rand_double_range (rand, -0.5, 1.5) };
+		const LrgSoleState     state = { g_rand_double_range (rand, -0.01, 0.01), g_rand_double_range (rand, -0.5, 1.5), 0.0, 0.0 };
 		const gdouble          load = exp (g_rand_double_range (rand, 0.0, 9.0));
 		LrgGroundSoil          soil;
 		gdouble                sunk, hold;

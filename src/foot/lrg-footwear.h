@@ -176,6 +176,8 @@ typedef struct _LrgSoleState LrgSoleState;
  * LrgSoleState:
  * @worn: m of the tread that are gone
  * @packed: 0 to 1, how full of mud the grooves are
+ * @mud: 0 to 1, how much of what comes off with the next steps is on it
+ * @water: 0 to 1, how wet it is
  *
  * What walking has done to a sole.  All zero is a new and clean one.
  *
@@ -185,6 +187,8 @@ struct _LrgSoleState
 {
 	gdouble worn;
 	gdouble packed;
+	gdouble mud;
+	gdouble water;
 };
 
 #define LRG_TYPE_FOOTWEAR (lrg_footwear_get_type ())

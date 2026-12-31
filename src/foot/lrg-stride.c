@@ -42,6 +42,9 @@
 #define SLIDING       (0.85)    /* friction of a sole that slides, by that of one that holds; a guess */
 #define CLOGS         (0.35)    /* of the room between lugs of 2 cm that one step in mud fills; a guess */
 #define SHEDS         (0.12)    /* of what is there falls out with a step on hard ground; a guess */
+#define GIVES_MUD     (0.32)    /* of the mud on a sole stays on a hard floor with each step; a guess, a trail of 6 to 10 */
+#define GIVES_WATER   (0.40)    /* of the water; the same */
+#define DRIES         (240.0)   /* s until a third of the water on a sole is left */
 #define WEARS         (1.0e-10) /* m of tread for each J rubbed into it and each m2 of it; a guess */
 
 typedef struct
@@ -360,15 +363,27 @@ lift (LrgStride *self,
 {
 	const gdouble fine = self->shoe.pitch > 0.0 ? CLAMP (0.02 / self->shoe.pitch, 0.5, 4.0) : 1.0;
 
-	if (foot->ground.soft && foot->ground.soil.cohesion > 0.0 && foot->sunk > 0.0)
+	if (foot->ground.soft && foot->ground.soil.density < 400.0)
+		/* snow sticks and melts */
+		foot->sole.water = MAX (foot->sole.water, 0.7);
+	else if (foot->ground.soft && foot->ground.soil.cohesion > 0.0 && foot->sunk > 0.0)
 	{
 		/* what holds together and is wet stays between the lugs, in narrow grooves first */
 		const gdouble sticks = CLAMP (1.0 - foot->ground.soil.angle / 0.5, 0.0, 1.0);
 
 		foot->sole.packed += (1.0 - foot->sole.packed) * MIN (CLOGS * fine * sticks, 1.0);
+		foot->sole.mud = MAX (foot->sole.mud, MIN (0.35 + sticks, 1.0));
+		foot->sole.water = MAX (foot->sole.water, 0.6 * sticks);
 	}
 	else if (!foot->ground.soft)
-		foot->sole.packed -= foot->sole.packed * MIN (SHEDS * (foot->ground.water > 1e-3 ? 3.0 : 1.0) / fine, 1.0);
+	{
+		/* the floor has what was on the sole; water that stands there washes it */
+		const gboolean washes = foot->ground.water > 1e-3;
+
+		foot->sole.mud *= washes ? 0.3 : 1.0 - GIVES_MUD;
+		foot->sole.water = washes ? 1.0 : foot->sole.water * (1.0 - GIVES_WATER);
+		foot->sole.packed -= foot->sole.packed * MIN (SHEDS * (washes ? 3.0 : 1.0) / fine, 1.0);
+	}
 	foot->down = FALSE;
 	foot->part = 0.0;
 	foot->load = foot->holds = foot->push[0] = foot->push[1] = 0.0;
@@ -749,6 +764,8 @@ lrg_stride_step (LrgStride *self,
 		self->walks = FALSE;
 		stand (self, seconds);
 	}
+	self->feet[0].sole.water *= lrg_det_exp (-seconds / DRIES);
+	self->feet[1].sole.water *= lrg_det_exp (-seconds / DRIES);
 	find_drop (self, seconds);
 	find_gives (self, stride, seconds);
 }
@@ -823,7 +840,7 @@ lrg_stride_set_sole (LrgStride          *self,
                      guint               side,
                      const LrgSoleState *state)
 {
-	const LrgSoleState clean = { 0.0, 0.0 };
+	const LrgSoleState clean = { 0.0, 0.0, 0.0, 0.0 };
 	LrgSoleState      *sole;
 
 	g_return_if_fail (LRG_IS_STRIDE (self));
@@ -833,6 +850,8 @@ lrg_stride_set_sole (LrgStride          *self,
 	*sole = state != NULL ? *state : clean;
 	sole->worn = sole->worn > 0.0 ? MIN (sole->worn, 1.0) : 0.0;
 	sole->packed = sole->packed > 0.0 ? MIN (sole->packed, 1.0) : 0.0;
+	sole->mud = sole->mud > 0.0 ? MIN (sole->mud, 1.0) : 0.0;
+	sole->water = sole->water > 0.0 ? MIN (sole->water, 1.0) : 0.0;
 }
 
 void
@@ -900,18 +919,18 @@ list_foot (Foot     *foot,
 	gdouble *const list[] = {
 		&foot->at[0], &foot->at[1], &foot->at[2], &foot->normal[0], &foot->normal[1], &foot->normal[2], &foot->turn, &foot->roll, &foot->part, &foot->load,
 		&foot->push[0], &foot->push[1], &foot->holds, &foot->sunk, &foot->slid, &foot->slide[0], &foot->slide[1], &foot->from[0], &foot->from[1], &foot->from[2],
-		&foot->from_turn, &foot->to[0], &foot->to[1], &foot->to[2], &foot->alone, &foot->sole.worn, &foot->sole.packed,
+		&foot->from_turn, &foot->to[0], &foot->to[1], &foot->to[2], &foot->alone, &foot->sole.worn, &foot->sole.packed, &foot->sole.mud, &foot->sole.water,
 		/* the ground that it was put down on: it stays that one until it is lifted */
 		&foot->ground.height, &foot->ground.normal[0], &foot->ground.normal[1], &foot->ground.normal[2], &foot->ground.friction, &foot->ground.friction_wet,
 		&foot->ground.water, &foot->ground.soil.density, &foot->ground.soil.loose, &foot->ground.soil.tightest, &foot->ground.soil.packs, &foot->ground.soil.angle,
 		&foot->ground.soil.cohesion, &foot->ground.soil.k_c, &foot->ground.soil.k_phi, &foot->ground.soil.n, &foot->ground.soil.shear
 	};
 
-	G_STATIC_ASSERT (G_N_ELEMENTS (list) == 44);
+	G_STATIC_ASSERT (G_N_ELEMENTS (list) == 46);
 	memcpy (out, list, sizeof list);
 }
 
-#define FOOT_NUMBERS (44u)
+#define FOOT_NUMBERS (46u)
 
 static void
 list_body (LrgStride *self,

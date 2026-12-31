@@ -36,6 +36,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-foot-systems-private.h"
+#include "lrg-sole-marks-private.h"
 #include "lrg-walker-component.h"
 
 #define LEG       (0.915)   /* m: of somebody without bones to measure */
@@ -85,6 +86,9 @@ struct _LrgWalkerComponent
 	gboolean            on_sounds;
 	gboolean            on_effort;
 	LrgEffort          *effort;
+	LrgSoleMarks       *marks;
+	guint               max_marks;
+	gdouble             dirt[3];        /* the colour of what the soles were in last */
 	gdouble             slope;          /* of the ground the way that they go */
 	gdouble             terrain;
 	LrgFootstep         last;
@@ -102,6 +106,7 @@ enum
 	PROP_CARE,
 	PROP_LOAD,
 	PROP_FITNESS,
+	PROP_MAX_MARKS,
 	PROP_GROUND_MASK,
 	N_PROPS
 };
@@ -660,6 +665,52 @@ leave_prints (LrgWalkerComponent *self)
 	}
 }
 
+/* A sole that is dirty or wet leaves its shape on a hard floor, by what is on it now. */
+static void
+leave_mark (LrgWalkerComponent    *self,
+            guint                  side,
+            const LrgStrideFoot   *foot,
+            const LrgStrideGround *under,
+            const LrgFootwearSpec *spec)
+{
+	LrgWorld3D  *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	LrgSoleState sole;
+	LrgSoleMark  mark;
+
+	if (under->soft)
+	{
+		LrgGroundRenderer *looks = self->gives != NULL ? _lrg_ground_component_need_renderer (self->gives) : NULL;
+		LrgGroundLook      look;
+		guint              k;
+
+		/* a server has no picture of it: the kind says how it looks */
+		lrg_ground_look_init (&look, self->sounds == LRG_FOOTSTEP_GROUND_MUD ? LRG_GROUND_SOIL_MUD : LRG_GROUND_SOIL_LOAM);
+		if (looks != NULL)
+			(void) lrg_ground_renderer_get_look (looks, self->sounds == LRG_FOOTSTEP_GROUND_MUD ? LRG_GROUND_SOIL_MUD : LRG_GROUND_SOIL_LOAM, &look);
+		if (self->sounds != LRG_FOOTSTEP_GROUND_SNOW)
+			for (k = 0; k < 3u; k++)
+				self->dirt[k] = (gdouble) (look.color[k] * 0.8f);
+		return;
+	}
+	if (self->max_marks == 0 || under->water > 1e-3)
+		return;
+	(void) lrg_stride_get_sole (self->stride, side, &sole);
+	memset (&mark, 0, sizeof mark);
+	mark.side = side;
+	memcpy (mark.at, foot->at, sizeof mark.at);
+	memcpy (mark.normal, foot->normal, sizeof mark.normal);
+	mark.turn = foot->turn;
+	mark.length = spec->length;
+	mark.width = MAX (spec->width, spec->heel_width);
+	mark.mud = sole.mud;
+	mark.water = under->ice ? 0.0 : sole.water;
+	memcpy (mark.color, self->dirt, sizeof mark.color);
+	mark.time = world != NULL ? (gdouble) lrg_world3d_get_fixed_time (world) : 0.0;
+	if (self->marks == NULL)
+		self->marks = _lrg_sole_marks_new (self->max_marks);
+	_lrg_sole_marks_add (self->marks, &mark);
+}
+
 /* The step that foot @side makes now: what it will be until the foot is lifted follows from how
  * somebody walks at this moment. */
 static void
@@ -691,6 +742,7 @@ take_step (LrgWalkerComponent     *self,
 	self->last.water = under.water;
 	self->last.sunk = under.soft ? lrg_footwear_sink (lrg_stride_get_footwear (self->stride), NULL, &under.soil, self->last.weight) : 0.0;
 	self->last.seed = 2u * ++self->n_steps + side;
+	leave_mark (self, side, foot, &under, &spec);
 	if (!self->on_sounds || world == NULL || lrg_air_sound_component_find (world) == NULL)
 		return;
 	samples = lrg_footstep_synthesize (&self->last, LRG_AIR_PULSE_RATE, &n);
@@ -811,6 +863,8 @@ lrg_walker_component_fixed_update (LrgComponent *component,
 	lrg_stride_step (self->stride, at[0], at[1], at[2], turn, (gdouble) step);
 	leave_prints (self);
 	get_tired (self, (gdouble) step);
+	if (self->marks != NULL)
+		_lrg_sole_marks_step (self->marks, (gdouble) step);
 	tell (self);
 }
 
@@ -843,6 +897,44 @@ lrg_walker_component_get_speed (LrgWalkerComponent *self,
 	}
 	lrg_stride_read (self->stride, &now);
 	return wanted * now.gives;
+}
+
+guint
+lrg_walker_component_get_n_marks (LrgWalkerComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_WALKER_COMPONENT (self), 0);
+	return self->marks != NULL ? _lrg_sole_marks_get_n (self->marks) : 0;
+}
+
+gboolean
+lrg_walker_component_get_mark (LrgWalkerComponent *self,
+                               guint               index,
+                               LrgSoleMark        *out)
+{
+	const LrgSoleMark *mark;
+
+	g_return_val_if_fail (LRG_IS_WALKER_COMPONENT (self), FALSE);
+	g_return_val_if_fail (out != NULL, FALSE);
+
+	mark = self->marks != NULL ? _lrg_sole_marks_get (self->marks, index) : NULL;
+	memset (out, 0, sizeof *out);
+	if (mark == NULL)
+		return FALSE;
+	*out = *mark;
+	return TRUE;
+}
+
+/* the decals of a level are collected after all updates */
+static void
+lrg_walker_component_late_update (LrgComponent *component,
+                                  gfloat        delta)
+{
+	LrgWalkerComponent *self = LRG_WALKER_COMPONENT (component);
+	LrgWorld3D         *world = lrg_component_get_world3d (component);
+
+	(void) delta;
+	if (self->marks != NULL && self->stride != NULL && world != NULL)
+		_lrg_sole_marks_show (self->marks, world, lrg_stride_get_footwear (self->stride));
 }
 
 LrgEffort *
@@ -894,6 +986,7 @@ lrg_walker_component_detached_entity (LrgComponent *component,
 	let_go (self);
 	g_clear_object (&self->stride);
 	g_clear_object (&self->effort);
+	g_clear_pointer (&self->marks, _lrg_sole_marks_free);
 	self->asked = FALSE;
 }
 
@@ -924,6 +1017,9 @@ lrg_walker_component_get_property (GObject    *object,
 		break;
 	case PROP_FITNESS:
 		g_value_set_float (value, self->fitness);
+		break;
+	case PROP_MAX_MARKS:
+		g_value_set_uint (value, self->max_marks);
 		break;
 	case PROP_GROUND_MASK:
 		g_value_set_uint (value, self->mask);
@@ -967,6 +1063,11 @@ lrg_walker_component_set_property (GObject      *object,
 	case PROP_FITNESS:
 		self->fitness = g_value_get_float (value);
 		break;
+	case PROP_MAX_MARKS:
+		self->max_marks = g_value_get_uint (value);
+		if (self->marks != NULL)
+			_lrg_sole_marks_set_most (self->marks, self->max_marks);
+		break;
 	case PROP_GROUND_MASK:
 		self->mask = g_value_get_uint (value);
 		break;
@@ -983,6 +1084,7 @@ lrg_walker_component_dispose (GObject *object)
 	let_go (self);
 	g_clear_object (&self->stride);
 	g_clear_object (&self->effort);
+	g_clear_pointer (&self->marks, _lrg_sole_marks_free);
 	G_OBJECT_CLASS (lrg_walker_component_parent_class)->dispose (object);
 }
 
@@ -1008,6 +1110,7 @@ lrg_walker_component_class_init (LrgWalkerComponentClass *klass)
 	object_class->dispose = lrg_walker_component_dispose;
 	object_class->finalize = lrg_walker_component_finalize;
 	component_class->fixed_update = lrg_walker_component_fixed_update;
+	component_class->late_update = lrg_walker_component_late_update;
 	component_class->detached_entity = lrg_walker_component_detached_entity;
 
 	/**
@@ -1063,6 +1166,15 @@ lrg_walker_component_class_init (LrgWalkerComponentClass *klass)
 	 */
 	props[PROP_FITNESS] = g_param_spec_float ("fitness", NULL, "ml of oxygen a minute for each kg: 30 unfit, 45 usual, 70 an athlete", 15.0f, 95.0f, 45.0f, rw);
 	/**
+	 * LrgWalkerComponent:max-marks:
+	 *
+	 * The most marks that dirty and wet soles have on hard floors at a time: a new one takes
+	 * the place of the oldest.  0: they leave none.
+	 *
+	 * Since: 0.51
+	 */
+	props[PROP_MAX_MARKS] = g_param_spec_uint ("max-marks", NULL, "The most marks on hard floors at a time; 0: none", 0, 1000, 60, rw);
+	/**
 	 * LrgWalkerComponent:ground-mask:
 	 *
 	 * Layers of the physics that feet stand on.
@@ -1109,6 +1221,7 @@ lrg_walker_component_init (LrgWalkerComponent *self)
 {
 	self->mass = 75.0f;
 	self->fitness = 45.0f;
+	self->max_marks = 60;
 	self->terrain = 1.0;
 	self->mask = G_MAXUINT;
 	self->grips = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);

@@ -52,6 +52,39 @@ G_BEGIN_DECLS
  */
 #define LRG_FOOT_SYSTEM_EFFORT "effort"
 
+typedef struct _LrgSoleMark LrgSoleMark;
+
+/**
+ * LrgSoleMark:
+ * @side: 0 left, 1 right
+ * @at: (array fixed-size=3): m, the middle of the sole
+ * @normal: (array fixed-size=3): of the floor
+ * @turn: radians about the upright, 0 looks along +X
+ * @length: m of the sole
+ * @width: m of it
+ * @mud: 0 to 1, how much mud there is
+ * @water: 0 to 1, how wet it still is
+ * @color: (array fixed-size=3): red, green and blue of the mud, 0 to 1
+ * @time: s of the level when it was made
+ *
+ * What a dirty or wet sole has left on a hard floor.
+ *
+ * Since: 0.51
+ */
+struct _LrgSoleMark
+{
+	guint   side;
+	gdouble at[3];
+	gdouble normal[3];
+	gdouble turn;
+	gdouble length;
+	gdouble width;
+	gdouble mud;
+	gdouble water;
+	gdouble color[3];
+	gdouble time;
+};
+
 #define LRG_TYPE_WALKER_COMPONENT (lrg_walker_component_get_type ())
 
 /**
@@ -130,6 +163,32 @@ gboolean lrg_walker_component_get_step (LrgWalkerComponent *self,
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_walker_component_get_speed (LrgWalkerComponent *self,
                                         gdouble             wanted);
+
+/**
+ * lrg_walker_component_get_n_marks:
+ * @self: an #LrgWalkerComponent
+ *
+ * Returns: how many marks their soles have left on hard floors that are still there
+ *
+ * Since: 0.51
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_walker_component_get_n_marks (LrgWalkerComponent *self);
+
+/**
+ * lrg_walker_component_get_mark:
+ * @self: an #LrgWalkerComponent
+ * @index: from the oldest on
+ * @out: (out caller-allocates): the mark
+ *
+ * Returns: %FALSE when there are not so many
+ *
+ * Since: 0.51
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_walker_component_get_mark (LrgWalkerComponent *self,
+                                        guint               index,
+                                        LrgSoleMark        *out);
 
 /**
  * lrg_walker_component_get_effort:

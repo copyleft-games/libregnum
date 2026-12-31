@@ -2224,6 +2224,7 @@ SOURCES := \
 	src/foot/lrg-footstep-sound.c \
 	src/foot/lrg-effort.c \
 	src/foot/lrg-walker-component.c \
+	src/foot/lrg-sole-marks.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \
 	src/automotive/lrg-gauge-component.c \

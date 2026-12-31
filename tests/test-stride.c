@@ -319,7 +319,7 @@ test_soles (void)
 {
 	Land                 land = { 0.0, 0.0, 0.0, 0.0, FALSE, LRG_GROUND_SOIL_CLAY, FALSE };
 	g_autoptr(LrgStride) stride = make (LRG_FOOTWEAR_KIND_BOOT, &land);
-	const LrgSoleState   wild = { NAN, 7.0 };
+	const LrgSoleState   wild = { NAN, 7.0, -1.0, NAN };
 	LrgSoleState         sole;
 	gdouble              x = 0.0, full;
 	guint                t;
