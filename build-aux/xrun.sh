@@ -80,6 +80,25 @@ find_xvfb_run () {
 	return 0
 }
 
+# fit_monitor WxH: Xvfb 26 has a monitor of 1280x1024 whatever the screen is, and
+# GLFW makes no window larger than the monitor.  Older ones are right already, and
+# without xrandr nothing is done.
+fit_monitor () {
+	local size="${1}"
+	local w="${size%x*}"
+	local h="${size#*x}"
+	local output
+
+	command -v xrandr >/dev/null 2>&1 || return 0
+	output="$(xrandr 2>/dev/null | awk '/ connected/ { print $1, $3; exit }')"
+	[[ -n "${output}" && "${output#* }" != "${size}+"* ]] || return 0
+	{
+		xrandr --newmode "${size}" 0 "${w}" 0 0 "${w}" "${h}" 0 0 "${h}" \
+			&& xrandr --addmode "${output% *}" "${size}" \
+			&& xrandr --output "${output% *}" --mode "${size}"
+	} >/dev/null 2>&1 || return 0
+}
+
 main () {
 	local timeout_s=''
 	local size='1920x1200'
@@ -152,8 +171,10 @@ main () {
 	xvfb="$(find_xvfb_run)"
 	if [[ -n "${xvfb}" ]]
 	then
+		# shellcheck disable=SC2016
 		"${xvfb}" -a -s "-screen 0 ${size}x24 -noreset" \
-			env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 "${xdg_env[@]}" "$@"
+			env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 "${xdg_env[@]}" \
+			bash -c "$(declare -f fit_monitor)"'; fit_monitor "${0}"; exec "$@"' "${size}" "$@"
 		return
 	fi
 
