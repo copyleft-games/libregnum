@@ -18,6 +18,7 @@
 #define ALONG  (26u)
 #define ACROSS (14u)
 #define SHEETS (4u)
+#define HALF   (0.42f)        /* of the length, to each side */
 
 gdouble
 _lrg_muzzle_flash_get_length (gdouble gas,
@@ -59,7 +60,10 @@ glow (guint32 seed,
 	const gfloat front = CLAMP (z / 0.03f, 0.0f, 1.0f) * powf (MAX (1.0f - z, 0.0f), 1.1f);
 	const gfloat holes = CLAMP ((ragged - 0.62f * z) * 2.2f + 0.25f, 0.0f, 1.0f);
 
-	return front * side * holes;
+	/* nothing is left at the edges of the sheet: they would be seen */
+	const gfloat edge = MAX (1.0f - (r / HALF) * (r / HALF), 0.0f);
+
+	return front * side * holes * edge * edge;
 }
 
 LrgMeshData *
@@ -87,8 +91,8 @@ _lrg_muzzle_flash_make_mesh (guint32 luck)
 			for (k = 0; k <= ACROSS; k++, at++)
 			{
 				const gfloat z = (gfloat) i / ALONG;
-				const gfloat r = 0.42f * (2.0f * (gfloat) k / ACROSS - 1.0f);
-				const gfloat much = glow (seed, z, r);
+				const gfloat r = HALF * (2.0f * (gfloat) k / ACROSS - 1.0f);
+				const gfloat much = 0.55f * glow (seed, z, r);     /* four of them add up */
 				const gfloat across = (r + lean * z) * size;
 
 				positions[3u * at] = across * cosf (angle);

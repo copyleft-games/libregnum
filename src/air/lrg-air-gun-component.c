@@ -1694,6 +1694,8 @@ show_flame (LrgAirGunComponent *self,
 		lrg_light_component_set_cast_shadows (light, FALSE);
 		lrg_material_set_shading_model (glow, LRG_SHADING_MODEL_UNLIT);
 		lrg_material_set_blend_mode (glow, LRG_MATERIAL_BLEND_ADDITIVE);
+		/* its sheets lie across each other, and none hides another */
+		lrg_material_set_depth_write (glow, FALSE);
 		lrg_material_set_double_sided (glow, TRUE);
 		lrg_material_set_base_color (glow, 1.0f, 1.0f, 1.0f, 1.0f);
 		lrg_mesh_renderer_component_set_material (fire, G_OBJECT (glow));
@@ -2454,7 +2456,25 @@ _lrg_air_gun_component_shoot (LrgAirGunComponent *self,
 	lrg_shot_profile_set (self->profile, "pellets", round->pellets);
 	lrg_shot_profile_set (self->profile, "spread", round->spread * 180.0 / G_PI);
 	self->round = round;
-	shoot (self, world, entity, time, NULL);
+	{
+		g_autoptr(LrgShotProfile) profile = g_object_ref (self->profile);
+		/* a suppressor takes from all of the wave: its height, its first spike, its trough */
+		static const gchar *const wave[3] = { "blast", "spike", "negative" };
+		const gdouble             share = pow (10.0, -0.05 * MAX (round->quiet, 0.0));
+		gdouble                   loud[3];
+		guint                     k;
+
+		for (k = 0; k < G_N_ELEMENTS (wave); k++)
+		{
+			loud[k] = lrg_shot_profile_get (profile, wave[k]);
+			if (round->quiet > 0.0)
+				lrg_shot_profile_set (profile, wave[k], loud[k] * share);
+		}
+		shoot (self, world, entity, time, NULL);
+		if (round->quiet > 0.0)
+			for (k = 0; k < G_N_ELEMENTS (wave); k++)
+				lrg_shot_profile_set (profile, wave[k], loud[k]);
+	}
 	self->round = NULL;
 	return still_there (self, world, entity);
 }

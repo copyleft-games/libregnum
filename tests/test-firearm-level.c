@@ -7,6 +7,7 @@
 
 #include <math.h>
 #include <string.h>
+#include <glib/gstdio.h>
 #include <libregnum.h>
 
 #define DT (1.0f / 60.0f)
@@ -412,6 +413,165 @@ test_case (void)
 	shut_range (&range);
 }
 
+/* What a list of systems says goes before the level, and what the thing itself says before
+ * that. */
+static void
+test_presets (void)
+{
+	const gchar *const          *names = lrg_firearm_system_list ();
+	Range                        range;
+	g_autoptr(LrgSubstanceParts) parts = lrg_substance_parts_new ();
+	guint                        i;
+
+	for (i = 0; names[i] != NULL; i++)
+	{
+		g_assert_cmpint (lrg_firearm_preset_has (LRG_FIREARM_PRESET_UNSAID, names[i]), ==, LRG_SUBSTANCE_SWITCH_UNSAID);
+		g_assert_cmpint (lrg_firearm_preset_has (LRG_FIREARM_PRESET_SIMPLE, names[i]), ==, LRG_SUBSTANCE_SWITCH_OFF);
+		g_assert_cmpint (lrg_firearm_preset_has (LRG_FIREARM_PRESET_FULL, names[i]), ==, LRG_SUBSTANCE_SWITCH_ON);
+	}
+	g_assert_cmpuint (i, ==, 4);
+	g_assert_cmpint (lrg_firearm_preset_has (LRG_FIREARM_PRESET_STANDARD, LRG_FIREARM_SYSTEM_TRAJECTORY), ==, LRG_SUBSTANCE_SWITCH_ON);
+	g_assert_cmpint (lrg_firearm_preset_has (LRG_FIREARM_PRESET_STANDARD, LRG_FIREARM_SYSTEM_FOULING), ==, LRG_SUBSTANCE_SWITCH_OFF);
+	g_assert_cmpint (lrg_firearm_preset_has (LRG_FIREARM_PRESET_FULL, "wheels"), ==, LRG_SUBSTANCE_SWITCH_UNSAID);
+	lrg_firearm_preset_apply (LRG_FIREARM_PRESET_FULL, parts);
+	g_assert_cmpint (lrg_substance_parts_get (parts, LRG_FIREARM_SYSTEM_BARREL_HEAT), ==, LRG_SUBSTANCE_SWITCH_ON);
+
+	/* the level says no, the gun yes */
+	open_range (&range, "trajectory: false", "firearm: pistol-1911, systems: standard", 50.0);
+	g_assert_true (lrg_firearm_system_is_on (G_OBJECT (range.entity), LRG_FIREARM_PRESET_STANDARD, LRG_FIREARM_SYSTEM_TRAJECTORY));
+	g_assert_false (lrg_firearm_system_is_on (G_OBJECT (range.entity), LRG_FIREARM_PRESET_UNSAID, LRG_FIREARM_SYSTEM_TRAJECTORY));
+	wait (&range, 0.1);
+	lrg_firearm_component_set_trigger (range.gun, TRUE);
+	wait (&range, 0.1);
+	g_assert_cmpuint (range.fired, ==, 1);
+	g_assert_cmpuint (lrg_firearm_component_get_n_flying (range.gun), ==, 1);
+	shut_range (&range);
+	/* the level yes, the thing itself no */
+	open_range (&range, "trajectory: true", "firearm: pistol-1911, systems: full", 50.0);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (range.entity)), LRG_FIREARM_SYSTEM_TRAJECTORY, LRG_SUBSTANCE_SWITCH_OFF);
+	wait (&range, 0.1);
+	lrg_firearm_component_set_trigger (range.gun, TRUE);
+	wait (&range, 0.1);
+	g_assert_cmpuint (range.fired, ==, 1);
+	g_assert_cmpuint (lrg_firearm_component_get_n_flying (range.gun), ==, 0);
+	shut_range (&range);
+}
+
+static void
+on_bang (LrgAirSoundBus *bus,
+         LrgAirPulse    *sound,
+         gdouble        *loudest)
+{
+	const gfloat *samples;
+	guint         n, i;
+
+	(void) bus;
+	if (lrg_air_pulse_get_kind (sound) != LRG_AIR_PULSE_MUZZLE)
+		return;
+	samples = lrg_air_pulse_get_samples (sound, &n);
+	for (i = 0; i < n; i++)
+		*loudest = MAX (*loudest, fabs ((gdouble) samples[i]));
+}
+
+/* 30 dB are a thirtieth of the pressure, and the gun is as it was without the tube. */
+static void
+test_suppressor (void)
+{
+	static const gchar *const props[2] = { "firearm: pistol-1911", "firearm: pistol-1911, suppressor: 30" };
+	gdouble                   loudest[2] = { 0.0, 0.0 };
+	guint                     i;
+
+	for (i = 0; i < 2u; i++)
+	{
+		Range range;
+
+		open_range (&range, "", props[i], 20.0);
+		g_signal_connect (lrg_air_sound_bus_get (range.world), "sound", G_CALLBACK (on_bang), &loudest[i]);
+		wait (&range, 0.1);
+		g_assert_cmpint (lrg_world3d_find_by_name (range.world, "Suppressor") != NULL, ==, i == 1);
+		lrg_firearm_component_set_trigger (range.gun, TRUE);
+		wait (&range, 0.3);
+		g_assert_cmpuint (range.fired, ==, 1);
+		g_assert_cmpfloat (loudest[i], >, 0.0);
+		if (i == 1)
+		{
+			gdouble again = 0.0;
+
+			g_object_set (range.gun, "suppressor", 0.0f, NULL);
+			g_signal_handlers_disconnect_by_data (lrg_air_sound_bus_get (range.world), &loudest[i]);
+			g_signal_connect (lrg_air_sound_bus_get (range.world), "sound", G_CALLBACK (on_bang), &again);
+			lrg_firearm_component_set_trigger (range.gun, FALSE);
+			wait (&range, 0.3);
+			lrg_firearm_component_set_trigger (range.gun, TRUE);
+			wait (&range, 0.3);
+			g_assert_cmpfloat (again, >, 0.5 * loudest[0]);
+		}
+		shut_range (&range);
+	}
+	g_test_message ("%.0f Pa, and %.1f with a suppressor", loudest[0], loudest[1]);
+	g_assert_cmpfloat (loudest[1], <, 0.06 * loudest[0]);
+	g_assert_cmpfloat (loudest[1], >, 0.015 * loudest[0]);
+}
+
+static gboolean
+is_seen (Range       *range,
+         const gchar *name)
+{
+	LrgEntity3D *entity = lrg_world3d_find_by_name (range->world, name);
+
+	return entity != NULL && lrg_entity3d_get_visible (entity);
+}
+
+/* A tracer is a streak while it burns, and no other bullet is; a barrel shines once it is
+ * hot enough, and not when nobody asked for heat. */
+static void
+test_shines (void)
+{
+	g_autofree gchar *folder = g_dir_make_tmp ("lrg-firearm-XXXXXX", NULL);
+	g_autofree gchar *path = g_build_filename (folder, "tracer.firearm.yaml", NULL);
+	g_autofree gchar *props = g_strdup_printf ("firearm: %s", path);
+	Range             range;
+	LrgBarrelHeat     heat;
+	guint             i, seen = 0;
+
+	g_assert_true (g_file_set_contents (path, "cartridge: 5.56x45\naction: {kind: gas}\nbarrel: {length: 0.5}\n"
+	                                          "bullet: {curve: g7, coefficient: 0.15, tracer: 0.0004, burns: 0.5, dark: 0.05}\n", -1, NULL));
+	open_range (&range, "trajectory: true, barrel-heat: true", props, 390.0);
+	wait (&range, 0.1);
+	lrg_firearm_component_set_trigger (range.gun, TRUE);
+	for (i = 0; i < 20u; i++)
+	{
+		wait (&range, (gdouble) DT);
+		if (is_seen (&range, "Tracer"))
+			seen++;
+	}
+	g_assert_cmpuint (range.fired, ==, 1);
+	g_assert_cmpuint (seen, >, 8);
+	g_assert_cmpuint (seen, <, 20);
+	wait (&range, 2.0);
+	g_assert_false (is_seen (&range, "Tracer"));
+
+	g_assert_false (is_seen (&range, "Hot barrel"));
+	lrg_firearm_component_get_heat (range.gun, &heat);
+	for (i = 0; i < LRG_BARREL_LAYERS; i++)
+		heat.kelvin[i] = 1050.0;
+	lrg_firearm_component_set_heat (range.gun, &heat);
+	wait (&range, 0.1);
+	g_assert_true (is_seen (&range, "Hot barrel"));
+	wait (&range, 300.0);
+	g_assert_false (is_seen (&range, "Hot barrel"));
+	shut_range (&range);
+
+	open_range (&range, "trajectory: true", "firearm: pistol-1911", 100.0);
+	lrg_firearm_component_set_trigger (range.gun, TRUE);
+	wait (&range, 0.2);
+	g_assert_cmpuint (range.fired, ==, 1);
+	g_assert_null (lrg_world3d_find_by_name (range.world, "Tracer"));
+	shut_range (&range);
+	g_assert_cmpint (g_remove (path), ==, 0);
+	g_assert_cmpint (g_rmdir (folder), ==, 0);
+}
+
 /* A gun that was saved with a bullet in the air and half way through its cycle goes on as if
  * nothing had been, and what is damaged changes nothing. */
 static void
@@ -679,6 +839,9 @@ main (int   argc,
 	g_test_add_func ("/firearm/heat", test_heat);
 	g_test_add_func ("/firearm/stopped", test_stopped);
 	g_test_add_func ("/firearm/case", test_case);
+	g_test_add_func ("/firearm/presets", test_presets);
+	g_test_add_func ("/firearm/suppressor", test_suppressor);
+	g_test_add_func ("/firearm/shines", test_shines);
 	g_test_add_func ("/firearm/save", test_save);
 	g_test_add_func ("/firearm/shooter", test_shooter);
 	return g_test_run ();

@@ -60,6 +60,7 @@ shoot_at (LrgShooterComponent *shooter,
 | =strength= | 1 | 0.2 to 3 |
 | =hands= | 2 | 1 or 2 |
 | =holds-breath= | =false= | steadier for 8 s, then worse |
+| =systems= | =unsaid= | [[file:systems.org::#firearm-systems-presets][a list of systems]]: whether what they hold kicks and sways |
 
 ** Where hands go
 :PROPERTIES:

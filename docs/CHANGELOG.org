@@ -27,7 +27,8 @@ The second part of [[file:epics/boots-bullets-fire.org][Boots, Bullets and Fire]
 - *Trajectories* ([[file:modules/firearm/trajectory.org][page]]): bullets take their time, with drag by G1 and G7, wind, drift by spin, and tracers.
 - *Guns in levels* ([[file:modules/firearm/firearm.org][page]]): =firearm3d= and =*.firearm.yaml=; seven unbranded guns in =data/firearms/=, whole and cut open.
 - *Shooters* ([[file:modules/firearm/shooter.org][page]]): =shooter3d= puts a gun in somebody's hands, with sights before the eye, the butt in the shoulder, a finger on the trigger, recoil and sway, and hands that change magazines and work bolts.
-- *Switches* ([[file:modules/firearm/systems.org][page]]): =trajectory=, =barrel-heat=, =fouling= and =handling=, each off until it is asked for.
+- *Switches* ([[file:modules/firearm/systems.org][page]]): =trajectory=, =barrel-heat=, =fouling= and =handling=, each off until it is asked for, or all at once with =systems: simple=, =standard= or =full=.
+- *Suppressors, tracers and hot barrels* ([[file:modules/firearm/firearm.org::#firearm-file-component][page]]): =suppressor= of =firearm3d= in dB; tracers draw streaks, and a barrel above 517 °C glows.
 - *In the editor* ([[file:editor/firearms.org][page]]): the panel Firearms with a bench, =lrgeditorctl firearm=, and =firearm_list=, =firearm_info=, =firearm_fire=, =firearm_give=, =firearm_problems= over MCP.
 - Demo: [[file:examples/brass.org][seven guns at work]].
 

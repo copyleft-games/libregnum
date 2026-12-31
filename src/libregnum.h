@@ -799,6 +799,7 @@
 #include "firearm/lrg-barrel.h"
 #include "firearm/lrg-firearm.h"
 #include "firearm/lrg-aim.h"
+#include "firearm/lrg-firearm-systems.h"
 #include "firearm/lrg-firearm-component.h"
 #include "firearm/lrg-shooter-component.h"
 #include "automotive/lrg-gauge.h"

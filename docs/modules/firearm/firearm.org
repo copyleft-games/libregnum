@@ -64,6 +64,8 @@ pull (LrgWorld3D *world,
 | =trigger= | =false= | whether it is pulled |
 | =hands= | =true= | whether jams are cleared and magazines changed by themselves |
 | =chambered= | =true= | whether a cartridge is in the chamber at first |
+| =systems= | =unsaid= | =simple=, =standard= or =full=: [[file:systems.org::#firearm-systems-presets][a list of systems]], whatever the level says |
+| =suppressor= | 0 | dB that a tube on the muzzle takes, 0 to 50; 0 for none |
 | =rounds=, =jam= | to read | cartridges in it, and what is wrong |
 
 | Signal | When |
@@ -77,6 +79,9 @@ pull (LrgWorld3D *world,
 - An =air-gun3d= on an entity below it is the muzzle: sound, flame, holes and bullets come from there. Without one the gun moves and shoots nothing.
 - =lrg_firearm_component_get_flying()= tells where each bullet in the air is.
 - =lrg_firearm_component_set_heat()= and =_set_dirt()= start with a hot or a filthy gun.
+- A =suppressor= takes its dB from the whole wave of the muzzle (30 dB leave a thirtieth of the pressure), and leaves an eighth of the flame and four fifths of the push. The crack of a bullet faster than sound stays as loud, and so does the action: that is why a rifle with one is not quiet. That it takes a fifth of the push is a guess. The tube is drawn before the muzzle; it neither gets hot nor dirty.
+- A cartridge whose bullet has a =tracer= draws a red streak while it burns, with =trajectory= on.
+- With =barrel-heat= on, a barrel whose outside is above 790 K (517 °C) glows, from dark red to orange.
 - It is an =LrgSimStateful= and an =LrgSaveable=: a gun that was saved in the middle of a shot goes on with its bullets in the air, to the bit. A damaged state is refused and changes nothing.
 
 ** The file

@@ -20,6 +20,7 @@
 #include "../substance/lrg-substance-parts.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "lrg-firearm-systems.h"
 #include "lrg-shooter-component.h"
 
 #define RAISES (0.35f)     /* s from low to the eye */
@@ -37,6 +38,7 @@ struct _LrgShooterComponent
 	gfloat               strength;
 	guint                hands;
 	gboolean             holds_breath;
+	LrgFirearmPreset     systems;
 
 	LrgPersonComponent  *person;      /* weak */
 	LrgFirearmComponent *gun;         /* weak */
@@ -63,6 +65,7 @@ enum
 	PROP_STRENGTH,
 	PROP_HANDS,
 	PROP_HOLDS_BREATH,
+	PROP_SYSTEMS,
 	N_PROPS
 };
 
@@ -133,7 +136,13 @@ on_fired (LrgFirearmComponent *gun,
 	body.strength = (gdouble) self->strength;
 	body.hands = MIN (self->hands, handling.hands);
 	body.stance = self->stance;
-	lrg_aim_kick (&self->aim, &handling, &body, shot.push);
+	{
+		gfloat quiet = 0.0f;
+
+		/* gas that has slowed down in a tube pushes less */
+		g_object_get (gun, "suppressor", &quiet, NULL);
+		lrg_aim_kick (&self->aim, &handling, &body, quiet > 0.0f ? 0.8 * shot.push : shot.push);
+	}
 }
 
 /* ==========================================================================
@@ -630,7 +639,7 @@ lrg_shooter_component_fixed_update (LrgComponent *component,
 	{
 		self->asked = TRUE;
 		self->said = lrg_substance_parts_get_generation ();
-		self->on = lrg_substance_part_get_state (G_OBJECT (entity), LRG_FIREARM_SYSTEM_HANDLING) == LRG_SUBSTANCE_SWITCH_ON;
+		self->on = lrg_firearm_system_is_on (G_OBJECT (entity), self->systems, LRG_FIREARM_SYSTEM_HANDLING);
 		if (!self->on)
 			lrg_aim_init (&self->aim, 1);
 	}
@@ -706,6 +715,7 @@ lrg_shooter_component_get_property (GObject    *object,
 	case PROP_STRENGTH:     g_value_set_float (value, self->strength); break;
 	case PROP_HANDS:        g_value_set_uint (value, self->hands); break;
 	case PROP_HOLDS_BREATH: g_value_set_boolean (value, self->holds_breath); break;
+	case PROP_SYSTEMS:      g_value_set_enum (value, self->systems); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
@@ -735,6 +745,10 @@ lrg_shooter_component_set_property (GObject      *object,
 	case PROP_STRENGTH:     self->strength = g_value_get_float (value); break;
 	case PROP_HANDS:        self->hands = g_value_get_uint (value); break;
 	case PROP_HOLDS_BREATH: self->holds_breath = g_value_get_boolean (value); break;
+	case PROP_SYSTEMS:
+		self->systems = g_value_get_enum (value);
+		self->asked = FALSE;
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
@@ -818,6 +832,14 @@ lrg_shooter_component_class_init (LrgShooterComponentClass *klass)
 	 * Since: 0.52
 	 */
 	properties[PROP_HOLDS_BREATH] = g_param_spec_boolean ("holds-breath", NULL, "Whether they hold their breath", FALSE, rw);
+	/**
+	 * LrgShooterComponent:systems:
+	 *
+	 * Whether what they hold kicks and sways, whatever the level says: a list of systems.
+	 *
+	 * Since: 0.52
+	 */
+	properties[PROP_SYSTEMS] = g_param_spec_enum ("systems", NULL, "A list of systems", LRG_TYPE_FIREARM_PRESET, LRG_FIREARM_PRESET_UNSAID, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 

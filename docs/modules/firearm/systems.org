@@ -29,6 +29,33 @@ materials: {trajectory: true, barrel-heat: true, fouling: true, handling: true}
 
 The action itself is always worked out: it is what moves the model. An =air-gun3d= without a =firearm3d= does what it did before 0.52, whatever is switched on.
 
+** All at once
+:PROPERTIES:
+:CUSTOM_ID: firearm-systems-presets
+:END:
+=systems= of a =firearm3d= or a =shooter3d= names a list instead:
+
+| =systems= | =trajectory= | =handling= | =barrel-heat= | =fouling= |
+|-----------+--------------+------------+---------------+-----------|
+| =unsaid= | as the level says | as the level says | as the level says | as the level says |
+| =simple= | off | off | off | off |
+| =standard= | on | on | off | off |
+| =full= | on | on | on | on |
+
+#+begin_src yaml
+components:
+  - {type: firearm3d, firearm: rifle-556, systems: standard}
+#+end_src
+
+Who says something first is heard: =materials:= of the entity itself, then =systems= of its component, then the level, then the project. A =firearm3d= asks for heat, dirt and trajectory, a =shooter3d= for handling.
+
+| Function | |
+|----------+-|
+| =lrg_firearm_system_list()= | the names of the switches |
+| =lrg_firearm_preset_has()= | what a list says about one |
+| =lrg_firearm_preset_apply()= | puts a list into the switches of a level, a thing or everything |
+| =lrg_firearm_system_is_on()= | what counts in the end for one entity |
+
 ** Cost
 :PROPERTIES:
 :CUSTOM_ID: firearm-systems-cost

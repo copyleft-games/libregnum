@@ -788,6 +788,7 @@ PUBLIC_HEADERS := \
 	src/firearm/lrg-barrel.h \
 	src/firearm/lrg-firearm.h \
 	src/firearm/lrg-aim.h \
+	src/firearm/lrg-firearm-systems.h \
 	src/firearm/lrg-firearm-component.h \
 	src/firearm/lrg-shooter-component.h \
 	src/automotive/lrg-gauge.h \
@@ -2240,6 +2241,8 @@ SOURCES := \
 	src/firearm/lrg-barrel.c \
 	src/firearm/lrg-firearm.c \
 	src/firearm/lrg-muzzle-flash.c \
+	src/firearm/lrg-firearm-look.c \
+	src/firearm/lrg-firearm-systems.c \
 	src/firearm/lrg-aim.c \
 	src/firearm/lrg-firearm-component.c \
 	src/firearm/lrg-shooter-component.c \

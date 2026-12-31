@@ -24,6 +24,7 @@ typedef struct
 	gdouble           up;         /* radians that the barrel looks above and to the left of the line */
 	gdouble           left;
 	gdouble           twist;      /* m for a turn */
+	gdouble           quiet;      /* dB that a suppressor takes from the blast */
 	gdouble           flash;      /* m, of the flame before the muzzle */
 	gboolean          flies;      /* in time: it falls and drifts; else straight and at once */
 } AirGunRound;

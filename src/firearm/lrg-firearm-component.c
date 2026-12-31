@@ -20,7 +20,8 @@
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-firearm-component.h"
-#include "lrg-firearm-systems-private.h"
+#include "lrg-firearm-look-private.h"
+#include "lrg-firearm-systems.h"
 #include "lrg-muzzle-flash-private.h"
 #include "lrg-shooter-component.h"
 
@@ -77,6 +78,11 @@ struct _LrgFirearmComponent
 	gboolean             on_trajectory;
 	gboolean             on_heat;
 	gboolean             on_fouling;
+	gboolean             traces;        /* its bullets are tracers */
+	LrgFirearmPreset     systems;
+	gfloat               suppressor;    /* dB; 0 for none */
+	LrgEntity3D         *tube;          /* of it, below the muzzle */
+	FirearmLook         *look;
 	GBytes              *saved;         /* to be put in with the first step */
 	gchar               *save_id;
 };
@@ -95,6 +101,8 @@ enum
 	PROP_TRIGGER,
 	PROP_HANDS,
 	PROP_CHAMBERED,
+	PROP_SYSTEMS,
+	PROP_SUPPRESSOR,
 	PROP_ROUNDS,
 	PROP_JAM,
 	N_PROPS
@@ -113,19 +121,6 @@ enum
 static GParamSpec *properties[N_PROPS];
 static guint       signals[N_SIGNALS];
 
-void
-_lrg_firearm_systems_know (void)
-{
-	lrg_substance_part_register (LRG_FIREARM_SYSTEM_TRAJECTORY, "bullets of a firearm3d take their time, fall and drift; off: straight and at once");
-	lrg_substance_part_set_cost (LRG_FIREARM_SYSTEM_TRAJECTORY, "some 3 us a step for each bullet in the air");
-	lrg_substance_part_register (LRG_FIREARM_SYSTEM_BARREL_HEAT, "barrels of a firearm3d get hot: groups open, cartridges go off by themselves; off: always cold");
-	lrg_substance_part_set_cost (LRG_FIREARM_SYSTEM_BARREL_HEAT, "some 2 us a step for each");
-	lrg_substance_part_register (LRG_FIREARM_SYSTEM_FOULING, "a firearm3d gets dirty and wears, and jams by it; off: always clean");
-	lrg_substance_part_set_cost (LRG_FIREARM_SYSTEM_FOULING, "nothing to speak of");
-	lrg_substance_part_register (LRG_FIREARM_SYSTEM_HANDLING, "guns kick and sway in the hands of a shooter3d; off: they stay where they are aimed");
-	lrg_substance_part_set_cost (LRG_FIREARM_SYSTEM_HANDLING, "nothing to speak of");
-}
-
 /* ==========================================================================
  * Its model
  * ========================================================================== */
@@ -134,6 +129,11 @@ static void
 forget_model (LrgFirearmComponent *self)
 {
 	guint i;
+
+	g_clear_pointer (&self->look, _lrg_firearm_look_free);
+	if (self->tube != NULL && lrg_entity3d_get_parent (self->tube) != NULL)
+		lrg_entity3d_remove_child (lrg_entity3d_get_parent (self->tube), self->tube);
+	g_clear_object (&self->tube);
 
 	for (i = 0; i < N_SHOWN; i++)
 	{
@@ -307,6 +307,12 @@ bind_model (LrgFirearmComponent *self,
 		lrg_entity3d_get_position (one.entity, one.at);
 		lrg_entity3d_get_rotation (one.entity, one.turn);
 		g_array_append_val (self->moves, one);
+	}
+	{
+		LrgTrajectoryBody bullet;
+
+		lrg_firearm_get_bullet (self->firearm, &bullet);
+		self->traces = bullet.tracer > 0.0;
 	}
 	for (i = 0; i < G_N_ELEMENTS (self->pieces); i++)
 		self->pieces[i] = lrg_cartridge_make_mesh (lrg_firearm_get_cartridge (self->firearm), (LrgCartridgePiece) i);
@@ -501,6 +507,12 @@ fire (LrgFirearmComponent *self,
 		out.twist = barrel.twist;
 		out.flies = self->on_trajectory;
 		out.flash = _lrg_muzzle_flash_get_length (round.gas, shot.muzzle);
+		if (self->suppressor > 0.0f)
+		{
+			/* what still burns does so inside the tube */
+			out.flash *= 0.12;
+			out.quiet = (gdouble) self->suppressor;
+		}
 		if (self->on_trajectory)
 		{
 			gdouble aside = 0.0;
@@ -614,11 +626,74 @@ ask_switches (LrgFirearmComponent *self,
 		return;
 	self->asked = TRUE;
 	self->said = lrg_substance_parts_get_generation ();
-	self->on_trajectory = lrg_substance_part_get_state (G_OBJECT (entity), LRG_FIREARM_SYSTEM_TRAJECTORY) == LRG_SUBSTANCE_SWITCH_ON;
-	self->on_heat = lrg_substance_part_get_state (G_OBJECT (entity), LRG_FIREARM_SYSTEM_BARREL_HEAT) == LRG_SUBSTANCE_SWITCH_ON;
-	self->on_fouling = lrg_substance_part_get_state (G_OBJECT (entity), LRG_FIREARM_SYSTEM_FOULING) == LRG_SUBSTANCE_SWITCH_ON;
+	self->on_trajectory = lrg_firearm_system_is_on (G_OBJECT (entity), self->systems, LRG_FIREARM_SYSTEM_TRAJECTORY);
+	self->on_heat = lrg_firearm_system_is_on (G_OBJECT (entity), self->systems, LRG_FIREARM_SYSTEM_BARREL_HEAT);
+	self->on_fouling = lrg_firearm_system_is_on (G_OBJECT (entity), self->systems, LRG_FIREARM_SYSTEM_FOULING);
 	if (!self->on_heat)
 		lrg_barrel_heat_init (&self->heat, AMBIENT);
+}
+
+/* the tube before the muzzle, when there is one */
+static void
+fit_tube (LrgFirearmComponent *self)
+{
+	LrgEntity3D *muzzle = self->muzzle != NULL ? lrg_component_get_entity (LRG_COMPONENT (self->muzzle)) : NULL;
+
+	if (self->tube == NULL && self->suppressor > 0.0f && muzzle != NULL)
+	{
+		g_autoptr(LrgMeshRendererComponent) mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CYLINDER);
+		const gfloat                        turn[3] = { (gfloat) (0.5 * G_PI), 0.0f, 0.0f };
+		/* over the last bit of the barrel, and further */
+		const gfloat                        at[3] = { 0.0f, 0.0f, -0.075f };
+		LrgBarrelSpec                       barrel;
+
+		lrg_firearm_get_barrel (self->firearm, &barrel);
+		self->tube = lrg_entity3d_new_with_name ("Suppressor");
+		g_object_set (mesh, "radius", (gfloat) MAX (1.4 * barrel.bore + 0.009, 0.5 * barrel.width + 0.004), "height", 0.17f, "metallic", 0.6f, "roughness", 0.55f, NULL);
+		lrg_mesh_renderer_component_set_color (mesh, 0.05f, 0.05f, 0.055f, 1.0f);
+		lrg_entity3d_add_component (self->tube, LRG_COMPONENT (mesh));
+		lrg_entity3d_set_position (self->tube, at);
+		lrg_entity3d_set_rotation_euler (self->tube, turn);
+		lrg_entity3d_add_child (muzzle, self->tube);
+	}
+	if (self->tube != NULL)
+		lrg_entity3d_set_visible (self->tube, self->suppressor > 0.0f);
+}
+
+/* what shines: tracers on their way, and a barrel that is hot enough */
+static void
+shine (LrgFirearmComponent *self,
+       LrgEntity3D         *entity,
+       LrgWorld3D          *world)
+{
+	const gboolean hot = self->on_heat && self->heat.kelvin[LRG_BARREL_LAYERS - 1] > 700.0;
+	guint          i, n;
+
+	n = self->on_trajectory && self->traces && self->muzzle != NULL ? _lrg_air_gun_component_get_flying (self->muzzle, 0, NULL) : 0u;
+	if (self->look == NULL && !hot && n == 0)
+		return;
+	if (self->look == NULL)
+		self->look = _lrg_firearm_look_new ();
+	_lrg_firearm_look_begin (self->look);
+	for (i = 0; i < n; i++)
+	{
+		AirGunFlying one;
+
+		if (i < _lrg_air_gun_component_get_flying (self->muzzle, i, &one) && one.glows)
+		{
+			const gfloat to[3] = { (gfloat) one.now.position[0], (gfloat) one.now.position[1], (gfloat) one.now.position[2] };
+
+			_lrg_firearm_look_trace (self->look, world, one.was, to);
+		}
+	}
+	_lrg_firearm_look_end (self->look);
+	if (self->on_heat)
+	{
+		LrgBarrelSpec barrel;
+
+		lrg_firearm_get_barrel (self->firearm, &barrel);
+		_lrg_firearm_look_glow (self->look, entity, self->chamber, &barrel, self->heat.kelvin[LRG_BARREL_LAYERS - 1]);
+	}
 }
 
 static void
@@ -689,6 +764,8 @@ lrg_firearm_component_fixed_update (LrgComponent *component,
 	if (self->on_fouling)
 		lrg_firearm_dirt_step (&self->dirt, self->on_heat ? self->heat.kelvin[LRG_BARREL_LAYERS - 1] : AMBIENT, (gdouble) step);
 	pose (self);
+	fit_tube (self);
+	shine (self, entity, world);
 }
 
 /* ==========================================================================
@@ -1014,6 +1091,8 @@ lrg_firearm_component_get_property (GObject    *object,
 	case PROP_TRIGGER:   g_value_set_boolean (value, self->trigger); break;
 	case PROP_HANDS:     g_value_set_boolean (value, self->hands); break;
 	case PROP_CHAMBERED: g_value_set_boolean (value, self->chambered); break;
+	case PROP_SYSTEMS:   g_value_set_enum (value, self->systems); break;
+	case PROP_SUPPRESSOR: g_value_set_float (value, self->suppressor); break;
 	case PROP_ROUNDS:    g_value_set_uint (value, now.left + (now.loaded ? 1u : 0u)); break;
 	case PROP_JAM:       g_value_set_enum (value, now.jam); break;
 	default:
@@ -1038,6 +1117,13 @@ lrg_firearm_component_set_property (GObject      *object,
 		break;
 	case PROP_TRIGGER:   lrg_firearm_component_set_trigger (self, g_value_get_boolean (value)); break;
 	case PROP_HANDS:     self->hands = g_value_get_boolean (value); break;
+	case PROP_SYSTEMS:
+		self->systems = g_value_get_enum (value);
+		self->asked = FALSE;
+		break;
+	case PROP_SUPPRESSOR:
+		self->suppressor = g_value_get_float (value);
+		break;
 	case PROP_CHAMBERED:
 		self->chambered = g_value_get_boolean (value);
 		self->stale = TRUE;
@@ -1094,6 +1180,24 @@ lrg_firearm_component_class_init (LrgFirearmComponentClass *klass)
 	 * Since: 0.52
 	 */
 	properties[PROP_CHAMBERED] = g_param_spec_boolean ("chambered", NULL, "Whether a cartridge is in the chamber at first", TRUE, rw);
+	/**
+	 * LrgFirearmComponent:systems:
+	 *
+	 * Which systems this one has, whatever the level says.
+	 *
+	 * Since: 0.52
+	 */
+	properties[PROP_SYSTEMS] = g_param_spec_enum ("systems", NULL, "A list of systems", LRG_TYPE_FIREARM_PRESET, LRG_FIREARM_PRESET_UNSAID, rw);
+	/**
+	 * LrgFirearmComponent:suppressor:
+	 *
+	 * What a suppressor on the muzzle takes from the blast, in dB: some 30, 0 for none.  It
+	 * also takes most of the flame and a fifth of the push.  The crack of a bullet that is
+	 * faster than sound is not its business.
+	 *
+	 * Since: 0.52
+	 */
+	properties[PROP_SUPPRESSOR] = g_param_spec_float ("suppressor", NULL, "Suppressor, in dB", 0.0f, 50.0f, 0.0f, rw);
 	/**
 	 * LrgFirearmComponent:rounds:
 	 *
