@@ -778,6 +778,7 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-coupling-component.h \
 	src/automotive/lrg-coupling.h \
 	src/foot/lrg-footwear.h \
+	src/foot/lrg-stride.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
 	src/automotive/lrg-gauge-component.h \
@@ -2215,6 +2216,7 @@ SOURCES := \
 	src/automotive/lrg-coupling.c \
 	src/automotive/lrg-mesh-fine.c \
 	src/foot/lrg-footwear.c \
+	src/foot/lrg-stride.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \
 	src/automotive/lrg-gauge-component.c \

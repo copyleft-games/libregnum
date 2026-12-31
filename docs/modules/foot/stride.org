@@ -1,0 +1,113 @@
+#+title: Stride
+#+description: Where feet are put, the force on them, whether they hold, and slipping
+#+authors: Zach Podbielniak
+#+categories: libregnum foot
+#+created: 2026-12-30T20:20:00-05:00
+#+updated: 2026-12-30T20:20:00-05:00
+#+version: 0.51
+
+* Stride
+:PROPERTIES:
+:CUSTOM_ID: stride
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][On foot]]* > Stride
+#+end_quote
+
+=LrgStride= is two legs under a body that something else moves: a character controller, an agent, a script. It decides when and where feet are put down and works out what goes through them. It is part of the simulation (=LrgSimStateful=) and needs no level. Since 0.51.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: stride-start
+:END:
+Somebody of 80 kg walks over ice:
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+static gboolean
+find_ice (gdouble x, gdouble y, gdouble z, LrgStrideGround *ground, gpointer user_data)
+{
+	ground->friction = ground->friction_wet = 0.1;
+	ground->ice = TRUE;
+	return TRUE;
+}
+
+int
+main (void)
+{
+	g_autoptr(LrgStride) stride = lrg_stride_new (0.915, 80.0);    /* m from the ground to the hip, kg */
+	LrgStrideReading     now;
+	gdouble              x = 0.0;
+	guint                i;
+
+	lrg_stride_set_ground (stride, find_ice, NULL, NULL);
+	for (i = 0; i < 600; i++)
+	{
+		x += 1.4 / 60.0;
+		lrg_stride_step (stride, x, 0.0, 0.0, 0.0, 1.0 / 60.0);
+	}
+	lrg_stride_read (stride, &now);
+	g_print ("%u slips, %s\n", now.slips, now.falls ? "and a fall" : "but on their feet");
+	return 0;
+}
+#+end_src
+
+- Call =lrg_stride_step()= once a fixed step with where the body is. How fast it goes is seen from that.
+- =lrg_stride_get_foot()= has each foot: where it is, how it rolls, the load, what it pushes along, what holds, how deep it is in and how far it slid.
+- =gives= of =lrg_stride_read()= is what the ground leaves of the speed that was wanted. Multiply the wanted speed by it: feet that sink or slide make somebody slow.
+- =drop= is how far the hips go down so that both feet reach the ground, on stairs and slopes.
+- =lrg_stride_set_care()= is sneaking: shorter steps, put down flat, with the weight shifted slowly.
+
+** The ground
+:PROPERTIES:
+:CUSTOM_ID: stride-ground
+:END:
+The function given to =lrg_stride_set_ground()= fills an =LrgStrideGround= for a place. It is flat, dry and hard before.
+
+| Field | Unit | What |
+|-------+------+------|
+| =height=, =normal= | m | where it is and where it looks |
+| =friction=, =friction_wet= | | of plain rubber on it; the [[file:footwear.org][sole]] makes its own of it |
+| =water= | m | that stands on it; a tread lets it go |
+| =ice= | | points bite |
+| =soft=, =soil= | | feet go in, by an =LrgGroundSoil= |
+
+Return =FALSE= where there is nothing to stand on. A foot is not put higher or lower than 0.55 of the leg.
+
+** The laws
+:PROPERTIES:
+:CUSTOM_ID: stride-laws
+:END:
+| What | Law | Source |
+|------+-----+--------|
+| Length of a stride | 2.3 legs (v² / (g leg))^0.3 | Alexander 1976 |
+| Walk or run | a run from v² / (g leg) = 0.5 on, back at 0.4 | Alexander; the way back is a guess |
+| Time on the ground | 0.65 of the stride in a stroll, 0.62 in a walk, 0.35 in a run | our clips, which follow filmed people |
+| Force on a foot | two cosines with a saddle of 0.4 in a walk and none in a run; over a stride the mean is the weight | Alexander and Jayes 1978 |
+| Push along the ground | the force points to a place 2.3 legs up over the hips; so set that a walk needs 0.2 | Redfern et al. 2001 have 0.17 to 0.22 |
+| A slip | what the ground cannot hold moves 0.35 of the body | a guess |
+| Felt, and a fall | from 3 cm; from 10 cm at more than 0.5 m/s | Strandberg 1983 |
+| Mud in the tread | a third of the room between lugs of 2 cm with each step, more in fine grooves | a guess |
+
+These are lines of =make physics=: [[file:../air/physics.org::#checks-walking][walking]].
+
+What follows from them, nothing of it written anywhere:
+
+| 20 s of walking | |
+|-----------------+--|
+| ice, 1.4 m/s | 41 slips, and a fall |
+| ice, 0.35 m/s with care | none |
+| mud, 1.3 m/s, tennis shoes | 16 slips: the fine tread is full after two steps |
+| mud, 1.3 m/s, boots | none |
+| deep snow, boots | 0.30 of the speed is left |
+| deep snow, snowshoes | 0.79 |
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: stride-limits
+:END:
+- Two feet and an upright body. Crawling, climbing and jumping are not walking.
+- The load is on the whole sole; heel and ball do not press apart yet.
+- A fall is only told (=falls=, until =lrg_stride_place()=). Falling is what =living3d= does.
+- On stairs the stride does not follow the treads: it looks for a place on one near where the foot would go.

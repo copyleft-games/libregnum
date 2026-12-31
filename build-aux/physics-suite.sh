@@ -213,6 +213,8 @@ test-appliance /appliance/filament-light
 test-appliance /appliance/heat
 test-drive-train /drive-train/data-sheet
 test-footwear /footwear/sink
+test-stride /stride/laws
+test-stride /stride/flat
 test-tire /tire/published
 test-tire-air /tire-air/warm
 test-tire-air /tire-air/hole

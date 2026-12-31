@@ -15,5 +15,6 @@
 #+end_quote
 
 - [[file:footwear.org][Footwear]]: =LrgFootwear=, seven soles from bare feet to crampons, how they grip, sink and hold
+- [[file:stride.org][Stride]]: =LrgStride=, where feet are put, the force on them, slipping and falling
 
 More comes with 0.51: [[file:../../epics/boots-bullets-fire.org][the plan]].
