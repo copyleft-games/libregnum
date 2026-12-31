@@ -42,10 +42,10 @@
 /* Reaction, courage, patience and range are guesses for games: a guard stays near their post, a
  * recruit is soon kept down, a veteran is not. */
 static const EditorFightPreset presets[] = {
-	{ "guard", "Guard", "Keeps to a post: soon gives up a search, and shoots up to 150 m", "reaction=0.5;courage=0.5;patience=12;range=150" },
-	{ "soldier", "Soldier", "Trained: 0.4 s to act, half brave, searches for 25 s", "reaction=0.4;courage=0.5;patience=25;range=300" },
-	{ "recruit", "Recruit", "Slow to act, and kept down by two bullets that go by", "reaction=0.9;courage=0.1;patience=15;range=150" },
-	{ "veteran", "Veteran", "Quick, hard to keep down, and searches for a minute", "reaction=0.25;courage=0.9;patience=60;range=400" }
+	{ "guard", "Guard", "reaction=0.5;courage=0.5;patience=12;range=150" },
+	{ "soldier", "Soldier", "reaction=0.4;courage=0.5;patience=25;range=300" },
+	{ "recruit", "Recruit", "reaction=0.9;courage=0.1;patience=15;range=150" },
+	{ "veteran", "Veteran", "reaction=0.25;courage=0.9;patience=60;range=400" }
 };
 
 const EditorFightPreset *

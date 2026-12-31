@@ -42,7 +42,6 @@ typedef struct
 {
 	const gchar *name;              /* "guard" */
 	const gchar *label;
-	const gchar *what;              /* for a tooltip */
 	const gchar *values;            /* as EditorAirPreset has them */
 } EditorFightPreset;
 
