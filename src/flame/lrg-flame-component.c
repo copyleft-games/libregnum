@@ -11,8 +11,16 @@
 #include <string.h>
 
 #include "../substance/lrg-substance-library.h"
+#include "../core/lrg-detmath-private.h"
+#include "../physics/lrg-dynamics.h"
 #include "../world3d/lrg-entity3d.h"
+#include "../air/lrg-air-flow-component-private.h"
+#include "../replay/lrg-replay.h"
+#include "../replay/lrg-sim-stateful.h"
+#include "../save/lrg-save-context.h"
+#include "../save/lrg-saveable.h"
 #include "lrg-flame-component.h"
+#include "lrg-room-fire-private.h"
 #include "lrg-flame-level-private.h"
 
 struct _LrgFlameComponent
@@ -39,9 +47,32 @@ struct _LrgFlameComponent
 	LrgFlameKind own_kind;
 	LrgFlameFuel fuel;
 	guint        round;
+
+	/* what decides, on the processor */
+	gboolean     catches;
+	gdouble      growth;
+	gdouble      mass;
+	LrgBurnSpec  spec;
+	LrgBurnState state;
+	gboolean     begun;          /* the state was made from lit */
+	gdouble      gives;          /* W, in the step before */
+	gdouble      air;            /* share of its gas there was air for */
+	gdouble      flux;           /* W/m2 on it */
+	guint        wait;           /* steps until it looks round again */
+	gchar       *save_id;
+	GWeakRef     flow;           /* LrgAirFlowComponent */
+	guint        flow_wait;
 };
 
-G_DEFINE_FINAL_TYPE (LrgFlameComponent, lrg_flame_component, LRG_TYPE_COMPONENT)
+#define LOOKS_EVERY 12u          /* steps; how hot it is round it changes slowly */
+#define SEES        (12.0)       /* m */
+
+static void lrg_flame_component_stateful_init (LrgSimStatefulInterface *iface);
+static void lrg_flame_component_saveable_init (LrgSaveableInterface    *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgFlameComponent, lrg_flame_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, lrg_flame_component_stateful_init)
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_flame_component_saveable_init))
 
 enum
 {
@@ -60,10 +91,26 @@ enum
 	PROP_MATERIAL,
 	PROP_MOISTURE,
 	PROP_SALT,
+	PROP_CATCHES,
+	PROP_GROWTH,
+	PROP_MASS,
+	PROP_PHASE,
 	N_PROPS
 };
 
+enum
+{
+	SIGNAL_CAUGHT,
+	SIGNAL_WENT_OUT,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
+
 static GParamSpec *properties[N_PROPS];
+
+static void set_lit (LrgFlameComponent *self,
+                     gboolean           lit);
 
 /* The light of a salt in a flame, linear: by its name after the lines that it has in every
  * textbook of flame tests, how strong is a guess; or any colour as #rrggbb. */
@@ -111,8 +158,12 @@ make_fuel (LrgFlameComponent *self)
 	gfloat            color[3];
 
 	self->stale = FALSE;
+	(void) lrg_burn_spec_init (&self->spec, NULL, self->watts, 0.0);
 	if (self->given)
+	{
+		self->spec.heat = self->fuel.heat;
 		return;
+	}
 	self->own = FALSE;
 	self->own_kind = self->kind;
 	lrg_flame_fuel_init (&self->fuel, self->kind);
@@ -125,6 +176,8 @@ make_fuel (LrgFlameComponent *self)
 			self->own = TRUE;
 		else
 			g_log ("Libregnum-Flame", G_LOG_LEVEL_WARNING, "flame3d: %s does not burn", self->material);
+		if (self->own)
+			(void) lrg_burn_spec_init (&self->spec, substance, self->watts, self->moisture);
 	}
 	if (read_salt (self->salt, color))
 	{
@@ -134,6 +187,124 @@ make_fuel (LrgFlameComponent *self)
 			self->fuel.color[k] = color[k];
 		self->own = TRUE;
 	}
+}
+
+/* Whether nothing stands between two places, but for what is at them */
+static gboolean
+is_free (LrgWorld3D   *world,
+         const gfloat *from,
+         const gfloat *to,
+         gfloat        round_from,
+         gfloat        round_to)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_ensure_physics (world);
+	const gfloat      way[3] = { to[0] - from[0], to[1] - from[1], to[2] - from[2] };
+	const gfloat      length = sqrtf (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+	const gfloat      near = round_from + 0.12f, far = round_to + 0.12f;
+	gfloat            start[3];
+	LrgRayHit         hit;
+	guint             k;
+
+	if (physics == NULL || length <= near + far + 0.02f)
+		return TRUE;
+	for (k = 0; k < 3; k++)
+		start[k] = from[k] + way[k] * near / length;
+	return !lrg_dynamics_world_raycast (physics, start, way, (length - near - far) / length, G_MAXUINT32, G_MAXUINT, &hit);
+}
+
+/* W/m2 that the other fires and the hot smoke of its room shine on it */
+static gdouble
+feel_heat (LrgFlameComponent *self,
+           LrgWorld3D        *world,
+           LrgAirFlow        *flow,
+           const gfloat      *at)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_FLAME_COMPONENT);
+	gdouble              sum = flow != NULL ? _lrg_room_fire_get_flux (flow, at) : 0.0;
+	guint                i;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgFlameComponent *other = g_ptr_array_index (all, i);
+		LrgEntity3D       *entity = lrg_component_get_entity (LRG_COMPONENT (other));
+		gfloat             there[3];
+		gdouble            apart, high, one;
+
+		if (other == self || entity == NULL || !(other->gives > 0.0))
+			continue;
+		lrg_entity3d_get_world_position (entity, there);
+		/* its flames stand above it: their middle is half as high as Heskestad has them */
+		high = MAX (0.235 * lrg_det_pow (1e-3 * other->gives, 0.4) - 2.04 * (gdouble) other->radius, 0.0);
+		there[1] += (gfloat) (0.5 * high);
+		apart = sqrt (((gdouble) there[0] - (gdouble) at[0]) * ((gdouble) there[0] - (gdouble) at[0]) + ((gdouble) there[1] - (gdouble) at[1]) * ((gdouble) there[1] - (gdouble) at[1])
+		              + ((gdouble) there[2] - (gdouble) at[2]) * ((gdouble) there[2] - (gdouble) at[2]));
+		if (apart > SEES)
+			continue;
+		one = lrg_burn_get_flux (other->gives, MAX (apart - (gdouble) self->radius, 0.05));
+		if (one > 200.0 && is_free (world, at, there, self->radius, other->radius))
+			sum += one;
+	}
+	return MIN (sum, 200e3);
+}
+
+/* How much of it burns in this step.  W */
+static gdouble
+live (LrgFlameComponent *self,
+      LrgWorld3D        *world,
+      const gfloat      *at,
+      gdouble            dt)
+{
+	LrgAirFlowComponent *air = _lrg_air_flow_component_seek (&self->flow, &self->flow_wait, world);
+	LrgAirFlow          *flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+	const gboolean       lives = self->catches || self->growth > 0.0 || self->mass > 0.0;
+	gdouble              want;
+
+	if (!self->begun)
+	{
+		lrg_burn_state_init (&self->state, self->lit && !(self->growth > 0.0));
+		if (self->lit)
+			(void) lrg_burn_light (&self->state);
+		self->begun = TRUE;
+	}
+	self->spec.watts = self->watts * (gdouble) self->burning;
+	self->spec.growth = self->growth;
+	self->spec.mass = self->mass;
+	if (lives)
+	{
+		if (self->wait == 0)
+		{
+			self->flux = feel_heat (self, world, flow, at);
+			self->wait = LOOKS_EVERY;
+		}
+		self->wait--;
+		want = lrg_burn_want (&self->state, &self->spec, self->flux);
+	}
+	else
+		want = self->lit ? self->spec.watts : 0.0;
+	self->air = 1.0;
+	if (flow != NULL && want > 0.0)
+		self->air = _lrg_room_fire_burn (flow, at, want * dt, self->fuel.smoke * 13.1e6 / MAX (self->fuel.heat, 1e6), lives);
+	else if (flow != NULL && lives)
+		self->air = _lrg_room_fire_ask (flow, at);
+	if (lives)
+	{
+		const LrgBurnPhase was = self->state.phase;
+
+		if (lrg_burn_step (&self->state, &self->spec, self->flux, self->air, dt))
+		{
+			const gboolean now = self->state.phase == LRG_BURN_PHASE_BURNING;
+
+			self->lit = now;
+			self->gives = want * self->air;
+			g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_PHASE]);
+			if (now)
+				g_signal_emit (self, signals[SIGNAL_CAUGHT], 0);
+			else if (was == LRG_BURN_PHASE_BURNING)
+				g_signal_emit (self, signals[SIGNAL_WENT_OUT], 0, self->state.phase == LRG_BURN_PHASE_OUT);
+		}
+	}
+	/* what glows without flames burns nothing that is seen */
+	return lives && self->state.phase != LRG_BURN_PHASE_BURNING ? 0.0 : want * self->air;
 }
 
 static void
@@ -152,7 +323,10 @@ lrg_flame_component_fixed_update (LrgComponent *component,
 		return;
 	_lrg_flame_level_turn (level, &self->round, step);
 	if (!lrg_component_get_enabled (component))
+	{
+		self->gives = 0.0;
 		return;
+	}
 	lrg_entity3d_get_world_matrix (entity, m);
 	memset (&giver, 0, sizeof giver);
 	giver.key = self;
@@ -161,7 +335,10 @@ lrg_flame_component_fixed_update (LrgComponent *component,
 	giver.kind = self->own ? self->own_kind : self->kind;
 	giver.radius = self->radius;
 	giver.most = self->watts;
-	giver.watts = self->lit ? self->watts * (gdouble) self->burning : 0.0;
+	giver.watts = self->gives = live (self, world, m + 12, (gdouble) step);
+	/* who heard of it may have taken it away */
+	if (lrg_component_get_world3d (component) != world || lrg_component_get_entity (component) != entity)
+		return;
 	giver.cell = self->cell;
 	giver.bright = self->brightness;
 	giver.shine = self->shine;
@@ -176,6 +353,213 @@ lrg_flame_component_fixed_update (LrgComponent *component,
 		giver.along[k] = 0.5f * self->length * m[k];
 	}
 	_lrg_flame_level_give (level, &giver);
+}
+
+static void
+set_lit (LrgFlameComponent *self,
+         gboolean           lit)
+{
+	self->lit = lit;
+	if (!self->begun)
+		return;
+	if (lit)
+		(void) lrg_burn_light (&self->state);
+	else if (self->state.phase != LRG_BURN_PHASE_OUT)
+	{
+		const gdouble burnt = self->state.burnt;
+
+		/* what was burnt stays so, and it may catch fire again */
+		lrg_burn_state_init (&self->state, FALSE);
+		self->state.burnt = burnt;
+	}
+}
+
+gboolean
+lrg_flame_component_light (LrgFlameComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_FLAME_COMPONENT (self), FALSE);
+	if (self->begun && self->state.phase == LRG_BURN_PHASE_OUT)
+		return FALSE;
+	set_lit (self, TRUE);
+	return TRUE;
+}
+
+void
+lrg_flame_component_put_out (LrgFlameComponent *self)
+{
+	g_return_if_fail (LRG_IS_FLAME_COMPONENT (self));
+	set_lit (self, FALSE);
+	self->gives = 0.0;
+}
+
+LrgBurnPhase
+lrg_flame_component_get_phase (LrgFlameComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_FLAME_COMPONENT (self), LRG_BURN_PHASE_COLD);
+	if (!self->begun || !(self->catches || self->growth > 0.0 || self->mass > 0.0))
+		return self->lit ? LRG_BURN_PHASE_BURNING : LRG_BURN_PHASE_COLD;
+	return self->state.phase;
+}
+
+gdouble
+lrg_flame_component_get_heat (LrgFlameComponent *self,
+                              gdouble           *out_flux,
+                              gdouble           *out_air,
+                              gdouble           *out_burnt)
+{
+	g_return_val_if_fail (LRG_IS_FLAME_COMPONENT (self), 0.0);
+	if (out_flux != NULL)
+		*out_flux = self->flux;
+	if (out_air != NULL)
+		*out_air = self->air;
+	if (out_burnt != NULL)
+		*out_burnt = self->state.burnt;
+	return self->gives;
+}
+
+/* ==========================================================================
+ * Saving
+ * ========================================================================== */
+
+#define STATE_VERSION 1u
+#define NUMBERS       7u
+
+static void
+list_numbers (LrgFlameComponent *self,
+              gdouble          **out)
+{
+	out[0] = &self->state.dose;
+	out[1] = &self->state.grown;
+	out[2] = &self->state.burnt;
+	out[3] = &self->state.starved;
+	out[4] = &self->gives;
+	out[5] = &self->air;
+	out[6] = &self->flux;
+}
+
+static const gchar *
+lrg_flame_component_get_state_id (LrgSimStateful *stateful)
+{
+	(void) stateful;
+	return "flame3d";
+}
+
+static void
+lrg_flame_component_save_state (LrgSimStateful *stateful,
+                                LrgStateBuffer *buffer)
+{
+	LrgFlameComponent *self = LRG_FLAME_COMPONENT (stateful);
+	gdouble           *numbers[NUMBERS];
+	guint              i;
+
+	list_numbers (self, numbers);
+	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
+	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->lit ? 1u : 0u) | (self->begun ? 2u : 0u) | ((guint) self->state.phase << 2)));
+	lrg_state_buffer_write_uint32 (buffer, self->wait);
+	for (i = 0; i < NUMBERS; i++)
+		lrg_state_buffer_write_double (buffer, *numbers[i]);
+}
+
+static gboolean
+lrg_flame_component_load_state (LrgSimStateful  *stateful,
+                                LrgStateBuffer  *buffer,
+                                GError         **error)
+{
+	LrgFlameComponent *self = LRG_FLAME_COMPONENT (stateful);
+	const guint32      version = lrg_state_buffer_read_uint32 (buffer);
+	const guint8       flags = lrg_state_buffer_read_uint8 (buffer);
+	const guint32      wait = lrg_state_buffer_read_uint32 (buffer);
+	gdouble            values[NUMBERS];
+	gdouble           *numbers[NUMBERS];
+	gboolean           good = version == STATE_VERSION && flags < 16u && wait <= LOOKS_EVERY;
+	guint              i;
+
+	for (i = 0; i < NUMBERS; i++)
+		good = isfinite (values[i] = lrg_state_buffer_read_double (buffer)) && values[i] >= 0.0 && good;
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	/* doses and shares go from 0 to 1 */
+	if (!good || values[0] > 1.0 || values[1] > 1.0 || values[5] > 1.0)
+	{
+		g_set_error (error, LRG_REPLAY_ERROR, version == STATE_VERSION ? LRG_REPLAY_ERROR_PARSE : LRG_REPLAY_ERROR_VERSION, "this is no state of a flame3d");
+		return FALSE;
+	}
+	list_numbers (self, numbers);
+	for (i = 0; i < NUMBERS; i++)
+		*numbers[i] = values[i];
+	self->lit = (flags & 1u) != 0;
+	self->begun = (flags & 2u) != 0;
+	self->state.phase = (LrgBurnPhase) (flags >> 2);
+	self->wait = wait;
+	return TRUE;
+}
+
+static void
+lrg_flame_component_stateful_init (LrgSimStatefulInterface *iface)
+{
+	iface->get_state_id = lrg_flame_component_get_state_id;
+	iface->save_state = lrg_flame_component_save_state;
+	iface->load_state = lrg_flame_component_load_state;
+}
+
+static const gchar *
+lrg_flame_component_get_save_id (LrgSaveable *saveable)
+{
+	LrgFlameComponent *self = LRG_FLAME_COMPONENT (saveable);
+	LrgEntity3D       *entity = lrg_component_get_entity (LRG_COMPONENT (saveable));
+
+	if (entity == NULL)
+		return "flame";
+	g_free (self->save_id);
+	self->save_id = g_strconcat ("flame-", lrg_entity3d_ensure_guid (entity), NULL);
+	return self->save_id;
+}
+
+static gboolean
+lrg_flame_component_save (LrgSaveable     *saveable,
+                          LrgSaveContext  *context,
+                          GError         **error)
+{
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+	g_autoptr(GBytes)         bytes = NULL;
+	g_autofree gchar         *text = NULL;
+	gconstpointer             data;
+	gsize                     size;
+
+	(void) error;
+	lrg_flame_component_save_state (LRG_SIM_STATEFUL (saveable), buffer);
+	bytes = lrg_state_buffer_to_bytes (buffer);
+	data = g_bytes_get_data (bytes, &size);
+	text = g_base64_encode (data, size);
+	lrg_save_context_write_string (context, "flame", text);
+	return TRUE;
+}
+
+static gboolean
+lrg_flame_component_load (LrgSaveable     *saveable,
+                          LrgSaveContext  *context,
+                          GError         **error)
+{
+	const gchar              *text = lrg_save_context_read_string (context, "flame", NULL);
+	g_autoptr(LrgStateBuffer) buffer = NULL;
+	g_autoptr(GBytes)         bytes = NULL;
+	guchar                   *data;
+	gsize                     size;
+
+	if (text == NULL)
+		return TRUE;
+	data = g_base64_decode (text, &size);
+	bytes = g_bytes_new_take (data, size);
+	buffer = lrg_state_buffer_new_from_bytes (bytes);
+	return lrg_flame_component_load_state (LRG_SIM_STATEFUL (saveable), buffer, error);
+}
+
+static void
+lrg_flame_component_saveable_init (LrgSaveableInterface *iface)
+{
+	iface->get_save_id = lrg_flame_component_get_save_id;
+	iface->save = lrg_flame_component_save;
+	iface->load = lrg_flame_component_load;
 }
 
 LrgFlame *
@@ -234,6 +618,10 @@ lrg_flame_component_get_property (GObject    *object,
 	case PROP_MATERIAL:   g_value_set_string (value, self->material); break;
 	case PROP_MOISTURE:   g_value_set_double (value, self->moisture); break;
 	case PROP_SALT:       g_value_set_string (value, self->salt); break;
+	case PROP_CATCHES:    g_value_set_boolean (value, self->catches); break;
+	case PROP_GROWTH:     g_value_set_double (value, self->growth); break;
+	case PROP_MASS:       g_value_set_double (value, self->mass); break;
+	case PROP_PHASE:      g_value_set_enum (value, (gint) lrg_flame_component_get_phase (self)); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
@@ -254,7 +642,7 @@ lrg_flame_component_set_property (GObject      *object,
 	case PROP_BURNING:    self->burning = g_value_get_float (value); break;
 	case PROP_RADIUS:     self->radius = g_value_get_float (value); break;
 	case PROP_LENGTH:     self->length = g_value_get_float (value); break;
-	case PROP_LIT:        self->lit = g_value_get_boolean (value); break;
+	case PROP_LIT:        set_lit (self, g_value_get_boolean (value)); break;
 	case PROP_CELL:       self->cell = g_value_get_float (value); break;
 	case PROP_BRIGHTNESS: self->brightness = g_value_get_float (value); break;
 	case PROP_SHINE:      self->shine = g_value_get_float (value); break;
@@ -263,6 +651,9 @@ lrg_flame_component_set_property (GObject      *object,
 	case PROP_MATERIAL:   g_free (self->material); self->material = g_value_dup_string (value); self->stale = TRUE; break;
 	case PROP_MOISTURE:   self->moisture = g_value_get_double (value); self->stale = TRUE; break;
 	case PROP_SALT:       g_free (self->salt); self->salt = g_value_dup_string (value); self->stale = TRUE; break;
+	case PROP_CATCHES:    self->catches = g_value_get_boolean (value); break;
+	case PROP_GROWTH:     self->growth = g_value_get_double (value); break;
+	case PROP_MASS:       self->mass = g_value_get_double (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
@@ -275,6 +666,8 @@ lrg_flame_component_finalize (GObject *object)
 
 	g_free (self->material);
 	g_free (self->salt);
+	g_free (self->save_id);
+	g_weak_ref_clear (&self->flow);
 	G_OBJECT_CLASS (lrg_flame_component_parent_class)->finalize (object);
 }
 
@@ -406,13 +799,67 @@ lrg_flame_component_class_init (LrgFlameComponentClass *klass)
 	 * Since: 0.54
 	 */
 	properties[PROP_SALT] = g_param_spec_string ("salt", NULL, "Salt that colours it, or #rrggbb", NULL, rw);
+	/**
+	 * LrgFlameComponent:catches:
+	 *
+	 * Whether it catches fire by what other fires and hot smoke shine on it, as its material does.
+	 * With #LrgFlameComponent:lit unset it is a thing that does not burn yet.
+	 *
+	 * Since: 0.54
+	 */
+	properties[PROP_CATCHES] = g_param_spec_boolean ("catches", NULL, "Catches fire from what is hot", FALSE, rw);
+	/**
+	 * LrgFlameComponent:growth:
+	 *
+	 * s from its first flame until all of it burns: 75 for foam and curtains, 150 for a chair,
+	 * 300 for solid wood (NFPA 204: ultra fast, fast, medium).  0 for at once.
+	 *
+	 * Since: 0.54
+	 */
+	properties[PROP_GROWTH] = g_param_spec_double ("growth", NULL, "s until all of it burns", 0.0, 36000.0, 0.0, rw);
+	/**
+	 * LrgFlameComponent:mass:
+	 *
+	 * kg that can burn: then it dies down and is out.  0 for without end.
+	 *
+	 * Since: 0.54
+	 */
+	properties[PROP_MASS] = g_param_spec_double ("mass", NULL, "kg that can burn", 0.0, 1e9, 0.0, rw);
+	/**
+	 * LrgFlameComponent:phase:
+	 *
+	 * What it does now.
+	 *
+	 * Since: 0.54
+	 */
+	properties[PROP_PHASE] = g_param_spec_enum ("phase", NULL, "What it does", LRG_TYPE_BURN_PHASE, LRG_BURN_PHASE_BURNING, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
+	/**
+	 * LrgFlameComponent::caught:
+	 * @self: a thing
+	 *
+	 * It burns: by what shone on it, or again because air came back.
+	 *
+	 * Since: 0.54
+	 */
+	signals[SIGNAL_CAUGHT] = g_signal_new ("caught", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
+	/**
+	 * LrgFlameComponent::went-out:
+	 * @self: a thing
+	 * @burnt: whether nothing is left of it; else it had no air
+	 *
+	 * Since: 0.54
+	 */
+	signals[SIGNAL_WENT_OUT] = g_signal_new ("went-out", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
 }
 
 static void
 lrg_flame_component_init (LrgFlameComponent *self)
 {
 	self->watts = 20000.0;
+	self->stale = TRUE;
+	self->air = 1.0;
+	g_weak_ref_init (&self->flow, NULL);
 	self->burning = 1.0f;
 	self->radius = 0.1f;
 	self->lit = TRUE;

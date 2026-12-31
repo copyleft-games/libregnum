@@ -786,6 +786,7 @@ PUBLIC_HEADERS := \
 	src/foot/lrg-walker-component.h \
 	src/firearm/lrg-projectile.h \
 	src/flame/lrg-flame.h \
+	src/flame/lrg-burn.h \
 	src/flame/lrg-flame-component.h \
 	src/flame/lrg-shimmer-component.h \
 	src/flame/lrg-flame-sound.h \
@@ -2249,7 +2250,9 @@ SOURCES := \
 	src/flame/lrg-flame-draw.c \
 	src/flame/lrg-flame-level.c \
 	src/flame/lrg-flame-component.c \
+	src/flame/lrg-burn.c \
 	src/flame/lrg-flame-embers.c \
+	src/flame/lrg-room-fire.c \
 	src/flame/lrg-shimmer.c \
 	src/flame/lrg-shimmer-component.c \
 	src/flame/lrg-flame-sound.c \

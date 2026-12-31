@@ -13,6 +13,7 @@
 
 #include "../ecs/lrg-component.h"
 #include "../world3d/lrg-world3d.h"
+#include "lrg-burn.h"
 #include "lrg-flame.h"
 
 G_BEGIN_DECLS
@@ -89,5 +90,59 @@ void lrg_flame_component_set_fuel (LrgFlameComponent  *self,
 LRG_AVAILABLE_IN_ALL
 void lrg_flame_component_set_offline (LrgWorld3D *world,
                                       gboolean    offline);
+
+/**
+ * lrg_flame_component_light:
+ * @self: an #LrgFlameComponent
+ *
+ * Holds a flame to it.
+ *
+ * Returns: %FALSE when nothing is left of it that could burn
+ *
+ * Since: 0.54
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_flame_component_light (LrgFlameComponent *self);
+
+/**
+ * lrg_flame_component_put_out:
+ * @self: an #LrgFlameComponent
+ *
+ * Puts it out.  With #LrgFlameComponent:catches it burns again when enough shines on it.
+ *
+ * Since: 0.54
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_flame_component_put_out (LrgFlameComponent *self);
+
+/**
+ * lrg_flame_component_get_phase:
+ * @self: an #LrgFlameComponent
+ *
+ * Returns: what it does now
+ *
+ * Since: 0.54
+ */
+LRG_AVAILABLE_IN_ALL
+LrgBurnPhase lrg_flame_component_get_phase (LrgFlameComponent *self);
+
+/**
+ * lrg_flame_component_get_heat:
+ * @self: an #LrgFlameComponent
+ * @out_flux: (out) (optional): W/m2 that shine on it from other fires and hot smoke
+ * @out_air: (out) (optional): the share of its gas there was air for
+ * @out_burnt: (out) (optional): kg of it that are gone
+ *
+ * The same on every machine, with or without a graphics card.
+ *
+ * Returns: W that it gives
+ *
+ * Since: 0.54
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_flame_component_get_heat (LrgFlameComponent *self,
+                                      gdouble           *out_flux,
+                                      gdouble           *out_air,
+                                      gdouble           *out_burnt);
 
 G_END_DECLS

@@ -797,6 +797,7 @@
 #include "foot/lrg-walker-component.h"
 #include "firearm/lrg-projectile.h"
 #include "flame/lrg-flame.h"
+#include "flame/lrg-burn.h"
 #include "flame/lrg-flame-component.h"
 #include "flame/lrg-shimmer-component.h"
 #include "flame/lrg-flame-sound.h"

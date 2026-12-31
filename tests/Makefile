@@ -319,6 +319,7 @@ TEST_SOURCES := \
 	test-barrel.c \
 	test-firearm-level.c \
 	test-flame.c \
+	test-flame-room.c \
 	test-aim.c \
 	test-effort.c \
 	test-car-cabin.c \

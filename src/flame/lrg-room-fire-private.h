@@ -1,0 +1,37 @@
+/* lrg-room-fire-private.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * What a fire takes from the air of a room, and what the room gives back to it.
+ */
+
+#pragma once
+
+#include "../air/lrg-air-flow.h"
+#include "../world3d/lrg-world3d.h"
+
+G_BEGIN_DECLS
+
+/* The air in front of @at: that at the place itself or beside it, for what lies in a wall.
+ * FALSE for the open air. */
+G_GNUC_INTERNAL gboolean _lrg_room_fire_find     (LrgAirFlow   *flow,
+                                                  const gfloat *at,
+                                                  gfloat       *out_near,
+                                                  LrgAirSample *out_air);
+/* Burns @joules at @at with the air there; what finds no oxygen stays as gas in the room when
+ * @gassy, and goes off as soon as it can.  Returns the share there was oxygen for. */
+G_GNUC_INTERNAL gdouble  _lrg_room_fire_burn     (LrgAirFlow   *flow,
+                                                  const gfloat *at,
+                                                  gdouble       joules,
+                                                  gdouble       soot,
+                                                  gboolean      gassy);
+/* Without burning: the share there would be flames for */
+G_GNUC_INTERNAL gdouble  _lrg_room_fire_ask      (LrgAirFlow   *flow,
+                                                  const gfloat *at);
+/* W/m2 that the hot smoke over @at shines down on it */
+G_GNUC_INTERNAL gdouble  _lrg_room_fire_get_flux (LrgAirFlow   *flow,
+                                                  const gfloat *at);
+
+G_END_DECLS
