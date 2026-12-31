@@ -19,6 +19,8 @@
 
 #define ENDING ".projectile.yaml"
 #define LEAD   (1e8)       /* Pa at which a jacketed core of lead flows, as elsewhere in the engine */
+#define BURNS  (8.0e6)     /* J/kg of an incendiary, the oxygen with it; metal alone has three times that: a guess */
+#define BURSTS (5.0e6)     /* J/kg, of explosives in general */
 #define AGREES (0.03)      /* by which the parts may weigh more or less than the whole */
 
 struct _LrgProjectile
@@ -48,6 +50,26 @@ lrg_projectile_piece_get_type (void)
 			{ 0, NULL, NULL }
 		};
 		const GType made = g_enum_register_static ("LrgProjectilePiece", values);
+
+		g_once_init_leave (&type, made);
+	}
+	return type;
+}
+
+GType
+lrg_projectile_acts_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_PROJECTILE_ACTS_NONE, "LRG_PROJECTILE_ACTS_NONE", "none" },
+			{ LRG_PROJECTILE_ACTS_BURNS, "LRG_PROJECTILE_ACTS_BURNS", "burns" },
+			{ LRG_PROJECTILE_ACTS_BURSTS, "LRG_PROJECTILE_ACTS_BURSTS", "bursts" },
+			{ 0, NULL, NULL }
+		};
+		const GType made = g_enum_register_static ("LrgProjectileActs", values);
 
 		g_once_init_leave (&type, made);
 	}
@@ -97,6 +119,12 @@ read_part (TerrainReader     *rd,
 			one->piece = (LrgProjectilePiece) piece;
 			said = TRUE;
 		}
+		else if (g_str_equal (key, "acts"))
+		{
+			if (!_lrg_terrain_rd_enum (rd, value, full, LRG_TYPE_PROJECTILE_ACTS, &piece))
+				return FALSE;
+			one->acts = (LrgProjectileActs) piece;
+		}
 		else if (g_str_equal (key, "material"))
 		{
 			if (!_lrg_terrain_rd_string (rd, value, full, &text))
@@ -115,6 +143,8 @@ read_part (TerrainReader     *rd,
 	}
 	if (!said)
 		return _lrg_terrain_rd_fail (rd, path, "it has to say which part it is");
+	if (one->acts != LRG_PROJECTILE_ACTS_NONE && one->piece != LRG_PROJECTILE_PIECE_PAYLOAD)
+		return _lrg_terrain_rd_fail (rd, path, "only a payload acts");
 	if (one->piece == LRG_PROJECTILE_PIECE_HOLLOW)
 	{
 		if (one->material != NULL || one->mass > 0.0)
@@ -373,9 +403,14 @@ lrg_projectile_make_load (LrgProjectile *self,
 		case LRG_PROJECTILE_PIECE_HOLLOW:
 			out->hollow = one->width;
 			break;
+		case LRG_PROJECTILE_PIECE_PAYLOAD:
+			if (one->acts == LRG_PROJECTILE_ACTS_BURNS)
+				out->heat += BURNS * one->mass;
+			else if (one->acts == LRG_PROJECTILE_ACTS_BURSTS)
+				out->blast += BURSTS * one->mass;
+			break;
 		case LRG_PROJECTILE_PIECE_JACKET:
 		case LRG_PROJECTILE_PIECE_TIP:
-		case LRG_PROJECTILE_PIECE_PAYLOAD:
 		default:
 			break;
 		}

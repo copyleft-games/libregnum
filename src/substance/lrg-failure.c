@@ -215,6 +215,8 @@ clean_load (const LrgLoad *in,
 	out->core_length = failure_sane (in->core_length, 0.0, 1e4);
 	out->core_strength = failure_sane (in->core_strength, 0.0, 1e13);
 	out->core_hardness = failure_sane (in->core_hardness, 0.0, 1e13);
+	out->heat = failure_sane (in->heat, 0.0, 1e12);
+	out->blast = failure_sane (in->blast, 0.0, 1e12);
 	if (!(out->length > 0.0))
 		out->length = out->mass / (1e4 * 0.25 * G_PI * out->diameter * out->diameter);
 }

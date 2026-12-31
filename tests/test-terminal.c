@@ -286,15 +286,107 @@ test_armour (void)
 	g_assert_cmpfloat_with_epsilon (track.dent, lrg_load_get_backface (&load, 5.6), 0.002);
 }
 
+static void
+on_goes_off (LrgAirGunComponent *gun,
+             const gfloat       *point,
+             gdouble             heat,
+             gdouble             blast,
+             gdouble             time,
+             gdouble            *seen)
+{
+	(void) gun;
+	(void) time;
+	g_assert_cmpfloat (point[2], <, -9.0f);
+	seen[0] += heat;
+	seen[1] += blast;
+	seen[2] += 1.0;
+	seen[3] = (gdouble) point[0];
+	seen[4] = (gdouble) point[1];
+	seen[5] = (gdouble) point[2] + 0.01;
+}
+
+/* An incendiary flashes on steel and lights the fire of the level, one that bursts makes a wave
+ * too, ball does nothing, and no one of them does it on wood. */
+static void
+test_goes_off (void)
+{
+	static const struct { const gchar *cartridge; const gchar *made; gdouble heat, blast; } shots[] = {
+		{ "50-bmg-ball", "mild-steel", 0.0, 0.0 }, { "50-bmg-api", "mild-steel", 8000.0, 0.0 }, { "50-bmg-heiap", "mild-steel", 8000.0, 4500.0 }, { "50-bmg-api", "pine", 0.0, 0.0 }
+	};
+	guint i, way;
+
+	for (way = 0; way < 2u; way++)
+		for (i = 0; i < G_N_ELEMENTS (shots); i++)
+		{
+			g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+			g_autoptr(GError)             error = NULL;
+			g_autoptr(LrgLevel)           level = NULL;
+			g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+			g_autoptr(LrgDestructionWorld) breaks = lrg_destruction_world_new ();
+			g_autoptr(LrgFireSystem)      fire = lrg_fire_system_new (breaks);
+					gdouble                       seen[6] = { 0.0, 0.0, 0.0, 0.0, 1.5, -9.98 };
+			LrgFirearmComponent          *gun;
+			gboolean                      burst = FALSE;
+			guint                         t;
+			g_autofree gchar             *yaml = g_strdup_printf (
+				"type: level\n"
+				"name: plate\n"
+				"materials: {projectiles: true, breaking: true, trajectory: %s}\n"
+				"nodes:\n"
+				"  - name: Plate\n"
+				"    transform: {location: [0, 1.5, -10]}\n"
+				"    visual: {kind: primitive, primitive: cube, params: {size_x: 1, size_y: 1, size_z: 0.01}}\n"
+				"    physics: {body: static, shapes: [{kind: box, half_extents: [0.5, 0.5, 0.005]}]}\n"
+				"    components:\n"
+				"      - {type: failure-panel3d, props: {made-of: %s}}\n"
+				"  - name: Gun\n"
+				"    transform: {location: [0, 1.5, 0]}\n"
+				"    components:\n"
+				"      - {type: firearm3d, props: {firearm: rifle-50, cartridge: %s}}\n"
+				"    children:\n"
+				"      - name: Muzzle\n"
+				"        components:\n"
+				"          - {type: air-gun3d}\n", way == 0 ? "true" : "false", shots[i].made, shots[i].cartridge);
+
+			level = lrg_level_serializer_load_from_data (serializer, yaml, -1, &error);
+			g_assert_no_error (error);
+			(void) lrg_world3d_ensure_physics (world);
+			g_assert_true (lrg_level_instantiate_3d (level, world, NULL, &error));
+			g_assert_no_error (error);
+			lrg_fire_component_share (world, fire);
+			gun = LRG_FIREARM_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Gun"), LRG_TYPE_FIREARM_COMPONENT));
+			g_signal_connect (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Muzzle"), LRG_TYPE_AIR_GUN_COMPONENT), "goes-off", G_CALLBACK (on_goes_off), seen);
+			for (t = 0; t < 60u; t++)
+			{
+				lrg_firearm_component_set_trigger (gun, t > 3u && t < 10u);
+				lrg_world3d_step (world, 1.0f / 60.0f);
+				burst = burst || lrg_world3d_find_by_name (world, "Burst") != NULL;
+			}
+			g_test_message ("%s at %s, way %u: %.0f J, %.0f J, %.0f times, %u cells", shots[i].cartridge, shots[i].made, way, seen[0], seen[1], seen[2], lrg_fire_system_get_cell_count (fire));
+			g_assert_cmpfloat_with_epsilon (seen[0], shots[i].heat, 1.0);
+			g_assert_cmpfloat_with_epsilon (seen[1], shots[i].blast, 1.0);
+			g_assert_cmpfloat (seen[2], ==, shots[i].heat > 0.0 ? 1.0 : 0.0);
+			g_assert_cmpint (burst, ==, shots[i].heat > 0.0);
+			g_assert_null (lrg_world3d_find_by_name (world, "Burst"));
+			if (shots[i].heat > 0.0)
+				g_assert_cmpfloat (lrg_fire_system_sample_temperature (fire, seen + 3), >, 1000.0);
+			else
+				g_assert_cmpuint (lrg_fire_system_get_cell_count (fire), ==, 0);
+			lrg_fire_component_share (world, NULL);
+		}
+}
+
 int
 main (int   argc,
       char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
+	(void) lrg_engine_startup (lrg_engine_get_default (), NULL);
 	g_test_add_func ("/terminal/steel", test_steel);
 	g_test_add_func ("/terminal/parts", test_parts);
 	g_test_add_func ("/terminal/lump", test_lump);
 	g_test_add_func ("/terminal/gelatine", test_gelatine);
 	g_test_add_func ("/terminal/armour", test_armour);
+	g_test_add_func ("/terminal/goes-off", test_goes_off);
 	return g_test_run ();
 }

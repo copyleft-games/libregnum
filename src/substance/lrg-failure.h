@@ -101,6 +101,8 @@ typedef struct _LrgLoad LrgLoad;
  * @core_length: m
  * @core_strength: Pa it bears when it is pressed
  * @core_hardness: Pa: on what is harder it breaks
+ * @heat: J of what burns in it, once it hits something hard: an incendiary; 0 for none
+ * @blast: J of what bursts in it then
  *
  * What comes at a thing.
  *
@@ -129,6 +131,8 @@ struct _LrgLoad
 	gdouble     core_length;
 	gdouble     core_strength;
 	gdouble     core_hardness;
+	gdouble     heat;
+	gdouble     blast;
 };
 
 LRG_AVAILABLE_IN_ALL

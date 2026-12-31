@@ -2081,6 +2081,7 @@ SOURCES := \
 	src/air/lrg-air-microphone.c \
 	src/air/lrg-air-sound-bus.c \
 	src/air/lrg-contact-sounds.c \
+	src/air/lrg-air-gun-burst.c \
 	src/air/lrg-air-gun-component.c \
 	src/air/lrg-air-charge-component.c \
 	src/air/lrg-air-gas.c \

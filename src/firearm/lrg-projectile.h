@@ -47,6 +47,27 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_projectile_piece_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_PROJECTILE_PIECE (lrg_projectile_piece_get_type ())
 
+/**
+ * LrgProjectileActs:
+ * @LRG_PROJECTILE_ACTS_NONE: it does nothing when it hits
+ * @LRG_PROJECTILE_ACTS_BURNS: it flashes up on what is hard, and lights what burns
+ * @LRG_PROJECTILE_ACTS_BURSTS: it goes off there
+ *
+ * What a payload does.
+ *
+ * Since: 0.53
+ */
+typedef enum
+{
+	LRG_PROJECTILE_ACTS_NONE,
+	LRG_PROJECTILE_ACTS_BURNS,
+	LRG_PROJECTILE_ACTS_BURSTS
+} LrgProjectileActs;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_projectile_acts_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_PROJECTILE_ACTS (lrg_projectile_acts_get_type ())
+
 typedef struct _LrgProjectilePart LrgProjectilePart;
 
 /**
@@ -56,6 +77,7 @@ typedef struct _LrgProjectilePart LrgProjectilePart;
  * @mass: kg
  * @width: m across; 0 when nobody said it
  * @length: m along; 0 when nobody said it
+ * @acts: what a payload does when it hits.  Since 0.53
  *
  * One part of a projectile.
  *
@@ -68,6 +90,7 @@ struct _LrgProjectilePart
 	gdouble            mass;
 	gdouble            width;
 	gdouble            length;
+	LrgProjectileActs  acts;
 };
 
 #define LRG_TYPE_PROJECTILE (lrg_projectile_get_type ())

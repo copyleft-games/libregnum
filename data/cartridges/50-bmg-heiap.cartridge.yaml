@@ -1,0 +1,8 @@
+# 50-bmg-heiap.cartridge.yaml - .50 BMG, explosive, incendiary, with a hard core
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+name: .50 BMG HEIAP
+like: 50-bmg
+projectile: 50-heiap-671

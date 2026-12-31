@@ -28,6 +28,7 @@
 #include "../destruction/lrg-destruction-world.h"
 #include "../core/lrg-math3d.h"
 #include "../firearm/lrg-muzzle-flash-private.h"
+#include "lrg-air-gun-burst-private.h"
 #include "lrg-air-gun-component-private.h"
 #include "lrg-air-sound-bus-private.h"
 #include "lrg-air-net-private.h"
@@ -92,6 +93,7 @@ struct _LrgAirGunComponent
 	gboolean        driven;          /* by a firearm3d: that has the trigger and the cases */
 	const AirGunRound *round;        /* while it fires one of that */
 	GArray         *flying;          /* Flying, or NULL */
+	GPtrArray      *bursts;          /* AirGunBurst, or NULL */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirGunComponent, lrg_air_gun_component, LRG_TYPE_COMPONENT)
@@ -120,6 +122,7 @@ enum
 	SIGNAL_SMOKE,
 	SIGNAL_FLIES,
 	SIGNAL_GLANCES,
+	SIGNAL_GOES_OFF,
 	N_SIGNALS
 };
 
@@ -456,6 +459,43 @@ meet_blocks (LrgAirGunComponent *self,
  * One shot with the part "ballistics"
  * ========================================================================== */
 
+#define HARD     (1e8)         /* Pa: from soft metals and stone on */
+#define GOES_OFF (150.0)       /* m/s below which nothing in it is set off; a guess */
+
+/* What burns or bursts in it does so on what is hard: not on cloth, wood or flesh.  FALSE when
+ * who heard of it took the level away, or the gun. */
+static gboolean
+go_off (LrgAirGunComponent *self,
+        LrgWorld3D         *world,
+        LrgEntity3D        *entity,
+        LrgLoad            *load,
+        LrgSubstance       *made,
+        const LrgImpact    *blow,
+        const gfloat       *at,
+        const gfloat       *normal,
+        gdouble             time)
+{
+	/* what nobody said a material of goes by its sound */
+	const gboolean hard = made != NULL ? lrg_substance_ask (made, "hardness", NAN, NAN, NAN) > HARD
+	                                   : blow->surface == LRG_IMPACT_MATERIAL_METAL || blow->surface == LRG_IMPACT_MATERIAL_CONCRETE;
+	gdouble        heat, blast;
+	gfloat         place[3];
+	guint          k;
+
+	if ((!(load->heat > 0.0) && !(load->blast > 0.0)) || !hard || load->speed < GOES_OFF)
+		return TRUE;
+	heat = load->heat;
+	blast = load->blast;
+	load->heat = load->blast = 0.0;
+	for (k = 0; k < 3; k++)
+		place[k] = at[k] + 0.01f * normal[k];
+	if (self->bursts == NULL)
+		self->bursts = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_air_gun_burst_free);
+	g_ptr_array_add (self->bursts, _lrg_air_gun_burst_new (world, place, normal, heat, blast, (guint32) (load->seed ^ self->count * 2654435761u), time));
+	g_signal_emit (self, signals[SIGNAL_GOES_OFF], 0, at, heat, blast, time);
+	return still_there (self, world, entity);
+}
+
 /* Something on its way: the bullet, or a piece of it. */
 typedef struct
 {
@@ -597,6 +637,8 @@ take_parts (LrgFlight     *flight,
 	flight->load.core_mass = after->core_mass;
 	flight->load.core_diameter = after->core_diameter;
 	flight->load.core_length = after->core_length;
+	flight->load.heat = after->heat;
+	flight->load.blast = after->blast;
 }
 
 /* It has gone through something from @point to where it is now. */
@@ -870,6 +912,15 @@ let_fly (LrgAirGunComponent  *self,
 		g_signal_emit (self, signals[SIGNAL_HIT], 0, &blow, hit.point, hit.normal, hit.body, shot.time);
 		if (!still_there (self, world, entity) || panel_of (self, world, hit.body) != panel)
 			return still_there (self, world, entity);
+		if (!guest && (load.heat > 0.0 || load.blast > 0.0))
+		{
+			if (!go_off (self, world, entity, &load, made, &blow, hit.point, hit.normal, shot.time) || panel_of (self, world, hit.body) != panel)
+				return still_there (self, world, entity);
+			before.heat = load.heat;
+			before.blast = load.blast;
+			shot.flight.load.heat = load.heat;
+			shot.flight.load.blast = load.blast;
+		}
 		{
 			/* only now: the handlers may have taken it away */
 			LrgEntity3D  *thing = lrg_world3d_find_body_entity (world, hit.body);
@@ -1350,6 +1401,8 @@ fly (LrgAirGunComponent *self,
 			if (!still_there (self, world, entity) || panel_of (self, world, hit.body) != panel)
 				break;
 			load.speed = v;
+			if (!_lrg_air_net_is_guest (world) && (!go_off (self, world, entity, &load, _lrg_failure_component_get_substance (panel), &blow, hit.point, hit.normal, time) || panel_of (self, world, hit.body) != panel))
+				break;
 			load.seed = lrg_dsp_rng_next (&self->rng);
 			/* a guest is told what its host's bullets did */
 			if (!_lrg_air_net_is_guest (world))
@@ -1390,6 +1443,9 @@ fly (LrgAirGunComponent *self,
 		if (!struck)
 			g_signal_emit (self, signals[SIGNAL_HIT], 0, &blow, hit.point, hit.normal, hit.body, time);
 		if (!still_there (self, world, entity))
+			break;
+		load.speed = v;
+		if (!struck && !_lrg_air_net_is_guest (world) && !go_off (self, world, entity, &load, NULL, &blow, hit.point, hit.normal, time))
 			break;
 
 		{
@@ -2038,6 +2094,13 @@ lrg_air_gun_component_fixed_update (LrgComponent *component,
 		return;
 	introduce_casings (self, world);
 	lift_casings (self, world);
+	{
+		guint i;
+
+		for (i = self->bursts != NULL ? self->bursts->len : 0u; i > 0; i--)
+			if (!_lrg_air_gun_burst_step (g_ptr_array_index (self->bursts, i - 1u), time))
+				g_ptr_array_remove_index (self->bursts, i - 1u);
+	}
 	/* a clock that began anew: another level, or the same once more */
 	if (self->next > time + self->interval)
 		self->next = time;
@@ -2122,6 +2185,7 @@ lrg_air_gun_component_world_exited (LrgComponent *component,
 	}
 	g_queue_clear_full (&LRG_AIR_GUN_COMPONENT (component)->casings, (GDestroyNotify) free_casing);
 	g_clear_pointer (&LRG_AIR_GUN_COMPONENT (component)->flying, g_array_unref);
+	g_clear_pointer (&LRG_AIR_GUN_COMPONENT (component)->bursts, g_ptr_array_unref);
 }
 
 static void
@@ -2134,6 +2198,7 @@ lrg_air_gun_component_finalize (GObject *object)
 	g_queue_clear_full (&self->casings, (GDestroyNotify) free_casing);
 	g_clear_object (&self->flash_entity);
 	g_clear_pointer (&self->flying, g_array_unref);
+	g_clear_pointer (&self->bursts, g_ptr_array_unref);
 	g_clear_object (&self->profile);
 	g_free (self->preset);
 	g_free (self->file);
@@ -2426,6 +2491,22 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	signals[SIGNAL_GLANCES] = g_signal_new ("glances", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                        G_TYPE_NONE, 6, LRG_TYPE_GLANCE | G_SIGNAL_TYPE_STATIC_SCOPE, G_TYPE_POINTER, G_TYPE_POINTER,
 	                                        G_TYPE_POINTER, G_TYPE_UINT, G_TYPE_DOUBLE);
+
+	/**
+	 * LrgAirGunComponent::goes-off:
+	 * @gun: the gun
+	 * @point: where, 3 floats
+	 * @heat: J that burn there
+	 * @blast: J that burst there
+	 * @time: when, on lrg_world3d_get_fixed_time()
+	 *
+	 * An incendiary or an explosive bullet hit something hard.  Its flash is seen, its wave
+	 * is that of an `air-charge3d`, and the fire of the level is lit.
+	 *
+	 * Since: 0.53
+	 */
+	signals[SIGNAL_GOES_OFF] = g_signal_new ("goes-off", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+	                                         G_TYPE_NONE, 4, G_TYPE_POINTER, G_TYPE_DOUBLE, G_TYPE_DOUBLE, G_TYPE_DOUBLE);
 }
 
 static void
@@ -2660,7 +2741,7 @@ _lrg_air_gun_component_throw (LrgAirGunComponent *self,
 }
 
 /* all numbers of a bullet in the air, in one order */
-#define FLYING_NUMBERS (49u)
+#define FLYING_NUMBERS (51u)
 
 static void
 list_flying (Flying   *one,
@@ -2674,7 +2755,7 @@ list_flying (Flying   *one,
 		&one->body.mass, &one->body.diameter, &one->body.length, &one->body.coefficient, &one->body.tracer, &one->body.burns, &one->body.dark,
 		&one->now.position[0], &one->now.position[1], &one->now.position[2], &one->now.velocity[0], &one->now.velocity[1], &one->now.velocity[2],
 		&one->now.spin, &one->now.time, &one->now.mass, &one->left, &load->pressure, &load->duration, &load->flux, &load->force,
-		&load->hollow, &load->core_mass, &load->core_diameter, &load->core_length, &load->core_strength, &load->core_hardness
+		&load->hollow, &load->core_mass, &load->core_diameter, &load->core_length, &load->core_strength, &load->core_hardness, &load->heat, &load->blast
 	};
 
 	G_STATIC_ASSERT (G_N_ELEMENTS (list) == FLYING_NUMBERS);
