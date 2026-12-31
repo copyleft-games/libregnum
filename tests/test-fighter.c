@@ -468,6 +468,16 @@ test_state (void)
 	g_autoptr(GError)         error = NULL;
 	LrgFighterMind            was, now;
 
+	{
+		const gdouble place[3] = { 0.0, 0.0, 3.0 }, bad[3] = { NAN, 0.0, 0.0 };
+		LrgFighterView view;
+
+		lrg_fighter_component_set_post (a, place);
+		lrg_fighter_component_set_post (a, bad);
+		run (world, 0.1);
+		lrg_fighter_component_get_view (a, &view);
+		g_assert_cmpfloat (view.post[2], ==, 3.0);
+	}
 	run (world, 2.0);
 	lrg_fighter_component_get_mind (a, &was);
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (a), one);

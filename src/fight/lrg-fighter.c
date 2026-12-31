@@ -247,7 +247,8 @@ lrg_fighter_think (LrgFighterMind         *self,
 		does = LRG_FIGHTER_DOES_WATCH;
 		look (out, self->last, TRUE);
 	}
-	else if (view->has_print && (!self->knows || apart (view->at, self->last) < 2.0 * THERE || self->does == LRG_FIGHTER_DOES_TRACK) && !hot)
+	/* prints say more than what they heard some time ago */
+	else if (view->has_print && !hot)
 	{
 		does = LRG_FIGHTER_DOES_TRACK;
 		look (out, view->print, FALSE);

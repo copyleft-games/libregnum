@@ -56,6 +56,7 @@ struct _LrgFighterComponent
 	LrgFighterMind   mind;
 	LrgFighterView   view;
 	gboolean         begun;
+	gboolean         has_post;     /* somebody said where */
 	gdouble          health;
 	gdouble          misses;       /* since the last step */
 	gboolean         told;
@@ -233,6 +234,24 @@ look_for_cover (LrgFighterComponent *self,
  * What they know
  * ========================================================================== */
 
+static LrgFirearmComponent *
+find_gun (LrgEntity3D *entity)
+{
+	LrgComponent *shooter = lrg_entity3d_get_component (entity, LRG_TYPE_SHOOTER_COMPONENT);
+	LrgComponent *gun = lrg_entity3d_get_component (entity, LRG_TYPE_FIREARM_COMPONENT);
+	g_autoptr(GPtrArray) all = NULL;
+	guint         i;
+
+	if (shooter != NULL && lrg_shooter_component_get_gun (LRG_SHOOTER_COMPONENT (shooter)) != NULL)
+		return lrg_shooter_component_get_gun (LRG_SHOOTER_COMPONENT (shooter));
+	if (gun != NULL)
+		return LRG_FIREARM_COMPONENT (gun);
+	all = lrg_entity3d_get_children (entity);
+	for (i = 0; all != NULL && i < all->len && gun == NULL; i++)
+		gun = (LrgComponent *) find_gun (g_ptr_array_index (all, i));
+	return (LrgFirearmComponent *) gun;
+}
+
 /* By how near it goes by their head, and only when it comes from somebody else. */
 static void
 on_flies (LrgAirGunComponent *gun,
@@ -245,14 +264,19 @@ on_flies (LrgAirGunComponent *gun,
 	LrgFighterComponent *self = user_data;
 	LrgEntity3D         *mine = lrg_component_get_entity (LRG_COMPONENT (self));
 	LrgEntity3D         *entity;
+	LrgFirearmComponent *held;
 	gdouble              off[3], along = 0.0, square = 0.0;
 	guint                k;
 
 	(void) time;
+	if (mine == NULL)
+		return;
+	/* what a shooter3d holds hangs on nobody */
+	held = find_gun (mine);
 	for (entity = lrg_component_get_entity (LRG_COMPONENT (gun)); entity != NULL; entity = lrg_entity3d_get_parent (entity))
-		if (entity == mine)
+		if (entity == mine || (held != NULL && entity == lrg_component_get_entity (LRG_COMPONENT (held))))
 			return;
-	if (mine == NULL || flight->load.speed < 60.0)
+	if (flight->load.speed < 60.0)
 		return;
 	for (k = 0; k < 3; k++)
 	{
@@ -438,24 +462,6 @@ look_for_prints (LrgFighterComponent *self,
  * What they do
  * ========================================================================== */
 
-static LrgFirearmComponent *
-find_gun (LrgEntity3D *entity)
-{
-	LrgComponent *shooter = lrg_entity3d_get_component (entity, LRG_TYPE_SHOOTER_COMPONENT);
-	LrgComponent *gun = lrg_entity3d_get_component (entity, LRG_TYPE_FIREARM_COMPONENT);
-	g_autoptr(GPtrArray) all = NULL;
-	guint         i;
-
-	if (shooter != NULL && lrg_shooter_component_get_gun (LRG_SHOOTER_COMPONENT (shooter)) != NULL)
-		return lrg_shooter_component_get_gun (LRG_SHOOTER_COMPONENT (shooter));
-	if (gun != NULL)
-		return LRG_FIREARM_COMPONENT (gun);
-	all = lrg_entity3d_get_children (entity);
-	for (i = 0; all != NULL && i < all->len && gun == NULL; i++)
-		gun = (LrgComponent *) find_gun (g_ptr_array_index (all, i));
-	return (LrgFirearmComponent *) gun;
-}
-
 static void
 look_at_gun (LrgFighterComponent *self,
              LrgFirearmComponent *gun,
@@ -613,7 +619,8 @@ lrg_fighter_component_fixed_update (LrgComponent *component,
 		{
 			lrg_fighter_mind_init (&self->mind, id);
 			self->health = now.health;
-			memcpy (post, now.position, sizeof post);
+			if (!self->has_post)
+				memcpy (post, now.position, sizeof post);
 			self->begun = TRUE;
 			/* not all look in the same step */
 			self->wait = id % LOOKS;
@@ -711,6 +718,17 @@ lrg_fighter_component_tell (LrgFighterComponent *self,
 		return;
 	self->told = TRUE;
 	memcpy (self->told_at, place, sizeof self->told_at);
+}
+
+void
+lrg_fighter_component_set_post (LrgFighterComponent *self,
+                                const gdouble       *place)
+{
+	g_return_if_fail (LRG_IS_FIGHTER_COMPONENT (self) && place != NULL);
+	if (!isfinite (place[0] + place[1] + place[2]))
+		return;
+	memcpy (self->view.post, place, sizeof self->view.post);
+	self->has_post = TRUE;
 }
 
 /* ==========================================================================

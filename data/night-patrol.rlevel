@@ -1,0 +1,211 @@
+# night-patrol.rlevel - a camp in the snow at night, for examples/night-patrol.c; written by make-night-patrol.py
+#
+# Look at it in the editor: lrgeditor -p data -l night-patrol.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: level
+name: night-patrol
+default_view: 3d
+materials: {trajectory: on, projectiles: on, breaking: on, flames: on, fragments: on, tracking: on, smoke-hides: on, handling: on, living: on}
+environment:
+  sky: {source: gradient, zenith: [0.020, 0.030, 0.070], horizon: [0.050, 0.065, 0.110], ground: [0.012, 0.014, 0.020]}
+  ambient: {color: [0.030, 0.040, 0.070], intensity: 1.0}
+  render_quality: {level: high}
+nodes:
+  # the moon
+  - name: Sun
+    transform: {rotation: [-0.72, 0.75, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.14, color: [0.55, 0.70, 1.0]}}
+  - name: Wind
+    transform: {location: [0, -0.1, -4]}
+    components:
+      - {type: air-flow3d, props: {size-x: 60, size-y: 16, size-z: 50, cell: 0.5, wind-speed: 0.8, wind-heading: 0, turbulence: 0.7, seed: 4}}
+  - name: Air
+    transform: {location: [0, 6, -4]}
+    components:
+      - {type: air-sound3d, props: {size-x: 60, size-y: 14, size-z: 50, cell: 1, full-scale: 120, ears: speakers}}
+  - name: Life
+    components:
+      - {type: life3d}
+  - name: Floor
+    transform: {location: [0, -0.56, 0]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 80, half-extent-y: 0.5, half-extent-z: 60}}
+  - name: Land
+    transform: {location: [0, 0, 0]}
+    components:
+      - {type: landscape3d, props: {landscape-path: night/camp.landscape.yaml, solid: true}}
+  # snow that keeps what steps on it
+  - name: Snow
+    transform: {location: [0, 0, -5]}
+    components:
+      - {type: ground3d, props: {size-x: 52, size-z: 34, cell: 0.1, soil: snow, depth: 0.14, terrain: Land, drawn: all, spray: 0}}
+  - name: Log0
+    transform: {location: [0.0000, 0.0550, -0.0950], rotation: [0.0535, 0.0000, -1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.055, height: 0.5608}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.055, height: 0.5608}]}
+    children:
+      - name: Log0Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0670, length: 0.3477, cell: 0.02}}
+  - name: Log1
+    transform: {location: [0.0100, 0.0550, 0.1050], rotation: [-0.0535, 0.0000, -1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.055, height: 0.5608}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.055, height: 0.5608}]}
+    children:
+      - name: Log1Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0670, length: 0.3477, cell: 0.02}}
+  - name: Log2
+    transform: {location: [0.1068, 0.2613, 0.0205], rotation: [-0.2113, 0.0000, 0.5692]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.03759772386080496, height: 0.5374}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.03759772386080496, height: 0.5374}]}
+    children:
+      - name: Log2Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0496, length: 0.3332, cell: 0.02}}
+  - name: Log3
+    transform: {location: [0.0135, 0.2731, 0.1079], rotation: [-0.5777, 0.0000, -0.0422]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.036656500700997734, height: 0.5570}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.036656500700997734, height: 0.5570}]}
+    children:
+      - name: Log3Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0487, length: 0.3454, cell: 0.02}}
+  - name: Log4
+    transform: {location: [-0.0984, 0.2627, 0.0462], rotation: [-0.1400, 0.0000, -0.5856]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.03787384828849897, height: 0.5397}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.03787384828849897, height: 0.5397}]}
+    children:
+      - name: Log4Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0499, length: 0.3346, cell: 0.02}}
+  - name: Log5
+    transform: {location: [-0.0743, 0.2546, -0.0793], rotation: [0.5114, 0.0000, -0.3627]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.037119086390418055, height: 0.5265}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.037119086390418055, height: 0.5265}]}
+    children:
+      - name: Log5Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0491, length: 0.3264, cell: 0.02}}
+  - name: Log6
+    transform: {location: [0.0525, 0.2657, -0.0952], rotation: [0.4451, 0.0000, 0.4072]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.03992976872519953, height: 0.5448}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.03992976872519953, height: 0.5448}]}
+    children:
+      - name: Log6Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0519, length: 0.3378, cell: 0.02}}
+  - name: Stone0
+    transform: {location: [0.5199, 0.0200, 0.0105], rotation: [0, 3.951, 0], scale: [0.203, 0.203, 0.203]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone1
+    transform: {location: [0.4187, 0.0200, 0.3084], rotation: [0, 4.114, 0], scale: [0.244, 0.244, 0.244]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone2
+    transform: {location: [0.1602, 0.0200, 0.4947], rotation: [0, 4.299, 0], scale: [0.267, 0.267, 0.267]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone3
+    transform: {location: [-0.0886, 0.0200, 0.5124], rotation: [0, 1.122, 0], scale: [0.233, 0.233, 0.233]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone4
+    transform: {location: [-0.3411, 0.0200, 0.3925], rotation: [0, 4.485, 0], scale: [0.233, 0.233, 0.233]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone5
+    transform: {location: [-0.5025, 0.0200, 0.1337], rotation: [0, 2.171, 0], scale: [0.219, 0.219, 0.219]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone6
+    transform: {location: [-0.4819, 0.0200, -0.1954], rotation: [0, 3.859, 0], scale: [0.236, 0.236, 0.236]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone7
+    transform: {location: [-0.2962, 0.0200, -0.4274], rotation: [0, 4.973, 0], scale: [0.228, 0.228, 0.228]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone8
+    transform: {location: [-0.0070, 0.0200, -0.5200], rotation: [0, 5.857, 0], scale: [0.206, 0.206, 0.206]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone9
+    transform: {location: [0.2636, 0.0200, -0.4483], rotation: [0, 2.848, 0], scale: [0.209, 0.209, 0.209]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone10
+    transform: {location: [0.4608, 0.0200, -0.2410], rotation: [0, 2.366, 0], scale: [0.264, 0.264, 0.264]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Wall0
+    transform: {location: [4.6, 0.575, -3.4], rotation: [0, 0.25, 0]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 2.6, size_y: 1.15, size_z: 0.24}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [1.3, 0.575, 0.12]}]}
+    components:
+      - {type: made-of3d, props: {made-of: brick}}
+  - name: Wall1
+    transform: {location: [-3.2, 0.525, -5.2], rotation: [0, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 2.4, size_y: 1.05, size_z: 0.24}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [1.2, 0.525, 0.12]}]}
+    components:
+      - {type: made-of3d, props: {made-of: brick}}
+  - name: Wall2
+    transform: {location: [11.5, 0.625, -9.0], rotation: [0, 1.35, 0]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 3.0, size_y: 1.25, size_z: 0.24}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [1.5, 0.625, 0.12]}]}
+    components:
+      - {type: made-of3d, props: {made-of: brick}}
+  - name: Crate0
+    transform: {location: [-2.2, 0.35, 2.3], rotation: [0, 0.3, 0]}
+    visual: {kind: primitive, primitive: cube, material: explosives/crate-wood.rmat, params: {size_x: 0.8, size_y: 0.7, size_z: 0.8}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.4, 0.35, 0.4]}]}
+    components:
+      - {type: made-of3d, props: {made-of: pine}}
+  - name: Crate1
+    transform: {location: [-3.1, 0.35, 2.5], rotation: [0, -0.2, 0]}
+    visual: {kind: primitive, primitive: cube, material: explosives/crate-wood.rmat, params: {size_x: 0.8, size_y: 0.7, size_z: 0.8}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.4, 0.35, 0.4]}]}
+    components:
+      - {type: made-of3d, props: {made-of: pine}}
+  - name: Crate2
+    transform: {location: [-2.6, 1.05, 2.4], rotation: [0, 0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: explosives/crate-wood.rmat, params: {size_x: 0.8, size_y: 0.7, size_z: 0.8}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.4, 0.35, 0.4]}]}
+    components:
+      - {type: made-of3d, props: {made-of: pine}}
+  - name: Guard
+    transform: {location: [1.1, 0, 1.2]}
+    components:
+      - {type: creature3d, props: {species: soldier, facing: 90, guided: false}}
+      - {type: person3d, props: {person-path: ../examples/data/photoreal-game/people/alex.person.yaml, wait: false, look-weight: 0}}
+      - {type: walker3d, props: {footwear: boot, mass: 88}}
+      - {type: shooter3d, props: {gun: GuardGun, raised: false, skill: 0.6}}
+      - {type: fighter3d, props: {team: camp, foes: soldier, courage: 0.45}}
+  - name: GuardGun
+    transform: {location: [1.1, 1.2, 1.2]}
+    prefab: {source: firearms/rifle-556.rprefab, storage: reference}
+  - name: Patrol
+    transform: {location: [-13.0, 0, 3.0]}
+    components:
+      - {type: creature3d, props: {species: soldier, facing: 90, guided: false}}
+      - {type: person3d, props: {person-path: ../examples/data/photoreal-game/people/sam.person.yaml, wait: false, look-weight: 0}}
+      - {type: walker3d, props: {footwear: boot, mass: 88}}
+      - {type: shooter3d, props: {gun: PatrolGun, raised: false, skill: 0.6}}
+      - {type: fighter3d, props: {team: camp, foes: soldier, courage: 0.6}}
+  - name: PatrolGun
+    transform: {location: [-13.0, 1.2, 3.0]}
+    prefab: {source: firearms/rifle-556.rprefab, storage: reference}
+  - name: Stranger
+    transform: {location: [-17.0, 0, -9.0]}
+    components:
+      - {type: creature3d, props: {species: soldier, facing: 90, guided: true}}
+      - {type: person3d, props: {person-path: ../examples/data/photoreal-game/people/alex.person.yaml, wait: false, look-weight: 0}}
+      - {type: walker3d, props: {footwear: boot, mass: 88}}
+      - {type: shooter3d, props: {gun: StrangerGun, raised: false, skill: 0.6}}
+  - name: StrangerGun
+    transform: {location: [-17.0, 1.2, -9.0]}
+    prefab: {source: firearms/pistol-9mm.rprefab, storage: reference}
+  - name: SmokeGrenade
+    transform: {location: [11.0, 1.4, -9.6]}
+    prefab: {source: explosives/smoke-grenade.rprefab, storage: reference}

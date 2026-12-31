@@ -90,6 +90,20 @@ void lrg_fighter_component_tell (LrgFighterComponent *self,
                                  const gdouble       *place);
 
 /**
+ * lrg_fighter_component_set_post:
+ * @self: an #LrgFighterComponent
+ * @place: (array fixed-size=3): m
+ *
+ * Where they belong: they walk there when they have nothing else to do.  Without this it is where
+ * they were first.  Moved from place to place it is a patrol.
+ *
+ * Since: 0.56
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_fighter_component_set_post (LrgFighterComponent *self,
+                                     const gdouble       *place);
+
+/**
  * lrg_fighter_component_stops:
  * @self: an #LrgFighterComponent
  * @from: (array fixed-size=3): m

@@ -277,7 +277,7 @@ look (const gdouble *from,
 
 	if (self->seen != NULL)
 		far = look_over_land (self->seen, from, way, far);
-	if (self->smoke_hides && far > 0.0)
+	if (self->seen != NULL && self->smoke_hides && far > 0.0)
 	{
 		const gfloat eye[3] = { (gfloat) from[0], (gfloat) from[1], (gfloat) from[2] };
 		const gfloat along[3] = { (gfloat) way[0], (gfloat) way[1], (gfloat) way[2] };

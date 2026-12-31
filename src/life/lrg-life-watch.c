@@ -26,6 +26,7 @@
 #include "../destruction/lrg-fire-component.h"
 #include "../electric/lrg-shock-component.h"
 #include "../fight/lrg-trail.h"
+#include "../firearm/lrg-shooter-component.h"
 #include "../foot/lrg-walker-component-private.h"
 #include "../substance/lrg-bleeding.h"
 #include "../substance/lrg-substance-parts.h"
@@ -111,17 +112,32 @@ get_place (gpointer  component,
 		out[k] = (gdouble) at[k];
 }
 
-/* The creature that carries it, or 0. */
+/* The creature that carries it, or 0: below it, or in the hands of a shooter3d. */
 static guint
 find_carrier (LrgLifeWatch *self,
               gpointer      component)
 {
-	LrgEntity3D *entity;
+	LrgWorld3D          *world = lrg_component_get_world3d (LRG_COMPONENT (component));
+	g_autoptr(GPtrArray) shooters = NULL;
+	LrgEntity3D         *entity;
+	guint                i;
 
 	for (entity = lrg_component_get_entity (LRG_COMPONENT (component)); entity != NULL; entity = lrg_entity3d_get_parent (entity))
 	{
 		LrgComponent *creature = lrg_entity3d_get_component (entity, LRG_TYPE_CREATURE_COMPONENT);
 
+		if (creature == NULL && lrg_entity3d_get_component (entity, LRG_TYPE_FIREARM_COMPONENT) != NULL && world != NULL)
+		{
+			shooters = lrg_world3d_get_components_of_type (world, LRG_TYPE_SHOOTER_COMPONENT);
+			for (i = 0; i < shooters->len && creature == NULL; i++)
+			{
+				LrgFirearmComponent *gun = lrg_shooter_component_get_gun (g_ptr_array_index (shooters, i));
+
+				if (gun != NULL && lrg_component_get_entity (LRG_COMPONENT (gun)) == entity)
+					creature = lrg_entity3d_get_component (lrg_component_get_entity (g_ptr_array_index (shooters, i)), LRG_TYPE_CREATURE_COMPONENT);
+			}
+			g_clear_pointer (&shooters, g_ptr_array_unref);
+		}
 		if (creature != NULL && lrg_creature_component_get_life (LRG_CREATURE_COMPONENT (creature)) == self->life)
 			return lrg_creature_component_get_id (LRG_CREATURE_COMPONENT (creature));
 	}

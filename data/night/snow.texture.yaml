@@ -1,0 +1,17 @@
+# snow.texture.yaml - snow that lay for some days, for examples/night-patrol.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+name: night-snow
+seed: 5
+plane_size: 4.0
+height_scale: 0.020
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: broad, type: fbm, params: {octaves: 4, seed: 3}, inputs: {position: here.position, scale: 1.1}}
+  - {id: fine, type: fbm, params: {octaves: 6, seed: 8}, inputs: {position: here.position, scale: 12}}
+  - {id: snow, type: blend, inputs: {a: "#e9eef7", b: "#f6f8fc", t: fine.out}}
+  - {id: tone, type: blend, inputs: {a: snow.out, b: "#e6ecf6", t: broad.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: 0.95, metallic: 0.0, height: broad.out}}
