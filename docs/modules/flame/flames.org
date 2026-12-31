@@ -1,0 +1,154 @@
+#+title: Flames
+#+description: LrgFlame and flame3d: burning gas in a flow, by kind or by material
+#+authors: Zach Podbielniak
+#+categories: libregnum flame
+#+created: 2026-12-31T14:00:00-05:00
+#+updated: 2026-12-31T14:00:00-05:00
+#+version: 0.54
+
+* Flames
+:PROPERTIES:
+:CUSTOM_ID: flame-flames
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Fire and smoke]]* > Flames
+#+end_quote
+
+=LrgFlame= is a box of air in which gas burns. Where fuel and air meet they burn, get hot, swell and rise; that draws in air from the sides, and so a flame necks, puffs and tears by itself. Nothing of it is played back.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: flame-flames-level
+:END:
+=flame3d= (=LrgFlameComponent=) is something that gives off gas. Those of one stuff that stand near each other share one box; there are six at most, the farther ones are not seen.
+
+| Property | Default | Unit | |
+|----------+---------+------+-|
+| =kind= | =wood= | | =wood=, =damp-wood=, =gas=, =methane=, =alcohol=, =petrol=, =oil=, =rubber=, =plastic= |
+| =material= | | | a [[file:../substance/library.org][material]] by name instead of a kind |
+| =moisture= | 0 | kg/kg | water in it, over what it has as a rule: 0.6 for green wood |
+| =salt= | | | =sodium=, =calcium=, =strontium=, =lithium=, =potassium=, =barium=, =copper=, =boron=, or =#rrggbb= |
+| =watts= | 20000 | W | when all of it burns: 80 a candle, 20 kW a log, 2 MW a sofa |
+| =burning= | 1 | 0 to 1 | how much of it burns, for a game that decides that itself |
+| =radius=, =length= | 0.1, 0 | m | round, or long along its X |
+| =lit= | true | | whether it burns |
+| =cell= | 0 | m | how fine it is worked out; 0 chooses |
+| =brightness=, =shine= | 1 | | of the flames, and of the light on the level |
+| =loudness=, =embers= | 1 | | |
+| =catches=, =growth=, =mass=, =phase= | | | [[file:burning.org::#flame-burning-level][its life]] |
+
+What is solid for physics is solid for the flames. The light throws shadows. Smoke goes on into the smoke of the level's air where there is one.
+
+** By material
+:PROPERTIES:
+:CUSTOM_ID: flame-flames-material
+:END:
+=lrg_flame_fuel_init_from_substance()= reads =burning-heat=, =soot-share= and =smoke-color=:
+
+| Material | Heat | Smoke | Looks |
+|----------+------+-------+-------|
+| =pine= | 12.3 MJ/kg | 0.015 kg/kg | yellow, thin grey smoke |
+| =pine=, =moisture: 0.6= | 10.7 | 0.087 | thick white smoke |
+| =tallow= | 37 | 0.048 | bright, dark grey |
+| =rubber= | 30 | 0.10 | black |
+| =polystyrene= | 28 | 0.16 | black and thick |
+
+#+begin_src c
+static LrgFlame *
+make_fire (LrgGpuCompute *compute,
+           GError       **error)
+{
+	const gfloat  corner[3] = { -0.8f, 0.0f, -0.8f }, size[3] = { 1.6f, 2.0f, 1.6f }, at[3] = { 0.0f, 0.05f, 0.0f };
+	LrgSubstance *pine = lrg_substance_library_get (lrg_substance_library_get_default (), "pine", error);
+	LrgFlameFuel  fuel;
+	LrgFlame     *flame;
+
+	if (pine == NULL || !lrg_flame_fuel_init_from_substance (&fuel, pine, 0.0, NULL))
+		return NULL;
+	flame = lrg_flame_new (corner, size, 0.03f, compute, error);
+	if (flame == NULL)
+		return NULL;
+	lrg_flame_set_fuel (flame, &fuel);
+	/* 40 kW */
+	lrg_flame_set_burner (flame, 0, at, 0.15f, NULL, 40e3 / fuel.heat);
+	return flame;
+}
+#+end_src
+
+Then =lrg_flame_step()= in each step and =lrg_flame_render()= in each picture; =lrg_flame_get_state()= says how many watts are set free and how high the flames are, some steps late.
+
+** Embers
+:PROPERTIES:
+:CUSTOM_ID: flame-embers
+:END:
+Wood throws sparks: they are only seen. One in thirty is a brand that still glows when it comes down with the wind, and what it falls on is [[file:burning.org::#flame-burning-brands][nearer to burning]].
+
+** Sound
+:PROPERTIES:
+:CUSTOM_ID: flame-sound
+:END:
+With an =air-sound3d= in the level fires are heard: a roar by heat and width (=lrg_flame_sound_make_roar()=), and wood that cracks (=lrg_flame_sound_make_crack()=, as often as =lrg_flame_sound_get_cracks()= says).
+
+** More functions
+:PROPERTIES:
+:CUSTOM_ID: flame-flames-functions
+:END:
+| Function | |
+|----------+-|
+| =lrg_flame_component_new()= | a =flame3d= of a kind and so many watts |
+| =lrg_flame_component_get_flame()= | the box it burns in, some steps after it was lit; =NULL= without a graphics card |
+| =lrg_flame_component_set_fuel()= | an =LrgFlameFuel= of the game's own instead of kind and material |
+| =lrg_flame_component_set_offline()= | all fires of a level wait for the card in each step: for films |
+| =lrg_flame_get_box()= | its corners and its cells |
+| =lrg_flame_set_solid()= | a box, cylinder or ball that gas goes round, by number; =NULL= takes it away |
+| =lrg_flame_set_wind()= | m/s, may change in each step |
+| =lrg_flame_push()= | throws the gas outwards at once: a blast |
+| =lrg_flame_read()= | speed, heat, fuel, air and soot of every cell; slow |
+| =lrg_flame_set_offline()= | the same as above for one |
+| =lrg_flame_set_look()= | how bright, how much fine detail, how many steps along a ray |
+
+** Measured
+:PROPERTIES:
+:CUSTOM_ID: flame-flames-measured
+:END:
+A pool of 0.4 m with 60 kW in calm air, cells of 2.5 cm, against McCaffrey 1979 on its axis:
+
+| Height | Warmer than the air | McCaffrey | Speed | McCaffrey |
+|--------+---------------------+-----------+-------+-----------|
+| 0.2 m | 932 K | 853 K | 2.8 m/s | 3.1 m/s |
+| 0.4 m | 745 K | 830 K | 3.7 | 4.3 |
+| 0.8 m | 340 K | 421 K | 3.5 | 4.3 |
+| 1.4 m | 133 K | 192 K | 2.9 | 3.8 |
+
+The means of half a minute; a tenth to a third low above the flames.
+
+- 55 of 60 kW burn within the box. Smoke comes out within a third of what the material says when it is sooty, and up to twice as much when it burns cleanly.
+- *The tips are too long*: thin tongues reach 1.3 to 1.4 m, where Heskestad has the flames end at 0.8 m half of the time.
+
+** Laws, and what is guessed
+:PROPERTIES:
+:CUSTOM_ID: flame-flames-laws
+:END:
+- Flow of a gas whose density changes, on a grid, with a multigrid solver for the pressure; what is carried is carried by its mass.
+- Each kg of oxygen gives 13.1 MJ whatever burns (Huggett 1980). A third of the heat goes away as light.
+- *The air round a fire is never still*: small eddies of 0.18 m/s on a calm day and a tenth of the wind besides. That number is set so that the plume fits the table above.
+- Guesses: how fast gas burns in eddies, how much soot glows, how strong salts colour, how bright the lamp of a fire is.
+
+** What it does not do
+:PROPERTIES:
+:CUSTOM_ID: flame-flames-limits
+:END:
+- It is for looks: two graphics cards give two flames. What decides a game is in [[file:burning.org][Burning]].
+- Without a graphics card that computes (OpenGL 4.3) nothing is seen of a =flame3d=, and a =fire3d= shows its small pictures as before 0.54.
+- Cost goes by cells: some 6 ms a step for 150,000 on an Intel Iris Xe, 40 for 450,000.
+
+** Troubleshooting
+:PROPERTIES:
+:CUSTOM_ID: flame-flames-trouble
+:END:
+| Seen | Because |
+|------+---------|
+| Nothing burns | no OpenGL 4.3, or the burner is in something solid, or closed in all round |
+| It does not lean | the level has no =air-flow3d=, or its wind is slower where the fire is: it is given for 10 m up |
+| Flames look like blobs | =cell= is too large: six cells across the fire at least |
+| A second fire is not drawn | there are six boxes; give fires the same =material= to share one |

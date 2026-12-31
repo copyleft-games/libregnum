@@ -257,6 +257,13 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 
 =LrgFootwear= is a sole as a height map ([[file:foot/footwear.org][footwear.org]]): what of it touches, how deep it goes into a soil and what it can push along with. =LrgStride= ([[file:foot/stride.org][stride.org]]) is two feet that walk with it, and =walker3d= ([[file:foot/walker.org][walker.org]]) gives them to people in a level.
 
+*** [[file:flame/index.org][Fire and Smoke]] - Burning gas, things that catch fire, rooms that flash over
+:PROPERTIES:
+:CUSTOM_ID: flame-module
+:END:
+
+=LrgFlame= burns gas in a flow on the graphics card ([[file:flame/flames.org][flames.org]]); =flame3d= puts it in a level, where it catches fire, grows and starves by =LrgBurnState= ([[file:flame/burning.org][burning.org]]) with the air of its room ([[file:flame/rooms.org][rooms.org]]).
+
 *** [[file:firearm/index.org][Firearms]] - Guns whose parts are moved by the shot
 :PROPERTIES:
 :CUSTOM_ID: firearm-module

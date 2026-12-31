@@ -161,7 +161,8 @@ static const gchar *march_body =
 	"        float st = exp(-sigma * dt);\n"
 	/* a cell mixes flame and air: the flame in it is hotter than their mean, and where gas
 	 * burns there is one, however thin */
-	"        float sheet = clamp((burns - 150.0) / 1500.0, 0.0, 1.0);\n"
+	/* The same sheet gives a larger cell less heat for each of its litres: set for 25 mm. */
+	"        float sheet = clamp((burns * max(cell / 0.025, 1.0) - 150.0) / 1500.0, 0.0, 1.0);\n"
 	"        float tk = clamp(kelvin * 1.12 + 60.0, 300.0, 2300.0);\n"
 	"        tk = max(tk, mix(tk, 1500.0, sheet));\n"
 	"        vec3 body = vec3(1.0, 1.68, 3.89) * exp(vec3(-23580.0, -26160.0, -30940.0) / tk) * 3.2e7;\n"
@@ -177,8 +178,8 @@ static const gchar *march_body =
 	"            l += (1.0 - hot) * tint * (sunColor * (ph * vis) + ambient * 0.8 + fireColor * (0.030 / (far + 0.12)));\n"
 	"        }\n"
 	"        light += left * (1.0 - st) * l;\n"
-	"        vec3 thin = mix(vec3(0.10, 0.28, 1.0), salt * 2.0, clamp(dot(salt, vec3(1.0)), 0.0, 1.0));\n"
-	"        light += left * dt * soft * thin * blueness * min(burns, 12000.0) * 4.0e-4 * bright;\n"
+	"        vec3 thin = mix(vec3(0.10, 0.28, 1.0), salt * 10.0, clamp(dot(salt, vec3(1.0)), 0.0, 1.0));\n"
+	"        light += left * dt * soft * thin * blueness * min(burns, 12000.0) * 4.0e-4 * clamp(cell / 0.025, 1.0, 3.0) * bright;\n"
 	"        left *= st;\n"
 	"    }\n"
 	"    finalColor = vec4(light, left);\n"
@@ -217,7 +218,8 @@ static const gchar *blend_source =
 	/* an image for the screen: the colour of the smoke is what is encoded, and
 	 * not its light times how much of it there is, or a breath of smoke would
 	 * be brighter than a cloud */
-	"        float there = 1.0 - s.a;\n"
+	/* a clean flame hides nothing and shines all the same */
+	"        float there = max(1.0 - s.a, min(max(s.r, max(s.g, s.b)), 1.0));\n"
 	"        s.rgb = pow(max(s.rgb, vec3(0.0)) / max(there, 1e-4), vec3(1.0 / 2.2)) * there;\n"
 	"    }\n"
 	"    finalColor = vec4(max(s.rgb, vec3(0.0)), s.a);\n"

@@ -1,0 +1,48 @@
+#+title: Fire and Smoke
+#+description: Burning gas that sways in the wind, things that catch fire, rooms that flash over
+#+authors: Zach Podbielniak
+#+categories: libregnum flame
+#+created: 2026-12-31T14:00:00-05:00
+#+updated: 2026-12-31T14:00:00-05:00
+#+version: 0.54
+
+* Fire and Smoke
+:PROPERTIES:
+:CUSTOM_ID: flame
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Fire and smoke
+#+end_quote
+
+Two halves that know of each other:
+
+- *What decides* runs on the processor and is the same on every machine: [[file:burning.org][what catches fire, grows, starves and burns down]], and [[file:rooms.org][what a fire does with the air of a room]].
+- *What is seen and heard* runs on the graphics card: [[file:flames.org][burning gas]] in boxes round the fires, its light, its smoke, [[file:flames.org::#flame-embers][embers]] and [[file:flames.org::#flame-sound][sound]], and [[file:shimmer.org][warm air]] that bends what is behind it.
+
+A game that has no graphics card, a server, a replay: the first half is all there.
+
+- [[file:burning.org][Burning]]: =LrgBurnSpec=, =LrgBurnState=, and =flame3d= with a life of its own
+- [[file:flames.org][Flames]]: =LrgFlame= and =flame3d=, kinds and materials, wind, light, sound
+- [[file:rooms.org][Rooms and air]]: oxygen, flashover, backdraft, windows, =LrgOpenAir=
+- [[file:shimmer.org][Shimmer]]: =shimmer3d=
+- [[file:systems.org][What can be switched off]]: two switches, and what takes their place
+- [[file:../../guides/fire-and-smoke.org][Guide]]: from a candle to a house
+- Examples: [[file:../../examples/campfire.org][campfire]], [[file:../../examples/house-fire.org][house-fire]]
+
+Fire that walks through walls and voxels cell by cell is [[file:../destruction/fire.org][LrgFireSystem]] with =fire3d=. With =flames= on it burns with the gas of this module, each cell as the material that is in it, and both kinds of fire light each other.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: flame-start
+:END:
+A burning log, in a level:
+
+#+begin_src yaml
+nodes:
+  - name: Log
+    transform: {location: [0, 0.1, 0]}
+    components:
+      - {type: flame3d, props: {material: pine, watts: 20000, radius: 0.07, length: 0.5}}
+#+end_src
+
+With an [[file:../air/flow.org][air-flow3d]] in the level its flames lean in the wind.

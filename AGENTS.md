@@ -88,6 +88,7 @@ libregnum/
 │   ├── world3d/              # Level3D, Octree, Sector, Portal, Trigger3D, SpawnPoint3D
 │   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
 │   ├── person/               # LrgPerson (.person.yaml: body, clothes, hair), LrgPersonComponent (walk, sit, drive, look, speak); Headwear (headwear3d), Flesh (flesh3d)
+│   ├── flame/                # LrgFlame (burning gas on the GPU), flame3d, LrgBurn (ignition, growth: decides), rooms (flashover, backdraft), LrgOpenAir, shimmer3d
 │   ├── firearm/              # Cartridge (interior ballistics), Action (slides, bolts, jams), BarrelHeat, Dirt, Trajectory, firearm3d, shooter3d, Aim
 │   ├── foot/                 # Footwear, Stride (planted feet, slips), walker3d, SoleMarks, Footstep (sound), Effort
 │   ├── air/                  # AirGrid (solid and open cells, rooms, openings), AirSnapshot, AirMaterial, AirWave (low-frequency sound), AirPaths, AirResponses (bakes), AirSound (sound through a level, an AudioSource)
@@ -656,6 +657,16 @@ Docs: `docs/modules/firearm/projectiles.org`, `docs/modules/substance/gelatin.or
 - Layers have a front (+X, +Y or +Z of the thing). Ceramic belongs in front of its cloth; a level with it behind looks like a bug of the engine.
 - A thing that is only seen as water needs `air-surface3d` with `solid: false`, else `liquid3d` finds no room in it.
 - Numbers that are "quoted" in the docs were not looked up in their first source: say so when you use them.
+
+### Fire and Smoke (0.54)
+
+`src/flame/`; docs: `docs/modules/flame/`, `docs/guides/fire-and-smoke.org`; tests `test-flame`, `test-flame-room`; examples `campfire`, `house-fire` (levels by `data/make-*.py`, `--check` must be clean).
+
+- **Two halves.** `lrg-burn.c`, `lrg-room-fire.c`, `lrg-open-air.c` and `live()` in `lrg-flame-component.c` decide: `lrg_det_*` only, saved, the same everywhere. `lrg-flame.c`, `-draw.c`, `-level.c`, `-embers.c`, `lrg-shimmer.c` are for looks and run on the card: nothing that decides may read them.
+- The solver is checked in runs of ten seconds and more *with a wind that changes* (`/flame/wind`): faults grew for seconds before they showed. Limit mixtures by the weight of the gas (`hold_gas()`), and let air that comes in at an open side carry the wind's speed.
+- Everything given to `_lrg_flame_level_give()` in a step burns in the next one; what burns alike shares a box (`is_same_fuel()`).
+- `LrgAirGas:radiation` is off by default and must stay so: goldens of the air depend on it. With it walls are stepped with the air, not every 0.1 s, or the pressure pumps.
+- `--mute` and `--self-test` of an example take the entity called `Air` away (it carries sound): never put an `air-flow3d` on it.
 
 ### Firearms (0.52)
 

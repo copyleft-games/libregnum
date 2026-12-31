@@ -202,6 +202,8 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:examples/gel-test.org][Seven Bullets in Gelatine]]* - .45, 9 mm, 5.56 and .308 in a clear block, 800 times slower, and the bullets taken out of it (0.53)
 - *[[file:examples/hard-targets.org][Hard Targets]]* - Ball, steel tip, armour piercing and incendiary against concrete and mild steel (0.53)
 - *[[file:examples/armor-test.org][Vests and Plates]]* - Aramid, hard steel and ceramic against what gets worse, with gelatine behind (0.53)
+- *[[file:examples/campfire.org][Camp Fire]]* - Burning gas in a wind that rises, turns and drops (0.54)
+- *[[file:examples/house-fire.org][House Fire]]* - A sofa, a window, a flashover: nothing of it is scripted (0.54)
 - *[[file:examples/water-and-sand.org][Water and Sand]]* - Bullets that break in water, a pistol under water, and craters in sand (0.53)
 - *[[file:examples/offroad-run.org][Off the Road]]* - A 4x4 digs itself in on hard tires, and gets through mud and snow on soft ones (0.47)
 - *[[file:examples/bulldozer.org][A Bulldozer Cuts a Slot]]* - Three passes with a blade: a slot, a heap, and the force that it takes (0.47)
@@ -346,6 +348,7 @@ User shaders are =.rshader= assets ([[file:modules/graphics/shader-asset.org][Lr
 - [[file:CHANGELOG.org][Changelog]] - Release notes
 - [[file:guides/editor-migration-0-8-1.org][Editor 0.8.1 Migration]] - Embeddings, settings, prefab instances and assets from the 0.8.0 editor
 - [[file:guides/footwear.org][Shoes that matter]] - People who leave prints, slip in the wrong shoes and are heard (0.51)
+- [[file:guides/fire-and-smoke.org][Fire and smoke]] - From a candle to a house that burns down (0.54)
 - [[file:guides/build-a-firearm.org][A gun of your own]] - Numbers, a model, and names that join them (0.52)
 - [[file:guides/shooting-range.org][A shooting range]] - Somebody with a gun, a wall, and what of it to leave out (0.52)
 - [[file:guides/implementing-saveable.org][Implementing Saveable]] - Save/load support

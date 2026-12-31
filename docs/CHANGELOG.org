@@ -16,6 +16,20 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.54.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-54-0
+:END:
+The fourth part of [[file:epics/boots-bullets-fire.org][Boots, Bullets and Fire]]: fire and smoke. A [[file:guides/fire-and-smoke.org][guide]] goes from a candle to a house.
+- *Flames* ([[file:modules/flame/flames.org][page]]): =LrgFlame= burns gas in a flow on the graphics card: it swells, rises, puffs, leans in the wind and goes round what is solid. =flame3d= puts it in a level, with its light, smoke, embers and sound.
+- *By material* ([[file:modules/flame/flames.org::#flame-flames-material][page]]): any material with a =burning-heat= burns with its own heat, soot and smoke; water makes it white, salts colour the flame.
+- *Burning* ([[file:modules/flame/burning.org][page]]): =LrgBurnSpec= and =LrgBurnState=: things catch fire by what shines on them, grow, starve and burn down, the same on every machine. Brands fly with the wind.
+- *Rooms* ([[file:modules/flame/rooms.org][page]]): flashover, backdraft, panes that crack in the heat, gas that burns outside of windows. =LrgOpenAir=: oxygen outdoors.
+- *Shimmer* ([[file:modules/flame/shimmer.org][page]]): warm air bends what is behind it, over flames, hot barrels and =shimmer3d=.
+- *Switches* ([[file:modules/flame/systems.org][page]]): =flames= and =air-outdoors=. With =flames= a =fire3d= burns with that gas, too.
+- =LrgAirGas= has =radiation=: hot smoke shines on walls (off; =flames= sets it).
+- Demos: [[file:examples/campfire.org][camp fire]], [[file:examples/house-fire.org][house fire]].
+
 ** 0.53.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-53-0

@@ -1,0 +1,128 @@
+#+title: Burning
+#+description: What catches fire, how it grows, starves and burns down: the part that decides
+#+authors: Zach Podbielniak
+#+categories: libregnum flame
+#+created: 2026-12-31T14:00:00-05:00
+#+updated: 2026-12-31T14:00:00-05:00
+#+version: 0.54
+
+* Burning
+:PROPERTIES:
+:CUSTOM_ID: flame-burning
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Fire and smoke]]* > Burning
+#+end_quote
+
+=LrgBurnSpec= is a thing that can burn, =LrgBurnState= how far it is. No graphics card, no random numbers: the same everywhere, and it can be saved.
+
+#+begin_src dot-text
+cold ──heat shines on it──▶ burning ──no air──▶ starved
+  ▲                           │  ▲                 │
+  └── put out ────────────────┤  └──── air ────────┘
+                              ▼
+                             out: nothing is left
+#+end_src
+
+** By hand
+:PROPERTIES:
+:CUSTOM_ID: flame-burning-hand
+:END:
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+int
+main (void)
+{
+	LrgBurnSpec  chair;
+	LrgBurnState state;
+	gdouble      seconds = 0.0;
+
+	/* 500 kW of pine when all of it burns, 20 kg of it */
+	lrg_burn_spec_init (&chair, NULL, 500e3, 0.0);
+	chair.mass = 20.0;
+	lrg_burn_state_init (&state, FALSE);
+
+	/* a fire of 1 MW, 1 m away */
+	while (state.phase == LRG_BURN_PHASE_COLD)
+	{
+		lrg_burn_step (&state, &chair, lrg_burn_get_flux (1e6, 1.0), 1.0, 0.1);
+		seconds += 0.1;
+	}
+	g_print ("it burns after %.0f s\n", seconds);
+	while (state.phase != LRG_BURN_PHASE_OUT)
+	{
+		lrg_burn_step (&state, &chair, 0.0, 1.0, 0.1);
+		seconds += 0.1;
+	}
+	g_print ("and is gone after %.0f minutes\n", seconds / 60.0);
+	return seconds < 60.0;
+}
+#+end_src
+
+=lrg_burn_want()= is the heat that its gas would give in fresh air; tell =lrg_burn_step()= the share of it that found some. =lrg_burn_light()= holds a flame to it.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: flame-burning-level
+:END:
+A =flame3d= has such a life as soon as it is given one of these:
+
+| Property | Default | Unit | |
+|----------+---------+------+-|
+| =catches= | false | | catches fire by what other fires and hot smoke shine on it, and by brands |
+| =growth= | 0 | s | until all of it burns, with the square of time: 75 curtains, 150 a chair, 300 solid wood |
+| =mass= | 0 | kg | that can burn; 0 for without end |
+| =phase= | | | read only: =cold=, =burning=, =starved=, =out= |
+
+#+begin_src yaml
+- {type: flame3d, props: {material: soft-foam, watts: 700000, radius: 0.4, lit: false, catches: true, growth: 80, mass: 13}}
+#+end_src
+
+- Signals: =caught=; =went-out= with whether nothing is left of it.
+- =lrg_flame_component_light()=, =_put_out()=, =_get_phase()=, =_get_heat()= (watts, the flux on it, its share of air, kg burnt).
+- What stands between two fires keeps the heat off, if it is solid for physics.
+- It is an =LrgSimStateful= and an =LrgSaveable=.
+
+** Catching fire
+:PROPERTIES:
+:CUSTOM_ID: flame-burning-ignition
+:END:
+A face burns when it is as hot as the =ignition-point= of its material. For something thick that takes, under a steady flux q, =pi/4 (TRP / (q - critical))^2= seconds; =lrg_burn_spec_get_ignition_time()= says it.
+
+| Material | TRP here | Tewarson | Critical flux | At 35 kW/m2 |
+|----------+----------+----------+---------------+-------------|
+| =pine= | 125 | 138 (fir) | 8 kW/m2 | 17 s |
+| =acrylic= | 256 | 274 | 10 | 80 s |
+| =polyethylene= | 490 | 454 | 13 | 405 s |
+
+TRP in kW s^1/2 / m2. It follows from =heat-effusivity= and =ignition-point=, by one factor of 1.5 for all: both conductivity and heat capacity rise on the way.
+
+** Brands
+:PROPERTIES:
+:CUSTOM_ID: flame-burning-brands
+:END:
+Burning wood of more than 20 kW throws brands, one each second for 100 kW. They fall where the wind takes them; three on dry straw or pine and it burns. They light cells of a =fire3d=, too.
+
+** What shines
+:PROPERTIES:
+:CUSTOM_ID: flame-burning-shines
+:END:
+=lrg_burn_get_flux()= is that of a fire at a distance, =lrg_burn_get_layer_flux()= that of hot smoke under a ceiling, and =lrg_burn_get_layer_share()= what gets through smoke.
+
+** Laws, and what is guessed
+:PROPERTIES:
+:CUSTOM_ID: flame-burning-laws
+:END:
+- Ignition of thick things: Quintiere, Fundamentals of Fire Phenomena. TRP: Tewarson, SFPE Handbook.
+- Growth with the square of time: NFPA 204. What shines on a burning face makes it burn faster, with 40 kW/m2 of its own flames as the measure.
+- A fire shines a third of its heat evenly on all sides, 60 kW/m2 at most.
+- Flames go out where less than a third of the gas finds air, and later where it is hot: with 25 kW/m2 round them they need next to none (Beyler).
+- Guesses: how fast a warm face cools, how a fire dies down over the last third of its fuel, all about brands, half an hour of embers without air.
+
+** What it does not do
+:PROPERTIES:
+:CUSTOM_ID: flame-burning-limits
+:END:
+- Thin things (paper, a leaf) catch faster than this says: the law is for what is thicker than the heat gets.
+- Things keep their shape while they burn. For what falls apart use a =destructible-mesh3d= and =fire3d=.

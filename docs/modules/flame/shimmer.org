@@ -1,0 +1,37 @@
+#+title: Shimmer
+#+description: Warm air bends what is seen through it
+#+authors: Zach Podbielniak
+#+categories: libregnum flame
+#+created: 2026-12-31T14:00:00-05:00
+#+updated: 2026-12-31T14:00:00-05:00
+#+version: 0.54
+
+* Shimmer
+:PROPERTIES:
+:CUSTOM_ID: flame-shimmer
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Fire and smoke]]* > Shimmer
+#+end_quote
+
+Light turns towards denser air. Over a fire, a hot barrel or a stove the picture behind wavers.
+
+- The gas of a =flame3d= does it by itself, cell by cell.
+- A =firearm3d= with =barrel-heat= on does it over its barrel, so that it is seen through the sights.
+- For all else there is =shimmer3d= (=LrgShimmerComponent=, =lrg_shimmer_component_new()=).
+
+| Property | Default | Unit | |
+|----------+---------+------+-|
+| =kelvin= | 200 | K | hotter than the air: 40 metal in the sun, 300 a stove |
+| =radius=, =length= | 0.1, 0 | m | round, or long along its X |
+| =strength= | 1 | | 1 for as much as air does |
+
+#+begin_src yaml
+- {type: shimmer3d, props: {kelvin: 300, radius: 0.3, strength: 3}}
+#+end_src
+
+*Real air bends little*: some 0.3 mrad over a stove, less than a pixel at 1080 lines with a usual lens, but plain through a telescopic sight. For a picture that shall tell, take 3 to 5.
+
+The angle is the gradient of the refractive index, summed up along the way; n - 1 is 2.77e-4 for air at 15 °C and goes with its density. How the air over a hot thing is folded is a guess. Twenty-four of them are drawn at most, nothing when nothing is hot, and none without a depth image (perspective cameras, lit).
+
+The mirage over a long road is another thing: [[file:../postprocess/index.org][heat haze]].

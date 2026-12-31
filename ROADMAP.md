@@ -6,6 +6,14 @@ Last updated: 2026-12-31
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
 
+### v0.54.0: fire and smoke
+
+- **Flames** (`src/flame/`): `LrgFlame` burns gas in a flow with changing density on the GPU, by kind or by material; `flame3d` with light, smoke, embers and sound; `fire3d` burns with it while `flames` is on.
+- **Burning**: ignition by radiation, growth, starving and burning down, deterministic and saved; brands.
+- **Rooms**: oxygen, flashover, backdraft, panes that crack, flames outside of windows; `LrgOpenAir` outdoors.
+- **Shimmer** over flames, hot barrels and `shimmer3d`. Examples `campfire`, `house-fire`.
+- **Remaining**: blasts and fire fighting (0.55); flame tips are longer than Heskestad's; walls and ceilings burn with `fire3d` only.
+
 ### v0.53.0: what a bullet does
 
 Third track of the epic "Boots, Bullets and Fire" (`docs/epics/boots-bullets-fire.org`).

@@ -360,7 +360,9 @@ static const gchar *react_source =
 	"		swells += in_;\n"
 	"	}\n"
 	/* eddies mix them: the faster it turns, the faster it burns */
-	"	float quick = clamp (4.0 + 0.4 * turns, 4.0, 20.0);\n"
+	/* and in a larger cell the two take longer to find each other: by the time in which something
+	 * light rises through it (McDermott et al., the mixing time of FDS); set for cells of 25 mm */
+	"	float quick = clamp (4.0 + 0.4 * turns, 4.0, 20.0) * clamp (sqrt (0.025 / u_h), 0.2, 1.5);\n"
 	"	float dense = 293.15 / (293.15 + s.x);\n"
 	"	float burns = min (s.y, s.z) * (1.0 - exp (-quick * u_dt));\n"
 	/* cold gas does not burn unless something hot is beside it */

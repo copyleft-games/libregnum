@@ -1,0 +1,30 @@
+#+title: What can be switched off
+#+description: The two switches of fire and what takes their place
+#+authors: Zach Podbielniak
+#+categories: libregnum flame
+#+created: 2026-12-31T14:00:00-05:00
+#+updated: 2026-12-31T14:00:00-05:00
+#+version: 0.54
+
+* What can be switched off
+:PROPERTIES:
+:CUSTOM_ID: flame-systems
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Fire and smoke]]* > Switches
+#+end_quote
+
+Both are off until =materials:= of a project, a level or a thing [[file:../substance/parts.org][says so]].
+
+| Switch | Off | On | Cost |
+|--------+-----+----+------|
+| =flames= | a =fire3d= shows small pictures of flames; rooms do not flash over, heat breaks no window | [[file:flames.org][burning gas]] in every fire, [[file:rooms.org][rooms that flash over]], panes that crack, fires that light each other | 4 to 40 ms of the graphics card a step for each fire, by its cells |
+| =air-outdoors= | outside there is always air enough | [[file:rooms.org::#flame-rooms-open][oxygen is used up and blown away]] | 1 us a step for 64 clouds |
+
+#+begin_src yaml
+materials: {flames: true, air-outdoors: true}
+#+end_src
+
+=flame3d= and =shimmer3d= are new and need no switch: who puts one into a level wants it. What they do to others does: without =flames= a =flame3d= burns, shines and uses the oxygen of its room, but does not light a =fire3d=.
+
+Off is as before 0.54, to the bit.

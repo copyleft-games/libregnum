@@ -1,0 +1,95 @@
+#+title: Fire and Smoke, Step by Step
+#+description: From a candle to a house that burns down
+#+authors: Zach Podbielniak
+#+categories: libregnum guides
+#+created: 2026-12-31T14:00:00-05:00
+#+updated: 2026-12-31T14:00:00-05:00
+#+version: 0.54
+
+* Fire and Smoke, Step by Step
+:PROPERTIES:
+:CUSTOM_ID: guide-fire
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#guides][Guides]]* > Fire and smoke
+#+end_quote
+
+All of it works in the [[file:../editor/editor-app.org][editor]] as well: add the components to nodes and press play.
+
+** 1. A fire
+:PROPERTIES:
+:CUSTOM_ID: guide-fire-first
+:END:
+Give a node a =flame3d=. Say how much heat it gives, for that decides its size:
+
+| Thing | =watts= | =radius= |
+|-------+---------+----------|
+| candle | 80 | 0.005 |
+| torch | 4000 | 0.04 |
+| log | 15000 | 0.06, =length= 0.4 |
+| dustbin | 150000 | 0.25 |
+| armchair | 700000 | 0.4 |
+| sofa | 1700000 | 0.6 |
+| car | 5000000 | 1.2 |
+
+#+begin_src yaml
+- {type: flame3d, props: {kind: wood, watts: 15000, radius: 0.06, length: 0.4}}
+#+end_src
+
+** 2. Say what burns
+:PROPERTIES:
+:CUSTOM_ID: guide-fire-material
+:END:
+=material: rubber= instead of =kind= makes the smoke black, =moisture: 0.6= on =pine= makes it white, =salt: copper= the flames green. Any [[file:../modules/substance/library.org][material]] that has a =burning-heat= will do.
+
+** 3. Wind and sound
+:PROPERTIES:
+:CUSTOM_ID: guide-fire-wind
+:END:
+An =air-flow3d= round the place, and the fire leans. Its =wind-speed= is meant for 10 m up; near the ground it is about half. An =air-sound3d=, and it is heard.
+
+** 4. Let it spread
+:PROPERTIES:
+:CUSTOM_ID: guide-fire-spread
+:END:
+Things that do not burn yet get =lit: false= and =catches: true=, with =growth= and =mass=. Whatever is near enough, long enough, burns. Downwind brands do it over ten metres and more.
+
+#+begin_src yaml
+- {type: flame3d, props: {material: straw, watts: 900000, radius: 0.8, lit: false, catches: true, growth: 40, mass: 40}}
+#+end_src
+
+** 5. Take it inside
+:PROPERTIES:
+:CUSTOM_ID: guide-fire-room
+:END:
+- =materials: {flames: on}= in the level.
+- =layers: true= in the =air-flow3d=, cells no larger than 0.2 m, and walls without gaps. Then its [[file:../modules/air/grid.org][rooms]] are found by themselves.
+- =air-pane3d= in the windows.
+- Decide where air comes from: an open door is the difference between a fire that starves and one that takes the house.
+
+** 6. React to it
+:PROPERTIES:
+:CUSTOM_ID: guide-fire-react
+:END:
+#+begin_src c
+static void
+on_caught (LrgFlameComponent *flame,
+           gpointer           user_data)
+{
+	g_print ("%s burns\n", lrg_entity3d_get_name (lrg_component_get_entity (LRG_COMPONENT (flame))));
+}
+
+static void
+watch (LrgFlameComponent *flame)
+{
+	g_signal_connect (flame, "caught", G_CALLBACK (on_caught), NULL);
+}
+#+end_src
+
+=lrg_flame_component_get_heat()= tells what it gives, =lrg_flame_component_put_out()= ends it. How foul the air is for somebody who breathes it: [[file:../modules/air/layers.org][LrgAirBreath]].
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: guide-fire-cost
+:END:
+The graphics card pays for what is seen, by cells. A camp fire is a few milliseconds a step, a room full of flames 40. Raise =cell= for fires that are far away, and give things that burn alike the same =material=: they share a box. What decides costs next to nothing.
