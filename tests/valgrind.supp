@@ -162,6 +162,22 @@
    obj:???
 }
 
+# Mesa's driver for Intel cards writes the shaders that it has compiled to its
+# cache on disk, with the padding of its own structures (allocated by
+# iris_create_shader_variant, on a thread of its own).
+{
+   mesa-iris-disk-cache-padding
+   Memcheck:Cond
+   ...
+   fun:iris_disk_cache_store*
+}
+{
+   mesa-iris-disk-cache-padding-value8
+   Memcheck:Value8
+   ...
+   fun:iris_disk_cache_store*
+}
+
 # GJS (the Gjs scripting backend) caches function argument tables for
 # every introspected method it defines; they live as long as the JS
 # runtime, which GJS does not tear down before exit.
