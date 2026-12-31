@@ -469,6 +469,36 @@ test_well (void)
 	}
 }
 
+/* The water of a hose cools its steel; beside it, it does not. */
+static void
+test_hose (void)
+{
+	guint i;
+
+	for (i = 0; i < 2u; i++)
+	{
+		g_autofree gchar     *nodes = g_strdup_printf ("  - name: Well\n    transform: {location: [0, 1.4, 0]}\n    components:\n      - {type: blowout3d, props: {lit: true}}\n"
+		                                               "  - name: Hose\n    transform: {location: [%s, 1, 8]}\n    components:\n      - {type: sprayer3d, props: {preset: hose, rate: 15, left: -1, speed: 40, spread: 1, on: true}}\n", i == 0 ? "0" : "5");
+		g_autoptr(LrgWorld3D) world = load ("", nodes);
+		LrgBlowoutComponent  *well = part (world, "Well", LRG_TYPE_BLOWOUT_COMPONENT);
+		LrgBlowoutState       state;
+
+		lrg_blowout_component_get_state (well, &state);
+		state.kelvin = 1000.0;
+		lrg_blowout_component_set_state (well, &state);
+		run (world, 15.0);
+		lrg_blowout_component_get_state (well, &state);
+		g_test_message ("%s: %.0f K after 15 s", i == 0 ? "on it" : "beside it", state.kelvin);
+		/* water does not put it out */
+		g_assert_true (state.lit);
+		g_assert_cmpfloat (state.water, ==, 0.0);
+		if (i == 0)
+			g_assert_cmpfloat (state.kelvin, <, 600.0);
+		else
+			g_assert_cmpfloat (state.kelvin, >, 950.0);
+	}
+}
+
 /* Its oil runs into the flood of the level: as much as falls. */
 static void
 test_oil_falls (void)
@@ -575,6 +605,7 @@ main (int   argc,
 	g_test_add_func ("/explosives/smoke", test_smoke);
 	g_test_add_func ("/explosives/blowout", test_blowout);
 	g_test_add_func ("/explosives/well", test_well);
+	g_test_add_func ("/explosives/hose", test_hose);
 	g_test_add_func ("/explosives/oil-falls", test_oil_falls);
 	g_test_add_func ("/explosives/state", test_state);
 	return g_test_run ();

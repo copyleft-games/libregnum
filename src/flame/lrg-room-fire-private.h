@@ -37,6 +37,12 @@ G_GNUC_INTERNAL gdouble  _lrg_room_fire_burn     (LrgAirFlow   *flow,
 /* Without burning: the share there would be flames for */
 G_GNUC_INTERNAL gdouble  _lrg_room_fire_ask      (LrgAirFlow   *flow,
                                                   const gfloat *at);
+/* Puts @kg of something into the room in front of @at.  FALSE in the open. */
+G_GNUC_INTERNAL gboolean _lrg_room_fire_release  (LrgAirFlow   *flow,
+                                                  const gfloat *at,
+                                                  LrgAirSpecies what,
+                                                  gdouble       kg,
+                                                  gdouble       kelvin);
 /* W/m2 that the hot smoke over @at shines down on it */
 G_GNUC_INTERNAL gdouble  _lrg_room_fire_get_flux (LrgAirFlow   *flow,
                                                   const gfloat *at);

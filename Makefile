@@ -797,6 +797,8 @@ PUBLIC_HEADERS := \
 	src/explosive/lrg-smoke-component.h \
 	src/explosive/lrg-grenade-component.h \
 	src/explosive/lrg-blowout-component.h \
+	src/explosive/lrg-quench.h \
+	src/explosive/lrg-sprayer-component.h \
 	src/flame/lrg-flame-sound.h \
 	src/firearm/lrg-cartridge.h \
 	src/firearm/lrg-trajectory.h \
@@ -2275,6 +2277,8 @@ SOURCES := \
 	src/explosive/lrg-casing-level.c \
 	src/explosive/lrg-grenade-component.c \
 	src/explosive/lrg-blowout-component.c \
+	src/explosive/lrg-quench.c \
+	src/explosive/lrg-sprayer-component.c \
 	src/flame/lrg-flame-sound.c \
 	src/firearm/lrg-cartridge.c \
 	src/firearm/lrg-cartridge-mesh.c \

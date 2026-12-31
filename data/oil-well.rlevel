@@ -98,6 +98,22 @@ nodes:
         transform: {location: [0.1, 0.75, 0]}
         components:
           - {type: air-charge3d, props: {mass: 110, on-ground: true, walls: 0, echo: 0.8}}
+  - name: Cannon0
+    transform: {location: [10.5, 0.70, 7.0], rotation: [0, 0.9828, 0]}
+    visual: {kind: mesh_asset, asset: explosives/water-cannon.mesh.yaml, material: explosives/valve-red.rmat}
+    children:
+      - name: Nozzle0
+        transform: {location: [0, 0.0, -0.58], rotation: [0.16, 0, 0]}
+        components:
+          - {type: sprayer3d, props: {preset: hose, rate: 10, left: -1, speed: 24, reach: 22, spread: 1.6, on: false}}
+  - name: Cannon1
+    transform: {location: [7.5, 0.70, -10.5], rotation: [0, 2.5213, 0]}
+    visual: {kind: mesh_asset, asset: explosives/water-cannon.mesh.yaml, material: explosives/valve-red.rmat}
+    children:
+      - name: Nozzle1
+        transform: {location: [0, 0.0, -0.58], rotation: [0.16, 0, 0]}
+        components:
+          - {type: sprayer3d, props: {preset: hose, rate: 10, left: -1, speed: 24, reach: 22, spread: 1.6, on: false}}
   - name: SmallCharge
     transform: {location: [-4.5, 0.35, 1.5]}
     components:

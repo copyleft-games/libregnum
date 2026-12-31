@@ -808,6 +808,8 @@
 #include "explosive/lrg-smoke-component.h"
 #include "explosive/lrg-grenade-component.h"
 #include "explosive/lrg-blowout-component.h"
+#include "explosive/lrg-quench.h"
+#include "explosive/lrg-sprayer-component.h"
 #include "flame/lrg-flame-sound.h"
 #include "firearm/lrg-cartridge.h"
 #include "firearm/lrg-trajectory.h"

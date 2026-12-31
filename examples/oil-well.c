@@ -104,6 +104,21 @@ ask (Well        *well,
 	(void) lrg_snuff_blast (&fire, kg, far, LRG_BLAST_BURST_GROUND, out);
 }
 
+/* Two water cannons on the steel, or none: nobody stands there when it goes off. */
+static void
+set_hoses (ExampleDrive *drive,
+           gboolean      on)
+{
+	guint i;
+
+	for (i = 0; i < 2u; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("Nozzle%u", i);
+
+		g_object_set (lrg_entity3d_get_component (lrg_world3d_find_by_name (drive->world, name), LRG_TYPE_SPRAYER_COMPONENT), "on", on, NULL);
+	}
+}
+
 static void
 step_well (ExampleDrive *drive)
 {
@@ -121,7 +136,7 @@ step_well (ExampleDrive *drive)
 		state.kelvin = 1180.0;
 		state.out += 160.0;
 		lrg_blowout_component_set_state (well->well, &state);
-		lrg_blowout_component_cool (well->well, 14.0);
+		set_hoses (drive, TRUE);
 		well->later = TRUE;
 	}
 	if (well->went[0] == 0 && time >= SMALL)
@@ -157,6 +172,7 @@ step_well (ExampleDrive *drive)
 		(void) lrg_air_charge_component_detonate (well->big, 0.0);
 		lrg_entity3d_set_visible (well->barrow, FALSE);
 		well->went[1] = 1;
+		set_hoses (drive, FALSE);
 		well->bang = drive->clock;
 	}
 	drive->slow = well->went[1] != 0 && drive->clock < well->bang + 0.55 ? SLOW : 1.0f;

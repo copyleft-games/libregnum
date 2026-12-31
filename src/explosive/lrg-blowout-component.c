@@ -58,6 +58,7 @@ struct _LrgBlowoutComponent
 	gfloat          loudness;
 	gfloat          brightness;
 	gfloat          shine;
+	gdouble         wet;         /* kg of water since the last step */
 	gdouble         pool;        /* kg of oil that lie round it and may burn */
 	guint32         steps;
 	guint           round;
@@ -384,6 +385,28 @@ give_gas (LrgBlowoutComponent *self,
 	}
 }
 
+void
+_lrg_blowout_component_wet (LrgBlowoutComponent *self,
+                            gdouble              kg)
+{
+	self->wet += kg;
+}
+
+/* With the water of hoses besides that which the game says */
+static gboolean
+step_core (LrgBlowoutComponent *self,
+           gdouble              dt)
+{
+	const gdouble said = self->state.water;
+	gboolean      again;
+
+	self->state.water += self->wet / dt;
+	self->wet = 0.0;
+	again = lrg_blowout_step (&self->state, &self->spec, dt);
+	self->state.water = said;
+	return again;
+}
+
 static void
 lrg_blowout_component_fixed_update (LrgComponent *component,
                                     gfloat        step)
@@ -398,6 +421,7 @@ lrg_blowout_component_fixed_update (LrgComponent *component,
 	LrgBlowoutJet                  jet;
 	LrgAirSample                   sample;
 	gfloat                         m[16], over[3], wind[3] = { 0.0f, 0.0f, 0.0f };
+	gboolean                       again;
 
 	if (world == NULL || entity == NULL)
 		return;
@@ -417,7 +441,8 @@ lrg_blowout_component_fixed_update (LrgComponent *component,
 	if (flow != NULL && _lrg_air_flow_sample_coarse (flow, over, &sample))
 		memcpy (wind, sample.velocity, sizeof wind);
 	self->steps++;
-	if (lrg_blowout_step (&self->state, &self->spec, (gdouble) step))
+	again = step_core (self, (gdouble) step);
+	if (again)
 	{
 		g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_LIT]);
 		g_signal_emit (self, signals[SIGNAL_CAUGHT], 0, TRUE);

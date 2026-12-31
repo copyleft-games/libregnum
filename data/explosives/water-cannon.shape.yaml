@@ -1,0 +1,20 @@
+# water-cannon.shape.yaml - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A nozzle on three legs that looks along -Z; the origin is its joint.
+version: 1
+shape:
+  type: union
+  smooth: 0.0015
+  children:
+    - {type: cone, radius: 0.050, radius2: 0.030, height: 0.50, round: 0.004, location: [0, 0, -0.30], rotation: [-1.5708, 0, 0]}
+    - {type: torus, radius: 0.036, radius2: 0.010, location: [0, 0, -0.55], rotation: [1.5708, 0, 0]}
+    - {type: sphere, radius: 0.085}
+    - {type: capsule, from: [0, 0, 0.05], to: [0, -0.10, 0.34], radius: 0.048}
+    - {type: capsule, from: [0, -0.10, 0.34], to: [0.10, -0.62, 0.95], radius: 0.046}
+    - {type: capsule, from: [0.10, -0.62, 0.95], to: [0.5, -0.64, 3.2], radius: 0.046}
+    - {type: capsule, from: [0, -0.05, -0.02], to: [0.34, -0.66, -0.34], radius: 0.020}
+    - {type: capsule, from: [0, -0.05, -0.02], to: [-0.34, -0.66, -0.34], radius: 0.020}
+    - {type: capsule, from: [0, -0.05, 0.02], to: [0, -0.66, 0.42], radius: 0.020}

@@ -105,6 +105,10 @@ def props() -> None:
           "    - {type: capsule, from: [-0.36, 0.015, 0.24], to: [-0.36, 0.015, -0.24], radius: 0.014}\n    - {type: capsule, from: [0.62, 0.20, 0.09], to: [0.62, 0.20, -0.09], radius: 0.014}\n"
           "    - {type: capsule, from: [0.30, 0.27, 0.12], to: [0.40, 0.46, 0.14], radius: 0.011}\n    - {type: capsule, from: [0.30, 0.27, -0.12], to: [0.40, 0.46, -0.14], radius: 0.011}\n")
     shape("barrow-wheel", "Its wheel.", 0.006, "    - {type: torus, radius: 0.150, radius2: 0.046}\n    - {type: cylinder, radius: 0.125, height: 0.020, round: 0.006}\n    - {type: cylinder, radius: 0.030, height: 0.13, round: 0.006}\n")
+    shape("water-cannon", "A nozzle on three legs that looks along -Z; the origin is its joint.", 0.007,
+          "    - {type: cone, radius: 0.050, radius2: 0.030, height: 0.50, round: 0.004, location: [0, 0, -0.30], rotation: [-1.5708, 0, 0]}\n    - {type: torus, radius: 0.036, radius2: 0.010, location: [0, 0, -0.55], rotation: [1.5708, 0, 0]}\n"
+          "    - {type: sphere, radius: 0.085}\n    - {type: capsule, from: [0, 0, 0.05], to: [0, -0.10, 0.34], radius: 0.048}\n    - {type: capsule, from: [0, -0.10, 0.34], to: [0.10, -0.62, 0.95], radius: 0.046}\n    - {type: capsule, from: [0.10, -0.62, 0.95], to: [0.5, -0.64, 3.2], radius: 0.046}\n"
+          "    - {type: capsule, from: [0, -0.05, -0.02], to: [0.34, -0.66, -0.34], radius: 0.020}\n    - {type: capsule, from: [0, -0.05, -0.02], to: [-0.34, -0.66, -0.34], radius: 0.020}\n    - {type: capsule, from: [0, -0.05, 0.02], to: [0, -0.66, 0.42], radius: 0.020}\n")
     boards: str = ""
     for i in range(4):
         y: float = -0.0975 + 0.065 * i
@@ -232,6 +236,13 @@ nodes:
         out += (f"      - name: Box{i}\n        transform: {{location: [{x}, {y}, {z}], rotation: [0, {t}, {-0.06 if i < 2 else -0.05}]}}\n"
                 "        visual: {kind: mesh_asset, asset: explosives/crate.mesh.yaml, material: explosives/crate-wood.rmat}\n")
     out += "      - name: Charge\n        transform: {location: [0.1, 0.75, 0]}\n        components:\n          - {type: air-charge3d, props: {mass: 110, on-ground: true, walls: 0, echo: 0.8}}\n"
+    for i, (x, z) in enumerate(((10.5, 7.0), (7.5, -10.5))):
+        # it looks along -Z: turned to the well, and up a little for the way that water falls
+        turn: float = math.atan2(x, z)
+        out += (f"  - name: Cannon{i}\n    transform: {{location: [{x}, 0.70, {z}], rotation: [0, {turn:.4f}, 0]}}\n"
+                "    visual: {kind: mesh_asset, asset: explosives/water-cannon.mesh.yaml, material: explosives/valve-red.rmat}\n"
+                f"    children:\n      - name: Nozzle{i}\n        transform: {{location: [0, 0.0, -0.58], rotation: [0.16, 0, 0]}}\n        components:\n"
+                "          - {type: sprayer3d, props: {preset: hose, rate: 10, left: -1, speed: 24, reach: 22, spread: 1.6, on: false}}\n")
     out += "  - name: SmallCharge\n    transform: {location: [-4.5, 0.35, 1.5]}\n    components:\n      - {type: air-charge3d, props: {mass: 6, on-ground: true, walls: 0, echo: 0.8}}\n"
     return level("oil-well", "A well that blows out, burns, and is blown out, for examples/oil-well.c.", env, out)
 

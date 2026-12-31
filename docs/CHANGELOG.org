@@ -25,7 +25,7 @@ The fifth part of [[file:epics/boots-bullets-fire.org][Boots, Bullets and Fire]]
 - *Grenades* ([[file:modules/explosive/grenades.org][page]]): =grenade3d= with fragments, smoke, flash, thermite or burning liquid; prefabs in =data/explosives/=. =casing= of an =air-charge3d=: its pieces do what bullets do (part =fragments=).
 - *Smoke* ([[file:modules/explosive/smoke.org][page]]): =smoke3d=; bullets leave threads in smoke, blasts tear it apart; thick smoke shades itself.
 - *Wells* ([[file:modules/explosive/blowout.org][page]]): =blowout3d=, oil and gas that shoot out of a pipe, burn, rain down, and light again by their hot steel.
-- *Fire fighting* ([[file:modules/explosive/firefighting.org][page]]).
+- *Fire fighting* ([[file:modules/explosive/firefighting.org][page]]): =sprayer3d= with water, powder, foam, carbon dioxide or sand, as a hose or a bottle; =lrg_flame_component_cover()= for a lid. Water makes burning fat and oil worse, embers light again, carbon dioxide takes the air of a room.
 - =LrgFlameFuel= has a new member =mist=, =LrgFlameState= has =out_middle=: code that fills them in by hand has to be compiled anew.
 
 ** 0.54.0

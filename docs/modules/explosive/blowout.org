@@ -37,7 +37,7 @@
 | =brightness=, =shine=, =loudness= | 1 | | flames, their light on the level (0.1 by day), its roar |
 
 - =lrg_blowout_component_light()=, =lrg_blowout_component_put_out()=; signals =caught= (with whether its own steel lit it) and =went-out=.
-- =lrg_blowout_component_cool()=: kg/s of water on its steel.
+- =lrg_blowout_component_cool()=: kg/s of water on its steel, besides that of every [[file:firefighting.org][sprayer3d]] that hits it.
 - =lrg_blowout_component_get_state()=, =lrg_blowout_component_set_state()=: for a well that has burnt for hours when the game begins. =lrg_blowout_component_get_spec()= is the well as numbers.
 
 ** What happens
