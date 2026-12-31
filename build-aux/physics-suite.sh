@@ -218,6 +218,12 @@ test-stride /stride/flat
 test-footstep /footstep/blow
 test-footstep /footstep/wild
 test-effort /effort/published
+test-cartridge /cartridge/published
+test-cartridge /cartridge/barrels
+test-trajectory /trajectory/table
+test-trajectory /trajectory/wind
+test-action /action/pistol
+test-barrel /barrel/heat
 test-tire /tire/published
 test-tire-air /tire-air/warm
 test-tire-air /tire-air/hole

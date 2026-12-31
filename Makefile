@@ -782,6 +782,10 @@ PUBLIC_HEADERS := \
 	src/foot/lrg-footstep-sound.h \
 	src/foot/lrg-effort.h \
 	src/foot/lrg-walker-component.h \
+	src/firearm/lrg-cartridge.h \
+	src/firearm/lrg-trajectory.h \
+	src/firearm/lrg-action.h \
+	src/firearm/lrg-barrel.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
 	src/automotive/lrg-gauge-component.h \
@@ -2225,6 +2229,10 @@ SOURCES := \
 	src/foot/lrg-effort.c \
 	src/foot/lrg-walker-component.c \
 	src/foot/lrg-sole-marks.c \
+	src/firearm/lrg-cartridge.c \
+	src/firearm/lrg-trajectory.c \
+	src/firearm/lrg-action.c \
+	src/firearm/lrg-barrel.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \
 	src/automotive/lrg-gauge-component.c \
@@ -4463,6 +4471,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/machine/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/automotive/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/foot/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/firearm/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/soft/*.h)) \

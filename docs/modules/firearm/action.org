@@ -1,0 +1,105 @@
+#+title: Slides, bolts and jams
+#+description: LrgAction: the moving parts of a gun as masses and springs, what jams them, and how hands put it right
+#+authors: Zach Podbielniak
+#+categories: libregnum firearm
+#+created: 2026-12-31T02:00:00-05:00
+#+updated: 2026-12-31T02:00:00-05:00
+#+version: 0.52
+
+* Slides, bolts and jams
+:PROPERTIES:
+:CUSTOM_ID: firearm-action
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Firearms]]* > Actions
+#+end_quote
+
+One mass on a spring that a shot throws back. On its way it pulls the case out, throws it away, cocks the hammer and gets behind the next cartridge; the spring brings it back with that. When there is too little force or energy for one of these it stops, and where it stops is the jam. Nothing here is a chance.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: firearm-action-start
+:END:
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+int
+main (void)
+{
+	g_autoptr(LrgCartridge) cartridge = NULL;
+	g_autoptr(LrgAction)    pistol = NULL;
+	LrgCartridgeSpec        round;
+	LrgActionSpec           parts;
+	LrgActionReading        now;
+	guint                   shots = 0;
+	guint                   i;
+
+	lrg_cartridge_spec_init (&round, LRG_CARTRIDGE_KIND_45_ACP);
+	cartridge = lrg_cartridge_new (&round, NULL);
+	lrg_action_spec_init (&parts, LRG_ACTION_KIND_RECOIL);
+	pistol = lrg_action_new (&parts, cartridge, NULL);
+	lrg_action_do (pistol, LRG_ACTION_HAND_RACK);
+	for (i = 0; i < 60 * 5; i++)
+	{
+		/* a finger that pulls four times a second */
+		lrg_action_set_trigger (pistol, i > 60 && i % 15 < 7);
+		if (lrg_action_step (pistol, 1.0 / 60.0) & LRG_ACTION_EVENT_FIRED)
+			shots++;
+	}
+	lrg_action_read (pistol, &now);
+	g_print ("%u shots, and it is held %s\n", shots, now.held_open ? "open" : "closed");
+	return 0;
+}
+#+end_src
+
+** Kinds
+:PROPERTIES:
+:CUSTOM_ID: firearm-action-kinds
+:END:
+| =LrgActionKind= | What drives it |
+|-----------------+----------------|
+| =blowback= | the whole push of the shot, on a heavy bolt |
+| =recoil= | 0.72 of the push on slide and barrel together; the barrel lets go after =locked= |
+| =gas= | the pressure at the =port= on the =piston=, for as long as the bullet is still in the barrel |
+| =bolt=, =pump= | a hand: =LRG_ACTION_HAND_RACK= |
+| =revolver= | the finger turns the drum and cocks |
+
+=lrg_action_read()= tells where slide, barrel, bolt, hammer, trigger, drum, case and cartridge are. A model of the gun is moved by it, so that what is seen is what happens.
+
+** What goes wrong, and why
+:PROPERTIES:
+:CUSTOM_ID: firearm-action-jams
+:END:
+| =LrgActionJam= | Cause | What =lrg_action_get_remedy()= says |
+|----------------+-------+--------------------------|
+| =no-fire= | a dud (strength 0), or a hammer that dirt brakes below what a primer needs | rack |
+| =squib= | a cartridge with next to no powder: the bullet is in the barrel | drop, rack, rod, insert, rack |
+| =stovepipe= | the slide did not get back to the ejector and closes on the case | rack |
+| =feed= | the spring does not push the cartridge up against drag | rack; clean it |
+| =double-feed= | a case sticks in the chamber harder than the extractor holds it | drop, pound or rack, insert, rack |
+| =stuck-case= | the same with an empty magazine | pound |
+| =not-closed= | the last millimetres are missing | push |
+
+A slide that gets back to the ejector and not behind the magazine closes on an empty chamber: that is no jam, only a click.
+
+** How it is just now
+:PROPERTIES:
+:CUSTOM_ID: firearm-action-state
+:END:
+=LrgActionState= is what dirt, heat and wear do to it. [[file:barrel.org][Barrels and dirt]] fills it in; a game may do so itself.
+
+| Field | Clean | |
+|-------+-------+--|
+| =drag= | 0 N | a carbine stops at some 20, a pistol in .45 between 25 and 45 |
+| =sticks= | 25 N | above =holds= of the action the case stays |
+| =spring=, =extractor=, =lips= | 1 | less when they are tired, worn, bent |
+| =primer= | 0.35 J | that it needs |
+
+** Laws, and what is guessed
+:PROPERTIES:
+:CUSTOM_ID: firearm-action-laws
+:END:
+- Weights, ways and springs are those of common guns, as makers of parts sell them.
+- A slide in .45 goes 6.6 m/s; 6 to 7.6 are measured.
+- The forces to strip and to close, the energy of the hammer, how an ejector throws, and how fast cartridges come up are guesses.
+- Steps inside are 50 us, so the size of yours changes nothing. It is an =LrgSimStateful=, 0.02 ms a step while it moves and nothing at rest.
