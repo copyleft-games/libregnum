@@ -36,7 +36,7 @@
 #define MG            (1e6)             /* milligrams in a kilogram */
 #define FARTHEST      (1e6)             /* m from the middle, as for the ground */
 #define MOST          (1e5)             /* kg of TNT */
-#define LEAST         (2e-5)           /* a pistol bullet; the cube root holds down to that */
+#define LEAST         (5e-6)           /* a pistol bullet at a slant; the cube root holds down to that */
 #define WIDEST        (256.0)           /* cells from the middle of a crater to its edge */
 #define OF_ONE        (192u)            /* clods of one blast */
 #define EARTH         (9.80665)         /* m/s2 where the shots were fired */
