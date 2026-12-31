@@ -709,24 +709,23 @@ fume (FlameLevel          *self,
 	FlameFume    out;
 	LrgAirSample air;
 	const gfloat blows = hypotf (wind[0], wind[2]);
-	gfloat       goes, rest = G_MAXFLOAT;
+	gfloat       goes;
 	guint        k;
 
 	memcpy (out.at, box->middle, sizeof out.at);
 	if (flow != NULL && _lrg_air_flow_sample_coarse (flow, out.at, &air) && !air.outside)
 		return;
 	/* as fast as such a plume is where it leaves (McCaffrey 1979) */
-	out.up = (gfloat) (1.1 * pow (MAX (box->now * 1e-3, 0.0), 1.0 / 3.0) * pow (MAX ((gdouble) (box->high[1] - box->low[1]), 0.2), -1.0 / 3.0));
-	/* it leans, and may leave through the side */
-	goes = MAX (box->high[1] - out.at[1], 0.0f) / MAX (out.up, 0.3f);
-	for (k = 0; k < 3; k += 2)
-		if (fabsf (wind[k]) > 0.01f)
-			rest = MIN (rest, ((wind[k] > 0.0f ? box->high[k] : box->low[k]) - out.at[k]) / wind[k]);
-	goes = MIN (goes, MAX (rest, 0.0f));
-	out.at[0] += wind[0] * goes;
-	out.at[1] = MIN (out.at[1] + out.up * goes, box->high[1]);
-	out.at[2] += wind[2] * goes;
-	out.radius = 0.12f * (out.at[1] - box->low[1]) + 0.05f * blows * goes + 0.35f * (gfloat) sqrt (MAX (box->now, 0.0) / 1e6) + 0.08f;
+	out.up = (gfloat) (1.1 * pow (MAX (MAX (box->now, state->out_watts) * 1e-3, 0.0), 1.0 / 3.0) * pow (MAX ((gdouble) (box->high[1] - box->low[1]), 0.2), -1.0 / 3.0));
+	/* where it does leave, and a little within, so that there is no gap */
+	for (k = 0; k < 3; k++)
+	{
+		if (state->smoke > 1e-7)
+			out.at[k] = (gfloat) state->out_middle[k];
+		out.at[k] += 0.14f * ((k == 1 ? box->low[1] : 0.5f * (box->low[k] + box->high[k])) - out.at[k]);
+	}
+	goes = MAX (out.at[1] - box->low[1], 0.0f) / MAX (out.up, 0.3f);
+	out.radius = 0.09f * (out.at[1] - box->low[1]) + 0.05f * blows * goes + 0.15f * (gfloat) sqrt (MAX (box->now, 0.0) / 1e6) + 0.05f;
 	out.smoke = state->smoke;
 	out.watts = MIN (state->out_watts, 0.7 * box->now);
 	memcpy (out.color, box->fuel.smoke_color, sizeof out.color);

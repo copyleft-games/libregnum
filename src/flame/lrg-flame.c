@@ -585,7 +585,7 @@ static const gchar *layers_source =
 	"	float heat = texelFetch (u_g, c, 0).y;\n"
 	"	float light = clamp ((s.x - 500.0) / 900.0, 0.0, 1.5);\n"
 	"	light *= light * light * min (s.w * 100.0, 1.0);\n"
-	"	int l = 8 * c.y;\n"
+	"	int l = 10 * c.y;\n"
 	"	atomicAdd (L[l], uint (clamp (heat, 0.0, 60000.0) * 8.0));\n"
 	/* a small flame in a wind has nothing bright: then it is where it burns */
 	"	uint e = uint (light * 64.0 + min (heat / 200.0, 1.5));\n"
@@ -599,7 +599,9 @@ static const gchar *layers_source =
 	"		if (k != 1 && c[k] == 1) gone += max (-v[k], 0.0);\n"
 	"	}\n"
 	"	float dense = 293.15 / (293.15 + max (s.x, 0.0));\n"
-	"	if (gone > 0.0) { atomicAdd (L[l + 5], uint (gone * s.w * dense * 1.0e5)); atomicAdd (L[l + 6], uint (gone * max (s.x, 0.0) * dense)); }\n"
+	"	uint takes = uint (gone * s.w * dense * 1.0e5);\n"
+	"	if (takes > 0u) { atomicAdd (L[l + 7], takes / 8u * uint (c.x)); atomicAdd (L[l + 8], takes / 8u * uint (c.z)); atomicAdd (L[l + 9], takes / 8u); }\n"
+	"	if (gone > 0.0) { atomicAdd (L[l + 5], takes); atomicAdd (L[l + 6], uint (gone * max (s.x, 0.0) * dense)); }\n"
 	"}\n";
 
 static const gchar *read_source =
@@ -795,7 +797,7 @@ lrg_flame_new (const gfloat   *corner,
 	BUFFER (b, 4u * self->all)
 	BUFFER (m, 16u * self->all)
 	BUFFER (givers, 48u * FLAME_BURNERS)
-	BUFFER (layers, 32u * (gsize) self->n[1])
+	BUFFER (layers, 40u * (gsize) self->n[1])
 	BUFFER (out, 28u * self->total)
 #undef FIELD
 #undef BUFFER
@@ -1259,12 +1261,12 @@ take_layers (LrgFlame *self,
 	const guint32 *l = bytes != NULL ? g_bytes_get_data (bytes, NULL) : NULL;
 	const gdouble  cube = (gdouble) self->h * (gdouble) self->h * (gdouble) self->h;
 	const gdouble  face = (gdouble) self->h * (gdouble) self->h;
-	gdouble        heat = 0.0, light = 0.0, sum[3] = { 0.0, 0.0, 0.0 }, soot = 0.0, warm = 0.0, rises = 0.0, top = 0.0;
+	gdouble        heat = 0.0, light = 0.0, sum[3] = { 0.0, 0.0, 0.0 }, soot = 0.0, warm = 0.0, rises = 0.0, top = 0.0, out[3] = { 0.0, 0.0, 0.0 }, all = 0.0;
 	gint           y, high = 0;
 
-	if (l == NULL || g_bytes_get_size (bytes) < 32u * (gsize) self->n[1])
+	if (l == NULL || g_bytes_get_size (bytes) < 40u * (gsize) self->n[1])
 		return;
-	for (y = 0; y < self->n[1]; y++, l += 8)
+	for (y = 0; y < self->n[1]; y++, l += 10)
 	{
 		heat += 0.125 * l[0];
 		light += l[1];
@@ -1278,6 +1280,10 @@ take_layers (LrgFlame *self,
 		rises += (gdouble) l[6] * y;
 		if (y >= self->n[1] - 2)
 			top += l[6];
+		out[0] += l[7];
+		out[1] += (gdouble) l[9] * y;
+		out[2] += l[8];
+		all += l[9];
 	}
 	self->state.watts = heat * cube * AIR_DENSE * AIR_CP;
 	self->state.height = high * (gdouble) self->h;
@@ -1285,6 +1291,8 @@ take_layers (LrgFlame *self,
 	self->state.out_watts = warm * face * AIR_DENSE * AIR_CP;
 	self->state.out_height = warm > 0.0 ? (rises / warm + 0.5) * (gdouble) self->h : 0.0;
 	self->state.out_top = warm > 0.0 ? top / warm : 0.0;
+	for (y = 0; y < 3 && all > 0.0; y++)
+		self->state.out_middle[y] = (gdouble) self->layers_corner[y] + (out[y] / all + 0.5) * (gdouble) self->h;
 	if (light > 0.0)
 	{
 		self->state.middle[0] = (gdouble) self->layers_corner[0] + (sum[0] / light + 0.5) * (gdouble) self->h;
@@ -1480,7 +1488,7 @@ lrg_flame_step (LrgFlame *self,
 		lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_TRANSFER);
 		/* the box may go on until it is read */
 		memcpy (self->layers_corner, self->corner, sizeof self->corner);
-		self->layers_later = lrg_gpu_buffer_read_later (self->layers, 0, 32u * (gsize) self->n[1]);
+		self->layers_later = lrg_gpu_buffer_read_later (self->layers, 0, 40u * (gsize) self->n[1]);
 	}
 	lrg_gpu_compute_end_timer (self->compute, "flame");
 	if (self->offline)

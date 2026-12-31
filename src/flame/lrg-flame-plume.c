@@ -18,7 +18,7 @@
 #include "../automotive/lrg-smoke-draw-private.h"
 #include "lrg-flame-plume-private.h"
 
-#define MOST     420u
+#define MOST     600u
 #define SOURCES  8u
 #define LASTS    70.0f        /* s */
 #define REACH    900.0f       /* m that it is seen from */
@@ -63,8 +63,8 @@ _lrg_flame_plume_give (LrgFlamePlume   *self,
                        gfloat           dt)
 {
 	const gfloat shade = 0.3f * fume->color[0] + 0.6f * fume->color[1] + 0.1f * fume->color[2];
-	/* a puff a third as long as the plume is wide */
-	const gfloat every = CLAMP (0.7f * fume->radius / MAX (fume->up, 0.5f), 0.05f, 0.6f);
+	/* a puff a sixth as long as the plume is wide */
+	const gfloat every = CLAMP (0.35f * fume->radius / MAX (fume->up, 0.5f), 0.04f, 0.3f);
 	Puff         puff;
 
 	source = MIN (source, SOURCES - 1u);
@@ -80,9 +80,9 @@ _lrg_flame_plume_give (LrgFlamePlume   *self,
 	/* g Q / (pi cp rho T) */
 	puff.flux = (gfloat) (9.81 * MAX (fume->watts, 0.0) / (G_PI * 1005.0 * 1.2 * 293.15));
 	puff.smoke = (gfloat) fume->smoke;
-	/* soot is black, mist is white, between them is the grey of wood */
-	puff.dark = shade < 0.5f ? 1.0f - (shade - 0.03f) / 0.47f : -(shade - 0.5f) / 0.36f;
-	puff.dark = CLAMP (puff.dark, -1.0f, 1.0f);
+	/* what is drawn is as light as smoke of tires, 0.86, less 0.95 of @dark; mist is whiter */
+	puff.dark = shade < 0.75f ? (1.0f - shade / 0.86f) / 0.95f : -0.5f * (shade - 0.75f) / 0.25f;
+	puff.dark = CLAMP (puff.dark, -0.5f, 1.0f);
 	puff.seed = 64.0f * luck (self);
 	puff.sway[0] = 2.0f * luck (self) - 1.0f;
 	puff.sway[1] = 2.0f * luck (self) - 1.0f;
@@ -160,13 +160,14 @@ collect_render (LrgComponent  *component,
 	for (i = 0; i < self->puffs->len; i++)
 	{
 		const Puff  *one = &g_array_index (self->puffs, Puff, i);
-		const gfloat in = CLAMP (one->age / 0.5f, 0.0f, 1.0f), out = CLAMP ((LASTS - one->age) / 15.0f, 0.0f, 1.0f);
+		const gfloat in = CLAMP (one->age / 0.15f, 0.0f, 1.0f), out = CLAMP ((LASTS - one->age) / 15.0f, 0.0f, 1.0f);
 		SmokePuff    puff;
 
 		memset (&puff, 0, sizeof puff);
 		memcpy (puff.place, one->at, sizeof puff.place);
 		puff.radius = 1.25f * one->radius;
-		puff.thick = MIN (one->thick, 3.0f) * in * out;
+		/* a puff is thinner beside its middle than there: together as much as the plume has */
+		puff.thick = MIN (1.7f * one->thick, 2.2f) * in * out;
 		puff.dark = one->dark;
 		puff.seed = one->seed + 0.12f * one->age;
 		_lrg_smoke_draw_add (self->draw, &puff);
@@ -196,6 +197,7 @@ _lrg_flame_plume_init (LrgFlamePlume *self)
 {
 	self->puffs = g_array_new (FALSE, FALSE, sizeof (Puff));
 	self->draw = _lrg_smoke_draw_new ();
+	_lrg_smoke_draw_set_lamps (self->draw, 0.12f);
 	self->rng = 0x706c756d65ull;
 }
 
