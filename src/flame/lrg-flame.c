@@ -87,15 +87,15 @@ lrg_flame_fuel_init (LrgFlameFuel *self,
 	/* heat of burning and smoke of each kg: SFPE Handbook, Tewarson's tables, rounded (quoted);
 	 * how much glows is a guess after the look of such fires */
 	static const LrgFlameFuel known[] = {
-		{ 1.30e7, 0.015, 1.0, { 0.0f, 0.0f, 0.0f }, { 0.50f, 0.50f, 0.52f } },
-		{ 1.00e7, 0.060, 0.8, { 0.0f, 0.0f, 0.0f }, { 0.86f, 0.86f, 0.88f } },
-		{ 4.60e7, 0.024, 0.45, { 0.0f, 0.0f, 0.0f }, { 0.20f, 0.20f, 0.20f } },
-		{ 5.00e7, 0.002, 0.25, { 0.0f, 0.0f, 0.0f }, { 0.30f, 0.30f, 0.30f } },
-		{ 2.68e7, 0.001, 0.04, { 0.0f, 0.0f, 0.0f }, { 0.40f, 0.40f, 0.40f } },
-		{ 4.37e7, 0.037, 1.3, { 0.0f, 0.0f, 0.0f }, { 0.10f, 0.10f, 0.10f } },
-		{ 4.27e7, 0.090, 1.6, { 0.0f, 0.0f, 0.0f }, { 0.05f, 0.05f, 0.05f } },
-		{ 3.20e7, 0.170, 1.6, { 0.0f, 0.0f, 0.0f }, { 0.035f, 0.035f, 0.035f } },
-		{ 2.80e7, 0.130, 1.5, { 0.0f, 0.0f, 0.0f }, { 0.06f, 0.06f, 0.06f } },
+		{ 1.30e7, 0.015, 1.0, { 0.0f, 0.0f, 0.0f }, { 0.50f, 0.50f, 0.52f }, 0.0 },
+		{ 1.00e7, 0.060, 0.8, { 0.0f, 0.0f, 0.0f }, { 0.86f, 0.86f, 0.88f }, 0.0 },
+		{ 4.60e7, 0.024, 0.45, { 0.0f, 0.0f, 0.0f }, { 0.20f, 0.20f, 0.20f }, 0.0 },
+		{ 5.00e7, 0.002, 0.25, { 0.0f, 0.0f, 0.0f }, { 0.30f, 0.30f, 0.30f }, 0.0 },
+		{ 2.68e7, 0.001, 0.04, { 0.0f, 0.0f, 0.0f }, { 0.40f, 0.40f, 0.40f }, 0.0 },
+		{ 4.37e7, 0.037, 1.3, { 0.0f, 0.0f, 0.0f }, { 0.10f, 0.10f, 0.10f }, 0.0 },
+		{ 4.27e7, 0.090, 1.6, { 0.0f, 0.0f, 0.0f }, { 0.05f, 0.05f, 0.05f }, 0.0 },
+		{ 3.20e7, 0.170, 1.6, { 0.0f, 0.0f, 0.0f }, { 0.035f, 0.035f, 0.035f }, 0.0 },
+		{ 2.80e7, 0.130, 1.5, { 0.0f, 0.0f, 0.0f }, { 0.06f, 0.06f, 0.06f }, 0.0 },
 	};
 
 	g_return_if_fail (self != NULL);
@@ -343,6 +343,7 @@ static const gchar *react_source =
 	"uniform float u_shines;\n"      /* of the heat, at once */
 	"uniform float u_soot;\n"        /* kg for each kg of air burnt, for good */
 	"uniform float u_glow;\n"
+	"uniform int u_lit;\n"
 	"uniform float u_mixes;\n"
 	"void main () {\n" CELL
 	"	vec4 v = max (texelFetch (u_s, c, 0), vec4 (0.11, 0.0, 0.0, 0.0));\n"
@@ -382,7 +383,7 @@ static const gchar *react_source =
 	"	float dense = 293.15 / (293.15 + s.x);\n"
 	"	float burns = min (s.y, s.z) * (1.0 - exp (-quick * u_dt));\n"
 	/* cold gas does not burn unless something hot is beside it */
-	"	if (hot < 250.0 && u_burners == 0) burns = 0.0;\n"
+	"	if (u_lit == 0 || (hot < 250.0 && (u_burners == 0 || u_lit == 2))) burns = 0.0;\n"
 	"	s.y -= burns; s.z -= burns;\n"
 	"	s.x += burns * u_hottest * (1.0 - u_shines);\n"
 	/* soot comes where there is more fuel than air, glows, and burns off where there is air */
@@ -432,6 +433,7 @@ static const gchar *push_source =
 	"float profile (int y) { return pow (clamp ((float (y) + 0.5) * u_h / 2.0, 0.02, 4.0), 0.16); }\n"
 	"uniform float u_time;\n"
 	"uniform float u_stirs;\n"
+	"uniform float u_heavy;\n"      /* of drops in the unburnt gas, for each part of it */
 	/* The air that comes in is never still.  Without its small eddies a flame stands as one
 	 * smooth column, twice as high as real ones and three times as hot on its axis. */
 	"vec3 stirs (vec3 p) {\n"
@@ -477,8 +479,8 @@ static const gchar *push_source =
 	"		v[k] += u_dt * 0.5 * (here[k] + (ring (b) ? here[k] : swirl (b)[k]));\n"
 	/* what it is lighter than the air round it, by its own weight */
 	"		if (k == 1) {\n"
-	"			float hot = 0.5 * (texelFetch (u_s, c, 0).x + texelFetch (u_s, b, 0).x);\n"
-	"			v.y += u_dt * 9.81 * (1.0 / clamp (hot, 0.11, 1.3) - 1.0);\n"
+	"			vec4 hot = 0.5 * (texelFetch (u_s, c, 0) + texelFetch (u_s, b, 0));\n"
+	"			v.y += u_dt * 9.81 * (1.0 / (clamp (hot.x, 0.11, 1.3) + u_heavy * min (hot.y, 4.0)) - 1.0);\n"
 	"		}\n"
 	"		vec3 p = vec3 (c) + 0.5 - 0.5 * vec3 (AX[k]);\n"
 	"		for (int i = 0; i < u_burners; i++) {\n"
@@ -1015,6 +1017,30 @@ lrg_flame_wake (LrgFlame     *self,
 }
 
 void
+lrg_flame_set_lit (LrgFlame *self,
+                   gboolean  lit)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_FLAME (self));
+	if (lit == !self->unlit)
+		return;
+	self->unlit = !lit;
+	self->spreads = 0.0f;
+	if (!lit || self->fresh)
+		return;
+	/* from the burners on, by what is hot */
+	self->spreads = 2.0f;
+	for (i = 0; i < self->burners->len; i++)
+	{
+		const FlameBurner *one = &g_array_index (self->burners, FlameBurner, i);
+		const gfloat       wide = MAX (one->radius, 1.5f * self->h);
+
+		lrg_flame_push (self, one->point, wide, 1.0f, 1.2 * 1150.0 * 4.0 * (gdouble) (wide * wide * wide) * 900.0);
+	}
+}
+
+void
 lrg_flame_set_offline (LrgFlame *self,
                        gboolean  offline)
 {
@@ -1261,7 +1287,7 @@ pack_burners (LrgFlame *self,
 		to[7] = one->blows ? 1.0f : 0.0f;
 		/* gas as warm as what gives it off: light enough to leave it */
 		to[8] = (gfloat) (one->rate / (AIR_DENSE * volume));
-		to[10] = 250.0f;
+		to[10] = self->unlit ? 5.0f : 250.0f;
 		/* smoke that comes without a fire is luke-warm when it is out of its tin (a guess) */
 		if (!(self->fuel.heat > 0.0))
 		{
@@ -1435,6 +1461,9 @@ step_once (LrgFlame *self,
 	lrg_gpu_program_set_float (self->program[P_REACT], "u_soot", self->fuel.heat > 0.0 ? (gfloat) (self->fuel.smoke * AIR_HEAT / self->fuel.heat) : 0.0f);
 	lrg_gpu_program_set_float (self->program[P_REACT], "u_glow", (gfloat) self->fuel.glow);
 	lrg_gpu_program_set_float (self->program[P_REACT], "u_mixes", mixes);
+	lrg_gpu_program_set_int (self->program[P_REACT], "u_lit", self->unlit ? 0 : self->spreads > 0.0f ? 2 : 1);
+	/* oil and gas together weigh some eight times what the air in their place does */
+	lrg_gpu_program_set_float (self->program[P_PUSH], "u_heavy", self->fuel.mist > 0.0 ? (gfloat) (0.87 * AIR_HEAT / MAX (self->fuel.heat, 1e5)) : 0.0f);
 	lrg_gpu_program_set_float (self->program[P_PUSH], "u_mixes", mixes);
 	run (self, P_REACT);
 
@@ -1536,6 +1565,7 @@ lrg_flame_step (LrgFlame *self,
 	n = pack_burners (self, &bursts);
 	step_once (self, dt, n, bursts, bursts > 0 || self->count < 4u);
 	_lrg_smoke_threads_step (self->threads, self->wind, dt);
+	self->spreads = MAX (self->spreads - dt, 0.0f);
 	self->time += (gdouble) dt;
 	self->count++;
 

@@ -53,6 +53,7 @@ typedef struct
 	gfloat             shine;
 	gdouble            watts;        /* that it is made for */
 	gdouble            now;          /* that is given in this step */
+	gboolean           burning;      /* somebody who gives to it is lit */
 	gdouble            smokes;       /* kg/s of gas without a fire */
 	gdouble            empty;        /* s that nothing was */
 	gfloat             way[3];       /* m in this step */
@@ -197,7 +198,7 @@ is_same_fuel (const LrgFlameFuel *a,
 {
 	guint k;
 
-	if (a->heat != b->heat || a->smoke != b->smoke || a->glow != b->glow)
+	if (a->heat != b->heat || a->smoke != b->smoke || a->glow != b->glow || a->mist != b->mist)
 		return FALSE;
 	for (k = 0; k < 3; k++)
 		if (a->color[k] != b->color[k] || a->smoke_color[k] != b->smoke_color[k])
@@ -323,7 +324,7 @@ make_box (FlameLevel   *self,
 			corner[k] -= off;
 		}
 	}
-	if (smokes)
+	if (smokes || one->span[1] > 0.0f)
 	{
 		/* a cloud is as large as it is told to be, with more of it where the wind goes */
 		static const gfloat usual[3] = { 10.0f, 4.0f, 10.0f };
@@ -331,7 +332,7 @@ make_box (FlameLevel   *self,
 		for (k = 0; k < 3; k++)
 		{
 			size[k] = MAX (one->span[k] > 0.0f ? one->span[k] : usual[k], 0.5f);
-			corner[k] = k == 1 ? low[1] : 0.5f * (low[k] + high[k]) - 0.5f * size[k] + CLAMP (0.35f * wind[k], -0.35f, 0.35f) * size[k];
+			corner[k] = k == 1 ? low[1] : 0.5f * (low[k] + high[k]) - 0.5f * size[k] + (one->blows ? CLAMP (0.04f * wind[k], -0.25f, 0.25f) : CLAMP (0.35f * wind[k], -0.35f, 0.35f)) * size[k];
 		}
 		wide = (gdouble) size[0] / 6.0;
 		height = (gdouble) size[1];
@@ -519,10 +520,11 @@ give_to (FlameBox         *box,
 		/* on the floor of its box, not in it */
 		at[1] = MAX (at[1], box->low[1] + 1.6f * box->cell);
 		memcpy (box->spots[box->fresh_burners], at, sizeof at);
-		(void) lrg_flame_set_burner (box->flame, box->fresh_burners++, at, line ? giver->radius + 0.8f * box->cell : n == 1u ? giver->radius : 0.42f * giver->radius, NULL, (fuel->heat > 0.0 ? giver->watts / fuel->heat : giver->rate) / n);
+		(void) lrg_flame_set_burner (box->flame, box->fresh_burners++, at, line ? giver->radius + 0.8f * box->cell : n == 1u ? giver->radius : 0.42f * giver->radius, giver->blows ? giver->velocity : NULL, (fuel->heat > 0.0 ? giver->watts / fuel->heat : giver->rate) / n);
 	}
 	g_ptr_array_add (box->keys, (gpointer) giver->key);
 	box->now += giver->watts;
+	box->burning = box->burning || !giver->unlit;
 	box->smokes += giver->rate;
 }
 
@@ -835,7 +837,7 @@ crackle (FlameLevel   *self,
 		while (box->next_roar < now + (gdouble) dt)
 		{
 			guint              n;
-			g_autofree gfloat *samples = lrg_flame_sound_make_roar (box->lit > 0.0 ? box->lit : box->now, (gdouble) (box->high[0] - box->low[0]) * 0.4, box->rng + box->roars++, &n);
+			g_autofree gfloat *samples = lrg_flame_sound_make_roar (!box->burning ? 0.04 * box->now : box->lit > 0.0 ? box->lit : box->now, box->burning ? (gdouble) (box->high[0] - box->low[0]) * 0.4 : 0.25, box->rng + box->roars++, &n);
 
 			say (self, box->middle, samples, n, box->loud, box->next_roar);
 			box->next_roar += 0.25;
@@ -1065,6 +1067,7 @@ _lrg_flame_level_step (FlameLevel *self,
 		box->fresh_burners = 0;
 		box->now = 0.0;
 		box->smokes = 0.0;
+		box->burning = FALSE;
 		g_ptr_array_set_size (box->keys, 0);
 	}
 	for (b = 0; b < self->boxes->len; b++)
@@ -1142,6 +1145,8 @@ _lrg_flame_level_step (FlameLevel *self,
 			lrg_flame_set_wind (box->flame, all);
 			box->gust_left = MAX (box->gust_left - dt, -2.0f);
 		}
+		if (box->now > 0.0)
+			lrg_flame_set_lit (box->flame, box->burning || box->is_burst);
 		lrg_flame_step (box->flame, dt);
 		shine (self, box, dt);
 		crackle (self, box, wind, dt);

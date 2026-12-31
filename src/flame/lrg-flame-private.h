@@ -86,6 +86,8 @@ struct _LrgFlame
 	gfloat           wind_was[3];
 	gboolean         fresh;          /* nothing was in it yet */
 	gboolean         offline;
+	gboolean         unlit;
+	gfloat           spreads;        /* s that the flame still runs through what was there */
 
 	LrgGpuTexture3D *v;              /* through the lower faces of each cell, m/s */
 	LrgGpuTexture3D *w;

@@ -18,6 +18,7 @@
 #include "../flame/lrg-open-air.h"
 #include "../flame/lrg-room-fire-private.h"
 #include "../substance/lrg-substance-parts.h"
+#include "lrg-blowout-component-private.h"
 #include "lrg-snuff-private.h"
 
 /* m that the wave had to go to @to, round corners; below 0 when it does not get there */
@@ -82,6 +83,27 @@ _lrg_snuff_level (LrgWorld3D    *world,
 	}
 
 	/* what burns by itself asks for no switch: it is new with them */
+	fires = lrg_world3d_get_components_of_type (world, LRG_TYPE_BLOWOUT_COMPONENT);
+	for (i = 0; i < fires->len; i++)
+	{
+		LrgBlowoutComponent *well = g_ptr_array_index (fires, i);
+		LrgEntity3D         *on = lrg_component_get_entity (LRG_COMPONENT (well));
+		LrgSnuffFire         fire;
+		LrgSnuffing          what;
+		gfloat               there[3];
+		gdouble              away;
+
+		if (on == NULL || lrg_component_get_world3d (LRG_COMPONENT (well)) != world || !_lrg_blowout_component_describe (well, &fire))
+			continue;
+		lrg_entity3d_get_world_position (on, there);
+		away = way_to (field, there);
+		/* hot steel lights it again, but that takes a moment: the flames are gone first */
+		if (away >= 0.0)
+			(void) lrg_snuff_blast (&fire, tnt, away, burst, &what);
+		if (away >= 0.0 && what.out && lrg_blowout_component_put_out (well))
+			n++;
+	}
+	g_clear_pointer (&fires, g_ptr_array_unref);
 	fires = lrg_world3d_get_components_of_type (world, LRG_TYPE_FLAME_COMPONENT);
 	for (i = 0; i < fires->len; i++)
 	{

@@ -96,6 +96,7 @@ static const gchar *march_head =
 	"uniform float cell;\n"
 	"uniform int shades;\n"
 	"uniform float takes;\n"
+	"uniform float mist;\n"        /* that the unburnt gas stops, by what m.y counts */
 	SMOKE_THREADS_GLSL;
 
 static const gchar *march_body =
@@ -160,7 +161,7 @@ static const gchar *march_body =
 	"        vec3 p = eye + rd * t;\n"
 	"        vec3 uvw = (p - boxMin) / boxSize;\n"
 	"        vec4 m = gas(uvw);\n"
-	"        if (m.w < 2e-6 && m.x < 60.0) continue;\n"
+	"        if (m.w < 2e-6 && m.x < 60.0 && m.y * mist < 1e-4) continue;\n"
 	/* finer than the cells: where it is hot the place is moved a little, by what rises */
 	"        if (detail > 0.0 && m.x > 60.0) {\n"
 	"            vec3 q = (p - vec3(0.0, time * 2.2, 0.0)) / cell;\n"
@@ -169,8 +170,8 @@ static const gchar *march_body =
 	"            m = smooth_gas(uvw);\n"
 	"        }\n"
 	/* a cloud curls everywhere, and slower */
-	"        else if (shades > 0 && m.w > 0.0) {\n"
-	"            vec3 q = (p - vec3(0.0, time * 0.25, 0.0)) / cell;\n"
+	"        else if ((shades > 0 && m.w > 0.0) || m.y * mist > 1e-3) {\n"
+	"            vec3 q = (p - vec3(0.0, time * (mist > 0.0 ? 6.0 : 0.25), 0.0)) / cell;\n"
 	"            vec3 off = noise3(q * 0.31) * 1.5 + noise3(q * 0.83 + 7.0) * 0.7 + noise3(q * 2.1 + 19.0) * 0.3;\n"
 	"            uvw += off * cell / boxSize;\n"
 	"            m = smooth_gas(uvw);\n"
@@ -180,7 +181,9 @@ static const gchar *march_body =
 	"        float soft = clamp(min(side.x, min(uvw.y > 0.5 ? side.y : 1e3, side.z)) / (18.0 * cell) - 0.06, 0.0, 1.0) * clamp((len - t) / (0.7 * cell), 0.0, 1.0);\n"
 	"        float kelvin = 293.15 + max(m.x, 0.0);\n"
 	"        float dense = 1.2 * 293.15 / kelvin;\n"
-	"        float sigma = takes * dense * m.w * soft;\n"
+	"        float drops = mist * dense * m.y * soft;\n"
+	"        float sigma = takes * dense * m.w * soft + drops;\n"
+	"        vec3 shade = mix(tint, vec3(0.050, 0.034, 0.020), drops / max(sigma, 1e-6));\n"
 	"        if (threads > 0) sigma *= clear_thread(threads, t, dt);\n"
 	"        float st = exp(-sigma * dt);\n"
 	/* a cell mixes flame and air: the flame in it is hotter than their mean, and where gas
@@ -202,7 +205,7 @@ static const gchar *march_body =
 	/* and by the fire below it */
 	"            vec3 to_fire = fireAt - p;\n"
 	"            float far = dot(to_fire, to_fire);\n"
-	"            l += (1.0 - hot) * tint * (sunColor * (ph * vis) + ambient * sky + fireColor * (0.030 / (far + 0.12)));\n"
+	"            l += (1.0 - hot) * shade * (sunColor * (ph * vis) + ambient * sky + fireColor * (0.030 / (far + 0.12)));\n"
 	"        }\n"
 	"        if (threads > 0) l *= mix(shade_thread(threads, t), 1.0, hot);\n"
 	"        light += left * (1.0 - st) * l;\n"
@@ -505,8 +508,10 @@ lrg_flame_render (LrgFlame      *self,
 	{
 		/* m2 for a kg: soot (Mulholland 2000), and the droplets and dye of smoke that screens (3 to 4: Shettle and Fenn) */
 		const gfloat takes = self->fuel.heat > 0.0 ? 8700.0f : 3500.0f;
+		const gfloat mist = (gfloat) (self->fuel.mist * 3.0e6 / MAX (self->fuel.heat, 1e5));
 
 		set_vec (d->march, "takes", &takes, SHADER_UNIFORM_FLOAT);
+		set_vec (d->march, "mist", &mist, SHADER_UNIFORM_FLOAT);
 	}
 	_lrg_smoke_threads_upload (self->threads, d->march, shift);
 	set_vec (d->march, "jitter", &jitter, SHADER_UNIFORM_FLOAT);

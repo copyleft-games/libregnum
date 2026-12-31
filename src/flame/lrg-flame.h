@@ -68,6 +68,8 @@ typedef struct _LrgFlameFuel LrgFlameFuel;
  * @glow: how much soot glows within the flame, against that of wood: 0 for a blue flame
  * @color: (array fixed-size=3): what salts give to it, linear; 0 for none
  * @smoke_color: (array fixed-size=3): what its smoke scatters, linear
+ * @mist: m2 of light that each kg of the unburnt gas stops: 0 for one that is not seen, 5 to 10
+ *   for oil in fine drops, which is also heavier than air (0.55)
  *
  * A gas that burns.
  *
@@ -80,6 +82,7 @@ struct _LrgFlameFuel
 	gdouble glow;
 	gfloat  color[3];
 	gfloat  smoke_color[3];
+	gdouble mist;
 };
 
 /**
@@ -323,6 +326,20 @@ void lrg_flame_wake (LrgFlame     *self,
                      const gfloat *from,
                      const gfloat *to,
                      gfloat        radius);
+
+/**
+ * lrg_flame_set_lit:
+ * @self: an #LrgFlame
+ * @lit: whether the gas burns
+ *
+ * What comes out of the burners may do so without a flame: gas and oil from a pipe that nobody has
+ * lit yet.  When it is lit, the flame runs from the burners through what is there already.
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_flame_set_lit (LrgFlame *self,
+                        gboolean  lit);
 
 /**
  * lrg_flame_step:

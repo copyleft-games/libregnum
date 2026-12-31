@@ -37,7 +37,11 @@ typedef struct
 	gboolean      own;          /* it has a fuel, not that of its kind */
 	LrgFlameFuel  fuel;
 	gdouble       rate;         /* kg/s of gas, of what smokes without a fire (fuel.heat is 0) */
-	gfloat        span[3];      /* m, how large the box of that is; 0 for 10 x 4 x 10 */
+	gfloat        span[3];      /* m, how large the box of that is; 0 for 10 x 4 x 10. One of a fire
+	                             * that says so has it as well */
+	gfloat        velocity[3];  /* m/s of the gas, when it blows */
+	gboolean      blows;
+	gboolean      unlit;        /* its gas comes out and does not burn */
 } FlameGiver;
 
 /* That of @world, made when there is none and @make */

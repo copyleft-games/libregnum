@@ -793,8 +793,10 @@ PUBLIC_HEADERS := \
 	src/flame/lrg-wisp-component.h \
 	src/explosive/lrg-snuff.h \
 	src/explosive/lrg-casing.h \
+	src/explosive/lrg-blowout.h \
 	src/explosive/lrg-smoke-component.h \
 	src/explosive/lrg-grenade-component.h \
+	src/explosive/lrg-blowout-component.h \
 	src/flame/lrg-flame-sound.h \
 	src/firearm/lrg-cartridge.h \
 	src/firearm/lrg-trajectory.h \
@@ -2267,10 +2269,12 @@ SOURCES := \
 	src/flame/lrg-flame-plume.c \
 	src/explosive/lrg-snuff.c \
 	src/explosive/lrg-casing.c \
+	src/explosive/lrg-blowout.c \
 	src/explosive/lrg-snuff-level.c \
 	src/explosive/lrg-smoke-component.c \
 	src/explosive/lrg-casing-level.c \
 	src/explosive/lrg-grenade-component.c \
+	src/explosive/lrg-blowout-component.c \
 	src/flame/lrg-flame-sound.c \
 	src/firearm/lrg-cartridge.c \
 	src/firearm/lrg-cartridge-mesh.c \
