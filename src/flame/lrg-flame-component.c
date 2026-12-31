@@ -22,6 +22,7 @@
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../air/lrg-air-flow-component-private.h"
+#include "../air/lrg-air-flow-private.h"
 #include "../replay/lrg-replay.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../save/lrg-save-context.h"
@@ -184,6 +185,8 @@ make_fuel (LrgFlameComponent *self)
 	self->own = FALSE;
 	self->own_kind = self->kind;
 	lrg_flame_fuel_init (&self->fuel, self->kind);
+	/* how long its mass lasts goes by what burns: petrol has three times the heat of wood */
+	self->spec.heat = self->fuel.heat;
 	if (self->material != NULL && *self->material != '\0')
 	{
 		substance = lrg_substance_library_get (lrg_substance_library_get_default (), self->material, &error);
@@ -265,6 +268,7 @@ throw_brands (LrgFlameComponent *self,
 	g_autoptr(GPtrArray) all = NULL;
 	const LrgFlameKind   kind = self->own ? self->own_kind : self->kind;
 	gfloat               over[3] = { at[0], at[1] + 3.0f, at[2] }, wind[3] = { 0.0f, 0.0f, 0.0f };
+	LrgAirSample         sample;
 	gdouble              high;
 
 	if (kind != LRG_FLAME_KIND_WOOD || !(self->embers > 0.0f) || !(self->gives > 2e4))
@@ -274,7 +278,7 @@ throw_brands (LrgFlameComponent *self,
 	if (self->owed < 1.0)
 		return;
 	if (flow != NULL)
-		lrg_air_flow_get_velocity (over, wind, flow);
+		(void) (_lrg_air_flow_sample_coarse (flow, over, &sample) && memcpy (wind, sample.velocity, sizeof wind));
 	all = lrg_world3d_get_components_of_type (world, LRG_TYPE_FLAME_COMPONENT);
 	/* about twice as high as the flames, and down with 2.5 m/s, as thin pieces of bark do (guesses) */
 	high = 2.0 * MAX (0.235 * lrg_det_pow (1e-3 * self->gives, 0.4) - 2.04 * (gdouble) self->radius, 0.3);
@@ -490,7 +494,7 @@ live (LrgFlameComponent *self,
 	else if (flow != NULL && lives)
 		self->air = _lrg_room_fire_ask (flow, at);
 	if (want > 0.0 && lrg_substance_part_get_state (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), LRG_FLAME_SYSTEM_AIR_OUTDOORS) == LRG_SUBSTANCE_SWITCH_ON
-	    && !(flow != NULL && _lrg_room_fire_find (flow, at, near, &sample)))
+	    && !(flow != NULL && _lrg_room_fire_find (flow, at, TRUE, near, &sample)))
 		self->air *= breathe (self, world, at, want * self->air, dt);
 	if (lives)
 	{

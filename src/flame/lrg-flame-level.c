@@ -638,7 +638,7 @@ smoke_out (FlameLevel *self,
 	wide = 0.25f + (gfloat) state.out_top * (0.22f * (box->high[0] - box->low[0]) - 0.25f);
 	/* as fast as such a plume is where it leaves (McCaffrey 1979) */
 	up[1] = (gfloat) (state.out_top * 1.1 * pow (MAX (box->now * 1e-3, 0.0), 1.0 / 3.0) * pow (MAX ((gdouble) (box->high[1] - box->low[1]), 0.2), -1.0 / 3.0));
-	lrg_air_smoke_puff (smoke, at, MAX (wide, 0.15f), up, (gfloat) state.smoke * dt, (gfloat) MIN (state.out_watts, 0.7 * box->now) * dt);
+	_lrg_air_smoke_show (smoke, at, MAX (wide, 0.15f), up, (gfloat) state.smoke * dt, (gfloat) MIN (state.out_watts, 0.7 * box->now) * dt, box->fuel.smoke_color);
 }
 
 /* ==========================================================================

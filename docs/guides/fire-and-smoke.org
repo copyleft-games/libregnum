@@ -14,7 +14,7 @@
 *[[file:../index.org][Home]]* > *[[file:../index.org::#guides][Guides]]* > Fire and smoke
 #+end_quote
 
-All of it works in the [[file:../editor/editor-app.org][editor]] as well: add the components to nodes and press play.
+All of it works in the [[file:../editor/editor-app.org][editor]] as well: add the components to nodes and press play. Its [[file:../editor/fire.org][panel Fire]] makes a node burn like a thing, and works out what happens when it is lit.
 
 ** 1. A fire
 :PROPERTIES:

@@ -349,6 +349,7 @@ test_decides (void)
 		GString     *nodes = g_string_new ("  - name: Wind\n    transform: {location: [0, -1, 0]}\n    components:\n"
 		                                   "      - {type: air-flow3d, props: {size-x: 8, size-y: 6, size-z: 8, cell: 0.2, layers: true, wind-speed: 0}}\n");
 		LrgWorld3D  *world;
+		LrgAirFlow  *flow;
 		LrgAirSample air;
 		const gfloat at[3] = { 0.5f, 2.2f, 0.5f };
 
@@ -368,15 +369,20 @@ test_decides (void)
 		}
 		g_string_append (nodes, FIRE ("A", "0", "material: pine, growth: 5, mass: 3") FIRE ("B", "0.7", "material: straw, lit: false, catches: true, growth: 5"));
 		world = load ("materials: {flames: on}\n", nodes->str);
+		/* the second time with the smoke that is seen in detail as well */
+		g_object_set (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Wind"), LRG_TYPE_AIR_FLOW_COMPONENT), "smoke", k == 1, NULL);
 		run (world, 12.0);
 		g_assert_true ((lrg_flame_component_get_flame (flame_of (world, "A")) != NULL) == (k == 1));
 		results[k][0] = lrg_flame_component_get_heat (flame_of (world, "A"), &results[k][1], &results[k][2], &results[k][3]);
-		g_assert_true (lrg_air_flow_sample (lrg_air_flow_component_get_flow (lrg_air_flow_component_find (world)), at, &air));
+		flow = lrg_air_flow_component_get_flow (lrg_air_flow_component_find (world));
+		g_assert_true (lrg_air_flow_sample (flow, at, &air));
+		g_assert_true (lrg_air_layers_get_at (lrg_air_flow_get_layers (flow), air.room, (gdouble) at[1], &air));
 		results[k][4] = (gdouble) air.temperature;
 		g_object_unref (world);
 		g_string_free (nodes, TRUE);
 	}
-	g_test_message ("%.1f and %.1f kW, %.2f and %.2f K", 1e-3 * results[0][0], 1e-3 * results[1][0], results[0][4], results[1][4]);
+	for (i = 0; i < 5; i++)
+		g_test_message ("%u: %.17g and %.17g", i, results[0][i], results[1][i]);
 	g_assert_cmpfloat (results[0][4], >, 310.0);
 	g_assert_cmpmem (results[0], sizeof results[0], results[1], sizeof results[1]);
 }

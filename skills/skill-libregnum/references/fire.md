@@ -26,4 +26,14 @@ nodes:
 - A closed room starves its fire; an open door feeds it to a flashover. `layers: true` is needed for both.
 - Outdoors air never runs out unless `air-outdoors: on`.
 - Never name the node with the `air-flow3d` "Air" in a level that an example plays: mute films remove it.
-- Docs: `docs/modules/flame/`, `docs/guides/fire-and-smoke.org`.
+- In the editor (panel Fire): make things burn, and see what follows without playing the level:
+
+```bash
+lrgeditorctl fire give armchair --node Chair   # candle torch log dustbin armchair sofa car
+lrgeditorctl fire info Chair                   # flame height, what lights it and how fast, how long it lasts
+lrgeditorctl fire run Sofa seconds=300 --wait  # timeline: caught, starved, panes, rooms, flashover or why not
+lrgeditorctl fire problems                     # fix these first
+```
+
+- `fire run` steps a copy with fires, air, panes, bodies and walls only: no scripts, no people. Over MCP: `fire_run`, then `job_status`.
+- Docs: `docs/editor/fire.org`, `docs/modules/flame/`, `docs/guides/fire-and-smoke.org`.

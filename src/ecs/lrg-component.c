@@ -301,19 +301,20 @@ _lrg_component_get_owner_unchecked (LrgComponent *self)
     return priv->owner;
 }
 
-/* Another number whenever a component or an entity is switched on or off. */
+/* Another number whenever a component or an entity is switched on or off,
+ * on whatever thread its world lives. */
 static guint64 switch_revision = 1;
 
 guint64
 _lrg_component_get_switch_revision (void)
 {
-    return switch_revision;
+    return __atomic_load_n (&switch_revision, __ATOMIC_RELAXED);
 }
 
 void
 _lrg_component_note_switch (void)
 {
-    switch_revision++;
+    (void) __atomic_add_fetch (&switch_revision, 1, __ATOMIC_RELAXED);
 }
 
 /*

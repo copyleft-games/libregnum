@@ -22,6 +22,7 @@
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "lrg-air-net-private.h"
+#include "lrg-air-flow-private.h"
 #include "lrg-air-save-private.h"
 #include "../flame/lrg-flame-level-private.h"
 #include "../flame/lrg-room-fire-private.h"
@@ -612,7 +613,7 @@ get_warm (LrgAirPaneComponent *self,
 		for (k = 0; k < 3; k++)
 			at[k] = m[12u + k] + away * m[4u * thin + k];
 		at[1] += 0.3f * size[1];
-		if (lrg_air_flow_sample (flow, at, &air))
+		if (_lrg_air_flow_sample_coarse (flow, at, &air))
 		{
 			kelvin = (gdouble) air.temperature;
 			if (!air.outside && air.room != 0)

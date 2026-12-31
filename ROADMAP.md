@@ -12,6 +12,7 @@ The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (
 - **Burning**: ignition by radiation, growth, starving and burning down, deterministic and saved; brands.
 - **Rooms**: oxygen, flashover, backdraft, panes that crack, flames outside of windows; `LrgOpenAir` outdoors.
 - **Shimmer** over flames, hot barrels and `shimmer3d`. Examples `campfire`, `house-fire`.
+- **Editor**: the panel Fire with a timeline of what happens when something is lit, `fire.*` over IPC, CLI and MCP.
 - **Remaining**: blasts and fire fighting (0.55); flame tips are longer than Heskestad's; walls and ceilings burn with `fire3d` only.
 
 ### v0.53.0: what a bullet does

@@ -85,7 +85,9 @@ step_house (ExampleDrive *drive)
 		house->flashover = drive->time;
 	/* the lamps of a room do not live long at 200 C */
 	for (i = 0; i < 3 && good; i++)
-		good = house->flow != NULL && lrg_air_flow_sample (house->flow, places[i], &sample[i]);
+		good = house->flow != NULL && lrg_air_flow_sample (house->flow, places[i], &sample[i]) && lrg_air_flow_get_layers (house->flow) != NULL
+		       /* the room itself, and not the smoke that is only seen */
+		       && lrg_air_layers_get_at (lrg_air_flow_get_layers (house->flow), sample[i].room, (gdouble) places[i][1], &sample[i]);
 	if (!good)
 		return;
 	house->ceiling = sample[0].temperature - 273.15f;

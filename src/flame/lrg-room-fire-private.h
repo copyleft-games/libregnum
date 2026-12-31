@@ -20,9 +20,11 @@ G_BEGIN_DECLS
 #define BURNING_CELL_WATTS (0.25 * 0.25 * WATTS_FOR_M2)
 
 /* The air in front of @at: that at the place itself or beside it, for what lies in a wall.
- * FALSE for the open air. */
+ * FALSE for the open air.  @coarse: as it is without the detailed smoke of the level, for what
+ * decides something. */
 G_GNUC_INTERNAL gboolean _lrg_room_fire_find     (LrgAirFlow   *flow,
                                                   const gfloat *at,
+                                                  gboolean      coarse,
                                                   gfloat       *out_near,
                                                   LrgAirSample *out_air);
 /* Burns @joules at @at with the air there; what finds no oxygen stays as gas in the room when

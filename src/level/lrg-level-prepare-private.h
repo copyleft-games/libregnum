@@ -54,5 +54,14 @@ G_GNUC_INTERNAL gboolean          _lrg_level_instantiate_3d_prepared (LrgLevel  
                                                                       const gchar     *base_dir,
                                                                       LrgLevelPrepare *prepare,
                                                                       GError         **error);
+/* The things of a level in a world of a thread of its own, to work something out while the
+ * program goes on: without its look, navigation and mixer, and nothing that counts for the
+ * whole program is changed.  Files are found by @assets, which nobody else uses meanwhile.
+ * Somebody has started the default engine and noted the folder of the level before. */
+G_GNUC_INTERNAL gboolean          _lrg_level_instantiate_3d_aside    (LrgLevel        *level,
+                                                                      LrgWorld3D      *world,
+                                                                      LrgAssetManager *assets,
+                                                                      const gchar     *base_dir,
+                                                                      GError         **error);
 
 G_END_DECLS

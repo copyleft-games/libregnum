@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "../air/lrg-air-flow-component-private.h"
+#include "../air/lrg-air-flow-private.h"
 #include "../core/lrg-detmath-private.h"
 #include "../replay/lrg-replay.h"
 #include "../replay/lrg-sim-stateful.h"
@@ -230,10 +231,11 @@ lrg_open_air_of (LrgWorld3D *world)
 		{
 			LrgAirFlowComponent *air = _lrg_air_flow_component_seek (&self->flow, &self->flow_wait, world);
 			LrgAirFlow          *flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+			LrgAirSample         sample;
 			const gfloat         at[3] = { (gfloat) self->pockets[0].at[0], (gfloat) self->pockets[0].at[1], (gfloat) self->pockets[0].at[2] };
 
 			if (flow != NULL)
-				lrg_air_flow_get_velocity (at, wind, flow);
+				(void) (_lrg_air_flow_sample_coarse (flow, at, &sample) && memcpy (wind, sample.velocity, sizeof wind));
 			lrg_open_air_step (self, wind, MIN (now - self->time, 1.0));
 		}
 		self->time = now;

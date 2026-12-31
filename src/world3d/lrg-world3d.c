@@ -1440,7 +1440,7 @@ lrg_world3d_init (LrgWorld3D *self)
 	g_autoptr(LrgBoundingBox3D) bounds = NULL;
 
 	self->guid_map = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
-	self->tree_revision = ++tree_revisions;
+	self->tree_revision = __atomic_add_fetch (&tree_revisions, 1, __ATOMIC_RELAXED);
 	self->by_name = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	self->by_path = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	self->by_type = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, (GDestroyNotify) g_ptr_array_unref);
@@ -1563,7 +1563,7 @@ remember (GHashTable  *what,
 void
 _lrg_world3d_tree_changed (LrgWorld3D *self)
 {
-	self->tree_revision = ++tree_revisions;
+	self->tree_revision = __atomic_add_fetch (&tree_revisions, 1, __ATOMIC_RELAXED);
 	if (g_hash_table_size (self->by_name) > 0)
 		g_hash_table_remove_all (self->by_name);
 	if (g_hash_table_size (self->by_path) > 0)

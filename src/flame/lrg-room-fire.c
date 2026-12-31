@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../air/lrg-air-flow-private.h"
 #include "../air/lrg-air-gas.h"
 #include "../air/lrg-air-layers.h"
 #include "lrg-burn.h"
@@ -25,6 +26,7 @@
 gboolean
 _lrg_room_fire_find (LrgAirFlow   *flow,
                      const gfloat *at,
+                     gboolean      coarse,
                      gfloat       *out_near,
                      LrgAirSample *out_air)
 {
@@ -35,7 +37,7 @@ _lrg_room_fire_find (LrgAirFlow   *flow,
 		memcpy (out_near, at, 3u * sizeof *out_near);
 		if (k > 0)
 			out_near[(k - 1u) / 2u] += k & 1u ? 0.6f : -0.6f;
-		if (lrg_air_flow_sample (flow, out_near, out_air) && !out_air->outside && out_air->room != 0)
+		if ((coarse ? _lrg_air_flow_sample_coarse (flow, out_near, out_air) : lrg_air_flow_sample (flow, out_near, out_air)) && !out_air->outside && out_air->room != 0)
 			return TRUE;
 	}
 	return FALSE;
@@ -55,7 +57,7 @@ _lrg_room_fire_burn (LrgAirFlow   *flow,
 	gboolean      rich = FALSE;
 	gdouble       got, rest;
 
-	if (!(joules > 0.0) || !_lrg_room_fire_find (flow, at, near, &air))
+	if (!(joules > 0.0) || !_lrg_room_fire_find (flow, at, gassy, near, &air))
 		return 1.0;
 	gas = lrg_air_flow_get_gas (flow);
 	layers = lrg_air_flow_get_layers (flow);
@@ -95,7 +97,7 @@ _lrg_room_fire_ask (LrgAirFlow   *flow,
 	LrgAirSample air;
 	gfloat       near[3];
 
-	if (!_lrg_room_fire_find (flow, at, near, &air) || !(air.density > 0.0f))
+	if (!_lrg_room_fire_find (flow, at, TRUE, near, &air) || !(air.density > 0.0f))
 		return 1.0;
 	return CLAMP (((gdouble) (air.content[LRG_AIR_OXYGEN] / air.density) - OXYGEN_LAST) / (OXYGEN_ALL - OXYGEN_LAST), 0.0, 1.0);
 }
@@ -110,7 +112,7 @@ _lrg_room_fire_get_flux (LrgAirFlow   *flow,
 	gdouble       sum = 0.0, seen = 1.0;
 	guint         n, i;
 
-	if (!_lrg_room_fire_find (flow, at, near, &air))
+	if (!_lrg_room_fire_find (flow, at, TRUE, near, &air))
 		return 0.0;
 	layers = lrg_air_flow_get_layers (flow);
 	/* a room without layers is as hot everywhere: some 2 m of it are over most things */

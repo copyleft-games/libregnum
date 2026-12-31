@@ -167,3 +167,10 @@ Registered on every server by `src/editor/lrg-editor-server-tools.c` (asset sour
 - `collab.apply {user, guid, revision, prop, value}` (last writer wins; a stale revision or another user's lock is refused); `collab.get {guid, prop}`; `collab.lock|unlock {user, guid}`; `collab.cursor {user, x, y, z}`; `collab.presence {}`.
 - `source.list {}` -> [{id, title, search}]; `source.ls {source, folder?}`; `source.search {source, pattern, limit?=200}`; `source.export {source, path, dest?}`; `source.import {source, path}` -> project-relative asset path; `source.place {source, path}` -> {asset, node, name} (one undo step).
 - Level merge is not an IPC method: `lrgeditor --merge BASE OURS THEIRS` / `lrgeditorctl merge` / MCP `merge_level`.
+
+## Fire (0.54)
+Registered on every server by `src/editor/lrg-editor-fire.c`; full table: `docs/editor/ipc-protocol.org#ipc-fire`. `node` may be the thing that the fire is in, and be left out when it is selected or the only fire.
+- `fire.list {}` -> {in_level: [{node, name, type, material|kind, watts, lit, catches}], things}; `fire.info {node? | material? | kind?, watts?, moisture?, radius?, mass?}` -> flame_height, critical_kw_m2, ignition [{kw_m2, seconds?}], shines [{distance, kw_m2}], lasts?
+- `fire.give {thing, node?}`: candle, torch, log, dustbin, armchair, sofa, car; one undo step.
+- `fire.run {light?, seconds?=180, every?=5}` -> a job; result {fires: [{name, caught?, starved?, burnt_out?, peak_watts, phase}], panes: [{name, broke?}], flashover? | no_flashover (why), rooms, events: [{time, kind, text}], samples: [{time, watts, rooms: [{room, high, low, oxygen}]}]}.
+- `fire.problems {node?}` -> {findings: [{severity, kind, text, node}]}, the worst first.
