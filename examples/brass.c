@@ -52,13 +52,13 @@ static const Part parts[] = {
 	  "Revolver, .357 Magnum", "The finger turns the drum and cocks the hammer" },
 	{ CUT_556, 8.0, 40.0f, 0.13, 0.8, 1, { 0.70f, 1.56f, 1.12f }, { 0.62f, 1.53f, 0.0f }, 28.0f,
 	  "Self-loading rifle, 5.56", "Gas from the barrel drives the bolt; the bolt turns first" },
-	{ BOLT, 8.0, 1.0f, 0.0, 3.0, 2, { 1.40f, 1.66f, 1.40f }, { 0.40f, 1.50f, 0.0f }, 34.0f,
+	{ BOLT, 8.0, 1.0f, 0.0, 3.0, 2, { 1.05f, 1.72f, 1.20f }, { 0.36f, 1.50f, 0.0f }, 34.0f,
 	  "Bolt-action rifle, .308", "Here a hand does the work" },
-	{ PUMP, 8.0, 1.0f, 0.0, 1.6, 4, { 1.70f, 1.62f, 1.45f }, { 0.50f, 1.47f, 0.0f }, 36.0f,
+	{ PUMP, 8.0, 1.0f, 0.0, 1.6, 4, { 1.35f, 1.62f, 1.25f }, { 0.48f, 1.47f, 0.0f }, 36.0f,
 	  "Pump shotgun, 12 gauge", "And here both" },
-	{ WHOLE_50, 9.0, 30.0f, 0.22, 1.0, 1, { 0.95f, 1.62f, 2.30f }, { 0.78f, 1.46f, 0.0f }, 36.0f,
+	{ WHOLE_50, 9.0, 30.0f, 0.22, 1.0, 1, { 1.02f, 1.66f, 1.45f }, { 0.80f, 1.50f, 0.0f }, 38.0f,
 	  "Rifle, .50", "The whole barrel goes back" },
-	{ PISTOL, 7.0, 1.0f, 0.0, 0.4, 7, { 0.95f, 0.16f, 1.75f }, { -0.15f, 0.06f, 0.75f }, 38.0f,
+	{ PISTOL, 8.0, 1.0f, 0.0, 0.4, 7, { 0.10f, 0.17f, 4.70f }, { -0.42f, 0.16f, 2.60f }, 44.0f,
 	  "Brass", "Each case falls, rings and rolls by its own weight" },
 };
 
@@ -259,7 +259,7 @@ main (int   argc,
 {
 	static const ExampleDriveShow show = {
 		"brass", "Seven guns at work: slides, bolts, drums and brass, in slow motion and cut open.",
-		"brass.rlevel", 86.0, sizeof (Brass), open_brass, step_brass, look_brass, write_brass, check_brass
+		"brass.rlevel", 87.0, sizeof (Brass), open_brass, step_brass, look_brass, write_brass, check_brass
 	};
 
 	return example_drive_main (argc, argv, &show);
