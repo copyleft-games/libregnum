@@ -1,0 +1,228 @@
+#+title: Fire Fighting
+#+description: Water, powder, carbon dioxide, foam, sand and blankets on fires, and what makes them worse
+#+authors: Zach Podbielniak
+#+categories: libregnum explosive flame
+#+created: 2026-12-31T16:00:00-05:00
+#+updated: 2026-12-31T16:00:00-05:00
+#+version: 0.55
+
+* Fire Fighting
+:PROPERTIES:
+:CUSTOM_ID: firefighting
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Explosives > Fire fighting
+#+end_quote
+
+A =sprayer3d= is a nozzle: a hand extinguisher, a hose, a shovel. What it throws reaches the fires in its way, and each of them shrinks, goes out, lights again or gets worse by what burns there. All of that is worked out on the processor and is the same on every machine; the spray that one sees changes nothing. Without a sprayer in the level, and without a call of the functions below, every fire burns as before 0.55, to the bit.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: firefighting-start
+:END:
+A bottle of water in front of a wood fire. A rotation is in radians; -Z of the node is where it sprays.
+
+#+begin_src yaml
+nodes:
+  - name: Floor
+    transform: {location: [0, -0.25, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 20, size_y: 0.5, size_z: 20}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [10, 0.25, 10]}]}
+  - name: Fire
+    transform: {location: [0, 0.1, 0]}
+    components:
+      - {type: flame3d, props: {kind: wood, watts: 150000, radius: 0.35}}
+  - name: Nozzle
+    transform: {location: [0, 1.0, 3.0], rotation: [-0.2, 0, 0]}
+    components:
+      - {type: sprayer3d, props: {preset: water, on: true}}
+#+end_src
+
+Hang the node of the nozzle under the hand of whoever holds it, and set =on= while the lever is pressed.
+
+** The nozzle
+:PROPERTIES:
+:CUSTOM_ID: firefighting-sprayer
+:END:
+=sprayer3d= (=LrgSprayerComponent=):
+
+| Property | Default | Range | Unit | |
+|----------+---------+-------+------+-|
+| =preset= | =none= | =none=, =water=, =powder=, =co2=, =foam=, =hose= | | sets all others that nobody has set, in whatever order |
+| =agent= | =water-jet= | =water-jet=, =water-spray=, =powder=, =co2=, =foam=, =sand= | | what comes out |
+| =rate= | 0.2 | 0 to 10000 | kg/s | |
+| =left= | -1 | -1 to 10^6 | kg | what is still in it; less than 0 for without end |
+| =speed= | 10 | 0.5 to 100 | m/s | what is heavy falls the earlier the slower it is |
+| =spread= | 3 | 0 to 60 | degrees | from its middle to its edge |
+| =reach= | 6 | 0.1 to 200 | m | along its way, then it has fallen apart |
+| =loudness= | 1 | 0 to 100 | | of its hiss; an =air-sound3d= lets it be heard |
+| =on= | false | | | an empty one does not go on |
+
+| =preset= | Agent | kg/s | kg | Lasts | =reach= | =spread= |
+|----------+-------+------+----+-------+---------+----------|
+| =water= | =water-jet= | 0.2 | 6 | 30 s | 6 m | 2 |
+| =powder= | =powder= | 0.4 | 6 | 15 s | 5 m | 7 |
+| =co2= | =co2= | 0.3 | 5 | 17 s | 2.5 m | 9 |
+| =foam= | =foam= | 0.25 | 6 | 24 s | 5 m | 4 |
+| =hose= | =water-jet= | 5 | without end | | 28 m | 1.5 |
+
+A hose that fogs is =preset: hose, agent: water-spray, spread: 20, reach: 10=. Sand by the shovel is =agent: sand, rate: 2, speed: 4, reach: 2=.
+
+- Signals: =quenches= with the entity whose last flame went out, or nothing for cells of a =fire3d=; =flares-up= with the entity that gets worse; =empty=.
+- =lrg_sprayer_component_get_landing()= says where its middle ends, for a mark to aim with. It needs one step of the level first, for solid things to be there.
+- =lrg_sprayer_component_new()= makes one of a preset (=lrg_sprayer_preset_get_type()=).
+- It is an =LrgSimStateful= and an =LrgSaveable=.
+
+*** What it reaches
+:PROPERTIES:
+:CUSTOM_ID: firefighting-reach
+:END:
+Water, foam and sand fly a curve, powder and gas go straight on. Its way ends on the first thing that is solid for physics; the body of whoever holds it does not count. A fire gets the share of the cone that it fills, when nothing solid stands between it and the way. Aim at the foot of the flames. Several fires share what there is.
+
+Cells of a [[file:../destruction/fire.org][fire3d]] go out one after the other from where the water lands, each when as much has come for it as it takes; powder and carbon dioxide have all within the cone at once, when there is enough of it. A cell beside others that burn can catch fire again.
+
+** The fire
+:PROPERTIES:
+:CUSTOM_ID: firefighting-fire
+:END:
+=flame3d= has one property for it:
+
+| Property | Default | Values |
+|----------+---------+--------|
+| =fuel-class= | =auto= | =auto=, =solids=, =liquid=, =oil=, =fat=, =gas=, =metal= |
+
+=auto= goes by =kind= or =material=: petrol and alcohol are =liquid=, =tallow= is =fat=, other oil is =oil=, gas and methane are =gas=, all else =solids=. A pan in a kitchen has to be told: =kind: oil, fuel-class: fat=.
+
+| | Water jet | Water spray | Powder | CO2 | Foam | Sand | Blanket |
+|-+-----------+-------------+--------+-----+------+------+---------|
+| =solids= | cools it, for good | cools it, for good | yes; embers light again unless there is enough to glaze them | yes; embers light again after some seconds | for good | for good | for good |
+| =liquid= | *splashes it* | only with very much of it | yes | yes | yes | yes | yes |
+| =oil= | *splashes it* | flares up first, then cools it | yes | yes | yes | yes | yes |
+| =fat= | *throws it out* | *throws it out* | until it has blown away | until it has blown away | yes | yes | yes, for a quarter of an hour |
+| =gas= | with very much of it | with much of it | yes | yes | no | no | yes |
+| =metal= | *burns in it* | *burns in it* | no | no | no | yes | yes |
+
+- What is thrown out burns in the air, up to five times the heat of the fire on top of its own, and comes down as =BurningPuddle= beside it: at most six for each fire, 0.12 kg each, about twenty seconds long.
+- A liquid or gas that went out lights again when more than 10 kW/m2 shine on it from other fires or hot smoke.
+- Something with =catches= that is wet or covered does not catch fire; it dries in some twenty minutes.
+- While flames are gone and embers or hot fat are not, =phase= is =starved=. When nothing is left that lights by itself it is =cold=.
+- Signals of the =flame3d=: =went-out= (with false), and =caught= when it lights again.
+
+By code:
+
+- =lrg_flame_component_quench (flame, agent, kg)=: a bucket, a sprinkler, a wave.
+- =lrg_flame_component_cover (flame, share)=: a blanket or a lid, 0 takes it away.
+- =lrg_flame_component_get_fought (flame, &state)=: how far that has come.
+- =lrg_flame_component_light()= forgets all of it.
+
+** Air
+:PROPERTIES:
+:CUSTOM_ID: firefighting-air
+:END:
+In a room of an [[file:../air/flow.org][air-flow3d]] carbon dioxide stays: it takes the place of the air there, for the fire and for whoever breathes it. 5 kg in a shut room of 22 m3 with a fire of 20 kW: the oxygen goes from 23 to 19 % by weight in 18 s. Embers do not light again in such air. Steam goes into the room as water vapour. In the open carbon dioxide is counted with =air-outdoors=, as an [[file:../flame/rooms.org::#flame-rooms-open][LrgOpenAir]] cloud.
+
+** By hand
+:PROPERTIES:
+:CUSTOM_ID: firefighting-hand
+:END:
+=LrgQuenchState= needs no level.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+int
+main (void)
+{
+	LrgQuenchFire  fire;
+	LrgQuenchState state;
+	LrgQuenching   what;
+	gdouble        seconds = 0.0;
+
+	lrg_quench_fire_init (&fire, LRG_QUENCH_FUEL_SOLIDS, 500e3, 0.8);
+	g_print ("it takes at least %.0f g/s\n", 1e3 * lrg_quench_get_critical (&fire, LRG_QUENCH_AGENT_WATER_JET));
+	lrg_quench_state_init (&state);
+	do
+	{
+		lrg_quench_give (&state, LRG_QUENCH_AGENT_WATER_JET, 0.2 * 0.1);
+		seconds += 0.1;
+	}
+	while (!lrg_quench_step (&state, &fire, 0.1, &what) && seconds < 60.0);
+	g_print ("out after %.0f s, for good: %s\n", seconds, state.dead ? "yes" : "not yet");
+	return seconds < 60.0 ? 0 : 1;
+}
+#+end_src
+
+=lrg_quench_cover()= lays a blanket on it. The types of the enums are =lrg_quench_agent_get_type()=, =lrg_quench_fuel_get_type()= and =lrg_quench_event_get_type()=; =state.event= says what the last step brought. =what= has the share of its heat that it still gives, what the water takes from it, the steam, and what is spilt.
+
+** Laws, and what they were held against
+:PROPERTIES:
+:CUSTOM_ID: firefighting-laws
+:END:
+/Solids and water./ With less than 1.6 g/m2 s on all faces that burn, a pile burns on; over that it takes 0.21 kg/m2 more until it is out. 15 cribs that Bryan and Smith put out in 1945, with 7.03 m2 of faces each (Särdqvist 1999, table 2):
+
+| l/s | Measured | Here |
+|-----+----------+------|
+| 0.0118, 0.0127, 0.0129 | 1040, 1570, 826 s | 2594, 986, 867 s |
+| 0.0135, 0.0144, 0.0144 | 700, 780, 540 s | 636, 454, 454 s |
+| 0.0157, 0.0166, 0.0173 | 336, 456, 318 s | 322, 268, 237 s |
+| 0.0188, 0.0210 | 216, 150 s | 190, 147 s |
+| 0.0250, 0.0250 | 100, 107 s | 104, 104 s |
+| 0.0401, 0.0409 | 46, 49 s | 50, 48 s |
+
+The 0.21 was fitted to that table. The least is that of the table, too; Rasbash 1986 has 1.3 to 3 g/m2 s for wood, and quotes that what else shines on it has to be boiled away besides (2.6 MJ for each kg), which is so here. With 120 kW for each m2 of wood that burns, the least is 13 g/s for a MW.
+
+/Others./
+
+| | Published | Here |
+|-+-----------+------|
+| 30 cm of petrol under spray (Rasbash 1986) | not with less than 130 g/m2 s; 2 to 12 s; a flame lights it again at once | the same least; under 12 s with 180; lights again |
+| Diesel with 267 g/m2 s (Rasbash 1986) | a large upsurge in the first 1 to 2 s, out some seconds later | flares in the first 2 s, out within 10 s |
+| Kerosene, the least that cools it (Rasbash 1986) | 100 to 300 g/m2 s, by the size of drops | 100 |
+| Foam, ICAO level B and C | out within 60 s with 2.5 l/min m2 on 4.5 m2 and with 1.56 on 7.32 m2 | within 60 s |
+| 6 l water, 13A to 21A by maker | 13A out, 34A not | the same |
+| 6 l foam, 21A and 144B to 183B | | 21A and 144B out, 43A and 233B not |
+| 6 kg powder, 233B; 2 kg, 70B | | out; 6 kg do not do 500B, 2 kg not 233B |
+| 5 kg CO2, 70B; 2 kg, 34B | | out; 5 kg do not do 113B, 2 kg not 89B |
+
+The ratings are those on the data card of one maker (2022). Of these only that of water was not used to choose a number: the least rates of powder and carbon dioxide, and how much foam it takes over the ICAO levels, were chosen so that the ratings come out. How a crib of 13A is stacked and how heptane burns is written here from memory of EN 3-7 and the SFPE Handbook, not read there again.
+
+- Rasbash, D. J.: The Extinction of Fire with Plain Water: a Review. Fire Safety Science 1, 1986.
+- Särdqvist, S.: Manuell brandsläckning med vatten. Lund University, report 3106, 1999.
+- McCamy, Shoub and Lee, NBS report 6531: powder on heptane, 17 g/s for a MW with potassium, 46 with sodium bicarbonate; here it is 12, for ABC powder.
+- Water on burning magnesium: the heats of formation, 33 MJ for each kg of water that boils away.
+
+** What is a guess
+:PROPERTIES:
+:CUSTOM_ID: firefighting-guesses
+:END:
+- How much burning liquid water throws out: as much fat as it weighs, 0.3 of that from petrol and oil by a jet, a sixth of it by a spray; half burns in the air; five times its own heat at most. No measurement of it was found.
+- That fat is 60 K over what it lights at, 3 cm deep, and loses 4 kW/m2 under a lid: a quarter of an hour follows.
+- That a third of a jet and four fifths of a spray boil away. On solids that decides the steam only.
+- How fast powder and carbon dioxide mix in and blow away, the 6 s until embers light their gas again, 2 cm of sand, how long foam lasts, how things dry.
+- How loud it is.
+
+** What it does not do
+:PROPERTIES:
+:CUSTOM_ID: firefighting-limits
+:END:
+- No electricity: water on a live appliance neither shocks nor shorts by this. See [[file:../electric/water-and-shock.org][water and shock]].
+- Water that misses is gone: no puddles, no wet floor, no push on bodies.
+- A blanket is a number, no cloth. Foam that lies on a pool is seen only where it lands, for some seconds.
+- Alcohol is a =liquid= like petrol: that it mixes with water and breaks foam down is left out.
+- Spray does not cool the hot smoke under a ceiling.
+- Wind does not bend the jet.
+- Sand is grey.
+- Puddles are new entities. A saved game knows of them only if the game saves entities that it did not load.
+
+** When it does not work
+:PROPERTIES:
+:CUSTOM_ID: firefighting-trouble
+:END:
+| | |
+|-+-|
+| Nothing happens | Is it =on=, and =left= not 0? Does -Z of its node point at the foot of the fire? Rotations in levels are radians |
+| It sprays through walls and floors | They need =physics= with =shapes=; a =body= alone is not solid |
+| It never goes out | =lrg_quench_get_critical()= says what it takes. A MW of wood needs 13 g/s, and twice that to be quick; a wide cone on a small fire wastes the rest |
+| It lights again | Embers after carbon dioxide: go on, or use water. Hot fat: leave the lid on. Another fire beside it: that one first |
+| The pan does not explode | =fuel-class: fat= |
+| A preset does not count | It leaves what was set by hand |

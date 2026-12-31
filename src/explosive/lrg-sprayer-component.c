@@ -36,7 +36,7 @@
 #define PIECES    24u          /* of its way */
 #define MOUTH     (0.03f)      /* m, the radius of what comes out */
 #define BEGINS    (0.12f)      /* m before the nozzle: whoever holds it is not in the way */
-#define DROPS     1400u         /* that are seen at most */
+#define DROPS     1600u         /* that are seen at most */
 
 /* what is seen of it: nothing else knows of these */
 typedef struct
@@ -80,6 +80,7 @@ struct _LrgSprayerComponent
 	gboolean         on;
 	guint            told;     /* which properties somebody set: a preset leaves them */
 	guint            after;    /* steps that it still looks what became of its fires */
+	gdouble          owed;     /* cells of a fire3d that it has had enough for */
 	gchar           *save_id;
 	GWeakRef         flow;     /* LrgAirFlowComponent */
 	guint            flow_wait;
@@ -356,11 +357,12 @@ get_share (LrgSprayerComponent *self,
 	return touch * MIN ((gdouble) (round * round) / (gdouble) (wide * wide), 1.0);
 }
 
+/* How many burn round each point of the way */
 typedef struct
 {
-	const gfloat *at;
-	gfloat        round;
-	guint         n;
+	const Way *way;
+	gfloat     round[PIECES + 1u];
+	guint      n[PIECES + 1u];
 } Cells;
 
 static void
@@ -371,14 +373,44 @@ count_cell (const gdouble *position,
 {
 	Cells       *cells = user_data;
 	const gfloat there[3] = { (gfloat) position[0], (gfloat) position[1], (gfloat) position[2] };
+	guint        i;
 
 	(void) material;
 	(void) fuel_fraction;
-	if (apart (there, cells->at) <= cells->round)
-		cells->n++;
+	for (i = 0; i < cells->way->n; i++)
+		if (apart (there, cells->way->points[i]) <= cells->round[i])
+			cells->n[i]++;
 }
 
-/* What burns cell by cell where it lands.  Returns how many went out. */
+/* The one that burns nearest to a point */
+typedef struct
+{
+	const gdouble *from;
+	gdouble        within;
+	gdouble        far;
+	gdouble        at[3];
+} Nearest;
+
+static void
+find_nearest (const gdouble *position,
+              const gchar   *material,
+              gdouble        fuel_fraction,
+              gpointer       user_data)
+{
+	Nearest      *best = user_data;
+	const gdouble way[3] = { position[0] - best->from[0], position[1] - best->from[1], position[2] - best->from[2] };
+	const gdouble far = sqrt (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+
+	(void) material;
+	(void) fuel_fraction;
+	if (far > best->within || far >= best->far)
+		return;
+	best->far = far;
+	memcpy (best->at, position, sizeof best->at);
+}
+
+/* What burns cell by cell where it lands, or on its way there: where the most of it is.  Returns how
+ * many went out. */
 static guint
 fight_cells (LrgSprayerComponent *self,
              LrgWorld3D          *world,
@@ -388,35 +420,61 @@ fight_cells (LrgSprayerComponent *self,
              gdouble              dt)
 {
 	LrgFireSystem *fires = lrg_fire_component_find (world);
-	const gfloat  *end = way->points[way->n - 1u];
-	const gdouble  at[3] = { (gdouble) end[0], (gdouble) end[1], (gdouble) end[2] };
 	LrgQuenchFire  fire;
 	Cells          cells;
-	gdouble        size, least, cools;
+	gdouble        size, least, takes, at[3];
+	guint          i, k, best = 0, n = 0;
 
 	if (fires == NULL || !(rate > 0.0) || lrg_fire_system_get_burning_count (fires) == 0)
 		return 0;
 	g_object_get (fires, "cell-size", &size, NULL);
-	cells.at = end;
+	memset (&cells, 0, sizeof cells);
+	cells.way = way;
 	/* the cell that it hits, and those beside it that it splashes */
-	cells.round = MAX (MOUTH + slope * way->along[way->n - 1u], (gfloat) size);
-	cells.n = 0;
+	for (i = 0; i < way->n; i++)
+		cells.round[i] = MAX (MOUTH + slope * way->along[i], (gfloat) size);
 	_lrg_fire_system_foreach_burning (fires, count_cell, &cells);
-	if (cells.n == 0)
+	for (i = 1; i < way->n; i++)
+		if (cells.n[i] > cells.n[best])
+			best = i;
+	if (cells.n[best] == 0)
+	{
+		self->owed = 0.0;
 		return 0;
-	lrg_quench_fire_init (&fire, LRG_QUENCH_FUEL_SOLIDS, (gdouble) cells.n * BURNING_CELL_WATTS, 0.0);
+	}
+	for (k = 0; k < 3; k++)
+		at[k] = (gdouble) way->points[best][k];
+	lrg_quench_fire_init (&fire, LRG_QUENCH_FUEL_SOLIDS, (gdouble) cells.n[best] * BURNING_CELL_WATTS, 0.0);
 	least = lrg_quench_get_critical (&fire, self->agent);
-	/* A cell has no memory of how wet it is, so its heat is what goes: from 1200 K to where it goes
-	 * out in the time that a flame3d of that size takes */
+	if (self->agent == LRG_QUENCH_AGENT_POWDER || self->agent == LRG_QUENCH_AGENT_CO2)
+	{
+		/* a cloud has them all at once, as soon as it is thick enough */
+		self->owed += MAX (rate / least - 1.0, 0.0) * dt / 0.7;
+		if (self->owed < 1.0)
+			return 0;
+		self->owed = 0.0;
+		return lrg_fire_system_extinguish (fires, at, (gdouble) cells.round[best], 5000.0);
+	}
+	/* A cell has no memory of how wet it is: so they go out one after the other, from where it lands,
+	 * each when as much has come for it as a flame3d of its size would take. */
 	if (self->agent == LRG_QUENCH_AGENT_SAND)
-		cools = rate / (30.0 * fire.area);
-	else if (self->agent == LRG_QUENCH_AGENT_POWDER || self->agent == LRG_QUENCH_AGENT_CO2)
-		cools = MAX (rate / least - 1.0, 0.0) / 0.7;
+		takes = 30.0;
 	else
-		cools = MAX (rate - least, 0.0) / fire.area / 0.21;
-	if (!(cools > 0.0))
-		return 0;
-	return lrg_fire_system_extinguish (fires, at, (gdouble) cells.round, 1000.0 * MIN (cools, 20.0) * dt);
+		takes = 0.21;
+	self->owed += MAX (rate - least, 0.0) * dt / (takes * fire.area / (gdouble) cells.n[best]);
+	/* what falls where nothing burns is not kept for later */
+	self->owed = MIN (self->owed, 64.0);
+	while (self->owed >= 1.0)
+	{
+		Nearest next = { at, (gdouble) cells.round[best], G_MAXDOUBLE, { 0.0, 0.0, 0.0 } };
+
+		_lrg_fire_system_foreach_burning (fires, find_nearest, &next);
+		if (next.far == G_MAXDOUBLE)
+			break;
+		self->owed -= 1.0;
+		n += lrg_fire_system_extinguish (fires, next.at, 0.0, 5000.0);
+	}
+	return n;
 }
 
 /* Carbon dioxide takes the place of the air there */
@@ -468,11 +526,11 @@ throw_drops (LrgSprayerComponent *self,
 		gfloat radius, grows, falls, drags, thick, dark, stays;
 		guint8 lands;
 	} looks[] = {
-		{ 9u, 0.038f, 0.06f, 9.81f, 0.0f, 2.60f, -0.8f, 0.0f, 0u },     /* a jet */
-		{ 8u, 0.050f, 0.32f, 9.81f, 0.0f, 0.80f, -0.8f, 0.0f, 0u },     /* drops */
-		{ 5u, 0.070f, 0.55f, 0.10f, 1.2f, 1.60f, -0.2f, 2.2f, 1u },     /* powder hangs in the air */
-		{ 5u, 0.060f, 0.40f, 0.60f, 1.6f, 1.20f, -0.9f, 0.7f, 1u },     /* snow of carbon dioxide */
-		{ 7u, 0.050f, 0.08f, 9.81f, 0.0f, 6.00f, -1.0f, 6.0f, 2u },     /* foam lies where it falls */
+		{ 14u, 0.045f, 0.12f, 9.81f, 0.0f, 0.90f, -0.45f, 0.0f, 0u },     /* a jet */
+		{ 14u, 0.075f, 0.55f, 9.81f, 0.0f, 0.30f, -0.45f, 0.0f, 0u },     /* drops */
+		{ 7u, 0.080f, 0.55f, 0.10f, 1.2f, 1.00f, -0.2f, 2.2f, 1u },     /* powder hangs in the air */
+		{ 6u, 0.070f, 0.45f, 0.60f, 1.6f, 0.60f, -0.8f, 0.7f, 1u },     /* snow of carbon dioxide */
+		{ 11u, 0.050f, 0.08f, 9.81f, 0.0f, 3.00f, -0.7f, 6.0f, 2u },     /* foam lies where it falls */
 		{ 8u, 0.045f, 0.10f, 9.81f, 0.0f, 3.00f, 0.45f, 0.0f, 0u },     /* sand */
 		{ 0u, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0u }
 	};
@@ -495,7 +553,7 @@ throw_drops (LrgSprayerComponent *self,
 		{
 			const gfloat ahead = (b[k] - a[k]) / first;
 
-			drop.speed[k] = self->speed * (ahead * (0.94f + 0.12f * luck (self)) + 0.8f * slope * (2.0f * luck (self) - 1.0f));
+			drop.speed[k] = self->speed * (ahead * (0.97f + 0.06f * luck (self)) + 0.7f * slope * (2.0f * luck (self) - 1.0f));
 			drop.at[k] = a[k] + drop.speed[k] * late;
 		}
 		drop.radius = looks[look].radius * large * (0.7f + 0.6f * luck (self));
@@ -526,7 +584,7 @@ throw_steam (LrgSprayerComponent *self,
 	Drop drop;
 
 	/* a kg/s of it is as thick as sixty puffs a second */
-	if ((gdouble) luck (self) > CLAMP (60.0 * steam, 0.05, 0.5) * 60.0 * (gdouble) dt)
+	if ((gdouble) luck (self) > CLAMP (60.0 * steam, 0.05, 0.35) * 60.0 * (gdouble) dt)
 		return;
 	memset (&drop, 0, sizeof drop);
 	drop.at[0] = at[0] + wide * (luck (self) - 0.5f);
@@ -539,8 +597,8 @@ throw_steam (LrgSprayerComponent *self,
 	drop.grows = 0.35f;
 	drop.drags = 0.35f;
 	drop.life = drop.flies = 1.6f + 1.2f * luck (self);
-	drop.thick = 0.9f;
-	drop.dark = -0.9f;
+	drop.thick = 0.16f;
+	drop.dark = -0.3f;
 	drop.seed = 64.0f * luck (self);
 	drop.lands = 1u;
 	add_drop (self, &drop);
@@ -689,7 +747,7 @@ spray (LrgSprayerComponent *self,
 {
 	const gfloat           slope = (gfloat) (lrg_det_sin ((gdouble) self->spread * LRG_DET_PI / 180.0) / lrg_det_cos ((gdouble) self->spread * LRG_DET_PI / 180.0));
 	const guint            holder = holder_of (entity);
-	const gboolean         wets = self->agent <= LRG_QUENCH_AGENT_WATER_SPRAY || self->agent == LRG_QUENCH_AGENT_FOAM;
+	const gboolean         wets = self->agent <= LRG_QUENCH_AGENT_WATER_SPRAY;
 	g_autoptr(GPtrArray)   flames = lrg_world3d_get_components_of_type (world, LRG_TYPE_FLAME_COMPONENT);
 	g_autofree gdouble    *shares = g_new0 (gdouble, flames->len + 1u);
 	gdouble                sum = 0.0, all;
@@ -719,8 +777,10 @@ spray (LrgSprayerComponent *self,
 	{
 		LrgFlameComponent    *flame = g_ptr_array_index (flames, i);
 		const LrgQuenchState *how = _lrg_flame_component_peek_fought (flame);
+		LrgQuenchFire         fire;
+		gdouble               across;
 
-		if (!(shares[i] > 0.0))
+		if (!(shares[i] > 0.0) || !_lrg_flame_component_as_fought (flame, &fire, &across))
 			continue;
 		if (how->event == LRG_QUENCH_EVENT_DOWN)
 			add_news (news, lrg_component_get_entity (LRG_COMPONENT (flame)), SIGNAL_QUENCHES);
@@ -729,7 +789,8 @@ spray (LrgSprayerComponent *self,
 		if (kg > 0.0)
 		{
 			lrg_flame_component_quench (flame, self->agent, shares[i] * all * kg);
-			if (wets && !how->dead && (how->cool < 1.0 || !how->down))
+			/* over burning liquids it is lost in the flames */
+			if (wets && fire.fuel == LRG_QUENCH_FUEL_SOLIDS && !how->dead && (how->cool < 1.0 || !how->down))
 			{
 				gfloat at[3];
 
@@ -846,6 +907,7 @@ save_state (LrgSimStateful *stateful,
 	lrg_state_buffer_write_uint8 (buffer, self->on ? 1u : 0u);
 	lrg_state_buffer_write_uint8 (buffer, (guint8) self->after);
 	lrg_state_buffer_write_double (buffer, self->left);
+	lrg_state_buffer_write_double (buffer, self->owed);
 }
 
 static gboolean
@@ -858,10 +920,11 @@ load_state (LrgSimStateful  *stateful,
 	const guint8         on = lrg_state_buffer_read_uint8 (buffer);
 	const guint8         after = lrg_state_buffer_read_uint8 (buffer);
 	const gdouble        left = lrg_state_buffer_read_double (buffer);
+	const gdouble        owed = lrg_state_buffer_read_double (buffer);
 
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	if (version != STATE_VERSION || on > 1u || after > 3u || !isfinite (left))
+	if (version != STATE_VERSION || on > 1u || after > 3u || !isfinite (left) || !(owed >= 0.0) || owed > 64.0)
 	{
 		g_set_error (error, LRG_REPLAY_ERROR, version == STATE_VERSION ? LRG_REPLAY_ERROR_PARSE : LRG_REPLAY_ERROR_VERSION, "this is no state of a sprayer3d");
 		return FALSE;
@@ -869,6 +932,7 @@ load_state (LrgSimStateful  *stateful,
 	self->on = on != 0;
 	self->after = after;
 	self->left = left;
+	self->owed = owed;
 	return TRUE;
 }
 

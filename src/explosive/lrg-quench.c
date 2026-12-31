@@ -220,8 +220,9 @@ lrg_quench_get_critical (const LrgQuenchFire *fire,
 			return get_least_water (fire) * fire->area;
 		return fire->fuel == LRG_QUENCH_FUEL_METAL || fire->fuel == LRG_QUENCH_FUEL_GAS ? INFINITY : FOAM_LEAST * fire->area;
 	case LRG_QUENCH_AGENT_SAND:
-	case LRG_QUENCH_AGENT_BLANKET:
 		return fire->fuel == LRG_QUENCH_FUEL_GAS ? INFINITY : 0.0;
+	case LRG_QUENCH_AGENT_BLANKET:
+		return 0.0;
 	default:
 		return INFINITY;
 	}
@@ -494,6 +495,8 @@ lrg_quench_step (LrgQuenchState      *self,
 		self->splash = 0.0;
 		self->wild = FALSE;
 		self->event = LRG_QUENCH_EVENT_DOWN;
+		/* whether for good */
+		smoulder (self, &a, shut, 0.0);
 	}
 	return self->down;
 }

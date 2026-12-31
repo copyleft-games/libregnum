@@ -736,6 +736,9 @@ lrg_flame_component_fixed_update (LrgComponent *component,
 	giver.radius = self->radius;
 	giver.most = self->watts;
 	giver.watts = self->gives = live (self, world, m + 12, (gdouble) step);
+	/* what flares up needs a larger box: that for the most that can come of it */
+	if (self->fought && self->gives > 1.5 * self->watts)
+		giver.most = MAX (6.0 * self->watts, self->gives);
 	if (self->chars && self->begun)
 		blacken (self);
 	/* who heard of it may have taken it away */

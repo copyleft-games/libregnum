@@ -220,9 +220,9 @@ test_liquids (void)
 	lrg_quench_fire_init (&fire, LRG_QUENCH_FUEL_LIQUID, 0.54e6 * area, 0.3);
 	g_assert_cmpfloat_with_epsilon (lrg_quench_get_critical (&fire, LRG_QUENCH_AGENT_WATER_SPRAY) / area, 0.130, 0.005);
 	g_assert_cmpfloat (time_out (&fire, LRG_QUENCH_AGENT_WATER_SPRAY, 0.10 * area, 1.0, NULL), ==, 1e9);
+	fire.hottest = 1100.0;
 	t = time_out (&fire, LRG_QUENCH_AGENT_WATER_SPRAY, 0.18 * area, 1.0, &state);
 	g_assert_cmpfloat (t, <, 12.0);
-	fire.hottest = 1100.0;
 	g_assert_cmpint (wait_for (&state, &fire, 60.0), ==, LRG_QUENCH_EVENT_AGAIN);
 	fire.hottest = 0.0;
 	(void) time_out (&fire, LRG_QUENCH_AGENT_CO2, 0.1, 1.0, &state);
@@ -308,6 +308,7 @@ test_worse (void)
 	lrg_quench_fire_init (&fire, LRG_QUENCH_FUEL_GAS, 1e6, 0.1);
 	g_assert_true (isinf (lrg_quench_get_critical (&fire, LRG_QUENCH_AGENT_FOAM)));
 	g_assert_true (isinf (lrg_quench_get_critical (&fire, LRG_QUENCH_AGENT_SAND)));
+	g_assert_cmpfloat (lrg_quench_get_critical (&fire, LRG_QUENCH_AGENT_BLANKET), ==, 0.0);
 	g_assert_cmpfloat (lrg_quench_get_critical (&fire, LRG_QUENCH_AGENT_WATER_JET), >, lrg_quench_get_critical (&fire, LRG_QUENCH_AGENT_WATER_SPRAY));
 	g_assert_cmpfloat (time_out (&fire, LRG_QUENCH_AGENT_POWDER, 0.1, 2.0, NULL), <, 3.0);
 	g_assert_cmpfloat (time_out (&fire, LRG_QUENCH_AGENT_SAND, 2.0, 20.0, NULL), ==, 1e9);
@@ -655,6 +656,54 @@ test_co2 (void)
 	g_object_unref (open);
 }
 
+/* Planks that burn cell by cell: water puts all of them out, a trickle does not. */
+static void
+test_cells (void)
+{
+	static const gchar *const nozzles[] = { "preset: hose, rate: 1.0, spread: 20, on: false", "preset: water, rate: 0.002, on: false", "preset: powder, spread: 20, on: false" };
+	guint                     i;
+
+	for (i = 0; i < G_N_ELEMENTS (nozzles); i++)
+	{
+		g_autofree gchar     *b = g_strdup_printf (NOZZLE, nozzles[i]);
+		g_autofree gchar     *all = g_strconcat (FLOOR, b,
+		                                         "  - name: Crate\n    transform: {location: [0, 0.4, 0]}\n    visual: {kind: primitive, primitive: cube, params: {size_x: 0.8, size_y: 0.8, size_z: 0.8}}\n"
+		                                         "    destructible: {kind: mesh, material: wood, structure: crate}\n"
+		                                         "  - name: Hearth\n    transform: {location: [0, 0.4, 0]}\n    components:\n      - {type: fire3d, props: {lit: false, cell-size: 0.25}}\n", NULL);
+		g_autoptr(LrgWorld3D) world = load ("", all);
+		const gdouble         at[3] = { 0.0, 0.4, 0.0 };
+		LrgFireSystem        *cells;
+		Heard                 heard;
+		guint                 before, after;
+
+		memset (&heard, 0, sizeof heard);
+		run (world, 0.2);
+		cells = lrg_fire_component_find (world);
+		g_assert_nonnull (cells);
+		/* or the crate falls apart before anybody comes */
+		g_object_set (cells, "damage-fraction", 0.0, NULL);
+		(void) lrg_fire_system_ignite (cells, at, 0.6, 1200.0);
+		run (world, 1.0);
+		before = lrg_fire_system_get_burning_count (cells);
+		g_assert_cmpuint (before, >, 4);
+		g_signal_connect (sprayer_of (world), "quenches", G_CALLBACK (on_quenches), &heard);
+		g_object_set (sprayer_of (world), "on", TRUE, NULL);
+		run (world, 3.0);
+		after = lrg_fire_system_get_burning_count (cells);
+		g_test_message ("%s: %u cells burnt, %u still do", nozzles[i], before, after);
+		if (i == 1)
+		{
+			g_assert_cmpuint (after, >=, before / 2u);
+			g_assert_cmpuint (heard.quenched, ==, 0);
+		}
+		else
+		{
+			g_assert_cmpuint (after, ==, 0);
+			g_assert_cmpuint (heard.quenched, >, 0);
+		}
+	}
+}
+
 /* With air that counts outdoors it is missing where carbon dioxide was blown */
 static void
 test_open_air (void)
@@ -934,7 +983,7 @@ test_seen (void)
 
 	if (!ensure_window ())
 		return;
-	for (i = 0; i < G_N_ELEMENTS (nozzles); i++)
+	for (i = 0; i < G_N_ELEMENTS (nozzles) && g_getenv ("LRG_TEST_SHOT") == NULL; i++)
 	{
 		Heard                 heard;
 		g_autoptr(LrgWorld3D) world = fight (i == 4 ? PETROL : WOOD, nozzles[i], "", &heard);
@@ -958,13 +1007,14 @@ test_seen (void)
 	if (g_getenv ("LRG_TEST_PICTURES") != NULL)
 	{
 		static const struct { const gchar *fire, *nozzle, *name; gdouble at; } shots[] = {
-			{ WOOD, "preset: water, on: true", "wood-water", 2.5 },
+			{ WOOD, "preset: water, on: true", "wood-water", 1.0 },
 			{ FAT, "preset: water, on: true", "fat-water", 1.2 },
-			{ PETROL, "preset: foam, on: true", "petrol-foam", 1.5 },
-			{ WOOD, "preset: powder, on: true", "wood-powder", 0.8 }
+			{ PETROL, "preset: foam, on: true", "petrol-foam", 0.7 },
+			{ WOOD, "preset: powder, on: true", "wood-powder", 0.35 }
 		};
 
 		for (i = 0; i < G_N_ELEMENTS (shots); i++)
+		if (g_getenv ("LRG_TEST_SHOT") == NULL || strcmp (g_getenv ("LRG_TEST_SHOT"), shots[i].name) == 0)
 		{
 			Heard                 heard;
 			g_autoptr(LrgWorld3D) world = fight (shots[i].fire, shots[i].nozzle, "", &heard);
@@ -999,6 +1049,7 @@ main (int   argc,
 	g_test_add_func ("/quench/wood", test_wood);
 	g_test_add_func ("/quench/wrong", test_wrong);
 	g_test_add_func ("/quench/co2", test_co2);
+	g_test_add_func ("/quench/cells", test_cells);
 	g_test_add_func ("/quench/open-air", test_open_air);
 	g_test_add_func ("/quench/wet", test_wet);
 	g_test_add_func ("/quench/saving", test_saving);
