@@ -1,0 +1,129 @@
+# campfire.rlevel - a camp fire at night, for examples/campfire.c; written by make-campfire.py
+#
+# Look at it in the editor: lrgeditor -p data -l campfire.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: level
+name: campfire
+default_view: 3d
+environment:
+  sky: {source: gradient, zenith: [0.015, 0.022, 0.050], horizon: [0.050, 0.060, 0.090], ground: [0.010, 0.011, 0.014]}
+  ambient: {color: [0.05, 0.06, 0.09], intensity: 1.0}
+  render_quality: {level: high}
+nodes:
+  # the moon
+  - name: Sun
+    transform: {rotation: [0.9, 0.6, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.05, color: [0.65, 0.75, 1.0]}}
+  - name: Air
+    transform: {location: [0, 6, 0]}
+    components:
+      - {type: air-flow3d, props: {size-x: 40, size-y: 16, size-z: 40, cell: 0.25, wind-speed: 1.0, turbulence: 1.0, seed: 4}}
+  - name: Floor
+    transform: {location: [0, -0.5, 0]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 60, half-extent-y: 0.5, half-extent-z: 30}}
+  - name: Land
+    transform: {location: [0, -0.05, 0]}
+    components:
+      - {type: landscape3d, props: {landscape-path: range.landscape.yaml}}
+  # two logs on the ground, and five that lean on each other
+  - name: Log0
+    transform: {location: [0.0000, 0.0550, -0.0950], rotation: [0.0535, 0.0000, -1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.055, height: 0.5608}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.055, height: 0.5608}]}
+    children:
+      - name: Log0Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0670, length: 0.3477, cell: 0.02}}
+  - name: Log1
+    transform: {location: [0.0100, 0.0550, 0.1050], rotation: [-0.0535, 0.0000, -1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.055, height: 0.5608}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.055, height: 0.5608}]}
+    children:
+      - name: Log1Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0670, length: 0.3477, cell: 0.02}}
+  - name: Log2
+    transform: {location: [0.1068, 0.2613, 0.0205], rotation: [-0.2113, 0.0000, 0.5692]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.03759772386080496, height: 0.5374}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.03759772386080496, height: 0.5374}]}
+    children:
+      - name: Log2Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0496, length: 0.3332, cell: 0.02}}
+  - name: Log3
+    transform: {location: [0.0135, 0.2731, 0.1079], rotation: [-0.5777, 0.0000, -0.0422]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.036656500700997734, height: 0.5570}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.036656500700997734, height: 0.5570}]}
+    children:
+      - name: Log3Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0487, length: 0.3454, cell: 0.02}}
+  - name: Log4
+    transform: {location: [-0.0984, 0.2627, 0.0462], rotation: [-0.1400, 0.0000, -0.5856]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.03787384828849897, height: 0.5397}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.03787384828849897, height: 0.5397}]}
+    children:
+      - name: Log4Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0499, length: 0.3346, cell: 0.02}}
+  - name: Log5
+    transform: {location: [-0.0743, 0.2546, -0.0793], rotation: [0.5114, 0.0000, -0.3627]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.037119086390418055, height: 0.5265}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.037119086390418055, height: 0.5265}]}
+    children:
+      - name: Log5Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0491, length: 0.3264, cell: 0.02}}
+  - name: Log6
+    transform: {location: [0.0525, 0.2657, -0.0952], rotation: [0.4451, 0.0000, 0.4072]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.03992976872519953, height: 0.5448}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.03992976872519953, height: 0.5448}]}
+    children:
+      - name: Log6Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0519, length: 0.3378, cell: 0.02}}
+  # stones round them
+  - name: Stone0
+    transform: {location: [0.5200, 0.0200, 0.0070], rotation: [0, 0.569, 0], scale: [0.221, 0.221, 0.221]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone1
+    transform: {location: [0.4021, 0.0200, 0.3297], rotation: [0, 0.263, 0], scale: [0.249, 0.249, 0.249]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone2
+    transform: {location: [0.1478, 0.0200, 0.4986], rotation: [0, 4.107, 0], scale: [0.268, 0.268, 0.268]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone3
+    transform: {location: [-0.1189, 0.0200, 0.5062], rotation: [0, 0.094, 0], scale: [0.211, 0.211, 0.211]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone4
+    transform: {location: [-0.3692, 0.0200, 0.3662], rotation: [0, 1.195, 0], scale: [0.204, 0.204, 0.204]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone5
+    transform: {location: [-0.5037, 0.0200, 0.1292], rotation: [0, 2.914, 0], scale: [0.202, 0.202, 0.202]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone6
+    transform: {location: [-0.4887, 0.0200, -0.1776], rotation: [0, 3.260, 0], scale: [0.259, 0.259, 0.259]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone7
+    transform: {location: [-0.3032, 0.0200, -0.4224], rotation: [0, 4.160, 0], scale: [0.235, 0.235, 0.235]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone8
+    transform: {location: [-0.0403, 0.0200, -0.5184], rotation: [0, 6.265, 0], scale: [0.219, 0.219, 0.219]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone9
+    transform: {location: [0.2809, 0.0200, -0.4376], rotation: [0, 4.445, 0], scale: [0.259, 0.259, 0.259]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone10
+    transform: {location: [0.4497, 0.0200, -0.2612], rotation: [0, 1.815, 0], scale: [0.216, 0.216, 0.216]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}

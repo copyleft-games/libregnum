@@ -713,7 +713,17 @@ lrg_flame_set_burner (LrgFlame     *self,
 		one.velocity[k] = velocity != NULL && isfinite (velocity[k]) ? velocity[k] : 0.0f;
 	}
 	if (i < self->burners->len)
-		g_array_index (self->burners, FlameBurner, i) = one;
+	{
+		FlameBurner *old = &g_array_index (self->burners, FlameBurner, i);
+
+		/* what it gives into is counted once */
+		if (memcmp (old->point, one.point, sizeof one.point) == 0 && old->radius == one.radius)
+		{
+			one.wide = old->wide;
+			one.volume = old->volume;
+		}
+		*old = one;
+	}
 	else
 		g_array_append_val (self->burners, one);
 	return TRUE;
@@ -854,6 +864,8 @@ look_at_solids (LrgFlame *self)
 	lrg_gpu_program_set_floats (self->program[P_SOLID], "u_corner", self->corner, 3);
 	lrg_gpu_program_set_float (self->program[P_SOLID], "u_h", self->h);
 	run (self, P_SOLID);
+	for (i = 0; i < self->burners->len; i++)
+		g_array_index (self->burners, FlameBurner, i).volume = 0.0;
 	self->solids_new = FALSE;
 }
 
@@ -917,8 +929,30 @@ cycle (LrgFlame *self)
 	}
 }
 
+/* Whether the middle of cell @c is in something, as solid_source has it. */
+static gboolean
+is_solid (LrgFlame   *self,
+          const gint *c)
+{
+	const gfloat p[3] = { self->corner[0] + ((gfloat) c[0] + 0.5f) * self->h, self->corner[1] + ((gfloat) c[1] + 0.5f) * self->h, self->corner[2] + ((gfloat) c[2] + 0.5f) * self->h };
+	guint        i, k;
+
+	for (i = 0; i < self->solids->len; i++)
+	{
+		const FlameSolid *one = &g_array_index (self->solids, FlameSolid, i);
+		gfloat            q[3];
+
+		for (k = 0; k < 3; k++)
+			q[k] = one->rows[4 * k] * p[0] + one->rows[4 * k + 1] * p[1] + one->rows[4 * k + 2] * p[2] + one->rows[4 * k + 3];
+		if (one->round == 0u ? fabsf (q[0]) <= 1.0f && fabsf (q[1]) <= 1.0f && fabsf (q[2]) <= 1.0f
+		    : one->round == 1u ? fabsf (q[1]) <= 1.0f && q[0] * q[0] + q[2] * q[2] <= 1.0f : q[0] * q[0] + q[1] * q[1] + q[2] * q[2] <= 1.0f)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* Cells that a ball at @at of radius @r gives to, each by how near its middle it is; not those
- * below the floor and outside. */
+ * below the floor, outside and in something. */
 static gdouble
 count_ball (LrgFlame     *self,
             const gfloat *at,
@@ -941,7 +975,8 @@ count_ball (LrgFlame     *self,
 
 				for (k = 0; k < 3; k++)
 					square += (gdouble) ((gfloat) c[k] + 0.5f - at[k]) * (gdouble) ((gfloat) c[k] + 0.5f - at[k]);
-				sum += MAX (1.0 - square / (gdouble) (r * r), 0.0);
+				if (square < (gdouble) (r * r) && !is_solid (self, c))
+					sum += 1.0 - square / (gdouble) (r * r);
 			}
 	return sum;
 }
@@ -959,9 +994,7 @@ pack_burners (LrgFlame *self,
 	memset (packed, 0, sizeof packed);
 	for (i = 0; i < self->burners->len && n + *bursts < FLAME_BURNERS; i++)
 	{
-		const FlameBurner *one = &g_array_index (self->burners, FlameBurner, i);
-		/* cells that it is spread over: never less than a few */
-		const gfloat       r = MAX (one->radius / self->h, 1.3f);
+		FlameBurner       *one = &g_array_index (self->burners, FlameBurner, i);
 		gfloat            *to = packed[n];
 		gdouble            volume;
 
@@ -970,10 +1003,24 @@ pack_burners (LrgFlame *self,
 			to[k] = (one->point[k] - self->corner[k]) / self->h;
 			to[4 + k] = one->velocity[k];
 		}
-		to[3] = r;
-		volume = count_ball (self, to, r) * (gdouble) (self->h * self->h * self->h);
-		if (!(volume > 0.0))
-			continue;
+		if (!(one->volume > 0.0))
+		{
+			guint tries;
+
+			/* cells that it is spread over: never less than a few, and round what it is in */
+			one->wide = MAX (one->radius / self->h, 1.3f);
+			for (tries = 0; tries < 8u; tries++, one->wide += 0.7f)
+			{
+				one->volume = count_ball (self, to, one->wide);
+				if (one->volume >= 1.5)
+					break;
+			}
+			one->volume *= (gdouble) (self->h * self->h * self->h);
+			if (!(one->volume > 0.0))
+				continue;
+		}
+		volume = one->volume;
+		to[3] = one->wide;
 		to[7] = one->blows ? 1.0f : 0.0f;
 		/* gas as warm as what gives it off: light enough to leave it */
 		to[8] = (gfloat) (one->rate / (AIR_DENSE * volume));

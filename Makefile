@@ -786,6 +786,7 @@ PUBLIC_HEADERS := \
 	src/foot/lrg-walker-component.h \
 	src/firearm/lrg-projectile.h \
 	src/flame/lrg-flame.h \
+	src/flame/lrg-flame-component.h \
 	src/firearm/lrg-cartridge.h \
 	src/firearm/lrg-trajectory.h \
 	src/firearm/lrg-action.h \
@@ -2244,6 +2245,8 @@ SOURCES := \
 	src/firearm/lrg-projectile.c \
 	src/flame/lrg-flame.c \
 	src/flame/lrg-flame-draw.c \
+	src/flame/lrg-flame-level.c \
+	src/flame/lrg-flame-component.c \
 	src/firearm/lrg-cartridge.c \
 	src/firearm/lrg-cartridge-mesh.c \
 	src/firearm/lrg-trajectory.c \

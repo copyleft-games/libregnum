@@ -1,0 +1,715 @@
+/* lrg-flame-level.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "../air/lrg-air-flow-component-private.h"
+#include "../air/lrg-air-surface-component.h"
+#include "../air/lrg-air-smoke-private.h"
+#include "../core/lrg-math3d.h"
+#include "../physics/lrg-dynamics.h"
+#include "../physics/lrg-physics-shape.h"
+#include "../substance/lrg-substance-parts.h"
+#include "../world3d/components/lrg-light-component.h"
+#include "../world3d/lrg-entity3d.h"
+#include "lrg-flame-component.h"
+#include "lrg-flame-level-private.h"
+
+#define FLAME_LOG_DOMAIN "Libregnum-Flame"
+#define MOST_BOXES   6u
+#define MOST_CELLS   450000.0    /* of one box, unless somebody asks for finer ones */
+#define EMPTY_FOR    6.0         /* s that a box is kept when nothing in it burns any more */
+#define LOOK_EVERY   6u          /* steps between two looks at what is solid there */
+#define PER_GIVER    9u          /* burners that one thing is made of at most */
+
+typedef struct
+{
+	LrgFlame          *flame;
+	LrgFlameKind       kind;
+	gfloat             low[3];
+	gfloat             high[3];
+	gfloat             cell;
+	gfloat             bright;
+	gfloat             shine;
+	gdouble            watts;        /* that it is made for */
+	gdouble            now;          /* that is given in this step */
+	gdouble            empty;        /* s that nothing was */
+	guint              n_burners;    /* of the step before, and of this one */
+	guint              fresh_burners;
+	guint              n_solids;
+	guint              wait;
+	LrgEntity3D       *entity;       /* carries the light */
+	LrgLightComponent *light;
+	gdouble            lit;          /* W, smoothed */
+	gfloat             middle[3];
+	GPtrArray         *keys;         /* what burns in it */
+} FlameBox;
+
+struct _FlameLevel
+{
+	LrgWorld3D    *world;            /* not owned: it owns this */
+	GArray        *givers;           /* FlameGiver */
+	GPtrArray     *boxes;            /* FlameBox */
+	LrgGpuCompute *compute;
+	gboolean       tried;
+	gboolean       offline;
+	GWeakRef       air;
+	guint          air_wait;
+	guint          round;
+};
+
+static void
+box_free (gpointer data)
+{
+	FlameBox *box = data;
+
+	if (box->entity != NULL && lrg_entity3d_get_world (box->entity) != NULL)
+		lrg_world3d_remove_entity (lrg_entity3d_get_world (box->entity), box->entity);
+	g_clear_object (&box->entity);
+	g_clear_object (&box->light);
+	g_clear_object (&box->flame);
+	g_ptr_array_unref (box->keys);
+	g_free (box);
+}
+
+static void
+level_free (gpointer data)
+{
+	FlameLevel *self = data;
+
+	/* the level goes, and with it whatever carries lights */
+	g_ptr_array_unref (self->boxes);
+	g_array_unref (self->givers);
+	g_clear_object (&self->compute);
+	g_weak_ref_clear (&self->air);
+	g_free (self);
+}
+
+FlameLevel *
+_lrg_flame_level_of (LrgWorld3D *world,
+                     gboolean    make)
+{
+	FlameLevel *self = g_object_get_data (G_OBJECT (world), "lrg-flames");
+
+	if (self == NULL && make)
+	{
+		self = g_new0 (FlameLevel, 1);
+		self->world = world;
+		self->round = 1;
+		self->givers = g_array_new (FALSE, FALSE, sizeof (FlameGiver));
+		self->boxes = g_ptr_array_new_with_free_func (box_free);
+		g_weak_ref_init (&self->air, NULL);
+		g_object_set_data_full (G_OBJECT (world), "lrg-flames", self, level_free);
+	}
+	return self;
+}
+
+void
+_lrg_flame_systems_know (void)
+{
+	lrg_substance_part_register (LRG_FLAME_SYSTEM_FLAMES, "what burns in a fire3d is burning gas that sways, puffs, leans in the wind and smokes; off: small pictures of flames");
+	lrg_substance_part_set_cost (LRG_FLAME_SYSTEM_FLAMES, "4 to 40 ms of the graphics card a step for each fire, by its cells");
+}
+
+gboolean
+_lrg_flames_are_on (GObject *thing)
+{
+	return lrg_substance_part_get_state (thing, LRG_FLAME_SYSTEM_FLAMES) == LRG_SUBSTANCE_SWITCH_ON;
+}
+
+void
+_lrg_flame_level_give (FlameLevel       *self,
+                       const FlameGiver *giver)
+{
+	if (!(giver->most > 0.0) || !(giver->radius > 0.0f) || !isfinite (giver->at[0] + giver->at[1] + giver->at[2]) || !isfinite (giver->watts))
+		return;
+	g_array_append_vals (self->givers, giver, 1);
+}
+
+/* ==========================================================================
+ * Boxes
+ * ========================================================================== */
+
+/* m that flames of @watts over a width of @wide are high (Heskestad 1983) */
+static gdouble
+find_height (gdouble watts,
+             gdouble wide)
+{
+	return MAX (0.235 * pow (MAX (watts, 0.0) * 1e-3, 0.4) - 1.02 * wide, 0.6 * wide);
+}
+
+static gboolean
+is_within (const FlameBox *box,
+           const gfloat   *at,
+           gfloat          margin)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+		if (at[k] < box->low[k] + (k == 1 ? -0.5f * margin : margin) || at[k] > box->high[k] - margin)
+			return FALSE;
+	return TRUE;
+}
+
+/* A box for @first and for what burns like it near by and has none yet. */
+static FlameBox *
+make_box (FlameLevel   *self,
+          guint         first,
+          const guint8 *taken,
+          const gfloat *wind)
+{
+	const FlameGiver *one = &g_array_index (self->givers, FlameGiver, first);
+	g_autoptr(GError) error = NULL;
+	FlameBox         *box;
+	gfloat            low[3], high[3], size[3], corner[3];
+	gdouble           watts = 0.0, wide, height, side, cells;
+	gfloat            cell = 0.0f, thin = G_MAXFLOAT;
+	guint             i, k;
+	gboolean          more = TRUE;
+	g_autofree guint8 *mine = g_new0 (guint8, self->givers->len);
+
+	memcpy (low, one->at, sizeof low);
+	memcpy (high, one->at, sizeof high);
+	mine[first] = 1;
+	watts = one->most;
+	thin = one->radius;
+	cell = one->cell;
+	/* as long as something is near enough to what is in it */
+	while (more)
+	{
+		more = FALSE;
+		for (i = 0; i < self->givers->len; i++)
+		{
+			const FlameGiver *other = &g_array_index (self->givers, FlameGiver, i);
+			const gfloat      reach = 1.0f + 2.0f * other->radius;
+			gboolean          near = TRUE;
+
+			if (mine[i] || taken[i] || other->kind != one->kind || other->fuel != one->fuel)
+				continue;
+			for (k = 0; k < 3; k++)
+				near = near && other->at[k] > low[k] - reach && other->at[k] < high[k] + reach && MAX (high[k], other->at[k]) - MIN (low[k], other->at[k]) < 8.0f;
+			if (!near)
+				continue;
+			for (k = 0; k < 3; k++)
+			{
+				low[k] = MIN (low[k], other->at[k]);
+				high[k] = MAX (high[k], other->at[k]);
+			}
+			watts += other->most;
+			thin = MIN (thin, other->radius);
+			if (other->cell > 0.0f)
+				cell = cell > 0.0f ? MIN (cell, other->cell) : other->cell;
+			mine[i] = 1;
+			more = TRUE;
+		}
+	}
+	for (i = 0; i < self->givers->len; i++)
+		if (mine[i])
+		{
+			const FlameGiver *other = &g_array_index (self->givers, FlameGiver, i);
+
+			for (k = 0; k < 3; k++)
+			{
+				/* a round one lies on its floor, a log is as thick as it is */
+				const gfloat reach = fabsf (other->along[k]) + (k == 1 && fabsf (other->along[0]) + fabsf (other->along[1]) + fabsf (other->along[2]) <= 0.0f ? 0.0f : other->radius);
+
+				low[k] = MIN (low[k], other->at[k] - reach);
+				high[k] = MAX (high[k], other->at[k] + reach);
+			}
+		}
+	wide = MAX ((gdouble) MAX (high[0] - low[0], high[2] - low[2]), 0.02);
+	height = find_height (watts, wide);
+	/* air comes from the sides, and flames lean */
+	side = MAX (0.75 * wide, 0.45 * height + 0.10);
+	for (k = 0; k < 3; k++)
+	{
+		size[k] = high[k] - low[k] + (gfloat) (k == 1 ? 2.1 * height + 0.6 * wide : 2.0 * side);
+		corner[k] = k == 1 ? low[1] : 0.5f * (low[k] + high[k]) - 0.5f * size[k];
+	}
+	{
+		const gfloat blows = sqrtf (wind[0] * wind[0] + wind[2] * wind[2]);
+		const gfloat off = (gfloat) MIN (0.35 * height * (gdouble) blows / 2.0, 0.6 * height);
+
+		/* more room to where it blows */
+		for (k = 0; k < 3; k += 2)
+			if (blows > 0.3f)
+			{
+				const gfloat to = off * wind[k] / blows;
+
+				size[k] += fabsf (to);
+				corner[k] += MIN (to, 0.0f);
+			}
+	}
+	cells = (gdouble) size[0] * (gdouble) size[1] * (gdouble) size[2];
+	if (!(cell > 0.0f))
+	{
+		/* a tenth of the width, or of the things themselves; never more cells than there may be */
+		cell = (gfloat) CLAMP (MIN (wide / 12.0, MAX (height / 40.0, (gdouble) thin / 2.0)), 0.012, 0.6);
+		cell = MAX (cell, (gfloat) cbrt (cells / MOST_CELLS));
+	}
+	corner[1] -= 1.5f * cell;
+	box = g_new0 (FlameBox, 1);
+	box->flame = lrg_flame_new (corner, size, cell, self->compute, &error);
+	if (box->flame == NULL)
+	{
+		g_message ("flames: %s", error->message);
+		g_free (box);
+		return NULL;
+	}
+	lrg_flame_get_box (box->flame, box->low, box->high, &box->cell);
+	/* it was made up to whole blocks: on all sides alike */
+	box->kind = one->kind;
+	box->watts = watts;
+	box->bright = one->bright;
+	box->shine = one->shine;
+	box->keys = g_ptr_array_new ();
+	lrg_flame_set_offline (box->flame, self->offline);
+	if (one->fuel != NULL)
+		lrg_flame_set_fuel (box->flame, one->fuel);
+	else
+	{
+		LrgFlameFuel fuel;
+
+		lrg_flame_fuel_init (&fuel, one->kind);
+		lrg_flame_set_fuel (box->flame, &fuel);
+	}
+	lrg_flame_set_look (box->flame, one->bright, 0.7f, 96);
+	lrg_flame_set_wind (box->flame, wind);
+	g_ptr_array_add (self->boxes, box);
+	return box;
+}
+
+/* The burners that @giver is made of. */
+static void
+give_to (FlameBox         *box,
+         const FlameGiver *giver,
+         const LrgFlameFuel *fuel)
+{
+	static const gfloat ring[PER_GIVER][2] = {
+		{ 0.0f, 0.0f }, { 0.66f, 0.0f }, { -0.66f, 0.0f }, { 0.0f, 0.66f }, { 0.0f, -0.66f }, { 0.47f, 0.47f }, { -0.47f, 0.47f }, { 0.47f, -0.47f }, { -0.47f, -0.47f }
+	};
+	const gfloat length = sqrtf (giver->along[0] * giver->along[0] + giver->along[1] * giver->along[1] + giver->along[2] * giver->along[2]);
+	const gboolean line = length > 0.7f * giver->radius;
+	/* what is no wider than some cells is one burner */
+	const guint  n = line ? CLAMP ((guint) (length / MAX (giver->radius, 0.7f * box->cell)) + 1u, 2u, PER_GIVER) : giver->radius < 2.0f * box->cell ? 1u : PER_GIVER;
+	guint        i, k;
+
+	for (i = 0; i < n && box->fresh_burners < FLAME_BURNERS - 4u; i++)
+	{
+		const gfloat by = line ? 2.0f * ((gfloat) i + 0.5f) / (gfloat) n - 1.0f : 0.0f;
+		gfloat       at[3];
+
+		for (k = 0; k < 3; k++)
+			at[k] = giver->at[k] + (line ? by * giver->along[k] : 0.0f);
+		if (!line && n > 1u)
+		{
+			at[0] += ring[i][0] * giver->radius;
+			at[2] += ring[i][1] * giver->radius;
+		}
+		/* on the floor of its box, not in it */
+		at[1] = MAX (at[1], box->low[1] + 1.6f * box->cell);
+		(void) lrg_flame_set_burner (box->flame, box->fresh_burners++, at, line ? giver->radius + 0.8f * box->cell : n == 1u ? giver->radius : 0.42f * giver->radius, NULL, giver->watts / fuel->heat / n);
+	}
+	g_ptr_array_add (box->keys, (gpointer) giver->key);
+	box->now += giver->watts;
+}
+
+/* ---- what is solid ---- */
+
+static void
+add_shape (FlameBox        *box,
+           LrgPhysicsShape *shape,
+           const gfloat    *matrix)
+{
+	static const gfloat plain[3] = { 1.0f, 1.0f, 1.0f };
+	gfloat              half[3], low[3], high[3], moved[16];
+	guint               round = 0, i, k;
+
+	switch (lrg_physics_shape_get_kind (shape))
+	{
+	case LRG_PHYSICS_SHAPE_KIND_SPHERE:
+		half[0] = half[1] = half[2] = lrg_physics_shape_get_radius (shape);
+		round = 2;
+		break;
+	case LRG_PHYSICS_SHAPE_KIND_CAPSULE:
+	case LRG_PHYSICS_SHAPE_KIND_CYLINDER:
+		half[0] = half[2] = lrg_physics_shape_get_radius (shape);
+		half[1] = lrg_physics_shape_get_half_height (shape) + (lrg_physics_shape_get_kind (shape) == LRG_PHYSICS_SHAPE_KIND_CAPSULE ? half[0] : 0.0f);
+		round = 1;
+		break;
+	case LRG_PHYSICS_SHAPE_KIND_BOX:
+		lrg_physics_shape_get_half_extents (shape, half);
+		break;
+	case LRG_PHYSICS_SHAPE_KIND_CONVEX_HULL:
+		/* the box round it */
+		lrg_physics_shape_get_local_bounds (shape, low, high);
+		memcpy (moved, matrix, sizeof moved);
+		for (k = 0; k < 3; k++)
+		{
+			half[k] = 0.5f * (high[k] - low[k]);
+			moved[12 + k] = matrix[12 + k];
+			for (i = 0; i < 3; i++)
+				moved[12 + k] += matrix[4 * i + k] * 0.5f * (low[i] + high[i]);
+		}
+		matrix = moved;
+		break;
+	case LRG_PHYSICS_SHAPE_KIND_COMPOUND:
+		for (i = 0; i < lrg_physics_shape_get_child_count (shape); i++)
+		{
+			gfloat           at[3], turn[4], own[16], all[16];
+			LrgPhysicsShape *child = lrg_physics_shape_get_child (shape, i, at, turn);
+
+			if (child == NULL)
+				continue;
+			lrg_math3d_compose_quat (at, turn, plain, own);
+			lrg_math3d_multiply (matrix, own, all);
+			add_shape (box, child, all);
+		}
+		return;
+	case LRG_PHYSICS_SHAPE_KIND_TRIANGLE_MESH:
+	case LRG_PHYSICS_SHAPE_KIND_HEIGHTFIELD:
+	case LRG_PHYSICS_SHAPE_KIND_PLANE:
+	default:
+		return;
+	}
+	if (lrg_flame_set_solid (box->flame, box->n_solids, matrix, half, round))
+		box->n_solids++;
+}
+
+static void
+look_at_solids (FlameLevel *self,
+                FlameBox   *box)
+{
+	LrgDynamicsWorld   *physics = lrg_world3d_get_physics (self->world);
+	g_autoptr(GArray)   ids = NULL;
+	const guint         before = box->n_solids;
+	guint               i;
+
+	if (physics == NULL)
+		return;
+	ids = lrg_dynamics_world_overlap_aabb (physics, box->low, box->high, G_MAXUINT32);
+	box->n_solids = 0;
+	for (i = 0; i < ids->len; i++)
+	{
+		const guint      id = g_array_index (ids, guint, i);
+		LrgPhysicsShape *shape = lrg_dynamics_world_get_shape (physics, id);
+		gfloat           matrix[16], low[3], high[3];
+
+		if (shape == NULL || !lrg_dynamics_world_get_transform (physics, id, matrix, NULL))
+			continue;
+		/* what is smaller than a cell is in nobody's way */
+		lrg_physics_shape_get_local_bounds (shape, low, high);
+		if (lrg_physics_shape_get_kind (shape) != LRG_PHYSICS_SHAPE_KIND_COMPOUND && MAX (MAX (high[0] - low[0], high[1] - low[1]), high[2] - low[2]) < 1.5f * box->cell)
+			continue;
+		add_shape (box, shape, matrix);
+	}
+	for (i = box->n_solids; i < before; i++)
+		(void) lrg_flame_set_solid (box->flame, i, NULL, NULL, 0);
+}
+
+/* ---- light and smoke ---- */
+
+static void
+shine (FlameLevel *self,
+       FlameBox   *box,
+       gfloat      dt)
+{
+	LrgFlameState state;
+	guint         k;
+	gdouble       kilowatts;
+	gfloat        at[3];
+
+	lrg_flame_get_state (box->flame, &state);
+	/* eyes and lamps are a little slower than flames */
+	box->lit += (state.watts - box->lit) * (1.0 - exp (-(gdouble) dt / 0.035));
+	for (k = 0; k < 3; k++)
+		if (state.middle[1] > 0.0 || state.watts > 0.0)
+			box->middle[k] += ((gfloat) state.middle[k] - box->middle[k]) * (gfloat) (1.0 - exp (-(gdouble) dt / 0.05));
+	if (!(box->shine > 0.0f))
+		return;
+	if (box->entity == NULL)
+	{
+		g_autoptr(LrgAirSurfaceComponent) surface = lrg_air_surface_component_new (NULL);
+
+		box->entity = lrg_entity3d_new_with_name ("FlameLight");
+		lrg_air_surface_component_set_solid (surface, FALSE);
+		lrg_entity3d_add_component (box->entity, LRG_COMPONENT (surface));
+		box->light = lrg_light_component_new_with_kind (LRG_LIGHT3D_POINT);
+		lrg_light_component_set_color (box->light, 1.0f, 0.50f, 0.17f);
+		lrg_light_component_set_cast_shadows (box->light, TRUE);
+		lrg_entity3d_add_component (box->entity, LRG_COMPONENT (box->light));
+		lrg_world3d_add_entity (self->world, box->entity);
+		for (k = 0; k < 3; k++)
+			box->middle[k] = (gfloat) state.middle[k];
+	}
+	memcpy (at, box->middle, sizeof at);
+	if (!(state.watts > 0.0))
+		at[1] = box->low[1] + 0.3f;
+	lrg_entity3d_set_position (box->entity, at);
+	kilowatts = 1e-3 * box->lit;
+	/* a guess, by eye: a camp fire lights some metres round it */
+	lrg_light_component_set_intensity (box->light, box->shine * (gfloat) (0.10 * pow (MAX (kilowatts, 0.0), 0.55)));
+	lrg_light_component_set_range (box->light, (gfloat) CLAMP (4.0 + 2.2 * pow (MAX (kilowatts, 0.0), 0.42), 4.0, 120.0));
+}
+
+static void
+smoke_out (FlameLevel *self,
+           FlameBox   *box,
+           gfloat      dt)
+{
+	LrgAirFlowComponent *air = _lrg_air_flow_component_seek (&self->air, &self->air_wait, self->world);
+	LrgAirSmoke         *smoke = air != NULL ? lrg_air_flow_component_get_smoke (air) : NULL;
+	LrgFlameState        state;
+	gfloat               at[3], up[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat               wide;
+
+	lrg_flame_get_state (box->flame, &state);
+	if (air == NULL || !(state.smoke > 0.0 || state.out_watts > 0.0))
+		return;
+	at[0] = box->middle[0];
+	at[1] = box->high[1] - 0.05f * (box->high[1] - box->low[1]);
+	at[2] = box->middle[2];
+	wide = 0.22f * (box->high[0] - box->low[0]);
+	if (smoke == NULL)
+	{
+		_lrg_air_flow_component_burst (air, at, wide, NULL, (gfloat) state.smoke * dt, (gfloat) MIN (state.out_watts, box->now) * dt);
+		return;
+	}
+	/* as fast as such a plume is where it leaves (McCaffrey 1979) */
+	up[1] = (gfloat) (1.1 * pow (MAX (box->now * 1e-3, 0.0), 1.0 / 3.0) * pow (MAX ((gdouble) (box->high[1] - box->low[1]), 0.2), -1.0 / 3.0));
+	lrg_air_smoke_puff (smoke, at, MAX (wide, 0.15f), up, (gfloat) state.smoke * dt, (gfloat) MIN (state.out_watts, 0.7 * box->now) * dt);
+}
+
+/* ==========================================================================
+ * A step
+ * ========================================================================== */
+
+gboolean
+_lrg_flame_level_works (FlameLevel *self)
+{
+	if (!self->tried)
+	{
+		g_autoptr(GError) error = NULL;
+
+		self->tried = TRUE;
+		self->compute = lrg_gpu_compute_new (&error);
+		if (self->compute == NULL)
+			g_log (FLAME_LOG_DOMAIN, G_LOG_LEVEL_DEBUG, "no flames of burning gas here: %s", error->message);
+	}
+	return self->compute != NULL;
+}
+
+void
+_lrg_flame_level_step (FlameLevel *self,
+                       gfloat      dt)
+{
+	LrgAirFlowComponent *air;
+	LrgAirFlow          *flow;
+	g_autofree guint8   *taken = NULL;
+	guint                i, b;
+
+	if (!_lrg_flame_level_works (self))
+	{
+		g_array_set_size (self->givers, 0);
+		return;
+	}
+	air = _lrg_air_flow_component_seek (&self->air, &self->air_wait, self->world);
+	flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+	taken = g_new0 (guint8, self->givers->len + 1u);
+	for (b = 0; b < self->boxes->len; b++)
+	{
+		FlameBox *box = g_ptr_array_index (self->boxes, b);
+
+		box->fresh_burners = 0;
+		box->now = 0.0;
+		g_ptr_array_set_size (box->keys, 0);
+	}
+	for (i = 0; i < self->givers->len; i++)
+	{
+		const FlameGiver *giver = &g_array_index (self->givers, FlameGiver, i);
+		LrgFlameFuel      fuel;
+		FlameBox         *in = NULL;
+
+		if (giver->fuel != NULL)
+			fuel = *giver->fuel;
+		else
+			lrg_flame_fuel_init (&fuel, giver->kind);
+		for (b = 0; b < self->boxes->len && in == NULL; b++)
+		{
+			FlameBox *box = g_ptr_array_index (self->boxes, b);
+
+			if (box->kind == giver->kind && box->now + giver->watts <= 2.5 * box->watts && is_within (box, giver->at, 2.0f * box->cell + 0.5f * giver->radius))
+				in = box;
+		}
+		if (in == NULL && giver->watts > 0.0 && self->boxes->len < MOST_BOXES)
+		{
+			gfloat wind[3] = { 0.0f, 0.0f, 0.0f };
+			gfloat above[3] = { giver->at[0], giver->at[1] + 2.0f, giver->at[2] };
+
+			if (flow != NULL)
+				lrg_air_flow_get_velocity (above, wind, flow);
+			in = make_box (self, i, taken, wind);
+		}
+		if (in == NULL)
+			continue;
+		taken[i] = 1;
+		if (giver->watts > 0.0)
+			give_to (in, giver, &fuel);
+	}
+	g_array_set_size (self->givers, 0);
+	for (b = self->boxes->len; b > 0; b--)
+	{
+		FlameBox *box = g_ptr_array_index (self->boxes, b - 1u);
+
+		for (i = box->fresh_burners; i < box->n_burners; i++)
+			(void) lrg_flame_set_burner (box->flame, i, box->low, 0.0f, NULL, 0.0);
+		box->n_burners = box->fresh_burners;
+		box->empty = box->now > 0.0 ? 0.0 : box->empty + (gdouble) dt;
+		if (box->empty > EMPTY_FOR)
+		{
+			g_ptr_array_remove_index (self->boxes, b - 1u);
+			continue;
+		}
+		if (box->wait == 0)
+			look_at_solids (self, box);
+		box->wait = (box->wait + 1u) % LOOK_EVERY;
+		if (flow != NULL)
+		{
+			gfloat wind[3], at[3] = { 0.5f * (box->low[0] + box->high[0]), box->low[1] + 2.0f, 0.5f * (box->low[2] + box->high[2]) };
+
+			lrg_air_flow_get_velocity (at, wind, flow);
+			wind[1] = 0.0f;
+			lrg_flame_set_wind (box->flame, wind);
+		}
+		lrg_flame_step (box->flame, dt);
+		shine (self, box, dt);
+		smoke_out (self, box, dt);
+	}
+}
+
+void
+_lrg_flame_level_turn (FlameLevel *self,
+                       guint      *round,
+                       gfloat      dt)
+{
+	if (*round == self->round)
+	{
+		self->round++;
+		_lrg_flame_level_step (self, dt);
+	}
+	*round = self->round;
+}
+
+/* ==========================================================================
+ * Asking and drawing
+ * ========================================================================== */
+
+gboolean
+_lrg_flame_level_has (FlameLevel   *self,
+                      const gfloat *point)
+{
+	guint b;
+
+	for (b = 0; b < self->boxes->len; b++)
+		if (is_within (g_ptr_array_index (self->boxes, b), point, 0.0f))
+			return TRUE;
+	return FALSE;
+}
+
+gboolean
+_lrg_flame_level_is_seen (FlameLevel *self)
+{
+	return self->boxes->len > 0;
+}
+
+guint
+_lrg_flame_level_get_n_boxes (FlameLevel *self)
+{
+	return self->boxes->len;
+}
+
+LrgFlame *
+_lrg_flame_level_get_box (FlameLevel *self,
+                          guint       index)
+{
+	return index < self->boxes->len ? ((FlameBox *) g_ptr_array_index (self->boxes, index))->flame : NULL;
+}
+
+LrgFlame *
+_lrg_flame_level_find (FlameLevel    *self,
+                       gconstpointer  key)
+{
+	guint b;
+
+	for (b = 0; b < self->boxes->len; b++)
+	{
+		FlameBox *box = g_ptr_array_index (self->boxes, b);
+
+		if (g_ptr_array_find (box->keys, key, NULL))
+			return box->flame;
+	}
+	return NULL;
+}
+
+void
+_lrg_flame_level_set_offline (FlameLevel *self,
+                              gboolean    offline)
+{
+	guint b;
+
+	self->offline = offline;
+	for (b = 0; b < self->boxes->len; b++)
+		lrg_flame_set_offline (((FlameBox *) g_ptr_array_index (self->boxes, b))->flame, offline);
+}
+
+static gfloat
+far_from (const FlameBox *box,
+          const gfloat   *eye)
+{
+	gfloat sum = 0.0f;
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+		sum += (0.5f * (box->low[k] + box->high[k]) - eye[k]) * (0.5f * (box->low[k] + box->high[k]) - eye[k]);
+	return sum;
+}
+
+gboolean
+_lrg_flame_level_render (FlameLevel    *self,
+                         guint          depth_texture,
+                         gint           width,
+                         gint           height,
+                         const gfloat  *eye,
+                         const gfloat  *view,
+                         const gfloat  *projection,
+                         LrgLightSet   *lights,
+                         const gfloat  *ambient,
+                         GError       **error)
+{
+	gboolean done[MOST_BOXES] = { FALSE };
+	guint    i, b;
+
+	for (i = 0; i < MIN (self->boxes->len, MOST_BOXES); i++)
+	{
+		gfloat farthest = -1.0f;
+		guint  which = 0;
+
+		for (b = 0; b < MIN (self->boxes->len, MOST_BOXES); b++)
+			if (!done[b] && far_from (g_ptr_array_index (self->boxes, b), eye) > farthest)
+			{
+				farthest = far_from (g_ptr_array_index (self->boxes, b), eye);
+				which = b;
+			}
+		done[which] = TRUE;
+		if (!lrg_flame_render (((FlameBox *) g_ptr_array_index (self->boxes, which))->flame, depth_texture, width, height, view, projection, lights, ambient, error))
+			return FALSE;
+	}
+	return TRUE;
+}

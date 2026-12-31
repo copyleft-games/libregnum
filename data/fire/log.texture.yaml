@@ -1,0 +1,18 @@
+# log.texture.yaml - bark of a log that has begun to char
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+name: fire-log
+seed: 12
+plane_size: 1
+height_scale: 0.006
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: long, type: transform, inputs: {position: here.position, scale: [9, 1.6, 1]}}
+  - {id: ridges, type: ridged, params: {octaves: 4, seed: 5}, inputs: {position: long.out, scale: 3}}
+  - {id: broad, type: fbm, params: {octaves: 4, seed: 9}, inputs: {position: here.position, scale: 3}}
+  - {id: bark, type: blend, inputs: {a: "#1a1410", b: "#5a4632", t: ridges.out}}
+  - {id: tone, type: blend, inputs: {a: bark.out, b: "#0b0a0a", t: broad.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: 0.95, metallic: 0.0, height: ridges.out}}

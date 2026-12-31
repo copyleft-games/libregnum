@@ -67,6 +67,7 @@
 #include "../lighting/lrg-reflection-probe.h"
 #include "../lighting/lrg-volumetric-fog.h"
 #include "../air/lrg-air-smoke.h"
+#include "../flame/lrg-flame-level-private.h"
 #include "../substance/lrg-condition-look-private.h"
 #include "../postprocess/lrg-post-effect.h"
 #include "../postprocess/effects/lrg-tonemap.h"
@@ -401,6 +402,7 @@ struct _LrgWorld3DRenderer
 	GPtrArray               *records[LRG_WORLD3D_RENDER_PASS_COUNT];
 	guint                    shadow_passes;
 	gboolean                 smoke_failed;     /* and that was said */
+	gboolean                 flames_failed;
 	guint                    batched;
 
 	/* Quality, camera, history (0.34) */
@@ -5483,6 +5485,7 @@ render_core (LrgWorld3DRenderer   *self,
 	gboolean          wire, lit_mode, lights_mode, perspective, shadows_ok = FALSE, batched = FALSE;
 	gboolean          want_ssao, want_volumetric = FALSE, prepass_ok = FALSE, ssao_ok = FALSE;
 	LrgAirSmoke      *smoke;
+	FlameLevel                  *flames;
 	gboolean          overdraw, debug_view, hurry;
 	guint             outer = 0, target;
 	gint              iw, ih;
@@ -5612,7 +5615,11 @@ render_core (LrgWorld3DRenderer   *self,
 	/* the smoke of the world's LrgAirFlowComponent */
 	smoke = self->gpu && lit_mode && perspective && self->frame_world != NULL
 	        ? g_object_get_data (G_OBJECT (self->frame_world), "lrg-air-smoke") : NULL;
-	if (want_ssao || want_volumetric || smoke != NULL || (self->rt.active && self->rt.prepass))
+	/* and its flames */
+	flames = self->gpu && lit_mode && perspective && self->frame_world != NULL ? _lrg_flame_level_of (self->frame_world, FALSE) : NULL;
+	if (flames != NULL && !_lrg_flame_level_is_seen (flames))
+		flames = NULL;
+	if (want_ssao || want_volumetric || smoke != NULL || flames != NULL || (self->rt.active && self->rt.prepass))
 	{
 		prof_begin ("world3d.prepass");
 		prepass_ok = render_prepass (self, list, &v, proj_m, want_ssao, outer, iw, ih, &ssao_ok);
@@ -5843,7 +5850,7 @@ render_core (LrgWorld3DRenderer   *self,
 		prof_end ("world3d.volumetric");
 	}
 
-	if (smoke != NULL && prepass_ok)
+	if ((smoke != NULL || flames != NULL) && prepass_ok)
 	{
 		g_autoptr(GError) error = NULL;
 		gfloat            around[3] = { 0.25f, 0.25f, 0.25f };
@@ -5870,7 +5877,7 @@ render_core (LrgWorld3DRenderer   *self,
 				around[k] = powf (MAX (around[k], 0.0f), 2.2f) * much * exp2f (lrg_environment_get_exposure (env));
 		}
 		EndMode3D ();
-		if (!lrg_air_smoke_render (smoke, lrg_depth_prepass_get_depth_texture_id (self->prepass), iw, ih, self->cur_view, proj_m,
+		if (smoke != NULL && !lrg_air_smoke_render (smoke, lrg_depth_prepass_get_depth_texture_id (self->prepass), iw, ih, self->cur_view, proj_m,
 		                           self->lights, around, &error))
 		{
 			/* once, and not in every frame until it goes again */
@@ -5880,6 +5887,20 @@ render_core (LrgWorld3DRenderer   *self,
 		}
 		else
 			self->smoke_failed = FALSE;
+		g_clear_error (&error);
+		if (flames != NULL)
+		{
+			enter_target (target, iw, ih);
+			if (!_lrg_flame_level_render (flames, lrg_depth_prepass_get_depth_texture_id (self->prepass), iw, ih, v.position, self->cur_view, proj_m,
+			                              self->lights, around, &error))
+			{
+				if (!self->flames_failed)
+					g_log (RENDER_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE, "Flames: %s", error->message);
+				self->flames_failed = TRUE;
+			}
+			else
+				self->flames_failed = FALSE;
+		}
 		enter_target (target, iw, ih);
 		begin_3d (proj_m, self->cur_view);
 		prof_end ("world3d.smoke");

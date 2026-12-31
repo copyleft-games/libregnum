@@ -26,6 +26,8 @@ typedef struct
 	gfloat   velocity[3];
 	gboolean blows;
 	gdouble  rate;
+	gfloat   wide;               /* cells that it reaches */
+	gdouble  volume;             /* m3 that it gives into; 0: to be counted */
 } FlameBurner;
 
 typedef struct

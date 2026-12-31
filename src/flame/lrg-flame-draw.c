@@ -157,11 +157,14 @@ static const gchar *march_body =
 	"        float dense = 1.2 * 293.15 / kelvin;\n"
 	"        float sigma = 8700.0 * dense * m.w * soft;\n"
 	"        float st = exp(-sigma * dt);\n"
-	/* a cell mixes flame and air: the flame in it is hotter than their mean */
+	/* a cell mixes flame and air: the flame in it is hotter than their mean, and where gas
+	 * burns there is one, however thin */
+	"        float sheet = clamp((burns - 150.0) / 1500.0, 0.0, 1.0);\n"
 	"        float tk = clamp(kelvin * 1.12 + 60.0, 300.0, 2300.0);\n"
-	"        vec3 body = vec3(1.0, 1.68, 3.89) * exp(vec3(-23580.0, -26160.0, -30940.0) / tk) * 6.0e6;\n"
+	"        tk = max(tk, mix(tk, 1560.0, sheet));\n"
+	"        vec3 body = vec3(1.0, 1.68, 3.89) * exp(vec3(-23580.0, -26160.0, -30940.0) / tk) * 3.2e7;\n"
 	"        body = mix(body, body.r * salt * 1.5, clamp(dot(salt, vec3(1.0)), 0.0, 1.0) * 0.85);\n"
-	"        float hot = clamp((m.x - 350.0) / 350.0, 0.0, 1.0);\n"
+	"        float hot = max(clamp((m.x - 350.0) / 350.0, 0.0, 1.0), sheet);\n"
 	"        vec3 l = body * bright * hot * hot;\n"
 	/* and what is only smoke is lit */
 	"        if (hot < 1.0 && sigma > 1e-4) {\n"
@@ -170,7 +173,7 @@ static const gchar *march_body =
 	"        }\n"
 	"        light += left * (1.0 - st) * l;\n"
 	"        vec3 thin = mix(vec3(0.10, 0.28, 1.0), salt * 2.0, clamp(dot(salt, vec3(1.0)), 0.0, 1.0));\n"
-	"        light += left * dt * soft * thin * blueness * min(burns, 12000.0) * 1.2e-4 * bright;\n"
+	"        light += left * dt * soft * thin * blueness * min(burns, 12000.0) * 4.0e-4 * bright;\n"
 	"        left *= st;\n"
 	"    }\n"
 	"    finalColor = vec4(light, left);\n"
