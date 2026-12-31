@@ -20,6 +20,7 @@
 #include "../core/lrg-detmath-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
+#include "lrg-footwear-private.h"
 #include "lrg-stride.h"
 
 #define G             (9.80665)
@@ -312,7 +313,7 @@ find_hold (LrgStride *self,
 		/* it was put down with some slip, which is what makes soil hold */
 		const gdouble slip = 0.02 + foot->slid;
 		gdouble       sink = lrg_footwear_sink (shoe, &foot->sole, &foot->ground.soil, foot->load);
-		gdouble       hold = lrg_footwear_get_hold (shoe, &foot->sole, &foot->ground.soil, foot->load, slip);
+		gdouble       hold = _lrg_footwear_get_hold_at (shoe, &foot->sole, &foot->ground.soil, foot->load, slip, sink);
 
 		if (thick > 0.0 && sink > thick)
 		{
@@ -322,8 +323,10 @@ find_hold (LrgStride *self,
 			sink = thick;
 			if (foot->ground.under_soft)
 			{
-				sink += through * lrg_footwear_sink (shoe, &foot->sole, &foot->ground.under, foot->load);
-				hold = mix (hold, lrg_footwear_get_hold (shoe, &foot->sole, &foot->ground.under, foot->load, slip), through);
+				const gdouble more = lrg_footwear_sink (shoe, &foot->sole, &foot->ground.under, foot->load);
+
+				sink += through * more;
+				hold = mix (hold, _lrg_footwear_get_hold_at (shoe, &foot->sole, &foot->ground.under, foot->load, slip, more), through);
 			}
 		}
 		foot->sunk = MAX (foot->sunk, sink);

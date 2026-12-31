@@ -83,7 +83,7 @@ In =ground3d= feet leave prints with the outline and the tread of the sole. A st
 - Prints have columns of their own, 5 mm wide (=sole-cell= of =ground3d=), made only where somebody steps. =lrg_ground_component_get_soles()= has them.
 - The ground of the wheels is not changed by feet. Where a wheel or a tool changes it, the prints there are gone; in a rut that has borne more than a foot weighs there are none.
 - What is pushed out stands up round the print, as far as the foot is deep, and settles at once: dry sand runs back, mud and snow keep the shape. Nothing is lost.
-- A print costs 1 to 5 ms when it is made and nothing after, and some 0.7 MB. Prints stay until the level ends.
+- A print [[#walker-cost][costs]] some ms when it is made and nothing after, and some 0.7 MB. Prints stay until the level ends.
 - Weather does not change them.
 
 ** Dirty and wet soles
@@ -122,6 +122,21 @@ Give the person a =living3d=, and switch =living= on for the level. Who slips to
 The soles hold as badly as when they slipped for another 1.5 s (a guess); after that people mind their feet. Whether they catch themselves in that time is worked out: at 3.4 km/h they mostly do, at 4.5 often not. The signal =fell= comes in both cases, because it tells of the foot; whether somebody lies there, the height of the hips tells. Switch =friction= on as well: without it physics has the same grip everywhere, and =living3d= does not know what the floor was like.
 
 Without =living3d= only the signal =fell= comes: what a fall is, the game decides, and ends it with =lrg_walker_component_get_up()=.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: walker-cost
+:END:
+=lrg-bench -s walker-one -s walker-twenty -s walker-soil=, a step of 1/60 s on the machine of the author:
+
+| | ms a step |
+|-+-----------|
+| somebody on a hard floor | 0.003 |
+| twenty of them | 0.07 |
+| one on loam, between two prints | 0.07 |
+| the same in a step that presses a print, three for each footfall | 1 to 4 |
+
+On soft ground that nobody has walked on it is 0.3 on the average: twice what [[file:../../epics/boots-bullets-fire.org][the plan]] wanted. Give people far away =max-marks= 0 and a ground with =sole-cell= 0, or a coarser =sole-cell=: with 0.01 a print takes a third of the time.
 
 ** Saving
 :PROPERTIES:

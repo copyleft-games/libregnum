@@ -17,7 +17,7 @@
 #include "lrg-example-drive.h"
 
 #define WANTS      1.35         /* m/s */
-#define ON_ROCK    1.25         /* on a wet slab people mind their feet a little */
+#define ON_ROCK    1.2          /* on a wet slab people mind their feet a little */
 #define FROM       232.0f       /* m along the trail, which lies along X */
 #define TO         281.0f
 #define BOTH_FROM  251.5f
@@ -224,6 +224,7 @@ go (ExampleDrive *drive,
 	if (who->goes)
 	{
 		const gfloat y = who->at[1];
+		gfloat       turn[3];
 		gdouble      wants = who->at[0] < to ? lrg_walker_component_get_speed (who->walker, who->at[0] > ROCK_FROM - 0.8f && who->at[0] < ROCK_TO ? ON_ROCK : WANTS) : 0.0;
 
 		who->since += who->at[0] < to ? DRIVE_STEP : 0.0;
@@ -231,6 +232,10 @@ go (ExampleDrive *drive,
 		who->speed += CLAMP (wants - who->speed, -3.0 * DRIVE_STEP, 1.5 * DRIVE_STEP);
 		who->at[0] += (gfloat) (who->speed * DRIVE_STEP);
 		who->at[2] += (who->lane - who->at[2]) * 0.02f;
+		/* who got up looks somewhere else, and turns back to the trail */
+		lrg_entity3d_get_rotation_euler (who->entity, turn);
+		turn[1] -= CLAMP (remainderf (turn[1], 2.0f * (gfloat) G_PI), -2.5f * DRIVE_STEP, 2.5f * DRIVE_STEP);
+		lrg_entity3d_set_rotation_euler (who->entity, turn);
 		who->at[1] = y + (find_trail (drive, who->at[0], who->at[2]) - y) * 0.15f;
 	}
 	lrg_entity3d_set_position (who->entity, who->at);

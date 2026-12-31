@@ -16,6 +16,7 @@
 
 #include "../core/lrg-detmath-private.h"
 #include "../graphics/lrg-terrain-asset-private.h"
+#include "lrg-footwear-private.h"
 #include "lrg-footwear.h"
 
 #define GRID       (0.0013)         /* m between the places that are counted; no part of any usual pitch */
@@ -638,6 +639,9 @@ lrg_footwear_sink (LrgFootwear         *self,
 	gdouble depth;
 	gdouble low = 0.0;
 	gdouble high = DEEPEST;
+	gdouble under = -load;
+	gdouble over;
+	gint    side = 0;
 	guint   i;
 
 	g_return_val_if_fail (LRG_IS_FOOTWEAR (self), 0.0);
@@ -646,17 +650,36 @@ lrg_footwear_sink (LrgFootwear         *self,
 	if (!(load > 0.0))
 		return 0.0;
 	depth = find_depth (&self->spec, state);
-	if (find_bearing (self, depth, soil, DEEPEST) <= load)
+	over = find_bearing (self, depth, soil, DEEPEST) - load;
+	if (over <= 0.0)
 		return DEEPEST;
-	/* it bears more the deeper it is, so half of what is left goes with each look */
-	for (i = 0; i < 40u; i++)
+	/* It bears more the deeper it is.  First the halves, for the curve is steep where the lugs
+	 * go in; then along the line between the two ends, where an end that stays counts half
+	 * (Illinois), to a hundredth of a micrometre. */
+	for (i = 0; i < 60u && high - low > 1e-8; i++)
 	{
-		const gdouble middle = 0.5 * (low + high);
+		gdouble middle = i < 5u ? 0.5 * (low + high) : (low * over - high * under) / (over - under);
+		gdouble off;
 
-		if (find_bearing (self, depth, soil, middle) < load)
+		/* the end of the line may lie on one of the two */
+		middle = CLAMP (middle, low + 0.4e-8, high - 0.4e-8);
+		off = find_bearing (self, depth, soil, middle) - load;
+		if (off < 0.0)
+		{
 			low = middle;
+			under = off;
+			if (side < 0)
+				over *= 0.5;
+			side = -1;
+		}
 		else
+		{
 			high = middle;
+			over = off;
+			if (side > 0)
+				under *= 0.5;
+			side = 1;
+		}
 	}
 	return 0.5 * (low + high);
 }
@@ -668,20 +691,29 @@ lrg_footwear_get_hold (LrgFootwear         *self,
                        gdouble              load,
                        gdouble              slip)
 {
+	g_return_val_if_fail (LRG_IS_FOOTWEAR (self), 0.0);
+	g_return_val_if_fail (soil != NULL, 0.0);
+
+	return load > 0.0 ? _lrg_footwear_get_hold_at (self, state, soil, load, slip, lrg_footwear_sink (self, state, soil, load)) : 0.0;
+}
+
+gdouble
+_lrg_footwear_get_hold_at (LrgFootwear         *self,
+                           const LrgSoleState  *state,
+                           const LrgGroundSoil *soil,
+                           gdouble              load,
+                           gdouble              slip,
+                           gdouble              sunk)
+{
 	gdouble depth;
-	gdouble sunk;
 	gdouble teeth;
 	gdouble in = 0.0;
 	gdouble within;
 	gdouble over;
 
-	g_return_val_if_fail (LRG_IS_FOOTWEAR (self), 0.0);
-	g_return_val_if_fail (soil != NULL, 0.0);
-
 	if (!(load > 0.0) || !(slip > 0.0))
 		return 0.0;
 	depth = find_depth (&self->spec, state);
-	sunk = lrg_footwear_sink (self, state, soil, load);
 	/* points are teeth too */
 	teeth = MAX (depth, self->spec.spikes);
 	if (teeth > 1e-9)
