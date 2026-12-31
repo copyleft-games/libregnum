@@ -5,8 +5,8 @@
 #
 # See handguard.shape.yaml.
 shape: handguard.shape.yaml
-cell-size: 0.5
+cell-size: 0.6
 sharp: true
-simplify: 0.02
-simplify-shading: 1.2
+simplify: 0.03
+simplify-shading: 3
 scale: 0.001

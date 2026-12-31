@@ -1,0 +1,65 @@
+# guard-rail-face.shape.yaml - written by data/firearms/make-rifle-556.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The rail on the handguard. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      smooth: 0.3
+      children:
+        - type: union
+          children:
+            - type: intersect
+              smooth: 0.25
+              children:
+                - {type: box, size: [29.2, 14.9, 365.2], location: [0, 75.05, -375.9]}
+                - {type: plane, normal: [0, 1, 0], offset: 78.5}
+                - {type: plane, normal: [0.7071, 0.7071, 0], offset: 61.094}
+                - {type: plane, normal: [1, 0, 0], offset: 10.6}
+                - {type: plane, normal: [0.7071, -0.7071, 0], offset: -45.1134}
+                - {type: plane, normal: [0, -1, 0], offset: -71.6}
+                - {type: plane, normal: [-0.7071, -0.7071, 0], offset: -45.1134}
+                - {type: plane, normal: [-1, 0, 0], offset: 10.6}
+                - {type: plane, normal: [-0.7071, 0.7071, 0], offset: 61.094}
+            - {type: box, size: [15.6, 1.5, 365.2], location: [0, 72.75, -375.9]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -542]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -532]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -522]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -512]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -502]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -492]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -482]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -472]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -462]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -452]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -442]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -432]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -422]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -412]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -402]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -392]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -382]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -372]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -362]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -352]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -342]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -332]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -322]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -312]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -302]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -292]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -282]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -272]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -262]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -252]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -242]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -232]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -222]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -212]}
+        - {type: box, size: [180, 8, 5.34], location: [0, 79.5, -202]}
+    - {type: box, size: [1, 320, 1030], location: [0, -30, -215]}

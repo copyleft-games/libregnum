@@ -10,9 +10,9 @@ shape:
   type: union
   smooth: 0.4
   children:
-    - {type: box, size: [1.4, 19.4, 68], round: 0.4, location: [18.3, 26.7, -127]}
-    - {type: box, size: [1.5, 13.5, 61], round: 0.5, location: [17.45, 26.25, -127]}
-    - {type: box, size: [2.8, 6, 8], round: 0.6, location: [16.6, 25, -127]}
+    - {type: box, size: [1.4, 17.9, 60.5], round: 0.4, location: [18.3, 27.45, -131.25]}
+    - {type: box, size: [1.5, 12, 53.5], round: 0.5, location: [17.45, 27, -131.25]}
+    - {type: box, size: [2.8, 5.5, 8], round: 0.6, location: [16.6, 26.25, -131]}
     - {type: cylinder, radius: 2.1, height: 9, round: 0.3, location: [18.9, 36.4, -156.5], rotation: [1.5708, 0, 0]}
-    - {type: cylinder, radius: 2.1, height: 9, round: 0.3, location: [18.9, 36.4, -127], rotation: [1.5708, 0, 0]}
-    - {type: cylinder, radius: 2.1, height: 9, round: 0.3, location: [18.9, 36.4, -97.5], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 2.1, height: 9, round: 0.3, location: [18.9, 36.4, -131], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 2.1, height: 9, round: 0.3, location: [18.9, 36.4, -105.5], rotation: [1.5708, 0, 0]}

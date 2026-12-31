@@ -15,6 +15,7 @@
 #               ChargingHandle
 #                   GripSlide
 #               Handguard
+#                   GuardRail
 #                   GripLeft
 #                   FrontSight
 #               RearSight
@@ -76,99 +77,102 @@ nodes:
                 guid: 9e0b5561-0000-4000-8000-000000000009
                 visual: {kind: mesh_asset, asset: firearms/rifle-556/handguard.mesh.yaml, material: firearms/common/anodized-black.rmat}
                 children:
-                  - name: GripLeft
+                  - name: GuardRail
                     guid: 9e0b5561-0000-4000-8000-00000000000a
+                    visual: {kind: mesh_asset, asset: firearms/rifle-556/guard-rail.mesh.yaml, material: firearms/common/anodized-black.rmat}
+                  - name: GripLeft
+                    guid: 9e0b5561-0000-4000-8000-00000000000b
                     transform: {location: [0, 0.046, -0.385]}
                   - name: FrontSight
-                    guid: 9e0b5561-0000-4000-8000-00000000000b
+                    guid: 9e0b5561-0000-4000-8000-00000000000c
                     visual: {kind: mesh_asset, asset: firearms/rifle-556/front-sight.mesh.yaml, material: firearms/common/phosphate-black.rmat}
               - name: RearSight
-                guid: 9e0b5561-0000-4000-8000-00000000000c
+                guid: 9e0b5561-0000-4000-8000-00000000000d
                 visual: {kind: mesh_asset, asset: firearms/rifle-556/rear-sight.mesh.yaml, material: firearms/common/phosphate-black.rmat}
               - name: BarrelNut
-                guid: 9e0b5561-0000-4000-8000-00000000000d
+                guid: 9e0b5561-0000-4000-8000-00000000000e
                 visual: {kind: mesh_asset, asset: firearms/rifle-556/barrel-nut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
           - name: TriggerGuard
-            guid: 9e0b5561-0000-4000-8000-00000000000e
+            guid: 9e0b5561-0000-4000-8000-00000000000f
             visual: {kind: mesh_asset, asset: firearms/rifle-556/trigger-guard.mesh.yaml, material: firearms/common/anodized-black.rmat}
           - name: Controls
-            guid: 9e0b5561-0000-4000-8000-00000000000f
+            guid: 9e0b5561-0000-4000-8000-000000000010
             visual: {kind: mesh_asset, asset: firearms/rifle-556/controls.mesh.yaml, material: firearms/common/phosphate-black.rmat}
           - name: Grip
-            guid: 9e0b5561-0000-4000-8000-000000000010
+            guid: 9e0b5561-0000-4000-8000-000000000011
             visual: {kind: mesh_asset, asset: firearms/rifle-556/grip.mesh.yaml, material: firearms/common/polymer-black.rmat}
             children:
               - name: GripRight
-                guid: 9e0b5561-0000-4000-8000-000000000011
+                guid: 9e0b5561-0000-4000-8000-000000000012
                 transform: {location: [0, -0.040023, -0.00429]}
           - name: Stock
-            guid: 9e0b5561-0000-4000-8000-000000000012
+            guid: 9e0b5561-0000-4000-8000-000000000013
             visual: {kind: mesh_asset, asset: firearms/rifle-556/stock.mesh.yaml, material: firearms/common/polymer-black.rmat}
             children:
               - name: ButtPlate
-                guid: 9e0b5561-0000-4000-8000-000000000013
+                guid: 9e0b5561-0000-4000-8000-000000000014
                 visual: {kind: mesh_asset, asset: firearms/rifle-556/butt-plate.mesh.yaml, material: firearms/common/polymer-black.rmat}
               - name: Swivel
-                guid: 9e0b5561-0000-4000-8000-000000000014
+                guid: 9e0b5561-0000-4000-8000-000000000015
                 visual: {kind: mesh_asset, asset: firearms/rifle-556/swivel.mesh.yaml, material: firearms/common/phosphate-black.rmat}
           - name: EndPlate
-            guid: 9e0b5561-0000-4000-8000-000000000015
+            guid: 9e0b5561-0000-4000-8000-000000000016
             visual: {kind: mesh_asset, asset: firearms/rifle-556/end-plate.mesh.yaml, material: firearms/common/phosphate-black.rmat}
       - name: Barrel
-        guid: 9e0b5561-0000-4000-8000-000000000016
+        guid: 9e0b5561-0000-4000-8000-000000000017
         transform: {location: [0, 0.048, -0.165]}
         visual: {kind: mesh_asset, asset: firearms/rifle-556/barrel.mesh.yaml, material: firearms/common/phosphate-black.rmat}
         children:
           - name: GasBlock
-            guid: 9e0b5561-0000-4000-8000-000000000017
+            guid: 9e0b5561-0000-4000-8000-000000000018
             transform: {location: [0, -0.048, 0.165]}
             visual: {kind: mesh_asset, asset: firearms/rifle-556/gas-block.mesh.yaml, material: firearms/common/phosphate-black.rmat}
           - name: GasTube
-            guid: 9e0b5561-0000-4000-8000-000000000018
+            guid: 9e0b5561-0000-4000-8000-000000000019
             transform: {location: [0, -0.048, 0.165]}
             visual: {kind: mesh_asset, asset: firearms/rifle-556/gas-tube.mesh.yaml, material: firearms/common/bare-steel.rmat}
           - name: FlashHider
-            guid: 9e0b5561-0000-4000-8000-000000000019
+            guid: 9e0b5561-0000-4000-8000-00000000001a
             transform: {location: [0, -0.048, 0.165]}
             visual: {kind: mesh_asset, asset: firearms/rifle-556/flash-hider.mesh.yaml, material: firearms/common/phosphate-black.rmat}
       - name: BoltCarrier
-        guid: 9e0b5561-0000-4000-8000-00000000001a
+        guid: 9e0b5561-0000-4000-8000-00000000001b
         transform: {location: [0, 0.048, -0.165]}
         visual: {kind: mesh_asset, asset: firearms/rifle-556/bolt-carrier.mesh.yaml, material: firearms/common/phosphate-black.rmat}
         children:
           - name: Bolt
-            guid: 9e0b5561-0000-4000-8000-00000000001b
+            guid: 9e0b5561-0000-4000-8000-00000000001c
             visual: {kind: mesh_asset, asset: firearms/rifle-556/bolt.mesh.yaml, material: firearms/common/bare-steel.rmat}
       - name: Hammer
-        guid: 9e0b5561-0000-4000-8000-00000000001c
+        guid: 9e0b5561-0000-4000-8000-00000000001d
         transform: {location: [0, 0.0255, -0.075]}
         visual: {kind: mesh_asset, asset: firearms/rifle-556/hammer.mesh.yaml, material: firearms/common/phosphate-black.rmat}
       - name: Trigger
-        guid: 9e0b5561-0000-4000-8000-00000000001d
+        guid: 9e0b5561-0000-4000-8000-00000000001e
         transform: {location: [0, 0.0165, -0.054]}
         visual: {kind: mesh_asset, asset: firearms/rifle-556/trigger.mesh.yaml, material: firearms/common/phosphate-black.rmat}
         children:
           - name: TriggerPoint
-            guid: 9e0b5561-0000-4000-8000-00000000001e
+            guid: 9e0b5561-0000-4000-8000-00000000001f
             transform: {location: [0, -0.021, -0.0056]}
       - name: Magazine
-        guid: 9e0b5561-0000-4000-8000-00000000001f
+        guid: 9e0b5561-0000-4000-8000-000000000020
         transform: {location: [0, 0, -0.127]}
         visual: {kind: mesh_asset, asset: firearms/rifle-556/magazine.mesh.yaml, material: firearms/common/magazine-alloy.rmat}
         children:
           - name: Follower
-            guid: 9e0b5561-0000-4000-8000-000000000020
-            visual: {kind: mesh_asset, asset: firearms/rifle-556/follower.mesh.yaml, material: firearms/common/bare-steel.rmat}
-          - name: GripMagazine
             guid: 9e0b5561-0000-4000-8000-000000000021
+            visual: {kind: mesh_asset, asset: firearms/rifle-556/follower.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: GripMagazine
+            guid: 9e0b5561-0000-4000-8000-000000000022
             transform: {location: [0, -0.143838, -0.029254]}
       - name: BoltCatch
-        guid: 9e0b5561-0000-4000-8000-000000000022
+        guid: 9e0b5561-0000-4000-8000-000000000023
         transform: {location: [-0.0146, 0.031, -0.088]}
         visual: {kind: mesh_asset, asset: firearms/rifle-556/bolt-catch.mesh.yaml, material: firearms/common/phosphate-black.rmat}
       - name: Chamber
-        guid: 9e0b5561-0000-4000-8000-000000000023
+        guid: 9e0b5561-0000-4000-8000-000000000024
         transform: {location: [0, 0.048, -0.165]}
       - name: Muzzle
-        guid: 9e0b5561-0000-4000-8000-000000000024
+        guid: 9e0b5561-0000-4000-8000-000000000025
         transform: {location: [0, 0.048, -0.716]}

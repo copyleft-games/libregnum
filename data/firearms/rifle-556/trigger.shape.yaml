@@ -14,31 +14,19 @@ shape:
       smooth: 1.5
       children:
         - type: subtract
-          smooth: 0.4
+          smooth: 0.8
           children:
-            - type: union
-              smooth: 1
+            - type: intersect
+              smooth: 0.9
               children:
-                - type: intersect
-                  smooth: 0.7
-                  children:
-                    - {type: box, size: [6, 35, 20.2], location: [0, -0.5, -57.1]}
-                    - {type: plane, normal: [0, -0.2467, -0.9691], offset: 56.8772}
-                    - {type: plane, normal: [0, 0.2659, -0.964], offset: 57.6002}
-                    - {type: plane, normal: [0, -0.6823, -0.7311], offset: 54.7317}
-                    - {type: plane, normal: [0, -0.9545, 0.2983], offset: -5.0707}
-                    - {type: plane, normal: [0, -0.3008, 0.9537], offset: -51.9763}
-                    - {type: plane, normal: [0, -0.26, 0.9656], offset: -52.6261}
-                    - {type: plane, normal: [0, 1, 0], offset: 13}
-                - type: intersect
-                  smooth: 0.5
-                  children:
-                    - {type: box, size: [6, 22, 20], location: [0, 5, -56]}
-                    - {type: plane, normal: [0, -0.2095, -0.9778], offset: 58.1094}
-                    - {type: plane, normal: [0, -1, 0], offset: 2}
-                    - {type: plane, normal: [0, -0.3363, 0.9417], offset: -51.1231}
-                    - {type: plane, normal: [0, 1, 0], offset: 12}
-            - {type: cylinder, radius: 13, height: 180, location: [0, -4.6, -72.6], rotation: [0, 0, 1.5708]}
+                - {type: box, size: [6.4, 35.6, 20.5], location: [0, -0.8, -57.25]}
+                - {type: plane, normal: [0, 0, -1], offset: 63.5}
+                - {type: plane, normal: [0, -0.8423, -0.5391], offset: 45.1794}
+                - {type: plane, normal: [0, -0.9333, 0.359], offset: -8.2709}
+                - {type: plane, normal: [0, -0.3796, 0.9252], offset: -48.8679}
+                - {type: plane, normal: [0, -0.0905, 0.9959], offset: -51.9675}
+                - {type: plane, normal: [0, 1, 0], offset: 13}
+            - {type: cylinder, radius: 14, height: 180, location: [0, -3, -73.6], rotation: [0, 0, 1.5708]}
         - type: intersect
           smooth: 0.6
           children:

@@ -22,4 +22,4 @@ shape:
             - {type: plane, normal: [0, 0, 1], offset: -73}
             - {type: plane, normal: [0, -0.8575, 0.5145], offset: -30.6982}
             - {type: plane, normal: [0, -0.9939, -0.1104], offset: 18.8396}
-        - {type: cylinder, radius: 17, height: 120, location: [0, -3.6, -95.3], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 17, height: 120, location: [0, -4.4, -95.5], rotation: [0, 0, 1.5708]}

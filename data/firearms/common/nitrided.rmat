@@ -6,8 +6,8 @@
 # Steel with a black nitrided skin: slides of service pistols.
 version: 1
 name: nitrided
-base_color: [0.155, 0.157, 0.165, 1]
+base_color: [0.225, 0.226, 0.232, 1]
 metallic: 1
-roughness: 0.42
+roughness: 0.5
 porosity: 0
 rain_drops: 1

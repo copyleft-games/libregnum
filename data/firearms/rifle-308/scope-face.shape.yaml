@@ -144,8 +144,8 @@ shape:
                         - {type: box, size: [4, 5.2, 9.4], round: 0.8, location: [0, 89.6, -83.7]}
                 - type: subtract
                   children:
-                    - {type: cylinder, radius: 30, height: 0.7, location: [0, 69, -345.15], rotation: [1.5708, 0, 0]}
-                    - {type: cylinder, radius: 23.9, height: 4, location: [0, 69, -345], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 30, height: 1, location: [0, 69, -345.5], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 23.7, height: 5, location: [0, 69, -345.5], rotation: [1.5708, 0, 0]}
             - type: intersect
               children:
                 - type: union

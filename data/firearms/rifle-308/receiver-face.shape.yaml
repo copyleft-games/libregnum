@@ -26,10 +26,10 @@ shape:
                           children:
                             - type: union
                               children:
-                                - {type: cylinder, radius: 17.2, height: 200, location: [0, 28, -172], rotation: [1.5708, 0, 0]}
-                                - {type: box, size: [29, 14.4, 200], location: [0, 16.8, -172]}
+                                - {type: cylinder, radius: 17.2, height: 194, location: [0, 28, -175], rotation: [1.5708, 0, 0]}
+                                - {type: box, size: [29, 14.4, 194], location: [0, 16.8, -175]}
                             - {type: plane, normal: [0, 0, -1], offset: 262}
-                            - {type: plane, normal: [0, 0, 1], offset: -74}
+                            - {type: plane, normal: [0, 0, 1], offset: -83.8}
                         - {type: box, size: [120, 66, 98], location: [0, 57, -49]}
                     - type: union
                       children:
@@ -46,8 +46,8 @@ shape:
                             - {type: plane, normal: [0, 0.968, 0.2509], offset: -1.3984}
                 - type: subtract
                   children:
-                    - {type: cylinder, radius: 40, height: 0.5, location: [0, 28, -256.55], rotation: [1.5708, 0, 0]}
-                    - {type: cylinder, radius: 16.75, height: 3, location: [0, 28, -256.5], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 40, height: 1, location: [0, 28, -256.5], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 16.4, height: 3, location: [0, 28, -256.5], rotation: [1.5708, 0, 0]}
                 - {type: cylinder, radius: 13.15, height: 50.5, location: [0, 28, -237.75], rotation: [1.5708, 0, 0]}
                 - {type: cylinder, radius: 9.05, height: 263, location: [0, 28, -131.5], rotation: [1.5708, 0, 0]}
                 - {type: box, size: [26.4, 8.6, 166], location: [0, 28, -180]}

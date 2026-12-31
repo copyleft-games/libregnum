@@ -19,6 +19,7 @@
 #include "../world3d/lrg-world3d.h"
 #include "lrg-firearm-component.h"
 #include "lrg-firearm-systems-private.h"
+#include "lrg-muzzle-flash-private.h"
 #include "lrg-shooter-component.h"
 
 #define MOMENT (5.0e-4)     /* s: how finely it is known when it fires and throws */
@@ -478,6 +479,7 @@ fire (LrgFirearmComponent *self,
 		out.up = self->on_heat ? lrg_barrel_heat_get_bend (&self->heat, &barrel) : 0.0;
 		out.twist = barrel.twist;
 		out.flies = self->on_trajectory;
+		out.flash = _lrg_muzzle_flash_get_length (round.gas, shot.muzzle);
 		if (self->on_trajectory)
 		{
 			gdouble aside = 0.0;

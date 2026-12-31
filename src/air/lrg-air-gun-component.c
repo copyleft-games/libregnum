@@ -27,6 +27,7 @@
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-destruction-world.h"
 #include "../core/lrg-math3d.h"
+#include "../firearm/lrg-muzzle-flash-private.h"
 #include "lrg-air-gun-component-private.h"
 #include "lrg-air-net-private.h"
 #include "lrg-air-save-private.h"
@@ -42,6 +43,7 @@
 #include "../liquid/lrg-liquid-component-private.h"
 
 #define FLASH_TIME  (0.030)     /* s a flash is seen: two frames at 60 Hz */
+#define FLAME_TIME  (0.004)     /* s that a flame of a firearm3d burns */
 #define MAX_BOUNCES (2)
 #define MAX_HITS    (8)         /* of one bullet, through things and off them */
 #define SLOWEST     (30.0)      /* m/s: a bullet that slow has fallen */
@@ -1657,6 +1659,56 @@ lift_casings (LrgAirGunComponent *self,
 	}
 }
 
+/* A flame as long as the gas of this shot makes it, for some milliseconds. */
+static void
+show_flame (LrgAirGunComponent *self,
+            LrgEntity3D        *entity,
+            gdouble             time)
+{
+	const gfloat           length = (gfloat) self->round->flash;
+	g_autoptr(LrgMeshData) mesh = NULL;
+	gfloat                 scale[3] = { length, length, length };
+	gfloat                 turn[3] = { 0.0f, 0.0f, 0.0f };
+
+	if (!self->flash || !(length > 0.01f))
+		return;
+	mesh = _lrg_muzzle_flash_make_mesh ((guint32) (lrg_dsp_rng_next (&self->rng) & 0xffffu));
+	if (self->flash_entity == NULL)
+	{
+		g_autoptr(LrgLightComponent)        light = lrg_light_component_new_with_kind (LRG_LIGHT3D_POINT);
+		g_autoptr(LrgMeshRendererComponent) fire = lrg_mesh_renderer_component_new_mesh_data (mesh);
+		g_autoptr(LrgMaterial)              glow = lrg_material_new ();
+		g_autoptr(LrgAirSurfaceComponent)   surface = lrg_air_surface_component_new (NULL);
+
+		self->flash_light = light;
+		self->flash_entity = lrg_entity3d_new_with_name ("Muzzle flash");
+		lrg_light_component_set_color (light, 1.0f, 0.68f, 0.34f);
+		lrg_light_component_set_range (light, 8.0f);
+		lrg_light_component_set_cast_shadows (light, FALSE);
+		lrg_material_set_shading_model (glow, LRG_SHADING_MODEL_UNLIT);
+		lrg_material_set_blend_mode (glow, LRG_MATERIAL_BLEND_ADDITIVE);
+		lrg_material_set_double_sided (glow, TRUE);
+		lrg_material_set_base_color (glow, 1.0f, 1.0f, 1.0f, 1.0f);
+		lrg_mesh_renderer_component_set_material (fire, G_OBJECT (glow));
+		g_object_set (fire, "cast-shadows", FALSE, NULL);
+		lrg_air_surface_component_set_solid (surface, FALSE);
+		lrg_entity3d_add_component (self->flash_entity, LRG_COMPONENT (surface));
+		lrg_entity3d_add_component (self->flash_entity, LRG_COMPONENT (light));
+		lrg_entity3d_add_component (self->flash_entity, LRG_COMPONENT (fire));
+		lrg_entity3d_add_child (entity, self->flash_entity);
+	}
+	else
+		lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (self->flash_entity, LRG_TYPE_MESH_RENDERER_COMPONENT)), mesh);
+	turn[2] = 6.2831853f * (gfloat) lrg_dsp_rng_unit (&self->rng);
+	lrg_entity3d_set_rotation_euler (self->flash_entity, turn);
+	lrg_entity3d_set_scale (self->flash_entity, scale);
+	/* it lights hands and walls by its size */
+	lrg_light_component_set_intensity (self->flash_light, 40.0f * length * length);
+	lrg_entity3d_set_active (self->flash_entity, TRUE);
+	lrg_entity3d_set_visible (self->flash_entity, TRUE);
+	self->flash_until = time + FLAME_TIME;
+}
+
 static void
 show_flash (LrgAirGunComponent *self,
             LrgEntity3D        *entity,
@@ -1793,7 +1845,10 @@ shoot (LrgAirGunComponent *self,
 	if (!still_there (self, world, entity))
 		return;
 
-	show_flash (self, entity, time);
+	if (self->round != NULL)
+		show_flame (self, entity, time);
+	else
+		show_flash (self, entity, time);
 	if (!self->driven)
 		eject (self, world, entity);
 	{

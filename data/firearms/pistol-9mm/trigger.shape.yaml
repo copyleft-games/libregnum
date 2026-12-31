@@ -18,16 +18,16 @@ shape:
             - type: intersect
               smooth: 0.9
               children:
-                - {type: box, size: [7.8, 35.6, 22], location: [0, -0.8, -76.5]}
+                - {type: box, size: [7.8, 37.6, 24], location: [0, -1.8, -75.5]}
                 - type: intersect
                   smooth: 1.2
                   children:
-                    - {type: box, size: [7.8, 35.6, 22], location: [0, -0.8, -76.5]}
-                    - {type: plane, normal: [0, 0.0763, -0.9971], offset: 80.2246}
+                    - {type: box, size: [7.8, 37.6, 24], location: [0, -1.8, -75.5]}
+                    - {type: plane, normal: [0, 0.0922, -0.9957], offset: 80.2124}
                     - {type: plane, normal: [0, -0.4472, -0.8944], offset: 68.8709}
                     - {type: plane, normal: [0, 1, 0], offset: 13}
-                    - {type: plane, normal: [0, 0.3657, 0.9308], offset: -65.0529}
-                    - {type: plane, normal: [0, -0.3749, 0.9271], offset: -64.0557}
-                    - {type: plane, normal: [0, -0.9884, -0.1521], offset: 25.8345}
-            - {type: cylinder, radius: 17, height: 120, location: [0, -4.4, -94], rotation: [0, 0, 1.5708]}
+                    - {type: plane, normal: [0, 0.26, 0.9656], offset: -65.1791}
+                    - {type: plane, normal: [0, -0.3933, 0.9194], offset: -62.0616}
+                    - {type: plane, normal: [0, -0.991, -0.1339], offset: 26.4407}
+            - {type: cylinder, radius: 17, height: 120, location: [0, -5, -94.2], rotation: [0, 0, 1.5708]}
         - {type: box, size: [2.7, 14.1, 17.5], round: 0.2, location: [0, -3.55, -81.25]}

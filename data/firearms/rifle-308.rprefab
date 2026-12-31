@@ -73,7 +73,7 @@ nodes:
             visual: {kind: mesh_asset, asset: firearms/rifle-308/magazine-catch.mesh.yaml, material: firearms/common/dark-steel.rmat}
           - name: ScopeMounts
             guid: 9e0b0309-0000-4000-8000-00000000000a
-            visual: {kind: mesh_asset, asset: firearms/rifle-308/scope-mounts.mesh.yaml, material: firearms/common/blued-matte.rmat}
+            visual: {kind: mesh_asset, asset: firearms/rifle-308/scope-mounts.mesh.yaml, material: firearms/common/blued.rmat}
           - name: Scope
             guid: 9e0b0309-0000-4000-8000-00000000000b
             visual: {kind: mesh_asset, asset: firearms/rifle-308/scope.mesh.yaml, material: firearms/common/scope-black.rmat}

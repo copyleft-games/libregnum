@@ -6,8 +6,8 @@
 # Phosphated steel: barrels, bolts and flash hiders of rifles.
 version: 1
 name: phosphate-black
-base_color: [0.165, 0.165, 0.168, 1]
+base_color: [0.215, 0.215, 0.215, 1]
 metallic: 0.9
-roughness: 0.52
+roughness: 0.48
 porosity: 0
 rain_drops: 1

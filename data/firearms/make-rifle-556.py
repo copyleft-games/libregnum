@@ -177,9 +177,9 @@ class Model(object):
 
 
 def write_common(w: Any) -> None:
-	w.material("anodized-black", "Hard anodized aluminium: receivers and handguards of rifles.", base_color=[0.105, 0.107, 0.112, 1], metallic=0.75, roughness=0.5, porosity=0, rain_drops=1)
-	w.material("phosphate-black", "Phosphated steel: barrels, bolts and flash hiders of rifles.", base_color=[0.165, 0.165, 0.168, 1], metallic=0.9, roughness=0.52, porosity=0, rain_drops=1)
-	w.material("polymer-black", "Moulded polymer: stocks and grips of rifles.", base_color=[0.032, 0.032, 0.034, 1], metallic=0, roughness=0.55, porosity=0, rain_drops=1)
+	w.material("anodized-black", "Hard anodized aluminium: receivers and handguards of rifles.", base_color=[0.15, 0.153, 0.16, 1], metallic=0.75, roughness=0.48, porosity=0, rain_drops=1)
+	w.material("phosphate-black", "Phosphated steel: barrels, bolts and flash hiders of rifles.", base_color=[0.215, 0.215, 0.215, 1], metallic=0.9, roughness=0.48, porosity=0, rain_drops=1)
+	w.material("polymer-black", "Moulded polymer: stocks and grips of rifles.", base_color=[0.036, 0.036, 0.038, 1], metallic=0, roughness=0.55, porosity=0, rain_drops=1)
 	w.material("magazine-alloy", "Magazines of sheet aluminium with a grey dry film on it.", base_color=[0.215, 0.22, 0.225, 1], metallic=0.8, roughness=0.5, porosity=0, rain_drops=1)
 
 
@@ -236,9 +236,9 @@ class Rifle556(object):
 		neck: Shape = block((-8.4, 8.4), (b + 10, self.top - 6.0), (n, r), 0.4)
 		collar: Shape = rod("z", 17.6, n, n + 8, at=(0, b), round_=0.8)
 		# the wall is thicker round the port, down to the hinge of its cover
-		cheek: Shape = block((8, 18.0), (b - 12.0, b + 9.5), (self.breech - 4, -88), 1.2)
-		hinge: Shape = rod("z", 2.5, self.breech - 5, -87, at=(17.2, b - 11.6), round_=0.6)
-		deflector: Shape = both(plan([(-93, 8), (-93, 18.5), (-86, 25.0), (-82.5, 25.0), (-72, 12.0), (-72, 8)], (b - 7.0, b + 13.5), 0.8, 1.2),
+		cheek: Shape = block((8, 18.0), (b - 12.0, b + 9.5), (self.breech - 4, -95), 1.2)
+		hinge: Shape = rod("z", 2.5, self.breech - 5, -99.5, at=(17.2, b - 11.6), round_=0.6)
+		deflector: Shape = both(plan([(-100, 8), (-100, 18.5), (-93, 25.0), (-89.5, 25.0), (-78, 12.0), (-78, 8)], (b - 7.0, b + 13.5), 0.8, 1.2),
 		                        plane(0.55, 1, 0, 0.55 * 25.0 + b + 7.0), plane(0.5, -1, 0, 0.5 * 25.0 - b + 1.0), smooth=1.5)
 		# the housing of the forward assist runs into the wall towards the front
 		assist: Shape = union(rod("z", 7.9, -34, 0, round_=1.0), loc=(19.0, b + 3.4, -27.0), rot=(0, math.radians(14), 0))
@@ -259,7 +259,7 @@ class Rifle556(object):
 			rod("x", 3.2, -WIDE, WIDE, at=(28.5, -181)),
 			rod("x", 3.2, -WIDE, WIDE, at=(28.5, 0)),
 		]
-		port: Shape = block((9, WIDE), (b - 8.0, b + 7.6), (-158.5, -95.5), 2.6)
+		port: Shape = block((9, WIDE), (b - 8.0, b + 7.6), (-158.5, -102.5), 2.6)
 		# shallow facets that a finger finds on the left side
 		return cut(cut(solid, *holes), port, smooth=0.7)
 
@@ -273,10 +273,10 @@ class Rifle556(object):
 	def cover(self) -> Shape:
 		"""The cover of the port as it hangs open, about its hinge."""
 		b: float = self.bore
-		leaf: Shape = block((17.6, 19.0), (b - 31.0, b - 11.6), (-161.0, -93.0), 0.4)
-		rib: Shape = block((16.7, 18.2), (b - 28.5, b - 15.0), (-157.5, -96.5), 0.5)
-		latch: Shape = block((15.2, 18), (b - 26.0, b - 20.0), (-131, -123), 0.6)
-		knuckles: list[Shape] = [rod("z", 2.1, z, z + 9, at=(18.9, b - 11.6), round_=0.3) for z in (-161, -131.5, -102)]
+		leaf: Shape = block((17.6, 19.0), (b - 29.5, b - 11.6), (-161.5, -101.0), 0.4)
+		rib: Shape = block((16.7, 18.2), (b - 27.0, b - 15.0), (-158.0, -104.5), 0.5)
+		latch: Shape = block((15.2, 18), (b - 24.5, b - 19.0), (-135, -127), 0.6)
+		knuckles: list[Shape] = [rod("z", 2.1, z, z + 9, at=(18.9, b - 11.6), round_=0.3) for z in (-161, -135.5, -110)]
 		return union(leaf, rib, latch, *knuckles, smooth=0.4)
 
 	def charging_handle(self) -> Shape:
@@ -306,8 +306,8 @@ class Rifle556(object):
 		solid = union(solid, flare, smooth=1.5)
 		solid = union(solid, tower, smooth=1.5)
 		# the fence round the button of the magazine, and the shelf of the pins
-		fence: Shape = both(cut(rod("x", 11.0, 9, 15.6, at=(16.5, -97.0)), rod("x", 8.4, 0, 20, at=(16.5, -97.0))), plane(0, -0.2, -1, 97.5 - 0.2 * 16.5))
-		bead: Shape = capsule((12.0, 27.6, -98), (12.0, 27.6, -86), 1.8)
+		fence: Shape = both(cut(rod("x", 11.0, 9, 15.6, at=(16.5, -92.5)), rod("x", 8.4, 0, 20, at=(16.5, -92.5))), plane(0, -0.2, -1, 93.0 - 0.2 * 16.5))
+		bead: Shape = capsule((12.0, 28.2, -94), (12.0, 28.2, -82), 1.6)
 		solid = union(solid, fence, bead, smooth=1.2)
 		solid = union(solid, mirror(rod("x", 5.0, 9, 13.0, at=(28.5, -181), round_=0.7), rod("x", 5.0, 9, 12.7, at=(28.0, 0), round_=0.7)), smooth=0.8)
 		holes: list[Shape] = [
@@ -319,7 +319,7 @@ class Rifle556(object):
 			block((-3.4, 3.4), (-5, 20), (-67.5, -45)),
 			rod("z", 15.0, 5, 40, at=(0, b)),
 			block((-6.8, 6.8), (22.0, 80), (-189, -172.5)),
-			rod("x", 7.6, 13.0, 40, at=(16.5, -97.0)),
+			rod("x", 7.6, 13.0, 40, at=(16.5, -92.5)),
 		]
 		if inside:
 			holes.append(rod("y", 2.2, -10, 12, at=(0, -16)))
@@ -340,8 +340,8 @@ class Rifle556(object):
 		pins: Shape = mirror(rod("x", 2.0, 8, w + 0.25, at=self.hammer, round_=0.3), rod("x", 2.0, 8, w + 0.25, at=self.trigger, round_=0.3))
 		cross: Shape = cut(union(rod("x", 3.7, -13.6, 13.5, at=(28.5, -181), round_=0.5), rod("x", 3.7, -13.3, 13.2, at=(28.0, 0), round_=0.5)),
 		                   mirror(make("sphere", radius=3.2, loc=(15.4, 28.5, -181)), make("sphere", radius=3.2, loc=(15.1, 28.0, 0))))
-		button: Shape = rod("x", 6.6, 9, 15.4, at=(16.5, -97.0), round_=0.9)
-		button = cut(button, *grooves((15.5, 11.5, -97.0), (0, 1.45, 0), 8, (0.7, 0.7, 20), (0, 0, QUARTER / 2)))
+		button: Shape = rod("x", 6.6, 9, 15.4, at=(16.5, -92.5), round_=0.9)
+		button = cut(button, *grooves((15.5, 11.5, -92.5), (0, 1.45, 0), 8, (0.7, 0.7, 20), (0, 0, QUARTER / 2)))
 		drum: Shape = mirror(cut(rod("x", 4.6, 8, w + 0.7, at=(26.5, -31), round_=0.4), block((w + 0.2, 20), (26.1, 26.9), (-34, -28))))
 		lever: Shape = union(rod("x", 5.4, -w - 3.6, -w - 0.2, at=(26.5, -31), round_=0.7),
 		                     prism([(-31, 30.4), (-31, 22.6), (-50.5, 23.8), (-52, 26.5), (-50.5, 29.2)], (-w - 3.6, -w - 0.5), 0.7, 1.5), smooth=1.0)
@@ -358,9 +358,8 @@ class Rifle556(object):
 
 	def trigger_shape(self) -> Shape:
 		y, z = self.trigger
-		shoe: Shape = prism([(z - 8.0, 13), (z - 5.2, 2), (z - 9.2, -12.5), (z - 7.8, -14.0), (z - 4.6, -13.0), (z - 0.5, 0), (z + 3, 13)], (-3.0, 3.0), 0.7)
-		shoe = cut(union(shoe, prism([(z - 8, 12), (z - 5, -2), (z - 1, -2), (z + 4, 12)], (-3, 3), 0.5), smooth=1.0),
-		           rod("x", 13.0, -WIDE, WIDE, at=(-4.6, z - 18.6)), smooth=0.4)
+		shoe: Shape = prism([(z - 9.5, 13), (z - 9.5, -13.0), (z - 7.0, -14.6), (z - 4.4, -13.6), (z + 2.0, 2), (z + 3, 13)], (-3.2, 3.2), 0.9)
+		shoe = cut(shoe, rod("x", 14.0, -WIDE, WIDE, at=(-3.0, z - 19.6)), smooth=0.8)
 		deck: Shape = prism([(z - 23, 14.8), (z - 23, 11.6), (z + 21, 11.6), (z + 21, 16), (z + 6, 20.0), (z - 6, 20.0)], (-3.6, 3.6), 0.6)
 		return union(shoe, deck, smooth=1.5)
 
@@ -442,8 +441,7 @@ class Rifle556(object):
 		b: float = self.bore
 		z0, z1 = self.guard
 		tube: Shape = rod("z", 21.6, z0, z1, at=(0, b), round_=0.9)
-		solid: Shape = union(tube, block((-8.4, 8.4), (b + 12, self.top - 6.0), (z0 + 0.8, z1), 0.4), smooth=2.5)
-		solid = union(solid, rail(self.top, (z0 + 1.5, z1 - 0.3), self.nose + 8.0 - 370.0 + 10.0, 5.0))
+		solid: Shape = union(tube, block((-8.4, 8.4), (b + 12, self.top - 6.6), (z0 + 0.8, z1), 0.4), smooth=2.5)
 		clamp: Shape = block((-9.5, 9.5), (b - 24.6, b - 15), (z1 - 32, z1 - 0.6), 1.6)
 		solid = union(solid, clamp, smooth=2.0)
 		slots: list[Shape] = []
@@ -459,6 +457,10 @@ class Rifle556(object):
 		hollow: Shape = rod("z", 18.6, z0 - 1, z1 + 1, at=(0, b))
 		return cut(cut(solid, *slots, smooth=0.5), hollow,
 		           rod("x", 1.9, 8.2, 20, at=(b - 21.6, z1 - 9)), rod("x", 1.9, 8.2, 20, at=(b - 21.6, z1 - 24)), rod("z", 19.4, z0 - 1, z0 + 1.2, at=(0, b)))
+
+	def guard_rail(self, inside: bool) -> Shape:
+		z0, z1 = self.guard
+		return rail(self.top, (z0 + 1.5, z1 - 0.3), self.nose + 8.0 - 360.0, -0.5)
 
 	# --- bolt and carrier ---
 
@@ -515,21 +517,20 @@ class Rifle556(object):
 	# --- grip and stock ---
 
 	def grip(self, inside: bool) -> Shape:
-		slab: Shape = block((-14.4, 14.4), (-101, 30), (-24.0, 24.0), 11.0)
+		slab: Shape = block((-14.4, 14.4), (-101, 30), (-24.0, 22.0), 11.0)
 		form: Shape = both(slab, plane(0, -1, 0, 98.0), smooth=2.5)
-		# fuller where the palm lies, a ledge below the middle finger
-		palm: Shape = make("ellipsoid", radii=[16.4, 40.0, 19.0], loc=(0, -48, 5.0))
+		# a ledge below the middle finger, and a tail under the receiver
 		ledge: Shape = make("capsule", **{"from": [-5.0, -33.0, -22.5], "to": [5.0, -33.0, -22.5]}, radius=4.2)
 		tail: Shape = both(block((-10.8, 10.8), (-14, 30), (4, 38), 5.0), plane(0, -0.75, 1, 25.5), smooth=4.0)
-		solid: Shape = union(form, palm, smooth=6.0)
+		solid: Shape = form
 		solid = union(solid, tail, smooth=8.0)
 		solid = union(solid, ledge, smooth=5.0)
-		world: Shape = both(self.leaning(solid), plane(0, 1, 0.045, 3.2 - 0.045 * 18), plane(0, 0, 1, 7.0), smooth=0.8)
-		world = cut(world, rod("x", 15.2, -WIDE, WIDE, at=(-5.5, 11.5)), smooth=1.5)
+		world: Shape = both(self.leaning(solid), plane(0, 1, 0, 3.6), smooth=0.8)
+		world = cut(world, rod("x", 15.2, -WIDE, WIDE, at=(-5.5, 11.5)), smooth=9.0)
 		# fine lines on front and back, a rough field on each side
-		lines: list[Shape] = [make("box", size=[60, 0.9, 0.9], loc=(0, -42.0 - 2.4 * i, side), rot=(QUARTER / 2, 0, 0)) for i in range(21) for side in (-24.0, 24.0)]
+		lines: list[Shape] = [make("box", size=[60, 0.9, 0.9], loc=(0, -42.0 - 2.4 * i, side), rot=(QUARTER / 2, 0, 0)) for i in range(21) for side in (-24.0, 22.0)]
 		field: Shape = prism([(-13.5, -84), (13.5, -84), (13.5, -26), (3, -16), (-13.5, -22)], (10.0, WIDE), 0.0, 5.0)
-		cuts: Shape = both(union(*[make("box", size=[1.0, 160, 1.0], loc=(15.6, -50, 2.3 * i), rot=(turn, QUARTER / 2 if False else 0, 0)) for i in range(-28, 29) for turn in (0.62, -0.62)]), field)
+		cuts: Shape = both(union(*[make("box", size=[1.0, 160, 1.0], loc=(14.4, -50, 2.6 * i), rot=(turn, 0, 0)) for i in range(-22, 23) for turn in (0.62, -0.62)]), field)
 		world = cut(world, self.leaning(*lines), self.leaning(mirror(cuts)))
 		if inside:
 			world = cut(world, self.leaning(block((-9.6, 9.6), (-110, -22), (-17.5, 17.5), 4.0), rod("y", 4.6, -24, -10, at=(0, 0)), rod("y", 2.6, -12, 40, at=(0, 0))))
@@ -543,13 +544,13 @@ class Rifle556(object):
 	def stock(self, inside: bool) -> Shape:
 		b: float = self.bore
 		k: float = self.butt
-		outline: list[Point] = [(20.3, b + 18.0), (20.3, b - 18.0), (40, b - 20.5), (92, b - 35.0), (k - 7, b - 111.0), (k - 1, b - 111.0), (k - 1, b + 13.5), (105, b + 13.8)]
+		outline: list[Point] = [(20.3, b + 18.0), (20.3, b - 13.5), (k - 9, b - 111.0), (k - 1, b - 111.0), (k - 1, b + 13.5)]
 		side: Shape = prism(outline, (-19.0, 19.0), 0.0, 1.5)
-		nose: Shape = rod("z", 18.0, 20.3, 90, at=(0, b))
+		nose: Shape = funnel(18.0, 13.0, 20.3, 125, at=(0, b))
 		# round above like the tube inside, flat on the sides, thinner towards the front
-		section: Shape = union(rod("z", 18.6, 0, k + 20, at=(0, b - 1.5)), front([(-18.6, b - 1.5), (18.6, b - 1.5), (16.2, b - 125), (-16.2, b - 125)], (0, k + 20)))
+		section: Shape = union(rod("z", 18.6, 0, k + 20, at=(0, b - 0.6)), front([(-18.6, b - 1.5), (18.6, b - 1.5), (16.2, b - 125), (-16.2, b - 125)], (0, k + 20)))
 		lower: Shape = both(side, section, smooth=4.5)
-		solid: Shape = both(union(lower, nose, smooth=3.0), plane(0, 0, -1, -20.3), plane(0, 0, 1, k - 1), smooth=0.8)
+		solid: Shape = both(union(lower, nose, smooth=5.0), plane(0, 0, -1, -20.3), plane(0, 0, 1, k - 1), smooth=0.8)
 		# a sunk panel on each side, and the web of the sling
 		panel: Shape = prism([(112, b - 29), (k - 30, b - 80), (k - 30, b - 27)], (17.0, WIDE), 0.0, 8.0)
 		solid = cut(solid, mirror(panel), smooth=1.0)
@@ -656,8 +657,7 @@ class Rifle556(object):
 		for across in (-19.0, 8.0):
 			bow: Shape = cut(rod("x", self.bend + across + 4.6, 10.4, 11.9, at=centre), rod("x", self.bend + across - 4.6, 0, 20, at=centre))
 			ribs.append(both(bow, block((0, 20), (-138, self.knee - 16), (-400, 0)), smooth=0.8))
-		slot: Shape = both(cut(rod("x", self.bend + 24.5, -WIDE, WIDE, at=centre), rod("x", self.bend + 22.5, -WIDE, WIDE, at=centre)), block((-WIDE, WIDE), (-120, -25), (-400, 0)))
-		walls: Shape = cut(union(corners, mirror(*ribs), smooth=0.6), self.curved(-0.95, self.depth + 1.0, b + 5), *([slot] if False else []))
+		walls: Shape = cut(union(corners, mirror(*ribs), smooth=0.6), self.curved(-0.95, self.depth + 1.0, b + 5))
 		# lips above, open in the middle and in front
 		lips: Shape = cut(both(self.curved(0.0, 0.0, b - 9.0), plane(0, -1, 0, -(b - 13.0)), plane(0, 0, -1, -(z - 6))), block((-5.4, 5.4), (0, 90), (-300, z + 28.5)))
 		open_: Shape = prism([(z - 40, b), (z - 40, b - 20), (z - 12, b - 20), (z - 4, b - 13), (z - 4, b)], (-WIDE, WIDE))
@@ -671,8 +671,12 @@ class Rifle556(object):
 		z: float = self.well
 		plate: Shape = union(block((-9.6, 9.6), (b - 24, b - 19.5), (z - 28, z + 28), 1.0), rod("z", 4.6, z - 24, z + 27, at=(-3.2, b - 19.6), round_=1.0), smooth=1.0)
 		legs: Shape = union(block((-9.0, 9.0), (b - 44, b - 20), (z - 28, z - 25.5), 0.6), block((-9.0, 9.0), (b - 38, b - 20), (z + 25.5, z + 28), 0.6))
-		pieces: list[Shape] = [plate, legs]
-		count: int = 24
+		return union(plate, legs)
+
+	def magazine_spring(self) -> Shape:
+		b: float = self.bore
+		pieces: list[Shape] = []
+		count: int = 18
 		last: float = self.knee - self.depth - 2.0
 		wire: list[Point] = [self.on_magazine(-(b - 25.0 - self.knee) + (last + b - 25.0 - self.knee) * i / (count - 1), -24.0 if i % 2 else 24.0) for i in range(count)]
 		for i, (p, q) in enumerate(zip(wire, wire[1:])):
@@ -696,21 +700,22 @@ class Rifle556(object):
 		steel: str = "phosphate-black"
 		plastic: str = "polymer-black"
 
-		m.part("Receiver", "", "lower", "The lower receiver.", self.lower, alloy, 0.45, simplify=0.015, shading=0.8)
-		m.part("Upper", "Receiver", "upper", "The upper receiver with its rail, deflector and the housing of the forward assist.", self.upper, alloy, 0.45, simplify=0.015, shading=0.8)
+		m.part("Receiver", "", "lower", "The lower receiver.", self.lower, alloy, 0.45, simplify=0.02, shading=1.5)
+		m.part("Upper", "Receiver", "upper", "The upper receiver with its rail, deflector and the housing of the forward assist.", self.upper, alloy, 0.45, simplify=0.02, shading=1.5)
 		m.part("ForwardAssist", "Upper", "forward-assist", "Button of the forward assist.", self.assist_button(), steel, 0.35, how="gone")
 		m.part("DustCover", "Upper", "dust-cover", "Cover of the port, hanging open.", self.cover(), steel, 0.35, how="gone")
 		m.empty("Port", "Upper", (17.0, b, self.breech + 38.0))
 		m.part("ChargingHandle", "Upper", "charging-handle", "Charging handle with its latch.", self.charging_handle(), alloy, 0.4, how="keep")
 		m.empty("GripSlide", "ChargingHandle", (0.0, b + 17.6, self.rear + 6.0))
-		m.part("Handguard", "Upper", "handguard", "Handguard with slots and a rail.", self.handguard, alloy, 0.5, simplify=0.02, shading=1.2)
+		m.part("Handguard", "Upper", "handguard", "Handguard with slots and a rail.", self.handguard, alloy, 0.6, simplify=0.03, shading=3.0)
+		m.part("GuardRail", "Handguard", "guard-rail", "The rail on the handguard.", self.guard_rail, alloy, 0.5, simplify=0.02, shading=3.0)
 		m.empty("GripLeft", "Handguard", (0.0, b - 2.0, -385.0))
 		m.part("FrontSight", "Handguard", "front-sight", "Front sight: a post between wings.", self.front_sight(), steel, 0.4, how="half")
 		m.part("RearSight", "Upper", "rear-sight", "Rear sight with an aperture.", self.rear_sight(), steel, 0.4, how="half")
 		m.part("BarrelNut", "Upper", "barrel-nut", "The nut that holds the barrel.", self.nut(), steel, 0.5, how="cut")
 		m.part("TriggerGuard", "Receiver", "trigger-guard", "Trigger guard.", self.trigger_guard(), alloy, 0.4)
 		m.part("Controls", "Receiver", "controls", "Ends of the pins, button of the magazine, selector.", self.fire_controls(), steel, 0.35, how="half")
-		m.part("Grip", "Receiver", "grip", "Pistol grip.", self.grip, plastic, 0.45, simplify=0.015, shading=2.0)
+		m.part("Grip", "Receiver", "grip", "Pistol grip.", self.grip, plastic, 0.45, simplify=0.02, shading=3.0)
 		m.part("GripScrew", "Grip", "grip-screw", "The screw that holds the grip.", self.grip_screw(), steel, 0.4, how="inside")
 		m.empty("GripRight", "Grip", (0.0, *self.on_grip(-46.0, 0.0)))
 		m.part("Stock", "Receiver", "stock", "Fixed stock.", self.stock, plastic, 0.6, simplify=0.02, shading=1.0)
@@ -719,7 +724,7 @@ class Rifle556(object):
 		m.part("EndPlate", "Receiver", "end-plate", "Ring between receiver and stock.", self.end_plate(), steel, 0.4, how="half")
 		m.part("BufferTube", "Receiver", "buffer-tube", "The tube in the stock in which buffer and spring move.", self.tube, alloy, 0.5, how="opened")
 
-		m.part("Barrel", "", "barrel", "The barrel, 508 mm.", self.barrel, steel, 0.4, breech)
+		m.part("Barrel", "", "barrel", "The barrel, 508 mm.", self.barrel, steel, 0.4, breech, simplify=0.02, shading=4.0)
 		m.part("GasBlock", "Barrel", "gas-block", "The block that leads gas from the barrel into the tube.", self.gas_block, steel, 0.4)
 		m.part("GasTube", "Barrel", "gas-tube", "The tube for the gas.", self.gas_tube, "bare-steel", 0.35, how="keep")
 		m.part("FlashHider", "Barrel", "flash-hider", "Flash hider with five slots.", self.flash_hider, steel, 0.35)
@@ -730,8 +735,9 @@ class Rifle556(object):
 		m.part("Hammer", "", "hammer", "The hammer, fallen, with its spring.", self.hammer_shape(), steel, 0.35, hammer, "keep", simplify=0.02, shading=6.0)
 		m.part("Trigger", "", "trigger", "The trigger.", self.trigger_shape(), steel, 0.35, trigger, "keep")
 		m.empty("TriggerPoint", "Trigger", (0.0, -4.5, self.trigger[1] - 5.6))
-		m.part("Magazine", "", "magazine", "Magazine for thirty rounds.", self.magazine(), "magazine-alloy", 0.45, well, simplify=0.015, shading=1.0)
-		m.part("Follower", "Magazine", "follower", "Follower and spring of the magazine.", self.follower(), "bare-steel", 0.45, well, "keep", simplify=0.03, shading=12.0)
+		m.part("Magazine", "", "magazine", "Magazine for thirty rounds.", self.magazine(), "magazine-alloy", 0.45, well, simplify=0.02, shading=2.0)
+		m.part("Follower", "Magazine", "follower", "Follower of the magazine.", self.follower(), "dark-steel", 0.45, well, "keep", simplify=0.03, shading=6.0)
+		m.part("MagazineSpring", "Magazine", "magazine-spring", "Spring of the magazine.", self.magazine_spring(), "bare-steel", 0.45, well, "inside", simplify=0.05, shading=16.0)
 		y, z = self.on_magazine(self.knee - self.depth, 0.0)
 		m.empty("GripMagazine", "Magazine", (0.0, y, z))
 		m.part("BoltCatch", "", "bolt-catch", "Bolt catch, left.", self.bolt_catch(), steel, 0.35, catch, "keep")

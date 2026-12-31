@@ -20,7 +20,7 @@ shape:
                   smooth: 0.4
                   children:
                     - type: intersect
-                      smooth: 2.5
+                      smooth: 1.5
                       children:
                         - type: union
                           smooth: 1
@@ -28,7 +28,7 @@ shape:
                             - {type: cylinder, radius: 10.6, height: 49, location: [0, 28, -64.5], rotation: [1.5708, 0, 0]}
                             - {type: box, size: [15, 9.6, 49], round: 1, location: [0, 23.2, -64.5]}
                         - {type: plane, normal: [0, 0, -1], offset: 84}
-                        - {type: sphere, radius: 38, location: [0, 28, -85]}
+                        - {type: ellipsoid, radii: [11, 11, 39], location: [0, 28, -84]}
                     - type: subtract
                       children:
                         - {type: cylinder, radius: 14, height: 0.8, location: [0, 28, -80.4], rotation: [1.5708, 0, 0]}

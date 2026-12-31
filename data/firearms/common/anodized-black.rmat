@@ -6,8 +6,8 @@
 # Hard anodized aluminium: receivers and handguards of rifles.
 version: 1
 name: anodized-black
-base_color: [0.105, 0.107, 0.112, 1]
+base_color: [0.15, 0.153, 0.16, 1]
 metallic: 0.75
-roughness: 0.5
+roughness: 0.48
 porosity: 0
 rain_drops: 1

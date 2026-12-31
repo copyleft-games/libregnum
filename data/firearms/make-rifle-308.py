@@ -164,7 +164,7 @@ nodes:
   - {id: thin, type: transform, inputs: {position: here.position, scale: [1, 0.06, 1]}}
   - {id: pores, type: noise_simplex, params: {seed: 4}, inputs: {position: thin.out, scale: 260}}
   - {id: pore, type: smoothstep, inputs: {edge0: 0.7, edge1: 0.92, x: pores.out}}
-  - {id: tone, type: ramp, inputs: {t: both.out}, params: {interpolation: smooth, stops: [{at: 0.28, color: "#23140c"}, {at: 0.42, color: "#432716"}, {at: 0.55, color: "#5f3a21"}, {at: 0.68, color: "#6d4629"}, {at: 0.8, color: "#3a2214"}]}}
+  - {id: tone, type: ramp, inputs: {t: both.out}, params: {interpolation: smooth, stops: [{at: 0.28, color: "#1c110b"}, {at: 0.42, color: "#362216"}, {at: 0.55, color: "#4a2f1e"}, {at: 0.68, color: "#573a26"}, {at: 0.8, color: "#2c1a11"}]}}
   - {id: dark, type: lerp, inputs: {a: 1.0, b: 0.55, t: pore.out}}
   - {id: colour, type: mul, inputs: {a: tone.rgb, b: dark.out}}
   - {id: rough, type: lerp, inputs: {a: 0.4, b: 0.62, t: pore.out}}
@@ -237,7 +237,7 @@ class Rifle308(object):
 		slab: Shape = block((-40, 40), (-160, 40), (-560, 320))
 		fore: Shape = both(over(-532, -5, -250, -19.0), over(-300, -20.5, 0, -20.5), smooth=8)
 		side: Shape = both(slab, union(fore, over(55, -45, 255, -119), smooth=12))
-		grip: Shape = prism([(-47, 0), (-28, -92), (24, -92), (44, -22), (30, 0)], (-40, 40), 0, 0)
+		grip: Shape = prism([(-47, 0), (-10, -92), (20, -92), (40, -26), (30, 0)], (-40, 40), 0, 0)
 		side = union(side, grip, smooth=20)
 		top: Shape = union(under(-97, 23.5, 6, -4.0), both(under(17, -7, 46, 12.5), under(38, 10.5, 255, 4.5), smooth=12), smooth=14)
 		walls: list[Shape] = []
@@ -247,12 +247,12 @@ class Rifle308(object):
 			# the comb is thinner than what is below it
 			walls.append(union(plane(s, 0.30, 0, 0.30 * 6 + 12.0), before(34), smooth=14))
 		form: Shape = both(side, *walls, top, plane(0, -0.25, -1, 530), smooth=24)
-		cap: Shape = union(over(-33, -67.0, 14, -59.0), behind(50), smooth=4)
+		cap: Shape = union(over(-22, -66.0, 26, -57.0), behind(50), smooth=4)
 		return both(form, cap, under(-600, 23, 300, 23), before(end), smooth=1.6)
 
 	# checkered fields as (z, y): on the grip and on the fore-end
 	fields: list[list[Point]] = [
-		[(-43, -13), (-26, -57), (9, -53), (22, -38), (17, -18), (-18, -5.5)],
+		[(-40, -13.5), (-21, -56), (15, -50.5), (26, -38), (13, -17), (-14, -7)],
 		[(-506, 5), (-488, 14.5), (-336, 14.5), (-306, 5), (-336, -8.5), (-488, -5.5)],
 	]
 
@@ -284,7 +284,8 @@ class Rifle308(object):
 		form: Shape = both(self.stock_form(400), behind(self.butt + 1.4), before(self.end), smooth=1.8)
 		# hollow from heel to toe, with fine ridges
 		hollow: Shape = rod("x", 420, -WIDE, WIDE, at=(-55, self.end + 416.5))
-		lines: list[Shape] = [block((-WIDE, WIDE), (y - 0.45, y + 0.45), (self.end - 5.0, self.end + 2)) for y in range(-114, 4, 4)]
+		lines: list[Shape] = [both(union(*[block((-WIDE, WIDE), (y - 0.5, y + 0.5), (self.end - 9.0, self.end + 2)) for y in range(-114, 4, 4)]),
+		                           rod("x", 421.2, -WIDE, WIDE, at=(-55, self.end + 416.5)))]
 		return cut(form, hollow, *lines, smooth=0.5)
 
 	def spacer(self) -> Shape:
@@ -304,8 +305,8 @@ class Rifle308(object):
 	def barrel_form(self) -> Shape:
 		b: float = self.bore
 		m: float = self.muzzle
-		return union(rod("z", 15.2, -304, self.ring - 1, at=(0, b)), funnel(10.6, 15.2, -400, -303.5, at=(0, b)),
-		             funnel(8.35, 11.6, m, -330, at=(0, b)), smooth=2.0)
+		return union(rod("z", 15.2, -304, self.ring - 1, at=(0, b)),
+		             union(both(funnel(10.4, 15.4, -404, -300, at=(0, b)), before(-303)), funnel(8.35, 11.6, m, -330, at=(0, b)), smooth=3.0))
 
 	def barrel(self, inside: bool) -> Shape:
 		b: float = self.bore
@@ -328,9 +329,9 @@ class Rifle308(object):
 	def receiver_form(self) -> Shape:
 		b: float = self.bore
 		r: float = self.tube
-		round_: Shape = both(union(rod("z", r, self.ring - 10, self.bridge + 26, at=(0, b)),
-		                           block((-14.5, 14.5), (b - 18.4, b - 4), (self.ring - 10, self.bridge + 26))),
-		                     behind(self.ring), before(self.bridge + 24), smooth=1.2)
+		round_: Shape = both(union(rod("z", r, self.ring - 10, self.bridge + 20, at=(0, b)),
+		                           block((-14.5, 14.5), (b - 18.4, b - 4), (self.ring - 10, self.bridge + 20))),
+		                     behind(self.ring), before(self.bridge + 14.2), smooth=1.2)
 		# behind the bridge only the lower half goes on
 		round_ = cut(round_, block((-WIDE, WIDE), (b - 4.0, 90), (self.bridge, 0)), smooth=0.8)
 		tang: Shape = both(block((-9.2, 9.2), (b - 18, b - 4), (self.bridge, -44)), under(-97, 23.7, 6, -3.0), rod("y", 14, -40, 60, at=(0, -57)), smooth=1.0)
@@ -342,7 +343,7 @@ class Rifle308(object):
 		front, rear = self.port
 		solid: Shape = self.receiver_form()
 		# a fine line where the recoil lug stands between barrel and receiver
-		line: Shape = cut(rod("z", 40, self.ring + 5.2, self.ring + 5.7, at=(0, b)), rod("z", self.tube - 0.45, self.ring + 4, self.ring + 7, at=(0, b)))
+		line: Shape = cut(rod("z", 40, self.ring + 5.0, self.ring + 6.0, at=(0, b)), rod("z", self.tube - 0.8, self.ring + 4, self.ring + 7, at=(0, b)))
 		hole: Shape = block((-6.5, WIDE), (b - 5.0, WIDE), (front, rear), 3.0)
 		holes: list[Shape] = [
 			line,
@@ -355,7 +356,6 @@ class Rifle308(object):
 			block((-6, 6), (-20, b - 6), (-96, -70)),
 		]
 		solid = cut(cut(solid, *holes), hole, smooth=1.0)
-		# lever of the safety, right of the shroud
 		return solid
 
 	def recoil_lug(self) -> Shape:
@@ -363,9 +363,11 @@ class Rifle308(object):
 
 	def safety(self) -> Shape:
 		b: float = self.bore
-		lever: Shape = union(prism([(-79, b - 6), (-72, b - 6), (-62, b + 1.5), (-55, b + 3.2), (-54, b - 0.2), (-63, b - 3.5), (-70, b - 9)], (11.6, 13.4), 0.3, 1.0),
-		                     prism([(-63, b + 4.2), (-53, b + 4.8), (-52, b - 0.8), (-61, b - 2.2)], (11.6, 16.2), 0.7, 1.4), smooth=0.8)
-		return cut(lever, *grooves((13.9, b + 4.6, -61.0), (0, 0, 1.5), 6, (9, 0.8, 0.8), (QUARTER / 2, 0, 0)))
+		plate: Shape = union(rod("x", 5.0, 11.3, 13.0, at=(b - 5.5, -76.0), round_=0.4),
+		                     prism([(-79, b - 4), (-74, b - 9), (-59, b + 3.0), (-61, b + 6.5)], (11.3, 13.0), 0.4, 1.0), smooth=1.5)
+		pad: Shape = prism([(-65, b + 6.2), (-54.5, b + 8.2), (-53.5, b + 2.8), (-62.5, b + 1.0)], (11.3, 17.0), 0.8, 1.6)
+		pad = cut(pad, *grooves((14, b + 7.0, -63.0), (0, 0.27, 1.5), 6, (9, 0.9, 0.9), (QUARTER / 2, 0, 0)))
+		return union(plate, pad, rod("x", 1.8, 12, 13.6, at=(b - 5.5, -76.0), round_=0.3))
 
 	# bolt
 
@@ -402,7 +404,7 @@ class Rifle308(object):
 		b: float = self.bore
 		start: float = self.bridge + 14.0
 		form: Shape = both(union(rod("z", 10.6, start - 5, -40, at=(0, b)), block((-7.5, 7.5), (b - 9.6, b), (start - 5, -40), 1.0), smooth=1),
-		                   behind(start), make("sphere", radius=38, loc=(0, b, -85)), smooth=2.5)
+		                   behind(start), make("ellipsoid", radii=[11.0, 11.0, 39.0], loc=(0, b, -84)), smooth=1.5)
 		cocked: Shape = rod("z", 4.1, -60, -43.0, at=(0, b), round_=1.2)
 		ring: Shape = cut(rod("z", 14, start + 3.2, start + 4.0, at=(0, b)), rod("z", 10.0, start, start + 9, at=(0, b)))
 		return union(cut(form, ring, rod("z", 5.0, -56, 0, at=(0, b)), smooth=0.4), cocked)
@@ -515,7 +517,7 @@ class Rifle308(object):
 		power: Shape = rod("z", 20.4, -89.4, -78.0, at=at, round_=0.5)
 		flutes: list[Shape] = [rod("z", 0.8, -87.6, -79.6, at=(20.7 * math.cos(2 * math.pi * i / 44), y + 20.7 * math.sin(2 * math.pi * i / 44))) for i in range(44)]
 		power = union(cut(power, *flutes), block((-2.0, 2.0), (y + 18, y + 23.2), (-88.4, -79.0), 0.8))
-		gap: Shape = cut(rod("z", 30, -345.5, -344.8, at=at), rod("z", 23.9, -347, -343, at=at))
+		gap: Shape = cut(rod("z", 30, -346.0, -345.0, at=at), rod("z", 23.7, -348, -343, at=at))
 		solid: Shape = cut(union(form, saddle, *caps, power), gap)
 		if inside:
 			solid = cut(solid, both(self.scope_form(2.4), behind(-360), before(-30)), rod("y", 6.5, y, y + 28.5, at=(0, m)))
@@ -621,7 +623,7 @@ class Rifle308(object):
 				LongNode("SlingStuds", mesh=f["studs"], material="dark-steel.rmat"),
 				m.node(open_, "TriggerGuard", "trigger-guard", "blued.rmat"),
 				LongNode("MagazineCatch", mesh=f["magazine-catch"], material="dark-steel.rmat"),
-				m.node(open_, "ScopeMounts", "scope-mounts", "blued-matte.rmat"),
+				m.node(open_, "ScopeMounts", "scope-mounts", "blued.rmat"),
 				m.node(open_, "Scope", "scope", "scope-black.rmat").add(
 					LongNode("ScopeLenses", mesh=f["scope-glass-cut" if open_ else "scope-lenses"], material="scope-glass.rmat" if open_ else "scope-lens.rmat")))
 			if open_:

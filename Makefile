@@ -2239,6 +2239,7 @@ SOURCES := \
 	src/firearm/lrg-action.c \
 	src/firearm/lrg-barrel.c \
 	src/firearm/lrg-firearm.c \
+	src/firearm/lrg-muzzle-flash.c \
 	src/firearm/lrg-aim.c \
 	src/firearm/lrg-firearm-component.c \
 	src/firearm/lrg-shooter-component.c \

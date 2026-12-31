@@ -120,24 +120,24 @@ shape:
                                                         - {type: plane, normal: [0.9992, 0.04, 0], offset: 13.3893}
                                                     - {type: plane, normal: [0, 0, -1], offset: 19.5}
                                                 - {type: cylinder, radius: 346.5, height: 120, location: [0, 16.0977, -307.7947], rotation: [0, 0, 1.5708]}
-                                        - {type: plane, normal: [0, 1, 0], offset: 9}
+                                        - {type: plane, normal: [0, 1, 0], offset: 24}
                                     - type: intersect
                                       smooth: 2.5
                                       children:
                                         - type: intersect
                                           smooth: 2.2
                                           children:
-                                            - {type: box, size: [23.2, 30.6, 46], location: [0, 2.3, -7]}
+                                            - {type: box, size: [23.2, 31.8, 46.2], location: [0, 2.9, -6.9]}
                                             - type: intersect
                                               smooth: 3
                                               children:
-                                                - {type: box, size: [23.2, 30.6, 46], location: [0, 2.3, -7]}
-                                                - {type: plane, normal: [0, 1, 0.0069], offset: 13.4204}
-                                                - {type: plane, normal: [0, 0.9701, 0.2425], offset: 13.7275}
-                                                - {type: plane, normal: [0, 0.6, 0.8], offset: 15.12}
-                                                - {type: plane, normal: [0, -0.7071, 0.7071], offset: 1.9799}
-                                                - {type: plane, normal: [0, -0.9186, 0.3951], offset: -2.5583}
-                                                - {type: plane, normal: [0, -0.7649, 0.6441], offset: -1.9727}
+                                                - {type: box, size: [23.2, 31.8, 46.2], location: [0, 2.9, -6.9]}
+                                                - {type: plane, normal: [0, 1, 0], offset: 14.8}
+                                                - {type: plane, normal: [0, 0.9826, 0.1859], offset: 15.0997}
+                                                - {type: plane, normal: [0, 0.5692, 0.8222], offset: 16.1782}
+                                                - {type: plane, normal: [0, -0.5241, 0.8517], offset: 4.73}
+                                                - {type: plane, normal: [0, -0.8944, 0.4472], offset: -2.5938}
+                                                - {type: plane, normal: [0, -0.7657, 0.6432], offset: -1.9602}
                                                 - {type: plane, normal: [0, -0.9734, 0.229], offset: 2.8057}
                                                 - {type: plane, normal: [0, 0, -1], offset: 26}
                                         - type: union
@@ -170,17 +170,14 @@ shape:
             - type: intersect
               smooth: 0.5
               children:
-                - {type: box, size: [25.2, 16, 46.4], location: [0, -80, 0.2]}
+                - {type: box, size: [23.6, 16, 46.4], location: [0, -80, 0.2]}
                 - {type: plane, normal: [0, -1, 0], offset: 84}
                 - {type: plane, normal: [0, 0.3091, -0.951], offset: -7.8936}
                 - {type: plane, normal: [0, 1, 0], offset: -76}
                 - {type: plane, normal: [0, 0.3511, 0.9363], offset: -11.3296}
         - {type: box, size: [9, 11, 25], round: 0.5, location: [0, 2.5, -74.5]}
-        - type: mirror
-          axis: x
-          children:
-            - {type: cylinder, radius: 5.4, height: 49, location: [35.5, -8.0538, -55.3615], rotation: [0, 0, 1.5708]}
-        - {type: cylinder, radius: 4.6, height: 120, location: [0, -8.0538, -55.3615], rotation: [0, 0, 1.5708]}
+        - {type: mirror, axis: x, children: [{type: cylinder, radius: 5, height: 49, location: [35.5, -8.0538, -55.3615], rotation: [0, 0, 1.5708]}]}
+        - {type: cylinder, radius: 4.1, height: 120, location: [0, -8.0538, -55.3615], rotation: [0, 0, 1.5708]}
         - {type: cylinder, radius: 3.1, height: 60, location: [-30, 10.6, -103], rotation: [0, 0, 1.5708]}
         - type: mirror
           axis: x

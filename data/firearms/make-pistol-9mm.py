@@ -67,7 +67,7 @@ def circle(a: Point, b: Point, c: Point) -> tuple[float, float, float]:
 
 
 def write_common(w: Writer) -> None:
-	w.material("nitrided", "Steel with a black nitrided skin: slides of service pistols.", base_color=[0.155, 0.157, 0.165, 1], metallic=1, roughness=0.42, porosity=0,
+	w.material("nitrided", "Steel with a black nitrided skin: slides of service pistols.", base_color=[0.225, 0.226, 0.232, 1], metallic=1, roughness=0.5, porosity=0,
 	           rain_drops=1)
 	w.material("sight-white", "White paint in the dots of sights.", base_color=[0.86, 0.87, 0.84, 1], metallic=0, roughness=0.45, porosity=0)
 	# The pictures of these two are baked from the .texture.yaml files below, after a change of them again:
@@ -228,7 +228,7 @@ class Pistol9mm(object):
 		lands: list[Shape] = []
 		for i in range(6):
 			angle: float = 2 * math.pi * i / 6
-			lands.append(rod("z", 1.3, m - 2, e - 18, at=(3.3 * math.cos(angle), 3.3 * math.sin(angle))))
+			lands.append(rod("z", 0.95, m - 2, e - 18, at=(3.8 * math.cos(angle), 3.8 * math.sin(angle))))
 		rifling: Shape = union(twist(2 * math.pi / 250, *lands), loc=(0, b, 0))
 		return cut(union(tube, hood, round_, foot), rod("z", 4.4, m - 1, e - 17, at=(0, b)), rifling, rod("z", 4.95, e - 19.2, e + 1, at=(0, b)),
 		           funnel(5.9, 4.4, m - 0.6, m + 0.9, at=(0, b)),
@@ -270,8 +270,8 @@ class Pistol9mm(object):
 		                   prism([(-107.6, 1.8), (-107.6, -13.0), (-103.0, -19.6), (-66.0, -22.0), (-57.5, -17.5), (-61.0, 1.8)], (-WIDE, WIDE), 0, 6.5), smooth=2.2)
 		# a rough front of the guard for the other hand
 		guard = cut(guard, *grooves((0, -14.6, -114.3), (0, 2.1, 0), 7, (8.0, 0.9, 0.9), (QUARTER / 2, 0, 0)))
-		grip: Shape = both(self.leaning(self.grip_block()), plane(0, 1, 0, 9.0))
-		tang: Shape = both(prism([(-26, 13.6), (3, 13.4), (10.2, 11.6), (12.0, 9.2), (9.8, 7.0), (0.5, 3.0), (-9, -5), (-26, -9)], (-11.6, 11.6), 2.2, 3.0),
+		grip: Shape = both(self.leaning(self.grip_block()), plane(0, 1, 0, 24.0))
+		tang: Shape = both(prism([(-26, 14.8), (3, 14.8), (10.4, 13.4), (12.2, 10.8), (10.6, 8.2), (1.0, 3.4), (-9, -5), (-26, -9)], (-11.6, 11.6), 2.2, 3.0),
 		                   union(rod("y", 11.6, -30, 30, at=(0, 0.4)), block((-11.6, 11.6), (-30, 30), (-40, 0.4))), smooth=2.5)
 		handle: Shape = union(grip, tang, smooth=7.0)
 		solid: Shape = union(cover, union(upper, union(guard, handle, smooth=5.0), smooth=2.5), smooth=0.8)
@@ -298,10 +298,10 @@ class Pistol9mm(object):
 			block((-9.6, 9.6), (4.6, 40), (-104.8, -2.5), 0.4),
 			block((-10.6, 10.6), (s - 1.6, 40), (-150, -2.5)),
 			self.leaning(self.well(0.3, (-95, 60))),
-			self.leaning(prism([(self.depth + 3.0, -84), (-self.depth - 2.6, -84), (-self.depth, -76), (self.depth, -76)], (-12.6, 12.6), 0.5)),
+			self.leaning(prism([(self.depth + 3.0, -84), (-self.depth - 2.6, -84), (-self.depth, -76), (self.depth, -76)], (-11.8, 11.8), 0.5)),
 			block((-4.5, 4.5), (-3, 8), (-87.0, -62.0), 0.5),
-			mirror(rod("x", 5.4, 11.0, WIDE, at=(by, bz))),
-			rod("x", 4.6, -WIDE, WIDE, at=(by, bz)),
+			mirror(rod("x", 5.0, 11.0, WIDE, at=(by, bz))),
+			rod("x", 4.1, -WIDE, WIDE, at=(by, bz)),
 			rod("x", 3.1, -WIDE, 0, at=self.lever),
 			mirror(rod("x", 1.7, 5, WIDE, at=(8.0, -13.0)), rod("x", 1.9, 5, WIDE, at=self.pivot)),
 		]
@@ -335,7 +335,7 @@ class Pistol9mm(object):
 
 	def magazine_button(self) -> Shape:
 		y, z = self.button()
-		body: Shape = rod("x", 4.4, -14.2, 14.2, at=(y, z), round_=0.7)
+		body: Shape = rod("x", 3.9, -14.2, 14.2, at=(y, z), round_=0.7)
 		lines: list[Shape] = []
 		for side in (-1, 1):
 			lines += grooves((side * 14.3, y - 2.6, z), (0, 1.3, 0), 5, (0.6, 0.6, 12), (0, 0, QUARTER / 2))
@@ -358,14 +358,14 @@ class Pistol9mm(object):
 
 	def trigger(self) -> Shape:
 		y, z = self.pivot
-		shoe: Shape = prism([(-81.5, -13.6), (-80.0, 6.0), (z - 3.5, y + 3.0), (z + 5.0, y + 3.0), (-69.5, -1.0), (-75.0, -14.6)], (-3.9, 3.9), 0.9, 1.2)
-		shoe = cut(shoe, rod("x", 17.0, -WIDE, WIDE, at=(-4.4, -94.0)), smooth=0.7)
+		shoe: Shape = prism([(-82.0, -15.6), (-80.0, 6.0), (z - 3.5, y + 3.0), (z + 9.0, y + 3.0), (-67.5, 0.0), (-74.6, -16.6)], (-3.9, 3.9), 0.9, 1.2)
+		shoe = cut(shoe, rod("x", 17.0, -WIDE, WIDE, at=(-5.0, -94.2)), smooth=0.7)
 		return cut(shoe, block((-1.35, 1.35), (-10.6, 3.5), (-90, -72.5), 0.2))
 
 	def blade(self) -> Shape:
 		"""The safety in the middle of the trigger."""
 		form: Shape = prism([(-82.4, -9.8), (-80.8, 3.0), (-73.0, 3.0), (-73.0, -8.0), (-77.0, -10.4)], (-1.1, 1.1), 0.35)
-		return cut(form, rod("x", 17.0, -WIDE, WIDE, at=(-3.6, -95.3)), smooth=0.3)
+		return cut(form, rod("x", 17.0, -WIDE, WIDE, at=(-4.4, -95.5)), smooth=0.3)
 
 	# magazine
 
