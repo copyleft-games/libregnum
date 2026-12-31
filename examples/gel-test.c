@@ -48,6 +48,8 @@ typedef struct
 	LrgFirearmComponent *gun[N_GUNS];
 	LrgGelatinComponent *block;
 	LrgEntity3D         *posts[2];
+	LrgEntity3D         *clear;        /* the gelatine itself, and the track in it */
+	LrgEntity3D         *track;
 	gint                 part;
 	gdouble              clock;        /* s in the level when this part began */
 	gdouble              fired;        /* s in the level of the shot, or below 0 */
@@ -135,6 +137,19 @@ step_gel (ExampleDrive *drive)
 	else if (over && gel->ends <= 0.0)
 		gel->ends = drive->time;
 	part = &parts[gel->part];
+	/* a bullet that is whole is taken out to be looked at */
+	if (gel->clear == NULL)
+	{
+		gel->clear = lrg_world3d_find_by_name (drive->world, "Gelatine");
+		gel->track = lrg_world3d_find_by_name (drive->world, "Tracks");
+	}
+	if (gel->clear != NULL)
+	{
+		const gboolean out = gel->met > 0.0 && drive->clock - gel->met >= WATCH && gel->tracks[gel->part] == 1u && gel->ends <= 0.0;
+
+		lrg_entity3d_set_visible (gel->clear, !out);
+		lrg_entity3d_set_visible (gel->track, !out && gel->met > 0.0);
+	}
 	/* the signals come within a step */
 	if (gel->fired == 0.0)
 		gel->fired = drive->clock;
@@ -176,9 +191,9 @@ look_gel (ExampleDrive *drive,
 
 		target[0] = x - 0.012f;
 		target[1] = 1.183f;
-		eye[0] = x + 0.10f;
-		eye[1] = 1.225f;
-		eye[2] = 0.36f;
+		eye[0] = x + (broke ? 0.10f : 0.07f);
+		eye[1] = broke ? 1.225f : 1.205f;
+		eye[2] = broke ? 0.36f : 0.13f;
 		*fov = broke ? 42.0f : 24.0f;
 	}
 }

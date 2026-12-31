@@ -1,0 +1,15 @@
+# 7-62-steel-tip-130.projectile.yaml - 7.62 mm, 8.4 g, with a tip of steel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Mass as published for such bullets; the rest is guessed.
+name: 7.62 mm, 130 gr with a steel tip
+curve: g7
+coefficient: 0.195
+diameter: 0.00782
+length: 0.0310
+parts:
+  - {part: penetrator, material: bullet-tip-steel, mass: 0.0024, width: 0.0060, length: 0.0140}
+  - {part: core, material: lead, mass: 0.0034}
+  - {part: jacket, material: copper, mass: 0.0026}

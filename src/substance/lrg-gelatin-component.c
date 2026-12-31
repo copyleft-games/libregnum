@@ -25,7 +25,7 @@
 #include "../world3d/lrg-world3d.h"
 #include "lrg-gelatin-component.h"
 
-#define ROUND  (20u)       /* corners of a hollow */
+#define ROUND  (36u)       /* corners of a hollow */
 #define FINS   (5u)        /* tears that go out from a track */
 #define SKIN   (0.012)     /* m between two points of the skin of the block */
 #define SEEN   (0.0035)    /* m that a hollow has to be wide */
@@ -190,6 +190,7 @@ add_tube (Build                 *build,
           guint                  n,
           guint                  seed,
           gdouble                rough,
+          gdouble                petals,
           gboolean               open)
 {
 	gdouble a[3], b[3];
@@ -204,10 +205,12 @@ add_tube (Build                 *build,
 		{
 			const gdouble angle = 2.0 * G_PI * r / ROUND;
 			const gdouble wave = 1.0 + rough * ((gdouble) lrg_hash_unit (lrg_hash_2d (seed, (gint64) (i / 2u), (gint64) r)) - 0.5);
+			/* six petals: the further out, the deeper the gaps between them */
+			const gdouble gap = petals > 0.0 ? 1.0 - 0.42 * CLAMP (radius[i] / petals - 1.0, 0.0, 1.0) * pow (0.5 - 0.5 * cos (6.0 * angle), 3.0) : 1.0;
 			gfloat        at[3];
 
 			for (k = 0; k < 3; k++)
-				at[k] = (gfloat) (track->from[k] + depth[i] * track->way[k] + radius[i] * wave * (cos (angle) * a[k] + sin (angle) * b[k]));
+				at[k] = (gfloat) (track->from[k] + depth[i] * track->way[k] + radius[i] * wave * gap * (cos (angle) * a[k] + sin (angle) * b[k]));
 			(void) add_point (build, at);
 		}
 	for (i = 0; i + 1u < n; i++)
@@ -264,7 +267,7 @@ make_hollows (LrgGelatinComponent *self,
 		radius[0] = radius[1];
 		depth[track.n_samples + 1u] = track.depth;
 		radius[track.n_samples + 1u] = track.through ? radius[track.n_samples] : 0.0;
-		add_tube (&build, &track, depth, radius, track.n_samples + 2u, t, 0.10, TRUE);
+		add_tube (&build, &track, depth, radius, track.n_samples + 2u, t, 0.10, 0.0, TRUE);
 	}
 	return build_end (&build, TRUE);
 }
@@ -324,7 +327,7 @@ make_tracks (LrgGelatinComponent *self,
 		radius[0] = 1.2 * radius[1];
 		depth[track.n_samples + 1u] = track.depth;
 		radius[track.n_samples + 1u] = track.through ? 1.3 * radius[track.n_samples] : 0.3 * radius[track.n_samples];
-		add_tube (&build, &track, depth, radius, track.n_samples + 2u, t, 0.7, FALSE);
+		add_tube (&build, &track, depth, radius, track.n_samples + 2u, t, 0.7, 0.0, FALSE);
 		if (track.piece)
 			continue;
 		for (f = 0; f < FINS; f++)
@@ -369,7 +372,8 @@ static void
 add_body (Build                 *build,
           const LrgGelatinTrack *track,
           const gdouble        (*rings)[2],
-          guint                  n)
+          guint                  n,
+          gdouble                petals)
 {
 	/* the nose is half a length before its middle, and that does not leave its way */
 	LrgGelatinTrack lies = *track;
@@ -386,7 +390,7 @@ add_body (Build                 *build,
 		depth[i] = rings[i][0] * track->length;
 		radius[i] = 0.5 * rings[i][1];
 	}
-	add_tube (build, &lies, depth, radius, n, 0, 0.0, FALSE);
+	add_tube (build, &lies, depth, radius, n, 0, 0.0, petals, FALSE);
 }
 
 /* @soft: what is lead, else what is copper */
@@ -419,16 +423,16 @@ make_bullets (LrgGelatinComponent *self,
 			const gdouble rings[4][2] = { { 0.0, 0.5 * track.diameter }, { 0.3, 1.1 * track.diameter }, { 0.7, 0.9 * track.diameter }, { 1.0, 0.4 * track.diameter } };
 
 			if (soft)
-				add_body (&build, &track, rings, 4u);
+				add_body (&build, &track, rings, 4u, 0.0);
 		}
 		else if (track.diameter > 1.12 * track.diameter_in)
 		{
 			/* a mushroom: petals of copper that are bent back round a head of lead */
 			const gdouble w = track.diameter, d = track.diameter_in;
-			const gdouble shank[5][2] = { { 0.0, 0.92 * d }, { 0.06, d }, { 0.50, d }, { 0.44, 0.93 * w }, { 0.66, w } };
-			const gdouble head[5][2] = { { 0.60, 0.97 * w }, { 0.78, 0.90 * w }, { 0.92, 0.62 * w }, { 0.98, 0.35 * w }, { 0.95, 0.05 * w } };
+			const gdouble shank[5][2] = { { 0.0, 0.92 * d }, { 0.08, d }, { 0.62, d }, { 0.40, 0.95 * w }, { 0.60, w } };
+			const gdouble head[5][2] = { { 0.58, 0.97 * w }, { 0.78, 0.86 * w }, { 0.98, 0.60 * w }, { 1.04, 0.38 * w }, { 0.96, 0.05 * w } };
 
-			add_body (&build, &track, soft ? head : shank, 5u);
+			add_body (&build, &track, soft ? head : shank, 5u, 0.5 * d);
 		}
 		else if (!soft)
 		{
@@ -437,7 +441,7 @@ make_bullets (LrgGelatinComponent *self,
 			const gdouble  round[7][2] = { { 0.0, 0.9 * d }, { 0.05, d }, { 0.5, d }, { 0.68, 0.93 * d }, { 0.84, 0.74 * d }, { 0.95, 0.44 * d }, { 1.0, 0.1 * d } };
 			const gdouble  sharp[7][2] = { { 0.0, 0.8 * d }, { 0.12, d }, { 0.42, d }, { 0.60, 0.88 * d }, { 0.78, 0.62 * d }, { 0.92, 0.30 * d }, { 1.0, 0.06 * d } };
 
-			add_body (&build, &track, slender ? sharp : round, 7u);
+			add_body (&build, &track, slender ? sharp : round, 7u, 0.0);
 		}
 	}
 	return build_end (&build, TRUE);

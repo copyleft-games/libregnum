@@ -938,7 +938,6 @@ test_shooter (void)
 	{
 		g_autoptr(LrgShooterComponent) alone = lrg_shooter_component_new ();
 
-		g_object_ref_sink (alone);
 		g_assert_null (lrg_shooter_component_get_gun (alone));
 	}
 }
@@ -1016,7 +1015,6 @@ test_files (void)
 	{
 		g_autoptr(LrgFirearmComponent) alone = lrg_firearm_component_new (NULL);
 
-		g_object_ref_sink (alone);
 		g_assert_null (lrg_firearm_component_get_firearm (alone));
 		g_assert_null (lrg_firearm_component_get_action (alone));
 	}

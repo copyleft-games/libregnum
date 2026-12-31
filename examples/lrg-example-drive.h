@@ -246,7 +246,9 @@ example_drive_strip (LrgNode *node)
 	GPtrArray *children = lrg_node_get_children (node);
 	guint      i;
 
-	lrg_node_set_visual (node, NULL);
+	/* boxes and the like cost nothing, and a panel takes its size from one */
+	if (lrg_node_get_visual (node) != NULL && lrg_node_visual_get_kind (lrg_node_get_visual (node)) != LRG_NODE_VISUAL_PRIMITIVE)
+		lrg_node_set_visual (node, NULL);
 	for (i = 0; children != NULL && i < children->len; i++)
 		example_drive_strip ((LrgNode *) g_ptr_array_index (children, i));
 }
