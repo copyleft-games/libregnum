@@ -223,6 +223,7 @@ test-cartridge /cartridge/barrels
 test-trajectory /trajectory/table
 test-trajectory /trajectory/wind
 test-action /action/pistol
+test-action-belt /action-belt/burst
 test-barrel /barrel/heat
 test-aim /aim/recoil
 test-tire /tire/published
