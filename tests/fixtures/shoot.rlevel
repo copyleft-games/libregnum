@@ -1,0 +1,20 @@
+# shoot.rlevel - a pistol and a wall 50 m away; for tests/test-scripting-shoot.c
+type: level
+name: shoot
+materials: {trajectory: true, barrel-heat: true, fouling: true}
+nodes:
+  - name: Floor
+    transform: {location: [0, -1, 0]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [200, 1, 200]}]}
+  - name: Wall
+    transform: {location: [0, 5, -50.5]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [20, 5, 0.5]}]}
+  - name: Pistol
+    transform: {location: [0, 1.5, 0]}
+    components:
+      - {type: firearm3d, props: {firearm: pistol-1911}}
+    children:
+      - name: Muzzle
+        transform: {location: [0, 0, -0.127]}
+        components:
+          - {type: air-gun3d, props: {range: 300}}

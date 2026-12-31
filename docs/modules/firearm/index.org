@@ -23,5 +23,6 @@ A shot is worked out once, and everything else follows from it: how fast the bul
 - [[file:firearm.org][Guns in files and levels]]: =*.firearm.yaml= and =firearm3d=
 - [[file:shooter.org][Shooters]]: =shooter3d=, hands on the gun, recoil and sway, and =LrgAim=
 - [[file:systems.org][What can be switched off]]: four switches, and what takes their place
+- [[file:scripting.org][Scripts]]: the same from Python, JavaScript and Lua
 
 What a bullet does to what it hits is in [[file:../substance/ballistics.org][ballistics]] and [[file:../substance/wounds.org][wounds]]. This is for games: names and numbers are those that makers and armies publish, and nothing here tells how to make a gun or ammunition.
