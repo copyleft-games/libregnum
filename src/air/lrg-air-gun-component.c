@@ -3040,6 +3040,8 @@ gboolean
 _lrg_air_gun_component_load_flying (LrgAirGunComponent *self,
                                     LrgStateBuffer     *buffer)
 {
+	LrgEntity3D      *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D       *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
 	g_autoptr(GArray) flying = g_array_new (FALSE, FALSE, sizeof (Flying));
 	const guint64     rng = lrg_state_buffer_read_uint64 (buffer);
 	const guint32     count = lrg_state_buffer_read_uint32 (buffer);
@@ -3077,7 +3079,8 @@ _lrg_air_gun_component_load_flying (LrgAirGunComponent *self,
 		one.shot.whole = (kinds & 1u << 24u) != 0;
 		one.shot.heard = (kinds & 1u << 25u) != 0;
 		one.shot.made = (kinds & 1u << 26u) != 0;
-		one.shooter = G_MAXUINT;
+		/* one that has just left the muzzle does not meet who fired it, after going back neither */
+		one.shooter = world != NULL && one.now.time <= 0.0 ? own_body (world, entity) : G_MAXUINT;
 		for (k = 0; k < 3; k++)
 			one.was[k] = one.shot.from[k] = (gfloat) one.now.position[k];
 		g_array_append_val (flying, one);

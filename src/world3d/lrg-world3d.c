@@ -2450,6 +2450,28 @@ lrg_world3d_get_fixed_time (LrgWorld3D *self)
 	return self->fixed_time;
 }
 
+void
+_lrg_world3d_get_clock (LrgWorld3D *self,
+                        gdouble    *fixed_time,
+                        gdouble    *time,
+                        gfloat     *left)
+{
+	*fixed_time = self->fixed_time;
+	*time = self->time;
+	*left = self->accumulator;
+}
+
+void
+_lrg_world3d_set_clock (LrgWorld3D *self,
+                        gdouble     fixed_time,
+                        gdouble     time,
+                        gfloat      left)
+{
+	self->fixed_time = fixed_time;
+	self->time = time;
+	self->accumulator = left;
+}
+
 gboolean
 lrg_world3d_get_paused (LrgWorld3D *self)
 {

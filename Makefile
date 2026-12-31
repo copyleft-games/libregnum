@@ -568,6 +568,7 @@ PUBLIC_HEADERS := \
 	src/world3d/lrg-level3d.h \
 	src/world3d/lrg-entity3d.h \
 	src/world3d/lrg-world3d.h \
+	src/world3d/lrg-world-time.h \
 	src/world3d/lrg-world3d-renderer.h \
 	src/world3d/lrg-render-quality.h \
 	src/world3d/components/lrg-mesh-renderer-component.h \
@@ -1970,6 +1971,7 @@ SOURCES := \
 	src/world3d/lrg-entity3d.c \
 	src/world3d/lrg-look.c \
 	src/world3d/lrg-world3d.c \
+	src/world3d/lrg-world-time.c \
 	src/world3d/lrg-world3d-presses.c \
 	src/world3d/lrg-world3d-renderer.c \
 	src/world3d/lrg-render-quality.c \

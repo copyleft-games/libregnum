@@ -386,6 +386,7 @@ TEST_SOURCES := \
 	test-failure-settings.c \
 	test-failure-shapes.c \
 	test-failure-net.c \
+	test-boots-net.c \
 	test-strike.c \
 	test-strike-level.c \
 	test-substance-layers.c \

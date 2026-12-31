@@ -170,4 +170,16 @@ void      _lrg_physics_sensor_overlaps      (LrgDynamicsWorld         *physics,
 /* Tells the entity's rigid body (if any) that its colliders changed. */
 void      _lrg_rigid_body_component_colliders_changed (LrgEntity3D *entity);
 
+/* The clocks of a level, and what is left of a step: for LrgWorldTime. */
+G_GNUC_INTERNAL
+void      _lrg_world3d_get_clock            (LrgWorld3D               *self,
+                                             gdouble                  *fixed_time,
+                                             gdouble                  *time,
+                                             gfloat                   *left);
+G_GNUC_INTERNAL
+void      _lrg_world3d_set_clock            (LrgWorld3D               *self,
+                                             gdouble                   fixed_time,
+                                             gdouble                   time,
+                                             gfloat                    left);
+
 G_END_DECLS
