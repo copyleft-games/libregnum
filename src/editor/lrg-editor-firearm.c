@@ -243,7 +243,7 @@ editor_firearm_fire (LrgFirearm          *firearm,
 
 			if (hand != LRG_ACTION_HAND_NONE)
 				(void) lrg_action_do (action, hand);
-			else if (time >= next && now.loaded && !now.spent)
+			else if (time >= next && (parts.open_bolt ? now.held_open : now.loaded && !now.spent))
 			{
 				pulled = TRUE;
 				next = time + every;
@@ -276,6 +276,9 @@ editor_firearm_fire (LrgFirearm          *firearm,
 			hit.hot = heat.kelvin[LRG_BARREL_LAYERS - 1] - 273.15;
 			g_array_append_val (hits, hit);
 			out->shots++;
+			/* one at a time out of a gun that would go on */
+			if (parts.open_bolt)
+				pulled = FALSE;
 		}
 		(void) lrg_barrel_heat_step (&heat, &barrel, &air, MOMENT);
 		lrg_firearm_dirt_step (&dirt, heat.kelvin[LRG_BARREL_LAYERS - 1], MOMENT);
