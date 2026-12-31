@@ -43,6 +43,23 @@ is_print (const LrgTrailPrint *print)
 	       && isfinite (print->fades);
 }
 
+void
+lrg_trail_print_init (LrgTrailPrint *self,
+                      guint32        who,
+                      guint32        sole,
+                      const gdouble *at,
+                      gdouble        time)
+{
+	g_return_if_fail (self != NULL && at != NULL);
+	memset (self, 0, sizeof *self);
+	self->who = who;
+	self->sole = sole;
+	memcpy (self->at, at, sizeof self->at);
+	self->clear = 1.0;
+	self->fades = 3600.0;
+	self->time = time;
+}
+
 guint32
 lrg_trail_add (LrgTrail            *self,
                const LrgTrailPrint *print)

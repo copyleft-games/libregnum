@@ -60,13 +60,12 @@ make_print (guint32 who,
 {
 	LrgTrailPrint one;
 
-	memset (&one, 0, sizeof one);
-	one.who = who;
-	one.sole = sole;
-	one.at[0] = x;
-	one.clear = 1.0;
+	{
+		const gdouble at[3] = { x, 0.0, 0.0 };
+
+		lrg_trail_print_init (&one, who, sole, at, time);
+	}
 	one.fades = 100.0;
-	one.time = time;
 	return one;
 }
 

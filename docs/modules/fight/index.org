@@ -20,6 +20,7 @@ Somebody with a gun, as a creature of [[file:../life/index.org][life]]: it sees 
 - [[file:tracking.org][Steps and trails]]: how loud a step is, and prints that others follow (=LrgTrail=)
 - [[file:smoke-hides.org][Smoke that hides]]: one coarse cloud for all that decides something (=LrgSmokeVeil=)
 - [[file:systems.org][What can be switched off]]
+- [[file:scripting.org][Scripts]]
 - [[file:../../editor/fighters.org][In the editor]]
 - [[file:../../guides/boots-net.org][In multiplayer]]
 - Example: [[file:../../examples/night-patrol.org][night-patrol]]

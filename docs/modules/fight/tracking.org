@@ -55,7 +55,7 @@ follow_them (LrgWorld3D *world)
 }
 #+end_src
 
-- =lrg_trail_new()=, =lrg_trail_add()=: prints of a game's own; =lrg_trail_get_clearness()=: how clear one still is; =lrg_trail_get_count()=.
+- =lrg_trail_new()=, =lrg_trail_print_init()= and =lrg_trail_add()=: prints of a game's own; =lrg_trail_get_clearness()=: how clear one still is; =lrg_trail_get_count()=.
 - Who follows goes by the shape of the sole. Somebody else in the same shoes misleads them, if the function that is given with it does not know better. A =fighter3d= knows its own prints and those of its friends.
 - 4096 prints are kept (=LRG_TRAIL_MOST=), the oldest go first. It is an =LrgSimStateful=.
 - What one sees on the ground are the prints of [[file:../ground/index.org][the ground]]; these here are for those who follow.

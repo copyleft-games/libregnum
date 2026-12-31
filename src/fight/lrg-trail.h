@@ -67,6 +67,23 @@ struct _LrgTrailPrint
 	gdouble time;
 };
 
+/**
+ * lrg_trail_print_init:
+ * @self: (out caller-allocates): a clear one, half of which is gone in an hour
+ * @who: who left it
+ * @sole: what its shape is like
+ * @at: (array fixed-size=3): m
+ * @time: s of the level
+ *
+ * Since: 0.56
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_trail_print_init (LrgTrailPrint *self,
+                           guint32        who,
+                           guint32        sole,
+                           const gdouble *at,
+                           gdouble        time);
+
 #define LRG_TYPE_TRAIL (lrg_trail_get_type ())
 
 /**
