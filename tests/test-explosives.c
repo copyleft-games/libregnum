@@ -202,6 +202,93 @@ test_fragments (void)
 	}
 }
 
+/* The jet of a shaped charge goes through as much steel as was said, and not through more. */
+static void
+test_jet (void)
+{
+	LrgLoad jet;
+	guint   i;
+
+	g_assert_false (lrg_casing_init_jet (&jet, 0.0));
+	g_assert_false (lrg_casing_init_jet (&jet, 5.0));
+	g_assert_false (lrg_casing_init_jet (&jet, NAN));
+	for (i = 0; i < 3u; i++)
+	{
+		static const gdouble deep[] = { 0.02, 0.1, 0.5 };
+		static const gdouble share[] = { 0.95, 1.05 };
+		guint                k;
+
+		g_assert_true (lrg_casing_init_jet (&jet, deep[i]));
+		g_test_message ("%.0f mm of steel: %.3f kg", 1e3 * deep[i], jet.mass);
+		for (k = 0; k < 2u; k++)
+		{
+			g_autoptr(LrgFailurePanel) plate = lrg_failure_panel_new (2.0, 2.0, TRUE);
+			g_autoptr(GArray)          marks = NULL;
+
+			(void) lrg_failure_panel_add_layer (plate, (LrgSubstanceAskFunc) lrg_substance_ask, lrg_substance_library_get (lrg_substance_library_get_default (), "armour-steel", NULL), share[k] * deep[i], 0.0);
+			marks = lrg_failure_panel_strike (plate, &jet);
+			g_assert_cmpint (g_array_index (marks, LrgFailureMark, 0).through, ==, k == 0);
+		}
+	}
+	/* in a level: a plate of 5 cm between the charge and a board; without the part, nothing */
+	for (i = 0; i < 3u; i++)
+	{
+		g_autofree gchar     *nodes = g_strdup_printf ("  - name: Charge\n    transform: {location: [0, 1, 0], rotation: [0, -1.5708, 0]}\n    components:\n      - {type: air-charge3d, props: {mass: 0.05, fuse: 0.1, jet: %s}}\n"
+		                                               "  - name: Plate\n    transform: {location: [1, 1, 0]}\n    visual: {kind: primitive, primitive: cube, params: {size_x: 0.05, size_y: 2, size_z: 2}}\n"
+		                                               "    physics: {body: static, shapes: [{kind: box, half_extents: [0.025, 1, 1]}]}\n    components:\n      - {type: failure-panel3d, props: {made-of: armour-steel}}\n%s", i == 1 ? "0.02" : "0.15", BOARD);
+		g_autoptr(LrgWorld3D) world = load (i == 2 ? "materials: {breaking: on, fragments: off}\n" : "materials: {breaking: on}\n", nodes);
+		LrgFailureSheet      *plate;
+		guint                 scars, k, through = 0;
+
+		run (world, 0.5);
+		plate = lrg_failure_component_get_sheet (part (world, "Plate", LRG_TYPE_FAILURE_COMPONENT));
+		g_assert_nonnull (plate);
+		scars = lrg_failure_sheet_get_n_scars (plate);
+		for (k = 0; k < scars; k++)
+		{
+			through += lrg_failure_sheet_get_scar (plate, k, NULL, NULL)->through ? 1u : 0u;
+		}
+		g_test_message ("jet %u: %u marks, %u through", i, scars, through);
+		g_assert_cmpuint (through, ==, i == 0 ? 1 : 0);
+	}
+}
+
+/* Thermite falls through a plate of 8 mm, and not through one of 40; where nothing breaks it
+ * only gets hot. */
+static void
+test_melting (void)
+{
+	guint i;
+
+	for (i = 0; i < 3u; i++)
+	{
+		const gdouble         thick = i == 1 ? 0.04 : 0.008;
+		g_autofree gchar     *plate = g_strdup_printf ("  - name: Plate\n    transform: {location: [0, 0.8, 0]}\n    visual: {kind: primitive, primitive: cube, params: {size_x: 1, size_y: %g, size_z: 1}}\n"
+		                                               "    physics: {body: static, shapes: [{kind: box, half_extents: [0.5, %g, 0.5]}]}\n    components:\n      - {type: failure-panel3d, props: {made-of: mild-steel}}\n", thick, 0.5 * thick);
+		g_autofree gchar     *grenade = g_strdup_printf (GRENADE, "thermite", "");
+		g_autofree gchar     *nodes = g_strconcat (grenade, plate, NULL);
+		g_autoptr(LrgWorld3D) world = load (i == 2 ? "materials: {breaking: off}\n" : "materials: {breaking: on}\n", nodes);
+		LrgFailureSheet      *sheet;
+		gfloat                at[3];
+		guint                 through = 0, k;
+
+		run (world, 0.5);
+		lrg_entity3d_get_world_position (lrg_world3d_find_by_name (world, "Grenade"), at);
+		g_assert_cmpfloat (at[1], >, 0.75f);
+		g_assert_true (lrg_grenade_component_arm (part (world, "Grenade", LRG_TYPE_GRENADE_COMPONENT)));
+		run (world, 40.0);
+		sheet = lrg_failure_component_get_sheet (part (world, "Plate", LRG_TYPE_FAILURE_COMPONENT));
+		for (k = 0; sheet != NULL && k < lrg_failure_sheet_get_n_scars (sheet); k++)
+		{
+			const LrgFailureMark *mark = lrg_failure_sheet_get_scar (sheet, k, NULL, NULL);
+
+			g_test_message ("%.0f mm: a hole of %.0f mm", 1e3 * thick, 2e3 * mark->radius);
+			through += mark->through ? 1u : 0u;
+		}
+		g_assert_cmpuint (through, ==, i == 0 ? 1 : 0);
+	}
+}
+
 static void
 test_kinds (void)
 {
@@ -601,6 +688,8 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/explosives/casing", test_casing);
 	g_test_add_func ("/explosives/fragments", test_fragments);
+	g_test_add_func ("/explosives/jet", test_jet);
+	g_test_add_func ("/explosives/melting", test_melting);
 	g_test_add_func ("/explosives/kinds", test_kinds);
 	g_test_add_func ("/explosives/smoke", test_smoke);
 	g_test_add_func ("/explosives/blowout", test_blowout);

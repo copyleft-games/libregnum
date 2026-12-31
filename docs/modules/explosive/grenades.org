@@ -29,7 +29,7 @@
 | =fragmentation= | 0.18 kg in a casing of steel: blast, and 1400 pieces of which the heaviest 260 fly |
 | =smoke= | 5 g/s of [[file:smoke.org][smoke]] for a minute |
 | =flash= | light and 170 dB: =lrg_grenade_get_flash()= says for how long somebody is blind and deaf |
-| =thermite= | 80 kW of white fire for 35 s; =lrg_grenade_component_get_melted()= says how deep it got into steel |
+| =thermite= | 80 kW of white fire for 35 s; =lrg_grenade_component_get_melted()= says how deep it got into steel, and a =failure-panel3d= under it that is no thicker gets a hole |
 | =incendiary= | seven burning puddles where it breaks |
 
 It puts what it needs on its own entity in the first step (an =air-charge3d=, a =smoke3d=, a =flame3d=), so a saved game finds them there. =lrg_grenade_component_new()= makes one, =lrg_grenade_component_has_gone_off()= asks.
@@ -60,10 +60,22 @@ main (void)
 - How far: drag of a tumbling chunk, 1.2 on one and a half times the face of a cube.
 - 260 of them are followed, none below 0.02 g. What is lighter stops within some metres.
 
+** Shaped charges
+:PROPERTIES:
+:CUSTOM_ID: explosive-jet
+:END:
+=jet= of an =air-charge3d= is how many metres of armour steel its jet goes through, along -Z of the node. It holes, spalls and wounds as a bullet does, needs =breaking= on for that, and goes with the part =fragments=. =lrg_casing_init_jet()= gives the same as an =LrgLoad=, to strike a panel with.
+
+#+begin_src yaml
+components:
+  - {type: air-charge3d, props: {mass: 0.3, fuse: 2.0, jet: 0.15}}
+#+end_src
+
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: explosive-grenades-limits
 :END:
 - Pieces fly straight and at once; they do not fall. Within 50 m that is a hand's breadth.
-- Thermite does not cut a hole into what it lies on: ask for =get_melted()= and open the door yourself.
+- Thermite opens a hole of 7 cm in a =failure-panel3d= (with =breaking= on) once it has melted as deep as that is thick, always at the rate of steel, whatever the panel is of. It does not fall through its hole. Where a door has no such panel, ask for =get_melted()= and open it yourself.
+- The =jet= of a charge is a slug that never breaks, not a jet: how deep it gets in steel is what you say, in other materials what the law for bullets makes of it; its hole is wider than a real one. It loses its force within some 8 m of air (a guess).
 - What a flash does to a player is for the game to show: the numbers are guesses after reports.

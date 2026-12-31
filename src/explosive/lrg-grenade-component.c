@@ -22,6 +22,7 @@
 #include "../replay/lrg-replay.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/lrg-world3d.h"
+#include "lrg-casing-private.h"
 #include "lrg-grenade-component.h"
 #include "lrg-color-text-private.h"
 #include "lrg-save-by-state-private.h"
@@ -271,6 +272,41 @@ was_struck (LrgGrenadeComponent *self,
 	return change > 9.0f;
 }
 
+/* When it has melted as deep as what it lies on is thick, that has a hole.  Its place in the state
+ * is the depth itself: what is through is through once, in the step that gets there. */
+static void
+melt_through (LrgWorld3D   *world,
+              const gfloat *at,
+              guint         body,
+              gdouble       was,
+              gdouble       now)
+{
+	static const gfloat  down[3] = { 0.0f, -0.25f, 0.0f };
+	LrgDynamicsWorld    *physics = lrg_world3d_ensure_physics (world);
+	g_autoptr(GPtrArray) panels = NULL;
+	LrgRayHit            hit;
+	guint                i;
+
+	if (physics == NULL || !lrg_dynamics_world_raycast (physics, at, down, 1.0f, G_MAXUINT32, body, &hit))
+		return;
+	panels = lrg_world3d_get_components_of_type (world, LRG_TYPE_FAILURE_COMPONENT);
+	for (i = 0; i < panels->len; i++)
+	{
+		LrgFailureComponent   *panel = g_ptr_array_index (panels, i);
+		LrgEntity3D           *on = lrg_component_get_entity (LRG_COMPONENT (panel));
+		LrgRigidBodyComponent *its = on != NULL ? body_of (on) : NULL;
+		static const gfloat    way[3] = { 0.0f, -1.0f, 0.0f };
+		gdouble                thick = 0.0;
+
+		if (its == NULL || lrg_rigid_body_component_get_body_id (its) != hit.body || lrg_failure_component_get_sheet (panel) == NULL)
+			continue;
+		lrg_failure_sheet_get_size (lrg_failure_component_get_sheet (panel), NULL, NULL, &thick);
+		if (was < thick && now >= thick)
+			(void) _lrg_casing_burn_through (panel, hit.point, way, 0.07);
+		return;
+	}
+}
+
 static void
 lrg_grenade_component_fixed_update (LrgComponent *component,
                                     gfloat        step)
@@ -304,7 +340,15 @@ lrg_grenade_component_fixed_update (LrgComponent *component,
 		lrg_flame_component_put_out (self->flame);
 		return;
 	}
-	self->melted += THERMITE_MELTS * (gdouble) step;
+	{
+		const gdouble          was = self->melted;
+		LrgRigidBodyComponent *body = body_of (entity);
+		gfloat                 at[3];
+
+		self->melted += THERMITE_MELTS * (gdouble) step;
+		lrg_entity3d_get_world_position (entity, at);
+		melt_through (world, at, body != NULL ? lrg_rigid_body_component_get_body_id (body) : G_MAXUINT, was, self->melted);
+	}
 	/* and lights all that can burn there */
 	{
 		LrgFireSystem *fire = lrg_fire_component_find (world);

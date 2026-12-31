@@ -1,6 +1,6 @@
 # Explosives and fire fighting (0.55)
 
-`grenade3d`, `smoke3d`, `blowout3d`, `sprayer3d` and the `casing` of an `air-charge3d`. Prefabs: `data/explosives/*.rprefab`.
+`grenade3d`, `smoke3d`, `blowout3d`, `sprayer3d` and the `casing` and `jet` (shaped charge: m of armour steel, along -Z) of an `air-charge3d`. Prefabs: `data/explosives/*.rprefab`.
 
 ```yaml
 materials: {breaking: on, flames: on}     # fragments are on for charges with a casing

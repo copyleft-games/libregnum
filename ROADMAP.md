@@ -15,7 +15,7 @@ Fifth track of the epic "Boots, Bullets and Fire" (`docs/epics/boots-bullets-fir
 - **Wells**: `blowout3d`, a two-phase jet that burns, rains, and lights again by hot steel. Examples `smoke-screen`, `oil-well`.
 - **Fire fighting**: `sprayer3d` and `LrgQuenchState`: water, powder, foam, carbon dioxide, sand and lids, held against wood crib tests and extinguisher ratings.
 - **Editor**: panel Explosives, `blast.*` over IPC, CLI and MCP, a run in a copy of the level.
-- **Remaining**: smoke does not hide anybody from an AI yet, and nothing of this goes over the net but the blast (0.56); shaped charges; thermite does not cut holes.
+- **Remaining**: smoke does not hide anybody from an AI yet, and nothing of this goes over the net but the blast (0.56).
 
 ### v0.54.0: fire and smoke
 
