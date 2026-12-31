@@ -68,6 +68,7 @@
 #include "../lighting/lrg-volumetric-fog.h"
 #include "../air/lrg-air-smoke.h"
 #include "../flame/lrg-flame-level-private.h"
+#include "../flame/lrg-shimmer-private.h"
 #include "../substance/lrg-condition-look-private.h"
 #include "../postprocess/lrg-post-effect.h"
 #include "../postprocess/effects/lrg-tonemap.h"
@@ -403,6 +404,8 @@ struct _LrgWorld3DRenderer
 	guint                    shadow_passes;
 	gboolean                 smoke_failed;     /* and that was said */
 	gboolean                 flames_failed;
+	LrgShimmer              *shimmer;          /* made with the first thing that is hot */
+	gboolean                 shimmer_failed;
 	guint                    batched;
 
 	/* Quality, camera, history (0.34) */
@@ -5485,7 +5488,8 @@ render_core (LrgWorld3DRenderer   *self,
 	gboolean          wire, lit_mode, lights_mode, perspective, shadows_ok = FALSE, batched = FALSE;
 	gboolean          want_ssao, want_volumetric = FALSE, prepass_ok = FALSE, ssao_ok = FALSE;
 	LrgAirSmoke      *smoke;
-	FlameLevel                  *flames;
+	FlameLevel       *flames;
+	gboolean          shimmers;
 	gboolean          overdraw, debug_view, hurry;
 	guint             outer = 0, target;
 	gint              iw, ih;
@@ -5619,7 +5623,9 @@ render_core (LrgWorld3DRenderer   *self,
 	flames = self->gpu && lit_mode && perspective && self->frame_world != NULL ? _lrg_flame_level_of (self->frame_world, FALSE) : NULL;
 	if (flames != NULL && !_lrg_flame_level_is_seen (flames))
 		flames = NULL;
-	if (want_ssao || want_volumetric || smoke != NULL || flames != NULL || (self->rt.active && self->rt.prepass))
+	/* warm air bends what is behind it */
+	shimmers = self->gpu && lit_mode && perspective && self->frame_world != NULL && !self->shimmer_failed && (_lrg_shimmer_is_seen (self->frame_world) || flames != NULL);
+	if (want_ssao || want_volumetric || smoke != NULL || flames != NULL || shimmers || (self->rt.active && self->rt.prepass))
 	{
 		prof_begin ("world3d.prepass");
 		prepass_ok = render_prepass (self, list, &v, proj_m, want_ssao, outer, iw, ih, &ssao_ok);
@@ -5848,6 +5854,32 @@ render_core (LrgWorld3DRenderer   *self,
 			pass_clock_end (self, LRG_WORLD3D_RENDER_PASS_VOLUMETRIC, t0);
 		}
 		prof_end ("world3d.volumetric");
+	}
+
+	if (shimmers && prepass_ok)
+	{
+		g_autoptr(GPtrArray) hot = g_ptr_array_new ();
+		g_autoptr(GError)    error = NULL;
+		gdouble              origin[3] = { 0.0, 0.0, 0.0 };
+
+		prof_begin ("world3d.shimmer");
+		if (self->shimmer == NULL)
+			self->shimmer = _lrg_shimmer_new ();
+		if (flames != NULL)
+			_lrg_flame_level_list (flames, hot);
+		if (self->lights != NULL)
+			lrg_light_set_get_origin (self->lights, &origin[0], &origin[1], &origin[2]);
+		EndMode3D ();
+		enter_target (target, iw, ih);
+		if (!_lrg_shimmer_render (self->shimmer, self->frame_world, hot, lrg_depth_prepass_get_depth_texture_id (self->prepass), iw, ih, self->cur_view, proj_m, origin,
+		                          lrg_world3d_get_time (self->frame_world), &error))
+		{
+			g_log (RENDER_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE, "Shimmer: %s", error->message);
+			self->shimmer_failed = TRUE;
+		}
+		enter_target (target, iw, ih);
+		begin_3d (proj_m, self->cur_view);
+		prof_end ("world3d.shimmer");
 	}
 
 	if ((smoke != NULL || flames != NULL) && prepass_ok)
@@ -6690,6 +6722,7 @@ lrg_world3d_renderer_dispose (GObject *object)
 	g_clear_object (&self->capture);
 	release_post_targets (self);
 	g_clear_pointer (&self->realtime, _lrg_realtime_free);
+	g_clear_pointer (&self->shimmer, _lrg_shimmer_free);
 	g_clear_pointer (&self->rays, _lrg_ray_scene_free);
 	g_clear_object (&self->rt_owner);
 	g_clear_object (&self->quality);

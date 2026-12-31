@@ -787,6 +787,7 @@ PUBLIC_HEADERS := \
 	src/firearm/lrg-projectile.h \
 	src/flame/lrg-flame.h \
 	src/flame/lrg-flame-component.h \
+	src/flame/lrg-shimmer-component.h \
 	src/flame/lrg-flame-sound.h \
 	src/firearm/lrg-cartridge.h \
 	src/firearm/lrg-trajectory.h \
@@ -2249,6 +2250,8 @@ SOURCES := \
 	src/flame/lrg-flame-level.c \
 	src/flame/lrg-flame-component.c \
 	src/flame/lrg-flame-embers.c \
+	src/flame/lrg-shimmer.c \
+	src/flame/lrg-shimmer-component.c \
 	src/flame/lrg-flame-sound.c \
 	src/firearm/lrg-cartridge.c \
 	src/firearm/lrg-cartridge-mesh.c \

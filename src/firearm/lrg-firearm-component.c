@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../flame/lrg-shimmer-private.h"
 #include "../air/lrg-air-gun-component-private.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-material.h"
@@ -704,6 +705,34 @@ tell_state (LrgFirearmComponent *self)
 	lrg_action_set_state (self->action, &state);
 }
 
+/* air that rises from a hot barrel moves what the sights show */
+static void
+show_mirage (LrgFirearmComponent *self,
+             const LrgBarrelSpec *barrel)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgEntity3D  *muzzle = self->muzzle != NULL ? lrg_component_get_entity (LRG_COMPONENT (self->muzzle)) : NULL;
+	LrgWorld3D   *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	ShimmerColumn column;
+	gfloat        m[16];
+	guint         k;
+
+	if (entity == NULL || muzzle == NULL || world == NULL || !(self->heat.kelvin[LRG_BARREL_LAYERS - 1] > AMBIENT + 15.0))
+		return;
+	memset (&column, 0, sizeof column);
+	lrg_entity3d_get_world_matrix (entity, m);
+	lrg_entity3d_get_world_position (muzzle, column.at);
+	for (k = 0; k < 3; k++)
+	{
+		column.along[k] = 0.5f * (gfloat) barrel->length * m[8 + k];
+		column.at[k] += column.along[k];
+	}
+	column.radius = 0.5f * (gfloat) barrel->width;
+	column.kelvin = (gfloat) (self->heat.kelvin[LRG_BARREL_LAYERS - 1] - AMBIENT);
+	column.strength = 1.0f;
+	_lrg_shimmer_give (world, self, &column);
+}
+
 static void
 get_warm (LrgFirearmComponent *self,
           gdouble              seconds)
@@ -714,6 +743,7 @@ get_warm (LrgFirearmComponent *self,
 
 	lrg_firearm_get_barrel (self->firearm, &barrel);
 	(void) lrg_barrel_heat_step (&self->heat, &barrel, &air, seconds);
+	show_mirage (self, &barrel);
 	lrg_action_read (self->action, &now);
 	/* a cartridge that lies in it takes up its heat */
 	if (now.loaded && now.slide <= 0.0)

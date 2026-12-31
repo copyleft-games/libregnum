@@ -744,6 +744,16 @@ _lrg_flame_level_is_seen (FlameLevel *self)
 	return self->boxes->len > 0;
 }
 
+void
+_lrg_flame_level_list (FlameLevel *self,
+                       GPtrArray  *out)
+{
+	guint i;
+
+	for (i = 0; i < self->boxes->len; i++)
+		g_ptr_array_add (out, ((FlameBox *) g_ptr_array_index (self->boxes, i))->flame);
+}
+
 guint
 _lrg_flame_level_get_n_boxes (FlameLevel *self)
 {

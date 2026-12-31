@@ -57,6 +57,9 @@ G_GNUC_INTERNAL gboolean     _lrg_flame_level_works   (FlameLevel       *self);
 /* Whether a place lies in one of the boxes, so that nobody else draws fire there. */
 G_GNUC_INTERNAL gboolean     _lrg_flame_level_has     (FlameLevel       *self,
                                                        const gfloat     *point);
+/* Adds the #LrgFlame of each of its boxes to @out, which holds no references. */
+G_GNUC_INTERNAL void         _lrg_flame_level_list    (FlameLevel       *self,
+                                                       GPtrArray        *out);
 /* Whether there is anything to draw, and the drawing, the farthest first. */
 G_GNUC_INTERNAL gboolean     _lrg_flame_level_is_seen (FlameLevel       *self);
 G_GNUC_INTERNAL gboolean     _lrg_flame_level_render  (FlameLevel       *self,

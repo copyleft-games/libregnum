@@ -137,6 +137,7 @@
 #include "../firearm/lrg-firearm-component.h"
 #include "../firearm/lrg-shooter-component.h"
 #include "../flame/lrg-flame-component.h"
+#include "../flame/lrg-shimmer-component.h"
 #include "../life/lrg-life-component.h"
 #include "../depth/lrg-hull-component.h"
 #include "../depth/lrg-hull-mount-component.h"
@@ -696,6 +697,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "walker3d",                  lrg_walker_component_get_type },
     { "firearm3d",                 lrg_firearm_component_get_type },
     { "flame3d",                   lrg_flame_component_get_type },
+    { "shimmer3d",                 lrg_shimmer_component_get_type },
     { "shooter3d",                 lrg_shooter_component_get_type },
     { "door3d",                    lrg_door_component_get_type },
     { "power-source3d",            lrg_power_source_component_get_type },
