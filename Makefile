@@ -3187,6 +3187,8 @@ SOURCES += \
 	src/editor/lrg-editor-server-ground.c \
 	src/editor/lrg-editor-vehicle.c \
 	src/editor/lrg-editor-firearm.c \
+	src/editor/lrg-editor-fire.c \
+	src/editor/lrg-editor-fire-run.c \
 	src/editor/lrg-editor-foot.c \
 	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-drivers.c \

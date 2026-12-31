@@ -680,6 +680,7 @@ TEST_SOURCES := \
 	test-editor-app-power.c \
 	test-editor-app-vehicle.c \
 	test-editor-app-firearm.c \
+	test-editor-app-fire.c \
 	test-editor-app-foot.c \
 	test-editor-app-ground.c \
 	test-editor-app-life.c \
