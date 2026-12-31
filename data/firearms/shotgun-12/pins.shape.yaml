@@ -1,0 +1,23 @@
+# pins.shape.yaml - written by data/firearms/make-shotgun-12.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Pins that hold the trigger plate.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: union
+      children:
+        - type: mirror
+          axis: x
+          children:
+            - {type: cylinder, radius: 2.7, height: 2.7, round: 0.3, location: [15.35, -3.5, -128], rotation: [0, 0, 1.5708]}
+        - type: mirror
+          axis: x
+          children:
+            - {type: cylinder, radius: 2.7, height: 2.7, round: 0.3, location: [15.35, -4.5, -57], rotation: [0, 0, 1.5708]}
+    - {type: mirror, axis: x, children: [{type: sphere, radius: 2.2, location: [18.1, -3.5, -128]}]}
+    - {type: mirror, axis: x, children: [{type: sphere, radius: 2.2, location: [18.1, -4.5, -57]}]}

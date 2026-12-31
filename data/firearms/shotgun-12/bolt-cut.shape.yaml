@@ -1,0 +1,37 @@
+# bolt-cut.shape.yaml - written by data/firearms/make-shotgun-12.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bolt. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -32, 227]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - type: subtract
+              children:
+                - type: union
+                  children:
+                    - type: subtract
+                      children:
+                        - type: intersect
+                          smooth: 0.5
+                          children:
+                            - {type: cylinder, radius: 12.7, height: 78, round: 0.7, location: [0, 32, -188], rotation: [1.5708, 0, 0]}
+                            - {type: plane, normal: [0, -1, 0], offset: -23.4}
+                            - {type: union, children: [{type: plane, normal: [0, 0.7775, 0.6289], offset: -67.3439}, {type: plane, normal: [0, 0, 1], offset: -187}]}
+                        - {type: box, size: [10.7, 7.2, 39], round: 0.4, location: [14.65, 32, -210.5]}
+                    - {type: box, size: [3.4, 6, 35.2], round: 0.6, location: [11.3, 32, -210.6]}
+                    - {type: box, size: [24.4, 4.7, 36], round: 0.6, location: [0, 21.35, -183]}
+                - {type: cylinder, radius: 1.4, height: 8, location: [0, 32, -225], rotation: [1.5708, 0, 0]}
+                - {type: box, size: [10, 17.4, 22], round: 0.6, location: [0, 51.3, -204]}
+                - {type: box, size: [7.8, 24, 56], location: [16.1, 32, -155]}
+            - {type: cylinder, radius: 4.2, height: 54, location: [0, 32, -186], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.9, height: 29, location: [0, 32, -146.5], rotation: [1.5708, 0, 0]}
+        - {type: plane, normal: [1, 0, 0], offset: -0.5}

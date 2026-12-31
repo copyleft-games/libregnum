@@ -1,0 +1,65 @@
+# fore-end-face.shape.yaml - written by data/firearms/make-shotgun-12.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Ribbed fore-end. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      smooth: 0.5
+      children:
+        - type: subtract
+          smooth: 1.2
+          children:
+            - type: intersect
+              smooth: 3.5
+              children:
+                - type: union
+                  children:
+                    - {type: cylinder, radius: 20.8, height: 175, location: [0, 2.5, -442.5], rotation: [1.5708, 0, 0]}
+                    - {type: box, size: [41.6, 17, 175], location: [0, 11, -442.5]}
+                - {type: plane, normal: [0, 0, -1], offset: 530}
+                - {type: plane, normal: [0, 0, 1], offset: -355}
+                - {type: plane, normal: [0, 1, 0], offset: 19.5}
+            - type: intersect
+              children:
+                - type: subtract
+                  children:
+                    - type: union
+                      children:
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -512.0333]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -502.1]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -492.1667]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -482.2333]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -472.3]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -462.3667]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -452.4333]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -442.5]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -432.5667]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -422.6333]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -412.7]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -402.7667]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -392.8333]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -382.9]}
+                        - {type: box, size: [120, 80, 5.2], location: [0, 0, -372.9667]}
+                    - type: round
+                      distance: -2.1
+                      children:
+                        - type: intersect
+                          smooth: 3.5
+                          children:
+                            - type: union
+                              children:
+                                - {type: cylinder, radius: 20.8, height: 175, location: [0, 2.5, -442.5], rotation: [1.5708, 0, 0]}
+                                - {type: box, size: [41.6, 17, 175], location: [0, 11, -442.5]}
+                            - {type: plane, normal: [0, 0, -1], offset: 530}
+                            - {type: plane, normal: [0, 0, 1], offset: -355}
+                            - {type: plane, normal: [0, 1, 0], offset: 19.5}
+                - {type: plane, normal: [0, 1, 0], offset: 14}
+        - {type: cylinder, radius: 15, height: 177, location: [0, 3, -442.5], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 14.3, height: 177, location: [0, 32, -442.5], rotation: [1.5708, 0, 0]}
+    - {type: box, size: [1, 360, 1220], location: [0, -20, -290]}

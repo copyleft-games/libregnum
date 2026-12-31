@@ -318,7 +318,7 @@ class Rifle308(Stocked):
 		b: float = self.bore
 		m: float = self.muzzle
 		return union(rod("z", 15.2, -304, self.ring - 1, at=(0, b)),
-		             union(both(funnel(10.4, 15.4, -404, -300, at=(0, b)), before(-303)), funnel(8.35, 11.6, m, -330, at=(0, b)), smooth=3.0))
+		             union(both(funnel(7.22, 15.4, -470, -300, at=(0, b)), before(-303)), funnel(8.35, 11.6, m, -330, at=(0, b)), smooth=3.0))
 
 	def barrel(self, inside: bool) -> Shape:
 		b: float = self.bore
@@ -408,7 +408,7 @@ class Rifle308(Stocked):
 		c: float = math.degrees(self.closed)
 		root: Shape = both(union(horn(self.polar(4, -91.0), self.polar(17, -91.0), 6.4, 5.6)), rod("z", 60, self.bridge + 0.6, self.bridge + 13.8, at=(0, self.bore)), smooth=0.8)
 		arm: Shape = union(horn(self.polar(12, -91), self.polar(25, -89.5), 5.4, 4.5), horn(self.polar(25, -89.5), self.polar(37, -83.5), 4.5, 4.0),
-		                   horn(self.polar(37, -83.5), self.polar(50, -72.5), 4.0, 4.4), smooth=2.5)
+		                   horn(self.polar(37, -83.5), self.polar(50, -72.5), 4.0, 4.4), smooth=0.8)
 		x, y, z = self.polar(56.5, -67.5)
 		knob: Shape = make("sphere", radius=9.4, loc=(x, y, z))
 		return union(root, arm, knob, smooth=3.0)
@@ -672,7 +672,7 @@ class Rifle308(Stocked):
 def fill(writer: LongWriter) -> None:
 	write_long_common(writer)
 	writer.material("scope-black", "Anodised aluminium of telescopic sights.", base_color=[0.052, 0.053, 0.056, 1], metallic=0.6, roughness=0.42, porosity=0, rain_drops=1)
-	writer.material("scope-lens", "Coated lenses of a sight, as they look from outside: dark, with a coloured mirror image.", base_color=[0.10, 0.05, 0.16, 1], metallic=0.75, roughness=0.03, clearcoat=1.0, clearcoat_roughness=0.02, porosity=0, rain_drops=1)
+	writer.material("scope-lens", "Coated lenses of a sight, as they look from outside: dark, with a coloured mirror image.", base_color=[0.24, 0.11, 0.36, 1], metallic=0.85, roughness=0.03, clearcoat=1.0, clearcoat_roughness=0.02, porosity=0, rain_drops=1)
 	writer.material("scope-glass", "Lenses in a sight that is cut open.", base_color=[0.90, 0.95, 0.97, 1], metallic=0, roughness=0.02, transmission=1.0, ior=1.55, porosity=0)
 	Rifle308().write(LongGun(writer, "rifle-308", 0x0308))
 

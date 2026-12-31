@@ -1,0 +1,47 @@
+# barrel-cut.shape.yaml - written by data/firearms/make-shotgun-12.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Smooth barrel. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -32, 227]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - type: union
+              smooth: 0.6
+              children:
+                - type: union
+                  children:
+                    - {type: cylinder, radius: 13.1, height: 65, round: 0.5, location: [0, 32, -259.5], rotation: [1.5708, 0, 0]}
+                    - type: intersect
+                      children:
+                        - {type: cone, radius: 10.9, radius2: 13.2, height: 134, location: [0, 32, -353], rotation: [1.5708, 0, 0]}
+                        - {type: plane, normal: [0, 0, 1], offset: -291}
+                    - {type: cylinder, radius: 10.9, height: 297, round: 0.6, location: [0, 32, -548.5], rotation: [1.5708, 0, 0]}
+                - type: subtract
+                  children:
+                    - type: intersect
+                      smooth: 0.8
+                      children:
+                        - type: union
+                          smooth: 5
+                          children:
+                            - {type: cylinder, radius: 14.6, height: 14.6, location: [0, 3, -648.3], rotation: [1.5708, 0, 0]}
+                            - {type: box, size: [14, 29, 14.6], location: [0, 17.5, -648.3]}
+                            - {type: cylinder, radius: 12.4, height: 14.6, location: [0, 32, -648.3], rotation: [1.5708, 0, 0]}
+                        - {type: plane, normal: [0, 0, -1], offset: 655.6}
+                        - {type: plane, normal: [0, 0, 1], offset: -641}
+                    - {type: cylinder, radius: 12.85, height: 100, location: [0, 3, -650], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 9.25, height: 472, location: [0, 32, -462], rotation: [1.5708, 0, 0]}
+            - {type: cone, radius: 9.9, radius2: 9.2, height: 0.8, location: [0, 32, -696.9], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 10.3, height: 71, location: [0, 32, -261.5], rotation: [1.5708, 0, 0]}
+            - {type: cone, radius: 9.25, radius2: 10.3, height: 12.1, location: [0, 32, -302.95], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 11.35, height: 2.9, location: [0, 32, -227.45], rotation: [1.5708, 0, 0]}
+        - {type: plane, normal: [1, 0, 0], offset: -0.5}

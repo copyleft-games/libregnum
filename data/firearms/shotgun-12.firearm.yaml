@@ -1,0 +1,29 @@
+# shotgun-12.firearm.yaml - a pump action shotgun in 12 gauge with a barrel of 18.5 inches
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weights and ways are those of common pump guns with six shells in the tube.
+name: Pump action shotgun in 12 gauge
+cartridge: 12-gauge
+sound: shotgun-12
+action:
+  kind: pump
+  moving: 0.55
+  travel: 0.095
+  ejects: 0.080
+  feeds: 0.088
+  capacity: 6
+  hand: 0.6
+# as wide as it is before the fore-end; the ring of the magazine holds it near the muzzle
+barrel: {length: 0.470, width: 0.0222, twist: 0, spread: 0.02, free: 0.5}
+# the bead stands 18 mm above the axis of the barrel
+handling: {mass: 3.3, above: 0.035, behind: 0.15, inertia: 0.2, sight: 0.018, zero: 25, hands: 2, stock: true}
+parts:
+  # fore-end and bolt are one behind the other on the same bars
+  - {node: Pump, motion: slide, move: [0, 0, 0.095]}
+  - {node: Bolt, motion: slide, move: [0, 0, 0.095]}
+  # it lifts the shell while the bolt is back
+  - {node: Carrier, motion: slide, turn: [0.14, 0, 0]}
+  - {node: Hammer, motion: hammer, turn: [1.75, 0, 0]}
+  - {node: Trigger, motion: trigger, turn: [-0.12, 0, 0]}

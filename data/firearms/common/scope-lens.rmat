@@ -6,8 +6,8 @@
 # Coated lenses of a sight, as they look from outside: dark, with a coloured mirror image.
 version: 1
 name: scope-lens
-base_color: [0.1, 0.05, 0.16, 1]
-metallic: 0.75
+base_color: [0.24, 0.11, 0.36, 1]
+metallic: 0.85
 roughness: 0.03
 clearcoat: 1
 clearcoat_roughness: 0.02

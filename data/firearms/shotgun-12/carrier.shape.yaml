@@ -1,0 +1,44 @@
+# carrier.shape.yaml - written by data/firearms/make-shotgun-12.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What lifts the shells.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, 7, 76]
+  children:
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - {type: box, size: [20.8, 6.6, 80], round: 1.6, location: [0, -10.3, -186]}
+            - {type: cylinder, radius: 13.5, height: 140, location: [0, 3.8, -170], rotation: [1.5708, 0, 0]}
+            - type: intersect
+              children:
+                - {type: box, size: [9, 15, 32], location: [0, -12.5, -218]}
+                - {type: plane, normal: [0, 0, -1], offset: 230}
+                - {type: plane, normal: [0, 0.96, 0.28], offset: -73.04}
+                - {type: plane, normal: [0, -1, 0], offset: 16}
+        - type: mirror
+          axis: x
+          children:
+            - type: union
+              smooth: 0.6
+              children:
+                - type: intersect
+                  smooth: 0.4
+                  children:
+                    - {type: box, size: [2.2, 18.5, 96], location: [9.1, -7.75, -116]}
+                    - type: intersect
+                      smooth: 1
+                      children:
+                        - {type: box, size: [2.2, 18.5, 96], location: [9.1, -7.75, -116]}
+                        - {type: plane, normal: [0, 0, -1], offset: 160}
+                        - {type: plane, normal: [0, 0.9973, -0.073], offset: 3.1988}
+                        - {type: plane, normal: [0, 0.8, 0.6], offset: -48.8}
+                        - {type: plane, normal: [0, -0.8321, 0.5547], offset: -34.1141}
+                        - {type: plane, normal: [0, -0.9997, 0.0244], offset: 9.0949}
+                - {type: cylinder, radius: 4.8, height: 2.2, round: 0.3, location: [9.1, -7, -76], rotation: [0, 0, 1.5708]}

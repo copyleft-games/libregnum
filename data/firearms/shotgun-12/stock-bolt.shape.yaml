@@ -1,0 +1,15 @@
+# stock-bolt.shape.yaml - written by data/firearms/make-shotgun-12.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bolt that holds the stock.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -21.2, 0]
+  rotation: [0.174, 0, 0]
+  children:
+    - {type: cylinder, radius: 3.2, height: 150, round: 0.4, location: [0, 0, 25], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 7.2, height: 8, round: 0.6, location: [0, 0, 102], rotation: [1.5708, 0, 0]}

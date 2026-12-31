@@ -27,7 +27,7 @@ shape:
                           children:
                             - type: intersect
                               children:
-                                - {type: cone, radius: 10.4, radius2: 15.4, height: 104, location: [0, 28, -352], rotation: [1.5708, 0, 0]}
+                                - {type: cone, radius: 7.22, radius2: 15.4, height: 170, location: [0, 28, -385], rotation: [1.5708, 0, 0]}
                                 - {type: plane, normal: [0, 0, 1], offset: -303}
                             - {type: cone, radius: 8.35, radius2: 11.6, height: 505, location: [0, 28, -582.5], rotation: [1.5708, 0, 0]}
                     - {type: plane, normal: [0, 0, -1], offset: 835}

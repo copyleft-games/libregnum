@@ -1,0 +1,13 @@
+# fore-end.mesh.yaml - written by data/firearms/make-shotgun-12.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See fore-end.shape.yaml.
+shape: fore-end.shape.yaml
+cell-size: 0.6
+sharp: true
+simplify: 0.012
+simplify-shading: 2
+scale: 0.001
+uv-size: 0.28
