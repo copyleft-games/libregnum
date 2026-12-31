@@ -1389,7 +1389,7 @@ lrg_third_person_template_update_camera (LrgGame3DTemplate *self,
     klass = LRG_THIRD_PERSON_TEMPLATE_GET_CLASS (tp_self);
     priv = lrg_third_person_template_get_instance_private (tp_self);
 
-    in_level = _lrg_template_level_find (&priv->level);
+    in_level = _lrg_template_level_find (&priv->level, lrg_game_3d_template_get_camera (LRG_GAME_3D_TEMPLATE (self)));
     if (in_level)
     {
         if (priv->level.moved_in)
@@ -3142,7 +3142,7 @@ lrg_third_person_template_throw_grenade (LrgThirdPersonTemplate *self,
     g_return_val_if_fail (speed >= 0.0f, FALSE);
 
     priv = lrg_third_person_template_get_instance_private (self);
-    if (priv->is_dead || !_lrg_template_level_find (&priv->level))
+    if (priv->is_dead || !_lrg_template_level_find (&priv->level, lrg_game_3d_template_get_camera (LRG_GAME_3D_TEMPLATE (self))))
         return FALSE;
     get_eye (self, eye);
     find_aim (self, eye, at, ahead);

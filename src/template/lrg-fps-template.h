@@ -820,6 +820,10 @@ guint lrg_fps_template_shoot_environment (LrgFPSTemplate *self);
  * is missing there (no `walker3d`, no `shooter3d`, no gun) is done as the template
  * does it without a level. Entities may come and go at any time.
  *
+ * The camera of the template is the active one of the level meanwhile, so that it is
+ * heard from there as well; lrg_world3d_set_active_camera() and
+ * lrg_world3d_set_audio_listener() go before that.
+ *
  * Call it again with another @gun to switch weapons.
  *
  * Since: 0.56

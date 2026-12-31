@@ -475,6 +475,8 @@ test_walk (void)
 		g_object_set (game.game, "level-steps", TRUE, NULL);
 		play (&game, 0.5);
 		g_assert_true (get_player (&game) == lrg_world3d_find_by_name (game.world, "Who"));
+		/* the level is seen and heard from there */
+		g_assert_true (lrg_world3d_get_active_camera (game.world) == LRG_CAMERA (lrg_game_3d_template_get_camera (LRG_GAME_3D_TEMPLATE (game.game))));
 		find_player (&game, at);
 		g_assert_cmpfloat_with_epsilon (at[0], -3.0, 1e-3);
 		g_assert_cmpfloat_with_epsilon (at[1], 0.0, 0.02);
@@ -500,6 +502,11 @@ test_walk (void)
 		play (&game, 0.5);
 		find_player (&game, was);
 		g_assert_cmpfloat (was[2], >, 0.9f);
+		{
+			/* and that is what the picture has on its right: ahead x up */
+			find_view (&game, from, ahead);
+			g_assert_cmpfloat ((was[0] - at[0]) * -ahead[2] + (was[2] - at[2]) * ahead[0], >, 0.9f);
+		}
 
 		press (&game, "move-forward", TRUE, FALSE);
 		play (&game, 6.0);
@@ -1096,6 +1103,7 @@ test_gone (void)
 			lrg_fps_template_set_level (LRG_FPS_TEMPLATE (game.game), NULL, NULL, NULL);
 		play (&game, 0.2);
 		g_assert_null (get_player (&game));
+		g_assert_null (lrg_world3d_get_active_camera (game.world));
 		shut_game (&game);
 	}
 }

@@ -176,6 +176,9 @@ let_go (LrgTemplateLevel *self)
 	self->n_grenades = 0;
 	self->way[0] = self->way[1] = 0.0f;
 	self->climbs = self->low = 0.0f;
+	if (self->camera != NULL && self->world != NULL)
+		(void) lrg_world3d_unregister_camera (self->world, LRG_CAMERA (self->camera));
+	g_clear_object (&self->camera);
 }
 
 void
@@ -259,7 +262,8 @@ pocket (LrgTemplateLevel *self,
 }
 
 gboolean
-_lrg_template_level_find (LrgTemplateLevel *self)
+_lrg_template_level_find (LrgTemplateLevel *self,
+                          LrgCamera3D      *camera)
 {
 	LrgEntity3D  *entity;
 	LrgComponent *part;
@@ -279,6 +283,14 @@ _lrg_template_level_find (LrgTemplateLevel *self)
 			return FALSE;
 		g_set_weak_pointer (&self->player, entity);
 		self->moved_in = TRUE;
+	}
+	if (self->camera != camera && camera != NULL)
+	{
+		if (self->camera != NULL)
+			(void) lrg_world3d_unregister_camera (self->world, LRG_CAMERA (self->camera));
+		g_set_object (&self->camera, camera);
+		/* before those that stand in the level: who plays sees and hears from here */
+		lrg_world3d_register_camera (self->world, LRG_CAMERA (camera), G_MAXINT);
 	}
 	g_set_weak_pointer (&self->person, (LrgPersonComponent *) lrg_entity3d_get_component (self->player, LRG_TYPE_PERSON_COMPONENT));
 	take_walker (self, self->steps ? (LrgWalkerComponent *) lrg_entity3d_get_component (self->player, LRG_TYPE_WALKER_COMPONENT) : NULL);

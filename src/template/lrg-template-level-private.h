@@ -14,6 +14,7 @@
 #include "../firearm/lrg-firearm-component.h"
 #include "../firearm/lrg-shooter-component.h"
 #include "../foot/lrg-walker-component.h"
+#include "../graphics/lrg-camera3d.h"
 #include "../input/lrg-input-map.h"
 #include "../person/lrg-person-component.h"
 #include "../physics/lrg-character-controller.h"
@@ -73,6 +74,8 @@ typedef struct
 	const LrgTemplateLevelHooks *hooks;
 	gboolean                     rolls;          /* a third person template: has a dodge */
 
+	LrgCamera3D                 *camera;         /* what the level is seen and heard from */
+
 	/* what was found, all weak */
 	LrgEntity3D                 *player;
 	LrgWalkerComponent          *walker;
@@ -120,8 +123,10 @@ G_GNUC_INTERNAL void         _lrg_template_level_bind         (LrgTemplateLevel 
                                                                LrgWorld3D                  *world,
                                                                const gchar                 *player,
                                                                const gchar                 *gun);
-/* Whether anything was asked for and the player is there; looks for all of it. */
-G_GNUC_INTERNAL gboolean     _lrg_template_level_find         (LrgTemplateLevel            *self);
+/* Whether anything was asked for and the player is there; looks for all of it.  @camera is
+ * the one of the template: the active one of the level from then on. */
+G_GNUC_INTERNAL gboolean     _lrg_template_level_find         (LrgTemplateLevel            *self,
+                                                               LrgCamera3D                 *camera);
 /* The same without looking: whether the last frame was played in the level. */
 G_GNUC_INTERNAL gboolean     _lrg_template_level_is_on        (LrgTemplateLevel            *self);
 G_GNUC_INTERNAL gboolean     _lrg_template_level_has_gun      (LrgTemplateLevel            *self);

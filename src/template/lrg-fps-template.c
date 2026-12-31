@@ -813,7 +813,7 @@ lrg_fps_template_pre_update (LrgGameTemplate *template,
     priv = lrg_fps_template_get_instance_private (self);
 
     /* In a level all of this is another matter */
-    if (_lrg_template_level_find (&priv->level))
+    if (_lrg_template_level_find (&priv->level, lrg_game_3d_template_get_camera (LRG_GAME_3D_TEMPLATE (self))))
     {
         update_in_level (self, delta);
         return;
@@ -2215,7 +2215,7 @@ lrg_fps_template_throw_grenade (LrgFPSTemplate *self,
     g_return_val_if_fail (speed >= 0.0f, FALSE);
 
     priv = lrg_fps_template_get_instance_private (self);
-    if (priv->is_dead || !_lrg_template_level_find (&priv->level))
+    if (priv->is_dead || !_lrg_template_level_find (&priv->level, lrg_game_3d_template_get_camera (LRG_GAME_3D_TEMPLATE (self))))
         return FALSE;
     get_eye (self, eye);
     get_view (self, ahead);
