@@ -15,6 +15,7 @@
 
 #include "../lrg-types.h"
 #include "../lrg-version.h"
+#include "../world3d/lrg-world3d.h"
 
 G_BEGIN_DECLS
 

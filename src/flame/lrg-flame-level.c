@@ -25,6 +25,7 @@
 #include "lrg-flame-component.h"
 #include "lrg-flame-embers-private.h"
 #include "lrg-flame-level-private.h"
+#include "lrg-smoke-veil.h"
 #include "lrg-flame-plume-private.h"
 #include "lrg-flame-private.h"
 #include "lrg-flame-sound.h"
@@ -103,6 +104,8 @@ struct _FlameLevel
 	GWeakRef       air;
 	guint          air_wait;
 	guint          round;
+	gdouble        step;             /* s */
+	gboolean       hides;            /* the part smoke-hides is on */
 };
 
 static void
@@ -167,6 +170,8 @@ _lrg_flame_systems_know (void)
 	lrg_substance_part_set_cost (LRG_FLAME_SYSTEM_FLAMES, "4 to 40 ms of the graphics card a step for each fire, by its cells");
 	lrg_substance_part_register (LRG_EXPLOSIVE_SYSTEM_FRAGMENTS, "the casing of a charge or grenade breaks into pieces that fly and hit as bullets do; off: blast only");
 	lrg_substance_part_set_cost (LRG_EXPLOSIVE_SYSTEM_FRAGMENTS, "some 2 ms once, for 260 pieces");
+	lrg_substance_part_register (LRG_FLAME_SYSTEM_SMOKE_HIDES, "creatures do not see through smoke, and lrg_smoke_veil_of() knows of all that smokes; off: they see through it");
+	lrg_substance_part_set_cost (LRG_FLAME_SYSTEM_SMOKE_HIDES, "2 us for each look through 100 puffs");
 	lrg_substance_part_register (LRG_FLAME_SYSTEM_AIR_OUTDOORS, "fires and charges use up the oxygen of the open air, and the wind brings more; off: outside of rooms there is always enough");
 	lrg_substance_part_set_cost (LRG_FLAME_SYSTEM_AIR_OUTDOORS, "1 us a step for 64 clouds");
 }
@@ -190,6 +195,8 @@ _lrg_flame_level_give (FlameLevel       *self,
 
 		lrg_flame_fuel_init (&mine->fuel, giver->kind);
 	}
+	if (self->hides)
+		_lrg_smoke_veil_give (self->world, &g_array_index (self->givers, FlameGiver, self->givers->len - 1u), self->step);
 }
 
 /* Things of the same stuff burn in one box, whoever told of it. */
@@ -1185,6 +1192,8 @@ _lrg_flame_level_turn (FlameLevel *self,
 	if (*round == self->round)
 	{
 		self->round++;
+		self->step = (gdouble) dt;
+		self->hides = lrg_substance_part_get_state (G_OBJECT (self->world), LRG_FLAME_SYSTEM_SMOKE_HIDES) == LRG_SUBSTANCE_SWITCH_ON;
 		_lrg_flame_level_step (self, dt);
 	}
 	*round = self->round;

@@ -13,6 +13,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "../flame/lrg-smoke-veil.h"
+#include "../substance/lrg-substance-parts.h"
 #include "../graphics/lrg-camera3d.h"
 #include "../lrg-log.h"
 #include "../replay/lrg-sim-stateful.h"
@@ -58,6 +60,7 @@ struct _LrgLifeComponent
 	LrgWeatherField *weather;     /* NULL while it is always the same */
 	LrgWorld3D      *home;        /* weak: whose creatures it has */
 	LrgWorld3D      *seen;        /* the level while a step looks around in it */
+	gboolean         smoke_hides; /* in that step */
 
 	gchar           *date;
 	gfloat           hour;
@@ -274,6 +277,13 @@ look (const gdouble *from,
 
 	if (self->seen != NULL)
 		far = look_over_land (self->seen, from, way, far);
+	if (self->smoke_hides && far > 0.0)
+	{
+		const gfloat eye[3] = { (gfloat) from[0], (gfloat) from[1], (gfloat) from[2] };
+		const gfloat along[3] = { (gfloat) way[0], (gfloat) way[1], (gfloat) way[2] };
+
+		far = lrg_smoke_veil_get_reach (lrg_smoke_veil_of (self->seen), eye, along, far);
+	}
 	for (round = 0; physics != NULL && round < LOOKS && gone < far; round++)
 	{
 		const gfloat origin[3] = { (gfloat) (from[0] + way[0] * gone), (gfloat) (from[1] + way[1] * gone), (gfloat) (from[2] + way[2] * gone) };
@@ -1351,6 +1361,7 @@ lrg_life_component_fixed_update (LrgComponent *component,
 		set_eyes (self, world);
 		before = lrg_world_clock_get_ticks (lrg_life_component_get_clock (self));
 		self->seen = world;
+		self->smoke_hides = lrg_substance_part_get_state (G_OBJECT (world), LRG_FLAME_SYSTEM_SMOKE_HIDES) == LRG_SUBSTANCE_SWITCH_ON;
 		lrg_life_step (self->life, MIN ((gdouble) step, 1.0));
 		if (self->land != NULL && !_lrg_life_is_told (self->life))
 			lrg_ecology_step (self->land);

@@ -20,11 +20,14 @@
 #include "../replay/lrg-replay.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../world3d/lrg-world3d.h"
+#include "lrg-flame-level-private.h"
 #include "lrg-smoke-veil.h"
 
 #define VERSION   1u
 #define THIN      0.02       /* optical depth through its middle at which a puff is forgotten */
 #define HIDDEN    2.9957     /* ln 20 */
+#define TICK      0.1        /* s */
+#define FORGETS   120.0      /* s in which nobody asked: then it is gone */
 #define TWO_PI    6.283185307179586
 
 typedef struct
@@ -291,23 +294,69 @@ lrg_smoke_veil_of (LrgWorld3D *world)
 		self->time = now;
 		g_object_set_qdata_full (G_OBJECT (world), smoke_veil_quark (), self, g_object_unref);
 	}
-	if (now > self->time)
+	if (self->n == 0 || now - self->time > FORGETS || now < self->time - 1.0)
 	{
-		if (self->n > 0)
-		{
-			LrgAirFlowComponent *air = _lrg_air_flow_component_seek (&self->flow, &self->flow_wait, world);
-			LrgAirFlow          *flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
-			gfloat               wind[3] = { 0.0f, 0.0f, 0.0f };
-			LrgAirSample         sample;
-			const gfloat         at[3] = { (gfloat) self->puffs[0].at[0], (gfloat) self->puffs[0].at[1] + 1.0f, (gfloat) self->puffs[0].at[2] };
-
-			if (flow != NULL)
-				(void) (_lrg_air_flow_sample_coarse (flow, at, &sample) && memcpy (wind, sample.velocity, sizeof wind));
-			lrg_smoke_veil_step (self, wind, MIN (now - self->time, 1.0));
-		}
+		self->n = 0;
 		self->time = now;
 	}
+	else if (now - self->time >= TICK)
+	{
+		LrgAirFlowComponent *air = _lrg_air_flow_component_seek (&self->flow, &self->flow_wait, world);
+		LrgAirFlow          *flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+
+		/* always the same steps, whoever asks and how often */
+		while (self->n > 0 && now - self->time >= TICK)
+		{
+			const gfloat at[3] = { (gfloat) self->puffs[0].at[0], (gfloat) self->puffs[0].at[1] + 1.0f, (gfloat) self->puffs[0].at[2] };
+			gfloat       wind[3] = { 0.0f, 0.0f, 0.0f };
+			LrgAirSample sample;
+
+			if (flow != NULL && _lrg_air_flow_sample_coarse (flow, at, &sample))
+				memcpy (wind, sample.velocity, sizeof wind);
+			lrg_smoke_veil_step (self, wind, TICK);
+			self->time += TICK;
+		}
+		if (self->n == 0)
+			self->time = now;
+	}
 	return self;
+}
+
+/* What burns or smokes gives in a step of @dt.  Only numbers that are the same on every machine. */
+void
+_lrg_smoke_veil_give (LrgWorld3D       *world,
+                      const FlameGiver *giver,
+                      gdouble           dt)
+{
+	const LrgFlameFuel *fuel = &giver->fuel;
+	gdouble             cover, radius, rise, high = 0.0;
+	gfloat              at[3] = { giver->at[0], giver->at[1], giver->at[2] };
+
+	if (fuel->heat > 0.0)
+	{
+		const gdouble gas = giver->watts / fuel->heat;
+
+		if (giver->unlit)
+			cover = gas * fuel->mist;
+		else
+		{
+			/* m2 for a kg of soot (Mulholland and Croarkin 2000); it comes out above the flames
+			 * (Heskestad), as fast as a plume of that heat goes there (McCaffrey) */
+			cover = gas * fuel->smoke * 8700.0;
+			high = MAX (0.235 * lrg_det_pow (MAX (1e-3 * giver->watts, 0.0), 0.4) - 2.04 * (gdouble) giver->radius, 0.0);
+		}
+		rise = giver->unlit ? 0.5 : 1.0 * lrg_det_pow (MAX (1e-3 * giver->watts, 0.0), 0.2);
+	}
+	else
+	{
+		cover = giver->rate * fuel->smoke * 3500.0;
+		rise = 0.15;
+	}
+	if (!(cover > 0.0))
+		return;
+	at[1] += (gfloat) high;
+	radius = MAX ((gdouble) giver->radius + 0.12 * high, 0.25);
+	lrg_smoke_veil_add (lrg_smoke_veil_of (world), at, radius, cover * dt, rise);
 }
 
 /* ==========================================================================
