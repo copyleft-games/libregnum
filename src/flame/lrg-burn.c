@@ -181,7 +181,7 @@ lrg_burn_step (LrgBurnState      *self,
 	case LRG_BURN_PHASE_COLD:
 		if (flux > spec->critical)
 			self->dose += get_dose (spec, flux) * dt;
-		else
+		else if (self->dose < 1.0)
 			/* cools down as slowly as a face does that lies in the air: some minutes (a guess) */
 			self->dose = MAX (self->dose - dt / 240.0, 0.0);
 		if (self->dose >= 1.0)

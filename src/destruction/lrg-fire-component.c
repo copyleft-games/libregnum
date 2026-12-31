@@ -18,6 +18,7 @@
 #include "../air/lrg-air-flow-component-private.h"
 #include "../air/lrg-air-follow.h"
 #include "../flame/lrg-flame-level-private.h"
+#include "../flame/lrg-room-fire-private.h"
 #include "../substance/lrg-substance-library.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
@@ -179,9 +180,6 @@ join_air (Shared     *shared,
 	g_weak_ref_set (&shared->air, flow);
 	shared->air_power = power;
 }
-
-/* W that a m2 of fire gives, as wood and furniture burn (SFPE: 150 to 500 kW, quoted) */
-#define WATTS_FOR_M2 (2.5e5)
 
 typedef struct
 {

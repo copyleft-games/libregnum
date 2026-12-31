@@ -12,6 +12,9 @@
 
 #include "../substance/lrg-substance-library.h"
 #include "../core/lrg-detmath-private.h"
+#include "../destruction/lrg-destruction-private.h"
+#include "../destruction/lrg-fire-component.h"
+#include "../destruction/lrg-fire-system-private.h"
 #include "../physics/lrg-dynamics.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../air/lrg-air-flow-component-private.h"
@@ -59,6 +62,8 @@ struct _LrgFlameComponent
 	gdouble      air;            /* share of its gas there was air for */
 	gdouble      flux;           /* W/m2 on it */
 	guint        wait;           /* steps until it looks round again */
+	gdouble      owed;           /* brands that are still to be thrown */
+	gdouble      thrown;         /* and those that were */
 	gchar       *save_id;
 	GWeakRef     flow;           /* LrgAirFlowComponent */
 	guint        flow_wait;
@@ -212,10 +217,101 @@ is_free (LrgWorld3D   *world,
 	return !lrg_dynamics_world_raycast (physics, start, way, (length - near - far) / length, G_MAXUINT32, G_MAXUINT, &hit);
 }
 
+/* What lies about and burns, cell by cell, seen from one place */
+typedef struct
+{
+	const gfloat *at;
+	gdouble       radius;
+	gdouble       sum;
+} Cells;
+
+static void
+feel_cell (const gdouble *position,
+           const gchar   *material,
+           gdouble        fuel_fraction,
+           gpointer       user_data)
+{
+	Cells        *cells = user_data;
+	const gdouble way[3] = { position[0] - (gdouble) cells->at[0], position[1] - (gdouble) cells->at[1], position[2] - (gdouble) cells->at[2] };
+	const gdouble apart = sqrt (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+
+	(void) material;
+	if (apart < SEES)
+		cells->sum += lrg_burn_get_flux (BURNING_CELL_WATTS * CLAMP (4.0 * fuel_fraction, 0.15, 1.0), MAX (apart - cells->radius, 0.05));
+}
+
+/* The burning wood that a fire throws up comes down with the wind, and some of it still glows.
+ * Where it lies on something, that is nearer to burning. */
+static void
+throw_brands (LrgFlameComponent *self,
+              LrgWorld3D        *world,
+              LrgFireSystem     *cells,
+              LrgAirFlow        *flow,
+              const gfloat      *at,
+              gdouble            dt)
+{
+	g_autoptr(GPtrArray) all = NULL;
+	const LrgFlameKind   kind = self->own ? self->own_kind : self->kind;
+	gfloat               over[3] = { at[0], at[1] + 3.0f, at[2] }, wind[3] = { 0.0f, 0.0f, 0.0f };
+	gdouble              high;
+
+	if (kind != LRG_FLAME_KIND_WOOD || !(self->embers > 0.0f) || !(self->gives > 2e4))
+		return;
+	/* one in thirty of the sparks that are seen: a guess */
+	self->owed += 1e-5 * self->gives * (gdouble) self->embers * dt;
+	if (self->owed < 1.0)
+		return;
+	if (flow != NULL)
+		lrg_air_flow_get_velocity (over, wind, flow);
+	all = lrg_world3d_get_components_of_type (world, LRG_TYPE_FLAME_COMPONENT);
+	/* about twice as high as the flames, and down with 2.5 m/s, as thin pieces of bark do (guesses) */
+	high = 2.0 * MAX (0.235 * lrg_det_pow (1e-3 * self->gives, 0.4) - 2.04 * (gdouble) self->radius, 0.3);
+	while (self->owed >= 1.0)
+	{
+		const guint64 luck = lrg_destruction_mix64 ((guint64) self->thrown + 0x9e3779b97f4a7c15u * (guint64) (gint64) (1000.0f * (at[0] + 7.0f * at[2])));
+		const gdouble a = (gdouble) (luck & 0xffffu) / 65536.0, b = (gdouble) ((luck >> 16) & 0xffffu) / 65536.0, c = (gdouble) ((luck >> 32) & 0xffffu) / 65536.0;
+		const gdouble seconds = high * (0.4 + 1.2 * a) / 2.5;
+		gfloat        falls[3], down[3] = { 0.0f, -40.0f, 0.0f };
+		LrgRayHit     hit;
+		guint         i;
+
+		self->owed -= 1.0;
+		self->thrown += 1.0;
+		falls[0] = at[0] + (gfloat) (seconds * (gdouble) wind[0] + 1.4 * seconds * (b - 0.5));
+		falls[1] = at[1] + (gfloat) high;
+		falls[2] = at[2] + (gfloat) (seconds * (gdouble) wind[2] + 1.4 * seconds * (c - 0.5));
+		for (i = 0; i < all->len; i++)
+		{
+			LrgFlameComponent *other = g_ptr_array_index (all, i);
+			LrgEntity3D       *entity = lrg_component_get_entity (LRG_COMPONENT (other));
+			gfloat             there[3], above[3];
+
+			if (other == self || entity == NULL || !other->catches || !other->begun || other->state.phase != LRG_BURN_PHASE_COLD)
+				continue;
+			lrg_entity3d_get_world_position (entity, there);
+			if ((falls[0] - there[0]) * (falls[0] - there[0]) + (falls[2] - there[2]) * (falls[2] - there[2]) > (other->radius + 0.15f) * (other->radius + 0.15f) || there[1] > falls[1])
+				continue;
+			above[0] = there[0];
+			above[1] = falls[1];
+			above[2] = there[2];
+			/* three on dry pine light it, or so (a guess); wet it takes many */
+			if (is_free (world, there, above, other->radius, 0.0f))
+				other->state.dose = MIN (other->state.dose + 0.35 * 125e3 / MAX (other->spec.response, 1.0), 1.0);
+		}
+		if (cells != NULL && lrg_dynamics_world_raycast (lrg_world3d_ensure_physics (world), falls, down, 1.0f, G_MAXUINT32, G_MAXUINT, &hit))
+		{
+			const gdouble on[3] = { (gdouble) falls[0], (gdouble) (falls[1] + down[1] * hit.fraction), (gdouble) falls[2] };
+
+			(void) lrg_fire_system_ignite (cells, on, 0.0, 700.0);
+		}
+	}
+}
+
 /* W/m2 that the other fires and the hot smoke of its room shine on it */
 static gdouble
 feel_heat (LrgFlameComponent *self,
            LrgWorld3D        *world,
+           LrgFireSystem     *cells,
            LrgAirFlow        *flow,
            const gfloat      *at)
 {
@@ -244,6 +340,13 @@ feel_heat (LrgFlameComponent *self,
 		if (one > 200.0 && is_free (world, at, there, self->radius, other->radius))
 			sum += one;
 	}
+	if (cells != NULL)
+	{
+		Cells seen = { at, (gdouble) self->radius, 0.0 };
+
+		_lrg_fire_system_foreach_burning (cells, feel_cell, &seen);
+		sum += MIN (seen.sum, 60e3);
+	}
 	return MIN (sum, 200e3);
 }
 
@@ -257,6 +360,7 @@ live (LrgFlameComponent *self,
 	LrgAirFlowComponent *air = _lrg_air_flow_component_seek (&self->flow, &self->flow_wait, world);
 	LrgAirFlow          *flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
 	const gboolean       lives = self->catches || self->growth > 0.0 || self->mass > 0.0;
+	LrgFireSystem       *cells;
 	gdouble              want;
 
 	if (!self->begun)
@@ -269,14 +373,24 @@ live (LrgFlameComponent *self,
 	self->spec.watts = self->watts * (gdouble) self->burning;
 	self->spec.growth = self->growth;
 	self->spec.mass = self->mass;
+	cells = _lrg_flames_are_on (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self)))) ? lrg_fire_component_find (world) : NULL;
+	if (self->wait == 0)
+	{
+		self->wait = LOOKS_EVERY;
+		if (lives)
+			self->flux = feel_heat (self, world, cells, flow, at);
+		/* and what can burn there, burns */
+		if (cells != NULL && self->gives > 1e3)
+		{
+			const gdouble here[3] = { (gdouble) at[0], (gdouble) at[1], (gdouble) at[2] };
+
+			(void) lrg_fire_system_ignite (cells, here, MIN ((gdouble) self->radius, 2.0), 1000.0);
+		}
+	}
+	self->wait--;
+	throw_brands (self, world, cells, flow, at, dt);
 	if (lives)
 	{
-		if (self->wait == 0)
-		{
-			self->flux = feel_heat (self, world, flow, at);
-			self->wait = LOOKS_EVERY;
-		}
-		self->wait--;
 		want = lrg_burn_want (&self->state, &self->spec, self->flux);
 	}
 	else
@@ -422,7 +536,7 @@ lrg_flame_component_get_heat (LrgFlameComponent *self,
  * ========================================================================== */
 
 #define STATE_VERSION 1u
-#define NUMBERS       7u
+#define NUMBERS       9u
 
 static void
 list_numbers (LrgFlameComponent *self,
@@ -435,6 +549,8 @@ list_numbers (LrgFlameComponent *self,
 	out[4] = &self->gives;
 	out[5] = &self->air;
 	out[6] = &self->flux;
+	out[7] = &self->owed;
+	out[8] = &self->thrown;
 }
 
 static const gchar *

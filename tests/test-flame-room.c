@@ -398,6 +398,54 @@ test_light (void)
 	g_object_unref (room.world);
 }
 
+static LrgWorld3D *
+load (const gchar *nodes)
+{
+	g_autofree gchar   *dir = g_dir_make_tmp ("fire-XXXXXX", NULL);
+	g_autofree gchar   *path = g_build_filename (dir, "field.rlevel", NULL);
+	g_autofree gchar   *text = g_strconcat ("type: level\nname: field\ndefault_view: 3d\nmaterials: {flames: on}\nnodes:\n", nodes, NULL);
+	g_autoptr(LrgLevel) level = NULL;
+	g_autoptr(GError)   error = NULL;
+	LrgWorld3D         *world = lrg_world3d_new ();
+
+	lrg_engine_startup (lrg_engine_get_default (), NULL);
+	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+	level = lrg_level_load_world3d (path, world, &error);
+	g_assert_no_error (error);
+	g_remove (path);
+	g_rmdir (dir);
+	return world;
+}
+
+/* What the wind carries lights what lies downwind, too far for the heat of the fire itself. */
+static void
+test_brands (void)
+{
+	LrgWorld3D        *world = load ("  - name: Air\n    transform: {location: [0, -0.5, 0]}\n    components:\n"
+	                                 "      - {type: air-flow3d, props: {size-x: 24, size-y: 10, size-z: 12, cell: 0.5, wind-speed: 5, wind-heading: 0, turbulence: 0}}\n"
+	                                 "  - name: Pyre\n    transform: {location: [-4, 0.3, 0]}\n    components:\n"
+	                                 "      - {type: flame3d, props: {material: pine, watts: 400000, radius: 0.5, cell: 0.2}}\n"
+	                                 "  - name: Hay\n    transform: {location: [1, 0.3, 0]}\n    components:\n"
+	                                 "      - {type: flame3d, props: {material: straw, watts: 200000, growth: 30, radius: 1.0, lit: false, catches: true, cell: 0.2}}\n"
+	                                 "  - name: Behind\n    transform: {location: [-9, 0.3, 0]}\n    components:\n"
+	                                 "      - {type: flame3d, props: {material: straw, watts: 200000, growth: 30, radius: 1.0, lit: false, catches: true, cell: 0.2}}\n");
+	LrgFlameComponent *hay = flame_of (world, "Hay"), *behind = flame_of (world, "Behind");
+	gdouble            flux;
+	guint              i;
+
+	for (i = 0; i < 60u * 180u && lrg_flame_component_get_phase (hay) == LRG_BURN_PHASE_COLD; i++)
+	{
+		lrg_world3d_step (world, DT);
+		(void) lrg_flame_component_get_heat (hay, &flux, NULL, NULL);
+		g_assert_cmpfloat (flux, <, 5e3);
+	}
+	g_test_message ("the hay burns after %.0f s", (gdouble) i / 60.0);
+	g_assert_cmpint (lrg_flame_component_get_phase (hay), ==, LRG_BURN_PHASE_BURNING);
+	g_assert_cmpint (lrg_flame_component_get_phase (behind), ==, LRG_BURN_PHASE_COLD);
+	g_object_unref (world);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -410,5 +458,6 @@ main (int   argc,
 	g_test_add_func ("/flame-room/off", test_off);
 	g_test_add_func ("/flame-room/save", test_save);
 	g_test_add_func ("/flame-room/same", test_same);
+	g_test_add_func ("/flame-room/brands", test_brands);
 	return g_test_run ();
 }

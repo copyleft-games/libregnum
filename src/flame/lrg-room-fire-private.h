@@ -14,6 +14,11 @@
 
 G_BEGIN_DECLS
 
+/* W that a m2 of fire gives, as wood and furniture burn (SFPE: 150 to 500 kW, quoted), and what a
+ * cell of a fire3d of a usual size is taken for when something beside it gets warm by it */
+#define WATTS_FOR_M2       (2.5e5)
+#define BURNING_CELL_WATTS (0.25 * 0.25 * WATTS_FOR_M2)
+
 /* The air in front of @at: that at the place itself or beside it, for what lies in a wall.
  * FALSE for the open air. */
 G_GNUC_INTERNAL gboolean _lrg_room_fire_find     (LrgAirFlow   *flow,
