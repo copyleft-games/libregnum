@@ -23,6 +23,17 @@ G_GNUC_INTERNAL guint _lrg_ground_component_get_first_body (LrgGroundComponent *
 /* For an editor: it is shaped by @shape, whatever file `shaped` names.  NULL: by that file */
 G_GNUC_INTERNAL void  _lrg_ground_component_give_shape     (LrgGroundComponent *self,
                                                             LrgGroundShape     *shape);
+/* A sole presses, on columns fine enough to show it.  Returns m that it went in. */
+G_GNUC_INTERNAL gdouble _lrg_ground_component_tread (LrgGroundComponent *self,
+                                                     gdouble             x,
+                                                     gdouble             z,
+                                                     gdouble             half_x,
+                                                     gdouble             half_z,
+                                                     gdouble             turn,
+                                                     gdouble             tilt,
+                                                     LrgGroundShapeFunc  func,
+                                                     gpointer            user_data,
+                                                     gdouble             force);
 /* What draws it, NULL when it is not drawn */
 G_GNUC_INTERNAL LrgGroundRenderer * _lrg_ground_component_need_renderer (LrgGroundComponent *self);
 

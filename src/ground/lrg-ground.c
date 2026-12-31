@@ -819,6 +819,8 @@ _lrg_ground_read (LrgGround     *self,
 			{
 				c = &tile->columns[(z - tz * TILE) * TILE + (x - tx * TILE)];
 				cell->touched = (tile->touched[z - tz * TILE] >> (x - tx * TILE)) & 1u;
+				if (tile->shown != NULL && ((tile->shown[z - tz * TILE] >> (x - tx * TILE)) & 1u) != 0)
+					cell->touched |= 2u;
 			}
 			else
 				make_column (self, x, z, &spare, NULL);
@@ -1214,7 +1216,208 @@ find_bearing (LrgGround   *self,
 	return MAX (one->stiffness * find_power (self, one->whole * one->whole / then - one->whole, one->n), one->borne);
 }
 
-#define SHAPE_RIM  (0.03)       /* m round a shape where what it pushes out comes to lie; a guess */
+/* How far each place of @map is from the nearest 0 in it, in fifths of a column, there and
+ * back over it (a chamfer of 5 and 7); 255 is far. */
+static void
+find_near (guint8 *map,
+           gint    wide,
+           gint    deep)
+{
+	gint x;
+	gint z;
+	gint pass;
+
+	for (pass = 0; pass < 2; pass++)
+		for (z = 0; z < deep; z++)
+			for (x = 0; x < wide; x++)
+			{
+				const gint step = pass == 0 ? -1 : 1;
+				const gint a = pass == 0 ? x : wide - 1 - x;
+				const gint b = pass == 0 ? z : deep - 1 - z;
+				guint8    *at = &map[b * wide + a];
+				gint       near = *at;
+
+				if (x > 0)
+					near = MIN (near, at[step] + 5);
+				if (z > 0)
+					near = MIN (near, at[step * wide] + 5);
+				if (x > 0 && z > 0)
+					near = MIN (near, at[step * wide + step] + 7);
+				if (x < wide - 1 && z > 0)
+					near = MIN (near, at[step * wide - step] + 7);
+				*at = (guint8) near;
+			}
+}
+
+/* What all columns bear when the shape is @by below where it touched; @enough: no more is of
+ * interest */
+static gdouble
+bear_all (LrgGround    *self,
+          const GArray *below,
+          gdouble       by,
+          gdouble       enough)
+{
+	gdouble bears = 0.0;
+	guint   i;
+
+	for (i = 0; i < below->len && bears < enough; i++)
+	{
+		const Below *one = &g_array_index (below, Below, i);
+
+		/* the firm floor bears anything */
+		if (by > one->gap)
+			bears += one->now > 0.0 ? one->share * self->area * find_bearing (self, one, by - one->gap) : enough;
+	}
+	return MIN (bears, enough);
+}
+
+/* As spread_pushed(), for columns so fine that a milligram of rounding in each of them would be
+ * a tower on the last: each gets what is due up to it, less what those before it got. */
+static void
+spread_evenly (LrgGround    *self,
+               const GArray *flows,
+               const Pushed *pushed,
+               gdouble       shares)
+{
+	guint i;
+	guint k;
+
+	for (i = 0; i < SOILS; i++)
+	{
+		gdouble due = 0.0;
+		gint64  below = 0;
+		gint64  aside = 0;
+
+		if (pushed->below[i] + pushed->aside[i] <= 0)
+			continue;
+		for (k = 0; k < flows->len; k++)
+		{
+			const Flow   *to = &g_array_index (flows, Flow, k);
+			Column       *c = need_column (self, to->x, to->z);
+			const gboolean last = k + 1u == flows->len;
+			gint64        under;
+			gint64        over;
+
+			due += (gdouble) to->mass;
+			under = (last ? pushed->below[i] : (gint64) ((gdouble) pushed->below[i] * due / shares)) - below;
+			over = (last ? pushed->aside[i] : (gint64) ((gdouble) pushed->aside[i] * due / shares)) - aside;
+			below += under;
+			aside += over;
+			if (under > 0 && !put_below (self, c, i, under))
+				over += under;
+			if (over > 0)
+				put (self, c, i, over);
+			if (under > 0 || over > 0)
+				touch (self, to->x, to->z);
+		}
+	}
+}
+
+#define SHAPE_RIM   (0.03)      /* m round a shape where what it pushes out comes to lie, */
+#define SHAPE_WIDE  (0.08)      /* and when it goes deep, as far as it is deep, to this; guesses */
+#define SETTLES     (12u)       /* times that columns even out */
+#define SETTLES_TO  (1.7)       /* what holds together stands as steep as that beside a print; a guess */
+
+/* How steep the uppermost layer of a column stands: by its angle, or steeper when it holds
+ * together. */
+static gdouble
+find_steep (LrgGround    *self,
+            const Column *c)
+{
+	const LrgGroundSoil *soil = &self->soils[c->soils[c->n - 1u]];
+	const gdouble        rubs = self->rubs[c->soils[c->n - 1u]];
+
+	if (!(self->gravity > 0.0))
+		return SETTLES_TO;
+	/* m that a cut of it stands (Rankine): some cm are enough for a print */
+	return MAX (rubs, MIN (rubs + 4.0 * soil->cohesion / (soil->density * self->gravity) / SHAPE_RIM, SETTLES_TO));
+}
+
+/* What a shape has left is ragged: walls of single columns, and lumps beside them.  From a
+ * column that stands higher over its neighbour than its soil can, a part goes there, for all
+ * of them at once, so that it does not matter which comes first.  Nothing is lost. */
+static void
+settle (LrgGround  *self,
+        const gint *low,
+        const gint *high)
+{
+	static const gint     ways[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+	const gint            wide = high[0] - low[0] + 1;
+	const gint            deep = high[1] - low[1] + 1;
+	g_autofree gdouble   *tops = g_new (gdouble, (gsize) wide * (gsize) deep);
+	g_autofree gdouble   *steep = g_new (gdouble, (gsize) wide * (gsize) deep);
+	g_autofree gint64    *comes = g_new (gint64, (gsize) wide * (gsize) deep);
+	g_autofree Column   **columns = g_new (Column *, (gsize) wide * (gsize) deep);
+	guint                 pass;
+	gint                  x;
+	gint                  z;
+	guint                 w;
+
+	for (z = 0; z < deep; z++)
+		for (x = 0; x < wide; x++)
+			columns[z * wide + x] = need_column (self, low[0] + x, low[1] + z);
+	for (pass = 0; pass < SETTLES; pass++)
+	{
+		gboolean any = FALSE;
+
+		for (z = 0; z < wide * deep; z++)
+		{
+			tops[z] = top_of (columns[z]);
+			steep[z] = columns[z]->n > 0 ? find_steep (self, columns[z]) * self->cell : G_MAXDOUBLE;
+			comes[z] = 0;
+		}
+		for (z = 0; z < deep; z++)
+			for (x = 0; x < wide; x++)
+			{
+				const gint    at = z * wide + x;
+				Column       *c = columns[at];
+				const Layer  *layer;
+				gint64        left;
+
+				if (c->n == 0)
+					continue;
+				layer = &c->layers[c->n - 1u];
+				left = layer->mass / 2;
+				for (w = 0; w < 4u; w++)
+				{
+					const gint a = x + ways[w][0];
+					const gint b = z + ways[w][1];
+					const gint to = b * wide + a;
+					gdouble    over;
+					gint64     mass;
+
+					if (a < 0 || b < 0 || a >= wide || b >= deep || columns[to]->n == 0 || columns[to]->soils[columns[to]->n - 1u] != c->soils[c->n - 1u])
+						continue;
+					/* as steep as it is by nature it stands */
+					over = tops[at] - tops[to] - MAX (steep[at], (gdouble) c->natural - columns[to]->natural);
+					if (over < 1e-4)
+						continue;
+					mass = MIN ((gint64) ((gdouble) layer->mass * MIN (0.2 * over / layer->thickness, 1.0)), left);
+					if (mass <= 0)
+						continue;
+					left -= mass;
+					comes[at] -= mass;
+					comes[to] += mass;
+					any = TRUE;
+				}
+			}
+		if (!any)
+			break;
+		for (z = 0; z < wide * deep; z++)
+		{
+			Layer *layer;
+
+			if (comes[z] == 0)
+				continue;
+			/* as dense as it lies there */
+			layer = &columns[z]->layers[columns[z]->n - 1u];
+			layer->thickness = (gfloat) ((gdouble) layer->thickness * (gdouble) (layer->mass + comes[z]) / (gdouble) layer->mass);
+			layer->mass += comes[z];
+			touch (self, low[0] + z % wide, low[1] + z / wide);
+		}
+	}
+}
+
 
 gdouble
 lrg_ground_press_shape (LrgGround          *self,
@@ -1239,6 +1442,9 @@ lrg_ground_press_shape (LrgGround          *self,
 	gdouble            most;
 	gdouble            shares = 0.0;
 	gdouble            reach;
+	guint              top_soil = G_MAXUINT;
+	gint               from[2] = { G_MAXINT, G_MAXINT };
+	gint               to[2] = { G_MININT, G_MININT };
 	gint               rim;
 	gint               low[2];
 	gint               high[2];
@@ -1260,14 +1466,15 @@ lrg_ground_press_shape (LrgGround          *self,
 	print.half[0] = MIN (half_x, 0.25 * WIDEST * self->cell);
 	print.half[1] = MIN (half_z, 0.25 * WIDEST * self->cell);
 	steep = lrg_det_tan (tilt);
-	rim = (gint) CLAMP (ceil (SHAPE_RIM / self->cell), 1.0, 8.0);
+	rim = (gint) CLAMP (ceil (SHAPE_WIDE / self->cell), 1.0, 16.0);
 	reach = sqrt (lrg_det_square (print.half[0]) + lrg_det_square (print.half[1])) + rim * self->cell;
 	low[0] = nearest (self, x - reach);
 	low[1] = nearest (self, z - reach);
 	high[0] = nearest (self, x + reach);
 	high[1] = nearest (self, z + reach);
 	wide = high[0] - low[0] + 1;
-	under = g_malloc0 ((gsize) wide * (gsize) (high[1] - low[1] + 1));
+	under = g_malloc ((gsize) wide * (gsize) (high[1] - low[1] + 1));
+	memset (under, 0xff, (gsize) wide * (gsize) (high[1] - low[1] + 1));
 	below = g_array_new (FALSE, FALSE, sizeof (Below));
 
 	for (iz = low[1]; iz <= high[1]; iz++)
@@ -1295,7 +1502,7 @@ lrg_ground_press_shape (LrgGround          *self,
 			}
 			if (in == 0)
 				continue;
-			under[(iz - low[1]) * wide + ix - low[0]] = 1;
+			under[(iz - low[1]) * wide + ix - low[0]] = 0;
 			c = need_column (self, ix, iz);
 			one.share = 0.25 * in;
 			/* how high it would have to stand for the shape to touch it: turned round below */
@@ -1316,6 +1523,10 @@ lrg_ground_press_shape (LrgGround          *self,
 			 * shape touches */
 			if (in == 4u)
 				first = MAX (first, one.gap);
+			if (c->n > 0 && ix == nearest (self, x) && iz == nearest (self, z))
+				top_soil = c->soils[c->n - 1u];
+			else if (c->n > 0 && top_soil == G_MAXUINT)
+				top_soil = c->soils[c->n - 1u];
 			g_array_append_val (below, one);
 		}
 	if (below->len == 0)
@@ -1330,24 +1541,38 @@ lrg_ground_press_shape (LrgGround          *self,
 		one->gap = MAX (first - one->gap, 0.0);
 		most = MAX (most, one->gap + one->now);
 	}
-	/* down until all that it touches bears it; the deeper the more does */
-	for (i = 0; i < 24u; i++)
+	/* Down until all that it touches bears it: the deeper the more does.  False position,
+	 * which halves the end that stays (Illinois), needs a third of the looks that halving
+	 * the way does. */
 	{
-		const gdouble by = 0.5 * (least + most);
-		gdouble       bears = 0.0;
-		guint         k;
+		gdouble under_it = -force;
+		gdouble over_it = bear_all (self, below, most, 1e3 * force) - force;
+		gint    side = 0;
 
-		for (k = 0; k < below->len && bears < force; k++)
+		for (i = 0; i < 40u && over_it > 0.0 && most - least > 2e-5; i++)
 		{
-			const Below *one = &g_array_index (below, Below, k);
+			gdouble by = i % 3u == 2u ? 0.5 * (least + most) : (least * over_it - most * under_it) / (over_it - under_it);
+			gdouble bears;
 
-			/* the firm floor bears anything */
-			bears += by <= one->gap ? 0.0 : one->now > 0.0 ? one->share * self->area * find_bearing (self, one, by - one->gap) : G_MAXDOUBLE;
+			by = CLAMP (by, least + 1e-3 * (most - least), most - 1e-3 * (most - least));
+			bears = bear_all (self, below, by, 1e3 * force) - force;
+			if (bears < 0.0)
+			{
+				least = by;
+				under_it = bears;
+				if (side < 0)
+					over_it *= 0.5;
+				side = -1;
+			}
+			else
+			{
+				most = by;
+				over_it = bears;
+				if (side > 0)
+					under_it *= 0.5;
+				side = 1;
+			}
 		}
-		if (bears < force)
-			least = by;
-		else
-			most = by;
 	}
 	for (i = 0; i < below->len; i++)
 	{
@@ -1362,32 +1587,44 @@ lrg_ground_press_shape (LrgGround          *self,
 	}
 	if (pushed.all <= 0)
 		return most;
+	/* Only what lies on top comes up beside something so small; the soil under snow stays
+	 * under it. */
+	for (i = 0; i < SOILS; i++)
+	{
+		if (i == top_soil)
+			continue;
+		pushed.below[i] += pushed.aside[i];
+		pushed.aside[i] = 0;
+	}
 	/* what was pushed out stands up round it, most of it close by */
+	rim = (gint) CLAMP (ceil (CLAMP (most, SHAPE_RIM, SHAPE_WIDE) / self->cell), 1.0, 16.0);
+	find_near (under, wide, high[1] - low[1] + 1);
 	sides = g_array_new (FALSE, FALSE, sizeof (Flow));
 	for (iz = low[1]; iz <= high[1]; iz++)
 		for (ix = low[0]; ix <= high[0]; ix++)
 		{
-			gdouble near = G_MAXDOUBLE;
-			gint    a;
-			gint    b;
+			/* fifths of a column */
+			const gdouble near = 0.2 * under[(iz - low[1]) * wide + ix - low[0]];
+			const Flow    side = { ix, iz, 0, (gint64) (1e6 * (1.0 - (near - 0.5) / (rim + 0.5))) };
 
-			if (under[(iz - low[1]) * wide + ix - low[0]])
+			if (!(near > 0.0) || near > rim || side.mass <= 0)
 				continue;
-			for (b = MAX (iz - rim, low[1]); b <= MIN (iz + rim, high[1]); b++)
-				for (a = MAX (ix - rim, low[0]); a <= MIN (ix + rim, high[0]); a++)
-					if (under[(b - low[1]) * wide + a - low[0]])
-						near = MIN (near, sqrt ((gdouble) ((a - ix) * (a - ix) + (b - iz) * (b - iz))));
-			if (near <= rim)
-			{
-				const Flow side = { ix, iz, 0, (gint64) (1e6 * (1.0 - (near - 0.5) / (rim + 0.5))) };
-
-				if (side.mass <= 0)
-					continue;
-				shares += (gdouble) side.mass;
-				g_array_append_val (sides, side);
-			}
+			shares += (gdouble) side.mass;
+			g_array_append_val (sides, side);
 		}
-	spread_pushed (self, sides, &pushed, shares);
+	spread_evenly (self, sides, &pushed, shares);
+	/* only as far as something came to lie: elsewhere no tile has to be made */
+	for (i = 0; i < sides->len; i++)
+	{
+		const Flow *side = &g_array_index (sides, Flow, i);
+
+		from[0] = MIN (from[0], side->x);
+		from[1] = MIN (from[1], side->z);
+		to[0] = MAX (to[0], side->x);
+		to[1] = MAX (to[1], side->z);
+	}
+	if (from[0] <= to[0])
+		settle (self, from, to);
 	return most;
 }
 
@@ -2954,6 +3191,73 @@ lrg_ground_reset (LrgGround *self,
 			left |= tile->touched[i] | tile->awake[i];
 		if (left == 0)
 			drop_tile (self, t);
+	}
+}
+
+void
+_lrg_ground_show (LrgGround *self,
+                  gdouble    x,
+                  gdouble    z,
+                  gdouble    radius)
+{
+	const gint low[2] = { nearest (self, x - radius), nearest (self, z - radius) };
+	const gint high[2] = { nearest (self, x + radius), nearest (self, z + radius) };
+	gint       ix;
+	gint       iz;
+
+	if (!(radius >= 0.0) || radius > WIDEST * self->cell)
+		return;
+	for (iz = low[1]; iz <= high[1]; iz++)
+		for (ix = low[0]; ix <= high[0]; ix++)
+		{
+			const gint    tx = floor_div (ix, TILE);
+			const gint    tz = floor_div (iz, TILE);
+			const guint32 bit = 1u << (ix - tx * TILE);
+			Tile         *tile = need_tile (self, tx, tz);
+
+			if (tile->shown == NULL)
+				tile->shown = g_new0 (guint32, TILE);
+			if ((tile->shown[iz - tz * TILE] & bit) != 0)
+				continue;
+			tile->shown[iz - tz * TILE] |= bit;
+			tile->revision = ++self->revision;
+		}
+}
+
+void
+_lrg_ground_renew (LrgGround *self,
+                   gdouble    x0,
+                   gdouble    z0,
+                   gdouble    x1,
+                   gdouble    z1,
+                   gdouble    moved)
+{
+	const gint low[2] = { nearest (self, x0), nearest (self, z0) };
+	const gint high[2] = { nearest (self, x1), nearest (self, z1) };
+	guint      t;
+	guint      i;
+
+	for (t = self->tiles->len; t-- > 0u;)
+	{
+		const Tile *tile = g_ptr_array_index (self->tiles, t);
+		const gint  x = tile->x * TILE;
+		const gint  z = tile->z * TILE;
+		gboolean    other = FALSE;
+
+		if (x > high[0] || x + TILE - 1 < low[0] || z > high[1] || z + TILE - 1 < low[1])
+			continue;
+		/* one column in four along each side tells it of all */
+		for (i = 0; i < TILE * TILE / 16 && !other; i++)
+		{
+			const gint a = 4 * (gint) (i % (TILE / 4)) + 2;
+			const gint b = 4 * (gint) (i / (TILE / 4)) + 2;
+			Column     now;
+
+			make_column (self, x + a, z + b, &now, NULL);
+			other = fabs ((gdouble) (now.natural - tile->columns[b * TILE + a].natural)) > moved;
+		}
+		if (other)
+			lrg_ground_reset (self, (x + 0.5 * (TILE - 1)) * self->cell, (z + 0.5 * (TILE - 1)) * self->cell, 0.5 * (TILE - 1) * self->cell, 0.5 * (TILE - 1) * self->cell);
 	}
 }
 

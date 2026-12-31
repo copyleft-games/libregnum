@@ -2184,6 +2184,7 @@ SOURCES := \
 	src/ground/lrg-ground-grain.c \
 	src/ground/lrg-ground-renderer.c \
 	src/ground/lrg-ground-spray.c \
+	src/ground/lrg-ground-soles.c \
 	src/ground/lrg-ground-dirt.c \
 	src/ground/lrg-ground-draw.c \
 	src/ground/lrg-ground-blast.c \

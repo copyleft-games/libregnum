@@ -19,7 +19,7 @@
 #include "../animation/lrg-blend-tree.h"
 #include "../animation/lrg-rig-private.h"
 #include "../core/lrg-data-folders-private.h"
-#include "../ground/lrg-ground-component.h"
+#include "../ground/lrg-ground-component-private.h"
 #include "../ground/lrg-ground-weather.h"
 #include "../automotive/lrg-motor-vehicle-component.h"
 #include "../life/lrg-life-land-private.h"
@@ -69,6 +69,9 @@ struct _LrgWalkerComponent
 	guint               slips;
 	gboolean            fallen;
 	gboolean            down[2];
+	guint               pressed[2];     /* how often a foot has pressed since it was put down */
+	gdouble             smeared[2];     /* m that it had slid then */
+	LrgGroundComponent *gives;          /* only compared and used within a step */
 };
 
 G_DEFINE_FINAL_TYPE (LrgWalkerComponent, lrg_walker_component, LRG_TYPE_COMPONENT)
@@ -137,7 +140,8 @@ find_grip (LrgWalkerComponent *self,
 
 /* ground that gives: its uppermost layer, as wet and as frozen as it is */
 static void
-find_soil (LrgGroundComponent *gives,
+find_soil (LrgWalkerComponent *self,
+           LrgGroundComponent *gives,
            gdouble             x,
            gdouble             z,
            LrgStrideGround    *ground)
@@ -149,6 +153,7 @@ find_soil (LrgGroundComponent *gives,
 
 	if (is == NULL)
 		return;
+	self->gives = gives;
 	n = lrg_ground_get_layers (is, x, z, layers);
 	ground->water = lrg_ground_get_water (is, x, z);
 	if (lrg_ground_get_damp (is, x, z, &damp) && damp.frozen > ICE_FROM)
@@ -251,7 +256,7 @@ find_ground (gdouble          x,
 		is = lrg_entity3d_get_component (what, LRG_TYPE_GROUND_COMPONENT);
 		if (is != NULL && lrg_component_get_enabled (is))
 		{
-			find_soil (LRG_GROUND_COMPONENT (is), x, z, ground);
+			find_soil (self, LRG_GROUND_COMPONENT (is), x, z, ground);
 			return TRUE;
 		}
 		grip = find_grip (self, what);
@@ -515,6 +520,62 @@ measure_leg (LrgWalkerComponent *self,
 	return CLAMP ((gdouble) (g_array_index (rig->bones, LrgRigBone, (guint) g_array_index (rig->limbs, LrgRigLimb, (guint) limb).bones[0]).at[1] * size[1]), 0.2, 3.0);
 }
 
+typedef struct
+{
+	LrgFootwear  *shoe;
+	LrgSoleState  state;
+	gdouble       out;              /* 1: its outside is on the right */
+} Sole;
+
+static gboolean
+find_sole (gdouble   along,
+           gdouble   aside,
+           gdouble  *out_height,
+           gpointer  user_data)
+{
+	const Sole *sole = user_data;
+
+	return lrg_footwear_get_profile (sole->shoe, &sole->state, along, sole->out * aside, out_height);
+}
+
+/* A step presses twice: with the heel when the weight comes, and with the ball as it goes.
+ * A foot that slides presses all along its way. */
+static void
+leave_prints (LrgWalkerComponent *self)
+{
+	static const struct { gdouble part; gdouble tilt; } presses[2] = { { 0.18, 0.05 }, { 0.72, -0.08 } };
+	guint i;
+
+	for (i = 0; i < 2u; i++)
+	{
+		LrgStrideFoot   foot;
+		LrgFootwearSpec spec;
+		Sole            sole;
+		gdouble         tilt = 0.0;
+
+		(void) lrg_stride_get_foot (self->stride, i, &foot);
+		if (!foot.down)
+		{
+			self->pressed[i] = 0;
+			self->smeared[i] = 0.0;
+			continue;
+		}
+		if (self->gives == NULL || !(foot.sunk > 0.0))
+			continue;
+		if (self->pressed[i] < G_N_ELEMENTS (presses) && foot.part >= presses[self->pressed[i]].part)
+			tilt = presses[self->pressed[i]++].tilt;
+		else if (foot.slid - self->smeared[i] < 0.015)
+			continue;
+		self->smeared[i] = foot.slid;
+		sole.shoe = lrg_stride_get_footwear (self->stride);
+		sole.out = i == 0 ? -1.0 : 1.0;
+		(void) lrg_stride_get_sole (self->stride, i, &sole.state);
+		lrg_footwear_get_spec (sole.shoe, &spec);
+		(void) _lrg_ground_component_tread (self->gives, foot.at[0], foot.at[2], 0.5 * spec.length + 0.005, 0.6 * MAX (spec.width, spec.heel_width) + 0.005, -foot.turn, tilt,
+		                                    find_sole, &sole, foot.load);
+	}
+}
+
 static void
 tell (LrgWalkerComponent *self)
 {
@@ -580,7 +641,9 @@ lrg_walker_component_fixed_update (LrgComponent *component,
 		self->stale = FALSE;
 		lrg_stride_set_footwear (self->stride, shoe);
 	}
+	self->gives = NULL;
 	lrg_stride_step (self->stride, at[0], at[1], at[2], turn, (gdouble) step);
+	leave_prints (self);
 	tell (self);
 }
 

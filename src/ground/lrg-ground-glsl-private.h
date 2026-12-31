@@ -38,6 +38,10 @@
 
 #define GROUND_CUT_GLSL \
 	GROUND_EDGE_GLSL \
+	GROUND_HOLE_GLSL
+
+/* For what has the edge already */
+#define GROUND_HOLE_GLSL \
 	"uniform sampler2D lrgGroundCut;\n" \
 	"uniform vec4 lrgGroundCutAt;\n"        /* from draw space to columns: add x and z, times; and how far, m */ \
 	"uniform vec2 lrgGroundCutEye;\n" \
@@ -111,6 +115,7 @@ static const gchar ground_depth_fs[] =
 	LRG_GLSL_HEADER
 	GROUND_VARYINGS_GLSL
 	GROUND_EDGE_GLSL
+	GROUND_HOLE_GLSL
 	"uniform sampler2D groundState;\n"
 	"uniform mat4 view;\n"
 	"uniform int groundPass;\n"                     /* 0 the depth before the picture, 1 a shadow map, 2 one of a lamp */
@@ -118,6 +123,7 @@ static const gchar ground_depth_fs[] =
 	"out vec4 finalColor;\n"
 	"void main() {\n"
 	"    if (whole < 0.9 && textureLod(groundState, (slot.xy + cell + 1.5) / 512.0, 0.0).a <= lrg_ground_edge(slot.zw + cell) - 0.07) discard;\n"
+	"    if (lrg_ground_cut(fragPosition)) discard;\n"
 	"    if (groundPass == 0) {\n"
 	"        vec3 n = mat3(view) * normalize(cross(dFdy(fragPosition), dFdx(fragPosition)));\n"
 	"        if (dot(n, (view * vec4(fragPosition, 1.0)).xyz) > 0.0) n = -n;\n"
@@ -140,6 +146,7 @@ static const gchar ground_depth_fs[] =
 /* The last piece of the picture's shader, after the library of lit shaders. */
 static const gchar ground_shade_glsl[] =
 	GROUND_EDGE_GLSL
+	GROUND_HOLE_GLSL
 	GROUND_LOOKS_GLSL
 	"uniform sampler2D groundSlopes;\n"             /* slope x and z, m above nature, slope to the edge of its shadow */
 	"uniform sampler2D groundSoils;\n"              /* soil, the one below, how much that shows, print */
@@ -307,6 +314,7 @@ static const gchar ground_shade_glsl[] =
 	"    vec4 state = textureLod(groundState, uv, 0.0);\n"
 	"    vec2 col = slot.zw + cell;\n"
 	"    if (whole < 0.9 && state.a <= lrg_ground_edge(col) - 0.07) discard;\n"
+	"    if (lrg_ground_cut(fragPosition)) discard;\n"
 	"    vec4 slope = textureLod(groundSlopes, uv, 0.0);\n"
 	"    vec2 w = col * groundFrame.x;\n"
 	"    vec2 dx = dFdx(w), dy = dFdy(w);\n"

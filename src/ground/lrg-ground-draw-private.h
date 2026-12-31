@@ -23,6 +23,9 @@ G_GNUC_INTERNAL LrgGroundDraw     * _lrg_ground_draw_new          (LrgGround    
 G_GNUC_INTERNAL void                _lrg_ground_draw_free         (LrgGroundDraw *self);
 G_GNUC_INTERNAL LrgGroundRenderer * _lrg_ground_draw_get_renderer (LrgGroundDraw *self);
 G_GNUC_INTERNAL LrgGroundSpray    * _lrg_ground_draw_get_spray    (LrgGroundDraw *self);
+/* Ground with finer columns that lies in it; NULL: none */
+G_GNUC_INTERNAL void                _lrg_ground_draw_set_fine     (LrgGroundDraw *self,
+                                                                   LrgGround     *fine);
 
 /* After each step of the world: what wheels and tracks have done in the last one. */
 G_GNUC_INTERNAL void _lrg_ground_draw_follow (LrgGroundDraw *self,

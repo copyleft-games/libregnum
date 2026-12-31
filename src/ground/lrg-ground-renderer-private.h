@@ -22,6 +22,10 @@ G_GNUC_INTERNAL gchar *_lrg_ground_make_lit_source (const gchar *varyings,
 G_GNUC_INTERNAL void _lrg_ground_renderer_set_looks (LrgGroundRenderer *self,
                                                      guint              id);
 
+/* Ground that lies in this one cuts it where it is drawn; NULL for none.  Not kept alive. */
+G_GNUC_INTERNAL void _lrg_ground_renderer_set_finer (LrgGroundRenderer *self,
+                                                     LrgGroundRenderer *finer);
+
 G_GNUC_INTERNAL GrlShader *_lrg_ground_renderer_get_shader (LrgGroundRenderer *self);
 
 /* The pictures of the grain, an array; 0 without a window */

@@ -1,0 +1,150 @@
+/* lrg-ground-soles.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * What wheels do shows in columns of 10 cm, and a sole needs some of 5 mm.  So feet have a
+ * ground of their own, whose nature is the other one as it lies there now.  Nothing goes
+ * from one to the other: a wheel does not feel a print, and wipes it out.  It is never
+ * stepped: a print has settled when it is made.
+ */
+
+#include "config.h"
+
+#include <math.h>
+
+#include "../core/lrg-detmath-private.h"
+#include "lrg-ground-private.h"
+#include "lrg-ground-soles-private.h"
+
+#define MOVED (0.002)           /* m that the ground below has to move for a print to be gone */
+
+struct _LrgGroundSoles
+{
+	LrgGround *coarse;
+	LrgGround *fine;
+	gdouble    cell;        /* of the coarse one */
+};
+
+/* The height of the coarse ground between its columns, along the triangles that it is drawn
+ * with: their diagonal turns from one square to the next. */
+static gdouble
+find_height (LrgGroundSoles *self,
+             gdouble         x,
+             gdouble         z)
+{
+	const gdouble u = x / self->cell;
+	const gdouble v = z / self->cell;
+	const gint    i = (gint) floor (u);
+	const gint    k = (gint) floor (v);
+	const gdouble f = u - i;
+	const gdouble g = v - k;
+	gfloat        h[4];
+
+	_lrg_ground_get_tops (self->coarse, i, k, 2, 2, h);
+	if (((i + k) & 1) != 0)
+	{
+		/* cut from (1, 0) to (0, 1) */
+		if (f + g <= 1.0)
+			return (gdouble) h[0] + f * (gdouble) (h[1] - h[0]) + g * (gdouble) (h[2] - h[0]);
+		return (gdouble) h[3] + (1.0 - f) * (gdouble) (h[2] - h[3]) + (1.0 - g) * (gdouble) (h[1] - h[3]);
+	}
+	/* from (0, 0) to (1, 1) */
+	if (f >= g)
+		return (gdouble) h[0] + f * (gdouble) (h[1] - h[0]) + g * (gdouble) (h[3] - h[1]);
+	return (gdouble) h[0] + g * (gdouble) (h[2] - h[0]) + f * (gdouble) (h[3] - h[2]);
+}
+
+static void
+find_cover (gdouble         x,
+            gdouble         z,
+            LrgGroundCover *out,
+            gpointer        user_data)
+{
+	LrgGroundSoles *self = user_data;
+	LrgGroundLayer  layers[LRG_GROUND_LAYERS];
+	const guint     n = lrg_ground_get_layers (self->coarse, x, z, layers);
+	guint           i;
+
+	out->surface = find_height (self, x, z);
+	out->n_layers = 0;
+	for (i = 0; i < n; i++)
+	{
+		if (!(layers[i].thickness > 1e-4))
+			continue;
+		out->soils[out->n_layers] = layers[i].soil;
+		out->thickness[out->n_layers++] = layers[i].thickness;
+	}
+}
+
+LrgGroundSoles *
+_lrg_ground_soles_new (LrgGround *coarse,
+                       gdouble    cell)
+{
+	LrgGroundSoles *self = g_new0 (LrgGroundSoles, 1);
+	LrgGroundSoil   soil;
+	guint           i;
+
+	self->coarse = coarse;
+	self->cell = lrg_ground_get_cell (coarse);
+	self->fine = lrg_ground_new (cell);
+	for (i = 0; lrg_ground_get_soil (coarse, i, &soil); i++)
+		(void) lrg_ground_add_soil (self->fine, &soil, NULL, NULL);
+	lrg_ground_set_gravity (self->fine, _lrg_ground_get_gravity (coarse));
+	lrg_ground_set_cover_func (self->fine, find_cover, self, NULL);
+	return self;
+}
+
+void
+_lrg_ground_soles_free (LrgGroundSoles *self)
+{
+	if (self == NULL)
+		return;
+	/* whoever draws it may have it a little longer, and then it asks nobody */
+	lrg_ground_set_cover_func (self->fine, NULL, NULL, NULL);
+	g_object_unref (self->fine);
+	g_free (self);
+}
+
+LrgGround *
+_lrg_ground_soles_get_ground (LrgGroundSoles *self)
+{
+	return self->fine;
+}
+
+gdouble
+_lrg_ground_soles_press (LrgGroundSoles     *self,
+                         gdouble             x,
+                         gdouble             z,
+                         gdouble             half_x,
+                         gdouble             half_z,
+                         gdouble             turn,
+                         gdouble             tilt,
+                         LrgGroundShapeFunc  func,
+                         gpointer            user_data,
+                         gdouble             force)
+{
+	LrgGroundLayer layers[LRG_GROUND_LAYERS];
+	const guint    n = lrg_ground_get_layers (self->coarse, x, z, layers);
+	const gdouble  reach = sqrt (half_x * half_x + half_z * half_z) + 0.05;
+	gdouble        deep;
+
+	/* a rut has borne more than a foot weighs */
+	if (n == 0 || layers[n - 1u].borne >= force / (2.0 * half_x * half_z))
+		return 0.0;
+	deep = lrg_ground_press_shape (self->fine, x, z, half_x, half_z, turn, tilt, func, user_data, force);
+	if (deep > 0.0)
+		_lrg_ground_show (self->coarse, x, z, reach);
+	return deep;
+}
+
+void
+_lrg_ground_soles_follow (LrgGroundSoles *self,
+                          gdouble         x0,
+                          gdouble         z0,
+                          gdouble         x1,
+                          gdouble         z1)
+{
+	_lrg_ground_renew (self->fine, x0, z0, x1, z1, MOVED);
+}

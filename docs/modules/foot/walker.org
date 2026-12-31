@@ -64,6 +64,24 @@ Move the entity as before. Its y should go smoothly up stairs, as a controller d
 
 A foot that is down goes on feeling its ground: a floor that gets wet holds less, and a lift takes the feet up.
 
+** Footprints
+:PROPERTIES:
+:CUSTOM_ID: walker-prints
+:END:
+#+caption: Prints of boots and dress shoes in loam, as =lrg_ground_press_shape()= leaves them
+[[file:images/prints.png]]
+
+#+caption: Boots in mud, left by somebody who walks
+[[file:images/print-mud.png]]
+
+In =ground3d= feet leave prints with the outline and the tread of the sole. A step presses twice, with the heel when the weight comes and with the ball as it goes, and all along its way when it slides.
+
+- Prints have columns of their own, 5 mm wide (=sole-cell= of =ground3d=), made only where somebody steps. =lrg_ground_component_get_soles()= has them.
+- The ground of the wheels is not changed by feet. Where a wheel or a tool changes it, the prints there are gone; in a rut that has borne more than a foot weighs there are none.
+- What is pushed out stands up round the print, as far as the foot is deep, and settles at once: dry sand runs back, mud and snow keep the shape. Nothing is lost.
+- A print costs 1 to 5 ms when it is made and nothing after, and some 0.7 MB. Prints stay until the level ends.
+- They are not saved yet, and weather does not change them.
+
 ** The switch
 :PROPERTIES:
 :CUSTOM_ID: walker-switch

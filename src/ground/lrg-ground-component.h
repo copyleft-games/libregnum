@@ -117,6 +117,21 @@ LRG_AVAILABLE_IN_ALL
 LrgGround * lrg_ground_component_get_ground (LrgGroundComponent *self);
 
 /**
+ * lrg_ground_component_get_soles:
+ * @self: an #LrgGroundComponent
+ *
+ * Ground with finer columns (#LrgGroundComponent:sole-cell) that lies in this one where
+ * somebody with a `walker3d` stepped: their footprints.  Its nature is the ground as wheels
+ * and tools have left it.
+ *
+ * Returns: (transfer none) (nullable): it, or %NULL as long as nobody left a print
+ *
+ * Since: 0.51
+ */
+LRG_AVAILABLE_IN_ALL
+LrgGround * lrg_ground_component_get_soles (LrgGroundComponent *self);
+
+/**
  * lrg_ground_component_get_area:
  * @self: an #LrgGroundComponent
  * @low_x: (out) (optional): m, where it begins

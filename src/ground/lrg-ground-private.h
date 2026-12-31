@@ -135,7 +135,7 @@ typedef struct
 	gfloat thickness;       /* m of it */
 	guint8 soil;            /* what it is, 255: firm; films do not count */
 	guint8 below;           /* what lies below it, 255: firm */
-	guint8 touched;         /* whether anything was done to it */
+	guint8 touched;         /* bit 0: something was done to it; 1: it is shown anyhow */
 	guint8 spare;
 } LrgGroundCell;
 
@@ -146,6 +146,22 @@ G_GNUC_INTERNAL void _lrg_ground_read (LrgGround     *self,
                                        guint          n_x,
                                        guint          n_z,
                                        LrgGroundCell *cells);
+
+/* Columns round a place are drawn although nothing was done to them: something lies in them
+ * that has its own columns. */
+G_GNUC_INTERNAL void _lrg_ground_show (LrgGround *self,
+                                       gdouble    x,
+                                       gdouble    z,
+                                       gdouble    radius);
+
+/* Columns from (@x0, @z0) to (@x1, @z1) whose nature has moved by more than @moved are as it is
+ * now, whatever was done to them. */
+G_GNUC_INTERNAL void _lrg_ground_renew (LrgGround *self,
+                                        gdouble    x0,
+                                        gdouble    z0,
+                                        gdouble    x1,
+                                        gdouble    z1,
+                                        gdouble    moved);
 
 /* What a tread holds on to that has pressed the ground with @foot and @pressure, by which it
  * stands @sunk lower, and reaches @lug below that; with what weather made of it.  Returns

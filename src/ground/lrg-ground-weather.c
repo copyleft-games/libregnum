@@ -2090,6 +2090,7 @@ _lrg_ground_weather_free_tile (gpointer data)
 	Tile *tile = data;
 
 	g_free (tile->sky);
+	g_free (tile->shown);
 	g_free (tile);
 }
 

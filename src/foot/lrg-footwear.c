@@ -221,7 +221,7 @@ find_width (const LrgFootwearSpec *spec,
 	else if (u > 1.0 - 1.6 * toe)
 		wide *= sqrt (MAX (1.0 - lrg_det_square ((u - 1.0 + 1.6 * toe) / (1.6 * toe)), 0.0));
 	/* feet are bent inwards */
-	*out_middle = 0.05 * spec->width * lrg_det_sin (G_PI * u) - 0.04 * spec->width * ease ((u - 0.7) / 0.3);
+	*out_middle = 0.2 * spec->width * u * (1.0 - u) - 0.04 * spec->width * ease ((u - 0.7) / 0.3);
 	return wide;
 }
 

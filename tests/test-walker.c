@@ -323,6 +323,72 @@ test_soft (void)
 	}
 }
 
+/* Prints lie where the feet were, in columns of their own; the ground of the wheels is as it
+ * was, and what a tool does to it wipes them out. */
+static void
+test_prints (void)
+{
+	Course              course;
+	LrgGroundComponent *field;
+	LrgGround          *ground, *soles;
+	LrgStrideFoot       foot;
+	gdouble             places[32][2];
+	guint               n = 0, i, t;
+	gboolean            down = FALSE;
+
+	open_course (&course, FALSE, "mass: 80, footwear: boot",
+	             "  - name: Field\n"
+	             "    components:\n"
+	             "      - {type: ground3d, props: {size-x: 12, size-z: 4, soil: loam, depth: 0.5}}\n");
+	field = LRG_GROUND_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (course.world, "Field"), LRG_TYPE_GROUND_COMPONENT));
+	g_assert_null (lrg_ground_component_get_soles (field));
+	for (t = 0; t < 420; t++)
+	{
+		move_to (&course, -3.0f + 1.2f * MAX (t * DT - 1.0f, 0.0f), 0.0f);
+		(void) lrg_stride_get_foot (lrg_walker_component_get_stride (course.walker), 1, &foot);
+		if (foot.down && foot.part > 0.9 && !down && t > 90 && n < G_N_ELEMENTS (places))
+		{
+			places[n][0] = foot.at[0];
+			places[n++][1] = foot.at[2];
+		}
+		down = foot.down && foot.part > 0.9;
+	}
+	ground = lrg_ground_component_get_ground (field);
+	soles = lrg_ground_component_get_soles (field);
+	g_assert_nonnull (soles);
+	g_assert_cmpfloat (lrg_ground_get_cell (soles), ==, 0.005);
+	g_test_message ("%u prints of the right foot, %u fine tiles", n, lrg_ground_get_n_tiles (soles));
+	g_assert_cmpuint (n, >=, 4);
+	g_assert_cmpuint (lrg_ground_get_n_tiles (soles), <, 36 * n);
+	g_assert_true (lrg_ground_balances (soles));
+	for (i = 0; i < n; i++)
+	{
+		/* the ball of the foot, and between two steps */
+		g_assert_cmpfloat (lrg_ground_get_height (soles, places[i][0] + 0.07, places[i][1]), <, -0.003);
+		g_assert_cmpfloat_with_epsilon (lrg_ground_get_height (soles, places[i][0] + 0.32, places[i][1]), 0.0, 1e-6);
+		g_assert_cmpfloat (lrg_ground_get_height (ground, places[i][0] + 0.07, places[i][1]), ==, 0.0);
+	}
+	/* something heavy goes over the first of them */
+	(void) lrg_ground_press (ground, places[0][0], places[0][1], 0.5, 0.4, 0.0, 60e3);
+	move_to (&course, 5.0f, 0.0f);
+	move_to (&course, 5.0f, 0.0f);
+	g_assert_cmpfloat (lrg_ground_get_height (ground, places[0][0] + 0.07, places[0][1]), <, -0.01);
+	g_assert_cmpfloat_with_epsilon (lrg_ground_get_height (soles, places[0][0] + 0.07, places[0][1]), lrg_ground_get_height (ground, places[0][0] + 0.07, places[0][1]), 2e-3);
+	g_assert_cmpfloat (lrg_ground_get_height (soles, places[n - 1][0] + 0.07, places[n - 1][1]), <, -0.003);
+	close_course (&course);
+
+	/* none are wanted */
+	open_course (&course, FALSE, "mass: 80",
+	             "  - name: Field\n"
+	             "    components:\n"
+	             "      - {type: ground3d, props: {size-x: 12, size-z: 4, soil: mud, depth: 0.5, sole-cell: 0}}\n");
+	for (t = 0; t < 120; t++)
+		move_to (&course, 1.2f * t * DT, 0.0f);
+	field = LRG_GROUND_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (course.world, "Field"), LRG_TYPE_GROUND_COMPONENT));
+	g_assert_null (lrg_ground_component_get_soles (field));
+	close_course (&course);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -335,5 +401,6 @@ main (int   argc,
 	g_test_add_func ("/walker/off", test_off);
 	g_test_add_func ("/walker/signals", test_signals);
 	g_test_add_func ("/walker/soft", test_soft);
+	g_test_add_func ("/walker/prints", test_prints);
 	return g_test_run ();
 }
