@@ -188,6 +188,20 @@ void lrg_flame_get_box (LrgFlame *self,
                         gfloat   *out_cell);
 
 /**
+ * lrg_flame_move:
+ * @self: an #LrgFlame
+ * @cells: (array fixed-size=3): how many cells the box goes along each axis
+ *
+ * The box goes after a fire that is carried.  The gas in it stays where it is in the world: what
+ * the box leaves behind is lost, and still air (or the wind) is what it finds.
+ *
+ * Since: 0.54
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_flame_move (LrgFlame   *self,
+                     const gint *cells);
+
+/**
  * lrg_flame_set_fuel:
  * @self: an #LrgFlame
  * @fuel: what burns in all of it

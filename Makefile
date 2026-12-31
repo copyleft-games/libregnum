@@ -2259,6 +2259,7 @@ SOURCES := \
 	src/flame/lrg-shimmer.c \
 	src/flame/lrg-shimmer-component.c \
 	src/flame/lrg-wisp-component.c \
+	src/flame/lrg-flame-plume.c \
 	src/flame/lrg-flame-sound.c \
 	src/firearm/lrg-cartridge.c \
 	src/firearm/lrg-cartridge-mesh.c \

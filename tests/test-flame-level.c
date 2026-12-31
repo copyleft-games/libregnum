@@ -229,6 +229,52 @@ test_boxes (void)
 	g_object_unref (world);
 }
 
+/* A torch that is carried keeps its box, which goes along; and beyond it its smoke is a plume. */
+static void
+test_carried (void)
+{
+	LrgWorld3D    *world;
+	LrgEntity3D   *torch;
+	LrgFlame      *flame;
+	LrgFlameState  state;
+	gfloat         low[3], high[3], at[3];
+	guint          i;
+
+	if (!ensure_window ())
+		return;
+	world = load ("", FIRE ("A", "0", "kind: rubber"));
+	torch = lrg_world3d_find_by_name (world, "A");
+	run (world, 1.5);
+	flame = lrg_flame_component_get_flame (flame_of (world, "A"));
+	g_assert_nonnull (flame);
+	lrg_entity3d_get_world_position (torch, at);
+	/* 4 m at the pace of a walk */
+	for (i = 0; i < 180; i++)
+	{
+		at[0] += 4.0f / 180.0f;
+		lrg_entity3d_set_position (torch, at);
+		lrg_world3d_step (world, DT);
+		if (i % 20u == 0)
+		{
+			lrg_flame_get_state (flame, &state);
+			lrg_flame_get_box (flame, low, high, NULL);
+			g_test_message ("%.2f m: %.1f kW at %.2f m, box %.2f to %.2f", at[0], 1e-3 * state.watts, state.middle[0], low[0], high[0]);
+		}
+	}
+	g_assert_true (lrg_flame_component_get_flame (flame_of (world, "A")) == flame);
+	lrg_flame_get_box (flame, low, high, NULL);
+	g_assert_cmpfloat (fabsf (0.5f * (low[0] + high[0]) - at[0]), <, 0.25f);
+	lrg_flame_get_state (flame, &state);
+	g_test_message ("%.1f kW at %.2f m, the torch at %.2f m", 1e-3 * state.watts, state.middle[0], at[0]);
+	g_assert_cmpfloat (state.watts, >, 10e3);
+	/* its flames trail */
+	g_assert_cmpfloat (state.middle[0], <, (gdouble) at[0]);
+	g_assert_cmpfloat (state.middle[0], >, (gdouble) at[0] - 0.8);
+	g_assert_nonnull (lrg_world3d_find_by_name (world, "FlamePlume"));
+	g_free (draw (world));
+	g_object_unref (world);
+}
+
 /* A fuel of one's own, and a look */
 static void
 test_own (void)
@@ -432,6 +478,7 @@ main (int   argc,
 	g_test_add_func ("/flame-level/decides", test_decides);
 	g_test_add_func ("/flame-level/boxes", test_boxes);
 	g_test_add_func ("/flame-level/own", test_own);
+	g_test_add_func ("/flame-level/carried", test_carried);
 	g_test_add_func ("/flame-level/shimmer", test_shimmer);
 	g_test_add_func ("/flame-level/switch", test_switch);
 	g_test_add_func ("/flame-level/wisp", test_wisp);

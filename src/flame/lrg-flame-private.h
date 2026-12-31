@@ -69,6 +69,7 @@ struct _LrgFlame
 	FlamePrograms   *programs;
 	LrgGpuProgram   *program[20];    /* theirs */
 	gfloat           corner[3];
+	gfloat           layers_corner[3];   /* where it was when the layers were asked for */
 	gfloat           h;
 	gint             n[3];
 	gsize            total;

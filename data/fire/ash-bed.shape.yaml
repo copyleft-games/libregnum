@@ -1,0 +1,19 @@
+# ash-bed.shape.yaml - what a camp fire leaves: a flat heap of ash, 0.7 m wide, that ends at nothing
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: displace
+  amplitude: 0.012
+  frequency: 9
+  octaves: 6
+  seed: 4
+  children:
+    - type: union
+      smooth: 0.05
+      children:
+        - {type: ellipsoid, radii: [0.33, 0.030, 0.30], location: [0, 0, 0]}
+        - {type: ellipsoid, radii: [0.20, 0.050, 0.17], location: [0.03, 0, -0.02]}
+        - {type: ellipsoid, radii: [0.13, 0.026, 0.10], location: [-0.24, 0, 0.12]}
+        - {type: ellipsoid, radii: [0.12, 0.024, 0.13], location: [0.23, 0, -0.17]}

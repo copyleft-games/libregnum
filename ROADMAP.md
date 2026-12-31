@@ -29,7 +29,7 @@ Second track of the epic "Boots, Bullets and Fire" (`docs/epics/boots-bullets-fi
 
 - **Guns** (`src/firearm/`): cartridges by published numbers, actions as masses on springs that jam for reasons, barrels that get hot and wear, dirt, bullets in time with drag and wind, projectiles from files. `firearm3d` with seven unbranded guns, whole and cut open; `shooter3d` holds, aims, kicks and reloads.
 - **Editor**: the panel Firearms with a bench, `firearm.*` over IPC, CLI and MCP. Examples `brass` and `dirty-gun`, guides `build-a-firearm.org` and `shooting-range.org`.
-- **Remaining**: what a bullet is made of does not count yet (0.53), smoke of the muzzle and shimmer over a hot barrel (0.54), a magazine shows its top cartridge only.
+- **Remaining**: what a bullet is made of does not count yet (0.53), a magazine shows its top cartridge only.
 
 ### v0.51.0: on foot
 

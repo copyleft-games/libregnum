@@ -219,6 +219,61 @@ test_wind (void)
 	g_assert_cmpfloat (blown, >, still + 0.10);
 }
 
+/* The box goes on, the gas stays where it is in the world. */
+static void
+test_move (void)
+{
+	g_autoptr(LrgFlame) self = make_pool (60e3, 0.05f, NULL);
+	const gint          cells[3] = { 4, 0, -2 }, none[3] = { 0, 0, 0 }, away[3] = { 500, 0, 0 };
+	gfloat              low[3], high[3], low2[3], high2[3], cell;
+	g_autofree gfloat  *before = NULL, *after = NULL;
+	gdouble             worst = 0.0, hottest = 0.0;
+	LrgFlameState       state;
+	gint                n[3], x, y, z;
+	guint               size[3];
+	guint               k;
+
+	if (self == NULL)
+		return;
+	run (self, 2.0);
+	lrg_flame_get_box (self, low, high, &cell);
+	for (k = 0; k < 3; k++)
+		n[k] = (gint) ((high[k] - low[k]) / cell + 0.5f);
+	before = lrg_flame_read (self, size);
+	lrg_flame_move (self, none);
+	lrg_flame_move (self, cells);
+	lrg_flame_get_box (self, low2, high2, NULL);
+	for (k = 0; k < 3; k++)
+	{
+		g_assert_cmpfloat_with_epsilon (low2[k] - low[k], (gfloat) cells[k] * cell, 1e-4f);
+		g_assert_cmpfloat_with_epsilon (high2[k] - high[k], (gfloat) cells[k] * cell, 1e-4f);
+	}
+	after = lrg_flame_read (self, size);
+	for (z = 3; z < n[2] - 1; z++)
+		for (y = 1; y < n[1] - 1; y++)
+			for (x = 1; x < n[0] - 6; x++)
+			{
+				const gfloat *a = after + 7 * (x + n[0] * (y + n[1] * z)) + 3, *b = before + 7 * (x + cells[0] + n[0] * (y + n[1] * (z + cells[2]))) + 3;
+
+				worst = MAX (worst, (gdouble) fabsf (*a - *b));
+				hottest = MAX (hottest, (gdouble) *a);
+			}
+	g_assert_cmpfloat (worst, ==, 0.0);
+	g_assert_cmpfloat (hottest, >, 300.0);
+	/* it burns on, at the same place */
+	run (self, 1.0);
+	lrg_flame_get_state (self, &state);
+	g_assert_cmpfloat (state.watts, >, 35e3);
+	g_assert_cmpfloat (fabs (state.middle[0]), <, 0.15);
+	/* and all is left behind when it goes far */
+	lrg_flame_move (self, away);
+	g_clear_pointer (&after, g_free);
+	after = lrg_flame_read (self, size);
+	for (x = 0, hottest = 0.0; x < n[0] * n[1] * n[2]; x++)
+		hottest = MAX (hottest, (gdouble) after[7 * x + 3]);
+	g_assert_cmpfloat (hottest, <, 1.0);
+}
+
 /* A burner within a closed thing gives nothing, and nothing blows up. */
 static void
 test_closed (void)
@@ -325,6 +380,7 @@ main (int   argc,
 	g_test_add_func ("/flame/sound", test_sound);
 	g_test_add_func ("/flame/pool", test_pool);
 	g_test_add_func ("/flame/wind", test_wind);
+	g_test_add_func ("/flame/move", test_move);
 	g_test_add_func ("/flame/closed", test_closed);
 	g_test_add_func ("/flame/push", test_push);
 	return g_test_run ();

@@ -83,6 +83,18 @@ Then =lrg_flame_step()= in each step and =lrg_flame_render()= in each picture; =
 :END:
 Wood throws sparks: they are only seen. One in thirty is a brand that still glows when it comes down with the wind, and what it falls on is [[file:burning.org::#flame-burning-brands][nearer to burning]].
 
+** Fires that are carried
+:PROPERTIES:
+:CUSTOM_ID: flame-moving
+:END:
+A =flame3d= may move: a torch in a hand, a burning cart. The box goes after it by whole cells and the gas stays where it is in the world, so the flames trail. When several fires share a box it goes only as far as all of them do. A jump of more than a metre in one step gets a new box. In code, =lrg_flame_move()= moves the box of an =LrgFlame=.
+
+** The plume beyond the box
+:PROPERTIES:
+:CUSTOM_ID: flame-plume
+:END:
+Under the open sky, smoke that leaves the box goes on as puffs: they rise by their heat, draw in air, get wider and thinner, and bend with the wind (Morton, Taylor and Turner 1956; Briggs 1969). They are gone after 70 s, or when they are too thin to be seen. Inside the box of an =LrgAirSmoke= that one takes the smoke instead. The plume is only seen: it hides nobody from an AI, and nothing hits it. It goes through a roof that stands above an outdoor fire.
+
 ** Threads of smoke
 :PROPERTIES:
 :CUSTOM_ID: flame-wisps

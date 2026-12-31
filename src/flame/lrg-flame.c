@@ -48,6 +48,7 @@ enum
 	P_CORRECT,
 	P_LAYERS,
 	P_READ,
+	P_SHIFT,
 	N_PROGRAMS
 };
 
@@ -586,7 +587,8 @@ static const gchar *layers_source =
 	"	light *= light * light * min (s.w * 100.0, 1.0);\n"
 	"	int l = 8 * c.y;\n"
 	"	atomicAdd (L[l], uint (clamp (heat, 0.0, 60000.0) * 8.0));\n"
-	"	uint e = uint (light * 64.0);\n"
+	/* a small flame in a wind has nothing bright: then it is where it burns */
+	"	uint e = uint (light * 64.0 + min (heat / 200.0, 1.5));\n"
 	"	if (e > 0u) { atomicAdd (L[l + 1], e); atomicAdd (L[l + 2], e * uint (c.x)); atomicAdd (L[l + 3], e * uint (c.z)); }\n"
 	"	if (s.x > 550.0 && (heat > 200.0 || s.w > 0.002)) atomicAdd (L[l + 4], 1u);\n"
 	/* what leaves: through the cells beside the ring */
@@ -610,6 +612,21 @@ static const gchar *read_source =
 	"	for (int k = 0; k < 3; k++)\n"
 	"		O[i + k] = 0.5 * (v[k] + texelFetch (u_v, min (c + AX[k], u_n - 1), 0)[k]);\n"
 	"	for (int k = 0; k < 4; k++) O[i + 3 + k] = s[k];\n"
+	"}\n";
+
+/* The box goes on: what was at c + u_by is at c now.  What comes in at its sides is u_fill, for the
+ * flow (u_flow) thinner towards the ground as the wind is. */
+static const gchar *shift_source =
+	HEAD S_MAP OUT16
+	"uniform ivec3 u_by;\n"
+	"uniform vec4 u_fill;\n"
+	"uniform int u_flow;\n"
+	"void main () {\n" CELL
+	"	ivec3 from = c + u_by;\n"
+	"	bool in_ = all (greaterThan (from, ivec3 (0))) && all (lessThan (from, u_n - 1));\n"
+	"	vec4 new_ = u_fill;\n"
+	"	if (u_flow == 1) new_ *= c.y > 0 ? pow (clamp ((float (c.y) + 0.5) * u_h / 2.0, 0.02, 4.0), 0.16) : 0.0;\n"
+	"	imageStore (o_a, c, in_ ? texelFetch (u_s, from, 0) : new_);\n"
 	"}\n";
 
 /* ==========================================================================
@@ -686,6 +703,7 @@ _lrg_flame_programs_ref (LrgGpuCompute  *compute,
 	source[P_CORRECT] = correct_source;
 	source[P_LAYERS] = layers_source;
 	source[P_READ] = read_source;
+	source[P_SHIFT] = shift_source;
 	self = g_new0 (FlamePrograms, 1);
 	self->refs = 1;
 	self->compute = g_object_ref (compute);
@@ -1269,9 +1287,9 @@ take_layers (LrgFlame *self,
 	self->state.out_top = warm > 0.0 ? top / warm : 0.0;
 	if (light > 0.0)
 	{
-		self->state.middle[0] = (gdouble) self->corner[0] + (sum[0] / light + 0.5) * (gdouble) self->h;
-		self->state.middle[1] = (gdouble) self->corner[1] + (sum[1] / light + 0.5) * (gdouble) self->h;
-		self->state.middle[2] = (gdouble) self->corner[2] + (sum[2] / light + 0.5) * (gdouble) self->h;
+		self->state.middle[0] = (gdouble) self->layers_corner[0] + (sum[0] / light + 0.5) * (gdouble) self->h;
+		self->state.middle[1] = (gdouble) self->layers_corner[1] + (sum[1] / light + 0.5) * (gdouble) self->h;
+		self->state.middle[2] = (gdouble) self->layers_corner[2] + (sum[2] / light + 0.5) * (gdouble) self->h;
 	}
 }
 
@@ -1388,6 +1406,45 @@ step_once (LrgFlame *self,
 }
 
 void
+lrg_flame_move (LrgFlame   *self,
+                const gint *cells)
+{
+	static const gfloat air[4] = { 1.0f, 0.0f, 1.0f, 0.0f }, none[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	const gfloat        wind[4] = { self->wind[0], 0.0f, self->wind[2], 0.0f };
+	LrgGpuProgram      *program;
+	guint               i, k;
+
+	g_return_if_fail (LRG_IS_FLAME (self));
+	g_return_if_fail (cells != NULL);
+	if (cells[0] == 0 && cells[1] == 0 && cells[2] == 0)
+		return;
+	if (!self->fresh)
+	{
+		if (!lrg_gpu_compute_make_current (self->compute))
+			return;
+		program = self->program[P_SHIFT];
+		lrg_gpu_program_set_float (program, "u_h", self->h);
+		lrg_gpu_program_set_ints (program, "u_by", cells, 3);
+		for (i = 0; i < 4u; i++)
+		{
+			LrgGpuTexture3D **field = i == 0 ? &self->s : i == 1 ? &self->v : i == 2 ? &self->g : &self->x;
+
+			lrg_gpu_program_set_floats (program, "u_fill", i == 0 ? air : i == 1 ? wind : none, 4);
+			lrg_gpu_program_set_int (program, "u_flow", i == 1 ? 1 : 0);
+			lrg_gpu_texture3d_bind_sampler (*field, 2);
+			lrg_gpu_texture3d_bind_image (self->q, 0, TRUE);
+			run (self, P_SHIFT);
+			swap (field, &self->q);
+		}
+	}
+	for (k = 0; k < 3; k++)
+		self->corner[k] += (gfloat) cells[k] * self->h;
+	for (i = 0; i < self->burners->len; i++)
+		g_array_index (self->burners, FlameBurner, i).volume = 0.0;
+	self->solids_new = TRUE;
+}
+
+void
 lrg_flame_step (LrgFlame *self,
                 gfloat    dt)
 {
@@ -1421,6 +1478,8 @@ lrg_flame_step (LrgFlame *self,
 		lrg_gpu_buffer_bind (self->layers, 1);
 		run (self, P_LAYERS);
 		lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_TRANSFER);
+		/* the box may go on until it is read */
+		memcpy (self->layers_corner, self->corner, sizeof self->corner);
 		self->layers_later = lrg_gpu_buffer_read_later (self->layers, 0, 32u * (gsize) self->n[1]);
 	}
 	lrg_gpu_compute_end_timer (self->compute, "flame");

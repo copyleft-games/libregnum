@@ -25,6 +25,7 @@
 #include "lrg-flame-component.h"
 #include "lrg-flame-embers-private.h"
 #include "lrg-flame-level-private.h"
+#include "lrg-flame-plume-private.h"
 #include "lrg-flame-private.h"
 #include "lrg-flame-sound.h"
 #include "lrg-open-air.h"
@@ -49,6 +50,10 @@ typedef struct
 	gdouble            watts;        /* that it is made for */
 	gdouble            now;          /* that is given in this step */
 	gdouble            empty;        /* s that nothing was */
+	gfloat             way[3];       /* m in this step */
+	guint              n_way;
+	gfloat             goes[3];      /* m that what burns in it went since the box went after it */
+	guint              number;       /* of its plume */
 	guint              n_burners;    /* of the step before, and of this one */
 	guint              fresh_burners;
 	guint              n_solids;
@@ -73,6 +78,9 @@ struct _FlameLevel
 {
 	LrgWorld3D    *world;            /* not owned: it owns this */
 	GArray        *givers;           /* FlameGiver */
+	GHashTable    *places;           /* key -> Place: where each one was in the step before */
+	LrgEntity3D   *sky;              /* carries the plume */
+	LrgFlamePlume *plume;
 	GPtrArray     *boxes;            /* FlameBox */
 	LrgGpuCompute *compute;
 	FlamePrograms *programs;         /* held, so that they stay when no fire burns */
@@ -109,6 +117,9 @@ level_free (gpointer data)
 	/* the level goes, and with it whatever carries lights */
 	g_ptr_array_unref (self->boxes);
 	g_array_unref (self->givers);
+	g_hash_table_unref (self->places);
+	g_clear_object (&self->plume);
+	g_clear_object (&self->sky);
 	g_clear_pointer (&self->programs, _lrg_flame_programs_unref);
 	g_clear_object (&self->compute);
 	g_weak_ref_clear (&self->air);
@@ -127,6 +138,7 @@ _lrg_flame_level_of (LrgWorld3D *world,
 		self->world = world;
 		self->round = 1;
 		self->givers = g_array_new (FALSE, FALSE, sizeof (FlameGiver));
+		self->places = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 		self->boxes = g_ptr_array_new_with_free_func (box_free);
 		g_weak_ref_init (&self->air, NULL);
 		g_object_set_data_full (G_OBJECT (world), "lrg-flames", self, level_free);
@@ -182,6 +194,12 @@ is_same_fuel (const LrgFlameFuel *a,
 /* ==========================================================================
  * Boxes
  * ========================================================================== */
+
+typedef struct
+{
+	gfloat at[3];
+	guint  round;
+} Place;
 
 /* m that flames of @watts over a width of @wide are high (Heskestad 1983) */
 static gdouble
@@ -309,6 +327,7 @@ make_box (FlameLevel   *self,
 	lrg_flame_get_box (box->flame, box->low, box->high, &box->cell);
 	/* it was made up to whole blocks: on all sides alike */
 	box->kind = one->kind;
+	box->number = self->round % 8u;
 	box->watts = watts;
 	box->bright = one->bright;
 	box->shine = one->shine;
@@ -359,6 +378,70 @@ give_to (FlameBox         *box,
 	}
 	g_ptr_array_add (box->keys, (gpointer) giver->key);
 	box->now += giver->watts;
+}
+
+/* How far @giver went since the step before: its box goes after it. */
+static void
+note_way (FlameLevel       *self,
+          FlameBox         *box,
+          const FlameGiver *giver)
+{
+	Place *was = g_hash_table_lookup (self->places, giver->key);
+	guint  k;
+
+	if (was == NULL)
+	{
+		was = g_new0 (Place, 1);
+		g_hash_table_insert (self->places, (gpointer) giver->key, was);
+	}
+	else if (was->round + 1u == self->round)
+	{
+		gfloat way[3], far = 0.0f;
+
+		for (k = 0; k < 3; k++)
+		{
+			way[k] = giver->at[k] - was->at[k];
+			far += way[k] * way[k];
+		}
+		for (k = 0; k < 3; k++)
+		{
+			/* more than a metre a step is not a way; and the box goes only as far as all of them do */
+			if (far >= 1.0f || (box->n_way > 0 && way[k] * box->way[k] <= 0.0f))
+				box->way[k] = 0.0f;
+			else if (box->n_way == 0 || fabsf (way[k]) < fabsf (box->way[k]))
+				box->way[k] = way[k];
+		}
+		box->n_way++;
+	}
+	memcpy (was->at, giver->at, sizeof was->at);
+	was->round = self->round;
+}
+
+/* TRUE when all that burns in @box goes along: then it does too, by whole cells. */
+static void
+go_after (FlameBox *box)
+{
+	gint     cells[3];
+	guint    k;
+	gboolean any = FALSE;
+
+	box->n_way = 0;
+	for (k = 0; k < 3; k++)
+	{
+		box->goes[k] += box->way[k];
+		box->way[k] = 0.0f;
+		cells[k] = (gint) truncf (box->goes[k] / box->cell);
+		/* two at a time: each move costs a little */
+		if (ABS (cells[k]) < 2)
+			cells[k] = 0;
+		any = any || cells[k] != 0;
+		box->goes[k] -= (gfloat) cells[k] * box->cell;
+	}
+	if (!any)
+		return;
+	lrg_flame_move (box->flame, cells);
+	lrg_flame_get_box (box->flame, box->low, box->high, NULL);
+	box->wait = 0;
 }
 
 /* ---- what is solid ---- */
@@ -614,10 +697,55 @@ crackle (FlameLevel   *self,
 	}
 }
 
+/* Under the open sky it goes on as a plume. */
 static void
-smoke_out (FlameLevel *self,
-           FlameBox   *box,
-           gfloat      dt)
+fume (FlameLevel          *self,
+      FlameBox            *box,
+      const LrgFlameState *state,
+      LrgAirFlow          *flow,
+      const gfloat        *wind,
+      gfloat               dt)
+{
+	FlameFume    out;
+	LrgAirSample air;
+	const gfloat blows = hypotf (wind[0], wind[2]);
+	gfloat       goes, rest = G_MAXFLOAT;
+	guint        k;
+
+	memcpy (out.at, box->middle, sizeof out.at);
+	if (flow != NULL && _lrg_air_flow_sample_coarse (flow, out.at, &air) && !air.outside)
+		return;
+	/* as fast as such a plume is where it leaves (McCaffrey 1979) */
+	out.up = (gfloat) (1.1 * pow (MAX (box->now * 1e-3, 0.0), 1.0 / 3.0) * pow (MAX ((gdouble) (box->high[1] - box->low[1]), 0.2), -1.0 / 3.0));
+	/* it leans, and may leave through the side */
+	goes = MAX (box->high[1] - out.at[1], 0.0f) / MAX (out.up, 0.3f);
+	for (k = 0; k < 3; k += 2)
+		if (fabsf (wind[k]) > 0.01f)
+			rest = MIN (rest, ((wind[k] > 0.0f ? box->high[k] : box->low[k]) - out.at[k]) / wind[k]);
+	goes = MIN (goes, MAX (rest, 0.0f));
+	out.at[0] += wind[0] * goes;
+	out.at[1] = MIN (out.at[1] + out.up * goes, box->high[1]);
+	out.at[2] += wind[2] * goes;
+	out.radius = 0.12f * (out.at[1] - box->low[1]) + 0.05f * blows * goes + 0.35f * (gfloat) sqrt (MAX (box->now, 0.0) / 1e6) + 0.08f;
+	out.smoke = state->smoke;
+	out.watts = MIN (state->out_watts, 0.7 * box->now);
+	memcpy (out.color, box->fuel.smoke_color, sizeof out.color);
+	if (self->plume == NULL)
+	{
+		self->plume = _lrg_flame_plume_new ();
+		self->sky = lrg_entity3d_new_with_name ("FlamePlume");
+		lrg_entity3d_add_component (self->sky, LRG_COMPONENT (self->plume));
+		lrg_world3d_add_entity (self->world, self->sky);
+	}
+	_lrg_flame_plume_give (self->plume, box->number, &out, dt);
+}
+
+static void
+smoke_out (FlameLevel   *self,
+           FlameBox     *box,
+           LrgAirFlow   *flow,
+           const gfloat *wind,
+           gfloat        dt)
 {
 	LrgAirFlowComponent *air = _lrg_air_flow_component_seek (&self->air, &self->air_wait, self->world);
 	LrgAirSmoke         *smoke = air != NULL ? lrg_air_flow_component_get_smoke (air) : NULL;
@@ -628,8 +756,25 @@ smoke_out (FlameLevel *self,
 	lrg_flame_get_state (box->flame, &state);
 	/* only what is seen goes on into the smoke of the level.  Its rooms have the heat and the soot
 	 * already, from who burns there: they must be the same where nothing is drawn. */
-	if (smoke == NULL || !(state.smoke > 0.0 || state.out_watts > 0.0))
+	if (!(state.smoke > 0.0 || state.out_watts > 0.0))
 		return;
+	if (smoke != NULL)
+	{
+		gfloat   low[3], high[3];
+		gboolean in = TRUE;
+		guint    k;
+
+		lrg_air_smoke_get_box (smoke, low, high, NULL);
+		for (k = 0; k < 3; k++)
+			in = in && box->middle[k] > low[k] && box->middle[k] < high[k];
+		if (!in)
+			smoke = NULL;
+	}
+	if (smoke == NULL)
+	{
+		fume (self, box, &state, flow, wind, dt);
+		return;
+	}
 	at[0] = box->middle[0];
 	/* below a ceiling it goes out through the sides, and stays below it */
 	at[1] = MIN (box->low[1] + (gfloat) state.out_height, box->high[1] - 0.05f * (box->high[1] - box->low[1]));
@@ -787,6 +932,7 @@ _lrg_flame_level_step (FlameLevel *self,
 		if (in == NULL)
 			continue;
 		taken[i] = 1;
+		note_way (self, in, giver);
 		if (giver->watts > 0.0)
 			give_to (in, giver, &giver->fuel);
 	}
@@ -806,6 +952,7 @@ _lrg_flame_level_step (FlameLevel *self,
 			continue;
 		}
 		wind[0] = wind[1] = wind[2] = 0.0f;
+		go_after (box);
 		if (box->wait == 0)
 			look_at_solids (self, box);
 		box->wait = (box->wait + 1u) % LOOK_EVERY;
@@ -820,7 +967,16 @@ _lrg_flame_level_step (FlameLevel *self,
 		lrg_flame_step (box->flame, dt);
 		shine (self, box, dt);
 		crackle (self, box, wind, dt);
-		smoke_out (self, box, dt);
+		smoke_out (self, box, flow, wind, dt);
+	}
+	if (self->plume != NULL)
+	{
+		gfloat wind[3] = { 0.0f, 0.0f, 0.0f }, at[3];
+		gfloat wide;
+
+		if (_lrg_flame_plume_get_puff (self->plume, 0, at, &wide) && flow != NULL)
+			lrg_air_flow_get_velocity (at, wind, flow);
+		_lrg_flame_plume_step (self->plume, wind, dt);
 	}
 }
 

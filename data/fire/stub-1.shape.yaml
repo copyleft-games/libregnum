@@ -1,0 +1,25 @@
+# stub-1.shape.yaml - a log that burnt through: thinner to one end, eaten away, 0.24 m long
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: displace
+  amplitude: 0.006
+  frequency: 34
+  octaves: 5
+  seed: 19
+  children:
+    - type: subtract
+      smooth: 0.012
+      children:
+        - type: bend
+          axis: y
+          toward: x
+          angle: -0.6
+          from: -0.12
+          to: 0.12
+          children:
+            - {type: cone, radius: 0.03, radius2: 0.034, height: 0.24, round: 0.008}
+        - {type: ellipsoid, radii: [0.024, 0.041, 0.024], location: [0.03, -0.06, 0.01]}
+        - {type: ellipsoid, radii: [0.02, 0.034, 0.02], location: [-0.034, 0.03, -0.01]}

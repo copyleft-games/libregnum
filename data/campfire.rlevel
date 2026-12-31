@@ -101,8 +101,8 @@ nodes:
     transform: {location: [0, -5, 0]}
     children:
       - name: Bed
-        transform: {location: [0, 0.012, 0], scale: [0.66, 0.05, 0.60]}
-        visual: {kind: primitive, primitive: cylinder, material: fire/ash.texture.yaml, params: {radius: 0.5, height: 0.5}}
+        transform: {location: [0, 0, 0]}
+        visual: {kind: mesh_asset, asset: fire/ash-bed.mesh.yaml, material: fire/ash.texture.yaml}
       - name: Coal0
         transform: {location: [0.1097, 0.0382, 0.0737], rotation: [2.080, 0.251, 0], scale: [0.039, 0.039, 0.039]}
         visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
@@ -206,23 +206,23 @@ nodes:
         transform: {location: [0.0290, 0.0352, 0.0945], rotation: [1.326, 5.350, 0], scale: [0.071, 0.071, 0.071]}
         visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
       - name: Stub0
-        transform: {location: [0.1631, 0.0474, 0.0340], rotation: [1.536, 0.117, 0.000]}
-        visual: {kind: primitive, primitive: cylinder, material: fire/coal.texture.yaml, params: {radius: 0.0348, height: 0.2656}}
+        transform: {location: [0.1631, 0.0474, 0.0340], rotation: [1.536, 0.117, 0.000], scale: [1.161, 1.090, 1.161]}
+        visual: {kind: mesh_asset, asset: fire/stub-0.mesh.yaml, material: fire/coal.texture.yaml}
       - name: Stub1
-        transform: {location: [0.0441, 0.0488, 0.1521], rotation: [1.477, -1.090, 0.000]}
-        visual: {kind: primitive, primitive: cylinder, material: fire/coal.texture.yaml, params: {radius: 0.0337, height: 0.2618}}
+        transform: {location: [0.0441, 0.0488, 0.1521], rotation: [1.477, -1.090, 0.000], scale: [1.127, 1.074, 1.127]}
+        visual: {kind: mesh_asset, asset: fire/stub-1.mesh.yaml, material: fire/coal.texture.yaml}
       - name: Stub2
-        transform: {location: [-0.1609, 0.0483, 0.1102], rotation: [1.484, -2.361, 0.000]}
-        visual: {kind: primitive, primitive: cylinder, material: fire/coal.texture.yaml, params: {radius: 0.0259, height: 0.1857}}
+        transform: {location: [-0.1609, 0.0483, 0.1102], rotation: [1.484, -2.361, 0.000], scale: [0.874, 0.757, 0.874]}
+        visual: {kind: mesh_asset, asset: fire/stub-2.mesh.yaml, material: fire/coal.texture.yaml}
       - name: Stub3
-        transform: {location: [-0.1571, 0.0509, -0.0418], rotation: [1.513, -3.066, 0.000]}
-        visual: {kind: primitive, primitive: cylinder, material: fire/coal.texture.yaml, params: {radius: 0.0357, height: 0.2143}}
+        transform: {location: [-0.1571, 0.0509, -0.0418], rotation: [1.513, -3.066, 0.000], scale: [1.192, 0.876, 1.192]}
+        visual: {kind: mesh_asset, asset: fire/stub-0.mesh.yaml, material: fire/coal.texture.yaml}
       - name: Stub4
-        transform: {location: [-0.0473, 0.0555, -0.0917], rotation: [1.458, -3.952, 0.000]}
-        visual: {kind: primitive, primitive: cylinder, material: fire/coal.texture.yaml, params: {radius: 0.0300, height: 0.1971}}
+        transform: {location: [-0.0473, 0.0555, -0.0917], rotation: [1.458, -3.952, 0.000], scale: [1.007, 0.805, 1.007]}
+        visual: {kind: mesh_asset, asset: fire/stub-1.mesh.yaml, material: fire/coal.texture.yaml}
       - name: Stub5
-        transform: {location: [0.0869, 0.0466, -0.0533], rotation: [1.541, -5.723, 0.000]}
-        visual: {kind: primitive, primitive: cylinder, material: fire/coal.texture.yaml, params: {radius: 0.0336, height: 0.1885}}
+        transform: {location: [0.0869, 0.0466, -0.0533], rotation: [1.541, -5.723, 0.000], scale: [1.123, 0.769, 1.123]}
+        visual: {kind: mesh_asset, asset: fire/stub-2.mesh.yaml, material: fire/coal.texture.yaml}
       - name: LastFire
         transform: {location: [0.03, 0.07, 0]}
         components:

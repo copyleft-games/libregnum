@@ -26,6 +26,7 @@ The fourth part of [[file:epics/boots-bullets-fire.org][Boots, Bullets and Fire]
 - *Burning* ([[file:modules/flame/burning.org][page]]): =LrgBurnSpec= and =LrgBurnState=: things catch fire by what shines on them, grow, starve and burn down, the same on every machine. Brands fly with the wind.
 - *Rooms* ([[file:modules/flame/rooms.org][page]]): flashover, backdraft, panes that crack in the heat, gas that burns outside of windows. =LrgOpenAir=: oxygen outdoors.
 - *Shimmer* ([[file:modules/flame/shimmer.org][page]]): warm air bends what is behind it, over flames, hot barrels and =shimmer3d=.
+- *Fires that move* ([[file:modules/flame/flames.org::#flame-moving][page]]): the box goes after a carried torch (=lrg_flame_move()=), and smoke goes on as a [[file:modules/flame/flames.org::#flame-plume][plume]] beyond it.
 - *Threads of smoke* ([[file:modules/flame/flames.org::#flame-wisps][page]]): =wisp3d=, and with =barrel-heat= empty cases and muzzles that smoke.
 - *Switches* ([[file:modules/flame/systems.org][page]]): =flames= and =air-outdoors=. With =flames= a =fire3d= burns with that gas, too.
 - =LrgAirGas= has =radiation=: hot smoke shines on walls (off; =flames= sets it).
