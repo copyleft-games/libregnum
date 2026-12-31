@@ -358,6 +358,10 @@ static const gchar *push_source =
 	"		if (shut (c) || shut (b)) { v[k] = 0.0; continue; }\n"
 	"		if (ring (c) && ring (b)) { v[k] = blows[k]; continue; }\n"
 	"		v[k] += u_gust[k] * profile (c.y);\n"
+	/* What comes in on the far sides has the speed of the air out there.  Looked up along the
+	 * flow it would only find itself, and a draught in the lee would feed itself without end.
+	 * (On the near sides cell 0 holds the wind.) */
+	"		if (ring (c) && v[k] < 0.0) v[k] = mix (v[k], blows[k], min (-v[k] * u_dt / u_h, 1.0));\n"
 	"		if (!ring (c)) {\n"
 	"			float to = min (u_mixes * texelFetch (u_w, c, 0).w * u_dt, 0.14), here_ = texelFetch (u_v, c, 0)[k], sum = 0.0;\n"
 	"			for (int j = 0; j < 6; j++) {\n"
