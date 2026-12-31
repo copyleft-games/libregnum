@@ -975,6 +975,7 @@ check 'power show with a switch off' "$(ctl power show circuit draw_cable=off)" 
 check 'firearm give' "$(ctl firearm give pistol-1911 --node Line)" 'firearm: pistol-1911'
 check 'firearm list' "$(ctl firearm list -o json)" '"rifle-308"'
 check 'firearm info' "$(ctl firearm info firearm=rifle-308 -o json)" '"high_cm"'
+check 'firearm strike' "$(ctl firearm strike firearm=rifle-308 cartridge=7-62x51-ap -o json)" '"only_core"'
 check 'firearm fire' "$(ctl firearm fire firearm=pistol-9mm shots=5 -o json)" '"group_cm"'
 check 'firearm problems' "$(ctl firearm problems)" 'kind: no-muzzle'
 

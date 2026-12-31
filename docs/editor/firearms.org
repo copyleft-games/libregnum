@@ -23,6 +23,7 @@ The panel *Firearms* (bottom, a tab beside On Foot; =firearm.show-panel= in the 
 - *The curve* is the pressure behind the bullet until it leaves.
 - *The table* is the way of the bullet with the sights set as =zero= says: time, speed, energy, how high it is against the line of sight, and how far a wind of 5 m/s from the side carries it.
 - *Fire 10* (=firearm.fire=) shoots a series at the target, one a second, with heat and dirt. The level is not changed. The rings are a round number that all hits are in, and half of it. Under the table stand group, speeds with their standard deviation, jams, and how warm the barrel got.
+- *Targets* (=firearm.targets=) shows instead of the flight what the bullet does at 25 m: to a vest, plates, steel, glass, wood, brick, concrete, sand, gelatine and water. It counts what the bullet is [[file:../modules/firearm/projectiles.org][made of]], and the =cartridge= of the node. /Into clay/ is how deep armour that holds is pushed in.
 - *Under it* stands otherwise what will not work. While the level plays it tells what is in magazine and chamber, where the slide is, and how hot and dirty the gun is.
 
 ** From outside
@@ -34,11 +35,13 @@ lrgeditorctl firearm list                       # the guns of the level, and tho
 lrgeditorctl firearm info Pistol                # pressure, speed, and the way of the bullet
 lrgeditorctl firearm info firearm=rifle-308     # without a node
 lrgeditorctl firearm fire firearm=rifle-556 shots=90 rate=300 distance=100
+lrgeditorctl firearm strike firearm=rifle-308 cartridge=7-62x51-ap distance=100   # what it goes through
+lrgeditorctl firearm strike target='boron-carbide 8 mm, aramid-cloth 17 mm'
 lrgeditorctl firearm give revolver-357 --node Thing
 lrgeditorctl firearm problems
 #+end_src
 
-The methods are in the [[file:ipc-protocol.org::#ipc-firearm][IPC protocol]]; over MCP they are =firearm_list=, =firearm_info=, =firearm_fire=, =firearm_give= and =firearm_problems=.
+The methods are in the [[file:ipc-protocol.org::#ipc-firearm][IPC protocol]]; over MCP they are =firearm_list=, =firearm_info=, =firearm_fire=, =firearm_strike=, =firearm_give= and =firearm_problems=.
 
 ** What is found
 :PROPERTIES:

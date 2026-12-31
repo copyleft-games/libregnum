@@ -26,6 +26,7 @@ The third part of [[file:epics/boots-bullets-fire.org][Boots, Bullets and Fire]]
 - *Armour* ([[file:modules/substance/wounds.org::#wounds-armour][page]]): a soft vest, a plate of steel and one of ceramic for =wound3d=; =lrg_load_get_backface()=, and injuries behind armour that holds (=behind-armour=, off).
 - *Water and sand* ([[file:modules/firearm/projectiles.org::#firearm-projectiles-water][page]]): splashes, bubbles, rifle bullets that break, barrels full of water, craters in =ground3d=.
 - =air-gun3d= has the signals =goes-off= and =splashes=. Materials =hardened-armour-steel=, =bullet-tip-steel=, =tungsten-carbide=.
+- *In the editor* ([[file:editor/firearms.org][page]]): /Targets/ in the panel Firearms, =lrgeditorctl firearm strike= and =firearm_strike= over MCP say what a bullet goes through.
 - Demos: [[file:examples/gel-test.org][gelatine]], [[file:examples/hard-targets.org][concrete and steel]], [[file:examples/armor-test.org][vests and plates]], [[file:examples/water-and-sand.org][water and sand]].
 - *Changed*: ceramic armour (alumina, boron carbide) holds longer than before, and bears a third within 5 cm of a hit. The smallest charge of =lrg_ground_component_blast()= is 5 mg of TNT, was 1 g. A saved =firearm3d= of 0.52 is not read any more: the gun starts new, and a warning says so.
 

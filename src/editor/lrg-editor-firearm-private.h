@@ -79,6 +79,33 @@ G_GNUC_INTERNAL GArray *           editor_firearm_fire     (LrgFirearm          
                                                             gdouble              distance,
                                                             EditorFirearmSeries *out);
 
+/* What a bullet does to one target */
+typedef struct
+{
+	gchar   *made_of;            /* its layers, or "gelatine" and "water" */
+	gdouble  thickness;          /* m */
+	gboolean through;
+	gdouble  depth;              /* m that it got */
+	gdouble  speed;              /* m/s behind it */
+	gdouble  dent;               /* m into clay behind what holds it and is thin; 0 else */
+	gboolean bare;               /* only its core got there */
+	gdouble  broken;             /* how much of the core broke, 0 to 1 */
+} EditorFirearmTarget;
+
+/* The gun with @cartridge in it, or @firearm as it is when that is NULL or empty.
+ * (transfer full) */
+G_GNUC_INTERNAL LrgFirearm *       editor_firearm_with     (LrgFirearm   *firearm,
+                                                            const gchar  *cartridge,
+                                                            GError      **error);
+/* What its bullet, with all its parts, does at @distance to @made_of, layers as lrg_layers_new_from_text()
+ * reads them, the front first; NULL: to what stands on a range.  @speed: m/s that it comes with.
+ * (transfer full) (nullable) (element-type EditorFirearmTarget) */
+G_GNUC_INTERNAL GArray *           editor_firearm_strike   (LrgFirearm   *firearm,
+                                                            gdouble       distance,
+                                                            const gchar  *made_of,
+                                                            gdouble      *speed,
+                                                            GError      **error);
+
 /* The worst first; @node nullable: all.  (transfer full) (element-type EditorVehicleFinding) */
 G_GNUC_INTERNAL GArray *           editor_firearm_check    (LrgEditor   *editor,
                                                             const gchar *project_dir,
