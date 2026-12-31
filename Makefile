@@ -777,6 +777,7 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-vehicle-winch-component.h \
 	src/automotive/lrg-coupling-component.h \
 	src/automotive/lrg-coupling.h \
+	src/foot/lrg-footwear.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
 	src/automotive/lrg-gauge-component.h \
@@ -2213,6 +2214,7 @@ SOURCES := \
 	src/automotive/lrg-coupling-component.c \
 	src/automotive/lrg-coupling.c \
 	src/automotive/lrg-mesh-fine.c \
+	src/foot/lrg-footwear.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \
 	src/automotive/lrg-gauge-component.c \
@@ -4447,6 +4449,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/life/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/machine/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/automotive/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/foot/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/soft/*.h)) \

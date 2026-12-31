@@ -1,0 +1,19 @@
+#+title: On foot
+#+description: Footwear, and what it does on hard and soft ground
+#+authors: Zach Podbielniak
+#+categories: libregnum foot
+#+created: 2026-12-30T19:20:00-05:00
+#+updated: 2026-12-30T19:20:00-05:00
+#+version: 0.51
+
+* On foot
+:PROPERTIES:
+:CUSTOM_ID: foot
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > On foot
+#+end_quote
+
+- [[file:footwear.org][Footwear]]: =LrgFootwear=, seven soles from bare feet to crampons, how they grip, sink and hold
+
+More comes with 0.51: [[file:../../epics/boots-bullets-fire.org][the plan]].

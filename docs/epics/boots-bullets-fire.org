@@ -1,0 +1,70 @@
+#+title: Boots, Bullets and Fire: walking that feels the ground, real firearms, flames and smoke that live in the wind
+#+description: The plan of the epic after Wheels and Ground: feet, footwear and prints; cartridges, actions and jams; what bullets do; burning gas, blasts and a blowout
+#+authors: Zach Podbielniak
+#+categories: libregnum epics
+#+created: 2026-12-30T19:20:00-05:00
+#+updated: 2026-12-30T19:20:00-05:00
+#+version: 0.1
+
+* Goal
+:PROPERTIES:
+:CUSTOM_ID: boots-goal
+:END:
+Somebody walks from gravel into mud and is heard, slips, sinks and leaves prints with the pattern of their soles. A pistol cycles because gas pushes a slide against a spring, and jams when it is dirty. A fire leans in the wind, and a blast tears it off its fuel.
+
+* Principles
+:PROPERTIES:
+:CUSTOM_ID: boots-principles
+:END:
+- *Take what you need.* Each system has a switch, is off until asked for, and has a simple answer in its place while it is off.
+- Off changes nothing: output, saves and cost are those of 0.50.
+- What happens follows from causes: a slip from friction, a jam from a short stroke, a dead fire from a flame that lost its fuel.
+- Numbers come from measurements with their source beside them. What is guessed is called a guess.
+- Effects for games, by published numbers. Nothing here tells how to make a weapon, ammunition or an explosive.
+
+* Systems
+:PROPERTIES:
+:CUSTOM_ID: boots-systems
+:END:
+| Switch | While it is off | On | Comes with |
+|--------+-----------------+----+------------|
+| =footing= | clips on a flat floor | feet are planted, slip, sink and leave prints | 0.51 |
+| =footsteps= | the game plays its own sound | sound of sole, ground and force | 0.51 |
+| =effort= | never tired | speed, breath and load by terrain | 0.51 |
+| =trajectory= | straight, at once | drag, drop, wind, time of flight | 0.52 |
+| =barrel-heat= | always cold | groups open, cook-off | 0.52 |
+| =fouling= | always clean | dirt, wear, jams | 0.52 |
+| =handling= | the gun is fixed to the aim | recoil, sway, stance, rests | 0.52 |
+| =projectiles= | one lump | core, jacket, hollow, payload | 0.53 |
+| =flames= | billboards | burning gas in the flow | 0.54 |
+| =air-outdoors= | endless oxygen | oxygen is used and blown away | 0.54 |
+| =fragments= | blast only | the casing breaks up | 0.55 |
+
+* Phases
+:PROPERTIES:
+:CUSTOM_ID: boots-phases
+:END:
+| Phase | What | Release |
+|-------+------+---------|
+| 0 Preparation | what 0.50.1 did not check; what the new parts cost | - |
+| 1 On foot | footwear, stride, traction, prints, footsteps, effort | 0.51 |
+| 2 Firearms | cartridges, trajectory, actions, heat, fouling, jams, handling; seven models, among them a 1911-style pistol in .45 ACP | 0.52 |
+| 3 What a bullet does | projectiles with parts, steel, concrete, gelatine, armour, water, sand | 0.53 |
+| 4 Fire and smoke | burning gas, colours by material, wind, light, oxygen | 0.54 |
+| 5 Explosives and fire fighting | blast on smoke and flames, fragments, grenades, a blowout, hoses | 0.55 |
+| 6 Minds and net | AI that hears, tracks and takes cover; multiplayer | 0.56 |
+
+* Films
+:PROPERTIES:
+:CUSTOM_ID: boots-films
+:END:
+=hike=, =brass=, =dirty-gun=, =gel-test=, =hard-targets=, =armor-test=, =water-and-sand=, =campfire=, =house-fire=, =smoke-screen=, =oil-well= and =night-patrol=. Each is an example with a page.
+
+* Status
+:PROPERTIES:
+:CUSTOM_ID: boots-status
+:END:
+| Phase | State |
+|-------+-------|
+| 0 Preparation | begun 2026-12-30 |
+| 1 On foot | footwear: [[file:../modules/foot/footwear.org][soles, what they sink into and hold with]] |

@@ -788,6 +788,7 @@
 #include "automotive/lrg-vehicle-winch-component.h"
 #include "automotive/lrg-coupling-component.h"
 #include "automotive/lrg-coupling.h"
+#include "foot/lrg-footwear.h"
 #include "automotive/lrg-gauge.h"
 #include "automotive/lrg-gauge-set.h"
 #include "automotive/lrg-gauge-component.h"
