@@ -139,4 +139,5 @@ Any of them may bind another level, or none.
 - With =level-steps= people set out at 4.5 m/s2 and stop at 7 (guesses), and never faster than soles and ground hold: on ice they slide on.
 - The numbers of lying for 1.5 s, the gun up for 1.2 s and half of the kick for the view are guesses.
 - Left and right follow the picture in a level. Without one, both templates have them the other way round, for the mouse as well, and in third person forwards and backwards too; that is left as it was.
+- The hand that holds a grenade reaches for it, but its fingers do not close round it.
 - In first person the camera is at the right eye of the =person3d=. What is nearer than the near plane of the renderer is not drawn, which takes the nose out of the picture.

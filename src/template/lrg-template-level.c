@@ -1090,9 +1090,9 @@ _lrg_template_level_draw_hands (LrgTemplateLevel *self,
 		g_snprintf (text, sizeof text, "%d", _lrg_template_level_get_rounds (self));
 		DrawText (text, width - 100, height - 80, 32, WHITE);
 	}
-	if (self->grenades && self->n_grenades > 0)
+	if (self->grenades && (self->n_grenades > 0 || self->in_hand != NULL))
 	{
-		g_snprintf (text, sizeof text, "grenades %u", self->n_grenades);
+		g_snprintf (text, sizeof text, "grenades %u", self->n_grenades + (self->in_hand != NULL ? 1u : 0u));
 		DrawText (text, width - 40 - MeasureText (text, 20), height - 112, 20, WHITE);
 	}
 	if (_lrg_template_level_has_gun (self) && self->reload == LRG_TEMPLATE_RELOAD_NONE && _lrg_template_level_get_jam (self) != LRG_ACTION_JAM_NONE)
