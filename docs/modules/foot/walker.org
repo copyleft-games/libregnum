@@ -119,7 +119,7 @@ Give the person a =living3d=, and switch =living= on for the level. Who slips to
     - {type: walker3d, props: {footwear: dress, mass: 80}}
 #+end_src
 
-Switch =friction= on as well: without it physics has the same grip everywhere, and somebody who slips on ice usually catches themselves.
+The soles hold as badly as when they slipped for another 1.5 s (a guess); after that people mind their feet. Whether they catch themselves in that time is worked out: at 3.4 km/h they mostly do, at 4.5 often not. The signal =fell= comes in both cases, because it tells of the foot; whether somebody lies there, the height of the hips tells. Switch =friction= on as well: without it physics has the same grip everywhere, and =living3d= does not know what the floor was like.
 
 Without =living3d= only the signal =fell= comes: what a fall is, the game decides, and ends it with =lrg_walker_component_get_up()=.
 

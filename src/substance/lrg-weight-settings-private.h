@@ -61,6 +61,11 @@ G_GNUC_INTERNAL void                _lrg_touches_set_body_typed (LrgTouches *sel
                                                                  guint       body,
                                                                  gfloat      friction,
                                                                  gfloat      restitution);
+/* What a body grips with on whatever it touches: before all that was typed in, also for the
+ * other.  NAN: it follows from the two again. */
+G_GNUC_INTERNAL void                _lrg_touches_set_body_grip  (LrgTouches *self,
+                                                                 guint       body,
+                                                                 gfloat      friction);
 /* Makes our parts known to editors and files; does it once. */
 G_GNUC_INTERNAL void                _lrg_weight_settings_register_parts (void);
 

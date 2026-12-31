@@ -591,7 +591,7 @@ test_marks (void)
 
 /* Somebody with a living body who slips on ice falls by physics, gets up, and walks on. */
 static void
-test_falls (void)
+fall_on (const gchar *floor)
 {
 	Course              course;
 	LrgLivingComponent *living;
@@ -601,11 +601,7 @@ test_falls (void)
 	LrgSubstanceParts  *parts;
 
 	open_course (&course, TRUE, "footwear: dress, mass: 80",
-	             "  - name: Floor\n"
-	             "    transform: {location: [0, -1, 0]}\n"
-	             "    physics: {body: static, shapes: [{kind: box, half_extents: [50, 1, 50]}]}\n"
-	             "    components:\n"
-	             "      - {type: weight3d, props: {made-of: ice}}\n");
+	             floor);
 	living = lrg_living_component_new ();
 	lrg_entity3d_add_component (course.who, LRG_COMPONENT (living));
 	parts = lrg_substance_parts_ensure (G_OBJECT (course.world));
@@ -636,6 +632,22 @@ test_falls (void)
 	}
 	g_object_unref (living);
 	close_course (&course);
+}
+
+static void
+test_falls (void)
+{
+	fall_on ("  - name: Floor\n"
+	         "    transform: {location: [0, -1, 0]}\n"
+	         "    physics: {body: static, shapes: [{kind: box, half_extents: [50, 1, 50]}]}\n"
+	         "    components:\n"
+	         "      - {type: weight3d, props: {made-of: ice}}\n");
+	/* only the feet know that this one is slick; who falls keeps that for a moment */
+	fall_on ("  - name: Floor\n"
+	         "    transform: {location: [0, -1, 0]}\n"
+	         "    physics: {body: static, shapes: [{kind: box, half_extents: [50, 1, 50]}]}\n"
+	         "    components:\n"
+	         "      - {type: drive-surface3d, props: {friction: 0.12, wetness: 1}}\n");
 }
 
 static const gchar save_nodes[] =

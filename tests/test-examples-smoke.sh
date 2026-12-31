@@ -82,6 +82,7 @@ CASES=(
 	'crash-dummies|--self-test||examples'
 	'drag-race|--self-test||examples'
 	'offroad-run|--self-test||examples'
+	'hike|--self-test||examples'
 	'winch-out|--self-test||examples'
 	'convoy|--self-test||examples'
 	'tuning|--self-test||examples'

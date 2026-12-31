@@ -27,7 +27,7 @@
 #include "../ground/lrg-ground-weather.h"
 #include "../automotive/lrg-motor-vehicle-component.h"
 #include "../life/lrg-life-land-private.h"
-#include "../person/lrg-living-component.h"
+#include "../person/lrg-living-component-private.h"
 #include "../person/lrg-person-component-private.h"
 #include "../physics/lrg-dynamics.h"
 #include "../replay/lrg-sim-stateful.h"
@@ -49,6 +49,7 @@
 #define DOWN      (0.75)    /* and so far below them */
 #define ROOM      (293.15)  /* K, where nobody says how warm it is */
 #define SLOPE     (0.12f)   /* m over which land is taken to be flat: half a foot */
+#define SLICK      (1.5f)    /* s that the floor stays as slick for who fell; then they mind their feet: a guess */
 #define ICE_FROM  (0.6)     /* of a film of ice on the ground: from there it is ice */
 #define SETTLES   (0.12f)   /* s until the legs are those of the feet, or of the animation again */
 
@@ -814,6 +815,8 @@ fall (LrgWalkerComponent *self)
 	(void) lrg_stride_get_foot (self->stride, 0, &feet[0]);
 	(void) lrg_stride_get_foot (self->stride, 1, &feet[1]);
 	side = feet[0].slid > feet[1].slid ? 0u : 1u;
+	/* the floor holds them as badly as it held the foot */
+	_lrg_living_component_set_grip (LRG_LIVING_COMPONENT (living), feet[side].load > 0.0 ? (gfloat) CLAMP (feet[side].holds / feet[side].load, 0.02, 2.0) : 0.1f, SLICK);
 	/* it slides against the push of the ground: some kg of the leg at 1.5 m/s and more */
 	ahead = feet[side].push[0] > 0.0 ? -1.0 : 1.0;
 	{
