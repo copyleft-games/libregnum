@@ -901,13 +901,15 @@ test_jitter (void)
 	for (t = 0; t < 360; t++)
 	{
 		GPtrArray *news;
+		guint      needs;
 
 		if (t < 320)
 		{
 			camp_step (&host, t, TRUE);
 			news = lrg_air_net_take_things (host.net, MOST);
 			/* in order, as all that arrives does */
-			comes = MAX (comes, t + (guint) g_rand_int_range (random, 0, 6));
+			needs = t + (guint) g_rand_int_range (random, 0, 6);
+			comes = MAX (comes, needs);
 			if (news != NULL && way[comes] == NULL)
 				way[comes] = news;
 			else if (news != NULL)
@@ -922,6 +924,7 @@ test_jitter (void)
 		camp_step (&guest, t, FALSE);
 	}
 	g_test_message ("%u and %u shots, %u and %u steps, %u and %u jams, %u and %u cases", host.fired, guest.fired, host.steps, guest.steps, host.jams, guest.jams, host.thrown, guest.thrown);
+	g_assert_false (lrg_air_net_needs_things (guest.net));
 	g_assert_cmpuint (guest.fired, ==, host.fired);
 	g_assert_cmpuint (guest.steps, ==, host.steps);
 	g_assert_cmpuint (guest.jams, ==, host.jams);
@@ -1159,6 +1162,201 @@ test_strangers (void)
 	close_camp (&host);
 }
 
+/* ------------------------------------------------------------- a server ---- */
+
+#define RUNS 6.0
+
+/* where everybody is after step @t of the server: a runner who crosses at @far m, x = 6 s */
+static void
+note_all (LrgLagCompensator *lag,
+          gdouble            far,
+          guint              t)
+{
+	const LrgLagPose there = { { (gfloat) (RUNS * (gdouble) t / 60.0), 0.0f, (gfloat) -far }, { 0.0f, 0.0f, 0.0f, 1.0f } };
+	const LrgLagPose here = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 1.0f } };
+
+	g_assert_true (lrg_lag_compensator_record (lag, 7, (gdouble) t / 60.0, &there, 1, FALSE));
+	g_assert_true (lrg_lag_compensator_record (lag, 1, (gdouble) t / 60.0, &here, 1, FALSE));
+}
+
+/* a server that has run for @steps, with a runner and who shoots; the head is a ball */
+static LrgLagCompensator *
+make_server (gdouble far,
+             guint   steps)
+{
+	LrgLagCompensator *lag = lrg_lag_compensator_new (0.4);
+	const LrgLagShape  shapes[2] = {
+		{ LRG_LAG_SHAPE_CAPSULE, 0, 1, { 0.0f, 0.3f, 0.0f }, { 0.0f, 1.3f, 0.0f }, 0.22f },
+		{ LRG_LAG_SHAPE_SPHERE, 0, 2, { 0.0f, 1.62f, 0.0f }, { 0.0f, 0.0f, 0.0f }, 0.12f }
+	};
+	guint              t;
+
+	g_assert_true (lrg_lag_compensator_add_entity (lag, 7, shapes, 2, 1, NULL));
+	g_assert_true (lrg_lag_compensator_add_entity (lag, 1, shapes, 2, 1, NULL));
+	for (t = 0; t <= steps; t++)
+		note_all (lag, far, t);
+	return lag;
+}
+
+/* The bullet of a .308 out of the muzzle at 1.4 m, that looks at (@x, @y) at @far */
+static void
+begin_bullet (LrgTrajectory     *bullet,
+              LrgTrajectoryBody *body,
+              gdouble            x,
+              gdouble            y,
+              gdouble            far)
+{
+	const gdouble at[3] = { 0.0, 1.4, 0.0 };
+	const gdouble size = sqrt (x * x + (y - 1.4) * (y - 1.4) + far * far);
+	const gdouble velocity[3] = { 820.0 * x / size, 820.0 * (y - 1.4) / size, -820.0 * far / size };
+
+	memset (body, 0, sizeof *body);
+	body->mass = 0.0095;
+	body->diameter = 0.00782;
+	body->length = 0.029;
+	body->curve = LRG_DRAG_CURVE_G7;
+	body->coefficient = 0.2;
+	lrg_trajectory_init (bullet, body, at, velocity, 0.305);
+}
+
+/* Shoots after @steps of a server, by who sees the others @behind s late.  How long it flew, or -1. */
+static gdouble
+judge (LrgCollisionMesh *wall,
+       guint             steps,
+       gdouble           behind,
+       gdouble           x,
+       gdouble           y,
+       gdouble           far,
+       LrgLagFlight     *becomes,
+       LrgLagHit        *hit)
+{
+	g_autoptr(LrgLagCompensator) lag = make_server (far, steps);
+	LrgTrajectory     bullet;
+	LrgTrajectoryBody body;
+	LrgLagQuery       query;
+	guint             t;
+
+	lrg_lag_compensator_set_world (lag, wall);
+	begin_bullet (&bullet, &body, x, y, far);
+	memset (&query, 0, sizeof query);
+	query.now = (gdouble) steps / 60.0;
+	query.view_time = query.now - behind;
+	query.ignore = 1;
+	query.has_ignore = TRUE;
+	for (t = 0; t < 60; t++)
+	{
+		note_all (lag, far, steps + t + 1u);
+		query.now += 1.0 / 60.0;
+		query.view_time += 1.0 / 60.0;
+		*becomes = lrg_lag_compensator_fly (lag, &bullet, &body, NULL, &query, 1.0 / 60.0, hit);
+		if (*becomes != LRG_LAG_FLIGHT_FLIES)
+			return bullet.time;
+	}
+	return -1.0;
+}
+
+/* Who leads a runner rightly on their own screen hits, however late the server hears of it; the
+ * place is that of a slow and simple reckoning. */
+static void
+test_server (void)
+{
+	static const gdouble far[3] = { 25.0, 150.0, 300.0 }, behind[4] = { 0.0, 0.05, 0.15, 0.3 };
+	guint                i, k;
+
+	for (i = 0; i < 3; i++)
+	{
+		LrgTrajectory     slow;
+		LrgTrajectoryBody body;
+		LrgTrajectoryAir  air;
+		gdouble           flies, drops, aside;
+
+		/* how long it needs, how far it falls and drifts: to be aimed for */
+		lrg_trajectory_air_init (&air);
+		begin_bullet (&slow, &body, 0.0, 1.4, far[i]);
+		while (slow.position[2] > -far[i])
+			(void) lrg_trajectory_step (&slow, &body, &air, 1e-4);
+		flies = slow.time;
+		drops = 1.4 - slow.position[1];
+		aside = slow.position[0];
+		for (k = 0; k < 4; k++)
+		{
+			const gdouble seen = RUNS * (2.0 - behind[k]);
+			LrgLagFlight  becomes;
+			LrgLagHit     hit;
+			gdouble       took;
+
+			took = judge (NULL, 120, behind[k], seen + RUNS * flies - aside, 1.62 + drops, far[i], &becomes, &hit);
+			g_assert_cmpint (becomes, ==, LRG_LAG_FLIGHT_HIT);
+			g_assert_cmpuint (hit.entity, ==, 7);
+			g_assert_cmpuint (hit.tag, ==, 2);
+			/* aimed along x as well, the way is longer by a little */
+			g_assert_cmpfloat_with_epsilon (took, flies * sqrt (1.0 + (seen + RUNS * flies) * (seen + RUNS * flies) / (far[i] * far[i])), 0.03 * flies + 1e-3);
+			g_assert_cmpfloat_with_epsilon (hit.position[2], -far[i], 0.13);
+
+			/* aimed at where the runner is seen, it goes by behind them: 19 cm at 25 m already */
+			(void) judge (NULL, 120, behind[k], seen - aside, 1.62 + drops, far[i], &becomes, &hit);
+			g_assert_cmpint (becomes, ==, LRG_LAG_FLIGHT_FLIES);
+			/* and judged by where they are now, who shot rightly misses */
+			if (behind[k] > 0.1)
+			{
+				(void) judge (NULL, 120, 0.0, seen + RUNS * flies - aside, 1.62 + drops, far[i], &becomes, &hit);
+				g_assert_cmpint (becomes, ==, LRG_LAG_FLIGHT_FLIES);
+			}
+		}
+	}
+}
+
+/* A wall that is in the way, one behind them, and numbers that cannot be. */
+static void
+test_server_wall (void)
+{
+	guint i;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgCollisionMesh) wall = lrg_collision_mesh_new ();
+		const gfloat                z = i == 0 ? -30.0f : -50.0f;
+		const gfloat                vertices[18] = { -50.0f, -5.0f, z, 50.0f, -5.0f, z, 50.0f, 20.0f, z, -50.0f, -5.0f, z, 50.0f, 20.0f, z, -50.0f, 20.0f, z };
+		LrgLagFlight                becomes;
+		LrgLagHit                   hit;
+
+		g_assert_true (lrg_collision_mesh_set_triangles (wall, vertices, 18, NULL, NULL));
+		(void) judge (wall, 60, 0.1, RUNS * 0.95, 1.0, 40.0, &becomes, &hit);
+		g_assert_cmpint (becomes, ==, i == 0 ? LRG_LAG_FLIGHT_STOPPED : LRG_LAG_FLIGHT_HIT);
+		g_assert_cmpfloat_with_epsilon (hit.position[2], i == 0 ? -30.0 : -40.0, 0.3);
+		(void) judge (wall, 60, 0.1, -20.0, 1.0, 40.0, &becomes, &hit);
+		g_assert_cmpint (becomes, ==, LRG_LAG_FLIGHT_STOPPED);
+		g_assert_cmpfloat_with_epsilon (hit.position[2], z, 0.01);
+	}
+	{
+		static const gdouble         numbers[] = { NAN, INFINITY, -INFINITY, 1e300, -1.0 };
+		g_autoptr(LrgLagCompensator) lag = make_server (40.0, 60);
+		LrgTrajectory                bullet;
+		LrgTrajectoryBody            body;
+		LrgLagQuery                  query;
+
+		memset (&query, 0, sizeof query);
+		query.now = 0.9;
+		query.view_time = 0.8;
+		for (i = 0; i < G_N_ELEMENTS (numbers); i++)
+		{
+			begin_bullet (&bullet, &body, 0.0, 1.0, 40.0);
+			g_assert_cmpint (lrg_lag_compensator_fly (lag, &bullet, &body, NULL, &query, numbers[i], NULL), ==, LRG_LAG_FLIGHT_STOPPED);
+			if (!isfinite (numbers[i]))
+			{
+				LrgLagQuery other = query;
+
+				other.view_time = numbers[i];
+				g_assert_cmpint (lrg_lag_compensator_fly (lag, &bullet, &body, NULL, &other, 0.1, NULL), ==, LRG_LAG_FLIGHT_STOPPED);
+			}
+			if (numbers[i] == -1.0)
+				continue;
+			bullet.position[1] = numbers[i];
+			g_assert_cmpint (lrg_lag_compensator_fly (lag, &bullet, &body, NULL, &query, 0.1, NULL), !=, LRG_LAG_FLIGHT_HIT);
+		}
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1175,5 +1373,7 @@ main (int   argc,
 	g_test_add_func ("/boots-net/net/hostile", test_hostile);
 	g_test_add_func ("/boots-net/net/off", test_off);
 	g_test_add_func ("/boots-net/net/strangers", test_strangers);
+	g_test_add_func ("/boots-net/server/flight", test_server);
+	g_test_add_func ("/boots-net/server/wall", test_server_wall);
 	return g_test_run ();
 }
