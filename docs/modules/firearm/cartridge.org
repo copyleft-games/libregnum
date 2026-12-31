@@ -158,7 +158,7 @@ parts:
 | recoil | the bullet, half its speed for the gas, and the thrust of what streams out after it | momentum; the 0.9 in the last is a guess |
 | grip | rises over half a bore and falls over the next: that is why weak ones stick just inside | a guess in its shape |
 
-Beside published numbers, none of them fitted: recoil of .45 ACP 4.3 N s, of 7.62x51 12.8 N s; a third of the energy of 7.62x51 is heat of barrel and gas in the case. *A 14.5 inch carbine comes out 3 to 5 % too slow.*
+Beside published numbers, none of them fitted: recoil of .45 ACP 4.3 N s, of 7.62x51 12.8 N s; a third of the energy of 7.62x51 is heat of barrel and gas in the case. *A 14.5 inch carbine comes out 3 to 5 % too slow, a 9 mm out of 40 cm some 5 % too fast.*
 
 ** Limits
 :PROPERTIES:

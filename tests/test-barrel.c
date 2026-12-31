@@ -64,6 +64,15 @@ test_heat (void)
 	fire (cartridge, &heat, 120, 4.0);
 	g_test_message ("150 rounds: %.0f °C, a cartridge goes off after %.1f s", heat.kelvin[5] - 273.15, lrg_barrel_heat_get_cook_off (&heat));
 	g_assert_cmpfloat (lrg_barrel_heat_get_cook_off (&heat), <, 30.0);
+	{
+		LrgBarrelHeat glows = heat;
+
+		/* the case has to get warm, however hot it is */
+		glows.kelvin[2] = 1000.0;
+		g_assert_cmpfloat_with_epsilon (lrg_barrel_heat_get_cook_off (&glows), 1.5, 0.01);
+		glows.kelvin[2] = 503.0;
+		g_assert_cmpfloat_with_epsilon (lrg_barrel_heat_get_cook_off (&glows), 10.0, 1e-6);
+	}
 	g_assert_cmpfloat (lrg_barrel_heat_get_spread (&heat, &carbine), >, 1.3 * cold);
 	g_assert_cmpfloat (lrg_barrel_heat_get_bend (&heat, &carbine), >, 0.0);
 	/* air, wind and water */

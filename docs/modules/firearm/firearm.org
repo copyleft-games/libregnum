@@ -67,6 +67,7 @@ pull (LrgWorld3D *world,
 | =systems= | =unsaid= | =simple=, =standard= or =full=: [[file:systems.org::#firearm-systems-presets][a list of systems]], whatever the level says |
 | =cartridge= | | another [[file:cartridge.org::#firearm-cartridge-files][cartridge]] than its file says, such as =45-acp-jhp=; one that does not fit gives a warning and is left out |
 | =suppressor= | 0 | dB that a tube on the muzzle takes, 0 to 50; 0 for none |
+| =apart= | to read | how far it is [[#firearm-file-clean][taken apart]], 0 to 1 |
 | =rounds=, =jam= | to read | cartridges in it, and what is wrong |
 
 | Signal | When |
@@ -158,6 +159,21 @@ parts:
 
 A part that is not in the model is left out. The muzzle points along -Z.
 
+** Taking it apart
+:PROPERTIES:
+:CUSTOM_ID: firearm-file-clean
+:END:
+A gun that is dirty enough does not go again whatever hands do to it. =lrg_firearm_component_clean (gun, 20.0)= takes it apart, cleans and oils it, and puts it together, here in 20 s. Meanwhile it does not fire, =apart= goes from 0 to 1 and back, and each part of the model with a =strip= lies beside its place:
+
+#+begin_src yaml
+parts:
+  - {node: Magazine, motion: magazine, move: [0, -0.16, 0.052], strip: [0, -0.15, 0.045], step: 1}
+  - {node: Slide, motion: slide, move: [0, 0, 0.052], strip: [0, 0.045, -0.20], step: 2}
+  - {node: RecoilSpring, strip: [0, -0.045, -0.16], step: 2}
+#+end_src
+
+=strip= is in metres from its place, =step= (1 to 16) the order; those of the same step go together. A part needs no =motion= for it. Then the chamber is empty, its cartridges are in the magazine, and =handled= comes. Heat and wear of the barrel stay. It looks right on a bench: whoever holds a gun keeps their hands where they were.
+
 ** When something is wrong
 :PROPERTIES:
 :CUSTOM_ID: firearm-file-trouble
@@ -165,6 +181,7 @@ A part that is not in the model is left out. The muzzle points along -Z.
 - /there is no firearm "x"/: folders of =LRG_FIREARM_PATH=, then =data/firearms= beside the program and of the installation are looked in.
 - An error names the key: =/action/travel=. Nothing of a file with an error is used.
 - It fires once and stops: let the trigger go, or it is jammed: read =jam=.
+- It jams again after each clearing: it is too dirty for hands. [[#firearm-file-clean][Take it apart]].
 
 ** More functions
 :PROPERTIES:
@@ -181,4 +198,5 @@ A part that is not in the model is left out. The muzzle points along -Z.
 | =lrg_firearm_get_motion()= | how far a =motion= is, 0 to 1, or turns of a drum |
 | =lrg_firearm_component_new()= | a component; =lrg_firearm_component_get_firearm()= and =lrg_firearm_component_get_action()= are the kind of gun and the action of this one |
 | =lrg_firearm_component_get_heat()= | =lrg_firearm_component_get_dirt()=, =lrg_firearm_component_set_dirt()=: how it is now |
+| =lrg_firearm_component_clean()= | [[#firearm-file-clean][takes it apart]]; =FALSE= while it already is |
 | =lrg_firearm_component_get_n_flying()= | how many bullets are in the air |

@@ -338,8 +338,11 @@ test_heat (void)
 	for (i = 0; i < LRG_BARREL_LAYERS; i++)
 		heat.kelvin[i] = 640.0;
 	lrg_firearm_component_set_heat (range.gun, &heat);
-	wait (&range, 0.5);
-	g_assert_cmpuint (range.fired, >=, 2);
+	/* the case has to get warm first, for a second and a half */
+	wait (&range, 1.2);
+	g_assert_cmpuint (range.fired, ==, 1);
+	wait (&range, 0.8);
+	g_assert_cmpuint (range.fired, ==, 2);
 	shut_range (&range);
 	open_range (&range, "", "firearm: pistol-1911", 20.0);
 	pull (&range);
@@ -705,6 +708,63 @@ test_clean (void)
 	}
 }
 
+/* What the guide says, word for word: its gun and its level shoot a whole magazine. */
+static void
+test_guide (void)
+{
+	g_autofree gchar             *text = NULL;
+	g_autofree gchar             *folder = g_dir_make_tmp ("lrg-guide-XXXXXX", NULL);
+	g_autofree gchar             *below = g_build_filename (folder, "firearms", NULL);
+	g_autofree gchar             *file = g_build_filename (below, "carbine.firearm.yaml", NULL);
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(LrgLevel)           level = NULL;
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(GError)             error = NULL;
+	g_auto(GStrv)                 blocks = NULL;
+	g_autofree gchar             *whole = NULL;
+	LrgFirearmComponent          *gun;
+	Range                         range;
+	guint                         i;
+
+	g_assert_true (g_file_get_contents ("../docs/guides/build-a-firearm.org", &text, NULL, &error));
+	g_assert_no_error (error);
+	blocks = g_strsplit (text, "#+begin_src yaml\n", 3);
+	g_assert_cmpuint (g_strv_length (blocks), ==, 3);
+	for (i = 1; i < 3u; i++)
+		*strstr (blocks[i], "#+end_src") = '\0';
+	g_assert_cmpint (g_mkdir (below, 0700), ==, 0);
+	g_assert_true (g_file_set_contents (file, blocks[1], -1, &error));
+	/* a level names files from its project, a test from where it runs */
+	whole = g_strdup (blocks[2]);
+	{
+		g_auto(GStrv) parts = g_strsplit (whole, "firearms/carbine.firearm.yaml", 2);
+
+		g_assert_nonnull (parts[1]);
+		g_free (whole);
+		whole = g_strconcat (parts[0], file, parts[1], NULL);
+	}
+	level = lrg_level_serializer_load_from_data (serializer, whole, -1, &error);
+	g_assert_no_error (error);
+	(void) lrg_world3d_ensure_physics (world);
+	g_assert_true (lrg_level_instantiate_3d (level, world, NULL, &error));
+	g_assert_no_error (error);
+	gun = LRG_FIREARM_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Carbine"), LRG_TYPE_FIREARM_COMPONENT));
+	memset (&range, 0, sizeof range);
+	g_signal_connect (gun, "fired", G_CALLBACK (on_fired), &range);
+	g_signal_connect (gun, "jammed", G_CALLBACK (on_jammed), &range);
+	for (i = 0; i < 20u * 20u; i++)
+	{
+		lrg_firearm_component_set_trigger (gun, i % 20u >= 10u);
+		lrg_world3d_step (world, DT);
+	}
+	g_test_message ("%u shots, %u jams, %.0f m/s", range.fired, range.jammed, range.speed);
+	g_assert_cmpuint (range.fired, ==, 20);
+	g_assert_cmpuint (range.jammed, ==, 0);
+	g_assert_cmpint (g_remove (file), ==, 0);
+	g_assert_cmpint (g_rmdir (below), ==, 0);
+	g_assert_cmpint (g_rmdir (folder), ==, 0);
+}
+
 /* A gun that was saved with a bullet in the air and half way through its cycle goes on as if
  * nothing had been, and what is damaged changes nothing. */
 static void
@@ -925,6 +985,9 @@ test_files (void)
 	now.hand_part = 0.25;
 	g_assert_cmpfloat_with_epsilon (lrg_firearm_get_motion (gun, LRG_FIREARM_MOTION_SLIDE, &now), 0.5, 1e-6);
 	g_assert_cmpfloat_with_epsilon (lrg_firearm_get_motion (gun, LRG_FIREARM_MOTION_MAGAZINE, &now), 0.25, 1e-6);
+	g_assert_null (lrg_firearm_new_from_file ("/no/such.firearm.yaml", &error));
+	g_assert_nonnull (error);
+	g_clear_error (&error);
 	none = lrg_firearm_find ("no-such-gun", &error);
 	g_assert_null (none);
 	g_assert_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE);
@@ -977,6 +1040,7 @@ main (int   argc,
 	g_test_add_func ("/firearm/suppressor", test_suppressor);
 	g_test_add_func ("/firearm/shines", test_shines);
 	g_test_add_func ("/firearm/clean", test_clean);
+	g_test_add_func ("/firearm/guide", test_guide);
 	g_test_add_func ("/firearm/save", test_save);
 	g_test_add_func ("/firearm/shooter", test_shooter);
 	return g_test_run ();

@@ -87,7 +87,7 @@ A rifle with a gas action begins to fail after some 1000 rounds without cleaning
 :CUSTOM_ID: firearm-barrel-laws
 :END:
 - Heat goes through rings of steel by conduction, and away by still air, wind (Hilpert) and rays. The ends and the steel round the chamber are not in it, so a real one is a little cooler.
-- Cook-off: 10 s at 230 °C, some minutes at 180; an estimate after army tests.
+- Cook-off: 10 s at 230 °C, some minutes at 180; an estimate after army tests. Never less than 1.5 s, for the case has to get warm first; estimated from its heat capacity and the area that touches.
 - Spread, bend, wear and all that dirt does are guesses, set to when guns are known to fail.
 
 ** More functions

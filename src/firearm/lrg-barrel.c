@@ -161,11 +161,12 @@ lrg_barrel_heat_get_cook_off (const LrgBarrelHeat *self)
 	g_return_val_if_fail (self != NULL, 0.0);
 
 	/* what the powder goes off after is the shorter the hotter it lies: 10 s at 230 °C, some
-	 * minutes at 180 */
+	 * minutes at 180.  However hot it is, brass and powder have to get warm first: 6 g of
+	 * brass on 13 cm² at some 2000 W/(m² K) take about a second for it */
 	hot = self->kelvin[2];
 	if (hot < 423.0)
 		return G_MAXDOUBLE;
-	return 10.0 * lrg_det_exp ((503.0 - hot) / 15.0);
+	return 1.5 + 8.5 * lrg_det_exp ((503.0 - hot) / 15.0);
 }
 
 /* ==========================================================================

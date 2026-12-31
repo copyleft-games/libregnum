@@ -1,0 +1,167 @@
+#+title: A shooting range
+#+description: Somebody with a gun, a wall, wind, a gun that gets hot and dirty, and what of it to leave out
+#+authors: Zach Podbielniak
+#+categories: libregnum guides firearm
+#+created: 2026-12-31T08:00:00-05:00
+#+updated: 2026-12-31T08:00:00-05:00
+#+version: 0.52
+
+* A shooting range
+:PROPERTIES:
+:CUSTOM_ID: guide-range
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > A shooting range
+#+end_quote
+
+Somebody stands at one end and shoots at a wall at the other. The examples [[file:../examples/brass.org][Seven Guns at Work]] and [[file:../examples/dirty-gun.org][Five Jams and a Hot Barrel]] are built like this.
+
+** 1. The level
+:PROPERTIES:
+:CUSTOM_ID: guide-range-level
+:END:
+#+begin_src yaml
+type: level
+name: range
+materials: {trajectory: true, handling: true}
+nodes:
+  - name: Air                                     # shots, cases and echoes are heard
+    transform: {location: [12, 5, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 60, size-y: 14, size-z: 30, cell: 1}}
+  - name: Floor
+    transform: {location: [0, -0.5, 0]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [60, 0.5, 30]}]}
+  - name: Wall
+    transform: {location: [25.5, 2, 0]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.5, 2, 8]}]}
+  - name: Target
+    transform: {location: [24.9, 1.45, 0]}
+  - name: Sam
+    components:
+      - {type: person3d, props: {person-path: people/sam.person.yaml}}
+      - {type: shooter3d, props: {gun: Pistol, target: Target, stance: standing, skill: 0.6}}
+  - name: Pistol
+    prefab: {source: firearms/pistol-1911.rprefab, storage: reference}
+#+end_src
+
+** 2. Shoot, and see where it went
+:PROPERTIES:
+:CUSTOM_ID: guide-range-shoot
+:END:
+The muzzle tells of each blow, also of splinters: the first one after a shot is the bullet.
+
+#+begin_src c
+typedef struct
+{
+	gboolean flies;
+	guint    n;
+	gfloat   at[10][3];
+} Group;
+
+static void
+on_fired (LrgFirearmComponent *gun,
+          gdouble              speed,
+          gdouble              time,
+          Group               *group)
+{
+	group->flies = TRUE;
+}
+
+static void
+on_hit (LrgAirGunComponent *muzzle,
+        const LrgImpact    *blow,
+        const gfloat       *at,
+        const gfloat       *normal,
+        guint               body,
+        gdouble             time,
+        Group              *group)
+{
+	if (!group->flies || group->n >= G_N_ELEMENTS (group->at))
+		return;
+	group->flies = FALSE;
+	memcpy (group->at[group->n++], at, 3 * sizeof (gfloat));
+}
+
+static void
+watch (LrgFirearmComponent *gun,
+       LrgAirGunComponent  *muzzle,
+       Group               *group)
+{
+	g_signal_connect (gun, "fired", G_CALLBACK (on_fired), group);
+	g_signal_connect (muzzle, "hit", G_CALLBACK (on_hit), group);
+}
+#+end_src
+
+| Why groups are wide | What does it |
+|---------------------+--------------|
+| the barrel itself | =spread= of the [[file:../modules/firearm/firearm.org::#firearm-file-keys][gun]] |
+| the hands | =stance=, =skill=, =holds-breath= of the [[file:../modules/firearm/shooter.org][shooter]], with =handling= |
+| wind and distance | =trajectory= |
+| heat and wear | =barrel-heat= |
+
+** 3. Choose what counts
+:PROPERTIES:
+:CUSTOM_ID: guide-range-systems
+:END:
+| Your game | =systems= |
+|-----------+-----------|
+| arcade: it hits where you look | =simple= |
+| most shooters | =standard=: bullets fall, guns kick |
+| a simulation | =full=: they get hot, dirty and jam as well |
+
+=systems= stands at a =firearm3d= and a =shooter3d=; for all of a level name the [[file:../modules/firearm/systems.org][switches]] in =materials:=.
+
+** 4. Trouble on purpose
+:PROPERTIES:
+:CUSTOM_ID: guide-range-trouble
+:END:
+With =fouling= a gun gets dirty as it is used. A game can help:
+
+#+begin_src c
+/* it fell into the dunes */
+static void
+drop_into_sand (LrgFirearmComponent *gun)
+{
+	LrgFirearmDirt dirt;
+
+	lrg_firearm_component_get_dirt (gun, &dirt);
+	dirt.sand += 0.001;                 /* a gram stops a rifle */
+	dirt.oil = 0.5;
+	lrg_firearm_component_set_dirt (gun, &dirt);
+}
+
+/* a bench, and time */
+static void
+care_for (LrgFirearmComponent *gun)
+{
+	lrg_firearm_component_clean (gun, 20.0);
+}
+
+/* the second cartridge from now is a weak one: a case will stand in the port */
+static void
+load_badly (LrgFirearmComponent *gun)
+{
+	const gdouble strengths[] = { 0.35, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 };
+
+	lrg_action_load (lrg_firearm_component_get_action (gun), strengths, G_N_ELEMENTS (strengths));
+}
+#+end_src
+
+Hands clear jams by themselves while the trigger is let go. With =hands: false= your player does it: ask =lrg_action_get_remedy()= and call =lrg_action_do()=.
+
+** 5. Other cartridges
+:PROPERTIES:
+:CUSTOM_ID: guide-range-loads
+:END:
+=cartridge: 45-acp-jhp= at the =firearm3d= loads the pistol with hollow points, =cartridge: 5-56x45-tracer= a rifle with tracers that are seen in flight. =suppressor: 30= puts a tube before the muzzle.
+
+** When it does not work
+:PROPERTIES:
+:CUSTOM_ID: guide-range-help
+:END:
+- Nothing is heard: no =air-sound3d=, or the shooter is outside of its box.
+- It clicks once and does nothing more: it is jammed; read =jam=, or leave =hands= on.
+- Somebody holds nothing: =gun= is the *name of the entity*, not of the kind of gun.
+- Bullets go through the wall: that is what thin walls are like. See [[file:../modules/substance/index.org][materials]].
+- It takes long to start: the meshes of the guns are made the first time, and are kept.

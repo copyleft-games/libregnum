@@ -231,6 +231,23 @@ test_wear (void)
 	g_assert_cmpint (look (self).jam, ==, LRG_ACTION_JAM_NO_FIRE);
 }
 
+/* A chamber that is too hot fires what is in it, with no finger, and nothing when it is empty. */
+static void
+test_cook_off (void)
+{
+	g_autoptr(LrgAction) self = make (LRG_ACTION_KIND_RECOIL, LRG_CARTRIDGE_KIND_45_ACP);
+
+	lrg_action_cook_off (self);
+	g_assert_cmpint (wait (self, 0.2) & LRG_ACTION_EVENT_FIRED, ==, 0);
+	use_hand (self, LRG_ACTION_HAND_RACK);
+	g_assert_cmpint (wait (self, 0.2) & LRG_ACTION_EVENT_FIRED, ==, 0);
+	lrg_action_cook_off (self);
+	g_assert_true (wait (self, 0.2) & LRG_ACTION_EVENT_FIRED);
+	/* once, and the next one lies ready */
+	g_assert_cmpint (wait (self, 0.2) & LRG_ACTION_EVENT_FIRED, ==, 0);
+	g_assert_true (look (self).loaded);
+}
+
 /* Bolt and pump wait for a hand, the drum for a finger. */
 static void
 test_by_hand (void)
@@ -425,6 +442,7 @@ main (int   argc,
 	g_test_add_func ("/action/pistol", test_pistol);
 	g_test_add_func ("/action/jams", test_jams);
 	g_test_add_func ("/action/wear", test_wear);
+	g_test_add_func ("/action/cook-off", test_cook_off);
 	g_test_add_func ("/action/by-hand", test_by_hand);
 	g_test_add_func ("/action/automatic", test_automatic);
 	g_test_add_func ("/action/state", test_state);
