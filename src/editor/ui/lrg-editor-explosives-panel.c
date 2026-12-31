@@ -175,13 +175,14 @@ metres_of (gdouble metres)
 static gchar *
 span_of (gdouble seconds)
 {
-	return seconds < 90.0 ? g_strdup_printf ("%.0f s", seconds) : seconds < 5400.0 ? g_strdup_printf ("%.0f min", seconds / 60.0) : g_strdup_printf ("%.0f h", seconds / 3600.0);
+	return seconds < 90.0 ? g_strdup_printf ("%.0f s", seconds) : seconds < 600.0 ? g_strdup_printf ("%.1f min", seconds / 60.0)
+	       : seconds < 5400.0 ? g_strdup_printf ("%.0f min", seconds / 60.0) : g_strdup_printf ("%.0f h", seconds / 3600.0);
 }
 
 static gchar *
 pressure_of (gdouble kilopascals)
 {
-	return kilopascals >= 1000.0 ? g_strdup_printf ("%.3g MPa", 1e-3 * kilopascals) : g_strdup_printf ("%.2g kPa", kilopascals);
+	return kilopascals >= 1000.0 ? g_strdup_printf ("%.3g MPa", 1e-3 * kilopascals) : g_strdup_printf ("%.3g kPa", kilopascals);
 }
 
 /* ==========================================================================
@@ -452,7 +453,13 @@ study (LrgEditorExplosivesPanel *self,
 	else
 		g_string_append (out, "Nothing comes of it: it has no charge and gives no smoke");
 	if (thing.kind == EDITOR_BLAST_GRENADE)
-		g_string_append_printf (out, "\nIts fuse burns for %.1f s", thing.fuse);
+	{
+		/* in the first line: the table needs the room */
+		const gchar      *end = strchr (out->str, '\n');
+		g_autofree gchar *fuse = g_strdup_printf (". Its fuse burns for %.1f s", thing.fuse);
+
+		g_string_insert (out, end != NULL ? (gssize) (end - out->str) : -1, fuse);
+	}
 	self->facts = g_string_free (g_steal_pointer (&out), FALSE);
 }
 
@@ -785,13 +792,15 @@ paint_chart (LrgCustomWidget *widget,
 		const gfloat      down = plot.top + 2.0f + (gfloat) i * (fs + 3.0f);
 		g_autofree gchar *far = metres_of (self->marks[i].at);
 		g_autofree gchar *text = g_strdup_printf ("%s %s", self->marks[i].name, far);
-		gfloat            w = 0.0f, h = 0.0f;
+		gfloat            w = 0.0f, h = 0.0f, after;
 
 		lrg_paint_list_line (list, at, plot.top, at, plot.top + plot.high, 1.5f, warns);
 		if (down + fs > plot.top + plot.high)
 			continue;
 		lrg_paint_measure_text (font, text, fs, 0.0f, &w, &h);
-		lrg_paint_list_text (list, font, text, at + 4.0f + w > x + width ? at - w - 4.0f : at + 4.0f, down, fs, 0.0f, lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT));
+		/* on its left where the next line would go through the words */
+		after = i + 1u < self->n_marks ? place_x (&plot, self->marks[i + 1u].at) : x + width;
+		lrg_paint_list_text (list, font, text, at + 4.0f + w > after && at - w - 4.0f > plot.left ? at - w - 4.0f : at + 4.0f, down, fs, 0.0f, lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT));
 	}
 	for (i = 1; i < POINTS; i++)
 		if (isfinite (self->ys[i - 1u]) && isfinite (self->ys[i]))
@@ -1106,7 +1115,7 @@ static void
 lrg_editor_explosives_panel_init (LrgEditorExplosivesPanel *self)
 {
 	static const gchar *const  titles[COLUMNS] = { "Thing", "What", "Strength", "Windows", "Eardrums", "Went off" };
-	static const gfloat        widths[COLUMNS] = { 100.0f, 128.0f, 104.0f, 78.0f, 80.0f, 76.0f };
+	static const gfloat        widths[COLUMNS] = { 80.0f, 108.0f, 90.0f, 80.0f, 82.0f, 76.0f };
 	static const gchar *const  views[N_VIEWS] = { "Things", "Events", "Problems" };
 	static const gchar *const  view_names[N_VIEWS] = { "blast-view-things", "blast-view-events", "blast-view-problems" };
 	const LrgCustomWidgetFuncs funcs = { .paint = paint_chart };
@@ -1150,7 +1159,7 @@ lrg_editor_explosives_panel_init (LrgEditorExplosivesPanel *self)
 		lrg_table_add_column (self->list, titles[i], cell, GUINT_TO_POINTER (i), NULL, widths[i],
 		                      i == 0 ? LRG_TABLE_COLUMN_RESIZABLE | LRG_TABLE_COLUMN_EXPAND : LRG_TABLE_COLUMN_RESIZABLE);
 	self->words = new_table (self, "blast-words", self->lines);
-	lrg_table_add_column (self->words, "Time", cell, GUINT_TO_POINTER (0u), NULL, 104.0f, LRG_TABLE_COLUMN_RESIZABLE);
+	lrg_table_add_column (self->words, "Time", cell, GUINT_TO_POINTER (0u), NULL, 118.0f, LRG_TABLE_COLUMN_RESIZABLE);
 	lrg_table_add_column (self->words, "What happens", cell, GUINT_TO_POINTER (1u), NULL, 200.0f, LRG_TABLE_COLUMN_RESIZABLE | LRG_TABLE_COLUMN_EXPAND);
 	lrg_widget_set_visible (LRG_WIDGET (self->words), FALSE);
 	self->chart = LRG_WIDGET (lrg_custom_widget_new ());
