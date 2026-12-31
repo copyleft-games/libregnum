@@ -38,20 +38,22 @@ shape:
                     - {type: plane, normal: [0, -0.4472, 0.8944], offset: -82.2873}
                     - {type: plane, normal: [0, 1, 0], offset: 24}
                 - {type: box, size: [120, 4, 14], round: 0.8, location: [0, 14.4, -87], rotation: [0.35, 0, 0]}
-        - {type: cylinder, radius: 4.4, height: 86, location: [0, 29, -132], rotation: [1.5708, 0, 0]}
-        - type: union
-          location: [0, 29, 0]
+        - type: subtract
           children:
-            - type: twist
-              axis: z
-              angle: 0.025133
+            - {type: cylinder, radius: 4.55, height: 86, location: [0, 29, -132], rotation: [1.5708, 0, 0]}
+            - type: union
+              location: [0, 29, 0]
               children:
-                - {type: cylinder, radius: 0.95, height: 86, location: [3.8, 0, -133], rotation: [1.5708, 0, 0]}
-                - {type: cylinder, radius: 0.95, height: 86, location: [1.9, 3.2909, -133], rotation: [1.5708, 0, 0]}
-                - {type: cylinder, radius: 0.95, height: 86, location: [-1.9, 3.2909, -133], rotation: [1.5708, 0, 0]}
-                - {type: cylinder, radius: 0.95, height: 86, location: [-3.8, 0, -133], rotation: [1.5708, 0, 0]}
-                - {type: cylinder, radius: 0.95, height: 86, location: [-1.9, -3.2909, -133], rotation: [1.5708, 0, 0]}
-                - {type: cylinder, radius: 0.95, height: 86, location: [1.9, -3.2909, -133], rotation: [1.5708, 0, 0]}
+                - type: twist
+                  axis: z
+                  angle: 0.025133
+                  children:
+                    - {type: cylinder, radius: 0.75, height: 88, location: [4.75, 0, -132], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 0.75, height: 88, location: [2.375, 4.1136, -132], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 0.75, height: 88, location: [-2.375, 4.1136, -132], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 0.75, height: 88, location: [-4.75, 0, -132], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 0.75, height: 88, location: [-2.375, -4.1136, -132], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 0.75, height: 88, location: [2.375, -4.1136, -132], rotation: [1.5708, 0, 0]}
         - {type: cylinder, radius: 4.95, height: 20.2, location: [0, 29, -81.1], rotation: [1.5708, 0, 0]}
         - {type: cone, radius: 5.9, radius2: 4.4, height: 1.5, location: [0, 29, -173.85], rotation: [1.5708, 0, 0]}
         - {type: cylinder, radius: 5.3, height: 18, location: [0, 23, -71], rotation: [2.2208, 0, 0]}

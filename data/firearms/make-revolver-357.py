@@ -89,8 +89,8 @@ class Revolver357(object):
 	trigger: Point = (4.0, -46.0)
 	lean: float = math.radians(31)  # of the grip
 	grip: Vector = (0.0, -46.0, 6.0)        # its middle
-	back: tuple[Point, Point, Point] = ((0.6, -4.0), (28.0, -42.0), (52.0, -86.0))
-	fore: tuple[Point, Point, Point] = ((-36.5, -8.0), (-20.5, -45.0), (5.0, -90.0))
+	back: tuple[Point, Point, Point] = ((0.6, -4.0), (30.5, -42.0), (57.5, -86.0))
+	fore: tuple[Point, Point, Point] = ((-36.5, -8.0), (-19.5, -45.0), (8.0, -90.0))
 	screws: tuple[Point, ...] = ((0.6, -66.5), (0.8, -51.0), (9.5, -20.5))      # (y, z) on the right side
 
 	def __init__(self, gun: Any) -> None:
@@ -119,9 +119,9 @@ class Revolver357(object):
 		lands: list[Shape] = []
 		for i in range(6):
 			angle: float = 2 * math.pi * i / 6
-			lands.append(rod("z", 0.95, m - 2, self.drum[0] - 9, at=(3.85 * math.cos(angle), 3.85 * math.sin(angle))))
+			lands.append(rod("z", 0.75, m - 2, 0, at=(4.75 * math.cos(angle), 4.75 * math.sin(angle))))
 		rifling: Shape = union(twist(-2 * math.pi / 476, *lands), loc=(0, b, 0))
-		return cut(solid, *lines, rod("z", 4.4, m - 1, 0, at=(0, b)), rifling, funnel(6.2, 4.4, m - 0.5, m + 0.9, at=(0, b)),
+		return cut(solid, *lines, cut(rod("z", 4.55, m - 1, 0, at=(0, b)), rifling), funnel(6.2, 4.4, m - 0.5, m + 0.9, at=(0, b)),
 		           funnel(4.4, 5.6, self.drum[0] - 9, self.drum[0], at=(0, b)),
 		           # bed of the ejector rod, open to the left where the drum swings to
 		           rod("z", 3.9, -113.0, 0, at=(0, a), round_=0.5), block((-WIDE, 0), (a - 3.9, a + 3.9), (-113.0, 0), 0.5))
@@ -161,7 +161,7 @@ class Revolver357(object):
 
 	def tang(self, less: float = 0.0) -> Shape:
 		"""The steel inside the grip."""
-		slab: Shape = block((-6.4 + less, 6.4 - less), (-78.0 + less, 8.0), (-60, 90))
+		slab: Shape = block((-6.4 + less, 6.4 - less), (-75.6 + less, 8.0), (-60, 90))
 		return both(slab, disc(*self.back, more=-less), plane(0, -0.55, -1, 0.55 * 8.0 + 22.0 - 1.15 * less), smooth=1.3 if less == 0.0 else 0.0)
 
 	def frame(self, inside: bool) -> Shape:
@@ -242,7 +242,7 @@ class Revolver357(object):
 			holes.append(self.turned(capsule((0, 23.0, z0 - 20), (0, 23.0, z0 + 20.5), 6.6), turn + math.pi / 6))
 			# notches that the stop catches
 			holes.append(self.turned(union(block((-1.7, 1.7), (18.0, 25), (z1 - 11.5, z1 - 5.5), 0.3),
-			                               make("box", size=[5.4, 2.0, 4.6], loc=(3.6, 20.4, z1 - 8.5), rot=(0, 0, -0.32), round=0.3)), turn + 0.12))
+			                               make("box", size=[7.0, 2.0, 4.6], loc=(3.0, 19.75, z1 - 8.5), rot=(0, 0, -0.26), round=0.3)), turn + 0.12))
 			# teeth of the star
 			holes.append(self.turned(make("box", size=[1.6, 4.4, 3.0], loc=(1.3, 5.6, z1 + 1.55), rot=(0, 0.35, 0)), turn + math.pi / 6))
 		return cut(union(body, star), *holes)
@@ -297,10 +297,10 @@ class Revolver357(object):
 		leaf: list[Shape] = []
 		for (z0, y0), (z1, y1) in zip(points, points[1:]):
 			length: float = math.hypot(z1 - z0, y1 - y0)
-			leaf.append(make("box", size=[7.0, length + 1.6, 1.5], loc=(0, (y0 + y1) / 2, (z0 + z1) / 2), rot=(math.atan2(z1 - z0, y1 - y0), 0, 0), round=0.3))
+			leaf.append(make("box", size=[7.0, length + 0.4, 1.4], loc=(0, (y0 + y1) / 2, (z0 + z1) / 2), rot=(math.atan2(z1 - z0, y1 - y0), 0, 0), round=0.3))
 		stirrup: Shape = capsule((0, 9.0, -5.6), (0, 14.5, -8.4), 1.0)
 		strain: Shape = union(capsule((0, -59.0, 4.0), (0, -56.6, 8.6), 1.7), capsule((0, -60.6, 1.2), (0, -59.0, 4.0), 2.4))
-		return union(union(*leaf, smooth=0.8), stirrup, strain)
+		return union(union(*leaf, smooth=0.15), stirrup, strain)
 
 	# grip
 

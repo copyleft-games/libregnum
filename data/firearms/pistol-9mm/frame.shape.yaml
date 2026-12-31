@@ -168,13 +168,14 @@ shape:
           rotation: [-0.3491, 0, 0]
           children:
             - type: intersect
-              smooth: 0.5
+              smooth: 4
               children:
-                - {type: box, size: [23.6, 16, 44.8], location: [0, -80, 1]}
-                - {type: plane, normal: [0, -1, 0], offset: 84}
-                - {type: plane, normal: [0, 0.124, -0.9923], offset: 6.8467}
-                - {type: plane, normal: [0, 1, 0], offset: -76}
-                - {type: plane, normal: [0, 0.3511, 0.9363], offset: -11.3296}
+                - type: intersect
+                  smooth: 8
+                  children:
+                    - {type: box, size: [24.2, 16.8, 120], location: [0, -86.6, 0]}
+                    - {type: plane, normal: [0, 0, -1], offset: 17.4}
+                - {type: plane, normal: [0, 0, 1], offset: 17.4}
         - {type: box, size: [9, 11, 25], round: 0.5, location: [0, 2.5, -74.5]}
         - {type: mirror, axis: x, children: [{type: cylinder, radius: 5, height: 49, location: [35.5, -8.0538, -55.3615], rotation: [0, 0, 1.5708]}]}
         - {type: cylinder, radius: 4.1, height: 120, location: [0, -8.0538, -55.3615], rotation: [0, 0, 1.5708]}

@@ -228,9 +228,9 @@ class Pistol9mm(object):
 		lands: list[Shape] = []
 		for i in range(6):
 			angle: float = 2 * math.pi * i / 6
-			lands.append(rod("z", 0.95, m - 2, e - 18, at=(3.8 * math.cos(angle), 3.8 * math.sin(angle))))
+			lands.append(rod("z", 0.75, m - 2, e - 16, at=(4.75 * math.cos(angle), 4.75 * math.sin(angle))))
 		rifling: Shape = union(twist(2 * math.pi / 250, *lands), loc=(0, b, 0))
-		return cut(union(tube, hood, round_, foot), rod("z", 4.4, m - 1, e - 17, at=(0, b)), rifling, rod("z", 4.95, e - 19.2, e + 1, at=(0, b)),
+		return cut(union(tube, hood, round_, foot), cut(rod("z", 4.55, m - 1, e - 17, at=(0, b)), rifling), rod("z", 4.95, e - 19.2, e + 1, at=(0, b)),
 		           funnel(5.9, 4.4, m - 0.6, m + 0.9, at=(0, b)),
 		           # ramp of the cartridges, and room for the claw
 		           make("cylinder", radius=5.3, height=18.0, loc=(0, b - 6.0, e + 1.0), rot=(QUARTER + 0.65, 0, 0)),
@@ -298,7 +298,7 @@ class Pistol9mm(object):
 			block((-9.6, 9.6), (4.6, 40), (-104.8, -2.5), 0.4),
 			block((-10.6, 10.6), (s - 1.6, 40), (-150, -2.5)),
 			self.leaning(self.well(0.3, (-95, 60))),
-			self.leaning(prism([(self.depth + 3.0, -84), (-self.depth - 1.0, -84), (-self.depth, -76), (self.depth, -76)], (-11.8, 11.8), 0.5)),
+			self.leaning(self.well(1.0, (-95, -78.2))),
 			block((-4.5, 4.5), (-3, 8), (-87.0, -62.0), 0.5),
 			mirror(rod("x", 5.0, 11.0, WIDE, at=(by, bz))),
 			rod("x", 4.1, -WIDE, WIDE, at=(by, bz)),
