@@ -16,6 +16,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "../ecs/lrg-component.h"
+#include "lrg-footstep-sound.h"
 #include "lrg-stride.h"
 
 G_BEGIN_DECLS
@@ -29,6 +30,16 @@ G_BEGIN_DECLS
  * Since: 0.51
  */
 #define LRG_FOOT_SYSTEM_FOOTING "footing"
+
+/**
+ * LRG_FOOT_SYSTEM_FOOTSTEPS:
+ *
+ * The switch of steps that sound by sole, ground and force.  It is on where somebody has a
+ * `walker3d` and nobody says otherwise, and is heard where the level has an `air-sound3d`.
+ *
+ * Since: 0.51
+ */
+#define LRG_FOOT_SYSTEM_FOOTSTEPS "footsteps"
 
 #define LRG_TYPE_WALKER_COMPONENT (lrg_walker_component_get_type ())
 
@@ -75,5 +86,21 @@ LrgStride * lrg_walker_component_get_stride (LrgWalkerComponent *self);
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_walker_component_get_up (LrgWalkerComponent *self);
+
+/**
+ * lrg_walker_component_get_step:
+ * @self: an #LrgWalkerComponent
+ * @out: (out caller-allocates): the last step that was taken, as it sounds
+ *
+ * Within a handler of #LrgWalkerComponent::stepped it is that step: for a game that plays
+ * sounds of its own.
+ *
+ * Returns: %FALSE before the first step
+ *
+ * Since: 0.51
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_walker_component_get_step (LrgWalkerComponent *self,
+                                        LrgFootstep        *out);
 
 G_END_DECLS

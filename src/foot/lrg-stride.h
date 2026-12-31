@@ -114,6 +114,7 @@ typedef struct _LrgStrideReading LrgStrideReading;
  * @runs: whether there are times without a foot on the ground
  * @stride: m from one step of a foot to the next of the same
  * @phase: 0 to 1 of the stride; 0 is when the left foot is put down
+ * @duty: 0 to 1 of the stride that each foot is on the ground
  * @gives: 0 to 1, how much of the speed that was wanted the ground gives back: less when
  *   feet slip or sink
  * @drop: m that the hips have to go down so that both feet reach the ground
@@ -130,6 +131,7 @@ struct _LrgStrideReading
 	gboolean runs;
 	gdouble  stride;
 	gdouble  phase;
+	gdouble  duty;
 	gdouble  gives;
 	gdouble  drop;
 	guint    slips;

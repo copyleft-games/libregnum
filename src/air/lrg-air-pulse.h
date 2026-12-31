@@ -60,6 +60,7 @@ G_BEGIN_DECLS
  * @LRG_AIR_PULSE_RICOCHET: a bullet that flies on, tumbling
  * @LRG_AIR_PULSE_CONTACT: things that touch: casings, debris, furniture
  * @LRG_AIR_PULSE_BLAST: an explosion
+ * @LRG_AIR_PULSE_FOOTSTEP: a step of somebody with a `walker3d` (Since: 0.51)
  *
  * What made a sound.
  *
@@ -74,7 +75,8 @@ typedef enum
 	LRG_AIR_PULSE_HIT,
 	LRG_AIR_PULSE_RICOCHET,
 	LRG_AIR_PULSE_CONTACT,
-	LRG_AIR_PULSE_BLAST
+	LRG_AIR_PULSE_BLAST,
+	LRG_AIR_PULSE_FOOTSTEP
 } LrgAirPulseKind;
 
 LRG_AVAILABLE_IN_ALL

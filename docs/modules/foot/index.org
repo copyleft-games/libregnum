@@ -17,5 +17,6 @@
 - [[file:footwear.org][Footwear]]: =LrgFootwear=, seven soles from bare feet to crampons, how they grip, sink and hold
 - [[file:stride.org][Stride]]: =LrgStride=, where feet are put, the force on them, slipping and falling
 - [[file:walker.org][Walkers in a level]]: =walker3d=, feet for a =person3d= on stairs, slopes and any floor
+- [[file:footsteps.org][Footsteps]]: =LrgFootstep=, the sound of a step from sole, ground and force
 
 More comes with 0.51: [[file:../../epics/boots-bullets-fire.org][the plan]].

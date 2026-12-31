@@ -389,6 +389,55 @@ test_prints (void)
 	close_course (&course);
 }
 
+static void
+on_sound (LrgAirSoundBus *bus,
+          LrgAirPulse    *pulse,
+          guint          *n)
+{
+	(void) bus;
+	if (lrg_air_pulse_get_kind (pulse) == LRG_AIR_PULSE_FOOTSTEP)
+		(*n)++;
+}
+
+/* A step is told with what it sounds like, and is heard where there is air that carries it. */
+static void
+test_steps_sound (void)
+{
+	static const struct { const gchar *more; LrgFootstepGround sounds; } floors[] = {
+		{ "    components:\n      - {type: weight3d, props: {made-of: concrete}}\n", LRG_FOOTSTEP_GROUND_STONE },
+		{ "    components:\n      - {type: weight3d, props: {made-of: oak}}\n", LRG_FOOTSTEP_GROUND_BOARDS },
+		{ "    components:\n      - {type: weight3d, props: {made-of: mild-steel}}\n", LRG_FOOTSTEP_GROUND_METAL },
+		{ "    components:\n      - {type: weight3d, props: {made-of: fresh-snow}}\n", LRG_FOOTSTEP_GROUND_SNOW },
+		{ "    components:\n      - {type: weight3d, props: {made-of: ice}}\n", LRG_FOOTSTEP_GROUND_ICE },
+	};
+	guint i, t;
+
+	for (i = 0; i < G_N_ELEMENTS (floors) + 1; i++)
+	{
+		g_autoptr(GString) nodes = g_string_new ("  - name: Air\n    components:\n      - {type: air-sound3d, props: {size-x: 8, size-y: 4, size-z: 8, cell: 0.5}}\n");
+		Course             course;
+		LrgFootstep        step;
+		guint              steps[2] = { 0, 0 }, heard = 0;
+
+		add_box (nodes, "Floor", 0.0, 0.0, 50.0, 50.0, floors[i % G_N_ELEMENTS (floors)].more);
+		open_course (&course, FALSE, "footwear: dress, mass: 90, care: 0.1", nodes->str);
+		if (i == G_N_ELEMENTS (floors))
+			lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (course.who)), LRG_FOOT_SYSTEM_FOOTSTEPS, LRG_SUBSTANCE_SWITCH_OFF);
+		g_assert_false (lrg_walker_component_get_step (course.walker, &step));
+		g_signal_connect (course.walker, "stepped", G_CALLBACK (count_side), steps);
+		g_signal_connect (lrg_air_sound_bus_get (course.world), "sound", G_CALLBACK (on_sound), &heard);
+		for (t = 0; t < 150; t++)
+			move_to (&course, 0.5f * t * DT, 0.0f);
+		g_assert_cmpuint (steps[0] + steps[1], >=, 2);
+		g_assert_true (lrg_walker_component_get_step (course.walker, &step));
+		g_assert_cmpint (step.ground, ==, floors[i % G_N_ELEMENTS (floors)].sounds);
+		g_assert_cmpfloat (step.hardness, ==, 90.0);
+		g_assert_cmpfloat_with_epsilon (step.weight, 90.0 * 9.80665, 1e-3);
+		g_assert_cmpuint (heard, ==, i == G_N_ELEMENTS (floors) ? 0 : steps[0] + steps[1]);
+		close_course (&course);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -402,5 +451,6 @@ main (int   argc,
 	g_test_add_func ("/walker/signals", test_signals);
 	g_test_add_func ("/walker/soft", test_soft);
 	g_test_add_func ("/walker/prints", test_prints);
+	g_test_add_func ("/walker/steps-sound", test_steps_sound);
 	return g_test_run ();
 }

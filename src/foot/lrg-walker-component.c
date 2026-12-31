@@ -19,6 +19,9 @@
 #include "../animation/lrg-blend-tree.h"
 #include "../animation/lrg-rig-private.h"
 #include "../core/lrg-data-folders-private.h"
+#include "../air/lrg-air-pulse.h"
+#include "../air/lrg-air-sound-bus.h"
+#include "../air/lrg-air-sound-component.h"
 #include "../ground/lrg-ground-component-private.h"
 #include "../ground/lrg-ground-weather.h"
 #include "../automotive/lrg-motor-vehicle-component.h"
@@ -26,10 +29,12 @@
 #include "../person/lrg-person-component-private.h"
 #include "../physics/lrg-dynamics.h"
 #include "../substance/lrg-made-of.h"
+#include "../substance/lrg-substance-bridge.h"
 #include "../substance/lrg-substance-library.h"
 #include "../substance/lrg-substance-parts.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "lrg-foot-systems-private.h"
 #include "lrg-walker-component.h"
 
 #define LEG       (0.915)   /* m: of somebody without bones to measure */
@@ -45,6 +50,7 @@ typedef struct
 	gdouble dry;
 	gdouble wet;
 	gboolean ice;
+	LrgFootstepGround sounds;
 } Grip;
 
 struct _LrgWalkerComponent
@@ -72,6 +78,10 @@ struct _LrgWalkerComponent
 	guint               pressed[2];     /* how often a foot has pressed since it was put down */
 	gdouble             smeared[2];     /* m that it had slid then */
 	LrgGroundComponent *gives;          /* only compared and used within a step */
+	LrgFootstepGround   sounds;         /* what was looked at last */
+	gboolean            on_sounds;
+	LrgFootstep         last;
+	guint               n_steps;
 };
 
 G_DEFINE_FINAL_TYPE (LrgWalkerComponent, lrg_walker_component, LRG_TYPE_COMPONENT)
@@ -101,6 +111,49 @@ static guint       signals[N_SIGNALS];
 /* ==========================================================================
  * What is underfoot
  * ========================================================================== */
+
+/* What a material is to a foot: by its name where that says it, else as what strikes it hears
+ * it. */
+static LrgFootstepGround
+find_sounds (LrgSubstance *is)
+{
+	static const struct { const gchar *word; LrgFootstepGround sounds; } names[] = {
+		{ "snow", LRG_FOOTSTEP_GROUND_SNOW }, { "ice", LRG_FOOTSTEP_GROUND_ICE }, { "gravel", LRG_FOOTSTEP_GROUND_GRAVEL }, { "sand", LRG_FOOTSTEP_GROUND_SAND },
+		{ "mud", LRG_FOOTSTEP_GROUND_MUD }, { "grass", LRG_FOOTSTEP_GROUND_GRASS }, { "leaves", LRG_FOOTSTEP_GROUND_LEAVES }
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (names); i++)
+	{
+		const gchar *at = strstr (lrg_substance_get_name (is), names[i].word);
+		const gsize  size = strlen (names[i].word);
+
+		/* sand is no sandstone, and ice no juice */
+		if (at != NULL && (at == lrg_substance_get_name (is) || at[-1] == '-') && (at[size] == '\0' || at[size] == '-'))
+			return names[i].sounds;
+	}
+	switch (lrg_substance_get_impact_material (is))
+	{
+	case LRG_IMPACT_MATERIAL_TILE:
+	case LRG_IMPACT_MATERIAL_GLASS:
+		return LRG_FOOTSTEP_GROUND_TILE;
+	case LRG_IMPACT_MATERIAL_WOOD:
+	case LRG_IMPACT_MATERIAL_WOOD_FLOOR:
+	case LRG_IMPACT_MATERIAL_GYPSUM:
+		return LRG_FOOTSTEP_GROUND_BOARDS;
+	case LRG_IMPACT_MATERIAL_METAL:
+	case LRG_IMPACT_MATERIAL_BRASS:
+	case LRG_IMPACT_MATERIAL_LEAD:
+		return LRG_FOOTSTEP_GROUND_METAL;
+	case LRG_IMPACT_MATERIAL_SOIL:
+		return LRG_FOOTSTEP_GROUND_SOIL;
+	case LRG_IMPACT_MATERIAL_CARPET:
+	case LRG_IMPACT_MATERIAL_LINOLEUM:
+		return LRG_FOOTSTEP_GROUND_CARPET;
+	default:
+		return LRG_FOOTSTEP_GROUND_STONE;
+	}
+}
 
 /* How plain rubber holds on what a thing is made of. */
 static const Grip *
@@ -134,6 +187,7 @@ find_grip (LrgWalkerComponent *self,
 	if (!isfinite (grip->wet))
 		grip->wet = 0.65 * grip->dry;
 	grip->ice = g_str_equal (text, "ice");
+	grip->sounds = find_sounds (is);
 	g_hash_table_insert (self->grips, g_strdup (text), grip);
 	return grip;
 }
@@ -148,6 +202,8 @@ find_soil (LrgWalkerComponent *self,
 {
 	LrgGround     *is = lrg_ground_component_get_ground (gives);
 	LrgGroundLayer layers[LRG_GROUND_LAYERS];
+	static const LrgFootstepGround sounds[] = { LRG_FOOTSTEP_GROUND_SAND, LRG_FOOTSTEP_GROUND_GRAVEL, LRG_FOOTSTEP_GROUND_SOIL, LRG_FOOTSTEP_GROUND_SOIL,
+		                                    LRG_FOOTSTEP_GROUND_MUD, LRG_FOOTSTEP_GROUND_SNOW };
 	LrgGroundDamp  damp;
 	guint          n;
 
@@ -158,13 +214,18 @@ find_soil (LrgWalkerComponent *self,
 	ground->water = lrg_ground_get_water (is, x, z);
 	if (lrg_ground_get_damp (is, x, z, &damp) && damp.frozen > ICE_FROM)
 	{
+		self->sounds = LRG_FOOTSTEP_GROUND_ICE;
 		ground->ice = TRUE;
 		ground->friction = 0.15;
 		ground->friction_wet = 0.08;
 		return;
 	}
 	if (n > 0 && lrg_ground_get_soil (is, layers[n - 1u].soil, &ground->soil))
+	{
+		/* ground3d has the soils that the engine knows, in their order */
+		self->sounds = layers[n - 1u].soil < G_N_ELEMENTS (sounds) ? sounds[layers[n - 1u].soil] : LRG_FOOTSTEP_GROUND_SOIL;
 		ground->soft = TRUE;
+	}
 }
 
 /* Land has a height and no body. */
@@ -224,6 +285,7 @@ find_ground (gdouble          x,
 	if (world == NULL)
 		return FALSE;
 	land = find_land (world, x, z, ground);
+	self->sounds = land ? LRG_FOOTSTEP_GROUND_SOIL : LRG_FOOTSTEP_GROUND_STONE;
 	for (round = 0; round < 4u && physics != NULL; round++)
 	{
 		LrgEntity3D *what;
@@ -251,6 +313,7 @@ find_ground (gdouble          x,
 		ground->normal[0] = (gdouble) hit.normal[0];
 		ground->normal[1] = (gdouble) hit.normal[1];
 		ground->normal[2] = (gdouble) hit.normal[2];
+		self->sounds = LRG_FOOTSTEP_GROUND_STONE;
 		if (what == NULL)
 			return TRUE;
 		is = lrg_entity3d_get_component (what, LRG_TYPE_GROUND_COMPONENT);
@@ -265,6 +328,7 @@ find_ground (gdouble          x,
 			ground->friction = grip->dry;
 			ground->friction_wet = grip->wet;
 			ground->ice = grip->ice;
+			self->sounds = grip->sounds;
 		}
 		is = lrg_entity3d_get_component (what, LRG_TYPE_DRIVE_SURFACE_COMPONENT);
 		if (is != NULL && lrg_component_get_enabled (is))
@@ -485,6 +549,15 @@ find_footwear (const gchar *text)
 	return shoe;
 }
 
+void
+_lrg_foot_systems_know (void)
+{
+	lrg_substance_part_register (LRG_FOOT_SYSTEM_FOOTING, "people with a walker3d: feet are planted, slip, sink and leave prints; off: the animation has them");
+	lrg_substance_part_set_cost (LRG_FOOT_SYSTEM_FOOTING, "some us a step for each, and some ms for a footprint");
+	lrg_substance_part_register (LRG_FOOT_SYSTEM_FOOTSTEPS, "people with a walker3d: steps sound by sole, ground and force; off: silent, the game plays its own");
+	lrg_substance_part_set_cost (LRG_FOOT_SYSTEM_FOOTSTEPS, "1 to 2 ms for each step that is taken");
+}
+
 /* where the entity is and how it is turned */
 static void
 read_entity (LrgEntity3D *entity,
@@ -576,6 +649,46 @@ leave_prints (LrgWalkerComponent *self)
 	}
 }
 
+/* The step that foot @side makes now: what it will be until the foot is lifted follows from how
+ * somebody walks at this moment. */
+static void
+take_step (LrgWalkerComponent     *self,
+           guint                   side,
+           const LrgStrideFoot    *foot,
+           const LrgStrideReading *now)
+{
+	LrgWorld3D            *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	LrgStrideGround        under;
+	LrgFootwearSpec        spec;
+	g_autoptr(LrgAirPulse) pulse = NULL;
+	gfloat                *samples;
+	gfloat                 at[3] = { (gfloat) foot->at[0], (gfloat) foot->at[1] + 0.02f, (gfloat) foot->at[2] };
+	guint                  n;
+
+	memset (&under, 0, sizeof under);
+	(void) find_ground (foot->at[0], foot->at[1], foot->at[2], &under, self);
+	lrg_footstep_init (&self->last, self->sounds);
+	lrg_footwear_get_spec (lrg_stride_get_footwear (self->stride), &spec);
+	self->last.weight = 9.80665 * (gdouble) self->mass;
+	self->last.speed = now->speed;
+	self->last.care = (gdouble) self->care;
+	self->last.duty = now->duty < 1.0 ? now->duty : 0.65;
+	/* who only shuffles puts a foot down for as long as a slow step takes */
+	self->last.seconds = now->stride > 0.0 && now->speed > 0.1 ? now->duty * now->stride / now->speed : 0.8;
+	self->last.hardness = spec.hardness;
+	self->last.shoe = spec.mass;
+	self->last.water = under.water;
+	self->last.sunk = under.soft ? lrg_footwear_sink (lrg_stride_get_footwear (self->stride), NULL, &under.soil, self->last.weight) : 0.0;
+	self->last.seed = 2u * ++self->n_steps + side;
+	if (!self->on_sounds || world == NULL || lrg_air_sound_component_find (world) == NULL)
+		return;
+	samples = lrg_footstep_synthesize (&self->last, LRG_AIR_PULSE_RATE, &n);
+	pulse = lrg_air_pulse_new (LRG_AIR_PULSE_FOOTSTEP, samples, n, at, lrg_world3d_get_fixed_time (world) - (gdouble) LRG_AIR_PULSE_LEAD / LRG_AIR_PULSE_RATE);
+	g_free (samples);
+	if (pulse != NULL)
+		lrg_air_sound_bus_emit (lrg_air_sound_bus_get (world), pulse);
+}
+
 static void
 tell (LrgWalkerComponent *self)
 {
@@ -588,7 +701,10 @@ tell (LrgWalkerComponent *self)
 	{
 		(void) lrg_stride_get_foot (self->stride, i, &feet[i]);
 		if (feet[i].down && !self->down[i])
+		{
+			take_step (self, i, &feet[i], &now);
 			g_signal_emit (self, signals[SIGNAL_STEPPED], 0, i);
+		}
 		if (self->stride == NULL)
 			return;
 		self->down[i] = feet[i].down;
@@ -622,6 +738,7 @@ lrg_walker_component_fixed_update (LrgComponent *component,
 		self->asked = TRUE;
 		/* somebody gave it feet, so it has them unless somebody says not */
 		self->on = lrg_substance_part_get_state (G_OBJECT (entity), LRG_FOOT_SYSTEM_FOOTING) != LRG_SUBSTANCE_SWITCH_OFF;
+		self->on_sounds = lrg_substance_part_get_state (G_OBJECT (entity), LRG_FOOT_SYSTEM_FOOTSTEPS) != LRG_SUBSTANCE_SWITCH_OFF;
 	}
 	look_around (self, entity);
 	if (!self->on)
@@ -652,6 +769,17 @@ lrg_walker_component_get_stride (LrgWalkerComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_WALKER_COMPONENT (self), NULL);
 	return self->stride;
+}
+
+gboolean
+lrg_walker_component_get_step (LrgWalkerComponent *self,
+                               LrgFootstep        *out)
+{
+	g_return_val_if_fail (LRG_IS_WALKER_COMPONENT (self), FALSE);
+	g_return_val_if_fail (out != NULL, FALSE);
+
+	*out = self->last;
+	return self->n_steps > 0;
 }
 
 void

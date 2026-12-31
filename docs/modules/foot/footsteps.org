@@ -1,0 +1,114 @@
+#+title: Footsteps
+#+description: What a step sounds like, from the sole, the ground and the force
+#+authors: Zach Podbielniak
+#+categories: libregnum foot audio
+#+created: 2026-12-30T21:20:00-05:00
+#+updated: 2026-12-30T21:20:00-05:00
+#+version: 0.51
+
+* Footsteps
+:PROPERTIES:
+:CUSTOM_ID: footsteps
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][On foot]]* > Footsteps
+#+end_quote
+
+=LrgFootstep= is one step in numbers, and =lrg_footstep_synthesize()= makes its sound, in pascal at 1 m. Nothing is recorded and there is no volume to set: who puts the foot down softly is quiet because the blow is small. Since 0.51.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: footsteps-level
+:END:
+Nothing to do: people with a [[file:walker.org][=walker3d=]] are heard where the level has an [[file:../air/sound.org][=air-sound3d=]], through its walls and doors. The switch =footsteps= turns it off for a project, a level or a person.
+
+For sounds of your own, switch it off and ask in a handler of =stepped=:
+
+#+begin_src c
+static void
+on_stepped (LrgWalkerComponent *walker, guint side, gpointer game)
+{
+	LrgFootstep step;
+
+	if (lrg_walker_component_get_step (walker, &step) && step.ground == LRG_FOOTSTEP_GROUND_SNOW)
+		g_print ("foot %u in snow, %.1f m/s\n", side, step.speed);
+}
+#+end_src
+
+** Without a level
+:PROPERTIES:
+:CUSTOM_ID: footsteps-alone
+:END:
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+int
+main (void)
+{
+	LrgFootstep step;
+	guint       i, n;
+
+	lrg_footstep_init (&step, LRG_FOOTSTEP_GROUND_GRAVEL);
+	for (i = 0; i < 2; i++)
+	{
+		g_autofree gfloat *samples = NULL;
+
+		step.care = i;                  /* 1: as softly as can be */
+		samples = lrg_footstep_synthesize (&step, 48000, &n);
+		g_print ("%.0f dB\n", lrg_footstep_get_level (samples, n, 48000));
+	}
+	return 0;
+}
+#+end_src
+
+** What counts
+:PROPERTIES:
+:CUSTOM_ID: footsteps-fields
+:END:
+| Field | Unit | What it does |
+|-------+------+--------------|
+| =ground= | | how it rings and what is loose on it: =stone=, =tile=, =boards=, =metal=, =carpet=, =grass=, =leaves=, =soil=, =sand=, =gravel=, =mud=, =snow=, =ice= |
+| =weight= | N | a heavier leg, and more grains that break |
+| =speed= | m/s | how fast the heel comes down |
+| =care= | 0 to 1 | nine tenths of that blow less, and the weight comes slowly |
+| =duty=, =seconds= | | how long the foot is down, and with which force: a run has one hump |
+| =hardness= | Shore A | how short the blow is; from 70 on the edge of the heel clicks |
+| =shoe= | kg | goes with the leg |
+| =water= | m | splash and drops; loose things sound duller |
+| =sunk= | m | mud that lets go smacks louder |
+| =slid= | m | scrapes |
+| =span= | m | a longer board is lower |
+
+In a level the ground comes from what a thing is made of (=made-of=): materials that are called snow, ice, gravel, sand, mud, grass or leaves are that, others go by what strikes them hears. =ground3d= says its uppermost soil.
+
+** The laws
+:PROPERTIES:
+:CUSTOM_ID: footsteps-laws
+:END:
+| What | Law | Source |
+|------+-----+--------|
+| Blow of the heel | 1.6 kg of leg and the shoe, at 0.08 m/s and 0.3 of the speed | a guess, by film |
+| How long it takes | a mass on rubber, whose stiffness follows from its Shore A | Gent 1958 |
+| Crunch | as many grains break as the force on the foot changes, along [[file:stride.org::#stride-laws][its curve]] | Alexander and Jayes 1978 for the force |
+| Rings, grains and their loudness | by ear and by spectra | guesses |
+
+Loudest eighth of a second at 1 m, 80 kg, dB as ears hear:
+
+| Ground | Walk | Run | Sneak |
+|--------+------+-----+-------|
+| stone | 42 | 48 | 20 |
+| boards | 47 | 53 | 37 |
+| metal | 47 | 54 | 26 |
+| soil | 44 | 46 | 32 |
+| mud | 48 | 50 | 38 |
+| gravel | 64 | 65 | 57 |
+| snow | 64 | 69 | 58 |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: footsteps-limits
+:END:
+- The levels are not measured ones. How they stand to each other follows from the force; how loud a ground is as a whole does not.
+- A step is made whole as the foot comes down. Who stops in the middle of it is still heard to finish.
+- It takes 1 to 2 ms to make one, on the thread of the simulation.
+- Clothes, straps and what somebody carries make no sound.

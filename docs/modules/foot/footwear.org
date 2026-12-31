@@ -66,7 +66,7 @@ proof: 0.4
 | =depth= | m | 0 to 0.05 | of the grooves |
 | =lugs= | | 0.05 to 1 | the part that is not cut away; of a =frame= about that |
 | =pitch= | m | 0 to 0.2 | from one lug to the next; 1 mm at least where there is a tread |
-| =hardness= | Shore A | 1 to 100 | of the sole; sound will ask for it |
+| =hardness= | Shore A | 1 to 100 | of the sole: how hard a step sounds |
 | =grip= | | 0 to 5 | friction by that of plain rubber |
 | =spikes= | m | 0 to 0.1 | steel points |
 | =stiffness= | | 0 to 1 | how little it bends |
@@ -107,6 +107,6 @@ Errors are =LRG_FOOTWEAR_ERROR_FILE= with the file and the key, and =LRG_FOOTWEA
 :END:
 - The weight rests evenly on the sole. Heel first and pushing off with the toes comes with the stride.
 - The ground is flat, deep and of one soil here. Layers and slopes are the ground's business.
-- =hardness=, =stiffness=, =height= and =proof= are only stored so far.
+- =stiffness=, =height= and =proof= are only stored so far; =hardness= makes [[file:footsteps.org][the sound]].
 - Points hold in ice from 3 mm on, with 0.7 of the weight: a guess.
 - Sizes are for a foot of 27 cm. For another, say =length= and =width=.

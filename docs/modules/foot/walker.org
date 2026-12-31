@@ -86,7 +86,7 @@ In =ground3d= feet leave prints with the outline and the tread of the sole. A st
 :PROPERTIES:
 :CUSTOM_ID: walker-switch
 :END:
-=footing= switches it, for a project, a level or one person (=materials:=, =material-parts3d=). It is on where there is a =walker3d= and nobody says otherwise. Off, the animation walks as if there were none, to the last bit.
+=footsteps= switches the [[file:footsteps.org][sound]] of steps, and =footing= the feet, for a project, a level or one person (=materials:=, =material-parts3d=). It is on where there is a =walker3d= and nobody says otherwise. Off, the animation walks as if there were none, to the last bit.
 
 ** Limits
 :PROPERTIES:

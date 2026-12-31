@@ -768,6 +768,7 @@ lrg_stride_read (LrgStride        *self,
 	out->runs = self->runs && self->walks;
 	out->stride = self->walks ? lrg_stride_get_length (self->leg, out->speed) * (1.0 - 0.3 * self->care) : 0.0;
 	out->phase = self->phase;
+	out->duty = self->walks ? find_duty (out->speed * out->speed / (G * self->leg), self->runs) : 1.0;
 	out->gives = self->gives;
 	out->drop = self->drop;
 	out->slips = self->slips;

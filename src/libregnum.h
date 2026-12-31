@@ -790,6 +790,7 @@
 #include "automotive/lrg-coupling.h"
 #include "foot/lrg-footwear.h"
 #include "foot/lrg-stride.h"
+#include "foot/lrg-footstep-sound.h"
 #include "foot/lrg-walker-component.h"
 #include "automotive/lrg-gauge.h"
 #include "automotive/lrg-gauge-set.h"
