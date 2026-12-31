@@ -217,6 +217,8 @@ struct _LrgPersonComponent
 	gfloat                    muscle;
 	PersonLimp               *limp;          /* nullable */
 	gboolean                  limp_failed;
+	LrgPersonFeetFunc         feet;          /* nullable: a walker has the legs */
+	gpointer                  feet_data;
 	LrgPersonTakeFunc         taken;         /* nullable: a living body has it */
 	gpointer                  taken_data;
 	LrgComponent             *upright;       /* the body it walked about in, switched off */
@@ -2538,6 +2540,8 @@ lrg_person_component_update (LrgComponent *component,
 	update_driver (self, delta);
 	update_levers (self);
 	update_swim (self, delta);
+	if (self->feet != NULL && self->swim_share <= 0.0f)
+		self->feet (self, self->rig, &self->root, scale_of (entity), delta, self->local, self->world, self->feet_data);
 	update_reaches (self, delta);
 	if (self->taken != NULL)
 	{
@@ -3384,6 +3388,15 @@ _lrg_person_component_push_bone (LrgPersonComponent *self,
 		self->pushes = g_array_new (FALSE, FALSE, sizeof (Push));
 	if (self->pushes->len < 64)
 		g_array_append_val (self->pushes, push);
+}
+
+void
+_lrg_person_component_set_feet (LrgPersonComponent *self,
+                                LrgPersonFeetFunc   func,
+                                gpointer            data)
+{
+	self->feet = func;
+	self->feet_data = data;
 }
 
 void

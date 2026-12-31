@@ -1,0 +1,80 @@
+#+title: Walkers in a level
+#+description: walker3d: feet for a person in a level, on stairs, slopes, floors of any material and soft ground
+#+authors: Zach Podbielniak
+#+categories: libregnum foot
+#+created: 2026-12-30T21:00:00-05:00
+#+updated: 2026-12-30T21:00:00-05:00
+#+version: 0.51
+
+* Walkers in a level
+:PROPERTIES:
+:CUSTOM_ID: walker
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][On foot]]* > Walkers
+#+end_quote
+
+=walker3d= puts a [[file:stride.org][stride]] under an entity. Whoever moves the entity goes on doing so: a character controller, an agent, a timeline. The component looks what the level has underfoot and gives the legs of a =person3d= beside it to the feet. Without a person it works too, for a server. Since 0.51.
+
+#+caption: The same walk without (left) and with =walker3d= (right)
+[[file:images/planted.png]]
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: walker-start
+:END:
+#+begin_src yaml
+- name: Sam
+  components:
+    - {type: person3d, props: {person-path: people/sam.person.yaml}}
+    - {type: walker3d, props: {footwear: boot, mass: 80}}
+#+end_src
+
+Move the entity as before. Its y should go smoothly up stairs, as a controller does it; the feet find the treads.
+
+** Properties
+:PROPERTIES:
+:CUSTOM_ID: walker-props
+:END:
+| Property | Unit | Between | Without it | What |
+|----------+------+---------+------------+------|
+| =footwear= | | | bare feet | a kind (=boot=, =tennis= ...), the name of a file in a folder =footwear= (=LRG_FOOTWEAR_PATH=, the game's, the engine's), or a path to a [[file:footwear.org::#footwear-files][=*.footwear.yaml=]] |
+| =mass= | kg | 1 to 1000 | 75 | with all that is carried |
+| =leg= | m | 0 to 3 | 0 | from the ground to the hip; 0 measures the bones, or takes 0.915 where there are none |
+| =care= | | 0 to 1 | 0 | how softly feet are put down: sneaking |
+| =ground-mask= | | | all | layers of the physics that feet stand on |
+
+| Signal | With | When |
+|--------+------+------|
+| =stepped= | side: 0 left, 1 right | a foot is put down |
+| =slipped= | side | one slipped so far that it is felt |
+| =fell= | | one slipped too far and too fast. The animation has the legs back until =lrg_walker_component_get_up()= |
+
+=lrg_walker_component_get_stride()= has all the rest: loads, what holds, how deep, and =gives=, the part of the speed that the ground leaves.
+
+** What is underfoot
+:PROPERTIES:
+:CUSTOM_ID: walker-ground
+:END:
+- *A thing with =made-of=* (=weight3d=, =failure3d=, here or above it in the tree): the friction of rubber on that material, dry and wet, from the [[file:../substance/pairs.org][pairs]]. =ice= is ice.
+- *=drive-surface3d=*: its =friction= beside a dry road, and its water.
+- *=ground3d=*: the uppermost layer there, as a soil; its water; ice where the ground is frozen over.
+- *Land* (=landscape3d=): its height and slope.
+- Anything else is a dry, hard floor.
+
+A foot that is down goes on feeling its ground: a floor that gets wet holds less, and a lift takes the feet up.
+
+** The switch
+:PROPERTIES:
+:CUSTOM_ID: walker-switch
+:END:
+=footing= switches it, for a project, a level or one person (=materials:=, =material-parts3d=). It is on where there is a =walker3d= and nobody says otherwise. Off, the animation walks as if there were none, to the last bit.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: walker-limits
+:END:
+- The rig needs limbs called =foot.L= and =foot.R= with a =heel= and a =ball=, as those of [[file:../person/index.org][people]] have.
+- The arms keep time with the feet where the graph plays a blend tree; clips by themselves go on at their own pace.
+- Sitting, swimming and falling belong to others; the feet fade out within an eighth of a second.
+- Each foot that is down or in the air asks the physics some times a step.

@@ -67,4 +67,4 @@ Somebody walks from gravel into mud and is heard, slips, sinks and leaves prints
 | Phase | State |
 |-------+-------|
 | 0 Preparation | begun 2026-12-30 |
-| 1 On foot | footwear: [[file:../modules/foot/footwear.org][soles, what they sink into and hold with]]; [[file:../modules/foot/stride.org][stride]]: feet, forces, slips |
+| 1 On foot | footwear: [[file:../modules/foot/footwear.org][soles, what they sink into and hold with]]; [[file:../modules/foot/stride.org][stride]]: feet, forces, slips; [[file:../modules/foot/walker.org][walker3d]]: people whose feet are planted |

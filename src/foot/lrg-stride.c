@@ -416,6 +416,23 @@ swing (LrgStride *self,
 	foot->roll = find_air_roll (part, self->runs, self->care);
 }
 
+/* A floor gets wet under somebody who stands there, and a lift goes up with them. */
+static void
+feel (LrgStride *self,
+      Foot      *foot)
+{
+	LrgStrideGround now;
+
+	if (!look (self, foot->at[0], foot->at[2], &now))
+		return;
+	/* what gives has gone down under the foot: that is in how deep it is */
+	if (now.soft || foot->ground.soft)
+		now.height = foot->ground.height;
+	else if (foot->slide[0] == 0.0 && foot->slide[1] == 0.0)
+		foot->at[1] += now.height - foot->ground.height;
+	foot->ground = now;
+}
+
 /* The forces on a foot that is down, and what becomes of it in @seconds. */
 static void
 bear (LrgStride *self,
@@ -435,6 +452,7 @@ bear (LrgStride *self,
 	gdouble       wants;
 	gboolean      slides = foot->slide[0] != 0.0 || foot->slide[1] != 0.0;
 
+	feel (self, foot);
 	/* across the slope and along it: on a slope the weight pulls along */
 	foot->load = share * weight * MAX (1.0 + lean[0] * slope[0] + lean[1] * slope[1], 0.0) / steep;
 	foot->push[0] = share * weight * (lean[0] - slope[0]) / steep;

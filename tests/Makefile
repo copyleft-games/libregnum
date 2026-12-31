@@ -308,6 +308,7 @@ TEST_SOURCES := \
 	test-tire-air.c \
 	test-footwear.c \
 	test-stride.c \
+	test-walker.c \
 	test-car-cabin.c \
 	test-glass-pane.c \
 	test-car-glass.c \

@@ -354,6 +354,49 @@ test_soles (void)
 	g_assert_cmpfloat (sole.worn, <, 1e-4);
 }
 
+/* The floor under somebody who stands there is ice all at once, and then goes up. */
+static gboolean
+find_lift (gdouble          x,
+           gdouble          y,
+           gdouble          z,
+           LrgStrideGround *ground,
+           gpointer         user_data)
+{
+	const gdouble *lift = user_data;
+
+	(void) x;
+	(void) y;
+	(void) z;
+	ground->height = lift[0];
+	ground->friction = lift[1];
+	return TRUE;
+}
+
+static void
+test_lift (void)
+{
+	g_autoptr(LrgStride) stride = make (LRG_FOOTWEAR_KIND_TENNIS, NULL);
+	gdouble              lift[2] = { 0.0, 0.8 };
+	LrgStrideFoot        foot;
+	guint                t;
+
+	lrg_stride_set_ground (stride, find_lift, lift, NULL);
+	for (t = 0; t < 10; t++)
+		lrg_stride_step (stride, 0.0, 0.0, 0.0, 0.0, DT);
+	lrg_stride_get_foot (stride, 0, &foot);
+	g_assert_cmpfloat_with_epsilon (foot.holds / foot.load, 0.8, 1e-9);
+	lift[1] = 0.1;
+	for (t = 0; t < 120; t++)
+	{
+		lift[0] += 0.01;
+		lrg_stride_step (stride, 0.0, lift[0], 0.0, 0.0, DT);
+		lrg_stride_get_foot (stride, 0, &foot);
+		g_assert_true (foot.down);
+		g_assert_cmpfloat_with_epsilon (foot.at[1], lift[0], 1e-9);
+	}
+	g_assert_cmpfloat_with_epsilon (foot.holds / foot.load, 0.1, 1e-9);
+}
+
 static void
 count_free (gpointer data)
 {
@@ -488,6 +531,7 @@ main (int   argc,
 	g_test_add_func ("/stride/stand", test_stand);
 	g_test_add_func ("/stride/slips", test_slips);
 	g_test_add_func ("/stride/soles", test_soles);
+	g_test_add_func ("/stride/lift", test_lift);
 	g_test_add_func ("/stride/wild", test_wild);
 	g_test_add_func ("/stride/state", test_state);
 	return g_test_run ();

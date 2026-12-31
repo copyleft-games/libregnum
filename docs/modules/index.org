@@ -255,7 +255,7 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :CUSTOM_ID: foot-module
 :END:
 
-=LrgFootwear= is a sole as a height map ([[file:foot/footwear.org][footwear.org]]): what of it touches, how deep it goes into a soil and what it can push along with. =LrgStride= ([[file:foot/stride.org][stride.org]]) is two feet that walk with it.
+=LrgFootwear= is a sole as a height map ([[file:foot/footwear.org][footwear.org]]): what of it touches, how deep it goes into a soil and what it can push along with. =LrgStride= ([[file:foot/stride.org][stride.org]]) is two feet that walk with it, and =walker3d= ([[file:foot/walker.org][walker.org]]) gives them to people in a level.
 
 *** [[file:automotive/index.org][Automotive Module]] - Vehicles that are worked out: suspension, tires, engine, gearbox, driver aids
 :PROPERTIES:

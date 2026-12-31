@@ -1,0 +1,339 @@
+/* test-walker.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * `walker3d` in levels: what is underfoot, where the bones of a person really are on stairs,
+ * a slope and rubble, signals, and the switch.
+ */
+
+#include <math.h>
+#include <string.h>
+#include <glib/gstdio.h>
+#include <libregnum.h>
+
+#define DT  (1.0f / 60.0f)
+#define SAM "../examples/data/photoreal-game/people/sam.person.yaml"
+
+typedef struct
+{
+	LrgWorld3D         *world;
+	LrgLevel           *level;
+	LrgEntity3D        *who;
+	LrgWalkerComponent *walker;
+	LrgPersonComponent *person;
+} Course;
+
+/* Nodes of a floor of @more and somebody on it, with a body when @person says so. */
+static void
+open_course (Course      *course,
+             gboolean     person,
+             const gchar *walker,
+             const gchar *more)
+{
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(GError)             error = NULL;
+	g_autofree gchar             *yaml = g_strdup_printf (
+		"type: level\n"
+		"name: course\n"
+		"nodes:\n"
+		"  - name: Who\n"
+		"    components:\n"
+		"%s"
+		"      - {type: walker3d, props: {%s}}\n"
+		"%s",
+		person ? "      - {type: person3d, props: {person-path: " SAM ", look-weight: 0}}\n" : "", walker, more);
+
+	memset (course, 0, sizeof *course);
+	course->level = lrg_level_serializer_load_from_data (serializer, yaml, -1, &error);
+	g_assert_no_error (error);
+	course->world = lrg_world3d_new ();
+	(void) lrg_world3d_ensure_physics (course->world);
+	g_assert_true (lrg_level_instantiate_3d (course->level, course->world, NULL, &error));
+	g_assert_no_error (error);
+	course->who = lrg_world3d_find_by_name (course->world, "Who");
+	course->walker = LRG_WALKER_COMPONENT (lrg_entity3d_get_component (course->who, LRG_TYPE_WALKER_COMPONENT));
+	course->person = person ? LRG_PERSON_COMPONENT (lrg_entity3d_get_component (course->who, LRG_TYPE_PERSON_COMPONENT)) : NULL;
+}
+
+static void
+close_course (Course *course)
+{
+	g_clear_object (&course->world);
+	g_clear_object (&course->level);
+}
+
+/* a box that stands with its top at @top */
+static void
+add_box (GString     *out,
+         const gchar *name,
+         gdouble      x,
+         gdouble      top,
+         gdouble      half,
+         gdouble      wide,
+         const gchar *more)
+{
+	g_string_append_printf (out,
+	                        "  - name: %s\n"
+	                        "    transform: {location: [%.4f, %.4f, 0]}\n"
+	                        "    physics: {body: static, shapes: [{kind: box, half_extents: [%.4f, 1, %.4f]}]}\n"
+	                        "%s",
+	                        name, x, top - 1.0, half, wide, more);
+}
+
+static void
+move_to (Course *course,
+         gfloat  x,
+         gfloat  y)
+{
+	lrg_entity3d_set_position_xyz (course->who, x, y, 0.0f);
+	lrg_world3d_step (course->world, DT);
+}
+
+static void
+count_side (LrgWalkerComponent *walker,
+            guint               side,
+            guint              *counts)
+{
+	(void) walker;
+	g_assert_cmpuint (side, <=, 1);
+	counts[side]++;
+}
+
+static void
+count_fall (LrgWalkerComponent *walker,
+            guint              *falls)
+{
+	(void) walker;
+	(*falls)++;
+}
+
+/* The friction of a floor is that of what it is made of, wet or dry, and of ice. */
+static void
+test_ground (void)
+{
+	static const struct { const gchar *more; gdouble least; gdouble most; } floors[] = {
+		{ "", 0.6, 1.0 },
+		{ "    components:\n      - {type: weight3d, props: {made-of: concrete}}\n", 0.8, 1.1 },
+		{ "    components:\n      - {type: weight3d, props: {made-of: ice}}\n", 0.0, 0.2 },
+		{ "    components:\n      - {type: drive-surface3d, props: {friction: 0.4}}\n", 0.3, 0.4 },
+	};
+	guint i, t;
+
+	for (i = 0; i < G_N_ELEMENTS (floors); i++)
+	{
+		g_autoptr(GString) nodes = g_string_new (NULL);
+		Course             course;
+		LrgStrideFoot      foot;
+
+		add_box (nodes, "Floor", 0.0, 0.0, 50.0, 50.0, floors[i].more);
+		open_course (&course, FALSE, "footwear: tennis, mass: 80", nodes->str);
+		for (t = 0; t < 30; t++)
+			move_to (&course, 0.0f, 0.0f);
+		g_assert_true (lrg_stride_get_foot (lrg_walker_component_get_stride (course.walker), 0, &foot));
+		g_test_message ("floor %u holds with %.2f of the load", i, foot.holds / foot.load);
+		g_assert_true (foot.down);
+		g_assert_cmpfloat_with_epsilon (foot.load, 40.0 * 9.80665, 1e-3);
+		g_assert_cmpfloat (foot.holds / foot.load, >, floors[i].least);
+		g_assert_cmpfloat (foot.holds / foot.load, <, floors[i].most);
+		close_course (&course);
+	}
+}
+
+/* Where the bones of Sam really are.  The ankle of the rig is 8.5 cm over a flat sole. */
+static void
+test_contact (void)
+{
+	g_autoptr(GString) nodes = g_string_new (NULL);
+	Course             course;
+	gfloat             x = 0.0f, y = 0.0f;
+	gdouble            worst = 0.0, moved = 0.0;
+	gfloat             last[2][3];
+	gboolean           was[2] = { FALSE, FALSE };
+	guint              i, k, t, n = 0;
+
+	add_box (nodes, "Floor", 0.0, 0.0, 50.0, 50.0, "");
+	for (i = 0; i < 6; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("Step%u", i);
+
+		add_box (nodes, name, 2.0 + 0.32 * i + (i == 5 ? 3.0 : 0.16), 0.17 * (i + 1), i == 5 ? 3.0 : 0.16, 1.0, "");
+	}
+	open_course (&course, TRUE, "footwear: boot, mass: 80", nodes->str);
+	for (t = 0; t < 900; t++)
+	{
+		const gfloat want = x < 1.9f ? 0.0f : MIN ((x - 1.84f) / 0.32f, 6.0f) * 0.17f;
+
+		x += (t < 60 ? 0.0f : x > 1.4f && x < 4.0f ? 0.6f : 1.2f) * DT;
+		y += (want - y) * 0.2f;
+		move_to (&course, x, y);
+		for (k = 0; k < 2 && t > 90; k++)
+		{
+			LrgStrideFoot foot;
+			gfloat        ankle[3];
+
+			(void) lrg_stride_get_foot (lrg_walker_component_get_stride (course.walker), k, &foot);
+			g_assert_true (lrg_person_component_get_bone_position (course.person, k == 0 ? "foot.L" : "foot.R", ankle));
+			if (foot.down && foot.part > 0.2 && foot.part < 0.5)
+			{
+				worst = MAX (worst, fabs (ankle[1] - foot.at[1] - 0.085));
+				if (was[k])
+					moved = MAX (moved, hypot (ankle[0] - last[k][0], ankle[2] - last[k][2]));
+				n++;
+				was[k] = TRUE;
+			}
+			else
+				was[k] = FALSE;
+			memcpy (last[k], ankle, sizeof ankle);
+		}
+	}
+	g_test_message ("%u looks at feet that are flat: ankle at most %.1f mm off, moves at most %.2f mm a step", n, 1e3 * worst, 1e3 * moved);
+	g_assert_cmpuint (n, >, 200);
+	g_assert_cmpfloat (worst, <, 0.004);
+	g_assert_cmpfloat (moved, <, 0.002);
+	close_course (&course);
+}
+
+/* Off, the animation has the legs, to the bit as without a walker. */
+static void
+test_off (void)
+{
+	guint i, t;
+	gfloat ankles[3][3];
+
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(GString) nodes = g_string_new (NULL);
+		Course             course;
+
+		add_box (nodes, "Floor", 0.0, 0.0, 50.0, 50.0, "");
+		open_course (&course, TRUE, "footwear: boot", nodes->str);
+		if (i == 1)
+			lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (course.who)), LRG_FOOT_SYSTEM_FOOTING, LRG_SUBSTANCE_SWITCH_OFF);
+		else if (i == 2)
+			lrg_entity3d_remove_component (course.who, LRG_COMPONENT (course.walker));
+		for (t = 0; t < 137; t++)
+			move_to (&course, 1.3f * t * DT, 0.0f);
+		if (i == 1)
+			g_assert_null (lrg_walker_component_get_stride (course.walker));
+		g_assert_true (lrg_person_component_get_bone_position (course.person, "foot.L", ankles[i]));
+		close_course (&course);
+	}
+	g_assert_cmpmem (ankles[1], sizeof ankles[1], ankles[2], sizeof ankles[2]);
+	g_assert_true (memcmp (ankles[0], ankles[1], sizeof ankles[0]) != 0);
+}
+
+static void
+test_signals (void)
+{
+	g_autoptr(GString) nodes = g_string_new (NULL);
+	Course             course;
+	guint              steps[2] = { 0, 0 }, slips[2] = { 0, 0 }, falls = 0;
+	guint              t;
+	LrgStrideReading   now;
+
+	add_box (nodes, "Floor", 0.0, 0.0, 50.0, 50.0, "    components:\n      - {type: weight3d, props: {made-of: ice}}\n");
+	open_course (&course, FALSE, "footwear: dress, mass: 80, leg: 0.9", nodes->str);
+	g_signal_connect (course.walker, "stepped", G_CALLBACK (count_side), steps);
+	g_signal_connect (course.walker, "slipped", G_CALLBACK (count_side), slips);
+	g_signal_connect (course.walker, "fell", G_CALLBACK (count_fall), &falls);
+	for (t = 0; t < 600; t++)
+		move_to (&course, 1.5f * t * DT, 0.0f);
+	g_test_message ("%u and %u steps, %u and %u slips, %u falls", steps[0], steps[1], slips[0], slips[1], falls);
+	g_assert_cmpuint (steps[0], >=, 9);
+	g_assert_cmpuint (steps[1], >=, 9);
+	g_assert_cmpuint (slips[0] + slips[1], >, 5);
+	g_assert_cmpuint (falls, ==, 1);
+	lrg_walker_component_get_up (course.walker);
+	lrg_stride_read (lrg_walker_component_get_stride (course.walker), &now);
+	g_assert_false (now.falls);
+	/* points on the feet, and it goes well */
+	g_object_set (course.walker, "footwear", "crampon", NULL);
+	slips[0] = slips[1] = 0;
+	for (t = 600; t < 1200; t++)
+		move_to (&course, 1.5f * t * DT, 0.0f);
+	g_assert_cmpuint (slips[0] + slips[1], ==, 0);
+	g_assert_cmpuint (falls, ==, 1);
+	close_course (&course);
+}
+
+/* In ground that gives, and what is on the feet by name, by file, or wrong. */
+static void
+test_soft (void)
+{
+	Course           course;
+	LrgStrideFoot    foot;
+	LrgFootwearSpec  spec;
+	g_autofree gchar *folder = g_dir_make_tmp ("walker-XXXXXX", NULL);
+	g_autofree gchar *file = g_build_filename (folder, "old.footwear.yaml", NULL);
+	g_autoptr(GError) error = NULL;
+	gdouble          deepest = 0.0;
+	gfloat           care, mass, leg;
+	guint            t, mask;
+
+	open_course (&course, FALSE, "mass: 80, care: 0.25, leg: 0.8, ground-mask: 1",
+	             "  - name: Field\n"
+	             "    components:\n"
+	             "      - {type: ground3d, props: {size-x: 8, size-z: 4, soil: loam, depth: 0.5}}\n");
+	for (t = 0; t < 120; t++)
+	{
+		move_to (&course, 0.8f * t * DT, 0.0f);
+		(void) lrg_stride_get_foot (lrg_walker_component_get_stride (course.walker), 0, &foot);
+		deepest = MAX (deepest, foot.sunk);
+	}
+	g_test_message ("bare feet go %.1f mm into loam", 1e3 * deepest);
+	g_assert_cmpfloat (deepest, >, 0.001);
+	g_assert_cmpfloat (deepest, <, 0.05);
+	g_object_get (course.walker, "care", &care, "mass", &mass, "leg", &leg, "ground-mask", &mask, NULL);
+	g_assert_cmpfloat (care, ==, 0.25f);
+	g_assert_cmpfloat (mass, ==, 80.0f);
+	g_assert_cmpfloat (leg, ==, 0.8f);
+	g_assert_cmpuint (mask, ==, 1);
+	g_object_set (course.walker, "care", 0.5f, "mass", 90.0f, NULL);
+
+	g_assert_true (g_file_set_contents (file, "like: boot\ndepth: 0.002\n", -1, &error));
+	g_assert_no_error (error);
+	g_object_set (course.walker, "footwear", file, NULL);
+	move_to (&course, 1.6f, 0.0f);
+	lrg_footwear_get_spec (lrg_stride_get_footwear (lrg_walker_component_get_stride (course.walker)), &spec);
+	g_assert_cmpfloat_with_epsilon (spec.depth, 0.002, 1e-8);
+	/* by its name in a folder of footwear */
+	g_setenv ("LRG_FOOTWEAR_PATH", folder, TRUE);
+	g_object_set (course.walker, "footwear", "old", NULL);
+	move_to (&course, 1.6f, 0.0f);
+	lrg_footwear_get_spec (lrg_stride_get_footwear (lrg_walker_component_get_stride (course.walker)), &spec);
+	g_assert_cmpfloat_with_epsilon (spec.depth, 0.002, 1e-8);
+	/* there is none: told once, and barefoot */
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*no footwear \"clogs\"*");
+	g_object_set (course.walker, "footwear", "clogs", NULL);
+	move_to (&course, 1.6f, 0.0f);
+	move_to (&course, 1.6f, 0.0f);
+	g_test_assert_expected_messages ();
+	lrg_footwear_get_spec (lrg_stride_get_footwear (lrg_walker_component_get_stride (course.walker)), &spec);
+	g_assert_cmpint (spec.tread, ==, LRG_FOOTWEAR_TREAD_TOES);
+	(void) g_unlink (file);
+	(void) g_rmdir (folder);
+	close_course (&course);
+	{
+		g_autoptr(LrgWalkerComponent) alone = lrg_walker_component_new ();
+
+		g_assert_null (lrg_walker_component_get_stride (alone));
+		lrg_walker_component_get_up (alone);
+	}
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+	lrg_engine_startup (lrg_engine_get_default (), NULL);
+	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
+	g_test_add_func ("/walker/ground", test_ground);
+	g_test_add_func ("/walker/contact", test_contact);
+	g_test_add_func ("/walker/off", test_off);
+	g_test_add_func ("/walker/signals", test_signals);
+	g_test_add_func ("/walker/soft", test_soft);
+	return g_test_run ();
+}

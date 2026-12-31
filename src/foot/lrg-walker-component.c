@@ -1,0 +1,816 @@
+/* lrg-walker-component.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The stride goes with the fixed step.  The bones go with the pictures: the animation has
+ * said by then how somebody walks, and only their legs and hips are put where the feet are.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "../animation/lrg-animation-state-machine.h"
+#include "../animation/lrg-animation-state.h"
+#include "../animation/lrg-anim-graph.h"
+#include "../animation/lrg-blend-tree.h"
+#include "../animation/lrg-rig-private.h"
+#include "../core/lrg-data-folders-private.h"
+#include "../ground/lrg-ground-component.h"
+#include "../ground/lrg-ground-weather.h"
+#include "../automotive/lrg-motor-vehicle-component.h"
+#include "../life/lrg-life-land-private.h"
+#include "../person/lrg-person-component-private.h"
+#include "../physics/lrg-dynamics.h"
+#include "../substance/lrg-made-of.h"
+#include "../substance/lrg-substance-library.h"
+#include "../substance/lrg-substance-parts.h"
+#include "../world3d/lrg-entity3d.h"
+#include "../world3d/lrg-world3d.h"
+#include "lrg-walker-component.h"
+
+#define LEG       (0.915)   /* m: of somebody without bones to measure */
+#define UP        (0.75)    /* legs over the feet: from there it looks down */
+#define DOWN      (0.75)    /* and so far below them */
+#define ROOM      (293.15)  /* K, where nobody says how warm it is */
+#define SLOPE     (0.12f)   /* m over which land is taken to be flat: half a foot */
+#define ICE_FROM  (0.6)     /* of a film of ice on the ground: from there it is ice */
+#define SETTLES   (0.12f)   /* s until the legs are those of the feet, or of the animation again */
+
+typedef struct
+{
+	gdouble dry;
+	gdouble wet;
+	gboolean ice;
+} Grip;
+
+struct _LrgWalkerComponent
+{
+	LrgComponent        parent_instance;
+
+	gchar              *footwear;       /* a kind, a name or a file */
+	gfloat              mass;
+	gfloat              leg;            /* 0: by the bones */
+	gfloat              care;
+	guint               mask;
+
+	LrgStride          *stride;
+	LrgPersonComponent *person;         /* weak */
+	GHashTable         *grips;          /* what things are made of -> Grip */
+	gboolean            stale;          /* the footwear was changed */
+	gboolean            on;
+	gboolean            asked;
+	guint               said;
+	gfloat              share;          /* 0 to 1 of the legs that the feet have */
+	gfloat              low;            /* m that the hips are down now */
+	guint               slips;
+	gboolean            fallen;
+	gboolean            down[2];
+};
+
+G_DEFINE_FINAL_TYPE (LrgWalkerComponent, lrg_walker_component, LRG_TYPE_COMPONENT)
+
+enum
+{
+	PROP_0,
+	PROP_FOOTWEAR,
+	PROP_MASS,
+	PROP_LEG,
+	PROP_CARE,
+	PROP_GROUND_MASK,
+	N_PROPS
+};
+
+enum
+{
+	SIGNAL_STEPPED,
+	SIGNAL_SLIPPED,
+	SIGNAL_FELL,
+	N_SIGNALS
+};
+
+static GParamSpec *props[N_PROPS];
+static guint       signals[N_SIGNALS];
+
+/* ==========================================================================
+ * What is underfoot
+ * ========================================================================== */
+
+/* How plain rubber holds on what a thing is made of. */
+static const Grip *
+find_grip (LrgWalkerComponent *self,
+           LrgEntity3D        *entity)
+{
+	g_autoptr(LrgMadeOf)        made = NULL;
+	LrgSubstance               *rubber;
+	g_autoptr(LrgSubstancePair) pair = NULL;
+	LrgSubstanceLibrary        *library;
+	Grip                       *grip;
+	LrgSubstance               *is;
+	const gchar                *text;
+
+	made = entity != NULL ? lrg_made_of_find (entity) : NULL;
+	is = made != NULL ? lrg_made_of_get_outside (made) : NULL;
+	if (is == NULL)
+		return NULL;
+	text = lrg_substance_get_name (is);
+	grip = g_hash_table_lookup (self->grips, text);
+	if (grip != NULL)
+		return grip;
+	library = lrg_substance_library_get_default ();
+	rubber = lrg_substance_library_get (library, "rubber", NULL);
+	pair = rubber != NULL ? lrg_substance_library_get_pair (library, rubber, is) : NULL;
+	grip = g_new0 (Grip, 1);
+	grip->dry = pair != NULL ? lrg_substance_pair_get_friction_at_rest (pair, 0.0, ROOM) : NAN;
+	grip->wet = pair != NULL ? lrg_substance_pair_get_friction_at_rest (pair, 1.0, ROOM) : NAN;
+	if (!isfinite (grip->dry))
+		grip->dry = 0.75;
+	if (!isfinite (grip->wet))
+		grip->wet = 0.65 * grip->dry;
+	grip->ice = g_str_equal (text, "ice");
+	g_hash_table_insert (self->grips, g_strdup (text), grip);
+	return grip;
+}
+
+/* ground that gives: its uppermost layer, as wet and as frozen as it is */
+static void
+find_soil (LrgGroundComponent *gives,
+           gdouble             x,
+           gdouble             z,
+           LrgStrideGround    *ground)
+{
+	LrgGround     *is = lrg_ground_component_get_ground (gives);
+	LrgGroundLayer layers[LRG_GROUND_LAYERS];
+	LrgGroundDamp  damp;
+	guint          n;
+
+	if (is == NULL)
+		return;
+	n = lrg_ground_get_layers (is, x, z, layers);
+	ground->water = lrg_ground_get_water (is, x, z);
+	if (lrg_ground_get_damp (is, x, z, &damp) && damp.frozen > ICE_FROM)
+	{
+		ground->ice = TRUE;
+		ground->friction = 0.15;
+		ground->friction_wet = 0.08;
+		return;
+	}
+	if (n > 0 && lrg_ground_get_soil (is, layers[n - 1u].soil, &ground->soil))
+		ground->soft = TRUE;
+}
+
+/* Land has a height and no body. */
+static gboolean
+find_land (LrgWorld3D      *world,
+           gdouble          x,
+           gdouble          z,
+           LrgStrideGround *ground)
+{
+	gfloat height;
+	gfloat east;
+	gfloat south;
+
+	if (!_lrg_life_land_height (world, (gfloat) x, (gfloat) z, &height))
+		return FALSE;
+	east = south = height;
+	(void) _lrg_life_land_height (world, (gfloat) x + SLOPE, (gfloat) z, &east);
+	(void) _lrg_life_land_height (world, (gfloat) x, (gfloat) z + SLOPE, &south);
+	ground->height = (gdouble) height;
+	ground->normal[0] = (gdouble) ((height - east) / SLOPE);
+	ground->normal[1] = 1.0;
+	ground->normal[2] = (gdouble) ((height - south) / SLOPE);
+	return TRUE;
+}
+
+/* whether @entity is @self's own, or something that hangs on it */
+static gboolean
+is_own (LrgWalkerComponent *self,
+        LrgEntity3D        *entity)
+{
+	LrgEntity3D *own = lrg_component_get_entity (LRG_COMPONENT (self));
+
+	for (; entity != NULL; entity = lrg_entity3d_get_parent (entity))
+		if (entity == own)
+			return TRUE;
+	return FALSE;
+}
+
+static gboolean
+find_ground (gdouble          x,
+             gdouble          y,
+             gdouble          z,
+             LrgStrideGround *ground,
+             gpointer         user_data)
+{
+	LrgWalkerComponent *self = user_data;
+	LrgWorld3D         *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	LrgDynamicsWorld   *physics = world != NULL ? lrg_world3d_get_physics (world) : NULL;
+	const gdouble       leg = self->leg > 0.0f ? (gdouble) self->leg : LEG;
+	const gfloat        down[3] = { 0.0f, -1.0f, 0.0f };
+	gfloat              from[3] = { (gfloat) x, (gfloat) (y + UP * leg), (gfloat) z };
+	gfloat              far = (gfloat) ((UP + DOWN) * leg);
+	guint               own = G_MAXUINT;
+	guint               round;
+	gboolean            land;
+
+	if (world == NULL)
+		return FALSE;
+	land = find_land (world, x, z, ground);
+	for (round = 0; round < 4u && physics != NULL; round++)
+	{
+		LrgEntity3D *what;
+		LrgComponent *is;
+		const Grip  *grip;
+		LrgRayHit    hit;
+		gdouble      height;
+
+		if (!lrg_dynamics_world_raycast (physics, from, down, far, self->mask, own, &hit))
+			break;
+		what = lrg_world3d_find_body_entity (world, hit.body);
+		if (is_own (self, what))
+		{
+			own = hit.body;
+			from[1] -= hit.fraction;
+			far -= hit.fraction;
+			continue;
+		}
+		height = (gdouble) (from[1] - hit.fraction);
+		if (land && ground->height > height)
+			break;
+		if (!(hit.normal[1] > 0.0f))
+			break;
+		ground->height = height;
+		ground->normal[0] = (gdouble) hit.normal[0];
+		ground->normal[1] = (gdouble) hit.normal[1];
+		ground->normal[2] = (gdouble) hit.normal[2];
+		if (what == NULL)
+			return TRUE;
+		is = lrg_entity3d_get_component (what, LRG_TYPE_GROUND_COMPONENT);
+		if (is != NULL && lrg_component_get_enabled (is))
+		{
+			find_soil (LRG_GROUND_COMPONENT (is), x, z, ground);
+			return TRUE;
+		}
+		grip = find_grip (self, what);
+		if (grip != NULL)
+		{
+			ground->friction = grip->dry;
+			ground->friction_wet = grip->wet;
+			ground->ice = grip->ice;
+		}
+		is = lrg_entity3d_get_component (what, LRG_TYPE_DRIVE_SURFACE_COMPONENT);
+		if (is != NULL && lrg_component_get_enabled (is))
+		{
+			/* a road says how it is beside dry asphalt */
+			gfloat friction = 1.0f;
+			gfloat wetness = 0.0f;
+			gfloat water = 0.0f;
+
+			g_object_get (is, "friction", &friction, "wetness", &wetness, "water", &water, NULL);
+			if (grip == NULL)
+			{
+				ground->friction = 0.9 * (gdouble) friction;
+				ground->friction_wet = 0.6 * (gdouble) friction;
+			}
+			ground->water = MAX ((gdouble) water, 0.5e-3 * (gdouble) wetness);
+		}
+		return TRUE;
+	}
+	return land;
+}
+
+/* ==========================================================================
+ * Legs
+ * ========================================================================== */
+
+/* the arms swing with the feet: what the graph plays goes to the phase of the stride */
+static void
+keep_time (LrgWalkerComponent *self,
+           LrgPersonComponent *person)
+{
+	LrgAnimGraph             *graph = lrg_person_component_get_graph (person);
+	LrgAnimationStateMachine *machine = graph != NULL ? lrg_anim_graph_get_machine (graph) : NULL;
+	LrgAnimationState        *state = machine != NULL ? lrg_animation_state_machine_get_current_state (machine) : NULL;
+	LrgBlendTree             *tree = state != NULL ? lrg_animation_state_get_blend_tree (state) : NULL;
+	LrgStrideReading          now;
+
+	lrg_stride_read (self->stride, &now);
+	if (tree != NULL && now.stride > 0.0)
+		lrg_blend_tree_set_normalized_time (tree, (gfloat) now.phase);
+}
+
+/* turns the upright onto @normal, and about it by @turn */
+static void
+find_turn (const gdouble *normal,
+           gdouble        turn,
+           gfloat        *out)
+{
+	const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	gfloat       to[3] = { (gfloat) normal[0], (gfloat) normal[1], (gfloat) normal[2] };
+	const gfloat size = sqrtf (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+	const gfloat about[4] = { 0.0f, sinf (0.5f * (gfloat) turn), 0.0f, cosf (0.5f * (gfloat) turn) };
+	guint        k;
+
+	for (k = 0; k < 3u; k++)
+		to[k] /= MAX (size, 1e-6f);
+	quat_between (up, to, out);
+	quat_mul (out, about, out);
+}
+
+/* Puts the legs of @local where the feet are. */
+static void
+pose_legs (LrgPersonComponent *person,
+           LrgRig             *rig,
+           const LrgBonePose  *root,
+           gfloat              scale,
+           gfloat              delta,
+           LrgBonePose        *local,
+           LrgBonePose        *world,
+           gpointer            user_data)
+{
+	static const gchar *const names[2] = { "foot.L", "foot.R" };
+	LrgWalkerComponent *self = user_data;
+	LrgStrideReading    now;
+	gfloat              back[4];
+	gint                hips;
+	guint               i;
+	guint               k;
+
+	if (self->stride == NULL)
+		return;
+	self->share = CLAMP (self->share + (self->on && !self->fallen && !lrg_person_component_is_seated (person) ? delta : -delta) / SETTLES, 0.0f, 1.0f);
+	if (self->share <= 0.0f || !(scale > 0.0f))
+	{
+		self->low = 0.0f;
+		return;
+	}
+	lrg_stride_read (self->stride, &now);
+	hips = lrg_rig_find_bone (rig, "hips");
+	self->low += ((gfloat) now.drop / scale - self->low) * (1.0f - expf (-delta / 0.08f));
+	if (hips >= 0)
+	{
+		local[hips].position_y -= self->low * self->share;
+		_lrg_rig_to_world (rig, local, world, (guint) hips);
+	}
+	quat_conjugate (&root->rotation_x, back);
+	for (i = 0; i < 2u; i++)
+	{
+		const gint        index = _lrg_rig_find_limb (rig, names[i]);
+		const LrgRigLimb *limb;
+		const gfloat     *ankle;
+		LrgStrideFoot     foot;
+		gfloat            turn[4];
+		gfloat            at[3];
+		gfloat            arm[3];
+		gfloat            roll;
+
+		if (index < 0)
+			continue;
+		limb = &g_array_index (rig->limbs, LrgRigLimb, (guint) index);
+		if (!limb->is_foot)
+			continue;
+		(void) lrg_stride_get_foot (self->stride, i, &foot);
+		ankle = g_array_index (rig->bones, LrgRigBone, (guint) limb->bones[2]).at;
+		/* into the space of the body */
+		find_turn (foot.normal, foot.turn, turn);
+		quat_mul (back, turn, turn);
+		at[0] = (gfloat) foot.at[0] - root->position_x;
+		at[1] = (gfloat) (foot.at[1] - foot.sunk) - root->position_y;
+		at[2] = (gfloat) foot.at[2] - root->position_z;
+		quat_rotate (back, at, at);
+		for (k = 0; k < 3u; k++)
+			arm[k] = ankle[k] - 0.5f * (limb->heel[k] + limb->ball[k]);
+		quat_rotate (turn, arm, arm);
+		for (k = 0; k < 3u; k++)
+			at[k] = at[k] / scale + arm[k];
+		roll = (gfloat) (foot.roll * 180.0 / G_PI);
+		_lrg_rig_roll_foot (rig, (guint) index, roll, at, turn);
+		_lrg_rig_reach (rig, (guint) index, at, NULL, turn, self->share, local, world);
+		if (limb->toes >= 0)
+		{
+			/* they stay on the ground while the heel is up */
+			const gfloat bend[3] = { 0.0f, 0.0f, foot.down ? MAX (roll, 0.0f) : 0.4f * MAX (roll, 0.0f) };
+			const gfloat none[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+			gfloat       q[4];
+
+			quat_from_turn (bend, q);
+			quat_mix (none, q, self->share, &local[limb->toes].rotation_x);
+			_lrg_rig_to_world (rig, local, world, (guint) limb->toes);
+		}
+	}
+	keep_time (self, person);
+}
+
+/* ==========================================================================
+ * Beside others
+ * ========================================================================== */
+
+static void
+let_go (LrgWalkerComponent *self)
+{
+	if (self->person != NULL)
+	{
+		_lrg_person_component_set_feet (self->person, NULL, NULL);
+		g_clear_weak_pointer (&self->person);
+	}
+}
+
+static void
+look_around (LrgWalkerComponent *self,
+             LrgEntity3D        *entity)
+{
+	LrgComponent *person = lrg_entity3d_get_component (entity, LRG_TYPE_PERSON_COMPONENT);
+
+	if (person == (LrgComponent *) self->person)
+		return;
+	let_go (self);
+	g_set_weak_pointer (&self->person, (LrgPersonComponent *) person);
+	if (person != NULL)
+		_lrg_person_component_set_feet (self->person, pose_legs, self);
+}
+
+/* "boot" is one that the engine knows, "my-boots" one of a folder, "a/b.footwear.yaml" a file */
+static LrgFootwear *
+find_footwear (const gchar *text)
+{
+	g_autoptr(GError)      error = NULL;
+	g_autoptr(GPtrArray)   folders = NULL;
+	g_autofree gchar      *name = NULL;
+	GEnumClass            *kinds;
+	GEnumValue            *kind;
+	LrgFootwear           *shoe;
+	guint                  i;
+
+	if (text == NULL || *text == '\0')
+		return NULL;
+	kinds = g_type_class_ref (LRG_TYPE_FOOTWEAR_KIND);
+	kind = g_enum_get_value_by_nick (kinds, text);
+	g_type_class_unref (kinds);
+	if (kind != NULL)
+	{
+		LrgFootwearSpec spec;
+
+		lrg_footwear_spec_init (&spec, (LrgFootwearKind) kind->value);
+		return lrg_footwear_new (&spec, NULL);
+	}
+	if (strpbrk (text, "./\\") == NULL)
+	{
+		name = g_strconcat (text, ".footwear.yaml", NULL);
+		folders = _lrg_data_folders ("LRG_FOOTWEAR_PATH", "footwear");
+		for (i = 0; i < folders->len; i++)
+		{
+			g_autofree gchar *path = g_build_filename (g_ptr_array_index (folders, i), name, NULL);
+
+			if (!g_file_test (path, G_FILE_TEST_IS_REGULAR))
+				continue;
+			shoe = lrg_footwear_new_from_file (path, &error);
+			if (shoe == NULL)
+				g_warning ("walker3d: %s", error->message);
+			return shoe;
+		}
+		g_warning ("walker3d: there is no footwear \"%s\"", text);
+		return NULL;
+	}
+	shoe = lrg_footwear_new_from_file (text, &error);
+	if (shoe == NULL)
+		g_warning ("walker3d: %s", error->message);
+	return shoe;
+}
+
+/* where the entity is and how it is turned */
+static void
+read_entity (LrgEntity3D *entity,
+             gdouble     *at,
+             gdouble     *turn)
+{
+	gfloat m[16];
+
+	lrg_entity3d_get_world_matrix (entity, m);
+	at[0] = (gdouble) m[12];
+	at[1] = (gdouble) m[13];
+	at[2] = (gdouble) m[14];
+	*turn = atan2 ((gdouble) -m[2], (gdouble) m[0]);
+}
+
+/* from the ground to the hip */
+static gdouble
+measure_leg (LrgWalkerComponent *self,
+             LrgEntity3D        *entity)
+{
+	const LrgBonePose *local;
+	LrgBonePose        root;
+	gfloat             way[3];
+	LrgRig            *rig = self->person != NULL ? _lrg_person_component_peek (self->person, &local, &root, way) : NULL;
+	const gint         limb = rig != NULL ? _lrg_rig_find_limb (rig, "foot.L") : -1;
+	gfloat             size[3];
+
+	if (self->leg > 0.0f)
+		return (gdouble) self->leg;
+	if (limb < 0)
+		return LEG;
+	lrg_entity3d_get_world_scale (entity, size);
+	return CLAMP ((gdouble) (g_array_index (rig->bones, LrgRigBone, (guint) g_array_index (rig->limbs, LrgRigLimb, (guint) limb).bones[0]).at[1] * size[1]), 0.2, 3.0);
+}
+
+static void
+tell (LrgWalkerComponent *self)
+{
+	LrgStrideReading now;
+	LrgStrideFoot    feet[2];
+	guint            i;
+
+	lrg_stride_read (self->stride, &now);
+	for (i = 0; i < 2u; i++)
+	{
+		(void) lrg_stride_get_foot (self->stride, i, &feet[i]);
+		if (feet[i].down && !self->down[i])
+			g_signal_emit (self, signals[SIGNAL_STEPPED], 0, i);
+		if (self->stride == NULL)
+			return;
+		self->down[i] = feet[i].down;
+	}
+	if (now.slips != self->slips)
+	{
+		self->slips = now.slips;
+		g_signal_emit (self, signals[SIGNAL_SLIPPED], 0, feet[0].slid > feet[1].slid ? 0u : 1u);
+	}
+	if (now.falls && !self->fallen)
+	{
+		self->fallen = TRUE;
+		g_signal_emit (self, signals[SIGNAL_FELL], 0);
+	}
+}
+
+static void
+lrg_walker_component_fixed_update (LrgComponent *component,
+                                   gfloat        step)
+{
+	LrgWalkerComponent *self = LRG_WALKER_COMPONENT (component);
+	LrgEntity3D        *entity = lrg_component_get_entity (component);
+	gdouble             at[3];
+	gdouble             turn;
+
+	if (entity == NULL || !(step > 0.0f))
+		return;
+	if (!self->asked || self->said != lrg_substance_parts_get_generation ())
+	{
+		self->said = lrg_substance_parts_get_generation ();
+		self->asked = TRUE;
+		/* somebody gave it feet, so it has them unless somebody says not */
+		self->on = lrg_substance_part_get_state (G_OBJECT (entity), LRG_FOOT_SYSTEM_FOOTING) != LRG_SUBSTANCE_SWITCH_OFF;
+	}
+	look_around (self, entity);
+	if (!self->on)
+		return;
+	read_entity (entity, at, &turn);
+	if (self->stride == NULL)
+	{
+		self->stride = lrg_stride_new (measure_leg (self, entity), (gdouble) self->mass);
+		lrg_stride_set_ground (self->stride, find_ground, self, NULL);
+		lrg_stride_set_care (self->stride, (gdouble) self->care);
+		self->stale = TRUE;
+	}
+	if (self->stale)
+	{
+		g_autoptr(LrgFootwear) shoe = find_footwear (self->footwear);
+
+		self->stale = FALSE;
+		lrg_stride_set_footwear (self->stride, shoe);
+	}
+	lrg_stride_step (self->stride, at[0], at[1], at[2], turn, (gdouble) step);
+	tell (self);
+}
+
+LrgStride *
+lrg_walker_component_get_stride (LrgWalkerComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_WALKER_COMPONENT (self), NULL);
+	return self->stride;
+}
+
+void
+lrg_walker_component_get_up (LrgWalkerComponent *self)
+{
+	LrgEntity3D *entity;
+	gdouble      at[3];
+	gdouble      turn;
+
+	g_return_if_fail (LRG_IS_WALKER_COMPONENT (self));
+
+	entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	self->fallen = FALSE;
+	if (entity == NULL || self->stride == NULL)
+		return;
+	read_entity (entity, at, &turn);
+	lrg_stride_place (self->stride, at[0], at[1], at[2], turn);
+}
+
+/* ==========================================================================
+ * GObject
+ * ========================================================================== */
+
+static void
+lrg_walker_component_detached_entity (LrgComponent *component,
+                                      LrgEntity3D  *entity)
+{
+	LrgWalkerComponent *self = LRG_WALKER_COMPONENT (component);
+
+	(void) entity;
+	let_go (self);
+	g_clear_object (&self->stride);
+	self->asked = FALSE;
+}
+
+static void
+lrg_walker_component_get_property (GObject    *object,
+                                   guint       prop_id,
+                                   GValue     *value,
+                                   GParamSpec *pspec)
+{
+	LrgWalkerComponent *self = LRG_WALKER_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PROP_FOOTWEAR:
+		g_value_set_string (value, self->footwear);
+		break;
+	case PROP_MASS:
+		g_value_set_float (value, self->mass);
+		break;
+	case PROP_LEG:
+		g_value_set_float (value, self->leg);
+		break;
+	case PROP_CARE:
+		g_value_set_float (value, self->care);
+		break;
+	case PROP_GROUND_MASK:
+		g_value_set_uint (value, self->mask);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_walker_component_set_property (GObject      *object,
+                                   guint         prop_id,
+                                   const GValue *value,
+                                   GParamSpec   *pspec)
+{
+	LrgWalkerComponent *self = LRG_WALKER_COMPONENT (object);
+
+	switch (prop_id)
+	{
+	case PROP_FOOTWEAR:
+		g_free (self->footwear);
+		self->footwear = g_value_dup_string (value);
+		self->stale = TRUE;
+		break;
+	case PROP_MASS:
+		self->mass = g_value_get_float (value);
+		if (self->stride != NULL)
+			lrg_stride_set_mass (self->stride, (gdouble) self->mass);
+		break;
+	case PROP_LEG:
+		self->leg = g_value_get_float (value);
+		break;
+	case PROP_CARE:
+		self->care = g_value_get_float (value);
+		if (self->stride != NULL)
+			lrg_stride_set_care (self->stride, (gdouble) self->care);
+		break;
+	case PROP_GROUND_MASK:
+		self->mask = g_value_get_uint (value);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_walker_component_dispose (GObject *object)
+{
+	LrgWalkerComponent *self = LRG_WALKER_COMPONENT (object);
+
+	let_go (self);
+	g_clear_object (&self->stride);
+	G_OBJECT_CLASS (lrg_walker_component_parent_class)->dispose (object);
+}
+
+static void
+lrg_walker_component_finalize (GObject *object)
+{
+	LrgWalkerComponent *self = LRG_WALKER_COMPONENT (object);
+
+	g_free (self->footwear);
+	g_hash_table_unref (self->grips);
+	G_OBJECT_CLASS (lrg_walker_component_parent_class)->finalize (object);
+}
+
+static void
+lrg_walker_component_class_init (LrgWalkerComponentClass *klass)
+{
+	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
+	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
+	const GParamFlags  rw = (GParamFlags) (G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	object_class->get_property = lrg_walker_component_get_property;
+	object_class->set_property = lrg_walker_component_set_property;
+	object_class->dispose = lrg_walker_component_dispose;
+	object_class->finalize = lrg_walker_component_finalize;
+	component_class->fixed_update = lrg_walker_component_fixed_update;
+	component_class->detached_entity = lrg_walker_component_detached_entity;
+
+	/**
+	 * LrgWalkerComponent:footwear:
+	 *
+	 * What is on the feet: a kind such as "boot", the name of a file in the folder
+	 * `footwear`, or a path; empty for bare feet.
+	 *
+	 * Since: 0.51
+	 */
+	props[PROP_FOOTWEAR] = g_param_spec_string ("footwear", NULL, "A kind such as boot or tennis, a name, or a file; empty: bare feet", NULL, rw);
+	/**
+	 * LrgWalkerComponent:mass:
+	 *
+	 * kg with all that is carried.
+	 *
+	 * Since: 0.51
+	 */
+	props[PROP_MASS] = g_param_spec_float ("mass", NULL, "kg with all that is carried", 1.0f, 1000.0f, 75.0f, rw);
+	/**
+	 * LrgWalkerComponent:leg:
+	 *
+	 * m from the ground to the hip; 0 measures the bones of the person beside it.  Counts
+	 * for feet that are made after it was set.
+	 *
+	 * Since: 0.51
+	 */
+	props[PROP_LEG] = g_param_spec_float ("leg", NULL, "m from the ground to the hip; 0: as the bones have it", 0.0f, 3.0f, 0.0f, rw);
+	/**
+	 * LrgWalkerComponent:care:
+	 *
+	 * 0 for a usual walk, 1 for one that puts each foot down as softly as can be.
+	 *
+	 * Since: 0.51
+	 */
+	props[PROP_CARE] = g_param_spec_float ("care", NULL, "How softly feet are put down", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgWalkerComponent:ground-mask:
+	 *
+	 * Layers of the physics that feet stand on.
+	 *
+	 * Since: 0.51
+	 */
+	props[PROP_GROUND_MASK] = g_param_spec_uint ("ground-mask", NULL, "Layers of the physics that feet stand on", 0, G_MAXUINT, G_MAXUINT, rw);
+	g_object_class_install_properties (object_class, N_PROPS, props);
+
+	/**
+	 * LrgWalkerComponent::stepped:
+	 * @self: the walker
+	 * @side: 0 left, 1 right
+	 *
+	 * A foot was put down.
+	 *
+	 * Since: 0.51
+	 */
+	signals[SIGNAL_STEPPED] = g_signal_new ("stepped", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_UINT);
+	/**
+	 * LrgWalkerComponent::slipped:
+	 * @self: the walker
+	 * @side: 0 left, 1 right
+	 *
+	 * A foot slipped so far that one feels it.
+	 *
+	 * Since: 0.51
+	 */
+	signals[SIGNAL_SLIPPED] = g_signal_new ("slipped", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_UINT);
+	/**
+	 * LrgWalkerComponent::fell:
+	 * @self: the walker
+	 *
+	 * A foot slipped too far and too fast to be caught.  What a fall is the game decides;
+	 * lrg_walker_component_get_up() ends it.
+	 *
+	 * Since: 0.51
+	 */
+	signals[SIGNAL_FELL] = g_signal_new ("fell", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
+}
+
+static void
+lrg_walker_component_init (LrgWalkerComponent *self)
+{
+	self->mass = 75.0f;
+	self->mask = G_MAXUINT;
+	self->grips = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+	self->down[0] = self->down[1] = TRUE;
+}
+
+LrgWalkerComponent *
+lrg_walker_component_new (void)
+{
+	return g_object_new (LRG_TYPE_WALKER_COMPONENT, NULL);
+}
