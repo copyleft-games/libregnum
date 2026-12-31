@@ -174,6 +174,8 @@ make_fuel (LrgFlameComponent *self)
 	self->own = FALSE;
 	self->own_kind = self->kind;
 	lrg_flame_fuel_init (&self->fuel, self->kind);
+	/* how long its mass lasts goes by what burns: petrol has three times the heat of wood */
+	self->spec.heat = self->fuel.heat;
 	if (self->material != NULL && *self->material != '\0')
 	{
 		substance = lrg_substance_library_get (lrg_substance_library_get_default (), self->material, &error);
