@@ -23,6 +23,15 @@ G_GNUC_INTERNAL void          _lrg_firearm_look_trace  (FirearmLook          *se
                                                         LrgWorld3D           *world,
                                                         const gfloat         *from,
                                                         const gfloat         *to);
+/* A bullet that is at @at and flies along @way, for who looks slowly enough.  @mesh looks along
+ * -Z with its base @base m before the origin. */
+G_GNUC_INTERNAL void          _lrg_firearm_look_bullet (FirearmLook          *self,
+                                                        LrgWorld3D           *world,
+                                                        LrgMeshData          *mesh,
+                                                        LrgMaterial          *material,
+                                                        gfloat                base,
+                                                        const gfloat         *at,
+                                                        const gfloat         *way);
 /* After the last one: those that are not needed go out */
 G_GNUC_INTERNAL void          _lrg_firearm_look_end    (FirearmLook          *self);
 /* The barrel of @gun, from @breech in its space forwards, is @kelvin hot outside */

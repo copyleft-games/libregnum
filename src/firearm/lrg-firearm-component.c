@@ -790,12 +790,15 @@ clean_on (LrgFirearmComponent *self,
 static void
 shine (LrgFirearmComponent *self,
        LrgEntity3D         *entity,
-       LrgWorld3D          *world)
+       LrgWorld3D          *world,
+       gdouble              step)
 {
+	/* who looks at a thousandth of a second sees the bullets themselves */
+	const gboolean slow = step <= 1e-3 && self->pieces[LRG_CARTRIDGE_PIECE_BULLET] != NULL;
 	const gboolean hot = self->on_heat && self->heat.kelvin[LRG_BARREL_LAYERS - 1] > 700.0;
 	guint          i, n;
 
-	n = self->on_trajectory && self->traces && self->muzzle != NULL ? _lrg_air_gun_component_get_flying (self->muzzle, 0, NULL) : 0u;
+	n = self->on_trajectory && (self->traces || slow) && self->muzzle != NULL ? _lrg_air_gun_component_get_flying (self->muzzle, 0, NULL) : 0u;
 	if (self->look == NULL && !hot && n == 0)
 		return;
 	if (self->look == NULL)
@@ -805,9 +808,21 @@ shine (LrgFirearmComponent *self,
 	{
 		AirGunFlying one;
 
-		if (i < _lrg_air_gun_component_get_flying (self->muzzle, i, &one) && one.glows)
+		if (i < _lrg_air_gun_component_get_flying (self->muzzle, i, &one) && (one.glows || slow))
 		{
 			const gfloat to[3] = { (gfloat) one.now.position[0], (gfloat) one.now.position[1], (gfloat) one.now.position[2] };
+
+			if (slow)
+			{
+				const gdouble    fast = sqrt (one.now.velocity[0] * one.now.velocity[0] + one.now.velocity[1] * one.now.velocity[1] + one.now.velocity[2] * one.now.velocity[2]);
+				const gfloat     way[3] = { (gfloat) (one.now.velocity[0] / MAX (fast, 1e-9)), (gfloat) (one.now.velocity[1] / MAX (fast, 1e-9)), (gfloat) (one.now.velocity[2] / MAX (fast, 1e-9)) };
+				LrgCartridgeSpec round;
+
+				lrg_cartridge_get_spec (lrg_firearm_get_cartridge (self->firearm), &round);
+				_lrg_firearm_look_bullet (self->look, world, self->pieces[LRG_CARTRIDGE_PIECE_BULLET], self->copper, (gfloat) round.case_length, to, way);
+			}
+			if (!one.glows)
+				continue;
 
 			_lrg_firearm_look_trace (self->look, world, one.was, to);
 		}
@@ -900,7 +915,7 @@ lrg_firearm_component_fixed_update (LrgComponent *component,
 	pose (self);
 	fit_tube (self);
 	show_rod (self, entity);
-	shine (self, entity, world);
+	shine (self, entity, world, (gdouble) step);
 }
 
 /* ==========================================================================

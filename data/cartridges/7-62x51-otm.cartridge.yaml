@@ -1,0 +1,9 @@
+# 7-62x51-otm.cartridge.yaml - 7.62x51, 168 gr open tip
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+name: 7.62x51 168 gr OTM
+like: 7.62x51
+projectile: 7-62-otm-168
+speed: 790

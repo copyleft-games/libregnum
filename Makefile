@@ -693,6 +693,8 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-surface-drops-join.h \
 	src/substance/lrg-surface-drops-renderer.h \
 	src/substance/lrg-surface-drops-component.h \
+	src/substance/lrg-gelatin.h \
+	src/substance/lrg-gelatin-component.h \
 	src/substance/lrg-climate.h \
 	src/substance/lrg-ageing-settings.h \
 	src/substance/lrg-ageing-component.h \
@@ -2119,6 +2121,8 @@ SOURCES := \
 	src/substance/lrg-surface-drops-join.c \
 	src/substance/lrg-surface-drops-renderer.c \
 	src/substance/lrg-surface-drops-component.c \
+	src/substance/lrg-gelatin.c \
+	src/substance/lrg-gelatin-component.c \
 	src/liquid/lrg-liquid-bubbles.c \
 	src/liquid/lrg-liquid-bubbles-component.c \
 	src/substance/lrg-climate.c \

@@ -32,6 +32,7 @@
 #include "lrg-air-sound-bus-private.h"
 #include "lrg-air-net-private.h"
 #include "lrg-air-save-private.h"
+#include "../substance/lrg-gelatin-component.h"
 #include "../substance/lrg-failure-component.h"
 #include "../substance/lrg-failure-pieces-private.h"
 #include "../substance/lrg-failure-voxels-private.h"
@@ -340,6 +341,52 @@ meet_panel (LrgFailureComponent *panel,
 			from[k] = hit->point[k] + hit->normal[k] * 2e-3f;
 	}
 	return MEET_GOES_ON;
+}
+
+/* A block of gelatine in the way: @load is what comes out of it, at @from.  FALSE: there is
+ * none here. */
+static gboolean
+meet_gelatin (LrgWorld3D       *world,
+              LrgDynamicsWorld *physics,
+              LrgLoad          *load,
+              gfloat           *from,
+              const gfloat     *d,
+              const LrgRayHit  *hit,
+              gdouble          *yaw,
+              gdouble          *deep,
+              Meet             *meet)
+{
+	LrgEntity3D    *thing = lrg_world3d_find_body_entity (world, hit->body);
+	LrgComponent   *block = thing != NULL ? lrg_entity3d_get_component (thing, LRG_TYPE_GELATIN_COMPONENT) : NULL;
+	const gdouble   before = load->mass * load->speed;
+	LrgGelatinTrack track;
+	gfloat          push[3];
+	gint            index;
+	guint           k;
+
+	if (block == NULL || !lrg_component_get_enabled (block))
+		return FALSE;
+	g_object_ref (block);
+	index = lrg_gelatin_component_strike (LRG_GELATIN_COMPONENT (block), hit->point, d, load, yaw);
+	*meet = MEET_STAYS;
+	*deep = 0.0;
+	if (index >= 0 && lrg_gelatin_get_track (lrg_gelatin_component_get_gelatin (LRG_GELATIN_COMPONENT (block)), (guint) index, &track))
+	{
+		*deep = track.depth;
+		if (track.through && load->speed > SLOWEST)
+			*meet = MEET_GOES_ON;
+	}
+	else if (index < 0)
+		*meet = MEET_GOES_ON;       /* past a corner of it */
+	g_object_unref (block);
+	for (k = 0; k < 3; k++)
+	{
+		push[k] = d[k] * (gfloat) MAX (before - load->mass * load->speed, 0.0);
+		from[k] = hit->point[k] + d[k] * (gfloat) (*deep + 2e-3);
+	}
+	if (lrg_world3d_find_body_entity (world, hit->body) != NULL)
+		(void) lrg_dynamics_world_apply_impulse (physics, hit->body, push, hit->point, NULL);
+	return TRUE;
 }
 
 /* The first thing in the way.  Somebody whose wounds are on is not that: bullets go by
@@ -832,6 +879,33 @@ let_fly (LrgAirGunComponent  *self,
 				pane = g_object_ref (there);
 		}
 
+		if (!guest)
+		{
+			Meet    meet = MEET_AS_EVER;
+			gdouble yaw = MAX (load.yaw, 0.02);
+			gdouble deep = 0.0;
+
+			load.seed = blow.seed;
+			if (meet_gelatin (world, physics, &load, shot.from, d, &hit, &yaw, &deep, &meet))
+			{
+				if (meet == MEET_STAYS || !still_there (self, world, entity))
+				{
+					shot.flight.load.speed = 0.0;
+					if (!still_there (self, world, entity))
+						return FALSE;
+					break;
+				}
+				take_parts (&shot.flight, &load);
+				_lrg_flight_set_shape (&shot.flight, load.mass, load.diameter, load.length);
+				shot.flight.load.speed = load.speed;
+				_lrg_flight_leave_tissue (&shot.flight, yaw, MAX (deep, 0.01), 1030.0, rules);
+				shot.time += 2.0 * deep / MAX (before.speed + load.speed, 1.0);
+				shot.left -= deep;
+				behind_it = hit.body;
+				continue;
+			}
+		}
+
 		/* does it glance off? */
 		(void) _lrg_glance_case_init_with (&about, &load, NULL, made, 0.0);
 		about.rules = rules;
@@ -1245,6 +1319,28 @@ fly (LrgAirGunComponent *self,
 			emit_samples (bus, LRG_AIR_PULSE_HIT, samples, n, hit.point, time);
 		}
 		into = -(d[0] * hit.normal[0] + d[1] * hit.normal[1] + d[2] * hit.normal[2]);
+		if (!_lrg_air_net_is_guest (world))
+		{
+			Meet    meet = MEET_AS_EVER;
+			gdouble yaw = 0.02;
+			gdouble deep;
+			LrgLoad in = load;
+
+			in.mass = mass;
+			in.speed = v;
+			in.seed = blow.seed;
+			if (meet_gelatin (world, physics, &in, from, d, &hit, &yaw, &deep, &meet))
+			{
+				g_signal_emit (self, signals[SIGNAL_HIT], 0, &blow, hit.point, hit.normal, hit.body, time);
+				if (!still_there (self, world, entity) || meet == MEET_STAYS)
+					break;
+				load = in;
+				mass = in.mass;
+				v = in.speed;
+				left -= deep;
+				continue;
+			}
+		}
 		if (panel_of (self, world, hit.body) != NULL)
 		{
 			LrgFailureComponent *panel = panel_of (self, world, hit.body);

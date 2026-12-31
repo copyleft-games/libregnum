@@ -67,6 +67,8 @@ struct _ExampleDrive
 	gdouble                 clock;          /* s in the level: more, once time is lapsed */
 	guint                   lapse;          /* steps of the level for each picture; 1 at first */
 	gfloat                  slow;           /* 8: an eighth of the speed, with the fixed step of the world to match; 1 at first */
+	gfloat                  paced;          /* the @slow that the world has its steps for */
+	gfloat                  usual;          /* s, its fixed step when nothing is slow */
 	gboolean                draws;
 	/* adds what no part of the level sounds like, set by open(); two channels */
 	void                  (*hear) (ExampleDrive *drive, gfloat *samples, guint n_frames);
@@ -247,6 +249,29 @@ example_drive_strip (LrgNode *node)
 	lrg_node_set_visual (node, NULL);
 	for (i = 0; children != NULL && i < children->len; i++)
 		example_drive_strip ((LrgNode *) g_ptr_array_index (children, i));
+}
+
+/* Slow motion is a world that takes smaller steps, not one that waits: without this the
+ * same picture stands until a whole step has come together. */
+static void
+example_drive_pace (ExampleDrive *drive)
+{
+	const gfloat now = lrg_world3d_get_fixed_step (drive->world);
+
+	if (drive->paced <= 0.0f)
+		drive->paced = 1.0f;
+	if (drive->slow == drive->paced)
+	{
+		if (drive->slow <= 1.0f)
+			drive->usual = now;
+		return;
+	}
+	if (drive->slow > 1.0f)
+		lrg_world3d_set_fixed_step (drive->world, MIN (DRIVE_STEP / drive->slow, drive->usual > 0.0f ? drive->usual : DRIVE_STEP));
+	/* a show that has set its own step just now knows better */
+	else if (now < drive->usual)
+		lrg_world3d_set_fixed_step (drive->world, drive->usual);
+	drive->paced = drive->slow;
 }
 
 /*
@@ -432,6 +457,7 @@ example_drive_main (int                     argc,
 		for (k = 0; k == 0 || k < drive.lapse; k++)
 		{
 			show->step (&drive);
+			example_drive_pace (&drive);
 			lrg_world3d_step (drive.world, DRIVE_STEP / drive.slow);
 			drive.clock += DRIVE_STEP / drive.slow;
 		}

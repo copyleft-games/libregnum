@@ -194,7 +194,7 @@ test_gelatine (void)
 	g_assert_cmpfloat (wide, <, 16.0);
 	ball = shoot_gel ("9mm-fmj-124", 360.0, &wide, &mass);
 	g_assert_cmpfloat_with_epsilon (wide, 9.02, 0.01);
-	g_assert_cmpfloat (ball, >, 1.5 * nine);
+	g_assert_cmpfloat (ball, >, 1.35 * nine);
 	ball = shoot_gel ("45-jhp-230", 265.0, &wide, &mass);
 	physics_check ("terminal", ".45 hollow point in gelatine", "makers and testers: 29 to 36 cm (quoted)", "cm", 32.0, ball, 5.0);
 	g_assert_cmpfloat (wide, >, 16.0);

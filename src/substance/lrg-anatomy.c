@@ -1338,7 +1338,7 @@ go (LrgLoad          *load,
 	const gdouble  aside = _lrg_wound_settings_k (settings, WOUND_K_SIDE_DRAG);
 	/* a turned bullet is a pendulum on its head in syrup: tan (yaw / 2) grows with e^x;
 	 * from 0.02 it is at 45 degrees after one neck */
-	const gdouble  by = bullet_length (load) > 1.3 * load->diameter   /* a ball has no side */
+	gdouble        by = bullet_length (load) > 1.3 * load->diameter   /* a ball has no side */
 	                    ? log (tan (G_PI / 8.0) / tan (0.01)) / neck * stuff->density / 1090.0 : 0.0;
 	const gdouble  opens = _lrg_wound_settings_k (settings, WOUND_K_OPENS_AT);
 	gdouble        done = 0.0;
@@ -1354,6 +1354,7 @@ go (LrgLoad          *load,
 		                       : load->nose == LRG_LOAD_NOSE_POINTED ? _lrg_wound_settings_k (settings, WOUND_K_POINTED_DRAG) : round;
 		const gdouble  k = 0.5 * stuff->density * (piece ? blunt : front + (aside - front) * s * s);
 		const gdouble  v2 = load->speed * load->speed;
+		gboolean       breaks = FALSE;
 		gdouble        left;
 
 		if (k > 0.0)
@@ -1388,12 +1389,23 @@ go (LrgLoad          *load,
 			load->length = bullet_length (load) * (load->diameter * load->diameter) / (wide * wide);
 			load->diameter = wide;
 			load->hollow -= grows;
+			/* once open that is no point any more; and what opens as fast as a rifle bullet does
+			 * not hold together (from four fifths of the speed at which turning breaks one: a
+			 * guess) */
+			if (!(load->hollow > 0.0))
+			{
+				breaks = load->nose == LRG_LOAD_NOSE_POINTED && load->speed > 0.8 * _lrg_wound_settings_k (settings, WOUND_K_BREAK_SPEED);
+				load->nose = LRG_LOAD_NOSE_ROUND;
+			}
+			/* a mushroom has no side any more */
+			if (bullet_length (load) <= 1.3 * load->diameter)
+				by = 0.0;
 		}
 		if (!piece)
 			*yaw = 2.0 * atan (tan (0.5 * MIN (*yaw, 3.13)) * exp (by * step));
 		done += step;
 		/* a bar of steel does not */
-		if (load->nose == LRG_LOAD_NOSE_POINTED && load->core_mass < 0.3 * load->mass && s > 0.7 && load->speed > _lrg_wound_settings_k (settings, WOUND_K_BREAK_SPEED))
+		if (breaks || (load->nose == LRG_LOAD_NOSE_POINTED && load->core_mass < 0.3 * load->mass && s > 0.7 && load->speed > _lrg_wound_settings_k (settings, WOUND_K_BREAK_SPEED)))
 		{
 			const gdouble kept = 1.0 - _lrg_wound_settings_k (settings, WOUND_K_BREAK_SHARE);
 
