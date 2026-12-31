@@ -11,8 +11,11 @@
 #include <string.h>
 
 #include "../air/lrg-air-flow-component-private.h"
+#include "../air/lrg-air-pulse.h"
+#include "../air/lrg-air-sound-bus.h"
 #include "../air/lrg-air-surface-component.h"
 #include "../air/lrg-air-smoke-private.h"
+#include "../audio/lrg-audio-dsp-private.h"
 #include "../core/lrg-math3d.h"
 #include "../physics/lrg-dynamics.h"
 #include "../physics/lrg-physics-shape.h"
@@ -20,7 +23,9 @@
 #include "../world3d/components/lrg-light-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-flame-component.h"
+#include "lrg-flame-embers-private.h"
 #include "lrg-flame-level-private.h"
+#include "lrg-flame-sound.h"
 
 #define FLAME_LOG_DOMAIN "Libregnum-Flame"
 #define MOST_BOXES   6u
@@ -50,6 +55,15 @@ typedef struct
 	gdouble            lit;          /* W, smoothed */
 	gfloat             middle[3];
 	GPtrArray         *keys;         /* what burns in it */
+	gfloat             spots[FLAME_BURNERS][3];
+	gfloat             loud;
+	gfloat             sparks;
+	LrgEntity3D       *seen;         /* at 0, for what flies out of it */
+	FlameEmbers       *embers;
+	gdouble            owed_embers;
+	guint64            rng;
+	gdouble            next_roar;    /* s of the level */
+	guint              roars;
 } FlameBox;
 
 struct _FlameLevel
@@ -72,6 +86,10 @@ box_free (gpointer data)
 
 	if (box->entity != NULL && lrg_entity3d_get_world (box->entity) != NULL)
 		lrg_world3d_remove_entity (lrg_entity3d_get_world (box->entity), box->entity);
+	if (box->seen != NULL && lrg_entity3d_get_world (box->seen) != NULL)
+		lrg_world3d_remove_entity (lrg_entity3d_get_world (box->seen), box->seen);
+	g_clear_pointer (&box->embers, _lrg_flame_embers_free);
+	g_clear_object (&box->seen);
 	g_clear_object (&box->entity);
 	g_clear_object (&box->light);
 	g_clear_object (&box->flame);
@@ -235,17 +253,14 @@ make_box (FlameLevel   *self,
 	}
 	{
 		const gfloat blows = sqrtf (wind[0] * wind[0] + wind[2] * wind[2]);
-		const gfloat off = (gfloat) MIN (0.35 * height * (gdouble) blows / 2.0, 0.6 * height);
+		/* more room for flames that lean, on all sides: a wind turns */
+		const gfloat off = blows > 0.1f ? (gfloat) MIN (0.20 * height * (1.0 + (gdouble) blows), 0.7 * height) : 0.0f;
 
-		/* more room to where it blows */
 		for (k = 0; k < 3; k += 2)
-			if (blows > 0.3f)
-			{
-				const gfloat to = off * wind[k] / blows;
-
-				size[k] += fabsf (to);
-				corner[k] += MIN (to, 0.0f);
-			}
+		{
+			size[k] += 2.0f * off;
+			corner[k] -= off;
+		}
 	}
 	cells = (gdouble) size[0] * (gdouble) size[1] * (gdouble) size[2];
 	if (!(cell > 0.0f))
@@ -269,6 +284,9 @@ make_box (FlameLevel   *self,
 	box->watts = watts;
 	box->bright = one->bright;
 	box->shine = one->shine;
+	box->loud = one->loud;
+	box->sparks = one->embers;
+	box->rng = (guint64) (self->round * 7919u + self->boxes->len + 1u);
 	box->keys = g_ptr_array_new ();
 	lrg_flame_set_offline (box->flame, self->offline);
 	if (one->fuel != NULL)
@@ -315,6 +333,7 @@ give_to (FlameBox         *box,
 		}
 		/* on the floor of its box, not in it */
 		at[1] = MAX (at[1], box->low[1] + 1.6f * box->cell);
+		memcpy (box->spots[box->fresh_burners], at, sizeof at);
 		(void) lrg_flame_set_burner (box->flame, box->fresh_burners++, at, line ? giver->radius + 0.8f * box->cell : n == 1u ? giver->radius : 0.42f * giver->radius, NULL, giver->watts / fuel->heat / n);
 	}
 	g_ptr_array_add (box->keys, (gpointer) giver->key);
@@ -454,9 +473,92 @@ shine (FlameLevel *self,
 		at[1] = box->low[1] + 0.3f;
 	lrg_entity3d_set_position (box->entity, at);
 	kilowatts = 1e-3 * box->lit;
-	/* a guess, by eye: a camp fire lights some metres round it */
-	lrg_light_component_set_intensity (box->light, box->shine * (gfloat) (0.10 * pow (MAX (kilowatts, 0.0), 0.55)));
+	lrg_light_component_set_intensity (box->light, box->shine * _lrg_flame_get_lamp (box->lit));
 	lrg_light_component_set_range (box->light, (gfloat) CLAMP (4.0 + 2.2 * pow (MAX (kilowatts, 0.0), 0.42), 4.0, 120.0));
+}
+
+/* Embers that a fire throws up all the time. */
+static gdouble
+embers_of (LrgFlameKind kind)
+{
+	/* for each second and kW: guesses by the look of such fires */
+	return kind == LRG_FLAME_KIND_WOOD ? 0.30 : kind == LRG_FLAME_KIND_DAMP_WOOD ? 0.12 : kind == LRG_FLAME_KIND_PLASTIC || kind == LRG_FLAME_KIND_RUBBER ? 0.01 : 0.0;
+}
+
+static void
+say (FlameLevel *self,
+     const gfloat *at,
+     gfloat *samples,
+     guint   n,
+     gfloat  loud,
+     gdouble time)
+{
+	g_autoptr(LrgAirPulse) pulse = NULL;
+	guint                  i;
+
+	for (i = 0; i < n; i++)
+		samples[i] *= loud;
+	pulse = lrg_air_pulse_new (LRG_AIR_PULSE_OTHER, samples, n, at, time);
+	lrg_air_sound_bus_emit (lrg_air_sound_bus_get (self->world), pulse);
+}
+
+/* What flies out of it, and what is heard. */
+static void
+crackle (FlameLevel   *self,
+         FlameBox     *box,
+         const gfloat *wind,
+         gfloat        dt)
+{
+	const gdouble now = lrg_world3d_get_fixed_time (self->world);
+	const gdouble kilowatts = 1e-3 * box->now;
+	gdouble       cracks;
+
+	if (box->seen == NULL && box->sparks > 0.0f && embers_of (box->kind) > 0.0)
+	{
+		box->seen = lrg_entity3d_new_with_name ("FlameEmbers");
+		box->embers = _lrg_flame_embers_new (box->seen);
+		lrg_world3d_add_entity (self->world, box->seen);
+	}
+	cracks = box->n_burners > 0 ? lrg_flame_sound_get_cracks (box->kind, box->now) * (gdouble) dt : 0.0;
+	box->owed_embers += kilowatts * embers_of (box->kind) * (gdouble) (box->sparks * dt);
+	/* some burst, and throw a handful at once */
+	for (; cracks > 0.0; cracks -= 1.0)
+		if (lrg_dsp_rng_unit (&box->rng) < cracks)
+		{
+			const gdouble strength = pow (lrg_dsp_rng_unit (&box->rng), 3.0);
+			const gfloat *at = box->spots[(guint) (lrg_dsp_rng_unit (&box->rng) * 0.999 * box->n_burners)];
+
+			if (box->loud > 0.0f)
+			{
+				guint             n;
+				g_autofree gfloat *samples = lrg_flame_sound_make_crack (strength, lrg_dsp_rng_next (&box->rng), &n);
+
+				say (self, at, samples, n, box->loud, now + (gdouble) dt * lrg_dsp_rng_unit (&box->rng));
+			}
+			if (box->embers != NULL && strength > 0.25)
+				_lrg_flame_embers_throw (box->embers, at, (gfloat) MAX (kilowatts, 1.0), box->low[1] + 1.5f * box->cell, (guint) (14.0 * strength * (gdouble) box->sparks));
+		}
+	if (box->embers != NULL)
+	{
+		for (; box->owed_embers >= 1.0 && box->n_burners > 0; box->owed_embers -= 1.0)
+			_lrg_flame_embers_throw (box->embers, box->spots[(guint) (lrg_dsp_rng_unit (&box->rng) * 0.999 * box->n_burners)], (gfloat) MAX (kilowatts, 1.0),
+			                         box->low[1] + 1.5f * box->cell, 1u);
+		_lrg_flame_embers_step (box->embers, wind, box->middle, dt);
+	}
+	/* a piece every quarter of a second, each in and out softly */
+	if (box->loud > 0.0f && box->now > 0.0)
+	{
+		if (box->next_roar < now - 0.5)
+			box->next_roar = now;
+		while (box->next_roar < now + (gdouble) dt)
+		{
+			guint              n;
+			g_autofree gfloat *samples = lrg_flame_sound_make_roar (box->lit > 0.0 ? box->lit : box->now, (gdouble) (box->high[0] - box->low[0]) * 0.4, box->rng + box->roars++, &n);
+
+			say (self, box->middle, samples, n, box->loud, box->next_roar);
+			box->next_roar += 0.25;
+		}
+	}
 }
 
 static void
@@ -567,6 +669,7 @@ _lrg_flame_level_step (FlameLevel *self,
 	for (b = self->boxes->len; b > 0; b--)
 	{
 		FlameBox *box = g_ptr_array_index (self->boxes, b - 1u);
+		gfloat    wind[3];
 
 		for (i = box->fresh_burners; i < box->n_burners; i++)
 			(void) lrg_flame_set_burner (box->flame, i, box->low, 0.0f, NULL, 0.0);
@@ -577,12 +680,13 @@ _lrg_flame_level_step (FlameLevel *self,
 			g_ptr_array_remove_index (self->boxes, b - 1u);
 			continue;
 		}
+		wind[0] = wind[1] = wind[2] = 0.0f;
 		if (box->wait == 0)
 			look_at_solids (self, box);
 		box->wait = (box->wait + 1u) % LOOK_EVERY;
 		if (flow != NULL)
 		{
-			gfloat wind[3], at[3] = { 0.5f * (box->low[0] + box->high[0]), box->low[1] + 2.0f, 0.5f * (box->low[2] + box->high[2]) };
+			gfloat at[3] = { 0.5f * (box->low[0] + box->high[0]), box->low[1] + 2.0f, 0.5f * (box->low[2] + box->high[2]) };
 
 			lrg_air_flow_get_velocity (at, wind, flow);
 			wind[1] = 0.0f;
@@ -590,6 +694,7 @@ _lrg_flame_level_step (FlameLevel *self,
 		}
 		lrg_flame_step (box->flame, dt);
 		shine (self, box, dt);
+		crackle (self, box, wind, dt);
 		smoke_out (self, box, dt);
 	}
 }

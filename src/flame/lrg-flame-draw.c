@@ -91,6 +91,8 @@ static const gchar *march_head =
 	"uniform float time;\n"
 	"uniform int steps;\n"
 	"uniform float jitter;\n"
+	"uniform vec3 fireAt;\n"
+	"uniform vec3 fireColor;\n"
 	"uniform float cell;\n";
 
 static const gchar *march_body =
@@ -169,7 +171,10 @@ static const gchar *march_body =
 	/* and what is only smoke is lit */
 	"        if (hot < 1.0 && sigma > 1e-4) {\n"
 	"            float vis = lrg_sun_shadow_f(p, vec3(0.0), 0);\n"
-	"            l += (1.0 - hot) * tint * (sunColor * (ph * vis) + ambient * 0.8);\n"
+	/* and by the fire below it */
+	"            vec3 to_fire = fireAt - p;\n"
+	"            float far = dot(to_fire, to_fire);\n"
+	"            l += (1.0 - hot) * tint * (sunColor * (ph * vis) + ambient * 0.8 + fireColor * (0.08 / (far + 0.05)));\n"
 	"        }\n"
 	"        light += left * (1.0 - st) * l;\n"
 	"        vec3 thin = mix(vec3(0.10, 0.28, 1.0), salt * 2.0, clamp(dot(salt, vec3(1.0)), 0.0, 1.0));\n"
@@ -364,6 +369,7 @@ lrg_flame_render (LrgFlame      *self,
 	gfloat             size[3];
 	gfloat             sun[3] = { 0.0f, -1.0f, 0.0f };
 	gfloat             color[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat             shift[3] = { 0.0f, 0.0f, 0.0f };
 	gfloat             blue;
 	gfloat             when;
 	gfloat             half[2];
@@ -413,6 +419,7 @@ lrg_flame_render (LrgFlame      *self,
 		lrg_light_set_get_origin (lights, &o[0], &o[1], &o[2]);
 		for (k = 0; k < 3; k++)
 		{
+			shift[k] = -(gfloat) o[k];
 			lo[k] -= (gfloat) o[k];
 			hi[k] -= (gfloat) o[k];
 		}
@@ -450,6 +457,16 @@ lrg_flame_render (LrgFlame      *self,
 	/* what glows hides the blue below it */
 	blue = (gfloat) (1.0 / (1.0 + 3.0 * self->fuel.glow));
 	set_vec (d->march, "blueness", &blue, SHADER_UNIFORM_FLOAT);
+	{
+		/* as bright as the lamp of a level that stands for it: _lrg_flame_get_lamp () */
+		const gfloat much = _lrg_flame_get_lamp (self->state.watts) * self->brightness;
+		gfloat       at[3], lamp[3] = { 1.0f * much, 0.42f * much, 0.12f * much };
+
+		for (k = 0; k < 3; k++)
+			at[k] = (gfloat) self->state.middle[k] + shift[k];
+		set_vec (d->march, "fireAt", at, SHADER_UNIFORM_VEC3);
+		set_vec (d->march, "fireColor", lamp, SHADER_UNIFORM_VEC3);
+	}
 	when = (gfloat) fmod (self->time, 600.0);
 	set_vec (d->march, "time", &when, SHADER_UNIFORM_FLOAT);
 	set_int (d->march, "steps", (gint) self->steps);

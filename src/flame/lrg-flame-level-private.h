@@ -32,6 +32,8 @@ typedef struct
 	gfloat        cell;         /* m that it asks for, or 0 */
 	gfloat        bright;
 	gfloat        shine;        /* of the light that it throws on the level */
+	gfloat        loud;         /* of its sound */
+	gfloat        embers;       /* how many, 1 for as many as such a fire has */
 	const LrgFlameFuel *fuel;   /* nullable: that of its kind */
 } FlameGiver;
 

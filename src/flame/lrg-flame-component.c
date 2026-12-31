@@ -26,6 +26,8 @@ struct _LrgFlameComponent
 	gfloat       cell;
 	gfloat       brightness;
 	gfloat       shine;
+	gfloat       loudness;
+	gfloat       embers;
 	gboolean     lit;
 	gboolean     own;            /* its fuel is not that of its kind */
 	LrgFlameFuel fuel;
@@ -46,6 +48,8 @@ enum
 	PROP_CELL,
 	PROP_BRIGHTNESS,
 	PROP_SHINE,
+	PROP_LOUDNESS,
+	PROP_EMBERS,
 	N_PROPS
 };
 
@@ -78,6 +82,8 @@ lrg_flame_component_fixed_update (LrgComponent *component,
 	giver.cell = self->cell;
 	giver.bright = self->brightness;
 	giver.shine = self->shine;
+	giver.loud = self->loudness;
+	giver.embers = self->embers;
 	giver.fuel = self->own ? &self->fuel : NULL;
 	for (k = 0; k < 3; k++)
 	{
@@ -136,6 +142,8 @@ lrg_flame_component_get_property (GObject    *object,
 	case PROP_CELL:       g_value_set_float (value, self->cell); break;
 	case PROP_BRIGHTNESS: g_value_set_float (value, self->brightness); break;
 	case PROP_SHINE:      g_value_set_float (value, self->shine); break;
+	case PROP_LOUDNESS:   g_value_set_float (value, self->loudness); break;
+	case PROP_EMBERS:     g_value_set_float (value, self->embers); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
@@ -160,6 +168,8 @@ lrg_flame_component_set_property (GObject      *object,
 	case PROP_CELL:       self->cell = g_value_get_float (value); break;
 	case PROP_BRIGHTNESS: self->brightness = g_value_get_float (value); break;
 	case PROP_SHINE:      self->shine = g_value_get_float (value); break;
+	case PROP_LOUDNESS:   self->loudness = g_value_get_float (value); break;
+	case PROP_EMBERS:     self->embers = g_value_get_float (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
@@ -249,6 +259,22 @@ lrg_flame_component_class_init (LrgFlameComponentClass *klass)
 	 * Since: 0.54
 	 */
 	properties[PROP_SHINE] = g_param_spec_float ("shine", NULL, "Of its light on the level", 0.0f, 100.0f, 1.0f, rw);
+	/**
+	 * LrgFlameComponent:loudness:
+	 *
+	 * How loud it is, 1 as such a fire is, 0 for silence.  An `air-sound3d` lets it be heard.
+	 *
+	 * Since: 0.54
+	 */
+	properties[PROP_LOUDNESS] = g_param_spec_float ("loudness", NULL, "Of its sound", 0.0f, 100.0f, 1.0f, rw);
+	/**
+	 * LrgFlameComponent:embers:
+	 *
+	 * How many embers fly up, 1 for as many as such a fire has; gas and liquids have none.
+	 *
+	 * Since: 0.54
+	 */
+	properties[PROP_EMBERS] = g_param_spec_float ("embers", NULL, "How many embers", 0.0f, 20.0f, 1.0f, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -261,6 +287,8 @@ lrg_flame_component_init (LrgFlameComponent *self)
 	self->lit = TRUE;
 	self->brightness = 1.0f;
 	self->shine = 1.0f;
+	self->loudness = 1.0f;
+	self->embers = 1.0f;
 }
 
 LrgFlameComponent *

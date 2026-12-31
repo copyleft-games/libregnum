@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <math.h>
+
 #include "lrg-flame.h"
 
 G_BEGIN_DECLS
@@ -34,7 +36,8 @@ typedef struct
 {
 	guint  id;
 	gfloat rows[12];             /* from the world into a cube of 1 */
-	gfloat half[3];
+	gfloat low[3];               /* round it, in the world */
+	gfloat high[3];
 	guint  round;
 } FlameSolid;
 
@@ -62,6 +65,7 @@ struct _LrgFlame
 	GArray          *solids;         /* FlameSolid */
 	GArray          *pushes;         /* FlamePush */
 	gboolean         solids_new;
+	guint8          *shut;           /* of each cell: 0 for air */
 	gfloat           wind[3];
 	gfloat           wind_was[3];
 	gboolean         fresh;          /* nothing was in it yet */
@@ -79,7 +83,6 @@ struct _LrgFlame
 	LrgGpuBuffer    *b;
 	LrgGpuBuffer    *m;              /* open share of the faces to the next cells, and what leads outside */
 	LrgGpuBuffer    *givers;
-	LrgGpuBuffer    *things;
 	LrgGpuBuffer    *layers;
 	LrgGpuBuffer    *out;
 	LrgGpuReadback  *layers_later;
@@ -98,6 +101,14 @@ struct _LrgFlame
 	guint            steps;
 	gpointer         draw;
 };
+
+/* Intensity of a point light for a fire of @watts: a guess, by eye: a camp fire lights some
+ * metres round it */
+static inline gfloat
+_lrg_flame_get_lamp (gdouble watts)
+{
+	return (gfloat) (0.10 * pow (MAX (watts, 0.0) * 1e-3, 0.55));
+}
 
 G_GNUC_INTERNAL void _lrg_flame_draw_free (LrgFlame *self);
 

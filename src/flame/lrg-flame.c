@@ -32,7 +32,6 @@
 
 enum
 {
-	P_SOLID,
 	P_FACES,
 	P_COARSER,
 	P_CARRY_V,
@@ -137,27 +136,6 @@ lrg_flame_fuel_init (LrgFlameFuel *self,
 	"layout(std430, binding = 7) readonly buffer BL { Burner burners[]; };\n" \
 	"uniform int u_burners;\n"
 
-/* What is solid at the middle of a cell. */
-static const gchar *solid_source =
-	HEAD
-	"layout(rgba16f, binding = 0) writeonly uniform highp image3D o_a;\n"
-	"struct Thing { vec4 a, b, c, half_; };\n"
-	"layout(std430, binding = 7) readonly buffer BT { Thing things[]; };\n"
-	"uniform int u_things;\n"
-	"uniform vec3 u_corner;\n"
-	"void main () {\n" CELL
-	"	vec4 p = vec4 (u_corner + (vec3 (c) + 0.5) * u_h, 1.0);\n"
-	"	float solid = 0.0;\n"
-	"	for (int i = 0; i < u_things && solid < 1.0; i++) {\n"
-	"		vec3 q = vec3 (dot (things[i].a, p), dot (things[i].b, p), dot (things[i].c, p));\n"
-	"		float round_ = things[i].half_.w;\n"
-	"		if (round_ < 0.5) solid = all (lessThanEqual (abs (q), vec3 (1.0))) ? 1.0 : 0.0;\n"
-	"		else if (round_ < 1.5) solid = abs (q.y) <= 1.0 && dot (q.xz, q.xz) <= 1.0 ? 1.0 : 0.0;\n"
-	"		else solid = dot (q, q) <= 1.0 ? 1.0 : 0.0;\n"
-	"	}\n"
-	"	imageStore (o_a, c, vec4 (solid, 0.0, 0.0, 0.0));\n"
-	"}\n";
-
 #define AT "int at (ivec3 c) { return c.x + u_n.x * (c.y + u_n.y * c.z); }\n"
 #define M_OUT "layout(std430, binding = 2) buffer BM { vec4 M[]; };\n"
 
@@ -252,13 +230,29 @@ static const gchar *carry_s_source =
 	"	imageStore (o_a, c, texture (u_s, follow (vec3 (c) + 0.5, u_dt) / vec3 (u_n)));\n"
 	"}\n";
 
+/* Of gas: density, and by the weight of it what is in it.  Each by itself would let soot of one
+ * cell meet the density of another, and corners get richer without end. */
+#define HOLD_GAS \
+	"vec4 hold_gas (highp sampler3D map, vec3 p, vec4 value) {\n" \
+	"	ivec3 b = clamp (ivec3 (floor (p - 0.5)), ivec3 (0), u_n - 2);\n" \
+	"	vec4 lo = vec4 (1e9), hi = vec4 (-1e9);\n" \
+	"	for (int j = 0; j < 8; j++) {\n" \
+	"		vec4 f = texelFetch (map, b + ivec3 (j & 1, (j >> 1) & 1, j >> 2), 0);\n" \
+	"		f.x = max (f.x, 0.11);\n" \
+	"		f.yzw /= f.x;\n" \
+	"		lo = min (lo, f); hi = max (hi, f);\n" \
+	"	}\n" \
+	"	value.x = clamp (value.x, lo.x, hi.x);\n" \
+	"	return vec4 (value.x, clamp (value.yzw, lo.yzw * value.x, hi.yzw * value.x));\n" \
+	"}\n"
+
 static const gchar *back_s_source =
-	HEAD V_MAP S_MAP R_MAP OUT16 FLOW HOLD
+	HEAD V_MAP S_MAP R_MAP OUT16 FLOW HOLD_GAS
 	"void main () {\n" CELL
 	"	vec3 p = vec3 (c) + 0.5;\n"
 	"	vec4 back = texture (u_r, follow (p, -u_dt) / vec3 (u_n));\n"
 	"	vec4 value = texelFetch (u_r, c, 0) + 0.5 * (texelFetch (u_s, c, 0) - back);\n"
-	"	imageStore (o_a, c, hold (u_s, follow (p, u_dt), value));\n"
+	"	imageStore (o_a, c, hold_gas (u_s, follow (p, u_dt), value));\n"
 	"}\n";
 
 /* Gas comes in, burns, shines and swells.  s: kelvin over the air, fuel, air left, soot. */
@@ -310,7 +304,8 @@ static const gchar *react_source =
 	"	s.x += burns * u_hottest * (1.0 - u_shines);\n"
 	/* soot comes where there is more fuel than air, glows, and burns off where there is air */
 	"	float rich = clamp (s.y / max (s.y + s.z, 1e-4), 0.0, 1.0);\n"
-	"	s.w += burns * (u_soot + 0.008 * u_glow * (0.25 + rich));\n"
+	/* no more of it than such flames have: some g for a kg of gas */
+	"	s.w += burns * u_soot + max (min (burns * 0.008 * u_glow * (0.25 + rich), 0.009 * u_glow - s.w), 0.0);\n"
 	"	float stays = min (s.w, u_soot * (1.0 - s.z));\n"
 	"	s.w = mix (stays, s.w, exp (-u_dt * 14.0 * s.z * clamp ((s.x - 500.0) / 500.0, 0.0, 1.0)));\n"
 	/* it shines its heat away, by the fourth power and by what glows in it */
@@ -596,7 +591,6 @@ lrg_flame_new (const gfloat   *corner,
 		for (k = 0; k < 3; k++)
 			n[k] = (n[k] + 1) / 2;
 	}
-	source[P_SOLID] = solid_source;
 	source[P_FACES] = faces_source;
 	source[P_COARSER] = coarser_source;
 	source[P_CARRY_V] = carry_v_source;
@@ -629,12 +623,15 @@ lrg_flame_new (const gfloat   *corner,
 	FIELD (r)
 	FIELD (q)
 	FIELD (g)
-	FIELD (solid)
+	if (good)
+	{
+		self->solid = lrg_gpu_texture3d_new (compute, LRG_GPU_TEXEL_R32F, (guint) self->n[0], (guint) self->n[1], (guint) self->n[2], error);
+		good = self->solid != NULL;
+	}
 	BUFFER (p, 4u * self->all)
 	BUFFER (b, 4u * self->all)
 	BUFFER (m, 16u * self->all)
 	BUFFER (givers, 48u * FLAME_BURNERS)
-	BUFFER (things, 64u * FLAME_SOLIDS)
 	BUFFER (layers, 32u * (gsize) self->n[1])
 	BUFFER (out, 28u * self->total)
 #undef FIELD
@@ -644,6 +641,7 @@ lrg_flame_new (const gfloat   *corner,
 	lrg_gpu_buffer_clear (self->p);
 	lrg_gpu_buffer_clear (self->b);
 	lrg_gpu_buffer_clear (self->m);
+	self->shut = g_new0 (guint8, self->total);
 	self->fresh = self->solids_new = TRUE;
 	return g_steal_pointer (&self);
 }
@@ -764,10 +762,16 @@ lrg_flame_set_solid (LrgFlame     *self,
 		const gfloat  square = axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2];
 		const gfloat  by = 1.0f / MAX (square * MAX (half[k], 1e-4f), 1e-9f);
 
-		one.half[k] = half[k];
 		for (j = 0; j < 3; j++)
 			one.rows[4 * k + j] = axis[j] * by;
 		one.rows[4 * k + 3] = -(axis[0] * matrix[12] + axis[1] * matrix[13] + axis[2] * matrix[14]) * by;
+	}
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat reach = fabsf (matrix[k]) * half[0] + fabsf (matrix[4 + k]) * half[1] + fabsf (matrix[8 + k]) * half[2];
+
+		one.low[k] = matrix[12 + k] - reach;
+		one.high[k] = matrix[12 + k] + reach;
 	}
 	if (i < self->solids->len)
 	{
@@ -839,31 +843,91 @@ lrg_flame_set_look (LrgFlame *self,
  * A step
  * ========================================================================== */
 
-/* Which cells are solid. */
+/* Whether the middle of cell @c is in @one. */
+static gboolean
+is_in (LrgFlame         *self,
+       const FlameSolid *one,
+       const gint       *c)
+{
+	const gfloat p[3] = { self->corner[0] + ((gfloat) c[0] + 0.5f) * self->h, self->corner[1] + ((gfloat) c[1] + 0.5f) * self->h, self->corner[2] + ((gfloat) c[2] + 0.5f) * self->h };
+	gfloat       q[3];
+	guint        k;
+
+	for (k = 0; k < 3; k++)
+		q[k] = one->rows[4 * k] * p[0] + one->rows[4 * k + 1] * p[1] + one->rows[4 * k + 2] * p[2] + one->rows[4 * k + 3];
+	if (one->round == 0u)
+		return fabsf (q[0]) <= 1.0f && fabsf (q[1]) <= 1.0f && fabsf (q[2]) <= 1.0f;
+	if (one->round == 1u)
+		return fabsf (q[1]) <= 1.0f && q[0] * q[0] + q[2] * q[2] <= 1.0f;
+	return q[0] * q[0] + q[1] * q[1] + q[2] * q[2] <= 1.0f;
+}
+
+/* Which cells are solid: those whose middle is in something, and those that no air gets to.  Gas
+ * that is let out where it cannot leave would drive the pressure there without end. */
 static void
 look_at_solids (LrgFlame *self)
 {
-	gfloat packed[FLAME_SOLIDS][16];
-	guint  i;
+	const gint         *n = self->n;
+	const gsize         stride[3] = { 1u, (gsize) n[0], (gsize) n[0] * (gsize) n[1] };
+	g_autofree gfloat  *solid = g_new (gfloat, self->total);
+	g_autoptr(GArray)   queue = g_array_new (FALSE, FALSE, sizeof (guint32));
+	guint               i, k;
+	gsize               at;
+	guint               head;
 
+	/* 1: not reached yet; 2: in something */
+	memset (self->shut, 1, self->total);
 	for (i = 0; i < self->solids->len; i++)
 	{
 		const FlameSolid *one = &g_array_index (self->solids, FlameSolid, i);
+		gint              lo[3], hi[3], c[3];
 
-		memcpy (packed[i], one->rows, sizeof one->rows);
-		packed[i][12] = one->half[0];
-		packed[i][13] = one->half[1];
-		packed[i][14] = one->half[2];
-		packed[i][15] = (gfloat) one->round;
+		for (k = 0; k < 3; k++)
+		{
+			lo[k] = CLAMP ((gint) floorf ((one->low[k] - self->corner[k]) / self->h), 0, n[k] - 1);
+			hi[k] = CLAMP ((gint) ceilf ((one->high[k] - self->corner[k]) / self->h), 0, n[k] - 1);
+		}
+		for (c[2] = lo[2]; c[2] <= hi[2]; c[2]++)
+			for (c[1] = lo[1]; c[1] <= hi[1]; c[1]++)
+				for (c[0] = lo[0]; c[0] <= hi[0]; c[0]++)
+					if (is_in (self, one, c))
+						self->shut[(gsize) c[0] + stride[1] * (gsize) c[1] + stride[2] * (gsize) c[2]] = 2;
 	}
-	if (self->solids->len > 0)
-		lrg_gpu_buffer_write (self->things, 0, packed, self->solids->len * sizeof packed[0]);
-	lrg_gpu_buffer_bind (self->things, 7);
-	lrg_gpu_texture3d_bind_image (self->solid, 0, TRUE);
-	lrg_gpu_program_set_int (self->program[P_SOLID], "u_things", (gint) self->solids->len);
-	lrg_gpu_program_set_floats (self->program[P_SOLID], "u_corner", self->corner, 3);
-	lrg_gpu_program_set_float (self->program[P_SOLID], "u_h", self->h);
-	run (self, P_SOLID);
+	/* air comes in from the sides and the top */
+	for (at = 0; at < self->total; at++)
+	{
+		const gint c[3] = { (gint) (at % stride[1]), (gint) (at / stride[1]) % n[1], (gint) (at / stride[2]) };
+
+		if (c[1] == 0)
+			self->shut[at] = 2;
+		else if (c[0] == 0 || c[2] == 0 || c[0] == n[0] - 1 || c[1] == n[1] - 1 || c[2] == n[2] - 1)
+		{
+			const guint32 cell = (guint32) at;
+
+			self->shut[at] = 0;
+			g_array_append_val (queue, cell);
+		}
+	}
+	for (head = 0; head < queue->len; head++)
+	{
+		const guint32 cell = g_array_index (queue, guint32, head);
+		const gint    c[3] = { (gint) (cell % stride[1]), (gint) (cell / stride[1]) % n[1], (gint) (cell / stride[2]) };
+
+		for (k = 0; k < 6u; k++)
+		{
+			const guint   axis = k % 3u;
+			const gint    to = c[axis] + (k < 3u ? 1 : -1);
+			const guint32 next = k < 3u ? cell + (guint32) stride[axis] : cell - (guint32) stride[axis];
+
+			if (to < 0 || to >= n[axis] || self->shut[next] != 1)
+				continue;
+			self->shut[next] = 0;
+			g_array_append_val (queue, next);
+		}
+	}
+	for (at = 0; at < self->total; at++)
+		solid[at] = self->shut[at] != 0 ? 1.0f : 0.0f;
+	lrg_gpu_texture3d_write (self->solid, solid, sizeof *solid * self->total);
 	for (i = 0; i < self->burners->len; i++)
 		g_array_index (self->burners, FlameBurner, i).volume = 0.0;
 	self->solids_new = FALSE;
@@ -929,28 +993,6 @@ cycle (LrgFlame *self)
 	}
 }
 
-/* Whether the middle of cell @c is in something, as solid_source has it. */
-static gboolean
-is_solid (LrgFlame   *self,
-          const gint *c)
-{
-	const gfloat p[3] = { self->corner[0] + ((gfloat) c[0] + 0.5f) * self->h, self->corner[1] + ((gfloat) c[1] + 0.5f) * self->h, self->corner[2] + ((gfloat) c[2] + 0.5f) * self->h };
-	guint        i, k;
-
-	for (i = 0; i < self->solids->len; i++)
-	{
-		const FlameSolid *one = &g_array_index (self->solids, FlameSolid, i);
-		gfloat            q[3];
-
-		for (k = 0; k < 3; k++)
-			q[k] = one->rows[4 * k] * p[0] + one->rows[4 * k + 1] * p[1] + one->rows[4 * k + 2] * p[2] + one->rows[4 * k + 3];
-		if (one->round == 0u ? fabsf (q[0]) <= 1.0f && fabsf (q[1]) <= 1.0f && fabsf (q[2]) <= 1.0f
-		    : one->round == 1u ? fabsf (q[1]) <= 1.0f && q[0] * q[0] + q[2] * q[2] <= 1.0f : q[0] * q[0] + q[1] * q[1] + q[2] * q[2] <= 1.0f)
-			return TRUE;
-	}
-	return FALSE;
-}
-
 /* Cells that a ball at @at of radius @r gives to, each by how near its middle it is; not those
  * below the floor, outside and in something. */
 static gdouble
@@ -975,7 +1017,7 @@ count_ball (LrgFlame     *self,
 
 				for (k = 0; k < 3; k++)
 					square += (gdouble) ((gfloat) c[k] + 0.5f - at[k]) * (gdouble) ((gfloat) c[k] + 0.5f - at[k]);
-				if (square < (gdouble) (r * r) && !is_solid (self, c))
+				if (square < (gdouble) (r * r) && self->shut[(gsize) c[0] + (gsize) self->n[0] * ((gsize) c[1] + (gsize) self->n[1] * (gsize) c[2])] == 0)
 					sum += 1.0 - square / (gdouble) (r * r);
 			}
 	return sum;
@@ -1291,13 +1333,13 @@ lrg_flame_finalize (GObject *object)
 	g_clear_object (&self->b);
 	g_clear_object (&self->m);
 	g_clear_object (&self->givers);
-	g_clear_object (&self->things);
 	g_clear_object (&self->layers);
 	g_clear_object (&self->out);
 	g_clear_object (&self->layers_later);
 	g_clear_object (&self->compute);
 	g_array_unref (self->burners);
 	g_array_unref (self->solids);
+	g_free (self->shut);
 	g_array_unref (self->pushes);
 	G_OBJECT_CLASS (lrg_flame_parent_class)->finalize (object);
 }

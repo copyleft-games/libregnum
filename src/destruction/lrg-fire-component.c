@@ -210,7 +210,7 @@ give_cell (const gdouble *position,
 	giver.most = WATTS_FOR_M2 * cells->cell * cells->cell;
 	/* it dies down as it runs out */
 	giver.watts = giver.most * CLAMP (4.0 * fuel_fraction, 0.15, 1.0);
-	giver.bright = giver.shine = 1.0f;
+	giver.bright = giver.shine = giver.loud = giver.embers = 1.0f;
 	_lrg_flame_level_give (cells->level, &giver);
 }
 
