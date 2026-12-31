@@ -36,6 +36,7 @@ typedef struct
 	LrgLivingComponent *living;
 	gfloat              at[3];
 	gfloat              lane;
+	gfloat              lies[3];    /* where the hips are, seen from where they stood */
 	gdouble             since;      /* s that this walk has taken */
 	gdouble             speed;
 	guint               slips;      /* of this walk */
@@ -136,6 +137,7 @@ place (ExampleDrive *drive,
 	who->slips = who->falls = 0;
 	who->trips = who->held = FALSE;
 	who->since = who->speed = 0.0;
+	who->lies[0] = who->lies[1] = who->lies[2] = 0.0f;
 	who->goes = FALSE;
 	lrg_entity3d_set_position (who->entity, who->at);
 	lrg_entity3d_set_rotation_euler (who->entity, ahead);
@@ -204,10 +206,20 @@ go (ExampleDrive *drive,
 			who->trips = FALSE;
 		}
 		who->held = TRUE;
+		if (lrg_person_component_get_bone_position (person, "hips", hips))
+		{
+			who->lies[0] += (hips[0] - who->at[0] - who->lies[0]) * 0.04f;
+			who->lies[1] += (hips[1] - who->at[1] - 0.95f - who->lies[1]) * 0.04f;
+			who->lies[2] += (hips[2] - who->at[2] - who->lies[2]) * 0.04f;
+		}
 		return;
 	}
 	if (who->held)
+	{
 		lrg_entity3d_get_position (who->entity, who->at);
+		who->lies[0] = who->lies[2] = 0.0f;
+	}
+	who->lies[1] *= 0.96f;
 	who->held = who->trips = FALSE;
 	if (who->goes)
 	{
@@ -239,7 +251,8 @@ begin (ExampleDrive *drive,
 	if (part < 2)
 	{
 		place (drive, &hike->who[part], FROM, 0.0f);
-		place (drive, &hike->who[1 - part], FROM - 30.0f, 0.0f);
+		/* the other one waits out of sight */
+		place (drive, &hike->who[1 - part], FROM - 150.0f, 0.0f);
 	}
 	else
 	{
@@ -306,6 +319,7 @@ look_hike (ExampleDrive *drive,
 	/* m along the trail where a shot begins; how it stands to them; and where it looks */
 	static const struct { gfloat from; gfloat eye[3]; gfloat at[3]; gfloat fov; gboolean stays; } shots[] = {
 		{ -99.0f, { 2.6f, 1.25f, 2.4f }, { 0.1f, 0.75f, 0.0f }, 42.0f, FALSE },      /* over the gravel */
+		{ 238.6f, { 0.45f, 0.22f, 1.25f }, { 0.05f, 0.10f, 0.0f }, 38.0f, FALSE },     /* what they wear */
 		{ 242.0f, { -1.5f, 0.55f, 1.15f }, { -0.1f, 0.12f, 0.0f }, 45.0f, FALSE },     /* feet, from behind */
 		{ 249.0f, { 6.0f, 1.7f, 1.6f }, { 0.0f, 0.8f, 0.0f }, 40.0f, TRUE },           /* they come */
 		{ 254.5f, { -1.45f, 0.75f, 1.05f }, { -0.35f, 0.02f, 0.0f }, 46.0f, FALSE },  /* prints in the mud */
@@ -321,10 +335,10 @@ look_hike (ExampleDrive *drive,
 
 	if (hike->part < 2 && t < FIRST - 0.3)
 	{
-		/* what they wear */
-		beside (who, 0.75f, 0.34f, 0.95f, eye);
-		beside (who, 0.05f, 0.07f, 0.0f, target);
-		*fov = 30.0f;
+		/* who it is */
+		beside (who, 2.3f, 1.3f, 2.0f, eye);
+		beside (who, 0.0f, 0.85f, 0.0f, target);
+		*fov = 46.0f;
 		return;
 	}
 	if (hike->part == 2)
@@ -352,7 +366,7 @@ look_hike (ExampleDrive *drive,
 	eye[0] = hike->eye[0];
 	eye[1] = hike->eye[1];
 	eye[2] = hike->eye[2];
-	beside (who, shots[shot].at[0], shots[shot].at[1], shots[shot].at[2], target);
+	beside (who, shots[shot].at[0] + who->lies[0], shots[shot].at[1] + 0.5f * who->lies[1], shots[shot].at[2] + who->lies[2], target);
 	*fov = shots[shot].fov;
 }
 

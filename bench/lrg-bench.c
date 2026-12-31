@@ -3712,6 +3712,8 @@ walker_setup (guint        n,
 	for (i = 0; i < n; i++)
 		g_string_append_printf (text, "  - name: Who%u\n%s", i, feet ? "    components:\n      - {type: walker3d, props: {footwear: boot, mass: 80}}\n" : "");
 	st->level = power_bench_load (text->str);
+	/* without it there is no floor */
+	(void) lrg_world3d_ensure_physics (st->level->world);
 	for (i = 0; i < n; i++)
 	{
 		g_autofree gchar *name = g_strdup_printf ("Who%u", i);
@@ -3730,11 +3732,13 @@ walker_teardown (gpointer state)
 	WalkerBenchState *st = state;
 	LrgComponent     *walker = lrg_entity3d_get_component (st->who[0], LRG_TYPE_WALKER_COMPONENT);
 	LrgStrideReading  now;
+	LrgStrideFoot     foot;
 
 	if (walker != NULL)
 	{
 		lrg_stride_read (lrg_walker_component_get_stride (LRG_WALKER_COMPONENT (walker)), &now);
-		g_printerr ("    the first goes %.2f m/s, %.2f m a stride\n", now.speed, now.stride);
+		(void) lrg_stride_get_foot (lrg_walker_component_get_stride (LRG_WALKER_COMPONENT (walker)), now.phase < 0.5 ? 0 : 1, &foot);
+		g_printerr ("    the first goes %.2f m/s, %.2f m a stride, %.0f N on a foot that holds %.0f\n", now.speed, now.stride, foot.load, foot.holds);
 	}
 	power_teardown (st->level);
 	g_free (st);
