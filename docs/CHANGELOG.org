@@ -28,6 +28,7 @@ The fourth part of [[file:epics/boots-bullets-fire.org][Boots, Bullets and Fire]
 - *Shimmer* ([[file:modules/flame/shimmer.org][page]]): warm air bends what is behind it, over flames, hot barrels and =shimmer3d=.
 - *Switches* ([[file:modules/flame/systems.org][page]]): =flames= and =air-outdoors=. With =flames= a =fire3d= burns with that gas, too.
 - =LrgAirGas= has =radiation=: hot smoke shines on walls (off; =flames= sets it).
+- *In the editor* ([[file:editor/fire.org][page]]): the panel Fire: what burns, and what happens when it is lit, with rooms, panes and flashover over time. =lrgeditorctl fire=, and =fire_list=, =fire_info=, =fire_give=, =fire_run=, =fire_problems= over MCP.
 - Demos: [[file:examples/campfire.org][camp fire]], [[file:examples/house-fire.org][house fire]].
 
 ** 0.53.0

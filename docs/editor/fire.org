@@ -1,0 +1,89 @@
+#+title: Fire in the Editor
+#+description: The panel Fire: what burns in a level, what a fuel does on paper, and what happens when something is lit
+#+authors: Zach Podbielniak
+#+categories: libregnum editor fire
+#+created: 2026-12-31T14:30:00-05:00
+#+updated: 2026-12-31T14:30:00-05:00
+#+version: 0.54
+
+* Fire in the Editor
+:PROPERTIES:
+:CUSTOM_ID: editor-fire
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:overview.org][Editor]]* > Fire
+#+end_quote
+
+The panel *Fire* (bottom, a tab beside Firearms; =fire.show-panel= in the palette) is about [[file:../modules/flame/burning.org][=flame3d=]]: things that burn, and things that catch fire.
+
+#+caption: What happens in the house of the example when the sofa is lit, in the dark theme
+[[file:images/fire-panel.png]]
+
+- *The things.* Select a node and click what it shall burn like (=fire.give-sofa= and so on). A node without a =flame3d= gets one. One step to undo. Candle, torch and log are lit; the others wait until something lights them.
+- *Lit* (=fire.light=) is whether the selected one burns from the start. While the level plays it lights that fire there, or puts it out, and the level that you make stays as it is.
+- *Fires* lists those of the level: what burns, its heat, whether it is lit at first or catches fire, and after a run when it caught and how strong it got. Under it stand the numbers of the selected one. While the level plays it tells what that fire does now.
+- *Run* (=fire.run=) works out what happens when the selected fire is lit, or what burns already when none is selected, for as many seconds as the field says. *Stop* ends it. The level is not changed.
+- *Events* is what came of it, line by line, and the curves show the heat of all fires and the hottest room. The upright line is the flashover. Point at a curve to read it. When there was no flashover it says why.
+- *Problems* is what will not work. A click on a line selects its node.
+
+** The things
+:PROPERTIES:
+:CUSTOM_ID: editor-fire-things
+:END:
+| Thing | =material= | =watts= | =radius= | =growth= | =mass= | Lit |
+|-------+------------+---------+----------+----------+--------+-----|
+| candle | wax | 80 | 0.005 | 0 | 0.05 | yes |
+| torch | pine | 4000 | 0.04 | 0 | 0.3 | yes |
+| log | oak | 15000 | 0.06, =length= 0.4 | 60 | 3 | yes, and catches |
+| dustbin | paper | 150000 | 0.25 | 75 | 4 | catches |
+| armchair | soft-foam | 700000 | 0.4 | 80 | 13 | catches |
+| sofa | soft-foam | 1700000 | 0.6 | 100 | 26 | catches |
+| car | polypropylene | 5000000 | 1.2 | 300 | 150 | catches |
+
+Heat and size are those of the [[file:../guides/fire-and-smoke.org::#guide-fire-first][guide]]. Growth goes by NFPA 204. Materials and masses are guesses: one material stands for all that is in such a thing.
+
+** What a run does
+:PROPERTIES:
+:CUSTOM_ID: editor-fire-run
+:END:
+- A copy of the level is stepped beside the editor, 60 times for each second of the fire. You can go on working. The house of the example takes about 9 s for 135.
+- It needs no graphics card, and comes out the same each time: [[file:../modules/flame/index.org][what decides]] about fires does not look at the flames.
+- The copy has only what a fire has to do with: fires, air, panes, bodies, walls, ground, and what breaks. Scripts, people, cars, doors that somebody opens, sounds and components of a game are left out. What a game does during a fire you see when it plays.
+- *Flashover* is the first time that hot smoke shines 20 kW/m2 on something with =catches=.
+- Rooms smaller than a cubic metre are left out. A room is called by the first thing in it that can burn.
+
+** From outside
+:PROPERTIES:
+:CUSTOM_ID: editor-fire-cli
+:END:
+#+begin_src bash
+lrgeditorctl fire list                                  # what burns in the level
+lrgeditorctl fire info Sofa                             # heat, flames, what lights it, how long it lasts
+lrgeditorctl fire info material=pine moisture=0.6 watts=400000 radius=0.4   # without a node
+lrgeditorctl fire give armchair --node Chair
+lrgeditorctl fire run Sofa seconds=300 every=10 --wait  # the timeline
+lrgeditorctl fire run seconds=60                        # what burns already; job wait shows it later
+lrgeditorctl fire problems
+#+end_src
+
+A node may be the thing or the fire in it: =Sofa= will do for =Sofa/SofaFire=. =fire run= starts a job; =--wait= prints what came of it. The methods are in the [[file:ipc-protocol.org::#ipc-fire][IPC protocol]]; over MCP they are =fire_list=, =fire_info=, =fire_give=, =fire_run= and =fire_problems=.
+
+** What is found
+:PROPERTIES:
+:CUSTOM_ID: editor-fire-problems
+:END:
+| Kind | Severity | What |
+|------+----------+------|
+| =material= | error | there is no such material, or it does not burn; it burns as wood |
+| =watts= | error | it gives no heat |
+| =radius= | warning | less than 0.1 or more than 3 MW from each m2 of it: size and heat do not go together |
+| =mass= | warning | it catches fire and has no mass: it never ends |
+| =growth= | warning | it catches fire and has a growth of 0: all of it burns at once |
+| =no-air= | warning | no =air-flow3d= and no =air3d=: no wind and no rooms |
+| =layers= | warning | things catch fire, and =layers= of the =air-flow3d= is off |
+| =flames= | warning | things catch fire, and the [[file:../modules/flame/systems.org][switch]] =flames= is off |
+| =fuels= | warning | more than six kinds of fuel; six are seen burning at a time |
+| =pane= | warning | an =air-pane3d= without a =collider3d=: fire goes through it |
+| =name= | info | the =air-flow3d= stands on a node called =Air=, which films without sound take away |
+
+With a node only the first five are looked for.

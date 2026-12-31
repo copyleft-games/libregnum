@@ -666,6 +666,7 @@ Docs: `docs/modules/firearm/projectiles.org`, `docs/modules/substance/gelatin.or
 - The solver is checked in runs of ten seconds and more *with a wind that changes* (`/flame/wind`): faults grew for seconds before they showed. Limit mixtures by the weight of the gas (`hold_gas()`), and let air that comes in at an open side carry the wind's speed.
 - Everything given to `_lrg_flame_level_give()` in a step burns in the next one; what burns alike shares a box (`is_same_fuel()`).
 - `LrgAirGas:radiation` is off by default and must stay so: goldens of the air depend on it. With it walls are stepped with the air, not every 0.1 s, or the pressure pumps.
+- Editor: `src/editor/lrg-editor-fire.c`, `-fire-run.c` (a job that steps a copy of the level on its thread, made with `_lrg_level_instantiate_3d_aside()`; a component that a fire needs goes into `stay[]` there), panel `src/editor/ui/lrg-editor-fire-panel.c`, test `test-editor-app-fire`.
 - `--mute` and `--self-test` of an example take the entity called `Air` away (it carries sound): never put an `air-flow3d` on it.
 
 ### Firearms (0.52)

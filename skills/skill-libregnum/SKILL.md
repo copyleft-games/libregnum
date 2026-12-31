@@ -136,7 +136,7 @@ Step-by-step recipes live in `references/workflows.md` (music in `references/mus
 | Fire, build-and-destroy, AI on destruction, vehicle damage, MMO replication, generated structures, template weapons (0.17) | Systems on destruction (`references/destruction.md`); examples `destruction-fire`, `destruction-builder`, `destruction-ai`, `vehicle-damage`, `destruction-replication`, `destruction-procgen` | `LrgFireSystem`, `LrgBuildingDestruction`, `LrgDestructionSense`, `LrgBTBreach`, `LrgVehicleDamage`, `LrgMmoDestructionReplicator`, `lrg_procgen_building_generate()`, `LrgWeaponDamage` |
 | Sound through rooms, wind, gas, smoke, shots, liquids | `references/air.md` | `air info`, `air breathe`, `air create`, `air bake --wait` |
 | Lamps with switches, breakers, generators, motors, gears, sensors, timers, electric shocks | `references/electric.md` | `power create`, `power connect`, `power info`, `power cable` |
-| Fire, flames, smoke, embers, burning houses, heat shimmer | `references/fire.md` | `set component`, `play` |
+| Fire, flames, smoke, embers, burning houses, heat shimmer | `references/fire.md` | `fire info`, `fire run`, `fire problems` |
 | Guns, ammunition, recoil, jams, bullet drop, brass | `references/firearms.md` | `firearm info`, `firearm fire`, `firearm problems` |
 | Walking on terrain, footwear, footprints, footstep sound, slipping | `references/on-foot.md` | `foot wear`, `foot info`, `foot problems` |
 | Cars, engines, gearboxes, tires, roads that grip more or less | `references/vehicles.md` | `vehicle create`, `vehicle problems`, `vehicle drive`, `vehicle state` |
