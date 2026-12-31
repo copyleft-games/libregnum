@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "../substance/lrg-substance-library.h"
+#include "../substance/lrg-substance-parts.h"
 #include "../core/lrg-detmath-private.h"
 #include "../destruction/lrg-destruction-private.h"
 #include "../destruction/lrg-fire-component.h"
@@ -23,6 +24,7 @@
 #include "../save/lrg-save-context.h"
 #include "../save/lrg-saveable.h"
 #include "lrg-flame-component.h"
+#include "lrg-open-air.h"
 #include "lrg-room-fire-private.h"
 #include "lrg-flame-level-private.h"
 
@@ -350,6 +352,31 @@ feel_heat (LrgFlameComponent *self,
 	return MIN (sum, 200e3);
 }
 
+/* The share of oxygen that there is in the open at @at.  What it burns goes up with its smoke, so
+ * it is missing over it and downwind, not where it is itself. */
+static gdouble
+breathe (LrgFlameComponent *self,
+         LrgWorld3D        *world,
+         const gfloat      *at,
+         gdouble            watts,
+         gdouble            dt)
+{
+	LrgOpenAir   *air = lrg_open_air_of (world);
+	const gdouble share = lrg_open_air_get_share (air, at);
+
+	if (watts > 0.0)
+	{
+		const gdouble high = MAX (0.235 * lrg_det_pow (1e-3 * watts, 0.4) - 2.04 * (gdouble) self->radius, 0.2);
+		gfloat        over[3] = { at[0], at[1] + (gfloat) high + 2.0f * self->radius, at[2] };
+
+		/* 13.1 MJ for each kg of oxygen, of which 0.277 are in a m3; McCaffrey: 1.9 kW^0.2 m/s
+		 * where the flames end */
+		lrg_open_air_take (air, over, 0.5 * (gdouble) self->radius + 0.12 * high, watts * dt / 13.1e6 / 0.277, 1.9 * lrg_det_pow (1e-3 * watts, 0.2));
+	}
+	/* flames go out at 13 % of 21; below that nothing burns */
+	return CLAMP ((share - 0.62) / 0.38, 0.0, 1.0);
+}
+
 /* How much of it burns in this step.  W */
 static gdouble
 live (LrgFlameComponent *self,
@@ -361,6 +388,8 @@ live (LrgFlameComponent *self,
 	LrgAirFlow          *flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
 	const gboolean       lives = self->catches || self->growth > 0.0 || self->mass > 0.0;
 	LrgFireSystem       *cells;
+	LrgAirSample         sample;
+	gfloat               near[3];
 	gdouble              want;
 
 	if (!self->begun)
@@ -400,6 +429,9 @@ live (LrgFlameComponent *self,
 		self->air = _lrg_room_fire_burn (flow, at, want * dt, self->fuel.smoke * 13.1e6 / MAX (self->fuel.heat, 1e6), lives);
 	else if (flow != NULL && lives)
 		self->air = _lrg_room_fire_ask (flow, at);
+	if (want > 0.0 && lrg_substance_part_get_state (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), LRG_FLAME_SYSTEM_AIR_OUTDOORS) == LRG_SUBSTANCE_SWITCH_ON
+	    && !(flow != NULL && _lrg_room_fire_find (flow, at, near, &sample)))
+		self->air *= breathe (self, world, at, want * self->air, dt);
 	if (lives)
 	{
 		const LrgBurnPhase was = self->state.phase;

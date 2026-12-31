@@ -446,6 +446,110 @@ test_brands (void)
 	g_object_unref (world);
 }
 
+/* Pockets without oxygen: none of it is lost but by thinning, wind takes them away. */
+static void
+test_open_air (void)
+{
+	g_autoptr(LrgOpenAir)     air = lrg_open_air_new ();
+	g_autoptr(LrgOpenAir)     other = lrg_open_air_new ();
+	g_autoptr(LrgStateBuffer) out = lrg_state_buffer_new (), again = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer) in = NULL, bad = NULL;
+	g_autoptr(GBytes)         bytes = NULL, bytes_again = NULL, broken = NULL;
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(GRand)          rand = g_rand_new_with_seed (7);
+	const gfloat              at[3] = { 0.0f, 1.0f, 0.0f }, still[3] = { 0.0f, 0.0f, 0.0f }, wind[3] = { 4.0f, 0.0f, 0.0f };
+	const gfloat              downwind[3] = { 3.0f, 1.0f, 0.0f };
+	gdouble                   least = 1.0, all = 0.0;
+	guint                     i;
+
+	g_assert_cmpfloat (lrg_open_air_get_share (air, at), ==, 1.0);
+	/* a kg of TNT: a ball of a metre and more is without air */
+	lrg_open_air_take (air, at, 0.1, 3.0, 0.0);
+	g_assert_cmpuint (lrg_open_air_get_count (air), ==, 1);
+	g_assert_cmpfloat (lrg_open_air_get_share (air, at), <, 0.05);
+	g_assert_cmpfloat_with_epsilon (lrg_open_air_get_missing (air), 3.0, 1e-9);
+	for (i = 0; i < 60; i++)
+		lrg_open_air_step (air, still, 1.0 / 60.0);
+	g_assert_cmpfloat_with_epsilon (lrg_open_air_get_missing (air), 3.0, 1e-9);
+	/* the wind brings new air within two seconds or so, and somebody downwind notices */
+	for (i = 0; i < 180; i++)
+	{
+		lrg_open_air_step (air, wind, 1.0 / 60.0);
+		least = MIN (least, lrg_open_air_get_share (air, downwind));
+	}
+	g_assert_cmpfloat (lrg_open_air_get_share (air, at), >, 0.98);
+	g_assert_cmpfloat (least, <, 0.9);
+	for (i = 0; i < 60 * 120; i++)
+		lrg_open_air_step (air, wind, 1.0 / 60.0);
+	g_assert_cmpuint (lrg_open_air_get_count (air), ==, 0);
+
+	/* many of them are joined and not lost */
+	for (i = 0; i < 1000; i++)
+	{
+		const gfloat p[3] = { (gfloat) g_rand_double_range (rand, -50, 50), (gfloat) g_rand_double_range (rand, 0, 20), (gfloat) g_rand_double_range (rand, -50, 50) };
+		const gdouble volume = g_rand_double_range (rand, 0.01, 5.0);
+
+		lrg_open_air_take (air, p, g_rand_double_range (rand, 0.0, 2.0), volume, g_rand_double_range (rand, 0.0, 5.0));
+		all += volume;
+		g_assert_cmpuint (lrg_open_air_get_count (air), <=, LRG_OPEN_AIR_MOST);
+		g_assert_cmpfloat (lrg_open_air_get_share (air, p), >=, 0.0);
+	}
+	g_assert_cmpfloat_with_epsilon (lrg_open_air_get_missing (air), all, 1e-6 * all);
+	lrg_open_air_take (air, at, NAN, NAN, NAN);
+	lrg_open_air_take (air, at, 1.0, -3.0, 0.0);
+	g_assert_cmpfloat_with_epsilon (lrg_open_air_get_missing (air), all, 1e-6 * all);
+
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (air), out);
+	bytes = lrg_state_buffer_to_bytes (out);
+	in = lrg_state_buffer_new_from_bytes (bytes);
+	g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (other), in, &error));
+	g_assert_no_error (error);
+	for (i = 0; i < 30; i++)
+	{
+		lrg_open_air_step (air, wind, 1.0 / 60.0);
+		lrg_open_air_step (other, wind, 1.0 / 60.0);
+	}
+	g_assert_cmpfloat (lrg_open_air_get_share (air, at), ==, lrg_open_air_get_share (other, at));
+	g_assert_cmpfloat (lrg_open_air_get_missing (air), ==, lrg_open_air_get_missing (other));
+	broken = g_bytes_new_from_bytes (bytes, 0, g_bytes_get_size (bytes) / 2u);
+	bad = lrg_state_buffer_new_from_bytes (broken);
+	g_assert_false (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (other), bad, &error));
+	g_assert_cmpfloat (lrg_open_air_get_missing (air), ==, lrg_open_air_get_missing (other));
+}
+
+/* In a level: a fire dies in a pocket without air and lives on when that has gone; without the
+ * switch it does not mind. */
+static void
+test_outdoors (void)
+{
+	guint k;
+
+	for (k = 0; k < 2; k++)
+	{
+		const gfloat       at[3] = { 0.0f, 0.3f, 0.0f };
+		g_autofree gchar  *nodes = g_strdup_printf ("  - name: Fire\n    transform: {location: [0, 0.3, 0]}\n    components:\n%s"
+		                                            "      - {type: flame3d, props: {material: pine, watts: 60000, radius: 0.2, cell: 0.2}}\n",
+		                                            k == 0 ? "      - {type: material-parts3d, props: {parts: \"air-outdoors: on\"}}\n" : "");
+		LrgWorld3D        *world = load (nodes);
+		LrgFlameComponent *fire = flame_of (world, "Fire");
+		gdouble            before, after;
+		guint              i;
+
+		for (i = 0; i < 60; i++)
+			lrg_world3d_step (world, DT);
+		before = lrg_flame_component_get_heat (fire, NULL, NULL, NULL);
+		g_assert_cmpfloat (before, >, 59e3);
+		lrg_open_air_take (lrg_open_air_of (world), at, 1.0, 5.0, 0.0);
+		lrg_world3d_step (world, DT);
+		after = lrg_flame_component_get_heat (fire, NULL, NULL, NULL);
+		if (k == 0)
+			g_assert_cmpfloat (after, <, 1e3);
+		else
+			g_assert_cmpfloat (after, ==, before);
+		g_object_unref (world);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -459,5 +563,7 @@ main (int   argc,
 	g_test_add_func ("/flame-room/save", test_save);
 	g_test_add_func ("/flame-room/same", test_same);
 	g_test_add_func ("/flame-room/brands", test_brands);
+	g_test_add_func ("/flame-room/open-air", test_open_air);
+	g_test_add_func ("/flame-room/outdoors", test_outdoors);
 	return g_test_run ();
 }

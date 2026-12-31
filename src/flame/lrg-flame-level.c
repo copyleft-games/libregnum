@@ -26,6 +26,7 @@
 #include "lrg-flame-embers-private.h"
 #include "lrg-flame-level-private.h"
 #include "lrg-flame-sound.h"
+#include "lrg-open-air.h"
 
 #define FLAME_LOG_DOMAIN "Libregnum-Flame"
 #define MOST_BOXES   6u
@@ -135,6 +136,8 @@ _lrg_flame_systems_know (void)
 {
 	lrg_substance_part_register (LRG_FLAME_SYSTEM_FLAMES, "what burns in a fire3d is burning gas that sways, puffs, leans in the wind and smokes; off: small pictures of flames");
 	lrg_substance_part_set_cost (LRG_FLAME_SYSTEM_FLAMES, "4 to 40 ms of the graphics card a step for each fire, by its cells");
+	lrg_substance_part_register (LRG_FLAME_SYSTEM_AIR_OUTDOORS, "fires and charges use up the oxygen of the open air, and the wind brings more; off: outside of rooms there is always enough");
+	lrg_substance_part_set_cost (LRG_FLAME_SYSTEM_AIR_OUTDOORS, "1 us a step for 64 clouds");
 }
 
 gboolean
